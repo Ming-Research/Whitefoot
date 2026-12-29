@@ -1,0 +1,91 @@
+name: Formal placement comparison
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+env:
+  SOURCE: 2a7ec5b1c691debc3fb49bd22cbb7d11f4b7f3fa
+  BASE: 1df6db01328dc9860168d2252c231e0441c0c566
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Select source
+        run: |
+          git restore --source="$SOURCE" --worktree -- proof
+          echo "proof tree $(git rev-parse "$SOURCE:proof")"
+      - uses: actions/cache/restore@v6
+        id: times
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-Linux-${{ env.BASE }}
+          restore-keys: proof-times-Linux-
+      - name: Verify allocation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TIMINGS: ${{ steps.times.outputs.cache-matched-key }}
+          CONFIG: Linux-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: |
+          echo "$TIMINGS"
+          sha256sum proof/whitefoot-times
+          key="proof-lake-v2-$CONFIG-$BASE"
+          gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=$key" --jq '.actions_caches[].key' > keys
+          if ! grep -Fxq "$key" keys; then key=''; fi
+          echo "start=${key:-cold}"
+          for mode in split formal-split; do
+            GITHUB_OUTPUT="$PWD/$mode" perl .github/run-check.pl "plan-$mode" perl .github/proof-sources.pl "$mode" "$key" 8 300
+          done
+          START="$key" python3 - <<'PY'
+          import json, os, re, statistics, subprocess, functools
+          from pathlib import Path
+          root = Path('proof')
+          sources = {str(p.relative_to(root)):p for p in root.rglob('*.lean')}
+          imports = {m:{x.replace('.','/')+'.lean' for x in re.findall(r'^(?:public )?(?:meta )?import (?:all )?([\w.]+)',p.read_text(),re.M)} & sources.keys() for m,p in sources.items()}
+          changed = set(sources)
+          if os.environ['START']:
+              changed = set(subprocess.check_output(['git','diff','--no-renames','--name-only',os.environ['BASE'],os.environ['SOURCE']+':proof'],text=True).splitlines())
+          @functools.cache
+          def deps(m):
+              return {m}.union(*(deps(i) for i in imports[m]))
+          lib = (deps('Whitefoot.lean') | deps('Fixtures.lean')) - {'Whitefoot.lean','Fixtures.lean'}
+          required = {m for m in lib if deps(m) & changed}
+          leaves = required - set().union(*(imports[m] for m in required))
+          times = {m:int(t) for t,m in (line.split(' ',1) for line in (root/'whitefoot-times').read_text().splitlines()) if m in sources}
+          fallback = int(statistics.median(times.values()))
+          def weight(m):
+              return max(1000,times.get(m,fallback)) if m in required else 0
+          @functools.cache
+          def chain(m):
+              return weight(m)+max((chain(i) for i in imports[m]),default=0)
+          def read(mode):
+              plan = dict(re.findall(r'^(\w+)<<END_OF_KEYS\n(.+)',Path(mode).read_text(),re.M))
+              groups = [sorted(x[1:].replace('.','/')+'.lean' for x in line.split()) for line in json.loads(plan['targets'])]
+              assert len(groups)==8 and all(groups) and sorted(sum(groups,[]))==sorted(leaves)
+              sets = [set().union(*(deps(x) for x in g)) & required for g in groups]
+              assert set.union(*sets)==required
+              loads = [sum(map(weight,s)) for s in sets]
+              chains = [max(map(chain,g)) for g in groups]
+              est = [max(v/4,c)/1000 for v,c in zip(loads,chains)]
+              assert all(abs(a-float(b))<0.001 for a,b in zip(est,json.loads(plan['estimates']),strict=True))
+              print(mode,len(required),len(leaves),loads,chains,est,sum(loads))
+              Path(mode+'.json').write_text(json.dumps([sorted(s) for s in sets]))
+              return groups,max(loads),sum(loads)
+          def different(a,b):
+              return sorted(a)!=sorted(b)
+          a,p,t=read('split')
+          b,q,u=read('formal-split')
+          assert not different(a,a) and not different(a,a[::-1])
+          print('identical and renumbered assignments rejected')
+          assert different(a,b) and q<p and u<=t
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: frozen
+          path: proof/whitefoot-times
+          if-no-files-found: error
