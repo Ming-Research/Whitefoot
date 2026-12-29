@@ -153,7 +153,7 @@ theorem nested :
       refValid (machine 6).trace (.binding child r) = true ∧
       (r, qs) ∈ code.outerReferences inner ∧ some q ∈ qs ∧ actual f = some q.toTargetPlace ∧
       Selected (here f) (launchStore (machine 6) f) f.act r q h
-        [(Place.binding child a).below (Layout.slotPath 0)] := by
+        [(Place.binding child a).below (Layout.slotPath 1)] := by
   have checked : (nestedFrame (machine 6)).any observed = true := by decide +kernel
   obtain ⟨f, found, data⟩ := some_of_any checked
   simp only [observed, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at data
