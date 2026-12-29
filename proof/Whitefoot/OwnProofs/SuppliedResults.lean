@@ -41,9 +41,10 @@ The owner is consumed and the pending work is precisely that of the ends. -/
 theorem released {q : Place} {walk : Owned → List ObjId} (atPlace : m.store.get? q = some (.owned v))
     (step : release walk m s q = .ok (n, pend)) :
     n.store.get? q = none ∧ ∀ x, n.outstanding x + (walk v).count x = m.outstanding x := by
-  simp only [release, atPlace] at step
-  split at step
-  · rename_i t put
+  cases put : m.store.put q none with
+  | none => simp [release, atPlace, put] at step
+  | some t =>
+    simp only [release, atPlace, put] at step
     have ends := many_ends step
     constructor
     · rw [ends.store]
@@ -51,14 +52,13 @@ theorem released {q : Place} {walk : Owned → List ObjId} (atPlace : m.store.ge
     · intro x
       rw [ends.balance]
       split <;> simp only [outstanding_emit] <;> rfl
-  · cases step
 
 /-- A received state retains the types and multiplicities of all handles.
 The type comes from the creation trail, not the continuation's node. -/
 theorem delivery {tc : TypeCells T} {H : List (ObjId × ObjKind × T)} {tx ty : T}
     {ob : Obj} (obj : m.obj? o = some ob) (kind : ob.kind = .shared)
     (value : m.store.get? ⟨.state o, []⟩ = some (.owned v))
-    (good : Good tc H m.store (.state o) ty) (result : closeResult tc tx ty = true)
+    (good : HandleTypes.Good tc H m.store (.state o) ty) (result : closeResult tc tx ty = true)
     (step : endOfLife m s o (some (resultPlace act)) = .ok (n, pend)) :
     pend = [] ∧ n.store.root? (.state o) = none ∧
     n.store.get? (resultPlace act) = some (Held.owned v).received ∧
@@ -76,13 +76,15 @@ theorem take {r : StrandReach} {store out : Store} {es : List RowEvent} {ctl : C
     (got : store.get? (resultPlace act) = some (.owned v))
     (ran : execRow r (takeResult act) store [] = .ok out es ctl) :
     ctl = .ret [v] ∧ out.get? (resultPlace act) = none := by
-  simp only [takeResult, execRow, straight, got] at ran
-  split at ran
-  · rename_i t _ put
-    simp only [ret, execRow] at ran
-    cases ran
-    exact ⟨rfl, StateProof.get?_put_self put⟩
-  · cases ran
+  cases put : store.put (resultPlace act) none with
+  | none => simp [takeResult, execRow, straight, got, put] at ran
+  | some t =>
+    cases ok : ({ kind := .consume, place := resultPlace act } : Access).defined store r.writeHolding with
+    | false => simp [takeResult, execRow, straight, got, put, ok] at ran
+    | true =>
+      simp only [takeResult, execRow, straight, got, put, ok, ret] at ran
+      cases ran
+      exact ⟨rfl, StateProof.get?_put_self put⟩
 
 variable {env : Env} {f g : Frame P} {as : List Access} {eff e : List Effect} {d : Place}
 
@@ -124,8 +126,8 @@ theorem discarded {vs : List Owned} (child : st.id ≠ []) (to : st.resultTo = n
     (step : applyControl env m st f [] (.ret vs) as eff = .next n e) :
     ∃ walk, st.resultRelease = some walk ∧
       n.store.get? (discardedResultPlace f.act) = some (.owned (packResults vs)) ∧
-      ∃ y : Machine P, n = y.setStrand { st with frames := [], resultRelease := none,
-        pending := [.release (discardedResultPlace f.act) walk, .drop f.act] } := by
+      ∃ y : Machine P, n = y.setStrand { st with
+        frames := [], resultRelease := none, pending := [.release (discardedResultPlace f.act) walk, .drop f.act] } := by
   rcases CountControls.ret_done step child with ⟨_, _, h⟩ | ⟨walk, y, _, saved, _, write, rfl⟩
   · simp [to, work] at h
   · refine ⟨walk, saved, ?_, y, rfl⟩
