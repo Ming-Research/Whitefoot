@@ -42,6 +42,48 @@ theorem headerOffset {T : Type} {L : Ledger} {act : ActId} {loop : SPos} {g : St
     List.getElem?_map, List.getElem?_map, pos]
   rfl
 
+/-- The length of the retained path counts steps, not selector values. -/
+theorem retainedOffset {T : Type} {L : Ledger} {act : ActId} {loop : SPos} {g : String}
+    {e : LastBound} {p : RPlace T} {j i n : Nat} {w old : Valuation} {sym : Sym}
+    (entry : L.headers act (targetName loop g) = some e)
+    (root : e.target.place.map (·.place.root) = some p.root)
+    (numbers : ((p.steps.flatMap StepR.syms).map old).map some <+: e.values)
+    (agree : Joins.HeaderAgree w old j g p.root [] p.steps)
+    (pos : (((p.atHeader j g).take n).steps.flatMap StepR.syms)[i]? = some sym) :
+    launchOffset L act (.header loop g p.root i) = some (w sym) := by
+  rw [Joins.take_atHeader] at pos
+  refine headerOffset entry root ?_ (Joins.HeaderAgree.take [] p.steps n agree) pos
+  apply List.IsPrefix.trans _ numbers
+  refine ⟨(((p.steps.drop n).flatMap StepR.syms).map old).map some, ?_⟩
+  rw [← List.map_append, ← List.map_append, ← List.flatMap_append, List.take_append_drop]
+
+/-- Keep the witness of selection and typing when attaching the numbers.
+In particular, a different alternative at the same root cannot supply the
+position of a selector. -/
+theorem retained {T : Type} [DecidableEq T] {L : Ledger} {act : ActId} {loop : SPos}
+    {e : LastBound} {j : Nat} {w old : Valuation} {x : Holder T} {l : Loc T}
+    {tc : TypeCells T} {s : Store} {ts : List Place} {held : Held} {rt : Root → Option T}
+    (entry : L.headers act (targetName loop x.name) = some e)
+    (root : e.target.place.map (·.place.root) = some l.known.root)
+    (numbers : ((l.known.steps.flatMap StepR.syms).map old).map some <+: e.values)
+    (agree : Joins.HeaderAgree w old j x.name l.known.root [] l.known.steps)
+    (candidate : ∃ u ∈ x.targets, Joins.Resolved u ∧ u.known.root = l.known.root ∧
+      u.known.steps <+: (l.known.atHeader j x.name).steps ∧
+      locHolds tc w s act u ts held.base = true ∧ u.knownTyped tc w s rt act = true ∧
+      holderSelected tc w s act x = true ∧ holderLocated tc w s rt act x = true) :
+    ∃ u ∈ x.targets, Joins.Resolved u ∧ u.known.root = l.known.root ∧
+      u.known.steps <+: (l.known.atHeader j x.name).steps ∧
+      locHolds tc w s act u ts held.base = true ∧ u.knownTyped tc w s rt act = true ∧
+      ∀ i sym, (u.known.steps.flatMap StepR.syms)[i]? = some sym →
+        launchOffset L act (.header loop x.name u.known.root i) = some (w sym) := by
+  obtain ⟨u, mem, resolved, same, pre, selected, typed, _⟩ := candidate
+  refine ⟨u, mem, resolved, same, pre, selected, typed, ?_⟩
+  intro i sym atPos
+  rw [same]
+  apply retainedOffset (p := l.known) (n := u.known.steps.length) entry root numbers agree
+  change (((l.known.atHeader j x.name).steps.take u.known.steps.length).flatMap StepR.syms)[i]? = some sym
+  rwa [← List.prefix_iff_eq_take.mp pre]
+
 /-- Put a selection saved in machine names into the launching frame's names. -/
 def named (g : Root → Root) : Sel → Sel
   | .one p => .one (p.renamed g)
