@@ -14,7 +14,9 @@ theorem stored_untyped (bad : ∃ p ∈ os, I.typed p.2 p.1 = false) :
     apply Bool.eq_false_iff.mpr
     intro all
     exact Bool.false_ne_true (h.symm.trans (List.all_eq_true.mp all p mem))
-  simp [rowStored, no]
+  unfold rowStored
+  rw [no]
+  rfl
 
 theorem stored_no_types (found : windowRows.find? (·.op.spelling == op) = some row)
     (bad : os.mapM (fun x => MT.ownedTy? x.1) = none) : I.rowStored op os = none := by
@@ -24,10 +26,8 @@ theorem stored_rejected (found : windowRows.find? (·.op.spelling == op) = some 
     (types : os.mapM (fun x => MT.ownedTy? x.1) = some ts)
     (bad : (row.admits ts).isSome = false ∨ I.selectableWindows row ts = false) :
     I.rowStored op os = none := by
-  have no : ((row.admits ts).isSome && I.selectableWindows row ts) = false := by
-    rcases bad with h | h <;> simp [h]
-  cases typed : os.all (fun x => I.typed x.2 x.1) <;>
-    simp [rowStored, typed, found, types, storedWindow, no]
+  rcases bad with h | h <;>
+    simp [rowStored, found, types, storedWindow, h, guard]
 
 /-- The windows and return value of the evaluation used by Prelude.window.
 A failed evaluation gives the state no value either. -/
@@ -36,7 +36,8 @@ theorem stored_eval (found : windowRows.find? (·.op.spelling == op) = some row)
     (types : os.mapM (fun x => MT.ownedTy? x.1) = some ts)
     (admits : (row.admits ts).isSome = true) (elements : I.selectableWindows row ts = true) :
     I.rowStored op os = (row.eval Layouts.machine ts (os.map (·.2))).map fun r => (r.windows, r.result) := by
-  simp [rowStored, typed, found, types, storedWindow, admits, elements]
+  cases ev : row.eval Layouts.machine ts (os.map (·.2)) <;>
+    simp [rowStored, typed, found, types, storedWindow, admits, elements, guard, ev]
 
 /-- An answer exposes the hypotheses for the row's layout and evaluation lemmas. -/
 theorem stored_some {ws : List Owned} {r : Owned}
@@ -47,7 +48,7 @@ theorem stored_some {ws : List Owned} {r : Owned}
       (row.admits ts).isSome = true ∧ I.selectableWindows row ts = true ∧
       row.eval Layouts.machine ts (os.map (·.2)) = some out ∧ out.windows = ws ∧ out.result = r := by
   cases typed : os.all (fun x => I.typed x.2 x.1) with
-  | false => simp [rowStored, typed] at h
+  | false => simp [rowStored, typed, guard] at h
   | true =>
     refine ⟨rfl, ?_⟩
     cases types : os.mapM (fun x => MT.ownedTy? x.1) with
@@ -74,6 +75,6 @@ theorem stored_free_empty {t : Ty} {v : Owned} (typed : I.typed v (.owned t) = t
   cases read : freeEmptyView Layouts.machine t v with
   | none => simp [winFreeEmpty, read]
   | some view =>
-    by_cases empty : view.len == 0 <;> simp [winFreeEmpty, read, empty]
+    simp [winFreeEmpty, read]
 
 end Kernel.ChapterInput
