@@ -32,7 +32,7 @@ theorem return_evals (reads : StateReading src prm sp bound) (laws : StateLaws �
   have mem : m.written e ∈ s0.stmt.kids.filter (·.prod == "expr") := by rw [expr]; exact List.mem_cons_self
   obtain ⟨kid, is⟩ := List.mem_filter.1 mem
   have typed := CallPoints.returned_typed reads hf stands original kid (eq_of_beq is)
-  refine evals reads laws hf map row typed ?_
+  refine ⟨typed, evals reads laws hf map row typed ?_⟩
   refine reads.types.passed f hf ((sp.declared f.name).map (·.resultTy), sp.exprTy f pos (m.written e)) ?_ ty result
   unfold passedEquations statementsOf
   dsimp only
