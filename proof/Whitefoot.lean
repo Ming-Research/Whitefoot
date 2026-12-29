@@ -702,6 +702,7 @@ import Whitefoot.ConcurrencyProof.BesideObjects
 import Whitefoot.ConcurrencyProof.OutsideHandles
 import Whitefoot.ConcurrencyProof.HandlesFaithful
 import Whitefoot.ConcurrencyProof.HandleBridges
+import Whitefoot.ConcurrencyProof.HandleRows
 import Whitefoot.ConcurrencyProof.StarterPlaces
 import Whitefoot.ConcurrencyProof.SourceMembers
 import Whitefoot.ConcurrencyProof.VariedStore
