@@ -359,3 +359,46 @@ def checkPair (first second : String) (markFirst : Bool) : IO Unit := do
   checkPair "    set s = 7_u64;" addOne true
   checkPair addOne "    set s = 7_u64;" false
 end OrderedCellProbe
+
+namespace CopyStartProbe
+open Kernel
+
+def cl : Cell := { cell := .binding ([], 0) "a", family := .mark (.int 64 false 7),
+  elements := some { steps := [some 0] } }
+def dest := copyPlace ([0], 0) 0
+def slot : Place := ⟨dest.root, [0, 0]⟩
+def good : Store := ({ acts := [([0], 0)] } : Store).setRoot dest.root cl.initialCopy
+def wrong : Held := .owned (.agg false 0 (.full (.keyed (.cell 0 .nil (.nil (.map false)))) .nil))
+def bad := good.setRoot dest.root (some wrong)
+def b : MemberSite Unit := {
+  before := {}, starter := { id := [], frames := [] }, frame := { point := (), act := ([], 0), origin := [] }
+  entries := [((), [])], cells := [cl], next := (), store := {}, start := { store := good } }
+
+example (T : Place → Owned → Prop) : b.CopyStarts T [0] bad := by
+  refine ⟨.inr ⟨fun _ => some wrong, rfl⟩, ?_⟩
+  rintro ⟨i, sub, p, f⟩ ⟨c, at_, _, fam, part⟩
+  change [cl][i]? = some c at at_
+  cases i with
+  | succ i => simp at at_
+  | zero =>
+    have eq : c = cl := (Option.some.inj at_).symm
+    subst c
+    change f = cl.family at fam
+    subst f
+    change ∃ n, (decide (0 = n) && true) = true ∧ p = ⟨cl.cell.root, [0]⟩ ∧ sub = [n, 0] at part
+    obtain ⟨n, hn, _, rfl⟩ := part
+    have h : 0 = n := of_decide_eq_true (Bool.and_eq_true.mp hn).1
+    subst n
+    exact ⟨True.intro, .inl rfl, .inr rfl⟩
+
+def mark (s : Store) : Bool :=
+  let r : StrandReach := { redirect := [(cl.places, dest)] }
+  let target : Place := ⟨cl.cell.root, [0]⟩
+  match execRow r (.write target (MemberProbe.u64V 7) (.finish (.goto ()))) s [] with
+  | .ok t _ _ => t.get? slot == some (MemberProbe.u64V 7)
+  | _ => false
+
+#guard good.placeExists slot && bad.placeExists slot && (good.get? slot).isNone && (bad.get? slot).isNone
+#guard (good.put slot (some (MemberProbe.u64V 7))).isSome && (bad.put slot (some (MemberProbe.u64V 7))).isNone
+#guard mark good && !mark bad
+end CopyStartProbe
