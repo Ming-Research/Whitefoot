@@ -59,7 +59,7 @@ theorem input {w : MemberAt} {inside : Option MemberAt} {act : ActId} {ns : List
   obtain ⟨n, hn, rfl⟩ := hx
   exact ⟨n, hn, rfl⟩
 
-private theorem inherited {inside : Option MemberAt} {act : ActId} {ns : List String} {n : String}
+theorem inherited {inside : Option MemberAt} {act : ActId} {ns : List String} {n : String}
     {a : ActId} (look : (seenNames inside act ns).lookup n = some a) : a = homeIn inside act n := by
   induction ns with
   | nil => cases look

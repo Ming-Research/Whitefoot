@@ -224,7 +224,7 @@ theorem Located.fixed (h : Located c m) {s : Strand SourcePt} (hs : s ∈ m.stra
     (plain : f.point.inside = none) (n : String) :
     viewNames m.running (.binding f.act n) = .binding f.act n := by
   have here : Family m f.act f.act :=
-    ⟨s, hs, f, by rw [head]; exact List.mem_cons_self, rfl, by rw [plain]⟩
+    ⟨s, hs, f, by rw [head]; exact List.mem_cons_self, rfl, by rw [plain]; rfl⟩
   have free : ∀ x ∈ m.running, f.act ≠ x.2.base := by
     intro x hx eq
     obtain ⟨t, ht, mem⟩ := List.mem_flatMap.mp hx

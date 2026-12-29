@@ -688,6 +688,7 @@ import Whitefoot.MemberSteps
 import Whitefoot.MemberSelections
 import Whitefoot.MemberInputs
 import Whitefoot.DescribeProof.MemberHomes
+import Whitefoot.DescribeProof.MemberReleases
 import Whitefoot.MemberReaders
 import Whitefoot.MemberRowReading
 import Whitefoot.MergedStates
