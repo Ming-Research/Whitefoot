@@ -104,6 +104,15 @@ theorem nextValues_renew {m m' : Machine P} {old renewed : ActId → Valuation} 
   · simp [nextValues, before]
   · simp [nextValues, after]
 
+/-- Indexed values consult the earlier update and the two machines of
+each executed edge. A prefix ending at turn zero has the initial values. -/
+def valuesAlong (ms : Nat → Machine P) (initial : ActId → Valuation)
+    (renew : Nat → (ActId → Valuation) → ActId → Valuation) : Nat → ActId → Valuation
+  | 0 => initial
+  | i + 1 =>
+    let old := valuesAlong ms initial renew i
+    nextValues (ms i) (ms (i + 1)) old (renew i old)
+
 omit [Code C P] in
 /-- Lift the stack's uninterrupted-wait rule to the shared valuation. -/
 theorem waiting_values {m m' : Machine P} {old renewed : ActId → Valuation} {s s' : StrandId}

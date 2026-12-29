@@ -53,6 +53,22 @@ theorem FrameValues.carried {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool}
     rw [values]
     exact renew_after_edge shape settled compatible holders retained choices
 
+/-- Entry choices for the existing activation that runs or newly waits at
+the destination of this edge. The destination's row has no role here. -/
+def FrameLandings {C P : Type} [Code C P] (c : C) (env : Env)
+    (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool)
+    (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (m n : Machine P) (src : StepSource)
+    (old renewed : ActId → Valuation) : Prop :=
+  ∀ t t' st st' g g', Reaches c env (Machine.start c) m → src ≠ .terminate →
+    stepAt c env m src = some n →
+    m.strand? t = some st → g ∈ st.frames → n.strand? t' = some st' → g'.act = g.act →
+    ((∃ rest, st'.frames = g' :: rest) ∨
+      ∃ rest head rest', st.frames = g :: rest ∧ st'.frames = head :: rest' ∧ g' ∈ rest') →
+    ∀ fn j b a, nodeOf g'.point = some (fn, j) → prog[fn]? = some b →
+    (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a) →
+    FrameValues tc (pr fn) b j a n.store (stackRootTy prog nodeOf st'.frames n.store)
+      g'.act (old g.act) (CapturePrefix.nextValues m n old renewed g'.act)
+
 /-- Running destinations and newly suspended callers consume the local
 choices. A caller that remains suspended takes the previous frame's
 entire assignment directly from the two machine stacks. -/
@@ -63,15 +79,7 @@ theorem captures_kept_on {C P : Type} [Code C P] {c : C} {env : Env}
     {old renewed : ActId → Valuation}
     (sourceValues : ∀ f, val m f = old f.act)
     (targetValues : ∀ f, val n f = CapturePrefix.nextValues m n old renewed f.act)
-    (landings : ∀ t t' st st' g g', Reaches c env (Machine.start c) m → src ≠ .terminate →
-      stepAt c env m src = some n →
-      m.strand? t = some st → g ∈ st.frames → n.strand? t' = some st' → g'.act = g.act →
-      ((∃ rest, st'.frames = g' :: rest) ∨
-        ∃ rest head rest', st.frames = g :: rest ∧ st'.frames = head :: rest' ∧ g' ∈ rest') →
-      ∀ fn j b a, nodeOf g'.point = some (fn, j) → prog[fn]? = some b →
-      (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a) →
-      FrameValues tc (pr fn) b j a n.store (stackRootTy prog nodeOf st'.frames n.store)
-        g'.act (old g.act) (CapturePrefix.nextValues m n old renewed g'.act)) :
+    (landings : FrameLandings c env tc pr prog nodeOf m n src old renewed) :
     CapturesKeptOn c env tc pr prog nodeOf val m n src := by
   intro t t' st st' g g' reach active step before mem after same
   have landed := landings t t' st st' g g' reach active step before mem after same
@@ -85,5 +93,34 @@ theorem captures_kept_on {C P : Type} [Code C P] {c : C} {env : Env}
   · intro f rest f' rest' stack older stack' older'
     rw [sourceValues, targetValues]
     exact CapturePrefix.waiting_values before after stack stack' older older' same
+
+/-- Install the values of this prefix in both views. Only its selected
+sources owe edge evidence, including when a different source could reach
+the same destination. -/
+theorem captures_along {C P : Type} [Code C P]
+    (own : Realized C P Ty) (calls : Realization Ty P) (vm : ViewMap)
+    (ownToCall : ∀ pt fn j, own.nodeOf pt = some (fn, j) → calls.site pt = some (vm.name fn, vm.node fn j))
+    (callToOwn : ∀ pt name i, calls.site pt = some (name, i) → ∃ fn j, own.nodeOf pt = some (fn, j))
+    {ms : Nat → Machine P} {sources : Nat → StepSource} {n : Nat}
+    (start : ms 0 = Machine.start own.code)
+    (steps : ∀ i < n, stepAt own.code own.env (ms i) (sources i) = some (ms (i + 1)))
+    (initial : ActId → Valuation) (renew : Nat → (ActId → Valuation) → ActId → Valuation)
+    (outside : Machine P → Frame P → Valuation)
+    (landings : ∀ i < n, let old := CapturePrefix.valuesAlong ms initial renew i
+      FrameLandings own.code own.env own.tc own.pr own.prog own.nodeOf (ms i) (ms (i + 1))
+        (sources i) old (renew i old)) :
+    let values := fun i (f : Frame P) => CapturePrefix.valuesAlong ms initial renew i f.act
+    let val := CapturePrefix.valuation ms n values outside
+    (∀ i < n, CapturesKeptOn own.code own.env own.tc own.pr own.prog own.nodeOf val
+      (ms i) (ms (i + 1)) (sources i)) ∧
+    RunsAgree vm own.nodeOf { calls with val } val := by
+  have run : RunTo own.code own.env ms n := ⟨start, fun i hi => ⟨sources i, steps i hi⟩⟩
+  refine ⟨?_, CapturePrefix.views_agree own calls vm ownToCall callToOwn ms n _ outside⟩
+  intro i hi
+  have old := CapturePrefix.valuation_at run (Nat.le_of_lt hi)
+    (fun j (f : Frame P) => CapturePrefix.valuesAlong ms initial renew j f.act) outside
+  have next := CapturePrefix.valuation_at run (Nat.succ_le_of_lt hi)
+    (fun j (f : Frame P) => CapturePrefix.valuesAlong ms initial renew j f.act) outside
+  exact captures_kept_on (congrFun old) (congrFun next) (landings i hi)
 
 end Kernel.CaptureArrival

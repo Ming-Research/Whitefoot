@@ -432,11 +432,9 @@ def throughCall : Option (List Nat) := do
   let caller ← returned.strand? []
   let frame ← caller.frames.head?
   guard (frame.point == (0, 1) && frame.act == a)
-  let entered := nextValues start first (fun _ _ => 0) (fun _ _ => 11)
-  let waiting := nextValues first second entered (fun _ _ => 18)
-  let stillWaiting := nextValues second third waiting (fun _ _ => 19)
-  let resumed := nextValues third returned stillWaiting (fun _ _ => 17)
-  return [entered, waiting, stillWaiting, resumed].map fun values => values a (.at 99)
+  let ms := fun i => [start, first, second, third, returned][i]?.getD returned
+  let values := valuesAlong ms (fun _ _ => 0) (fun i _ _ _ => [11, 18, 19, 17][i]?.getD 0)
+  return [1, 2, 3, 4].map fun i => values i a (.at 99)
 
 #guard throughCall == some [11, 11, 11, 17]
 
