@@ -59,21 +59,12 @@ theorem no_common_registry (nodes : NodeMap Pt Ty) :
   exact (by decide +kernel : Ty.bool ≠ decision) (Option.some.inj eq)
 
 private def nodes : NodeMap Pt Ty := { node := fun _ => none, object := fun _ => some Ty.bool }
-private def initial : CreationList Ty := [(([], 0), .frozen, Ty.bool)]
+private def initial : CreationList Ty := input.creations nodes.object
 
-private theorem listed : EntryCreationTypes input nodes (content Ty.bool) initial where
-  read := by intros; rfl
-  listed := by
-    intro o k t
-    constructor
-    · intro mem
-      simp only [initial, List.mem_singleton, Prod.mk.injEq] at mem
-      obtain ⟨rfl, rfl, rfl⟩ := mem
-      exact ⟨0, object, rfl, rfl, rfl, rfl⟩
-    · rintro ⟨i, x, get, rfl, rfl, rfl⟩
-      cases i with
-      | zero => cases get; exact .head _
-      | succ => cases get
+example : initial = [(([], 0), .frozen, Ty.bool)] := rfl
+
+private theorem listed : EntryCreationTypes input nodes (content Ty.bool) initial :=
+  EntryCreationTypes.canonical (fun _ _ _ => rfl)
 
 private theorem held : EntryHandleTypes actual input initial (caller Ty.bool) (content Ty.bool) (some {}) where
   args := by intro x v h; cases h

@@ -4696,20 +4696,11 @@ type `t`. -/
 abbrev StartedAs {C P : Type} [Code C P] (c : C) (nodeOf : NodeMap P Ty) (o : ObjId) (t : Ty) : Prop :=
   ∃ i x, o = ([], i) ∧ (Code.entryStart (P := P) c).objects[i]? = some x ∧ nodeOf.object i = some t
 
-/-- What the implementation establishes as it calls the entry, as every
-caller does [PROG-3]: each binding of the entry's caller has a type and a
-value of it; each initial object has a value of its declared type and the walk of
-that type [STOR-3]; each handle the caller's bindings, the objects' states and
-the arguments hold names one of these objects at the kind and content type the
-handle's type names (`StartedWith`) [EXEC-2, SHARE-1]; the binding's name is none the
-machine gives a binding of its own (`machineName`), which the implementation
-is free to choose, since no rule observes it; and the arguments meet what a
-call of the entry's function checks (`EntryArguments`). -/
-structure EntryRealized {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty)
+/-- The objects present at the entry call and the handles naming them
+[PROG-3, EXEC-2]. Each value fits its declared type and uses its release
+walk. A handle's own type names the kind and content type at its index. -/
+structure EntryObjects {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty)
     (nodeOf : NodeMap P Ty) : Prop where
-  typed : ∀ x t, nodeOf.caller x = some t → ∃ v, (x, v) ∈ (Code.entryStart c).caller
-  caller : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → ∃ t, nodeOf.caller x = some t ∧ fitsTy tc t v = true
-  named : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → machineName x = false
   objects : ∀ i x, (Code.entryStart c).objects[i]? = some x →
     ∃ t, nodeOf.object i = some t ∧ fitsTy tc t x.value = true ∧ x.walk = releaseWalk tc t
   heldByCaller : ∀ x t v, nodeOf.caller x = some t → (x, v) ∈ (Code.entryStart c).caller →
@@ -4717,6 +4708,16 @@ structure EntryRealized {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (pro
   heldByObjects : ∀ i t x, nodeOf.object i = some t → (Code.entryStart c).objects[i]? = some x →
     ∀ o u, (o, u) ∈ typedHandles tc t x.value → StartedWith c nodeOf o u
   heldByArgs : ∀ o u, (o, u) ∈ handlesPassed tc prog 0 (Code.entryStart c).args → StartedWith c nodeOf o u
+
+/-- The ownership premises of the entry call [PROG-3]. The caller's
+bindings have types and names distinct from machine bindings. The stack
+origin bound here covers starts whose objects all have shared state. -/
+structure EntryRealized {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty)
+    (nodeOf : NodeMap P Ty) : Prop extends EntryObjects c tc prog nodeOf where
+  shared : ∀ i x, (Code.entryStart c).objects[i]? = some x → x.kind = .shared
+  typed : ∀ x t, nodeOf.caller x = some t → ∃ v, (x, v) ∈ (Code.entryStart c).caller
+  caller : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → ∃ t, nodeOf.caller x = some t ∧ fitsTy tc t v = true
+  named : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → machineName x = false
   args : ∀ b, prog[0]? = some b → EntryArguments tc (Machine.start c).store
     (stackRootTy prog nodeOf [] (Machine.start c).store) b (Code.entryStart c).act (Code.entryStart c).args
 
@@ -4728,6 +4729,7 @@ theorem EntryRealized.empty {C P : Type} [Code C P] {c : C} {tc : TypeCells Ty} 
   typed x t h := by rw [untyped x] at h; cases h
   caller x v h := by rw [start] at h; cases h
   named x v h := by rw [start] at h; cases h
+  shared i x h := by rw [start] at h; simp at h
   objects i x h := by rw [start] at h; simp at h
   heldByCaller x t v h := by rw [untyped x] at h; cases h
   heldByObjects i t x _ h := by rw [start] at h; simp at h
