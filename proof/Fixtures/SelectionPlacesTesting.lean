@@ -40,7 +40,8 @@ private def refs : List (String × Ty) :=
   [("m", mapT), ("from", mapT), ("s", stateT)] ++ ["first", "second", "chosen"].map (·, keysT) ++
     ["es", "more", "before", "fresh", "picked", "again"].map (·, viewT) ++ ["length", "word"].map (·, Ty.u64) ++
     ["slot", "under"].map (·, entryT) ++ [("ks", keysT), ("table", mapT)]
-private def maps : List String := ["m^", "from^", "maps", "s^.users", "s^.other", "table^", "tables^[i]", "tables^[j]"]
+private def maps : List String := ["m^", "from^", "maps", "s^.users", "s^.other", "table^", "tables^[i]", "tables^[j]", "mapped^", "run^[i]",
+  "shelved[i]"]
 private def sets : List String := ["first^", "second^", "chosen^", "spare", "s^.keys", "s^.rest", "sets^[i]", "sets^[j]", "ks^"]
 
 private def types : List (String × MT) :=
@@ -61,7 +62,8 @@ private def types : List (String × MT) :=
    ("byte", one Ty.u8), ("byte^", .owned Ty.u8), ("mark", .owned Ty.bool), ("tables", .ref (.run false mapT)),
    ("groups", one (Ty.prelude "Entries" [keysT])), ("grid", one (Ty.prelude "Entries" [mapT])),
    ("groups^[0_u64]", .owned (Ty.option keysT)), ("None<KeySet>()", .owned (Ty.option keysT)),
-   ("grid^[0_u64]", .owned (Ty.option mapT))]
+   ("grid^[0_u64]", .owned (Ty.option mapT)), ("shelved", .owned (Ty.prelude "Array" [mapT] [.lit 2])), ("mapped", one mapT)] ++
+  ["run", "&tables^[0_u64..2_u64]", "&shelved[0_u64..2_u64]"].map (·, .ref (.run false mapT))
 
 private def textOf (t : Tree) : String := String.join (t.tokens.map (·.text))
 private def typeOf (x : String) : Option MT := types.lookup x
@@ -147,7 +149,8 @@ private def signatures : List (String × String) :=
   [("m", "&ConcurrentHashMap<u8>"), ("first", "&KeySet"), ("second", "&KeySet"), ("spare", "KeySet"), ("extra", "KeySet"),
    ("maps", "ConcurrentHashMap<u8>"), ("s", "&State"), ("sets", "&[KeySet]"), ("i", "u64"), ("j", "u64"), ("flag", "Bool"),
    ("es", "&Entries<u8>"), ("more", "&Entries<u8>"), ("key", "&[u8]"),
-   ("groups", "&Entries<KeySet>"), ("grid", "&Entries<ConcurrentHashMap<u8>>"), ("tables", "&[ConcurrentHashMap<u8>]"), ("mark", "Bool")]
+   ("groups", "&Entries<KeySet>"), ("grid", "&Entries<ConcurrentHashMap<u8>>"), ("tables", "&[ConcurrentHashMap<u8>]"), ("mark", "Bool"),
+   ("shelved", "Array<ConcurrentHashMap<u8>, 2>")]
 
 /-- A function `main` with the parameters `names` and this body. -/
 private def program (names : List String) (body : List String) : String :=
@@ -190,6 +193,7 @@ private def start (f : SourceFn) (flag : Bool) : EntryStart :=
       | "mark" => some (.owned (Owned.bool !flag))
       | "groups" => some ((Sel.entries (lent "bank") single).capture [lent "solo"])
       | "grid" => some ((Sel.entries (lent "atlas") single).capture [lent "lone"])
+      | "shelved" => some (.owned (ChapterSettingCases.storage 2 2 0 [some (.emptyMap 0), some (.emptyMap 0)]))
       | "tables" => some (.range (lent "rack").run ([0, 1].map fun i => (lent "rack").below [Layout.slots, i]) [])
       | "es" => some ((Sel.entries (lent "far") two).capture [lent "pair"])
       | "more" => some ((Sel.entries (lent "near") single).capture [lent "solo"])
@@ -388,7 +392,12 @@ private def inner : List (List String × (List String → List String) × String
    (["grid", "first"], gridded, "table^[first^]", innerMap, [lent "lone", lent "two"]),
    (["grid", "groups"], gridded ∘ grouped, "table^[ks^]", innerMap, [lent "lone", lent "solo", innerSet]),
    (["tables", "first", "i"], id, "tables^[i][first^]", rack 1, [lent "two"]),
-   (["tables", "sets", "i", "j"], id, "tables^[j][sets^[i]]", rack 0, [(lent "shelf").below [Layout.slots, 1]])]
+   (["tables", "sets", "i", "j"], id, "tables^[j][sets^[i]]", rack 0, [(lent "shelf").below [Layout.slots, 1]]),
+   (["tables", "first", "i"], ("let mapped = &tables^[i];" :: ·), "mapped^[first^]", rack 1, [lent "two"]),
+   (["tables", "first", "i"], ("let run = &tables^[0_u64..2_u64];" :: ·), "run^[i][first^]", rack 1, [lent "two"]),
+   (["shelved", "first", "i"], id, "shelved[i][first^]", (own "shelved").below [Layout.slots, 1], [lent "two"]),
+   (["shelved", "first", "i"], ("let run = &shelved[0_u64..2_u64];" :: ·), "run^[i][first^]",
+     (own "shelved").below [Layout.slots, 1], [lent "two"])]
 
 private def isBefore : Root → Bool
   | .binding _ x => (x.takeWhile (· != '@')).toString == "before"
@@ -400,16 +409,24 @@ private def lastBefore (names body : List String) : Option (Held × Bool) := do
   let (r, h) ← m.store.roots.find? fun x => isBefore x.1
   return (h, (ValidityDigest.ofTrace m.trace).valid r)
 
+/-- The length read by value, with no reference to it. -/
+private def counted (borrow : String) : List String := [s!"let before = &{borrow};", "let seen = before^.len;", "return seen;"]
+
 #eval OwnFixture.expectEq "selections by and of what entries and runs hold"
   (inner.map fun (names, wrap, borrow, map, keys) =>
-    let body := wrap (measured borrow)
-    (judged names (body ++ ["return 9_u64;"]), lastBefore names body == some ((Sel.entries map two).capture keys, true)))
-  (List.replicate 5 (("2", []), true))
+    let body := wrap (counted borrow) ++ ["return 9_u64;"]
+    (judged names body, lastBefore names body == some ((Sel.entries map two).capture keys, true)))
+  (List.replicate 9 (("2", []), true))
+
+-- The length of the same selections, read through a reference to it [MSR-1, REF-1].
+#eval OwnFixture.expectEq "a borrowed length of what entries and runs hold"
+  (inner.map fun (names, wrap, borrow, _) => (borrow, judged names (wrap (measured borrow) ++ ["return 9_u64;"])))
+  (inner.map fun (_, _, borrow, _) => (borrow, "2", []))
 
 /-- The run of the first three with other key sets in `before`: one of the entry left out, and none. -/
 private def mistaken (i drop : Nat) : Option Bool := do
   let (names, wrap, borrow, map, keys) ← inner[i]?
-  let src ← sourceOf names (wrap (measured borrow) ++ ["return 9_u64;"])
+  let src ← sourceOf names (wrap (counted borrow) ++ ["return 9_u64;"])
   let ms := (runOf src false).map fun m =>
     match m.store.roots.find? fun x => isBefore x.1 with
     | some (r, _) => { m with store := m.store.setRoot r (some ((Sel.entries map two).capture (keys.drop drop))) }
