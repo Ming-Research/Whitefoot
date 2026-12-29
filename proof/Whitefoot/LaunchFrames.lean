@@ -30,7 +30,7 @@ theorem running (launch : LaunchingAt c env m f) {k : Nat} {p : SitePlace} {v : 
   obtain ⟨st, _, _, _, lookup, pending, mode, top, _⟩ := launch.site
   exact ⟨st, launch.reached, ended_of_stepBy step, lookup, pending, mode, top⟩
 
-abbrev rename (f : Frame SourcePt) := swapOwner f.act (ownerOf f.point.inside f.act)
+abbrev rename (f : Frame SourcePt) := swapOwner f.act (homeIn f.point.inside f.act)
 
 theorem inverse (f : Frame SourcePt) (r : Root) : rename f (rename f r) = r :=
   swapOwner_twice _ _ _
@@ -72,9 +72,9 @@ bindings named by the member. The test is on original owners, including
 selectors and the base of an empty range. -/
 def Owners (m : Machine SourcePt) (f : Frame SourcePt) : Prop :=
   ∀ w, f.point.inside = some w → ∀ n h,
-    (Root.binding (ownerOf (some w) f.act n) n, h) ∈ m.store.roots → isEntryName n = true →
+    (Root.binding (homeIn (some w) f.act n) n, h) ∈ m.store.roots → isEntryName n = true →
     ∀ p ∈ (h.targets.getD [] ++ h.support.places), ∀ a x,
-      p.root = .binding a x → a ≠ ownerOf (some w) f.act x
+      p.root = .binding a x → a ≠ homeIn (some w) f.act x
 
 private theorem borrowed (own : Owners m f) {w : MemberAt} (inside : f.point.inside = some w) :
     passedRefsOutside (launchStore m f) f.act = true := by
@@ -90,7 +90,7 @@ private theorem borrowed (own : Owners m f) {w : MemberAt} (inside : f.point.ins
     · subst a
       by_cases entry : isEntryName n = true
       · right
-        have root : r = .binding (ownerOf (some w) f.act n) n := by
+        have root : r = .binding (homeIn (some w) f.act n) n := by
           rw [← inverse f r, e]
           simp [rename, swapOwner, inside]
         rw [root] at mem
@@ -125,7 +125,7 @@ theorem references (launch : LaunchingAt c env m f) (frames : FramesHoldReferenc
   | some w => exact borrowed own inside
   | none =>
     have idRoot (r : Root) : rename f r = r := by
-      cases r <;> simp [rename, swapOwner, ownerOf, inside] <;> split <;> simp_all
+      cases r <;> simp [rename, swapOwner, homeIn, inside] <;> split <;> simp_all
     have idPlace : Place.renamed (rename f) = id := by funext p; simp [Place.renamed, idRoot]
     have idHeld (h : Held) : h.renamed (rename f) = h := by
       cases h <;> simp [Held.renamed, idPlace]
