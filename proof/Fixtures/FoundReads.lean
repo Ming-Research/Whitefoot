@@ -223,7 +223,7 @@ def signature (t : MT) : EntrySig σ :=
     contract := { params := ["part"], result := "out", requires := [], ensures := [] } }
 
 theorem run_lists : (signature refTy).ListsRuns := by
-  intro x t ty mem _ refers V z lo hi
+  intro x t ty mem _ refers _ V z lo hi
   cases List.mem_singleton.1 mem
   have same : some partTy = some ty := refers
   cases same
@@ -238,7 +238,7 @@ def storageTy : MT := .ref (.one arrayT)
 
 theorem storage_not_listed : ¬ (signature storageTy).ListsRuns := by
   intro lists
-  have impossible := lists "part" storageTy (.owned arrayT) (.head _) rfl rfl array 0 (by decide) (by decide)
+  have impossible := lists "part" storageTy (.owned arrayT) (.head _) rfl rfl rfl array 0 (by decide) (by decide)
   change some [Layout.slots, 0] = some [0] at impossible
   cases impossible
 

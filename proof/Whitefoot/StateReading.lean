@@ -228,13 +228,11 @@ structure QueriesRead (σ : RelSetting) (ownTy : σ.Ty → Option Ty) : Prop whe
 
 /-! ## A range parameter's elements -/
 
-/-- The referent of each parameter an entry takes as a range is of a type
-whose value lists the range's elements themselves: an offset below their
-number selects the element of that number, with no step to a storage's slots
-before it [REF-4]. -/
+/-- An ordinary range parameter's version lists its elements directly [REF-4].
+For selected map entries the capture gives the place at each offset [OP-4]. -/
 def EntrySig.ListsRuns (sig : EntrySig σ) : Prop :=
   ∀ x t ty, (x, t, true) ∈ sig.params → (sig.ranges.lookup x).isSome = true → σ.referent t = some ty →
-    ∀ (V : Owned) (z : Int), 0 ≤ z → z.toNat < V.partCount →
+    σ.entryElement ty = none → ∀ (V : Owned) (z : Int), 0 ≤ z → z.toNat < V.partCount →
       (σ.slot ty V z).map (σ.toRelSetting.slotPath ty) = some [z.toNat]
 
 /-! ## Calls of supplied instances -/
@@ -307,9 +305,8 @@ named constants hold at the start of an execution.
   constants (`readContract`) [TYPE-12]; a function of one result is declared,
   which gives the result's type; and a call of it reads the same [FN-1, REL-3,
   CALL-6].
-- `listed`: of an entry that is formed, the type a range parameter refers to
-  is that of a run of elements and not of the storage they lie in
-  (`EntrySig.ListsRuns`) [REF-4].
+- `listed`: at a formed entry the version of an ordinary range parameter
+  lists its elements directly (`EntrySig.ListsRuns`) [REF-4].
 - `literals`: a literal is a value of the type it is given.
 - `types`: the types of the parameters, the results, the bindings, the
   expressions and the objects' states are those the source writes

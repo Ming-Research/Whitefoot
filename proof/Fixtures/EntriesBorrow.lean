@@ -186,6 +186,35 @@ private def lengthOf (x ref name : String) : List (Act setting) :=
 
 private def start : State setting := stateAtEntry setting signature
 
+/-- Direct slot lookup at zero misses the first projected entry. The capture
+selects that entry and its position in the version. -/
+private def projectedEntry : Bool := Id.run do
+  let v := values MapMeasures.twoKeys MapMeasures.oneKey
+  let some version := v.base (entryVerName "es^") | return false
+  let some capture := v.own "&es" | return false
+  let some ty := setting.referent entriesTy | return false
+  let some p := (places MapMeasures.twoKeys).head? | return false
+  let source := start.rangeSource "es^" "&es"
+  return signature.formed && (setting.entryElement ty).isSome && version.partCount == 2 &&
+    (setting.slot ty version 0).map (setting.toRelSetting.slotPath ty) != some [0] &&
+    source.projection == some "&es" &&
+    source.address setting (fun _ => some 0) (some m) (some capture) (some capture)
+      (some entriesTy) (some version) [.index "zero"] == some (p, [0])
+
+#guard projectedEntry
+
+theorem entries_listed : signature.ListsRuns := by
+  intro x t ty mem _ refers ordinary
+  change (x, t, true) ∈ [("es", entriesTy, true), ("fs", entriesTy, true)] at mem
+  simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
+  have same : t = entriesTy := mem.elim (fun h => h.2.1) (fun h => h.2.1)
+  subst t
+  have view : some (MT.owned (Ty.prelude "Entries" [Ty.u8])) = some ty := refers
+  cases view
+  have selected : (setting.entryElement (.owned (Ty.prelude "Entries" [Ty.u8]))).isSome = true := by decide +kernel
+  rw [ordinary] at selected
+  cases selected
+
 /-! ### The borrow -/
 
 private def before (x : String) : State setting := start.applyAll [.read "base" x []]

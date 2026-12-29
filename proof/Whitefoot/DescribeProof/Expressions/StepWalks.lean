@@ -174,7 +174,7 @@ theorem steps_cons (gives : stepsActs rd name (fuel + 1) j (s :: rest) = some (a
         split at gives
         · next as i bs tail one two =>
           cases gives
-          exact .inl ⟨o, ak, more, as, i, bs, tail, kids, eq_of_beq bracket, plain, key, one, two, rfl, rfl⟩
+          exact .inl ⟨o, ak, more, as, i, bs, tail, kids, eq_of_beq bracket, plain, rfl, one, two, rfl, rfl⟩
         · cases gives
     · split at gives
       · cases gives
