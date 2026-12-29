@@ -61,10 +61,8 @@ def problems (expr : String) (apart high : Bool) : List String := Id.run do
 def checkRows (rows : List String) : IO Unit := do
   let mut allFailures := []
   for row in rows do
-    let start ← IO.monoMsNow
     let failures := [false, true].flatMap fun cert => [false, true].flatMap (problems row cert)
     allFailures := allFailures ++ failures
-    IO.println s!"{row} took {(← IO.monoMsNow) - start} ms"
   unless allFailures.isEmpty do throw <| IO.userError ("\n".intercalate allFailures)
 
 end MemberResults

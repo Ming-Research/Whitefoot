@@ -86,7 +86,7 @@ theorem subscript_at {c : SrcCode σ} {derives : State σ → Obligation → Boo
   rw [place, List.take_left] at h2
   have h3 : judgeSubscripts derives st pre ⟨base, front ++ .index i :: tl⟩ = [] := by
     simpa only [Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil] using h2
-  unfold judgeSubscripts at h3
+  unfold judgeSubscripts judgeSubscriptsWith at h3
   have atStep : (SStep.index i, front.length) ∈ (front ++ .index i :: tl).zipIdx := by
     rw [List.mem_zipIdx_iff_getElem?]
     simp

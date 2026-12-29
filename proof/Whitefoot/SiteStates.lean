@@ -299,6 +299,16 @@ def resultApplication (r : String) (args : List Term) : Term :=
   let (op, ts) := rowKeyParts r
   .row op ts (args.foldr Terms.cons .nil)
 
+/-- The translator interns row terms by syntax. In the product bound from
+ishr both the quotient and its divisor are row terms. Only unconditional
+equalities may identify those terms with operands at this point. -/
+def productOperands {σ : StateSetting} (st : State σ) (x : Term) : List Term :=
+  x :: st.facts.filterMap fun f =>
+    match f.source, f.stated with
+    | .row, .rel (.cmp .eq a b) =>
+      if f.plain && a.beq x && (b matches .row "/" .. | .row "ishl" ..) then some b else none
+    | _, _ => none
+
 abbrev SiteState (src : Source) := State (siteStateSetting src)
 
 /-- The nonnegative integer bounds compared with one quotient. An equality
@@ -418,8 +428,14 @@ def siteAct {src : Source} (st : SiteState src) (act : Act (siteStateSetting src
   for ((s, route), i) in given.zipIdx do
     if !out.facts.any (fun f => f.plain && route.isNone && f.stated.same s) then
       out := out.addFact s!"{name}:result{i}" [] s .row route
-  if ["/", "*", "ishl"].contains (rowKeyParts r).1 then
-    out := out.addFact s!"{name}:application" [] (.rel (rEq (.name v) (resultApplication r terms))) .row
+  let applications := match (rowKeyParts r).1, terms with
+    | "*", [x, y] =>
+      let ys := productOperands st y
+      (productOperands st x).flatMap fun u => ys.map fun w => resultApplication r [u, w]
+    | "/", _ | "ishl", _ => [resultApplication r terms]
+    | _, _ => []
+  for (app, i) in applications.zipIdx do
+    out := out.addFact s!"{name}:application{i}" [] (.rel (rEq (.name v) app)) .row
   return out
 
 def siteActs {src : Source} (st : SiteState src) (acts : List (Act (siteStateSetting src))) : SiteState src :=
@@ -489,7 +505,7 @@ def siteFaults {src : Source} (sp : SourceStateParams (siteStateSetting src))
       a.place?.any (fun p => !p.path.subscripts.isEmpty) then some .noState else none
   | some start => (siteInputsFor start acts fun a => (a matches .row .. | .formRange .. | .slice ..) ||
       a.place?.any (fun p => !p.path.subscripts.isEmpty)).zipIdx.flatMap fun ((here, a), i) =>
-    let subs := a.place?.toList.flatMap (judgeSubscripts derives start (acts.take i))
+    let subs := a.place?.toList.flatMap (judgeSubscriptsWith derives siteActs start (acts.take i))
     subs ++ match a with
       | .row _ r args _ => siteRowFaults sp derives here r args
       | .formRange _ _ root path _ selector _ => judgeRange derives here root path selector
@@ -737,7 +753,7 @@ def unproved (m : SoloMember) (prm : RowParams) (src : Source) (f : SourceFn)
     m.gaps prm src f c states ++
     ((judged.map (·.point)).filter mine).map (at_ "an obligation") ++
     ((c.owedCalls.filter fun x => mine x.1).filter fun (p, before, info) =>
-      (callRejection derives (states.lookup p) before info).isSome).map fun x =>
+      (callRejection derives ((states.lookup p).map fun st => siteActs st before) [] info).isSome).map fun x =>
         at_ s!"a requirement of {x.2.2.callee}" x.1
 
 /-- Whether each obligation of the member is read and derived. -/
@@ -906,7 +922,7 @@ def SoloMember.refuses (m : SoloMember) (src : Source) (fn : String) (c : SrcCod
   { rows := (rows.map (·.1)).eraseDups
     unread := ((rows.filter (·.2)).map (·.1)).eraseDups
     calls := ((c.owedCalls.filter fun x => m.holds fn x.1 && !w.calls.contains x.1).filter fun (p, before, info) =>
-      (callRejection derives (states.lookup p) before info).isSome).map (·.1) }
+      (callRejection derives ((states.lookup p).map fun st => siteActs st before) [] info).isSome).map (·.1) }
 
 /-- What a member withholds: `w`, and each round what the round before refuses
 without it, with the invariants inside the member that are then not derived, until

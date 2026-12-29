@@ -483,13 +483,18 @@ fn member_results_bound_reads_and_separate_them_from_writes() {
 #[test]
 fn member_result_guards_and_row_operands() {
     let check = |args: &str, req: &str, body: &str, valid: bool| {
+        let req = req.replace("; ", ";\n  ");
+        let body = body.replace("; ", ";\n    ");
         let source = format!(
-            "fn limit(x: i64, y: i64) -> result: unit pure contract {{ requires x <= y; }} {{ return unit; }}\n\
-             fn bounded(x: u64, y: u64) -> result: unit pure contract {{ requires x <= y; }} {{ return unit; }}\n\
-             fn probe({args}) -> result: unit pure contract {{ requires {req}; }} {{\n  for (i in 0_u64..8_u64) {{\n    {body}\n  }}\n  return unit;\n}}\n"
+            "fn limit(x: i64, y: i64) -> result: unit pure contract {{\n  requires x <= y;\n}} {{\n  return unit;\n}}\n\n\
+             fn bounded(x: u64, y: u64) -> result: unit pure contract {{\n  requires x <= y;\n}} {{\n  return unit;\n}}\n\n\
+             fn probe({args}) -> result: unit pure contract {{\n  requires {req};\n}} {{\n  for (i in 0_u64..8_u64) {{\n    {body}\n  }}\n  return unit;\n}}\n"
         );
         let result = judge(&format!("{source}{MAIN}"));
         assert_eq!(result.is_ok(), valid, "{source}{result:?}");
+        if let Err(failure) = &result {
+            assert!(matches!(failure.rule_id(), Some("REL-6" | "OP-17" | "OP-4")), "{source}{failure}");
+        }
         if valid {
             let record = judged(&source, "probe");
             let loops = &record.permissions.as_ref().unwrap().loops;
@@ -499,7 +504,7 @@ fn member_result_guards_and_row_operands() {
     };
     for same in [true, false] {
         let low = if same { "0_i64" } else { "-1_i64" };
-        check("a: i64, d: i64", "1_i64 <= d", &format!("let q = a / d; if a >= {low} {{ limit(x: q, y: a); }}"), same);
+        check("a: i64, d: i64", "1_i64 <= d", &format!("let q = a / d; if a >= {low} {{\n      limit(x: q, y: a);\n    }}"), same);
         let d = if same { 3 } else { 2 };
         check("a: u64", "a < 1000_u64",
             &format!("let r = a % 3_u64; let q = a / {d}_u64; let v = q * 3_u64; let sum = v + r; bounded(x: sum, y: a);"), same);
@@ -510,9 +515,13 @@ fn member_result_guards_and_row_operands() {
         }
     }
     for arm in 0..3 {
-        let at = |k| if arm == k { "let y = x + 1_u64;" } else { "" };
+        let at = |k| match k {
+            2 if arm == k => "\n    let y = x + 1_u64;",
+            _ if arm == k => "\n        let y = x + 1_u64;",
+            _ => "",
+        };
         check("x: u64", "1_u64 <= x",
-            &format!("let z = x +checked 1_u64; match z {{ Ok(value: k) => {{ {} }} Err(error: err) => {{ {} }} }} {}", at(0), at(1), at(2)), arm == 0);
+            &format!("let z = x +checked 1_u64; match z {{\n      Ok(value: k) => {{{}\n      }}\n      Err(error: err) => {{{}\n      }}\n    }}{}", at(0), at(1), at(2)), arm == 0);
     }
     check("d: u64", "d <= 1_u64", "let q = i / d;", false);
     check("n: u64, d: u64", "1_u64 <= d; requires d <= 16_u64; requires n < 5_u64 * d",

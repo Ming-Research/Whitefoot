@@ -18,7 +18,7 @@ The state is the launch's with each member's whole state where its access is
 made, the values and versions a member has of its own under names of the member's
 side (`mergeSide`), so what each establishes, the conditions of the branches its
 access lies in among it, takes part, and so does what the operation table says
-of a row's result (`resultRels`). The iterations of a loop have two values of
+of a row's result (`siteAct`). The iterations of a loop have two values of
 its binder, one below the other. Which of the two is lower a certificate says,
 by its names' order [PAR-3]; without one each order is asked, and the answer is
 yes when both give it [PAR-2].
@@ -929,10 +929,24 @@ def unfollowed : List String :=
   let ordered := Thunk.mk fun _ => siteStatesOf order (siteDerivationFor src order)
   let before := Thunk.mk fun _ => l.beforeHeader c
   let passed := Thunk.mk fun _ => l.passedBefore prm src before.get
-  let unreadRows := (rowRejections (siteStateParams src prm) c derives).filter fun x => mine x.point &&
-    match x.fault with
-    | .operation _ | .obligation _ => false
-    | _ => true
+  -- An unproved operation can be withheld. An unread row or a missing
+  -- range prevents a verdict. Replay the same prefixes as the member.
+  let gaps := (siteEdges c states).flatMap fun (p, start, acts) =>
+    if !mine p then [] else
+    let wanted := fun (a : Act (siteStateSetting src)) => a matches .row .. | .formRange .. | .slice ..
+    match start with
+    | none => if acts.any wanted then [s!"no state at {p.pos}"] else []
+    | some st => (siteInputsFor st acts wanted).filterMap fun
+      | (here, .row _ r args _) =>
+        let faults := siteRowFaults (siteStateParams src prm) derives here r args
+        if faults.any (fun fault => !(fault matches .operation _ | .obligation _)) then
+          some s!"an operation at {p.pos}" else none
+      | (here, .formRange _ _ root path _ selector _) =>
+        if (judgeRange derives here root path selector).isEmpty then none else some s!"a run of elements at {p.pos}"
+      | (here, .slice _ _ ref mode lo hi _ _) =>
+        if (judgeRange derives here "" [] (.interval mode lo hi (some ref))).isEmpty then none
+        else some s!"a run of elements at {p.pos}"
+      | _ => none
   let written := (fnPositions l.f).filterMap fun p => (stmtAt l.f.body p).bind fun s =>
     if s.stmt.prod == "invariant_stmt" then some (p, localRead prm src l.f p) else none
   let headers := (fnPositions l.f).filter fun q => q != l.loop && !(siteHeaderInvariants prm src l.f q).isEmpty
@@ -959,8 +973,7 @@ def unfollowed : List String :=
         else some s!"an invariant of the header at {p.pos}"
       | _ => none
   m.gaps prm src l.f c states ++ l.withheld.unread.map (s!"an unread row at {·}") ++
-    unreadRows.map (fun x => s!"an operation at {x.point.pos}") ++
-    ((rangeRejections c derives).filter fun x => mine x.point).map (fun x => s!"a run of elements at {x.point.pos}") ++
+    gaps ++
     (headers.filter fun q => (siteHeaderInvariants prm src l.f q).any (·.isNone) &&
       (inside q || before.get.contains { fn := l.f.name, pos := q, tag := "header" })).map
       (s!"an invariant of the header at {·}") ++
