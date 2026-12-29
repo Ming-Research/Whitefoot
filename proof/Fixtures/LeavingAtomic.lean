@@ -1,3 +1,4 @@
+import Whitefoot.MachineKey
 import Fixtures.FirstCaseStates
 import Fixtures.FirstCaseCorners
 import Fixtures.DeclaredPlaces
@@ -306,6 +307,7 @@ private structure Tried where
   code : Nat
   ofCall : Bool
   starts : Bool
+  outside : Bool := false
 
 private def Tried.what (t : Tried) : String :=
   s!"a propagated {if t.ofCall then "call" else "binding"} from {t.n}{if t.starts then ", after a start" else ""}"
@@ -315,8 +317,10 @@ private def Tried.text (t : Tried) : String := DeclaredPlaces.sumDecl ++ textOf 
     "  return Ok(value: n);", "}", "", "fn idle() -> result: unit pure waits {", "  return unit;", "}", "",
     "fn tried(cell: Shared<u64>, n: u64) -> made: Sum pure waits {", "  let given = checked(n: n);"] ++
   (if t.starts then ["  spawn idle();"] else []) ++
-  ["  atomic value = &cell {", "    set value^ = 6_u64;",
-    s!"    let inner = propagate {if t.ofCall then "checked(n: n)" else "given"};", "    set value^ = inner;", "  }",
+  (let enter := ["  atomic value = &cell {", "    set value^ = 6_u64;"]
+   let bind := [s!"  let inner = propagate {if t.ofCall then "checked(n: n)" else "given"};"]
+   if t.outside then bind ++ enter else enter ++ bind) ++
+  ["    set value^ = inner;", "  }",
     "  return Ok(value: 1_u64);", "}", "",
     "fn main() -> status: std::process::ExitStatus pure waits {", "  let cell = shared_new::<u64>(value: 3_u64);",
     "  let handle = shared_share::<u64>(shared: &cell);", s!"  let made = tried(cell: move handle, n: {t.n}_u64);",
@@ -359,6 +363,44 @@ private def Tried.problems (t : Tried) (without : Option SourcePt := none) : Lis
       let (run, code) := t.problems (some (sp "tried" [2, 0, 1] phase))
       problem (!run.isEmpty) s!"phase {phase}: the run finds nothing" ++
         problem (code.any (·.startsWith s!"tried at {([2, 0, 1] : SPos)}, phase {phase}: ")) s!"phase {phase}: {code}"
+
+/-! ## The same wait outside an atomic statement [WAIT-3] -/
+
+/-- Both orders reach the standalone join with the result already stored. -/
+private def ordinary := mainOf (before := ["fn idle() -> result: unit pure waits {", "  return unit;", "}", ""])
+  ["  spawn idle();", "  return std::process::exit_status(code: 7_u8);"]
+
+#eval expectNone "a return before or after the child finishes" <|
+  match codedOf ordinary [("main", binderName "cell" [0])] with
+  | none => ["no program"]
+  | some c =>
+    let p := fun phase => sp "main" [2] phase
+    let points := rootArrivals ordinary c.prm
+    let orders := match closureOf c.code ({} : Env).unordered (fun _ => true) id Machine.sameKeyB 200 with
+      | .closed ms => ms.filterMap fun m => do
+        let s ← m.strand? []
+        let .run := s.mode | none
+        guard ((← s.frames.head?).point == p 14)
+        return (← m.strand? [0]).completed
+      | _ => []
+    problem (orders.contains true && orders.contains false) s!"completion at join: {orders}" ++
+      problem (inOrder points ([1, 14, 9, 4].map p)) s!"main arrives at {reprStr points}" ++
+      problem (endsWith (runText ordinary c.prm) 7) "lost return value" ++
+      covers c c.sym (picked c.code {} 4000 (Machine.start c.code)) ++
+      [1, 14, 9].flatMap fun phase =>
+        problem (c.sym.arrivals.any fun a => a.1 == (p phase, p (if phase == 1 then 14 else if phase == 14 then 9 else 4)))
+          s!"missing return edge at {phase}"
+
+/-- Move the propagation before the block. Failure skips every write in it. -/
+private def outsideFailure : Tried := { n := 0, seen := 3, code := 9, ofCall := true, starts := true, outside := true }
+
+#eval expectNone "a failed propagation joins before releasing cell" <|
+  let (run, code) := outsideFailure.problems
+  run.take 2 ++ code ++ [1, 14, 9].flatMap fun phase =>
+    let p := sp "tried" [2] phase
+    let (missing, gaps) := outsideFailure.problems (some p)
+    problem (!missing.isEmpty && gaps.any (·.startsWith s!"tried at {p.pos}, phase {phase}: "))
+      s!"missing edge undetected at {phase}"
 
 /-! ## On the machine alone -/
 

@@ -1,3 +1,4 @@
+import Whitefoot.Attempts
 import Fixtures.CallForms
 
 /-!
@@ -341,6 +342,29 @@ private def releasingResults (prm : RowParams) : RowParams :=
 
 private def writtenBox := writtenResult "Box<u64>" "box_new::<u64>(value: 7_u64)"
 private def writtenHandle := writtenResult "Shared<u8>" "shared_new::<u8>(value: 7_u8)"
+
+/-- Compare the two rows with the caller's call and scope-exit nodes. The
+callee only contributes its signature to this check [STOR-3]. -/
+private def received (text : String) (picks : List Pick) (ty : Ty) : Option Bool := do
+  let l ← link text picks (typed := releasingResults)
+  let act : ActId := ([], 0)
+  let pt : SourcePt := { fn := "main", pos := [0] }
+  let row := fun q => sourceRowOf l.prm l.src posInfo q act
+  let .finish (.call entry [] dests resume) := row pt | none
+  let .finish (.scopeExit names rel next) := row resume | none
+  let name := hiddenName "result0" [0]
+  let body := fun (ds : List String) => ([
+    { locals := [(name, ty, .own)], nodes := [
+        { evs := [.call 1 [] [] ds false], succ := [1] },
+        { evs := [.scopeExit [names]] }] },
+    { results := [ty] }] : OwnProgram Ty)
+  let tc := L3.actualCells (Inventory.of []) L3.segmentsLengths
+  return entry.fn == "make" && resume == { pt with phase := 3 } && next == { pt with pos := [1] } &&
+    names == [name] && dests == names.map (Place.binding act) && rel.map Prod.fst == dests &&
+    resultsReceived tc (body names) && !resultsReceived tc (body [])
+
+#guard received writtenBox [("box_new", [.int 64 false], [])] (Ty.prelude "Box" [.int 64 false]) == some true
+#guard received writtenHandle (news 1) sharedU8 == some true
 
 #eval expectNone "a call statement drops a written function's box" <|
   checkEnd writtenBox [("box_new", [.int 64 false], [])] 4 (typed := releasingResults)
