@@ -41,7 +41,7 @@ theorem base_root {act : ActId} {s : Store} {val : Valuation} {l : Loc Ty} {ts :
   have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
   rw [ov_conc_fold] at encl
   have atRoot := Joins.enclose_prefix _ _ resolved encl
-  rcases atRoot.2 b hb with under | ⟨es, elems⟩
+  rcases atRoot.2 b hb (by rw [show b.root = _ from hr]; rfl) with under | ⟨es, elems⟩
   · obtain ⟨p, hp, cover⟩ := under.reach
     have ok := ov_root_ok outside l.known.root p hp
     have e : b.toPlace.root = p.root := (ov_covers_iff.mp cover).1
@@ -90,27 +90,30 @@ theorem holder_roots (S : CutRow.Standing d pre) {g : Holder Ty} (mem : g ∈ (d
     (hq : q ∈ ts ∨ q ∈ held.support.places) {x : String} (root : q.root = .binding d.f.act x) :
     (∃ l ∈ g.targets, l.root = .binding x) ∨ ∃ k ∈ g.dependencies, k.selector.root = .binding x := by
   have mem' : g ∈ (S.row.captures pre).input.holders := by rw [S.state]; exact mem
-  obtain ⟨w, selected, _⟩ := S.sound.selected g mem' valid
-  have root₁ : d.store.root? (.binding d.f.act g.name) = some w.held := selected.root
+  obtain ⟨w, holds, _⟩ := S.sound.holds S.row.finalBoundary mem' valid
+  obtain ⟨heldHere, places, member, loc, _⟩ := selectedIn_iff.mp holds.1
+  have root₁ : d.store.root? (.binding d.f.act g.name) = some w.held := heldHere
   obtain rfl : held = w.held := Option.some.inj (stored.symm.trans root₁)
-  obtain rfl : ts = w.targets := Option.some.inj (targets.symm.trans selected.places)
-  have direct := (RowEdit.witness_resolved (d := S.row.toRowRun) (List.prefix_refl pre) mem' selected.member).1
+  obtain rfl : ts = w.targets := Option.some.inj (targets.symm.trans places)
+  have direct := (RowEdit.witness_resolved (d := S.row.toRowRun) (List.prefix_refl pre) mem' member).1
   have resolved : Joins.Resolved w.loc := fun s hs eq => direct (eq ▸ hs)
   have selection : locHolds d.R.tc (d.R.val d.m d.f) d.store d.f.act w.loc w.targets w.held.base = true :=
-    selected.selection
+    loc
   rcases hq with hq | hq
-  · exact .inl ⟨w.loc, selected.member, RowHeldFit.local_root S.outside resolved selection hq root⟩
+  · exact .inl ⟨w.loc, member, RowHeldFit.local_root S.outside resolved selection hq root⟩
   rcases List.mem_append.mp (show q ∈ w.held.base.toList.map (·.toPlace) ++ w.held.selectors from hq) with hb | hk
   · obtain ⟨b, hm, rfl⟩ := List.mem_map.mp hb
-    exact .inl ⟨w.loc, selected.member,
+    exact .inl ⟨w.loc, member,
       base_root S.outside resolved selection (Option.mem_toList.mp hm) root⟩
   obtain ⟨G, shared⟩ := S.row.shared
   have quiet : ∀ e ∈ S.row.node.evs, ∀ n p guard, e ≠ .atomicBegin n p guard := by
     rintro e he n p guard rfl
     have goes := S.goes _ he
     simp [Ev.endsStep] at goes
-  rcases RowKeySets.boundaries_keyed S.row shared quiet pre d.store d.events S.row.finalBoundary g mem' valid w.held
-      root₁ q hk with entry | ⟨k, hk, _, v, _, sel⟩
+  rcases FrozenBindings.KeysOf.cases (RowKeySets.boundaries_keyed S.row shared quiet pre d.store d.events
+      S.row.finalBoundary g mem' valid w.held root₁) hk with frozen | entry | ⟨k, hk, _, v, _, sel⟩
+  · rw [root] at frozen
+    cases frozen
   · have out : outsideAct d.f.act q = true := (shared.2.2 q entry).1
     unfold outsideAct at out
     rw [root] at out
@@ -118,10 +121,22 @@ theorem holder_roots (S : CutRow.Standing d pre) {g : Holder Ty} (mem : g ∈ (d
   · unfold Loc.selectsKey at sel
     simp only [Bool.and_eq_true] at sel
     have placed := sel.1.1
-    refine .inr ⟨k, hk, RowHeldFit.local_root S.outside (fun s hs eq => ?_) sel.2.1.1 (List.mem_singleton_self q) root⟩
-    have one := List.all_eq_true.mp placed s hs
-    rw [eq] at one
-    cases one
+    have here : k.root = .binding x := by
+      refine RowHeldFit.local_root S.outside (fun s hs eq => ?_) sel.2.1.1 (List.mem_singleton_self q) root
+      have one := List.all_eq_true.mp placed s hs
+      rw [eq] at one
+      cases one
+    unfold Holder.supports at hk
+    rcases List.mem_append.mp hk with key | handle
+    · obtain ⟨dep, mem, rfl⟩ := List.mem_map.mp key
+      exact .inr ⟨dep, mem, here⟩
+    obtain ⟨l, mem, part⟩ := List.mem_filterMap.mp handle
+    have atRoot := (RowKept.root_known l).trans ((Loc.handle_root part).symm.trans
+      ((RowKept.root_known k).symm.trans here))
+    rcases List.mem_append.mp mem with target | key
+    · exact .inl ⟨l, target, atRoot⟩
+    obtain ⟨dep, mem, rfl⟩ := List.mem_map.mp key
+    exact .inr ⟨dep, mem, atRoot⟩
 
 /-! ## The state after some operands -/
 
@@ -321,8 +336,9 @@ theorem held_at (I : Inside d pre post e) {g : Holder Ty} (mem : g ∈ (d.after 
     ∃ w : RowSelection Ty, ∃ i, I.s₁.root? (.binding d.f.act g.name) = some w.held ∧ w.held.targets = some w.targets ∧
       lastBind (logged d I.acc₁) (.binding d.f.act g.name) = some (i, w.targets, w.held.support) ∧
       refValid (logged d I.acc₁) (.binding d.f.act g.name) = true := by
-  obtain ⟨w, selected, _⟩ := I.B.held g mem valid
-  obtain ⟨root, places, _, _, _, ok, _⟩ := selectedIn_iff.mp selected
+  have member : g ∈ (I.S.row.captures pre).input.holders := by rw [I.S.state]; exact mem
+  obtain ⟨w, selected, _⟩ := I.S.sound.holds I.S.row.finalBoundary member valid
+  obtain ⟨root, places, _, _, _, ok, _⟩ := selectedIn_iff.mp selected.1
   have root : I.s₁.root? (.binding d.f.act g.name) = some w.held := root
   have trace : (d.m.afterRow d.strand I.s₁ I.acc₁).trace = logged d I.acc₁ :=
     RowKept.trace_after d.m (ExitHistory.recording d.reached) d.strand I.s₁ I.acc₁
@@ -347,7 +363,7 @@ theorem valid_since (I : Inside d pre post e) {g : Holder Ty} (mem : g ∈ (d.af
     d.path le (Nat.le_refl _)).2
   obtain ⟨takes_, plain, y, hy, q, locs, rooted, direct⟩ := strikes _ sa low high index (kind ▸ nonread)
   have kind := kind.trans takes_
-  refine ⟨by rw [kind]; simp, consume_kept kind (mark.trans plain) (RowShape.path_root matched locs rooted direct)
+  refine ⟨by rw [kind]; simp, consume_kept kind (mark.trans plain) (RowShape.path_root matched locs rooted direct nonread)
     fun z hz at_ => ?_⟩
   rcases holder_roots (d := d.cut I.path₁) I.S mem valid root places hz at_ with ⟨l, hl, there⟩ | ⟨k, hk, there⟩
   · exact (apart y hy).1 l hl there

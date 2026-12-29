@@ -41,14 +41,14 @@ private theorem key_root (d : RowDone C P Ty) {x : RowAccess d.toRowRun} {sa : S
     (same : x.before = d.m.store) (refs : boundSoFar d.f.act x.prior = [])
     (at' : x.atEvent [] (.atomicBegin n p guard) sa)
     {q : RPlace Ty} (mem : sa ∈ resolveAccesses d.widths d.context d.input q) (byte : KeyByte sa)
-    (judged : EventCut.Judges d.context d.input d.input [] q) :
+    (judged : EventCut.Judges d.context d.input d.input [] q) (nf : x.access.place.root.isFrozen = false) :
     ∃ t, d.R.rootTy d.st.frames d.m.store x.access.place.root = some t := by
   obtain ⟨k, b, es, ref, _, fresh, inside, _⟩ := byte_place mem byte (x.positions.2 _ _ _ at').2.2.1
   obtain ⟨g, found, valid⟩ := judged.keys k ref
   have name : g.name = k := by simpa using List.find?_some found
   obtain ⟨_, shared⟩ := d.shared
-  obtain ⟨v, _, sel, _, root, _, chosen, _, each⟩ :=
-    GuardReads.holder_placed d.agrees shared (List.mem_of_find?_eq_some found) valid
+  obtain ⟨v, sel, root, chosen, _, _, each⟩ :=
+    GuardReads.holder_good (fun _ => rfl) d.agrees shared (List.mem_of_find?_eq_some found) valid
   rw [name] at root
   unfold RowEdit.fresh at fresh
   rw [RowOperands.resolve_split, key_below ref.holder, List.foldl_nil, same, refs] at fresh
@@ -56,7 +56,7 @@ private theorem key_root (d : RowDone C P Ty) {x : RowAccess d.toRowRun} {sa : S
   change (d.m.store.root? (.binding d.f.act k)).bind Held.sel? = some (.elems b es) at fresh
   rw [root, Option.bind_some, chosen] at fresh
   obtain rfl : sel = .elems b es := Option.some.inj fresh
-  exact (each _ inside).2.1.rooted
+  exact each _ (Sel.places_reach (x := .elems b es) inside) nf
 
 /-- Every read of the handle walks avoids the roots that the row's
 last instructions overwrite, including reads through map keys. -/
@@ -77,7 +77,7 @@ theorem begin_apart (d : RowDone C P Ty)
   have judged := J.bare (p := handle.2) (FirstEvent.access (List.filterMap_eq_nil_iff.mp clean.1 handle inside))
     (J.named handle.2 (List.mem_map.mpr ⟨handle, inside, rfl⟩))
   have binder := RowShares.binder_mem (d := d.toRowRun) only begun
-  rcases resolve_kinds res with ⟨z, locs, _, why⟩ | ⟨_, _, _, eq, _⟩ | ⟨byte, _⟩
+  rcases resolve_kinds res with ⟨z, locs, _, why⟩ | ⟨_, _, _, eq, _⟩ | ⟨byte, _⟩ | ⟨_, eq, _⟩
   · have hit := at_binding (x.positions.2 _ _ _ at').2.1 locs
     rw [hit] at root
     have zy : z = y := (Root.binding.inj root).2
@@ -95,8 +95,10 @@ theorem begin_apart (d : RowDone C P Ty)
     · exact judged.no_state _ state
   · rw [eq] at absent
     cases absent
-  · obtain ⟨_, typed⟩ := key_root d same refs at' res byte judged
+  · obtain ⟨_, typed⟩ := key_root d same refs at' res byte judged (by rw [root]; rfl)
     rw [root, RowShares.binder_untyped (d := d.toRowRun) binder _] at typed
     cases typed
+  · rw [eq] at absent
+    cases absent
 
 end Kernel.FormsProof

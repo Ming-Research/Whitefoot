@@ -49,10 +49,10 @@ theorem resolution_holder (d : RowPart C P Ty) (headers : HeadersMatchTheirState
         obtain ⟨l, y, r, left', q, hx, before, reads, hq, at_⟩ := attempted_operand inside
         obtain ⟨b, U⟩ := operand_usable I made clean places eq count hx before reads hq
         rcases at_ with res | ⟨kind, _, rfl⟩
-        · exact (U.reads_named read T res).imp_right And.left
+        · exact (U.reads_named read T (by rw [eq]; simp) (by simp) res).imp_right And.left
         · exact .inl (U.reads_owned read (by rw [eq]; simp) T (by simp))
       resolves := fun _ ready parts named reads mem =>
-        ((bare_usable I eq count reads ready parts named).reads_named read T mem).imp_right And.left
+        ((bare_usable I eq count reads ready parts named).reads_named read T (by rw [eq]; simp) (by simp) mem).imp_right And.left
       takes := by
         rintro q kind mark _ ready parts named reads rfl
         exact .inl ((bare_usable I eq count reads ready parts named).reads_owned read (by rw [eq]; simp) T (by simp))

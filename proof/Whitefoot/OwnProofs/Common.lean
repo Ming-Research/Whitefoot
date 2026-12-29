@@ -39,7 +39,7 @@ theorem heldHandle {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {now : Store} {rt :
       RowEdit.addressTy c.tc now rt q = some t := by
   have addr := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).2).2
   cases sel with
-  | elems .. => cases addr
+  | elems _ _ => cases addr
   | one w =>
     simp only [handleAddress, Bool.and_eq_true, beq_iff_eq] at addr
     obtain ⟨rfl, check⟩ := addr

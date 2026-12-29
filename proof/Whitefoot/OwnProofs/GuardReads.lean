@@ -517,7 +517,8 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
         (by rw [← at_, get]; simp) (fun v owned => by
           rw [← at_, get] at owned
           cases owned
-          cases targets) rooted keyed resolving matched held
+          cases targets) rooted keyed resolving matched held law roots parts (no_deref steps)
+          (gone := []) (by simp) (fun _ => ground q)
       rcases names with through | ⟨e, he, _, i, hi, z, found⟩
       · obtain ⟨z, found, ok⟩ := valid y through
         have name : z.name = y := by simpa using List.find?_some found

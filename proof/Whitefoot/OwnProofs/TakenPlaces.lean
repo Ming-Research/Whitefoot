@@ -393,8 +393,8 @@ theorem handle_beside {q : RPlace Ty} {n : Nat}
     obtain ⟨rootEq, tail, path⟩ := ov_covers_iff.mp cover
     have eq : T = acc.place.below tail := congr (congrArg Place.mk rootEq) path.symm
     rw [RowEdit.address_root (RowEdit.writtenTy_of nf)] at addr
-    rw [eq] at now
-    obtain rfl := RowEdit.handle_leaf addr handle now
+    have child := congrArg (RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store)) eq.symm
+    obtain rfl := RowEdit.handle_leaf addr handle (child.trans now)
     have equal : T = acc.place := by simpa [Place.below] using eq
     rw [equal, ov_covers_refl] at above
     cases above

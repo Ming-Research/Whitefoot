@@ -79,7 +79,7 @@ theorem begin_read_at (d : RowRun C P Ty) (only : d.node.evs = [.atomicBegin n p
   obtain ⟨_, records, path, count, refs⟩ := read_prefix d .entry _ lead _ (Nat.le_refl _)
   rw [show (RowEvent.accesses []).length = 0 from rfl, Nat.zero_add] at count
   obtain ⟨unchanged, prior⟩ := x.path.same_cut d.f.point path count.symm
-  refine ⟨x, sa, rfl, unchanged, by rw [prior]; exact refs, ?_, ?_⟩
+  refine ⟨x, sa, rfl, unchanged, by rw [prior]; exact refs.1, ?_, ?_⟩
   · have witness := at'
     obtain ⟨post, _, _, split, _⟩ := witness
     rw [only] at split
