@@ -3,8 +3,6 @@ import Whitefoot.ReadyArrivalsProof
 import Whitefoot.ConcurrencyProof.StrandSteps
 import Whitefoot.ConcurrencyProof.RaceFree
 import Whitefoot.ConcurrencyProof.HolderOrder
-import Whitefoot.ConcurrencyProof.HandleMoves
-import Whitefoot.ConcurrencyProof.HandleOrder
 import Whitefoot.ConcurrencyProof.StateAccesses
 import Whitefoot.ConcurrencyProof.StrandOrder
 
@@ -127,8 +125,7 @@ theorem orderStep {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
     (now : HandlesCountedIn m) : ¬ Race m.trace ∧ HandlesInOrder m := by
   have faith : StepsFaithful c env J V den m :=
     ⟨covered, positions, sites, localRows, past.inclusive now, tails, names⟩
-  have handles := handlesOrdered_of statementUsesOrdered handlesMove holdersKeepOrder
-  exact raceFreeAndOrdered_step bindingsOrdered statesOrdered handles (frozenWordsOrdered_of handles)
-    sound choice values reach step faith free order
+  exact raceFreeAndOrdered_step bindingsOrdered statesOrdered HolderOrder.handlesOrdered
+    HolderOrder.frozenWordsOrdered sound choice values reach step faith free order
 
 end Kernel.PrefixInduction
