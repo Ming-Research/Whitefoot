@@ -244,7 +244,7 @@ theorem callee_ends (h : DescribePremises w permits src env start received)
 for the frame proof come from the same step. The step that writes back
 to the caller is outside the interval of the callee's own writes. -/
 theorem returning_turns (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume)) :
@@ -253,17 +253,15 @@ theorem returning_turns (h : DescribePremises w permits src env start received)
       CalleeEnds R src prior s g.act earlier k rs (n.afterRow s out evs) ∧
       (n.afterRow s out evs).strand? s = some under ∧
       RunTo (R.started src start received) env ms prior.length ∧
-      (∀ i, i < prior.length → CallWrites.Direct (R.started src start received) env (ms i)) ∧
       ms earlier.length = made ∧ ms later.length = n ∧ ms prior.length = m ∧
       earlier.length < later.length ∧ later.length < prior.length ∧
       stepBy (R.started src start received) env made s = some (ms (earlier.length + 1)) ∧
-      CallWrites.DirectPath (R.started src start received) env s strand.frames.length (ms (earlier.length + 1)) n ∧
+      ReachesAbove (R.started src start received) env s strand.frames.length (ms (earlier.length + 1)) n ∧
       (∀ i, earlier.length + 1 < i → i ≤ later.length → FrameReach.Deep (ms i) s strand.frames.length) ∧
       RunningFrame (R.started src start received) env n s under k ∧
       (∃ below rest, under.frames = k :: below :: rest ∧ below.act = g.act) ∧
       stepBy (R.started src start received) env n s = some (ms (later.length + 1)) ∧
       execRow under.reach (Code.rowAt (R.code src) k.point k.act) n.store [] = .ok out evs (.ret rs) := by
-  have direct := ClauseReads.direct_before (h.lands free so.execution) covered so
   obtain ⟨n, later, under, k, rest, out, evs, rs, past, step, found, frames, ran, lt, ret⟩ :=
     callee_ends h free so.execution ready arrives row
   have same : ∀ y l, (y :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready y s g' → g'.act = g.act →
@@ -271,11 +269,11 @@ theorem returning_turns (h : DescribePremises w permits src env start received)
     intro y l there g' now eq
     rw [read_ready (h.lands free (soFar_before so there).execution) now,
       read_ready (h.lands free (soFar_before so row.before).execution) row.ready, eq]
-  obtain ⟨run, plain, first, last, finish, bound, _, call, path, deep⟩ :=
-    call_turns so.execution direct row ret lt frames rfl same
+  obtain ⟨run, first, last, finish, bound, _, call, path, deep⟩ :=
+    call_turns so.execution row ret lt frames rfl same
   refine ⟨n, later, under, k, out, evs, rs, past,
     ⟨⟨under, n, later, { g with point := resume }, rest, ret, lt, frames, rfl⟩⟩,
-    ?_, run, plain, first, last, finish, lt, bound, call, path, deep, ?_, ⟨_, rest, frames, rfl⟩, ?_, ran⟩
+    ?_, run, first, last, finish, lt, bound, call, path, deep, ?_, ⟨_, rest, frames, rfl⟩, ?_, ran⟩
   · rw [ExitOthers.afterRow_strand?, found]
   · obtain ⟨alive, y, hy, _, pending, mode, tail⟩ := ret.ready
     obtain rfl := Option.some.inj (found.symm.trans hy)

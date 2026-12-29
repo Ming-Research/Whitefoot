@@ -57,8 +57,8 @@ theorem entry_readings {R : Reader} {w : Witness R} {permits : HostPermits} {src
     (mem : fn ∈ (R.source src).fns) (point : entry = entryOf fn) (callee : info.callee = fn.name)
     (entrySig : (R.stateParams src).entry fn = some sig) :
     letI := R.bodyTypes src
-    EntryReadings (R.started src start received) env (R.functions src) (w.realization src) next k.act sig
-      (parameters k.act info passed) := by
+    EntryReadings (R.started src start received) env (R.functions src) (w.realization src) next f.act sig
+      (parameters f.act info passed) := by
   letI := R.bodyTypes src
   subst point
   have atMade := soFar_before so row.before
@@ -81,7 +81,6 @@ theorem entry_readings {R : Reader} {w : Witness R} {permits : HostPermits} {src
   obtain ⟨i, j, body, b', v', n', o, K, rt, each⟩ := EntryArguments.entry_node passes covered formed typed others rows
     ways references h free firstSo ready arrives first mem actual.point entrySig
   intro s' y' fr gn i' gf gb run same node
-  rw [actual.act] at same ⊢
   obtain rfl : fr = f := running_same run actual.running same
   have site := h.runs.1 fr.point i j K.node
   obtain ⟨hf, hb, hn, ho⟩ := ViewsProof.viewAt_some K.view

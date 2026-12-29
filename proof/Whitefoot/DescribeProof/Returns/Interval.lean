@@ -82,18 +82,20 @@ continuation. The entry bindings and the store used by the row cover
 are those of the very step that started this activation. -/
 structure SourceInterval (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
     (received : start.Formed) (ms : Nat → Machine SourcePt) (p j e : Nat)
-    (s : StrandId) (under : Strand SourcePt) (k : Frame SourcePt)
+    (s : StrandId) (under : Strand SourcePt) (k : Frame SourcePt) (initial : ActId)
     (callee : String) (store : Store) (passed : List (String × Held)) : Prop where
   facts : letI := R.bodyTypes src
     CallProof.RowPremises (R.functions src) (R.started src start received) (w.realization src) env ms p
   after : j < e
   bound : e < p
-  begins : ∃ s₀ caller g, BeginsAt (R.started src start received) env (ms j) s₀ caller g (ms (j + 1)) k.act
-  stored : (ms (j + 1)).store = bindArgs store k.act passed
+  begins : ∃ s₀ caller g, BeginsAt (R.started src start received) env (ms j) s₀ caller g (ms (j + 1)) initial
+  stored : (ms (j + 1)).store = bindArgs store initial passed
   running : RunningFrame (R.started src start received) env (ms e) s under k
-  roots : ∀ name h, (name, h) ∈ passed → ∀ q ∈ heldPlaces h, KeptRoot s under.holding k.act q.root
+  roots : ∀ name h, (name, h) ∈ passed → ∀ q ∈ heldPlaces h, KeptRoot s under.holding initial q.root
   declaration : ∃ i f b, ∃ cb : Body R.BodyTy, ∃ id,
     AtNode (R.functions src) (w.realization src) k.point callee i f b ∧
+    (∃ y first j₀, RunningFrame (R.started src start received) env (ms (j + 1)) s y first ∧
+      first.act = initial ∧ AtNode (R.functions src) (w.realization src) first.point callee j₀ f b) ∧
     cb.params = f.boundary.bodyParams ∧ EntryBindings cb store id passed
 
 /-- The caller only needs to account for places selected by the callee's
@@ -117,7 +119,7 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     (opens : OpensOnlyWhereWaiting (R.functions src) (w.realization src))
     (after : j < e) (last : e < p)
     (step : stepBy (R.started src start received) env (ms j) s = some (ms (j + 1)))
-    (path : DirectPath (R.started src start received) env s strand.frames.length (ms (j + 1)) (ms e))
+    (path : ReachesAbove (R.started src start received) env s strand.frames.length (ms (j + 1)) (ms e))
     (deep : ∀ i, j + 1 < i → i ≤ e → FrameReach.Deep (ms i) s strand.frames.length)
     (endFrame : RunningFrame (R.started src start received) env (ms e) s under k)
     (frames : ∃ below rest, under.frames = k :: below :: rest ∧ below.act = g.act)
@@ -125,10 +127,10 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     (ran : execRow under.reach (Code.rowAt (R.code src) k.point k.act) (ms e).store [] = .ok out evs (.ret rs))
     (source : ∃ fn i, (w.realization src).site k.point = some (fn, i)) :
     letI := R.bodyTypes src
-    SourceInterval w src env start received ms p j e s under k info.callee store given ∧
+    SourceInterval w src env start received ms p j e s under k (g.origin, ((ms j).counts g.origin).acts) info.callee store given ∧
     KeptOutside (KeptRoot s under.holding k.act)
       (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
-        (ms (j + 1)) k.act d ∧ ParentsThere (ms (j + 1)).store d) ∧
+        (ms (j + 1)) (g.origin, ((ms j).counts g.origin).acts) d ∧ ParentsThere (ms (j + 1)).store d) ∧
         KeptRoot s under.holding k.act d.root ∧ ∀ x, d.root ≠ .constant x)
       (a.emptied ((Control.call entry given dests resume).vacated store)) out := by
   letI := R.bodyTypes src
@@ -152,8 +154,6 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
   have from_ : (w.realized src env start received).StepFrom (ms j) s strand (ms (j + 1)) :=
     ⟨owned, run.agree, row.running, step, run.share, run, nextOwned.edge owned.2.2.1 step⟩
   obtain ⟨below, restEnd, stackEnd, waits⟩ := frames
-  have same := callee_act from_ pending mode stack row.row here body atNode final called path
-    (h.runsAt free endFrame.1).source endFrame.2.2.1 stackEnd waits
   obtain ⟨pos, begun, checked, clear, _⟩ :=
     call_checked_with_destinations from_ nextOwned pending mode stack row.row here body atNode final called calleeBody
   obtain ⟨fn, i, site⟩ := source
@@ -168,7 +168,6 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
   simp only [Machine.afterRow_counts] at stack'
   have firstRun : RunningFrame (R.started src start received) env (ms (j + 1)) s y first :=
     ⟨next, from_.callEnded pending mode stack row.row, found, still, going, _, stack'⟩
-  have le := Nat.le_trans after (Nat.le_of_lt last)
   have firstSite : (w.realization src).site first.point = some (w.views.name fa, w.views.node fa 0) :=
     h.runs.1 entry fa 0 enter
   obtain ⟨_, entryStack⟩ := firstRun.2.2.2.2.2
@@ -188,24 +187,31 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
   constructor
   · have callee := h.callees.calls g.point ci cj caller callNode ev fa ws here body atNode final called
       q before info afterActs into
-    obtain ⟨started, _⟩ := premises.laid.began premises.paths.selfTail (premises.run.before le) firstRun firstSite
-    have ended := (premises.known (Nat.le_of_lt last) endFrame node).1
-    rw [same] at ended
-    obtain ⟨s₀, st₀, g₀, begins⟩ := F.begins
-    have eq := Began.same premises.run begins (Nat.lt_trans after last) ended (Nat.le_of_lt last) started le
-    rw [← eq, boundaryOf, hf] at ofName
+    have lastOwned := (h.runsAt free endFrame.1).source
+    obtain ⟨_, _, current⟩ := begun.under.along nextOwned.2.2.1 path lastOwned
+    obtain ⟨same, _⟩ := waiting_top current lastOwned endFrame
+      ⟨below, restEnd, stackEnd, { g with point := resume }, List.mem_cons_self, waits⟩
+    obtain ⟨above, frame, shape, number, ⟨offset, location⟩, _⟩ := current.parts endFrame.2.2.1
+    have order := StackOrder.activationOrder lastOwned (List.mem_of_find?_eq_some endFrame.2.2.1)
+    rw [stackEnd] at shape order
+    obtain ⟨_, eqFrame⟩ := (front_order shape order).2.2.2 (same.trans number.symm)
+    subst frame
+    have lastSite := h.runs.1 k.point fa offset location
+    obtain ⟨eq, _⟩ := Prod.mk.inj (Option.some.inj (site.symm.trans lastSite))
+    subst fn
+    have sameFn := Option.some.inj (declared.symm.trans hf)
+    subst entryFn
+    have sameBody := Option.some.inj (sourceBody.symm.trans hb)
+    subst entryBody
+    rw [boundaryOf, hf] at ofName
     have matchBody : f.boundary = boundary := Option.some.inj ofName
-    refine ⟨premises, after, last, ?_, ?_, endFrame, ?_, i, f, b, cb, id, ?_, ?_, bindings⟩
-    · rw [same]
-      exact ⟨s₀, st₀, g₀, begins⟩
-    · rw [same]
-      exact begun.stored
+    refine ⟨premises, after, last, F.begins, begun.stored, endFrame, ?_, i, f, b, cb, id, ?_, ?_, ?_, bindings⟩
     · intro name h' mem q hq
-      rw [same]
-      exact (passed_roots begun checked path.above (h.runsAt free endFrame.1).source
-        endFrame.2.1 endFrame.2.2.1 clear mem q hq).1
-    · rw [callee, ← eq]
+      exact (passed_roots begun checked path lastOwned endFrame.2.1 endFrame.2.2.1 clear mem q hq).1
+    · rw [callee]
       exact node
+    · rw [callee]
+      exact ⟨y, first, _, firstRun, rfl, entryNode⟩
     · rw [matchBody]
       exact layout
   have inv := FrameStep.inv_reaches reach (FrameStep.inv_start _)
@@ -219,10 +225,9 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     rw [origin, ← own]
     exact (inv.acts b hb).1
   obtain ⟨inside, mutableRoot, edits⟩ := caller_roots (h.ownership.handles free) (h.ownership.quiet free)
-    (h.ownership.walks free) (h.ownership.starts free) F begun path.above endFrame
+    (h.ownership.walks free) (h.ownership.starts free) F begun path endFrame
     ⟨below, restEnd, stackEnd, { g with point := resume }, List.mem_cons_self, waits⟩
     pos boundBefore allocated finish ran stores
-  rw [same] at inside edits ⊢
   exact edits.widen fun d hd _ => ⟨d, ⟨hd.1, inside d hd, mutableRoot d hd⟩, ov_covers_refl d⟩
 
 /-- Recover the last row and its edits from the caller's arrival. Keep the
@@ -233,7 +238,7 @@ theorem returned_edits {m made : Machine SourcePt} {prior earlier : List (Machin
     {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry passed dests resume))
@@ -247,20 +252,20 @@ theorem returned_edits {m made : Machine SourcePt} {prior earlier : List (Machin
       CalleeEnds R src prior s g.act earlier k rs atEnd ∧ atEnd.strand? s = some under ∧
       ((∃ fn i, (w.realization src).site k.point = some (fn, i)) →
         SourceInterval w src env start received ms prior.length earlier.length later.length s under k
-          info.callee store passed ∧
+          (g.origin, (made.counts g.origin).acts) info.callee store passed ∧
         KeptOutside (KeptRoot s under.holding k.act)
           (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
-            (ms (earlier.length + 1)) k.act d ∧
+            (ms (earlier.length + 1)) (g.origin, (made.counts g.origin).acts) d ∧
             ParentsThere (ms (earlier.length + 1)).store d) ∧
             KeptRoot s under.holding k.act d.root ∧ ∀ x, d.root ≠ .constant x)
           (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store) := by
   letI := R.bodyTypes src
-  obtain ⟨n, later, under, k, out, evs, rs, past, ends, found, run, _, first, last, newest, after, bound,
-    step, path, deep, endFrame, frames, finish, ran⟩ := returning_turns h covered free so ready arrives row
+  obtain ⟨n, later, under, k, out, evs, rs, past, ends, found, run, first, last, newest, after, bound,
+    step, path, deep, endFrame, frames, finish, ran⟩ := returning_turns h free so ready arrives row
   refine ⟨n, later, under, k, rs, n.afterRow s out evs, past, ends, found, ?_⟩
   intro site
   rw [Machine.afterRow_store]
-  rw [← first] at row step
+  rw [← first] at row step ⊢
   rw [← last] at path endFrame finish ran
   have none_ : NoneTaken (turn m prior prior.length) := by rw [newest]; exact so.inOrder
   exact source_root_edits h free row at_.into given.2.2.2.2.1

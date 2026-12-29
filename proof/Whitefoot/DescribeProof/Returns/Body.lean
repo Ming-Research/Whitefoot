@@ -57,10 +57,10 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       let ms := turn m prior
       (∃ fn i, (w.realization src).site k.point = some (fn, i)) →
         SourceInterval w src env start received ms prior.length earlier.length last s under k
-          info.callee store passed ∧
+          (g.origin, (made.counts g.origin).acts) info.callee store passed ∧
         CallProof.KeptOutside (KeptRoot s under.holding k.act)
           (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
-            (ms (earlier.length + 1)) k.act d ∧
+            (ms (earlier.length + 1)) (g.origin, (made.counts g.origin).acts) d ∧
             ParentsThere (ms (earlier.length + 1)).store d) ∧
             KeptRoot s under.holding k.act d.root ∧ ∀ x, d.root ≠ .constant x)
           (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store)
@@ -191,15 +191,16 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       · exact fun _ hd => hd.2.2
       intro v hv cov
       have reads : EntryReadings (R.started src start received) env (R.functions src) (w.realization src)
-          (turn m prior (earlier.length + 1)) k.act entrySig (parameters k.act info passed) := by
-        obtain ⟨_, n, later, next, _, _, ret, actual⟩ := interval
+          (turn m prior (earlier.length + 1)) (g.origin, (made.counts g.origin).acts) entrySig
+          (parameters (g.origin, (made.counts g.origin).acts) info passed) := by
+        obtain ⟨_, n, later, next, _, _, ret, born, actual⟩ := interval
         have eq : turn m prior (earlier.length + 1) = next :=
           turn_eq ((actual.prefixOfReturn.trans ret.before).trans (List.suffix_cons m prior))
-        rw [eq]
+        rw [eq, ← born]
         exact entry_readings rowsPass covered codeFormed rootsTyped others rowsTake ways references h free so row at_
           given ret.before actual mem point callee found
       exact I.listed h mem point callee found declared gives well formed hv cov
-        (values v hv cov) (one v hv cov) reads
+        (return_args _ distinct (given.2.2.2.2.2 v hv cov)) (one v hv cov) reads
     obtain ⟨D, inside, mutableRoot, edits, listed⟩ := suppliedEdits inst
     exact ⟨D, inside, mutableRoot, edits, fun v hv cov => listed v hv cov (one v hv cov)⟩
   obtain ⟨D, inside, mutableRoot, edits, listed⟩ := effects
@@ -214,7 +215,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
           (bodyResult info k.act rs) a1.store a2.store = true ∧
         rowAgrees (R.setting src) (st.applyAll before) info v a1 a2 (parameters k.act info passed) = true := by
     intro v hv cov op hop
-    obtain ⟨last, n, later, next, y, first, ret, actual⟩ := interval
+    obtain ⟨last, n, later, next, y, first, ret, _, actual⟩ := interval
     have firstSo := soFar_before so (actual.prefixOfReturn.trans ret.before)
     have atEntry := entries R w permits src env start received h free next (made :: earlier) firstSo
     obtain ⟨_, _, _, inst, move⟩ := transfer R w permits src env start received h free m prior so s f.readAct

@@ -87,7 +87,8 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
       ∀ p ∈ heldPlaces v, KeptRoot s y.holding lastFrame.act p.root ∧
         ∀ d ∈ dests, store.get? d = none → d.overlaps p = false) ∧
     (passed.map Prod.fst).Nodup ∧
-    (∃ under n later next y f, FrameReturns R src prior s under n later lastFrame rs atEnd ∧
+    (∃ under n later next y (f : Frame SourcePt), FrameReturns R src prior s under n later lastFrame rs atEnd ∧
+      f.act = (g.origin, (made.counts g.origin).acts) ∧
       CallInterval R src env start received s made earlier strand store entry passed n later lastFrame next y f) ∧
     (∀ op, (R.setting src).rowOp info.callee = some op → ¬ R.InSource src lastFrame.point) ∧
       comparedApart (R.setting src) info.sig store (parameters lastFrame.act info passed) = true := by
@@ -180,7 +181,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
   obtain ⟨offset, point⟩ := begun.ready.point path.above lastOwned lastRun ran lastAct
   refine ⟨gives, declared, comparison.1, ⟨_, _, h.runs.1 lastFrame.point fa offset point⟩,
     comparison.2.1, ?_, bound.distinct,
-    ⟨under, n, later, next, y, f, returns, segment.starts, step, firstRun, rfl, lastAct, bound, fresh, path⟩,
+    ⟨under, n, later, next, y, f, returns, rfl, segment.starts, step, firstRun, rfl, lastAct, bound, fresh, path⟩,
     ?_, comparison.2.2⟩
   · intro y hy x v hx
     obtain ⟨_, _, _, endEq⟩ := returns.row

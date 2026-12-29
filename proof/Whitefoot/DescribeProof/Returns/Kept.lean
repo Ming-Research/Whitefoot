@@ -19,7 +19,7 @@ theorem returnsKeepStore : ReturnsKeepStore := by
     inputs a1 args at_ given
   have earlierSo := soFar_before so row.before
   obtain ⟨n, later, under, k, rs, atEnd, _, ends, running, source⟩ :=
-    returned_edits h covered free so ready arrived row at_ given
+    returned_edits h free so ready arrived row at_ given
   let b : BodyReturn R src m prior :=
     { s, f, made, earlier, g, strand, store, events, entry, passed, dests, resume, q, before, info, after, st, inputs,
       a1, args, k, under, rs, atEnd, ready, arrived, row, at_, given, ends, running }

@@ -160,6 +160,28 @@ theorem keep_with_parents {Z : Root → Prop} {D : Place → Prop} {s t : Store}
     rw [was]
     rfl
 
+/-- The frame just above a surviving waiting caller is the one tracked
+at this depth, even if its activation number has changed. -/
+theorem waiting_top (last : w.At m) (reach : R.Reached m)
+    (run : RunningFrame R.code R.env m w.call.strand st f)
+    (waits : ∃ y rest, st.frames = f :: y :: rest ∧ ∃ g ∈ w.below, y.act = g.act) :
+    f.act = w.call.act ∧ st.frames = f :: w.below := by
+  obtain ⟨y, rest, frames, caller, mem, waitsFor⟩ := waits
+  obtain ⟨above, g, shape, number, _⟩ := last.parts run.2.2.1
+  have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some run.2.2.1)
+  rw [frames] at shape order
+  cases above with
+  | nil =>
+    rw [List.nil_append] at shape
+    exact ⟨(congrArg Frame.act (List.cons.inj shape).1).trans number,
+      frames.trans (congrArg (List.cons f) (List.cons.inj shape).2)⟩
+  | cons z above =>
+    have tail := (List.cons.inj shape).2
+    have inside := (front_order (above := above) (g := g) tail order.tail).1 caller mem
+    have lt := ((List.pairwise_cons.mp order.tail).1 caller inside).2
+    rw [waitsFor] at lt
+    exact (Nat.lt_irrefl _ lt).elim
+
 /-- From the caller's store with the vacated destinations removed to
 the end of the callee's last row, all edits at readable roots are under
 the callee's row as selected when the call began. This includes changes
@@ -192,22 +214,7 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   have reach : R.Reached (ms e) :=
     F.reached.earlier run.1 (F.run.reaches (Nat.le_of_lt F.last) (Nat.le_refl p))
   obtain ⟨⟨k, le, last, _⟩, _⟩ := F.progress e F.after (Nat.le_refl _)
-  have current : f.act = (w.atNumber k le).call.act ∧ st.frames = f :: w.below := by
-    obtain ⟨y, rest, frames, caller, mem, waitsFor⟩ := waits
-    obtain ⟨above, g, shape, number, _⟩ := last.parts run.2.2.1
-    have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some run.2.2.1)
-    rw [frames] at shape order
-    cases above with
-    | nil =>
-      rw [List.nil_append] at shape
-      exact ⟨(congrArg Frame.act (List.cons.inj shape).1).trans number,
-        frames.trans (congrArg (List.cons f) (List.cons.inj shape).2)⟩
-    | cons z above =>
-      have tail := (List.cons.inj shape).2
-      have inside := (front_order (above := above) (g := g) tail order.tail).1 caller mem
-      have lt := ((List.pairwise_cons.mp order.tail).1 caller inside).2
-      rw [waitsFor] at lt
-      exact (Nat.lt_irrefl _ lt).elim
+  have current := waiting_top last reach run waits
   obtain ⟨act, stack⟩ := current
   have prior : ∀ g ∈ w.below, g.act.2 < w.call.act.2 := by
     obtain ⟨_, _, ready, is⟩ := begun.running
