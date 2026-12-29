@@ -576,6 +576,10 @@ theorem length_word : MeasureSelects setting paged "len" (.word [Layout.len]) :=
   rw [ite_eq_left rfl, ite_eq_left (by decide), hn]
   rfl
 
+/-- Changing only the path to the whole container loses the length word. -/
+theorem length_empty_refused : ¬ MeasureSelects setting paged "len" (.word []) :=
+  fun selects => selects.1 rfl
+
 /-- A setting that takes a whole number for its own length. -/
 def ownLength : StateSetting :=
   { setting with

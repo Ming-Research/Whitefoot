@@ -291,8 +291,13 @@ def judgePayloads (derives : State σ → Obligation → Bool) (st : State σ) (
     | _ => []
 
 /-- The payload steps of a symbolic code's places whose variant is not derived. -/
-def payloadRejections (_c : SrcCode σ) (_derives : State σ → Obligation → Bool) : List SiteRejection :=
-  []
+def payloadRejections (c : SrcCode σ) (derives : State σ → Obligation → Bool) : List SiteRejection :=
+  (c.transfers derives).flatMap fun (p, st, acts) =>
+    match st with
+    | some st => acts.zipIdx.flatMap fun (a, n) =>
+        refusedAt p (a.place?.toList.flatMap (judgePayloads derives st (acts.take n)))
+    | none => refusedAt p
+        ((acts.filter fun a => a.place?.any fun q => q.path.any SStep.ofPayload).map fun _ => .noState)
 
 /-- REF-4 at the formation of a run of elements: the lower endpoint is at
 most the upper one, asked before the base is read, as a row tests it, and the
