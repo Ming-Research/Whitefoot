@@ -689,6 +689,14 @@ import Whitefoot.RootNames
 import Whitefoot.RowsAlong
 import Whitefoot.MemberView
 import Whitefoot.MemberSteps
+import Whitefoot.MemberSelections
+import Whitefoot.OwnProofs.NamedSelections
+import Whitefoot.OwnProofs.NamedPrefixes
+import Whitefoot.OwnProofs.NamedBindings
+import Whitefoot.OwnProofs.NamedTypes
+import Whitefoot.OwnProofs.NamedLocations
+import Whitefoot.OwnProofs.NamedAccess
+import Whitefoot.OwnProofs.NamedAnswers
 import Whitefoot.MemberReaders
 import Whitefoot.MergedStates
 import Whitefoot.SiteCells
