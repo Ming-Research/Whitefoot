@@ -31,11 +31,12 @@ theorem stage_at (H : Known w permits src env start received m prior) (ready : R
   show (R.code src).rowAt f.point f.act = sourceRowOf (R.code src).base.params (R.code src).base.source posInfo f.point f.act
   have fn_ : (R.code src).base.source.fn? f.point.fn = some fn := fn_
   have two : (f.point.phase == 2) = false := beq_eq_false_iff_ne.2 (by omega)
+  have launch : (f.point.phase == loopLaunchPhase) = false := beq_eq_false_iff_ne.2 (by unfold loopLaunchPhase; omega)
   have leave : (f.point.phase == runLeavePhase) = false := beq_eq_false_iff_ne.2 (by unfold runLeavePhase; omega)
   simp only [SiteCode.rowAt, site, Others.ready_plain H.runs ready]
   unfold SiteCode.plainRow
   rw [fn_]
-  simp only [two, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  simp only [two, launch, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
 theorem stage_taken (borrows : HostArgumentBorrowsPresent) (H : Known w permits src env start received m prior)
     (described : R.Described src env start (m :: prior)) (ready : Ready m s f)
