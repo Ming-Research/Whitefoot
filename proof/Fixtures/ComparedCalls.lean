@@ -244,6 +244,7 @@ theorem argumentsApart_of
     simp only [hs, hl, ht] at at_
     exact of_decide_eq_true at_
 
+omit [TypeSys α] in
 theorem clear_of {x y : CallEffect} (h : y.access.write = true → r.standsAt m frame "main" 0 y.access.path = true →
     ∀ n z, r.standsAt m frame "main" 0 (x.access.path.upTo n) = true →
       r.selectedAt m frame "main" 0 (x.access.path.upTo n) = some z → ∀ q ∈ r.placesAt m frame "main" 0 y.access.path,
@@ -272,6 +273,7 @@ theorem around_decided (h : ArgumentsApart r m frame "main" 0 s b args) : around
   List.all_eq_true.mpr fun x hx => Bool.and_eq_true_iff.mpr
     ⟨clear_of (h.around x.1 x.2 (.inl hx)), clear_of (h.around x.2 x.1 (.inr hx))⟩
 
+omit [TypeSys α] in
 theorem belowApart_of {x y : CallEffect} (h : (x.access.write || y.access.write) = true →
     ∀ X, r.belowAt m frame "main" 0 x.access.path = some X → ∀ p ∈ X.places,
       (∀ Y, ((r.standsAt m frame "main" 0 y.access.path = true ∧ r.selectedAt m frame "main" 0 y.access.path = some Y) ∨
