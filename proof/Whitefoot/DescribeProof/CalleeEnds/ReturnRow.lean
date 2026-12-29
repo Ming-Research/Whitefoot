@@ -78,10 +78,17 @@ theorem return_row (reads : StateReading src prm sp bound) (laws : StateLaws σ)
     funext label
     simp only [nm, zero, exitName]
     change toString pt.pos ++ "." ++ toString (0 : Nat) ++ " " ++ label = toString pt.pos ++ ".0 " ++ label
-    rw [String.append_assoc (toString pt.pos) "." _, String.append_assoc (toString pt.pos) _ " "]
+    apply congrArg (fun stem : String => stem ++ label)
+    rw [String.append_assoc, String.append_assoc]
     rfl
   rw [ite_eq_right (show ¬ leavePhase 0 ≤ pt.phase by rw [zero]; decide), dispatch, zero]
   dsimp only
+  split
+  all_goals first
+    | exact deliveries_nil
+    | (rename_i eq; exact absurd eq (by decide))
+    | (rename_i eq _; exact absurd eq (by decide))
+    | skip
   split
   · next e one =>
     have row : RowReads prm sp src f pt.pos m True rd := ⟨walk.exprs, walk.atoms, fun _ => walk⟩
