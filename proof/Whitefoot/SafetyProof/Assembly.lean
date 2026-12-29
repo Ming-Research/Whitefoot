@@ -1,6 +1,6 @@
 import Whitefoot.SafetyProof.Ordered
 import Whitefoot.CallProof.Progress
-import Whitefoot.ViewsProof.Constants
+import Whitefoot.SafetyProof.Calls
 
 /-! # Conditional construction of the safety statements
 
@@ -48,11 +48,8 @@ variable {i d}
 
 theorem Static.basis (s : i.Static d) : i.Basis d := by
   letI := R.bodyTypes i.src
-  obtain ⟨inv, p, ok, reads⟩ := s.views.constArgs
-  exact ⟨⟨i.accepts.calls, s.nodes, s.structural, s.members, suppliedCodeConfined d.witness i.base.supplied⟩,
-    ViewsProof.constArgs_of_const2 ok reads, s.paths, s.lawful, s.written,
-    siteCode_startArgsAreValues (R.code i.src), s.made, s.opens, s.unkeyed,
-    NodesAlike.of_views s.views.agree s.runs s.listed⟩
+  exact prefixCallBasis d.witness i.base i.accepts d.entry s.nodes s.structural s.members
+    s.views.agree s.views.constArgs s.paths s.lawful s.written s.made s.opens s.unkeyed s.runs s.listed
 
 theorem Static.siteInputs (s : i.Static d) : SiteInputs i.code i.env (R.judges i.src) (i.view d) := by
   obtain ⟨_, _, typed, _⟩ := i.base.entry.2.typed

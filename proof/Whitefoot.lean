@@ -1693,6 +1693,7 @@ import Whitefoot.SafetyPremises.Composition
 import Whitefoot.SafetyPremises.Launched
 import Whitefoot.SuppliedConditions
 import Whitefoot.SafetyProof
+import Whitefoot.SafetyProof.RaceInputs
 import Whitefoot.SafetyProof.History
 import Whitefoot.SafetyProof.Ordered
 import Whitefoot.SafetyProof.Assembly

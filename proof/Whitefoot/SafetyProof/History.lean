@@ -94,7 +94,7 @@ structure OrderedSites (c : Started SiteCode) (env : Env) (J : Judges Q) (r : La
   plain : c.start.CallerPlain
   edge : ∀ m u src xs, Execution c env (m :: u :: xs) → stepAt c env u src = some m → NoneTaken m →
     Before c env (Histories c env (fun a ys => X a ys ∧ Prior c env J r a)) m →
-    HandlesCountedIn m → EdgeFacts c env J r m
+    EdgeFacts c env J r m
   own : SeparatesAsOwn7 c.code J r
   apart : ∀ m xs, Execution c env (m :: xs) → NoneTaken m → X m xs → Ordered m →
     ∀ f, LaunchingAt c env m f → WidenedApartHoldsAt J r m f
@@ -105,42 +105,25 @@ theorem SiteInputs.orderedSites (h : SiteInputs c env J r) (g : Grounds c env J 
     OrderedSites c env J r X := by
   refine ⟨h.choice, h.formed, h.views, h.names, h.plain, ?_, g.own,
     fun m _ _ _ _ _ => g.apart m, fun m _ _ _ _ _ => g.words m⟩
-  intro m u src xs ex step _ past _
+  intro m u src xs ex step _ past
   obtain ⟨_, prev⟩ : (∃ s, stepAt c env u s = some m) ∧ Execution c env (u :: xs) := ex
   obtain ⟨ms, run, eq, _⟩ := indexed prev
   have reach : Reaches c env (Machine.start c) u := eq ▸ run.started (Nat.le_refl _)
   have free := (past u m src reach step (.refl _) xs prev).2.ordered.1
   exact ⟨h.cells u m src reach free step, h.waits u m src reach free step, h.places u m src reach free step⟩
 
-/-- The nine arguments of JointSteps.race at this edge. The count is
-already known. Launches used by the denotation precede m strictly. -/
+/-- The nine arguments of JointSteps.race at this edge. Only the final
+ordering step consumes the count. Launches precede m strictly. -/
 theorem OrderedSites.race (h : OrderedSites c env J r X) {m u src xs}
     (ex : Execution c env (m :: u :: xs)) (step : stepAt c env u src = some m) (none : NoneTaken m)
     (past : Before c env (Histories c env (fun a ys => X a ys ∧ Prior c env J r a)) m)
-    (count : HandlesCountedIn m) :
-    let V := viewsAt c r.views m
-    let den := denotesAt c env (launchDenotes r) m
-    SeparationSound J V den ∧ PermittedChoice J V env ∧ StartArgsAreValues (P := SourcePt) c ∧
-      CoveredIn V den m ∧ PositionReadsApart J V den ∧ SitesFaithfulIn c J V den env m ∧
-      RowsStayLocalIn c env m ∧ FirstFrameTailsIn c V env m ∧ CopiesUnnamedIn c env m := by
-  have here := h.edge m u src xs ex step none past count
+    : JointInduction.RaceInputs c env J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m := by
+  have here := h.edge m u src xs ex step none past
   obtain ⟨_, prev⟩ : (∃ s, stepAt c env u s = some m) ∧ Execution c env (u :: xs) := ex
   obtain ⟨ms, run, eq, _⟩ := indexed prev
   have reach : Reaches c env (Machine.start c) u := eq ▸ run.started (Nat.le_refl _)
-  have old := (past u m src reach step (.refl _) xs prev).2
-  have launch := past.project (K := AtLaunch c env J r) fun _ _ _ a => a.2.launch
-  have sound := launchesSeparateAt (m := m) (r := r) fun l => (launch.atLaunch l).1
-  have pos := launchWordsApartAt (m := m) (r := r)
-    (fun l => (launch.atLaunch l).1) (fun l => (launch.atLaunch l).2)
-  have fits := siteCode_launchesFitAt h.formed h.views (launchDenotes r) here.cells pos
-  refine ⟨sound, LaunchViews.permittedChoice_viewsAt h.choice (reach.tail step), siteCode_startArgsAreValues c.code,
-    LaunchAccesses.coveredAfterNone reach step old.none, pos, ⟨fits, here.waits⟩, here.rows,
-    firstFramesMakeNoTail c env r.views u m src reach old.ordered.1 step, ?_⟩
-  intro n y taken
-  obtain ⟨before, v, next, after⟩ := taken
-  exact copyNamesApart_of_plainRows (c := c) h.plain
-    (fun pt act => SiteCode.rowAt_plain (c := c.code) h.names pt act) here.rows
-    ⟨before, .step _ _ _ (.strand y) next after⟩ y
+  exact raceInputsAtEdge h.choice h.formed h.views h.names h.plain reach step
+    (past.project (K := Prior c env J r) fun _ _ _ a => a.2) here.cells here.waits here.rows
 
 theorem OrderedSites.arrival (h : OrderedSites c env J r X) {m xs}
     (run : Execution c env (m :: xs)) (none : NoneTaken m)
@@ -157,8 +140,8 @@ theorem OrderedSites.arrival (h : OrderedSites c env J r X) {m xs}
     obtain ⟨ms, path, eq, _⟩ := indexed prev
     have reach : Reaches c env (Machine.start c) u := eq ▸ path.started (Nat.le_refl _)
     have old := (past u m s reach step (.refl _) ys prev).2
-    obtain ⟨sound, choice, values, cover, positions, sites, rows, tails, names⟩ := h.race run step none past count
-    exact orderStep reach step old.ordered.1 old.ordered.2 sound choice values cover positions sites rows tails names
+    have inputs := h.race run step none past
+    exact inputs.step reach step old.ordered.1 old.ordered.2
       (past.project fun _ _ _ a => a.2.counted) count
 
 theorem orderedHistory (h : OrderedSites c env J r X)
