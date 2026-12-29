@@ -279,10 +279,15 @@ def usedRefs (f : SourceFn) (ps : List SPos) : List String :=
   match ps with
   | [] => []
   | p :: _ =>
-    let names := (ps.flatMap fun q => ((stmtAt f.body q).toList.flatMap fun s => s.stmt.subtrees)).filterMap fun
-      | .node "pbase" [.leaf x] => List.lookup x.text (scopeAt f p)
-      | _ => none
-    names.eraseDups.filter (isReference f ((fnPositions f).length + 1))
+    let nodes := ps.flatMap fun q => (SoloMember.statement p q).statementNodes f
+    let scope := scopeAt f p
+    (namedBases f nodes).eraseDups.filter fun r =>
+      scope.any (·.2 == r) && isReference f ((fnPositions f).length + 1) r
+
+theorem usedRefs_in_scope {f : SourceFn} {p : SPos} {ps : List SPos} {r : String}
+    (h : r ∈ usedRefs f (p :: ps)) : ∃ e ∈ scopeAt f p, e.2 = r := by
+  obtain ⟨e, mem, eq⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp (List.mem_filter.mp h).2).1
+  exact ⟨e, mem, eq_of_beq eq⟩
 
 /-- The reference variables declared outside a member that it may bind, of those
 in `outside`: what a statement of a run declares, which the statements after it

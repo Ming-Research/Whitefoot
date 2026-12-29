@@ -254,6 +254,13 @@ def SoloMember.statementNodes (m : SoloMember) (f : SourceFn) : List (SPos × Tr
     | some s => s.own.map (p, ·)
     | none => []
 
+/-- Resolve each base where it occurs. A nested binding may hide a name
+that was visible at the beginning of the run. -/
+def namedBases (f : SourceFn) (nodes : List (SPos × Tree)) : List String :=
+  nodes.filterMap fun
+    | (p, .node "pbase" [.leaf x]) => List.lookup x.text (scopeAt f p)
+    | _ => none
+
 /-- Whether an edge of the member leaves it other than by its normal
 continuation [GRAM-13]: a return, a propagation, whose failure returns
 [ERR-3], a tail transfer, or a break, a continue or a delivery whose target is

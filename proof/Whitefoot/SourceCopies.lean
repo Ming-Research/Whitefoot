@@ -1423,15 +1423,12 @@ private theorem args_append {as bs : List (String × Held)} (h : ArgsPlain as) (
     ArgsPlain (as ++ bs) := fun a ha => (List.mem_append.mp ha).elim (h a) (h' a)
 
 private theorem usedRefs_plain {f : SourceFn} (hf : FnNames f) (ps : List SPos) : NamesPlain (usedRefs f ps) := by
-  unfold usedRefs
-  split
-  · exact fun _ no => nomatch no
-  · intro n hn
-    obtain ⟨t, _, e⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp (List.mem_filter.mp hn).1)
-    try dsimp only at e
-    split at e
-    · exact ((SourceNames.scopeAt hf _).lookup e).plain
-    · cases e
+  intro n hn
+  cases ps with
+  | nil => cases hn
+  | cons p ps =>
+    obtain ⟨e, mem, rfl⟩ := usedRefs_in_scope hn
+    exact (SourceNames.scopeAt hf p e mem).plain
 
 private theorem readRefs_plain (home : String → ActId) {k : List (String × Held) → Row SourcePt}
     (rest : ∀ refs, RowPlain (k refs)) :

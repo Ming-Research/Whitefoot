@@ -823,9 +823,7 @@ def nodes : List (SPos × Tree) := c.member.statementNodes c.f
 reference parameter no assignment rebinds, whose referent the caller passed: it
 is no binding of this activation. -/
 def outerRefs : List String :=
-  (c.nodes.filterMap fun
-    | (p, .node "pbase" [.leaf x]) => List.lookup x.text (scopeAt c.f p)
-    | _ => none).filter fun r =>
+  (namedBases c.f c.nodes).filter fun r =>
       !c.inner.contains r && isReference c.f ((fnPositions c.f).length + 1) r &&
         !(c.f.refParams.contains r && !rebindsRoot c.f (fnPositions c.f) r)
 
