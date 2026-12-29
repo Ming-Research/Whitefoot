@@ -1566,6 +1566,7 @@ import Whitefoot.SafetyProof.SequentialArrivals
 import Whitefoot.SafetyProof.ArrivalOrder
 import Whitefoot.StateCallsAgree
 import Whitefoot.StateCallLengths
+import Whitefoot.WindowRecords
 import Whitefoot.ComparedCalls
 import Whitefoot.StateProof.ComparedCalls
 import Whitefoot.ViewsProof.Overlap

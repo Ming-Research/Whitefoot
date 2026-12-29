@@ -83,11 +83,14 @@ private theorem int_type {ty : MT} {b : Nat} {s : Bool} {z : Int}
 
 private theorem typed_integer {v : Owned} {b : Nat} {s : Bool}
     (h : I.typed v (.owned (.int b s)) = true) : ∃ z, v = .int b s z := by
-  change fitsF I.cells (v.size + 1) (.int b s) v [] = true at h
   cases v with
   | int w sign z =>
     cases int_type h
     exact ⟨z, rfl⟩
+  | handle _ =>
+    have bad : ((rowOf I.inv (.int b s)).release == .handle) = true := h
+    unfold rowOf at bad
+    split at bad <;> cases bad
   | _ => exact (Bool.false_ne_true h).elim
 
 private theorem read_back {w : Owned} {u : Ty} (h : I.typed w (.owned u) = true) :
