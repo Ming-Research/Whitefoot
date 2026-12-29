@@ -344,6 +344,7 @@ import Fixtures.TypeAgreementTesting
 import Fixtures.HeaderChanges
 import Fixtures.HeaderIdentities
 import Fixtures.ArrivalValues
+import Fixtures.QueryAnswers
 import Fixtures.ChangedParts
 import Fixtures.CallValues
 import Fixtures.HeaderPartsGrown

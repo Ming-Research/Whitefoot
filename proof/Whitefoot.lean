@@ -1969,6 +1969,13 @@ import Whitefoot.DescribeProof.SiteBegins
 import Whitefoot.DescribeProof.ViewedArrivals
 import Whitefoot.DescribeProof.RunLaunches
 import Whitefoot.ArrivalValues
+import Whitefoot.QueryReads
+import Whitefoot.QueryComparison
+import Whitefoot.QueryPath
+import Whitefoot.QueryBase
+import Whitefoot.QueryMeasures
+import Whitefoot.QuerySites
+import Whitefoot.QueryAnswers
 import Whitefoot.DescribeProof.SitePrepares
 import Whitefoot.DescribeProof.SiteReturn
 import Whitefoot.DescribeProof.SiteResume
