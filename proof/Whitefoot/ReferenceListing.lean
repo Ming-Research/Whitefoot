@@ -106,7 +106,7 @@ theorem ListedFrame.standing {src : StepSource} (before : ListedFrame c env m L 
     (delivery : ∀ flow, flowOf c.code.base.params c.code.base.source pt = some flow →
       flow.closed = true → ∀ name, Writes c.code m L src a name →
       ((L.step c.code m src n).now flow.reads a name).target ∈ flow.at_ (flow.nodeAt pt) name)
-    (continues : ∀ name writer d u input, Pending c env name m L writer d u input →
+    (continues : ∀ name writer d u input, ReferenceDelivery.Pending c env name m L writer d u input →
       d.recipient = a → ¬Writes c.code m L src a name →
       ∀ f, rowFrame? m src = some f → f.act = writer →
         (∀ v, f.point.caller = some (.member v) → f.point.phase ≠ memberReturnPhase) ∧
@@ -193,6 +193,62 @@ namespace RefersAsListed
 
 variable {f : Frame SourcePt} {t : Strand SourcePt} {fs : List (Frame SourcePt)}
   {store : Store} {evs : List RowEvent} {ctl : Control SourcePt}
+
+/-- Recover the actual running frame for a row of the frame induction.
+In particular, the entry index in LeadsAt refers to this strand's launch. -/
+theorem runningRow {id : StrandId} (step : stepBy c env m id = some n)
+    (frame : rowFrame? m (.strand id) = some f) (lookup : m.strand? id = some t)
+    (row : execRow t.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl) :
+    t.id = id ∧ ∃ rest, Launch.Running c env m t f rest store evs ctl := by
+  obtain ⟨_, _, raw⟩ := stepBy_next step
+  obtain ⟨live, ⟨x, look, active⟩, room⟩ := stepStrand_next_shape raw
+  have eq := Option.some.inj (look.symm.trans lookup)
+  subst x
+  have key := strand?_id lookup
+  refine ⟨key, ?_⟩
+  cases empty : t.pending with
+  | cons => simp [rowFrame?, lookup, empty] at frame
+  | nil =>
+    cases mode : t.mode <;> try simp [rowFrame?, lookup, empty, mode] at frame
+    cases frames : t.frames with
+    | nil => simp [frames] at frame
+    | cons g rest =>
+      have head : g = f := by simpa [frames] using frame
+      subst g
+      exact ⟨rest, live, by rw [key]; exact lookup, active, room, empty, mode, frames, row⟩
+
+/-- In a row step, check other activations only at points actually
+present before the step. The executing frame and the new activations
+use the exact control returned by the row. -/
+theorem rowStep {src : StepSource} (listed : RefersAsListed c env m L)
+    (past : Followed c env m L) (step : stepAt c env m src = some n) (live : n.ended = none)
+    (other : ∀ g, rowFrame? m src = some g →
+      ∀ y ∈ m.strands, ∀ h ∈ y.facing, h.act ∈ m.store.acts → h.act ≠ g.act →
+        ListedFrame c env n (L.step c.code m src n) h.act h.point)
+    (own : ∀ (st : Strand SourcePt) g rest out events control, src = .strand st.id →
+      Launch.Running c env m st g rest out events control → stepBy c env m st.id = some n →
+      StandingFrames.LeadsAt (ListedFrame c env n (L.step c.code m src n)) g
+        (m.counts g.origin) m.store.acts (n.members.drop m.members.length) control) :
+    RefersAsListed c env n (L.step c.code m src n) := by
+  cases existsFrame : rowFrame? m src with
+  | none => exact listed.noRow past step live existsFrame
+  | some active =>
+    let present := fun (a : ActId) (p : SourcePt) =>
+      ∃ y ∈ m.strands, ∃ h ∈ y.facing, h.act = a ∧ h.point = p
+    have on : StandingFrames.On present m := fun y hy h hh => ⟨y, hy, h, hh, rfl, rfl⟩
+    refine (StandingFrames.stepAtFrame (K' := ListedFrame c env n (L.step c.code m src n))
+      past.reached step on (fun empty => by rw [existsFrame] at empty; contradiction)
+      (fun g frame act p alive apart here => ?_)
+      (fun g frame _ _ id which st lookup out events control row => ?_)).resolve_left
+        (fun bad => bad live)
+    · obtain ⟨y, hy, h, hh, rfl, rfl⟩ := here
+      exact other g frame y hy h hh alive apart
+    · subst src
+      obtain ⟨key, rest, run⟩ := runningRow (c := c) (env := env) (id := id) (n := n)
+        step frame lookup row
+      exact own st g rest out events control (by rw [key]) run (by rw [key]; exact step)
+
+#print axioms rowStep
 
 /-- An executing row can have unused copies but never a pending input. -/
 theorem running (listed : RefersAsListed c env m L) (past : Followed c env m L)
