@@ -10,7 +10,7 @@ The proof of `OthersAndAtomic` takes the same restriction in a second form: that
 the origin of each frame's activation is the strand's own, which chapter 7's
 `ExitHistory.frame_ids` gives. `Holds.lean` (`keeps`, `act_own`),
 `Parameters.lean` (`given`), `Forms/Came.lean`, `Forms/Inside.lean` (`ready_id`,
-`binding_since`) and `others_since` take it there. Both forms change with #1890.
+`binding_since`) and `others_since` take it there. Both forms change with #2253.
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the machine's steps.
@@ -25,8 +25,9 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 /-- A frame is read in its own activation, at the source's own point: one that saves
 no calling activation, or the statement or header a site is launched from.
 
-It holds because no executed row began a site (`barePoints`): realization admits no
-node for an overlap site. #1890 lets it admit one. A member's
+It holds because no executed row began a site (`barePoints`): the premises of a
+described program say that none launches a group (`DescribePremises.unlaunched`),
+which #2253 removes. A member's
 points then save the caller, so they are not of this form; and the restriction
 reaches a member's callees too: they stand at points without a caller, so this
 theorem holds of them, but their activations have the member's origin, so

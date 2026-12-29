@@ -388,15 +388,15 @@ theorem done_typed (d : RowDone C P Ty) (plain : literalsWithoutHandles d.R.prog
     obtain ⟨u, prior', cut'⟩ := d.toRowRun.boundary_exists (pre ++ [e]) ⟨post, by rw [split]; simp⟩
     exact carried_kept (here_at begins split cut) plain typed once (sounds _ _ _ _ rfl cut) kept cut'
 
-variable {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
+variable {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
   {evs : List RowEvent} {ctl : Control P}
 
 /-- The store a row leaves and the values its control carries hold only
 handles of the list, at their types. -/
-theorem row_typed (rows : RowsKeepHandleTypesAt R m) (plain : literalsWithoutHandles R.prog = true) (reach : R.Reached m)
+theorem row_typed (rows : R.RowsKeepHandleTypesAt m) (plain : literalsWithoutHandles R.prog = true) (reach : R.Reached m)
     (run : R.AgreedRun m) (registry : HandleMoves.Registry m)
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (typed : Typed R H m)
-    (running : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok store evs ctl) :
+    (running : R.Running m s st f) (res : R.result m st f = .ok store evs ctl) :
     (∀ r t, TypedRoot R H m.strands r t → Good R.tc H store r t) ∧
       ∀ fn j b node e, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → b.nodes[j]? = some node →
         e ∈ node.evs → ∀ p ∈ handlesCarried R.tc R.prog b e ctl, p ∈ H := by
@@ -425,8 +425,8 @@ theorem row_typed (rows : RowsKeepHandleTypesAt R m) (plain : literalsWithoutHan
   let d : RowDone C P Ty := StepRowContext.done
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
       store, events := evs, ctl, reached := reach, running, point, body, atNode, state
-      out := Realized.outAt_of (R := R) body (pass.atNode (List.getElem?_eq_some_iff.mp atNode).1).after
-      result := res, agrees := agree, shared := Realized.shares_of_running run.share running point body state
+      out := SeqRun.outAt_of (R := R) body (pass.atNode (List.getElem?_eq_some_iff.mp atNode).1).after
+      result := res, agrees := agree, shared := SeqRun.shares_of_running run.share running point body state
       history := run }
   subst context
   exact done_typed d plain registry typed once kept
@@ -438,9 +438,9 @@ the list at their types begins it on objects of the list, each of the type of
 the handle and of the declaration of each of the statement's bindings that
 names it. Of the machine this asks no frame's agreement and no fact but that
 the run reaches it. -/
-theorem begin_names (rows : RowsKeepHandleTypesAt R m) (reach : R.ReachedWith (fun _ => True) m)
+theorem begin_names (rows : R.RowsKeepHandleTypesAt m) (reach : R.ReachedWith (fun _ => True) m)
     (registry : HandleMoves.Registry m) (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (typed : Typed R H m)
-    (running : RunningFrame R.code R.env m s st f) {after : Store} {o : ObjId} {hd : Atomic} {n : P}
+    (running : R.Running m s st f) {after : Store} {o : ObjId} {hd : Atomic} {n : P}
     (ran : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok after evs (.atomicBegin o hd n))
     {fn j : Nat} {b : Body Ty} {node : Node Ty} (point : R.nodeOf f.point = some (fn, j))
     (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) :
@@ -469,7 +469,7 @@ theorem begin_names (rows : RowsKeepHandleTypesAt R m) (reach : R.ReachedWith (f
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
       store := after, events := evs, ctl := .atomicBegin o hd n, runs := reach, running, point, body, atNode
       state
-      out := Realized.outAt_of (R := R) body (pass.atNode (List.getElem?_eq_some_iff.mp atNode).1).after
+      out := SeqRun.outAt_of (R := R) body (pass.atNode (List.getElem?_eq_some_iff.mp atNode).1).after
       result := res }
   have there : Ev.atomicBegin x h g ∈ node.evs := Ev.mem_of_getLast? last
   have only : node.evs = [.atomicBegin x h g] := d.toRowRun.atomic_only there
@@ -487,9 +487,9 @@ theorem begin_names (rows : RowsKeepHandleTypesAt R m) (reach : R.ReachedWith (f
 /-- Each object a strand begins a statement on is of the list, at the type
 `beginAtType` asks of the statement's bindings and handles and of each binding
 of the strand that names the object. -/
-theorem begin_typed (rows : RowsKeepHandleTypesAt R m) (reach : R.ReachedWith (fun _ => True) m)
+theorem begin_typed (rows : R.RowsKeepHandleTypesAt m) (reach : R.ReachedWith (fun _ => True) m)
     (registry : HandleMoves.Registry m) (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (typed : Typed R H m)
-    (mem : st ∈ m.strands) (live : m.ended = none) {after : Store} {os : List ObjId}
+    (mem : st ∈ m.strands) (live : m.ended = none) (calm : R.Calm m) {after : Store} {os : List ObjId}
     (cap : beginCapture R.code m st = some (f, after, os)) {o : ObjId} (ho : o ∈ os) :
     ∃ u, (o, .shared, u) ∈ H ∧ beginAtType R.tc R.prog R.nodeOf st.frames f after o u = true := by
   have found := strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 mem
@@ -505,7 +505,7 @@ theorem begin_typed (rows : RowsKeepHandleTypesAt R m) (reach : R.ReachedWith (f
         exact ⟨_, _, _, _, _, owed, mode, frames, rfl, ran⟩
       · cases cap
     · cases cap
-  have running : RunningFrame R.code R.env m st.id st f := ⟨reach.2.2.1, live, found, owed, mode, callers, frames⟩
+  have running : R.Running m st.id st f := ⟨⟨reach.2.2.1, reach.2.2.1.busy_row ran, calm⟩, live, found, owed, mode, callers, frames⟩
   have res : R.result m st f = .ok after evs (.atomicBegin target hd n) := ran
   obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach running res
   have point := rf.point
@@ -608,9 +608,9 @@ private theorem alike_of_typed (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ 
 
 /-- The statement bindings of a running frame that name one object of the list
 are declared alike, those its row begins a statement with among them. -/
-theorem names_alike (rows : RowsKeepHandleTypesAt R m) (reach : R.ReachedWith (fun _ => True) m)
+theorem names_alike (rows : R.RowsKeepHandleTypesAt m) (reach : R.ReachedWith (fun _ => True) m)
     (registry : HandleMoves.Registry m) (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (typed : Typed R H m)
-    (running : RunningFrame R.code R.env m s st f) {fn j : Nat} (point : R.nodeOf f.point = some (fn, j)) :
+    (running : R.Running m s st f) {fn j : Nat} (point : R.nodeOf f.point = some (fn, j)) :
     rowNamesAlike (nodeAt? R.tc R.prog R.pr fn j) m.store f.act
       (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true := by
   unfold rowNamesAlike

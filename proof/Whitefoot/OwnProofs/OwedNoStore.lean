@@ -36,23 +36,24 @@ agreement under the next machine's own: the first frame of each strand by
 `frameAgreesAt_of_valued`, the frames that wait by `suspendedAgree_after`
 (`CapturesKept`). The strand's queue is not read: the places it owes are those
 of the hypothesis. -/
-theorem allAgree_of_valuedAt_kept {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+theorem allAgree_of_valuedAt_kept {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
     {st : Strand P} (hfrom : R.StepFrom m s st m')
     (hsame : ∀ t st', m'.strand? t = some st' →
       ∃ st0, m.strand? t = some st0 ∧ st'.frames = st0.frames)
     (h : (R.valuedAt m).AllAgree m') : R.AllAgree m' := by
   have carries := hfrom.carries
-  obtain ⟨hreach, _, _, hstep, _⟩ := hfrom
+  have hstep := hfrom.goes
+  obtain ⟨hreach, _⟩ := hfrom
   obtain ⟨hrec, hall⟩ := h
   refine ⟨hrec, fun hne t st' hst' => ?_⟩
   obtain ⟨st0, hst0, hfr⟩ := hsame t st' hst'
   have hag := hall hne t st' hst'
   cases hfr' : st'.frames with
-  | nil => simp [Realized.StackAgrees]
+  | nil => simp [SeqRun.StackAgrees]
   | cons f' rest =>
     rw [hfr'] at hag
     have hfr0 : st0.frames = f' :: rest := hfr.symm.trans hfr'
-    simp only [Realized.StackAgrees] at hag ⊢
+    simp only [SeqRun.StackAgrees] at hag ⊢
     obtain ⟨⟨fn, j, b, a, hn, hb, ha, hf⟩, hsus⟩ := hag
     refine ⟨?_, ?_⟩
     · exact frameAgreesAt_of_valued carries hreach.2.2.1 hstep hst0 hfr0 hst' hfr' rfl hn hb ha hf
@@ -62,7 +63,7 @@ end
 
 /-- Block E (#1632): the end of an object's life that delivers to no place, the
 one step a strand owes that changes no store, keeps the invariant. -/
-theorem owedEndOfLifeAgrees {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
+theorem owedEndOfLifeAgrees {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P}
     {s : StrandId} {st : Strand P} {o : ObjId} {tail : List Pending} (hfrom' : R.StepFrom m s st m')
     (hp : st.pending = Pending.endOfLife o none :: tail) : R.AllAgree m' := by
   obtain ⟨_, _, hst, hstep, _⟩ := id hfrom'
