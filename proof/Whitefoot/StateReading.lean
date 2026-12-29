@@ -1,4 +1,5 @@
 import Whitefoot.Arrivals
+import Whitefoot.RowExpressions
 import Whitefoot.StateRows
 import Whitefoot.StatePlaces
 import Whitefoot.DeclaredInvariants
@@ -236,6 +237,30 @@ def EntrySig.ListsRuns (sig : EntrySig σ) : Prop :=
     ∀ (V : Owned) (z : Int), 0 ≤ z → z.toNat < V.partCount →
       (σ.slot ty V z).map (σ.toRelSetting.slotPath ty) = some [z.toNat]
 
+/-! ## Calls of supplied instances -/
+
+/-- The expression evaluated at this point of the source. A list stage
+uses its current item, including the rewrite after a part move. For an
+ordinary statement the held row itself only moves the owner, and the
+rewritten statement evaluates its call at `afterPartMove`. -/
+def InstanceExpression (prm : RowParams) (src : Source) (pt : SourcePt) (pi : PosInfo)
+    (marked : Option String) (e : Tree) : Prop :=
+  match listStage? prm src pt.fn pi.stmt pt.phase with
+  | some (es, i, second) => marked = none ∧ DescribeProof.listedExpr pi.scope es i second = some e
+  | none =>
+    ∃ stmt, (pt.phase = 0 ∧ partMove? pi.scope pi.stmt = none ∧ stmt = pi.stmt ∨
+      pt.phase = afterPartMove ∧ ∃ m, partMove? pi.scope pi.stmt = some m ∧ stmt = m.stmt) ∧
+      (marked = none ∧ DescribeProof.RowCall stmt e ∨ marked = some "spawn" ∧ DescribeProof.RowStart stmt e)
+
+/-- A call or start of a library or host instance writes one argument per
+parameter [GRAM-8]. Compare before pairing names with operands, even if an
+operand stops the row before it can pass the arguments. -/
+def InstanceArgumentsWritten (src : Source) (prm : RowParams) : Prop :=
+  ∀ ⦃pt : SourcePt⦄ ⦃f : SourceFn⦄ ⦃pi : PosInfo⦄ ⦃marked : Option String⦄ ⦃e : Tree⦄
+    ⦃t : CallTarget⦄ ⦃as : List Tree⦄, src.fn? pt.fn = some f → posInfo f pt.pos = some pi →
+      InstanceExpression prm src pt pi marked e → instanceOf? prm src pt.fn marked e = some (t, as) →
+      as.length = t.params.length
+
 /-! ## The condition -/
 
 /-- A struct declares an invariant. An enclosing type can carry it through
@@ -251,6 +276,7 @@ named constants hold at the start of an execution.
 
 - `table`, `operation`: at each value row of the operation table the rows run
   the table, and the setting applies a row as the rows do [OP-17].
+- `instanceArguments`: a supplied instance takes all the written operands.
 - `rowKeys`: where an expression the source types calls a row, the key the acts
   name the row by reads back as the row and the type arguments the call writes,
   so the setting applies the row the call runs [CALL-6].
@@ -326,6 +352,7 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
     OpFamily.ofSpelling? row = some (.op o) → prm.operation row targs ws = tableOperation row targs ws
   operation : ∀ (r : String) (ws : List Owned),
     σ.apply r ws = (prm.operation (rowKeyParts r).1 (rowKeyParts r).2 ws).toOption
+  instanceArguments : InstanceArgumentsWritten src prm
   rowKeys : ∀ f ∈ src.fns, ∀ p ∈ typedExprs f, ∀ (ck : List Tree) (row : String), p.2.kids = [.node "call" ck] →
     resolveCall prm src (.node "call" ck) = .operation row →
       rowKeyParts (rowKeyOf row (callTargs ck)) = (row, callTargs ck)

@@ -228,6 +228,9 @@ def HeldCells (prm : RowParams) (src : Source) (f : SourceFn) : Prop :=
   a run's slots.
 - `heldCells`: a subscript or a run's endpoint that a statement's second row
   reads from a held value has the cell of the step the source writes.
+- `measures`: a step the rows read as a measure is no field to them [OP-15], so
+  no walk of a place goes on below it. A measure that a field declares is that
+  field [MSR-1], and the rows read it as one.
 - `constructions`, `arms`, `destructured`: a constructed value has the tag and
   the order of fields its type has, and an arm or a destructuring reads the
   fields its variant or struct has.
@@ -242,6 +245,7 @@ structure PlacesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ
     PageTypes pageTy ∧ AllGiven (typeEquations prm sp src f rootTy pageTy) ∧
     ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → PlaceSelects prm src f rootTy x.1 p
   heldCells : ∀ f ∈ src.fns, HeldCells prm src f
+  measures : ∀ s how, prm.measure src s = some how → prm.step src s = none
   constructions : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (ck : List Tree) (tag : Nat) (fields : List String) (t : σ.Ty),
     x.2.kids = [.node "call" ck] → resolveCall prm src (.node "call" ck) = .construction tag fields →
     sp.exprTy f x.1 x.2 = some t →
