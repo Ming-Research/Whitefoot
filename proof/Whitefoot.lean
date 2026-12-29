@@ -1816,6 +1816,7 @@ import Whitefoot.DescribeProof.InPlaceWay
 import Whitefoot.DescribeProof.InPlaceTest
 import Whitefoot.DescribeProof.InPlaceBranches
 import Whitefoot.DescribeProof.HostOutcome
+import Whitefoot.DescribeProof.HostResult
 import Whitefoot.DescribeProof.ListCallTypes
 import Whitefoot.DescribeProof.ListCallsFill
 import Whitefoot.DescribeProof.HostPassed
