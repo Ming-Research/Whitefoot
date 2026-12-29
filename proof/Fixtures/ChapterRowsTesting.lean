@@ -1,3 +1,4 @@
+import Whitefoot.ChapterSettingProof.RowWindows
 import Whitefoot.Prelude.Boundary
 import Fixtures.ChapterSetting
 import Fixtures.WindowLaws
@@ -33,6 +34,22 @@ def filled (writes : String → List (String × RowRegion) := declaredWrites) : 
     rowRefs := fun f => ((operation f).map windowRefs).getD [] }
 
 def table : StateSetting := (filled declaredWrites).chapterSetting
+
+theorem records_read : RecordRows table := by
+  intro fn name h
+  have op : (operation fn).map (·.spelling) = some name := h
+  obtain ⟨o, ho, rfl⟩ := Option.map_eq_some_iff.mp op
+  left
+  refine ⟨o, rfl, ?_, ?_⟩
+  · change ((operation fn).map windowRefs).getD [] = _
+    rw [ho]
+    rfl
+  · change declaredWrites fn = _
+    simp [declaredWrites, ho]
+
+theorem records_keep : RowKeeps table ∧ RowChanges table :=
+  let leaves := ChapterInput.stored_leaves (I := filled declaredWrites) input_lawful.program
+  ⟨rowKeeps_of records_read leaves, rowChanges_of records_read leaves⟩
 
 /-- Control without the state's domain checks. -/
 def unchecked : StateSetting :=
@@ -166,7 +183,14 @@ def frontSlots := [win slotsT [7] 4, value 9]
 #guard frontSlots.all (fun o => σ.typed o.2 o.1) && (winPlaceFront.admits [slotsT, Ty.u8]).isNone &&
   (winPlaceFront.eval Layouts.machine [slotsT, Ty.u8] (frontSlots.map (·.2))).isSome
 #guard (table.rowStored "place_front" frontSlots).isNone
-#guard (table.rowStored "grow" [boxed (win runSlots [] 0), number 1]).isNone
+def admittedOnly : StateSetting :=
+  { table with rowStored := fun op os => do
+      guard (os.all fun p => σ.typed p.2 p.1)
+      let row ← windowRows.find? (·.op.spelling == op)
+      let ts ← os.mapM fun p => MT.ownedTy? p.1
+      guard (row.admits ts).isSome
+      unchecked.rowStored op os }
+#guard (admittedOnly.rowStored "grow" [boxed (win runSlots [] 0), number 1]).isNone
 
 /-- Read both lists from a real specialization, independently of the
 lists used by the preservation proof. -/

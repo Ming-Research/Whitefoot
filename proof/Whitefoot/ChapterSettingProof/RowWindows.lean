@@ -223,7 +223,8 @@ private theorem grow_leaves (program : L3.ProgramInventory I.inv) : Leaves I .gr
 private theorem growPaged_leaves (program : L3.ProgramInventory I.inv) : Leaves I .growPaged := by
   intro x os ws r a b k i ty stored ref input output
   obtain ⟨typed, ts, out, types, adm, sel, ev, rfl, _⟩ := stored_some (row := winGrowPaged) rfl stored
-  obtain ⟨t, c, _, _, _, rfl, _, _, grown⟩ := grow_eval (tys := ts) (vs := os.map (·.2)) (res := out) ev
+  obtain ⟨t, c, _, _, _, rfl, _, _, grown⟩ := grow_eval (lay := Layouts.machine) (tys := ts)
+    (vs := os.map (fun x : MT × Owned => x.2)) (res := out) ev
   obtain ⟨u, _, _, _, _, box, _⟩ := growTo_some grown
   have shape : shapeOf u = some .paged := by
     simp only [winGrowPaged, box] at adm
