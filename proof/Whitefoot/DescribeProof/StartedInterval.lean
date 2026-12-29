@@ -52,12 +52,12 @@ theorem child_activation (h : DescribePremises w permits src env start received)
   | @call s st g callers store events entry resume args dests row stored valid =>
     obtain ⟨⟨_, step⟩, older⟩ := execution_tail ex
     have reach := newest_reached older
-    have ownStep : stepBy (R.started src start received) env made s = some next := by
-      refine FrameLevels.own_step reach row.ready step first.1 fun same => ?_
+    have ownStep := FrameLevels.own_step reach row.ready step first.1 (by
+      intro same
       rw [same] at lookup
       refine BegunFrames.call_unnumbered g.origin ((FrameReach.struct_reaches reach).allocated
         (List.mem_of_find?_eq_some lookup) (List.mem_append_left _ ?_))
-      exact List.mem_map.2 ⟨_, List.mem_map.2 ⟨_, by rw [stack]; exact List.mem_cons_self, rfl⟩, rfl⟩
+      exact List.mem_map.2 ⟨_, List.mem_map.2 ⟨_, by rw [stack]; exact List.mem_cons_self, rfl⟩, rfl⟩)
     obtain ⟨z, hz, frames⟩ := call_stack ownStep row
     have same := Option.some.inj (hz.symm.trans lookup)
     subst z
@@ -65,7 +65,7 @@ theorem child_activation (h : DescribePremises w permits src env start received)
     obtain ⟨_, y', here, _, pending, _⟩ := ready
     have same := Option.some.inj (here.symm.trans found)
     subst y'
-    have bottom : FrameReach.At n s 0 k.act :=
+    have bottom : FrameReach.At n _ 0 k.act :=
       at_frames found (above := []) (callers := []) alone (fun _ => by rw [pending]; rfl)
     rw [← eq] at bottom stays
     have kept := (level_kept level later n so.execution sub stays).1
