@@ -11,7 +11,7 @@ parameter of its callee is a value parameter [WAIT-3], so what acceptance asks o
 before a start (`State.temporariesKept`) refuses none of these programs.
 
 An ordinary call that borrows an element or a run of a run is refused: the move comes
-between the run and the act that divides it (`Act.divides?`). Nothing here says that the
+between the run and the act that divides it (`Act.divides`). Nothing here says that the
 draft refuses such a call.
 -/
 

@@ -110,6 +110,21 @@ theorem typed_quiet_act (laws : StateLaws σ) (wf : S.WellFormed = true) (params
   | refPart => exact typed_refPart laws wf formed coded kept cover lasts was taken output coverT
   | slice => exact typed_slice laws wf formed lasts was taken output
   | formRange => exact typed_formRange laws wf formed lasts was taken output
+  | entries name len map set t e =>
+    have ok := formed
+    simp only [Act.formedIn, Bool.and_eq_true] at ok
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨fresh, _⟩, ne⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := ok
+    obtain ⟨_, _, _, _, _, _, refers, _, _, _, _, _, captured, own, _⟩ := mapEntriesAt_parts taken.2.2
+    have node : (S.perform (.entries name len map set t e)).node? name = some ⟨name, .val (.ref
+        ((S.targetsOf S.nodes.length map).filterMap (S.entriesTarget (S.canon map) (S.canon set)))), t⟩ :=
+      RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
+    refine typed_run laws wf formed rfl lasts was taken output rfl node ?_ own refers
+      (EntryArguments.there_of_captured captured)
+    intro tg mem
+    obtain ⟨_, _, eq⟩ := List.mem_filterMap.1 mem
+    unfold State.entriesTarget at eq
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 eq
+    rfl
   | _ =>
     refine typed_quiet laws wf formed quiet lasts was taken output ?_
     intro _ eq

@@ -75,7 +75,7 @@ def SStep.code : SStep → RStep
 one list for each way the state gives it: a run of a run, or a part of one,
 starts with the steps of what it is taken of. There are none where the state
 keeps a prefix of the place alone, as a loop's header does, or where it is
-selected by a segment, which chapter 9's paths have no step for. -/
+selected by a segment or a key set, whose elements the steps here do not name. -/
 def State.captureSteps {σ : StateSetting} (st : State σ) : Nat → RefTarget → List (Option (List RStep))
   | 0, _ => [none]
   | n + 1, t =>
@@ -89,7 +89,7 @@ def State.captureSteps {σ : StateSetting} (st : State σ) : Nat → RefTarget �
     | .interval _ lo hi (some ref) => below ref [.range lo hi]
     | .element ref path => below ref (path.map SStep.code)
     | .page i => [some [.page i]]
-    | .segment _ | .all | .saved _ => [none]
+    | .segment _ | .all | .saved _ | .entries .. => [none]
 
 /-- The steps of the place `path` below a target, from the target's root, and
 whether they are all of them (`State.captureSteps`). -/

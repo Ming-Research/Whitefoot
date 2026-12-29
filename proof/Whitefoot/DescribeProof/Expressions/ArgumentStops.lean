@@ -52,7 +52,10 @@ theorem arguments_stop_of_reading (H : Known w permits src env start received m 
   have given := H.for_reading (s := s) fn_ listed
     (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes False)
     ready (fun e => e) (fun stands => RowAt.valid stands)
-  have taken := arguments_evaluated given (fun i => (operands_taken H.places H.forms H.entries given i).2)
+    (fun _ {_ _ _} stands => by
+      obtain ⟨u, path, _⟩ := RowAt.stands stands
+      exact H.whole s f strand ready found u _ path)
+  have taken := arguments_evaluated given (fun i => (operands_taken H.places H.forms H.entries H.selections given i).2)
     (later := []) (fuel := n) (k := k) (acc := acc) made typed (by rw [List.append_nil]; exact edge)
     placed row present
   have stopped : WalkTaken (α := List (String × Held)) (st.applyAll pre) (ps.flatMap (·.2.1)) b out
