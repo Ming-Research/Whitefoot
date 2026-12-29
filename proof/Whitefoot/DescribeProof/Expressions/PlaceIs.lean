@@ -174,7 +174,7 @@ theorem NumberRef.table (n : NumberRef σ st v s ref w) : (ownedAt s w.map).any 
   obtain ⟨_, _, _, _, _, found⟩ := n
   exact found.table
 
-theorem _root_.Kernel.PlaceAt.IsNumber.ref {q : PlaceAt} (is_ : q.IsNumber st a v w) :
+theorem _root_.Kernel.PlaceAt.IsNumber.numberRef {q : PlaceAt} (is_ : q.IsNumber st a v w) :
     q.path = [] ∧ ∃ ref, q.through = some ref ∧ NumberRef σ st v a.store ref w := by
   obtain ⟨_, empty, ref, through, t, ver, mark, found⟩ := is_
   exact ⟨empty, ref, through, t, ver, found.one, found.other, mark, found.number⟩

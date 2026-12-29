@@ -159,8 +159,9 @@ theorem targetAt_emptied {st : State σ} {v : SValuation} {s u : Store} (h : Emp
       obtain rfl : e = q := List.mem_singleton.1 mem
       rcases source with ⟨plain, _⟩ | ⟨saved, _, ordinary, _⟩ | ⟨number, other, _⟩ |
         ⟨par, below, held, srcTy, capture, ordinary, content, refers, _, selected, more⟩
-      · cases marked : t.entriesLength <;> unfold targetAt <;>
-          simp only [hp, hr, hv, hty, hpar, hbase, plain, marked, Bool.false_eq_true, ↓reduceIte]
+      · have self : (Capture.plain == Capture.plain) = true := rfl
+        unfold targetAt
+        simp only [hp, hr, hv, hty, hpar, hbase, plain, self, ↓reduceIte]
       · cases capture : t.capture with
         | saved l =>
           unfold targetAt

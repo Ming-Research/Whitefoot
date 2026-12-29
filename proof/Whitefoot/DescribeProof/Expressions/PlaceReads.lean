@@ -354,7 +354,7 @@ theorem place_read_evaluated (given : OperandPremises env start received m prior
       obtain ⟨reached, reads, _⟩ := value v holds covers
       rcases reads (.inl there) use with is_ | ⟨w, at_w, _, is_⟩
       · exact .inl ⟨is_.names, facts.reads prem.laws cut use goes_ ordinary holds covers reached is_ got⟩
-      · obtain ⟨empty, ref, through, n⟩ := is_.ref
+      · obtain ⟨empty, ref, through, n⟩ := is_.numberRef
         have same := number_stored n.table
         rw [at_w, value_] at same
         cases same

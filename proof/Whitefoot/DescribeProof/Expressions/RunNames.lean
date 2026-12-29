@@ -267,20 +267,15 @@ theorem atom_last {rd : ActReads σ} {name x : String} {fuel : Nat} {a : Tree} {
         exact ⟨init, last, [], by rw [List.append_nil]; exact whole, main, .inl rfl⟩
       · obtain ⟨⟨as, q⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
         obtain ⟨_, _, gives⟩ := Option.bind_eq_some_iff.1 gives
-        cases root : q.root with
-        | some r =>
-          simp only [root] at gives
-          obtain ⟨_, one, gives⟩ := Option.bind_eq_some_iff.1 gives
-          cases one
-          cases gives
-          exact ⟨as, _, [], by rw [List.append_nil], rfl, .inl rfl⟩
-        | none =>
-          simp only [root] at gives
-          obtain ⟨_, one, gives⟩ := Option.bind_eq_some_iff.1 gives
-          obtain ⟨_, _, one⟩ := Option.map_eq_some_iff.1 one
-          cases one
-          cases gives
-          exact ⟨as, _, [], by rw [List.append_nil], rfl, .inl rfl⟩
+        obtain ⟨form, one, gives⟩ := Option.bind_eq_some_iff.1 gives
+        cases gives
+        refine ⟨as, form, [], by rw [List.append_nil], ?_, .inl rfl⟩
+        unfold PlaceAt.forming at one
+        split at one
+        · cases one
+          rfl
+        · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 one
+          rfl
     · cases gives
     · obtain ⟨⟨as, q⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
       dsimp only at gives

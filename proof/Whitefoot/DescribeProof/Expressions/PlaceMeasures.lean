@@ -101,7 +101,7 @@ theorem stored_named (given : OperandPremises env start received m prior s f K f
       · exact ⟨is_, fun u got => facts.reads prem.laws cut use goes ordinary holds covers reached is_ got,
           measures.based cut measuring use v holds covers, u, got, says⟩
       · -- A number of selected entries has no measure.
-        obtain ⟨empty, ref, through, n⟩ := number.ref
+        obtain ⟨empty, ref, through, n⟩ := number.numberRef
         obtain ⟨_, _, fits⟩ := facts.number cut ref w through empty use v holds covers n
         have same := number_stored n.table
         rw [at_w, owned_of_get got] at same
