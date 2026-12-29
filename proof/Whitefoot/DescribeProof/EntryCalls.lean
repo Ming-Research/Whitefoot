@@ -202,12 +202,12 @@ def Fired (prm : RowParams) (src : Source) (f : SourceFn) (p : SourcePt) (s0 : T
   | .call entry args _ _ => ∃ e, Enters prm src f.name false e entry args ∧ Placed prm src f p s0 e
   | .start entry args _ _ _ => ∃ e, Enters prm src f.name true e entry args ∧ ∃ s, Rowed f p s0 s ∧ RowCall s e
   | .host fn .. => ∃ e, CallsHost prm src f.name e fn ∧ Placed prm src f p s0 e
-  | .tail .. => ∃ s e, Rowed f p s0 s ∧ s.prod = "return_stmt" ∧ RowCall s e ∧ Transfers prm src e
+  | .tail entry .. => entry = entryOf f ∧ ∃ s e, Rowed f p s0 s ∧ s.prod = "return_stmt" ∧ RowCall s e ∧ Transfers prm src e
   | .joinOne .. => p.phase = 5
   | _ => True
 
 theorem fired_called {s : Tree} {ph : Nat} (rowed : Rowed f p s0 s) (same : ph = 5 → p.phase = 5)
-    (c : Control SourcePt) (h : Called prm src f.name ph s c) : Fired prm src f p s0 c := by
+    (c : Control SourcePt) (h : Called prm src f f.name ph s c) : Fired prm src f p s0 c := by
   cases c with
   | call entry args dests resume =>
     obtain ⟨e, at_, enters⟩ := h
@@ -219,8 +219,8 @@ theorem fired_called {s : Tree} {ph : Nat} (rowed : Rowed f p s0 s) (same : ph =
     obtain ⟨e, at_, enters⟩ := h
     exact ⟨e, enters, .inl ⟨s, rowed, at_⟩⟩
   | tail entry args rel =>
-    obtain ⟨kind, e, at_, transfers⟩ := h
-    exact ⟨s, e, rowed, kind, at_, transfers⟩
+    obtain ⟨point, kind, e, at_, transfers⟩ := h
+    exact ⟨point, s, e, rowed, kind, at_, transfers⟩
   | joinOne dest next => exact same h
   | _ => exact True.intro
 
@@ -258,7 +258,7 @@ theorem sourceRow_fired {act : ActId} (caller : p.caller = none) (fn_ : src.fn? 
   unfold sourceRowOf sourceRowWith
   simp only [caller, fn_, info]
   have called : ∀ {pt : SourcePt} {pi : PosInfo}, pt.fn = p.fn →
-      RowFinishes (Called prm src f.name pt.phase pi.stmt) (stmtRow (fun q _ => q) prm src posInfo pt act f pi) := by
+      RowFinishes (Called prm src f f.name pt.phase pi.stmt) (stmtRow (fun q _ => q) prm src posInfo pt act f pi) := by
     intro pt pi same
     rw [← named, ← same]
     exact stmtRow_called
@@ -767,7 +767,7 @@ theorem row_begins (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
     obtain ⟨name, names, at_⟩ := enters.names
     exact ⟨name, named ▸ at_, placed_given accepts reads caller state hf named stands names (.inl placed)⟩
   | tail entry args rel =>
-    obtain ⟨s, e, rowed, kind, at_, transfers⟩ := fired
+    obtain ⟨_, s, e, rowed, kind, at_, transfers⟩ := fired
     exact no_transfer accepts reads caller hf named stands rowed kind at_ transfers
   | _ => exact True.intro
 

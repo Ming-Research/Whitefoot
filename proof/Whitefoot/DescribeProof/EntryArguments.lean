@@ -291,20 +291,20 @@ theorem DescribeProof.EntryArguments.entry_node (passes : RowsPassArguments) (co
     show ((R.source src).fn? f.point.fn).isSome = true
     rw [point, (Formed.entry_point g).1]
     exact Option.isSome_iff_exists.2 ⟨g, DescribeProof.Formed.found_fn h.reads hg⟩
-  have before := soFar_before so (List.suffix_refl _)
-  have calls := (rows covered formed typed others R w permits src env entryStart received h free made earlier
-    before).calls
-  obtain ⟨caller, k, strand, store, events, c, fn', args, st, acts, info, inputs, a1, values, point', bound, passed⟩ :=
-    EntryRows.entered runs.toLandsAt covered so calls ready source first
+  obtain ⟨atRow, past, caller, k, strand, store, events, c, fn', args, st, acts, info, inputs, a1, values, sub, point', bound, passed⟩ :=
+    EntryRows.entered runs.toLandsAt covered so (fun n prior sub =>
+      (rows covered formed typed others R w permits src env entryStart received h free n prior
+        (soFar_before so sub)).calls) ready source first
+  have before := soFar_before so sub
   obtain rfl : fn' = g := Formed.function_same h.reads passed.mem hg (by
     have same := congrArg SourcePt.fn (point'.symm.trans point)
     rwa [(Formed.entry_point fn').1, (Formed.entry_point g).1] at same)
-  have gives := passes covered formed typed others rows R w permits src env entryStart received h free made earlier
-    before (so.before _ (List.suffix_refl _)) caller k strand passed.ready passed.found st acts info inputs
+  have gives := passes covered formed typed others rows R w permits src env entryStart received h free atRow past
+    before (so.before _ sub) caller k strand passed.ready passed.found st acts info inputs
     passed.state passed.owed passed.traced store events c (entryOf fn') args passed.ran passed.enters a1 values passed.taken
   have signed := source_signed h.accepts h.reads passed.mem entry passed.given passed.callee
-  obtain ⟨given, -, -⟩ := passed_meets runs.toLandsAt so.execution (List.suffix_refl _)
-    (references covered formed ways R w permits src env entryStart received h free made earlier before) bound.received passed.toPassedTo
+  obtain ⟨given, -, -⟩ := passed_meets runs.toLandsAt so.execution sub
+    (references covered formed ways R w permits src env entryStart received h free atRow past before) bound passed.toPassedTo
     gives ready arrives first signed
   have reach := newest_reached so.execution
   have read : f.readAct = f.act := Others.read_ready runs.toLandsAt ready
@@ -320,9 +320,9 @@ theorem DescribeProof.EntryArguments.entry_node (passes : RowsPassArguments) (co
   -- What the caller's row bound.
   obtain ⟨-, _, found, -, -, -, callers, frames⟩ := passed.ready
   obtain rfl := Option.some.inj (found.symm.trans passed.found)
-  have row : RanRow (R.started src entryStart received) made caller _ k callers store events c :=
+  have row : RanRow (R.started src entryStart received) atRow caller _ k callers store events c :=
     ⟨passed.ready, found, frames, passed.ran⟩
-  obtain ⟨_, _, _, real⟩ := row.realized (h.runsAt free (newest_reached (execution_tail so.execution).2))
+  obtain ⟨_, _, _, real⟩ := row.realized (runs.toLandsAt.earlier so.execution sub)
   -- What chapters 7 and 9 say where the activation begins.
   obtain ⟨reads, rt, leads⟩ := h.entered free m (made :: earlier) so.execution so.inOrder
     (List.cons_ne_nil _ _) s f ready arrives first _ hg point sig entry i j body fn b n o K.node K.code K.view

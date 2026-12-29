@@ -421,8 +421,20 @@ theorem first_entered (h : DescribePremises w permits src env start received) (c
     have reach := newest_reached ex
     have runs := h.runsAt free reach
     have described : R.Described src env start (made :: earlier) := so.before _ (List.suffix_refl _)
-    have began := first_began (h.lands free so.execution) so.execution ready (fun n later sub =>
-      EntryRows.never_tails ((h.lands free so.execution).earlier so.execution sub) covered (so.before _ sub)) first
+    have lands := h.lands free so.execution
+    cases first_origin lands so.execution ready first
+    case inr delayed =>
+      obtain ⟨_, _, path⟩ := delayed
+      obtain ⟨_, _, _, _, _, _, _, _, _, rel, _, sub, row, _, _, _, bound⟩ :=
+        EntryRows.clearing_received path lands so.execution ready.1
+      have atRow := lands.earlier so.execution sub
+      obtain ⟨g, hg, point, _⟩ := EntryRows.transfer_entry atRow covered (so.before _ sub) row
+      refine ⟨g, hg, point, fun i j body node code x t param => ?_⟩
+      obtain ⟨_, _, _, real⟩ := row.realized atRow
+      obtain ⟨v, one, two⟩ := EntryArguments.entering_copies (i := i) (k := j)
+        (.inr (.inr ⟨rel, rfl⟩)) real node code param
+      exact ⟨v, bound.bindings.placed _ _ one, bound.bindings.placed _ _ two⟩
+    rename_i began
     have bounds := (PlaceFrame.reached reach).2.2
     have finish : ∀ {k : StrandId} {st0 : Strand SourcePt} {c0 : Frame SourcePt} {callers : List (Frame SourcePt)}
         {store : Store} {events : List RowEvent} {c : Control SourcePt} {entry : SourcePt} {args : List (String × Held)},

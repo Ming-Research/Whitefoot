@@ -168,6 +168,34 @@ theorem clearing_received {w : Witness R} {permits : HostPermits} {m : Machine S
     bound.after_cleanup (ExitHistory.recordedAt (h.suffix ex sub).landed.arrived)
       (preserved live) own selected⟩
 
+/-- Locate the argument row in the execution before the first arrival.
+A call or start is adjacent. A transfer can have intervening cleanup
+and steps by other strands. -/
+theorem entered {w : Witness R} {permits : HostPermits} {m last : Machine SourcePt}
+    (h : LandsAt w permits src env entryStart received m) (covered : StepStaysCovered)
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m (last :: prior))
+    (calls : ∀ made earlier, (made :: earlier) <:+ (last :: prior) → CallsTake R src env entryStart made earlier)
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+    (source : R.InSource src f.point) (first : R.lastPoint src (last :: prior) s f = none) :
+    ∃ made earlier caller g st0 store events c fn args st before info inputs a1 values,
+      (made :: earlier) <:+ (last :: prior) ∧ f.point = entryOf fn ∧ Received m store f.act args ∧
+        Passed R src made earlier caller g st0 store events c fn args st before info inputs a1 values := by
+  rcases first_origin h so.execution ready first with began | ⟨y, _, path⟩
+  · have runs := h.earlier so.execution (List.suffix_refl _)
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, bound, passed⟩ :=
+      began_with h covered so (calls _ _ (List.suffix_refl _)) (fun row _ =>
+        SiteCode.has_of_ran h.contexts.sites (Others.ready_plain runs row.ready) row.ran) began
+    obtain ⟨_, point, passed⟩ := passed.source h.declarations source
+    exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, List.suffix_refl _, point, bound.received, passed⟩
+  obtain ⟨made, earlier, _, _, _, _, _, _, _, rel, _, sub, row, _, _, _, bound⟩ :=
+    clearing_received path h so.execution ready.1
+  have runs := h.earlier so.execution sub
+  obtain ⟨_, _, _, _, _, _, passed⟩ := row_passes runs covered (so.before _ sub)
+    (calls made earlier sub) row (.inr (.inr ⟨rel, rfl⟩))
+    (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain runs row.ready) row.ran)
+  obtain ⟨_, point, passed⟩ := passed.source h.declarations source
+  exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, sub, point, bound, passed⟩
+
 /-- The first arrival of an activation reads its store at its entry, with each
 root where the activation's entry puts it. -/
 theorem first_places {m : Machine SourcePt} {prior : List (Machine SourcePt)}

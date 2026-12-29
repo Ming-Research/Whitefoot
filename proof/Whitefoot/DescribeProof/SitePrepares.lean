@@ -209,7 +209,8 @@ theorem enters_plain {w : Witness R} {permits : HostPermits} {made : Machine Sou
     · obtain ⟨name, at_, _⟩ := EntryCalls.row_begins h.accepts h.reads caller state
         (EntryRows.source_begins (ph := 0) caller (by exact fun no => no) row.ran)
       exact ⟨name, at_⟩
-    · exact False.elim (EntryRows.never_tails h covered described row)
+    · obtain ⟨g, mem, point, _⟩ := EntryRows.transfer_entry h covered described row
+      exact ⟨g.name, .inl ⟨g, mem, point, rfl⟩⟩
   obtain ⟨name, own | ⟨offset, t, there, kind, _⟩⟩ := at_
   · obtain ⟨g, _, rfl, _⟩ := own
     exact (Formed.entry_point g).2.1
@@ -257,14 +258,15 @@ theorem prepared {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
       rw [role] at plain
       cases plain
     | cons made earlier =>
-      have began := first_began h ex ready
-        (fun _ _ sub => EntryRows.never_tails (h.earlier ex sub) covered (so.before _ sub)) last
-      have runs := h.earlier ex (List.suffix_refl _)
-      have described := so.before _ (List.suffix_refl _)
       have plain : f.point.caller = none := by
-        cases began with
-        | call row _ _ => exact enters_plain runs covered described row (.inl ⟨_, _, rfl⟩) source
-        | start row _ _ => exact enters_plain runs covered described row (.inr (.inl ⟨_, _, _, rfl⟩)) source
+        rcases first_origin h ex ready last with began | ⟨_, _, path⟩
+        · have runs := h.earlier ex (List.suffix_refl _)
+          have described := so.before _ (List.suffix_refl _)
+          cases began with
+          | call row _ _ => exact enters_plain runs covered described row (.inl ⟨_, _, rfl⟩) source
+          | start row _ _ => exact enters_plain runs covered described row (.inr (.inl ⟨_, _, _, rfl⟩)) source
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, sub, row, _⟩ := EntryRows.clearing_bound path h ex
+        exact enters_plain (h.earlier ex sub) covered (so.before _ sub) row (.inr (.inr ⟨_, rfl⟩)) source
       rw [role] at plain
       cases plain
   | some p =>

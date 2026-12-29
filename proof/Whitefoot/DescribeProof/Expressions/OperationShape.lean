@@ -133,7 +133,7 @@ theorem operation_end {pt : SourcePt} {act : ActId} {f : SourceFn} {pi : PosInfo
   · rintro fn args status dest rfl
     exact noHost fn ends
   · rintro entry args rel rfl
-    obtain ⟨_, y, here, cs, _, shape, _, fn⟩ := ends
+    obtain ⟨_, _, y, here, cs, _, shape, _, fn⟩ := ends
     obtain rfl := rowCall_same one here at_
     obtain rfl : ck = cs := by simpa using kids.symm.trans shape
     rw [resolved] at fn

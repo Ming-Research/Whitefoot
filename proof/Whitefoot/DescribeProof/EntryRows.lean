@@ -10,7 +10,7 @@ import Whitefoot.OwnProofs.Overlap
 # The row that starts an activation, and what its edge gives (part L8, #1992)
 
 An activation that arrives for the first time after the program's start was
-started by the row its caller ran in the machine before (`first_began`). The
+started by an earlier row, possibly followed by cleanup (`first_origin`). The
 row is the source's (`source_begins`), and it enters a function of the source or
 a definition the build supplies. The symbolic code gives what the one entered is
 given at the row's point (`EntryCalls.row_begins`). `PassedTo` says all of this
@@ -498,6 +498,24 @@ theorem noTransfer_before {w : Witness R} {permits : HostPermits}
   fun _ _ sub => never_tails (h.earlier so.execution sub) covered
     (so.before _ sub)
 
+/-- The transfer installs the entry of the very function whose statement
+ran, including when the statement uses a moved part. -/
+theorem transfer_entry {w : Witness R} {permits : HostPermits} {made : Machine SourcePt}
+    (h : RunsAt w permits src env entryStart received made)
+    (covered : StepStaysCovered) {earlier : List (Machine SourcePt)}
+    (described : R.Described src env entryStart (made :: earlier)) {s : StrandId} {st : Strand SourcePt}
+    {f : Frame SourcePt} {callers : List (Frame SourcePt)} {store : Store} {events : List RowEvent}
+    {entry : SourcePt} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+    (row : RanRow (R.started src entryStart received) made s st f callers store events (.tail entry args rel)) :
+    ∃ g ∈ (R.source src).fns, entry = entryOf g ∧ f.point.fn = g.name := by
+  have caller := Others.ready_plain h row.ready
+  obtain ⟨_, _, _, state⟩ := ready_state h.static covered described row.ready
+    (SiteCode.has_of_ran h.contexts.sites caller row.ran)
+  obtain ⟨g, mem, named, _, _, fired⟩ := EntryCalls.row_fired h.accepts h.reads caller state
+    (source_begins (ph := 0) caller (by exact fun no => no) row.ran)
+  obtain ⟨point, _⟩ := fired
+  exact ⟨g, mem, point, named⟩
+
 theorem passArgs_names : ∀ (ps : List (String × PassMode)) (hs : List Held) (args : List (String × Held)),
     passArgs ps hs = .ok args → args.map (·.1) = ps.map (·.1)
   | [], [], args, h => by
@@ -534,7 +552,12 @@ theorem supplied_distinct (accepts : R.Accepts src) (reads : R.Reads src) (decla
       exact ⟨_, e, enters⟩
     · obtain ⟨e, enters, _⟩ := fired
       exact ⟨_, e, enters⟩
-    · exact False.elim (EntryCalls.row_begins accepts reads caller state (source_begins caller begins ran))
+    · obtain ⟨point, _⟩ := fired
+      apply False.elim
+      apply outside
+      show ((R.source src).fn? entry.fn).isSome = true
+      rw [point, (entry_point f).1]
+      exact Option.isSome_iff_exists.2 ⟨f, found_fn reads hf⟩
   rcases bound.bound with ⟨g, hg, rfl⟩ | ⟨offset, t, there, kind, hs, xs, passes, rfl⟩
   · refine absurd ?_ outside
     show ((R.source src).fn? (entryOf g).fn).isSome = true
@@ -675,25 +698,6 @@ theorem began_with {w : Witness R} {permits : HostPermits} {m made : Machine Sou
     obtain ⟨st, before, info, inputs, a1, values, passed⟩ :=
       row_passes runs covered described calls row (.inr (.inl ⟨_, _, _, rfl⟩)) (stands row (.inr (.inl ⟨_, _, _, rfl⟩)))
     exact ⟨_, _, _, _, _, _, _, st, before, info, inputs, a1, values, bound, passed⟩
-
-/-- What an activation of a source function that arrives for the first time
-after the program's start was started with. -/
-theorem entered {w : Witness R} {permits : HostPermits} {m made : Machine SourcePt}
-    (h : LandsAt w permits src env entryStart received m) (covered : StepStaysCovered)
-    {earlier : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m (made :: earlier))
-    (calls : CallsTake R src env entryStart made earlier) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
-    (source : R.InSource src f.point) (first : R.lastPoint src (made :: earlier) s f = none) :
-    ∃ caller g st0 store events c fn args st before info inputs a1 values,
-      f.point = entryOf fn ∧ Bound m store f.act args ∧
-        Passed R src made earlier caller g st0 store events c fn args st before info inputs a1 values := by
-  have runs := h.earlier so.execution (List.suffix_refl _)
-  have began := first_began h so.execution ready
-    (fun n later sub => never_tails (h.earlier so.execution sub) covered (so.before _ sub)) first
-  obtain ⟨caller, g, st0, store, events, c, args, st, before, info, inputs, a1, values, bound, passed⟩ :=
-    began_with h covered so calls (fun row _ => SiteCode.has_of_ran h.contexts.sites
-      (Others.ready_plain runs row.ready) row.ran) began
-  obtain ⟨fn, at_, passed⟩ := passed.source h.declarations source
-  exact ⟨caller, g, st0, store, events, c, fn, args, st, before, info, inputs, a1, values, at_, bound, passed⟩
 
 end Source
 
