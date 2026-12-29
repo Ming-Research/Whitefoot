@@ -44,4 +44,20 @@ theorem from_join {edges : List (List (Holder Ty))} {picked : List (Holder Ty)} 
     have all := Joins.fold_back (FromJoin · x) (FromJoin · x) (fun _ _ => fromJoinPair) h
     exact (List.mem_cons.mp predecessor).elim (fun eq => eq.symm ▸ all.1) (all.2 picked)
 
+/-- An alias formed after a join can use the same typed choice as its
+source on the executed edge. Its history names that predecessor. -/
+theorem choices_at_join {tc : TypeCells Ty} {val : Valuation} {store : Store} {rt : Root → Option Ty}
+    {act : ActId} {G : TargetMap} {incoming joined : AState Ty}
+    {edges : List (List (Holder Ty))} {tracks : Holder Ty → Loc Ty → Prop}
+    (predecessor : incoming.holders ∈ edges) (holders : joined.holders = joinEdges edges)
+    (choices : RowBinding.Choices tracks tc val store rt act G incoming) :
+    RowBinding.Choices
+      (fun x l => ∃ y ∈ incoming.holders, y.name = x.name ∧ y.invalid = none ∧ tracks y l)
+      tc val store rt act G joined := by
+  intro x mem valid
+  rw [holders] at mem
+  obtain ⟨y, ym, name, live, keep⟩ := from_join predecessor mem valid
+  obtain ⟨l, lm, history, sel, keys, held, typed⟩ := choices y ym live
+  exact ⟨l, keep lm, ⟨y, ym, name, live, history⟩, sel, keys, by simpa only [name] using held, typed⟩
+
 end Kernel.CaptureArrival

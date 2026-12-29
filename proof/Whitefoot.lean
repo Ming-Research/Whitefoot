@@ -824,6 +824,7 @@ import Whitefoot.OwnProofs.CaptureArrival
 import Whitefoot.OwnProofs.CaptureEvents
 import Whitefoot.OwnProofs.CaptureJoins
 import Whitefoot.OwnProofs.CapturePass
+import Whitefoot.OwnProofs.CapturePrefix
 import Whitefoot.OwnProofs.CaptureRenewal
 import Whitefoot.OwnProofs.CaptureTransport
 import Whitefoot.OwnProofs.Continuing

@@ -1,6 +1,7 @@
 import Fixtures.Examples
 import Fixtures.HeaderIdentities
 import Whitefoot.ArrivalValues
+import Whitefoot.OwnProofs.CapturePrefix
 import Whitefoot.OwnProofs.CaptureTransport
 import Whitefoot.QueryReads
 import Whitefoot.SafetyProof.PrefixInduction
@@ -17,32 +18,8 @@ its machine. This makes no uniqueness claim about histories. -/
 theorem oneRun {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {n : Nat}
     (run : RunTo c env ms n) (v : Nat → Frame P → Valuation) :
     ∃ val : Machine P → Frame P → Valuation, ∀ i ≤ n, val (ms i) = v i := by
-  classical
-  have inc : ∀ i < n, (ms i).taken < (ms (i + 1)).taken := by
-    intro i hi
-    obtain ⟨s, step⟩ := run.2 i hi
-    have earlier : RunTo c env ms i := ⟨run.1, fun j hj => run.2 j (Nat.lt_trans hj hi)⟩
-    exact StrandSteps.taken_lt (execution_reaches (PrefixInduction.actual earlier) _ _ (fromStart_last _ _)) step
-  have grows : ∀ j ≤ n, ∀ i < j, (ms i).taken < (ms j).taken := by
-    intro j
-    induction j with
-    | zero => intro _ i hi; omega
-    | succ j ih =>
-      intro hj i hi
-      have lt := inc j hj
-      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with h | rfl
-      · exact Nat.lt_trans (ih (by omega) i h) lt
-      · exact lt
-  refine ⟨fun m => v (Classical.epsilon fun j => j ≤ n ∧ ms j = m), ?_⟩
-  intro i hi
-  have unique : ∀ j, j ≤ n ∧ ms j = ms i → j = i := by
-    rintro j ⟨hj, eq⟩
-    rcases Nat.lt_trichotomy j i with h | h | h
-    · exact False.elim ((Nat.ne_of_lt (grows i hi j h)) (congrArg Machine.taken eq))
-    · exact h
-    · exact False.elim ((Nat.ne_of_lt (grows j hj i h)) (congrArg Machine.taken eq.symm))
-  have ex : ∃ j, j ≤ n ∧ ms j = ms i := ⟨i, hi, rfl⟩
-  exact congrArg v (unique _ (Classical.epsilon_spec ex))
+  let outside : Machine P → Frame P → Valuation := fun _ _ _ => 0
+  exact ⟨CapturePrefix.valuation ms n v outside, fun _ hi => CapturePrefix.valuation_at run hi v outside⟩
 
 /-- The established ownership interface can consume the rows and
 transports on just the steps that were taken. -/
@@ -408,6 +385,8 @@ def arrived (right : Bool) : Option Bool := do
   let frame ← st.frames.head?
   let header := frame.point.2
   let path := incoming occurrence
+  let arms : List (List (Holder String)) := [0, 2].map fun n => [{ name := "r", targets := [incoming n] }]
+  let joined : AState String := { holders := joinEdges arms }
   let id (endPoint : Nat) := Sym.header header "r" (.binding "xs") [.range] endPoint
   let holder : Holder String := { name := "r", targets := [path.atHeader header "r"] }
   let actual : Valuation := fun s =>
@@ -417,6 +396,8 @@ def arrived (right : Bool) : Option Bool := do
   return frame.point == (0, 5) && captured after &&
     occurrence == (if right then 2 else 0) &&
     lo == (if right then 1 else 0) && hi == lo &&
+    (joined.holders.flatMap (·.targets)).contains path &&
+    (resolve joined (OwnFixture.via "r")).contains path &&
     val (id 0) == lo && val (id 1) == hi &&
     holderSelected OwnFixture.cells val after.store a holder &&
     holderSelected OwnFixture.cells exchanged after.store a holder &&
