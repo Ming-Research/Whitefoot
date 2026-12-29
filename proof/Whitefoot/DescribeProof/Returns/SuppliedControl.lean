@@ -1,5 +1,5 @@
 import Whitefoot.ConcurrencyProof.ReplaySteps
-import Whitefoot.DescribeProof.Returns.SuppliedSteps
+import Whitefoot.DescribeProof.Returns.SuppliedEdits
 import Whitefoot.Prelude.Linked
 import Whitefoot.OwnProofs.ExitControlSame
 import Whitefoot.OwnProofs.ExitHolding

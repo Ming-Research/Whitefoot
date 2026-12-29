@@ -159,7 +159,8 @@ def CloseModes (R : Reader) (src : SourceProgram) : Prop :=
   ∀ caller offset t entry, (R.params src).target caller offset = some t →
     t.kind = .supplied entry → t.closes = true → ∀ p ∈ t.params, p.2 = .owned
 
-/-- The first conjunct of a supplied return, independently of its edits. -/
+/-- Keep the ordered bindings alongside the comparison of the caller's
+arguments so both parts of the return use the same activation. -/
 theorem supplied_apart (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -169,10 +170,10 @@ theorem supplied_apart (h : DescribePremises w permits src env start received)
     (entries : EveryDescribed EntryComparedApart)
     (contexts : SuppliedContexts R src) (modes : CloseModes R src)
     (inst : SuppliedAt R src b.g.point b.entry) :
-    (∃ sig, R.SignatureOf src b.entry b.info.callee sig) ∧
+    (∃ sig, Signed R src b.entry b.info sig ∧ Nonempty (SuppliedInput b env start sig)) ∧
       comparedApart (R.setting src) b.info.sig b.store b.params = true := by
-  obtain ⟨sig, signed, compared, _⟩ := supplied_comparison h covered free so b passes selects entries inst
-  refine ⟨⟨sig, signed.signature⟩, ?_⟩
+  obtain ⟨sig, signed, compared, input⟩ := supplied_comparison h covered free so b passes selects entries inst
+  refine ⟨⟨sig, signed, input⟩, ?_⟩
   obtain ⟨offset, t, other, ty, written, d, target, kind, _, decl, found, agrees, _, outside⟩ := inst
   rcases signed.signature with ⟨fd, mem, eq, _⟩ | ⟨ty', written', _, marked, actual⟩
   · refine absurd ?_ outside
