@@ -130,6 +130,40 @@ theorem Installed.entry (h : Installed d (ms j) (ms (j+1)) st g next fs)
     exact ⟨(Launch.progressAt (Launch.reachedValid (run.started (Nat.le_succ p))) step).2 _ known,
       (keeps p le (Nat.lt_succ_self p)).trans value⟩
 
+theorem arguments (s : SourceSite) (fn : SourceFn) (pi : PosInfo) (first : Arrival) (lo hi : Int)
+    (private_ : ∀ name, "%arg." ++ name ≠ loopBinder pi.stmt s.first)
+    (refs : loopBinder pi.stmt s.first ∉ g.point.refs.map Prod.fst) :
+    let r := rangeOf s fn g pi first lo hi
+    ∀ x ∈ r.args, x.1 ≠ r.binder := by
+  intro r x mem
+  let w := loopMember s.fn fn g.point.inside g.act s.first pi (g.point.refs.map Prod.fst)
+  change x ∈ w.inputs ++ g.point.refs at mem
+  rcases List.mem_append.mp mem with input | ref
+  · obtain ⟨y, _, rfl⟩ := List.mem_map.mp input
+    exact private_ y.1
+  · exact fun eq => refs (List.mem_map.mpr ⟨x, ref, eq⟩)
+
+theorem Installed.first {m u : Machine SourcePt} (h : Installed d m u st g next fs)
+    (apart : ∀ arg ∈ d.args, arg.1 ≠ d.binder) (strict : d.lo < d.hi) :
+    let base := (m.counts g.origin).started
+    let f := d.child g.origin base 0
+    let tail := {g with point := next} :: fs
+    u.strand? st.id = some {Launch.tick st with frames := f :: d.remaining g.origin base tail 1} ∧
+    u.store.root? (.binding f.act d.binder) = some (.owned (.int 64 false d.lo)) := by
+  intro base f tail
+  have pos : 0 < d.size := by unfold Range.size; omega
+  have eq := d.splitAt g.origin base tail pos
+  simp only [Range.remaining, List.drop_zero] at eq
+  have bound := (h.childAt apart pos).2.2.2
+  rw [d.first] at bound
+  refine ⟨?_, bound⟩
+  rw [h.left]
+  change some {Launch.tick st with frames := d.stack g.origin base ++ tail} = _
+  rw [eq]
+  rfl
+
+#print axioms origin
+#print axioms Origin.installation
 #print axioms Installed.entry
 
 end Kernel.DescribeProof.Loop

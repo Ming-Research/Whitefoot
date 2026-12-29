@@ -74,6 +74,21 @@ theorem guardStep (run : Launch.Running b env m st g fs t evs ctl)
   · rw [plain] at reads
     exact .inr ⟨lt, refs, advance run step, names, reads⟩
 
+/-- This includes both descending ranges and the last test after finishStep. -/
+theorem exitStep (run : Launch.Running b env m st g fs t evs ctl)
+    (step : stepBy b env m st.id = some u) (plain : st.reach.redirect = [])
+    (row : Code.rowAt b g.point g.act =
+      withinFrame g.point.inside g.act (loopHeaderRow fn (localPoint g.point) g.act))
+    (info : posInfo fn g.point.pos = some pi)
+    (binder : m.store.root? (slot g (loopBinder pi.stmt g.point.pos)) = some (number lo))
+    (upper : m.store.root? (slot g (hiddenName "upper" g.point.pos)) = some (number hi))
+    (done : hi ≤ lo) :
+    moved m u st g fs (backTo g.point.inside {(localPoint g.point) with phase := leavePhase 1}) ∧
+    u.store.root? (slot g (loopBinder pi.stmt g.point.pos)) = some (number lo) := by
+  have exit_ := ((guardStep run step plain row info binder upper).resolve_right
+    (fun more => by have := more.1; omega)).2
+  exact ⟨exit_, by rw [exit_.2.1]; exact binder⟩
+
 /-- The one write returns to phase two with equal operands. Applying
 guardStep to these operands excludes preparation of another launch. -/
 theorem finishStep (run : Launch.Running b env m st g fs t evs ctl)
