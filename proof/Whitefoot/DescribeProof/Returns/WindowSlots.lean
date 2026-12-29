@@ -39,7 +39,7 @@ theorem argument_source (h : DescribePremises w permits src env start received)
     {name r : String} (listed : (name, r) ∈ b.info.refs) :
     ∃ u t ty, contentIn (evalAll (R.setting src) v b.state) (b.state.canon r) = some u ∧
       b.state.tyOf (b.state.canon r) = some t ∧ (R.setting src).referent t = some ty ∧
-      ArgumentSource b.st b.before b.a1 v (b.state.canon r) u := by
+      HeldReferences.ArgumentSource b.st b.before b.a1 v (b.state.canon r) u := by
   obtain ⟨_, owed, _⟩ := continuation_arguments h covered free so passes b.row b.at_ b.given
   have named := (callFormed_of (ClauseReads.continuation_formed
     (acceptedCodeFormed R src h.accepts h.reads) b.at_.into b.at_.state)).formed
@@ -67,7 +67,7 @@ theorem walk_slots (h : DescribePremises w permits src env start received)
       ∀ d, WritesPlace (R.setting src) b.state b.info v b.a1.store arg t d →
       ∀ p tp, (p, tp) ∈ arg.typedPlaces rty → A p tp)
     {tg : RefTarget} {ty : (R.setting src).Ty}
-    (settled : Settled (R.setting src) b.state v b.a1.store A tg e.held ty)
+    (settled : HeldReferences.Settled (R.setting src) b.state v b.a1.store A tg e.held ty)
     {p : Place} {a c : Owned} {el tp : (R.setting src).Ty} {path : SPath} {r : Path}
     (origin : WalkOrigin b.state v tg p el path)
     (here : ownedAt b.a1.store p = some a) (there : ownedAt a2.store p = some c)

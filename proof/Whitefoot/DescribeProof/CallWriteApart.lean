@@ -257,8 +257,9 @@ theorem call_apart (K : RowFacts R w permits src env entryStart received m prior
 
 /-- The call is made in a machine preceding this arrival. Its arguments
 are evaluated on the edge from the calling frame's point. -/
-theorem _root_.Kernel.callWritesApartBefore : CallWritesApartBefore := by
-  intro frames reach covered formed _ _ _ _ _ _ R w permits src env start received h free m prior so
+theorem attributed_before (frames : FramesAgree) (reach : ParametersReachStorage)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) : EveryDescribed CallWriteApartBefore := by
+  intro R w permits src env start received h free m prior so
     s f _ _ made earlier g strand store events c row q before info after st inputs a1 args atArgs v hv cover z hz
   have soMade := soFar_before so row.before
   have runs := h.runsAt free (newest_reached soMade.execution)
@@ -274,6 +275,10 @@ theorem _root_.Kernel.callWritesApartBefore : CallWritesApartBefore := by
       by simpa using (call_formed h.accepts h.reads atArgs.into atArgs.state).2, rfl,
       .point st inputs atArgs.state ⟨_, atArgs.traced, .inl rfl⟩, atArgs.taken⟩
   exact call_apart K outside atArgs.into atArgs.state on (fun r => .inl (congrFun atArgs.place r)) hv cover hz
+
+theorem _root_.Kernel.callWritesApartBefore : CallWritesApartBefore := by
+  intro frames reach covered formed _ _ _ _ _ _
+  exact attributed_before frames reach covered formed
 
 /-- Combine the two conclusions only after specializing to the same call,
 arrival and valuation. -/

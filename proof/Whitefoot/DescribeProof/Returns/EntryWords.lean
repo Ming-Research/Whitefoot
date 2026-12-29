@@ -10,7 +10,7 @@ so its validity rules out covering writes through the last row.
 
 namespace Kernel.DescribeProof.Returns
 
-open WaysKept Formed StateProof.Extend
+open Kernel.WaysKept _root_.Kernel.DescribeProof.Formed StateProof.Extend
 
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed}
