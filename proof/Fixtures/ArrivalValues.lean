@@ -307,40 +307,37 @@ end Combining
 namespace EmptyRangePrefix
 
 open Combining
+open OwnFixture (Lowered at_ via B u bool nd lit)
+
+def bindRange (n : Nat) : Ev String :=
+  .formRef "r" (at_ "xs" [.range "Array<u64>" (.at n) (.at (n + 1))])
 
 def source : Body String :=
-  { locals := [("r", "Range<u64>", .ref)]
-    syms := [(.at 0, "lo0"), (.at 1, "hi0"), (.at 2, "lo1"), (.at 3, "hi1")] }
-
-def bindRange (act : ActId) (n next : Nat) : Row Probe.Pt :=
-  OwnFixture.captureRow source act
-    (OwnFixture.at_ "xs" [.range "Array<u64>" (.at n) (.at (n + 1))]) fun keys sel =>
-    .write (Place.binding act "r") (sel.capture keys) (.finish (.goto (0, next)))
+  { locals := [("choice", "bool", .own), ("xs", "Array<u64>", .own),
+      ("lo0", "u64", .own), ("hi0", "u64", .own), ("lo1", "u64", .own), ("hi1", "u64", .own),
+      ("r", "Range<u64>", .ref), ("alias", "Range<u64>", .ref)]
+    syms := [(.at 0, "lo0"), (.at 1, "hi0"), (.at 2, "lo1"), (.at 3, "hi1"),
+      (.at 4, "lo1"), (.at 5, "hi1")]
+    nodes := [
+      nd [.input "choice" "bool"] [1],
+      nd [.init "xs" (.leaf (lit (.fullArray [u 1, u 2]))),
+        .init "lo0" (.leaf (lit (u 0))), .init "hi0" (.leaf (lit (u 0))),
+        .init "lo1" (.leaf (lit (u 1))), .init "hi1" (.leaf (lit (u 1))),
+        .branch (B "choice")] [3, 2],
+      nd [bindRange 0] [4],
+      nd [bindRange 2] [4],
+      nd [.formRef "alias" (via "r")] [5],
+      nd [] [6],
+      nd [bindRange 4, .scopeExit []] [] (some 5)] }
 
 /-- Both inputs reach the same join and loop head, through distinct formation rows. -/
-def code : Script := ⟨[[
-  fun act => .finish (.input (Place.binding act "choice") (0, 1)),
-  fun act =>
-    let branch : Row Probe.Pt := .read (Place.binding act "choice") fun choice =>
-      match choice with
-      | .owned (.int _ _ 0) => .finish (.goto (0, 2))
-      | _ => .finish (.goto (0, 3))
-    .write (Place.binding act "xs") (.owned (.fullArray [OwnFixture.u 1, OwnFixture.u 2]))
-      (.write (Place.binding act "lo0") (.owned (OwnFixture.u 0))
-      (.write (Place.binding act "hi0") (.owned (OwnFixture.u 0))
-        (.write (Place.binding act "lo1") (.owned (OwnFixture.u 1))
-          (.write (Place.binding act "hi1") (.owned (OwnFixture.u 1)) branch)))),
-  fun act => bindRange act 0 4,
-  fun act => bindRange act 2 4,
-  fun act => OwnFixture.captureRow source act (OwnFixture.via "r") fun keys sel =>
-    .write (Place.binding act "alias") (sel.capture keys) (.finish (.goto (0, 5))),
-  fun _ => .finish (.goto (0, 6)),
-  fun act => bindRange act 2 5
-]]⟩
+def code : Lowered :=
+  { prog := [source]
+    nodeFacts := [(2, 0), (3, 2), (6, 4)].flatMap fun (j, n) =>
+      [((0, j), .le (.at n) (.at (n + 1))), ((0, j), .leLen (.at (n + 1)) (B "xs"))] }
 
 def runSteps (right : Bool) (n : Nat) : Option (Machine Probe.Pt) :=
-  let value := OwnFixture.u (if right then 1 else 0)
-  let env : Env := { inputs := { inputValue := fun _ _ => .owned value } }
+  let env : Env := { inputs := { inputValue := fun _ _ => .owned (bool right) } }
   (List.range n).foldl (fun m _ => m.bind fun now => stepBy code env now [])
     (some (Machine.start code))
 
@@ -366,12 +363,11 @@ def readOperand (m : Machine Probe.Pt) (st : Strand Probe.Pt) (f : Frame Probe.P
 def formation (m : Machine Probe.Pt) : Option (Nat × Nat × Nat) := do
   let st ← m.strand? []
   let f ← st.frames.head?
-  let occurrence ← match f.point with
-    | (0, 2) => some 0
-    | (0, 3) => some 2
-    | _ => none
-  let .ok _ events _ := execRow st.reach (code.rowOf f.point f.act) m.store []
-    | none
+  let node ← source.nodes[f.point.2]?
+  let some (.formRef "r" ⟨.binding "xs", [.range "Array<u64>" (.at occurrence) (.at upper)]⟩) :=
+    node.evs.head? | none
+  guard (upper == occurrence + 1)
+  let .ok _ events _ := execRow st.reach (code.rowAt f.point f.act) m.store [] | none
   let accesses := RowEvent.accesses events
   let lo ← readOperand m st f accesses 0 occurrence
   let hi ← readOperand m st f accesses 1 (occurrence + 1)
@@ -385,10 +381,11 @@ def arrived (right : Bool) : Option Bool := do
   let frame ← st.frames.head?
   let header := frame.point.2
   let path := incoming occurrence
-  let arms : List (List (Holder String)) := [0, 2].map fun n => [{ name := "r", targets := [incoming n] }]
-  let joined : AState String := { holders := joinEdges arms }
+  let (joined, _) ← OwnFixture.entryAt OwnFixture.cells code 0 4
+  let (summarized, rebound) ← OwnFixture.entryAt OwnFixture.cells code 0 header
   let id (endPoint : Nat) := Sym.header header "r" (.binding "xs") [.range] endPoint
-  let holder : Holder String := { name := "r", targets := [path.atHeader header "r"] }
+  let holder ← summarized.holders.find? (·.name == "r")
+  let alias ← summarized.holders.find? (·.name == "alias")
   let actual : Valuation := fun s =>
     if s == Sym.at occurrence then lo else if s == Sym.at (occurrence + 1) then hi else 0
   let val := combine header (fun name => if name == "r" then some path else none) actual
@@ -396,16 +393,50 @@ def arrived (right : Bool) : Option Bool := do
   return frame.point == (0, 5) && captured after &&
     occurrence == (if right then 2 else 0) &&
     lo == (if right then 1 else 0) && hi == lo &&
-    (joined.holders.flatMap (·.targets)).contains path &&
-    (resolve joined (OwnFixture.via "r")).contains path &&
+    (resolve joined (via "r")).contains path && alias.targets.contains path &&
+    rebound.contains "r" && !rebound.contains "alias" &&
+    holder.targets.contains (path.atHeader header "r") &&
     val (id 0) == lo && val (id 1) == hi &&
     holderSelected OwnFixture.cells val after.store a holder &&
+    holderSelected OwnFixture.cells val after.store a alias &&
     holderSelected OwnFixture.cells exchanged after.store a holder &&
     val (id 1) - val (id 0) == exchanged (id 1) - exchanged (id 0) &&
     exchanged (id 0) != lo && exchanged (id 1) != hi
 
 #guard arrived false == some true
 #guard arrived true == some true
+
+/-- The backedge renews r with the new endpoints. The alias continues to
+use the one chosen before the first visit, even when both references are
+equal as held values. -/
+def reentered (right : Bool) : Option Bool := do
+  let entry ← runSteps right 2
+  let (first, originalLo, originalHi) ← formation entry
+  let back ← runSteps right 5
+  let (last, lo, hi) ← formation back
+  let next ← runSteps right 6
+  let st ← next.strand? []
+  let f ← st.frames.head?
+  let (state, _) ← OwnFixture.entryAt OwnFixture.cells code 0 f.point.2
+  let alias ← state.holders.find? (·.name == "alias")
+  let holder ← state.holders.find? (·.name == "r")
+  let given : Valuation := fun
+    | .at n =>
+      if n == first then originalLo else if n == first + 1 then originalHi
+      else if n == last then lo else if n == last + 1 then hi else 0
+    | _ => 0
+  let pick := fun name => if name == "r" then some (incoming last) else none
+  let val := combine f.point.2 pick given
+  let id (endpoint : Nat) := Sym.header f.point.2 "r" (.binding "xs") [.range] endpoint
+  return f.point == (0, 5) && captured next && last == 4 &&
+    alias.targets.contains (incoming first) &&
+    holderSelected OwnFixture.cells val next.store a holder &&
+    holderSelected OwnFixture.cells val next.store a alias &&
+    val (id 0) == 1 && val (id 1) == 1 &&
+    val (.at first) == originalLo && val (.at (first + 1)) == originalHi
+
+#guard reentered false == some true
+#guard reentered true == some true
 
 end EmptyRangePrefix
 
