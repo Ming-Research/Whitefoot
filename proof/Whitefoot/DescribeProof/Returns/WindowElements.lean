@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.Domains
 import Whitefoot.DescribeProof.Returns.WindowOperands
 import Whitefoot.OpProof.WindowFacts
 
@@ -14,6 +15,24 @@ def OwnedElements (ts : List Ty) : Prop :=
     ∀ e, winElem u = some e → (partMode e).isSome = true
 
 variable {I : ChapterInput} {ts : List Ty}
+
+theorem concrete_elements {inv : Inventory} (types : ∀ t ∈ ts, L3.Concrete inv t) :
+    OwnedElements ts := by
+  intro t mem u content e element
+  have noRun := (types t mem).2.2.1
+  have plain : ∀ b v, Ty.run b v ∉ u.withArgs := by
+    rcases content with rfl | box
+    · exact noRun
+    unfold boxContent at box
+    split at box <;> cases box
+    intro b v h
+    exact noRun b v (by simp [Ty.withArgs, Ty.withArgsList, h])
+  cases e with
+  | run b v =>
+    unfold winElem at element
+    split at element <;> cases element
+    exact (plain b v (by simp [Ty.withArgs, Ty.withArgsList])).elim
+  | _ => rfl
 
 private theorem element_at (valid : OwnedElements ts) {t u : Ty} {s : WinShape}
     (mem : t ∈ ts) (content : u = t ∨ boxContent t = some u) (shape : shapeOf u = some s) :
