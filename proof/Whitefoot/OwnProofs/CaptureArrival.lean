@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.RowBinding
 import Whitefoot.OwnProofs.RowBoundary
+import Whitefoot.OwnProofs.RowLastBinding
 
 /-! # Carrying the executed reference choices through ordinary joins -/
 
@@ -61,6 +62,47 @@ theorem choices_at_join {tc : TypeCells Ty} {val : Valuation} {store : Store} {r
   obtain ⟨l, lm, history, sel, keys, held, typed⟩ := choices y ym live
   exact ⟨l, keep lm, ⟨y, ym, name, live, history⟩, sel, keys, by simpa only [name] using held, typed⟩
 
+/-- The formation's own candidate satisfies the selection invariant at
+the binding access when the places it formed are present. -/
+theorem selection_at_binding {C P : Type} [Code C P] (d : RowContext C P Ty) (x : RowAccess d.toRowRun)
+    (h : Holder Ty) (present : FormedPlacesPresentAt d x)
+    {ts : List Place} {support : RefSupport} {sel : Sel} {l : Loc Ty}
+    (bound : h.name ∈ d.node.evs.flatMap Ev.boundRefs)
+    (record : .refBind (.binding d.f.act h.name) ts support ∈ x.added)
+    (pick : recordSel ts support.base = some sel)
+    (roots : ∀ q ∈ sel.places, q.root ≠ .binding d.f.act h.name)
+    (known : RowSelection.Known d.R.tc (d.R.val d.m d.f) d.f.act x.after
+      (d.R.rootTy d.st.frames x.after) d.b h ⟨sel.capture support.selectors, sel.places, l⟩) :
+    RowSelected d.toRowRun h x.after (x.prior ++ x.added) ⟨sel.capture support.selectors, sel.places, l⟩ := by
+  obtain ⟨targets, supportEq, places⟩ := RowLastBinding.capture_record pick
+  have available := present h.name ts support (sel.capture support.selectors) bound record targets supportEq
+  have write := RowBinding.recorded_write x.advance record pick
+  have existsAt : sel.places.all x.after.placeExists = true := by
+    apply List.all_eq_true.mpr
+    intro q belongs
+    rw [write, RowLastBinding.placeExists_setRoot_other _ _ _ (roots q belongs)]
+    exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp available.1 q (places ▸ belongs))).1
+  obtain ⟨root, placesHeld, member, holds, qualified, typedPath⟩ := known
+  refine RowSelected.intro (d := d.toRowRun) root placesHeld member holds existsAt
+    (x.valid_at_bind record) (RowLastBinding.holderTyped_of_held root qualified ?_)
+    ?_ qualified typedPath
+  · rw [RowLastBinding.capture_targets_getD]
+    exact existsAt
+  · intro outside
+    have base := congrArg RefSupport.base supportEq
+    have outside' : (ts.all (outsideAct d.f.act) && support.base.all (fun b => outsideAct d.f.act b.toPlace)) = true := by
+      rw [← places, ← base]
+      exact outside
+    have same : ∀ q ∈ sel.places, x.after.get? q = x.before.get? q := by
+      intro q belongs
+      rw [write]
+      exact RowLastBinding.get?_setRoot_other _ _ _ (roots q belongs)
+    have sameKeys : ∀ q ∈ support.selectors, x.after.get? q = x.before.get? q := by
+      intro q belongs
+      rw [write]
+      exact RowLastBinding.get?_setRoot_other _ _ _ (available.2.1 q belongs)
+    exact (heldFits_capture_same same sameKeys).trans (available.2.2 outside')
+
 /-- Carry this selection from its binding (or the row's entry) to a later
 event boundary. The later accesses preserve its exact candidate and held
 value, so a formation's history can stay attached to that candidate. -/
@@ -91,14 +133,14 @@ theorem selection_at_boundary {C P : Type} [Code C P] (d : RowContext C P Ty)
     (by rw [RowShares.added_count x]; omega)
   have split : tail = before ++ (x.added ++ after) := by
     have appended : past ++ tail = past ++ (before ++ (x.added ++ after)) := by
-      rw [← records, atAfter, atBefore]
+      rw [← records, ← atAfter, ← atBefore]
       simp only [List.append_assoc]
     exact List.append_cancel_left appended
   have freeAt : ¬ BindsRoot (.binding d.f.act h.name) x.added := by
     rintro ⟨ts, base, record⟩
     exact free ⟨ts, base, by rw [split]; simp [record]⟩
   have survives : x.SurvivesTo h := by
-    refine ⟨pre, now, prior, cut, mem, valid, after, atAfter, ?_⟩
+    refine ⟨pre, now, prior, cut, mem, valid, after, atAfter.symm, ?_⟩
     rintro ⟨ts, base, record⟩
     exact free ⟨ts, base, by rw [split]; simp [record]⟩
   have keep := (RowInvalidation.rowInvalidationSound C P Ty d x h w x.matched survives freeAt selected).keeps
