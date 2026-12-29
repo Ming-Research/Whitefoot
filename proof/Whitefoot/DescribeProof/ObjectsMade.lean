@@ -126,6 +126,7 @@ theorem source_creation_at {K : Machine P → Prop} {n : Machine P} (reached : R
         node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk R.tc t := by
   intro s st f store evs k w v d p run row source
   obtain ⟨t, origin, walk⟩ := creates_at reached s st f store evs k w v d p (Realized.run_running.mpr run) row
+  change R.nodeOf.creationType R.prog f.point k = some t at origin
   unfold NodeMap.creationType at origin
   obtain ⟨⟨fn, j⟩, point⟩ := Option.ne_none_iff_exists'.mp source
   rw [point] at origin

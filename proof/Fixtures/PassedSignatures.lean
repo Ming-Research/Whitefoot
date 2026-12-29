@@ -224,15 +224,14 @@ private theorem described (only : SourceOnly R src env start) (h : R.Described s
   | nil => trivial
   | cons m prior =>
     refine ⟨?_, ⟨h.2.made, h.2.brought, ?_⟩⟩
-    swap
+    · intro t f ready source
+      obtain ⟨vals, trace, versions, slots, kept⟩ := h.1 t f ready source
+      refine ⟨vals, traced only trace, versions, slots, ?_⟩
+      intro n later g args acts info row reach
+      exact kept n later g args acts info ⟨row.before, row.ready, row.own, row.row, row.given⟩ reach
     · rintro _ _ _ _ _ ⟨_, _, _, _, f, _, _, _, _, _, created⟩
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, mark, _⟩ := created
       cases (only.points f.point).symm.trans mark
-    intro t f ready source
-    obtain ⟨vals, trace, versions, slots, kept⟩ := h.1 t f ready source
-    refine ⟨vals, traced only trace, versions, slots, ?_⟩
-    intro n later g args acts info row reach
-    exact kept n later g args acts info ⟨row.before, row.ready, row.own, row.row, row.given⟩ reach
 
 theorem history (only : SourceOnly R src env start) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior) :
