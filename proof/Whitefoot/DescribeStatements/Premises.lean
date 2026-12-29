@@ -80,8 +80,10 @@ def SuppliedBinding {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
 
 /-- Use the callee token of this statement and phase for the target
 lookup. The source site supplies the formal boundary and the selected
-instance supplies the actual declaration, including for a start. -/
+instance supplies the actual declaration, including for a start.
+A supplied mark cannot give a source point a second signature. -/
 def SuppliedReading (R : Reader) (src : SourceProgram) : Prop :=
+  (∀ p, ((R.layout src).supplied p).isSome = true → ¬ R.InSource src p) ∧
   letI := R.bodyTypes src
   ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src) ∧

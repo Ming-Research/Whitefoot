@@ -2,7 +2,7 @@ import Whitefoot.CallProof.Covers
 import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 import Whitefoot.DescribeProof.EntriesProof
 import Whitefoot.DescribeProof.OwnWriteApart
-import Whitefoot.DescribeProof.PassedLive
+import Whitefoot.DescribeProof.PassedRows
 import Whitefoot.DescribeProof.Returns.Compared
 import Whitefoot.DescribeProof.TakenFrom
 import Whitefoot.StateProof.EntryApart
@@ -502,7 +502,7 @@ theorem supplied_comparison (h : DescribePremises w permits src env entryStart r
   obtain rfl : t.name = name := Option.some.inj ((agrees.entered entry kind).2.1.symm.trans mark)
   rw [decl] at foundDecl
   cases foundDecl
-  obtain ⟨tyOf, -, read⟩ := h.suppliedRead
+  obtain ⟨tyOf, -, read⟩ := h.suppliedRead.2
   obtain ⟨fn, i, f, body, site, actual, formal, resolve, loc, found, code, call, named, selected, judged,
     binding, regions⟩ := read fr.point offset path t token lookup entry kind sig ty written decl before info owed
   have passed : ctl.passed = some args := by
@@ -595,6 +595,120 @@ theorem supplied_stores (reads : R.Reads src)
     obtain ⟨_, there, -⟩ := constant_there (env := env) (received := received) reads hk
     exact ((constants x ty k hk).symm.trans (there made (newest_reached (execution_tail ex).2))).trans
       (there m (newest_reached ex)).symm
+
+/-- A reference parameter rules out a start by the actual control's
+value-only arguments. In a call every consumed operand is an ordinary
+binding, even if the result will be put back at a different place. -/
+theorem reference_operands (accepts : R.Accepts src) (reads : R.Reads src)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {sid : StrandId}
+    {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {c : Control SourcePt} {entry : SourcePt} {args : List (String × Held)} {st : State (R.setting src)}
+    {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {inputs values : SValuation → Prop}
+    {a1 : ArrivalAt (R.setting src)}
+    (row : PassedTo R src made earlier sid g strand store events c entry args st before info inputs a1 values)
+    (caller : g.point.caller = none) {v : SValuation} (hv : values v)
+    (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    {params : List (RootEntry (R.setting src).toRelSetting)}
+    (ordered : ReturnArgs (R.setting src) (st.applyAll before) info v params)
+    (refs : ¬ ∀ x ty, (x, ty, true) ∉ info.sig.params) :
+    (∃ dests resume, c = .call entry args dests resume) ∧
+      ∀ x ver p, Act.write x [] .consumed ver ∈ before →
+        (R.reading src made earlier sid g).place x = some p → p.path = [] := by
+  have formed := owed_formed accepts row.owed row.state
+  obtain ⟨e, he, ref⟩ : ∃ e ∈ params, ((R.setting src).referent e.ty).isSome = true := by
+    apply Classical.byContradiction
+    intro no
+    apply refs
+    intro x ty mem
+    simp only [CallInfo.sig, ← ordered.1, List.map_map, Function.comp_def] at mem
+    obtain ⟨e, he, eq⟩ := List.mem_map.mp mem
+    exact no ⟨e, he, congrArg (fun t => t.2.2) eq⟩
+  obtain ⟨y, one⟩ := (EntryFrame.given formed ordered).2 e he
+  rcases one.kind with ⟨none_, -⟩ | ⟨-, lookup, -⟩
+  · rw [none_] at ref
+    cases ref
+  obtain ⟨_, _, _, pt, dests, resume, ctl⟩ := reference_call row.ran row.enters.passes row.taken
+    formed hv cov lookup one.content one.type
+  subst c
+  obtain rfl : pt = entry := Entering.unique (.inl ⟨dests, resume, rfl⟩) row.enters
+  obtain ⟨_, _, _, _, _, _, own, byCall⟩ := EntryCalls.call_given accepts reads caller row.state
+    (source_begins (ph := 0) caller (by exact fun no => no) row.ran) row.owed
+  refine ⟨⟨dests, resume, rfl⟩, ?_⟩
+  intro x ver p mem at_
+  obtain ⟨_, _, moves⟩ := byCall.2.2.1 x ⟨ver, mem⟩
+  obtain ⟨_, inScope⟩ := moves.1.2.2
+  have plain := (own _ (StateProof.mem_of_lookup _ inScope)).1
+  have eq : p = Place.binding g.readAct x := Option.some.inj (at_.symm.trans (FormsProof.reading_place plain))
+  rw [eq]
+  rfl
+
+/-- At first arrival recover the comparison at the actual calling row,
+and the exact list it must establish in the caller's store. -/
+theorem incoming (passes : RowsPassArguments) (covered : StepStaysCovered)
+    (formed : AcceptedCodeFormed) (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs)
+    (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env) {m made : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m (made :: earlier))
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: made :: earlier) s f)
+    (first : R.lastPoint src (made :: earlier) s f = none) {sig : EntrySig (R.setting src)}
+    {name : String} {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
+    (entry : (R.layout src).entry name = some f.point) (mark : (R.layout src).supplied f.point = some name)
+    (decl : R.declaration src name = some (sig, ty, written))
+    (refs : ¬ ∀ x ty, (x, ty, true) ∉ sig.params) :
+    letI := R.bodyTypes src
+    let arrival := R.reading src m (made :: earlier) s f
+    ∃ sid g strand store events c args st before info inputs a1 values v params fn i site actual formal path tyOf resolve,
+      PassedTo R src made earlier sid g strand store events c f.point args st before info inputs a1 values ∧
+      (∃ dests resume, c = .call f.point args dests resume) ∧
+      ArgumentsPassed R src st before info (R.reading src made earlier sid g) inputs store f.point args a1 values ∧
+      values v ∧ CoversUnder (R.setting src) (st.applyAll before) a1 v ∧
+      ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
+      (∀ e ∈ params, (e.name, e.held) ∈ args) ∧
+      (R.layout src).site g.point = some (fn, i) ∧ info.callee = name ∧
+      sig.formed = true ∧ info.sig.params = sig.params ∧
+      (∃ offset t, EntryCalls.AtToken (R.params src) (R.source src) g.point offset path ∧
+        (R.params src).target g.point.fn offset = some t ∧ t.name = name ∧ t.kind = .supplied f.point ∧ t.Binds args) ∧
+      SuppliedBinding path name site actual formal ∧
+      SuppliedRegions sig tyOf actual { R.nodeStates src fn i with resolve := resolve } ∧
+      ArgumentsApart (w.realization src) made g fn i site formal args ∧
+      comparisonParts (R.setting src) sig made.store params = comparisonParts (R.setting src) sig a1.store params ∧
+      comparisonParts (R.setting src) sig a1.store params =
+        comparisonParts (R.setting src) sig arrival.entry (entryFrame (R.setting src) sig arrival).roots := by
+  letI := R.bodyTypes src
+  have lands := h.lands free so.execution
+  have prior := soFar_before so (List.suffix_refl _)
+  have runs := h.runsAt free (newest_reached prior.execution)
+  have calls := (rows covered formed typed others R w permits src env entryStart received h free made earlier prior).calls
+  have began := first_began lands so.execution ready (noTransfer_before lands covered so) first
+  obtain ⟨sid, g, strand, store, events, c, args, st, before, info, inputs, a1, values, bound, row⟩ :=
+    began_with lands covered so calls (fun r _ => SiteCode.has_of_ran h.contexts.sites
+      (Others.ready_plain runs r.ready) r.ran) began
+  have caller := Others.ready_plain runs row.ready
+  have run : RunningFrame (R.started src entryStart received) env made sid strand g := by
+    obtain ⟨live, strand', found, _, pending, mode, frames⟩ := row.ready
+    obtain rfl := Option.some.inj (found.symm.trans row.found)
+    exact ⟨runs.reaches, live, found, pending, mode, frames⟩
+  have outside := h.suppliedRead.1 f.point (by rw [mark]; rfl)
+  obtain ⟨fn, i, site, actual, formal, path, tyOf, resolve, loc, named, valid, order, plain, token,
+    -, -, binding, regions, judged⟩ := supplied_comparison h free prior.inOrder run caller outside mark decl
+      row.state row.given row.owed row.ran row.enters
+  have gives := passes covered formed typed others rows R w permits src env entryStart received h free made earlier
+    prior (so.before _ (List.suffix_refl _)) sid g strand row.ready row.found st before info inputs row.state row.owed
+    row.traced store events c f.point args row.ran row.enters a1 values row.taken
+  obtain ⟨v, hv, cov⟩ := row.covers
+  obtain ⟨params, ordered, mem⟩ : ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
+      ∀ e ∈ params, (e.name, e.held) ∈ args := by
+    have taken := row.taken.2.2.2.2.2
+    rcases row.enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact taken v hv cov
+  obtain ⟨call, whole⟩ := reference_operands h.accepts h.reads row caller hv cov ordered (by rwa [order])
+  have signed : R.SignatureOf src f.point info.callee sig := by
+    rw [named]
+    exact .inr ⟨ty, written, entry, mark, decl⟩
+  have acts := transfers_formed R src h.accepts h.reads _ _ _ (owed_transfer h.reads row.owed row.state)
+  exact ⟨sid, g, strand, store, events, c, args, st, before, info, inputs, a1, values, v, params, fn, i, site, actual,
+    formal, path, tyOf, resolve, row, call, gives, hv, cov, ordered, mem, loc, named, valid, order, token, binding,
+    regions, judged, supplied_stores h.reads so.execution arrives first (Others.read_ready lands ready) bound
+      signed order plain rfl row.given acts whole row.taken.1 gives hv cov ordered mem⟩
 
 /-! ## The entries of the function's row -/
 
