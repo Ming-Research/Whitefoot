@@ -18,6 +18,46 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
   {s : StrandId} {f : Frame SourcePt} {S : State (R.setting src)} {b : ArrivalAt (R.setting src)}
   {out : SValuation → Prop} {t : MomentView} {ends : List Root}
 
+/-- At the destination every surviving root comes from the continuation
+after all scope ends, even if a header moved some ends past the measures. -/
+theorem operation_next (accepts : R.Accepts src) (reads : R.Reads src) (known : CodeKnown R src)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt}
+    {fn : SourceFn} (hf : fn ∈ (R.source src).fns) {e : SymEdge (R.setting src)}
+    (live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn)
+    (source : e.src = g.point) (dst : e.dst = f.point)
+    {c : SymCall (R.setting src)} (called : e.call = some c)
+    {st : State (R.setting src)} {inputs args : SValuation → Prop} {a : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts c.info (walkLeaves e c.after).2 st inputs a args)
+    {first taken late : List (Act (R.setting src))} {roots : List String}
+    (split : walkLeaves e c.after = (late, first ++ taken)) (whole : taken ++ late = roots.map Act.leave) :
+    let C := callContinuation (R.setting src) (st.applyAll e.acts) c.info
+    ∃ U, R.stateAt src (SPt.of f.point) = some U ∧
+      ∀ x ∈ U.roots, ∃ y ∈ (C.applyAll (first ++ roots.map Act.leave)).roots, y.1 = x.1 := by
+  intro C
+  have state := (continuation_formed accepts reads known at_).1
+  have route := (call_route accepts reads hf live called).2
+  rw [source, dst, split] at route
+  rw [split] at state
+  obtain ⟨gone, perm, legs⟩ := route_legs route [] late rfl fun _ mem => absurd mem List.not_mem_nil
+  have allLate : AllLeave late := by
+    intro x mem
+    have yes := List.mem_append_right taken mem
+    rw [whole] at yes
+    obtain ⟨r, _, eq⟩ := List.mem_map.mp yes
+    exact ⟨r, eq.symm⟩
+  have all : AllLeave gone := fun x mem => allLate x (perm.mem_iff.mp mem)
+  obtain ⟨U, stateU, narrow⟩ := legs_narrows known.laws known.formed known.states
+    (stated_or_stays accepts reads) legs state all
+  refine ⟨U, stateU, fun x mem => ?_⟩
+  obtain ⟨ver, there⟩ := narrow.roots x mem
+  let T := C.applyAll (first ++ taken)
+  change (x.1, ver) ∈ (T.readMeasures.applyAll gone).roots at there
+  have kept := readMeasures_kept T
+  rw [leaves_perm perm all, (leaves_same allLate kept.roots kept.known).1] at there
+  refine ⟨(x.1, ver), ?_, rfl⟩
+  rw [← whole, ← List.append_assoc, State.applyAll_append C (first ++ taken) late]
+  exact there
+
 /-- Read the moment of the actual control. A join uses the machine
 entering the wait. A scope exit records just the consumptions owed for
 owners still represented by the state. -/
