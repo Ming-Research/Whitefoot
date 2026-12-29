@@ -1,4 +1,4 @@
-import Whitefoot.SiteStates
+import Whitefoot.SafetyProof.MemberLayers
 
 namespace Probe.MemberLayers
 open Kernel
