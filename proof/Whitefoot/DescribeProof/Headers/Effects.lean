@@ -13,6 +13,7 @@ such an act writes is a value the state has, or nothing.
 namespace Kernel.DescribeProof.Headers
 
 open _root_.Kernel.DescribeProof.Formed
+open FormsProof (closed_no_effect)
 open ListedActs (act_edge)
 open AtomicPoints (symEdges_first symEdges_inside not_nested)
 
