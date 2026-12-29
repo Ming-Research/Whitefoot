@@ -16,6 +16,25 @@ namespace Growing
 
 variable {σ : StateSetting}
 
+/-- Only a checked occurrence without a frame default can use another base. -/
+theorem scalarBase_cases (st : State σ) (y m : String) :
+    st.scalarBase y m = y ∨ ∃ x ty,
+      (⟨y, .val (.checkedMeasure x (st.scalarBase y m) m), ty⟩ : SNode σ) ∈ st.nodes ∧
+      defaultHeld σ ty = none ∧ st.isVal (st.scalarBase y m) = true := by
+  unfold State.scalarBase
+  split
+  · next nm x selected label ty hnode =>
+    split
+    · next checks =>
+      simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at checks
+      obtain ⟨⟨⟨rfl, hd⟩, hv⟩, _⟩ := checks
+      obtain ⟨mem, eq⟩ := node?_mem hnode
+      change nm = y at eq
+      subst nm
+      exact .inr ⟨x, ty, mem, hd, hv⟩
+    · exact .inl rfl
+  · exact .inl rfl
+
 theorem has_of_node? {st : State σ} {x : String} {n : SNode σ} (h : st.node? x = some n) : st.has x = true := by
   unfold State.has
   rw [h]

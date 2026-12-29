@@ -239,25 +239,6 @@ theorem ReadMore.trans {a b c : State σ} (h1 : ReadMore a b) (h2 : ReadMore b c
 theorem measure_plain (m y : String) : Plain ("measure " ++ (m ++ " of " ++ y)).toList :=
   plain_pre (pre := "measure ") ⟨by decide, by decide⟩ _
 
-/-- Only a checked occurrence without a frame default can use another base. -/
-theorem scalarBase_cases (st : State σ) (y m : String) :
-    st.scalarBase y m = y ∨ ∃ x ty,
-      (⟨y, .val (.checkedMeasure x (st.scalarBase y m) m), ty⟩ : SNode σ) ∈ st.nodes ∧
-      defaultHeld σ ty = none ∧ st.isVal (st.scalarBase y m) = true := by
-  unfold State.scalarBase
-  split
-  · next nm x selected label ty hnode =>
-    split
-    · next checks =>
-      simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at checks
-      obtain ⟨⟨⟨rfl, hd⟩, hv⟩, _⟩ := checks
-      obtain ⟨mem, eq⟩ := node?_mem hnode
-      change nm = y at eq
-      subst nm
-      exact .inr ⟨x, ty, mem, hd, hv⟩
-    · exact .inl rfl
-  · exact .inl rfl
-
 theorem measureRead_more (hl : StateLaws σ) {st : State σ} (w : WF st) {y m : String} (hr : PlainlyRead st (y, m))
     (hm : st.measured y m = true) :
     ReadMore st (st.measureRead (st.unused ("measure " ++ (m ++ " of " ++ y))) y m (st.scalarBase y m)) := by

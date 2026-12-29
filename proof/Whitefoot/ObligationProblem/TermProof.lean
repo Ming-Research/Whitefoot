@@ -340,6 +340,10 @@ theorem leaf_end {L : Labels} (n : Nat) (hl : partStep L (.sel n) = none) (w : O
 /-- What a frame and a valuation of a problem's atoms share. -/
 structure Reading (E : Env σ) (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Interp) : Prop where
   read : ∀ {v p a}, E.readAt C v p = .ok a → I.val a = I.mem v (p.map (Der.Step.val I.val))
+  selected : ∀ {x m c ty e w z o}, E.st.scalarBase x m ≠ x →
+    readAt σ.toRelSetting f false (.name x) = some (c, ty, e) → c.value? = some w →
+    σ.measure ty m w = some z → E.nameVer (.node (E.st.scalarBase x m)) = .ok o →
+    ∃ u t, Sub σ E.labels I o.1 (o.2.map (Der.Step.val I.val)) u t ∧ σ.measure t m u = some z
   bound : ∀ x, f.bound.lookup x = (C.bound.lookup x).map I.val
   term : ∀ {t a}, E.key (.term t) = .ok a → (t.names.any fun x => (C.bound.lookup x).isSome) = false →
     ∀ z, evalInt σ.toRelSetting f t = some z → I.val a = z
@@ -383,6 +387,21 @@ theorem Reading.measure (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a :
   have hl := labelAt_spec hn
   rw [ha, leaf_end n (by simp only [partStep, hl])]
   simp only [endLeaf, hl]
+
+theorem Reading.measureAt (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a : Der.Atom}
+    {m : String} {t : Term} {c : Cursor} {ty : σ.Ty} {e : Bool} {w : Owned} {z : Int}
+    (h : E.measureAt C t v p m = .ok a) (hr : readAt σ.toRelSetting f false t = some (c, ty, e))
+    (hw : c.value? = some w) (hz : σ.measure ty m w = some z)
+    (hs : Sub σ E.labels I v (p.map (Der.Step.val I.val)) w ty) : I.val a = z := by
+  unfold Env.measureAt at h
+  split at h
+  · split at h
+    · rw [R.measure h hs, hz]; rfl
+    · next ne =>
+      obtain ⟨o, ho, ha⟩ := bind_ok h
+      obtain ⟨u, t', sub, eq⟩ := R.selected ne hr hw hz ho
+      rw [R.measure ha sub, eq]; rfl
+  · rw [R.measure h hs, hz]; rfl
 
 theorem Reading.measured (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a : Der.Atom} {m : String}
     (h : E.endAt C v p (.measured m) = .ok a) {w : Owned} {ty : σ.Ty}
@@ -951,8 +970,8 @@ theorem measure_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {m : 
           obtain ⟨z, hz, rfl⟩ := rel_map_some hx
           refine ⟨fun _ => ⟨z, rfl⟩, fun z' hz' => ?_⟩
           cases hz'
-          rw [Der.Affine.eval_var, R.measure ha (hw w h2).1, hz]
-          rfl
+          rw [Der.Affine.eval_var]
+          exact R.measureAt ha h1 h2 hz (hw w h2).1
     · unfold measureNeed at hneed
       rw [hn] at hneed
       simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hneed
@@ -1190,6 +1209,7 @@ theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
 /-- A reading in a context that also asks what terms need. -/
 theorem Reading.needed (R : Reading E C f I) : Reading E { C with needs := true } f I where
   read := fun h => R.read h
+  selected := R.selected
   bound := R.bound
   term := fun h hb => R.term h hb
   made := fun h hb => R.made h hb

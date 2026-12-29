@@ -408,8 +408,8 @@ theorem measure_placed {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : 
     rw [h1] at hty'
     rw [← Option.some.inj hty'] at h
     have hmade := hsp.made n.ty (by rw [← hname]; exact h1)
-    rw [← hname] at hmade
     have hmJ := hT.nodes.subset hmade
+    rw [← hname] at hmJ
     have hJt : J.tyOf n.name = some n.ty := tyOf_of_mem (wf_parts hP.jwf).1 hnJ
     have hcm : contentIn (evalAll σ v J) measured = some (.owned (.int 64 false z)) := by
       have h2 : contentIn (evalAll σ v J) measured =

@@ -386,6 +386,18 @@ def Res.ints (r : Res σ) : Bool :=
 def Res.needs (x y : Res σ) : Option (List Lit) :=
   if x.ints && y.ints then both x.need y.need else none
 
+/-- Only the numerical leaf follows the selected version. The need
+for the original observation still belongs to the term being measured. -/
+def Env.measureAt (E : Env σ) (C : Ctx) (t : Term) (v : Nat) (p : List Der.Step) (m : String) :
+    Tr σ Der.Atom :=
+  match t with
+  | .name x =>
+    if E.st.scalarBase x m = x then E.endAt C v p (.measure m)
+    else do
+      let o ← E.nameVer (.node (E.st.scalarBase x m))
+      E.endAt C o.1 o.2 (.measure m)
+  | _ => E.endAt C v p (.measure m)
+
 /-- The translation of a term over the state's values. -/
 def termTr (E : Env σ) (C : Ctx) : Term → Tr σ (Res σ)
   | .lit _ _ z => .ok { shape := .num (Affine.ofConst z), sure := true }
@@ -438,7 +450,7 @@ def termTr (E : Env σ) (C : Ctx) : Term → Tr σ (Res σ)
     let r ← termTr E C t
     match r.shape with
     | .at v p ty => do
-      let a ← E.endAt C v p (.measure m)
+      let a ← E.measureAt C t v p m
       let need ← measureNeed E C r v p ty m
       return ⟨.num (Affine.var a), true, r.typed, need, r.facts⟩
     | _ => .error .none

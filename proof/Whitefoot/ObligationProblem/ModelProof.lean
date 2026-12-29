@@ -616,6 +616,30 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
       · cases h
     · rw [B.key_val U.toBelow h, U.mem]
       rfl
+  selected := by
+    intro x m c ty e w z o ne hr hw hz ho
+    obtain ⟨actual, t, mem, hd, _⟩ := (Growing.scalarBase_cases E.st x m).resolve_left ne
+    have hframe := B.frame_node mem rfl
+    have hconst := B.no_const mem
+    dsimp only at hframe hconst
+    rw [readAt, lookup_bound U.frame, hframe] at hr
+    cases hb : List.lookup x g.bound
+    case some => rw [hb] at hr; cases hr
+    rw [hb] at hr
+    dsimp only [frameHeld] at hr
+    cases hc : contentIn (evalAll σ v E.st) x with
+    | none => simp [hc, hd, constRead, hconst] at hr
+    | some held =>
+      simp only [hc, Option.map_some] at hr
+      cases hr
+      obtain ⟨a, u, t', b, rfl, _, hv, ht, ha, hu⟩ :=
+        Growing.checkedMeasure_agrees B.wf (v := v) mem hc
+      cases hw
+      rw [hz] at ha
+      cases ha
+      refine ⟨u, t', fun q => ?_, hu⟩
+      rw [← B.origin_mem U.toBelow _ _ o ho q]
+      exact B.mem_named hv ht q
   bound := U.bound
   term := by
     intro t a h hb z hz
