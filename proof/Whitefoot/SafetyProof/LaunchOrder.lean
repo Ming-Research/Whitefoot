@@ -1,5 +1,5 @@
 import Whitefoot.SafetyProof.Contexts
-import Whitefoot.SafetyProof.PrefixInduction
+import Whitefoot.SafetyProof.RaceInputs
 import Whitefoot.ConcurrencyProof.LaunchAccesses
 import Whitefoot.LaunchPrefix
 import Whitefoot.SafetyProof.SequentialArrivals
@@ -67,7 +67,7 @@ def Ordered (m : Machine SourcePt) : Prop := ¬ Race m.trace ∧ HandlesInOrder 
 
 /-- The destination is inspected for cells, waits and row locality. Only
 strict predecessors supply the judgments at launches. -/
-theorem orderFromLaunches {src : StepSource}
+theorem raceInputsFromLaunches {src : StepSource}
     (choice : PermittedLaunches c env J r.views (Machine.start c))
     (formed : SitesFormed c.code) (views : ViewsHaveTheirMembers c.code J r.views)
     (names : ReaderNames c.code.base.params c.code.base.source) (plain : c.start.CallerPlain)
@@ -76,9 +76,8 @@ theorem orderFromLaunches {src : StepSource}
     (rows : RowsStayLocalIn c env m)
     (reach : Reaches c env (Machine.start c) u) (edge : stepAt c env u src = some m)
     (previous : Ordered u) (past : Before c env (AtLaunch c env J r) m)
-    (covered : CoveredIn (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m)
-    (counts : Before c env HandlesCountedIn m) (now : HandlesCountedIn m) :
-    Ordered m ∧ ∀ s, ¬ MemberWaits c m s := by
+    (covered : CoveredIn (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m) :
+    JointInduction.RaceInputs c env J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m := by
   have sound := launchesSeparateAt (m := m) (r := r) fun l => (past.atLaunch l).1
   have positions := launchWordsApartAt (m := m) (r := r)
     (fun l => (past.atLaunch l).1) (fun l => (past.atLaunch l).2)
@@ -86,23 +85,18 @@ theorem orderFromLaunches {src : StepSource}
     cells positions
   have tails := firstFramesMakeNoTail c env r.views u m src reach previous.1 edge
   have copies := siteCode_copiesUnnamedIn (c := c) names plain rows
-  have arrived := reach.tail edge
-  have permitted := LaunchViews.permittedChoice_viewsAt choice arrived
-  have sites : SitesFaithfulIn c J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) env m :=
-    ⟨fits, waits⟩
-  exact ⟨orderStep reach edge previous.1 previous.2 sound permitted (siteCode_startArgsAreValues c.code)
-      covered positions sites rows tails copies counts now,
-    membersNeverWait (Started SiteCode) SourcePt Q c env J (viewsAt c r.views m)
-      (denotesAt c env (launchDenotes r) m) m permitted arrived sites rows⟩
+  exact ⟨sound, LaunchViews.permittedChoice_viewsAt choice (reach.tail edge),
+    siteCode_startArgsAreValues c.code, covered, positions, ⟨fits, waits⟩, rows, tails, copies⟩
 
 theorem SiteInputs.step (h : SiteInputs c env J r) {src : StepSource}
     (reach : Reaches c env (Machine.start c) u) (edge : stepAt c env u src = some m)
     (previous : Ordered u) (past : Before c env (AtLaunch c env J r) m)
     (covered : CoveredIn (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m)
     (counts : Before c env HandlesCountedIn m) (now : HandlesCountedIn m) : Ordered m := by
-  exact (orderFromLaunches h.choice h.formed h.views h.names h.plain
+  have inputs := raceInputsFromLaunches h.choice h.formed h.views h.names h.plain
     (h.cells u m src reach previous.1 edge) (h.waits u m src reach previous.1 edge)
-    (h.places u m src reach previous.1 edge) reach edge previous past covered counts now).1
+    (h.places u m src reach previous.1 edge) reach edge previous past covered
+  exact inputs.step reach edge previous.1 previous.2 counts now
 
 /-- The conclusion retained from an earlier history. -/
 structure Prior (c : Started SiteCode) (env : Env) (J : Judges Q) (r : LaunchReading SourcePt Q T)
@@ -111,6 +105,23 @@ structure Prior (c : Started SiteCode) (env : Env) (J : Judges Q) (r : LaunchRea
   counted : HandlesCountedIn m
   ordered : Ordered m
   launch : AtLaunch c env J r m
+
+/-- Assemble the race inputs for the actual edge. The predecessor has
+not taken permission. Its destination may have done so. -/
+theorem raceInputsAtEdge {src : StepSource}
+    (choice : PermittedLaunches c env J r.views (Machine.start c))
+    (formed : SitesFormed c.code) (views : ViewsHaveTheirMembers c.code J r.views)
+    (names : ReaderNames c.code.base.params c.code.base.source) (plain : c.start.CallerPlain)
+    (reach : Reaches c env (Machine.start c) u) (edge : stepAt c env u src = some m)
+    (past : Before c env (Prior c env J r) m)
+    (cells : CellsStandIn c env r.views (launchDenotes r) m)
+    (waits : WaitsInViewIn c J (viewsAt c r.views m) env m)
+    (rows : RowsStayLocalIn c env m) :
+    JointInduction.RaceInputs c env J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m := by
+  have old := past u m src reach edge (.refl _)
+  exact raceInputsFromLaunches choice formed views names plain cells waits rows reach edge old.ordered
+    (fun _ _ _ a b d => (past _ _ _ a b d).launch)
+    (LaunchAccesses.coveredAfterNone reach edge old.none)
 
 /-- Order the incoming edge from an untaken prefix and exclude a waiting
 member at its destination, even when this edge first takes permission. -/
@@ -125,10 +136,11 @@ theorem orderedAtEdge {src : StepSource}
     (rows : RowsStayLocalIn c env m) (now : HandlesCountedIn m) :
     Ordered m ∧ ∀ s, ¬ MemberWaits c m s := by
   have old := past u m src reach edge (.refl _)
-  exact orderFromLaunches choice formed views names plain cells waits rows reach edge old.ordered
-    (fun _ _ _ a b d => (past _ _ _ a b d).launch)
-    (LaunchAccesses.coveredAfterNone reach edge old.none)
-    (fun _ _ _ a b d => (past _ _ _ a b d).counted) now
+  have inputs := raceInputsAtEdge choice formed views names plain reach edge past cells waits rows
+  exact ⟨inputs.step reach edge old.ordered.1 old.ordered.2
+      (fun _ _ _ a b d => (past _ _ _ a b d).counted) now,
+    membersNeverWait (Started SiteCode) SourcePt Q c env J (viewsAt c r.views m)
+      (denotesAt c env (launchDenotes r) m) m inputs.choice (reach.tail edge) inputs.sites inputs.localRows⟩
 
 /-- The last edge may itself take permission. Only the count at its
 destination has to be supplied in addition to the earlier results. -/

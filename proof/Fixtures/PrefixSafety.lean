@@ -102,6 +102,7 @@ example {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
 #print axioms CallProof.Laid.progressAt
 #print axioms SourceStops.noReductionStop
 #print axioms safetyOfPrefixes
+#print axioms raceInputsAtEdge
 #print axioms orderedAtEdge
 
 end Kernel
