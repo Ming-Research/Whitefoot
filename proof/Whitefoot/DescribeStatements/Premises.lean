@@ -1,5 +1,6 @@
 import Whitefoot.CallRuns
 import Whitefoot.DescribeStatements.Common
+import Whitefoot.Unlaunched
 
 /-!
 `DescribePremises.ownership` supplies the chapter 7 answers.
@@ -191,7 +192,7 @@ with has the type of the event that makes it in chapter 7's body.
 a named constant, which TYPE-6 forbids: a type invariant names the constants it
 reads by their spellings, and a state in which a binding hides one judges the
 invariant of the binding. -/
-structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
+structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed) : Prop where
   accepts : R.Accepts src
   reads : R.Reads src
@@ -264,6 +265,23 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   keeps : SuppliedKeepsParameters R src env start
   guards : SuppliedGuardsDefined R src env start
 
+/-- Each overlap site of a code is a run of calls. -/
+def SitesRunCalls (c : SiteCode) : Prop :=
+  ∀ s ∈ c.sites, s.form = .run ∧ ∀ f, c.base.source.fn? s.fn = some f → ∀ p ∈ s.positions, ∀ pi,
+    posInfo f p = some pi → callStatement c.base.params c.base.source pi.stmt = true
+
+/-- What each piece takes of a program (`SitePremises`), and that no execution
+of it launches a parallel group (`unlaunched`). The pieces read a running frame
+in its own activation, at a point that saves no caller. A member's frame is
+neither, so #2253 proves the pieces for members run in order and removes
+`unlaunched`. Chapter 7's conclusions do not take it, and neither do the
+statements of what a group's own steps do (`EverySited`). It speaks of whole
+executions, so a program that launches a group in any of them has no conclusion
+here even at the machines before the launch. -/
+structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
+    (start : EntryStart) (received : start.Formed) : Prop extends SitePremises w permits src env start received where
+  unlaunched : LaunchesNone (R.started src start received) env
+
 /-- What a piece takes of one execution in which no overlap site's permission is
 taken: every machine before the newest is described. The members that run are
 calls (`CallsOrLaunch`). A run of calls that reads references first leaves a
@@ -287,5 +305,16 @@ def EveryDescribed (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Entr
     DescribePremises w permits src env start received → RaceFreeRuns (R.started src start received) env →
       ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
         DescribedSoFar (R := R) src env start received m prior → S R src env start m prior
+
+/-- `EveryDescribed`, with programs that launch groups of calls among them. -/
+def EverySited (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart) (_ : Machine SourcePt)
+    (_ : List (Machine SourcePt)), Prop) : Prop :=
+  ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
+    (start : EntryStart) (received : start.Formed),
+    SitePremises w permits src env start received →
+      SitesRunCalls (R.code src) ∨ LaunchesNone (R.started src start received) env →
+        RaceFreeRuns (R.started src start received) env →
+          ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
+            DescribedSoFar (R := R) src env start received m prior → S R src env start m prior
 
 end Kernel

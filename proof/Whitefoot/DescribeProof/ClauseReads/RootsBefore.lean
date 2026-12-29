@@ -151,7 +151,7 @@ theorem before_stands {w : Witness R} {permits : HostPermits} {m : Machine Sourc
     simp [nodeAt?, body, ins, here, ctxAt]
   refine ⟨a, at_, fun y usable => ?_⟩
   rw [Others.read_ready h ready]
-  exact stands_ready (R := w.realized src env start received) h.run running point' body' state usable
+  exact stands_ready (R := (w.realized src env start received).run) h.run (Realized.run_running.mpr running) point' body' state usable
 
 /-! ## The arrival's root -/
 

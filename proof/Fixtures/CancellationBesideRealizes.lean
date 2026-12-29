@@ -313,6 +313,9 @@ def Program.machines (x : Program) : Option (List (Machine (CallPoint SourcePt))
   | .closed S => some S
   | _ => none
 
+/-- These programs launch no group: every point reads its own activation. -/
+instance : PointReading (CallPoint SourcePt) := .own _
+
 /-- What the step a strand takes next fails of the relation, with its node. -/
 def Program.stepFailures (x : Program) (bodies : OwnProgram T) (insOf : Nat → Body T → List (Option (AState T)))
     (m : Machine (CallPoint SourcePt)) (st : Strand (CallPoint SourcePt)) : List String :=

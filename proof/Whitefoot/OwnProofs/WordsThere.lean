@@ -21,13 +21,13 @@ namespace HandleTypes
 open StrandCount
 open RootChanges (KindIs)
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {H : List (ObjId × ObjKind × Ty)}
 
 omit [DecidableEq Ty] in
 /-- The object a step creates has the kind its row names. -/
 theorem created_kind {st : Strand P} {f : Frame P} {store : Store} {es : List RowEvent} {k : ObjKind}
-    {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P} (run : RunningFrame R.code R.env m s st f)
+    {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P} (run : R.Running m s st f)
     (res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store es (.create k w v d n))
     (step : stepAt R.code R.env m (.strand s) = some m') :
     KindIs m' (f.origin, (m.counts f.origin).creations) k := by
@@ -62,7 +62,7 @@ theorem created_kind {st : Strand P} {f : Frame P} {store : Store} {es : List Ro
         unfold Machine.emit
         split <;> rfl
       rw [objects, key] at mem
-      exact absurd ((reachableWellFormed C P R.code R.env m run.1).2.2.2.2.1 _ _ mem) (Nat.lt_irrefl _)
+      exact absurd (run.1.1.wellFormed.2.2.2.2.1 _ _ mem) (Nat.lt_irrefl _)
   split at taken
   · rename_i M made
     have made : Kernel.create (m.afterRow st.id store es) st.id
@@ -77,10 +77,20 @@ theorem created_kind {st : Strand P} {f : Frame P} {store : Store} {es : List Ro
 
 /-- Each object of the list is recorded with its kind. -/
 theorem listed_kind {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
-    (real : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val) (trail : Trail R m H) :
+    (real : R.RealizesOn on over) (trail : Trail R m H) :
     ∀ o t, (o, t) ∈ H → KindIs m o t.1 := by
+  have goes : ∀ {u v : Machine P} {src : StepSource}, R.At u → R.Goes u src v → ∀ {o k}, KindIs u o k → KindIs v o k := by
+    intro u v src here goes o k kind
+    cases here.steps goes with
+    | honest step => exact BesideObjects.kinds_kept here.owes step kind
+    | shift sh =>
+      obtain ⟨ob, found, is⟩ := kind
+      refine ⟨ob, ?_, is⟩
+      unfold Machine.obj? at found ⊢
+      rw [sh.same.1]
+      exact found
   induction trail with
-  | start =>
+  | start _ =>
     intro o t mem
     obtain ⟨kind, i, x, rfl, get, _⟩ := mem_startCreations.mp mem
     rw [kind]
@@ -91,14 +101,14 @@ theorem listed_kind {on : Machine P → Prop} {over : Machine P → StepSource �
     · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
       obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, run, res, _, _, _, _, key⟩ := made
       rw [key]
-      exact created_kind run res step
-    · exact BesideObjects.kinds_step before.reaches step (ih o t mem)
-  | kept before _ step ih => exact fun o t mem => BesideObjects.kinds_step before.reaches step (ih o t mem)
+      exact created_kind run res (SeqRun.At.ran run step)
+    · exact goes before.reaches step (ih o t mem)
+  | kept before _ step ih => exact fun o t mem => goes before.reaches step (ih o t mem)
 
 /-- The store has the word of each cell a stored handle names. It asks nothing
 of the machine's own row. -/
 theorem words_there {now : Prop} (bare : R.ReachedOver now (fun _ => True) m) (trail : Trail R m H)
-    (count : Count R (fun _ => 0) m (some H)) : WordsThere R.tc R.prog R.nodeOf m := by
+    (count : Count R (fun _ => 0) m (some H)) : WordsThereOn R.tc R.prog R.nodeOf (·.frames) m := by
   intro _ st mem q o t get address names
   obtain ⟨handle, names⟩ := Bool.and_eq_true_iff.mp names
   obtain ⟨u, object⟩ : ∃ u, R.tc.object t = some (.word, u) := by
@@ -111,7 +121,7 @@ theorem words_there {now : Prop} (bare : R.ReachedOver now (fun _ => True) m) (t
   have typed := count.typed H rfl
   have there := (rel_placeExists_of_get (fun r some_ => by
     obtain ⟨h, root⟩ := Option.isSome_iff_exists.mp some_
-    exact (PlaceFrame.reached bare.2.2.1).2.1 r h (StrandLocal.mem_of_root? root)) get).1
+    exact bare.2.2.1.placed.2.1 r h (StrandLocal.mem_of_root? root)) get).1
   obtain ⟨T, root, walk⟩ := address_walk address there
   have held : (o, .word, u) ∈ typedHandles R.tc t (.handle o) :=
     mem_typed.mpr ⟨[], t, by simp [Owned.at?], by simp [typeAtPath], handle, object⟩
@@ -131,7 +141,7 @@ theorem words_there {now : Prop} (bare : R.ReachedOver now (fun _ => True) m) (t
     cases life : ob.live with
     | true => rfl
     | false =>
-      have zero := (OtherStep.Inv.path bare.2.2.1 (OtherStep.Inv.start R.code)).dead o ob found life
+      have zero := bare.2.2.1.owes.dead o ob found life
       have none_ : m.outstanding o = 0 := by simp [Machine.outstanding, found, zero]
       omega
   obtain ⟨k, there⟩ := count.live o (by simp [HandleCount.life, found, alive]) fun y hy holds => by
@@ -147,14 +157,14 @@ theorem words_there {now : Prop} (bare : R.ReachedOver now (fun _ => True) m) (t
 
 /-- Whether the store has the word of each cell that a handle under a root
 names whose type a strand's stack gives. -/
-def wordsThereB (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (m : Machine P) : Bool :=
+def wordsThereB [PointReading P] (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty) (m : Machine P) : Bool :=
   m.strands.all fun st => m.store.roots.all fun (r, h) =>
-    (stackRootTy prog nodeOf st.frames m.store r).all fun T =>
+    (stackRootTy prog nodeOf (readFrames nodeOf st.frames) m.store r).all fun T =>
       (h.typedHandles tc T).all fun (o, k, _) => k != .word || (m.store.root? (.word o)).isSome
 
 /-- The test gives that each such word is there, at a machine an execution
 reaches. -/
-theorem words_tested {c : C} {env : Env} {tc : TypeCells Ty} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
+theorem words_tested [PointReading P] {c : C} {env : Env} {tc : TypeCells Ty} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     (reach : Reaches c env (Machine.start c) m) (test : wordsThereB tc prog nodeOf m = true) :
     WordsThere tc prog nodeOf m := by
   intro _ st mem q o t get address names
