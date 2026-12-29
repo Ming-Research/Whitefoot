@@ -205,6 +205,23 @@ def paged : Owned := storage 5 8 0 []
   [some [0, 1, 2, 3], some [4], some [], none]
 #guard rows slotsT window (.page "i") (at_ 0) == none
 
+def symbolicPaged : Ty := Ty.prelude "Paged" [Ty.prelude "Array" [Ty.u8] [.param 0]]
+def symbolicWindow (n : Nat) := storage n n 0 (List.replicate n (some array))
+
+def pageCases (i : ChapterInput) (five : Nat) : Bool :=
+  [0, 1, 5].all (fun n =>
+    let w := symbolicWindow n
+    i.typed w (.owned symbolicPaged) &&
+      i.measureNat (.owned symbolicPaged) "pages.len" w == some (if n == 5 then five else n)) &&
+  i.measureNat (.owned pagedT) "pages.len" paged == some 2 &&
+  [0, 1, 2].map (fun k => i.chapterSetting.rowSlots (.owned pagedT) paged (.page "i") (at_ k)) ==
+    [some [0, 1, 2, 3], some [4], some []]
+
+#guard input.cells.pageSize symbolicPaged == 0
+#guard typed symbolicPaged (symbolicWindow 5)
+#guard pageCases input 2
+#guard pageCases input 3
+
 /-! ## What a state derives of two measures of one value
 
 The bounds of [TYPE-12, STATE-2] relate measures of the same value. -/
