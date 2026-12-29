@@ -210,7 +210,7 @@ theorem fired_called {s : Tree} {ph : Nat} (rowed : Rowed f p s0 s) (same : ph =
     exact ⟨e, enters, s, rowed, at_.call⟩
   | host fn args waits dest writes next =>
     obtain ⟨e, at_, enters⟩ := h
-    exact ⟨e, enters, .inl ⟨s, rowed, at_⟩⟩
+    exact ⟨e, enters.calls, .inl ⟨s, rowed, at_⟩⟩
   | tail entry args rel =>
     obtain ⟨kind, e, at_, transfers⟩ := h
     exact ⟨s, e, rowed, kind, at_, transfers⟩
@@ -272,7 +272,7 @@ theorem sourceRow_fired {act : ActId} (caller : p.caller = none) (fn_ : src.fn? 
       obtain ⟨e, listed, enters⟩ := h
       rw [sc] at listed
       rw [st, named] at stage
-      exact ⟨e, enters, .inr ⟨es, i, second, stage, listed⟩⟩
+      exact ⟨e, enters.calls, .inr ⟨es, i, second, stage, listed⟩⟩
     | joinOne dest next => exact h.elim
     | tail entry args rel => exact h.elim
     | _ => exact True.intro

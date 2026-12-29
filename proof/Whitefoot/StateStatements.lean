@@ -170,8 +170,8 @@ def JoinBoundsHold : Prop :=
 
 /-- The arrivals at a loop's header, one per iteration: the arrival on
 entering the loop, which the entering state covers, and each arrival from a
-next-header input whose state covers it, which differs from the previous
-header arrival only at the places the header lists as changed and keeps the
+next-header input whose state covers it, which keeps the place of each root and
+what holds a value (`UnwrittenKept`) and the
 input each join the entering state names took, with the counted binder at the lower
 endpoint's value and then at the previous binder plus one, below the upper
 endpoint. The incoming state supplies a path for each live holder.
@@ -200,7 +200,8 @@ inductive HeaderArrival (σ : StateSetting) (entering : State σ) (h : HeaderInf
       HeaderArrival σ entering h nexts st a v
 
 /-- STATE-5, the skeleton's first instance of a step staying covered: an
-arbitrary iteration of a loop. Where its invariants' base batch and every
+arbitrary iteration of a loop. Where the header lists what its next inputs
+write (`HeaderInfo.keptByNexts`) and its invariants' base batch and every
 next-header batch are derived by a sound derivation, the header's
 state covers the arrival at the header in every iteration. The invariant
 reads use the output constraint of this edge, including the choices
@@ -210,6 +211,7 @@ def HeaderCoversEveryIteration : Prop :=
     (nexts : List (State σ)) (a : ArrivalAt σ),
     DerivesSound σ derives → StateLaws σ →
     entering.WellFormed = true → (∀ s ∈ nexts, s.WellFormed = true) → h.formedIn entering nexts = true →
+    h.keptByNexts entering nexts = true →
     (headerValues σ derives entering h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
     headerRejection derives h entering nexts = none →
     ∀ input v (out : SValuation → Prop), out v → HeaderArrival σ entering h nexts input a v →
@@ -683,7 +685,8 @@ def ValuesForCovered : Prop :=
 
 /-- The acts that make values keep a covered arrival covered: a literal, a
 read, a read through a reference, a row's application, a construction, a
-measure's read of a place or of what a reference names, a run's length, a part of a run, a constant's read, a value of its own, a reference's formation and a payload
+measure's read of a place or of what a reference names, a run's length, a part of a run, the
+entries a key set selects, a constant's read, a value of its own, a reference's formation and a payload
 binder's referent, each formed in a well-formed state. Proved by piece 1
 (#894). -/
 def ValueActsCovered : Prop :=
@@ -698,7 +701,8 @@ def ValueActsCovered : Prop :=
       (∃ name ref path ty, act = .refPart name ref path ty) ∨
       (∃ name tag fields ty, act = .construct name tag fields ty) ∨
       (∃ name root path m, act = .measureAt name root path m) ∨ (∃ name ref, act = .lengthOf name ref) ∨
-      (∃ name len ref mode lo hi ty e, act = .slice name len ref mode lo hi ty e) →
+      (∃ name len ref mode lo hi ty e, act = .slice name len ref mode lo hi ty e) ∨
+      (∃ name len map set ty e, act = .entries name len map set ty e) →
     ActTaken σ st v a a' act → ∃ w, CoversUnder σ (st.perform act) a' w ∧ ActOutput st act v w
 
 /-- Two arrivals agree on what a state reads of the store, the roots of
@@ -843,11 +847,12 @@ binder (`HeaderBinderCovered`) and its invariants (`HeaderInvariantsCovered`);
 rows select. -/
 
 /-- The premises an arrival at a loop's header is read under: the setting's
-laws, the well-formed states, the header formed in them, and the arrival. -/
+laws, the well-formed states, the header formed in them and listing what its
+next inputs write, and the arrival. -/
 def ArrivesAtHeader (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (nexts : List (State σ))
     (input : State σ) (a : ArrivalAt σ) (v : SValuation) : Prop :=
   StateLaws σ ∧ entering.WellFormed = true ∧ (∀ s ∈ nexts, s.WellFormed = true) ∧
-    h.formedIn entering nexts = true ∧ HeaderArrival σ entering h nexts input a v
+    h.formedIn entering nexts = true ∧ h.keptByNexts entering nexts = true ∧ HeaderArrival σ entering h nexts input a v
 
 /-- A valuation gives a header what the arrival has for it: the entering
 state's values are those `v` gives, the places and the joins' inputs are the
