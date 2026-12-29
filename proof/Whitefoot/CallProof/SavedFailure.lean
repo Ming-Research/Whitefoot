@@ -544,8 +544,8 @@ theorem savedFailureJoinRow (code : SourceCodeK) (pt : SourcePt) (act : ActId) (
     (noMove : partMove? pi.scope pi.stmt = none) :
     Code.rowAt code pt act = .finish (.join { pt with phase := 9 }) := by
   change sourceRowOf code.params code.source posInfo pt act = _
-  simp only [sourceRowOf, sourceRowWith, plain, fn, pos, listStage?, kind, reduceBEq, ↓reduceIte, noMove]
-  simp only [stmtRow, phase, kind, show ¬ leavePhase 0 ≤ 14 from by decide, starts, ↓reduceIte]
+  simp only [sourceRowOf, sourceRowWith, plain, fn, pos, listStage?, kind, String.reduceBEq, ↓reduceIte, noMove]
+  simp only [stmtRow, phase, kind, show ¬ leavePhase 0 ≤ 14 from by decide, starts, ↓reduceIte] <;> rfl
 
 #print axioms savedFailureJoinRow
 
