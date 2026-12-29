@@ -619,7 +619,7 @@ theorem savedFailureAtomicEnd {f : Frame P} {name : String} {next : P}
       rw [empty, List.append_nil] at hk
       exact added k hk
     refine ⟨⟨?_, remainsLive root reach step here there (inFrame frame) new⟩,
-      y, there, ⟨y, there, run, rfl, by simp [y, frames], fun k hk => .inr (pending k hk)⟩, rfl, pending⟩
+      y, there, ⟨y, there, run, rfl, by simp [y], fun k hk => .inr (pending k hk)⟩, rfl, pending⟩
     have trace : (ReplaySteps.rowMachine m x.id m.store []).trace = m.trace := by
       simp only [ReplaySteps.rowMachine, PlaceFrame.trace_note, List.map_nil, Machine.emit_nil]
     rw [trace] at log
@@ -628,5 +628,76 @@ theorem savedFailureAtomicEnd {f : Frame P} {name : String} {next : P}
   · contradiction
 
 #print axioms savedFailureAtomicEnd
+
+private theorem untouchedCons {u : Machine P} {sources : List StepSource} {src : StepSource}
+    (step : stepAt c env m src = some u) (rest : Confluence.Path (stepAt c env) u sources n) :
+    ResultUntouched c env m (src :: sources) n q ↔
+      LeavesResultAlone q m src u ∧ ResultUntouched c env u sources n q := by
+  constructor
+  · intro h
+    refine ⟨h [] src sources m u rfl (.nil _) step rest, ?_⟩
+    intro pre label post a b eq past advance future
+    exact h (src :: pre) label post a b (by rw [eq]; rfl) (.cons _ _ _ _ _ step past) advance future
+  · rintro ⟨head, tail⟩ pre label post a b eq past advance future
+    cases pre with
+    | nil =>
+      cases past
+      obtain ⟨rfl, _⟩ := List.cons.inj eq
+      rw [step] at advance
+      cases advance
+      exact head
+    | cons first pre =>
+      obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+      obtain ⟨z, next, more⟩ := past.uncons
+      rw [step] at next
+      cases next
+      exact tail pre label post a b rfl more advance future
+
+private theorem untouchedOne {src : StepSource} (step : stepAt c env m src = some n)
+    (alone : LeavesResultAlone q m src n) : ResultUntouched c env m [src] n q := by
+  refine (untouchedCons step (.nil n)).2 ⟨alone, ?_⟩
+  intro pre label post a b eq
+  cases pre <;> cases eq
+
+/-- Compose isolation at the split of the same execution's source list. -/
+theorem resultUntouchedAppend {sources : List StepSource}
+    (first : Confluence.Path (stepAt c env) m sources n) :
+    ∀ {u later}, Confluence.Path (stepAt c env) n later u →
+      ResultUntouched c env m sources n q → ResultUntouched c env n later u q →
+      ResultUntouched c env m (sources ++ later) u q := by
+  induction first with
+  | nil => intro _ _ _ _ last; exact last
+  | cons _ _ _ _ _ step rest ih =>
+    intro u later path early last
+    obtain ⟨alone, tail⟩ := (untouchedCons step rest).1 early
+    exact (untouchedCons step (rest.append path)).2 ⟨alone, ih path tail last⟩
+
+/-- After a return queues its releases, the exit step and cleanup leave the
+failure alone and the eventual sink row returns the saved value. -/
+theorem savedFailureAfterScope {f : Frame P} {name : String} {ends : List String} {sink : P}
+    {rel : List (Place × (Owned → List ObjId))} {place : Place} {v : Owned} {u : Machine P}
+    {T : Type} {copy : T → Bool} {ty : T} {sources : List StepSource}
+    (root : (x.reached place).root = .binding f.act name) (running : RunningFrame c env m s x f)
+    (scope : stepAt c env m (.strand s) = some n)
+    (row : Code.rowAt c f.point f.act = .finish (.scopeExit ends rel sink))
+    (releases : ∀ p walk, (p, walk) ∈ rel → (x.reached p).overlaps (x.reached place) = false)
+    (stored : m.store.get? (x.reached place) = some (.owned v))
+    (takes : TakesToReturn copy [(place, ty)] [] (Code.rowAt c sink f.act))
+    (values : StartArgsAreValues c) (rows : ∀ u, Reaches c env (Machine.start c) u → RowsStayLocalIn c env u)
+    (path : Confluence.Path (stepAt c env) n sources u)
+    (before : OnReturnPath c env n sources u (BeforeReturnRow s)) :
+    ResultUntouched c env m (.strand s :: sources) u (x.reached place) ∧
+      u.store.get? (x.reached place) = some (.owned v) ∧
+      ∀ y, u.strand? s = some y → y.pending = [] → ∀ after, stepAt c env u (.strand s) = some after →
+        (∃ store events, execRow y.reach (Code.rowAt c sink f.act) u.store [] = .ok store events (.ret [v])) ∧
+        CallerReceives x f v after := by
+  obtain ⟨alone, atSink, apart⟩ := savedFailureScopeExit root running scope row releases
+  have reach := running.1.tail scope
+  have untouched := resultUntouchedAtSink root reach atSink apart values rows before
+  have held := (place_kept running.1 scope alone).trans stored
+  exact ⟨(untouchedCons scope path).2 ⟨alone, untouched⟩,
+    savedFailureReturnedAtSink root reach atSink held takes apart values rows path before⟩
+
+#print axioms savedFailureAfterScope
 
 end Kernel.CallProof
