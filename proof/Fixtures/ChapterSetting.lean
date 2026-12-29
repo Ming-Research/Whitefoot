@@ -300,3 +300,72 @@ theorem array_not_equal :
 #guard σ.constBounds "limit" == some (9, 9) && σ.constBounds "other" == none
 
 end ChapterSettingCases
+
+namespace ChapterSettingCases.Probe
+open Kernel ObligationProblem
+
+/-- Only the change under test, for Slots with runtime capacity. -/
+def setting (cross : Bool) : StateSetting :=
+  { σ with measureFacts := fun ty m x y =>
+      if cross && m == "len" && σ.hasMeasure ty "cap" then [.cmp .le y (.measure x "cap")]
+      else σ.measureFacts ty m x y }
+
+def bad := storage 2 1 0 (full [5])
+def goal := Rel.cmp .le (measureOf "len") (measureOf "cap")
+def seen := [Rel.paired (measureOf "len") (measureOf "len"), Rel.paired (measureOf "cap") (measureOf "cap")]
+def raw (cross : Bool) : State (setting cross) :=
+  ({} : State (setting cross)).addNode "w" (.val .own) (.owned slotsT)
+def value (w : Owned) : SValuation := ⟨fun _ => none, fun _ => some (.owned w), fun _ => none, fun _ => none⟩
+def checkRaw (cross : Bool) (w : Owned) :=
+  let s := raw cross
+  let f := frameOf (setting cross) s (evalAll (setting cross) (value w) s) {} {} []
+  (s.WellFormed, seen.map (evalRel (setting cross).toRelSetting f), evalRel (setting cross).toRelSetting f goal,
+    derivesValues s [] (seen.map Stated.rel) (.rel goal) [] ["w"],
+    derivesValues s ["w"] (seen.map Stated.rel) (.rel goal))
+#guard !typed slotsT bad && typed slotsT window
+#guard checkRaw false bad == (true, [some true, some true], some false, false, false)
+#guard checkRaw true bad == (true, [some true, some true], some false, true, true)
+#guard checkRaw true window == (true, [some true, some true], some true, true, true)
+
+def place (x : String) : Place := ⟨.binding ([], 0) x, []⟩
+def p := place "p"
+def obj := place "obj"
+def arrival (cross : Bool) : ArrivalAt (setting cross) :=
+  let s : Store := {roots := [(p.root, .ref obj), (obj.root, .owned window)]}
+  {store := s, entry := s, history := [⟨p.root, [obj], ⟨none, []⟩, true⟩], took := fun _ => none,
+   place := fun x => some (if x == "p^" then obj else place x)}
+def vals (w : Owned) : SValuation :=
+  ⟨fun x => some (if x == "cur" then w else window), fun _ => none, fun _ => none, (arrival false).place⟩
+def byRef (m : String) := Term.measure (.deref (.name "p")) m
+def sig (cross : Bool) : EntrySig (setting cross) :=
+  {fn := "g", params := [("p", .ref (.one slotsT), true)], ctx := {},
+   contract := {params := ["p"], result := "result", requires := [.rel (.cmp .le (number 1) (byRef "len"))], ensures := []}}
+def base (cross : Bool) :=
+  let s := entryRoots (setting cross) (sig cross)
+  let t := (s.addNode "cur" (.ver .base) (.owned slotsT)).setRoot "p^" "cur"
+  t.readMeasured "old" "p^" [] "len"
+def covered (cross : Bool) (s : State (setting cross)) (w : Owned) :=
+  (checkCovers (setting cross) s (arrival cross) (vals w) fun _ => "").problems.isEmpty
+def trial (cross : Bool) (w : Owned) :=
+  let s := base cross
+  let act : Act (setting cross) := .measureAt "k" "p^" [] "len"
+  let t := s.perform act
+  let memo := evalAll (setting cross) (vals w) t
+  (s.WellFormed, act.formedIn s, s.measureKnown "p^" [] "len", s.measureKnown "p^" [] "cap",
+    formalValid s (arrival cross) "p^", covered cross s w, t.canon (s.measuredName "k"),
+    (t.nodes.filter fun n => !s.has n.name).map fun n => (n.name, (contentIn memo n.name).any fun h =>
+      typedHeld (setting cross) h n.ty), covered cross t w, plainMeasures t.facts)
+#eval trial false bad
+#eval trial true bad
+#eval trial true window
+
+def formalGoal := Rel.cmp .le (byRef "len") (byRef "cap")
+def formalTest (cross : Bool) :=
+  let s := base cross
+  let hs := [Stated.rel formalGoal]
+  let ps := [Stated.rel (.cmp .lt (number 0) (byRef "len"))]
+  let g := Stated.rel (.cmp .lt (number 0) (byRef "cap"))
+  (derivesHeld s ps g, derivesStated s hs ps g, derivesHeld s [] (.rel formalGoal))
+#eval formalTest false
+#eval formalTest true
+end ChapterSettingCases.Probe
