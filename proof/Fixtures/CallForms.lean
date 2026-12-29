@@ -44,12 +44,12 @@ private def hostFn (name : String) (params : List (BoundaryParam Ty)) (results :
                   row := reads.map (fun x => { cat := .reads, root := x, steps := [] }) ++
                     writes.map (fun x => { cat := .writes, root := x, steps := [] }) } }
 
-/-- The boundaries of appendix B's functions the programs call, and eight
+/-- The boundaries of appendix B's functions the programs call, and nine
 functions of no module: one whose three results and write no other has, one
 that writes through one of its two references and does not wait, one that
 gives the value `exit_now` takes, three that return their first argument's
 type, as an in-place update's callee does [OP-12], one of which waits and
-writes through a reference beside it, one whose outcome a propagation takes
+writes through a reference beside it, one that fills a range, one whose outcome a propagation takes
 [ERR-3], and one that gives a condition. -/
 def hostFns : List (Fn Ty RelClause) := [
   hostFn "std::process::exit_status" [⟨"code", .owned, u8⟩] [statusTy],
@@ -70,6 +70,7 @@ def hostFns : List (Fn Ty RelClause) := [
   hostFn "std::probe::triple" [⟨"left", .ref, u8⟩, ⟨"n", .owned, u8⟩, ⟨"into", .ref, u8⟩] [u8, u8, u8]
     (writes := ["into"]) (reads := ["left"]) (waits := true),
   hostFn "std::probe::stir" [⟨"left", .ref, u8⟩, ⟨"into", .ref, u8⟩] [u8] (writes := ["into"]) (reads := ["left"]),
+  hostFn "std::probe::fill" [⟨"dest", .rangeRef, .run false u8⟩] [u8] (writes := ["dest"]) (waits := true),
   hostFn "std::probe::exit" [] [exitTy],
   hostFn "std::probe::attempt" [⟨"into", .ref, u8⟩, ⟨"n", .owned, u8⟩] [Ty.prelude "Result" [u8, u8]]
     (writes := ["into"]) (waits := true),
