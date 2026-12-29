@@ -1,4 +1,5 @@
 import Whitefoot.SafetyProof.PrefixInduction
+import Whitefoot.ViewsAgree
 
 /-! # One valuation for both views of a selected execution prefix -/
 
@@ -56,5 +57,17 @@ theorem valuation_restrict {ms : Nat → Machine P} {n k i : Nat} (run : RunTo c
   have initial : RunTo c env ms k := ⟨run.1, fun j hj => run.2 j (Nat.lt_of_lt_of_le hj hk)⟩
   exact (valuation_at run (Nat.le_trans hi hk) values outside).trans
     (valuation_at initial hi values outside).symm
+
+/-- The two node correspondences are supplied by the program reading.
+Both views use the same function on this prefix and on its extension. -/
+theorem views_agree {Ty : Type} (own : Realized C P Ty) (calls : Realization Ty P) (vm : ViewMap)
+    (ownToCall : ∀ pt fn j, own.nodeOf pt = some (fn, j) → calls.site pt = some (vm.name fn, vm.node fn j))
+    (callToOwn : ∀ pt name i, calls.site pt = some (name, i) → ∃ fn j, own.nodeOf pt = some (fn, j))
+    (ms : Nat → Machine P) (n : Nat) (values : Nat → Frame P → Valuation)
+    (outside : Machine P → Frame P → Valuation) :
+    let own' := { own with val := valuation ms n values outside }
+    let calls' := { calls with val := valuation ms n values outside }
+    RunsAgree vm own'.nodeOf calls' own'.val :=
+  ⟨ownToCall, callToOwn, fun _ _ => rfl⟩
 
 end Kernel.CapturePrefix

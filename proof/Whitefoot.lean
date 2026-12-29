@@ -2082,6 +2082,7 @@ import Whitefoot.QueryPath
 import Whitefoot.QueryBase
 import Whitefoot.QueryMeasures
 import Whitefoot.QuerySites
+import Whitefoot.StateProof.Header.CaptureAnswers
 import Whitefoot.QueryAnswers
 import Whitefoot.DescribeProof.SitePrepares
 import Whitefoot.DescribeProof.SiteReturn

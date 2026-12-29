@@ -147,4 +147,40 @@ theorem selection_at_boundary {C P : Type} [Code C P] (d : RowContext C P Ty)
     (RowKeySets.rowSelectorsApart C P Ty d x h w x.matched survives freeAt selected)
   exact rowSelectionKept C P Ty d x h w x.matched survives freeAt selected keep
 
+/-- The candidate of this binding occurrence reaches the later event
+boundary with its origin still attached. A projection uses the incoming
+choices before the event, including before any earlier write in its batch. -/
+theorem formed_choice_at_boundary {C P : Type} [Code C P] (d : RowContext C P Ty)
+    {pre post : List (Ev Ty)} {e : Ev Ty} {s u now : Store}
+    {prior later target tail : List RowEvent} {prefixEvents : List (Ev Ty)}
+    {G : TargetMap} {h : Holder Ty} {i : Nat} {ts : List Place} {support : RefSupport}
+    (x : RowAccess d.toRowRun) (split : d.node.evs = pre ++ e :: post)
+    (before : d.boundary pre s prior) (after : d.boundary (pre ++ [e]) u later)
+    (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
+      (d.captures pre).input = true)
+    {tracks : Holder Ty → Loc Ty → Prop}
+    (choices : RowBinding.Choices tracks d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s)
+      d.f.act G (d.captures pre).input)
+    (member : h ∈ (evStep d.context (d.captures pre).input e).1.holders)
+    (slot : e.boundRefs[i]? = some h.name) (source : x.sourceAt pre e i h.name ts support)
+    (present : FormedPlacesPresentAt d x)
+    (cut : d.boundary prefixEvents now target) (mem : h ∈ (d.captures prefixEvents).input.holders)
+    (valid : h.invalid = none) (records : target = (x.prior ++ x.added) ++ tail)
+    (free : ¬ BindsRoot (.binding d.f.act h.name) tail) :
+    ∃ (p : RPlace Ty) (sel : Sel) (l : Loc Ty), e.formedPlace d.context h.name = some p ∧
+      RowBinding.FromPath tracks d.context (d.captures pre).input p l ∧
+      recordSel ts support.base = some sel ∧
+      RowSelected d.toRowRun h now target ⟨sel.capture support.selectors, sel.places, l⟩ := by
+  have forms := ((rowPrefixBindings C P Ty d).2 pre s prior before).2 e post split
+  have unique := framesDistinct C P Ty d.R d.m d.strand d.st d.f d.reached d.running
+  have bound := List.mem_of_getElem? slot
+  obtain ⟨p, sel, l, written, origin, pick, _, _, roots, witness⟩ :=
+    RowBinding.chosen_witness_at x before after forms d.toRowRun.source_records shared choices
+      member bound slot source unique
+  have event : e ∈ d.node.evs := by simp [split]
+  have formed := selection_at_binding d x h present (List.mem_flatMap.mpr ⟨e, event, bound⟩)
+    (RowAccess.sourceAt_parts source).2.2 pick roots witness.1
+  exact ⟨p, sel, l, written, origin, pick,
+    selection_at_boundary d (RowPrefix.step x.path x.advance) cut mem valid records free formed⟩
+
 end Kernel.CaptureArrival
