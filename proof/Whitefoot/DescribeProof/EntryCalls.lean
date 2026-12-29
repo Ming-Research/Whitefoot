@@ -202,7 +202,7 @@ def Fired (prm : RowParams) (src : Source) (f : SourceFn) (p : SourcePt) (s0 : T
   | .call entry args _ _ => ∃ e, Enters prm src f.name false e entry args ∧ Placed prm src f p s0 e
   | .start entry args _ _ _ => ∃ e, Enters prm src f.name true e entry args ∧ ∃ s, Rowed f p s0 s ∧ RowCall s e
   | .host fn .. => ∃ e, CallsHost prm src f.name e fn ∧ Placed prm src f p s0 e
-  | .tail entry .. => entry = entryOf f ∧ ∃ s e, Rowed f p s0 s ∧ s.prod = "return_stmt" ∧ RowCall s e ∧ Transfers prm src e
+  | .tail entry .. => entry = entryOf f ∧ ∃ s e, Rowed f p s0 s ∧ s.prod = "return_stmt" ∧ RowCall s e ∧ Transfers prm src f.name e
   | .joinOne .. => p.phase = 5
   | _ => True
 
@@ -718,8 +718,8 @@ each call a statement holds, and no edge makes a call that has the mark. -/
 theorem no_transfer (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
     {f : SourceFn} (hf : f ∈ (R.source src).fns) (named : p.fn = f.name) {s0 s : Tree}
     (stands : stmtAt f.body p.pos = some s0) (rowed : Rowed f p s0 s) (kind : s.prod = "return_stmt") {e : Tree}
-    (at_ : RowCall s e) (transfers : Transfers (R.params src) (R.source src) e) : False := by
-  obtain ⟨ck, n, kids, mark, callee⟩ := transfers
+    (at_ : RowCall s e) (transfers : Transfers (R.params src) (R.source src) f.name e) : False := by
+  obtain ⟨ck, kids, mark, callee⟩ := transfers
   obtain ⟨s', rowed', _, _, _, ⟨_, _, _, _, made, _⟩ | ⟨_, _, _, start, _⟩⟩ :=
     placed_makes accepts reads caller hf named stands kids (.inl callee) ⟨s, rowed, at_⟩
   · rw [declared_unmarked kids made] at mark
@@ -743,10 +743,45 @@ theorem row_fired (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt}
   exact ⟨f, hf, named, s0, stands, own_execRow_finishes reach (sourceRow_fired (prm := R.params src) caller
     (by rw [named]; exact found_fn reads hf) named stands (symEdges_later stands some_)) ran⟩
 
+/-- The owed call at a transfer has a continuation for the logical return.
+The return statement cannot be a start. Its arguments use the scope of the
+row, including the bindings left by a part move. -/
+theorem transfer_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
+    {f : SourceFn} (hf : f ∈ (R.source src).fns) (named : p.fn = f.name) {s0 s : Tree}
+    (stands : stmtAt f.body p.pos = some s0) (rowed : Rowed f p s0 s) (kind : s.prod = "return_stmt")
+    {e : Tree} (at_ : RowCall s e) (transfers : Transfers (R.params src) (R.source src) f.name e)
+    {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (listed : (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls) :
+    info.callee = f.name ∧
+      (∃ q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after) ∧
+      ∃ dc, GivenBy (R.params src) (R.source src) (rowNames f p.pos s0) (referentPlaceAt f p.pos)
+        (R.stateParams src) dc before info := by
+  obtain ⟨_, s', rowed', ⟨dc, q, after, into, made, given⟩ | ⟨_, _, _, start, _⟩⟩ :=
+    placed_listed reads caller hf named stands ⟨s, rowed, at_⟩ listed
+      (by rw [SPt.of_plain caller]; exact named) (by rw [SPt.of_plain caller])
+  · obtain ⟨ck, kids, _, resolved⟩ := transfers
+    have names : Names (R.params src) (R.source src) f.name (hasLeaf ck "spawn") e f.name :=
+      ⟨ck, kids, rfl, .inl resolved⟩
+    exact ⟨given.callee.trans (names_declared names made).2, ⟨q, after, into⟩, dc, given⟩
+  · obtain rfl := (rowed_same rfl rowed rowed').1
+    cases start with
+    | bound is => simp [kind] at is
+    | alone is => simp [kind] at is
+
+theorem row_no_transfer (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
+    {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st) {act : ActId} {reach : StrandReach}
+    {store store' : Store} {events : List RowEvent} {entry : SourcePt} {args : List (String × Held)}
+    {rel : List (Place × (Owned → List ObjId))}
+    (ran : execRow reach (sourceRowOf (R.params src) (R.source src) posInfo p act) store [] =
+      .ok store' events (.tail entry args rel)) : False := by
+  obtain ⟨f, hf, named, s0, stands, fired⟩ := row_fired accepts reads caller state ran
+  obtain ⟨_, s, e, rowed, kind, at_, transfers⟩ := fired
+  exact no_transfer accepts reads caller hf named stands rowed kind at_ transfers
+
 /-- A row of an accepted source at a point the program reaches that begins an
 activation enters a function of the source or a library definition, and the
 symbolic code gives what the callee is given: at a continuation of the point for a
-call, and among the starts there for a start. None ends in a self-tail transfer. -/
+call, and among the starts there for a start. A transfer uses the enclosing function’s declaration. -/
 theorem row_begins (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st) {act : ActId} {reach : StrandReach}
     {store store' : Store} {events : List RowEvent} {ctl : Control SourcePt}
@@ -754,7 +789,7 @@ theorem row_begins (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
     match ctl with
     | .call entry _ _ _ => ∃ name, EntryOf (R.params src) (R.source src) p.fn entry name ∧ Gives R src p false name
     | .start entry _ _ _ _ => ∃ name, EntryOf (R.params src) (R.source src) p.fn entry name ∧ Gives R src p true name
-    | .tail .. => False
+    | .tail entry .. => ∃ name, EntryOf (R.params src) (R.source src) p.fn entry name ∧ Gives R src p false name
     | _ => True := by
   obtain ⟨f, hf, named, s0, stands, fired⟩ := row_fired accepts reads caller state ran
   cases ctl with
@@ -767,8 +802,13 @@ theorem row_begins (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
     obtain ⟨name, names, at_⟩ := enters.names
     exact ⟨name, named ▸ at_, placed_given accepts reads caller state hf named stands names (.inl placed)⟩
   | tail entry args rel =>
-    obtain ⟨_, s, e, rowed, kind, at_, transfers⟩ := fired
-    exact no_transfer accepts reads caller hf named stands rowed kind at_ transfers
+    obtain ⟨point, s, e, rowed, kind, at_, transfers⟩ := fired
+    obtain ⟨ck, kids, _, resolved⟩ := id transfers
+    obtain ⟨_, _, before, info, listed, _⟩ :=
+      placed_makes accepts reads caller hf named stands kids (.inl resolved) ⟨s, rowed, at_⟩
+    obtain ⟨same, into, dc, given⟩ := transfer_listed reads caller hf named stands rowed kind at_ transfers listed
+    exact ⟨f.name, .inl ⟨f, hf, point, rfl⟩, before, info, ⟨_, _, _, _, dc, given⟩,
+      same, listed, .inl ⟨rfl, into⟩⟩
   | _ => exact True.intro
 
 end Source

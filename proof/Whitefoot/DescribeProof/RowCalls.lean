@@ -88,9 +88,9 @@ theorem Enters.bound {prm : RowParams} {src : Source} {caller : String} {marked 
     exact .inr ⟨tok.start, t, there, kind, binds⟩
 
 /-- The expression `e` is a call marked as a self-tail transfer, whose callee
-resolves to a function [FN-10]. -/
-def Transfers (prm : RowParams) (src : Source) (e : Tree) : Prop :=
-  ∃ ck n, e.kids = [.node "call" ck] ∧ hasLeaf ck "musttail" = true ∧
+resolves to the enclosing function [FN-10]. -/
+def Transfers (prm : RowParams) (src : Source) (n : String) (e : Tree) : Prop :=
+  ∃ ck, e.kids = [.node "call" ck] ∧ hasLeaf ck "musttail" = true ∧
     resolveCall prm src (.node "call" ck) = .function n
 
 /-- The instance supplying a host control, including the flag copied into
@@ -116,7 +116,7 @@ def Called (prm : RowParams) (src : Source) (owner : SourceFn) (caller : String)
   | .join .. => ph = 14 ∨ CanReturn s
   | .atomicBegin .. => s.prod = "atomic_stmt"
   | .close .. | .input .. | .overlap .. => False
-  | .tail entry .. => entry = entryOf owner ∧ s.prod = "return_stmt" ∧ ∃ e, RowCall s e ∧ Transfers prm src e
+  | .tail entry .. => entry = entryOf owner ∧ s.prod = "return_stmt" ∧ ∃ e, RowCall s e ∧ Transfers prm src owner.name e
   | .joinOne .. => ph = 5
   | _ => True
 
@@ -210,7 +210,10 @@ theorem called_tailRow (kind : s.prod = "return_stmt") (at_ : RowCall s e) {f : 
     · rename_i marked
       split at h
       · rename_i n callee
-        exact ⟨ck, n, kids, marked, callee⟩
+        split at h
+        · rename_i same
+          exact ⟨ck, kids, marked, by rw [callee, eq_of_beq same]⟩
+        · cases h
       · cases h
     · cases h
   · cases h

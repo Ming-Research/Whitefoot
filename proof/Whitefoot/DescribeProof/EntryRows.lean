@@ -337,7 +337,12 @@ theorem owed_row (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} 
     obtain ⟨at_, given, side⟩ := EntryCalls.owed_enters reads caller hf named stands enters (.inl placed) listed
     exact ⟨entry, .inr (.inl ⟨dest, next, walk, rfl⟩), at_, given, side.imp And.right And.right⟩
   | tail entry xs rel =>
-    exact False.elim (EntryCalls.row_begins accepts reads caller state (source_begins caller begins ran))
+    cases passed
+    obtain ⟨point, s, e, rowed, kind, at_, transfers⟩ := fired
+    obtain ⟨same, into, dc, given⟩ :=
+      EntryCalls.transfer_listed reads caller hf named stands rowed kind at_ transfers listed
+    exact ⟨entry, .inr (.inr ⟨rel, rfl⟩), .inl ⟨f, hf, point, same.symm⟩,
+      ⟨_, _, _, _, dc, given⟩, .inl into⟩
   | _ => cases passed
 
 /-- What the row of a call or a start binds where it begins an activation that
@@ -477,7 +482,7 @@ theorem source_never_tails {w : Witness R} {permits : HostPermits} {made : Machi
     (source : R.InSource src f.point) : False := by
   have caller := Others.ready_plain h row.ready
   obtain ⟨_, _, _, state⟩ := ready_state h.static covered described row.ready source
-  exact EntryCalls.row_begins h.accepts h.reads caller state
+  exact EntryCalls.row_no_transfer h.accepts h.reads caller state
     (source_begins (ph := 0) caller (by exact fun no => no) row.ran)
 
 /-- So no row does, as only points of the source have one (`SiteCode.has_of_ran`). -/
@@ -621,7 +626,12 @@ theorem row_passes {w : Witness R} {permits : HostPermits} {made : Machine Sourc
     · cases no
     · exact (calls.starts described s f st0 row.ready row.found before info st inputs starts state traced store events
         entry args dest next walk row.ran).2
-  · exact False.elim (never_tails h covered described row)
+  · refine ⟨false, EntryCalls.row_begins h.accepts h.reads caller state
+      (source_begins (ph := 0) caller (by exact fun no => no) row.ran), ?_⟩
+    rintro before info (⟨_, q, after, into⟩ | ⟨no, _⟩)
+    · exact (calls.calls described s f st0 row.ready row.found q before info after st inputs into state traced store
+        events _ row.ran rfl).2
+    · cases no
 
 /-- Where the point entered is in the source, the row passes this to a function
 of the source. -/

@@ -137,7 +137,7 @@ theorem passes_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     reference_call ran enters.passes given (EntryRows.owed_formed h.accepts listed state) holds covers ref content type
   rcases control with ⟨entry', dests, resume, ctl⟩ | ⟨_, _, rfl⟩
   rotate_left
-  · exact False.elim (EntryCalls.row_begins h.accepts h.reads caller state
+  · exact False.elim (EntryCalls.row_no_transfer h.accepts h.reads caller state
       (EntryRows.source_begins (ph := 0) caller (by exact fun no => no) ran))
   subst ctl
   have ran' := EntryRows.source_begins (ph := 0) caller (by exact fun no => no) ran

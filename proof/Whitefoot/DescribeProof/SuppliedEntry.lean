@@ -246,8 +246,10 @@ theorem PassedTo.binds (accepts : R.Accepts src) (reads : R.Reads src) {made : M
     obtain ⟨f, _, named, _, _, _, enters, _⟩ := EntryCalls.row_fired accepts reads plain state ran'
     rw [named]
     exact enters.bound
-  · exact False.elim (EntryCalls.row_begins accepts reads plain state
-      (source_begins (ph := 0) plain (by exact fun no => no) ran))
+  · have ran' := source_begins (ph := 0) plain (by exact fun no => no) ran
+    obtain ⟨f, hf, _, _, _, fired⟩ := EntryCalls.row_fired accepts reads plain state ran'
+    obtain ⟨point, _⟩ := fired
+    exact .inl ⟨f, hf, point⟩
 
 /-- The bindings of an instance hold each reference parameter's argument at the
 parameter and at the binding that keeps it (`entryName`). -/

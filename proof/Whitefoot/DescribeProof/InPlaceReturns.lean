@@ -209,7 +209,7 @@ theorem returned_with_edge :
   have noTail : ∀ entry passed rel, c ≠ .tail entry passed rel := by
     rintro entry passed rel rfl
     have caller := Others.ready_plain (h.earlier so.execution row.before) row.ready
-    exact EntryCalls.row_begins h.accepts h.reads caller at_.state
+    exact EntryCalls.row_no_transfer h.accepts h.reads caller at_.state
       (EntryRows.source_begins (ph := 0) caller (by exact fun no => no) row.row)
   obtain ⟨own, r, targs, ws, here, valid, ran, each⟩ := given_in_place noCall noStart noTail noHost noEnd given
   obtain ⟨listed, owed⟩ := continuation_given h.accepts h.reads at_.into five
