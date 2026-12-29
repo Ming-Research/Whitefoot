@@ -447,7 +447,7 @@ def cells : TypeCells T :=
   { StateCounter.arrayCells with window := fun t => decide (t = window), subscript := fun _ => around }
 
 def descriptorWord (w : Owned) (i : Nat) : Bool :=
-  (wordIn w i).any fun n => decide (w.at? [i] = some (u n))
+  (wordIn w i).any fun (n : Nat) => decide (w.at? [i] = some (u (n : Int)))
 
 def fitsWindow (w : Owned) : Bool :=
   windowShapedExcept cells window w (fun _ => false) && descriptorWord w Layout.len &&
@@ -478,7 +478,7 @@ theorem next_slots (rs : List RowRegion) (idx : String → Option Int) :
     SlotsGiven (setting rs) cells window (.window "next") idx fun _ n c => partOffsets .next n c := by
   intro w hw
   change (if window = window then fitsWindow w else tTyped w window) = true at hw
-  rw [if_pos rfl] at hw
+  rw [ite_eq_left rfl] at hw
   simp only [fitsWindow, descriptorWord, Bool.and_eq_true, Option.any_eq_true, decide_eq_true_eq] at hw
   obtain ⟨⟨⟨_, n, hn, en⟩, h, hh, eh⟩, c, hc, ec⟩ := hw
   refine ⟨n, h, c, en, eh, ec, ?_⟩
