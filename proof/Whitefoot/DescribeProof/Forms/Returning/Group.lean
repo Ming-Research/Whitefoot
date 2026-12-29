@@ -90,26 +90,16 @@ private theorem Here.first_stops (h : Here R src m prior s f strand fn s0 st0 in
     (first : f.point.phase = 0) (passes : PassesCall (R.symbolic src) (SPt.of f.point))
     (why : String) (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why)
     (owner : stuckOwner why = some .operations) : R.SiteReached src := by
-  cases alone : (R.code src).siteAt f.point with
-  | some z =>
-    exact ((site_prepares H.runs h.ready h.caller alone).2 _ _).2 why ran owner |>.elim
-  | none =>
-  obtain ⟨q, before, info, after, into⟩ := passes
-  rcases CallPoints.call_at H.base.reads h.caller into with five |
-      ⟨g, mem, ed, listed, acts, called, is, given⟩ | ⟨g, tree, rd, fuel, written, at_, _⟩
-  · omega
-  · have transfer := List.mem_append_left (R.symbolic src).starts
-      (EntryRows.into_listed H.base.accepts H.base.reads into)
-    subst acts given
-    obtain ⟨rd, fuel, written, e, dc, call⟩ := CallPoints.stage_call H.base.reads h.caller mem listed is
-    exact CallTaken.stage_stops argumentBorrowsPresent H now h.ready h.at_ mem call alone h.state
-      ⟨_, h.traced, .inl rfl⟩ transfer ran owner
-  · obtain rfl := Option.some.inj (h.fn_.symm.trans at_.found)
-    obtain ⟨pi, info', none_⟩ := at_.unlisted
-    obtain ⟨pi', where_, stmt, _⟩ := position_info h.stands
-    obtain rfl := Option.some.inj (info'.symm.trans where_)
-    rw [stmt, stage] at none_
-    cases none_
+  refine CallTaken.call_stops_with argumentBorrowsPresent H now h.ready h.at_ passes (by omega)
+    h.state ⟨_, h.traced, .inl rfl⟩ ?_ ran owner
+  intro g tree rd fuel written before info e dc ck nm result site at_
+  exfalso
+  obtain rfl := Option.some.inj (h.fn_.symm.trans at_.found)
+  obtain ⟨pi, info', none_⟩ := at_.unlisted
+  obtain ⟨pi', where_, stmt, _⟩ := position_info h.stands
+  obtain rfl := Option.some.inj (info'.symm.trans where_)
+  rw [stmt, stage] at none_
+  cases none_
 
 theorem Here.first_list (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : DescribePremises w permits src env start received)

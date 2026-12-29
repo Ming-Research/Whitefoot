@@ -671,17 +671,24 @@ theorem stage_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src 
 
 /-! ## Every call -/
 
-/-- The row of a point that passes a call and stops for an operation reached a
-site. Where the statement returns or propagates the call's value, the rest of
-its row belongs to the group of returns. -/
-theorem call_stops (borrows : ArgumentBorrowsPresent) (targets : InPlaceTargetsReach R src env start m prior)
+/-- The continuation after an in-place operation depends on the statement.
+Body calls, updates and list stages share the same stop proof in both groups. -/
+theorem call_stops_with (borrows : ArgumentBorrowsPresent)
     (H : Known w permits src env start received m prior) (described : R.Described src env start (m :: prior))
-    (ready : Ready m s f) (source : R.InSource src f.point) (found : m.strand? s = some strand)
+    (ready : Ready m s f) (found : m.strand? s = some strand)
     (passes : PassesCall (R.symbolic src) (SPt.of f.point)) (away : f.point.phase ≠ 5)
     (state : R.stateAt src (SPt.of f.point) = some st)
     (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
-    (stays : ∀ fn tree rd fuel written, At R src f.point fn tree rd fuel written →
-      tree.prod ≠ "return_stmt" ∧ propagated? tree = none)
+    (operation : ∀ {fn tree rd fuel written before info e} {dc : DeclaredCall (R.setting src)}
+        {ck nm result site},
+      At R src f.point fn tree rd fuel written → (R.code src).siteAt f.point = none →
+      (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts →
+      RowCall tree e →
+      declaredCall? (R.params src) (R.stateParams src) (R.source src) f.point.fn e = some dc →
+      e.kids = [.node "call" ck] →
+      resolveCall (R.params src) (R.source src) (.node "call" ck) = .operation dc.callee →
+      dc.applies = some (rowKeyOf dc.callee (callTargs ck)) →
+      callInfoOf rd fuel dc nm result site = some (before, info) → R.SiteReached src)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why)
     (owner : stuckOwner why = some .operations) : R.SiteReached src := by
   have caller := Others.ready_plain H.runs ready
@@ -714,10 +721,8 @@ theorem call_stops (borrows : ArgumentBorrowsPresent) (targets : InPlaceTargetsR
           rw [(not_updated (plain kind)).2 u target] at count
           cases count
       · have callee : dc.callee = op := by rw [eq]
-        obtain ⟨stay, settle⟩ := stays _ _ _ _ _ at_
-        exact applied_stops borrows targets H described ready source found at_ alone state stands listed call
-          (by rw [at_.name]; exact declared) kids (by rw [callee]; exact resolved) (by rw [eq]; rfl) stay settle
-          read ran owner
+        exact operation at_ alone listed call (by rw [at_.name]; exact declared) kids
+          (by rw [callee]; exact resolved) (by rw [eq]; rfl) read
     · cases source_ : updateOf (R.params src) (R.source src) tree with
       | some v =>
         unfold updatedBy? at update
@@ -733,5 +738,23 @@ theorem call_stops (borrows : ArgumentBorrowsPresent) (targets : InPlaceTargetsR
         exact instance_update_stops borrows H described ready found at_ alone state stands listed call declared kind
           source_ target (param := p.1) (by rw [first]; rfl) read names ran owner
 
+/-- The row of a point that passes a call and stops for an operation reached a
+site. Where the statement returns or propagates the call's value, the rest of
+its row belongs to the group of returns. -/
+theorem call_stops (borrows : ArgumentBorrowsPresent) (targets : InPlaceTargetsReach R src env start m prior)
+    (H : Known w permits src env start received m prior) (described : R.Described src env start (m :: prior))
+    (ready : Ready m s f) (source : R.InSource src f.point) (found : m.strand? s = some strand)
+    (passes : PassesCall (R.symbolic src) (SPt.of f.point)) (away : f.point.phase ≠ 5)
+    (state : R.stateAt src (SPt.of f.point) = some st)
+    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stays : ∀ fn tree rd fuel written, At R src f.point fn tree rd fuel written →
+      tree.prod ≠ "return_stmt" ∧ propagated? tree = none)
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why)
+    (owner : stuckOwner why = some .operations) : R.SiteReached src := by
+  refine call_stops_with borrows H described ready found passes away state stands ?_ ran owner
+  intro fn tree rd fuel written before info e dc ck nm result site at_ alone listed call declared kids resolved applies read
+  obtain ⟨stay, settle⟩ := stays _ _ _ _ _ at_
+  exact applied_stops borrows targets H described ready source found at_ alone state stands listed call
+    declared kids resolved applies stay settle read ran owner
 
 end Kernel.DescribeProof.CallTaken

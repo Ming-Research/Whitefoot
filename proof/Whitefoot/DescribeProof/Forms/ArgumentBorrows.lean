@@ -60,7 +60,7 @@ theorem prefix_borrows (h : DescribePremises w permits src env start received)
 /-- Each direct borrow the first row of a part move writes to the binding that
 holds it has its place in the store of that write, under a root that holds an
 owned value. -/
-theorem held_borrows (h : DescribePremises w permits src env start received)
+theorem held_prefix_borrows (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
     {names : List (String × String)} {fuel : Nat} {held : List (String × Tree)} {next : Row SourcePt}
@@ -87,7 +87,7 @@ theorem argumentBorrowsPresent : ArgumentBorrowsPresent := by
   have reach := newest_reached so.execution
   exact ⟨fun _ _ _ _ _ _ _ _ _ site =>
       FormsProof.prefix_borrows h free reach site.ready site.found site.source site.path,
-    fun _ _ _ _ _ _ _ site => FormsProof.held_borrows h free reach site⟩
+    fun _ _ _ _ _ _ _ site => FormsProof.held_prefix_borrows h free reach site⟩
 
 theorem hostArgumentBorrowsPresent : HostArgumentBorrowsPresent := by
   intro R w permits src env start received h free m prior so _ _ _ _ _ _ _ _ _ _ site
