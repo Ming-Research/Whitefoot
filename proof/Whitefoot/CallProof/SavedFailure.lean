@@ -482,8 +482,11 @@ theorem savedFailureScopeExit {f : Frame P} {name : String} {ends : List String}
       rw [done]
       have trace : (ReplaySteps.rowMachine m x.id m.store []).trace = m.trace := by
         simp [ReplaySteps.rowMachine, Machine.emit, PlaceFrame.trace_note]
+      change JoinWrites.Log (fun p => p.overlaps q = false) m.trace
+        (if (ends.map (Root.binding f.act)).isEmpty then ReplaySteps.rowMachine m x.id m.store []
+         else (ReplaySteps.rowMachine m x.id m.store []).emit x.id [.scopeEnd (ends.map (Root.binding f.act))]).trace
       split
-      · exact trace ▸ JoinWrites.Log.refl
+      · rw [trace]; exact JoinWrites.Log.refl
       · exact JoinWrites.Log.emit trace _ _ (JoinWrites.quiet (by simp))
     · cases control
   · refine ⟨y, there, run, rfl, ?_, fun k hk => ?_⟩
