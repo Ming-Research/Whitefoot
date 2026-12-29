@@ -196,7 +196,7 @@ theorem continuation_kept {R : Reader} {src : SourceProgram} (accepts : R.Accept
     unfold SymCode.formedAt at here
     dsimp only at here
     rw [Bool.and_eq_true, Bool.and_eq_true] at here
-    have kept := here.1.2
+    have kept := (Bool.and_eq_true_iff.1 here.1.2).1
     unfold SymCode.temporariesKept at kept
     have into' : SymCode.into (R.symbolic src) q = _ := into
     dsimp only at kept

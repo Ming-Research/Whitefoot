@@ -45,6 +45,20 @@ theorem owned_emptied {s u : Store} (h : Emptied s u) {p : Place} (there : (u.ro
   unfold ownedAt
   rw [same]
 
+/-- The tag at every prefix of a path to an element still present is unchanged.
+Only the store root of the element needs to survive the operand acts. -/
+theorem led_emptied {s u : Store} (h : Emptied s u) {p x : Place} {ty el : σ.Ty}
+    (way : LedFrom σ s p ty x el) (there : (ownedAt u x).isSome = true) :
+    LedFrom σ u p ty x el := by
+  obtain ⟨path, rfl, steps⟩ := way
+  obtain ⟨w, value⟩ := Option.isSome_iff_exists.mp there
+  have root : (u.root? p.root).isSome = true := owned_root value
+  have tags : tagsAt u p = tagsAt s p := by
+    funext q
+    unfold tagsAt tagAt
+    rw [owned_emptied h (p := p.below q) root]
+  exact ⟨path, rfl, by rw [tags]; exact steps⟩
+
 /-- A place selected from a value or a reference is selected there still, where its root
 holds a value. -/
 theorem selected_emptied {s u : Store} (h : Emptied s u) {idx : String → Option Int} {ty : σ.Ty} {g : Held}

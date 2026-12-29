@@ -209,7 +209,11 @@ theorem reads_at (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {v : S
     obtain ⟨there, held⟩ := reference root ref h tr rty through content type refers'
     have both : SelectedSource σ st v a.store ref h rty ∧ TargetKept σ st v ref := by
       by_cases unheld : st.holdersOf ref = []
-      · exact temporary unheld h tr rty content type refers'
+      · obtain ⟨target, one, at_, kept, _⟩ := temporary unheld h tr rty content type refers'
+        refine ⟨⟨target, one, at_⟩, fun other chosen => ?_⟩
+        rw [one] at chosen
+        cases chosen
+        exact kept
       · refine held unheld ?_
         have valid := valid
         unfold referenceValid at valid
