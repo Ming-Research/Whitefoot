@@ -36,7 +36,9 @@ structure Static : Prop where
   runs : RunsAgree d.views d.nodes.node (i.calls d) d.ownVal
   listed : ∀ pt k j, d.nodes pt = some (k, j) → k < (R.bodies i.src).length
   places : RowsNameTheirPlaces (P := SourcePt) i.code i.env
-  waits : WaitsAreInTheView i.code i.env (R.judges i.src) (R.views i.src)
+  tellsWaits : ViewsTellWaits (R.code i.src) (R.views i.src)
+  callsWait : CallsDeclareWaits (R.code i.src).base.params (R.code i.src).base.source = true
+  words : WordCallsAreTold i.code i.env (R.judges i.src) (R.views i.src)
   permitted : SitesPermitted (R.code i.src)
   sites : SitesFormed (R.code i.src)
   membersAt : ViewsHaveTheirMembers (R.code i.src) (R.judges i.src) (R.views i.src)
@@ -51,9 +53,14 @@ theorem Static.basis (s : i.Static d) : i.Basis d := by
   exact prefixCallBasis d.witness i.base i.accepts d.entry s.nodes s.structural s.members
     s.views.agree s.views.constArgs s.paths s.lawful s.written s.made s.opens s.unkeyed s.runs s.listed
 
-theorem Static.siteInputs (s : i.Static d) : SiteInputs i.code i.env (R.judges i.src) (i.view d) := by
+theorem Static.siteInputs (s : i.Static d)
+    (texts : ReaderTexts (R.code i.src).base.params (R.code i.src).base.source) :
+    SiteInputs i.code i.env (R.judges i.src) (i.view d) := by
   obtain ⟨_, _, typed, _⟩ := i.base.entry.2.typed
-  exact ⟨permittedLaunches_started i.base.choice, s.sites, s.membersAt, s.launchCells, s.waits,
+  have waits := WaitsAreInTheView.of_parts i.code i.env (R.judges i.src) (R.views i.src)
+    (siteCode_membersWaitAsTold (c := i.code) (ty := R.typing i.src)
+      ⟨i.accepts.contexts, s.sites, texts, s.permitted.membersStayInRegion, s.callsWait⟩ s.tellsWaits) s.words
+  exact ⟨permittedLaunches_started i.base.choice, s.sites, s.membersAt, s.launchCells, waits,
     s.places, s.names, typed.callerPlain⟩
 
 /-- Prefix API for the same witness and started code, without a premise
@@ -205,13 +212,14 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d)
     (f : i.Formation d) (a : i.Effects d) (b : i.Members d) (t : i.Stops d) (r : i.RowInputs d) :
     ChapterPremises d.witness i.src i.env i.start i.base.entry.2.formed := by
   letI := R.bodyTypes i.src
+  have sites := s.siteInputs r.texts
   have rules := h.rules s.basis covered s.sites
   have ordered := fun m xs (run : Execution i.code i.env (m :: xs)) (none : NoneTaken m) =>
-    (orderedHistory (s.siteInputs.orderedSites s.grounds) rules run none).1
+    (orderedHistory (sites.orderedSites s.grounds) rules run none).1
   have all (m : Event) (reach : Reaches i.code i.env (Machine.start i.code) m) :
       Finished i.code i.env (R.judges i.src) (i.view d) m := by
     obtain ⟨xs, ex⟩ := execution_of_reaches reach
-    exact fullHistory s.siteInputs s.grounds rules b.taken ex
+    exact fullHistory sites s.grounds rules b.taken ex
   have rows : ∀ m, NoneTaken m →
       RowsRealize i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src) d.nodes d.ownVal m := by
     intro m none strand st frame rest running stack
@@ -271,7 +279,9 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d)
           b.copies true ms p run endpoint before last cut, b.copies false ms p run endpoint before last cut,
           b.reserved ms p run endpoint before last cut, b.joint ms p run endpoint before last cut⟩
       places := s.places
-      waits := s.waits
+      tellsWaits := s.tellsWaits
+      callsWait := s.callsWait
+      words := s.words
       counted := fun _ _ _ _ _ _ u through => (all u through.1).count
       permitted := s.permitted
       sites := s.sites
