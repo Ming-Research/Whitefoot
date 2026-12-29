@@ -12,6 +12,7 @@ inspect the destination. The count there comes from arrival, before the
 facts of any outgoing launch are needed. -/
 
 namespace Kernel.PrefixInduction
+open ReadyArrivalsProof
 
 variable {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
     {J : Judges Q} {r : LaunchReading SourcePt Q T} {u m : Machine SourcePt}
@@ -144,21 +145,48 @@ theorem readerArrival {R : Reader} {w : Witness R} {src : SourceProgram} {start 
     (arrived : (w.realized src env start received).Arrival m) : Ordered m :=
   h.arrival run past arrived.counted
 
-/-- Where launches run in order, a lawful reading of each execution gives
-every count, and only the launch judgments stay with the caller. -/
+/-- Where launches run in order, the readings of the machine reached and of its
+strict predecessors give the counts, and the launch answers of those
+predecessors give the order. Each piece of evidence may use the results before
+its machine. No later machine is asked for, nor a launch at `m` itself. -/
 theorem readerInOrder {R : Reader} {w : Witness R} {src : SourceProgram} {start : EntryStart}
     {received : start.Formed} {D B : Type} [Code D B] {xs : List (Machine SourcePt)}
     (h : SiteInputs (R.started src start received) env (R.judges src) (w.launchReading src))
-    (supplied : ∀ z, Reaches (R.started src start received) env (Machine.start (R.started src start received)) z →
-      NoneTaken z → SequentialArrivals.Supplied D B (w.realized src env start received) z)
-    (launch : ∀ z ys, Execution (R.started src start received) env (z :: ys) → NoneTaken z → Ordered z →
-      AtLaunch (R.started src start received) env (R.judges src) (w.launchReading src) z)
+    (supplied : ∀ z, PassesThrough (R.started src start received) env m z →
+      Before (R.started src start received) env
+        (Prior (R.started src start received) env (R.judges src) (w.launchReading src)) z →
+      SequentialArrivals.Supplied D B (w.realized src env start received) z)
+    (launch : Before (R.started src start received) env (fun z =>
+      Before (R.started src start received) env
+        (Prior (R.started src start received) env (R.judges src) (w.launchReading src)) z →
+      Ordered z → AtLaunch (R.started src start received) env (R.judges src) (w.launchReading src) z) m)
     (run : Execution (R.started src start received) env (m :: xs)) (none : NoneTaken m) :
-    Prior (R.started src start received) env (R.judges src) (w.launchReading src) m := by
-  refine (h.prefixesOrdered (fun _ _ => True) ?_ (fun z ys ex no _ => launch z ys ex no) run none).2
-  intro z ys ex no _
-  obtain ⟨ms, path, eq, _⟩ := indexed ex
-  exact ⟨trivial, (supplied z (eq ▸ path.started (Nat.le_refl _)) no).counted⟩
+    Before (R.started src start received) env
+      (Prior (R.started src start received) env (R.judges src) (w.launchReading src)) m ∧
+    HandlesCountedIn m ∧ Ordered m := by
+  have past : Before (R.started src start received) env
+      (Prior (R.started src start received) env (R.judges src) (w.launchReading src)) m := by
+    intro u v s reach edge rest
+    obtain ⟨ys, toU⟩ := execution_of_reaches reach
+    refine prefixes (fun a _ => ∀ b t, stepAt (R.started src start received) env a t = some b →
+      Reaches (R.started src start received) env b m →
+      Prior (R.started src start received) env (R.judges src) (w.launchReading src) a) ?_ toU
+      (fun x mem => none x (members_of_reaches reach (.step u v m s edge rest) mem)) v s edge rest
+    intro z zs ex inOrder earlier b t next onward
+    obtain ⟨ms, path, eq, _⟩ := indexed ex
+    have reached : Reaches (R.started src start received) env (Machine.start (R.started src start received)) z :=
+      eq ▸ path.started (Nat.le_refl _)
+    have before : Before (R.started src start received) env
+        (Prior (R.started src start received) env (R.judges src) (w.launchReading src)) z := by
+      intro x y q first go way
+      obtain ⟨ws, toX⟩ := execution_of_reaches first
+      exact earlier x y q first go way ws toX y q go (way.trans (.step z b m t next onward))
+    have counted := (supplied z ⟨reached, .step z b m t next onward⟩ before).counted
+    have ordered := h.arrival ex before counted
+    exact ⟨inOrder, counted, ordered, launch z b t reached next onward before ordered⟩
+  obtain ⟨ms, path, eq, _⟩ := indexed run
+  have counted := (supplied m ⟨eq ▸ path.started (Nat.le_refl _), .refl m⟩ past).counted
+  exact ⟨past, counted, h.arrival run past counted⟩
 
 #print axioms sourceLaunch
 #print axioms SiteInputs.prefixesOrdered

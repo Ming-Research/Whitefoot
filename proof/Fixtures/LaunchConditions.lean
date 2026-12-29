@@ -483,7 +483,5 @@ example {R : Reader} {w : Witness R} {src : SourceProgram} {start : EntryStart} 
     (here : SequentialArrivals.Supplied D B (w.realized src env start received) m)
     (launch : Before (R.started src start received) env
       (AtLaunch (R.started src start received) env (R.judges src) (w.launchReading src)) m) : Ordered m :=
-  (readerInOrder h (fun z reach inOrder => past.inclusive here z ⟨reach, inOrder⟩)
-    (fun z _ ex inOrder _ =>
-      have ⟨_, path, eq, _⟩ := indexed ex
-      launch z m (.strand []) (eq ▸ path.started (Nat.le_refl _)) inOrder (.refl m)) run none).ordered
+  (readerInOrder h (fun z passed _ => past.inclusive here z passed)
+    (fun z v s reach step rest _ _ => launch z v s reach step rest) run none).2.2
