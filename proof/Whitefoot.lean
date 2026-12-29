@@ -1745,6 +1745,7 @@ import Whitefoot.SafetyProof.LaunchValues
 import Whitefoot.SafetyProof.LaunchCopies
 import Whitefoot.SafetyProof.LaunchCapture
 import Whitefoot.SafetyProof.SourceFirst
+import Whitefoot.SafetyProof.FirstReturn
 import Whitefoot.SafetyProof.SourceValues
 import Whitefoot.SafetyProof.MemberLaunch
 import Whitefoot.SafetyProof.LaunchResources
