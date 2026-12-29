@@ -14,6 +14,26 @@ namespace MissingFactsProbe
 
 open Kernel Kernel.Prelude Fixture DeclaredPlaces StateJudgmentsProbe
 
+private def guarded {σ : StateSetting} (j : String) (states : List (State σ)) : String := Id.run do
+  let live := liveInputs σ states
+  let some (_, first) := live.head? | return "none"
+  let fc := fun (f : Fact) => live.all fun (_, s) => s.facts.any (Fact.same f)
+  let jc := fun (e : Cond × String × List Nat) => live.all fun (_, s) => s.joins.contains e
+  let fs := first.facts.filter fc ++ live.flatMap fun (i, s) =>
+    (s.facts.filter (!fc ·)).map fun f => { f with cond := ⟨j, i⟩ :: f.cond }
+  let js := first.joins.filter jc ++ live.flatMap fun (i, s) =>
+    (s.joins.filter (!jc ·)).map fun e => ((⟨j, i⟩ : Took) :: e.1, e.2)
+  let check := fun (fs : List Fact) (js : List (Cond × String × List Nat)) =>
+    live.all fun (i, s) =>
+      let atI := fun (c : Cond) => c.all fun k => k.join != j || k.input == i
+      let trim := fun (c : Cond) => c.filter (·.join != j)
+      let facts := (fs.filter fun f => atI f.cond).map fun f => { f with cond := trim f.cond }
+      let joins := (js.filter fun e => atI e.1).map fun e => (trim e.1, e.2)
+      facts.all (fun f => s.facts.any (Fact.same f)) && s.facts.all (fun f => facts.any (Fact.same f)) &&
+        joins.all s.joins.contains && s.joins.all joins.contains
+  let base := joinBase j first states (joinRemaining σ states) live first
+  return s!"old {check base.facts base.joins.tail} stripped {check (fs.map fun f => {f with cond := []}) (js.map fun e => ([], e.2))} guarded {check fs js}"
+
 /-! ## Programs of the fragment -/
 
 def judged (what text : String) (prm : RowParams := paramsFor []) : String :=
@@ -22,6 +42,7 @@ def judged (what text : String) (prm : RowParams := paramsFor []) : String :=
   | some tree =>
     let src := readSource tree
     let d := typeDeclsOf tree
+    let d := { d with enums := ("Option", [("None", []), ("Some", [("value", .int .u64)])]) :: d.enums }
     let sp := sourceParams src (fnInfos tree src d) d
     let c := Kernel.srcCode prm sp src
     let acts := (c.transfers srcDerives).flatMap fun (_, opt, as) => opt.toList.flatMap fun st =>
@@ -43,7 +64,13 @@ def judged (what text : String) (prm : RowParams := paramsFor []) : String :=
           s.facts.all (fun fact => (t.facts.find? (·.id == fact.id)).all fun g => Fact.same fact { g with cond := fact.cond }) &&
           s.joins.all (fun e => (t.joins.find? (·.2.1 == e.2.1)).all (·.2 == e.2))
         let roots := xs.all fun s => s.knownRooted && s.hasRootsOf (Kernel.join _ j fork xs)
-        return s!"formed {joinFormed j fork xs}, equal bodies {shape}, roots {roots}"
+        let diff := xs.flatMap fun s => xs.flatMap fun t => s.facts.filterMap fun fact =>
+          if (t.facts.find? (·.id == fact.id)).any fun g => !Fact.same fact { g with cond := fact.cond }
+          then some fact.id else none
+        let joined := Kernel.join _ j fork xs
+        let eq := fun x => Rel.cmp .eq (.name "j") (.name x)
+        let cover := fun r => (askRel srcDerives joined r).isEmpty
+        return s!"formed {joinFormed j fork xs}, equal bodies {shape}, roots {roots}, diff {diff.eraseDups}, cover {cover (eq "i")} {cover (eq "k")} {cover (.truth2 .bor (eq "i") (eq "k"))}, {guarded j xs}, reverse {guarded j xs.reverse}"
       | _ => none
     s!"{what}: {repr (refusalsOf sp src c srcDerives)} missing calls {(missingCalls prm sp src c).length} unfinished {
       codeProblems prm src c srcDerives} call requirements {(callRejections c srcDerives).map (·.site)} acts {acts} joins {joins}"
@@ -201,12 +228,14 @@ def probes : List String :=
    judged "6 passed" (forwarded "&q^[0_u64..q^.len]") prm,
    judged "6 bad" (run ["requires i > q^.len"] ["let t = &q^[0_u64..i];"]) prm,
    judged "7 identity" (variants ["requires v^[i] is Some"] ["let j = i;"]),
+   judged "7 same" ((variants ["requires v^[i] is Some"] []).replace "v^[j]" "v^[i]"),
    judged "7 sum" (variants sum ["let j = i + 1_u64;"]),
    judged "7 sum covered" ((variants sum ["let j = i + 1_u64;"]).replace "pure contract" "reads(v) contract"),
    judged "7 another" (variants sum ["let j = i + 2_u64;"]),
    judged "7 both" (variants both pick),
    judged "7 both covered" ((variants both pick).replace "pure contract" "reads(v) contract"),
    judged "7 one" (variants ["requires v^[i] is Some"] pick),
+   judged "7 ints" (spelled ["requires v^[i] <= 3_u64", "requires v^[k] <= 3_u64"] chosen "j" "reads(v)"),
    judged "8" JoinInputs.nestedBreaks,
    judged "10 equal" (fnProgram "same(i: u64, b: u64) -> r: u64 pure" []
     (sameValue ++ ["invariant low: x <= i;", "invariant high: i <= x;", "return x;"])),
