@@ -302,6 +302,12 @@ def StepR.isMeasure : StepR Ty → Bool
   | .measure _ => true
   | _ => false
 
+/-- Every step of a location, those of a loop-header summary's suffix after
+those of its known prefix. -/
+def Loc.allSteps : Loc Ty → List (StepR Ty)
+  | .path p => p.steps
+  | .cover a _ suffix _ => a.steps ++ suffix
+
 -- spec REF-1 21d4358c077a9688
 /-- Whether a location may name a place through a descriptor word: a path, or
 a cover's anchor or suffix, with a `measure` step, or a cover of a location

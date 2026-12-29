@@ -602,6 +602,31 @@ example : ¬ WriteStarts start caller.act (fun _ => some (.elems target.run []))
   have nf := (h.2.1 (.elems target.run []) rfl).storage
   cases nf
 
+def routeProgram (site : CallSite) : Prog FTy Clause :=
+  [{ mainFn with body := some (inOrder [.call site 0]) },
+   { name := "write", boundary := writer, body := none }]
+
+#guard !writtenRoutesAgree (routeProgram caller.site) (fun _ _ => view)
+#guard !writtenRoutesAgree
+  (routeProgram { caller.site with args := [.ref [loc "h" [], actual]] }) (fun _ _ => view)
+#guard writtenRoutesAgree
+  (routeProgram { caller.site with args := [.ref [loc "h" []]] }) (fun _ _ => view)
+#guard writtenRoutesAgree prog (fun _ _ => view)
+
+def valueProgram (move : Bool) : Prog FTy Clause :=
+  let site := { caller.site with args := [.byValue move (some actual) [] "i"] }
+  [{ mainFn with body := some (inOrder [.call site 0]) },
+   { name := "write", boundary := bnd [valP "i"] [], body := none }]
+
+#guard writtenRoutesAgree (valueProgram false) (fun _ _ => view)
+#guard !writtenRoutesAgree (valueProgram true) (fun _ _ => view)
+
+def ownProgram (write : Bool) : Prog FTy Clause :=
+  [{ mainFn with body := some (inOrder [.other] fun _ => [⟨write, actual⟩]) }]
+
+#guard writtenRoutesAgree (ownProgram false) (fun _ _ => view)
+#guard !writtenRoutesAgree (ownProgram true) (fun _ _ => view)
+
 #guard !callRoutes view (fun _ => none) caller.site writer
 #guard callRoutes view (fun _ => none)
   { caller.site with args := [.ref [loc "h" []]] } writer

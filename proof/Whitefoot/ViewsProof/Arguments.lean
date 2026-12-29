@@ -26,13 +26,14 @@ structure Clauses (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (bo
   arguments : argumentsAgree tc pr bodies prog states vm = true
   writes : writesFromRows bodies = true
   formations : formationsAgree tc pr bodies prog states vm = true
+  routes : writtenRoutesAgree prog states = true
 
 omit [TypeSys T] [ContractReads K] in
 theorem clauses (h : viewsAgree tc pr bodies prog states vm = true) : Clauses tc pr bodies prog states vm := by
   unfold viewsAgree at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨a, b⟩, c⟩, d⟩, e⟩, f⟩, g⟩, i⟩, j⟩ := h
-  exact ⟨a, b, c, d, e, f, g, i, j⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨a, b⟩, c⟩, d⟩, e⟩, f⟩, g⟩, i⟩, j⟩, routes⟩ := h
+  exact ⟨a, b, c, d, e, f, g, i, j, routes⟩
 
 /-- What chapter 9's view of an event's node is part of. -/
 structure NodeAt (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (prog : Prog T K)

@@ -195,6 +195,21 @@ def nodeContributes (prog : Prog T K) (b : BodyView T) (i : Nat) : List PathAcce
        | none => [])
     | _ => []
 
+/-- No crossing on any resolved write. A descriptor measure can be a
+write, so this check does not require storageOnly. -/
+def CallProof.writeRoute (l : Loc T) : Bool := !l.throughContent && !l.allSteps.contains .deref
+
+/-- Check full contributions, and each argument of a writing entry even
+when the caller's view cuts its contribution short. -/
+def writtenCallChecks (view : OverlapAt T) (test : Loc T → Bool)
+    (site : CallSite) (callee : Boundary T K) : Bool :=
+  let check := fun (a : CodePath) => (view.resolve a).all test
+  (callAccesses callee site.args).all (fun e => !e.access.write || check e.access.path) &&
+    callee.row.all fun e => e.cat != .writes ||
+      match callee.argument site.args e.root with
+      | some (.ref paths) => paths.all check
+      | _ => true
+
 /-! ## What the views say of one function -/
 
 /-- Whether a row entry of each view is the other's. -/
@@ -520,12 +535,21 @@ def argumentsAt (fn : Nat) (c : Ctx T) (st : AState T) (e : Ev T) : Bool :=
 def argumentsAgree : Bool :=
   programEvsAll tc pr bodies fun fn _ c st e => argumentsAt tc bodies prog states vm fn c st e
 
+/-- Check the paths before the ownership view shortens a row. Include
+by-value moves and the full alternatives passed to written formals. -/
+def writtenRoutesAgree : Bool :=
+  prog.all fun f => f.body.all fun b => (List.range b.nodes.length).all fun i =>
+    let view := states f.name i
+    ((b.contributes i).all fun a => !a.write || (view.resolve a.path).all CallProof.writeRoute) &&
+      (b.node i).callSite?.all fun site => (boundaryOf prog site.callee).all fun callee =>
+        writtenCallChecks view CallProof.writeRoute site callee
+
 /-- The part of `ViewsAgree` about the program alone. -/
 def viewsAgree : Bool :=
   functionsAgree bodies prog vm && signaturesAgree bodies prog vm && bodiesAgree bodies prog states vm &&
     rowsAgree bodies prog states vm && nodesAgree bodies prog vm && accessesAgree tc pr bodies prog states vm &&
     argumentsAgree tc pr bodies prog states vm && writesFromRows bodies &&
-    formationsAgree tc pr bodies prog states vm
+    formationsAgree tc pr bodies prog states vm && writtenRoutesAgree prog states
 
 /-- Chapter 7's bodies and chapter 9's functions describe one program under
 the map `vm`: the clauses of `viewsAgree`; one table of type cells; and one

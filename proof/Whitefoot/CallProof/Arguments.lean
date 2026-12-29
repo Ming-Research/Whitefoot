@@ -196,10 +196,6 @@ section Authority
 variable {T K C P : Type} [DecidableEq T] {s : Store} {act : ActId}
   {targets : Nat × String → Option Sel} {l : Loc T}
 
-/-- No crossing on any resolved write. A descriptor measure can be a
-write, so this check does not require storageOnly. -/
-def writeRoute (l : Loc T) : Bool := !l.throughContent && !l.allSteps.contains .deref
-
 /-- An ordinary anchor without a hidden crossing has an ordinary mapped
 target. The test includes the base when there are no selected elements. -/
 def mappedOrdinary (targets : Nat × String → Option Sel) : Loc T → Bool
@@ -259,19 +255,25 @@ theorem contribution_root {prog : Prog T K} {self : Boundary T K} {b : BodyView 
     rw [root, ← name] at hx
     exact params e he (writes write) x hx
 
-variable [TypeSys T] [ContractReads K] {prog : Prog T K} {r : Realization T P}
-
-/-- Check full contributions, and each argument of a writing entry even
-when the caller's view cuts its contribution short. -/
+/-- Separate the program check from the current interpretation of covers. -/
 def callRoutes (view : OverlapAt T) (targets : Nat × String → Option Sel)
     (site : CallSite) (callee : Boundary T K) : Bool :=
-  let check := fun (a : CodePath) => (view.resolve a).all fun l =>
-    writeRoute l && mappedOrdinary targets l
-  (callAccesses callee site.args).all (fun e => !e.access.write || check e.access.path) &&
-    callee.row.all fun e => e.cat != .writes ||
-      match callee.argument site.args e.root with
-      | some (.ref paths) => paths.all check
-      | _ => true
+  writtenCallChecks view writeRoute site callee &&
+    writtenCallChecks view (mappedOrdinary targets) site callee
+
+theorem static_routes {prog : Prog T K} {states : String → Nat → OverlapAt T}
+    {fn : String} {f : Fn T K} {b : BodyView T} {i : Nat} {site : CallSite} {callee : Boundary T K}
+    (routes : writtenRoutesAgree prog states = true) (hf : prog.fn? fn = some f) (hb : f.body = some b)
+    (call : (b.node i).callSite? = some site) (resolved : boundaryOf prog site.callee = some callee) :
+    writtenCallChecks (states fn i) writeRoute site callee = true := by
+  have mem : f ∈ prog := List.mem_of_find?_eq_some hf
+  have h := List.all_eq_true.mp routes f mem
+  simp only [hb, Option.all_some, fn_name hf] at h
+  have node := List.all_eq_true.mp h i (List.mem_range.mpr (call_bound call))
+  have checks := (Bool.and_eq_true_iff.mp node).2
+  simpa only [call, resolved, Option.all_some] using checks
+
+variable [TypeSys T] [ContractReads K] {prog : Prog T K} {r : Realization T P}
 
 theorem writes_of_routes {m : Machine P} {fr : Frame P} {fn : String} {i : Nat}
     {f : Fn T K} {b : BodyView T} {site : CallSite} {callee : Boundary T K}
@@ -282,10 +284,14 @@ theorem writes_of_routes {m : Machine P} {fr : Frame P} {fn : String} {i : Nat}
     (routes : callRoutes (r.states fn i) (r.targets m fr) site callee = true) :
     CallWrites r m fr fn i site callee := by
   intro e mem w l res
-  have checked := List.all_eq_true.mp (Bool.and_eq_true_iff.mp routes).1 e mem
-  simp only [w, Bool.not_true, Bool.false_or, res, Option.all_some, Bool.and_eq_true] at checked
-  refine ⟨(Bool.not_eq_true' _).mp (Bool.and_eq_true_iff.mp checked.1).1,
-    starts_of_route checked.1 checked.2 ?_⟩
+  have effect : ∀ test, writtenCallChecks (r.states fn i) test site callee = true → test l = true := by
+    intro test h
+    have checked := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).1 e mem
+    simpa only [w, Bool.not_true, Bool.false_or, res, Option.all_some] using checked
+  obtain ⟨static, mapped⟩ := Bool.and_eq_true_iff.mp routes
+  have route := effect _ static
+  refine ⟨(Bool.not_eq_true' _).mp (Bool.and_eq_true_iff.mp route).1,
+    starts_of_route route (effect _ mapped) ?_⟩
   rw [paths.rooted _ _ _ _ res]
   exact contribution_root (accepted_row accepted hf hb) (call_bound call)
     (call_contributes call resolved mem) w params
@@ -298,10 +304,13 @@ theorem argument_route {view : OverlapAt T} {site : CallSite} {callee : Boundary
     (w : e.cat = .writes) (arg : callee.argument site.args e.root = some (.ref args))
     (chosen : a ∈ args) (res : view.resolve a = some l) :
     writeRoute l = true ∧ mappedOrdinary targets l = true := by
-  have checked := List.all_eq_true.mp (Bool.and_eq_true_iff.mp routes).2 e he
-  simp only [w, bne_self_eq_false, Bool.false_or, arg] at checked
-  have here := List.all_eq_true.mp checked a chosen
-  simpa [res] using here
+  have actual : ∀ test, writtenCallChecks view test site callee = true → test l = true := by
+    intro test h
+    have checked := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).2 e he
+    simp only [w, bne_self_eq_false, Bool.false_or, arg] at checked
+    simpa [res] using List.all_eq_true.mp checked a chosen
+  obtain ⟨static, mapped⟩ := Bool.and_eq_true_iff.mp routes
+  exact ⟨actual _ static, actual _ mapped⟩
 
 theorem entry_parameters {e : EntryCall T} {callee : Boundary T K} {o : OverlapAt T} {v : Valuation}
     (made : e.Made callee o v s act) (routes : callRoutes e.state (fun _ => none) e.site callee = true) :
@@ -331,6 +340,25 @@ structure CheckedRoutes (prog : Prog T K) (c : C) (r : Realization T P) (env : E
     AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
     boundaryOf prog site.callee = some callee →
     callRoutes (r.states gn k) (r.targets (ms j) g) site callee = true
+
+/-- The program supplies every step check. The remaining checks concern
+the external entry and the target map at each running frame. -/
+theorem CheckedRoutes.of_views {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool}
+    {bodies : OwnProgram T} {vm : ViewMap}
+    (views : ViewsAgree tc pr bodies prog r.states vm)
+    (entry : ∀ fn (f : Fn T K) (b : BodyView T), AtNode prog r (Code.entry c : P) fn b.entry f b →
+      callRoutes e.state (fun _ => none) e.site f.boundary = true)
+    (mapped : ∀ j, j ≤ p → ∀ s st g gn k gf gb site callee, RunningFrame c env (ms j) s st g →
+      AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
+      boundaryOf prog site.callee = some callee →
+      writtenCallChecks (r.states gn k) (mappedOrdinary (r.targets (ms j) g)) site callee = true) :
+    CheckedRoutes prog c r env e ms p where
+  entry := entry
+  call := by
+    intro j le s st g gn k gf gb site callee run at_ node resolved
+    exact Bool.and_eq_true_iff.mpr
+      ⟨static_routes (Bool.and_eq_true_iff.mp views.program).2 at_.fn at_.body node resolved,
+       mapped j le s st g gn k gf gb site callee run at_ node resolved⟩
 
 /-- Induct over the actual activation history. Recalling the caller
 changes no parameter root. A member copies the starter's referents. -/

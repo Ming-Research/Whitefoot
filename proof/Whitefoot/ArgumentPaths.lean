@@ -119,12 +119,6 @@ window at `w` leave or move. It may be that storage itself. -/
 def Sel.Outside (x : Sel) (w : Place) : Prop :=
   (w.covers x.storage = true → x.storage = w) ∧ ∀ b ∈ x.base?, b.toPlace ≠ w
 
-/-- Every step of a location, those of a loop-header summary's suffix after
-those of its known prefix. -/
-def Loc.allSteps : Loc T → List (StepR T)
-  | .path p => p.steps
-  | .cover a _ suffix _ => a.steps ++ suffix
-
 /-! ## The references of an activation as they were -/
 
 /-- Whether a root holds a reference. -/

@@ -130,6 +130,7 @@ def Both.clauses (x : Both) : List (String × Bool) :=
     ("accesses", accessesAgree x.tc x.pr x.low.prog x.prog x.states x.map),
     ("arguments", argumentsAgree x.tc x.pr x.low.prog x.prog x.states x.map),
     ("writes", writesFromRows x.low.prog),
+    ("written routes", writtenRoutesAgree x.prog x.states),
     ("formations", formationsAgree x.tc x.pr x.low.prog x.prog x.states x.map)]
 
 /-- The clauses that refuse a program. -/
