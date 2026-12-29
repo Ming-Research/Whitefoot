@@ -37,7 +37,7 @@ theorem continuation_arguments {R : Reader} {w : Witness R} {permits : HostPermi
     ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store entry passed a1 args ∧
     (st.applyAll before).WellFormed = true ∧ StoresFold a1 ∧
     ∃ v, args v ∧ CoversUnder (R.setting src) (st.applyAll before) a1 v := by
-  have five := (InPlaceCalls.row_in_place (h.lands free so.execution) covered so row (by intros _ _ eq; cases eq)
+  have five := (InPlaceCalls.row_at_call (h.lands free so.execution) covered so row (by intros _ _ eq; cases eq)
     ⟨k, before, info, after, at_.into⟩).1
   obtain ⟨declared, owed⟩ := InPlaceCalls.continuation_given h.accepts h.reads at_.into five
   have gives := passes (so.before _ row.before) s g strand row.ready row.running st before info inputs at_.state
