@@ -102,7 +102,7 @@ fn frozen_content_consumes_follow_diag1_rule_definition_order() {
             let expected_rule = if expected_kind == "FrozenContentConsume" {
                 "SHARE-1"
             } else {
-                "OWN-1"
+                "OWN-16"
             };
             assert_eq!(issue.rule_id(), expected_rule);
             match expected_kind {
@@ -266,7 +266,7 @@ fn frozen_range_reads_use_the_same_version_and_refuse_an_unrelated_value() {
                 "../../../../tests/conformance/cases/share1-neg-frozen-range-wrong-value.wf"
             )
             .as_slice(),
-            Some("RANGE-3"),
+            Some("REL-6"),
         ),
     ] {
         with_semantics(source, |outcome| match (outcome, expected) {
@@ -286,8 +286,8 @@ fn frozen_new_owes_its_argument_type_invariants() {
         let SemanticOutcome::SourceIssue { issue } = outcome else {
             panic!("{outcome:?}");
         };
-        // [TYPE-11]: a frozen_new argument owes its struct's invariants.
-        assert_eq!(issue.rule_id(), "FN-8");
+        // [REL-3]: a frozen_new argument owes its struct's invariants.
+        assert_eq!(issue.rule_id(), "REL-6");
     });
 }
 

@@ -319,9 +319,9 @@ private def delivers (x : String) := program choiceDecl ["  let m = choose(count
   "    }", "  }", "  let y = x;"]
 #guard (scopeEnds (delivers "b")).contains ["b", "a"]
 
-def endHolds (text x : String) (pos : SPos) (n : Int) : Bool :=
+def endHolds (text x : String) (pos : SPos) (n : Int) (prm : RowParams := params) : Bool :=
   (treeOf text).any fun tree =>
-    (machines { source := readSource tree, params }).any fun m =>
+    (machines { source := readSource tree, params := prm }).any fun m =>
       match m.store.get? (Place.binding ([], 0) (binderName x pos)) with
       | some (.owned (.int 64 false z)) => z == n
       | _ => false
@@ -419,10 +419,12 @@ private def borrowOf (place : String) : Option (List String × String × List St
 
 /-! ## Loop headers -/
 
+/-- What a header lists of `main` but its loop's counter, which
+`Fixtures/LoopStretches.lean` checks. -/
 def headerWrites (text : String) (q : SPos) : Option (List (String × List String)) :=
   (treeOf text).bind fun tree =>
     match SymCode.into (symOf tree) { fn := "main", pos := q, tag := "header" } with
-    | .header _ _ h => some (h.writes.map fun (r, p) => (r, placeText p))
+    | .header _ _ h => some ((h.writes.filter fun w => h.counted.map (·.root) != some w.1).map fun (r, p) => (r, placeText p))
     | _ => none
 
 -- An element below a field is written at any subscript [STATE-5].
@@ -667,12 +669,12 @@ def burnDecl := purseDecl ++ "fn burn(old: Token) -> result: unit pure {\n  retu
 private def movedStatements := program burnDecl ["  let s = make_purse(first: 6_u64);", "  let q = make_purse(first: 7_u64);",
   "  burn(old: move s.token);", "  burn(old: move q.token);"]
 
--- Two calls that move a part run one after another: no site is derived with
--- one, and a site given by hand does not start [PAR-1].
+-- Two calls that move a part run one after another: the judgment permits no
+-- site with one, and a site given by hand does not start [PAR-1].
 #guard (treeOf movedStatements).any fun tree =>
   let base : SourceCodeK := { source := readSource tree, params }
   let given : SiteCode := ⟨base, [{ fn := "main", first := [2], count := 2 }]⟩
-  (siteCodeOf base).sites.isEmpty &&
+  !given.sites.any (sitePermitted params base.source) &&
     match Code.rowAt given { fn := "main", pos := [2] } ([], 0) with
     | .outside why => why == "a member that moves a part of a binding"
     | _ => false
@@ -813,7 +815,7 @@ private def valueArmLoop := program choiceDecl ["  let m = Taken(amount: 1_u64, 
 private def fieldLoopBy (write : String) := program (pairDecl ++ nineDecl) ["  let p = Pair(left: 1_u64, right: 2_u64);",
   "  let h = &p.left;", "  let q = h;", "  for (i in 0_u64..2_u64) {", s!"    {write}", "  }", "  let e = p.left;", "  let g = e;"]
 
-/-- Through a reference bound twice, whose place the code does not know. -/
+/-- Through a reference bound twice before the loop, whose place the states give. -/
 private def reboundLoop (write : String) := program nineDecl ["  let c = 0_u64;", "  let n = 1_u64;", "  let r = &c;", "  set r = &n;",
   "  for (i in 0_u64..2_u64) {", s!"    {write}", "  }", "  let e = n;", "  let g = e;"]
 
@@ -823,7 +825,7 @@ private def loopsWriting : List (String × String × SPos × List (String × Lis
   ["set q^ = 9_u64;", "nine(slot: h);", "nine(slot: q);", "nine(slot: &p.left);"].map (fun w =>
     (s!"field, {w}", fieldLoopBy w, [3], [(binderName "p" [0], [".left"])])) ++
   ["set r^ = 9_u64;", "nine(slot: r);"].map (fun w =>
-    (s!"rebound, {w}", reboundLoop w, [4], [(binderName "n" [1], []), (binderName "c" [0], [])])) ++
+    (s!"rebound, {w}", reboundLoop w, [4], [(binderName "n" [1], [])])) ++
   [("arm of a value", valueArmLoop, [2], [(binderName "m" [0], [".Taken.amount"])])]
 
 /-- The header lists exactly the places the loop may write, so that the state

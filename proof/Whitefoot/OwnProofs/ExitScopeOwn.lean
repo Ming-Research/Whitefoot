@@ -3,9 +3,9 @@ import Whitefoot.OwnProofs.ExitGuards
 import Whitefoot.OwnProofs.ExitWholeNames
 
 /-!
-# What a scope exit releases (#1584)
+# What a scope exit and a self-tail transfer release (#1584)
 
-A scope exit of a running frame releases places that are bindings of the
+A scope exit or a self-tail transfer of a running frame releases places that are bindings of the
 frame's activation named by an own-mode variable of its body or by a machine
 name (`scope_places_own`). The bindings of atomic statements are reference
 variables and no machine names (`Guards.binder_ref`, `Guards.binder_not_machine`),
@@ -46,12 +46,12 @@ theorem ordered_node (c : Ctx Ty) (k : Nat) (a : AState Ty) (es : List (Ev Ty)) 
 
 variable [Code C P] {R : Realized C P Ty} {m : Machine P}
 
-/-- A scope exit of a running frame releases only places that are bindings of the
+/-- A scope exit or self-tail transfer of a running frame releases only places that are bindings of the
 frame's activation, which no atomic statement binds. -/
 theorem scope_places_own {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
-    {events : List RowEvent} {ends : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
+    {events : List RowEvent} {ctl : Control P} {rs : List (Place × (Owned → List ObjId))}
     {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok store events (.scopeExit ends rs n)) :
+    (res : R.result m st f = .ok store events ctl) (releases : ctl.exitReleases = some rs) :
     ∃ fn j b, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
       ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x ∧ x ∉ b.atomicBinders := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
@@ -66,29 +66,28 @@ theorem scope_places_own {s : StrandId} {st : Strand P} {f : Frame P} {store : S
   have control := acts.2
   change Ordered (fun x => b.isOwn x = true ∨ machineName x = true) (nodeReleases ctx input node.evs).1
     at groups
-  change controlMatches ctx fn R.prog R.nodeOf (R.val m f) input node.evs store f.act
-    (.scopeExit ends rs n) = true at control
-  unfold controlMatches at control
-  generalize nodeReleases ctx input node.evs = pair at control groups
-  obtain ⟨rels, names⟩ := pair
-  cases point' : R.nodeOf n with
-  | none => simp [point'] at control
-  | some pos =>
-    obtain ⟨g, k⟩ := pos
-    simp only [point', ctx, ctxAt, hn, Option.map_some, Option.getD_some, Bool.and_eq_true,
-      Bool.or_eq_true, List.contains_iff_mem, beq_iff_eq] at control
-    obtain ⟨⟨_, matched, _⟩, rfl, edge⟩ := control
-    intro pw hpw
-    obtain ⟨x, ok, root, _⟩ := groups.concrete matched 0 pw.1
-      (by rw [List.drop_zero]; exact List.mem_map.mpr ⟨pw, hpw, rfl⟩)
-    refine ⟨x, root, fun hx => ?_⟩
-    rcases ok with hown | hmach
-    · obtain ⟨t, hd⟩ := Guards.binder_ref reach.1.2.2.2.1 hb hx
-      have := Guards.not_own_of_ref hd
-      rw [this] at hown
-      cases hown
-    · rw [Guards.binder_not_machine reach.1.2.2.2.2.2.2.2.2.1 hb hx] at hmach
-      cases hmach
+  have matched := controlMatches_releases control releases
+  intro pw hpw
+  obtain ⟨x, ok, root, _⟩ := groups.concrete matched 0 pw.1
+    (by rw [List.drop_zero]; exact List.mem_map.mpr ⟨pw, hpw, rfl⟩)
+  refine ⟨x, root, fun hx => ?_⟩
+  rcases ok with hown | hmach
+  · obtain ⟨t, hd⟩ := Guards.binder_ref reach.1.2.2.2.1 hb hx
+    have := Guards.not_own_of_ref hd
+    rw [this] at hown
+    cases hown
+  · rw [Guards.binder_not_machine reach.1.2.2.2.2.2.2.2.2.1 hb hx] at hmach
+    cases hmach
+
+/-- Each release a scope exit or a self-tail transfer queues is of a binding of
+the activation it leaves: none is of an object's state or value. -/
+theorem exit_places {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
+    {events : List RowEvent} {ctl : Control P} {rs : List (Place × (Owned → List ObjId))}
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store events ctl) (releases : ctl.exitReleases = some rs) :
+    ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x := by
+  obtain ⟨_, _, _, _, _, own⟩ := scope_places_own reach run res releases
+  exact fun pw mem => (own pw mem).imp fun _ both => both.1
 
 end ScopeOwn
 end Kernel

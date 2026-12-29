@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.StepWalk
+import Whitefoot.ConcurrencyProof.TraceKinds
 import Whitefoot.OwnProofs.Common
 
 /-!
@@ -191,8 +192,15 @@ theorem spares_cons {k : EvKind} {ks : List EvKind} (h : k.spares) (hs : ∀ x �
   · exact h
   · exact hs x hx
 
-theorem spares_reads (acts : List ActId) (i : Nat) :
-    ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := copyPlace a i }), k.spares := by
+theorem spares_accesses {acts : List ActId} {ks : List EvKind}
+    (reads : ∀ k ∈ ks, ∃ a ∈ acts, ∃ j, k = .access { kind := .read, place := copyPlace a j }) :
+    ∀ k ∈ ks, k.spares := by
+  intro k hk
+  obtain ⟨_, _, _, rfl⟩ := reads k hk
+  exact spares_read _
+
+theorem spares_reads (acts : List ActId) (x : CellPart) :
+    ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := x.copy a }), k.spares := by
   intro k hk
   obtain ⟨a, _, rfl⟩ := List.mem_map.mp hk
   exact spares_read _
@@ -258,50 +266,15 @@ theorem execRow_spares (r : StrandReach) (row : Row P) {s s' : Store} {acc evs :
   | finish => cases h; exact old
 
 /-- Whether no access a machine has recorded writes a constant. -/
-def Spares (m : Machine P) : Prop := ∀ e ∈ m.trace.toList, e.kind.spares
-
-theorem Spares.of_trace {m n : Machine P} (eq : n.trace = m.trace) (h : Spares m) : Spares n := by
-  intro e he
-  rw [eq] at he
-  exact h e he
-
-private theorem trace_append (b : Array Event) (l : List Event) : (b ++ l.toArray).toList = b.toList ++ l := by
-  simp
+def Spares (m : Machine P) : Prop := KindsAll EvKind.spares m
 
 theorem Spares.emit {m : Machine P} {y : StrandId} {ks : List EvKind} (hs : ∀ k ∈ ks, k.spares)
-    (h : Spares m) : Spares (m.emit y ks) := by
-  have eq : (m.emit y ks).trace = m.trace ∨ (m.emit y ks).trace =
-      m.trace ++ (ks.map fun k => ({ strand := y, kind := k, origin := m.originOf y } : Event)).toArray := by
-    unfold Machine.emit
-    split
-    · exact .inr rfl
-    · exact .inl rfl
-  rcases eq with eq | eq
-  · exact h.of_trace eq
-  · intro e he
-    rw [eq, trace_append] at he
-    rcases List.mem_append.mp he with old | new
-    · exact h e old
-    · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp new
-      exact hs k hk
+    (h : Spares m) : Spares (m.emit y ks) := KindsAll.emit hs h
 
-theorem Spares.claims {m : Machine P} (h : Spares m) (accs : List Access) : Spares (m.noteClaims accs) := by
-  induction accs generalizing m with
-  | nil => exact h
-  | cons a as ih =>
-    unfold Machine.noteClaims at ih ⊢
-    rw [List.foldl_cons]
-    apply ih
-    split <;> (try split) <;> exact h
+theorem Spares.claims {m : Machine P} (h : Spares m) (accs : List Access) : Spares (m.noteClaims accs) :=
+  KindsAll.claims h accs
 
-theorem Spares.mark {m : Machine P} (h : Spares m) (n : Nat) : Spares (m.markHost n) := by
-  intro e he
-  simp only [Machine.markHost, Array.toList_append, Array.toList_map, Array.toList_extract,
-    List.extract_eq_take_drop] at he
-  rcases List.mem_append.mp he with old | new
-  · exact h e (List.mem_of_mem_drop (List.mem_of_mem_take old))
-  · obtain ⟨d, hd, rfl⟩ := List.mem_map.mp new
-    exact h d (List.mem_of_mem_drop (List.mem_of_mem_take hd))
+theorem Spares.mark {m : Machine P} (h : Spares m) (n : Nat) : Spares (m.markHost n) := KindsAll.mark h n
 
 /-! ## Steps owed -/
 
@@ -614,8 +587,7 @@ theorem Kept.inOrder {a : Machine P} {o : StrandId} {site : Nat} :
     rw [inOrderMembers_cons]
     exact Kept.inOrder rest _ (i + 1) (h.keeps ⟨bindArgs_consts _ _ _, rfl, fun c => c⟩)
 
-theorem reduceCell_keeps {m n : Machine P} {y : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat}
-    {cl : Cell} (ok : reduceCell m y r acts i cl = .ok n) : Keeps m n := by
+theorem reduceCell_keeps {m n : Machine P} {y : StrandId} {r : StrandReach} {acts : List ActId} {cl : CellPart} (ok : reduceCell m y r acts cl = .ok n) : Keeps m n := by
   simp only [reduceCell] at ok
   split at ok
   · split at ok
@@ -628,15 +600,11 @@ theorem reduceCell_keeps {m n : Machine P} {y : StrandId} {r : StrandReach} {act
     · cases ok
       exact Keeps.emit _ _ _ (spares_reads _ _)
 
-theorem reduceCells_keeps {y : StrandId} {r : StrandReach} {acts : List ActId} :
-    ∀ {cells : List Cell} {m n : Machine P} {i : Nat}, reduceCells m y r acts i cells = .ok n → Keeps m n
-  | [], _, _, _, ok => by cases ok; exact Keeps.refl _
-  | cl :: cs, m, n, i, ok => by
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i _ first
-      exact (reduceCell_keeps first).trans (reduceCells_keeps ok)
-    · cases ok
+theorem reduceCells_keeps {y : StrandId} {r : StrandReach} {acts : List ActId} {cells : List Cell}
+    {m n : Machine P} {i : Nat} (ok : reduceCells m y r acts i cells = .ok n) : Keeps m n :=
+  Kernel.reduceCells_keeps (R := Keeps m) ok
+    (fun _ reads => Keeps.emit _ _ _ (spares_accesses reads))
+    (fun _ _ _ _ g first => g.trans (reduceCell_keeps first))
 
 theorem joinResults_keeps {y : StrandId} {r : StrandReach} :
     ∀ {ids : List StrandId} {m n : Machine P}, joinResults m y r ids = .ok n → Keeps m n
@@ -766,10 +734,17 @@ theorem constantsHost (s : StrandId) : HostWalk s (Kept (P := P)) where
 /-- The start owes no step. -/
 theorem pendingApart_start [Code C P] (c : C) : PendingApart (Machine.start c : Machine P) := by
   intro t ht
-  simp only [Machine.start, List.mem_singleton] at ht
+  simp only [Machine.start, Machine.startAt, List.mem_singleton] at ht
   subst ht
   intro _ he
   cases he
+
+/-- The start accesses no place. -/
+theorem spares_begin [Code C P] (c : C) : Spares (Machine.start c : Machine P) := by
+  intro e he
+  cases kind : e.kind with
+  | access a => exact absurd kind (Machine.start_event_access he a)
+  | _ => trivial
 
 end ConstantsKept
 
@@ -801,7 +776,7 @@ theorem reaches_spares_constants [Code C P] {c : C} {env : Env} {m : Machine P}
     (hr : Reaches c env (Machine.start c) m) {e : Event} (he : e ∈ m.trace.toList) {a : Access}
     (kind : e.kind = .access a) (writes : a.writes = true) (x : String) : a.place.root ≠ .constant x := by
   intro root
-  have h := (reaches_kept hr (pendingApart_start c)).clean (fun _ none => absurd none List.not_mem_nil) e he
+  have h := (reaches_kept hr (pendingApart_start c)).clean (spares_begin c) e he
   rw [kind] at h
   have no : a.place.root.isConstant = false := h writes
   rw [root] at no
@@ -829,7 +804,7 @@ theorem constantsHeld_same {Ty : Type} {tc : TypeCells Ty} {prog : OwnProgram Ty
 /-- In a store that holds the program's named constants, a constant has the
 shape of its declared type. -/
 theorem constantsHeld_fit {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {frames : List (Frame P)} {s u : Store} {c : String} {t : Ty}
+    {nodeOf : NodeMap P Ty} {frames : List (Frame P)} {s u : Store} {c : String} {t : Ty}
     (held : constantsHeld tc prog s = true) (type : stackRootTy prog nodeOf frames u (.constant c) = some t) :
     holdsFitExcept tc s t ⟨.constant c, []⟩ [] = true := by
   simp only [stackRootTy] at type

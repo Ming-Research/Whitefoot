@@ -3,8 +3,8 @@ import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.FullArguments
 
 /-! Adversarial probes for the written generic arguments of FN-2 condition 4
-and FN-3 condition 9 (item 1404). Each expectation below comes from the draft
-text of `spec/next/kernel-spec.md` (FN-2 conditions 1 and 4, FN-3 conditions 6
+and FN-3 condition 9 (item 1404). Each expectation below comes from the specification
+text of `spec/kernel-spec.md` (FN-2 conditions 1 and 4, FN-3 conditions 6
 and 9, TYPE-5), not from the model's earlier output: a generic header's
 written form decides that a callee is generic, a callee that is not an
 ordinary function is judged by its own rule, and each written violation is

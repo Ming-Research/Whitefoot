@@ -12,7 +12,7 @@ use crate::ir::{
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::analysis_form::{AnalysisInputs, build};
-use crate::semantic::entailment::EntailmentCallee;
+use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::model::{BindingId, CheckedFunction, CheckedStatement, CheckedType};
 use crate::semantic::obligations::ObligationSubject;
 
@@ -135,7 +135,6 @@ fn with_forms_of(
         let inputs = AnalysisInputs {
             callees: &callees,
             contracts: &contracts,
-            rule_set: crate::RuleSet::Active,
             constants: &program.data.constants,
             cancel_state: None,
             nominals: &program.data.nominals,
@@ -151,7 +150,7 @@ fn with_forms_of(
                 module: &|_: crate::ModuleId| -> Option<String> { None },
                 supplied: &|_: crate::semantic::model::FunctionId| false,
                 judged_at_template: &|_: crate::semantic::model::FunctionId| false,
-                const_generics: &crate::semantic::analysis_form::ConstGenericNames::default(),
+                generics: &crate::semantic::analysis_form::GenericNames::default(),
             },
         };
         let forms = functions
@@ -589,7 +588,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
 
-/// [ENT-6, FN-8, OP-5] an obligation is judged at its site, in the state that
+/// [DER-1, REL-6, OP-5] an obligation is judged at its site, in the state that
 /// reaches it: a record whose site is inside a counted loop's body is owed in
 /// a block of that loop, at an instruction whose origin is its site, never at
 /// the function's entry.

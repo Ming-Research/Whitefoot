@@ -170,8 +170,8 @@ def JoinBoundsHold : Prop :=
 
 /-- The arrivals at a loop's header, one per iteration: the arrival on
 entering the loop, which the entering state covers, and each arrival from a
-next-header input whose state covers it, which differs from the previous
-header arrival only at the places the header lists as changed and keeps the
+next-header input whose state covers it, which keeps the place of each root and
+what holds a value (`UnwrittenKept`) and the
 input each join the entering state names took, with the counted binder at the lower
 endpoint's value and then at the previous binder plus one, below the upper
 endpoint. The incoming state supplies a path for each live holder.
@@ -200,18 +200,20 @@ inductive HeaderArrival (σ : StateSetting) (entering : State σ) (h : HeaderInf
       HeaderArrival σ entering h nexts st a v
 
 /-- STATE-5, the skeleton's first instance of a step staying covered: an
-arbitrary iteration of a loop. Where its invariants' formation, base batch
-and every next-header batch are derived by a sound derivation, the header's
+arbitrary iteration of a loop. Where the header lists what its next inputs
+write (`HeaderInfo.keptByNexts`) and its invariants' base batch and every
+next-header batch are derived by a sound derivation, the header's
 state covers the arrival at the header in every iteration. The invariant
 reads use the output constraint of this edge, including the choices
 already made at enclosing headers. -/
 def HeaderCoversEveryIteration : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ) (h : HeaderInfo)
-    (formed : Option Failure) (nexts : List (State σ)) (a : ArrivalAt σ),
+    (nexts : List (State σ)) (a : ArrivalAt σ),
     DerivesSound σ derives → StateLaws σ →
     entering.WellFormed = true → (∀ s ∈ nexts, s.WellFormed = true) → h.formedIn entering nexts = true →
+    h.keptByNexts entering nexts = true →
     (headerValues σ derives entering h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
-    headerRejection derives h formed entering nexts = none →
+    headerRejection derives h entering nexts = none →
     ∀ input v (out : SValuation → Prop), out v → HeaderArrival σ entering h nexts input a v →
       ReadsAvailable σ (headerValues σ derives entering h) a h.stated
         (FromHeader entering input h a out) →
@@ -360,11 +362,12 @@ def ExitDerivedGivesInvariants : Prop :=
     InvariantsAtReturn σ info (returnFrame σ params result a.entry a.store a.history)
 
 /-- A symbolic code's obligations at its loop headers are derived: the
-judgment of each header's invariants rejects nothing. -/
+judgment of each header's batches rejects nothing. That the invariants are
+formed is `formationRejections`' to judge. -/
 def HeadersAccepted {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C)
     (derives : State σ → Obligation → Bool) : Prop :=
   ∀ q e eacts h est, SymCode.into c q = .header e eacts h → stateAt c derives e = some est →
-    headerRejection derives h (SymCode.formed c q) (est.applyAll eacts)
+    headerRejection derives h (est.applyAll eacts)
       ((SymCode.nextInputs c q).filterMap fun (p, acts) => (stateAt c derives p).map (·.applyAll acts)) = none
 
 /-- The skeleton's statement that a step stays covered by the symbolic state:
@@ -390,10 +393,10 @@ def DescribedRunsCovered : Prop :=
   ∀ {C P P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [BEq P'] [PointReading P']
     (sym : C) (derives : State σ → Obligation → Bool)
     (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
-    (referent : String → Option String) (pointOf : P' → P),
+    (referent : String → Option String) (pointOf : P' → P) (own : P' → Prop),
     StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
-    CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf ms →
-    ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf ms
+    CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf own ms →
+    ArrivalsCoveredIn σ sym derives hist joinOf preds opens referent pointOf own ms
 
 /-- What a join says at an execution's arrivals: under the premises of
 `DescribedRunsCovered`, each ready strand of the execution is covered by
@@ -406,10 +409,10 @@ def JoinBoundsAtArrivals : Prop :=
   ∀ {C P P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [BEq P'] [PointReading P']
     (sym : C) (derives : State σ → Obligation → Bool)
     (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
-    (referent : String → Option String) (pointOf : P' → P),
+    (referent : String → Option String) (pointOf : P' → P) (own : P' → Prop),
     StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
-    CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf ms →
-    ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms),
+    CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf own ms →
+    ∀ x ∈ readyArrivals σ hist joinOf preds opens referent (fromStart ms), own x.1 →
       ∃ st v, stateAt sym derives (pointOf x.1) = some st ∧ CoversUnder σ st x.2 v ∧
         (∀ fact ∈ st.facts, fact.source = .join → v.holds fact.cond = true →
           fact.Selected (frameOf σ st (evalAll σ v st) x.2.entry x.2.store x.2.history) →
@@ -842,11 +845,12 @@ binder (`HeaderBinderCovered`) and its invariants (`HeaderInvariantsCovered`);
 rows select. -/
 
 /-- The premises an arrival at a loop's header is read under: the setting's
-laws, the well-formed states, the header formed in them, and the arrival. -/
+laws, the well-formed states, the header formed in them and listing what its
+next inputs write, and the arrival. -/
 def ArrivesAtHeader (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (nexts : List (State σ))
     (input : State σ) (a : ArrivalAt σ) (v : SValuation) : Prop :=
   StateLaws σ ∧ entering.WellFormed = true ∧ (∀ s ∈ nexts, s.WellFormed = true) ∧
-    h.formedIn entering nexts = true ∧ HeaderArrival σ entering h nexts input a v
+    h.formedIn entering nexts = true ∧ h.keptByNexts entering nexts = true ∧ HeaderArrival σ entering h nexts input a v
 
 /-- A valuation gives a header what the arrival has for it: the entering
 state's values are those `v` gives, the places and the joins' inputs are the
@@ -931,10 +935,10 @@ def overlayRooms (σ : StateSetting) (projected : Bool) (h : Owned) (ty : σ.Ty)
 is an allocation, or no aggregate. -/
 def Owned.header (w : Owned) : Option (Bool × Nat) := w.shape.map fun s => (s.1, s.2.1)
 
-/-- The content `o` has a part at `q`, which may hold no value, that can hold
-`h`'s there, and `h` holds the value the part is directly in. -/
+/-- The content `o` has a part at `q`, inside no map, which may hold no value,
+that can hold `h`'s there, and `h` holds the value the part is directly in. -/
 def PartOfBoth (o h : Owned) (q : Path) : Prop :=
-  q = [] ∨ ((o.setAt q (h.at? q)).isSome = true ∧ (h.at? q.dropLast).isSome = true)
+  q = [] ∨ ((o.setAt q (h.at? q)).isSome = true ∧ (h.at? q.dropLast).isSome = true ∧ o.unmapped q = true)
 
 /-- STATE-5 of a header version, for every valuation, where the loop does not
 change the whole root. The version is the entering content with parts taken
@@ -1038,11 +1042,11 @@ under which the header's state, with the invariants, covers it. Proved in
 `StateProof/Header/Invariants.lean`. -/
 def HeaderInvariantsCovered : Prop :=
   ∀ (σ : StateSetting) (derives : State σ → Obligation → Bool) (entering : State σ) (h : HeaderInfo)
-    (formed : Option Failure) (nexts : List (State σ)) (input : State σ) (a : ArrivalAt σ) (v w : SValuation)
+    (nexts : List (State σ)) (input : State σ) (a : ArrivalAt σ) (v w : SValuation)
     (out : SValuation → Prop),
     DerivesSound σ derives → ArrivesAtHeader σ entering h nexts input a v →
     (headerValues σ derives entering h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true →
-    headerRejection derives h formed entering nexts = none →
+    headerRejection derives h entering nexts = none →
     ReadsAvailable σ (headerValues σ derives entering h) a h.stated (FromHeader entering input h a out) →
     FromHeader entering input h a out w →
     CoversUnder σ (headerValues σ derives entering h) a w →

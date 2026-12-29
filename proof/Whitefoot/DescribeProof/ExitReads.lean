@@ -12,7 +12,7 @@ read through a reference parameter needs that the reference is valid and that
 its place holds something. `ReturnedReferencesValid` gives both of the machine
 in which the function returned, and `Reader.EndReads` carries them to the
 arrival at the end (`EndReads.valid`). `exitReads_of` puts these together. It
-also takes `RouteFits` and `ExitNamed`, which #2063 is to give. What they say of
+also takes `RouteFits` and `ExitNamed`, which #2189 is to give. What they say of
 names, types and variants is of the contract's formation [REL-5]. Two parts of
 `ExitNamed` are of the run: a parameter of a reference's type holds a reference,
 and a named constant that does not fold to an integer has a value in the store.
@@ -198,6 +198,7 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
     (named : ExitNamed σ sig.contract params a.store o)
     (route : ∀ i rt, exitRoute sig.contract o = some (i, rt) → RouteFits σ sig.contract result.ty rt)
     (valid : ∀ t ∈ o.rootReads, ∀ x atEntry, t.throughParameter? = some (x, atEntry) →
+      (∀ i rt, exitRoute sig.contract o = some (i, rt) → ∀ b ∈ rt.binds, b.bound ≠ x) →
       ∀ p held, a.place x = some p → a.entry.get? p = some held → (∀ w, held ≠ .owned w) →
         σ.refValid a.history (.binding act (entryName x)) = true ∧
           ∀ q formed, held = .ref q formed → ((if atEntry then a.entry else a.store).get? q).isSome = true) :
@@ -241,7 +242,8 @@ theorem exitReads_of (laws : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
     obtain ⟨refers, plain⟩ := reference e here name
     obtain ⟨p, place, held⟩ := contents e here
     rw [name] at place
-    obtain ⟨good, places⟩ := valid t mem x atEntry through p e.held place held plain
+    obtain ⟨good, places⟩ := valid t mem x atEntry through
+      (fun i rt eq b hb same => ((route i rt eq).fresh b hb).2.1 (same ▸ param)) p e.held place held plain
     refine ⟨refers, ?_, plain, fun q formed eq => ?_⟩
     · rw [history, kept e here plain, name, ← whole]
       exact good

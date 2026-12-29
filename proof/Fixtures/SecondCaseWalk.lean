@@ -60,6 +60,12 @@ def noStatement (m : M) (st : Strand Pt) : Bool :=
     | .atomic .. => false
     | _ => true
 
+/-- And no close of it waits to receive a state. -/
+def noDelivery (st : Strand Pt) : Bool :=
+  match st.pending with
+  | .endOfLife _ (some _) :: _ => false
+  | _ => true
+
 /-- Test exactly the frame shape in RunningFrame, including its pending
 list. The test also applies to nodes with no ownership question. -/
 def runningAll (m : M) (test : Strand Pt → F → Bool) : Bool :=
@@ -70,12 +76,12 @@ def runningAll (m : M) (test : Strand Pt → F → Bool) : Bool :=
 
 def node (m : M) : Bool :=
   envFree secondCaseLowered m && m.record &&
-    (m.strands.all fun s => noStatement m s && s.frames.tail.all fun f => (captures m f).isEmpty) &&
+    (m.strands.all fun s => noStatement m s && noDelivery s && s.frames.tail.all fun f => (captures m f).isEmpty) &&
     statementObjectsLiveB m &&
     runningAll m fun s f =>
-      frameRealizedB secondCaseLowered secondCaseCells secondCaseProg secondCasePr some (valuation m f)
+      frameRealizedB secondCaseLowered secondCaseCells secondCaseProg secondCasePr { node := some } (valuation m f)
         ins m s f && noCreation (rowResult m s f) &&
-        frameFactsB secondCaseLowered secondCaseCells secondCaseProg secondCasePr some ins m s f
+        frameFactsB secondCaseLowered secondCaseCells secondCaseProg secondCasePr { node := some } ins m s f
 
 /-- Only the generated bound is used. Check the shape of the translation
 before using its decision, since a general obligation can also be scoped. -/

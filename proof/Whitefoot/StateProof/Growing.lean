@@ -1108,11 +1108,11 @@ theorem write_parts {s : State σ} (hw : s.WellFormed = true) (v : SValuation) {
     | some e =>
       obtain ⟨q, tq⟩ := e
       rw [hwk] at h1
-      have done : ∀ {y : Option Owned}, (o.setAt q y).map Held.owned = some (.owned V) → o.setAt q y = some V := by
+      have done : ∀ {y : Option Owned}, (o.writeAt q y).map Held.owned = some (.owned V) → o.setAt q y = some V := by
         intro y h2
         obtain ⟨b, h3, h4⟩ := Option.map_eq_some_iff.1 h2
         cases h4
-        exact h3
+        exact (writeAt_some h3).2
       cases w with
       | value x =>
         dsimp only at h1

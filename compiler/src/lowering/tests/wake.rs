@@ -137,9 +137,19 @@ fn main() -> status: std::process::ExitStatus pure waits {{
     )
 }
 
+/// The function whose statements a fixture asks about: `wait` where it has
+/// one, and otherwise `main`.
+fn waiting(program: &IrProgram) -> &IrFunction {
+    program
+        .functions()
+        .iter()
+        .find(|function| function.name() == "wait")
+        .unwrap_or_else(|| function(program, "main"))
+}
+
 /// The tests every watch in `main` registers, in order.
 fn watch_tests(program: &IrProgram) -> Vec<Option<IrWakeTest>> {
-    function(program, "main")
+    waiting(program)
         .blocks()
         .iter()
         .flat_map(|block| block.instructions())
@@ -156,7 +166,7 @@ fn watch_tests(program: &IrProgram) -> Vec<Option<IrWakeTest>> {
 
 /// The operation defining `value` in `main`.
 fn definition(program: &IrProgram, value: IrValueId) -> IrOperation {
-    function(program, "main")
+    waiting(program)
         .blocks()
         .iter()
         .flat_map(|block| block.instructions())
@@ -789,16 +799,16 @@ fn main() -> status: std::process::ExitStatus pure waits {
 
 #[test]
 fn a_full_guard_reading_another_target_stays_unfiltered_for_both_objects() {
-    const HELPER: &str = r#"fn matching_states(left: &Left, right: &Right) -> ready: Bool reads(left.n), reads(right.m) {
-  let matching = left^.n == right^.m;
-  if matching {
+    const HELPER: &str = r#"fn differing(left: &Left, fired: Bool) -> ready: Bool reads(left.ready) {
+  let unlike = bxor(left^.ready, fired);
+  if unlike {
     return True();
   }
   return False();
 }
 
 "#;
-    let source = two_targets("matching_states(left: p, right: q)")
+    let source = two_targets("differing(left: p, fired: q^.fired)")
         .replace("fn main()", &format!("{HELPER}fn main()"));
     with_ir(source.as_bytes(), |program| {
         let tests = watch_tests(program);
@@ -905,8 +915,8 @@ fn and_or_and_not_combine_atoms_and_dropped_parts_become_true() {
     });
 }
 
-/// Two targets of different types, so each is its own group and watched as
-/// an object of a watch of several units.
+/// An object beside a cancellation state, so each is its own group and
+/// watched as an object of a watch of several units [SHARE-2].
 fn two_targets(guard: &str) -> String {
     format!(
         r#"struct Left {{
@@ -914,54 +924,66 @@ fn two_targets(guard: &str) -> String {
   ready: Bool;
 }}
 
-struct Right {{
-  m: u64;
-  ready: Bool;
+fn wait(early: Bool) -> result: unit pure waits {{
+  let no = False();
+  let first = Left(n: 0_u64, ready: no);
+  let left = shared_new::<Left>(value: first);
+  let source = std::time::cancel_source();
+  let watch = std::time::cancel_watch(source: &source);
+  let right = std::time::cancel_state(watch: &watch);
+  atomic p = &left, q = &right when {guard} {{
+    if early {{
+      set p^.n = 1_u64;
+    }}
+  }}
+  return unit;
 }}
 
 fn main() -> status: std::process::ExitStatus pure waits {{
-  let no = False();
-  let first = Left(n: 0_u64, ready: no);
-  let second = Right(m: 0_u64, ready: no);
-  let left = shared_new::<Left>(value: first);
-  let right = shared_new::<Right>(value: second);
-  atomic p = &left, q = &right when {guard} {{
-    set p^.n = q^.m;
-  }}
+  let yes = True();
+  wait(early: yes);
   return std::process::exit_status(code: 0_u8);
 }}
 "#
     )
 }
 
+/// The one-atom test of each watch in `main`, by the index of the field the
+/// atom reads: `ready` is field 1 of `Left`, and `fired` field 0 of a
+/// cancellation state.
+fn assert_each_target_tests_its_own_flag(program: &IrProgram, tests: &[Option<IrWakeTest>], guard: &str) {
+    let mut fields = Vec::new();
+    for test in tests {
+        let test = test.as_ref().expect("each conjunct belongs to its own object");
+        let [(field, IrWakeComparison::NotEqual, Read::False)] = atoms(program, test)[..] else {
+            panic!("{guard}: {test:?}");
+        };
+        assert_eq!(test.program, [IrWakeCode::Atom(0)]);
+        fields.push(field);
+    }
+    fields.sort_unstable();
+    assert_eq!(fields, [0, 1], "{guard}: {tests:?}");
+    let states = tests.iter().flatten().map(|test| test.values[0]).collect::<Vec<_>>();
+    assert_ne!(states[0], states[1], "{guard}: each test reads its own object's state");
+}
+
 #[test]
 fn each_object_of_several_gets_the_condition_on_its_own_state() {
-    use IrWakeComparison::NotEqual;
-    with_ir(two_targets("band(p^.ready, q^.ready)").as_bytes(), |program| {
+    with_ir(two_targets("band(p^.ready, q^.fired)").as_bytes(), |program| {
         let tests = watch_tests(program);
         assert_eq!(tests.len(), 2, "{tests:?}");
-        for test in &tests {
-            let test = test.as_ref().expect("each object has a test");
-            assert_eq!(atoms(program, test), [(1, NotEqual, Read::False)]);
-            assert_eq!(test.program, [IrWakeCode::Atom(0)]);
-        }
-        // Each test reads its own object's state, not the other's.
-        let states = tests
-            .iter()
-            .map(|test| test.as_ref().map(|test| test.values[0]))
-            .collect::<Vec<_>>();
-        assert_ne!(states[0], states[1], "{tests:?}");
+        assert_each_target_tests_its_own_flag(program, &tests, "band");
     });
     // A disjunction across the two objects can become true by a write to
     // either, so neither object's writes are filtered.
-    with_ir(two_targets("bor(p^.ready, q^.ready)").as_bytes(), |program| {
+    with_ir(two_targets("bor(p^.ready, q^.fired)").as_bytes(), |program| {
         let tests = watch_tests(program);
         assert_eq!(tests.len(), 2, "{tests:?}");
         assert!(tests.iter().all(Option::is_none), "{tests:?}");
     });
     // A comparison of one object's field with the other's is checkable on
     // neither state alone.
-    with_ir(two_targets("p^.n == q^.m").as_bytes(), |program| {
+    with_ir(two_targets("bxor(p^.ready, q^.fired)").as_bytes(), |program| {
         let tests = watch_tests(program);
         assert_eq!(tests.len(), 2, "{tests:?}");
         assert!(tests.iter().all(Option::is_none), "{tests:?}");
@@ -970,53 +992,37 @@ fn each_object_of_several_gets_the_condition_on_its_own_state() {
 
 #[test]
 fn helpers_over_several_targets_preserve_conjuncts_and_weaken_disjuncts() {
-    const HELPERS: &str = r#"fn both(left: &Left, right: &Right) -> ready: Bool reads(left.ready), reads(right.ready) {
-  return band(left^.ready, right^.ready);
+    const HELPERS: &str = r#"fn both(left: &Left, fired: Bool) -> ready: Bool reads(left.ready) {
+  return band(left^.ready, fired);
 }
 
-fn either(left: &Left, right: &Right) -> ready: Bool reads(left.ready), reads(right.ready) {
-  return bor(left^.ready, right^.ready);
+fn either(left: &Left, fired: Bool) -> ready: Bool reads(left.ready) {
+  return bor(left^.ready, fired);
 }
 
-fn matching(left: &Left, right: &Right) -> ready: Bool reads(left.n), reads(right.m) {
-  return left^.n == right^.m;
+fn unlike(left: &Left, fired: Bool) -> ready: Bool reads(left.ready) {
+  return bxor(left^.ready, fired);
 }
 
 "#;
     for (guard, kept) in [
-        ("band(p^.ready, q^.ready)", true),
-        ("both(left: p, right: q)", true),
-        ("bor(p^.ready, q^.ready)", false),
-        ("either(left: p, right: q)", false),
-        ("p^.n == q^.m", false),
-        ("matching(left: p, right: q)", false),
+        ("band(p^.ready, q^.fired)", true),
+        ("both(left: p, fired: q^.fired)", true),
+        ("bor(p^.ready, q^.fired)", false),
+        ("either(left: p, fired: q^.fired)", false),
+        ("bxor(p^.ready, q^.fired)", false),
+        ("unlike(left: p, fired: q^.fired)", false),
     ] {
         let source = two_targets(guard).replace("fn main()", &format!("{HELPERS}fn main()"));
         with_ir(source.as_bytes(), |program| {
             let tests = watch_tests(program);
             assert_eq!(tests.len(), 2, "{guard}: {tests:?}");
-            for test in &tests {
-                if kept {
-                    let test = test
-                        .as_ref()
-                        .expect("each conjunct belongs to its own object");
-                    assert_eq!(
-                        atoms(program, test),
-                        [(1, IrWakeComparison::NotEqual, Read::False)]
-                    );
-                    assert_eq!(test.program, [IrWakeCode::Atom(0)]);
-                } else {
-                    assert!(
-                        test.is_none(),
-                        "a write to either target may satisfy {guard}: {test:?}"
-                    );
-                }
-            }
             if kept {
-                assert_ne!(
-                    tests[0].as_ref().expect("left filter").values[0],
-                    tests[1].as_ref().expect("right filter").values[0],
-                    "the two helpers' atoms must stay rooted in separate target states"
+                assert_each_target_tests_its_own_flag(program, &tests, guard);
+            } else {
+                assert!(
+                    tests.iter().all(Option::is_none),
+                    "a write to either target may satisfy {guard}: {tests:?}"
                 );
             }
         });
@@ -1025,7 +1031,7 @@ fn matching(left: &Left, right: &Right) -> ready: Bool reads(left.n), reads(righ
 
 /// The write flag of every object release in `main`.
 fn unlock_flags(program: &IrProgram) -> Vec<bool> {
-    function(program, "main")
+    waiting(program)
         .blocks()
         .iter()
         .flat_map(|block| block.instructions())
@@ -1064,7 +1070,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
     // A false guard over two objects releases both unwritten although the
     // block writes one; leaving the block releases the written one as
     // written and the read one as unwritten: one written release of four.
-    with_ir(two_targets("band(p^.ready, q^.ready)").as_bytes(), |program| {
+    with_ir(two_targets("band(p^.ready, q^.fired)").as_bytes(), |program| {
         let mut flags = unlock_flags(program);
         flags.sort_unstable();
         assert_eq!(flags, [false, false, false, true]);
@@ -1208,22 +1214,23 @@ fn guarded_write(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits
 fn guarded_entry_read(map: Shared<ConcurrentHashMap<u64>>) -> result: Bool pure waits {
   let key = &names[0_u64..1_u64];
   let seen = False();
-  atomic slot = &map[key] when full(slot: slot) {
-    set seen = full(slot: slot);
+  atomic t = &map when full(slot: &t^[key]) {
+    set seen = full(slot: &t^[key]);
   }
   return seen;
 }
 
 fn guarded_entry_write(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
   let key = &names[0_u64..1_u64];
-  atomic slot = &map[key] when full(slot: slot) {
-    set slot^ = None<u64>();
+  atomic t = &map when full(slot: &t^[key]) {
+    set t^[key] = None<u64>();
   }
   return unit;
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let map = shared_map_new::<u64>(capacity: 1_u64);
+  let map_map = map_new::<u64>(capacity: 1_u64);
+  let map = shared_new::<ConcurrentHashMap<u64>>(value: move map_map);
   let first = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
   let second = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
   let third = shared_share::<ConcurrentHashMap<u64>>(shared: &map);

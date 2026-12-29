@@ -4,7 +4,6 @@
 use std::collections::{HashMap, HashSet};
 
 use super::super::model::{CheckedNominalKind, CheckedShared, CheckedType};
-use super::super::kernel::property::recording::Question;
 use super::{CheckContext, CheckStop, Checker, LocalBinding, TypeContext};
 use crate::syntax::NodeId;
 use crate::{DeclarationId, Production, SemanticIssueKind, SemanticRule};
@@ -39,8 +38,7 @@ impl TypeContext<'_> {
     /// Depth-first declaration order, with nominal cycles visited once. Symbolic
     /// parameters are checked again at each concrete instantiation.
     pub(super) fn first_unfrozen_part(&self, ty: CheckedType) -> Result<Option<String>, CheckStop> {
-        let map_entries = self.declarations.rule_set() == crate::RuleSet::Draft;
-        let part = self.first_part(ty, map_entries, false, |types, ty| {
+        self.first_part(ty, false, |types, ty| {
             let CheckedType::Nominal(id) = ty else {
                 return Ok(false);
             };
@@ -54,11 +52,7 @@ impl TypeContext<'_> {
                     .is_some_and(|host| host.fieldless),
                 _ => false,
             })
-        })?;
-        self.record_property(Question::FrozenContent, ty, None, part.is_none(), |r| {
-            r.first_filled_shared_access(ty).map(|part| part.is_none())
-        });
-        Ok(part)
+        })
     }
 
     /// [SHARE-2, PRE-2] the first part of `ty`, `ty` included, that is a
@@ -71,7 +65,7 @@ impl TypeContext<'_> {
         &self,
         ty: CheckedType,
     ) -> Result<Option<String>, CheckStop> {
-        let part = self.first_part(ty, true, false, |types, ty| {
+        self.first_part(ty, false, |types, ty| {
             let CheckedType::Nominal(id) = ty else {
                 return Ok(false);
             };
@@ -81,34 +75,9 @@ impl TypeContext<'_> {
             Ok(types
                 .host_opaque_template(id)?
                 .is_some_and(|host| {
-                    crate::library::is_self_changing_host_handle(host.module, host.name)
+                    super::super::kernel::property::TABLE
+                        .changes_by_itself(&host.module.join("/"), host.name)
                 }))
-        })?;
-        self.record_property(Question::Guard, ty, None, part.is_none(), |r| {
-            r.first_changing_part(ty).map(|part| part.is_none())
-        });
-        Ok(part)
-    }
-
-    /// [PAR-1] the first part of `ty`, `ty` included, that is a handle of a
-    /// shared object, a `Shared` or a `SharedRead`, in the same walk with a
-    /// map's entries as parts. The state behind a handle is no part of it, and
-    /// a decision cell is no shared object.
-    pub(super) fn first_shared_handle_part(
-        &self,
-        ty: CheckedType,
-    ) -> Result<Option<String>, CheckStop> {
-        self.first_part(ty, true, false, |types, ty| {
-            let CheckedType::Nominal(id) = ty else {
-                return Ok(false);
-            };
-            Ok(matches!(
-                types.nominal(id)?.kind,
-                CheckedNominalKind::Shared {
-                    shape: CheckedShared::Object,
-                    ..
-                }
-            ) && !types.is_decision_cell(id)?)
         })
     }
 
@@ -121,15 +90,9 @@ impl TypeContext<'_> {
         state: CheckedType,
         handle: super::super::model::NominalId,
     ) -> Result<Option<String>, CheckStop> {
-        let draft = self.declarations.rule_set() == crate::RuleSet::Draft;
-        let part = self.first_part(state, draft, true, |_, ty| {
+        self.first_part(state, true, |_, ty| {
             Ok(ty == CheckedType::Nominal(handle))
-        })?;
-        self.record_property(Question::OwnHandle, state, None, part.is_none(), |r| {
-            r.reaches_through_states(state, CheckedType::Nominal(handle))
-                .map(|found| !found)
-        });
-        Ok(part)
+        })
     }
 
     /// The host module, name and fieldlessness of an opaque nominal a host
@@ -161,19 +124,16 @@ impl TypeContext<'_> {
         }))
     }
 
-    /// The first part of `ty` in depth-first declaration order, `ty` itself
-    /// included, that `stops` selects, rendered as a path from the type's
-    /// name; nominal cycles are visited once. With `map_entries` a map's
-    /// entries are walked as its elements: under the draft's rules a map is
-    /// an ordinary value [TYPE-9], so frozen content and a linear state may
-    /// have one as a part, while under the active rules neither can. With
-    /// `object_states` the walk goes on through the state behind each object
-    /// handle. A frozen object's content is no part of its handle [PROV-6];
-    /// each `Frozen<T>` instance has its own content judged [SHARE-1].
+    /// The first part of `ty` in depth-first declaration order, `ty` itself included, that `stops`
+    /// selects, rendered as a path from the type's name; nominal cycles are visited once. With
+    /// `map_entries` a map's entries are walked as its elements: a map is an ordinary value
+    /// [TYPE-9], so frozen content and a linear state may have one as a part. With `object_states`
+    /// the walk goes on through the state behind each object handle. A frozen object's content is
+    /// no part of its handle [PROV-6]; each `Frozen<T>` instance has its own content judged
+    /// [SHARE-1].
     fn first_part(
         &self,
         ty: CheckedType,
-        map_entries: bool,
         object_states: bool,
         stops: impl Fn(&Self, CheckedType) -> Result<bool, CheckStop>,
     ) -> Result<Option<String>, CheckStop> {
@@ -189,7 +149,7 @@ impl TypeContext<'_> {
             match ty {
                 CheckedType::Nominal(id) => match &self.nominal(id)?.kind {
                     CheckedNominalKind::Shared { state, shape } => {
-                        if map_entries && let CheckedShared::Map { entry } = shape {
+                        if let CheckedShared::Map { entry } = shape {
                             pending.push((*entry, format!("{path}[element]")));
                         }
                         if object_states && matches!(shape, CheckedShared::Object) {

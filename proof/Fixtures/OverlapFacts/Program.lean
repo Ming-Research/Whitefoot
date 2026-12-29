@@ -54,11 +54,12 @@ def stateParams : SourceStateParams setting where
   declared n := (secondCaseDeclared storedSource n).map fun d =>
     { params := d.params, contract := d.contract, resultTy := d.resultTy, ctx := d.ctx }
   litTy := firstCaseLitTy
-  exprTy := secondCaseExprTy storedSource
+  exprTy := secondCaseExprTy params storedSource
   refOf := firstCaseRefOf
   stateOf := fun _ => none
   headerInvariants _ _ := []
   localInvariant _ _ := none
+  separation _ _ := none
   rowReading st r args := (readOccurrence MT.ownedTy? st r args).map (.occurrence (Inventory.of []) [])
 
 def sym : SrcCode setting := srcCode params stateParams storedSource

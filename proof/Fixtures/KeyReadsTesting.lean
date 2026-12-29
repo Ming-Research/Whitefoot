@@ -51,8 +51,8 @@ private def keys (use : List (Ev T)) (between : List (Ev T) := []) (callees : Li
 /-- A callee that returns its last parameter. -/
 private def last (n : Nat) : Body T :=
   let names := ["p", "q"].take n
-  { params := names.map fun x => (x, "Option<u8>", .own), result := some "Option<u8>",
-    nodes := [nd [.ret (some (.leaf (bare (B (names.getD (n - 1) "p"))))) none] []] }
+  { params := names.map fun x => (x, "Option<u8>", .own), results := ["Option<u8>"],
+    nodes := [nd [.ret [.leaf (bare (B (names.getD (n - 1) "p")))] none] []] }
 
 /-- A callee that takes two references and a value and does nothing. -/
 private def idle : Body T :=
@@ -65,7 +65,7 @@ private def formed := keys [.formRef "e" one, .formRef "f" two]
 private def readBoth := keys [.read one, .init "x" (.leaf (bare two)), .scopeExit []]
 private def updated := keys [.update one 1 [] []] [] [last 1]
 private def updatedBy := keys [.update one 1 [.own (bare two)] []] [] [last 2]
-private def called := keys [.call 1 [.ref one, .own (bare one), .ref two] [] none false] [] [idle]
+private def called := keys [.call 1 [.ref one, .own (bare one), .ref two] [] [] false] [] [idle]
 
 #eval expectEq "several keys, and keys in the other events: rejections, premises, unrealized, exit"
   ([copied, swapped, formed, readBoth, updated, updatedBy, called].map runVerdict)
@@ -88,7 +88,7 @@ private def realizedAs (L : Lowered) (k l : List (Fin 256)) : Option Bool := do
   let (m, f, res) ← stepAt L (0, 5)
   let (st, _) ← rootFrame m
   let val : Valuation := fun s => if s == 5 then Sparse.index k else if s == 6 then Sparse.index l else s.own
-  return stepRealizes cells val L.prog some L.pr 0 5 m.store f.act (stepStoreBefore L m) st.frames res
+  return stepRealizes cells val L.prog { node := some } L.pr 0 5 m.store f.act (stepStoreBefore L m) st.frames res
 
 -- Each key is compared with its own bytes, not with the other's.
 #eval expectEq "two keys under their own values, and exchanged"
@@ -165,7 +165,7 @@ private def refused : List String := ["REF-2 at node 5"]
   ([[.read one], [.init "x" (.leaf (bare one))], [.test one 1], [.select (bare one) 1 [("b", 0)] []],
       [.formRef "e" one], [.assign two (.leaf (bare one))], [.assign one (.leaf (bare two))], [.swap one two],
       [.swap two one], [.update one 1 [] []], [.update two 1 [.own (bare one)] []],
-      [.call 1 [.own (bare one)] [] none false], [.call 1 [.ref one] [] none false]].map fun (use : List (Ev T)) =>
+      [.call 1 [.own (bare one)] [] [] false], [.call 1 [.ref one] [] [] false]].map fun (use : List (Ev T)) =>
     (rejectionsOf (keys use endK), rejectionsOf (keys use)))
   (List.replicate 13 (refused, []))
 -- The end of one key's reference says nothing of the other's.
@@ -200,7 +200,7 @@ private def resliced (readsKey : Bool) : Lowered :=
       nodes := [
         nd [.init "table" (.leaf (lit (.emptyMap 0)))] [1],
         nd [.init "bytes" (.leaf (lit source))] [2],
-        nd [.call 1 [.ref (B "table"), .ref (at_ "bytes" [.range "Array<u8>" 1 3])] [B "table"] none false] [3],
+        nd [.call 1 [.ref (B "table"), .ref (at_ "bytes" [.range "Array<u8>" 1 3])] [B "table"] [] false] [3],
         nd [.scopeExit [["table", "bytes"]]] [4],
         nd [retStatus 0] []] },
     { params := [("m", "Map<u8>", .ref), ("k", "Range<u8>", .ref)],
@@ -228,7 +228,7 @@ private def guardedBy (readsKey : Bool) : Lowered :=
       locals := [("v", "Map<u8>", .ref)],
       syms := [(5, "k")],
       nodes := [
-        nd [.atomicBegin "v" (via "h") [via "v" [.key 5]]] [1],
+        nd [.atomicBegin "v" (via "h") { guard := [via "v" [.key 5]] }] [1],
         nd [.atomicEnd "v"] [2],
         nd [.scopeExit [["v"]]] [3],
         nd [.scopeExit [["h", "k"]]] [4],
@@ -249,7 +249,7 @@ private def guardedByPart (readsKey : Bool) : Lowered :=
       syms := [(5, "q")],
       nodes := [
         nd [.formRange "q" (via "k") 0 1] [1],
-        nd [.atomicBegin "v" (via "h") [via "v" [.key 5]]] [2],
+        nd [.atomicBegin "v" (via "h") { guard := [via "v" [.key 5]] }] [2],
         nd [.atomicEnd "v"] [3],
         nd [.scopeExit [["v"]]] [4],
         nd [.scopeExit [["h", "k", "q"]]] [5],
@@ -269,7 +269,7 @@ private def guardedByNumber (readsTarget : Bool) : Lowered :=
       row := rowReads "h" :: (if readsTarget then [rowReads "p"] else []),
       locals := [("v", "u64", .ref)],
       nodes := [
-        nd [.atomicBegin "v" (via "h") [via "p", via "v"]] [1],
+        nd [.atomicBegin "v" (via "h") { guard := [via "p", via "v"] }] [1],
         nd [.atomicEnd "v"] [2],
         nd [.scopeExit [["v"]]] [3],
         nd [.scopeExit [["h", "p"]]] [4],
@@ -292,7 +292,7 @@ private def guardTests (test : Place → Place → (Held → Test) → Test) (en
         nd [.init "bytes" (.leaf (lit source))] [1],
         nd [.formRange "k" (B "bytes") 1 3] [2],
         nd [.share "h" (.leaf (lit (.emptyMap 0))) "Map<u8>"] [3],
-        nd [.atomicBegin "v" (B "h") [via "v" [.key 5]]] [4],
+        nd [.atomicBegin "v" (B "h") { guard := [via "v" [.key 5]] }] [4],
         nd [.atomicEnd "v"] [5],
         nd [.scopeExit [["v"]]] [6],
         nd [.scopeExit [["h", "bytes", "k"]]] [7],
@@ -321,7 +321,7 @@ private def guardReadsMatch (L : Lowered) (key : List (Fin 256)) : Bool × Bool 
     | [], .atomic o h seen _, f :: _ =>
       (nodeAt? cells L.prog L.pr f.point.1 f.point.2).map fun (c, a, node) =>
         (h.test (seen.map (·.1))).attemptsAll [o]
-          (guardRealizes c L.prog some st.frames (fun s => if s == 5 then Sparse.index key else s.own)
+          (guardRealizes c L.prog { node := some } st.frames (fun s => if s == 5 then Sparse.index key else s.own)
             m.store f.act a node) m.store []
     | _, _, _ => none
   (!results.isEmpty, results.all id)

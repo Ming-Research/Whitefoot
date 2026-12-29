@@ -15,7 +15,7 @@ Checking one module never takes work exponential in the program or its written p
 ### decision an-accepted-program-has-one-behavior
 An accepted program has one observable behavior fixed by the language; no build mode, flag, optimization or backend changes what it does.
 - rejected: an agent proposed build modes or switches that trade behavior for speed, such as debug and release builds that differ on integer overflow; the owner rejected it, because then the program that was checked is not the program that runs.
-- replaced: licensing each optimization by its own rule, with no general sentence, in the draft, was on main; the owner changed it, because an optimization no rule lists would never have a ground in the text.
+- replaced: licensing each optimization by its own rule, with no general sentence was on main; the owner changed it, because an optimization no rule lists would never have a ground in the text.
 - rejected: an agent proposed dropping the separate licence to merge equal pure calls once a general sentence stands; the owner rejected it, because the condition for which calls may merge would be lost and each compiler writer would derive it anew.
 
 ### decision proved-facts-may-reach-the-backend
@@ -53,32 +53,26 @@ The specification fixes a rejection's rule, place and payload, which rejections 
 - rejected: an agent proposed requiring only that a repaired construct is not rejected again by the same rule; the owner rejected it, because that catches one of the seventeen failed literal applications in the probes (data: `research/investigations/repair-wording/DESIGN.md`).
 - rejected: an agent proposed requiring every repair alternative to succeed unconditionally; the owner rejected it, because no proof route for a goal over computed values can promise that, and without those routes only a guard is left, which changes what the program does.
 
-### decision the-redesign-is-drafted-beside-the-active-specification
-The redesigned specification is drafted in `spec/next/` beside the active one, with no authority until one merge makes it the active specification.
-- rejected: an agent proposed drafting it on a long-lived integration branch; the owner rejected it, because main is tagged first and downstreams pin a release, so main can change in place.
-- rejected: an agent proposed drafting it in a separate repository; the owner rejected it, because main is tagged first and downstreams pin a release, so main can change in place.
-- rejected: an agent proposed revising the active specification on main in stages, each merging its specification, compiler, conformance and coverage changes together; the owner rejected it, because a new specification written whole is not bound by the old structure and comes out cleanest.
-
 ### decision each-rule-states-one-judgment
-Each rule of chapters 3 to 5 of the redesigned specification states one judgment, and its one rejection line names one kind of location.
+Each rule of the specification's chapters 3 to 5 states one judgment, and its one rejection line names one kind of location.
 - rejected: an agent proposed keeping such a rule whole with its several rejections written as one rejection line; the owner rejected it, because a line that hides several judgments keeps the fixed rule form only in form, and a review cannot tell whether a rule has one rejection.
 
 ### decision each-rejecting-rule-states-its-stage
-In the redesigned specification each rule that rejects states the stage that judges it, and the rejection chapter only names the stages and orders them.
+Each rule that rejects states the stage that judges it, and the specification's rejection chapter only names the stages and orders them.
 - rejected: an agent proposed a table in the rejection chapter that maps each stage to the rules it judges; the owner rejected it, because the chapter would cite rules other chapters have not written and may renumber, and each renumbering or split would have to revisit the table or let it drift.
 
 ### decision one-node-rejections-cite-the-first-defined-rule
-In the redesigned specification rejections at one node cite the established rule that the new document defines first, so its chapter order decides the citation.
+Rejections at one node cite the established rule that the specification defines first, so its chapter order decides the citation.
 - rejected: an agent proposed a separate precedence list that keeps the active specification's citations; the owner rejected it, because a second order beside the chapter order must follow every added or moved rule and drifts, and it states one fact twice.
 
 ### decision relation-subscripts-are-rejected-at-rel-6
-In the redesigned specification a contract's or invariant's subscript whose bound is not derived is rejected at REL-6, naming the clause; one the body evaluates is rejected at OP-4.
+A contract's or invariant's subscript whose bound is not derived is rejected at REL-6, naming the clause; one the body evaluates is rejected at OP-4.
 - rejected: an agent proposed citing OP-4 for every subscript out of bounds wherever it is written; the overseer rejected it for the owner, because the draft's REL-6 would have to change, and one failed contract would cite either of two rules by the part that fails.
 
 ### decision a-rule-lists-its-rejection-conditions
-In the redesigned specification a rule whose one judgment fails on several conditions lists them with their sites and fields, and its one Rejection line names the failed condition's site.
+A rule whose one judgment fails on several conditions lists them with their sites and fields, and its one Rejection line names the failed condition's site.
 - rejected: an agent proposed splitting each such rule into one rule per condition; the owner rejected it, because it multiplies rule ids and scatters one ordered table of conditions over several rules, so that no rule states their order.
 
 ### decision the-first-refused-part-is-reported
-In the draft `spec/next/`, a type refused at a place is reported at itself where its own cell refuses, and otherwise at its first refused part, depth first in declared field order.
+A type refused at a place is reported at itself where its own cell refuses, and otherwise at its first refused part, depth first in declared field order.
 - rejected: an agent proposed reporting the first refused type argument in written order; the overseer rejected it for the owner, because a field that holds no type parameter would need a further rule, and the checker would change.

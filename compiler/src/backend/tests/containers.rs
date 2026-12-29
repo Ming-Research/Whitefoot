@@ -43,7 +43,7 @@ fn observe_allocations(module: &str) -> String {
 /// The counts are derived from the fixture, not read back from it. `main`
 /// runs `exercise` for the sixteen seeds `0_u64..16_u64`; each `exercise`
 /// makes twelve `allocate_put` calls and each of those one
-/// `box_new::<u64>(value: v)`, and [STOR-1] gives a `Box<T>` "one
+/// `box_new::<u64>(value: v)`, and [TYPE-12] gives a `Box<T>` "one
 /// compiler-derived allocation released by one compiler-derived free at owner
 /// scope exit [STOR-3]" while [TYPE-9] stores its content "in exactly one heap
 /// object the `Box` value owns". So 16 x 12 = 192 owners and 192 frees, and
