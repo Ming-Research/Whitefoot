@@ -44,7 +44,7 @@ theorem loopCopies (run : RunTo R.code R.env ms j) (lt : i < j)
     ∃ y f, (ms j).strand? x.id = some y ∧ y.frames = f :: fs ∧
       Saved (ms j).store (homeIn f.point.inside f.act) f.point.refs := by
   have row := (Loop.atHeader (b := R.code) (g := g) role (.inl phase) body site).2
-  rw [if_pos phase] at row
+  rw [ite_eq_left phase] at row
   have plain := h.straight x (List.mem_of_find?_eq_some running.lookup)
   obtain ⟨_, refs, ⟨found, store, _⟩, _, reads⟩ :=
     (Loop.guardStep running step plain row info binder upper).resolve_left (fun z => (Int.not_le.mpr more) z.1)
@@ -85,6 +85,7 @@ theorem handedValue {s t : Store} {w : MemberAt} {a sibling : ActId} {names : Li
       cases read.symm.trans get
       exact this rest ((Store.root?_setRoot_other _ _ (by simp [Ne.symm owner])).trans read)
         (Store.root?_setRoot_self _ _ _)
+  clear handed
   intro ns u path
   induction path with
   | done => exact fun _ h => h
