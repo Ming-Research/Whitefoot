@@ -190,4 +190,121 @@ theorem OnPrefix.headerOrigin (h : OnPrefix c env ms src n history)
     have eq := Option.some.inj bound
     exact ⟨i, le, g, w, loop, rs, r, row, flow, header, holder, eq ▸ fresh, eq⟩
 
+
+/-- A binding either leaves the whole path unchanged or evaluates the
+offsets of a newly resolved path in the source store of this row. -/
+private theorem boundWhole {w : RefFlow} {f : Frame SourcePt} {st : Store}
+    {old : String → LastBound} {r : String} {q : TargetPlace}
+    (bound : (w.binds (w.nodeAt f.point) st f old r).whole = some q) :
+    (old r).whole = some q ∨
+      ∃ t, (w.reads.stepAt w.names (w.nodeAt f.point)).forms = some (r, some t) ∧
+        ∃ ns : List Nat, q.offsets = ns.map SiteOffset.lit := by
+  dsimp only [RefFlow.binds] at bound
+  cases forms : (w.reads.stepAt w.names (w.nodeAt f.point)).forms with
+  | none => rw [forms] at bound; exact .inl bound
+  | some pair =>
+    obtain ⟨x, t⟩ := pair
+    by_cases same : x = r
+    · subst x
+      cases t with
+      | none => simp [forms] at bound
+      | some tree =>
+        simp only [forms, ite_true] at bound
+        obtain ⟨resolved, _, counted⟩ := Option.bind_eq_some_iff.mp bound
+        unfold TargetPlace.counted at counted
+        obtain ⟨ns, _, eq⟩ := Option.map_eq_some_iff.mp counted
+        subst q
+        exact .inr ⟨tree, rfl, ns, rfl⟩
+    · simp only [forms, if_neg same] at bound
+      exact .inl bound
+
+/-- A read falls back to the parameter only when the activation has no
+record for this name. -/
+private theorem nowWhole {L : Ledger} {d : FnReads} {a : ActId} {r : String} {q : TargetPlace}
+    (path : (L.now d a r).whole = some q) :
+    q = { place := ⟨.refParam r, []⟩ } ∨ ∃ e, L.refs a r = some e ∧ e.whole = some q := by
+  unfold now at path
+  cases ref : L.refs a r with
+  | none =>
+    rw [ref] at path
+    change (d.atEntry r).place = some q at path
+    dsimp only [FnReads.atEntry] at path
+    split at path
+    · exact .inl (Option.some.inj path).symm
+    · contradiction
+  | some e =>
+    rw [ref] at path
+    exact .inr ⟨e, rfl, path⟩
+
+/-- Restrict a successful whole-path lookup to the preceding turn.
+New members receive the launcher's incoming path, before any rebinding. -/
+private theorem stepWhole (dflt : FnReads) {L : Ledger} {m next : Machine SourcePt} {s : StepSource}
+    {flow : SourcePt → Option RefFlow} {a : ActId} {r : String} {e : LastBound} {q : TargetPlace}
+    (ref : (L.stepIn flow m s next).refs a r = some e) (path : e.whole = some q) :
+    (∃ d b, (L.now d b r).whole = some q) ∨
+    ∃ f w t, rowFrame? m s = some f ∧ flow f.point = some w ∧
+      (w.reads.stepAt w.names (w.nodeAt f.point)).forms = some (r, some t) ∧
+      (w.binds (w.nodeAt f.point) m.store f (L.now w.reads f.act) r).whole = some q ∧
+      ∃ ns : List Nat, q.offsets = ns.map SiteOffset.lit := by
+  unfold stepIn at ref
+  cases row : rowFrame? m s with
+  | none =>
+    rw [row] at ref
+    change L.refs a r = some e at ref
+    exact .inl ⟨dflt, a, by rw [now, ref]; exact path⟩
+  | some f =>
+    rw [row] at ref
+    cases atFrame : flow f.point with
+    | none =>
+      simp only [atFrame] at ref
+      split at ref
+      · exact .inl ⟨dflt, a, by rw [now, ref]; exact path⟩
+      · contradiction
+    | some w =>
+      simp only [atFrame] at ref
+      split at ref
+      · split at ref
+        · have bound := (congrArg LastBound.whole (Option.some.inj ref)).trans path
+          rcases boundWhole bound with old | ⟨tree, forms, nums⟩
+          · exact .inl ⟨w.reads, f.act, old⟩
+          · exact .inr ⟨f, w, tree, rfl, atFrame, forms, bound, nums⟩
+        · exact .inl ⟨w.reads, a, by rw [now, ref]; exact path⟩
+      · split at ref
+        · simp only [leave, ite_true] at ref
+          exact .inl ⟨w.reads, f.act, (congrArg LastBound.whole (Option.some.inj ref)).trans path⟩
+        · contradiction
+
+/-- Follow the whole path back through the selected steps to the defining
+row or entry parameter. A shortened loop description affects neither the
+path nor its literal numbers. -/
+theorem OnPrefix.wholeOrigin (h : OnPrefix c env ms src n history)
+    {d : FnReads} {a : ActId} {r : String} {q : TargetPlace}
+    (path : ((history (ms n)).now d a r).whole = some q) :
+    (∃ ns : List Nat, q.offsets = ns.map SiteOffset.lit) ∧
+    (q = { place := ⟨.refParam r, []⟩ } ∨
+      ∃ i < n, ∃ g w t,
+        rowFrame? (ms i) (src i) = some g ∧
+        flowOf c.code.base.params c.code.base.source g.point = some w ∧
+        (w.reads.stepAt w.names (w.nodeAt g.point)).forms = some (r, some t) ∧
+        (w.binds (w.nodeAt g.point) (ms i).store g ((history (ms i)).now w.reads g.act) r).whole =
+          some q) := by
+  induction n generalizing d a with
+  | zero =>
+    rcases nowWhole path with param | ⟨e, ref, _⟩
+    · exact ⟨⟨[], by subst q; rfl⟩, .inl param⟩
+    · rw [h.recorded 0 (Nat.le_refl _), along] at ref
+      cases ref
+  | succ i ih =>
+    rcases nowWhole path with param | ⟨e, ref, whole⟩
+    · exact ⟨⟨[], by subst q; rfl⟩, .inl param⟩
+    rw [h.recorded _ (Nat.le_refl _), along, ← h.recorded i (Nat.le_succ i)] at ref
+    unfold step at ref
+    rcases stepWhole d ref whole with ⟨d', b, earlier⟩ | ⟨f, w, t, row, flow, forms, bound, nums⟩
+    · obtain ⟨nums, origin⟩ := ih (h.cut (Nat.le_succ i)) earlier
+      refine ⟨nums, ?_⟩
+      rcases origin with param | ⟨j, lt, source⟩
+      · exact .inl param
+      · exact .inr ⟨j, Nat.lt_succ_of_lt lt, source⟩
+    · exact ⟨nums, .inr ⟨i, Nat.lt_succ_self _, f, w, t, row, flow, forms, bound⟩⟩
+
 end Kernel.Ledger
