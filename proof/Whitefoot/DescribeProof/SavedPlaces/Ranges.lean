@@ -272,7 +272,7 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
         cases par with
         | none => rfl
         | some ref => exact absurd ⟨mode, lo, hi, ref, rfl⟩ part
-      | element _ _ => cases selOk
+      | element _ _ | entries _ _ => cases selOk
       | _ => rfl
     have whole : path = [] → S.projectionOf root = none := by
       intro empty

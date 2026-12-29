@@ -131,7 +131,7 @@ theorem no_length_part {σ : StateSetting} (st : State σ) (name ref : String) (
   simp only [Act.formedIn, Bool.and_eq_true, List.all_eq_true] at formed
   have offset := (formed.2 t mem).1
   rw [run, ordinary] at offset
-  simp [State.startsAtOffset] at offset
+  simp [State.offsetHeld, State.startsAtOffset] at offset
 
 /-- Check the actual expression in the reading, the row and the generated acts.
 The selector and the table location both matter, even though the value is just 2. -/
@@ -146,7 +146,7 @@ def observed : Option (Bool × Bool × Bool) := do
   let prm : RowParams := { Fixture.params with measure := fun _ _ => some .entries }
   let rd : ActReads cx :=
     { names, referent := referentAt f [1], place := referentPlaceAt f [1],
-      litTy := fun _ => none, exprTy := fun _ => some (T.ref u64), measure := measured? prm src }
+      litTy := fun _ => none, exprTy := fun _ => some (T.ref u64), measure := measured? prm src, key := prm.key src }
   let act : ActId := ([], 0)
   let table := Place.binding act "table"
   let keys := Place.binding act "keys"

@@ -111,6 +111,7 @@ theorem one_congr {keyed : Bool} {f g : String → List HeaderLoc} {t : RefTarge
     cases p with
     | none => rfl
     | some y => simp only [one, Capture.parent?, agree y rfl]
+  | entries y _ => simp only [one, Capture.parent?, agree y rfl]
   | element y way => simp only [one, agree y rfl]
   | _ => rfl
 
@@ -177,6 +178,10 @@ theorem step_correct (ih : Correct S keep n) {seen : Memo} (ok : Valid S keep se
       obtain ⟨same, valid⟩ := ih y (older y rfl) seen ok
       refine ⟨?_, valid⟩
       simp only [step, one, Capture.parent?, same]
+  | entries y _ =>
+    obtain ⟨same, valid⟩ := ih y (older y rfl) seen ok
+    refine ⟨?_, valid⟩
+    simp only [step, one, Capture.parent?, same]
   | element y way =>
     obtain ⟨same, valid⟩ := ih y (older y rfl) seen ok
     refine ⟨?_, valid⟩

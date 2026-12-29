@@ -492,7 +492,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
         !(st.facts.all (·.id != fact.id)) ||
           decideStated σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) fact.stated
     then some a else none
-  | .constant .. => none
+  | .constant .. | .entries .. => none
   | .formRange name len root path ty sel e =>
     if newNodesB st v (.formRange name len root path ty sel e) &&
       rangeAt σ st v a name root path ty sel (st.canonTerm e) &&
@@ -675,7 +675,7 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
       simp only [new, Bool.not_true, Bool.false_or] at d
       exact decideStated_holds d
     · cases h
-  | constant => simp [takeAct] at h
+  | constant | entries => simp [takeAct] at h
   | formRange name len root path ty sel e =>
     simp only [takeAct, Option.ite_none_right_eq_some, Option.some.injEq] at h
     obtain ⟨c, rfl⟩ := h
