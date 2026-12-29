@@ -131,10 +131,12 @@ private theorem dispatchRow {c : Started SiteCode} {p : RowParams} {src : Source
   simp only [SiteCode.rowAt, point.ordinary, point.plain, SiteCode.plainRow, base, point.found]
   rcases point.phase with ⟨ph, localExpr, noObject, noInstance⟩ | ph
   all_goals
+    have early : ¬ leavePhase 0 ≤ pt.phase := by rw [ph]; decide
+    rw [ph] at early
     rw [ph] at stage jump
     simp only [ph, loopLaunchPhase, runLeavePhase, sourceRowOf, sourceRowWith, point.plain,
       point.found, point.pos, stage, point.noMove, Nat.reduceBEq, Bool.false_eq_true, Bool.false_and, ↓reduceIte]
-    simp only [stmtRow, point.kind, ph, leavePhase, point.single, point.simple, point.binding,
+    simp only [stmtRow, point.kind, ph, early, point.single, point.simple, point.binding,
       point.propagates, point.expr, propagationOperand, Bool.false_eq_true, Nat.reduceBEq, ↓reduceIte]
   · simp only [localExpr, noObject, noInstance]
     refine ⟨_, rfl, ?_⟩
