@@ -128,12 +128,15 @@ theorem OrderedSites.race (h : OrderedSites c env J r X) {m u src xs}
 theorem OrderedSites.arrival (h : OrderedSites c env J r X) {m xs}
     (run : Execution c env (m :: xs)) (none : NoneTaken m)
     (past : Before c env (Histories c env (fun a ys => X a ys ∧ Prior c env J r a)) m)
-    (count : HandlesCountedIn m) : Ordered m := by
+    (count : HandlesCountedIn m) : Ordered m ∧ ∀ s, ¬ MemberWaits c m s := by
   cases xs with
   | nil =>
     have eq : m = Machine.start c := run
     subst m
-    exact ⟨start_raceFree _, handlesInOrder_start c⟩
+    refine ⟨⟨start_raceFree _, handlesInOrder_start c⟩, ?_⟩
+    rintro s ⟨_, st, _, _, _, _, _, found, member, _⟩
+    obtain rfl := List.mem_singleton.mp (List.mem_of_find?_eq_some found)
+    cases member
   | cons u ys =>
     have incoming : (∃ s, stepAt c env u s = some m) ∧ Execution c env (u :: ys) := run
     obtain ⟨⟨s, step⟩, prev⟩ := incoming
@@ -141,25 +144,33 @@ theorem OrderedSites.arrival (h : OrderedSites c env J r X) {m xs}
     have reach : Reaches c env (Machine.start c) u := eq ▸ path.started (Nat.le_refl _)
     have old := (past u m s reach step (.refl _) ys prev).2
     have inputs := h.race run step none past
-    exact inputs.step reach step old.ordered.1 old.ordered.2
-      (past.project fun _ _ _ a => a.2.counted) count
+    exact ⟨inputs.step reach step old.ordered.1 old.ordered.2
+        (past.project fun _ _ _ a => a.2.counted) count,
+      membersNeverWait (Started SiteCode) SourcePt Q c env J (viewsAt c r.views m)
+        (denotesAt c env (launchDenotes r) m) m inputs.choice (reach.tail step) inputs.sites inputs.localRows⟩
 
-theorem orderedHistory (h : OrderedSites c env J r X)
+theorem orderedHistoryWithWaits (h : OrderedSites c env J r X)
     (rules : OrderedRules c env J r X) {m xs} (ex : Execution c env (m :: xs)) (none : NoneTaken m) :
-    X m xs ∧ Finished c env J r m := by
-  refine prefixes (fun u ys => X u ys ∧ Finished c env J r u) ?_ ex none
+    X m xs ∧ Finished c env J r m ∧ ∀ s, ¬ MemberWaits c m s := by
+  refine prefixes (fun u ys => X u ys ∧ Finished c env J r u ∧ ∀ s, ¬ MemberWaits c u s) ?_ ex none
   intro z ys run clean past
   have before : Before c env (Histories c env (fun u zs => X u zs ∧ Prior c env J r u)) z := by
     intro u v s reach edge path zs priorRun
-    obtain ⟨priorX, done⟩ := past u v s reach edge path zs priorRun
+    obtain ⟨priorX, done, _⟩ := past u v s reach edge path zs priorRun
     have none : NoneTaken u := fun x mem => clean x (members_of_reaches reach (.step u v z s edge path) mem)
     exact ⟨priorX, none, done.count, done.order, atLaunch_of h.own fun f launch =>
       ⟨done.facts f launch, h.apart u zs priorRun none priorX done.order f launch,
         h.words u zs priorRun none priorX done.order f launch⟩⟩
   have count := rules.count z ys run clean before
-  have order := h.arrival run clean before count
+  obtain ⟨order, waits⟩ := h.arrival run clean before count
   have now := rules.finish z ys run clean before count order
-  exact ⟨now, count, order, rules.launch z ys run clean now order⟩
+  exact ⟨now, ⟨count, order, rules.launch z ys run clean now order⟩, waits⟩
+
+theorem orderedHistory (h : OrderedSites c env J r X)
+    (rules : OrderedRules c env J r X) {m xs} (ex : Execution c env (m :: xs)) (none : NoneTaken m) :
+    X m xs ∧ Finished c env J r m := by
+  obtain ⟨now, finished, _⟩ := orderedHistoryWithWaits h rules ex none
+  exact ⟨now, finished⟩
 
 /-- The count covers the first taken edge too. Only an already overlapping
 source needs additional access coverage. No callback receives RaceFreeRuns. -/

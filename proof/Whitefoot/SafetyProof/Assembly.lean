@@ -63,6 +63,15 @@ theorem Static.siteInputs (s : i.Static d)
   exact ⟨permittedLaunches_started i.base.choice, s.sites, s.membersAt, s.launchCells, waits,
     s.places, s.names, typed.callerPlain⟩
 
+/-- Keep the exact prior list for source arrivals. The incoming race
+evidence also excludes a member wait before any next turn is chosen. -/
+theorem atHistory (i : Input R) (d : Reading R) (basis : i.Basis d) (h : i.Local d)
+    (covered : StepStaysCovered)
+    (sites : OrderedSites i.code i.env (R.judges i.src) (i.view d) (i.Done d))
+    {m xs} (ex : Execution i.code i.env (m :: xs)) (none : NoneTaken m) :
+    i.Done d m xs ∧ Finished i.code i.env (R.judges i.src) (i.view d) m ∧ ∀ s, ¬ MemberWaits i.code m s :=
+  orderedHistoryWithWaits sites (h.rules basis covered sites.formed) ex none
+
 /-- Prefix API for the same witness and started code, without a premise
 about later launches or the rest of the execution. -/
 theorem atMachine (basis : i.Basis d) (h : i.Local d) (covered : StepStaysCovered)
