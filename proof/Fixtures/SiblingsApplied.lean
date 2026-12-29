@@ -1039,8 +1039,8 @@ theorem given : CallProof.Given prog code real judge launchReading takeAll entry
   run := run_to
   rows := stay_local _
   refs := references
-  launched _ _ g _ _ _ _ _ _ _ := permits g.point
-  runs := runs_read
+  launched _ _ _ g _ _ _ _ _ _ _ := permits g.point
+  runs _ := runs_read
   passed := passed_stand _
   states := states_held
   changes := changes

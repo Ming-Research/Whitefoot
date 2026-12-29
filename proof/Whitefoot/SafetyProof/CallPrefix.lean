@@ -101,13 +101,6 @@ structure CallsAt (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q)
 theorem CallsAt.facts (h : CallsAt prog c r J R env e tc pr nodeOf val ms n) : CallFacts prog c r env (ms n) :=
   ⟨h.arrival.positions, missOpened h.arrival.states, h.arrival.opened, h.arrival.passed, h.judged⟩
 
-/-- A member of a run whose permission was taken is still listed at a later
-turn, so none began before one that lists none. -/
-theorem none_began (run : RunTo c env ms n) (ordered : NoneTaken (ms n)) {j : Nat} {s : StrandId} {st : Strand P}
-    {g : Frame P} {y : StrandId} {key : MemberKey} (h : MemberBegins c env ms n j s st g y key) : False := by
-  have no := ordered _ (members_of_reaches (run.started h.lt) (run.reaches h.lt (Nat.le_refl _)) h.listed)
-  exact Bool.noConfusion (no.symm.trans h.taken)
-
 /-- The premises of the path, row and range conclusions at turn `n`, from the
 arrivals of the sequence up to it, the call judgments of its earlier turns, and
 the facts of every machine strictly before it. -/
@@ -137,18 +130,8 @@ theorem given_of (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c e
     run := run
     rows := A.rows
     refs := A.refs
-    launched := fun j st g members cells next lt site choice _ =>
-      (upto j (Nat.le_of_lt lt)).permitted st g members cells next site choice
-    runs := {
-      viewed := fun j lt => (upto j (Nat.le_of_lt lt)).viewed
-      separates := fun j s st g members cells next lt =>
-        (upto j (Nat.le_of_lt lt)).separates s st g members cells next
-      judged := fun j lt => (before j lt).launches
-      listed := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins => (none_began run ordered begins).elim
-      calls := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins => (none_began run ordered begins).elim
-      waits := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins => (none_began run ordered begins).elim
-      opens := B.opens
-      passes := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins => (none_began run ordered begins).elim }
+    launched := fun taken => (taken ordered).elim
+    runs := fun taken => (taken ordered).elim
     passed := fun m₀ s st g m₁ act gn k gf gb site callee begins path => by
       have step : stepAt c env m₀ (.strand s) = some m₁ := begins.step
       exact (facts m₁ ⟨begins.running.1.tail step, path⟩).2.2.2 m₀ s st g act gn k gf gb site callee begins
