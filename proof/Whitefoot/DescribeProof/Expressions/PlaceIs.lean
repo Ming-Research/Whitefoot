@@ -65,7 +65,7 @@ theorem steps_select (laws : StateLaws σ)
     {base kp : KeyedPlace} {steps : List Tree} {path : SPath} {w : Owned} {ty : σ.Ty} {ks : List Place}
     (says : StepsSay prm source base steps path st b v kp) (here : ownedAt b.store base.place = some w)
     (typed : σ.typed w ty = true) (selects : StepsSelected prm source σ ty steps) (leads : (pathTy σ ty path).isSome = true)
-    (holds : StepsHold σ (offsetAt σ st v) w ty path) :
+    (holds : StepsHold σ (DescribeProof.offsetAt σ st v) w ty path) :
     selectedPlace σ b.store (contentIndex (evalAll σ v st)) ty (.ref base.place ks) (path.canonical st.canon) =
         some kp.place ∧ ∃ c, ownedAt b.store kp.place = some c := by
   obtain ⟨_, more, place, _, row, _⟩ := says
