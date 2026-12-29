@@ -305,6 +305,16 @@ def rowFollowed (p : Prog) (i : Nat) (name : String) (alter : Store → Store :=
 
 private def windowPlace : Place := Place.binding ([], 0) (binderName "w" [0])
 
+/-- The selected instance writes the append slot. Losing the operation
+classification widens it to every free slot. -/
+private def appendSelection (forget : Bool) : Option RowRegion := do
+  let σ := (placing 1).setting
+  let [(_, _), ("window", part)] := σ.rowWrites "place_back#1" | none
+  return if !forget && (σ.rowOp "place_back#1").isSome then part else part.reached
+
+#guard appendSelection false == some { path := [], selection := .window "next" }
+#guard appendSelection true == some { path := [], selection := .window "next" }
+
 #guard rowFollowed (placing 1) 1 "place_back#1" == some [true]
 -- A definition that places another value, and one that places none.
 #guard rowFollowed (placing 1) 1 "place_back#1" (fun s =>
