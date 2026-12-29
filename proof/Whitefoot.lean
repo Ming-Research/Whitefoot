@@ -1653,6 +1653,7 @@ import Whitefoot.SafetyProof
 import Whitefoot.SafetyProof.Composition
 import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.PrefixInduction
+import Whitefoot.SafetyProof.RaceInputs
 import Whitefoot.SafetyProof.StatePath
 import Whitefoot.SafetyProof.JointInduction
 import Whitefoot.SafetyProof.ReaderAnswers
