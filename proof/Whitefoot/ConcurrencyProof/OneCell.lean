@@ -137,11 +137,11 @@ theorem targets [Code C P] {b : MemberSite P} (one : OnePlaceCells b.cells) {c :
     {den : Denotes Q} {T : CellDomain} :
     b.Targets c env V den T ↔
       b.cells.Pairwise (fun x z => (b.starter.reached x.cell).overlaps (b.starter.reached z.cell) = false) ∧
-      ∀ cl ∈ b.cells,
+      ∀ (i : Nat) cl, b.cells[i]? = some cl →
         (match cl.family with
-         | .mark v => T cl v ∧
+         | .mark v => T (cl.part i) v ∧
            (b.store.get? (b.starter.reached cl.cell) = none ∨
-             ∃ w, b.store.get? (b.starter.reached cl.cell) = some (.owned w) ∧ T cl w)
+             ∃ w, b.store.get? (b.starter.reached cl.cell) = some (.owned w) ∧ T (cl.part i) w)
          | .op _ _ => True) ∧
         ∀ a ∈ cl.reductionAccesses b.starter.reach,
           LocalTo [b.before.store] b.frame.act b.starter.reach.redirect a.place ∧
@@ -149,7 +149,7 @@ theorem targets [Code C P] {b : MemberSite P} (one : OnePlaceCells b.cells) {c :
           EnclosingCover V den b.before b.frame.origin a := by
   unfold MemberSite.Targets
   refine and_congr ⟨fun h => List.pairwise_iff_getElem.mpr fun i j hi hj less => ?_, fun h x z hx hz ne => ?_⟩
-    ⟨fun h cl mem => ?_, fun h x hx => ?_⟩
+    ⟨fun h i cl at_ => ?_, fun h x hx => ?_⟩
   · refine h (b.cells[i].part i) (b.cells[j].part j)
       ((uses one).mpr (Cell.part_in (List.getElem?_eq_getElem hi) (one _ (List.getElem_mem hi))))
       ((uses one).mpr (Cell.part_in (List.getElem?_eq_getElem hj) (one _ (List.getElem_mem hj)))) fun eq => ?_
@@ -164,10 +164,10 @@ theorem targets [Code C P] {b : MemberSite P} (one : OnePlaceCells b.cells) {c :
     · exact absurd rfl ne
     · rw [StateProof.overlaps_comm]
       exact List.pairwise_iff_getElem.mp h j i hj hi more
-  · obtain ⟨i, at_⟩ := List.getElem?_of_mem mem
+  · have mem := List.mem_of_getElem? at_
     exact h (cl.part i) ((uses one).mpr (Cell.part_in at_ (one cl mem)))
   · obtain ⟨i, cl, at_, rfl⟩ := (CellPart.in_one one).mp ((uses one).mp hx)
-    exact h cl (List.mem_of_getElem? at_)
+    exact h i cl at_
 
 /-! ## A map's entries -/
 

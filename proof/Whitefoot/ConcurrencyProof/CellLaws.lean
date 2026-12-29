@@ -82,11 +82,12 @@ theorem typeOf_typed {t : CellTy} {v : Owned} (h : CellTy.Values t v) :
     change HasType _ (.int b s) v at h
     cases h with
     | int => rfl
-    | handle _ _ release => contradiction
+    | handle _ _ release =>
+      unfold rowOf at release
+      split at release <;> contradiction
   | bool =>
-    cases v with
-    | int b s z => cases h
-    | _ => rfl
+    obtain ⟨b, rfl⟩ := bool_of_hasType (own := []) (t := Ty.bool) h rfl
+    rfl
 
 theorem sourceDomain_op {o : Op} {t : CellTy} {x : CellPart}
     (row : (CellBy.op o t).family? = some x.family) :
