@@ -87,7 +87,7 @@ theorem written_passed (h : DescribePremises w permits src env start received)
   have callee_name : info.callee = f.name :=
     (h.callees.calls g.point fn j b node e fa ws at_ caller atNode last called q before info after into).trans
       name.symm
-  obtain ⟨decl, declared, _, ctx⟩ := continuation_declared h.reads into
+  obtain ⟨decl, declared, _, ctx, -⟩ := continuation_declared h.reads into
   rw [callee_name] at declared writes
   obtain ⟨tyOf, reading⟩ := h.callsRead
   have of_f : boundaryOf (R.functions src) f.name = some boundary := by
