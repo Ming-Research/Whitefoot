@@ -1,0 +1,123 @@
+import Fixtures.FormationCuts
+import Fixtures.MapMeasures
+import Fixtures.ReferentVersionsTesting
+
+/-! # Reference formation and the selection saved across a backedge
+
+These are execution prefixes and local controls. The row interpreter does
+not establish source acceptance or the premises of the safety theorems.
+-/
+
+namespace SelectionCuts
+
+open Kernel
+
+private def outer (x : String) := Place.binding ([], 0) x
+private def num (n : Nat) : Held := .owned (.int 64 false n)
+
+private def lookup (s : Store) (act : ActId) (name : String) : Option Held :=
+  s.roots.findSome? fun
+    | (.binding a x, v) => if a == act && RootKeys.bare x == name then some v else none
+    | _ => none
+
+/-- The same three reads on each round. The second version crosses a
+body call immediately before borrowing the saved selection's length. -/
+private def loopText (call : Bool) : String :=
+  (if call then "fn pass(x: u64) -> y: u64 pure {\n  return x;\n}\n\n" else "") ++
+  "fn main(es: &Entries<u8>, more: &Entries<u8>) reads(es.len), reads(more.len) {\n" ++
+  "  let chosen = es;\n  let saved = chosen;\n  let old = &chosen^.len;\n  loop {\n" ++
+  "    let a = old^;\n" ++ (if call then "    let echoed = pass(x: a);\n" else "") ++
+  "    let kept = &saved^.len;\n    let b = kept^;\n    let fresh = &chosen^.len;\n" ++
+  "    let c = fresh^;\n    set chosen = more;\n  }\n}\n"
+
+private def runLoop (call : Bool) (ks ls : Prelude.KeySet) : Option (List Bool) := do
+  let tree ← DeclaredPlaces.treeOf (loopText call)
+  let code : SourceCode := { source := readSource tree, params := { Fixture.params with measure := fun _ _ => some .entries } }
+  let m := outer "table"
+  let pick := fun (set : Prelude.KeySet) key => (Sel.entries m set).capture [outer key]
+  let es := pick ks "first"
+  let more := pick ls "second"
+  let start : EntryStart := { args := [("es", es), ("more", more)],
+    caller := [("table", .emptyMap 0), ("first", ks.owned), ("second", ls.owned)] }
+  let ms := FirstCaseProbe.picked code {} 60 (Machine.startAt (Code.entry code) [] start)
+  let main ← code.source.fn? "main"
+  let seen := ms.filterMap fun machine => do
+    let f ← StatementInstances.atPoint machine
+    guard (f.act == start.act)
+    let stmt ← stmtAt main.body f.point.pos
+    guard ((stmt.tokens.map (·.text)).head? == some "set")
+    let get := lookup machine.store f.act
+    let c ← get "c"
+    let chosen ← get "chosen"
+    let fresh ← get "fresh"
+    return (get, c, chosen, fresh)
+  let word := fun n key => Held.ref (m.below [Layout.lengths, n]) [outer key]
+  return (seen.take 2).zipIdx.map fun ((get, c, chosen, fresh), i) =>
+    let (set, key) := if i == 0 then (ks, "first") else (ls, "second")
+    let expected := fun (s : Prelude.KeySet) k => Held.range m.keyedBase (s.keys.map m.entry) [outer k]
+    get "saved" == some (expected ks "first") && chosen == expected set key &&
+    get "old" == some (word ks.keys.length "first") && get "kept" == get "old" &&
+    fresh == word set.keys.length key && get "a" == some (num ks.keys.length) &&
+    (!call || get "echoed" == get "a") && get "b" == get "a" && c == num set.keys.length
+
+private def cases_ : List (Prelude.KeySet × Prelude.KeySet) :=
+  [(MapMeasures.twoKeys, MapMeasures.oneKey), (MapMeasures.twoKeys, ⟨2, 18, [[1], [2]]⟩),
+   ({}, MapMeasures.oneKey), (MapMeasures.oneKey, {}), ({}, {})]
+
+#eval OwnFixture.expectEq "selection and saved length on two rounds"
+  ([false, true].flatMap fun call => cases_.map fun (a, b) => runLoop call a b)
+  (List.replicate (2 * cases_.length) (some [true, false]))
+
+/-- A re-slice carries its original base and selecting keys even when
+neither endpoint contributes an element. -/
+private def slice (p : Place) (i j : Nat) : Option Held := do
+  let h := Held.range p.run [p.below [Layout.slots, 0], p.below [Layout.slots, 1]] [outer "keys"]
+  let row : Row Unit := withRun none h (num i) (num j) fun r =>
+    .write (.binding ([], 0) "part") r (.finish (.goto ()))
+  let .ok s _ _ := execRow {} row { acts := [([], 0)] } [] | none
+  s.root? (.binding ([], 0) "part")
+
+#guard [0, 1, 2].all fun i =>
+  slice (outer "x") i i == some (.range (outer "x").run [] [outer "keys"])
+#guard slice (outer "y") 1 1 != slice (outer "x") 1 1 &&
+  slice (outer "x") 1 2 == some (.range (outer "x").run [(outer "x").below [Layout.slots, 1]] [outer "keys"]) &&
+  (slice (outer "x") 2 3).isNone
+
+/-- Removing a field need not erase its address. Contrast the last step
+into a hole with a step *through* it, and with consuming the root. -/
+private def holes : Option (List (Bool × Bool × Bool)) := do
+  let root := outer "p"
+  let a := root.below [0]
+  let b := root.below [1]
+  let pair := Owned.agg false 0 (Parts.ofList [some (.int 64 false 1), some (.int 64 false 2)])
+  let s : Store := { acts := [([], 0)], roots := [(root.root, .owned pair)] }
+  let t ← s.put a none
+  let u ← t.put root none
+  return [(s, a), (t, a), (t, a.below [0]), (t, b), (t, root), (u, root)].map fun (store, p) =>
+    (store.placeExists p, store.borrowedThere p, (store.get? p).isSome)
+
+#guard holes == some [(true, true, true), (true, true, false), (false, false, false),
+  (true, true, true), (true, true, true), (true, false, false)]
+
+section Windows
+open StateCounter RelProbe StateProbe StateCounter.CallValues
+
+/-- Carry actual row results into the next call. After append empties
+the source, a new element must occupy its first slot before it is read. -/
+private def transfer : Option (List Bool) := do
+  let dst := slots [4] 3
+  let src := slots [7] 2
+  let ([x, y], out) ← rowGives "append" [(list, dst), (list, src)] | none
+  let ([z], placed) ← rowGives "place_back" [(list, y), (u64, u 9)] | none
+  let ([w], read) ← rowGives "take_back" [(list, z)] | none
+  return [ReferentVersionsTesting.alike "append" [] [dst, src] [x, y] out,
+    x == slots [4, 7] 3 && y == slots [] 2,
+    ReferentVersionsTesting.alike "place_back" [9] [y] [z] placed,
+    ReferentVersionsTesting.alike "take_back" [] [z] [w] read,
+    z == slots [9] 2 && read == u 9 && w == y,
+    !(CallPremisesTesting.judged "append" [] [dst, src] [dst, src] [slots [4, 9] 3, y]).premises]
+
+#eval OwnFixture.expectEq "transfer then reuse a slot" transfer (some (List.replicate 6 true))
+
+end Windows
+end SelectionCuts
