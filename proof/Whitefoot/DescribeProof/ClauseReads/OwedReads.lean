@@ -26,8 +26,8 @@ section Reads
 
 variable {x : String}
 
-/-- The read of a root through the parameter `x`. -/
-private theorem parameter_through {t : Term} {atEntry : Bool} (h : t.throughParameter? = some (x, atEntry)) :
+/-- A read of a root through the parameter `x` reads through the name. -/
+theorem parameter_through {t : Term} {atEntry : Bool} (h : t.throughParameter? = some (x, atEntry)) :
     t.rootName? = some x ∧ Through x t := by
   unfold Term.throughParameter? at h
   split at h
@@ -37,7 +37,7 @@ private theorem parameter_through {t : Term} {atEntry : Bool} (h : t.throughPara
     exact ⟨rfl, .inl rfl⟩
   · cases h
 
-private theorem root_free {t : Term} {bound : List String} {ts : List Term} (root : t.rootName? = some x)
+theorem root_free {t : Term} {bound : List String} {ts : List Term} (root : t.rootName? = some x)
     (h : t ∈ rootReadsOf bound ts) : t ∈ ts ∧ x ∉ bound := by
   obtain ⟨mem, free⟩ := List.mem_filter.1 h
   rw [root] at free
@@ -55,7 +55,7 @@ private theorem scoped_through {t : Term} (root : t.rootName? = some x) (ht : Th
       exact ⟨fun mem => free (List.mem_cons_of_mem _ mem),
         .inr ⟨fun eq => free (by rw [eq]; exact List.mem_cons_self), rest⟩⟩
 
-private theorem stated_through {t : Term} (root : t.rootName? = some x) (ht : Through x t) :
+theorem stated_through {t : Term} (root : t.rootName? = some x) (ht : Through x t) :
     ∀ s : Stated, t ∈ s.rootReads → StatedThrough x s
   | .rel r, h => rel_through ht r (root_free root h).1
   | .range c, h => (scoped_through root ht c.binders [] h).2.mono fun mem => by
@@ -65,7 +65,7 @@ private theorem stated_through {t : Term} (root : t.rootName? = some x) (ht : Th
     · obtain ⟨g, hg, mem⟩ := List.mem_flatMap.1 mem
       exact ⟨g, List.mem_append_right _ hg, rel_through ht g mem⟩
 
-private theorem selection_at : ∀ (bs prev : List Binder) (r : ScopedRead), r ∈ Stated.owedSelections.go prev bs →
+theorem selection_at : ∀ (bs prev : List Binder) (r : ScopedRead), r ∈ Stated.owedSelections.go prev bs →
     ∃ pre b post, bs = pre ++ b :: post ∧ r.binders = prev ++ pre ∧ r.term ∈ b.lo.reads ++ b.hi.reads
   | [], _, _, h => by simp [Stated.owedSelections.go] at h
   | b :: bs, prev, r, h => by
@@ -75,6 +75,21 @@ private theorem selection_at : ∀ (bs prev : List Binder) (r : ScopedRead), r �
       exact ⟨[], b, bs, rfl, (List.append_nil _).symm, (List.mem_filter.1 mem).1⟩
     · obtain ⟨pre, b', post, eq, binders, mem⟩ := selection_at bs _ r h
       exact ⟨b :: pre, b', post, by rw [eq]; rfl, by rw [binders, List.append_assoc]; rfl, mem⟩
+
+/-- A name that a read whose definedness a clause owes reads through, with the
+binders in scope at the read, the clause reads through. -/
+theorem selection_stated {s : Stated} {r : ScopedRead} (hr : r ∈ s.owedSelections)
+    (here : BindersThrough x (Through x r.term) r.binders) : StatedThrough x s := by
+  cases s with
+  | rel R =>
+    obtain ⟨u, mem, rfl⟩ := List.mem_map.1 hr
+    exact rel_through here R (List.mem_filter.1 mem).1
+  | range c =>
+    obtain ⟨pre, b, post, eq, binders, mem⟩ := selection_at c.binders [] r hr
+    rw [binders, List.nil_append] at here
+    show BindersThrough x _ c.binders
+    rw [eq]
+    exact (here.mono fun h => ends_through h mem).before
 
 /-- A read whose definedness a clause owes reads through no other name than the
 clause does. -/
@@ -86,19 +101,9 @@ private theorem selection_through {t : Term} (root : t.rootName? = some x) (ht :
     cases binders with
     | nil => exact h
     | cons b bs => exact h
-  have here := (scoped_through root ht _ _ h).2
-  cases s with
-  | rel R =>
-    obtain ⟨u, mem, rfl⟩ := List.mem_map.1 hr
-    exact rel_through (term_through ht here) R (List.mem_filter.1 mem).1
-  | range c =>
-    obtain ⟨pre, b, post, eq, binders, mem⟩ := selection_at c.binders [] r hr
-    rw [binders, List.nil_append] at here
-    show BindersThrough x _ c.binders
-    rw [eq]
-    exact (here.mono fun h => ends_through (term_through ht h) mem).before
+  exact selection_stated hr ((scoped_through root ht _ _ h).2.mono (term_through ht))
 
-private theorem owed_from {ex : ExitInfo} {variantOf : Route → Option Nat} {o : Obligation} :
+theorem owed_from {ex : ExitInfo} {variantOf : Route → Option Nat} {o : Obligation} :
     ∀ (es : List Ensures) (i : Nat), o ∈ owedAtExit.go (ex := ex) (variantOf := variantOf) i es →
       ∃ j e, es[j]? = some e ∧
         ((∃ r ∈ e.body.owedSelections, o = r.obligation .postcondition (i + j)) ∨
@@ -387,6 +392,32 @@ section Owed
 
 variable {σ : StateSetting}
 
+/-- What an exit owes of a routed postcondition is on the postcondition's route. -/
+theorem owed_route {c : Contract} {i : Nat} {e : Ensures} {o : Obligation} (at_ : c.ensures[i]? = some e)
+    (form : (∃ r ∈ e.body.owedSelections, o = r.obligation .postcondition i) ∨
+      (o = .holds .postcondition i e.body none ∧ e.route = none) ∨ ∃ n, o = .routed i n e.body) :
+    ∀ rt, e.route = some rt → exitRoute c o = some (i, rt) := by
+  intro rt route
+  rcases form with ⟨⟨binders, term⟩, hr, rfl⟩ | ⟨_, none_⟩ | ⟨n, rfl⟩
+  · cases binders <;> simp [ScopedRead.obligation, exitRoute, at_, route]
+  · rw [route] at none_
+    cases none_
+  · simp [exitRoute, at_, route]
+
+/-- A postcondition that reads through a name no binder of its route has makes a
+use through it as a clause over the result. -/
+theorem result_used {e : Ensures} {result x : String} (clause : StatedThrough x e.body)
+    (apart : ∀ rt, e.route = some rt → ∀ b ∈ rt.binds, b.bound ≠ x) :
+    UsedThrough x (e.atResult result).1.readUses := by
+  unfold Ensures.atResult
+  cases route : e.route with
+  | none => exact stated_used _ clause
+  | some rt =>
+    refine subst_used (RelSubst.lookup_none_of fun mem => ?_) _ clause
+    rw [List.map_map] at mem
+    obtain ⟨b, hb, eq⟩ := List.mem_map.1 mem
+    exact apart rt route b hb eq
+
 /-- **A read an exit's obligation of a written postcondition makes through a
 name is a contract read of the postcondition through it**, where no binder of
 the clause's route has that name. -/
@@ -405,23 +436,9 @@ theorem owed_read_used {sig : EntrySig σ} {ex : ExitInfo} {variantOf : Route �
     · exact selection_through root reads hr ht
     · exact stated_through root reads _ ht
     · exact stated_through root reads _ ht
-  have routed : ∀ rt, e.route = some rt → exitRoute sig.contract o = some (i, rt) := by
-    intro rt route
-    rcases form with ⟨⟨binders, term⟩, hr, rfl⟩ | ⟨_, none_⟩ | ⟨n, rfl⟩
-    · cases binders <;> simp [ScopedRead.obligation, exitRoute, at_, route]
-    · rw [route] at none_
-      cases none_
-    · simp [exitRoute, at_, route]
-  have used : UsedThrough x (e.atResult sig.contract.result).1.readUses := by
-    unfold Ensures.atResult
-    cases route : e.route with
-    | none => exact stated_used _ clause
-    | some rt =>
-      refine subst_used (RelSubst.lookup_none_of fun mem => ?_) _ clause
-      rw [List.map_map] at mem
-      obtain ⟨b, hb, eq⟩ := List.mem_map.1 mem
-      exact apart i rt (routed rt route) b hb eq
-  obtain ⟨u, mem, named, selects⟩ := used
+  have routed := owed_route at_ form
+  obtain ⟨u, mem, named, selects⟩ :=
+    result_used (result := sig.contract.result) clause fun rt route b hb => apart i rt (routed rt route) b hb
   have listed : (e.atResult sig.contract.result).1 ∈
       sig.contract.ensures.map fun e => (e.atResult sig.contract.result).1 :=
     List.mem_map.2 ⟨e, List.mem_of_getElem? at_, rfl⟩

@@ -1637,6 +1637,7 @@ import Whitefoot.DescribeProof.ClauseReads.Declared
 import Whitefoot.DescribeProof.ClauseReads.PassedReferences
 import Whitefoot.DescribeProof.ClauseReads.Begins
 import Whitefoot.DescribeProof.ClauseReads.OwedReads
+import Whitefoot.DescribeProof.ClauseReads.RootedReads
 import Whitefoot.DescribeProof.ClauseReads.ParameterNames
 import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
 import Whitefoot.DescribeProof.ClauseReads.Return
@@ -1981,6 +1982,7 @@ import Whitefoot.DescribeProof.KnownReferents.Statements
 import Whitefoot.DescribeProof.KnownReferents.Proved
 import Whitefoot.DescribeProof.CalleeEnds.EntryRecord
 import Whitefoot.DescribeProof.CalleeEnds.ExitSources
+import Whitefoot.DescribeProof.CalleeEnds.OwedUses
 import Whitefoot.DescribeProof.HeldReferences.Runs
 import Whitefoot.DescribeProof.RootKeys.Acts
 import Whitefoot.DescribeProof.RootKeys.Transfers
