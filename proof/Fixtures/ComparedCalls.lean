@@ -549,7 +549,7 @@ theorem installed_comparison :
     rcases he with rfl | rfl | rfl | rfl <;> exact ⟨_, rfl, rfl⟩
   · intro e he q hq
     simp only [roots, passed, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl | rfl | rfl <;> simp only [heldPlaces, List.mem_singleton, List.not_mem_nil] at hq
+    rcases he with rfl | rfl | rfl | rfl <;> simp only [o, heldPlaces, List.mem_singleton, List.not_mem_nil] at hq
     all_goals subst q; rfl
   · intros; rfl
 
