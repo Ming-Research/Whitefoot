@@ -33,6 +33,18 @@ theorem untouchedRoot {P : Type} {r : StrandReach} {start row : Row P}
       | none => cases Option.some.inj put; rfl
       | some v => exact ReplayKeep.put_root_other put (off rfl).symm
 
+/-- Row edits may clear a binding but do not end its activation. -/
+theorem rootAtCut {P : Type} {r : StrandReach} {start row : Row P}
+    {initial s : Store} {events : List RowEvent}
+    (path : RowPrefix r start initial row s events) (root : Root) :
+    s.rootExists root = initial.rootExists root := by
+  induction path with
+  | entry => rfl
+  | step _ move ih =>
+    rcases move.storeEffect with ⟨rfl, _⟩ | ⟨_, put, _⟩
+    · exact ih
+    · exact (ReplayKeep.put_rootExists put root).trans ih
+
 variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Launch.Entries SourcePt}
   {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
@@ -67,6 +79,38 @@ theorem firstBinding (L : MemberLaunch code env ms p j st g es cs q y k)
   exact batch.batch.bindings k.index _ (List.getElem?_eq_getElem L.index) x
 
 #print axioms firstBinding
+
+theorem firstLive (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames.head? = some f)
+    {row : Row SourcePt} {s : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store row s events)
+    (name : String) : f.act = (y,0) ∧ s.rootExists (.binding (y,0) name) = true := by
+  refine ⟨(firstFrame L batch lookup top).2, ?_⟩
+  rw [rootAtCut path, Store.rootExists, List.contains_iff_mem, L.id]
+  exact (batch.batch.installed.entry k.index _ (List.getElem?_eq_getElem L.index)).2.2.1
+
+/-- A whole mark starts vacant. Even an intervening write to its root
+does not remove the member activation or require a read of that root. -/
+theorem firstMark (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : MemberEntry.SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames.head? = some f)
+    {dest : Place} {v : Owned} {next : Row SourcePt} {s : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store
+      (.write dest (.owned v) next) s events)
+    {i : Nat} {cell : Place} (mark : cs[i]? = some ⟨cell, .mark v, none⟩)
+    (hit : child.reached dest = copyPlace (y,0) i) :
+    (ms (j+1)).store.get? (child.reached dest) = none ∧
+    ({ kind := .write, place := child.reached dest } : Access).defined s child.reach.writeHolding = true ∧
+    s.takesAt (child.reached dest) v = true := by
+  have live := (firstLive L batch lookup top path (copyName i)).2
+  rw [hit]
+  refine ⟨?_, ?_, rfl⟩
+  · rw [L.id]
+    exact batch.batch.copies k.index _ (List.getElem?_eq_getElem L.index) i _ mark
+  · simp [Access.defined, Store.placeExists, copyPlace, Place.binding, live, Access.admitted]
+
+#print axioms firstMark
 
 end Kernel.MemberEntry
 
