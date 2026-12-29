@@ -64,7 +64,7 @@ theorem supplied_arguments {R : Reader} {src : SourceProgram} {prior : List (Mac
     refine ⟨e, he, rfl, rfl, rfl, fun ref through => ?_⟩
     have refers := argument_ref args he ref
     obtain ⟨flag, listed⟩ := entered.listed args he
-    have isRef := ((params_apart entered.formed).2.2 _ listed).2.symm.trans refers
+    have isRef : flag = true := ((params_apart entered.formed).2.2 _ listed).2.symm.trans refers
     rw [isRef] at listed
     obtain ⟨left, right⟩ := valid s under n later h rs atEnd ret _ sig ty written marked decl
       q p before info after into rfl e.name e.ty listed through
