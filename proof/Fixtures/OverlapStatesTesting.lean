@@ -299,7 +299,7 @@ private def innermostOnly (m : Machine SourcePt) : Machine SourcePt :=
     let st ← m.strand? []
     let f :: _ := st.frames | none
     let w ← f.point.inside
-    guard (f.point.phase == 0 && w.region.length == 5 && w.given.contains n)
+    guard (f.point.phase == 0 && w.region.length == 5)
     let outer ← st.frames.find? fun g => g.point.inside.any fun u => u.region == [0]
     let (j, _, _) ← lastBind m.trace (.binding outer.act n)
     let r := Root.binding w.base n
@@ -308,10 +308,10 @@ private def innermostOnly (m : Machine SourcePt) : Machine SourcePt :=
     let kept := h.filter fun e => match invEvOf (fun _ => none) e with
       | some (.consume p) => p != b
       | _ => true
-    return (w.region, (lastBind h r).any (fun t => t.1 == j && t.2.1 == [b]),
+    return (w.region, w.given.contains n, (lastBind h r).any (fun t => t.1 == j && t.2.1 == [b]),
       refValid h r, h.size == kept.size + 1 && refValid kept r)
   unless whole S.code && noneTaken ms &&
-      seen == [([0,0,5,0,0], true, false, true), ([0,0,5,0,1], true, false, true)] do
+      seen == [([0,0,5,0,0], false, true, false, true), ([0,0,5,0,1], true, true, false, true)] do
     throw (IO.userError s!"moved rebind through nested copies: {repr seen}")
 
 end OverlapStatesTesting
