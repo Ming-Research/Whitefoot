@@ -37,7 +37,7 @@ private def modules : Modules.Params where
 private def typing : L3Params := { opNames := [] }
 
 def read (src : Source) : SiteTypes :=
-  if src.structs.isEmpty && src.enums.isEmpty then
+  if src.structs.isEmpty && src.enums.isEmpty && src.linked.isEmpty then
     { inv := Inventory.of [], table := some [], signatures := [] }
   else
     let items := src.decls.map fun d => Tree.node "item" [d]
@@ -104,6 +104,10 @@ def base (d : SiteTypes) : RelSetting :=
     payloadField := I.payloadField
     variants := I.variants
     referent := I.relSetting.referent
+    element := I.element
+    slot := I.slot
+    hasMeasure := I.relSetting.hasMeasure
+    measure := I.relSetting.measure
     isEquality := I.relSetting.isEquality
     rowType := I.relSetting.rowType }
 
@@ -220,15 +224,21 @@ def sharedFree (d : SiteTypes) (t : Ty) : Bool :=
         | _ => true
       known && (tc.state u).isNone && (below tc u).all has
 
-def expr (d : SiteTypes) (prm : RowParams) (src : Source) :=
-  exprTyWith prm src d.base.field fun g => (d.result src g).map Prod.snd
+def expr (d : SiteTypes) (prm : RowParams) (src : Source) (caller : String)
+    (env : List (String × MT)) (e : Tree) : Option MT :=
+  match instanceOf? prm src caller none e with
+  | some (t, _) => do
+    let decl ← src.linked.lookup t.name
+    let [result] := decl.results | none
+    return .owned result
+  | none => exprTyWith prm src d.base.field (fun g => (d.result src g).map Prod.snd) env e
 
 def bindings (d : SiteTypes) (src : Source) (f : SourceFn) (prm : RowParams) : List (String × MT) :=
-  bindingsWith f (d.params src f.name) d.base.field (d.expr prm src)
+  bindingsWith f (d.params src f.name) d.base.field (d.expr prm src f.name)
 
 def exprAt (d : SiteTypes) (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
   let tys := d.bindings src f prm
-  d.expr prm src ((scopeAt f pos).filterMap fun (n, b) => (tys.lookup b).map (n, ·)) e
+  d.expr prm src f.name ((scopeAt f pos).filterMap fun (n, b) => (tys.lookup b).map (n, ·)) e
 
 end SiteTypes
 

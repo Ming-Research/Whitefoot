@@ -1,4 +1,5 @@
 import Whitefoot.SiteTypes
+import Whitefoot.Prelude.Boundary
 import Whitefoot.StateReading
 import Whitefoot.StateJudgments
 import Whitefoot.Certificate
@@ -131,9 +132,24 @@ def siteStateSetting (src : Source) : StateSetting :=
     partSteps := if d.signatures.isEmpty then fun _ => [] else d.cellsOf.partSteps
     partDepth := src.decls.foldl (fun n t => n + t.tokens.length) 0
     rangeCells := some siteRunCells
-    rowPaths := declaredRegions src false
-    rowWrites := fun fn => ((src.fn? fn).map (·.refParams)).getD [] |>.flatMap fun x =>
-      (declaredRegions src true fn x).map (x, ·) }
+    measureFacts := d.cellsOf.chapterSetting.measureFacts
+    measurePath := d.cellsOf.chapterSetting.measurePath
+    rowSlots := d.cellsOf.rowSlots
+    layoutSupport := d.cellsOf.chapterSetting.layoutSupport
+    lookupReads := d.cellsOf.chapterSetting.lookupReads
+    rowStored := d.cellsOf.rowStored
+    rowOp := fun fn => (src.linked.lookup fn).bind (·.operation)
+    rowRefs := fun fn => ((src.linked.lookup fn).map fun decl =>
+      decl.params.zipIdx.filterMap fun ((x, mode, _), i) => if mode == .owned then none else some (x, i)).getD []
+    rowPaths := fun fn x =>
+      match src.linked.lookup fn with
+      | some decl => decl.effects.filterMap fun (_, r, w) => if r == x then some w else none
+      | none => declaredRegions src false fn x
+    rowWrites := fun fn =>
+      match src.linked.lookup fn with
+      | some decl => (decl.effects.filter Prod.fst).map Prod.snd
+      | none => ((src.fn? fn).map (·.refParams)).getD [] |>.flatMap fun x =>
+        (declaredRegions src true fn x).map (x, ·) }
 
 /-- The interval of an integer value of a state [OP-18], from the greatest
 integer its facts leave the value and the least: `StateSetting.theorySup` is the
@@ -224,7 +240,20 @@ def siteStateParams (src : Source) (prm : RowParams := secondCaseParams) : Sourc
     let ctx := siteContext d src f.name
     return { fn := f.name, params := ctx.params.map fun (x, t) => (x, t, t.isRef), contract, ctx }
   declared n :=
-    if n == "std::process::exit_status" then
+    if let some decl := src.linked.lookup n then do
+      let [result] := decl.results | none
+      let resultTy := MT.owned result
+      let params := decl.params.map fun (x, mode, t) =>
+        (x, if mode == .owned then MT.owned t else .ref (RefKind.ofReferent t))
+      let written := params.filterMap fun (x, _) =>
+        if decl.effects.any fun (w, r, _) => w && r == x then some x else none
+      let extra := if decl.operation == some "shared_close" then
+          Prelude.closedInvariants (siteStateSetting src) resultTy else []
+      return { params := decl.contract.params, resultTy,
+               contract := { decl.contract with ensures := decl.contract.ensures ++ extra },
+               ctx := { params, written, consts := decl.consts, results := [(decl.contract.result, resultTy)],
+                        supplied := true, exchange := decl.operation == some "swap" } }
+    else if n == "std::process::exit_status" then
       (secondCaseDeclared src n).map fun d =>
         { params := d.params, contract := d.contract, resultTy := d.resultTy,
           ctx := { params := d.ctx.params, results := d.ctx.results, supplied := true } }

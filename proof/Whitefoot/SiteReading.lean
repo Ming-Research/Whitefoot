@@ -261,7 +261,7 @@ def unplaced (k : AccessKind) : List (FootAccess SitePlace) := [{ use := footUse
 /-- The class of a callee, which selects among the rows of `call`; none for
 a callee that selects no row. -/
 def calleeClass? : Callee → Option CalleeClass
-  | .function _ => some .function
+  | .function _ | .external _ => some .function
   | .operation _ => some .operation
   | .construction _ _ => some .construction
   | .exchange => some .exchange
@@ -393,9 +393,52 @@ def calleeRow (p : SPos) (entry : Bool) (name : String) (args : List (String × 
 reference parameters depend [PRE-1]: none for a reference to a resolved place,
 which selects no entry of a map, and for any other argument a read with
 no place. -/
-def dependencyReads (p : SPos) (entry : Bool) (g : SourceFn) (args : List (String × Tree)) : List (FootAccess SitePlace) :=
-  (args.filter fun (x, a) => g.refParams.contains x && (c.referredPlaces p entry a).any (·.isNone)).map
+def dependencyReads (p : SPos) (entry : Bool) (refs : List String) (args : List (String × Tree)) : List (FootAccess SitePlace) :=
+  (args.filter fun (x, a) => refs.contains x && (c.referredPlaces p entry a).any (·.isNone)).map
     fun _ => { use := .read, place := none }
+
+/-- A supplied row is read under the occurrence's concrete substitution. -/
+def linkedAt? (n : Tree) : Option LinkedDecl := do
+  let t ← instanceAt c.prm c.f.name n
+  let d ← c.src.linked.lookup t.name
+  guard (d.waits == t.waits && d.params.map (fun (x, mode, _) => (x, mode)) == t.params)
+  return d
+
+/-- The descriptor word or part named by a supplied declaration. Retain
+the element type for the shared-handle check on a selected slot. -/
+def selectedRegion (r : RowRegion) (q : ResolvedPlace) : Option ResolvedPlace := do
+  guard (r.path.isEmpty && r.suffix.isEmpty)
+  match r.selection with
+  | .whole => return q
+  | .measure m =>
+    let ty ← q.ty
+    let word ← ((SiteTypes.read c.src).cellsOf.measureCell ty m).bind MeasureCell.part
+    return q.step (.measure word) [] (some (.owned Ty.u64))
+  | .window part =>
+    let some (.owned (.named (.prelude shape) [elem] _ _)) := q.ty | none
+    guard (shape == "Slots" || shape == "Ring" || shape == "Paged")
+    let w ← match part with
+      | "next" => some WinPart.next
+      | "last" => some WinPart.last
+      | "filled" => some WinPart.filled
+      | "free" => some WinPart.free
+      | _ => none
+    return q.step (.part shape w) [] (some (.owned elem))
+  | _ => none
+
+def linkedRow (p : SPos) (entry : Bool) (n : Tree) : List (FootAccess SitePlace) :=
+  match c.linkedAt? n with
+  | none => [unresolvedWrite]
+  | some d =>
+    let args := (d.params.zip (callArgs n.kids)).map fun (param, arg) => (param.1, arg.2)
+    let refs := d.params.filterMap fun (x, mode, _) => if mode == .owned then none else some x
+    let effects := d.effects.flatMap fun (writes, x, r) =>
+      let u : Use := if writes then .write else .read
+      let targets := ((args.lookup x).map (c.referredPlaces p entry)).getD [none]
+      (targets.map fun t => t.bind (c.selectedRegion r)).map fun
+        | some q => c.access p u q
+        | none => { use := u, place := none }
+    effects ++ c.dependencyReads p entry refs args
 
 /-- The write of each binding the statement at a position declares. -/
 def declares (p : SPos) (k : AccessKind) : List (FootAccess SitePlace) :=
@@ -414,10 +457,9 @@ and the variable it is reached through, are read. A `move` out of a part is an
 access of the whole owner [WIN-3], which this file does not resolve. An
 assignment's own access is of its target, and a binding statement's of what it
 declares (`declares`). A call takes the row its callee's class selects and,
-when it calls a function of the source, that function's effect row at its
+when it calls a function, that function's effect row at its
 actuals [EFF-5] and the reads of the key sets its reference arguments depend on
-(`dependencyReads`). A call of a function with no source body gives a write with
-no place, though its declared row names what it writes (#2166). Any other node
+(`dependencyReads`). A missing declaration gives a write with no place. Any other node
 takes its own row's accesses, which have no place (`unplaced`), and its
 children's; a node whose row gives no footprint gives a write with no place. `fuel` bounds the depth.
 
@@ -457,8 +499,9 @@ def treeAccesses (p : SPos) : Nat → Bool → Tree → List (FootAccess SitePla
       let row := match callee with
         | .function name =>
           match c.src.fn? name with
-          | some g => c.calleeRow p entry name (namedArgs g kids) ++ c.dependencyReads p entry g (namedArgs g kids)
+          | some g => c.calleeRow p entry name (namedArgs g kids) ++ c.dependencyReads p entry g.refParams (namedArgs g kids)
           | none => [unresolvedWrite]
+        | .external _ => c.linkedRow p entry n
         | _ => []
       let evaluated := match callee with
         | .function _ => c.evaluatedKids p kids
@@ -919,6 +962,16 @@ def boundaries : List BNode :=
     else
       match resolveCall c.prm c.src n with
       | .function g => boundaryNodesOf c.src g
+      | .external _ =>
+        let d := SiteTypes.read c.src
+        let safe := (c.linkedAt? n).any fun decl =>
+          (decl.params.map (·.2.2) ++ decl.results).all fun t =>
+            d.freeOf .oneWordCell t && t.withArgs.all fun v =>
+              match v with
+              | .named _ _ _ fs => fs.isEmpty && d.freeOf .oneWordCell v
+              | .param _ => false
+              | _ => true
+        if safe then [] else [.type 0]
       | .operation _ | .construction _ _ => []
       | _ => [.type 0]
 

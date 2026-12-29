@@ -1,6 +1,7 @@
 import Whitefoot.LaunchPlacesProof
 import Whitefoot.RootNames
 import Whitefoot.ReferenceLedger
+import Whitefoot.TypeProof.Subscripts
 
 /-!
 # What the places of a derived site stand for at its launch (PAR-1, PAR-2)
@@ -260,9 +261,30 @@ noncomputable def siteReading (c : Started SiteCode) (env : Env) : LaunchReading
   covers _ _ _ _ h := Place.renamed_covers h
 
 theorem siteCells_lawful : LawfulCells siteCells := by
-  refine ⟨fun _ _ _ _ _ _ _ _ _ _ h => h, fun _ _ _ _ => ⟨fun _ h => h, fun _ _ _ _ h => h⟩, fun _ _ => rfl,
+  have injective : LawfulSubscripts siteCells := by
+    intro t _ h c n hn i k hi hk
+    simp only [siteCells, siteSubscript]
+    split
+    · exact slotMapInjective (some h) c n (by omega) hn i k hi hk
+    · exact fun e => e
+  refine ⟨injective, fun t _ h c => ⟨?_, injective t rfl h c c (Nat.le_refl c)⟩, fun _ _ => rfl,
     fun _ _ => rfl, fun _ h => False.elim (Bool.false_ne_true h), fun _ _ => ⟨rfl, rfl⟩, by decide,
     fun _ _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
+  intro i hi
+  simp only [siteCells, siteSubscript]
+  split
+  · exact (slotOf_lt (some h) c i hi).2
+  · exact hi
+
+private theorem direct_of_range {t : String} (h : (siteRangeKind t).isSome = true) :
+    siteCells.subscript t = directSubscript := by
+  have ne : (t == "Ring") = false := by
+    by_cases e : t = "Ring"
+    · subst t
+      exact absurd h (by decide)
+    · simp [e]
+  simp only [siteCells, siteSubscript, ne, Bool.false_eq_true, ↓reduceIte]
+  rfl
 
 /-! ## The conditions -/
 
@@ -466,7 +488,7 @@ private theorem fold_plain (v : Valuation) (st : Store) : ∀ (ss : List (StepR 
         cases h
       | some w =>
         have here : selStep siteCells v st (.one b) (.index t i) = some (.one (b.below (Layout.slotPath (v i)))) := by
-          simp only [selStep, d, Option.bind_some]
+          simp only [selStep, d, Option.bind_some, direct_of_range (t := t) plain.1]
           rfl
         rw [here] at h
         have rest := fold_plain v st ss _ x plain.2 h
@@ -490,12 +512,12 @@ private theorem selStep_kept {v : Valuation} {st st' : Store} {s : StepR String}
     cases s with
     | field i => exact Option.some.inj (one.symm.trans two)
     | index t i =>
-      simp only [selStep, Option.bind_eq_some_iff] at one two
+      simp only [selStep, direct_of_range (t := t) kept, Option.bind_eq_some_iff] at one two
       obtain ⟨⟨n, h, c⟩, _, here⟩ := one
       obtain ⟨⟨n', h', c'⟩, _, there⟩ := two
       exact Option.some.inj (here.symm.trans there)
     | range t lo hi =>
-      simp only [selStep, Option.map_eq_some_iff] at one two
+      simp only [selStep, direct_of_range (t := t) kept, Option.map_eq_some_iff] at one two
       obtain ⟨⟨n, h, c⟩, _, here⟩ := one
       obtain ⟨⟨n', h', c'⟩, _, there⟩ := two
       exact here.symm.trans there

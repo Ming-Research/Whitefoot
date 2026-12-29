@@ -657,6 +657,13 @@ def siteNever {src : Source} (R : SoloReader src) (ask : Option (List Stated)) (
 
 /-! ## Separation -/
 
+/-- A ring reaches a physical slot through its head [WIN-1, TYPE-12]. -/
+def siteSubscript (t : String) : Subscript :=
+  { injective := true, reads := t == "Ring",
+    slot := fun h c => if t == "Ring" then slotOf (some h) (some c) else slotOf none none }
+
+def siteWindow (t : String) : Bool := t == "Ring" || t == "Slots" || t == "Paged"
+
 /-- Arrays and runs select logical slot `i` [TYPE-12]. Their ranges keep
 the source's kind even when the same offsets select them [REF-4]. -/
 def siteCells : TypeCells String where
@@ -664,15 +671,15 @@ def siteCells : TypeCells String where
   dropStatus := fun _ => .unavailable
   fields := fun _ => []
   variants := fun _ => []
-  elem := fun t => (siteRangeKind t).map fun _ => "element"
-  window := fun _ => false
-  subscript := fun _ => directSubscript
+  elem := fun t => if siteWindow t || (siteRangeKind t).isSome then some "element" else none
+  window := siteWindow
+  subscript := siteSubscript
   rangeKind := siteRangeKind
   pageSize := fun _ => 0
   segmentExtent := fun _ _ _ => none
   segmented := fun _ => false
   handle := fun _ => false
-  primitive := fun t => (siteRangeKind t).isNone
+  primitive := fun t => !siteWindow t && (siteRangeKind t).isNone
   scalar := fun _ v => v.isInt 64 false
   releaseAction := fun _ => false
   word := "u64"
