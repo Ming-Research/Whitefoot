@@ -2306,7 +2306,7 @@ def main : IO UInt32 := do
     (recordProblems (← IO.FS.readFile "monitor-totals.txt") records).toArray
   let heapFile := "../tests/programs/heap_run.wf"
   let heapBytes := (← IO.FS.readBinFile heapFile).toList.map (·.toNat)
-  if heapBytes != thirdCaseBytes ++ [32] then
+  if heapBytes != thirdCaseBytes then
     problems := problems.push s!"{heapFile}: bytes differ from thirdCaseBytes"
   match judgeRecord .source heapBytes with
   | .derived tree _ =>
