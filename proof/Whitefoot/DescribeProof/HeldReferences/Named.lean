@@ -97,6 +97,7 @@ theorem selection_there {tc : TypeCells σ.Ty} {s : Store} {b : Place} {ty : σ.
   | formal _ => cases sel
   | saved _ => cases sel
   | element _ _ => cases sel
+  | entries _ _ => cases parent
 
 theorem slice_there {tc : TypeCells σ.Ty} {s : Store} {ty : Option σ.Ty} {mode : RangeMode} {get : String → Option Held}
     {parent lo hi : String} {g : Held} {p : Place} {ks : List Place} (h : runPartOf tc s ty mode get parent lo hi = some g)
@@ -771,7 +772,7 @@ theorem named_formRange (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed 
         cases par with
         | none => rfl
         | some ref => exact absurd ⟨mode, lo, hi, ref, rfl⟩ part
-      | element _ _ => cases selOk
+      | element _ _ | entries _ _ => cases selOk
       | _ => rfl
     have whole : path = [] → S.projectionOf root = none := by
       intro empty

@@ -872,8 +872,8 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
             dsimp only
             unfold selectingActs
             rw [keys] at chosen
-            intro result made cons
-            obtain ⟨_, made, eq⟩ := Option.bind_eq_some_iff.1 made
+            intro result resultEq cons
+            obtain ⟨all, made, eq⟩ := Option.bind_eq_some_iff.1 resultEq
             cases eq
             obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
             obtain ⟨ty, _, made⟩ := Option.bind_eq_some_iff.1 made
@@ -883,10 +883,13 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
             obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
             cases made
             refine Taking.borrowed_selection kids formed chosen ?_
-            rcases consumes_split (consumes_first cons
-              (still_cons (fun _ e => by cases e) (still_one fun _ e => by cases e))) with h | h
-            · exact .inl (first (consumes_first h (forming_still p _ ty _ hm)))
-            · exact .inr (second (consumes_first h (forming_still q _ ty' _ hk)))
+            rcases consumes_split cons with earlier | ⟨_, mem⟩
+            · rcases consumes_split earlier with h | h
+              · exact .inl (first (consumes_first h (forming_still p _ ty _ hm)))
+              · exact .inr (second (consumes_first h (forming_still q _ ty' _ hk)))
+            · rcases List.mem_cons.1 mem with impossible | last
+              · cases impossible
+              · cases List.mem_singleton.1 last
           · next ordinary =>
             rw [keys] at ordinary
             refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
