@@ -97,6 +97,7 @@ import Fixtures.MemberCopies
 import Fixtures.InheritedCopies
 import Fixtures.CellControls
 import Fixtures.StatementCover
+import Fixtures.CellComparison
 import Fixtures.SiteStates
 import Fixtures.DerivedSites
 import Fixtures.NestedSites
