@@ -591,7 +591,8 @@ private theorem selStep_kept {v : Valuation} {st st' : Store} {s : StepR String}
   cases x with
   | one q =>
     cases s with
-    | field _ | payload .. => exact Option.some.inj (one.symm.trans two)
+    | field i => exact Option.some.inj (one.symm.trans two)
+    | payload v i => exact Option.some.inj (one.symm.trans two)
     | index t i =>
       simp only [selStep, Option.bind_eq_some_iff] at one two
       obtain ⟨⟨n, h, c⟩, _, here⟩ := one
@@ -605,7 +606,8 @@ private theorem selStep_kept {v : Valuation} {st st' : Store} {s : StepR String}
     | _ => exact absurd kept (by simp [isKept, isPlain])
   | elems b es =>
     cases s with
-    | field _ | payload .. => simp [selStep] at one
+    | field i => simp [selStep] at one
+    | payload v i => simp [selStep] at one
     | index t i => exact Option.some.inj (one.symm.trans two)
     | range t lo hi => exact Option.some.inj (one.symm.trans two)
     | _ => exact absurd kept (by simp [isKept, isPlain])
