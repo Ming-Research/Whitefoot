@@ -196,11 +196,20 @@ theorem guard_transfer (accepts : R.Accepts prog) (reads : R.Reads prog)
       ((RootTypes.named_fn found).trans ((congrArg SPt.fn eq).trans name))
     subst g
     have pos : pt.pos = e.src.pos := congrArg SPt.pos eq
-    have entry : e.src.phase = 0 := by
+    have stage : e.src.phase = pt.sourcePhase := by
       have ep : (SPt.of pt).phase = e.src.phase := congrArg SPt.phase eq
-      simpa [SPt.of, phase] using ep.symm
+      simpa [SPt.of, phase, memberReturnPhase] using ep.symm
+    have stages : e.src.phase = 0 ∨ e.src.phase = 2 := by
+      unfold SourcePt.sourcePhase at stage
+      split at stage
+      · exact .inr stage
+      · exact .inl (stage.trans phase)
     rw [pos] at hs ⊢
-    exact atomic_edge entry hs is target (SourceGuards.guard_of_accepted accepts.contexts hf hs is) at_
+    rcases stages with zero | two
+    · exact atomic_edge zero hs is target
+        (SourceGuards.guard_of_accepted accepts.contexts hf hs is) at_
+    · rw [atomic_header two hs is] at at_
+      cases at_
   obtain ⟨sig, entry, _⟩ := reads.entry g hg
   have code : GuardCode (SPt.of pt) (binderName x (pt.pos ++ [0])) (partOf R prog g) := by
     unfold partOf settledFn
