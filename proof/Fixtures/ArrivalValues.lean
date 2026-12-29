@@ -255,8 +255,18 @@ example : (∀ m, Reaches ParallelCaseRealizes.code {} (Machine.start ParallelCa
 /-- Every predecessor edge in the ownership run must be the indexed edge. -/
 example {C P T : Type} [Code C P] {R : Realized C P T} {ms : Nat → Machine P}
     {ss : Nat → StepSource} {n : Nat} (path : SelectedPrefix R.code R.env ms ss n)
-    {u v : Machine P} {src : StepSource} (edge : R.run.Goes u src v) :
+    {u v : Machine P} {src : StepSource} (edge : (R.selected ms ss n).Crossed (ms n) u src v) :
     SelectedPrefix.Edge ms ss n u src v :=
-  edge
+  Realized.Selected.crossed path (Nat.le_refl _) edge
+
+example (first : Bool) :
+    ¬ SelectedPrefix.Edge (turn first) (fun i => .strand (order first i)) 3
+      (turn first 2) (.strand (order (!first) 2)) (turn first 3) := by
+  rintro ⟨j, lt, eq, src, _⟩
+  have same := ArrivalValues.index_eq (scheduled first).run (i := 2) (by decide) (Nat.le_of_lt lt) eq.symm
+  subst j
+  cases first <;> cases src
+
+#print axioms Kernel.Realized.Selected.crossed_iff
 
 end Kernel.ArrivalValues
