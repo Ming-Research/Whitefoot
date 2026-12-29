@@ -126,13 +126,15 @@ theorem supplied_write {R : Reader} {src : SourceProgram} {env : Env} {start : E
     (row : execRow st.reach (Code.rowAt (R.code src) g.point g.act) m.store [] = .ok store events ctl)
     (mem : a ∈ RowEvent.accesses events) (write : a.writes = true)
     (kept : KeptRoot strand held g.act a.place.root) (mutable : ∀ x, a.place.root ≠ .constant x) :
-    let arrival := arrivalRead (R.setting src) (R.history src) referentBinding none s₀ f first
-    ∃ p : ComparedPart, p.place.covers a.place = true ∧
-      Nonempty (ComparedWrite (R.setting src) signature first.store
-        (entryFrame (R.setting src) signature arrival).roots p) := by
+    ∀ {out : Store} {args : List (RootEntry (R.setting src).toRelSetting)},
+      comparisonParts (R.setting src) signature first.store (R.enteredWith src signature first s₀ f) =
+        comparisonParts (R.setting src) signature out args →
+      ∃ p : ComparedPart, p.place.covers a.place = true ∧
+        Nonempty (ComparedWrite (R.setting src) signature out args p) := by
+  intro out args same
   have access := (definitions first m s₀ strand y st f g fn signature ty written run.began run.entry run.first
     run.since run.runs run.act run.point run.declared run.meets).2 store events ctl row
   obtain ⟨parts, made, p, hp, writtenAt, covers⟩ := access.1 a mem (kept_passed kept mutable)
-  exact ⟨p, covers, comparison_write made hp (writtenAt write)⟩
+  exact ⟨p, covers, comparison_write (same.symm.trans made) hp (writtenAt write)⟩
 
 end Kernel.DescribeProof.Returns

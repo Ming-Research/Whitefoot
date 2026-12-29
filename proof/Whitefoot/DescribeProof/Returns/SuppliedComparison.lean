@@ -16,6 +16,24 @@ open EntryRows StateProof
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
 
+/-- The entry store and parameter list at which the definition's writes
+are judged. The same list of physical comparisons is available at the
+caller before any choice of a valuation for the return. -/
+structure SuppliedInput (b : BodyReturn R src m prior) (env : Env) (start : EntryStart)
+    (sig : EntrySig (R.setting src)) where
+  next : Machine SourcePt
+  first : Frame SourcePt
+  strand : Strand SourcePt
+  result : (R.setting src).Ty
+  written : List (R.setting src).Ty
+  atCall : (next :: b.made :: b.earlier) <:+ prior
+  same : first.act = b.k.act
+  bound : Bound next b.store first.act b.passed
+  run : SuppliedRuns (R := R) src env start next b.s strand first next b.s strand first
+    b.info.callee sig result written
+  parts : comparisonParts (R.setting src) sig next.store (R.enteredWith src sig next b.s first) =
+    comparisonParts (R.setting src) sig b.a1.store b.params
+
 /-- Read the comparison for the actual signature back at the caller's
 store, with the roots of the parameters bound by this call. -/
 theorem supplied_comparison (h : DescribePremises w permits src env start received)
@@ -23,10 +41,11 @@ theorem supplied_comparison (h : DescribePremises w permits src env start receiv
     (so : DescribedSoFar (R := R) src env start received m prior)
     (b : BodyReturn R src m prior)
     (passes : RowPassesArguments R src env start b.made b.earlier)
+    (selects : SelectsReferences R src env start b.made b.earlier)
     (entries : EveryDescribed EntryComparedApart)
     (inst : SuppliedAt R src b.g.point b.entry) :
     ∃ sig, Signed R src b.entry b.info sig ∧
-      comparedApart (R.setting src) sig b.store b.params = true := by
+      comparedApart (R.setting src) sig b.store b.params = true ∧ Nonempty (SuppliedInput b env start sig) := by
   obtain ⟨declared, owed, gives, well, folds, someValue⟩ :=
     continuation_arguments h covered free so passes b.row b.at_ b.given
   have reach := newest_reached (soFar_before so b.row.before).execution
@@ -40,19 +59,19 @@ theorem supplied_comparison (h : DescribePremises w permits src env start receiv
     ⟨b.row.ready, b.row.running, b.row.row, .inl ⟨b.dests, b.resume, rfl⟩, names, b.at_.state, b.at_.traced,
       owed, declared, b.given, well, folds, someValue⟩
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, outside⟩ := inst
-  rcases names with ⟨fd, mem, eq, _⟩ | ⟨offset, t, there, kind, callee⟩
-  · refine absurd ?_ outside
-    show ((R.source src).fn? b.entry.fn).isSome = true
-    rw [eq, (Formed.entry_point fd).1]
-    exact Option.isSome_iff_exists.2 ⟨fd, Formed.found_fn h.reads mem⟩
-  obtain ⟨sig, _, _, _, _, _, signed⟩ := supplied_signed h.declarations declared there kind callee
-  refine ⟨sig, signed, ?_⟩
   obtain ⟨under, n, later, below, callers, ret, after, frames, waits⟩ := b.ends.returns
   obtain ⟨next, f, sub, ready, point, act, fresh, bound, _⟩ :=
     returned_entry h free covered so b.row ret after frames waits
   have firstSo := soFar_before so (sub.trans ret.before)
   have ex := firstSo.execution
   have apart := entries R w permits src env start received h free next (b.made :: b.earlier) firstSo
+  obtain ⟨_, _, strand, sig, ty, written, _, _, _, signed, _, run⟩ :=
+    supplied_entry h free ex selects apart bound (show
+      EntryRows.PassedTo R src b.made b.earlier b.s b.g b.strand b.store b.events b.control f.point
+        b.passed b.st b.before b.info b.inputs b.a1 b.args from by rw [point]; exact passed)
+      (by rw [point]; exact gives) ready fresh (by rw [point]; exact outside)
+  rw [point] at signed
+  refine ⟨sig, signed, ?_⟩
   obtain ⟨arrives, first⟩ := fresh_arrival h free ex ready fresh
   obtain ⟨v, hv, cov⟩ := someValue
   have args := return_args f.act bound.distinct (passed.arguments hv cov)
@@ -66,14 +85,21 @@ theorem supplied_comparison (h : DescribePremises w permits src env start receiv
   have transfer := comparison_at_call sig gives hv cov args fun x ty k hk =>
     (same x ty k hk).trans (ConstantsKept.execRow_consts b.strand.reach
       (Code.rowAt (R.code src) b.g.point b.g.act) b.row.row x).symm
-  unfold BodyReturn.params
-  rw [← act, ← transfer]
-  unfold comparedApart at checked ⊢
-  rw [comparison_same (s := b.a1.store) (t := next.store) (params := parameters f.act b.info b.passed) sig kept]
-  · exact checked
-  · intro x ty k hk
-    obtain ⟨_, there, _⟩ := constant_there (env := env) (received := received) h.reads hk
-    exact (same x ty k hk).trans ((there b.made reach).trans (there next (newest_reached ex)).symm)
+  have parts := comparison_same (s := b.a1.store) (t := next.store)
+    (params := parameters f.act b.info b.passed) sig kept (by
+      intro x ty k hk
+      obtain ⟨_, there, _⟩ := constant_there (env := env) (received := received) h.reads hk
+      exact (same x ty k hk).trans ((there b.made reach).trans (there next (newest_reached ex)).symm))
+  constructor
+  · unfold BodyReturn.params
+    rw [← act, ← transfer]
+    unfold comparedApart at checked ⊢
+    rw [parts]
+    exact checked
+  · refine ⟨⟨next, f, strand, ty, written, sub.trans ret.before, act, bound, run, ?_⟩⟩
+    unfold Reader.enteredWith BodyReturn.params
+    rw [← entry_reading ex arrives first, entry_roots signed.entered args arrived, comparison_rebind,
+      ← act, parts]
 
 /-- Transport a supplied entry comparison through the declaration.
 Only the close case can add guarantees. It has no reference operands. -/
@@ -127,12 +153,13 @@ theorem supplied_apart (h : DescribePremises w permits src env start received)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (b : BodyReturn R src m prior)
     (passes : RowPassesArguments R src env start b.made b.earlier)
+    (selects : SelectsReferences R src env start b.made b.earlier)
     (entries : EveryDescribed EntryComparedApart)
     (contexts : SuppliedContexts R src) (modes : CloseModes R src)
     (inst : SuppliedAt R src b.g.point b.entry) :
     (∃ sig, R.SignatureOf src b.entry b.info.callee sig) ∧
       comparedApart (R.setting src) b.info.sig b.store b.params = true := by
-  obtain ⟨sig, signed, compared⟩ := supplied_comparison h covered free so b passes entries inst
+  obtain ⟨sig, signed, compared, _⟩ := supplied_comparison h covered free so b passes selects entries inst
   refine ⟨⟨sig, signed.signature⟩, ?_⟩
   obtain ⟨offset, t, other, ty, written, d, target, kind, _, decl, found, agrees, _, outside⟩ := inst
   rcases signed.signature with ⟨fd, mem, eq, _⟩ | ⟨ty', written', _, marked, actual⟩
