@@ -45,21 +45,32 @@ theorem installedCapture {start : EntryStart} {received : start.Formed}
     ∃ root i ts n r bound first state,
       ReadAt (R.started src start received) env ms j st g x v n r ∧
       Copies (R.started src start received) env ms root x v ts i bound n r ∧
-      Formation w src (R.started src start received) env ms bound root v ts i first state ∧
       Selected root ts v.support i (ms (j+1)).trace ∧
-      ∃ now sel reads, ∃ b : RefCapture R.BodyTy, b.name = first.name ∧ b.targets = first.targets ∧
-        b.formed = some (now,sel,reads) ∧ v = sel.capture b.selectors ∧
-        (ms (j+1)).store.root? (.binding (y,0) x) = some (sel.capture b.selectors) ∧
-        ∃ d, Selected (.binding (y,0) x) ts v.support d (ms (j+1)).trace := by
+      (ms (j+1)).store.root? (.binding (y,0) x) = some v ∧
+      (∃ d, Selected (.binding (y,0) x) ts v.support d (ms (j+1)).trace) ∧
+      ((Formation w src (R.started src start received) env ms bound root v ts i first state ∧
+        ∃ now sel reads, ∃ b : RefCapture R.BodyTy, b.name = first.name ∧ b.targets = first.targets ∧
+          b.formed = some (now,sel,reads) ∧ v = sel.capture b.selectors ∧
+          (ms (j+1)).store.root? (.binding (y,0) x) = some (sel.capture b.selectors)) ∨
+       (Parameter w src (R.started src start received) env ms bound root v ts i first state ∧
+        ∃ step entry act args t s o prior rest, step ≤ bound ∧
+          ParameterSite (R.started src start received) env ms step entry act args t s o ∧
+          args = prior ++ (first.name,v)::rest ∧ root = .binding act first.name ∧
+          (ms step).store.root? root = some v ∧ lastBind (ms step).trace root = some (i,ts,v.support) ∧
+          AtArgument (ms step) t s o act prior first.name v rest ts)) := by
   obtain ⟨root,i,ts,targets,path,old,installed,fresh⟩ := values.reference x v prior rest saved last c a place use
-  obtain ⟨n,r,bound,first,state,read,chain,form⟩ := path
-  refine ⟨root,i,ts,n,r,bound,first,state,read,chain,form,old,?_⟩
-  obtain ⟨n₀,st₀,fr,ctx,input,evs,_,_,store,rows,ctl,_,_,_,record,e,_,_,_,records⟩ := form
-  obtain ⟨matched,left,ev,right,d,b,_,_,_,_,_,slot,name,locs,eq⟩ := records
-  rw [eq, ← name] at record
-  have hit := matchAt matched record slot
-  obtain ⟨now,sel,reads,atSlot,value,_⟩ := capturedValue targets hit
-  exact ⟨now,sel,reads,b,name,locs,atSlot,value,installed.trans (congrArg some value),fresh⟩
+  obtain ⟨n,r,bound,first,state,read,chain,source⟩ := path
+  refine ⟨root,i,ts,n,r,bound,first,state,read,chain,old,installed,fresh,?_⟩
+  rcases source with form | param
+  · left
+    refine ⟨form,?_⟩
+    obtain ⟨n₀,st₀,fr,ctx,input,evs,_,_,store,rows,ctl,_,_,_,record,e,_,_,_,records⟩ := form
+    obtain ⟨matched,left,ev,right,d,b,_,_,_,_,_,slot,name,locs,eq⟩ := records
+    rw [eq, ← name] at record
+    have hit := matchAt matched record slot
+    obtain ⟨now,sel,reads,atSlot,value,_⟩ := capturedValue targets hit
+    exact ⟨now,sel,reads,b,name,locs,atSlot,value,installed.trans (congrArg some value)⟩
+  · exact .inr ⟨param,param.received⟩
 
 /-- A matching operation is consumed by the same edit list as the
 physical event. The result retains the selected location, its bound

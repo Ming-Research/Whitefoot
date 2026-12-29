@@ -98,7 +98,7 @@ def Provenance (w : Witness R) (src : SourceProgram) (code : Started SiteCode)
     (g : Frame SourcePt) (x : String) (v : Held) (root : Root) (i : Nat) (ts : List Place) : Prop :=
   ∃ n r bound first state, ReadAt code env ms j st g x v n r ∧
     Copies code env ms root x v ts i bound n r ∧
-    Formation w src code env ms bound root v ts i first state
+    BindingSource w src code env ms bound root v ts i first state
 
 structure Origin (w : Witness R) (src : SourceProgram) (code : Started SiteCode)
     (env : Env) (ms : Nat → Machine SourcePt) (j : Nat) (st : Strand SourcePt)

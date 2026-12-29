@@ -1675,6 +1675,7 @@ import Whitefoot.SafetyProof.MemberEntry
 import Whitefoot.SafetyProof.LaunchBindings
 import Whitefoot.SafetyProof.LaunchPositions
 import Whitefoot.SafetyProof.LaunchActions
+import Whitefoot.SafetyProof.LaunchParameters
 import Whitefoot.SafetyProof.LaunchSelection
 import Whitefoot.SafetyProof.LaunchRecord
 import Whitefoot.SafetyProof.LaunchTrace

@@ -23,19 +23,26 @@ private theorem unrelated (t : History) (s o : StrandId) (act : ActId)
         append_cons, tail, last_push]
       simp [ne]
 
-theorem finalBinding (t : History) (s o : StrandId) (act : ActId)
+theorem finalBindingAt (t : History) (s o : StrandId) (act : ActId)
     (prior : List (String × Held)) (x : String) (v : Held) (rest : List (String × Held))
     (ts : List Place) (targets : v.targets = some ts) (last : x ∉ rest.map Prod.fst) :
-    ∃ i, lastBind (appendEvents t s o (bindEvents act (prior ++ (x,v)::rest)))
-      (.binding act x) = some (i, ts, v.support) := by
+    lastBind (appendEvents t s o (bindEvents act (prior ++ (x,v)::rest)))
+      (.binding act x) = some ((appendEvents t s o (bindEvents act prior)).size, ts, v.support) := by
   have splitArgs : bindEvents act (prior ++ (x,v)::rest) =
       bindEvents act prior ++ .refBind (.binding act x) ts v.support :: bindEvents act rest := by
     simp [bindEvents, targets]
   rw [splitArgs, append_more, append_cons, unrelated, last_push]
-  · exact ⟨(appendEvents t s o (bindEvents act prior)).size, by simp⟩
+  · simp
   · intro y mem eq
     cases eq
     exact last mem
+
+theorem finalBinding (t : History) (s o : StrandId) (act : ActId)
+    (prior : List (String × Held)) (x : String) (v : Held) (rest : List (String × Held))
+    (ts : List Place) (targets : v.targets = some ts) (last : x ∉ rest.map Prod.fst) :
+    ∃ i, lastBind (appendEvents t s o (bindEvents act (prior ++ (x,v)::rest)))
+      (.binding act x) = some (i, ts, v.support) :=
+  ⟨_, finalBindingAt t s o act prior x v rest ts targets last⟩
 
 variable {P : Type}
 
@@ -94,6 +101,7 @@ theorem batchLast (m : Machine P) (s o : StrandId) (site : Nat) (cs : List Cell)
       rw [StrandOrigins.startNext_counts, Nat.add_assoc, Nat.add_comm 1 i] at h
       exact h
 
+#print axioms finalBindingAt
 #print axioms finalBinding
 #print axioms batchUnrelated
 #print axioms batchLast

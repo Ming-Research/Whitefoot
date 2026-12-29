@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.LaunchParameters
 import Whitefoot.SafetyProof.LaunchActions
 import Whitefoot.OwnProofs.Joins
 
@@ -131,7 +132,7 @@ inductive Trail (w : Witness R) (src : SourceProgram) (code : Started SiteCode)
     (env : Env) (ms : Nat → Machine SourcePt) (j : Nat) (root : Root) (ts : List Place)
     (v : Held) (i bound : Nat) : Holder R.BodyTy → History → AState R.BodyTy → Prop where
   | start {h : Holder R.BodyTy} {t : History} {e : Event} {a : AState R.BodyTy}
-      (source : Formation w src code env ms bound root v ts i h a)
+      (source : BindingSource w src code env ms bound root v ts i h a)
       (atIndex : i = t.size) (bind : e.kind = .refBind root ts v.support) :
       Trail w src code env ms j root ts v i bound h (t.push e) a
   | step {h : Holder R.BodyTy} {t : History} {e : Event} {a b : AState R.BodyTy}
@@ -150,7 +151,7 @@ theorem Trail.selection {h : Holder R.BodyTy} {root : Root} {ts : List Place} {v
     (path : Trail w src code env ms j root ts v i bound h t a)
     (ok : h.invalid = none) (mem : h ∈ a.holders) :
     Selected root ts v.support i t ∧
-      ∃ first state, Formation w src code env ms bound root v ts i first state := by
+      ∃ first state, BindingSource w src code env ms bound root v ts i first state := by
   induction path with
   | start source atIndex bind =>
     refine ⟨?_, _, _, source⟩
