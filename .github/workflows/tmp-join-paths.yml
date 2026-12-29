@@ -20,4 +20,7 @@ jobs:
           sed "/  invariant low/i\\  let after = x;" proof/Fixtures/JoinPaths/equal.wf > "$RUNNER_TEMP/delayed.wf"
           for f in proof/Fixtures/JoinPaths/*.wf "$RUNNER_TEMP/one-arm.wf" "$RUNNER_TEMP/delayed.wf"; do
             echo "=== $f"
+            status=0
+            "$c" --check "$f" || status=$?
+            echo "exit $status"
           done
