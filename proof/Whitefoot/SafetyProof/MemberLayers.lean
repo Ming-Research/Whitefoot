@@ -117,3 +117,29 @@ theorem iterationEntry {e : SPt} {acts : List (Act (siteStateSetting src))} {h :
 #print axioms iterationEntry
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+/-- A point selected after the last enterAlone uses the products of
+that very code. Aliases and joins participate in the lookup too. -/
+theorem scaledHistory {src : Source} {code : SrcCode (siteStateSetting src)}
+    {st : State (siteStateSetting src)} {place : PlaceKind} {n : Nat}
+    {goal : Stated} {steps : List ProofUse}
+    (scaled : steps.any (fun | .scaled .. => true | _ => false) = true)
+    (derived : siteDerivationFor src code st (.holds place n goal (some steps)) = true) :
+    (∃ made, (productHistory st, made) ∈ (siteProducts src code).get) ∧
+    ∀ made, (productHistory st, made) ∈ (siteProducts src code).get →
+      derivesWith src made st (.holds place n goal (some steps)) = true := by
+  simp only [siteDerivationFor, scaled, ite_true, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at derived
+  obtain ⟨nonempty,all⟩ := derived
+  constructor
+  · obtain ⟨⟨key,made⟩,mem⟩ := List.exists_mem_of_ne_nil _ nonempty
+    obtain ⟨listed,same⟩ := List.mem_filter.mp mem
+    have eq : key = productHistory st := beq_iff_eq.mp same
+    exact ⟨made, eq ▸ listed⟩
+  · intro made listed
+    exact List.all_eq_true.mp all (productHistory st,made) (List.mem_filter.mpr ⟨listed,beq_self_eq_true _⟩)
+
+#print axioms scaledHistory
+
+end Kernel.MemberEntry
