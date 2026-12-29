@@ -1,6 +1,6 @@
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallTesting
-import Whitefoot.OwnProofs.SuppliedWaiting
+import Whitefoot.OwnProofs.SuppliedResults
 import Whitefoot.TypeProof.Storage
 
 /-!
@@ -80,7 +80,7 @@ private def proveWait (tc : TypeCells Ty) (s t : Store) (act upper : ActId) (des
 private def callerChecks (p : Prog) (ref : Option String) (m : Machine SourcePt) (out : Store)
     (f g : Frame SourcePt) : Bool := Id.run do
   let pos := if ref.isSome then [2] else [1]
-  let name := hiddenName "result0" pos
+  let name := hiddenName "result" pos
   let dest := Place.binding g.act name
   let some app := p.spec? "place_back#1" | return false
   let tc := p.input.cells
@@ -95,7 +95,12 @@ private def callerChecks (p : Prog) (ref : Option String) (m : Machine SourcePt)
       | Root.binding act x => if act == g.act then (b.decl? x).map Prod.fst else none
       | _ => none
     let wrong := out.setRoot (.binding f.act (entryName "window")) none
-    return g.point.pos == pos && g.point.phase == discardPhase && f.dests == [dest] &&
+    let agrees := fun store => frameAgrees tc (fun _ => 0) store m.trace rt b g.act [dest] [] a
+    dbg_trace "window checks {repr [g.point.pos == pos, g.point.phase == 15, f.dests == [dest], agrees m.store, agrees out, pendingPosition tc m.store rt .unit dest, (proveWait tc m.store out g.act f.act f.dests b ba a eq).isSome]} {repr app.fn.boundary.row}"
+    return g.point.pos == pos && g.point.phase == 15 && f.dests == [dest] &&
+      app.fn.boundary.row == [⟨.writes, "window", [.measure "len"], false⟩,
+        ⟨.writes, "window", [.part .next], false⟩] &&
+      agrees m.store && agrees out &&
       pendingPosition tc m.store rt .unit dest && pendingPosition tc out rt .unit dest &&
       !pendingPosition tc out rt .unit (Place.binding g.act (binderName "w" [0])) &&
       (proveWait tc m.store out g.act f.act f.dests b ba a eq).isSome &&
@@ -107,8 +112,19 @@ private def callerChecks (p : Prog) (ref : Option String) (m : Machine SourcePt)
         changed.get? (Place.binding f.act "window") == out.get? (Place.binding f.act "window")
   | _ => return false
 
+private def returnedStore (p : Prog) (m : Machine SourcePt) (st : Strand SourcePt)
+    (f g : Frame SourcePt) (d : Place) :
+    Option { n : Machine SourcePt // n.store.get? (st.reached d) = some (.owned .unit) } :=
+  if to : f.dests = [d] then
+    match step : applyControl p.env m st f [g] (.ret [.unit]) [] [] with
+    | .next n _ => some ⟨n, (Kernel.SuppliedWaiting.returned to step).1⟩
+    | _ => none
+  else none
+
 private def windowEdit (p : Prog) (holder : Option String) : Bool :=
-  p.linked.any fun l => (p.run l).any fun m => m.strands.any fun st =>
+  p.linked.any fun l =>
+  let ms := p.run l
+  (ms.zip (ms.drop 1)).any fun (m, n) => m.strands.any fun st =>
     match st.frames with
     | [f, g] =>
       let q := Place.binding g.act (binderName "w" [0])
@@ -123,7 +139,10 @@ private def windowEdit (p : Prog) (holder : Option String) : Bool :=
           m.store.get? len == some (.owned (.int 64 false 0)) &&
           out.get? len == some (.owned (.int 64 false 1)) && out.get? slot == some (.owned (codeV 7)) &&
           kept (Place.binding f.act "window") && kept (Place.binding f.act (entryName "window")) &&
-          (holder.all fun x => kept (Place.binding g.act x)) && callerChecks p holder m out f g
+          (holder.all fun x => kept (Place.binding g.act x)) && callerChecks p holder m out f g &&
+          f.dests.any fun d =>
+            (returnedStore p (m.afterRow st.id out es) st f g d).any fun y =>
+              y.val.store.roots == n.store.roots && n.store.get? d == some (.owned .unit)
         | _ => false
     | _ => false
 
