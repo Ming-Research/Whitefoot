@@ -105,16 +105,16 @@ theorem FrameValues.carried {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool}
 /-- Choose once from the surviving formation histories of the completed
 row. The next row's ordinary reads and every rebound path's positions
 must agree with the very assignment used for both edge judgments. -/
-theorem selected_row_values {C P : Type} [Code C P] (d : RowWhole C P Ty)
+theorem selected_row_values {C P : Type} [Code C P] (d : RowDone C P Ty)
     {j : Nat} {dest : AState Ty} {reads : List (Nat × Nat)}
-    {tracks : Holder Ty → Loc Ty → Prop}
+    {entry : Holder Ty → Loc Ty → Prop} {G : TargetMap}
     (edge : j ∈ d.node.succ ∨ d.node.back = some j)
     (landed : d.R.stateAt d.fn j = some dest)
     (shape : CaptureFresh.sourceShape d.b = true)
     (fresh : ∀ n v, (n, v) ∈ reads → CaptureFresh.freshAt d.b j n = true)
     (same : ∀ n v w, (n, v) ∈ reads → (n, w) ∈ reads → v = w)
-    (selected : ∀ h ∈ d.output.holders, h.invalid = none →
-      ∃ w, RowSelected d.toRowRun h d.store d.events w ∧ tracks h w.loc) :
+    (choices : RowBinding.Choices entry d.R.tc (d.R.val d.m d.f) d.m.store
+      (d.R.rootTy d.st.frames d.m.store) d.f.act G d.input) :
     let old := d.R.val d.m d.f
     let rt := d.R.rootTy d.st.frames d.store
     let rb := reboundAt d.b j
@@ -124,31 +124,32 @@ theorem selected_row_values {C P : Type} [Code C P] (d : RowWhole C P Ty)
       (∀ n v, (n, v) ∈ reads → next (.at n) = v) ∧
       ∀ x ∈ dest.holders, x.invalid = none → x.name ∈ rb →
         ∃ h ∈ d.output.holders, h.name = x.name ∧
-          ∃ w, RowSelected d.toRowRun h d.store d.events w ∧ tracks h w.loc ∧
+          ∃ w, Tracked d G d.store d.events (history d entry d.node.evs.reverse) h w ∧
             Joins.HeaderAgree next old j x.name w.loc.known.root [] w.loc.known.steps ∧
             ∃ u ∈ x.targets, u.known.root = w.loc.known.root ∧
               u.known.steps <+: (w.loc.known.atHeader j x.name).steps ∧
               locHolds d.R.tc next d.store d.f.act u w.targets w.held.base = true ∧
               u.knownTyped d.R.tc next d.store rt d.f.act = true := by
   classical
+  have selected := row_selections d choices
   let chosen := fun (h : Holder Ty) =>
     if ok : h ∈ d.output.holders ∧ h.invalid = none then
       some (selected h ok.1 ok.2).choose
     else none
   have pick (h : Holder Ty) (mem : h ∈ d.output.holders) (valid : h.invalid = none) :
-      ∃ w, chosen h = some w ∧ RowSelected d.toRowRun h d.store d.events w ∧ tracks h w.loc := by
+      ∃ w, chosen h = some w ∧ Tracked d G d.store d.events (history d entry d.node.evs.reverse) h w := by
     refine ⟨_, ?_, (selected h mem valid).choose_spec⟩
     exact dite_eq_left (And.intro mem valid)
   have compatible := CaptureFresh.compatible_of_reads fresh same
-  obtain ⟨holders, retained⟩ := completed_transfer d edge landed
+  obtain ⟨holders, retained⟩ := completed_transfer d.toRowWhole edge landed
   let picked := edgePick d.output chosen
   let next := CaptureFresh.renew j picked reads (d.R.val d.m d.f)
   have frame : FrameValues d.R.tc (d.R.pr d.fn) d.b j dest d.store
       (d.R.rootTy d.st.frames d.store) d.f.act (d.R.val d.m d.f) next := by
     refine .renewed (chosen := chosen) shape compatible holders retained ?_ rfl
     intro h mem valid
-    obtain ⟨w, hit, sel, _⟩ := pick h mem valid
-    exact ⟨w, hit, sel.root, sel.places, sel.member, sel.selection, sel.2⟩
+    obtain ⟨w, hit, tr⟩ := pick h mem valid
+    exact ⟨w, hit, tr.witness.1⟩
   obtain ⟨carried, layouts⟩ := frame.carried (Realized.ins_of_stateAt d.body landed)
   refine ⟨next, frame, carried, layouts, fun _ _ mem => CaptureFresh.formed compatible picked _ mem, ?_⟩
   intro x mem valid rebound
@@ -156,7 +157,8 @@ theorem selected_row_values {C P : Type} [Code C P] (d : RowWhole C P Ty)
   obtain ⟨h, hm, rfl⟩ := List.mem_map.mp belongs
   rw [Holder.atHeader_name] at name
   rw [Holder.atHeader_invalid] at before
-  obtain ⟨w, hit, sel, history⟩ := pick h hm before
+  obtain ⟨w, hit, tr⟩ := pick h hm before
+  have sel := tr.1
   have lookup : picked x.name = some w.loc := by
     unfold picked edgePick
     rw [← name, holders.lookup hm]
@@ -169,7 +171,7 @@ theorem selected_row_values {C P : Type} [Code C P] (d : RowWhole C P Ty)
     CaptureTransport.together (v := next) (picked := picked) (fun _ _ _ _ => rfl)
       lookup stored sel.places
       (holders.paths h hm w.loc sel.member).known sel.selection sel.2.2 converted keep
-  exact ⟨h, hm, name, w, sel, history, eqs, u, member, root, steps, holds, typed⟩
+  exact ⟨h, hm, name, w, tr, eqs, u, member, root, steps, holds, typed⟩
 
 /-- Entry choices for the existing activation that runs or newly waits at
 the destination of this edge. The destination's row has no role here. -/

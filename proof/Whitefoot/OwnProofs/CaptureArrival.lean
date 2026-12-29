@@ -549,7 +549,7 @@ theorem selected_entry (d : RowDone C P Ty) {G : TargetMap} {tracks : Holder Ty 
           (d.R.rootTy d.st.frames d.m.store) (G id) tail = true := typed.suffix
       refine Bool.and_eq_true_iff.mpr ⟨?_, suffix⟩
       simp only [Loc.readsBelow, mapped, wf, walk, selected.places, Option.any_some, Bool.true_and]
-      rw [places, ← base, ← held] at captured
+      rw [places, held, base]
       exact captured
   refine RowSelected.intro selected.root selected.places member ?_ selected.existsAt selected.valid
     selected.typed selected.fits selected.2.1 typed.known
