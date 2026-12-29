@@ -92,6 +92,7 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
     contexts := { h.contexts with }
     rows := { h.rows with }
     callees := { h.callees with }
+    placed := { h.placed with }
     declarations := by
       intro caller offset t target
       cases (only.targets caller offset).symm.trans target
@@ -100,7 +101,13 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
     tableRows := by
       intro _ _ _ f _ _ _ _ _ _ _ _ run
       cases (only.points f.point).symm.trans run.first
+    keeps := by
+      intro _ _ _ f _ _ _ _ run
+      cases (only.points f.point).symm.trans run.first
     closes := by
+      intro _ _ _ f _ _ _ _ _ _ _ _ _ run
+      cases (only.points f.point).symm.trans run.first
+    closeTypes := by
       intro _ _ _ f _ _ _ _ _ _ _ _ _ run
       cases (only.points f.point).symm.trans run.first }
 
