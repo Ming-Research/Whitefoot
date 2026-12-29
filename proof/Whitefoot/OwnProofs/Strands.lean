@@ -1425,7 +1425,7 @@ theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
             · intro g hg
               rcases List.mem_cons.mp hg with rfl | hg
               · obtain ⟨pair, point⟩ := Option.isSome_iff_exists.mp hen
-                show (nodeOf.functionAt entry).isSome = true
+                show (R.nodeOf.functionAt entry).isSome = true
                 simp [NodeMap.functionAt, point]
               · exact a1 g hg
             · intro g hg i hi
@@ -1708,8 +1708,10 @@ theorem step_shape {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
 
 /-- A shift keeps the shape of the strands: its frame stays at its node. -/
 theorem shift_shape {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : SeqRun C P Ty} {m m' : Machine P}
-    {s : StrandId} (hsh : StrandsShape R.tc R.prog R.nodeOf m) (sh : R.Shift m s m') :
+    {s : StrandId} (idle : R.Idles) (hsh : StrandsShape R.tc R.prog R.nodeOf m) (sh : R.Shift m s m') :
     StrandsShape R.tc R.prog R.nodeOf m' := by
+  obtain ⟨_, _, _, point, _⟩ := idle.node _ sh.waits
+  have same := fst_eq (sh.node.trans point) point
   have mem : sh.st ∈ m.strands := List.mem_of_find?_eq_some sh.found
   have id : sh.st.id = s := StepWalk.found_id sh.found
   have shape := hsh.2.2 _ mem
@@ -1720,11 +1722,11 @@ theorem shift_shape {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : Se
   refine ShapeL.step hsh (by rw [id]; exact sh.found) mem rfl rfl rfl rfl rfl sh.going sh.going rfl ?_ ?_
     (.inl sh.mode) ?_
   · rw [sh.frames]
-    exact lastFn_head (congrArg (Option.map Prod.fst) sh.node)
+    exact lastFn_head same
   · intro g hg
     rcases List.mem_cons.mp hg with rfl | hg
-    · show (R.nodeOf sh.pt).isSome = true
-      rw [sh.node]
+    · show (R.nodeOf.functionAt sh.pt).isSome = true
+      rw [same]
       exact shape.frames _ top
     · exact shape.frames g (low g hg)
   · intro g hg i hi
@@ -1748,7 +1750,7 @@ theorem reached_strands {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R 
   refine hr.invariant_past (on := on) _ (start_shape hreal) ?_ past
   intro m₁ m₂ src hrm here _ hsh hstep
   cases hrm.steps hstep with
-  | shift sh => exact shift_shape hsh sh
+  | shift sh => exact shift_shape hrm.idles hsh sh
   | honest hstep => ?_
   cases src with
   | strand s =>
