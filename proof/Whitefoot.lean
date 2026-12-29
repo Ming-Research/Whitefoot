@@ -1819,6 +1819,7 @@ import Whitefoot.DescribeProof.HostOutcome
 import Whitefoot.DescribeProof.ListCallTypes
 import Whitefoot.DescribeProof.ListCallsFill
 import Whitefoot.DescribeProof.HostPassed
+import Whitefoot.DescribeProof.HostInputs
 import Whitefoot.StateProof.StoresAlike
 import Whitefoot.StateProof.ViewTargets
 import Whitefoot.DescribeProof.EntryArguments
