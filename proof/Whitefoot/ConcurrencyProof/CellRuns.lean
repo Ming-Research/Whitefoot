@@ -328,8 +328,8 @@ theorem row_runs [Code C P] (c : C) (env : Env) (m : Machine P) (st : Strand P) 
 /-- Where a machine that differs from the base at some bindings takes a step, the
 base does, unless it is stuck: nothing else it may wait for is of its store but a
 guard. -/
-theorem base_steps [Code C P] {c : C} {env : Env} {V : Root → Bool} {ks ls : List (Root × Held)} {m k k' : Machine P}
-    {s : StrandId} {es : List Effect} (h : Vary mask V ks ls m k) (raw : stepStrand c env k s = .next k' es)
+theorem base_steps [Code C P] {c : C} {env : Env} {m k k' : Machine P}
+    {s : StrandId} {es : List Effect} (h : k = { m with store := k.store }) (raw : stepStrand c env k s = .next k' es)
     (fine : ∀ why, stepStrand c env m s ≠ .stop (.stuck why))
     (open_ : ∀ st o hd seen next, m.strand? s = some st → st.mode ≠ .atomic o hd seen next) :
     ∃ m' es', stepStrand c env m s = .next m' es' := by
@@ -339,13 +339,10 @@ theorem base_steps [Code C P] {c : C} {env : Env} {V : Root → Bool} {ks ls : L
     · exact absurd no (fine why)
   apply done
   obtain ⟨running, ⟨st, found, active⟩, room⟩ := stepStrand_next_shape raw
-  have foundM : m.strand? s = some st := (h.strand s).symm.trans found
-  have runningM : m.ended = none := by
-    obtain ⟨_, rfl, _⟩ := h.out
-    exact running
-  have roomM : m.exhausted env = false := by
-    obtain ⟨_, rfl, _⟩ := h.out
-    exact room
+  have lookup (y : StrandId) : k.strand? y = m.strand? y := congrArg (fun x => x.strand? y) h
+  have foundM : m.strand? s = some st := (lookup s).symm.trans found
+  have runningM : m.ended = none := by rw [h] at running; exact running
+  have roomM : m.exhausted env = false := by rw [h] at room; exact room
   cases owed : st.pending with
   | cons p rest =>
     rw [stepStrand_pending runningM foundM active roomM owed]
@@ -358,7 +355,7 @@ theorem base_steps [Code C P] {c : C} {env : Env} {V : Root → Bool} {ks ls : L
     case joining ids cells next =>
       have waits : waitingAtJoin k ids = waitingAtJoin m ids := by
         unfold waitingAtJoin
-        simp only [h.strand]
+        simp only [lookup]
       rw [waits] at raw
       cases w : waitingAtJoin m ids with
       | some i =>
@@ -388,102 +385,84 @@ theorem alone_next [Code C P] {c : C} {env : Env} {s : StrandId} {inside : Machi
 
 section Runs
 
-variable [Code C P] {c : C} {env open_ : Env} {cells : CellMap} {start : ι → Root → Option Held} {s : StrandId}
+variable [Code C P] {c : C} {env : Env} {cells : CellMap} {start : ι → Root → Option Held} {s : StrandId}
   {inside : Machine P → Prop} {base : ι}
 
 /-- Machines related by `T` run together. Where one of them runs from `n j` to `u`,
-the base runs with every order open, and each other as that one does, and they are
+the base and every other machine run under that same input order, and they are
 related at the end. `alike` says that `T` relates machines that differ in their
 stores, `next` that a step of the base from a machine its run reaches is one step
 of them all, `commits` that the effects a step commits keep `T`, and `free` that
 no step of the base's own run is stuck or waits at a guard. -/
 theorem follow {T : Machine P → (ι → Machine P) → Prop} {a : Machine P}
-    (turns : ∀ (x : Machine P) es, stepInTurn open_ x s es = true)
-    (same : ∀ x : Machine P, x.exhausted env = false → stepStrand c env x s = stepStrand c open_ x s)
     (strands : ∀ x y : Machine P, y.strands = x.strands → inside x → inside y)
-    (free : ∀ x, StepsAlone c open_ s (fun _ => True) a x →
-      (∀ why, stepStrand c open_ x s ≠ .stop (.stuck why)) ∧
+    (free : ∀ x, StepsAlone c env s inside a x → inside x →
+      (∀ why, stepStrand c env x s ≠ .stop (.stuck why)) ∧
       ∀ st o hd seen next, x.strand? s = some st → st.mode ≠ .atomic o hd seen next)
-    (alike : ∀ x k, T x k → ∀ i, ∃ V ks ls, Vary mask V ks ls x (k i))
+    (alike : ∀ x k, T x k → ∀ i, k i = { x with store := (k i).store })
     (commits : ∀ x k es, T x k → T (commit x es) fun i => Kernel.commit (k i) es)
-    (next : ∀ x x' k es, StepsAlone c open_ s (fun _ => True) a x → T x k → k base = x →
-      stepStrand c open_ x s = .next x' es →
-        ∃ k' : ι → Machine P, (∀ i, stepStrand c open_ (k i) s = .next (k' i) es) ∧ T x' k')
-    {m : Machine P} (reached : StepsAlone c open_ s (fun _ => True) a m) {n : ι → Machine P}
+    (next : ∀ x x' k es, StepsAlone c env s inside a x → inside x → T x k → k base = x →
+      stepStrand c env x s = .next x' es →
+        ∃ k' : ι → Machine P, (∀ i, stepStrand c env (k i) s = .next (k' i) es) ∧ T x' k')
+    {m : Machine P} (reached : StepsAlone c env s inside a m) {n : ι → Machine P}
     (h : T m n) (here : n base = m) (j : ι) {v u : Machine P} (from_ : n j = v)
     (run : StepsAlone c env s inside v u) :
-    ∃ (m' : Machine P) (n' : ι → Machine P), StepsAlone c open_ s (fun _ => True) a m' ∧
+    ∃ (m' : Machine P) (n' : ι → Machine P), StepsAlone c env s inside a m' ∧
       (∀ i, StepsAlone c env s inside (n i) (n' i)) ∧ n' j = u ∧ n' base = m' ∧ T m' n' := by
   induction run generalizing m n with
   | refl v => exact ⟨m, n, reached, fun i => .refl _, from_, here, h⟩
   | step v v' u within step _ ih =>
     subst from_
     obtain ⟨v₁, es, raw⟩ := stepBy_next step
-    have room : (n j).exhausted env = false := (stepStrand_next_shape raw).2.2
-    rw [same _ room] at raw
-    obtain ⟨V, ks, ls, al⟩ := alike _ _ h j
-    obtain ⟨fine, unguarded⟩ := free m reached
-    obtain ⟨m₁, es', rawM⟩ := base_steps al raw fine unguarded
-    obtain ⟨n₁, steps, after⟩ := next _ _ _ _ reached h here rawM
+    have strandsOf (i : ι) : (n i).strands = m.strands := congrArg Machine.strands (alike _ _ h i)
+    have atM := strands _ _ (strandsOf j).symm within
+    obtain ⟨fine, unguarded⟩ := free m reached atM
+    obtain ⟨m₁, es', rawM⟩ := base_steps (alike _ _ h j) raw fine unguarded
+    obtain ⟨n₁, steps, after⟩ := next _ _ _ _ reached atM h here rawM
     have effects := (steps j).symm.trans raw
     simp only [StrandStep.next.injEq] at effects
     obtain ⟨e₁, rfl⟩ := effects
-    have strandsOf : ∀ i, (n i).strands = m.strands := by
-      intro i
-      obtain ⟨_, _, _, al⟩ := alike _ _ h i
-      exact al.strands
-    have turn : ∀ i, stepInTurn env (n i) s es' = stepInTurn env (n j) s es' := by
-      intro i
-      obtain ⟨_, _, _, ali⟩ := alike _ _ h i
-      rw [ali.turn, al.turn]
-    have taken : ∀ i, stepBy c env (n i) s = some (commit (n₁ i) es') := by
-      intro i
-      have room' : (n i).exhausted env = false := by
-        have eq : (n i).exhausted env = (n j).exhausted env := by
-          unfold Machine.exhausted
-          rw [strandsOf i, strandsOf j]
-        rw [eq, room]
-      have got : stepStrand c env (n j) s = .next (n₁ j) es' := by rw [same _ room, steps j]
-      have allowed : stepInTurn env (n j) s es' = true := by
-        simp only [stepBy, got] at step
-        split at step <;> first | assumption | contradiction
-      simp only [stepBy, same _ room', steps i, turn i, allowed, ↓reduceIte]
-    have onM : stepBy c open_ m s = some (commit m₁ es') := by
-      simp only [stepBy, rawM, turns, ↓reduceIte]
+    have turn (i : ι) : stepInTurn env (n i) s es' = stepInTurn env m s es' :=
+      congrArg (fun x => stepInTurn env x s es') (alike _ _ h i)
+    have allowed : stepInTurn env m s es' = true := by
+      simp only [stepBy, steps j, turn] at step
+      split at step <;> first | assumption | contradiction
+    have taken (i : ι) : stepBy c env (n i) s = some (commit (n₁ i) es') := by
+      simp only [stepBy, steps i, turn, allowed, ↓reduceIte]
     have baseIs : n₁ base = m₁ := by
       have := steps base
       rw [here, rawM] at this
       simp only [StrandStep.next.injEq, and_true] at this
       exact this.symm
+    have onM := taken base
+    rw [here, baseIs] at onM
     have ends : commit (n₁ j) es' = v' := by
       have := (taken j).symm.trans step
       simpa using this
     obtain ⟨m', n', reached', runs, at_, isBase, together⟩ :=
-      ih (alone_next reached True.intro onM) (commits _ _ es' after) (by rw [baseIs]) ends
+      ih (alone_next reached atM onM) (commits _ _ es' after) (by rw [baseIs]) ends
     refine ⟨m', n', reached', fun i => ?_, at_, isBase, together⟩
     exact .step _ _ _ (strands _ _ ((strandsOf i).trans (strandsOf j).symm) within) (taken i) (runs i)
 
 /-- The machines run together. Where one of them runs from `n j` to `u`, the base
-runs with every order open, and each other as that one does; and they are
+and every other machine run under that same input order; and they are
 together at the end. `free` says of the base's own run that no step is stuck or
 waits at a guard, and `kind` what each step of it is. -/
-theorem follow_runs {a : Machine P} (laws : cells.Lawful) (inOrder : ∀ o k, open_.overlap o k = false)
-    (turns : ∀ (x : Machine P) es, stepInTurn open_ x s es = true)
-    (same : ∀ x : Machine P, x.exhausted env = false → stepStrand c env x s = stepStrand c open_ x s)
+theorem follow_runs {a : Machine P} (laws : cells.Lawful) (inOrder : ∀ o k, env.overlap o k = false)
     (strands : ∀ x y : Machine P, y.strands = x.strands → inside x → inside y)
-    (free : ∀ x, StepsAlone c open_ s (fun _ => True) a x → Inv x ∧
-      (∀ why, stepStrand c open_ x s ≠ .stop (.stuck why)) ∧
+    (free : ∀ x, StepsAlone c env s inside a x → inside x → Inv x ∧
+      (∀ why, stepStrand c env x s ≠ .stop (.stuck why)) ∧
       ∀ st o hd seen next, x.strand? s = some st → st.mode ≠ .atomic o hd seen next)
-    (kind : ∀ x x' es, StepsAlone c open_ s (fun _ => True) a x → stepStrand c open_ x s = .next x' es →
+    (kind : ∀ x x' es, StepsAlone c env s inside a x → inside x → stepStrand c env x s = .next x' es →
       CellStep c cells s x x')
-    {m : Machine P} (reached : StepsAlone c open_ s (fun _ => True) a m) {n : ι → Machine P}
+    {m : Machine P} (reached : StepsAlone c env s inside a m) {n : ι → Machine P}
     (h : Together cells start s m n) (here : n base = m) (j : ι) {v u : Machine P} (from_ : n j = v)
     (run : StepsAlone c env s inside v u) :
-    ∃ (m' : Machine P) (n' : ι → Machine P), StepsAlone c open_ s (fun _ => True) a m' ∧
+    ∃ (m' : Machine P) (n' : ι → Machine P), StepsAlone c env s inside a m' ∧
       (∀ i, StepsAlone c env s inside (n i) (n' i)) ∧ n' j = u ∧ n' base = m' ∧ Together cells start s m' n' :=
-  follow (mask := fun _ => true) (T := Together cells start s) turns same strands (fun x path => (free x path).2)
-    (fun _ _ h i => h.alike i) (fun _ _ es h => h.commit es)
-    (fun x _ _ _ path h here raw => together_step h here laws raw (kind _ _ _ path raw) (free x path).1 inOrder)
+  follow (T := Together cells start s) strands (fun x path atX => (free x path atX).2)
+    (fun _ _ h i => by obtain ⟨_, _, _, al⟩ := h.alike i; exact al.rest) (fun _ _ es h => h.commit es)
+    (fun x _ _ _ path atX h here raw => together_step h here laws raw (kind _ _ _ path atX raw) (free x path atX).1 inOrder)
     reached h here j from_ run
 
 end Runs
