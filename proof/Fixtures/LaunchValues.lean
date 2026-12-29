@@ -358,3 +358,41 @@ example {code : Started SiteCode} {env : Env} {m n : Machine SourcePt}
   exact ⟨stored, _, record⟩
 
 end Probe.LaunchValues
+
+namespace Probe.LaunchValues
+open Kernel Kernel.MemberEntry
+
+/-- In a function with one reference parameter, the first read can
+use the entry holder directly. No forming row precedes this read.
+The same argument applies to program entry and to an ordinary call. -/
+example {R : Reader} {w : Witness R} {src : SourceProgram}
+    {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {n f j : Nat} {entry : SourcePt} {act : ActId} {t : History} {s o : StrandId}
+    {base : RunBase} {ps : List Place} {ty : R.BodyTy} {body : Body R.BodyTy}
+    (site : ParameterSite code env ms n entry act [("r", .range base ps)] t s o)
+    (node : w.nodeOf entry = some (f,0)) (bodyAt : (R.bodies src)[f]? = some body)
+    (params : body.params = [("r",ty,.ref)]) :
+    let root := Root.binding act "r"
+    let v := Held.range base ps
+    let h : Holder R.BodyTy := { name := "r", targets := [.path ⟨.refParam "r", []⟩] }
+    Copies code env ms root "r" v ps t.size n n root ∧
+      Trail w src code env ms j root ps v t.size n h (ms n).trace (entryState body) ∧
+      Selected root ps v.support t.size (ms n).trace := by
+  intro root v h
+  have holders : (entryState body).holders = [h] := by rw [entryState, params]; rfl
+  have source : Parameter w src code env ms n root v ps t.size h (entryState body) := by
+    refine ⟨n,entry,act,_,t,s,o,[],[],Nat.le_refl _,site,rfl,by simp,rfl,rfl,?_,
+      f,body,ty,node,bodyAt,?_,rfl,?_⟩
+    · simp [bindEvents]
+    · rw [params]; exact List.mem_cons_self
+    · rw [holders]; rfl
+  have actual := site.argument (prior := []) (rest := []) (x := "r") (v := v)
+    (ts := ps) rfl rfl (by simp)
+  obtain ⟨_,record,trace⟩ := actual
+  simp only [bindEvents, List.filterMap_nil, Creation.append_nil] at record trace
+  have path : Trail w src code env ms j root ps v t.size n h (ms n).trace (entryState body) := by
+    rw [trace]
+    exact .start (.inr source) rfl rfl
+  exact ⟨.original record, path, (path.selection rfl (by rw [holders]; exact List.mem_cons_self)).1⟩
+
+end Probe.LaunchValues

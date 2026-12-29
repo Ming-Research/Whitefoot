@@ -32,8 +32,8 @@ variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
 
 variable {R : Reader} {w : Witness R} {src : SourceProgram}
 
-/-- No second choice of formation row is needed. The ordered match at
-the origin of the actual read determines the installed value. -/
+/-- Recover the forming row or the actual entry argument from the
+public result, keeping both original and copied selections. -/
 theorem installedCapture {start : EntryStart} {received : start.Formed}
     {run : RunTo (R.started src start received) env ms p}
     {L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k}
