@@ -144,7 +144,7 @@ theorem RowPremises.first_operand (R : RowPremises prog c r env ms p)
     obtain ⟨X, op⟩ := operand_of_anchor reaches (summary _ _ _ ran.row here now hnow)
     exact R.operand (a := a) lt run at_ (.inr ⟨s, z, fr, run, mine,
       (List.getElem?_eq_some_iff.mp made.listed).1, hnow⟩) reaches.1 op untouched
-  | control ran made =>
+  | control ran made _ =>
     obtain ⟨rfl, row⟩ := rowOf ran
     cases made with
     | named q mem adm =>
