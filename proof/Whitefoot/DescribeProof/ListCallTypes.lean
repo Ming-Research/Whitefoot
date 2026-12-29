@@ -95,13 +95,12 @@ theorem read_item {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {es : List Tree
       (rowExprs stmt).head? = some value ∧ ScopePlain (stageNames pi.scope pt.pos es i) ∧
       declaredCall? prm sp src fn.name value = some dc' ∧ dc'.decl = dc.decl := by
   unfold statementRead
-  simp only [pos, Option.bind_some, stage, item, Option.map_some, stageNames]
+  simp only [pos, Option.bind_eq_bind, Option.bind_some, stage, item, Option.map_some, stageNames]
   simp only [listedExpr, item, Option.bind_some] at listed
   cases moves : partMove? pi.scope (.node "return_stmt" [e]) with
   | none =>
     simp only [moves, Option.some.injEq] at listed
     subst value
-    simp only [moves]
     refine ⟨_, dc, rfl, ?_, plain.scope, decl, rfl⟩
     simp [rowExprs, Tree.prod, Tree.kids, written.prod]
   | some m =>
@@ -116,7 +115,6 @@ theorem read_item {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {es : List Tree
     | true =>
       simp [moves, rows] at listed
       subst value
-      simp only [moves]
       exact ⟨_, dc', rfl, by rw [rows]; rfl, (heldNames held pt.pos).append plain.scope, made, same⟩
 
 end Kernel.DescribeProof.ListCalls
