@@ -2234,6 +2234,7 @@ import Whitefoot.DescribeProof.Expressions.CallWalk
 import Whitefoot.DescribeProof.Expressions.Composition
 import Whitefoot.DescribeProof.Expressions.AtomShapes
 import Whitefoot.DescribeProof.Expressions.BindingKeys
+import Whitefoot.DescribeProof.Expressions.SelectedEntries
 import Whitefoot.DescribeProof.Expressions.Borrows
 import Whitefoot.DescribeProof.Expressions.Formation
 import Whitefoot.DescribeProof.Expressions.Constructions
