@@ -864,10 +864,10 @@ private theorem bareKept
         cases ms with
         | cons e es => exact (noFirst limit live own taken running fr home ran (reads e List.mem_cons_self)).elim
         | nil =>
-          exact .inr ⟨[], cells, next, rfl, fun _ _ _ g _ eq => free next (.inl plain) g _ eq,
-            fun _ g _ eq rest => ⟨free next (.inl plain) g _ eq, rest⟩⟩
+          exact .inr ⟨[], cells, next, rfl, fun _ _ _ g _ eq => free next (.inl plain) g callers eq,
+            fun _ g _ eq rest => ⟨free next (.inl plain) g callers eq, rest⟩⟩
       · rw [outside] at there ⊢
-        exact .inl (fun _ _ _ g _ eq => free _ (.inr ⟨_, refs, rfl, there⟩) g _ eq)
+        exact .inl (fun _ _ _ g _ eq => free _ (.inr ⟨_, refs, rfl, there⟩) g callers eq)
     | none =>
       have settle := siteCode_rowsSettle (c := b) accepts formed (sitesFollow_of_formed formed) texts once
       have good : b.code.Good f.point := by
@@ -890,7 +890,7 @@ private theorem bareKept
       rw [at_] at row
       have ends := (plainRow_ends texts role (fun _ _ _ fn info rows =>
         rows_stand accepts texts once (good_steady good role) fn info rows) f.act).exec row
-      exact .inl (leads_of_settled ends straight free fun q bare _ _ _ g _ eq => free q bare g _ eq)
+      exact .inl (leads_of_settled ends straight free fun q bare _ _ _ g _ eq => free q bare g callers eq)
 
 theorem storeAtOwnReads
     (accepts : sourceRejections b.code.base.params b.code.base.source ty = []) (formed : SitesFormed b.code)
