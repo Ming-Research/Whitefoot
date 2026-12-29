@@ -1,7 +1,7 @@
 import Whitefoot.DescribeProof.CallPath
 import Whitefoot.DescribeProof.EntryRows
 import Whitefoot.DescribeProof.Others
-import Whitefoot.OwnProofs.PassedFits
+import Whitefoot.DescribeProof.Returns.EntryCopies
 
 /-!
 # The references a call passed, where its callee ends (part L8)
@@ -155,7 +155,10 @@ theorem passed_to_end {m : Machine SourcePt} (h : LandsAt w permits src env star
         (callOffset e) i) :
     (∃ i, lastBind atEnd.trace (.binding k.act (entryName x)) = some (i, ts, v.support)) ∧
       refValid atEnd.trace (.binding k.act (entryName x)) = true ∧ v.counted ∧
-      CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts := by
+      CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts ∧
+      ∀ y, atEnd.strand? s = some y →
+          (∀ p ∈ ts ++ v.support.places, KeptRoot s y.holding k.act p.root) ∧
+          WaysKept.HeadsKept store atEnd.store v := by
   obtain ⟨under, n, later, below, callers, returns, after, frames, waits⟩ := ends.returns
   have runs₀ := h.earlier ex row.before
   have reach₀ := runs₀.reaches
@@ -188,8 +191,17 @@ theorem passed_to_end {m : Machine SourcePt} (h : LandsAt w permits src env star
     ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ began param given ht read
   have counted := h.counted n₁ at₁ ⟨r, []⟩ v
     ((Store.get?_root _ _).trans bound)
+  have runsₙ := h.earlier ex returns.before
+  have owned₁ : (w.realized src env start received).Reached n₁ := by
+    rcases UpTo.of_path (reach₀.tail (s := .strand s) step)
+        (CallScope.reaches_of_above (R := w.realized src env start received) path.above) with before | ⟨_, eq⟩
+    · exact (runsₙ.toLandsAt.before before).source
+    · exact eq ▸ runsₙ.source
   rw [began, Machine.afterRow_store]
-  exact ⟨kept.1, kept.2, counted, fits⟩
+  obtain ⟨_, begun, _⟩ := CallWrites.call_checked from_ owned₁ pending mode stack row.row point caller atNode last called
+    body
+  exact ⟨kept.1, kept.2, counted, fits, Returns.copy_heads begun path ownedₙ
+    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ given ht kept.2⟩
 
 end ClauseReads
 end Kernel
