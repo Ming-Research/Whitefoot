@@ -102,6 +102,36 @@ def answers (pos : SPos) (prod : String) (q : BodyTypes Ty → SPos → Tree →
   (match bt.measure (.run false (int 8)) "len" with | some .elements => true | _ => false) &&
   (bt.measure (int 64) "len").isNone && (bt.measure (slots [.lit 4]) "left").isNone
 
+/-! A source whose trees stand elsewhere, with one name changed, has the types of
+the text it was written from, and none where its spans lead to no node. -/
+
+mutual
+def movedTree : Tree → Tree
+  | .leaf t => .leaf { t with start := t.start + 1000, stop := t.stop + 1000, text := if t.text == "rows" then "rows'" else t.text }
+  | .node p ks => .node p (movedTrees ks)
+def movedTrees : List Tree → List Tree
+  | [] => []
+  | t :: ts => movedTree t :: movedTrees ts
+end
+
+/-- The answers at a position for the moved trees through an origin. -/
+def movedAnswers (origin : Nat → Nat → Option Site) (pos : SPos) (prod : String)
+    (q : BodyTypes Ty → SPos → Tree → Option (Ty × BindMode)) : List (Option (Ty × BindMode)) :=
+  match typesOf text (pickOf "u8") "pick" with
+  | some bt =>
+    let bt := bt.through Kernel.Modules.Fixtures.Forms.file (bodyOf text "pick") origin
+    ((nodesAt pos prod).map movedTree).map (q bt pos)
+  | none => []
+
+def back (start stop : Nat) : Option Site := some ⟨Kernel.Modules.Fixtures.Forms.file, start - 1000, stop - 1000⟩
+
+#guard [[0], [1], [2, 1, 0], [3, 0, 0], [4], [5]].all fun pos =>
+  let place := fun (bt : BodyTypes Ty) pos p => bt.place pos p 2
+  movedAnswers back pos "place" place == answers pos "place" place &&
+  movedAnswers back pos "atom" (·.atom) == answers pos "atom" (·.atom) &&
+  movedAnswers back pos "expr" (·.expr) == answers pos "expr" (·.expr)
+#guard movedAnswers (fun a b => some ⟨Kernel.Modules.Fixtures.Forms.file, a, b⟩) [2, 1, 0] "expr" (·.expr) == [none]
+
 -- an instance the program does not define, or whose actual reads as no type
 #guard (typesOf text ⟨.decl rootMod "other", [], []⟩ "pick").isNone
 #guard (typesOf text (pickOf "Unknown") "pick").isNone
