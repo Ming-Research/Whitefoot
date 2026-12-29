@@ -66,6 +66,36 @@ theorem entry_operands (met : EntryMeets σ sig a)
       binding_operand met mem (by intro eq; subst ref; exact single x ty mem)
     obtain ⟨os, reads, valid, types, len⟩ := ih (fun _ h => sub (List.mem_cons_of_mem _ h))
     refine ⟨(t, w) :: os, ?_⟩
-    simp [List.filterMap_cons, bound, List.mapM_cons, read, reads, typed, valid, typeAt, types, len]
+    simp [bound, List.mapM_cons, read, reads, typed, valid, typeAt, types, len]
+
+private theorem owned_types {I : ChapterInput} {os : List (MT × Owned)}
+    (valid : os.all (fun x => I.typed x.2 x.1) = true) :
+    ∃ ts, os.mapM (fun x => MT.ownedTy? x.1) = some ts ∧ ts.map MT.owned = os.map Prod.fst := by
+  induction os with
+  | nil => exact ⟨[], rfl, rfl⟩
+  | cons o os ih =>
+    obtain ⟨ty, w⟩ := o
+    obtain ⟨fits, rest⟩ := Bool.and_eq_true _ _ |>.mp (show
+      (I.typed w ty && os.all (fun x => I.typed x.2 x.1)) = true from valid)
+    obtain ⟨ts, read, eq⟩ := ih rest
+    cases ty with
+    | owned t =>
+      exact ⟨t :: ts, by simp [List.mapM_cons, MT.ownedTy?, read], by simp [eq]⟩
+    | _ => cases fits
+
+/-- The same ordered list supplies both evaluator guards. The parameter
+types after dereferencing are exactly the owned operand types. -/
+theorem chapter_operands {I : ChapterInput} {sig : EntrySig I.chapterSetting}
+    {a : ArrivalAt I.chapterSetting} (met : EntryMeets I.chapterSetting sig a)
+    (single : ∀ x ty, (x, ty, true) ∈ sig.params → sig.ranges.lookup x = none) :
+    ∃ (os : List (MT × Owned)) (ts : List Ty),
+      (entryFrame I.chapterSetting sig a).roots.mapM (storeOperand I.chapterSetting a.entry) = some os ∧
+      os.all (fun x => I.typed x.2 x.1) = true ∧
+      os.mapM (fun x => MT.ownedTy? x.1) = some ts ∧
+      sig.params.mapM (operandType I.chapterSetting) = some (ts.map MT.owned) ∧
+      os.length = sig.params.length := by
+  obtain ⟨os, read, valid, types, count⟩ := entry_operands met single
+  obtain ⟨ts, owned, eq⟩ := owned_types (I := I) (os := os) valid
+  exact ⟨os, ts, read, valid, owned, by rw [eq]; exact types, count⟩
 
 end Kernel.DescribeProof.Returns
