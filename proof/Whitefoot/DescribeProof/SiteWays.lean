@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.ReadOrder
 import Whitefoot.DescribeProof.Formed.Inputs
 import Whitefoot.DescribeProof.Forms.Points
 import Whitefoot.DescribeProof.SiteEdges

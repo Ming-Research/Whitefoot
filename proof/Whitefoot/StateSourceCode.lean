@@ -563,10 +563,11 @@ namespace EdgeLayout
 
 variable {σ : StateSetting}
 
-/-- Share a local read at its source position within the incoming
-edges of one machine destination. This keeps the continuation of a
-shared read explicit even in the presence of loop and wait phases. -/
-abbrev ReadKey := SPos × SourcePt
+/-- A read fixes the remaining positions, the scope exits before each,
+and the exits at the end. Only leaves can be deferred past a read. -/
+abbrev ReadPlan := SPos × List SPos × List (List String)
+
+abbrev ReadKey := ReadPlan × SourcePt
 
 /-- One occurrence of a read on an incoming edge. The split of acts
 before and after the read has already been made by passChain. -/
@@ -591,10 +592,23 @@ def readPositions (inv : SPos → Option LocalInvariant) : List Passed → List 
     | none => readPositions inv rest
     | some _ => pos :: readPositions inv rest
 
+abbrev ReadSlot (σ : StateSetting) := SPt × (SPt × List (Act σ)) × LocalInvariant × String
+
+def exits (acts : List (Act σ)) : List String :=
+  acts.filterMap fun | .leave r => some r | _ => none
+
+/-- The actions entering this read belong to its individual predecessor.
+Only the continuation must agree for two edges to share the read. -/
+def readPlans (last : List (Act σ)) : List SPos → List (ReadSlot σ) → List ReadPlan
+  | [], _ => []
+  | pos :: rest, slots =>
+    let later := slots.tail
+    (pos, rest, later.map (fun s => exits s.2.1.2) ++ [exits last]) :: readPlans last rest later
+
 def occurrences (inv : SPos → Option LocalInvariant) (chain : EdgeChain σ) : List (Occurrence σ) :=
   let positions := readPositions inv chain.1.passed
   let reads := chain.2.1.filterMap readSlot
-  positions.zipWith (fun pos (point, input, i, site) =>
+  (readPlans chain.2.2.1.2 positions reads).zipWith (fun pos (point, input, i, site) =>
     { source := chain.1.src, key := (pos, chain.1.dst), point, input, inv := i, site }) reads
 
 /-- Only an earlier shared read can have a shared continuation. Until
@@ -635,7 +649,7 @@ def stage (prm : RowParams) (src : Source) (f : SourceFn) (reads : List (Occurre
   | [(p, acts)] => return ⟨pos, [(out, .invariant p acts r.inv r.site)], none⟩
   | _ =>
     let fork ← forkOf prm src f (group.map (·.source))
-    let j := s!"JI{pos.1}"
+    let j := s!"JI{pos.1.1}"
     -- Two different predecessors supply at least two point keys. Keep
     -- the first for the read and the second for its incoming join.
     let second ← group[1]?
@@ -651,7 +665,7 @@ def events (reads : List (Occurrence σ)) (stages : List (Stage σ)) (edge : Lis
       let (j, inputs) ← part.choice
       let i ← inputs.findIdx? (· == inputKey reads r)
       return EdgeEvent.choose j i
-    choice.toList ++ [.read r.key.1]
+    choice.toList ++ [.read r.key.1.1]
 
 def readSites (stages : List (Stage σ)) (edge : List (Occurrence σ)) : List (ReadSite σ) :=
   edge.flatMap fun r => localReads ((stages.find? (·.key == r.key)).toList.flatMap (·.points))

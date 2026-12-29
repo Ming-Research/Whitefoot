@@ -683,11 +683,17 @@ private theorem zip_origin {α β γ : Type} (g : α → β → γ) :
     · obtain ⟨a, ha, b, hb, eq⟩ := zip_origin g xs ys z h
       exact ⟨a, List.mem_cons_of_mem _ ha, b, List.mem_cons_of_mem _ hb, eq⟩
 
+theorem plan_positions (last : List (Act σ)) :
+    ∀ ps slots, (readPlans last ps slots).map Prod.fst = ps
+  | [], _ => rfl
+  | _ :: ps, slots => by
+    rw [readPlans, List.map_cons, plan_positions last ps]
+
 /-- Each occurrence pairs a source position with the original transfer
 on the edge that passes it. -/
 theorem read_origin {r} (hr : r ∈ fnReads prm sp src f) :
     ∃ e ∈ liveEdges prm sp src f, r.source = e.src ∧
-      r.key.2 = e.dst ∧ r.key.1 ∈ readPositions (sp.localInvariant f) e.passed ∧
+      r.key.2 = e.dst ∧ r.key.1.1 ∈ readPositions (sp.localInvariant f) e.passed ∧
       (r.point, Into.invariant r.input.1 r.input.2 r.inv r.site) ∈
         (chainOf f (sp.localInvariant f) e).2.1 := by
   obtain ⟨c, hc, h⟩ := List.mem_flatMap.mp hr
@@ -696,8 +702,9 @@ theorem read_origin {r} (hr : r ∈ fnReads prm sp src f) :
   obtain ⟨pos, hp, ⟨v, ⟨p, acts⟩, i, site⟩, hs, rfl⟩ := zip_origin _ _ _ _ h
   obtain ⟨⟨u, into⟩, hu, eq⟩ := List.mem_filterMap.mp hs
   have edge := chainOf_edge f (sp.localInvariant f) e
-  rw [edge] at hp
-  refine ⟨e, he, congrArg SymEdge.src edge, congrArg SymEdge.dst edge, hp, ?_⟩
+  have atPos := List.mem_map_of_mem (f := Prod.fst) hp
+  rw [plan_positions, edge] at atPos
+  refine ⟨e, he, congrArg SymEdge.src edge, congrArg SymEdge.dst edge, atPos, ?_⟩
   cases into <;> cases eq
   exact hu
 
@@ -810,9 +817,12 @@ theorem occurrence_of_slot {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f)
     simpa using walk_count f inv (SPt.of e.src) s!"edge {e.k}" e.passed (SPt.of e.src, e.acts) 0 []
   have slot : (v, (p, acts), i, site) ∈ c.2.1.filterMap readSlot :=
     List.mem_filterMap.mpr ⟨_, mem, rfl⟩
-  let make := fun (pos : SPos) (point, input, i, site) =>
+  let make := fun (pos : ReadPlan) (point, input, i, site) =>
     ({source := c.1.src, key := (pos, c.1.dst), point, input, inv := i, site} : EdgeLayout.Occurrence σ)
-  obtain ⟨pos, hp⟩ := zip_right make _ _ count _ slot
+  have size := congrArg List.length (plan_positions c.2.2.1.2 (readPositions inv c.1.passed)
+    (c.2.1.filterMap readSlot))
+  rw [List.length_map] at size
+  obtain ⟨pos, hp⟩ := zip_right make _ _ (count.trans size.symm) _ slot
   exact ⟨_, List.mem_flatMap.mpr ⟨c, List.mem_map.mpr ⟨e, he, rfl⟩, hp⟩, rfl, rfl⟩
 
 theorem initial_rep (reads group : List (EdgeLayout.Occurrence σ))

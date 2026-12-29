@@ -300,7 +300,6 @@ theorem arrive_listed {sig : EntrySig σ} (entry : sp.entry f = some sig) {e : S
   have mem : ((e.src, e.dst), arriveOf prm sp src f settled e (join e c.2.2.1.1)) ∈ arrives := by
     unfold arrives
     refine List.mem_map.mpr ⟨c, List.mem_map.mpr ⟨_, List.mem_map.mpr ⟨e, he, rfl⟩, rfl⟩, ?_⟩
-    dsimp only
     rw [edge] <;> rfl
   refine ⟨(arrives.filter (·.1 == (e.src, e.dst))).map (·.2), ?_,
     List.mem_map.2 ⟨_, List.mem_filter.2 ⟨mem, beq_self_eq_true _⟩, rfl⟩⟩
