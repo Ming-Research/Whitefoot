@@ -30,36 +30,41 @@ def contents : Store :=
 
 def offset : Valuation := fun _ => 1
 
-example : PageStep body 0 "small" 0 := ⟨_, _, page, rfl, rfl, by simp [Ev.places], by simp [page]⟩
-
-theorem wrongTag : ¬ PageStep body 0 "large" 0 := by
-  rintro ⟨node, e, p, hn, he, hp, step⟩
-  simp [body] at hn
-  subst node
-  simp at he
-  subst e
-  simp [Ev.places] at hp
-  subst p
-  simp [page] at step
-
-example (sites : Sites cells body 0 state) : ¬ sites.listed (question "large") :=
-  fun h => wrongTag h.2.2
-
 def other : RPlace String := ⟨.binding "ys", []⟩
 
 def writesOnly : Body String :=
   { body with nodes := [{ evs := [.call 1 [] [page] [] false], succ := [], back := none, counted := none }] }
 
--- The old page side condition of Sites.listed ignores the base.
-def pageAt (b : Body String) (_base : RPlace String) := PageStep b 0 "small" 0
+def yes : Nat → Query String → Bool := fun _ _ => true
 
-example : pageAt body base := ⟨_, _, page, rfl, rfl, by simp [Ev.places], by simp [page]⟩
+def pageAt (b : Body String) (p : RPlace String) :=
+  generated cells yes b 0 (.ltPageCount "small" 0 p) = true
 
-example : ¬ pageAt body other := by
-  simp [pageAt, PageStep, body, Ev.places, page, other]
+example : pageAt body base := by decide +kernel
+example : ¬ pageAt body other := by decide +kernel
+example : ¬ pageAt writesOnly base := by decide +kernel
 
-example : ¬ pageAt writesOnly base := by
-  simp [pageAt, PageStep, writesOnly, Ev.places, page, base]
+theorem wrongTag : generated cells yes body 0 (question "large") = false := by decide +kernel
+
+example (sites : Sites cells body 0 state yes) : ¬ sites.listed (question "large") := by
+  intro h
+  exact Bool.false_ne_true (wrongTag.symm.trans h.1)
+
+example : generated cells yes body 0 (.ltLen 0 base) = false := by decide +kernel
+example : generated cells yes body 0 (.ne 0 0) = false := by decide +kernel
+
+-- The range formation asks for both endpoint order and the resolved bound.
+def rangeBody : Body String :=
+  { params := [("xs", "small", .own)], locals := [("r", "range", .ref)],
+    nodes := [{ evs := [.formRef "r" ⟨.binding "xs", [.range "small" 0 1]⟩],
+                succ := [], back := none, counted := none }] }
+
+def rangeCells : TypeCells String := { cells with rangeKind := fun _ => some .contiguous }
+
+example : generated rangeCells yes rangeBody 0 (.le 0 1) = true := by decide +kernel
+example : generated rangeCells yes rangeBody 0 (.le 1 0) = false := by decide +kernel
+example : usedAt rangeCells yes rangeBody 0 [] (.formRef "r" ⟨.binding "xs", [.range "small" 0 1]⟩)
+    (.leLen 1 base) = true := by decide +kernel
 
 theorem offsets : OffsetReads body 0 a contents offset := by
   intro node e hn he n _ _ y hy
