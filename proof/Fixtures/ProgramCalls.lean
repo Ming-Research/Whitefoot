@@ -122,4 +122,22 @@ def movedEffect (t : Ty) : Option (List PathAccess) := do
 #guard movedEffect Ty.u8 == some [⟨false, .mk (.binding "x") []⟩]
 #guard movedEffect (Ty.prelude "Box" [Ty.u8]) == some [⟨true, .mk (.binding "x") []⟩]
 
+/-- ERR-2 compares decoded values. A named constant and a character
+literal can denote the same integer even though their spellings differ. -/
+def matchEffects (n : String) : Option (Option Err2Fail) := do
+  let src := bundle ("const k: u8 = " ++ n ++ "_u8;\n\nfn main(x: u8) -> result: unit pure {\n  match x {\n    k => {\n      return unit;\n    }\n    'A'_u8 => {\n      return unit;\n    }\n    else => {\n      return unit;\n    }\n  }\n}\n")
+  let b := builtOf given src
+  let main ← b.callable? "main"
+  let (m, f, d) ← Modules.definitionOf b.parts.raw main.inst.fn
+  let sc := NameScope.of given.modules given.types b.parts.raw m f d
+  let s ← d.stmts.head?
+  let .matchS _ arms := s.kind | none
+  let .matchOn t labels other ← matchNode b sc 0 Ty.u8 arms | none
+  guard other
+  letI := b.typeSys
+  return err2Check t labels other
+
+#guard matchEffects "64" == some none
+#guard matchEffects "65" == some (some ⟨.twice (.int 65)⟩)
+
 end Kernel.ReadProgram.Fixtures
