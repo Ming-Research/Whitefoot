@@ -74,6 +74,6 @@ def expected : List (List Inherited) :=
 #eval show IO Unit from do
   match observed mixed with
   | .error e => throw <| IO.userError e
-  | .ok found => unless found == picks.map fun _ => [] do throw <| IO.userError (reprStr found)
+  | .ok found => unless found == (picks.map fun _ => []) do throw <| IO.userError (reprStr found)
 
 end MemberProbe.InheritedCopies
