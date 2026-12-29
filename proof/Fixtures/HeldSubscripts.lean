@@ -1,4 +1,5 @@
 import Fixtures.DeclaredPlaces
+import Whitefoot.RowExpressions
 
 /-!
 # The subscripts a statement's second row reads from held values
@@ -124,5 +125,67 @@ private def mixedPlace : Option (String × List (Option Nat) × List (Option Nat
 
 #guard slotsOf mixedCell run == some [([some 0], [some 0]), ([some 1], [some 1])]
 #guard mixedPlace == some ("v [ move #held0 .. s . hi ]", [some 5], [some 0])
+
+/-! ## A part move in each item of a staged return -/
+
+private def staged := DeclaredPlaces.program (String.intercalate "\n" [
+  "nocopy struct Token { number: u64; }",
+  "nocopy struct Owner { index: u64; part: Token; }",
+  "fn f(at: &u64, part: Token) -> n: u64 reads(at) { return at^ +wrap part.number; }",
+  "fn pair() -> (a: u64, b: u64) pure {",
+  "  let v = array_filled::<u64, 4>(value: 7_u64);",
+  "  let w = array_filled::<u64, 8>(value: 8_u64);",
+  "  let x = Token(number: 1_u64);",
+  "  let y = Token(number: 2_u64);",
+  "  let s = Owner(index: 0_u64, part: move x);",
+  "  let t = Owner(index: 1_u64, part: move y);",
+  "  return f(at: &v[s.index], part: move s.part), f(at: &w[t.index], part: move t.part);",
+  "}", ""]) ["  let (a, b) = pair();"]
+
+private def stagedPlaces : Option (List String × String) := do
+  let src ← sourceOf staged
+  let fn ← src.fn? "pair"
+  let pi ← posInfo fn [6]
+  let prm := DeclaredPlaces.params
+  let some (items, 0, false) := listStage? prm src fn.name pi.stmt 0 | none
+  guard (items.length == 2)
+  let places ← [0, 1].mapM fun i => do
+    let e ← items[i]?
+    let (callee, _) ← callOf prm src e
+    guard (callee.name == "f")
+    let m ← partMove? pi.scope (.node "return_stmt" [e])
+    let (_, first, false) ← listStage? prm src fn.name pi.stmt (if i == 0 then 0 else 22) | none
+    guard (first == i && (DescribeProof.listedExpr pi.scope items first false).isNone)
+    let (es, j, true) ← listStage? prm src fn.name pi.stmt (21 + 2 * i) | none
+    guard (j == i && afterListed es.length j == (if i == 0 then 22 else 17))
+    let expr ← DescribeProof.listedExpr pi.scope es j true
+    let [p] := subscripted expr | none
+    guard ((subscripted m.stmt).any (·.same p))
+    return (p, m.written (placeExpr p))
+  let whole ← partMove? pi.scope pi.stmt
+  let [_, second] := subscripted whole.stmt | none
+  let (_, restored) ← places[1]?
+  guard (restored.same (whole.written (placeExpr second)))
+  guard ((typedExprs fn).any fun x => x.1 == [6] && x.2.same restored)
+  guard (!places.any fun x => x.1.same second)
+  guard ((listStage? prm src fn.name pi.stmt 17).isNone)
+  return (places.map (tokensOf ·.1), tokensOf second)
+
+#guard stagedPlaces == some (["v [ move #held0 ]", "w [ move #held0 ]"], "w [ move #held2 ]")
+
+private def stages : Option (List Nat × List (Option Held)) := do
+  let src ← sourceOf staged
+  let ms := DeclaredPlaces.machines { source := src, params := DeclaredPlaces.params }
+  let visits := ms.filterMap fun m => do
+    let [([], f)] := readyOf m | none
+    guard (f.point.fn == "pair" && f.point.pos == [6])
+    return (f.point.phase, [0, 1].map fun i => m.store.get? (listSlot f.act i))
+  let (17, slots) ← visits.getLast? | none
+  return (visits.map (·.1), slots)
+
+#guard stages == some ([0, 21, 22, 23, 17], [some (.owned (.int 64 false 8)), some (.owned (.int 64 false 10))])
+
+-- Trial of the old domain on a place that restores to a typed expression.
+#guard mixedPlace.any fun (_, actual, written) => actual == written
 
 end HeldSubscripts
