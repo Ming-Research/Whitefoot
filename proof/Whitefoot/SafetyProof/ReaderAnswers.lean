@@ -2,6 +2,7 @@ import Whitefoot.SafetyProof.JointInduction
 import Whitefoot.SafetyProof.EdgeFacts
 import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.QuerySites
+import Whitefoot.DescribeProof.Compose
 
 /-! # One input valuation for the two branches of an ownership answer
 
@@ -22,7 +23,8 @@ def readerParts (R : Reader) (src : SourceProgram) (track : ActId → FormalTrac
   row s d := (track (s, d)).row
   act s d := (s, d)
   alive s d a := (track (s, d)).live a
-  stands m xs s d p a inputs := ∃ strand, R.Walked src strand (s, d) (m :: xs) p a inputs
+  stands m xs s d p a inputs := ∃ strand, R.Walked src strand (s, d)
+    (m.asStatements (R.code src) :: xs.map (Machine.asStatements (R.code src))) p a inputs
   frames := frames
   separate := separate
   incoming := incoming
@@ -34,28 +36,46 @@ variable {R : Reader} {src : SourceProgram} {track : ActId → FormalTracking}
   {env : Env} {start : EntryStart} {received : start.Formed}
   {m : Machine SourcePt} {xs : List (Machine SourcePt)}
 
+/-- The incoming description supplies the stand required by the joint
+progress proof, retaining the running strand as the walk witness. -/
+theorem readerStands (described : R.DescribedAsSource src env start (m :: xs))
+    (s : StrandId) (f : Frame SourcePt)
+    (ready : Ready (m.asStatements (R.code src)) s f) (source : R.InSource src f.point) :
+    ∃ inputs, (readerParts R src track frames separate incoming answers outgoing).stands m xs
+      f.readAct.1 f.readAct.2 (SPt.of f.point)
+      (R.reading src (m.asStatements (R.code src)) (xs.map (Machine.asStatements (R.code src))) s f) inputs := by
+  obtain ⟨inputs, walk, _⟩ := described.1 s f ready source
+  exact ⟨inputs, s, walk⟩
+
 theorem readerPath (rules : MeasureRules R src)
     (ex : Execution (R.started src start received) env (m :: xs)) (none_ : NoneTaken m)
     (past : Before (R.started src start received) env
-      (Histories (R.started src start received) env (EdgeFacts R src track)) m)
-    (now : EdgeFacts R src track m xs) {s : StrandId} {d : Nat} {p : SPt} {a : ArrivalAt (R.setting src)}
+      (Histories (R.started src start received) env
+        (ViewedEdges R src track (Machine.asStatements (R.code src)))) m)
+    (now : ViewedEdges R src track (Machine.asStatements (R.code src)) m xs)
+    {s : StrandId} {d : Nat} {p : SPt} {a : ArrivalAt (R.setting src)}
     {inputs : SValuation → Prop}
     (here : (readerParts R src track frames separate incoming answers outgoing).stands m xs s d p a inputs) :
     ∃ inside, StatePath (R.symbolic src) (R.derives src) (track (s, d)).row (s, d)
       ((track (s, d)).live a) inside p a inputs := by
   obtain ⟨_, walk⟩ := here
-  exact EdgeFacts.path rules ex none_ past now walk
+  exact EdgeFacts.pathIn (Machine.asStatements (R.code src)) rules ex none_ past now walk
 
+/-- The running strand may differ from the strand in the activation
+whose statements the member executes. Each turn has its own renaming. -/
 theorem measuredFrame
     (arrived : (readerParts R src track frames separate incoming answers outgoing).Arrived m xs)
-    (described : R.Described src env start (m :: xs)) {s : StrandId} {f : Frame SourcePt}
-    (ready : Ready m s f) (source : R.InSource src f.point) :
+    (described : R.DescribedAsSource src env start (m :: xs)) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready (m.asStatements (R.code src)) s f) (source : R.InSource src f.point) :
     ∃ st u inputs, R.stateAt src (SPt.of f.point) = some st ∧
-      R.Walked src s f.readAct (m :: xs) (SPt.of f.point) (R.reading src m xs s f) inputs ∧
-      Measured st (R.reading src m xs s f) inputs u := by
+      R.Walked src s f.readAct
+        (m.asStatements (R.code src) :: xs.map (Machine.asStatements (R.code src))) (SPt.of f.point)
+        (R.reading src (m.asStatements (R.code src)) (xs.map (Machine.asStatements (R.code src))) s f) inputs ∧
+      Measured st (R.reading src (m.asStatements (R.code src))
+        (xs.map (Machine.asStatements (R.code src))) s f) inputs u := by
   obtain ⟨inputs, walk, _⟩ := described.1 s f ready source
   obtain ⟨_, st, u, _, record⟩ := arrived f.readAct.1 f.readAct.2 (SPt.of f.point)
-    (R.reading src m xs s f) inputs ⟨s, walk⟩
+    (R.reading src (m.asStatements (R.code src)) (xs.map (Machine.asStatements (R.code src))) s f) inputs ⟨s, walk⟩
   exact ⟨st, u, inputs, record.lookup, walk, record.measured⟩
 
 variable {T : Type} [DecidableEq T] {tc : TypeCells T} {prog : OwnProgram T}
@@ -69,6 +89,7 @@ theorem alignedFrame
     (ex : Execution (R.started src start received) env (m :: xs))
     (arrived : (readerParts R src track frames separate incoming answers outgoing).Arrived m xs)
     (described : R.Described src env start (m :: xs))
+    (plain : ∀ n ∈ m :: xs, n.CallsOnly (R.code src))
     {s : StrandId} {y : Strand SourcePt} {f : Frame SourcePt} {i j : Nat}
     (run : RunningFrame (R.started src start received) env m s y f)
     (point : node f.point = some (i, j)) (source : R.InSource src f.point)
@@ -76,8 +97,14 @@ theorem alignedFrame
     ∃ st u inputs, (reading R src).aligned node atNode m s f xs = some (i, j, st, R.reading src m xs s f) ∧
       R.Walked src s f.readAct (m :: xs) (SPt.of f.point) (R.reading src m xs s f) inputs ∧
       Measured st (R.reading src m xs s f) inputs u := by
+  have newest := Machine.asStatements_callsOnly (plain m List.mem_cons_self)
+  have before := asStatements_calls fun n hn => plain n (List.mem_cons_of_mem _ hn)
+  have ready : Ready (m.asStatements (R.code src)) s f := by
+    rw [newest]
+    exact ClauseReads.ready_of_running run
   obtain ⟨st, u, inputs, lookup, walk, measured⟩ :=
-    measuredFrame arrived described (ClauseReads.ready_of_running run) source
+    measuredFrame arrived (asSource_calls plain described) ready source
+  rw [newest, before] at walk measured
   exact ⟨st, u, inputs, alignedAt ex run point same lookup, walk, measured⟩
 
 /-- Evidence about operands at a single node. Neither branch takes the
@@ -93,6 +120,7 @@ theorem readerAnswers (rules : MeasureRules R src) (sound : DerivesSound (R.sett
     (ex : Execution (R.started src start received) env (m :: xs))
     (arrived : (readerParts R src track frames separate incoming answers outgoing).Arrived m xs)
     (described : R.Described src env start (m :: xs))
+    (plain : ∀ n ∈ m :: xs, n.CallsOnly (R.code src))
     (same : ∀ p i j, node p = some (i, j) → atNode i j = R.stateAt src (SPt.of p))
     (source : ∀ p i j, node p = some (i, j) → R.InSource src p)
     (origin : ∀ i j (q : Query T), q.isApart = false → pr i j q = true →
@@ -110,12 +138,17 @@ theorem readerAnswers (rules : MeasureRules R src) (sound : DerivesSound (R.sett
   apply ArrivalValues.answersAt (reading R src) xs origin
   intro s y f i j run point
   obtain ⟨st, u, inputs, aligned, walk, measured⟩ :=
-    alignedFrame ex arrived described run point (source _ _ _ point) (same _ _ _ point)
+    alignedFrame ex arrived described plain run point (source _ _ _ point) (same _ _ _ point)
   have lookup := (same _ _ _ point).symm.trans (alignedState point aligned)
   obtain ⟨selects, ⟨questions, rows⟩, header⟩ := reads s y f i j run point st u inputs lookup walk measured
   have pt : AtPoint st (R.reading src m xs s f) u :=
     ⟨rules.laws, counts, measured.wf.wellFormed, measured.covered, constants,
       constantsInStore_stores measured.stores rfl rfl, selects⟩
   exact ⟨st, _, u, aligned, measured.covered, lawsAt rfl pt sound questions rows header⟩
+
+#print axioms readerStands
+#print axioms readerPath
+#print axioms measuredFrame
+#print axioms readerAnswers
 
 end Kernel.JointInduction

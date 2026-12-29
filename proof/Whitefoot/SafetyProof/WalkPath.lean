@@ -184,14 +184,16 @@ structure EdgeFacts (R : Reader) (src : SourceProgram) (track : ActId → Formal
 
 variable {x : MeasureHistory R src} {track : ActId → FormalTracking}
 
-private theorem walkPath_at (steps : ∀ k ≤ x.n, EdgeFacts R src track (x.ms k) (x.past k)) (rules : MeasureRules R src) (k : Nat) (le : k ≤ x.n)
-    (walk : R.Walked src x.strand x.act (x.cut k le).turns p a prior) :
+private theorem walkPath_at (view : Machine SourcePt → Machine SourcePt)
+    (steps : ∀ k ≤ x.n, EdgeFacts R src track (view (x.ms k)) ((x.past k).map view))
+    (rules : MeasureRules R src) (k : Nat) (le : k ≤ x.n)
+    (walk : R.Walked src x.strand x.act (view (x.ms k) :: (x.past k).map view) p a prior) :
     ∃ inside, StatePath (R.symbolic src) (R.derives src) (track x.act).row x.act ((track x.act).live a) inside p a prior ∧
-      LoopsListed R src x.strand x.act inside (x.cut k le).turns p a prior := by
+      LoopsListed R src x.strand x.act inside (view (x.ms k) :: (x.past k).map view) p a prior := by
   have forms := acceptedTransfersFormed R src rules.accepts rules.reads rules.laws
   induction k using Nat.strongRecOn generalizing p a prior with
   | ind k past =>
-    generalize eq : (x.cut k le).turns = ms at walk
+    generalize eq : (view (x.ms k) :: (x.past k).map view) = ms at walk
     induction walk with
     | entry ms p sig a into arr atMachine begins =>
       obtain ⟨t, here, _⟩ := forms.state p a _ (.entry p sig a into arr)
@@ -238,7 +240,7 @@ private theorem walkPath_at (steps : ∀ k ≤ x.n, EdgeFacts R src track (x.ms 
         obtain ⟨visited, prev, last, u, since, seen, _⟩ :=
           Headers.visits_next rules.accepts rules.reads rules.laws loops.around into next entering
             (keeps_any (R := R) (src := src))
-        have since : R.Since src x.strand f.readAct (· ≠ q) q visited prev last (x.ms k :: x.past k) p a before := by
+        have since : R.Since src x.strand f.readAct (· ≠ q) q visited prev last (view (x.ms k) :: (x.past k).map view) p a before := by
           rw [same]
           exact since
         obtain ⟨unchanged, binder, counts, took, keeps⟩ := ((steps k le).iterates _ f ready arrives _ _ _ _ _ info _ _ _ _
@@ -275,8 +277,8 @@ private theorem walkPath_at (steps : ∀ k ≤ x.n, EdgeFacts R src track (x.ms 
       | zero => exact absurd (List.cons.inj eq).2.symm (traced_machine earlier.traced)
       | succ j =>
         have shorter : j ≤ x.n := Nat.le_trans (Nat.le_succ j) le
-        have tail : (x.cut j shorter).turns = ms := by
-          simp only [MeasureHistory.turns, List.range_succ, List.reverse_append, List.reverse_singleton,
+        have tail : (view (x.ms j) :: (x.past j).map view) = ms := by
+          simp only [MeasureHistory.past, List.range_succ, List.reverse_append, List.reverse_singleton,
             List.singleton_append, List.map_cons, List.cons.injEq] at eq
           exact eq.2
         obtain ⟨inside, path, loops⟩ := past j (Nat.lt_succ_self j) shorter (tail ▸ earlier)
@@ -295,10 +297,11 @@ private theorem walkPath_at (steps : ∀ k ≤ x.n, EdgeFacts R src track (x.ms 
 
 /-- Each point an activation's walk reaches, up to the newest machine, is
 reached by a path of edges with their own evidence. -/
-theorem walkPath (steps : ∀ k ≤ x.n, EdgeFacts R src track (x.ms k) (x.past k)) (rules : MeasureRules R src)
-    (walk : R.Walked src x.strand x.act x.turns p a prior) :
+theorem walkPath (view : Machine SourcePt → Machine SourcePt)
+    (steps : ∀ k ≤ x.n, EdgeFacts R src track (view (x.ms k)) ((x.past k).map view)) (rules : MeasureRules R src)
+    (walk : R.Walked src x.strand x.act (view (x.ms x.n) :: (x.past x.n).map view) p a prior) :
     ∃ inside, StatePath (R.symbolic src) (R.derives src) (track x.act).row x.act ((track x.act).live a) inside p a prior := by
-  obtain ⟨inside, path, _⟩ := walkPath_at (x := x) steps rules x.n (Nat.le_refl _) walk
+  obtain ⟨inside, path, _⟩ := walkPath_at (x := x) view steps rules x.n (Nat.le_refl _) walk
   exact ⟨inside, path⟩
 
 end Kernel.StateProof
