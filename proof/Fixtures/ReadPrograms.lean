@@ -108,6 +108,20 @@ def atomicInput (rhs : String) : SourceProgram :=
 #guard (rejectedProgram (atomicInput "entry(p)^")) ==
   [("REL-5", ⟨mainFile, atomicPrefix.utf8ByteSize, (atomicPrefix ++ "entry(p)").utf8ByteSize⟩)]
 
+private def atomicInvariantPrefix : String :=
+  "fn f(cell: &Shared<u32>, p: &u32) -> result: unit reads(cell), reads(p), writes(p) waits {\n  atomic a = &cell^ {\n    invariant held: "
+
+private def atomicInvariantInput (lhs : String) : SourceProgram :=
+  inputOf (.bundle [mainFile]) libraryDirs
+    ((mainFile, atomicInvariantPrefix ++ lhs ++ " == p^;\n    set a^ = p^;\n  }\n  set p^ = 1_u32;\n  return unit;\n}\nfn main() -> result: unit pure {\n  return unit;\n}\n") :: library)
+
+-- An invariant in an unread atomic body still has only the current version
+-- of p's referent [REL-5 condition 2, MSR-3].
+#guard (unreadProgram (atomicInvariantInput "p^")).map (·.form) == [.atomicStmt]
+#guard (rejectedProgram (atomicInvariantInput "p^")).isEmpty
+#guard (rejectedProgram (atomicInvariantInput "entry(p)^")) ==
+  [("REL-5", ⟨mainFile, atomicInvariantPrefix.utf8ByteSize, (atomicInvariantPrefix ++ "entry(p)").utf8ByteSize⟩)]
+
 private def apartPrefix : String :=
   "fn f(p: &u64) -> result: unit writes(p) {\n  for (\n    i in 0_u64..2_u64,\n    apart(a, b) {\n      use ("
 
