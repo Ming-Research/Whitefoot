@@ -200,7 +200,11 @@ theorem Issued.absent (i : Issued c E y a s v X) :
   | some b =>
     rw [hit] at update
     change v = some b at update
-    exact ⟨fun h => by cases update.symm.trans h, fun h => by cases h.1⟩
+    constructor
+    · intro h
+      cases update.symm.trans h
+    · intro h
+      cases h.1
 
 #print axioms Issued.absent
 #print axioms Trail.joining
