@@ -1,7 +1,7 @@
 import Fixtures.Examples
 import Fixtures.HeaderIdentities
 import Whitefoot.ArrivalValues
-import Whitefoot.OwnProofs.TargetIdentities
+import Whitefoot.OwnProofs.CaptureTransport
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.WalkClosure
 
@@ -217,72 +217,9 @@ open HeaderIdentity in
   (Query.le Element.subscript Element.subscript : Query String).holds OwnFixture.cells
     (changeKeys (values 0)) (store 0) a
 
+open CaptureTransport
+
 namespace Combining
-
-open Joins
-
-variable {T : Type}
-
-/-- Read every incoming symbol in the old valuation, including one
-belonging to another holder renewed on the same edge. -/
-def combine (j : Nat) (picked : String → Option (Loc T)) (old : Valuation) : Valuation
-  | .at n => old (.at n)
-  | .header k g r path e =>
-    let i := Sym.header k g r path e
-    if k = j then
-      match picked g with
-      | some l => headerVal j g l.known old i
-      | none => old i
-    else old i
-
-theorem reads (j : Nat) (g : String) (picked : String → Option (Loc T)) (old : Valuation)
-    (l : Loc T) (hit : picked g = some l) (r : SRoot) (pre : List StepTag) (ss : List (StepR T)) :
-    ∀ i ∈ (headerSteps j g r pre ss).flatMap StepR.syms,
-      combine j picked old i = headerVal j g l.known old i := by
-  induction ss generalizing pre with
-  | nil => simp [headerSteps]
-  | cons s ss ih =>
-    intro i hi
-    simp only [headerSteps, List.flatMap_cons] at hi
-    rcases List.mem_append.mp hi with hi | hi
-    · cases s <;> simp [StepR.atHeader, StepR.syms] at hi
-      all_goals first
-        | (subst hi; simp [combine, hit])
-        | (rcases hi with rfl | rfl <;> simp [combine, hit])
-    · exact ih _ i hi
-
-variable [DecidableEq T]
-
-/-- The same function works for every retained target, even when a join
-shortens its known prefix. -/
-theorem together {tc : TypeCells T} {s : Store} {act : ActId} {rt : Root → Option T}
-    {j : Nat} {picked : String → Option (Loc T)} {old : Valuation}
-    {x y : Holder T} {l : Loc T} {held : Held} {ts : List Place}
-    (hit : picked x.name = some l) (seen : s.root? (.binding act x.name) = some held)
-    (places : held.targets = some ts) (path : Joins.Resolved l)
-    (holds : locHolds tc old s act l ts held.base = true)
-    (typed : l.knownTyped tc old s rt act = true)
-    (mem : l.atHeader j x.name ∈ y.targets) (keep : Retains j y x) :
-    holderSelected tc (combine j picked old) s act x = true ∧
-    holderLocated tc (combine j picked old) s rt act x = true := by
-  have eq := reads j x.name picked old l hit l.known.root [] l.known.steps
-  have agree : ∀ i ∈ (l.atHeader j x.name).known.steps.flatMap StepR.syms,
-      combine j picked old i = headerVal j x.name l.known old i := by
-    rw [known_atHeader]
-    exact eq
-  have h : locHolds tc (combine j picked old) s act (l.atHeader j x.name) ts held.base = true := by
-    rw [locHolds_congr _ _ _ agree, locHolds_atHeader]
-    exact holds
-  have t : (l.atHeader j x.name).knownTyped tc (combine j picked old) s rt act = true := by
-    rw [← TargetIdentities.known_header j x.name l] at typed
-    unfold Loc.knownTyped at typed ⊢
-    rw [TargetIdentities.bases_congr _ _ agree]
-    exact typed
-  obtain ⟨u, hu, _, ok⟩ := keep.1
-    (TargetIdentities.stable_known tc (combine j picked old) s rt act ts held.base (t := (j, x.name)))
-    ⟨_, mem, resolved_atHeader path, Bool.and_eq_true_iff.mpr ⟨h, t⟩⟩
-  simp only [holderSelected, holderLocated, seen, places]
-  exact ⟨List.any_eq_true.mpr ⟨u, hu, (Bool.and_eq_true_iff.mp ok).1⟩, List.any_eq_true.mpr ⟨u, hu, ok⟩⟩
 
 def picked : String → Option (Loc String)
   | "r" => some (.path ⟨.binding "xs", [.range "Array<u64>" 0 1]⟩)
@@ -325,7 +262,32 @@ def matchesArm (right : Bool) (v : Valuation) : Bool :=
   holderSelected OwnFixture.cells v emptyStore a { name := "r", targets := [.path HeaderIdentity.range] } &&
     matchesArm right v && !matchesArm (!right) v
 
-/-- A different step kind at the same depth is outside this renewal. -/
+def incoming (n : Nat) : Loc String :=
+  .path ⟨.binding "xs", [.range "Array<u64>" (.at n) (.at (n + 1))]⟩
+
+example (right : Bool) :
+    let v := combine 2 (arm right) offsets
+    let n := if right then 2 else 0
+    v (HeaderIdentity.identity 0) = offsets (.at n) ∧
+      v (HeaderIdentity.identity 1) = offsets (.at (n + 1)) ∧
+      holderLocated OwnFixture.cells v emptyStore
+        (fun r => if r == xs.root then some "Array<u64>" else none) a
+        { name := "r", targets := [.path HeaderIdentity.range] } = true := by
+  let n := if right then 2 else 0
+  let x : Holder String := { name := "r", targets := [.path HeaderIdentity.range] }
+  have hit : arm right x.name = some (incoming n) := by cases right <;> rfl
+  have keep : Joins.Retains 2 x x := ⟨fun _ h => h, fun _ h => h⟩
+  have result := together (old := offsets) (tc := OwnFixture.cells) (s := emptyStore) (act := a)
+    (rt := fun r => if r == xs.root then some "Array<u64>" else none)
+    (held := .range xs.run []) (ts := []) hit rfl rfl
+    (by simp [Joins.Resolved, incoming, Loc.known]) (by cases right <;> rfl)
+    (by cases right <;> rfl) (by cases right <;> exact List.mem_cons_self) keep
+  obtain ⟨agree, _, _, _, _, _, _, _, _, located⟩ := result
+  change Joins.HeaderAgree _ _ _ _ _ [] [.range "Array<u64>" (.at n) (.at (n + 1))] at agree
+  rw [Joins.HeaderAgree] at agree
+  exact ⟨agree.1 0 (.at n) rfl, agree.1 1 (.at (n + 1)) rfl, located⟩
+
+/- A different step kind at the same depth is outside this renewal. -/
 #guard let i := Sym.header 2 "r" (.binding "xs") [.index] 0
        combine 2 (arm true) offsets i == offsets i
 
