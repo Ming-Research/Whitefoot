@@ -871,6 +871,24 @@ theorem savedFailureAfterAtomicEnd {f : Frame P} {name : String} {next : P}
 
 #print axioms savedFailureAfterAtomicEnd
 
+private theorem savedFailureControlEdgeState {f : Frame P} {name : String} {next : P}
+    (root : q.root = .binding f.act name) (running : RunningFrame c env m s x f)
+    (step : stepAt c env m (.strand s) = some n)
+    (edge : Code.rowAt c f.point f.act = .finish (.goto next) ∨
+      ∃ ends rel, Code.rowAt c f.point f.act = .finish (.scopeExit ends rel next) ∧
+        ∀ p walk, (p, walk) ∈ rel → (x.reached p).overlaps q = false) :
+    LeavesResultAlone q m (.strand s) n ∧ AtSink s x f next n ∧
+      ∀ y, n.strand? s = some y → ∀ p walk, .release p walk ∈ y.pending → p.overlaps q = false := by
+  rcases edge with jump | ⟨ends, rel, exit, apart⟩
+  · obtain ⟨alone, y, here, run, same, empty, frames⟩ := savedFailureGoto root running step jump
+    refine ⟨alone, ⟨y, here, run, same, frames, fun k mem => ?_⟩, fun z found p walk mem => ?_⟩
+    · rw [empty] at mem
+      cases mem
+    · cases Option.some.inj (found.symm.trans here)
+      rw [empty] at mem
+      cases mem
+  · exact savedFailureScopeExit root running step exit apart
+
 /-- Follow an operand-free control edge and any prefix of its ensuing
 cleanup, ending before the next ordinary row. -/
 theorem savedFailureAfterControlEdge {f : Frame P} {name : String} {next : P}
@@ -885,24 +903,47 @@ theorem savedFailureAfterControlEdge {f : Frame P} {name : String} {next : P}
     (path : Confluence.Path (stepAt c env) n sources u)
     (before : OnReturnPath c env n sources u (BeforeReturnRow s)) :
     ResultUntouched c env m (.strand s :: sources) u q ∧ u.store.get? q = some (.owned v) ∧ AtSink s x f next u := by
-  have first : LeavesResultAlone q m (.strand s) n ∧ AtSink s x f next n ∧
-      ∀ y, n.strand? s = some y → ∀ p walk, .release p walk ∈ y.pending → p.overlaps q = false := by
-    rcases edge with jump | ⟨ends, rel, exit, apart⟩
-    · obtain ⟨alone, y, here, run, same, empty, frames⟩ := savedFailureGoto root running step jump
-      refine ⟨alone, ⟨y, here, run, same, frames, fun k mem => ?_⟩, fun z found p walk mem => ?_⟩
-      · rw [empty] at mem
-        cases mem
-      · cases Option.some.inj (found.symm.trans here)
-        rw [empty] at mem
-        cases mem
-    · exact savedFailureScopeExit root running step exit apart
-  obtain ⟨alone, atNext, releases⟩ := first
+  obtain ⟨alone, atNext, releases⟩ := savedFailureControlEdgeState root running step edge
   have reach := running.1.tail step
   obtain ⟨apart, held, here⟩ := savedFailureAtContinuation root reach atNext
     ((place_kept running.1 step alone).trans stored) releases values rows path before
   exact ⟨(resultUntouchedCons step path).2 ⟨alone, apart⟩, held, here⟩
 
 #print axioms savedFailureAfterControlEdge
+
+/-- A control edge and its cleanup are isolated up to the next ordinary
+row, whose position is determined by the supplied execution. -/
+theorem savedFailureEdgeUntilNextRow {f : Frame P} {name : String} {next : P}
+    {u : Machine P} {sources : List StepSource} {v : Owned}
+    (root : q.root = .binding f.act name) (running : RunningFrame c env m s x f)
+    (step : stepAt c env m (.strand s) = some n)
+    (edge : Code.rowAt c f.point f.act = .finish (.goto next) ∨
+      ∃ ends rel, Code.rowAt c f.point f.act = .finish (.scopeExit ends rel next) ∧
+        ∀ p walk, (p, walk) ∈ rel → (x.reached p).overlaps q = false)
+    (stored : m.store.get? q = some (.owned v)) (values : StartArgsAreValues c)
+    (rows : ∀ a, Reaches c env (Machine.start c) a → RowsStayLocalIn c env a)
+    (path : Confluence.Path (stepAt c env) n sources u) :
+    (ResultUntouched c env m (.strand s :: sources) u q ∧ u.store.get? q = some (.owned v)) ∨
+      ∃ pre post ready after y, sources = pre ++ .strand s :: post ∧
+        Confluence.Path (stepAt c env) m (.strand s :: pre) ready ∧
+        ResultUntouched c env m (.strand s :: pre) ready q ∧ ready.store.get? q = some (.owned v) ∧
+        RunningFrame c env ready s y { f with point := next } ∧
+        stepAt c env ready (.strand s) = some after ∧ Confluence.Path (stepAt c env) after post u := by
+  obtain ⟨alone, atNext, releases⟩ := savedFailureControlEdgeState root running step edge
+  have reach := running.1.tail step
+  have held := (place_kept running.1 step alone).trans stored
+  rcases savedFailureUntilNextRow root reach atNext held releases values rows path with
+    ⟨kept, stored', _⟩ | ⟨pre, post, ready, after, y, labels, prior, kept, stored', atReady, here, empty, one, suffix⟩
+  · exact .inl ⟨(resultUntouchedCons step path).2 ⟨alone, kept⟩, stored'⟩
+  · obtain ⟨z, there, run, _, frames, _⟩ := atReady
+    cases Option.some.inj (there.symm.trans here)
+    obtain ⟨_, _, raw⟩ := stepBy_next (one : stepBy c env ready s = some after)
+    have readyReach := reach.trans (reaches_iff_path.mpr ⟨pre, prior⟩)
+    exact .inr ⟨pre, post, ready, after, y, labels, .cons _ _ _ _ _ step prior,
+      (resultUntouchedCons step prior).2 ⟨alone, kept⟩, stored',
+      ⟨readyReach, (stepStrand_next_shape raw).1, here, empty, run, _, frames⟩, one, suffix⟩
+
+#print axioms savedFailureEdgeUntilNextRow
 
 /-- After the whole-join row, a finite wait prefix keeps the value even
 if there is no successful join-completion step. -/

@@ -616,7 +616,8 @@ theorem startedSavedFailureAtomicPrefix {Ty : Type} [DecidableEq Ty]
     have atomic : Code.rowAt c (pt 12) f.act = .finish (.atomicEnd (pt 13)) := by
       rw [startedForwardingRow c (pt 12) f.act rfl (by simp [pt]), base]
       exact savedFailureSourceAtomicEnd _ (pt 12) f.act fn pi rfl found pos kind noMove rfl
-    obtain ⟨alone, y, foundY, atThirteen, _, jobs⟩ := savedFailureAtomicEnd root running step atomic
+    obtain ⟨alone, y, foundY, atThirteen, _, jobs⟩ :=
+      savedFailureAtomicEnd (f := { f with point := pt 12 }) root running step atomic
     have completedReach := twelveReach.tail step
     have savedValue := (place_kept twelveReach step alone).trans held
     have noRelease : ∀ a, completed.strand? s = some a → ∀ p walk, .release p walk ∈ a.pending →
@@ -625,7 +626,8 @@ theorem startedSavedFailureAtomicPrefix {Ty : Type} [DecidableEq Ty]
       cases Option.some.inj (same.symm.trans foundY)
       obtain ⟨_, impossible⟩ := jobs _ mem
       cases impossible
-    rcases savedFailureUntilNextRow root completedReach atThirteen savedValue noRelease values rows later with
+    rcases savedFailureUntilNextRow (f := { f with point := pt 12 })
+        root completedReach atThirteen savedValue noRelease values rows later with
       ⟨kept', held', _⟩ | ⟨mid, post, ready, after, nextStrand, labels', toReady, kept', held', atEdge, edgeHere, edgeEmpty,
         edge, suffix⟩
     · rw [labels]
@@ -683,6 +685,44 @@ theorem savedFailureSourceAtomicEdge {Ty : Type} [DecidableEq Ty] (r : ReadBodie
   cases outgoing <;> cases releases
   · exact Or.inl rfl
   all_goals exact Or.inr ⟨_, _, rfl, separated⟩
+
+/-- Follow the started program's phase-13 row to either phase 9 or phase
+14, preserving the failure through every cleanup prefix. -/
+theorem startedSavedFailureAtomicEdge {Ty : Type} [DecidableEq Ty]
+    (r : ReadBodies Ty) (cells : TypeCells Ty) (prm : RowParams) (src : Source)
+    {c : Started SiteCode} (base : c.code.base = ⟨src, r.params cells prm⟩)
+    {env : Env} {m n last : Machine SourcePt} {s : StrandId} {st : Strand SourcePt}
+    {f : Frame SourcePt} {fn : SourceFn} {pi : PosInfo} {v : Owned} {sources : List StepSource}
+    (names : FnNames fn) (straight : st.redirect = []) (plain : f.point.caller = none)
+    (found : src.fn? f.point.fn = some fn) (pos : posInfo fn f.point.pos = some pi)
+    (kind : pi.stmt.prod = "let_stmt") (noMove : partMove? pi.scope pi.stmt = none)
+    (phase : f.point.phase = 13) :
+    let place := Place.binding f.act (hiddenName "ret0" f.point.pos)
+    let q := st.reached place
+    let next : SourcePt := { fn := fn.name, pos := f.point.pos, phase := if startsWhole fn.body then 14 else 9 }
+    RunningFrame c env m s st f → stepAt c env m (.strand s) = some n → m.store.get? q = some (.owned v) →
+    (∀ u, Reaches c env (Machine.start c) u → RowsStayLocalIn c env u) →
+    Confluence.Path (stepAt c env) n sources last →
+    (ResultUntouched c env m (.strand s :: sources) last q ∧ last.store.get? q = some (.owned v)) ∨
+      ∃ pre post ready after y, sources = pre ++ .strand s :: post ∧
+        Confluence.Path (stepAt c env) m (.strand s :: pre) ready ∧
+        ResultUntouched c env m (.strand s :: pre) ready q ∧ ready.store.get? q = some (.owned v) ∧
+        RunningFrame c env ready s y { f with point := next } ∧
+        stepAt c env ready (.strand s) = some after ∧ Confluence.Path (stepAt c env) after post last := by
+  intro place q next run step stored rows path
+  have root : q.root = .binding f.act (hiddenName "ret0" f.point.pos) := by
+    change (st.reached place).root = _
+    rw [Strand.reached_nil straight]
+    rfl
+  have edge : Code.rowAt c f.point f.act = .finish (.goto next) ∨
+      ∃ ends rel, Code.rowAt c f.point f.act = .finish (.scopeExit ends rel next) ∧
+        ∀ p walk, (p, walk) ∈ rel → (st.reached p).overlaps q = false := by
+    rw [startedForwardingRow c f.point f.act plain (by simp [phase]), base]
+    exact savedFailureSourceAtomicEdge r cells prm src f.point f.act fn pi st straight names
+      plain found pos kind noMove phase next rfl
+  exact savedFailureEdgeUntilNextRow root run step edge stored (startedForwardingStartArgsAreValues c) rows path
+
+#print axioms startedSavedFailureAtomicEdge
 
 /-- In phase 9 a nonempty generated release list yields a scope exit to
 phase 4, and every queued release misses the saved binding. -/
