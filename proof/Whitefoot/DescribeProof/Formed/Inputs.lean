@@ -210,7 +210,7 @@ theorem back_origin (reads : List (EdgeLayout.Occurrence σ)) :
       · exact ⟨_, List.mem_cons_self, by simp [EdgeLayout.output, prev]⟩
       · exact later _ h
     | some q =>
-      rw [prev] at h
+      simp only [prev] at h
       split at h
       · exact later _ h
       · rcases List.mem_cons.mp h with rfl | h

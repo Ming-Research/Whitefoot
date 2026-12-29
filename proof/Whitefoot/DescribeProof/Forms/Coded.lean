@@ -673,6 +673,118 @@ theorem walk_count (f : SourceFn) (inv : SPos → Option LocalInvariant) (base :
       simp [readSlot]
       omega
 
+private theorem zip_origin {α β γ : Type} (g : α → β → γ) :
+    ∀ (xs : List α) (ys : List β) z, z ∈ xs.zipWith g ys → ∃ x ∈ xs, ∃ y ∈ ys, g x y = z
+  | [], _, _, h => nomatch h
+  | _ :: _, [], _, h => nomatch h
+  | x :: xs, y :: ys, z, h => by
+    rcases List.mem_cons.mp h with rfl | h
+    · exact ⟨x, List.mem_cons_self, y, List.mem_cons_self, rfl⟩
+    · obtain ⟨a, ha, b, hb, eq⟩ := zip_origin g xs ys z h
+      exact ⟨a, List.mem_cons_of_mem _ ha, b, List.mem_cons_of_mem _ hb, eq⟩
+
+/-- Each occurrence pairs a source position with the original transfer
+on the edge that passes it. -/
+theorem read_origin {r} (hr : r ∈ fnReads prm sp src f) :
+    ∃ e ∈ liveEdges prm sp src f, r.source = e.src ∧
+      r.pos ∈ readPositions (sp.localInvariant f) e.passed ∧
+      (r.point, Into.invariant r.input.1 r.input.2 r.inv r.site) ∈
+        (chainOf f (sp.localInvariant f) e).2.1 := by
+  obtain ⟨c, hc, h⟩ := List.mem_flatMap.mp hr
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hc
+  unfold occurrences at h
+  obtain ⟨pos, hp, ⟨v, ⟨p, acts⟩, i, site⟩, hs, rfl⟩ := zip_origin _ _ _ _ h
+  obtain ⟨⟨u, into⟩, hu, eq⟩ := List.mem_filterMap.mp hs
+  have edge := chainOf_edge f (sp.localInvariant f) e
+  rw [edge] at hp
+  refine ⟨e, he, congrArg SymEdge.src edge, hp, ?_⟩
+  cases into <;> cases eq
+  exact hu
+
+theorem output_origin (reads : List (Occurrence σ)) (p : SPt) :
+    output reads p = p ∨ ∃ a ∈ reads, a.point = p ∧
+      ∃ b ∈ reads, b.pos = a.pos ∧ output reads p = b.point := by
+  unfold output previousRead
+  cases first : reads.find? (·.point == p) with
+  | none => exact .inl rfl
+  | some a =>
+    refine .inr ⟨a, List.mem_of_find?_eq_some first,
+      beq_iff_eq.mp (List.find?_some (p := fun r => r.point == p) first), ?_⟩
+    simp only [Option.map_some, Option.getD_some]
+    cases second : reads.find? (·.pos == a.pos) with
+    | none => exact ⟨a, List.mem_of_find?_eq_some first, rfl, rfl⟩
+    | some b =>
+      exact ⟨b, List.mem_of_find?_eq_some second,
+        beq_iff_eq.mp (List.find?_some (p := fun r => r.pos == a.pos) second), rfl⟩
+
+/-- Within a stage the read takes the join, or the transfer takes an
+input of a representative. All these points are at the same position. -/
+theorem stage_input (reads : List (Occurrence σ)) {pos s} (found : stage prm src f reads pos = some s)
+    {y : SPt × Into σ SPt} (hy : y ∈ s.points) {x} (hx : x ∈ takes y.2) :
+    ∃ a ∈ reads, a.pos = pos ∧ a.point = y.1 ∧
+      ∃ b ∈ reads, b.pos = pos ∧ (x = readInput reads b ∨ x = (b.point, [])) := by
+  unfold stage at found
+  cases group : reads.filter (·.pos == pos) with
+  | nil => simp [group] at found
+  | cons r rest =>
+    have all : ∀ a ∈ r :: rest, a ∈ reads ∧ a.pos = pos := by
+      intro a ha
+      rw [← group] at ha
+      exact ⟨(List.mem_filter.mp ha).1, beq_iff_eq.mp (List.mem_filter.mp ha).2⟩
+    have rep : ∀ z ∈ (representatives reads (r :: rest)).map (readInput reads),
+        ∃ b ∈ reads, b.pos = pos ∧ z = readInput reads b := by
+      intro z hz
+      obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hz
+      obtain ⟨_, _, chosen⟩ := List.mem_filterMap.mp hb
+      obtain ⟨mem, eq⟩ := all b (List.mem_of_find?_eq_some chosen)
+      exact ⟨b, mem, eq, rfl⟩
+    obtain ⟨hr, er⟩ := all r List.mem_cons_self
+    simp only [group, List.head?_cons, Option.bind_eq_bind, Option.bind_some] at found
+    split at found
+    · cases found
+    · rename_i one
+      cases found
+      cases List.mem_singleton.mp hy
+      obtain ⟨b, hb, eb, eq⟩ := rep x (by rw [one]; exact hx)
+      exact ⟨r, hr, er, rfl, b, hb, eb, .inl eq⟩
+    · cases fork : forkOf prm src f ((r :: rest).map (·.source)) with
+      | none => rw [fork] at found; cases found
+      | some p =>
+        rw [fork, Option.bind_some] at found
+        cases rest with
+        | nil => cases found
+        | cons b bs =>
+          simp only [Option.bind_some, List.getElem?_cons_succ, List.getElem?_cons_zero] at found
+          cases found
+          obtain ⟨hb, eb⟩ := all b (List.mem_cons_of_mem _ List.mem_cons_self)
+          rcases List.mem_cons.mp hy with rfl | hy
+          · obtain ⟨u, hu, eu, eq⟩ := rep x hx
+            exact ⟨b, hb, eb, rfl, u, hu, eu, .inl eq⟩
+          · cases List.mem_singleton.mp hy
+            exact ⟨r, hr, er, rfl, b, hb, eb, .inr (List.mem_singleton.mp hx)⟩
+
+theorem edge_input {y : SPt × Into σ SPt} (hy : y ∈ fnPointsOnEdges prm sp src f)
+    {x} (hx : x ∈ takes y.2) :
+    (∃ e ∈ liveEdges prm sp src f, y ∈ (chainOf f (sp.localInvariant f) e).2.1 ∧ x.1 = SPt.of e.src) ∨
+    ∃ a ∈ fnReads prm sp src f, a.point = y.1 ∧
+      ∃ b ∈ fnReads prm sp src f, b.pos = a.pos ∧
+        (x = readInput (fnReads prm sp src f) b ∨ x = (b.point, [])) := by
+  obtain ⟨slot, hs, assigned⟩ := List.mem_filterMap.mp hy
+  obtain ⟨c, hc, hs⟩ := List.mem_flatMap.mp hs
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hc
+  rcases raw_slot f (sp.localInvariant f) e slot hs with ⟨before, info, after, kind⟩ | ⟨p, acts, inv, site, kind⟩
+  · simp only [assign, kind, Option.some.injEq] at assigned
+    subst y
+    rw [kind] at hx
+    cases List.mem_singleton.mp hx
+    exact .inl ⟨e, he, hs, rfl⟩
+  · simp only [assign, kind, Option.map_eq_some_iff] at assigned
+    obtain ⟨i, found, rfl⟩ := assigned
+    obtain ⟨s, hs, member⟩ := List.mem_flatMap.mp (mem_of_lookup _ _ _ found)
+    obtain ⟨pos, _, formed⟩ := List.mem_filterMap.mp hs
+    obtain ⟨a, ha, ea, key, b, hb, eb, input⟩ := stage_input prm src f (fnReads prm sp src f) formed member hx
+    exact .inr ⟨a, ha, key, b, hb, eb.trans ea.symm, input⟩
+
 private theorem zip_right {α β γ : Type} (g : α → β → γ) :
     ∀ (xs : List α) (ys : List β), ys.length = xs.length →
       ∀ y ∈ ys, ∃ x, g x y ∈ xs.zipWith g ys

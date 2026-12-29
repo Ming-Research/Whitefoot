@@ -558,6 +558,27 @@ theorem next_toward {sig : EntrySig σ} (entry : sp.entry f = some sig) {x : SPt
     rw [show y = headerPt f q from at']
     exact headed e he q passes (by rw [← same, last])
 
+theorem raw_named {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) {p : SPt}
+    (h : p = SPt.of e.src ∨ p ∈ (chainOf f (sp.localInvariant f) e).2.1.map (·.1)) :
+    p.fn = f.name := by
+  have fn := (live_at prm sp src f he).2.1
+  rcases h with rfl | h
+  · exact fn
+  · obtain ⟨_, rfl, _⟩ := onWalk_of_key h
+    exact fn
+
+theorem read_named {r} (hr : r ∈ fnReads prm sp src f) :
+    r.point.fn = f.name ∧ r.input.1.fn = f.name := by
+  obtain ⟨e, he, _, _, mem⟩ := read_origin prm sp src f hr
+  exact ⟨raw_named he (.inr (List.mem_map.mpr ⟨_, mem, rfl⟩)),
+    raw_named he ((chain_within f (sp.localInvariant f) e).1 _ mem _ List.mem_cons_self)⟩
+
+theorem output_named {p : SPt} (h : p.fn = f.name) :
+    (EdgeLayout.output (fnReads prm sp src f) p).fn = f.name := by
+  rcases output_origin (fnReads prm sp src f) p with eq | ⟨_, _, _, b, hb, _, eq⟩
+  · rw [eq, h]
+  · rw [eq, (read_named hb).1]
+
 /-- The points a function's code takes a state from are the function's. -/
 theorem incoming_named {sig : EntrySig σ} (entry : sp.entry f = some sig) {x y : SPt} :
     (∀ i, (y, i) ∈ (buildFn prm sp src f settled).table → x ∈ i.incoming → x.fn = f.name) ∧
@@ -608,12 +629,14 @@ theorem incoming_named {sig : EntrySig σ} (entry : sp.entry f = some sig) {x y 
         have eq : x = (entryChain (σ := σ) (sp.localInvariant f) f).2.1.1 := by
           simpa [Into.incoming, Into.deps] using takes
         exact passed _ _ _ rfl (eq ▸ entryLast)
-    · obtain ⟨c, hc, mem⟩ := List.mem_flatMap.1 mem
-      obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
-      refine walk e (live_edge he).1 ?_
-      rcases (chain_within f (sp.localInvariant f) e).1 _ mem x (deps x takes) with same | key
-      · exact .inl same
-      · exact .inr (onWalk_of_key key)
+    · obtain ⟨acts, hx⟩ := incoming_taken takes
+      rcases edge_input prm sp src f mem (x := (x, acts)) hx with
+        ⟨e, he, _, eq⟩ | ⟨_, _, _, b, hb, _, eq | eq⟩
+      · exact raw_named he (.inl eq)
+      · rw [(Prod.mk.inj eq).1]
+        exact output_named (read_named hb).2
+      · rw [(Prod.mk.inj eq).1]
+        exact (read_named hb).1
     · obtain ⟨part, hp, mem⟩ := List.mem_flatMap.1 mem
       obtain ⟨q, _, found⟩ := List.mem_filterMap.1 hp
       obtain ⟨e0, he0, _, rest, info, shape, _⟩ := headerPart_whole found
@@ -633,7 +656,8 @@ theorem incoming_named {sig : EntrySig σ} (entry : sp.entry f = some sig) {x y 
     · obtain ⟨r, hr, eq⟩ := List.mem_map.1 mem
       obtain ⟨t, _, found⟩ := List.mem_filterMap.1 hr
       obtain ⟨e, he, _, _, last⟩ := joined_whole found x (by rw [eq]; exact takes)
-      exact ends e he last
+      rw [last]
+      exact output_named (raw_named he (chain_within f (sp.localInvariant f) e).2)
     · obtain ⟨r, hr, mem⟩ := List.mem_flatMap.1 mem
       obtain ⟨e, he, found⟩ := List.mem_filterMap.1 hr
       have at' : ∀ z, (z = SPt.of e.src ∨ z = e.callPoint) → x = z → x.fn = f.name := fun z shape eq =>
@@ -658,10 +682,12 @@ theorem incoming_named {sig : EntrySig σ} (entry : sp.entry f = some sig) {x y 
     obtain ⟨part, hp, eq⟩ := List.mem_map.1 mem
     obtain ⟨q, _, found⟩ := List.mem_filterMap.1 hp
     obtain ⟨_, _, _, _, _, _, _, inputs, _⟩ := headerPart_whole found
-    rw [eq] at inputs
     obtain ⟨z, hz, same⟩ := List.mem_map.1 takes
-    obtain ⟨e, he, _, last⟩ := inputs z hz
-    exact ends e he (by rw [← same, last])
+    have listed : z ∈ (EdgeLayout.nexts (fnReads prm sp src f) part.2.1).2 := by rw [eq]; exact hz
+    obtain ⟨w, hw, out⟩ := back_origin (fnReads prm sp src f) [] part.2.1.2 z listed
+    obtain ⟨e, he, _, last⟩ := inputs w hw
+    rw [← same, out, last]
+    exact output_named (raw_named he (chain_within f (sp.localInvariant f) e).2)
 
 end Function
 
