@@ -151,9 +151,7 @@ private def callerChecks (p : Prog) (ref : Option String) (m : Machine SourcePt)
   let a? := (analyzeBody tc (noProof 0) b).pass.ins[2]?
   match eq : a? with
   | some (some a) =>
-    let rt := fun (r : Root) => match r with
-      | Root.binding act x => if act == g.act then (b.decl? x).map Prod.fst else none
-      | _ => none
+    let rt := SuppliedFrame.types b g.act
     let wrong := out.setRoot (.binding f.act (entryName "window")) none
     return g.point.pos == pos && g.point.phase == 15 && f.dests == [dest] &&
       app.fn.boundary.row == [⟨.writes, "window", [.measure "len"], false⟩,
@@ -161,11 +159,13 @@ private def callerChecks (p : Prog) (ref : Option String) (m : Machine SourcePt)
       (fullCaller p.input m.store out m.trace tr g.act f.act name b ba a eq).isSome &&
       !pendingPosition tc out rt .unit (Place.binding g.act (binderName "w" [0])) &&
       (proveWait tc m.store out g.act f.act f.dests b ba a eq).isSome &&
+      !(fullCaller p.input m.store wrong m.trace tr g.act f.act name b ba a eq).isSome &&
       !(proveWait tc m.store wrong g.act f.act f.dests b ba a eq).isSome &&
       !savedKept m.store wrong f.act ba && holdersKept m.store wrong g.act a &&
       ref.all fun x =>
         let changed := out.setRoot (.binding g.act x) none
         a.holders.any (fun z => z.name == x && z.invalid.isNone) &&
+        !(fullCaller p.input m.store changed m.trace tr g.act f.act name b ba a eq).isSome &&
         !(proveWait tc m.store changed g.act f.act f.dests b ba a eq).isSome &&
         !holdersKept m.store changed g.act a && savedKept m.store changed f.act ba &&
         changed.get? (Place.binding f.act "window") == out.get? (Place.binding f.act "window")
@@ -326,8 +326,10 @@ private def parentStep (p : Prog) (m n : Machine SourcePt) (act : ActId) (x : St
   let [g] := before.frames | return false
   let [g'] := after.frames | return false
   let h := binderName "h" [0]
-  let ty := SuppliedCallStates.optional (.int 8 false)
-  let handle := shared (.int 8 false)
+  let some app := p.spec? "shared_close#1" | return false
+  let [("shared", handle, .own)] := app.fn.boundary.bodyParams | return false
+  let [ty] := app.fn.boundary.results | return false
+  unless handle == shared (.int 8 false) && ty == SuppliedCallStates.optional (.int 8 false) do return false
   let d := Place.binding act x
   let tc := p.input.cells
   let b : Body Ty := {
@@ -414,9 +416,10 @@ private def closeTrace (p : Prog) : Option Bool := do
     | _ => false
   let edge := fun (test : Machine SourcePt → Strand SourcePt → Machine SourcePt → Strand SourcePt → Bool) =>
     edges.any fun (m, n) => (m.strand? s).any fun x => (n.strand? s).any fun y => test m x n y
-  let allParents := edges.all fun (m, n) =>
-    (m.strand? s).isNone || (m.store.get? dest).isSome || (n.store.get? dest).isSome ||
-      (m.strand? []).all (fun y => y.frames.isEmpty) || parentStep p m n act binder
+  let waiting := (edges.dropWhile fun (m, _) => (m.strand? s).isNone).takeWhile
+    fun (_, n) => (n.store.get? dest).isNone
+  let allParents := !waiting.isEmpty && waiting.all fun (m, n) =>
+    (m.store.get? dest).isNone && parentStep p m n act binder
   return allParents && !s.isEmpty && entry != f.point && lay.supplied entry == some name &&
     (edge fun m x n y => atPoint x entry && x.pending.isEmpty && atPoint y f.point && pending y &&
       closed p l m n x o && (m.obj? o).any (·.handles == 1) && Kernel.SuppliedWaiting.receiverFit p.input.cells (.int 8 false) n y) &&
