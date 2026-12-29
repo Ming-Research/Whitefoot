@@ -38,6 +38,18 @@ theorem no_raw_state {R : Reader} {i : SafetyAssembly.Input R} {d : SafetyAssemb
   rw [Query.holds, length_eq _ _ (fun _ => 0), absent] at ok
   cases ok
 
+/-- The source answer must concern the viewed store while preserving
+the actual frame and the chosen extension of the valuation. -/
+example {R : Reader} {i : SafetyAssembly.Input R} {d : SafetyAssembly.Reading R}
+    {ms : Nat → Machine SourcePt} {n s st f k j}
+    (turn : i.MemberTurn d i.sourceStore ms n)
+    (basis : i.Basis d) (run : RunTo i.code i.env ms n) (clean : NoneTaken (ms n))
+    (frame : RunningFrame i.code i.env (ms n) s st f) (node : d.nodes f.point = some (k, j))
+    (v : Valuation) (keys : KeyVals (d.ownVal (ms n) f) v)
+    (q : Query R.BodyTy) (yes : R.answers i.src k j q = true) :
+    q.answerHolds (R.cells i.src) v ((ms n).asStatements (R.code i.src)).store f.readAct = true :=
+  turn.answers basis run clean s st f k j frame node v keys q yes
+
 private abbrev Reached (c : SiteCode) :=
   { m : Machine SourcePt // Reaches c {} (Machine.start c) m }
 
