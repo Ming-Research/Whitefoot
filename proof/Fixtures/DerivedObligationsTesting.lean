@@ -256,7 +256,16 @@ private def conditionalTruth (reverse : Bool) (input : Nat) : Bool :=
   let st := st.applyAll [.read "vb" "b" []]
   let goal := Stated.rel (.isV (n "vb") false "True")
   let E := ObligationProblem.envOf st [] [] st.facts [] false goal
-  (st.facts.filter namesX).length == 2 && !E.valued [] "x5" && (st.node? "x5").any E.opens &&
+  -- Checking only b on the bypass would miss an unconditional link on x5.
+  let guarded := (st.node? "x5").any fun node =>
+    match ObligationProblem.tagTr E node with
+    | .error _ => false
+    | .ok links =>
+      links.length == 2 && (st.facts.filter namesX).all fun fact =>
+        match ObligationProblem.condTr E fact.cond with
+        | .ok ls => !ls.isEmpty && links.any fun link => link.1 == ls
+        | .error _ => false
+  guarded && (st.facts.filter namesX).length == 2 && !E.valued [] "x5" && (st.node? "x5").any E.opens &&
     limit st (.rel (.isV (n "b") false "False")) &&
     (derived st (.rel (.isV (n "b") false "True")) == (input != 2))
 
