@@ -1,3 +1,4 @@
+import Whitefoot.ChapterSettingProof.OwnSteps
 import Fixtures.ChapterSetting
 import Whitefoot.ChapterSettingProof.OwnTypes
 
@@ -61,5 +62,35 @@ example (p : RPlace Ty) (range : p.formsRange = true) :
 #guard typedHeld input.chapterSetting (.owned (byte 4)) (.owned Ty.u8)
 #guard !startValue input.cells [] (fun _ => Ty.u8) Ty.u8 (.int 16 false 256)
 #guard !typedHeld input.chapterSetting (.owned (.int 16 false 256)) (.owned Ty.u8)
+
+private def entriesBody : Body Ty := { params := [("e", Ty.entries Ty.u8, .own)] }
+
+private def coversBindings (place : Ty → Prop) : Prop :=
+  ∀ x t, entriesBody.decl? x = some (t, .own) → place t
+
+private def excludesViews (t : Ty) : Prop :=
+  ∀ u, ChapterInput.PartType input.cells t u →
+    partMode u = some (.owned u) ∧ input.cells.entryView u = none
+
+example : ¬ coversBindings excludesViews := by
+  intro cover
+  have impossible := (cover "e" (Ty.entries Ty.u8) rfl _ (.here _)).2
+  cases impossible
+
+private theorem entriesFree {x : String} {t : Ty} (decl : entriesBody.decl? x = some (t, .own)) :
+    ChapterInput.runFree t = true := by
+  obtain ⟨q, found, eq⟩ := Option.map_eq_some_iff.mp decl
+  have mem := List.mem_of_find?_eq_some found
+  change q ∈ [("e", Ty.entries Ty.u8, BindMode.own)] at mem
+  cases List.mem_singleton.mp mem
+  cases eq
+  rfl
+
+example : coversBindings (ChapterInput.Placeable input) := by
+  intro x t decl u part
+  have free := entriesFree decl
+  induction part with
+  | here => exact (ChapterInput.part_free free).1
+  | part child _ ih => exact ih (ChapterInput.runFree_child fields free child)
 
 end ChapterSettingCases
