@@ -936,12 +936,15 @@ private def room (dst src : String) : Clause :=
 
 /-- The formal's sum reads the final length and the two entry lengths. -/
 def joinBoundary : Boundary FTy Clause :=
-  { whole with requires := [room "to" "from"],
+  { whole with
+    requires := [room "to" "from"]
     ensures := [⟨[measureRead "to" "len", measureRead "to" "len", measureRead "from" "len"]⟩] }
 
 /-- The three guarantees in the supplied declaration, in order. -/
 def appendBoundary : Boundary FTy Clause :=
-  { parts "destination" "source" with supplied := true, requires := [room "destination" "source"],
+  { parts "destination" "source" with
+    supplied := true
+    requires := [room "destination" "source"]
     ensures := [⟨[measureRead "destination" "len", measureRead "destination" "len"]⟩,
       ⟨[measureRead "destination" "len", measureRead "source" "len"]⟩, ⟨[measureRead "source" "len"]⟩] }
 

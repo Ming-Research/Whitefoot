@@ -14,7 +14,7 @@ namespace Kernel.StateProof.SuppliedComparison
 
 open ComparedCalls
 
-variable {T K P : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+variable {T K P : Type} [TypeSys T] [ContractReads K]
 
 /-- A covering effect must belong to the same operand even when two
 operands happen to be the same place. A write must cover a write. -/
@@ -30,14 +30,14 @@ def coveredAt (actual formal : Boundary T K) (args : List CallArg) : Bool :=
   (actual.substRow args).all (fun e => row.any (covers e)) &&
     (footprint actual args).all (fun e => (row ++ footprint formal args).any (covers e))
 
-def agrees (actual formal : Boundary T K) (args : List CallArg) : Bool :=
+def agrees [DecidableEq T] (actual formal : Boundary T K) (args : List CallArg) : Bool :=
   decide (actual.params.map (fun p => (p.mode, p.type)) = formal.params.map (fun p => (p.mode, p.type))) &&
     decide (actual.results = formal.results) && coveredAt actual formal (selfArgs formal) &&
     coveredAt actual formal args
 
 variable {actual formal : Boundary T K} {site : CallSite} {args : List CallArg}
 
-theorem covered (h : agrees actual formal args = true) :
+theorem covered [DecidableEq T] (h : agrees actual formal args = true) :
     (∀ e ∈ actual.substRow args, ∃ f ∈ formal.substRow args, covers e f = true) ∧
     (∀ e ∈ footprint actual args, ∃ f ∈ formal.substRow args ++ footprint formal args, covers e f = true) := by
   have both := Bool.and_eq_true_iff.mp (show coveredAt actual formal args = true from
