@@ -74,7 +74,9 @@ that keeps its first frame can continue the interval, including a nested
 launch. The return itself ends it. -/
 inductive Pending (c : Started SiteCode) (env : Env) (r : String) :
     Machine SourcePt → Ledger → ActId → ReferenceDelivery → StrandId → Option LastBound → Prop
-  | launch {m n L} {t : Strand SourcePt} {f : Frame SourcePt} {fs store evs es cells next}
+  | launch {m n : Machine SourcePt} {L : Ledger} {t : Strand SourcePt} {f : Frame SourcePt}
+      {fs : List (Frame SourcePt)} {store : Store} {evs : List RowEvent}
+      {es : Launch.Entries SourcePt} {cells : List Cell} {next : SourcePt}
       {j : Nat} {e : SourcePt × Launch.Args} {site : SourceSite} {fn : SourceFn} {member : SoloMember}
       {u : StrandId}
       (past : Followed c env m L)
@@ -93,7 +95,8 @@ inductive Pending (c : Started SiteCode) (env : Env) (r : String) :
         ⟨⟨f.origin, (m.counts f.origin).sites, j, env.overlap f.origin (m.counts f.origin).sites⟩,
           f.act, (FnReads.of c.code.base.params c.code.base.source fn).outputs member⟩ u
         ((L.atLaunch c.code.base.params c.code.base.source f).refs f.act r)
-  | during {m n L a d u input src}
+  | during {m n : Machine SourcePt} {L : Ledger} {a : ActId} {d : ReferenceDelivery}
+      {u : StrandId} {input : Option LastBound} {src : StepSource}
       (before : Pending c env r m L a d u input)
       (step : stepAt c env m src = some n) (live : n.ended = none)
       (apart : ¬Writes c.code m L src d.recipient r)
@@ -147,6 +150,56 @@ theorem Pending.not_launching (h : Pending c env r m L a d u input)
     {f : Frame SourcePt} (launch : LaunchingAt c env m f) : f.act ≠ d.recipient :=
   h.facts.2.1.not_launching launch
 
+/-- Compare the actual return row and the ledger step for the same
+outstanding name. The test for a short-lived root covers support places
+as well as the selected targets. -/
+theorem Pending.returned {f : Frame SourcePt} {t : Strand SourcePt} {fs : List (Frame SourcePt)}
+    {store : Store} {evs : List RowEvent} {ctl : Control SourcePt} {v : MemberAt} {w : RefFlow}
+    (h : Pending c env r m L f.act d u input)
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (step : stepBy c env m t.id = some n) (live : n.ended = none)
+    (flow : flowOf c.code.base.params c.code.base.source f.point = some w)
+    (away : c.code.siteAt f.point = none) (role : f.point.caller = some (.member v))
+    (member : c.code.hasMember v = true) (last : f.point.phase = memberReturnPhase)
+    (direct : v.Direct f.act t.reach (v.bound.filter fun x => (Place.binding f.act x).outsideCopies))
+    (owner : v.owner f.act r = d.recipient) (bound : r ∈ v.bound)
+    (plain : (Place.binding f.act r).outsideCopies = true)
+    (safe : ∀ value, m.store.root? (.binding f.act r) = some value →
+      ∀ p ∈ value.places, ∀ name, p.root ≠ .binding f.act name) :
+    let next := L.step c.code m (.strand t.id) n
+    Followed c env n next ∧ next.owed f.act = none ∧
+      next.refs d.recipient r = L.refs f.act r ∧
+      store.root? (.binding d.recipient r) = m.store.root? (.binding f.act r) ∧
+      ∀ k, next.headers d.recipient k = if L.sendsHeader v f.act m.store d.recipient k
+        then L.headers f.act k else L.headers d.recipient k := by
+  obtain ⟨past, wait, due, _, _⟩ := h.facts
+  obtain ⟨writer, recipient⟩ := wait.alive past.reached
+  have frame : rowFrame? m (.strand t.id) = some f := by
+    simp [rowFrame?, run.lookup, run.empty, run.mode, run.frames]
+  have row := run.row
+  change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
+  simp only [SiteCode.rowAt, away, role, member, last, beq_self_eq_true, ↓reduceIte] at row
+  obtain ⟨present, written⟩ := MemberAt.handBack_lookup direct row d.recipient r
+  have sends : v.delivers f.act m.store r = true := by
+    obtain ⟨value, got⟩ := Option.isSome_iff_exists.mp (present bound plain)
+    unfold MemberAt.delivers
+    refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨List.contains_iff_mem.mpr bound, plain⟩, ?_⟩
+    change (m.store.root? (.binding f.act r)).any _ = true
+    rw [got, Option.any_some, Bool.not_eq_true']
+    apply List.any_eq_false.mpr
+    intro p mem
+    cases root : p.root with
+    | binding b name =>
+      have ne : b ≠ f.act := fun eq => safe value got p mem name (by rw [root, eq])
+      simp [ne]
+    | _ => rfl
+  have cleared := (Ledger.atReturn live frame flow away role member last due writer).1
+  obtain ⟨_, refs, headers⟩ := Ledger.atReturn live frame flow away role member last due recipient
+  refine ⟨.step (s := .strand t.id) past step, by simpa using cleared, ?_, ?_, headers⟩
+  · exact (refs r).trans (ite_eq_left ⟨owner.symm, sends⟩)
+  · exact written.trans (ite_eq_left ⟨owner.symm, sends⟩)
+
+#print axioms Pending.returned
 #print axioms Pending.facts
 #print axioms Pending.not_launching
 
