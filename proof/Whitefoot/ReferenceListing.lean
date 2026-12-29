@@ -756,7 +756,7 @@ theorem runFrames {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L
       rooted after sameFn resume inputs
     intro member mem _ _
     simpa only [form, beq_self_eq_true, ↓reduceIte] using started member mem
-  · intro j e entry _ _
+  · intro j e entry _ _ _
     obtain ⟨p, source, created⟩ := entries j e entry
     obtain ⟨pi, info, ⟨_, _, call⟩ | own⟩ := RowReasons.siteMember_entry created
     · rw [call]
@@ -854,3 +854,75 @@ theorem preparation {s : SourceSite} {refs : List (String × Held)}
 #print axioms continuation
 
 end Kernel.RefersAsListed
+
+namespace Kernel.ReferenceChecks
+
+/-- A nested launch may hide the source successor at its enclosing
+member's return. Otherwise the displayed point has that exact node. -/
+private theorem backNode {inside : Option MemberAt} {fn : String}
+    (same : ∀ v, inside = some v → v.fn = fn) (p : SPos) (phase : Nat) (w : RefFlow) :
+    let q := backTo inside { fn, pos := p, phase }
+    q.Rooted ∧ q.fn = fn ∧
+      ((∀ v, q.caller = some (.member v) → q.phase ≠ memberReturnPhase) →
+        w.nodeAt q = w.reads.node p phase) := by
+  cases inside with
+  | none => exact ⟨⟨fun _ h => by cases h, fun _ _ _ h => by cases h⟩, rfl, fun _ => rfl⟩
+  | some v =>
+    have name := same v rfl
+    dsimp only [backTo, MemberAt.next]
+    split
+    · exact ⟨⟨fun _ h => by cases h; rfl, fun _ _ _ h => by cases h⟩, name, fun _ => rfl⟩
+    · exact ⟨⟨fun _ h => by cases h; rfl, fun _ _ _ h => by cases h⟩, name,
+        fun ends => (ends v rfl rfl).elim⟩
+
+/-- Read the continuation and the member list from the successful
+launch row itself. Neither is a choice of the caller of this lemma. -/
+theorem launchRun {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L : Ledger}
+    {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {store : Store} {evs : List RowEvent} {es : Launch.Entries SourcePt}
+    {cells : List Cell} {next : SourcePt} {s : SourceSite} {fn : SourceFn}
+    (checks : ReferenceChecks c.code) (listed : RefersAsListed c env m L) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs (.overlap es cells next))
+    (step : stepBy c env m t.id = some n) (live : n.ended = none)
+    (here : c.code.siteAt f.point = some s) (found : c.code.base.source.fn? s.fn = some fn)
+    (form : s.form = .run) (ready : s.ready fn f.point = true)
+    (inputs : let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
+              ∀ r, (L.now w.reads f.act r).target ∈ w.at_ s.launchNode r) :
+    RefersAsListed c env n (L.step c.code m (.strand t.id) n) := by
+  let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
+  have facing : f ∈ t.facing := by
+    unfold Strand.facing
+    rw [run.mode, run.frames]
+    exact List.mem_cons_self
+  have rooted := (listed t (List.mem_of_find?_eq_some run.lookup) f facing).1
+  obtain ⟨name, _, _, ends⟩ := siteNode here rooted w
+  have same : ∀ v, f.point.inside = some v → v.fn = s.fn :=
+    fun v h => (rooted.1 v h).trans name.symm
+  refine listed.continuation past run step live ends (.inr ⟨_, _, _, rfl⟩) ?_
+  have row := run.row
+  change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs _ at row
+  simp only [SiteCode.rowAt, here, siteRow, found, form, ready, ↓reduceIte] at row
+  split at row
+  · cases row
+  · rename_i members made
+    split at row
+    · cases row
+    · rename_i last target endsAt
+      obtain ⟨p, final, goes⟩ := Option.bind_eq_some_iff.mp endsAt
+      obtain ⟨a, follows, eq⟩ := Option.map_eq_some_iff.mp goes
+      cases eq
+      simp only [execRow] at row
+      cases row
+      have back := backNode same (stmtContinuation posInfo fn last target).1.1
+        (if (stmtContinuation posInfo fn last target).1 == (last, 1) &&
+          !(posInfo fn last).any (fun pi => callStatement c.code.base.params c.code.base.source pi.stmt)
+        then runLeavePhase else (stmtContinuation posInfo fn last target).1.2) w
+      refine checks.runFrames past run step live here found form ready made rooted back.1 back.2.1 ?_ inputs
+      intro stays
+      change w.resume s = some _
+      rw [back.2.2 stays]
+      simp [w, RefFlow.resume, RefFlow.of_reads, FnReads.of, form, final, follows]
+
+#print axioms launchRun
+
+end Kernel.ReferenceChecks
