@@ -134,7 +134,7 @@ the replay. Below one, the destination cannot have been vacated, so both
 arrivals agree there with their respective machine stores. -/
 theorem heads_after {a b first last : Store} {Z : Root → Prop} {D : Place → Prop}
     {empty : List Place} {v : Held}
-    (replayed : CallProof.KeptOutside (fun _ => True) D a b)
+    (outside : ∀ d : Place, (∀ w, D w → w.covers d = false) → RowKept.SameHead (a.get? d) (b.get? d))
     (away : ∀ w, D w → ∀ x ∈ empty, x.overlaps w = false)
     (before : ∀ q, (∀ x ∈ empty, x.overlaps q = false) → a.get? q = first.get? q)
     (after : StrandLocal.SameOn Z last (b.emptied empty))
@@ -150,7 +150,7 @@ theorem heads_after {a b first last : Store} {Z : Root → Prop} {D : Place → 
       exact roots z (List.mem_append.mpr (part.imp_left And.left))
     rw [before d off, place_of_emptied after root off]
     exact heads z d above part
-  · exact replayed.head (q := d) trivial fun w hw =>
+  · exact outside d fun w hw =>
       Bool.eq_false_iff.mpr fun cover => hit ⟨w, hw, cover⟩
 
 end Kernel.DescribeProof.Returns

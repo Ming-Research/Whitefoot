@@ -128,6 +128,55 @@ theorem direct_before {m : Machine SourcePt} (h : LandsAt w permits src env star
 
 /-! ## From the call to the callee's end -/
 
+/-- Follow the given return witness. Its row fixes the last store and
+events, before control writes any results back into the caller. -/
+theorem path_to_return {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
+    {s : StrandId} {act : ActId}
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {entry resume : SourcePt} {passed : List (String × Held)}
+    {dests : List Place}
+    (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
+    {k : Frame SourcePt} {rs : List Owned} {atEnd : Machine SourcePt}
+    {under : Strand SourcePt} {n : Machine SourcePt} {later : List (Machine SourcePt)}
+    {below : Frame SourcePt} {callers : List (Frame SourcePt)}
+    (returns : FrameReturns R src prior s under n later k rs atEnd)
+    (after : earlier.length < later.length) (frames : under.frames = k :: below :: callers)
+    (waits : below.act = g.act) :
+    ∃ first, (w.realized src env start received).StepFrom made s strand first ∧
+      UpTo (R.started src start received) env m first ∧
+      (w.realized src env start received).Reached first ∧
+      CallWrites.DirectPath (R.started src start received) env s strand.frames.length first n ∧
+      (w.realized src env start received).Reached n ∧
+      RunningFrame (R.started src start received) env n s under k := by
+  have runs₀ := h.earlier ex row.before
+  have reach₀ := runs₀.reaches
+  have reachₙ := newest_reached (execution_suffix _ n later ex (returns.before.trans (List.suffix_cons m prior)))
+  have same : ∀ k l, (k :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready k s g' → g'.act = g.act →
+      g'.readAct = g.readAct := by
+    intro k l there g' now eq
+    rw [Others.read_ready (h.earlier ex there).toLandsAt now,
+      Others.read_ready runs₀.toLandsAt row.ready, eq]
+  obtain ⟨n₁, step, path⟩ := callee_path ex direct row returns after frames waits same
+  obtain ⟨owned₀, run₀⟩ := runs₀.owned
+  have ownedₙ := (h.earlier ex returns.before).source
+  have at₁ : UpTo (R.started src start received) env m n₁ := .of_path (reach₀.tail (s := .strand s) step)
+    ((CallScope.reaches_of_above (R := w.realized src env start received) path.above).trans
+      (reaches_newest ex (returns.before.trans (List.suffix_cons m prior))))
+  have from_ : (w.realized src env start received).StepFrom made s strand n₁ :=
+    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, (h.landed.upTo at₁).edge reach₀ (src := .strand s) step⟩
+  obtain ⟨liveₙ, stₙ, foundₙ, _, pendingₙ, modeₙ, restₙ, stackₙ⟩ := returns.ready
+  obtain rfl := Option.some.inj (returns.running.symm.trans foundₙ)
+  have runsₙ := h.earlier ex returns.before
+  have owned₁ : (w.realized src env start received).Reached n₁ := by
+    rcases UpTo.of_path (reach₀.tail (s := .strand s) step)
+        (CallScope.reaches_of_above (R := w.realized src env start received) path.above) with before | ⟨_, eq⟩
+    · exact (runsₙ.toLandsAt.before before).source
+    · exact eq ▸ runsₙ.source
+  exact ⟨n₁, from_, at₁, owned₁, path, ownedₙ,
+    reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
+
 /-- **A reference a call passed is valid where the callee ended**, at the entry
 binding of the activation the call began, and selects values of its parameter's
 type there and in the store the calling row left, where EFF-5 held what the callee's
@@ -160,48 +209,26 @@ theorem passed_to_end {m : Machine SourcePt} (h : LandsAt w permits src env star
           (∀ p ∈ ts ++ v.support.places, KeptRoot s y.holding k.act p.root) ∧
           WaysKept.HeadsKept store atEnd.store v := by
   obtain ⟨under, n, later, below, callers, returns, after, frames, waits⟩ := ends.returns
-  have runs₀ := h.earlier ex row.before
-  have reach₀ := runs₀.reaches
-  have reachₙ := newest_reached (execution_suffix _ n later ex (returns.before.trans (List.suffix_cons m prior)))
-  have same : ∀ k l, (k :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready k s g' → g'.act = g.act →
-      g'.readAct = g.readAct := by
-    intro k l there g' now eq
-    rw [Others.read_ready (h.earlier ex there).toLandsAt now,
-      Others.read_ready runs₀.toLandsAt row.ready, eq]
-  obtain ⟨n₁, step, path⟩ := callee_path ex direct row returns after frames waits same
-  obtain ⟨owned₀, run₀⟩ := runs₀.owned
-  have ownedₙ := (h.earlier ex returns.before).source
-  have at₁ : UpTo (R.started src start received) env m n₁ := .of_path (reach₀.tail (s := .strand s) step)
-    ((CallScope.reaches_of_above (R := w.realized src env start received) path.above).trans
-      (reaches_newest ex (returns.before.trans (List.suffix_cons m prior))))
-  have from_ : (w.realized src env start received).StepFrom made s strand n₁ :=
-    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, (h.landed.upTo at₁).edge reach₀ (src := .strand s) step⟩
+  obtain ⟨n₁, from_, at₁, owned₁, path, ownedₙ, runₙ⟩ :=
+    path_to_return h ex direct row returns after frames waits
   obtain ⟨_, st₀, found₀, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found₀)
-  obtain ⟨liveₙ, stₙ, foundₙ, _, pendingₙ, modeₙ, restₙ, stackₙ⟩ := returns.ready
-  obtain rfl := Option.some.inj (returns.running.symm.trans foundₙ)
   obtain ⟨storeₙ, evsₙ, resₙ, rfl⟩ := returns.row
   have began := CallWrites.callee_act from_ pending mode stack row.row point caller atNode last called path ownedₙ
     returns.running frames waits
   have kept := CallWrites.passed_kept from_ pending mode stack row.row point caller atNode last called body
     path ownedₙ
-    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ param given ht read
+    runₙ resₙ param given ht read
   obtain ⟨⟨r, bound⟩, fits⟩ := CallWrites.passed_fits from_ pending mode stack row.row point caller atNode last called
     body path ownedₙ
-    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ began param given ht read
+    runₙ resₙ began param given ht read
   have counted := h.counted n₁ at₁ ⟨r, []⟩ v
     ((Store.get?_root _ _).trans bound)
-  have runsₙ := h.earlier ex returns.before
-  have owned₁ : (w.realized src env start received).Reached n₁ := by
-    rcases UpTo.of_path (reach₀.tail (s := .strand s) step)
-        (CallScope.reaches_of_above (R := w.realized src env start received) path.above) with before | ⟨_, eq⟩
-    · exact (runsₙ.toLandsAt.before before).source
-    · exact eq ▸ runsₙ.source
   rw [began, Machine.afterRow_store]
   obtain ⟨_, begun, _⟩ := CallWrites.call_checked from_ owned₁ pending mode stack row.row point caller atNode last called
     body
   exact ⟨kept.1, kept.2, counted, fits, Returns.copy_heads begun path ownedₙ
-    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ given ht kept.2⟩
+    runₙ resₙ given ht kept.2⟩
 
 end ClauseReads
 end Kernel
