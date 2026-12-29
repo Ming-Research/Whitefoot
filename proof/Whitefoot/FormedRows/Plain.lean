@@ -37,7 +37,7 @@ theorem refs_ends {K : Control SourcePt → Prop} (home : String → ActId)
 
 def PlainFlow (c : SiteCode) (f : SourceFn) (tail : Prop) (ctl : Control SourcePt) : Prop :=
   Flow c.base.source tail (Next c.base.params c.base.source f) ctl ∨
-  ∃ (p : SPos) lo hi refs, ctl = .goto { fn := f.name, pos := p, phase := loopLaunchPhase,
+  ∃ p lo hi refs, ctl = .goto { fn := f.name, pos := p, phase := loopLaunchPhase,
     caller := some (.launch (some (lo, hi)) refs none) }
 
 theorem plain_ends (formed : SourceFormed c.base.params c.base.source)
