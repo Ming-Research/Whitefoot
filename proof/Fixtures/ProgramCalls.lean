@@ -450,3 +450,23 @@ def argumentControl : Bool := Id.run do
 #guard argumentControl
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+/-- These are record indices, before #2174 assigns nodes. A break exits
+the entire loop, whereas a continue enters its body again. Both edges
+of the conditional remain even over the same comparison. -/
+def loopEdges (transfer : String) : Option (List (List RecordTarget)) := do
+  let src := bundle ("fn main(i: u64) -> result: u64 pure {\n  loop {\n    if i == 0_u64 {\n      " ++
+    transfer ++ ";\n    }\n    return i;\n  }\n  return 0_u64;\n}\n")
+  let b := builtOf given src
+  let r ← recordBody b (← b.source.fn? "main")
+  let ss := r.scope.d.stmts
+  (List.range ss.length).mapM (recordTargets ss)
+
+#guard loopEdges "break" == some [
+  [.block [0], .stmt 4], [.block [0, 1], .block [0, 2]], [.stmt 4], [.sink], [.sink]]
+#guard loopEdges "continue" == some [
+  [.block [0]], [.block [0, 1], .block [0, 2]], [.block [0]], [.sink], [.sink]]
+
+end Kernel.ReadProgram.Fixtures
