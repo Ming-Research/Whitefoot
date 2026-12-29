@@ -361,7 +361,7 @@ theorem jumping_goes {w : Witness R} {permits : HostPermits}
     H.at_ H.reach_plain H.own ran step H.fn_ edge_ noCall noExit noState H.started going
     (edge_closes H (premises.runsAt free reach)
       (machine_plain premises.static
-        (fun u source before step => premises.contexts.places u _ source (free u before) step) reach) others writes ran edge_ noCall noExit (fun _ => by omega) slots going)
+        (fun u source before step => premises.contexts.places u m source before (free u before) step) reach) others writes ran edge_ noCall noExit (fun _ => by omega) slots going)
     (((SourcePt.reading_plain caller).1 _).trans H.own.symm) found on
   cases c <;> exact took
 

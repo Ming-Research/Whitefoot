@@ -111,7 +111,8 @@ private theorem list_slots {R : Reader} {src : SourceProgram} (reads : R.Reads s
     cases same
     have own := reads_unhashed reads (List.mem_of_find?_eq_some fn_)
     exact hidden_hashed "result" pos ((SourceNames.scopeAt own pos).lookup found)
-  have begins := row_begins (d := pt) reads rfl (show 22 ≠ 2 by decide) (show 22 ≠ runLeavePhase by decide) first
+  have begins := row_begins (d := pt) reads rfl (show 22 ≠ 2 by decide) (show 22 ≠ runLeavePhase by decide)
+    (show 22 ≠ loopLaunchPhase by decide) first
   change Begins (fun r => r ≠ .binding act (hiddenName "result" pos))
     (Code.rowAt (R.code src) { fn := name, pos, phase := 22 } act) at begins
   revert begins
@@ -235,7 +236,7 @@ theorem sharing_list {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
   intro t events c m1 st1 g ran step found on
   refine kept_goes h H making free reach (Arrivals.stores_within (h.runsAt free reach).toLandsAt so.execution)
     others expressions writes
-    (machine_plain h.static (fun u source before step => h.contexts.places u _ source (free u before) step) reach)
+    (machine_plain h.static (fun u source before step => h.contexts.places u m source before (free u before) step) reach)
     first_slot_reserved (first_slot_apart H h.accepts h.reads h.laws) ?_ ran step found on
   unfold key
   rw [H.own, first]

@@ -111,7 +111,7 @@ theorem unplaced_kept {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ
   | nil => cases taken; exact ⟨some_, rfl, fun _ _ => rfl⟩
   | cons act acts ih =>
     obtain ⟨mid, inputs, first, rest⟩ := FormsProof.taken_split [act] (ys := acts) taken
-    obtain ⟨⟨w, from_⟩, entry', place'⟩ := ih rest some_
+    obtain ⟨⟨w, from_⟩, entry', place'⟩ := ih rest
     obtain ⟨v, holds, covers, _⟩ := FormsProof.fromAct_keeps (FormsProof.from_one first w from_)
     obtain ⟨batch, _, one⟩ := FormsProof.prepare_one first v holds covers
     obtain ⟨entry, _, place⟩ := FormsProof.act_keeps one

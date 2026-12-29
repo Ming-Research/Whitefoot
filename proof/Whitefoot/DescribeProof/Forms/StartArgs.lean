@@ -89,10 +89,7 @@ theorem atom_acts {rd : ActReads σ} {fuel : Nat} {name x : String} {a : Tree} {
       · exact gives_map run_acts fun _ h => h
       · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
         refine gives_bind (gives_any _) fun _ _ => ?_
-        dsimp only
-        split
-        · exact gives_bind (gives_any _) fun _ _ => gives_some (snoc_acts _ _ _)
-        · exact gives_bind (gives_any _) fun _ _ => gives_some (snoc_acts _ _ _)
+        exact gives_bind (gives_any _) fun _ _ => gives_some (snoc_acts _ _ _)
     · exact gives_none
     · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
       dsimp only
