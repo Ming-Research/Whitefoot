@@ -101,7 +101,7 @@ theorem left_by {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (
     have mem := here _ into fun eq => by cases eq
     have walk := on.resolve_left fun same => continuation_class entry mem (by rw [same]; exact zero caller)
     exact ⟨_, _, _, _, _, _, _, row,
-      point row ((into_walk entry (live_edge he).1 walk).1 _ mem (by simp [Into.incoming, Into.deps]))⟩
+      point row (continuation_source entry he walk mem)⟩
 
 /-! ## The binding at the moment -/
 
@@ -128,10 +128,10 @@ theorem way_stands (covered : StepStaysCovered) {w : Witness R} {permits : HostP
   obtain ⟨_, t, ends, moment, ⟨first0, a0, from0, begins, wayin⟩, valid, last, to_, rest, _⟩ := way
   obtain ⟨point, S, state⟩ := stands_at h plain hg named toward rest
   refine ⟨S, t, ends, state, valid S state, fun here kept pl mode x listed root => ?_⟩
-  rcases listed with listed | ⟨e, he, dst, on, listed⟩
+  rcases listed with listed | supported
   · rw [← point] at listed
     exact before_stands h so.execution ready arrives moment S listed root
-  · have from_ := way_back h.reads hg (live_edge he).1 (fun _ _ ok => ok.1) wayin on
+  · obtain ⟨e, he, from_, dst, listed⟩ := (way_back h.reads hg (fun _ _ ok => ok.1) wayin supported).some
     obtain ⟨made, earlier, g', strand, store, events, c, row, left⟩ := left_by h so.execution begins hg he from_
     rw [← left, ← point] at listed
     exact after_stands covered h so ready arrives moment row S kept listed root

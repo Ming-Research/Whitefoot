@@ -302,7 +302,7 @@ theorem left_at {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (
       rw [same on]
     · have mem := here _ into fun eq => by cases eq
       have walk := on.resolve_left fun same => continuation_class entry mem (by rw [same]; exact zero caller)
-      rw [same ((into_walk entry (live_edge he).1 walk).1 _ mem (by simp [Into.incoming, Into.deps]))]
+      rw [same (continuation_source entry he walk mem)]
 
 /-- The record a machine keeps of the joins is what the last arrival of the
 step's way took. -/

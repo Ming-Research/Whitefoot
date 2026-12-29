@@ -158,9 +158,10 @@ theorem edge_order (f : SourceFn) (inv : SPos → Option LocalInvariant) (e : Sy
   | some call =>
     let parts := call.after.partition fun | .leave _ => !e.passed.isEmpty | _ => false
     let row := (e.callPoint, Into.continuation (SPt.of e.src) e.acts call.info parts.2)
-    simpa [row, readSlot] using walk_count f inv (SPt.of e.src) s!"edge {e.k}" e.passed
+    have count := walk_count f inv (SPt.of e.src) s!"edge {e.k}" e.passed
       (e.callPoint, parts.1) 0 [row]
-
+    rw [show [row].filterMap readSlot = [] from rfl, List.length_nil, Nat.zero_add] at count
+    exact count
 
 /-- Each entry is either the first transfer, or is preceded by a
 particular read. The last transfer is included, even for an empty walk. -/

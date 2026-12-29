@@ -673,7 +673,7 @@ theorem walk_count (f : SourceFn) (inv : SPos → Option LocalInvariant) (base :
       simp [readSlot]
       omega
 
-private theorem zip_origin {α β γ : Type} (g : α → β → γ) :
+theorem zip_origin {α β γ : Type} (g : α → β → γ) :
     ∀ (xs : List α) (ys : List β) z, z ∈ xs.zipWith g ys → ∃ x ∈ xs, ∃ y ∈ ys, g x y = z
   | [], _, _, h => nomatch h
   | _ :: _, [], _, h => nomatch h
