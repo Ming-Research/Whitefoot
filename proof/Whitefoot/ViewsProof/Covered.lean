@@ -39,8 +39,6 @@ theorem staticPrefix_prefix (values : List String) : ∀ steps : List RStep, sta
 theorem row_static (v : BodyView T) (n : Nat) (a : PathAccess) :
     staticSteps (v.rowSteps n a) = staticSteps a.path.steps := by
   unfold BodyView.rowSteps
-  split
-  · rfl
   induction a.path.steps with
   | nil => rfl
   | cons s ss ih =>
@@ -51,8 +49,6 @@ theorem row_static (v : BodyView T) (n : Nat) (a : PathAccess) :
 theorem row_anchor (v : BodyView T) (n : Nat) (a : PathAccess) :
     (anchorSteps (v.rowSteps n a)).length = (anchorSteps a.path.steps).length := by
   unfold BodyView.rowSteps
-  split
-  · rfl
   induction a.path.steps with
   | nil => rfl
   | cons s ss ih =>
@@ -63,9 +59,7 @@ theorem row_anchor (v : BodyView T) (n : Nat) (a : PathAccess) :
 theorem row_length (v : BodyView T) (n : Nat) (a : PathAccess) :
     (v.rowSteps n a).length = a.path.steps.length := by
   unfold BodyView.rowSteps
-  split
-  · rfl
-  · exact List.length_map _
+  exact List.length_map _
 
 theorem static_anchor : ∀ steps : List RStep, (staticSteps steps).length ≤ (anchorSteps steps).length
   | [] => Nat.le_refl _

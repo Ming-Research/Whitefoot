@@ -911,6 +911,7 @@ def repeatedSwap (row : String) := bundle
    "fn main() -> result: unit pure { return unit; }\n")
 
 def swapCaptures : Option Bool := do
+  letI : DecidableEq Ty := Ty.decEq
   let program := readChapters given (repeatedSwap "writes(a[i])") []
   let data ← program.calls.toOption
   let slot ← program.built.callables.find? (·.inst.fn.name == "check")

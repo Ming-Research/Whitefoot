@@ -291,7 +291,7 @@ theorem exhibited_cut {prog : Prog T K} {self : Boundary T K} {v : BodyView T} {
 /-- One half of `RowCoverHyp` at a machine reached without taking a site. -/
 theorem rowKind_of_views (write : Bool) {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
     (va : ViewsAgree R.tc R.pr R.prog prog r.states vm) (runs : RunsAgree vm R.nodeOf r R.val)
-    (projection : write = false → ProjectionAgrees prog r)
+    (projection : ProjectionAgrees prog r)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) :
     ∀ m, NoneTaken m → RowKindCoveredAt write R.code R.env prog r m := by
   intro m none_ s st fr fn i f v store evs ctl run site hf hv result n a now at_ before kind passed
@@ -303,13 +303,8 @@ theorem rowKind_of_views (write : Bool) {R : Realized C P T} {prog : Prog T K} {
   obtain ⟨anchored, path⟩ := cuts n len
   rw [path]
   obtain ⟨z, hz, over⟩ := covers n anchored
-  cases write with
-  | true =>
-    rw [BodyView.rowSteps, ite_eq_left (written rfl)]
-    exact ⟨z, hz, over⟩
-  | false =>
-    have matchCut := projection rfl fn f v i hf hv m fr site y hy x root n anchored
-    exact ⟨z, matchCut.atNode hz, over⟩
+  have matchCut := projection fn f v i hf hv m fr site y hy x root n anchored
+  exact ⟨z, matchCut.atNode hz, over⟩
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- EFF-2: an access a body exhibits lies under an entry of its declared row: a
@@ -343,8 +338,8 @@ theorem rowCover_of_views {R : Realized C P T} {prog : Prog T K} {r : Realizatio
     (projection : ProjectionAgrees prog r)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) (m : Machine P) (none_ : NoneTaken m) :
     RowKindCoveredAt true R.code R.env prog r m ∧ RowKindCoveredAt false R.code R.env prog r m :=
-  ⟨rowKind_of_views true va runs (fun h => nomatch h) real m none_,
-    rowKind_of_views false va runs (fun _ => projection) real m none_⟩
+  ⟨rowKind_of_views true va runs projection real m none_,
+    rowKind_of_views false va runs projection real m none_⟩
 
 /-- EFF-2: what each cut of a path a body exhibits says, an entry of an accepted
 function's declared row says, a `writes` entry of a written path. -/

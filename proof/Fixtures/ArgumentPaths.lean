@@ -283,8 +283,6 @@ theorem trivialProjection {prog : Prog FTy Clause} (h : noAliases prog = true) (
   have same : b.rowSteps i a = a.path.steps := by
     unfold BodyView.rowSteps
     rw [empty]
-    split
-    · rfl
     induction a.path.steps with
     | nil => rfl
     | cons s ss ih => rw [List.map_cons, ih]; cases s <;> rfl

@@ -360,7 +360,7 @@ theorem cover_of_touch {k : Bool} {prog : Prog T K} {b : BodyView T} {i : Nat} {
     (h : PathTouches k o val st act targets x.path w) : CoverTouches k self o val st act w := by
   cases k with
   | true =>
-    exact cover_of_write exact_ lt mem (write rfl) root cut (fun c l => own true c l) (reaches_touches.mpr h)
+    exact cover_of_write exact_ lt mem (write rfl) root cut (fun c l => own true c l) projection (reaches_touches.mpr h)
   | false =>
     obtain ⟨l, res, c, us, z, rfl, _, held, target, sel, plain, meets, side⟩ := h
     obtain ⟨e, he, name, steps, _⟩ := stated_by_row exact_ lt mem root

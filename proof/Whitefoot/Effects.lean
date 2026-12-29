@@ -361,11 +361,10 @@ def RStep.entryStep (names : List (String × String)) (s : RStep) : RStep :=
   | .range x y => .range (entry x) (entry y)
   | _ => s
 
-/-- Write paths use the primary spelling. A concurrent read of the same
-prefix may carry a separate capture. Substitute before projecting. -/
+/-- Project each access after substitution. The node retains the distinct
+capture names of its actual paths, including both writes of an exchange. -/
 def BodyView.rowSteps {T : Type} (b : BodyView T) (i : Nat) (a : PathAccess) : List RStep :=
-  if a.write then a.path.steps else
-    a.path.steps.map (RStep.entryStep ((b.aliases.lookup i).getD []))
+  a.path.steps.map (RStep.entryStep ((b.aliases.lookup i).getD []))
 
 def BodyView.rowAccess {T : Type} (b : BodyView T) (i : Nat) (a : PathAccess) : PathAccess :=
   { a with path := { a.path with steps := b.rowSteps i a } }

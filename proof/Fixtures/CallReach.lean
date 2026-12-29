@@ -224,7 +224,7 @@ def reachedLength (shown : Bool) : Prop :=
 
 theorem listed_length : reachedLength true := by
   refine ⟨measured, ?_⟩
-  intro ver t b h k root typed _ captured row mem
+  intro ver t b h k root typed _ captured row mem _ _ _
   change some "v" = some ver at root
   cases root
   change some ty = some t at typed
@@ -250,7 +250,7 @@ theorem absent_length : ¬ reachedLength false := by
     exact And.intro (.measure (fun _ _ no => by cases no) beside)
       (.measure (u := "u64") Layout.len rfl rfl)
   have found := h.found "v" ty "Slots<u64>" (.ref w []) 1 rfl rfl (List.mem_singleton_self _) rfl
-    lenRow (List.mem_singleton_self _) (matched _)
+    lenRow (List.mem_singleton_self _) [.measure Layout.len] rfl rfl (matched _)
   change false = true at found
   cases found
 

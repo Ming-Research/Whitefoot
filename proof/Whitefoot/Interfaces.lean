@@ -422,7 +422,7 @@ structure BodyView (T : Type) where
   vertices : Nat
   succ : Nat → List Nat
   contributes : Nat → List PathAccess
-  /-- At each node, private occurrence names for repeated reads of an
+  /-- At each node, private occurrence names for repeated captures of an
   entry value and the corresponding formal. Only EFF-2 uses this table. -/
   aliases : List (Nat × List (String × String)) := []
 

@@ -83,6 +83,16 @@ theorem ProjectedCut.reached (h : ProjectedCut o v p q) {write : Bool} {l : Loc 
     change Loc.path ⟨root, uu⟩ ∈ (positionSteps o.tc us).map (fun ss => Loc.path ⟨root, ss⟩)
     exact List.mem_map.mpr ⟨uu, hu, rfl⟩
 
+theorem ProjectedCut.places (h : ProjectedCut o v p q) (s : Store) (a : ActId)
+    (tg : Nat × String → Option Sel) : o.places v s a tg p = o.places v s a tg q := by
+  unfold OverlapAt.places OverlapAt.selected
+  rcases h with eq | ⟨root, ts, us, raw, named, sh, vs⟩
+  · rw [eq]
+  rw [raw, named, Option.bind_some, Option.bind_some]
+  have eq : concretize o.tc v s a ⟨root, ts⟩ = concretize o.tc v s a ⟨root, us⟩ :=
+    projectedWalk o.tc s (rootSel s a root) sh vs
+  simp only [Loc.select, eq]
+
 theorem ProjectedCut.atNode {P : Type} [PointReading P] {r : Realization T P} {m : Machine P} {f : Frame P}
     {fn : String} {i : Nat} {now : Store} {write : Bool} {z : Place}
     (h : ProjectedCut (r.states fn i) (r.val m f) p q) (mem : z ∈ r.reachedAt m now f fn i write p) :
