@@ -125,7 +125,7 @@ theorem newTarget (h : Located b.code m) (rows : RowsStayLocalIn b env last)
     (step : stepAt b env m src = some u) (rest : Reaches b env u last)
     {d : ActId} {n : String} (new : Mentions u (.binding d n)) (old : ¬ Mentions m (.binding d n)) :
     ∃ x f fs, m.strand? src.concerns = some x ∧ x.pending = [] ∧ x.frames = f :: fs ∧ f.act = d ∧
-      ∃ v, FromRow b m x v ∧ ∃ p ∈ v.places, p.root = .binding d n := by
+      ∃ v, FrameReach.FromRow b m x v ∧ ∃ p ∈ v.places, p.root = .binding d n := by
   obtain ⟨r, v, read, p, hp, root⟩ := new
   rcases FrameReach.takenWithRows h.inv.inv h.inv.nd h.inv.org step with
     ⟨_, eq⟩ | ⟨x, X, added, gone, B, look, _, more⟩

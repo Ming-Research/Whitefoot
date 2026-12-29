@@ -101,6 +101,33 @@ theorem handed {ns : List String} (h : Loop.Handed w a ns s t) :
     · rw [Store.root?_setRoot_other _ _ eq] at hp
       exact ⟨p, hp⟩
 
+theorem rowTarget {b : Started SiteCode} {m : Machine SourcePt} (h : Located b.code m)
+    {x : Strand SourcePt} (hx : x ∈ m.strands) {f : Frame SourcePt} {fs : Frames}
+    (head : x.frames = f :: fs) (site : b.code.siteAt f.point = none)
+    (role : f.point.caller = some (.member w)) (has : b.code.hasMember w = true)
+    {v : Held} (made : FrameReach.FromRow b m x v) {p : Place} (hp : p ∈ v.places)
+    {n : String} (root : p.root = .binding f.act n) (old : ¬ Mentions m (.binding f.act n)) :
+    w.home f.act n = f.act := by
+  obtain ⟨g, gs, store, events, control, frames, _, ran, origin⟩ := made
+  have same := (List.cons.inj (frames.symm.trans head)).1
+  subst g
+  have absent : ∀ q, m.store.root? q ≠ some v := fun q hv => old ⟨q, v, hv, p, hp, root⟩
+  change execRow x.reach (b.code.rowAt f.point f.act) m.store [] = .ok store events control at ran
+  by_cases phase : f.point.phase = memberReturnPhase
+  · simp only [SiteCode.rowAt, site, role, has, phase, beq_self_eq_true, ↓reduceIte] at ran
+    obtain ⟨rfl, back⟩ := Loop.handBack (h.straight _ hx) ran
+    rcases origin with ⟨q, got⟩ | passed
+    · obtain ⟨z, prior⟩ := handed back q v got
+      exact absurd prior (absent z)
+    · cases passed
+  · simp only [SiteCode.rowAt, site, role, has, beq_eq_false_iff_ne.mpr phase, Bool.false_eq_true,
+      ↓reduceIte] at ran
+    obtain ⟨quiet, passes⟩ := writes ran
+    rcases origin with ⟨q, got⟩ | passed
+    · exact ((quiet.refs q v got (fun eq => by rw [eq] at hp; cases hp)).resolve_left (absent q)) p hp n root
+    · exact passes v passed p hp n root
+
+#print axioms rowTarget
 #print axioms writes
 #print axioms handed
 
