@@ -103,8 +103,10 @@ theorem return_arguments {m : Machine SourcePt} {prior : List (Machine SourcePt)
   intro v hv covers
   have given := kept.given v hv covers
   refine ⟨kept.call v hv covers ?_, given⟩
+  have called := at_.traced
+  rw [row.own] at called
   exact reads.returns s act made earlier g strand store events c row start before after info st a1 a2
-    inputs args params result v at_.into at_.state traced trivial at_.taken argued hv covers given givenResult.typed kept.same.2.2.2
+    inputs args params result v at_.into at_.state called trivial at_.taken argued hv covers given givenResult.typed kept.same.2.2.2
     ⟨atEnd, kept.ended, kept.history, kept.reads⟩ givenResult.posts
 
 /-- What a call left where it ended, with the bindings it was given and, where it

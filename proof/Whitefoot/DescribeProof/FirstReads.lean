@@ -923,7 +923,7 @@ private theorem list_end {prm : RowParams} {src : Source} {pt : SourcePt} {act :
     {pi : PosInfo} (kind : pi.stmt.prod = "return_stmt") (phase : pt.phase = 17) :
     Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos))
       (stmtRow (fun q _ => q) prm src posInfo pt act f pi) := by
-  simp only [stmtRow, phase, kind]
+  simp only [stmtRow, routeReturn, phase, kind]
   refine begins_ite begins_edge ?_
   refine list_taken (copy := prm.copyResult f) (is := List.range (pi.stmt.kids.filter (·.prod == "expr")).length) ?_
   repeat' first

@@ -317,6 +317,7 @@ import Whitefoot.Concurrency
 import Whitefoot.LaunchViews
 import Whitefoot.ContextParts
 import Whitefoot.RowPlaceParts
+import Whitefoot.FrozenBorrow
 import Whitefoot.LaunchPlaces
 import Whitefoot.SideSymbols
 import Whitefoot.SourceSitesFormed
@@ -696,6 +697,17 @@ import Whitefoot.RootNames
 import Whitefoot.RowsAlong
 import Whitefoot.MemberView
 import Whitefoot.MemberSteps
+import Whitefoot.MemberSelections
+import Whitefoot.OwnProofs.NamedSelections
+import Whitefoot.OwnProofs.NamedPrefixes
+import Whitefoot.OwnProofs.NamedBindings
+import Whitefoot.OwnProofs.NamedTypes
+import Whitefoot.OwnProofs.NamedLocations
+import Whitefoot.OwnProofs.NamedAccess
+import Whitefoot.OwnProofs.NamedAnswers
+import Whitefoot.OwnProofs.NamedGrounds
+import Whitefoot.OwnProofs.NamedRows
+import Whitefoot.OwnProofs.NamedFrame
 import Whitefoot.MemberReaders
 import Whitefoot.MergedStates
 import Whitefoot.SiteCells
@@ -1734,6 +1746,7 @@ import Whitefoot.SafetyProof
 import Whitefoot.SafetyProof.Composition
 import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.PrefixInduction
+import Whitefoot.SafetyProof.MemberOwnership
 import Whitefoot.SafetyProof.MemberEntry
 import Whitefoot.SafetyProof.LaunchBindings
 import Whitefoot.SafetyProof.LaunchPositions
@@ -2529,6 +2542,7 @@ import Whitefoot.ValidityDigestProof
 import Whitefoot.ChapterSetting
 import Whitefoot.ChapterSettingProof.Parts
 import Whitefoot.ChapterSettingProof.MeasureSources
+import Whitefoot.ChapterSettingProof.MeasureWork
 import Whitefoot.ChapterSettingProof.Layout
 import Whitefoot.ChapterSettingProof.Values
 import Whitefoot.HostMeetsFit

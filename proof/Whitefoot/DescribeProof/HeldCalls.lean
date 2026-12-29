@@ -602,7 +602,7 @@ theorem stmtRow_spent {info : PosLookup} {pt : SourcePt} {f : SourceFn} {pi : Po
       {target : Option Arrival}, RowFinishes NoCall
         (edge (fun q _ => q) prm info f act pt.pos ph est target first own) :=
     RowFinishes.of_edge (fun _ => True.intro) fun _ _ _ _ => True.intro
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine Spent.of_ite (fun _ => .of_finishes jump) (fun _ => ?_)
   repeat' first
     | with_reducible exact RowFinishes.outside _

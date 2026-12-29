@@ -354,7 +354,7 @@ theorem stmtRow_lands (named : pt.fn = f.name) (caller : pt.caller = none)
       (followingWith f.body q).map
         (pointOf f.name ∘ stmtContinuation posInfo f pos) :=
     fun _ => next_point
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine RowFinishes.of_ite (fun _ => jump) (fun _ => ?_)
   repeat' first
     | with_reducible exact .outside _
