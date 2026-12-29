@@ -119,7 +119,7 @@ theorem projected_slot_typed {σ : StateSetting} {src : RangeSource} {c ver : St
     have different : ((.index i :: rest : SPath) == [.field "len"]) = false := by
       exact beq_eq_false_iff_ne.2 (by simp)
     have view : EntriesWord.ofView σ ty (.range b es ks) (.index i :: rest) = none := by
-      simp [EntriesWord.ofView, StateSetting.entriesLength, different]
+      simp [EntriesWord.ofView, StateSetting.entriesLength, different, guard]
     rw [refers] at found
     simp [RangeSource.numberAtMap, view] at found
 
