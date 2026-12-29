@@ -62,6 +62,18 @@ theorem repeated_place_types {σ : StateSetting} (a : ArrivalAt σ) (p : Place)
   exact different (DescribeProof.HeldReferences.ledFrom_type
     (aligned p t p u first second (StateProof.covers_self p)))
 
+/-- The atomic act itself rules out that placement at a different type. -/
+theorem repeated_type_refused {σ : StateSetting} (a : ArrivalAt σ) (p : Place)
+    (t u : σ.Ty) (different : t ≠ u) (v : SValuation) :
+    let S : State σ := { roots := [("first", "v")], nodes := [⟨"v", .ver .base, t⟩] }
+    let b := { a with place := fun _ => some p }
+    ¬ ActTaken σ S v b b (.atomic "again" "w" u "open") := by
+  intro S b taken
+  obtain ⟨q, ⟨placed, _⟩, _, _, _, _, _, _, _, _, _, _, _, matching⟩ := taken
+  have eq : p = q := Option.some.inj placed
+  have same : some t = some u := matching ("first", "v") List.mem_cons_self rfl (congrArg some eq)
+  exact different (Option.some.inj same)
+
 /-- The entries among the acts of an edge, each from the arrival the one before it
 leads to. The object is the one the store has at the name's binding. -/
 private def entries (s : Store) : State σ1 → List (Act σ1) → ArrivalAt σ1 → Option (List Entry)

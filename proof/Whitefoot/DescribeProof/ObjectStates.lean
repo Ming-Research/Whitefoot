@@ -71,7 +71,7 @@ theorem objectStep (h : LandsAt w permits src env start received m') (covered : 
   · exact birth.meets h covered before described expressions listed at_ type
   · obtain ⟨n, n', later, s, f, shorter, birth, rfl⟩ := birth_of created
     rintro a earlier t g _ _ _ _ _ _ within ⟨_, _, _, _, _, _, look, _, mode, frames, _⟩ bound edge atomic
-    obtain ⟨i, _, _, _, _, named, sub', one, mapped⟩ := GuardedStates.begun_type
+    obtain ⟨i, _, _, _, _, named, sub', one, mapped, _⟩ := GuardedStates.begun_type
       ((ran.toLandsAt).suffix ex within) covered (soFar_before so within)
       look mode frames edge atomic
     obtain rfl := bound_unique named bound

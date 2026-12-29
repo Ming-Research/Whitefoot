@@ -144,6 +144,7 @@ theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} 
     {a : ArrivalAt σ} (away : ∀ i, ReferentsApart S a (.state i))
     {M : Store} (alike : Alike M a.store) (constants : ConstantsKept σ.toRelSetting a.entry M)
     {act : ActId} {t : Array Event} {o : ObjId} {old : σ.History} (opens : Opens σ M old t act binder sty o)
+    (same : SameStateType S a ⟨.state o, []⟩ sty)
     (at_binder : a.place binder = some (Place.binding act binder))
     (valid : ∀ r ∈ S.roots, σ.refValid a.history (.binding act r.1) = Kernel.refValid t (.binding act r.1))
     (named : RootsNamed S a M act) (prior : SValuation → Prop) :
@@ -153,7 +154,9 @@ theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} 
       (S.applyAll (openingActs tag x binder sty rty)).formalsRooted = true ∧
       (∀ i, ReferentsApart (S.applyAll (openingActs tag x binder sty rty)) b (.state i)) ∧
       (∀ r ∈ (S.applyAll (openingActs tag x binder sty rty)).roots,
-        r.1 = binder ∨ r.1 = referentName binder ∨ r ∈ S.roots) ∧
+        r.1 = binder ∨
+          (r.1 = referentName binder ∧ (S.applyAll (openingActs tag x binder sty rty)).tyOf r.2 = some sty) ∨
+          (r ∈ S.roots ∧ r.1 ≠ referentName binder)) ∧
       ∀ r ∈ (S.applyAll (openingActs tag x binder sty rty)).roots,
         σ.refValid b.history (.binding act r.1) = Kernel.refValid t (.binding act r.1) := by
   obtain ⟨⟨w, content, typed, meets⟩, own, stored, bound, spared⟩ := opens
@@ -201,7 +204,7 @@ theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} 
         cases refers
   have entered : ActsTaken σ S [.atomic (referentName binder) (tag "state") sty (tag "atomic")] a a1 prior _ :=
     taken_one fun v _ covers => ⟨[(tag "state", some (.owned w))], (atomic_nodes well.wellFormed entry v typed).1,
-      atomic_taken laws well entry covers rooted (p := p) rfl (away o) read typed constants
+      atomic_taken laws well entry covers rooted (p := p) rfl (away o) same read typed constants
         (fun c _ _ _ => (alike.root (.constant c) trivial).symm) kept meets⟩
   -- the reference to the whole state
   obtain ⟨last, opened, content⟩ := opened_formed laws well1.wellFormed shape (a := a1) (p := p)
@@ -270,8 +273,15 @@ theorem opening_taken (laws : StateLaws σ) {hist : Array Event → σ.History} 
     have mem := (List.mem_filter.1 mem).1
     rw [sameRoots, shape.roots] at mem
     rcases List.mem_cons.1 mem with rfl | mem
-    · exact .inr (.inl rfl)
-    · exact .inr (.inr (List.mem_filter.1 mem).1)
+    · refine .inr (.inl ⟨rfl, ?_⟩)
+      have node : (⟨tag "state", .ver .base, sty⟩ : SNode σ) ∈
+          (S.perform (.atomic (referentName binder) (tag "state") sty (tag "atomic"))).nodes := by
+        rw [shape.nodes]
+        exact List.mem_cons_of_mem _ List.mem_cons_self
+      exact (RootTypes.keeps_act laws well2 bind).nodes.tyOf _
+        ((RootTypes.keeps_act laws well1 form).nodes.tyOf _ (tyOf_of_mem well1.nodup node))
+    · obtain ⟨old, off⟩ := List.mem_filter.1 mem
+      exact .inr (.inr ⟨old, by simpa using off⟩)
   · refine (chosen _ (List.mem_map_of_mem mem)).trans ?_
     unfold validThere
     by_cases same : r.1 = binder
@@ -305,6 +315,10 @@ theorem openings_taken (laws : StateLaws σ) {hist : Array Event → σ.History}
     (formed : S.actsFormed (ops.flatMap ObjectOpening.acts) = true) (rooted : S.formalsRooted = true) {a : ArrivalAt σ}
     (away : ∀ i, ReferentsApart S a (.state i)) (alike : Alike M a.store) (constants : ConstantsKept σ.toRelSetting a.entry M)
     (opens : ∀ op ∈ ops, ∃ o, Opens σ M old t act op.binder op.sty o)
+    (same : ∀ op ∈ ops, ∀ op' ∈ ops, ∀ i, Opens σ M old t act op.binder op.sty i →
+      Opens σ M old t act op'.binder op'.sty i → op.sty = op'.sty)
+    (previous : ∀ op ∈ ops, ∀ i, Opens σ M old t act op.binder op.sty i →
+      ∀ rv ∈ S.roots, a.place rv.1 = some ⟨.state i, []⟩ → S.tyOf rv.2 = some op.sty)
     (at_binder : ∀ op ∈ ops, a.place op.binder = some (Place.binding act op.binder))
     (valid : ∀ r ∈ S.roots, σ.refValid a.history (.binding act r.1) = Kernel.refValid t (.binding act r.1))
     (named : RootsNamed S a M act) (prior : SValuation → Prop) :
@@ -324,6 +338,7 @@ theorem openings_taken (laws : StateLaws σ) {hist : Array Event → σ.History}
     obtain ⟨o, one⟩ := opens op List.mem_cons_self
     obtain ⟨b, mid, taken, alike1, entry1, took1, place1, rooted1, away1, roots1, valid1⟩ :=
       opening_taken laws reads well (tag := op.tag) (x := op.x) (rty := op.rty) formed.1 rooted away alike constants one
+        (fun rv mem _ at_ => previous op List.mem_cons_self o one rv mem at_)
         (at_binder op List.mem_cons_self) valid named prior
     have apart : ∀ op' : ObjectOpening σ, referentBinding op'.binder = none → op'.binder ≠ referentName op.binder := by
       intro op' own same
@@ -332,6 +347,20 @@ theorem openings_taken (laws : StateLaws σ) {hist : Array Event → σ.History}
     obtain ⟨c, out, rest, alike2, entry2, took2, place2, valid2⟩ := ih (S := S.applyAll op.acts) (a := b)
       (RootTypes.applyAll_wf laws well formed.1) formed.2 rooted1 away1 alike1 (by rw [entry1]; exact constants)
       (fun op' mem => opens op' (List.mem_cons_of_mem _ mem))
+      (fun x hx y hy => same x (List.mem_cons_of_mem _ hx) y (List.mem_cons_of_mem _ hy))
+      (fun op' mem i next rv here placed => by
+        rw [place1] at placed
+        rcases roots1 rv here with new | ⟨opened, typed⟩ | ⟨before, off⟩
+        · rw [new, ite_eq_right (apart op one.own), at_binder op List.mem_cons_self] at placed
+          cases placed
+        · rw [ite_eq_left opened] at placed
+          have eq : o = i := by simpa using placed
+          subst i
+          rw [← same op List.mem_cons_self op' (List.mem_cons_of_mem _ mem) o one next]
+          exact typed
+        · rw [ite_eq_right off] at placed
+          exact (RootTypes.keeps_acts laws well formed.1).nodes.tyOf _
+            (previous op' (List.mem_cons_of_mem _ mem) i next rv before placed))
       (fun op' mem => by
         obtain ⟨_, other⟩ := opens op' (List.mem_cons_of_mem _ mem)
         rw [place1, ite_eq_right (apart op' other.own)]
@@ -351,8 +380,8 @@ theorem openings_taken (laws : StateLaws σ) {hist : Array Event → σ.History}
           · rw [new, at_binder op List.mem_cons_self] at at_
             rw [new]
             exact .inl (Option.some.inj at_).symm
-          · exact absurd same opened
-          · exact named r old q at_)
+          · exact absurd same.1 opened
+          · exact named r old.1 q at_)
       mid
     refine ⟨c, out, taken.append rest, alike2, entry2.trans entry1, took2.trans took1, fun r => ?_, fun r mem => ?_⟩
     · rcases place2 r with ⟨op', mem, o', facts⟩ | ⟨off, same⟩

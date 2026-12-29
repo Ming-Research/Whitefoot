@@ -1065,7 +1065,8 @@ with the arrival before it outside that root, since other strands' statements
 may have written the state since then, no parameter's referent being placed
 under the object's store root (`ReferentsApart`) and no other root of the state
 reading under it (`StoreRootApart`) unless the store there stays as it
-was, and the invariants it adds hold there,
+was. Each ordinary root already at that place has the same type
+(`SameStateType`), and the invariants the entry adds hold there,
 which every edge that leaves a block on that object owes [REL-3], and the
 references valid before it are valid after it (`historyKept`); a root's
 leaving scope ends the references into it (`historyLeft`) and changes nothing

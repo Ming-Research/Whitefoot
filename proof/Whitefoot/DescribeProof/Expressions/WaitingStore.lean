@@ -42,7 +42,7 @@ private theorem next_whole {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
     obtain ⟨_, _, _, _, _, _, _, _, _, _, same, _⟩ := took
     exact .inl (congrFun same.2.1 r)
   | atomic root ver ty site =>
-    obtain ⟨q, ⟨placed, _⟩, _, _, _, other, _, _, _, _, _, _, path⟩ := took
+    obtain ⟨q, ⟨placed, _⟩, _, _, _, other, _, _, _, _, _, _, path, _⟩ := took
     by_cases eq : r = root
     · subst r
       cases Option.some.inj (placed.symm.trans at_)

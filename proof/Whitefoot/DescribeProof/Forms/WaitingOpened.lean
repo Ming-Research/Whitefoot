@@ -4,6 +4,7 @@ import Whitefoot.DescribeProof.Forms.OpeningFollows
 import Whitefoot.DescribeProof.Forms.SharingCases
 import Whitefoot.DescribeProof.Forms.WaitingBinder
 import Whitefoot.DescribeProof.Forms.WaitingRead
+import Whitefoot.DescribeProof.GuardedStates
 import Whitefoot.DescribeProof.WritesFollow
 import Whitefoot.StateProof.Header.Iterations
 
@@ -179,14 +180,28 @@ theorem waiting_opened (h : DescribePremises w permits src env start received)
     exact ⟨i, at_⟩
   have binders := (waiting_binder h covered free so others look owes mode frames H.fn_ H.stands stored).1
   have named := waiting_named h covered free so others live look owes mode frames H.fn_ H.stands stored H.state
+  have inside : ∀ op ∈ ops, Act.atomic (referentName op.binder) (op.tag "state") op.sty (op.tag "atomic") ∈
+        ((done ++ opens) ++ gs) ++ after :=
+      fun op mem => List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
+        (List.mem_flatMap.2 ⟨op, mem, List.mem_cons_self⟩)))
+  have actual : ∀ op ∈ ops, ∀ i, Opens (R.setting src) m.store (R.history src m.trace) m.trace f.readAct
+      op.binder op.sty i → ∃ n rest own, (n :: rest) <:+ (m :: prior) ∧
+        GuardedStates.OneType w src env start received n i own ∧ R.ownType src op.sty = some own ∧
+        ∃ handle, (R.cells src).state handle = some own := by
+    intro op mem i opening
+    obtain ⟨j, n, rest, own, _, bound, sub, one, mapped⟩ :=
+      GuardedStates.begun_type (h.runsAt free (newest_reached so.execution)).toLandsAt covered so
+        look mode frames transfer (inside op mem)
+    have stored : Reader.BoundObject m.store f.act i (referentName op.binder) := by
+      unfold Reader.BoundObject
+      rw [referentBinding_referentName, ← H.own]
+      exact opening.stored
+    obtain rfl := GuardedStates.bound_unique bound stored
+    exact ⟨n, rest, own, sub.trans (List.suffix_cons _ _), one, mapped⟩
   have ready : ∀ op ∈ ops, ∃ i, Opens (R.setting src) m.store (R.history src m.trace) m.trace f.readAct op.binder
       op.sty i := by
     intro op mem
-    have inside : Act.atomic (referentName op.binder) (op.tag "state") op.sty (op.tag "atomic") ∈
-        ((done ++ opens) ++ gs) ++ after :=
-      List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
-        (List.mem_flatMap.2 ⟨op, mem, List.mem_cons_self⟩)))
-    obtain ⟨i, at_, state_⟩ := opened_state guarded look owes mode frames alone transfer inside
+    obtain ⟨i, at_, state_⟩ := opened_state guarded look owes mode frames alone transfer (inside op mem)
     obtain ⟨z, hz, eq⟩ := name_of op mem
     obtain ⟨bound, spared⟩ := binders z hz
     rw [← eq, ← H.own] at bound spared
@@ -207,6 +222,17 @@ theorem waiting_opened (h : DescribePremises w permits src env start received)
       rw [storeA] at kept
       exact kept)
     ready
+    (fun x hx y hy i first second => by
+      obtain ⟨_, _, _, sub, one, tx, handle, stateTy⟩ := actual x hx i first
+      obtain ⟨_, _, _, sub', two, ty, _⟩ := actual y hy i second
+      obtain rfl := GuardedStates.OneType.same so.execution sub sub' one two
+      exact h.types.state_injective handle _ _ _ stateTy tx ty)
+    (fun _ _ i _ rv mem placed => by
+      obtain ⟨r, before, eq⟩ := rootless_roots rootless state rv mem
+      have off := others.apart s f st callers i look frames (by rw [empty]; exact List.not_mem_nil) state H.state
+      have check := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 off r before)).1
+      rw [eq, ← congrFun placeA rv.1, placed, Option.all_some] at check
+      simp at check)
     (fun op mem => by
       obtain ⟨z, _, eq⟩ := name_of op mem
       rw [eq]

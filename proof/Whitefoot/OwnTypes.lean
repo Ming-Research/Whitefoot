@@ -39,6 +39,7 @@ def TypedValuesMatch (σ : StateSetting) (ownType : σ.Ty → Option Ty) : Prop 
 - `invariants`: types it gives one type have the same invariants, so a value
   that satisfies those of one satisfies those of the other.
 - `typed`: types it gives one type have the same values.
+- `state_injective`: each shared state type has at most one preimage.
 - `states`: it gives the state of a handle's object the type the cells give
   it, and gives it one [SHARE-1].
 - `fields`, `payloads`, `elements`: it gives each part of a type the type the
