@@ -4,6 +4,7 @@ import Whitefoot.StateSourceCode
 import Whitefoot.TypeProof.Segments
 import Whitefoot.Typing
 import Whitefoot.ValidityDigest
+import Whitefoot.WindowRecords
 
 /-!
 # The setting the chapters' own definitions give (parts L3 to L9)
@@ -17,10 +18,11 @@ input of `ChapterInput` that another part fills. It mentions no program.
   `MT.agrees` is no equality: a type that does not read agrees with every type.
 * **Parts and slots.** A field's, a payload's and an element's type, and the
   slot of an offset, come from the `TypeCells` chapter 7 reads
-  (`ChapterInput.cells`), so an offset has one slot in both chapters. A map has
-  no `len`, so its entries are no elements here, nor are those of a view of
-  them. A type that holds the run a reference names is no type of a program,
-  and has no such part.
+  (`ChapterInput.cells`), so an offset has one slot in both chapters. A map is
+  indexed by keys, so its entries are no elements of it. A view of selected
+  entries has them as elements, in the order of the selection. A type that
+  holds the run a reference names is no type of a program, and has no such
+  part.
 * **Words.** `MeasureCell.read` reads a measure from its word, bounded as the
   type's Measures cell bounds it: a constant measure is the type's constant
   whatever the word holds, and a length is at most a constant capacity. So what
@@ -101,8 +103,8 @@ def TypeCells.overModes (tc : TypeCells Ty) : TypeCells MT where
   noValue
     | .owned t => tc.noValue t
     | _ => false
-  state
-    | .owned t => (tc.state t).map .owned
+  object
+    | .owned t => (tc.object t).map fun p => (p.1, .owned p.2)
     | _ => none
   canHoldElements
     | .owned t => tc.canHoldElements t
@@ -202,8 +204,8 @@ structure ChapterInput where
   rowWrites : String → List (String × RowRegion)
   /-- The operation table row a function is the record of (L5). -/
   rowOp : String → Option String
-  /-- What such a row gives its windows and its result (L5). -/
-  rowStored : String → List (MT × Owned) → Option (List Owned × Owned)
+  /-- A construction's value at its instance, including its type arguments. -/
+  constructed : String → List (MT × Owned) → Option Owned
   /-- The reference parameters of a row's record in order, each with its place
   among the operands (L6). -/
   rowRefs : String → List (String × Nat)
@@ -277,9 +279,9 @@ def partSteps (ty : MT) : List (SStep × MT) :=
     | .payload vn f => (I.payloadField ty vn f).map fun e => (s, e.2)
     | .index _ => none
 
-/-- The element type of a storage or a run. -/
+/-- The element type of storage, a run or a selection in capture order. A map itself has byte keys. -/
 def element : MT → Option MT
-  | .owned t => if I.cells.keyed t || (I.cells.entryView t).isSome then none else (I.cells.elem t).bind partMode
+  | .owned t => if I.cells.keyed t then none else (I.cells.elem t).bind partMode
   | _ => none
 
 /-! ## Measures and slots -/
@@ -459,6 +461,28 @@ it, `fitsTy`. No value is a run. -/
 def typed (w : Owned) : MT → Bool
   | .owned t => fitsTy I.cells t w
   | _ => false
+
+/-- Each retained window has an element type for the slot operations of
+the state. Even an empty window needs one when growth makes new slots. -/
+def selectableWindows (row : WindowRow) (ts : List Ty) : Bool :=
+  (WindowRecords.windowRefs row.op).all fun ref =>
+    (ts[ref.2]?).any fun t =>
+      (if row.boxed then boxContent t else some t).any fun u => (I.element (.owned u)).isSome
+
+/-- The same window evaluator as the supplied record, on the operand types
+and values that the row admits. The state keeps the windows and the result. -/
+def storedWindow (row : WindowRow) (ts : List Ty) (vs : List Owned) : Option (List Owned × Owned) := do
+  guard ((row.admits ts).isSome && I.selectableWindows row ts)
+  let r ← row.eval Layouts.machine ts vs
+  return (r.windows, r.result)
+
+/-- The operation's answer at the state's operands. Construction instances
+supply their own type arguments and never leave a window behind. -/
+def rowStored (op : String) (os : List (MT × Owned)) : Option (List Owned × Owned) := do
+  guard (os.all fun x => I.typed x.2 x.1)
+  match windowRows.find? (·.op.spelling == op) with
+  | some row => I.storedWindow row (← os.mapM fun x => MT.ownedTy? x.1) (os.map (·.2))
+  | none => return ([], ← I.constructed op os)
 
 /-- An integer type's least and greatest value. -/
 def _root_.Kernel.MT.range : MT → Option (Int × Int)

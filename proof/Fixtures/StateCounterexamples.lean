@@ -573,14 +573,12 @@ def elementOf (r : String) : HeaderLoc := { root := r, steps := [.place (.index 
 
 /-- The locations of the reference the root `x` holds, one for each root it
 names. -/
-def locationsOf (st : Cx) (x : String) (outer : List HeaderInfo := []) : List HeaderLoc :=
-  ((st.rootVer x).toList.flatMap (st.locations fun c => outer.findSome? (·.locOf c))).foldl joinLoc []
+def locationsOf (st : Cx) (x : String) : List HeaderLoc :=
+  ((st.rootVer x).toList.flatMap st.allLocations).foldl joinLoc []
 
 /-- Whether a next input adds nothing to the locations a header has. -/
-def settledAt (h : HeaderInfo) (input : Cx) (outer : List HeaderInfo := []) : Bool :=
-  h.summaries.all fun (x, ls) =>
-    ((input.rootVer x).toList.flatMap (input.locations fun c => (h :: outer).findSome? (·.locOf c))).foldl
-      joinLoc ls == ls
+def settledAt (h : HeaderInfo) (input : Cx) : Bool :=
+  h.summaries.all fun (x, ls) => ((input.rootVer x).toList.flatMap input.allLocations).foldl joinLoc ls == ls
 
 namespace Summary
 
@@ -2151,7 +2149,7 @@ theorem keeps (o0 : Owned) (h0 : headerOverlay cx false o0 p1 ty pats = p1) :
 /-- An honest iteration passes the corrected premise. -/
 theorem honestRound : UnwrittenKept cx entering h (at_ p1) (at_ p2) := by
   unfold UnwrittenKept
-  refine ⟨rfl, rfl, fun x _ _ _ => rfl, ?_⟩
+  refine ⟨fun _ _ => rfl, rfl, fun x _ _ _ => rfl, ?_⟩
   intro r hr p hp
   rw [roots_eq, List.mem_singleton] at hr
   subst hr
@@ -2237,7 +2235,7 @@ def hWhole : HeaderInfo := { name := "L", writes := [("x", { path := [] })] }
 
 theorem wholeStep : UnwrittenKept cx entering hWhole a0 a1 := by
   unfold UnwrittenKept
-  refine ⟨rfl, rfl, fun x _ _ _ => rfl, ?_⟩
+  refine ⟨fun _ _ => rfl, rfl, fun x _ _ _ => rfl, ?_⟩
   intro r hr p hp
   rw [roots_eq, List.mem_singleton] at hr
   subst hr
@@ -2251,14 +2249,14 @@ end VacatedRoot
 
 /-! ## HeaderCoversEveryIteration: a root that holds a reference and is written below
 
-`typedHeld` holds of a reference at every type with neither a range nor
-variants, so a state may cover an arrival at which a root of a struct type
-holds a reference. The loop writes `x.hi`. The entering state covers the
+`typedHeld` held of a reference at every type with neither a range nor
+variants, so a state could cover an arrival at which a root of a struct type
+holds a reference. The loop writes `x.hi`. The entering state covered the
 arrival on entering the loop. A header version's content was an overlay of
 owned values only, so it was no content or an owned one whatever own value
-the valuation gave it, while the store holds the reference. A reference has
-no part for a changed place to name, so the version now holds the entering
-content, and every valuation covers the arrival. -/
+the valuation gave it, while the store holds the reference. A reference is now a
+content of reference types alone, so neither state covers the arrival. A struct
+there is covered. -/
 
 namespace StoredReference
 
@@ -2271,8 +2269,13 @@ def v (own : Option Held) : SValuation :=
   val a [] (("z", held) :: own.toList.map fun w => ("L x", w))
 
 #guard entering.WellFormed && h.formedIn entering [entering]
-#guard covers entering a (v none)
-#guard [some held, none, some (.owned (pairV 1 2 3))].all fun own => covers hdr a (v own)
+#guard !typedHeld cx held T.pair
+#guard !covers entering a (v none)
+#guard [some held, none, some (.owned (pairV 1 2 3))].all fun own => !covers hdr a (v own)
+
+/-- The arrival with a struct at `x`. -/
+def aPair : ArrivalAt cx := arriveCx [("x", .owned (pairV 4 5 6)), ("y", .owned (pairV 1 2 3))]
+#guard covers entering aPair (val aPair [] [("z", .owned (pairV 4 5 6))])
 
 end StoredReference
 
@@ -2524,6 +2527,14 @@ def supplied (h : HeaderInfo) : SValuation := h.withSummaries pointers a v
 -- An ordinary root that holds the same reference is summarized.
 #guard (summary "q").formedIn pointers [pointers] && summaryAgreement cxF pointers (summary "q") (supplied (summary "q")) a
 #guard (problems (header cxF neverF pointers (summary "q")) (supplied (summary "q"))).isEmpty
+
+-- A reference that has ended may have been formed through a map's key, and
+-- keeps the key's place. A value that is no reference is none.
+def ended (x : Held) : ArrivalAt cxF :=
+  { a with store := storeOf [("s", .ref (pl "t")), ("p", .range (pl "s").run []), ("t", o 1), ("q", x)] }
+def agrees (x : Held) : Bool :=
+  summaryAgreement cxF pointers (summary "q") ((summary "q").withSummaries pointers (ended x) v) (ended x)
+#guard agrees (.ref (pl "t")) && agrees (.ref (pl "t") [pl "s"]) && !agrees (o 1)
 
 end FormalSummary
 
@@ -3100,7 +3111,16 @@ now reads the least value in both cases. -/
 
 namespace UntakenOwn
 
-open UntakenValue (cxI CxI sigI)
+open UntakenValue (cxI CxI)
+
+/-- `UntakenValue`'s parameters with `x` of the type `u8`, that of `m`, which the
+comparison `m < x` takes [OP-17]. -/
+def sigI : EntrySig cxI :=
+  { fn := "f", params := ([("x", u8, false), ("s", T.insn, false)] : List (String × T × Bool)),
+    contract := { params := ["x", "s"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+/-- The content of `x`, 9. -/
+def nine : Owned := .int 8 false 9
 
 def base : CxI := (stateAtEntry cxI sigI).applyAll [.read "vx" "x" []]
 def onBranch : CxI := base.applyAll [.own "m" u8]
@@ -3110,13 +3130,14 @@ def joined : CxI := join cxI "J" fork [compared, fork]
 
 /-- An arrival that took the second input of both joins, `x` at 9. -/
 def a : ArrivalAt cxI :=
-  { store := storeOf [("x", o 9), ("s", .owned (jump 4))], entry := storeOf [("x", o 9), ("s", .owned (jump 4))],
+  { store := storeOf [("x", .owned nine), ("s", .owned (jump 4))],
+    entry := storeOf [("x", .owned nine), ("s", .owned (jump 4))],
     history := ([] : List Root), place := fun r => some (pl r),
     took := fun j => if j == "K" || j == "J" then some 1 else none }
 
 /-- The valuation that gives `m` the content `h`. -/
 def vWith (h : Held) : SValuation :=
-  { base := fun x => [("entry x", u 9), ("entry s", jump 4)].lookup x,
+  { base := fun x => [("entry x", nine), ("entry s", jump 4)].lookup x,
     own := fun x => if x == "m" then some h else none, took := a.took, place := a.place }
 def probsO (st : CxI) (h : Held) : List String := (checkCovers cxI st a (vWith h) (fun _ => "")).problems
 
@@ -5717,7 +5738,11 @@ private theorem frame_kept (r : Bool) : (a r).sameBut (left r) := by
 
 example (r : Bool) : ActTaken stSetting (before r) (v r) (a r) (left r) act := by
   refine ⟨{ cond := [], root := "q^", ver := "entry q^", path := [] }, slot 1, some (o 9),
-    ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_, ?_, ?resolves⟩
+    ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_, ?_, ?resolves, ?leaves⟩
+  case leaves =>
+    intro g eq
+    obtain rfl := Option.some.inj eq
+    exact ⟨u64, by cases r <;> rfl, by decide +kernel⟩
   case resolves =>
     intro none_ h t ty content type referent
     cases r <;> first
@@ -7880,7 +7905,7 @@ def acts : List (Act cx) :=
    cut "deeper" (childOf "viaP"), .declare "r" "r" "p" "r0"]
 def seed := operands.applyAll acts
 def locs (names : List String) : List HeaderLoc :=
-  (names.flatMap (seed.locations fun _ => none)).foldl joinLoc []
+  (names.flatMap seed.allLocations).foldl joinLoc []
 def info (names : List String) : HeaderInfo :=
   { name := "H", writes := [("r", { path := [] })], summaries := [("r", locs names)] }
 def runs (n : Nat) : HeaderLoc := { runOf "xs" with steps := List.replicate n (.run .range) }
@@ -7914,7 +7939,7 @@ def later := h.withSummaries back a first
 def again := cut "again" (childOf (h.summaryName "r"))
 def innerSeed := hdr.applyAll [again, .write "r" [] (.value "again") "inner r"]
 def inner : HeaderInfo :=
-  { name := "I", writes := [], summaries := [("r", locationsOf innerSeed "r" [h])] }
+  { name := "I", writes := [], summaries := [("r", locationsOf innerSeed "r")] }
 def innerInput (w : SValuation) :=
   inner.withSummaries innerSeed a (w.supply [("again", some held), ("again len", some (o 1))])
 #guard again.formedIn hdr && inner.formedIn innerSeed [] &&
@@ -8102,7 +8127,7 @@ def step (w : SValuation) := loop.withSummaries edge a (SelfSlice.keepInput w)
 def selected (w : SValuation) := SameAddress.chosen headState "I r" w
 
 #guard innerSeed.WellFormed && loop.formedIn innerSeed [edge] && headState.actsFormed body && edge.WellFormed &&
-  settledAt loop edge [h]
+  settledAt loop edge
 #guard [first, later, deepest].all fun w =>
   let v := start w
   let input := SelfSlice.keepInput v
@@ -8157,7 +8182,7 @@ def seen := (st.locationsIn (fun _ => true) (fun _ _ => none) (st.nodes.length +
 -- once.
 #guard noRepeat (seen.map (·.1)) && seen.map (·.2.length) == seen.map fun _ => 1
 #guard ["A r", "B r", "C r", "last"].zipIdx.all fun (x, i) =>
-  st.locations (fun _ => none) x == [SlicePositions.runs (i + 2)]
+  st.allLocations x == [SlicePositions.runs (i + 2)]
 
 end SharedParents
 

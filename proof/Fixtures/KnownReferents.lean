@@ -268,11 +268,11 @@ private def candidates {σ : StateSetting} (sp : SourceStateParams σ) (src : So
     (buildFn DeclaredPlaces.params sp src f).headers.map fun (_, h) =>
       h.anywhere.map fun (r, _) => (r.takeWhile (· != '@')).toString
 
-/-- Keep the overlay roots and the holder summaries separate. -/
+/-- Keep the overlay roots, a loop's counter apart, and the holder summaries separate. -/
 def changed {σ : StateSetting} (c : SrcCode σ) : List (List String × List String) :=
   let bare := fun r : String => (r.takeWhile (· != '@')).toString
   c.table.filterMap fun (_, i) => match i with
-    | .header _ _ h => some (h.overlayRoots.map bare, h.summaries.map (bare ·.1))
+    | .header _ _ h => some ((h.overlayRoots.filter fun r => h.counted.map (·.root) != some r).map bare, h.summaries.map (bare ·.1))
     | _ => none
 
 private def runs := ["  let v = array_filled::<u64, 4>(value: 1_u64);", "  let z = array_filled::<u64, 4>(value: 2_u64);"]

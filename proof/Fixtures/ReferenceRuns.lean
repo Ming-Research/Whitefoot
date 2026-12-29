@@ -38,7 +38,7 @@ def bodies : OwnProgram String := [
       { evs := [.formRef "again" (at_ "part" [.deref])], succ := [4] },
       { evs := [.formEntries "entries" (at_ "m" []) (at_ "ks" []) 0], succ := [5] },
       { evs := [.selectRef (at_ "one" [.deref]) 1 [("payload", 0)]], succ := [6] },
-      { evs := [.atomicBegin "state" (at_ "h" []) []], succ := [7] },
+      { evs := [.atomicBegin "state" (at_ "h" []) {}], succ := [7] },
       { evs := [.call 1 [.own (.use (at_ "v" []) .bare), .ref (at_ "again" [.deref]), .ref (at_ "one" [.deref])] [] []
           false], succ := [8] },
       { evs := [.update (at_ "v" []) 1 [.ref (at_ "v" [.segAll "Array<u64>"]), .ref (at_ "payload" [.deref])] []],

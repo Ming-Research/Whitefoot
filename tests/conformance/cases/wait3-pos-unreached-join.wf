@@ -1,0 +1,13 @@
+fn tick(value: u64) -> result: u64 pure waits {
+  return value;
+}
+
+fn spin(value: u64) -> result: u64 pure waits {
+  let unread = spawn tick(value: value);
+  loop {
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

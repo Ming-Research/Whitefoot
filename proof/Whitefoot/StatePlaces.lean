@@ -55,12 +55,14 @@ def SubscriptSelects (prm : RowParams) (src : Source) (σ : StateSetting) (t : �
     if hasNode s.kids "range_tail" = true then ∃ tc, σ.rangeCells = some tc ∧ tc.subscript t = sub else SlotSelects σ t sub
 
 /-- The setting takes a place's step from a base of the type `t` as the rows
-do. A name is a measure only as a place's last step (`measured?`). -/
+do. A name is a measure only as a place's last step (`measured?`), and one the
+rows read as a measure is no field of the type [MSR-1], so a place that ends in
+one has no part a write could go to. -/
 def StepSelects (prm : RowParams) (src : Source) (σ : StateSetting) (t : σ.Ty) (last : Bool) (s : Tree) : Prop :=
   match s.kids with
   | [.leaf _, .leaf f] =>
     match (if last then prm.measure src s else none) with
-    | some how => MeasureSelects σ t f.text how
+    | some how => σ.field t f.text = none ∧ MeasureSelects σ t f.text how
     | none => ∀ i, prm.step src s = some i → (σ.field t f.text).map (·.1) = some i
   | [.leaf _, .leaf v, .leaf _, .leaf f] =>
     ∀ i, prm.step src s = some i → (σ.payloadField t v.text f.text).map (·.1) = some i
@@ -198,6 +200,9 @@ def ReleasesEach (prm : RowParams) : Prop :=
   place the source writes takes the same step in both: a field's and a payload
   field's index, a subscript's slot with the path to it, a measure's value and
   a run's slots.
+- `measures`: a step the rows read as a measure is no field to them [OP-15], so
+  no walk of a place goes on below it. A measure that a field declares is that
+  field [MSR-1], and the rows read it as one.
 - `constructions`, `arms`, `destructured`: a constructed value has the tag and
   the order of fields its type has, and an arm or a destructuring reads the
   fields its variant or struct has.
@@ -211,6 +216,7 @@ structure PlacesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ
   places : ∀ f ∈ src.fns, ∃ (rootTy : String → Option σ.Ty) (pageTy : σ.Ty → Option σ.Ty),
     PageTypes pageTy ∧ AllGiven (typeEquations prm sp src f rootTy pageTy) ∧
     ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → PlaceSelects prm src f rootTy x.1 p
+  measures : ∀ s how, prm.measure src s = some how → prm.step src s = none
   constructions : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (ck : List Tree) (tag : Nat) (fields : List String) (t : σ.Ty),
     x.2.kids = [.node "call" ck] → resolveCall prm src (.node "call" ck) = .construction tag fields →
     sp.exprTy f x.1 x.2 = some t →

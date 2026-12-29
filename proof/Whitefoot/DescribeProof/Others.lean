@@ -1,8 +1,8 @@
+import Whitefoot.DescribeProof.Executed
 import Whitefoot.DescribeProof.Formed
 import Whitefoot.DescribeProof.History
 import Whitefoot.DescribeStatements
 import Whitefoot.ReadyArrivalsProof
-import Whitefoot.SafetyProof
 import Whitefoot.StateProof.Untouched
 import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.ConcurrencyProof.StrandSteps
@@ -26,13 +26,10 @@ strand whose record it leaves as it was:
   versions follow the store as they did (`versionsFollow_same`), where every
   root of the state is placed under a root the strand can read.
 
-`others_kept` puts them together: it is the clause `others` of `OthersKeep`,
-but for the hidden slots, with one premise more, that the roots of the state at
-the strand's point are placed so. The slots and that premise are #2021's. The
-premise does not hold as it stands of what a member run in order calls:
-`Readable` places a strand's own bindings in activations of the strand's origin,
-and a member's are of an origin of its own, which the strand runs
-(`SiteFramesStand`).
+`others_since` puts them together, with the hidden slots, which are bindings of the
+activation: it is the clause `others` of `OthersKeep` with one premise more, that
+the roots of the state at the strand's point are placed so.
+`Others/Places.lean` proves the premise, and `Others/Proved.lean` the other clauses.
 -/
 
 namespace Kernel
@@ -51,8 +48,8 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m'
 
 /-- A step that is neither one of strand `s` nor the host's production for it
 keeps the store at every root `s` can read. -/
-theorem source_keeps (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached m') {src : StepSource}
-    (step : stepAt R.code R.env m src = some m') (other : src ≠ .strand s) (away : src ≠ .host s)
+theorem source_keeps (reach : R.Reached m) (run : R.AgreedRun m) {src : StepSource}
+    (next : R.Edge m src m') (step : stepAt R.code R.env m src = some m') (other : src ≠ .strand s) (away : src ≠ .host s)
     (found : m.strand? s = some st) (busy : st.frames ≠ []) : SameOn (Readable s st.holding) m.store m'.store := by
   cases src with
   | strand t =>
@@ -65,7 +62,7 @@ theorem source_keeps (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reach
         obtain ⟨_, _, raw⟩ := stepBy_next step'
         simp only [stepStrand, h] at raw
         split at raw <;> cases raw
-    exact OtherStrands.other_reads_kept ⟨reach, run.agree, foundT, step', run.share, run, next.2.2.2.2⟩ ne found busy
+    exact OtherStrands.other_reads_kept ⟨reach, run.agree, foundT, step', run.share, run, next⟩ ne found busy
   | host t =>
     have ne : s ≠ t := fun e => away (by rw [e])
     exact OtherStrands.same_of_quiet reach.2.2.1 step
@@ -78,8 +75,8 @@ theorem source_keeps (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reach
 /-- A step into a running machine that leaves the record of strand `s` as it
 was is no step of `s` and no production for it, so it keeps the store at every
 root `s` can read. -/
-theorem unread_kept (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached m') {src : StepSource}
-    (step : stepAt R.code R.env m src = some m') (live : m'.ended = none) (found : m.strand? s = some st)
+theorem unread_kept (reach : R.Reached m) (run : R.AgreedRun m) {src : StepSource}
+    (next : R.Edge m src m') (step : stepAt R.code R.env m src = some m') (live : m'.ended = none) (found : m.strand? s = some st)
     (same : m'.strand? s = m.strand? s) (busy : st.frames ≠ []) :
     SameOn (Readable s st.holding) m.store m'.store := by
   refine source_keeps reach run next step ?_ ?_ found busy
@@ -120,11 +117,9 @@ theorem owed_unbinding (reach : R.Reached m) (found : m.strand? s = some st) (du
     have origin := pendingHeadOrigin C P Ty R m s st head tail reach live found h
     cases head with
     | endOfLife o receiver =>
-      have none_ : receiver = none := origin
-      subst none_
       obtain ⟨m₁, pend, ends, after⟩ := ConsumeKeeps.endOfLife_step_shape step found h
-      obtain ⟨new, trace, kinds⟩ := (ConsumeKeeps.endOfLife_shape ends).1.trace record
-      exact ⟨new, by rw [after]; exact trace, fun e he => OtherSteps.unbinding_of_inert (kinds e he)⟩
+      obtain ⟨_, new, trace, kinds⟩ := ConsumeKeeps.life_unbinding ends record
+      exact ⟨new, by rw [after]; exact trace, kinds⟩
     | release p walk =>
       obtain ⟨m₁, pend, e, released, after⟩ := ConsumeKeeps.release_step_shape step found h
       obtain ⟨store, _, extends', _⟩ := ConsumeKeeps.release_shape released
@@ -208,8 +203,8 @@ theorem production_unbinding (reach : R.Reached m) (step : stepAt R.code R.env m
 /-- A step into a running machine that is neither one of strand `s` nor the
 host's production for it adds no event that ends a reference through a root `s`
 can read, or puts one there. -/
-theorem source_apart (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached m') {src : StepSource}
-    (step : stepAt R.code R.env m src = some m') (live : m'.ended = none) (other : src ≠ .strand s)
+theorem source_apart (reach : R.Reached m) (run : R.AgreedRun m) {src : StepSource}
+    (next : R.Edge m src m') (step : stepAt R.code R.env m src = some m') (live : m'.ended = none) (other : src ≠ .strand s)
     (away : src ≠ .host s) (found : m.strand? s = some st) (busy : st.frames ≠ []) :
     ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable s st.holding) e := by
   cases src with
@@ -220,7 +215,7 @@ theorem source_apart (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reach
       obtain ⟨_, _, raw, _⟩ := ConsumeKeeps.stepBy_commit step'
       obtain ⟨z, hz, _⟩ := (stepStrand_next_shape raw).2.1
       exact ⟨z, hz⟩
-    exact OtherStrands.other_events_apart ⟨reach, run.agree, foundT, step', run.share, run, next.2.2.2.2⟩ ne found busy
+    exact OtherStrands.other_events_apart ⟨reach, run.agree, foundT, step', run.share, run, next⟩ ne found busy
   | host t =>
     have ne : s ≠ t := fun e => away (by rw [e])
     obtain ⟨new, trace, apart⟩ :=
@@ -231,10 +226,10 @@ theorem source_apart (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reach
     rw [live] at ended
     cases ended
 
-/-- A step into a running machine of a source that is not strand `s` puts no
-reference into a binding of an activation of `s`. -/
-theorem source_elsewhere (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached m') {src : StepSource}
-    (step : stepAt R.code R.env m src = some m') (live : m'.ended = none) (other : src ≠ .strand s)
+/-- A step of a source that is not strand `s` puts no reference into a binding of an
+activation of `s`. -/
+theorem source_elsewhere (reach : R.Reached m) (run : R.AgreedRun m) {src : StepSource}
+    (next : R.Edge m src m') (step : stepAt R.code R.env m src = some m') (other : src ≠ .strand s)
     (found : m.strand? s = some st) (busy : st.frames ≠ []) :
     ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, ∀ a : ActId, a.1 = s → Elsewhere a e := by
   cases src with
@@ -247,7 +242,7 @@ theorem source_elsewhere (reach : R.Reached m) (run : R.AgreedRun m) (next : R.R
       exact ⟨z, hz⟩
     by_cases due : z.pending = []
     · obtain ⟨new, trace, apart⟩ := (OtherStrands.step_quiet
-        ⟨reach, run.agree, foundT, step', run.share, run, next.2.2.2.2⟩ due ne found busy).events
+        ⟨reach, run.agree, foundT, step', run.share, run, next⟩ due ne found busy).events
       refine ⟨new, trace, fun e he a own q ts b kind x eq => (apart e he).1.1 q ts b kind ?_⟩
       rw [eq]
       exact own
@@ -257,9 +252,13 @@ theorem source_elsewhere (reach : R.Reached m) (run : R.AgreedRun m) (next : R.R
     obtain ⟨new, trace, quiet⟩ := production_unbinding reach step
     exact ⟨new, trace, fun e he _ _ => elsewhere_of_unbinding (quiet e he)⟩
   | terminate =>
-    have ended := terminate_ended step
-    rw [live] at ended
-    cases ended
+    obtain ⟨status, _, _, _, _, _, _, trace⟩ := stepAt_terminate step
+    refine ⟨[{ strand := [], kind := .hostTermination status, origin := [], byHost := true }], ?_, fun e he _ _ =>
+      elsewhere_of_unbinding fun q ts b kind => ?_⟩
+    · rw [trace (ExitHistory.recording reach)]
+      simp
+    · rw [List.mem_singleton.mp he] at kind
+      cases kind
 
 end Isolation
 
@@ -532,7 +531,7 @@ theorem captured_roots {ty : σ.Ty} {mode : Option RangeMode} {s : Store} {p : P
     have under := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp each' q mem)).1
     unfold Place.covers at under
     simp only [Bool.and_eq_true, beq_iff_eq] at under
-    rw [under.1, h.1.1.2]
+    rw [under.1, h.1.1.1.2]
 
 /-- Every place a covering state reads the store at is under the root one of
 its roots is placed at. -/
@@ -674,36 +673,19 @@ theorem arrival_kept {m m' : Machine SourcePt} {prior prior' : List (Machine Sou
 
 /-! ## The machines of an accepted program's execution -/
 
-/-- Part L4's premises hold at every machine of an execution of an accepted
-program that no execution races in. -/
-theorem owned_reached {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) :
-    (w.realized src env start received).Reached m ∧ (w.realized src env start received).AgreedRun m := by
-  have all := reached_of_realizes (R := w.realized src env start received) (codeRealizes h.accepts h.ownership free)
-    (h.ownership.holds free) h.ownership.constants (h.ownership.handles free) (h.ownership.quiet free)
-    (h.ownership.walks free) (h.ownership.starts free) h.ownership.waits (h.ownership.contents free) (h.ownership.types free)
-    h.ownership.literals m reach
-  exact ⟨all.1, all.2.2.1⟩
-
-/-- A frame of an accepted program's execution is read in its own activation:
-no row of the program begins an overlap site (`plainPoints`). -/
-theorem read_own {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) {s : StrandId} {st : Strand SourcePt}
+/-- A frame of a machine that lands is read in its own activation: no executed row
+began an overlap site (`plainPoints`). -/
+theorem read_own {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {s : StrandId} {st : Strand SourcePt}
     (found : m.strand? s = some st) {f : Frame SourcePt} (frame : f ∈ st.frames) : f.readAct = f.act :=
   plainPoints (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites (sitesFollow_of_formed h.contexts.sites)
-    h.rows.texts h.rows.once (codeRealizes h.accepts h.ownership free) reach st (List.mem_of_find?_eq_some found) f frame
+    h.rows.texts h.rows.once h.reaches h.launchFree st (List.mem_of_find?_eq_some found) f frame
 
-/-- Nor does a frame of such an execution stand at a point of a member. -/
-theorem never_member {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) {s : StrandId} {st : Strand SourcePt}
+/-- Nor does a frame of such a machine stand at a point of a member. -/
+theorem never_member {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {s : StrandId} {st : Strand SourcePt}
     (found : m.strand? s = some st) {f : Frame SourcePt} (frame : f ∈ st.frames) (at_ : MemberAt) :
     f.point.caller ≠ some (.member at_) := by
   have point := barePoints (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites
-    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once (codeRealizes h.accepts h.ownership free) reach st
+    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once h.reaches h.launchFree st
     (List.mem_of_find?_eq_some found) f frame
   intro member
   rcases point with plain | ⟨_, _, role, _⟩
@@ -713,22 +695,53 @@ theorem never_member {w : Witness R} {permits : HostPermits} (h : DescribePremis
     cases member
 
 /-- `read_own` of the frame a strand executes a row of next. -/
-theorem read_ready {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) {s : StrandId} {f : Frame SourcePt}
+theorem read_ready {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready m s f) : f.readAct = f.act := by
   obtain ⟨_, st, found, _, _, _, callers, frames⟩ := ready
-  exact read_own h free reach found (by rw [frames]; exact List.mem_cons_self)
+  exact read_own h found (by rw [frames]; exact List.mem_cons_self)
 
-/-- The frame a strand executes a row of next stands at a point without a caller. -/
-theorem ready_plain {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) {s : StrandId} {f : Frame SourcePt}
+/-- The frame a strand would execute a row of next stands at a point without a
+caller, or at one where a site would be launched: nothing is known of the row. -/
+theorem ready_bare {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
+    (h : LandsAt w permits src env start received m) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
+    RowReasons.Bare (R.code src) f.point := by
+  obtain ⟨_, st, found, _, _, _, callers, frames⟩ := ready
+  exact barePoints (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites
+    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once h.reaches h.launchFree st
+    (List.mem_of_find?_eq_some found) f (by rw [frames]; exact List.mem_cons_self)
+
+/-- It is no member's call, whether or not it stands before a launch. -/
+theorem ready_uncalled {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
+    (h : LandsAt w permits src env start received m) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
+    f.point.callAct? = none := by
+  rcases ready_bare h ready with plain | ⟨_, _, role, _⟩
+  · simp only [SourcePt.callAct?, plain]
+  · simp only [SourcePt.callAct?, role]
+
+/-- The frame whose row a strand executed stands at a point without a caller. -/
+theorem ready_plain {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : RunsAt w permits src env start received m) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready m s f) : f.point.caller = none := by
   obtain ⟨live, st, found, _, pending, mode, rest⟩ := ready
   exact plainPoints_running (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites
-    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once (codeRealizes h.accepts h.ownership free) (s := s) (st := st)
-    ⟨reach, live, found, pending, mode, rest⟩
+    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once h.launchFree h.noLaunch (s := s) (st := st)
+    ⟨h.reaches, live, found, pending, mode, rest⟩
+
+/-- A frame that arrives stands at a point without a caller: the step to a launch
+is no arrival (`Reader.Prepares`). -/
+theorem arrives_plain {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {ms : List (Machine SourcePt)}
+    (h : LandsAt w permits src env start received m) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+    (arrives : Reader.Arrives ms s f) : f.point.caller = none := by
+  obtain ⟨_, _, _, _, _, away⟩ := arrives
+  rcases ready_bare h ready with plain | ⟨range, refs, role, _⟩
+  · exact plain
+  · exact absurd ⟨range, refs, none, role⟩ away
+
+/-- No strand of `m` stands ready where a site would be launched. A machine whose
+row was executed is one of these (`plainReady`). -/
+def PlainReady (m : Machine SourcePt) : Prop := ∀ s f, Ready m s f → f.point.caller = none
+
+theorem plainReady {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
+    (h : RunsAt w permits src env start received m) : PlainReady m := fun _ _ ready => ready_plain h ready
 
 /-- Two machines of an execution hold the same at every named constant. -/
 theorem constants_kept {τ : RelSetting} {m m' : Machine SourcePt}
@@ -737,19 +750,16 @@ theorem constants_kept {τ : RelSetting} {m m' : Machine SourcePt}
     ConstantsKept τ m.store m'.store :=
   fun x _ _ _ => ((reaches_keeps_constants reach).1 x).trans ((reaches_keeps_constants reach').1 x).symm
 
-/-- A step of an accepted program's execution that leaves a ready strand's
-record as it was, so one of another strand or of the host, leaves what the
-state at its point reads as it was, and the versions follow the store still:
-the clause `others` of `OthersKeep` but for the hidden slots, where each root of
-that state is placed under a root the strand can read. -/
-theorem others_kept {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env) {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
+/-- A step preserving the readable roots and introducing no binding in the
+activation being read preserves the arrival, including a saved caller's slots. -/
+theorem others_kept_at (wf : ∀ p state, R.stateAt src p = some state → state.WellFormed = true)
+    (validity : ReadsTrace (R.setting src) (R.history src)) {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: m0 :: before)) {s : StrandId} {f : Frame SourcePt}
-    {st : Strand SourcePt}
-    (ready : Ready m s f) (same : m.strand? s = m0.strand? s) (found : m0.strand? s = some st)
+    (ready : Ready m s f) (same : m.strand? s = m0.strand? s)
+    {Z : Root → Prop} (kept : SameOn Z m0.store m.store) (slotsAt : ∀ x, Z (.binding f.readAct x))
+    (quiet : ∃ new : List Event, m.trace = m0.trace ++ new.toArray ∧ ∀ e ∈ new, Elsewhere f.readAct e)
     (placed : ∀ state, R.stateAt src (SPt.of f.point) = some state →
-      ∀ x ∈ state.roots, ∀ p, (R.reading src m0 before s f).place x.1 = some p → Readable s st.holding p.root)
+      ∀ x ∈ state.roots, ∀ p, (R.reading src m0 before s f).place x.1 = some p → Z p.root)
     (inputs : SValuation → Prop) :
     Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs (R.reading src m0 before s f)
         (R.reading src m (m0 :: before) s f) ∧
@@ -757,7 +767,9 @@ theorem others_kept {w : Witness R} {permits : HostPermits}
       (R.reading src m (m0 :: before) s f).took = (R.reading src m0 before s f).took ∧
       (VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m0 before s f) inputs →
         VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m (m0 :: before) s f)
-          inputs) := by
+          inputs) ∧
+      (R.SlotsHold src f (R.reading src m0 before s f) inputs →
+        R.SlotsHold src f (R.reading src m (m0 :: before) s f) inputs) := by
   have both : (∃ from_, stepAt (R.started src start received) env m0 from_ = some m) ∧
       Execution (R.started src start received) env (m0 :: before) := ex
   obtain ⟨⟨from_, step⟩, earlier⟩ := both
@@ -765,18 +777,57 @@ theorem others_kept {w : Witness R} {permits : HostPermits}
   have reach := execution_reaches earlier _ _ (fromStart_last m0 before)
   have ready0 : Ready m0 s f := ready_of_same (running_of_stepAt step) ready same
   obtain ⟨r, record⟩ := Option.isSome_iff_exists.mp (ready_recorded (R := R) (src := src) earlier ready0)
+  obtain ⟨settles, took, follows⟩ := arrival_kept (Z := Z) (inputs := inputs)
+    (fun state at_ => wf _ state at_) record
+    ((recordOf_same ex same f.readAct).trans record) kept (constants_kept reach reach') placed
+  refine ⟨settles, fun state _ x _ valid => ?_, took, follows, fun slots state at_ v admitted cover => ?_⟩
+  rotate_left
+  · obtain ⟨entry, place, _⟩ :=
+      reading_same (R := R) (src := src) record ((recordOf_same ex same f.readAct).trans record)
+    have cover0 := covers_back (Z := Z)
+      (wf _ state at_) entry place took kept
+      (constants_kept reach reach') cover (placed state at_)
+    have held := slots state at_ v admitted cover0
+    unfold slotsAgree at held ⊢
+    dsimp only at held ⊢
+    refine (all_same fun z _ => ?_).trans held
+    obtain ⟨slot, _, _⟩ := z
+    have stored : m.store.get? (Place.binding f.readAct slot) = m0.store.get? (Place.binding f.readAct slot) :=
+      kept.get? [] (r := .binding f.readAct slot) (slotsAt slot)
+    have now : (R.reading src m (m0 :: before) s f).store = m.store := rfl
+    have then_ : (R.reading src m0 before s f).store = m0.store := rfl
+    simp only [now, then_, stored]
+  obtain ⟨new, trace, apart⟩ := quiet
+  have valid : (R.setting src).refValid (R.history src m.trace) (.binding f.readAct x.1) = true := valid
+  rw [(validity m.trace (.binding f.readAct x.1)).1] at valid
+  show (R.setting src).refValid (R.history src m0.trace) (.binding f.readAct x.1) = true
+  rw [(validity m0.trace (.binding f.readAct x.1)).1]
+  have valid : refValid (m0.trace ++ new.toArray) (.binding f.readAct x.1) = true := by
+    rw [← show m.trace = m0.trace ++ new.toArray from trace]
+    exact valid
+  exact (valid_since new _ (fun e he q ts b kind => apart e he q ts b kind x.1) valid).1
+
+/-- What a step of another source leaves of a strand it did not move: each root
+the strand can read, and records of no binding of its activation. -/
+theorem others_since {w : Witness R} {permits : HostPermits}
+    {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {m0 : Machine SourcePt} {before : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: m0 :: before)) {s : StrandId} {f : Frame SourcePt}
+    {st : Strand SourcePt}
+    (ready : Ready m s f) (same : m.strand? s = m0.strand? s) (found : m0.strand? s = some st) :
+    SameOn (Readable s st.holding) m0.store m.store ∧ (∀ x, Readable s st.holding (.binding f.readAct x)) ∧
+      ∃ new : List Event, m.trace = m0.trace ++ new.toArray ∧ ∀ e ∈ new, Elsewhere f.readAct e := by
+  have both : (∃ from_, stepAt (R.started src start received) env m0 from_ = some m) ∧
+      Execution (R.started src start received) env (m0 :: before) := ex
+  obtain ⟨⟨from_, step⟩, earlier⟩ := both
+  have reach := execution_reaches earlier _ _ (fromStart_last m0 before)
+  have ready0 : Ready m0 s f := ready_of_same (running_of_stepAt step) ready same
   obtain ⟨live0, st', found', _, _, _, rest, frames⟩ := ready0
   have busy : st.frames ≠ [] := by
     rw [Option.some.inj (found.symm.trans found'), frames]
     exact List.cons_ne_nil _ _
-  obtain ⟨owned, run⟩ := owned_reached h free reach
+  obtain ⟨_, owned, run, next⟩ := h.landed.back reach step
   have kept : SameOn (Readable s st.holding) m0.store m.store :=
-    unread_kept owned run (owned_reached h free reach').1 step ready.1 found same busy
-  obtain ⟨settles, took, follows⟩ := arrival_kept (Z := Readable s st.holding) (inputs := inputs)
-    (fun state at_ => Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ state at_) record
-    ((recordOf_same ex same f.readAct).trans record) kept (constants_kept reach reach') placed
-  refine ⟨settles, fun state _ x _ valid => ?_, took, follows⟩
-  rw [read_ready h free reach' ready] at valid ⊢
+    unread_kept owned run next step ready.1 found same busy
   have own : f.act.1 = s := by
     refine (ExitHistory.frame_ids owned live0 (List.mem_of_find?_eq_some found') f ?_).trans
       (ExitOthers.strand_id found')
@@ -790,15 +841,9 @@ theorem others_kept {w : Witness R} {permits : HostPermits}
     · rw [same, found] at now
       cases now
       exact absurd count (by omega)
-  obtain ⟨new, trace, apart⟩ := source_elsewhere owned run (owned_reached h free reach').1 step ready.1 other found busy
-  have valid : (R.setting src).refValid (R.history src m.trace) (.binding f.act x.1) = true := valid
-  rw [(h.validity m.trace (.binding f.act x.1)).1] at valid
-  show (R.setting src).refValid (R.history src m0.trace) (.binding f.act x.1) = true
-  rw [(h.validity m0.trace (.binding f.act x.1)).1]
-  have valid : refValid (m0.trace ++ new.toArray) (.binding f.act x.1) = true := by
-    rw [← show m.trace = m0.trace ++ new.toArray from trace]
-    exact valid
-  exact (valid_since new _ (fun e he q ts b kind => apart e he f.act own q ts b kind x.1) valid).1
+  obtain ⟨new, trace, apart⟩ := source_elsewhere owned run next step other found busy
+  have read : f.readAct.1 = s := by rw [read_ready h ready]; exact own
+  exact ⟨kept, fun _ => read, new, trace, fun e he => apart e he f.readAct read⟩
 
 end Others
 end DescribeProof

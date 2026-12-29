@@ -27,7 +27,8 @@ use crate::semantic::kernel::state::sides::Through;
 use crate::semantic::kernel::state::values::{Condition, Node, Step, TargetPart, ValueId};
 use crate::semantic::kernel::state::{Point, State, truth_tag};
 use crate::semantic::model::{BindingId, CheckedFunction, CheckedMeasure, CheckedNominalKind, CheckedStatement, CheckedType};
-use crate::semantic::place_graph::{Position, counted};
+use crate::semantic::kernel::tallies::{Counting, Tally};
+use crate::semantic::place_graph::Position;
 use crate::semantic::places::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
     SeparationOracle, WindowPart, places_overlap,
@@ -638,10 +639,10 @@ fn the_writes_of_a_loop_through_a_descent_grow_with_its_levels() {
         with_state_of(&written_descent(levels), "written_descent", |kept, state| {
             let top = root(&kept.form, storage(parameter(&kept.function, "root")));
             let at = return_point(&kept.form);
-            counted::take();
+            let counting = Counting::start();
             let resolved = state.parts_resolved();
             let other = state.value_at(at, top, &[Step::Field(1)]).expect("a value");
-            work = state.parts_resolved() - resolved + counted::take().pairs;
+            work = state.parts_resolved() - resolved + counting.of(Tally::PlacePair) as usize;
             assert_eq!(other, state.entry_value(top, &[Step::Field(1)]).expect("a value"), "the loop keeps it");
             let below = state.value_at(at, top, &vec![Step::Field(0); levels + 1]).expect("a value").expect("held");
             assert!(matches!(state.node(below), Node::Header { .. }), "the loop writes it: {:?}", state.node(below));
@@ -685,9 +686,9 @@ fn a_write_below_unknown_steps_is_compared_with_work_that_grows_with_its_levels(
             let top = root(&kept.form, storage(parameter(&kept.function, "root")));
             let at = return_point(&kept.form);
             let leaf = |field| [vec![Step::Field(0); levels + 1], vec![Step::Field(field)]].concat();
-            counted::take();
+            let counting = Counting::start();
             let other = state.value_at(at, top, &leaf(1)).expect("a value");
-            work = counted::take().pairs;
+            work = counting.of(Tally::PlacePair) as usize;
             assert_eq!(other, state.entry_value(top, &leaf(1)).expect("a value"), "the loop keeps it");
             let value = state.value_at(at, top, &leaf(0)).expect("a value").expect("held");
             assert!(matches!(state.node(value), Node::Header { .. }), "the loop writes it: {:?}", state.node(value));
@@ -814,9 +815,9 @@ fn the_writes_of_a_loop_through_a_slice_sliced_again_grow_with_its_branches() {
             let at = return_point(&kept.form);
             let n = parameter_value(kept, state, "n");
             let field = |field: u32| [Step::Index(n), Step::Field(field)];
-            counted::take();
+            let counting = Counting::start();
             let other = state.value_at(at, items, &field(1)).expect("a value");
-            work = counted::take().pairs;
+            work = counting.of(Tally::PlacePair) as usize;
             assert_eq!(other, state.entry_value(items, &field(1)).expect("a value"), "the loop keeps it");
             let count = state.value_at(at, items, &field(0)).expect("a value").expect("held");
             assert!(matches!(state.node(count), Node::Header { .. }), "the loop writes it: {:?}", state.node(count));
@@ -1558,7 +1559,7 @@ fn captured_range(start: ValueId, end: ValueId) -> CapturedRange {
 }
 
 /// The structural judgment's step for one of the state's.
-fn active_step(step: Step) -> PlaceStep {
+fn active_step(step: Step, formation: u32) -> PlaceStep {
     match step {
         Step::Field(field) => PlaceStep::Field(field),
         Step::Payload { variant, field } => PlaceStep::Payload { variant, field },
@@ -1570,7 +1571,10 @@ fn active_step(step: Step) -> PlaceStep {
         Step::Range { start, end } => PlaceStep::Range(captured_range(start, end)),
         Step::Part { part, .. } => PlaceStep::Part(part),
         Step::Measure(measure) => PlaceStep::Measure(measure),
-        Step::All => panic!("the structural judgment has no `all` step"),
+        Step::All => PlaceStep::Range(CapturedRange {
+            all: true,
+            ..captured_range(ValueId(formation), ValueId(formation + 1))
+        }),
         Step::Tag => panic!("the structural judgment has no tag step"),
         Step::Tail(_) => panic!("the structural judgment has no step of a loop header's description"),
     }
@@ -1596,9 +1600,9 @@ fn question(condition: &Condition) -> Question {
 /// Checks `compare` against the structural judgment over every ordered pair of `paths`, the
 /// structural judgment reading one window length where `shared`.
 fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
-    let place = |path: &[Step]| ResolvedPlace {
+    let place = |path: &[Step], formation| ResolvedPlace {
         root: PlaceRoot::Binding(BindingId(0)),
-        path: path.iter().map(|step| active_step(*step)).collect(),
+        path: path.iter().map(|step| active_step(*step, formation)).collect(),
         atomic_aliases: Vec::new(),
     };
     let mut pairs = 0;
@@ -1606,7 +1610,7 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
         for written in paths {
             pairs += 1;
             let mine = compare(read, written);
-            let (left, right) = (place(read), place(written));
+            let (left, right) = (place(read, 10), place(written, 12));
             let oracle = Recorder::new(None, shared);
             let overlaps = places_overlap(&oracle, &left, &right);
             let asked = oracle.asked.into_inner();
@@ -1721,7 +1725,9 @@ fn compare_agrees_with_the_active_overlap_judgment() {
     ]);
     let mut unshared = steps.iter().map(|step| vec![*step]).collect::<Vec<_>>();
     unshared.extend(parts.map(|part| vec![Step::Part { part, length: None }]));
-    let pairs = agree(&shared, true) + agree(&unshared, false);
+    // Separate formations must reach the same index question in both judgments.
+    let runs = [a, b].map(|i| vec![Step::All, Step::Index(i)]);
+    let pairs = agree(&shared, true) + agree(&unshared, false) + agree(&runs, false);
     assert!(pairs > 900, "{pairs} pairs");
 }
 

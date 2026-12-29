@@ -266,6 +266,18 @@ def borrowedOutright (e : Tree) : Option Tree :=
   | [.node "atom" [.node "borrow_expr" [_, p]]] => if (runBorrow? p).isSome then none else some p
   | _ => none
 
+/-- The operands an expression takes the values of: an operation row's or a truth
+row's, a construction's fields, and the endpoints of the run it borrows. -/
+def valueOperands (prm : RowParams) (src : Source) (e : Tree) : List Tree :=
+  match e.kids with
+  | [a, .node "infix_tail" [_, b]] => [a, b]
+  | [.node "truth_apply" (_ :: rest)] => rest.filter (·.prod == "atom")
+  | [.node "call" ck] =>
+    match resolveCall prm src (.node "call" ck) with
+    | .operation _ | .construction _ _ => (callArgs ck).map (·.2)
+    | _ => []
+  | _ => ((borrowedRun e).map fun run => [run.lo, run.hi]).getD []
+
 /-- The function a call in the function `caller` names, as a call reads it: of
 the source, one a declaration names, or the instance of a library or host
 function. -/

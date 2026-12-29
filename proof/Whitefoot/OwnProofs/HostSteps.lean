@@ -115,7 +115,7 @@ theorem input_agrees (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.fram
   have released : d.ctl.releasedPlaces = [] := by
     rw [ctl]
     rfl
-  have binder : d.ctl.waitingBinder d.node = none := by
+  have binder : d.ctl.waitingBinder d.node = [] := by
     rw [ctl]
     rfl
   have put : d.store.put (Place.binding d.f.act name) (some (.owned v)) = some m'.store := by
@@ -268,7 +268,7 @@ theorem hostCallStepShares : HostCallStepShares := by
     exact allShare_moved hfrom hp hm hfr hres at' stored strands id rfl next (RowControl.edge_cases edge)
       fun _ _ _ eq => by cases eq
   | false =>
-    exact HostSites.of_row (Goal := fun R => R.AllShare (commit m1 e)) hfrom hp hm hfr hres
+    exact HostSites.of_row (Goal := fun R _ => R.AllShare (commit m1 e)) hfrom hp hm hfr hres
       fun d h frames below ctl => HostSites.now_shares h frames below ctl
 
 theorem hostResumeAgrees : HostResumeAgrees := by
@@ -296,19 +296,19 @@ theorem stepsKeepStates : StepsKeepStates := by
         exact HostSites.production_lent reach history step
 
 theorem hostStepsAgree : HostStepsAgree := by
-  intro C P Ty _ _ R m m' src reach history hsrc hstep
+  intro C P Ty _ _ R m m' src reach history carries hsrc hstep
   cases src with
   | strand s => exact absurd rfl (hsrc s)
-  | host s => exact HostSites.production_agrees reach history hstep
+  | host s => exact HostSites.production_agrees reach history carries hstep
   | terminate =>
     obtain ⟨_, hend, hrec, _, _, _⟩ := stepAt_terminate hstep
     exact ⟨hrec.trans history.agree.1, fun h => by simp [hend] at h⟩
 
 theorem hostStepsShare : HostStepsShare := by
-  intro C P Ty _ _ R m m' src reach history hsrc hstep
+  intro C P Ty _ _ R m m' src reach history carries hsrc hstep
   cases src with
   | strand s => exact absurd rfl (hsrc s)
-  | host s => exact HostSites.production_shares reach history hstep
+  | host s => exact HostSites.production_shares reach history carries hstep
   | terminate =>
     obtain ⟨_, hend, _, _, _, _⟩ := stepAt_terminate hstep
     exact fun h => by simp [hend] at h

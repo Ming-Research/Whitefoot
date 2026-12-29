@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Executed
 import Whitefoot.DescribeProof.ClauseReads.AtHeader
 import Whitefoot.DescribeProof.Runs
 import Whitefoot.DescribeProof.Transfers
@@ -110,7 +111,7 @@ theorem header_formed {c : SrcCode σ} {derives : State σ → Obligation → Bo
   rw [into, Bool.and_eq_true] at here
   have formed := here.2
   simp only [Into.formedIn, state, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed
-  obtain ⟨⟨⟨acts', formedIn⟩, _⟩, ⟨⟨known, _⟩, own, kept⟩, stay⟩ := formed
+  obtain ⟨⟨⟨acts', formedIn⟩, _⟩, ⟨⟨known, _⟩, own, kept, _⟩, stay⟩ := formed
   refine ⟨_, ?_, acts', formedIn, List.all_eq_true.1 known, own, List.all_eq_true.1 kept, stay⟩
   intro p acts st hm hs
   refine List.mem_filterMap.2 ⟨(p, acts), hm, ?_⟩
@@ -280,7 +281,7 @@ structure EdgeArrival (R : Reader) (src : SourceProgram) (st : State (R.setting 
   selecting : ∀ v, out v → CoversUnder (R.setting src) st a v → Selecting st a v
 
 theorem edge_arrival (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received)
+    (h : StaticPremises w permits src env start received)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (select : SelectsReferences R src env start m prior) {s : StrandId} {act : ActId} {p : SPt}
     {st : State (R.setting src)} {acts : List (Act (R.setting src))} {a a' : ArrivalAt (R.setting src)}
@@ -300,13 +301,13 @@ theorem edge_arrival (covered : StepStaysCovered) {w : Witness R} {permits : Hos
     have same : a'.entry.get? ⟨.constant x, []⟩ = a'.store.get? ⟨.constant x, []⟩ := (folds x ty k hk).1
     rw [← same, he, e, constants_stand (reaches_of_mem so.execution hn) hz]
     rfl
-  · intro r ver q hd ty rty hr formal hq valid hg ht referent reads known
+  · intro r ver q hd ty rty hr formal hq valid hg ht referent _ known
     obtain ⟨q', hq', hcon, _⟩ := StateProof.HeaderBinder.plain_agrees hc formal hr
     have e : q = q' := Option.some.inj (hq.symm.trans hq')
     subst e
     exact ((select s act p a inputs ⟨a, traced, Or.inl rfl⟩ st acts acts [] transfer state (List.append_nil _).symm a'
-      out taken v hv hc).2 r ver q hd ty rty (StateProof.mem_of_lookup _ hr) hq valid (hcon.symm.trans hg) ht referent
-        known reads).1
+      out taken v hv hc).2.1 r ver q hd ty rty (StateProof.mem_of_lookup _ hr) hq valid (hcon.symm.trans hg) ht referent
+        known).1
 
 /-- The counter's place holds an owned value where it holds what a live root of
 no reference's type does. -/
@@ -324,7 +325,7 @@ theorem counter_held {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {r k
 
 /-- What the invariants of a loop read is there on entering it. -/
 theorem reads_entering (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received)
+    (h : StaticPremises w permits src env start received)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (joins : JoinsTake R src m prior) (select : SelectsReferences R src env start m prior)
     (live : InvariantRoots R src m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
@@ -403,7 +404,7 @@ theorem reads_entering (covered : StepStaysCovered) {w : Witness R} {permits : H
 
 /-- What the invariants of a loop read is there for a further iteration. -/
 theorem reads_again (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received)
+    (h : StaticPremises w permits src env start received)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (joins : JoinsTake R src m prior) (select : SelectsReferences R src env start m prior)
     (live : InvariantRoots R src m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
@@ -499,7 +500,7 @@ theorem reads_again (covered : StepStaysCovered) {w : Witness R} {permits : Host
 
 /-- What an invariant statement reads is there. -/
 theorem reads_stated (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received)
+    (h : StaticPremises w permits src env start received)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (select : SelectsReferences R src env start m prior) (live : InvariantRoots R src m prior) {s : StrandId}
     {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f) {q p : SPt}
@@ -535,10 +536,10 @@ theorem invariantsReadThere : InvariantsReadThere := by
   have selected := select covered formed ways R w permits src env start received h free m prior so
   exact {
     enters := fun _ _ ready arrives _ _ _ _ _ _ _ _ _ into state taken way =>
-      DescribeProof.reads_entering covered h so joined selected roots ready arrives into state taken way
+      DescribeProof.reads_entering covered h.static so joined selected roots ready arrives into state taken way
     goesOn := fun _ _ ready arrives _ _ _ _ _ _ _ _ _ _ _ _ into next entering state taken way =>
-      DescribeProof.reads_again covered h so joined selected roots ready arrives into next entering state taken way
+      DescribeProof.reads_again covered h.static so joined selected roots ready arrives into next entering state taken way
     invariants := fun _ _ ready arrives _ _ _ _ _ _ _ _ _ _ into state taken way =>
-      DescribeProof.reads_stated covered h so selected roots ready arrives into state taken way }
+      DescribeProof.reads_stated covered h.static so selected roots ready arrives into state taken way }
 
 end Kernel

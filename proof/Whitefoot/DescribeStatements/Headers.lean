@@ -4,24 +4,28 @@ namespace Kernel
 
 variable {R : Reader}
 
-/-! ## Piece 4: joins and headers (#2020) -/
+/-! ## Piece 4: joins and headers (#2265, #2198 and #2195) -/
 
 /-- What the joins and the loops' headers on a way take.
 
 - `took`: the machine's record keeps the edge each join took, which the last
   arrival of the step's way gives, where the way starts at the activation's
-  last point from what was recorded there.
+  last point from what was recorded there and its last arrival is a run's. A
+  transfer whose run admits no valuation leaves the next arrival's record free
+  (`ActsTaken`); at a run's arrival one is admitted (`StepStaysCovered`), and
+  so at each arrival of the way before it.
 - `enters`: on entering a loop its binder holds the lower endpoint, and the
   summaries of the references the loop rebinds describe what each holds.
 - `goesOn`: a further iteration comes from an arrival at the header before it,
-  and keeps every part the loop does not change (`UnwrittenKept`), the
-  valuation of what is outside the loop, and the binder's count. -/
+  and keeps every part the loop does not change (`UnwrittenKept`) and the
+  binder's count. Each valuation it admits has, on what is outside the loop, the
+  values of one admitted at the arrival before it. -/
 structure JoinsTake (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
   took : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ start, R.StartsFrom src prior s f start →
     ∀ a0 from0 last to_, R.Traced src s f.readAct (m :: prior) start a0 from0 →
     a0.took = R.tookBefore src prior s f.readAct →
-    R.StepWay src (fun _ _ => True) start a0 from0 (SPt.of f.point) last to_ →
+    R.StepWay src (fun _ _ => True) start a0 from0 (SPt.of f.point) last to_ → R.Run src (SPt.of f.point) last to_ →
     Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f) →
     (R.reading src m prior s f).took = last.took
   enters : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →
@@ -46,8 +50,8 @@ structure JoinsTake (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
       NextBinder (est.applyAll eacts) h previous a' ∧ TookKept (est.applyAll eacts) previous a' ∧
       ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) a' v →
         SummaryInputs (R.setting src) (est.applyAll eacts) (st.applyAll acts) h v a' ∧
-        ∀ u, earlier u →
-          CoversUnder (R.setting src) (header (R.setting src) (R.derives src) (est.applyAll eacts) h) previous u →
+        ∃ u, earlier u ∧
+          CoversUnder (R.setting src) (header (R.setting src) (R.derives src) (est.applyAll eacts) h) previous u ∧
           KeepsInputs (est.applyAll eacts) u v
   apart : ∀ q p acts (inv : LocalInvariant) site st,
     SymCode.into (R.symbolic src) q = .invariant p acts inv site → R.stateAt src p = some st →

@@ -140,7 +140,7 @@ section Operands
 
 variable {prm : RowParams} {src : Source} {act : ActId} {scope : List (String × String)}
 
-theorem graft_runBase (k : Held → Row Q) (held : Bool) (p : Place) (g : Held → Row Held) :
+theorem graft_runBase (k : Held → Row Q) (held : Bool) (p : KeyedPlace) (g : Held → Row Held) :
     graft k (withRunBase held p g) = withRunBase held p fun h => graft k (g h) := by
   cases held <;> rfl
 
@@ -200,15 +200,15 @@ private theorem graft_operands (prm : RowParams) (src : Source) (act : ActId) (s
     (k : Held → Row Q) (fuel : Nat) :
     (∀ n (g : Held → Row Held), graft k (withAtom prm src act scope fuel n g) =
       withAtom prm src act scope fuel n fun h => graft k (g h)) ∧
-    (∀ n (g : Place → Row Held), graft k (withPlace prm src act scope fuel n g) =
+    (∀ n (g : KeyedPlace → Row Held), graft k (withPlace prm src act scope fuel n g) =
       withPlace prm src act scope fuel n fun q => graft k (g q)) ∧
-    (∀ p ss (g : Place → Row Held), graft k (withSteps prm src act scope fuel p ss g) =
+    (∀ p ss (g : KeyedPlace → Row Held), graft k (withSteps prm src act scope fuel p ss g) =
       withSteps prm src act scope fuel p ss fun q => graft k (g q)) ∧
     (∀ r (g : Held → Row Held), graft k (withRunOf prm src act scope fuel r g) =
       withRunOf prm src act scope fuel r fun h => graft k (g h)) ∧
-    (∀ h s ss (g : Place → Row Held), graft k (withRangeStep prm src act scope fuel h s ss g) =
+    (∀ h s ss (g : KeyedPlace → Row Held), graft k (withRangeStep prm src act scope fuel h s ss g) =
       withRangeStep prm src act scope fuel h s ss fun q => graft k (g q)) ∧
-    (∀ h ss (g : Place → Row Held), graft k (withElement prm src act scope fuel h ss g) =
+    (∀ h ss (g : KeyedPlace → Row Held), graft k (withElement prm src act scope fuel h ss g) =
       withElement prm src act scope fuel h ss fun q => graft k (g q)) := by
   induction fuel with
   | zero =>

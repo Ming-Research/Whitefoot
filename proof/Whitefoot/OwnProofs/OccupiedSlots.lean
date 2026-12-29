@@ -507,7 +507,7 @@ variable [DecidableEq Ty]
 /-- All steps after the root or initial dereference. A measure can only
 be terminal, whereas this path ends in an index. -/
 private theorem advance {s : StepR Ty} {u : Ty} {i : Sym}
-    (law : LawfulCells tc) (sound : ∀ x, pr x = true → x.holds tc val st act = true)
+    (law : LawfulCells tc) (sound : ∀ x, pr x = true → x.answerHolds tc val st act = true)
     (last : p.steps.getLast? = some (.index u i))
     (bounds : boundedIn pr p = true) (variants : variantsProved pr p = true)
     (parts : namesPart p = false) (ht : slotStepTyped tc b p n = true)
@@ -619,7 +619,7 @@ theorem append_type {s : StepR Ty} (hp : b.placeTy tc p = some t)
   exact aux _ p.steps hp
 
 private theorem follow {k : Nat} {u : Ty} {i : Sym}
-    (law : LawfulCells tc) (sound : ∀ x, pr x = true → x.holds tc val st act = true)
+    (law : LawfulCells tc) (sound : ∀ x, pr x = true → x.answerHolds tc val st act = true)
     (last : p.steps.getLast? = some (.index u i))
     (bounds : boundedIn pr p = true) (variants : variantsProved pr p = true)
     (parts : namesPart p = false)
@@ -849,7 +849,7 @@ theorem noHoleObserved_of_framesAgree (frames : FramesAgree) (ready : FirstEvent
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := real
   obtain ⟨k, le, fit, nderef⟩ := start frame (constantsHeld_reached constants reached)
     (List.mem_of_getElem? hb) place root nonempty typed
-  have all := follow law (proves m s st f fn j run point _ (KeyVals.refl _)) last bounds variants parts typed
+  have all := follow law (proves m (Or.inr ⟨trivial, rfl⟩) s st f fn j run point _ (KeyVals.refl _)) last bounds variants parts typed
     fit nderef (p.steps.length - k) (by omega)
   rw [Nat.add_sub_of_le le] at all
   have whole : p.take p.steps.length = p := by simp [RPlace.take]

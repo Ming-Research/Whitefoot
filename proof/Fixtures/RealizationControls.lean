@@ -2,19 +2,16 @@ import Fixtures.Examples
 import Fixtures.OwnershipCounterexamples
 import Whitefoot.OverlapCase
 import Whitefoot.OwnProofs.Common
+import Whitefoot.SafetyProof.SequentialArrivals
 
 /-!
 # The controls no node of a realized program ends with
 
-`controlMatches` (`Whitefoot/Realizes.lean`) admits no overlap site and no
-close of an object, whatever the node. So code that reaches a step ending with
-one of them realizes no ownership body at all, and chapter 7's statements about
-runs say nothing of it. Each program below runs to its end on the machine; the
-first two reach such a step on the way: the overlap site is the one the
-judgment derives for the conformance case
-`par1-pos-two-calls-write-two-bindings`, and the close is a script. The rest
-are the contrast: the search finds no such step in a program that makes a
-self-tail transfer, calls the host, takes an input or ends by a host call.
+The overlap site derived for `par1-pos-two-calls-write-two-bindings`
+prevents realization under every node map, whether taken or skipped.
+The scripts also run to completion and encounter no refused control.
+`Fixtures/ObjectControls.lean` proves realization for a close with the
+result binding initialized by the row.
 -/
 
 namespace Probe.RealizationControls
@@ -27,7 +24,6 @@ variable {C P : Type} [Code C P]
 /-- The name of a control this fixture is about. -/
 def refusedName : Control P → Option String
   | .overlap .. => some "overlap"
-  | .close .. => some "close"
   | _ => none
 
 /-- The control of that kind the root context's row ends with at a machine. -/
@@ -153,16 +149,99 @@ theorem overlap_refused (taken : Bool) (tc : TypeCells Ty) (pr : Nat → Nat →
     ¬ RealizesProgram overlapCaseCode { overlap := fun _ _ => taken } tc pr prog nodeOf val :=
   realizes_nothing (name := "overlap") (k := 8) (by cases taken <;> decide +kernel) tc pr prog nodeOf val
 
-variable (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty)
-  (nodeOf : NodeMap Pt Ty) (val : Machine Pt → Frame Pt → Valuation)
-
-theorem close_refused : ¬ RealizesProgram closes three tc pr prog nodeOf val :=
-  realizes_nothing (name := "close") (k := 8) (by decide +kernel) tc pr prog nodeOf val
-
 end
 
 #guard (firstRefused plain three 8 (Machine.start plain)).isNone
-#guard [tails, calls true, calls false, takesInput, ends].all fun c => (firstRefused c three 8 (Machine.start c)).isNone
+#guard [tails, closes, calls true, calls false, takesInput, ends].all fun c => (firstRefused c three 8 (Machine.start c)).isNone
+
+-- Follow the actual launch, including the machine just before the choice.
+private def launchBoundary (taken : Bool) : Nat → Machine SourcePt → Bool
+  | 0, _ => false
+  | k + 1, m =>
+    match stepBy overlapCaseCode { overlap := fun _ _ => taken } m [] with
+    | none => false
+    | some n =>
+      if refusedAt overlapCaseCode m == some "overlap" then
+        m.members.isEmpty && !n.members.isEmpty && n.members.all (·.2.taken == taken)
+      else launchBoundary taken k n
+
+example : launchBoundary true 8 (Machine.start overlapCaseCode) = true ∧
+    launchBoundary false 8 (Machine.start overlapCaseCode) = true := by
+  decide +kernel
+
+private def siteStep (taken : Bool) : Nat → Machine SourcePt
+  | 0 => Machine.start overlapCaseCode
+  | k + 1 => (stepBy overlapCaseCode { overlap := fun _ _ => taken } (siteStep taken k) []).getD (siteStep taken k)
+
+/-- How many steps the root takes to the launch. -/
+private def launchStep : Nat :=
+  ((List.range 8).find? fun k => refusedAt overlapCaseCode (siteStep false k) == some "overlap").getD 0
+
+-- The launch in order leaves members with a false record, and its first
+-- member then runs: two steps of the machine, both where nothing is taken.
+example : refusedAt overlapCaseCode (siteStep false launchStep) = some "overlap" ∧
+    ([launchStep, launchStep + 1].all fun k =>
+      (stepBy overlapCaseCode { overlap := fun _ _ => false } (siteStep false k) []).isSome) = true ∧
+    (siteStep false (launchStep + 1)).members.isEmpty = false ∧
+    ((siteStep false (launchStep + 2)).members.all fun x => !x.2.taken) = true := by
+  decide +kernel
+
+section
+open SequentialArrivals
+
+variable {Ty D Q : Type} [DecidableEq Ty] [Code D Q]
+
+/-- The case's code under a choice, with any program and valuation read of it. -/
+private def siteRun (taken : Bool) (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty)
+    (nodeOf : NodeMap SourcePt Ty) (val : Machine SourcePt → Frame SourcePt → Valuation) :
+    Realized SiteCode SourcePt Ty :=
+  { code := overlapCaseCode, env := { overlap := fun _ _ => taken }, tc, pr, prog, nodeOf, val }
+
+-- Across that launch and the step after it, a lawful reading keeps the frames
+-- in agreement and counts the machine's handles. It is given what holds before
+-- the launch, and nothing of either machine after it.
+example {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty}
+    {val : Machine SourcePt → Frame SourcePt → Valuation} {S : Realized D Q Ty}
+    (V : Reading (siteRun false tc pr prog nodeOf val) S) (law : V.Lawful (siteStep false (launchStep + 2)))
+    (known : V.KnownTo (siteStep false (launchStep + 2))) (before : V.Stands (siteStep false launchStep))
+    (launch : V.Taken (siteStep false launchStep) (.strand []) (siteStep false (launchStep + 1)))
+    (member : V.Taken (siteStep false (launchStep + 1)) (.strand []) (siteStep false (launchStep + 2))) :
+    S.AllAgree (V.view (siteStep false (launchStep + 2))) ∧ S.AllShare (V.view (siteStep false (launchStep + 2))) ∧
+      HandlesCountedIn (siteStep false (launchStep + 1)) ∧ HandlesCountedIn (siteStep false (launchStep + 2)) :=
+  have after := before.step law known launch (.step _ _ _ _ member (.refl _))
+  have there := after.step law known member (.refl _)
+  ⟨there.kept.facts.agree, there.kept.facts.share, after.counted law, there.counted law⟩
+
+-- Where the members stand after the launch, the counts there and before it rest
+-- on the readings of that machine and of those before it. Nothing is asked of a
+-- row that runs there next, nor of a machine after it.
+example {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty}
+    {val : Machine SourcePt → Frame SourcePt → Valuation} {S : Realized D Q Ty}
+    (V : Reading (siteRun false tc pr prog nodeOf val) S) (law : V.Lawful (siteStep false (launchStep + 1)))
+    (checks : S.EntryChecks) (cells : LawfulCells S.tc) (known : V.KnownTo (siteStep false (launchStep + 1)))
+    (past : (siteRun false tc pr prog nodeOf val).Before (Supplied D Q (siteRun false tc pr prog nodeOf val))
+      (siteStep false (launchStep + 1))) :
+    (siteRun false tc pr prog nodeOf val).Before HandlesCountedIn (siteStep false (launchStep + 1)) ∧
+      HandlesCountedIn (siteStep false (launchStep + 1)) :=
+  counts past ⟨S, V, law, checks, cells, known⟩
+
+-- Where the launch is taken, its source has taken nothing and the machine it
+-- leads to is the end of no reading.
+example : NoneTaken (siteStep true launchStep) := by
+  intro x mem
+  have none_ : (siteStep true launchStep).members.isEmpty = true := by decide +kernel
+  rw [List.isEmpty_iff.mp none_] at mem
+  cases mem
+
+example {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty}
+    {val : Machine SourcePt → Frame SourcePt → Valuation} {S : Realized D Q Ty}
+    (V : Reading (siteRun true tc pr prog nodeOf val) S) : ¬ V.Lawful (siteStep true (launchStep + 1)) := by
+  intro law
+  have some_ : ((siteStep true (launchStep + 1)).members.any (·.2.taken)) = true := by decide +kernel
+  obtain ⟨x, mem, taken⟩ := List.any_eq_true.mp some_
+  exact Bool.false_ne_true ((law.inOrder x mem).symm.trans taken)
+
+end
 
 /-- A shared object is created and a host call then ends the execution: no
 scope exit releases the handle, as [EXEC-8] states. -/
@@ -208,6 +287,13 @@ def callsBodyless (writes : List (RPlace T)) : Lowered := { prog := [
 -- it leaves out a path the callee's row writes.
 #guard premisesHold (callsBodyless [B "out"])
 #guard missesOnly (callsBodyless []) ["writesFromRows"]
+
+-- A matching signature cannot supply the incoming edge's first-node witness.
+example : ¬ ∃ b, (callsBodyless [B "out"]).prog[1]? = some b ∧ 0 < b.nodes.length := by
+  rintro ⟨b, body, first⟩
+  simp [callsBodyless] at body
+  subst b
+  exact Nat.lt_irrefl 0 first
 
 /-! ## Self-tail boundaries [FN-10, STOR-3] -/
 
