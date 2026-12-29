@@ -50,7 +50,7 @@ theorem creation_type (h : LandsAt w permits src env start received m)
     simp only [List.length_cons] at this ⊢
     omega))
   obtain ⟨z, store, evs, k, walk, v, d, next, run, row, id⟩ := birth.row ran
-  obtain ⟨g, j, b, node, y, from_, t, point, body, atNode, last, _⟩ := creates_at ran.source s z f store evs k walk v d next run row
+  obtain ⟨g, j, b, node, y, from_, t, point, body, atNode, last, _⟩ := creates_at ran.source s z f store evs k walk v d next (Realized.run_running.mpr run) row
   have step := (stepBy_started (R.started src start received) env n s).trans birth.step
   obtain rfl := one.one t (.inr ⟨n, n', s, z, f, store, evs, k, walk, v, d, next, g, j, b, node, y, from_, run, row,
     point, body, atNode, last, id, step, path⟩)

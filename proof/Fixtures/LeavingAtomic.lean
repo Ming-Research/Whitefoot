@@ -1,3 +1,4 @@
+import Whitefoot.MachineKey
 import Fixtures.FirstCaseStates
 import Fixtures.FirstCaseCorners
 import Fixtures.DeclaredPlaces
@@ -306,6 +307,7 @@ private structure Tried where
   code : Nat
   ofCall : Bool
   starts : Bool
+  outside : Bool := false
 
 private def Tried.what (t : Tried) : String :=
   s!"a propagated {if t.ofCall then "call" else "binding"} from {t.n}{if t.starts then ", after a start" else ""}"
@@ -315,8 +317,10 @@ private def Tried.text (t : Tried) : String := DeclaredPlaces.sumDecl ++ textOf 
     "  return Ok(value: n);", "}", "", "fn idle() -> result: unit pure waits {", "  return unit;", "}", "",
     "fn tried(cell: Shared<u64>, n: u64) -> made: Sum pure waits {", "  let given = checked(n: n);"] ++
   (if t.starts then ["  spawn idle();"] else []) ++
-  ["  atomic value = &cell {", "    set value^ = 6_u64;",
-    s!"    let inner = propagate {if t.ofCall then "checked(n: n)" else "given"};", "    set value^ = inner;", "  }",
+  (let enter := ["  atomic value = &cell {", "    set value^ = 6_u64;"]
+   let bind := [s!"  let inner = propagate {if t.ofCall then "checked(n: n)" else "given"};"]
+   if t.outside then bind ++ enter else enter ++ bind) ++
+  ["    set value^ = inner;", "  }",
     "  return Ok(value: 1_u64);", "}", "",
     "fn main() -> status: std::process::ExitStatus pure waits {", "  let cell = shared_new::<u64>(value: 3_u64);",
     "  let handle = shared_share::<u64>(shared: &cell);", s!"  let made = tried(cell: move handle, n: {t.n}_u64);",
@@ -359,6 +363,45 @@ private def Tried.problems (t : Tried) (without : Option SourcePt := none) : Lis
       let (run, code) := t.problems (some (sp "tried" [2, 0, 1] phase))
       problem (!run.isEmpty) s!"phase {phase}: the run finds nothing" ++
         problem (code.any (·.startsWith s!"tried at {([2, 0, 1] : SPos)}, phase {phase}: ")) s!"phase {phase}: {code}"
+
+/-! ## The same wait outside an atomic statement [WAIT-3] -/
+
+/-- Both orders reach the standalone join with the result already stored. -/
+private def ordinary := mainOf (before := ["fn idle() -> result: unit pure waits {", "  return unit;", "}", ""])
+  ["  spawn idle();", "  return std::process::exit_status(code: 7_u8);"]
+
+#eval expectNone "a return before or after the child finishes" <|
+  match codedOf ordinary [("main", binderName "cell" [0])] with
+  | none => ["no program"]
+  | some c =>
+    let p := fun phase => sp "main" [2] phase
+    let points := rootArrivals ordinary c.prm
+    let orders : List Bool := match closureOf c.code ({} : Env).unordered (fun _ => true) id Machine.sameKeyB 200 with
+      | .closed ms => ms.filterMap fun (m : Machine SourcePt) => do
+        let s ← m.strand? []
+        let .run := s.mode | none
+        guard ((← s.frames.head?).point == p 14)
+        return (← m.strand? [0]).completed
+      | _ => []
+    problem (orders.contains true && orders.contains false) s!"completion at join: {orders}" ++
+      problem (inOrder points ([0, 14, 9, 4].map p)) s!"main arrives at {reprStr points}" ++
+      problem (endsWith (runText ordinary c.prm) 7) "lost return value" ++
+      covers c c.sym (picked c.code {} 4000 (Machine.start c.code)) ++
+      [(0, 14), (14, 9), (9, 4)].flatMap fun (phase, dest) =>
+        problem (c.sym.arrivals.any fun a => a.1 == (p phase, p dest))
+          s!"missing return edge at {phase}"
+
+/-- Move the propagation before the block. Failure skips every write in it. -/
+private def outsideFailure : Tried := { n := 0, seen := 3, code := 9, ofCall := true, starts := true, outside := true }
+
+#eval expectNone "a failed propagation joins before releasing cell" <|
+  let (run, code) := outsideFailure.problems
+  let result := runText outsideFailure.text triedParams
+  problem (endsWith result 0) (shown result) ++ run.take 2 ++ code ++ [1, 14, 9].flatMap fun phase =>
+    let p := sp "tried" [2] phase
+    let (missing, gaps) := outsideFailure.problems (some p)
+    problem (!missing.isEmpty && gaps.any (·.startsWith s!"tried at {p.pos}, phase {phase}: "))
+      s!"missing edge undetected at {phase}"
 
 /-! ## On the machine alone -/
 
@@ -417,5 +460,44 @@ private def exitsRelease : String := textOf [
       rootEvent (.join [0]), consumes]) "the exits, the join and the release are not in order" ++
     problem ((root.filter (rootEvent (.join [0]))).length == 1 && (root.filter consumes).length == 1)
       "the return does not join once and release once"
+
+/-- [WAIT-3, STOR-3] Either child can finish first. The other must still
+hold up the return with both scopes intact, even if it started outside
+the branch that returns. -/
+private def nestedStarts := mainOf
+  (before := ["fn idle() -> result: unit pure waits {", "  return unit;", "}", ""])
+  ["  spawn idle();", "  if 1_u8 == 1_u8 {",
+   "    let inner = shared_share::<u8>(shared: &cell);", "    spawn idle();",
+   "    return std::process::exit_status(code: 7_u8);", "  }",
+   "  return std::process::exit_status(code: 1_u8);"]
+
+#eval expectNone "both starts join before either scope releases its handle" <|
+  let outer := binderName "cell" [0]
+  let inner := binderName "inner" [2, 0, 0]
+  let ret := sp "main" [2, 0, 2] 14
+  let roots := [hiddenName "ret0" ret.pos, inner, outer].map fun x => (Place.binding ([], 0) x).root
+  match codedOf nestedStarts [("main", outer), ("main", inner)] with
+  | none => ["no program"]
+  | some c =>
+    [([0], [1]), ([1], [0])].flatMap fun (first, last) =>
+      let advance := fun s => stepUntil c.code s (fun _ => false) 100
+      let saved := stepUntil c.code [] (rootAt ret) 100 (Machine.start c.code)
+      let waiting := thenBy (thenBy saved (advance first)) (advance [])
+      let ms := thenBy (thenBy waiting (advance last)) (advance [])
+      let consume := fun x => rootEvent (.access { kind := .consume, place := Place.binding ([], 0) x })
+      let problems :=
+        problem (saved.getLast?.any (rootAt ret)) "no separate join after saving the result" ++
+        problem (waiting.getLast?.any fun m =>
+          (m.strand? first).any (·.completed) && (m.strand? last).any (!·.completed) &&
+          roots.all (fun r => (m.store.root? r).isSome) &&
+          (stepBy c.code {} m []).isNone) "one child left but the result or a handle is missing, or main can step" ++
+        problem (ms.getLast?.any fun m => m.ended.bind Fixture.statusOf == some 7 &&
+          let events := m.trace.toList
+          let order := [rootEvent (.join [0]), rootEvent (.join [1]), consume inner, consume outer,
+            rootEvent (.endOfLife ([], 0) false)]
+          eventsInOrder events order && order.all (fun p => (events.filter p).length == 1))
+          "wrong status, joins or handle lifetime" ++
+        (covers c c.sym ms).take 2
+      problems.map (s!"first child {reprStr first}: " ++ ·)
 
 end LeavingAtomic

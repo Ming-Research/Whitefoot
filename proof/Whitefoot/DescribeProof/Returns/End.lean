@@ -71,7 +71,7 @@ variable [DecidableEq Ty]
 
 private theorem Suspended.step {from_ : StepSource} (wait : Suspended m s saved)
     (direct : CallWrites.Direct R.code R.env m)
-    (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached n)
+    (reach : R.run.Reached m) (run : R.run.AgreedRun m) (next : R.run.Reached n)
     (step : stepAt R.code R.env m from_ = some n) (live : n.ended = none) :
     Suspended n s saved ∨
       Ready n s saved ∧ stepBy R.code R.env m s = some n ∧
@@ -89,9 +89,9 @@ private theorem Suspended.step {from_ : StepSource} (wait : Suspended m s saved)
     exact strandAt_setL_self look rfl
   by_cases own : from_ = .strand s
   · subst from_
-    have taken : R.StepFrom m s st n :=
-      ⟨reach, run.agree, look, step, run.share, run, next.edge reach.2.2.1 step⟩
-    obtain ⟨z, found, moved⟩ := CallWrites.own_move taken direct
+    have taken : R.run.StepFrom m s st n :=
+      ⟨reach, run.agree, look, step, run.share, run, next.edge reach.2.2.1 (src := .strand s) step, step⟩
+    obtain ⟨z, found, moved⟩ := CallWrites.own_move taken (direct.onRun R)
     cases moved with
     | same kept => exact .inl ⟨z, f, fs, found, kept.trans frames, mem⟩
     | top was now =>
@@ -114,7 +114,7 @@ private theorem Suspended.step {from_ : StepSource} (wait : Suspended m s saved)
   · exact .inl ⟨st, f, fs, (record_kept reach look own host step live).trans look, frames, mem⟩
 
 private theorem suspended_since
-    (good : ∀ y, Reaches R.code R.env (Machine.start R.code) y → R.Reached y ∧ R.AgreedRun y)
+    (good : ∀ y, Reaches R.code R.env (Machine.start R.code) y → R.run.Reached y ∧ R.run.AgreedRun y)
     {x : Machine P} {past : List (Machine P)} (first : Suspended x s saved) :
     ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) →
       (∀ k l, (k :: l) <:+ before → CallWrites.Direct R.code R.env k) →
@@ -168,8 +168,8 @@ private theorem suspended_first (h : DescribePremises w permits src env start re
   have mine : from_ = .strand s := by
     apply Classical.byContradiction
     intro other
-    have away := not_supplied (R := w.realized src env start received) row.running (ready_away row.ready row.running) step
-    exact changed (record_kept (R := w.realized src env start received)
+    have away := not_supplied (R := (w.realized src env start received).run) row.running (ready_away row.ready row.running) step
+    exact changed (record_kept (R := (w.realized src env start received).run)
       (h.runsAt free reach).source row.running other away step live)
   subst from_
   obtain ⟨_, st, found, _, due, mode, callers, frames⟩ := id row.ready
@@ -204,7 +204,7 @@ theorem callee_ends (h : DescribePremises w permits src env start received)
       FrameReturns R src prior s under n later k rs (n.afterRow s store' events') := by
   let saved := { g with point := resume }
   have good : ∀ y, Reaches (R.started src start received) env (Machine.start (R.started src start received)) y →
-      (w.realized src env start received).Reached y ∧ (w.realized src env start received).AgreedRun y :=
+      (w.realized src env start received).run.Reached y ∧ (w.realized src env start received).run.AgreedRun y :=
     fun _ reach => (h.runsAt free reach).owned
   have reach := newest_reached ex
   have origin := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons m prior)))

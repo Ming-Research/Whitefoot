@@ -7,20 +7,6 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
 
 /-! ## Chapters 8, 10 and 11 -/
 
-/-- An execution up to the machine took a group's permission, whose members
-are strands of their own. A machine keeps every member its execution began, so
-this and `NoneTaken` speak of the whole execution so far. -/
-def MembersOverlapped {P : Type} (m : Machine P) : Prop := ∃ x ∈ m.members, x.2.taken = true
-
-/-- Each machine is of one of the two kinds. -/
-theorem memberKinds {P : Type} (m : Machine P) : NoneTaken m ∨ MembersOverlapped m := by
-  by_cases taken : ∃ x ∈ m.members, x.2.taken = true
-  · exact .inr taken
-  · refine .inl fun x hx => ?_
-    cases h : x.2.taken with
-    | false => rfl
-    | true => exact absurd ⟨x, hx, h⟩ taken
-
 /-- The running frame of strand `s`, where it has one, stands in a function of
 the source. -/
 def RunsSource (m : Machine SourcePt) (s : StrandId) : Prop :=
