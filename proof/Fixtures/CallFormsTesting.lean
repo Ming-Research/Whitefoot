@@ -1,3 +1,4 @@
+import Whitefoot.Attempts
 import Fixtures.CallForms
 
 /-!
@@ -321,6 +322,68 @@ fn main() -> status: std::process::ExitStatus pure {
 
 #eval expectNone "a discarded call that takes a part" (ends partArgument
   [("shared_new", [u8], []), ("release", [sharedU8], [])] 4 (also := allEnded 1))
+
+/-- A call statement of a function the program writes, whose result owns a cell
+or a handle: the result has a slot of its own, which the statement's end
+releases [GRAM-13, STOR-3]. -/
+def writtenResult (type made : String) : String := "fn make() -> made: " ++ type ++ " pure {
+  return " ++ made ++ ";
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  make();
+  return std::process::exit_status(code: 4_u8);
+}
+"
+
+/-- The walk of each result a call statement drops. -/
+private def releasingResults (prm : RowParams) : RowParams :=
+  { prm with discarded := fun _ g => some (g.resultTypes.map fun _ => Owned.handles) }
+
+private def writtenBox := writtenResult "Box<u64>" "box_new::<u64>(value: 7_u64)"
+private def writtenHandle := writtenResult "Shared<u8>" "shared_new::<u8>(value: 7_u8)"
+
+local instance : DecidableEq Ty := Ty.decEq
+
+/-- Compare the two rows with the caller's call and scope-exit nodes. The
+callee only contributes its signature to this check [STOR-3]. -/
+private def received (text : String) (picks : List Pick) (ty : Ty) : Option Bool := do
+  let l ← link text picks (typed := releasingResults)
+  let act : ActId := ([], 0)
+  let pt : SourcePt := { fn := "main", pos := [0] }
+  let row := fun q => sourceRowOf l.prm l.src posInfo q act
+  let .finish (.call entry [] dests resume) := row pt | none
+  let .finish (.scopeExit names rel next) := row resume | none
+  let name := hiddenName "result0" [0]
+  let body := fun (ds : List String) => ([
+    { locals := [(name, ty, .own)], nodes := [
+        { evs := [.call 1 [] [] ds false], succ := [1] },
+        { evs := [.scopeExit [names]] }] },
+    { results := [ty] }] : OwnProgram Ty)
+  let tc := L3.actualCells (Inventory.of []) L3.segmentsLengths
+  let caller ← (body names)[0]?
+  let leave ← caller.nodes[1]?
+  let pr := fun (_ : Nat) (_ : Query Ty) => false
+  let some st ← (analyzeBody tc pr caller).pass.ins[1]? | none
+  let (owed, ended) := nodeReleases (ctxAt tc pr caller 1) st leave.evs
+  return owed == [(bindingLoc name, ty)] && ended == names &&
+    entry.fn == "make" && resume == { pt with phase := 3 } && next == { pt with pos := [1] } &&
+    names == [name] && dests == names.map (Place.binding act) && rel.map Prod.fst == dests &&
+    resultsReceived tc (body names) && !resultsReceived tc (body [])
+
+#guard received writtenBox [("box_new", [.int 64 false], [])] (Ty.prelude "Box" [.int 64 false]) == some true
+#guard received writtenHandle (news 1) sharedU8 == some true
+
+#eval expectNone "a call statement drops a written function's box" <|
+  checkEnd writtenBox [("box_new", [.int 64 false], [])] 4 (typed := releasingResults)
+#eval expectNone "a call statement drops a written function's handle" <|
+  let env := answering [(([], 0), statusV 4)]
+  match (link writtenHandle (news 1) [] env (typed := releasingResults)).map fun l => Kernel.run l.code env 4000 with
+  | some (.ended h m) => problem (statusOf h == some 4 && allEnded 1 m) "the object outlives the statement"
+  | _ => ["the run does not end"]
+-- Parameters that give no release leave the result no place, and the callee's return stops.
+#guard (stops writtenBox [("box_new", [.int 64 false], [])]).contains whyResultReleaseWork
+#guard (stops writtenHandle (news 1)).contains whyResultReleaseWork
 
 /-! ## Host calls whose outcome the statement tests
 
