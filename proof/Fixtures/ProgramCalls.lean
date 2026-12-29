@@ -77,3 +77,33 @@ def fieldComparison (field : String) : Option (Option Eff5Fail) := do
   ⟨⟨true, .mk (.refParam "p") [.field "a"]⟩, ⟨false, .mk (.refParam "p") [.field "a"]⟩⟩)
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+/-- Only the callee's assignment exhibits these two effects. Forming
+references to the fields in its caller adds no reads of the fields. -/
+def assignmentEffects (name : String) : Option (List PathAccess) := do
+  let b := builtOf given (fieldCall "b")
+  let c ← b.callables.find? fun c => (c.name == "main") == (name == "main")
+  let (_, _, d) ← Modules.definitionOf b.parts.raw c.inst.fn
+  let s ← d.stmts.head?
+  let sc : PlaceScope := { inv := b.inv, binding := c.parameter, value := fun _ => none }
+  sc.contributions b.relationInput.cells false (fun _ => true) s
+
+#guard assignmentEffects "main" == some []
+#guard assignmentEffects "put" == some [⟨true, .mk (.refParam "dst") []⟩, ⟨false, .mk (.refParam "src") []⟩]
+
+def borrowedIndex (name : String) : Option (List PathAccess) := do
+  let b := builtOf given constants
+  let t := Ty.prelude name [Ty.u8] [.lit 4]
+  let sc : PlaceScope :=
+    { inv := b.inv
+      binding := fun x => some (t, .ref, { paths := [.mk (.refParam x) []] })
+      value := fun _ => some "k" }
+  let i := Modules.AtomW.lit "0" default default
+  sc.borrowReads ⟨"p", [.referent, .index i], default⟩
+
+#guard borrowedIndex "Ring" == some [⟨false, .mk (.refParam "p") [.index "k"]⟩]
+#guard borrowedIndex "Slots" == some []
+
+end Kernel.ReadProgram.Fixtures
