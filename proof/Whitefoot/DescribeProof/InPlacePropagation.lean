@@ -155,5 +155,64 @@ theorem propagation_edges (phase : pt.phase = 0) (kind : s.prod = "let_stmt") (f
         List.flatMap_nil, List.append_nil, Bool.false_eq_true, ↓reduceIte]
     all_goals rfl
 
+/-- A success can only write the payload and continue. A ret therefore
+comes from the failure continuation, with no deferred cleanup. -/
+theorem settled_failure (each : ReleasesEach prm) (named : pt.fn = fn.name) (phase : pt.phase = 0)
+    {act : ActId} {x : String} {next : Option Arrival} {reach : StrandReach} {u store : Store}
+    {own events : List RowEvent} {r : Owned} {rs : List Owned}
+    (ran : execRow reach (settling prm src fn pt act s x next (.owned r)) u own = .ok store events (.ret rs)) :
+    leavesVia prm fn s pt (takenAt prm src fn.name fn.body s pt.pos pt.phase) = none ∧
+      ∃ failed, prm.outcome src r = .ok (false, failed) ∧ u = store ∧ own = events ∧ rs = [failed] := by
+  unfold settling at ran
+  rw [propagateCont] at ran
+  cases decoded : prm.outcome src r with
+  | error why =>
+    rw [decoded] at ran
+    cases ran
+  | ok pair =>
+    obtain ⟨truth, value⟩ := pair
+    cases truth with
+    | false =>
+      simp only [decoded] at ran
+      obtain ⟨via, done⟩ := immediate_of_finish (src := src) (stmt := s) (act := act) (rs := rs)
+        each named phase (fun off => (own_execRow_finishes reach (off (.owned value)) ran) rfl)
+      rw [done, execRow] at ran
+      cases ran
+      exact ⟨via, value, rfl, rfl, rfl, rfl⟩
+    | true =>
+      simp only [decoded] at ran
+      refine absurd (own_execRow_finishes (Q := fun c => c ≠ .ret rs) reach ?_ ran) (fun ne => ne rfl)
+      apply RowFinishes.write
+      rw [ite_eq_right (by simp [phase])]
+      exact RowFinishes.of_edge (fun _ eq => nomatch eq) (fun _ _ _ _ eq => nomatch eq)
+
+/-- Replay the actual argument walk at the propagation continuation.
+The row ends with exactly the call's store and event prefix. -/
+theorem propagation_walk {R : Reader} {source : SourceProgram} {m : Machine SourcePt}
+    {sid : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {store : Store}
+    {events : List RowEvent} {rs : List Owned} {scope : List (String × String)} {x : String}
+    {next : Option Arrival} (each : ReleasesEach (R.params source)) (named : f.point.fn = fn.name)
+    (phase : f.point.phase = 0) (found : m.strand? sid = some strand)
+    (row : execRow strand.reach (Code.rowAt (R.code source) f.point f.act) m.store [] = .ok store events (.ret rs))
+    (resolved : (R.source source).fn? f.point.fn = some fn)
+    (read : statementRead (R.params source) (R.source source) fn f.point = some (s, scope, fuel))
+    (item : (rowExprs s).head? = some e)
+    (shape : Code.rowAt (R.code source) f.point f.act =
+      withExpr (R.params source) (R.source source) f.readAct scope fuel e
+        (settling (R.params source) (R.source source) fn f.point f.readAct s x next))
+    {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
+    (called : CalledInPlace R source m sid f callee targs u own r) :
+    leavesVia (R.params source) fn s f.point
+      (takenAt (R.params source) (R.source source) fn.name fn.body s f.point.pos f.point.phase) = none ∧
+      ∃ failed, (R.params source).outcome (R.source source) r = .ok (false, failed) ∧
+        u = store ∧ own = events ∧ rs = [failed] := by
+  obtain ⟨_, _, _, _, _, _, _, found', resolved', read', item', _, _, walk⟩ := called
+  cases found.symm.trans found'
+  cases resolved.symm.trans resolved'
+  cases read.symm.trans read'
+  cases item.symm.trans item'
+  rw [shape, walk _ [], List.nil_append] at row
+  exact settled_failure each named phase row
+
 end DescribeProof.InPlaceCalls
 end Kernel

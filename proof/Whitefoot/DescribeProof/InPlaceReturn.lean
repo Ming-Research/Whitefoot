@@ -181,11 +181,9 @@ theorem single_row {s0 : Tree} (caller : pt.caller = none) (named : src.fn? pt.f
 
 /-- Only the immediate branch of the return row can finish with ret.
 The release list has the same roots for every activation. -/
-theorem immediate_of_ret (each : ReleasesEach prm) (named : pt.fn = fn.name) (phase : pt.phase = 0)
-    {act : ActId} {scope : List (String × String)} {reach : StrandReach} {initial store : Store}
-    {events : List RowEvent} {rs : List Owned}
-    (ran : execRow reach (withExpr prm src act scope fuel expr fun v => returningRow prm src fn pt act stmt [v])
-      initial [] = .ok store events (.ret rs)) :
+theorem immediate_of_finish (each : ReleasesEach prm) (named : pt.fn = fn.name) (phase : pt.phase = 0)
+    {act : ActId} {rs : List Owned}
+    (cannot : (∀ v, RowFinishes (fun c => c ≠ .ret rs) (returningRow prm src fn pt act stmt [v])) → False) :
     leavesVia prm fn stmt pt (takenAt prm src fn.name fn.body stmt pt.pos pt.phase) = none ∧
       ∀ r, returningRow prm src fn pt act stmt [.owned r] = .finish (.ret [r]) := by
   let gone := returnScope posInfo fn stmt pt.pos pt.phase (takenAt prm src pt.fn fn.body stmt pt.pos pt.phase)
@@ -194,8 +192,7 @@ theorem immediate_of_ret (each : ReleasesEach prm) (named : pt.fn = fn.name) (ph
       (prm.release pt act gone).isEmpty = true := by
     apply Classical.byContradiction
     intro bad
-    refine absurd (own_execRow_finishes (Q := fun c => c ≠ .ret rs) reach ?_ ran) (fun ne => ne rfl)
-    apply RowFinishes.of_withExpr
+    apply cannot
     intro v
     unfold returningRow
     split
@@ -232,6 +229,19 @@ theorem immediate_of_ret (each : ReleasesEach prm) (named : pt.fn = fn.name) (ph
     unfold gone at empty
     rw [ite_eq_right count, ite_eq_right atomic, ite_eq_right starts, ite_eq_left empty]
     rfl
+
+theorem immediate_of_ret (each : ReleasesEach prm) (named : pt.fn = fn.name) (phase : pt.phase = 0)
+    {act : ActId} {scope : List (String × String)} {reach : StrandReach} {initial store : Store}
+    {events : List RowEvent} {rs : List Owned}
+    (ran : execRow reach (withExpr prm src act scope fuel expr fun v => returningRow prm src fn pt act stmt [v])
+      initial [] = .ok store events (.ret rs)) :
+    leavesVia prm fn stmt pt (takenAt prm src fn.name fn.body stmt pt.pos pt.phase) = none ∧
+      ∀ r, returningRow prm src fn pt act stmt [.owned r] = .finish (.ret [r]) := by
+  apply immediate_of_finish (rs := rs) each named phase
+  intro off
+  refine (own_execRow_finishes (Q := fun c => c ≠ .ret rs) reach ?_ ran) rfl
+  apply RowFinishes.of_withExpr
+  exact off
 
 /-- A single operation returned at the original statement, before any
 part-move rewriting. Its actual ret control excludes all deferred paths. -/
