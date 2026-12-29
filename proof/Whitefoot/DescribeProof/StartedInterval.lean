@@ -160,7 +160,7 @@ theorem started_entry {m made next n atEnd : Machine SourcePt}
   have same := child_activation h free covered here child ret.ready ret.running alone
   have runs := h.runsAt free reach
   have enters : Entering (.start entry args dest resume walk) entry args := .inr ⟨_, _, _, rfl⟩
-  have before := (List.suffix_cons made earlier).trans (sub.trans ret.before)
+  have before := (List.suffix_cons next (made :: earlier)).trans (sub.trans ret.before)
   have names := row_distinct runs covered (so.before _ before) row enters
     (enters_source h free reach row enters)
   have new : f.act ∉ made.store.acts := fun a =>
