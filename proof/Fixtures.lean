@@ -328,6 +328,7 @@ import Fixtures.AppendNested
 import Fixtures.SoloPrefixes
 import Fixtures.MemberEntry
 import Fixtures.MemberFirstRow
+import Fixtures.MemberOperands
 import Fixtures.MemberOldValue
 import Fixtures.MemberBinder
 import Fixtures.MemberLayers
