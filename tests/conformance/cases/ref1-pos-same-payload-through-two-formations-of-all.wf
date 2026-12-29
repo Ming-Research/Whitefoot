@@ -3,7 +3,7 @@ enum Maybe {
   Empty();
 }
 
-fn probe(s: &Segments<Maybe>) -> result: u64 writes(s) {
+fn probe(s: &Segments<Maybe>) -> result: u64 reads(s) {
   let a = &s^.all;
   let b = &s^.all;
   if a^.len == 0_u64 {

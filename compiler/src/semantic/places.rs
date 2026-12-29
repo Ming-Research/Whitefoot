@@ -392,8 +392,10 @@ pub(crate) struct CapturedRange {
 
 impl CapturedRange {
     /// The step of one formation of `s.all` [REF-4], written at `carrier` with
-    /// the selector `suffix`. Keep both captures for this formation even
-    /// though [OWN-7] identifies the selector independently of its bounds.
+    /// the selector `suffix`. The formation captured its two bounds, so the
+    /// step is the same step wherever that reference is used [OWN-7]. No
+    /// relation names the bounds, so nothing separates the run from another
+    /// formation, a range or a segment.
     pub(crate) fn every_element(
         carrier: NodeId,
         suffix: NodeId,
@@ -408,13 +410,6 @@ impl CapturedRange {
             end: bound(carrier)?,
             all: true,
         })
-    }
-
-    /// [OWN-7] Every `all` uses segment order. An ordinary range's
-    /// positions are relative to its captured bounds.
-    fn same_selector(self, other: Self) -> bool {
-        self.all == other.all
-            && (self.all || self.start.provably_same(other.start) && self.end.provably_same(other.end))
     }
 
     /// The identity this range carries inside a goal datum [STATE-1]. A range
@@ -1092,7 +1087,9 @@ fn steps_provably_same(left: PlaceStep, right: PlaceStep) -> bool {
         (PlaceStep::Index(left), PlaceStep::Index(right))
         | (PlaceStep::Entries(left), PlaceStep::Entries(right))
         | (PlaceStep::Page(left), PlaceStep::Page(right)) => left.provably_same(right),
-        (PlaceStep::Range(left), PlaceStep::Range(right)) => left.same_selector(right),
+        (PlaceStep::Range(left), PlaceStep::Range(right)) => {
+            left.start.provably_same(right.start) && left.end.provably_same(right.end)
+        }
         (PlaceStep::Part(left), PlaceStep::Part(right)) => left == right,
         (PlaceStep::Measure(left), PlaceStep::Measure(right)) => left == right,
         _ => false,
@@ -1213,11 +1210,9 @@ fn separation(
         // the walk: unequal subscripts below two different range steps never
         // establish separation by themselves.
         (PlaceStep::Range(left), PlaceStep::Range(right)) => {
-            if !left.all && !right.all
-                && (left.literally_disjoint(right) || oracle.ranges_disjoint(left, right))
-            {
+            if left.literally_disjoint(right) || oracle.ranges_disjoint(left, right) {
                 StepSeparation::Separate
-            } else if left.same_selector(right) {
+            } else if left.start.provably_same(right.start) && left.end.provably_same(right.end) {
                 StepSeparation::Same
             } else {
                 StepSeparation::Overlapping

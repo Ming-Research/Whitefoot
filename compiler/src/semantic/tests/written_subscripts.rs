@@ -53,14 +53,14 @@ fn with_verdict<T>(source: &str, run: impl FnOnce(&SemanticOutcome) -> T) -> T {
 /// its set of paths. A second formation of all changes neither at one index.
 #[test]
 fn a_payload_matched_through_all_is_available_through_another_formation() {
-    let source = |body: &str| {
+    let source = |row: &str, body: &str| {
         format!(
             "enum Maybe {{
   Held(value: u64);
   Empty();
 }}
 
-fn probe(s: &Segments<Maybe>) -> result: u64 writes(s) {{
+fn probe(s: &Segments<Maybe>) -> result: u64 {row}(s) {{
   let a = &s^.all;
   let b = &s^.all;
   if a^.len == 0_u64 {{
@@ -82,12 +82,12 @@ fn probe(s: &Segments<Maybe>) -> result: u64 writes(s) {{
         )
     };
     judge(&[
-        ("same element", Accepted, source("return b^[0_u64].Held.value;")),
-        ("another element", Rejected(Ref1), source("return b^[1_u64].Held.value;")),
+        ("same element", Accepted, source("reads", "return b^[0_u64].Held.value;")),
+        ("another element", Rejected(Ref1), source("reads", "return b^[1_u64].Held.value;")),
         (
             "replaced element",
             Rejected(Ref1),
-            source("set a^[0_u64] = Maybe::Empty();\n      return b^[0_u64].Held.value;"),
+            source("writes", "set a^[0_u64] = Maybe::Empty();\n      return b^[0_u64].Held.value;"),
         ),
     ]);
 }
