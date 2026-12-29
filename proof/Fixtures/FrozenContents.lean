@@ -108,6 +108,14 @@ def readsBinding : Script := ⟨[
 #guard [readsFrozen, readsThroughReference, readsNested].all fun c => (contentAt c 8 (Machine.start c)).isSome
 #guard (contentAt readsBinding 8 (Machine.start readsBinding)).isNone
 
+-- The direct read reaches the object without a parameter entry binding.
+-- A proof excluding all frozen reads from covered rows used to rely on
+-- physical containment. A content step now names the new root explicitly.
+#guard (contentAt readsFrozen 8 (Machine.start readsFrozen)).any fun m =>
+  m.store.roots.all fun (r, _) => match r with
+    | .binding _ x => x.toList.head? != some '$'
+    | _ => true
+
 /-! ## Two handles with one value
 
 Here `f.inner.child.inner` and `g.inner.child.inner` name one byte. A
@@ -380,5 +388,116 @@ private def rejectsOrigin (L : OwnFixture.Lowered) : Bool :=
 #guard !rejectsOrigin (stopped true "Frozen<u8>")
 #guard rejectsOrigin (stopped false "Frozen<u8>")
 #guard rejectsOrigin (stopped true "Frozen<ByteLink>")
+
+/-! ## Resolving one operand
+
+An attempted read must identify the handle's address even if the binding
+is empty. Only a successful lookup supplies a result to compare. These
+local stores need not satisfy the invariant of a reachable machine. -/
+
+private def innerByte : RPlace String := ⟨.binding "f", [.content]⟩
+private def readNode : Node String := { evs := [.read innerByte] }
+private def reader (ty : String) : Body String :=
+  { locals := [("f", ty, .own), ("g", "Frozen<u8>", .own)], nodes := [readNode] }
+
+private def readOp (p : Place) : Access := { kind := .read, place := p }
+private def readStore (val : Option Held) : Store :=
+  Store.setRoot { acts := [act], roots := [(.frozen child, .owned (u8 7)),
+    (.frozen other, .owned (u8 7))] } (.binding act "f") val
+
+private def readCode (ty x : String) (next : Row Pt) : OwnFixture.Lowered :=
+  { prog := [reader ty], patch := [((0, 0), fun a => .read (v a x) fun _ => next)] }
+
+private def checkRead (L : OwnFixture.Lowered) (s : Store) (ty : String) :=
+  let m := { cutMachine L with store := s }
+  attemptRealizes { ctx with body := reader ty } L.prog { node := some } cutStrand.reach
+    cutStrand.frames Sym.own s act (rowStoreBefore L m cutStrand cutFrame) {} readNode
+
+private def initialRead (ty x : String) (s : Store) : Bool :=
+  let L := readCode ty x (.outside whyResults)
+  checkRead L s ty (L.rowAt cutFrame.point act) s []
+
+private def throughStop (s : Store) (next : Row Pt) : Bool :=
+  let L := readCode "Frozen<u8>" "f" next
+  (L.rowAt cutFrame.point act).attemptsAll cutStrand.reach (checkRead L s "Frozen<u8>") s []
+
+#guard stuckOwner whyResults == some .calls
+#guard
+  let L := readCode "Frozen<u8>" "f" (.outside whyResults)
+  let s := readStore none
+  let m := { cutMachine L with store := s }
+  let a := readOp (v act "f")
+  let rt := stackRootTy L.prog { node := some } cutStrand.frames s
+  RowEdit.addressTy cells s rt a.place == some "Frozen<u8>" &&
+    s.placeExists a.place && a.admitted [] && (s.get? a.place).isNone && !a.defined s [] &&
+    (rowStoreBefore L m cutStrand cutFrame 0).isSome && (rowStoreBefore L m cutStrand cutFrame 1).isNone &&
+    match execRow cutStrand.reach (L.rowAt cutFrame.point act) s [] with
+    | .stuck why => stuckOwner why == some .ownership
+    | _ => false
+#guard initialRead "Frozen<u8>" "f" (readStore none)
+#guard !initialRead "Frozen<u8>" "g" (readStore none)
+#guard !initialRead "Shared<u8>" "f" (readStore none)
+
+private def stoppedRead (h : Held) : Bool :=
+  let L := readCode "Frozen<u8>" "f" (.outside whyResults)
+  let s := readStore (some h)
+  let m := { cutMachine L with store := s }
+  let a := readOp (v act "f")
+  let before := rowStoreBefore L m cutStrand cutFrame
+  a.defined s [] && (before 1).isSome && foundAt before [a] 0 == some h &&
+    match execRow cutStrand.reach (L.rowAt cutFrame.point act) s [] with
+    | .stuck why => why == whyResults
+    | _ => false
+
+#guard [Held.owned (.handle child), .owned (u8 7)].all stoppedRead
+#guard [Held.owned (.handle child), .owned (u8 7)].all fun h =>
+  initialRead "Frozen<u8>" "f" (readStore (some h))
+#guard throughStop (readStore (some (.owned (.handle child)))) (.outside whyResults)
+#guard !throughStop (readStore (some (.owned (u8 7)))) (.outside whyResults)
+
+private def dependentRead (o : ObjId) :=
+  throughStop (readStore (some (.owned (.handle child)))) (.read (byte o) fun _ => .outside whyResults)
+
+#guard dependentRead child
+#guard !dependentRead other
+
+private def ordered (frame : ActId) (c : Ctx String) (st : AState String) (s : Store) (p : RPlace String)
+    (ps : List Place) : Bool :=
+  accessesMatch cells Sym.own s (fun _ => some s) frame [] (ps.map readOp)
+    (nodeAccesses oneRead c st [.read p])
+
+#guard ordered act ctx {} store (via "f") [v act "f", (byte link).below [0], byte child]
+#guard !ordered act ctx {} store (via "f") [byte child]
+#guard !ordered act ctx {} store (via "f") [v act "g", (byte link).below [0], byte child]
+
+-- A plain binding cannot name the frozen byte. A captured reference
+-- names it directly and reads only the reference binding on the way.
+#guard !ordered act ctx {} store (wholeOf "f") [byte child]
+private def capturedRead :=
+  let s := store.setRoot (.binding act "r") (some (.ref (byte child) [v act "f"]))
+  let st : AState String := { holders := [{ name := "r", targets := [.path (via "f")] }] }
+  ordered act ctx st s ⟨.binding "r", [.deref]⟩
+
+#guard capturedRead [v act "r", byte child]
+#guard !capturedRead [v act "r", v act "f", (byte link).below [0], byte child]
+
+private def formalCtx : Ctx String :=
+  { ctx with body := { params := [("p", "Frozen<u8>", .ref)] } }
+private def formalState : AState String :=
+  { holders := [{ name := "p", targets := [.path ⟨.refParam "p", []⟩] }] }
+private def formalStore : Store :=
+  let s := (readStore (some (.owned (.handle child)))).setRoot (.binding act "g") (some (.owned (.handle child)))
+  let h := Held.ref (v act "f") []
+  let frames := { s with acts := [readerAct, act] }
+  (frames.setRoot (.binding readerAct (entryName "p")) (some h)).setRoot (.binding readerAct "p") (some h)
+
+#guard heldWellFormed formalStore readerAct
+private def formalRead := ordered readerAct formalCtx formalState formalStore ⟨.binding "p", [.deref, .content]⟩
+
+#guard formalRead [v readerAct "p", v act "f", byte child]
+#guard !formalRead [v readerAct "p", byte child]
+#guard !formalRead [v readerAct "p", v act "g", byte child]
+#guard !formalRead [v readerAct "p", v act "f", v act "f", byte child]
+#guard !formalRead [v readerAct "p", byte child, v act "f"]
 
 end Probe.FrozenContents
