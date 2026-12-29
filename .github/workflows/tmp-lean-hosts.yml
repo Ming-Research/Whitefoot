@@ -16,7 +16,7 @@ jobs:
           python3 - <<'PY'
           import datetime, io, json, os, random, re, statistics, subprocess, zipfile
           median = statistics.median
-          runs = [52583499483, 52573677361, 52573656672, 52560336792,
+          runs = [52583499483, 52583468329, 52560365915, 52573677361, 52573656672, 52560336792,
                   52540132843, 52540123585, 52529804919, 52529787780]
           def one(pattern, s):
               match = re.search(pattern, s)
@@ -27,7 +27,7 @@ jobs:
               def api(s):
                   return subprocess.check_output(['gh','api',f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{run}/{s}'])
               jobs = json.loads(api('jobs?per_page=100'))['jobs']
-              attempt = set(j['run_attempt'] for j in jobs)
+              attempt = set(j.get('run_attempt',0) for j in jobs)
               z = zipfile.ZipFile(io.BytesIO(api('logs')))
               log = {n.split('_',1)[1][:-4]: z.read(n).decode('utf-8-sig','replace')
                      for n in z.namelist() if '/' not in n and '_' in n and n.endswith('.txt')}
@@ -46,11 +46,12 @@ jobs:
               final = restored(log.get('Lean model and proofs',''))
               print('INPUT',run,sorted(attempt),sha,start,timing,final[:10],wall,occupied)
               rows = []
+              timed = {}
               for i in range(8):
                   name = f'Lean part ({i})'
                   j = next(j for j in jobs if j['name']==name)
                   s = log.get(name,'')
-                  cpu = one(r'(?im)^.*?model name\s*:\s*[^\n]*?\b(7763|9V45|9V74|6975P-C|6973P-C|8573C|8370C)\b',s)
+                  cpu = one(r'(?i)(?:AMD EPYC|Intel(?:\(R\))? Xeon(?:\(R\))?(?: Platinum)?)\s+([0-9][A-Z0-9-]+)',s)
                   built = {m:float(x)/(1000 if u=='ms' else 1)
                            for m,x,u in re.findall(r'\] Built ([^ :\s]+) \(([0-9.]+)(ms|s)\)',s) if float(x)>0}
                   estimate = one(r'WHITEFOOT_PROOF_ESTIMATE: ([0-9.]+)',s)
@@ -60,7 +61,19 @@ jobs:
                   q = stamp(j['started_at'])-stamp(j['created_at'])
                   finish = stamp(j['completed_at'])-begin
                   rows.append((cpu,build,finish,built,same,hit))
+                  if j['conclusion']=='success':
+                      timed[i] = {m:float(x) for m,x in re.findall(r'\] Built ([^ \s]+) \(([0-9.]+)s\)',s)}
                   print(i,cpu,j['conclusion'],int(same),restored(s)[:10],estimate,q,build,busy(j),len(built))
+              reference = {}
+              for b in timed.values():
+                  for m,x in b.items():
+                      reference.setdefault(m,[]).append(x)
+              ref = {m:median(xs) for m,xs in reference.items() if len(xs)>=4}
+              for i,b in timed.items():
+                  keys = sorted(b.keys() & ref.keys())
+                  a = sum(b[k] for k in keys)
+                  d = sum(ref[k] for k in keys)
+                  print('R4',i,rows[i][0],len(keys),round(a,2),round(d,2),round(a/d,4) if d else '-')
               parts = [r[3] for r in rows if r[3] and r[4]]
               if len(parts)<2:
                   return False
