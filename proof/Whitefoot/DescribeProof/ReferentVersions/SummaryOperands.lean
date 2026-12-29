@@ -44,8 +44,8 @@ theorem CaptureFields.of_summary (laws : StateLaws σ) {memo : List (String × O
       exact FieldsAt.past plain found
     · exact below parent z _ atBase known over
     · have covers := option_any_mono (g := fun x : Place => x.covers p) (fun x hx =>
-        (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp
-          (show numberAt σ store false t.path.isEmpty parent (pathTy σ ty t.path) (.ref p ks) p x = true from hx)).1).2) test
+        (Bool.and_eq_true_iff.mp
+          (show numberAt σ store false t.path.isEmpty parent (pathTy σ ty t.path) (.ref p ks) p x = true from hx)).1) test
       obtain ⟨z, known, over⟩ := knownAt_of (path := t.path) (memo' := memo) (fun _ _ => rfl) covers
       exact below parent z _ atBase known over
     · rw [cap] at noParent

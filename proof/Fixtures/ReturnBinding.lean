@@ -7,6 +7,16 @@ namespace ReturnBinding
 
 open Kernel Kernel.ReferentVersions Fixture DeclaredPlaces StatementInstances ArrivalMoments SelectedReferences
 
+/-- Before the placement correction, a valuation alone was enough. -/
+def OldCallsBringNoneBack (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActId) (fn : String)
+    (known : List (String × FormalReads)) (used : String → Prop)
+    (history : List (Machine SourcePt)) : Prop :=
+  ∀ ms p a prior, ms <:+ history → R.Traced src s id ms p a prior → p.fn = fn → ∀ q a1 args a2,
+    R.CallEnded src s id ms p q a a1 args a2 →
+    ∀ pre post info st, SymCode.into (R.symbolic src) q = .continuation p pre info post →
+    R.stateAt src p = some st → ActsTaken (R.setting src) st pre a a1 prior args → (∃ v, args v) →
+    Back known used a1 a2
+
 /-- CallEnded observes the final history and the store at the writes.
 Changing the final placement leaves every one of its tests unchanged. -/
 theorem other_place {R : Reader} {src : SourceProgram} {s : StrandId} {id : ActId}
@@ -26,6 +36,22 @@ theorem fails_back {σ : StateSetting} {b c : ArrivalAt σ}
     {r : String} {d : FormalReads} (use : used r) (found : known.lookup r = some d)
     (ended : ¬ Unended b d) : ¬ Back known used b { c with place := fun _ => some z } :=
   fun back => ended (back r d use found live)
+
+/-- The old universal statement also tests the artificial placement. -/
+theorem old_conflict {R : Reader} {src : SourceProgram} {s : StrandId} {id : ActId}
+    {ms history : List (Machine SourcePt)} {p q : SPt} {a b c : ArrivalAt (R.setting src)}
+    {prior args : SValuation → Prop} {known : List (String × FormalReads)} {used : String → Prop}
+    {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {st : State (R.setting src)}
+    (suffix : ms <:+ history) (trace : R.Traced src s id ms p a prior)
+    (ends : R.CallEnded src s id ms p q a b args c)
+    (edge : SymCode.into (R.symbolic src) q = .continuation p pre info post)
+    (state : R.stateAt src p = some st) (taken : ActsTaken (R.setting src) st pre a b prior args)
+    (given : ∃ v, args v) {z : Place} (live : (R.setting src).refValid c.history z.root = true)
+    {r : String} {d : FormalReads} (use : used r) (found : known.lookup r = some d)
+    (ended : ¬ Unended b d) : ¬ OldCallsBringNoneBack R src s id p.fn known used history := by
+  intro old
+  exact fails_back live use found ended (old ms p a prior suffix trace rfl q b args _
+    (other_place ends (fun _ => some z)) pre post info st edge state taken given)
 
 /-- q refers into p. The first assignment ends q before replace runs. -/
 def sourceText := ReferentCombinations.programOf "writes(p)"
