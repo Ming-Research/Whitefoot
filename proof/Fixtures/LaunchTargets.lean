@@ -39,6 +39,29 @@ example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {src 
       e.target.loop ≠ some loop ∧ (history (ms i)).now w.reads g.act r = e := by
   exact h.headerOrigin f key e entry
 
+/-- The whole path predates the header. Even if the visible description
+was shortened, every offset in the whole path is a formation literal. -/
+example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {src : Nat → StepSource}
+    {n : Nat} {history : Machine SourcePt → Ledger} (h : Ledger.OnPrefix c env ms src n history)
+    (f : Frame SourcePt) (key : String) (e : LastBound) (q : TargetPlace)
+    (entry : (launchLedger c env (ms n) f history).headers f.act key = some e)
+    (path : e.whole = some q) :
+    (∃ ns : List Nat, q.offsets = ns.map SiteOffset.lit) ∧
+    ((∃ r, q = { place := ⟨.refParam r, []⟩ }) ∨
+      ∃ i < n, ∃ g w r t,
+        rowFrame? (ms i) (src i) = some g ∧
+        flowOf c.code.base.params c.code.base.source g.point = some w ∧
+        (w.reads.stepAt w.names (w.nodeAt g.point)).forms = some (r, some t) ∧
+        (w.binds (w.nodeAt g.point) (ms i).store g ((history (ms i)).now w.reads g.act) r).whole =
+          some q) := by
+  obtain ⟨j, le, g, w, _, _, r, _, _, _, _, _, incoming⟩ := h.headerOrigin f key e entry
+  rw [← incoming] at path
+  obtain ⟨numbers, origin⟩ := (h.cut le).wholeOrigin path
+  refine ⟨numbers, ?_⟩
+  rcases origin with param | ⟨i, lt, frame, flow, tree, formed⟩
+  · exact .inl ⟨r, param⟩
+  · exact .inr ⟨i, Nat.lt_of_lt_of_le lt le, frame, flow, r, tree, formed⟩
+
 /-- Requiring a statement view at a pending counted launch rules out both
 forms of iteration view, even before its first member has started. -/
 theorem pendingLoop {T K C P Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
