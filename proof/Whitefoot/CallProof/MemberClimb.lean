@@ -198,7 +198,7 @@ theorem RowPremises.running_node (R : RowPremises prog c r env ms p) (tp : t < p
     ∃ q s' st' g' gn k gf gb, q ≤ t ∧ RunningFrame c env (ms q) s' st' g' ∧ g'.act = A ∧
       AtNode prog r g'.point gn k gf gb ∧
       NodePath prog r (ms q) g' ((ms q).store.recall (ms t).store g'.act) gn k gb false a.place := by
-  rcases R.node_here tp run mine at_ begins lt n s fr.act a made (passed.under above) with dest | hit
+  rcases R.node_here tp run mine at_ begins lt n s fr.act a made (passed.under above) with ⟨dest, _⟩ | hit
   · exact .inl dest
   right
   obtain ⟨bound, X, mem, root, wr, cov⟩ := hit.less (w := false) (fun h => nomatch h) (ov_covers_refl _)
