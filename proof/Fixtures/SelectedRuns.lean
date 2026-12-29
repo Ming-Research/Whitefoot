@@ -244,7 +244,10 @@ private def temporaryExchange := program ""
 -- versions unchanged. A skipped comparison must fail this control.
 #eval expect "wrong temporary range at the second swap write"
   (fun fs => (fs.filter fun f => f.live && f.known).length == 1)
-  (failures DeclaredPlaces.params temporaryExchange (temporary := id))
+  (failures DeclaredPlaces.params temporaryExchange (temporary := fun h =>
+    match h with
+    | .range .. => elsewhere h
+    | _ => h))
 
 private def programs : List (String × String) := [
   ("a slot outside the contract reads", boundOnly),
