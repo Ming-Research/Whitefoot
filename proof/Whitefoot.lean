@@ -308,6 +308,7 @@ import Whitefoot.Concurrency
 import Whitefoot.LaunchViews
 import Whitefoot.ContextParts
 import Whitefoot.RowPlaceParts
+import Whitefoot.FrozenBorrow
 import Whitefoot.LaunchPlaces
 import Whitefoot.SideSymbols
 import Whitefoot.SourceSitesFormed
