@@ -1,3 +1,4 @@
+import Whitefoot.Walk
 import Fixtures.CallForms
 import Whitefoot.SourceSites
 
@@ -23,18 +24,11 @@ def projections : Option Bool := do
 
 #guard projections == some true
 
-private def describe (l : CallForms.Linked) (f : SourceFn) (m : SoloMember) : String :=
-  let c := MemberCtx.of l.prm l.src f [] m
-  let acc := c.accesses.map fun a => (a.use, a.place.map fun p => (p.place, p.mayHold))
-  let errors := m.unproved l.prm l.src f (soloCode l.prm l.src f [m])
-  s!"{f.name} {m.region} {repr (c.tys.map fun (x,t) => (x,t.text))} {repr acc} wait {c.waits} leave {c.leaves} binds {c.bindsReference} boundary {repr c.boundaries} proved {c.proved} {repr errors}"
-
 /-- Keep a failed link distinct from a denied permission. -/
 def together (lines : List String) (picks : List CallForms.Pick) (fn : String) (i : Nat) : Option Bool := do
   let l ← CallForms.link (FirstCaseCorners.textOf lines) picks
   let f ← l.src.fn? fn
   guard (stmtAt f.body [i + 1]).isSome
-  dbg_trace "{describe l f (.statement [i] [i])}\n{describe l f (.statement [i] [i+1])}"
   return (sitesOf l.prm l.src).any fun s =>
     s.fn == fn && s.form == .run && s.positions.contains [i] && s.positions.contains [i + 1]
 
@@ -72,16 +66,23 @@ def parameterPair : Option Bool :=
     "  place_back(window: a, value: 7_u8);",
     "  place_back(window: b, value: 8_u8);"]) [put, put] "put" 0
 
-def ringPair : Option Bool :=
+def ringProgram : String × List CallForms.Pick :=
   let byte := Ty.int 8 false
   let ring := Ty.prelude "Ring" [byte] [.lit 2]
-  together (CallForms.mainOf [
+  (FirstCaseCorners.textOf (CallForms.mainOf [
     "  let r = ring_new::<u8, 2>();",
     "  place_front(window: &r, value: 1_u8);",
     "  place_back(window: &r, value: 2_u8);",
-    "  let b = 0_u8;", CallForms.exits "0_u8"])
+    "  let b = 0_u8;", CallForms.exits "0_u8"]),
     [("ring_new", [byte], [.lit 2]), ("place_front", [ring, byte], []),
-     ("place_back", [ring, byte], [])] "main" 2
+     ("place_back", [ring, byte], [])])
+
+def ringPair : Option Bool := do
+  let l ← CallForms.link ringProgram.1 ringProgram.2
+  let f ← l.src.fn? "main"
+  guard (stmtAt f.body [3]).isSome
+  return (sitesOf l.prm l.src).any fun s =>
+    s.fn == f.name && s.form == .run && s.positions.contains [2] && s.positions.contains [3]
 
 def waiting : Option Bool := do
   let l ← CallForms.link (FirstCaseCorners.textOf (helper [
@@ -112,7 +113,6 @@ def loopSiteOf (index : String) : Option Bool := do
 def certificateOf (index : String) : Option CertificateVerdict := do
   let l ← clockLoop index true
   let [loop] := certifiedOf l.src | none
-  dbg_trace "{describe l loop.f (.iteration loop.loop)} {repr (loop.unfollowed l.prm l.src)}"
   let verdict := loop.verdict l.prm l.src
   guard (verdict == loop.verdictTable l.prm l.src)
   return verdict
@@ -137,8 +137,44 @@ def certificateOf (index : String) : Option CertificateVerdict := do
   let independent := certificateOf "i"
   let conflict := certificateOf "0_u64"
   unless independent == some .holds && (match conflict with
-    | some (.rejected r) => r.rule == "PAR-3"
+    | some (.rejected r) => r.rule == "PAR-3" && r.payload.startsWith "the accesses 1 and 1 "
     | _ => false) do
     throw (IO.userError s!"expected holds and PAR-3, got {repr independent} and {repr conflict}")
+
+/-- Check the selected address separately from the value eventually stored. -/
+private def beforeAppend (st : Store) (r : Place) : Bool :=
+  let selects := fun shape slot =>
+    match selStep siteCells (fun _ => 0) st (.one r) (.part shape .next) with
+    | some (.elems _ [p]) => p == r.below (Layout.slotPath slot)
+    | _ => false
+  descriptor st r == some (1, 1, 2) && selects "Ring" 0 && selects "Slots" 1 &&
+    st.get? (r.below (Layout.slotPath 1)) == some (.owned (CallForms.codeV 1))
+
+private def afterAppend (st : Store) (r : Place) : Bool :=
+  descriptor st r == some (2, 1, 2) &&
+    st.get? (r.below (Layout.slotPath 0)) == some (.owned (CallForms.codeV 2)) &&
+    st.get? (r.below (Layout.slotPath 1)) == some (.owned (CallForms.codeV 1))
+
+private def observe {C P : Type} [Code C P] (c : C) (env : Env) (takeSite : Bool) :
+    Nat → Bool → Bool → Machine P → Bool
+  | 0, _, _, _ => false
+  | n + 1, before, after, m =>
+    let r := Place.binding ([], 0) (binderName "r" [0])
+    let seen := before || beforeAppend m.store r
+    let done := after || (before && afterAppend m.store r)
+    match (nextMachines c env m).head? with
+    | some next => observe c env takeSite n seen done next
+    | none => done && m.ended == some (.owned (Fixture.statusV 0)) &&
+        m.members.any (fun (_, k) => k.taken == takeSite) &&
+        CallForms.hostCalls m.trace.toList == [("std::process::exit_status", [CallForms.codeV 0])]
+
+def execution (takeSite : Bool) : Option Bool := do
+  let env := { CallForms.answering [(([], 0), Fixture.statusV 0)] with overlap := fun _ _ => takeSite }
+  let l ← CallForms.link ringProgram.1 ringProgram.2 [] env
+  let c := siteCodeOf { source := l.src, params := l.prm }
+  return observe c env takeSite 200 false false (Machine.start c)
+
+#guard execution false == some true
+#guard execution true == some true
 
 end SuppliedSites
