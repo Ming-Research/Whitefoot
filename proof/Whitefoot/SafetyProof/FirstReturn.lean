@@ -1,5 +1,6 @@
 import Whitefoot.SafetyProof.FirstHost
 import Whitefoot.CallProof.CopyOrigins
+import Whitefoot.PremiseFormsProof
 
 namespace Kernel.MemberEntry
 open CallProof
