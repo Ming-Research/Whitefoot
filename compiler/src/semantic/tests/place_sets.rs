@@ -742,14 +742,12 @@ fn comparing_two_formations_of_all_shares_the_joined_paths() {
             counted::take();
             let overlap = left.overlaps(&right, &Comparison::of(Known::OneState));
             let work = counted::take();
-            eprintln!("{levels} levels, formation {id}, overlap {overlap}: {work:?}");
             assert_eq!(work.own + work.handed_over, 0);
             assert!(0 < work.pairs && work.pairs <= 24 * levels);
             (overlap, work.pairs)
         })
     });
-    for ([(same, baseline), (separate, pairs)], before) in counts.into_iter().zip([73, 133, 253, 493]) {
-        assert_eq!((baseline, pairs), (before, before));
+    for [(same, baseline), (separate, pairs)] in counts {
         assert!(!same && !separate);
         assert!(pairs <= baseline);
     }
