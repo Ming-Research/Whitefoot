@@ -130,7 +130,7 @@ theorem host_wait_store {R : Reader} {src : SourceProgram} {env : Env} {start : 
         (good m (reach.tail (s := .strand s) step)) reach found step
       have same := OtherRoots.made_store (R := (w.realized src env start received).run)
         (show HostCalls.Made (w.realized src env start received).run made s strand g rest store events fn args
-          dest writes next from ⟨⟨from_.1.2.2.1, going, found, idle, mode, rest, stack⟩, done, stack, row.row⟩) from_.2.2.2.1
+          dest writes next from ⟨⟨⟨from_.1.2.2.1, rfl, Realized.run_calm⟩, going, found, idle, mode, rest, stack⟩, done, stack, row.row⟩) from_.2.2.2.1
       obtain ⟨u, e, control, eq⟩ := rowStep_of_stepFrom from_ idle mode stack row.row
       have set_ : ∀ {X : Strand SourcePt},
           u.strands = Strands.setL (made.afterRow s store events).strands X → X.id = s → m.strand? s = some X := by

@@ -106,7 +106,7 @@ theorem body_word (h : DescribePremises w permits src env start received)
     FrameStep.get?_of_root (q := p.below [i]) moved
   rw [Machine.afterRow_store, ← first]
   have runₙ : (w.realized src env start received).run.Running n s under k :=
-    ⟨ownedₙ.2.2.1, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
+    ⟨⟨ownedₙ.2.2.1, rfl, Realized.run_calm⟩, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
   by_cases constant : ∃ c, p.root = .constant c
   · obtain ⟨c, eq⟩ := constant
     have still : storeₙ.root? p.root = store.root? p.root := by

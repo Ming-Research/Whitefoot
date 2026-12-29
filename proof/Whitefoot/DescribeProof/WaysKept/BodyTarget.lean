@@ -98,7 +98,7 @@ theorem body_end_store (h : DescribePremises w permits src env start received)
   have older := (begun.under.passed_old begun.reached run₁ act₁ (begun.root copy) ht).1 q target
   rw [← inRoot] at older
   have runₙ : (w.realized src env start received).run.Running n s under k :=
-    ⟨ownedₙ.2.2.1, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
+    ⟨⟨ownedₙ.2.2.1, rfl, Realized.run_calm⟩, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
   have atN := (begun.under.through begun.reached (path.onRun (w.realized src env start received)) ownedₙ runₙ resₙ).1
   constructor
   · have readable := CallWrites.kept_readable atN ownedₙ liveₙ returns.running (Or.inl older)

@@ -255,7 +255,7 @@ theorem instance_arguments (matchHost : HostReferencesMatch) (H : Known w permit
     obtain ⟨live, other, there, _, pending, mode, callers, stack⟩ := ready
     obtain rfl : other = strand := Option.some.inj (there.symm.trans found)
     have running : (w.realized src env start received).run.Running m s other f :=
-      ⟨reach.2.2.1, live, found, pending, mode, callers, stack⟩
+      ⟨⟨reach.2.2.1, rfl, Realized.run_calm⟩, live, found, pending, mode, callers, stack⟩
     have result : (w.realized src env start received).result m other f =
         .ok store events (.host fn (hostValues args) t.waits dest (hostPlaces t args writes) next) := ran
     obtain ⟨_, _, _, _, _, _, atRow⟩ := SharesKept.at_of reach running result

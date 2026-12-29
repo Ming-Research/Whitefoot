@@ -120,7 +120,7 @@ theorem consumed_owned (h : DescribePremises w permits src env start received)
   obtain ⟨live, strand', there, _, pending, mode, rest, stack⟩ := ready
   obtain rfl : strand' = strand := Option.some.inj (there.symm.trans found)
   have running : (w.realized src env start received).run.Running
-      m s strand' f := ⟨owned.2.2.1, live, found, pending, mode, rest, stack⟩
+      m s strand' f := ⟨⟨owned.2.2.1, rfl, Realized.run_calm⟩, live, found, pending, mode, rest, stack⟩
   have row : (w.realized src env start received).result m strand' f = .ok store events c := ran
   obtain ⟨_, _, _, _, _, _, at'⟩ := SharesKept.at_of owned running row
   let d : RowDone (Started SiteCode) SourcePt R.BodyTy := SharesKept.contextOf owned agreed running stack row at'

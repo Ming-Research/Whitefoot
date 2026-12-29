@@ -100,7 +100,7 @@ private theorem host_off (reach : R.run.Reached m) (history : R.run.AgreedRun m)
     (storage : RowEdit.storageAt R.tc m.store (R.run.rootTy st.frames m.store) p = some T)
     (word : i ≠ Layout.slots) (notLen : i ≠ Layout.len) (nc : ∀ c, p.root ≠ .constant c) {q : Place}
     (hq : q ∈ dest :: writes) : q ≠ p.below [i] ∨ ReplacedBy evs p := by
-  have run : R.run.Running m s st f := ⟨reach.2.2.1, live, found, pending, mode, callers, stack⟩
+  have run : R.run.Running m s st f := ⟨⟨reach.2.2.1, rfl, Realized.run_calm⟩, live, found, pending, mode, callers, stack⟩
   obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of reach run res
   let d : RowDone C P Ty := SharesKept.contextOf reach history run stack res here
   obtain ⟨h⟩ := HostPlaces.host_call d (show d.ctl = .host name args waits dest writes next from rfl)
@@ -128,7 +128,7 @@ private theorem row_off (reach : R.run.Reached m) (history : R.run.AgreedRun m) 
     (storage : RowEdit.storageAt R.tc m.store (R.run.rootTy st.frames m.store) p = some T)
     (word : i ≠ Layout.slots) (notLen : i ≠ Layout.len) {a : Access} (mem : a ∈ RowEvent.accesses evs)
     (ne : a.kind ≠ .read) (place : a.place = p.below [i]) : ReplacedBy evs p := by
-  have run : R.run.Running m s st f := ⟨reach.2.2.1, live, found, pending, mode, callers, stack⟩
+  have run : R.run.Running m s st f := ⟨⟨reach.2.2.1, rfl, Realized.run_calm⟩, live, found, pending, mode, callers, stack⟩
   obtain ⟨fn, j, b, node, i', out, here⟩ := SharesKept.at_of reach run res
   let d : RowDone C P Ty := SharesKept.contextOf reach history run stack res here
   obtain ⟨x, rfl⟩ := SelectionKept.access_of d.toRowRun mem
@@ -201,7 +201,7 @@ private theorem WordHeld.off (h : WordHeld w p i T m) (old : w.Old p.root) (nc :
     {e : Event} (leaves : w.Leaves m m' e) {a : Access} (kind : e.kind = .access a) (ne : a.kind ≠ .read) :
     a.place ≠ p.below [i] := by
   intro place
-  rcases leaves.source with apart | ⟨st, f, callers, store, evs, ctl, ev, found, pending, mode, stack, res, mem, made⟩ |
+  rcases leaves.source with apart | ⟨st, f, callers, store, evs, ctl, ev, _, found, pending, mode, stack, res, mem, made⟩ |
     ⟨st, k, above, g, d, found, stack, hd, made⟩ | ⟨q, ⟨st, found, making | waiting⟩, made⟩
   · exact apart.2.1 a kind ne (.inl (by rw [place]; exact old))
   · have mem : a ∈ RowEvent.accesses evs := by
@@ -218,7 +218,7 @@ private theorem WordHeld.off (h : WordHeld w p i T m) (old : w.Old p.root) (nc :
     cases above with
     | nil => exact saved_off reach history live found stack hd (h.top reach found) nc place
     | cons z above => exact saved_off reach history live found stack hd (h.top reach found) nc place
-  · obtain ⟨f, callers, store, evs, name, args, waits, d, ws, next, pending, mode, stack, res, hq⟩ := making
+  · obtain ⟨f, callers, store, evs, name, args, waits, d, ws, next, _, pending, mode, stack, res, hq⟩ := making
     rw [kind] at made
     cases made
     exact (host_off reach history live found pending mode stack res (h.top reach found) word notLen nc hq).elim
@@ -242,7 +242,7 @@ theorem WordHeld.step (h : WordHeld w p i T m) (binders : BindersKept w) (old : 
   refine .inr ?_
   have one : DirectPath R.code R.env w.call.strand w.call.depth m m' := .step _ _ _ src step deep direct (.refl _)
   have next : w.At m' := (h.during.steps reach.2.2.1 (one.onRun R) after fun _ => ends).1
-  have live : m.ended = none := goes_before one ends
+  have live : m.ended = none := goes_before reach.2.2.1 (one.onRun R).above ends
   have history : R.run.AgreedRun m := allAgree_of_agreeing returnAgrees R.run m reach
   have rel := FrameStep.stepAt_rel (reach.2.2.1.inv) step
   obtain ⟨st, above, g, found, shape, _⟩ := h.during.stack

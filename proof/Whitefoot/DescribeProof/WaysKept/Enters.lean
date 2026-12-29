@@ -418,7 +418,9 @@ theorem ready_body (h : DescribePremises w permits src env start received)
   unfold stepRealizes at real
   cases at_ : nodeAt? (R.cells src) (R.bodies src) (R.answers src) k n with
   | none =>
-    rw [at_] at real
+    have missing : nodeAt? (w.realized src env start received).run.tc (w.realized src env start received).run.prog
+        (w.realized src env start received).run.pr k n = none := at_
+    rw [missing] at real
     exact absurd (show false = true from real) Bool.false_ne_true
   | some x =>
     obtain ⟨c, st0, node⟩ := x
@@ -469,7 +471,7 @@ theorem row_gave (h : DescribePremises w permits src env start received)
     obtain ⟨machine, -, frame⟩ := first_start ex ready
     subst machine frame
     have rest := h.ownership.realizes free
-    have entry : w.nodeOf.node (Code.entry (R.code src)) = some (0, 0) := rest.2.2.1
+    have entry : w.nodeOf.node (Code.entry (R.code src)) = some (0, 0) := rest.2.2.1.1
     have zero : k = 0 := by
       have same := point.symm.trans entry
       cases same
