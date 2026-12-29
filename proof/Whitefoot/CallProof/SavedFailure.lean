@@ -424,13 +424,13 @@ theorem savedFailureJoinEntry {f : Frame P} {store : Store} {events : List RowEv
       (∀ i ∈ f.children, ∃ child, n.strand? i = some child ∧ child.member = false ∧ child.resultTo = none) := by
   obtain ⟨reach, _, here, empty, run, fs, frames⟩ := running
   obtain ⟨raw, effects, control, done⟩ := ReplaySteps.rowNextOf step here empty run frames row
-  have strands : raw.strands = Strands.setL m.strands
-      { x with steps := x.steps + 1, mode := .joining f.children [] next,
-        frames := { f with children := [] } :: fs } := by
+  let y : Strand P := { x with
+    steps := x.steps + 1
+    mode := .joining f.children [] next
+    frames := { f with children := [] } :: fs }
+  have strands : raw.strands = Strands.setL m.strands y := by
     simpa [applyControl, Strands.setStrand_strands, ReplaySteps.rowMachine_strands] using
       (congrArg (fun z : StrandStep P => match z with | .next k _ => k.strands | _ => []) control).symm
-  let y := { x with steps := x.steps + 1, mode := .joining f.children [] next,
-    frames := { f with children := [] } :: fs }
   have sid := ReplaySteps.foundId here
   have found : n.strand? s = some y := by
     rw [done, ReplaySteps.commit_strand]
@@ -464,7 +464,9 @@ theorem savedFailureScopeExit {f : Frame P} {name : String} {ends : List String}
   obtain ⟨raw, effects, control, done⟩ := ReplaySteps.rowNextOf step here empty run frames eval
   have strands := ReplaySteps.scopeExit_exact control
   rw [ReplaySteps.rowMachine_strands, empty, List.nil_append, List.map_map] at strands
-  let y := { x with steps := x.steps + 1, frames := { f with point := sink } :: fs,
+  let y : Strand P := { x with
+    steps := x.steps + 1
+    frames := { f with point := sink } :: fs
     pending := rel.map fun r => Pending.release (x.reached r.1) r.2 }
   have sid := ReplaySteps.foundId here
   have there : n.strand? s = some y := by
@@ -500,5 +502,38 @@ theorem savedFailureScopeExit {f : Frame P} {name : String} {ends : List String}
     exact releases p' walk' mem
 
 #print axioms savedFailureScopeExit
+
+private theorem keptValue {sources : List StepSource} {v : Held}
+    (reach : Reaches c env (Machine.start c) m) (saved : m.store.get? q = some v)
+    (path : Confluence.Path (stepAt c env) m sources n) (untouched : ResultUntouched c env m sources n q) :
+    n.store.get? q = some v :=
+  (along (Inv := fun u => Reaches c env (Machine.start c) u ∧ u.store.get? q = some v)
+    (fun _ _ _ h step alone => ⟨h.1.tail step, (place_kept h.1 step alone).trans h.2⟩)
+    path untouched ⟨reach, saved⟩).2
+
+/-- A failure saved before a whole-statement join is still its original
+value when the join continues at its return row. -/
+theorem savedFailureValueAfterJoin {f : Frame P} {fs : List (Frame P)} {name : String} {ids : List StrandId}
+    {next : P} {sources : List StepSource} {v : Owned} {after : Machine P}
+    (root : q.root = .binding f.act name) (reach : Reaches c env (Machine.start c) m)
+    (here : m.strand? s = some x) (frames : x.frames = f :: fs) (empty : x.pending = [])
+    (mode : x.mode = .joining ids [] next)
+    (children : ∀ i ∈ ids, ∃ child, m.strand? i = some child ∧ child.member = false ∧ child.resultTo = none)
+    (values : StartArgsAreValues c) (rows : ∀ u, Reaches c env (Machine.start c) u → RowsStayLocalIn c env u)
+    (stored : m.store.get? q = some (.owned v)) (path : Confluence.Path (stepAt c env) m sources n)
+    (other : ∀ src ∈ sources, src ≠ .strand s) (join : stepAt c env n (.strand s) = some after) :
+    after.store.get? q = some (.owned v) ∧
+      ∃ y, after.strand? s = some y ∧ y.frames = { f with point := next } :: fs ∧
+        y.mode = .run ∧ y.reach = x.reach ∧ y.pending = [] := by
+  obtain ⟨untouched, _, finish⟩ := savedFailureAcrossJoin root reach here frames empty mode children values rows path other
+  obtain ⟨alone, y, found, landed, run, same, pending⟩ := finish after join
+  have reached : Reaches c env (Machine.start c) n := by
+    induction path with
+    | nil => exact reach
+    | cons _ u _ _ _ step _ ih => exact ih (reach.tail step)
+  exact ⟨(place_kept reached join alone).trans (keptValue reach stored path untouched),
+    y, found, landed, run, same, pending⟩
+
+#print axioms savedFailureValueAfterJoin
 
 end Kernel.CallProof
