@@ -201,4 +201,26 @@ def bothStatements (c : SiteCode) (steps : List Turn) (z : StrandId) : Bool :=
     unless children.length == 2 && children.all (bothStatements c.code steps) do
       throw <| IO.userError s!"missing current statement check {reprStr children}"
 
+/-- Both children pass the anchor check. The capture chooses the
+second child and the suffix its first field. -/
+def targetChecks : Bool :=
+  let act : ActId := ([], 0)
+  let root := Place.binding act "pair"
+  let anchor : RPlace String := ⟨.binding "pair", []⟩
+  let atField := fun i => Loc.cover anchor (0, "cursor") [.field i] false
+  let target : TargetMap := fun key =>
+    if key == (0, "cursor") then some (.one (root.below [1])) else none
+  let first := root.below [0, 0]
+  let second := root.below [1, 0]
+  let prefixOnly := concretizesB siteCells (fun _ => 0) {} act (atField 0)
+  let selects := fun (l : Loc String) p =>
+    (l.select siteCells (fun _ => 0) {} act target).any fun x => (x.accessed true).contains p
+  prefixOnly first && prefixOnly second && selects (atField 0) second &&
+    !selects (atField 0) first && !selects (atField 1) second &&
+    selects (.path ⟨.binding "pair", [.field 1, .field 0]⟩) second
+
+#guard targetChecks
+#print axioms Kernel.CallProof.OperandMatch.summary
+#print axioms Kernel.CallProof.MemberInputs.opened_initial
+
 end MemberProbe.InheritedCopies

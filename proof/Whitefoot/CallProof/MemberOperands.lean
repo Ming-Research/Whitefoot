@@ -105,8 +105,6 @@ theorem captured_access {cap walk : Sel} (pre : cap.IsPrefix walk) (w : Bool) :
     have sub := pre.places_subset
     cases cap <;> cases walk <;> simp only [Sel.IsPrefix] at pre
     · exact sub
-    · contradiction
-    · contradiction
     · obtain ⟨rfl, _, _⟩ := pre
       simp only [Sel.accessed, Sel.reach]
       split
@@ -169,7 +167,7 @@ def SummaryOperand (prog : Prog T K) (c : Started SiteCode) (r : Realization T S
         (a.writes = true → X.write = true) ∧ anchorSteps X.path.steps ≠ X.path.steps) →
       ∃ X, OperandAt prog r m fr S fn i b a.writes a.place X
 
-omit [TypeSys T] in
+omit [TypeSys T] [ContractReads K] in
 theorem OperandMatch.summary {m : Machine SourcePt}
     (match_ : OperandMatch prog c r m z fr fn i b n a) :
     SummaryOperand prog c r m z fr fn i b n a := by
