@@ -437,3 +437,38 @@ fn a_cycle_that_carries_the_cell_leaves_no_accumulation_in_either_order() {
         assert!(!permissions.loops.iter().any(|counted| matches!(counted.verdict, Verdict::Granted)), "{shown}");
     }
 }
+
+/// [OP-17, PAR-1..3] The read is below 16 and can coincide with a different
+/// iteration's write in 0..8. See also proof/Fixtures/MemberResults.lean.
+#[test]
+fn member_results_bound_reads_and_separate_them_from_writes() {
+    for expr in [
+        "i / 2_u64", "n / d", "i % 2_u64", "ishr(i, 1_u32)", "i +wrap 1_u64",
+        "i *wrap 2_u64", "i -sat 2_u64", "imin(i, 3_u64)", "iand(i, 3_u64)", "i +checked 1_u64",
+    ] {
+        for high in [false, true] {
+            let w = if high { "i + 16_u64" } else { "i" };
+            let accesses = format!("let seen = a^[k];\nlet w = {w};\nset a^[w] = i;");
+            let body = if expr.contains("checked") {
+                let inside = accesses.replace('\n', "\n        ");
+                format!("    let z = {expr};\n    match z {{\n      Ok(value: k) => {{\n        {inside}\n      }}\n      Err(error: err) => {{\n      }}\n    }}")
+            } else {
+                format!("    let k = {expr};\n    {}", accesses.replace('\n', "\n    "))
+            };
+            for apart in [false, true] {
+                let head = if apart { "\n    i in 0_u64..8_u64,\n    apart(p, q) {\n    }\n  " } else { "i in 0_u64..8_u64" };
+                let source = format!("fn probe(a: &Array<u64, 24>, n: u64, d: u64) -> result: unit writes(a) contract {{\n  requires 1_u64 <= d;\n  requires d <= 16_u64;\n  requires n < 4_u64 * d;\n}} {{\n  for ({head}) {{\n{body}\n  }}\n  return unit;\n}}\n");
+                let record = judged(&source, "probe");
+                let shown = report(&record);
+                let loops = &record.permissions.as_ref().unwrap_or_else(|_| panic!("{source}{shown}")).loops;
+                assert_eq!(loops.len(), 1, "{source}{shown}");
+                let counted = &loops[0];
+                assert_eq!(matches!(counted.verdict, Verdict::Granted), high, "{source}{shown}");
+                assert!(matches!((apart, high, &counted.apart),
+                    (false, _, None) | (true, true, Some(Apart::Holds)) | (true, false, Some(Apart::Rejects { .. }))), "{source}{shown}");
+                let result = judge(&format!("{source}{MAIN}"));
+                assert_eq!(result.is_ok(), !apart || high, "{source}{result:?}");
+            }
+        }
+    }
+}
