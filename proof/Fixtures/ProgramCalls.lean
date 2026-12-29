@@ -6,6 +6,8 @@ import Fixtures.ProgramRows
 import Whitefoot.ReadProgram.Calls
 import Whitefoot.ReadProgram.Functions
 import Fixtures.ProgramStates
+import Fixtures.FirstCaseCalls
+import Whitefoot.SecondCaseState
 
 /-!
 # Calls read from records (FN-2, EFF-5)
@@ -668,7 +670,76 @@ def callVerdicts (src : SourceProgram) : Option (List String) := do
 #guard callVerdicts beforeRebind == some []
 #guard callVerdicts afterRebind == some ["EFF-5 write_both(first: a, second: &b^[0_u64]);"]
 #guard callVerdicts throughAll == some []
-#eval [constants, twice, sameTypes "q", relying false, requiring "3_u64",
-       beforeRebind, afterRebind, throughAll].map callVerdicts
+end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+/-- The first argument keeps the subscript captured when r was assigned.
+The second reads the same variable after it has changed. -/
+def savedOffset : SourceProgram := bundle
+  ("fn see(first: &u64, second: &u64) -> result: u64 reads(first), reads(second) {\n" ++
+   "  return first^ +wrap second^;\n}\n\n" ++
+   "fn main(a: &u64, b: &Array<u64, 2>) -> result: u64 reads(b) {\n" ++
+   "  let i = 0_u64;\n  let r = &a^;\n  set r = &b^[i];\n  set i = 1_u64;\n" ++
+   "  return see(first: r, second: &b^[i]);\n}\n")
+
+def offsetUses : Option Bool := do
+  let data ← (readChapters given savedOffset []).calls.toOption
+  let main ← data.readings.lookup "main"
+  let part ← (data.points.bodies.parts.lookup "main").join
+  let (_, j) ← data.points.bodies.nodeAt "main" ([4], 0)
+  let site ← (main.view.node j).callSite?
+  let [.ref [p], .ref [q]] := site.args | none
+  let st := data.nodeStates "main" j
+  let some (.path ⟨.refParam "b", [.index _ x]⟩) := st.resolve p | none
+  let some (.path ⟨.refParam "b", [.index _ y]⟩) := st.resolve q | none
+  let key := binderName "i" [0]
+  return x != y && part.body.syms.lookup x == some key && part.body.syms.lookup y == some key &&
+    (part.captures.lookup x).map Prod.fst == some [2] && (part.captures.lookup y).map Prod.fst == some [4]
+
+#guard offsetUses == some true
+
+/-- Compare with the pre-existing chapter 9 boundaries. The declaration
+record still lists the atomic statements and starting call as unread. -/
+def firstBoundaries : Bool := Id.run do
+  let src := processBundle (include_str "../../tests/programs/bound_context_block_end.wf")
+  let forms := (ReadRecords.unreadProgram src).map (·.form)
+  let b := builtOf given src
+  return forms.contains .atomicStmt && forms.contains .spawnCall &&
+    Probe.FirstCaseCalls.prog.all fun f =>
+      match b.callables.find? (·.inst.fn.name == f.name) with
+      | none => false
+      | some c =>
+        f.boundary.waits == c.waits && c.params.map Prod.fst == f.boundary.params.map (·.name) &&
+          c.results.length == f.boundary.results.length && c.row.isEmpty && (contractOf src f.name).isNone
+
+#guard firstBoundaries
+
+def secondText := processBundle
+  (include_str "../../tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf")
+
+private def countBound (c : Contract) : Bool :=
+  c.ensures.isEmpty && match c.requires with
+    | [.rel (.cmp .le (.name "count") (.lit 64 false 4))] => true
+    | _ => false
+
+def secondBoundaries : Bool := Id.run do
+  let b := builtOf given secondText
+  letI : DecidableEq Ty := Ty.decEq
+  return ["main", "fill", "total"].all fun name =>
+    let old := secondCaseParamTys secondCaseSource name
+    let same := match secondCaseContract secondCaseSource name, contractOf secondText name with
+      | none, none => name != "fill"
+      | some x, some y => x.params == y.params && x.result == y.result && countBound x && countBound y
+      | _, _ => false
+    same && (b.callables.find? (·.inst.fn.name == name)).any fun c =>
+      old.length == c.params.length && (old.zip c.params).all fun ((x, t, _), y, u) =>
+        x == y && match t, u with
+          | .ref (.one a), .ref (.one d) | .owned a, .owned d => decide (a = d)
+          | _, _ => false
+
+#guard secondBoundaries
+#guard callVerdicts secondText == some []
+#eval (offsetUses, firstBoundaries, secondBoundaries, callVerdicts secondText)
 
 end Kernel.ReadProgram.Fixtures
