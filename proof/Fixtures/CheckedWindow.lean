@@ -83,7 +83,7 @@ private theorem any_some {α : Type} {o : Option α} {f : α → Bool} (h : o.an
   | some x => exact ⟨x, rfl, h⟩
 
 private theorem origin {a : ComparedPart} (h : row.any (follows a) = true) :
-    StateProof.EntryApart.ArgumentOrigin (callee row) atCall val (store filled) target a := by
+    StateProof.EntryApart.ArgumentOrigin (callee row) atCall val (machine filled).store target a := by
   obtain ⟨e, mem, ok⟩ := List.any_eq_true.mp h
   unfold follows at ok
   obtain ⟨left, selected⟩ := Bool.and_eq_true_iff.mp ok
@@ -91,7 +91,7 @@ private theorem origin {a : ComparedPart} (h : row.any (follows a) = true) :
   obtain ⟨arg, nd, name, wr⟩ := of_decide_eq_true facts
   obtain ⟨d, decl, spelling⟩ := any_some spell
   refine ⟨.one (pl "w"), steps e.steps, e.cat == .writes, ⟨.refParam e.root, e.steps⟩,
-    by rw [target, if_pos arg], nd,
+    by rw [target, ite_eq_left arg], nd,
     List.mem_append_left _ (List.mem_map.mpr ⟨e, mem, rfl⟩), by rw [name]; rfl, wr, ?_,
     fun _ => ⟨d, e, decl, mem, name, spelling, fun hw => (wr hw).1, by rw [name]⟩⟩
   rcases Bool.or_eq_true_iff.mp selected with pre | hit
@@ -104,13 +104,22 @@ private theorem origin {a : ComparedPart} (h : row.any (follows a) = true) :
   obtain ⟨y, found, inY⟩ := any_some walk
   exact .inr (.inr ⟨y, .inl ⟨held, found⟩, List.any_eq_true.mp inY⟩)
 
-theorem direct_entry : comparedApart (setting reads) (signature reads) arrival.entry
-    (entryFrame (setting reads) (signature reads) arrival).roots = true := by
-  have check : (comparisonParts (setting reads) (signature reads) (store filled) (roots reads)).any
+private theorem observations :
+    ∃ ps, comparisonParts (setting reads) (signature reads) (machine filled).store (roots reads) = some ps ∧
+      ∀ a ∈ ps, StateProof.EntryApart.ArgumentOrigin (callee row) atCall val (machine filled).store target a := by
+  have check : (comparisonParts (setting reads) (signature reads) (machine filled).store (roots reads)).any
       (fun ps => ps.all fun a => row.any (follows a)) = true := by decide +kernel
   obtain ⟨ps, eq, each⟩ := any_some check
-  have result : comparedApart (setting reads) (signature reads) (store filled) (roots reads) = true :=
-    direct_apart (σ := setting reads) (sig := signature reads) (params := roots reads) apart paths ⟨ps, eq, fun a ha => origin (List.all_eq_true.mp each a ha)⟩
+  exact ⟨ps, eq, fun a ha => origin (List.all_eq_true.mp each a ha)⟩
+
+private theorem at_caller :
+    comparedApart (setting reads) (signature reads) (machine filled).store (roots reads) = true :=
+  direct_apart (σ := setting reads) (sig := signature reads) (params := roots reads)
+    (m := machine filled) apart paths observations
+
+theorem direct_entry : comparedApart (setting reads) (signature reads) arrival.entry
+    (entryFrame (setting reads) (signature reads) arrival).roots = true := by
+  have result := at_caller
   unfold comparedApart at result ⊢
   rw [← installed_comparison]
   exact result
