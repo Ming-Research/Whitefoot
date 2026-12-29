@@ -311,7 +311,7 @@ private theorem scoped_named {t : Term} {leaf : List Term} : ∀ (bs : List Bind
   | [], V, _, rest, h => root_named (rest V (fun y => by simp) t (List.mem_filter.1 h).1) h
   | b :: bs, V, r, rest, h => by
     rcases List.mem_append.1 h with h | h
-    · refine root_named ?_ h
+    · refine root_named (D := D) ?_ h
       rcases List.mem_append.1 (List.mem_filter.1 h).1 with mem | mem
       · exact read_rooted b.lo mem r.1.1
       · exact read_rooted b.hi mem r.1.2
