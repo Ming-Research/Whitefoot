@@ -264,9 +264,9 @@ private theorem run_stack {s : SourceSite} (hs : s ∈ c.sites) (form : s.form =
     obtain ⟨rest, more, ok⟩ := bind_ok ok
     cases ok
     obtain ⟨entry, args⟩ := e
-    refine ⟨⟨fun fn q b some_ => ?_, ?_⟩, run_stack hs form leaves stack each parent o ps (before ++ [p]) rest (d + 1)
+    refine ⟨⟨fun fn q b some_ => ?_, ?parent⟩, run_stack hs form leaves stack each parent o ps (before ++ [p]) rest (d + 1)
       (by simp [split_]) more⟩
-    case refine_2 =>
+    case parent =>
       intro w hw
       exact ⟨x, List.mem_append_right _ List.mem_cons_self, parent p _ he w hw⟩
     have here := (each p _ he).1.symm.trans some_
@@ -296,9 +296,9 @@ private theorem loop_stack {fn : String} {p : SPos} {base : ActId} {x : Frame So
       Stacked (Tracked c) (ReplayEffects.orderedFrames o d es ++ x :: callers)
   | [], _, _ => stack
   | (e, args) :: es, d, all => by
-    refine ⟨⟨fun fn' p' base' some_ => ?_, ?_⟩, loop_stack ends stack of parent iterates o es (d + 1)
+    refine ⟨⟨fun fn' p' base' some_ => ?_, ?parent⟩, loop_stack ends stack of parent iterates o es (d + 1)
       fun e he => all e (List.mem_cons_of_mem _ he)⟩
-    case refine_2 =>
+    case parent =>
       intro w hw
       have h : e = entry := all _ List.mem_cons_self
       exact ⟨x, List.mem_append_right _ List.mem_cons_self, parent w (h ▸ (show e.inside = some w from hw))⟩
@@ -376,12 +376,12 @@ private theorem launch_keeps {s : SourceSite} {f : Frame SourcePt} (site : c.sit
     obtain ⟨own, there⟩ := reads act point rfl
     refine run_stack hs form (base := reaching f.point.inside f.act)
       (F := siteMember c.base.params c.base.source s body f.point.inside f.act f.point.refs) (fun p' final' => ?_)
-      ⟨onward linked act point rfl, rest⟩ (fun _ _ => member_begins) ?_ f.origin
+      ⟨onward linked act point rfl, rest⟩ (fun _ _ => member_begins) ?parent f.origin
       s.positions [] ms d rfl ok
     case parent =>
-      intro p e ok w hw
-      rw [point, act]
-      rewrite [(back_inside _ (by rfl)).1, (back_inside _ (by rfl)).2]
+      intro pos e ok w hw
+      have back := back_inside f.point.inside (q := { fn := s.fn, pos := (stmtContinuation posInfo body last a).1.1, phase := if (stmtContinuation posInfo body last a).1 == (last, 1) && !(posInfo body last).any fun pi => callStatement c.base.params c.base.source pi.stmt then runLeavePhase else (stmtContinuation posInfo body last a).1.2 }) rfl
+      rw [point, act, back.1, back.2]
       refine ⟨rfl, ?_⟩
       unfold siteMember at ok
       split at ok
@@ -413,8 +413,8 @@ private theorem launch_keeps {s : SourceSite} {f : Frame SourcePt} (site : c.sit
         (fun w hw => ?_) (fun h at_ => ?_) f.origin _ d fun e he => ?_
       · rw [next_inside] at hw
         cases hw
-        rw [point, act]
-        rewrite [(back_inside _ (by rfl)).1, (back_inside _ (by rfl)).2]
+        have back := back_inside f.point.inside (q := { fn := s.fn, pos := s.first, phase := loopLaunchPhase }) rfl
+        rw [point, act, back.1, back.2]
         exact ⟨rfl, rfl, ⟨_, rfl⟩, ⟨_, rfl⟩⟩
       · refine .iterate s body _ hs form rfl rfl fn entered ?_ ?_
         · rw [at_]
