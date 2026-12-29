@@ -70,7 +70,7 @@ theorem host_outcome (h : DescribePremises w permits src env start received)
   obtain ⟨before, same, wrote, spares⟩ := host_production h free ex within row given ok root valid targets
   have sub := (List.suffix_cons now prior).trans within
   have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
-  obtain ⟨owned, _⟩ := owned_reached h free reach
+  obtain ⟨owned, _⟩ := (h.runsAt free reach).owned
   have red : strand.redirect = [] :=
     ((reached_strands owned.1 owned.2.2.1).2.2 strand (List.mem_of_find?_eq_some row.running)).redirect
   have apart := host_apart h free reach row

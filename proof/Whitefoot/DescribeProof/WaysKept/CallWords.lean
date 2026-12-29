@@ -301,7 +301,7 @@ theorem WordHeld.step (h : WordHeld w p i T m) (binders : BindersKept w) (old : 
       cases mode
       exact h.hosts z found' _ _ _ _ _ waits
   -- A step of another strand changes no root the call's strand reads.
-  have same := DescribeProof.Others.source_keeps reach history after step mine given found
+  have same := DescribeProof.Others.source_keeps reach history (after.edge reach.2.2.1 step) step mine given found
     (by rw [shape]; simp)
   have reads : ∀ r, w.Old r → m'.store.root? r = m.store.root? r := fun r old =>
     same.root r (kept_readable h.during reach live found (.inl old))

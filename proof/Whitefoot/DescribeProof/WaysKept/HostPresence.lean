@@ -60,7 +60,7 @@ theorem host_production (h : DescribePremises w permits src env start received)
         ∀ pair ∈ (writes.map strand.reached).zip values, pair.1.covers d ≠ true := by
   have sub := (List.suffix_cons now prior).trans within
   have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
-  have reached := (owned_reached h free reach).1
+  have reached := ((h.runsAt free reach).owned).1
   obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt reached _ _ _ root targets
   have quiet := host_quiet h free ex sub row given ok
   have inv := FrameStep.inv_start (P := SourcePt) (R.started src start received)

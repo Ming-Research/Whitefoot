@@ -77,7 +77,7 @@ theorem host_off_hole (h : DescribePremises w permits src env start received)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) made)
     (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
     {p : Place} (listed : p ∈ writes) (hole : store.get? dest = none) : dest.overlaps p = false := by
-  obtain ⟨owned, run⟩ := owned_reached h free reach
+  obtain ⟨owned, run⟩ := (h.runsAt free reach).owned
   obtain ⟨going, x, found, _, idle, mode, rest, stack⟩ := id row.ready
   have equal : x = strand := Option.some.inj (found.symm.trans row.running)
   subst x
@@ -106,7 +106,7 @@ theorem host_filled (h : DescribePremises w permits src env start received)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) made)
     (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
     {p : Place} (listed : p ∈ writes) : ∃ v, store.get? p = some (.owned v) := by
-  obtain ⟨owned, run⟩ := owned_reached h free reach
+  obtain ⟨owned, run⟩ := (h.runsAt free reach).owned
   obtain ⟨going, x, found, _, idle, mode, rest, stack⟩ := id row.ready
   have equal : x = strand := Option.some.inj (found.symm.trans row.running)
   subst x
@@ -129,7 +129,7 @@ theorem host_apart (h : DescribePremises w permits src env start received)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) made)
     (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next)) :
     writes.Pairwise fun a b => a.overlaps b = false := by
-  obtain ⟨owned, run⟩ := owned_reached h free reach
+  obtain ⟨owned, run⟩ := (h.runsAt free reach).owned
   obtain ⟨going, x, found, _, idle, mode, rest, stack⟩ := id row.ready
   have equal : x = strand := Option.some.inj (found.symm.trans row.running)
   subst x

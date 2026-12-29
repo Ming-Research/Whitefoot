@@ -23,16 +23,17 @@ def HostStage (s : StrandId) (f : Frame P) (writes : List Place) (store : Store)
     (value = none → ∀ p ∈ writes, m.store.get? p = store.get? p)
 
 theorem host_stage_step
-    (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
+    (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Landed n)
     {m n : Machine P} {s : StrandId} {f : Frame P} {writes : List Place} {store : Store}
     (reach : Reaches R.code R.env (Machine.start R.code) m) {src : StepSource}
     (step : stepAt R.code R.env m src = some n) (live : n.ended = none)
     (stage : HostStage s f writes store m) (away : ¬ Ready m s f) : HostStage s f writes store n := by
   obtain ⟨st, k, dest, value, rest, found, done, idle, stack, mode, same⟩ := Or.resolve_left stage away
-  obtain ⟨owned, run⟩ := good m reach
+  have lands := good n (reach.tail step)
+  obtain ⟨_, owned, run, edge⟩ := lands.back reach step
   by_cases mine : src = .strand s
   · subst mine
-    have from_ := RootsLive.step_from good reach found step
+    have from_ := RootsLive.step_from lands reach found step
     obtain ⟨u, e, raw, eq⟩ := ConsumeKeeps.stepBy_commit from_.2.2.2.1
     obtain ⟨going, _, more⟩ := stepStrand_next_shape raw
     have strands := Strands.resumed_strands going found done more idle stack mode raw
@@ -56,12 +57,12 @@ theorem host_stage_step
   intro pending p mem
   have read := OtherRoots.host_readable owned (List.mem_of_find?_eq_some found) mode p (List.mem_cons_of_mem _ mem)
   rw [ExitOthers.strand_id found] at read
-  have all := source_keeps owned run (good n (reach.tail step)).1 step mine supplied found
+  have all := source_keeps owned run edge step mine supplied found
     (by rw [stack]; exact List.cons_ne_nil _ _)
   exact (StrandLocal.get?_same all (q := p) read).trans (same pending p mem)
 
 theorem host_stage_since
-    (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
+    (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Landed n)
     {x : Machine P} {later : List (Machine P)} {s : StrandId} {f : Frame P}
     {writes : List Place} {store : Store} (first : HostStage s f writes store x) :
     ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) →
@@ -109,8 +110,8 @@ theorem host_wait_store {R : Reader} {src : SourceProgram} {env : Env} {start : 
     (waiting : st.mode = .host k dest writes next none) :
     ∀ p ∈ writes, n.store.get? p = store.get? p := by
   have good : ∀ m, Reaches (R.started src start received) env (Machine.start (R.started src start received)) m →
-      (w.realized src env start received).Reached m ∧ (w.realized src env start received).AgreedRun m :=
-    fun _ path => owned_reached h free path
+      (w.realized src env start received).Landed m :=
+    fun _ path => (h.runsAt free path).landed
   have exn := execution_suffix ms n later ex (before.trans sub)
   have inside := List.suffix_of_suffix_length_le row.before before (Nat.succ_le_succ (Nat.le_of_lt lt))
   obtain ⟨m, tail, source, step⟩ := next_machine (n :: later) made earlier exn inside (Nat.succ_lt_succ lt)
@@ -125,7 +126,8 @@ theorem host_wait_store {R : Reader} {src : SourceProgram} {env : Env} {start : 
     by_cases mine : source = .strand s
     · subst mine
       have sid := ExitOthers.strand_id found
-      have from_ := RootsLive.step_from (R := w.realized src env start received) good reach found step
+      have from_ := RootsLive.step_from (R := w.realized src env start received)
+        (good m (reach.tail (s := .strand s) step)) reach found step
       have same := OtherRoots.made_store (R := w.realized src env start received)
         (show HostCalls.Made (R.started src start received) env made s strand g rest store events fn args
           dest writes next from ⟨⟨reach, going, found, idle, mode, rest, stack⟩, done, stack, row.row⟩) from_.2.2.2.1
@@ -148,7 +150,7 @@ theorem host_wait_store {R : Reader} {src : SourceProgram} {env : Env} {start : 
           rfl
         · rw [same]
           exact fun _ _ _ => rfl
-    · have kept := record_kept (good made reach).1 found mine
+    · have kept := record_kept (h.runsAt free reach).source found mine
         (not_supplied (R := w.realized src env start received) found (ready_away row.ready found) step) step running
       exact absurd ⟨running, strand, kept.trans found, done, idle, mode, rest, stack⟩
         (row.last m _ (tail.trans before) (Nat.lt_succ_self _) g row.own)

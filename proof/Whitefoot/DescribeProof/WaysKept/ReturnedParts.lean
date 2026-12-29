@@ -1,5 +1,5 @@
-import Whitefoot.DescribeProof.Formed.Keys
-import Whitefoot.DescribeProof.WaysKept.Replacements
+import Whitefoot.StateProof.CallWrites.Mixed
+import Whitefoot.DescribeProof.Returns.PartsReplaced
 import Whitefoot.DescribeProof.WaysKept.Returned
 
 /-!
@@ -13,7 +13,7 @@ after the call has its type as a whole.
 
 namespace Kernel.WaysKept
 
-open StateProof StateProof.CallWrites
+open StateProof StateProof.Writes StateProof.CallWrites DescribeProof.Returns DescribeProof.ReferencesSelect
 
 private def partsBelow (p : Place) (ws : List Place) : List Path :=
   (ws.filter fun x => p.covers x).map fun x => x.path.drop p.path.length
@@ -32,23 +32,25 @@ private theorem partsBelow_mem {p : Place} {ws : List Place} {q : Path} : q ∈ 
     exact List.mem_map.mpr ⟨p.below q, List.mem_filter.mpr ⟨mem, ov_covers_below p q⟩, List.drop_left⟩
 
 private theorem outer_paths (ps : List Path) :
-    ∃ qs : List Path, qs.Pairwise (fun p q => ¬ p <+: q ∧ ¬ q <+: p) ∧
+    ∃ qs : List Path,
       (∀ q ∈ qs, q ∈ ps ∧ ∀ r ∈ ps, r <+: q → r = q) ∧
       ∀ r ∈ ps, ∃ q ∈ qs, q <+: r := by
   classical
-  let qs := (ps.filter fun q => decide (∀ r ∈ ps, r <+: q → r = q)).eraseDups
+  let qs := ps.filter fun q => decide (∀ r ∈ ps, r <+: q → r = q)
   have spec : ∀ q, q ∈ qs ↔ q ∈ ps ∧ ∀ r ∈ ps, r <+: q → r = q := by
     intro q
-    simp only [qs, List.mem_eraseDups, List.mem_filter, decide_eq_true_eq]
-  refine ⟨qs, ?_, fun q h => (spec q).mp h, ?_⟩
-  · have nodup : qs.Nodup := DescribeProof.Formed.nodup_erased _ _ (Nat.le_refl _)
-    refine List.Pairwise.imp_of_mem (fun {p q} hp hq ne => ?_) nodup
-    obtain ⟨pm, po⟩ := (spec p).mp hp
-    obtain ⟨qm, qo⟩ := (spec q).mp hq
-    exact ⟨fun pre => ne (qo p pm pre), fun pre => ne (po q qm pre).symm⟩
-  · intro r hr
-    obtain ⟨q, mem, pre, outer⟩ := outermost (Q := fun x => x ∈ ps) _ r (Nat.le_refl _) hr
-    exact ⟨q, (spec q).mpr ⟨mem, outer⟩, pre⟩
+    simp only [qs, List.mem_filter, decide_eq_true_eq]
+  refine ⟨qs, fun q h => (spec q).mp h, ?_⟩
+  intro r hr
+  obtain ⟨q, mem, pre, outer⟩ := outermost (Q := fun x => x ∈ ps) _ r (Nat.le_refl _) hr
+  exact ⟨q, (spec q).mpr ⟨mem, outer⟩, pre⟩
+
+private theorem head_shape {x y : Option Held} (h : RowKept.SameHead x y) :
+    x.map Held.shape = y.map Held.shape := by
+  cases h with
+  | same => rfl
+  | agg len => simp [Held.shape, len]
+  | keyed numbers => simp [Held.shape, numbers]
 
 variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
   {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
@@ -74,62 +76,62 @@ theorem returned_parts (laws : StateLaws σ) (returned : CallReturned σ st info
   have found : ∀ x ∈ xs, ∃ w ∈ ws, w.covers x.2 = true := fun x hx =>
     ⟨Classical.choose (cover x hx), List.mem_map.mpr ⟨⟨x, hx⟩, List.mem_attach _ _, rfl⟩,
       (Classical.choose_spec (cover x hx)).2⟩
-  obtain ⟨qs, apart, outer, all⟩ := outer_paths (partsBelow p ws)
+  obtain ⟨qs, outer, all⟩ := outer_paths (partsBelow p ws)
   have below : ∀ w ∈ ws, w.overlaps p = true → ∃ r, w = p.below r := by
     intro w hw hit
     rw [Place.overlaps, off w (made w hw).1, Bool.false_or] at hit
     exact covers_split hit
-  refine replacements_typed laws typed qs apart ?_ ?_
-  · intro q hq
+  have quiet (z : Place) (away : ∀ x ∈ xs, x.2.covers z = false) : SameShape a.store b.store z := by
+    exact head_shape (head_unwritten returned away)
+  have each : ∀ q ∈ qs, ∃ el : σ.Ty, Part a.store b.store (p.below q, el) ∧
+      TypeLeads σ (tagsAt a.store p) ty q el := by
+    intro q hq
     obtain ⟨mem, first⟩ := outer q hq
-    have listed := partsBelow_mem.mp mem
-    obtain ⟨isPart, x₀, hx₀, under⟩ := made _ listed
-    have top : ∀ w ∈ ws, w.covers (p.below q) = true → w = p.below q := by
-      intro w hw over
-      obtain ⟨r, eq⟩ := below w hw (overlaps_of_common over (ov_covers_below p q))
-      subst w
-      have pre := (List.prefix_append_right_inj p.path).mp (ov_covers_iff.mp over).2
-      rw [first r (partsBelow_mem.mpr hw) pre]
-    obtain ⟨present, good⟩ := parts q isPart
-    refine ⟨⟨?_, fun ne => ?_⟩, present, good⟩
-    · intro y pre ne
-      have above : (p.below y).covers (p.below q) = true :=
-        ov_covers_iff.mpr ⟨rfl, (List.prefix_append_right_inj p.path).mpr pre⟩
-      have away : ∀ x ∈ xs, x.2.covers (p.below y) = false := by
-        intro x hx
-        refine Bool.eq_false_iff.mpr fun over => ?_
-        obtain ⟨w, hw, up⟩ := found x hx
-        have down := ov_covers_trans up over
-        rw [top w hw (ov_covers_trans down above)] at down
-        exact ne (List.append_cancel_left (congrArg Place.path (covers_antisymm above down)))
-      rcases parent_unwritten returned away ⟨x₀, hx₀, ov_covers_trans above under⟩ with
-        ⟨_, _, _, _, l, r, len⟩ | ⟨_, _, l, r, len⟩ <;>
-        unfold Place.below at l r <;>
-        rw [ownedAt_suffix, left, Option.bind_some] at l <;>
-        rw [ownedAt_suffix, right, Option.bind_some] at r
-      · simp [shapeAt_some, l, r, Owned.shape, len]
-      · simp [shapeAt_some, l, r, Owned.shape]
-    · obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp present
-      exact setAt_of_at ne hw
-  · intro y away
-    have same := held_unwritten (p := p.below y) returned (by
-      intro x hx
+    obtain ⟨present, el, v', way, value, fit⟩ := parts q (made _ (partsBelow_mem.mp mem)).1
+    obtain ⟨u, old⟩ := Option.isSome_iff_exists.mp present
+    refine ⟨el, ⟨⟨u, ownedAt_get ?_⟩, ⟨v', ownedAt_get ?_, fit⟩, ?_⟩, by rwa [tagsAt_owned left]⟩
+    · change ownedAt a.store (p.below q) = some u
+      unfold Place.below
+      rwa [ownedAt_suffix, left, Option.bind_some]
+    · change ownedAt b.store (p.below q) = some v'
+      unfold Place.below
+      rwa [ownedAt_suffix, right, Option.bind_some]
+    · intro z above strict
+      refine quiet z fun x hx => Bool.eq_false_iff.mpr fun over => ?_
       obtain ⟨w, hw, up⟩ := found x hx
-      refine ov_apart_of_covers (x := w) (y := p.below y) ?_ up (ov_covers_refl _)
-      cases hit : w.overlaps p with
-      | false => exact ov_apart_of_covers hit (ov_covers_refl _) (ov_covers_below _ _)
-      | true =>
-        obtain ⟨r, eq⟩ := below w hw hit
-        subst w
-        obtain ⟨q, hq, pre⟩ := all r (partsBelow_mem.mpr hw)
-        obtain ⟨no, nor⟩ := away q hq
-        apply ov_overlaps_false
-        intro _
-        refine ⟨fun sub => no (pre.trans ((List.prefix_append_right_inj p.path).mp sub)), ?_⟩
-        intro sub
-        exact (List.prefix_or_prefix_of_prefix pre ((List.prefix_append_right_inj p.path).mp sub)).elim no nor)
-    have eq : ownedAt a.store (p.below y) = ownedAt b.store (p.below y) := by unfold ownedAt; rw [same]
-    unfold Place.below at eq
-    rwa [ownedAt_suffix, ownedAt_suffix, left, right, Option.bind_some, Option.bind_some] at eq
+      have down := ov_covers_trans up over
+      have hit : w.covers (p.below q) = true := ov_covers_trans down above
+      obtain ⟨r, eq⟩ := below w hw (meets hit (ov_covers_below p q))
+      subst w
+      have pre := (List.prefix_append_right_inj p.path).mp (ov_covers_iff.mp hit).2
+      rw [first r (partsBelow_mem.mpr hw) pre] at down
+      exact Bool.false_ne_true (strict.symm.trans down)
+  let selected := qs.attach.map fun q => (p.below q.val, Classical.choose (each q.val q.property))
+  have named : ∀ x ∈ selected, Part a.store b.store x ∧
+      ∃ q, x.1 = p.below q ∧ TypeLeads σ (tagsAt a.store p) ty q x.2 := by
+    intro x hx
+    obtain ⟨q, _, rfl⟩ := List.mem_map.mp hx
+    obtain ⟨part, way⟩ := Classical.choose_spec (each q.val q.property)
+    exact ⟨part, q.val, rfl, way⟩
+  obtain ⟨s, new⟩ := replaced laws selected fun x hx => (named x hx).1
+  obtain ⟨w, now, fit⟩ := new.typed p ty c left typed fun x hx _ => (named x hx).2
+  have same : s.get? p = b.store.get? p := by
+    refine PlaceFrame.lookup_of_shapes fun z under => ?_
+    by_cases hit : ∃ x ∈ selected, x.1.covers z = true
+    · obtain ⟨x, hx, over⟩ := hit
+      exact congrArg (Option.map Held.shape) (new.under x hx z over)
+    refine (new.beside z fun x hx => Bool.eq_false_iff.mpr fun over => hit ⟨x, hx, over⟩).trans
+      (quiet z fun x hx => Bool.eq_false_iff.mpr fun over => hit ?_)
+    obtain ⟨y, hy, up⟩ := found x hx
+    have down := ov_covers_trans up over
+    obtain ⟨r, eq⟩ := below y hy (meets down under)
+    subst y
+    obtain ⟨q, hq, pre⟩ := all r (partsBelow_mem.mpr hy)
+    have above : (p.below q).covers (p.below r) = true :=
+      ov_covers_iff.mpr ⟨rfl, (List.prefix_append_right_inj p.path).mpr pre⟩
+    exact ⟨_, List.mem_map.mpr ⟨⟨q, hq⟩, List.mem_attach _ _, rfl⟩, ov_covers_trans above down⟩
+  rw [ownedAt_eq, same, ← ownedAt_eq, right] at now
+  cases now
+  exact fit
 
 end Kernel.WaysKept
