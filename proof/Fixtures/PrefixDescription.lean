@@ -33,23 +33,25 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- The entry has no predecessor, so nothing is asked of one. -/
 example (facts : ProgramFacts R src) (ex : Execution (R.started src start received) env [m]) (order : NoneTaken m)
-    (here : LocalAt R src env start received m []) : R.DescribedBefore src env start [m] := by
-  have so : DescribedSoFar (R := R) src env start received m [] := ⟨ex, order, fun ms sub => by
+    (members : ∀ n ∈ [m], n.CallsOrLaunch (R.code src)) (here : LocalAt R src env start received m []) : R.DescribedBefore src env start [m] := by
+  have so : DescribedSoFar (R := R) src env start received m [] := ⟨ex, order, members, fun ms sub => by
     rw [List.suffix_nil.mp sub]
     exact True.intro⟩
   exact prefix_description facts so (fun _ _ sub => absurd (List.suffix_nil.mp sub) (List.cons_ne_nil _ _)) here
 
 /-- One step later the entry's own calls are used, and not the new machine's. -/
 example (facts : ProgramFacts R src) (ex : Execution (R.started src start received) env [n, m]) (order : NoneTaken n)
+    (members : ∀ k ∈ [n, m], k.CallsOrLaunch (R.code src))
     (first : LocalAt R src env start received m []) (calls : CallsTake R src env start m [])
     (here : LocalAt R src env start received n [m]) : R.DescribedBefore src env start [n, m] := by
   have so : DescribedSoFar (R := R) src env start received m [] :=
-    ⟨(execution_tail ex).2, noneTaken_before ex order, fun ms sub => by
+    ⟨(execution_tail ex).2, noneTaken_before ex order, fun k hk => members k (List.mem_cons_of_mem _ hk),
+      fun ms sub => by
       rw [List.suffix_nil.mp sub]
       exact True.intro⟩
   have before := prefix_description facts so
     (fun _ _ sub => absurd (List.suffix_nil.mp sub) (List.cons_ne_nil _ _)) first
-  refine prefix_description facts ⟨ex, order, before⟩ (fun k later sub => ?_) here
+  refine prefix_description facts ⟨ex, order, members, before⟩ (fun k later sub => ?_) here
   rcases List.suffix_cons_iff.mp sub with eq | shorter
   · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
     exact calls
@@ -59,6 +61,7 @@ example (facts : ProgramFacts R src) (ex : Execution (R.started src start receiv
 before it. The step is no input. -/
 example {later : Machine SourcePt} {from_ : StepSource} (facts : ProgramFacts R src)
     (ex : Execution (R.started src start received) env (m :: prior)) (order : NoneTaken m)
+    (members : ∀ n ∈ m :: prior, n.CallsOrLaunch (R.code src))
     (_step : stepAt (R.started src start received) env m from_ = some later) (_taken : ¬ NoneTaken later)
     (past : ∀ u v from_, Reaches (R.started src start received) env (Machine.start (R.started src start received)) u →
       stepAt (R.started src start received) env u from_ = some v →
@@ -66,7 +69,7 @@ example {later : Machine SourcePt} {from_ : StepSource} (facts : ProgramFacts R 
         R.Described src env start (u :: ys) ∧ CallsTake R src env start u ys)
     (here : DescribedSoFar (R := R) src env start received m prior → LocalAt R src env start received m prior) :
     R.Described src env start (m :: prior) :=
-  description_step facts ex order past here _ (List.suffix_refl _)
+  description_step facts ex order members past here _ (List.suffix_refl _)
 
 /-- `description_step` is the step of #2237's induction over execution prefixes:
 its hypothesis is `Before` of the histories of each strict predecessor. A machine's
@@ -75,13 +78,19 @@ example (facts : ProgramFacts R src)
     (inputs : ∀ m prior, DescribedSoFar (R := R) src env start received m prior → LocalAt R src env start received m prior)
     (outgoing : ∀ m prior, DescribedSoFar (R := R) src env start received m prior →
       R.DescribedBefore src env start (m :: prior) → CallsTake R src env start m prior)
-    (ex : Execution (R.started src start received) env (m :: prior)) (order : NoneTaken m) :
+    (ex : Execution (R.started src start received) env (m :: prior)) (order : NoneTaken m)
+    (members : ∀ k, Reaches (R.started src start received) env (Machine.start (R.started src start received)) k →
+      NoneTaken k → k.CallsOrLaunch (R.code src)) :
     R.Described src env start (m :: prior) :=
   (Kernel.PrefixInduction.prefixes
     (fun m prior => R.Described src env start (m :: prior) ∧ CallsTake R src env start m prior)
     (fun m prior ex order past => by
-      have all := description_step facts ex order past (inputs m prior)
-      exact ⟨all _ (List.suffix_refl _), outgoing m prior (prefix_inputs ex order past).1 all⟩) ex order).1
+      have calls : ∀ k ∈ m :: prior, k.CallsOrLaunch (R.code src) := fun k hk =>
+        have ⟨front, back, eq⟩ := List.append_of_mem hk
+        have reach := ClauseReads.reaches_of_mem ex hk
+        members k reach fun x hx => order x (members_of_reaches reach (reaches_newest ex ⟨front, eq.symm⟩) hx)
+      have all := description_step facts ex order calls past (inputs m prior)
+      exact ⟨all _ (List.suffix_refl _), outgoing m prior (prefix_inputs ex order calls past).1 all⟩) ex order).1
 
 variable (facts : ProgramFacts R src) (so : DescribedSoFar (R := R) src env start received m prior)
   (calls : ∀ n later, (n :: later) <:+ prior → CallsTake R src env start n later)
@@ -311,7 +320,7 @@ theorem launched : ∃ a n s x f0 callers site fn ms cells next, Reaches subject
 /-! ### A member in order -/
 
 private theorem readAct_of {g : Frame SourcePt} {act : ActId} (called : g.point.callAct? = some act) : g.readAct = act := by
-  show g.point.callAct?.getD g.act = act
+  show g.point.callAct?.getD ((g.point.inside.map (·.base)).getD g.act) = act
   rw [called]
   rfl
 
@@ -361,6 +370,7 @@ theorem member_calls : ∃ a s g act entry args h, Reaches subject {} (Machine.s
   have ready := (readyOf_iff (strandIds_nodup reach)).mp mem
   have known : SourceRowsTo subject {} n := (rows {}).to n
   have frames := (good known reach (.step _ _ _ _ step (.refl n)) (inOrder_iff.mp none_)).siteFrames
+    fun _ => MemberStacks.Stack.stand
   obtain ⟨st, store, events, look, ran⟩ := row_of row
   rcases (rows {}).member (running_of reach ready look) called ran with rfl | ⟨entry, args, h, rfl, _, callee⟩
   · cases isCall
@@ -570,12 +580,13 @@ theorem first_permission : ∃ a n s f st store events ms cells next site g last
   have running := running_of reach ready look
   refine ⟨a, n, s, f, st, store, events, ?_⟩
   rcases (rows overlapTaken).plain running (Option.isNone_iff_eq_none.mp plain) ran with
-    ⟨_, straight⟩ | ⟨ms, cells, next, site, g, last, target, rfl, _, made⟩
+    ⟨_, straight⟩ | ⟨ms, cells, next, site, g, last, target, rfl, _, _, made⟩
   · cases ctl with
     | overlap _ _ _ => exact False.elim straight
     | _ => cases isLaunch
   · refine ⟨ms, cells, next, site, g, last, target, reach, step, order, fun all => ?_,
-      (good ((rows overlapTaken).to a) reach (.refl a) order).siteFrames, running, ran, made⟩
+      (good ((rows overlapTaken).to a) reach (.refl a) order).siteFrames (fun _ => MemberStacks.Stack.stand),
+      running, ran, made⟩
     rw [inOrder_iff.mpr all] at taken
     cases taken
 

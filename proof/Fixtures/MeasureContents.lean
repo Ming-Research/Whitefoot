@@ -56,6 +56,15 @@ private def source : RangeSource := { root := "a", ref := "suffix", projection :
 #guard source.versionPath none (some (.range parent.run [element 3, element 4]))
   ((element 4).below [2]) == some [1, 2]
 
+-- Offset zero of the suffix reads the parent's second element. The
+-- first element has another type and does not enter the projection.
+private def mixed := Owned.agg false 0 (.ofList [some (.int 8 false 7), some (u64V 9)])
+private def suffix := source.contents none (some (.range parent.run [element 3, element 4]))
+  (some (.range parent.run [element 4])) (some mixed)
+#guard (suffix.bind (·.at? [0])).any fun x => secondCaseTyped x (.owned (.int 64 false))
+#guard (mixed.at? [0]).any fun x => !secondCaseTyped x (.owned (.int 64 false))
+#guard decide (suffix.bind (·.at? [0]) = mixed.at? [1])
+
 example {σ : StateSetting} (laws : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
     (entry : EntryArrival σ sig a) :
     CoversUnder σ (entryRoots σ sig) a (entryValuation σ sig a) :=

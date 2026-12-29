@@ -269,7 +269,8 @@ rows use neither this phase nor the next. -/
 def runLeavePhase : Nat := 18
 
 /-- Phase of the point that launches a counted loop's iterations, reached from
-the loop's header with the range they run over. -/
+the loop's header with the range they run over, and of the one the starting
+strand goes on at when they have all ended, which holds no range. -/
 def loopLaunchPhase : Nat := 19
 
 /-- The reference variables declared outside the statements at `ps`, of one
@@ -331,13 +332,35 @@ def memberBindings (caller : ActId) (pi : PosInfo) : List (String × Held) :=
 def callStatement (prm : RowParams) (src : Source) (s : Tree) : Bool :=
   s.prod == "expr_stmt" && (s.kids.head?.bind fun c => callOf prm src (.node "expr" [c])).isSome
 
+/-- The bindings a function declares outside a member's region, in scope at the
+member or not. -/
+def boundOutside (f : SourceFn) (region : SPos) : List String :=
+  (fnPositions f).flatMap fun p =>
+    match stmtAt f.body p with
+    | none => []
+    | some s =>
+      (if region.isPrefixOf p then [] else (bindsAfter s).map (binderName · p)) ++
+        (List.range (blocksOf s).length).flatMap fun k =>
+          if region.isPrefixOf (p ++ [k]) then [] else (bindsIn s k).map (binderName · (p ++ [k]))
+
+/-- The names of a function a member at a region reads where it was launched:
+those in scope there, the function's other bindings outside the region, and
+what each reference parameter was passed on entry. -/
+def namesOutside (f : SourceFn) (region : SPos) (scope : List String) : List String :=
+  scope ++ boundOutside f region ++ f.refParams.map entryName
+
 /-- The member the statement at `p` is, launched by activation `act` from
 inside `inside`. The bindings declared outside it are those in scope at the
 statement, with what it declares itself: a statement after the site names
-them. `refs` are the reference variables it is given the values of. -/
+them. The launch passes the same `refs` to every member. Only a reference
+named in this statement is read from its copy. An unused copy can still
+hold the value from before a sibling handed back a new binding. -/
 def runMember (fn : String) (f : SourceFn) (inside : Option MemberAt) (act : ActId) (p : SPos) (pi : PosInfo)
     (refs : List String) : MemberAt :=
-  ⟨fn, p, outerNames inside act pi.here, refs, boundRefs f p pi.here⟩
+  ⟨fn, p, reaching inside act, outerNames inside act pi.here,
+    refs.filter (usedRefs f [p]).contains,
+    seenNames inside act (namesOutside f p pi.here),
+    boundRefs f p pi.here⟩
 
 /-- The entry a site makes of one of its statements. A call launched outside
 any member evaluates its operands in the launching activation
@@ -365,15 +388,10 @@ def siteMember (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn) 
 own; the bindings outside it are the others in scope at the loop's header. -/
 def loopMember (fn : String) (f : SourceFn) (inside : Option MemberAt) (act : ActId) (q : SPos) (pi : PosInfo)
     (refs : List String) : MemberAt :=
-  ⟨fn, q ++ [0], outerNames inside act (pi.header.filter (· != loopBinder pi.stmt q)), refs,
+  let scope := pi.header.filter (· != loopBinder pi.stmt q)
+  ⟨fn, q ++ [0], reaching inside act, outerNames inside act scope, refs,
+    seenNames inside act (namesOutside f (q ++ [0]) scope),
     boundRefs f (q ++ [0]) pi.header⟩
-
-/-- The member a launching point stands in. -/
-def SourcePt.inside (pt : SourcePt) : Option MemberAt :=
-  match pt.caller with
-  | some (.member w) => some w
-  | some (.launch _ _ w) => w
-  | _ => none
 
 /-- Whether a site's members can be launched at a point: the point holds what
 they are given, or a run's members name no reference variable declared outside
@@ -416,7 +434,7 @@ def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (a
             let phase := if next.1 == (last, 1) && !called then runLeavePhase else next.1.2
             .finish (.overlap ms (s.launchCells prm src pt act) (backTo pt.inside { fn := s.fn, pos := next.1.1, phase }))
       else
-        readRefs (fun n => (pt.inside.map fun w => w.home act n).getD act) (usedRefs f s.positions) [] fun refs =>
+        readRefs (homeIn pt.inside act) (usedRefs f s.positions) [] fun refs =>
           .finish (.goto { pt with caller := some (.launch none refs pt.inside) })
     | _ =>
       match posInfo f s.first, enterWith f.body s.first 0, pt.caller with
@@ -425,7 +443,8 @@ def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (a
         .finish (.overlap ((List.range (upper - lower).toNat).map fun (k : Nat) =>
             (w.next { fn := s.fn, pos := first.1, phase := first.2 },
               (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: (w.inputs ++ pt.refs)))
-          (s.launchCells prm src pt act) (backTo pt.inside { fn := s.fn, pos := s.first, phase := leavePhase 1 }))
+          (s.launchCells prm src pt act)
+          (backTo pt.inside { fn := s.fn, pos := s.first, phase := loopLaunchPhase }))
       | _, _, _ => .outside whyNormalExit
 
 /-- The point at which a member that is a call of `g`, at `pos`, returns. -/
@@ -475,6 +494,21 @@ def loopHeaderRow (f : SourceFn) (pt : SourcePt) (act : ActId) : Row SourcePt :=
           else .finish (.goto { pt with phase := leavePhase 1 })
         | _, _ => .outside "a counted loop binder that is no u64"
 
+/-- After the iterations of a counted loop that is a site: each had a binder of
+its own, so the starting strand gives the loop's binder the value the last
+update gives it, the upper endpoint, and goes back to the header, whose test
+leaves the loop. -/
+def loopEndRow (f : SourceFn) (pt : SourcePt) (act : ActId) : Row SourcePt :=
+  match posInfo f pt.pos with
+  | none => .outside whyNormalExit
+  | some pi =>
+    .read (Place.binding act (hiddenName "upper" pt.pos)) fun u =>
+      match u with
+      | .owned (.int 64 false upper) =>
+        .write (Place.binding act (loopBinder pi.stmt pt.pos)) (.owned (.int 64 false upper))
+          (.finish (.goto { pt with phase := 2 }))
+      | _ => .outside "a counted loop binder that is no u64"
+
 /-- A source's code, `base`, with runs of its statements, and counted loops of
 it, made overlap sites. -/
 structure SiteCode where
@@ -509,6 +543,16 @@ theorem SiteCode.siteAt_run {c : SiteCode} {pt : SourcePt} {s : SourceSite} (sit
       | none => simp only [form, role, Bool.and_eq_true, beq_iff_eq] at at_; exact at_.2
       | some _ => simp [form, role] at at_
 
+/-- A point that reaches a run is at its phase of the source's rows. -/
+theorem SiteCode.siteAt_run_source {c : SiteCode} {pt : SourcePt} {s : SourceSite} (site : c.siteAt pt = some s)
+    (form : s.form = .run) : pt.sourcePhase = pt.phase := by
+  have at_ := List.find?_some site
+  unfold SourcePt.sourcePhase
+  split
+  · rename_i role
+    simp [form, role] at at_
+  · rfl
+
 /-- Whether the statement at a position is a member of a run of the code. -/
 def SiteCode.inRun (c : SiteCode) (fn : String) (p : SPos) : Bool :=
   c.sites.any fun s => s.fn == fn && s.form == .run && s.positions.contains p
@@ -523,13 +567,14 @@ def SiteCode.hasMember (c : SiteCode) (w : MemberAt) : Bool :=
   c.inRun w.fn w.region || (w.region.getLast? == some 0 && c.isLoop w.fn w.region.dropLast)
 
 /-- The row at a point of the source outside any member: the construct
-table's, but at the header of a counted loop that is a site, and at the edge
-out of a run. -/
+table's, but at the header of a counted loop that is a site, after its
+iterations, and at the edge out of a run. -/
 def SiteCode.plainRow (c : SiteCode) (pt : SourcePt) (act : ActId) : Row SourcePt :=
   match c.base.source.fn? pt.fn with
   | none => sourceRowOf c.base.params c.base.source posInfo pt act
   | some f =>
     if pt.phase == 2 && c.isLoop pt.fn pt.pos then loopHeaderRow f pt act
+    else if pt.phase == loopLaunchPhase && c.isLoop pt.fn pt.pos then loopEndRow f pt act
     else if pt.phase == runLeavePhase && c.inRun pt.fn pt.pos then
       edge (fun q _ => q) c.base.params posInfo f act pt.pos 0 [] (followingWith f.body pt.pos)
     else sourceRowOf c.base.params c.base.source posInfo pt act
