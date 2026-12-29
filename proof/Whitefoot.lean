@@ -1896,6 +1896,10 @@ import Whitefoot.DescribeProof.Forms.RowEnd
 import Whitefoot.DescribeProof.Forms.Plain
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
+import Whitefoot.DescribeProof.Forms.ReadOrder
+import Whitefoot.DescribeProof.ClauseReads.WalkInputs
+import Whitefoot.DescribeProof.Forms.ReadPath
+import Whitefoot.DescribeProof.Forms.HeaderEntry
 import Whitefoot.DescribeProof.Forms.Evaluating
 import Whitefoot.DescribeProof.Forms.Names
 import Whitefoot.DescribeProof.Forms.NamesKept

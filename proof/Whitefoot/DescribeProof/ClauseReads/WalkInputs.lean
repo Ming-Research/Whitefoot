@@ -47,7 +47,7 @@ theorem read_class {a} (ha : a ∈ fnReads prm sp src f) : tagClass a.point.tag 
       (e.callPoint, parts.1) e.passed 0 [call]).1 at row
     rw [list] at row
     rcases List.mem_append.mp row with h | h
-    · cases List.mem_singleton.mp h
+    · cases (Prod.mk.inj (List.mem_singleton.mp h)).2
     obtain ⟨n, _, eq⟩ := keys _ h
     exact (congrArg (fun x : SPt => tagClass x.tag) eq).trans (tagClass_edgeInvariant e.k n)
 
@@ -225,7 +225,7 @@ theorem end_origin {sig : EntrySig σ} (entry : sp.entry f = some sig)
   rw [prev]
   rcases follows with eq | ⟨_, _, eq⟩
   · exact Prod.ext (Prod.mk.inj eq).1 (Prod.mk.inj (Prod.mk.inj eq).2).2
-  · cases eq
+  · cases (Prod.mk.inj (Prod.mk.inj eq).2).1
 
 theorem input_agree {sig : EntrySig σ} (entry : sp.entry f = some sig)
     {a b} (ha : a ∈ fnReads prm sp src f) (hb : b ∈ fnReads prm sp src f)
@@ -244,7 +244,7 @@ theorem input_agree {sig : EntrySig σ} (entry : sp.entry f = some sig)
   · have same := same_of_nodup_map (reads_unique entry) v hv w hw (Prod.mk.inj key).2
     subst w
     unfold readInput output
-    rw [aa, bb, (Prod.mk.inj (va.symm.trans wb)).2]
+    rw [aa, bb, (Prod.mk.inj (va.symm.trans wb)).2, Option.getD_some, Option.getD_some]
 
 theorem end_agree {sig : EntrySig σ} (entry : sp.entry f = some sig)
     {e u : SymEdge σ} (he : e ∈ liveEdges prm sp src f) (hu : u ∈ liveEdges prm sp src f)
@@ -322,6 +322,8 @@ theorem back_includes (rs : List (EdgeLayout.Occurrence σ)) (p : SPt) (acts : L
         exact List.mem_cons_of_mem _ (back_includes rs p acts seen xs fresh tail rest)
       | some u =>
         have ne : p ≠ u := fun eq => hit (by simp [output, prev, eq])
+        change (p, acts) ∈ (if seen.contains u then backInputs rs seen xs else
+          (u, as) :: backInputs rs (u :: seen) xs)
         split
         · exact back_includes rs p acts seen xs fresh tail rest
         · exact List.mem_cons_of_mem _ (back_includes rs p acts (u :: seen) xs

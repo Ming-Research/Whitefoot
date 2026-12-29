@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.HeaderEntry
 import Whitefoot.DescribeProof.Forms.ReadPath
 import Whitefoot.DescribeProof.ClauseReads.RootsToward
 import Whitefoot.InvariantReads
@@ -509,8 +510,18 @@ theorem header_site {sig : EntrySig σ} (entry : sp.entry f = some sig) {y p : S
       HeaderAt prm sp src f settled
         { input := (p, acts), clauses := h.stated, steps := separationSteps sp f (some y.pos) } h (p, acts) d := by
   obtain ⟨q, part, hq, found, rfl, rfl, rfl, rfl⟩ := header_part entry mem
-  obtain ⟨e0, he0, passes, _, info, _, _, _, own⟩ := headerPart_whole found
+  obtain ⟨e0, he0, enters, passes, _, info, _, _, _, own⟩ := headerPart_full found
   have site := passed_site entry hq found he0 passes
+  have raw := own_end he0 enters passes
+  have plain : tagClass (SPt.of e0.src).tag = 0 := by
+    rw [SPt.of_plain (live_at prm sp src f he0).2.2]
+    exact tagClass_empty
+  have unchanged : edgeEnd prm sp src f e0 = (chainOf f (sp.localInvariant f) e0).2.2.1 := by
+    change (EdgeLayout.output (fnReads prm sp src f) (chainOf f (sp.localInvariant f) e0).2.2.1.1,
+      (chainOf f (sp.localInvariant f) e0).2.2.1.2) = _
+    rw [raw]
+    exact Prod.ext ((output_machine prm sp src f plain).mpr rfl) rfl
+  rw [unchanged] at site
   rw [own] at site ⊢
   exact site
 
