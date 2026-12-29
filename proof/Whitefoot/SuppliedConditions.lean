@@ -197,40 +197,54 @@ def ClosesHandBackState : Prop :=
         Reaches (R.code src) env m₀ n ∧ Reaches (R.code src) env n m ∧ (∀ y ∈ n.strands, o ∉ y.holding) ∧
           n.store.get? { root := .state o, path := [] } = some (.owned w)
 
-/-- What the row of a definition leaves of a reference `h` that the parameter
-`x` was passed, in an activation `act`: the row ends in `ctl`, with the records
-`evs` and the store `store`.
+/-- A clause that a call's continuation adds reads through the reference the
+parameter named `x` holds, at the return or as it was at the call. -/
+def CallInfo.readsThrough {σ : StateSetting} (info : CallInfo σ) (x : String) : Prop :=
+  ∃ s tag, (s, tag) ∈ info.returnClauses ∧ ∃ u ∈ s.readUses, u.root = x ∧ u.selection.isSome = true
 
-- `kept`: neither the parameter's binding nor the one that keeps what it was
-  passed (`entryName`) is written, bound anew or left out of scope.
-- `stays`: no place the reference needs is consumed, nor one above it. A content
-  the row takes is replaced through a write [REF-2].
-- `typed`: where the function's row writes through `x` and the definition
-  returns, what the reference selects holds values of its referent's type again. -/
-structure ParameterKept (sig : EntrySig (R.setting src)) (before : Store) (act : ActId) (x : String)
-    (ty : (R.setting src).Ty) (h : Held) (store : Store) (evs : List RowEvent) (ctl : Control SourcePt) : Prop where
-  kept : ∀ y, y = x ∨ y = entryName x →
-    (∀ ts support, RowEvent.refBind (.binding act y) ts support ∉ evs) ∧
-      (∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → a.place.root ≠ .binding act y) ∧
-      ∀ ends rel next, ctl = .scopeExit ends rel next → y ∉ ends
-  stays : ∀ a ∈ RowEvent.accesses evs, a.kind = .consume → ∀ q ∈ heldPlaces h ++ h.support.places,
-    a.place.covers q = false
-  typed : ∀ rs, ctl = .ret rs → (∃ r, (x, r) ∈ (R.setting src).rowWrites sig.fn) →
-    ∀ rty q, (R.setting src).referent ty = some rty →
-      captureTyped (R.setting src) rty (sig.ranges.lookup x) before q h = true →
-        captureTyped (R.setting src) rty (sig.ranges.lookup x) store q h = true
+/-- What the events between the histories `t` and `t'` leave of the reference the
+root `r` holds: they bind none there anew, and end it only if it had ended
+[REF-2]. -/
+def ReferenceKept (t t' : History) (r : Root) : Prop :=
+  lastBind t' r = lastBind t r ∧ (refValid t r = true → refValid t' r = true)
 
-/-- A library function keeps each reference it was passed (`ParameterKept`).
-Its declaration does not say so: what it may access of the places it was passed
-is `SuppliedMeets`, which speaks of no binding of its own and allows it to take
-what it may write, and a postcondition need not say what a written place holds.
-#1872 proves it of the definitions it links. -/
+/-- What a definition, entered in the machine `m₀` by the activation `act` of the
+strand `s`, leaves of the reference `h` that its parameter `x` was passed.
+
+- `kept`: a step the strand makes, or the host makes for it, keeps what the
+  parameter's binding holds and what the binding that keeps the argument
+  (`entryName`) holds, as long as the activation goes on.
+- `atEnd`: the row that returns keeps the second, up to the end of the
+  activation's bindings; and what the reference selects holds values of its
+  referent's type then, as at the entry. -/
+structure ParameterKept (sig : EntrySig (R.setting src)) (m₀ : Machine SourcePt) (s : StrandId) (act : ActId) (x : String)
+    (ty : (R.setting src).Ty) (h : Held) : Prop where
+  kept : ∀ m m' by_, Reaches (R.code src) env m₀ m → by_ = .strand s ∨ by_ = .host s →
+    stepAt (R.code src) env m by_ = some m' → (∃ st ∈ m'.strands, ∃ g ∈ st.frames, g.act = act) →
+    ∀ y, y = x ∨ y = entryName x → ReferenceKept m.trace m'.trace (.binding act y)
+  atEnd : ∀ m st f store evs rs, Reaches (R.code src) env m₀ m →
+    RunningFrom (R.code src) env (R.startOf src start) m s st f → f.act = act →
+    execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs (.ret rs) →
+      ReferenceKept m.trace (m.afterRow s store evs).trace (.binding act (entryName x)) ∧
+        ∀ rty q, (R.setting src).referent ty = some rty →
+          captureTyped (R.setting src) rty (sig.ranges.lookup x) m₀.store q h = true →
+            captureTyped (R.setting src) rty (sig.ranges.lookup x) store q h = true
+
+/-- A library function keeps each reference it was passed that a clause of a
+call's return reads through (`ParameterKept`). Its declaration does not say so:
+what it may access of the places it was passed is `SuppliedMeets`, which speaks
+of no binding of its own and allows it to take what it may write, and a
+postcondition need not say what a written place holds. A reference no clause
+reads through is left out, since a write through another parameter may end it.
+It speaks of the definition's own steps alone: that no other strand ends such a
+reference is proved (`DescribeProof/SuppliedReferences.lean`). #1872 proves it of
+the definitions it links, entered with their conditions met. -/
 def SuppliedKeepsParameters : Prop :=
-  ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written,
-    SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written →
-    ∀ store evs ctl, execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs ctl →
-      ∀ x pty h, (x, pty, true) ∈ sig.params → m₀.store.root? (.binding f.act x) = some h →
-        ParameterKept R src sig m₀.store f.act x pty h store evs ctl
+  ∀ m₀ s₀ st₀ f₀ fn sig ty written,
+    SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ m₀ s₀ st₀ f₀ fn sig ty written →
+    ∀ q p before info after, SymCode.into (R.symbolic src) q = .continuation p before info after → info.callee = fn →
+    ∀ x pty h, (x, pty, true) ∈ sig.params → info.readsThrough x → m₀.store.root? (.binding f₀.act x) = some h →
+      ParameterKept R src env start sig m₀ s₀ f₀.act x pty h
 
 /-- The guard of an atomic statement that a definition waits at is not
 undefined for a reason of an operation's. `SuppliedConfined` says it for

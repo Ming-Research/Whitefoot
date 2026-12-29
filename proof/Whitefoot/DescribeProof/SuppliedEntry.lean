@@ -8,7 +8,8 @@ import Whitefoot.OwnProofs.BegunFrames
 /-!
 # What a call or a start gives the library definition it enters (part L8, #2176)
 
-`suppliedEntriesMeet` proves `SuppliedEntriesMeet`. A frame that stands in no
+`libraryEntered` gives the run of a library definition from its entry
+(`LibraryRun`), and `suppliedEntriesMeet` proves `SuppliedEntriesMeet` from it. A frame that stands in no
 function of the source stands in a definition the build supplies
 (`library_frame`). Its activation was begun by the step of a call or a start
 (`frames_began`), at a point of the same definition, since an activation is of
@@ -100,7 +101,8 @@ theorem Began.fresh {m m' : Machine P} {s : StrandId} {g : Frame P} (h : Began c
   | start => exact BegunFrames.start_unnumbered _
 
 /-- The activation of each frame of a strand is the execution's first, or one an
-earlier step began, whose frame executed a row next. -/
+earlier step began, whose frame executed a row next. In each machine since then a
+strand has a frame of it. -/
 theorem frames_began
     (noSite : ∀ n, Reaches c env (Machine.start c) n →
       ∀ {s st f callers store events ms cells next},
@@ -111,7 +113,9 @@ theorem frames_began
       Execution c env (m :: prior) → m.ended = none →
       ∀ y ∈ m.strands, ∀ g ∈ y.frames, g.act = (startFrame (P := P) c).act ∨
         ∃ next made earlier s h, (next :: made :: earlier) <:+ (m :: prior) ∧ Ready next s h ∧
-          Began c made next s h ∧ h.act = g.act
+          Began c made next s h ∧ h.act = g.act ∧
+          ∀ n later, (next :: made :: earlier) <:+ (n :: later) → (n :: later) <:+ (m :: prior) →
+            ∃ x ∈ n.strands, ∃ k ∈ x.frames, k.act = g.act
   | [], m, _, ex, _, y, hy, g, hg => by
     have start : m = Machine.start c := ex
     rw [start] at hy
@@ -125,19 +129,30 @@ theorem frames_began
       (fun n later sub => noTail n later (sub.trans (List.suffix_cons _ _))) ex0 (running_of_stepAt step)
     have old : ∀ x ∈ m0.strands, ∀ k ∈ x.frames, k.act = g.act → g.act = (startFrame (P := P) c).act ∨
         ∃ next made earlier s h, (next :: made :: earlier) <:+ (m :: m0 :: before) ∧ Ready next s h ∧
-          Began c made next s h ∧ h.act = g.act := by
+          Began c made next s h ∧ h.act = g.act ∧
+          ∀ n later, (next :: made :: earlier) <:+ (n :: later) → (n :: later) <:+ (m :: m0 :: before) →
+            ∃ x ∈ n.strands, ∃ k ∈ x.frames, k.act = g.act := by
       intro x hx k hk act_
-      rcases ih x hx k hk with first | ⟨next, made, earlier, s, h, sub, ready, began, eq⟩
+      rcases ih x hx k hk with first | ⟨next, made, earlier, s, h, sub, ready, began, eq, stays⟩
       · exact .inl (act_.symm.trans first)
-      · exact .inr ⟨next, made, earlier, s, h, sub.trans (List.suffix_cons _ _), ready, began, eq.trans act_⟩
+      · refine .inr ⟨next, made, earlier, s, h, sub.trans (List.suffix_cons _ _), ready, began, eq.trans act_,
+          fun n later since upTo => ?_⟩
+        rcases List.suffix_cons_iff.1 upTo with eq | shorter
+        · obtain ⟨rfl, _⟩ := List.cons.inj eq
+          exact ⟨y, hy, g, hg, rfl⟩
+        · obtain ⟨z, hz, l, hl, same⟩ := stays n later since shorter
+          exact ⟨z, hz, l, hl, same.trans act_⟩
     rcases step_frames (noTail m0 before (List.suffix_refl _)) (noSite m0 (newest_reached ex0)) step y hy with
       ⟨x, hx, _, kept⟩ | ⟨h, below, frames, done, owes, mode, began, rest⟩
     · obtain ⟨k, hk, act_⟩ := kept g hg
       exact old x hx k hk act_
     · rw [frames] at hg
       rcases List.mem_cons.1 hg with rfl | hg
-      · exact .inr ⟨m, m0, before, y.id, g, List.suffix_refl _,
-          ready_of_mem (strandIds_nodup (newest_reached ex)) hy live done owes mode frames, began, rfl⟩
+      · refine .inr ⟨m, m0, before, y.id, g, List.suffix_refl _,
+          ready_of_mem (strandIds_nodup (newest_reached ex)) hy live done owes mode frames, began, rfl,
+          fun n later since upTo => ?_⟩
+        obtain ⟨rfl, _⟩ := List.cons.inj (upTo.eq_of_length_le since.length_le)
+        exact ⟨y, hy, g, by rw [frames]; exact List.mem_cons_self, rfl⟩
       · obtain ⟨x, hx, _, k, hk, act_⟩ := rest g hg
         exact old x hx k hk act_
 
@@ -201,6 +216,81 @@ theorem _root_.Kernel.SuppliedRuns.later {m₀ m m' : Machine SourcePt} {s₀ s 
     (point : (R.layout src).supplied f'.point = some fn) :
     SuppliedRuns src env entryStart m₀ s₀ st₀ f₀ m' s' st' f' fn sig ty written :=
   ⟨h.began, h.entry, h.first, reaches_append h.since since, runs, act.trans h.act, point, h.declared, h.meets⟩
+
+/-- Where a call passes a reference parameter a value, it passes it a reference. -/
+theorem passArgs_reference : ∀ {ps : List (String × PassMode)} {hs : List Held} {xs : List (String × Held)},
+    passArgs ps hs = .ok xs → ∀ {x : String} {mode : PassMode}, (x, mode) ∈ ps → mode ≠ .owned →
+      ∃ v ts, (x, v) ∈ xs ∧ v.targets = some ts
+  | [], [], _, _, _, _, mem, _ => by cases mem
+  | [], _ :: _, _, h, _, _, _, _ => by cases h
+  | _ :: _, [], _, h, _, _, _, _ => by cases h
+  | (y, md) :: ps, w :: hs, xs, h, x, mode, mem, ne => by
+    simp only [passArgs] at h
+    cases ok : passArgs ps hs with
+    | error why => simp [ok] at h
+    | ok rest =>
+      have head : xs = (y, w) :: rest ∧ (md ≠ .owned → w.targets.isSome = true) := by
+        rw [ok] at h
+        cases md <;> cases w <;> simp at h <;> subst h <;> simp [Held.targets]
+      obtain ⟨rfl, refs⟩ := head
+      rcases List.mem_cons.1 mem with eq | mem
+      · cases eq
+        obtain ⟨ts, targets⟩ := Option.isSome_iff_exists.1 (refs ne)
+        exact ⟨w, ts, List.mem_cons_self, targets⟩
+      · obtain ⟨v, ts, hv, targets⟩ := passArgs_reference ok mem ne
+        exact ⟨v, ts, List.mem_cons_of_mem _ hv, targets⟩
+
+/-- A row that enters a library definition binds what the instance it names
+declares (`CallTarget.Binds`). -/
+theorem PassedTo.binds (accepts : R.Accepts src) (reads : R.Reads src) {made : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {caller : StrandId} {g : Frame SourcePt} {st0 : Strand SourcePt} {store : Store}
+    {events : List RowEvent} {c : Control SourcePt} {entry : SourcePt} {args : List (String × Held)}
+    {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {inputs : SValuation → Prop} {a1 : ArrivalAt (R.setting src)} {values : SValuation → Prop}
+    (passed : PassedTo R src made earlier caller g st0 store events c entry args st before info inputs a1 values)
+    (plain : g.point.caller = none) :
+    (∃ fd ∈ (R.source src).fns, entry = entryOf fd) ∨
+      ∃ offset t, (R.params src).target g.point.fn offset = some t ∧ t.kind = .supplied entry ∧ t.Binds args := by
+  have enters := passed.enters
+  have ran := passed.ran
+  have state := passed.state
+  rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩
+  · have ran' := source_begins (ph := 0) plain (by exact fun no => no) ran
+    obtain ⟨f, _, named, _, _, _, enters, _⟩ := EntryCalls.row_fired accepts reads plain state ran'
+    rw [named]
+    exact enters.bound
+  · have ran' := source_begins (ph := 0) plain (by exact fun no => no) ran
+    obtain ⟨f, _, named, _, _, _, enters, _⟩ := EntryCalls.row_fired accepts reads plain state ran'
+    rw [named]
+    exact enters.bound
+
+/-- The bindings of an instance hold each reference parameter's argument at the
+parameter and at the binding that keeps it (`entryName`). -/
+theorem binds_references {t : CallTarget} {sig : EntrySig (R.setting src)} {args : List (String × Held)}
+    (binds : t.Binds args) (names : sig.params.map (·.1) = t.params.map (·.1))
+    (modes : sig.params.map (·.2.2) = t.params.map (·.2 != .owned)) {x : String} {ty : (R.setting src).Ty}
+    (mem : (x, ty, true) ∈ sig.params) :
+    ∃ v ts, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧ v.targets = some ts := by
+  obtain ⟨hs, xs, passed, rfl⟩ := binds
+  obtain ⟨i, at_⟩ := List.mem_iff_getElem?.1 mem
+  have one := congrArg (fun l => l[i]?) names
+  have two := congrArg (fun l => l[i]?) modes
+  simp only [List.getElem?_map, at_, Option.map_some] at one two
+  cases there : t.params[i]? with
+  | none => simp [there] at one
+  | some z =>
+    obtain ⟨y, mode⟩ := z
+    simp only [there, Option.map_some, Option.some.injEq] at one two
+    subst one
+    have ne : mode ≠ .owned := by
+      rintro rfl
+      simp at two
+    have param := List.mem_of_getElem? there
+    obtain ⟨v, ts, hv, targets⟩ := passArgs_reference passed param ne
+    have listed : x ∈ referencesOf t.params :=
+      List.mem_map.2 ⟨(x, mode), List.mem_filter.2 ⟨param, by simpa using ne⟩, rfl⟩
+    exact ⟨v, ts, List.mem_append_left _ hv,
+      List.mem_append_right _ (List.mem_map.2 ⟨(x, v), List.mem_filter.2 ⟨hv, List.contains_iff_mem.2 listed⟩, rfl⟩), targets⟩
 
 /-- **The entry of a library definition that a caller's row created.** The row
 `PassedTo` speaks of entered the definition at the point of the frame `f`, which
@@ -289,6 +379,97 @@ end EntryRows
 
 end DescribeProof
 
+/-- The run of a library definition that a frame of the machine `m` stands in,
+from its entry in one of the machines `ms` of the execution to `m`: with
+`SuppliedRuns`, the arguments its entry bound over the store of its caller's
+row, and that each machine since has a frame of the activation. -/
+structure LibraryRun (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (ms : List (Machine SourcePt))
+    (m : Machine SourcePt) (s : StrandId) (st : Strand SourcePt) (f : Frame SourcePt) (m₀ : Machine SourcePt)
+    (before : List (Machine SourcePt)) (s₀ : StrandId) (st₀ : Strand SourcePt) (f₀ : Frame SourcePt) (fn : String)
+    (sig : EntrySig (R.setting src)) (ty : (R.setting src).Ty) (written : List (R.setting src).Ty) (store : Store)
+    (args : List (String × Held)) : Prop where
+  within : (m₀ :: before) <:+ ms
+  run : SuppliedRuns src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written
+  bound : DescribeProof.EntryRows.Bound m₀ store f₀.act args
+  /-- A reference parameter holds a reference, and so does the binding that keeps
+  what it was passed. -/
+  references : ∀ x xty, (x, xty, true) ∈ sig.params →
+    ∃ v ts, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧ v.targets = some ts
+  stays : ∀ n later, (m₀ :: before) <:+ (n :: later) → (n :: later) <:+ ms →
+    ∃ y ∈ n.strands, ∃ g ∈ y.frames, g.act = f₀.act
+
+/-- A frame that executes a row of no function of the source runs a library
+definition from an entry of the execution (`LibraryRun`). -/
+def LibraryEntered (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s st f, RunningFrom (R.code src) env (R.startOf src start) m s st f → ¬ R.InSource src f.point →
+    ∃ m₀ before s₀ st₀ f₀ fn sig ty written store args,
+      LibraryRun R src env start (m :: prior) m s st f m₀ before s₀ st₀ f₀ fn sig ty written store args
+
+open DescribeProof DescribeProof.EntryRows in
+/-- Each frame in a library definition was entered as its declaration asks, by a
+step of the execution. -/
+theorem libraryEntered : RowsPassArguments → EntryArgumentsApart → BeforeReads LibraryEntered := by
+  intro passes apart covered formed typed others rows ways references R w permits src env entryStart received
+    h free m prior so s st f run outside
+  have run' := run
+  obtain ⟨_, live, found, owes, mode, rest, frames⟩ := run'
+  have mem := List.mem_of_find?_eq_some found
+  have top : f ∈ st.frames := by rw [frames]; exact List.mem_cons_self
+  obtain ⟨fn, marked, notFirst, kept⟩ := library_frame h free so.execution mem top outside
+  rcases frames_began (fun n path => never_overlaps (h.runsAt free path)) prior m
+      (fun n later sub => by
+        intro _ _ _ _ _ _ _ _ _ row
+        have there := newest_reached (execution_suffix _ n later so.execution (sub.trans (List.suffix_cons _ _)))
+        exact source_never_tails (h.runsAt free there) covered (so.before _ sub) row
+          (row_source h free there row id (by intro _ eq; cases eq)))
+      so.execution live st mem f top with first | ⟨next, made, earlier, t, g, sub, ready, began, same, stays⟩
+  · exact absurd first notFirst
+  have so' : DescribedSoFar (R := R) src env entryStart received next (made :: earlier) := by
+    rcases List.suffix_cons_iff.1 sub with eq | shorter
+    · injection eq with e₁ e₂
+      subst e₁ e₂
+      exact so
+    · exact soFar_before so shorter
+  have before := soFar_before so' (List.suffix_refl _)
+  have calls := (rows covered formed typed others R w permits src env entryStart received h free made earlier
+    before).calls
+  obtain ⟨caller, k, st0, store, events, c, args, st1, acts, info, inputs, a1, values, bound, passed⟩ :=
+    began_with (h.lands free so'.execution) covered so' calls
+      (fun row enters => enters_source h free (newest_reached before.execution) row enters) began
+  obtain ⟨since, points⟩ := kept next (made :: earlier) sub
+  obtain ⟨_, x, foundx, _, _, _, restx, framesx⟩ := id ready
+  have markedg := points x (List.mem_of_find?_eq_some foundx) g (by rw [framesx]; exact List.mem_cons_self) same (by
+    rcases passed.names with ⟨g', hg', eq, _⟩ | ⟨offset, t, there, kind, _⟩
+    · exact ⟨g'.name, by rw [eq]; exact h.placed.entries g' hg'⟩
+    · obtain ⟨_, _, _, _, _, _, agrees⟩ := h.declarations _ _ _ there
+      exact ⟨_, (agrees.entered _ kind).1⟩)
+  have gives := passes covered formed typed others rows R w permits src env entryStart received h free made earlier
+    before (so'.before _ (List.suffix_refl _)) caller k st0 passed.ready passed.found st1 acts info inputs
+    passed.state passed.owed passed.traced store events c g.point args passed.ran passed.enters a1 values passed.taken
+  obtain ⟨_, _, strand, sig, ty, written, _, _, _, _, _, runs⟩ := supplied_entry h free so'.execution
+    (references covered formed ways R w permits src env entryStart received h free made earlier before)
+    (apart passes covered formed typed others rows ways references R w permits src env entryStart received h free
+      next (made :: earlier) so') bound passed gives ready began.fresh
+    (h.placed.supplied _ (by rw [markedg]; rfl))
+  obtain rfl := Option.some.inj (markedg.symm.trans runs.first)
+  have entered := runs.later since run same.symm marked
+  refine ⟨next, made :: earlier, t, strand, g, _, sig, ty, written, store, args, sub, entered, bound,
+    fun x xty param => ?_, fun n later since upTo => ?_⟩
+  · rcases passed.binds h.accepts h.reads
+        (Others.ready_plain (h.runsAt free (newest_reached before.execution)) passed.ready) with
+      ⟨g', hg', eq⟩ | ⟨offset, t', there, kind, binds⟩
+    · refine absurd ?_ (h.placed.supplied _ (by rw [markedg]; rfl))
+      show ((R.source src).fn? g.point.fn).isSome = true
+      rw [eq, (entry_point g').1]
+      exact Option.isSome_iff_exists.2 ⟨g', found_fn h.reads hg'⟩
+    · obtain ⟨sig', ty', written', _, decl, _, agrees⟩ := h.declarations _ _ _ there
+      rw [← Option.some.inj (runs.first.symm.trans (agrees.entered _ kind).2.1)] at decl
+      cases decl.symm.trans runs.declared
+      exact binds_references binds agrees.params.1 agrees.modes param
+  · obtain ⟨y, hy, k, hk, eq⟩ := stays n later since upTo
+    exact ⟨y, hy, k, hk, eq.trans same.symm⟩
+
 open DescribeProof DescribeProof.EntryRows in
 /-- Each frame in a library definition was entered as its declaration asks, and a
 strand that is stuck in one for a reason of an operation's is at a row. -/
@@ -298,48 +479,10 @@ theorem suppliedEntriesMeet : SuppliedEntriesMeet := by
   have reach := newest_reached so.execution
   have reach' : Reaches (R.code src) env (R.startOf src entryStart) m := reaches_started.1 reach
   refine ⟨fun s st f run outside => ?_, fun s why notSource stop owner => ?_⟩
-  · have run' := run
-    obtain ⟨_, live, found, owes, mode, rest, frames⟩ := run'
-    have mem := List.mem_of_find?_eq_some found
-    have top : f ∈ st.frames := by rw [frames]; exact List.mem_cons_self
-    obtain ⟨fn, marked, notFirst, kept⟩ := library_frame h free so.execution mem top outside
-    rcases frames_began (fun n path => never_overlaps (h.runsAt free path)) prior m
-        (fun n later sub => by
-          intro _ _ _ _ _ _ _ _ _ row
-          have there := newest_reached (execution_suffix _ n later so.execution (sub.trans (List.suffix_cons _ _)))
-          exact source_never_tails (h.runsAt free there) covered (so.before _ sub) row
-            (row_source h free there row id (by intro _ eq; cases eq)))
-        so.execution live st mem f top with first | ⟨next, made, earlier, t, g, sub, ready, began, same⟩
-    · exact absurd first notFirst
-    have so' : DescribedSoFar (R := R) src env entryStart received next (made :: earlier) := by
-      rcases List.suffix_cons_iff.1 sub with eq | shorter
-      · injection eq with e₁ e₂
-        subst e₁ e₂
-        exact so
-      · exact soFar_before so shorter
-    have before := soFar_before so' (List.suffix_refl _)
-    have calls := (rows covered formed typed others R w permits src env entryStart received h free made earlier
-      before).calls
-    obtain ⟨caller, k, st0, store, events, c, args, st1, acts, info, inputs, a1, values, bound, passed⟩ :=
-      began_with (h.lands free so'.execution) covered so' calls
-        (fun row enters => enters_source h free (newest_reached before.execution) row enters) began
-    obtain ⟨since, points⟩ := kept next (made :: earlier) sub
-    obtain ⟨_, x, foundx, _, _, _, restx, framesx⟩ := id ready
-    have markedg := points x (List.mem_of_find?_eq_some foundx) g (by rw [framesx]; exact List.mem_cons_self) same (by
-      rcases passed.names with ⟨g', hg', eq, _⟩ | ⟨offset, t, there, kind, _⟩
-      · exact ⟨g'.name, by rw [eq]; exact h.placed.entries g' hg'⟩
-      · obtain ⟨_, _, _, _, _, _, agrees⟩ := h.declarations _ _ _ there
-        exact ⟨_, (agrees.entered _ kind).1⟩)
-    have gives := passes covered formed typed others rows R w permits src env entryStart received h free made earlier
-      before (so'.before _ (List.suffix_refl _)) caller k st0 passed.ready passed.found st1 acts info inputs
-      passed.state passed.owed passed.traced store events c g.point args passed.ran passed.enters a1 values passed.taken
-    obtain ⟨_, _, strand, sig, ty, written, _, _, _, _, _, runs⟩ := supplied_entry h free so'.execution
-      (references covered formed ways R w permits src env entryStart received h free made earlier before)
-      (apart passes covered formed typed others rows ways references R w permits src env entryStart received h free
-        next (made :: earlier) so') bound passed gives ready began.fresh
-      (h.placed.supplied _ (by rw [markedg]; rfl))
-    obtain rfl := Option.some.inj (markedg.symm.trans runs.first)
-    exact ⟨next, t, strand, g, _, sig, ty, written, runs.later since run same.symm marked⟩
+  · obtain ⟨m₀, _, s₀, st₀, f₀, fn, sig, ty, written, _, _, entered⟩ :=
+      libraryEntered passes apart covered formed typed others rows ways references R w permits src env entryStart received
+        h free m prior so s st f run outside
+    exact ⟨m₀, s₀, st₀, f₀, fn, sig, ty, written, entered.run⟩
   · rcases StepReasons.stop_operations stop owner with
       ⟨f, st, ready, found, _⟩ | ⟨st, o, header, seen, next, found, _, _, mode, _, test⟩
     · obtain ⟨live, st', found', _, owes, mode, rest, frames⟩ := ready
