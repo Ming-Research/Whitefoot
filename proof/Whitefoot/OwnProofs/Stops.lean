@@ -1,4 +1,4 @@
-import Whitefoot.StopStatements
+import Whitefoot.OwnProofs.RunStops
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.WalkOrder
 import Whitefoot.OwnProofs.CountedRuns
@@ -224,31 +224,37 @@ end Stops
 
 open Stops
 
-theorem machineStopsExcluded : MachineStopsExcluded := by
-  intro C P _ c env m s why path ⟨step, _, site, hsite, hgroup⟩
+/-- No stop at a machine with well-formed records and a walk of each object
+is for one of the machine's reasons. -/
+theorem Stops.machine_excluded {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P} {s : StrandId} {why : String}
+    (formed : m.WellFormed) (keyed : ObjectWalks.Keyed m) : ¬ StopsAt c env m s why .machine := by
+  intro ⟨step, _, site, hsite, hgroup⟩
   obtain ⟨rfl, mem⟩ := machine_site hgroup
   obtain ⟨live, st, hs, hc, hx⟩ := stuck_at step
   obtain ⟨o, r, rest, hp⟩ := life_pending hs hsite
   have found : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  obtain ⟨v, hv, _, alive⟩ := (reachableWellFormed C P c env m path).2.2.2.2.2.2 st found o r
+  obtain ⟨v, hv, _, alive⟩ := formed.2.2.2.2.2.2 st found o r
     (by rw [hp]; exact List.mem_cons_self)
-  obtain ⟨w, hw⟩ := (ObjectWalks.reached path).walk? hv
+  obtain ⟨w, hw⟩ := keyed.walk? hv
   simp only [stepStrand, live, hs, hc, hx, hp, Bool.false_eq_true, ↓reduceIte] at step
   exact life_reason hv alive hw (life_stuck step) mem
+
+theorem machineStopsExcluded : MachineStopsExcluded :=
+  fun C P _ c env m _ _ path => Stops.machine_excluded (reachableWellFormed C P c env m path) (ObjectWalks.reached path)
 
 namespace Stops
 
 section
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
   {st : Strand P} {why : String}
 
 /-- The control of a realized row is one the relation admits. -/
-theorem row_control (reach : R.Reached m) (live : m.ended = none) (hs : m.strand? s = some st)
-    (hp : st.pending = []) (hm : st.mode = .run) {f : Frame P} {callers : List (Frame P)}
+theorem row_control (reach : R.Reached m) (live : m.ended = none) (room : m.exhausted R.env = false)
+    (hs : m.strand? s = some st) (hp : st.pending = []) (hm : st.mode = .run) {f : Frame P} {callers : List (Frame P)}
     (hf : st.frames = f :: callers) {store : Store} {evs : List RowEvent} {ctl : Control P}
     (hr : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl) :
     (ctl.realizable || ctl.concurrent) = true := by
-  have run : RunningFrame R.code R.env m s st f := ⟨reach.2.2.1, live, hs, hp, hm, callers, hf⟩
+  have run : R.Running m s st f := ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hr, reach.2.2.1.calm room⟩, live, hs, hp, hm, callers, hf⟩
   obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
   rw [hr] at hz
   exact stepRealizes_controls hz
@@ -266,9 +272,9 @@ end
 
 end Stops
 
-theorem unadmittedStopsExcluded : UnadmittedStopsExcluded := by
+theorem SeqRun.unadmittedStopsExcluded : SeqRun.UnadmittedStopsExcluded := by
   intro C P Ty _ _ R m s why premises ⟨step, _, site, hsite, hgroup⟩
-  have reach := Realized.reached_of_premises premises
+  have reach := SeqRun.reached_of_premises premises
   obtain ⟨live, st, hs, hc, hx⟩ := stuck_at step
   have found : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st found
@@ -304,7 +310,7 @@ theorem unadmittedStopsExcluded : UnadmittedStopsExcluded := by
           cases hgroup
         | ok store evs ctl =>
           simp only [hr] at hsite
-          exact control_admitted (row_control reach live hs hp hm hf hr) hsite hgroup
+          exact control_admitted (row_control reach live hx hs hp hm hf hr) hsite hgroup
     · simp only [hm, List.isEmpty_nil, ↓reduceIte] at hsite
       cases hsite
       cases hgroup
