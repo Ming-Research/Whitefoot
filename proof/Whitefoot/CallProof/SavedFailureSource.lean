@@ -950,7 +950,7 @@ theorem startedSavedFailureAtomicExecution {Ty Q : Type} [DecidableEq Ty]
   have edgeStraight := redirect edgeRun (follows beforeEdge edgeRun)
   have edgeHeld : edgeReady.store.get? (x.reached q) = some (.owned v) := by
     rwa [Strand.reached_nil edgeStraight]
-  have edgePrefix := startedSavedFailureAtomicEdge r cells prm src base names edgeStraight rfl
+  have edgePrefix := startedSavedFailureAtomicEdge r cells prm src base (f := { f with point := pt 13 }) names edgeStraight rfl
     found pos kind noMove rfl edgeRun edgeStep edgeHeld rows later
   rw [Strand.reached_nil edgeStraight] at edgePrefix
   rcases edgePrefix with
@@ -999,7 +999,8 @@ theorem startedSavedFailureAtomicExecution {Ty Q : Type} [DecidableEq Ty]
   | true =>
     have joinRun : RunningFrame c env nextReady s y { f with point := pt 14 } := by
       simpa [pt, starts] using nextRun
-    have wait := startedSavedFailureWait (facts _ joinRun.1) (realized _ joinRun.1) readerNames caller rows joinRun
+    have wait := startedSavedFailureWait (f := { f with point := pt 14 })
+      (facts _ joinRun.1) (realized _ joinRun.1) readerNames caller rows joinRun
       (follows toNext joinRun) nextStep rfl (by rwa [base]) pos rfl kind starts noMove held' suffix
     have joinStraight := redirect joinRun (follows toNext joinRun)
     rw [Strand.reached_nil joinStraight] at wait
