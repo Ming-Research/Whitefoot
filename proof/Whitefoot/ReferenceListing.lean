@@ -121,6 +121,71 @@ theorem RefersAsListed.launchInput (listed : RefersAsListed c env m L)
         obtain ⟨name, used, rfl⟩ := List.mem_map.mp mem
         exact (absent (List.mem_filter.mp used).1).elim
 
+theorem Followed.listedWithoutOutputs (past : Followed c env m L) (live : m.ended = none)
+    (quiet : c.code.NoOutputs)
+    (sites : ∀ site ∈ c.code.sites, site.KeepsReferences c.code.base.params c.code.base.source)
+    (texts : OwedRows.TargetEntries c.code.base.params c.code.base.source) :
+    RefersAsListed c env m L :=
+  .of_all ((referencesListed quiet sites texts past).2 live)
+
+namespace RefersAsListed
+
+variable {f : Frame SourcePt} {t : Strand SourcePt} {fs : List (Frame SourcePt)}
+  {store : Store} {evs : List RowEvent} {ctl : Control SourcePt}
+
+/-- An executing row can have unused copies but never a pending input. -/
+theorem running (listed : RefersAsListed c env m L) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (calls : ∀ b, f.point.caller ≠ some (.call b))
+    (ends : ∀ v, f.point.caller = some (.member v) → f.point.phase ≠ memberReturnPhase)
+    (flow : flowOf c.code.base.params c.code.base.source f.point = some w) (closed : w.closed = true)
+    (name : String) :
+    (L.now w.reads f.act name).target ∈ w.at_ (w.nodeAt f.point) name ∨
+      UnusedAt c env m L f.act f.point w name := by
+  have facing : f ∈ t.facing := by
+    unfold Strand.facing
+    rw [run.mode, run.frames]
+    exact List.mem_cons_self
+  have frame : rowFrame? m (.strand t.id) = some f := by
+    simp [rowFrame?, run.lookup, run.empty, run.mode, run.frames]
+  have names := (listed t (List.mem_of_find?_eq_some run.lookup) f facing).2
+  rcases names calls ends w flow closed name with known | ⟨_, _, _, _, pending, eq⟩ | unused
+  · exact .inl known
+  · exact (pending.facts.2.1.not_running past.reached frame eq.symm).elim
+  · exact .inr unused
+
+/-- A direct formation may replace an unlisted input. Through a reference,
+use the actual source name's record. No sibling copy supplies that input. -/
+theorem inputs (listed : RefersAsListed c env m L) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (calls : ∀ b, f.point.caller ≠ some (.call b))
+    (ends : ∀ v, f.point.caller = some (.member v) → f.point.phase ≠ memberReturnPhase)
+    (flow : flowOf c.code.base.params c.code.base.source f.point = some w) (closed : w.closed = true)
+    (present : (w.at_ (w.nodeAt f.point) r).isEmpty = false)
+    (keep : (∀ value, (w.reads.stepAt w.names (w.nodeAt f.point)).forms ≠ some (r, value)) →
+      ¬UnusedAt c env m L f.act f.point w r) :
+    (w.reads.stepAt w.names (w.nodeAt f.point)).Inputs (w.at_ (w.nodeAt f.point))
+      (fun x => (L.now w.reads f.act x).target) r := by
+  have names := listed.running past run calls ends flow closed
+  refine ⟨present, fun unchanged => (names r).resolve_right (keep unchanged), ?_⟩
+  intro _ _ x through
+  exact (names x).resolve_right fun unused => unused.excludes.2.1 through
+
+theorem goes {next : FlowNode} (closes : w.Closes)
+    (needed : (w.reads.stepAt w.names (w.nodeAt f.point)).Inputs (w.at_ (w.nodeAt f.point))
+      (fun x => (L.now w.reads f.act x).target) r)
+    (edge : next ∈ w.reads.flowEdges (w.nodeAt f.point)) :
+    ((L.ordinary w f m.store).now w.reads f.act r).target ∈ w.at_ next r := by
+  change ((if f.act = f.act then some (w.binds (w.nodeAt f.point) m.store f (L.now w.reads f.act) r)
+    else L.refs f.act r).getD _).target ∈ _
+  rw [ite_eq_left rfl, Option.getD_some, RefFlow.binds_target]
+  exact closes.step_of_inputs needed edge
+
+end RefersAsListed
+
+#print axioms RefersAsListed.inputs
+#print axioms RefersAsListed.goes
+#print axioms Followed.listedWithoutOutputs
 #print axioms InheritedReference.record
 #print axioms UnusedAt.excludes
 #print axioms RefersAsListed.launchInput
