@@ -300,6 +300,93 @@ def boundRefs (f : SourceFn) (region : SPos) (outside : List String) : List Stri
     return b.name
   names.eraseDups.filter fun n => outside.contains n && isReference f ((fnPositions f).length + 1) n
 
+namespace MemberCtx
+
+variable (c : MemberCtx)
+
+/-- Each formation is checked at its expression, including a delivery
+through an alias that is out of scope at the initializer. -/
+def formations (r : String) : List (SPos × Option SitePlace) :=
+  (c.member.positions c.f).flatMap fun p =>
+    match c.formsAt p with
+    | some (x, t) =>
+      if x != r then [] else
+        match t with
+        | none => [(p, none)]
+        | some t => (c.placesAt p t).map fun q => (p, q.map (c.name p))
+    | none => []
+
+/-- A write at or below the selected place keeps the reference [REF-2].
+Consumption does not. A cover's known prefix alone cannot prove containment. -/
+def keepsTarget (apart : SitePlace → SitePlace → Bool) (t : SitePlace) (a : FootAccess SitePlace) : Bool :=
+  !a.use.writes || a.place.any fun w =>
+    (match w.place with
+      | ⟨.binding r, []⟩ => w.current.isNone && (c.tys.lookup r matches some (.ref _))
+      | _ => false) ||
+    (a.content && t.current.isNone && t.place.root == w.place.root &&
+      t.place.steps.isPrefixOf w.place.steps && t.offsets.isPrefixOf w.offsets) ||
+    apart t w
+
+/-- A conditional assignment also hands back the incoming copy on a
+skipped path. Rebinding an already invalid copy would renew its validity.
+Check the possible sources of this name against the function's writes,
+without relying on any particular order of the branches. -/
+def alwaysValid (r : String) : Bool :=
+  let f := c.f
+  let body := { MemberCtx.of c.prm c.src f [] (.statement [] []) with inner := [] }
+  let ps := fnPositions f
+  let declared := ps.find? fun p => (declaredBy f p).contains r
+  let scope := (declared.map (scopeAt f)).getD (f.params.map fun x => (x, x))
+  let writes := ((ps.filter fun p => !(body.stmt? p).any (·.prod == "return_stmt")).flatMap
+    body.statementAccesses).filter fun a => a.use.writes && !a.defines
+  let targets := (body.formations r).map (·.2)
+  let all := if f.refParams.contains r then some { place := ⟨.refParam r, []⟩ } :: targets else targets
+  !all.isEmpty && all.all fun q => q.any fun t =>
+    (match t.place.root with
+      | .binding x => scope.any (·.2 == x)
+      | _ => true) &&
+    writes.all (body.keepsTarget (separatedBy [] fun _ => false) t)
+
+/-- The output list the member's return row will use. -/
+def outputs : List String :=
+  boundRefs c.f c.member.region (scopeOfPoint c.f c.member.region 0)
+
+/-- Every outlasting formation has a recipient. In particular a bare
+assignment of unknown type cannot silently become a write of owned data. -/
+def outputsKnown : Bool :=
+  (c.member.positions c.f).all fun p =>
+    let known := fun r => c.inner.contains r || (c.tys.lookup r matches some (.owned _)) ||
+      ((c.tys.lookup r matches some (.ref _)) && c.outputs.contains r)
+    (declaredBy c.f p).all known &&
+      (c.formsAt p).all (fun b => known b.1) &&
+      match c.stmt? p with
+      | some (.node "set_stmt" (_ :: .node "place" [.node "pbase" [.leaf x]] :: _)) =>
+        ((scopeAt c.f p).lookup x.text).any known
+      | _ => true
+
+end MemberCtx
+
+/-- Check all writers, including nested statements. A sibling may have an
+unused copy, but no use of the name, even as an operand of a nested launch.
+Each possible result must survive both the member and the other members'
+writes. This condition is additional to the ordinary pair judgment. -/
+def SourceSite.keepsHandBacks (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn) : Bool :=
+  let cs := s.solo.map fun m => MemberCtx.of prm src f s.outer m [] s.inner
+  let apart := fun p q => siteSeparate (memberReads prm src) none p q == .proved
+  cs.all fun c =>
+    c.outputsKnown && c.outputs.all fun r =>
+      let forms := c.formations r
+      let declared := (declaredBy f c.member.region).contains r
+      !forms.isEmpty &&
+        (declared || (forms.all fun e => e.1 == c.member.region) || c.alwaysValid r) &&
+        (cs.all fun d => d.member == c.member ||
+          (!d.outputs.contains r && !(namedBases f d.nodes).contains r)) &&
+        forms.all fun e => e.2.any fun t =>
+          (match t.place.root with
+            | .binding x => !c.inner.contains x && (scopeAt f s.first).any (·.2 == x)
+            | _ => true) &&
+          cs.all fun d => d.accesses.all (c.keepsTarget apart t)
+
 /-- Read the variables `names`, each in the activation `home` gives, before
 the row that takes their values. A variable in scope holds the reference it was
 bound to whether or not what that refers to still holds a value, so this asks

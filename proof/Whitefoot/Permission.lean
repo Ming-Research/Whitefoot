@@ -159,6 +159,9 @@ structure FootAccess (Q : Type) where
   place : Option Q
   own : Bool := false
   defines : Bool := false
+  /-- A write that puts a value in place, as opposed to a consumption.
+  Only the former can preserve a reference to the written place [REF-2]. -/
+  content : Bool := false
 
 -- spec PAR-1 6fac68b2e90805a0
 -- spec PAR-1 dc35131b6545d3cd

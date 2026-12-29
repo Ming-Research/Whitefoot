@@ -327,6 +327,30 @@ def localDelivery : Source :=
   usedRefs f [[3], [4]] == [] && usedRefs f [[5], [6]] == [r] &&
     boundRefs f [3] [r, binderName "t" [3, 0, 1], binderName "n" [3, 0, 0]] == [r]
 
+/-- Isolate the reference transfer condition from ordinary pair permission. -/
+def transfers (src : Source) (i : Nat) : Bool :=
+  let s : SourceSite := { fn := "main", first := [i], count := 2 }
+  (src.fn? "main").any (s.keepsHandBacks params src)
+
+#guard transfers localDelivery 3
+#guard transfers (mainOf (words ++ ["  let r = &x;", "  set y = 1_u64;"])) 2
+#guard transfers (mainOf (words ++ ["  let r = &x;", "  if x == 0_u64 {", "    set r = &y;", "  }",
+  "  let k = 4_u64;"])) 3
+#guard !transfers (mainOf (words ++ ["  let r = &x;", "  set r = &y;", "  set r = &x;"])) 3
+#guard !transfers (mainOf (words ++ ["  let r = &x;", "  set r = &y;", "  let q = r;"])) 3
+#guard !transfers (mainOf (words ++ ["  let r = &x;", "  if x == 0_u64 {", "    let t = 3_u64;",
+  "    set r = &t;", "  }", "  let k = 4_u64;"])) 3
+
+/-- A write to either possible ancestor ends one alternative of the alias.
+A write to an element preserves both. -/
+def aliasBeside (write : String) : Source :=
+  mainOf [array "a" 3, array "b" 3, "  let x = 0_u64;", "  let r = &a[0_u64];",
+    "  if x == 0_u64 {", "    set r = &b[0_u64];", "  }", "  let q = r;", write]
+
+#guard transfers (aliasBeside "  set b[0_u64] = 2_u64;") 5
+#guard !transfers (aliasBeside "  set a = array_filled::<u64, 3>(value: 1_u64);") 5
+#guard !transfers (aliasBeside "  set b = array_filled::<u64, 3>(value: 1_u64);") 5
+
 def expected : List (String × Source × List Listed) := [
   ("the call never writes d", pickedCall "d", [([0], 3, .run), ([5], 1, .loop)]),
   ("the call can write a[0] without rebinding", pickedCall "a", [([0], 3, .run)]),
