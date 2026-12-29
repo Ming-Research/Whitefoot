@@ -1,3 +1,5 @@
+import Whitefoot.CallProof.HostHistory
+import Whitefoot.ConcurrencyProof.AtomicInside
 import Whitefoot.DescribeProof.ListCallTypes
 import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.DescribeProof.Entries
@@ -18,7 +20,7 @@ The destination write follows both, including for a waiting host.
 
 namespace Kernel.DescribeProof.ListCalls
 
-open FormsProof.ListStage ReadyArrivalsProof FormsProof
+open FormsProof.ListStage ReadyArrivalsProof FormsProof Others
 
 /-- The row's own trace supplies the state used to find its continuation.
 Only the expression rules are needed for the arguments at that continuation. -/
@@ -341,7 +343,8 @@ theorem not_ended {R : Reader} {src : SourceProgram} {env : Env} {start : EntryS
   split at raw
   · cases raw
   · cases raw
-    exact Option.some_ne_none status live
+    simp only [commit, Machine.setCounts, HostHistory.emit_ended] at live
+    cases live
 
 /-- The two forms of delivery share the source type. Only an operation
 needs the symbolic continuation to find the value produced in this row. -/
@@ -382,9 +385,9 @@ theorem delivered {R : Reader} {src : SourceProgram} {env : Env} {start : EntryS
   · have hostShape := shape.trans host
     rw [hostShape] at ran
     have hosted : ∃ fn args waits dest writes next, c = .host fn args waits dest writes next := by
-      by_contra no
+      apply Classical.byContradiction
+      intro no
       have over := not_ended h free so.execution ready arrives row
-      apply False.elim
       refine own_execRow_finishes (Q := fun x => c ≠ x) strand.reach ?_ ran rfl
       apply RowFinishes.of_withAtoms
       intro hs
@@ -415,5 +418,89 @@ theorem delivered {R : Reader} {src : SourceProgram} {env : Env} {start : EntryS
     · intro t ht
       rw [result, same]
       exact Option.some.inj (ht.symm.trans typed)
+
+/-- Releases and steps of other strands do not advance this frame beyond
+the destination of its scope exit before the next ready arrival. -/
+private theorem exit_point {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {next : SourcePt} {rel : List (Place × (Owned → List ObjId))}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.scopeExit [] rel next)) :
+    f.point = next := by
+  obtain ⟨_, sub, step, _, _⟩ := left_by h free ex ready arrives row
+  have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
+      (w.realized src env start received).Reached n ∧ (w.realized src env start received).AgreedRun n :=
+    fun _ reach => owned_reached h free reach
+  have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
+  have own := (Others.read_ready h free reach row.ready).symm.trans row.own
+  obtain ⟨_, _, found, mode, frames, _⟩ :=
+    exit_step (ExitHistory.recording (good made reach).1) row.ready row.running row.row step
+  obtain ⟨_, last, _, top, _⟩ :=
+    runs_since (R := w.realized src env start received) (act := f.readAct) good found mode frames own prior m ex sub ready.1
+      fun n rest suffix size frame act there => row.last n rest suffix (by simp only [List.length_cons] at size; omega)
+        frame ((Others.read_ready h free (newest_reached
+          (execution_suffix _ n rest ex (suffix.trans (List.suffix_cons _ _)))) there).trans act) there
+  obtain ⟨_, _, now, _, _, _, _, stack⟩ := ready
+  cases last.symm.trans now
+  exact congrArg Frame.point (List.cons.inj (stack.symm.trans top)).1
+
+/-- A call that enters no body fills its own list slot and preserves all
+earlier ones. This uses the expression rules at the machine that made
+the call, independently of the rules for returns. -/
+theorem _root_.Kernel.listCallsFill : ListCallsFill := by
+  intro covered formed roots ways select typed led keys writes expressions others
+    R w permits src env start received h free m prior so s f ready arrives made earlier g strand store events c
+    row noBody fn s0 es i second e named stands stage item called next
+  have prefixSo := soFar_before so row.before
+  have reach := newest_reached prefixSo.execution
+  have caller := Others.ready_plain h free reach row.ready
+  obtain ⟨strand0, fn0, stmt0, _, _, here⟩ := here_of h covered free prefixSo (so.before _ row.before) row.ready
+    (SiteCode.has_of_ran h.contexts.sites caller row.row)
+  have strand0Eq := Option.some.inj (here.at_.symm.trans row.running)
+  subst strand0
+  have fn0Eq := Option.some.inj (here.fn_.symm.trans named)
+  subst fn0
+  have stmt0Eq := Option.some.inj (here.stands.symm.trans stands)
+  subst stmt0
+  obtain ⟨_, _, step, _, _⟩ := left_by h free so.execution ready arrives row
+  have source := here.row row.row (fun q eq => here.ordinary h free reach step (eq ▸ row.row))
+  have phase : g.point.phase ≠ 2 := by
+    intro two
+    simp [listStage?, two] at stage
+  have shape := source.resolve_right (fun h => phase h.1)
+  obtain ⟨pi, pos, scope, stmt⟩ : ∃ pi, posInfo fn g.point.pos = some pi ∧
+      pi.scope = scopeAt fn g.point.pos ∧ pi.stmt = s0.stmt := by
+    unfold posInfo
+    rw [stands, Option.map_some]
+    exact ⟨_, rfl, rfl, rfl⟩
+  have plain := SourceNames.posInfo_plain (h.contexts.names.source _ here.mem) pos
+  rw [← stmt] at stage
+  unfold sourceRowOf sourceRowWith at shape
+  simp only [caller, named, pos, stage] at shape
+  have actual : Code.rowAt (R.code src) g.point g.act =
+      listRow (fun q _ => q) (R.params src) (R.source src) g.point g.readAct pi es i second := by
+    rw [here.own]
+    exact shape
+  cases listed : listedExpr pi.scope es i second with
+  | none =>
+    obtain ⟨move, hold⟩ := holding (prm := R.params src) (src := R.source src) (pt := g.point) item listed g.readAct
+    have ran := row.row
+    rw [actual, hold] at ran
+    obtain ⟨rel, rfl⟩ := own_execRow_finishes
+      (Q := fun x => ∃ rel, x = .scopeExit [] rel { g.point with phase := 20 + 2 * i + 1 }) strand.reach
+      (AtomicInside.of_holdRow (fun rest => ⟨rest, rfl⟩)) ran
+    have impossible := congrArg SourcePt.phase ((exit_point h free so.execution ready arrives row).symm.trans next)
+    change 20 + 2 * i + 1 = afterListed es.length i at impossible
+    unfold afterListed at impossible
+    split at impossible <;> omega
+  | some value =>
+    obtain ⟨dc, decl⟩ := Option.isSome_iff_exists.mp called
+    obtain ⟨earlierSlots, v, stored, fit⟩ := delivered h free covered formed
+      (expressions covered formed roots ways select typed led keys writes others)
+      so ready arrives row noBody here pos plain scope stmt stage item decl listed actual
+    exact ⟨earlierSlots, .owned v, stored, fit⟩
 
 end Kernel.DescribeProof.ListCalls
