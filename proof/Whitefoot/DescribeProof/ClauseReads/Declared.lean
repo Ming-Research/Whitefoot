@@ -24,7 +24,8 @@ variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src 
 
 /-- What a call is given is a declared function's. -/
 def DeclaredInfo (sp : SourceStateParams σ) (info : CallInfo σ) : Prop :=
-  ∃ d, sp.declared info.callee = some d ∧ info.contract = d.contract ∧ info.ctx = d.ctx
+  ∃ d, sp.declared info.callee = some d ∧ info.contract = d.contract ∧ info.ctx = d.ctx ∧
+    info.resultTy = d.resultTy
 
 /-- Each call the edges make is given a declared function's contract. -/
 def Declares (sp : SourceStateParams σ) (es : List (SymEdge σ)) : Prop :=
@@ -42,7 +43,7 @@ private theorem given_declared {value : String → Tree → Option (List (Act σ
   unfold callInfoBy at h
   obtain ⟨parts, _, eq⟩ := Option.map_eq_some_iff.1 h
   cases eq
-  exact ⟨dc.decl, declared, rfl, rfl⟩
+  exact ⟨dc.decl, declared, rfl, rfl, rfl⟩
 
 private theorem update_declared {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree}
     {nm : String → String} {result site ver : String} {acts : List (Act σ)} {info : CallInfo σ} {put : Act σ}
@@ -293,8 +294,8 @@ theorem symEdges_declared (prm : RowParams) (sp : SourceStateParams σ) (src : S
 
 variable {R : Reader} {src : SourceProgram}
 
-/-- What a continuation of a source's code is given is the contract and the
-context its callee is declared with. -/
+/-- What a continuation of a source's code is given is the contract,
+context and result type its callee is declared with. -/
 theorem continuation_declared (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .continuation p before info after) :
