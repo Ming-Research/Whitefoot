@@ -1,3 +1,5 @@
+import Whitefoot.CallProof.MemberTrace
+import Whitefoot.Determinism
 import Fixtures.MemberOrigins
 import Whitefoot.ConcurrencyProof.ReleasePrefix
 
@@ -24,5 +26,25 @@ example {C P : Type} [Code C P] {c : C} {env : Env} {u v : Machine P} {i : Nat}
     before.trace.toList.zipIdx.any fun (e, i) =>
       e.kind == .access ⟨.consume, v ([], 0) "h", false, false⟩ &&
       !before.objectReleaseAt i && !after.objectReleaseAt i
+
+end Probe.AccessComparison
+
+namespace Probe.AccessComparison
+
+open Kernel Kernel.CallProof
+
+/-- Two numbered runs need not number the writing turn alike. The
+event index, even inside a longer block, identifies its input root. -/
+example {C P : Type} [Code C P] {c : C} {env : Env}
+    (values : StartArgsAreValues c) (guards : GuardsNameNoWord c)
+    (rows : RowsNameTheirPlaces c env.unordered)
+    {xs ys : Nat → Machine P} {p q t u i : Nat} {e : Event} {a : Access}
+    (x : RunTo c env xs p) (y : RunTo c env ys q) (same : xs p = ys q)
+    {m : Machine P} {s : StepSource} (reach : Reaches c env (Machine.start c) m)
+    (free : ¬ Race m.trace) (last : stepAt c env m s = some (xs p))
+    (tx : t < p) (uy : u < q) (ex : AtTurn xs t i e) (ey : AtTurn ys u i e)
+    (kind : e.kind = .access a) :
+    (xs t).store.root? a.place.root = (ys u).store.root? a.place.root := by
+  exact (compareAccessTurns values guards rows x y same reach free last tx uy ex ey kind).root
 
 end Probe.AccessComparison

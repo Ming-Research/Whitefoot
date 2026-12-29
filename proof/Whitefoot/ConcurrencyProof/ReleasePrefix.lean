@@ -16,7 +16,7 @@ private theorem flag_before {src : StepSource} (reach : Reaches c env (Machine.s
   obtain ⟨_, tr⟩ := (FrameStep.stepAt_rel (FrameStep.inv_reaches reach (FrameStep.inv_start c)) step).trace
   rw [← Array.getElem?_toList, ← tr, List.getElem?_append_left (by simpa using lt),
     Array.getElem?_toList] at ev
-  rw [← tr, List.take_append_of_le_length (by simpa using lt.le)] at prior
+  rw [← tr, List.take_append_of_le_length (by simpa using Nat.le_of_lt lt)] at prior
   refine objectReleaseAt_of ev ?_ prior
   obtain ⟨j, seen⟩ := List.mem_iff_getElem?.mp
     (List.mem_of_mem_take (List.mem_reverse.mp (List.mem_of_find?_eq_some prior)))
@@ -50,7 +50,7 @@ theorem releaseAt_reaches (reach : Reaches c env (Machine.start c) u)
     have fi := FrameStep.inv_reaches reach (FrameStep.inv_start c)
     have le := (FrameStep.stepAt_rel fi step).trace.length_le
     simp only [Array.length_toList] at le
-    rw [← ih (reach.tail step) (lt.trans_le le)]
+    rw [← ih (reach.tail step) (Nat.lt_of_lt_of_le lt le)]
     exact Bool.eq_iff_iff.mpr ⟨flag_step (OtherStep.Inv.path reach (OtherStep.Inv.start c)) fi step,
       flag_before reach step lt⟩
 
