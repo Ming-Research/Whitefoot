@@ -139,7 +139,7 @@ theorem entered_types {g : Frame P} (point : g.point = entry) (here : g.act = ac
 
 /-- Each argument the transfer passes to a parameter a row entry names is
 formed before the call as after the row. -/
-private theorem formed_before (ctl : d.ctl = .tail entry bindings rel) {pre post : List (Ev Ty)}
+theorem formed_before (ctl : d.ctl = .tail entry bindings rel) {pre post : List (Ev Ty)}
     {eargs : List (Arg Ty)} {ws : List (RPlace Ty)} {dest : List String}
     (events : d.node.evs = pre ++ .call d.fn eargs ws dest true :: post) (exits : ∀ y ∈ post, y.isScopeExit = true)
     (bind : EntryBindings d.b d.store act bindings)

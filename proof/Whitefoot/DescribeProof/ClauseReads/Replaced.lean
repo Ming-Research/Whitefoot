@@ -1,3 +1,4 @@
+import Whitefoot.ViewsProof.ReadApart
 import Whitefoot.DescribeProof.ClauseReads.Begins
 import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.OwnProofs.StartBegun
@@ -36,9 +37,9 @@ theorem replacing_at {m : Machine P} {s : StrandId} {st : Strand P} {g : Frame P
     (replacing R m s st g below fn b pos).At m := by
   have found := run.2.2.1
   have mem := List.mem_of_find?_eq_some found
-  refine ⟨body, ⟨within_writes, ⟨st, found, [], g, below, stack, rfl, fun _ h => by cases h,
+  refine ⟨body, ⟨within_writes, ⟨st, found, [], g, below, stack, rfl, fun _ h => (by cases h),
     ?_, rfl, 0, point⟩, ?_⟩, rfl, Ongoing.drops_empty found run.2.2.2.1,
-    st, [], g, found, stack, rfl, fun _ h => by cases h, fun _ => rfl, ?_⟩
+    st, [], g, found, stack, rfl, fun _ h => (by cases h), fun _ => rfl, ?_⟩
   · intro f hf eq
     have order := StackOrder.activationOrder reach mem
     rw [stack] at order
@@ -55,7 +56,165 @@ theorem replacing_at {m : Machine P} {s : StrandId} {st : Strand P} {g : Frame P
     rw [run.2.2.2.2.1] at mode
     cases mode
 
+/-- The call can be followed by scope exits. Compare the reads at its own
+boundary, then transport the selections across those exits. -/
+theorem tail_apart {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
+    {entry : P} {bindings : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+    (ctl : d.ctl = .tail entry bindings rel)
+    {j : Nat} {x : String} {t : Ty} {v : Held} {ts : List Place}
+    (param : d.b.params[j]? = some (x, t, .ref))
+    (passed : (entryName x, v) ∈ bindings) (ht : v.targets = some ts)
+    (compare : ∀ pre post ws dest args, d.node.evs = pre ++ .call d.fn args ws dest true :: post →
+      (∀ i a, args[i]? = some (.ref a) → ∃ r, r ∈ resolve (d.captures pre).input a) →
+      ReadApart d.context (d.captures pre).input d.b args 0 j) :
+    ∀ f ∈ d.b.row, f.cat = .writes → ∀ u, (entryName f.path.param, u) ∈ bindings →
+      ∀ c ∈ heldRowPlaces f.path (some u),
+        (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧ ∀ q ∈ v.support.places, c.covers q = false := by
+  obtain ⟨pre, post, ws, dest, eargs, events, exits, _, call, _⟩ := d.checkedTail ctl
+  let act := (d.f.origin, (d.m.counts d.f.origin).acts)
+  have outside := StackOrder.arguments d.toRowWhole
+  rw [ctl] at outside
+  have fresh : ∀ y u, (Root.binding act y, u) ∉ d.store.roots := by
+    intro y u old
+    have none : d.store.root? (.binding act y) = none :=
+      StatementBindings.fresh_root d.reached d.ran (fun inside =>
+        Nat.lt_irrefl _ ((PlaceFrame.reached d.reached.2.2.1).2.2.number _ inside)) y
+    unfold Store.root? at none
+    have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) _ old
+    simp at no
+  have bind := TailSteps.entry_bindings (d := d) ctl fresh
+  have whole := d.tailRanges ctl
+  obtain ⟨G, sh⟩ := d.shared
+  have hp : pre <+: d.node.evs := ⟨_, events.symm⟩
+  obtain ⟨before, prior, cut⟩ := d.toRowRun.boundary_exists pre hp
+  obtain ⟨facts, roots⟩ := d.comparisonAt cut
+  have good := RowEdit.prefix_good (d := d.toRowRun) hp
+  have shared := d.sharedAt sh.1 cut
+  have located : ∀ i a, eargs[i]? = some (.ref a) → ∃ r, r ∈ resolve (d.captures pre).input a := by
+    intro i a actual
+    obtain ⟨x, t, param⟩ : ∃ x t, d.b.params[i + 0]? = some (x, t, .ref) := by
+      have typed := call.typed
+      simp only [argsTyped, Bool.and_eq_true, beq_iff_eq] at typed
+      have here := List.all_eq_true.mp typed.2 i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp actual).1)
+      rw [actual] at here
+      cases p : d.b.params[i + 0]? with
+      | none =>
+        rw [p] at here
+        cases here
+      | some z =>
+        obtain ⟨x, t, mode⟩ := z
+        cases mode with
+        | own =>
+          rw [p] at here
+          cases here
+        | ref => exact ⟨x, t, rfl⟩
+    obtain ⟨v, hm, k, a', eq, actual', typed, arg, _⟩ := call.atParam bind param
+    obtain rfl : i = k := by omega
+    obtain rfl : a = a' := Arg.ref.inj (Option.some.inj (actual.symm.trans actual'))
+    obtain ⟨nd, valid⟩ := (call.origin actual typed arg).ready good
+    obtain ⟨z, hz, _⟩ := arg.walk.concrete
+    have final := arg.formed.trans hz
+    have away := d.tailAway ctl hm hz
+    have formed := ((call.origin actual typed arg).outer final away).formedAt (d.tailAgree events exits cut) final away
+    obtain ⟨r, hr, right⟩ := RowComparison.operand (c := d.context) good shared nd valid formed
+    exact ⟨r, hr⟩
+  have read := compare pre post ws dest eargs events located
+  obtain ⟨v', hm, i, a, eq, actual, typed, arg, _⟩ := call.atParam bind param
+  obtain rfl : j = i := by omega
+  obtain ⟨w, one, two, _⟩ := entry_pair bind.names bind.copies (List.mem_of_getElem? param)
+  obtain rfl : v = w := Option.some.inj ((bind.lookup passed).symm.trans (bind.lookup two))
+  obtain rfl : v = v' := Option.some.inj ((bind.lookup one).symm.trans (bind.lookup hm))
+  obtain ⟨nd, valid⟩ := (call.origin actual typed arg).ready good
+  obtain ⟨z, hz, _⟩ := arg.walk.concrete
+  have final := arg.formed.trans hz
+  have away := d.tailAway ctl hm hz
+  have formed := ((call.origin actual typed arg).outer final away).formedAt (d.tailAgree events exits cut) final away
+  obtain ⟨r, hr, right⟩ := RowComparison.operand (c := d.context) good shared nd valid formed
+  have dr := RowComparison.argumentSuffix (c := d.context) good nd hr
+  have sel : ts = z.places ∧ v.base = z.base? := by
+    clear right hr formed
+    cases v with
+    | owned => cases ht
+    | ref => cases hz; cases ht; exact ⟨rfl, rfl⟩
+    | range => cases hz; cases ht; exact ⟨rfl, rfl⟩
+  have keys := TailSteps.keys_apart (d := d) ctl bind outside
+  intro f inRow cat w₀ copied c hc
+  obtain ⟨k, a', w, row, copy, _⟩ :=
+    call.rowActual (e := f) bind (rowParameter (reached_rows d.reached) (List.mem_of_getElem? d.body) inRow)
+  obtain rfl : w₀ = w := Option.some.inj ((bind.lookup copied).symm.trans copy)
+  have written := row.substituted inRow
+  rw [cat] at written
+  obtain ⟨t₂, param₂, typed₂⟩ := row.param
+  suffices both : (∀ q ∈ ts, machineRel.properPrefix c q = false) ∧
+      ∀ b, v.base = some b → c.covers b = false by
+    refine ⟨both.1, fun q hq => ?_⟩
+    rcases List.mem_append.mp hq with base | key
+    · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp base
+      exact both.2 b (Option.mem_toList.mp hb)
+    · exact (keys q ⟨(x, t, .ref), List.mem_of_getElem? param, v, bind.lookup passed, key⟩).2 f inRow cat c
+        (by rw [copy]; exact hc)
+  by_cases eq : k = j
+  · subst eq
+    have name := (Prod.mk.inj (Option.some.inj (param₂.symm.trans param))).1
+    rw [name] at copy
+    have same : w₀ = v := Option.some.inj (copy.symm.trans (bind.lookup passed))
+    rw [same] at hc
+    exact below_passed (fun r => whole _ passed r) ht hc
+  · obtain ⟨l, hl, y, hy, left⟩ := row.operand call good shared
+      (TailSteps.formed_before (d := d) ctl events exits bind call cut f k a' w₀ row) hc
+    obtain ⟨nd', _⟩ := (call.origin row.actual typed₂ row.selection).ready good
+    have dl := RowComparison.extendSuffix (RowComparison.argumentSuffix (c := d.context) good nd' hl) f.path.steps
+    obtain ⟨extra, judged⟩ := read.judged k _ a written eq actual (l.extend (f.path.steps.map RowStep.toStepR))
+      (by rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hl) r hr
+    have proper := RowComparison.cutNoProper (c := d.context) facts roots (fun p q answer => d.grounded p q answer)
+      (StatesApart.at_boundary d.toRowContext cut) read.order left right dl dr judged
+    exact ⟨fun q hq => proper.1 c hy q (sel.1 ▸ hq), fun b hb => proper.2 c hy b (sel.2.symm.trans hb)⟩
+
 end Kernel.CallWrites
+
+namespace Kernel.ViewsProof
+
+/-- Recover the callee from the marked event itself. Its argument and row
+checks are independent of the mark, but the source node must be a tail. -/
+theorem tail_read_apart {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T}
+    {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
+    (va : ViewsAgree tc pr bodies prog states vm) (limit : coarseCallsOk prog states = true)
+    {fn j : Nat} {b : Body T} {node : Node T} (hb : bodies[fn]? = some b) (hn : b.nodes[j]? = some node)
+    {st : AState T} {args : List (Arg T)} {ws : List (RPlace T)} {dest : List String}
+    (he : Ev.call fn args ws dest true ∈ node.evs)
+    (arg : argumentsAt tc bodies prog states vm fn (ctxAt tc (pr fn) b j) st (.call fn args ws dest true) = true)
+    {callee : Boundary T K} (calls : boundaryOf prog (vm.name fn) = some callee)
+    (appends : ∀ f v n o, viewAt prog states vm fn j = some (f, v, n, o) →
+      ∀ (a : CodePath) (ss : List RStep) l, ss.any RStep.isBelow = false →
+        o.resolve { a with steps := a.steps ++ ss } = some l →
+        ∃ l' ts, o.resolve a = some l' ∧ l = l'.extend ts ∧ ts.length = ss.length)
+    (written : callee.NamesNoSummary)
+    (located : ∀ i p, args[i]? = some (.ref p) → ∃ r, r ∈ resolve st p)
+    {rd : ContractRead} (hrd : rd ∈ callee.contractReads)
+    {i : Nat} (idx : callee.params.findIdx? (·.name == rd.read.param) = some i) :
+    CallWrites.ReadApart (ctxAt tc (pr fn) b j) st b args 0 i := by
+  obtain ⟨f, v, n, o, site, boundary, ca⟩ := call_at arg (g := fn) (args := args) (off := 0) rfl
+  have view : viewAt prog states vm fn j = some (f, v, n, o) := ca.view
+  have same := same_node (clauses va.program).nodes hb hn he view
+  have named : site.callee = vm.name fn := by
+    have makes := ca.makes
+    cases at' : v.node n with
+    | tail s facts =>
+      rw [at'] at same makes
+      obtain rfl : s = site := Option.some.inj makes
+      unfold sameNode at same
+      dsimp only at same
+      exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp same).1).1).2
+    | call s dests => rw [at'] at same; cases same
+    | _ => rw [at'] at makes; cases makes
+  have checked : argumentsAt tc bodies prog states vm fn (ctxAt tc (pr fn) b j) st
+      (.call fn args ws dest false) = true := arg
+  exact readApart_of_views (callee := callee) (e := .call fn args ws dest false) (fa := fn) (ws := ws) (j₀ := i)
+    va limit hb hn checked rfl hb view ca.makes (by rw [named]; exact calls)
+    (appends f v n o view) written located hrd idx
+
+end Kernel.ViewsProof
 
 namespace Kernel.ClauseReads
 
