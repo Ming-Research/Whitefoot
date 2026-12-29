@@ -41,6 +41,18 @@ theorem layersAt {J : Judges Q} {views : SourcePt → SiteView Q}
   · intro child eq look
     exact (B.within ip).inherits run ij lt child look (eq.symm ▸ below)
 
+/-- The resource and name projections need only the arguments available
+inside fromPast.transfer. Choose the cut with an empty suffix here. -/
+theorem transferBatch (names : ReaderNames code.code.base.params code.code.base.source)
+    (reach : Reaches code env (Machine.start code) u) (prior : Prior u)
+    (step : stepBy code env u s = some b) (fresh : (y,k) ∉ u.members) (e : Entry b y k) :
+    StoredHandlesLive b ∧ HandlesCountedIn b ∧ CopyNamesApart code b y := by
+  obtain ⟨ms, p, j, run, _, lt, rfl, rfl⟩ :=
+    path_through (src := .strand s) reach step (.refl b)
+  obtain ⟨_, _, _, _, _, L, _⟩ := atCut run lt step fresh e.listed e.chosen
+  have h := sourceBatch L names prior
+  exact ⟨h.batch.resources.live, h.batch.resources.counted, h.names y⟩
+
 structure Edge (code : Started SiteCode) (env : Env) (J : Judges Q) (views : SourcePt → SiteView Q)
     (m u b : Machine SourcePt) (s y : StrandId) (k : MemberKey) : Prop where
   reached : Reaches code env (Machine.start code) u
@@ -105,6 +117,11 @@ theorem sourceBirth (w : Witness R) (accepted : R.Accepts src)
   exact ⟨sourceJudged accepted, ⟨u, s, edge⟩, entryResources e res.live, res.live, res.counted, h.names y,
     fun i ev a found below kind _ => (no i ev a found below kind).elim⟩
 
+#print axioms Launch.takenCommit
+#print axioms LaunchAccesses.noAccessAtLaunch
+#print axioms batchStore
+#print axioms batchHands
+#print axioms transferBatch
 #print axioms atCut
 #print axioms birthHistory
 #print axioms batchOfRow

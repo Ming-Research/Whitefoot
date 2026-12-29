@@ -90,11 +90,12 @@ theorem storedTwice :
     cases h with
     | owned v => exact owned_plain v
     | _ => cases no
-  have h := MemberEntry.batchOfRow (b := outgoing) (st := { id := [], frames := [
-      { point := (0, 2), act := ([], 0), origin := [] }], steps := 2 })
-    (g := { point := (0, 2), act := ([], 0), origin := [] }) (fs := []) (es := entries)
+  let frame : Frame Pt := { point := (0, 2), act := ([], 0), origin := [] }
+  let parent : Strand Pt := { id := [], frames := [frame], steps := 2 }
+  have h := MemberEntry.batchOfRow (b := outgoing) (st := parent)
+    (g := frame) (fs := []) (es := entries)
     (cs := []) (q := (0, 3)) reach ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩ rfl
-    (go_ok (by decide +kernel)) prior (fun _ h => nomatch h) (by
+    (go_ok (s := []) (by decide +kernel)) prior (fun _ h => nomatch h) (by
       intro e he x hx
       simp only [entries, List.mem_cons, List.not_mem_nil, or_false] at he
       rcases he with rfl | rfl
