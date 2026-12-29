@@ -53,6 +53,19 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {st : State (R.setting src)} {info : CallInfo (R.setting src)} {a1 : ArrivalAt (R.setting src)}
   {inputs args : SValuation → Prop}
 
+-- The argument of shown_of_window_cuts at #2315 also applies to a Run
+-- without a Traced witness or any information about this call's return.
+example (h : StaticPremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) (row : FnRow R w src g body) :
+    ∀ point arrival earlier, R.Run src point arrival earlier → point.fn = g.name →
+      ∀ q pre info post st a1 (args : SValuation → Prop),
+      SymCode.into (R.symbolic src) q = .continuation point pre info post →
+      R.stateAt src point = some st → ActsTaken (R.setting src) st pre arrival a1 earlier args →
+      ∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+      WindowCuts body.row (st.applyAll pre) info v a1 :=
+  fun _ _ _ run name _ _ _ _ _ _ _ into state taken =>
+    row.run_windowCuts h hg run name into state taken
+
 -- The historical callback of #2315 and ReturnWrites.window both have this
 -- prefix. Keep the conclusion expanded to check both path equations.
 example {ms : List (Machine SourcePt)} {id : ActId} {p : SPt} {a : ArrivalAt (R.setting src)}
