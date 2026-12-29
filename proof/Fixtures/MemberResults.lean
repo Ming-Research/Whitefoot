@@ -4,7 +4,7 @@ import Whitefoot.Walk
 /-! # Operation results used by both permission and separation [OP-17, PAR-1..3]
 
 The new checker's companion cases are in driver/rule_tests/permissions.rs.
-The runtime quotient needs the comparison with a constant to select an instance.
+The runtime quotient needs the subscript bound of four to select an instance.
 For the other rows each read is below 16. Moving the writes down from 16..24 to 0..8
 puts at least one write at another iteration's read. -/
 
@@ -26,8 +26,8 @@ def probe (expr : String) (apart high : Bool) : Source :=
     else ["  for (i in 0_u64..8_u64) {"]
   let accesses := ["let seen = a^[k];", if high then "let w = i + 16_u64;" else "let w = i;", "set a^[w] = i;"]
   let body := if expr == "n / d" then
-    ["    let k = n / d;", if high then "    if k > 3_u64 {" else "    if k > 2_u64 {",
-     "      set a^[0_u64] = i;", "    }"]
+    ["    let k = n / d;", "    let small = array_filled::<u64, 4>(value: 0_u64);",
+     "    let seen = small[k];", if high then "    set a^[i] = i;" else "    set a^[0_u64] = i;"]
     else if expr.contains "checked" then
     ["    let z = " ++ expr ++ ";", "    match z {", "      Ok(value: k) => {"] ++
     accesses.map ("        " ++ ·) ++ ["      }", "      Err(error: err) => {", "      }", "    }"]

@@ -6,7 +6,7 @@ Each program is read from its lines, and the sites the judgments of [PAR-1] and
 [PAR-2] derive for it (`sitesOf`) are compared with the ones listed. Most come
 in pairs that differ in one line, on which the permission rests; a binding that
 several members write is accumulated by one row or one mark [PAR-4]. A line marked
-#2166, #2190 or #2209 shows a limit of the model.
+#2166 or #2209 shows a limit of the model.
 [PAR-1] permits the site, and the model does not derive it yet. -/
 
 namespace DerivedSites
@@ -32,6 +32,7 @@ def params : RowParams :=
     callee := fun src path =>
       match src.expand path with
       | ["imin"] => .operation "imin"
+      | ["ishr"] => .operation "ishr"
       | ["bxor"] => .operation "bxor"
       | ["True"] => .construction 1 []
       | ["False"] => .construction 0 []
@@ -326,8 +327,8 @@ def expected : List (String × Source × List Listed) := [
     [([1], 1, .loop)]),
   ("the same by a wrapping sum that does not wrap [OP-17]", mainOf (array "a" 4 ::
     times 3 ["    let k = i +wrap 1_u64;", "    if k < 4_u64 {", "      set a[k] = i;", "    }"]), [([1], 1, .loop)]),
-  ("the same bounded by the sum's own facts alone (#2190)",
-    mainOf (array "a" 4 :: times 3 ["    let k = i +wrap 1_u64;", "    set a[k] = i;"]), []),
+  ("the same bounded by the sum's own facts alone [OP-17]",
+    mainOf (array "a" 4 :: times 3 ["    let k = i +wrap 1_u64;", "    set a[k] = i;"]), [([1], 1, .loop)]),
   ("a multiple of the binder's",
     mainOf (array "a" 6 :: times 3 ["    let k = i * 2_u64;", "    set a[k] = i;"]), [([1], 1, .loop)]),
   ("an offset each iteration computes alike",

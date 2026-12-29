@@ -438,7 +438,7 @@ fn a_cycle_that_carries_the_cell_leaves_no_accumulation_in_either_order() {
     }
 }
 
-/// [OP-17, PAR-1..3] The runtime quotient is compared with two consecutive bounds.
+/// [OP-17, PAR-1..3] The runtime quotient is bounded by the length of a local array.
 /// For the other rows the read is below 16 and can coincide with a different
 /// iteration's write in 0..8. See also proof/Fixtures/MemberResults.lean.
 #[test]
@@ -451,8 +451,8 @@ fn member_results_bound_reads_and_separate_them_from_writes() {
             let w = if high { "i + 16_u64" } else { "i" };
             let accesses = format!("let seen = a^[k];\nlet w = {w};\nset a^[w] = i;");
             let body = if expr == "n / d" {
-                let limit = if high { 3 } else { 2 };
-                format!("    let k = n / d;\n    if k > {limit}_u64 {{\n      set a^[0_u64] = i;\n    }}")
+                let idx = if high { "i" } else { "0_u64" };
+                format!("    let k = n / d;\n    let small = array_filled::<u64, 4>(value: 0_u64);\n    let seen = small[k];\n    set a^[{idx}] = i;")
             } else if expr.contains("checked") {
                 let inside = accesses.replace('\n', "\n        ");
                 format!("    let z = {expr};\n    match z {{\n      Ok(value: k) => {{\n        {inside}\n      }}\n      Err(error: err) => {{\n      }}\n    }}")

@@ -2,7 +2,7 @@ import Fixtures.MemberProbe
 
 /-! # Corner cases of derived sites and certificates
 
-The references are the sentences of `spec/next/kernel-spec.md`, and for the
+The references are the sentences of `spec/kernel-spec.md`, and for the
 executions the source run in order, which [PAR-1] says an overlapped one may
 not differ from.
 
@@ -20,7 +20,7 @@ open SiteCertificates (fill guarded)
 /-- The verdict on the one certificate of a program, with what it names. -/
 def verdictOf (src : Source) : Option CertificateVerdict :=
   match certifiedOf src with
-  | [l] => some (l.verdict secondCaseParams src)
+  | [l] => some (l.verdict params src)
   | _ => none
 
 /-- What a call gives with a postcondition, and what it writes with a row. -/
@@ -61,9 +61,8 @@ def allowed : List (String × List String × List String × List String) := [
     ["let o = words * i;", "if o < 64_u64 {", "  for (j in 0_u64..words) {", "    let at = o + j;"] ++
       (guarded "at").map ("    " ++ ·) ++ ["  }", "}"], [])]
 
-/-- Certificates that hold under [PAR-3] but lack a verdict because the
-reading lacks operation result facts (#2190). None may be rejected. -/
-def unjudged : List (String × List String) := [
+/-- Certificates that need the result facts of successive operations. -/
+def byResults : List (String × List String) := [
   ("a multiple by a wrapping product above every write [OP-17]",
     ["if i < 8_u64 {", "  let m = i *wrap 2_u64;", "  let k = m +wrap 16_u64;", "  let seen = a^[k];", "  set a^[i] = seen;", "}"]),
   ("an element below every write by the lesser of two values [OP-17]",
@@ -126,10 +125,10 @@ def certificates : List String :=
     | some (.rejected r) => some s!"{what}: rejected, {reprStr r}"
     | some .unread => some s!"{what}: no verdict"
     | some .holds => none) ++
-  (unjudged.filterMap fun (what, body) =>
+  (byResults.filterMap fun (what, body) =>
     match verdictOf (fill [] body helpers) with
-    | some .unread => none
-    | v => some s!"{what}: {reprStr v} where no verdict is expected") ++
+    | some .holds => none
+    | v => some s!"{what}: {reprStr v} where the certificate should hold") ++
   (unproved.filterMap fun (what, body) =>
     match verdictOf (fill [] body helpers) with
     | some (.rejected _) => none
