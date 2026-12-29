@@ -566,22 +566,34 @@ whose part has the same index, and changes no tag. -/
 def WaitingView.allowsStructural (v : WaitingView) (q : Place) : Bool :=
   coverHeld v.act v.opened v.structural q && protectHeld v.refs q
 
+/-- The indices read at the incoming call. The event names the formal
+declaration. The selected entry determines the upper declaration. -/
+structure WaitEdge where
+  node : Nat
+  formal : Nat
+  actual : Nat
+
 /-- The caller can resume at `r` from a call to `fa`, and protects its bindings and saved results against
 each possible write of the frame above it, and its references against each
 structural one. The edge witnesses resumption only. The destinations come
-from the actual pushed frame. -/
+from the actual pushed frame. With an incoming edge only that node can
+witness resumption. Without one the event must call the upper function directly. -/
 def waitsHeld (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool) (store : Store)
-    (fn r : Nat) (actg : ActId) (fa : Nat) (acta : ActId) (dests : List Place) : Bool :=
+    (fn r : Nat) (actg : ActId) (fa : Nat) (acta : ActId) (dests : List Place)
+    (edge : Option WaitEdge := none) : Bool :=
   match prog[fn]?, prog[fa]? with
   | some bg, some ba =>
     let calls : Bool :=
       (List.range bg.nodes.length).any fun j =>
         match bg.nodes[j]? with
         | some node =>
+          let selected := fun (f : Nat) => match edge with
+            | none => f == fa
+            | some e => e.node == j && e.formal == f && e.actual == fa && prog[f]?.isSome
           (node.succ.contains r || node.back == some r) &&
             (match node.evs.getLast? with
-             | some (.call f _ _ _ false) => f == fa
-             | some (.update _ f _ _) => f == fa
+             | some (.call f _ _ _ false) => selected f
+             | some (.update _ f _ _) => selected f
              | _ => false)
         | none => false
     calls &&
