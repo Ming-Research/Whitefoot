@@ -189,7 +189,7 @@ theorem values_only (formed : sig.formed = true) (values : ∀ x ty, (x, ty, tru
       obtain ⟨x, ty, _, mem, _⟩ := known_param (r := r) (d := d) formed (by rw [h]; exact List.mem_cons_self)
       exact absurd mem (values x ty)
   unfold comparisonParts
-  simp only [empty, List.mapM_nil]
+  rw [empty]
   rfl
 
 /-- Use the reference actually evaluated for this parameter, before the
@@ -220,7 +220,7 @@ theorem supplied_parts {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K
   obtain ⟨x, ty, _, mem, _, rfl⟩ := known_param formed known
   obtain ⟨t, ⟨p, hp, name, rfl⟩, ref, listed⟩ := regions.listed x ty mem
   obtain ⟨e, u, y, q, found, eq, cap, sel, elem, keyed, fit, comes⟩ := operands x ty mem p hp name
-  refine ⟨e, _, p.type, u, y, found, by rw [eq]; exact ref, listed, positions.positions _ _ known,
+  refine ⟨e, tyOf p.type, p.type, u, y, found, by rw [eq]; exact ref, listed, positions.positions _ _ known,
     positions.counted _ _ known, positions.known _ _ known, sel, ?_, ?_, elem, keyed, fit, comes,
     there_of_captured cap⟩
   · change targetOf (σ := σ) params x = some y
