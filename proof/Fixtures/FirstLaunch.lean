@@ -218,3 +218,18 @@ theorem releaseBindings
   fun x h => edge.releaseBinding lookup (roots x h)
 
 end Probe.FirstLaunch
+
+namespace Probe.FirstLaunch
+open Kernel Kernel.MemberEntry
+
+/-- Recover the stored handle even when evaluating the operand first
+consumed another place. No successful control step is assumed. -/
+theorem shareOperand {code : Started SiteCode} {child : Strand SourcePt}
+    {f : Frame SourcePt} {b : Machine SourcePt} {t : Store} {events : List RowEvent}
+    {o : ObjId} {dest : Place} {next : SourcePt}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) b.store
+      (.finish (.share o dest next)) t events) :
+    ∃ place, b.store.get? place = some (.owned (.handle o)) :=
+  MemberEntry.shareSource path
+
+end Probe.FirstLaunch
