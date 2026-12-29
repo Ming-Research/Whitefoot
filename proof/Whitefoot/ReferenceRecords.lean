@@ -36,6 +36,7 @@ theorem counted_suffix {old fresh : List Nat} {suffix : List SiteOffset}
     (read : suffix.mapM (operandNumber st f) = some fresh) :
     q.counted st f = some { q with offsets := (old ++ fresh).map SiteOffset.lit } := by
   have kept : (old.map SiteOffset.lit).mapM (operandNumber st f) = some old := by
+    clear split
     induction old with
     | nil => rfl
     | cons n xs ih =>
@@ -77,8 +78,9 @@ theorem captured_number {root : String} {pos : SPos} {i : Nat} {n : Nat}
       | .captured x p _ => x == root && p == pos
       | _ => false) = some i) (value : e.values[i]? = some (some n)) :
     launchOffset L a (.captured root pos r) = some n := by
-  simp only [launchOffset, held, Option.bind_some, LastBound.offset, place, first, value]
-  rfl
+  simp only [launchOffset, held, Option.bind_some, LastBound.offset, place]
+  exact (congrArg (fun j : Option Nat => j.bind fun k => e.values[k]?.join) first).trans
+    (congrArg Option.join value)
 
 /-- A known prefix at a loop head retains exactly the leading numbers.
 The unread tail of a cover does not supply the suffix's indices. -/
@@ -91,7 +93,7 @@ theorem header_numbers {loop : SPos} {k : Nat}
   · simp [Nat.min_eq_left bound]
   · intro i hi _
     have lt : i < k := by simpa using hi
-    have ix := lt.trans_le bound
+    have ix := Nat.lt_of_lt_of_le lt bound
     simp [launchOffset, saved, place, List.getElem?_eq_getElem ix]
 
 theorem saved_at_header {w : RefFlow} {key : String}
@@ -140,7 +142,7 @@ theorem capture_transferred
   cases cur : q.current with
   | none => rfl
   | some t =>
-    rw [headers t cur]
+    simp only [headers t cur]
     cases entry : L.headers a (targetName t.loop t.holder) with
     | none => rfl
     | some b =>
