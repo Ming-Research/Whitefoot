@@ -1,0 +1,71 @@
+import Whitefoot.DescribeProof.Returns.WindowEvaluation
+import Whitefoot.Safety
+
+/-! # Reading the ordered operands at a retained-window entry -/
+
+namespace Kernel.DescribeProof.Returns
+
+variable {σ : StateSetting} {sig : EntrySig σ} {a : ArrivalAt σ}
+
+private def bindingAt (a : ArrivalAt σ) : String × σ.Ty × Bool → Option (RootEntry σ.toRelSetting)
+  | (x, ty, _) =>
+    match a.place x with
+    | some p => (a.store.get? p).map fun h => { name := x, root := p.root, held := h, ty }
+    | none => none
+
+/-- The type of the value the machine reads, including the content
+of a reference. A range is not a single window. -/
+def operandType (σ : StateSetting) (p : String × σ.Ty × Bool) : Option σ.Ty :=
+  if p.2.2 then σ.referent p.2.1 else some p.2.1
+
+private theorem binding_operand (met : EntryMeets σ sig a)
+    {x : String} {ty : σ.Ty} {ref : Bool} (mem : (x, ty, ref) ∈ sig.params)
+    (one : ref = true → sig.ranges.lookup x = none) :
+    ∃ e t w, bindingAt a (x, ty, ref) = some e ∧ operandType σ (x, ty, ref) = some t ∧
+      storeOperand σ a.entry e = some (t, w) ∧ σ.typed w t = true := by
+  obtain ⟨p, h, place, get, typed, value, reference⟩ := met.1 x ty ref mem
+  refine ⟨{ name := x, root := p.root, held := h, ty }, ?_⟩
+  cases ref with
+  | false =>
+    obtain ⟨w, rfl⟩ := value rfl
+    refine ⟨ty, w, by simp [bindingAt, place, get], rfl, ?_, ((Bool.and_eq_true _ _).mp typed).2⟩
+    simp [storeOperand]
+  | true =>
+    obtain ⟨_, q, t, _, referent, capture⟩ := reference rfl
+    rw [one rfl] at capture
+    cases h with
+    | owned => cases capture
+    | range => simp [captureTyped] at capture
+    | ref target keys =>
+      simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true] at capture
+      obtain ⟨⟨_, same⟩, w, stored, fits⟩ := capture
+      rw [beq_iff_eq.mp same] at stored
+      refine ⟨t, w, by simp [bindingAt, place, get], referent, ?_, ((Bool.and_eq_true _ _).mp fits).2⟩
+      simp [storeOperand, referent, stored]
+
+/-- No failed binding is silently dropped by the entry frame's filter.
+Both traversals have the order and length of the parameter list. -/
+theorem entry_operands (met : EntryMeets σ sig a)
+    (single : ∀ x ty, (x, ty, true) ∈ sig.params → sig.ranges.lookup x = none) :
+    ∃ os, (entryFrame σ sig a).roots.mapM (storeOperand σ a.entry) = some os ∧
+      os.all (fun x => σ.typed x.2 x.1) = true ∧
+      sig.params.mapM (operandType σ) = some (os.map Prod.fst) ∧ os.length = sig.params.length := by
+  suffices list : ∀ ps : List (String × σ.Ty × Bool), ps ⊆ sig.params →
+      ∃ os, (ps.filterMap (bindingAt a)).mapM (storeOperand σ a.entry) = some os ∧
+        os.all (fun x => σ.typed x.2 x.1) = true ∧
+        ps.mapM (operandType σ) = some (os.map Prod.fst) ∧ os.length = ps.length from
+    list sig.params (fun _ h => h)
+  intro ps
+  induction ps with
+  | nil => exact fun _ => ⟨[], rfl, rfl, rfl, rfl⟩
+  | cons p ps ih =>
+    intro sub
+    obtain ⟨x, ty, ref⟩ := p
+    have mem := sub List.mem_cons_self
+    obtain ⟨e, t, w, bound, typeAt, read, typed⟩ :=
+      binding_operand met mem (by intro eq; subst ref; exact single x ty mem)
+    obtain ⟨os, reads, valid, types, len⟩ := ih (fun _ h => sub (List.mem_cons_of_mem _ h))
+    refine ⟨(t, w) :: os, ?_⟩
+    simp [List.filterMap_cons, bound, List.mapM_cons, read, reads, typed, valid, typeAt, types, len]
+
+end Kernel.DescribeProof.Returns

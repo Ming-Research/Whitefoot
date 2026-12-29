@@ -2143,6 +2143,7 @@ import Whitefoot.DescribeProof.Returns.SuppliedComparison
 import Whitefoot.DescribeProof.Returns.SuppliedRegions
 import Whitefoot.DescribeProof.Returns.SuppliedEffects
 import Whitefoot.DescribeProof.Returns.WindowEvaluation
+import Whitefoot.DescribeProof.Returns.WindowOperands
 import Whitefoot.DescribeProof.Returns.SuppliedEdits
 import Whitefoot.DescribeProof.Returns.SuppliedSteps
 import Whitefoot.DescribeProof.Returns.SuppliedControl
