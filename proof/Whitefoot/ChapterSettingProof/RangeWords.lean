@@ -157,7 +157,7 @@ theorem range_words (I : ChapterInput) : RangeWords I.chapterSetting := by
     refine ⟨range_whole kind, n, h, c, Owned.at_of_wordAt hn, Owned.at_of_wordAt hh, Owned.at_of_wordAt hc, ?_⟩
     have read : I.measureNat (.owned t) "len" w = some n := by
       show ((I.measureCell (.owned t) "len").bind fun c =>
-        c.read (measuresOf I.inv t) (constCapacityOf t) (I.cells.pageSize t) w) = some n
+        c.read (measuresOf I.inv t) (constCapacityOf t) (I.measurePage t) w) = some n
       rcases range_len kind (element_named kind element typed).2 with cell | cell
       · have within := List.all_eq_true.1 admits _
           (List.mem_of_find?_eq_some (show (measuresOf I.inv t).find? (·.name == "len") = some .lenConstant from cell))

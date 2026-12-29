@@ -417,6 +417,12 @@ one. -/
 def ValueTyped {σ : StateSetting} (st : State σ) (v : SValuation) (x : String) : Prop :=
   ∀ h t, contentIn (evalAll σ v st) (st.canon x) = some h → st.tyOf (st.canon x) = some t → typedHeld σ h t = true
 
+/-- The canonical base selected by a measure read can be an old node.
+Its type comes from this read even when no new value node is allocated. -/
+def MeasuredSourceTyped {σ : StateSetting} (s : State σ) (v : SValuation) (x : String) : Prop :=
+  s.isVal x = true ∧ ∀ n ∈ s.nodes, n.name = x → ∀ c,
+    contentIn (evalAll σ v s) n.name = some (.owned c) → σ.typed c n.ty = true
+
 /-- The erased expressions retained by STATE-1 can still read constants
 in the store. This includes absence for a folded integer with no place. -/
 def ConstantsKept (τ : RelSetting) (s t : Store) : Prop :=
@@ -463,7 +469,7 @@ def extentAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt
     p == actual && match σ.referent ty, actual.bind a.store.get? with
     | some target, some (.owned w) =>
       match σ.measure target "len" w with
-      | some k => evalInt σ.toRelSetting f e == some k
+      | some k => σ.typed w target && evalInt σ.toRelSetting f e == some k
       | none => false
     | _, _ => false
 
@@ -1156,7 +1162,8 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     a' = a ∧ NewNodesTaken σ st v (.measureAt name root path m) ∧ formalValid st a root = true ∧
       (st.versionRead root path || st.measureKnown root path m ||
         independentRead σ st v a (st.measuredName name) root path) = true ∧
-      (contentIn (evalAll σ v next) (next.canon name)).isSome = true
+      (contentIn (evalAll σ v next) (next.canon name)).isSome = true ∧
+      MeasuredSourceTyped next v ((st.readMeasured (st.measuredName name) root path m).canon (st.measuredName name))
   | .lengthOf name ref =>
     let next := st.perform (.lengthOf name ref)
     a' = a ∧ NewNodesTaken σ st v (.lengthOf name ref) ∧ referenceValid st a v ref = true ∧
@@ -1206,7 +1213,8 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     let next := st.perform (.measureThrough name ref path m)
     a' = a ∧ NewNodesTaken σ st v (.measureThrough name ref path m) ∧ referenceValid st a v ref = true ∧
       (∃ t, st.selectedReadTargets ref v (evalAll σ v st) = [t]) ∧
-      (contentIn (evalAll σ v next) (next.canon name)).isSome = true
+      (contentIn (evalAll σ v next) (next.canon name)).isSome = true ∧
+      MeasuredSourceTyped next v ((st.readMeasuredThrough (st.measuredName name) ref path m).canon (st.measuredName name))
   | .leave root =>
     a' = { a with history := a'.history } ∧ NewNodesTaken σ st v (.leave root) ∧ historyLeft st a a' root = true
   | act => a' = a ∧ NewNodesTaken σ st v act
@@ -2251,12 +2259,12 @@ structure StateLaws (σ : StateSetting) : Prop where
   truth_variants : σ.variants σ.truth = some ["False", "True"]
   row_facts_names : ∀ (r : String) (args : List Term) (res : Term), ∀ rel ∈ σ.rowFacts r args res,
     ∀ x ∈ rel.names, x ∈ args.flatMap Term.names ∨ x ∈ res.names
-  measure_facts_names : ∀ (ty : σ.Ty) (m : String) (x y : Term), ∀ rel ∈ σ.measureFacts ty m x y,
+  measure_facts_names : ∀ (ty : σ.Ty) (m : String) (x y : Term), ∀ rel ∈ σ.fullMeasureFacts ty m x y,
     ∀ z ∈ rel.names, z ∈ x.names ∨ z ∈ y.names
   row_facts_stable : ∀ (r : String) (args : List Term) (res : Term),
     args.all Term.stable = true → res.stable = true → ∀ rel ∈ σ.rowFacts r args res, rel.stable = true
   measure_facts_stable : ∀ (ty : σ.Ty) (m : String) (x y : Term),
-    x.stable = true → y.stable = true → ∀ rel ∈ σ.measureFacts ty m x y, rel.stable = true
+    x.stable = true → y.stable = true → ∀ rel ∈ σ.fullMeasureFacts ty m x y, rel.stable = true
   ranges : ∀ (w : Owned) (ty : σ.Ty) (lo hi : Int), σ.typed w ty = true → σ.range ty = some (lo, hi) →
     ∃ b s z, w = .int b s z ∧ lo ≤ z ∧ z ≤ hi
   variants : ∀ (w : Owned) (ty : σ.Ty) (vs : List String), σ.typed w ty = true → σ.variants ty = some vs →
@@ -2274,10 +2282,15 @@ structure StateLaws (σ : StateSetting) : Prop where
   part_replaced : ∀ (w w' w'' : Owned) (ty ty' : σ.Ty) (q : Path),
     σ.typed w ty = true → TypeLeads σ (tagsIn w) ty q ty' → (w.at? q).isSome = true → σ.typed w' ty' = true →
     w.setAt q (some w') = some w'' → σ.typed w'' ty = true
-  measures : ∀ (ty : σ.Ty) (m : String) (x y : Term) (f : RelFrame σ.toRelSetting) (w : Owned) (z : Int),
+  literal_measures : ∀ (ty : σ.Ty) (m : String) (x y : Term) (f : RelFrame σ.toRelSetting) (w : Owned) (z : Int),
     evalVal σ.toRelSetting f x = some (Val.ofOwned w) → σ.measure ty m w = some z →
     evalVal σ.toRelSetting f y = some (.int z) →
     ∀ rel ∈ σ.measureFacts ty m x y, evalRel σ.toRelSetting f rel = some true
+  measures : ∀ (ty : σ.Ty) (m : String) (x y : Term) (f : RelFrame σ.toRelSetting) (w : Owned) (z : Int),
+    evalVal σ.toRelSetting f x = some (Val.ofOwned w) → σ.measure ty m w = some z →
+    evalVal σ.toRelSetting f y = some (.int z) → σ.typed w ty = true →
+    (∀ k v, σ.measure ty k w = some v → evalVal σ.toRelSetting f (.measure x k) = some (.int v)) →
+    ∀ rel ∈ σ.fullMeasureFacts ty m x y, evalRel σ.toRelSetting f rel = some true
   const_bounds : ∀ (k : String) (lo hi : Int), σ.constBounds k = some (lo, hi) →
     ∃ ty z, σ.constant k = some (ty, some z) ∧ lo ≤ z ∧ z ≤ hi
   range_ordered : ∀ (ty : σ.Ty) (lo hi : Int), σ.range ty = some (lo, hi) → lo ≤ hi

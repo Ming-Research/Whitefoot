@@ -198,7 +198,7 @@ theorem fixedLen_named (laws : StateLaws σ) {ty : σ.Ty} {base : String} (apart
     { f with roots := [⟨base, .constant "", .owned w, ty⟩], bound := [(lenProbe, n)] }
   have true_ : evalRel σ.toRelSetting g rel = some true := by
     have other : (base == lenProbe) = false := by simpa using apart
-    refine laws.measures ty "len" (.name base) (.name lenProbe) g w n ?_ measure ?_ rel listed
+    refine laws.literal_measures ty "len" (.name base) (.name lenProbe) g w n ?_ measure ?_ rel listed
     · simp [evalVal, g, RelFrame.lookup, List.lookup, other]
     · simp [evalVal, g]
   split at found

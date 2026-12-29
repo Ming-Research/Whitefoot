@@ -69,6 +69,7 @@ theorem measured_done (laws : StateLaws σ)
     (∀ k ∈ (W.measureOf name x m).nodes, st.has k.name = false →
       (contentIn (evalAll σ v (W.measureOf name x m)) k.name).isSome = true ∧
         ∀ h, contentIn (evalAll σ v (W.measureOf name x m)) k.name = some h → typedHeld σ h k.ty = true) ∧
+    MeasuredSourceTyped (W.measureOf name x m) v (W.canon x) ∧
     ∃ z, σ.measure n.ty m u = some z ∧
       contentIn (evalAll σ v (W.measureOf name x m)) ((W.measureOf name x m).canon name) =
         some (.owned (.int 64 false z)) ∧
@@ -79,7 +80,7 @@ theorem measured_done (laws : StateLaws σ)
     exact tyOf_of_mem (wf_parts wellW).1 mem
   have spec := addSame_spec laws (wf_canon wellW) new free notEntry (.measure (W.canon x) m) (σ.int 64 false)
   have facts : RelsAdded (W.addSame name (.measure (W.canon x) m) (σ.int 64 false))
-      (σ.measureFacts n.ty m ((W.addSame name (.measure (W.canon x) m) (σ.int 64 false)).termOf (W.canon x))
+      (σ.fullMeasureFacts n.ty m (.name (W.canon x))
         (.name ((W.addSame name (.measure (W.canon x) m) (σ.int 64 false)).canon name))).zipIdx .measure
       (W.measureOf name x m) := by
     unfold State.measureOf
@@ -111,7 +112,19 @@ theorem measured_done (laws : StateLaws σ)
   have shown : ∀ k, (⟨k, .val (.measure n.name m), σ.int 64 false⟩ : SNode σ) ∈ T.nodes →
       contentIn (evalAll σ v T) k = some (.owned (.int 64 false z)) := fun k inside =>
     measureNode_content (wellFormed_iff.1 next) inside (tyOf_of_mem (wf_parts next).1 (older n mem)) there value range
-  refine ⟨fun k inside unseen => ?_, z, value, shown _ made, isVal_of_node (wf_parts next).1 made rfl⟩
+  have source : MeasuredSourceTyped T v (W.canon x) := by
+    constructor
+    · rcases named.value with absent | ⟨k, inside, eq, sv, kind⟩
+      · exact absurd called (absent n mem)
+      · rw [← eq]
+        exact isVal_of_node (wf_parts next).1 (older k inside) kind
+    · intro k inside eq c hc
+      have one := node_unique next inside (older n mem) (eq.trans called.symm)
+      subst k
+      rw [there] at hc
+      cases hc
+      exact typed
+  refine ⟨fun k inside unseen => ?_, source, z, value, shown _ made, isVal_of_node (wf_parts next).1 made rfl⟩
   rw [facts.nodes] at inside
   rcases listed k inside with old | rfl
   · have own : k.name = x := by
@@ -299,9 +312,9 @@ theorem measure_at_given (laws : StateLaws σ)
       exact private_held laws well xname.new xname.free named wellW (subscripts_has (capturePath_subscripts capture)) at_
         type unread known held
   subst ofType
-  obtain ⟨nodes, z, value, content', isVal⟩ := measured_done laws counts wellW named (named.has apart (fresh_parts fresh).1)
+  obtain ⟨nodes, source, z, value, content', isVal⟩ := measured_done laws counts wellW named (named.has apart (fresh_parts fresh).1)
     ((named.aliases name apart).trans (fresh_alias fresh)) (fresh_ne_entry fresh) mem called content typedV measured next
-  refine ⟨⟨rfl, nodes, valid, ?_, ?_⟩, z, by rw [← same]; exact value, content', isVal⟩
+  refine ⟨⟨rfl, nodes, valid, ?_, ?_, source⟩, z, by rw [← same]; exact value, content', isVal⟩
   · cases formal : st.formal? root with
     | none => rw [versionRead_none path formal]; rfl
     | some d =>

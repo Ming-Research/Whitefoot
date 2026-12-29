@@ -83,6 +83,8 @@ theorem kindsAt (h : Holds c K) {ks : Option (List AccessKind)} {give : AccessKi
 theorem placeAccess (h : Holds c K) (entry : Bool) (k : AccessKind) (t : Tree) :
     EachAccess K (c.placeAccess p entry (Kernel.footUse k) t) := by
   unfold MemberCtx.placeAccess
+  split
+  · exact nil
   refine flatMap fun q _ => ?_
   split
   · exact one (h.access p (Kernel.footUse k) _ false (footUse k))

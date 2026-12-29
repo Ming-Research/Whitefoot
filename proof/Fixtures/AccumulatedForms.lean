@@ -120,6 +120,11 @@ def accepted : List Accepted := [
   { name := "an operand changed between the result and the write",
     source := calling [] ["    let k = i;", "    let u = s +wrap k;", "    set k = 9_u64;", "    set s = u;"],
     watch := sumTo 16 },
+  { name := "a copy that nothing reads before the sum",
+    source := calling [] ["    let t = s;", "    set s = s +wrap i;"], watch := sumTo 16 },
+  { name := "a copy that nothing reads in the other arm",
+    source := calling [] ["    if i == 2_u64 {", "      set s = s +wrap i;", "    } else {", "      let t = s;", "    }"],
+    watch := sumTo 12 },
   { name := "a temporary given another value after the write",
     source := mainOf ("  let s = 10_u64;" :: array "a" 4 :: times 4 ["    let t = s;", "    set s = t +wrap i;",
       "    set t = i;", "    set a[i] = t;"]),
@@ -240,6 +245,15 @@ def refused : List Refused := copiedRefCases ++ [
     source := withArray 4 ["    let t = 0_u64;", "    let q = &t;", "    set t = s;", "    let w = q^;",
       "    set a[i] = w;", "    set s = s +wrap 1_u64;"], first := [2] },
   { name := "a copy that nothing reads beside a constant", source := copyBesideMark },
+  -- the value the write left is the old value no write takes [PAR-4]
+  { name := "a copy that nothing reads after the sum",
+    source := calling [] ["    set s = s +wrap i;", "    let t = s;"] },
+  { name := "a callee that copies it after its sum",
+    source := calling (over "late" ["  set p^ = p^ +wrap v;", "  let t = p^;"]) ["    late(p: &s, v: i);"] },
+  { name := "a callee that copies it beside its mark",
+    source := calling (over "mark" ["  let t = p^;", "  set p^ = 7_u64;"]) ["    mark(p: &s, v: i);"] },
+  { name := "a copy that nothing reads after a sum in one arm",
+    source := calling [] ["    if i == 2_u64 {", "      set s = s +wrap i;", "    }", "    let t = s;"] },
   { name := "the same in two statements",
     source := mainOf ["  let c = 0_u64;", "  let s = 10_u64;", "  if c == 0_u64 {", "    let t = s;", "  }",
       "  if c == 0_u64 {", "    set s = 7_u64;", "  }"], first := [2], run := true },
@@ -252,6 +266,61 @@ def refused : List Refused := copiedRefCases ++ [
 
 def siteAt (src : Source) (fn : String) (first : SPos) (run : Bool) : Option SourceSite :=
   (sitesOf DerivedSites.params src).find? fun s => s.fn == fn && s.first == first && (s.form == .run) == run
+
+/-- The read and write of `s` straddle the write of `t`, so sharing either
+cell's origins with the other changes at least one answer [PAR-4]. -/
+private def twoCellCopies (before : Bool) : Source :=
+  let copy := "    let copied_t = t;"
+  let update := "    set t = t +wrap 1_u64;"
+  mainOf (["  let s = 10_u64;", "  let t = 1_u64;"] ++ times 2
+    (["    let copied_s = s;"] ++ (if before then [copy, update] else [update, copy]) ++
+      ["    set s = s +wrap 1_u64;"]))
+
+private def twoCellReads (before : Bool) : Option (Bool × Bool) := do
+  let src := twoCellCopies before
+  let f ← src.fn? "main"
+  let c := MemberCtx.of DerivedSites.params src f [] (.iteration [2]) [binderName "s" [0], binderName "t" [1]]
+  return (c.valueTaken 0 [2, 0, 0], c.valueTaken 1 [2, 0, if before then 1 else 2])
+
+#guard twoCellReads false == some (true, false)
+#guard twoCellReads true == some (true, true)
+#guard (siteAt (twoCellCopies false) "main" [2] false).isNone
+#guard (siteAt (twoCellCopies true) "main" [2] false).isSome
+
+private def nestedCopy (before : Bool) (after : List String := []) : Source :=
+  let copy := ["    let t = s;"]
+  mainOf ("  let s = 0_u64;" :: times 2 (
+    (if before then copy else []) ++
+    ["    for (j in 0_u64..2_u64) {", "      set s = s +wrap 1_u64;", "    }"] ++
+    (if before then [] else copy) ++ after))
+
+#guard (siteAt (nestedCopy false) "main" [1] false).isNone
+#guard (siteAt (nestedCopy true) "main" [1] false).isSome
+#guard (siteAt (nestedCopy false ["    set s = s +wrap 1_u64;"]) "main" [1] false).isSome
+
+/-- The inner loop's next iteration cannot justify a read of its last write
+whose value reaches no write. -/
+private def copyInsideInnerLoop (hi : Nat) (before : Bool) : Source :=
+  let copy := ["      let t = s;"]
+  mainOf ("  let s = 0_u64;" :: times 2 (
+    [s!"    for (j in 4_u64..{hi}_u64) \{"] ++
+    (if before then copy else []) ++ ["      set s = s +wrap 1_u64;"] ++
+    (if before then [] else copy) ++ ["    }"]))
+
+#guard (siteAt (copyInsideInnerLoop 5 false) "main" [1] false).isNone
+#guard (siteAt (copyInsideInnerLoop 5 true) "main" [1] false).isSome
+#guard (siteAt (copyInsideInnerLoop 6 false) "main" [1] false).isNone
+#guard (siteAt (copyInsideInnerLoop 6 true) "main" [1] false).isSome
+
+private def rereadsInNextIteration (rebind late : Bool) : Source :=
+  calling [] ((if rebind then ["    let old = 0_u64;"] else []) ++
+    ["    for (j in 0_u64..2_u64) {", if rebind then "      set old = s;" else "      let old = s;",
+    "      set s = old +wrap 1_u64;"] ++ (if late then ["      let t = s;"] else []) ++ ["    }"])
+
+#guard (siteAt (rereadsInNextIteration false true) "main" [1] false).isNone
+#guard (siteAt (rereadsInNextIteration false false) "main" [1] false).isSome
+#guard (siteAt (rereadsInNextIteration true true) "main" [1] false).isNone
+#guard (siteAt (rereadsInNextIteration true false) "main" [1] false).isSome
 
 /-- What is wrong with the site of an accepted program. -/
 def Accepted.problem (a : Accepted) : Option String :=
@@ -360,7 +429,7 @@ trip uses the saved sum. Only a new sum on the edge can include the write. -/
 private def acrossContinue (refresh : Bool) : Source :=
   calling adder (["    let t = s +wrap i;", "    for (j in 0_u64..2_u64) {", "      if j == 0_u64 {",
     "        add(p: &s, v: 1_u64);"] ++ (if refresh then ["        set t = s +wrap i;"] else []) ++
-    ["        continue;", "      }", "      set s = t;", "      break;", "    }"])
+    ["        continue;", "      }", "      let copied = t;", "      set s = copied;", "      break;", "    }"])
 
 /- [REF-1] Both copies lead to p's referent. It may supply the old
 value but cannot also supply the amount, even via a value argument. -/
