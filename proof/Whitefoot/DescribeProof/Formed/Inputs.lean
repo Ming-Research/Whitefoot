@@ -114,6 +114,48 @@ theorem headerPart_inputs (prm : RowParams) (sp : SourceStateParams σ) (src : S
       rfl
   · cases h
 
+/-- Filtering a list of keys by looking up a representative preserves
+their order and uniqueness. -/
+theorem representative_keys {α β : Type} (key : β → α) (get : α → Option β)
+    (correct : ∀ k b, get k = some b → key b = k) :
+    ∀ keys : List α, ((keys.filterMap get).map key).Sublist keys
+  | [] => .slnil
+  | k :: ks => by
+    have ih := representative_keys key get correct ks
+    cases h : get k with
+    | none =>
+      rw [List.filterMap_cons_none h]
+      exact ih.cons _
+    | some b =>
+      rw [List.filterMap_cons_some h, List.map_cons, correct k b h]
+      exact ih.cons_cons _
+
+def chainKey (c : EdgeChain σ) := (c.1.dst, c.2.2.1.1)
+
+theorem distinct_keys (chains : List (EdgeChain σ)) :
+    ((EdgeLayout.distinctChains chains).map chainKey).Nodup := by
+  have sub := representative_keys chainKey
+    (fun k => chains.find? (fun c => chainKey c == k))
+    (fun k b h => beq_iff_eq.mp (List.find?_some h)) (chains.map chainKey).eraseDups
+  exact sub.nodup (nodup_erased _ _ (Nat.le_refl _))
+
+theorem distinct_origin (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    {c : EdgeChain σ} (h : c ∈ fnDistinct prm sp src f) :
+    ∃ e ∈ liveEdges prm sp src f, c.1 = e ∧
+      c = EdgeLayout.finish (fnReads prm sp src f) (chainOf f (sp.localInvariant f) e) := by
+  obtain ⟨_, _, found⟩ := List.mem_filterMap.mp h
+  obtain ⟨w, hw, rfl⟩ := List.mem_map.mp (List.mem_of_find?_eq_some found)
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hw
+  exact ⟨e, he, chainOf_edge f (sp.localInvariant f) e, rfl⟩
+
+theorem distinct_rep (chains : List (EdgeChain σ)) {c : EdgeChain σ} (h : c ∈ chains) :
+    ∃ b ∈ EdgeLayout.distinctChains chains, chainKey b = chainKey c := by
+  cases found : chains.find? (fun b => chainKey b == chainKey c) with
+  | none => exact absurd (beq_self_eq_true _) (List.find?_eq_none.mp found c h)
+  | some b =>
+    exact ⟨b, List.mem_filterMap.mpr ⟨chainKey c,
+      List.mem_eraseDups.mpr (List.mem_map.mpr ⟨c, h, rfl⟩), found⟩, beq_iff_eq.mp (List.find?_some found)⟩
+
 /-- Within a function, each join's inputs come from different points. -/
 theorem fn_inputs (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (settled : List (SPt × HeaderInfo)) {sig : EntrySig σ} (entry : sp.entry f = some sig) :
@@ -124,7 +166,7 @@ theorem fn_inputs (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (
   have arrives := live_arrives prm sp src f
   -- The point of a joined part: an edge that passes no header goes there.
   have target : ∀ r ∈ fnJoined prm sp src f, ∃ e ∈ liveEdges prm sp src f, headerOf e.passed = none ∧
-      r.2.1 = (e.dst, ((fnChains prm sp src f).filter fun (e', _, _, hdr) =>
+      r.2.1 = (e.dst, ((fnDistinct prm sp src f).filter fun (e', _, _, hdr) =>
         e'.dst == e.dst && hdr.isNone).map fun c => c.1.src) ∧
       ∀ j, r.2.2 = some j → j.1 = e.dst := by
     intro r hr
@@ -164,23 +206,19 @@ theorem fn_inputs (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (
       obtain ⟨e, he, _, inputs, _⟩ := target r hr
       rw [inputs]
       refine ⟨(arrives e he).2.1, fun _ => ?_⟩
-      show (((fnChains prm sp src f).filter _).map _).Nodup
-      unfold fnChains
-      rw [List.filter_map, List.map_map]
-      have edges : ∀ e' : SymEdge σ, (chainOf f (sp.localInvariant f) e').1 = e' :=
-        chainOf_edge f (sp.localInvariant f)
-      have to' : ∀ a : SymEdge σ, (((chainOf f (sp.localInvariant f) a).1.dst == e.dst &&
-          (chainOf f (sp.localInvariant f) a).2.2.2.isNone) = true) → a.dst = e.dst := by
-        intro a h
-        rw [edges, Bool.and_eq_true, beq_iff_eq] at h
-        exact h.1
-      refine nodup_map_on (k := fun e' : SymEdge σ => (e'.src, e'.k))
-        ((List.filter_sublist.map _).nodup (live_keys prm sp src f)) fun a ha b hb same => ?_
-      obtain ⟨memA, toA⟩ := List.mem_filter.1 ha
-      obtain ⟨memB, toB⟩ := List.mem_filter.1 hb
-      have same : (chainOf f (sp.localInvariant f) a).1.src = (chainOf f (sp.localInvariant f) b).1.src := same
-      simp only [edges] at same
-      exact Prod.ext same (one_edge prm sp src f memA memB same ((to' a toA).trans (to' b toB).symm))
+      refine nodup_map_on (k := chainKey)
+        ((List.filter_sublist.map _).nodup (distinct_keys _)) fun a ha b hb same => ?_
+      obtain ⟨ma, da⟩ := List.mem_filter.mp ha
+      obtain ⟨mb, db⟩ := List.mem_filter.mp hb
+      have dst : a.1.dst = b.1.dst := (beq_iff_eq.mp (Bool.and_eq_true.mp da).1).trans
+        (beq_iff_eq.mp (Bool.and_eq_true.mp db).1).symm
+      obtain ⟨u, hu, eu, au⟩ := distinct_origin prm sp src f ma
+      obtain ⟨v, hv, ev, bv⟩ := distinct_origin prm sp src f mb
+      change a.1.src = b.1.src at same
+      rw [eu, ev] at same dst
+      have eq := same_of_nodup_map (live_keys prm sp src f) u hu v hv
+        (Prod.ext same (one_edge prm sp src f hu hv same dst))
+      rw [au, bv, eq]
 
 theorem settledFn_inputs (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (steps : Nat)
     (f : SourceFn) : ∃ settled, (settledFn prm sp src steps f).joins = (buildFn prm sp src f settled).joins ∧

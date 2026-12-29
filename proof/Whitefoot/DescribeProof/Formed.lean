@@ -1036,7 +1036,7 @@ private theorem zip_keys {α β γ : Type} (g : α → β → γ) (k : γ → SP
     rw [List.zipWith, List.map_cons, List.map_cons, same]
     exact (zip_keys g k l same as bs).cons_cons _
 
-private theorem read_keys (slots : List (SPt × Into σ SPt)) :
+theorem read_keys (slots : List (SPt × Into σ SPt)) :
     ((slots.filterMap readSlot).map (·.1)).Sublist (slots.map (·.1)) := by
   induction slots with
   | nil => exact .slnil

@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Formed
+import Whitefoot.DescribeProof.Formed.Inputs
 
 /-!
 # The acts of an edge in the symbolic code (part L8, #2000)
@@ -233,7 +233,8 @@ variable (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : Sourc
 
 theorem buildFn_nexts {sig : EntrySig σ} (entry : sp.entry f = some sig) :
     (buildFn prm sp src f settled).nexts =
-      ((fnLoops prm sp src f).filterMap (fnHeaderPart prm sp src f settled)).map (·.2.1) := by
+      ((fnLoops prm sp src f).filterMap (fnHeaderPart prm sp src f settled)).map
+        (fun part => EdgeLayout.nexts (fnReads prm sp src f) part.2.1) := by
   unfold buildFn
   rw [entry]
   rfl
@@ -334,15 +335,167 @@ theorem headerPart_takes {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm
         exact .inl ⟨_, List.mem_append_left _ List.mem_cons_self⟩
   · cases h
 
-/-- Every edge that arrives at a point no header's walk ends at has its last
+/-- The final point of a raw walk is its start or one of the points it added. -/
+theorem pass_end (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt) (label : String) :
+    ∀ (passed : List Passed) (start : SPt × List (Act σ)) (j : Nat) (pts : List (SPt × Into σ SPt)),
+      (passChain f inv base label start passed j pts).2.1 = start ∨
+        (passChain f inv base label start passed j pts).2.1.1 ∈
+          (passChain f inv base label start passed j pts).1.map (·.1)
+  | [], _, _, _ => .inl rfl
+  | .header _ :: _, _, _, _ => .inl rfl
+  | .invariant pos :: rest, start, j, pts => by
+    rw [passChain]
+    cases h : inv pos with
+    | none => exact pass_end f inv base label rest start (j + 1) pts
+    | some i =>
+      let parts := start.2.partition fun
+        | .leave r => (rootsBefore f pos).contains r
+        | _ => false
+      let v : SPt := {base with tag := s!"{label} invariant {j}"}
+      let rows := pts ++ [(v, Into.invariant start.1 parts.2 i s!"invariant {pos}")]
+      right
+      change (passChain f inv base label (v, parts.1) rest (j+1) rows).2.1.1 ∈
+        (passChain f inv base label (v, parts.1) rest (j+1) rows).1.map (·.1)
+      rcases pass_end f inv base label rest (v, parts.1) (j+1) rows with eq | mem
+      · obtain ⟨_, list, _⟩ := passChain_facts f inv base label rest (v, parts.1) (j+1) rows
+        rw [eq, list]
+        simp [rows]
+      · exact mem
+
+theorem raw_end (f : SourceFn) (inv : SPos → Option LocalInvariant) (e : SymEdge σ) :
+    (chainOf f inv e).2.2.1 = (SPt.of e.src, e.acts) ∨
+      (chainOf f inv e).2.2.1.1 ∈ (chainOf f inv e).2.1.map (·.1) := by
+  unfold chainOf
+  cases e.call with
+  | none => exact pass_end f inv _ _ _ _ _ _
+  | some c =>
+    let parts := c.after.partition fun | .leave _ => !e.passed.isEmpty | _ => false
+    let rows := [(e.callPoint, Into.continuation (SPt.of e.src) e.acts c.info parts.2)]
+    let start := (e.callPoint, parts.1)
+    let label := s!"edge {e.k}"
+    right
+    change (passChain f inv (SPt.of e.src) label start e.passed 0 rows).2.1.1 ∈
+      (passChain f inv (SPt.of e.src) label start e.passed 0 rows).1.map (·.1)
+    rcases pass_end f inv (SPt.of e.src) label e.passed start 0 rows with eq | mem
+    · obtain ⟨_, list, _⟩ := passChain_facts f inv (SPt.of e.src) label e.passed start 0 rows
+      rw [eq, list]
+      simp [start, rows]
+    · exact mem
+
+theorem read_off_machine {p : SPt} (plain : tagClass p.tag = 0) :
+    ∀ r ∈ fnReads prm sp src f, r.point ≠ p := by
+  intro r hr same
+  have sub := occurrence_keys (sp.localInvariant f) (fnChains prm sp src f)
+  obtain ⟨row, mem, key⟩ := List.mem_map.mp (sub.subset (List.mem_map.mpr ⟨r, hr, same⟩))
+  obtain ⟨slot, raw, found⟩ := List.mem_filterMap.mp mem
+  obtain ⟨c, hc, hs⟩ := List.mem_flatMap.mp raw
+  obtain ⟨e, _, rfl⟩ := List.mem_map.mp hc
+  obtain ⟨t, eq, tag⟩ := (chain_facts f (sp.localInvariant f) e).1 slot hs
+  unfold EdgeLayout.readSlot at found
+  split at found
+  · cases found
+    change slot.1 = p at key
+    rw [← key, eq] at plain
+    change tagClass t = 0 at plain
+    have := chainTag_class tag
+    omega
+  · cases found
+
+theorem no_previous {p : SPt} (plain : tagClass p.tag = 0) :
+    EdgeLayout.previousRead (fnReads prm sp src f) p = none := by
+  have absent : (fnReads prm sp src f).find? (·.point == p) = none :=
+    List.find?_eq_none.mpr fun r hr eq => read_off_machine prm sp src f plain r hr (beq_iff_eq.mp eq)
+  simp [EdgeLayout.previousRead, absent]
+
+theorem direct_back {p : SPt} (plain : tagClass p.tag = 0) {acts : List (Act σ)} :
+    ∀ seen xs, (p, acts) ∈ xs → (p, acts) ∈ EdgeLayout.backInputs (fnReads prm sp src f) seen xs
+  | _, [], h => nomatch h
+  | seen, (u, as') :: xs, h => by
+    rw [EdgeLayout.backInputs]
+    rcases List.mem_cons.mp h with eq | h
+    · cases eq
+      rw [no_previous prm sp src f plain]
+      exact List.mem_cons_self
+    · split
+      · exact List.mem_cons_of_mem _ (direct_back plain _ _ h)
+      · split
+        · exact direct_back plain _ _ h
+        · exact List.mem_cons_of_mem _ (direct_back plain _ _ h)
+
+theorem output_machine {p u : SPt} (plain : tagClass p.tag = 0) :
+    EdgeLayout.output (fnReads prm sp src f) u = p ↔ u = p := by
+  have off := read_off_machine prm sp src f plain
+  unfold EdgeLayout.output EdgeLayout.previousRead
+  cases found : (fnReads prm sp src f).find? (·.point == u)
+  · exact Iff.rfl
+  · rename_i r
+    simp only [Option.map_some, Option.getD_some]
+    have hr := List.mem_of_find?_eq_some found
+    constructor
+    · intro eq
+      apply False.elim
+      refine off _ ?_ eq
+      cases next : (fnReads prm sp src f).find? (·.pos == r.pos) with
+      | none => exact hr
+      | some _ => exact List.mem_of_find?_eq_some next
+    · intro eq
+      exact absurd ((beq_iff_eq.mp (List.find?_some found)).trans eq) (off _ hr)
+
+/-- A plain predecessor is its own representative. Sharing an earlier
+read cannot make a different machine statement supply its actions. -/
+theorem distinct_plain {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f)
+    (last : (chainOf f (sp.localInvariant f) e).2.2.1 = (SPt.of e.src, e.acts)) :
+    chainOf f (sp.localInvariant f) e ∈ fnDistinct prm sp src f := by
+  let reads := fnReads prm sp src f
+  let c := chainOf f (sp.localInvariant f) e
+  have plain : tagClass (SPt.of e.src).tag = 0 := by
+    rw [SPt.of_plain (live_at prm sp src f he).2.2]
+    exact tagClass_empty
+  have unchanged : EdgeLayout.finish reads c = c := by
+    have eq : EdgeLayout.output reads c.2.2.1.1 = c.2.2.1.1 := by
+      change EdgeLayout.output reads (chainOf f (sp.localInvariant f) e).2.2.1.1 = _
+      unfold c
+      rw [last]
+      exact (output_machine prm sp src f plain).mpr rfl
+    unfold EdgeLayout.finish
+    rw [eq]
+  have mem : c ∈ (fnChains prm sp src f).map (EdgeLayout.finish reads) :=
+    List.mem_map.mpr ⟨c, List.mem_map.mpr ⟨e, he, rfl⟩, unchanged⟩
+  obtain ⟨b, hb, key⟩ := distinct_rep _ mem
+  obtain ⟨u, hu, eu, shape⟩ := distinct_origin prm sp src f hb
+  have dst : b.1.dst = c.1.dst := congrArg Prod.fst key
+  have point : b.2.2.1.1 = c.2.2.1.1 := congrArg Prod.snd key
+  unfold c at dst point
+  rw [eu, chainOf_edge] at dst
+  rw [shape, last] at point
+  have raw := (output_machine prm sp src f plain).mp
+    (show EdgeLayout.output reads (chainOf f (sp.localInvariant f) u).2.2.1.1 = SPt.of e.src from point)
+  rcases raw_end f (sp.localInvariant f) u with eq | used
+  · rw [eq] at raw
+    have same := of_inj (live_at prm sp src f hu).2.2 (live_at prm sp src f he).2.2
+      ((live_at prm sp src f hu).2.1.trans (live_at prm sp src f he).2.1.symm) raw
+    have sameEdge := same_of_nodup_map (live_keys prm sp src f) u hu e he
+      (Prod.ext same (one_edge prm sp src f hu he same dst))
+    rw [shape, sameEdge] at hb
+    exact unchanged ▸ hb
+  · obtain ⟨slot, hs, eq⟩ := List.mem_map.mp used
+    obtain ⟨t, name, tag⟩ := (chain_facts f (sp.localInvariant f) u).1 slot hs
+    rw [← raw, ← eq, name] at plain
+    change tagClass t = 0 at plain
+    have := chainTag_class tag
+    omega
+
+/-- An edge ending directly at a non-header point has its last
 acts in the point's entry. -/
-theorem joined_takes {t : SourcePt} {r} (h : joinedOf prm src f (fnChains prm sp src f) t = some r)
-    {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) (dst : e.dst = t) (headed : headerOf e.passed = none) :
+theorem joined_takes {t : SourcePt} {r} (h : joinedOf prm src f (fnDistinct prm sp src f) t = some r)
+    {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) (dst : e.dst = t) (headed : headerOf e.passed = none)
+    (direct : (chainOf f (sp.localInvariant f) e).2.2.1 = (SPt.of e.src, e.acts)) :
     (chainOf f (sp.localInvariant f) e).2.2.1 ∈ takes r.1.2 := by
   have hdr := (chain_facts f (sp.localInvariant f) e).2.2.1
   obtain ⟨vs, last, passes, chain⟩ : ∃ vs last hdr, chainOf f (sp.localInvariant f) e = (e, vs, last, hdr) :=
     ⟨_, _, _, Prod.ext (chainOf_edge f (sp.localInvariant f) e) rfl⟩
-  have mem : (e, vs, last, passes) ∈ fnChains prm sp src f := List.mem_map.2 ⟨e, he, chain⟩
+  have mem : (e, vs, last, passes) ∈ fnDistinct prm sp src f :=
+    chain ▸ distinct_plain prm sp src f he direct
   rw [chain] at hdr ⊢
   rw [headed, Option.map_eq_none_iff] at hdr
   have arrives : (e.dst == t && passes.isNone) = true := by
@@ -403,7 +556,7 @@ theorem machine_entry {sig : EntrySig σ} (entry : sp.entry f = some sig) {p : S
     p = entryOf f ∨
       (∃ q part, q ∈ fnLoops prm sp src f ∧ fnHeaderPart prm sp src f settled q = some part ∧
         ∃ e ∈ liveEdges prm sp src f, e.dst = p ∧ headerOf e.passed = some q ∧ (SPt.of p, i) ∈ part.1) ∨
-      ∃ r, joinedOf prm src f (fnChains prm sp src f) p = some r ∧ r.1 = (SPt.of p, i) ∧
+      ∃ r, joinedOf prm src f (fnDistinct prm sp src f) p = some r ∧ r.1 = (SPt.of p, i) ∧
         ∃ e ∈ liveEdges prm sp src f, e.dst = p ∧ headerOf e.passed = none := by
   have named := (fn_nodup prm sp src f settled entry).2 _ mem
   have named : p.fn = f.name := named
@@ -437,9 +590,13 @@ theorem machine_entry {sig : EntrySig σ} (entry : sp.entry f = some sig) {p : S
     · exact .inl (of_inj caller e0caller (named.trans e0fn.symm) (Prod.mk.inj (List.mem_singleton.1 mem)).1)
   · -- The points of the chains.
     exfalso
-    obtain ⟨c, hc, mem⟩ := List.mem_flatMap.1 mem
+    have keys : SPt.of p ∈ ((fnChains prm sp src f).flatMap (·.2.1)).map (·.1) := (assigned_keys ((fnStages prm sp src f).flatMap (·.points))
+      ((fnChains prm sp src f).flatMap (·.2.1))).subset (List.mem_map.mpr ⟨_, mem, rfl⟩)
+    obtain ⟨slot, raw, key⟩ := List.mem_map.mp keys
+    obtain ⟨c, hc, mem⟩ := List.mem_flatMap.1 raw
     obtain ⟨e, _, rfl⟩ := List.mem_map.1 hc
     obtain ⟨t, eq, tag⟩ := (chain_facts f (sp.localInvariant f) e).1 _ mem
+    rw [key] at eq
     rcases chainTag_class tag with c | c
     · exact absurd (off eq c) (by decide)
     · exact absurd (off eq c) (by decide)
@@ -491,6 +648,133 @@ theorem machine_entry {sig : EntrySig σ} (entry : sp.entry f = some sig) {p : S
         · exact absurd (off mem.1 (tagClass_call e.k)) (by decide)
         · exact absurd (off mem.1 (tagClass_exit e.k)) (by decide)
 
+open EdgeLayout
+
+theorem walk_count (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt) (label : String) :
+    ∀ (passed : List Passed) (start : SPt × List (Act σ)) (j : Nat) (pts : List (SPt × Into σ SPt)),
+      ((passChain f inv base label start passed j pts).1.filterMap readSlot).length =
+        (pts.filterMap readSlot).length + (readPositions inv passed).length
+  | [], _, _, _ => by simp [passChain, readPositions]
+  | .header _ :: _, _, _, _ => by simp [passChain, readPositions]
+  | .invariant pos :: rest, start, j, pts => by
+    rw [passChain, readPositions]
+    cases h : inv pos with
+    | none => exact walk_count f inv base label rest start (j+1) pts
+    | some i =>
+      dsimp only
+      rw [walk_count f inv base label rest, List.filterMap_append, List.length_append]
+      simp [readSlot, Nat.add_assoc, Nat.add_comm]
+
+private theorem zip_right {α β γ : Type} (g : α → β → γ) :
+    ∀ (xs : List α) (ys : List β), ys.length = xs.length →
+      ∀ y ∈ ys, ∃ x, g x y ∈ xs.zipWith g ys
+  | [], [], _, _, h => nomatch h
+  | [], _ :: _, eq, _, _ => by simp at eq
+  | _ :: _, [], _, _, h => nomatch h
+  | x :: xs, b :: ys, eq, y, h => by
+    rw [List.zipWith]
+    rcases List.mem_cons.mp h with rfl | h
+    · exact ⟨x, List.mem_cons_self⟩
+    · obtain ⟨a, ha⟩ := zip_right g xs ys (by simpa using eq) y h
+      exact ⟨a, List.mem_cons_of_mem _ ha⟩
+
+theorem occurrence_of_slot {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f)
+    (direct : e.call = none) {v p acts i site}
+    (mem : (v, Into.invariant p acts i site) ∈ (chainOf f (sp.localInvariant f) e).2.1) :
+    ∃ r ∈ fnReads prm sp src f, r.point = v ∧ r.input = (p, acts) := by
+  let inv := sp.localInvariant f
+  let c := chainOf f inv e
+  have count : (c.2.1.filterMap readSlot).length = (readPositions inv c.1.passed).length := by
+    unfold c chainOf
+    rw [direct]
+    simpa using walk_count f inv (SPt.of e.src) s!"edge {e.k}" e.passed (SPt.of e.src, e.acts) 0 []
+  have slot : (v, (p, acts), i, site) ∈ c.2.1.filterMap readSlot :=
+    List.mem_filterMap.mpr ⟨_, mem, rfl⟩
+  let make := fun (pos : SPos) (point, input, i, site) =>
+    ({source := c.1.src, pos, point, input, inv := i, site} : EdgeLayout.Occurrence σ)
+  obtain ⟨pos, hp⟩ := zip_right make _ _ count _ slot
+  exact ⟨_, List.mem_flatMap.mpr ⟨c, List.mem_map.mpr ⟨e, he, rfl⟩, hp⟩, rfl, rfl⟩
+
+theorem initial_rep (reads group : List (EdgeLayout.Occurrence σ))
+    (unique : (reads.map (·.point)).Nodup) (sub : ∀ r ∈ group, r ∈ reads)
+    {r} (hr : r ∈ group) (direct : previousRead reads r.input.1 = none) :
+    r ∈ representatives reads group := by
+  let key := inputKey reads
+  refine List.mem_filterMap.mpr ⟨key r, List.mem_eraseDups.mpr (List.mem_map.mpr ⟨r, hr, rfl⟩), ?_⟩
+  cases found : group.find? (fun b => key b == key r) with
+  | none => exact absurd (beq_self_eq_true _) (List.find?_eq_none.mp found r hr)
+  | some b =>
+    have eq : inputKey reads b = inputKey reads r := beq_iff_eq.mp (List.find?_some found)
+    unfold inputKey at eq
+    rw [direct] at eq
+    cases prev : previousRead reads b.input.1 with
+    | some _ => rw [prev] at eq; cases eq
+    | none =>
+      rw [prev] at eq
+      exact congrArg some (same_of_nodup_map unique b (sub b (List.mem_of_find?_eq_some found))
+        r (sub r hr) (Prod.mk.inj eq).2)
+
+theorem stage_takes (reads : List (EdgeLayout.Occurrence σ)) {pos : SPos} {x}
+    (mem : x ∈ ((representatives reads (reads.filter (·.pos == pos))).map (readInput reads))) :
+    ∃ s, stage prm src f reads pos = some s ∧ ∃ y ∈ s.points, x ∈ takes y.2 := by
+  unfold stage
+  dsimp only
+  cases group : reads.filter (·.pos == pos) with
+  | nil => rw [group] at mem; cases mem
+  | cons r rest =>
+    rw [group] at mem
+    have fork : ∃ p, forkOf prm src f ((r :: rest).map (·.source)) = some p := by
+      unfold forkOf
+      dsimp only
+      split
+      · exact ⟨_, rfl⟩
+      · exact ⟨_, rfl⟩
+    obtain ⟨p, hp⟩ := fork
+    cases rest with
+    | nil =>
+      have single : representatives reads [r] = [r] := by
+        show [inputKey reads r].filterMap (fun k => [r].find? (fun t => inputKey reads t == k)) = _
+        simp
+      rw [single] at mem
+      simp only [single, List.map_cons, List.map_nil, List.head?_cons, Option.bind_eq_bind, Option.bind_some]
+      exact ⟨_, rfl, _, List.mem_cons_self, mem⟩
+    | cons b bs =>
+      simp only [List.head?_cons, Option.bind_eq_bind, Option.bind_some]
+      split
+      · rename_i eq
+        rw [eq] at mem
+        cases mem
+      · rename_i eq
+        rw [eq] at mem
+        exact ⟨_, rfl, _, List.mem_cons_self, mem⟩
+      · rw [hp, Option.bind_some]
+        exact ⟨_, rfl, _, List.mem_cons_self, mem⟩
+
+theorem initial_takes {sig : EntrySig σ} (entry : sp.entry f = some sig)
+    {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) (direct : e.call = none)
+    {v acts i site} (mem : (v, Into.invariant (SPt.of e.src) acts i site) ∈ (chainOf f (sp.localInvariant f) e).2.1) :
+    ∃ y ∈ fnPointsOnEdges prm sp src f, (SPt.of e.src, acts) ∈ takes y.2 := by
+  obtain ⟨r, hr, _, input⟩ := occurrence_of_slot prm sp src f he direct mem
+  have raw := (fn_tables prm sp src f settled entry).1
+  have unique := (occurrence_keys (sp.localInvariant f) (fnChains prm sp src f)).nodup
+    ((read_keys _).nodup raw)
+  have previous : previousRead (fnReads prm sp src f) r.input.1 = none := by
+    rw [input]
+    apply no_previous prm sp src f
+    change tagClass (SPt.of e.src).tag = 0
+    rw [SPt.of_plain (live_at prm sp src f he).2.2]
+    exact tagClass_empty
+  have rep := initial_rep (fnReads prm sp src f) ((fnReads prm sp src f).filter (·.pos == r.pos))
+    unique (fun _ h => (List.mem_filter.mp h).1) (List.mem_filter.mpr ⟨hr, beq_self_eq_true _⟩) previous
+  have eq : readInput (fnReads prm sp src f) r = (SPt.of e.src, acts) := by
+    unfold readInput output
+    rw [previous, input]
+    rfl
+  obtain ⟨s, hs, y, hy, take⟩ := stage_takes prm src f (fnReads prm sp src f) (pos := r.pos)
+    (List.mem_map.mpr ⟨r, rep, eq⟩)
+  exact ⟨y, stage_listed prm sp src f raw y (List.mem_flatMap.mpr ⟨s, List.mem_filterMap.mpr
+    ⟨r.pos, List.mem_eraseDups.mpr (List.mem_map.mpr ⟨r, hr, rfl⟩), hs⟩, hy⟩), take⟩
+
 /-- The code of a function has the acts of each edge it goes on by, where every
 point an edge arrives at is in its table. -/
 theorem live_listed {sig : EntrySig σ} (entry : sp.entry f = some sig)
@@ -498,11 +782,13 @@ theorem live_listed {sig : EntrySig σ} (entry : sp.entry f = some sig)
     {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) : ∃ acts, Begins e acts ∧
       Listed (buildFn prm sp src f settled).table (buildFn prm sp src f settled).nexts (SPt.of e.src, acts) := by
   have table := buildFn_table prm sp src f settled entry
-  have chainIn : ∀ x ∈ (chainOf f (sp.localInvariant f) e).2.1, x ∈ (buildFn prm sp src f settled).table := by
-    intro x hx
+  have chainIn : ∀ x ∈ (chainOf f (sp.localInvariant f) e).2.1,
+      (∀ points, EdgeLayout.assign points x = some x) → x ∈ (buildFn prm sp src f settled).table := by
+    intro x hx kept
     rw [table]
     refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))
-    exact List.mem_flatMap.2 ⟨chainOf f (sp.localInvariant f) e, List.mem_map.2 ⟨e, he, rfl⟩, hx⟩
+    exact List.mem_filterMap.mpr ⟨x, List.mem_flatMap.2 ⟨chainOf f (sp.localInvariant f) e,
+      List.mem_map.2 ⟨e, he, rfl⟩, hx⟩, kept _⟩
   cases called : e.call with
   | some c =>
     obtain ⟨leaves, after, shape⟩ : ∃ leaves after, chainOf f (sp.localInvariant f) e =
@@ -513,7 +799,7 @@ theorem live_listed {sig : EntrySig σ} (entry : sp.entry f = some sig)
       passChain_facts f (sp.localInvariant f) (SPt.of e.src) s!"edge {e.k}" e.passed (e.callPoint, leaves) 0
         [(e.callPoint, .continuation (SPt.of e.src) e.acts c.info after)]
     refine ⟨e.acts, begins_own e, .inl ⟨(e.callPoint, .continuation (SPt.of e.src) e.acts c.info after),
-      chainIn _ ?_, List.mem_singleton.2 rfl⟩⟩
+      chainIn _ ?_ (fun _ => rfl), List.mem_singleton.2 rfl⟩⟩
     rw [shape, list]
     simp
   | none =>
@@ -547,16 +833,24 @@ theorem live_listed {sig : EntrySig σ} (entry : sp.entry f = some sig)
           rw [table]
           exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
             (List.mem_flatMap.2 ⟨part, hp, ht⟩)))
-        · refine .inr ⟨part.2.1, ?_, taken⟩
-          rw [buildFn_nexts prm sp src f settled entry]
-          exact List.mem_map.2 ⟨part, hp, rfl⟩
-      · refine .inl ⟨r.1, ?_, joined_takes prm sp src f is he rfl ((alike e' he' dst).trans headed)⟩
+        · refine .inr ⟨EdgeLayout.nexts (fnReads prm sp src f) part.2.1, ?_, ?_⟩
+          · rw [buildFn_nexts prm sp src f settled entry]
+            exact List.mem_map.2 ⟨part, hp, rfl⟩
+          · rw [last] at taken ⊢
+            exact direct_back prm sp src f (by
+              rw [SPt.of_plain (live_at prm sp src f he).2.2]
+              exact tagClass_empty) [] _ taken
+      · refine .inl ⟨r.1, ?_, joined_takes prm sp src f is he rfl ((alike e' he' dst).trans headed) last⟩
         rw [eq]
         exact mem
-    · refine ⟨now, ⟨begins, fun nil => ?_⟩, .inl ⟨_, chainIn _ (by rw [shape]; exact mem),
-        List.mem_singleton.2 rfl⟩⟩
-      rw [nil] at mem
-      simp [passChain] at mem
+    · obtain ⟨y, hy, take⟩ := initial_takes prm sp src f settled entry he called
+        (v := v) (acts := now) (i := i) (site := site) (by rw [shape]; exact mem)
+      refine ⟨now, ⟨begins, fun nil => ?_⟩, .inl ⟨y, ?_, take⟩⟩
+      · rw [nil] at mem
+        simp [passChain] at mem
+      · rw [table]
+        exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+          (List.mem_append_right _ hy)))
 
 /-- The code of a function has the acts of each edge that ends its
 activation. -/

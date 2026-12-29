@@ -579,37 +579,52 @@ def readSlot (slot : SPt × Into σ SPt) :
   | .invariant p acts i site => some (slot.1, (p, acts), i, site)
   | _ => none
 
+def readPositions (inv : SPos → Option LocalInvariant) : List Passed → List SPos
+  | [] | .header _ :: _ => []
+  | .invariant pos :: rest =>
+    match inv pos with
+    | none => readPositions inv rest
+    | some _ => pos :: readPositions inv rest
+
 def occurrences (inv : SPos → Option LocalInvariant) (chain : EdgeChain σ) : List (Occurrence σ) :=
-  let positions := (chain.1.passed.takeWhile fun
-    | .invariant _ => true
-    | .header _ => false).filterMap fun
-      | .invariant pos => if (inv pos).isSome then some pos else none
-      | .header _ => none
+  let positions := readPositions inv chain.1.passed
   let reads := chain.2.1.filterMap readSlot
   positions.zipWith (fun pos (point, input, i, site) =>
     { source := chain.1.src, pos, point, input, inv := i, site }) reads
 
-/-- Positions reached more than once have one common output. A subsequent
-join counts that output once even if several machine edges took it. -/
-def output (reads : List (Occurrence σ)) (p : SPt) : SPt :=
-  match reads.find? (·.point == p) with
-  | none => p
-  | some r => ((reads.find? (·.pos == r.pos)).getD r).point
+/-- Only an earlier shared read can have a shared continuation. Until
+then the acts belong to the particular incoming edge, even when two
+edges leave the same machine statement. -/
+def previousRead (reads : List (Occurrence σ)) (p : SPt) : Option SPt :=
+  (reads.find? (·.point == p)).map fun r => ((reads.find? (·.pos == r.pos)).getD r).point
 
-def distinctInputs (xs : List (SPt × List (Act σ))) : List (SPt × List (Act σ)) :=
-  (xs.map (·.1)).eraseDups.filterMap fun p => (xs.lookup p).map (p, ·)
+def output (reads : List (Occurrence σ)) (p : SPt) : SPt :=
+  (previousRead reads p).getD p
+
+def inputKey (reads : List (Occurrence σ)) (r : Occurrence σ) : Bool × SPt :=
+  match previousRead reads r.input.1 with
+  | some p => (true, p)
+  | none => (false, r.point)
+
+def representatives (reads group : List (Occurrence σ)) : List (Occurrence σ) :=
+  let key := inputKey reads
+  (group.map key).eraseDups.filterMap fun k => group.find? (fun r => key r == k)
+
+def readInput (reads : List (Occurrence σ)) (r : Occurrence σ) : SPt × List (Act σ) :=
+  (output reads r.input.1, r.input.2)
 
 structure Stage (σ : StateSetting) where
   pos : SPos
   points : List (SPt × Into σ SPt)
-  choice : Option (String × List SPt)
+  choice : Option (String × List (Bool × SPt))
 
 def stage (prm : RowParams) (src : Source) (f : SourceFn) (reads : List (Occurrence σ))
     (pos : SPos) : Option (Stage σ) := do
   let group := reads.filter (·.pos == pos)
   let r ← group.head?
   let out := r.point
-  let inputs := distinctInputs (group.map fun t => (output reads t.input.1, t.input.2))
+  let reps := representatives reads group
+  let inputs := reps.map (readInput reads)
   match inputs with
   | [] => none
   | [(p, acts)] => return ⟨pos, [(out, .invariant p acts r.inv r.site)], none⟩
@@ -621,7 +636,7 @@ def stage (prm : RowParams) (src : Source) (f : SourceFn) (reads : List (Occurre
     let second ← group[1]?
     let before := second.point
     return ⟨pos, [(before, .join j fork inputs), (out, .invariant before [] r.inv r.site)],
-      some (j, inputs.map (·.1))⟩
+      some (j, reps.map (inputKey reads))⟩
 
 def events (reads : List (Occurrence σ)) (stages : List (Stage σ)) (edge : List (Occurrence σ)) :
     List EdgeEvent :=
@@ -629,7 +644,7 @@ def events (reads : List (Occurrence σ)) (stages : List (Stage σ)) (edge : Lis
     let choice : Option EdgeEvent := do
       let part ← stages.find? (fun (s : Stage σ) => s.pos == r.pos)
       let (j, inputs) ← part.choice
-      let i ← inputs.findIdx? (· == output reads r.input.1)
+      let i ← inputs.findIdx? (· == inputKey reads r)
       return EdgeEvent.choose j i
     choice.toList ++ [.read r.pos]
 
@@ -656,9 +671,21 @@ def chainPoints (walks : List (EdgeChain σ)) (stages : List (Stage σ)) : List 
   let points := stages.flatMap (·.points)
   (walks.flatMap (·.2.1)).filterMap (assign points)
 
+/-- A loop can receive several direct back edges. Coalesce only the
+continuations that already went through the same local read. -/
+def backInputs (reads : List (Occurrence σ)) :
+    List SPt → List (SPt × List (Act σ)) → List (SPt × List (Act σ))
+  | _, [] => []
+  | seen, (p, acts) :: rest =>
+    match previousRead reads p with
+    | none => (p, acts) :: backInputs reads seen rest
+    | some q =>
+      if seen.contains q then backInputs reads seen rest
+      else (q, acts) :: backInputs reads (q :: seen) rest
+
 def nexts (reads : List (Occurrence σ)) (part : SPt × List (SPt × List (Act σ))) :
     SPt × List (SPt × List (Act σ)) :=
-  (part.1, distinctInputs (part.2.map fun (p, acts) => (output reads p, acts)))
+  (part.1, backInputs reads [] part.2)
 
 end EdgeLayout
 
