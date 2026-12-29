@@ -480,6 +480,7 @@ import Fixtures.RangesBelow
 import Fixtures.CallReach
 import Fixtures.SiblingArguments
 import Fixtures.RowCover
+import Fixtures.ReturnedStores
 import Fixtures.MemberReads
 import Fixtures.MemberBounds
 import Fixtures.MemberStores
@@ -509,6 +510,11 @@ import Fixtures.KeptWays
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
+import Fixtures.ReferentVersions
+import Fixtures.ReferentCombinations
+import Fixtures.ParameterReads
+import Fixtures.ReferentVersionsTesting
+import Fixtures.VersionCutsTesting
 import Fixtures.PrefixDescription
 import Fixtures.RootKeys
 import Fixtures.FormationCuts
