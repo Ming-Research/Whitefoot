@@ -1376,14 +1376,14 @@ variable {C P : Type} [Code C P] [DecidableEq Ty]
 
 /-- The places the shape at a row's end leaves alone: the control's pending
 destinations, and the state a new begin binder waits for. -/
-abbrev endHoles (d : RowContext C P Ty) (name : String) : List Place :=
+abbrev endHoles (d : RowInput C P Ty) (name : String) : List Place :=
   referentHoles (d.ctl.waitingBinder d.node) name d.ctl.pendingDest
 
-theorem dest_hole (d : RowContext C P Ty) (name : String) {z : Place} (hz : z ∈ d.ctl.pendingDest) :
+theorem dest_hole (d : RowInput C P Ty) (name : String) {z : Place} (hz : z ∈ d.ctl.pendingDest) :
     z ∈ endHoles d name :=
   List.mem_append_right _ hz
 
-theorem end_hole (d : RowContext C P Ty) (name : String) {z : Place} (hz : z ∈ endHoles d name) :
+theorem end_hole (d : RowInput C P Ty) (name : String) {z : Place} (hz : z ∈ endHoles d name) :
     z ∈ d.ctl.pendingDest ∨ ∃ o, z = ⟨.state o, []⟩ := by
   rcases List.mem_append.mp hz with waits | pending
   · obtain ⟨⟨x, q⟩, mem, here⟩ := List.mem_filterMap.mp waits
@@ -1405,7 +1405,7 @@ theorem end_hole (d : RowContext C P Ty) (name : String) {z : Place} (hz : z ∈
 
 /-- The holes a selection carries through the row are the holes at its end
 and the entry targets. -/
-theorem selection_holes (d : RowContext C P Ty) (name : String) {z : Place}
+theorem selection_holes (d : RowInput C P Ty) (name : String) {z : Place}
     (hz : z ∈ selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl name) :
     z ∈ endHoles d name ++ rowEntryTargets d.m.store d.b d.f.act d.j := by
   unfold selectionHoles at hz
@@ -1431,7 +1431,7 @@ theorem selection_holes (d : RowContext C P Ty) (name : String) {z : Place}
 
 /-- The entry targets, and the open statement's state, lie outside the
 activation. -/
-theorem entry_outside (d : RowContext C P Ty) {z : Place}
+theorem entry_outside (d : RowInput C P Ty) {z : Place}
     (hz : z ∈ rowEntryTargets d.m.store d.b d.f.act d.j) : outsideAct d.f.act z = true := by
   unfold rowEntryTargets rowHoles at hz
   simp only [List.nil_append, List.mem_append] at hz
@@ -1499,7 +1499,7 @@ theorem entry_target (d : RowDone C P Ty) (typed : RowEntriesTyped) {x : Place}
   have tk := List.all_eq_true.mp typAll k (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hk).1)
   simp only [hk, row, Bool.not_true, Bool.false_or] at tk
   have bt := tk
-  have same := (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).2.1 p
+  have same := (rowPrefixReferencesFromInput C P Ty d d.toRowRun.source_records).2.1 p
   unfold heldTargets at hin
   cases hr : d.m.store.root? (.binding d.f.act (entryName p)) with
   | none => simp [hr] at hin
@@ -1596,7 +1596,7 @@ theorem open_target (d : RowDone C P Ty) (openTyped : OpenStateRootTyped) {x : P
 /-- A named constant holds a value of its declared type's shape in a store
 with the constants of the one the row starts from: it did when the run
 started, and no step writes one. -/
-theorem constant_fit_of (d : RowContext C P Ty) {s : Store} (same : ConstantsKept.ConstsSame d.m.store s) {c : String} {T : Ty}
+theorem constant_fit_of (d : RowInput C P Ty) {s : Store} (same : ConstantsKept.ConstsSame d.m.store s) {c : String} {T : Ty}
     (hT : d.R.rootTy d.st.frames s (.constant c) = some T) :
     holdsFitExcept d.R.tc s T ⟨.constant c, []⟩ [] = true :=
   constantsHeld_fit (constantsHeld_same same (d.reached.2.2.1.constantsHeld d.reached.2.2.2.1)) hT
@@ -1610,7 +1610,7 @@ theorem constant_fit (d : RowDone C P Ty) {c : String} {T : Ty}
 
 /-- A binding of the running activation the stack's declarations give a type is
 an own-mode binding of the body, declared with that type. -/
-theorem own_of_typed (d : RowContext C P Ty) {s : Store} {x : String} {T : Ty}
+theorem own_of_typed (d : RowInput C P Ty) {s : Store} {x : String} {T : Ty}
     (hT : d.R.rootTy d.st.frames s (.binding d.f.act x) = some T) : d.b.decl? x = some (T, .own) := by
   simp only [SeqRun.rootTy, stackRootTy] at hT
   cases hf : d.st.frames.find? (·.act == d.f.act) with

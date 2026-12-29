@@ -298,7 +298,7 @@ theorem recorded_write {P : Type} {reach : StrandReach} {row next : Row P}
 
 /-- Proofs about the store across an interval can follow the actual access
 at each index. The first and last observations may be at event boundaries. -/
-theorem root_interval {C P : Type} [Code C P] (d : RowContext C P Ty)
+theorem root_interval {C P : Type} [Code C P] (d : RowInput C P Ty)
     {start count : Nat} {s : Store} {root : Root}
     (begin : d.snapshot start = some s) (within : start + count ≤ (RowEvent.accesses d.events).length)
     (kept : ∀ x : RowAccess d.toRowRun, start ≤ (RowEvent.accesses x.prior).length →
@@ -368,7 +368,7 @@ private theorem unique_index {xs : List String} (unique : xs.Nodup) {i j : Nat} 
 
 section Event
 
-variable {C P : Type} [Code C P] {d : RowContext C P Ty}
+variable {C P : Type} [Code C P] {d : RowInput C P Ty}
 
 private theorem same_access_stores (x y : RowAccess d.toRowRun)
     (index : (RowEvent.accesses x.prior).length = (RowEvent.accesses y.prior).length) :
@@ -1282,7 +1282,7 @@ theorem source_marked_here {c : Ctx Ty} {val : Valuation} {entry s : Store} {act
 
 section Conclusion
 
-variable {C P : Type} [Code C P] {d : RowContext C P Ty}
+variable {C P : Type} [Code C P] {d : RowInput C P Ty}
 
 /-- The reference variable an event binds is declared as one. -/
 theorem binding_declared {d : RowRun C P Ty} {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
@@ -1697,7 +1697,7 @@ theorem fresh_suffix {c : Ctx Ty} {val : Valuation} {entry s : Store}
 /-- Compare a freshly resolved operand against the common target map
 at its event boundary. Here the execution supplies the preceding
 reference records directly, including bindings made in this node. -/
-theorem boundary_selection {C P : Type} [Code C P] {d : RowContext C P Ty}
+theorem boundary_selection {C P : Type} [Code C P] {d : RowInput C P Ty}
     {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} {p : RPlace Ty} {sel : Sel}
     {G : TargetMap} {a : AState Ty} (cut : d.boundary pre s prior)
     (good : Joins.Good (fun _ => True) a)
@@ -1716,7 +1716,7 @@ theorem boundary_selection {C P : Type} [Code C P] {d : RowContext C P Ty}
 
 /-- Before a fresh operand, the execution's reference records agree
 with the holder that the boundary witness selects. -/
-theorem bound_lookup {C P : Type} [Code C P] {d : RowContext C P Ty}
+theorem bound_lookup {C P : Type} [Code C P] {d : RowInput C P Ty}
     {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} {name : String} {sel : Sel}
     (cut : d.boundary pre s prior)
     (held : (s.root? (.binding d.f.act name)).bind Held.sel? = some sel) :
@@ -1732,7 +1732,7 @@ theorem bound_lookup {C P : Type} [Code C P] {d : RowContext C P Ty}
 
 /-- A captured lookup at any event boundary agrees with a reference
 held there. The name need not have a binding event in this node. -/
-theorem boundary_lookup {C P : Type} [Code C P] {d : RowContext C P Ty}
+theorem boundary_lookup {C P : Type} [Code C P] {d : RowInput C P Ty}
     {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} {name : String} {sel : Sel}
     (cut : d.boundary pre s prior)
     (held : (s.root? (.binding d.f.act name)).bind Held.sel? = some sel) :
@@ -1761,14 +1761,14 @@ theorem boundary_lookup {C P : Type} [Code C P] {d : RowContext C P Ty}
     obtain ⟨tail, eq⟩ := cut.1
     rw [← eq, List.flatMap_append]
     exact List.mem_append_left _ within
-  rw [← ((rowPrefixBindings C P Ty d).2 pre s prior cut).1 name written]
+  rw [← d.toRowRun.written_lookup (x := name) cut written]
   exact bound_lookup (d := d) cut held
 
 end Records
 
 section Binding
 
-variable {C P : Type} [Code C P] {d : RowContext C P Ty}
+variable {C P : Type} [Code C P] {d : RowInput C P Ty}
 
 private theorem event_formed {e : Ev Ty} (he : e ∈ d.node.evs) : e.referentFormed d.context = true := by
   have allowed := d.toRowRun.binding_formed
@@ -2065,7 +2065,7 @@ private theorem binding_finish {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {p
   exact witness.finish same roots decl layout mem stored
 
 /-- The coherent witness after a binding event for one new holder. -/
-private theorem binding_witness {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior later : List RowEvent}
+theorem binding_witness {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior later : List RowEvent}
     {G : TargetMap} {holder : Holder Ty}
     (before : d.boundary pre s prior) (after : d.boundary (pre ++ [e]) u later)
     (forms : d.formations pre e s prior) (records : d.sourceRecords)
@@ -2192,7 +2192,7 @@ end Binding
 theorem rowBindingShares : RowBindingShares := by
   intro distinct C P Ty instCode instEq d pre e s s' prior later G
   intro val a before after _ forms shared h member _ bound
-  exact binding_witness before after forms (rowPrefixBindings C P Ty d).1 shared member bound
+  exact binding_witness (d := d.toInput) before after forms d.toRowRun.source_records shared member bound
     (distinct C P Ty d.R d.m d.strand d.st d.f d.reached d.running)
 
 end RowBinding

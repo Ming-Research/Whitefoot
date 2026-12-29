@@ -244,7 +244,7 @@ variable (d : RowDone C P Ty) {callers : List (Frame P)} {g : Frame P} {q : Plac
 
 /-- The key sets the running frame was passed are held on entry to its row,
 where they are live: they lie outside the activation. -/
-theorem entry_sets (d : RowContext C P Ty) (live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store q) :
+theorem entry_sets (d : RowInput C P Ty) (live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store q) :
     EntryKeySetsHeld d d.m.store := by
   intro p hp held root
   obtain ⟨_, _, _, apart⟩ := d.shared
@@ -1302,7 +1302,8 @@ theorem step_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R 
 /-- At every machine of an agreed run the key sets each frame's arguments
 depend on are live, and no place a frame writes on its return covers one of a
 frame below it. -/
-theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) :
+theorem keysOnArrival (reach : R.ReachedWith (fun _ => True) m) (live : m.statementsLive)
+    (past : ∀ u, R.StrictlyBefore m u → R.Reached u) (run : R.AgreedRun m) :
     KeysHeld R m := by
   induction run with
   | start _ _ =>
@@ -1330,7 +1331,10 @@ theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) :
     subst same
     exact List.all_eq_true.mp (args.values.selectors y t par v one) q selects
   | @step m m' src run step _ _ _ old =>
-    have here : R.Reached m := reach.before (reaches_of_agreed run) step
+    have here : R.Reached m := past m ⟨reaches_of_agreed run, m', src, step, .refl _⟩
+    have prev : KeysHeld R m := old here.bare here.statementsLive (by
+      rintro u ⟨hu, v, src', next, rest⟩
+      exact here.passed hu next rest)
     have goes := step
     have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → KeysHeld R x → KeysHeld R y := by
       intro x y hs ht held z hz
@@ -1340,7 +1344,7 @@ theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) :
     cases here.2.2.1.steps goes with
     | @shift s _ sh =>
       have kept : ∀ y ∈ m.strands, StackKeys R m'.store y.frames := fun y hy =>
-        (old here y hy).keep
+        (prev y hy).keep
           (fun g hg x w ts saved _ => by rwa [sh.bindings here.2.2.1 hy hg (entryName x)] at saved)
           fun g hg q key backed => backed.same (sh.root fun t changes x root => by
             have near := (key_place here run sh.live hy hg key).1
@@ -1371,12 +1375,17 @@ theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) :
         · exact (Option.some.inj next).symm
         · cases next
       have next : R.At m' := here.2.2.1.tail goes
-      rw [eq] at next reach ⊢
-      exact carry (x := u) rfl rfl (step_keys here run (old here) hu reach.statementsLive fun _ hx => next.home hx)
-    | host s => exact production_keys here run (old here) step
+      rw [eq] at next live ⊢
+      exact carry (x := u) rfl rfl (step_keys here run prev hu live fun _ hx => next.home hx)
+    | host s => exact production_keys here run prev step
     | terminate =>
       obtain ⟨_, _, _, hs, _, _, ht, _⟩ := stepAt_terminate step
-      exact carry hs ht (old here)
+      exact carry hs ht prev
+
+theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) : KeysHeld R m := by
+  apply keysOnArrival reach.bare reach.statementsLive _ run
+  rintro u ⟨hu, v, src, step, rest⟩
+  exact reach.passed hu step rest
 
 /-- On entry to a row the key sets each reference parameter was passed with are
 held [PRE-1]. The row keeps them (`RowShape.entry_keys_kept`), so they are held

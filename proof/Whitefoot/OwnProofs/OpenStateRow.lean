@@ -1,3 +1,5 @@
+import Whitefoot.OwnProofs.Arrivals
+import Whitefoot.OwnProofs.EntryKeySets
 import Whitefoot.OwnProofs.OpenStateShaped
 import Whitefoot.OwnProofs.RowBoundary
 import Whitefoot.OwnProofs.RowControl
@@ -42,16 +44,6 @@ theorem entry (d : RowWhole C P Ty) (fit : d.R.OpenFit d.m)
   have binding : StatementBindings.BinderNames d.R d.m o (d.b.decl? x) :=
     ⟨d.f, d.b, x, ⟨d.st, mem, head, d.fn, d.j, d.point, d.body, binder⟩, ⟨[], saved⟩, rfl⟩
   exact ⟨t, o, types.agree o _ _ binding named.names, by simp [boundState, saved], whole⟩
-
-/-- The binding types on arrival need the facts at the source of the
-incoming step. The destination's row supplies no binding type here. -/
-theorem bindingTypes {R : SeqRun C P Ty} {m : Machine P} (here : R.At m)
-    (past : ∀ u, R.StrictlyBefore m u → R.Reached u) :
-    StatementBindings.BindersTyped R m := by
-  rcases here.last with rfl | ⟨u, src, earlier, step⟩
-  · exact StatementBindings.typed_start
-  · have reached := past u ⟨earlier, m, src, step, .refl _⟩
-    exact StatementBindings.typed_step reached (StatementBindings.bindersTyped_reached reached) step
 
 /-- The stack lookup for an open state agrees with the saved declaration,
 even when an earlier binding in the search names the same object. -/
@@ -144,121 +136,6 @@ theorem unchanged (d : RowRun C P Ty) (o : ObjId)
     d.store.root? (.state o) = d.m.store.root? (.state o) :=
   d.boundary_invariant (Q := fun u => u.root? (.state o) = d.m.store.root? (.state o)) rfl
     (fun x old => (RowOperands.advance_root x.advance _ (outside x)).trans old) d.finalBoundary
-
-/-- The result check of an end take relates its actual length write to
-the length its own read found. -/
-private theorem pop_length (d : RowRun C P Ty) {pre post : List (Ev Ty)} {p : RPlace Ty}
-    {dest : String} {s : Store} {prior : List RowEvent}
-    (events : d.node.evs = pre ++ .pop p dest :: post) (k : d.TakeAccesses pre p dest s prior)
-    (start : k.start = (d.captures pre).accesses +
-      (resolveAccesses d.widths d.context (d.captures pre).input p).length) :
-    (Written.value (heldPred (s.get? k.len.access.place)) : Written Ty).leaves
-      d.R.tc (k.shorten.after.get? k.shorten.access.place) = true := by
-  let input := (d.captures pre).input
-  let reads := resolveAccesses d.widths d.context input p
-  let locs := resolve input p
-  let n := (d.captures pre).accesses
-  let writes : List (SAccess Ty) :=
-    [wordRead locs p Layout.len, wordRead locs p Layout.head, wordRead locs p Layout.cap,
-      ⟨.consume, locs.map (·.extend [.part k.windowTy .last]), false, some (p.extend [.part k.windowTy .last]), none⟩,
-      ⟨.write, locs.map (·.extend [.measure Layout.len]), false, some (p.extend [.measure Layout.len]), none⟩,
-      ⟨.write, [bindingLoc dest], false, none, none⟩]
-  have type : d.context.body.placeTy d.context.tc p = some k.windowTy := k.type
-  have accesses : evAccesses d.widths d.context input (d.captures pre).index (.pop p dest) =
-      reads ++ writes := by
-    simp only [evAccesses, type, Option.map_some] <;> rfl
-  have len : n + (evAccesses d.widths d.context input (d.captures pre).index (.pop p dest)).length - 6 =
-      k.start := by
-    rw [accesses]
-    change k.start = n + reads.length at start
-    simp only [writes, List.length_append, List.length_cons, List.length_nil]
-    omega
-  have slot : n + (evAccesses d.widths d.context input (d.captures pre).index (.pop p dest)).length - 3 =
-      k.start + 3 := by
-    rw [accesses]
-    change k.start = n + reads.length at start
-    simp only [writes, List.length_append, List.length_cons, List.length_nil]
-    omega
-  have held := (d.event_writes events).2
-  change writesHeld d.R.tc d.snapshot (RowEvent.accesses d.events) n
-    (evAccesses d.widths d.context input (d.captures pre).index (.pop p dest)) _ = true at held
-  simp only [evWrites] at held
-  rw [len, slot, accesses] at held
-  rw [RowWrites.held_skip (RowOwners.noWrites_resolve _ _ _)] at held
-  change k.start = n + reads.length at start
-  rw [← start] at held
-  have result : (Written.value (heldPred (foundAt d.snapshot (RowEvent.accesses d.events) k.start)) :
-      Written Ty).leaves d.R.tc (leftAt d.snapshot (RowEvent.accesses d.events) (k.start + 4)) = true := by
-    change ((Written.value (heldPred (foundAt d.snapshot (RowEvent.accesses d.events) k.start)) :
-      Written Ty).leaves d.R.tc (leftAt d.snapshot (RowEvent.accesses d.events) (k.start + 4)) && _) = true at held
-    exact (Bool.and_eq_true_iff.mp held).1
-  rw [← k.shortenIndex, k.shorten.left, ← k.lenIndex, k.len.found, k.lenStore] at result
-  exact result
-
-/-- For a pop of a window inside an open state, the actual slot consumption
-and length write together preserve exact fit of the state. -/
-theorem pop_pair (d : RowRun C P Ty) {pre post : List (Ev Ty)} {p : RPlace Ty}
-    {dest : String} {s : Store} {prior : List RowEvent}
-    (events : d.node.evs = pre ++ .pop p dest :: post) (k : d.TakeAccesses pre p dest s prior)
-    (start : k.start = (d.captures pre).accesses +
-      (resolveAccesses d.widths d.context (d.captures pre).input p).length)
-    (lenPlace : k.len.access.place = k.window.below [Layout.len])
-    {o : ObjId} {t : Ty}
-    (above : (⟨.state o, []⟩ : Place).covers k.window = true)
-    (root : d.R.rootTy d.st.frames s (.state o) = some t)
-    (fit : holdsFitExcept d.R.tc s t ⟨.state o, []⟩ [] = true) :
-    holdsFitExcept d.R.tc k.shorten.after t ⟨.state o, []⟩ [] = true := by
-  obtain ⟨_, _, _, fresh, _⟩ := k.takeOperand (p.extend [.part k.windowTy .last]) rfl
-  rw [k.takeStore, k.takeRefs] at fresh
-  obtain ⟨last, selected, member⟩ := k.slot
-  obtain ⟨storage, n, h, c, desc, pos, slotPlace⟩ := RowShape.part_slot fresh k.resolves selected member
-  have law : LawfulCells d.R.tc := d.runs.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-  have address : RowEdit.addressTy d.R.tc s (d.R.rootTy d.st.frames s) ⟨.state o, []⟩ = some t := by
-    simp [RowEdit.addressTy, RowEdit.route, root]
-  have typed := (callsTyped_at d.runs.1.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole)
-    (d.mem_whole (show .pop p dest ∈ d.node.evs by rw [events]; simp))).1
-  simp only [evTyped, k.type, Bool.and_eq_true] at typed
-  have window := RowShape.part_window k.type typed.1
-  have word : ∃ b sg x, s.get? (k.window.below [Layout.len]) = some (.owned (.int b sg x)) := by
-    have present : (wordAt s k.window Layout.len).isSome = true := by
-      cases eq : wordAt s k.window Layout.len with
-      | none => simp [descriptor, eq] at desc
-      | some _ => rfl
-    unfold wordAt at present
-    split at present
-    · exact ⟨_, _, _, ‹_›⟩
-    · cases present
-  obtain ⟨b, sg, x, word⟩ := word
-  obtain ⟨v, own⟩ := EntriesTyped.get_owned_of_below (by simp) word
-  obtain ⟨m, shape⟩ := FitEdit.fit_down law fit address (RowEdit.storage_facts storage).1 above own
-  have take := (RowShape.advance_consume k.take.advance k.takeKind).1
-  rw [k.takeStore, slotPlace] at take
-  have index : (RowEvent.accesses k.take.prior).length + 1 = (RowEvent.accesses k.shorten.prior).length := by
-    rw [k.takeIndex, k.shortenIndex]
-  have middle : k.shorten.before = k.take.after := by
-    have snap := k.take.snapshot_after
-    rw [index] at snap
-    exact Option.some.inj ((k.shorten.path.storeBefore (point := d.f.point)).symm.trans snap)
-  have written := pop_length d events k start
-  rw [lenPlace, word, k.shortenPlace] at written
-  have left : k.shorten.after.get? (k.window.below [Layout.len]) =
-      some (.owned (.int b sg (x - 1))) := by
-    simpa [heldPred, Written.leaves] using written
-  have shorten : k.take.after.put (k.window.below [Layout.len]) (some (.owned (.int b sg (x - 1)))) =
-      some k.shorten.after := by
-    have step := RowShape.advance_write k.shorten.advance k.shortenKind (by rw [k.shortenPlace]; exact left)
-    rw [middle, k.shortenPlace] at step
-    rcases step with put | same
-    · exact put
-    · exfalso
-      have apart := FitEdit.word_apart
-        (ov_covers_refl (k.window.below [Layout.slots, (d.R.tc.subscript k.windowTy).slot h c (n - 1)]))
-        (show Layout.len ≠ Layout.slots by decide)
-      rw [same, StateProof.get?_put_apart take apart, word] at left
-      simp only [Option.some.injEq, Held.owned.injEq, Owned.int.injEq, true_and] at left
-      omega
-  exact (FitEdit.take_fit law take shorten word desc pos storage window ⟨m, v, own, shape⟩ fit address
-    (fun cover => (FitEdit.same_of_cover cover (Nat.zero_le _)).symm)).1
 
 /-- A consuming update clears the actual control destination at the
 marked access. Its address's type is checked in the store of the take. -/
@@ -540,5 +417,87 @@ theorem ofCompleted {R : SeqRun C P Ty} {m : Machine P}
           out := SeqRun.outAt_of (R := R) body (pass.atNode (List.getElem?_eq_some_iff.mp atNode).1).after,
           result }
       exact completed d rfl rfl
+
+open RowShape
+
+/-- Only the strict prefixes need the mutual induction on shape, selection
+and occupancy. At the last event use the whole-value result directly. -/
+private theorem through_last (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.m.store)
+    (initial : ∀ x t q, x ∈ d.b.openBinders d.j → d.b.decl? x = some (t, .ref) →
+      boundState d.m.store d.f.act x = some q → holdsFitExcept d.R.tc d.m.store t q [] = true)
+    (quiet : d.node.beginsAtomic = false) (pre : List (Ev Ty)) (e : Ev Ty) (s : Store) (prior : List RowEvent)
+    (last : d.node.evs = pre ++ [e]) (cut : d.boundary pre s prior) :
+    WholeBoundary d.toRowRun pre s ∧
+      (Replaces e → WholeBoundary d.toRowRun (pre ++ [e]) d.store) := by
+  have lt : pre.length < d.node.evs.length := by simp [last]
+  have sound : RowBoundary.BoundarySound d pre s prior := by
+    refine RowBoundary.sound_through d keys pre.length ?_ ?_ _ pre s prior rfl cut (Nat.le_refl _)
+    · intro u es atStart
+      obtain ⟨rfl, _⟩ := start_cut (d := d) atStart
+      have agrees := d.agrees
+      simp only [frameAgrees, fitsIn, Bool.and_eq_true] at agrees
+      have empty : boundaryHoles d [] = [] := by
+        unfold boundaryHoles
+        exact if_pos (show 0 < d.node.evs.length by omega)
+      unfold BoundaryShaped
+      rw [empty, (d.capturePositions []).2.2.1]
+      exact ⟨agrees.1.1.1.1, agrees.1.1.1.2, initial⟩
+    · intro p a tail u v es fs le split before after shape selected occupied
+      have strict := Nat.lt_of_le_of_lt le lt
+      have next : InnerBoundary d (p ++ [a]) :=
+        ⟨by unfold boundaryHoles; exact if_pos strict, Nat.lt_of_lt_of_le strict d.within.length_le⟩
+      exact Here.step ⟨split, before, RowFormedStep.before_at split before quiet shape, selected, occupied⟩ next after
+  have H : Here d pre e [] s prior :=
+    ⟨last, cut, RowFormedStep.before_at last cut quiet sound.shaped, sound.fits keys last cut, sound.occupied⟩
+  have full := sound.shaped
+  unfold BoundaryShaped at full
+  rw [RowFormedStep.boundaryHoles_nil d (post := []) (e := e) last] at full
+  refine ⟨full, ?_⟩
+  have after := d.finalBoundary
+  rw [last] at after
+  rintro (⟨p, src, rfl⟩ | ⟨p, q, rfl⟩ | ⟨p, x, rfl⟩)
+  · exact H.assign after
+  · exact H.swap after
+  · exact H.pop after
+
+private theorem completed (d : StepRow C P Ty) (arrival : d.R.Arrival d.m)
+    (past : ∀ u, d.R.StrictlyBefore d.m u → d.R.Reached u)
+    (answers : d.R.AnswersAt d.m) (outside : d.R.outsideState d.m)
+    (alike : rowNamesAlike (nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j) d.m.store d.f.act
+      (execRow d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store []) = true) :
+    openStateFit d.whole.context d.m.store d.store d.f.act d.node d.ctl = true := by
+  obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
+  let r : RowInput C P Ty :=
+    { toRowRun := d.whole.toRowRun, answers, outside, alike, past, apart := d.apart_of outside,
+      agrees := (SharesKept.agrees_top arrival.agreed.agree d.running stack d.point d.body d.state).1,
+      shared := shares_of_running arrival.agreed.share d.running d.point d.body d.state }
+  have types := OpenStateRootTyped.bindingTypes d.runs.2.2.1 past
+  have keys := EntryKeys.keysOnArrival d.runs arrival.live past arrival.agreed
+  have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
+  have live := (keys d.st mem).live d.f (by rw [stack]; exact List.mem_cons_self)
+  refine assemble d.whole arrival.agreed.fits types (through_last r (EntryKeys.entry_sets r live) ?_)
+  intro x t q hx decl saved
+  obtain ⟨u, o, named, root, fit⟩ := entry d.whole arrival.agreed.fits types hx
+  obtain rfl : u = t := (Prod.mk.inj (Option.some.inj (named.symm.trans decl))).1
+  rw [Option.some.inj (saved.symm.trans root)]
+  exact fit
+
+/-- Application before establishing the facts of the current machine.
+Only strict predecessors supply full source evidence. -/
+theorem openFit {R : SeqRun C P Ty} {m : Machine P} (arrival : R.Arrival m)
+    (plain : literalsWithoutHandles R.prog = true) (past : CountSteps.EvidenceBefore R m)
+    (types : R.Before R.RowsKeepHandleTypesAt m) (rows : R.RowsKeepHandleTypesAt m)
+    (bare : R.ReachedWith (fun _ => True) m) (waiting : ∃ waits, WaitsFormed waits R.prog)
+    (answers : R.AnswersAt m) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat)
+    (running : R.Running m s st f) (point : R.nodeOf f.point = some (fn, j)) :
+    rowStateFit (nodeAt? R.tc R.prog R.pr fn j) m.store f.act
+      (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true := by
+  refine ofCompleted bare ?_ s st f fn j running point
+  intro d hr hm
+  subst R m
+  refine completed d arrival ?_ answers (outsideState_of_unheld (beginsUnheld_of_waits waiting bare) bare)
+    (bindings_alike plain past types rows bare _ _ _ _ _ d.running d.point)
+  rintro u ⟨hu, v, src, step, rest⟩
+  exact (past u v src hu step rest).reached
 
 end Kernel.OpenStateRow

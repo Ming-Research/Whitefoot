@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.Interface
+import Whitefoot.OwnProofs.RowInput
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.Consequences
@@ -911,15 +911,21 @@ theorem RowWhole.stepRealized (d : RowWhole C P Ty) :
 /-- Where the frames of the strand may name state, at a machine whose facts
 are known (`MachineFacts.outsideState`). The state-source check uses the input
 and output stores of the same row. -/
-theorem RowWhole.outside_state (d : RowWhole C P Ty) (reach : d.R.Reached d.m) :
+theorem RowWhole.outside_of (d : RowWhole C P Ty) (reach : d.R.outsideState d.m) :
     atomicSources d.context d.m.store d.store d.f.act d.input d.node
       (callersOutsideState (nodeAt? d.R.tc d.R.prog d.R.pr) d.R.nodeOf (d.st.frames.drop 1) d.m.store) = true ∧
     atomicSelectors d.context d.m.store d.f.act d.input d.node = true := by
   have ok := d.ran
   unfold Realized.result at ok
-  have h := reach.known.outsideState _ _ _ _ _ d.running d.point
+  have h := reach _ _ _ _ _ d.running d.point
   rw [d.nodeAtNode, ok] at h
   simpa only [rowOutsideState, Bool.and_eq_true] using h
+
+theorem RowWhole.outside_state (d : RowWhole C P Ty) (reach : d.R.Reached d.m) :
+    atomicSources d.context d.m.store d.store d.f.act d.input d.node
+      (callersOutsideState (nodeAt? d.R.tc d.R.prog d.R.pr) d.R.nodeOf (d.st.frames.drop 1) d.m.store) = true ∧
+    atomicSelectors d.context d.m.store d.f.act d.input d.node = true :=
+  d.outside_of reach.known.outsideState
 
 /-- The state the frame's statement has open after the row, at a machine whose
 facts are known (`ContentsFit.openFit`). -/
@@ -954,16 +960,18 @@ theorem RowWhole.out (d : RowWhole C P Ty) : d.R.outAt d.fn d.j = some d.output 
   simp only [Joins.output, eqi, d.atNode, Option.getD_some]
   exact congrArg some (Joins.passEvents_fst _ _ _)
 
+/-! ## The completed row of a step -/
+
 /-- A row whose activation was passed a place in a state, a range's base or a
 key set included, begins no statement. -/
-theorem RowContext.no_begin_of_state (d : RowContext C P Ty) {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
+theorem RowInput.no_begin_of_state (d : RowInput C P Ty) {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
     (param : (x, t, .ref) ∈ d.b.params) (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v)
     (mem : (q ∈ v.targets.getD [] ∨ v.basePlace = some q) ∨ q ∈ v.selectors) (root : q.root = .state o) :
     d.node.beginsAtomic = false := by
   cases begins : d.node.beginsAtomic with
   | false => rfl
   | true =>
-    obtain ⟨targets, sources⟩ := (d.toRowRun.asWhole begins).outside_state d.reached
+    obtain ⟨targets, sources⟩ := (d.toRowRun.asWhole begins).outside_of d.outside
     rcases mem with target | key
     · exact begins.symm.trans (atomicSources_noBegin targets param saved target root)
     · simp only [atomicSelectors, Bool.and_eq_true] at sources
@@ -975,7 +983,7 @@ theorem RowContext.no_begin_of_state (d : RowContext C P Ty) {x : String} {t : T
 
 /-- A state a reference parameter was passed is one no statement binding of
 the activation names, and the row begins no statement. -/
-theorem RowContext.entry_state (d : RowContext C P Ty) {q : Place} {o : ObjId}
+theorem RowInput.entry_state (d : RowInput C P Ty) {q : Place} {o : ObjId}
     (mem : q ∈ rowHoles d.m.store d.b d.f.act []) (root : q.root = .state o) :
     d.b.stateApart d.f.act d.m.store o = true ∧ d.node.beginsAtomic = false := by
   simp only [rowHoles, List.nil_append, List.mem_flatMap] at mem
@@ -992,8 +1000,6 @@ theorem RowContext.entry_state (d : RowContext C P Ty) {q : Place} {o : ObjId}
       exact ⟨d.apart x t .ref v q o param saved (.inl ⟨rfl, .inl atTarget⟩) root,
         d.no_begin_of_state param saved (.inl (.inl atTarget)) root⟩
   · simp at target
-
-/-! ## The completed row of a step -/
 
 section
 variable (s : StepRow C P Ty)
@@ -1098,16 +1104,17 @@ private theorem StepRow.claims (a : Access) (value : Option Held) (mem : RowEven
   full := rfl
   starts := rfl
 
+
 end
 
 /-- No statement binding of a step's activation names a state one of its
 parameters was passed (`MachineFacts.outsideState`). -/
-private theorem StepRowContext.apart (s : StepRowContext C P Ty) (x : String) (t : Ty) (mode : BindMode) (v : Held)
+theorem StepRow.apart_of (s : StepRow C P Ty) (outside : s.R.outsideState s.m) (x : String) (t : Ty) (mode : BindMode) (v : Held)
     (q : Place) (o : ObjId) (param : (x, t, mode) ∈ s.b.params)
     (saved : s.m.store.root? (.binding s.f.act (entryName x)) = some v)
     (mem : (mode = .ref ∧ (q ∈ v.targets.getD [] ∨ v.basePlace = some q)) ∨ q ∈ v.selectors) (root : q.root = .state o) :
     s.b.stateApart s.f.act s.m.store o = true := by
-  have facts := s.toStepRow.whole.outside_state s.reached
+  have facts := s.whole.outside_of outside
   rcases mem with ⟨rfl, target⟩ | key
   · exact (atomicSources_entry facts.1 param saved target root).1
   · have sources := facts.2
@@ -1122,8 +1129,8 @@ private theorem StepRowContext.apart (s : StepRowContext C P Ty) (x : String) (t
 agreement and sharing. -/
 @[reducible] def StepRowContext.done (s : StepRowContext C P Ty) : RowDone C P Ty where
   toRowContext := {
-    toRowRun := s.toStepRow.whole.toRowRun, reached := s.reached, apart := s.apart, agrees := s.agrees,
-    shared := s.shared, history := s.history }
+    toRowRun := s.toStepRow.whole.toRowRun, reached := s.reached,
+    apart := s.toStepRow.apart_of s.reached.known.outsideState, agrees := s.agrees, shared := s.shared, history := s.history }
   full := rfl
   starts := rfl
 
@@ -1169,6 +1176,9 @@ theorem RowRun.finalBoundary (d : RowRun C P Ty) :
   intro row u prior a added next t path move rest _
   exact ⟨next, .step path move, rest⟩
 
+theorem RowInput.finalBoundary (d : RowInput C P Ty) : d.boundary d.node.evs d.store d.events :=
+  d.toRowRun.finalBoundary
+
 theorem RowContext.finalBoundary (d : RowContext C P Ty) :
     d.boundary d.node.evs d.store d.events :=
   d.toRowRun.finalBoundary
@@ -1211,7 +1221,7 @@ theorem RowAccess.matched {d : RowRun C P Ty} (x : RowAccess d) : x.Matched := b
 agreement and target sharing, with the same valuation and stack root
 types. Sharing chooses the qualified location. Agreement supplies
 existence, validity, the typed position and the shape with no hole. -/
-theorem selected_on_entry (d : RowContext C P Ty) (h : Holder Ty)
+theorem selected_on_entry (d : RowInput C P Ty) (h : Holder Ty)
     (hin : h ∈ d.input.holders) (hv : h.invalid = none) :
     ∃ w, RowSelected d.toRowRun h d.m.store [] w ∧
       heldFits d.R.tc d.m.store [] d.b h.name w.held = true := by

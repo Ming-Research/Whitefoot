@@ -20,18 +20,18 @@ open RowHeldFit
 
 section Row
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowInput C P Ty}
 variable {pre : List (Ev Ty)} {e : Ev Ty} {post : List (Ev Ty)} {s : Store} {prior : List RowEvent}
 
 /-! ## The places a boundary's shape speaks of -/
 
 /-- The bindings `names` of the running activation, the reached entry targets
 and the open statement's state. -/
-def Base (d : RowContext C P Ty) (names : List String) (Z : Place) : Prop :=
+def Base (d : RowInput C P Ty) (names : List String) (Z : Place) : Prop :=
   (∃ n ∈ names, Z = Place.binding d.f.act n) ∨ Z ∈ rowEntryTargets d.m.store d.b d.f.act d.j
 
 /-- Each whole place among those of `Base` in store `s` is whole in `u`. -/
-def Keeps (d : RowContext C P Ty) (names : List String) (s u : Store) : Prop :=
+def Keeps (d : RowInput C P Ty) (names : List String) (s u : Store) : Prop :=
   ∀ T Z, Base d names Z → Whole d s T Z → Whole d u T Z
 
 theorem Keeps.refl (names : List String) (s : Store) : Keeps d names s s := fun _ _ _ w => w
@@ -247,7 +247,7 @@ theorem Here.whole_open (H : Here d pre e post s prior) {x : String} {t : Ty} {q
     (hs : boundState d.m.store d.f.act x = some q) : Whole d s t q := by
   obtain ⟨o, rfl, _⟩ := OpenStateRootTyped.boundState_eq hs
   refine ⟨H.before.opened x t _ hb hd hs, .inl ?_⟩
-  have last := openStateRootTyped C P Ty d x t _ hb hd hs
+  have last := openStateRootTypedFromInput C P Ty d x t _ hb hd hs
   have ty : RowKept.startTy d (.state o) = some t :=
     (congrFun (RowShares.boundary_types d H.before.noBegin d.finalBoundary) (.state o)).symm.trans last
   unfold RowEdit.addressTy

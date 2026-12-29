@@ -28,7 +28,7 @@ open RowHeldFit
 
 section Row
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowInput C P Ty}
 variable {pre : List (Ev Ty)} {e : Ev Ty} {post : List (Ev Ty)} {s : Store} {prior : List RowEvent}
 
 /-! ## Values under a whole place -/
@@ -451,7 +451,7 @@ theorem Here.swap_apart {p q : RPlace Ty} (H : Here d pre (.swap p q) post s pri
     (cov : x.access.place.covers z = true) : z.path.length ≤ x.access.place.path.length := by
   obtain ⟨G, entry⟩ := d.shares
   have atBoundary : RowShares.Witnessed d G s (d.captures pre).input :=
-    RowShares.rowBoundaryWitnesses C P Ty d G entry pre s prior H.cut
+    RowShares.rowBoundaryWitnessesFromInput C P Ty d G entry pre s prior H.cut
   obtain ⟨h, found, passes⟩ := RowShares.held_passes H.split
     (inside.trans (List.append_cons ..)) (by rw [kq]; exact fun h => nomatch h) (fun _ _ eq => by cases eq) hq hg
   have named : h.name = g.name := by simpa using List.find?_some found
@@ -1084,7 +1084,7 @@ end Row
 entry. -/
 theorem rowShapeStart_of_openState (opened : OpenStateShapedOnEntry) : RowShapeStart := by
   intro C P Ty _ _ d s prior last cut
-  obtain ⟨rfl, _⟩ := start_cut cut
+  obtain ⟨rfl, _⟩ := start_cut (d := d.toInput) cut
   have agrees := d.agrees
   simp only [frameAgrees, fitsIn, Bool.and_eq_true] at agrees
   have live := agrees.1.1.1.1
@@ -1107,7 +1107,7 @@ theorem rowShapeStart_of_openState (opened : OpenStateShapedOnEntry) : RowShapeS
 theorem rowShapeStep : RowShapeStep := by
   intro C P Ty _ _ d pre e post s s' prior prior' last split cut cut' shaped selected occupied
   have step (next : InnerBoundary d (pre ++ [e])) : BoundaryShaped d (pre ++ [e]) s' :=
-    Here.step ⟨split, cut, RowFormedStep.before_at split cut (no_begin next) shaped, selected, occupied⟩ next cut'
+    Here.step (d := d.toInput) ⟨split, cut, RowFormedStep.before_at split cut (no_begin next) shaped, selected, occupied⟩ next cut'
   cases post with
   | nil =>
     rcases last with inner | done

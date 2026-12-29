@@ -619,7 +619,7 @@ theorem snapshots (d : RowContext C P Ty) (last : EndShaped d)
   | zero =>
     obtain ⟨s0, prior0, cut0⟩ := d.toRowRun.boundary_exists [] (List.nil_prefix)
     have here := (d.toRowRun.position_of_boundary _ _ _ cut0).2.2.2.1
-    obtain ⟨rfl, _⟩ := RowShape.start_cut cut0
+    obtain ⟨rfl, _⟩ := RowShape.start_cut (d := d.toInput) cut0
     have none_ : (d.captures []).accesses = 0 := rfl
     rw [none_, snap] at here
     rw [Option.some.inj here]

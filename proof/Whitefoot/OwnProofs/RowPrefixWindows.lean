@@ -723,7 +723,7 @@ private theorem take_agrees (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace
   obtain ⟨take⟩ := d.take_accesses pre p dest post events s prior boundary
   exact take.agrees
 
-theorem RowContext.grounded (d : RowContext C P Ty) (p q : RPlace Ty)
+theorem RowRun.grounded (d : RowRun C P Ty) (p q : RPlace Ty)
     (answer : d.context.proves (.apart p q) = true) :
     apartGround d.context.tc d.context.proves d.context.body (d.R.val d.m d.f)
       d.m.store d.f.act p q = true := by
@@ -738,7 +738,12 @@ theorem RowContext.grounded (d : RowContext C P Ty) (p q : RPlace Ty)
   cases lookup
   exact answer'
 
-theorem rowPrefixWindows : RowPrefixWindows := by
+theorem rowPrefixWindowsFromInput :
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowInput C P Ty),
+    (∀ pre s prior, d.boundary pre s prior → ∀ p dest post,
+      d.node.evs = pre ++ .pop p dest :: post → d.endTake pre p dest s prior) ∧
+    (∀ x : RowAccess d.toRowRun, RowComparisons d.context (d.R.val d.m d.f) d.m.store x.before d.f.act) ∧
+    RowComparisons d.context (d.R.val d.m d.f) d.m.store d.store d.f.act := by
   intro C P Ty _ _ d
   have current (store : Store) (opened : StatesOpened d.context.body d.m.store store d.f.act) :
       RowComparisons d.context (d.R.val d.m d.f) d.m.store store d.f.act := by
@@ -749,6 +754,10 @@ theorem rowPrefixWindows : RowPrefixWindows := by
       simpa [RPlace.extend] using cover
   exact ⟨fun pre s prior boundary p dest post events => take_agrees d.toRowRun pre p dest post events s prior boundary,
     fun x => current x.before (StatesApart.at_access d x), current d.store (StatesApart.at_boundary d d.finalBoundary)⟩
+
+theorem rowPrefixWindows : RowPrefixWindows := by
+  intro C P Ty _ _ d
+  exact rowPrefixWindowsFromInput C P Ty d.toInput
 
 end
 

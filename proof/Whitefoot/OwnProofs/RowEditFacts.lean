@@ -99,7 +99,7 @@ theorem ev_facts_run (d : RowRun C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     · rw [cap] at hl
       exact chk.2 l hl
 
-theorem ev_facts (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem ev_facts (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (h : d.node.evs = pre ++ e :: post) : EvFacts d.context (d.captures pre).input e :=
   ev_facts_run d.toRowRun h
 
