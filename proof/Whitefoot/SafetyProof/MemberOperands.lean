@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.JoinCopies
 import Whitefoot.SafetyProof.SourceValues
 import Whitefoot.SafetyProof.MemberFirstRow
 import Whitefoot.SafetyProof.MemberBinder
@@ -49,5 +50,61 @@ theorem firstIteration (values : BirthValues w src start received run L)
   simp [eq_comm]
 
 #print axioms firstIteration
+
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof
+
+variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+  {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+  {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+  (L : MemberLaunch code env ms p j st g es cs q y k)
+  (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+  (lookup : (ms (j+1)).strand? y = some child)
+  {row : Row SourcePt} {s : Store} {events : List RowEvent}
+  (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store row s events)
+  (dest : Place)
+  (kept : ∀ a ∈ RowEvent.accesses events, a.writes = true → a.place.overlaps (child.reached dest) = false)
+
+include L batch lookup path kept in
+theorem firstHit {c : CellPlaces} {dst : Place}
+    (hit : (newCopies cs (y,0)).find? (fun (cell, _) => cell.covers dest) = some (c,dst)) :
+    ∃ i cl, cs[i]? = some cl ∧ c = cl.places ∧ dst = copyPlace (y,0) i ∧
+      (child.reached dest).root = dst.root ∧
+      (∀ n, (child.reached dest).root = (copyPlace (y,0) n).root → n = i) ∧
+      s.get? (child.reached dest) = StorePut.descend cl.family.initialCopy ((c.below dest).getD []) := by
+  have copies : ∀ i cl, cs[i]? = some cl →
+      (ms (j+1)).store.root? (copyPlace (y,0) i).root = cl.initialCopy := by
+    intro i cl found
+    rw [L.id]
+    exact batch.batch.copies k.index _ (List.getElem?_eq_getElem L.index) i cl found
+  obtain ⟨i,cl,found,cell,number,initial⟩ := copyHit L copies dest c dst hit
+  obtain ⟨other,atChild,_,_,_,_,route⟩ := childAccess L
+  have same := Option.some.inj (atChild.symm.trans lookup)
+  subst other
+  have addr := route dest
+  rw [hit] at addr
+  have root : (child.reached dest).root = dst.root := by rw [addr]
+  refine ⟨i,cl,found,cell,number,root,?_,?_⟩
+  · intro n eq
+    exact Segments.copyRoot_inj (eq.symm.trans (root.trans (congrArg Place.root number)))
+  · have value : (ms (j+1)).store.get? dst = cl.family.initialCopy := by
+      subst dst
+      exact initial
+    rw [keptSince .entry path (Nat.zero_le _) _ kept, addr, StorePut.get?_append, value]
+
+include L lookup path kept in
+theorem firstMiss (miss : (newCopies cs (y,0)).find? (fun (cell, _) => cell.covers dest) = none)
+    (live : (ms j).store.rootExists (st.reached dest).root = true) :
+    child.reached dest = st.reached dest ∧
+    s.get? (child.reached dest) = (ms j).store.get? (st.reached dest) := by
+  obtain ⟨other,atChild,addr,initial⟩ := copyMiss L dest miss live
+  have same := Option.some.inj (atChild.symm.trans lookup)
+  subst other
+  exact ⟨addr, (keptSince .entry path (Nat.zero_le _) _ kept).trans initial⟩
+
+#print axioms firstHit
+#print axioms firstMiss
 
 end Kernel.MemberEntry
