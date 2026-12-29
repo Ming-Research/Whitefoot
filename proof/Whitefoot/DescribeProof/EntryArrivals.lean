@@ -122,6 +122,29 @@ theorem Bound.received {m : Machine SourcePt} {store : Store} {act : ActId} {arg
     (h : Bound m store act args) : Received m store act args := by
   exact ⟨h.bindings, h.valid, fun _ _ _ _ _ _ there => h.kept there⟩
 
+/-- Transfer the binding event's validity and the captured contents
+through cleanup. The protected roots must include the selecting keys
+and range support even when the range itself has no elements. -/
+theorem Bound.after_cleanup {installed m : Machine SourcePt} {store : Store} {act : ActId}
+    {args : List (String × Held)} {Z : Root → Prop} (bound : Bound installed store act args)
+    (logged : ExitHistory.Logged installed.store installed.trace)
+    (kept : EntryRecords.Preserved Z installed m) (own : ∀ x, Z (.binding act x))
+    (selected : ∀ x v ts, (x, v) ∈ args → v.targets = some ts →
+      ∀ p ∈ ts ++ v.support.places, Z p.root) : Received m store act args := by
+  refine ⟨⟨fun x => (kept.roots _ (own x)).trans (bound.bindings.roots x),
+    bound.distinct, bound.fresh⟩, ?_, ?_⟩
+  · intro x v ts mem targets
+    obtain ⟨_, _, last, _⟩ := logged _ _ _ (bound.bindings.placed x v mem) targets
+    have safe := selected x v ts mem targets
+    exact kept.valid last (bound.valid x v ts mem targets) (own x)
+      (fun p hp => safe p (List.mem_append.mpr (.inl hp)))
+      (fun p hp => safe p (List.mem_append.mpr (.inr hp)))
+  intro x v mem p hp w there
+  have targets : v.targets = some (heldPlaces v) := by
+    cases v <;> first | rfl | cases hp
+  have safe := selected x v _ mem targets p (List.mem_append.mpr (.inl hp))
+  exact (bound.kept there).trans (FrameStep.get?_of_root (kept.roots p.root safe)).symm
+
 section Source
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart}
@@ -314,7 +337,8 @@ theorem passed_arrived {prior : List (Machine SourcePt)} (h : LandsAt w permits 
       exact ⟨q, captured, kept⟩
   have after : ∀ (e : RootEntry (R.setting src).toRelSetting) {rty mode q},
       e ∈ params → captureTyped (R.setting src) rty mode store q e.held = true → ∀ p ∈ heldPlaces e.held,
-        store.get? p = m.store.get? p := fun e he captured p hp => by
+        store.get? p = m.store.get? p := by
+    intro e _ _ _ he captured p hp
     obtain ⟨_, there⟩ := EntryFrame.captured_present captured p hp
     exact bound.kept e.name e.held (mem e he) p hp _ there
   refine ⟨⟨atEntry, fun e he => ?_, fun e he rty referent => ?_⟩, fun e he p hp => ?_⟩

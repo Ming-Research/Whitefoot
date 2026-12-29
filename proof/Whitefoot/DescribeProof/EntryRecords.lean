@@ -225,12 +225,11 @@ private theorem initial_cleanup {w : Witness R} {permits : HostPermits} {m n : M
     · obtain rfl := List.mem_singleton.mp dropped
       rfl
 
-private theorem pending_bindings {C P : Type} [Code C P] {c : C} {m n : Machine P}
+private theorem pending_jobs {C P : Type} [Code C P] {c : C} {m n : Machine P}
     {st y : Strand P} {old : ActId} (found : m.strand? st.id = some st)
     (after : n.strand? st.id = some y) (due : st.pending ≠ [])
     (jobs : ∀ j ∈ st.pending, Cleanup old j) (step : stepBy c env m st.id = some n) :
-    (∀ j ∈ y.pending, Cleanup old j) ∧
-    ∀ a, a ≠ old → ∀ x, n.store.root? (.binding a x) = m.store.root? (.binding a x) := by
+    ∀ j ∈ y.pending, Cleanup old j := by
   cases queue : st.pending with
   | nil => exact (due queue).elim
   | cons job rest =>
@@ -248,30 +247,22 @@ private theorem pending_bindings {C P : Type} [Code C P] {c : C} {m n : Machine 
       exact fun j hj => (List.mem_append.mp hj).elim (extra j) (tail j)
     cases job with
     | release p walk =>
-      change ∀ a x, p.root = .binding a x → a = old at head
       obtain ⟨u, ps, e, released, done⟩ := ConsumeKeeps.release_step_shape step found queue
       obtain ⟨_, same, ends⟩ := JoinWrites.releaseLog (W := fun _ => True) released trivial
-      refine ⟨pushJobs u ps e same done ?_, ?_⟩
-      · intro j hj
-        obtain ⟨_, rfl⟩ := ends j hj
-        rfl
-      intro a ne x
-      rw [done]
-      exact StoreSame.release_same (u := u) (r := .binding a x) released
-        (.other fun eq => ne (head a x eq))
+      refine pushJobs u ps e same done ?_
+      intro j hj
+      obtain ⟨_, rfl⟩ := ends j hj
+      rfl
     | endOfLife o receiver =>
       obtain rfl : receiver = none := head
       obtain ⟨u, ps, ended, done⟩ := ConsumeKeeps.endOfLife_step_shape step found queue
       obtain ⟨_, same, ob, _, _, rfl⟩ := JoinWrites.lifeLog (W := fun _ => True) ended
-      refine ⟨pushJobs u _ [] same done ?_, ?_⟩
-      · intro j hj
-        obtain rfl := List.mem_singleton.mp hj
-        intro a x eq
-        change ob.kind.root o = .binding a x at eq
-        cases k : ob.kind <;> rw [k] at eq <;> cases eq
-      intro a _ x
-      rw [done]
-      exact StoreSame.endOfLife_same (u := u) (r := .binding a x) ended (by simp)
+      refine pushJobs u _ [] same done ?_
+      intro j hj
+      obtain rfl := List.mem_singleton.mp hj
+      intro a x eq
+      change ob.kind.root o = .binding a x at eq
+      cases k : ob.kind <;> rw [k] at eq <;> cases eq
     | drop a =>
       have sameAct : a = old := head
       subst a
@@ -282,13 +273,113 @@ private theorem pending_bindings {C P : Type} [Code C P] {c : C} {m n : Machine 
         rw [Machine.dropActivation_strands, Machine.emit_strands]
         exact found
       have eq := Option.some.inj (after.symm.trans (FrameStep.strand?_setStrand_self _ (st := z) id_ lookup))
-      refine ⟨by rw [eq, pending]; exact tail, ?_⟩
-      intro b ne x
+      rw [eq, pending]
+      exact tail
+
+open StrandLocal
+
+/-- The outgoing frame is the only activation whose bindings cleanup
+can remove. A held object's state cannot be queued for release. -/
+def Survives (s : StrandId) (held : List ObjId) (old : ActId) (r : Root) : Prop :=
+  Readable s held r ∧ ∀ x, r ≠ .binding old x
+
+structure Preserved {P : Type} (Z : Root → Prop) (m n : Machine P) : Prop where
+  roots : ∀ r, Z r → n.store.root? r = m.store.root? r
+  events : ∃ es : List Event, n.trace = m.trace ++ es.toArray ∧ ∀ e ∈ es, EvApart Z e
+
+theorem Preserved.refl {P : Type} (Z : Root → Prop) (m : Machine P) : Preserved Z m m :=
+  ⟨fun _ _ => rfl, [], by simp, by simp⟩
+
+theorem Preserved.trans {P : Type} {Z : Root → Prop} {m n u : Machine P}
+    (h : Preserved Z m n) (k : Preserved Z n u) : Preserved Z m u := by
+  obtain ⟨xs, first, one⟩ := h.events
+  obtain ⟨ys, second, two⟩ := k.events
+  exact ⟨fun r hr => (k.roots r hr).trans (h.roots r hr), xs ++ ys,
+    by simp [second, first, Array.append_assoc],
+    fun e he => (List.mem_append.mp he).elim (one e) (two e)⟩
+
+theorem Preserved.valid {P : Type} {Z : Root → Prop} {m n : Machine P}
+    (h : Preserved Z m n) {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
+    (binding : lastBind m.trace r = some (i, ts, base)) (valid : refValid m.trace r = true)
+    (holder : Z r) (targets : ∀ p ∈ ts, Z p.root) (support : ∀ p ∈ base.places, Z p.root) :
+    refValid n.trace r = true := by
+  obtain ⟨es, trace, apart⟩ := h.events
+  rw [trace]
+  exact (valid_extend targets support holder es binding valid apart).2
+
+private theorem pending_preserved {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Realized C P Ty}
+    {m n : Machine P} {st y : Strand P} {old : ActId} (reach : A.Reached m) (live : m.ended = none)
+    (found : m.strand? st.id = some st) (after : n.strand? st.id = some y) (due : st.pending ≠ [])
+    (jobs : ∀ j ∈ st.pending, Cleanup old j) (step : stepBy A.code A.env m st.id = some n) :
+    y.holding = st.holding ∧ Preserved (Survives st.id st.holding old) m n := by
+  have record := ExitHistory.recording reach
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
+  cases queue : st.pending with
+  | nil => exact (due queue).elim
+  | cons job rest =>
+    have head := jobs job (by rw [queue]; exact List.mem_cons_self)
+    constructor
+    · obtain ⟨u, e, raw, done⟩ := ReplaySteps.pendingNext step found queue
+      rw [done, ReplaySteps.commit_strand] at after
+      rcases ReplaySteps.pending_strands raw with ⟨_, _, _, strands⟩ | ⟨_, _, strands⟩
+      all_goals
+        have eq := Option.some.inj (after.symm.trans (ReplaySteps.found found (by exact rfl) strands))
+        rw [eq]
+    cases job with
+    | release p walk =>
+      change ∀ a x, p.root = .binding a x → a = old at head
+      have apart : ¬ Survives st.id st.holding old p.root := by
+        intro protectedRoot
+        have binding : ∀ a x, p.root = .binding a x → False := by
+          intro a x eq
+          have same : a = old := head a x eq
+          exact protectedRoot.2 x (by rw [eq, same])
+        have origin := pendingHeadOrigin C P Ty A m st.id st (.release p walk) rest reach live found queue
+        rcases origin with ⟨k, o, rfl⟩ | ⟨_, _, _, _, root, _⟩ | ⟨a, _, _, rfl, _⟩ | ⟨_, _, _, _, root, _⟩
+        · cases k with
+          | frozen | word => exact protectedRoot.1
+          | shared =>
+            obtain ⟨_, here, dead⟩ := ExitHistory.pendingObjectsEnded reach st mem
+              ⟨ObjKind.root .shared o, []⟩ walk .shared o (by rw [queue]; exact List.mem_cons_self) rfl
+            obtain ⟨_, there, alive⟩ := reach.statementsLive st mem o (.inl protectedRoot.1)
+            obtain rfl := Option.some.inj (here.symm.trans there)
+            rw [dead] at alive
+            cases alive
+        · exact binding _ _ root
+        · exact binding a "%spawn-result" rfl
+        · exact binding _ _ root
+      obtain ⟨u, _, _, released, done⟩ := ConsumeKeeps.release_step_shape step found queue
+      obtain ⟨_, _, ext, _⟩ := ConsumeKeeps.release_shape released
+      obtain ⟨es, trace, safe⟩ := ext.trace record
+      refine ⟨?_, es, by rw [done]; exact trace, fun e he => OwedRetire.evApart_of_harmless (safe e he) apart⟩
+      intro r hr
       rw [done]
-      show ((m.emit st.id (activationEnd m old)).dropActivation old).store.root? _ = _
-      rw [Machine.dropActivation_store, Machine.emit_store]
-      exact RootKept.dropActivation_same m.store old (r := .binding b x)
-        (fun _ eq => ne (Root.binding.inj eq).1)
+      exact StoreSame.release_same (u := u) (r := r) released (.other fun eq => apart (eq ▸ hr))
+    | endOfLife o receiver =>
+      obtain rfl : receiver = none := head
+      obtain ⟨u, _, ended, done⟩ := ConsumeKeeps.endOfLife_step_shape step found queue
+      obtain ⟨es, trace, inert⟩ := (ConsumeKeeps.endOfLife_shape ended).1.trace record
+      refine ⟨?_, es, by rw [done]; exact trace, fun e he =>
+        OwedRetire.evApart_of_harmless (d := .frozen o) (.inl (inert e he)) (fun h => h.1)⟩
+      intro r _
+      rw [done]
+      exact StoreSame.endOfLife_same (u := u) (r := r) ended (by simp)
+    | drop a =>
+      have same : a = old := head
+      subst a
+      obtain ⟨_, _, _, _, _, done⟩ := OwedRetire.drop_step_shape step found queue
+      obtain ⟨es, trace, ends⟩ := OtherSteps.emit_appends m st.id (activationEnd m old)
+      refine ⟨?_, es, by rw [done]; exact trace, ?_⟩
+      · intro r hr
+        rw [done]
+        show ((m.emit st.id (activationEnd m old)).dropActivation old).store.root? r = _
+        rw [Machine.dropActivation_store, Machine.emit_store]
+        exact RootKept.dropActivation_same m.store old (r := r) hr.2
+      intro e he
+      obtain ⟨roots, kind, named⟩ := OwedRetire.activationEnd_own (ends e he)
+      refine ExitOthers.evApart_scopeEnd kind fun z hz protectedRoot => ?_
+      obtain ⟨x, eq⟩ := named z hz
+      exact protectedRoot.2 x eq
 
 /-- Locate the installation in the execution and preserve the binding
 index, targets and support of every name through the entire cleanup.
@@ -305,17 +396,18 @@ theorem clearing_installation {w : Witness R} {permits : HostPermits} {g : Frame
       (m.ended = none → installed.ended = none) ∧ installed.trace.toList <+: m.trace.toList ∧
       (∀ x, lastBind m.trace (.binding g.act x) = lastBind installed.trace (.binding g.act x)) ∧
       g.act.1 = y.id ∧ ∃ old, g.act ≠ old ∧ (∀ j ∈ ps, Cleanup old j) ∧ (∀ j ∈ y.pending, Cleanup old j) ∧
-        ∀ a : ActId, a.1 = y.id → a ≠ old → ∀ x,
-          m.store.root? (.binding a x) = installed.store.root? (.binding a x) := by
+        (∀ a : ActId, a.1 = y.id → a ≠ old → ∀ x,
+          m.store.root? (.binding a x) = installed.store.root? (.binding a x)) ∧
+        (m.ended = none → Preserved (Survives y.id y.holding old) installed m) := by
   induction path with
   | installed step _ _ row =>
     obtain ⟨actor, old, ne, jobs⟩ := initial_cleanup (h.earlier ex (List.suffix_refl _)) row
     exact ⟨_, _, _, _, _, List.suffix_refl _, List.suffix_refl _, step, row, id, List.prefix_refl _,
-      (fun _ => rfl), actor, old, ne, jobs, jobs, fun _ _ _ _ => rfl⟩
+      (fun _ => rfl), actor, old, ne, jobs, jobs, (fun _ _ _ _ => rfl), fun _ => .refl _ _⟩
   | @more m n prior st y from_ path due step present same _ ih =>
     have earlier := (execution_tail ex).2
     have live0 := running_of_stepAt step
-    obtain ⟨_, _, _, _, _, sub, before, put, row, live, grows, bindings, actor, old, ne, initial, jobs, copies⟩ :=
+    obtain ⟨_, _, _, _, _, sub, before, put, row, live, grows, bindings, actor, old, ne, initial, jobs, copies, preserved⟩ :=
       ih (h.earlier ex (List.suffix_refl _)).toLandsAt earlier
     obtain ⟨mem, below, top⟩ := clearing_top path
     have reach := newest_reached earlier
@@ -340,9 +432,14 @@ theorem clearing_installation {w : Witness R} {permits : HostPermits} {g : Frame
     · rw [trace, last_elsewhere x es m.trace apart, bindings]
     · by_cases own : from_ = .strand st.id
       · subst from_
-        obtain ⟨queue, kept⟩ := pending_bindings found after due jobs
+        have queue := pending_jobs found after due jobs
           (show stepBy (R.started src start received) env m st.id = some n from step)
-        exact ⟨queue, fun a id_ outside x => (kept a outside x).trans (copies a id_ outside x)⟩
+        obtain ⟨holding, kept⟩ := pending_preserved owned live0 found after due jobs step
+        refine ⟨queue, fun a id_ outside x => ?_, fun _ => ?_⟩
+        · exact (kept.roots (.binding a x) ⟨id_, fun _ eq => outside (Root.binding.inj eq).1⟩).trans
+            (copies a id_ outside x)
+        · rw [holding]
+          exact (preserved live0).trans kept
       have running := (FrameSteps.ready (ExitHistory.rootTracking _) owned live0 mem).pending due
       have unchanged := Option.some.inj (after.symm.trans (CallProof.other_step reach step found running own))
       have away : from_ ≠ .host st.id := by
@@ -353,8 +450,17 @@ theorem clearing_installation {w : Witness R} {permits : HostPermits} {g : Frame
         rw [running] at mode
         cases mode
       have kept := source_keeps owned run next step own away found (by rw [top]; simp)
-      exact ⟨by rw [unchanged]; exact jobs, fun a id_ outside x =>
-        (kept.root (.binding a x) id_).trans (copies a id_ outside x)⟩
+      refine ⟨by rw [unchanged]; exact jobs, (fun a id_ outside x =>
+        (kept.root (.binding a x) id_).trans (copies a id_ outside x)), fun live1 => ?_⟩
+      rw [unchanged]
+      apply (preserved live0).trans
+      obtain ⟨new, grows, safe⟩ := source_apart owned run next step live1 own away found (by rw [top]; simp)
+      refine ⟨fun r hr => kept.root r hr.1, new, grows, fun e he => ?_⟩
+      obtain ⟨binds, writes, ends, finishes⟩ := safe e he
+      exact ⟨fun r ts b kind hr => binds r ts b kind hr.1,
+        fun access kind edit hr => writes access kind edit hr.1,
+        fun rs kind r hr keptRoot => ends rs kind r hr keptRoot.1,
+        fun o kind hr => finishes o kind hr.1⟩
 
 /-- The last binding of each reference at first readiness still comes from
 the transfer, even when another strand ran during the releases. -/

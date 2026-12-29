@@ -391,18 +391,21 @@ theorem clearing_bound {w : Witness R} {permits : HostPermits} {m : Machine Sour
       ConstantsKept.ConstsSame made.store m.store ∧ installed.trace.toList <+: m.trace.toList ∧
       (∀ x, lastBind m.trace (.binding g.act x) = lastBind installed.trace (.binding g.act x)) ∧
       EntryBindings m store g.act args ∧
+      (m.ended = none → EntryRecords.Preserved (EntryRecords.Survives y.id y.holding f.act) installed m) ∧
       (∀ a : ActId, a.1 = y.id → a ≠ f.act → a ≠ g.act → ∀ x,
         m.store.root? (.binding a x) = store.root? (.binding a x)) ∧
       ∀ x v ts, (x, v) ∈ args → v.targets = some ts → ∃ i event,
         installed.trace[i]? = some event ∧ event.kind = .refBind (.binding g.act x) ts v.support ∧
         lastBind m.trace (.binding g.act x) = some (i, ts, v.support) := by
-  obtain ⟨_, _, installed, _, _, sub, before, _, row, _, grows, bindings, id_, _, ne, initial, _, copies⟩ := EntryRecords.clearing_installation path h ex
+  obtain ⟨_, _, installed, _, _, sub, before, _, row, _, grows, bindings, id_, _, ne, initial, _, copies, preserved⟩ := EntryRecords.clearing_installation path h ex
   obtain ⟨_, _, _, _, _, _, _, ran, dests, fresh, bound, outgoing⟩ := replacement_bound (h.earlier ex before) row initial
-  refine ⟨_, _, _, _, _, _, _, _, _, _, sub, before, ran, dests, fresh, bound, ?_, grows, bindings, ?_, ?_, ?_⟩
+  refine ⟨_, _, _, _, _, _, _, _, _, _, sub, before, ran, dests, fresh, bound, ?_, grows, bindings, ?_, ?_, ?_, ?_⟩
   · intro x
     exact ((reaches_keeps_constants (newest_reached ex)).1 x).trans
       ((reaches_keeps_constants (h.earlier ex before).reaches).1 x).symm
   · exact ⟨fun x => (copies g.act id_ ne x).trans (bound.bindings.roots x), bound.distinct, bound.fresh⟩
+  · rw [outgoing]
+    exact preserved
   · intro a strand outside different x
     rw [copies a strand (fun eq => outside (eq.trans outgoing.symm)), bound.stored]
     exact bindArgs_other _ _ _ _ (fun _ eq => different (Root.binding.inj eq).1)
