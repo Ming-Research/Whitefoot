@@ -809,3 +809,42 @@ def insideRange := processBundle
 #guard callVerdicts (bundle "fn main(x: u64) -> result: unit pure { invariant early: x <= 1_u64; return unit; }") == some []
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+def copyAt := bundle
+  "fn copy_at(src: &Array<u64, 4>, dst: &Array<u64, 4>, i: u64) -> result: unit reads(src[i]), writes(dst[i]) contract {\n  requires i < 4_u64;\n} {\n  set dst^[i] = src^[i];\n  return unit;\n}\nfn main() -> result: unit pure { return unit; }\n"
+
+def copyPositions : Option Bool := do
+  let program := readChapters given copyAt []
+  let data ← program.calls.toOption
+  let slot ← program.built.callables.find? (·.inst.fn.name == "copy_at")
+  let rd ← data.readings.lookup slot.name
+  let part ← (data.points.bodies.parts.lookup slot.name).join
+  let (_, j) ← data.points.bodies.nodeAt slot.name ([0], 0)
+  let o := data.nodeStates slot.name j
+  let [left, right] := (part.captures.mergeSort fun x y =>
+    (startOf x.2.2.2).getD 0 <= (startOf y.2.2.2).getD 0).map Prod.fst | none
+  let check := fun (root : String) (write : Bool) (k : Sym) =>
+    (rd.view.contributes j).any fun a =>
+      a.write == write && a.path == ⟨.refParam root, [.index "i"]⟩ &&
+        match o.resolve a.path with
+        | some (.path ⟨.refParam x, [.index _ sym]⟩) => x == root && sym == k
+        | _ => false
+  return left != right && check "dst" true left && check "src" false right
+
+def copyConstant (generic : Bool) (n : Nat) : SourceProgram :=
+  let source := include_str "../../tests/conformance/cases/eff5-neg-one-argument-index-positions.wf"
+  let caller := if generic then
+      "fn run<const first: u64>() -> result: unit pure {\n  let values = array_filled::<u8, 4>(value: 1_u8);\n  copy_within(values: &values, i: first, j: 1_u64);\n  return unit;\n}\nfn main() -> status: ExitStatus pure {\n  run::<" ++ toString n ++ ">();\n"
+    else "const first: u64 = " ++ toString n ++ "_u64;\nfn main() -> status: ExitStatus pure {\n  let values = array_filled::<u8, 4>(value: 1_u8);\n  copy_within(values: &values, i: first, j: 1_u64);\n"
+  processBundle (((source.splitOn "fn main").headD "") ++ caller ++ "  return exit_status(code: 0_u8);\n}\n")
+
+#guard callVerdicts copyAt == some []
+#guard copyPositions == some true
+#guard callVerdicts (copyConstant false 0) == some []
+#guard callVerdicts (copyConstant true 0) == some []
+#guard [false, true].all fun g => (callVerdicts (copyConstant g 1)).any fun xs =>
+  xs == ["EFF-5 copy_within(values: &values, i: first, j: 1_u64);"]
+
+end Kernel.ReadProgram.Fixtures
