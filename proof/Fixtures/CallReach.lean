@@ -294,9 +294,9 @@ def index : StepR T := .index "Slots<u64>" (.at 100)
 
 example : index.beforeGrowth (atIndex 1) 2 = true := by decide +kernel
 example : index.beforeGrowth (atIndex 2) 2 = false := by decide +kernel
-example : (StepR.range (T := T) "Slots<u64>" 0 1).beforeGrowth bounds 2 = false := by decide +kernel
-example : (StepR.range (T := T) "Slots<u64>" 1 1).beforeGrowth bounds 2 = true := by decide +kernel
-example : (StepR.range (T := T) "Slots<u64>" 0 1).beforeGrowth bounds 3 = true := by decide +kernel
+example : (.range "Slots<u64>" 0 1 : StepR T).beforeGrowth bounds 2 = false := by decide +kernel
+example : (.range "Slots<u64>" 1 1 : StepR T).beforeGrowth bounds 2 = true := by decide +kernel
+example : (.range "Slots<u64>" 0 1 : StepR T).beforeGrowth bounds 3 = true := by decide +kernel
 
 /-- Both prefixes stand. Requiring the full index to stand would miss this pair. -/
 theorem at_length (part : WinPart) (growth : part = .next ∨ part = .free) :
