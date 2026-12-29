@@ -19,10 +19,25 @@ namespace CallProof
 variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K} {c : C}
   {r : Realization T P} {env : Env} {tc : TypeCells T}
 
+/-- The dispatch clause of ValuesWellTyped at the strand attempting
+this step. It requires no next machine or typing on other executions. -/
+def DispatchTyped (tc : TypeCells T) (prog : Prog T K) (r : Realization T P)
+    (m : Machine P) (s : StrandId) : Prop :=
+  ∀ (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T) (t : T),
+    m.ended = none → m.strand? s = some st → st.completed = false → st.pending = [] →
+    st.mode = .run → st.frames.head? = some fr →
+    r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
+    i ≠ b.normalExit → i ≠ b.returnSink → operandType (b.node i) = some t →
+    HandsTyped tc t (r.operand fr.point fr.act) st.reach m.store
+
+theorem dispatchTyped_of (values : ValuesWellTyped tc c prog r env)
+    {m : Machine P} (reach : Reaches c env (Machine.start c) m) (s : StrandId) : DispatchTyped tc prog r m s :=
+  fun st fr fn i f b t => values m s st fr fn i f b t reach
+
 /-- The row of a frame whose strand runs its row next gives no reason of
 chapter 9. -/
-theorem Laid.row_defined (h : Laid prog c r) (values : ValuesWellTyped tc c prog r env)
-    (exact_ : TypeValuesExact tc r) {m : Machine P} (reach : Reaches c env (Machine.start c) m) {s : StrandId}
+theorem Laid.row_definedAt (h : Laid prog c r) {m : Machine P} {s : StrandId}
+    (values : DispatchTyped tc prog r m s) (exact_ : TypeValuesExact tc r)
     {st : Strand P} (here : m.strand? s = some st)
     (next : m.ended = none ∧ st.completed = false ∧ st.pending = []) (mode : st.mode = .run) {f : Frame P}
     {fs : List (Frame P)} (frames : st.frames = f :: fs) {fn : String} (at_ : At prog r f.point fn) {why : String}
@@ -33,7 +48,7 @@ theorem Laid.row_defined (h : Laid prog c r) (values : ValuesWellTyped tc c prog
     have real := h.nodes f.point f.act fn i fd b hs hf hb
     have typed : ∀ t, i ≠ b.returnSink → operandType (b.node i) = some t →
         HandsTyped tc t (r.operand f.point f.act) st.reach m.store := fun t ns operand =>
-      values m s st f fn i fd b t reach next.1 here next.2.1 next.2.2 mode (by rw [frames]; rfl) hs hf hb ni ns operand
+      values st f fn i fd b t next.1 here next.2.1 next.2.2 mode (by rw [frames]; rfl) hs hf hb ni ns operand
     rcases row_reason (h.ends f.act hf hb hs hi) stuck with (other | ⟨_, t, arms, hasElse, node⟩ | ⟨_, how, t, node⟩) |
         other
     · exact other
@@ -56,10 +71,18 @@ theorem Laid.row_defined (h : Laid prog c r) (values : ValuesWellTyped tc c prog
   | @supplied fd hf hb host hs =>
     exact (row_reason ((h.supplied.2 fn fd hf hb host).2 f.point f.act hs) stuck).elim id id
 
+theorem Laid.row_defined (h : Laid prog c r) (values : ValuesWellTyped tc c prog r env)
+    (exact_ : TypeValuesExact tc r) {m : Machine P} (reach : Reaches c env (Machine.start c) m) {s : StrandId}
+    {st : Strand P} (here : m.strand? s = some st)
+    (next : m.ended = none ∧ st.completed = false ∧ st.pending = []) (mode : st.mode = .run) {f : Frame P}
+    {fs : List (Frame P)} (frames : st.frames = f :: fs) {fn : String} (at_ : At prog r f.point fn) {why : String}
+    (stuck : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .stuck why) : ¬ L6Stuck why := by
+  exact h.row_definedAt (dispatchTyped_of values reach s) exact_ here next mode frames at_ stuck
+
 /-- No strand is stuck for a reason of chapter 9, where each start with a
 destination enters a function that returns one value. -/
-theorem Laid.progress (h : Laid prog c r) (starts : StartsPaid c prog r) (values : ValuesWellTyped tc c prog r env)
-    (exact_ : TypeValuesExact tc r) {m : Machine P} {s : StrandId} {why : String}
+theorem Laid.progressAt (h : Laid prog c r) (starts : StartsPaid c prog r)
+    {m : Machine P} {s : StrandId} {why : String} (values : DispatchTyped tc prog r m s) (exact_ : TypeValuesExact tc r)
     (reach : Reaches c env (Machine.start c) m) (stop : stepStrand c env m s = .stop (.stuck why)) :
     ¬ L6Stuck why := by
   rcases step_reason stop with other | ⟨st, here, ⟨f, fs, next, mode, frames, row⟩ |
@@ -70,7 +93,7 @@ theorem Laid.progress (h : Laid prog c r) (starts : StartsPaid c prog r) (values
     rw [frames] at chain
     obtain ⟨fn, at_, _⟩ := chain
     rcases row with stuck | ⟨store, evs, rs, ran, due, count⟩
-    · exact h.row_defined values exact_ reach here next mode frames at_ stuck
+    · exact h.row_definedAt values exact_ here next mode frames at_ stuck
     · have paid := h.paid starts reach st mem
       rw [frames] at paid
       exact absurd (h.paid_return ⟨_, _, _, _, ran⟩ paid.2.1 due) count
@@ -84,6 +107,12 @@ theorem Laid.progress (h : Laid prog c r) (starts : StartsPaid c prog r) (values
       rw [frames] at chain
       obtain ⟨_, _, _, _, guard, _⟩ := chain
       exact (test_reason (guard a rfl vs) test).elim id id
+
+theorem Laid.progress (h : Laid prog c r) (starts : StartsPaid c prog r) (values : ValuesWellTyped tc c prog r env)
+    (exact_ : TypeValuesExact tc r) {m : Machine P} {s : StrandId} {why : String}
+    (reach : Reaches c env (Machine.start c) m) (stop : stepStrand c env m s = .stop (.stuck why)) :
+    ¬ L6Stuck why := by
+  exact h.progressAt starts (dispatchTyped_of values reach s) exact_ reach stop
 
 /-- A start with a destination enters a function that returns one value: the
 clause of `sourceCallEnds` for a start. -/
