@@ -335,8 +335,7 @@ def vals (w : Owned) : SValuation :=
 def byRef (m : String) := Term.measure (.deref (.name "p")) m
 def sig : EntrySig σ :=
   { fn := "g", params := [("p", .ref (.one slotsT), true)], ctx := {},
-    contract := { params := ["p"], result := "result", requires := [.rel (.cmp .le (number 1) (byRef "len"))],
-      ensures := [] } }
+    contract := { params := ["p"], result := "result", requires := [.rel (.cmp .le (number 1) (byRef "len"))], ensures := [] } }
 def current :=
   ((entryRoots σ sig).addNode "cur" (.ver .base) (.owned slotsT)).setRoot "p^" "cur"
 def reused := current.readMeasured "old" "p^" [] "len"
@@ -364,8 +363,8 @@ def contradictory :=
 #guard derivesValues raw ["w"] (seen.map Stated.rel) (.rel goal)
 #guard !derivesValues contradictory [] [] (.rel (.cmp .eq (number 0) (number 1))) [] ["w"]
 
-def pages := entryRoots σ { fn := "pages", params := [("p", .ref (.one pagedT), true),
-    ("q", .ref (.one pagedT), true)], ctx := {},
+def pages := entryRoots σ
+  { fn := "pages", params := [("p", .ref (.one pagedT), true), ("q", .ref (.one pagedT), true)], ctx := {},
     contract := { params := ["p", "q"], result := "result", requires := [], ensures := [] } }
 def pageBound (x : String) := Stated.rel (.cmp .le (byRef "pages.len") (.measure (.deref (.name x)) "cap"))
 #guard pages.WellFormed && !derivesHeld pages [] (pageBound "q")
