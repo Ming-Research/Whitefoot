@@ -207,3 +207,96 @@ theorem launchLookup {m : Machine SourcePt} {f : Frame SourcePt} {r : String} {h
   exact eq
 
 end Kernel.ReferenceSelection
+/-- Physical root of a source path. An entry copy is a separate binding
+even when the parameter is one of a member's private variables. -/
+inductive RootAt (st : Store) (home : String → ActId) : SRoot → Sel → Prop
+  | localRoot (r : String) : RootAt st home (.binding r) (.one (Place.binding (home r) r))
+  | constant (r : String) : RootAt st home (.constant r) (.one ⟨.constant r, []⟩)
+  | parameter (r : String) (h : Held) (x : Sel)
+      (copy : st.root? (.binding (home (entryName r)) (entryName r)) = some h)
+      (holds : Holds h x) : RootAt st home (.refParam r) x
+
+abbrev owner (f : Frame SourcePt) := homeIn f.point.inside f.act
+
+theorem RootAt.launch {m : Machine SourcePt} {f : Frame SourcePt} {r : SRoot}
+    (a : RootAt m.store (owner f) r x) :
+    rootSel (launchStore m f) f.act r = some (rename (names f) x) := by
+  cases a with
+  | localRoot r =>
+    have eq : names f (.binding (owner f r) r) = .binding f.act r := by
+      have h : names f (.binding f.act r) = .binding (owner f r) r := by
+        simp [names, owner, swapOwner]
+      rw [← h]
+      exact swapOwner_twice _ _ _
+    simp [rootSel, rename, Place.renamed, Place.binding, eq]
+  | constant => rfl
+  | parameter r h x copy held => exact (held.renamed _).entry (launchLookup copy)
+
+theorem rename_places (g : Root → Root) (x : Sel) :
+    (rename g x).places = x.places.map (Place.renamed g) := by
+  cases x <;> rfl
+
+/-- A path's captured symbols can be read under a different valuation
+when the part used by that path has been retained. -/
+theorem Hop.revalue {w : Valuation} (a : Hop v x s y ds)
+    (same : ∀ i ∈ s.syms, v i = w i) : Hop w x s y ds := by
+  cases a with
+  | field => exact .field _ _
+  | index p t i k =>
+    rw [same i (by simp [StepR.syms])]
+    exact .index _ _ _ k
+  | range p t l u k =>
+    rw [same l (by simp [StepR.syms]), same u (by simp [StepR.syms])]
+    exact .range _ _ _ _ k
+  | element b ps t i p k atIndex =>
+    rw [same i (by simp [StepR.syms])] at atIndex
+    exact .element _ _ _ _ _ k atIndex
+  | slice b ps t l u k run =>
+    rw [same l (by simp [StepR.syms]), same u (by simp [StepR.syms])]
+    exact .slice _ _ _ _ _ k run
+
+theorem Walk.revalue {w : Valuation} (a : Walk v x ss y ds)
+    (same : ∀ i ∈ ss.flatMap StepR.syms, v i = w i) : Walk w x ss y ds := by
+  induction a with
+  | nil => exact .nil _
+  | cons head _ ih =>
+    rw [List.flatMap_cons] at same
+    exact .cons (head.revalue (fun i hi => same i (List.mem_append_left _ hi)))
+      (ih (fun i hi => same i (List.mem_append_right _ hi)))
+
+/-- At a copy the old walk is retained. Only the extension starts at
+the places the actual operand supplied. -/
+theorem Walk.extend {w : Valuation} (a : Walk v x ss y ds)
+    (same : ∀ i ∈ ss.flatMap StepR.syms, v i = w i)
+    (suffix : Walk w y ts z es) : Walk w x (ss ++ ts) z (ds ++ es) :=
+  (a.revalue same).append suffix
+
+/-- The header key used by a cover belongs to the variable which crossed
+the header, even after another variable copied that reference. -/
+inductive Route (L : Ledger) (act : ActId) (q : TargetPlace) : SRoot → Sel → Sel → List Place → Prop
+  | path {x y ds v} (plain : q.current = none)
+      (numbers : offsetValues (q.offsets.map (launchOffset L act)) = some v)
+      (walk : Walk v x q.place.steps y ds) : Route L act q q.place.root x y ds
+  | cover {x y z ds es v w} (t : CurrentTarget) (e : LastBound) (base : TargetPlace)
+      (current : q.current = some t) (entry : L.headers act (targetName t.loop t.holder) = some e)
+      (whole : e.whole = some base)
+      (saved : offsetValues (base.offsets.map (launchOffset L act)) = some v)
+      (numbers : offsetValues (q.offsets.map (launchOffset L act)) = some w)
+      (first : Walk v x base.place.steps y ds) (last : Walk w y t.steps z es) :
+      Route L act q base.place.root x z (ds ++ es)
+
+theorem Route.select {m : Machine SourcePt} {f : Frame SourcePt} {L : Ledger}
+    {q : ResolvedPlace} {r : SRoot} (a : Route L f.act q.toTargetPlace r x y ds)
+    (root : RootAt m.store (owner f) r x) (reads : Readable m.store ds) :
+    formedTargets L (launchStore m f) f.act q = some (y.places.map (Place.renamed (names f))) := by
+  rw [← rename_places]
+  cases a with
+  | path plain numbers walk =>
+    exact pathTargets plain numbers root.launch (walk.rename _) (reads.rename (names_inj f))
+  | cover t e base current entry whole saved numbers first last =>
+    have old := header entry whole saved root.launch (first.rename (names f))
+      (Readable.rename (names_inj f) (st := m.store) (fun p hp => reads p (List.mem_append_left _ hp)))
+    exact coverTargets current numbers old (last.rename (names f))
+      (Readable.rename (names_inj f) (st := m.store) (fun p hp => reads p (List.mem_append_right _ hp)))
+
+end Kernel.ReferenceSelection
