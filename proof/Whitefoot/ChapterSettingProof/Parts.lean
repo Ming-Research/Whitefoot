@@ -111,7 +111,7 @@ theorem measurePage_bounds (t : Ty) (len : Nat) :
 
 theorem measurePage_same {a b e : Ty} (ha : elementType I.inv a = some e)
     (hb : elementType I.inv b = some e) : I.measurePage a = I.measurePage b := by
-  rw [measurePage, measurePage, ha, hb]
+  simp only [measurePage, ha, hb, Option.getD_some]
 
 /-- After instantiation, page counts use exactly the divisor of the physical
 selector, independently of the interpretation of symbolic layouts. -/

@@ -12,6 +12,62 @@ namespace Kernel.ChapterInput
 
 variable {I : ChapterInput}
 
+/-- A successful word read rules out the empty aggregate of an unapplied
+storage type. The shape and header constrain the words of this very value. -/
+theorem runtime_words {t : Ty} {w : Owned} {i n : Nat}
+    (runtime : (measuresOf I.inv t).contains .capExact = true)
+    (typed : I.typed w (.owned t) = true) (read : w.numberAt i = some n) :
+    ∃ l c d, w.numberAt Layout.len = some l ∧ w.numberAt Layout.cap = some c ∧
+      w.numberAt Layout.head = some d ∧ l ≤ c ∧ d ≤ c := by
+  have rows := rowOf_all (P := fun r => !(r.measures.filter (· != .noMeasure)).contains .capExact ||
+    (decide (r.parts = .elementsOwned) && !r.subscript.contains .segmentOffset &&
+      !r.measures.contains .bytesBounded)) (by decide +kernel) I.inv t
+  unfold measuresOf at runtime
+  simp only [runtime, Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq,
+    Bool.not_eq_true'] at rows
+  obtain ⟨⟨parts, seg⟩, keys⟩ := rows
+  have noFields : (rowOf I.inv t).parts.hasFields = false := by rw [parts]; rfl
+  have keyed : I.cells.keyed t = false := by
+    show ((rowOf I.inv t).parts == .entriesOwned) = false
+    rw [parts]; rfl
+  have fit : fitsF I.cells (w.size + 1) t w [] = true := typed
+  rw [fitsF, if_neg (by decide)] at fit
+  cases w with
+  | keyed _ => cases fit
+  | agg heap tag ps =>
+    simp only [Bool.and_eq_true] at fit
+    obtain ⟨⟨_, _, node⟩, inner⟩ := fit
+    have header := (Bool.and_eq_true_iff.1 node).2
+    cases el : I.cells.elem t with
+    | none =>
+      have ks : I.cells.keySet t = false := keys
+      rw [el] at inner
+      simp only [no_variants noFields, ks, no_fields noFields, Bool.false_and,
+        Bool.false_eq_true, ↓reduceIte] at inner
+      cases ps with
+      | nil => cases i <;> cases read
+      | _ => cases inner
+    | some e =>
+      rw [el] at inner header
+      rw [keyed] at inner header
+      simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at inner
+      obtain ⟨shape, _, words⟩ := inner
+      obtain ⟨l,c,d,hl,hc,hd,_,_,rfl⟩ := words_there (heap := heap) (tag := tag) words
+      obtain ⟨_,_,_,_,_,_,_,_,_,_,_,sh,st,xs,after,eq⟩ :=
+        letI := Ty.decEq
+        window_form shape
+      cases eq
+      have fill := (letI := Ty.decEq; window_iff.1 shape).1.2.1
+      have unseg : I.cells.segmented t = false := seg
+      unfold filledEnd at fill
+      rw [unseg] at fill
+      have head : headerFits I.cells t (.full (.int 64 false l) (.full (.int 64 false c)
+          (.full (.int 64 false d) (.full (.agg sh st xs) after)))) = true := header
+      simp only [headerFits, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at head
+      exact ⟨_, _, _, Owned.wordAt_number hl, Owned.wordAt_number hc, Owned.wordAt_number hd,
+        fill, by rcases head.1.1.2 with rfl | ⟨_, lt⟩ <;> omega⟩
+  | _ => cases read
+
 /-- Only a declared type and a run have elements. -/
 theorem scalar_elem {inv : Inventory} {t : Ty} (named : ∀ id ts cs fs, t ≠ .named id ts cs fs)
     (run : ∀ paged e, t ≠ .run paged e) : L3.slotType inv t = none := by
