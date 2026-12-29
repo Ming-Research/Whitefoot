@@ -700,4 +700,80 @@ theorem savedFailureAfterScope {f : Frame P} {name : String} {ends : List String
 
 #print axioms savedFailureAfterScope
 
+/-- The source may finish the join, interleave with other sources, and then
+queue the return's releases. Every piece belongs to the same execution. -/
+theorem savedFailureThroughJoinAndScope {f : Frame P} {fs : List (Frame P)} {name : String}
+    {ids : List StrandId} {next sink : P} {waited ready afterScope last : Machine P}
+    {waitSources beforeScope cleanup : List StepSource} {ends : List String}
+    {rel : List (Place × (Owned → List ObjId))} {place : Place} {v : Owned}
+    {T : Type} {copy : T → Bool} {ty : T}
+    (root : (x.reached place).root = .binding f.act name) (reach : Reaches c env (Machine.start c) m)
+    (here : m.strand? s = some x) (frames : x.frames = f :: fs) (empty : x.pending = [])
+    (mode : x.mode = .joining ids [] next)
+    (children : ∀ i ∈ ids, ∃ child, m.strand? i = some child ∧ child.member = false ∧ child.resultTo = none)
+    (stored : m.store.get? (x.reached place) = some (.owned v))
+    (values : StartArgsAreValues c) (rows : ∀ u, Reaches c env (Machine.start c) u → RowsStayLocalIn c env u)
+    (wait : Confluence.Path (stepAt c env) m waitSources waited) (waitOther : ∀ src ∈ waitSources, src ≠ .strand s)
+    (join : stepAt c env waited (.strand s) = some n)
+    (between : Confluence.Path (stepAt c env) n beforeScope ready) (betweenOther : ∀ src ∈ beforeScope, src ≠ .strand s)
+    (scope : stepAt c env ready (.strand s) = some afterScope)
+    (exitRow : Code.rowAt c next f.act = .finish (.scopeExit ends rel sink))
+    (releases : ∀ p walk, (p, walk) ∈ rel → (x.reached p).overlaps (x.reached place) = false)
+    (takes : TakesToReturn copy [(place, ty)] [] (Code.rowAt c sink f.act))
+    (drain : Confluence.Path (stepAt c env) afterScope cleanup last)
+    (before : OnReturnPath c env afterScope cleanup last (BeforeReturnRow s)) :
+    ResultUntouched c env m (waitSources ++ .strand s :: (beforeScope ++ .strand s :: cleanup)) last (x.reached place) ∧
+      last.store.get? (x.reached place) = some (.owned v) ∧
+      ∀ y, last.strand? s = some y → y.pending = [] → ∀ after, stepAt c env last (.strand s) = some after →
+        (∃ store events, execRow y.reach (Code.rowAt c sink f.act) last.store [] = .ok store events (.ret [v])) ∧
+        CallerReceives x f v after := by
+  obtain ⟨waitAlone, _, finish⟩ := savedFailureAcrossJoin root reach here frames empty mode children values rows wait waitOther
+  obtain ⟨joinAlone, z, found, landed, run, same, pending⟩ := finish n join
+  let g := { f with point := next }
+  have waitedReach := reach.trans (reaches_iff_path.mpr ⟨_, wait⟩)
+  have joinedReach := waitedReach.tail join
+  have afterJoin := (place_kept waitedReach join joinAlone).trans (keptValue reach stored wait waitAlone)
+  have atNext : AtSink s z g next n := by
+    refine ⟨z, found, run, rfl, ?_, fun k hk => ?_⟩
+    · simp [g, landed]
+    · rw [pending] at hk
+      cases hk
+  have beforeBetween : OnReturnPath c env n beforeScope ready (BeforeReturnRow s) := by
+    intro pre src post a b eq _ _ _ own
+    exact (betweenOther src (by rw [eq]; exact List.mem_append_right pre List.mem_cons_self) own).elim
+  have readyAlone := resultUntouchedAtSink (q := x.reached place) (fr := g) (name := name)
+    root joinedReach atNext (fun y hy p walk hk => by
+      cases Option.some.inj (hy.symm.trans found)
+      rw [pending] at hk
+      cases hk) values rows beforeBetween
+  have readyReach := joinedReach.trans (reaches_iff_path.mpr ⟨_, between⟩)
+  have still : ready.strand? s = some z :=
+    along (Inv := fun u => Reaches c env (Machine.start c) u ∧ u.strand? s = some z)
+      (fun _ _ _ h step absent => ⟨h.1.tail step, other_step h.1 step h.2 run absent⟩) between
+      (fun pre src post _ _ eq _ _ _ => betweenOther src (by rw [eq]; exact List.mem_append_right pre List.mem_cons_self))
+      ⟨joinedReach, found⟩ |>.2
+  have notEnded := (stepStrand_next_shape (stepBy_next (scope : stepBy c env ready s = some afterScope)).choose_spec.choose_spec).1
+  have running : RunningFrame c env ready s z g := ⟨readyReach, notEnded, still, pending, run, fs, landed⟩
+  have samePlace (p : Place) : z.reached p = x.reached p := by rw [Strand.reached, Strand.reached, same]
+  have hs : ready.store.get? (z.reached place) = some (.owned v) := by
+    rw [samePlace]
+    exact keptValue joinedReach afterJoin between readyAlone
+  have hsRoot : (z.reached place).root = .binding g.act name := by rw [samePlace]; exact root
+  obtain ⟨exitAlone, value, returns⟩ := savedFailureAfterScope hsRoot running scope exitRow
+    (fun p walk mem => by rw [samePlace, samePlace]; exact releases p walk mem)
+    hs takes values rows drain before
+  rw [samePlace] at exitAlone value
+  refine ⟨resultUntouchedAppend wait (.cons _ _ _ _ _ join (between.append (.cons _ _ _ _ _ scope drain)))
+    waitAlone ((untouchedCons join (between.append (.cons _ _ _ _ _ scope drain))).2
+      ⟨joinAlone, resultUntouchedAppend between (.cons _ _ _ _ _ scope drain) readyAlone exitAlone⟩), value, ?_⟩
+  intro y found' empty' after step
+  obtain ⟨out, receives⟩ := returns y found' empty' after step
+  refine ⟨out, ?_⟩
+  intro d tail dest
+  have tailSame : z.frames.tail = x.frames.tail := by rw [landed, frames]; rfl
+  rw [← samePlace]
+  exact receives d (by rwa [tailSame]) dest
+
+#print axioms savedFailureThroughJoinAndScope
+
 end Kernel.CallProof
