@@ -95,4 +95,99 @@ theorem OnPrefix.extend (h : OnPrefix c env ms src n history)
   obtain ⟨later, ext⟩ := onPrefix h.start steps
   exact ⟨later, ext, fun i hi => ((ext.cut (Nat.le_succ n)).recorded i hi).trans (h.recorded i hi).symm⟩
 
+/-- A repeated header with no new binding keeps the old entry. A fresh
+entry records the incoming binding, before the row executes. -/
+private theorem leaveHeader {L : Ledger} {w : RefFlow} {f : Frame SourcePt} {a : ActId}
+    {key : String} {e : LastBound} (saved : (L.leave w f).headers a key = some e) :
+    L.headers a key = some e ∨
+      w.arrives (w.nodeAt f.point) (L.now w.reads f.act) key = some e := by
+  dsimp only [leave] at saved
+  split at saved
+  · cases h : w.arrives (w.nodeAt f.point) (L.now w.reads f.act) key with
+    | none => rw [h] at saved; exact .inl saved
+    | some x => rw [h] at saved; exact .inr saved
+  · exact .inl saved
+
+/-- On a member's first step the previous activation can be the launcher's. -/
+private theorem stepHeader {L : Ledger} {m next : Machine SourcePt} {s : StepSource}
+    {flow : SourcePt → Option RefFlow} {a : ActId} {key : String} {e : LastBound}
+    (saved : (L.stepIn flow m s next).headers a key = some e) :
+    (∃ b, L.headers b key = some e) ∨
+    ∃ f w, rowFrame? m s = some f ∧ flow f.point = some w ∧
+      w.arrives (w.nodeAt f.point) (L.now w.reads f.act) key = some e := by
+  unfold stepIn at saved
+  cases row : rowFrame? m s with
+  | none => rw [row] at saved; exact .inl ⟨a, saved⟩
+  | some f =>
+    rw [row] at saved
+    cases atFrame : flow f.point with
+    | none =>
+      simp only [atFrame] at saved
+      split at saved
+      · exact .inl ⟨a, saved⟩
+      · contradiction
+    | some w =>
+      simp only [atFrame] at saved
+      have inherited : ∃ b, (L.leave w f).headers b key = some e := by
+        split at saved
+        · exact ⟨a, saved⟩
+        · split at saved
+          · exact ⟨f.act, saved⟩
+          · contradiction
+      obtain ⟨b, fromLeft⟩ := inherited
+      rcases leaveHeader fromLeft with old | fresh
+      · exact .inl ⟨b, old⟩
+      · exact .inr ⟨f, w, row, atFrame, fresh⟩
+
+private theorem OnPrefix.savedBefore (h : OnPrefix c env ms src n history)
+    {a : ActId} {key : String} {e : LastBound} (saved : (history (ms n)).headers a key = some e) :
+    ∃ i < n, ∃ f w, rowFrame? (ms i) (src i) = some f ∧
+      flowOf c.code.base.params c.code.base.source f.point = some w ∧
+      w.arrives (w.nodeAt f.point) ((history (ms i)).now w.reads f.act) key = some e := by
+  induction n generalizing a with
+  | zero =>
+    rw [h.recorded 0 (Nat.le_refl _), along] at saved
+    cases saved
+  | succ i ih =>
+    rw [h.recorded _ (Nat.le_refl _), along, ← h.recorded i (Nat.le_succ i)] at saved
+    unfold step at saved
+    rcases stepHeader saved with ⟨b, old⟩ | fresh
+    · obtain ⟨j, lt, source⟩ := ih (h.cut (Nat.le_succ i)) old
+      exact ⟨j, Nat.lt_succ_of_lt lt, source⟩
+    · exact ⟨i, Nat.lt_succ_self _, fresh⟩
+
+/-- Locate the incoming holder on this execution, allowing the launch
+itself to pass the header without requiring the next step. -/
+theorem OnPrefix.headerOrigin (h : OnPrefix c env ms src n history)
+    (f : Frame SourcePt) (key : String) (e : LastBound)
+    (entry : ((history (ms n)).atLaunch c.code.base.params c.code.base.source f).headers f.act key = some e) :
+    ∃ i ≤ n, ∃ g w loop rs r,
+      ((i < n ∧ rowFrame? (ms i) (src i) = some g) ∨ (i = n ∧ g = f)) ∧
+      flowOf c.code.base.params c.code.base.source g.point = some w ∧
+      (w.reads.stepAt w.names (w.nodeAt g.point)).header = some (loop, rs) ∧
+      (rs.find? fun x => targetName loop x == key) = some r ∧
+      e.target.loop ≠ some loop ∧ (history (ms i)).now w.reads g.act r = e := by
+  have origin : ∃ i ≤ n, ∃ g w,
+      ((i < n ∧ rowFrame? (ms i) (src i) = some g) ∨ (i = n ∧ g = f)) ∧
+      flowOf c.code.base.params c.code.base.source g.point = some w ∧
+      w.arrives (w.nodeAt g.point) ((history (ms i)).now w.reads g.act) key = some e := by
+    unfold atLaunch at entry
+    split at entry
+    · rename_i w flow
+      rcases leaveHeader entry with old | fresh
+      · obtain ⟨i, lt, g, v, row, found, arrives⟩ := h.savedBefore old
+        exact ⟨i, lt.le, g, v, .inl ⟨lt, row⟩, found, arrives⟩
+      · exact ⟨n, Nat.le_refl _, f, w, .inr ⟨rfl, rfl⟩, flow, fresh⟩
+    · obtain ⟨i, lt, g, v, row, found, arrives⟩ := h.savedBefore entry
+      exact ⟨i, lt.le, g, v, .inl ⟨lt, row⟩, found, arrives⟩
+  obtain ⟨i, le, g, w, row, flow, arrives⟩ := origin
+  unfold RefFlow.arrives at arrives
+  obtain ⟨⟨loop, rs⟩, header, found⟩ := Option.bind_eq_some_iff.mp arrives
+  obtain ⟨r, holder, bound⟩ := Option.bind_eq_some_iff.mp found
+  split at bound
+  · contradiction
+  · rename_i fresh
+    have eq := Option.some.inj bound
+    exact ⟨i, le, g, w, loop, rs, r, row, flow, header, holder, eq ▸ fresh, eq⟩
+
 end Kernel.Ledger
