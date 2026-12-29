@@ -1619,6 +1619,7 @@ import Whitefoot.SafetyProof.EdgeFacts
 import Whitefoot.SafetyProof.ArgumentWindows
 import Whitefoot.SafetyProof.SelectedPrefix
 import Whitefoot.SafetyProof.SelectedLanding
+import Whitefoot.SafetyProof.SelectedMoments
 import Whitefoot.SafetyProof.Start
 import Whitefoot.SafetyProof.Contexts
 import Whitefoot.SafetyProof.LaunchOrder

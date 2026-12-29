@@ -347,9 +347,10 @@ theorem ready_away {f : Frame P} (ready : Ready m s f) (found : m.strand? s = so
   obtain rfl := Option.some.inj (found.symm.trans found')
   exact not_at_host mode
 
+omit [DecidableEq Ty] in
 /-- The step of another source leaves a strand's record as it was, but where the
 host gives the strand an outcome. -/
-theorem record_kept (reach : R.Reached m) (found : m.strand? s = some st) {from_ : StepSource}
+theorem record_kept_at (reach : Reaches R.code R.env (Machine.start R.code) m) (found : m.strand? s = some st) {from_ : StepSource}
     (other : from_ ≠ .strand s) (away : from_ ≠ .host s) (step : stepAt R.code R.env m from_ = some m') (live : m'.ended = none) :
     m'.strand? s = m.strand? s := by
   apply Classical.byContradiction
@@ -363,9 +364,14 @@ theorem record_kept (reach : R.Reached m) (found : m.strand? s = some st) {from_
       have ended := terminate_ended step
       rw [live] at ended
       cases ended
-  have gone := ((frameRecords C P R.code R.env m m' from_ reach.2.2.1 step).1 s ne changed).1
+  have gone := ((frameRecords C P R.code R.env m m' from_ reach step).1 s ne changed).1
   rw [found] at gone
   cases gone
+
+theorem record_kept (reach : R.Reached m) (found : m.strand? s = some st) {from_ : StepSource}
+    (other : from_ ≠ .strand s) (away : from_ ≠ .host s) (step : stepAt R.code R.env m from_ = some m') (live : m'.ended = none) :
+    m'.strand? s = m.strand? s :=
+  record_kept_at (R := R) reach.2.2.1 found other away step live
 
 /-- From the machine `x`, at which the strand runs in an activation, to a later
 one before which it came to no row of it. -/
