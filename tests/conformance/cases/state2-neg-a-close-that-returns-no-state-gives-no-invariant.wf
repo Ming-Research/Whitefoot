@@ -1,0 +1,15 @@
+struct Never {
+  value: u64;
+  invariant none(it): it.value < 0_u64;
+}
+
+fn end(cell: Shared<Never>, at: u64, table: &Array<u64, 16>) -> result: u64 reads(table) waits {
+  match shared_close::<Never>(shared: move cell) {
+    Some(value: state) => {
+      return 0_u64;
+    }
+    None() => {
+      return table^[at];
+    }
+  }
+}

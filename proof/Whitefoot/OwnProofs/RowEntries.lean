@@ -19,7 +19,7 @@ namespace Kernel
 
 /-- At a cut of the stack, no older frame has this activation. -/
 theorem framesDistinct : FramesDistinct := by
-  intro C P Ty _ _ R m sid st f reached running g mem same
+  intro C P Ty _ _ R _ m sid st f reached running g mem same
   obtain ⟨rest, head⟩ := running.2.2.2.2.2
   have order := (waitingStackOrder C P Ty R m reached).1 st
     (List.mem_of_find?_eq_some running.2.2.1) [] f rest head
@@ -39,8 +39,8 @@ theorem rowBoundaries_of_induction (induct : RowSharingInduction) (pop : RowPopS
 
 /-- Repack the individual witnesses for one boundary under the original
 map, including the known and relative selections of the same location. -/
-theorem RowContext.sharedAtBoundary {C P Ty : Type} [Code C P] [DecidableEq Ty]
-    (d : RowContext C P Ty) (boundaries : RowBoundaryWitnesses)
+theorem RowDone.sharedAtBoundary {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    (d : RowDone C P Ty) (boundaries : RowBoundaryWitnesses)
     {G : TargetMap} (entry : targetsShared d.R.tc (d.R.val d.m d.f) d.m.store
       (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G d.input = true)
     {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} (cut : d.boundary pre s prior) :
@@ -95,49 +95,4 @@ theorem rowApartFrom_protected {w edit z : Place} {v : Held} {path : RowPath}
           simp [above] at safe
         exact Nat.le_trans len (ov_covers_iff.mp below).2.length_le
 
-section
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
-    {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)}
-    {dest : Option String} {s : Store} {prior : List RowEvent}
-
-/-- The address type and shape refer to the same final store. The fit
-checks every temporary with no hole for a pending destination. -/
-theorem RowContext.tailTypingInput (tails : RowTailSelections)
-    (call : d.node.evs = pre ++ .call fn args writes dest true :: post)
-    (cut : d.boundary pre s prior) :
-    temporariesFit d.R.tc d.store d.b d.f.act [] = true ∧
-    ∀ (i : Nat) name t, d.b.params[i]? = some (name, t, .ref) →
-      ∃ (v : Held) (x : Sel), d.store.root? (.binding d.f.act (tempName "arg" i)) = some v ∧
-        v.sel? = some x ∧
-        RowEdit.selectionTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) t x = true := by
-  obtain ⟨empty, selected⟩ := tails C P Ty d pre fn args writes dest post s prior call cut
-  refine ⟨by simpa only [empty] using rowTemporariesFit C P Ty d, ?_⟩
-  intro i name t param
-  obtain ⟨_, v, x, _, stored, held, _, _, _, typed, _⟩ := selected i name t param
-  exact ⟨v, x, stored, held, typed⟩
-
-/-- Pick the map before picking either argument. Keep the resolved suffix
-of the same path used for substitution, even for a projected range. -/
-theorem RowContext.tailComparisonInput (tails : RowTailSelections) (boundaries : RowBoundaryWitnesses)
-    (call : d.node.evs = pre ++ .call fn args writes dest true :: post)
-    (cut : d.boundary pre s prior) :
-    ∃ G : TargetMap, ∀ (i : Nat) (e : RowEntry) t, e ∈ d.b.row →
-      d.b.params[i]? = some (e.path.param, t, .ref) →
-      ∃ (p : RPlace Ty) (v : Held) (x : Sel), args[i]? = some (.ref p) ∧
-        d.store.root? (.binding d.f.act (tempName "arg" i)) = some v ∧ v.sel? = some x ∧
-        (i, e.cat, e.path.subst p) ∈ substRow d.b args 0 ∧
-        .deref ∉ (writtenSteps d.context p).2 ∧
-        ∃ l ∈ resolve (d.captures pre).input p,
-          RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l x := by
-  obtain ⟨G, entry⟩ := d.shares
-  have shared := d.sharedAtBoundary boundaries entry cut
-  have good := RowEdit.prefix_good (d := d.toRowRun) cut.1
-  refine ⟨G, ?_⟩
-  intro i e t mem param
-  obtain ⟨_, selected⟩ := tails C P Ty d pre fn args writes dest post s prior call cut
-  obtain ⟨p, v, x, actual, stored, held, formed, nd, valid, _⟩ := selected i _ t param
-  refine ⟨p, v, x, actual, stored, held, substRow_mem (off := 0) actual param mem rfl, nd, ?_⟩
-  exact RowComparison.operand (c := d.context) (p := p) good shared nd valid formed
-
-end
 end Kernel

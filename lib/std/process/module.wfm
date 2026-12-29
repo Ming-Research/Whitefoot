@@ -51,7 +51,7 @@ public fn exit_status(code: u8) -> result: ExitStatus pure doc "Returns the stat
 
 public fn exit_share(exit: &ProcessExit) -> result: ProcessExit reads(exit) doc "Returns an exit capability that ends the same execution as exit.";
 
-public fn exit_now(exit: &ProcessExit, status: ExitStatus) -> result: unit writes(exit) waits doc "Ends the execution with status as WAIT-2 states; the call does not complete.";
+public fn exit_now(exit: &ProcessExit, status: ExitStatus) -> result: unit writes(exit) waits doc "Ends the execution with status as PRE-2 states; the call does not complete.";
 
 public fn stop_listen(factory: &HandleFactory, stops: &StopSignals) -> result: Result<StopListener, IoError> reads(stops), writes(factory) doc "Spends one handle credit and starts intercepting stop requests; a second listener while one is open returns ResourceBusy.";
 
@@ -65,7 +65,7 @@ public fn heap_in_use(meter: &MemoryMeter) -> bytes: u64 writes(meter) doc "Retu
 
 public fn resident_bytes(meter: &MemoryMeter) -> bytes: Option<u64> writes(meter) doc "Returns Some resident bytes reported by the host, or None when unavailable.";
 
-public fn release_map_reserve<V: drop>(map: &Shared<ConcurrentHashMap<V>>, meter: &MemoryMeter) -> freed: u64 reads(map), writes(meter) doc "Releases map reserve storage as specified by SHARE-1 and returns the decrease in program heap bytes.";
+public fn release_map_reserve<V: drop>(map: &ConcurrentHashMap<V>, meter: &MemoryMeter) -> freed: u64 reads(map), writes(meter) doc "Releases map reserve storage as specified by PRE-2 and returns the decrease in program heap bytes.";
 
 public struct OpenFilesLimit {
   public soft: u64;

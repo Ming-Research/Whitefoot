@@ -1,0 +1,17 @@
+fn clear_first(run: &[u64]) -> result: unit writes(run) {
+  if run^.len > 0_u64 {
+    set run^[0_u64] = 0_u64;
+  }
+  return unit;
+}
+
+fn touch(s: &Segments<u64>, i: u64) -> result: unit writes(s[i]) contract {
+  requires i < s^.len;
+} {
+  clear_first(run: &s^[i]);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

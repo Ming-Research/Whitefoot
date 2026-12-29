@@ -12,9 +12,13 @@
 #   outside its comments, is read by that workflow;
 # - every repository path outside compiler/ that the compiler package names,
 #   which every job of both workflows builds with its corpus test, is read by
-#   both: a `../` path of compiler/Makefile, a string of a Rust or C source
-#   that leaves the package with `../`, and a chain of `.join("...")` of a
-#   source that names a path of the repository.
+#   both: a string of a Rust or C source that leaves the package with `../`,
+#   and a chain of `.join("...")` of a source that names a path of the
+#   repository;
+# - a `../` path of compiler/Makefile is read by a workflow whose make targets
+#   reach it: through the prerequisites and `$(MAKE)` targets of the targets
+#   its `make -C compiler` commands name, the variables their rules use, and
+#   the rules of files whose names are made from variables.
 # Every failure is reported before the test ends.
 set -eu
 LC_ALL=C
@@ -83,6 +87,11 @@ for workflow in $workflows; do
         decide "$workflow" docs/ideas.md "$path"
         expect "$workflow, unnamed $path" true "it touches $path, which no row of .github/change-scope.sh names"
     done
+done
+# The helper for the parts of a gate group runs in no job of either workflow.
+for workflow in $workflows; do
+    decide "$workflow" .github/shard-tests.pl
+    expect "$workflow, a script of the gate's targets alone" false 'checks nothing'
 done
 decide sanitizers .github/workflows/io-hosts.yml .github/toolchain/llvm-assets.json
 expect 'sanitizers, the files of the I/O hosts' false 'checks nothing'
@@ -272,11 +281,148 @@ for workflow in $workflows; do
         fail "$file does not decide by its own column of the table, change-scope.sh $workflow"
 done
 
+# The `../` paths in the lines on standard input, without the `../`.
+parent_paths() {
+    grep -v -E '^[[:space:]]*#' |
+        grep -oE "(^|[[:space:](=\"'])\\.\\./[A-Za-z0-9_./-]+" |
+        sed -E "s#^[[:space:](=\"']?##; s#^(\\.\\./)+##"
+}
+
+# make_reads MAKEFILE TARGET...: the lines of MAKEFILE that making the targets
+# reads: the rules of each target and of its prerequisites and `$(MAKE)`
+# targets, the rules of files whose names are made from variables, and the
+# definition of every variable those lines use. A TARGET that holds a `*`
+# stands for every target that begins with what is before it.
+make_reads() {
+    makefile=$1
+    shift
+    awk -v wanted="$*" '
+        function want(name,   prefix, other) {
+            if (index(name, "*")) {
+                prefix = substr(name, 1, index(name, "*") - 1)
+                for (other in rule)
+                    if (index(other, prefix) == 1) want(other)
+                return
+            }
+            if (name in rule && !(name in reached)) {
+                reached[name] = 1
+                queue[++tail] = name
+            }
+        }
+        # Prints a text and, once each, the definitions of its variables.
+        function show(text,   name) {
+            print text
+            while (match(text, /\$[({](call )?[A-Za-z0-9_]+/)) {
+                name = substr(text, RSTART, RLENGTH)
+                text = substr(text, RSTART + RLENGTH)
+                sub(/^..(call )?/, "", name)
+                if (name in value && !(name in shown)) {
+                    shown[name] = 1
+                    show(value[name])
+                }
+            }
+        }
+        /^[[:space:]]*#/ { next }
+        defining != "" {
+            if ($0 == "endef") defining = ""
+            else value[defining] = value[defining] $0 "\n"
+            next
+        }
+        continued != "" {
+            value[continued] = value[continued] $0 "\n"
+            if ($0 !~ /\\$/) continued = ""
+            next
+        }
+        /^define / { defining = $2; next }
+        /^(ifeq|ifneq|ifdef|ifndef|else|endif)/ { next }
+        /^\t/ {
+            for (i = 1; i <= current; i++) rule[target[i]] = rule[target[i]] $0 "\n"
+            next
+        }
+        prerequisites == "" && /^[A-Za-z0-9_]+[ \t]*[:?+]?=/ {
+            name = $0
+            sub(/[ \t:?+=].*/, "", name)
+            value[name] = value[name] $0 "\n"
+            if ($0 ~ /\\$/) continued = name
+            current = 0
+            next
+        }
+        # A rule: its targets, then its prerequisites after the colon.
+        prerequisites != "" || /^[^ \t=][^=]*:([^=]|$)/ {
+            if (prerequisites == "") {
+                current = split(substr($0, 1, index($0, ":") - 1), target)
+                prerequisites = "prerequisites " substr($0, index($0, ":") + 1)
+            } else
+                prerequisites = prerequisites " " $0
+            if (sub(/\\$/, "", prerequisites)) next
+            for (i = 1; i <= current; i++)
+                rule[target[i]] = rule[target[i]] prerequisites "\n"
+            prerequisites = ""
+            next
+        }
+        { current = 0 }
+        END {
+            count = split(wanted, first, " ")
+            for (i = 1; i <= count; i++) want(first[i])
+            for (name in rule)
+                if (index(name, "$")) want(name)
+            while (head < tail) {
+                name = queue[++head]
+                lines = split(rule[name], line, "\n")
+                for (l = 1; l <= lines; l++) {
+                    if (line[l] !~ /^prerequisites |\$\(MAKE\)/) continue
+                    words = split(line[l], word)
+                    for (w = 1; w <= words; w++) want(word[w])
+                }
+                show(name)
+                show(rule[name])
+            }
+        }
+    ' "$makefile"
+}
+
+# make_targets WORKFLOW-FILE: the targets its `make -C compiler` commands
+# name, with `*` for an expression of the workflow.
+make_targets() {
+    sed -e :more -e '/\\$/{N; s/\\\n/ /; b more' -e '}' "$1" |
+        grep -v -E '^[[:space:]]*#' |
+        grep -oE 'make -C compiler .*' |
+        sed -E 's/\$\{\{[^}]*\}\}/*/g; s/^make -C compiler //' |
+        tr ' ' '\n' |
+        grep -E '^[a-z][a-z0-9*-]*$' | sort -u
+}
+
+# What the make targets of each workflow name outside the package.
+for workflow in $workflows; do
+    set -f
+    targets=$(make_targets ".github/workflows/$workflow.yml" | tr '\n' ' ')
+    [ -n "$targets" ] || fail "no make target of $workflow.yml was found"
+    # shellcheck disable=SC2086
+    make_reads compiler/Makefile $targets | parent_paths > "$work/make-$workflow" || true
+    set +f
+    reads "$workflow" "a make target of $workflow.yml" < "$work/make-$workflow"
+done
+# The corpus targets of the sanitizers run their stages through a script that a
+# variable names, so the derivation reaches it.
+grep -qxF .github/run-check.pl "$work/make-sanitizers" ||
+    fail 'the targets of sanitizers.yml do not reach the script that runs their stages'
+
+# The derivation follows a prerequisite, a recipe's own `$(MAKE)` and the
+# variables, and leaves out a rule that nothing wanted reaches.
+printf '%s\n' 'RUN := perl $(abspath ../.github/run-check.pl)' \
+    'PARTS := perl $(abspath ../.github/shard-tests.pl)' \
+    'define report' '\t$(RUN) $(1)' 'endef' \
+    'wanted: first' '\t$(MAKE) second' 'first:' '\t$(call report,first)' \
+    'second:' '\tcat ../docs/ideas.md' 'other:' '\t$(PARTS) other' |
+    awk '{ sub(/^\\t/, "\t"); print }' > "$work/makefile"
+printf '%s\n' .github/run-check.pl docs/ideas.md > "$work/expected"
+make_reads "$work/makefile" wanted | parent_paths | sort -u > "$work/derived"
+cmp -s "$work/derived" "$work/expected" ||
+    fail "the derivation from make targets read: $(tr '\n' ' ' < "$work/derived")"
+
 # What the compiler package names outside itself.
-grep -v -E '^[[:space:]]*#' compiler/Makefile |
-    grep -oE "(^|[[:space:](=\"'])\\.\\./[A-Za-z0-9_./-]+" |
-    sed -E "s#^[[:space:](=\"']?##; s#^(\\.\\./)+##" > "$work/package"
-cp "$work/package" "$work/makefile-paths"
+parent_paths < compiler/Makefile > "$work/makefile-paths" || true
+: > "$work/package"
 grep -E '^compiler/.*\.(rs|c|h)$' "$work/tracked" > "$work/sources"
 grep -E '^compiler/tests/' "$work/sources" > "$work/test-sources" || true
 grep -v -E '^compiler/tests/' "$work/sources" > "$work/other-sources" || true

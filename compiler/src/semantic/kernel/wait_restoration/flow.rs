@@ -58,6 +58,8 @@ struct Handle {
 impl Handle {
     fn same_place(&self, other: &Self) -> bool { self.root == other.root && self.path == other.path }
 
+    /// Whether a write of `written` may leave another handle where this one is
+    /// read: a question of the value read there [STATE-3].
     fn affected(&self, written: &Self) -> bool {
         self.holder == Some(written.root)
             || (self.root == written.root && compare(&self.path, &written.path) != Overlap::Disjoint)
@@ -518,5 +520,25 @@ impl Flow<'_> {
 
     fn issue(&mut self, site: IrNodeId, disposition: Disposition, reason: impl Into<String>) {
         self.findings.push(Finding { site, disposition, reason: reason.into(), condition: None, origin: None });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::state::values::Step;
+    use super::{Handle, IrRootId};
+
+    /// [STATE-3] a handle in one variant's payload stays where it is through a
+    /// write of another variant's payload, and not through a write of its own
+    /// or of the whole enum.
+    #[test]
+    fn a_write_of_another_variants_payload_leaves_a_handle() {
+        let payload = |variant| Step::Payload { variant, field: 0 };
+        let at = |path: &[Step]| Handle { root: IrRootId(0), path: path.to_vec(), holder: None };
+        let owed = at(&[Step::Field(0), payload(0)]);
+        assert!(!owed.affected(&at(&[Step::Field(0), payload(1)])));
+        for written in [&[Step::Field(0), payload(0)][..], &[Step::Field(0)], &[]] {
+            assert!(owed.affected(&at(written)), "{written:?}");
+        }
     }
 }

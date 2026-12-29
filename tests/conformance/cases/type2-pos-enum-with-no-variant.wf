@@ -1,0 +1,21 @@
+enum Never {
+}
+
+fn keep(n: u64) -> result: Result<u64, Never> pure {
+  return Ok<u64, Never>(value: n);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let kept = keep(n: 7_u64);
+  match kept {
+    Ok(value: seen) => {
+      if seen == 7_u64 {
+        return std::process::exit_status(code: 0_u8);
+      }
+      return std::process::exit_status(code: 1_u8);
+    }
+    Err(error: none) => {
+      return std::process::exit_status(code: 2_u8);
+    }
+  }
+}

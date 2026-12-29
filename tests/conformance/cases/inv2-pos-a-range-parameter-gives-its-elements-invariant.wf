@@ -1,0 +1,12 @@
+struct Index {
+  value: u64;
+  invariant bounded(index): index.value < 16_u64;
+}
+
+fn look(part: &[Index], table: &Array<u64, 16>) -> result: u64 reads(part), reads(table) contract {
+  requires 0_u64 < part^.len;
+} {
+  let at = part^[0_u64].value;
+  let got = table^[at];
+  return got;
+}

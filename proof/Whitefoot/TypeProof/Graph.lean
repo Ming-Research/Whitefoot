@@ -115,11 +115,11 @@ private theorem slotRule (slot : ConstSlot) {x : Staged} (hx : x ∈ slot.faults
     rfl
   · contradiction
 
-private theorem placementRule {inv : Inventory} {qs : List LocatedQuestion} {r : Modules.Rejection}
-    (h : r ∈ placementReports inv qs) : r.rule = "TYPE-9" := by
-  rw [placementReports, Option.mem_toList] at h
+private theorem placementRule {inv : Inventory} {S : PlaceTable} {qs : List LocatedQuestion} {r : Modules.Rejection}
+    (h : r ∈ placementReportsIn inv S qs) : r.rule = "TYPE-9" := by
+  rw [placementReportsIn, Option.mem_toList] at h
   obtain ⟨⟨q, site⟩, _, hx⟩ := List.exists_of_findSome?_eq_some h
-  simp only [judgeType9, List.map_cons, List.map_nil] at hx
+  simp only [judgeType9In, List.map_cons, List.map_nil] at hx
   repeat' first | contradiction | (cases hx; rfl) | split at hx
 
 private theorem from_dedup {α : Type} [BEq α] {xs : List α} {x : α}
@@ -195,6 +195,19 @@ private theorem otherConst (inv : Inventory) (ds : List (Modules.FileId × Modul
     exact fun eq => (by decide : "CONST-2" ≠ "FN-6") ((constRule h).symm.trans eq)
   · exact otherEmpty rfl
 
+private theorem otherParams (sc : NameScope) : Other (constParamFaults sc) := by
+  refine otherFlat fun g _ => ?_
+  dsimp only
+  have fault : Other [((.semantic, condRej "CONST-1" 5 (g.site.getD sc.d.site)
+      [g.name, argumentSpelling g.ty]) : Staged)] :=
+    otherSingle (by decide : "CONST-1" ≠ "FN-6")
+  split
+  · split
+    · exact otherEmpty rfl
+    · exact fault
+  · exact fault
+  · exact otherEmpty rfl
+
 private theorem onlyFinal {xs ys : List Staged} (h : Other xs)
     (all : ys.filter isFN6 = ys) : ys = (xs ++ ys).filter isFN6 := by
   have empty : xs.filter isFN6 = [] :=
@@ -221,7 +234,8 @@ theorem module_filter (args : ArgumentsPass pr l3 p) (hm : m ∈ p.unitModules) 
     intro row hrow
     obtain ⟨pair, hp, rfl⟩ := List.mem_map.mp hrow
     obtain ⟨⟨f, d⟩, hd, rfl⟩ := List.mem_map.mp hp
-    refine otherAppend (otherAppend (otherEmpty (facts.2.2 f d hd).2.2) ?_) ?_
+    refine otherAppend (otherAppend (otherAppend (otherEmpty (facts.2.2 f d hd).2.2) ?_) ?_)
+      (otherParams _)
     · refine otherFlat ?_
       intro slot _ x hx
       rw [slotRule slot hx]

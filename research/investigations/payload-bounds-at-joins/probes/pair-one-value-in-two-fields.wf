@@ -1,0 +1,33 @@
+struct Three {
+  low: u64;
+  mid: u64;
+  high: u64;
+}
+
+fn probe(flag: Bool, other: Bool, n: u64, m: u64, k: u64) -> result: Three pure contract {
+  requires n <= m;
+  requires m <= k;
+  ensures result.low <= result.high;
+  ensures result.mid <= result.high;
+} {
+  let selected = if other {
+    let inner = if flag {
+      give Three(low: n, mid: n, high: m);
+    } else {
+      give Three(low: m, mid: m, high: k);
+    }
+    give inner;
+  } else {
+    let inner = if flag {
+      give Three(low: n, mid: m, high: k);
+    } else {
+      give Three(low: n, mid: n, high: k);
+    }
+    give inner;
+  }
+  return selected;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

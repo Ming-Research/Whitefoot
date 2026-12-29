@@ -200,6 +200,7 @@ theorem root_formed : ∀ (u : Term) {y : String}, u.root? = some y →
   | .index t i, _, h => ⟨.index t i, by simp [Term.formedReads], h⟩
   | .measure t m, _, h => ⟨.measure t m, by simp [Term.formedReads], h⟩
   | .lit .., _, h => by simp [Term.root?] at h
+  | .flt .., _, h => by simp [Term.root?] at h
   | .row .., _, h => by simp [Term.root?] at h
   | .add .., _, h => by simp [Term.root?] at h
   | .sub .., _, h => by simp [Term.root?] at h

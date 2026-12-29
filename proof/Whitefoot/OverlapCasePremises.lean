@@ -3,6 +3,7 @@ import Whitefoot.PremiseWalk
 import Whitefoot.OverlapCaseResults
 import Whitefoot.OverlapCaseProof.Choice
 import Whitefoot.SourceRowsProof
+import Whitefoot.SafetyMachine
 
 /-!
 # Part L12's per-machine premises on the first case of automatic overlap
@@ -17,9 +18,9 @@ machine under the two choices the case's one site admits, `PremiseWalk.lean`
 carries them to every environment that chooses alike at the site, and the
 forms' soundness (`PremiseFormsProof.lean`) gives the premises.
 
-The premises the statements take of every point of the code, whatever the
-store (`StartArgsAreValues`, `CellsAccumulate`), hold of every code with
-sites from a source (`SourceRowsProof.lean`). An environment whose trusted
+That every argument a start passes is a value (`StartArgsAreValues`), at every
+point of the code and whatever the store, holds of every code with sites from
+a source (`SourceRowsProof.lean`). An environment whose trusted
 base reports no exhaustion is a hypothesis where a statement takes one.
 `OverlapCaseTrees.lean` applies the statements to the case.
 
@@ -36,8 +37,11 @@ namespace Kernel
 
 /-- The places of the case's views stand for those `siteDenotes` gives. -/
 theorem overlapCaseSitesOf_denotes : overlapCaseSitesOf.denotes = siteDenotes := by
-  funext o n k q x
-  exact propext (sitePlace_eq_some_iff o n k q x)
+  funext o n
+  have same : overlapCaseSitesOf.denotes o n = (siteDenotes o n).place := by
+    funext k q x
+    exact propext (sitePlace_eq_some_iff o n k q x)
+  exact congrArg (fun f => PlaceReading.mk f (fun _ _ _ => False) fun _ _ _ _ => False) same
 
 /-- Every environment chooses at the case's one site as one of the two walks
 does, and every machine an execution under it with every order open reaches,
@@ -133,7 +137,29 @@ def OverlapCaseMemberFacts : Prop :=
     Reaches overlapCaseCode env (Machine.start overlapCaseCode) m →
     MemberFacts overlapCaseCode env overlapCaseCode.judges overlapCaseCode.views siteDenotes T m
 
-/-- The premises of the three pieces of the simulation hold at every machine
+/-- The premises of the members hold at every machine of every execution of
+the case's code that takes no more sites than one under `env` does, where
+`env`'s trusted base reports no exhaustion (`ChoiceFaithful`). -/
+def OverlapCaseChoiceFaithful : Prop :=
+  ∀ (T : Place → Owned → Prop) (env : Env), NoExhaustion env →
+    ChoiceFaithful (P := SourcePt) overlapCaseCode env overlapCaseCode.judges T
+
+/-- At every machine of every execution of the case's code that takes no more
+sites than one under `env` does, what a rearrangement takes of the handles
+holds (`HandlesFaithful`): the case's code creates no object. -/
+def OverlapCaseHandlesFaithful : Prop :=
+  ∀ env : Env, HandlesFaithful (P := SourcePt) overlapCaseCode env
+
+/-- Every machine at which an execution of the case's code stops, under an
+environment whose trusted base reports no exhaustion, is past the join of
+every taken site and leaves no strand owing a step (`Machine.Settled`), unless
+the host terminated the execution, as `OverlapCaseTakenFinals`. -/
+def OverlapCaseSettled : Prop :=
+  ∀ (env : Env) (m : Machine SourcePt), NoExhaustion env →
+    Reaches overlapCaseCode env (Machine.start overlapCaseCode) m → ¬ HostTerminated m →
+    Final overlapCaseCode env m → m.Settled
+
+/-- The premises of the pieces that rearrange an execution hold at every machine
 an execution of the case's code reaches whose orders cover it and that the
 host did not terminate, under any environment whose trusted base reports no
 exhaustion (`TakenFaithful`). The pieces take an execution the host did not
@@ -141,7 +167,7 @@ terminate (`HostTerminated`), so this says nothing of one it did. -/
 def OverlapCaseTakenFaithful : Prop :=
   ∀ (T : Place → Owned → Prop) (env : Env) (m : Machine SourcePt), NoExhaustion env →
     Reaches overlapCaseCode env (Machine.start overlapCaseCode) m → OrdersCover env m → ¬ HostTerminated m →
-    TakenFaithful overlapCaseCode env overlapCaseCode.judges overlapCaseCode.views siteDenotes T m
+    TakenFaithful overlapCaseCode env overlapCaseCode.judges T m
 
 /-! ## Their proofs -/
 
@@ -165,7 +191,8 @@ theorem overlapCaseObligationsSound : OverlapCaseObligationsSound := by
 theorem overlapCaseTakenFinals : OverlapCaseTakenFinals := by
   intro env m hno hr hnt hf
   obtain ⟨_, hw, _⟩ := overlapCase_walked env
-  exact hw.finals hno hr hnt hf
+  have h := hw.finals hno hr hnt hf
+  exact ⟨h.1, h.2.1⟩
 
 theorem overlapCaseInOrderFinals : OverlapCaseInOrderFinals := by
   intro env m hno hr hnt hf
@@ -191,22 +218,37 @@ theorem overlapCaseMemberFacts : OverlapCaseMemberFacts := by
     reached := hr
     faithful := overlapCaseStepsFaithful env m hr
     lawful := overlapCaseCellsLawful T env m
-    names := hw.names m
     sites := hsites
     resources := hw.resources m
     soloHandles := hw.soloHandles m }
 
+theorem overlapCaseChoiceFaithful : OverlapCaseChoiceFaithful := by
+  intro T env hno env' m hw hr
+  refine ⟨⟨overlapCaseCode.views, siteDenotes, overlapCaseMemberFacts T env' m (fun s n => ?_) hr⟩,
+    (safeRunsUnderEnv _ _ overlapCaseCode env' (overlapCaseSafe env').1 m hr).1⟩
+  rw [hw.exhaust]
+  exact hno s n
+
+theorem overlapCaseHandlesFaithful : OverlapCaseHandlesFaithful := by
+  intro env env' m _ hr
+  obtain ⟨_, hw, orders⟩ := overlapCase_walked env'
+  have within := orders m (reaches_unordered hr)
+  unfold ordersWithin at within
+  simp only [Bool.and_eq_true] at within
+  exact hw.handleFacts hr (List.isEmpty_iff.mp within.2)
+
+theorem overlapCaseSettled : OverlapCaseSettled := by
+  intro env m hno hr hnt hf
+  obtain ⟨_, hw, _⟩ := overlapCase_walked env
+  have h := hw.finals hno hr hnt hf
+  exact ⟨h.1, h.2.2.1, h.2.2.2⟩
+
 theorem overlapCaseTakenFaithful : OverlapCaseTakenFaithful := by
   intro T env m hno hr hc hnt
   exact {
-    sound := overlapCaseSeparationSound
-    permitted := overlapCasePermittedChoice env
-    startValues := siteCode_startArgsAreValues overlapCaseCode
-    accumulate := siteCode_cellsAccumulate overlapCaseCode T
-    noExhaustion := hno
+    facts := overlapCaseChoiceFaithful T env hno
+    handles := overlapCaseHandlesFaithful env
     reached := hr
-    faithful := overlapCaseStepsFaithful env m hr
-    lawful := overlapCaseCellsLawful T env m
     covered := hc
     notTerminated := hnt
     raceFree := ((overlapCaseSafe env).1 m (reaches_unordered hr)).2 }

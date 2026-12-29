@@ -50,58 +50,11 @@ pub(crate) fn replace_described(text: &str, stand_in: &str) -> Option<String> {
     (!open).then_some(replaced)
 }
 
-/// The words [FN-8] fixes for a call-argument evaluated-value datum in a
-/// payload: `argument #N pre-transfer value`, with N the zero-based argument
-/// ordinal. They are the specification's own spelling, so they are neither
-/// changed nor wrapped in the marks of a description.
-const CALL_ARGUMENT_DATUM_OPEN: &str = "argument #";
-const CALL_ARGUMENT_DATUM_CLOSE: &str = " pre-transfer value";
-
-/// `argument #N pre-transfer value` for argument ordinal `argument`.
-pub(crate) fn call_argument_datum(argument: impl std::fmt::Display) -> String {
-    format!("{CALL_ARGUMENT_DATUM_OPEN}{argument}{CALL_ARGUMENT_DATUM_CLOSE}")
-}
-
-/// The text with each exact [`call_argument_datum`] form (the words, a decimal
-/// ordinal of one or more digits, the words) replaced by `stand_in`, so that
-/// the source around the datum can be read as source. The datum is a phrase of
-/// its own: the same words glued to a longer word on either side are not it.
-pub(crate) fn replace_call_argument_datums(text: &str, stand_in: &str) -> String {
-    let in_word = |c: char| c.is_alphanumeric() || c == '_';
-    let mut replaced = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find(CALL_ARGUMENT_DATUM_OPEN) {
-        let after = &rest[at + CALL_ARGUMENT_DATUM_OPEN.len()..];
-        let digits = after.bytes().take_while(|byte| byte.is_ascii_digit()).count();
-        let begins = !text[..text.len() - rest.len() + at]
-            .chars()
-            .next_back()
-            .is_some_and(in_word);
-        // The closing words end the datum: a longer word is not the datum.
-        let closed = after[digits..]
-            .strip_prefix(CALL_ARGUMENT_DATUM_CLOSE)
-            .filter(|tail| !tail.starts_with(in_word));
-        match closed {
-            Some(tail) if digits > 0 && begins => {
-                replaced.push_str(&rest[..at]);
-                replaced.push_str(stand_in);
-                rest = tail;
-            }
-            _ => {
-                replaced.push_str(&rest[..at + CALL_ARGUMENT_DATUM_OPEN.len()]);
-                rest = after;
-            }
-        }
-    }
-    replaced.push_str(rest);
-    replaced
-}
-
 /// One sentence form of a call-separation residual [EFF-5, OP-11, SHARE-2,
 /// REF-2]: the left path, a fixed connective, the right path, a fixed tail.
 /// The renderer formats a residual from a form and the text check splits one
 /// by the same forms, so a sentence the table lacks is a defect.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct SeparationForm {
     between: &'static str,
     tail: &'static str,
@@ -143,8 +96,11 @@ impl SeparationForm {
         " select different storage (the page's extent ends at or below the window's length)",
     );
 
+    /// No position of the two paths has values a proof could tell apart.
+    pub(crate) const PLACES_APART: Self = Self::new(" and ", " select different storage");
+
     /// Every form a residual is written in.
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::INDEX_BELOW_LENGTH,
         Self::END_AT_OR_BELOW_LENGTH,
         Self::FORMATION_LENGTH_AT_OR_BELOW_LENGTH,
@@ -154,6 +110,7 @@ impl SeparationForm {
         Self::INDEX_OUTSIDE_RANGE,
         Self::RANGE_WITHIN_LENGTH,
         Self::PAGE_WITHIN_LENGTH,
+        Self::PLACES_APART,
     ];
 
     /// The residual of this form over two paths.
@@ -202,15 +159,18 @@ pub(crate) fn unmark_described(text: &str) -> String {
     unmarked
 }
 
-pub(crate) const BOOLEAN_OPERATION_FIX: &str = "write `band(a, b)` for boolean conjunction and `bor(a, b)` for boolean disjunction; both operations are eager, so bind computed operands first with `let` in a body, or with preceding `define` bindings in a contract definition initializer when [FN-8] admits those operations [OP-1, GRAM-5, GRAM-9]";
+/// The repairs for `&&` and `||`, whose truth rows apply to values in
+/// an expression and to relations in every relation.
+pub(crate) const CONJUNCTION_FIX: &str = "there is no `&&`: over values write `band(a, b)`, whose operands are atoms, so bind a computed one first with `let`; over relations, in a contract, an invariant or a range clause, write `band(a, b)`, whose operands are relations, nested to any depth [OP-17, REL-1, GRAM-9]";
+pub(crate) const DISJUNCTION_FIX: &str = "there is no `||`: over values write `bor(a, b)`, whose operands are atoms, so bind a computed one first with `let`; over relations, in a contract, an invariant or a range clause, write `bor(a, b)`, whose operands are relations, nested to any depth [OP-17, REL-1, GRAM-9]";
 
-/// RANGE-1's repair for `&&`, selected by the grammar position of a
-/// `range_clause`, where `band` and `bor` are calls and so are not admitted.
-pub(crate) const RANGE1_BOOLEAN_AND_FIX: &str = "a range clause admits no call, so `band` is not available there; join Bool tests with commas, each a variant relation testing one Bool datum, as in `when nodes^[k] is True, flags^[k] is True:`, and the same commas join conclusions [RANGE-1, GRAM-5]";
+/// The repair for a computed operand in an atom position of a
+/// contract definition.
+pub(crate) const CONTRACT_OPERAND_FIX: &str = "bind the inner operation with a preceding `define` of this contract block, an affine expression or a call of a total operation, and write its name in the atom position: split `define wide = cvt::<u32, u64>(cvt::<u8, u32>(value));` into `define inner = cvt::<u8, u32>(value); define wide = cvt::<u32, u64>(inner);` [REL-1, GRAM-9]";
 
-/// A raw `||` rejection has no grammar position; its repair states the
-/// separate forms admitted in expressions and range clauses.
-pub(crate) const BOOLEAN_DISJUNCTION_FIX: &str = "there is no `||`; in a body write eager `bor(a, b)` with computed operands bound first by `let`; for a contract definition or requires clause, when [FN-8] admits the operations and every operand name is visible in definitions before all clauses, bind computed operands and the `bor` result with fresh `define` bindings and use the result in the requires clause; an ordinary ensures clause admits no Boolean connective [FN-9]; a range clause admits no call or disjunction, so express a disjunctive guard as one range clause per disjunct with the same conclusion; a disjunctive conclusion has no direct range spelling [FORM-1, OP-1, GRAM-5, GRAM-9, RANGE-1]";
+/// The repair for an infix operation with a mode, a quotient or a
+/// remainder in a contract, whose arithmetic is exact.
+pub(crate) const EXACT_RELATION_FIX: &str = "a contract computes with exact `+`, `-` and `*` over the integers, whose values no type bounds, and with no other infix operation: write the exact operation here, and keep this one for the body [REL-1, REL-2]";
 
 pub(crate) const CHARACTER_SUFFIX_FIX: &str = "write a character literal with its mandatory suffix: `u8` for ASCII or `u32` for any Unicode scalar, such as `'a'_u8` [FORM-5, FORM-7]";
 
@@ -252,7 +212,7 @@ pub(crate) const LOOP_FIX: &str = "remove the empty parentheses and write `loop 
 
 pub(crate) const INVARIANT_FIX: &str = "name this loop-header relation as `invariant name: left <= right`, with a fresh lowercase name before the colon [GRAM-4]";
 
-pub(crate) const MATCH_BINDER_FIX: &str = "write named field binders as `Variant(field: binder)` in declared field order, for example `Some(value: x)`; a final `..` covers omitted fields [GRAM-10]";
+pub(crate) const MATCH_BINDER_FIX: &str = "write named field binders as `Variant(field: binder)` in declared field order, for example `Some(value: x)`; a final `..` covers omitted fields [GRAM-8]";
 
 pub(crate) const LET_MUT_FIX: &str = "remove `mut` and write `let x = value;`; `let` derives the binding's mode and type, and assignment uses `set x = value;` [GRAM-4, TYPE-5, SET-1]";
 
@@ -268,7 +228,6 @@ pub(crate) const GRAPH_FIX: &str = "write graph declarations as `package name = 
 
 /// GRAM-9's repairs for body expressions and contract definition initializers.
 pub(crate) const GRAM9_BODY_FIX: &str = "a `call` or `construct` in an atom position does not derive [GRAM-9]: bind the inner call with its own preceding `let` in this body and write that binder in the atom position — `let inner = f(x: 0_u64); let outer = g(y: inner);`";
-pub(crate) const GRAM9_CONTRACT_FIX: &str = "if the inner operation is a non-consuming, pure, total form admitted by [FN-8], bind it with a fresh preceding `define` in this contract block and use that binder in the atom position; for example, split `define wide = cvt::<u32, u64>(cvt::<u8, u32>(value));` into `define inner = cvt::<u8, u32>(value); define wide = cvt::<u32, u64>(inner);` [GRAM-2, GRAM-9]";
 
 /// [FORM-3]'s lexical class for each name slot, with the repair a slot filled
 /// from another class admits.
@@ -312,11 +271,6 @@ pub(crate) fn qualified_name(spelling: &str, module_name: &str, names: &[&str]) 
         "replace `{spelling}` with an accessible name declared in `{module_name}` for this grammar position: {choices} [MOD-5]"
     )
 }
-
-pub(crate) const FLAT_CONTRACT_OPERATION_FIX: &str = "if the operations are admitted by [FN-8], split this definition initializer into preceding definitions with fresh binders and pass each binder as the operand; each initializer has one operation over two atoms [GRAM-2, GRAM-6, GRAM-9]";
-
-/// A bare Bool is tested by a variant relation in a range guard [RANGE-1].
-pub(crate) const RANGE1_BARE_BOOL_FIX: &str = "a range guard is one comparison or one variant relation, and a range postcondition conclusion may also state `unchanged` [RANGE-1]; a Bool datum written alone does not derive: test it with `is True` or `is False`, as in `when nodes^[k].live is True:`";
 
 /// The longest terminal spelling a layout change quotes on each side of its
 /// gap; a longer one keeps the characters nearest the gap.

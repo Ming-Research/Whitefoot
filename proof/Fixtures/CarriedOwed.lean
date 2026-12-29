@@ -139,11 +139,13 @@ example (derives : State σ → Obligation → Bool) (laws : StateLaws σ) (soun
     (formed : st.WellFormed = true) (reads : st.readsVal r = true)
     (derived : ∀ o ∈ owedOut, derives (exitState sig st r o) o = true)
     (frame : ∀ o ∈ owedOut, exitReads σ sig.contract (returned [3, 7]) o = true)
+    (sources : ∀ o ∈ owedOut, ExitSources σ sig st r (v [3, 7]) (returned [3, 7]) o)
+    (folds : StoresFold (arrival [3, 7]))
     (covered : CoversUnder σ st (arrival [3, 7]) (v [3, 7]))
     (kept : EntryKept σ sig st (arrival [3, 7]) (v [3, 7]))
     (exit : ExitReturnFrame σ sig st r (arrival [3, 7]) (v [3, 7]) (params [3, 7]) (result [3, 7])) :
     InvariantsAtReturn σ info (returned [3, 7]) :=
   exitDerivedGivesInvariants σ derives sig info st r (arrival [3, 7]) (v [3, 7]) (params [3, 7])
-    (result [3, 7]) sound laws formed reads rfl (by decide) derived frame covered kept exit
+    (result [3, 7]) sound laws formed reads rfl (by decide) derived frame sources folds covered kept exit
 
 end CarriedOwedProbe

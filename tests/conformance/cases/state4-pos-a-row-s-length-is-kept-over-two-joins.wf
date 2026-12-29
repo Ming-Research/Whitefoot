@@ -1,0 +1,24 @@
+fn at_least(n: u64, least: u64) -> result: unit pure contract {
+  requires n >= least;
+} {
+  return unit;
+}
+
+fn fill(rows: &Array<Slots<u8, 8>, 2>, i: u64, one: Bool, two: Bool) -> result: unit writes(rows) contract {
+  requires i < 2_u64;
+  requires rows^[i].len == 3_u64;
+} {
+  if one {
+    place_back(window: &rows^[i], value: 7_u8);
+  }
+  if two {
+    place_back(window: &rows^[i], value: 7_u8);
+  }
+  let count = rows^[i].len;
+  at_least(n: count, least: 3_u64);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

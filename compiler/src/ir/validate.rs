@@ -8,8 +8,8 @@
 //! violation: single dominating definitions, contents only as proof and jump
 //! operands, one new content for every possibly written root, an origin for
 //! every instruction and a role for every block parameter, no block
-//! parameter whose incoming arguments other than itself are one definition,
-//! and kinds, types and tables that agree with the phase. An expanded
+//! parameter but a counted loop's binder at its header whose incoming
+//! arguments other than itself are one definition, and kinds, types and tables that agree with the phase. An expanded
 //! function is checked for its phase, its origins and single dominating
 //! definitions; it may be a synthesized chunk, which alone has parameters. [`validate_rewritten`] checks a run-phase function the
 //! rewrites produced for its phase and single dominating definitions.
@@ -37,8 +37,8 @@ pub enum IrInvariant {
     /// the run phase, a block's sources are neither none nor one for each
     /// instruction, or one names no node of the function's table.
     Origins,
-    /// A block parameter's incoming arguments, other than itself, are one
-    /// definition.
+    /// The incoming arguments of a block parameter that is no counted loop's
+    /// binder at its header, other than itself, are one definition.
     TrivialParameter,
     /// An instruction kind, type form or table the function's phase does not
     /// admit.
@@ -693,9 +693,9 @@ fn trivial_parameters(function: &IrFunction) -> Result<(), IrViolation> {
         }
     }
     for (index, block) in function.blocks.iter().enumerate() {
-        for ((value, _), arguments) in block.parameters.iter().zip(&incoming[index]) {
+        for (((value, _), role), arguments) in block.parameters.iter().zip(&block.parameter_roles).zip(&incoming[index]) {
             let others = arguments.iter().filter(|argument| *argument != value).count();
-            if others <= 1 {
+            if others <= 1 && !function.analysis.counted_binder(index, role) {
                 return Err(violation(IrInvariant::TrivialParameter, Some(index), Some(*value)));
             }
         }

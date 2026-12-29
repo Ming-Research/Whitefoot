@@ -1,0 +1,19 @@
+struct Pair<T> {
+  first: T;
+  second: T;
+  invariant ordered(pair): pair.first <= pair.second;
+}
+
+fn keep(pair: Pair<u64>) -> result: unit pure {
+  return unit;
+}
+
+fn make() -> result: unit pure {
+  let pair = Pair<u64>(first: 5_u64, second: 3_u64);
+  keep(pair: pair);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

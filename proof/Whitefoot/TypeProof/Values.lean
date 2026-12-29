@@ -11,11 +11,12 @@ value's type to the parts that the value actually holds.
 namespace Kernel
 
 mutual
-private theorem eqValue_same (a b : Owned) (h : eqValue a b = true) : a = b := by
+/-- Two values that compare equal are one value. -/
+theorem eqValue_same (a b : Owned) (h : eqValue a b = true) : a = b := by
   cases a <;> cases b <;> simp [eqValue, and_assoc] at h ⊢
   all_goals first | exact h | exact ⟨h.1, h.2.1, eqParts_same _ _ h.2.2⟩
 
-private theorem eqParts_same (ps qs : Parts) (h : eqParts ps qs = true) : ps = qs := by
+theorem eqParts_same (ps qs : Parts) (h : eqParts ps qs = true) : ps = qs := by
   cases ps <;> cases qs <;> simp [eqParts] at h ⊢
   · exact eqParts_same _ _ h
   · exact ⟨eqValue_same _ _ h.1, eqParts_same _ _ h.2⟩

@@ -31,7 +31,7 @@ theorem place_reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expans
   sites := fun _ _ hc _ _ hx hy => callTypeSites_agree C L hm h hc hx hy
 
 theorem placement_reports (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
-    (T : Tables pr l3 p m) (O : Operations l3) (hm : m ∈ p.unitModules) :
+    (T : Tables pr l3 p m) (O : Operations pr l3 p m) (hm : m ∈ p.unitModules) :
     PlacementReportsAgree pr l3 p m := by
   intro f d hd
   have ret : retained p m m f d := own_retained hd

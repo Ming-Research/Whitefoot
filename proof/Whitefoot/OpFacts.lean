@@ -83,6 +83,10 @@ structure FactCtx where
   targs : List Ty := []
   itvs : List (Option Itv) := []
   floats : List (Option Nat) := []
+  /-- Which operands' values are a const generic, or a const expression that
+  names one [CONST-1], whose integer the instance does not fix, a symbolic
+  instance's alone [REL-2]. -/
+  generics : List Bool := []
   deriving Repr
 
 namespace FactCtx
@@ -105,6 +109,10 @@ def isConst (c : FactCtx) (i : Nat) : Bool :=
     (match c.floats[i]? with
      | some (some _) => true
      | _ => false)
+
+/-- Whether the value of operand 0 or operand 1 is, at a symbolic instance, a
+const generic or a const expression that names one. -/
+def byGeneric (c : FactCtx) : Bool := c.generics.getD 0 false || c.generics.getD 1 false
 
 end FactCtx
 
@@ -161,9 +169,9 @@ inductive ResultFact where
   | family (f : Nat → ResultFact)
   | onOk (f : ResultFact)
 
--- spec OP-17 c2808e078988ccca
+-- spec OP-17 9c9d2c80e47a5ad2
 /-- The facts a row publishes at a step: none at a point whose facts the
-theory step finds contradictory with no branch split, where every relation is
+theory step finds contradictory with no case tried, where every relation is
 derivable already; a published fact holds from its step on [STATE-1]. -/
 def publish (contradictory : Bool) (fs : List ResultFact) : List ResultFact :=
   if contradictory then [] else fs

@@ -16,7 +16,7 @@ before the sentences of #1179 were added. Each claim carries one label:
 - **source reading**: read from the specification or the source, not run;
 - **CI run**: a result of the project's CI that the engine's records hold;
 - **Lean proved** or **Lean open**: the statement's state in
-  [`theorems.txt`](../../../proof/Whitefoot/theorems.txt) at this record's
+  `theorems.txt` at this record's
   commit.
 
 ## The prediction

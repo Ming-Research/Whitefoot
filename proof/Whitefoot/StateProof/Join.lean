@@ -4,9 +4,11 @@ import Whitefoot.StateProof.Bounds
 /-!
 # Piece 6 of part L8's proofs: the structure of a join (#899)
 
-`joinKeepsCovered_of` proves `JoinKeepsCovered` from `JoinBoundsHold` and
-`TransfersExtend`: an arrival that took one of a join's inputs, and that
-the input's state covers, is covered by the join under the same valuation.
+`wholeKeepsCovered_of` proves of a join before it bounds the parts of its
+joined values (`joinWhole`) what `JoinKeepsCovered` says of the join, from
+`WholeBoundsHold` and `WholeExtends`: an arrival that took one of a join's
+inputs, and that the input's state covers, is covered by the join under the
+same valuation. `StateProof/JoinParts.lean` adds the last stage.
 
 - The basis does not leave the input out: every fact it reads is true at
   the arrival, and the theory step is sound where the stores hold the named
@@ -21,7 +23,7 @@ the input's state covers, is covered by the join under the same valuation.
   joined value is made only where the input taken has a value of the place
   whose type's facts it holds with no condition, so it has that value's
   content (`read_placed`, `measure_placed`), and its facts are true of it.
-- `JoinBoundsHold` gives the bounds and the carried forms.
+- `WholeBoundsHold` gives the bounds and the carried forms.
 
 The file reads the lemmas of `StateProof/JoinStages.lean`,
 `StateProof/Bounds/`, `StateProof/Growing.lean`, `StateProof/Values.lean` and
@@ -36,7 +38,7 @@ namespace JoinCovered
 
 open Growing ValueActs JoinStages
 open CallReads (Prefixed prefixed_more unused_prefixed prefixed_ne_entry)
-open Bounds (nodup_of_noRepeat wf_alias wf_kinds node_unique measureAt_node measuresOf_of_at)
+open Bounds (nodup_of_noRepeat wf_alias wf_kinds node_unique measureAt_node measuresOf_of_at extentOf_node)
 
 variable {σ : StateSetting}
 
@@ -363,17 +365,15 @@ theorem read_placed {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : SVa
         (ver := joinedVer j r) (by rw [hcan, hSt]; exact hi.typed)
     refine ⟨n, hn, hname, hnty, hk, ?_⟩
     rw [hcan] at hread
-    rcases hread with hrk | ⟨_, m', hm', hmn', hmk'⟩
-    · have hnc : nodeContent σ v (evalAll σ v J) J.tyOf n = some c := by
-        rw [node_eq hrk]
-        show readContent σ (evalAll σ v J) J.tyOf (joinedVer j r) p = some c
-        rw [readContent_at hr.content hr.type, readContent_sub v hP.wf hP.jwf hP.sub hi.version hi.subs]
-        exact hi.read
-      rw [node_content hP.jwf v (hsubT n hn), evalNode_val hrk, hnc]
-      exact filter_some_of (by rw [hnty]; exact hi.ranged)
-    · have h1 := node_unique hP.jwf (hsubS m hmS) (hsubT m' hm') (hmn.trans hmn'.symm)
-      rw [h1, hmk'] at hmk
-      cases hmk
+    have hrk := (holdsRead_sub hsubT hread).stop (wf_parts hP.jwf).1 (hsubS m hmS) hmn hmk (fun _ _ _ h => by cases h)
+      (fun _ _ _ _ h => by cases h) (fun _ h => by cases h)
+    have hnc : nodeContent σ v (evalAll σ v J) J.tyOf n = some c := by
+      rw [node_eq hrk]
+      show readContent σ (evalAll σ v J) J.tyOf (joinedVer j r) p = some c
+      rw [readContent_at hr.content hr.type, readContent_sub v hP.wf hP.jwf hP.sub hi.version hi.subs]
+      exact hi.read
+    rw [node_content hP.jwf v (hsubT n hn), evalNode_val hrk, hnc]
+    exact filter_some_of (by rw [hnty]; exact hi.ranged)
   refine ⟨hfound, fun f hf => ?_⟩
   obtain ⟨n, hn, hname, _, _, hc⟩ := hfound
   rcases (readInto_spec hP.laws (readable_within hP.jwf hS) hhas hal hne r p).facts f hf with
@@ -465,6 +465,23 @@ theorem bindingPlace_cases (j : String) (fork : State σ) (remaining : List (Nat
     · exact Or.inl rfl
   · exact Or.inl rfl
 
+theorem lengthPlace_cases (j : String) (fork : State σ) (remaining : List (Nat × State σ)) (r : String)
+    (acc : JoinPlaced σ) :
+    (lengthPlace j fork remaining r acc).1 = acc.1 ∨
+      ((lengthEnds remaining r).length = remaining.length ∧ ∃ name length,
+        name = acc.1.unused (joinedVer j r ++ " value") ∧
+        length = (acc.1.readInto name r []).unused (name ++ ".len") ∧
+        (lengthPlace j fork remaining r acc).1 =
+          (acc.1.readInto name r []).addValue length (.extent ((acc.1.readInto name r []).canon name))
+            (σ.int 64 false)) := by
+  unfold lengthPlace
+  dsimp only
+  split
+  · split
+    · next h => exact Or.inr ⟨beq_iff_eq.1 h, _, _, rfl, rfl, rfl⟩
+    · exact Or.inl rfl
+  · exact Or.inl rfl
+
 theorem measurePlace_cases (j : String) (fork : State σ) (remaining : List (Nat × State σ)) (r : String)
     (acc : JoinPlaced σ) (pm : SPath × String) :
     (measurePlace j fork remaining r acc pm).1 = acc.1 ∨
@@ -505,6 +522,72 @@ theorem bindingPlace_facts {j : String} {st V J : State σ} {a : ArrivalAt σ} {
     have hu := unused_apart acc.1 (joinedVer j r ++ " value") []
     exact (read_placed hP hr hproj hV hin hu.2.1 hu.2.2
       (fun y => prefixed_ne_entry hP.made (unused_prefixed _ (prefixed_more (joinedVer_prefixed j r) _) []) y) hJ).2
+
+theorem lengthPlace_facts {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : SValuation}
+    (hP : Placing j st V J a v) {r e : String} (hr : RootJoined j st V J v r e) (fork : State σ)
+    {remaining : List (Nat × State σ)} {i : Nat} (hi : (i, st) ∈ remaining) (acc : JoinPlaced σ)
+    (hV : Grows V acc.1) (hJ : Grows (lengthPlace j fork remaining r acc).1 J) :
+    ∀ f ∈ (lengthPlace j fork remaining r acc).1.facts, f ∈ acc.1.facts ∨ FactTrue J a v f := by
+  rcases lengthPlace_cases j fork remaining r acc with he | ⟨hfull, name, length, hname, hlength, he⟩
+  · rw [he]
+    exact fun _ hf => Or.inl hf
+  · rw [he] at hJ ⊢
+    have h1 : (((st.rootVer r).bind st.extentOf?).bind fun y =>
+        if st.readPlain y then some (i, y) else none).isSome = true := filterMap_full hfull (i, st) hi
+    obtain ⟨x, hx, hp⟩ := some_of_plain h1
+    rw [hr.root] at hx
+    have hx' : st.extentOf? e = some x := hx
+    obtain ⟨y, t, hn, hy, ht⟩ := extentOf_node hx'
+    have ht' : t = σ.int 64 false := hP.laws.same_ty _ _ ht
+    subst ht'
+    have hxv : st.isVal x = true :=
+      isVal_of_node (n := ⟨x, .val (.extent y), σ.int 64 false⟩) (wf_parts hP.wf).1 hn rfl
+    obtain ⟨h0, hc0⟩ := Option.isSome_iff_exists.1 (plain_content hP.facts hxv hp)
+    obtain ⟨c, k, hc, hk, hh0⟩ := extent_content hP.wf hn hc0
+    subst hh0
+    have hrange : inTypeRange σ (.owned (.int 64 false (Int.ofNat k))) (σ.int 64 false) = true :=
+      content_ranged hP.wf hn rfl hc0
+    obtain ⟨ty, hin, _⟩ := valueOf_read hP.laws hP.wf hy hc
+    have hproj : st.projectionOf r = none := by
+      cases hpr : st.projectionOf r with
+      | none => rfl
+      | some _ =>
+        have h2 := (hr.projected (by rw [hpr]; exact fun h => by cases h)).1
+        rw [hy] at h2
+        cases h2
+    have hnamed : Prefixed j name := by
+      rw [hname]
+      exact unused_prefixed _ (prefixed_more (joinedVer_prefixed j r) _) []
+    have hu : acc.1.has name = false ∧ acc.1.aliases.lookup name = none := by
+      rw [hname]
+      exact (unused_apart acc.1 _ []).2
+    have hu' : (acc.1.readInto name r []).has length = false := by
+      rw [hlength]
+      exact (unused_apart _ _ []).2.1
+    obtain ⟨⟨n, _, hnn, _, _, hcn⟩, hfacts⟩ := read_placed hP hr hproj hV hin hu.1 hu.2
+      (fun y => prefixed_ne_entry hP.made hnamed y) ((addValue_grows _ _ _ _).trans hJ)
+    have hmJ : (⟨length, .val (.extent ((acc.1.readInto name r []).canon name)), σ.int 64 false⟩ : SNode σ) ∈
+        J.nodes := by
+      refine hJ.nodes.subset ?_
+      rw [addValue_new_nodes _ _ _ _ hu']
+      exact List.mem_cons_self
+    have hcm : contentIn (evalAll σ v J) length = some (.owned (.int 64 false (Int.ofNat k))) := by
+      have h2 := node_content hP.jwf v hmJ
+      dsimp only at h2
+      have h3 : nodeContent σ v (evalAll σ v J) J.tyOf
+          ⟨length, .val (.extent ((acc.1.readInto name r []).canon name)), σ.int 64 false⟩ =
+            some (.owned (.int 64 false (Int.ofNat k))) := by
+        unfold nodeContent
+        dsimp only
+        rw [← hnn, hcn]
+        dsimp only [bind, Option.bind, pure]
+        simp only [hk]
+      rw [h2, evalNode_val rfl, h3]
+      exact filter_some_of hrange
+    intro f hf
+    rcases addValue_facts_mem _ _ _ _ hf with h | ⟨_, _, _, hs⟩
+    · exact hfacts f h
+    · exact Or.inr (typeFact_true hP.laws hP.jwf a hmJ rfl (by dsimp only; rw [hcm]; rfl) hs)
 
 theorem measurePlace_facts {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : SValuation}
     (hP : Placing j st V J a v) {r e : String} (hr : RootJoined j st V J v r e) (fork : State σ)
@@ -567,8 +650,8 @@ theorem joinPlace_cases (j : String) (fork : State σ) (remaining : List (Nat ×
     (rv : String × String) :
     joinPlace j fork remaining acc rv = acc ∨
       ∃ ty, joinPlace j fork remaining acc rv =
-        (measuredPlaces remaining rv.1).foldl (measurePlace j fork remaining rv.1)
-          (bindingPlace j fork remaining acc rv.1 ty) := by
+        (measuredPlaces remaining rv.1 ty).foldl (measurePlace j fork remaining rv.1)
+          (lengthPlace j fork remaining rv.1 (bindingPlace j fork remaining acc rv.1 ty)) := by
   unfold joinPlace
   split
   · next ty _ => exact Or.inr ⟨ty, rfl⟩
@@ -591,14 +674,19 @@ theorem joinPlaces_facts {j : String} {st V J : State σ} {a : ArrivalAt σ} {v 
     exact fun _ hf => Or.inl hf
   · rw [he] at hJ' ⊢
     have hb := (bindingPlace_grows j fork remaining acc q.1 ty).1
-    have hrest := (foldl_placed_grows (measurePlace_grows j fork remaining q.1) (measuredPlaces remaining q.1)
-      (bindingPlace j fork remaining acc q.1 ty)).1
+    have hlen := (lengthPlace_grows j fork remaining q.1 (bindingPlace j fork remaining acc q.1 ty)).1
+    have hrest := (foldl_placed_grows (measurePlace_grows j fork remaining q.1) (measuredPlaces remaining q.1 ty)
+      (lengthPlace j fork remaining q.1 (bindingPlace j fork remaining acc q.1 ty))).1
     intro f hf
     rcases foldl_placed_facts (V := V) (P := FactTrue J a v) (measurePlace_grows j fork remaining q.1)
-        (measuredPlaces remaining q.1)
+        (measuredPlaces remaining q.1 ty)
         (fun acc' pm _ hV' hG => measurePlace_facts hP hre fork hi acc' pm hV' hG)
-        (bindingPlace j fork remaining acc q.1 ty) (hV.trans hb) hJ' f hf with h | h
-    · exact bindingPlace_facts hP hre fork hi acc ty hV (hrest.trans hJ') f h
+        (lengthPlace j fork remaining q.1 (bindingPlace j fork remaining acc q.1 ty)) (hV.trans (hb.trans hlen))
+        hJ' f hf with h | h
+    · rcases lengthPlace_facts hP hre fork hi (bindingPlace j fork remaining acc q.1 ty) (hV.trans hb)
+          (hrest.trans hJ') f h with h | h
+      · exact bindingPlace_facts hP hre fork hi acc ty hV (hlen.trans (hrest.trans hJ')) f h
+      · exact Or.inr h
     · exact Or.inr h
 
 /-! ### The input taken remains -/
@@ -893,29 +981,39 @@ end Take
 end JoinCovered
 
 open Growing JoinStages JoinCovered ValueActs in
-/-- STATE-4's join keeps an arrival covered that took an input whose state
-covers it, and the forms it carries hold. -/
-theorem joinKeepsCovered_of (hB : JoinBoundsHold) (hT : TransfersExtend) : JoinKeepsCovered := by
-  intro σ j fork inputs i st a hl hjf hwf hi htook hff hfc v hc hcar hcs
+/-- STATE-4's join, before it bounds the parts of its joined values, keeps an
+arrival covered that took an input whose state covers it, and the forms it
+carries hold. -/
+theorem wholeKeepsCovered_of {σ : StateSetting} (hB : WholeBoundsHold σ) (hE : WholeExtends σ) :
+    ∀ (j : String) (fork : State σ) (inputs : List (State σ)) (i : Nat) (st : State σ)
+      (a : ArrivalAt σ),
+      StateLaws σ → joinFormed j fork inputs = true → (∀ s ∈ inputs, s.WellFormed = true) →
+      inputs[i]? = some st → a.took j = some i →
+      fork.facts ⊆ st.facts → fork.carried ⊆ st.carried →
+      ∀ v, CoversUnder σ st a v → CarriedHold σ st v a.entry a.store a.history →
+        ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) →
+        CoversUnder σ (joinWhole σ j fork inputs) a v ∧
+          CarriedHold σ (joinWhole σ j fork inputs) v a.entry a.store a.history := by
+  intro j fork inputs i st a hl hjf hwf hi htook hff hfc v hc hcar hcs
   have hf := joinFormed_parts hjf
   have hbasis := basis_kept hl (hwf st (List.mem_of_getElem? hi)) hc hcs
   have hrem := mem_joinRemaining.2 ⟨hi, hbasis⟩
   have hlive := liveInputs_remaining hrem
-  obtain ⟨hJ, hext⟩ := (hT σ (fun _ _ => false) hl).2.2.2.2.2.2 j fork inputs hjf hwf
+  obtain ⟨hJ, hext⟩ := hE hl j fork inputs hjf hwf
   obtain ⟨k, first, hm, hgp, hgv, hnn, hbf⟩ := join_grows (j := j) (fork := fork) hf.nonempty
   have hfirst := mem_joinRemaining.1 (by rw [← hlive]; exact hm)
-  have ht : Take j fork inputs i k st first (join σ j fork inputs) v :=
+  have ht : Take j fork inputs i k st first (joinWhole σ j fork inputs) v :=
     { laws := hl, formed := hf, wf := hwf, input := hi, took := by rw [hc.1]; exact htook
       taken := by rw [hlive]; exact hrem
       live := hm, jwf := hJ, sub := (hext i st hi (Or.inl hbasis)).1
       firstSub := (hext k first hfirst.1 (Or.inl hfirst.2)).1, grows := hgv, named := hnn }
   have hw := hwf st ht.mem
-  have hP : Placing j st (versionsOf j fork inputs first) (join σ j fork inputs) a v :=
+  have hP : Placing j st (versionsOf j fork inputs first) (joinWhole σ j fork inputs) a v :=
     ⟨hl, hf.made, hw, hJ, ht.sub, hc.2.2.2.2, hf.measures st ht.mem⟩
-  obtain ⟨hbounds, hcarried⟩ := hB σ j fork inputs i st a v hl hjf hwf hi htook hc hff hfc hcar hcs hbasis
+  obtain ⟨hbounds, hcarried⟩ := hB j fork inputs i st a v hl hjf hwf hi htook hc hff hfc hcar hcs hbasis
   refine ⟨⟨hc.1, hc.2.1, ht.chooses hrem hc.2.2.1, ht.roots hc, fun f hfm hh => ?_⟩, hcarried⟩
   rcases hbf f hfm with hfm | ⟨hsrc, hnm⟩
-  · rcases joinPlaces_facts hP fork hrem ht.rootJoined hgp f hfm with hfm | h
+  · rcases joinPlaces_facts hP fork hrem (fun q hq => ht.rootJoined q (mem_declaredOrder.1 hq)) hgp f hfm with hfm | h
     · rw [ht.made.facts] at hfm
       exact ht.baseFacts hc.2.2.2.2 f hfm hh
     · exact h hh

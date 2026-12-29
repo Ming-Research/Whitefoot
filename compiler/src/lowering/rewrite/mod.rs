@@ -23,13 +23,14 @@ pub(crate) use attach::attach;
 pub(crate) use complete::complete;
 pub(crate) use expand::expand;
 #[cfg(test)]
-pub(crate) use expand::{WaitSite, WaitSiteKind, wait_sites};
+pub(crate) use expand::WaitSite;
+pub(crate) use expand::{WaitSiteKind, wait_sites};
 pub(crate) use order::order;
 pub(crate) use overlaps::Groups;
 pub(crate) use represent::represent;
 pub(crate) use storage::Storages;
 
-use super::builder::{ProgramSetup, function_overlap, lower_program_with};
+use super::builder::{ProgramSetup, lower_program_with};
 use crate::ir::validate::{
     IrViolation, validate_function, validate_rewritten, validate_unnamed_parameters,
 };
@@ -61,7 +62,7 @@ pub(crate) fn rewrite_checked(
             let statements = function.body.is_some()
                 && !matches!(
                     function.body_disposition,
-                    CheckedBodyDisposition::Uninhabited { .. }
+                    CheckedBodyDisposition::Uninhabited
                 );
             if !statements {
                 functions.push(setup.lower_function(index)?);
@@ -85,7 +86,7 @@ fn rewrite_function(
     let checked = setup.function(index).map_err(RewriteFailure::Lowering)?;
     let context = setup.context(index).map_err(RewriteFailure::Lowering)?;
     let symbol = &setup.symbols[index];
-    let overlap = function_overlap(checked, symbol, &context, setup.overlap);
+    let overlap = setup.overlap;
     let permissions = setup.permissions(checked);
     let mut function = analysis
         .build(checked)

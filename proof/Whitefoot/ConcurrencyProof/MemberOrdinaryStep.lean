@@ -86,7 +86,7 @@ structure Stage (m u : Machine P) (a : Strand P) (v : Machine P) : Prop where
   refs : Refs m v.store
   keep : ∀ d ∈ u.strands, d ∈ v.strands
   members : ∀ p ∈ u.members, p ∈ v.members
-  log : Emits (u.originOf a.id) (Issued m u a) u.trace v.trace
+  log : Emits a.id (u.originOf a.id) (Allowed m u a) u.trace v.trace
   zero : ∀ o, Zero u o → Zero v o
   acts : ∀ act, ¬ (act ∈ u.store.acts ↔ act ∈ v.store.acts) → Changes u (u.originOf a.id) act
 
@@ -308,7 +308,7 @@ theorem Stage.store (stage : Stage m u a v) {s : Store} (refs : Refs m s)
   · exact stage.acts act old
 
 theorem Stage.emit (stage : Stage m u a v) (cur : Current m u a) (ks : List EvKind)
-    (ok : ∀ k ∈ ks, Checks (Issued m u a) k) : Stage m u a (v.emit a.id ks) := by
+    (ok : ∀ k ∈ ks, Checks (Allowed m u a) k) : Stage m u a (v.emit a.id ks) := by
   have log := Emits.emit v a.id ks ok
   have same : v.originOf a.id = u.originOf a.id := by
     rw [Machine.originOf, Machine.originOf, stage.index.lookup _ (stage.keep a cur.mem),

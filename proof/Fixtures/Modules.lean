@@ -14,7 +14,7 @@ from those statements (`Program.typed`), never from the probe. The standard
 library is a fixture of its graph and of the part of `std::process` the
 cases name. A `#guard` checks that `check` gives each probe's expected
 verdict; `lake exe runs` checks each probe's expectation against the
-conformance manifest and the draft's rule maps, and each directory probe's
+conformance manifest and the specification's rule maps, and each directory probe's
 graph and record list against what the reader reads from the case.
 
 The sample follows the owner's choice for part L4 (#492): a reject and an
@@ -92,7 +92,7 @@ def probeFuel : Nat := 64
 def stdRows : List (List String × List (List String)) :=
   [(["time"], []), (["io"], [["time"]]), (["text"], []), (["fs"], [["io"], ["text"]]),
     (["net"], [["io"], ["time"]]), (["process"], [["io"], ["text"], ["fs"], ["time"]]),
-    (["snapshot"], [["time"]]), (["collections", "vector"], []), (["collections", "deque"], []),
+    (["collections", "vector"], []), (["collections", "deque"], []),
     (["collections", "slab"], []), (["collections", "hash_map"], []),
     (["collections", "priority_queue"], []), (["collections", "ordered_map"], [])]
 
@@ -156,19 +156,15 @@ def ordinalsOf (p : Program) : FileId → Nat :=
 def selectFor (p : Program) : Select := fixtureSelect (ordinalsOf p)
 
 /-- What chapter 6 reads from other parts, as the probes need it: the
-operation table's dotless names they meet and the result
-of an operation row: a comparison gives `Bool`, a conversion its last type
-argument, and every other row its first operand's type. -/
+operation table's dotless names they meet. The table itself gives an
+operation's result. -/
 def l3Fixture : Kernel.L3Params :=
   { opNames := ["iadd", "isub", "imul", "idiv", "irem", "ineg", "iand", "ior", "ixor", "ishl", "ishr", "imin",
-      "imax", "cvt", "reinterpret"],
+      "imax", "cvt", "reinterpret", "band", "bor", "bxor", "bnot"],
     opKind := fun n =>
       if ["box_new", "slots_new", "box_slots_new", "box_paged_new", "ring_new"].contains n then some .construction
       else if n == "place_back" then some .other else none,
-    rowSubset := fun a b => (a.filter (· != .lit "pure")).all b.contains,
-    opResult := fun op targs tys =>
-      if ["==", "!=", "<", "<=", ">", ">="].contains op then some Kernel.Ty.bool
-      else if op.startsWith "cvt" then targs.getLast? else tys.head? }
+    rowSubset := fun a b => (a.filter (· != .lit "pure")).all b.contains }
 
 /-- What chapter 6's judgments report of a module, each report with its
 stage: the inventory stage's first, then resolution's, then the semantic
@@ -194,7 +190,7 @@ inductive ProbeKind where
   | reject
   deriving Repr, BEq
 
-/-- A probe: a case's id and expected verdict in the draft's rules, its
+/-- A probe: a case's id and expected verdict in the specification's rules, its
 transcription, and the payload its rejection must carry when the probe
 names one. A graph-formation probe has no transcription: section A of
 `lake exe runs` judges it from its directory. -/
@@ -267,17 +263,22 @@ def callW (q : Path) (s : Site) (args : List (String × AtomW) := []) (targs : L
 
 def stmt (k : StmtKind) (s : Site) (scope : List Nat := []) : StmtW := { scope, kind := k, site := s }
 
-/-- `return exit_status(code: c_u8);`, the callee spelled `q`. -/
+/-- What the statement `return X;` at `s` returns. -/
+def returned (s : Site) : Site := { s with start := s.start + 7, stop := s.stop - 1 }
+
+/-- `return exit_status(code: c_u8);` at `s`, the callee spelled `q`. -/
 def exitWith (c : String) (s : Site) (scope : List Nat := []) (q : Path := here "exit_status") : StmtW :=
-  stmt (.ret [.call (callW q s [("code", lit c "u8" s)])]) s scope
+  let call := returned s
+  let code := { s with start := call.stop - 4 - c.length, stop := call.stop - 1 }
+  stmt (.ret [.call (callW q call [("code", lit c "u8" code)])]) s scope
 
 /-- `return std::process::exit_status(code: c_u8);`. -/
 def stdExitWith (c : String) (s : Site) (scope : List Nat := []) : StmtW :=
   exitWith c s scope (stdP ["process", "exit_status"])
 
-/-- `return exit_status(code: x);`, the binder `x` read at `xs`. -/
+/-- `return exit_status(code: x);` at `s`, the binder `x` read at `xs`. -/
 def exitWithBinder (x : String) (s xs : Site) (scope : List Nat := []) : StmtW :=
-  stmt (.ret [.call (callW (here "exit_status") s [("code", rd x xs)])]) s scope
+  stmt (.ret [.call (callW (here "exit_status") (returned s) [("code", rd x xs)])]) s scope
 
 /-- `return a;`. -/
 def retAtom (a : AtomW) (s : Site) (scope : List Nat := []) : StmtW := stmt (.ret [.atom a]) s scope
@@ -336,7 +337,7 @@ def pairSig (x : String) : Sig :=
 `public fn main() -> status: ExitStatus pure doc "Runs the program.";`. -/
 def rootInterface (f : FileId) : RecordView :=
   { items := [exitAlias f 0 44,
-      .decl { kind := .func, name := "main", isPublic := true, doc := true, header := mainSig, site := ⟨f, 46, 114⟩,
+      .decl { kind := .func, name := "main", isPublic := true, doc := true, header := mainSig, site := ⟨f, 53, 114⟩,
               clientNames := [(sigUse f (here "ExitStatus") 74 84, none)] }] }
 
 /-- A function definition, its header at `⟨f, a, b⟩` and its body's
@@ -394,9 +395,9 @@ def signSig : Sig :=
 /-- `public enum Sign { Neg(); Zero(); Pos(); }` and its classifier's
 declaration, as several cases' `data/module.wfm` write them. -/
 def signItems : List ItemView :=
-  [.decl { kind := .enum, name := "Sign", isPublic := true, variants := ["Neg", "Zero", "Pos"], site := ⟨dataIface, 0, 18⟩ },
-   .decl { kind := .func, name := "sign_of", isPublic := true, doc := true, header := signSig, site := ⟨dataIface, 50, 139⟩,
-           clientNames := [(sigUse dataIface (here "Sign") 84 88, none)] }]
+  [.decl { kind := .enum, name := "Sign", isPublic := true, variants := ["Neg", "Zero", "Pos"], site := ⟨dataIface, 7, 48⟩ },
+   .decl { kind := .func, name := "sign_of", isPublic := true, doc := true, header := signSig, site := ⟨dataIface, 57, 139⟩,
+           clientNames := [(sigUse dataIface (here "Sign") 91 95, none)] }]
 
 /-- A span of `data/sign.wf`. -/
 def signAt (a b : Nat) : Site := ⟨dataSign, a, b⟩
@@ -405,12 +406,12 @@ def signAt (a b : Nat) : Site := ⟨dataSign, a, b⟩
 which returns `Sign::Neg()` below zero, `Sign::Zero()` at zero and
 `Sign::Pos()` above. -/
 def signOfDef : DeclView :=
-  fnDef "sign_of" dataSign 0 45
+  fnDef "sign_of" dataSign 0 211
     [stmt (.ifS (.infix "<" (rd "value" (signAt 93 98)) (lit "0" "i32" (signAt 101 106)) (signAt 93 106)) 0 1)
-       (signAt 90 108),
+       (signAt 90 136),
      retVariant "Sign" "Neg" (signAt 120 131) (signAt 113 132) [0],
      stmt (.ifS (.infix "==" (rd "value" (signAt 142 147)) (lit "0" "i32" (signAt 151 156)) (signAt 142 156)) 2 3)
-       (signAt 139 158),
+       (signAt 139 187),
      retVariant "Sign" "Zero" (signAt 170 182) (signAt 163 183) [2],
      retVariant "Sign" "Pos" (signAt 197 208) (signAt 190 209)]
     signSig
@@ -424,9 +425,9 @@ def slotCollision : Program :=
   moduleProgram [[], ["util"]] [rootMain, rootIface, graphFile, (["util"], "module.wfm")]
     { rows := [row ["util"] [], row [] [pkgP ["util"], stdP ["process"]]], entries := [entryOf "main" ["main"] false] }
     [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
-        .decl (fnDef "util" rootMain 93 125 [retAtom (lit "unit" "" (mainAt 135 139)) (mainAt 128 140)]
+        .decl (fnDef "util" rootMain 93 142 [retAtom (lit "unit" "" (mainAt 135 139)) (mainAt 128 140)]
           { results := [{ name := "result", ty := [.prim "unit"] }], row := [.lit "pure"] }),
-        .decl (mainDef rootMain 144 182 [exitWith "0" (mainAt 185 216)])] }),
+        .decl (mainDef rootMain 144 218 [exitWith "0" (mainAt 185 216)])] }),
      (rootIface, rootInterface rootIface), ((["util"], "module.wfm"), {})]
 
 def slotCollisionProbe : Probe :=
@@ -439,7 +440,7 @@ def aliasAfterItem : Program :=
   moduleProgram signFiles.1 signFiles.2 (dataGraph [pkgP ["data"], stdP ["process"]])
     [(dataIface, { items := signItems }), (dataSign, { items := [.decl signOfDef] }),
      (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
-        .decl (mainDef rootMain 93 131 [exitWith "0" (mainAt 134 165)]),
+        .decl (mainDef rootMain 93 167 [exitWith "0" (mainAt 134 165)]),
         pathAlias "data" false ["data"] rootMain 169 192] }),
      (rootIface, rootInterface rootIface)]
 
@@ -455,7 +456,7 @@ def caseMismatch : Program :=
     [(dataIface, { items := signItems }), (dataSign, { items := [.decl signOfDef] }),
      (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
         pathAlias "sign" false ["data", "Sign"] rootMain 92 121,
-        .decl (mainDef rootMain 123 161 [exitWith "0" (mainAt 164 195)])] }),
+        .decl (mainDef rootMain 123 197 [exitWith "0" (mainAt 164 195)])] }),
      (rootIface, rootInterface rootIface)]
 
 def caseMismatchProbe : Probe :=
@@ -470,7 +471,7 @@ def missingEdge : Program :=
       entries := [entryOf "main" ["main"] false] }
     [(dataIface, { items := signItems }), (dataSign, { items := [.decl signOfDef] }),
      (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
-        .decl (mainDef rootMain 93 131
+        .decl (mainDef rootMain 93 214
           [letCall "sign" (callW (pkgP ["data", "sign_of"]) (mainAt 145 177) [("value", lit "1" "i32" (mainAt 171 176))])
              (mainAt 134 178),
            exitWith "0" (mainAt 181 212)])],
@@ -486,17 +487,17 @@ def missingEdgeProbe : Probe :=
 functions, as `data/module.wfm` of the pair cases declares them. -/
 def pairItems (makePublic : Bool) : List ItemView :=
   let pairUse (a b : Nat) : Use := sigUse dataIface (here "Pair") a b
-  [.decl { kind := .struct, name := "Pair", isPublic := true, site := ⟨dataIface, 0, 20⟩,
+  [.decl { kind := .struct, name := "Pair", isPublic := true, site := ⟨dataIface, 7, 54⟩,
            fields := [{ name := "left", isPublic := true, ty := [.prim "u8"], site := ⟨dataIface, 23, 39⟩ },
                       { name := "right", ty := [.prim "u8"], site := ⟨dataIface, 42, 52⟩ }] },
-   .decl { kind := .func, name := "make", isPublic := makePublic, doc := true, site := ⟨dataIface, 56, 178⟩,
+   .decl { kind := .func, name := "make", isPublic := makePublic, doc := true, site := ⟨dataIface, 63, 178⟩,
            header := { params := [{ name := "left", ty := [.prim "u8"] }, { name := "right", ty := [.prim "u8"] }],
                        results := [{ name := "pair", ty := [.name (here "Pair") 0] }], row := [.lit "pure"] },
-           clientNames := [(pairUse 94 98, none)] },
-   .decl { kind := .func, name := "right_of", isPublic := true, doc := true, site := ⟨dataIface, 180, 265⟩,
+           clientNames := [(pairUse 101 105, none)] },
+   .decl { kind := .func, name := "right_of", isPublic := true, doc := true, site := ⟨dataIface, 187, 265⟩,
            header := { params := [{ name := "pair", ty := [.name (here "Pair") 0] }],
                        results := [{ name := "right", ty := [.prim "u8"] }], row := [.lit "pure"] },
-           clientNames := [(pairUse 198 202, none)] }]
+           clientNames := [(pairUse 205 209, none)] }]
 
 def pairFile : FileId := (["data"], "pair.wf")
 
@@ -505,12 +506,12 @@ its private field in their own module. -/
 def pairImpl : RecordView :=
   let at_ (a b : Nat) : Site := ⟨pairFile, a, b⟩
   { items := [
-      .decl (fnDef "make" pairFile 0 49
+      .decl (fnDef "make" pairFile 0 167
         [stmt (.ret [.call (callW (here "Pair") (at_ 134 164)
            [("left", rd "left" (at_ 145 149)), ("right", rd "right" (at_ 158 163))])]) (at_ 127 165)]
         { params := [{ name := "left", ty := [.prim "u8"] }, { name := "right", ty := [.prim "u8"] }],
           results := [{ name := "pair", ty := [.name (here "Pair") 0] }], row := [.lit "pure"] }),
-      .decl (fnDef "right_of" pairFile 169 212 [retAtom (rd "pair" (at_ 222 232) [.field "right"]) (at_ 215 233)]
+      .decl (fnDef "right_of" pairFile 169 235 [retAtom (rd "pair" (at_ 222 232) [.field "right"]) (at_ 215 233)]
         { params := [{ name := "pair", ty := [.name (here "Pair") 0] }],
           results := [{ name := "right", ty := [.prim "u8"] }], row := [.lit "pure"] })] }
 
@@ -522,7 +523,7 @@ def privateFieldSelection : Program :=
     [(dataIface, { items := pairItems true }), (pairFile, pairImpl),
      (rootMain, { items := [exitAlias rootMain 0 44, pathAlias "data" false ["data"] rootMain 45 68,
         exitFnAlias rootMain 69 115,
-        .decl (mainDef rootMain 117 155
+        .decl (mainDef rootMain 117 268
           [letCall "pair" (callW ⟨.ident "data", ["make"]⟩ (mainAt 169 204)
              [("left", lit "1" "u8" (mainAt 186 190)), ("right", lit "2" "u8" (mainAt 199 203))]) (mainAt 158 205),
            stmt (.letE "right" (.atom (rd "pair" (mainAt 220 230) [.field "right"]))) (mainAt 208 231),
@@ -539,7 +540,8 @@ def privateFieldSelectionProbe : Probe :=
 -- tests/conformance/cases/mod5-neg-qualified-const-in-let
 def qualifiedConst : Program :=
   moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface] (dataGraph [pkgP ["data"], stdP ["process"]])
-    [(dataIface, { items := [.decl { kind := .constDecl, name := "marker", isPublic := true, site := ⟨dataIface, 0, 33⟩ }] }),
+    [(dataIface, { items := [.decl { kind := .constDecl, name := "marker", isPublic := true, constTy := tyP "u32",
+                                     cvalue := [.num 7 "u32"], site := ⟨dataIface, 7, 33⟩ }] }),
      (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
         .decl (mainDef rootMain 93 131
           [stmt (.letE "other" (.atom (lit "1" "u32" (mainAt 180 185)))) (mainAt 168 186),
@@ -557,9 +559,9 @@ def qualifiedConstProbe : Probe :=
 def publicInImplementation : Program :=
   moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "main" false)
     [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
-        .decl { fnDef "helper" rootMain 93 132 [retAtom (lit "0" "u8" (mainAt 142 146)) (mainAt 135 147)] with
+        .decl { fnDef "helper" rootMain 100 149 [retAtom (lit "0" "u8" (mainAt 142 146)) (mainAt 135 147)] with
                 isPublic := true },
-        .decl (mainDef rootMain 151 189
+        .decl (mainDef rootMain 151 248
           [letCall "code" (callW (here "helper") (mainAt 203 211)) (mainAt 192 212),
            exitWithBinder "code" (mainAt 215 246) (mainAt 240 244)])] }),
      (rootIface, rootInterface rootIface)]
@@ -581,14 +583,14 @@ def privateTypeInSignature : Program :=
   moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface, leakFile]
     (dataGraph [pkgP ["data"], stdP ["process"]])
     [(dataIface, { items := [
-        .decl { kind := .struct, name := "Secret", site := ⟨dataIface, 0, 15⟩,
+        .decl { kind := .struct, name := "Secret", site := ⟨dataIface, 0, 31⟩,
                 fields := [{ name := "value", ty := [.prim "i32"], site := ⟨dataIface, 18, 29⟩ }] },
         .decl { kind := .func, name := "leak", isPublic := true, doc := true, header := leakSig,
-                site := ⟨dataIface, 33, 115⟩, clientNames := [(sigUse dataIface (here "Secret") 54 60, none)] }] }),
-     (leakFile, { items := [.decl (fnDef "leak" leakFile 0 44
+                site := ⟨dataIface, 40, 115⟩, clientNames := [(sigUse dataIface (here "Secret") 55 61, none)] }] }),
+     (leakFile, { items := [.decl (fnDef "leak" leakFile 0 68
         [retAtom (rd "value" ⟨leakFile, 54, 65⟩ [.field "value"]) ⟨leakFile, 47, 66⟩] leakSig)] }),
      (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
-        .decl (mainDef rootMain 93 131 [exitWith "0" (mainAt 134 165)])] }),
+        .decl (mainDef rootMain 93 167 [exitWith "0" (mainAt 134 165)])] }),
      (rootIface, rootInterface rootIface)]
 
 def privateTypeInSignatureProbe : Probe :=
@@ -602,7 +604,7 @@ def interfaceBody : Program :=
   moduleProgram [[]] [rootIface, graphFile] (mainGraph "main" false)
     [(rootIface, { items := [exitAlias rootIface 0 44, exitFnAlias rootIface 45 91,
         .decl { kind := .func, name := "main", isPublic := true, body := true, header := mainSig,
-                site := ⟨rootIface, 93, 138⟩, stmts := [exitWith "0" ⟨rootIface, 141, 172⟩],
+                site := ⟨rootIface, 100, 174⟩, stmts := [exitWith "0" ⟨rootIface, 141, 172⟩],
                 clientNames := [(sigUse rootIface (here "ExitStatus") 121 131, none)] }] })]
 
 def interfaceBodyProbe : Probe :=
@@ -614,14 +616,14 @@ def interfaceBodyProbe : Probe :=
 def definitionDiffers : Program :=
   moduleProgram signFiles.1 signFiles.2 (dataGraph [pkgP ["data"], stdP ["process"]])
     [(dataIface, { items := signItems }),
-     (dataSign, { items := [.decl (fnDef "sign_of" dataSign 0 54
+     (dataSign, { items := [.decl (fnDef "sign_of" dataSign 0 219
         [stmt (.ifS (.infix "<" (rd "value" (signAt 152 157)) (lit "0" "i32" (signAt 160 165)) (signAt 152 165)) 0 1)
-           (signAt 149 167),
+           (signAt 149 195),
          retVariant "Sign" "Neg" (signAt 179 190) (signAt 172 191) [0],
          retVariant "Sign" "Pos" (signAt 205 216) (signAt 198 217)]
         { signSig with clauses := [.requires [.binder "value", .lit "!=", .lit "0_i32"]] })] }),
      (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
-        .decl (mainDef rootMain 93 131 [exitWith "0" (mainAt 134 165)])] }),
+        .decl (mainDef rootMain 93 167 [exitWith "0" (mainAt 134 165)])] }),
      (rootIface, rootInterface rootIface)]
 
 def definitionDiffersProbe : Probe :=
@@ -639,18 +641,18 @@ def laterSig : Sig :=
 def pendingItems : List ItemView :=
   signItems ++
     [.decl { kind := .func, name := "later", isPublic := true, doc := true, header := laterSig,
-             site := ⟨dataIface, 141, 216⟩ }]
+             site := ⟨dataIface, 148, 216⟩ }]
 
 -- tests/conformance/cases/mod8-neg-pending-declaration-blocks-composition
 def pendingBlocks : Program :=
   moduleProgram signFiles.1 signFiles.2 (dataGraph [pkgP ["data"], stdP ["process"]])
     [(dataIface, { items := pendingItems }), (dataSign, { items := [.decl signOfDef] }),
      (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
-        .decl (mainDef rootMain 93 131
+        .decl (mainDef rootMain 93 213
           [letCall "value" (callW (pkgP ["data", "later"]) (mainAt 146 176) [("value", lit "1" "i32" (mainAt 170 175))])
              (mainAt 134 177),
            exitWith "0" (mainAt 180 211)])],
-                  uses := [useAt rootMain (.path .callable (pkgP ["data", "later"])) 146 161] }),
+                  uses := [useAt rootMain (.path .callable (pkgP ["data", "later"])) 146 162] }),
      (rootIface, rootInterface rootIface)]
 
 def pendingBlocksProbe : Probe :=
@@ -663,7 +665,7 @@ def pendingBlocksProbe : Probe :=
 def privateEntry : Program :=
   moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "main" false)
     [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
-        .decl (mainDef rootMain 93 131 [exitWith "0" (mainAt 134 165)])] }),
+        .decl (mainDef rootMain 93 167 [exitWith "0" (mainAt 134 165)])] }),
      (rootIface, {})]
 
 def privateEntryProbe : Probe :=
@@ -675,7 +677,7 @@ def privateEntryProbe : Probe :=
 def heapInModule : Program :=
   moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "main" false)
     [(rootMain, { items := [.heap ⟨rootMain, 0, 16⟩, exitAlias rootMain 18 62, exitFnAlias rootMain 63 109,
-        .decl (mainDef rootMain 111 149 [exitWith "0" (mainAt 152 183)])] }),
+        .decl (mainDef rootMain 111 185 [exitWith "0" (mainAt 152 183)])] }),
      (rootIface, rootInterface rootIface)]
 
 def heapInModuleProbe : Probe :=
@@ -689,9 +691,9 @@ def namesBoxFile : FileId := ([], "stor8-neg-no-heap-names-box.wf")
 def namesBox : Program :=
   bundleProgram namesBoxFile
     { items := [.heap ⟨namesBoxFile, 0, 16⟩, exitAlias namesBoxFile 18 62, exitFnAlias namesBoxFile 63 109,
-        .decl { kind := .struct, name := "Cell", site := ⟨namesBoxFile, 111, 124⟩,
+        .decl { kind := .struct, name := "Cell", site := ⟨namesBoxFile, 111, 147⟩,
                 fields := [{ name := "content", ty := tyN "Box" [tyP "u64"], site := ⟨namesBoxFile, 127, 145⟩ }] },
-        .decl (mainDef namesBoxFile 149 187 [exitWith "0" ⟨namesBoxFile, 377, 408⟩])] }
+        .decl (mainDef namesBoxFile 149 410 [exitWith "0" ⟨namesBoxFile, 377, 408⟩])] }
 
 def namesBoxProbe : Probe :=
   { id := "stor8-neg-no-heap-names-box", kind := .reject, rule := some "PROG-5", program := some namesBox }
@@ -704,13 +706,13 @@ def callsRowFile : FileId := ([], "stor8-neg-no-heap-calls-allocating-row.wf")
 def callsRow : Program :=
   bundleProgram callsRowFile
     { items := [.heap ⟨callsRowFile, 0, 16⟩, exitAlias callsRowFile 18 62, exitFnAlias callsRowFile 63 109,
-        .decl (mainDef callsRowFile 111 149
+        .decl (mainDef callsRowFile 111 504
           [letCall "b" (callW (here "box_slots_new") ⟨callsRowFile, 338, 375⟩
              [("capacity", lit "4" "u64" ⟨callsRowFile, 369, 374⟩)] [tyP "u64"]) ⟨callsRowFile, 330, 376⟩,
            stmt (.letE "n" (.atom (rd "b" ⟨callsRowFile, 387, 398⟩ [.field "inner", .field "len"])))
              ⟨callsRowFile, 379, 399⟩,
            stmt (.ifS (.infix "==" (rd "n" ⟨callsRowFile, 405, 406⟩) (lit "0" "u64" ⟨callsRowFile, 410, 415⟩)
-             ⟨callsRowFile, 405, 415⟩) 0 1) ⟨callsRowFile, 402, 417⟩,
+             ⟨callsRowFile, 405, 415⟩) 0 1) ⟨callsRowFile, 402, 468⟩,
            exitWith "1" ⟨callsRowFile, 433, 464⟩ [1],
            exitWith "0" ⟨callsRowFile, 471, 502⟩])] }
 
@@ -746,8 +748,8 @@ def callsRowProbe : Probe :=
 def closureAllocates : Program :=
   moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
     [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
-        .decl (boxedDef "boxed" 93 124 127),
-        .decl (mainDef rootMain 184 222
+        .decl (boxedDef "boxed" 93 182 127),
+        .decl (mainDef rootMain 184 280
           [letCall "code" (callW (here "boxed") (mainAt 236 243)) (mainAt 225 244),
            exitWithBinder "code" (mainAt 247 278) (mainAt 272 276)])] }),
      (rootIface, rootInterface rootIface)]
@@ -760,7 +762,7 @@ def closureAllocatesProbe : Probe :=
 
 /-- The layout probe and its deeper variant bind `None<payload>()` in `wipe`. -/
 def wipeDef (payload : TyW) : DeclView :=
-  fnDef "wipe" rootMain 93 123
+  fnDef "wipe" rootMain 93 324
     [letCall "empty" { callW (here "None") (mainAt 291 306) with bare := [payload] } (mainAt 279 307),
      retAtom (lit "0" "u8" (mainAt 317 321)) (mainAt 310 322)]
 
@@ -768,7 +770,7 @@ def wipeProgram (wipe : DeclView) : Program :=
   moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
     [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
         .decl wipe,
-        .decl (mainDef rootMain 326 364
+        .decl (mainDef rootMain 326 421
           [letCall "code" (callW (here "wipe") (mainAt 378 384)) (mainAt 367 385),
            exitWithBinder "code" (mainAt 388 419) (mainAt 413 417)])] }),
      (rootIface, rootInterface rootIface)]
@@ -790,23 +792,23 @@ def nSig : Sig :=
 def recursiveComponent : Program :=
   moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
     [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
-        .decl (fnDef "ping" rootMain 93 128
+        .decl (fnDef "ping" rootMain 93 472
           [letCall "cell" (callW (here "box_new") (mainAt 323 346) [("value", rd "n" (mainAt 344 345))] [tyP "u8"])
              (mainAt 312 347),
            stmt (.letE "done" (.infix "==" (rd "n" (mainAt 361 362)) (lit "0" "u8" (mainAt 366 370)) (mainAt 361 370)))
              (mainAt 350 371),
-           stmt (.ifS (.atom (rd "done" (mainAt 377 381))) 0 1) (mainAt 374 383),
+           stmt (.ifS (.atom (rd "done" (mainAt 377 381))) 0 1) (mainAt 374 404),
            retAtom (lit "0" "u8" (mainAt 395 399)) (mainAt 388 400) [0],
            stmt (.letE "next" (.infix "-" (rd "n" (mainAt 418 419)) (lit "1" "u8" (mainAt 422 426)) (mainAt 418 426)))
              (mainAt 407 427),
            letCall "back" (callW (here "pong") (mainAt 441 454) [("n", rd "next" (mainAt 449 453))]) (mainAt 430 455),
            retAtom (rd "back" (mainAt 465 469)) (mainAt 458 470)]
           nSig),
-        .decl (fnDef "pong" rootMain 474 509
+        .decl (fnDef "pong" rootMain 474 551
           [letCall "back" (callW (here "ping") (mainAt 523 533) [("n", rd "n" (mainAt 531 532))]) (mainAt 512 534),
            retAtom (rd "back" (mainAt 544 548)) (mainAt 537 549)]
           nSig),
-        .decl (mainDef rootMain 553 591
+        .decl (mainDef rootMain 553 655
           [letCall "code" (callW (here "ping") (mainAt 605 618) [("n", lit "3" "u8" (mainAt 613 617))]) (mainAt 594 619),
            exitWithBinder "code" (mainAt 622 653) (mainAt 647 651)])] }),
      (rootIface, rootInterface rootIface)]
@@ -832,11 +834,11 @@ def runDef (name : String) (a b : Nat) (body : List StmtW) : DeclView :=
 def calledActual : Program :=
   moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
     [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
-        .decl (boxedDef "allocate" 93 127 130),
-        .decl (runDef "run" 187 246
+        .decl (boxedDef "allocate" 93 185 130),
+        .decl (runDef "run" 187 439
           [letCall "code" (callW (here "work") (mainAt 415 421)) (mainAt 404 422),
            retAtom (rd "code" (mainAt 432 436)) (mainAt 425 437)]),
-        .decl (mainDef rootMain 441 479
+        .decl (mainDef rootMain 441 550
           [letCall "code" (callW (here "run") (mainAt 493 513) [] [[.fnArg (here "allocate") 0]]) (mainAt 482 514),
            exitWithBinder "code" (mainAt 517 548) (mainAt 542 546)])] }),
      (rootIface, rootInterface rootIface)]
@@ -853,9 +855,9 @@ def calledActualProbe : Probe :=
 def uncalledActual : Program :=
   moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
     [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
-        .decl (boxedDef "allocate" 93 127 130),
-        .decl (runDef "keep" 187 247 [retAtom (lit "0" "u8" (mainAt 400 404)) (mainAt 393 405)]),
-        .decl (mainDef rootMain 409 447
+        .decl (boxedDef "allocate" 93 185 130),
+        .decl (runDef "keep" 187 407 [retAtom (lit "0" "u8" (mainAt 400 404)) (mainAt 393 405)]),
+        .decl (mainDef rootMain 409 519
           [letCall "code" (callW (here "keep") (mainAt 461 482) [] [[.fnArg (here "allocate") 0]]) (mainAt 450 483),
            exitWithBinder "code" (mainAt 486 517) (mainAt 511 515)])] }),
      (rootIface, rootInterface rootIface)]
@@ -869,8 +871,8 @@ def uncalledActualProbe : Probe :=
 def unusedHelper : Program :=
   moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
     [(rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
-        .decl (boxedDef "boxed" 93 124 127),
-        .decl (mainDef rootMain 184 222 [exitWith "0" (mainAt 225 256)])] }),
+        .decl (boxedDef "boxed" 93 182 127),
+        .decl (mainDef rootMain 184 258 [exitWith "0" (mainAt 225 256)])] }),
      (rootIface, rootInterface rootIface)]
 
 def unusedHelperProbe : Probe :=
@@ -891,21 +893,21 @@ def forwardVisibility : Program :=
            stmt (.letE "code" (.call (callW (here "narrow") ⟨aFile, 249, 267⟩
              [("value", rd "p" ⟨aFile, 263, 266⟩ [.field "x"])]))) ⟨aFile, 238, 268⟩,
            stmt (.ret [.call (callW (here "exit_status") ⟨aFile, 278, 301⟩ [("code", rd "code" ⟨aFile, 296, 300⟩)])])
-             ⟨aFile, 271, 302⟩] ⟨aFile, 93, 131⟩)] }),
+             ⟨aFile, 271, 302⟩] ⟨aFile, 93, 304⟩)] }),
      (bFile, { items := [
         .decl { kind := .constDecl, name := "limit", constTy := tyP "u64", cvalue := [.ident "zero"],
                 site := ⟨bFile, 0, 24⟩ },
         .decl { kind := .constDecl, name := "zero", constTy := tyP "u64", cvalue := [.num 0 "u64"],
                 site := ⟨bFile, 26, 50⟩ },
-        .decl { kind := .struct, name := "Point", site := ⟨bFile, 52, 66⟩,
+        .decl { kind := .struct, name := "Point", site := ⟨bFile, 52, 78⟩,
                 fields := [{ name := "x", ty := tyP "u64", site := ⟨bFile, 69, 76⟩ }] },
         .decl (fnView "narrow"
           { params := [{ name := "value", ty := tyP "u64" }], results := [{ name := "result", ty := tyP "u8" }],
             row := [.lit "pure"] }
           [stmt (.ifS (.infix "==" (rd "value" ⟨bFile, 128, 133⟩) (lit "0" "u64" ⟨bFile, 137, 142⟩) ⟨bFile, 128, 142⟩)
-             0 1) ⟨bFile, 125, 144⟩,
+             0 1) ⟨bFile, 125, 165⟩,
            stmt (.ret [.atom (lit "0" "u8" ⟨bFile, 156, 160⟩)]) ⟨bFile, 149, 161⟩ [0],
-           stmt (.ret [.atom (lit "1" "u8" ⟨bFile, 175, 179⟩)]) ⟨bFile, 168, 180⟩] ⟨bFile, 80, 120⟩)] }),
+           stmt (.ret [.atom (lit "1" "u8" ⟨bFile, 175, 179⟩)]) ⟨bFile, 168, 180⟩] ⟨bFile, 80, 182⟩)] }),
      (rootIface, rootInterface rootIface)]
 
 def forwardVisibilityProbe : Probe :=
@@ -917,17 +919,17 @@ def forwardVisibilityProbe : Probe :=
 def aliases : Program :=
   moduleProgram signFiles.1 signFiles.2 (dataGraph [pkgP ["data"], stdP ["process"]])
     [(dataIface, { items := signItems ++ [
-        .decl { kind := .struct, name := "Point", isPublic := true, site := ⟨dataIface, 141, 162⟩,
+        .decl { kind := .struct, name := "Point", isPublic := true, site := ⟨dataIface, 148, 181⟩,
                 fields := [{ name := "x", isPublic := true, ty := [.prim "i32"], site := ⟨dataIface, 165, 179⟩ }] },
         .decl { kind := .constDecl, name := "origin", isPublic := true, constTy := [.prim "i32"],
-                cvalue := [.num 0 "i32"], site := ⟨dataIface, 183, 216⟩ }] }),
+                cvalue := [.num 0 "i32"], site := ⟨dataIface, 190, 216⟩ }] }),
      (dataSign, { items := [.decl signOfDef] }),
      (rootMain, { items := [exitAlias rootMain 0 44, pathAlias "Point" true ["data", "Point"] rootMain 45 76,
         pathAlias "Pos" true ["data", "Sign", "Pos"] rootMain 77 110,
         pathAlias "classify" false ["data", "sign_of"] rootMain 111 147,
         pathAlias "data" false ["data"] rootMain 148 171, exitFnAlias rootMain 172 218,
         pathAlias "origin" false ["data", "origin"] rootMain 219 252,
-        .decl (mainDef rootMain 254 292
+        .decl (mainDef rootMain 254 752
           [letCall "p" (callW (here "Point") (mainAt 441 456) [("x", lit "3" "i32" (mainAt 450 455))]) (mainAt 433 457),
            letCall "wanted" (callW (here "Pos") (mainAt 473 478)) (mainAt 460 479),
            letCall "sign" (callW (here "classify") (mainAt 493 513) [("value", rd "p" (mainAt 509 512) [.field "x"])])
@@ -935,13 +937,13 @@ def aliases : Program :=
            letCall "also" (callW ⟨.ident "data", ["sign_of"]⟩ (mainAt 528 556) [("value", rd "origin" (mainAt 549 555))])
              (mainAt 517 557),
            stmt (.matchS (.atom (rd "sign" (mainAt 566 570))) [
-             { head := .variant "Neg" [] false, inner := 0, site := mainAt 577 587 },
-             { head := .variant "Zero" [] false, inner := 1, site := mainAt 636 647 },
-             { head := .variant "Pos" [] false, inner := 2, site := mainAt 696 706 }]) (mainAt 560 572),
+             { head := .variant "Neg" [] false, inner := 0, site := mainAt 577 631 },
+             { head := .variant "Zero" [] false, inner := 1, site := mainAt 636 691 },
+             { head := .variant "Pos" [] false, inner := 2, site := mainAt 696 712 }]) (mainAt 560 716),
            exitWith "1" (mainAt 594 625) [0],
            exitWith "2" (mainAt 654 685) [1],
            exitWith "0" (mainAt 719 750)])],
-                  uses := [useAt rootMain (.path .callable ⟨.ident "data", ["sign_of"]⟩) 528 540] }),
+                  uses := [useAt rootMain (.path .callable ⟨.ident "data", ["sign_of"]⟩) 528 541] }),
      (rootIface, rootInterface rootIface)]
 
 def aliasesProbe : Probe := { id := "mod4-pos-aliases", kind := .accept, program := some aliases }
@@ -955,7 +957,7 @@ def headerAfterHeap : Program :=
   bundleProgram headerAfterHeapFile
     { items := [.heap ⟨headerAfterHeapFile, 0, 16⟩, exitAlias headerAfterHeapFile 18 62,
         exitFnAlias headerAfterHeapFile 63 109,
-        .decl (mainDef headerAfterHeapFile 111 149 [exitWith "4" ⟨headerAfterHeapFile, 238, 269⟩])] }
+        .decl (mainDef headerAfterHeapFile 111 271 [exitWith "4" ⟨headerAfterHeapFile, 238, 269⟩])] }
 
 def headerAfterHeapProbe : Probe :=
   { id := "mod4-pos-alias-header-after-heap-declaration", kind := .accept, program := some headerAfterHeap }
@@ -969,21 +971,21 @@ def privateFieldsInsideWith (makePublic : Bool) : Program :=
     [(dataIface, { items := pairItems makePublic }), (pairFile, pairImpl),
      (rootMain, { items := [exitAlias rootMain 0 44, pathAlias "data" false ["data"] rootMain 45 68,
         exitFnAlias rootMain 69 115,
-        .decl (mainDef rootMain 117 155
+        .decl (mainDef rootMain 117 568
           [letCall "pair" (callW ⟨.ident "data", ["make"]⟩ (mainAt 287 322)
              [("left", lit "1" "u8" (mainAt 304 308)), ("right", lit "2" "u8" (mainAt 317 321))]) (mainAt 276 323),
            stmt (.letE "left" (.atom (rd "pair" (mainAt 337 346) [.field "left"]))) (mainAt 326 347),
            letCall "right" (callW ⟨.ident "data", ["right_of"]⟩ (mainAt 362 388) [("pair", rd "pair" (mainAt 383 387))])
              (mainAt 350 389),
            stmt (.ifS (.infix "==" (rd "left" (mainAt 395 399)) (lit "1" "u8" (mainAt 403 407)) (mainAt 395 407)) 0 1)
-             (mainAt 392 409),
+             (mainAt 392 460),
            exitWith "1" (mainAt 425 456) [1],
            stmt (.ifS (.infix "==" (rd "right" (mainAt 466 471)) (lit "2" "u8" (mainAt 475 479)) (mainAt 466 479)) 2 3)
-             (mainAt 463 481),
+             (mainAt 463 532),
            exitWith "2" (mainAt 497 528) [3],
            exitWith "0" (mainAt 535 566)])],
-                  uses := [useAt rootMain (.path .callable ⟨.ident "data", ["make"]⟩) 287 296,
-                           useAt rootMain (.path .callable ⟨.ident "data", ["right_of"]⟩) 362 375] }),
+                  uses := [useAt rootMain (.path .callable ⟨.ident "data", ["make"]⟩) 287 297,
+                           useAt rootMain (.path .callable ⟨.ident "data", ["right_of"]⟩) 362 376] }),
      (rootIface, rootInterface rootIface)]
 
 -- tests/conformance/cases/mod5-pos-private-fields-stay-inside-their-module
@@ -998,24 +1000,24 @@ def privateFieldsInsideProbe : Probe :=
 def defineSharing : Program :=
   moduleProgram signFiles.1 signFiles.2 (dataGraph [pkgP ["data"], stdP ["process"]])
     [(dataIface, { items := signItems ++ [
-        .decl { kind := .func, name := "bounded", isPublic := true, doc := true, site := ⟨dataIface, 141, 213⟩,
+        .decl { kind := .func, name := "bounded", isPublic := true, doc := true, site := ⟨dataIface, 148, 299⟩,
                 header := { params := [{ name := "value", ty := [.prim "u64"] }],
                             results := [{ name := "result", ty := [.name (pkgP ["data", "Sign"]) 0] }],
                             row := [.lit "pure"],
                             clauses := [.define "limit" [.lit "10_u64"],
                                         .requires [.binder "value", .lit "<", .binder "limit"]] },
-                clientNames := [(sigUse dataIface (pkgP ["data", "Sign"]) 175 190, none)] }],
-                   uses := [sigUse dataIface (pkgP ["data", "Sign"]) 175 190] }),
+                clientNames := [(sigUse dataIface (pkgP ["data", "Sign"]) 182 197, none)] }],
+                   uses := [sigUse dataIface (pkgP ["data", "Sign"]) 182 197] }),
      (dataSign, { items := [.decl signOfDef,
-        .decl (fnDef "bounded" dataSign 213 267
+        .decl (fnDef "bounded" dataSign 213 474
           [stmt (.ifS (.infix "==" (rd "value" (signAt 405 410)) (lit "0" "u64" (signAt 414 419)) (signAt 405 419)) 0 1)
-             (signAt 402 421),
+             (signAt 402 450),
            retVariant "Sign" "Zero" (signAt 433 445) (signAt 426 446) [0],
            retVariant "Sign" "Pos" (signAt 460 471) (signAt 453 472)]
           { params := [{ name := "value", ty := [.prim "u64"] }], results := [{ name := "result", ty := [.name (here "Sign") 0] }],
             row := [.lit "pure"], clauses := [.requires [.binder "value", .lit "<", .lit "10_u64"]] })] }),
      (rootMain, { items := [exitAlias rootMain 0 44, exitFnAlias rootMain 45 91,
-        .decl (mainDef rootMain 93 131
+        .decl (mainDef rootMain 93 214
           [letCall "sign" (callW (pkgP ["data", "bounded"]) (mainAt 145 177) [("value", lit "3" "u64" (mainAt 171 176))])
              (mainAt 134 178),
            exitWith "0" (mainAt 181 212)])],
@@ -1031,12 +1033,12 @@ def defineSharingProbe : Probe :=
 def pendingChecks : Program :=
   moduleProgram signFiles.1 signFiles.2 { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
     [(dataIface, { items := pendingItems }), (dataSign, { items := [.decl signOfDef] }),
-     (rootMain, { items := [.decl (fnDef "caller" rootMain 0 33
+     (rootMain, { items := [.decl (fnDef "caller" rootMain 0 97
           [letCall "value" (callW (pkgP ["data", "later"]) (mainAt 48 78) [("value", lit "1" "i32" (mainAt 72 77))])
              (mainAt 36 79),
            retAtom (rd "value" (mainAt 89 94)) (mainAt 82 95)]
           { results := [{ name := "result", ty := [.prim "i32"] }], row := [.lit "pure"] })],
-                  uses := [useAt rootMain (.path .callable (pkgP ["data", "later"])) 48 63] }),
+                  uses := [useAt rootMain (.path .callable (pkgP ["data", "later"])) 48 64] }),
      (rootIface, {})]
 
 def pendingChecksProbe : Probe :=
@@ -1057,12 +1059,12 @@ def noHeapProgram : Program :=
           [stmt (.letE "r" (.call (callW (here "slots_new") (noHeapAt 369 390) [] [tyP "u64", [.const { left := .num 4 }]])))
              (noHeapAt 361 391),
            stmt (.call (callW (here "place_back") (noHeapAt 394 430)
-             [("window", .borrow (place "r" (noHeapAt 413 415))), ("value", lit "3" "u64" (noHeapAt 424 429))])) (noHeapAt 394 431),
-           stmt (.letE "seen" (.atom (rd "r" (noHeapAt 445 453) [.index (.lit 0)]))) (noHeapAt 434 454),
+             [("window", .borrow (place "r" (noHeapAt 414 415))), ("value", lit "3" "u64" (noHeapAt 424 429))])) (noHeapAt 394 431),
+           stmt (.letE "seen" (.atom (rd "r" (noHeapAt 445 453) [.index (lit "0" "u64" (noHeapAt 447 452))]))) (noHeapAt 434 454),
            stmt (.ifS (.infix "==" (rd "seen" (noHeapAt 460 464)) (lit "3" "u64" (noHeapAt 468 473)) (noHeapAt 460 473)) 0 1)
-             (noHeapAt 457 475),
+             (noHeapAt 457 526),
            exitWith "1" (noHeapAt 491 522) [1],
-           exitWith "0" (noHeapAt 529 560)] (noHeapAt 111 149))] }
+           exitWith "0" (noHeapAt 529 560)] (noHeapAt 111 562))] }
 
 def noHeapProgramProbe : Probe :=
   { id := "stor8-pos-no-heap-program", kind := .accept, program := some noHeapProgram }

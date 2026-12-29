@@ -1,0 +1,21 @@
+struct Index {
+  value: u64;
+  invariant bounded(index): index.value < 16_u64;
+}
+
+fn take(parts: &Box<Segments<Index>>) -> result: unit pure {
+  return unit;
+}
+
+fn hand_on(lengths: &[u64]) -> result: unit reads(lengths) {
+  let seed = Index(value: 3_u64);
+  let parts = box_segments_filled::<Index>(lengths: lengths, value: seed);
+  if 1_u64 < parts.inner.len {
+    if 1_u64 < parts.inner[1_u64].len {
+      set parts.inner[1_u64][1_u64].value = 31_u64;
+      set parts.inner[1_u64][1_u64].value = 2_u64;
+    }
+  }
+  take(parts: &parts);
+  return unit;
+}

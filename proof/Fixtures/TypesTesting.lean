@@ -2,9 +2,9 @@ import Whitefoot.Judgments
 import Whitefoot.LayoutSearch
 
 /-!
-# Tests of part L3 against chapter 6 of the draft and its conformance cases
+# Tests of part L3 against chapter 6 of the specification and its conformance cases
 
-Each `#guard` states what a sentence of `spec/next/kernel-spec.md` gives, or
+Each `#guard` states what a sentence of `spec/kernel-spec.md` gives, or
 the verdict that the conformance case it names has in
 `tests/conformance/manifest.jsonl`, and the build fails where the model gives
 another answer. A case is written out as the facts the judgment reads, a
@@ -311,6 +311,9 @@ def eqBoundDecls : List (String × Decl) := [("S", { tparams := [.eq], fields :=
 -- An `Array` of constant capacity is `by parts`, a runtime one `no`.
 #guard decideEq (Inventory.of []) [] (sized "Array" u8 4)
 #guard !decideEq (Inventory.of []) [] (Ty.prelude "Array" [u8])
+#guard decideCopy (Inventory.of []) [] (sized "Array" u8 4)
+#guard !decideCopy (Inventory.of []) [] (Ty.prelude "Array" [u8])
+#guard decideDrop (Inventory.of []) [] (Ty.prelude "Array" [u8])
 -- The repair names the first payload field type that is not an equality type.
 #guard match eqVerdict (Inventory.of []) [] (Ty.option f64) with
   | .reject "OP-7" .semantic "operator" _ (some (.eqPart p)) => p == f64

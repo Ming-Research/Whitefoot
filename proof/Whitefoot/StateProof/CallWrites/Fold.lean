@@ -58,10 +58,29 @@ theorem rowPlaces_spec {st : State σ} {u : SValuation} {s : Store} {ref : Strin
   obtain ⟨ps', _, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨_, hg, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨_, hg', h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
   have he : ps' = ps := Option.some.inj h
   rw [he] at hg hg'
   exact ⟨c, ty, w, stored, target, hc, hty, hw, hs, ht, of_guard_some hg, fun z hz =>
     any_some (List.all_eq_true.1 (of_guard_some hg') z hz)⟩
+
+/-- An entry has places only through a reference whose locations name what it
+holds. -/
+theorem rowPlaces_within {st : State σ} {u : SValuation} {s : Store} {ref : String} {t : RefTarget} {row : RowRegion}
+    {ps : List Place} (h : rowPlaces σ st u s ref t row = some ps) : heldWithin σ st u t ref = true := by
+  unfold rowPlaces at h
+  dsimp only at h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, hg, _⟩ := Option.bind_eq_some_iff.1 h
+  exact of_guard_some hg
 
 theorem bind_owned (x : Option Owned) : (x.bind fun a => some (Held.owned a)) = x.map Held.owned := by
   cases x <;> rfl
@@ -75,7 +94,7 @@ theorem applyRegion_eq {src : RangeSource} {row : RowRegion} {args : List (Strin
     (hp : row.places σ (fun x => (args.lookup x).join) ty c (some target) = some ps) :
     src.applyRegion σ row args base parent cap refTy before old input =
       (ownedOf input).elim input fun post => (old.bind fun o =>
-        ps.foldlM (fun (acc : Owned) z => (src.versionPath base parent z).bind (post.takePart · acc)) o).map Held.owned := by
+        ps.foldlM (fun (acc : Owned) z => (src.versionPath base parent z).map (takeShared post acc)) o).map Held.owned := by
   subst hc
   subst hb
   unfold RangeSource.applyRegion
@@ -87,14 +106,39 @@ theorem applyRegion_eq {src : RangeSource} {row : RowRegion} {args : List (Strin
     | none => rfl
     | some o => exact bind_owned _
 
+/-- Where an entry's version holds something, its places are resolved. -/
+theorem applyRegion_some {src : RangeSource} {row : RowRegion} {args : List (String × Option Int)}
+    {base : Option Place} {parent cap input : Option Held} {refTy : Option σ.Ty} {before old : Option Owned} {r : Held}
+    (h : src.applyRegion σ row args base parent cap refTy before old input = some r) :
+    ∃ c ty w target ps, cap = some c ∧ refTy.bind σ.referent = some ty ∧ before = some w ∧
+      src.selected base parent c w = some target ∧
+      row.places σ (fun x => (args.lookup x).join) ty c (some target) = some ps := by
+  unfold RangeSource.applyRegion at h
+  cases cap with
+  | none => simp only [Option.bind_eq_bind, Option.bind_none, reduceCtorEq] at h
+  | some c =>
+    cases hty : refTy.bind σ.referent with
+    | none => simp only [Option.bind_eq_bind, Option.bind_some, Option.bind_none, hty, reduceCtorEq] at h
+    | some ty =>
+      cases before with
+      | none => simp only [Option.bind_eq_bind, Option.bind_some, Option.bind_none, hty, reduceCtorEq] at h
+      | some w =>
+        cases hs : src.selected base parent c w with
+        | none => simp only [Option.bind_eq_bind, Option.bind_some, Option.bind_none, hty, hs, reduceCtorEq] at h
+        | some target =>
+          cases hp : row.places σ (fun x => (args.lookup x).join) ty c (some target) with
+          | none => simp only [Option.bind_eq_bind, Option.bind_some, Option.bind_none, hty, hs, hp, reduceCtorEq] at h
+          | some ps => exact ⟨c, ty, w, target, ps, rfl, rfl, rfl, hs, hp⟩
+
 /-- The content of the version one entry makes, in a later state. -/
 theorem region_content {st S : State σ} {u : SValuation} (hw : WF st) (C : Same st S u u) {t : RefTarget}
     {ref name old before : String} {row : RowRegion} {ty : σ.Ty} {s : Store} {ps : List Place}
     (href : st.has (st.canon ref) = true) (hrow : ∀ p ∈ row.positions, st.has p = true)
     (hb : st.rootVer t.root = some before) (h : rowPlaces σ st u s ref t row = some ps) :
-    nodeContent σ u (evalAll σ u S) S.tyOf ⟨name, .ver (.region old before (st.rangeSource t.root ref) row), ty⟩ =
+    nodeContent σ u (evalAll σ u S) S.tyOf
+      ⟨name, .ver (.region old before (st.writeSource (st.locationsOf t) t.root ref) row), ty⟩ =
       (ownedOf (u.own name)).elim (u.own name) fun post => ((contentValue (evalAll σ u S) old).bind fun o =>
-        ps.foldlM (fun (acc : Owned) z => (pathOf st u t.root ref z).bind (post.takePart · acc)) o).map Held.owned := by
+        ps.foldlM (fun (acc : Owned) z => (pathOf st u t.root ref z).map (takeShared post acc)) o).map Held.owned := by
   obtain ⟨c, ty', w, _, target, hc, hty, hv, _, hsel, hpl, _⟩ := rowPlaces_spec h
   have hsrc := rangeSource_has hw t.root href
   have hrefh := hsrc _ List.mem_cons_self
@@ -108,7 +152,16 @@ theorem region_content {st S : State σ} {u : SValuation} (hw : WF st) (C : Same
   have hargs : (row.positions.map fun x => (x, contentIndex (evalAll σ u S) x)) =
       row.positions.map fun x => (x, contentIndex (evalAll σ u st) x) :=
     List.map_congr_left fun x hx => by rw [C.index (hrow x hx)]
-  show (st.rangeSource t.root ref).applyRegion σ row (row.positions.map fun x => (x, contentIndex (evalAll σ u S) x))
+  have hin := heldWithin_at (rowPlaces_within h) hb
+  rw [show (st.rangeSource t.root ref).projection.bind (contentIn (evalAll σ u st)) =
+      (st.rangeSource t.root ref).projection.bind (contentIn (evalAll σ u S)) from hpar.symm,
+    ← C.content _ hrefh, ← C.types _ hrefh, ← C.types _ hbh, ← C.value hbh] at hin
+  show (if (st.writeSource (st.locationsOf t) t.root ref).within σ (u.place t.root)
+      ((st.rangeSource t.root ref).projection.bind (contentIn (evalAll σ u S)))
+      (contentIn (evalAll σ u S) (st.rangeSource t.root ref).ref) (S.tyOf (st.rangeSource t.root ref).ref)
+      (S.tyOf before) (contentValue (evalAll σ u S) before) = true then _ else none) = _
+  rw [ite_eq_left hin]
+  show (st.writeSource (st.locationsOf t) t.root ref).applyRegion σ row (row.positions.map fun x => (x, contentIndex (evalAll σ u S) x))
     (u.place t.root) ((st.rangeSource t.root ref).projection.bind (contentIn (evalAll σ u S)))
     (contentIn (evalAll σ u S) (st.rangeSource t.root ref).ref) (S.tyOf (st.rangeSource t.root ref).ref)
     (contentValue (evalAll σ u S) before) (contentValue (evalAll σ u S) old) (u.own name) = _
@@ -119,33 +172,34 @@ theorem region_content {st S : State σ} {u : SValuation} (hw : WF st) (C : Same
 /-! ## One root after some of the writes -/
 
 /-- What a root's version holds once the parts at the paths of `Q` are
-written, `input` being what the store holds of the root after the call. -/
-def Became (Q : Path → Prop) (input new old : Option Held) : Prop :=
+written, `input` being what the store holds of the root after the call. `F`
+are the paths the whole call writes. -/
+def Became (F Q : Path → Prop) (input new old : Option Held) : Prop :=
   ((∀ x, ¬ Q x) ∧ new = old) ∨ (ownedOf input = none ∧ new = input) ∨
     ∃ w p m, old = some (.owned w) ∧ ownedOf input = some p ∧ new = some (.owned m) ∧ Mixed Q w p m ∧
-      ∀ q, Q q → Takes w p q
+      ∀ q, Q q → Due F w p q
 
-theorem Became.congr {Q Q' : Path → Prop} {input new old : Option Held} (h : Became Q input new old)
-    (he : ∀ x, Q x ↔ Q' x) : Became Q' input new old := by
+theorem Became.congr {F Q Q' : Path → Prop} {input new old : Option Held} (h : Became F Q input new old)
+    (he : ∀ x, Q x ↔ Q' x) : Became F Q' input new old := by
   rcases h with ⟨h1, h2⟩ | h | ⟨w, p, m, h1, h2, h3, h4, h5⟩
   · exact Or.inl ⟨fun x hx => h1 x ((he x).2 hx), h2⟩
   · exact Or.inr (Or.inl h)
   · exact Or.inr (Or.inr ⟨w, p, m, h1, h2, h3, h4.congr he, fun q hq => h5 q ((he q).2 hq)⟩)
 
 /-- One entry more of the row, on what the root's version became before it. -/
-theorem Became.next {Q Q' : Path → Prop} {input old before new : Option Held} (h : Became Q input old before)
+theorem Became.next {F Q Q' : Path → Prop} {input old before new : Option Held} (h : Became F Q input old before)
     {w : Owned} (hw : before = some (.owned w)) (f : Place → Option Path) {ps : List Place}
-    (hf : ∀ p, ownedOf input = some p → ∀ z ∈ ps, ∃ q, f z = some q ∧ Takes w p q)
+    (hf : ∀ p, ownedOf input = some p → ∀ z ∈ ps, ∃ q, f z = some q ∧ Due F w p q)
     (hn : new = (ownedOf input).elim input fun post => ((ownedOf old).bind fun o =>
-      ps.foldlM (fun (acc : Owned) z => (f z).bind (post.takePart · acc)) o).map Held.owned)
-    (he : ∀ x, Q' x ↔ Q x ∨ ∃ z ∈ ps, f z = some x) : Became Q' input new before := by
+      ps.foldlM (fun (acc : Owned) z => (f z).map (takeShared post acc)) o).map Held.owned)
+    (he : ∀ x, Q' x ↔ Q x ∨ ∃ z ∈ ps, f z = some x) : Became F Q' input new before := by
   cases hi : ownedOf input with
   | none =>
     rw [hi] at hn
     exact Or.inr (Or.inl ⟨hi, hn⟩)
   | some p =>
     rw [hi] at hn
-    have hm : ∃ m, old = some (.owned m) ∧ Mixed Q w p m ∧ ∀ q, Q q → Takes w p q := by
+    have hm : ∃ m, old = some (.owned m) ∧ Mixed Q w p m ∧ ∀ q, Q q → Due F w p q := by
       rcases h with ⟨h1, h2⟩ | ⟨h1, _⟩ | ⟨w', p', m, h1, h2, h3, h4, h5⟩
       · exact ⟨w, h2.trans hw, (Mixed.start w p).congr fun x => ⟨False.elim, h1 x⟩, fun q hq => absurd hq (h1 q)⟩
       · rw [hi] at h1
@@ -156,7 +210,7 @@ theorem Became.next {Q Q' : Path → Prop} {input old before new : Option Held} 
         cases h2
         exact ⟨m, h3, h4, h5⟩
     obtain ⟨m, hold, M, T⟩ := hm
-    obtain ⟨m', h1, M'⟩ := takeParts_mixed f ps M (hf p hi)
+    obtain ⟨m', h1, M'⟩ := takeParts_mixed f ps M fun z hz => (hf p hi z hz).imp fun _ h => h.1
     refine Or.inr (Or.inr ⟨w, p, m', hw, hi, ?_, M'.congr fun x => (he x).symm, fun q hq => ?_⟩)
     · rw [hn, hold]
       exact congrArg (Option.map Held.owned) h1
@@ -170,13 +224,13 @@ theorem Became.next {Q Q' : Path → Prop} {input old before new : Option Held} 
 /-! ## The state after some of the writes -/
 
 /-- One entry of the row, the `k`-th. -/
-def writeStep (info : CallInfo σ) (roots : List (String × String)) (s : State σ) (x : (String × RowRegion) × Nat) :
+def writeStep (info : CallInfo σ) (b : State σ) (s : State σ) (x : (String × RowRegion) × Nat) :
     State σ :=
   s.writeThrough x.1.1 (s.targetsOf s.nodes.length x.1.1) (x.1.2.path ++ x.1.2.suffix) .effect (info.writeName x.2)
-    (some (x.1.2, roots))
+    { locs := b.locationsOf, entry := some (x.1.2, b.roots) }
 
 theorem callWritten_eq (st : State σ) (info : CallInfo σ) :
-    callWritten σ st info = (callWrites σ info st.canon).zipIdx.foldl (writeStep info st.roots) st := by
+    callWritten σ st info = (callWrites σ info st.canon).zipIdx.foldl (writeStep info st) st := by
   unfold callWritten
   dsimp only
   congr 1
@@ -191,37 +245,38 @@ def PathsOf (st : State σ) (u : SValuation) (s : Store) (e : String × RowRegio
     ∃ z ∈ ps, pathOf st u r e.1 z = some x
 
 /-- What each root's version became in `S`, a state some of the writes left. -/
-structure Reached (st : State σ) (u : SValuation) (input : String → Option Held) (Q : String → Path → Prop)
+structure Reached (st : State σ) (u : SValuation) (input : String → Option Held) (F Q : String → Path → Prop)
     (S : State σ) : Prop where
   inv : ThroughInv st S
   mem : ∀ rv ∈ S.roots, ∃ o, (rv.1, o) ∈ st.roots ∧ S.tyOf rv.2 = S.tyOf o ∧
-    Became (Q rv.1) (input rv.1) (contentIn (evalAll σ u S) rv.2) (contentIn (evalAll σ u S) o)
+    Became (F rv.1) (Q rv.1) (input rv.1) (contentIn (evalAll σ u S) rv.2) (contentIn (evalAll σ u S) o)
   ver : ∀ r n, S.rootVer r = some n → ∃ o, st.rootVer r = some o ∧ S.tyOf n = S.tyOf o ∧
-    Became (Q r) (input r) (contentIn (evalAll σ u S) n) (contentIn (evalAll σ u S) o)
+    Became (F r) (Q r) (input r) (contentIn (evalAll σ u S) n) (contentIn (evalAll σ u S) o)
   rooted : ∀ r, (st.rootVer r).isSome = true → (S.rootVer r).isSome = true
 
-theorem Reached.start {st : State σ} (w : WF st) (u : SValuation) (input : String → Option Held) :
-    Reached st u input (fun _ _ => False) st :=
+theorem Reached.start {st : State σ} (w : WF st) (u : SValuation) (input : String → Option Held)
+    (F : String → Path → Prop) : Reached st u input F (fun _ _ => False) st :=
   ⟨ThroughInv.start w, fun rv h => ⟨rv.2, h, rfl, Or.inl ⟨fun _ h => h, rfl⟩⟩,
     fun _ n h => ⟨n, h, rfl, Or.inl ⟨fun _ h => h, rfl⟩⟩, fun _ h => h⟩
 
-theorem Reached.congr {st S : State σ} {u : SValuation} {input : String → Option Held} {Q Q' : String → Path → Prop}
-    (R : Reached st u input Q S) (he : ∀ r x, Q r x ↔ Q' r x) : Reached st u input Q' S :=
+theorem Reached.congr {st S : State σ} {u : SValuation} {input : String → Option Held}
+    {F Q Q' : String → Path → Prop} (R : Reached st u input F Q S) (he : ∀ r x, Q r x ↔ Q' r x) :
+    Reached st u input F Q' S :=
   ⟨R.inv, fun rv h => by
     obtain ⟨o, h1, h2, h3⟩ := R.mem rv h
     exact ⟨o, h1, h2, h3.congr (he rv.1)⟩, fun r n h => by
     obtain ⟨o, h1, h2, h3⟩ := R.ver r n h
     exact ⟨o, h1, h2, h3.congr (he r)⟩, R.rooted⟩
 
-theorem writeStep_kept (info : CallInfo σ) (roots : List (String × String)) (s : State σ)
-    (x : (String × RowRegion) × Nat) : NodesKept s (writeStep info roots s x) := by
+theorem writeStep_kept (info : CallInfo σ) (b : State σ) (s : State σ)
+    (x : (String × RowRegion) × Nat) : NodesKept s (writeStep info b s x) := by
   unfold writeStep
   rw [writeThrough_eq]
   exact foldl_inv (NodesKept s) _ (fun b a _ h y n hy => throughStep_kept _ _ _ _ _ b a y n (h y n hy)) s fun _ _ h => h
 
-theorem writes_kept (info : CallInfo σ) (roots : List (String × String)) (l : List ((String × RowRegion) × Nat))
-    (s : State σ) : NodesKept s (l.foldl (writeStep info roots) s) :=
-  foldl_inv (NodesKept s) l (fun b a _ h y n hy => writeStep_kept info roots b a y n (h y n hy)) s fun _ _ h => h
+theorem writes_kept (info : CallInfo σ) (st0 : State σ) (l : List ((String × RowRegion) × Nat))
+    (s : State σ) : NodesKept s (l.foldl (writeStep info st0) s) :=
+  foldl_inv (NodesKept s) l (fun b a _ h y n hy => writeStep_kept info st0 b a y n (h y n hy)) s fun _ _ h => h
 
 /-- What an entry of a formed call's row reads. -/
 theorem entry_reads {st : State σ} (w : WF st) {info : CallInfo σ} (hf : CallFormed info st) {e : String × RowRegion}
@@ -245,7 +300,7 @@ theorem place_reads {st : State σ} {e : String × RowRegion} (h : ∀ p ∈ e.2
 
 theorem step_inv (laws : StateLaws σ) {st S : State σ} (w : WF st) {info : CallInfo σ} (hf : CallFormed info st)
     (I : ThroughInv st S) {e : String × RowRegion} (he : e ∈ callWrites σ info st.canon) (k : Nat) :
-    ThroughInv st (writeStep info st.roots S (e, k)) := by
+    ThroughInv st (writeStep info st S (e, k)) := by
   obtain ⟨href, hpos⟩ := entry_reads w hf he
   have hname := writeName_prefixed info k
   unfold writeStep
@@ -275,7 +330,7 @@ theorem entry_formed (laws : StateLaws σ) {st S : State σ} (w : WF st) {info :
     {k : Nat} (W : Wrote info.site k 0 st S) (I : ThroughInv st S) {e : String × RowRegion}
     (he : e ∈ callWrites σ info st.canon) :
     ThroughFormed S e.1 (st.targetsOf st.nodes.length e.1) (e.2.path ++ e.2.suffix) .effect (info.writeName k)
-      (some (e.2, st.roots)) := by
+      { locs := st.locationsOf, entry := some (e.2, st.roots) } := by
   obtain ⟨href, hpos⟩ := entry_reads w hf he
   have hk := I.rooted.adds.kept
   have hname := writeName_prefixed info k
@@ -304,17 +359,17 @@ theorem entry_targets {st S : State σ} (w : WF st) {info : CallInfo σ} {k : Na
 /-- **One entry of the row** carries what the versions became to the state
 after it. -/
 theorem step_reached (laws : StateLaws σ) {st S : State σ} (w : WF st) {info : CallInfo σ} (hf : CallFormed info st)
-    {u : SValuation} {s : Store} {input : String → Option Held} {Q : String → Path → Prop} {k : Nat}
-    (W : Wrote info.site k 0 st S) (R : Reached st u input Q S) {e : String × RowRegion}
+    {u : SValuation} {s : Store} {input : String → Option Held} {F Q : String → Path → Prop} {k : Nat}
+    (W : Wrote info.site k 0 st S) (R : Reached st u input F Q S) {e : String × RowRegion}
     (he : e ∈ callWrites σ info st.canon) {t : RefTarget} {ps : List Place} (hone : chosenTargets st u e = [t])
     (hpl : rowPlaces σ st u s e.1 t e.2 = some ps)
     (htakes : ∀ v, (st.rootVer t.root).bind (contentValue (evalAll σ u st)) = some v →
-      ∀ p, ownedOf (input t.root) = some p → ∀ z ∈ ps, ∃ q, pathOf st u t.root e.1 z = some q ∧ Takes v p q)
-    (hin : ∀ n ∈ (writeStep info st.roots S (e, k)).nodes, st.has n.name = false →
+      ∀ p, ownedOf (input t.root) = some p → ∀ z ∈ ps, ∃ q, pathOf st u t.root e.1 z = some q ∧ Due (F t.root) v p q)
+    (hin : ∀ n ∈ (writeStep info st S (e, k)).nodes, st.has n.name = false →
       ∀ old before src row, n.kind = .ver (.region old before src row) → u.own n.name = input src.root) :
-    Reached st u input (fun r x => Q r x ∨ PathsOf st u s e r x) (writeStep info st.roots S (e, k)) := by
+    Reached st u input F (fun r x => Q r x ∨ PathsOf st u s e r x) (writeStep info st S (e, k)) := by
   obtain ⟨href, hpos⟩ := entry_reads w hf he
-  have F := entry_formed laws w hf W R.inv he
+  have formed := entry_formed laws w hf W R.inv he
   have C0 := Same.of_kept w.wellFormed R.inv.wf.wellFormed R.inv.rooted.adds.nodes u
   obtain ⟨pre, post, hts, hpre, hsel, hpost⟩ := List.filter_eq_cons_iff.1 hone
   have hpost' := List.filter_eq_nil_iff.1 hpost
@@ -336,14 +391,14 @@ theorem step_reached (laws : StateLaws σ) {st S : State σ} (w : WF st) {info :
   obtain ⟨before, hb, hbv⟩ := Option.bind_eq_some_iff.1 hv
   obtain ⟨old, hr⟩ := Option.isSome_iff_exists.1 (R.rooted t.root (by rw [hb]; rfl))
   obtain ⟨ty, hty⟩ := version_typed R.inv.wf hr
-  obtain ⟨S', hS'⟩ : ∃ S', S' = writeStep info st.roots S (e, k) := ⟨_, rfl⟩
+  obtain ⟨S', hS'⟩ : ∃ S', S' = writeStep info st S (e, k) := ⟨_, rfl⟩
   rw [← hS'] at hin ⊢
   have hSe : S' = S.writeThrough e.1 (st.targetsOf st.nodes.length e.1) (e.2.path ++ e.2.suffix) .effect
-      (info.writeName k) (some (e.2, st.roots)) := by
+      (info.writeName k) { locs := st.locationsOf, entry := some (e.2, st.roots) } := by
     rw [hS']
     unfold writeStep
     rw [entry_targets w W R.inv href]
-  obtain ⟨A, C, _, hmine, hothers, ⟨o', hnode⟩, hver⟩ := writeThrough_contents R.inv.wf F hts hselt hno hr hty hSe
+  obtain ⟨A, C, _, hmine, hothers, ⟨o', hnode⟩, hver⟩ := writeThrough_contents R.inv.wf formed hts hselt hno hr hty hSe
   have I' : ThroughInv st S' := ⟨R.inv.rooted.trans A.inv.rooted, A.inv.wf, fun y hy =>
     (A.inv.new y hy).elim (fun h => (R.inv.new y h).imp id fun h => A.inv.rooted.adds.kept.isVer h) Or.inr⟩
   have C' := Same.of_kept w.wellFormed A.inv.wf.wellFormed I'.rooted.adds.nodes u
@@ -356,10 +411,10 @@ theorem step_reached (laws : StateLaws σ) {st S : State σ} (w : WF st) {info :
       cases hh : st.has (State.writtenVersion (info.writeName k) pre.length) with
       | false => rfl
       | true =>
-        have h1 := (F.names pre.length hlt).1.new
+        have h1 := (formed.names pre.length hlt).1.new
         rw [R.inv.rooted.adds.kept.has hh] at h1
         cases h1
-    have h2 := hin _ hm hn o' _ (S.rangeSource t.root e.1) e.2 rfl
+    have h2 := hin _ hm hn o' _ (S.writeSource (st.locationsOf t) t.root e.1) e.2 rfl
     exact h2
   -- The version the entry gives its root.
   obtain ⟨o, ho, hto, hB⟩ := R.ver t.root old hr
@@ -369,19 +424,21 @@ theorem step_reached (laws : StateLaws σ) {st S : State σ} (w : WF st) {info :
   have holdh : S.has old = true := has_of_tyOf hty
   have hbS : S.has before = true := R.inv.rooted.adds.kept.has hbh
   have hbty : S'.tyOf before = some ty := (C.types before hbS).trans (hto.symm.trans hty)
-  have hregion : throughVersion e.1 (e.2.path ++ e.2.suffix) .effect (some (e.2, st.roots)) S t old =
-      .region old before (st.rangeSource t.root e.1) e.2 := by
-    show Ver.region old ((st.rootVer t.root).getD old) (S.rangeSource t.root e.1) e.2 = _
-    rw [R.inv.rooted.rangeSource, hb]
+  have hregion : throughVersion e.1 (e.2.path ++ e.2.suffix) .effect
+      { locs := st.locationsOf, entry := some (e.2, st.roots) } S t old =
+      .region old before (st.writeSource (st.locationsOf t) t.root e.1) e.2 := by
+    show Ver.region old ((st.rootVer t.root).getD old) (S.writeSource (st.locationsOf t) t.root e.1) e.2 = _
+    rw [R.inv.rooted.writeSource, hb]
     rfl
   have hroot : ∀ r x, PathsOf st u s e r x → r = t.root := by
     rintro r x ⟨t', _, h1, _, h2, _⟩
     rw [hone] at h1
     cases h1
     exact h2.symm
-  have hnew : Became (fun x => Q t.root x ∨ PathsOf st u s e t.root x) (input t.root)
+  have hnew : Became (F t.root) (fun x => Q t.root x ∨ PathsOf st u s e t.root x) (input t.root)
       (nodeContent σ u (evalAll σ u S') S'.tyOf ⟨State.writtenVersion (info.writeName k) pre.length,
-        .ver (throughVersion e.1 (e.2.path ++ e.2.suffix) .effect (some (e.2, st.roots)) S t old), ty⟩)
+        .ver (throughVersion e.1 (e.2.path ++ e.2.suffix) .effect
+          { locs := st.locationsOf, entry := some (e.2, st.roots) } S t old), ty⟩)
       (contentIn (evalAll σ u S') before) := by
     refine Became.next (Q := Q t.root) (old := contentIn (evalAll σ u S') old) (w := v) ?_ ?_
       (pathOf st u t.root e.1) (htakes v hv) ?_ ?_
@@ -405,9 +462,9 @@ theorem step_reached (laws : StateLaws σ) {st S : State σ} (w : WF st) {info :
   have hkeep : ∀ (r n o1 : String), r ≠ t.root → S.has o1 = true →
       contentIn (evalAll σ u S') n = contentIn (evalAll σ u S') o1 → S'.tyOf n = S'.tyOf o1 →
       ∀ o2, st.has o2 = true → S.tyOf o1 = S.tyOf o2 →
-      Became (Q r) (input r) (contentIn (evalAll σ u S) o1) (contentIn (evalAll σ u S) o2) →
-      S'.tyOf n = S'.tyOf o2 ∧ Became (fun x => Q r x ∨ PathsOf st u s e r x) (input r) (contentIn (evalAll σ u S') n)
-        (contentIn (evalAll σ u S') o2) := by
+      Became (F r) (Q r) (input r) (contentIn (evalAll σ u S) o1) (contentIn (evalAll σ u S) o2) →
+      S'.tyOf n = S'.tyOf o2 ∧ Became (F r) (fun x => Q r x ∨ PathsOf st u s e r x) (input r)
+        (contentIn (evalAll σ u S') n) (contentIn (evalAll σ u S') o2) := by
     intro r n o1 hne h1 h2 h3 o2 h4 h5 h6
     have h4' := R.inv.rooted.adds.kept.has h4
     refine ⟨by rw [h3, C.types o1 h1, h5, C.types o2 h4'], ?_⟩
@@ -439,25 +496,26 @@ theorem step_reached (laws : StateLaws σ) {st S : State σ} (w : WF st) {info :
 
 /-- **The entries of the row, one after another.** -/
 theorem fold_reached (laws : StateLaws σ) {st : State σ} (w : WF st) {info : CallInfo σ} (hf : CallFormed info st)
-    {u : SValuation} {s : Store} {input : String → Option Held} : ∀ (l : List (String × RowRegion)) (k : Nat)
-    (S : State σ) (Q : String → Path → Prop), Wrote info.site k 0 st S → Reached st u input Q S →
+    {u : SValuation} {s : Store} {input : String → Option Held} {F : String → Path → Prop} : ∀ (l : List (String × RowRegion)) (k : Nat)
+    (S : State σ) (Q : String → Path → Prop), Wrote info.site k 0 st S → Reached st u input F Q S →
     (∀ e ∈ l, e ∈ callWrites σ info st.canon ∧ ∃ t ps, chosenTargets st u e = [t] ∧
       rowPlaces σ st u s e.1 t e.2 = some ps ∧
       ∀ v, (st.rootVer t.root).bind (contentValue (evalAll σ u st)) = some v →
-        ∀ p, ownedOf (input t.root) = some p → ∀ z ∈ ps, ∃ q, pathOf st u t.root e.1 z = some q ∧ Takes v p q) →
-    (∀ n ∈ ((l.zipIdx k).foldl (writeStep info st.roots) S).nodes, st.has n.name = false →
+        ∀ p, ownedOf (input t.root) = some p → ∀ z ∈ ps, ∃ q, pathOf st u t.root e.1 z = some q ∧
+          Due (F t.root) v p q) →
+    (∀ n ∈ ((l.zipIdx k).foldl (writeStep info st) S).nodes, st.has n.name = false →
       ∀ old before src row, n.kind = .ver (.region old before src row) → u.own n.name = input src.root) →
-    Reached st u input (fun r x => Q r x ∨ ∃ e ∈ l, PathsOf st u s e r x)
-      ((l.zipIdx k).foldl (writeStep info st.roots) S)
+    Reached st u input F (fun r x => Q r x ∨ ∃ e ∈ l, PathsOf st u s e r x)
+      ((l.zipIdx k).foldl (writeStep info st) S)
   | [], k, S, Q, _, R, _, _ => R.congr fun r x => ⟨Or.inl, fun h => h.elim id fun ⟨_, h, _⟩ => nomatch h⟩
   | e :: l, k, S, Q, W, R, h, hin => by
     rw [List.zipIdx_cons, List.foldl_cons] at hin ⊢
     obtain ⟨he, t, ps, h1, h2, h3⟩ := h e List.mem_cons_self
-    have hkept := writes_kept info st.roots (l.zipIdx (k + 1)) (writeStep info st.roots S (e, k))
-    have W' : Wrote info.site (k + 1) 0 st (writeStep info st.roots S (e, k)) :=
+    have hkept := writes_kept info st (l.zipIdx (k + 1)) (writeStep info st S (e, k))
+    have W' : Wrote info.site (k + 1) 0 st (writeStep info st S (e, k)) :=
       writeThrough_wrote W hf.formed.nodes _ _ _ _ rfl _
-    have hsub : ∀ n ∈ (writeStep info st.roots S (e, k)).nodes, n ∈
-        ((l.zipIdx (k + 1)).foldl (writeStep info st.roots) (writeStep info st.roots S (e, k))).nodes := fun n hn =>
+    have hsub : ∀ n ∈ (writeStep info st S (e, k)).nodes, n ∈
+        ((l.zipIdx (k + 1)).foldl (writeStep info st) (writeStep info st S (e, k))).nodes := fun n hn =>
       (node?_mem (hkept _ _ (node?_of_mem (step_inv laws w hf R.inv he k).wf.nodup hn))).1
     have R' := step_reached laws w hf W R he h1 h2 h3 fun n hn => hin n (hsub n hn)
     refine (fold_reached laws w hf l (k + 1) _ _ W' R' (fun e' he' => h e' (List.mem_cons_of_mem _ he')) hin).congr

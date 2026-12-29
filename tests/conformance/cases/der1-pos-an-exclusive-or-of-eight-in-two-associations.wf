@@ -1,0 +1,36 @@
+fn need_below(value: u64, bound: u64) -> result: unit pure contract {
+  requires value < bound;
+} {
+  return unit;
+}
+
+fn probe(a: Bool, b: Bool, c: Bool, d: Bool, e: Bool, f: Bool, g: Bool, h: Bool) -> result: unit pure {
+  doc "The two exclusive ors have the same eight sides, so where one is True the other is, and at is 0.";
+  let forward1 = bxor(a, b);
+  let forward2 = bxor(forward1, c);
+  let forward3 = bxor(forward2, d);
+  let forward4 = bxor(forward3, e);
+  let forward5 = bxor(forward4, f);
+  let forward6 = bxor(forward5, g);
+  let forward = bxor(forward6, h);
+  let backward1 = bxor(g, h);
+  let backward2 = bxor(f, backward1);
+  let backward3 = bxor(e, backward2);
+  let backward4 = bxor(d, backward3);
+  let backward5 = bxor(c, backward4);
+  let backward6 = bxor(b, backward5);
+  let backward = bxor(a, backward6);
+  let at = if forward {
+    give 0_u64;
+  } else {
+    give 4_u64;
+  }
+  if backward {
+    need_below(value: at, bound: 4_u64);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

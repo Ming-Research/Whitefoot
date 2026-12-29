@@ -1,0 +1,41 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+nocopy enum Flag {
+  A();
+  B();
+}
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "OWN-1 copy vs affine: i32 n is reused three times (copy on use); the enum is consumed by exactly one match (affine).";
+  let n = 14_i32;
+  let tested_1 = n +defined n;
+  let outcome_1 = seen_at_run(value: tested_1);
+  if outcome_1 {
+  } else {
+    return exit_status(code: 1_u8);
+  }
+  let s = n + n;
+  let tested_2 = s +defined n;
+  let outcome_2 = seen_at_run(value: tested_2);
+  if outcome_2 {
+  } else {
+    return exit_status(code: 2_u8);
+  }
+  let t = s + n;
+  let f = Flag::A();
+  match move f {
+    A() => {
+    }
+    B() => {
+      return exit_status(code: 4_u8);
+    }
+  }
+  let status_code = cvt::<i32, u8>(t);
+  return exit_status(code: status_code);
+}

@@ -668,6 +668,20 @@ static void directory_probe(wf_inputs *inputs) {
 }
 
 #if defined(_WIN32)
+/* A refused open is made this many times and its process may then hold less
+ * than that many handles more: an open that kept one handle a refusal would
+ * hold at least that many, and the handles Windows opens and closes on its
+ * own threads are a few. */
+#define REFUSALS 64u
+
+static void refusals_kept_no_handle(DWORD before) {
+    DWORD after = 0;
+    assert(GetProcessHandleCount(GetCurrentProcess(), &after));
+    fprintf(stderr, "handles before %lu, after %u refused opens %lu\n", (unsigned long)before, REFUSALS,
+            (unsigned long)after);
+    assert(after < before + REFUSALS);
+}
+
 /* Whether `relative_path` accepts the UTF-16 text, and when it does, the
  * outcome of `open_read` of it below the initial directory: 0 for a path
  * `relative_path` refuses, 1 for an open that is refused, and the first byte
@@ -681,15 +695,18 @@ static unsigned windows_path_outcome(wf_inputs *inputs, const wchar_t *text) {
     unsigned char byte = 0;
     wf_view destination = { &byte, 1 };
     const uint64_t credits = WF_PROBE_INPUT_BUDGET;
-    DWORD handles_before = 0, handles_after = 0;
+    DWORD handles_before = 0;
     wf__body_relative_path(&path, &value);
     if (path.tag != 0) return 0;
     assert(GetProcessHandleCount(GetCurrentProcess(), &handles_before));
     wf__body_open_read(&opened, &inputs->handles, &inputs->cwd_read, &path.ok.value);
     if (opened.tag != 0) {
         assert(WF_PROBE_INPUT_BUDGET == credits);
-        assert(GetProcessHandleCount(GetCurrentProcess(), &handles_after));
-        assert(handles_after == handles_before);
+        for (unsigned i = 1; i < REFUSALS; i++) {
+            wf__body_open_read(&opened, &inputs->handles, &inputs->cwd_read, &path.ok.value);
+            assert(opened.tag != 0);
+        }
+        refusals_kept_no_handle(handles_before);
         return 1;
     }
     wf__body_read_at(&read, &inputs->handles, &opened.ok.value, &destination, 0, 0, 1);
@@ -803,22 +820,27 @@ static void windows_namespace_probe(wf_inputs *inputs) {
 
     /* Component open must dispose its terminal reparse handle on refusal;
      * RelativePath open refuses that same link and disposes it as well [PRE-2]. */
-    DWORD handles_before = 0, handles_after = 0;
+    DWORD handles_before = 0;
     assert(GetProcessHandleCount(GetCurrentProcess(), &handles_before));
     name.data = (void *)link_bytes; name.length = sizeof(link_bytes) - 1;
     wf__body_open_file(&opened, &inputs->handles, &inputs->cwd_read, &name, 0, name.length);
     assert(opened.tag == 1 && opened.err.error.tag == 10);
     assert(opened.err.error.code == 0 && opened.err.error.origin == 0);
     assert(WF_PROBE_INPUT_BUDGET == credits);
-    assert(GetProcessHandleCount(GetCurrentProcess(), &handles_after));
-    assert(handles_after == handles_before);
+    for (unsigned i = 1; i < REFUSALS; i++) {
+        wf__body_open_file(&opened, &inputs->handles, &inputs->cwd_read, &name, 0, name.length);
+        assert(opened.tag == 1);
+    }
+    refusals_kept_no_handle(handles_before);
     wf_value text = {{ (uint64_t)(uintptr_t)link_name, 4, 0, 0 }};
     wf_value_result path;
     wf__body_relative_path(&path, &text); assert(path.tag == 0);
-    wf__body_open_read(&opened, &inputs->handles, &inputs->cwd_read, &path.ok.value);
-    assert(opened.tag == 1 && WF_PROBE_INPUT_BUDGET == credits);
-    assert(GetProcessHandleCount(GetCurrentProcess(), &handles_after));
-    assert(handles_after == handles_before);
+    assert(GetProcessHandleCount(GetCurrentProcess(), &handles_before));
+    for (unsigned i = 0; i < REFUSALS; i++) {
+        wf__body_open_read(&opened, &inputs->handles, &inputs->cwd_read, &path.ok.value);
+        assert(opened.tag == 1 && WF_PROBE_INPUT_BUDGET == credits);
+    }
+    refusals_kept_no_handle(handles_before);
     assert(SetCurrentDirectoryW(L".."));
     windows_path_probe(inputs);
     assert(DeleteFileW(link_name) && DeleteFileW(file_name));
@@ -1402,7 +1424,7 @@ static void create_new_probe(wf_inputs *inputs, wf_probe_create_new_file create_
     if (!linked && GetLastError() == ERROR_INVALID_PARAMETER)
         linked = CreateSymbolicLinkW(wide_dangling, L"created-missing", 0);
     assert(linked);
-    DWORD handles_before = 0, handles_after = 0;
+    DWORD handles_before = 0;
     assert(GetProcessHandleCount(GetCurrentProcess(), &handles_before));
 #else
     assert(symlink("created-data", link_text) == 0);
@@ -1413,8 +1435,13 @@ static void create_new_probe(wf_inputs *inputs, wf_probe_create_new_file create_
     create_new_file(&opened, &factory, &inputs->cwd_write, &dangling_name, 0, dangling_name.length);
     assert(opened.tag == 1 && opened.err.error.tag == WF_IO_ALREADY_EXISTS && factory.words[0] == 1);
 #if defined(_WIN32)
-    assert(GetProcessHandleCount(GetCurrentProcess(), &handles_after));
-    assert(handles_after == handles_before);
+    for (unsigned i = 1; i < REFUSALS; i++) {
+        create_new_file(&opened, &factory, &inputs->cwd_write, &link_name, 0, link_name.length);
+        assert(opened.tag == 1 && factory.words[0] == 1);
+        create_new_file(&opened, &factory, &inputs->cwd_write, &dangling_name, 0, dangling_name.length);
+        assert(opened.tag == 1 && factory.words[0] == 1);
+    }
+    refusals_kept_no_handle(handles_before);
     assert(GetFileAttributesW(L"created-missing") == INVALID_FILE_ATTRIBUTES
            && GetLastError() == ERROR_FILE_NOT_FOUND);
 #else
@@ -1492,7 +1519,7 @@ static void subdirectory_probe(wf_inputs *inputs, wf_probe_open_directory_write 
     if (!linked && GetLastError() == ERROR_INVALID_PARAMETER)
         linked = CreateSymbolicLinkW(wide_link, L"ordinary-subdir", 1u);
     assert(linked);
-    DWORD handles_before = 0, handles_after = 0;
+    DWORD handles_before = 0;
     assert(GetProcessHandleCount(GetCurrentProcess(), &handles_before));
 #else
     assert(symlink("ordinary-subdir", link) == 0);
@@ -1500,8 +1527,11 @@ static void subdirectory_probe(wf_inputs *inputs, wf_probe_open_directory_write 
     open_directory_write(&opened, &factory, &inputs->cwd_write, &link_name, 0, link_name.length);
     assert(opened.tag == 1 && factory.words[0] == 1);
 #if defined(_WIN32)
-    assert(GetProcessHandleCount(GetCurrentProcess(), &handles_after));
-    assert(handles_after == handles_before);
+    for (unsigned i = 1; i < REFUSALS; i++) {
+        open_directory_write(&opened, &factory, &inputs->cwd_write, &link_name, 0, link_name.length);
+        assert(opened.tag == 1 && factory.words[0] == 1);
+    }
+    refusals_kept_no_handle(handles_before);
     assert(RemoveDirectoryW(wide_link));
 #else
     assert(wf_unlink(link) == 0);

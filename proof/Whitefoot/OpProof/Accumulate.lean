@@ -38,46 +38,6 @@ theorem mem_lo (t : IntTy) : t.mem t.lo = true :=
 theorem mem_zero (t : IntTy) : t.mem 0 = true := by
   cases t <;> first | decide | simp [IntTy.mem, IntTy.lo, IntTy.hi, IntTy.signed, IntTy.bits]
 
-theorem mem_one (t : IntTy) : t.mem 1 = true := by
-  cases t <;> first | decide | simp [IntTy.mem, IntTy.lo, IntTy.hi, IntTy.signed, IntTy.bits]
-
-theorem lo_of_unsigned {t : IntTy} (h : t.signed = false) : t.lo = 0 := by
-  simp [IntTy.lo, h]
-
-/-- The natural 2^n, as an integer, is the integer 2^n. -/
-theorem natCast_two_pow : ∀ n : Nat, ((2 ^ n : Nat) : Int) = (2 : Int) ^ n
-  | 0 => by first | rfl | decide
-  | n + 1 => by
-    have ih := natCast_two_pow n
-    first
-      | exact Int.natCast_pow 2 (n + 1)
-      | (rw [Nat.pow_succ, Int.pow_succ, ← ih]; omega)
-      | (push_cast; try rfl; done)
-
-/-- An integer's range is its type's: `inRange` bounds it above strictly by
-2^(K - 1) or 2^K, where the type's M is that power less one. -/
-theorem inRange_iff (t : IntTy) (z : Int) : inRange t.bits t.signed z = true ↔ t.mem z = true := by
-  rw [IntTy.mem_iff]
-  have e1 := natCast_two_pow (t.bits - 1)
-  have e2 := natCast_two_pow t.bits
-  unfold inRange IntTy.lo IntTy.hi
-  cases t.signed
-  · show decide (0 ≤ z ∧ z < (2 : Int) ^ t.bits) = true ↔ 0 ≤ z ∧ z ≤ ((2 ^ t.bits : Nat) : Int) - 1
-    constructor
-    · intro h
-      have h' := of_decide_eq_true h
-      exact ⟨by omega, by omega⟩
-    · intro h
-      exact decide_eq_true ⟨by omega, by omega⟩
-  · show decide (-((2 : Int) ^ (t.bits - 1)) ≤ z ∧ z < (2 : Int) ^ (t.bits - 1)) = true ↔
-      -((2 ^ (t.bits - 1) : Nat) : Int) ≤ z ∧ z ≤ ((2 ^ (t.bits - 1) : Nat) : Int) - 1
-    constructor
-    · intro h
-      have h' := of_decide_eq_true h
-      exact ⟨by omega, by omega⟩
-    · intro h
-      exact decide_eq_true ⟨by omega, by omega⟩
-
 /-- An integer type's row releases no handle. -/
 theorem int_release_ne (inv : Inventory) (t : IntTy) : (rowOf inv t.ty).release ≠ .handle := by
   first
@@ -111,10 +71,6 @@ theorem hasType_int_iff {inv : Inventory} {t : IntTy} {x : Owned} :
       exact absurd hrel (int_release_ne inv t)
   · rintro ⟨z, rfl, hz⟩
     exact HasType.int t.bits t.signed z ((inRange_iff t z).mpr hz)
-
-theorem int2?_val {t : IntTy} {a b : Int} (ha : t.mem a = true) (hb : t.mem b = true) :
-    int2? [t.val a, t.val b] = some (t, a, b) := by
-  simp [int2?, IntTy.val, IntTy.ofShape?_self, ha, hb]
 
 /-- The integer type a type is, when `NumTy.ofTy?` gives one. -/
 theorem ofTy?_int {t : Ty} {it : IntTy} (h : NumTy.ofTy? t = some (.int it)) : t = it.ty := by
@@ -260,18 +216,6 @@ theorem rows_bxor : Op.rows .bxor = [rowBool2] := rfl
 
 /-! ## `imin` and `imax` -/
 
-theorem min_mem {t : IntTy} (a b : Int) (ha : t.mem a = true) (hb : t.mem b = true) :
-    t.mem (min a b) = true := by
-  obtain ⟨a1, a2⟩ := IntTy.mem_iff.mp ha
-  obtain ⟨b1, b2⟩ := IntTy.mem_iff.mp hb
-  exact IntTy.mem_iff.mpr ⟨by omega, by omega⟩
-
-theorem max_mem {t : IntTy} (a b : Int) (ha : t.mem a = true) (hb : t.mem b = true) :
-    t.mem (max a b) = true := by
-  obtain ⟨a1, a2⟩ := IntTy.mem_iff.mp ha
-  obtain ⟨b1, b2⟩ := IntTy.mem_iff.mp hb
-  exact IntTy.mem_iff.mpr ⟨by omega, by omega⟩
-
 theorem min_hi_left {t : IntTy} (a : Int) (ha : t.mem a = true) : min t.hi a = a := by
   obtain ⟨a1, a2⟩ := IntTy.mem_iff.mp ha
   omega
@@ -285,12 +229,12 @@ theorem min_assoc' (a b c : Int) : min (min a b) c = min a (min b c) := by omega
 theorem max_assoc' (a b c : Int) : max (max a b) c = max a (max b c) := by omega
 
 theorem identityLaws_imin (t : IntTy) (inv : Inventory) : IdentityLaws inv .imin t.ty :=
-  int2Total_identityLaws rows_imin t t.hi rfl (mem_hi t) (fun a b ha hb => min_mem a b ha hb)
+  int2Total_identityLaws rows_imin t t.hi rfl (mem_hi t) (fun _ _ ha hb => min_mem ha hb)
     (fun a ha => min_hi_left a ha) (fun a b _ _ => Int.min_comm a b)
     (fun a b c _ _ _ => min_assoc' a b c) inv
 
 theorem identityLaws_imax (t : IntTy) (inv : Inventory) : IdentityLaws inv .imax t.ty :=
-  int2Total_identityLaws rows_imax t t.lo rfl (mem_lo t) (fun a b ha hb => max_mem a b ha hb)
+  int2Total_identityLaws rows_imax t t.lo rfl (mem_lo t) (fun _ _ ha hb => max_mem ha hb)
     (fun a ha => max_lo_left a ha) (fun a b _ _ => Int.max_comm a b)
     (fun a b c _ _ _ => max_assoc' a b c) inv
 
@@ -324,16 +268,11 @@ theorem identityLaws_addWrap (t : IntTy) (inv : Inventory) : IdentityLaws inv .a
     (fun a b c _ _ _ => addWrap_assoc t a b c) inv
 
 theorem identityLaws_mulWrap (t : IntTy) (inv : Inventory) : IdentityLaws inv .mulWrap t.ty :=
-  int2Total_identityLaws rows_mulWrap t 1 rfl (mem_one t) (fun a b _ _ => wrap_mem t (a * b))
+  int2Total_identityLaws rows_mulWrap t 1 rfl (IntTy.mem_one t) (fun a b _ _ => wrap_mem t (a * b))
     (fun a ha => mulWrap_left a ha) (fun a b _ _ => mulWrap_comm t a b)
     (fun a b c _ _ _ => mulWrap_assoc t a b c) inv
 
 /-! ## Unsigned `+sat` -/
-
-theorem sat_mem (t : IntTy) (a b : Int) : t.mem (clampTo t (a + b)) = true := by
-  have h := lo_le_hi t
-  unfold clampTo
-  exact IntTy.mem_iff.mpr ⟨by omega, by omega⟩
 
 theorem sat_left {t : IntTy} (a : Int) (ha : t.mem a = true) : clampTo t (0 + a) = a := by
   obtain ⟨a1, a2⟩ := IntTy.mem_iff.mp ha
@@ -348,7 +287,7 @@ however it is grouped. -/
 theorem sat_assoc {t : IntTy} (hs : t.signed = false) (a b c : Int) (ha : t.mem a = true)
     (hb : t.mem b = true) (hc : t.mem c = true) :
     clampTo t (clampTo t (a + b) + c) = clampTo t (a + clampTo t (b + c)) := by
-  have h0 := lo_of_unsigned hs
+  have h0 := IntTy.lo_of_unsigned hs
   obtain ⟨a1, a2⟩ := IntTy.mem_iff.mp ha
   obtain ⟨b1, b2⟩ := IntTy.mem_iff.mp hb
   obtain ⟨c1, c2⟩ := IntTy.mem_iff.mp hc
@@ -357,18 +296,11 @@ theorem sat_assoc {t : IntTy} (hs : t.signed = false) (a b c : Int) (ha : t.mem 
 
 theorem identityLaws_addSat (t : IntTy) (hs : t.signed = false) (inv : Inventory) :
     IdentityLaws inv .addSat t.ty :=
-  int2Total_identityLaws rows_addSat t 0 (by simp [hs]) (mem_zero t) (fun a b _ _ => sat_mem t a b)
+  int2Total_identityLaws rows_addSat t 0 (by simp [hs]) (mem_zero t) (fun a b _ _ => clampTo_mem t (a + b))
     (fun a ha => sat_left a ha) (fun a b _ _ => sat_comm t a b)
     (fun a b c ha hb hc => sat_assoc hs a b c ha hb hc) inv
 
 /-! ## Bits -/
-
-theorem pow2_pos : ∀ k : Nat, 0 < 2 ^ k
-  | 0 => by decide
-  | k + 1 => by
-    have := pow2_pos k
-    have hp : 2 ^ (k + 1) = 2 * 2 ^ k := (Nat.pow_succ 2 k).trans (Nat.mul_comm _ _)
-    omega
 
 theorem pow2_succ (k : Nat) : 2 ^ (k + 1) = 2 * 2 ^ k := (Nat.pow_succ 2 k).trans (Nat.mul_comm _ _)
 
@@ -440,7 +372,7 @@ theorem bitwiseK_ones_left (op : Bool → Bool → Bool) (hop : ∀ q, op true q
     subst this
     rfl
   | k + 1, x, h => by
-    have hpos := pow2_pos k
+    have hpos := Nat.two_pow_pos k
     have hp := pow2_succ k
     have hm : (2 ^ (k + 1) - 1) % 2 = 1 := by omega
     have hd : (2 ^ (k + 1) - 1) / 2 = 2 ^ k - 1 := by omega
@@ -450,12 +382,6 @@ theorem bitwiseK_ones_left (op : Bool → Bool → Bool) (hop : ∀ q, op true q
     omega
 
 /-! ## Two's complements -/
-
-theorem twos_lt (t : IntTy) (z : Int) : twos t z < 2 ^ t.bits := by
-  have e := emodNat_cast t z
-  unfold twos
-  generalize emodNat z (2 ^ t.bits) = r at e ⊢
-  cases t <;> simp [IntTy.bits] at e ⊢ <;> omega
 
 theorem twos_ofTwos {t : IntTy} {n : Nat} (h : n < 2 ^ t.bits) : twos t (ofTwos t n) = n := by
   have e := emodNat_cast t (wrap t (n : Int))
@@ -476,7 +402,7 @@ theorem ofTwos_twos {t : IntTy} {x : Int} (h : t.mem x = true) : ofTwos t (twos 
   rw [hc, wrap_of_mem h]
 
 theorem twos_allOnes (t : IntTy) : twos t (allOnes t) = 2 ^ t.bits - 1 :=
-  twos_ofTwos (by have := pow2_pos t.bits; omega)
+  twos_ofTwos (by have := Nat.two_pow_pos t.bits; omega)
 
 theorem twos_zero (t : IntTy) : twos t 0 = 0 := by
   cases t <;> first | rfl | decide | simp [twos, emodNat]
@@ -528,59 +454,12 @@ theorem identityLaws_ixor (t : IntTy) (inv : Inventory) : IdentityLaws inv .ixor
 
 /-! ## `Bool` at a program's inventory -/
 
-/-- A list's first element a predicate meets stays first after another list
-is appended. -/
-theorem find?_append_of_some {α : Type} {p : α → Bool} {a : α} :
-    ∀ (l₁ l₂ : List α), l₁.find? p = some a → (l₁ ++ l₂).find? p = some a
-  | [], _, h => by simp at h
-  | x :: xs, l₂, h => by
-    cases hx : p x with
-    | true =>
-      simp only [List.find?, hx] at h
-      simp only [List.cons_append, List.find?, hx]
-      exact h
-    | false =>
-      simp only [List.find?, hx] at h
-      simp only [List.cons_append, List.find?, hx]
-      exact find?_append_of_some xs l₂ h
-
 /-- A program's inventory declares `Bool` as the prelude does: an enum of two
 variants without payload fields. -/
 theorem find_bool (own : List (String × Decl)) :
     ∃ D, (Inventory.of own).find? (.prelude "Bool") = some D ∧ D.kind = .enum ∧
-      ∃ v0 v1, D.variants = [v0, v1] ∧ v0.fields = [] ∧ v1.fields = [] := by
-  have hd : ((Prelude.decls.find? (·.1 == DeclId.prelude "Bool")).map fun e =>
-      e.2.kind == .enum && e.2.variants.length == 2 && e.2.variants.all (·.fields.isEmpty)) = some true := by
-    decide +kernel
-  cases hX : Prelude.decls.find? (·.1 == DeclId.prelude "Bool") with
-  | none => rw [hX] at hd; simp at hd
-  | some e =>
-    rw [hX] at hd
-    have h1 : (e.2.kind == .enum && e.2.variants.length == 2 &&
-        e.2.variants.all (·.fields.isEmpty)) = true := Option.some.inj hd
-    simp only [Bool.and_eq_true, beq_iff_eq] at h1
-    obtain ⟨⟨hk, hl⟩, ha⟩ := h1
-    have hfind : (Inventory.of own).find? (.prelude "Bool") = some e.2 := by
-      first
-        | exact (congrArg (Option.map (·.2)) (find?_append_of_some _ _ (find?_append_of_some _ _ hX))).trans rfl
-        | (simp only [Inventory.find?, Inventory.of]
-           rw [find?_append_of_some _ _ (find?_append_of_some _ _ hX)]
-           rfl)
-    refine ⟨e.2, hfind, hk, ?_⟩
-    rcases hv : e.2.variants with _ | ⟨v0, _ | ⟨v1, _ | ⟨v2, rest⟩⟩⟩
-    · rw [hv] at hl; simp at hl
-    · rw [hv] at hl; simp at hl
-    · rw [hv] at ha
-      simp at ha
-      exact ⟨v0, v1, rfl, ha.1, ha.2⟩
-    · rw [hv] at hl; simp at hl
-
-theorem namedRow_bool : namedRow (.prelude "Bool") [] = none := by
-  have h : (namedRow (.prelude "Bool") []).isNone = true := by decide +kernel
-  revert h
-  cases namedRow (.prelude "Bool") [] with
-  | none => intro _; rfl
-  | some r => intro h; simp at h
+      ∃ v0 v1, D.variants = [v0, v1] ∧ v0.fields = [] ∧ v1.fields = [] :=
+  ⟨_, Inventory.of_find?_prelude own prelude_bool, rfl, _, _, rfl, rfl, rfl⟩
 
 /-- `Bool` takes the enum row at a program's inventory. -/
 theorem rowOf_bool (own : List (String × Decl)) : rowOf (Inventory.of own) Ty.bool = Rows.enum_ := by
@@ -589,18 +468,6 @@ theorem rowOf_bool (own : List (String × Decl)) : rowOf (Inventory.of own) Ty.b
   first
     | (simp only [rowOf, namedRow_bool, hf, classRow, hk]; done)
     | simp [rowOf, namedRow_bool, hf, classRow, hk]
-
-/-- `false` and `true` are values of `Bool` at a program's inventory. -/
-theorem bool_hasType (own : List (String × Decl)) (b : Bool) :
-    HasType (Inventory.of own) Ty.bool (Owned.bool b) := by
-  obtain ⟨D, hf, _, v0, v1, hvs, h0, h1⟩ := find_bool own
-  have hp : (rowOf (Inventory.of own) (.named (.prelude "Bool") [] [] [])).parts = .payloadFieldsOwned :=
-    (congrArg TypeRow.parts (rowOf_bool own)).trans rfl
-  cases b
-  · exact HasType.enum_ (.prelude "Bool") [] [] [] D 0 v1 .nil hf hp
-      (by simp [Decl.variantsByTag, hvs]) (by rw [h1]; exact .nil)
-  · exact HasType.enum_ (.prelude "Bool") [] [] [] D 1 v0 .nil hf hp
-      (by simp [Decl.variantsByTag, hvs]) (by rw [h0]; exact .nil)
 
 /-- Every value of `Bool` at a program's inventory is `false` or `true`. -/
 theorem bool_of_hasType {own : List (String × Decl)} {t : Ty} {x : Owned}
@@ -666,7 +533,7 @@ theorem identityLaws_bool2 {o : Op} (f : Bool → Bool → Bool) (eb : Bool) (hr
     (hl : ∀ p, f eb p = p) (hc : ∀ p q, f p q = f q p) (has : ∀ p q r, f (f p q) r = f p (f q r))
     (own : List (String × Decl)) : IdentityLaws (Inventory.of own) o Ty.bool := by
   obtain ⟨rt, hadm, hbeq⟩ := rowBool2_admits (Inventory.of own) o
-  refine ⟨Owned.bool eb, rowComb rowBool2 o, ofRow_of hrows hadm hbeq hid, bool_hasType own eb, ?_⟩
+  refine ⟨Owned.bool eb, rowComb rowBool2 o, ofRow_of hrows hadm hbeq hid, hasType_bool own eb, ?_⟩
   intro x y z hx hy hz
   obtain ⟨p, rfl⟩ := bool_of_hasType hx rfl
   obtain ⟨q, rfl⟩ := bool_of_hasType hy rfl
@@ -675,7 +542,7 @@ theorem identityLaws_bool2 {o : Op} (f : Bool → Bool → Bool) (eb : Bool) (hr
   · rw [Op.apply_single hrows]
     exact rowBool2_isSome o p q
   · rw [hcomb]
-    exact bool_hasType own _
+    exact hasType_bool own _
   · rw [hcomb, hl]
   · rw [hcomb, hc, hl]
   · rw [hcomb, hcomb, hc]

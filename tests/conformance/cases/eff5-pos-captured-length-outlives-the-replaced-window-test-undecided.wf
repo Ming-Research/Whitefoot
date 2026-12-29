@@ -1,0 +1,28 @@
+fn drain(part: &[u64], all: &Slots<u64, 8>) -> at: u64 writes(all) contract {
+  requires 4_u64 <= part^.len;
+  ensures at < part^.len;
+} {
+  set all^ = slots_new::<u64, 8>();
+  return 3_u64;
+}
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  return value;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let xs = slots_new::<u64, 8>();
+  place_back(window: &xs, value: 1_u64);
+  place_back(window: &xs, value: 2_u64);
+  place_back(window: &xs, value: 3_u64);
+  place_back(window: &xs, value: 4_u64);
+  let at = drain(part: &xs[0_u64..xs.len], all: &xs);
+  let ys = array_filled::<u64, 4>(value: 0_u64);
+  let v = ys[at];
+  let tested = v == 0_u64;
+  let outcome = seen_at_run(value: tested);
+  if outcome {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}

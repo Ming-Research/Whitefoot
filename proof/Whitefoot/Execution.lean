@@ -18,7 +18,7 @@ namespace Kernel
 -- spec HOST-2 d3f1f428bd30448f
 -- spec HOST-2 1cba864c3632569c
 -- spec HOST-2 f798e261da9dcd1a
--- spec HOST-2 153df6af8f802b8a
+-- spec HOST-2 04209826e84f4e59
 -- spec HOST-2 ae59ce969aa9552d
 /-- What one step did that the definitions below read. The host execution
 events are HOST-2's five: a context's host call (`hostCall`), the host's
@@ -46,9 +46,11 @@ inductive EvKind where
   /-- An atomic statement on an object begins, reading its handle; from here
   it counts as one handle of the object [EXEC-2]. -/
   | atomicBegin (o : ObjId)
-  /-- An atomic statement takes effect on an object: its point, a shared
-  effect [SHARE-3]. -/
-  | atomicEffect (o : ObjId)
+  /-- An atomic statement takes effect on an object it holds. A statement is
+  one shared effect at its point [SHARE-3], however many objects it names:
+  `point` marks the event of its target, which is that effect, and is `false`
+  on the event of each object beside the target. -/
+  | atomicEffect (o : ObjId) (point : Bool)
   /-- An atomic statement on an object completes. -/
   | atomicEnd (o : ObjId)
   /-- A close of a handle of an object, a shared effect [SHARE-3]. -/
@@ -139,6 +141,25 @@ def StepSource.concerns : StepSource → StrandId
   | .host s => s
   | .terminate => []
 
+/-- The events of the point of a statement on `target` with header `h`: that
+of the target, which is the statement's one shared effect, then that of each
+object beside it. -/
+def Atomic.effects (h : Atomic) (target : ObjId) : List EvKind :=
+  .atomicEffect target true :: (freshObjects [target] h.beside).map (EvKind.atomicEffect · false)
+
+theorem Atomic.effects_of {h : Atomic} {target : ObjId} {k : EvKind} (mem : k ∈ h.effects target) :
+    ∃ i ∈ h.held target, ∃ point, k = .atomicEffect i point := by
+  rcases List.mem_cons.mp mem with rfl | rest
+  · exact ⟨target, h.target_mem_held target, true, rfl⟩
+  · obtain ⟨i, fresh, rfl⟩ := List.mem_map.mp rest
+    exact ⟨i, List.mem_cons_of_mem _ fresh, false, rfl⟩
+
+theorem Atomic.effect_mem {h : Atomic} {target i : ObjId} (held : i ∈ h.held target) :
+    ∃ point, EvKind.atomicEffect i point ∈ h.effects target := by
+  rcases List.mem_cons.mp held with rfl | fresh
+  · exact ⟨true, List.mem_cons_self ..⟩
+  · exact ⟨false, List.mem_cons_of_mem _ (List.mem_map.mpr ⟨i, fresh, rfl⟩)⟩
+
 namespace Event
 
 /-- The source of an event, the source of the step that made it: for an
@@ -159,7 +180,7 @@ point, a close, or a read or a claim of a one-word cell. -/
 def shared (e : Event) : Bool :=
   match e.kind with
   | .access a => a.shared
-  | .atomicEffect _ => true
+  | .atomicEffect _ point => point
   | .close _ => true
   | _ => false
 
@@ -191,11 +212,12 @@ before the object's end of life. Every one of them runs forward in the trace,
 whose order is the order the steps executed in.
 
 An atomic statement is one shared effect, at the step where it takes effect,
-and its reads and writes of its object's state take effect at that point
+and its reads and writes of its objects' states take effect at that point
 [SHARE-3]. The machine makes them in the steps between that point and the
-statement's completion, while no other statement holds the object, so in the
+statement's completion, while no other statement holds any of them, so in the
 order of shared effects the completion of a statement comes before the next
-statement on the same object takes effect. -/
+statement on the same object takes effect. This holds of each object a
+statement names, its target or one beside it. -/
 def direct (t : Array Event) (i j : Nat) : Bool :=
   match t[i]?, t[j]? with
   | some a, some b =>
@@ -209,7 +231,7 @@ def direct (t : Array Event) (i j : Nat) : Bool :=
          | _ => false) ||
         (a.shared && b.shared) ||
         (match a.kind, b.kind with
-         | .atomicEnd o, .atomicEffect o' => o == o'
+         | .atomicEnd o, .atomicEffect o' _ => o == o'
          | .handleEnd o, .endOfLife o' _ => o == o'
          | _, _ => false))
   | _, _ => false
@@ -254,13 +276,13 @@ def races (t : Array Event) : Bool :=
 /-- A race as a proposition. -/
 def Race (t : Array Event) : Prop := races t = true
 
--- spec EXEC-7 2a11fc496c29c216
+-- spec EXEC-7 ac66785949ef8c9f
 /-- The inputs of an execution, exactly: the outcome the host produces for
 each host call, by origin and by the count of that origin's host calls; the
 order in which outstanding host operations produce their outcomes, which also
 orders the host effects of different strands; the one total order of shared
 effects; the order in which the handles of each object end; which of several
-ends of the execution executes first; and each value a row of the operation
+ends of the execution executes first; and each value or order a row of the operation
 table or a declaration of appendix A or B states to be an input, by origin
 and count. Each order lists origins in turn: a context's origin is its
 strand, and a member of an overlap site has its own whether or not its
@@ -282,7 +304,8 @@ structure Inputs where
   handleEndOrder : ObjId → List StrandId := fun _ => []
   firstEnd : List StrandId := []
   inputValue : StrandId → Nat → Held := fun _ _ => .owned .unit
-  /-- Position and allocation witnesses shared by every map operation.
+  /-- Position, allocation and release-order witnesses shared by every map
+  operation.
   A particular scan's extent remains a counted input. -/
   maps : Prelude.MapInputs := {}
 

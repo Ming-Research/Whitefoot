@@ -282,14 +282,18 @@ fn cases_directory() -> PathBuf {
     corpus_directory().join("cases")
 }
 
-/// Reads every case line of the manifest, ignoring coverage annotations.
+/// Reads every case line of the manifest.
 ///
-/// Annotations carry `covered_by` instead of `id` and describe corpus
-/// coverage rather than a program, so they have no verdict to check.
+/// Coverage annotations live in `annotations.jsonl`, so every row read here is a
+/// case with a verdict to check; a row without an id is refused, not skipped.
 pub fn load() -> Vec<Case> {
     let path = corpus_directory().join("manifest.jsonl");
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
+    parse_manifest(&text)
+}
+
+fn parse_manifest(text: &str) -> Vec<Case> {
     let mut cases = Vec::new();
     for (number, line) in text.lines().enumerate() {
         let line = line.trim();
@@ -299,7 +303,10 @@ pub fn load() -> Vec<Case> {
         let value = json::parse(line)
             .unwrap_or_else(|error| panic!("manifest line {}: {error}", number + 1));
         if value.get("id").is_none() {
-            continue;
+            panic!(
+                "manifest line {}: a row without an id is a coverage annotation, which belongs in annotations.jsonl",
+                number + 1
+            );
         }
         cases.push(
             case(&value).unwrap_or_else(|error| panic!("manifest line {}: {error}", number + 1)),
@@ -315,25 +322,20 @@ const SHARD_VARIABLE: &str = "WHITEFOOT_CONFORMANCE_SHARD";
 /// The part of `items` this process takes: all of them by default, or with
 /// `WHITEFOOT_CONFORMANCE_SHARD=INDEX/COUNT` every COUNT-th item from the
 /// INDEX-th, counting from 1, so that COUNT processes together take each item
-/// once. The Linux gate uses it for the conformance walk, the draft verdict
-/// ledger and the receipt path coverage test. The sanitizer workflow uses it
+/// once. The Linux gate uses it for the conformance walk and the receipt path
+/// coverage test. The sanitizer workflow uses it
 /// for its conformance walk (compiler/sanitized-builds).
 pub fn shard<T>(items: impl IntoIterator<Item = T>) -> Vec<T> {
     let selection = std::env::var(SHARD_VARIABLE).ok();
     shard_with_selection(items, selection.as_deref())
 }
 
-/// The line that says a case or entry asked for by name has its verdict, as
+/// The line that says a case asked for by name has its verdict, as
 /// libtest says a test's: `test <name> ... <word>`, ending in the seconds the
-/// work took, ` <1.234s>` to the millisecond, where it did some. A name whose
-/// work was not done (a removed ledger entry runs nothing) has no seconds, so
-/// that a missing time is never read as zero. `.github/junit.py` reads the
-/// seconds as the test's time.
-pub fn result_line(name: &str, word: &str, took: Option<Duration>) -> String {
-    match took {
-        Some(took) => format!("test {name} ... {word} <{:.3}s>", took.as_secs_f64()),
-        None => format!("test {name} ... {word}"),
-    }
+/// work took, ` <1.234s>` to the millisecond. `.github/junit.py` reads
+/// the seconds as the test's time.
+pub fn result_line(name: &str, word: &str, took: Duration) -> String {
+    format!("test {name} ... {word} <{:.3}s>", took.as_secs_f64())
 }
 
 fn shard_with_selection<T>(items: impl IntoIterator<Item = T>, selection: Option<&str>) -> Vec<T> {
@@ -399,8 +401,7 @@ fn case(value: &Value) -> Result<Case, String> {
     })
 }
 
-/// Reads one EXPECT of the manifest's grammar, which the verdict ledger's
-/// targets also use (`spec/next/README.md`).
+/// Reads one EXPECT of the manifest's grammar.
 pub fn expectation(value: &Value) -> Result<Expectation, String> {
     match value.get("kind").and_then(Value::string) {
         Some("accept") => Ok(Expectation::Accept),
@@ -554,6 +555,12 @@ fn malformed_diagnostic_manifest_rows_are_rejected() {
         let value = json::parse(text).expect("structurally valid JSON");
         assert!(expectation(&value).is_err(), "admitted malformed row {text}");
     }
+}
+
+#[test]
+#[should_panic(expected = "a row without an id is a coverage annotation")]
+fn a_manifest_row_without_an_id_is_refused_not_skipped() {
+    parse_manifest("{\"rule\":\"PROG-2\",\"covered_by\":\"a check\",\"reason\":\"a reason\"}\n");
 }
 
 fn arrangement(value: &Value) -> Result<Arrangement, String> {
@@ -718,7 +725,7 @@ fn manifest_span_assertions_require_single_source_rejections_in_bounds() {
             "single .wf source",
         ),
         (
-            r#"{"id":"prov6-neg-copy-bound-call-span","expect":{"kind":"reject","rule":"PROV-6","span":{"start":0,"end":999999}}}"#,
+            r#"{"id":"prov6-neg-copy-bound-call-span","expect":{"kind":"reject","rule":"FN-2","span":{"start":0,"end":999999}}}"#,
             "exceeds source byte length",
         ),
     ] {
@@ -756,25 +763,23 @@ fn a_malformed_shard_names_the_form_it_wants() {
 }
 
 #[test]
-fn a_result_line_ends_in_its_seconds_to_the_millisecond_where_the_work_was_done() {
-    let seconds = |millis| Some(Duration::from_millis(millis));
+fn a_result_line_ends_in_its_seconds_to_the_millisecond() {
+    let seconds = Duration::from_millis;
     assert_eq!(
         result_line("conformance/a", "ok", seconds(1_234)),
         "test conformance/a ... ok <1.234s>"
     );
     assert_eq!(
-        result_line("ledger/b", "FAILED", seconds(31)),
-        "test ledger/b ... FAILED <0.031s>"
+        result_line("conformance/b", "FAILED", seconds(31)),
+        "test conformance/b ... FAILED <0.031s>"
     );
     // A short run is a time, not a missing one.
     assert_eq!(
-        result_line("ledger/c", "ok", Some(Duration::from_micros(40))),
-        "test ledger/c ... ok <0.000s>"
+        result_line("conformance/c", "ok", Duration::from_micros(40)),
+        "test conformance/c ... ok <0.000s>"
     );
     assert_eq!(
-        result_line("ledger/d", "ok", seconds(61_500)),
-        "test ledger/d ... ok <61.500s>"
+        result_line("conformance/d", "ok", seconds(61_500)),
+        "test conformance/d ... ok <61.500s>"
     );
-    // No work done, no seconds.
-    assert_eq!(result_line("ledger/e", "ok", None), "test ledger/e ... ok");
 }

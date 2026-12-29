@@ -1,0 +1,35 @@
+fn fire(source: std::time::CancelSource) -> result: unit pure waits {
+  std::time::cancel_fire(source: &source);
+  return unit;
+}
+
+fn stopped(state: &std::time::CancelState) -> result: Bool reads(state) {
+  return state^.fired;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let source = std::time::cancel_source();
+  let watch = std::time::cancel_watch(source: &source);
+  let stop = std::time::cancel_state(watch: &watch);
+  let empty = ring_new::<u64, 4>();
+  let queue = shared_new::<Ring<u64, 4>>(value: move empty);
+  spawn fire(source: move source);
+  let agreed = False();
+  atomic items = &queue, state = &stop when stopped(state: state) {
+    let direct = state^.fired;
+    let called = stopped(state: state);
+    set agreed = band(direct, called);
+    if items^.len < items^.cap {
+      place_back(window: items, value: 7_u64);
+    }
+  }
+  let count = 0_u64;
+  atomic items = &queue {
+    set count = items^.len;
+  }
+  if agreed {
+    let code = cvt.wrap::<u64, u8>(count);
+    return std::process::exit_status(code: code);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

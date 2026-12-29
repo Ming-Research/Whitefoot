@@ -23,7 +23,7 @@ pub(super) struct TakenNames {
     declared: BTreeMap<Vec<u32>, Vec<(bool, String)>>,
     /// Each variable a range clause binds, by the node that declares it.
     bound: BTreeMap<Vec<u32>, Vec<String>>,
-    /// The binders of each declaration's routes [FN-9].
+    /// The binders of each declaration's routes [REL-3].
     routes: HashMap<NodePath, Vec<String>>,
     /// The top-level values of each module [TYPE-6]: a named constant, seen
     /// by its whole module, and an alias of a constant or a module, seen by
