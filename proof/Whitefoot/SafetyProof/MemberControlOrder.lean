@@ -51,7 +51,7 @@ theorem controlOrder {k : P} {rel : List (Place × (Owned → List ObjId))} {fs 
       by_cases empty : gone.isEmpty = true
       · simp only [show (ends.map (Root.binding f.act)).isEmpty = true from empty, ↓reduceIte]
         exact ⟨[], ⟨[], (List.append_nil _).symm, rfl⟩, rfl⟩
-      · simp only [show ¬ (ends.map (Root.binding f.act)).isEmpty = true from empty, ↓reduceIte]
+      · simp only [show ¬ (ends.map (Root.binding f.act)).isEmpty = true from empty]
         exact ⟨_, (Lists.emit m st.id [.scopeEnd gone] record).same rfl, rfl⟩
     · cases ok
   case create kind walk v d next =>
@@ -108,7 +108,7 @@ theorem controlOrder {k : P} {rel : List (Place × (Owned → List ObjId))} {fs 
           have last := (HolderOrder.written (FrameRows.writes_record hr pairs) write).2.2
           refine ⟨_, ((first.trans (pairEvents hr pairs)).trans last).same rfl, ?_⟩
           rw [List.filterMap_append, List.filterMap_append, projectPairs, EvKind.ofWrite,
-            accesses_row, ChildWrites.accesses_ofWrite, writes, List.map_append]
+            accesses_row, ChildWrites.accesses_ofWrite, SerialRowStore.writes, List.map_append]
           rfl
         · cases ok
     · cases goes

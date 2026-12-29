@@ -59,4 +59,45 @@ theorem claimEvents (change : Bool) :
     | _ => false) = true := by
   cases change <;> decide +kernel
 
+def current : Frame Pt := { point := (3, 0), act := (b, 0), origin := b }
+def actor : Strand Pt := { id := b, frames := [current], member := true }
+def supplies : Env := { inputs := {
+  hostWrites := fun _ _ => [.ref w, .owned (u8 1)]
+  hostOutcome := fun _ _ => .owned (u8 9) } }
+
+def supplyRow (dest : Place) : Control Pt := .host "fill" [] false dest [x, x] (3, 1)
+
+def runControl (c : Control Pt) := applyControl supplies.solo (born false) actor current [] c [] []
+
+theorem controlFailure :
+    (match execRow {} (.finish (supplyRow (v ([99], 0) "missing"))) (born false).store [] with
+     | .ok _ [] ctl =>
+       match runControl ctl with
+       | .stop (.stuck why) => decide (why = whyWriteUndefined)
+       | _ => false
+     | _ => false) = true := by decide +kernel
+
+theorem hostOrder :
+    (match runControl (supplyRow x) with
+     | .next n _ =>
+       let ks := (stepEvents (born false) n).map (·.kind)
+       decide (ks.filterMap CallProof.access? = [writeX, writeX, writeX]) &&
+       decide (ks.length = 5) && decide (n.store.get? x = some (.owned (u8 9)))
+     | _ => false) = true := by decide +kernel
+
+theorem createOrder :
+    (match runControl (.create .frozen (fun _ => []) (u8 1) x (3, 1)) with
+     | .next n _ =>
+       let o := (b, ((born false).counts b).creations)
+       decide (CallProof.accessesOf (stepEvents (born false) n) =
+         [SerialMemberCalls.writeAt ⟨ObjKind.frozen.root o, []⟩, writeX]) &&
+       decide (n.store.get? x = some (.owned (.handle o)))
+     | _ => false) = true := by decide +kernel
+
+theorem hostProgress : ∃ n es, runControl (supplyRow x) = .next n es :=
+  MemberEntry.controlNext (env := supplies) (m := born false) (st := actor) (f := current)
+    (ctl := supplyRow x) (accs := []) (eff := []) (by
+      unfold MemberEntry.ControlReady supplyRow
+      decide +kernel)
+
 end Probe.MemberEntryCase
