@@ -1650,6 +1650,9 @@ import Whitefoot.SafetyPremises.Composition
 import Whitefoot.SafetyPremises.Launched
 import Whitefoot.SuppliedConditions
 import Whitefoot.SafetyProof
+import Whitefoot.SafetyProof.History
+import Whitefoot.SafetyProof.Ordered
+import Whitefoot.SafetyProof.Assembly
 import Whitefoot.SafetyProof.Composition
 import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.PrefixInduction
