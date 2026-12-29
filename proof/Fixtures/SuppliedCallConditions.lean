@@ -1,5 +1,6 @@
 import Fixtures.SuppliedCallStates
 import Whitefoot.SuppliedConditions
+import Whitefoot.StateCallsAgree
 
 /-!
 # What is refused of calls of library and host functions, and what they rest on (#2023)
@@ -234,16 +235,28 @@ private def closeEntry (redirect : Bool) : Option Bool := do
 #guard closeEntry false == some true
 #guard closeEntry true == some false
 
-/-- The library case of `EntryComparedApart` on the linked machine. Even
-with two empty windows, `append` writes both lengths. Both bindings of
-each reference must agree, including in the control that aliases them. -/
-private def appendEntry (source : String) : Option Bool := do
-  let p : Prog := {
+private def appending (source : String) : Prog :=
+  {
     what := "two window parameters"
     text := FirstCaseCorners.textOf (mainOf ["  let a = slots_new::<u8, 1>();", "  let b = slots_new::<u8, 1>();",
       s!"  append(destination: &a, source: &{source});", exits "0_u8"])
     picks := [("slots_new", [u8], [.lit 1]), ("slots_new", [u8], [.lit 1]), ("append", [slots1, slots1], [])]
     tys := owned ["a", "b"] slots1, env := ends 0 0 }
+
+/-- Check the two categories independently. In particular a write
+must not be copied into the list of reads. -/
+private def declaredRegions (p : Prog) (name : String) : Option Bool := do
+  let app ← p.spec? name
+  return app.fn.boundary.regionsRead p.setting name
+
+#guard declaredRegions (placing 1) "place_back#1" == some true
+#guard declaredRegions (appending "b") "append#2" == some true
+
+/-- The library case of `EntryComparedApart` on the linked machine. Even
+with two empty windows, `append` writes both lengths. Both bindings of
+each reference must agree, including in the control that aliases them. -/
+private def appendEntry (source : String) : Option Bool := do
+  let p := appending source
   let l ← p.linked
   let d ← p.declared l.src "append#2"
   let sig : EntrySig p.setting := {
