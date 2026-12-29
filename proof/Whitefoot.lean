@@ -1814,6 +1814,7 @@ import Whitefoot.DescribeProof.InPlaceReturns
 import Whitefoot.DescribeProof.InPlaceSteps
 import Whitefoot.DescribeProof.InPlaceWay
 import Whitefoot.DescribeProof.InPlaceScopes
+import Whitefoot.DescribeProof.InPlaceStore
 import Whitefoot.DescribeProof.InPlaceTest
 import Whitefoot.DescribeProof.InPlaceBranches
 import Whitefoot.DescribeProof.InPlaceAssignment
