@@ -324,9 +324,8 @@ private def judged (r : Realization Ty Nat) (m : Machine Nat) (site : CallSite) 
   pairsApart false r m site b && aroundHolds r m site b && belowHolds r m site b && positionsHold r m site b args
 
 private def regionCheck (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause) : Bool :=
-  sig.params.all fun (x, ty, ref) => !ref ||
+  sig.params.all fun (x, _, ref) => !ref ||
     (decide (∃ a ∈ b.params, a.name = x ∧ a.type = slots1) &&
-      decide ((p.setting.referent ty : Option MT) = some (.owned slots1)) &&
       LinkedRegions.checks p.input b (formalReads p.setting sig x))
 
 private theorem regions_of_check {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
@@ -337,7 +336,10 @@ private theorem regions_of_check {p : Prog} {sig : EntrySig p.setting} {b : Boun
   intro x ty mem
   have ok := List.all_eq_true.mp regions (x, ty, true) mem
   simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at ok
-  exact ⟨slots1, ok.1.1, ok.1.2, LinkedRegions.listed p.input ok.2⟩
+  obtain ⟨a, ha, name, same⟩ := ok.1
+  refine ⟨slots1, ⟨a, ha, name, same⟩, ?_, LinkedRegions.listed p.input ok.2⟩
+  rw [← same]
+  exact views.types (x, ty, true) mem a ha name.symm
 
 private theorem entry_of_judgment {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
     {m : Machine Nat} {site : CallSite} {args : List (String × Held)} {s : Store}
