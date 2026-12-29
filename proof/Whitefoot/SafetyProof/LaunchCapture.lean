@@ -1,4 +1,4 @@
-import Whitefoot.SafetyProof.LaunchInputs
+import Whitefoot.SafetyProof.LaunchValues
 
 namespace Kernel.MemberEntry
 open CallProof
@@ -34,22 +34,32 @@ variable {R : Reader} {w : Witness R} {src : SourceProgram}
 
 /-- No second choice of formation row is needed. The ordered match at
 the origin of the actual read determines the installed value. -/
-theorem installedCapture {x : String} {v : Held} {root : Root} {i : Nat} {ts : List Place}
-    (path : Provenance w src code env ms j st g x v root i ts)
-    (targets : v.targets = some ts)
-    (installed : (ms (j+1)).store.root? (.binding (y,0) x) = some v) :
-    ∃ n r bound first state, ReadAt code env ms j st g x v n r ∧
-      Copies code env ms root x v ts i bound n r ∧
-      Formation w src code env ms bound root v ts i first state ∧
-      ∃ now sel reads (b : RefCapture R.BodyTy), b.name = first.name ∧ b.targets = first.targets ∧
+theorem installedCapture {start : EntryStart} {received : start.Formed}
+    {run : RunTo (R.started src start received) env ms p}
+    {L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k}
+    (values : BirthValues w src start received run L)
+    {prior rest : List (String × Held)} {x : String} {v : Held}
+    {c : Ctx R.BodyTy} {a : AState R.BodyTy} {place : RPlace R.BodyTy}
+    (saved : g.point.refs = prior ++ (x,v)::rest) (last : x ∉ rest.map Prod.fst)
+    (use : Uses w src (es[k.index]'L.index).1 c a place x) :
+    ∃ root i ts n r bound first state,
+      ReadAt (R.started src start received) env ms j st g x v n r ∧
+      Copies (R.started src start received) env ms root x v ts i bound n r ∧
+      Formation w src (R.started src start received) env ms bound root v ts i first state ∧
+      Selected root ts v.support i (ms (j+1)).trace ∧
+      ∃ now sel reads, ∃ b : RefCapture R.BodyTy, b.name = first.name ∧ b.targets = first.targets ∧
         b.formed = some (now,sel,reads) ∧ v = sel.capture b.selectors ∧
-        (ms (j+1)).store.root? (.binding (y,0) x) = some (sel.capture b.selectors) := by
+        (ms (j+1)).store.root? (.binding (y,0) x) = some (sel.capture b.selectors) ∧
+        ∃ d, Selected (.binding (y,0) x) ts v.support d (ms (j+1)).trace := by
+  obtain ⟨root,i,ts,targets,path,old,installed,fresh⟩ := values.reference x v prior rest saved last c a place use
   obtain ⟨n,r,bound,first,state,read,chain,form⟩ := path
-  refine ⟨n,r,bound,first,state,read,chain,form,?_⟩
-  obtain ⟨n₀,st₀,fr,c,input,evs,_,_,store,rows,ctl,_,_,_,_,e,_,_,_,records⟩ := form
-  obtain ⟨_,left,ev,right,d,b,_,_,_,_,_,_,name,locs,_,matched⟩ := records
-  obtain ⟨now,sel,reads,atSlot,value,_⟩ := capturedValue targets matched
-  exact ⟨now,sel,reads,b,name,locs,atSlot,value,installed.trans (congrArg some value)⟩
+  refine ⟨root,i,ts,n,r,bound,first,state,read,chain,form,old,?_⟩
+  obtain ⟨n₀,st₀,fr,ctx,input,evs,_,_,store,rows,ctl,_,_,_,record,e,_,_,_,records⟩ := form
+  obtain ⟨matched,left,ev,right,d,b,_,_,_,_,_,slot,name,locs,eq⟩ := records
+  rw [eq, ← name] at record
+  have hit := matchAt matched record slot
+  obtain ⟨now,sel,reads,atSlot,value,_⟩ := capturedValue targets hit
+  exact ⟨now,sel,reads,b,name,locs,atSlot,value,installed.trans (congrArg some value),fresh⟩
 
 /-- A matching operation is consumed by the same edit list as the
 physical event. The result retains the selected location, its bound

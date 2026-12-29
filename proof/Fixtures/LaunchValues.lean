@@ -304,3 +304,26 @@ example {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a b : AState Ty} {h : Holder 
   transfer.noDirect direct ok mem
 
 end Probe.LaunchValues
+
+namespace Probe.LaunchValues
+open Kernel Kernel.MemberEntry
+
+/-- Equal targets alone cannot justify changing the source root.
+The last link must be a launch after the earlier preparation. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {root r : Root} {x : String} {v : Held} {ts : List Place} {i bound n : Nat}
+    (chain : Copies code env ms root x v ts i bound n r) (other : r ≠ root) :
+    ∃ y d, r = .binding (y,0) x ∧ lastBind (ms n).trace r = some (d, ts, v.support) ∧
+      ∃ j st g fromN fromRoot, j < n ∧ ReadAt code env ms j st g x v fromN fromRoot ∧
+        Copies code env ms root x v ts i bound fromN fromRoot := by
+  cases chain with
+  | original => exact (other rfl).elim
+  | copy _ earlier _ _ read source _ _ current =>
+    exact ⟨_,_,rfl,current,_,_,_,_,_,earlier,read,source⟩
+
+example {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {h : Holder Ty}
+    {x : RPlace Ty} {w : Ty} {xl : Loc Ty} {change : WindowChange} :
+    ¬ WindowTransfer c a a [] h x w change xl :=
+  fun transfer => transfer.nonempty rfl
+
+end Probe.LaunchValues

@@ -10,10 +10,52 @@ variable {Ty : Type} [DecidableEq Ty]
 interleaved atomic bindings do not move the capture cursor. -/
 def captureSlot (act : ActId) : List (RefCapture Ty) → List RowEvent → Nat → Nat
   | b :: bs, .refBind r _ _ :: rows, n+1 =>
-    if r == .binding act b.name then 1 + captureSlot act bs rows n
+    if r == .binding act b.name then captureSlot act bs rows n + 1
     else captureSlot act (b :: bs) rows n
   | bs, .access .. :: rows, n+1 => captureSlot act bs rows n
   | _, _, _ => 0
+
+omit [DecidableEq Ty] in
+theorem matchAt {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
+    {begun : Root → List Place → RefSupport → Bool} {bs : List (RefCapture Ty)}
+    {rows : List RowEvent} {b : RefCapture Ty} {ts : List Place} {base : RefSupport} {n : Nat}
+    (matched : matchRefRecords tc val st act begun bs rows = true)
+    (record : rows[n]? = some (.refBind (.binding act b.name) ts base))
+    (atSlot : bs[captureSlot act bs rows n]? = some b) :
+    b.matchesRecord tc val st act ts base = true := by
+  induction rows generalizing bs n with
+  | nil => simp at record
+  | cons row rows ih =>
+    cases n with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at record
+      subst row
+      cases bs with
+      | nil => simp at atSlot
+      | cons head tail =>
+        simp only [captureSlot, List.getElem?_cons_zero, Option.some.injEq] at atSlot
+        subst head
+        simp [matchRefRecords] at matched
+        exact matched.1
+    | succ n =>
+      rw [List.getElem?_cons_succ] at record
+      cases row with
+      | access a v =>
+        rw [captureSlot] at atSlot
+        exact ih (by simpa only [matchRefRecords] using matched) record atSlot
+      | refBind root targets q =>
+        cases bs with
+        | nil => simp at atSlot
+        | cons head tail =>
+          rw [captureSlot] at atSlot
+          rw [matchRefRecords] at matched
+          split at matched
+          · rename_i equal
+            rw [if_pos equal, List.getElem?_cons_succ] at atSlot
+            exact ih (Bool.and_eq_true_iff.mp matched).2 record atSlot
+          · rename_i different
+            rw [if_neg different] at atSlot
+            exact ih (Bool.and_eq_true_iff.mp matched).2 record atSlot
 
 /-- The actual row and its ownership node at a numbered step. -/
 def CheckedRow {R : Reader} (w : Witness R) (src : SourceProgram) (code : Started SiteCode)
@@ -47,7 +89,7 @@ def Formation {R : Reader} (w : Witness R) (src : SourceProgram) (code : Started
       a = (evStep c (capturesThrough c val fr.act before input left).input ev).1 ∧
       a.holders.find? (·.name == h.name) = some h ∧
       bs[slot]? = some b ∧ b.name = h.name ∧ b.targets = h.targets ∧
-      root = .binding fr.act h.name ∧ b.matchesRecord c.tc val (ms n).store fr.act ts v.support = true
+      root = .binding fr.act h.name
 
 /-- The exact tests performed by the window fold must occur in this
 transfer, including when the selected range has no elements. -/
@@ -96,6 +138,7 @@ def WindowAt {R : Reader} (w : Witness R) (src : SourceProgram) (code : Started 
         ((∃ base, support.base = some base ∧ base.toPlace = q) ∨
           ∃ p ∈ ts, intoWindowAt q p = true)
 
+#print axioms matchAt
 #print axioms WindowTransfer.noDirect
 #print axioms WindowTransfer.nonempty
 
