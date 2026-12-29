@@ -212,10 +212,14 @@ section Trees
 variable (prm : RowParams) (src : Source) (names : List (String × String)) (root : String)
 
 /-- A row that evaluates the atom `a` consumes the binding `root` before it goes on,
-or stops, and a name in scope is of the binding. -/
+or stops, and a name in scope is of the binding. Where the atom is a place, one that
+goes on from the place does too: a borrow of the entries a key set selects evaluates
+the set's place so [OP-4]. -/
 def Moves (a : Tree) : Prop :=
   a.kids ≠ [] ∧ (∀ (act : ActId) (fuel : Nat) (k : Held → Row SourcePt),
-    Taken (Place.binding act root) (withAtom prm src act names fuel a k)) ∧ ∃ y, List.lookup y names = some root
+    Taken (Place.binding act root) (withAtom prm src act names fuel a k)) ∧
+    (∃ y, List.lookup y names = some root) ∧ ∀ p, a.kids = [p] → ∀ (act : ActId) (fuel : Nat)
+      (k : KeyedPlace → Row SourcePt), Taken (Place.binding act root) (withPlace prm src act names fuel p k)
 
 /-- One of the offsets of the step `s` does. -/
 def StepMoves (s : Tree) : Prop :=
@@ -376,15 +380,23 @@ theorem steps_taken (act : ActId) : ∀ (fuel : Nat),
           split
           · exact range _ _ _ _ key
           · rename_i plain
-            rcases key with here | later
-            · exact (here.offset kids (Bool.eq_false_iff.2 plain)).2.1 act fuel _
-            · refine Taken.of_withAtom fun h => ?_
-              simp only [withSlot]
-              repeat' first
-                | exact .outside _
-                | exact steps _ _ _ later
-                | (apply Taken.read; intro)
-                | split
+            split
+            · rcases key with here | later
+              · exact (here.offset kids (Bool.eq_false_iff.2 plain)).2.1 act fuel _
+              · refine Taken.of_withAtom fun h => ?_
+                simp only [withSlot]
+                repeat' first
+                  | exact .outside _
+                  | exact steps _ _ _ later
+                  | (apply Taken.read; intro)
+                  | split
+            · rcases key with here | later
+              · exact (here.offset kids (Bool.eq_false_iff.2 plain)).2.1 act fuel _
+              · refine Taken.of_withAtom fun h => ?_
+                split
+                · exact (Taken.related _).keyBytes _ _ (fun _ => .outside "") fun _ => steps _ _ _ later
+                · exact .outside _
+            · exact .outside _
         · exact .outside _
     · intro h s ss k key
       rw [withRangeStep]
@@ -553,14 +565,65 @@ theorem measured_reaches {p b : Tree} {how : MeasureRead} (h : measured? prm src
   obtain ⟨rfl, s, o, t, last, kids⟩ := measured_shape h
   exact reaches.shorter last (fun m => m.no_name kids) _
 
+/-- What a borrow of the entries a key set selects is made of. -/
+theorem entries_shape {key : Tree → Option KeyOffset} {p map set : Tree} (h : entriesBorrow? key p = some (map, set)) :
+    map = .node p.prod p.kids.dropLast ∧ ∃ last o c, p.kids.getLast? = some last ∧
+      last.kids = [.leaf o, .node "atom" [set], .leaf c] := by
+  unfold entriesBorrow? at h
+  obtain ⟨⟨map', step, set'⟩, last, h⟩ := Option.bind_eq_some_iff.1 h
+  dsimp only at h
+  split at h
+  · cases h
+    unfold placedLast? at last
+    split at last
+    · next l hl =>
+      split at last
+      · next o ks c hk =>
+        cases last
+        exact ⟨rfl, _, o, c, hl, hk⟩
+      · cases last
+    · cases last
+  · cases h
+
+/-- A borrow is no place, so a row that evaluates it as one stops. -/
+theorem borrow_stops {pl : Place} {o p : Tree} (place : ∃ x steps, p.kids = .node "pbase" [.leaf x] :: steps)
+    (act : ActId) (fuel : Nat) (k : KeyedPlace → Row SourcePt) :
+    Taken pl (withPlace prm src act names fuel (.node "borrow_expr" [o, p]) k) := by
+  obtain ⟨x0, steps0, kids0⟩ := place
+  cases fuel with
+  | zero => rw [withPlace]; exact .outside _
+  | succ fuel =>
+    rw [withPlace]
+    split
+    · rename_i x steps kids
+      have kids : [o, p] = Tree.node "pbase" [.leaf x] :: steps := kids
+      cases kids
+      split
+      · cases fuel with
+        | zero => rw [withSteps]; exact .outside _
+        | succ fuel =>
+          rw [withSteps]
+          simp only [kids0]
+          exact .outside _
+      · exact .outside _
+    · exact .outside _
+
 /-- Where a place's steps consume the binding, so does each atom of the place: a
 move, a borrow, a read of it and of its measure. -/
 theorem atom_moves {a p : Tree} (h : PlaceMoves prm src names root p) (form : (∃ o, a.kids = [.leaf o, p]) ∨
     (∃ o, a.kids = [.node "borrow_expr" [o, p]]) ∨ a.kids = [p]) : Moves prm src names root a := by
   obtain ⟨x0, steps0, kids0, s0, mem0, moves0⟩ := id h
   have named : ∃ y, List.lookup y names = some root := by
-    rcases id moves0 with ⟨_, _, _, _, m⟩ | ⟨_, _, _, m⟩ <;> exact m.2.2
-  refine ⟨by rcases form with ⟨_, eq⟩ | ⟨_, eq⟩ | eq <;> simp [eq], fun act fuel k => ?_, named⟩
+    rcases id moves0 with ⟨_, _, _, _, m⟩ | ⟨_, _, _, m⟩ <;> exact m.2.2.1
+  refine ⟨by rcases form with ⟨_, eq⟩ | ⟨_, eq⟩ | eq <;> simp [eq], fun act fuel k => ?_, named,
+    fun q kids act fuel k => ?_⟩
+  rotate_left
+  · rcases form with ⟨_, eq⟩ | ⟨o, eq⟩ | eq <;> rw [kids] at eq
+    · simp at eq
+    · cases eq
+      exact borrow_stops ⟨x0, steps0, kids0⟩ act fuel k
+    · cases eq
+      exact place_taken h.reaches act fuel k
   cases fuel with
   | zero => rw [withAtom]; exact .outside _
   | succ fuel =>
@@ -601,12 +664,19 @@ theorem atom_moves {a p : Tree} (h : PlaceMoves prm src names root p) (form : (�
       · rename_i run is
         exact run_taken is there act fuel _
       · split
-        · rename_i b measure
-          split
-          · rename_i holder is
-            exact place_taken (holder_reaches (measured_reaches measure there) is) act fuel _
-          · exact .outside _
-        · exact place_taken there act fuel _
+        · rename_i map set chosen
+          obtain ⟨rfl, last, o', c, hl, kids'⟩ := entries_shape chosen
+          by_cases moves : StepMoves prm src names root last
+          · refine Taken.of_withPlace fun _ => ?_
+            exact (moves.offset kids' (by simp [hasNode, Tree.prod])).2.2.2 set rfl act fuel _
+          · exact place_taken (there.shorter hl moves _) act fuel _
+        · split
+          · rename_i b measure
+            split
+            · rename_i holder is
+              exact place_taken (holder_reaches (measured_reaches measure there) is) act fuel _
+            · exact .outside _
+          · exact place_taken there act fuel _
     · rename_i p' noBorrow noLeaf kids
       have same : p' = p := by
         rcases form with ⟨_, eq⟩ | ⟨o, eq⟩ | eq
@@ -668,25 +738,8 @@ theorem arg_moves {a p : Tree} (h : PlaceMoves prm src names root p) (form : (�
         | simp at eq
   rcases at_ with rfl | ⟨o, rfl⟩
   · exact place_taken h.reaches act fuel _
-  -- a borrow is no place, so taking its value stops
   · obtain ⟨x0, steps0, kids0, _⟩ := h
-    cases fuel with
-    | zero => rw [withPlace]; exact .outside _
-    | succ fuel =>
-      rw [withPlace]
-      split
-      · rename_i x steps kids
-        have kids : [o, p] = Tree.node "pbase" [.leaf x] :: steps := kids
-        cases kids
-        split
-        · cases fuel with
-          | zero => rw [withSteps]; exact .outside _
-          | succ fuel =>
-            rw [withSteps]
-            simp only [kids0]
-            exact .outside _
-        · exact .outside _
-      · exact .outside _
+    exact borrow_stops ⟨x0, steps0, kids0⟩ act fuel _
 
 /-- An atom that moves the whole binding consumes it. -/
 theorem whole_moves {a p : Tree} {o x : Tok} (kids : a.kids = [.leaf o, p]) (base : p.kids = [.node "pbase" [.leaf x]])
@@ -703,7 +756,8 @@ theorem whole_moves {a p : Tree} {o x : Tok} (kids : a.kids = [.leaf o, p]) (bas
       cases fuel with
       | zero => rw [withSteps]; exact .outside _
       | succ fuel => rw [withSteps]; exact hk _ rfl
-  refine ⟨⟨by simp [kids], fun act fuel k => ?_, x.text, names_⟩, fun q m updated act fuel enter => ?_⟩
+  refine ⟨⟨by simp [kids], fun act fuel k => ?_, ⟨x.text, names_⟩, fun q one => by simp [kids] at one⟩,
+    fun q m updated act fuel enter => ?_⟩
   · cases fuel with
     | zero => rw [withAtom]; exact .outside _
     | succ fuel =>
@@ -763,6 +817,31 @@ theorem reading_still (root : String) (q : PlaceAt) (name : String) :
   · exact gives_some (moved_one fun _ h => by cases h)
   · exact gives_map (gives_any _) fun _ _ => moved_one fun _ h => by cases h
 
+theorem forming_still (root : String) (q : PlaceAt) (name : String) (ty : σ.Ty) (how : Option (Tree × MeasureRead)) :
+    Gives (q.forming (σ := σ) name ty how) fun a => ¬ MovedAmong root [a] := by
+  unfold PlaceAt.forming
+  split
+  · exact gives_some (moved_one fun _ h => by cases h)
+  · exact gives_map (gives_any _) fun _ _ => moved_one fun _ h => by cases h
+
+/-- The acts that select entries move what the acts that find the two places do. -/
+theorem selecting_moved (root : String) (rd : ActReads σ) (name : String) (m set e : Tree) (as bs : List (Act σ))
+    (p q : PlaceAt) : Gives (selectingActs rd name m set e as p bs q) fun x =>
+      MovedAmong root x → MovedAmong root as ∨ MovedAmong root bs := by
+  unfold selectingActs
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  refine gives_bind (forming_still root _ _ _ _) fun _ one => ?_
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  refine gives_bind (forming_still root _ _ _ _) fun _ two => ?_
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  refine gives_some fun moved => ?_
+  rcases moved_append moved with moved | moved
+  · rcases moved_append moved with moved | moved
+    · exact .inl ((moved_append moved).resolve_right one)
+    · exact .inr ((moved_append moved).resolve_right two)
+  · exact absurd (moved_cons moved fun _ h => by cases h) (moved_one fun _ h => by cases h)
+
 /-- Where the acts of a walk within `fuel` move the binding, the tree they evaluate
 holds an atom that does. -/
 structure WalksMoved (prm : RowParams) (src : Source) (rd : ActReads σ) (root : String) (fuel : Nat) : Prop where
@@ -803,18 +882,25 @@ theorem walks_moved {rd : ActReads σ} (measure : rd.measure = measured? prm src
         split
         · rename_i run is
           exact gives_map (ih.run _ _ _ _ is) fun _ h => ⟨some_, fun m => arg_moves (h m) (.inr (.inl ⟨o, kids⟩))⟩
-        · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
-          refine gives_bind (gives_any _) fun _ _ => ?_
-          have whole : ∀ act : Act σ, ¬ MovedAmong root [act] → MovedAmong root (_ ++ [act]) →
-              ArgMoves prm src rd.names root a := fun act still m =>
-            arg_moves (h.2.1 ((moved_append m).resolve_right still)) (.inr (.inl ⟨o, kids⟩))
-          unfold PlaceAt.forming
-          split
-          · exact gives_bind (Q := fun act => ¬ MovedAmong root [act])
-              (gives_some (moved_one fun _ h => by cases h)) fun act h' => gives_some ⟨some_, whole act h'⟩
-          · exact gives_bind (Q := fun act => ¬ MovedAmong root [act])
-              (gives_map (gives_any _) fun _ _ => moved_one fun _ h => by cases h)
-              fun act h' => gives_some ⟨some_, whole act h'⟩
+        · split
+          · rename_i map set chosen
+            obtain ⟨rfl, last, o', c, hl, kids'⟩ := entries_shape chosen
+            refine gives_bind (ih.place _ _) fun ⟨_, _⟩ ofMap => ?_
+            refine gives_bind (ih.place _ _) fun ⟨_, _⟩ ofSet => ?_
+            refine gives_bind (selecting_moved root _ _ _ _ _ _ _ _ _) fun _ parts => gives_some ⟨some_, fun m => ?_⟩
+            refine arg_moves ?_ (.inr (.inl ⟨o, kids⟩))
+            rcases parts m with m | m
+            · exact (ofMap.2.1 m).longer
+            · obtain ⟨x, steps, front⟩ := ofMap.1
+              have front : p.kids.dropLast = .node "pbase" [.leaf x] :: steps := front
+              obtain ⟨init, eq⟩ := List.getLast?_eq_some_iff.1 hl
+              rw [eq, List.dropLast_concat] at front
+              exact ⟨x, steps ++ [last], by rw [eq, front, List.cons_append], last, by simp,
+                .inl ⟨o', .node "atom" [set], [.leaf c], kids', atom_moves (ofSet.2.1 m) (.inr (.inr rfl))⟩⟩
+          · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
+            refine gives_bind (gives_any _) fun _ _ => ?_
+            exact gives_bind (forming_still root _ _ _ _) fun _ h' => gives_some ⟨some_, fun m =>
+              arg_moves (h.2.1 ((moved_append m).resolve_right h')) (.inr (.inl ⟨o, kids⟩))⟩
       · exact gives_none
       · rename_i o p kids
         refine gives_bind (ih.place _ _) fun ⟨as, q⟩ h => ?_
@@ -953,15 +1039,17 @@ theorem walks_moved {rd : ActReads σ} (measure : rd.measure = measured? prm src
         · rename_i o a more kids
           split
           · split
-            · rename_i one two
-              have h1 := ih.atom _ _ _ one
-              have h2 := ih.steps _ _ _ _ two
-              refine gives_some ⟨fun m => ?_, fun no => by cases no⟩
-              rcases moved_append m with m | m
-              · exact ⟨s, List.mem_cons_self, .inl ⟨o, a, more, kids, (h1.2 m).1⟩⟩
-              · obtain ⟨t, mem, moves⟩ := h2.1 m
-                exact ⟨t, List.mem_cons_of_mem _ mem, moves⟩
             · exact gives_none
+            · split
+              · rename_i one two
+                have h1 := ih.atom _ _ _ one
+                have h2 := ih.steps _ _ _ _ two
+                refine gives_some ⟨fun m => ?_, fun no => by cases no⟩
+                rcases moved_append m with m | m
+                · exact ⟨s, List.mem_cons_self, .inl ⟨o, a, more, kids, (h1.2 m).1⟩⟩
+                · obtain ⟨t, mem, moves⟩ := h2.1 m
+                  exact ⟨t, List.mem_cons_of_mem _ mem, moves⟩
+              · exact gives_none
           · split
             · exact gives_none
             · exact gives_none
@@ -1187,7 +1275,7 @@ theorem stmtRow_taken (H : ∀ e, RowCall pi.stmt e → CallMoves prm src pi.sco
       {target : Option Arrival}, Taken (Place.binding act root)
         (edge (fun q _ => q) prm info f act pt.pos ph est target first own) :=
     Taken.of_quiet (RowFinishes.of_edge (fun _ => True.intro) fun _ _ _ _ => True.intro)
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine Taken.of_ite (fun _ => jump) (fun _ => ?_)
   repeat' first
     | with_reducible exact .outside _

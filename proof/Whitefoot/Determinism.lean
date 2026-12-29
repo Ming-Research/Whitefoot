@@ -181,17 +181,20 @@ member's its own, whether or not the site's permission is taken
 each activation that exists one that its identity's origin began; and an end
 of life is owed only for an object that has no handle left and whose life
 has not ended. That no two objects share an identity is `CreationFresh`. -/
+abbrev Machine.WellFormed {P : Type} (m : Machine P) : Prop :=
+  (m.strands.map (·.id)).Nodup ∧ (m.store.roots.map (·.1)).Nodup ∧
+  (m.origins.map (·.1)).Nodup ∧
+  (∀ st ∈ m.strands, st.id = [] ∨
+    ∃ o k, st.id = o ++ [k] ∧ k < (m.counts o).started) ∧
+  (∀ (o : ObjId) (ob : Obj), (o, ob) ∈ m.objects → o.2 < (m.counts o.1).creations) ∧
+  (∀ a ∈ m.store.acts, a.2 < (m.counts a.1).acts) ∧
+  (∀ st ∈ m.strands, ∀ (o : ObjId) (r : Option Place), Pending.endOfLife o r ∈ st.pending →
+    ∃ ob, m.obj? o = some ob ∧ ob.handles = 0 ∧ ob.live = true)
+
+/-- Every machine an execution reaches is well formed (`Machine.WellFormed`). -/
 def ReachableWellFormed : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P),
-    Reaches c env (Machine.start c) m →
-      (m.strands.map (·.id)).Nodup ∧ (m.store.roots.map (·.1)).Nodup ∧
-      (m.origins.map (·.1)).Nodup ∧
-      (∀ st ∈ m.strands, st.id = [] ∨
-        ∃ o k, st.id = o ++ [k] ∧ k < (m.counts o).started) ∧
-      (∀ (o : ObjId) (ob : Obj), (o, ob) ∈ m.objects → o.2 < (m.counts o.1).creations) ∧
-      (∀ a ∈ m.store.acts, a.2 < (m.counts a.1).acts) ∧
-      (∀ st ∈ m.strands, ∀ (o : ObjId) (r : Option Place), Pending.endOfLife o r ∈ st.pending →
-        ∃ ob, m.obj? o = some ob ∧ ob.handles = 0 ∧ ob.live = true)
+    Reaches c env (Machine.start c) m → m.WellFormed
 
 /-- Steps respect `Machine.Same`: a step of a source from a good machine is a
 step of the same source from every good machine that holds the same state,

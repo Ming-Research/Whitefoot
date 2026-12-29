@@ -908,7 +908,7 @@ theorem inputBatch {derives : State σ → Obligation → Bool} {entering : Stat
     (ha : ArrivesAtHeader σ entering h nexts input a v)
     (hr : headerRejection derives h entering nexts = none) :
     ∃ st, Batch derives entering h nexts a st v := by
-  obtain ⟨hl, hw, hnexts, hf, harr⟩ := ha
+  obtain ⟨hl, hw, hnexts, hf, _, harr⟩ := ha
   have hder := batch_derived hr
   obtain ⟨n1, n2⟩ := formed_names hf
   cases harr with
@@ -995,11 +995,12 @@ theorem headerValues_roots {derives : State σ → Obligation → Bool} (hd : De
       (headerValues σ derives entering h).names.lookup b.name = some b.root ∧
       (headerValues σ derives entering h).rootVer b.root = some b.ver ∧
       (headerValues σ derives entering h).tyOf b.ver = some tl ∧ ∃ p, a.place b.root = some p := by
-  obtain ⟨hl, hw, _, hf, harr⟩ := id ha
+  obtain ⟨hl, hw, hwn, hf, hlist, harr⟩ := id ha
   have hm := headerSummaries_made hl (wellFormed_iff.1 hw) (headerOk_of hf)
   have wfH := (headerValues_wf hl derives (wellFormed_iff.1 hw) (headerOk_of hf)).2
   obtain ⟨w1, hc1, _⟩ := headerSummaries_covered headerExtends headerIterationsKept headerSummariesAgree ha
-  obtain ⟨_, _, pl, pu, p, bl, sl, zl, bu, su, zu, bz, sz, z, hpl, hpu, hp, hgl, hgu, _⟩ := headerCounts hd hc cok harr
+  obtain ⟨_, _, pl, pu, p, bl, sl, zl, bu, su, zu, bz, sz, z, hpl, hpu, hp, hgl, hgu, _⟩ :=
+    headerCounts hd hl hw hwn hf hlist hc cok harr
   obtain ⟨s, m, lo, hi, svl, svu, terms, hR, _, hB, _⟩ :=
     headerValues_counted hl derives hw hf hc cok hc1 hpl hpu hgl hgu
   have hk : Kept (headerSummaries entering h) s := hR.kept
@@ -1128,7 +1129,7 @@ theorem invariants_hold {derives : State σ → Obligation → Bool} (hd : Deriv
     HeldAt σ (headerValues σ derives entering h) a (clauseNames h) ∧
       ∀ s ∈ h.stated, s.scoped = true →
         Holds σ.toRelSetting (pointFrame σ (headerValues σ derives entering h) w a) s := by
-  obtain ⟨hl, hw, _, hf, harr⟩ := id ha
+  obtain ⟨hl, hw, _, hf, _, harr⟩ := id ha
   obtain ⟨st, B⟩ := inputBatch ha hr
   have wfH := (headerValues_wf hl derives (wellFormed_iff.1 hw) (headerOk_of hf)).2
   have hM : ∀ y ∈ clauseNames h, Meets (pointFrame σ st v a) (pointFrame σ (headerValues σ derives entering h) w a) y :=

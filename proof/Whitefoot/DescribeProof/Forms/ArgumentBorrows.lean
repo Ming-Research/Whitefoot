@@ -52,9 +52,9 @@ theorem prefix_borrows (h : DescribePremises w permits src env start received)
   obtain ⟨good, run⟩ := row_runs runs ready found
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
   have next := (ArgumentCut.next cut walk).prefix path
-  let d := RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state next
-  exact borrowed_of_owned (EventCut.follows_present d (h.ownership.headers free) h.ownership.named h.ownership.states
-    ((h.ownership.borrows free m s strand f fn j _ input node run (Others.read_ready runs.toLandsAt ready) point
+  let d := RowPart.ofPrefix good (h.tries free).attempts run point body atNode state next
+  exact borrowed_of_owned (EventCut.follows_present d (h.tries free).headers h.ownership.named h.ownership.states
+    ((h.ownership.borrows free m s strand f fn j _ input node (Realized.run_running.mp run) (Others.read_ready runs.toLandsAt ready) point
       d.nodeAtRow).1 names fuel args k u acc source path x rest fin t evs cut direct after more p keys walk))
 
 /-- Each direct borrow the first row of a part move writes to the binding that
@@ -71,9 +71,9 @@ theorem held_borrows (h : DescribePremises w permits src env start received)
   have runs := h.runsAt free reach
   obtain ⟨good, run⟩ := row_runs runs site.ready site.found
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
-  let d := RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state cut
-  exact borrowed_of_owned (EventCut.held_present d (h.ownership.headers free) h.ownership.named h.ownership.states
-    ((h.ownership.borrows free m s strand f fn j _ input node run (Others.read_ready runs.toLandsAt site.ready) point
+  let d := RowPart.ofPrefix good (h.tries free).attempts run point body atNode state cut
+  exact borrowed_of_owned (EventCut.held_present d (h.tries free).headers h.ownership.named h.ownership.states
+    ((h.ownership.borrows free m s strand f fn j _ input node (Realized.run_running.mp run) (Others.read_ready runs.toLandsAt site.ready) point
       d.nodeAtRow).2 names fuel held next site.source site.path before x a rest p keys u acc split direct cut))
 
 end Kernel.FormsProof

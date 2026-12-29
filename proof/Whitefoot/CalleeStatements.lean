@@ -725,6 +725,7 @@ theorem calleeCode_touchesAccumulate {c : SiteCode} {J : Judges SitePlace}
     {now : Option Begun} {a : Access} (covered : CalleeAccessCovered c m y h now a)
     (runs : ∀ b, now = some b → b.point.fn = g) {cell : Place}
     (apart : ∀ b, now = some b → CalleeApart c f b y h.act x cell)
+    (target : c.AccumulationTarget cell)
     (outside : h.act.holds cell.root = false) (dests : ∀ d ∈ h.dests, (m.standsFor d).overlaps cell = false)
     (touch : (m.standsFor a.place).overlaps cell = true) :
     ∃ b p s, now = some b ∧ (MemberCtx.body c.base.params c.base.source f x).stmt? p = some s ∧
@@ -739,9 +740,11 @@ theorem calleeCode_touchesAccumulate {c : SiteCode} {J : Judges SitePlace}
     rcases touch with h | h
     · exact h.1.symm
     · exact h.1
-  rcases covered with own | ⟨d, among, covers⟩ | ⟨b, k, at_, ctx, u, told, notOwn, _, place⟩
+  rcases covered with own | external
   · rw [root, outside] at own
     cases own
+  rcases external.listed (root.symm ▸ target.mutable_root) with
+    ⟨d, among, covers⟩ | ⟨b, k, at_, ctx, u, told, notOwn, _, place⟩
   · have no := dests d among
     rw [Place.covers_overlaps covers touch] at no
     cases no

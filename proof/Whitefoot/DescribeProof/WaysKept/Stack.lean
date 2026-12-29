@@ -35,10 +35,17 @@ def StackKept (x y : Strand P) : Prop :=
 theorem StackKept.same {x y : Strand P} (h : stackActs y = stackActs x) : StackKept x y :=
   ⟨by rw [h]; exact List.tail_suffix _, fun _ => h⟩
 
+/-- The waiting frames themselves survive, including their saved points. -/
+def FramesKept (x y : Strand P) : Prop :=
+  x.frames.tail <:+ y.frames ∧ (¬ (x.pending = [] ∧ x.mode = .run) → stackActs y = stackActs x)
+
+theorem FramesKept.same {x y : Strand P} (h : y.frames = x.frames) : FramesKept x y :=
+  ⟨by rw [h]; exact List.tail_suffix _, fun _ => congrArg (List.map Frame.act) h⟩
+
 /-- A step's result `n` that ends the execution or sets a record of the
 strand of `x` that keeps its stack. -/
 private def Sets (x : Strand P) (n : Machine P) : Prop :=
-  n.ended.isSome = true ∨ ∃ (M : Machine P) (y : Strand P), n = M.setStrand y ∧ y.id = x.id ∧ StackKept x y
+  n.ended.isSome = true ∨ ∃ (M : Machine P) (y : Strand P), n = M.setStrand y ∧ y.id = x.id ∧ FramesKept x y
 
 private theorem goto_acts (y : Strand P) (p : P) : (y.goto p).id = y.id ∧ stackActs (y.goto p) = stackActs y := by
   unfold Strand.goto stackActs
@@ -48,8 +55,16 @@ private theorem goto_acts (y : Strand P) (p : P) : (y.goto p).id = y.id ∧ stac
   · exact ⟨rfl, rfl⟩
 
 private theorem Sets.goto {x y : Strand P} {M : Machine P} (p : P) (id : y.id = x.id)
-    (acts : stackActs y = stackActs x) : Sets x (M.setStrand (y.goto p)) :=
-  .inr ⟨M, y.goto p, rfl, (goto_acts y p).1.trans id, .same ((goto_acts y p).2.trans acts)⟩
+    (frames : y.frames = x.frames) : Sets x (M.setStrand (y.goto p)) :=
+  .inr ⟨M, y.goto p, rfl, (goto_acts y p).1.trans id, by
+    refine ⟨?_, fun _ => (goto_acts y p).2.trans (congrArg (List.map Frame.act) frames)⟩
+    rw [← frames]
+    unfold Strand.goto
+    split
+    · rename_i eq
+      rw [eq]
+      exact List.suffix_cons _ _
+    · exact List.tail_suffix _⟩
 
 private theorem emitEnded (m : Machine P) (s : StrandId) (ks : List EvKind) : (m.emit s ks).ended = m.ended := by
   unfold Machine.emit
@@ -57,7 +72,7 @@ private theorem emitEnded (m : Machine P) (s : StrandId) (ks : List EvKind) : (m
 
 private theorem pendingSets {m n : Machine P} {st : Strand P} {p : Pending} {e : List Effect}
     (h : pendingStep m st p = .next n e) :
-    ∃ (M : Machine P) (y : Strand P), n = M.setStrand y ∧ y.id = st.id ∧ stackActs y = stackActs st := by
+    ∃ (M : Machine P) (y : Strand P), n = M.setStrand y ∧ y.id = st.id ∧ y.frames = st.frames := by
   cases p <;> simp only [pendingStep] at h <;> repeat' split at h
   all_goals first
     | (cases h; done)
@@ -68,7 +83,7 @@ private theorem controlSets {m n : Machine P} {st : Strand P} {f : Frame P} {cal
     {ctl : Control P} {accs : List Access} {eff e : List Effect}
     (h : applyControl env m st f callers ctl accs eff = .next n e) :
     n.ended.isSome = true ∨ ∃ (M : Machine P) (y : Strand P), n = M.setStrand y ∧ y.id = st.id ∧
-      (callers.map (·.act) <:+ stackActs y ∨ y.frames = st.frames) := by
+      (callers <:+ y.frames ∨ y.frames = st.frames) := by
   cases ctl <;> simp only [applyControl] at h <;> repeat' split at h
   all_goals first
     | (cases h; done)
@@ -78,8 +93,6 @@ private theorem controlSets {m n : Machine P} {st : Strand P} {f : Frame P} {cal
     | (cases h; exact .inr ⟨_, _, rfl, rfl, .inr rfl⟩)
     | (cases h
        refine .inr ⟨_, _, rfl, rfl, .inl ?_⟩
-       unfold stackActs
-       simp only [List.map_append, List.map_cons]
        exact (List.suffix_cons _ _).trans (List.suffix_append _ _))
     | (cases h
        refine .inl ?_
@@ -122,15 +135,13 @@ private theorem strandSets {m n : Machine P} {s : StrandId} {x : Strand P} {e : 
           rcases controlSets h with done | ⟨M, y, eq, id, kept⟩
           · exact .inl done
           · refine .inr ⟨M, y, eq, id, ?_, fun no => (no ⟨hp, hm⟩).elim⟩
-            have tail : (stackActs x').tail = callers.map (·.act) := by
-              unfold stackActs
+            have tail : x'.frames.tail = callers := by
               rw [frames]
               rfl
             rcases kept with kept | same
             · rw [tail]
               exact kept
             · have same : y.frames = x'.frames := same
-              unfold stackActs
               rw [same]
               exact List.tail_suffix _
     | joining ids cells next =>
@@ -155,9 +166,9 @@ private theorem strandSets {m n : Machine P} {s : StrandId} {x : Strand P} {e : 
 
 /-- A step that ends nothing keeps the stack of each strand: all of it where the
 strand executes no row in it, and all but its top where it does. -/
-theorem step_acts {u v : Machine P} {src : StepSource} {s : StrandId} {x : Strand P}
+theorem step_frames {u v : Machine P} {src : StepSource} {s : StrandId} {x : Strand P}
     (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v) (live : v.ended = none)
-    (get : u.strand? s = some x) : ∃ y, v.strand? s = some y ∧ StackKept x y := by
+    (get : u.strand? s = some x) : ∃ y, v.strand? s = some y ∧ FramesKept x y := by
   cases src with
   | terminate =>
     have ended := terminate_ended step
@@ -203,6 +214,13 @@ theorem step_acts {u v : Machine P} {src : StepSource} {s : StrandId} {x : Stran
       have sid : st.id = s := strand?_id get
       exact ⟨_, FrameStep.strand?_setStrand_self n sid kept, .same rfl⟩
     · exact ⟨x, StrandSteps.otherKeeps reach step get same, .same rfl⟩
+
+theorem step_acts {u v : Machine P} {src : StepSource} {s : StrandId} {x : Strand P}
+    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v) (live : v.ended = none)
+    (get : u.strand? s = some x) : ∃ y, v.strand? s = some y ∧ StackKept x y := by
+  obtain ⟨y, found, kept⟩ := step_frames reach step live get
+  refine ⟨y, found, ?_, kept.2⟩
+  simpa only [stackActs, List.map_tail] using kept.1.map Frame.act
 
 /-- From the machine `x` to a later one that runs, before which strand `s` came
 to no row of `act`, the activations from `act` down stay on its stack. -/
@@ -289,7 +307,7 @@ theorem called_live (h : DescribePremises w permits src env start received)
     (after : earlier.length < later.length) (live : n.ended = none) {a : ActId} (mine : a.1 = act.1)
     (there : a ∈ made.store.acts) : a ∈ n.store.acts := by
   have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
-      (w.realized src env start received).Reached n ∧ (w.realized src env start received).AgreedRun n := fun n reach => (h.runsAt free reach).owned
+      (w.realized src env start received).run.Reached n ∧ (w.realized src env start received).run.AgreedRun n := fun n reach => (h.runsAt free reach).owned
   have within := before.trans sub
   have exn := execution_suffix ms n later ex within
   have inside : (made :: earlier) <:+ (n :: later) := by
@@ -312,18 +330,20 @@ theorem called_live (h : DescribePremises w permits src env start received)
   have on : act.1 = s := by
     rw [← own]
     exact (ExitHistory.frame_ids reached going mem g top).trans sid
-  by_cases outer : CallerAct (w.realized src env start received) a
+  by_cases outer : CallerAct (w.realized src env start received).run a
   · -- The activation of the entry's caller is in every store.
     exact (FrameReach.lends_reaches (newest_reached exn) outer).2.1
   -- The activation is on the caller's stack when it calls.
   have listed : a ∈ act :: callers.map (·.act) := by
-    have count := (CountSteps.counted (h.ownership.handles free) (h.ownership.quiet free) (h.ownership.walks free)
-      (h.ownership.starts free) reached run).resolve_right fun ended => by
+    have count := (CountSteps.counted (Realized.run_rowsKeepHandles h.memberFree (h.ownership.handles free))
+      (Realized.run_hostValues h.memberFree (h.ownership.quiet free)) (Realized.run_exits h.memberFree (h.ownership.walks free))
+      (Realized.run_starts h.memberFree (h.ownership.starts free)) reached run).resolve_right fun ended => by
         rw [going] at ended
         cases ended.1
-    obtain ⟨y, hy, id, covers⟩ := (count.cover a there).resolve_left outer
+    obtain ⟨y, hy, id, covers⟩ := ((count.cover a there).resolve_left outer).resolve_left (fun aside => aside.2 rfl)
     have same : y = strand := by
       have look := OtherRoots.strand_of reached hy
+      change a.1 = y.id at id
       rw [← id, mine, on] at look
       exact Option.some.inj (look.symm.trans found)
     subst same
@@ -381,7 +401,7 @@ theorem called_live (h : DescribePremises w permits src env start received)
         rw [frames, ← own]
         exact List.suffix_refl _
       · have away : ¬ strand.atHost := ready_away row.ready found
-        exact absurd ((record_kept reached found mine (not_supplied (R := w.realized src env start received) found away step) step
+        exact absurd ((record_kept reached found mine (not_supplied (R := (w.realized src env start received).run) found away step) step
           running).trans found) stays
   obtain ⟨Y, found', kept⟩ := below_kept first later n exn live sub1
     (fun x rest sub' size f own' ready => row.last x rest ((sub'.trans (List.suffix_cons _ _)).trans before)
@@ -389,7 +409,7 @@ theorem called_live (h : DescribePremises w permits src env start received)
       ((plain x rest ((sub'.trans (List.suffix_cons _ _)).trans within) f ready).trans own') ready)
     (fun x rest sub' X look busy => by
       have reach := newest_reached (execution_suffix ms x rest ex ((sub'.trans (List.suffix_cons _ _)).trans within))
-      have shape := (reached_strands (good x reach).1.1 reach).2.2 X (List.mem_of_find?_eq_some look)
+      have shape := (reached_strands (good x reach).1.1 (good x reach).1.2.2.1).2.2 X (List.mem_of_find?_eq_some look)
       cases ended : X.completed with
       | false => rfl
       | true => exact absurd (shape.done ended) busy)
