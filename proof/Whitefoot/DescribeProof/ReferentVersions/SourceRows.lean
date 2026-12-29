@@ -360,7 +360,7 @@ theorem signature_route {row : RowRegion} {store : Store} {p : Place}
   refine ⟨e, mem, cat, param, direct.offsets eval, reached.offsets eval, ?_⟩
   intro mode plain
   have whole := (counted member).2.1 plain
-  unfold Goes at goes
+  unfold RegionReads.Goes at goes
   rw [mode] at goes
   refine ⟨?_, ts, goes.2, pre, whole.2.1⟩
   refine seen_alike (steps := e.path.steps) ?_ (region_alike row (fun _ => some 0) eval)
