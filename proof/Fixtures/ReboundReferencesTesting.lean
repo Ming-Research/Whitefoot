@@ -7,7 +7,7 @@ import Whitefoot.StateAcceptance
 Programs beside those of `ReboundReferences.lean`, where the reference is a
 `match`'s binder or its scrutinee, a parameter, a run of a parameter, or one
 of two that trade places, or where a binding of the loop's body is its place
-for a while. What each run holds is worked out by hand from the draft: a
+for a while. What each run holds is worked out by hand from the specification: a
 rebinding writes no storage [REF-1], a write changes the place the reference
 has then [STATE-3], and a binder is a reference below its scrutinee [OWN-13].
 Then the loop invariants that read through such a reference, owed at the

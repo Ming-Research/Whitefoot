@@ -6,7 +6,7 @@ import Fixtures.CallPremises
 `CallPremises.lean` asks the premises of `CallReturned` of `take_back` and
 `place_back` on a formal's window. Here every storage row is called on the
 windows of the caller's own reference parameters, under the effect row its
-record declares in PRE-1 (`spec/next/kernel-appendix.md`), which the caller's
+record declares in PRE-1 (`spec/kernel-appendix.md`), which the caller's
 row repeats. The windows after each call are written by hand from OP-17's
 Result value cells. `append` and `split_off` declare of their destination its
 free slots and its length alone, so its version may differ from the store in a

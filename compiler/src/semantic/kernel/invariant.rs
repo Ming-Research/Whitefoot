@@ -1,4 +1,4 @@
-//! C7, the invariants [INV-1, INV-2, STATE-5]: the invariants a type
+//! C7, the invariants [REL-3, INV-2, STATE-5]: the invariants a type
 //! carries, each lifted to the path of steps that reaches the part whose
 //! type declares it, and the walk's three invariant sources: a type's
 //! invariants at a function's boundary and at a formation ([`boundary`]),

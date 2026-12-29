@@ -6,10 +6,11 @@
 # workflow runs only when the engine asks, by hand, and
 # runs only what it is asked for: the Rust tests it is given by name, the
 # gate's correctness groups `static` and `runtime` when it is given them as
-# checks, and the Lean models' check `proof`, the stages proof.yml runs
+# checks, and the Lean model's check `proof`, the stages proof.yml runs
 # (.github/proof-check.sh). A Lean build estimated at 600 seconds or more is
 # divided over six or three machines while there is room (the jobs `proof-start`
-# and `proof-part`), and `proof` alone judges the check. Every other check is the full workflows' (gate.yml,
+# and `proof-part`), and `proof` alone judges the check, building nothing more
+# where a part did not pass. Every other check is the full workflows' (gate.yml,
 # io-hosts.yml, sanitizers.yml, proof.yml, map-sanitizers.yml and
 # design-readiness.yml), which the check before a merge runs once on the commit
 # to merge.
@@ -20,17 +21,13 @@
 # One conformance case is named `conformance/<id>`, its id in
 # tests/conformance/manifest.jsonl: the corpus test then walks only the cases
 # named (WHITEFOOT_CONFORMANCE_CASES), after the other tests named, and each
-# is one test of the results. One entry of the verdict ledger is named
-# `ledger/<id>`, its id in tests/conformance/next/ledger/: the ledger test then
-# judges only the entries named (WHITEFOOT_LEDGER_ENTRIES), and each is one
-# test of the results. A test that walks the whole corpus or the whole ledger,
+# is one test of the results. A test that walks the whole corpus,
 # or that the list `.github/fast-whole-walks.txt` of main's commit names
 # (decision fast-checks-never-run-a-whole-walk), is not run by this workflow:
 # `fast-state.sh names` skips it before anything is built, and the results record
 # the name as a skipped test with the reason; the reason names the part to name
 # instead where the list gives one, and the full check runs the test whole. A
-# `conformance/<id>` or `ledger/<id>` is refused, as a failed test, for a commit
-# whose corpus or ledger test does not read the names named.
+# `conformance/<id>` fails on a commit whose adapter cannot select named cases.
 #
 # The tests run asking libtest for each test's seconds (`-Z unstable-options
 # --report-time`), which .github/junit.py writes as the testcase's time, so
@@ -147,6 +144,11 @@ permissions:
 
 env:
   WHITEFOOT_LOT_MANIFEST: ${{ inputs.batch_manifest }}
+  # A fetch from GitHub sometimes stalls for up to 20 minutes. Git gives up on
+  # one under 1000 bytes a second for 60 seconds, and actions/checkout tries
+  # it again, three times in all.
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
   CARGO_TERM_COLOR: never
 
 jobs:
@@ -200,11 +202,10 @@ jobs:
       # One name a line, or names apart by white space where the input holds no
       # line break; each trimmed and listed in the log, and sorted by
       # `fast-state.sh names` from the commit's sources (the files `names`,
-      # `cases`, `ledger`, `named`, `skipped` and `refused` in $RUNNER_TEMP): a
+      # `cases`, `named`, `skipped` and `refused` in $RUNNER_TEMP): a
       # name that is the form of a libtest name, words of letters, digits and
       # `_` joined by `::`, is given to cargo; `conformance/` and a case's id, of
-      # lowercase letters, digits and `-`, to the corpus test; `ledger/` and an
-      # entry's id to the ledger test; a name on the list of whole walks is
+      # lowercase letters, digits and `-`, to the corpus test. A whole walk is
       # skipped, with the part to name instead where the list gives one. Any
       # other is no test's name: it is said, and given to none.
       - name: Read the names
@@ -255,7 +256,7 @@ jobs:
           WHITEFOOT_TIME_BUDGET_RECORD: ${{ env.BUILD_BUDGET_RECORD }}
         run: |
           set -o pipefail
-          bash "$FAST_SCRIPT" select "$RUNNER_TEMP/names" "$RUNNER_TEMP/cases" "$RUNNER_TEMP/ledger" > "$RUNNER_TEMP/selection"
+          bash "$FAST_SCRIPT" select "$RUNNER_TEMP/names" "$RUNNER_TEMP/cases" > "$RUNNER_TEMP/selection"
           echo "Built for the names: $(tr '\n' ' ' < "$RUNNER_TEMP/selection")"
           mapfile -t selection < "$RUNNER_TEMP/selection"
           if [ ${#selection[@]} -eq 0 ]; then
@@ -300,7 +301,6 @@ jobs:
           set -o pipefail
           mapfile -t names < "$RUNNER_TEMP/names"
           mapfile -t cases < "$RUNNER_TEMP/cases"
-          mapfile -t ledger < "$RUNNER_TEMP/ledger"
           mapfile -t selection < "$RUNNER_TEMP/selection"
           # A name in no program built runs nothing; the engine says so.
           if [ ${#selection[@]} -eq 0 ]; then names=(); fi
@@ -345,20 +345,12 @@ jobs:
             timed "$RUNNER_TEMP/tests.log" fast/tests "${tests[@]}" "${selection[@]}" \
               --no-fail-fast -- "${times[@]}" --exact --include-ignored "${names[@]}"
           fi
-          # The corpus test walks only the cases named and the ledger test judges
-          # only the entries named, in one run of the corpus program.
-          walks=()
+          # The corpus test walks only the cases named.
           if [ ${#cases[@]} -gt 0 ]; then
             export WHITEFOOT_CONFORMANCE_CASES="${cases[*]}"
-            walks+=(conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path)
-          fi
-          if [ ${#ledger[@]} -gt 0 ]; then
-            export WHITEFOOT_LEDGER_ENTRIES="${ledger[*]}"
-            walks+=(conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules)
-          fi
-          if [ ${#walks[@]} -gt 0 ]; then
+            walk=conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path
             timed "$RUNNER_TEMP/cases.log" fast/cases \
-              "${tests[@]}" --test corpus -- "${times[@]}" --exact --nocapture "${walks[@]}"
+              "${tests[@]}" --test corpus -- "${times[@]}" --exact --nocapture "$walk"
           fi
           exit "$failed"
 
@@ -399,6 +391,8 @@ jobs:
           RUN: ${{ steps.run.outcome }}
           TIMING: ${{ steps.timing.outcome }}
           BUDGET: ${{ steps.budget.outcome }}
+          # The build's record, so that a build run-check.pl stopped is said so.
+          WHITEFOOT_TIME_BUDGET_RECORD: ${{ env.BUILD_BUDGET_RECORD }}
         run: |
           if [ "$ANY" != true ]; then
             python3 -B "$FAST_JUNIT" job --job tests --out "$RUNNER_TEMP/junit/tests.xml" \
@@ -406,7 +400,7 @@ jobs:
             exit 0
           fi
           more=(--named "$RUNNER_TEMP/named" --skipped "$RUNNER_TEMP/skipped" --refused "$RUNNER_TEMP/refused" --listed "$RUNNER_TEMP/list.log")
-          if [ -s "$RUNNER_TEMP/cases" ] || [ -s "$RUNNER_TEMP/ledger" ]; then more+=(--cases-log "$RUNNER_TEMP/cases.log"); fi
+          if [ -s "$RUNNER_TEMP/cases" ]; then more+=(--cases-log "$RUNNER_TEMP/cases.log"); fi
           if [ -s "$RUNNER_TEMP/budget-out" ]; then more+=(--budget-out "$(cat "$RUNNER_TEMP/budget-out")"); fi
           python3 -B "$FAST_JUNIT" job --job tests --out "$RUNNER_TEMP/junit/tests.xml" \
             --log "$RUNNER_TEMP/tests.log" --tests-step "Run the named tests" \
@@ -616,7 +610,9 @@ jobs:
   #                the files it made
   #   proof        restores the same build, puts the files of every part over it
   #                and runs every stage; it alone judges the check and keeps the
-  #                build
+  #                build. Where a part did not pass, the check has failed: it
+  #                builds nothing, reports what every part found and keeps what
+  #                they finished
   #
   # A formal check goes first: a fast one is divided only where its own first job
   # got a machine at once and the runs of this workflow hold few enough jobs
@@ -710,9 +706,9 @@ jobs:
           restore-keys: ${{ steps.start.outputs.restore_keys }}
 
       # `room` is set where the build is divided and there are machines for it.
-      # The fast workflow holds at most 72 jobs with the parts of a check, which
-      # leaves the rest of GitHub's 120 to a check before a merge and to others
-      # (research/investigations/test-economy/lean-split-fast.md).
+      # Count the proposed parts against 81 fast jobs. Other jobs can still start
+      # independently, so this cannot reserve runners for the formal checks.
+      # See research/investigations/test-economy/lean-split-fast.md.
       - name: Divide the build and look for room
         id: room
         if: ${{ steps.size.outputs.large == 'true' }}
@@ -728,7 +724,7 @@ jobs:
           parts=$(sed -n '/^parts<</{n;p;}' "$RUNNER_TEMP/split")
           if [ "$parts" != '[]' ]; then
             : > "$RUNNER_TEMP/machines"
-            if GITHUB_OUTPUT="$RUNNER_TEMP/machines" bash "$RUNNER_TEMP/proof-room.sh" 72 30 6 3; then
+            if GITHUB_OUTPUT="$RUNNER_TEMP/machines" bash "$RUNNER_TEMP/proof-room.sh" 81 30 6 3; then
               machines=$(sed -n 's/^machines=//p' "$RUNNER_TEMP/machines")
               if [ "$machines" != 6 ]; then divide "$machines"; fi
               echo "room=true" >> "$GITHUB_OUTPUT"
@@ -751,8 +747,8 @@ jobs:
     needs: proof-start
     if: ${{ needs.proof-start.outputs.parts != '[]' }}
     strategy:
-      # The job `proof` builds what a failed part did not, and takes what the
-      # others made.
+      # The other parts go on after a failed one: the job `proof` reports the
+      # errors of all and keeps what they made.
       fail-fast: false
       matrix:
         part: ${{ fromJSON(needs.proof-start.outputs.parts) }}
@@ -815,6 +811,12 @@ jobs:
             tar --format=posix -I 'zstd -T0 -3' --null -T - -cf "$RUNNER_TEMP/products/part.tar.zst"
           ls -l "$RUNNER_TEMP/products"
 
+      # The job `proof` reports what the logs say where a part did not pass.
+      - name: Put the log with the products
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        run: |
+          cp -R "$RUNNER_TEMP/proof-logs" "$RUNNER_TEMP/products/logs"
+
       # The stage's seconds go with the products: the job `proof` publishes them
       # beside its own.
       - name: Write the stage seconds
@@ -828,7 +830,10 @@ jobs:
           python3 -B .github/junit.py stages --command proof --job "Lean part ($PART)" --unit="part-$PART" \
             --out-dir "$RUNNER_TEMP/products/stages" --record "$WHITEFOOT_TIME_BUDGET_RECORD" ${required[@]+"${required[@]}"}
 
-      - uses: actions/upload-artifact@v7
+      # .github/proof-join.sh waits for the products of a failed part where the
+      # step of this name passed.
+      - name: Upload what this machine made
+        uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
         with:
           name: proof-part-${{ matrix.part }}
@@ -841,7 +846,7 @@ jobs:
         if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
         run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
 
-  # The Lean models of the specification and their proofs, by name: the six
+  # The Lean model of the specification and its proofs, by name: the five
   # stages of proof.yml, from .github/proof-check.sh, on the commit named, as
   # its `proof/` holds them (an earlier commit of a branch may be named to see
   # what its `proof/` does). The job runs the check's script, as proof.yml
@@ -851,8 +856,11 @@ jobs:
   # the failed stages, and the engine keeps the step's whole output, every Lean
   # error uncut, in its result.
   #
-  # After a divided build it runs even where a part failed: it builds what is
-  # left and says every error. Its last check then fails it for that part.
+  # After a divided build it runs even where a part did not pass. It then builds
+  # nothing: it puts the products together, asks Lake with `--no-build` which
+  # modules are out of date, keeps the others for the next check and reports what
+  # every part found (.github/junit.py lean-parts). The step `Require every part`
+  # prints the report and fails the job.
   proof:
     needs: [proof-start, proof-part]
     if: ${{ !cancelled() && contains(fromJSON(inputs.checks || '[]'), 'proof') }}
@@ -912,10 +920,15 @@ jobs:
               git show "$from:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
             fi
           done
+          # What writes the results is this workflow's too.
+          git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/proof-check/junit.py"
           echo "PROOF_CHECK=$RUNNER_TEMP/proof-check" >> "$GITHUB_ENV"
 
       # elan installs the release `proof/lean-toolchain` pins, as in proof.yml.
+      # Where a part did not pass, Lake only says what is out of date, and the
+      # report is written without it too.
       - name: Install the pinned Lean toolchain
+        continue-on-error: ${{ needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled' }}
         working-directory: proof
         run: |
           curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
@@ -960,7 +973,16 @@ jobs:
           BEGAN: ${{ needs.proof-start.outputs.began }}
           PLANNED: ${{ steps.lake-cache.outputs.cache-matched-key != '' && 'classify' || 'cold' }}
           START: ${{ steps.lake-cache.outputs.cache-matched-key == needs.proof-start.outputs.key && 'chosen' || 'other' }}
+          FAILED: ${{ (needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled') && 'true' || '' }}
         run: bash "$RUNNER_TEMP/proof-join.sh"
+
+      - name: Report what the parts found
+        id: report
+        if: ${{ !cancelled() && (needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled') }}
+        run: |
+          python3 -B "$PROOF_CHECK/junit.py" lean-parts --proof proof --parts "$RUNNER_TEMP/parts.txt" \
+            --dir "$RUNNER_TEMP/parts" --left "$RUNNER_TEMP/parts-left" \
+            --out "$RUNNER_TEMP/junit/proof-parts.xml" --text "$RUNNER_TEMP/parts-report"
 
       - name: Name the time-budget record
         run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
@@ -969,9 +991,11 @@ jobs:
       # and 5 minutes past its budget, both cut by the deadline the job's first
       # step set; after a stopped build no later stage starts
       # (research/investigations/test-economy/proof-build-cache.md, "The
-      # build's time limit in the fast check").
+      # build's time limit in the fast check"). None runs where a part did not
+      # pass; the parts are skipped where the build was not divided.
       - name: proof
         id: stage
+        if: ${{ needs.proof-part.result == 'success' || needs.proof-part.result == 'skipped' }}
         env:
           WHITEFOOT_CHECK_TIMEOUT: 900
           WHITEFOOT_PROOF_BUILD_TIMEOUT: 1260
@@ -996,10 +1020,11 @@ jobs:
       # A cold or broad build is kept by its sources, under one passed entry per
       # tree of `proof/`; a failed or stopped one too, with the modules it
       # finished, again when it finished more (.github/proof-sources.pl `keep`),
-      # until a newer build of the same work is kept (the job `supersede`).
+      # until a newer build of the same work is kept (the job `supersede`). Where
+      # a part did not pass, the join leaves what a failed build does.
       - name: Name the build to keep
         id: keep
-        if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure' || (steps.stage.outcome == 'skipped' && steps.join.outcome == 'success')) }}
         env:
           CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
           KEPT: ${{ needs.proof-start.outputs.kept }}
@@ -1042,9 +1067,6 @@ jobs:
         env:
           STAGE: ${{ steps.stage.outcome }}
         run: |
-          # Read the result format from the workflow revision.
-          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
-          git show "$GITHUB_SHA:.github/junit.py" > "$PROOF_CHECK/junit.py"
           required=()
           if [[ "$STAGE" == success ]]; then
             required=(--require-records)
@@ -1068,16 +1090,21 @@ jobs:
 
       # A part that failed, was stopped or never ran fails the check whatever the
       # stages found, and so does one that passed and whose products are not
-      # here. `said` names them for the results.
+      # here. `said` names them for the results. The report comes first, so that
+      # the failed step says every error.
       - name: Require every part
         id: parts
-        if: ${{ !cancelled() && steps.join.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.join.outcome == 'success' || needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled') }}
         env:
           RESULT: ${{ needs.proof-part.result }}
         run: |
+          if [ -f "$RUNNER_TEMP/parts-report" ]; then cat "$RUNNER_TEMP/parts-report"; fi
           said=
           if [ "$RESULT" != success ]; then
-            ended=$(awk '$2 != "success" { printf "%s%s ended in %s", sep, $1, $2; sep = ", " }' "$RUNNER_TEMP/parts.txt")
+            ended=
+            if [ -f "$RUNNER_TEMP/parts.txt" ]; then
+              ended=$(awk '$2 != "success" { printf "%s%s ended in %s", sep, $1, $2; sep = ", " }' "$RUNNER_TEMP/parts.txt")
+            fi
             said="not every Lean part passed: ${ended:-the parts together ended in $RESULT}"
           fi
           if [ -s "$RUNNER_TEMP/parts-missing" ]; then
@@ -1094,6 +1121,7 @@ jobs:
         env:
           CHOSEN: ${{ steps.chosen.outcome }}
           JOIN: ${{ steps.join.outcome }}
+          REPORT: ${{ steps.report.outcome }}
           PARTS: ${{ steps.parts.outcome }}
           SAID: ${{ steps.parts.outputs.said }}
           STAGE: ${{ steps.stage.outcome }}
@@ -1102,21 +1130,31 @@ jobs:
         run: |
           # The file is there where a stage was stopped for memory. The checked
           # commit's junit.py may be older than the option, so the workflow's
-          # own, which `Write the stage seconds` took, reads it.
+          # own, which `Take the check's scripts` took, reads it.
           junit=.github/junit.py
           note=()
           if [ -s "$RUNNER_TEMP/proof-logs/memory" ]; then
             junit=$PROOF_CHECK/junit.py
             note=(--note "$RUNNER_TEMP/proof-logs/memory")
           fi
+          # Where a part did not pass, the stages did not run and the logs are the
+          # parts'; the report names the errors in a file of its own. Where that
+          # step failed there is no other junit.py than the checked commit's.
+          stage=(--tests-step proof --step "$STAGE" proof)
+          found=("$RUNNER_TEMP"/proof-logs/proof-build*.log)
+          if [ "$REPORT" != skipped ]; then
+            if [ -s "$PROOF_CHECK/junit.py" ]; then junit=$PROOF_CHECK/junit.py; fi
+            stage=(--step "$REPORT" 'Report what the parts found')
+            found=("$RUNNER_TEMP"/parts/*/logs/proof-build*.log)
+          fi
           logs=()
-          for log in "$RUNNER_TEMP"/proof-logs/proof-build*.log; do
+          for log in "${found[@]}"; do
             if [ -f "$log" ]; then logs+=(--log "$log"); fi
           done
           python3 -B "$junit" job --job proof --out "$RUNNER_TEMP/junit/proof.xml" \
-            ${logs[@]+"${logs[@]}"} --tests-step proof \
+            ${logs[@]+"${logs[@]}"} \
             --step "$CHOSEN" 'Require the choice of the kept build' --step "$JOIN" "Put the parts' products together" \
-            --step "$STAGE" proof --step "$PARTS" "Require every part ($SAID)" \
+            "${stage[@]}" --step "$PARTS" "Require every part ($SAID)" \
             --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the proof stages to their budgets' \
             ${note[@]+"${note[@]}"}
 

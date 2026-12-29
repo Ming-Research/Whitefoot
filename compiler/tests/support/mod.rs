@@ -180,16 +180,6 @@ const SOURCES: &[(&str, &str)] = &[
     ("completion/contract.h", COMPLETION_CONTRACT_HEADER),
     ("completion/file_adapter.h", COMPLETION_FILE_ADAPTER_HEADER),
     ("completion/bridge.h", COMPLETION_BRIDGE_HEADER),
-    (
-        "completion/snapshot_export.h",
-        whitefoot::SNAPSHOT_EXPORT_HEADER,
-    ),
-    ("completion/fork_capsule.h", whitefoot::FORK_CAPSULE_HEADER),
-    (
-        "completion/snapshot_export.c",
-        whitefoot::SNAPSHOT_EXPORT_SOURCE,
-    ),
-    ("completion/fork_capsule.c", whitefoot::FORK_CAPSULE_SOURCE),
     ("completion/file_posix.h", COMPLETION_FILE_POSIX_HEADER),
     (
         "completion/socket_address.h",
@@ -232,8 +222,6 @@ const UNITS: &[&str] = &[
     "completion/file_adapter.c",
     "completion/file_posix.c",
     "completion/completion_bridge.c",
-    "completion/snapshot_export.c",
-    "completion/fork_capsule.c",
     "completion/stop_signals.c",
     "completion/linux_io_uring.c",
     "keyed_table.c",
@@ -269,15 +257,7 @@ fn compile_native_object(
     if let Some(standard) = c_standard {
         command.arg(format!("-std={standard}"));
     }
-    // Before the restricted child arguments, whose -fno-sanitize=all keeps
-    // that closure uninstrumented.
     command.args(sanitizer_arguments());
-    if matches!(
-        name,
-        "completion/snapshot_export.c" | "completion/fork_capsule.c"
-    ) {
-        command.args(whitefoot::RESTRICTED_CHILD_COMPILE_ARGUMENTS);
-    }
     if guard_counters {
         command.arg("-DWF_GUARD_COUNTERS=1");
     }

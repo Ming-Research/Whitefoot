@@ -890,7 +890,10 @@ def DeclView.localDecls (d : DeclView) : List LocalName :=
     let fields (bs : List (String × String)) (sort : LocalSort) (inner : Nat) (site : Site) : List LocalName :=
       (numbered bs).map fun (k, (fld, b)) =>
         { name := b, domain := some .value, sort, pos := .stmt i s.scope inner,
-          field := some (fld, (bs.take k).map (·.2)), site }
+          field := match sort with
+            | .armBinder => some (fld, (bs.take k).map (·.2))
+            | _ => none,
+          site }
     let labelOf (l : Option String) (inner : Nat) : List LocalName :=
       match l with
       | some x => [{ name := x, domain := none, sort := .label, pos := .stmt i s.scope inner, site := s.site }]

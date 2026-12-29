@@ -4,7 +4,7 @@
 //! `wf-ebnf` followed by the id of the rule that owns it, so extraction keys
 //! on the info string and never on a prose anchor. GRAM-2..GRAM-5 carry the
 //! source grammar, CONST-1, CONST-2, and EFF-1 carry `const`, `cvalue`,
-//! `effects`, and `effect`, and the redesigned specification's REL-1 carries
+//! `effects`, and `effect`, and REL-1 carries
 //! the contract, invariant and relation productions.
 
 use std::collections::BTreeMap;

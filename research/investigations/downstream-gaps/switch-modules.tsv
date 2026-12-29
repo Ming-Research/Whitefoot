@@ -1,0 +1,42 @@
+graph	kind	name	rule	function	file	line	column	diagnostic
+firn-test	module	pkg::script_pool	EFF-1	reset	firn/../deps/halo-wf/lib/halo/vm/module.wfm	113	64	InvalidEffectRow
+firn-test	module	pkg::connection_events	EFF-1	subscribe_record	firn/connection_events/commands.wf	14	75	InvalidEffectRow
+firn-test	module	pkg::store	OP-7	keyspace_new	firn/store/store.wf	54	14	UnresolvedUse
+firn-test	module	pkg::scripting	EFF-1	sequence_new	firn/store/module.wfm	318	79	InvalidEffectRow
+firn-test	module	pkg::commands	EFF-1	sequence_new	firn/store/module.wfm	318	79	InvalidEffectRow
+firn-test	module	pkg::persistence	EFF-1	sequence_new	firn/store/module.wfm	318	79	InvalidEffectRow
+firn-test	module	pkg::server	EFF-1	sequence_new	firn/store/module.wfm	318	79	InvalidEffectRow
+firn-test	module	halo::heap	EFF-1	close_thread_upvalues	firn/../deps/halo-wf/lib/halo/heap/threads.wf	36	58	InvalidEffectRow
+firn-test	module	halo::vm	EFF-1	reset	firn/../deps/halo-wf/lib/halo/vm/state.wf	694	57	InvalidEffectRow
+firn-test	module	halo::embed	EFF-1	reset	firn/../deps/halo-wf/lib/halo/vm/module.wfm	113	64	InvalidEffectRow
+firn-test	entry	firn	EFF-1	reset	firn/../deps/halo-wf/lib/halo/vm/module.wfm	113	64	InvalidEffectRow
+halo-e2e	module	pkg::test	EFF-1	reset	tests/halo-e2e/../../lib/halo/vm/module.wfm	113	64	InvalidEffectRow
+halo-e2e	module	halo::heap	EFF-1	close_thread_upvalues	tests/halo-e2e/../../lib/halo/heap/threads.wf	36	58	InvalidEffectRow
+halo-e2e	module	halo::vm	EFF-1	reset	tests/halo-e2e/../../lib/halo/vm/state.wf	694	57	InvalidEffectRow
+halo-e2e	module	halo::embed	EFF-1	reset	tests/halo-e2e/../../lib/halo/vm/module.wfm	113	64	InvalidEffectRow
+halo-e2e	entry	test	EFF-1	reset	tests/halo-e2e/../../lib/halo/vm/module.wfm	113	64	InvalidEffectRow
+halo-e2e	entry	smoke	EFF-1	reset	tests/halo-e2e/../../lib/halo/vm/module.wfm	113	64	InvalidEffectRow
+halo-e2e	entry	thread_roots	EFF-1	reset	tests/halo-e2e/../../lib/halo/vm/module.wfm	113	64	InvalidEffectRow
+halo-e2e	entry	upvalue_roots	EFF-1	reset	tests/halo-e2e/../../lib/halo/vm/module.wfm	113	64	InvalidEffectRow
+halo-e2e	entry	switch_roots	EFF-1	reset	tests/halo-e2e/../../lib/halo/vm/module.wfm	113	64	InvalidEffectRow
+snowghost	module	pkg::dom	GRAM-4		renderer/dom/dom.wf	550	17	UnexpectedToken
+snowghost	module	pkg::css::selectors	EFF-1	push_type_or_universal	renderer/css/selectors/parse_simple.wf	25	175	InvalidEffectRow
+snowghost	module	pkg::style	EFF-1	structure_restyle	renderer/style/structure.wf	213	305	InvalidEffectRow
+snowghost	module	pkg::image::png	GRAM-4		renderer/image/png/expand.wf	39	11	UnexpectedToken
+snowghost	module	pkg::layout	EFF-1	structure_restyle	renderer/style/module.wfm	361	312	InvalidEffectRow
+snowghost	module	pkg::html::tree_builder	EFF-1	dispatch_html_content	renderer/html/tree_builder/dispatch.wf	160	190	InvalidEffectRow
+snowghost	module	pkg::oracle::css_selectors	EFF-1	put_selector	renderer/oracle/css_selectors/css_selectors.wf	865	188	InvalidEffectRow
+snowghost	module	pkg::oracle::page	EFF-1	structure_restyle	renderer/style/module.wfm	361	312	InvalidEffectRow
+snowghost	module	pkg::oracle::layout	EFF-1	structure_restyle	renderer/style/module.wfm	361	312	InvalidEffectRow
+snowghost	module	pkg::oracle::style	EFF-1	structure_restyle	renderer/style/module.wfm	361	312	InvalidEffectRow
+snowghost	module	pkg::tools::html_entities	OP-5	entity_before	renderer/tools/html_entities/html_entities.wf	742	8	RedundantCondition
+snowghost	module	pkg::proto::style	GRAM-4		renderer/proto/style/intern.wf	224	11	UnexpectedToken
+snowghost	entry	png_oracle	GRAM-4		renderer/image/png/expand.wf	39	11	UnexpectedToken
+snowghost	entry	dom_selftest	GRAM-4		renderer/dom/dom.wf	550	17	UnexpectedToken
+snowghost	entry	html_tree_oracle	GRAM-4		renderer/dom/dom.wf	550	17	UnexpectedToken
+snowghost	entry	css_selectors_oracle	GRAM-4		renderer/dom/dom.wf	550	17	UnexpectedToken
+snowghost	entry	style_oracle	GRAM-4		renderer/dom/dom.wf	550	17	UnexpectedToken
+snowghost	entry	html_entities	OP-5	entity_before	renderer/tools/html_entities/html_entities.wf	742	8	RedundantCondition
+snowghost	entry	proto_style	GRAM-4		renderer/dom/dom.wf	550	17	UnexpectedToken
+snowghost	entry	proto_layout	GRAM-4		renderer/dom/dom.wf	550	17	UnexpectedToken
+snowghost	entry	layout_oracle	GRAM-4		renderer/dom/dom.wf	550	17	UnexpectedToken

@@ -8,51 +8,60 @@ Part L12's statements about overlapped executions take, of a code, that the
 judgment's separations hold of the places its views stand for
 (`SeparationSound`) and that the implementation's choice takes only sites
 the judgment permits (`PermittedChoice`). For a source's code with sites
-(`SiteCode`, `SourceSites.lean`) the first holds whatever the sites are:
-every view is a run of statements, never a loop with a certificate, its
-separations are the one overlap judgment (`siteSeparate`), and a view's
-place stands only for the whole binding of the root's first activation it
-names (`siteDenotes`), so two places the judgment separates name two
-bindings. The second holds once each site's own view is permitted under the
-code's judges: every other key has the view of a site with no member.
+(`SiteCode`, `SourceSites.lean`) the first holds whatever the sites are: its
+separations, a certificate's with them, are the one overlap judgment
+(`siteSeparate`), and a view's place stands only for a whole binding of the
+root's first activation that a statement of a run accesses itself
+(`siteDenotes`), so two places the judgment separates name two bindings,
+whatever the derivation answers. The second holds once each site's own view is
+permitted under the code's judges: every other key has the view of a site with no
+member.
 A test reads the views' places by a function, `sitePlace?`, equal to the
 denotation (`sitePlace_eq_some_iff`).
 -/
 
 namespace Kernel
 
-/-- Every view of a code with sites is a run of statements. -/
-theorem SiteCode.views_run (c : SiteCode) (o : StrandId) (n : Nat) : ∃ ms, c.views o n = .run ms := by
-  unfold SiteCode.views
-  split
-  · split
-    · exact ⟨_, rfl⟩
-    · exact ⟨_, rfl⟩
-  · exact ⟨_, rfl⟩
+/-- The judgment never separates a binding from itself where two members begin
+with their accesses of it, whatever a certificate adds. Two members may write one
+binding each under a condition the other's excludes, further in. -/
+theorem siteSeparate_binding {src : Source} (R : SoloReader src) (ask : Option (List Stated)) {p q : SitePlace}
+    {r : String} (dp : p.direct = true) (dq : q.direct = true) (hp : p.place = ⟨.binding r, []⟩ ∧ p.current = none)
+    (hq : q.place = ⟨.binding r, []⟩ ∧ q.current = none) : siteSeparate R ask p q = .unproved := by
+  have same : ∀ shared answers, separatedBy shared answers p q = false := by
+    intro shared answers
+    unfold separatedBy SitePlace.loc
+    rw [hp.1, hp.2, hq.1, hq.2]
+    show (judge siteCells answers ⟨.binding r, []⟩ ⟨.binding r, []⟩ == .disjoint) = false
+    rw [judge_self]
+    rfl
+  have never : ∀ states holds, neverBoth src p q states holds = false := by
+    intro states holds
+    unfold neverBoth
+    rw [dp, dq]
+    rfl
+  unfold siteSeparate
+  dsimp only
+  rw [same, never]
+  rfl
 
-/-- The judgment never separates a place from itself. -/
-theorem siteSeparate_self (p : SitePlace) : siteSeparate p p = .unproved := by
-  unfold siteSeparate overlapsR
-  rw [judge_self]
-  decide
-
-/-- The judgment's separations of a code with sites hold of the bindings
-its views' places stand for. -/
+/-- The judgment's separations of a code with sites hold of the bindings its
+views' places stand for. -/
 theorem siteCode_separationSoundIn (c : SiteCode) (act : ActId) :
     SeparationSound c.judges c.views (siteDenotesIn act) := by
   intro o n k k' p q x y _ hp hq hsep
-  obtain ⟨_, r, rfl, rfl⟩ := hp
-  obtain ⟨_, r', rfl, rfl⟩ := hq
-  have hproved : siteSeparate ⟨.binding r, []⟩ ⟨.binding r', []⟩ = .proved := by
-    rcases hsep with h | ⟨_, l, _, _, hv, _, _⟩
-    · exact h
-    · obtain ⟨ms, hms⟩ := SiteCode.views_run c o n
-      rw [hms] at hv
-      cases hv
+  obtain ⟨_, dp, r, hp, rfl⟩ := hp
+  obtain ⟨_, dq, r', hq, rfl⟩ := hq
   by_cases hr : r = r'
   · subst hr
-    rw [siteSeparate_self] at hproved
-    cases hproved
+    exfalso
+    rcases hsep with h | ⟨_, _, _, rels, _, _, h⟩
+    · have h : siteSeparate (memberReads c.base.params c.base.source) none p q = .proved := h
+      rw [siteSeparate_binding _ _ dp dq hp hq] at h
+      cases h
+    · have h : siteSeparate (memberReads c.base.params c.base.source) (some rels) p q = .proved := h
+      rw [siteSeparate_binding _ _ dp dq hp hq] at h
+      cases h
   · have hr' : r' ≠ r := fun h => hr h.symm
     simp [Place.overlaps, Place.covers, Place.binding, hr, hr']
 
@@ -63,27 +72,34 @@ theorem siteCode_separationSound (c : SiteCode) : SeparationSound c.judges c.vie
 relates a view's place to. -/
 theorem sitePlaceIn_eq_some_iff (act : ActId) (o : StrandId) (n k : Nat) (q : SitePlace) (x : Place) :
     sitePlaceIn? act o n k q = some x ↔ siteDenotesIn act o n k q x := by
-  show sitePlaceIn? act o n k q = some x ↔ (o = [] ∧ ∃ r, q = ⟨.binding r, []⟩ ∧ x = Place.binding act r)
-  by_cases hq : o = [] ∧ ∃ r, q = (⟨.binding r, []⟩ : SitePlace)
-  · obtain ⟨rfl, r, rfl⟩ := hq
-    have e : sitePlaceIn? act [] n k ⟨.binding r, []⟩ = some (Place.binding act r) := rfl
-    rw [e]
+  show sitePlaceIn? act o n k q = some x ↔
+    (o = [] ∧ q.direct = true ∧ ∃ r, (q.place = ⟨.binding r, []⟩ ∧ q.current = none) ∧ x = Place.binding act r)
+  unfold sitePlaceIn?
+  cases o with
+  | cons a o =>
     constructor
     · intro h
       cases h
-      exact ⟨rfl, r, rfl, rfl⟩
-    · rintro ⟨-, r', h, rfl⟩
+    · rintro ⟨h, _⟩
       cases h
-      rfl
-  · have e : sitePlaceIn? act o n k q = none := by
-      obtain ⟨root, steps⟩ := q
-      cases o <;> cases root <;> cases steps <;> first | rfl | exact (hq ⟨rfl, _, rfl⟩).elim
-    rw [e]
-    constructor
-    · intro h
-      cases h
-    · rintro ⟨ho, r, hr, -⟩
-      exact (hq ⟨ho, r, hr⟩).elim
+  | nil =>
+    cases direct : q.direct with
+    | false =>
+      constructor
+      · intro h
+        cases h
+      · rintro ⟨-, h, _⟩
+        cases h
+    | true =>
+      obtain ⟨⟨⟨root, steps⟩, offsets, current⟩, fn, path, depth, here, mayHold, withheld⟩ := q
+      constructor
+      · intro h
+        cases root <;> cases steps <;> cases current <;> cases h
+        exact ⟨rfl, rfl, _, ⟨rfl, rfl⟩, rfl⟩
+      · rintro ⟨-, -, r, ⟨h, hc⟩, rfl⟩
+        cases h
+        cases hc
+        rfl
 
 theorem sitePlace_eq_some_iff (o : StrandId) (n k : Nat) (q : SitePlace) (x : Place) :
     sitePlace? o n k q = some x ↔ siteDenotes o n k q x :=

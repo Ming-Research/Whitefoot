@@ -295,8 +295,15 @@ theorem step_sees {x x' y : Sel} {a : StepR T} (sees : Sees d x x') (h : selStep
         cases cov
       · exact one_sees h nd np al nt
 
+omit [DecidableEq T] in
+theorem Sees.one {x y : Sel} (h : Sees d x y) (w : Place) (eq : x = .one w) : y = .one w := by
+  subst x
+  cases y with
+  | one q => exact congrArg Sel.one (show w = q from h).symm
+  | elems => exact h.elim
+
 /-- The walk of a path's steps in the two stores, from selections that hold the
-same over `d`. -/
+same over `d`. A single place keeps its identity, including at a cut. -/
 theorem walk_sees (nt : ∀ z, Tch z → z.covers d = false) {write : Bool} : ∀ (ss : List (StepR T)) (x x' y : Sel),
     .deref ∉ ss → (∀ s ∈ ss.dropLast, ∀ t w, s ≠ .part t w) → Sees d x x' →
     ss.foldl (ovStep tc val S) (some x) = some y →
@@ -304,10 +311,10 @@ theorem walk_sees (nt : ∀ z, Tch z → z.covers d = false) {write : Bool} : �
       (ss.take k).foldl (ovStep tc val S) (some x) = some (.one w) → Tch w ∨ StorageAlike tc E S Tch w step) →
     (∃ z ∈ y.accessed write, z.covers d = true) →
     ∃ y', (stepsDuringCall ss).foldl (ovStep tc val E) (some x') = some y' ∧
-      ∃ z ∈ y'.accessed write, z.covers d = true
+      (∃ z ∈ y'.accessed write, z.covers d = true) ∧ (∀ w, y = .one w → y' = .one w)
   | [], x, x', y, _, _, sees, h, _, hy => by
     obtain rfl := Option.some.inj h
-    exact ⟨x', rfl, sees_accessed sees hy⟩
+    exact ⟨x', rfl, sees_accessed sees hy, sees.one⟩
   | [a], x, x', y, nd, _, sees, h, al, hy => by
     have ne : a ≠ .deref := fun e => nd (e ▸ List.mem_cons_self)
     have h : selStep tc val S x a = some y := h
@@ -328,14 +335,19 @@ theorem walk_sees (nt : ∀ z, Tch z → z.covers d = false) {write : Bool} : �
             obtain rfl := List.mem_singleton.mp (show z ∈ [q] from hz)
             rw [nt _ hit] at cov
             cases cov
-          · exact part_sees h al nt hy
+          · obtain ⟨y', hy', hit⟩ := part_sees h al nt hy
+            refine ⟨y', hy', hit, ?_⟩
+            rintro w' rfl
+            simp only [selStep] at h
+            obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp h
+            cases eq
     · have np : ∀ t w, a ≠ .part t w := fun t w e => part ⟨t, w, e⟩
       obtain ⟨y', hy', sees'⟩ := step_sees sees h ne np (over_accessed hy) al nt
       have same : a.duringCall = a := by
         cases a with
         | part t w => exact absurd rfl (np t w)
         | _ => rfl
-      refine ⟨y', ?_, sees_accessed sees' hy⟩
+      refine ⟨y', ?_, sees_accessed sees' hy, sees'.one⟩
       show selStep tc val E x' a.duringCall = some y'
       rw [same]
       exact hy'
@@ -392,6 +404,90 @@ structure StepsAlike (tc : TypeCells T) (val : Valuation) (E S : Store) (Tch : P
   alike : ∀ (k : Nat) (step : StepR T) (w : Place), ss[k]? = some step →
     (ss.take k).foldl (ovStep tc val S) start = some (.one w) → Tch w ∨ StorageAlike tc E S Tch w step
 
+omit [DecidableEq T] in
+/-- At the first difference of two walks, both have reached the same storage.
+A step from captured elements depends only on the elements and the offsets. -/
+private theorem changed_step {start : Option Sel} {ss : List (StepR T)} {y : Sel}
+    (sel : ss.foldl (ovStep tc val S) start = some y)
+    (diff : ss.foldl (ovStep tc val E) start ≠ some y) :
+    ∃ k step w, ss[k]? = some step ∧
+      (ss.take k).foldl (ovStep tc val S) start = some (.one w) ∧
+      (ss.take k).foldl (ovStep tc val E) start = some (.one w) ∧
+      ∃ z, selStep tc val S (.one w) step = some z ∧ selStep tc val E (.one w) step ≠ some z := by
+  induction ss generalizing start with
+  | nil => exact absurd sel diff
+  | cons a ss ih =>
+    rw [List.foldl_cons] at sel diff
+    by_cases eq : ovStep tc val E start a = ovStep tc val S start a
+    · rw [eq] at diff
+      obtain ⟨k, step, w, here, now, old, lost⟩ := ih sel diff
+      refine ⟨k + 1, step, w, here, now, ?_, lost⟩
+      rwa [List.take_succ_cons, List.foldl_cons, eq]
+    cases start with
+    | none => exact absurd rfl eq
+    | some x =>
+      cases x with
+      | elems b es => cases a <;> exact absurd rfl eq
+      | one w =>
+        change selStep tc val E (.one w) a ≠ selStep tc val S (.one w) a at eq
+        cases h : selStep tc val S (.one w) a with
+        | some z => exact ⟨0, a, w, rfl, rfl, rfl, z, h, fun e => eq (e.trans h.symm)⟩
+        | none =>
+          change ss.foldl (ovStep tc val S) (selStep tc val S (.one w) a) = some y at sel
+          rw [h, walk_sees.foldl_none] at sel
+          cases sel
+
+omit [DecidableEq T] in
+/-- A changed selection under a common base requires a write covering that
+base, or a change of length at a part or page. Ordinary indexing uses the
+captured offset even when the length changes. Bounds are a separate judgment. -/
+theorem StepsAlike.changed {start : Option Sel} {ss : List (StepR T)} {y : Sel}
+    (h : StepsAlike tc val E S Tch start ss) (sel : ss.foldl (ovStep tc val S) start = some y)
+    (diff : ss.foldl (ovStep tc val E) start ≠ some y) :
+    ∃ k step w, ss[k]? = some step ∧
+      (ss.take k).foldl (ovStep tc val S) start = some (.one w) ∧
+      (ss.take k).foldl (ovStep tc val E) start = some (.one w) ∧
+      (Tch w ∨ ((∃ t i, step = .page t i) ∨ (∃ t p, step = .part t p)) ∧
+        wordAt E w Layout.len ≠ wordAt S w Layout.len) := by
+  obtain ⟨k, step, w, here, now, old, z, hz, lost⟩ := changed_step sel diff
+  refine ⟨k, step, w, here, now, old, ?_⟩
+  rcases h.alike k step w here now with touch | al
+  · exact .inl touch
+  right
+  have nd : step ≠ .deref := fun e => h.plain (e ▸ List.mem_iff_getElem?.mpr ⟨k, here⟩)
+  cases step with
+  | deref => exact absurd rfl nd
+  | field | payload | measure => exact absurd hz lost
+  | key | keys =>
+    simp only [selStep] at hz lost
+    split at hz
+    · rename_i b t ps hv
+      obtain ⟨b', t', ps', hv'⟩ := al.parts b t ps hv
+      rw [hv'] at lost
+      exact absurd hz lost
+    · cases hz
+  | segment t i =>
+    simp only [selStep] at hz lost
+    split at hz
+    · rename_i v n hd cap hv desc
+      obtain ⟨v', hv', ext⟩ := al.segments t i v rfl hv
+      obtain ⟨n', desc', _⟩ := al.words t rfl n hd cap desc
+      simp only [hv', desc', ext] at lost
+      exact absurd hz lost
+    · cases hz
+  | index t _ | range t _ _ | segAll t | page t _ | part t _ =>
+    cases desc : descriptor S w with
+    | none => simp [selStep, desc] at hz
+    | some d =>
+      obtain ⟨n, hd, cap⟩ := d
+      obtain ⟨n', desc', _⟩ := al.words t rfl n hd cap desc
+      simp only [selStep, desc, desc'] at hz lost
+      first
+      | exact absurd hz lost
+      | refine ⟨by first | exact .inl ⟨_, _, rfl⟩ | exact .inr ⟨_, _, rfl⟩, fun same => ?_⟩
+        obtain rfl := Option.some.inj ((ov_desc_words desc').1.symm.trans (same.trans (ov_desc_words desc).1))
+        exact absurd hz lost
+
 theorem StepsAlike.back {start : Option Sel} {ss : List (StepR T)} (h : StepsAlike tc val E S Tch start ss)
     (nt : ∀ z, Tch z → z.covers d = false) {write : Bool} {y : Sel} (sel : ss.foldl (ovStep tc val S) start = some y)
     (hy : ∃ z ∈ y.accessed write, z.covers d = true) :
@@ -401,7 +497,9 @@ theorem StepsAlike.back {start : Option Sel} {ss : List (StepR T)} (h : StepsAli
   | none =>
     rw [walk_sees.foldl_none] at sel
     cases sel
-  | some x => exact walk_sees nt ss x x y h.plain h.part (sees_refl x) sel h.alike hy
+  | some x =>
+    obtain ⟨y', eq, hit, _⟩ := walk_sees nt ss x x y h.plain h.part (sees_refl x) sel h.alike hy
+    exact ⟨y', eq, hit⟩
 
 omit [DecidableEq T] in
 /-- The word a position reads is found through the steps before it. -/

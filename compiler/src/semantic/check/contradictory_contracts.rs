@@ -1,12 +1,10 @@
-//! [CALL-6] A contract whose postconditions of one route and requirements
-//! are contradictory while the requirements alone are not rejects at its
-//! declaration. Under the draft's rules the new checker judges each contract
-//! once ([`judge_contract`]): a function's with or without a body, and an
-//! interface member's, which is formed before any type's invariants and
-//! waits for them. The reads of a member's requirements are judged here
-//! too, those of the requirements of a function with no body, and those of a
-//! type's invariants, which are owed in the state of a function whose one
-//! parameter is their binder [REL-3].
+//! [CALL-6] A contract whose postconditions of one route and requirements are contradictory while
+//! the requirements alone are not rejects at its declaration. The checker judges each contract once
+//! ([`judge_contract`]): a function's with or without a body, and an interface member's, which is
+//! formed before any type's invariants and waits for them. The reads of a member's requirements are
+//! judged here too, those of the requirements of a function with no body, and those of a type's
+//! invariants, which are owed in the state of a function whose one parameter is their binder
+//! [REL-3].
 
 use std::collections::HashMap;
 use std::sync::PoisonError;
@@ -15,7 +13,7 @@ use super::analysis_inputs::CheckerNames;
 use super::{CheckStop, CheckedFunctionInventory, FunctionSignature, TypeContext};
 use crate::syntax::NodeId;
 use crate::semantic::analysis_form::self_call::{ContractInputs, judge_contract, judge_entry};
-use crate::semantic::analysis_form::{AnalysisInputs, ConstGenericNames, DraftStop, SourceNames};
+use crate::semantic::analysis_form::{AnalysisInputs, GenericNames, FormStop, SourceNames};
 use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::goal::CheckedRequirement;
 use crate::semantic::kernel::invariant::positions::LimitSite;
@@ -25,9 +23,9 @@ use crate::semantic::model::{
     BindingId, CheckedFunction, CheckedMode, CheckedNominalKind, CheckedParameter, CheckedType, FunctionId, NominalId,
 };
 use crate::semantic::{SemanticCompilerFailure, SemanticIssueKind, SemanticRule, UnsupportedSemanticFeature};
-use crate::{DeclarationRole, RuleSet};
+use crate::DeclarationRole;
 
-/// The repair of a contract the new checker finds contradictory [DIAG-5].
+/// The repair of a contract the checker finds contradictory [DIAG-5].
 const REPAIR: &str = "weaken or remove a postcondition, so that the listed ones can hold together where every requirement does; a type's invariant holds of every value of the type";
 
 /// The id an interface member has in the table and the callee rows of its
@@ -39,7 +37,7 @@ const MEMBER: FunctionId = FunctionId(0);
 pub(super) struct MemberContract {
     signature: FunctionSignature,
     requirements: Vec<CheckedRequirement>,
-    /// The new formation's clauses.
+    /// The formation's clauses.
     contract: DeclaredContract,
 }
 
@@ -80,7 +78,7 @@ impl TypeContext<'_> {
             if let Ok(run) = &run {
                 questions::note(&functions[*index].function.name, run);
             }
-            if let Err(DraftStop::State(failure)) = run {
+            if let Err(FormStop::State(failure)) = run {
                 return Err(failure.into());
             }
             found.insert(functions[*index].function.id, run);
@@ -117,25 +115,19 @@ impl TypeContext<'_> {
             Ok(run) => read(self, signature, run),
             // [INV-2] a call of a function whose definition the build
             // supplies is refused where it is written.
-            Err(DraftStop::OverLimit(over)) if matches!(over.site, LimitSite::Construct(_)) => Ok(()),
-            Err(stop) => Err(self.draft_stop(stop)),
+            Err(FormStop::OverLimit(over)) if matches!(over.site, LimitSite::Construct(_)) => Ok(()),
+            Err(stop) => Err(self.form_stop(stop)),
         }
     }
 
-    /// Takes the contract of the interface member `signature`, which the
-    /// formation kept under the member's id, out of the unit's table and,
-    /// under the draft's rules, keeps it for
-    /// [`Self::judge_member_contracts`]. A test's recording fills the table
-    /// under the active rules too, which judge no contract here.
+    /// Takes the contract of the interface member `signature`, which the formation kept under the
+    /// member's id, out of the unit's table and keeps it for [`Self::judge_member_contracts`].
     pub(super) fn keep_member_contract(
         &mut self,
         signature: &FunctionSignature,
         requirements: Vec<CheckedRequirement>,
     ) {
         let taken = self.take_member_contract(signature);
-        if self.declarations.rule_set() != RuleSet::Draft {
-            return;
-        }
         if !taken.ensures.is_empty() || !taken.requires.is_empty() {
             self.member_contracts.push(MemberContract {
                 signature: signature.clone(),
@@ -172,7 +164,7 @@ impl TypeContext<'_> {
         };
         let rows = [row_of(signature)];
         if judged_at_entry(&contracts, MEMBER) {
-            contracts.move_requirements(MEMBER);
+            contracts.unrecord_requirements(MEMBER);
             self.judge_entry_reads(signature.node, &member, &contracts, &rows)?;
         }
         if contracts.postconditions(MEMBER).is_empty() {
@@ -191,16 +183,15 @@ impl TypeContext<'_> {
                 supplied: &|_: FunctionId| false,
             },
         )
-        .map_err(|stop| self.draft_stop(&stop))?;
+        .map_err(|stop| self.form_stop(&stop))?;
         #[cfg(test)]
         questions::note(&signature.name, &run);
         self.rejection_of(signature, &run)?;
         self.stop_of(signature, &run)
     }
 
-    /// [REL-3, REL-4] Judges, under the draft's rules, what each requirement of
-    /// `function`, which has no body, reads, where the ones written before it
-    /// hold.
+    /// [REL-3, REL-4] Judges, what each requirement of `function`, which has no body, reads, where
+    /// the ones written before it hold.
     pub(super) fn judge_declared_reads(&self, function: &CheckedFunction) -> Result<(), CheckStop> {
         let contracts = {
             let unit = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
@@ -208,7 +199,7 @@ impl TypeContext<'_> {
                 return Ok(());
             }
             let mut contracts = ContractTable::of_declarations([(MEMBER, unit.declared(function.id))]).beside_invariants_of(&unit);
-            contracts.move_requirements(MEMBER);
+            contracts.unrecord_requirements(MEMBER);
             contracts
         };
         let signature = self
@@ -225,19 +216,15 @@ impl TypeContext<'_> {
         self.judge_entry_reads(signature.node, &member, &contracts, &[row_of(signature)])
     }
 
-    /// [REL-3, REL-4] Judges, under the draft's rules, what each active
-    /// invariant that `nominal`, an instance of the struct at `declaration`,
-    /// declares reads, where the ones written before it hold.
-    /// `invariants` are their nodes.
+    /// [REL-3, REL-4] Judges, what each active invariant that `nominal`, an instance of the struct
+    /// at `declaration`, declares reads, where the ones written before it hold. `invariants` are
+    /// their nodes.
     pub(super) fn judge_invariant_reads(
         &self,
         declaration: NodeId,
         invariants: &[NodeId],
         nominal: NominalId,
     ) -> Result<(), CheckStop> {
-        if self.declarations.rule_set() != RuleSet::Draft {
-            return Ok(());
-        }
         let contracts = self
             .contracts
             .lock()
@@ -292,7 +279,7 @@ impl TypeContext<'_> {
         let taken = |_: FunctionId| names.taken_by(member);
         let function = |_: FunctionId| Some(member.name.clone());
         let module = |id: crate::ModuleId| names.module(id);
-        let const_generics: ConstGenericNames = self.const_generic_names();
+        let generics: GenericNames = self.generic_names();
         let inputs = AnalysisInputs {
             callees,
             contracts,
@@ -311,10 +298,10 @@ impl TypeContext<'_> {
                 module: &module,
                 supplied: &|_: FunctionId| false,
                 judged_at_template: &|_: FunctionId| false,
-                const_generics: &const_generics,
+                generics: &generics,
             },
         };
-        let entry = judge_entry(member, self.declarations.tree.path(declaration)?, &inputs).map_err(|stop| self.draft_stop(&stop))?;
+        let entry = judge_entry(member, self.declarations.tree.path(declaration)?, &inputs).map_err(|stop| self.form_stop(&stop))?;
         self.entry_verdict(declaration, member, contracts.entry_place(), &entry)
     }
 

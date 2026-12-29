@@ -303,7 +303,7 @@ def RowsClear (tc : TypeCells Ty) (pr : Query Ty → Bool) (val : Valuation) (no
 
 omit [DecidableEq Ty] in
 theorem Facts.rows (f : Facts tc pr val entry now act) : RowFacts tc pr val entry now act :=
-  ⟨f.cells, f.held, fun q _ => f.answers q, f.apart⟩
+  ⟨f.cells, f.held, fun q no yes => (Query.answer_nonapart no).symm.trans (f.answers q yes), f.apart⟩
 
 omit [DecidableEq Ty] in
 theorem RowFacts.ranges (f : RowFacts tc pr val entry now act) : rangesWellFormed now = true :=
@@ -313,7 +313,7 @@ omit [DecidableEq Ty] in
 theorem RowFacts.below (f : RowFacts tc pr val entry now act) : Facts tc (noApart pr) val entry now act := by
   refine ⟨f.cells, f.held, fun q hq => ?_, fun p q x y h => ?_⟩
   · obtain ⟨no, yes⟩ := Bool.and_eq_true_iff.mp hq
-    exact f.answers q (by simpa using no) yes
+    exact Query.answer_of_holds (f.answers q (by simpa using no) yes)
   · exact absurd (Bool.and_eq_true_iff.mp h).1 (by simp [Query.isApart])
 
 /-- A disjoint pair is one below one root or of roots that are apart, or the

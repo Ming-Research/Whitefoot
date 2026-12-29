@@ -11,7 +11,7 @@ joins what it started before it returns, and so does each strand
 result to be joined, and no activation left in the store owns anything
 but the storage the entry's caller lent
 (`settled`). With a status that holds no handle, the handles left are those
-the caller's storage and the states of shared objects hold, and a state still
+the caller's storage and the states and values of objects hold, and a state still
 there belongs to an object with a handle left, since the end of its life would
 be owed otherwise.
 That is `HandlesEndedOrKept` (`terminalHandles`), and with the trace, the
@@ -54,13 +54,22 @@ theorem hands_none {xs : List (Strand P)}
       rw [List.map_cons, List.sum_cons, mine, rest]
   exact zero xs fun y hy => (idle y hy).2
 
+/-- An object's root is the one its kind gives. -/
+theorem object_root {r : Root} {o : ObjId} (h : r.object? = some o) : ∃ k : ObjKind, r = k.root o := by
+  cases r <;> cases h
+  · exact ⟨.shared, rfl⟩
+  · exact ⟨.frozen, rfl⟩
+  · exact ⟨.word, rfl⟩
+
+theorem root_object (k : ObjKind) (o : ObjId) : (k.root o).object? = some o := by cases k <;> rfl
+
 /-- Where only states and the caller's bindings have handles, the store's are
 theirs. -/
 theorem kept_handles {s : Store} {start : EntryStart} (unique : Unique s)
-    (h : ∀ r v, s.root? r = some v → (∃ o, r = .state o) ∨
+    (h : ∀ r v, s.root? r = some v → (∃ k : ObjKind, ∃ o, r = k.root o) ∨
       (start.caller.isEmpty = false ∧ ∃ x, r = .binding ([], 0) x) ∨ v.handleList = []) (o : ObjId) :
     (storeHandles s).count o = (stateHandles s).count o + (start.callerHandles s).count o := by
-  have each : ∀ x ∈ s.roots, (∃ o, x.1 = .state o) ∨
+  have each : ∀ x ∈ s.roots, (∃ k : ObjKind, ∃ o, x.1 = k.root o) ∨
       (start.caller.isEmpty = false ∧ ∃ n, x.1 = .binding ([], 0) n) ∨ x.2.handleList = [] :=
     fun x hx => h x.1 x.2 (Store.root?_of_mem unique hx)
   unfold storeHandles stateHandles EntryStart.callerHandles
@@ -72,17 +81,16 @@ theorem kept_handles {s : Store} {start : EntryStart} (unique : Unique s)
     obtain ⟨r, v⟩ := x
     rw [List.flatMap_cons, List.flatMap_cons, List.flatMap_cons, List.count_append, List.count_append,
       List.count_append, rest]
-    rcases each (r, v) List.mem_cons_self with ⟨q, eq⟩ | ⟨some_, n, eq⟩ | none_
-    · have eq : r = .state q := eq
+    rcases each (r, v) List.mem_cons_self with ⟨k, q, eq⟩ | ⟨some_, n, eq⟩ | none_
+    · have eq : r = k.root q := eq
       subst eq
-      simp only [List.count_nil]
-      omega
+      cases k <;> simp [ObjKind.root, Root.object?] <;> omega
     · have eq : r = .binding ([], 0) n := eq
       subst eq
-      simp only [some_, and_self, ↓reduceIte, List.count_nil]
+      simp only [Root.object?, Option.isSome_none, Bool.false_eq_true, some_, and_self, ↓reduceIte, List.count_nil]
       omega
     · have none_ : v.handleList = [] := none_
-      cases r <;> simp [none_]
+      cases r <;> simp [Root.object?, none_]
 
 end Lists
 
@@ -98,7 +106,7 @@ theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : St
     (status : ∀ v, m.ended = some (.owned v) → v.handles = []) :
     (∀ o, m.outstanding o = (stateHandles m.store).count o +
         ((Code.entryStart (P := P) R.code).callerHandles m.store).count o) ∧
-      ∀ o, (m.store.root? (.state o)).isSome = true → m.outstanding o ≠ 0 := by
+      ∀ o, Home m.store o → m.outstanding o ≠ 0 := by
   have joins := reached_joins starts reach
   have returned := count.final done
   have over : ∀ y ∈ m.strands, y.completed = true →
@@ -141,7 +149,7 @@ theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : St
         rw [← act]
         intro x v root
         cases v with
-        | owned v => exact (rowReleases row frames graph copies before running facts.point result).2 r rfl x v root
+        | owned v => exact (rowReleases row frames graph copies before running facts.point result).2.1 r rfl x v root
         | _ => rfl
       · rw [(over y hy (rest y hy root)).2.2.2.2] at hg
         cases hg
@@ -167,12 +175,12 @@ theorem settled (row : RowEventsAgree) (frames : R.ReachableFrames) (starts : St
       cases v with
       | owned v => simp [heldCount, Held.handleList, status v h]
       | _ => rfl
-  refine ⟨fun o => ?_, fun o state zero => ?_⟩
+  refine ⟨fun o => ?_, fun o home zero => ?_⟩
   · have balance := count.balance o
     rw [hands_none (fun y hy => ⟨(idle y hy).2.1, (idle y hy).2.2.2, (idle y hy).2.2.1⟩) o, free o, kept o]
       at balance
     omega
-  · obtain ⟨y, hy, owes⟩ := count.due o zero state
+  · obtain ⟨y, hy, owes⟩ := count.due o zero home
     exact owes.not_empty (idle y hy).1
 
 end HandlesAtEnd
@@ -186,12 +194,13 @@ theorem terminalHandles {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realize
   rcases CountSteps.counted keeps bare exits starts reach (hRun m reach) with count | ⟨_, _, host⟩
   · obtain ⟨left, held⟩ := HandlesAtEnd.settled row frames starts graph copies reach count done status
     have balance := trace.2.1
-    refine ⟨fun o => ?_, fun o v mem _ => ?_⟩
+    refine ⟨fun o => ?_, fun r o v object mem _ => ?_⟩
     · have := balance o
       have := left o
       omega
     · have root := Store.root?_of_mem (wf C P R.code R.env m reach.2.2.1).2.1 mem
-      have := held o (by rw [root]; rfl)
+      obtain ⟨k, rfl⟩ := HandlesAtEnd.object_root object
+      have := held o (.of root)
       have := balance o
       omega
   · exact (noHost host).elim
@@ -224,9 +233,9 @@ theorem releasedExactlyOnce_of_obligations
 
 /-! ## Executions that end every handle -/
 
-/-- Object `o` has a handle in the state of object `q`. -/
+/-- Object `o` has a handle in the state or value of object `q`. -/
 def HeldByState (s : Store) (o q : ObjId) : Prop :=
-  ∃ v, (Root.state q, v) ∈ s.roots ∧ o ∈ v.handleList
+  ∃ r v, r.object? = some q ∧ (r, v) ∈ s.roots ∧ o ∈ v.handleList
 
 /-- A set each of whose members leads to another member in a finite list has
 none, where no object leads back to itself. -/
@@ -268,9 +277,7 @@ theorem HandlesEndedOrKept.fromCaller {P : Type} {start : EntryStart} {m : Machi
   by_cases kept : KeptByCaller start m.store o
   · exact .inr kept
   have none_ : ¬ (handlesEnded m.trace o < handlesGiven m.trace o ∧ ¬ KeptByCaller start m.store o) := by
-    refine no_chain acyclic (m.store.roots.filterMap fun x => match x.1 with
-      | .state q => some q
-      | _ => none) (fun o => handlesEnded m.trace o < handlesGiven m.trace o ∧ ¬ KeptByCaller start m.store o)
+    refine no_chain acyclic (m.store.roots.filterMap fun x => x.1.object?) (fun o => handlesEnded m.trace o < handlesGiven m.trace o ∧ ¬ KeptByCaller start m.store o)
       (fun o open_ => ?_) o
     obtain ⟨less, free⟩ := open_
     have mem : o ∈ stateHandles m.store := by
@@ -280,21 +287,25 @@ theorem HandlesEndedOrKept.fromCaller {P : Type} {start : EntryStart} {m : Machi
       have := left o
       omega
     obtain ⟨⟨r, v⟩, root, mem⟩ := List.mem_flatMap.mp mem
-    cases r with
-    | state q =>
+    have mem : o ∈ if r.object?.isSome then v.handleList else [] := mem
+    cases object : r.object? with
+    | none =>
+      rw [object] at mem
+      exact absurd (show o ∈ ([] : List ObjId) from mem) List.not_mem_nil
+    | some q =>
+      rw [object] at mem
       have mem : o ∈ v.handleList := mem
-      refine ⟨q, List.mem_filterMap.mpr ⟨_, root, rfl⟩, ⟨v, root, mem⟩,
-        held q v root fun none_ => (by rw [none_] at mem; cases mem), fun ⟨z, hz, leads⟩ => free ⟨z, hz, .inr ?_⟩⟩
+      refine ⟨q, List.mem_filterMap.mpr ⟨_, root, object⟩, ⟨r, v, object, root, mem⟩,
+        held r q v object root fun none_ => (by rw [none_] at mem; cases mem), fun ⟨z, hz, leads⟩ => free ⟨z, hz, .inr ?_⟩⟩
       rcases leads with rfl | leads
-      · exact .single ⟨v, root, mem⟩
+      · exact .single ⟨r, v, object, root, mem⟩
       · have onward : ∀ {b}, Relation.TransGen (HeldByState m.store) q b →
             Relation.TransGen (HeldByState m.store) o b := by
           intro b path
           induction path with
-          | single step => exact (Relation.TransGen.single ⟨v, root, mem⟩).tail step
+          | single step => exact (Relation.TransGen.single ⟨r, v, object, root, mem⟩).tail step
           | tail _ step ih => exact ih.tail step
         exact onward leads
-    | _ => cases mem
   have := left o
   by_cases less : handlesEnded m.trace o < handlesGiven m.trace o
   · exact (none_ ⟨less, kept⟩).elim
@@ -318,11 +329,13 @@ theorem StatesOlder.acyclic {s : Store} (h : StatesOlder s) (o : ObjId) :
     intro a b path
     induction path with
     | single step =>
-      obtain ⟨v, root, mem⟩ := step
-      exact h _ v root _ mem
+      obtain ⟨r, v, obj, root, mem⟩ := step
+      obtain ⟨k, rfl⟩ := HandlesAtEnd.object_root obj
+      exact h k _ v root _ mem
     | tail _ step ih =>
-      obtain ⟨v, root, mem⟩ := step
-      exact Nat.lt_trans ih (h _ v root _ mem)
+      obtain ⟨r, v, obj, root, mem⟩ := step
+      obtain ⟨k, rfl⟩ := HandlesAtEnd.object_root obj
+      exact Nat.lt_trans ih (h k _ v root _ mem)
   exact fun path => Nat.lt_irrefl _ (less path)
 
 /-- When the entry of a sequential program returns with a handle-free status,

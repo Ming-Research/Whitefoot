@@ -497,7 +497,6 @@ impl<'parsed> Finalizer<'parsed> {
             } else {
                 verify_production_shape(
                     ExpectedShape {
-                        rules: self.parsed.classified.source_bundle().rule_set(),
                         production,
                         prelude_signature: prelude_record && production == Production::FnSig,
                     },

@@ -69,9 +69,6 @@ pub(crate) enum Shared {
     Apart,
     /// They may be one storage, reached by the same steps.
     Aligned,
-    /// They may be one storage, reached by steps that say nothing of each
-    /// other.
-    Unaligned,
 }
 
 /// The places one side of a judgment may name.
@@ -405,22 +402,16 @@ impl State<'_> {
         let held = |of: IrRootId| {
             form.blocks.iter().find_map(|block| {
                 block.instructions.iter().zip(&block.origins).find_map(|(instruction, origin)| match instruction {
-                    IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, key, .. }) if *root == of => {
-                        Some((origin.statement, key.is_some()))
-                    }
+                    IrInstruction::Analysis(IrAnalysisInstruction::Hold { root, .. }) if *root == of => Some(origin.statement),
                     _ => None,
                 })
             })
         };
-        let (Some((left_statement, left_keyed)), Some((right_statement, right_keyed))) = (held(left), held(right)) else {
+        let (Some(left_statement), Some(right_statement)) = (held(left), held(right)) else {
             return Shared::Apart;
         };
         if left_statement != right_statement {
             return Shared::Apart;
-        }
-        // One held by a key names entries of a map another may name whole.
-        if left_keyed || right_keyed {
-            return Shared::Unaligned;
         }
         let ty = |root: IrRootId| form.analysis.roots[root.index()].ty;
         if ty(left) == ty(right) { Shared::Aligned } else { Shared::Apart }

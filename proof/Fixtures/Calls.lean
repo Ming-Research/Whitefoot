@@ -178,6 +178,8 @@ def callCells : TypeCells FTy where
   scalar _ v := v.isInt 64 false
   releaseAction _ := false
   word := .u64
+  size _ := none
+  noValue _ := false
 
 /-- The names the probes' paths use for fields, variants, measures and
 position values, each resolved to its place in this list: distinct names
@@ -219,8 +221,8 @@ def locOf (p : CodePath) : Loc FTy :=
 
 /-- What OWN-7's judgment reads at a call whose state proves the pairs of
 position values `facts` distinct, in a function whose atomic statements bind
-`opened`: part L4's `judge` over the fixture's cells. -/
-def overlapAt (facts : List (String × String)) (opened : List String := []) : OverlapAt FTy where
+`opened`, each with its state's type: part L4's `judge` over the fixture's cells. -/
+def overlapAt (facts : List (String × String)) (opened : List (String × FTy) := []) : OverlapAt FTy where
   tc := callCells
   pr q :=
     match q with
@@ -318,7 +320,7 @@ def slotsU8x4 : Kernel.Ty := .named (.prelude "Slots") [Ty.u8] [.lit 4] []
 -- part.
 #guard eff1Check [l3Param "window" (.param 0)] [ent .writes "window" [.part .next]] ==
   some ⟨0, .stepNotSupplied 0⟩
--- EFF-1, the sentence on a range-reference parameter (draft line 1724), no
+-- EFF-1, the sentence on a range-reference parameter, no
 -- conformance case: its run supplies its length measure and a subscript, and
 -- no capacity.
 #guard eff1Check [l3Param "r" (.run false Ty.u8) .rangeRef] [ent .reads "r" [.measure "cap"]] ==
@@ -331,8 +333,8 @@ def slotsU8x4 : Kernel.Ty := .named (.prelude "Slots") [Ty.u8] [.lit 4] []
 
 A part of a window and a page lie by the window's length, so a row names both,
 and a write entry names no measure but a window's length [EFF-1]. No
-conformance case states these; the draft's rows are those of
-`compiler/src/driver/draft_rules/tests/row_lengths.rs`. -/
+conformance case states these; the specification's rows are those of
+`compiler/src/driver/rule_tests/row_lengths.rs`. -/
 
 /-- `Segments<u8>` and `Paged<u8>`, and a window of windows. -/
 def segmentsU8 : Kernel.Ty := .named (.prelude "Segments") [Ty.u8] [] []
@@ -583,23 +585,38 @@ example : rowApart (bnd [refP "a", refP "b"] [ent .reads "b" [], ent .writes "a"
     ⟨.refParam "a", []⟩ ⟨.refParam "b", []⟩ = true := by decide
 -- OWN-7, SHARE-2 and WAIT-1: a reference parameter beside the state a
 -- statement of the function opens is apart in either order with no entry of
--- the row, and two states are not.
-example : (rowApart (bnd [refP "a"] []) (overlapAt [] ["s", "t"]) ⟨.refParam "a", []⟩ ⟨.state "s", []⟩ &&
-    rowApart (bnd [refP "a"] []) (overlapAt [] ["s", "t"]) ⟨.state "s", []⟩ ⟨.refParam "a", []⟩ &&
-    !rowApart (bnd [refP "a"] []) (overlapAt [] ["s", "t"]) ⟨.state "s", []⟩ ⟨.state "t", []⟩) = true := by decide
+-- the row, and two states of one type, which may be one object's, are not.
+example : (rowApart (bnd [refP "a"] []) (overlapAt [] [("s", .record), ("t", .record)])
+      ⟨.refParam "a", []⟩ ⟨.state "s", []⟩ &&
+    rowApart (bnd [refP "a"] []) (overlapAt [] [("s", .record), ("t", .record)])
+      ⟨.state "s", []⟩ ⟨.refParam "a", []⟩ &&
+    !rowApart (bnd [refP "a"] []) (overlapAt [] [("s", .record), ("t", .record)])
+      ⟨.state "s", []⟩ ⟨.state "t", []⟩) = true := by decide
+-- SHARE-1 and SHARE-2: two states of different types are apart in either order,
+-- since an object keeps the type it was created with; not where one is a state
+-- the function does not open, or a path has a referent step.
+example : (rowApart (bnd [] []) (overlapAt [] [("s", .record), ("t", .u64)]) ⟨.state "s", []⟩ ⟨.state "t", []⟩ &&
+    rowApart (bnd [] []) (overlapAt [] [("s", .record), ("t", .u64)]) ⟨.state "t", []⟩ ⟨.state "s", []⟩ &&
+    !rowApart (bnd [] []) (overlapAt [] [("s", .record)]) ⟨.state "s", []⟩ ⟨.state "t", []⟩ &&
+    !rowApart (bnd [] []) (overlapAt [] [("s", .record), ("t", .u64)]) ⟨.state "s", [.deref]⟩ ⟨.state "t", []⟩ &&
+    !rowApart (bnd [] []) (overlapAt [] [("s", .record), ("t", .u64)]) ⟨.state "s", []⟩ ⟨.state "t", [.deref]⟩) =
+  true := by decide
+-- Even inconsistent type entries cannot separate a state root from itself.
+example : rowApart (bnd [] []) (overlapAt [] [("s", .record), ("s", .u64)])
+    ⟨.state "s", []⟩ ⟨.state "s", []⟩ = false := by decide
 -- SHARE-1: a state root no statement of the function opens is not apart from
 -- a reference parameter, in either order: `helper(p: state)`, called inside a
 -- block, may hold in `p` the state its caller opened.
 example : (rowApart (bnd [refP "p"] []) (overlapAt []) ⟨.refParam "p", []⟩ ⟨.state "p", []⟩ ||
     rowApart (bnd [refP "p"] []) (overlapAt []) ⟨.state "p", []⟩ ⟨.refParam "p", []⟩ ||
-    rowApart (bnd [refP "p"] []) (overlapAt [] ["s"]) ⟨.refParam "p", []⟩ ⟨.state "h", []⟩) = false := by decide
+    rowApart (bnd [refP "p"] []) (overlapAt [] [("s", .record)]) ⟨.refParam "p", []⟩ ⟨.state "h", []⟩) = false := by decide
 -- Nor is a name that is no reference parameter of the function, a value
 -- parameter's included, or a path with a referent step on either side.
-example : (rowApart (bnd [refP "a", valP "v"] []) (overlapAt [] ["s"]) ⟨.refParam "b", []⟩ ⟨.state "s", []⟩ ||
-    rowApart (bnd [refP "a", valP "v"] []) (overlapAt [] ["s"]) ⟨.refParam "v", []⟩ ⟨.state "s", []⟩ ||
-    rowApart (bnd [refP "a"] []) (overlapAt [] ["s"]) ⟨.refParam "a", [.deref]⟩ ⟨.state "s", []⟩ ||
-    rowApart (bnd [refP "a"] []) (overlapAt [] ["s"]) ⟨.refParam "a", []⟩ ⟨.state "s", [.deref]⟩) = false := by decide
--- EFF-5 clause 1 and CONST-2 (draft line 1090), no conformance case: a
+example : (rowApart (bnd [refP "a", valP "v"] []) (overlapAt [] [("s", .record)]) ⟨.refParam "b", []⟩ ⟨.state "s", []⟩ ||
+    rowApart (bnd [refP "a", valP "v"] []) (overlapAt [] [("s", .record)]) ⟨.refParam "v", []⟩ ⟨.state "s", []⟩ ||
+    rowApart (bnd [refP "a"] []) (overlapAt [] [("s", .record)]) ⟨.refParam "a", [.deref]⟩ ⟨.state "s", []⟩ ||
+    rowApart (bnd [refP "a"] []) (overlapAt [] [("s", .record)]) ⟨.refParam "a", []⟩ ⟨.state "s", [.deref]⟩) = false := by decide
+-- EFF-5 clause 1 and CONST-2, no conformance case: a
 -- reference parameter the enclosing row writes beside a named constant, which
 -- no call passes to a written parameter, is apart from it.
 #guard (callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
@@ -610,15 +627,26 @@ example : (rowApart (bnd [refP "a", valP "v"] []) (overlapAt [] ["s"]) ⟨.refPa
 -- admitted, with no entry of the row; the state beside itself is refused, and
 -- so is the parameter beside a state the function does not open.
 #guard (callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
-  (bnd [refP "p"] []) (overlapAt [] ["h"]) 0
+  (bnd [refP "p"] []) (overlapAt [] [("h", .record)]) 0
   { callee := "helper", args := [par "p", .ref [{ root := .state "h", steps := [] }]] }).isNone
 #guard (callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
-  (bnd [refP "p"] []) (overlapAt [] ["h"]) 0
+  (bnd [refP "p"] []) (overlapAt [] [("h", .record)]) 0
   { callee := "helper", args := [.ref [{ root := .state "h", steps := [] }],
     .ref [{ root := .state "h", steps := [] }]] }).isSome
 #guard (callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
   (bnd [refP "p"] []) (overlapAt []) 0
   { callee := "helper", args := [par "p", .ref [{ root := .state "h", steps := [] }]] }).isSome
+
+-- EFF-5 and SHARE-2, no conformance case: a statement's target passed to a
+-- parameter the callee writes beside a cancellation state passed to one it
+-- reads is admitted where their types differ, and refused where they do not.
+def withCancellation (beside : FTy) : Option (L6Fail FTy) :=
+  callCheck (calleesOf [("helper", bnd [refP "x", refP "y"] [ent .reads "y" [], ent .writes "x" []])])
+    (bnd [] []) (overlapAt [] [("v", .record), ("c", beside)]) 0
+    { callee := "helper", args := [.ref [{ root := .state "v", steps := [] }],
+      .ref [{ root := .state "c", steps := [] }]] }
+#guard (withCancellation .u64).isNone
+#guard (withCancellation .record).isSome
 
 /-- A body whose one node is a call. -/
 def callBody (site : CallSite) : BodyView FTy :=
@@ -649,7 +677,7 @@ def constProg (row : EffRow) : Prog FTy Clause :=
       body := some (callBody { callee := "g", args := [.ref [{ root := .constant "K", steps := [] }]] }) },
     { name := "g", boundary := bnd [refP "a"] row, body := none } ]
 
--- CONST-2 (draft line 1090), `RowApartSound`'s premise `ConstArgsUnwritten`:
+-- CONST-2, `RowApartSound`'s premise `ConstArgsUnwritten`:
 -- a call passing a named constant to a parameter its callee's row writes is
 -- found, and one passing it to a parameter the row only reads is not.
 #guard !constArgsUnwritten (constProg [ent .writes "a" []])

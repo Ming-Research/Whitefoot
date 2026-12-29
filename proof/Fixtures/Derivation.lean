@@ -231,7 +231,7 @@ def exclCount : Problem :=
 -- 10 `k` and 11 `xs^[k]`. The branch gives `0 < xs^.len`; the obligation is
 -- `bor(x < 2, x > 2)`. Step 1 instantiates the requirement at 0, which the
 -- read of `x` selects, and splitting `x != 2` proves the obligation. Rejected
--- today at FN-8, accepted in the draft.
+-- today at FN-8, accepted in the specification.
 def range2 : Problem :=
   { facts := [([], ofCmp .lt 0 (v 0))],
     ranges := [(0, 0, u64), (1, 0, u64)],
@@ -262,7 +262,7 @@ def rows216 : Problem :=
 
 -- `state3-pos-a-write-under-another-outer-subscript-keeps-the-fact` and its
 -- control `state3-neg-a-write-at-an-equal-inner-subscript-reaches-the-fact`,
--- not yet in the verdict ledger: in `probe`, `set rows^[a][k] = 255_u8`,
+-- in `probe`, `set rows^[a][k] = 255_u8`,
 -- then `after + 100_u8`, owed in the branch where `before < 100`. Atoms: 0
 -- `a`, 1 `b`, 2 `k`, 3 `l`, 4 `before`, the read of version 0 at `[b][l]`,
 -- 5 `after`, the read of version 1 at `[b][l]`, 6 the stored 255. With
@@ -470,7 +470,7 @@ def nested (bound : Affine) : Problem :=
 
 /-! ## Conformance cases decided by an obligation -/
 
--- `op5-neg-redundant-literal` (ledger target: reject OP-5): `if True()`. The
+-- `op5-neg-redundant-literal` (reject OP-5): `if True()`. The
 -- construction states that its tag, atom 0, is 0, the number of `True`; the
 -- true edge publishes the variant atom `tag == 0`, which the basis decides,
 -- so the condition is redundant.
@@ -529,7 +529,7 @@ def nestedOne : Lit := .bxor (.band (.bnot (flag 0 true)) (flag 1 true)) (flag 2
 #guard outcome (flags [([], nestedOne)] nestedOne) == some .proved
 #guard redundant TheoryChoice.first (flags [([], nestedOne)] nestedOne)
 
--- `fn8-pos-offset-range-lengths-are-equal` (ledger target: run, exit 0): the
+-- `fn8-pos-offset-range-lengths-are-equal` (run, exit 0): the
 -- requirement `first^.len == second^.len` at the call. Atoms: 0 `low`, 1
 -- `high`, 2 `first^.len`, 3 `second^.len`; each formation's length is
 -- `high - low` [REF-4].
@@ -557,7 +557,7 @@ def fillClause : Schema :=
     concls := [(.eq (v 12 - v 13), [ofCmp .le 0 (v 10), ofCmp .lt (v 10) (v 11), ofCmp .lt (v 10) (v 14)])],
     reads := [⟨11, 1, [.sel 0]⟩, ⟨12, 1, [.sub (v 10)]⟩, ⟨13, 5, [.sel 1, .sub (v 10)]⟩, ⟨14, 5, [.sel 1, .sel 0]⟩] }
 
--- `share1-pos-frozen-range-read` (ledger target: run, exit 7): the body
+-- `share1-pos-frozen-range-read` (run, exit 7): the body
 -- stores `value^.inner[0]`, atom 1. Proved.
 def sharePos : Problem :=
   { facts := [([], .eq (v 0 - 1)), ([], .eq (v 2 - 1))],
@@ -568,7 +568,7 @@ def sharePos : Problem :=
 
 #guard outcome sharePos == some .proved
 
--- `share1-neg-frozen-range-wrong-value` (ledger target: reject DER-1): the
+-- `share1-neg-frozen-range-wrong-value` (reject DER-1): the
 -- body stores `seen +wrap 1`, atom 1, where `seen` is `value^.inner[0]`,
 -- atom 3; the wrapping addition's result is `seen + 1` or `seen - 255`. Not
 -- proved, and refuted: with the clause as a range fact, its instance at the

@@ -23,7 +23,7 @@ use super::payloads::{name_reads, node_text, spell, spell_relation};
 use super::{Claim, Goal, Walk, range_text};
 use crate::NodePath;
 use crate::diagnostic_repairs::DESCRIBED_OPEN;
-use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrProof, IrRegionId, IrRegionKind};
+use crate::ir::{IrBlockId, IrRegionId, IrRegionKind};
 use crate::semantic::explanations::MeasureKillNote;
 use crate::semantic::model::CheckedLoopId;
 
@@ -258,18 +258,19 @@ fn loops_around(state: &State<'_>, join: IrBlockId, arms: &[EdgeId]) -> Vec<(IrB
 /// The header invariants the loop `id` writes at `header`, in written order.
 fn written<'c>(walk: &Walk<'c>, state: &State<'_>, header: IrBlockId, id: CheckedLoopId) -> Vec<&'c Contract> {
     let (function, contracts) = (walk.context.function, walk.context.contracts);
-    let instructions = state.form().blocks.get(header.index()).map_or(&[][..], |block| &block.instructions);
-    let recorded = instructions.iter().filter_map(|instruction| match instruction {
-        IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Obligation { record })) => function
-            .obligations
-            .get(*record as usize)
-            .filter(|entry| obligations::kind(function, entry) == RecordKind::HeaderInvariant)
-            .map(|entry| &entry.site),
-        _ => None,
-    });
-    let moved = function.range_facts.loops.get(&id).into_iter().flat_map(|counted| &counted.moved);
-    let mut written =
-        recorded.chain(moved).filter_map(|node| contracts.header_invariant(function.id, node)).collect::<Vec<_>>();
+    let recorded = state
+        .form()
+        .blocks
+        .get(header.index())
+        .into_iter()
+        .flat_map(|header| obligations::header_records(function, header))
+        .map(|(_, site)| site);
+    let unrecorded = function.range_facts.loops.get(&id).into_iter().flat_map(|stated| &stated.invariants);
+    let mut written = recorded
+        .chain(unrecorded)
+        .filter_map(|node| contracts.header_invariant(function.id, node))
+        .filter(|contract| !contract.range)
+        .collect::<Vec<_>>();
     written.sort_by(|left, right| left.node.components().cmp(right.node.components()));
     written
 }

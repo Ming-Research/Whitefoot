@@ -164,7 +164,7 @@ theorem outsideRow : OutsideRow := by
     refine Classical.byContradiction fun ne => ?_
     obtain ⟨_, _, changed⟩ := FrameStep.execRow_frame _ _ _ _ _ _ run
       (FrameStep.inv_reaches reach (FrameStep.inv_start c)).bound
-    obtain ⟨a, v, he, _, over⟩ := changed ⟨x, []⟩ ne
+    obtain ⟨_, _, ⟨a, v, he, _, rfl, _⟩, over⟩ := (changed x).changes (q := ⟨x, []⟩) rfl ne
     refine away a (List.mem_filterMap.mpr ⟨_, he, rfl⟩) o ho ?_
     rw [JoinFrozen.overlaps_root over]
     exact hx

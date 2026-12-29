@@ -754,7 +754,7 @@ impl Builder<'_> {
     /// The invariants a loop owes at its header.
     fn loop_invariants(&mut self, loop_id: CheckedLoopId, invariants: &[CheckedLoopInvariant]) -> Built<()> {
         for (ordinal, invariant) in invariants.iter().enumerate() {
-            let site = &invariant.relation.node_path;
+            let site = &invariant.node;
             let node = self.node(site)?;
             self.offer(site)?;
             let ordinal = u32::try_from(ordinal).map_err(|_| self.failure)?;
@@ -933,14 +933,6 @@ impl Builder<'_> {
         for (ordinal, target) in targets.iter().enumerate() {
             let target_node = self.node(&target.node_path)?;
             let handle = self.expression(&target.handle, target_node)?;
-            let key = match &target.kind {
-                super::super::model::CheckedTargetKind::MapEntry(key)
-                | super::super::model::CheckedTargetKind::MapSet(key) => {
-                    Some(self.expression(key, target_node)?)
-                }
-                super::super::model::CheckedTargetKind::Object
-                | super::super::model::CheckedTargetKind::MapWhole => None,
-            };
             self.offer(&target.node_path)?;
             let root = self.root(IrRootKey::Storage(CheckedPlaceRoot::Binding(target.binding)))?;
             self.introduce(root, target_node);
@@ -950,7 +942,6 @@ impl Builder<'_> {
                 IrAnalysisInstruction::Hold {
                     root,
                     handle,
-                    key,
                     new_content,
                     target: u32::try_from(ordinal).map_err(|_| self.failure)?,
                     kept_by_place: target.kept_by_place,
@@ -963,7 +954,7 @@ impl Builder<'_> {
                     steps: Vec::new(),
                     possible: vec![root],
                 },
-                target.referent,
+                target.state,
                 target_node,
                 false,
                 CheckedMode::Reference,

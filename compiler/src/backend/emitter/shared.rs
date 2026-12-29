@@ -42,9 +42,6 @@ fn record_slot_name(record: IrRecord) -> String {
     format!("%wf.record.{}.slot", record.index())
 }
 
-/// The frame word that keeps a suspended statement's prepared snapshot jobs.
-const SNAPSHOT_PENDING: &str = "%wf.snapshot.pending";
-
 /// The scratch place the runtime writes an entries selection's hold and
 /// first position to before they are part of a value.
 fn selection_scratch_name(result: IrValueId) -> String {
@@ -60,7 +57,7 @@ fn key_set_scratch_name(result: IrValueId) -> String {
 /// keep, the scratch place of each new key set and each entries selection to
 /// write, the storage of each wake test, and the word a suspended statement
 /// keeps its snapshot jobs in, once per call.
-pub(super) fn record_prelude(program: &IrProgram, function: &IrFunction) -> String {
+pub(super) fn record_prelude(function: &IrFunction) -> String {
     let mut records = BTreeMap::new();
     let mut scratch = Vec::new();
     let mut selections = Vec::new();
@@ -86,8 +83,6 @@ pub(super) fn record_prelude(program: &IrProgram, function: &IrFunction) -> Stri
             | IrOperation::TableEntrySlot { record, .. }
             | IrOperation::TableUnlockEntry { record, .. }
             | IrOperation::TableHoldBegin { record, .. }
-            | IrOperation::TableHoldKey { record, .. }
-            | IrOperation::TableHoldKeys { record, .. }
             | IrOperation::AtomicGroupTarget { record, .. }
             | IrOperation::AtomicGroupTake { record }
             | IrOperation::AtomicGroupAcquire { record }
@@ -95,9 +90,7 @@ pub(super) fn record_prelude(program: &IrProgram, function: &IrFunction) -> Stri
             | IrOperation::TableHoldRead { record }
             | IrOperation::TableHoldWhole { record }
             | IrOperation::TableHoldTake { record, .. }
-            | IrOperation::TableHoldSlot { record, .. }
             | IrOperation::TableHoldRelease { record, .. }
-            | IrOperation::EntriesOfHold { hold: record, .. }
             | IrOperation::WatchBegin { record }
             | IrOperation::WatchObject { record, .. }
             | IrOperation::WatchTable { record, .. }
@@ -118,11 +111,6 @@ pub(super) fn record_prelude(program: &IrProgram, function: &IrFunction) -> Stri
         records.insert(record.index(), record);
     }
     let mut prelude = String::new();
-    if snapshot::required(program) && takes_a_target(function) {
-        prelude.push_str(&format!(
-            "  {SNAPSHOT_PENDING} = alloca ptr, align 8\n  store ptr null, ptr {SNAPSHOT_PENDING}, align 8\n"
-        ));
-    }
     for block in function.blocks() {
         for instruction in block.instructions() {
             if let IrInstruction::Define {
@@ -179,28 +167,6 @@ pub(super) fn record_prelude(program: &IrProgram, function: &IrFunction) -> Stri
     prelude
 }
 
-/// Whether a statement of `function` takes a target, which may suspend it.
-fn takes_a_target(function: &IrFunction) -> bool {
-    function
-        .blocks()
-        .iter()
-        .flat_map(|block| block.instructions())
-        .any(|instruction| {
-            matches!(
-                instruction,
-                IrInstruction::Define {
-                    operation: IrOperation::SharedAcquire { .. }
-                        | IrOperation::SharedTake { .. }
-                        | IrOperation::AtomicGroupTake { .. }
-                        | IrOperation::AtomicGroupAcquire { .. }
-                        | IrOperation::TableLockEntry { .. }
-                        | IrOperation::TableHoldTake { .. },
-                    ..
-                }
-            )
-        })
-}
-
 /// The answer of a call that may park the running frame.
 #[derive(Clone, Copy)]
 enum Parked<'a> {
@@ -212,22 +178,6 @@ enum Parked<'a> {
 }
 
 impl FunctionEmitter<'_, '_> {
-    pub(super) fn emit_snapshot_atomic(
-        &mut self,
-        result: IrValueId,
-        begin: bool,
-    ) -> Result<(), BackendFailure> {
-        if snapshot::required(self.program) {
-            self.emit_unit_call(result, if begin {
-                "wf_snapshot_atomic_begin"
-            } else {
-                "wf_snapshot_atomic_end"
-            }, "")
-        } else {
-            self.emit_constant(result, IrType::Unit, IrConstant::Unit)
-        }
-    }
-
     pub(super) fn emit_atomic_group_target(
         &mut self,
         result: IrValueId,
@@ -383,33 +333,6 @@ impl FunctionEmitter<'_, '_> {
         writeln!(self.output, "  call void @{entry}({arguments})")
             .map_err(|_| BackendFailure::TextEmission)?;
         self.emit_constant(result, IrType::Unit, IrConstant::Unit)
-    }
-
-    /// [SHARE-1] a new table whose nodes keep a slot of its entry type, of
-    /// that type's size and alignment.
-    pub(super) fn emit_keyed_table_new(
-        &mut self,
-        result: IrValueId,
-        ty: IrType,
-        nominal: IrNominalId,
-        capacity: IrValueId,
-    ) -> Result<(), BackendFailure> {
-        if ty != IrType::Nominal(nominal) {
-            return Err(BackendFailure::InvalidIr);
-        }
-        let IrType::Nominal(map) = self.shared_state(nominal)? else {
-            return Err(BackendFailure::InvalidIr);
-        };
-        let entry = self.checked_entry(map)?;
-        let entry_type = self.output.type_name(self.program, entry)?;
-        self.names(&["wf__shared_map_new"]);
-        writeln!(
-            self.output,
-            "  {} = call ptr @wf__shared_map_new(i64 ptrtoint (ptr getelementptr ({entry_type}, ptr null, i64 1) to i64), i64 ptrtoint (ptr getelementptr ({{ i8, {entry_type} }}, ptr null, i64 0, i32 1) to i64), i64 {})",
-            self.value_name(result),
-            self.value_name(capacity)
-        )
-        .map_err(|_| BackendFailure::TextEmission)
     }
 
     /// How many entries of the table hold `Some`; under the statement's
@@ -700,27 +623,6 @@ impl FunctionEmitter<'_, '_> {
         }
     }
 
-    /// Empties a table: the runtime settles the statement's own entries,
-    /// reading each tag as a hold's release does, and hands the old entries
-    /// to the table's drop helper once the hold is given up.
-    pub(super) fn emit_keyed_table_clear(
-        &mut self,
-        result: IrValueId,
-        table: IrValueId,
-    ) -> Result<(), BackendFailure> {
-        let Some(IrType::Nominal(nominal)) = self.value_type(table) else {
-            return Err(BackendFailure::InvalidIr);
-        };
-        let tag_bytes = self.entry_tag_width(nominal)?.div_ceil(8);
-        let release = super::cleanup::drop_helper_symbol(self.nominal(nominal)?);
-        self.names(&[release.as_str()]);
-        let arguments = format!(
-            "ptr {}, i64 0, i32 {tag_bytes}, i64 0, ptr @{release}",
-            self.value_name(table)
-        );
-        self.emit_unit_call(result, "wf__keyed_table_clear", &arguments)
-    }
-
     pub(super) fn emit_table_held_entry(
         &mut self,
         result: IrValueId,
@@ -776,21 +678,6 @@ impl FunctionEmitter<'_, '_> {
             &format!("%{bare}.position"),
             set,
         )
-    }
-
-    /// The entries a statement's header takes, whose hold is given the keys
-    /// of `set` alone.
-    pub(super) fn emit_entries_of_hold(
-        &mut self,
-        result: IrValueId,
-        ty: IrType,
-        hold: IrRecord,
-        set: IrValueId,
-    ) -> Result<(), BackendFailure> {
-        if hold.kind() != IrRecordKind::TableHold {
-            return Err(BackendFailure::InvalidIr);
-        }
-        self.emit_entries_reference(result, ty, &record_name(hold), "0", set)
     }
 
     /// The reference of the entries `set` names, held at `base` from
@@ -987,52 +874,6 @@ impl FunctionEmitter<'_, '_> {
         self.emit_unit_call(result, "wf__table_hold_begin", &arguments)
     }
 
-    /// Adds one key to a hold and defines its position.
-    pub(super) fn emit_table_hold_key(
-        &mut self,
-        result: IrValueId,
-        record: IrRecord,
-        key: IrValueId,
-    ) -> Result<(), BackendFailure> {
-        if record.kind() != IrRecordKind::TableHold {
-            return Err(BackendFailure::InvalidIr);
-        }
-        let bare = self.bare(result);
-        self.key_parts(&bare, key)?;
-        self.names(&["wf__table_hold_key"]);
-        writeln!(
-            self.output,
-            "  {} = call i64 @wf__table_hold_key(ptr {}, ptr %{bare}.key, i64 %{bare}.length)",
-            self.value_name(result),
-            record_name(record),
-        )
-        .map_err(|_| BackendFailure::TextEmission)
-    }
-
-    /// Adds every key of a set to a hold and defines the first one's
-    /// position.
-    pub(super) fn emit_table_hold_keys(
-        &mut self,
-        result: IrValueId,
-        record: IrRecord,
-        set: IrValueId,
-    ) -> Result<(), BackendFailure> {
-        if record.kind() != IrRecordKind::TableHold
-            || self.value_type(set) != Some(IrType::Address(IrAddressed::KeySet))
-        {
-            return Err(BackendFailure::InvalidIr);
-        }
-        self.names(&["wf__table_hold_keys"]);
-        writeln!(
-            self.output,
-            "  {} = call i64 @wf__table_hold_keys(ptr {}, ptr {})",
-            self.value_name(result),
-            record_name(record),
-            self.value_name(set),
-        )
-        .map_err(|_| BackendFailure::TextEmission)
-    }
-
     /// A call of a hold's own entry that takes only the record.
     pub(super) fn emit_table_hold_call(
         &mut self,
@@ -1060,29 +901,6 @@ impl FunctionEmitter<'_, '_> {
         let flags = u32::from(first) * crate::backend::TABLE_FIRST;
         let arguments = format!("ptr {}, i32 {flags}, ptr {HANDLE}", record_name(record));
         self.emit_parking_call(result, "wf__table_hold_take", &arguments, "hold", true, Parked::Word)
-    }
-
-    /// The address of the entry added at a position of a taken hold.
-    pub(super) fn emit_table_hold_slot(
-        &mut self,
-        result: IrValueId,
-        nominal: IrNominalId,
-        record: IrRecord,
-        position: IrValueId,
-    ) -> Result<(), BackendFailure> {
-        self.checked_entry(nominal)?;
-        if record.kind() != IrRecordKind::TableHold {
-            return Err(BackendFailure::InvalidIr);
-        }
-        self.names(&["wf__table_hold_slot"]);
-        writeln!(
-            self.output,
-            "  {} = call ptr @wf__table_hold_slot(ptr {}, i64 {})",
-            self.value_name(result),
-            record_name(record),
-            self.value_name(position),
-        )
-        .map_err(|_| BackendFailure::TextEmission)
     }
 
     /// Gives up a hold, waking the map's guards when `wrote`: the runtime
@@ -1452,24 +1270,6 @@ impl FunctionEmitter<'_, '_> {
     ) -> Result<(), BackendFailure> {
         let prefix = labels(prefix, result);
         self.names(&[entry, "llvm.coro.save"]);
-        let snapshot = snapshot::required(self.program);
-        let before = if snapshot && retries {
-            // The statement may hold targets already, so its prepared jobs
-            // move with it to the executor that resumes it.
-            self.names(&["wf_snapshot_atomic_resume"]);
-            format!("  call void @wf_snapshot_atomic_resume(ptr {SNAPSHOT_PENDING})\n")
-        } else {
-            String::new()
-        };
-        let after = if snapshot && !retries {
-            // The native watch has released its single object before it
-            // returns either answer. Activation therefore occurs outside
-            // every hold and before a parked frame can move executors.
-            self.names(&["wf_snapshot_atomic_end"]);
-            "  call void @wf_snapshot_atomic_end()\n"
-        } else {
-            ""
-        };
         let (kind, parks) = match answer {
             Parked::Word => ("i32", "icmp ne i32 %PREFIX.parked, 0"),
             Parked::Null { .. } => ("ptr", "icmp eq ptr %PREFIX.parked, null"),
@@ -1478,20 +1278,14 @@ impl FunctionEmitter<'_, '_> {
         writeln!(
             self.output,
             "  br label %{prefix}.try\n\
-             {prefix}.try:\n{before}  \
+             {prefix}.try:\n  \
              %{prefix}.saved = call token @llvm.coro.save(ptr null)\n  \
              %{prefix}.parked = call {kind} @{entry}({arguments})\n  \
-             {after}%{prefix}.suspends = {parks}\n  \
+             %{prefix}.suspends = {parks}\n  \
              br i1 %{prefix}.suspends, label %{prefix}.suspend, label %{prefix}.done\n\
              {prefix}.suspend:"
         )
         .map_err(|_| BackendFailure::TextEmission)?;
-        if snapshot && retries {
-            // Restore this executor's mask before suspension; the retry arms
-            // whichever executor resumes.
-            self.names(&["wf_snapshot_atomic_pause"]);
-            writeln!(self.output, "  call void @wf_snapshot_atomic_pause(ptr {SNAPSHOT_PENDING})")?;
-        }
         let resumed = if retries {
             format!("{prefix}.try")
         } else {

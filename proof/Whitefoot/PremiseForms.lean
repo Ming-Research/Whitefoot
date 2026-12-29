@@ -61,7 +61,7 @@ structure SitesOf (Q : Type) where
 reads it: the one `place` gives. The forms read no position words, so what
 they decide covered is covered by a place. -/
 def SitesOf.denotes (S : SitesOf Q) : Denotes Q := fun o n =>
-  { place := fun k q x => S.place o n k q = some x, words := fun _ _ _ => False }
+  { place := fun k q x => S.place o n k q = some x, words := fun _ _ _ => False, found := fun _ _ _ _ => False }
 
 /-! ## The effect cover -/
 
@@ -71,16 +71,15 @@ def pathCoversB (S : SitesOf Q) (k : MemberKey) (u : FootAccess Q) (p : Place) :
   | none => true
   | some q => (S.place k.origin k.site k.index q).any (·.covers p)
 
-/-- `AccessCovered` decided where the view's places have no words
-(`SitesOf.denotes`): the access is of the member's own storage, or no member
-of its site owns the root and the member's view has a non-private access
-whose place covers it, a write for a write. -/
+/-- Decide `AccessCovered` for views without position words (`SitesOf.denotes`).
+Check ownership before allowing an unlisted read of an immutable root. -/
 def accessCoveredB (S : SitesOf Q) (m : Machine P) (y : StrandId) (k : MemberKey) (a : Access) : Bool :=
   ownRootB y a.place.root ||
     (m.members.all fun (z, l) =>
       !(l.origin == k.origin && l.site == k.site) || !ownRootB z a.place.root) &&
-    ((S.view k.origin k.site).member k.index).accesses.any fun u =>
-      !u.own && (!a.writes || u.use.writes) && pathCoversB S k u a.place
+    (if a.place.root.immutableB then !a.writes else
+      ((S.view k.origin k.site).member k.index).accesses.any fun u =>
+        !u.own && (!a.writes || u.use.writes) && pathCoversB S k u a.place)
 
 /-- Check each program access at its trace index, including when the same
 access occurs more than once. Only the machine release follows an end of life. -/
@@ -192,20 +191,6 @@ def firstFrameChecks (S : SitesOf Q) (c : C) (m : Machine P) : Bool :=
 
 /-! ## The places a step names -/
 
-/-- Whether place `p` is one a frame of activation `act` may name, its
-references read in `stores` (`LocalTo`): a binding's place of the
-activation, one under a member's copy, or one under a place that what a
-binding of the activation holds selects. -/
-def localB (stores : List Store) (act : ActId) (redirect : List (CellPlaces × Place)) (p : Place) : Bool :=
-  match p.root with
-  | .binding a _ =>
-    a == act || redirect.any (fun x => x.2.covers p) ||
-      stores.any fun s => s.roots.any fun (r, _) =>
-        match r with
-        | .binding a' _ => a' == act && (s.root? r).any fun h => h.places.any (·.covers p)
-        | _ => false
-  | _ => true
-
 /-- Whether a frozen value's or a word's place is reached through a handle
 read before it (`seen`) and its object lives (`HandleSource`). -/
 def handleSourceB (m : Machine P) (seen : List ObjId) (p : Place) : Bool :=
@@ -241,7 +226,7 @@ def readHandles? (m : Machine P) (holding : List ObjId) :
 /-- The frame's selections in the store before the row (`RowSources`). -/
 def rowSourcesB (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     (evs : List RowEvent) (ctl : Control P) : Bool :=
-  ctl.receivesValue env m f.origin && evs.all (RowEvent.validOrigin f.act) &&
+  ctl.receivesValue env m f.origin && evs.all (RowEvent.validOrigin m.store f.act) &&
     ((readHandles? m st.reach.holding (RowEvent.accesses evs) []).any fun seen =>
       ctl.guardWords.all (handleSourceB m seen) &&
         match ctl with

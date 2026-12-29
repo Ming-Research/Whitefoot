@@ -28,29 +28,25 @@ A `DecisionCell` is an opaque owning handle that `decision_cell_share` shares, w
 Guard admission and optional overlap refuse a callable whose declared boundary, with its contained types and callable parameters, can reach a `DecisionCell`.
 - rejected: an agent proposed recognizing only direct prelude calls on a cell; the owner rejected it, because a helper could then hide a changing verdict from guard wake dependencies and from source-order preservation.
 - rejected: an agent proposed inferring the cell's effects from implementation bodies; the owner rejected it, because module checking cannot depend on another module's body.
-- replaced: letting a guard read the cell, each claim waking the statements that wait on it, in the draft, was on main; the owner changed it, because the compiler and runtime would need a new wake at every verdict, while a verdict to wait for can be kept in the shared object.
+- replaced: letting a guard read the cell, each claim waking the statements that wait on it was on main; the owner changed it, because the compiler and runtime would need a new wake at every verdict, while a verdict to wait for can be kept in the shared object.
 
 ### decision atomic-statement-is-a-waiting-call
 An atomic statement counts as a waiting call, and its guard and block contain no call to a waiting function and no atomic statement.
-- replaced: Statements nested by kind, a statement on a map entry its enclosing statement held counting as no call, with an order between the kinds, was on main; the owner changed it, because one statement now holds several objects, so no statement contains another.
+- replaced: Statements nested by kind, a statement on a map entry its enclosing statement held counting as no call, with an order between the kinds, was on main; the owner changed it, because a map is a field of the state a statement holds, so no statement contains another.
 - replaced: A block that could run two statements on shared objects counted as a section was on main; the owner changed it, because no statement contains another, so a block holds every part it reaches until it ends and no statement falls between two of its accesses.
 - rejected: an agent proposed taking some of a statement's parts later than others, in an order of kinds the language fixes, maps before objects; the owner rejected it, because it prescribes an order for one optimization, while the fields of the state a statement holds already give one.
 - rejected: an agent proposed an order of store types inferred from every atomic statement of the program; the owner rejected it, because it needs every function body.
-- rejected: an agent proposed lock levels declared in shared-store types; the owner rejected it, because type and object identity already order every lock, so a level the writer keeps orders nothing left open.
+- rejected: an agent proposed lock levels declared in shared-store types; the owner rejected it, because a statement locks parts of one object in field order, so a level the writer keeps orders nothing left open.
 - rejected: an agent proposed ordering separate handles by the struct fields that contain them; the owner rejected it, because the same two handles can occur in structs in opposite orders.
 
-### decision atomic-statement-names-its-targets
-An atomic statement names each object it holds as a target, `&h`, `&h[key]` or `&h[keys]`; two handles may name one object, which the statement then holds once.
-- replaced: One object per statement, with state that changes together kept in one object, was on main; the owner changed it, because unrelated state then shared a lock, and maps beside other fields needed lock units derived from the layout and grants in the header.
-- rejected: an agent proposed a form that proves two handles distinct before a statement holds them together; the owner rejected it, because no static rule can decide it, since `shared_share` makes handles at run time, while merging the targets makes that case correct.
-- rejected: an agent proposed a run-time failure when two targets name one object; the owner rejected it, because the language has no run-time failure.
-- rejected: an agent proposed ordering every object by identity alone and taking every target when the statement begins; the owner rejected it, because a conditional logging tail would then hold its log object through a block that may never reach it.
-
-### decision draft-statement-names-one-unsettled-object
-Under the draft an atomic statement names at most one object whose state can change more than once, and any number whose state settles once, such as a cancellation.
-- replaced: One object for each draft statement was on main; the overseer changed it for the owner, because a wait for data or a cancellation then had no spelling with a watch, and existing programs, Firn's input wait among them, would have to be rewritten.
+### decision an-atomic-statement-names-one-changing-object
+An atomic statement names at most one object whose state can change more than once, and any number whose state settles once, such as a cancellation.
+- replaced: One object for each statement, cancellations included, was on main; the overseer changed it for the owner, because a wait for data or a cancellation then had no spelling with a watch, and existing programs, Firn's input wait among them, would have to be rewritten.
 - rejected: an agent proposed any number of read-only shares beside one written object; the overseer rejected it for the owner, because a statement would again read several ordinary objects at once, which the runtime must then always hold, and taking that back is hard.
 - rejected: an agent proposed a readable `fired` on the watch, each read at its own point; the overseer rejected it for the owner, because two reads in one statement may then differ, no fact from the guard holds in the block, and every existing program changes.
+- replaced: naming every object a statement holds, `&h`, `&h[key]` or `&h[keys]`, was on main; the owner changed it, because it rested on the objects being distinct, known only at run time, which the checker cannot see, and Firn could not hold its 16 databases in one state.
+- rejected: an agent proposed a form that proves two handles distinct before a statement holds them together; the owner rejected it, because no static rule can decide it, since `shared_share` makes handles at run time.
+- rejected: an agent proposed a run-time failure when two targets name one object; the owner rejected it, because the language has no run-time failure.
 
 ### decision shared-handle-ends-by-release-or-close
 A shared handle is `nocopy`, `shared_share` or `shared_read_share` makes another, and a handle ends by its release or by `shared_close`; the last to end gives the state to its close or releases it.
@@ -103,20 +99,20 @@ A begun atomic statement whose guard is absent or true from some point on takes 
 - rejected: an agent proposed starting, while a guard waits, every call around it that the overlap permission covers; the owner rejected it, because `spawn` states where a context starts and a call that is not spawned runs in order, so no start the writer cannot see is needed.
 
 ### decision statement-owns-the-whole-target-states
-A statement's guard and block have exclusive access to the whole states its targets name, and an implementation may hold less, or share it, wherever outcomes stay the same.
+A statement's guard and block have exclusive access to the whole states of the objects it names, and an implementation may hold less, or share it, wherever outcomes stay the same.
 - replaced: Naming what a statement holds by statement forms, an object, a map's state or an entry, was on main; the owner changed it, because a statement now owns its whole state, and which parts it holds is the implementation's choice, with the same meaning.
 - replaced: Every atomic statement holding its object exclusively was on main; the owner changed it, because in the many-core `LRANGE` and `MSET` runs readers of one list and statements on different keys of one map took turns (data: `research/investigations/concurrent-map/DESIGN.md`).
 
 ### decision unused-target-is-refused
-An atomic statement whose guard and block leave one of its targets unnamed is refused.
-- replaced: A judgment of an unused state or table binding was on main; the owner changed it, because the header now names independent targets.
+An atomic statement whose guard and block leave one of its bindings unnamed is refused.
+- replaced: A judgment of an unused state or table binding was on main; the owner changed it, because the header now names the objects and nothing else.
 - rejected: an agent proposed accepting such a statement and holding what the target names anyway; the owner rejected it, because a mistyped or forgotten target would then pass silently, while every lock it takes still makes other statements wait.
 - rejected: an agent proposed dropping a target that nothing uses; the owner rejected it, because what a statement holds would then differ from what its header says.
 
 ### decision shared-read-is-a-read-only-handle
-`SharedRead<T>` is a retaining read-only handle that `shared_read` makes from a `Shared<T>`, shared by `shared_read_share`, with the targets, identity and lifetime of mutable handles.
+`SharedRead<T>` is a retaining read-only handle that `shared_read` makes from a `Shared<T>`, shared by `shared_read_share`, with the binding form, identity and lifetime of mutable handles.
 - rejected: an agent proposed readonly fields alone; the owner rejected it, because they protect neither a whole replacement nor an exchange of the state.
-- rejected: an agent proposed an atomic target only for cancellation; the owner rejected it, because a general read-only handle gives the needed authority through ordinary targets, with no admission rule for one host feature.
+- rejected: an agent proposed an atomic target only for cancellation; the owner rejected it, because a general read-only handle gives the needed authority through ordinary statements, with no admission rule for one host feature.
 - rejected: an agent proposed that a cancellation interrupt a pending atomic statement; the owner rejected it, because that adds an outcome in which the block does not run, with its own result and edge rules, where a guard that reads the cancellation needs none.
 
 ### decision read-only-authority-follows-the-root

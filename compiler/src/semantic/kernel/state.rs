@@ -18,9 +18,7 @@
 //! another is a new value, which is always sound, so the state answers every
 //! form.
 //!
-//! The new checker reads the state to judge under the draft's rules
-//! [`crate::RuleSet::Draft`]; under the active rules only the compiler's
-//! tests build it.
+//! The checker reads the state to judge.
 
 pub(crate) mod accesses;
 pub(crate) mod compare;
@@ -55,7 +53,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub(crate) use point::{Below, Evaluated, ReadBase, SumOf};
+pub(crate) use point::{Below, Evaluated, Member, Members, ReadBase, SumOf};
 #[cfg(test)]
 pub(crate) use reading::Trial;
 pub(crate) use rows::{GivenResult, StorageRow};

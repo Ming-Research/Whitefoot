@@ -200,8 +200,8 @@ fn pending_read_diagnostics_point_to_their_own_branch_end() {
             let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
                 panic!("expected a premature read: {outcome:?}");
             };
-            assert_eq!(issue.rule(), SemanticRule::Inv1);
-            let SemanticIssueKind::PendingSpawnResult { binding, join, .. } = issue.kind() else {
+            assert_eq!(issue.rule(), SemanticRule::Rel5);
+            let SemanticIssueKind::RelationNotFormed { binding: Some(binding), join: Some(join), .. } = issue.kind() else {
                 panic!("expected a pending binding: {issue:?}");
             };
             assert_eq!(binding, "pending");
@@ -229,24 +229,14 @@ fn main() -> status: std::process::ExitStatus pure waits {
 
 #[test]
 fn a_pending_referent_in_a_step_cannot_preempt_target_formation() {
-    assert_rule_at(PENDING_REFERENT.as_bytes(), SemanticRule::Inv1, "pending");
+    assert_rule_at(PENDING_REFERENT.as_bytes(), SemanticRule::Rel5, "pending");
 }
 
 #[test]
-fn a_pending_referent_in_a_step_is_checked_after_its_multiplier() {
+fn a_pending_referent_in_a_step_is_refused_at_the_step() {
     let available = PENDING_REFERENT.replace("ready: pending", "ready: 1_u8");
-    let multiplied = available.replace("use (", "use 0 times (");
-    assert_rule_kind(multiplied.as_bytes(), SemanticRule::Prf1, |kind| {
-        matches!(
-            kind,
-            SemanticIssueKind::InvalidSourceProof {
-                reason: "a use multiplier is zero",
-                ..
-            }
-        )
-    });
     assert_rule_kind(available.as_bytes(), SemanticRule::Prf1, |kind| {
-        matches!(kind, SemanticIssueKind::PendingSpawnResult { .. })
+        matches!(kind, SemanticIssueKind::RejectedCertificate { binding: Some(binding), .. } if binding == "pending")
     });
 }
 

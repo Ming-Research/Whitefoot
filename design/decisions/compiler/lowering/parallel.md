@@ -59,7 +59,7 @@ Lowering reads overlaps, loop splits and storage conflicts from one table formed
 - rejected: an agent proposed the same table with the new checker's answers left to the switch; the architect rejected it for the owner, because the missing answers would surface while verdicts change too, and the cause of a difference would be harder to find.
 
 ### decision permission-evidence-is-pair-scoped
-Permission reads the recorded separations and what each proof rests on, and asks a certificate, a fixed number of times, which inner layers it holds beside; an answer only takes permission away.
+Permission compares each pair of members' accesses, giving the values of two iterations separate names. A pair that may meet needs a common accumulation under [PAR-4].
 - rejected: an agent proposed a function-wide EFF-5 ledger of footprints; the owner rejected it, because a union of footprints loses the statement each came from, and the independence of adjacent pairs is not transitive.
 - rejected: an agent proposed recording ahead everything a proof of an outer certificate might need; the architect rejected it for the owner, because which layers overlap is not known yet when it is recorded, so a few programs would lose correct parallelism.
 
@@ -104,8 +104,3 @@ A one-call `if` with a call-free condition and total-read arguments is a PAR-1 m
 - replaced: Refusing every conditional statement as a group member was on main; the owner changed it, because PAR-1 already admits such a statement, and the refusal blocked every guarded call, not only Snowghost's.
 - rejected: an agent proposed a guarded hand-out operation in the emitter; the owner rejected it, because a guard function keeps every member a call in one block, so hand-out, join, call grain and recursion budget apply unchanged.
 - rejected: an agent proposed admitting every `if` and `match` statement and handing it out as an outlined task; the owner rejected it, because that needs captures, ownership transfer and frame sizing for forms no measured program needs, while a guarded call covers the measured shape.
-
-### decision held-callers-lower-sequentially
-A function that declares a held observation or makes a held-requiring call lowers its permitted calls and loops sequentially; other functions keep their parallel selection.
-- rejected: an agent proposed handing those calls to compute helpers; the owner rejected it, because the restricted export's preparation and post-hold activation belong to the calling executor, which the helpers have not prepared.
-- rejected: an agent proposed rejecting such source instead; the owner rejected it, because every forwarding path carries the finite held contract, so lowering can keep those calls sequential without refusing the program.

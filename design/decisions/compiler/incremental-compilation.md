@@ -29,7 +29,7 @@ Semantic boundaries and implementation evidence have separate identities, and a 
 - rejected: an agent proposed repeating every caller proof when the callee's proof bytes change; the owner rejected it, because a new valid implementation proof need not change the proposition the caller used.
 
 ### decision instance-and-component-graphs-maintained
-FN-6 instantiation and FN-9 recursive components run on maintained template, binding and call graphs that retract deleted dependencies and recompute affected components from their initial state.
+FN-6 instantiation and CALL-6 recursive components run on maintained template, binding and call graphs that retract deleted dependencies and recompute affected components from their initial state.
 - rejected: an agent proposed treating the module graph as the proof graph; the owner rejected it, because an acyclic module graph still permits concrete callback recursion.
 - rejected: an agent proposed keeping an add-only cache; the owner rejected it, because changed call structure can invalidate proofs without any signature change.
 

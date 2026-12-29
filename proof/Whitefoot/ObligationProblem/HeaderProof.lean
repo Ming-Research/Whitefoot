@@ -692,7 +692,7 @@ theorem parts_hit (laws : StateLaws σ) {o : Owned} (z : Owned) {ty : σ.Ty} {c 
     Hit σ o z ty (c.path.map SStep.wide) (c.word.map wideWord) false p := by
   cases hw : c.word with
   | some m =>
-    rw [HeaderPlaces.partsFrom_word hw] at h
+    rw [HeaderPlaces.partsFrom_word (projected := false) hw rfl] at h
     obtain ⟨x, hx, hp⟩ := List.mem_flatMap.1 h
     obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 hp)
     obtain ⟨u, hu, hm⟩ := Option.bind_eq_some_iff.1 hq
@@ -733,6 +733,7 @@ theorem rooms_hit (laws : StateLaws σ) {o : Owned} (z : Owned) {ty : σ.Ty} {c 
     cases h
   | some m =>
     rw [hw] at h
+    simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte] at h
     obtain ⟨x, hx, hp⟩ := List.mem_filterMap.1 h
     by_cases hel : (σ.element x.2).isSome = true
     · rw [ite_eq_left hel] at hp

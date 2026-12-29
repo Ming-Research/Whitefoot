@@ -287,16 +287,18 @@ theorem Base.opened (B : Base E v entry now hist) {c : Cond} (hv : v.holds c = t
     obtain ⟨h0, hh⟩ := Option.isSome_iff_exists.1 (B.valued_content hv hn (sv := .row r args) rfl hval)
     have h4 := Growing.val_content B.wf hn (sv := .row r args) rfl hh
     obtain ⟨w, h5, rfl⟩ := rel_map_some
-      (show ((args.mapM (contentValue (evalAll σ v E.st))).bind (σ.apply r)).map Held.owned = some h0 from h4)
-    obtain ⟨ws, h7, h8⟩ := rel_bind_some h5
-    have hargs : args.all E.st.isVal = true := by
+      (show ((args.mapM (operandValue σ (evalAll σ v E.st) E.st.tyOf)).bind (σ.apply r)).map Held.owned = some h0
+        from h4)
+    obtain ⟨ws, h6, h8⟩ := rel_bind_some h5
+    obtain ⟨h7, hall⟩ := operandValues_some args ws h6
+    have hargs : args.all E.st.isVal = true ∧ E.st.operandTypes r args = true := by
       have hw' := B.wf
       simp only [State.WellFormed, Bool.and_eq_true] at hw'
       have hk := hw'.2.1.1.1
       unfold State.nodeKinds at hk
       have h := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hk).2 _ hn
-      exact (Bool.and_eq_true_iff.1 h).1
-    have hvals : ∀ a ∈ args, E.st.isVal a = true := List.all_eq_true.1 hargs
+      exact Bool.and_eq_true_iff.1 h
+    have hvals : ∀ a ∈ args, E.st.isVal a = true := List.all_eq_true.1 hargs.1
     have hb : ∃ b, w = Owned.bool b := by
       rw [Bool.or_eq_true, Bool.or_eq_true] at hm
       rcases hm with (h1 | h1) | h1
@@ -317,6 +319,7 @@ theorem Base.opened (B : Base E v entry now hist) {c : Cond} (hv : v.holds c = t
         subst hws
         obtain ⟨t, _, ht⟩ := B.laws.row_cmp r op wx wy w _ _
           (frameOf σ E.st (evalAll σ v E.st) entry now hist) hop h8
+          (comparedValues_typed B.laws hargs.2 hop (hall (x, wx) (by simp)) (hall (y, wy) (by simp)))
           (termOf_value B.wf v entry now hist (hvals x (by simp)) g2)
           (termOf_value B.wf v entry now hist (hvals y (by simp)) g4)
         exact ⟨t, ht⟩
@@ -325,6 +328,7 @@ theorem Base.opened (B : Base E v entry now hist) {c : Cond} (hv : v.holds c = t
         exact ⟨t, ht⟩
       · obtain ⟨t, _, ht⟩ := B.laws.row_query r ws w _ _ h1 h8
           (evalVals_operands B.wf v entry now hist args ws hvals h7)
+          (terms_typed B.wf v entry now hist args ws hvals hall)
         exact ⟨t, ht⟩
     obtain ⟨b, rfl⟩ := hb
     have hnode : E.st.node? name = some ⟨name, .val (.row r args), ty⟩ := node?_of_mem B.names hn
@@ -814,6 +818,52 @@ theorem Base.ex_facts (B : Base E v entry now hist) {J : Interp} (hJ : Below E (
       intro g hg
       cases hg
 
+/-- If a copied part has a value, its source has one too. -/
+theorem Base.copyOf_isSome (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.st.nodes) {c : String × SPath}
+    (h : E.copyOf n = some c) (hs : (contentValue (evalAll σ v E.st) n.name).isSome = true) :
+    (contentValue (evalAll σ v E.st) c.1).isSome = true := by
+  obtain ⟨w, hw⟩ := Option.isSome_iff_exists.1 hs
+  have content := B.content hn hw
+  unfold Env.copyOf at h
+  obtain ⟨h1, _⟩ := Option.filter_eq_some_iff.1 h
+  obtain ⟨name, kind, ty⟩ := n
+  dsimp only at h1
+  split at h1
+  · cases h1
+    simp only [nodeContent, readContent] at content
+    split at content
+    · exact isSome_of content
+    · obtain ⟨w0, h0, _⟩ := rel_bind_some content
+      exact Option.isSome_iff_exists.2 ⟨w0, h0⟩
+  · have impossible : (none : Option Held) = some (.owned w) := content
+    cases impossible
+  · cases h1
+    simp only [nodeContent] at content
+    exact isSome_of content
+  · cases h1
+
+theorem Base.copied_isSome (B : Base E v entry now hist) : ∀ (n : Nat) (x y : String), y ∈ E.copied n x →
+    (contentValue (evalAll σ v E.st) x).isSome = true → (contentValue (evalAll σ v E.st) y).isSome = true := by
+  intro n
+  induction n with
+  | zero =>
+    intro x y hy hs
+    unfold Env.copied at hy
+    rw [List.mem_singleton.1 hy]
+    exact hs
+  | succ n ih =>
+    intro x y hy hs
+    unfold Env.copied at hy
+    rcases List.mem_cons.1 hy with rfl | tail
+    · exact hs
+    · split at tail
+      · next c hc =>
+        obtain ⟨m, hm, hcm⟩ := rel_bind_some hc
+        obtain ⟨hmem, hname⟩ := node?_mem hm
+        rw [← hname] at hs
+        exact ih c.1 y tail (B.copyOf_isSome hmem hcm hs)
+      · cases tail
+
 theorem Base.present_holds (B : Base E v entry now hist) {J : Interp} (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {fact : Fact}
     (hf : fact ∈ E.st.facts) {c ls : List Lit} (h : presentTr E fact = .ok (c, ls)) (hc : ∀ d ∈ c, d.holds J) :
     ∀ l ∈ ls, l.holds J := by
@@ -822,34 +872,31 @@ theorem Base.present_holds (B : Base E v entry now hist) {J : Interp} (hJ : Belo
   · next hs =>
     rw [Bool.and_eq_true] at hs
     obtain ⟨c', hcnd, h⟩ := bind_ok h
-    obtain ⟨lss, hlss, h⟩ := bind_ok h
     cases pure_ok h
     intro l hl
-    obtain ⟨l1, hl1, hl⟩ := List.mem_flatten.1 hl
-    obtain ⟨x, hx, h1⟩ := tr_mapM_mem hlss hl1
-    split at h1
-    · next a hd ha hdd =>
-      split at h1
-      · next hval =>
-        cases pure_ok h1
-        rw [List.mem_singleton.1 hl, holds_exists]
-        obtain ⟨y, h2, h3⟩ := findAt_spec ha
-        rw [Key.same_eq h3] at h2
-        have h4 : J.val a = if (contentValue (evalAll σ v E.st) x).isSome then 1 else 0 := B.key_at hJ h2
-        obtain ⟨n, hn, rfl, sv, hk⟩ := isVal_mem hval
-        have h5 := (B.facts fact hf ((B.cond_iff hJ hcnd).1 hc)).2 (beq_iff_eq.1 hs.1) n.name hx hval
-        obtain ⟨hh, h6⟩ := Option.isSome_iff_exists.1 h5
-        have h7 : frameHeld σ (evalAll σ v E.st) n = some hh := by
-          unfold frameHeld
-          rw [h6]
-        rw [tyOf_of_mem B.names hn, Option.bind_some] at hdd
-        obtain ⟨w, rfl⟩ := owned_of_default (by rw [hdd]; rfl) (B.held_inRange hn hk h7)
-        rw [h4, isSome_of h6]
-        exact Int.le_refl _
-      · cases pure_ok h1
-        cases hl
-    · cases pure_ok h1
-      cases hl
+    obtain ⟨x, hx, hl⟩ := List.mem_flatMap.1 hl
+    split at hl
+    · next hval =>
+      rw [Bool.and_eq_true] at hval
+      obtain ⟨y, hy, he⟩ := List.mem_filterMap.1 hl
+      obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.1 he
+      obtain ⟨k, h2, h3⟩ := findAt_spec ha
+      rw [Key.same_eq h3] at h2
+      have h4 : J.val a = if (contentValue (evalAll σ v E.st) y).isSome then 1 else 0 := by
+        rw [B.key_at hJ h2]
+        simp only [keyVal, B.holder_value]
+      obtain ⟨n, hn, rfl, sv, hk⟩ := isVal_mem hval.1
+      have h5 := (B.facts fact hf ((B.cond_iff hJ hcnd).1 hc)).2 (beq_iff_eq.1 hs.1) n.name hx hval.1
+      obtain ⟨hh, h6⟩ := Option.isSome_iff_exists.1 h5
+      have h7 : frameHeld σ (evalAll σ v E.st) n = some hh := by
+        unfold frameHeld
+        rw [h6]
+      have hdd := hval.2
+      rw [tyOf_of_mem B.names hn, Option.bind_some] at hdd
+      obtain ⟨w, rfl⟩ := owned_of_default hdd (B.held_inRange hn hk h7)
+      rw [holds_exists, h4, B.copied_isSome _ _ _ hy (isSome_of h6)]
+      exact Int.le_refl _
+    · cases hl
   · cases pure_ok h
     intro l hl
     cases hl

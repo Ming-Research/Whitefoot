@@ -110,12 +110,12 @@ fn the_base_batch_of_a_body_that_never_completes_reads_the_lower_endpoint() {
         "",
     );
     with_sources_of(&items, "probe", &mut One::new(Shortcuts::On), |_, _, sources| {
-        let drafted = sources
-            .drafted()
-            .filter(|drafted| drafted.kind == OwnKind::RangeHeaderInvariant)
-            .map(|drafted| drafted.answer.outcome.clone())
+        let outcomes = sources
+            .own_goals()
+            .filter(|own_goal| own_goal.kind == OwnKind::RangeHeaderInvariant)
+            .map(|own_goal| own_goal.answer.outcome.clone())
             .collect::<Vec<_>>();
-        assert_eq!(drafted, [Outcome::Proved], "no element lies below the lower endpoint");
+        assert_eq!(outcomes, [Outcome::Proved], "no element lies below the lower endpoint");
     });
 }
 

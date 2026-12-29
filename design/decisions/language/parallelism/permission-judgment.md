@@ -12,7 +12,7 @@ Each statement's writes must be disjoint from the other's reads and writes under
 
 ### decision both-paths-read-in-the-first-state
 Both statements' paths and each member's obligations, not counting a local invariant's proof, are read in the state before the run's first member; the first's ensures map the second's indices into it.
-- replaced: counting a local invariant's proof as an obligation of its member, in the draft, was on main; the owner changed it, because an added proof could cost statements their permission (data: `research/investigations/overlap-judged-alone/README.md`).
+- replaced: counting a local invariant's proof as an obligation of its member was on main; the owner changed it, because an added proof could cost statements their permission (data: `research/investigations/overlap-judged-alone/README.md`).
 - rejected: an agent proposed comparing the two paths in different entry states; the owner rejected it, because an index known only after an append must not look distinct from the append slot it names.
 - rejected: an agent proposed that no proof block, header invariants of inner loops and `apart` certificates included; the owner rejected it, because a loop with `apart` could lose its own overlap for that of two statements outside it (data: `research/investigations/overlap-judged-alone/README.md`).
 

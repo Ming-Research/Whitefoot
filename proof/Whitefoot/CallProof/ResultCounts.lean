@@ -67,7 +67,7 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T
   {env : Env}
 
 /-- A point of a supplied definition is in no member and where none ends. -/
-theorem Laid.supplied_out (h : Laid prog c r env) {pt : P} {fn : String} (hs : r.supplied pt = some fn) :
+theorem Laid.supplied_out (h : Laid prog c r) {pt : P} {fn : String} (hs : r.supplied pt = some fn) :
     r.inMember pt = none ∧ r.memberEnd pt = none := by
   have site := h.supplied.1 pt (by rw [hs]; exact Option.some_ne_none _)
   constructor
@@ -85,7 +85,7 @@ theorem Laid.supplied_out (h : Laid prog c r env) {pt : P} {fn : String} (hs : r
       cases none_
 
 /-- A point outside a member goes on outside members. -/
-theorem Laid.paid_on (h : Laid prog c r env) {ds : List Place} {f : Frame P} {ctl : Control P} (ends : Ends c f ctl)
+theorem Laid.paid_on (h : Laid prog c r) {ds : List Place} {f : Frame P} {ctl : Control P} (ends : Ends c f ctl)
     (paid : Paid prog r ds f.point) {n : P} (mem : n ∈ ctl.continuations) : Paid prog r ds n := by
   intro due
   obtain ⟨inside, end_, fn, fd, at_, hf, count⟩ := paid due
@@ -104,12 +104,12 @@ theorem Laid.paid_on (h : Laid prog c r env) {ds : List Place} {f : Frame P} {ct
       · cases mem
   exact ⟨out.1, out.2, fn, fd, on, hf, count⟩
 
-theorem Laid.paid_entry (h : Laid prog c r env) {ds : List Place} {fn : String} {f : Fn T K} {e : P}
+theorem Laid.paid_entry (h : Laid prog c r) {ds : List Place} {fn : String} {f : Fn T K} {e : P}
     (hf : prog.fn? fn = some f) (host : f.host = false) (he : r.entry fn = some e)
     (count : ds.length = f.boundary.results.length) : Paid prog r ds e := fun _ =>
   ⟨(h.members.2.2.1 fn e he).1, (h.members.2.2.1 fn e he).2, fn, f, h.entry hf host he, hf, count⟩
 
-theorem Laid.paid_call (h : Laid prog c r env) {f : Frame P} {fn : String} {e : P} {args : List (String × Held)}
+theorem Laid.paid_call (h : Laid prog c r) {f : Frame P} {fn : String} {e : P} {args : List (String × Held)}
     {dests : List Place} {resume : P} (at_ : At prog r f.point fn) (ends : Ends c f (.call e args dests resume)) :
     Paid prog r dests e := by
   obtain ⟨reach, s, s', evs, ran⟩ := ends
@@ -136,7 +136,7 @@ theorem Laid.paid_call (h : Laid prog c r env) {f : Frame P} {fn : String} {e : 
     · exact False.elim kind
     · cases eq
 
-theorem Laid.paid_tail (h : Laid prog c r env) {ds : List Place} {f : Frame P} {e : P} {args : List (String × Held)}
+theorem Laid.paid_tail (h : Laid prog c r) {ds : List Place} {f : Frame P} {e : P} {args : List (String × Held)}
     {rel : List (Place × (Owned → List ObjId))} (ends : Ends c f (.tail e args rel))
     (paid : Paid prog r ds f.point) : Paid prog r ds e := by
   intro due
@@ -163,7 +163,7 @@ theorem Laid.paid_tail (h : Laid prog c r env) {ds : List Place} {f : Frame P} {
     · cases eq
 
 /-- A return of a function gives one value for each destination paid for. -/
-theorem Laid.paid_return (h : Laid prog c r env) {ds : List Place} {f : Frame P} {rs : List Owned}
+theorem Laid.paid_return (h : Laid prog c r) {ds : List Place} {f : Frame P} {rs : List Owned}
     (ends : Ends c f (.ret rs)) (paid : Paid prog r ds f.point) (due : ds ≠ []) : rs.length = ds.length := by
   obtain ⟨_, end_, fn, fd, at_, hf, count⟩ := paid due
   obtain ⟨reach, s, s', evs, ran⟩ := ends
@@ -189,7 +189,7 @@ theorem Laid.paid_return (h : Laid prog c r env) {ds : List Place} {f : Frame P}
     · cases eq
       exact len
 
-theorem Laid.paid_move (h : Laid prog c r env) {to : Option Place} {fs gs : List (Frame P)} {md md' : Mode P}
+theorem Laid.paid_move (h : Laid prog c r) {to : Option Place} {fs gs : List (Frame P)} {md md' : Mode P}
     {new : ActId → Prop}
     (move : Move c new fs md gs md') (points : Chained prog r md fs) (old : HeadPaid prog r to md fs) :
     HeadPaid prog r to md' gs := by
@@ -231,7 +231,7 @@ theorem paid_born (starts : StartsPaid c prog r) {fs : List (Frame P)} {md : Mod
     exact headPaid_run ⟨fun due => (due rfl).elim, trivial⟩
 
 /-- In every execution each frame's destinations are paid. -/
-theorem Laid.paid (h : Laid prog c r env) (starts : StartsPaid c prog r) {m : Machine P}
+theorem Laid.paid (h : Laid prog c r) (starts : StartsPaid c prog r) {m : Machine P}
     (reach : Reaches c env (Machine.start c) m) : ∀ st ∈ m.strands, HeadPaid prog r st.resultTo st.mode st.frames := by
   refine reaches_invariant (fun m => ∀ st ∈ m.strands, HeadPaid prog r st.resultTo st.mode st.frames) ?_ ?_ reach
   · intro st mem
