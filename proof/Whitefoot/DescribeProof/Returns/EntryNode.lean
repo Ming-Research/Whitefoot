@@ -70,8 +70,8 @@ theorem entry_readings {R : Reader} {w : Witness R} {permits : HostPermits} {src
   obtain ⟨arrives, first⟩ := fresh_arrival h free firstSo.execution ready actual.fresh
   have handed : EntryRows.Passed R src made earlier s g strand store events (.call (entryOf fn) passed dests resume)
       fn passed st before info inputs a1 args :=
-    ⟨row.ready, row.running, row.row, mem, .inl ⟨dests, resume, rfl⟩, at_.state, at_.traced, owed, declared, callee,
-      given, well, folds, someValue⟩
+    ⟨⟨row.ready, row.running, row.row, .inl ⟨dests, resume, rfl⟩, .inl ⟨fn, mem, rfl, callee.symm⟩,
+      at_.state, at_.traced, owed, declared, given, well, folds, someValue⟩, mem, callee⟩
   obtain ⟨v, hv, cov⟩ := someValue
   have values := return_args f.act actual.bound.distinct (handed.arguments hv cov)
   obtain ⟨arrived, _⟩ := EntryRows.passed_arrived (h.lands free firstSo.execution) firstSo.execution actual.bound handed gives ready arrives
