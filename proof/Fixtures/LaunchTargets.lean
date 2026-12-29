@@ -1,4 +1,6 @@
 import Fixtures.FormedReferences
+import Whitefoot.LaunchFrames
+import Whitefoot.MemberSteps
 import Whitefoot.OwnProofs.TargetIdentities
 
 /-! # Reading a saved target at a launch [REF-1]
@@ -10,6 +12,39 @@ The existence of the second walk is a separate obligation. -/
 namespace FormedReferences.LaunchTargets
 
 open Kernel DerivedSites
+
+/-- Put a selection saved in machine names into the launching frame's names. -/
+def named (g : Root → Root) : Sel → Sel
+  | .one p => .one (p.renamed g)
+  | .elems b es => .elems ⟨b.toPlace.renamed g, b.keyed⟩ (es.map (·.renamed g))
+
+/-- Reading the actual owner's binding and renaming the selection commutes
+with renewal in the renamed store, even when the reference has no elements. -/
+theorem arrival (m : Machine SourcePt) (f : Frame SourcePt) (r : String) (k : Nat) (G : TargetMap) :
+    ((m.store.root? (.binding (homeIn f.point.inside f.act r) r)).bind Held.sel?).map
+      (named (LaunchFrame.rename f)) =
+    TargetIdentities.renew k (launchStore m f) f.act G (k, r) := by
+  let g := LaunchFrame.rename f
+  have key : g (.binding (homeIn f.point.inside f.act r) r) = .binding f.act r := by
+    have flip : g (.binding f.act r) = .binding (homeIn f.point.inside f.act r) r := by
+      simp [g, LaunchFrame.rename, swapOwner]
+    exact (congrArg g flip.symm).trans (LaunchFrame.inverse f _)
+  have h := Store.root?_renamed (g := g) (fun _ _ => swapOwner_injective _ _) m.store
+    (.binding (homeIn f.point.inside f.act r) r)
+  rw [key] at h
+  change _ = ((m.store.renamed g).root? (.binding f.act r)).bind Held.sel?
+  rw [h]
+  cases m.store.root? (.binding (homeIn f.point.inside f.act r) r) with
+  | none => rfl
+  | some x => cases x <;> rfl
+
+theorem back (f : Frame SourcePt) (x : Sel) :
+    named (LaunchFrame.rename f) (named (LaunchFrame.rename f) x) = x := by
+  cases x with
+  | one p => exact congrArg Sel.one (LaunchFrame.twice f p)
+  | elems b es =>
+    cases b
+    simp only [named, LaunchFrame.twice, List.map_map, Function.comp_def, List.map_id']
 
 theorem reread {L : Ledger} {act : ActId} {loop : SPos} {r : String} {e : LastBound}
     {q : TargetPlace} {v : Valuation} {before after : Store} {base x : Sel}
@@ -28,6 +63,24 @@ theorem reread {L : Ledger} {act : ActId} {loop : SPos} {r : String} {e : LastBo
   have eq := concretize_kept kept root root' first last
   simp only [headerTarget, entry, Option.bind_some, path, numbers, last,
     TargetIdentities.renew, ite_true, held, eq]
+
+/-- Equal empty selections need not give equal captured endpoints. -/
+def empty (n : Nat) : Ledger :=
+  let q : TargetPlace := { place := ⟨.binding "a", [.range arrayCell (.at 0) (.at 1)]⟩,
+                           offsets := [.lit n, .lit n] }
+  { headers := fun _ key => if key == targetName [0] "r" then
+      some { target := { place := some q }, values := [some n, some n], whole := some q }
+    else none }
+
+def emptyAt (n : Nat) : Bool :=
+  let a := Place.binding ([], 0) "a"
+  let s : Store := { roots := [(a.root, .owned (.fullArray [.int 64 false 0]))] }
+  let L := empty n
+  let x := headerTarget L s ([], 0) (targetName [0] "r")
+  (x.map (·.capture [])) == some (.range a.run []) &&
+    [0, 1].all fun i => launchOffset L ([], 0) (.header [0] "r" (.binding "a") i) == some n
+
+#guard emptyAt 0 && emptyAt 1
 
 /-- Follow the root strand to the first launch it takes. Observe the holder
 before the header row, separately from the offsets the ledger takes along. -/
