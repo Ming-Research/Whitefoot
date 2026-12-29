@@ -1,3 +1,6 @@
+import Fixtures.RowsRealized
+import Whitefoot.Literal
+import Whitefoot.LaunchViewsProof
 import Fixtures.FormedReferences
 import Whitefoot.LaunchTargets
 import Whitefoot.LaunchHistory
@@ -224,5 +227,84 @@ def check (c : Case) (w : RefFlow) (loop : SPos) (r : String) :
   let some w := flowOf params c.source c.source.entryPt | throw <| IO.userError "missing flow"
   let why := check c w [4] (binderName "r" [3]) 100 (Machine.start c.code) {} none
   unless why.isEmpty do throw <| IO.userError why
+
+namespace AliasRun
+
+open Lean Elab Term in
+elab "alias_source%" : term => return Probe.RowsRealized.sourceExpr FormedReferences.alias
+
+/-- The same single-site code as the executable comparison, started with
+an empty entry. -/
+def code : Started SiteCode :=
+  ⟨⟨{ source := alias_source%, params := DerivedSites.params }, [loop [4, 0, 2, 0, 0]]⟩,
+    {}, EntryStart.formed_empty⟩
+
+def run : Nat → Option (Machine SourcePt)
+  | 0 => some (Machine.start code)
+  | n + 1 => (run n).bind fun m => stepBy code env m []
+
+def ms (i : Nat) := (run i).getD (Machine.start code)
+
+def turn : Nat := lit% ((List.range 100).find? fun i =>
+  (run (i + 1)).any fun m => m.members.any (·.2.taken)).getD 0
+
+private theorem steps (n : Nat) (ok : (run n).isSome = true) :
+    ∀ j < n, stepAt code env (ms j) (.strand []) = some (ms (j + 1)) := by
+  induction n with
+  | zero => intro j lt; omega
+  | succ i ih =>
+    cases prev : run i with
+    | none => simp [run, prev] at ok
+    | some m =>
+      intro j lt
+      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ lt) with less | same
+      · exact ih (by rw [prev]; rfl) j less
+      · subst j
+        cases next : stepBy code env m [] with
+        | none => simp [run, prev, next] at ok
+        | some u =>
+          change stepBy code env (ms i) [] = _
+          simp only [ms, run, prev, Option.bind_some, next, Option.getD_some]
+
+theorem selected (values : Nat → Frame SourcePt → Valuation) :
+    ∃ history, ∃ val : Machine SourcePt → Frame SourcePt → Valuation,
+      Ledger.OnPrefix code env ms (fun _ => .strand []) turn history ∧
+      ∀ j ≤ turn, val (ms j) = values j :=
+  Ledger.onPrefixWithValues (by rfl) (steps turn (by decide +kernel)) values
+
+theorem boundary :
+    NoneTaken (ms turn) ∧
+    (∃ st f members cells next, RunningFrame code env (ms turn) st.id st f ∧
+      AtSite code (ms turn) st f members cells next ∧ LaunchingAt code env (ms turn) f ∧
+      env.overlap f.origin ((ms turn).counts f.origin).sites = true) ∧
+    stepAt code env (ms turn) (.strand []) = some (ms (turn + 1)) ∧ ¬ NoneTaken (ms (turn + 1)) := by
+  have ordered : NoneTaken (ms turn) := by
+    have empty : (ms turn).members = [] := by decide +kernel
+    intro x mem
+    rw [empty] at mem
+    cases mem
+  have taken : ¬ NoneTaken (ms (turn + 1)) := by
+    have any : (ms (turn + 1)).members.any (·.2.taken) = true := by decide +kernel
+    obtain ⟨x, mem, yes⟩ := List.any_eq_true.mp any
+    intro no
+    exact Bool.noConfusion ((no x mem).symm.trans yes)
+  have next := steps (turn + 1) (by decide +kernel) turn (Nat.lt_succ_self _)
+  refine ⟨ordered, ?_, next, taken⟩
+  have path : RunTo code env ms turn :=
+    ⟨rfl, fun j lt => ⟨.strand [], steps turn (by decide +kernel) j lt⟩⟩
+  have reach := ReadyArrivalsProof.execution_reaches (PrefixInduction.actual path) _ _
+    (ReadyArrivalsProof.fromStart_last _ _)
+  have clean : ¬ Race (ms turn).trace := by
+    have ok : racesE (ms turn).trace.toList = false := by decide +kernel
+    intro race
+    rw [racesE_of_races race] at ok
+    cases ok
+  rcases LaunchViews.stepAt_launches next with ⟨_, _, same⟩ | ⟨st, f, members, cells, pt, _, site, _⟩
+  · exact (taken fun x mem => ordered x (same ▸ mem)).elim
+  · have active : (ms turn).ended = none := by decide +kernel
+    exact ⟨st, f, members, cells, pt, ⟨reach, active, site.1, site.2.1, site.2.2.1, site.2.2.2.1⟩,
+      site, ⟨reach, clean, st, members, cells, pt, site⟩, rfl⟩
+
+end AliasRun
 
 end FormedReferences.LaunchTargets
