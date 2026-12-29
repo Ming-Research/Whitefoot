@@ -64,10 +64,21 @@ variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermi
 
 open StateProof.CallWrites
 
+/-- A row restriction independent of the type of the window. -/
+def ParentSafe {T : Type} (s : Store) (act : ActId) (body : Body T) (c : Place) : Prop :=
+  ∀ e ∈ body.row, e.cat = .writes → ∀ y, UnderEntry s act e y → y.covers c = false
+
+theorem SupportSite.safe {T : Type} {tc : TypeCells T} {store : Store}
+    {b : Body T} {base c : Place} {j : Nat} (site : SupportSite tc store act b base c j)
+    (apart : ParameterWritesApart store b act) : ParentSafe store act b c := by
+  intro f hf cat y under
+  obtain ⟨e, he, i, measured, other, ho, ne, q, foreign, hit⟩ := site.selected
+  exact parent_spared apart he measured ho ne foreign hit hf cat under
+
 /-- Every listed write is either away from the original capture or
 under an entry which misses the parent of the two selections. -/
-theorem SupportSite.spares {base c : Place} {j : Nat}
-    (site : SupportSite (R.cells src) a1.entry act body base c j)
+theorem ParentSafe.spares {base c : Place}
+    (safe : ParentSafe a1.entry act body c) (below : base.covers c = true)
     {st : State (R.setting src)} {info : CallInfo (R.setting src)} {v : SValuation}
     {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
     (laws : StateLaws (R.setting src)) (formed : info.formedIn st = true)
@@ -82,9 +93,8 @@ theorem SupportSite.spares {base c : Place} {j : Nat}
   rcases listed_origin laws S.wf.wellFormed formed cover returned before S.separate
       (fun r d hd => S.saved r d (S.formal hd)) (S.rows laws rows cover (call_rooted formed)).2 formal cap
       (slot := base) List.mem_cons_self listed chosen places mem with off | ⟨f, hf, cat, under, _⟩
-  · exact (Bool.or_eq_false_iff.mp (ov_apart_of_covers off (ov_covers_refl y) site.below)).1
-  obtain ⟨e, he, i, measured, other, ho, ne, q, foreign, hit⟩ := site.selected
-  exact parent_spared S.apart he measured ho ne foreign hit hf cat under
+  · exact (Bool.or_eq_false_iff.mp (ov_apart_of_covers off (ov_covers_refl y) below)).1
+  exact safe f hf cat y under
 
 theorem support_passage (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
@@ -115,7 +125,8 @@ theorem support_passage (h : DescribePremises w permits src env start received)
   have site' : SupportSite (R.cells src) a1.entry act body base c j := by
     rw [(unplaced_kept taken ⟨v, given⟩).2.1]
     exact site
-  have off := site'.spares h.laws formed S (row.selected h hg first name) cover before returned formal cap
+  have off := (site'.safe S.apart).spares site'.below h.laws formed S (row.selected h hg first name)
+    cover before returned formal cap
   have outside : ∀ y, StateProof.CallWrites.WrittenAt (st.applyAll pre) info v a1.store y →
       y.covers (c.below [j]) = true → (c.below [j]).covers y = true := by
     intro y write over

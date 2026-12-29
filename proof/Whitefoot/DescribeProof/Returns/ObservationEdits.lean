@@ -30,7 +30,7 @@ private theorem paired_shape (left : Put q y x x') (right : Put q y w w')
     rw [CallWrites.at_append, CallWrites.at_append w', (FollowsProof.put_at left).1, (FollowsProof.put_at right).1]
   rw [shape_off left pre, shape_off right pre, same]
 
-private theorem store_shape_off (put : s.put p c = some t) (off : p.covers z = false) :
+theorem store_shape_off (put : s.put p c = some t) (off : p.covers z = false) :
     (ownedAt t z).map Owned.shape = (ownedAt s z).map Owned.shape := by
   cases ov : p.overlaps z with
   | false => rw [ownedAt_eq, ownedAt_eq, get?_put_apart put ov]
