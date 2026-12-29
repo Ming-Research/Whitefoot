@@ -157,7 +157,8 @@ def entryOf (n : Nat) : Lowered where
 
 /-- Two entries differing only in the second value delivered to the build. -/
 def pairEntry (second : Nat) : Lowered where
-  prog := [{ results := ["Status", "Status"],
+  prog := [{
+    results := ["Status", "Status"],
     nodes := [nd [.ret [.leaf (lit (status 0)), .leaf (lit (status second))] none] []] }]
 
 #guard OwnCounter.premisesHold (pairEntry 1) && OwnCounter.premisesHold (pairEntry 2)
