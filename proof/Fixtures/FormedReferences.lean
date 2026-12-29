@@ -265,7 +265,7 @@ def replacement (removeHead : Bool) : Option Bool := do
   let (l, r, qs) ← c.found
   let a := Place.binding l.act (binderName "a" [0])
   let fresh := l.store.setRoot a.root (some (.owned (.fullArray (List.replicate 6 (u64V 9)))))
-  let st ← if removeHead then some fresh else fresh.put (a.below [Layout.head]) none
+  let st ← if removeHead then fresh.put (a.below [Layout.head]) none else some fresh
   let slot := a.below (Layout.slotPath 1)
   let here := { l with store := st }
   guard (st.placeExists slot && st.get? slot == some (.owned (u64V 9)))
