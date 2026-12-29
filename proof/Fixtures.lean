@@ -298,6 +298,7 @@ import Fixtures.ReplayQueues
 import Fixtures.MemberOrigins
 import Fixtures.AccessComparison
 import Fixtures.RaceParts
+import Fixtures.OverlapCounts
 import Fixtures.RacePartCases
 import Fixtures.NestingLevels
 import Fixtures.SerialCalls
