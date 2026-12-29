@@ -16,7 +16,7 @@ variable {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
   {b : Kernel.Begun} {t : Table} {E : Env → Prop}
 
 -- The structural invariant is independent of which environment took the step.
-private theorem structural (old : FrameReach.Struct m) (step : stepAt c env m src = some n) :
+theorem structural (old : FrameReach.Struct m) (step : stepAt c env m src = some n) :
     FrameReach.Struct n := by
   have inv := (stepAt_rel old.inv step).now
   have nd : (n.strands.map (·.id)).Nodup := by
