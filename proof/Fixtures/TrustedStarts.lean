@@ -8,6 +8,8 @@ import Whitefoot.TypeProof.ActualCells
 import Whitefoot.HandlePremises
 import Whitefoot.OwnProofs.MemberFrames
 import Whitefoot.OwnProofs.CreationTrail
+import Whitefoot.EntryHandleTypes
+import Whitefoot.OwnProofs.Handles
 
 /-! # Entry storage and the first supplied frame
 
@@ -136,6 +138,112 @@ example {C P : Type} [Code C P] (R : SeqRun C P Ty)
     (declared : R.nodeOf.object 0 = some Ty.u64) :
     HandleTypes.startCreations R = [(([], 0), .frozen, Ty.u64)] := by
   simp [HandleTypes.startCreations, EntryStart.creations, start, retained, declared]
+
+namespace InitialObjects
+
+private def frozen := Ty.prelude "Frozen" [.u64]
+private def decision := Ty.prelude "DecisionState" []
+
+private def nodes (P : Type) (ot : Nat → Ty) : NodeMap P Ty where
+  node := fun _ => none
+  caller := fun x => if x == "k" then some frozen else none
+  object := fun i => some (ot i)
+
+private theorem supplied {C P : Type} [Code C P] (c : C) (s : EntryStart) (b : Body Ty) (ot : Nat → Ty)
+    (check : startCheck actual b s (fun _ => frozen) ot = true)
+    (walks : ∀ i x, s.objects[i]? = some x → x.walk = releaseWalk actual (ot i))
+    (caller : s.caller = [("k", .handle ([], 0))])
+    (names : s.args.map Prod.fst = b.boundNames) :
+    EntryObjects (P := P) (⟨c, s, (checked_start check walks).1⟩ : Started C) actual [b] (nodes P ot) := by
+  refine HandleOrigin.entry_objects (callerTy := fun _ => frozen) (objectTy := ot)
+    (checked_start check walks).2.2 (EntryCreationTypes.canonical (fun _ _ _ => rfl)) ?_ ?_
+  · intro x v mem
+    change (x, v) ∈ s.caller at mem
+    rw [caller] at mem
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+    rfl
+  · intro b' found
+    cases found
+    exact names
+
+private theorem scalarCheck :
+    startCheck actual {} (retained false) (fun _ => frozen) (fun _ => .u64) = true := by decide +kernel
+
+private theorem scalarWalk (i : Nat) (x : StartObject) (get : (retained false).objects[i]? = some x) :
+    x.walk = releaseWalk actual Ty.u64 := by
+  cases i with
+  | zero => cases get; rfl
+  | succ => cases get
+
+theorem scalar {C P : Type} [Code C P] (c : C) :
+    EntryObjects (P := P) (⟨c, retained false, (checked_start scalarCheck scalarWalk).1⟩ : Started C)
+      actual [{}] (nodes P (fun _ => .u64)) :=
+  supplied c _ _ _ scalarCheck scalarWalk rfl rfl
+
+example {C P : Type} [Code C P] (c : C) :
+    (storeHandles (Machine.start (⟨c, retained false, (checked_start scalarCheck scalarWalk).1⟩ :
+      Started C) : Machine P).store).count ([], 0) = 1 := by
+  rw [Machine.start_handles]
+  rfl
+
+-- Both the caller and a shared state retain the frozen scalar. The entry
+-- owns the shared handle and an independent decision cell.
+private def types : Nat → Ty
+  | 0 => .u64
+  | 1 => frozen
+  | _ => decision
+
+private def mixed : EntryStart where
+  caller := [("k", .handle ([], 0))]
+  objects := [⟨.frozen, 2, .int 64 false 7, releaseWalk actual .u64⟩,
+    ⟨.shared, 1, .handle ([], 0), releaseWalk actual frozen⟩,
+    ⟨.word, 1, .agg false 0 .nil, releaseWalk actual decision⟩]
+  args := [("s", .owned (.handle ([], 1))), ("d", .owned (.handle ([], 2)))]
+
+private def body : Body Ty :=
+  { params := [("s", .prelude "Shared" [frozen], .own), ("d", .prelude "DecisionCell" [], .own)] }
+
+private theorem mixedCheck : startCheck actual body mixed (fun _ => frozen) types = true := by decide +kernel
+
+private theorem walks (i : Nat) (x : StartObject) (get : mixed.objects[i]? = some x) :
+    x.walk = releaseWalk actual (types i) := by
+  match i with
+  | 0 | 1 | 2 => cases get; rfl
+  | _ + 3 => cases get
+
+example {C P : Type} [Code C P] (c : C) :
+    EntryObjects (P := P) (⟨c, mixed, (checked_start mixedCheck walks).1⟩ : Started C) actual [body] (nodes P types) :=
+  supplied c _ _ _ mixedCheck walks rfl rfl
+
+example : mixed.creations (some ∘ types) =
+    [(([], 0), .frozen, Ty.u64), (([], 1), .shared, frozen), (([], 2), .word, decision)] := by rfl
+
+example : mixed.creations (fun i => if i == 1 then none else some (types i)) =
+    [(([], 0), .frozen, Ty.u64), (([], 2), .word, decision)] := by rfl
+
+example : ¬ mixed.Created (some ∘ types) ([], 2) (.shared, decision) := by
+  rw [← EntryStart.mem_creations]
+  decide +kernel
+
+example : ¬ mixed.Created (some ∘ types) ([], 0) (.frozen, Ty.u8) := by
+  rw [← EntryStart.mem_creations]
+  decide +kernel
+
+example : ¬ mixed.Created (some ∘ types) ([], 3) (.word, decision) := by
+  rw [← EntryStart.mem_creations]
+  decide +kernel
+
+example : ¬ mixed.Created (some ∘ types) ([1], 0) (.frozen, Ty.u64) := by
+  rw [← EntryStart.mem_creations]
+  decide +kernel
+
+-- The caller still has a valid frozen handle to object zero, but the
+-- handle in object one now claims the same object is shared.
+#guard !startCheck actual
+  { body with params := [("s", .prelude "Shared" [handle], .own), ("d", .prelude "DecisionCell" [], .own)] }
+  mixed (fun _ => frozen) (fun i => if i == 1 then handle else types i)
+
+end InitialObjects
 
 /-- Apply the definitions field at the very first ready point of an
 activation. No return, later step or execution-wide progress is needed. -/

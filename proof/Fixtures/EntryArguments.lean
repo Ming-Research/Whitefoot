@@ -539,6 +539,10 @@ theorem mixed_started {l : List (ObjId × ObjKind × T)}
 /-- What part L4 asks of an entry's start is met by one that passes a
 reference, a number and a handle. -/
 theorem mixed_realized : Realized mixed mixedStart mixedStart_formed where
+  shared i x get := by
+    cases i with
+    | zero => cases get; rfl
+    | succ => cases get
   typed := by
     intro x t h
     have h : (if x == "k" then some "u8" else none) = some t := h
@@ -651,7 +655,8 @@ example : ¬ EntryRealized (P := Pt) (⟨mixed, otherState, otherState_formed⟩
 -- The argument names a shared state, but the object at that index is frozen.
 def frozenObject : EntryStart := { mixedStart with objects := [{ object "u64" 1 (u 5) with kind := .frozen }] }
 theorem frozenObject_formed : frozenObject.Formed := formed_of_check (by decide +kernel)
-example : ¬ Realized mixed frozenObject frozenObject_formed := by
+example : ¬ EntryObjects (P := Pt) (⟨mixed, frozenObject, frozenObject_formed⟩ : Started Lowered)
+    cells mixed.prog startTypes := by
   intro h
   have passed : (([], 0), .shared, "u64") ∈ handlesPassed cells mixed.prog 0 frozenObject.args := by decide +kernel
   obtain ⟨i, x, eq, get, kind, _⟩ := h.heldByArgs _ _ passed

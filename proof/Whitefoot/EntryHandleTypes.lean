@@ -180,26 +180,20 @@ theorem start_occurrence (formed : start.Formed)
 
 /-- The caller's declarations and the argument checks fill the ownership
 entry for the same choice of types as the creation history. -/
-theorem realize_entry [Code C P] {c : C} {prog : OwnProgram T}
-    (formed : (Code.entryStart (P := P) c).Formed)
-    (typed : StartTyped tc prog[0]? (Code.entryStart c) callerTy objectTy)
+theorem entry_objects [Code C P] {c : C} {prog : OwnProgram T}
+    (typed : StartTyped tc prog[0]? (Code.entryStart (P := P) c) callerTy objectTy)
     (types : EntryCreationTypes (Code.entryStart c) nodes objectTy initial)
-    (domain : ∀ x t, nodes.caller x = some t → ∃ v, (x, v) ∈ (Code.entryStart c).caller)
     (read : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → nodes.caller x = some (callerTy x))
-    (args : ∀ b, prog[0]? = some b → EntryArguments tc (Machine.start c).store
-      (stackRootTy prog nodes [] (Machine.start c).store) b (Code.entryStart c).act (Code.entryStart c).args) :
-    EntryRealized c tc prog nodes where
-  typed := domain
-  caller x v mem := ⟨_, read x v mem, startValue_fits (typed.caller x v mem).1⟩
-  named x v mem := (typed.caller x v mem).2.1
+    (names : ∀ b, prog[0]? = some b → (Code.entryStart (P := P) c).args.map Prod.fst = b.boundNames) :
+    EntryObjects c tc prog nodes where
   objects i x get := ⟨_, types.read i x get, startValue_fits (typed.objects i x get).1, (typed.objects i x get).2⟩
   heldByCaller x t v decl mem o u held := by
     obtain rfl := Option.some.inj (decl.symm.trans (read x v mem))
-    exact start_occurrence formed types (typed.caller x v mem).1
+    exact start_occurrence (Code.entryStart_formed c) types (typed.caller x v mem).1
       (fun _ h => List.mem_append_right _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨(x, v), mem, h⟩))) held
   heldByObjects i t x decl get o u held := by
     obtain rfl := Option.some.inj (decl.symm.trans (types.read i x get))
-    exact start_occurrence formed types (typed.objects i x get).1
+    exact start_occurrence (Code.entryStart_formed c) types (typed.objects i x get).1
       (fun _ h => List.mem_append_right _ (List.mem_append_right _
         (List.mem_flatMap.mpr ⟨x, List.mem_of_getElem? get, h⟩))) held
   heldByArgs o u held := by
@@ -214,8 +208,7 @@ theorem realize_entry [Code C P] {c : C} {prog : OwnProgram T}
       | some b =>
         simp only [paramTys, found, Option.map_some, Option.getD_some, List.getElem?_map] at param
         obtain ⟨⟨y, ty, mode⟩, get, rfl⟩ := Option.map_eq_some_iff.mp param
-        have names := (args b found).names
-        have name := congrArg (fun l : List String => l[i]?) names
+        have name := congrArg (fun l : List String => l[i]?) (names b found)
         have lt := (List.getElem?_eq_some_iff.mp get).1
         simp only [Body.boundNames, List.getElem?_append_left (by simpa using lt : i < (b.params.map Prod.fst).length),
           List.getElem?_map, arg, get, Option.map_some] at name
@@ -223,15 +216,14 @@ theorem realize_entry [Code C P] {c : C} {prog : OwnProgram T}
         have bound := List.mem_of_getElem? arg
         cases mode with
         | ref =>
-          obtain ⟨_, sel, _⟩ := (args b found).selections _ _ (List.mem_of_getElem? get) _ bound
+          have sel := typed.refs b found _ _ (List.mem_of_getElem? get) _ bound
           cases sel
         | own =>
           obtain ⟨w, here, value⟩ := typed.args b found _ _ (List.mem_of_getElem? get)
-          obtain rfl : v = w := Held.owned.inj (Option.some.inj ((EntryStart.lookup_of_mem formed.args bound).symm.trans
-            (EntryStart.lookup_of_mem formed.args here)))
-          exact start_occurrence formed types value
+          obtain rfl : v = w := Held.owned.inj (Option.some.inj ((EntryStart.lookup_of_mem (Code.entryStart_formed c).args bound).symm.trans
+            (EntryStart.lookup_of_mem (Code.entryStart_formed c).args here)))
+          exact start_occurrence (Code.entryStart_formed c) types value
             (fun _ h => List.mem_append_left _ (List.mem_flatMap.mpr ⟨_, bound, h⟩)) mem
-  args := args
 
 end Entry
 
