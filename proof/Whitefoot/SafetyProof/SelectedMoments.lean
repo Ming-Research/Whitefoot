@@ -51,24 +51,49 @@ end Kernel.LandsOn
 
 namespace Kernel.Realized
 
-open DescribeProof OtherSteps
+open DescribeProof DescribeProof.Others PrefixInduction
 
-/-- A pending step uses only the selected edges through its source and
-the source facts already established at that strict predecessor. -/
-theorem LandedOn.ownStep {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
-    {ms : Nat → Machine P} {ss : Nat → StepSource} {n i : Nat}
-    (land : R.LandedOn ms ss n) (lt : i < n) {s : StrandId} {st : Strand P} {m' : Machine P}
-    (found : (ms i).strand? s = some st) (mode : st.mode = .run) {g : Frame P}
-    {callers : List (Frame P)} (frames : st.frames = g :: callers) (waits : ¬ Ready (ms i) s g)
-    (step : stepBy R.code R.env (ms i) s = some m') :
-    ∃ st', m'.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = g :: callers ∧
-      (∀ r, RootSince r st.pending st'.pending (ms i).store m'.store) ∧
-      ∃ new : List Event, m'.trace = (ms i).trace ++ new.toArray ∧ (∀ e ∈ new, Unbinding e) ∧
-        ∀ p walk, Pending.release p walk ∈ st.pending → OwedOrMade st'.pending new p walk := by
+variable {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
+  {ms : Nat → Machine P} {ss : Nat → StepSource} {n i : Nat}
+
+/-- A pending step uses the source facts already established at its
+strict predecessor, even if the destination has not run a row. -/
+theorem LandedOn.sinceEdge (land : R.LandedOn ms ss n) (lt : i < n)
+    (others : OtherEffects (ms i) (ms (i + 1)) (ss i)) :
+    SinceEdge R.code R.env (ms i) (ms (i + 1)) (ss i) := by
   have here := land.arrived.cut (Nat.le_of_lt lt)
   have history := (land.arrivals i (Nat.le_of_lt lt)).agreed.run
-  refine own_step_at here.shape.2.1 ?_ found mode frames waits step
-  intro live mem running o d tail due ob look state get
+  have shape := here.shape
+  refine ⟨land.arrived.path.taken i lt, shape.2.1, fun st mem f hf => (shape.1.2 st mem f hf).1, ?_, others⟩
+  intro st live mem running o d tail due ob look state get
   exact here.deliveryValues history.agree (land.facts i lt) live mem running due look get
+
+/-- Follow the selected sources between a row and the new arrival.
+The list suffix fixes the turn, including when more than one source could
+have produced the same destination. -/
+theorem LandedOn.runsSince (land : R.LandedOn ms ss n)
+    (others : ∀ j, j < n → OtherEffects (ms j) (ms (j + 1)) (ss j))
+    {x : Machine P} {later : List (Machine P)} {act : ActId} {s : StrandId} {st : Strand P}
+    (found : x.strand? s = some st) (mode : st.mode = .run)
+    {g : Frame P} {callers : List (Frame P)} (frames : st.frames = g :: callers) (own : g.act = act)
+    (sub : (x :: later) <:+ (ms n :: prior ms n)) (live : (ms n).ended = none)
+    (waits : ∀ y rest, (y :: rest) <:+ prior ms n → later.length ≤ rest.length → ∀ h, h.act = act → ¬ Ready y s h) :
+    ∃ st', (ms n).strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = g :: callers ∧
+      (∀ b, RootSince (.binding act b) st.pending st'.pending x.store (ms n).store) ∧
+      ∃ new : List Event, (ms n).trace = x.trace ++ new.toArray ∧ (∀ e ∈ new, Elsewhere act e) ∧
+        ∀ p walk, Pending.release p walk ∈ st.pending → OwedOrMade st'.pending new p walk := by
+  refine runs_since_by (R := R) (lands := fun y xs => (y :: xs) <:+ (ms n :: prior ms n)) ?_
+    found mode frames own _ _ (actual land.arrived.path.run) (List.suffix_refl _) sub live waits
+  intro a b xs _ suffix
+  refine ⟨(List.suffix_cons _ _).trans suffix, ?_⟩
+  obtain ⟨j, le, rfl, eq⟩ := SelectedPrefix.suffix suffix
+  cases j with
+  | zero => cases eq
+  | succ k =>
+    rw [prior] at eq
+    obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+    exact ⟨ss k, land.sinceEdge (i := k) le (others k le)⟩
+
+#print axioms LandedOn.runsSince
 
 end Kernel.Realized
