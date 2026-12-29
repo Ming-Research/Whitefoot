@@ -70,7 +70,7 @@ private theorem paths : DirectPaths caller (machine filled) frame "main" 0 (site
 open RegionReads StateProof.EntryApart
 
 private theorem lawful : LawfulCells atCall.tc := by
-  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, fun _ h => nomatch h,
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, (fun _ h => nomatch h),
     fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
   · intro _ _ h c n le i k hi hk eq
     exact slotMapInjective (some h) c n (by omega) le i k hi hk eq
@@ -176,14 +176,14 @@ private theorem operands : OperandTypes (signature reads) typeOf (callee row) at
     change some (Sel.one (pl "w")) = some y at sel
     cases sel
     rcases hp with rfl | rfl | rfl | rfl <;> simp [refP, valP] at name
-    exact ⟨.record, rfl, fun _ _ _ h => nomatch h, fits,
+    exact ⟨.record, rfl, (fun _ _ _ h => nomatch h), fits,
       fun _ hz => by cases List.mem_singleton.mp hz; exact .inl rfl⟩
   · change some (refEntry "b") = some e at found
     cases found
     change some (Sel.one (pl "w")) = some y at sel
     cases sel
     rcases hp with rfl | rfl | rfl | rfl <;> simp [refP, valP] at name
-    exact ⟨.record, rfl, fun _ _ _ h => nomatch h, fits,
+    exact ⟨.record, rfl, (fun _ _ _ h => nomatch h), fits,
       fun _ hz => by cases List.mem_singleton.mp hz; exact .inl rfl⟩
 
 private theorem typed : ArgumentsTyped (signature reads) (roots reads) (callee row) atCall rt val
@@ -211,7 +211,7 @@ private theorem targets : targetOf (σ := setting reads) (roots reads) = target 
   · subst x; rfl
   by_cases hj : x = "j"
   · subst x; rfl
-  simp [targetOf, roots, passed, target, Ne.symm ha, Ne.symm hb, ha, hb, Ne.symm hi, Ne.symm hj, List.find?_cons]
+  simp [targetOf, roots, passed, target, Ne.symm ha, Ne.symm hb, ha, hb, Ne.symm hi, Ne.symm hj]
 
 private theorem at_caller :
     comparedApart (setting reads) (signature reads) (machine filled).store (roots reads) = true := by

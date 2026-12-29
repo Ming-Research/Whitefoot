@@ -1,3 +1,4 @@
+import Fixtures.LinkedRegions
 import Fixtures.SuppliedCallStates
 import Whitefoot.SuppliedConditions
 import Whitefoot.StateCallsAgree
@@ -312,15 +313,7 @@ private theorem windowDeclaration_sound {p : Prog} {sig : EntrySig p.setting} {b
 private def callerView (p : Prog) : Realization Ty Nat where
   site _ := some ("main", 0)
   entry _ := none
-  states _ _ := {
-    tc := p.input.cells, opened := [], pr := fun _ => false
-    resolve := fun path => do
-      let steps ← path.steps.mapM fun s => match s with
-        | .measure "len" => some (StepR.measure Layout.len)
-        | .measure "cap" => some (.measure Layout.cap)
-        | .part w => some (.part slots1 w)
-        | _ => none
-      return .path ⟨path.root, steps⟩ }
+  states _ _ := LinkedRegions.view p.input
   val _ _ _ := 0
   variantOf _ _ := none
   okTag := 0
@@ -330,14 +323,48 @@ private def judged (r : Realization Ty Nat) (m : Machine Nat) (site : CallSite) 
     (args : List (String × Held)) : Bool :=
   pairsApart false r m site b && aroundHolds r m site b && belowHolds r m site b && positionsHold r m site b args
 
+private def regionCheck (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause) : Bool :=
+  sig.params.all fun (x, ty, ref) => !ref ||
+    (decide (∃ a ∈ b.params, a.name = x ∧ a.type = slots1) &&
+      decide ((p.setting.referent ty : Option MT) = some (.owned slots1)) &&
+      LinkedRegions.checks p.input b (formalReads p.setting sig x))
+
+private theorem regions_of_check {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
+    (decl : windowDeclaration p sig b = true) (regions : regionCheck p sig b = true) :
+    SuppliedRegions sig MT.owned b ((callerView p).states "main" 0) := by
+  obtain ⟨views, modes⟩ := windowDeclaration_sound decl
+  refine ⟨views, modes, ?_⟩
+  intro x ty mem
+  have ok := List.all_eq_true.mp regions (x, ty, true) mem
+  simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at ok
+  exact ⟨slots1, ok.1.1, ok.1.2, LinkedRegions.listed p.input ok.2⟩
+
 private theorem entry_of_judgment {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
     {m : Machine Nat} {site : CallSite} {args : List (String × Held)} {s : Store}
     {roots : List (RootEntry p.setting.toRelSetting)}
-    (decl : windowDeclaration p sig b = true) (ok : judged (callerView p) m site b args = true)
+    (decl : windowDeclaration p sig b = true) (regions : regionCheck p sig b = true)
+    (ok : judged (callerView p) m site b args = true)
     (paths : (comparisonParts p.setting sig s roots).any (chosen (callerView p) m frame "main" 0 site b) = true) :
-    CallViewsAgree sig.fn sig MT.owned b ∧ comparedApart p.setting sig s roots = true :=
-  ⟨(windowDeclaration_sound decl).1, comparedApart_of_apart (σ := p.setting) (sig := sig)
+    SuppliedRegions sig MT.owned b ((callerView p).states "main" 0) ∧ comparedApart p.setting sig s roots = true :=
+  ⟨regions_of_check decl regions, comparedApart_of_apart (σ := p.setting) (sig := sig)
     (argumentsApart_of (r := callerView p) (m := m) (s := site) (b := b) (args := args) ok) paths⟩
+
+/-- Construct evidence about the extracted invocation. The guard on a positive
+case requires this constructor to succeed with that same store and those roots. -/
+private def certify (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause)
+    (m : Machine Nat) (site : CallSite) (args : List (String × Held)) (s : Store)
+    (roots : List (RootEntry p.setting.toRelSetting)) :
+    Option (PLift (SuppliedRegions sig MT.owned b ((callerView p).states "main" 0) ∧
+      comparedApart p.setting sig s roots = true)) :=
+  if hd : windowDeclaration p sig b = true then
+    if hr : regionCheck p sig b = true then
+      if hj : judged (callerView p) m site b args = true then
+        if hc : (comparisonParts p.setting sig s roots).any (chosen (callerView p) m frame "main" 0 site b) = true then
+          some ⟨entry_of_judgment (p := p) (sig := sig) (s := s) (roots := roots) hd hr hj hc⟩
+        else none
+      else none
+    else none
+  else none
 
 private def refArg (x : String) (i : Nat) : CallArg := .ref [⟨.binding (binderName x [i]), []⟩]
 
@@ -365,6 +392,9 @@ private def linkedComparison (p : Prog) (idx : Nat) (site : CallSite) : Option (
   let input : Machine Nat := { store := before }
   let parts ← comparisonParts p.setting sig a.entry roots
   guard (parts.any (·.contractRead) && parts.any (·.writes))
+  guard (regionCheck p sig b)
+  let proof := certify p sig b input site args a.entry roots
+  guard (proof.isSome == judged (callerView p) input site b args)
   return (windowDeclaration p sig b, judged (callerView p) input site b args,
     chosen (callerView p) input frame "main" 0 site b parts, comparedApart p.setting sig a.entry roots)
 

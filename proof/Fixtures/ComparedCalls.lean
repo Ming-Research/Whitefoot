@@ -661,7 +661,7 @@ theorem writesListed :
     rcases List.mem_cons.mp mem with rfl | mem
     · have goes : Goes (setting reads) atCall.tc bReads (fun x => eval (.name x)) val window FTy.record
           [.group (.window "next")] [.part FTy.record .next] :=
-        ⟨.window (w := .next) rfl (alike reads), .many (u := .u64) rfl rfl rfl rfl⟩
+        ⟨.window (w := .next) rfl (alike reads).toWindowAlike, .many (u := .u64) rfl rfl rfl rfl⟩
       refine ⟨ent .writes "b" [.part .next], by decide +kernel, rfl, fun _ => rfl, rfl,
         [.part FTy.record .next], rfl, goes, fun _ => ⟨goes, fun _ => ?_, fun h => nomatch h⟩⟩
       change Whole val [.group (.window "next")] [.part FTy.record .next]
