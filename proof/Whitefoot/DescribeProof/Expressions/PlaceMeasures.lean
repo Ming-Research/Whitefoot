@@ -112,7 +112,8 @@ theorem stored_named (given : OperandPremises env start received m prior s f K f
         cases through'
         rw [empty] at leads
         have leads : some rty = some ty := leads
-        cases leads
+        injection leads with eqTy
+        subst ty
         obtain ⟨_, _, value', _⟩ := says rty (fits rty refers) (measure_selects given measure mem last cut measuring type)
         have none_ : (R.setting src).measure rty t.text w.value = none :=
           prem.laws.count_words.unmeasured _ _ _ rty t.text (fits rty refers)
