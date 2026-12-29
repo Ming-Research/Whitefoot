@@ -342,7 +342,7 @@ def bindRange (act : ActId) (n next : Nat) : Row Probe.Pt :=
 
 /-- Both inputs reach the same join and loop head, through distinct formation rows. -/
 def code : Script := ⟨[[
-  fun act => .finish (.host "choose" [] false (Place.binding act "choice") [] (0, 1)),
+  fun act => .finish (.input (Place.binding act "choice") (0, 1)),
   fun act =>
     let branch : Row Probe.Pt := .read (Place.binding act "choice") fun choice =>
       match choice with
@@ -361,9 +361,9 @@ def code : Script := ⟨[[
   fun act => bindRange act 2 5
 ]]⟩
 
-def prefix (right : Bool) : Option (Machine Probe.Pt) :=
-  let env : Env := { inputs := { hostOutcome := fun _ _ =>
-    .owned (OwnFixture.u (if right then 1 else 0)) } }
+def runToHead (right : Bool) : Option (Machine Probe.Pt) :=
+  let value := OwnFixture.u (if right then 1 else 0)
+  let env : Env := { inputs := { inputValue := fun _ _ => .owned value } }
   (List.range 4).foldl (fun m _ => m.bind fun now => stepBy code env now [])
     (some (Machine.start code))
 
@@ -373,9 +373,9 @@ def captured (m : Machine Probe.Pt) : Bool :=
     | some held => held.targets == some [] && held.base == some xs.run
     | none => false
 
-#guard [false, true].all fun right => (prefix right).any captured
+#guard [false, true].all fun right => (runToHead right).any captured
 
-def arrived (right : Bool) : Bool := (prefix right).any fun m =>
+def arrived (right : Bool) : Bool := (runToHead right).any fun m =>
   let r : Holder String := { name := "r", targets := [.path HeaderIdentity.range] }
   let first := combine 2 (arm false) offsets
   let second := combine 2 (arm true) offsets
@@ -383,7 +383,8 @@ def arrived (right : Bool) : Bool := (prefix right).any fun m =>
     holderSelected OwnFixture.cells second m.store a r &&
     matchesArm right first
 
-#guard [false, true].all arrived
+#guard arrived false
+#guard arrived true
 
 end EmptyRangePrefix
 
