@@ -259,7 +259,7 @@ theorem instance_arguments (H : Known w permits src env start received m prior)
   | host kind =>
     intro v holds covers
     obtain ⟨params, ret, all⟩ := pass v holds covers
-    obtain ⟨host, places, _⟩ := agree.host _ _ _ kind
+    obtain ⟨host, _, places, _⟩ := agree.host _ _ _ kind
     obtain ⟨owned, selected⟩ := delivered ret all
     refine ⟨params, ret, host.trans named.symm, owned, ?_⟩
     rw [named, places]

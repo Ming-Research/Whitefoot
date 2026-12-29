@@ -465,12 +465,16 @@ theorem first_entered (h : DescribePremises w permits src env start received) (c
       EntryCalls.row_begins h.accepts h.reads caller state (EntryRows.source_begins (ph := 0) caller enters row.ran)
     cases began with
     | call row stored valid =>
-      have bound := EntryRows.row_bound runs row (.inl ⟨_, _, rfl⟩)
+      have bound := EntryRows.row_bound runs row
+        (EntryRows.row_distinct runs covered described row (.inl ⟨_, _, rfl⟩)
+          (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain runs row.ready) row.ran))
         (fun mem => Nat.lt_irrefl _ (bounds.number _ mem)) stored valid
       obtain ⟨name, at_, _⟩ := begins row (by exact fun no => no)
       exact finish row (.inl ⟨_, _, rfl⟩) ⟨name, at_⟩ rfl bound
     | start row stored valid =>
-      have bound := EntryRows.row_bound runs row (.inr ⟨_, _, _, rfl⟩)
+      have bound := EntryRows.row_bound runs row
+        (EntryRows.row_distinct runs covered described row (.inr ⟨_, _, _, rfl⟩)
+          (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain runs row.ready) row.ran))
         (fun mem => Nat.lt_irrefl _ (bounds.child _ _ mem)) stored valid
       obtain ⟨name, at_, _⟩ := begins row (by exact fun no => no)
       exact finish row (.inr ⟨_, _, _, rfl⟩) ⟨name, at_⟩ rfl bound

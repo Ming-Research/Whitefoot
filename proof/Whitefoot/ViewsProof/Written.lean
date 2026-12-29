@@ -45,6 +45,85 @@ theorem fold_first {ok : AState T → Ev T → Bool} {next : AState T → Ev T �
 
 /-! ## One access -/
 
+omit [TypeSys T] in
+/-- Keep the location matched by the row together with the cuts of
+the very same path, even if several alternatives have one anchor. -/
+theorem contributed_location {P : Type} {tc : TypeCells T} {r : Realization T P}
+    {fn : String} {i : Nat} (cells : (r.states fn i).tc = tc)
+    {contributed : List PathAccess} {write total : Bool} {l : Loc T}
+    (same : (r.states fn i).sameAccess contributed write total l = true)
+    (steps : ∀ y ∈ contributed, ∀ x, y.path.root = .refParam x →
+      (r.states fn i).stepwise y.path = true)
+    {m : Machine P} {now : Store} {fr : Frame P} {q : Place}
+    (selects : concretizesB tc (r.val m fr) (formationStore m.store now fr.act l.known.root) fr.act l q = true)
+    (stored : write = true →
+      l.stored tc (r.val m fr) (formationStore m.store now fr.act l.known.root) fr.act q = true)
+    (passed : PassedIn (r.states fn i).openedNames now fr.act q) :
+    ∃ y ∈ contributed, (write = true → y.write = true) ∧ ∃ x, y.path.root = .refParam x ∧
+      l ∈ (r.states fn i).reached write y.path ∧
+      ∀ n ≤ (anchorSteps y.path.steps).length, ∃ z ∈ r.reachedAt m now fr fn i write
+        { y.path with steps := y.path.steps.take n }, z.covers q = true := by
+  unfold OverlapAt.sameAccess at same
+  obtain ⟨resolved, same⟩ := Bool.and_eq_true_iff.mp same
+  have resolved : l.known.hasDeref = false := (Bool.not_eq_true' _).mp resolved
+  have known : l.root = l.known.root := by cases l <;> rfl
+  obtain ⟨x, root⟩ := passedLocation resolved selects (fun x state => by
+    rw [known, state] at same
+    exact List.contains_iff_mem.mp same) passed
+  have root : l.root = .refParam x := known.trans root
+  rw [root] at same
+  obtain ⟨y, hy, says⟩ := List.any_eq_true.mp same
+  obtain ⟨says, _⟩ := Bool.and_eq_true_iff.mp says
+  obtain ⟨says, member⟩ := Bool.and_eq_true_iff.mp says
+  obtain ⟨written, yroot⟩ := Bool.and_eq_true_iff.mp says
+  have yroot : y.path.root = .refParam x := beq_iff_eq.mp yroot
+  have member := List.contains_iff_mem.mp member
+  refine ⟨y, hy, fun isWrite => by simpa [isWrite] using written, x, yroot, member, fun n len => ?_⟩
+  cases res : (r.states fn i).resolve y.path with
+  | none =>
+    simp [OverlapAt.reached, res] at member
+  | some w =>
+    have member : l ∈ w :: (if write then [] else w.positionReads (r.states fn i).tc) := by
+      unfold OverlapAt.reached at member
+      rw [res] at member
+      exact member
+    have cut := (stepwise_at (steps y hy x yroot) res).2.2 n len
+    have reaches : (r.states fn i).reached write { y.path with steps := y.path.steps.take n } =
+        .path (w.known.take n) :: (if write then [] else
+          (Loc.path (w.known.take n)).positionReads (r.states fn i).tc) := by
+      simp only [OverlapAt.reached, cut]
+    have selected : ∀ p : RPlace T, Loc.path p ∈ (r.states fn i).reached write
+          { y.path with steps := y.path.steps.take n } →
+        ∀ z ∈ ((concretize tc (r.val m fr) (formationStore m.store now fr.act p.root) fr.act p).map
+            (Sel.accessed write)).getD [],
+          z ∈ r.reachedAt m now fr fn i write { y.path with steps := y.path.steps.take n } := by
+      intro p hp z hz
+      refine List.mem_flatMap.mpr ⟨.path p, hp, ?_⟩
+      show z ∈ ((concretize (r.states fn i).tc (r.val m fr)
+        (formationStore m.store now fr.act p.root) fr.act p).map (Sel.accessed write)).getD []
+      rw [cells]
+      exact hz
+    -- the cut is one of the location's own cuts
+    have above : (∃ i, w.known.take n = l.known.take i) →
+        ∃ z ∈ r.reachedAt m now fr fn i write { y.path with steps := y.path.steps.take n },
+          z.covers q = true := by
+      rintro ⟨i, eq⟩
+      obtain ⟨z, hz, covers⟩ := accessedPrefix resolved selects stored i
+      refine ⟨z, selected (w.known.take n) (by rw [reaches]; exact List.mem_cons_self) z ?_, covers⟩
+      rw [eq]
+      exact hz
+    rcases List.mem_cons.mp member with isWhole | word
+    · exact above ⟨n, by rw [isWhole]⟩
+    · cases write with
+      | true => simp at word
+      | false =>
+        have word : l ∈ w.positionReads (r.states fn i).tc := by simpa using word
+        rcases reads_cut word n with cut | ⟨p, rfl, inside⟩
+        · exact above cut
+        · refine ⟨q, selected p ?_ q (accessed_of_places false (List.contains_iff_mem.mp selects)), ov_covers_refl _⟩
+          rw [reaches]
+          exact List.mem_cons_of_mem _ (by simpa using inside)
+
 /-- Where a location of chapter 7's that chapter 9's node contributes selects a
 place the activation was passed, some contributed path has the place under one that
 each cut of the path reaches in the same store. -/
@@ -62,66 +141,9 @@ theorem contributed_covers {P : Type} {tc : TypeCells T} {pr : Nat → Nat → Q
     ∃ y ∈ contributed, (write = true → y.write = true) ∧ ∃ x, y.path.root = .refParam x ∧
       ∀ n ≤ (anchorSteps y.path.steps).length, ∃ z ∈ r.reachedAt m now fr (vm.name k) (vm.node k j) write
         { y.path with steps := y.path.steps.take n }, z.covers q = true := by
-  unfold OverlapAt.sameAccess at same
-  obtain ⟨resolved, same⟩ := Bool.and_eq_true_iff.mp same
-  have resolved : l.known.hasDeref = false := (Bool.not_eq_true' _).mp resolved
-  have known : l.root = l.known.root := by cases l <;> rfl
-  obtain ⟨x, root⟩ := passedLocation resolved selects (fun x state => by
-    rw [known, state] at same
-    exact List.contains_iff_mem.mp same) passed
-  have root : l.root = .refParam x := known.trans root
-  rw [root] at same
-  obtain ⟨y, hy, says⟩ := List.any_eq_true.mp same
-  obtain ⟨says, _⟩ := Bool.and_eq_true_iff.mp says
-  obtain ⟨says, member⟩ := Bool.and_eq_true_iff.mp says
-  obtain ⟨written, yroot⟩ := Bool.and_eq_true_iff.mp says
-  have yroot : y.path.root = .refParam x := beq_iff_eq.mp yroot
-  have member := List.contains_iff_mem.mp member
-  refine ⟨y, hy, fun isWrite => by simpa [isWrite] using written, x, yroot, fun n len => ?_⟩
-  cases res : (r.states (vm.name k) (vm.node k j)).resolve y.path with
-  | none =>
-    simp [OverlapAt.reached, res] at member
-  | some w =>
-    have member : l ∈ w :: (if write then [] else w.positionReads (r.states (vm.name k) (vm.node k j)).tc) := by
-      unfold OverlapAt.reached at member
-      rw [res] at member
-      exact member
-    have cut := (stepwise_at (steps y hy x yroot) res).2.2 n len
-    have reaches : (r.states (vm.name k) (vm.node k j)).reached write { y.path with steps := y.path.steps.take n } =
-        .path (w.known.take n) :: (if write then [] else
-          (Loc.path (w.known.take n)).positionReads (r.states (vm.name k) (vm.node k j)).tc) := by
-      simp only [OverlapAt.reached, cut]
-    have selected : ∀ p : RPlace T, Loc.path p ∈ (r.states (vm.name k) (vm.node k j)).reached write
-          { y.path with steps := y.path.steps.take n } →
-        ∀ z ∈ ((concretize tc (r.val m fr) (formationStore m.store now fr.act p.root) fr.act p).map
-            (Sel.accessed write)).getD [],
-          z ∈ r.reachedAt m now fr (vm.name k) (vm.node k j) write { y.path with steps := y.path.steps.take n } := by
-      intro p hp z hz
-      refine List.mem_flatMap.mpr ⟨.path p, hp, ?_⟩
-      show z ∈ ((concretize (r.states (vm.name k) (vm.node k j)).tc (r.val m fr)
-        (formationStore m.store now fr.act p.root) fr.act p).map (Sel.accessed write)).getD []
-      rw [va.cells k j]
-      exact hz
-    -- the cut is one of the location's own cuts
-    have above : (∃ i, w.known.take n = l.known.take i) →
-        ∃ z ∈ r.reachedAt m now fr (vm.name k) (vm.node k j) write { y.path with steps := y.path.steps.take n },
-          z.covers q = true := by
-      rintro ⟨i, eq⟩
-      obtain ⟨z, hz, covers⟩ := accessedPrefix resolved selects stored i
-      refine ⟨z, selected (w.known.take n) (by rw [reaches]; exact List.mem_cons_self) z ?_, covers⟩
-      rw [eq]
-      exact hz
-    rcases List.mem_cons.mp member with isWhole | word
-    · exact above ⟨n, by rw [isWhole]⟩
-    · cases write with
-      | true => simp at word
-      | false =>
-        have word : l ∈ w.positionReads (r.states (vm.name k) (vm.node k j)).tc := by simpa using word
-        rcases reads_cut word n with cut | ⟨p, rfl, inside⟩
-        · exact above cut
-        · refine ⟨q, selected p ?_ q (accessed_of_places false (List.contains_iff_mem.mp selects)), ov_covers_refl _⟩
-          rw [reaches]
-          exact List.mem_cons_of_mem _ (by simpa using inside)
+  obtain ⟨y, hy, mode, x, root, _, cuts⟩ :=
+    contributed_location (r := r) (va.cells k j) same steps (m := m) (fr := fr) selects stored passed
+  exact ⟨y, hy, mode, x, root, cuts⟩
 
 variable {C P : Type} [Code C P]
 
