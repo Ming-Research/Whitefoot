@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.Supplied
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallEnds
 
@@ -41,7 +42,7 @@ private def appendBoundary : Option (Bool × Bool × Bool × Bool) := do
     | .refBind r _ _ => r != saved
     | _ => true
   return (matchesTarget q, matchesTarget (Place.binding f.act (binderName "w" [0])),
-    refValid final.trace saved && !refValid without saved, (lay.site entry).isSome)
+    refValid final.trace saved && !refValid without saved, (lay.site entry).isNone && lay.supplied entry == some "place_back#1")
 
 #guard appendBoundary.map (fun b => (b.1, b.2.1, b.2.2.1)) == some (true, false, true)
 #guard appendBoundary.map (fun b => b.2.2.2) == some true
