@@ -14,7 +14,7 @@ beside a new head. No other queued control replaces the head. -/
 def QueueSource (st : Strand SourcePt) (f : Frame SourcePt) (fs : Frames)
     (ctl : Control SourcePt) (X : Strand SourcePt) (m : Machine SourcePt) : Prop :=
   X.frames = [] ∨ (∃ g, X.frames = g :: fs ∧ g.act = f.act) ∨
-    ∃ entry args rel (g : Frame SourcePt), ctl = .tail entry args rel ∧ X.frames = g :: fs ∧
+    ∃ entry args rel, ∃ g : Frame SourcePt, ctl = .tail entry args rel ∧ X.frames = g :: fs ∧
       g.point = entry ∧ g.dests = f.dests ∧ ¬ Allocated m g.act ∧
       X.pending = (rel.map fun p => Pending.release (st.reached p.1) p.2) ++ [.drop f.act]
 
@@ -59,7 +59,7 @@ private theorem schedule {m n u : Machine SourcePt} {env : Env} {st : Strand Sou
     exact Option.some.inj (out.symm.trans (ReplaySteps.found pre h sh))
   cases ctl with
   | goto _ => exact (plain (Strands.goto_strands ok) id run empty).elim
-  | call .. => exact (plain (Strands.call_strands ok) id run empty).elim
+  | call _ _ _ _ => exact (plain (Strands.call_strands ok) id run empty).elim
   | ret _ =>
     rcases Strands.ret_strands ok with same | ⟨_, _, _, eq⟩ | ⟨_, _, _, eq⟩ | ⟨_, _, _, eq⟩
     · exact (skip same).elim
@@ -74,7 +74,7 @@ private theorem schedule {m n u : Machine SourcePt} {env : Env} {st : Strand Sou
       rw [counts] at bad
       exact Nat.lt_irrefl _ bad
     · simp [empty, List.map_map, Function.comp_def]
-  | start .. =>
+  | start _ _ _ _ _ =>
     obtain ⟨z, eq, _⟩ := Strands.start_strands ok
     rw [appended eq id] at busy
     exact (busy.elim (· empty) (· run)).elim
@@ -100,13 +100,13 @@ private theorem schedule {m n u : Machine SourcePt} {env : Env} {st : Strand Sou
         (congrArg (fun xs => Strands.setL xs Z) wide) id
       rw [eq]
       exact .group es cells q rfl rfl empty
-  | create .. => exact (plain (Strands.ctlCreate_strands ok) id run empty).elim
-  | share .. => exact (plain (Strands.ctlShare_strands ok) id run empty).elim
-  | close .. =>
+  | create _ _ _ _ _ => exact (plain (Strands.ctlCreate_strands ok) id run empty).elim
+  | share _ _ _ => exact (plain (Strands.ctlShare_strands ok) id run empty).elim
+  | close _ _ _ =>
     obtain ⟨_, _, _, _, eq⟩ := Strands.ctlClose_strands ok
     rw [set eq id]
     exact .queue run (.inr (.inl ⟨_, rfl, rfl⟩))
-  | scopeExit .. =>
+  | scopeExit _ _ _ =>
     obtain ⟨_, eq⟩ := Strands.scopeExit_strands ok
     rw [set eq id]
     exact .queue run (.inr (.inl ⟨_, rfl, rfl⟩))
@@ -123,8 +123,8 @@ private theorem schedule {m n u : Machine SourcePt} {env : Env} {st : Strand Sou
     · exact (plain eq id (same.trans run) empty).elim
     · rw [set eq id]
       exact .host fn args d ws q _ rfl same empty
-  | input .. => exact (plain (ReplaySteps.input_strands ok) id run empty).elim
-  | endExecution .. => exact (skip (Strands.ctlEnd_strands ok)).elim
+  | input _ _ => exact (plain (ReplaySteps.input_strands ok) id run empty).elim
+  | endExecution _ _ _ _ => exact (skip (Strands.ctlEnd_strands ok)).elim
 
 theorem Issued.scheduled (i : Issued c E y a s v X) (busy : Busy X) :
     Scheduled i.st i.head i.rest i.ctl X i.before
@@ -142,7 +142,7 @@ activation's slot is still empty, even halfway through the releases. -/
 theorem Trail.retiring (history : Trail c E y a s x v) (owed : x.pending ≠ [])
     {g : Frame SourcePt} {fs : Frames} (head : x.frames = g :: fs)
     (other : x.actor ≠ some g.act) :
-    ∃ X (i : Issued c E y a s v X), Outstanding c E s X x ∧
+    ∃ X, ∃ i : Issued c E y a s v X, Outstanding c E s X x ∧
       x.actor = some i.head.act ∧ (a = g.act → v = none) ∧
       ∃ entry args rel, i.ctl = .tail entry args rel ∧
         X.pending = (rel.map fun p => Pending.release (i.st.reached p.1) p.2) ++ [.drop i.head.act] := by
