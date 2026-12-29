@@ -1,4 +1,7 @@
+import Whitefoot.ConcurrencyProof.ReplayKeep
 import Whitefoot.EntryReturnStatements
+import Whitefoot.OwnProofs.HostCalls
+import Whitefoot.OwnProofs.StepSharesReturns
 import Whitefoot.StateProof.Basics
 
 /-!
@@ -32,6 +35,74 @@ theorem result_in_stores {σ : StateSetting} {sig : EntrySig σ} {ty : σ.Ty}
   refine ⟨meets.1, meets.2.1, fun e he => ?_⟩
   refine stable_exit ?_ _ _ (stable e he) (meets.2.2 e he)
   exact ⟨rfl, rfl, entry, now⟩
+
+private theorem written_constants (ws : List (Place × Held)) (store : Store)
+    (fixed : ∀ p ∈ ws, ∀ c, p.1.root ≠ .constant c) (c : String) :
+    (hostWritten store ws).root? (.constant c) = store.root? (.constant c) := by
+  induction ws generalizing store with
+  | nil => rfl
+  | cons p ws ih =>
+    change (hostWritten ((store.put p.1 (some p.2)).getD store) ws).root? _ = _
+    rw [ih _ (fun q h => fixed q (List.mem_cons_of_mem _ h))]
+    cases put : store.put p.1 (some p.2) with
+    | none => rfl
+    | some u => exact ReplayKeep.put_root_other put (Ne.symm (fixed p (by simp) c))
+
+private theorem option_ok {α β : Type} {r : Except α β} {x : β}
+    (h : r.toOption = some x) : r = .ok x := by
+  cases r with
+  | error _ => cases h
+  | ok _ => exact congrArg Except.ok (Option.some.inj h)
+
+private theorem wrote_fixed {ms earlier : List (Machine SourcePt)} {s : StrandId}
+    {made atEnd : Machine SourcePt} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned}
+    {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    {value : Held} {values : List Held}
+    (wrote : HostWrote ms s made earlier g strand store events fn args waits dest writes next value values atEnd) :
+    ∀ p ∈ (writes.map strand.reached).zip values, ∀ c, p.1.root ≠ .constant c := by
+  cases waits <;> simp only [HostWrote, Bool.false_eq_true, ↓reduceIte] at wrote
+  · obtain ⟨seen, _, now⟩ := wrote
+    unfold hostNowEnd? at now
+    dsimp only at now
+    split at now
+    · exact StepShares.puts_fixed _ (StepShares.writePairs_puts _ (option_ok now))
+    · cases now
+  · obtain ⟨_, _, _, _, _, _, _, _, _, produced, _, _⟩ := wrote
+    obtain ⟨_, h, _⟩ := Kernel.HostCalls.produce_step produced
+    exact StepShares.puts_fixed _ (StepShares.writePairs_puts _ h)
+
+/-- A short answer changes only the prefix actually written. For a waiting
+call the production store may differ from the row store, but the production
+step still rules out every constant among the destinations of that prefix. -/
+theorem result_after_writes {R : Reader} {src : SourceProgram} {ms earlier : List (Machine SourcePt)}
+    {s : StrandId} {made atEnd : Machine SourcePt} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned}
+    {waits : Bool} {dest : Place} {writes : List Place} {next : SourcePt}
+    {value : Held} {values : List Held} {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {root : Root}
+    {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {a a1 a2 : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
+    (given : ArgumentsGiven R src made s g st before info a inputs store events
+      (.host fn args waits dest writes next) a1 out)
+    (fixed : ∀ c, dest.root ≠ .constant c)
+    (wrote : HostWrote ms s made earlier g strand store events fn args waits dest writes next value values atEnd)
+    (same : a1.sameBut a2)
+    (stable : ∀ e ∈ sig.contract.ensures, (e.atResult sig.contract.result).1.stable = true)
+    (meets : ResultMeets (R.setting src) sig ty params root store
+      (hostWritten store ((writes.map strand.reached).zip values)) (R.history src made.trace) value) :
+    ResultMeets (R.setting src) sig ty params root a1.store a2.store a2.history value := by
+  have entry : ConstantsKept (R.setting src).toRelSetting store a1.store := by
+    intro c _ _ _
+    apply Eq.symm
+    apply given.2.2.2.2.1 ⟨.constant c, []⟩
+    intro _
+    simp only [Place.overlaps, Place.covers, beq_eq_false_iff_ne.2 (fixed c),
+      beq_eq_false_iff_ne.2 (Ne.symm (fixed c)), Bool.false_and, Bool.or_self]
+  refine result_in_stores meets stable entry ?_
+  intro c t k h
+  exact (written_constants _ _ (wrote_fixed wrote) c).trans
+    ((entry c t k h).trans (same.2.2.2 c t k h))
 
 /-- A supplied declaration has invariant requirements, but contributes
 no carried postconditions to the caller's continuation. -/
