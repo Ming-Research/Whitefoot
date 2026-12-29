@@ -188,7 +188,7 @@ theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start 
   have name : f.name = w.views.name fa := named.trans viewed.symm
   have point : entry.fn = f.name := by rw [begins]; exact (Formed.entry_point f).1
   have callee_name : info.callee = f.name := named.symm
-  obtain ⟨decl, declared, contract, ctx⟩ := continuation_declared h.reads into
+  obtain ⟨decl, declared, contract, ctx, -⟩ := continuation_declared h.reads into
   rw [callee_name] at declared
   obtain ⟨tyOf, reading⟩ := h.callsRead
   have of_f : boundaryOf (R.functions src) f.name = some boundary := by

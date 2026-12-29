@@ -57,7 +57,7 @@ theorem owed_read_named (h : StaticPremises w permits src env start received)
     rw [named] at path
     exact contract_named path
   · obtain ⟨c, hs, u, hu, root, selects⟩ := ClauseRoots.owed_invariant_used owed ht through
-    obtain ⟨decl, declared, contract, ctx⟩ := continuation_declared h.reads into
+    obtain ⟨decl, declared, contract, ctx, -⟩ := continuation_declared h.reads into
     obtain ⟨sig', entered', fn, _⟩ := h.reads.entry f hf
     obtain rfl := Option.some.inj (entered.symm.trans entered')
     rw [callee, fn] at declared
