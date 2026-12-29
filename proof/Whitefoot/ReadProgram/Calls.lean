@@ -587,10 +587,10 @@ def RecordBody.contributions (r : RecordBody) (sc : PlaceScope) (i : Nat)
   let concrete := concreteInstance r.caller.inst
   let mut out ← match s.kind with
     | .assign p _ live => do
+      -- Only the destination contribution is empty. Still read the RHS.
       if p.steps.isEmpty then
-        -- Rebinding overwrites the holder, even if its old target is invalid.
-        if !live || (← sc.mode p.base) == .ref then return []
-      sc.access p true
+        if !live || (← sc.mode p.base) == .ref then pure [] else sc.access p true
+      else sc.access p true
     | .letDestr _ _ _ _ p moved => do
       sc.access p (← if moved then sc.consumes tc concrete p else some false)
     | _ => some []

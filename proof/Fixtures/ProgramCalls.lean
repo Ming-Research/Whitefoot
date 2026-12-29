@@ -4,7 +4,7 @@ import Whitefoot.TypeProof.Storage
 import Fixtures.ProgramCallables
 import Fixtures.ProgramRows
 import Whitefoot.ReadProgram.Calls
-import Whitefoot.ReferenceFlow
+import Whitefoot.ReadProgram.Occurrences
 
 /-!
 # Calls read from records (FN-2, EFF-5)
@@ -118,7 +118,9 @@ def parameterActuals (src : SourceProgram) (pos : SPos) : Option (List CallArg) 
   let f ← b.source.fns.find? fun f => f.params == ["a", "b"]
   let r ← recordBody b f
   let (i, stmt) ← r.statement pos
-  let sc := r.places pos i (fun _ => none) (fun a => some (toString a.site.start))
+  let ps ← readPoints b o []
+  let some use := ps.callUse r o { fn := f.name, pos } | none
+  let sc := use.places
   let [(_, site)] ← r.callsAt o (functionsOf b o (fun _ => none)) sc i stmt | none
   return site.args
 
@@ -132,21 +134,20 @@ def parameterActuals (src : SourceProgram) (pos : SPos) : Option (List CallArg) 
   | [.ref [⟨.refParam "b", [.range _ _]⟩], .ref [⟨.refParam "b", [.index _]⟩]] => true
   | _ => false
 
-def segmentTarget : Option (List (Option TargetPlace)) := do
+def segmentTarget : Option (List (Loc Ty)) := do
   let b := builtOf given throughAll
+  let o := outerOf b
   let f ← b.source.fns.find? (·.name != "main")
   let r ← recordBody b f
-  let ty ← r.types.binding [0] "all"
-  let prm := rowInputs b (outerOf b) (selectedOf b)
-  let tys := r.caller.params ++ [(binderName "all" [0], modeOf ty)]
-  let c : FnReads := { prm, src := b.source, f, tys }
-  let w := RefFlow.of c
-  guard w.closed
-  return w.targets [3] (binderName "all" [0])
+  let ps ← readPoints b o []
+  let some use := ps.callUse r o { fn := f.name, pos := [3] } | none
+  let (_, _, actual) ← use.places.binding "all"
+  actual.paths.mapM use.env.resolve
 
 #eval reprStr segmentTarget
-#guard segmentTarget.any fun xs => !xs.isEmpty && xs.all fun x =>
-  x.any fun q => q.place.root == .refParam "s" && q.place.steps.map StepR.tag == [.segAll]
+#guard segmentTarget.any fun xs => !xs.isEmpty && xs.all fun
+  | .path q => q.root == .refParam "s" && q.steps.map StepR.tag == [.segAll]
+  | _ => false
 
 end Kernel.ReadProgram.Fixtures
 
@@ -258,7 +259,9 @@ def valuePaths (entry : Bool) : Option (List (Option CodePath)) := do
   let r ← recordBody b f
   let pos := [if entry then 1 else 0]
   let (i, stmt) ← r.statement pos
-  let sc := r.places pos i (fun _ => none) (fun a => some (toString a.site.start))
+  let ps ← readPoints b o []
+  let some use := ps.callUse r o { fn := f.name, pos } | none
+  let sc := use.places
   let calls ← r.callsAt o prog sc i stmt
   calls.mapM fun (_, c) => do
     let [.byValue false p [] _] := c.args | none
