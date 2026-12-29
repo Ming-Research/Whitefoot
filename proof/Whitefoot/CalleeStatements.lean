@@ -27,7 +27,7 @@ namespace MemberCtx
 /-! ## The reading with no cell -/
 
 /-- The reading of the same statements with no cell. -/
-def bare (c : MemberCtx) : MemberCtx := { c with cells := [], through := false, kept := [], held := [], origins := [] }
+def bare (c : MemberCtx) : MemberCtx := { c with cells := [], through := false, kept := [], held := [], writes := [] }
 
 theorem calleeCtx_bare (prm : RowParams) (src : Source) (g : SourceFn) (r : String) :
     MemberCtx.of prm src g [] (.statement [] []) = (MemberCtx.body prm src g r).bare := rfl
