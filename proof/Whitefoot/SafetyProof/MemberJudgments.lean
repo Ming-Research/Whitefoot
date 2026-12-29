@@ -29,7 +29,7 @@ theorem totalCall (ok : ctx.owesNothing = true) (node : (pos, n) ∈ ctx.nodes) 
     | _ => false) = true
     := by
   have h := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok _ node)).2
-  simpa only [call, bne_self_eq_false, Bool.false_or] using h
+  cases e : resolveCall ctx.prm ctx.src n <;> simpa only [call, bne_self_eq_false, Bool.false_or, e] using h
 
 theorem totalInfix {op : Tree} {rest : List Tree} (ok : ctx.owesNothing = true)
     (node : (pos, Tree.node "infix_tail" (op :: rest)) ∈ ctx.nodes) :
@@ -51,9 +51,8 @@ private theorem noFault (ok : m.owesNothing prm src f c = true) (here : m.holds 
   have empty : m.unproved prm src f c = [] := List.isEmpty_iff.mp ok
   unfold unproved at empty
   simp only [List.append_eq_nil_iff, List.map_eq_nil_iff] at empty
-  have mem := List.mem_filter.mpr ⟨List.mem_map.mpr ⟨_, bad, rfl⟩, here⟩
-  rw [empty.1.2] at mem
-  cases mem
+  apply List.eq_nil_iff_forall_not_mem.mp empty.1.2 p
+  exact List.mem_filter.mpr ⟨List.mem_map.mpr ⟨_, bad, rfl⟩, here⟩
 
 private theorem noAct {σ : StateSetting} {code : SrcCode σ} {d : State σ → Obligation → Bool}
     {owes : Act σ → Bool} {judge : State σ → Act σ → List SiteFault}

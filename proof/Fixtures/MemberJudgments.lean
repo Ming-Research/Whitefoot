@@ -56,4 +56,22 @@ theorem productInputs (z : Int) :
       exact ⟨8, false, 1, rfl, by decide⟩
     | _ + 2 => cases h
 
+theorem checkedIndex {a : Act (siteStateSetting src)} {base : PathBase} {x : String} {tl : SPath}
+    (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
+    (edge : (p, some st, before ++ a :: after) ∈ c.transfers (siteDerivationFor src c))
+    (place : a.place? = some ⟨base, .index x :: tl⟩) :
+    ∃ r, (st.applyAll (evaluating ((⟨base, .index x :: tl⟩ : ActPath).namesTo 1) before)).lengthAt
+        ⟨base, []⟩ = some r ∧
+      askRel ObligationProblem.derives (r.1.bindOperand "the offset" "the offset's version" x).1
+        (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" x).2 r.2) = [] :=
+  SoloMember.indexAt (front := []) (base := base) (i := x) (tl := tl) ok here edge place
+
+theorem checkedSlice {x len ref lo hi : String} {mode : RangeMode}
+    {ty : (siteStateSetting src).Ty} {extent : Term}
+    (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
+    (edge : (p, some st, before ++ .slice x len ref mode lo hi ty extent :: after) ∈
+      c.transfers (siteDerivationFor src c)) :
+    judgeRange ObligationProblem.derives (st.applyAll before) "" [] (.interval mode lo hi (some ref)) = [] :=
+  SoloMember.sliceAt ok here edge
+
 end Probe.MemberJudgments
