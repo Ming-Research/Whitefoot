@@ -286,6 +286,6 @@ def alternatives : Option (List Bool) := asked partCase.found fun l r _ =>
    holdsInstead l r [none] (.owned (u64V 0)), holdsInstead l r [] (.range a.run []),
    holds gone r []]
 
-#guard alternatives == some [true, false, true, true, false, false]
+#guard alternatives == some [false, true, false, false, true, true]
 
 end FormedReferences

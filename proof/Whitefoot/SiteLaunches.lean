@@ -123,9 +123,9 @@ noncomputable def launchLedger (c : Started SiteCode) (env : Env) (m₀ : Machin
 
 /-- At each launch, an outer reference that a member names holds one of the
 places its view has for it, so an access through the reference reaches a place
-the view names. It follows from what a reference selects in the states (#2161) once those
-describe the machine (#1881). The separation of a launch's places does not take
-it; that each access of a member is one its view lists does (#2158, #2144). -/
+the view names. ReferenceSelection.LocalInputs.formed derives this from
+the ledger and storage along the same history (#2360). Launch separation
+does not use this result. Access coverage does (#2158, #2144). -/
 def SiteReferencesFormed (c : Started SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → ∀ s, c.code.siteAt f.point = some s → ∀ x ∈ c.code.outerReferences s,
     holdsFormed (launchLedger c env m₀ f) (launchStore m₀ f) f.act x.1 x.2 = true
