@@ -24,7 +24,7 @@ structure SupportSite {T : Type} (tc : TypeCells T) (s : Store) (act : ActId)
   param : (x, t, .ref) ∈ body.params
   written : ∃ e ∈ body.row, e.path.param = x ∧ e.cat = .writes
   fixed : ∀ y, base.root ≠ .constant y
-  same : c.root = base.root
+  below : base.covers c = true
   address : ∀ rt, RowEdit.addressTy tc s rt base = some t → FitsBelow tc s rt base →
     ∃ b u, RowEdit.addressTy tc s rt c = some b ∧ tc.elem b = some u
   selected : ∃ e ∈ body.row, ∃ i, UnderEntry s act e (c.below [i]) ∧
@@ -62,6 +62,30 @@ variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermi
   {prior ms : List (Machine SourcePt)} {s : StrandId} {act : ActId} {g : SourceFn} {body : Body R.BodyTy}
   {a a1 a2 : ArrivalAt (R.setting src)} {p q : SPt} {args : SValuation → Prop}
 
+open StateProof.CallWrites
+
+/-- Every listed write is either away from the original capture or
+under an entry which misses the parent of the two selections. -/
+theorem SupportSite.spares {base c : Place} {j : Nat}
+    (site : SupportSite (R.cells src) a1.entry act body base c j)
+    {st : State (R.setting src)} {info : CallInfo (R.setting src)} {v : SValuation}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {result : RootEntry (R.setting src).toRelSetting}
+    (laws : StateLaws (R.setting src)) (formed : info.formedIn st = true)
+    (S : RowStart (knownOf R src g) body act st a1) (rows : RowsSelected (R.setting src) st body.row)
+    (cover : CoversUnder (R.setting src) st a1 v)
+    (before : AtFormals st v (Observations body.row a1))
+    (returned : CallReturned (R.setting src) st info v a1 a2 params result)
+    {r : String} {d : FormalReads} {ks : List Place}
+    (formal : st.formal? r = some d) (cap : a1.capture d = some (.ref base ks)) :
+    ∀ y, WrittenAt st info v a1.store y → y.covers c = false := by
+  rintro y ⟨w, listed, t, ps, chosen, places, mem⟩
+  rcases listed_origin laws S.wf.wellFormed formed cover returned before S.separate
+      (fun r d hd => S.saved r d (S.formal hd)) (S.rows laws rows cover (call_rooted formed)).2 formal cap
+      (slot := base) List.mem_cons_self listed chosen places mem with off | ⟨f, hf, cat, under, _⟩
+  · exact (Bool.or_eq_false_iff.mp (ov_apart_of_covers off (ov_covers_refl y) site.below)).1
+  obtain ⟨e, he, i, measured, other, ho, ne, q, foreign, hit⟩ := site.selected
+  exact parent_spared S.apart he measured ho ne foreign hit hf cat under
+
 theorem support_passage (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -76,11 +100,29 @@ theorem support_passage (h : DescribePremises w permits src env start received)
     (returned : CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result)
     {base c : Place} {j : Nat}
     (site : SupportSite (R.cells src) a.entry act body base c j)
-    (apart : ParameterWritesApart a.entry body act)
-    (outside : ∀ y, StateProof.CallWrites.WrittenAt (st.applyAll pre) info v a1.store y →
-      y.covers (c.below [j]) = true → (c.below [j]).covers y = true)
+    (initial : RowStart (knownOf R src g) body act st a)
+    {inputs : SValuation → Prop} (taken : ActsTaken (R.setting src) st pre a a1 inputs args)
+    (before : AtFormals (st.applyAll pre) v (Observations body.row a1))
+    {r : String} {d : FormalReads} {ks : List Place}
+    (formal : (st.applyAll pre).formal? r = some d) (cap : a1.capture d = some (.ref base ks))
     (kept : ownedAt a1.store (c.below [j]) = ownedAt a.store (c.below [j])) :
     ownedAt a1.store (c.below [j]) = ownedAt a2.store (c.below [j]) := by
+  obtain ⟨listed, valid, formed⟩ := call_transfer h.accepts h.reads into state
+  have first : (p, some st, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
+    rw [List.append_nil]
+    exact listed
+  have S := initial.acts h.laws valid (known_along h hg first name).2 taken ⟨v, given⟩
+  have site' : SupportSite (R.cells src) a1.entry act body base c j := by
+    rw [(unplaced_kept taken ⟨v, given⟩).2.1]
+    exact site
+  have off := site'.spares h.laws formed S (row.selected h hg first name) cover before returned formal cap
+  have outside : ∀ y, WrittenAt (st.applyAll pre) info v a1.store y →
+      y.covers (c.below [j]) = true → (c.below [j]).covers y = true := by
+    intro y write over
+    rcases RowHeldFit.covers_snoc over with hit | rfl
+    · exact (Bool.false_ne_true ((off y write).symm.trans hit)).elim
+    exact ov_covers_refl _
+  have apart := initial.apart
   obtain ⟨now, prev, made, earlier, f, strand, store, events, ctl, atEnd, actual,
     sub, call, rfl, rfl, ends, passed, leaves⟩ := ended
   have history := sub.trans within
@@ -103,14 +145,13 @@ theorem support_passage (h : DescribePremises w permits src env start received)
     site.param mem param write held site.fixed
   obtain ⟨b, u, addr, elem⟩ := site.address _ binding.1 binding.2
   obtain ⟨read, hr, i, measured, other, ho, ne, y, foreign, hit⟩ := site.selected
-  have old : W.Old c.root := by rw [site.same]; exact origin.old
+  have old : W.Old c.root := by rw [(ov_covers_iff.mp site.below).1]; exact origin.old
   have window := SupportWindow.of_entries origin.chosen apart hr measured ho ne foreign hit old elem site.slot site.len
-  have formed := (call_transfer h.accepts h.reads into state).2.2
   have change := (StateProof.CallWrites.returned_of (u := v) rfl rfl rfl returned).changed
   exact support_end (lands.suffix so.execution history) (execution_suffix _ now prev so.execution history)
     (fun k l seg => direct_before lands covered so k l (seg.trans tail))
     (so.calls made ((atCall.trans (List.suffix_cons _ _)).subset List.mem_cons_self))
-    origin window (fun y => by rw [site.same]; exact site.fixed y) addr call ends leaves into state given cover
+    origin window (fun y => by rw [(ov_covers_iff.mp site.below).1]; exact site.fixed y) addr call ends leaves into state given cover
     (Bool.and_eq_true_iff.mp formed).1 (passed pre info post st into state v given cover) change outside kept
 
 end Kernel.ReferentVersions
