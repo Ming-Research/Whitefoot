@@ -242,4 +242,21 @@ theorem described_supplied_has_no_node {R : Reader} {w : Witness R} {permits : H
     {p : SourcePt} {fn : String} (marked : (R.layout src).supplied p = some fn) : w.nodeOf.node p = none :=
   supplied_has_no_node h.base.supplied rfl h.runs marked
 
+/-- Even without agreement of the static views, the shared premises exclude a
+running frame at any marked point of a race-free program. -/
+theorem described_excludes_running_supplied {R : Reader} {w : Witness R} {permits : HostPermits}
+    {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
+    {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
+    (running : RunningFrame (R.started src start received) env m s st f) {fn : String}
+    (marked : (R.layout src).supplied f.point = some fn) : False := by
+  obtain ⟨_, _, _, _, steps, _⟩ := h.ownership.realizes free
+  obtain ⟨_, _, node, _⟩ := steps m s st f running
+  exact Option.noConfusion ((described_supplied_has_no_node h marked).symm.trans node)
+
+-- Check the mark on a frame the run reaches, independently of the call target.
+#guard (placing 1).linked.any fun l =>
+  ((placing 1).run l).any fun m => (readyOf m).any fun x =>
+    (layoutOf l).supplied x.2.point == some "place_back#1"
+
 end CalleeNames
