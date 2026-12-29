@@ -226,7 +226,7 @@ theorem mapM_some_of {A B : Type} {f : A → Option B} :
 /-! ## No member starts a context -/
 
 /-- A statement that starts a context holds the marked call of its own. -/
-private theorem starts_own {t : Tree} (h : spawnBinding? t ≠ none ∨ spawnStatement? t ≠ none) :
+theorem starts_own {t : Tree} (h : spawnBinding? t ≠ none ∨ spawnStatement? t ≠ none) :
     ∃ ck, Tree.node "call" ck ∈ t.stmt.own ∧ hasLeaf ck "spawn" = true := by
   rcases h with h | h
   · obtain ⟨⟨x, ck⟩, start⟩ := Option.ne_none_iff_exists'.mp h
@@ -298,7 +298,7 @@ private theorem waits_startless {c : MemberCtx} (quiet : c.waits = false) {p : S
       exact (none_ ck own marked).elim
 
 /-- A member's view preserves its waiting and control checks. -/
-private theorem memberOf_control {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
+theorem memberOf_control {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
     {m : SoloMember} {cells : List String} {within : List (List SoloMember)} {v : Member SitePlace × Bool}
     (h : memberOf prm src f outer m cells within = some v) :
     (MemberCtx.of prm src f outer m cells within).waits = v.1.mayWait ∧ m.leaves f = v.1.leaves := by
