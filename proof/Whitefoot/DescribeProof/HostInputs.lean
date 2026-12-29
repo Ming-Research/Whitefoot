@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.HostPassed
 import Whitefoot.DescribeProof.InPlaceCalls
+import Whitefoot.DescribeProof.RootTypes.Typed
 
 /-!
 # Host arguments at a continuation (#2192)
@@ -73,6 +74,76 @@ arguments and reference writes. -/
 def operands {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValuation) : List Held :=
   info.contract.params.filterMap fun x =>
     (info.passed x).bind fun y => contentIn (evalAll σ v st) (st.canon y)
+
+private theorem passed_entry {σ : StateSetting} {info : CallInfo σ} {st : State σ}
+    (formed : info.argumentsFormed st = true) {x y : String}
+    (mem : (x, y) ∈ info.values ++ info.refs) : info.passed x = some y := by
+  simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at formed
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, -⟩, -⟩, keys⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := formed
+  have unique : ((info.values ++ info.refs).map (·.1)).Nodup := by
+    rw [List.map_append]
+    exact of_decide_eq_true keys
+  have found := StateProof.Bounds.lookup_mem_nodup _ unique mem
+  rw [RootTypes.lookup_append] at found
+  unfold CallInfo.passed
+  cases h : info.values.lookup x <;> rw [h] at found <;> exact found
+
+private theorem read_parts {σ : StateSetting} {info : CallInfo σ} {st : State σ} (v : SValuation)
+    (formed : info.argumentsFormed st = true)
+    (parts : List (String × List (Act σ) × String × Bool))
+    (mem : ∀ p ∈ parts, (p.1, p.2.2.1) ∈ info.values ++ info.refs) :
+    ((parts.map (·.1)).filterMap fun x =>
+      (info.passed x).bind fun y => contentIn (evalAll σ v st) (st.canon y)) =
+      parts.filterMap fun p => contentIn (evalAll σ v st) (st.canon p.2.2.1) := by
+  induction parts with
+  | nil => rfl
+  | cons p ps ih =>
+    rw [List.map_cons, List.filterMap_cons, List.filterMap_cons, passed_entry formed (mem p List.mem_cons_self),
+      Option.bind_some, ih fun q hq => mem q (List.mem_cons_of_mem _ hq)]
+
+/-- Splitting the evaluated arguments into values and references preserves
+the order in which the caller supplies them to the host. -/
+theorem call_operands {σ : StateSetting} {info : CallInfo σ} {st : State σ}
+    {value : String → Tree → Option (List (Act σ) × String)} {dc : DeclaredCall σ}
+    {nm : String → String} {result site : String} {acts : List (Act σ)}
+    (made : callInfoBy value dc nm result site = some (acts, info))
+    (formed : info.argumentsFormed st = true) (names : dc.args.map (·.1) = info.contract.params) :
+    ∃ parts : List (String × List (Act σ) × String × Bool),
+      (dc.args.mapM fun (n, a) => do
+        let ty ← dc.decl.ctx.params.lookup n
+        let (as, y) ← value (nm s!"argument {n}") a
+        return (n, as, y, (σ.referent ty).isSome)) = some parts ∧
+      acts = parts.flatMap (·.2.1) ∧ ∀ v, operands st info v =
+        parts.filterMap fun p => contentIn (evalAll σ v st) (st.canon p.2.2.1) := by
+  unfold callInfoBy at made
+  obtain ⟨parts, built, eq⟩ := Option.map_eq_some_iff.1 made
+  have order : parts.map (·.1) = dc.args.map (·.1) := by
+    clear eq
+    generalize dc.args = args at built ⊢
+    induction args generalizing parts with
+    | nil => simp at built; subst parts; rfl
+    | cons a tail ih =>
+      rw [List.mapM_cons] at built
+      obtain ⟨b, headBuilt, more⟩ := Option.bind_eq_some_iff.1 built
+      obtain ⟨rest, tailBuilt, last⟩ := Option.bind_eq_some_iff.1 more
+      obtain ⟨ty, _, val⟩ := Option.bind_eq_some_iff.1 headBuilt
+      obtain ⟨⟨as, y⟩, _, first⟩ := Option.bind_eq_some_iff.1 val
+      cases first
+      cases last
+      rw [List.map_cons, List.map_cons, ih tailBuilt]
+  refine ⟨parts, built, ?_, ?_⟩
+  · cases eq
+    rfl
+  · intro v
+    unfold operands
+    rw [← names, ← order]
+    apply read_parts v formed
+    intro p hp
+    cases eq
+    rcases p with ⟨n, as, y, b⟩
+    cases b
+    · exact List.mem_append_left _ (List.mem_filterMap.2 ⟨_, hp, rfl⟩)
+    · exact List.mem_append_right _ (List.mem_filterMap.2 ⟨_, hp, rfl⟩)
 
 theorem held_operands {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
     {params : List (RootEntry σ.toRelSetting)} (good : info.argumentsFormed st = true)
