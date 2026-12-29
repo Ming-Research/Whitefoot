@@ -17,10 +17,10 @@ namespace Kernel
 namespace StrandLocal
 
 /-- The roots the frames of the strand with identity `id` that holds the
-objects `held` can read: bindings of activations of that strand, constants,
-and the state of the held objects [SHARE-2, SHARE-3]. -/
-def Readable (id : StrandId) (held : List ObjId) : Root → Prop
-  | .binding a _ => a.1 = id
+objects `held` can read: bindings of activations that strand runs, which
+`home` tells, constants, and the state of the held objects [SHARE-2, SHARE-3]. -/
+def Readable (home : StrandId → StrandId) (id : StrandId) (held : List ObjId) : Root → Prop
+  | .binding a _ => home a.1 = id
   | .constant _ => True
   | .state o => o ∈ held
   | .frozen _ => False

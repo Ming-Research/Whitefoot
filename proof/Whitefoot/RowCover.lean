@@ -17,7 +17,8 @@ for the first kind the statement of the activation that names it.
 
 Each premise here speaks of the machines of one execution (`RunTo`). None names
 a kind of member or asks that every machine the code may reach realize the
-program: `RealizesProgram` is false of a program that reaches an overlap site.
+program: `RealizesProgram` says nothing of the machines after a launch took a
+site's permission.
 
 What the members of a run accumulate the join combines into the cell for the
 activation that launched it (`JoinReduces`), so the row covers that too [WAIT-2,
@@ -28,6 +29,10 @@ and no row names it [EXEC-2, EXEC-6].
 -/
 
 namespace Kernel
+
+attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
+attribute [local reducible] Frame.readAct
 
 variable {T K C P : Type}
 
@@ -191,10 +196,12 @@ def NodeReaches [DecidableEq T] [ContractReads K] (prog : Prog T K) (r : Realiza
 
 /-- Each access that the row of a running frame at a node makes at a place its
 activation was passed (`PassedIn`) lies under a path that the node contributes,
-read in the store the access is made in (`NodeReaches`). It is `RowKindCovered`
-at one machine, with the node named: `ViewsProof.contributed_covers` gives both
-where the code realizes the program. #1890 owes it of a machine in an execution
-that took no permission, and #2118 of the others. -/
+read in the store the access is made in (`NodeReaches`).
+`ViewsProof.contributed_covers` gives the cuts for a selected access under
+the supplied reading. Here `PointReading.own` uses the frame's activation.
+At an in-order member, chapter 7 and the source `RowKindCoveredAt` use the
+launching activation. #2253 owes the node cover across those readings for
+in-order groups, and #2118 owes it for overlapping groups. -/
 def RowReachedByNodeAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T)
@@ -209,8 +216,11 @@ def RowReachedByNodeAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env
 read of its guard's test at a place its activation was passed lies under a path
 of the statement's node, read in the store of that turn under the values the
 frame had as it ran the node [EFF-2, SHARE-2]. The frame has not moved since.
-`guardReadsDeclared` gives the cover where the code realizes the program; #1890
-and #2118 owe the rest as they owe `RowReachedByNodeAt`. -/
+`guardReadsDeclared` requires `MemberFree`, which excludes even in-order
+launches, and gives a declared effect path. Here the proof must also find
+the earlier running frame and the cuts of its node's contributed path.
+#2253 owes this for executions with in-order groups and #2118 for executions
+with overlapping groups. -/
 def GuardReadsReachedAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (t : Nat) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (rest : List (Frame P)) (o : ObjId) (h : Atomic)
