@@ -14,11 +14,11 @@ open DeliveryProof ReadRecords Ebnf
 
 mutual
 inductive AtomShape : Tree → Prop
-  | literal (t : Tok) (ok : ∀ why, literalValue t = .error why → stuckOwner why ≠ some .form) :
+  | literal (t : Tok) (word : Word t .literal) (ok : ∀ why, literalValue t = .error why → stuckOwner why ≠ some .form) :
       AtomShape (.node "atom" [.leaf t])
   | read {p} : PlaceShape p → AtomShape (.node "atom" [p])
   | move (t : Tok) {p} : PlaceShape p → AtomShape (.node "atom" [.leaf t, p])
-  | borrow (t : Tok) {p} : PlaceShape p → AtomShape (.node "atom" [.node "borrow_expr" [.leaf t, p]])
+  | borrow (t : Tok) (amp : t.text = "&") {p} : PlaceShape p → AtomShape (.node "atom" [.node "borrow_expr" [.leaf t, p]])
 
 inductive PlaceShape : Tree → Prop
   | base (x : Tok) (ss : List Tree) (steps : ∀ s ∈ ss, StepShape s) :
@@ -50,8 +50,8 @@ private theorem atom_shape {ks : List Tree} (h : Checked (.node "atom" ks))
   obtain ⟨e, mem, shape⟩ := inv_alt rhs
   simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with rfl | rfl | rfl | rfl
-  · obtain ⟨t, rfl, _⟩ := inv_term shape
-    exact .literal t (fun _ => h.literal)
+  · obtain ⟨t, rfl, sat⟩ := inv_term shape
+    exact .literal t ⟨h.good.leaf List.mem_cons_self, sat⟩ (fun _ => h.literal)
   · obtain ⟨t, rest, rfl, _, restShape⟩ := seq_term shape
     obtain ⟨p, tail, rfl, done⟩ := seq_ref restShape
     obtain rfl := inv_seqNil done
@@ -62,10 +62,10 @@ private theorem atom_shape {ks : List Tree} (h : Checked (.node "atom" ks))
     have borrow := h.child (r := "borrow_expr") (js := bs) List.mem_cons_self
     have body : Shapes (.seq [k "&", r "place"]) bs :=
       borrow.good.rhs (q := "borrow_expr") rfl (by decide +kernel)
-    obtain ⟨t, rest, rfl, _, restShape⟩ := seq_term body
+    obtain ⟨t, rest, rfl, amp, restShape⟩ := seq_term body
     obtain ⟨p, tail, rfl, done⟩ := seq_ref restShape
     obtain rfl := inv_seqNil done
-    exact .borrow t (place p (borrow.child (by simp)) (by simp [Tree.size, Tree.sizeList]; omega))
+    exact .borrow t (eq_of_beq amp) (place p (borrow.child (by simp)) (by simp [Tree.size, Tree.sizeList]; omega))
 
 private theorem place_shape {ks : List Tree} (h : Checked (.node "place" ks))
     (step : ∀ s, Checked (.node "psuffix" s) → (Tree.node "psuffix" s).size < (Tree.node "place" ks).size →

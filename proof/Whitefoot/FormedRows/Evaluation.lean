@@ -242,7 +242,7 @@ theorem evaluation (K : Control P → Prop) (prm : RowParams) (src : Source) (ac
       fun {_} h le {_ _} hk => element_ends ih h le hk⟩
     · intro a h le k hk
       cases h with
-      | literal t ok =>
+      | literal t _ ok =>
         simp only [withAtom, Tree.kids]
         split
         · exact hk _
@@ -254,7 +254,7 @@ theorem evaluation (K : Control P → Prop) (prm : RowParams) (src : Source) (ac
         simp only [Tree.tokens, Tree.tokensList, List.append_nil, List.cons_append, List.nil_append, List.length_cons] at le
         rw [withAtom]
         exact ih.place h (by omega) fun q => .consume q.place k hk
-      | borrow t h =>
+      | borrow t _ h =>
         simp only [Tree.tokens, Tree.tokensList, List.append_nil, List.cons_append, List.nil_append, List.length_cons] at le
         exact borrow_ends ih h (by omega) hk
     · intro p h le k hk

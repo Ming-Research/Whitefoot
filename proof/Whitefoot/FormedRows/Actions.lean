@@ -64,7 +64,7 @@ theorem Expression.through {e p : Tree} (h : Expression fuel e) (found : scrutin
     cases shape with
     | literal => cases found
     | move => cases found
-    | borrow t place =>
+    | borrow t _ place =>
       cases found
       refine ⟨place, ?_⟩
       simp only [Tree.tokens, Tree.tokensList, List.length_append, List.length_cons, List.length_nil] at le

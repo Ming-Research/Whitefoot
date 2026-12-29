@@ -128,7 +128,7 @@ theorem held_operand {a : Tree} (ha : AtomShape a) (bound : 4 * a.tokens.length 
   cases ha with
   | literal | move => exact plain
   | read p => cases p; exact plain
-  | borrow t p =>
+  | borrow t amp p =>
     cases p with
     | base x ss steps =>
       have len : 4 * (count ss + 2) + 4 ≤ fuel := by
@@ -138,7 +138,7 @@ theorem held_operand {a : Tree} (ha : AtomShape a) (bound : 4 * a.tokens.length 
         steps (by omega) (fun _ h => by cases h) hh
       let r := ss.foldl (saveStep scope ended) ([], held)
       have done : Steps r.1 ∧ count r.1 ≤ 0 + 2 * count ss ∧ Saved fuel r.2 := kept
-      refine ⟨⟨.borrow t (.base x r.1 done.1), ?_⟩, done.2.2⟩
+      refine ⟨⟨.borrow t amp (.base x r.1 done.1), ?_⟩, done.2.2⟩
       have := done.2.1
       change 2 * (Tree.node "atom" [.node "borrow_expr" [.leaf t,
         .node "place" (.node "pbase" [.leaf x] :: r.1)]]).tokens.length + 4 ≤ fuel
