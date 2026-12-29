@@ -44,6 +44,7 @@ theorem evaluated_result {row : WindowRow} {ts : List Ty} {vs : List Owned} {out
     exact ⟨by simp [winTakeBack, returnedSlot, view, last], rfl⟩
   · obtain ⟨_, _, _, _, rfl, _⟩ := insertAt_admits admits
     obtain ⟨_, _, _, _, _, _, _, rfl, view, idx, bound, room, put, _⟩ := insertAt_eval ran
+    simp only [List.append_assoc, List.singleton_append] at put
     simp [winInsertAt, view, idx, bound, room, put] at ran
     subst out
     exact ⟨rfl, rfl⟩
@@ -58,7 +59,7 @@ theorem evaluated_result {row : WindowRow} {ts : List Ty} {vs : List Owned} {out
     subst out
     exact ⟨rfl, rfl⟩
   · obtain ⟨_, _, _, _, rfl, _, _⟩ := splitOff_admits admits
-    obtain ⟨_, _, _, _, _, _, _, _, _, rfl, src, idx, dst, bound, room, putS, putD, _⟩ := splitOff_eval ran
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, rfl, src, idx, dst, bound, room, putS, putD, _⟩ := splitOff_eval ran
     simp [winSplitOff, src, idx, dst, bound, room, putS, putD] at ran
     subst out
     exact ⟨rfl, rfl⟩
