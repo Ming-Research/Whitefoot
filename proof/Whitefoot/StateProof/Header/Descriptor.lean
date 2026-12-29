@@ -20,7 +20,7 @@ private theorem length_read (row : (rowOf I.inv t).parts = .elementsOwned)
     simpa [measuresOf, row] using noRun
   have src : (I.measureNat (.owned t) "len" w).map Int.ofNat = some (m : Int) := read
   obtain ⟨k, hk, eq⟩ := Option.map_eq_some_iff.mp src
-  have km : k = m := by omega
+  have km : k = m := congrArg Int.toNat eq
   subst k
   obtain ⟨cell, hc, value⟩ := Option.bind_eq_some_iff.mp hk
   have find : (measuresOf I.inv t).find? (·.name == "len") = some cell := hc
