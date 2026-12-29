@@ -696,6 +696,7 @@ theorem closureValue_names (hl : StateLaws σ) {st s : State σ} (w : WF st) (h 
   obtain ⟨_, _, _, _, eq, _, hv, ht, ha', hb⟩ :=
     checkedMeasure_agrees h.wf.wellFormed (v := v) mem' cy
   cases eq
+  change σ.measure t m actual = some number at ha
   rw [ha] at ha'
   cases ha'
   obtain ⟨hm, hp⟩ := measureValue_node hl hk
