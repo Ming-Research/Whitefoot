@@ -274,7 +274,7 @@ theorem actuals_eq (a : ArgumentsRead info canon b args name paths)
       unfold expanded at eq
       simp only [List.filterMap_cons, actual, List.length_cons, len, expanded, List.zip_cons_cons,
         List.flatMap_cons, hi, Option.getD_some, code, fromEntry, arg]
-      exact ⟨rfl, congrArg (_ ++ ·) eq⟩
+      exact ⟨trivial, congrArg (_ ++ ·) eq⟩
 
 private theorem at_subst (b : Boundary T K) (args : List CallArg) (body : Bool)
     (name : String → String) (s : RStep) :
@@ -306,22 +306,72 @@ theorem from_entries (b : Boundary T K) (args : List CallArg) (body : Bool)
     cases hi : b.params.findIdx? (·.name == e.root) with
     | none =>
       cases hc : e.cat == cat <;> cases hk : keep b.params.length <;>
-        simp [List.filter_cons, hc, hi, hk, fromEntry]
+        simp [hc, hi, hk, fromEntry]
     | some i =>
       cases ha : args[i]? with
       | none =>
         cases hc : e.cat == cat <;> cases hk : keep i <;>
-          simp [List.filter_cons, hc, hi, hk, ha, fromEntry]
+          simp [hc, hi, hk, ha, fromEntry]
       | some arg =>
         cases arg with
         | byValue =>
           cases hc : e.cat == cat <;> cases hk : keep i <;>
-            simp [List.filter_cons, hc, hi, hk, ha, fromEntry]
+            simp [hc, hi, hk, ha, fromEntry]
         | ref ps =>
           have same : ((e.cat == .writes) == (cat == .writes)) = (e.cat == cat) := by
             cases e.cat <;> cases cat <;> rfl
           cases hc : e.cat == cat <;> cases hk : keep i <;>
-            simp [List.filter_cons, List.filter_map, Function.comp_def, same, hc, hi, hk, ha,
+            simp [List.filter_map, Function.comp_def, same, hc, hi, hk, ha,
               fromEntry, expand, observed_path]
+          rw [List.filter_eq_self.mpr (fun _ _ => rfl)]
+
+/-- Every declared write has an actual. Expanding each actual at its
+argument yields exactly the write effects, in order. -/
+theorem callWrites_eq_substRow (a : ArgumentsRead info canon b args name paths)
+    (regions : b.regionsRead σ info.callee = true)
+    (formed : Formed b (σ.rowWrites info.callee)) :
+    (callWrites σ info canon).length = (σ.rowWrites info.callee).length ∧
+      expanded b paths (σ.rowWrites info.callee) (callWrites σ info canon) =
+        ((b.substRow args).filter (·.access.write)).map
+          (observed (!(σ.rowOp info.callee).isSome) name) := by
+  obtain ⟨len, eq⟩ := actuals_eq a formed (Bool.and_eq_true_iff.mp regions).2
+  refine ⟨len, eq.trans ?_⟩
+  have all := from_entries b args (!(σ.rowOp info.callee).isSome) name .writes (fun _ => true)
+  simpa [List.filter_eq_self.mpr (l := b.entriesOf .writes) (p := fun _ => true) (fun _ _ => rfl)] using all.symm
+
+private theorem at_param {x : String} {i : Nat} (hi : b.params.findIdx? (·.name == x) = some i)
+    (y : String) : (((b.params.findIdx? (·.name == y)).getD b.params.length) == i) = (y == x) := by
+  obtain ⟨lt, hit, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hi
+  by_cases same : y = x
+  · subst y
+    simp [hi]
+  cases hy : b.params.findIdx? (·.name == y) with
+  | none => simp [same, Nat.ne_of_gt lt]
+  | some j =>
+    have ne : j ≠ i := by
+      intro eq
+      subst j
+      obtain ⟨_, other, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hy
+      exact same ((eq_of_beq other).symm.trans (eq_of_beq hit))
+    simp [ne, same]
+
+/-- The state records reads per reference parameter, at the supporting word. -/
+def reads (σ : StateSetting) (fn x : String) : List (String × RowRegion) :=
+  ((σ.rowPaths fn x).map RowRegion.readWord).map (x, ·)
+
+theorem reads_eq_substRow (a : ArgumentsRead info canon b args name paths)
+    (regions : b.regionsRead σ info.callee = true) {x : String} (hx : x ∈ b.refParams)
+    {i : Nat} (hi : b.params.findIdx? (·.name == x) = some i)
+    (formed : Formed b (reads σ info.callee x)) :
+    let ds := reads σ info.callee x
+    let actuals := ds.filterMap (info.actualWrite canon)
+    actuals.length = ds.length ∧ expanded b paths ds actuals =
+      ((b.substRow args).filter fun e => !e.access.write && e.arg == i).map
+        (observed (!(σ.rowOp info.callee).isSome) name) := by
+  have here := List.all_eq_true.mp (Bool.and_eq_true_iff.mp regions).1 x hx
+  obtain ⟨len, eq⟩ := actuals_eq a formed here
+  refine ⟨len, eq.trans ?_⟩
+  have all := from_entries b args (!(σ.rowOp info.callee).isSome) name .reads (· == i)
+  simpa [at_param hi] using all.symm
 
 end Kernel.CallPlaces
