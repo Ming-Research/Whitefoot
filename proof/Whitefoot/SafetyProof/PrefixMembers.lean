@@ -1,7 +1,7 @@
 import Whitefoot.SafetyProof.Ordered
 import Whitefoot.OwnProofs.NamedAnswers
 import Whitefoot.OwnProofs.NamedBindings
-import Whitefoot.OwnProofs.NamedFrame
+import Whitefoot.SafetyProof.MemberOwnership
 
 /-! # Ordered answers and the locations of member accesses -/
 
@@ -85,7 +85,8 @@ theorem changedMember (i : Input R) {m : Event} (diff : i.sourceStore m ≠ m.st
   unfold sourceStore Machine.asStatements
   split
   · rfl
-  · exact congrArg Machine.store (Machine.asSource_plain plain)
+  · change m.asSource.store = m.store
+    exact congrArg Machine.store (Machine.asSource_plain plain)
 
 open InOrder InOrder.Numbering
 
@@ -106,6 +107,39 @@ theorem orderedAnswers {sizes : Extra} {last : Event}
     exact previous.answersIn previous.answers.changed
   · exact done.answersIn done.answers.changed
 
+/-- At a member, a callee or a resumed frame use the homes of this
+turn. Never reuse the renaming that applied before the return. -/
+theorem Done.selectedAnswer {ms : Nat → Event} {n s st f k j v q}
+    (done : i.Done d i.sourceStore (ms n) (prior ms n))
+    (turn : MemberOwnership.Turn i.code i.env ms n s st f)
+    (node : d.nodes f.point = some (k, j))
+    (keys : KeyVals (d.ownVal (ms n) f) v) (yes : R.answers i.src k j q = true)
+    {ok D C u} (pair : MemberOwnership.Rows i.code (ms n) st f ok D C u)
+    {p : RPlace R.BodyTy} {actual : Sel}
+    (hit : concretize (R.cells i.src) v (ms n).store
+      (rootAct (homeIn f.point.inside f.act) f.readAct p.root) p = some actual) :
+    q.answerHolds (R.cells i.src) v (i.sourceStore (ms n)) f.readAct = true ∧
+      i.SelectionAt (ms n) f v p actual :=
+  turn.answer (tc := R.cells i.src) (pr := R.answers i.src) (nodes := d.nodes) (val := d.ownVal)
+    (fun _ _ => done.answersIn done.answers.changed) node keys yes pair hit
+
+/-- The source row must have its operands and destinations at each
+prefix, including a first failed attempt on the machine. -/
+theorem Done.rowProgress {ms : Nat → Event} {n s st f}
+    (done : i.Done d i.sourceStore (ms n) (prior ms n))
+    (turn : MemberOwnership.Turn i.code i.env ms n s st f)
+    {ok D C u} (pair : MemberOwnership.Rows i.code (ms n) st f ok D C u)
+    (refusal : ∀ why ctl, D why ctl → stuckOwner why ≠ some .ownership)
+    (access : i.Coverage (ms n) (prior ms n) → i.AnswersAt d (i.sourceStore (ms n)) (ms n) →
+      ∀ row now es, RowPrefix st.reach u (i.sourceStore (ms n)) row now es →
+        MemberOwnership.Available st.reach now row)
+    {why} (stop : execRow st.reach (Code.rowAt i.code f.point f.act) (ms n).store [] = .stuck why) :
+    stuckOwner why ≠ some .ownership :=
+  turn.progress pair refusal (fun _ _ => access done.covered (done.answersIn done.answers.changed)) stop
+
+#print axioms Done.selectedAnswer
+#print axioms Done.rowProgress
+#print axioms changedMember
 #print axioms orderedAnswers
 #print axioms Done.memberAnswerAt
 #print axioms memberSelection
