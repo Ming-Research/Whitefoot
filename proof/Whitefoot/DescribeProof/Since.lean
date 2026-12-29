@@ -179,10 +179,18 @@ the events. -/
 def OwedOrMade (pending : List Pending) (new : List Event) (p : Place) (walk : Owned → List ObjId) : Prop :=
   Pending.release p walk ∈ pending ∨ ∃ e ∈ new, e.kind = .access { kind := .consume, place := p }
 
+/-- Only the destination and the value actually delivered are needed. -/
+def DeliveryAt (m : Machine P) (st : Strand P) : Prop :=
+  m.ended = none → st ∈ m.strands → st.mode = .run →
+  ∀ {o d tail}, st.pending = .endOfLife o (some d) :: tail →
+  ∀ {ob : Obj}, m.obj? o = some ob → ∀ {state}, m.store.get? ⟨ob.kind.root o, []⟩ = some state →
+    ∃ v w, m.store.root? d.root = some (.owned v) ∧ state = .owned w
+
 /-- An object's end of life leaves each root empty or alike: its delivery, where
 it owes one, takes the state out of the object's root and writes an owned value
-over the `None` the close left at its result's binding. -/
-theorem life_alike (reach : R.Reached m) (history : R.AgreedRun m) (mem : st ∈ m.strands) {o : ObjId}
+over an owned value at its result binding. -/
+theorem life_alike (delivery : DeliveryAt m st) (live : m.ended = none) (mem : st ∈ m.strands)
+    (mode : st.mode = .run) {o : ObjId}
     {receiver : Option Place} {tail : List Pending} (due : st.pending = .endOfLife o receiver :: tail)
     {m1 : Machine P} {pend : List Pending} (ends : endOfLife m s o receiver = .ok (m1, pend)) (r : Root) :
     m1.store.root? r = none ∨ RootAlike (m.store.root? r) (m1.store.root? r) := by
@@ -191,14 +199,8 @@ theorem life_alike (reach : R.Reached m) (history : R.AgreedRun m) (mem : st ∈
     rw [(ConsumeKeeps.endOfLife_shape ends).1.store]
     exact .inr (.inl rfl)
   | some d =>
-    have first_ : Pending.endOfLife o (some d) ∈ st.pending := by rw [due]; exact List.mem_cons_self
-    obtain ⟨_, held, _⟩ := Receivers.delivery_held reach history st mem o d first_
-    obtain ⟨ob, state, _, _, _, get, put, _⟩ := life_put ends
-    obtain ⟨v, rfl⟩ : ∃ v, state = .owned v := by
-      have none_ := StackOrder.object_owned reach get
-      cases state with
-      | owned v => exact ⟨v, rfl⟩
-      | ref | range => cases none_
+    obtain ⟨ob, state, look, _, _, get, put, _⟩ := life_put ends
+    obtain ⟨_, _, held, rfl⟩ := delivery live mem mode due look get
     obtain ⟨w, stored, parts⟩ := RowShares.put_shape put
     by_cases at_ : r = d.root
     · subst at_
@@ -224,9 +226,9 @@ theorem life_alike (reach : R.Reached m) (history : R.AgreedRun m) (mem : st ∈
 next is one it owes: the strand runs there still, the step puts no reference into
 a root, each release it owed is made or owed still, and each root is empty or
 holds what it did, an owned value perhaps another. -/
-theorem own_step (reach : R.Reached m) (history : R.AgreedRun m) (found : m.strand? s = some st) (mode : st.mode = .run) {g : Frame P}
+theorem own_step_at {c : C} {env : Env} (record : m.record = true) (delivery : DeliveryAt m st) (found : m.strand? s = some st) (mode : st.mode = .run) {g : Frame P}
     {callers : List (Frame P)} (frames : st.frames = g :: callers) (waits : ¬ Ready m s g)
-    (step : stepBy R.code R.env m s = some m') :
+    (step : stepBy c env m s = some m') :
     ∃ st', m'.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = g :: callers ∧
       (∀ r, RootSince r st.pending st'.pending m.store m'.store) ∧
       ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ (∀ e ∈ new, Unbinding e) ∧
@@ -234,7 +236,6 @@ theorem own_step (reach : R.Reached m) (history : R.AgreedRun m) (found : m.stra
   obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit step
   obtain ⟨live, ⟨z, hz, running⟩, _⟩ := stepStrand_next_shape next
   obtain rfl := Option.some.inj (found.symm.trans hz)
-  have record := ExitHistory.recording reach
   have sid : st.id = s := ExitOthers.strand_id found
   have set : ∀ (M : Machine P) (X : Strand P) (e : List Effect), M.strands = m.strands → X.id = s →
       (commit (M.setStrand X) e).strand? s = some X := by
@@ -260,7 +261,7 @@ theorem own_step (reach : R.Reached m) (history : R.AgreedRun m) (found : m.stra
             rw [after]
             rfl
           rw [same]
-          exact life_alike reach history (List.mem_of_find?_eq_some found) due ends r
+          exact life_alike delivery live (List.mem_of_find?_eq_some found) mode due ends r
         · rcases List.mem_cons.mp mem with eq | mem
           · cases eq
           · exact List.mem_append_right _ mem
@@ -325,6 +326,21 @@ theorem own_step (reach : R.Reached m) (history : R.AgreedRun m) (found : m.stra
       · rcases List.mem_cons.mp mem with eq | mem
         · cases eq
         · exact .inl (by rw [pend]; exact mem)
+
+theorem own_step (reach : R.Reached m) (history : R.AgreedRun m) (found : m.strand? s = some st) (mode : st.mode = .run) {g : Frame P}
+    {callers : List (Frame P)} (frames : st.frames = g :: callers) (waits : ¬ Ready m s g)
+    (step : stepBy R.code R.env m s = some m') :
+    ∃ st', m'.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = g :: callers ∧
+      (∀ r, RootSince r st.pending st'.pending m.store m'.store) ∧
+      ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ (∀ e ∈ new, Unbinding e) ∧
+        ∀ p walk, Pending.release p walk ∈ st.pending → OwedOrMade st'.pending new p walk := by
+  refine own_step_at (ExitHistory.recording reach) ?_ found mode frames waits step
+  intro _ mem _ o d tail due ob _ state get
+  obtain ⟨_, held, _⟩ := Receivers.delivery_held reach history st mem o d (by rw [due]; exact List.mem_cons_self)
+  have owned := StackOrder.object_owned reach get
+  cases state with
+  | owned v => exact ⟨_, v, held, rfl⟩
+  | ref | range => cases owned
 
 omit [DecidableEq Ty] in
 /-- The host gives an outcome only to a strand that waits for one. -/

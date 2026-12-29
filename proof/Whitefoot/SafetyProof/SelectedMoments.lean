@@ -48,3 +48,27 @@ theorem leftOn (h : LandsOn w permits src env start received ms ss n)
     exact ⟨i, lt, rfl, rfl, source, step, edge, own⟩
 
 end Kernel.LandsOn
+
+namespace Kernel.Realized
+
+open DescribeProof OtherSteps
+
+/-- A pending step uses only the selected edges through its source and
+the source facts already established at that strict predecessor. -/
+theorem LandedOn.ownStep {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
+    {ms : Nat → Machine P} {ss : Nat → StepSource} {n i : Nat}
+    (land : R.LandedOn ms ss n) (lt : i < n) {s : StrandId} {st : Strand P} {m' : Machine P}
+    (found : (ms i).strand? s = some st) (mode : st.mode = .run) {g : Frame P}
+    {callers : List (Frame P)} (frames : st.frames = g :: callers) (waits : ¬ Ready (ms i) s g)
+    (step : stepBy R.code R.env (ms i) s = some m') :
+    ∃ st', m'.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = g :: callers ∧
+      (∀ r, RootSince r st.pending st'.pending (ms i).store m'.store) ∧
+      ∃ new : List Event, m'.trace = (ms i).trace ++ new.toArray ∧ (∀ e ∈ new, Unbinding e) ∧
+        ∀ p walk, Pending.release p walk ∈ st.pending → OwedOrMade st'.pending new p walk := by
+  have here := land.arrived.cut (Nat.le_of_lt lt)
+  have history := (land.arrivals i (Nat.le_of_lt lt)).agreed.run
+  refine own_step_at here.shape.2.1 ?_ found mode frames waits step
+  intro live mem running o d tail due ob look state get
+  exact here.deliveryValues history.agree (land.facts i lt) live mem running due look get
+
+end Kernel.Realized
