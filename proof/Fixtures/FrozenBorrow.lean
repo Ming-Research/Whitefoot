@@ -317,7 +317,7 @@ theorem childRow (env : Env) :
     rfl
   · refine ⟨rfl, ?_, pair (a := incoming) (b := value) ?_ ?_,
       pair (a := incoming) (b := value) ?_ ?_,
-      ⟨rfl, by intro x hx; cases hx, .nil, trivial⟩, ?_, ?_, ?_⟩
+      ⟨rfl, (by intro x hx; cases hx), .nil, trivial⟩, ?_, ?_, ?_⟩
     · simp [childEvents, RowEvent.validOrigin, incoming, value]
     · intros _ h; cases h
     · intros _ h; cases h
@@ -577,7 +577,8 @@ def sample (holder : Link) (v : Held) (e : Event) (keep : Bool := false) : Conte
           (if keep then [(keyLink.place.root, .owned (.handle innerId))] else []) }
      objects := [(zero, {kind := .frozen, handles := 1}),
        (innerId, {kind := if v == keyed then .frozen else .shared, handles := 1})]
-     trace := #[begin, ⟨[], .refBind param.place.root [frozenValue] v.support, [], false⟩, e] },
+     trace := #[if v == keyed then event param else begin,
+       ⟨[], .refBind param.place.root [frozenValue] v.support, [], false⟩, e] },
     {id := [], frames := [probeFrame]}, probeFrame,
     .read param.place fun h => match h with
     | .ref p _ => .read p fun _ => .finish (.goto 1)
@@ -607,6 +608,14 @@ theorem lostSupport : ¬ Checked keys (trial keys (sampleLoan (callerLink "k") k
     exact Bool.false_ne_true (intact keyLink List.mem_cons_self eraseKey (by decide +kernel))
 
 def keptKeys := sample (callerLink "k") keyed (event param) true
+
+theorem omittedSupport :
+    ¬ Checked keptKeys (trial keptKeys { sampleLoan (callerLink "k") keyed with others := [] }) zero := by
+  intro h
+  cases h.source with
+  | borrowed _ _ _ _ _ _ _ safe _ =>
+    have missing : ([] : List Place) = [inside] := safe.complete.2
+    cases missing
 
 theorem keptSupport : Checked keptKeys (trial keptKeys (sampleLoan (callerLink "k") keyed)) zero := by
   refine ⟨⟨⟨_, .step .entry (.read (a := param) (v := keyed) rfl rfl rfl)⟩, rfl, rfl, rfl⟩,
