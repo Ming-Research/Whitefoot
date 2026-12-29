@@ -472,9 +472,10 @@ types the tree the source wrote for each; the row's value at operands of the
 types it gives them is of the type it gives the expression; and the row's key
 reads back, as the row alone where no call names it, and as the row and the type
 arguments the call writes where one does. No operand borrows a place. -/
-theorem applied_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {pt : SourcePt} {tree : Tree}
-    {rd : ActReads σ} {fuel : Nat} {written : Tree → Tree}
-    (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp src f pt) {e : Tree}
+theorem applied_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)
+    {rd : ActReads σ} {written : Tree → Tree}
+    (reading : ∃ m : PartMove, HeldAtoms m.held ∧ (∀ e, written e = m.written e) ∧
+      (∀ e, rd.exprTy e = sp.exprTy f q (m.written e)) ∧ rd.litTy = sp.litTy) {e : Tree}
     (mem : (q, written e) ∈ typedExprs f) {r : String} {args : List Tree}
     (applied : rowApplied prm src e = some (r, args)) :
     (∀ a ∈ args, a.prod = "atom" ∧ (q, written (atomExpr a)) ∈ typedExprs f) ∧
@@ -485,7 +486,7 @@ theorem applied_typed (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
       (∀ ck row, e.kids = [.node "call" ck] → resolveCall prm src (.node "call" ck) = .operation row →
         rowKeyParts (rowKeyOf row (callTargs ck)) = (row, callTargs ck)) ∧
       ∀ a ∈ args, borrowedOutright (written (atomExpr a)) = none := by
-  obtain ⟨m, atoms, back, types, _⟩ := reading_written reads hf listed
+  obtain ⟨m, atoms, back, types, _⟩ := reading
   rw [back] at mem
   have is' : (m.written e).prod = "expr" := typed_prod _ mem
   obtain ⟨ks, shape⟩ := node_of is' (by decide)

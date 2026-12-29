@@ -5,6 +5,11 @@ import Whitefoot.CallProof.MemberChildren
 
 namespace Kernel.CallProof
 
+attribute [local instance] PointReading.own
+attribute [-instance] instPointReadingSourcePt
+set_option allowUnsafeReducibility true
+attribute [local reducible] Frame.readAct
+
 open Joins RowComparison StrandLocal
 
 variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
@@ -179,7 +184,7 @@ theorem OperandMatch.summary {m : Machine SourcePt}
       rfl same steps selected stored passed
   obtain ⟨walk, sel, pre⟩ := select_capture held
   refine ⟨X, contrib, ⟨arg, root⟩, mode, cuts, d, List.mem_flatMap.mpr ⟨l, member, ?_⟩, cover⟩
-  rw [show l.root = l.known.root by cases l <;> rfl, sel]
+  rw [show l.root = l.known.root by cases l <;> rfl, show fr.readAct = fr.act from rfl, sel]
   exact captured_access pre _ mem
 
 /-- The initial frame has no destinations of its own. Its row uses

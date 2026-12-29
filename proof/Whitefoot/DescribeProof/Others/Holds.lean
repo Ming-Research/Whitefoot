@@ -733,7 +733,7 @@ theorem keeps {w : Witness R} {permits : HostPermits} (covered : StepStaysCovere
     have reach0 := h0.source
     have structs := FrameReach.struct_reaches h0.reaches
     have named : ∀ z ∈ m0.strands, ∀ k ∈ z.frames, m0.strand? k.act.1 = some z := fun z zmem k kmem =>
-      strand_listed (R := w.realized src env entryStart received) reach0.2.2.1 zmem (ExitHistory.frame_ids reach0 live0 zmem k kmem).symm
+      strand_listed (R := w.realized src env entryStart received) (Realized.run_at.mp reach0.2.2.1) zmem (ExitHistory.frame_ids reach0 live0 zmem k kmem).symm
     -- An activation of the top frame of a strand in a statement was at its last row in it.
     have linked : ∀ z ∈ m0.strands, ∀ g rest b, z.frames = g :: rest → OpenAt (R.source src) b g.point →
         LeftOpen (R.source src) (m0 :: before) g.act g.point.fn b := by
@@ -826,7 +826,7 @@ theorem keeps {w : Witness R} {permits : HostPermits} (covered : StepStaysCovere
 /-- A strand's frames are of activations of its own origin.
 
 It holds while no overlap site has begun its members, as `ExitHistory.frame_ids`
-is stated today. With #1890 the frames of a member and of what it calls are of the
+is stated of this run. With #2253 the frames of a member and of what it calls are of the
 member's origin, on the stack of the strand that runs it. -/
 theorem act_own {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env entryStart received m prior) {y : Strand SourcePt} (mem : y ∈ m.strands) :
