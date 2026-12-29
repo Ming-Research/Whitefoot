@@ -64,6 +64,10 @@ theorem PrefixReads.answers (reads : PrefixReads sites env start received m prio
     ⟨reads.laws, reads.counts, wf, cover, stand, folds, selecting⟩
   exact ⟨st, u, state, cover, lawsAt rfl pt reads.sound (sites.questions _ _ _ _ point state) rows header⟩
 
+-- Match the activation used by CallProof.everyAnswer. This result
+-- transfers to the source reading where the two activations agree.
+attribute [local instance] PointReading.own
+
 /-- The row induction supplies answers about apartness at the same turn.
 Its earlier call judgments concern steps leading to this machine. -/
 theorem PrefixReads.withRows {K : Type} [TypeSys R.BodyTy] [ContractReads K]

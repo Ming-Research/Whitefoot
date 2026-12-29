@@ -45,7 +45,15 @@ theorem row_facts (h : DescribePremises w permits src env start received)
   exact {
     run
     laid := ⟨h.accepts.calls, (h.calls.realizes free).1, h.calls.structural, h.calls.members, h.base.supplied⟩
-    destinations := fun q _ => (h.calls.realizes free).2.1 (ms q)
+    destinations := by
+      intro q _ s st fr fn i f b store evs ctl running site named body row
+      have dest := (h.calls.realizes free).2.1 (ms q) s st fr fn i f b store evs ctl running site named body row
+      obtain ⟨rest, frames⟩ := running.2.2.2.2.2
+      have same := h.memberFree.acts (ms q) running.1 st (List.mem_of_find?_eq_some running.2.2.1) fr
+        (by rw [frames]; exact List.mem_cons_self)
+      unfold Realization.placesAt at dest
+      rw [same] at dest
+      exact dest
     paths := h.paths
     unnamed := h.summaries
     refs := F.refs
