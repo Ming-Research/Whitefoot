@@ -110,19 +110,39 @@ def rebound (first : Nat) : Program :=
                    { fn := "main", first := [7], count := 2 }]
     watch := [("r", [2], refTo "y" [1]), ("v", [7], u64V 2)] }
 
+/-- Compare the two effects separately on the straight-line examples. -/
+def trial (c : SiteCode) (w : RefFlow) (L next : Ledger) (f : Frame SourcePt)
+    (defer deliver : Bool) : Ledger := Id.run do
+  if defer && (c.siteAt f.point).isSome then
+    let left := L.leave w f
+    return { next with refs := fun a r => if a == f.act then left.refs a r else next.refs a r }
+  if deliver && f.point.phase == memberReturnPhase then
+    if let some (.member v) := f.point.caller then
+      return { next with refs := fun a r =>
+        if v.bound.contains r && a == v.owner f.act r then L.refs f.act r else next.refs a r }
+  return next
+
 /-- Inspect the actual launch steps, including frames that face a later
 statement before the assigning member has run. -/
-def transfers (c : SiteCode) (env : Env) (w : RefFlow) :
+def transfers (c : SiteCode) (env : Env) (w : RefFlow) (defer deliver : Bool) :
     Nat → Ledger → Machine SourcePt → List String
   | 0, _, _ => ["out of steps"]
   | n + 1, L, m => Id.run do
     let some (s, after) := (stepSources m).findSome? fun s => (stepAt c env m s).map (s, ·)
       | return ["missing second launch"]
-    let next := L.stepIn (fun _ => some w) m s after
-    if after.launches.length == m.launches.length then return transfers c env w n next after
-    let some f := rowFrame? m s | return ["launch without frame"]
-    let some site := c.siteAt f.point | return ["launch without site"]
+    let raw := L.stepIn (fun _ => some w) m s after
+    let go := transfers c env w defer deliver n
+    let some f := rowFrame? m s | return go raw after
+    let next := trial c w L raw f defer deliver
     let r := binderName "r" [2]
+    if after.launches.length == m.launches.length then
+      if (c.siteAt f.point).isSome && f.point.pos == [5] then
+        let atPrep := (L.now w.reads f.act r).target.formed
+        let prepared := (next.now w.reads f.act r).target.formed
+        if atPrep != some [2] || prepared != some [2] then
+          return [s!"preparation {reprStr atPrep} to {reprStr prepared}"] ++ go next after
+      return go next after
+    let some site := c.siteAt f.point | return ["launch without site"]
     let atSite := L.atLaunch c.base.params c.base.source f
     let st := launchStore m f
     let root := Place.binding f.act r
@@ -142,18 +162,59 @@ def transfers (c : SiteCode) (env : Env) (w : RefFlow) :
         (next.now w.reads g.act r).target.formed == some [2] &&
         (w.at_ (w.nodeAt g.point) r).map (·.formed) == [some pos]
     let errors := if record.formed == some [2] && w.closed && before [5] [2] &&
-        before [6] [5] && before [7] [5] then [] else [s!"unexpected launch records at {site.first}"]
-    return errors ++ transfers c env w n next after
+        before [6] [5] && before [7] [5] then [] else [s!"launch {site.first} entered with {reprStr record.formed}, writer {before [5] [2]}, unused {before [6] [5]}, waiting {before [7] [5]}"]
+    return errors ++ go next after
+
+def indexed : Program :=
+  { name := "a nested assignment captures i before it changes"
+    source := mainOf [array "a" 3, "  let i = 1_u64;", "  let r = &a[0_u64];",
+      "  if i == 1_u64 {", "    set r = &a[i];", "    let k = 4_u64;", "  }", "  let z = 3_u64;",
+      "  set i = 2_u64;", "  let v = r^;", "  let j = 5_u64;"]
+    sites := some [{ fn := "main", first := [3], count := 2 },
+      { fn := "main", first := [3, 0, 0], count := 2 }, { fn := "main", first := [6], count := 2 }]
+    watch := [("r", [2], refToElement [0] 1), ("i", [1], u64V 2), ("v", [6], u64V 0)] }
+
+def nestedTransfers (c : SiteCode) (env : Env) (w : RefFlow) (defer deliver : Bool) :
+    Nat → Ledger → Machine SourcePt → List String
+  | 0, _, _ => ["out of steps"]
+  | n + 1, L, m => Id.run do
+    let some (s, after) := (stepSources m).findSome? fun s => (stepAt c env m s).map (s, ·)
+      | return ["missing final launch"]
+    let raw := L.stepIn (fun _ => some w) m s after
+    let go := nestedTransfers c env w defer deliver n
+    let some f := rowFrame? m s | return go raw after
+    let next := trial c w L raw f defer deliver
+    let r := binderName "r" [2]
+    if after.launches.length != m.launches.length && f.point.pos == [6] then
+      let some site := c.siteAt f.point | return ["missing site"]
+      let [(name, qs)] := c.outerReferences site | return ["missing r"]
+      let here := L.atLaunch c.base.params c.base.source f
+      let e := here.now w.reads f.act r
+      let st := launchStore m f
+      let slot := (Place.binding f.act (binderName "a" [0])).below (Layout.slotPath 1)
+      let root := Place.binding f.act r
+      if name != r || !w.closed || st.get? root != some (.ref slot) || !refValid m.trace root.root ||
+          !st.placeExists slot || countIn m.store f (binderName "i" [1]) != some 2 then
+        return ["wrong stored slot, index, validity or table"]
+      if e.target.formed != some [3, 0, 0] || e.values != [some 1] ||
+          e.whole.map (·.offsets) != some [.lit 1] || qs.any (·.isNone) ||
+          !qs.any (fun q => q.any fun q => some q.toTargetPlace == e.target.place &&
+            formedTargets here st f.act q == some [slot]) then
+        return [s!"nested slot 1, ledger formation {reprStr e.target.formed}, values {reprStr e.values}"]
+      return []
+    return go next after
 
 #eval show IO Unit from do
-  let problems := [4, 5].flatMap fun first =>
-    let p := rebound first
+  let problems := [rebound 4, rebound 5, indexed].flatMap fun p =>
     let c := p.code
     match flowOf c.base.params p.source p.source.entryPt with
     | none => ["missing entry flow"]
     | some w => wrong p ++ [taking.inOrder, taking.unordered].flatMap fun env =>
-      (transfers c env w fuel {} (Machine.start c)).map fun msg =>
-        s!"{p.name}, overlap {env.overlap [] 0}: {msg}"
+      [(false, false), (true, false), (false, true), (true, true)].flatMap fun (defer, deliver) =>
+        let run := if p.name == indexed.name then nestedTransfers else transfers
+        let errors := run c env w defer deliver fuel {} (Machine.start c)
+        if errors.isEmpty then [] else
+          [s!"{p.name}, overlap {env.overlap [] 0}, defer {defer}, deliver {deliver}: {reprStr errors}"]
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 end OuterReferencesRunTesting
