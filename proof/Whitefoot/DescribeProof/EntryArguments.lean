@@ -270,20 +270,20 @@ theorem selection_of_path {a : ComparedPart} {e : CallEffect}
   have go := argument_along (o := o) (og := r.states fn i) cells roots nd shapes vals
     operand.held operand.target operand.select pre
   rcases lies with ⟨support, k, atCut⟩ | ⟨y, selects, p, mem, covers⟩
-  · obtain ⟨z, held, target, sel, prefix⟩ := go k _ (ViewsProof.stepsFrom_of_held atCut.1 atCut.2)
+  · obtain ⟨z, held, target, sel, begins⟩ := go k _ (ViewsProof.stepsFrom_of_held atCut.1 atCut.2)
     obtain ⟨n, res⟩ := cuts k
     obtain ⟨stands, selected⟩ := at_path (r := r) (m := m) (fr := fr) (x := z) res ⟨held, target, sel⟩
-    exact ⟨write, fun _ => .inl ⟨n, z, stands, selected, (prefix_base prefix).2.symm⟩,
+    exact ⟨write, fun _ => .inl ⟨n, z, stands, selected, (prefix_base begins).2.symm⟩,
       fun h => False.elim (Bool.false_ne_true (h.symm.trans support))⟩
   · suffices under : UnderEffect r m fr fn i e a.place from
       ⟨write, fun _ => .inr under, fun _ => under⟩
     rcases selects with stands | ⟨front, t, lo, hi, z, rfl, hz, cut⟩
     · have walk := ViewsProof.stepsFrom_of_held stands.1 stands.2
-      obtain ⟨x, held, target, sel, prefix⟩ := go ts.length y (by rw [List.take_length]; exact walk)
+      obtain ⟨x, held, target, sel, begins⟩ := go ts.length y (by rw [List.take_length]; exact walk)
       rw [from_length shapes, List.take_length] at held target sel
-      exact ⟨x, .inl (at_path resolve ⟨held, target, sel⟩), p, prefix.places_subset mem, covers⟩
+      exact ⟨x, .inl (at_path resolve ⟨held, target, sel⟩), p, begins.places_subset mem, covers⟩
     · have walk := ViewsProof.stepsFrom_of_held hz.1 hz.2
-      obtain ⟨z', held, target, sel, prefix⟩ := go front.length z (by rw [List.take_left]; exact walk)
+      obtain ⟨z', held, target, sel, begins⟩ := go front.length z (by rw [List.take_left]; exact walk)
       have many : l.endsMany = true → ∃ b es, u = .elems b es := by
         intro h
         obtain ⟨b, es, rfl⟩ := location_many h operand.select
@@ -292,7 +292,7 @@ theorem selection_of_path {a : ComparedPart} {e : CallEffect}
         | elems b' es' => exact ⟨b', es', rfl⟩
       obtain ⟨us', t', lo', hi', rfl, len, elo, ehi, same, kept⟩ :=
         below_alike shapes vals many (fun h => nd (List.mem_append.mpr (.inl h))) roots walk
-      obtain ⟨x, hx, sub⟩ := rangeBelow_alike same kept prefix cut
+      obtain ⟨x, hx, sub⟩ := rangeBelow_alike same kept begins cut
       rw [elo, ehi, cells] at hx
       rw [← len, List.take_left] at held target sel
       refine ⟨x, .inr ?_, p, sub.places_subset mem, covers⟩
