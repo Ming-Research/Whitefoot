@@ -19,8 +19,8 @@ private theorem plain_end {l c : Int} {rest : Parts} (plain : I.cells.segmented 
 /-- A linear layout skips the head when reading a view. Its stored
 word is nevertheless fixed by the type's header check. -/
 private theorem typed_parts (cells : WindowCells I t s) (typed : I.typed a (.owned t) = true) :
-    ∃ hp tag l c d xs e n,
-      a = .agg hp tag (.full (.int 64 false l) (.full (.int 64 false c)
+    ∃ l c d xs e n,
+      a = .agg false 0 (.full (.int 64 false l) (.full (.int 64 false c)
         (.full (.int 64 false d) (.full (.agg false 0 xs) .nil)))) ∧
       (s.isRing = false → d = 0) ∧ I.cells.elem t = some e ∧
       slotsFitF (fitsF I.cells n e) [] 0 xs = true := by
@@ -33,11 +33,19 @@ private theorem typed_parts (cells : WindowCells I t s) (typed : I.typed a (.own
   have fit : fitsF I.cells ((Owned.agg hp tag ps).size + 1) t (.agg hp tag ps) [] = true := typed
   simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true,
     ↓reduceIte, elem, cells.noKey, Bool.and_eq_true] at fit
-  obtain ⟨⟨_, _, node⟩, shape, slots, words⟩ := fit
-  have header := (Bool.and_eq_true_iff.mp node).2
+  obtain ⟨⟨_, noEntry, node⟩, shape, slots, words⟩ := fit
+  obtain ⟨flags, header⟩ := Bool.and_eq_true_iff.mp node
+  simp only [flagsFit, Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true, Bool.not_eq_true'] at flags
+  obtain ⟨⟨value, flag⟩, tagged⟩ := flags
+  have row := slots_row elem cells.noKey noEntry value
+  rw [no_variants (by rw [row]; rfl)] at tagged
+  have tag0 : tag = 0 := tagged.elim id fun h => by cases h
+  rw [elem, cells.noKey] at flag
+  have heap0 : hp = false := flag
+  subst tag hp
   simp only [elem, Option.isNone_some, cells.noKey, Bool.false_or] at header
   obtain ⟨l, c, d, _, _, _, _, rest, rfl⟩ :=
-    words_there (I := I) (heap := hp) (tag := tag) words
+    words_there (I := I) (heap := false) (tag := 0) words
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, sh, st, xs, tail, eq⟩ :=
     letI := Ty.decEq
     window_form shape
@@ -46,7 +54,7 @@ private theorem typed_parts (cells : WindowCells I t s) (typed : I.typed a (.own
   obtain rfl := plain_end cells.plain ends
   simp only [headerFits, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at header
   obtain ⟨⟨⟨⟨rfl, rfl⟩, origin⟩, _⟩, _⟩ := header
-  refine ⟨hp, tag, l, c, d, xs, e, _, rfl, ?_, elem, slots⟩
+  refine ⟨l, c, d, xs, e, _, rfl, ?_, elem, slots⟩
   intro linear
   simpa [cells.ring, linear] using origin
 
@@ -55,8 +63,8 @@ slot array has the indicated capacity, and all occupied slots are
 checked at one element type without any exempt paths. -/
 theorem typed_window_storage {v : View} (cells : WindowCells I t s)
     (typed : I.typed a (.owned t) = true) (view : (WindowLayout.machine s.isRing).view a = some v) :
-    ∃ hp tag xs e n,
-      a = .agg hp tag (.full (u64V v.len) (.full (u64V v.cap)
+    ∃ xs e n,
+      a = .agg false 0 (.full (u64V v.len) (.full (u64V v.cap)
         (.full (u64V v.head) (.full (.agg false 0 xs) .nil)))) ∧
       xs.length = v.cap ∧ I.cells.elem t = some e ∧
       slotsFitF (fitsF I.cells n e) [] 0 xs = true := by
@@ -64,7 +72,7 @@ theorem typed_window_storage {v : View} (cells : WindowCells I t s)
   obtain ⟨len, cap, heap, mark, ys, array, size, _⟩ := machine_view view
   have l := word_at len words.stored.1
   have c := word_at cap words.stored.2.1
-  obtain ⟨hp, tag, lenWord, capWord, d, xs, e, n, rfl, zero, elem, slots⟩ := typed_parts cells typed
+  obtain ⟨lenWord, capWord, d, xs, e, n, rfl, zero, elem, slots⟩ := typed_parts cells typed
   have h : Owned.int 64 false d = u64V v.head := by
     cases ring : s.isRing with
     | false =>
@@ -77,7 +85,7 @@ theorem typed_window_storage {v : View} (cells : WindowCells I t s)
   have arr : Owned.agg false 0 xs = .agg heap mark ys := Option.some.inj array
   have same : xs = ys := by cases arr; rfl
   subst ys
-  refine ⟨hp, tag, xs, e, n, ?_, size, elem, slots⟩
+  refine ⟨xs, e, n, ?_, size, elem, slots⟩
   have hl : Owned.int 64 false lenWord = u64V v.len := Option.some.inj l
   have hc : Owned.int 64 false capWord = u64V v.cap := Option.some.inj c
   rw [hl, hc, h]
