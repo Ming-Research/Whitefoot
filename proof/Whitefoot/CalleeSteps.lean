@@ -40,7 +40,8 @@ theorem Aligned.strand (ok : Aligned c m) (i : Inputs c ty)
   have move : Free m st → Moving c m st parent :=
     fun free => ⟨ok, by rw [found_id hs]; exact hs, free, active, wait, fit⟩
   have onward := fit.2
-  simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte] at h
+  simp only [stepStrand, live, hs] at h
+  rw [ite_eq_right (by simp [active]), ite_eq_right (by simp [room])] at h
   split at h
   · rename_i a rest owes
     have owes : st.pending = a :: rest := owes
@@ -168,5 +169,16 @@ theorem Inputs.start (i : Inputs c ty) : Aligned c (Machine.start c) := by
   · apply Stack.single
     · exact settle.entry
     · exact memberOf_plain c.code.entry_caller
+
+theorem Aligned.follow (ok : Aligned c m) (i : Inputs c ty)
+    {row : Machine SourcePt → StrandId → Option Begun} {who : StrandId → Prop}
+    {initial now : Table} (path : FollowedRuns c env row who m initial n now) : Aligned c n := by
+  induction path with
+  | refl => exact ok
+  | host _ _ _ step ih => exact ih.step i step
+  | step s _ _ step ih => exact ih.step (src := .strand s) (env := env) i step
+
+#print axioms Inputs.start
+#print axioms Aligned.follow
 
 end Kernel.CalleeRows
