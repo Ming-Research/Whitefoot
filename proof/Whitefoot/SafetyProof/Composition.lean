@@ -84,6 +84,35 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
         h.calls.cells.exact
         noRelease dests joined reach stuck (l6Stuck_of_owner owner)
 
+/-- Where every ready strand of an execution is covered, as the source's
+statements read it, so is every arrival. -/
+theorem arrivalsAsStatements {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    (cov : ArrivalsCoveredIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
+      (ms.map (Machine.asStatements (R.code src)))) :
+    ∀ x ∈ arrivalsOf (R.setting src) (R.history src) (R.symbolic src).joinOf (R.symbolic src).preds
+        (R.symbolic src).opens referentBinding (fromStart (ms.map (Machine.asStatements (R.code src)))), R.InSource src x.1 →
+      ∃ st, R.stateAt src (SPt.of x.1) = some st ∧ Covers (R.setting src) st x.2 := by
+  refine covered_arrivals_of (R.setting src) ?_ ?_ cov
+  · intro n hn
+    obtain ⟨m, hm, rfl⟩ := List.mem_map.mp hn
+    rw [Machine.asStatements_ids]
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp (List.mem_reverse.mpr hm)
+    exact strandIds_nodup (execution_reaches ex i m hi)
+  · intro n hn a ha
+    have first : (fromStart (ms.map (Machine.asStatements (R.code src))))[0]? =
+        some ((Machine.start (R.started src start received) : Machine SourcePt).asStatements (R.code src)) := by
+      show (ms.map (Machine.asStatements (R.code src))).reverse[0]? = _
+      rw [← List.map_reverse, List.getElem?_map]
+      show ((fromStart ms)[0]?).map _ = _
+      rw [(execution_steps ex).1, Option.map_some]
+    have same : (Machine.start (R.started src start received) : Machine SourcePt).asStatements (R.code src) =
+        Machine.start (R.started src start received) :=
+      Machine.asStatements_callsOnly (Machine.start_callsOnly (R.started src start received))
+    rw [first, same] at hn
+    cases hn
+    exact ready_start (R.started src start received) env ha
+
 theorem chaptersGiveSafety : ChaptersGiveSafety := by
   intro owned progress covered races typedRows formedRows R src permits env start base accepts ⟨w, h⟩
   have plain : start.CallerPlain := by
@@ -101,7 +130,6 @@ theorem chaptersGiveSafety : ChaptersGiveSafety := by
   cases ms with
   | nil => exact (ex : False).elim
   | cons m prior =>
-    exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (m :: prior) ex
-      (coveredInOrder covered accepts h.states free ex (none_ m List.mem_cons_self)) x hx source
+    exact arrivalsAsStatements ex (coveredInOrder covered accepts h.states free ex (none_ m List.mem_cons_self)) x hx source
 
 end Kernel

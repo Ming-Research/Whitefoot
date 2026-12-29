@@ -39,27 +39,15 @@ theorem provesHoldsOfCover : ProvesHoldsOfCover := by
           simp [hs, hw, hr] at he
           obtain ⟨hk, hi, hst, ha'⟩ := he
           subst k i st a
-          have hd := fromState fn j q yes
-          unfold prOfStates at hd
-          rw [hs] at hd
-          cases hb : prog[fn]? with
-          | none => simp [hb] at hd
-          | some b =>
-            cases ho : q.toObligation b j state with
-            | none =>
-              cases hq : q.toValues (heads fn) b j state with
-              | none => simp [hb, ho, hq] at hd
-              | some clause =>
-                simp only [hb, ho, hq] at hd
-                obtain ⟨u, hu, hh⟩ :=
-                  headers m s strand f running prior ex fn j state arrival ha b q clause hb yes ho hq
-                exact hh (values m s strand f running prior ex fn j state arrival ha b q clause hb yes ho hq hd u hu)
-                  v keys
-            | some o =>
-              simp only [hb, ho] at hd
-              exact agree m s strand f running prior ex fn j state arrival ha b q o hb yes ho
-                (sound m s strand f running prior ex fn j state arrival ha b q o hb yes ho hd
-                  (ArrivalAt.models_of_covers cov)) v keys
+          obtain ⟨b, hb, branch⟩ := prOfStates_yes hs (fromState fn j q yes)
+          rcases branch with ⟨o, ho, hd⟩ | ⟨ho, clause, hq, hd⟩
+          · exact agree m s strand f running prior ex fn j state arrival ha b q o hb yes ho
+              (sound m s strand f running prior ex fn j state arrival ha b q o hb yes ho hd
+                (ArrivalAt.models_of_covers cov)) v keys
+          · obtain ⟨u, hu, hh⟩ :=
+              headers m s strand f running prior ex fn j state arrival ha b q clause hb yes ho hq
+            exact hh (values m s strand f running prior ex fn j state arrival ha b q clause hb yes ho hq hd u hu)
+              v keys
 
 /-- The node filter only restricts the answers of the state derivation. -/
 theorem secondCase_fromState (fn j : Nat) (q : Query String) (yes : secondCasePr fn j q = true) :
