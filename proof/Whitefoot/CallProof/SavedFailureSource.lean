@@ -186,16 +186,12 @@ theorem savedFailureSourceAtomicEdge {Ty : Type} [DecidableEq Ty] (r : ReadBodie
     unfold throughCompletion
     rw [if_neg (by simp)]
   simp only [edge, Option.map_some, completes, List.nil_append, fixed]
-  let chosen : Row SourcePt := match ends, rel with
-    | [], [] => .finish (.goto next)
-    | _, rs => .finish (.scopeExit ends rs next)
-  change chosen = .finish (.goto next) ∨
-    ∃ es rs, chosen = .finish (.scopeExit es rs next) ∧ ∀ p walk, (p, walk) ∈ rs →
-      (st.reached p).overlaps (st.reached (.binding act (hiddenName "ret0" pt.pos))) = false
-  unfold chosen
-  split
+  generalize ended : leavingRootsBy posInfo fn pt.pos 13 next.pos next.phase [] = outgoing
+  generalize queued : params.release { fn := fn.name, pos := pt.pos, phase := 13 } act outgoing = releases
+  simp only [rel, ends, ended, queued] at separated
+  cases outgoing <;> cases releases
   · exact Or.inl rfl
-  · exact Or.inr ⟨ends, rel, rfl, separated⟩
+  all_goals exact Or.inr ⟨_, _, rfl, separated⟩
 
 /-- In phase 9 a nonempty generated release list yields a scope exit to
 phase 4, and every queued release misses the saved binding. -/
