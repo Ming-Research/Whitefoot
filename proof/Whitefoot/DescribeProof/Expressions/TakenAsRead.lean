@@ -35,7 +35,7 @@ open PlaceReads FirstAccess
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- What a row takes as the target of an in-place update is an owned value. -/
-theorem taken_owned (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
+theorem taken_owned (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) {acc : Access} {value : Option Held}
     (starts : d.row.attempt d.st.reach = .access acc value) (kind : acc.kind = .consume)

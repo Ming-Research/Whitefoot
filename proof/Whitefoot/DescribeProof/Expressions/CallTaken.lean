@@ -531,9 +531,9 @@ private theorem fits_borrowed {Ty : Type} {tc : TypeCells Ty} {s : Store} {t : T
 
 /-- The caller can evaluate a row even where exhaustion would prevent the
 machine from pushing the new frame. Use the completed row itself. -/
-theorem call_targets {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Realized C P Ty}
+theorem call_targets {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : SeqRun C P Ty}
     {m : Machine P} {s : StrandId} {strand : Strand P} {f : Frame P}
-    (reach : A.Reached m) (history : A.AgreedRun m) (run : RunningFrame A.code A.env m s strand f)
+    (reach : A.Reached m) (history : A.AgreedRun m) (run : A.Running m s strand f)
     {store : Store} {events : List RowEvent} {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (res : A.result m strand f = .ok store events (.call entry args dests resume)) :
     ∀ x p keys, (x, Held.ref p keys) ∈ args → store.borrowedThere p = true := by
@@ -577,8 +577,8 @@ theorem entered_arguments (H : Known w permits src env start received m prior) (
   refine ⟨.inl ⟨_, _, _, rfl⟩, fun names => ?_⟩
   obtain ⟨live, st', found', _, owes, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (found'.symm.trans found)
-  have kinds := call_kinds (R := w.realized src env start received) H.runs.owned.1
-    ⟨H.reach, live, found, owes, mode, callers, frames⟩ ran names
+  have kinds := call_kinds (R := (w.realized src env start received).run) H.runs.owned.1
+    (Realized.run_running.mpr ⟨H.reach, live, found, owes, mode, callers, frames⟩) ran names
   exact ⟨fun b hb ref => (kinds b hb).symm.trans ref,
     fun b hb none_ _ => (kinds b hb).symm.trans none_⟩
 
@@ -593,8 +593,8 @@ theorem entered_present (H : Known w permits src env start received m prior) (re
   obtain ⟨live, st', found', _, owes, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (found'.symm.trans found)
   obtain ⟨reach, history⟩ := H.runs.owned
-  exact call_targets (A := w.realized src env start received) reach history
-    ⟨H.reach, live, found, owes, mode, callers, frames⟩ ran x p keys (List.mem_append_left _ mem)
+  exact call_targets (A := (w.realized src env start received).run) reach history
+    (Realized.run_running.mpr ⟨H.reach, live, found, owes, mode, callers, frames⟩) ran x p keys (List.mem_append_left _ mem)
 
 /-- What the row of a call into a function of the source takes of the arguments. -/
 theorem entered_given (H : Known w permits src env start received m prior) (ready : Ready m s f)

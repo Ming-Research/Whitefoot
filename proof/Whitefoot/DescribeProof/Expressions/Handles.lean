@@ -28,7 +28,7 @@ open PlaceReads in
 /-- Resolving any named handle at the waiting node cannot read a
 reference whose binding has ended. This uses the entry state of the
 node, before the guard's additional bindings. -/
-theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
     {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {o : ObjId} {h : Atomic}
     {seen : List (Held × Nat)} {next : P} (reach : R.Reached m)
     (named : programPlacesNamed R.tc R.pr R.prog = true) (live : m.ended = none) (hs : m.strand? s = some st)

@@ -258,11 +258,11 @@ theorem begin_since {x : Machine P} {later : List (Machine P)} (found0 : x.stran
       (∃ st', y.strand? s = some st' ∧ st'.completed = false ∧ st'.pending = [] ∧
         ((st'.holding = st.holding ∧ st'.frames = g :: callers ∧ ∃ seen', st'.mode = .atomic o hd seen' next) ∨
           st'.mode = .run ∧ st'.frames = { g with point := next } :: callers)) ∧
-        SameOn (Readable s st.holding) x.store y.store := by
+        SameOn (Readable ActOrder.machine.home s st.holding) x.store y.store := by
   have here : (∃ st', x.strand? s = some st' ∧ st'.completed = false ∧ st'.pending = [] ∧
       ((st'.holding = st.holding ∧ st'.frames = g :: callers ∧ ∃ seen', st'.mode = .atomic o hd seen' next) ∨
         st'.mode = .run ∧ st'.frames = { g with point := next } :: callers)) ∧
-      SameOn (Readable s st.holding) x.store x.store :=
+      SameOn (Readable ActOrder.machine.home s st.holding) x.store x.store :=
     ⟨⟨st, found0, going0, pend, .inl ⟨rfl, frames, seen, mode⟩⟩, .refl _⟩
   intro before
   induction before with
@@ -318,7 +318,7 @@ theorem begin_since {x : Machine P} {later : List (Machine P)} (found0 : x.stran
       have busy : st1.frames ≠ [] := by
         rw [frames1]
         exact List.cons_ne_nil _ _
-      have supplied := not_supplied (R := R) found away step
+      have supplied := not_supplied (R := R.run) found away step
       have kept := source_keeps owned agreed after step mine supplied found busy
       rw [holds] at kept
       exact ⟨⟨st1, (record_kept owned found mine supplied step live).trans found, going, pend1,

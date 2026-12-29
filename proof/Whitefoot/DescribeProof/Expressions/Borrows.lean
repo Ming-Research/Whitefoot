@@ -1061,7 +1061,7 @@ theorem formation_taken (forms : ReferencesForm)
           rcases says.1 (Bool.and_eq_true_iff.mp there).1 (forming_inUse forming formed) with is | number
           rotate_left
           · exact .inr number
-          have facts := forms _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given p isPlace walked origin fuel' name as at_
+          have facts := forms _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ given p isPlace walked fuel' name as at_
             found ty form later forming st b held edge placed c out taken acc events _ _ stands row
             v holds covers y.place y.keys there is says.2
           exact .inl ⟨is, {

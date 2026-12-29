@@ -26,7 +26,7 @@ variable {σ : StateSetting}
 def mainName : Act σ → Option String
   | .lit x .. | .read x .. | .readThrough x .. | .row x .. | .construct x .. | .measureThrough x ..
   | .measureAt x .. | .lengthOf x .. | .own x .. | .refPart x .. | .formRange x .. | .slice x .. => some x
-  | .form x _ _ _ none => some x
+  | .form x _ _ _ none | .entries x .. => some x
   | _ => none
 
 theorem main_gives {act : Act σ} {x : String} (main : mainName act = some x) : act.gives x = true := by
@@ -89,6 +89,10 @@ theorem main_typed (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = t
     have main : some name = some x := main
     cases main
     exact ⟨_, RootTypes.value_slice formed⟩
+  | entries name len map set ty e =>
+    have main : some name = some x := main
+    cases main
+    exact ⟨_, RootTypes.value_entries formed⟩
   | form name root path ty extent =>
     cases extent with
     | none =>
@@ -123,6 +127,13 @@ theorem gives_fresh {st : State σ} {act : Act σ} (formed : act.formedIn st = t
   | slice name len ref mode lo hi ty e =>
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     obtain ⟨⟨⟨⟨⟨⟨⟨⟨one, two⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := formed
+    simp only [Act.gives, Bool.or_eq_true, beq_iff_eq] at gives
+    rcases gives with rfl | rfl
+    · exact fresh_unknown one
+    · exact fresh_unknown two
+  | entries name len map set ty e =>
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨one, two⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := formed
     simp only [Act.gives, Bool.or_eq_true, beq_iff_eq] at gives
     rcases gives with rfl | rfl
     · exact fresh_unknown one
@@ -265,17 +276,37 @@ theorem atom_last {rd : ActReads σ} {name x : String} {fuel : Nat} {a : Tree} {
         cases is
         obtain ⟨init, last, whole, main⟩ := run_last found
         exact ⟨init, last, [], by rw [List.append_nil]; exact whole, main, .inl rfl⟩
-      · obtain ⟨⟨as, q⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
-        obtain ⟨_, _, gives⟩ := Option.bind_eq_some_iff.1 gives
-        obtain ⟨form, one, gives⟩ := Option.bind_eq_some_iff.1 gives
-        cases gives
-        refine ⟨as, form, [], by rw [List.append_nil], ?_, .inl rfl⟩
-        unfold PlaceAt.forming at one
-        split at one
-        · cases one
-          rfl
-        · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 one
-          rfl
+      · split at gives
+        · obtain ⟨⟨as, p⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
+          obtain ⟨⟨bs, q⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
+          obtain ⟨all, made, gives⟩ := Option.bind_eq_some_iff.1 gives
+          obtain ⟨same, named⟩ := Prod.mk.inj (Option.some.inj gives)
+          subst x
+          subst acts
+          unfold selectingActs at made
+          obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+          obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+          obtain ⟨map, _, made⟩ := Option.bind_eq_some_iff.1 made
+          obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+          obtain ⟨keys, _, made⟩ := Option.bind_eq_some_iff.1 made
+          obtain ⟨ty, _, made⟩ := Option.bind_eq_some_iff.1 made
+          cases made
+          refine ⟨as ++ [map] ++ (bs ++ [keys]) ++
+            [.measureThrough (name ++ " count") (name ++ " set") [] "len"],
+            .entries name (name ++ " length") (name ++ " map") (name ++ " set") ty (.name (name ++ " count")),
+            [], ?_, rfl, .inl rfl⟩
+          rw [List.append_nil, List.append_assoc (as ++ [map] ++ (bs ++ [keys]))]
+        · obtain ⟨⟨as, q⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
+          obtain ⟨_, _, gives⟩ := Option.bind_eq_some_iff.1 gives
+          obtain ⟨form, one, gives⟩ := Option.bind_eq_some_iff.1 gives
+          cases gives
+          refine ⟨as, form, [], by rw [List.append_nil], ?_, .inl rfl⟩
+          unfold PlaceAt.forming at one
+          split at one
+          · cases one
+            rfl
+          · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 one
+            rfl
     · cases gives
     · obtain ⟨⟨as, q⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
       dsimp only at gives

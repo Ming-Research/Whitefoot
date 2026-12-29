@@ -261,6 +261,10 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     rw [entered, Option.all_some, List.isEmpty_iff] at none
     rw [none] at ranged
     cases ranged
+  routeNames := by
+    intro _ _ _ _ _ _ _ b _
+    rw [constants b.bound]
+    rfl
   literals := by
     intro d hd t ht v ty hv hty
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.literals d hd) t ht

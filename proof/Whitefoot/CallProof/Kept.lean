@@ -24,6 +24,10 @@ passing values alone [WAIT-3], and a state is held by one strand at a time
 -/
 
 namespace Kernel
+attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
+attribute [local reducible] Frame.readAct
+
 namespace CallProof
 
 open Lineage StrandOrder StrandTrace HeldLive
@@ -209,7 +213,7 @@ theorem move_two {new : ActId → Prop} {fs gs : List (Frame P)} {md md' : Mode 
   | @inOrder f fs members cells n gs ends points =>
     obtain ⟨g, hg, rfl⟩ := ha
     rcases List.mem_append.mp hg with new_ | old
-    · obtain ⟨mem, _, opened⟩ := points g new_
+    · obtain ⟨mem, _, opened, _⟩ := points g new_
       exact ⟨opened, f, fs, members, cells, n, _, rfl, ends, mem⟩
     · exact (none_new ⟨g, old, rfl⟩ na (same_head rfl)).elim
   | ret => exact (none_new ha na fun g hg => ⟨g, List.mem_cons_of_mem _ hg, rfl⟩).elim
@@ -256,7 +260,7 @@ omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 earlier one, since a machine keeps the members the one before it had. -/
 theorem _root_.Kernel.ParamKept.before {m n : Machine P} (start : Reaches c env (Machine.start c) m)
     (path : Reaches c env m n) {b : Boundary T K} {x : String} (h : ParamKept n b x) : ParamKept m b x :=
-  h.imp_right fun inOrder y mem => inOrder y (members_of_reaches start path mem)
+  h.imp_right fun inOrder => inOrder.before start path
 
 /-- What the induction proves of a turn: the paths passed for each activation
 in use select what was passed, those of the call that starts the execution

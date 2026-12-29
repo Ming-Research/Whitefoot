@@ -276,13 +276,13 @@ theorem value_once {β : Type} : ∀ {l : List (String × β)}, (l.map (·.1)).N
     (x, h) ∈ l → (x, h') ∈ l → h = h' := fun once _ _ _ mem mem' =>
   Option.some.inj ((CallReads.lookup_of_mem once mem).symm.trans (CallReads.lookup_of_mem once mem'))
 
-variable {C P Ty : Type} [DecidableEq Ty] [Code C P] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
+variable {C P Ty : Type} [DecidableEq Ty] [Code C P] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {store : Store} {events : List RowEvent}
 
 /-- A call that binds the arguments `as`, and those of the parameters `refs`
 once more at entry, passes a reference to each of these parameters and an owned
 value to each other. -/
-theorem call_kinds {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+theorem call_kinds {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     {entry resume : P} {refs : List String} {as : List (String × Held)} {dests : List Place}
     (res : R.result m st f = .ok store events (.call entry (boundArgs refs as) dests resume))
     (names : ∀ b ∈ as, machineName b.1 = false) : ∀ b ∈ as, b.2.targets.isSome = refs.contains b.1 := by

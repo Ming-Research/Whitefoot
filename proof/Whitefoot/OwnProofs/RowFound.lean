@@ -35,11 +35,11 @@ theorem strand_mem (d : RowRun C P Ty) : d.st ∈ d.m.strands := List.mem_of_fin
 omit [Code C P] [DecidableEq Ty] in
 /-- The type a stack gives a binding is its frame's function's declaration, or
 the one its caller gives a binding of the entry's caller. -/
-theorem root_decl {R : Realized C P Ty} {st : Strand P} {a : ActId} {x : String} {T : Ty} {u : Store}
+theorem root_decl {R : SeqRun C P Ty} {st : Strand P} {a : ActId} {x : String} {T : Ty} {u : Store}
     (h : R.rootTy st.frames u (.binding a x) = some T) :
     (∃ g ∈ st.frames, g.act = a ∧ ∃ fn k b, R.nodeOf g.point = some (fn, k) ∧ R.prog[fn]? = some b ∧
       b.decl? x = some (T, .own)) ∨ R.nodeOf.callerTy (.binding a x) = some T := by
-  simp only [Realized.rootTy, stackRootTy] at h
+  simp only [SeqRun.rootTy, stackRootTy] at h
   split at h
   · rename_i g found
     split at h
@@ -54,7 +54,7 @@ theorem root_decl {R : Realized C P Ty} {st : Strand P} {a : ActId} {x : String}
 omit [Code C P] in
 /-- A root with a type on a strand's stack has that type in the machine, but a
 constant's. -/
-theorem root_known {R : Realized C P Ty} {m : Machine P} {st : Strand P} (mem : st ∈ m.strands) (typed : Typed R H m)
+theorem root_known {R : SeqRun C P Ty} {m : Machine P} {st : Strand P} (mem : st ∈ m.strands) (typed : Typed R H m)
     {r : Root} {T : Ty} (h : R.rootTy st.frames m.store r = some T) :
     TypedRoot R H m.strands r T ∨ ∃ c, r = .constant c := by
   cases r with
@@ -68,8 +68,8 @@ theorem root_known {R : Realized C P Ty} {m : Machine P} {st : Strand P} (mem : 
     obtain rfl := (Prod.mk.inj (Option.some.inj eq)).1
     exact .inl listed
   | constant c => exact .inr ⟨c, rfl⟩
-  | word _ => simp [Realized.rootTy, stackRootTy] at h
-  | frozen _ => simp [Realized.rootTy, stackRootTy] at h
+  | word _ => simp [SeqRun.rootTy, stackRootTy] at h
+  | frozen _ => simp [SeqRun.rootTy, stackRootTy] at h
 
 /-- A root with a type on the row's stack is known at that type. -/
 theorem known_of (typed : Typed d.R H d.m) {r : Root} {T : Ty}
@@ -79,7 +79,7 @@ theorem known_of (typed : Typed d.R H d.m) {r : Root} {T : Ty}
 omit [Code C P] [DecidableEq Ty] in
 /-- Below a root that is no binding and no object's the store holds no
 handle. -/
-theorem constant_bare {R : Realized C P Ty} {m : Machine P} (registry : HandleMoves.Registry m) {r : Root} {T : Ty}
+theorem constant_bare {R : SeqRun C P Ty} {m : Machine P} (registry : HandleMoves.Registry m) {r : Root} {T : Ty}
     (constant : ∃ c, r = .constant c) : Good R.tc H m.store r T := by
   obtain ⟨c, rfl⟩ := constant
   refine good_root fun v here => ?_
@@ -135,7 +135,7 @@ theorem known_bind {y : String} {T : Ty} (known : Known d H (.binding d.f.act y)
 
 theorem run_lawful (d : RowRun C P Ty) : LawfulCells d.R.tc := by
   have all := d.reached.1
-  unfold RealizesOn at all
+  unfold SeqRun.RealizesOn at all
   exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
 /-! ## One access -/
