@@ -17,6 +17,19 @@ def selector : RangeStep → StepR T → Bool
   | .entries, .keys .. => true
   | _, _ => false
 
+/-- The selector names the source storage, but further projections
+start at its result. A map contributes its option element via the
+ownership cells, since the map itself has no ordinary state subscript. -/
+def ResultType (σ : StateSetting) (tc : TypeCells T) (own : σ.Ty → Option T)
+    (b : T) (k : RangeStep) (u : σ.Ty) : Prop :=
+  ∃ view el e, own u = some view ∧ σ.element u = some el ∧ own el = some e ∧
+    tc.elem b = some e ∧ tc.elem view = some e ∧
+    match k with
+    | .entries => tc.keyed b = true ∧ tc.entryView view = some e ∧ σ.entryElement u = some el
+    | .range => tc.run view = true ∧ (tc.rangeKind b).isSome = true ∧ tc.rangeKind view = tc.rangeKind b
+    | .page => tc.run view = true ∧ 0 < tc.pageSize b ∧ tc.rangeKind view = some .contiguous
+    | .segment | .segAll => tc.run view = true ∧ tc.segmented b = true ∧ tc.rangeKind view = some .contiguous
+
 /-- Walk both lists to their ends. Index identities are assigned separately
 by the header, after checking the base and element types. -/
 inductive Steps (σ : StateSetting) (tc : TypeCells T) (own : σ.Ty → Option T) :
@@ -31,12 +44,16 @@ inductive Steps (σ : StateSetting) (tc : TypeCells T) (own : σ.Ty → Option T
   | index {ty u b i x ss ps} :
     own ty = some b → σ.element ty = some u → own u = tc.elem b → (tc.elem b).isSome = true →
     Steps σ tc own u ss ps → Steps σ tc own ty (.place (.index x) :: ss) (.index b i :: ps)
-  | run {ty b k s ss ps} :
+  | run {ty b k s u ss ps} :
     own ty = some b → selector k s = true →
     (match s with
      | .range t .. | .segment t .. | .page t .. | .segAll t => t = b
      | _ => True) →
-    Steps σ tc own ty ss ps → Steps σ tc own ty (.run k :: ss) (s :: ps)
+    ResultType σ tc own b k u →
+    Steps σ tc own u ss ps → Steps σ tc own ty (.run k :: ss) (s :: ps)
+  | entriesLength {ty b u i} :
+    own ty = some b → ResultType σ tc own b .entries u → σ.entriesLength u [.field "len"] = true →
+    Steps σ tc own ty [.run .entries, .place (.field "len")] [.keys i, .measure Layout.len]
 
 theorem Steps.fieldNumber {tc : TypeCells T} {own : σ.Ty → Option T} {ty f i ss ps}
     (h : Steps σ tc own ty (.place (.field f) :: ss) (.field i :: ps)) :

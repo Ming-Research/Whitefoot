@@ -109,15 +109,62 @@ private def savedAt (path : SPath) : HeaderLoc :=
 
 private abbrev Paired := HeaderPaths.Steps setting cells MT.ownedTy?
 
-example : Paired (.owned ChapterSettingCases.arrayT)
-    [.run .range, .place (.index "*")]
-    [.range ChapterSettingCases.arrayT 0 1, .index (.run false Ty.u8) 2] := by
-  refine .run rfl rfl rfl (.index ?_ rfl rfl rfl .nil)
-  rfl
+open ChapterSettingCases (arrayT pagedT segmentsT)
 
-example : Paired (.owned table) (savedAt []).steps [.keys 0, .measure Layout.len] := by
-  refine .run rfl rfl trivial ?_
-  constructor
+private abbrev slice := Ty.run false Ty.u8
+private abbrev selected := Ty.option Ty.u8
+
+example : Paired (.owned arrayT) [.run .range, .place (.index "*")]
+    [.range arrayT 0 1, .index slice 2] :=
+  .run (u := .owned slice) rfl rfl rfl
+    ⟨slice, .owned Ty.u8, Ty.u8, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (.index rfl rfl rfl rfl .nil)
+
+private abbrev pageElement := Ty.prelude "Array" [Ty.u64] [.lit 128]
+private abbrev page := Ty.run false pageElement
+
+example : Paired (.owned pagedT) [.run .page, .place (.index "*")]
+    [.page pagedT 0, .index page 1] :=
+  .run (u := .owned page) rfl rfl rfl
+    ⟨page, .owned pageElement, pageElement, rfl, rfl, rfl, rfl, rfl, rfl, by decide, rfl⟩
+    (.index rfl rfl rfl rfl .nil)
+
+example : Paired (.owned segmentsT) [.run .segment, .place (.index "*")]
+    [.segment segmentsT 0, .index slice 1] :=
+  .run (u := .owned slice) rfl rfl rfl
+    ⟨slice, .owned Ty.u8, Ty.u8, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (.index rfl rfl rfl rfl .nil)
+
+example : Paired (.owned segmentsT) [.run .segAll, .place (.index "*")]
+    [.segAll segmentsT, .index slice 1] :=
+  .run (u := .owned slice) rfl rfl rfl
+    ⟨slice, .owned Ty.u8, Ty.u8, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (.index rfl rfl rfl rfl .nil)
+
+private theorem entries : HeaderPaths.ResultType setting cells MT.ownedTy? table .entries (.owned view) :=
+  ⟨view, .owned selected, selected, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+example : Paired (.owned table) [.run .entries, .place (.index "*")] [.keys 0, .index view 1] :=
+  .run rfl rfl trivial entries (.index rfl rfl rfl rfl .nil)
+
+example : Paired (.owned table) (savedAt []).steps [.keys 0, .measure Layout.len] :=
+  .entriesLength rfl entries rfl
+
+-- The selector keeps the header's key identity even for a scalar result.
+example : HeaderPaths.Steps twoMaps cells MT.ownedTy? (.owned (ChapterSettingCases.ownTy "State"))
+    (savedAt [.field "users"]).steps
+    [.field 0, .keys (.header 2 "length" (.binding "s") [.field 0, .keys] 0), .measure Layout.len] :=
+  .field rfl (.entriesLength (u := .owned view) rfl
+    ⟨view, .owned selected, selected, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl)
+
+example : ¬ Paired (.owned view) [.place (.field "len")] [.measure Layout.len] := by
+  intro h
+  cases h
+
+example : ¬ Paired (.owned table) (savedAt []).steps [.keys 0, .measure Layout.cap] := by
+  intro h
+  cases h with
+  | run _ _ _ _ tail => cases tail
 
 /-- Only the first map of the state is selected. -/
 private def nested (ks : Prelude.KeySet) : Bool :=

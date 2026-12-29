@@ -38,7 +38,7 @@ theorem Steps.spine {ty ss ps} (h : Steps σ tc own ty ss ps) (key : String) :
       ((ss.all fun s => match s with | .place _ => true | .run _ => false) = true → qs = ps) := by
   induction h generalizing key with
   | nil => exact ⟨[], ⟨[], rfl⟩, .nil, fun _ => rfl⟩
-  | run => exact ⟨[], ⟨_, rfl⟩, .nil, by simp⟩
+  | run | entriesLength => exact ⟨[], ⟨_, rfl⟩, .nil, by simp⟩
   | @field ty u f i ss ps he _ ih =>
     obtain ⟨qs, ⟨tail, ht⟩, paired, full⟩ := ih (key ++ SStep.key (.field f))
     refine ⟨.field i :: qs, ⟨tail, by rw [List.cons_append, ht]⟩, .field he paired, ?_⟩
