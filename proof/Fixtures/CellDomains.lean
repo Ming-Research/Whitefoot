@@ -1,0 +1,65 @@
+import Fixtures.MemberProbe
+import Whitefoot.ConcurrencyProof.CellLaws
+
+/-! # One binding address at two different cell types
+
+The input is a host outcome. Both branches make the first source call of
+the root, with the same local name and declaration position in its body.
+The launch and its cell come from the source rows. -/
+
+namespace CellDomains
+
+open Kernel DerivedSites
+
+def worker (name ty : String) : List String :=
+  ["fn " ++ name ++ "() -> result: unit pure {", "  let s = 0_" ++ ty ++ ";"] ++
+  times 2 ["    set s = s +wrap 1_" ++ ty ++ ";"] ++ ["  return unit;", "}"]
+
+def source : Source := programOf (["alias exit_status = std::process::exit_status;"] ++
+  worker "small" "u8" ++ worker "large" "u64" ++ [
+    "fn main() -> status: std::process::ExitStatus pure {",
+    "  let n = choose();",
+    "  if n == 0_u64 {", "    small();", "  } else {", "    large();", "  }",
+    "  return exit_status(code: 0_u8);", "}"])
+
+def code : Started SiteCode :=
+  let base := MemberProbe.codeOf source
+  let prm := { base.params with
+    callee := fun src path => if path == ["choose"] then .external "choose" else base.params.callee src path
+    target := fun _ _ => some { name := "choose", params := [], copy := true, kind := .host "choose" [] false }
+    discarded := fun _ _ => some [secondCaseWalk] }
+  ⟨siteCodeOf { base with params := prm }, {}, EntryStart.formed_empty⟩
+
+def input (n : Int) : Env :=
+  { inputs := { hostOutcome := fun _ _ => .owned (.int 64 false n) } }
+
+def launch (env : Env) : Nat → Machine SourcePt → Except String (Place × Nat)
+  | 0, _ => .error "no launch within the fixture"
+  | fuel + 1, m => do
+    let some st := m.strand? [] | throw "no root strand"
+    let some f := st.frames.head? | throw "no frame"
+    let some post := stepBy code env.inOrder m [] | throw s!"no step in {f.point.fn} at {f.point.pos}"
+    match execRow st.reach (Code.rowAt code f.point f.act) m.store [] with
+    | .ok store _ (.overlap ms [cell] _) =>
+      let some site := code.code.siteAt f.point | throw "missing source site"
+      let [decl] := site.cells code.code.base.params source | throw "expected one declared cell"
+      let .op _ (.int bits false) := decl.how | throw "expected unsigned accumulation"
+      let zero := some (Held.owned (.int bits false 0))
+      unless ms.length == 2 && post.members.length == 2 && post.members.all (fun p => !p.2.taken) &&
+          f.act == ([], 1) && cell.cell == Place.binding f.act (binderName "s" [0]) &&
+          store.get? cell.cell == zero && cell.family.initialCopy == zero do
+        throw s!"wrong launch in {f.point.fn} at {reprStr f.act}"
+      return (cell.cell, bits)
+    | _ => launch env fuel post
+
+#eval show IO Unit from do
+  let .ok (p, a) := launch (input 0) 80 (Machine.start code)
+    | throw <| IO.userError s!"small: {reprStr (launch (input 0) 80 (Machine.start code))}"
+  let .ok (q, b) := launch (input 1) 80 (Machine.start code)
+    | throw <| IO.userError s!"large: {reprStr (launch (input 1) 80 (Machine.start code))}"
+  unless p == q && a == 8 && b == 64 do
+    throw <| IO.userError s!"expected one address at u8 and u64, got {reprStr (p, a, q, b)}"
+  unless a == b do
+    throw <| IO.userError s!"one place would need both u{a} and u{b}"
+
+end CellDomains
