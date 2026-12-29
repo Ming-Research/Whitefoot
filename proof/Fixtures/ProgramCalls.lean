@@ -1,6 +1,7 @@
 import Fixtures.ChapterSetting
 import Whitefoot.TypeProof.Storage
 import Fixtures.ProgramCallables
+import Fixtures.ProgramRows
 import Whitefoot.ReadProgram.Calls
 
 /-!
@@ -139,5 +140,35 @@ def matchEffects (n : String) : Option (Option Err2Fail) := do
 
 #guard matchEffects "64" == some none
 #guard matchEffects "65" == some (some ⟨.twice (.int 65)⟩)
+
+/-- A return uses the written expressions in order, even if the declared
+results disagree. Forwarding takes its operand type before unwrapping. -/
+def exitsOf (src : SourceProgram) : Option (List String) := do
+  let b := builtOf given src
+  letI : DecidableEq Ty := Ty.decEq
+  letI := b.typeSys
+  let mut out := []
+  for f in b.source.fns do
+    let r ← recordBody b f
+    let boundary ← b.boundary? r.caller
+    for (pos, s) in statementsOf f do
+      let (i, stmt) ← r.statement pos
+      match ← r.finishNode pos s i stmt with
+      | .ret ts =>
+        out := out ++ [if (returnCheck i boundary.results ts).isNone then "return" else "FN-1"]
+      | .propagate m t =>
+        out := out ++ [if (err3Check boundary m t).isNone then "propagate" else "ERR-3"]
+      | .matchOn t arms other =>
+        out := out ++ [if (err2Check t arms other).isNone then "match" else "ERR-2"]
+      | _ => pure ()
+  return out
+
+def pairedReturn (values : String) := bundle
+  ("fn main() -> (a: u8, b: u64) pure {\n  return " ++ values ++ ";\n}\n")
+
+#guard exitsOf (pairedReturn "1_u8, 2_u64") == some ["return"]
+#guard exitsOf (pairedReturn "2_u64, 1_u8") == some ["FN-1"]
+#guard (exitsOf (failing "False()")).any fun seen =>
+  seen.length == 7 && seen.count "return" == 5 && seen.contains "match" && seen.contains "propagate"
 
 end Kernel.ReadProgram.Fixtures
