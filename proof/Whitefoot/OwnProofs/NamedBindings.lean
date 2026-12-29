@@ -17,7 +17,7 @@ theorem memberRoots {m : Machine SourcePt} {xs ys : List (ActId × MemberAt)} {a
     (x : String) :
     viewNames m.running (.binding (w.home a x) x) = .binding w.base x := by
   have h := congrArg Place.root (home running apart x)
-  simpa only [MemberAt.place, Place.binding, Place.renamed, if_true] using h
+  simpa only [MemberAt.place, Place.binding, Place.renamed, ite_true] using h
 
 theorem formation (start : NamedAs g ok entry source) (seen : NamedAs g ok s t)
     (inj : ∀ a b, g a = g b → a = b)
@@ -70,10 +70,11 @@ theorem latest (names : RootMap g) (inj : ∀ a b, g a = g b → a = b)
               subst c
               exact (Root.binding.inj (hd.symm.trans eq)).1
           by_cases ca : c = a
-          · simp [ca, same.mpr ca, List.lookup, record]
-          · simp only [beq_iff_eq, ca, mt same.mp ca, if_false]; exact ih
-        · cases h : c == a <;> cases k : d == base <;>
-            simp [List.lookup, xy, Ne.symm xy, ih]
+          · simp [ca, same.mpr ca, record]
+          · simpa only [beq_iff_eq, ca, mt same.mp ca, ite_false] using ih
+        · have miss : (x == y) = false := by simp [xy]
+          cases h : c == a <;> cases k : d == base <;>
+            simp only [Bool.false_eq_true, ite_true, ite_false, List.lookup, miss] <;> exact ih
       | _ => simp only [List.map_cons, List.map_nil, List.foldl_cons, List.foldl_nil, RowEvent.renamed,
           names.constant, names.word, names.state, names.frozen]; exact ih
 
@@ -116,8 +117,8 @@ theorem resolve (seen : NamedAs g ok s t) (names : RootMap g) (inj : ∀ a b, g 
               cases s.root? (.binding (locate x) x) with
               | none => rfl
               | some h => cases h <;> rfl
-          rw [start]
-          exact walk along _ _
+          refine Eq.trans ?_ (walk along rest _)
+          exact congrArg (fun z => rest.foldl (fun acc a => acc.bind fun y => right y a) z) start
         · exact direct (.binding x) (.deref :: rest)
       | _ => exact direct (.binding x) _
   | _ => exact direct _ steps

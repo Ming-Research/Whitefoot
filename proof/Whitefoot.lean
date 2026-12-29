@@ -691,6 +691,7 @@ import Whitefoot.MemberSelections
 import Whitefoot.OwnProofs.NamedSelections
 import Whitefoot.OwnProofs.NamedPrefixes
 import Whitefoot.OwnProofs.NamedBindings
+import Whitefoot.OwnProofs.NamedTypes
 import Whitefoot.MemberReaders
 import Whitefoot.MergedStates
 import Whitefoot.SiteCells
