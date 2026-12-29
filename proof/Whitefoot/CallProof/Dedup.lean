@@ -63,7 +63,7 @@ private theorem write_results (st : Strand P) (s : StrandId) (dst : List Place)
         let events := RowEvent.ofWrite a a.place v
         obtain ⟨ws, hw⟩ := ih vs m' ok (acc ++ events)
         refine ⟨events ++ ws, ?_⟩
-        unfold lifecycleWrite at h
+        simp only [lifecycleWrite] at h
         split at h
         · rename_i store hd hp
           cases h
@@ -88,18 +88,21 @@ theorem copyRow_return (st : Strand P) (s : StrandId) (src dst : List Place)
   rw [copyRow, ← len, List.take_length, collect st m.store src vs kept, List.nil_append]
   exact write_results st s dst _ m n ok next _
 
-/-- The two original controls identify the source, destination and
-continuation of the replacement for this activation. -/
-theorem deduped_row {T C : Type} [Code C P] {c c' : C} {r : Realization T P}
+/-- At the second call, copying the retained values gives the store of
+returning those values and goes on where that call would resume. -/
+theorem deduped_return {T C : Type} [Code C P] {c c' : C} {r : Realization T P}
     {fn : String} {i j : Nat} (dedup : DedupedAt c c' r fn i j)
     {p q : P} (hi : r.site p = some (fn, i)) (hj : r.site q = some (fn, j))
-    {act : ActId} {a b : StrandReach} {u u' v v' : Store} {es fs : List RowEvent}
+    {act : ActId} {a : StrandReach} {u u' v' : Store} {es fs : List RowEvent}
+    {st : Strand P} {s : StrandId} {m n : Machine P} {vs : List Owned}
     {x y : Control P} {first second : CallEnd P}
     (hx : execRow a (Code.rowAt c p act) u [] = .ok u' es x)
-    (hy : execRow b (Code.rowAt c q act) v [] = .ok v' fs y)
-    (ex : callEnd x = some first) (ey : callEnd y = some second) :
-    first.dests.length = second.dests.length ∧
-    Code.rowAt c' q act = copyRow first.dests second.dests second.next := by
+    (hy : execRow st.reach (Code.rowAt c q act) m.store [] = .ok v' fs y)
+    (ex : callEnd x = some first) (ey : callEnd y = some second)
+    (kept : Retained st m.store first.dests vs)
+    (ok : writePairs m s st.writes ((second.dests.map st.reached).zip (vs.map Held.owned)) = .ok n) :
+    ∃ ws, execRow st.reach (Code.rowAt c' q act) m.store [] =
+      .ok n.store (first.dests.map (resultRead st) ++ ws) (.goto second.next) := by
   obtain ⟨src, dst, resume, len, row, left, right⟩ := dedup.2.2.2.2 q act hj
   obtain ⟨f, hf, rfl⟩ := (left p hi).exec hx
   obtain ⟨g, hg, rfl, rfl⟩ := right.exec hy
@@ -107,6 +110,7 @@ theorem deduped_row {T C : Type} [Code C P] {c c' : C} {r : Realization T P}
   rw [ey] at hg
   cases hf
   cases hg
-  exact ⟨len, row⟩
+  rw [row]
+  exact copyRow_return st s _ _ vs m n _ len kept ok
 
 end Kernel.CallProof
