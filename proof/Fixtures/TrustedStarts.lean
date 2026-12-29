@@ -301,6 +301,9 @@ private def sourceSites (src : Source) : Realization Ty SourcePt where
 private abbrev LP := CallPoint SourcePt
 private abbrev LC := Started (LinkedCode SourcePt)
 
+-- The linked library fixture runs in the frames' own activations.
+local instance : PointReading LP := PointReading.own LP
+
 private def Conflict (c : LC) (env : Env) (r : Realization Ty LP) : Prop :=
   ∀ (vm : ViewMap) (nodes : NodeMap LP Ty) val pr bodies,
     RunsAgree vm nodes.node r val → ¬ RealizesRest c env actual pr bodies nodes val
@@ -310,7 +313,7 @@ and the reachability proof both belong to the unprojected linked run. -/
 private def conflictAt (c : LC) (env : Env) (r : Realization Ty LP)
     (m : { m : Machine LP // Reaches c env (Machine.start c) m }) (s : StrandId) :
     Option { pt : LP // r.site pt = none ∧ Conflict c env r } := do
-  if ended : m.val.ended = none then
+  if ended : m.val.ended = none ∧ m.val.members.isEmpty = true then
     match get : m.val.strand? s with
     | none => none
     | some st =>
@@ -318,14 +321,23 @@ private def conflictAt (c : LC) (env : Env) (r : Realization Ty LP)
       | [], .run, f :: rest =>
         if missing : r.site f.point = none then
           have running : RunningFrame c env m.val s st f :=
-            ⟨m.property, ended, get, pending, mode, rest, frames⟩
+            ⟨m.property, ended.1, get, pending, mode, rest, frames⟩
           some ⟨f.point, missing, by
             intro vm nodes val pr bodies agree real
             obtain ⟨_, _, _, _, steps, _⟩ := real
-            obtain ⟨i, j, node, _⟩ := steps _ _ _ _ running
-            have site := agree.1 _ i j node
-            rw [missing] at site
-            cases site⟩
+            have none : NoneTaken m.val := by
+              intro x mem
+              rw [List.isEmpty_iff.mp ended.2] at mem
+              cases mem
+            rcases (steps m.val none s st f rest running frames).2 with ⟨i, j, node, _⟩ | ⟨below, _, _, last⟩
+            · have site := agree.1 _ i j node
+              rw [missing] at site
+              cases site
+            · have own : f.readAct = f.act := rfl
+              unfold MemberControl.ends at last
+              split at last
+              · simp [MemberControl.resumes, own] at last
+              · cases last⟩
         else none
       | _, _, _ => none
   else none
@@ -338,6 +350,7 @@ private def frameChecks (l : Linked) (env : Env) (input : EntryStart) (formed : 
   let ms := walk c env m 64 ⟨m, .refl _⟩
   let hits := ms.flatMap fun u => (readyOf u.val).filterMap fun (s, _) =>
     (conflictAt c env r u s).bind fun pt => r.supplied pt.val
+  ms.all (fun u => u.val.members.isEmpty) &&
   (readyOf m).any (fun (s,f) => s.isEmpty && f.point == Code.entry c &&
     r.site f.point == some ("main", 0) && (conflictAt c env r ⟨m, .refl _⟩ s).isNone) &&
     hits.head? == some (if direct then "shared_close#0" else "shared_new#0") &&
