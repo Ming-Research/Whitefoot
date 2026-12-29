@@ -65,13 +65,16 @@ def appliedRanges (s : Prelude.Specialization) : List (String × RangeMode) :=
     | .rangeRef, _ | .ref, .named (.prelude "Entries") _ _ _ => some (p.name, .run)
     | _, _ => none
 
-/-- What an application's activation is given, by its instance's name. -/
+/-- The supplied definition is trusted for its written contract.
+The caller also receives the closed state's invariants on a successful
+shared_close. DeclarationAgrees.contract adds those to this signature
+once, using the same context as the caller. -/
 def suppliedSignature (σ : StateSetting) (toTy : MT → Option σ.Ty) (a : Prelude.Application)
     (s : Prelude.Specialization) : Option (EntrySig σ) := do
   let d ← suppliedOf σ toTy a s
   return { fn := a.id
            params := (s.fn.boundary.params.zip d.ctx.params).map fun (p, x, ty) => (x, ty, p.mode != .owned)
-           contract := d.contract, ctx := d.ctx, ranges := appliedRanges s }
+           contract := s.contract, ctx := d.ctx, ranges := appliedRanges s }
 
 /-- The type of each place the row of some entries writes, in the row's order,
 the parameters' referents being given. -/
