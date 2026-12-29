@@ -312,8 +312,8 @@ theorem since_back (covered : StepStaysCovered) {w0 : Witness R} {permits : Host
     have formalE : (est.applyAll eacts).formal? r = some d := by
       rw [formal?_known wfE, ← known, ← formal?_known wfT]
       exact formal
-    obtain ⟨a0, z, F⟩ := run_from_first covered h into stateE wfE formedIn visit hu
-    obtain ⟨a0', z', F'⟩ := run_from_first covered h into stateE wfE formedIn visit hu0
+    obtain ⟨a0, z, F, _⟩ := run_from_first covered h into stateE wfE formedIn visit hu
+    obtain ⟨a0', z', F', _⟩ := run_from_first covered h into stateE wfE formedIn visit hu0
     obtain ⟨has, one⟩ := entering_captures h.laws parts rooted F formalE
     obtain ⟨_, two⟩ := entering_captures h.laws parts rooted F' formalE
     obtain ⟨n, node, name⟩ := node_of_has has
