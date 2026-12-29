@@ -11,7 +11,7 @@ The statement of an overlap member is a call of a function of the source
 - no edge of it opens an atomic statement's state (`opens_call`), so the
   activation that reached the site keeps the places of the states it opened;
 - no join is at a point with a role in a site, which no edge goes to
-  (`joinOf_role`, `joinOf_member`).
+  (`joinOf_marked`, `joinOf_member`).
 -/
 
 namespace Kernel
@@ -328,10 +328,10 @@ theorem opens_call {R : Reader} {src : SourceProgram} (reads : R.Reads src) {s :
   · exact stmtEdges_closed phase member.kind e he
   · exact release_closed phase member.kind e he
 
-/-- No join is at a point with a role in a site: no edge of the source goes to
-one. -/
-theorem joinOf_role {R : Reader} {src : SourceProgram} (reads : R.Reads src) {pt : SourcePt}
-    (role : pt.caller ≠ none) : (R.symbolic src).joinOf pt = none := by
+/-- No join is at a point with a caller: a member's, or one a site is launched
+from. -/
+theorem joinOf_marked {R : Reader} {src : SourceProgram} (reads : R.Reads src) {pt : SourcePt}
+    (marked : pt.caller ≠ none) : (R.symbolic src).joinOf pt = none := by
   have joins : (R.symbolic src).joins = (R.source src).fns.flatMap fun f => (partOf R src f).joins := by
     change ((R.source src).fns.map (partOf R src)).flatMap (·.joins) = _
     rw [List.flatMap_map]
@@ -370,16 +370,15 @@ theorem joinOf_role {R : Reader} {src : SourceProgram} (reads : R.Reads src) {pt
       exact (live_arrives _ _ _ g e he).2.2.1
     · cases goes
   have same : y.1 = pt := same
-  rw [← same, at_] at role
-  exact role target
+  exact marked (by rw [← same, at_]; exact target)
 
 /-- No join is at a point of a member read in the activation that reached its
 site. -/
 theorem joinOf_member {R : Reader} {src : SourceProgram} (reads : R.Reads src) {pt : SourcePt}
-    (member : pt.callAct?.isSome = true) : (R.symbolic src).joinOf pt = none := by
-  refine joinOf_role reads fun plain => ?_
-  simp only [SourcePt.callAct?, plain] at member
-  cases member
+    (member : pt.callAct?.isSome = true) : (R.symbolic src).joinOf pt = none :=
+  joinOf_marked reads fun no => by
+    simp only [SourcePt.callAct?, no] at member
+    cases member
 
 end SiteEdges
 end DescribeProof

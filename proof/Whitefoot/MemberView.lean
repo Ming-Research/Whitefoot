@@ -192,12 +192,23 @@ def Machine.asStatements (c : SiteCode) (m : Machine SourcePt) : Machine SourceP
   if c.sites.isEmpty then m
   else { m.asSource with strands := m.strands.map (Strand.asStatements c (viewNames m.running)) }
 
-/-- The original state pieces require every frame to be plain or a call
+/-- The original state pieces are used where every frame is plain or a call
 member, outside intermediate points. Even a run of calls may pass through a
 `.launch` frame after reading its reference arguments. -/
 def Machine.CallsOnly (c : SiteCode) (m : Machine SourcePt) : Prop :=
   ∀ st ∈ m.strands, ∀ f ∈ st.frames,
     (f.point.caller = none ∨ ∃ act, f.point.caller = some (.call act)) ∧ c.between f.point = false
+
+/-- `CallsOnly`, or a frame that has read what a run outside any member is given
+and is about to launch it. What is proved of a run of calls holds there too:
+the frame still stands at the run's first statement, in its own activation. -/
+def Machine.CallsOrLaunch (c : SiteCode) (m : Machine SourcePt) : Prop :=
+  ∀ st ∈ m.strands, ∀ f ∈ st.frames,
+    (f.point.caller = none ∨ (∃ act, f.point.caller = some (.call act)) ∨
+      ∃ refs, f.point.caller = some (.launch none refs none)) ∧ c.between f.point = false
+
+theorem Machine.CallsOnly.orLaunch {c : SiteCode} {m : Machine SourcePt} (h : m.CallsOnly c) : m.CallsOrLaunch c :=
+  fun st hst f hf => ⟨(h st hst f hf).1.imp_right .inl, (h st hst f hf).2⟩
 
 /-- A machine of calls alone is read as it is. -/
 theorem Machine.asStatements_callsOnly {c : SiteCode} {m : Machine SourcePt} (h : m.CallsOnly c) :

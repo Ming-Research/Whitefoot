@@ -15,7 +15,7 @@ function (`own`):
   (`Lineage.Owner`), so no two strands run one;
 - what stands below each frame is what `K` says of it.
 
-`K` is any condition that the rows an execution runs keep (`Keeps`): each goes
+`K` is any condition that the rows an execution ran keep (`Keeps`): each goes
 on at a point whose frame meets it above the same frames, begins an activation
 that meets it above any, or launches members that meet it. `SiteFrames.lean`
 takes it of the members that are calls, and `MemberFrames.lean` of every
@@ -206,15 +206,15 @@ def _root_.Kernel.Control.Leads (F G : SourcePt → Prop) : Control SourcePt →
   | .input _ _ => False
   | .endExecution _ _ _ _ => True
 
-/-- The rows an execution of the code runs keep `K`, which is of a frame's
-activation and point alone. -/
-structure Keeps (c : Started SiteCode) (env : Env) : Prop where
+/-- The rows whose steps an execution of the code took on its way to `last` keep
+`K`, which is of a frame's activation and point alone. -/
+structure Keeps (c : Started SiteCode) (env : Env) (last : Machine SourcePt) : Prop where
   same : ∀ {g g' : Frame SourcePt} {below : List (Frame SourcePt)}, g'.act = g.act → g'.point = g.point →
     K g below → K g' below
   entry : BeginsAny K (Code.entry c)
   rows : ∀ {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
       {callers : List (Frame SourcePt)} {store : Store} {events : List RowEvent} {ctl : Control SourcePt},
-    RunningFrame c env m s st f → st.frames = f :: callers → f.act.1 = f.origin → K f callers →
+    StepTaken c env last m s → RunningFrame c env m s st f → st.frames = f :: callers → f.act.1 = f.origin → K f callers →
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store events ctl →
       ctl.Leads (BeginsAny K) (ResumesOn K (f :: callers)) ∨
         ∃ ms cells next, ctl = .overlap ms cells next ∧ ResumesOn K (f :: callers) next ∧
@@ -742,9 +742,9 @@ private theorem launched {env : Env} {accs : List Access} {eff e : List Effect} 
     exact inOrder_leaves _ rfl members (Machine.emit_strands _ _ _) (emitted _ _ _) hm
       hs held id here hst run fr gives
 
-private theorem own {env : Env} (known : Keeps K c env) {a : Machine SourcePt}
+private theorem own {env : Env} {last : Machine SourcePt} (known : Keeps K c env last) {a : Machine SourcePt}
     (reach : Reaches c env (Machine.start c) a)
-    {s : StrandId} {e : List Effect} (h : stepStrand c env a s = .next n e) (none_ : NoneTaken n)
+    {s : StrandId} (taken : StepTaken c env last a s) {e : List Effect} (h : stepStrand c env a s = .next n e) (none_ : NoneTaken n)
     (ha : AllStand K a.originsRun a) : Leaves K s a n := by
   obtain ⟨live, ⟨st, hs, active⟩, room⟩ := stepStrand_next_shape h
   have hst : Stands K a.originsRun st := ha st (List.mem_of_find?_eq_some hs)
@@ -792,7 +792,7 @@ private theorem own {env : Env} (known : Keeps K c env) {a : Machine SourcePt}
           have running : RunningFrame c env a s st f := ⟨reach, live, hs, owes, mode, callers, fr⟩
           have stack := hst.stack
           rw [fr] at stack
-          rcases known.rows running fr (hst.homed f (by rw [fr]; exact List.mem_cons_self)) stack.1 row with
+          rcases known.rows taken running fr (hst.homed f (by rw [fr]; exact List.mem_cons_self)) stack.1 row with
             hk | ⟨ms, cells, next, rfl, on, gives⟩
           · refine .same (quiet ?_ h) (control h known.same (keep ha strands) (runs_self a) hst' mode fr hk)
             rintro ⟨_, _, _, rfl⟩
@@ -974,14 +974,15 @@ theorem host_produces {env : Env} {a : Machine SourcePt} {t : StrandId}
   · exact step
   · cases step
 
-/-- Every machine an execution reaches without a site's permission taken is
-`GoodFor`. -/
-theorem goodFor {env : Env} (known : Keeps K c env)
-    (reach : Reaches c env (Machine.start c) m) : NoneTaken m → GoodFor K m := by
-  refine reaches_invariant (c := c) (env := env) (fun m : Machine SourcePt => NoneTaken m → GoodFor K m)
-    (fun _ => start_good c known.entry) ?_ reach
-  intro a n src before_ ih step none_
-  have was := ih fun x hx => none_ x (members_of_reaches before_ ((Reaches.refl a).tail step) hx)
+/-- Every machine an execution passes on its way to `last` without a site's
+permission taken is `GoodFor`. -/
+theorem goodFor {env : Env} {last : Machine SourcePt} (known : Keeps K c env last)
+    (reach : Reaches c env (Machine.start c) m) (rest : Reaches c env m last) : NoneTaken m → GoodFor K m := by
+  refine reaches_invariant (c := c) (env := env)
+    (fun m : Machine SourcePt => Reaches c env m last → NoneTaken m → GoodFor K m)
+    (fun _ _ => start_good c known.entry) ?_ reach rest
+  intro a n src before_ ih step rest none_
+  have was := ih (.step a n last src step rest) fun x hx => none_ x (members_of_reaches before_ ((Reaches.refl a).tail step) hx)
   cases src with
   | terminate =>
     simp only [stepAt, terminateStep] at step
@@ -1004,11 +1005,12 @@ theorem goodFor {env : Env} (known : Keeps K c env)
     exact keep (set (keep was.stands strands) waits) same
   | strand s =>
     have by_ : stepBy c env a s = some n := step
+    have taken : StepTaken c env last a s := ⟨before_, n, by_, rest⟩
     obtain ⟨n', e, next⟩ := stepBy_next by_
     simp only [stepBy, next] at by_
     split at by_
     · cases by_
-      have leaves : Leaves K s a n' := own known before_ next none_ was.stands
+      have leaves : Leaves K s a n' := own known before_ taken next none_ was.stands
       exact Leaves.good before_ step rfl (by intro no; cases no) was leaves
     · cases by_
 

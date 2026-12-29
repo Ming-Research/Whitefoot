@@ -6,7 +6,7 @@ import Whitefoot.DescribeProof.StrandStacks
 Directly below the frame of a member that is a call stands the next member's,
 at its entry, or below the last the frame that reached the site, at the point
 the site goes on at (`Below`). The rows an execution runs keep it
-(`SourceRows`), so each machine of an execution that takes no overlap site's
+(`SourceRowsTo`), so each machine of an execution that takes no overlap site's
 permission holds it (`Good`), and `siteFramesStand` reads `SiteFrames` off that.
 
 Nothing here formalizes a sentence of the specification: it is proof
@@ -155,8 +155,9 @@ private theorem Stack.launch {s : SourceSite} (hs : Made c s) {act : ActId} {x :
           exact (List.cons.inj eq).1
         exact ⟨_, _, rfl, .member s before ps q hs rfl split_ next⟩
 
-/-- The rows an execution runs keep `Called`. -/
-private theorem keeps {b : Started SiteCode} {env : Env} (known : SourceRows b env) : Keeps (Called b.code) b env where
+/-- The rows whose steps lead to `last` keep `Called`. -/
+private theorem keeps {b : Started SiteCode} {env : Env} {last : Machine SourcePt} (known : SourceRowsTo b env last) :
+    Keeps (Called b.code) b env last where
   same := by
     intro g g' below act point h
     refine ⟨fun a called => ?_, fun a called => ?_⟩
@@ -167,10 +168,10 @@ private theorem keeps {b : Started SiteCode} {env : Env} (known : SourceRows b e
       exact ⟨by rw [act]; exact under, by rw [point]; exact undiscarded⟩
   entry := called_free (uncalled_of_plain b.code.entry_caller)
   rows := by
-    intro m s st f callers store events ctl running fr home stands row
+    intro m s st f callers store events ctl taken running fr home stands row
     cases caller : f.point.callAct? with
     | none =>
-      rcases known.plain running caller row with
+      rcases known.plain taken running caller row with
         ⟨hk, straight⟩ | ⟨ms, cells, next, site, fn, last, target, rfl, _, _, gives⟩
       · exact .inl (leads_of_settled hk straight (fun _ => called_free)
           fun _ none_ _ _ _ g _ point => called_free none_ g _ point)
@@ -179,7 +180,7 @@ private theorem keeps {b : Started SiteCode} {env : Env} (known : SourceRows b e
         exact Stack.launch gives.made gives.fn gives.final gives.follows act (point.trans gives.next_)
           ⟨called_free plain g _ point, rest⟩ home site.positions [] ms d rfl gives.points
     | some act =>
-      rcases known.member running caller row with rfl | ⟨entry, args, g, rfl, plain, callee⟩
+      rcases known.member taken running caller row with rfl | ⟨entry, args, g, rfl, plain, callee⟩
       · exact .inl True.intro
       · refine .inl ⟨called_free plain, fun f' callers' eq x same point => ?_⟩
         obtain ⟨rfl, rfl⟩ := List.cons.inj eq
@@ -208,27 +209,28 @@ private theorem keeps {b : Started SiteCode} {env : Env} (known : SourceRows b e
 its strands. -/
 abbrev Good (c : SiteCode) (m : Machine SourcePt) : Prop := GoodFor (Called c) m
 
-/-- Every machine an execution reaches without a site's permission taken is
-`Good`. -/
-theorem good {b : Started SiteCode} {env : Env} {m : Machine SourcePt} (known : SourceRows b env)
-    (reach : Reaches b env (Machine.start b) m) : NoneTaken m → Good b.code m := goodFor (keeps known) reach
+/-- Every machine an execution passes on its way to `last` without a site's
+permission taken is `Good`. Only the rows whose steps lead there are read. -/
+theorem good {b : Started SiteCode} {env : Env} {m last : Machine SourcePt} (known : SourceRowsTo b env last)
+    (reach : Reaches b env (Machine.start b) m) (rest : Reaches b env m last) : NoneTaken m → Good b.code m :=
+  goodFor (keeps known) reach rest
 
 end MemberStacks
 
 /-- A machine of an execution that takes no site's permission is one
 `SiteFrames` describes. Of the premises it takes only what the execution's rows
-are (`SourceRows`). -/
+are (`SourceRowsTo`). -/
 theorem siteFrames_reached {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (known : MemberStacks.SourceRows (R.started src start received) env)
+    (known : MemberStacks.SourceRowsTo (R.started src start received) env m)
     (ex : Execution (R.started src start received) env (m :: prior)) (none_ : NoneTaken m) : SiteFrames m :=
   (MemberStacks.good known
-    (ReadyArrivalsProof.execution_reaches ex _ _ (ReadyArrivalsProof.fromStart_last m prior)) none_).siteFrames
+    (ReadyArrivalsProof.execution_reaches ex _ _ (ReadyArrivalsProof.fromStart_last m prior)) (.refl _) none_).siteFrames
     fun _ => MemberStacks.Stack.stand
 
 theorem siteFramesStand : SiteFramesStand := by
   intro R _ _ src env _ _ premises free m prior sofar
-  exact siteFrames_reached (sourceRows premises free) sofar.execution sofar.inOrder
+  exact siteFrames_reached ((sourceRows premises free).to _) sofar.execution sofar.inOrder
 
 end DescribeProof
 

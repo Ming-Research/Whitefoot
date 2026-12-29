@@ -57,7 +57,7 @@ private theorem passed_kind {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : Row
 /-- With no element type neither a written range nor a selected range
 is possible, even if the list of selected elements is empty. With one,
 the table gives both the mode and whether the elements are entries. -/
-private theorem passed_mode (h : DescribePremises w permits src env start received)
+private theorem passed_mode (h : StaticPremises w permits src env start received)
     {rty : (R.setting src).Ty} {t : R.BodyTy} {v : Held} {mode : Option RangeMode} {recorded : Option Bool}
     (own : R.ownType src rty = some t)
     (kind : (v.base.isNone || ((R.cells src).rangeElem? t).isSome) = true)
@@ -106,10 +106,7 @@ private theorem moved_owned {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : Row
   | none => rfl
   | some ts => exact absurd rfl (SharesKept.own_free d.reached d.body decl names y held ts root targets)
 
-theorem passed_store (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (so : DescribedSoFar (R := R) src env start received m prior)
+theorem passed_store {m : Machine SourcePt} (h : RunsAt w permits src env start received m)
     {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
     (ready : Ready m s f) (found : m.strand? s = some strand)
     {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
@@ -136,19 +133,18 @@ theorem passed_store (h : DescribePremises w permits src env start received)
       (∀ sig, R.SignatureOf src pt info.callee sig →
         ∃ q, captureTyped (R.setting src) rty (sig.ranges.lookup x) store q u = true) := by
   obtain ⟨_, _, i, g, sig, node, mem, point, name, key, lookup, entered, unique⟩ :=
-    passed_entry h free so ready found state listed ran enters
+    passed_entry h ready found state listed ran enters
   obtain ⟨param, passed, target, entry, dests, resume, ctl⟩ :=
     reference_call ran enters.passes given (owed_formed h.accepts listed state) hv cover ref content type
   subst c
   have same : entry = pt := Entering.unique (.inl ⟨dests, resume, rfl⟩) enters
   subst entry
-  have reach := newest_reached so.execution
-  obtain ⟨owned, agreed⟩ := Others.owned_reached h free reach
+  obtain ⟨owned, agreed⟩ := h.owned
   obtain ⟨live, strand', there, _, pending, mode, rest, stack⟩ := ready
   have sameStrand : strand' = strand := Option.some.inj (there.symm.trans found)
   subst strand'
   have running : RunningFrame (w.realized src env start received).code (w.realized src env start received).env
-      m s strand f := ⟨reach, live, found, pending, mode, rest, stack⟩
+      m s strand f := ⟨h.reaches, live, found, pending, mode, rest, stack⟩
   have row : (w.realized src env start received).result m strand f =
       .ok store events (.call pt args dests resume) := ran
   obtain ⟨_, _, _, _, _, _, at'⟩ := SharesKept.at_of owned running row
@@ -161,7 +157,7 @@ theorem passed_store (h : DescribePremises w permits src env start received)
   subst fa'
   obtain ⟨⟨_, bind⟩, _⟩ := d.checkedCall rfl last' called' body
   obtain ⟨boundary, p, of_g, hp, pname, inBody, own, _, written, table⟩ :=
-    passed_parameter h body bind.distinct mem key (by rw [← point]; exact node) lookup entered param referent
+    passed_parameter h.static body bind.distinct mem key (by rw [← point]; exact node) lookup entered param referent
   obtain ⟨targets, fit, kind, selectors, kept⟩ :=
     passed_contents d rfl enter body inBody passed given.2.2.2.2.1
   rw [name] at of_g
@@ -180,12 +176,12 @@ theorem passed_store (h : DescribePremises w permits src env start received)
     exact base_present d rfl last' called' body bind.fresh inBody two base root
   intro other actual
   rw [(unique other).1 actual]
-  have initial := ReferenceKinds.held_before h.ownership.named (h.ownership.counted free)
-    h.rows.references owned live found stack
-  have after := ReferenceKinds.row_held h.ownership.named h.rows.references (h.ownership.counted free)
+  have initial := ReferenceKinds.held_before (R := w.realized src env start received) h.ownership.named h.rows.references h.counted
+    owned live found stack
+  have after := ReferenceKinds.row_held (R := w.realized src env start received) h.ownership.named h.rows.references h.countedAt
     owned running stack row initial d.point d.body
   have selected := passed_kind d h.ownership.named h.rows.references after rfl last' called' body inBody passed target
-  obtain ⟨matches_, keyed⟩ := passed_mode (v := u) h own kind written table selected
-  exact passed_capture h own fit kind matches_ keyed
+  obtain ⟨matches_, keyed⟩ := passed_mode (v := u) h.static own kind written table selected
+  exact passed_capture h.static own fit kind matches_ keyed
 
 end Kernel.DescribeProof.EntryRows

@@ -14,33 +14,40 @@ variable {R : Reader}
 
 /-! ## Piece 6: the steps of an overlap site (#2024) -/
 
+/-- The last step of an execution, to `m` from the machine before it, left the
+activation of strand `s`, now in frame `f`, at the statement it was at: what the
+state there reads, the edges the joins took and what the hidden slots hold are as
+they were, no reference of the state's roots becomes valid (`ValidFrom`), and the
+step starts no call, so the arguments of those started before are kept. -/
+def StepKeepsArrival (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) : Prop :=
+  ∃ m0 before f0, prior = m0 :: before ∧ Ready m0 s f0 ∧ f0.readAct = f.readAct ∧
+    SPt.of f0.point = SPt.of f.point ∧
+    ∀ inputs, R.Traced src s f0.readAct (m0 :: before) (SPt.of f0.point) (R.reading src m0 before s f0) inputs →
+      Settles (R.symbolic src) (R.derives src) (SPt.of f0.point) inputs (R.reading src m0 before s f0)
+          (R.reading src m prior s f) ∧
+        R.ValidFrom src f0.readAct (SPt.of f0.point) (R.reading src m0 before s f0) (R.reading src m prior s f) ∧
+        (R.reading src m prior s f).took = (R.reading src m0 before s f0).took ∧
+        (VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f0.point) (R.reading src m0 before s f0) inputs →
+          VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f0.point) (R.reading src m prior s f) inputs) ∧
+        (R.SlotsHold src f0 (R.reading src m0 before s f0) inputs →
+          R.SlotsHold src f (R.reading src m prior s f) inputs) ∧
+        (R.StartedHold src (m0 :: before) s f0 inputs → R.StartedHold src (m :: prior) s f inputs)
+
 /-- What the steps that only an overlap site makes are of the activation that
 reached it, where its members run in order.
 
 - `launches`: the step that begins the members leaves that activation at the
-  statement it was at, now its first member's: what the state there reads,
-  the edges the joins took and what the hidden slots hold are as they were, no
-  reference of the state's roots becomes valid (`ValidFrom`), and the step
-  starts no call, so the arguments of those started before are kept.
+  statement it was at, now its first member's.
+- `prepares`: so does the step that reads the values the members are given.
 - `returns`: a member's return leads from the point after its statement's call
   to the next member's statement, or, after the last, to the one the site goes
   on at, by what the statement's edge passes: the invariants, a loop's header
   and a join. -/
 structure SiteStepsTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
-  launches : ∀ s f, Ready m s f → Reader.Launches (m :: prior) s f →
-    ∃ m0 before f0, prior = m0 :: before ∧ Ready m0 s f0 ∧ f0.readAct = f.readAct ∧
-      SPt.of f0.point = SPt.of f.point ∧
-      ∀ inputs, R.Traced src s f0.readAct (m0 :: before) (SPt.of f0.point) (R.reading src m0 before s f0) inputs →
-        Settles (R.symbolic src) (R.derives src) (SPt.of f0.point) inputs (R.reading src m0 before s f0)
-            (R.reading src m prior s f) ∧
-          R.ValidFrom src f0.readAct (SPt.of f0.point) (R.reading src m0 before s f0) (R.reading src m prior s f) ∧
-          (R.reading src m prior s f).took = (R.reading src m0 before s f0).took ∧
-          (VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f0.point) (R.reading src m0 before s f0) inputs →
-            VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f0.point) (R.reading src m prior s f) inputs) ∧
-          (R.SlotsHold src f0 (R.reading src m0 before s f0) inputs →
-            R.SlotsHold src f (R.reading src m prior s f) inputs) ∧
-          (R.StartedHold src (m0 :: before) s f0 inputs → R.StartedHold src (m :: prior) s f inputs)
+  launches : ∀ s f, Ready m s f → Reader.Launches (m :: prior) s f → StepKeepsArrival R src m prior s f
+  prepares : ∀ s f, Ready m s f → Reader.Prepares (m :: prior) s f → StepKeepsArrival R src m prior s f
   returns : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ p, R.lastPoint src prior s f = some p →
     p.returnsMember = true → R.ReachedFrom src m prior s f (SPt.of p)
 
@@ -57,7 +64,7 @@ These include a member running statements in an activation of its own
 After such a read, calls and returns stay under `MemberInnerSteps`. What these
 executions are described by is what the source's statements read of them
 (`Machine.asStatements`), at the strands that execute a row of the source next.
-The pieces above say nothing of them. The arrivals there are of three kinds,
+The pieces above are not used of them. The arrivals there are of three kinds,
 each with a statement of its own: at a run's launch (`RunLaunchesTaken`,
 #2117), at a step of a counted loop that is a site (`LoopStepsTaken`, #2142), and every
 other (`MemberInnerSteps`, #2141). What the first takes of the steps before the
@@ -94,7 +101,7 @@ structure ViewedSoFar (src : SourceProgram) (env : Env) (start : EntryStart) (re
   members : ∃ n ∈ m :: prior, ¬ n.CallsOnly (R.code src)
   before : ∀ ms, ms <:+ prior → R.DescribedAsSource src env start ms
 
-/-- `EveryDescribed`, for prefixes outside `DescribedSoFar.calls`. -/
+/-- `EveryDescribed`, for prefixes with a machine outside `CallsOnly`. -/
 def EveryViewed (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop) : Prop :=
   ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
@@ -168,7 +175,7 @@ def LoopStepsTaken : Prop :=
       Reader.StepFrom m prior s (R.code src).loopStep →
       R.StrandDescribed src (m.asStatements (R.code src)) (prior.map (Machine.asStatements (R.code src))) s f
 
-/-- What every other step of a prefix outside `DescribedSoFar.calls`
+/-- What every other step of a prefix outside `CallsOnly`
 keeps and takes: what the pieces 2 to 6 say of the executions they speak of.
 
 - `strands`: a strand that executes a row of the source next is described, but

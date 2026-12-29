@@ -5,7 +5,7 @@ import Whitefoot.DescribeProof.SiteFrames
 
 A frame is read in its own activation, or at a member's point in the one that
 reached the site. The proved `SiteFramesStand` says of both that the frame's strand
-runs their origins (`Machine.originsRun`), on the calls-only prefix
+runs their origins (`Machine.originsRun`), where the members are calls
 (`read_origin`), so each root of a ready strand's state that is placed in a binding
 of the activation the frame is read in is of such an origin (`placed_origin`).
 
@@ -31,13 +31,14 @@ theorem caller_stands : ∀ frames : List (Frame SourcePt), callersStand frames 
 
 /-- Each frame of a strand is read in an activation of an origin the strand runs. -/
 theorem read_origin {m : Machine SourcePt} {c : SiteCode} (sites : SiteFrames m)
-    (calls : m.CallsOnly c) {st : Strand SourcePt} (mem : st ∈ m.strands)
+    (calls : m.CallsOrLaunch c) {st : Strand SourcePt} (mem : st ∈ m.strands)
     {f : Frame SourcePt} (frame : f ∈ st.frames) : f.readAct.1 ∈ m.originsRun st.id := by
   obtain ⟨owned, stands, _⟩ := sites
   have inside : f.point.inside = none := by
-    rcases (calls st mem f frame).1 with plain | ⟨_, call⟩
+    rcases (calls st mem f frame).1 with plain | ⟨_, call⟩ | ⟨_, launch⟩
     · simp [SourcePt.inside, plain]
     · simp [SourcePt.inside, call]
+    · simp [SourcePt.inside, launch]
   cases caller : f.point.callAct? with
   | none =>
     have own : f.readAct = f.act := by

@@ -385,18 +385,18 @@ private theorem member_leads {w : MemberAt} {own : ActId} {src : Control SourceP
 variable {ty : SourceTyping} {env : Env}
 
 /-- The rows an execution of an accepted source's code runs keep `Linked`. -/
-theorem linked_keeps {b : Started SiteCode}
+theorem linked_keeps {b : Started SiteCode} {last : Machine SourcePt}
     (accepts : sourceRejections b.code.base.params b.code.base.source ty = []) (formed : SitesFormed b.code)
     (texts : ReaderTexts b.code.base.params b.code.base.source)
     (once : ty.SettlesAsRows b.code.base.params b.code.base.source) :
-    Keeps (Linked b.code) b env where
+    Keeps (Linked b.code) b env last where
   same := by
     intro g g' below _ point h fn p base some_
     rw [point] at some_
     exact h fn p base some_
   entry := linked_free (memberOf_plain b.code.entry_caller)
   rows := by
-    intro m s st f callers store events ctl running fr home linked row
+    intro m s st f callers store events ctl _ running fr home linked row
     have settle := siteCode_rowsSettle (c := b) accepts formed (sitesFollow_of_formed formed) texts once
     have good : b.code.Good f.point := by
       obtain ⟨reach, _, found, _, _, _, frames⟩ := running
@@ -515,7 +515,7 @@ theorem memberFrames_reached {ty : SourceTyping} {env : Env} {m : Machine Source
     (texts : ReaderTexts b.code.base.params b.code.base.source)
     (once : ty.SettlesAsRows b.code.base.params b.code.base.source) (reach : Reaches b env (Machine.start b) m)
     (none_ : NoneTaken m) : MemberFrames b.code m := by
-  have good := goodFor (linked_keeps accepts formed texts once) reach none_
+  have good := goodFor (linked_keeps accepts formed texts once) reach (.refl _) none_
   refine ⟨good.siteFrames fun _ => linked_callers, fun st hst above g below eq fn p base some_ => ?_,
     fun st hst above g below eq fn p base some_ => ?_⟩
   all_goals

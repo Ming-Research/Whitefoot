@@ -185,7 +185,7 @@ variable {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness
   {earlier inputs : SValuation → Prop}
 
 /-- A call that returned leaves the joins as they were taken. -/
-theorem return_took (h : DescribePremises w permits src env start received) {p r : SPt}
+theorem return_took (h : StaticPremises w permits src env start received) {p r : SPt}
     {a a1 a2 b : ArrivalAt (R.setting src)} {before args after : SValuation → Prop}
     (back : SymReturn (R.symbolic src) (R.derives src) p a before a1 args a2 r b after)
     (valued : Valued R src r b after) : b.took = a.took := by
@@ -210,7 +210,7 @@ theorem return_took (h : DescribePremises w permits src env start received) {p r
 
 /-- A stretch inside a loop keeps the input each join the entering state names
 took. -/
-theorem since_took (covered : StepStaysCovered) (h : DescribePremises w permits src env start received)
+theorem since_took (covered : StepStaysCovered) (h : StaticPremises w permits src env start received)
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est)
     (since : R.Since src s act (InLoop q) q visited previous earlier ms p a inputs) :
     TookKept (est.applyAll eacts) previous a := by
@@ -236,7 +236,7 @@ theorem since_took (covered : StepStaysCovered) (h : DescribePremises w permits 
 
 /-- What holds at the last arrival of a stretch holds with the acts of a further
 iteration's edge: they leave the joins, the entry store and the constants. -/
-theorem next_keeps (covered : StepStaysCovered) (h : DescribePremises w permits src env start received)
+theorem next_keeps (covered : StepStaysCovered) (h : StaticPremises w permits src env start received)
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est)
     {acts : List (Act (R.setting src))} (next : (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q)
     {st : State (R.setting src)} (state : R.stateAt src p = some st) {a' : ArrivalAt (R.setting src)}

@@ -605,7 +605,7 @@ theorem runLaunchesTaken : RunLaunchesTaken := by
   refine described_on (Formed.accepted_wellFormed R src h.accepts h.reads h.laws) h.validity
     (viewed_nodup so.execution) ready viewed0 (viewed_arrives some_ so.execution ready changed)
     (viewed_record some_ earlier viewed0) ?_ (stays1.trans (stays.trans stays0.symm))
-    (spt1.trans (spt.trans spt0.symm)) ?_ (SiteEdges.joinOf_role h.reads role1)
+    (spt1.trans (spt.trans spt0.symm)) ?_ (SiteEdges.joinOf_marked h.reads role1)
     (constants_viewed (b := R.started src start received) some_ (newest_reached earlier) (newest_reached so.execution))
     (names accepted R w permits src env start received h free m _ so m0 before s _ rfl viewed0 run0 changed)
     ?_ (fun r s0 s1 es entry args dest next rel ran => ?_)
