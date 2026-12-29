@@ -1,7 +1,7 @@
 import Whitefoot.CallProof.Answers
 import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.CallProof.KeyAnswers
-import Whitefoot.StateProof.ComparedCalls
+import Whitefoot.StateProof.SuppliedComparison
 import Whitefoot.DescribeProof.Returns.Compared
 import Fixtures.CallReadings
 
@@ -926,6 +926,36 @@ def whole : Boundary FTy Clause :=
 def parts (x y : String) : Boundary FTy Clause :=
   bnd [refP x, refP y] [ent .writes x [.part .free], ent .writes x [.measure "len"],
     ent .writes y [.part .filled], ent .writes y [.measure "len"]]
+
+open StateProof.SuppliedComparison
+
+private def measureRead (x m : String) : FootRead := ⟨x, [.plain (.measure m)]⟩
+
+private def room (dst src : String) : Clause :=
+  ⟨[measureRead src "len", measureRead dst "cap", measureRead dst "len"]⟩
+
+/-- The formal's sum reads the final length and the two entry lengths. -/
+def joinBoundary : Boundary FTy Clause :=
+  { whole with requires := [room "to" "from"],
+    ensures := [⟨[measureRead "to" "len", measureRead "to" "len", measureRead "from" "len"]⟩] }
+
+/-- The three guarantees in the supplied declaration, in order. -/
+def appendBoundary : Boundary FTy Clause :=
+  { parts "destination" "source" with supplied := true, requires := [room "destination" "source"],
+    ensures := [⟨[measureRead "destination" "len", measureRead "destination" "len"]⟩,
+      ⟨[measureRead "destination" "len", measureRead "source" "len"]⟩, ⟨[measureRead "source" "len"]⟩] }
+
+theorem refinement : agrees appendBoundary joinBoundary through.args = true := by decide +kernel
+
+#guard !agrees appendBoundary { joinBoundary with row := [ent .writes "to" []] } through.args
+#guard !agrees appendBoundary
+  { joinBoundary with row := [ent .writes "to" [], ent .reads "from" []] } through.args
+-- Narrow the row to exactly the four writes. Only the clause can
+-- supply the missing cap read now.
+#guard agrees appendBoundary { joinBoundary with row := (parts "to" "from").row } through.args
+#guard !agrees appendBoundary (parts "to" "from") through.args
+#guard !agrees appendBoundary
+  { joinBoundary with row := (parts "to" "from").row, params := [refP "from", refP "to"] } through.args
 
 def suppliedArgs : List (String × Held) :=
   [("destination", .ref (pl "w")), ("source", .ref (pl "v")),

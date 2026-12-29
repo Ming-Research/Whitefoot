@@ -1,0 +1,102 @@
+import Whitefoot.StateProof.ComparedCalls
+
+/-!
+# Comparing a selected implementation under a formal boundary
+
+The parameters of the formal are used as one common argument vector
+for both declarations. This renames parameter roots and positions by
+ordinal using the ordinary EFF-5 substitution, including both ends of a
+range. The same check on the actual operands handles the caller's paths
+and the positions the contract keeps or widens.
+-/
+
+namespace Kernel.StateProof.SuppliedComparison
+
+open ComparedCalls
+
+variable {T K P : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+
+/-- A covering effect must belong to the same operand even when two
+operands happen to be the same place. A write must cover a write. -/
+def covers (actual formal : CallEffect) : Bool :=
+  actual.arg == formal.arg && (!actual.access.write || formal.access.write) &&
+    actual.access.path.root == formal.access.path.root &&
+    formal.access.path.steps.isPrefixOf actual.access.path.steps
+
+/-- Row reads may use a formal write. Only proof reads may also use a
+formal footprint. Captured lengths are handled by EFF-5's footprint. -/
+def coveredAt (actual formal : Boundary T K) (args : List CallArg) : Bool :=
+  let row := formal.substRow args
+  (actual.substRow args).all (fun e => row.any (covers e)) &&
+    (footprint actual args).all (fun e => (row ++ footprint formal args).any (covers e))
+
+def agrees (actual formal : Boundary T K) (args : List CallArg) : Bool :=
+  decide (actual.params.map (fun p => (p.mode, p.type)) = formal.params.map (fun p => (p.mode, p.type))) &&
+    decide (actual.results = formal.results) && coveredAt actual formal (selfArgs formal) &&
+    coveredAt actual formal args
+
+variable {actual formal : Boundary T K} {site : CallSite} {args : List CallArg}
+
+theorem covered (h : agrees actual formal args = true) :
+    (∀ e ∈ actual.substRow args, ∃ f ∈ formal.substRow args, covers e f = true) ∧
+    (∀ e ∈ footprint actual args, ∃ f ∈ formal.substRow args ++ footprint formal args, covers e f = true) := by
+  have both := Bool.and_eq_true_iff.mp (show coveredAt actual formal args = true from
+    (Bool.and_eq_true_iff.mp h).2)
+  exact ⟨fun e he => List.any_eq_true.mp (List.all_eq_true.mp both.1 e he),
+    fun e he => List.any_eq_true.mp (List.all_eq_true.mp both.2 e he)⟩
+
+/-- The evidence for one actual effect, relative to the caller's formal
+declaration. An effect of the row is never turned into a clause read. -/
+structure FromEffect (actual formal : Boundary T K) (args : List CallArg) (a : ComparedPart)
+    (e f : CallEffect) : Prop where
+  arg : actual.params.findIdx? (·.name == a.argument) = some e.arg
+  row : a.contractRead = false → e ∈ actual.substRow args ∧ f ∈ formal.substRow args ∧
+    ∃ d ss, a.declared = some d ∧ e.declared = some ss ∧ writtenAs d ss = true
+  clause : a.contractRead = true → e ∈ footprint actual args ∧ f ∈ formal.substRow args ++ footprint formal args
+  write : a.writes = true → e.access.write = true
+  cover : covers e f = true
+
+variable {a b : ComparedPart} {e f g k : CallEffect}
+
+theorem FromEffect.ordinal (h : FromEffect actual formal args a e f) :
+    actual.params.findIdx? (·.name == a.argument) = some f.arg := by
+  have eq : e.arg = f.arg := eq_of_beq (Bool.and_eq_true_iff.mp
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h.cover).1).1).1
+  rw [h.arg, eq]
+
+theorem FromEffect.in_row (h : FromEffect actual formal args a e f) (w : a.writes = true) :
+    f ∈ callAccesses formal args := by
+  cases c : a.contractRead with
+  | false => exact List.mem_append_left _ (h.row c).2.1
+  | true => exact absurd (h.write w) (by rw [footprint_reads (h.clause c).1]; simp)
+
+theorem FromEffect.member (h : FromEffect actual formal args a e f) :
+    f ∈ callAccesses formal args ∨ f ∈ footprint formal args := by
+  cases c : a.contractRead with
+  | false => exact .inl (List.mem_append_left _ (h.row c).2.1)
+  | true => exact (List.mem_append.mp (h.clause c).2).imp_left (List.mem_append_left _)
+
+def Pair (formal : Boundary T K) (site : CallSite) (f k : CallEffect) : Prop :=
+  let pairs := comparedPairs (callAccesses formal site.args) (footprint formal site.args) (keySetReads site)
+  (f, k) ∈ pairs ∨ (k, f) ∈ pairs
+
+/-- Across arguments, the caller necessarily compared the covering
+effects. The two argument names used here are both the actual's. -/
+theorem cross (ha : FromEffect actual formal site.args a e f) (hb : FromEffect actual formal site.args b g k)
+    (different : a.argument ≠ b.argument) (w : a.writes = true ∨ b.writes = true) : Pair formal site f k := by
+  have ne : f.arg ≠ k.arg := by
+    intro eq
+    obtain ⟨_, x, _⟩ := List.findIdx?_eq_some_iff_getElem.mp ha.ordinal
+    obtain ⟨_, y, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hb.ordinal
+    have x := eq_of_beq x
+    simp only [eq] at x
+    exact different (x.symm.trans (eq_of_beq y))
+  rcases w with wa | wb
+  · rcases hb.member with row | read
+    · exact own_compared (ha.in_row wa) row (.inl ne)
+    · exact .inr (feet_compared read (ha.in_row wa) ne)
+  · rcases ha.member with row | read
+    · exact own_compared row (hb.in_row wb) (.inl ne)
+    · exact .inl (feet_compared read (hb.in_row wb) ne.symm)
+
+end Kernel.StateProof.SuppliedComparison

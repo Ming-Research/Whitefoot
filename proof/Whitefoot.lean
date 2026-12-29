@@ -1580,6 +1580,7 @@ import Whitefoot.StateCallsAgree
 import Whitefoot.StateCallLengths
 import Whitefoot.ComparedCalls
 import Whitefoot.StateProof.ComparedCalls
+import Whitefoot.StateProof.SuppliedComparison
 import Whitefoot.ViewsProof.Overlap
 import Whitefoot.ViewsProof.Targets
 import Whitefoot.ViewsAgree
