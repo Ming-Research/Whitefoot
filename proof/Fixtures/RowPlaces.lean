@@ -1,7 +1,7 @@
 import Fixtures.MemberProbe
 import Fixtures.SiteViews
 import Fixtures.EntryStartTesting
-import Whitefoot.ContextParts
+import Whitefoot.RowPlaceParts
 
 /-! # Two conditions on a source under which rows name their own places
 
@@ -159,5 +159,91 @@ theorem not_local : ¬ RowsNameTheirPlaces (P := SourcePt) program {} := by
     have source := row.2.2.1.1 [param] value ((RowEvent.accesses es).drop 2) split.symm
     exact missing (o := ([], 0)) (show SelectsHandle initial.store strand frame (ReadIn [param]) ([], 0) ∧
       initial.liveRoot ([], 0) frozenValue.root = true from source).1
+
+open Kernel.RowPlaces
+
+private def resultWrite : Access :=
+  { kind := .write, place := Place.binding loan.act (binderName "y" [0]) }
+
+private def events (a : Access) : List RowEvent :=
+  [.access param none, .access a none, .access resultWrite none]
+
+/-- Check the entire row, including the write and the transfer. -/
+private def shape (a : Access) : RowResult SourcePt → Bool
+  | .ok _ [.access x none, .access y none, .access z none] (.goto _) =>
+    x == param && y == a && z == resultWrite
+  | _ => false
+
+private theorem complete {a : Access} {r : RowResult SourcePt} (h : shape a r = true) :
+    ∃ store next, r = .ok store (events a) (.goto next) := by
+  unfold shape at h
+  split at h
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rcases h with ⟨⟨rfl, rfl⟩, rfl⟩
+    exact ⟨_, _, rfl⟩
+  · cases h
+
+private theorem uses {a : Access} {check : List Access → Place → Prop}
+    (first : ∀ prior, check prior param.place) (second : ∀ prior, check prior a.place)
+    (last : ∀ prior, check prior resultWrite.place) :
+    Uses (RowEvent.accesses (events a)) [] check := by
+  refine ⟨?_, by simp⟩
+  intro prior b rest eq
+  have mem : b ∈ [param, a, resultWrite] := by
+    change b ∈ RowEvent.accesses (events a)
+    rw [eq]
+    simp
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl | rfl | rfl
+  · exact first prior
+  · exact second prior
+  · exact last prior
+
+private theorem facts {m : Machine SourcePt} {a : Access} (next : SourcePt)
+    (sel : localB [m.store] frame.act strand.reach.redirect a.place = true)
+    (valid : a.claim = false) (alive : ∀ prior, Live m prior a.place)
+    (word : ∀ prior, WordRead m strand frame prior a.place) :
+    RowFacts m strand frame {} (events a) (.goto next) := by
+  refine ⟨rfl, ?_, uses (fun _ => trivial) alive (fun _ => trivial),
+    uses (by intros _ _ h; cases h) word (by intros _ _ h; cases h), trivial, ?_, ?_, ?_⟩
+  · simp [events, RowEvent.validOrigin, param, resultWrite, valid]
+  · intro p hp
+    change p ∈ [param.place, a.place, resultWrite.place] at hp
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl | rfl
+    · exact localTo_of_localB (by rfl)
+    · exact localTo_of_localB sel
+    · exact localTo_of_localB (by rfl)
+  · simp [Control.places]
+  · simp [Control.passes]
+
+private def plain : Started SiteCode := ⟨code, ordinary, ordinary_formed.formed⟩
+private def lentRead : Access := { kind := .read, place := EntryArguments.lent "k" }
+
+theorem ordinary_row :
+    ∃ store es ctl, execRow strand.reach (Code.rowAt plain frame.point frame.act)
+      (Machine.start plain).store [] = .ok store es ctl ∧
+      RowFacts (Machine.start plain) strand frame {} es ctl ∧
+      Uses (RowEvent.accesses es) ctl.guardWords (FrozenRead (Machine.start plain) strand frame) := by
+  have h : shape lentRead (execRow strand.reach (Code.rowAt plain frame.point frame.act)
+      (Machine.start plain).store []) = true := by decide +kernel
+  obtain ⟨store, next, eq⟩ := complete h
+  refine ⟨store, events lentRead, .goto next, eq, facts next (by decide +kernel) rfl
+    (fun _ => trivial) (by intros _ _ bad; cases bad), ?_⟩
+  apply uses <;> intros _ _ bad <;> cases bad
+
+theorem loan_row :
+    initial.liveRoot ([], 0) frozenValue.root = true ∧
+    ∃ store es ctl, execRow strand.reach (Code.rowAt program frame.point frame.act)
+      initial.store [] = .ok store es ctl ∧ RowFacts initial strand frame {} es ctl ∧
+      ¬ Uses (RowEvent.accesses es) ctl.guardWords (FrozenRead initial strand frame) := by
+  have live : initial.liveRoot ([], 0) frozenValue.root = true := by decide +kernel
+  have h : shape value (execRow strand.reach (Code.rowAt program frame.point frame.act)
+      initial.store []) = true := by decide +kernel
+  obtain ⟨store, next, eq⟩ := complete h
+  refine ⟨live, store, events value, .goto next, eq, facts next (by decide +kernel) rfl
+    (fun _ => live) (by intros _ _ bad; cases bad), ?_⟩
+  intro reads
+  exact missing (reads.1 [param] value [resultWrite] rfl ([], 0) rfl)
 
 end RowPlaces.Frozen
