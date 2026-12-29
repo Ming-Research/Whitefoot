@@ -570,6 +570,8 @@ import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
 import Fixtures.MeasureJoin
 import Fixtures.ReferentVersions
+import Fixtures.InactivePayload
+import Fixtures.LoopEntryCuts
 import Fixtures.ReferentCombinations
 import Fixtures.ParameterReads
 import Fixtures.ReturnBinding
