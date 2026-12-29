@@ -1242,6 +1242,15 @@ import Whitefoot.ObligationProblem.Derives
 import Whitefoot.ObligationProblem.HeldProof
 import Whitefoot.ObligationProblem.DerivesProof
 import Whitefoot.HeaderIdentities
+import Whitefoot.HeaderPaths
+import Whitefoot.StateProof.Header.Targets
+import Whitefoot.StateProof.Header.Indices
+import Whitefoot.StateProof.Header.Walk
+import Whitefoot.StateProof.Header.Slots
+import Whitefoot.StateProof.Header.Descriptor
+import Whitefoot.StateProof.Header.Physical
+import Whitefoot.StateProof.Header.Roots
+import Whitefoot.StateProof.Header.Correspondence
 import Whitefoot.StateProof.Identities
 import Whitefoot.StateProof.HeaderAnswers
 import Whitefoot.StateProof.Measures
