@@ -37,6 +37,9 @@ def ends := ["    }", "  }"]
 #eval show IO Unit from do
   for (name, before, after, want) in [("small", [], [], "formed"), ("small", branch, [], "formed"),
       ("small", loops, ends, "formed"), ("outer", loops, ends, "formed"), ("inner", loops, ends, "formed"),
+      ("outer", loops ++ ends.take 1, ends.drop 1, "formed"),
+      ("inner", loops ++ ends.take 1, ends.drop 1, "PRF-2"),
+      ("outer", loops ++ ends, [], "PRF-2"),
       ("unknown", loops, ends, "PRF-2")] do
     let got := formation (program name before after)
     unless got == [want] do throw <| IO.userError s!"{name} after {before}: {got}, expected {want}"

@@ -129,5 +129,17 @@ def expected : List (Nat × Use × Option String) :=
 #guard (markingJudges false).cellAcc .loop ((places args).map (·.2.1)) 0 == some (.mark "k")
 #guard (markingJudges false).cellAcc .loop [.write] 0 == none
 
+-- EFF-2 and PAR-1 before the pair comparison. The same path occurs
+-- twice under one formal and once under another, after a value operand.
+private def repeated :=
+  let b := bnd [valP "x", refP "a", refP "b"] [ent .reads "a" [], ent .writes "b" []]
+  let p := loc "cell"
+  let as := [CallArg.byValue false none [] "v", .ref [p, p], .ref [p]]
+  (callFootprint b "put" as (fun i _ =>
+    some { place := "cell", cell := some 7, forwarded := true, onlyOld := i == 1 })).map
+    fun (i, a) => (i, a.use)
+
+#guard repeated == [(1, .cellRead 7 true), (1, .cellRead 7 true), (2, .callWrite 7 "put" "b")]
+
 end ActualPlaces
 #print axioms Kernel.CallPlaces.writesListed

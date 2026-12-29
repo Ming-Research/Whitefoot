@@ -6,6 +6,67 @@ import Whitefoot.SiteJudges
 
 namespace Kernel.ReadProgram.Fixtures.BoundaryWalk
 
+-- PAR-1 follows a function parameter of a nominal type even when none
+-- of its fields mentions a cell. The two signatures differ only by result.
+private def indirect := bundle
+  "struct Factory<fn make() -> result: DecisionCell pure> {
+  tag: u64;
+}
+
+struct Counter<fn make() -> result: u64 pure> {
+  tag: u64;
+}
+
+fn fresh() -> result: DecisionCell pure {
+  return fresh();
+}
+
+fn zero() -> result: u64 pure {
+  return 0_u64;
+}
+
+fn factory(f: &Factory<fn fresh>) -> result: unit pure {
+  return unit;
+}
+
+fn counter(f: &Counter<fn zero>) -> result: unit pure {
+  return unit;
+}
+
+interface Visit {
+  fn see(c: &DecisionCell) -> result: unit pure;
+}
+
+fn ignore(c: &DecisionCell) -> result: unit pure {
+  return unit;
+}
+
+binding Observer : Visit {
+  see = ignore;
+}
+
+fn observe<interface Visit>() -> result: unit pure {
+  return unit;
+}
+
+fn main() -> result: unit pure {
+  observe::<Observer>();
+  return unit;
+}
+"
+
+#eval show IO Unit from do
+  let b := builtOf given indirect
+  let o := outerOf b
+  let some g := BoundaryGraph.read b o | throw <| IO.userError "missing indirect graph"
+  let j := g.judges (judgesOfTable (rowInputs b o (selectedOf b)) b.source [])
+  for (name, want) in [("counter", false), ("factory", true), ("observe", true)] do
+    let some c := b.callables.find? (fun c => match c.inst.fn with
+      | .decl _ n => n == name
+      | _ => false) | throw <| IO.userError s!"missing indirect callable {name}"
+    let some calls := g.calls [c.name] | throw <| IO.userError s!"missing boundary {name}"
+    unless j.reachesWord calls == want do throw <| IO.userError s!"wrong indirect reach for {name}"
+
 private def program := bundle
   "struct Holder {
   cell: DecisionCell;
