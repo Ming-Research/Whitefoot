@@ -157,7 +157,7 @@ of the program's paths and of the machines passed (`CallPathsRead`,
 `runs` says that a point is one node in the views of chapters 7 and 9, which read one
 value for a symbol there (`RunsAgree`; #762 for the nodes and #2088 for the values).
 `placed` says which points the source's functions have and which the library
-definitions (`PointsPlaced`; #762, and #1872 for the definitions it links).
+definitions (`PointsPlaced`; #762, and #2301 for the definitions it links).
 
 `paths` and `summaries` say of chapter 9's view what the reading of a program
 gives (#2170, #762): place resolution takes a path step by step
@@ -175,7 +175,7 @@ It has the limit the calls have (#2018).
 The last seven are of the functions with no source body
 (`SuppliedConditions.lean`): `declarations` and `hostArguments`, that a caller's
 state and the trusted base agree on the declaration, and on the postconditions and the places written with
-the arguments passed (#2169); `tableRows` (#1872), `keeps` and `guards` (#2302), what
+the arguments passed (#2169); `tableRows` (#2303), `keeps` and `guards` (#2302), what
 a library function does beyond its declaration, and `closes` and `closeTypes`, the state a close hands back and its type (#2303).
 
 `types` and `bindings` say that chapter 7's view of the program gives its

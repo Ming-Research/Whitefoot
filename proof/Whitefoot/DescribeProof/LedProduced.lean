@@ -1,3 +1,4 @@
+import Whitefoot.StateProof.Identities
 import Whitefoot.DescribeProof.LedCounts
 
 /-!
@@ -89,6 +90,7 @@ theorem reused_producer (laws : StateLaws σ) (counts : CountsFit σ) (well : st
   | lit => exact False.elim (changed (by rw [State.perform, addValue_canon]))
   | refPart => exact False.elim (changed (by rw [State.perform, State.refPart, addValue_canon]))
   | slice => exact False.elim (changed (by simp only [State.perform, State.slice, addFact_canon, addValue_canon]))
+  | entries => exact False.elim (changed (by simp only [State.perform, State.selectEntries, addFact_canon, addValue_canon]))
   | measureAt | measureThrough | lengthOf =>
     exact .inr (measured_result laws counts well formed result next True.intro)
   | readThrough => exact .inl True.intro
@@ -107,10 +109,11 @@ theorem read_typed (result : RootTypes.atomResult act = some i) (kind : CanReuse
     exact typed
   | _ => cases kind
 
-theorem supplied_typed (laws : StateLaws σ) (counts : CountsFit σ) {done : List (Act σ)} {z : Int}
+theorem supplied_value_typed (laws : StateLaws σ) (counts : CountsFit σ) {done : List (Act σ)}
     (supplied : Supplied done i) (well : st.WellFormed = true) (formed : st.actsFormed done = true)
-    (taken : ActsTaken σ st done a b prior out) (held : out v) (covers : CoversUnder σ (st.applyAll done) b v)
-    (read : (st.applyAll done).readsVal i = true) (value : offsetAt (st.applyAll done) v i = some z) : ValueTyped (st.applyAll done) v i := by
+    (taken : ActsTaken σ st done a b prior out) (held : out v)
+    (read : (st.applyAll done).readsVal i = true) :
+    ValueTyped (st.applyAll done) v i := by
   obtain ⟨act, mem, result⟩ := supplied
   obtain ⟨pre, rest, rfl⟩ := List.append_of_mem mem
   obtain ⟨c, mid, left, right⟩ := taken_split pre taken
@@ -118,10 +121,10 @@ theorem supplied_typed (laws : StateLaws σ) (counts : CountsFit σ) {done : Lis
   | cons _ _ _ _ d _ _ _ prepare tail =>
     rw [actsFormed_append, Bool.and_eq_true, State.actsFormed, Bool.and_eq_true] at formed
     rw [State.applyAll_append, show (st.applyAll pre).applyAll (act :: rest) =
-      ((st.applyAll pre).perform act).applyAll rest from rfl] at covers read value ⊢
+      ((st.applyAll pre).perform act).applyAll rest from rfl] at read ⊢
     have wf := acts_wellFormed laws well formed.1
     obtain ⟨ext, next⟩ := (transfersExtend σ (fun _ _ => false) laws).2.1 _ _ wf formed.2.1
-    obtain ⟨w, from_, _, past⟩ := earlier laws tail next formed.2.2 held covers
+    obtain ⟨w, from_, past⟩ := Identities.acts_keep laws tail next formed.2.2 v held
     obtain ⟨_, ty, node⟩ := producer laws (wellFormed_iff.1 wf) formed.2.1 result
     let s := st.applyAll pre
     let t := s.perform act
@@ -135,7 +138,10 @@ theorem supplied_typed (laws : StateLaws σ) (counts : CountsFit σ) {done : Lis
       rw [State.readsVal, State.isVal, found]
       exact read
     intro h kind content type
-    rw [canon, ← past.value (has_of_tyOf atX)] at content
+    have along := Identities.acts_ok laws rest t next formed.2.2
+    have priorValues : Earlier t w (t.applyAll rest) v :=
+      ⟨along.1, fun n mem => (past n mem).trans (content_sub v next along.2 along.1 n mem).symm⟩
+    rw [canon, ← priorValues.value (has_of_tyOf atX)] at content
     rw [canon, kept.nodes.tyOf ty atX] at type
     cases type
     cases old : s.has x with

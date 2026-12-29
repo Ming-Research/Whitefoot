@@ -197,16 +197,17 @@ theorem for_walk (H : Known w permits src env start received m prior)
     (K : Walking (R.setting src) SourcePt f.readAct E)
     (ready : Ready m s f)
     (edge : ∀ {acts st a held}, K.Edge acts st a held → EdgeOf R src m prior s f acts st a held)
-    (valid : ∀ {row acc st a}, K.Stands row acc st a → ValidWith m s f.readAct acc st a) :
+    (valid : ∀ {row acc st a}, K.Stands row acc st a → ValidWith m s f.readAct acc st a)
+    (sets : ¬ E → ∀ {acc st a}, ¬ K.Stands (.outside "the selecting key set is malformed") acc st a) :
     OperandPremises env start received m prior s f K fn rd f.point.pos written :=
-  H.for_reading at_.found at_.listed K ready edge valid
+  H.for_reading at_.found at_.listed K ready edge valid sets
 
 /-- The premises of the operands' walk along the strand's own row. -/
 theorem operands (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written) :
     OperandPremises env start received m prior s f
       (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True) fn rd f.point.pos written :=
-  H.for_walk at_ _ ready (fun e => e) (fun stands => RowAt.valid stands)
+  H.for_walk at_ _ ready (fun e => e) (fun stands => RowAt.valid stands) (fun no => absurd trivial no)
 
 end Known
 
@@ -305,8 +306,8 @@ theorem arguments_read (H : Known w permits src env start received m prior) (rea
     ⟨[], by simpa using EntryRows.listed_transfer H.base.reads listed state⟩
   have given := H.for_reading (s := s) fn_ reading
     (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True)
-    ready (fun e => e) (fun stands => RowAt.valid stands)
-  refine arguments_done rfl given (fun n => (operands_taken H.places H.forms H.entries given n).2)
+    ready (fun e => e) (fun stands => RowAt.valid stands) (fun no => absurd trivial no)
+  refine arguments_done rfl given (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2)
     (made.parts fun _ _ _ h => h) typed (H.begin_walk state stands) edge row
     present fun b out own args done => ?_
   obtain ⟨ok, stops⟩ := rest args b.store own

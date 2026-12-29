@@ -328,6 +328,7 @@ import Fixtures.AppendOrder
 import Fixtures.AppendNested
 import Fixtures.SoloPrefixes
 import Fixtures.MemberEntry
+import Fixtures.MemberLaunch
 import Fixtures.JoinOrderParts
 import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples
@@ -416,6 +417,7 @@ import Fixtures.InvariantFormationTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.CallForms
 import Fixtures.CallFormsTesting
+import Fixtures.SuppliedInvariants
 import Fixtures.SuppliedCallConditions
 import Fixtures.SuppliedCallEnds
 import Fixtures.SuppliedCallStates
@@ -455,6 +457,10 @@ import Fixtures.RowActsInstances
 import Fixtures.EntriesBorrow
 import Fixtures.NumberChecks
 import Fixtures.ReferenceKeys
+import Fixtures.KeySelections
+import Fixtures.SelectionLoop
+import Fixtures.SelectionPlacesTesting
+import Fixtures.SelectionTaken
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances
 import Fixtures.ClauseReadTesting

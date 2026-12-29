@@ -149,6 +149,10 @@ theorem NoEnd.run {sub? : Option Subscript} {base lo hi : Held} {k : Held → Ro
     NoEnd (withRun sub? base lo hi k) :=
   noEnd_operands.run sub? base lo hi k k rest
 
+theorem NoEnd.keyBytes {ps : List Place} {k : Prelude.MapKey → Row P} (rest : ∀ key, NoEnd (k key)) :
+    NoEnd (Row.readKeyBytes ps k) :=
+  noEnd_operands.keyBytes ps k k rest
+
 /-- The rows go on from no place whose last step is a name they have no field
 for. -/
 theorem last_stops {s : Tree} {o n : Tok} (two : s.kids = [.leaf o, .leaf n]) (none_ : prm.step src s = none) :
@@ -191,6 +195,7 @@ theorem last_stops {s : Tree} {o n : Tok} (two : s.kids = [.leaf o, .leaf n]) (n
             | exact element _ _ _ last'
             | exact range _ _ _ _ (by rename_i same _; rw [← same]; exact last')
             | exact element _ _ _ (by rename_i same _; rw [← same]; exact last')
+            | (refine NoEnd.keyBytes ?_; intro)
             | (refine RowFinishes.read _ _ ?_; intro)
             | (refine RowFinishes.of_withAtom ?_; intro)
             | split
@@ -378,9 +383,9 @@ def takingWalk (h : RunsAt w permits src env start received m)
     cases seen with
     | read _ rest =>
       rcases (rowWalking h tries ready found plain writes True).read at_ with
-        stop | ⟨evs, x, y, there, walk, alike, next, left, valid⟩
+        stop | ⟨evs, x, y, there, exists_, walk, alike, next, left, valid⟩
       · exact .inl stop
-      · exact .inr ⟨evs, x, y, there, walk, alike, ⟨next.valid, .inr ⟨_, rest y, next⟩⟩, left, valid⟩
+      · exact .inr ⟨evs, x, y, there, exists_, walk, alike, ⟨next.valid, .inr ⟨_, rest y, next⟩⟩, left, valid⟩
     | taken _ real =>
       obtain ⟨u, path, _, same⟩ := at_.stands
       obtain rfl := same trivial
@@ -391,7 +396,10 @@ def takingWalk (h : RunsAt w permits src env start received m)
         rw [List.mem_singleton] at mem
         subst mem
         rfl
-      refine .inr ⟨_, x, x, there, read_where_takes step there, .refl x,
+      have exists_ := take_defined step
+      unfold Access.defined at exists_
+      refine .inr ⟨_, x, x, there, (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp exists_).1).1,
+        read_where_takes step there, .refl x,
         ⟨(validWith_reads reads).mpr at_.valid, .inl rfl⟩, fun st1 roots => validOn_reads reads row.valid roots rfl,
         fun root below where_ _ place => ?_⟩
       have where_ : p.redirectBy strand.reach.redirect = _ := where_

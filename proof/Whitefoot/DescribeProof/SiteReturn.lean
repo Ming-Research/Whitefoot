@@ -23,7 +23,7 @@ open FrameStep Lineage StrandOrigins EndOf StepWalk ReadyArrivalsProof SitePlace
 variable {c : SiteCode} {env : Env} {a n : Machine SourcePt} {s : StrandId}
 
 /-- A return of no result to a frame below ends the activation. -/
-private theorem ret_next {accs : List Access} {eff e : List Effect} {m : Machine SourcePt} {st : Strand SourcePt}
+theorem ret_next {accs : List Access} {eff e : List Effect} {m : Machine SourcePt} {st : Strand SourcePt}
     {g f : Frame SourcePt} {rest : List (Frame SourcePt)}
     (h : applyControl env m st g (f :: rest) (.ret []) accs eff = .next n e) :
     n = ((m.emit st.id (activationEnd m g.act)).dropActivation g.act).setStrand { st with frames := f :: rest } := by

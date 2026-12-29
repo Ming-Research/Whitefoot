@@ -514,7 +514,7 @@ theorem target_selected (bases : State σ) (w : SValuation) (memo : List (String
 theorem described (A : Arrived E I h nexts a0 a v0 v w) (hr : (r, ls) ∈ h.summaries) {ver : String}
     (hv : I.rootVer r = some ver) : I.placesKnown ver = true ∧ I.readsTarget ver = true ∧
       ∀ t ∈ I.targetsOf I.nodes.length ver, ∃ l ∈ ls, l.describes t = true ∧
-        (!l.cover || !t.entriesLength || (I.projectionOf t.root).isNone) = true := by
+        (!l.cover || !t.entriesLength || (I.projectionOf t.root).isNone || !t.path.isEmpty) = true := by
   have D := List.all_eq_true.1 A.describes (r, ls) hr
   dsimp only at D
   rw [hv] at D
@@ -839,13 +839,13 @@ theorem live_agrees (A : Arrived E I h nexts a0 a v0 v w) (led : HeaderLed σ E 
       · exact tnum.trans (by simp [HeaderLoc.entriesLength, cover])
       · exact (tnum.trans (beq_iff_eq.1 (Bool.and_eq_true_iff.1 exact_).1)).trans num
     have marked : t0.entriesLength = true → (t.entriesLength = true ∧ t0.capture ≠ .plain ∧ p2 = []) ∨
-        (t.entriesLength = false ∧ E.projectionOf l.root = none) := by
+        (t.entriesLength = false ∧ (E.projectionOf l.root = none ∨ t0.path ≠ [])) := by
       intro num
       rcases cases_ with cover | exact_
       · refine Or.inr ⟨tnum.trans (by simp [HeaderLoc.entriesLength, cover]), ?_⟩
-        have none_ : I.projectionOf t0.root = none := by simpa [cover, num] using apart
+        have apart : I.projectionOf t0.root = none ∨ t0.path ≠ [] := by simpa [cover, num] using apart
         rw [← projI, root]
-        exact none_
+        exact apart
       obtain ⟨marker, precise⟩ := Bool.and_eq_true_iff.1 exact_
       simp [num] at precise
       refine Or.inl ⟨(tnum.trans (beq_iff_eq.1 marker)).trans num, precise.1, ?_⟩
@@ -898,10 +898,10 @@ theorem find_one {α : Type} {p : α → Bool} {l : List α} {t : α} (h : l.fil
 /-- At each arrival at a header the summaries describe what each summarized
 root holds: the reference itself, and of a live one the one target that leads
 to where it refers. -/
-theorem summaryInputs_of {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)} {a0 a : ArrivalAt σ}
+theorem summaryHolds_atArrival {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)} {a0 a : ArrivalAt σ}
     {v0 v w : SValuation} (A : Arrived E I h nexts a0 a v0 v w) (K : InputSelects I a v)
-    (led : HeaderLed σ E I h v a) (named : HeaderPlaced σ E I h v a) : SummaryInputs σ E I h v a := by
-  refine ⟨h.indexValues I v, ?_⟩
+    (led : HeaderLed σ E I h v a) (named : HeaderPlaced σ E I h v a) :
+    SummaryHolds σ E h (h.atArrival E I a v (h.indexValues I v)) a := by
   rw [← A.values]
   unfold SummaryHolds summaryAgreement
   refine List.all_eq_true.2 fun x hx => ?_
@@ -1003,6 +1003,11 @@ theorem summaryInputs_of {E I : State σ} {h : HeaderInfo} {nexts : List (State 
     split
     · next uncounted => exact absurd (counted.symm.trans (Bool.not_eq_true' _ |>.mp uncounted)) (by decide)
     · rfl
+
+theorem summaryInputs_of {E I : State σ} {h : HeaderInfo} {nexts : List (State σ)} {a0 a : ArrivalAt σ}
+    {v0 v w : SValuation} (A : Arrived E I h nexts a0 a v0 v w) (K : InputSelects I a v)
+    (led : HeaderLed σ E I h v a) (named : HeaderPlaced σ E I h v a) : SummaryInputs σ E I h v a := by
+  exact ⟨h.indexValues I v, summaryHolds_atArrival A K led named⟩
 
 end HeaderArrived
 end StateProof
