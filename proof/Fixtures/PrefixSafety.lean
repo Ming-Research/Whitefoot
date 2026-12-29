@@ -1,5 +1,6 @@
 import Fixtures.TrustedStarts
 import Whitefoot.CallProof.Progress
+import Whitefoot.SafetyProof.RaceInputs
 import Whitefoot.SafetyProof.LaunchOrder
 import Whitefoot.SafetyProof.Composition
 import Whitefoot.ConcurrencyProof.SourceStops
@@ -30,6 +31,21 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {env : Env}
   safetyOfPrefixes history
 
 open PrefixInduction
+
+-- Neither the count at the destination nor its outgoing launch is
+-- needed to assemble the nine inputs of the race step.
+example {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
+    {J : Judges Q} {r : LaunchReading SourcePt Q T} {u m : Machine SourcePt} {src : StepSource}
+    (choice : PermittedLaunches c env J r.views (Machine.start c))
+    (formed : SitesFormed c.code) (views : ViewsHaveTheirMembers c.code J r.views)
+    (names : ReaderNames c.code.base.params c.code.base.source) (plain : c.start.CallerPlain)
+    (reach : Reaches c env (Machine.start c) u) (edge : stepAt c env u src = some m)
+    (past : Before c env (Prior c env J r) m)
+    (cells : CellsStandIn c env r.views (launchDenotes r) m)
+    (waits : WaitsInViewIn c J (viewsAt c r.views m) env m)
+    (rows : RowsStayLocalIn c env m) :
+    JointInduction.RaceInputs c env J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m :=
+  raceInputsAtEdge choice formed views names plain reach edge past cells waits rows
 
 -- The destination supplies locality, cells, waits and counts. Its own
 -- launch judgments are unavailable until after this step. Keep the
