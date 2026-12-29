@@ -54,11 +54,13 @@ namespace SuppliedInvariants.Close
 
 open Kernel RelProbe StateProbe
 
+private def optional (t : T) : Bool := t == T.insn
+
 def model : StateSetting :=
   { stSetting with
-    variants := fun t => if t == T.insn then some ["Some", "None"] else tVariants t
-    payloadField := fun t v f =>
-      if t == T.insn && v == "Some" && f == "value" then some (0, T.pair) else tPayloadField t v f
+    variants := fun (t : T) => if optional t then some ["Some", "None"] else tVariants t
+    payloadField := fun (t : T) v f =>
+      if optional t && v == "Some" && f == "value" then some (0, T.pair) else tPayloadField t v f
     carriedClause := fun _ =>
       ("w", .range (overI [] [.cmp .le (.field (n "p") "lo") (.field (n "w") "lo")])) }
 
@@ -81,6 +83,11 @@ def selected (b : Bool) : Bool :=
 def holds (b : Bool) : Bool :=
   clauses.all fun e => decideStated model.toRelSetting (frame b) (e.atResult "r").1
 
+-- The same payload type with its ordinary invariant needs only its binder.
+def scoped : StateSetting := { model with carriedClause := tCarried }
+
+#guard (carriedUnformed scoped T.pair).isEmpty
+#guard !(carriedUnformed model T.pair).isEmpty
 #guard closeInfo.clausesFormed && clauses.length == 1
 #guard selected false && selected true
 #guard holds false && !holds true
