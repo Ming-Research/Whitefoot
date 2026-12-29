@@ -549,3 +549,85 @@ theorem rangeSupport :
   rcases hl with rfl | rfl <;> rfl
 
 end RowPlaces.Frozen
+
+namespace RowPlaces.Frozen.Review
+open Kernel Kernel.FrozenBorrow OwnFixture.EntryStartTesting
+
+def statePlace : Place := ⟨.state innerId, []⟩
+def keyLink : Link := ⟨.binding ([], 0) "keys", innerId⟩
+def stateLink : Link := ⟨statePlace, zero⟩
+def begin : Event := ⟨[], .atomicBegin innerId, [], false⟩
+def finish (s : StrandId) : Event := ⟨s, .atomicEnd innerId, [], false⟩
+def eraseKey : Event := event {kind := .consume, place := keyLink.place}
+def keyed : Held := .ref frozenValue [inside]
+
+def sample (holder : Link) (v : Held) (e : Event) : Context Nat :=
+  ⟨{ store := { acts := loan.acts, roots := [(holder.place.root, .owned (.handle zero)),
+        (param.place.root, v), (frozenValue.root, .owned (OwnFixture.u 5)),
+        (inside.root, .owned (OwnFixture.u 7))] }
+     objects := [(zero, {kind := .frozen, handles := 1})]
+     trace := #[begin, ⟨[], .refBind param.place.root [frozenValue] v.support, [], false⟩, e] },
+    {id := [], frames := [probeFrame]}, probeFrame,
+    .read param.place fun h => match h with
+    | .ref p _ => .read p fun _ => .finish (.goto 1)
+    | _ => .outside "expected a reference"⟩
+
+def sampleLoan (l : Link) (v : Held) : Loan :=
+  ⟨[l], frozenValue, v, { roots := [(l.place.root, .owned (.handle zero)),
+    (keyLink.place.root, .owned (.handle innerId))] }, 1⟩
+
+def trial (c : Context Nat) (b : Loan) : Evaluation :=
+  ⟨{ useValue with store := c.machine.store },
+    .borrowed { reference with store := c.machine.store, result := b.value } b 1⟩
+
+def keys := sample (callerLink "k") keyed eraseKey
+def ended (s : StrandId) := sample stateLink lent.value (finish s)
+
+theorem lostSupport : Checked keys (trial keys (sampleLoan (callerLink "k") keyed)) zero := by
+  refine ⟨⟨⟨_, .step .entry (.read (a := param) (v := keyed) rfl rfl rfl)⟩, rfl, rfl, rfl⟩,
+    .borrowed ⟨⟨_, .entry⟩, rfl, rfl, rfl⟩ ⟨[], rfl⟩
+      ⟨.first _ (.inl ⟨_, _, rfl⟩), ?_, .inl List.mem_cons_self, rfl⟩ ?_ ?_
+      ⟨by decide +kernel, ?_, ?_⟩ ?_ rfl⟩
+  · intro l hl; obtain rfl := List.mem_singleton.mp hl; rfl
+  · exact ⟨⟨"r", rfl⟩, rfl, ⟨[frozenValue], rfl, by decide +kernel⟩, by decide +kernel,
+      by decide +kernel, by decide +kernel⟩
+  · intro l hl; obtain rfl := List.mem_singleton.mp hl; rfl
+  · intro l hl; obtain rfl := List.mem_singleton.mp hl; exact List.all_eq_true.mp (by decide +kernel)
+  · intro l hl; obtain rfl := List.mem_singleton.mp hl; rfl
+  · intro l hl ob get
+    obtain rfl := List.mem_singleton.mp hl
+    change some ({kind := .frozen, handles := 1} : Obj) = some ob at get
+    cases get
+    rfl
+
+theorem lostState : Checked (ended []) (trial (ended []) (sampleLoan stateLink lent.value)) zero := by
+  refine ⟨⟨⟨_, .step .entry (.read (a := param) (v := lent.value) rfl rfl rfl)⟩, rfl, rfl, rfl⟩,
+    .borrowed ⟨⟨_, .entry⟩, rfl, rfl, rfl⟩ ⟨[], rfl⟩
+      ⟨.first _ (.inr ⟨_, rfl⟩), ?_, .inl List.mem_cons_self, rfl⟩ ?_ ?_
+      ⟨by decide +kernel, ?_, ?_⟩ ?_ rfl⟩
+  · intro l hl; obtain rfl := List.mem_singleton.mp hl; rfl
+  · exact ⟨⟨"r", rfl⟩, rfl, ⟨[frozenValue], rfl, by decide +kernel⟩, by decide +kernel,
+      by decide +kernel, by decide +kernel⟩
+  · intro l hl; obtain rfl := List.mem_singleton.mp hl; rfl
+  · intro l hl; obtain rfl := List.mem_singleton.mp hl; exact List.all_eq_true.mp (by decide +kernel)
+  · intro l hl; obtain rfl := List.mem_singleton.mp hl; rfl
+  · intro l hl ob get
+    obtain rfl := List.mem_singleton.mp hl
+    change some ({kind := .frozen, handles := 1} : Obj) = some ob at get
+    cases get
+    rfl
+
+def sharedContext : Context Nat :=
+  { probe with machine := { probe.machine with objects := [(zero, {kind := .shared, handles := 1})] } }
+
+def repeated : Control Nat := .atomicBegin zero { beside := [zero] } 1
+
+theorem reusedRead : repeated.handleSelected sharedContext.machine
+    (Controls sharedContext [.access g none] directOps) := by
+  intro i hi
+  change i ∈ [zero] at hi
+  obtain rfl := List.mem_singleton.mp hi
+  exact ⟨⟨⟨gr, none⟩, rfl, ⟨readG.occurs, ⟨[], rfl⟩, rfl, rfl⟩,
+    localTo_of_localB (by decide +kernel), .inl ⟨loan.act, "g", rfl⟩⟩, rfl⟩
+
+end RowPlaces.Frozen.Review
