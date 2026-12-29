@@ -14,15 +14,12 @@ abbrev StatementFlows (prm : RowParams) (src : Source) (f : SourceFn) (tail : Pr
   Flows src tail (Next prm src f)
     (stmtRow (fun q _ => q) prm src info {fn := f.name, pos := pos, phase := ph} act f pi)
 
-theorem choose_ends {s : Tree} {k : Nat} {established : List String}
-    (arrival : Arrivals prm src f target) (kind : prodAt f.body pos ≠ some "return_stmt") :
+theorem choose_ends {s : Tree} {k : Nat} {established : List String} {q : Arrival}
+    (arrival : Arrivals prm src f target) (kind : prodAt f.body pos ≠ some "return_stmt")
+    (found : testTarget info f pos ph established s k (testEdge f.body pos s target k) = some q) :
     Flows src tail (Next prm src f)
-      (match testTarget info f pos ph established s k (testEdge f.body pos s target k) with
-       | some q => .finish (.goto { fn := f.name, pos := q.1.1, phase := q.1.2 })
-       | none => .outside whyNormalExit) := by
-  split
-  · next q found => exact .finish _ ⟨rfl, rfl, arrival.test.choose kind q found⟩
-  · exact .outside _ (by decide +kernel)
+      (.finish (.goto { fn := f.name, pos := q.1.1, phase := q.1.2 })) :=
+  .finish _ ⟨rfl, rfl, arrival.test.choose kind q found⟩
 
 macro "branchRows " formed:ident " with " expr:ident " at " arrival:ident " under " other:ident : tactic =>
   `(tactic| (refine flow_if (edge_ends (Arrivals.test $arrival)) ?_
@@ -30,11 +27,11 @@ macro "branchRows " formed:ident " with " expr:ident " at " arrival:ident " unde
              all_goals repeat' first
                | commonPhase $arrival
                | evaluateOne $formed using $expr
-               | with_reducible exact choose_ends $arrival $other
+               | (rename_i found; exact choose_ends $arrival $other found)
                | with_reducible refine writes_ends ?_
                | (with_reducible refine Path.ends ?_ ?_
                   · exact Expression.through $expr (by assumption)
-                  · intro)
+                  intro)
                | (with_reducible refine .outside _ ?_; exact select_other (by assumption))
                | dsimp only
                | split))
@@ -65,7 +62,7 @@ theorem counted_ends (kind : pi.stmt.prod = "for_stmt")
   splitStatement
   all_goals repeat' first
     | commonPhase arrival
-    | with_reducible exact choose_ends arrival other
+    | (rename_i found; exact choose_ends arrival other found)
     | (with_reducible refine Operand.ends lower ?_; intro)
     | (with_reducible refine Operand.ends upper ?_; intro)
     | dsimp only
