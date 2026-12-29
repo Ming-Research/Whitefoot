@@ -936,7 +936,7 @@ theorem laws : StateLaws secondCaseStateSetting where
   projection_row_slots := fun _ _ _ _ _ _ _ _ => rfl
   projection_slots := secondCase_projection_slots
   referent_no_value := referent_no_value
-  referent_single := referent_single
+  entries_no_field := fun _ _ _ _ => rfl
   int_no_referent := fun _ _ => rfl
   int_no_element := fun _ _ => rfl
   int_no_field := fun _ _ _ => rfl

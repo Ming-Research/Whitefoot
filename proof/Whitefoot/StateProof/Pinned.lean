@@ -244,15 +244,21 @@ theorem Alike.target (s : Store) (t : RefTarget) (x : Held) (ty : σ.Ty) :
   unfold targetAt
   rw [h.same, h.place]
 
-theorem Alike.resolves {s : Store} {ref : String} (from_ : TemporaryResolves σ st v s ref) :
-    TemporaryResolves σ st w s ref := by
+theorem Alike.resolves {a : ArrivalAt σ} {ref : String} (from_ : TemporaryResolves σ st v a ref) :
+    TemporaryResolves σ st w a ref := by
   intro none_ x t ty content type referent
-  obtain ⟨⟨r, one, at_⟩, kept⟩ := from_ none_ x t ty (by rw [h.same]; exact content) type referent
+  obtain ⟨r, one, at_, kept, led⟩ := from_ none_ x t ty (by rw [h.same]; exact content) type referent
   rw [h.selected, h.same] at one
   rw [h.target] at at_
-  refine ⟨⟨r, one, at_⟩, fun r' one' => kept r' ?_⟩
-  rw [h.selected, h.same]
-  exact one'
+  refine ⟨r, one, at_, kept, ?_⟩
+  unfold rootSpots at led
+  simp only [h.selected, h.same] at led
+  exact led
+
+theorem Alike.counted {path : SPath} (from_ : PathCounted σ st v path) : PathCounted σ st w path := by
+  unfold PathCounted at from_ ⊢
+  rw [← h.same]
+  exact from_
 
 end Reads
 
@@ -278,13 +284,13 @@ theorem Alike.taken {st : State σ} {v w : SValuation} {act : Act σ} {a b : Arr
   cases act with
   | constant | formRange | slice => exact absurd reads Bool.false_ne_true
   | write root place wk ver =>
-    obtain ⟨p, c, valid, at_, gives, put, same, attributed, apart, typed, after, leads⟩ := taken
+    obtain ⟨p, c, valid, at_, gives, put, same, attributed, apart, typed, after, leads, leaves⟩ := taken
     exact ⟨p, c, valid, (h.placeUnder _ _).symm.trans at_, h.same ▸ gives, put, same, attributed, apart, typed, after,
-      (h.leads _ _ _).symm.trans leads⟩
+      (h.leads _ _ _).symm.trans leads, leaves⟩
   | through ref place wk ver =>
-    obtain ⟨t, p, c, mem, sel, one, valid, at_, gives, put, same, attributed, apart, typed, after, resolves⟩ := taken
+    obtain ⟨t, p, c, mem, sel, one, valid, at_, gives, put, same, attributed, apart, typed, after, resolves, leaves⟩ := taken
     refine ⟨t, p, c, mem, ?_, ?_, (h.reference _ _).symm.trans valid, (h.throughPlace _ _ _ _).symm.trans at_,
-      h.same ▸ gives, put, same, attributed, apart, typed, after, h.resolves resolves⟩
+      h.same ▸ gives, put, same, attributed, apart, typed, after, h.resolves resolves, leaves⟩
     · rw [← h.selected, ← h.same]
       exact sel
     · rw [← h.selected, ← h.same]
@@ -346,7 +352,7 @@ theorem Alike.taken {st : State σ} {v w : SValuation} {act : Act σ} {a b : Arr
       | none => simp only [Option.isNone_none, Bool.true_or]
       | some e => rw [known name root path (.inr ⟨ty, e, rfl⟩), Bool.or_true, Bool.true_or]
     · rw [← next.same]
-      exact keys
+      exact ⟨keys.1, h.counted keys.2⟩
   | refPart name ref path ty =>
     obtain ⟨same, nodes, valid, t, p, one, at_, keys⟩ := taken
     refine ⟨same, fresh nodes, (h.reference _ _).symm.trans valid, t, p, ?_, (h.throughReadPlace _ _ _
@@ -354,7 +360,7 @@ theorem Alike.taken {st : State σ} {v w : SValuation} {act : Act σ} {a b : Arr
     · rw [← h.selected, ← h.same]
       exact one
     · rw [← next.same, ← h.same]
-      exact keys
+      exact ⟨keys.1, h.counted keys.2⟩
   | atomic root ver ty site =>
     simp only [ActTaken, NewNodesTaken] at taken ⊢
     rw [← next.same]
@@ -549,7 +555,7 @@ theorem made_of {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {u w : SValu
           ((x.own n.name).map Held.selectors).getD [] = rootKeys st a root := by
         intro x taken
         obtain ⟨_, _, _, _, _, keys⟩ := taken
-        obtain ⟨h, content, selectors⟩ := Option.map_eq_some_iff.1 keys
+        obtain ⟨h, content, selectors⟩ := Option.map_eq_some_iff.1 keys.1
         have at_ := (fold_content x (st.perform (.form n.name root path ty extent)).tyOf _ once older n mem).symm.trans
           content
         exact (placed_selectors placed at_).symm.trans selectors
