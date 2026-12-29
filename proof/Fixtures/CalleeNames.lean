@@ -1,5 +1,6 @@
 import Fixtures.SuppliedCallStates
 import Whitefoot.DescribeProof.CalleeNames
+import Whitefoot.DescribeProof.Executed
 import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.WaitingKept
 import Whitefoot.ViewsProof.Arguments
@@ -259,8 +260,14 @@ theorem described_excludes_running_supplied {R : Reader} {w : Witness R} {permit
     (running : RunningFrame (R.started src start received) env m s st f) {fn : String}
     (marked : (R.layout src).supplied f.point = some fn) : False := by
   obtain ⟨_, _, _, _, steps, _⟩ := h.ownership.realizes free
-  obtain ⟨_, _, node, _⟩ := steps m s st f running
-  cases (described_supplied_has_no_node h marked).symm.trans node
+  obtain ⟨rest, frames⟩ := running.2.2.2.2.2
+  have untaken : NoneTaken m := h.memberFree.noneTaken running.1
+  rcases (steps m untaken s st f rest running frames).2 with ⟨_, _, node, _⟩ | ⟨_, _, _, ends⟩
+  · cases (described_supplied_has_no_node h marked).symm.trans node
+  · have own : f.readAct = f.act := h.memberFree.stack running.1 running.2.2.1 f (by
+      rw [frames]
+      exact List.mem_cons_self)
+    exact Realized.MemberFree.ends_apart ends own.symm
 
 -- Check the mark on a frame the run reaches, independently of the call target.
 #guard (placing 1).linked.any fun l =>
