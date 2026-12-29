@@ -85,7 +85,7 @@ row cannot occur in a Followed prefix. -/
 theorem Followed.runningAt {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
     {src : StepSource} {f : Frame SourcePt} (frame : rowFrame? m src = some f)
     (step : stepAt c env m src = some n) :
-    ∃ (t : Strand SourcePt) fs store evs ctl, src = .strand t.id ∧
+    ∃ t : Strand SourcePt, ∃ fs store evs ctl, src = .strand t.id ∧
       Launch.Running c env m t f fs store evs ctl ∧ stepBy c env m t.id = some n := by
   cases src with
   | host | terminate => cases frame
