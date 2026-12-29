@@ -1,5 +1,6 @@
 import Whitefoot.SafetyProof.MemberJudgments
 import Whitefoot.SafetyProof.MemberIntervals
+import Whitefoot.SiteJudges
 
 /-! # Clients of the local judgments for one overlapped member -/
 
@@ -106,7 +107,7 @@ theorem selectedProduct {r : String} {args : List String} {raw : Occurrence}
       change (int2? [t.val x, t.val y]).map (fun d => d.1.mem (d.2.1 * d.2.2)) = some false
       rw [int2?_val hx hy, Option.map_some]
       exact congrArg some h
-  exact apply_mul _ hx hy prod
+  exact FactsExact.apply_mul _ hx hy prod
 
 theorem runIndex {a : ArrivalAt (siteStateSetting src)} {v : SValuation} {base : PathBase}
     {es : List Place} {i : String} {z : Int} {r : State (siteStateSetting src) × Term}
@@ -121,5 +122,44 @@ theorem runIndex {a : ArrivalAt (siteStateSetting src)} {v : SValuation} {base :
       (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" i).2 r.2) = []) :
     z < es.length :=
   SoloMember.runBound laws lengths wf cover fold starts elements offset len ask
+
+/-- Membership at the chosen index ties the verdict to this source context. -/
+theorem selectedMember {ctx : MemberCtx} {table : List (Member SitePlace × Bool)}
+    {loops : List CertifiedAt} {i : Nat}
+    (atIndex : table[i]? = some (ctx.view, ctx.proved))
+    (proved : (judgesOf ctx.prm ctx.src table loops).obligations ctx.view = .proved) :
+    (SiteTypes.read ctx.src).ready ctx.f.name = true ∧
+      ((SiteTypes.read ctx.src).signatures.isEmpty = true ∧ ctx.owesNothing = true ∨
+       ctx.member.owesNothing ctx.prm ctx.src ctx.f
+         (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) = true) :=
+  MemberCtx.branches atIndex proved
+
+/-- The phase and the action are both part of the transfer premise. -/
+theorem wrongPhase {a : Act (siteStateSetting src)}
+    (only : c.transfers (siteDerivationFor src c) = [(p, some st, [a])]) :
+    ({ p with phase := p.phase + 1 }, some st, [a]) ∉ c.transfers (siteDerivationFor src c) := by
+  rw [only]
+  intro h
+  have e := congrArg (fun x => x.1.phase) (List.mem_singleton.mp h)
+  exact Nat.succ_ne_self _ e
+
+theorem missingAct {a : Act (siteStateSetting src)}
+    (only : c.transfers (siteDerivationFor src c) = [(p, some st, [])]) :
+    (p, some st, before ++ a :: after) ∉ c.transfers (siteDerivationFor src c) := by
+  rw [only]
+  intro h
+  have e := congrArg (fun x => x.2.2) (List.mem_singleton.mp h)
+  simp at e
+
+theorem wrongNode {ctx : MemberCtx} {pos : SPos} {n : Tree} (ok : ctx.owesNothing = true)
+    (suffix : n.prod = "psuffix") : (pos, n) ∉ ctx.nodes :=
+  fun node => totalNode ok node suffix
+
+theorem extentMismatch {v : SValuation} {base : PathBase}
+    {es other : List Place} (different : es.length ≠ other.length)
+    (actual : runElements st (evalAll _ v st) base = some es) :
+    runElements st (evalAll _ v st) base ≠ some other := by
+  intro h
+  exact different (congrArg List.length (Option.some.inj (actual.symm.trans h)))
 
 end Probe.MemberJudgments
