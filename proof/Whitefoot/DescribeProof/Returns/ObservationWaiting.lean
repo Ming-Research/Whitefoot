@@ -49,7 +49,7 @@ private theorem until_next_row (lands : LandsAt w permits src env start received
     have run := execution_suffix _ n _ ex (sub.trans (List.suffix_cons _ _))
     obtain ⟨⟨source, step⟩, _⟩ := execution_tail run
     have atM := (during.steps (lands.earlier ex row.before).reaches path prev.source
-      (fun _ => Settled.live_of_step step)).1
+      (fun _ => Kernel.live_of_step step)).1
     have straight := direct _ _ priorM
     have edge := next.source.edge prev.reaches step
     rcases call_goes prev.source atM edge step straight with deep |
@@ -73,7 +73,7 @@ private theorem until_next_row (lands : LandsAt w permits src env start received
     subst k
     have ready := ClauseReads.ready_of_running (c := R.started src start received) (env := env)
       (m := m) (st := st) (s := W.call.strand) (f := g)
-      ⟨prev.reaches, Settled.live_of_step step, found, pending, mode, _, stack⟩
+      ⟨prev.reaches, Kernel.live_of_step step, found, pending, mode, _, stack⟩
     exact (row.last m before priorM between.length_le g
       ((Others.read_ready prev.toLandsAt ready).trans act) ready).elim
 
@@ -105,7 +105,7 @@ theorem support_waiting {base c : Place} {j : Nat} {b : R.BodyTy} {first atEnd :
     simp only [List.length_cons] at this ⊢
     omega
   obtain ⟨_, _, _, step⟩ := next_machine _ atEnd _ ex (sub.trans (List.suffix_cons _ _)) longer
-  have live := Settled.live_of_step step
+  have live := Kernel.live_of_step step
   obtain ⟨_, _, initial, here⟩ := origin.running
   have during := (origin.during.steps initial.1 origin.path atCall.source (fun _ => row.ready.1)).1
   have segment := until_next_row lands ex direct during row (fun _ eq => by cases eq) _ _ sub within
@@ -113,5 +113,76 @@ theorem support_waiting {base c : Place} {j : Nat} {b : R.BodyTy} {first atEnd :
   have a := h.from_entry origin.during initial here origin.chosen fixed origin.path atCall.source (fun _ => row.ready.1) addr
   have z := h.from_entry origin.during initial here origin.chosen fixed total last.source (fun _ => live) addr
   exact z.2.trans a.2.symm
+
+private theorem now_pairs {s : StrandId} {seen atEnd : Machine SourcePt}
+    {fn : HostFn} {args : List Owned} {v : Held} {pairs : List (Place × Held)}
+    (ended : hostNowEnd? (made.afterRow s store events) seen s f.origin strand events fn args v pairs = some atEnd) :
+    ∃ m : Machine SourcePt, m.store = store ∧ writePairs m s strand.writes pairs = .ok atEnd := by
+  have ok : ∀ r : Except String (Machine SourcePt), r.toOption = some atEnd → r = .ok atEnd := by
+    rintro (err | m) eq
+    · cases eq
+    · cases eq
+      rfl
+  simp only [hostNowEnd?] at ended
+  split at ended
+  · refine ⟨_, ?_, ok _ ended⟩
+    rw [Machine.emit_store, ControlSame.setCounts_store, Machine.afterRow_store]
+  · cases ended
+
+/-- An immediate call performs the row and the host argument writes.
+The outcome destination has not been written at this endpoint. -/
+theorem support_immediate {base c : Place} {j : Nat} {b : R.BodyTy} {first atEnd : Machine SourcePt}
+    (lands : LandsAt w permits src env start received now)
+    (ex : Execution (R.started src start received) env (now :: prior))
+    (origin : ObservationOrigin W first made base) (h : SupportWindow W c j b)
+    (fixed : ∀ x, c.root ≠ .constant x)
+    (addr : RowEdit.addressTy (R.cells src) first.store
+      ((w.realized src env start received).rootTy W.below first.store) c = some b)
+    {fn : HostFn} {args : List Owned} {dest : Place} {writes : List Place} {next : SourcePt}
+    {v : Held} {values : List Held}
+    (row : CallRow R src prior W.call.strand W.call.act made earlier f strand store events
+      (.host fn args false dest writes next))
+    (wrote : HostWrote (now :: prior) W.call.strand made earlier f strand store events
+      fn args false dest writes next v values atEnd) :
+    ownedAt atEnd.store (c.below [j]) = ownedAt made.store (c.below [j]) := by
+  have atCall := lands.earlier ex row.before
+  have ours := (Others.read_ready atCall.toLandsAt row.ready).symm.trans row.own
+  obtain ⟨during, point, st, found, stack⟩ := origin.ready atCall.source row.ready ours
+  have stEq := Option.some.inj (found.symm.trans row.running)
+  subst st
+  obtain ⟨live, y, lookup, active, pending, mode, _⟩ := row.ready
+  have yEq := Option.some.inj (lookup.symm.trans row.running)
+  subst y
+  have run : RunningFrame (R.started src start received) env made W.call.strand strand f :=
+    ⟨atCall.reaches, live, row.running, pending, mode, _, stack⟩
+  have res : (w.realized src env start received).result made strand f =
+      .ok store events (.host fn args false dest writes next) := row.row
+  obtain ⟨_, _, _, _, _, _, here⟩ := SharesKept.at_of atCall.source run res
+  let d := SharesKept.contextOf atCall.source atCall.toLandsAt.run run stack res here
+  have control : d.ctl = .host fn args false dest writes next := rfl
+  obtain ⟨call⟩ := HostPlaces.host_call d control
+  have below := (SharesKept.agrees_top atCall.toLandsAt.run.agree run stack here.point here.body here.state).2
+  have ready := HostSites.ready_row stack below call active
+  have allowed := host_allowed d W stack (above := []) (g := f) ⟨rfl, ours, point⟩
+    during.body during.live.1 control
+  obtain ⟨_, _, initial, act⟩ := origin.running
+  have before := h.from_entry origin.during initial act origin.chosen fixed origin.path atCall.source (fun _ => live) addr
+  obtain ⟨_, same, window, _⟩ := SupportWindow.row d h during rfl stack before.1
+  rw [← HostSites.all_types stack call] at window
+  simp only [HostWrote, Bool.false_eq_true, ↓reduceIte] at wrote
+  obtain ⟨seen, _, ended⟩ := wrote
+  obtain ⟨input, eq, pairs⟩ := now_pairs ended
+  have straight := ((reached_strands atCall.source.1 atCall.source.2.2.1).2.2 strand
+    (List.mem_of_find?_eq_some row.running)).redirect
+  have names : ∀ y ∈ (writes.map strand.reached).zip values, y.1 ∈ dest :: writes := by
+    intro y hy
+    obtain ⟨q, hq, e⟩ := List.mem_map.mp (List.of_mem_zip hy).1
+    rw [Strand.reached_nil straight] at e
+    exact List.mem_cons_of_mem _ (e ▸ hq)
+  have inputStore : input.store = d.store := eq
+  rw [← inputStore] at ready window
+  have kept := (h.host ready allowed window names pairs).2
+  rw [inputStore] at kept
+  exact kept.trans same
 
 end Kernel.ReferentVersions
