@@ -1,4 +1,4 @@
-import Whitefoot.CellStatements
+import Whitefoot.SafetyProof.MemberOldValue
 import Fixtures.AccumulatedForms
 
 namespace Probe.MemberOldValue
@@ -14,5 +14,28 @@ example {prm : RowParams} {src : Source} {s : SourceSite} (site : s ∈ sitesOf 
     old = true ∧ ∀ q ∈ m.positions f, ∀ t, (s.ctx prm src f m).stmt? q = some t →
       (s.ctx prm src f m).misuses q t i = false :=
   MemberEntry.oldRead site fn member listed here read use
+
+end Probe.MemberOldValue
+
+namespace Probe.MemberOldValue
+open Kernel AccumulatedForms
+
+/-- In each loop the first statement copies s to t. Check that read
+and the next use separately, including where no site is granted. -/
+private def throughTemporary (body : List String) : Option Bool := do
+  let src := withArray 64 ("    let t = s;" :: body)
+  let f ← src.fn? "main"
+  let c := MemberCtx.of DerivedSites.params src f [] (.iteration [2]) [binderName "s" [0]]
+  guard ((c.statementAccesses [2,0,0]).any fun a => match a.use with
+    | .cellRead 0 true => true
+    | _ => false)
+  let t ← c.stmt? [2,0,1]
+  return c.misuses [2,0,1] t 0
+
+#eval show IO Unit from do
+  let update := "    set s = t +wrap 1_u64;"
+  unless throughTemporary [update] == some false do throw <| IO.userError "lost old value"
+  unless throughTemporary ["    let x = a[t];", update] == some true do throw <| IO.userError "index"
+  unless throughTemporary ["    let d = t - 1_u64;", update] == some true do throw <| IO.userError "subtraction"
 
 end Probe.MemberOldValue
