@@ -1,6 +1,7 @@
 import Fixtures.Examples
 import Fixtures.HeaderIdentities
 import Whitefoot.ArrivalValues
+import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.WalkClosure
 
@@ -215,5 +216,106 @@ open HeaderIdentity in
 #guard answer Element.head (.le Element.subscript Element.subscript) &&
   (Query.le Element.subscript Element.subscript : Query String).holds OwnFixture.cells
     (changeKeys (values 0)) (store 0) a
+
+namespace Combining
+
+open Joins
+
+variable {T : Type}
+
+/-- Read every incoming symbol in the old valuation, including one
+belonging to another holder renewed on the same edge. -/
+def combine (j : Nat) (picked : String → Option (Loc T)) (old : Valuation) : Valuation
+  | .at n => old (.at n)
+  | .header k g r path e =>
+    let i := Sym.header k g r path e
+    if k = j then
+      match picked g with
+      | some l => headerVal j g l.known old i
+      | none => old i
+    else old i
+
+theorem reads (j : Nat) (g : String) (picked : String → Option (Loc T)) (old : Valuation)
+    (l : Loc T) (hit : picked g = some l) (r : SRoot) (pre : List StepTag) (ss : List (StepR T)) :
+    ∀ i ∈ (headerSteps j g r pre ss).flatMap StepR.syms,
+      combine j picked old i = headerVal j g l.known old i := by
+  induction ss generalizing pre with
+  | nil => simp [headerSteps]
+  | cons s ss ih =>
+    intro i hi
+    simp only [headerSteps, List.flatMap_cons] at hi
+    rcases List.mem_append.mp hi with hi | hi
+    · cases s <;> simp [StepR.atHeader, StepR.syms] at hi
+      all_goals first
+        | (subst hi; simp [combine, hit])
+        | (rcases hi with rfl | rfl <;> simp [combine, hit])
+    · exact ih _ i hi
+
+variable [DecidableEq T]
+
+/-- The same function works for every retained target, even when a join
+shortens its known prefix. -/
+theorem together {tc : TypeCells T} {s : Store} {act : ActId} {rt : Root → Option T}
+    {j : Nat} {picked : String → Option (Loc T)} {old : Valuation}
+    {x y : Holder T} {l : Loc T} {held : Held} {ts : List Place}
+    (hit : picked x.name = some l) (seen : s.root? (.binding act x.name) = some held)
+    (places : held.targets = some ts) (path : Resolved l)
+    (holds : locHolds tc old s act l ts held.base = true)
+    (typed : l.knownTyped tc old s rt act = true)
+    (mem : l.atHeader j x.name ∈ y.targets) (keep : Retains j y x) :
+    holderSelected tc (combine j picked old) s act x = true ∧
+    holderLocated tc (combine j picked old) s rt act x = true := by
+  have eq := reads j x.name picked old l hit l.known.root [] l.known.steps
+  have agree : ∀ i ∈ (l.atHeader j x.name).known.steps.flatMap StepR.syms,
+      combine j picked old i = headerVal j x.name l.known old i := by
+    rw [known_atHeader]
+    exact eq
+  have h : locHolds tc (combine j picked old) s act (l.atHeader j x.name) ts held.base = true := by
+    rw [locHolds_congr _ _ _ agree, locHolds_atHeader]
+    exact holds
+  have t : (l.atHeader j x.name).knownTyped tc (combine j picked old) s rt act = true := by
+    rw [← TargetIdentities.known_header j x.name l] at typed
+    unfold Loc.knownTyped at typed ⊢
+    rw [TargetIdentities.bases_congr _ _ agree]
+    exact typed
+  obtain ⟨u, hu, _, ok⟩ := keep.1
+    (TargetIdentities.stable_known tc (combine j picked old) s rt act ts held.base (t := (j, x.name)))
+    ⟨_, mem, resolved_atHeader path, Bool.and_eq_true_iff.mpr ⟨h, t⟩⟩
+  simp only [holderSelected, holderLocated, seen, places]
+  exact ⟨List.any_eq_true.mpr ⟨u, hu, (Bool.and_eq_true_iff.mp ok).1⟩, List.any_eq_true.mpr ⟨u, hu, ok⟩⟩
+
+def picked : String → Option (Loc String)
+  | "r" => some (.path ⟨.binding "xs", [.range "Array<u64>" 0 1]⟩)
+  | "c" => some (.cover ⟨.binding "xs", [.index "Array<u64>" 2]⟩ (0, "c") [] false)
+  | "d" => some (.path ⟨.binding "xs", [.range "Array<u64>" 3 4, .index "Range<u64>" 5]⟩)
+  | _ => none
+
+def prior (lo hi : Nat) : Valuation
+  | .at 0 => lo
+  | .at 1 => hi
+  | .at 2 => 1
+  | .at 4 => 2
+  | _ => 0
+
+#guard located 1 (combine 2 picked (prior 1 2)) == [true, true, true]
+#guard selected 1 (combine 2 picked (prior 0 1)) == [false, true, true]
+
+def empty (n : Nat) : Bool :=
+  let v := combine 2 picked (prior n n)
+  v (HeaderIdentity.identity 0) == n && v (HeaderIdentity.identity 1) == n &&
+    holderSelected OwnFixture.cells v emptyStore a { name := "r", targets := [.path HeaderIdentity.range] }
+
+#guard [0, 1, 3].map empty == [true, true, false]
+
+/-- A simultaneous swap reads both old names. -/
+def index (g : String) : Sym := .header 2 g (.binding "xs") [.index] 0
+
+def swap (g : String) : Option (Loc String) :=
+  some (.path ⟨.binding "xs", [.index "Array<u64>" (index (if g == "r" then "c" else "r"))]⟩)
+
+#guard let v := combine 2 swap (fun i => if i == index "r" then 1 else 0)
+       v (index "r") == 0 && v (index "c") == 1
+
+end Combining
 
 end Kernel.ArrivalValues
