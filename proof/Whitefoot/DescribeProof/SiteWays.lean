@@ -138,8 +138,8 @@ private theorem no_pending (f : SourceFn) (inv : SPos → Option LocalInvariant)
     cases hit : inv pos with
     | none => exact no_pending f inv base label rest p (j+1) pts h
     | some i =>
-      apply no_pending f inv base label rest {base with tag := s!"{label} invariant {j}"} (j+1)
-        (pts ++ [({base with tag := s!"{label} invariant {j}"}, .invariant p [] i s!"invariant {pos}")])
+      refine no_pending f inv base label rest {base with tag := s!"{label} invariant {j}"} (j+1)
+        (pts ++ [({base with tag := s!"{label} invariant {j}"}, .invariant p [] i s!"invariant {pos}")]) ?_
       intro x hx
       rw [List.filterMap_append] at hx
       rcases List.mem_append.mp hx with prev | new
@@ -537,7 +537,7 @@ theorem edge_joined (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source s
     terminal_transfer _ _ _ f he headed is
   obtain ⟨listedB, targetB⟩ := List.mem_filter.mp mem
   obtain ⟨u, hu, edge, shape⟩ := distinct_origin _ _ _ f listedB
-  have dst : b.1.dst = e.dst := eq_of_beq (Bool.and_eq_true.mp targetB).1
+  have dst : b.1.dst = e.dst := eq_of_beq ((Bool.and_eq_true _ _).mp targetB).1
   rw [edge] at dst
   rw [shape] at same
   have sameActs : b.2.2.1.2 = acts := by
@@ -600,7 +600,7 @@ theorem edge_way (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn} 
         have start : p = SPt.of e.src ∨ p = e.callPoint := by split at initial <;> simp [initial]
         rcases start with rfl | rfl
         · simp [SPt.of_plain (live_at _ _ _ f he).2.2, tagClass_empty]
-        · simp [SymEdge.callPoint, tagClass_call]
+        · simp only [SymEdge.callPoint, tagClass_call]; decide
       rcases output_origin rs p with h | ⟨r, hr, eq, _⟩
       · exact h
       exact absurd (eq ▸ read_class hr : tagClass p.tag = 3) off
@@ -618,7 +618,8 @@ theorem edge_way (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn} 
       obtain ⟨_, _, ⟨_, _, _, _⟩, slot, rfl⟩ := zip_origin _ _ _ _ ha
       exact free.2 _ slot)
     change Onward _ _ (output rs (nextInput raw.2.2.1 edge).1) p' log at way
-    rw [order.2, ← initial, first] at way
+    have beginAt : (nextInput raw.2.2.1 edge).1 = p := order.2.trans initial.symm
+    rw [beginAt, first] at way
     exact way
   have itinerary := edge_itinerary reads hf he
   unfold edgeLog at itinerary

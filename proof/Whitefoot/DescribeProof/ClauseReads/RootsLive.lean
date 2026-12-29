@@ -316,7 +316,8 @@ theorem header_live (covered : StepStaysCovered) {w : Witness R} {permits : Host
         obtain ⟨part, hp, eq⟩ := List.mem_map.1 listed
         obtain ⟨q', _, found⟩ := List.mem_filterMap.1 hp
         obtain ⟨_, _, _, _, _, _, at', _⟩ := headerPart_whole found
-        rw [eq] at at'
+        have key : part.2.1.1 = q := congrArg Prod.fst eq
+        rw [key] at at'
         rw [show q = headerPt g' q' from at']
       obtain rfl : g' = g := same_of_nodup_map h.reads.functionKeys g' hg' g hg (own.symm.trans named)
       rw [nextTable] at listed

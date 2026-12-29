@@ -1,4 +1,5 @@
-import Whitefoot.DescribeProof.ClauseReads.WalkInputs
+import Whitefoot.DescribeProof.StartedCalls
+import Whitefoot.DescribeProof.Forms.ReadPath
 import Whitefoot.DescribeProof.RootTypes.Code
 import Whitefoot.DescribeProof.RootTypes.Headers
 import Whitefoot.DescribeProof.Formed.Inputs
@@ -330,6 +331,103 @@ theorem Placed.came (P : Placed prm sp src f settled c derives) {x : SPt × Into
     From c derives (fun _ _ => True) st x.2 := by
   have := (code_induction P.formed (fun _ _ => True) (fun _ _ _ _ _ => trivial) x.1 st h).2.1
   rwa [P.into x hx] at this
+
+/-- The surviving type is shared by every input, including an input
+excluded by the basis. The root check applies before that exclusion. -/
+theorem typed_join_input (hl : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
+    (formed : joinFormed j fork inputs = true) (wf : ∀ s ∈ inputs, WF s)
+    {t : State σ} (ht : t ∈ inputs) (roots : t.sameRoots (join σ j fork inputs) = true) :
+    Typed (fun r ty => t.rootTyOf r = some ty) (join σ j fork inputs).readMeasures := by
+  have w := wellFormed_iff.mp (joinExtends σ hl j fork inputs formed fun s hs => (wf s hs).wellFormed).1
+  intro r ty hr
+  rw [rootTyOf_measures hl w] at hr
+  obtain ⟨v, hv, _⟩ := rootTyOf_ver hr
+  have allRoots : t.hasRootsOf (join σ j fork inputs) = true := (Bool.and_eq_true_iff.mp roots).1
+  obtain ⟨u, hu⟩ := Option.isSome_iff_exists.mp
+    (List.all_eq_true.mp allRoots (r, v) (StateProof.mem_of_lookup _ hv))
+  obtain ⟨s, hs, same⟩ := rootTyOf_join hl formed wf hr
+  obtain ⟨ver, hv', ht'⟩ := rootTyOf_ver same
+  obtain ⟨a, b, ha, hb, eq⟩ := (JoinStages.joinFormed_parts formed).rootTy s hs t ht
+    (r, ver) (StateProof.mem_of_lookup _ hv') u hu
+  have tyEq : ty = b := (Option.some.inj (ht'.symm.trans ha)).trans (hl.same_ty a b eq)
+  exact rootTyOf_some hu (tyEq.symm ▸ hb)
+
+/-- Follow a specified input of an actual join row, retaining its acts
+and the type of each root at that input. -/
+theorem Placed.join_input (P : Placed prm sp src f settled c derives) (hl : StateLaws σ)
+    {p q : SPt} {j : String} {fk : SPt} {ins : List (SPt × List (Act σ))} {n : Nat}
+    {acts : List (Act σ)} {st : State σ} (state : stateAt c derives p = some st)
+    (into : SymCode.into c p = .join j fk ins) (input : ins[n]? = some (q, acts)) :
+    ∃ t, stateAt c derives q = some t ∧ t.actsFormed acts = true ∧
+      Typed (fun r ty => (t.applyAll acts).rootTyOf r = some ty) st := by
+  obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.mp (FormsProof.state_made P.formed.1 state)
+  have here := P.formed.2 p (states_fed c derives p st state).1
+  simp only [SymCode.formedAt, Bool.and_eq_true] at here
+  have check := here.2
+  subst eq
+  rw [into] at made check
+  simp only [transferRule] at made
+  simp only [Into.formedIn, Bool.and_eq_true] at check
+  obtain ⟨each, joined⟩ := check
+  split at made
+  case h_2 => cases made
+  case h_1 fs sts hf hs =>
+    rw [hf, hs] at joined
+    change (joinFormed j fs sts && sts.all (·.knownRooted) &&
+      sts.all (·.sameRoots (join σ j fs sts))) = true at joined
+    obtain ⟨formed, roots⟩ := Bool.and_eq_true_iff.mp joined
+    rw [Option.some.injEq] at made
+    subst made
+    have wfs : ∀ s ∈ sts, WF s := by
+      intro s mem
+      obtain ⟨y, hy, eq⟩ := FormsProof.mapM_from ins sts hs s mem
+      obtain ⟨s0, h0, rfl⟩ := Option.map_eq_some_iff.mp eq
+      have one := List.all_eq_true.mp each y hy
+      change ((stateAt c derives y.1).map (·.actsFormed y.2)).getD true = true at one
+      rw [h0] at one
+      exact applyAll_wf hl (P.wf _ _ h0) one
+    obtain ⟨s, eq, place⟩ := FormsProof.mapM_get ins sts hs n _ input
+    change (stateAt c derives q).map (·.applyAll acts) = some s at eq
+    obtain ⟨t, atQ, rfl⟩ := Option.map_eq_some_iff.mp eq
+    have one := List.all_eq_true.mp each _ (List.mem_of_getElem? input)
+    change ((stateAt c derives q).map (·.actsFormed acts)).getD true = true at one
+    rw [atQ] at one
+    have mem := List.mem_of_getElem? place
+    exact ⟨t, atQ, one, typed_join_input hl (Bool.and_eq_true_iff.mp formed).1 wfs mem
+      (List.all_eq_true.mp roots _ mem)⟩
+
+/-- A local read either follows its acts directly or reads the result of
+the join recorded just before it. In the latter case the edge-specific
+condition must hold where the edges meet. -/
+theorem Placed.read_transfer (P : Placed prm sp src f settled c derives) (hl : StateLaws σ)
+    (entry : sp.entry f = some sig) {Q : State σ → Prop} (stable : Stable Q)
+    {a} (ha : a ∈ fnReads prm sp src f)
+    (meeting : ∀ j n, EdgeLayout.events (fnReads prm sp src f) (fnStages prm sp src f) [a] =
+      [.choose j n, .read a.key.1.1] → ∀ st, Q st) :
+    ReadTransfer (fun p => stateAt c derives (EdgeLayout.output (fnReads prm sp src f) p)) Q
+      (a.point, .invariant a.input.1 a.input.2 a.inv a.site) := by
+  intro q acts inv site eq st hst
+  simp only [Into.invariant.injEq] at eq
+  obtain ⟨rfl, rfl, rfl, rfl⟩ := eq
+  have listed : ∀ x ∈ fnPointsOnEdges prm sp src f, x ∈ (buildFn prm sp src f settled).table := by
+    intro x hx
+    rw [buildFn_table _ _ _ _ _ entry]
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hx)))
+  let rs := fnReads prm sp src f
+  let out := EdgeLayout.output rs a.point
+  let prev := EdgeLayout.output rs a.input.1
+  obtain ⟨i, label, direct | joined⟩ := read_path entry ha
+  · exact direct_transfer hl stable (c := c) (derives := derives)
+      (x := (out, .invariant prev a.input.2 i label)) (fun _ hs => P.came (listed _ direct.1) hs)
+      _ _ i label rfl st hst
+  · obtain ⟨p, j, fk, ins, n, row, input, read, log⟩ := joined
+    obtain ⟨s, hs, _, kept⟩ := direct_transfer hl stable (c := c) (derives := derives)
+      (x := (out, .invariant p [] i label))
+      (fun _ h => P.came (listed _ read) h) p [] i label rfl st hst
+    obtain ⟨t, ht, formed, types⟩ := P.join_input hl hs (P.into _ (listed _ row)) input
+    obtain ⟨wf, after, _⟩ := kept (P.wf p s hs)
+    exact ⟨t, ht, formed, fun _ => ⟨wf, fun r ty hr => types r ty (after r ty hr),
+      fun _ => meeting j n log st⟩⟩
 
 theorem typed_measured (hl : StateLaws σ) {want : String → σ.Ty → Prop} {a b : State σ} (m : Measured a b) (w : WF a)
     (typed : Typed want a) : Typed want b :=
