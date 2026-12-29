@@ -102,9 +102,9 @@ private theorem step_shape {ks : List Tree} (h : Checked (.node "psuffix" ks))
     obtain rfl := inv_seqNil s
     exact .payload a b c d
   · obtain ⟨l, _, rfl, _, s⟩ := seq_term shape
-    obtain ⟨a, _, rfl, s⟩ := seq_ref s
+    obtain ⟨a, _, rfl, optional⟩ := seq_ref s
     have lo := atom a (h.child (by simp)) (ReadRecords.kid_size (n := .node "psuffix" _) (by simp [Tree.kids]))
-    rcases seq_opt s with close | ⟨ts, _, rfl, tail, close⟩
+    rcases seq_opt optional with close | ⟨ts, _, rfl, tail, close⟩
     · obtain ⟨u, _, rfl, _, done⟩ := seq_term close
       obtain rfl := inv_seqNil done
       exact .index l u lo

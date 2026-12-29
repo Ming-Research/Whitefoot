@@ -1461,6 +1461,7 @@ import Whitefoot.TypingProof
 import Whitefoot.FormedRows
 import Whitefoot.FormedRows.Syntax
 import Whitefoot.FormedRows.Operands
+import Whitefoot.FormedRows.Paths
 import Whitefoot.OwnProofs.AttemptsRealized
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.OwnProofs.PlaceReads

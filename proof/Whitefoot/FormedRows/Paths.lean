@@ -1,0 +1,105 @@
+import Whitefoot.FormedRows.Operands
+
+/-!
+# The paths evaluated by an operand
+
+A length, borrow or range may shorten the path before reading it. Track
+the tokens left in that path so each recursive reader has enough fuel.
+-/
+
+namespace Kernel.FormedRows
+
+abbrev Other (why : String) := stuckOwner why ≠ some .form
+
+private def compatible (b a : String) : ReasonText → Bool
+  | .exact t => (ReasonText.around b a).matches t
+  | .around p s =>
+    (p.toList.isPrefixOf b.toList || b.toList.isPrefixOf p.toList) &&
+    (s.toList.isSuffixOf a.toList || a.toList.isSuffixOf s.toList)
+
+private theorem around (b a x : String)
+    (apart : ∀ e ∈ stopTable, e.1 = .form → ∀ r ∈ e.2, compatible b a r = false) :
+    Other (b ++ x ++ a) := by
+  intro owner
+  unfold stuckOwner at owner
+  split at owner
+  · cases owner
+  obtain ⟨e, found, kind⟩ := Option.map_eq_some_iff.mp owner
+  obtain ⟨r, mem, hit⟩ := List.any_eq_true.mp (List.find?_some found)
+  have no := apart e (List.mem_of_find?_eq_some found) kind r mem
+  have start : b.toList <+: (b ++ x ++ a).toList := by
+    simp only [String.toList_append, List.append_assoc]
+    exact List.prefix_append _ _
+  have last : a.toList <:+ (b ++ x ++ a).toList := by
+    rw [String.toList_append]
+    exact List.suffix_append _ _
+  suffices compatible b a r = true by rw [no] at this; cases this
+  cases r with
+  | exact t =>
+    have eq : b ++ x ++ a = t := eq_of_beq hit
+    rw [← eq]
+    exact Bool.and_eq_true_iff.mpr ⟨List.isPrefixOf_iff_prefix.mpr start, List.isSuffixOf_iff_suffix.mpr last⟩
+  | around p s =>
+    simp only [ReasonText.matches, Bool.and_eq_true, List.isPrefixOf_iff_prefix, List.isSuffixOf_iff_suffix] at hit
+    simp only [compatible, Bool.and_eq_true, Bool.or_eq_true, List.isPrefixOf_iff_prefix, List.isSuffixOf_iff_suffix]
+    refine ⟨List.prefix_or_prefix_of_prefix hit.1 start, ?_⟩
+    rcases Nat.le_total s.toList.length a.toList.length with h | h
+    · exact .inl (List.suffix_of_suffix_length_le hit.2 last h)
+    · exact .inr (List.suffix_of_suffix_length_le last hit.2 h)
+
+theorem out_of_scope (x : String) : Other s!"the name {x} is not in scope" :=
+  around "the name " " is not in scope" x (by decide +kernel)
+
+theorem no_instance (x : String) : Other s!"no instance of {x} at a call position here" :=
+  around "no instance of " " at a call position here" x (by decide +kernel)
+
+theorem token_bound {n k : Tree} (mem : k ∈ n.kids) : k.tokens.length ≤ n.tokens.length := by
+  cases n with
+  | leaf => cases mem
+  | node p ks =>
+    obtain ⟨before, after, rfl⟩ := List.append_of_mem mem
+    simp only [Tree.tokens, Tree.tokensList_append, Tree.tokensList, List.length_append]
+    omega
+
+theorem StepShape.positive {s} (h : StepShape s) : 0 < s.tokens.length := by
+  cases h <;> simp [Tree.tokens, Tree.tokensList]
+
+private theorem shorter {x : Tok} {ss : List Tree} {z : Tree}
+    (steps : ∀ s ∈ ss ++ [z], StepShape s) :
+    PlaceShape (.node "place" (.node "pbase" [.leaf x] :: ss)) ∧
+    (Tree.node "place" (.node "pbase" [.leaf x] :: ss)).tokens.length ≤
+      (Tree.node "place" (.node "pbase" [.leaf x] :: (ss ++ [z]))).tokens.length := by
+  refine ⟨.base _ _ (fun s mem => steps s (List.mem_append_left _ mem)), ?_⟩
+  simp [Tree.tokens, Tree.tokensList_append, Tree.tokensList]
+
+theorem PlaceShape.holder {p q} (h : PlaceShape p) (held : referentHolder? p = some q) :
+    PlaceShape q ∧ q.tokens.length ≤ p.tokens.length := by
+  cases h with
+  | base x ss steps =>
+    rcases List.eq_nil_or_concat ss with rfl | ⟨before, z, rfl⟩
+    · cases held
+    · unfold referentHolder? at held
+      split at held
+      · simp only [Tree.kids, ← List.cons_append, List.dropLast_concat, Option.some.injEq] at held
+        subst q
+        exact shorter steps
+      · cases held
+
+theorem PlaceShape.measure {prm : RowParams} {src : Source} {p q m} (h : PlaceShape p)
+    (read : measured? prm src p = some (q, m)) :
+    PlaceShape q ∧ q.tokens.length ≤ p.tokens.length := by
+  cases h with
+  | base x ss steps =>
+    rcases List.eq_nil_or_concat ss with rfl | ⟨before, z, rfl⟩
+    · cases read
+    · simp only [measured?, namedLast?, Tree.kids, Tree.prod, ← List.cons_append,
+        List.getLast?_concat, List.dropLast_concat] at read
+      split at read
+      · rename_i a b eq
+        simp only [Option.bind_some, Option.map_eq_some_iff] at read
+        obtain ⟨_, _, eq⟩ := read
+        cases eq
+        exact shorter steps
+      · cases read
+
+end Kernel.FormedRows
