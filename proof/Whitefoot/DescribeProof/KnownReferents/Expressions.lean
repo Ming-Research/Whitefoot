@@ -272,6 +272,8 @@ theorem update_walks (I : Inputs F rd A) (args : Arguments A dc.args) {param : S
     refine ⟨info_walks ?_ args made, ?_⟩
     · apply given
       exact trivial
-    first | exact stem | exact out.root rfl _ (by assumption)
+    first
+      | exact ⟨stem, _, rfl⟩
+      | exact ⟨out.root rfl _ (by assumption), out.direct (by assumption) _ (by assumption), fun e => nomatch e⟩
 
 end Kernel.DescribeProof.KnownReferents

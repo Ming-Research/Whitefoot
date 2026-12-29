@@ -285,6 +285,101 @@ def partLength (body : List String) (n : Int) : List String :=
   partLength ["let part = &v^[1_u64..3_u64];", "return 0_u64;"] 2 ++
   partLength ["let whole = &v^[0_u64..4_u64];", "let part = &whole^[1_u64..2_u64];", "return 0_u64;"] 1
 
+/-! ## Lengths read as expressions at the formation of a run -/
+
+namespace RunLengths
+
+open FirstCaseCorners (problem)
+
+private def passed := include_str "RunLengths/06-passed-A.wf"
+
+/-- Only the upper bound of the range may fail, with both operands available. -/
+private def upperOnly : List SiteRejection → Bool
+  | [⟨p, .obligation (.entails [] (.rel (.cmp .le (.name hi) (.name len))))⟩] =>
+    p.fn == "outer" && p.pos == [0] && hi == "the upper endpoint" && len == "the length"
+  | _ => false
+
+/-- A missing state would also reject requirement zero. Check the actual call
+and the substituted requirement independently of its verdict. -/
+private def forwarding {σ : StateSetting} (c : SrcCode σ) (derive : State σ → Obligation → Bool)
+    (short : Bool) : Bool :=
+  match c.owedCalls.filter (fun (p, _, _) => p.fn == "outer") with
+  | [(p, before, info)] =>
+    p.pos == [0] && info.callee == "inner" && (stateAt c derive p).any fun st =>
+      let (_, args) := callArgView (st.applyAll before) info
+      let expected := fun (o : Obligation) => match o with
+        | .holds .requirement 0 (.rel (.cmp .lt (.name i) (.measure (.deref (.name x)) "len"))) none =>
+          i == "call argument i" && x == "call argument p"
+        | _ => false
+      (info.owed args).any expected && match callRejections c derive with
+      | [] => !short
+      | [r] => short && r.site == info.site && expected r.obligation
+      | _ => false
+  | _ => false
+
+/-- Record only formed acts with a state. The statement position distinguishes
+the endpoint from the later read through the newly bound reference. -/
+private def events {σ : StateSetting} (c : SrcCode σ) (derive : State σ → Obligation → Bool)
+    (fn : String) : List (SPos × String) :=
+  (c.transfers derive).flatMap fun (p, here, acts) =>
+    if p.fn != fn then [] else here.toList.flatMap fun st =>
+      (st.walkActs acts).filterMap fun (s, a) => do
+        guard (a.formedIn s)
+        let kind ← match a with
+          | .lengthOf .. => some "length"
+          | .slice .. | .formRange .. => some "range"
+          | .form _ _ [.index _] .. | .refPart _ _ [.index _] .. => some "element"
+          | .readThrough _ _ [] => some "deref"
+          | .through .. | .write .. => some "write"
+          | .readThrough _ _ (.index _ :: _) | .read _ _ (.index _ :: _) => some "indexed read"
+          | _ => none
+        return (p.pos, kind)
+
+private def check (what text : String) (required : List (SPos × String))
+    (past := false) (short := false) (forward := false) (fn := "outer") : List String :=
+  match treeOf text with
+  | none => [s!"{what}: no tree"]
+  | some tree =>
+    let src := readSource tree
+    let d := typeDeclsOf tree
+    let prm := paramsFor []
+    let sp := sourceParams src (fnInfos tree src d) d
+    let c := Kernel.srcCode prm sp src
+    let got := refusalsOf sp src c srcDerives
+    let seen := events c srcDerives fn
+    let calls := callRejections c srcDerives
+    let ok := if forward then forwarding c srcDerives short else calls.isEmpty
+    (codeProblems prm src c srcDerives ++
+      problem (missingCalls prm sp src c).isEmpty "missing call" ++
+      problem (got == { range := if past then 1 else 0 }) s!"refused {repr got}" ++
+      problem (!past || upperOnly (rangeRejections c srcDerives)) "expected the upper bound alone" ++
+      problem ok s!"unexpected call or requirement at {calls.map (·.site)}" ++
+      problem (required.all (seen.contains ·)) s!"formed acts {repr seen}").map (s!"{what}: " ++ ·)
+
+private def pass (arg : String) (short : Bool) : List String :=
+  let slice := "&q^[0_u64..q^.len]"
+  let text := passed.replace slice arg
+  let required := [([1], "element"), ([2], "deref")]
+  let atCall := if arg == "q" then [] else if short then [([0], "range")]
+    else [([0], "length"), ([0], "range")]
+  problem ((passed.splitOn slice).length == 2 && (arg == slice || text != passed)) "forwarded argument" ++
+    check arg text (atCall ++ required) (forward := true) (short := short)
+
+#eval FirstCaseCorners.expectNone "captured lengths" <|
+  check "direct" (include_str "RunLengths/06-up-to-len-A.wf")
+    [([0], "length"), ([0], "range"), ([1], "length")] ++
+  check "bound" (include_str "RunLengths/06-up-to-n-A.wf")
+    [([0], "length"), ([1], "range"), ([2], "length")] ++
+  check "past" (include_str "RunLengths/06-past-len-R.wf")
+    [([0], "range"), ([1], "length")] (past := true) ++
+  pass "&q^[0_u64..q^.len]" false ++ pass "q" false ++ pass "&q^[0_u64..i]" true ++
+  check "cursor" (include_str "../../tests/conformance/cases/ref4-pos-loop-cursor-length-kept-across-a-field-write.wf")
+    [([0], "length"), ([0], "range"), ([1, 0, 0, 0, 0], "length"),
+     ([1, 0, 0, 0, 1], "range"), ([1, 0, 0, 0, 1], "write"),
+     ([2, 0, 0], "write"), ([2, 0, 1], "indexed read")] (fn := "probe")
+
+end RunLengths
+
 /-! ## An invariant beside a named constant [REL-2, REL-3, TYPE-6]
 
 The fragment's setting folds no named constant, so these relations are judged in
