@@ -165,46 +165,6 @@ open _root_.Kernel.DescribeProof.Formed
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
   {w : Witness R} {permits : HostPermits}
 
-/-- An activation that had no number in the machine before arrives for the first
-time where its strand executes a row of it next. `plain` says that its point is
-not one a site's member or a guard's call stands at. -/
-theorem fresh_arrival {next made : Machine SourcePt} (h : LandsAt w permits src env entryStart received next)
-    {earlier : List (Machine SourcePt)}
-    (ex : Execution (R.started src entryStart received) env (next :: made :: earlier)) {s : StrandId}
-    {f : Frame SourcePt} (ready : Ready next s f) (plain : f.point.caller = none) (fresh : ¬ FrameStep.Allocated made f.act) :
-    Reader.Arrives (next :: made :: earlier) s f ∧ R.lastPoint src (made :: earlier) s f = none := by
-  obtain ⟨⟨_, step⟩, older⟩ := execution_tail ex
-  have read := Others.read_ready h ready
-  have missing : Others.recordOf R src (made :: earlier) s f.readAct = none := by
-    cases found : Others.recordOf R src (made :: earlier) s f.readAct with
-    | none => rfl
-    | some r =>
-      have old := EntryRecords.recorded_numbered (h.earlier ex (List.suffix_refl _)).toLandsAt older found
-      rw [read] at old
-      exact (fresh old).elim
-  have changed : next.strand? s ≠ made.strand? s := by
-    intro same
-    have old := ready_of_same (running_of_stepAt step) ready same
-    have present := Others.ready_recorded (R := R) (src := src) older old
-    rw [missing] at present
-    cases present
-  obtain ⟨a, mem, strand, frame⟩ := stepArrives (newest_reached older) step ready changed
-  have h0 : (fromStart (next :: made :: earlier))[earlier.length]? = some made := by
-    have len : (fromStart (made :: earlier)).length = earlier.length + 1 := by simp [fromStart]
-    rw [fromStart_cons, snoc_get, len, ite_eq_left (Nat.lt_succ_self _)]
-    exact fromStart_last made earlier
-  have h1 : (fromStart (next :: made :: earlier))[earlier.length + 1]? = some next :=
-    fromStart_last next (made :: earlier)
-  refine ⟨⟨a, ?_, strand, frame, ?_, ?_⟩, ?_⟩
-  · rw [← arrivalsAt_succ h0 h1] at mem
-    exact mem
-  · simp [SourcePt.callAct?, plain]
-  · rintro ⟨_, _, _, there⟩
-    exact Option.some_ne_none _ (there.symm.trans plain)
-  · change (Others.recordOf R src (made :: earlier) s f.readAct).map (·.last) = none
-    rw [missing]
-    rfl
-
 /-- What runs a library definition from an entry runs it from that entry at a
 later machine, where the activation has a frame in it still. -/
 theorem _root_.Kernel.SuppliedRuns.later {m₀ m m' : Machine SourcePt} {s₀ s s' : StrandId}
@@ -314,7 +274,7 @@ theorem supplied_entry (h : DescribePremises w permits src env entryStart receiv
     ∃ offset t strand sig ty written, (R.params src).target g.point.fn offset = some t ∧ t.kind = .supplied f.point ∧
       t.name = info.callee ∧ Signed R src f.point info sig ∧ m.strand? s = some strand ∧
       SuppliedRuns src env entryStart m s strand f m s strand f info.callee sig ty written := by
-  obtain ⟨arrives, first⟩ := fresh_arrival (h.lands free ex) ex ready (Others.ready_plain (h.runsAt free (newest_reached ex)) ready) fresh
+  obtain ⟨arrives, first⟩ := fresh_arrival h free ex ready fresh
   rcases passed.names with ⟨g', hg', at_, _⟩ | ⟨offset, t, there, kind, named⟩
   · refine absurd ?_ outside
     show ((R.source src).fn? f.point.fn).isSome = true
