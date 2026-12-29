@@ -47,12 +47,28 @@ theorem no_trace {ms : List (Machine SourcePt)} {q : SPt} {a : ArrivalAt (R.sett
     exact ih (fun now prior sub => first now prior (sub.trans (List.suffix_cons _ _))) atCall
   | settles m prior f a inputs _ _ _ _ _ _ ih => exact ih first atCall
 
+/-- The exit condition before the current row was admitted. -/
+def OldEndsAt (R : Reader) (src : SourceProgram) (n : Machine SourcePt) (later : List (Machine SourcePt)) (s : StrandId)
+    (f : Frame SourcePt) (rs : List Owned) (atEnd : Machine SourcePt) : Prop :=
+  ∃ x ∈ (R.symbolic src).exits, { x.point with tag := "" } = SPt.of f.point ∧
+    ∃ last to_, R.Traced src s f.readAct (n :: later) x.point last to_ ∧
+      R.EndReads src f.act f.point.fn last (R.reading src n later s f) atEnd ∧
+      ∀ st, R.stateAt src x.point = some st → ∀ v, to_ v → CoversUnder (R.setting src) st last v →
+        contentIn (evalAll (R.setting src) v st) (st.canon x.value) = some (.owned (packResults rs))
+
 theorem no_direct_exit {m : Machine SourcePt} {prior : List (Machine SourcePt)} {f : Frame SourcePt}
     (first : First s f.readAct (m :: prior))
     (only : ∀ y ∈ (R.symbolic src).exits, { y.point with tag := "" } = SPt.of f.point →
       ∃ p acts, SymCode.into (R.symbolic src) y.point = .step p acts ∧ AtCall R src p)
-    (rs : List Owned) (atEnd : Machine SourcePt) : ¬ R.EndsAt src m prior s f rs atEnd := by
+    (rs : List Owned) (atEnd : Machine SourcePt) : ¬ OldEndsAt R src m prior s f rs atEnd := by
   rintro ⟨y, mem, here, _, _, traced, _⟩
   exact no_trace traced first (.inr (only y mem here))
+
+/-- The old evidence still suffices for any ordinary return. -/
+theorem ordinary {m : Machine SourcePt} {prior : List (Machine SourcePt)} {f : Frame SourcePt}
+    {rs : List Owned} {atEnd : Machine SourcePt} (old : OldEndsAt R src m prior s f rs atEnd) :
+    R.EndsAt src m prior s f rs atEnd := by
+  obtain ⟨y, mem, here, a, out, traced, reads, value⟩ := old
+  exact ⟨y, mem, here, a, out, .inl traced, reads, value⟩
 
 end Kernel.InPlaceExitTrace
