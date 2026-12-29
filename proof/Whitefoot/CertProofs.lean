@@ -173,13 +173,13 @@ theorem cert_evalInt_mul_inv {a b : Term} {v : Int} (h : evalInt σ f (.mul a b)
 variable {D : Derivation σ} {C : CertSetting σ D} {st : D.State} {m : String}
 
 /-- A product the state folds has the product of its operands' values. -/
-theorem cert_fold_value {w r : Term} {z v : Int} (hF : FoldSound C) (hM : D.models st f)
+theorem cert_fold_value {w r : Term} {z v : Int} (hF : FoldAt C st f)
     (h : foldValue C st m w = some r) (hz : evalInt σ f (.name m) = some z)
     (hv : evalInt σ f w = some v) : evalInt σ f r = some (z * v) := by
   unfold foldValue at h
   obtain ⟨⟨x, y, r'⟩, hmem, hg⟩ := List.exists_of_findSome?_eq_some h
-  have hprod := (hF st f hM).1 x y r' hmem
-  have hsame := (hF st f hM).2
+  have hprod := hF.1 x y r' hmem
+  have hsame := hF.2
   dsimp only at hg
   split at hg
   · rename_i hc
@@ -207,7 +207,7 @@ theorem cert_fold_value {w r : Term} {z v : Int} (hF : FoldSound C) (hM : D.mode
       exact hprod v z ex ey
   · cases hg
 
-theorem cert_foldOrFail {t e' : Term} {z v : Int} (hF : FoldSound C) (hM : D.models st f)
+theorem cert_foldOrFail {t e' : Term} {z v : Int} (hF : FoldAt C st f)
     (h : foldOrFail C st m t = .ok e') (hz : evalInt σ f (.name m) = some z)
     (hv : evalInt σ f t = some v) : evalInt σ f e' = some (z * v) := by
   unfold foldOrFail at h
@@ -218,11 +218,11 @@ theorem cert_foldOrFail {t e' : Term} {z v : Int} (hF : FoldSound C) (hM : D.mod
   | some r =>
     rw [hfv] at h
     cases h
-    exact cert_fold_value hF hM hfv hz hv
+    exact cert_fold_value hF hfv hz hv
 
 /-- A value of `e` that is no sum, difference or product scales to its
 constant times the multiplicity, or to the result its product folds to. -/
-theorem cert_scale_leaf {t e' : Term} {z v : Int} (hF : FoldSound C) (hM : D.models st f)
+theorem cert_scale_leaf {t e' : Term} {z v : Int} (hF : FoldAt C st f)
     (h : (if (t.foldConst σ).isSome then (.ok (.mul t (.name m)) : Except Term Term)
       else foldOrFail C st m t) = .ok e')
     (hz : evalInt σ f (.name m) = some z) (hv : evalInt σ f t = some v) :
@@ -230,9 +230,9 @@ theorem cert_scale_leaf {t e' : Term} {z v : Int} (hF : FoldSound C) (hM : D.mod
   split at h
   · cases h
     rw [evalInt_mul hv hz, Int.mul_comm v z]
-  · exact cert_foldOrFail hF hM h hz hv
+  · exact cert_foldOrFail hF h hz hv
 
-theorem cert_fold_keeps (hF : FoldSound C) (hM : D.models st f) {z : Int}
+theorem cert_fold_keeps (hF : FoldAt C st f) {z : Int}
     (hz : evalInt σ f (.name m) = some z) :
     ∀ (e e' : Term) (v : Int), scaleTerm C st m e = .ok e' → evalInt σ f e = some v →
       evalInt σ f e' = some (z * v)
@@ -246,8 +246,8 @@ theorem cert_fold_keeps (hF : FoldSound C) (hM : D.models st f) {z : Int}
       | ok b' =>
         simp only [scaleTerm, ha, hb] at hs
         cases hs
-        rw [evalInt_add (cert_fold_keeps hF hM hz a a' x ha hx)
-          (cert_fold_keeps hF hM hz b b' y hb hy), Int.mul_add]
+        rw [evalInt_add (cert_fold_keeps hF hz a a' x ha hx)
+          (cert_fold_keeps hF hz b b' y hb hy), Int.mul_add]
   | .sub a b, e', v, hs, hv => by
     obtain ⟨x, y, hx, hy, rfl⟩ := cert_evalInt_sub_inv hv
     cases ha : scaleTerm C st m a with
@@ -258,8 +258,8 @@ theorem cert_fold_keeps (hF : FoldSound C) (hM : D.models st f) {z : Int}
       | ok b' =>
         simp only [scaleTerm, ha, hb] at hs
         cases hs
-        rw [evalInt_sub (cert_fold_keeps hF hM hz a a' x ha hx)
-          (cert_fold_keeps hF hM hz b b' y hb hy), Int.mul_sub]
+        rw [evalInt_sub (cert_fold_keeps hF hz a a' x ha hx)
+          (cert_fold_keeps hF hz b b' y hb hy), Int.mul_sub]
   | .mul a b, e', v, hs, hv => by
     obtain ⟨x, y, hx, hy, rfl⟩ := cert_evalInt_mul_inv hv
     simp only [scaleTerm] at hs
@@ -272,31 +272,31 @@ theorem cert_fold_keeps (hF : FoldSound C) (hM : D.models st f) {z : Int}
         | ok b' =>
           simp only [hb] at hs
           cases hs
-          rw [evalInt_mul hx (cert_fold_keeps hF hM hz b b' y hb hy), Int.mul_left_comm]
+          rw [evalInt_mul hx (cert_fold_keeps hF hz b b' y hb hy), Int.mul_left_comm]
       · split at hs
         · cases ha : scaleTerm C st m a with
           | error w => simp [ha] at hs
           | ok a' =>
             simp only [ha] at hs
             cases hs
-            rw [evalInt_mul (cert_fold_keeps hF hM hz a a' x ha hx) hy, Int.mul_assoc]
-        · exact cert_foldOrFail hF hM hs hz (evalInt_mul hx hy)
-  | .lit b s k, _, _, hs, hv => cert_scale_leaf hF hM hs hz hv
-  | .flt b p, _, _, hs, hv => cert_scale_leaf hF hM hs hz hv
-  | .name x, _, _, hs, hv => cert_scale_leaf hF hM hs hz hv
-  | .entry t, _, _, hs, hv => cert_scale_leaf hF hM hs hz hv
-  | .field t fl, _, _, hs, hv => cert_scale_leaf hF hM hs hz hv
-  | .payload t vr fl, _, _, hs, hv => cert_scale_leaf hF hM hs hz hv
-  | .deref t, _, _, hs, hv => cert_scale_leaf hF hM hs hz hv
-  | .index t i, _, _, hs, hv => cert_scale_leaf hF hM hs hz hv
-  | .measure t k, _, _, hs, hv => cert_scale_leaf hF hM hs hz hv
-  | .row r tys args, _, _, hs, hv => cert_scale_leaf hF hM hs hz hv
+            rw [evalInt_mul (cert_fold_keeps hF hz a a' x ha hx) hy, Int.mul_assoc]
+        · exact cert_foldOrFail hF hs hz (evalInt_mul hx hy)
+  | .lit b s k, _, _, hs, hv => cert_scale_leaf hF hs hz hv
+  | .flt b p, _, _, hs, hv => cert_scale_leaf hF hs hz hv
+  | .name x, _, _, hs, hv => cert_scale_leaf hF hs hz hv
+  | .entry t, _, _, hs, hv => cert_scale_leaf hF hs hz hv
+  | .field t fl, _, _, hs, hv => cert_scale_leaf hF hs hz hv
+  | .payload t vr fl, _, _, hs, hv => cert_scale_leaf hF hs hz hv
+  | .deref t, _, _, hs, hv => cert_scale_leaf hF hs hz hv
+  | .index t i, _, _, hs, hv => cert_scale_leaf hF hs hz hv
+  | .measure t k, _, _, hs, hv => cert_scale_leaf hF hs hz hv
+  | .row r tys args, _, _, hs, hv => cert_scale_leaf hF hs hz hv
 
 end Fold
 
 theorem foldKeepsMeaning : FoldKeepsMeaning := by
   intro σ D C st f m e e' z v hF hM hs hz hv
-  exact cert_fold_keeps hF hM hz e e' v hs hv
+  exact cert_fold_keeps (hF st f hM) hz e e' v hs hv
 
 /-! ## StepsHoldInEnteringState -/
 
@@ -441,12 +441,19 @@ theorem cert_unfolded_scaled {m : String} {op : Cmp} {a b : Term} (hne : op ≠ 
       some (.rel (.cmp (Cmp.written op a b).2.cmp (.mul (.name m) (Cmp.written op a b).1) (.lit 64 true 0))) := by
   cases op <;> first | exact absurd rfl hne | rfl
 
+def ScaleInputs (sc : Scope σ) (f : RelFrame σ) (s : FormedStep) (m : String) : Prop :=
+  (∀ ty, multiplicityType sc m = some ty → σ.unsigned ty = true →
+    ∃ z, evalInt σ f (.name m) = some z ∧ 0 ≤ z) ∧
+  ∀ op a b, s.derived = .rel (.cmp op a b) → ∀ t, t = a ∨ t = b → ∀ ty v,
+    typeOf σ (sc.ctx.rootTy .localInvariant []) t = some ty → σ.isInteger ty = true →
+    evalVal σ f t = some v → ∃ z, v = .int z
+
 /-- A scaled step's relation, `n * e` with its products folded against `0`,
 holds where its comparison does. -/
-theorem cert_scaled_holds {C : CertSetting σ D} {sc : D.State → Scope σ} {st : D.State}
+theorem cert_scaled_holds {C : CertSetting σ D} {sc : Scope σ} {st : D.State}
     {steps : List ProofUse} {formed : List FormedStep} {s : FormedStep} {m : String} {e e' : Term}
-    {k : CmpForm} (hF : FoldSound C) (hV : ValuesTyped D sc) (hM : D.models st f)
-    (hform : formSteps C (sc st) steps = .ok formed) (hs : s ∈ formed) (hsc : s.scaled = some (m, e, k))
+    {k : CmpForm} (hF : FoldAt C st f) (hV : ScaleInputs sc f s m)
+    (hform : formSteps C sc steps = .ok formed) (hs : s ∈ formed) (hsc : s.scaled = some (m, e, k))
     (hheld : Holds σ f s.derived) (hse : scaleTerm C st m e = .ok e') :
     Holds σ f (.rel (.cmp k.cmp e' (.lit 64 true 0))) := by
   obtain ⟨i, u, hfs⟩ := cert_formSteps_mem hform s hs
@@ -458,38 +465,50 @@ theorem cert_scaled_holds {C : CertSetting σ D} {sc : D.State → Scope σ} {st
       some (m, e, k) := hsc
   cases Option.some.inj h1
   have hheld' : Holds σ f (.rel (.cmp op a b)) := hheld
-  obtain ⟨hVm, hVt⟩ := hV st f hM
+  obtain ⟨hVm, hVt⟩ := hV
   obtain ⟨va, vb, hva, hvb⟩ := cert_cmp_vals hheld'
   unfold integerSides at hint
-  cases hta : typeOf σ ((sc st).ctx.rootTy .localInvariant []) a with
+  cases hta : typeOf σ (sc.ctx.rootTy .localInvariant []) a with
   | none => simp [hta] at hint
   | some ta =>
-    cases htb : typeOf σ ((sc st).ctx.rootTy .localInvariant []) b with
+    cases htb : typeOf σ (sc.ctx.rootTy .localInvariant []) b with
     | none => simp [hta, htb] at hint
     | some tb =>
       simp only [hta, htb, Bool.and_eq_true] at hint
-      obtain ⟨x, rfl⟩ := hVt a ta va hta hint.1 hva
-      obtain ⟨y, rfl⟩ := hVt b tb vb htb hint.2 hvb
+      obtain ⟨x, rfl⟩ := hVt op a b rfl a (.inl rfl) ta va hta hint.1 hva
+      obtain ⟨y, rfl⟩ := hVt op a b rfl b (.inr rfl) tb vb htb hint.2 hvb
       have hx : evalInt σ f a = some x := cert_evalInt_of_val hva
       have hy : evalInt σ f b = some y := cert_evalInt_of_val hvb
-      obtain ⟨z, hz, hz0⟩ := hVm m ty hty hun
+      obtain ⟨z, hz, hz0⟩ := hVm ty hty hun
       obtain ⟨w, hw⟩ := cert_written_int (op := op) hx hy
       have hs1 := (stepRelHoldsWhereWritten σ f op a b x y hx hy hheld').2 m z hz hz0 _
         (cert_unfolded_scaled hne)
       have hmw : evalInt σ f (.mul (.name m) (Cmp.written op a b).1) = some (z * w) := evalInt_mul hz hw
       have hev := (holds_cmp_ints hmw evalInt_lit).1 hs1
-      have he' : evalInt σ f e' = some (z * w) := cert_fold_keeps hF hM hz _ _ w hse hw
+      have he' : evalInt σ f e' = some (z * w) := cert_fold_keeps hF hz _ _ w hse hw
       exact (holds_cmp_ints he' evalInt_lit).2 hev
 
 end Steps
 
-theorem stepsHoldInEnteringState : StepsHoldInEnteringState := by
-  intro σ D C sc st b steps rels f hB hF hH hV hM h r hr
-  obtain ⟨formed, hform, hder⟩ := cert_judge_ok h
-  have hform' : formSteps C (sc st) steps = .ok formed := hform
-  have hder' : deriveSteps C st formed = .ok rels := hder
-  unfold deriveSteps at hder'
-  obtain ⟨s, hs, hg⟩ := cert_mapM_ok hder' r hr
+/-- Only operations used by this active step need justification in this frame. -/
+structure CertStepAt {σ : RelSetting} {D : Derivation σ} (C : CertSetting σ D)
+    (sc : Scope σ) (st : D.State) (f : RelFrame σ) (s : FormedStep) : Prop where
+  held : ∀ fact vals r, s.named = some (fact, vals) → C.held st fact vals = some r → Holds σ f r
+  derived : s.heldInstance C st = none →
+    D.derives st (.holds .localInvariant 0 s.derived none) = true → Holds σ f s.derived
+  scaled : ∀ m e k, s.scaled = some (m, e, k) → FoldAt C st f ∧ ScaleInputs sc f s m
+
+/-- Formation covers all steps. Only the active ones reach derivation. -/
+theorem cert_steps_of_subset {σ : RelSetting} {D : Derivation σ} (C : CertSetting σ D)
+    (sc : Scope σ) (st : D.State) (f : RelFrame σ)
+    {steps : List ProofUse} {formed active : List FormedStep} {rels : List Stated}
+    (hform : formSteps C sc steps = .ok formed) (subset : ∀ s ∈ active, s ∈ formed)
+    (hder : deriveSteps C st active = .ok rels)
+    (inputs : ∀ s ∈ active, CertStepAt C sc st f s) : ∀ r ∈ rels, Holds σ f r := by
+  intro r hr
+  unfold deriveSteps at hder
+  obtain ⟨s, hs, hg⟩ := cert_mapM_ok hder r hr
+  obtain ⟨heldAt, derivedAt, scaledAt⟩ := inputs s hs
   dsimp only at hg
   split at hg
   · cases hg
@@ -500,12 +519,13 @@ theorem stepsHoldInEnteringState : StepsHoldInEnteringState := by
     | none => simp [FormedStep.heldInstance, hn] at hheld
     | some n =>
       obtain ⟨fact, vals⟩ := n
-      exact hH st f fact vals _ hM (by simpa [FormedStep.heldInstance, hn] using hheld)
+      exact heldAt fact vals _ hn (by simpa [FormedStep.heldInstance, hn] using hheld)
+  rename_i missing
   split at hg
   · cases hg
   · rename_i hd
     have hd' : D.derives st (.holds .localInvariant 0 s.derived none) = true := by simpa using hd
-    have hheld : Holds σ f s.derived := hB st (.holds .localInvariant 0 s.derived none) f rfl hd' hM
+    have hheld := derivedAt missing hd'
     cases hsc : s.scaled with
     | none =>
       simp only [hsc] at hg
@@ -519,7 +539,21 @@ theorem stepsHoldInEnteringState : StepsHoldInEnteringState := by
       | ok e' =>
         simp only [hse] at hg
         cases hg
-        exact cert_scaled_holds hF hV hM hform' hs hsc hheld hse
+        obtain ⟨folds, typed⟩ := scaledAt m e k hsc
+        exact cert_scaled_holds folds typed hform (subset s hs) hsc hheld hse
+
+theorem stepsHoldInEnteringState : StepsHoldInEnteringState := by
+  intro σ D C sc st b steps rels f hB hF hH hV hM h r hr
+  obtain ⟨formed, hform, hder⟩ := cert_judge_ok h
+  have hform' : formSteps C (sc st) steps = .ok formed := hform
+  have hder' : deriveSteps C st formed = .ok rels := hder
+  refine cert_steps_of_subset C (sc st) st f hform' (fun _ h => h) hder' ?_ r hr
+  intro s _
+  refine ⟨fun fact vals q _ => hH st f fact vals q hM, ?_, ?_⟩
+  · exact fun _ hd => hB st (.holds .localInvariant 0 s.derived none) f rfl hd hM
+  · intro m _ _ _
+    obtain ⟨mul, integer⟩ := hV st f hM
+    exact ⟨hF st f hM, mul m, fun _ _ _ _ t _ => integer t⟩
 
 /-! ## CertifiedTargetHolds -/
 
