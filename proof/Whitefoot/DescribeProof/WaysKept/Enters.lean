@@ -501,7 +501,6 @@ theorem row_gave (h : DescribePremises w permits src env start received)
     | @call _ st g callers store events entry resume args dests row stored valid =>
       have new : (g.origin, (made.counts g.origin).acts) ∉ made.store.acts :=
         fun mem => Nat.lt_irrefl _ (bounds.number _ mem)
-      have bound := EntryRows.row_bound (h.runsAt free reach0) row (.inl ⟨_, _, rfl⟩) new stored valid
       have run : RunningFrame (R.started src start received) env made s st g := by
         obtain ⟨live, st', found', _, owes, mode, _, _⟩ := row.ready
         obtain rfl := Option.some.inj (found'.symm.trans row.found)
@@ -509,7 +508,7 @@ theorem row_gave (h : DescribePremises w permits src env start received)
       have res : (w.realized src env start received).result made st g =
           .ok store events (.call entry args dests resume) := row.ran
       obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of owned.1 run res
-      obtain ⟨_, fa, cb, _, _, enter, callee, _, _, _, refs⟩ :=
+      obtain ⟨_, fa, cb, _, _, enter, callee, _, distinct, _, refs⟩ :=
         rowCallArguments (SharesKept.contextOf owned.1 owned.2 run row.frames res at') rfl
       have enter : w.nodeOf.node entry = some (fa, 0) := enter
       have callee : (R.bodies src)[fa]? = some cb := callee
@@ -525,8 +524,8 @@ theorem row_gave (h : DescribePremises w permits src env start received)
         exact new live
       · obtain ⟨v, z, mem, _, sel, placed⟩ := refs x t param
         have root : m.store.get? (Place.binding (g.origin, (made.counts g.origin).acts) x) = some v := by
-          rw [bound.stored]
-          exact bindArgs_lookup store _ args bound.distinct mem
+          rw [stored]
+          exact bindArgs_lookup store _ args distinct mem
         have same : held = v := Option.some.inj (there.symm.trans root)
         subst same
         exact ⟨z, sel, placed⟩

@@ -76,7 +76,7 @@ passed argument whose type the caller's analysis no longer records.
 The edits and their covering row places come from the same execution. -/
 theorem kept_present {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Frame P} {before store : Store}
     {args : List (String × Held)} {evs : List RowEvent} {out : List Owned}
-    (h : Begun w m₁ before args)
+    (h : CallWrites.Begun w m₁ before args)
     (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = w.call.act) {q : Place} (older : w.Old q.root)
@@ -131,7 +131,7 @@ passes, holds a value of its type when the callee's last row has run**, as it
 did when the call was made. -/
 theorem kept_fits {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Frame P} {before store : Store}
     {args : List (String × Held)} {rt : Root → Option Ty} {evs : List RowEvent} {out : List Owned}
-    (h : Begun w m₁ before args) (checked : Checked w before args rt)
+    (h : CallWrites.Begun w m₁ before args) (checked : Checked w before args rt)
     (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = w.call.act) {q : Place} (older : w.Old q.root) {T : Ty}
@@ -176,7 +176,7 @@ theorem kept_fits {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Fram
 Either name of a reference leads to that same pair of bindings. -/
 theorem passed_reference {w : Ongoing R} {m₁ : Machine P} {before : Store}
     {args : List (String × Held)} {rt : Root → Option Ty}
-    (h : Begun w m₁ before args) (checked : Checked w before args rt)
+    (h : CallWrites.Begun w m₁ before args) (checked : Checked w before args rt)
     {name : String} {v : Held} {ts : List Place} (given : (name, v) ∈ args) (ht : v.targets = some ts) :
     ∃ x t, (x, t, BindMode.ref) ∈ w.body.params ∧ (x, v) ∈ args ∧ (entryName x, v) ∈ args := by
   have named : name ∈ w.body.boundNames := by
@@ -201,7 +201,7 @@ holds an owned value. At the target itself the argument's type gives
 this, even when the target is a whole root. -/
 theorem occupied_under {w : Ongoing R} {m₁ n : Machine P} {st : Strand P} {f : Frame P} {before store : Store}
     {args : List (String × Held)} {rt : Root → Option Ty} {evs : List RowEvent} {out : List Owned}
-    (h : Begun w m₁ before args) (checked : Checked w before args rt)
+    (h : CallWrites.Begun w m₁ before args) (checked : Checked w before args rt)
     (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = w.call.act) {name : String} {v : Held} {us : List Place}

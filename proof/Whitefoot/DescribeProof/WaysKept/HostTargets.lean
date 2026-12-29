@@ -156,7 +156,7 @@ theorem host_signature (h : DescribePremises w permits src env start received)
   unfold instanceAt at instance_
   obtain ⟨token, _, resolved⟩ := Option.bind_eq_some_iff.mp instance_
   obtain ⟨sig', ty', written', d, found, _, agrees⟩ := h.declarations f.name token.start target resolved
-  obtain ⟨name, _, whole, _⟩ := agrees.host fn ws ends kind
+  obtain ⟨name, _, _, whole, _⟩ := agrees.host fn ws ends kind
   rw [← name, declared] at found
   cases found
   rw [name]

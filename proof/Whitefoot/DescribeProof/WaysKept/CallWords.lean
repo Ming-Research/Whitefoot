@@ -347,7 +347,7 @@ theorem WordHeld.steps (h : WordHeld w p i T m) (binders : BindersKept w) (old :
 the callee may not write: a binding a frame holds a state by is none of its live
 owners. -/
 theorem begun_binders {before : Store} {args : List (String × Held)} {rt : Root → Option Ty}
-    (h : Begun w m before args) (checked : Checked w before args rt) : BindersKept w := by
+    (h : CallWrites.Begun w m before args) (checked : Checked w before args rt) : BindersKept w := by
   obtain ⟨y, g, run, act⟩ := h.running
   have reach := h.reached
   have history := allAgree_of_agreeing returnAgrees R m reach
@@ -387,7 +387,7 @@ machine at which the callee begins to the end of its last row, a word of a
 storage in a root there before the call, neither its slots nor its length, keeps
 its value, or an event writes or consumes a place at or above the storage. -/
 theorem call_word {before : Store} {args : List (String × Held)} {rt : Root → Option Ty}
-    {out : List Owned} (h : Begun w m before args) (checked : Checked w before args rt)
+    {out : List Owned} (h : CallWrites.Begun w m before args) (checked : Checked w before args rt)
     (path : DirectPath R.code R.env w.call.strand w.call.depth m n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
     (old : w.Old p.root) (stands : Standing p.root m.store) (nc : ∀ c, p.root ≠ .constant c)
