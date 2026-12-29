@@ -525,7 +525,7 @@ theorem Here.spent_taking (h : Here R src m prior s f strand fn s0 st0 inputs)
     decide
   have source := (h.source_or_blocked ordinary jumps).resolve_right fun blocked =>
     ((blocked (fun _ _ _ => False) False).1 _ _ _ ran).elim
-  obtain ⟨pi, fuel, stmt, rowEq, row, _⟩ := h.second_row premises expressions writes none_ moves second
+  obtain ⟨pi, fuel, stmt, _, rowEq, row, _⟩ := h.second_row premises expressions writes none_ moves second
   obtain ⟨e, he, _⟩ := partMove_moves moves
   have kids : RowKids e s0.stmt :=
     row_kids (statement_grown premises.reads h.mem h.stands) form he fun ret => absurd ret other
@@ -696,7 +696,7 @@ theorem Here.spent_apart (h : Here R src m prior s f strand fn s0 st0 inputs)
     decide
   have source := (h.source_or_blocked ordinary jumps).resolve_right fun blocked =>
     ((blocked (fun _ _ _ => False) False).1 _ _ _ ran).elim
-  obtain ⟨pi, fuel, stmt, rowEq, row, _⟩ := h.second_row premises expressions writes none_ moves second
+  obtain ⟨pi, fuel, stmt, _, rowEq, row, _⟩ := h.second_row premises expressions writes none_ moves second
   obtain ⟨e, he, _⟩ := partMove_moves moves
   have derived := stmt_derived premises.reads h.mem h.stands
   obtain ⟨moved, rows⟩ := apart_moves derived.self kind inside place he

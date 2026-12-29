@@ -25,7 +25,7 @@ theorem Here.second_noncall (h : Here R src m prior s f strand fn s0 st0 inputs)
     (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) (second : f.point.phase = afterPartMove)
     (ret : move.stmt.prod ≠ "return_stmt") (passed : propagated? move.stmt = none)
     (jumps : PlainJump R src m f strand)
-    (opening : ∀ (pi : PosInfo) (fuel : Nat), pi.stmt = move.stmt →
+    (opening : ∀ (pi : PosInfo) (fuel : Nat), pi.stmt = move.stmt → 2 ≤ fuel →
       AtRow R src env start m prior s f st0 strand fn ⟨fn.name, f.point.pos, 0, none⟩ pi
         (secondReads R src fn f.point move) fuel move.written →
       Begun R src m prior s f st0 inputs strand fn ⟨fn.name, f.point.pos, 0, none⟩ pi []
@@ -40,11 +40,11 @@ theorem Here.second_noncall (h : Here R src m prior s f strand fn s0 st0 inputs)
   refine ⟨fun _ => by rw [second]; decide, ?_⟩
   rcases h.source_or_blocked (by rw [second]; decide) jumps with source | blocked
   case inr => exact blocked _ _
-  obtain ⟨pi, fuel, stmt, rowEq, row, image⟩ := h.second_row premises expressions writes none_ moves second
+  obtain ⟨pi, fuel, stmt, enough, rowEq, row, image⟩ := h.second_row premises expressions writes none_ moves second
   have code : Code.rowAt (R.code src) f.point f.act = stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo
       ⟨fn.name, f.point.pos, 0, none⟩ f.readAct fn pi := by
     rw [source, rowEq f.act, ← h.own]
-  obtain ⟨spent, ran, lands⟩ := opening pi fuel stmt row (by
+  obtain ⟨spent, ran, lands⟩ := opening pi fuel stmt enough row (by
     refine ⟨h.along, ?_⟩
     have stood := Stood.start (m := m) (prior := prior) (s := s) (f := f) (st0 := st0) (strand := strand) premises.validity
     rw [code] at stood

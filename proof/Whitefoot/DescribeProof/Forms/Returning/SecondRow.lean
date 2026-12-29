@@ -119,7 +119,7 @@ theorem Here.second_row (h : Here R src m prior s f strand fn s0 st0 inputs)
     (expressions : ExpressionsTake R src env start m prior) (writes : WritesTake R src env start m prior)
     (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
     (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) (second : f.point.phase = afterPartMove) :
-    ∃ (pi : PosInfo) (fuel : Nat), pi.stmt = move.stmt ∧
+    ∃ (pi : PosInfo) (fuel : Nat), pi.stmt = move.stmt ∧ 2 ≤ fuel ∧
       (∀ act, sourceRowOf (R.params src) (R.source src) posInfo f.point act =
         stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨fn.name, f.point.pos, 0, none⟩ act fn pi) ∧
       AtRow R src env start m prior s f st0 strand fn ⟨fn.name, f.point.pos, 0, none⟩ pi
@@ -137,7 +137,7 @@ theorem Here.second_row (h : Here R src m prior s f strand fn s0 st0 inputs)
     exact none_
   have edges := h.second_edges none_ moves second
   obtain ⟨some_, listed, _⟩ := h.listed premises.accepts premises.reads
-  refine ⟨{ pi with stmt := move.stmt, scope := move.names f.point.pos ++ pi.scope }, s0.stmt.tokens.length * 4 + 8, rfl,
+  refine ⟨{ pi with stmt := move.stmt, scope := move.names f.point.pos ++ pi.scope }, s0.stmt.tokens.length * 4 + 8, rfl, by omega,
     fun act => ?_, {
       ready := h.ready
       at_ := h.at_
@@ -248,7 +248,7 @@ theorem Here.second_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     decide
   rcases h.source_or_blocked ordinary jumps with source | blocked
   case inr => exact blocked _ _
-  obtain ⟨pi, fuel, stmt, rowEq, row, image⟩ := h.second_row premises expressions writes none_ moves second
+  obtain ⟨pi, fuel, stmt, _, rowEq, row, image⟩ := h.second_row premises expressions writes none_ moves second
   have plain : s0.stmt.prod ≠ "for_stmt" ∧ s0.stmt.prod ≠ "atomic_stmt" := by
     rcases kind with k | ⟨k, _⟩ <;> rw [k] <;> decide
   have statement : RootTypes.rowStmt fn f.point.pos s0 = pi.stmt := (RootTypes.rowStmt_some moves).trans stmt.symm

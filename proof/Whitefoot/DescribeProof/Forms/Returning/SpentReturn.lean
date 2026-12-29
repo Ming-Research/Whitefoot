@@ -164,7 +164,7 @@ theorem Here.spent_return (h : Here R src m prior s f strand fn s0 st0 inputs)
     decide
   have source := (h.source_or_blocked ordinary jumps).resolve_right fun blocked =>
     ((blocked (fun _ _ _ => False) False).1 _ _ _ ran).elim
-  obtain ⟨pi, fuel, stmt, rowEq, row, _⟩ := h.second_row premises expressions writes none_ moves second
+  obtain ⟨pi, fuel, stmt, _, rowEq, row, _⟩ := h.second_row premises expressions writes none_ moves second
   have prod : move.stmt.prod = "return_stmt" := (partMove_prod moves).trans kind
   have ret : pi.stmt.prod = "return_stmt" := by rw [stmt, prod]
   have only : pi.stmt.kids.filter (·.prod == "expr") = [e] := by rw [stmt, one]
