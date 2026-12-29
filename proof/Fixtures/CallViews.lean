@@ -360,16 +360,19 @@ private def comparedWindows (z : Int) : Bool × Bool :=
   let st := entryRoots setting outer
   let s := storeOf [("x", .owned (projV [2, 3, 4])), ("y", .owned (projV [2, 3, 7])),
     ("a", .ref (pl "x")), ("b", .ref (pl "y"))]
-  let a : ArrivalAt setting := { store := s, entry := s, history := ([] : List Root), took := fun _ => none,
-    place := fun r => some (pl (if r == "a^" then "x" else if r == "b^" then "y" else r)) }
+  let a : ArrivalAt setting :=
+    { store := s, entry := s, history := ([] : List Root), took := fun _ => none,
+      place := fun r => some (pl (if r == "a^" then "x" else if r == "b^" then "y" else r)) }
   let b := { a with store := s.setRoot (rootOf "x") (some (.owned (projV [1, 3, 7]))) }
-  let v : SValuation := { base := fun x => some (if x == entryVerName "b^" then projV [2, 3, z]
-    else projV [2, 3, 4]), own := fun _ => none, place := a.place, took := a.took }
+  let v : SValuation :=
+    { base := fun x => some (if x == entryVerName "b^" then projV [2, 3, z] else projV [2, 3, 4]),
+      own := fun _ => none, place := a.place, took := a.took }
   let params := (entryFrame setting outer a).roots
   let call := tableCall st inner "shorten"
   let memo := evalAll setting v st
   let atVersion := call.gives setting v memo st.tyOf
-  (rowAgrees setting st inner v a b params &&
+  let result : RootEntry setting.toRelSetting := ⟨"out", rootOf "out", o 0, u64⟩
+  (rowExecuted setting inner.callee params result s b.store && rowAgrees setting st inner v a b params &&
     decide (atVersion = some ([projV [1, 3, z], projV [2, 3, z]], u 0)),
     decide (atVersion.bind (fun pair => pair.1.head?) =
       (storeGives setting "shorten" s params).bind (fun pair => pair.1.head?)))
