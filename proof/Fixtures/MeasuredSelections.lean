@@ -42,6 +42,7 @@ def formation (w : Owned) (ok : Bool) : Bool :=
     placeUnder σ current v "p^" [] == some obj && formalPlace σ current v a "p^" [] == some obj &&
     sameHeld (a.store.get? obj) (some (.owned w)) && decide (σ.referent ty = some (.owned slotsT)) &&
     σ.measure (.owned slotsT) "len" w == some 2 && evalInt σ.toRelSetting f e == some 2 &&
+    extentAt σ current v a "p^" [] ty none &&
     typed slotsT w == ok && extentAt σ current v a "p^" [] ty (some e) == ok &&
     takes current v a act == ok
 
@@ -58,8 +59,9 @@ def direct64 := entryRoots σ
 
 -- The binder alone cannot put i inside the run. Each element owns two
 -- independent windows. Only the guarded element's selected field supplies len.
-def shelfInput := { input with inv := Inventory.of
-  [("Shelf", { fields := [{ name := "first", ty := page64 }, { name := "second", ty := page64 }] })] }
+def shelfInput := { input with
+  inv := Inventory.of [("Shelf", { fields := [
+    { name := "first", ty := page64 }, { name := "second", ty := page64 }] })] }
 
 def shelves := entryRoots shelfInput.chapterSetting
   { fn := "shelves", params := [("s", .ref (.run false (ownTy "Shelf")), true)], ctx := {},
