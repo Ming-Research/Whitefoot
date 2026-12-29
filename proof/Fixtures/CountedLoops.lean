@@ -124,7 +124,9 @@ def missesNone : Option (List (List String × List String × Bool × Bool)) := d
   let some [(p, back)] := c.nexts.lookup q | none
   targets.mapM fun r => do
     let less := { h with writes := h.writes.filter (·.1 != r) }
-    let states := statesOf c ObligationProblem.derives
+    let code := { c with table := c.table.map fun (pt, into) =>
+      (pt, if pt == q then .header e acts less else into) }
+    let states := statesOf code ObligationProblem.derives
     let entering := (← states.lookup e).applyAll acts
     let start ← states.lookup q
     let input := (← states.lookup p).applyAll back
