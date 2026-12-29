@@ -105,4 +105,102 @@ theorem operation_since {w : Witness R} {permits : HostPermits}
     rw [empty _ pending]
     exact ⟨congrArg Frame.point frame, same⟩
 
+variable {w : Witness R} {permits : HostPermits} {fn : SourceFn} {s0 : Tree}
+  {initial S : State (R.setting src)} {inputs args out : SValuation → Prop} {a b : ArrivalAt (R.setting src)}
+  {d : SymEdge (R.setting src)} {first : List (Act (R.setting src))} {aside : List String}
+
+/-- A root read after cleanup is either at this activation's own binding
+or was already readable at the start of the row. -/
+theorem operation_store (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (here : Here R src made earlier s g strand fn s0 initial inputs)
+    (kept : OthersKeep R src env made earlier)
+    (going : GoingFrom R src made earlier s g S args (some a) strand.reach d store events ctl
+      first [] [] roots aside b out)
+    (fromRow : ∀ r ∈ (S.applyAll first).roots, referentBinding r.1 = none ∨ ∃ y ∈ initial.roots, y.1 = r.1) :
+    f.point = d.dst ∧ (OwnPlaces g.readAct (S.applyAll first) b →
+      SameOn (ReadUnder ((S.applyAll first).applyAll (roots.map Act.leave)) b) b.store m.store) := by
+  have before := execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _))
+  have reach := newest_reached before
+  have recording := ExitHistory.recording (owned_reached h free reach).1
+  obtain ⟨n, sub, step, _⟩ := left_by h free ex ready arrives row
+  obtain ⟨z, _, found, _, _, _, beside⟩ :=
+    end_step recording row.ready row.running here.reach_plain row.row step going
+  obtain ⟨dst, same⟩ := operation_since h free ex ready arrives row going.leads sub step found
+  refine ⟨dst, fun places => ?_⟩
+  have ended : ∀ x ∈ goneNames S d [] roots,
+      ∀ y ∈ ((S.applyAll first).applyAll (roots.map Act.leave)).roots, y.1 ≠ x := by
+    intro x mem
+    rw [← State.applyAll_append]
+    have off := (mem_gone.mp mem).2
+    rw [going.acts] at off
+    exact off
+  refine (end_same (extra := []) (gone := roots) beside (fun _ mem => by cases mem) going.left.apart ended places).trans (sameOn_fewer same ?_)
+  have mine : g.readAct.1 = s := by rw [here.own]; exact ready_own h free reach row.ready
+  obtain ⟨_, z, foundZ, _, _, _, callers, frames⟩ := row.ready
+  obtain rfl := Option.some.inj (row.running.symm.trans foundZ)
+  rintro x (⟨k, rfl⟩ | ⟨y, mem, p, at_, root⟩)
+  · exact True.intro
+  rw [← root]
+  rw [← State.applyAll_append] at mem
+  rw [going.places] at at_
+  rcases fromRow y (left_roots mem).1 with own | ⟨r, hr, eq⟩
+  · rw [reading_place own] at at_
+    obtain rfl := Option.some.inj at_
+    exact mine
+  · rw [← eq] at at_
+    exact placed_readable (R := R) (src := src) (f := g) (state := initial) (stores_within h free before) mine
+      (fun o no => kept.apart s g _ callers o foundZ frames no initial here.state) r hr p at_
+
+open _root_.Kernel.DescribeProof.Formed (liveEdges walkLeaves)
+
+/-- Finish the acts of a statement that resumes after an operation, with
+no hidden slots at the destination. The edge used for the row proof and
+the original call edge share a destination and the same scope ends. -/
+theorem operation_walk (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) (known : CodeKnown R src)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    (here : Here R src made earlier s g strand fn s0 initial inputs)
+    (kept : OthersKeep R src env made earlier)
+    {e : SymEdge (R.setting src)} {c : SymCall (R.setting src)}
+    (live : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn)
+    (source : e.src = g.point) (dst : d.dst = e.dst) (caller : d.dst.caller = g.point.caller)
+    (called : e.call = some c)
+    {given : ArrivalAt (R.setting src)} {values : SValuation → Prop}
+    (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts c.info (walkLeaves e c.after).2 initial inputs given values)
+    {taken late : List (Act (R.setting src))}
+    (split : walkLeaves e c.after = (late, first ++ taken)) (whole : taken ++ late = roots.map Act.leave)
+    (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = []) :
+    let C := callContinuation (R.setting src) (initial.applyAll e.acts) c.info
+    GoingFrom R src made earlier s g C args (some a) strand.reach d store events ctl
+      first [] [] roots aside b out →
+    (∀ r ∈ (C.applyAll first).roots, referentBinding r.1 = none ∨ ∃ y ∈ initial.roots, y.1 = r.1) →
+    a.sameBut b → (C.applyAll first).WellFormed = true →
+    (∀ x ∈ roots, (C.applyAll first).formal? x = none) →
+    (∀ v, out v → CoversUnder (R.setting src) (C.applyAll first) b v →
+      versionsFollow (R.setting src) (C.applyAll first) v b = true) →
+    let T := (C.applyAll (walkLeaves e c.after).2).readMeasures
+    ∃ last vs view gone, ActsTaken (R.setting src) C (walkLeaves e c.after).2 a last args vs ∧
+      a.sameBut last ∧ R.Moment src m prior s f view gone ∧
+      TakenAt R src m prior s f T (walkLeaves e c.after).1 last vs view gone ∧
+      ∀ U, R.stateAt src (SPt.of f.point) = some U →
+        ∀ x ∈ (T.applyAll (walkLeaves e c.after).1).roots, Root.binding f.readAct x.1 ∈ gone →
+          ∃ ver, (x.1, ver) ∈ U.roots := by
+  intro C going fromRow same wf formal follow
+  obtain ⟨point, saved⟩ := operation_store h free ex ready arrives row here kept going fromRow
+  obtain ⟨present, U, state, fewer⟩ := operation_next h.accepts h.reads known here.mem live source
+    (dst.symm.trans point.symm) called at_ split whole
+  have moment := operation_moment h free ex ready arrives row going caller state (by rw [going.acts]; exact fewer)
+  have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
+  obtain ⟨places, holds, leaves⟩ := operation_cleanup h free reach here kept row.row going fromRow present
+  refine finish_walk h.laws split whole going.along.taken same wf formal follow moment ?_ holds (saved places) empty
+  rw [← row.own]
+  exact leaves
+
 end Kernel.DescribeProof.InPlaceCalls
