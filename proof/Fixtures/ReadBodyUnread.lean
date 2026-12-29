@@ -36,6 +36,12 @@ def listed {T : Type} [DecidableEq T] (whole : String) (inp : Inputs T) : List (
 
 /-- Programs with the forms left unread. -/
 def leaving : List (String × List (String × String)) := [
+  ("fn f(p: &Array<u64, 3>, xs: Array<u8, 2>) -> result: u64 reads(p) { return p^[xs.len]; }",
+    [("order", "return p^[xs.len];")]),
+  ("fn f(xs: Array<u8, 2>) -> result: u64 pure { let r = &xs.len; return r^; }",
+    [("arrayLength", "let r = &xs.len;")]),
+  ("fn f(xs: Array<Array<u8, 2>, 1>) -> result: u64 pure { return xs[0_u64].len; }",
+    [("arrayLength", "return xs[0_u64].len;")]),
   ("fn f(a: u64) -> result: u64 pure { let b = a; return b; }", []),
   ("fn f(c: Shared<u64>) -> result: unit pure waits { atomic v = &c { set v^ = 1_u64; } return unit; }",
     [("untyped", "atomic v = &c { set v^ = 1_u64; }")]),

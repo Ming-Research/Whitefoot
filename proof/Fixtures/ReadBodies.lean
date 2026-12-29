@@ -191,6 +191,17 @@ abbrev Program := String × String × List String
 
 /-- One function of each statement and expression form. -/
 def forms : List Program := [
+  -- [OWN-17] also applies to erased reads and to offsets and endpoints.
+  ("a length in an offset", "fn f(xs: Array<Box<u64>, 2>, a: Array<u64, 3>) -> result: u64 pure { let old = move xs; return a[xs.len]; }", ["OWN-17"]),
+  ("a length in a loop bound", "fn f(xs: Array<Box<u64>, 2>) -> result: unit pure { let old = move xs; for (i in 0_u64 .. xs.len) { } return unit; }", ["OWN-17"]),
+  ("a proof before the move", "fn f(xs: Array<Box<u64>, 2>) -> result: unit pure { invariant size: xs.len == 2_u64; let old = move xs; return unit; }", []),
+  ("a proof after the move", "fn f(xs: Array<Box<u64>, 2>) -> result: unit pure { let old = move xs; invariant size: xs.len == 2_u64; return unit; }", ["OWN-17"]),
+  ("a proof at block exit", "fn f(xs: Array<Box<u64>, 2>, n: u64) -> result: unit pure { if n == 0_u64 { let old = move xs; invariant size: xs.len == 2_u64; } else { let other = move xs; } return unit; }", ["OWN-17"]),
+  ("a length beside a consumed field", "struct Pair { x: Box<u64>; a: Array<u8, 2>; } fn f(p: Pair) -> result: u64 pure { let old = move p.x; return p.a.len; }", ["OWN-17"]),
+  ("a revived array", "fn f(xs: Array<Box<u64>, 2>) -> result: u64 pure { let old = move xs; set xs = move old; return xs.len; }", []),
+  -- [REF-2] Reinitialization revives the binding alone.
+  ("an old reference after revival", "struct S { a: u64; b: Box<u64>; } fn f(s: S) -> result: u64 pure { let r = &s.a; let old = move s; set s = move old; return r^; }", ["REF-2"]),
+  ("a fresh reference after revival", "struct S { a: u64; b: Box<u64>; } fn f(s: S) -> result: u64 pure { let r = &s.a; let old = move s; set s = move old; set r = &s.a; return r^; }", []),
   ("arithmetic", "fn f(a: u64, b: u64) -> result: u64 pure { let c = a +wrap b; return c; }", []),
   ("a conditional", "fn f(a: u64) -> result: u64 pure { if a < 1_u64 { let b = a; } else { let c = 2_u64; } return a; }", []),
   ("a chained conditional", "fn f(a: u64) -> result: u64 pure { if a < 1_u64 { return 1_u64; } else if a < 2_u64 { return 2_u64; } return a; }", []),
