@@ -342,17 +342,17 @@ def checkPair (first second : String) (markFirst : Bool) : IO Unit := do
       !m₀.members.any (fun pair => pair.1 == g.origin) do
     throw <| IO.userError s!"wrong launch {reprStr m₁.members}"
   let isMark := fun (cl : Cell) => match cl.family with
-    | .mark v => Held.owned v == u64V 7
+    | .mark v => Held.owned v == MemberProbe.u64V 7
     | _ => false
   let isAdd := fun (cl : Cell) => match cl.family with
-    | .op z op => Held.owned z == u64V 0 && Held.owned (op (.int 64 false 1) z) == u64V 1
+    | .op z op => Held.owned z == MemberProbe.u64V 0 && Held.owned (op (.int 64 false 1) z) == MemberProbe.u64V 1
     | _ => false
   unless (if markFirst then isMark a && isAdd b else isAdd a && isMark b) do
     throw <| IO.userError "wrong families"
   for i in [0, 1] do
-    let some store := m₁.store.put p (some (u64V i)) | throw <| IO.userError "put failed"
+    let some store := m₁.store.put p (some (MemberProbe.u64V i)) | throw <| IO.userError "put failed"
     let some out := finishOne c rest fuel { m₁ with store } | throw <| IO.userError "return failed"
-    unless out.store.get? p == some (u64V (if markFirst then i + 1 else 7)) do
+    unless out.store.get? p == some (MemberProbe.u64V (if markFirst then i + 1 else 7)) do
       throw <| IO.userError "wrong member result"
 
 #eval show IO Unit from do
