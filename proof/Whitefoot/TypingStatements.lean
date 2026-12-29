@@ -44,6 +44,27 @@ inductive Goes (tc : TypeCells T) : Tape T → Row P → Prop where
   | outside (tape : Tape T) (why : String) : stuckOwner why ≠ some .typing → Goes tc tape (.outside why)
   | finish (tape : Tape T) (ctl : Control P) : Goes tc tape (.finish ctl)
 
+/-- Reading a captured key consumes one typed byte per selected place.
+The continuation sees the untouched suffix, even for an empty key. -/
+theorem Goes.readKeyBytes {tc : TypeCells T} {tape : Tape T} (ps : List Place)
+    (k : Prelude.MapKey → Row P) (next : ∀ key, key.length = ps.length → Goes tc tape (k key)) :
+    Goes tc (List.replicate ps.length (some .keyByte) ++ tape) (Row.readKeyBytes ps k) := by
+  induction ps generalizing k with
+  | nil => exact next [] rfl
+  | cons p ps ih =>
+    rw [List.length_cons, List.replicate_succ, List.cons_append, Row.readKeyBytes]
+    apply Goes.read
+    intro h ok
+    cases h with
+    | ref | range => cases ok
+    | owned v =>
+      change (Prelude.KeySet.byte (some v)).isSome = true at ok
+      obtain ⟨b, eq⟩ := Option.isSome_iff_exists.mp ok
+      simp only [eq]
+      apply ih
+      intro key len
+      exact next (b :: key) (congrArg Nat.succ len)
+
 /-- `Goes` of a guard's test. -/
 inductive TestGoes (tc : TypeCells T) : Tape T → Test → Prop where
   | read (κ : Option (Kind T)) (tape : Tape T) (p : Place) (k : Held → Test) :

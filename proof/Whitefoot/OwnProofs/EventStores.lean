@@ -1199,13 +1199,33 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
     obtain ⟨plain, root, through, self, locs⟩ := named_by U names makes place
     exact place_kind En H U good B plain root through self place locs under makes get
   | none =>
-    have unknown : ∀ {k : Subject Ty}, sa.subject = some k → Kind.admitsAt d.tc (accessKind d.context d.runs sa) h := by
+    have subject_kind : ∀ {k : Subject Ty}, sa.subject = some k → Kind.admitsAt d.tc (accessKind d.context d.runs sa) h := by
       intro k key
-      have kind : accessKind d.context d.runs sa = none := by unfold accessKind; rw [place, key]
-      rw [kind]
-      trivial
+      unfold accessKind
+      rw [place, key]
+      cases k with
+      | word => trivial
+      | key r =>
+        obtain ⟨x, i, n⟩ := r
+        cases n with
+        | none => trivial
+        | some n =>
+          have held := makes.2.2
+          simp only [accessHeld, place, key, Option.all_some, keyHeld] at held
+          split at held
+          · simp only [Option.any_eq_true, Bool.and_eq_true] at held
+            obtain ⟨byte, _, _, valid⟩ := held
+            rw [get] at valid
+            cases h with
+            | owned v =>
+              change (Prelude.KeySet.byte (some v)).isSome = true
+              have eq : Prelude.KeySet.byte (some v) = some byte := eq_of_beq valid
+              rw [eq]
+              rfl
+            | ref | range => cases valid
+          · cases held
     cases key : sa.subject with
-    | some k => exact unknown key
+    | some k => exact subject_kind key
     | none =>
       cases names with
       | itself _ _ _ eq => rw [eq] at place; cases place
@@ -1227,7 +1247,7 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
           · exact absurd state (U.no_state x)
         · rw [eq] at place
           cases place
-        · exact unknown byte
+        · exact subject_kind byte
 
 end Site
 

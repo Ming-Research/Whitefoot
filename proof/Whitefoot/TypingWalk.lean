@@ -11,7 +11,7 @@ stuck where one is not of the type its form asks: an offset that is no
 functions of those values. This file states what the rows ask of them.
 
 - `Kind` says what a held value is: a value of a type, a reference, or a
-  reference to a run of elements. `nodeTape` and `guardTape` list the kinds
+  reference to a run of elements, or a byte read for a map key. `nodeTape` and `guardTape` list the kinds
   the reads and consumptions of a node, and of its guard, give, in order, as
   chapter 7's view types their places (`accessKind`).
 - `codeWalk`, `headerWalk` and `operandWalk` follow the rows of
@@ -40,6 +40,8 @@ inductive Kind (T : Type) where
   | value (t : T)
   | ref
   | run (entries : Bool)
+  /-- One owned u8 read by a map subscript [OP-4]. -/
+  | keyByte
   deriving DecidableEq, Repr
 
 section
@@ -51,10 +53,10 @@ def Kind.admits (tc : TypeCells T) : Kind T → Held → Prop
   | .value t, .owned v => fitsTy tc t v = true
   | .ref, .ref _ _ => True
   | .run entries, .range b es _ => b.keyed = entries ∧ fitsTy tc tc.word (.int 64 false es.length) = true
+  | .keyByte, .owned v => (Prelude.KeySet.byte (some v)).isSome = true
   | _, _ => False
 
-/-- `Kind.admits` where chapter 7's view may give no kind, as at a byte of a
-map's key: then nothing is known of the value. -/
+/-- Where chapter 7's view gives no kind, nothing is known of the value. -/
 def Kind.admitsAt (tc : TypeCells T) : Option (Kind T) → Held → Prop
   | some κ, h => κ.admits tc h
   | none, _ => True
@@ -81,8 +83,8 @@ def placeTyAt (b : Body T) (tc : TypeCells T) (p : RPlace T) : Option T :=
   | _ => b.placeTy tc p
 
 /-- What an access that reads or consumes gives, as chapter 7's view names
-it: a binding read whole, or a place below one by its type. No kind is given
-of a key's bytes, nor of the boundaries of a run of segments, which are no
+it: a binding read whole, a key byte, or a place below a binding by its type. No kind is given
+of the boundaries of a run of segments, which are no
 word, nor of what a one-word cell's word holds, which no row of a source
 reads: only a body the implementation supplies does [SHARE-3]. -/
 def accessKind (c : Ctx T) (runs : String → Option Bool) (sa : SAccess T) : Option (Kind T) :=
@@ -95,6 +97,7 @@ def accessKind (c : Ctx T) (runs : String → Option Bool) (sa : SAccess T) : Op
       else (placeTyAt c.body c.tc p).map .value
   | none =>
     match sa.subject, sa.locs with
+    | some (.key ⟨_, _, some _⟩), _ => some .keyByte
     | none, [.path ⟨.binding x, []⟩] => bindingKind c.body runs x
     | _, _ => none
 
@@ -244,6 +247,7 @@ def between (tc : TypeCells T) (sub? : Option Subscript) (base lo hi : Kind T) :
       | some sub => do slot tc sub; pure (.run false)
       | none => outside "a run of a base with no subscript"
     | .value _ => outside "a referent step of a value that is no reference"
+    | .keyByte => untyped
   else outside "a run endpoint that is no u64"
 
 /-- The number of elements of a run (`withCount`). -/
@@ -353,6 +357,7 @@ def steps : Nat → List Tree → Walk T Unit
         if hasNode s'.kids "range_tail" then rangeStep fuel (.run entries) s' more else element fuel (s' :: more)
       | .run _, [] => outside "a range reference's referent read whole"
       | .value _, _ => outside "a referent step of a value that is no reference"
+      | .keyByte, _ => untyped
     | .leaf _ :: a :: more =>
       if hasNode more "range_tail" then rangeStep fuel .ref s rest
       else

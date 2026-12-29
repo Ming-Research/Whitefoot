@@ -129,7 +129,8 @@ private def savedKeyTape (n : Nat) : Tape OwnFixture.T :=
 
 example : ¬ Kind.admitsAt OwnFixture.cells ((savedKeyTape 1)[1]?.join)
     (.owned (.int 64 false 97)) := by
-  decide +kernel
+  change ¬ (false = true)
+  decide
 
 /-! ## Where the map and the set lie
 
