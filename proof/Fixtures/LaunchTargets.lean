@@ -203,6 +203,23 @@ example {R : Reader} (w : Witness R) (src : SourceProgram) (start : EntryStart)
   ⟨LaunchTarget.witnessFacts w src start received env history places types views judges facts,
     LaunchTarget.witnessHeader w src start received env history m f loop r⟩
 
+/-- The lower member fixes the state order. A certified comparison
+cannot choose the reverse order, even if the state is absent. -/
+example {c : Started SiteCode} {env : Env} {history : Machine SourcePt → Ledger}
+    {f : Frame SourcePt} {k j : Nat} {p q : SitePlace} {ask : Option (List Stated)}
+    {l r : Loc String}
+    (pair : (siteReading c env history).Pair c.code.judges f.point k j p q ask l r) :
+    (decide (j < k)) ∈ ordersOf ask :=
+  LaunchFrame.actualOrder pair
+
+/-- Two different iterations can see different values at the same
+source offset. A literal or header value comes from the launch. -/
+example (L : Ledger) (a : ActId) (r : String) (pos : SPos) :
+    LaunchFrame.observed L a [some 2] 0 (.value r pos) = some 2 ∧
+    LaunchFrame.observed L a [some 5] 0 (.value r pos) = some 5 ∧
+    LaunchFrame.observed L a [some 5] 0 (.lit 3) = some 3 :=
+  ⟨rfl, rfl, rfl⟩
+
 private def memberFrame : Frame SourcePt :=
   let outer : ActId := ([], 0)
   let member : MemberAt := ⟨"main", [1], outer, [], [], [("a", outer)], []⟩
