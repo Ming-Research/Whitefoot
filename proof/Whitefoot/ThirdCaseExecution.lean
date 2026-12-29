@@ -72,7 +72,7 @@ def ownership (ms : List M) (movePos : SPos := [3]) (start : EntryStart := {}) :
     (top p).any (fun f =>
       let place := Place.binding f.act (binderName "built" [0])
       match p.store.get? place with
-      | some (.owned v) => v.live == 1 && (q.store.get? place).isNone &&
+      | some (.owned v) => v.allocations == 1 && (q.store.get? place).isNone &&
           (top q).any fun g => q.store.get? (Place.binding g.act "run") == some (.owned v)
       | _ => false) &&
     atPoint r "total" [7] 4 && live r == 1 && live s == 0 &&
