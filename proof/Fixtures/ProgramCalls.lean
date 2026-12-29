@@ -711,7 +711,11 @@ def firstBoundaries : Bool := Id.run do
       | none => false
       | some c =>
         f.boundary.waits == c.waits && c.params.map Prod.fst == f.boundary.params.map (·.name) &&
-          c.results.length == f.boundary.results.length && c.row.isEmpty && (contractOf src f.name).isNone
+          c.results.length == f.boundary.results.length && c.row.isEmpty &&
+          (contractOf src f.name).any fun contract =>
+            contract.params == f.boundary.params.map (·.name) &&
+              contract.result == (if f.name == "main" then "status" else "result") &&
+              contract.requires.isEmpty && contract.ensures.isEmpty
 
 #guard firstBoundaries
 
@@ -729,8 +733,10 @@ def secondBoundaries : Bool := Id.run do
   return ["main", "fill", "total"].all fun name =>
     let old := secondCaseParamTys secondCaseSource name
     let same := match secondCaseContract secondCaseSource name, contractOf secondText name with
-      | none, none => name != "fill"
-      | some x, some y => x.params == y.params && x.result == y.result && countBound x && countBound y
+      | some x, some y =>
+        x.params == y.params && x.result == y.result &&
+          if name == "fill" then countBound x && countBound y
+          else x.requires.isEmpty && y.requires.isEmpty && x.ensures.isEmpty && y.ensures.isEmpty
       | _, _ => false
     same && (b.callables.find? (·.inst.fn.name == name)).any fun c =>
       old.length == c.params.length && (old.zip c.params).all fun ((x, t, _), y, u) =>
@@ -740,6 +746,5 @@ def secondBoundaries : Bool := Id.run do
 
 #guard secondBoundaries
 #guard callVerdicts secondText == some []
-#eval (offsetUses, firstBoundaries, secondBoundaries, callVerdicts secondText)
 
 end Kernel.ReadProgram.Fixtures
