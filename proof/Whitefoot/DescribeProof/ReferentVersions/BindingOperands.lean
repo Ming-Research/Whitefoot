@@ -133,7 +133,7 @@ theorem BindingOperands.atJoin (was : BindingOperands S v) (laws : StateLaws σ)
     (formed : joinFormed j fork inputs = true) (wfs : ∀ s ∈ inputs, s.WellFormed = true)
     (input : inputs[i]? = some S) (choice : (v.atJoin S a j i).choosesIn (join σ j fork inputs).readMeasures) :
     BindingOperands (join σ j fork inputs).readMeasures (v.atJoin S a j i) := by
-  obtain ⟨_, _, take⟩ := FormsProof.join_taken_of_choice laws formed wfs input
+  obtain ⟨_, _, take, _⟩ := FormsProof.join_taken laws formed wfs input
     (w := v.atJoin S a j i) (by simp [SValuation.atJoin]) choice
   have quiet := join_parts_wf laws (j := j) (fork := fork) (inputs := inputs) (wellFormed_iff.mp take.jwf)
   have more := readMeasures_more laws quiet.2
