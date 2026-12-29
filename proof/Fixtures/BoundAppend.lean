@@ -1,0 +1,153 @@
+import Fixtures.ComparedCalls
+
+/-! # The supplied append called through join (FN-4) -/
+
+namespace ComparedCalls.BoundAppend
+
+open Kernel Probe.Calls RelProbe StateProbe StateProof.ComparedCalls StateProof.SuppliedComparison
+
+def layout : StateSetting :=
+  { Grow.CheckedWindow.setting [] with
+    measurePath := fun _ _ m => if m == "len" then some [Layout.len] else
+      if m == "cap" then some [Layout.cap] else none
+    rowWrites := fun _ => [
+      ("destination", { path := [], selection := .window "free" }),
+      ("destination", { path := [], selection := .measure "len" }),
+      ("source", { path := [], selection := .window "filled" }),
+      ("source", { path := [], selection := .measure "len" })] }
+
+private def lengthOf (x : String) : Term := .measure (.deref (.name x)) "len"
+private def beforeLength (x : String) : Term := .measure (.deref (.entry (.name x))) "len"
+
+def signature : EntrySig layout :=
+  let ps := [("destination", T.ref window), ("source", T.ref window)]
+  { fn := "append", params := ps.map fun (x, t) => (x, t, true)
+    ctx := { params := ps, written := ps.map Prod.fst }
+    contract := {
+      params := ps.map Prod.fst, result := "result"
+      requires := [.rel (.cmp .le (lengthOf "source")
+        (.sub (.measure (.deref (.name "destination")) "cap") (lengthOf "destination")))]
+      ensures := [
+        ⟨none, .rel (.cmp .ge (lengthOf "destination") (beforeLength "destination"))⟩,
+        ⟨none, .rel (.cmp .ge (lengthOf "destination") (beforeLength "source"))⟩,
+        ⟨none, .rel (.cmp .eq (lengthOf "source") (.lit 64 false 0))⟩] } }
+
+def call : Realization FTy Nat :=
+  { Grow.CheckedWindow.caller with
+    states := fun _ _ => { Grow.CheckedWindow.atCall with
+      resolve := fun p => some (.path ⟨p.root, p.steps.map fun s => match s with
+        | .measure "cap" => .measure Layout.cap
+        | .measure "len" => .measure Layout.len
+        | .part w => .part .record w
+        | _ => stepOf s⟩) } }
+
+def values : List (RootEntry layout.toRelSetting) :=
+  (suppliedArgs.take 2).map fun (x, h) => { name := x, root := rootOf x, held := h, ty := T.ref window }
+
+def m := machine (held 1 0 [some 7, none])
+
+theorem caller_judged : ArgumentsApart call m frame "main" 0 through joinBoundary suppliedArgs :=
+  argumentsApart_of (by decide +kernel)
+
+private def base (a : ComparedPart) : Place := ⟨a.place.root, []⟩
+
+private def component (a : ComparedPart) : Nat :=
+  if a.declared.any (fun d => d.selection == .measure "len") then Layout.len else Layout.slots
+
+private instance (p : Place) (pre : Path) (i : Nat) (xs : Path) (a : ComparedPart) :
+    Decidable (Branch p pre i xs a) := by
+  unfold Branch
+  split <;> infer_instance
+
+private def layoutCheck (a b : ComparedPart) : Bool :=
+  if a.argument == b.argument && !a.descriptor && !b.descriptor && !a.contractRead && !b.contractRead &&
+    (a.writes || b.writes) && !(a.declared.any fun x => b.declared.any fun y =>
+      overlapAtEveryPosition x.declared y.declared) then
+    decide (Branch (base a) [] (component a) [] a ∧ Branch (base a) [] (component b) [] b ∧
+      component a ≠ component b)
+  else true
+
+private def selects (a : ComparedPart) (f : CallEffect) : Bool :=
+  (!a.writes || (!a.support && f.access.write)) &&
+    if a.support then call.standsAt m frame "main" 0 (f.access.path.upTo 0) &&
+      (call.selectedAt m frame "main" 0 (f.access.path.upTo 0)).any (·.storage == a.place)
+    else call.standsAt m frame "main" 0 f.access.path &&
+      (call.selectedAt m frame "main" 0 f.access.path).any fun z => z.places.any (·.covers a.place)
+
+private theorem selection {a : ComparedPart} {f : CallEffect} (h : selects a f = true) :
+    Selection call m frame "main" 0 a f := by
+  obtain ⟨write, at_⟩ := Bool.and_eq_true_iff.mp h
+  refine ⟨fun w => ?_, fun supp => ?_, fun terminal => ?_⟩
+  · simpa [w] using write
+  · rw [ite_eq_left supp] at at_
+    obtain ⟨stands, sel⟩ := Bool.and_eq_true_iff.mp at_
+    obtain ⟨z, hz, eq⟩ := Option.any_eq_true.mp sel
+    exact ⟨0, z, stands, hz, eq_of_beq eq⟩
+  · rw [ite_eq_right (by simp [terminal])] at at_
+    obtain ⟨stands, sel⟩ := Bool.and_eq_true_iff.mp at_
+    obtain ⟨z, hz, mem⟩ := Option.any_eq_true.mp sel
+    exact ⟨z, .inl ⟨stands, hz⟩, List.any_eq_true.mp mem⟩
+
+private def trace (a : ComparedPart) (e : CallEffect) : Bool :=
+  (appendBoundary.params.findIdx? (·.name == a.argument) == some e.arg) &&
+  (!a.writes || e.access.write) &&
+  (if a.contractRead then decide (e ∈ footprint appendBoundary through.args)
+   else decide (e ∈ appendBoundary.substRow through.args) &&
+     a.declared.any fun d => e.declared.any (writtenAs d)) &&
+  (joinBoundary.substRow through.args ++ footprint joinBoundary through.args).all fun f =>
+    !covers e f || selects a f
+
+private theorem trace_sound {a : ComparedPart} {e : CallEffect} (h : trace a e = true) :
+    Origin appendBoundary through.args a e ∧
+      ∀ f, FromEffect appendBoundary joinBoundary through.args a e f → Selection call m frame "main" 0 a f := by
+  obtain ⟨h, all⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨h, kind⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨arg, write⟩ := Bool.and_eq_true_iff.mp h
+  refine ⟨⟨eq_of_beq arg, fun row => ?_, fun clause => ?_, fun w => ?_⟩, fun f hf => ?_⟩
+  · rw [ite_eq_right (by simp [row])] at kind
+    obtain ⟨mem, rest⟩ := Bool.and_eq_true_iff.mp kind
+    obtain ⟨d, hd, rest⟩ := Option.any_eq_true.mp rest
+    obtain ⟨ss, hs, ok⟩ := Option.any_eq_true.mp rest
+    exact ⟨of_decide_eq_true mem, d, ss, hd, hs, ok⟩
+  · rw [ite_eq_left clause] at kind
+    exact of_decide_eq_true kind
+  · simpa [w] using write
+  · have mem : f ∈ joinBoundary.substRow through.args ++ footprint joinBoundary through.args := by
+      cases c : a.contractRead with
+      | true => exact (hf.clause c).2
+      | false => exact List.mem_append_left _ (hf.row c).2.1
+    have ok := List.all_eq_true.mp all f mem
+    apply selection
+    simpa only [hf.cover, Bool.not_true, Bool.false_or] using ok
+
+private def evidence (parts : List ComparedPart) : Bool :=
+  parts.all fun a => (a.descriptor ||
+    (appendBoundary.substRow through.args ++ footprint appendBoundary through.args).any (trace a)) &&
+      parts.all (layoutCheck a)
+
+private theorem separated {parts : List ComparedPart} (h : evidence parts = true) :
+    ComparedPart.separated parts = true := by
+  have each := List.all_eq_true.mp h
+  apply transfer caller_judged refinement
+  · intro a ha nd
+    have traceExists := (Bool.and_eq_true_iff.mp (each a ha)).1
+    rw [nd, Bool.false_or] at traceExists
+    obtain ⟨e, _, he⟩ := List.any_eq_true.mp traceExists
+    exact ⟨e, trace_sound he⟩
+  · intro a ha b hb same da db ca cb wr decl _ _ _ _ _ _
+    have ok := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (each a ha)).2 b hb
+    have writes := Bool.or_eq_true_iff.mpr wr
+    unfold layoutCheck at ok
+    rw [ite_eq_left (by simp [same, da, db, ca, cb, writes, decl])] at ok
+    exact .inr ⟨base a, [], component a, component b, [], [], of_decide_eq_true ok⟩
+
+theorem entered : comparedApart layout signature m.store values = true := by
+  have h : (comparisonParts layout signature m.store values).any evidence = true := by decide +kernel
+  obtain ⟨parts, eq, each⟩ := Option.any_eq_true.mp h
+  unfold comparedApart
+  rw [eq]
+  show ComparedPart.separated (parts ++ []) = true
+  rw [List.append_nil]
+  exact separated each
+
+end ComparedCalls.BoundAppend
