@@ -121,9 +121,6 @@ def localReads (next : String) : List String :=
 def localLoop (next : String) : Source :=
   mainOf ([array "c" 6, array "d" 6] ++ times 2 (localReads next ++ ["set d[i] = i;"]))
 
-#guard (derived (localLoop "c")).contains ([2], 1, .loop)
-#guard !(derived (localLoop "d")).contains ([2], 1, .loop)
-
 /-- Copy three elements through two reference parameters. -/
 def copyParameters : Source :=
   programOf (["alias exit_status = std::process::exit_status;",

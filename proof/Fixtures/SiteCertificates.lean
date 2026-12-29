@@ -100,6 +100,16 @@ def localRoots (next : String) : Source :=
   fill [] (DerivedSites.localReads next ++ ["set d[i] = i;"])
     (first := [DerivedSites.array "c" 6, DerivedSites.array "d" 6]) (range := "2_u64")
 
+#guard (DerivedSites.derived (DerivedSites.localLoop "c")).contains ([2], 1, .loop)
+#guard !(DerivedSites.derived (DerivedSites.localLoop "d")).contains ([2], 1, .loop)
+
+/-- The same private holder has two shapes. Neither the header's target
+nor its endpoints can be shared across the outer iterations. -/
+def localCover (access : String) : Source :=
+  fill [] ["let r = &c[0_u64..4_u64];", "for (k in 0_u64..2_u64) {",
+    "  if i < r^.len {", "    " ++ access, "  }", "  set r = &w^[1_u64..5_u64];", "}"]
+    (first := outer.take 1 ++ ["  let w = &c[0_u64..6_u64];"]) (range := "2_u64")
+
 /-- The inner range repeats both endpoints of the outer range. -/
 def nestedRun (index : String) : Source :=
   fill [] [s!"set s^[{index}] = i;"] (first := run ++ ["  let s = &r^[0_u64..64_u64];"]) (range := "2_u64")
@@ -743,6 +753,9 @@ def expected : List (String × Source × List (String × Bool)) := [
     unlike "set r^[0_u64] = i;", [("PAR-3: write c[r 0][r 1][0], write c[r 0][r 1][0]", false)]),
   ("two reads through ranges rebound inside each iteration",
     localRange "let seen = r^[i];", [("holds", true)]),
+  ("two reads through private covers", localCover "let seen = r^[i];", [("holds", true)]),
+  ("different suffixes below private covers", localCover "set r^[i] = i;",
+    [("PAR-3: write c[r 0][r 1][i], write c[r 0][r 1][i]", false)]),
   ("iteration zero after rebinding can write iteration one's first element",
     localRange "set r^[i] = i;", [("PAR-3: write c[r 0][r 1][i], write c[r 0][r 1][i]", false)]),
   ("a shared header with one range shape", unlike "set r^[i] = i;" "&c[1_u64..5_u64]", [("holds", true)]),
