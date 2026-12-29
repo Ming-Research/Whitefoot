@@ -710,6 +710,9 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
       ((ph = 4 ∨ ph = 9) ∧ (pt.phase = 4 ∨ pt.phase = 9 ∨ ¬ startsWhole f.body = true) ∨
         ph = 14 ∧ startsWhole f.body = true ∧ ReturnsAt t) → Next src pt0 { pt with phase := ph } :=
     fun empty => C.ended five six other empty
+  have toJoin (h : returning) (starts : startsWhole f.body = true) :
+      Next src pt0 { pt with phase := 14 } :=
+    ended (leaves h) (.inr ⟨rfl, starts, origin h⟩)
   have fromThirteen : pt.phase = 13 → (pi.stmt.prod = "return_stmt" ∨ pi.stmt.prod = "let_stmt") →
       ∀ {est own first ph}, (ph = 14 ∧ startsWhole f.body = true ∨ ph = 9 ∧ ¬ startsWhole f.body = true) →
       RowFinishes (Onward src pt0 act)
@@ -831,8 +834,8 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
          | exact C.returns five six (leaves (.inr ⟨by assumption, _, by assumption⟩)) (.inr (.inr (by assumption)))
          | exact C.joined other (atEnd (.inr (.inr (by assumption)))) (.inl rfl)
          | exact C.joined other (leaves (.inl (by assumption))) (.inr rfl)
-         | exact ended (leaves (.inl (by assumption))) (.inr ⟨rfl, by assumption⟩)
-         | exact ended (leaves (.inr ⟨by assumption, _, by assumption⟩)) (.inr ⟨rfl, by assumption⟩)
+         | exact toJoin (.inl (by assumption)) (by assumption)
+         | exact toJoin (.inr ⟨by assumption, _, by assumption⟩) (by assumption)
          | exact ended (atEnd (.inr (.inl (by assumption)))) (.inl ⟨.inl rfl, .inr (.inl (by assumption))⟩)
          | exact ended (leaves (.inl (by assumption))) (.inl ⟨.inl rfl, .inr (.inr (by assumption))⟩)
          | exact ended (leaves (.inr ⟨by assumption, _, by assumption⟩)) (.inl ⟨.inl rfl, .inr (.inr (by assumption))⟩)
