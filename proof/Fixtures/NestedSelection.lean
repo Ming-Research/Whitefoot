@@ -114,7 +114,6 @@ theorem siteOf {m : M} {f : Frame SourcePt} (found : nestedFrame m = some f) :
   have id : st.id = [0] := by
     unfold Machine.strand? at lookup
     simpa using List.find?_some lookup
-  dsimp only at rest
   split at rest
   · rename_i g gs pending mode frames
     split at rest
@@ -187,11 +186,12 @@ theorem nested :
     exact swapOwner_twice _ _ _
   have slots := selected.targets
   simp [Held.renamed, Held.targets, Place.renamed, slot, base, Place.binding, Place.below, parent] at slots
-  refine ⟨f, qs, q, _, there.history, launch, site, act, array, holder, ⟨k, member, taken⟩, valid,
+  refine ⟨f, qs, q, (Held.ref slot).renamed (names f), there.history, launch, site, act, array, holder, ⟨k, member, taken⟩, valid,
     mem, listed, both.1, ?_⟩
   rw [← slots] at selected
   unfold parent at renamed
-  simpa only [renamed, Place.below, Place.binding] using selected
+  rw [renamed] at selected
+  exact selected
 
 #print axioms nested
 
