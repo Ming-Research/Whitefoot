@@ -294,3 +294,68 @@ def readSum : SiteCode :=
     throw <| IO.userError s!"the statements that touch the sum: {found.touches.eraseDups}; {found.wrong}"
 
 end StatementCover
+
+namespace OrderedCellProbe
+open Kernel DerivedSites MemberProbe
+
+def ordered : Env := ({} : Env).inOrder
+
+def nextSite (c : SiteCode) : Nat → Machine SourcePt → Option (Machine SourcePt × Cell)
+  | 0, _ => none
+  | n+1, m => do
+    let st ← m.strand? []
+    guard (st.id == [])
+    match st.mode, st.pending, st.frames with
+    | .run, [], f :: _ =>
+      match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+      | .ok _ _ (.overlap members [cl] _) =>
+        guard (f.origin == [] && members.length == 2 && cl.elements.isNone)
+        return (m, cl)
+      | _ => nextSite c n (← stepBy c ordered m [])
+    | _, _, _ => nextSite c n (← stepBy c ordered m [])
+
+def snapshot (f : Frame SourcePt) := (f.point, f.act, f.dests, f.children, f.origin)
+
+def finishOne (c : SiteCode) (rest : List (Frame SourcePt)) :
+    Nat → Machine SourcePt → Option (Machine SourcePt)
+  | 0, _ => none
+  | n+1, m => do
+    let st ← m.strand? []
+    if st.frames.length ≤ rest.length then
+      guard (st.frames.map snapshot == rest.map snapshot)
+      return m
+    finishOne c rest n (← stepBy c ordered m [])
+
+def checkPair (first second : String) (markFirst : Bool) : IO Unit := do
+  let src := mainOf (["  let s = 10_u64;"] ++ times 2 [first] ++ times 2 [second])
+  let c := siteCodeOf (codeOf src)
+  let some (m, a) := nextSite c fuel (Machine.start c) | throw <| IO.userError "missing first launch"
+  let some m₀ := stepBy c ordered m [] | throw <| IO.userError "first launch stuck"
+  let some (later, b) := nextSite c fuel m₀ | throw <| IO.userError "missing second launch"
+  let some m₁ := stepBy c ordered later [] | throw <| IO.userError "second launch stuck"
+  let some st := m₁.strand? [] | throw <| IO.userError "lost strand"
+  let g :: rest := st.frames | throw <| IO.userError "lost frames"
+  let p := Place.binding ([], 0) (binderName "s" [0])
+  unless a.cell == p && b.cell == p && g.origin == [(m.counts []).started + 2] &&
+      g.act == (g.origin, 0) && !(m₁.trace.any fun e => g.origin.isPrefixOf e.origin) &&
+      m₁.members.contains (g.origin, ⟨[], (m.counts []).sites + 1, 0, false⟩) &&
+      !m₀.members.any (fun pair => pair.1 == g.origin) do
+    throw <| IO.userError s!"wrong launch {reprStr m₁.members}"
+  let isMark := fun (cl : Cell) => match cl.family with
+    | .mark v => Held.owned v == u64V 7
+    | _ => false
+  let isAdd := fun (cl : Cell) => match cl.family with
+    | .op z op => Held.owned z == u64V 0 && Held.owned (op (.int 64 false 1) z) == u64V 1
+    | _ => false
+  unless (if markFirst then isMark a && isAdd b else isAdd a && isMark b) do
+    throw <| IO.userError "wrong families"
+  for i in [0, 1] do
+    let some store := m₁.store.put p (some (u64V i)) | throw <| IO.userError "put failed"
+    let some out := finishOne c rest fuel { m₁ with store } | throw <| IO.userError "return failed"
+    unless out.store.get? p == some (u64V (if markFirst then i + 1 else 7)) do
+      throw <| IO.userError "wrong member result"
+
+#eval show IO Unit from do
+  checkPair "    set s = 7_u64;" addOne true
+  checkPair addOne "    set s = 7_u64;" false
+end OrderedCellProbe
