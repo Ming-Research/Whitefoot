@@ -53,7 +53,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   have sid := ExitOthers.strand_id hs
   have reached := hfrom.next_reached
   have binders := StatementBindings.typed_step (src := .strand s) reach
-    (StatementBindings.bindersTyped_reached reach) hfrom.2.2.2.1
+    (StatementBindings.bindersTyped_reached reach) hfrom.goes
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
   have stored := call_store step
   have strands := Strands.call_strands step

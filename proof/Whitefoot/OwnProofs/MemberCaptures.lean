@@ -243,7 +243,7 @@ theorem Ordered.captures (h : Ordered R sizes last)
   rcases after with rfl | mid
   · have pw : Passed R sizes last w := ⟨start.tail timed, finish⟩
     obtain ⟨y, fy, rfl⟩ := view_strand found'
-    have all := carried_view (kept u w src ⟨p.reach, timed.1, finish⟩) (h.stood p) (h.stood pw) p.reach (h.untaken pw) ne timed.1 fx rx mem fy act
+    have all := carried_view (kept u w (.strand t₀.id) ⟨p.reach, timed.1, finish⟩) (h.stood p) (h.stood pw) p.reach (h.untaken pw) ne timed.1 fx rx mem fy act
     exact ⟨fun rest shape => .inr (all.1 rest shape), all.2⟩
   obtain ⟨y, fy, ry⟩ := Shows.reads (last := last) (.inr ⟨t₀, mid⟩) found'
   have memX := List.mem_of_find?_eq_some fx
