@@ -185,7 +185,7 @@ private theorem described (only : SourceOnly R src env start) (h : R.Described s
 theorem history (only : SourceOnly R src env start) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior) :
     DescribedSoFar (R := shadow R fn x) src env start received m prior :=
-  ⟨so.execution, so.inOrder, fun ms suffix => described only (so.before ms suffix)⟩
+  ⟨so.execution, so.inOrder, so.calls, fun ms suffix => described only (so.before ms suffix)⟩
 
 /-- The same described execution and the same calling row witness failure
 of OldRowsPassArguments after changing the unused table. This needs a source
