@@ -162,6 +162,12 @@ theorem passes (h : (Q.selected ms ss n).Passes u v) : Q.run.Passes u v := by
   | refl => exact .refl _
   | step _ _ _ s first _ ih => exact .step _ _ _ s (actual path first) ih
 
+theorem passes_iff (hi : i ≤ n) (hj : j ≤ n) :
+    (Q.selected ms ss n).Passes (ms j) (ms i) ↔ j ≤ i := by
+  refine ⟨fun rest => ?_, fun le => segment le hi⟩
+  obtain ⟨k, hk, eq⟩ := before path hi rest
+  exact (ArrivalValues.index_eq path.run (Nat.le_trans hk hi) hj eq).symm ▸ hk
+
 theorem through_iff (le : i ≤ n) :
     (Q.selected ms ss n).PassesThrough (ms i) u ↔ ∃ k ≤ i, u = ms k := by
   refine ⟨fun h => before path le h.2, ?_⟩

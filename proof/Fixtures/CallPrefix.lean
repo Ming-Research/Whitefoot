@@ -49,7 +49,19 @@ theorem replay (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c env
     (arrive : ∀ n, n ≤ N → CallArrival prog c r J R env e tc pr nodeOf val ms n)
     : ∀ n, n ≤ N → CallsAt prog c r J R env e tc pr nodeOf val ms n := by
   obtain ⟨sources, path⟩ := SelectedPrefix.select run
-  exact callsOnPrefixes B path ordered fun n le _ => arrive n le
+  apply callsOnSelected B path ordered
+  intro n le _
+  have a := arrive n le
+  refine { a with passed := ?_, positions := ?_ }
+  · intro j eq s st g act gn k gf gb site callee begins _
+    exact a.passed j eq s st g act gn k gf gb site callee begins
+  · intro s st fr fn i f b running at_
+    obtain ⟨calls, members, entry⟩ := a.positions s st fr fn i f b running at_
+    refine ⟨?_, ?_, entry⟩
+    · rintro u t x g v gn k gf gb site ch w cv q y ts l us begins ⟨j, lt, hu, hv, _⟩
+      exact calls u t x g v gn k gf gb site ch w cv q y ts l us begins ⟨j, lt, hu, hv⟩
+    · rintro u t x g v k w cv y ts us begins ⟨j, lt, hu, hv, _⟩
+      exact members u t x g v k w cv y ts us begins ⟨j, lt, hu, hv⟩
 
 end
 
