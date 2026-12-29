@@ -335,4 +335,16 @@ example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
 
 #print axioms Kernel.Realized.ArrivedOn.resumeQuiet
 
+/-- An observer with a frame cannot be a completed child of a join.
+All modes that wait can be handled without the current row. -/
+example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
+    {ms : Nat → Machine P} {ss : Nat → StepSource} {n : Nat}
+    (path : Q.ArrivedOn ms ss n) {s t : StrandId} {st other : Strand P} {u : Machine P}
+    (step : stepBy Q.code Q.env (ms n) s = some u)
+    (found : (ms n).strand? s = some st) (pending : st.pending = [])
+    (waiting : st.mode ≠ .run) (ne : t ≠ s) (lookup : (ms n).strand? t = some other)
+    (busy : other.frames ≠ []) :
+    OtherStrands.Quiet (StrandLocal.Readable t other.holding) (ms n) u :=
+  OtherStrands.step_quiet path pending ne lookup busy
+
 end Kernel.ArrivalValues
