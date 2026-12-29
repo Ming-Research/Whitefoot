@@ -1,3 +1,6 @@
+import Whitefoot.Chapter6
+import Whitefoot.ReadRecords.Items
+import Whitefoot.ReadRecords.InstanceNames
 import Whitefoot.Typing
 import Whitefoot.RelRead
 import Whitefoot.RelLink
@@ -15,7 +18,9 @@ namespace Kernel.Prelude
 -- spec PRE-1 1634590e4d28f23e
 -- spec PRE-1 057a119e9051baa9
 def Function.block (f : Function) : Option ContractBlock := do
-  let some tree := f.contract | return ⟨[], [], []⟩
+  let some tree := f.contract | do
+    guard f.header.clauses.isEmpty
+    return ⟨[], [], []⟩
   let b ← RelRead.contractBlock tree
   guard (b.defines.length + b.requires.length + b.ensures.length == f.header.clauses.length)
   return b
@@ -132,19 +137,33 @@ def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
     (types : List Ty) (consts : List CArg) : Option Specialization :=
   f.instantiateIn f.scope inv ctx types consts
 
-/-- The selected host declaration in its interface scope. Selection of a
-host function (as opposed to a function with a source body) is L13's.
-The optional contract tree is from the same declaration as its record. -/
+/-- The instance name keys symbolic calls. The function name remains the
+one that labels the event in the host history. -/
+structure HostInstance extends Specialization where
+  id : String
+
+/-- L13 selects the host function and its arguments. Recover the contract
+only from an item whose recorded declaration agrees with that selection. -/
 def hostDeclaration (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
-    (m : Modules.ModId) (name : String) (contract : Option Tree := none) : Option Specialization := do
+    (m : Modules.ModId) (name : String) (types : List Ty := []) (consts : List CArg := [])
+    (interfaceTree : Option Tree := none) : Option HostInstance := do
   guard (m.pkg == p.stdRoot && p.isRegistered m)
   let [d] := (p.view m.interfaceFile).decls.filter (fun d => d.name == name && d.kind == .func) | none
   guard (d.isPublic && !d.body && !d.header.row.isEmpty)
+  let contract ← if d.header.clauses.isEmpty then some none else do
+    let tree ← interfaceTree
+    let [item] := tree.kids.filter (fun i => (ReadRecords.readItem m.interfaceFile i).1 == .decl d) | none
+    let node ← item.kids.find? (·.prod == "fn_decl")
+    let block ← node.kids.find? (·.prod == "contract_block")
+    return some block
   let f : Function := { name := "::".intercalate ("std" :: m.path ++ [name]),
                         header := d.header, contract, rangeNames := [] }
   let sc := NameScope.of pr l3 p m m.interfaceFile d
-  let app ← f.instantiateIn sc (Inventory.ofProgram pr l3 p) [] [] []
-  return { app with fn := { app.fn with host := true } }
+  let app ← f.instantiateIn sc (Inventory.ofProgram pr l3 p) [] types consts
+  let args := types.map (Ty.toTyRef 0) ++ app.consts.map (CArg.toTyRef 0)
+  let id := if args.isEmpty then f.name else
+    ReadRecords.instanceName { fn := .decl m name, tys := args }
+  return { app with id, fn := { app.fn with host := true } }
 
 def specializationOf (name : String) (types : List Ty) (consts : List CArg := [])
     (inv : Inventory := Inventory.of []) (ctx : List Bound := []) : Option Specialization :=

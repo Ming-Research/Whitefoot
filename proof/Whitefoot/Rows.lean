@@ -87,6 +87,7 @@ structure LinkedDecl where
   effects : List (Bool × String × RowRegion)
   contract : Contract
   operation : Option String
+  hostName : Option String := none
   consts : List String := []
 
 /-- A source read from its derivation tree: its aliases, each a name and the

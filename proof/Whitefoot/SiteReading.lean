@@ -417,7 +417,7 @@ def linkedAt? (n : Tree) : Option LinkedDecl := do
   guard (d.params.length == (callArgs n.kids).length)
   match t.kind with
   | .host fn writes _ =>
-    guard (d.operation.isNone && fn == t.name && writes == (d.effects.filter Prod.fst).map (·.2.1))
+    guard (d.operation.isNone && d.hostName == some fn && writes == (d.effects.filter Prod.fst).map (·.2.1))
   | .supplied _ => guard d.operation.isSome
   return d
 

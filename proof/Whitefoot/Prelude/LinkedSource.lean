@@ -19,6 +19,7 @@ histories end the execution [HOST-2]. -/
 inductive CallName where
   | supplied (index : Nat)
   | host (fn : Fn Ty RelClause) (ends : Bool := false)
+  | hostInstance (app : HostInstance) (ends : Bool := false)
 
 /-- The point a row enters the supplied definition of an index at. -/
 def suppliedPt (i : Nat) : SourcePt := { fn := suppliedFn, pos := [i] }
@@ -64,6 +65,7 @@ def linkedParams (prm : RowParams) (tc : TypeCells Ty) (apps : List Application)
         | some app, some fn => some (suppliedTarget tc app i fn)
         | _, _ => none
       | some (.host fn ends) => some (hostTarget tc fn ends)
+      | some (.hostInstance app ends) => some { hostTarget tc app.fn ends with name := app.id }
       | none => none }
 
 /-- A source's rows linked with the supplied definitions its calls name. -/
@@ -81,25 +83,30 @@ def linkedDecl (fn : Fn Ty RelClause) (contract : Contract) (operation : Option 
   let effects ← projectedRow b.row
   guard (contract.params == b.params.map (·.name))
   return { params := b.params.map fun p => (p.name, p.mode, p.type),
-           results := b.results, waits := b.waits, effects, contract, operation, consts }
+           results := b.results, waits := b.waits, effects, contract, operation, consts,
+           hostName := if fn.host then some fn.name else none }
 
 /-- The declarations of this linked source by instance name. A host
 contract with clauses needs the original block from its declaration.
 Leaving a declaration out denies its call a site. -/
 def LinkedCode.withDeclarations (code : LinkedCode SourcePt) (src : Source)
-    (calls : List ((String × Nat) × CallName))
-    (contracts : String → Option Contract := fun _ => none) : Source :=
+    (calls : List ((String × Nat) × CallName)) : Source :=
   let supplied := code.definitions.filterMap fun d => do
     let app ← d.selected
     let consts := app.consts.flatMap fun a => (constTerm a).names
     let decl ← linkedDecl d.fn app.contract (some app.fn.name) consts
     return (d.fn.name, decl)
   let hosts := calls.filterMap fun (_, name) => do
-    let .host fn _ := name | none
-    let contract ← (contracts fn.name).orElse fun _ => do
+    match name with
+    | .supplied _ => none
+    | .hostInstance app _ =>
+      let consts := app.consts.flatMap fun a => (constTerm a).names
+      return (app.id, ← linkedDecl app.fn app.contract none consts)
+    | .host fn _ =>
       guard (fn.boundary.requires.isEmpty && fn.boundary.ensures.isEmpty)
-      return { params := fn.boundary.params.map (·.name), result := "result", requires := [], ensures := [] }
-    return (fn.name, ← linkedDecl fn contract none)
+      let contract : Contract :=
+        { params := fn.boundary.params.map (·.name), result := "result", requires := [], ensures := [] }
+      return (fn.name, ← linkedDecl fn contract none)
   { src with linked := supplied ++ hosts }
 
 end Kernel.Prelude

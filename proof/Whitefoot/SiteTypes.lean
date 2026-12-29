@@ -36,24 +36,34 @@ private def modules : Modules.Params where
 
 private def typing : L3Params := { opNames := [] }
 
-/-- A bundle by itself has no std module graph. Recover qualified host
-names from the host declarations in the same inventory as the cells.
-Keep the outer array constructor for element and offset judgments. -/
-private def linkedType (inv : Inventory) (src : Source) (w : Modules.TyW) : Option Ty := do
-  let host : Modules.Path → Option Ty := fun q => do
-    let path ← match q.root with
-      | .std => some ("std" :: q.comps)
-      | .here => some (src.expand q.comps)
-      | _ => none
-    let name := "::".intercalate path
-    guard (src.linked.isEmpty == false && (inv.find? (.host name)).isSome)
-    return .named (.host name) [] [] []
-  match w with
-  | [.name q 0] => host q
-  | [.name a 2, .name q 0, .const ⟨.num n, none⟩] =>
-    guard (a.single? == some "Array")
-    return arrayTy (← host q) n
-  | _ => none
+/-- A bundle by itself lacks the std graph. Use the ordinary elaborator
+for each readable subtree. When a host name needs the inventory, rebuild
+its enclosing constructors from the same TYPE-6 lookup and FN-2 arguments. -/
+private def linkedType (inv : Inventory) (src : Source) (sc : NameScope) :
+    Nat → Modules.TyW → Option Ty
+  | 0, _ => none
+  | fuel + 1, w => do
+    if let some t := declaredTy sc w then return t
+    match w with
+    | .run :: rest => return .run false (← linkedType inv src sc fuel rest)
+    | .name q k :: rest =>
+      if k == 0 then
+        guard rest.isEmpty
+        let path ← match q.root with
+          | .std => some ("std" :: q.comps)
+          | .here => some (src.expand q.comps)
+          | _ => none
+        let name := "::".intercalate path
+        guard (inv.find? (.host name)).isSome
+        return .named (.host name) [] [] []
+      let (items, []) ← takeItems rest.length k rest | none
+      let found ← (lookup sc (typeNameUse q none default)).toOption
+      let args ← items.mapM fun item => do
+        match item with
+        | [.const c] => return TArg.c (← (elabConst sc none default c).toOption)
+        | _ => return TArg.ty (← linkedType inv src sc fuel item)
+      return namedTy found args sc
+    | _ => none
 
 def read (src : Source) : SiteTypes :=
   if src.structs.isEmpty && src.enums.isEmpty && src.linked.isEmpty then
@@ -79,8 +89,8 @@ def read (src : Source) : SiteTypes :=
           let sc := NameScope.of modules typing p bundleModule file d
           let mode := fun (x : Modules.Param) =>
             let t := paramMT sc x
-            let resolved := if t.reads then t else
-              ((linkedType inv src x.ty).map fun u =>
+            let resolved := if t.reads || src.linked.isEmpty then t else
+              ((linkedType inv src sc x.ty.length x.ty).map fun u =>
                 if x.kind == "&" then MT.ref (RefKind.ofReferent u) else .owned u).getD t
             (x.name, resolved)
           let sig : SiteSignature :=

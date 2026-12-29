@@ -318,9 +318,9 @@ def clockRecord : Option Bool := do
   let l ← CallForms.link text
   let calls ← CallForms.namedCalls l.src false []
   let calls := calls.map fun (key, name) => (key, match name with
-    | .host fn ends => CallName.host (if fn.name == app.fn.name then app.fn else fn) ends
+    | .host fn ends => if fn.name == app.fn.name then CallName.hostInstance app ends else name
     | other => other)
-  let src := l.code.withDeclarations l.src calls fun n => if n == app.fn.name then some app.contract else none
+  let src := l.code.withDeclarations l.src calls
   let prm := linkedParams l.prm (L3.actualCells (Inventory.of []) L3.segmentsLengths) [] [] calls
   let d ← src.linked.lookup "std::time::now"
   let f ← src.fn? "sample"
@@ -363,10 +363,44 @@ private def reserveInterface := interfaceOf "process"
 #guard (hostDeclaration hostParams { opNames := [] } copyInterface.1
   ⟨Modules.Reader.stdDir, ["text"]⟩ "host_copy_bytes").isNone
 
+private def linkedHosts (apps : List HostInstance) : Option (Source × RowParams) := do
+  let l ← CallForms.link (FirstCaseCorners.textOf (CallForms.mainOf [CallForms.exits "0_u8"]))
+  let calls := apps.zipIdx.map fun (app, i) => (("main", i), CallName.hostInstance app)
+  return (l.code.withDeclarations l.src calls,
+    linkedParams l.prm (L3.actualCells (Inventory.of []) L3.segmentsLengths) [] [] calls)
+
+private def copyContract : Option Bool := do
+  let read := fun tree => hostDeclaration hostParams { opNames := [] } copyInterface.1
+    ⟨Modules.Reader.stdDir, ["text"]⟩ "host_copy_bytes" (interfaceTree := some tree)
+  guard (read reserveInterface.2).isNone
+  let app ← read copyInterface.2
+  let (src, prm) ← linkedHosts [app]
+  let target ← prm.target "main" 0
+  let d ← (siteStateParams src prm).declared target.name
+  return d.contract.requires.length == 2 && d.contract.ensures.length == 2 &&
+    (d.contract.requires.zip app.contract.requires).all (fun (x, y) => x.same y) &&
+    (d.contract.ensures.zip app.contract.ensures).all fun (x, y) =>
+      x.body.same y.body && x.route.any (·.variant == "Ok")
+
+#guard copyContract == some true
+
 private def reserve : Option Bool := do
-  let app ← hostDeclaration hostParams { opNames := [] } reserveInterface.1
-    ⟨Modules.Reader.stdDir, ["process"]⟩ "release_map_reserve"
-  return app.fn.boundary.params.head?.any (·.type == Ty.prelude "ConcurrentHashMap" [Ty.u64])
+  let read := fun t => hostDeclaration hostParams { opNames := [] } reserveInterface.1
+    ⟨Modules.Reader.stdDir, ["process"]⟩ "release_map_reserve" [t]
+  let a ← read Ty.u64
+  let b ← read (.int 8 false)
+  let (src, prm) ← linkedHosts [a, b]
+  let check : Nat → Ty → Option Bool := fun i t => do
+    let target ← prm.target "main" i
+    let .host fn writes false := target.kind | none
+    let d ← src.linked.lookup target.name
+    let state ← (siteStateParams src prm).declared target.name
+    let some (MT.ref (.one map)) := state.ctx.params.lookup "map" | none
+    let expected := Ty.prelude "ConcurrentHashMap" [t]
+    return fn == "std::process::release_map_reserve" && writes == ["meter"] &&
+      map == expected && d.params.head?.any (·.2.2 == expected) && state.contract.result == "freed" &&
+      d.effects == [(false, "map", { path := [] }), (true, "meter", { path := [] })]
+  return a.id != b.id && check 0 Ty.u64 == some true && check 1 (.int 8 false) == some true
 
 #guard reserve == some true
 
