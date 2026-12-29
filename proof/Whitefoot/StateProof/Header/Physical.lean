@@ -37,7 +37,7 @@ private theorem descend {idx : String → Option Int} {part q : Path} {last : Bo
     obtain ⟨⟨r, t⟩, hw, eq⟩ := Option.map_eq_some_iff.mp found
     cases eq
     rw [← below_twice]
-    exact ih a r t ((owned_below ha part).trans hv) hw
+    exact ih a r _ ((owned_below ha part).trans hv) hw
   | none =>
     rw [hv] at found
     dsimp only at found
@@ -95,7 +95,76 @@ theorem Spine.physical (law : Slots σ tc own) (sp : Spine σ tc own ty ss ps)
         obtain ⟨move, bound, shape, typed⟩ := slotStep law hb ha base hk hi
         refine .step rfl move bound shape typed ?_
         exact descend (idx := contentIndex memo) (u := u)
-          (last := (w.at? (σ.slotsPath ty)).any fun a => decide (k < a.partCount)) tail ha
+          (last := (w.at? (σ.slotsPath ty)).any fun (a : Owned) => decide (k < a.partCount)) tail ha
           (fun _ _ _ a b => ih ht rest a b) found
+
+
+variable {q : Place} {ks : List Place}
+
+theorem Spine.under (law : Slots σ tc own) (sp : Spine σ tc own ty ss ps)
+    (follows : Follows memo val ((ps.flatMap StepR.syms).zip ss.subscripts))
+    (bases : Bases σ tc own s rt (contentIndex memo) p ty ss)
+    (found : selectedPlace σ s (contentIndex memo) ty (.ref p ks) ss = some q) :
+    Walk tc val s rt (.one p) ps q := by
+  unfold selectedPlace at found
+  dsimp only at found
+  split at found
+  · next empty =>
+    cases found
+    obtain rfl := List.isEmpty_iff.mp empty
+    cases sp
+    exact .done
+  · cases ha : ownedAt s p with
+    | none => rw [ha] at found; cases found
+    | some a =>
+      rw [ha] at found
+      cases hr : walkPath σ (contentIndex memo) a ty ss with
+      | none => simp [hr] at found
+      | some pair =>
+        obtain ⟨r, t⟩ := pair
+        simp only [Option.bind_eq_bind, Option.bind_some, hr] at found
+        cases found
+        exact sp.physical law follows bases ha hr
+
+/-- A captured range has its own ordered list. Only the selected
+element needs the descriptor facts for the remaining path. -/
+def StartBases (σ : StateSetting) (tc : TypeCells T) (own : σ.Ty → Option T)
+    (s : Store) (rt : Root → Option T) (idx : String → Option Int)
+    (ty : σ.Ty) (ss : SPath) : Sel → Prop
+  | .one a => Bases σ tc own s rt idx a ty ss
+  | .elems base es => ∀ x rest el b z a, ss = .index x :: rest → σ.element ty = some el →
+      own ty = some b → idx x = some z → es[z.toNat]? = some a →
+      (∃ t, RowEdit.storageAt tc s rt base = some t ∧ tc.elem t = tc.elem b ∧
+        tc.keyed t = (tc.entryView b).isSome) ∧ Bases σ tc own s rt idx a el rest
+
+theorem Spine.fromCapture {start : Sel} (law : Slots σ tc own) (sp : Spine σ tc own ty ss ps)
+    (follows : Follows memo val ((ps.flatMap StepR.syms).zip ss.subscripts))
+    (bases : StartBases σ tc own s rt (contentIndex memo) ty ss start)
+    (found : selectedPlace σ s (contentIndex memo) ty (start.capture ks) ss = some q) :
+    Walk tc val s rt start ps q := by
+  cases start with
+  | one p => exact sp.under (ks := ks) law follows bases found
+  | elems base es =>
+    cases sp with
+    | nil | field | payload => contradiction
+    | @index _ el b i x rest tail hb he _ _ pair =>
+      cases hz : contentIndex memo x with
+      | none => simp [Sel.capture, selectedPlace, hz] at found
+      | some z =>
+        by_cases low : 0 ≤ z
+        · cases ha : es[z.toNat]? with
+          | none => simp [Sel.capture, selectedPlace, hz, low, guard, he, derefStep, ha] at found
+          | some a =>
+            have under : selectedPlace σ s (contentIndex memo) el (.ref a) rest = some q := by
+              simpa [Sel.capture, selectedPlace, hz, low, guard, he, derefStep, ha] using found
+            obtain ⟨⟨t, storage, elem, keyed⟩, next⟩ := bases x rest el b z a rfl he hb hz ha
+            obtain ⟨hi, ht⟩ := unpair (i := i) (is_ := tail.flatMap StepR.syms)
+              (xs := rest.subscripts) (val := val) follows hz
+            have bound := List.getElem?_eq_some_iff.mp ha
+            refine .step rfl ?_ ?_ rfl ?_ (pair.under law ht next under)
+            · simp [selStep, hi, ha]
+            · simp [Sel.stepBound, Sel.len?, hi, bound.choose]
+            · simp [RowEdit.slotBase, StepR.baseTy?, storage, elem, keyed]
+        · simp [Sel.capture, selectedPlace, hz, low, guard, StateProof.option_failure] at found
 
 end Kernel.HeaderPaths
