@@ -3,8 +3,6 @@ import Whitefoot.DescribeProof.OwnWriteTyped
 import Whitefoot.DescribeProof.CreatedStates
 import Whitefoot.DescribeProof.EdgeLeaves
 import Whitefoot.DescribeProof.SuppliedEntry
-import Whitefoot.DescribeProof.EntryArguments
-import Whitefoot.DescribeProof.PassedRows
 
 /-!
 # The unheld states in the description of a run (#2011)
@@ -117,7 +115,7 @@ even when the strand has pending work after the creating row. -/
 theorem objectStatesKept_of_parts (ways : WaysKept) (references : ReferencesSelect)
     (referents : ReferentsTyped) (alike : ReferentsLedAlike) (keys : RootKeysKept)
     (frames : FramesAgree) (reach : ParametersReachStorage) (led : WrittenPlacesLed)
-    (expressions : ExpressionsTakeActs)
+    (expressions : ExpressionsTakeActs) (passes : RowsPassArguments) (apart : EntryArgumentsApart)
     (supplied : ∀ R src env start received m' m prior,
       DescribeProof.ObjectStates.SuppliedBirthsMeet R src env start received m' m prior) : ObjectStatesKept := by
   intro covered formed typed others rows R w permits src env start received h free m prior so
@@ -130,7 +128,7 @@ theorem objectStatesKept_of_parts (ways : WaysKept) (references : ReferencesSele
     exact (so.before _ (List.suffix_refl _)).2
   · subst eq
     have before := DescribeProof.soFar_before so (List.suffix_refl _)
-    have entered := libraryEntered rowsPassArguments entryArgumentsApart covered formed typed others rows ways
+    have entered := libraryEntered passes apart covered formed typed others rows ways
       references R w permits src env start received h free _ _ before
     exact objectStep (h.runsAt free (DescribeProof.newest_reached so.execution)).toLandsAt covered entered
       (values R w permits src env start received h free _ _ before) (supplied _ _ _ _ _ _ _ _) so

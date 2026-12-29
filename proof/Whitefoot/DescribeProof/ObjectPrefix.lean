@@ -189,7 +189,8 @@ theorem objects_step {sp : SourceStateParams (R.setting src)} {tc : TypeCells R.
     · obtain ⟨rfl, tail⟩ := List.cons.inj same
       obtain ⟨rfl, rfl⟩ := List.cons.inj tail
       have met := step.supplied s f o ⟨done, ready, absent, present⟩ ty own created
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, as_, _⟩ := created
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _,
+        _entry, _marked, _decl, _named, _params, _required, as_, _⟩ := created
       exact meets_other types as_ mapped met
     · have there := stays (reaches_between rest m ex0 shorter)
         (OtherStep.Inv.path (newest_reached (execution_suffix _ _ _ ex0 shorter)) (OtherStep.Inv.start _)) present
