@@ -28,6 +28,20 @@ theorem readChanged {s : Store} {place : Place} {next : Held → Row SourcePt}
     ReadyAt child.reach s (.read place next) ∧ s.get? (child.reached place) = some v :=
   bindingRead x whereAt active got
 
+/-- Use the source checks and the chosen launch, without any facts
+about executions of later member rows. -/
+theorem noWaitingHost {Q : Type} {J : Judges Q} {views : SourcePt → SiteView Q}
+    {m u b : Machine SourcePt} {s : StrandId} {ty : SourceTyping}
+    (edge : Edge code env J views m u b s y k)
+    (checks : WaitPoints.Checks code.code ty) (tells : ViewsTellWaits code.code views)
+    (formed : SitesFormed code.code) (members : ViewsHaveTheirMembers code.code J views)
+    (lookup : b.strand? y = some child) (frames : child.frames = [f])
+    {fn args waits dest ps q' t events}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) b.store
+      (.finish (.host fn args waits dest ps q')) t events) :
+    waits = false :=
+  edge.noWait checks tells formed members lookup frames path
+
 end Probe.FirstLaunch
 
 #print axioms Kernel.MemberEntry.Edge.firstAt

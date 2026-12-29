@@ -32,7 +32,7 @@ theorem claimReady (change : Bool) :
           have init : (born false).store.get? x = some (.owned (u8 0)) := by decide +kernel
           have eq := Option.some.inj (init.symm.trans got)
           rw [← eq]
-          exact .inr (if_pos rfl)
+          exact .inr (ite_eq_left rfl)
       · cases move
   rcases cuts with ⟨rfl, rfl⟩ | rfl
   · refine ⟨by decide +kernel, fun no => (no rfl).elim, fun eq => (nomatch eq),
