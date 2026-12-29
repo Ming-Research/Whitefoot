@@ -189,13 +189,6 @@ section Row
 
 variable {prm : RowParams} {src : Source} {f : SourceFn} {p : SourcePt} {s0 : Tree}
 
-/-- Where the row at the point `p` of the statement `s0` evaluates `e`: the
-statement's first row, or a stage of its result list. -/
-def Placed (prm : RowParams) (src : Source) (f : SourceFn) (p : SourcePt) (s0 e : Tree) : Prop :=
-  (∃ s, Rowed f p s0 s ∧ RowCall s e) ∨
-    ∃ es i second, listStage? prm src f.name s0.stmt p.phase = some (es, i, second) ∧
-      listedExpr (scopeAt f p.pos) es i second = some e
-
 /-- What a control that begins an activation, calls the host, transfers or joins a started
 call says of the row at `p`. -/
 def Fired (prm : RowParams) (src : Source) (f : SourceFn) (p : SourcePt) (s0 : Tree) : Control SourcePt → Prop
@@ -743,6 +736,61 @@ theorem row_fired (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt}
   exact ⟨f, hf, named, s0, stands, own_execRow_finishes reach (sourceRow_fired (prm := R.params src) caller
     (by rw [named]; exact found_fn reads hf) named stands (symEdges_later stands some_)) ran⟩
 
+/-- Keep the expression's token when moving from evaluation to the target table. -/
+def EntryAt (prm : RowParams) (src : Source) (p entry : SourcePt) (name : String) : Prop :=
+  (∃ g ∈ src.fns, entry = entryOf g ∧ g.name = name) ∨
+    ∃ offset t, prm.target p.fn offset = some t ∧ t.kind = .supplied entry ∧ t.name = name ∧
+      ∃ path, AtToken prm src p offset path
+
+theorem EntryAt.forget {prm : RowParams} {source : Source} {p entry : SourcePt} {name : String}
+    (h : EntryAt prm source p entry name) : EntryOf prm source p.fn entry name := by
+  rcases h with own | ⟨offset, t, target, kind, eq, _⟩
+  · exact .inl own
+  · exact .inr ⟨offset, t, target, kind, eq⟩
+
+theorem entry_at {prm : RowParams} {source : Source} {p entry : SourcePt} {f : SourceFn}
+    {s e : Tree} {marked : Bool} (found : source.fn? p.fn = some f) (named : p.fn = f.name)
+    (stmt : stmtAt f.body p.pos = some s) (placed : Placed prm source f p s e)
+    (enters : Enters prm source f.name marked e entry) :
+    ∃ name, Names prm source f.name marked e name ∧ EntryAt prm source p entry name := by
+  obtain ⟨ck, kids, mark, ⟨n, g, callee, fn, point⟩ | ⟨n, t, callee, inst, kind⟩⟩ := enters
+  · have eq : g.name = n := by simpa using List.find?_some fn
+    exact ⟨n, ⟨ck, kids, mark, .inl callee⟩, .inl ⟨g, List.mem_of_find?_eq_some fn, point, eq⟩⟩
+  · obtain ⟨tok, token, target⟩ := Option.bind_eq_some_iff.mp inst
+    obtain ⟨c, which, first⟩ := Option.bind_eq_some_iff.mp token
+    rw [← named] at target
+    exact ⟨t.name, ⟨ck, kids, mark, .inr ⟨n, t, callee, inst, rfl⟩⟩,
+      .inr ⟨tok.start, t, target, kind, rfl, _, f, s, e, ck, c, tok, found, stmt, placed, kids,
+        which, first, rfl, rfl⟩⟩
+
+/-- A row of an accepted source at a point the program reaches that begins an
+activation enters a function of the source or a library definition, and the
+symbolic code gives what the callee is given: at a continuation of the point for a
+call, and among the starts there for a start. None ends in a self-tail transfer. -/
+theorem row_begins_at (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
+    {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st) {act : ActId} {reach : StrandReach}
+    {store store' : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow reach (sourceRowOf (R.params src) (R.source src) posInfo p act) store [] = .ok store' events ctl) :
+    match ctl with
+    | .call entry _ _ _ => ∃ name, EntryAt (R.params src) (R.source src) p entry name ∧ Gives R src p false name
+    | .start entry _ _ _ _ => ∃ name, EntryAt (R.params src) (R.source src) p entry name ∧ Gives R src p true name
+    | .tail .. => False
+    | _ => True := by
+  obtain ⟨f, hf, named, s0, stands, fired⟩ := row_fired accepts reads caller state ran
+  cases ctl with
+  | call entry args dests resume =>
+    obtain ⟨e, enters, placed⟩ := fired
+    obtain ⟨name, names, at_⟩ := entry_at (p := p) (by rw [named]; exact found_fn reads hf) named stands placed enters
+    exact ⟨name, at_, placed_given accepts reads caller state hf named stands names (placed.imp id (⟨rfl, ·⟩))⟩
+  | start entry args dest next walk =>
+    obtain ⟨e, enters, placed⟩ := fired
+    obtain ⟨name, names, at_⟩ := entry_at (p := p) (by rw [named]; exact found_fn reads hf) named stands (.inl placed) enters
+    exact ⟨name, at_, placed_given accepts reads caller state hf named stands names (.inl placed)⟩
+  | tail entry args rel =>
+    obtain ⟨s, e, rowed, kind, at_, transfers⟩ := fired
+    exact no_transfer accepts reads caller hf named stands rowed kind at_ transfers
+  | _ => exact True.intro
+
 /-- A row of an accepted source at a point the program reaches that begins an
 activation enters a function of the source or a library definition, and the
 symbolic code gives what the callee is given: at a continuation of the point for a
@@ -756,20 +804,12 @@ theorem row_begins (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
     | .start entry _ _ _ _ => ∃ name, EntryOf (R.params src) (R.source src) p.fn entry name ∧ Gives R src p true name
     | .tail .. => False
     | _ => True := by
-  obtain ⟨f, hf, named, s0, stands, fired⟩ := row_fired accepts reads caller state ran
+  have fired := row_begins_at accepts reads caller state ran
   cases ctl with
-  | call entry args dests resume =>
-    obtain ⟨e, enters, placed⟩ := fired
-    obtain ⟨name, names, at_⟩ := enters.names
-    exact ⟨name, named ▸ at_, placed_given accepts reads caller state hf named stands names (placed.imp id (⟨rfl, ·⟩))⟩
-  | start entry args dest next walk =>
-    obtain ⟨e, enters, placed⟩ := fired
-    obtain ⟨name, names, at_⟩ := enters.names
-    exact ⟨name, named ▸ at_, placed_given accepts reads caller state hf named stands names (.inl placed)⟩
-  | tail entry args rel =>
-    obtain ⟨s, e, rowed, kind, at_, transfers⟩ := fired
-    exact no_transfer accepts reads caller hf named stands rowed kind at_ transfers
-  | _ => exact True.intro
+  | call | start =>
+    obtain ⟨name, origin, gives⟩ := fired
+    exact ⟨name, origin.forget, gives⟩
+  | _ => exact fired
 
 end Source
 

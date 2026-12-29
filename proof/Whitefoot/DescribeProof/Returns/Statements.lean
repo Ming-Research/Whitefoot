@@ -38,7 +38,8 @@ def SuppliedAt (R : Reader) (src : SourceProgram) (caller entry : SourcePt) : Pr
     t.kind = .supplied entry ∧ EntryCalls.Gives R src caller false t.name ∧
     R.declaration src t.name = some (sig, ty, written) ∧
     (R.stateParams src).declared t.name = some d ∧ DeclarationAgrees R src t sig ty written d ∧
-    R.EntersWith src entry sig ∧ ¬ R.InSource src entry
+    R.EntersWith src entry sig ∧ ¬ R.InSource src entry ∧
+    ∃ path, EntryCalls.AtToken (R.params src) (R.source src) caller offset path
 
 /-- The entry immediately after this call and the path from there
 to its return row. An activation number alone does not identify the

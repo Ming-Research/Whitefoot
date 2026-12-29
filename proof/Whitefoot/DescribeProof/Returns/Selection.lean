@@ -181,16 +181,16 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
       owned row.row absent, begun.valid⟩
   obtain ⟨arrives, first⟩ := fresh_arrival h free ex ready fresh
   have plain := Others.ready_plain (h.runsAt free reach) row.ready
-  have begins : ∃ name, EntryOf (R.params src) (R.source src) g.point.fn entry name ∧
+  have begins : ∃ name, EntryCalls.EntryAt (R.params src) (R.source src) g.point entry name ∧
       EntryCalls.Gives R src g.point false name :=
-    EntryCalls.row_begins h.accepts h.reads plain at_.state
+    EntryCalls.row_begins_at h.accepts h.reads plain at_.state
       (EntryRows.source_begins (ph := 0) plain (by exact fun no => no) row.row)
   obtain ⟨name, origin, givesAt⟩ := begins
   have comparison : ((∃ fn ∈ (R.source src).fns, entry = entryOf fn ∧ info.callee = fn.name) ∨
       SuppliedAt R src g.point entry) ∧
       (∃ sig, R.SignatureOf src entry info.callee sig) ∧
       comparedApart (R.setting src) info.sig store (parameters lastFrame.act info passed) = true := by
-    rcases origin with ⟨fn, mem, atEntry, _⟩ | ⟨offset, t, there, kind, eq⟩
+    rcases origin with ⟨fn, mem, atEntry, _⟩ | ⟨offset, t, there, kind, eq, token⟩
     · have nodeName : fn.name = w.views.name fa :=
         (h.callees.functions entry fa 0 enter).source fn mem (by rw [atEntry]; exact (Formed.entry_point fn).1)
       have callee : info.callee = fn.name := by
@@ -209,7 +209,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     subst name
     suffices inst : SuppliedAt R src g.point entry from ⟨.inr inst, supplied inst⟩
     refine ⟨offset, t, sig, ty, written, d, there, kind, givesAt, decl, found, agrees,
-      .inr ⟨t.name, ty, written, layout, first, decl⟩, ?_⟩
+      .inr ⟨t.name, ty, written, layout, first, decl⟩, ?_, token⟩
     unfold Reader.InSource Source.has
     rw [missing]
     decide
@@ -219,7 +219,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     ⟨newest_reached (soFar_before so returns.before).execution, alive, returns.running, noPending, mode', tailFrames⟩
   obtain ⟨endStore, endEvents, ran, _⟩ := returns.row
   obtain ⟨offset, point⟩ := begun.point path lastOwned lastRun ran lastAct
-  refine ⟨gives, declared, comparison.1, ⟨_, _, h.runs.1 lastFrame.point fa offset point⟩,
+  refine ⟨gives, declared, comparison.1, ⟨_, _, h.runs.site lastFrame.point fa offset point⟩,
     comparison.2.1, ?_, bound.distinct,
     ⟨under, n, later, next, y, f, returns, segment.starts, step, firstRun, rfl, lastAct, bound, fresh, path⟩,
     ?_, comparison.2.2⟩

@@ -199,13 +199,13 @@ variable {C P T K : Type} [Code C P]
 /-- `RunsAgree` gives every point with a node a site in chapter 9's view, and
 `SuppliedConfined` gives a library point none, so a library point has no node. -/
 theorem supplied_has_no_node {c : C} {prog : Prog T K} {l : PointLayout P} {vm : ViewMap}
-    {nodeOf : P → Option (Nat × Nat)} {r : Realization T P} {val : Machine P → Frame P → Valuation}
+    {nodeOf : NodeMap P T} {r : Realization T P} {val : Machine P → Frame P → Valuation}
     (confined : SuppliedConfined c prog l) (sites : r.site = l.site) (runs : RunsAgree vm nodeOf r val) {p : P}
     {fn : String} (marked : l.supplied p = some fn) : nodeOf p = none := by
   cases node : nodeOf p with
   | none => rfl
   | some x =>
-    have stands := runs.1 p x.1 x.2 node
+    have stands := runs.site p x.1 x.2 node
     rw [sites, confined.1 p (by rw [marked]; exact Option.some_ne_none _)] at stands
     cases stands
 

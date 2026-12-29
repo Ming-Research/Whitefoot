@@ -121,4 +121,53 @@ theorem taken (link : Entry c tc f.point) (run : RunningFrame c env m s st f)
     · cases ss
   · cases step
 
+variable {points : NodeMap (CallPoint P) Ty} {prog : OwnProgram Ty}
+
+/-- The ownership reading places the creating declaration at this instance's
+entry. Its continuation carries no second creation. -/
+def Mapped (points : NodeMap (CallPoint P) Ty) (p : CallPoint P) : Prop :=
+  ∃ i fn, p = .enter i ∧ points.node p = none ∧
+    points.supplied p = some ⟨fn, i, true, some (.word, content)⟩
+
+theorem Mapped.lookup {p : CallPoint P} (h : Mapped points p) :
+    points.creationType prog p .word = some content := by
+  obtain ⟨i, fn, _, node, mark⟩ := h
+  simp [NodeMap.creationType, node, mark]
+
+/-- The remaining classification obligation on the linker (#2301) includes
+resumptions. No step or resource availability is needed to classify a row. -/
+def Classified (c : LinkedCode P) (tc : TypeCells Ty) (points : NodeMap (CallPoint P) Ty) : Prop :=
+  ∀ (p : CallPoint P) act reach store out events kind walk value dest next,
+    points.node p = none →
+    execRow reach (Code.rowAt c p act) store [] = .ok out events (.create kind walk value dest next) →
+    Entry c tc p ∧ Mapped points p
+
+/-- Source nodes keep their event-based walk. The private case follows
+from the actual linked row, even when there is no successor machine. -/
+theorem walks (classified : Classified c tc points)
+    (source : ∀ s st f store events kind walk value dest next,
+      RunningFrame c env m s st f → points.node f.point ≠ none →
+      execRow st.reach (Code.rowAt c f.point f.act) m.store [] =
+        .ok store events (.create kind walk value dest next) →
+      ∃ t, points.creationType prog f.point kind = some t ∧ walk = releaseWalk tc t) :
+    CreationsWalkAt c env tc prog points m := by
+  intro s st f store events kind walk value dest next run ran
+  by_cases node : points.node f.point = none
+  · obtain ⟨link, mapped⟩ := classified _ _ _ _ _ _ _ _ _ _ _ node ran
+    obtain ⟨_, _, rfl, eq, _⟩ := row (m := m) (st := st) (f := f) link ran
+    exact ⟨content, mapped.lookup, eq⟩
+  exact source _ _ _ _ _ _ _ _ _ _ run node ran
+
+/-- Carry the successful creation along the actual path, with the origin
+and creation counter of the machine that took the step. -/
+theorem createdAs {later : Machine (CallPoint P)} (link : Entry c tc f.point)
+    (mapped : Mapped points f.point) (run : RunningFrame c env m s st f)
+    (step : stepBy c env m s = some n) (path : Reaches c env n later) :
+    let o := (f.origin, (m.counts f.origin).creations)
+    CreatedAs c env prog points later o content ∧
+      n.walks = m.walks ++ [(o, releaseWalk tc content)] := by
+  obtain ⟨_, _, walk, _⟩ := taken link run step
+  obtain ⟨i, _, ran⟩ := entryRow (f := f) link st.reach m.store
+  exact ⟨.inr ⟨m, n, s, st, f, _, _, _, _, _, _, _, run, ran, mapped.lookup, rfl, step, path⟩, walk⟩
+
 end Kernel.SuppliedCreation
