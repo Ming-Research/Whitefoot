@@ -286,7 +286,8 @@ theorem restored_target {w : Witness R} {permits : HostPermits} {env : Env} {sta
     (target : targetAt (R.setting src) b.state v b.a1.store tg e.held ty = true) :
     targetAt (R.setting src) b.state v a2.store tg e.held ty = true := by
   have tables := restored_tables h covered free so passes restored hv cov he read heads
-  obtain ⟨selected, owned⟩ := heads.paths (fun p hp _ => present p hp) slots
-  exact WaysKept.target_moves_with_tables h.laws heads tables selected owned target
+  have full := fun p hp (_ : (ownedAt b.a1.store p).isSome = true) => present p hp
+  exact WaysKept.target_moves_with_tables h.laws heads tables
+    (heads.paths full (fun p a c el tp path r origin _ _ => slots p a c el tp path r origin)) (heads.holds full) target
 
 end Kernel.DescribeProof.Returns
