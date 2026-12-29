@@ -155,6 +155,25 @@ theorem Pending.not_launching (h : Pending c env r m L a d u input)
     {f : Frame SourcePt} (launch : LaunchingAt c env m f) : f.act ≠ d.recipient :=
   h.facts.2.1.not_launching launch
 
+theorem delivers_of_safe {v : MemberAt} {f : Frame SourcePt}
+    (bound : r ∈ v.bound) (plain : (Place.binding f.act r).outsideCopies = true)
+    (present : (m.store.root? (.binding f.act r)).isSome = true)
+    (safe : ∀ value, m.store.root? (.binding f.act r) = some value →
+      ∀ p ∈ value.places, ∀ name, p.root ≠ .binding f.act name) :
+    v.delivers f.act m.store r = true := by
+  obtain ⟨value, got⟩ := Option.isSome_iff_exists.mp present
+  unfold MemberAt.delivers
+  refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨List.contains_iff_mem.mpr bound, plain⟩, ?_⟩
+  change (m.store.root? (.binding f.act r)).any _ = true
+  rw [got, Option.any_some, Bool.not_eq_true']
+  apply List.any_eq_false.mpr
+  intro p mem
+  cases root : p.root with
+  | binding b name =>
+    have ne : b ≠ f.act := fun eq => safe value got p mem name (by rw [root, eq])
+    simp [ne]
+  | _ => simp
+
 /-- Compare the actual return row and the ledger step for the same
 outstanding name. The test for a short-lived root covers support places
 as well as the selected targets. -/
@@ -186,18 +205,7 @@ theorem Pending.returned {f : Frame SourcePt} {t : Strand SourcePt} {fs : List (
   simp only [SiteCode.rowAt, away, role, member, last, beq_self_eq_true, ↓reduceIte] at row
   obtain ⟨present, written⟩ := MemberAt.handBack_lookup direct row d.recipient r
   have sends : v.delivers f.act m.store r = true := by
-    obtain ⟨value, got⟩ := Option.isSome_iff_exists.mp (present bound plain)
-    unfold MemberAt.delivers
-    refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨List.contains_iff_mem.mpr bound, plain⟩, ?_⟩
-    change (m.store.root? (.binding f.act r)).any _ = true
-    rw [got, Option.any_some, Bool.not_eq_true']
-    apply List.any_eq_false.mpr
-    intro p mem
-    cases root : p.root with
-    | binding b name =>
-      have ne : b ≠ f.act := fun eq => safe value got p mem name (by rw [root, eq])
-      simp [ne]
-    | _ => simp
+    exact delivers_of_safe (f := f) (m := m) bound plain (present bound plain) safe
   have cleared := (Ledger.atReturn live frame flow away role member last due writer).1
   obtain ⟨_, refs, headers⟩ := Ledger.atReturn live frame flow away role member last due recipient
   refine ⟨.step (s := .strand t.id) past step, by simpa using cleared, ?_, ?_, headers⟩

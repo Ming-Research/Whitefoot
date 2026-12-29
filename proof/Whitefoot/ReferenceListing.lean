@@ -103,7 +103,9 @@ theorem ListedFrame.standing {src : StepSource} (before : ListedFrame c env m L 
     (step : stepAt c env m src = some n) (live : n.ended = none)
     (same : ∀ name, ¬Writes c.code m L src a name →
       (L.step c.code m src n).refs a name = L.refs a name)
-    (delivery : ∀ flow, flowOf c.code.base.params c.code.base.source pt = some flow →
+    (delivery : (∀ b, pt.caller ≠ some (.call b)) →
+      (∀ v, pt.caller = some (.member v) → pt.phase ≠ memberReturnPhase) →
+      ∀ flow, flowOf c.code.base.params c.code.base.source pt = some flow →
       flow.closed = true → ∀ name, Writes c.code m L src a name →
       ((L.step c.code m src n).now flow.reads a name).target ∈ flow.at_ (flow.nodeAt pt) name)
     (continues : ∀ name writer d u input, ReferenceDelivery.Pending c env name m L writer d u input →
@@ -114,7 +116,7 @@ theorem ListedFrame.standing {src : StepSource} (before : ListedFrame c env m L 
     ListedFrame c env n (L.step c.code m src n) a pt := by
   refine ⟨before.1, fun calls ends flow found closed name => ?_⟩
   by_cases writes : Writes c.code m L src a name
-  · exact .inl (delivery flow found closed name writes)
+  · exact .inl (delivery calls ends flow found closed name writes)
   have kept := same name writes
   rcases before.2 calls ends flow found closed name with ok | ⟨b, d, u, x, pending, eq⟩ | unused
   · left
@@ -139,7 +141,7 @@ theorem RefersAsListed.noRow {src : StepSource} (before : RefersAsListed c env m
   · intro name _
     unfold Ledger.step Ledger.stepIn
     rw [ite_eq_left live, empty]
-  · rintro _ _ _ _ ⟨_, _, _, frame, _⟩
+  · rintro _ _ _ _ _ _ ⟨_, _, _, frame, _⟩
     rw [empty] at frame
     contradiction
   · intro _ _ _ _ _ _ _ _ _ frame
@@ -267,7 +269,7 @@ theorem besideContinuation (before : ListedFrame c env m L a pt) (past : Followe
       intro g eq
       cases Option.some.inj (frame.symm.trans eq)
       exact other) apart
-  · rintro _ _ _ _ ⟨g, v, _, eq, _, role, _, last, _⟩
+  · rintro _ _ _ _ _ _ ⟨g, v, _, eq, _, role, _, last, _⟩
     cases Option.some.inj (frame.symm.trans eq)
     exact (ends v role last).elim
   · intro name writer d u input pending _ _ g eq same
@@ -278,6 +280,86 @@ theorem besideContinuation (before : ListedFrame c env m L a pt) (past : Followe
     exact staysOnStack run step goes
 
 #print axioms besideContinuation
+
+/-- An output must reach the frame that actually receives it. The
+continuation of an enclosing member can itself be a hidden exit. -/
+def Fits (L : Ledger) (writer : ActId) (code : SiteCode) (p : SourcePt) (name : String) : Prop :=
+  (∀ b, p.caller ≠ some (.call b)) →
+  (∀ v, p.caller = some (.member v) → p.phase ≠ memberReturnPhase) →
+  ∀ flow, flowOf code.base.params code.base.source p = some flow → flow.closed = true →
+    (L.now flow.reads writer name).target ∈ flow.at_ (flow.nodeAt p) name
+
+/-- At the return row, consume precisely the writer's pending names.
+The source exit supplies the input at the recipient, and the lifetime
+check is on the actual binding, including all of its support places. -/
+theorem returnStep {v : MemberAt} (listed : RefersAsListed c env m L)
+    (past : Followed c env m L) (run : Launch.Running c env m t f fs store evs ctl)
+    (step : stepBy c env m t.id = some n) (live : n.ended = none)
+    (away : c.code.siteAt f.point = none) (role : f.point.caller = some (.member v))
+    (member : c.code.hasMember v = true) (last : f.point.phase = memberReturnPhase)
+    (flow : flowOf c.code.base.params c.code.base.source f.point = some w)
+    (direct : v.Direct f.act t.reach (v.bound.filter fun x => (Place.binding f.act x).outsideCopies))
+    (outputs : ∀ d, L.owed f.act = some d → v.bound = d.names ∧
+      ∀ name ∈ d.names, v.owner f.act name = d.recipient ∧
+        (Place.binding f.act name).outsideCopies = true ∧
+        (∀ value, m.store.root? (.binding f.act name) = some value →
+          ∀ p ∈ value.places, ∀ x, p.root ≠ .binding f.act x) ∧
+        ∀ y ∈ m.strands, ∀ g ∈ y.facing, g.act = d.recipient → Fits L f.act c.code g.point name) :
+    RefersAsListed c env n (L.step c.code m (.strand t.id) n) := by
+  have frame : rowFrame? m (.strand t.id) = some f := by
+    simp [rowFrame?, run.lookup, run.empty, run.mode, run.frames]
+  have row := run.row
+  change execRow t.reach (c.code.rowAt f.point f.act) m.store [] = .ok store evs ctl at row
+  simp only [SiteCode.rowAt, away, role, member, last, beq_self_eq_true, ↓reduceIte] at row
+  have ret := own_execRow_finishes t.reach
+    (v.handBack_finishes f.act (Q := fun k => k = .ret []) rfl) row
+  refine listed.rowStep past (src := .strand t.id) step live ?_ ?_
+  · intro active atRow y hy g hg alive other
+    cases Option.some.inj (frame.symm.trans atRow)
+    refine (listed y hy g hg).standing (src := .strand t.id) step live ?_ ?_ ?_
+    · intro name apart
+      exact keepsBeside (c := c) alive (by
+        intro z eq
+        cases Option.some.inj (frame.symm.trans eq)
+        exact other) apart
+    · rintro calls ends table found closed name ⟨z, a, d, eq, _, tag, _, _, due, owner, sends⟩
+      cases Option.some.inj (frame.symm.trans eq)
+      have tags : v = a := by simpa using role.symm.trans tag
+      subst a
+      have bound := List.contains_iff_mem.mp
+        (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp sends).1).1
+      obtain ⟨names, facts⟩ := outputs d due
+      rw [names] at bound
+      obtain ⟨toParent, _, _, fits⟩ := facts name bound
+      have same := (Ledger.atReturn live frame flow away role member last due alive).2.1 name
+      rw [ite_eq_left ⟨owner, sends⟩] at same
+      unfold Ledger.now
+      rw [same]
+      exact fits y hy g hg (owner.trans toParent) calls ends table found closed
+    · intro name writer d u input pending recipient apart z eq same
+      cases Option.some.inj (frame.symm.trans eq)
+      subst writer
+      obtain ⟨_, _, due, mem, _⟩ := pending.facts
+      obtain ⟨names, facts⟩ := outputs d due
+      obtain ⟨owner, plain, safe, _⟩ := facts name mem
+      have bound : name ∈ v.bound := by rw [names]; exact mem
+      have present := (MemberAt.handBack_lookup direct row d.recipient name).1 bound plain
+      exact (apart ⟨f, v, d, frame, away, role, member, last, due, recipient.symm.trans owner.symm,
+        delivers_of_safe (f := f) (m := m) bound plain present safe⟩).elim
+  · intro st g rest out events control which actual _
+    have id : t.id = st.id := by injection which
+    have lookup := actual.lookup
+    rw [← id] at lookup
+    have eq := Option.some.inj (run.lookup.symm.trans lookup)
+    subst st
+    have heads := List.cons.inj (run.frames.symm.trans actual.frames)
+    obtain ⟨rfl, rfl⟩ := heads
+    have same := run.row.symm.trans actual.row
+    cases same
+    subst ctl
+    trivial
+
+#print axioms returnStep
 
 /-- An executing row can have unused copies but never a pending input. -/
 theorem running (listed : RefersAsListed c env m L) (past : Followed c env m L)
