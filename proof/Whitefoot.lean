@@ -2091,6 +2091,7 @@ import Whitefoot.DescribeProof.PointsLaid
 import Whitefoot.DescribeProof.EntryWay
 import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.DescribeProof.InstanceArguments
+import Whitefoot.SuppliedSites
 import Whitefoot.DescribeProof.RowCalls
 import Whitefoot.DescribeProof.MovedRows
 import Whitefoot.DescribeProof.RangeSources

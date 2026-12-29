@@ -3,7 +3,7 @@ import Whitefoot.OwnProofs.WalkOrder
 import Whitefoot.Prelude.Linked
 
 /-!
-# Creation by a linked decision cell definition
+# Creation by linked decision cell, shared and frozen definitions
 
 The release walk belongs to the row even if no transition is scheduled.
 Only a taken step contributes an object to the execution's history.
@@ -120,5 +120,130 @@ theorem taken (link : Entry c tc f.point) (run : RunningFrame c env m s st f)
         RowEvent.accesses, Machine.emit_origins]
     · cases ss
   · cases step
+
+variable {points : NodeMap (CallPoint P) Ty} {prog : OwnProgram Ty}
+
+/-- The ownership reading places the creating declaration at this instance's
+entry. Its continuation carries no second creation. -/
+def Mapped (points : NodeMap (CallPoint P) Ty) (p : CallPoint P) : Prop :=
+  ∃ i fn, p = .enter i ∧ points.node p = none ∧
+    points.supplied p = some ⟨fn, i, true, some ("decision_cell_new", content)⟩
+
+theorem Mapped.lookup {p : CallPoint P} (h : Mapped points p) :
+    points.creationType prog p .word = some content := by
+  obtain ⟨i, fn, _, node, mark⟩ := h
+  unfold NodeMap.creationType
+  rw [node, mark]
+  rfl
+
+/-- The parameter of the selected object constructor determines the
+content type. Keep the original declaration and its renamed table entry. -/
+def ObjectEntry (c : LinkedCode P) (tc : TypeCells Ty) (points : NodeMap (CallPoint P) Ty)
+    (pt : CallPoint P) : Prop :=
+  ∃ i id, ∃ fn : Fn Ty RelClause, ∃ name param kind,
+    pt = .enter i ∧ points.node pt = none ∧ fn.boundary.params = [param] ∧
+    fn.name = ObjKind.creatorName kind ∧
+    objectOp fn.name (releaseWalk tc param.type) = some (.create kind (releaseWalk tc param.type)) ∧
+    c.definitions[i]? = some (objectDefinition tc { fn with name } param
+      (.create kind (releaseWalk tc param.type)) (.enter i) (.resume i)) ∧
+    points.supplied pt = some ⟨id, i, true, some (fn.name, param.type)⟩
+
+private theorem objectArgument {reach : StrandReach} {a : ActId} {param : BoundaryParam Ty}
+    {k kind : ObjKind} {w walk : Owned → List ObjId} {value : Owned} {dest : Place}
+    {next resume : CallPoint P} {store out : Store} {events : List RowEvent}
+    (ran : execRow reach (takeArg tc a param (fun h =>
+      (ObjectOp.create k w).apply h (resultPlace a) resume)) store [] =
+      .ok out events (.create kind walk value dest next)) :
+    kind = k ∧ walk = w ∧ dest = resultPlace a ∧ next = resume ∧
+    store.get? ((Place.binding a param.name).redirectBy reach.redirect) = some (.owned value) := by
+  have arg : ∃ h u es, store.get? ((Place.binding a param.name).redirectBy reach.redirect) = some h ∧
+      execRow reach ((ObjectOp.create k w).apply h (resultPlace a) resume) u es =
+        .ok out events (.create kind walk value dest next) := by
+    unfold takeArg at ran
+    dsimp only at ran
+    split at ran <;> rw [execRow] at ran <;> dsimp only at ran <;> split at ran
+    all_goals first | exact ⟨_, _, _, by assumption, ran⟩ | cases ran
+  obtain ⟨h, u, es, get, done⟩ := arg
+  cases h <;> simp only [ObjectOp.apply, execRow] at done <;> cases done
+  exact ⟨rfl, rfl, rfl, rfl, get⟩
+
+/-- Both reading and consuming the argument must yield the value used by
+the creation control. Neither branch needs the step to have succeeded. -/
+theorem ObjectEntry.row {store : Store} {events : List RowEvent} {kind : ObjKind}
+    {walk : Owned → List ObjId} {value : Owned} {dest : Place} {next : CallPoint P}
+    (link : ObjectEntry c tc points f.point)
+    (ran : execRow st.reach (Code.rowAt c f.point f.act) m.store [] =
+      .ok store events (.create kind walk value dest next)) :
+    ∃ t, points.creationType prog f.point kind = some t ∧ walk = releaseWalk tc t ∧
+      dest = resultPlace f.act ∧ (∃ i, f.point = .enter i ∧ next = .resume i) ∧
+      ∃ x, m.store.get? ((Place.binding f.act x).redirectBy st.reach.redirect) = some (.owned value) := by
+  obtain ⟨i, id, fn, name, param, k, pt, node, _, op, _, linked, mark⟩ := link
+  rw [pt] at ran
+  change execRow st.reach (match c.definitions[i]? with
+    | some x => x.first f.act
+    | none => .outside "unknown prelude entry") m.store [] = _ at ran
+  rw [linked] at ran
+  obtain ⟨kindEq, eq, dst, end_, arg⟩ := objectArgument (tc := tc) (param := param)
+    (a := f.act) (k := k) (w := releaseWalk tc param.type) (resume := .resume i) ran
+  refine ⟨param.type, ?_, eq, dst, ⟨i, pt, end_⟩, param.name, arg⟩
+  unfold NodeMap.creationType
+  rw [node, mark, op, kindEq]
+  cases k <;> rfl
+
+/-- The same successful step that introduced the object fixes its identity
+and type throughout the suffix. The value comes from the constructor's
+argument before any consumption by the row. -/
+theorem ObjectEntry.createdAs {later : Machine (CallPoint P)} {store : Store}
+    {events : List RowEvent} {kind : ObjKind} {walk : Owned → List ObjId}
+    {value : Owned} {dest : Place} {next : CallPoint P}
+    (link : ObjectEntry c tc points f.point) (run : RunningFrame c env m s st f)
+    (ran : execRow st.reach (Code.rowAt c f.point f.act) m.store [] =
+      .ok store events (.create kind walk value dest next))
+    (step : stepBy c env m s = some n) (path : Reaches c env n later) :
+    ∃ t, CreatedAs c env prog points later (f.origin, (m.counts f.origin).creations) t ∧
+      walk = releaseWalk tc t ∧ dest = resultPlace f.act ∧
+      (∃ i, f.point = .enter i ∧ next = .resume i) ∧
+      ∃ x, m.store.get? ((Place.binding f.act x).redirectBy st.reach.redirect) = some (.owned value) := by
+  obtain ⟨t, lookup, facts⟩ := link.row (prog := prog) (m := m) (st := st) (f := f) ran
+  exact ⟨t, .inr ⟨m, n, s, st, f, store, events, kind, walk, value, dest, next,
+    run, ran, lookup, rfl, step, path⟩, facts⟩
+
+/-- The remaining classification obligation on the linker (#2301) includes
+resumptions. No step or resource availability is needed to classify a row. -/
+def Classified (c : LinkedCode P) (tc : TypeCells Ty) (points : NodeMap (CallPoint P) Ty) : Prop :=
+  ∀ (p : CallPoint P) act reach store out events kind walk value dest next,
+    points.node p = none →
+    execRow reach (Code.rowAt c p act) store [] = .ok out events (.create kind walk value dest next) →
+    (Entry c tc p ∧ Mapped points p) ∨ ObjectEntry c tc points p
+
+/-- Source nodes keep their event-based walk. The private case follows
+from the actual linked row, even when there is no successor machine. -/
+theorem walks (classified : Classified c tc points)
+    (source : ∀ s st f store events kind walk value dest next,
+      RunningFrame c env m s st f → points.node f.point ≠ none →
+      execRow st.reach (Code.rowAt c f.point f.act) m.store [] =
+        .ok store events (.create kind walk value dest next) →
+      ∃ t, points.creationType prog f.point kind = some t ∧ walk = releaseWalk tc t) :
+    CreationsWalkAt c env tc prog points m := by
+  intro s st f store events kind walk value dest next run ran
+  by_cases node : points.node f.point = none
+  · rcases classified _ _ _ _ _ _ _ _ _ _ _ node ran with ⟨link, mapped⟩ | object
+    · obtain ⟨_, _, rfl, eq, _⟩ := row (m := m) (st := st) (f := f) link ran
+      exact ⟨content, mapped.lookup, eq⟩
+    obtain ⟨t, lookup, eq, _⟩ := object.row (prog := prog) (m := m) (st := st) (f := f) ran
+    exact ⟨t, lookup, eq⟩
+  exact source _ _ _ _ _ _ _ _ _ _ run.1 node ran
+
+/-- Carry the successful creation along the actual path, with the origin
+and creation counter of the machine that took the step. -/
+theorem createdAs {later : Machine (CallPoint P)} (link : Entry c tc f.point)
+    (mapped : Mapped points f.point) (run : RunningFrame c env m s st f)
+    (step : stepBy c env m s = some n) (path : Reaches c env n later) :
+    let o := (f.origin, (m.counts f.origin).creations)
+    CreatedAs c env prog points later o content ∧
+      n.walks = m.walks ++ [(o, releaseWalk tc content)] := by
+  obtain ⟨_, _, walk, _⟩ := taken link run step
+  obtain ⟨i, _, ran⟩ := entryRow (f := f) link st.reach m.store
+  exact ⟨.inr ⟨m, n, s, st, f, _, _, _, _, _, _, _, run, ran, mapped.lookup, rfl, step, path⟩, walk⟩
 
 end Kernel.SuppliedCreation

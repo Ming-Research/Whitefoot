@@ -77,6 +77,7 @@ structure StaticPremises (w : Witness R) (permits : HostPermits) (src : SourcePr
       BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
   started : StartedStatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
     (R.startOf src start).store start w.nodeOf.object
+  creationSites : CreationSitesRead w src env start received
   created : ∀ (p : SourcePt) (acts : List (Act (R.setting src))) (x : String) (st : State (R.setting src))
     (k n : Nat) (b : Body R.BodyTy) (node : Node R.BodyTy),
     (SPt.of p, acts, x) ∈ (R.symbolic src).objects → R.stateAt src (SPt.of p) = some st →
@@ -112,7 +113,7 @@ structure StaticPremises (w : Witness R) (permits : HostPermits) (src : SourcePr
     RegionReads.EntryRegionsListed (R.setting src) (R.cells src)
       ((R.source src).fns.filterMap fun g => ((R.stateParams src).entry g).map fun sig => (entryOf g, sig))
       w.nodeOf.node (R.bodies src) (R.functions src) (R.nodeStates src) w.views
-  runs : RunsAgree w.views w.nodeOf.node (w.realization src) w.ownVal
+  runs : RunsAgree w.views w.nodeOf (w.realization src) w.ownVal
   declarations : DeclarationsAgree R src
 
 variable {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
@@ -128,6 +129,7 @@ theorem DescribePremises.static (h : DescribePremises w permits src env start re
   types := h.types
   bindings := h.bindings
   started := h.started
+  creationSites := h.creationSites
   created := h.created
   constantsSeen := h.constantsSeen
   base := h.base

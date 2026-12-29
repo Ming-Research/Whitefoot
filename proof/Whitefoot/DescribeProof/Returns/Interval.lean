@@ -189,7 +189,7 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
       ⟨next, from_.callEnded pending mode stack row.row, found, still, going, _, stack'⟩
     have le := Nat.le_trans after (Nat.le_of_lt last)
     have firstSite : (w.realization src).site first.point = some (w.views.name fa, w.views.node fa 0) :=
-      h.runs.1 entry fa 0 enter
+      h.runs.site entry fa 0 enter
     obtain ⟨started, _⟩ := premises.laid.began premises.paths.selfTail (premises.run.before le) firstRun firstSite
     have ended := (premises.known (Nat.le_of_lt last) endFrame node).1
     rw [same] at ended

@@ -29,13 +29,31 @@ private def source (ds : List (Definition Pt)) (i : Nat) (a : ActId) : Row Pt :=
   | _, 1 => .finish (.scopeExit ["cell"] [(Place.binding a "cell", releaseWalk cells cell)] (.source 2))
   | _, _ => .finish (.ret [.unit])
 
+private def points : NodeMap Pt Ty where
+  node | .source i => some (0, i) | _ => none
+  supplied
+    | .enter 0 => some ⟨1, 0, true, some ("decision_cell_new", content)⟩
+    | .resume 0 => some ⟨1, 0, false, none⟩
+    | _ => none
+
+private theorem entryMapped : Mapped points (.enter 0) := ⟨0, 1, rfl, rfl, rfl⟩
+
+private theorem wrongIndex : ¬ Mapped points (.enter 1) := by
+  rintro ⟨_, _, _, _, mark⟩
+  cases mark
+
+private theorem wrongPhase : ¬ Mapped points (.resume 0) := by
+  rintro ⟨_, _, phase, _⟩
+  cases phase
+
 private def extend (c : LinkedCode Nat) (o : ObjId) :
-    Nat → { m : M // Created c env cells m o } → Option { m : M // Created c env cells m o }
+    Nat → { m : M // Created c env cells m o ∧ CreatedAs c env [] points m o content } → Option { m : M // Created c env cells m o ∧ CreatedAs c env [] points m o content }
   | 0, m => some m
   | k + 1, m =>
     match step : stepBy c env m.val [] with
     | none => none
-    | some next => extend c o k ⟨next, m.property.later (src := .strand []) step⟩
+    | some next => extend c o k ⟨next, m.property.1.later (src := .strand []) step,
+        m.property.2.later (src := .strand []) step⟩
 
 private def matchesCreation (m : M) (origin : StrandId) (prior : Nat) (act : ActId) (ty : Ty) :=
   let key := (origin, prior)
@@ -46,7 +64,8 @@ private def matchesCreation (m : M) (origin : StrandId) (prior : Nat) (act : Act
     holdsFitExcept cells m.store ty ⟨.word key, []⟩ []
 
 private def observe (c : LinkedCode Nat) (m : M) (st : Strand Pt) (f : Frame Pt)
-    (link : SuppliedCreation.Entry c cells f.point) (running : RunningFrame c env m [] st f) : Bool :=
+    (link : SuppliedCreation.Entry c cells f.point) (mapped : Mapped points f.point)
+    (running : RunningFrame c env m [] st f) : Bool :=
   match ran : execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
   | .ok _ _ (.create _ w _ _ _) =>
     match step : stepBy c env m [] with
@@ -54,10 +73,11 @@ private def observe (c : LinkedCode Nat) (m : M) (st : Strand Pt) (f : Frame Pt)
       let o := (f.origin, (m.counts f.origin).creations)
       have eq : w = releaseWalk cells content := (SuppliedCreation.row link ran).2.2.2.1
       have made := taken link running step
+      have typed := SuppliedCreation.createdAs (prog := []) link mapped running step (.refl _)
       let birth : { u : M // Created c env cells u o ∧ u.walks = m.walks ++ [(o, w)] } :=
         ⟨n, made.1, by rw [eq]; exact made.2.2.1⟩
       let check := fun (origin : StrandId) (count : Nat) => matchesCreation n origin count f.act
-      match extend c o 5 ⟨birth.val, birth.property.1⟩ with
+      match extend c o 5 ⟨birth.val, birth.property.1, typed.1⟩ with
       | some last =>
         check o.1 o.2 content && !check (1 :: o.1) o.2 content && !check o.1 (o.2 + 1) content &&
         !check o.1 o.2 cell && (last.val.obj? o).any (fun ob => !ob.live && ob.ended == 1) &&
@@ -75,7 +95,7 @@ private def trial (c : LinkedCode Nat) (entry : SuppliedCreation.Entry c cells (
       match pending : st.pending, mode : st.mode, frames : st.frames with
       | [], .run, f :: rest =>
         if pt : f.point = .enter 0 then
-          observe c m st f (pt.symm ▸ entry)
+          observe c m st f (pt.symm ▸ entry) (pt.symm ▸ entryMapped)
             ⟨.step _ _ _ (.strand []) start (.refl _), live, found, pending, mode, rest, frames⟩
         else false
       | _, _, _ => false

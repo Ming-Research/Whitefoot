@@ -80,6 +80,13 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
     (fn x : String) : DescribePremises (copied w fn x) permits src env start received :=
   { h with
     accepts := { h.accepts with }
+    creationSites := {
+      source := h.creationSites.source
+      supplied := by
+        intro m s st f store es walk v d next run no row own lookup
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, mark, _⟩ :=
+          h.creationSites.supplied m s st f store es walk v d next run no row own lookup
+        cases (only.points f.point).symm.trans mark }
     base := { h.base with
       host := { h.base.host with
         outcomes := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ run row =>
@@ -216,12 +223,15 @@ private theorem described (only : SourceOnly R src env start) (h : R.Described s
   cases ms with
   | nil => trivial
   | cons m prior =>
-    refine ⟨?_, ⟨h.2.made, h.2.brought⟩⟩
-    intro t f ready source
-    obtain ⟨vals, trace, versions, slots, kept⟩ := h.1 t f ready source
-    refine ⟨vals, traced only trace, versions, slots, ?_⟩
-    intro n later g args acts info row reach
-    exact kept n later g args acts info ⟨row.before, row.ready, row.own, row.row, row.given⟩ reach
+    refine ⟨?_, ⟨h.2.made, h.2.brought, ?_⟩⟩
+    · intro t f ready source
+      obtain ⟨vals, trace, versions, slots, kept⟩ := h.1 t f ready source
+      refine ⟨vals, traced only trace, versions, slots, ?_⟩
+      intro n later g args acts info row reach
+      exact kept n later g args acts info ⟨row.before, row.ready, row.own, row.row, row.given⟩ reach
+    · rintro _ _ _ _ _ ⟨_, _, _, _, f, _, _, _, _, _, created⟩
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, mark, _⟩ := created
+      cases (only.points f.point).symm.trans mark
 
 theorem history (only : SourceOnly R src env start) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior) :

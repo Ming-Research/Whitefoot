@@ -293,7 +293,7 @@ private theorem SeqRun.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
     simp only [clear g hg hv x lookup d hd, Bool.not_false]
   · intro i d hd
     obtain ⟨y, t, _, rfl, decl, result⟩ := site i d hd
-    refine ⟨fa, 0, cb, t, hen, hcb, result, ?_⟩
+    refine ⟨fa, cb, t, (by change R.nodeOf.functionAt entry = some fa; simp [NodeMap.functionAt, hen]), hcb, result, ?_⟩
     simp [pendingPosition, slotFilled, lastPart, typedAt, typeUnder, Place.binding, SeqRun.rootTy,
       stackRootTy, hk, hb, decl, ov_covers_refl]
 
@@ -341,7 +341,7 @@ private theorem SeqRun.StepFrom.pendingUpdate {fn j k fa : Nat} {b cb : Body Ty}
       | succ => simp at hd
     subst i
     subst d
-    refine ⟨fa, 0, cb, t, hen, hcb, by rw [result]; rfl, ?_⟩
+    refine ⟨fa, cb, t, (by change R.nodeOf.functionAt entry = some fa; simp [NodeMap.functionAt, hen]), hcb, by rw [result]; rfl, ?_⟩
     change pendingPosition R.tc m'.store
       (stackRootTy R.prog R.nodeOf ({ f with point := resume } :: fs) m'.store) t dest = true
     rw [stackRootTy_point (prog := R.prog) point hk]

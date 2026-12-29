@@ -252,15 +252,37 @@ structure Run (b : BodyReturn R src m prior) (env : Env) (start : EntryStart) (r
   last : Machine SourcePt
   earlier : List (Machine SourcePt)
   strand : Strand SourcePt
-  target : SuppliedAt R src b.g.point b.entry
+  target : SuppliedAt R src b.g.point b.entry b.passed
   interval : CallInterval R src env start received b.s b.made b.earlier b.strand b.store b.entry b.passed
     last earlier b.k next top first
   returns : FrameReturns R src prior b.s strand last earlier b.k b.rs b.atEnd
   sig : EntrySig (R.setting src)
-  named : sig.fn = b.info.callee
   instanceRun : ∃ result written, SuppliedRuns (R := R) src env start next b.s top first last b.s strand b.k
     b.info.callee sig result written
   logged : ExitHistory.Logged next.store next.trace
+
+/-- The entry mark identifies the target selected at this occurrence.
+The declaration lookup is then the very lookup of the returning instance. -/
+theorem Run.selected (run : Run b env start received) :
+    ∃ offset path t result written d,
+      EntryCalls.AtToken (R.params src) (R.source src) b.g.point offset path ∧
+      (R.params src).target b.g.point.fn offset = some t ∧ t.kind = .supplied b.entry ∧
+      t.name = b.info.callee ∧ t.Binds b.passed ∧ DeclarationAgrees R src t run.sig result written d ∧
+      SuppliedRuns (R := R) src env start run.next b.s run.top run.first run.last b.s run.strand b.k
+        b.info.callee run.sig result written := by
+  obtain ⟨offset, t, sig, ty, ws, d, target, kind, _, decl, _, agrees, _, _, binds, path, token⟩ := run.target
+  obtain ⟨result, written, inst⟩ := run.instanceRun
+  have mark := inst.first
+  rw [run.interval.point] at mark
+  have name := Option.some.inj ((agrees.entered _ kind).2.1.symm.trans mark)
+  rw [name] at decl
+  obtain ⟨rfl, rest⟩ := Prod.mk.inj (Option.some.inj (decl.symm.trans inst.declared))
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj rest
+  exact ⟨offset, path, t, _, _, d, token, target, kind, name, binds, agrees, inst⟩
+
+theorem Run.named (run : Run b env start received) : run.sig.fn = b.info.callee := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, name, _, agrees, _⟩ := run.selected
+  exact agrees.name.trans name
 
 def writes (b : BodyReturn R src m prior) (x : String) : Prop :=
   ∃ region, (x, region) ∈ (R.setting src).rowWrites b.info.callee

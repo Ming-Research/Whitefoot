@@ -430,7 +430,7 @@ theorem reached_kept {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {R : S
     have mem : sh.st ∈ m₁.strands := List.mem_of_find?_eq_some sh.found
     have own := hq.2 _ mem
     rw [sh.frames] at own
-    refine ⟨shift_shape hq.1 sh, ?_⟩
+    refine ⟨shift_shape hrm.idles hq.1 sh, ?_⟩
     rw [sh.strands]
     refine hq.2.set (st := sh.st) rfl (own.head rfl ?_)
     have id : sh.st.id = _ := StepWalk.found_id sh.found

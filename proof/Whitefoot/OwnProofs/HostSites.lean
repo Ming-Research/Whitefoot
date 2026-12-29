@@ -259,7 +259,7 @@ theorem saved_typed {above g : Frame P} {rest : List (Frame P)} (suf : (above ::
     {p : Place} (hp : p ∈ above.dests) :
     ∃ t, typedAt d.R.tc d.m.store (d.R.rootTy (g :: rest) d.m.store) t p = true := by
   obtain ⟨younger, eq⟩ := suf
-  obtain ⟨_, _, _, t, _, _, _, position⟩ := OpenStates.pending_of_suspended callers [] d.f below younger above g rest
+  obtain ⟨_, _, t, _, _, _, position⟩ := OpenStates.pending_of_suspended callers [] d.f below younger above g rest
     eq.symm p hp
   exact ⟨t, (Bool.and_eq_true_iff.mp position).1⟩
 
@@ -529,7 +529,7 @@ theorem parts_apart
   rw [stack] at order
   rcases src with ⟨e, he, cat, z, hz, cover⟩ | ⟨x, root⟩ | ⟨o, root, opened, _⟩
   · rw [KeySetCalls.entries_same d] at hz
-    exact .inl ⟨z, ⟨d.fn, d.j, d.b, d.point, d.body, WriteSource.entry_place (b := parts d.R d.b) he cat hz⟩, cover⟩
+    exact .inl (WaitingWrites.entry_writes (d := d) (view := (parts d.R)) ⟨e, he, cat, z, hz, cover⟩)
   · refine .inr fun foot => ?_
     rw [root] at foot
     obtain ⟨y, hy, _, le⟩ := foot

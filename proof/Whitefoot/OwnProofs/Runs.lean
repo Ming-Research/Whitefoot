@@ -424,9 +424,7 @@ def creationsWalkAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
     (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (n : P),
     R.Running m s st f →
     execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs (.create k w v d n) →
-    ∃ (fn j : Nat) (b : Body Ty) (node : Node Ty) (x : String) (src : Src Ty) (t : Ty),
-      R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
-      node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk R.tc t
+    ∃ t, R.nodeOf.creationType R.prog f.point k = some t ∧ w = releaseWalk R.tc t
 
 /-- `HostValuesFitAt` at a machine of the run. -/
 def hostValuesFitAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
@@ -444,11 +442,10 @@ def CreatedAs (R : SeqRun C P Ty) (m : Machine P) (o : ObjId) (t : Ty) : Prop :=
   StartedAs R.code R.nodeOf o t ∨
   ∃ (before next : Machine P) (s : StrandId) (st : Strand P) (f : Frame P)
     (store : Store) (es : List RowEvent) (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place)
-    (n : P) (fn j : Nat) (b : Body Ty) (node : Node Ty) (x : String) (src : Src Ty),
+    (n : P),
     R.Running before s st f ∧
     execRow st.reach (Code.rowAt R.code f.point f.act) before.store [] = .ok store es (.create k w v d n) ∧
-    R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
-    node.evs.getLast? = some (.share x src t) ∧
+    R.nodeOf.creationType R.prog f.point k = some t ∧
     o = (f.origin, (before.counts f.origin).creations) ∧ R.Goes before (.strand s) next ∧
     R.Passes next m
 
@@ -456,11 +453,10 @@ omit [DecidableEq Ty] in
 /-- A further step of the run keeps what an object was created as. -/
 theorem CreatedAs.later {R : SeqRun C P Ty} {m m' : Machine P} {o : ObjId} {t : Ty} {src : StepSource}
     (h : R.CreatedAs m o t) (goes : R.Goes m src m') : R.CreatedAs m' o t := by
-  rcases h with start | ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, e, run, row,
-    point, body, hnode, share, key, taken, path⟩
+  rcases h with start | ⟨before, next, s, st, f, store, es, k, w, v, d, n, run, row,
+    origin, key, taken, path⟩
   · exact .inl start
-  · exact .inr ⟨before, next, s, st, f, store, es, k, w, v, d, n, fn, j, b, node, x, e, run, row, point, body,
-      hnode, share, key, taken, path.tail goes⟩
+  · exact .inr ⟨before, next, s, st, f, store, es, k, w, v, d, n, run, row, origin, key, taken, path.tail goes⟩
 
 /-- A step of the run that goes from or to a machine that is none of the
 execution's, and leaves the frames of strand `t`, which is `st`, at their nodes:

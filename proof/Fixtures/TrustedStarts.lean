@@ -1,3 +1,4 @@
+import Whitefoot.WalkRealizes
 import Whitefoot.ReadBodies.Body
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallConditions
@@ -307,7 +308,7 @@ local instance : PointReading LP := .own _
 
 private def Conflict (c : LC) (env : Env) (r : Realization Ty LP) : Prop :=
   ∀ (vm : ViewMap) (nodes : NodeMap LP Ty) val pr bodies,
-    RunsAgree vm nodes.node r val → ¬ RealizesRest c env actual pr bodies nodes val
+    RunsAgree vm nodes r val → ¬ RealizesRest c env actual pr bodies nodes val
 
 /-- Keep a proof with every observed site-less running point. The frame
 and the reachability proof both belong to the unprojected linked run. -/
@@ -331,7 +332,7 @@ private def conflictAt (c : LC) (env : Env) (r : Realization Ty LP)
               simpa using List.all_eq_true.mp missing.2 x hx
             rcases (steps m.val untaken s st f rest running frames).2 with
               ⟨i, j, node, _⟩ | ⟨_, _, _, ends⟩
-            · have site := agree.1 _ i j node
+            · have site := agree.site _ i j node
               rw [missing.1] at site
               cases site
             · exact (MemberControl.handover ends).2.2.1 rfl⟩
@@ -351,6 +352,37 @@ private def frameChecks (l : Linked) (env : Env) (input : EntryStart) (formed : 
     r.site f.point == some ("main", 0) && (conflictAt c env r ⟨m, .refl _⟩ s).isNone) &&
     hits.head? == some (if direct then "shared_close#0" else "shared_new#0") &&
     hits.contains (if direct then "shared_close#0" else "shared_close#1")
+
+/-- Witness the successful private creation before checking the ownership
+reading. The creator is not the source frame that invoked shared_new. -/
+private def sharedBirth : Option Bool := do
+  let p := test false
+  let l ← p.linked
+  let c : LC := ⟨l.code, {}, formed_of_check (by decide +kernel)⟩
+  let r := l.code.realization (sourceSites l.src) fun _ _ _ => 0
+  let start : Machine LP := Machine.start c
+  let points : NodeMap LP Ty :=
+    { node := fun _ => none
+      supplied := fun | .enter 0 => some ⟨1, 0, true, some ("shared_new", byte)⟩ | _ => none }
+  (walk c p.env start 64 ⟨start, .refl _⟩).findSome? fun u => do
+    let m := u.val
+    let st ← m.strand? []
+    let f ← st.frames.head?
+    guard (f.point == .enter 0 && r.site f.point == none &&
+      r.supplied f.point == some "shared_new#0")
+    let .ok _ _ (.create .shared release v dest (.resume 0)) :=
+      execRow st.reach (Code.rowAt c f.point f.act) m.store [] | none
+    guard (v == codeV 5 && (release v).isEmpty && dest == resultPlace f.act)
+    let next ← stepBy c p.env m []
+    let o := (f.origin, (m.counts f.origin).creations)
+    guard (m.obj? o).isNone
+    let obj ← next.obj? o
+    let .shared := obj.kind | none
+    guard (next.store.root? (.state o) == some (.owned v))
+    return strandCreation c [] points m st == some (o, byte)
+
+#guard sharedBirth.isSome
+#guard sharedBirth == some true
 
 /-- Inspect each ready row of the definition on the linked code. Local
 bindings cannot be PassedIn, and a close continues in the same instance. -/

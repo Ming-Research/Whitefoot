@@ -189,8 +189,8 @@ theorem Ordered.single (h : Ordered R sizes last) {u w : Machine P} (p : Passed 
 /-- A creation the run made on the way to a machine is one of the execution. -/
 theorem Ordered.created_of_view (h : Ordered R sizes last) {u : Machine P} {o : ObjId} {t : Ty}
     (made : (S).CreatedAs (view u) o t) : Kernel.CreatedAs R.code R.env R.prog R.nodeOf u o t := by
-  rcases made with start | ⟨v, next, s, x, g, store, es, kind, w, val, d, q, fn, j, b, node, y, src, running, ran,
-    at_, body, atBody, share, key, goes, path⟩
+  rcases made with start | ⟨v, next, s, x, g, store, es, kind, w, val, d, q, running, ran,
+    origin, key, goes, path⟩
   · exact .inl start
   · obtain ⟨u₁, st, f, rest, gs, rfl, p, k⟩ := h.source running
     obtain ⟨ctl, row, eq⟩ := k.ran (store := store) (evs := es) (ctl := .create kind w val d q) ran
@@ -201,31 +201,42 @@ theorem Ordered.created_of_view (h : Ordered R sizes last) {u : Machine P} {o : 
     obtain rfl : next = view w₁ := Option.some.inj (honest.symm.trans step)
     have after := base_passes path
     rw [base_project, base_project] at after
-    refine .inr ⟨u₁, w₁, s, st, f, store, es, kind, w, val, d, q', fn, j, b, node, y, src, k.running, row,
-      k.node.symm.trans at_, body, atBody, share, ?_, timed.1, after⟩
+    refine .inr ⟨u₁, w₁, s, st, f, store, es, kind, w, val, d, q', k.running, row,
+      ?_, ?_, timed.1, after⟩
+    · obtain ⟨pos, at_⟩ := h.creation_node p k.running k.frames row
+      change (nodes R.nodeOf).creationType R.prog g.point kind = some t at origin
+      unfold NodeMap.creationType at origin ⊢
+      rw [k.node, at_] at origin
+      rw [at_]
+      exact origin
     rw [key, k.origin_eq]
     rfl
 
 /-- A creation on the path the run reads is one the run made. -/
 theorem Ordered.created_to_view (h : Ordered R sizes last) {before next : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {store : Store} {es : List RowEvent} {kind : ObjKind} {w : Owned → List ObjId} {val : Owned}
-    {d : Place} {q : P} {fn j : Nat} {b : Body Ty} {node : Node Ty} {y : String} {src : Src Ty} {t : Ty}
+    {d : Place} {q : P} {t : Ty}
     (p : Passed R sizes last before) (running : RunningFrame R.code R.env before s st f)
-    (row : R.result before st f = .ok store es (.create kind w val d q)) (at_ : R.nodeOf f.point = some (fn, j))
-    (body : R.prog[fn]? = some b) (atBody : b.nodes[j]? = some node) (share : node.evs.getLast? = some (.share y src t))
+    (row : R.result before st f = .ok store es (.create kind w val d q)) (origin : R.nodeOf.creationType R.prog f.point kind = some t)
     (timed : Timed R.code R.env sizes before (.strand s) next)
     (path : StepPath (Timed R.code R.env sizes) next last) :
     (S).CreatedAs (view last) (f.origin, (before.counts f.origin).creations) t := by
   obtain ⟨rest, frames⟩ := running.2.2.2.2.2
+  obtain ⟨pos, at_⟩ := h.creation_node p running frames row
   have top := h.speaks_at p running frames (by rw [at_]; simp)
   obtain ⟨g, gs, runs, k⟩ := h.view_faces p running frames top
   have ran := k.runs (last := last) row
   have single := h.single p running frames top row (fun _ _ _ e => by cases e) timed
   have finish := originalPath R sizes path
   have sim := group_simulation R sizes h.limit h.entry h.rows h.points
-  refine .inr ⟨view before, view next, s, _, g, store, es, kind, w, val, d, .own q, fn, j, b, node, y, src, runs, ran,
-    k.node.trans at_, body, atBody, share, ?_, .inl ⟨before, next, p.start, timed, finish, rfl, rfl, single⟩,
+  refine .inr ⟨view before, view next, s, _, g, store, es, kind, w, val, d, .own q, runs, ran,
+    ?_, ?_, .inl ⟨before, next, p.start, timed, finish, rfl, rfl, single⟩,
     sim.between path (p.start.tail timed) (.refl _)⟩
+  · change (nodes R.nodeOf).creationType R.prog g.point kind = some t
+    unfold NodeMap.creationType at origin ⊢
+    rw [k.node, at_]
+    rw [at_] at origin
+    exact origin
   rw [k.origin_eq]
   rfl
 
@@ -735,8 +746,8 @@ theorem facts_of_runs
         (beginCapture_of runs.2.2.2.1 runs.2.2.2.2.1 k.reads ran) o ho
       exact ⟨there.1, fun t made => (k.beginAt after o t).symm.trans (there.2 t made)⟩
     refine ⟨(typed h).1, fun t made => ?_⟩
-    rcases made with start | ⟨before, next, s', st', f', store, es, kind, w, val, d, n, fn, j, b, node, y, src, run,
-      made, at_, body, atBody, share, key, step, later⟩
+    rcases made with start | ⟨before, next, s', st', f', store, es, kind, w, val, d, n, run,
+      made, origin, key, step, later⟩
     · exact (typed h).2 t (.inl start)
     · have reach' := run.1
       obtain ⟨e₀, tail⟩ := timedPath (reach'.tail (s := .strand s') step) later
@@ -755,7 +766,7 @@ theorem facts_of_runs
       have h' := rows joined
       have p : Passed R e₂ last before := ⟨first, .step _ _ _ _ one.1 later⟩
       subst key
-      exact (typed h').2 t (h'.created_to_view p run made at_ body atBody share one tail)
+      exact (typed h').2 t (h'.created_to_view p run made origin one tail)
 
 end InOrder
 

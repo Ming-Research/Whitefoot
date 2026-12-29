@@ -217,13 +217,13 @@ theorem waitsAt_kept {u : Store} {es : List RowEvent} {ctl : Control P} {g above
       u.root? (.binding g.act z.name) = m.store.root? (.binding g.act z.name))
     (old : R.WaitsHeldAt m g above) : (R.valuedAt m).WaitsHeldAt (m.afterRow s u es) g above := by
   obtain ⟨fn, r, b, a, w⟩ := waits_of reach old
-  obtain ⟨fn', r', fa, ja, point, pointA, held⟩ := old
+  obtain ⟨fn', r', fa, point, pointA, held⟩ := old
   rw [w.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
   cases body : R.prog[fa]? with
   | none => simp [waitsHeld, w.body, body] at held
   | some ba =>
-    refine ⟨fn, r, fa, ja, w.point, pointA, ?_⟩
+    refine ⟨fn, r, fa, w.point, pointA, ?_⟩
     rw [Machine.afterRow_store]
     have whole := row_narrow (R := R) ba above.act reach run res
     have parts := row_narrow (R := R) (ba.structuralRow R.tc) above.act reach run res
@@ -1068,8 +1068,8 @@ theorem pending {holes : List Place}
       rfl
     · exact List.all_eq_true.mp (all z mem valid v root) q hole
   · intro i q hq
-    obtain ⟨fa, ja, ba, t, point, body, result, position⟩ := ready i q hq
-    refine ⟨fa, ja, ba, t, point, body, result, ?_⟩
+    obtain ⟨fa, ba, t, point, body, result, position⟩ := ready i q hq
+    refine ⟨fa, ba, t, point, body, result, ?_⟩
     rw [Machine.afterRow_store]
     exact h.position (List.mem_of_getElem? hq) position
 

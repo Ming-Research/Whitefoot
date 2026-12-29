@@ -14,8 +14,8 @@ admits; the parts of a realized step (`stepRealizes_ok`); the step clause
 the analysis's state at a node (`Realized.stateAt_of`).
 The store's and a row's lemmas are in `Store.lean`. Every machine a realized
 run of a sequential program reaches has one strand, in
-the mode that runs rows or waiting on the host, each of whose frames is at a
-point of a node (`reached_shape`, `OwnProofs/Strands.lean`, a corollary of the shape of
+the mode that runs rows or waiting on the host, each of whose frames has a
+function (`reached_shape`, `OwnProofs/Strands.lean`, a corollary of the shape of
 every strand of any realized run, `reached_strands`). What the start's store
 holds is `StartStore.lean`'s; that no step changes the named constants' roots
 is `ConstantsKept.lean`'s.
@@ -910,9 +910,9 @@ theorem joins_at {C P : Type} [Code C P] {on : Machine P → Prop}
 
 /-! ## The shape of the machines of a realized run -/
 
-/-- Every frame of a list is at a point of a node. -/
-def AtNodes {P : Type} (nodeOf : P → Option (Nat × Nat)) (frames : List (Frame P)) : Prop :=
-  ∀ g ∈ frames, (nodeOf g.point).isSome = true
+/-- Every frame belongs to a function, including a supplied activation. -/
+def AtFunctions {P Ty : Type} (nodeOf : NodeMap P Ty) (frames : List (Frame P)) : Prop :=
+  ∀ g ∈ frames, (nodeOf.functionAt g.point).isSome = true
 
 /-- A strand is at a host call, outstanding or with its outcome [WAIT-2]. -/
 def Strand.atHost {P : Type} (x : Strand P) : Prop :=
@@ -925,9 +925,9 @@ def Control.sends {P : Type} : Control P → Bool
   | _ => false
 
 /-- The shape of a machine of a realized run: one strand, in the mode that
-runs rows or at a host call, each of whose frames is at a point of a node. -/
-def RunShape {P : Type} (nodeOf : P → Option (Nat × Nat)) (m : Machine P) : Prop :=
-  ∃ x : Strand P, m.strands = [x] ∧ (x.mode = .run ∨ x.atHost) ∧ AtNodes nodeOf x.frames
+runs rows or at a host call, each of whose frames has a function. -/
+def RunShape {P Ty : Type} (nodeOf : NodeMap P Ty) (m : Machine P) : Prop :=
+  ∃ x : Strand P, m.strands = [x] ∧ (x.mode = .run ∨ x.atHost) ∧ AtFunctions nodeOf x.frames
 
 section
 variable {P : Type}
