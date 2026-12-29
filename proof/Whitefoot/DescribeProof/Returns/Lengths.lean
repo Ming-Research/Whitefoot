@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.NumberTables
 import Whitefoot.DescribeProof.Returns.Ancestors
 import Whitefoot.DescribeProof.Returns.Reads
 import Whitefoot.DescribeProof.Returns.Selection
@@ -50,6 +51,7 @@ theorem listed_argument {w : Witness R} {permits : HostPermits} {env : Env} {sta
       write_argument formed args ha
     have canon := StateProof.Growing.canon_of_has well (StateProof.has_of_tyOf tp)
     change contentIn (evalAll (R.setting src) v b.state) (b.state.canon a.1) = some c at hc
+    unfold BodyReturn.state at hc
     rw [canon, held] at hc
     cases hc
     change e.name = name at eq
@@ -83,7 +85,7 @@ theorem BodyReturn.head_outside (restored : b.Restores D a2) (hv : b.args v)
   · rw [taken.outside d]
     · exact .same _
     rintro ⟨x,q⟩ hx overlap
-    rcases Bool.or_eq_true.mp overlap with above | below
+    rcases Bool.or_eq_true_iff.mp overlap with above | below
     · exact Bool.false_ne_true ((free q ⟨x, hx⟩).symm.trans above)
     · exact hit ⟨q, ⟨x, hx⟩, below⟩
 
