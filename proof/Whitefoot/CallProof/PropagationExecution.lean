@@ -103,9 +103,13 @@ private theorem atomicJump (p : RowParams) (src : Source) (pt : SourcePt) (act :
       .finish (atomicControl p src pt act fn pi) := by
   have same : throughCompletion fn.body pt.pos pt.phase ((pt.pos, 12), []) = ((pt.pos, 12), []) := by
     simp [throughCompletion]
+  have finish (ends : List String) (rel : List (Place × (Owned → List ObjId))) (next : SourcePt) :
+      (match ends, rel with
+       | [], [] => Row.finish (.goto next)
+       | _, rs => .finish (.scopeExit ends rs next)) = .finish (forwardingEdge ends rel next) := by
+    cases ends <;> cases rel <;> rfl
   unfold atomicControl
-  split <;> simp only [edge, Option.map_some, same, List.nil_append, forwardingEdge, *] <;>
-    split <;> rfl
+  split <;> simp only [edge, Option.map_some, List.nil_append, *] <;> exact finish _ _ _
 
 set_option maxHeartbeats 1500000 in
 private theorem dispatchRow {c : Started SiteCode} {p : RowParams} {src : Source}
@@ -119,6 +123,10 @@ private theorem dispatchRow {c : Started SiteCode} {p : RowParams} {src : Source
   have stage : listStage? p src pt.fn pi.stmt pt.phase = none := by simp [listStage?, point.kind]
   have jump := atomicJump p src pt act fn pi
   have name : (toString "ret" ++ toString (0 : Nat)) = "ret0" := by decide
+  have kept : ((List.range 1).map fun i => Place.binding act (hiddenName s!"ret{i}" pt.pos)) =
+      [Place.binding act (hiddenName "ret0" pt.pos)] := by
+    change [Place.binding act (hiddenName (toString "ret" ++ toString (0 : Nat)) pt.pos)] = _
+    rw [name]
   rw [show Code.rowAt c pt act = c.code.rowAt pt act from rfl]
   simp only [SiteCode.rowAt, point.ordinary, point.plain, SiteCode.plainRow, base, point.found]
   rcases point.phase with ⟨ph, localExpr, noObject, noInstance⟩ | ph
@@ -127,20 +135,20 @@ private theorem dispatchRow {c : Started SiteCode} {p : RowParams} {src : Source
     simp only [ph, loopLaunchPhase, runLeavePhase, sourceRowOf, sourceRowWith, point.plain,
       point.found, point.pos, stage, point.noMove, Nat.reduceBEq, Bool.false_eq_true, Bool.false_and, ↓reduceIte]
     simp only [stmtRow, point.kind, ph, leavePhase, point.single, point.simple, point.binding,
-      point.propagates, point.expr, propagationOperand, Bool.false_eq_true, Nat.reduceLe, Nat.reduceBEq, ↓reduceIte]
+      point.propagates, point.expr, propagationOperand, Bool.false_eq_true, Nat.reduceBEq, ↓reduceIte]
   · simp only [localExpr, noObject, noInstance]
     refine ⟨_, rfl, ?_⟩
     simp only [propagateCont, failure, List.length_cons, List.length_nil, List.length_map,
       List.length_range, Bool.false_eq_true, Nat.reduceBEq, ↓reduceIte] at jump ⊢
     by_cases one : fn.results.length = 1
-    · simp only [one, failureTail, jump, name, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+    · simp only [one, failureTail, endingNames, ph, jump, kept, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
       rfl
     · simp [Ne.symm one]
   · refine ⟨_, rfl, ?_⟩
     simp only [propagateCont, failure, List.length_cons, List.length_nil, List.length_map,
-      List.length_range, Bool.false_eq_true, Nat.reduceBEq, ↓reduceIte] at jump ⊢
+      List.length_range, Nat.reduceBEq, ↓reduceIte] at jump ⊢
     by_cases one : fn.results.length = 1
-    · simp only [one, failureTail, jump, name, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+    · simp only [one, failureTail, endingNames, ph, jump, kept, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
       rfl
     · simp [Ne.symm one]
 
@@ -219,7 +227,8 @@ theorem acceptedPropagationExecution {R : Reader} {program : SourceProgram} {wit
   obtain ⟨out, more, result, raw, _, ran, control, done⟩ := ReplaySteps.rowNext step here pending mode frames
   have ok := (runsAtCut cut).symm.trans ran
   have one : fn.results.length = 1 := by
-    by_contra wrong
+    apply Classical.byContradiction
+    intro wrong
     rw [if_pos (by simp [Ne.symm wrong])] at ok
     cases ok
   rw [if_neg (by simp [one])] at cut ok
