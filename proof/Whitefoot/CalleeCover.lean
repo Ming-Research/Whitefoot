@@ -26,7 +26,7 @@ the activation has no storage yet and an element the callee appends does not
 exist. So a call that changes what a subscript of its own arguments reads still
 stands for the places it passed.
 
-`CalleeStatementsCovered` remains open for #2345 using #2347.
+`CalleeStatementsCovered` remains open for #2345 using #2347, #2367 and #2368.
 `calleeCovers_of_test` proves one step's cover from an evaluated test.
 -/
 
@@ -166,7 +166,7 @@ theorem Machine.mem_calledFrames {m : Machine SourcePt} {y s : StrandId} {f : Fr
 `run` says it of members overlapped and in order, `alone` of a member that runs
 alone from its launch and of each member it lies in, as `StatementsCovered` does.
 
-Owner: #2345 using #2347. -/
+Owner: #2345 using #2347, #2367 and #2368. -/
 structure CalleeStatementsCovered (c : Started SiteCode) (env : Env) : Prop where
   run : ∀ (y : StrandId) (k : MemberKey) (m m' : Machine SourcePt) (s : StrandId) (f : Frame SourcePt)
       (now : StrandId → Option Begun),

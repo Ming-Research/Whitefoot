@@ -94,12 +94,6 @@ theorem Inputs.alone (i : Inputs c ty)
 #print axioms Inputs.run
 #print axioms Inputs.alone
 
-end Kernel.CalleeRows
-
-namespace Kernel.CalleeRows
-
-variable {c : Started SiteCode} {env : Env} {m n start : Machine SourcePt}
-  {initial now : Table} {who : StrandId → Prop} {s y : StrandId} {a : ActId} {b : Begun}
 
 /-- Recover the actual step that scheduled the work. In isolation it may
 belong to the ordinary prefix, before the change of environment. -/
@@ -134,20 +128,20 @@ theorem Executed.control (row : Executed c y a b) (step : stepBy c env b.machine
 
 /-- An activation can be present before its first row. In that case the
 table supplies no statement. An access is never needed to select a case. -/
-inductive AtStep (c : Started SiteCode) (env : Env) (m : Machine SourcePt) (y s : StrandId)
+inductive AtStep (c : Started SiteCode) (env continuation : Env) (m : Machine SourcePt) (y s : StrandId)
     (a : ActId) (now : Table) : Prop where
   | current (q : SourcePt) (own : m.ownRow? y s a = some q)
       (row : Executed c y a ⟨q, m, s⟩)
   | delayed (b : Begun) (noRow : m.ownRow? y s a = none) (kept : now s = some b)
       (row : Executed c y a b)
       (source : ∃ after, stepBy c env b.machine b.strand = some after ∨
-        stepBy c env.solo b.machine b.strand = some after)
+        stepBy c continuation b.machine b.strand = some after)
   | absent (noRow : m.ownRow? y s a = none) (empty : now s = none)
 
-private theorem atStep
+private theorem atStep {continuation : Env}
     (exec : ∀ b, (m.beginning? y a s).or (now s) = some b → Executed c y a b)
     (origin : ∀ b, now s = some b → ∃ after, stepBy c env b.machine b.strand = some after ∨
-      stepBy c env.solo b.machine b.strand = some after) : AtStep c env m y s a now := by
+      stepBy c continuation b.machine b.strand = some after) : AtStep c env continuation m y s a now := by
   cases own : m.ownRow? y s a with
   | some q => exact .current q own (exec _ (by simp [Machine.beginning?, own]))
   | none =>
@@ -177,7 +171,7 @@ theorem runAt (path : FollowedRuns (R.started src entry received) env
     (Machine.beginning? y f.act) (fun _ => True) (Machine.start (R.started src entry received))
     (fun _ => none) m now) (called : m.CalledBy y s f)
     (step : stepBy (R.started src entry received) env m s = some n) :
-    AtStep (R.started src entry received) env m y s f.act now := by
+    AtStep (R.started src entry received) env env m y s f.act now := by
   refine atStep (fun _ hit => (inputs rows accepts formed).run path called step hit) ?_
   intro v hit
   obtain ⟨after, move⟩ := originFromStart path hit
@@ -189,7 +183,7 @@ theorem aloneAt (pre : FollowedRuns (R.started src entry received) env
     (path : FollowedRuns (R.started src entry received) env.solo
       (Machine.beginning? y f.act) (· = s) start initial m now)
     (called : m.CalledBy y s f) (step : stepBy (R.started src entry received) env.solo m s = some n) :
-    AtStep (R.started src entry received) env m y s f.act now := by
+    AtStep (R.started src entry received) env env.solo m y s f.act now := by
   refine atStep (fun _ hit => (inputs rows accepts formed).alone pre path called step hit) ?_
   intro v hit
   have h := saved path s
