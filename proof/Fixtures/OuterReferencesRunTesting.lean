@@ -408,7 +408,7 @@ def checkHeaders (c : SiteCode) (w : RefFlow) (env : Env) (reverse : Bool) :
           !refValid m.trace root.root || !st.placeExists slot || st.get? root != some (.ref slot) ||
           qs.any (·.isNone) || !qs.any (fun q => q.any fun q => some q.toTargetPlace == e.target.place &&
             formedTargets here st f.act q == some [slot]) then
-        return [s!"wrong {key}, saved {reprStr saved.values}, target {reprStr e.target}, choices {reprStr qs}"]
+        return [s!"wrong {key}, saved {reprStr saved.values}, target {reprStr e.target}, choices {reprStr (qs.map fun q => q.map (·.toTargetPlace))}"]
       return []
     return check "r" 1 ++ check "q" 2
 
