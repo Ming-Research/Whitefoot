@@ -80,7 +80,7 @@ theorem ChosenOperand.entryRoot (laws : StateLaws σ) {sig : EntrySig σ} (forme
     intro r parent
     rw [plain] at parent
     cases parent
-  exact ⟨parents.captured laws rfl (by rw [plain]; intro m; nofun) atBase type value, parents⟩
+  exact ⟨parents.captured laws rfl (by rw [plain]; intro m; nofun) atBase type value, fun _ => parents⟩
 
 theorem ChosenOperand.entry (laws : StateLaws σ) {sig : EntrySig σ} (formed : sig.formed = true)
     (mem : (x, y) ∈ (stateAtEntry σ sig).readMeasures.roots)
@@ -93,5 +93,18 @@ theorem ChosenOperand.entry (laws : StateLaws σ) {sig : EntrySig σ} (formed : 
   rw [known_in wf.wellFormed wt.wellFormed quiet.adds.nodes has] at known
   exact (entryRoot (u := u) laws formed mem known).move wf wf wt (fun _ h => h) quiet.adds.nodes
     rfl quiet.known (fun _ _ => rfl) rfl (fun _ _ _ => rfl) has
+
+theorem PlainParameters.entry (laws : StateLaws σ) {sig : EntrySig σ} (formed : sig.formed = true) :
+    PlainParameters (stateAtEntry σ sig).readMeasures := by
+  obtain ⟨quiet, wt⟩ := DescribeProof.entry_state laws formed
+  have wf := wellFormed_iff.mp (entryRoots_wellFormed laws formed)
+  refine PlainParameters.move ?_ wf wt quiet.known
+  intro r d formal
+  rw [Iterations.formal?_known wf.wellFormed] at formal
+  obtain ⟨p, ty, hp, _, rfl⟩ := entry_observed_of_mem formed (mem_of_lookup _ formal)
+  have named : (entryRoots σ sig).names.any (·.2 == p) = true :=
+    List.any_eq_true.mpr ⟨(p, p), mem_of_lookup _ (entryRoots_names_param formed hp), by simp⟩
+  change (entryRoots σ sig).formal? p = none
+  simp [State.formal?, named]
 
 end Kernel.ReferentVersions

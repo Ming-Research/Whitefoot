@@ -19,7 +19,8 @@ structure OperandTarget (st : State σ) (v : SValuation) (t : RefTarget) (h : He
   fields : ∀ d, st.formal? t.root = some d → d.mode = none →
     t.projection = none ∧ ∀ base ty, v.place t.root = some base →
       st.tyOf (entryVerName t.root) = some ty →
-      CaptureFields σ ty t.path base (some h) ∧ ParentFields σ ty t base (evalAll σ v st)
+      CaptureFields σ ty t.path base (some h) ∧
+      (t.capture.isRun = false → ParentFields σ ty t base (evalAll σ v st))
 
 def OperandAt (st : State σ) (v : SValuation) (x : String) : Prop :=
   ∀ h, contentIn (evalAll σ v st) x = some h →
@@ -61,13 +62,13 @@ theorem OperandTarget.move (target : OperandTarget A u t h)
     exact type
   obtain ⟨capture, parents⟩ := fields base ty ((place d here).symm.trans atBase) old
   refine ⟨capture, ?_⟩
-  intro ref parent
+  intro single ref parent
   have present := ok.operands ref (by
     unfold RefTarget.operands Capture.operands
     rw [parent]
     exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)))
   rw [content_shared wf.wellFormed wa.wellFormed wb.wellFormed sa sb keeps present]
-  exact parents ref parent
+  exact parents single ref parent
 
 theorem OperandAt.move (at_ : OperandAt A u x)
     (wf : WF S) (wa : WF A) (wb : WF B)

@@ -101,7 +101,7 @@ theorem OperandTarget.summary (laws : StateLaws σ) (A : Arrived E I h)
   rw [tyOf_cases A.wE wf made.rooted.adds.nodes (.inl has)] at type
   cases Option.some.inj (sameTy.symm.trans type)
   refine ⟨CaptureFields.of_summary laws proj noParent source, ?_⟩
-  intro ref parent
+  intro _ ref parent
   rw [noParent] at parent
   cases parent
 
