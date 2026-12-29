@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.Subst
 import Whitefoot.ChapterSettingProof.Bounds
 
 /-! # Measures of values with a storage layout -/
@@ -168,5 +169,60 @@ theorem measure_present (ty : MT) (m : String) (a : Owned) (typed : I.typed a ty
       simp only [Bool.and_eq_true, decide_eq_true_eq]
       omega
   | _ => cases typed
+
+/-- A well-applied nominal type with elements has the prelude's one
+type argument. The guard on measures therefore leaves every applied type
+unchanged. -/
+private theorem element_arg (program : L3.ProgramInventory I.inv)
+    {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
+    (arity : L3.Arity I.inv id ts cs fs)
+    (row : (rowOf I.inv (.named id ts cs fs)).parts.hasElements = true) :
+    (I.cells.elem (.named id ts cs fs)).isSome = true := by
+  obtain ⟨d, found, count, _⟩ := arity
+  have which : id = .prelude "Array" ∨ id = .prelude "Slots" ∨ id = .prelude "Ring" ∨
+      id = .prelude "Paged" ∨ id = .prelude "Segments" ∨ id = .prelude "Entries" := by
+    rw [rowOf] at row
+    split at row
+    · rename_i r named
+      unfold namedRow at named
+      split at named <;> (try split at named) <;> cases named <;>
+        first | (simp; done) | exact absurd row (by decide)
+    · rw [found] at row
+      dsimp only at row
+      unfold classRow at row
+      split at row
+      · cases row
+      · split at row
+        · cases row
+        · split at row <;> cases row
+  obtain ⟨own, decls⟩ := program
+  have one : ts.length = 1 := by
+    rw [count]
+    have eq : (I.inv.find? id).map (fun x => x.tparams.length) = some 1 := by
+      unfold Inventory.find?
+      rw [decls]
+      rcases which with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+    rw [found] at eq
+    exact Option.some.inj eq
+  cases ts with
+  | nil => cases one
+  | cons e es => rcases which with rfl | rfl | rfl | rfl | rfl | rfl <;> cases cs <;> rfl
+
+theorem hasMeasure_applied (L : I.Lawful) (ok : L3.Applied I.inv t) (m : String) :
+    I.chapterSetting.hasMeasure (.owned t) m = (I.measureCell (.owned t) m).isSome := by
+  change ((I.measureCell (.owned t) m).isSome &&
+    (!(rowOf I.inv t).parts.hasElements || (I.cells.elem t).isSome)) = _
+  suffices guard : (!(rowOf I.inv t).parts.hasElements || (I.cells.elem t).isSome) = true by
+    rw [guard, Bool.and_true]
+  cases t with
+  | named id ts cs fs =>
+    cases row : (rowOf I.inv (.named id ts cs fs)).parts.hasElements with
+    | false => rfl
+    | true => exact element_arg L.program (L3.applied_named.mp ok).1 row
+  | run p e => cases p <;> rfl
+  | int b s | float b =>
+    unfold rowOf
+    split <;> first | contradiction | rfl
+  | _ => rfl
 
 end Kernel.ChapterInput

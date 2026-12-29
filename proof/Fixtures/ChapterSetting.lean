@@ -312,6 +312,32 @@ def keys : Owned := Prelude.KeySet.owned { capacity := 4, bytes := 64, keys := [
 #guard !fitsTy input.cells.overModes (.owned Ty.u8) (.int 16 false 5)
 #guard !fitsTy input.cells.overModes (.ref (.one Ty.u8)) (byte 5)
 
+/-! ## Occupied physical paths -/
+
+private def tableT := Ty.prelude "ConcurrentHashMap" [Ty.u8]
+private def entryPath := σ.toRelSetting.slotPath (.owned tableT) (Sparse.index [])
+private def someByte (n : Int) := Owned.agg false 1 (.full (byte n) .nil)
+
+-- An unwritten key reads None. Writing Some and replacing its payload
+-- leave the separate table of selection lengths alone.
+#guard typed tableT (.emptyMap 0) && (σ.entry (.owned tableT)).isSome &&
+  (σ.element (.owned tableT)).isNone &&
+  ((Owned.emptyMap 0).at? entryPath == some (.agg false 0 .nil))
+#guard ((Owned.emptyMap 0).setAt entryPath (some (someByte 7))).any fun a =>
+  typed tableT a && a.at? entryPath == some (someByte 7) &&
+  (a.setAt (entryPath ++ [0]) (some (byte 9))).any fun b =>
+    typed tableT b && b.at? entryPath == some (someByte 9) &&
+    b.at? [4, 2] == some (.int 64 false 2)
+#guard ((Owned.emptyMap 0).setAt entryPath (some (someByte 256))).all fun a => !typed tableT a
+#guard (ring.setAt [Layout.slots, 0] (some (byte 10))).any fun w => typed ringT w && inside ringT w
+#guard (shape.setAt [1] (some (byte 5))).any fun w => typed shapeT w && !eqValue shape w
+#guard !eqValue shape (.agg false 0 .nil) && eqValue shape shape
+#guard typed (.int 8 true) (.int 8 true (-128)) && typed (.int 8 true) (.int 8 true 127) &&
+  !typed (.int 8 true) (.int 8 true 128) && !typed Ty.u8 (.int 8 true 1)
+#guard typed slotsT (storage 0 0 0 []) && inside slotsT (storage 0 0 0 [])
+#guard σ.hasMeasure (.owned keySetTy) "bytes" && σ.hasMeasure (.owned arrayT) "len" &&
+  σ.hasMeasure (.owned pagedT) "pages.len"
+
 /-! ## Two values that hold the same variants and integers (`equal_values`) -/
 
 /-- A type outside the domain of the summary table. Box takes no const

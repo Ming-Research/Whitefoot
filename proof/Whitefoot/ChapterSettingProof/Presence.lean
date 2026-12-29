@@ -25,7 +25,7 @@ private theorem read_length (row : (rowOf I.inv t).parts = .elementsOwned)
   have admit := List.all_eq_true.mp desc.1.2 c (List.mem_of_find?_eq_some hc)
   simp only [measureNat]
   rw [show I.measureCell (.owned t) "len" = some c from hc, Option.bind_some,
-    read_admitted part len admit, if_neg ordinary]
+    read_admitted part len admit, ite_eq_right ordinary]
 
 /-- An admitted offset has a physical slot and that slot is occupied. -/
 private theorem filled {el : MT} {z : Int} {n : Nat}

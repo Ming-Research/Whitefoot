@@ -133,8 +133,10 @@ private theorem compare (L : I.Lawful) (n : Nat) {m : Nat} {t : Ty} {a b : Owned
         obtain rfl := (Ty.beq_iff _ _).mp (Bool.and_eq_true_iff.mp proper).1
         have never : decideEq I.inv [] (.float w) = false := by
           have local_ : eqLocal I.inv [] (.float w) = false := by
-            unfold eqLocal rowOf
-            split <;> first | contradiction | rfl
+            have cell : (rowOf I.inv (.float w)).eq = .no := by
+              unfold rowOf
+              split <;> first | contradiction | rfl
+            simp [eqLocal, cell]
           show (!(!eqLocal I.inv [] (.float w) || false)) = false
           rw [local_]
           rfl
