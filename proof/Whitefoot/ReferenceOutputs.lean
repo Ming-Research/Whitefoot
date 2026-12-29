@@ -145,3 +145,112 @@ def SiteCode.transfers (c : SiteCode) : Bool :=
 #print axioms RefFlow.exitsTo.binds
 
 end Kernel
+
+namespace Kernel
+
+private theorem outer_lookup {r : String} {names : List String} (mem : r ∈ names)
+    (inside : Option MemberAt) (starter : ActId) :
+    (outerNames inside starter names).lookup r = some (homeIn inside starter r) := by
+  induction names with
+  | nil => cases mem
+  | cons n ns ih =>
+    by_cases same : r = n
+    · subst n
+      simp [outerNames, List.lookup, homeIn]
+    · have tail := ih ((List.mem_cons.mp mem).resolve_left same)
+      unfold outerNames
+      rw [List.map_cons, List.lookup]
+      split
+      · rename_i eq
+        first | exact (same (eq_of_beq eq)).elim | exact (same (eq_of_beq eq).symm).elim
+      · exact tail
+
+/-- For an output bound by the enclosing member, the inner row uses
+that member's activation even if the name has an older outer owner. -/
+theorem FnReads.agreesOnOutputs.direct {c : FnReads} {first p : SPos}
+    (ok : c.agreesOnOutputs (.statement first p) = true) {pi : PosInfo} (info : posInfo c.f p = some pi)
+    (fn : String) (inside : Option MemberAt) (starter own : ActId) (given : List String)
+    {r : String} (out : r ∈ c.outputs (.statement first p))
+    (parent : ∀ v, inside = some v → r ∈ v.bound) :
+    let v := runMember fn c.f inside starter p pi given
+    v.owner own r = starter ∧ r ∈ v.bound ∧ (Place.binding own r).outsideCopies = true := by
+  obtain ⟨names, valid⟩ := ok.run info fn inside starter given
+  have bound : r ∈ (runMember fn c.f inside starter p pi given).bound := by rw [names]; exact out
+  obtain ⟨mem, plain⟩ := valid r bound
+  refine ⟨?_, bound, by simp [Place.outsideCopies, Place.binding, plain]⟩
+  change ((outerNames inside starter pi.here).lookup r).getD own = starter
+  rw [outer_lookup mem]
+  cases inside with
+  | none => rfl
+  | some v =>
+    have keeps : v.keeps r = true := by simp [MemberAt.keeps, parent v rfl]
+    simp [homeIn, MemberAt.home, keeps]
+
+namespace FnReads
+
+/-- Resolve uses again at each statement's own scope. Also check exactly
+the group of names that a nested preparatory row passes to readRefs. -/
+def untouched (c : FnReads) (sites : List SourceSite) (m : SoloMember) (r : String) : Bool :=
+  !(c.memberUses m).contains r && !(c.outputs m).contains r &&
+    (m.positions c.f).all fun p =>
+      !(usedRefs c.f [p]).contains r &&
+      ((c.stepAt [] (p, 0)).through != some r) &&
+      sites.all fun s => s.first != p || !(usedRefs c.f s.positions).contains r
+
+theorem untouched.at_position {c : FnReads} {sites : List SourceSite} {m : SoloMember}
+    {r : String} (safe : c.untouched sites m r = true) {p : SPos} (pos : p ∈ m.positions c.f) :
+    r ∉ usedRefs c.f [p] ∧
+    (∀ names phase, (c.stepAt names (p, phase)).through ≠ some r) ∧
+    (∀ s ∈ sites, s.first = p → r ∉ usedRefs c.f s.positions) := by
+  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp safe).2 p pos
+  simp only [Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne] at h
+  refine ⟨fun mem => Bool.false_ne_true (h.1.1.symm.trans (List.contains_iff_mem.mpr mem)), ?_, ?_⟩
+  · intro names phase
+    cases phase with
+    | zero => exact h.1.2
+    | succ k => simp [stepAt]
+  · intro s mem first
+    simpa [first] using List.all_eq_true.mp h.2 s mem
+
+theorem untouched.in_member {c : FnReads} {sites : List SourceSite} {first p : SPos}
+    {r : String} (safe : c.untouched sites (.statement first p) r = true)
+    (ok : c.agreesOnOutputs (.statement first p) = true) {pi : PosInfo} (info : posInfo c.f p = some pi)
+    (fn : String) (inside : Option MemberAt) (starter : ActId) (given : List String) :
+    let v := runMember fn c.f inside starter p pi given
+    v.keeps r = false ∧ r ∉ v.bound := by
+  have unused := (Bool.and_eq_true_iff.mp safe).1
+  have noUse : r ∉ usedRefs c.f [p] := by
+    simpa [memberUses] using (Bool.and_eq_true_iff.mp unused).1
+  have noReturn : r ∉ (runMember fn c.f inside starter p pi given).bound := by
+    rw [(ok.run info fn inside starter given).1]
+    simpa using (Bool.and_eq_true_iff.mp unused).2
+  refine ⟨?_, noReturn⟩
+  have notGiven : r ∉ (runMember fn c.f inside starter p pi given).given := by
+    simp [runMember, noUse]
+  simp [MemberAt.keeps, notGiven, noReturn]
+
+def siblingCopies (c : FnReads) (sites : List SourceSite) (s : SourceSite) : Bool :=
+  s.solo.zipIdx.all fun (m, i) => s.solo.zipIdx.all fun (other, j) =>
+    i == j || (c.outputs m).all (c.untouched sites other)
+
+theorem siblingCopies.unused {c : FnReads} {sites : List SourceSite} {s : SourceSite}
+    (ok : c.siblingCopies sites s = true) {i j : Nat} {m other : SoloMember}
+    (writer : s.solo[i]? = some m) (sibling : s.solo[j]? = some other) (ne : i ≠ j)
+    {r : String} (out : r ∈ c.outputs m) : c.untouched sites other r = true := by
+  have one := List.all_eq_true.mp ok (m, i) (List.mk_mem_zipIdx_iff_getElem?.mpr writer)
+  have two := List.all_eq_true.mp one (other, j) (List.mk_mem_zipIdx_iff_getElem?.mpr sibling)
+  simp only [beq_iff_eq, Bool.or_eq_true, ne, false_or] at two
+  exact List.all_eq_true.mp two r out
+
+end FnReads
+
+def SiteCode.siblingCopies (c : SiteCode) : Bool :=
+  c.sites.all fun s => (c.base.source.fn? s.fn).any fun f =>
+    (FnReads.of c.base.params c.base.source f).siblingCopies c.sites s
+
+#print axioms FnReads.agreesOnOutputs.direct
+#print axioms FnReads.untouched.at_position
+#print axioms FnReads.untouched.in_member
+#print axioms FnReads.siblingCopies.unused
+
+end Kernel
