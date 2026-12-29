@@ -1,4 +1,4 @@
-import Whitefoot.SafetyProof.FirstLaunch
+import Whitefoot.SafetyProof.FirstControl
 
 namespace Probe.FirstLaunch
 open Kernel Kernel.CallProof Kernel.MemberEntry
