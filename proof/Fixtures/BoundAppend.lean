@@ -182,7 +182,7 @@ theorem occurrences (prm : RowParams) :
       .inl ⟨.node "expr_stmt" [invocation 40], .inl ⟨rfl, rfl, rfl⟩, .alone rfl rfl⟩,
       rfl, rfl, rfl, rfl, rfl⟩
 
-theorem other_offset (prm : RowParams) : ¬ AtToken prm source (point 0) 40 ["join"] := by
+theorem first_offset (prm : RowParams) (k : Nat) : AtToken prm source (point 0) k ["join"] → k = 10 := by
   rintro ⟨f, s, e, ck, c, tok, hf, hs, placed, kids, found, head, start, _⟩
   have hf : some callerFn = some f := hf
   cases hf
@@ -191,7 +191,8 @@ theorem other_offset (prm : RowParams) : ¬ AtToken prm source (point 0) 40 ["jo
   rcases placed with ⟨s, rowed, callAt⟩ | ⟨_, _, _, stage, _⟩
   · rcases rowed with ⟨_, _, rfl⟩ | ⟨phase, _⟩
     · have eq : e = .node "expr" [invocation 10] := by
-        exact rowCall_same (fun h => by cases h) callAt (.alone rfl rfl)
+        exact rowCall_same (fun h => absurd (show "expr_stmt" = "let_stmt" from h) (by decide))
+          callAt (.alone rfl rfl)
       subst e
       have ident : [invocation 10] = [Tree.node "call" ck] := kids
       unfold invocation at ident
@@ -202,9 +203,21 @@ theorem other_offset (prm : RowParams) : ¬ AtToken prm source (point 0) 40 ["jo
         have idT : some (Tok.mk .lower "join" 10 14) = some tok := head
         cases idT
         rfl
-      exact absurd (same.symm.trans start) (by decide)
+      exact start.symm.trans same
     · cases phase
   · cases stage
+
+/-- Both token offsets exist in the lookup table. The second target
+cannot be used as the first call's actual, even under the same spelling. -/
+theorem other_binding (prm : RowParams) (a b : CallTarget)
+    (first : prm.target "joined" 10 = some a) (second : prm.target "joined" 40 = some b)
+    (different : a.name ≠ b.name) :
+    (∃ k, AtToken prm source (point 1) k ["join"] ∧ prm.target (point 1).fn k = some b) ∧
+    ¬ ∃ k, AtToken prm source (point 0) k ["join"] ∧ prm.target (point 0).fn k = some b := by
+  refine ⟨⟨40, (occurrences prm).2, second⟩, ?_⟩
+  rintro ⟨k, at_, found⟩
+  rw [first_offset prm k at_] at found
+  exact different (congrArg CallTarget.name (Option.some.inj (first.symm.trans found)))
 
 theorem binding : SuppliedBinding ["join"] "append#2" through appendBoundary joinBoundary :=
   ⟨rfl, refinement⟩
