@@ -1,3 +1,5 @@
+import Fixtures.FirstCaseExecution
+import Whitefoot.ReadyArrivals
 import Fixtures.HandleTypes
 import Fixtures.OwnershipAtomicRealizes
 
@@ -97,6 +99,23 @@ def first (x : String) : Place := Place.binding ([], 1) x
 
 #guard transferOf nestedScopes (1, 3) ==
   some ((1, 0), ["more", "r", entryName "r"], [first "inner", first "outer", first "more"])
+
+/-- The replacement is installed at the entry point while releases and
+the drop are pending. Only the last of these snapshots is ready [FN-10]. -/
+private def entrySnapshots : List (Nat × Bool × Bool) := Id.run do
+  let mut seen := []
+  for m in FirstCaseProbe.picked nestedScopes ({} : Env) 40 (Machine.start nestedScopes) do
+    let some st := m.strand? [] | continue
+    let f :: _ := st.frames | continue
+    unless f.act == ([], 2) && f.point == (1, 0) do continue
+    seen := seen ++ [(st.pending.length, (readyOf m).any (fun a => a.2.act == f.act),
+      (m.store.root? (.binding ([], 1) "r")).isSome)]
+  return seen
+
+#guard entrySnapshots.head? == some (4, false, true)
+#guard entrySnapshots.getLast? == some (0, true, false)
+#guard entrySnapshots.any (· == (1, false, true))
+#guard entrySnapshots.all (fun (n, ready, _) => ready == (n == 0))
 
 abbrev passedHandles := HandleTypes.throughTransfer false
 

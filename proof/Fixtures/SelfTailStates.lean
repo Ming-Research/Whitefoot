@@ -1,3 +1,4 @@
+import Whitefoot.ReadyArrivals
 import Fixtures.StateJudgments
 import Fixtures.CallForms
 
@@ -188,7 +189,7 @@ private def chainProblems (child : Bool) (n : Nat) : List String := Id.run do
       if st.steps == after.steps then continue
       let g :: below := after.frames | return ["replacement lost the stack"]
       let [.drop old] := after.pending | return ["missing live-stack drop"]
-      unless old == f.act && g.act != old && f.dests == g.dests &&
+      unless !(readyOf next).any (fun a => a.2.act == g.act) && old == f.act && g.act != old && f.dests == g.dests &&
           below.map (·.act) == rest.map (·.act) &&
           (if child then !st.id.isEmpty && rest.isEmpty && (m.strand? []).isSome
            else st.id.isEmpty && rest.length == 2 && !f.dests.isEmpty) do
