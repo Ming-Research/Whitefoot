@@ -243,7 +243,7 @@ frame disappears. A private observation belongs to this activation even
 when an earlier trip through the same call used the same symbolic name. -/
 private def returnInputs {σ : StateSetting} (F : FactsSpec σ) (k : FactsCarry)
     (sa : StepArrival SourcePt) (edge : Arrive σ) (f : Frame SourcePt)
-    (store : Store) (result : Held) : List (String × Option Held) := Id.run do
+    (store : Store) (history : σ.History) (result : Held) : List (String × Option Held) := Id.run do
   let some q := edge.called | return []
   let .continuation pt acts info _ := SymCode.into F.sym q | return []
   let some st := Kernel.stateAt F.sym F.derives pt | return []
@@ -257,7 +257,7 @@ private def returnInputs {σ : StateSetting} (F : FactsSpec σ) (k : FactsCarry)
     return ⟨x, .binding f.act x, h, ty⟩
   let out : RootEntry σ.toRelSetting :=
     ⟨info.contract.result, .binding f.act info.contract.result, result, info.resultTy⟩
-  return m.batch σ (returnFrame σ params out a.entry store a.history)
+  return m.batch σ (returnFrame σ params out a.entry store history)
 
 /-- The witness of an activation that goes on after a call, with the call's
 result: what the callee's last row returns, or what the host gave. -/
@@ -272,7 +272,7 @@ def resultWitness (l : Linked) {σ : StateSetting} (F : FactsSpec σ) (k : Facts
     | .back => match rowOf l k.prev sa.strand f with
       | some (.ok store _ (.ret vs)) =>
         let v := Held.owned (packResults vs)
-        some (v, returnInputs F k sa edge f store v)
+        some (v, returnInputs F k sa edge f store (F.hist next.trace) v)
       | _ => none
     | _ => do
       let v ← ((next.trace.toList.drop k.prev.trace.size).findSome? fun e => match e.kind with
