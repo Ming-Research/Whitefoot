@@ -247,6 +247,17 @@ theorem formed_choice_at_boundary {C P : Type} [Code C P] (d : RowContext C P Ty
   exact ⟨p, sel, l, written, origin, pick,
     selection_at_boundary d (RowPrefix.step x.path x.advance) cut mem valid records free formed⟩
 
+theorem converted_member {incoming : Holder Ty} {loc : Loc Ty} {name : String}
+    {rb : List String} (k : Nat) (member : loc ∈ incoming.targets)
+    (same : incoming.name = name) (rebound : name ∈ rb) :
+    loc.atHeader k name ∈ (incoming.atHeader k rb).targets := by
+  have convert : rb.contains incoming.name = true := by
+    rw [same]
+    exact List.contains_iff_mem.mpr rebound
+  unfold Holder.atHeader
+  rw [ite_eq_left convert, ← same]
+  exact List.mem_eraseDups.mpr (List.mem_map.mpr ⟨loc, member, rfl⟩)
+
 /-- Supply renewal with the actual candidate from before conversion. The
 settled header sees its converted location and may shorten it, while the
 chosen path still carries the operand values of the edge that delivered it. -/
@@ -258,13 +269,7 @@ theorem delivered_after_conversion {tc : TypeCells Ty} {k : Nat} {rb : List Stri
     (hit : picked dest.name = some w.loc) (keep : Joins.Retains k (incoming.atHeader k rb) dest) :
     CaptureFresh.Delivered tc k s rt act old picked dest := by
   obtain ⟨held, targets, member, holds, _, typed⟩ := chosen
-  have converted : w.loc.atHeader k dest.name ∈ (incoming.atHeader k rb).targets := by
-    have convert : rb.contains incoming.name = true := by
-      rw [name]
-      exact List.contains_iff_mem.mpr rebound
-    unfold Holder.atHeader
-    rw [ite_eq_left convert, ← name]
-    exact List.mem_eraseDups.mpr (List.mem_map.mpr ⟨w.loc, member, rfl⟩)
+  have converted := converted_member k member name rebound
   exact ⟨w.loc, incoming.atHeader k rb, w.held, w.targets, hit,
     by simpa only [name] using held, targets, resolved, holds, typed, converted, keep⟩
 

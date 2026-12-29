@@ -45,6 +45,20 @@ theorem kept_at_join {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {b : B
   simp only [holderLocated, stored, targets, base]
   exact List.any_eq_true.mpr ⟨loc, member, Bool.and_eq_true_iff.mpr ⟨typed.selection.holds, typed.known⟩⟩
 
+private theorem completed_transfer {C P : Type} [Code C P] (d : RowWhole C P Ty)
+    {j : Nat} {dest : AState Ty}
+    (edge : j ∈ d.node.succ ∨ d.node.back = some j)
+    (landed : d.R.stateAt d.fn j = some dest) :
+    Joins.Holders (fun _ => True) d.output.holders ∧
+      Joins.Carries j (d.output.holders.map (Holder.atHeader j (reboundAt d.b j))) dest.holders := by
+  obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
+  have out := d.out
+  simp only [Realized.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] at out
+  have transfer := Joins.edge_transfer pass d.reached.1.2.1 d.body d.atNode edge out
+    (Realized.ins_of_stateAt d.body landed)
+  have node := (List.getElem?_eq_some_iff.mp d.atNode).1
+  exact ⟨(pass.outGood node out).holders, transfer.refs⟩
+
 /-- The completed row already has the values of its written operands.
 The selected control edge renews the destination's header identities
 from those choices, with no new operand read during the conversion. -/
@@ -58,13 +72,9 @@ theorem completed_edge_values {C P : Type} [Code C P] (d : RowWhole C P Ty)
       ∃ w, chosen h = some w ∧ w.Known d.R.tc (d.R.val d.m d.f) d.f.act s rt d.b h) :
     FrameValues d.R.tc (d.R.pr d.fn) d.b j dest s rt d.f.act (d.R.val d.m d.f)
       (CaptureFresh.renew j (edgePick d.output chosen) [] (d.R.val d.m d.f)) := by
-  obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
-  have out := d.out
-  simp only [Realized.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] at out
-  have transfer := Joins.edge_transfer pass d.reached.1.2.1 d.body d.atNode edge out
-    (Realized.ins_of_stateAt d.body landed)
-  have node := (List.getElem?_eq_some_iff.mp d.atNode).1
-  exact .renewed shape rfl (pass.outGood node out).holders transfer.refs choices rfl
+  obtain ⟨holders, retained⟩ := completed_transfer d edge landed
+  exact .renewed shape rfl holders retained choices rfl
+
 
 theorem FrameValues.carried {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {b : Body Ty}
     {j : Nat} {dest : AState Ty} {s : Store} {rt : Root → Option Ty} {act : ActId} {old next : Valuation}
@@ -120,10 +130,46 @@ theorem selected_row_values {C P : Type} [Code C P] (d : RowWhole C P Ty)
               u.known.steps <+: (w.loc.known.atHeader j x.name).steps ∧
               locHolds d.R.tc next d.store d.f.act u w.targets w.held.base = true ∧
               u.knownTyped d.R.tc next d.store rt d.f.act = true := by
-  obtain ⟨next, frame, operands, paths⟩ := renew_selected_row d edge landed shape
-    (CaptureFresh.compatible_of_reads fresh same) selected
+  classical
+  let chosen := fun (h : Holder Ty) =>
+    if ok : h ∈ d.output.holders ∧ h.invalid = none then
+      some (selected h ok.1 ok.2).choose
+    else none
+  have pick (h : Holder Ty) (mem : h ∈ d.output.holders) (valid : h.invalid = none) :
+      ∃ w, chosen h = some w ∧ RowSelected d.toRowRun h d.store d.events w ∧ tracks h w.loc := by
+    refine ⟨_, ?_, (selected h mem valid).choose_spec⟩
+    exact dif_pos (And.intro mem valid)
+  have compatible := CaptureFresh.compatible_of_reads fresh same
+  obtain ⟨holders, retained⟩ := completed_transfer d edge landed
+  let picked := edgePick d.output chosen
+  let next := CaptureFresh.renew j picked reads (d.R.val d.m d.f)
+  have frame : FrameValues d.R.tc (d.R.pr d.fn) d.b j dest d.store
+      (d.R.rootTy d.st.frames d.store) d.f.act (d.R.val d.m d.f) next := by
+    refine .renewed (chosen := chosen) shape compatible holders retained ?_ rfl
+    intro h mem valid
+    obtain ⟨w, hit, sel, _⟩ := pick h mem valid
+    exact ⟨w, hit, sel.root, sel.places, sel.member, sel.selection, sel.2⟩
   obtain ⟨carried, layouts⟩ := frame.carried (Realized.ins_of_stateAt d.body landed)
-  exact ⟨next, frame, carried, layouts, operands, paths⟩
+  refine ⟨next, frame, carried, layouts, fun _ _ mem => CaptureFresh.formed compatible picked _ mem, ?_⟩
+  intro x mem valid rebound
+  obtain ⟨_, belongs, name, before, keep⟩ := retained x mem valid
+  obtain ⟨h, hm, rfl⟩ := List.mem_map.mp belongs
+  rw [Holder.atHeader_name] at name
+  rw [Holder.atHeader_invalid] at before
+  obtain ⟨w, hit, sel, history⟩ := pick h hm before
+  have lookup : picked x.name = some w.loc := by
+    unfold picked edgePick
+    rw [← name, holders.lookup hm]
+    simp [hit]
+  have converted := converted_member j sel.member name rebound
+  have stored : d.store.root? (.binding d.f.act x.name) = some w.held := by
+    rw [← name]
+    exact sel.root
+  obtain ⟨eqs, u, member, _, root, steps, holds, typed, _⟩ :=
+    CaptureTransport.together (v := next) (picked := picked) (fun _ _ _ _ => rfl)
+      lookup stored sel.places
+      (holders.paths h hm w.loc sel.member).known sel.selection sel.2.2 converted keep
+  exact ⟨h, hm, name, w, sel, history, eqs, u, member, root, steps, holds, typed⟩
 
 /-- Entry choices for the existing activation that runs or newly waits at
 the destination of this edge. The destination's row has no role here. -/
