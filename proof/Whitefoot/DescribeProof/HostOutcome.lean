@@ -559,7 +559,8 @@ theorem host_result {R : Reader} {src : SourceProgram} {t : CallTarget}
   · refine ⟨by rw [same], type.symm, w, held, ?_⟩
     rw [held] at typed
     rw [type]
-    exact (Bool.and_eq_true.1 typed).2
+    simp only [typedHeld, Bool.and_eq_true] at typed
+    exact typed.2
   · unfold PostconditionsAtReturn
     rw [same]
     exact posts
