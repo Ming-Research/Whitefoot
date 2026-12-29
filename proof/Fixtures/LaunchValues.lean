@@ -173,7 +173,7 @@ private def form (c : Ctx Ty) (st : AState Ty) :=
 private def initial (c : Ctx Ty) :=
   (form c (evStep c (entryState c.body) (.formRef "whole" (wholeOf "w"))).1).1
 private def removal (c : Ctx Ty) :=
-  (evStep c (initial c) (.call 1 [.ref (wholeOf "w")]
+  (evStep c (initial (ctx true true)) (.call 1 [.ref (wholeOf "w")]
     [⟨.binding "w",[.part window .filled]⟩, ⟨.binding "w",[.measure Layout.len]⟩] [] false)).1
 private def check (c : Ctx Ty) (a : AState Ty) (x : String) :=
   (placeRejection c a ⟨.binding x,[.deref]⟩).map (·.rule)
@@ -181,8 +181,44 @@ private def check (c : Ctx Ty) (a : AState Ty) (x : String) :=
 #guard check (ctx true true) (initial (ctx true true)) "empty" == none
 #guard check (ctx true true) (removal (ctx true true)) "empty" == some "REF-2"
 #guard check (ctx true true) (removal (ctx true true)) "whole" == none
-#guard check (ctx true true) (form (ctx true true) (removal (ctx true true))).1 "empty" == none
+-- A new statement can use its entry proof of the new length. At the
+-- call itself the old bound does not justify forming a new selection.
+private def nextCtx := { ctx true true with node := 1 }
+private def afterCall := (passInput nextCtx [removal (ctx true true)] []).1
+#guard check nextCtx afterCall "empty" == some "REF-2"
+#guard (form nextCtx afterCall).2.isEmpty
+#guard check nextCtx (form nextCtx afterCall).1 "empty" == none
 #guard check (ctx false true) (removal (ctx false true)) "empty" == none
 #guard check (ctx false false) (removal (ctx false false)) "empty" == some "REF-2"
 
 end Probe.LaunchWindows
+
+namespace Probe.LaunchValues
+open Kernel Kernel.MemberEntry
+
+example (m : Machine SourcePt) (on : m.record = true) (pt : SourcePt)
+    (old latest : Place) (ne : old ≠ latest) :
+    let es := [(pt, [("r",Held.ref old), ("r",Held.ref latest)]), (pt, [("r",Held.ref old)])]
+    let t := (startMembers m [3] [1] 0 [] {} 0 es).1.trace
+    let r := Root.binding ([1] ++ [(m.counts [1]).started],0) "r"
+    (∃ i, lastBind t r = some (i,[latest],(Held.ref latest).support)) ∧
+    ¬ ∃ i, lastBind t r = some (i,[old],(Held.ref old).support) := by
+  intro es t r
+  have bound := batchLast m [3] [1] 0 [] {} 0 es on 0 pt [("r",.ref old)] "r" (.ref latest)
+    [] [latest] rfl rfl (by simp)
+  refine ⟨bound, ?_⟩
+  rintro ⟨i, wrong⟩
+  obtain ⟨j, right⟩ := bound
+  exact ne (by simpa using (congrArg (fun a => a.2.1) (Option.some.inj (wrong.symm.trans right))))
+
+example {Ty : Type} [DecidableEq Ty] {h : Holder Ty} {root : Root} {ts : List Place}
+    {support : RefSupport} {i : Nat} {t : History} {a : AState Ty} {c : Ctx Ty}
+    {x : RPlace Ty} {w : Ty} {change : WindowChange} {xl l : Loc Ty}
+    (path : Trail h root ts support i t a) (ok : h.invalid = none)
+    (mem : h ∈ (endWindowRefs c a x w (callKeeps c a change)).holders)
+    (atWindow : xl ∈ resolve a x) (target : l ∈ h.targets) (inside : intoWindow c w xl l = true) :
+    Selected root ts support i t ∧ windowBounds a xl l ≠ [] ∧
+      ∀ q ∈ windowBounds a xl l, c.after q = true :=
+  ⟨(Trail.window c x w change path).selection ok mem, postBounds ok mem atWindow target inside⟩
+
+end Probe.LaunchValues
