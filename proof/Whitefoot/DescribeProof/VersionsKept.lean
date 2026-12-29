@@ -312,23 +312,21 @@ theorem take_carries {j : String} {fork : State σ} {inputs : List (State σ)} {
     | none => exact absurd found kept
     | some ver' => exact ⟨ver', by rw [h.grows.roots]; exact mem_of_lookup _ found⟩
 
-/-- The input the covered arrival took survived the join's test for
-contradictory inputs. Both the store agreement and the reference proofs
-use the resulting correspondence between versions. -/
-theorem join_taken (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
+/-- The choice alone identifies a surviving input, even when only the
+earlier arrival is known to be covered. -/
+theorem join_taken_of_choice (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
     (formed : joinFormed j fork inputs = true) (wfs : ∀ s ∈ inputs, s.WellFormed = true)
-    {i : Nat} {st : State σ} (input : inputs[i]? = some st) {b : ArrivalAt σ} (took : b.took j = some i)
-    {w : SValuation} (cover : CoversUnder σ (join σ j fork inputs).readMeasures b w) :
+    {i : Nat} {st : State σ} (input : inputs[i]? = some st)
+    {w : SValuation} (mine : w.took j = some i) (choice : w.choosesIn (join σ j fork inputs).readMeasures) :
     ∃ k first, JoinCovered.Take j fork inputs i k st first (joinWhole σ j fork inputs) w := by
   have parts := JoinStages.joinFormed_parts formed
   obtain ⟨hJ, extends_⟩ := Extend.wholeExtends σ laws j fork inputs formed wfs
   have quiet := Extend.join_parts_wf laws (j := j) (fork := fork) (inputs := inputs) (Extend.wellFormed_iff.1 hJ)
   have hJoin := quiet.2.wellFormed
-  have mine : w.took j = some i := by rw [cover.1]; exact took
   -- The basis does not leave this input out: the covered arrival took it.
   have possible : basisContradictory σ st = false := by
     have chooses : w.choosesIn (join σ j fork inputs) :=
-      choosesIn_of_extends (StateProof.measuresCover laws hJoin).2.1.1 trivial cover.2.2.1
+      choosesIn_of_extends (StateProof.measuresCover laws hJoin).2.1.1 trivial choice
     obtain ⟨k, hk, here⟩ := chooses _ (JoinStages.join_head (j := j) (fork := fork) parts.nonempty) rfl
     obtain ⟨⟨k', s⟩, hm, hk'⟩ := List.mem_map.1 hk
     obtain ⟨hs, off⟩ := JoinStages.mem_joinRemaining.1 hm
@@ -347,6 +345,16 @@ theorem join_taken (laws : StateLaws σ) {j : String} {fork : State σ} {inputs 
       live := hm, jwf := hJ, sub := (extends_ i st input (.inl possible)).1
       firstSub := (extends_ k first hfirst.1 (.inl hfirst.2)).1, grows := hgv, named := hnn }
   exact ⟨k, first, take⟩
+
+/-- The input the covered arrival took survived the join's test for
+contradictory inputs. Both the store agreement and the reference proofs
+use the resulting correspondence between versions. -/
+theorem join_taken (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
+    (formed : joinFormed j fork inputs = true) (wfs : ∀ s ∈ inputs, s.WellFormed = true)
+    {i : Nat} {st : State σ} (input : inputs[i]? = some st) {b : ArrivalAt σ} (took : b.took j = some i)
+    {w : SValuation} (cover : CoversUnder σ (join σ j fork inputs).readMeasures b w) :
+    ∃ k first, JoinCovered.Take j fork inputs i k st first (joinWhole σ j fork inputs) w := by
+  exact join_taken_of_choice laws formed wfs input ((congrFun cover.1 j).trans took) cover.2.2.1
 
 /-- A join keeps the capture, the type fixed at entry and the value of
 the version of the selected arm. This needs no agreement outside or

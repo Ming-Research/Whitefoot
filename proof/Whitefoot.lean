@@ -2103,6 +2103,7 @@ import Whitefoot.DescribeProof.ReferentVersions.OperandSelection
 import Whitefoot.DescribeProof.ReferentVersions.CreatedOperands
 import Whitefoot.DescribeProof.ReferentVersions.EntryOperands
 import Whitefoot.DescribeProof.ReferentVersions.SummaryOperands
+import Whitefoot.DescribeProof.ReferentVersions.BindingOperands
 import Whitefoot.DescribeProof.ReferentVersions.ProjectedFields
 import Whitefoot.DescribeProof.ReferentVersions.ProjectedHeader
 import Whitefoot.DescribeProof.ReferentVersions.HeaderStart
