@@ -368,6 +368,7 @@ def sourceFixes (sp : SourceStateParams σ) (f : SourceFn) : Fixes where
   refers := Points f
   version := Version f
   passed := fun y => y ∈ f.params ∧ Points f y (referentName y)
+  stays := fun y => y ∈ f.params
   known := ((sp.entry f).map fun sig => (entryRoots σ sig).known).getD []
 
 include reads hf in

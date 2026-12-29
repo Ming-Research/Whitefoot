@@ -26,7 +26,7 @@ theorem cut_reads (h : LandsAt w permits src env start received m) (covered : St
     {acts : List (Act (R.setting src))} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
     {held : SValuation → Prop} (row : InRow R src m prior s f [] acts st a held)
     (once : (namesAt stmt.stmt f.point.pos).Nodup)
-    (q : Place) (near : Readable f.readAct.1 [] q.root)
+    (q : Place) (near : Readable id f.readAct.1 [] q.root)
     (away : ∀ y ∈ namesAt stmt.stmt f.point.pos, q.root ≠ .binding f.readAct y) :
     ∀ value, a.store.get? q = some value → m.store.get? q = some value := by
   obtain ⟨places, st0, before, after, inputs, state, listed, taken, v, hv, _⟩ :=

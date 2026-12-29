@@ -50,7 +50,7 @@ private theorem post_rooted (laws : StateLaws σ)
     (references : ∀ y, ReturnReference σ info y → D y)
     (h : statedFailure σ.toRelSetting ctx .postcondition s = none) (params : ctx.params = info.ctx.params)
     (results : ∀ p ∈ ctx.results, p = (info.contract.result, info.resultTy))
-    (fields : ∀ p ∈ ctx.routeFields, A p.1 ∧ D p.1) : StatedRooted A D s := by
+    (fields : ∀ p ∈ ctx.routeFields, A p.1 ∧ σ.referent p.2 = none) : StatedRooted A D s := by
   refine rooted_of_formed laws (fun x ty hx => ?_) h
   have const : (∃ c, σ.constant x = some (ty, c)) → A x ∧ ((σ.referent ty).isSome = true → D x) := by
     rintro ⟨c, hc⟩
@@ -72,7 +72,9 @@ private theorem post_rooted (laws : StateLaws σ)
       rw [ht, result] at href
       cases href
     · have here := fields (x, ty) hq
-      exact ⟨here.1, fun _ => here.2⟩
+      refine ⟨here.1, fun href => ?_⟩
+      rw [show σ.referent ty = none from here.2] at href
+      cases href
   · exact const hx
 
 private theorem routed_shape (ctx : PlaceCtx σ.toRelSetting) (rt : Route) :
@@ -88,10 +90,14 @@ private theorem routed_shape (ctx : PlaceCtx σ.toRelSetting) (rt : Route) :
     | exact Or.inl rfl
     | exact Or.inr ⟨_, _, rfl⟩
 
-private theorem postcondition_rooted (laws : StateLaws σ)
+/-- Each read of a postcondition as written begins at a binder of its route, at
+the result, at a parameter or at a named constant, and each through a reference
+at a reference parameter: no field of a value is a reference [REF-1]. -/
+theorem postcondition_body_rooted (laws : StateLaws σ)
     (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) (shape : ReturnShape info) {e : Ensures}
     (he : e ∈ info.contract.ensures) :
-    StatedRooted (ReturnName σ info) (ReturnReference σ info) (e.atResult info.contract.result).1 := by
+    StatedRooted (fun y => (∃ rt, e.route = some rt ∧ ∃ b ∈ rt.binds, b.bound = y) ∨ ReturnName σ info y)
+      (ReturnReference σ info) e.body := by
   have formed := shape.clauses
   simp only [CallInfo.clausesFormed, Bool.and_eq_true, List.all_eq_true] at formed
   have form := formed.1 e he
@@ -102,8 +108,8 @@ private theorem postcondition_rooted (laws : StateLaws σ)
   cases route with
   | none =>
     have form : (statedFailure σ.toRelSetting info.returnCtx .postcondition body).isNone = true := form
-    refine post_rooted laws plain shape.result (fun _ h => h) (fun _ h => h) (Option.isNone_iff_eq_none.1 form) rfl
-      results (fun p hp => ?_)
+    refine post_rooted laws plain shape.result (fun _ h => .inr h) (fun _ h => h) (Option.isNone_iff_eq_none.1 form)
+      rfl results (fun p hp => ?_)
     rw [none_] at hp
     cases hp
   | some rt =>
@@ -111,20 +117,32 @@ private theorem postcondition_rooted (laws : StateLaws σ)
         (statedFailure σ.toRelSetting (routedCtx σ.toRelSetting info.returnCtx rt) .postcondition body).isNone) = true :=
       form
     have form' := Option.isNone_iff_eq_none.1 (Bool.and_eq_true_iff.1 form).2
-    have rooted : StatedRooted (fun y => (∃ b ∈ rt.binds, b.bound = y) ∨ ReturnName σ info y)
-        (fun y => (∃ b ∈ rt.binds, b.bound = y) ∨ ReturnReference σ info y) body := by
-      rcases routed_shape info.returnCtx rt with eq | ⟨x, ty, eq⟩
-      · rw [eq] at form'
-        refine post_rooted laws plain shape.result (fun _ h => .inr h) (fun _ h => .inr h) form' rfl results
-          (fun p hp => ?_)
-        rw [none_] at hp
-        cases hp
-      · rw [eq] at form'
-        refine post_rooted laws plain shape.result (fun _ h => .inr h) (fun _ h => .inr h) form' rfl
-          (fun p hp => results p (List.mem_filter.1 hp).1) (fun p hp => ?_)
-        obtain ⟨b, hb, made⟩ := List.mem_filterMap.1 hp
-        obtain ⟨f, _, rfl⟩ := Option.map_eq_some_iff.1 made
-        exact ⟨.inl ⟨b, hb, rfl⟩, .inl ⟨b, hb, rfl⟩⟩
+    rcases routed_shape info.returnCtx rt with eq | ⟨x, ty, eq⟩
+    · rw [eq] at form'
+      refine post_rooted laws plain shape.result (fun _ h => .inr h) (fun _ h => h) form' rfl results
+        (fun p hp => ?_)
+      rw [none_] at hp
+      cases hp
+    · rw [eq] at form'
+      refine post_rooted laws plain shape.result (fun _ h => .inr h) (fun _ h => h) form' rfl
+        (fun p hp => results p (List.mem_filter.1 hp).1) (fun p hp => ?_)
+      obtain ⟨b, hb, made⟩ := List.mem_filterMap.1 hp
+      obtain ⟨⟨i, fty⟩, field, rfl⟩ := Option.map_eq_some_iff.1 made
+      exact ⟨.inl ⟨rt, rfl, b, hb, rfl⟩, laws.part_plain ty fty (.inr (.inl ⟨_, _, _, field⟩))⟩
+
+private theorem postcondition_rooted (laws : StateLaws σ)
+    (plain : ∀ x ty k, σ.constant x = some (ty, k) → σ.referent ty = none) (shape : ReturnShape info) {e : Ensures}
+    (he : e ∈ info.contract.ensures) :
+    StatedRooted (ReturnName σ info) (ReturnReference σ info) (e.atResult info.contract.result).1 := by
+  have rooted := postcondition_body_rooted laws plain shape he
+  obtain ⟨route, body⟩ := e
+  cases route with
+  | none =>
+    have away : ∀ y, ¬ ∃ rt, (none : Option Route) = some rt ∧ ∃ b ∈ rt.binds, b.bound = y := by
+      rintro y ⟨_, eq, _⟩
+      cases eq
+    exact statedRooted_mono (fun y ha => ha.resolve_left (away y)) (fun _ hd => hd) body rooted
+  | some rt =>
     show StatedRooted _ _ (body.substMany
       (rt.binds.map fun b => (b.bound, Term.payload (.name info.contract.result) rt.variant b.field)))
     refine rooted_subst (fun y => ?_) body rooted
@@ -137,12 +155,13 @@ private theorem postcondition_rooted (laws : StateLaws σ)
       exact ⟨fun _ => Or.inr (Or.inl rfl), fun _ z hz => by cases hz⟩
     | none =>
       rw [img_none look]
-      have other : ¬ ∃ b ∈ rt.binds, b.bound = y := by
-        rintro ⟨b, hb, rfl⟩
+      have other : ¬ ∃ rt', some rt = some rt' ∧ ∃ b ∈ rt'.binds, b.bound = y := by
+        rintro ⟨_, same, b, hb, rfl⟩
+        cases same
         exact RelSubst.not_mem_of_lookup_none look (List.mem_map.2 ⟨_, List.mem_map.2 ⟨b, hb, rfl⟩, rfl⟩)
       refine ⟨fun ha => Or.inr (ha.resolve_left other), fun hd z hz => ?_⟩
       cases hz
-      exact hd.resolve_left other
+      exact hd
 
 private theorem rooted_single {A' D' : String → Prop} {b : String} {t : Term} {s : Stated} {refers : Prop}
     (h : StatedRooted (fun y => y = b ∨ (σ.constant y).isSome = true) (fun y => y = b ∧ refers) s)
