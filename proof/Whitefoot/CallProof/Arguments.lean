@@ -312,7 +312,7 @@ theorem entry_parameters {e : EntryCall T} {callee : Boundary T K} {o : OverlapA
   obtain ⟨route, mapped⟩ := argument_route routes he w arg (made.chosen _ _ arg) res
   refine prefix_roots pre (WriteStarts.selected (starts_of_route route mapped ?_) sel)
   rw [rootSel_recall, made.rooted _ _ res]
-  rcases made.owned ent.root with ⟨y, hy⟩ | ⟨_, _, no⟩
+  rcases made.owned ent.root with ⟨y, hy⟩ | ⟨_, no⟩
   · rw [hy]
     intro u hu
     cases hu
