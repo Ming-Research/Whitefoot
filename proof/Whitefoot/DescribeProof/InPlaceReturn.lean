@@ -203,7 +203,7 @@ theorem immediate_of_ret (each : ReleasesEach prm) (named : pt.fn = fn.name) (ph
     next count =>
       split
       · apply RowFinishes.of_writeAll
-        rw [if_neg (by simp [phase])]
+        rw [ite_eq_right (by simp [phase])]
         exact RowFinishes.of_edge (fun _ eq => nomatch eq) (fun _ _ _ _ eq => nomatch eq)
       next atomic =>
         split
@@ -225,12 +225,12 @@ theorem immediate_of_ret (each : ReleasesEach prm) (named : pt.fn = fn.name) (ph
       exact other.trans (same.symm.trans empty)
     unfold gone at none_
     rw [named, phase] at none_
-    simp only [leavesVia, phase, atomic, starts, none_, ↓reduceIte]
+    simp only [leavesVia, phase, atomic, starts, none_, Bool.false_eq_true, ↓reduceIte]
   · intro r
     unfold returningRow
     dsimp only [List.length]
     unfold gone at empty
-    rw [if_neg count, if_neg atomic, if_neg starts, if_pos empty]
+    rw [ite_eq_right count, ite_eq_right atomic, ite_eq_right starts, ite_eq_left empty]
     rfl
 
 /-- A single operation returned at the original statement, before any
