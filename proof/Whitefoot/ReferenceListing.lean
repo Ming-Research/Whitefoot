@@ -47,14 +47,14 @@ theorem InheritedReference.record {member : SoloMember} {input : Option LastBoun
     exact congrFun (Ledger.atLaunchEntry past run step live entry here found source).2.1 r
   | keep _ _ same ih => exact same.trans ih
 
-/-- A stale copy is confined to a member. The guard also applies to
-the launch point following preparation, where the caller tag changes. -/
+/-- A stale copy is confined to a member. A run starter must account for
+all its names before passing its records to new activations. -/
 def UnusedAt (c : Started SiteCode) (env : Env) (m : Machine SourcePt) (L : Ledger)
     (a : ActId) (pt : SourcePt) (w : RefFlow) (r : String) : Prop :=
   ∃ member v input, InheritedReference c env r m L a member input ∧
     pt.inside = some v ∧ v.keeps r = false ∧ pt.pos ∈ member.positions w.reads.f ∧
     w.reads.untouched c.code.sites member r = true ∧
-    ∀ site, c.code.siteAt pt = some site → site.form = .run → member.region ≠ pt.pos
+    ∀ site, c.code.siteAt pt = some site → site.form ≠ .run
 
 theorem UnusedAt.excludes (unused : UnusedAt c env m L a pt w r) :
     r ∉ usedRefs w.reads.f [pt.pos] ∧ (w.reads.stepAt w.names (w.nodeAt pt)).through ≠ some r ∧
@@ -69,7 +69,7 @@ theorem UnusedAt.excludes (unused : UnusedAt c env m L a pt w r) :
   · intro site here
     have data := List.find?_some here
     simp only [Bool.and_eq_true, beq_iff_eq] at data
-    exact nested site (List.mem_of_find?_eq_some here) data.1.2 (guard site here)
+    exact nested site (List.mem_of_find?_eq_some here) data.1.2 (fun form => (guard site here form).elim)
 
 /-- The pending case is witnessed by an actual launch interval. It
 cannot be invoked merely because a frame faces a later statement. -/
@@ -613,7 +613,7 @@ theorem memberFrame {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} 
       intro site atPoint isRun
       have data := List.find?_some atPoint
       simp only [isRun, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at data
-      exact fun eq => data.2.2 (eq.trans data.1.2.symm)
+      exact data.2.2 data.1.2.symm
 
 #print axioms memberFrame
 
@@ -760,7 +760,7 @@ theorem runFrames {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L
     obtain ⟨p, source, created⟩ := entries j e entry
     obtain ⟨pi, info, ⟨_, _, call⟩ | own⟩ := RowReasons.siteMember_entry created
     · rw [call]
-      refine ⟨⟨fun _ h => by cases h, fun _ _ _ h => by cases h⟩, ?_⟩
+      refine ⟨⟨fun _ h => (by cases h), fun _ _ _ h => (by cases h)⟩, ?_⟩
       exact fun calls => (calls f.act rfl).elim
     · refine checks.memberFrame (inside := f.point.inside) (given := f.point.refs.map (·.1))
         past run step live entry here found form source info ?_ rooted inputs
@@ -806,7 +806,7 @@ theorem continuation (listed : RefersAsListed c env m L) (past : Followed c env 
     exact moves
 
 /-- Reading a run's arguments changes the caller tag but does not
-execute a formation or cross a header. This holds for unused copies too. -/
+execute a formation or cross a header. The starter keeps its inputs. -/
 theorem preparation {s : SourceSite} {refs : List (String × Held)}
     (listed : RefersAsListed c env m L) (past : Followed c env m L)
     (run : Launch.Running c env m t f fs store evs
@@ -846,9 +846,8 @@ theorem preparation {s : SourceSite} {refs : List (String × Held)}
     unfold Ledger.now
     rw [kept]
     exact ok
-  · obtain ⟨member, v, input, inherited, inside, keeps, pos, safe, guard⟩ := unused
-    exact .inr (.inr ⟨member, v, input, inherited.keep (src := .strand t.id) step kept,
-      inside, keeps, pos, safe, fun _ _ _ => guard s here form⟩)
+  · obtain ⟨_, _, _, _, _, _, _, _, guard⟩ := unused
+    exact (guard s here form).elim
 
 #print axioms preparation
 #print axioms continuation
@@ -866,13 +865,13 @@ private theorem backNode {inside : Option MemberAt} {fn : String}
       ((∀ v, q.caller = some (.member v) → q.phase ≠ memberReturnPhase) →
         w.nodeAt q = w.reads.node p phase) := by
   cases inside with
-  | none => exact ⟨⟨fun _ h => by cases h, fun _ _ _ h => by cases h⟩, rfl, fun _ => rfl⟩
+  | none => exact ⟨⟨fun _ h => (by cases h), fun _ _ _ h => (by cases h)⟩, rfl, fun _ => rfl⟩
   | some v =>
     have name := same v rfl
     dsimp only [backTo, MemberAt.next]
     split
-    · exact ⟨⟨fun _ h => by cases h; rfl, fun _ _ _ h => by cases h⟩, name, fun _ => rfl⟩
-    · exact ⟨⟨fun _ h => by cases h; rfl, fun _ _ _ h => by cases h⟩, name,
+    · exact ⟨⟨fun _ h => (by cases h; rfl), fun _ _ _ h => (by cases h)⟩, name, fun _ => rfl⟩
+    · exact ⟨⟨fun _ h => (by cases h; rfl), fun _ _ _ h => (by cases h)⟩, name,
         fun ends => (ends v rfl rfl).elim⟩
 
 /-- Read the continuation and the member list from the successful
@@ -885,9 +884,7 @@ theorem launchRun {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L
     (run : Launch.Running c env m t f fs store evs (.overlap es cells next))
     (step : stepBy c env m t.id = some n) (live : n.ended = none)
     (here : c.code.siteAt f.point = some s) (found : c.code.base.source.fn? s.fn = some fn)
-    (form : s.form = .run) (ready : s.ready fn f.point = true)
-    (inputs : let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
-              ∀ r, (L.now w.reads f.act r).target ∈ w.at_ s.launchNode r) :
+    (form : s.form = .run) (ready : s.ready fn f.point = true) :
     RefersAsListed c env n (L.step c.code m (.strand t.id) n) := by
   let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
   have facing : f ∈ t.facing := by
@@ -895,7 +892,20 @@ theorem launchRun {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L
     rw [run.mode, run.frames]
     exact List.mem_cons_self
   have rooted := (listed t (List.mem_of_find?_eq_some run.lookup) f facing).1
-  obtain ⟨name, _, _, ends⟩ := siteNode here rooted w
+  obtain ⟨name, node, calls, ends⟩ := siteNode here rooted w
+  have initial : flowOf c.code.base.params c.code.base.source f.point = some w := by
+    unfold flowOf
+    rw [← name, found]
+    rfl
+  have check := List.all_eq_true.mp checks.transfers s (List.mem_of_find?_eq_some here)
+  rw [found, Option.any_some] at check
+  have closed : w.closed = true := (Bool.and_eq_true_iff.mp check).1
+  have inputs : ∀ r, (L.now w.reads f.act r).target ∈ w.at_ s.launchNode r := by
+    intro r
+    rw [← node]
+    apply (listed.running past run calls ends initial closed r).resolve_right
+    rintro ⟨_, _, _, _, _, _, _, _, guard⟩
+    exact guard s here form
   have same : ∀ v, f.point.inside = some v → v.fn = s.fn :=
     fun v h => (rooted.1 v h).trans name.symm
   refine listed.continuation past run step live ends (.inr ⟨_, _, _, rfl⟩) ?_
