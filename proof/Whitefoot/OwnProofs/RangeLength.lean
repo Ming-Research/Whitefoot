@@ -204,7 +204,7 @@ theorem page_stays_filled [DecidableEq Ty] {tc : TypeCells Ty} {st' : Store} {t 
 end
 
 /-- REF-4, lines 3 and 5, for the final formation of a realized row. -/
-theorem rangeLenIsDifference : RangeLenIsDifference := by
+theorem SeqRun.rangeLenIsDifference : SeqRun.RangeLenIsDifference := by
   intro C P Ty _ _ R m st f fn j hr b node hb hn store evs ctl hres
   obtain ⟨s, hrun⟩ := hr.2.1
   obtain ⟨fn', j', hpt, hz⟩ := realizes_at (realizes_of_runs hr) hrun

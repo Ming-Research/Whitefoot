@@ -18,14 +18,14 @@ namespace Kernel
 namespace HostSites
 
 open HostPlaces HostWrites RowKept WaitingWrites WaitingKept
-open Realized (StackStatesFit HeaderFit OpenFit CallerFit)
+open SeqRun (StackStatesFit HeaderFit OpenFit CallerFit)
 open OpenStates (FitsAs)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- What a call left ready takes the host's values: the machine after them
 agrees with every frame but at the place of the outcome, which takes it. -/
-theorem Ready.produced {R : Realized C P Ty} {T : Frames P Ty} {u : Store} {dest : Place} {writes : List Place}
+theorem Ready.produced {R : SeqRun C P Ty} {T : Frames P Ty} {u : Store} {dest : Place} {writes : List Place}
     {gives : List Held} {outcome : Held} (ready : Ready R T u dest writes gives outcome) {m₀ N N' : Machine P}
     (reach : R.Reached m₀) (S : T.Static R) {s : StrandId} {hs : List ObjId}
     (ok : writePairs N s hs (writes.zip gives) = .ok N') (store : N.store = u) (at' : Level R T N [dest]) :
@@ -35,7 +35,7 @@ theorem Ready.produced {R : Realized C P Ty} {T : Frames P Ty} {u : Store} {dest
   obtain ⟨level, lands⟩ := write_pairs reach S ps _ given at' each apart aside lands ok
   exact ⟨td, v, out, fit, level, lands⟩
 
-theorem open_strand {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+theorem open_strand {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     (h : R.StepFrom m s st m') : st.completed = false := by
   obtain ⟨_, _, hu⟩ := stepBy_next h.2.2.2.1
   obtain ⟨x, found, live⟩ := (stepStrand_next_shape hu).2.1
@@ -43,7 +43,7 @@ theorem open_strand {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st 
   exact live
 
 /-- What holds of the row of every step holds of a strand's step that runs one. -/
-theorem of_row {Goal : Realized C P Ty → Machine P → Prop} {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+theorem of_row {Goal : SeqRun C P Ty → Machine P → Prop} {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hfr : st.frames = f :: callers)
     (hres : R.result m st f = .ok store evs ctl)
@@ -55,7 +55,7 @@ theorem of_row {Goal : Realized C P Ty → Machine P → Prop} {R : Realized C P
   exact use (StepRowContext.done
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o, store, events := evs, ctl
       reached := h.1, running := run, point, body, atNode, state, out, result := hres
-      agrees, shared := Realized.shares_of_running h.2.2.2.2.1 run point body state
+      agrees, shared := SeqRun.shares_of_running h.2.2.2.2.1 run point body state
       history := h.2.2.2.2.2.1 })
     h hfr both.2 rfl
 
@@ -144,7 +144,7 @@ theorem now_shares : d.R.AllShare m' := by
     rw [stored]
     exact level.rests.ranges
   refine SharesKept.allShare_step from_ replaced id wf (fun t o ne ho busy r reads => ?_) ?_
-  · exact (OtherStrands.same_of_quiet (src := .strand d.strand) d.reached.2.2.1 from_.2.2.2.1
+  · exact (d.reached.2.2.1.same_of_quiet (src := .strand d.strand) from_.2.2.2.1
       (OtherStrands.step_quiet from_ d.running.2.2.2.1 ne ho busy)).root r reads
   · obtain ⟨G, shared⟩ := level.rests.shares
     refine SharesKept.moved_lands (G := G) from_ stack own (f' := { d.f with point := n }) rfl rfl d.point d.body
@@ -178,7 +178,7 @@ theorem moved_fit (stack : d.st.frames = d.f :: callers) (ctl : d.ctl = .host na
   exact ⟨OpenStates.statesFit_head (f := d.f) rfl back fits, OpenStates.headerFit_head back header⟩
 
 /-- The states the other strands hold are as they were. -/
-theorem others_hold {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} (from_ : R.StepFrom m s st m')
+theorem others_hold {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} (from_ : R.StepFrom m s st m')
     (owes : st.pending = []) : ∀ y ∈ m.strands, y.id ≠ st.id →
       ∀ o ∈ y.holding, RootKept.Same (.state o) m.store m'.store := by
   intro y hy ne o ho
@@ -191,7 +191,7 @@ theorem others_hold {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st 
     have empty : y.holding = [] := holds
     rw [empty] at ho
     cases ho
-  exact (OtherStrands.same_of_quiet (src := .strand s) from_.1.2.2.1 from_.2.2.2.1
+  exact (from_.1.2.2.1.same_of_quiet (src := .strand s) from_.2.2.2.1
     (OtherStrands.step_quiet from_ owes ne (OtherRoots.strand_of from_.1 hy) busy)).root (.state o) ho
 
 theorem others_fit (from_ : d.R.StepFrom d.m d.strand d.st m') : ∀ y ∈ d.m.strands, y.id ≠ d.st.id →
@@ -236,9 +236,9 @@ theorem waiting_fits (from_ : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.f
     exact moved_fit stack ctl fits
 
 /-- A host call keeps the shape of the states strands hold. -/
-theorem call_fits {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+theorem call_fits {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {store : Store} {evs : List RowEvent} (from_ : R.StepFrom m s st m')
-    (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (run : R.Running m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs (.host name args waits dest writes n)) :
     FitsAs R (R.StateNamed m) m' := by
   refine of_row (Goal := fun R m => FitsAs R (R.StateNamed m) m') from_ run.2.2.2.1 run.2.2.2.2.1 stack res
@@ -251,13 +251,14 @@ theorem call_fits {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : 
 
 /-- The bindings of the entry's caller are as they were where the strand that
 steps is not the entry's. -/
-theorem others_lent {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} (from_ : R.StepFrom m s st m')
+theorem others_lent {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} (from_ : R.StepFrom m s st m')
     (owes : st.pending = []) : ∀ y ∈ m.strands, y.id ≠ st.id → y.frames ≠ [] → y.id = [] → ∀ x t,
       R.nodeOf.callerTy (callerRoot x) = some t → RootKept.Same (callerRoot x) m.store m'.store := by
   intro y hy ne busy root x _ _
   rw [ExitOthers.strand_id from_.2.2.1] at ne
-  exact (OtherStrands.same_of_quiet (src := .strand s) from_.1.2.2.1 from_.2.2.2.1
-    (OtherStrands.step_quiet from_ owes ne (OtherRoots.strand_of from_.1 hy) busy)).root (callerRoot x) root.symm
+  exact (from_.1.2.2.1.same_of_quiet (src := .strand s) from_.2.2.2.1
+    (OtherStrands.step_quiet from_ owes ne (OtherRoots.strand_of from_.1 hy) busy)).root (callerRoot x)
+    (from_.1.2.2.1.root.trans root.symm)
 
 theorem now_lent (from_ : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frames = d.f :: callers)
     (below : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) (ctl : d.ctl = .host name args false dest writes n) :
@@ -296,9 +297,9 @@ theorem waiting_lent (from_ : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.f
   simp only [Machine.afterRow_counts]
 
 /-- A host call keeps the storage of the entry's caller. -/
-theorem call_lent {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+theorem call_lent {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {store : Store} {evs : List RowEvent} (from_ : R.StepFrom m s st m')
-    (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (run : R.Running m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs (.host name args waits dest writes n)) : CallerFit R m' := by
   refine of_row (Goal := fun R _ => CallerFit R m') from_ run.2.2.2.1 run.2.2.2.2.1 stack res
     fun d h frames below ctl => ?_

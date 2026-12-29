@@ -30,7 +30,7 @@ theorem return_ends (formed : SourceFormed prm src) (kind : pi.stmt.prod = "retu
     (exprs : ∀ e ∈ pi.stmt.kids.filter (·.prod == "expr"), Expression pi.fuel e)
     (arrival : Arrivals prm src f pi.next) :
     StatementFlows prm src f tail info pos ph act pi := by
-  simp only [StatementFlows, stmtRow, kind]
+  simp only [StatementFlows, stmtRow, routeReturn, kind]
   refine flow_if (edge_ends arrival.test) ?_
   splitStatement
   all_goals repeat' first
