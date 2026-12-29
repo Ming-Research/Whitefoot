@@ -1,4 +1,5 @@
 import Whitefoot.Prelude.LinkedPoints
+import Whitefoot.RowPrefix
 import Fixtures.CallFormsTesting
 import Fixtures.CallValues
 import Fixtures.ChapterSetting
@@ -257,7 +258,10 @@ private def returnInputs {σ : StateSetting} (F : FactsSpec σ) (k : FactsCarry)
     return ⟨x, .binding f.act x, h, ty⟩
   let out : RootEntry σ.toRelSetting :=
     ⟨info.contract.result, .binding f.act info.contract.result, result, info.resultTy⟩
-  return m.batch σ (returnFrame σ params out a.entry store history)
+  let batch := m.batch σ (returnFrame σ params out a.entry store history)
+  if batch.any (·.2.isNone) then
+    dbg_trace "{info.callee} refs={info.refs} found={params.map (·.name)} valid={params.map fun p => σ.refValid history p.root}"
+  return batch
 
 /-- The witness of an activation that goes on after a call, with the call's
 result: what the callee's last row returns, or what the host gave. -/
@@ -270,9 +274,10 @@ def resultWitness (l : Linked) {σ : StateSetting} (F : FactsSpec σ) (k : Facts
   let f ← sa.stepped
   let (v, inputs) ← match sa.how with
     | .back => match rowOf l k.prev sa.strand f with
-      | some (.ok store _ (.ret vs)) =>
+      | some (.ok store events (.ret vs)) =>
         let v := Held.owned (packResults vs)
-        some (v, returnInputs F k sa edge f store (F.hist next.trace) v)
+        let history := F.hist (k.prev.afterRow sa.strand store events).trace
+        some (v, returnInputs F k sa edge f store history v)
       | _ => none
     | _ => do
       let v ← ((next.trace.toList.drop k.prev.trace.size).findSome? fun e => match e.kind with
