@@ -1,4 +1,6 @@
 import Fixtures.RaceParts
+import Fixtures.DerivedSites
+import Fixtures.OwnershipCases
 
 /-!
 # Counts and event order across a taken launch
@@ -92,8 +94,8 @@ def control (how : Launch) (turns : List StrandId) : Option (Bool × Bool × Boo
 def contributions := [x, y, x, y, x, y]
 
 #guard control .move contributions == some (true, true, true)
-#guard control .duplicate [x] == some (true, true, true)
-#guard control .omitCell contributions == some (true, true, true)
+#guard control .duplicate [x] == some (true, false, true)
+#guard control .omitCell contributions == some (false, true, false)
 
 def accessBy (m : Machine Pt) (p : Place) (k : AccessKind) : List StrandId :=
   m.trace.toList.filterMap fun e => match e.kind with
@@ -190,5 +192,26 @@ def serial : Bool := Id.run do
     lifetime steps [x, y, []] [x, y] && finish.after.ended == some (status 12)
 
 #guard serial
+
+/-! The two suspect operations in isolation under the ownership and
+source-site judgments. These do not give the scripts a source reading. -/
+
+open OwnFixture in
+def transferRules (move : Bool) : List String :=
+  let low : Lowered := { prog := [{
+    locals := [("a", "Frozen<u64>", .own), ("b", "Frozen<u64>", .own)]
+    nodes := [
+      nd [.share "a" (.leaf (lit (u 7))) "u64"] [1],
+      nd [.init "b" (.leaf ((if move then mv else bare) (B "a")))] [2],
+      nd [.scopeExit [["a", "b"]]] [3],
+      nd [retStatus 0] []] }] }
+  (checkOwnership cells low.pr low.prog).map (·.rule)
+
+#guard (transferRules true).isEmpty
+#guard (transferRules false).head? == some "OWN-16"
+
+open DerivedSites in
+#guard cellsOfSites (mainOf ["  let s = 5_u64;", "  set s = s +wrap 3_u64;", "  set s = s +wrap 4_u64;"]) ==
+  [([1], [cell "s" 0 "+wrap u64"])]
 
 end Probe.OverlapCounts
