@@ -382,6 +382,7 @@ import Fixtures.CallFormsTesting
 import Fixtures.SuppliedCallConditions
 import Fixtures.SuppliedCallEnds
 import Fixtures.SuppliedCallStates
+import Fixtures.Tmp1902States
 import Fixtures.SuppliedCallTesting
 import Fixtures.DescribeCounterexamples
 import Fixtures.ReturnEndCounterexamples

@@ -146,17 +146,17 @@ def report : String :=
   | none => s!"{p.what}: does not link"
   | some l =>
     let c := Kernel.srcCode l.prm (stateParams p l) l.src
-    let ms := FirstCaseCorners.picked l.code p.env 4000 (Machine.start l.code)
+    let ms : List (Machine (CallPoint SourcePt)) := FirstCaseCorners.picked l.code p.env 4000 (Machine.start l.code)
     let run := match ms.getLast? with
       | none => "no machine"
       | some m =>
         let t := m.trace.toList
         let stops := (stopsOf l.code p.env m).map fun (s, x) =>
-          let at_ := ((m.strand? s).bind (·.frames.head?)).map fun f => let q := pointOf f.point; s!"{q.fn} {q.pos} {q.phase}"
+          let at_ := ((m.strand? s).bind (·.frames.head?)).map fun (f : Kernel.Frame (CallPoint SourcePt)) => let q := pointOf f.point; s!"{q.fn} {q.pos} {q.phase}"
           s!"{at_}: {stopText x}"
-        let frees := t.filterMap fun e => match e.kind with | .free n => some n | _ => none
+        let frees := t.filterMap fun (e : Kernel.Event) => match e.kind with | .free n => some n | _ => none
         s!"{ms.length} machines, ended {(m.ended.map statusOf)}, stops {if m.ended.isSome then [] else stops}, passed {
-          ((hostCalls t).map fun x => x.2.map fun v => intOf v)}, frees {frees}, strands {m.strands.length}, wrong status {wrongStatus t}"
+          ((hostCalls t).map fun (x : String × List Owned) => x.2.map Kernel.intOf)}, frees {frees}, strands {m.strands.length}, wrong status {wrongStatus t}"
     let facts := if (ms.getLast?.bind (·.ended)).isSome then (p.runProblems l c (ms.map machineOf)).take 4 else ["not read"]
     s!"{p.what}: refused {refusals p l c}; run {run}; facts {facts}"
 
@@ -181,11 +181,8 @@ def sub (s a b : String) : String := b.intercalate (s.splitOn a)
     prog "no release" heap 12 []]
   let mut lines : List String := []
   for p in programs do
-    let t ← IO.monoMsNow
     let r := if p.what != "as written" && p.what != "no release" && p.text == heap then "UNCHANGED " ++ p.what else report p
-    let n := r.length
-    let u ← IO.monoMsNow
-    lines := lines ++ [s!"{r} [{n} characters, {u - t} ms]"]
-  throw (IO.userError ("probe1902 | " ++ "\n | ".intercalate lines))
+    lines := lines ++ [r]
+  IO.println ("probe1902 | " ++ "\n | ".intercalate lines)
 
 end Tmp1902
