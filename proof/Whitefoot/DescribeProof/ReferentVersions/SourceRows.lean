@@ -264,9 +264,9 @@ private theorem use_alike (σ : StateSetting) (d : FormalReads) (req : Bool)
   apply term_alike
   intro i
   by_cases keep : u.keepPosition σ d req i = true
-  · simp only [if_pos keep]
+  · simp only [ite_eq_left keep]
     exact .offsets (key _ _) (key _ _) .nil
-  · simp only [if_neg keep]
+  · simp only [ite_eq_right keep]
     exact .refl _
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
@@ -293,7 +293,7 @@ theorem entry_cut_for_region {eval : Term → Option Int} (mem : obs ∈ d.regio
       fun _ cut => cut_alike cut (use_alike σ d false atEntry eval u)⟩
 
 omit [DecidableEq T] in
-private theorem constant_read : CoversRead own o (positionTerms σ d) (fun _ => some 0) (fun _ => 0) := by
+theorem constant_read : CoversRead own o (positionTerms σ d) (fun _ => some 0) (fun _ => 0) := by
   intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
   refine ⟨fun _ => rfl, fun k eq => ?_, fun _ _ => rfl⟩
   have eq := Option.some.inj eq

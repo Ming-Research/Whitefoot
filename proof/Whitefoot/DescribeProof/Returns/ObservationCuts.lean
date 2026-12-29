@@ -53,6 +53,48 @@ theorem compared_cut (rows : rowsAgree bodies prog states vm = true) (alone : Ro
   · exact over (write := false) (Bool.and_eq_true_iff.mp both).2
   · exact over (write := true) (Bool.and_eq_true_iff.mp both).2
 
+/-- At the entry node a compared write on a different parameter
+protects the static cut of each ordinary observation. Only the cut
+survives substitution of the real frozen positions. -/
+theorem ordinary_entry_cut (rows : rowsAgree bodies prog states vm = true) (alone : RowAloneSeparates prog states)
+    {fn j : Nat} {b : Body T} {node : Node T} (hb : bodies[fn]? = some b) (hn : b.nodes[j]? = some node)
+    {f : Fn T K} (hf : prog.fn? (vm.name fn) = some f)
+    {x : String} {ps : List (StepR T)} {c : CodePath}
+    {σ : StateSetting} {d : FormalReads} {eval : Term → Option Int} {ty : σ.Ty} {t : T}
+    {obs : ObservationPath} {store : Store} {p base : Place} {ks : List Place}
+    (ne : x ≠ d.parameter) (hc : (true, c) ∈ comparedCovers f.boundary)
+    (hr : (states (vm.name fn) (vm.node fn j)).resolve c = some (.path ⟨.refParam x, ps⟩))
+    (nd : .deref ∉ ps)
+    (listed : RegionReads.EntryListed σ tc f.boundary (states (vm.name fn) (vm.node fn j)) d ty t)
+    (held : captureTyped σ ty d.mode store p (.ref base ks) = true)
+    (read : obs ∈ d.regions σ eval false) :
+    ∃ e ∈ b.row, e.path.param = d.parameter ∧ CutAt σ ty obs e.path.steps := by
+  have plain : d.mode = none := by
+    cases mode : d.mode with
+    | none => rfl
+    | some => simp [captureTyped, mode] at held
+  obtain ⟨o, mem, back⟩ := entry_cut_for_region (ty := ty) read (fun _ => some 0)
+  have path : ∃ flag path ts, (flag, path) ∈ comparedCovers f.boundary ∧
+      (states (vm.name fn) (vm.node fn j)).resolve path = some (.path ⟨.refParam d.parameter, ts⟩) ∧
+      RegionReads.Goes σ tc d (fun _ => some 0) (fun _ => 0) ty t o ts := by
+    rcases List.mem_append.mp mem with row | clause
+    · obtain ⟨r, member, rfl⟩ := List.mem_map.mp row
+      obtain ⟨e, he, name, _, _, ts, res, goes, _⟩ := listed.rows _ _ constant_read r member
+      refine ⟨e.cat == .writes, ⟨.refParam e.root, e.steps⟩, ts,
+        List.mem_append_left _ (List.mem_map.mpr ⟨e, he, rfl⟩), ?_, goes⟩
+      rw [name]
+      exact res
+    · rcases listed.contracts _ _ constant_read o clause with length | found
+      · simp [plain] at length
+      exact found
+  obtain ⟨flag, path, ts, member, res, goes⟩ := path
+  have noDeref : .deref ∉ ts := by
+    unfold RegionReads.Goes at goes
+    rw [plain] at goes
+    exact fun hm => Bool.false_ne_true (RegionReads.PathTyped.plain goes.2 _ hm)
+  obtain ⟨e, he, param, cut⟩ := compared_cut rows alone hb hn hf ne hc member hr res nd noDeref goes held
+  exact ⟨e, he, param, back _ cut⟩
+
 /-- Any write in the other parameter's declaration suffices. In particular
 the current call need not write that parameter or reveal where its write went. -/
 theorem observation_cut (rows : rowsAgree bodies prog states vm = true) (alone : RowAloneSeparates prog states)
