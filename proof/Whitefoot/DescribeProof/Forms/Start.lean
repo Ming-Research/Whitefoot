@@ -183,7 +183,7 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : RunsAt w permits sr
   have ready : Ready m s f := ⟨running, strand, at_, live, owes, mode, callers, frames⟩
   refine ⟨strand, fn, s0, st0, inputs, {
     ready, at_, mem, named, caller, stands, state, traced, follows, slots, started
-    plain := ((reached_strands h.source.1 h.reaches).2.2 strand
+    plain := ((reached_strands h.source.1 h.source.2.2.1).2.2 strand
       (List.mem_of_find?_eq_some at_)).redirect
     fn_ := by rw [named]; exact Formed.found_fn h.reads mem
     own := (SourcePt.reading_plain caller).1 f.act
