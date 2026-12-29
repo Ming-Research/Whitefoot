@@ -117,7 +117,7 @@ theorem Owes.pending {q : Pending} {e : List Effect} (h : Owes x.frames (q :: x.
       · split at ran
         · cases ran
           cases List.mem_singleton.mp mem
-          cases kind : ob.kind <;> simp [kind, ObjKind.root]
+          cases ob.kind <;> simp [ObjKind.root]
         · cases ran
       · repeat' split at ran
         all_goals first | (cases ran; done) | (cases ran; cases mem)
