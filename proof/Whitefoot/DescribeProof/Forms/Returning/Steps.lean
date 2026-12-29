@@ -30,7 +30,6 @@ variable (R src env start received m prior) in
 
 - `calls`: the one expression of a return or a propagation is a call, and its
   row stops.
-- `first`: the first item of a list is a call, and its row stops.
 - `moved`: the row reads what an earlier row moved out of a part, and the one
   expression it returns or propagates is a call, and the row stops.
 - `items`: what the calls of a list that enter no body leave in its slots
@@ -43,13 +42,6 @@ structure RowsLeft : Prop where
     openingGroup (R.params src) (R.stateParams src) (R.source src) fn.name pi.stmt = .returning →
     pi.stmt.prod = "return_stmt" ∧ pi.stmt.kids.filter (·.prod == "expr") = [e] ∨
       propagated? pi.stmt = some e →
-    declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc →
-    ∀ why, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why →
-      stuckOwner why = some .operations → R.SiteReached src
-  first : ∀ {s f strand fn s0 st0 inputs es e dc},
-    Here R src m prior s f strand fn s0 st0 inputs → f.point.phase = 0 →
-    listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = some (es, 0, false) →
-    es[0]? = some e → partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = none →
     declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc →
     ∀ why, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why →
       stuckOwner why = some .operations → R.SiteReached src
@@ -74,6 +66,7 @@ theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand
     (now : R.Described src env start (m :: prior))
     (parts : ∀ n earlier, DescribedSoFar (R := R) src env start received n earlier →
       OthersKeep R src env n earlier ∧ ExpressionsTake R src env start n earlier ∧ WritesTake R src env start n earlier)
+    (H : CallTaken.Known w permits src env start received m prior)
     (left : RowsLeft R src env start received m prior)
     (group : pointGroup (R.params src) (R.stateParams src) (R.source src) f.point = .returning)
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
@@ -118,10 +111,8 @@ theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand
         (ListStage.arrivals_of_items premises covered free parts known h.stands ret rfl left.items) jumps
     · exact h.past_step premises read joined kind jumps
     · exact h.resumed_step premises free ex others expressions writes read statement one kind jumps
-  · refine h.first_list premises expressions (reached_plain premises free (newest_reached ex)) stage first simple ?_
+  · refine h.first_list premises expressions (reached_plain premises free (newest_reached ex)) stage first simple H now
       (by obtain ⟨_, _, _⟩ := x; exact values (ListStage.stage (pt := f.point) (s0 := s0) stage).1) jumps
-    intro es e dc eq item whole declared
-    exact left.first h first (stage.trans (congrArg some eq)) item whole declared
   · have opening' : openingGroup (R.params src) (R.stateParams src) (R.source src) fn.name move.stmt = .returning := by
       rw [← h.named]
       exact opening
@@ -159,12 +150,14 @@ theorem returning_takes (premises : DescribePremises w permits src env start rec
     (so : DescribedSoFar (R := R) src env start received m prior)
     (parts : ∀ n earlier, DescribedSoFar (R := R) src env start received n earlier →
       OthersKeep R src env n earlier ∧ ExpressionsTake R src env start n earlier ∧ WritesTake R src env start n earlier)
-    (left : RowsLeft R src env start received m prior) : GroupTakesEdges .returning R src env start m prior := by
+    (H : CallTaken.Known w permits src env start received m prior)
+    (left : R.Described src env start (m :: prior) → RowsLeft R src env start received m prior) :
+    GroupTakesEdges .returning R src env start m prior := by
   obtain ⟨others, _, writes⟩ := parts m prior so
   refine returning_group premises free (newest_reached so.execution) others writes ?_
   intro now s f ready inSource group strand at_ jumps
   obtain ⟨strand', fn, s0, st0, inputs, h⟩ := here_of (premises.runsAt free (newest_reached so.execution)) covered now ready inSource
   obtain rfl := Option.some.inj (at_.symm.trans h.at_)
-  exact ⟨fn, s0, st0, inputs, h, h.returning_step premises covered free so now parts left group jumps⟩
+  exact ⟨fn, s0, st0, inputs, h, h.returning_step premises covered free so now parts H (left now) group jumps⟩
 
 end Kernel.FormsProof

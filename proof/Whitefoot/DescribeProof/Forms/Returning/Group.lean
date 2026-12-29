@@ -1,4 +1,6 @@
 import Whitefoot.DescribeProof.CallPoints
+import Whitefoot.DescribeProof.Forms.ArgumentBorrows
+import Whitefoot.DescribeProof.Forms.CallStops
 import Whitefoot.DescribeProof.Forms.Routes
 import Whitefoot.DescribeProof.Forms.PlainTrees
 import Whitefoot.DescribeProof.Forms.Returning.Back
@@ -78,6 +80,37 @@ def ReturningStep : Prop :=
       (symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point) t events c)
     (R.SiteReached src) (Code.rowAt (R.code src) f.point f.act) m.store []
 
+/-- A call at the first stage cannot use a non-list statement reading.
+The stage proof follows the argument walk up to its undefined operation. -/
+private theorem Here.first_stops (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (H : CallTaken.Known w permits src env start received m prior)
+    (now : R.Described src env start (m :: prior))
+    {x : List Tree × Nat × Bool}
+    (stage : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = some x)
+    (first : f.point.phase = 0) (passes : PassesCall (R.symbolic src) (SPt.of f.point))
+    (why : String) (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why)
+    (owner : stuckOwner why = some .operations) : R.SiteReached src := by
+  cases alone : (R.code src).siteAt f.point with
+  | some z =>
+    exact ((site_prepares H.runs h.ready h.caller alone).2 _ _).2 why ran owner |>.elim
+  | none =>
+  obtain ⟨q, before, info, after, into⟩ := passes
+  rcases CallPoints.call_at H.base.reads h.caller into with five |
+      ⟨g, mem, ed, listed, acts, called, is, given⟩ | ⟨g, tree, rd, fuel, written, at_, _⟩
+  · omega
+  · have transfer := List.mem_append_left (R.symbolic src).starts
+      (EntryRows.into_listed H.base.accepts H.base.reads into)
+    subst acts given
+    obtain ⟨rd, fuel, written, e, dc, call⟩ := CallPoints.stage_call H.base.reads h.caller mem listed is
+    exact CallTaken.stage_stops argumentBorrowsPresent H now h.ready h.at_ mem call alone h.state
+      ⟨_, h.traced, .inl rfl⟩ transfer ran owner
+  · obtain rfl := Option.some.inj (h.fn_.symm.trans at_.found)
+    obtain ⟨pi, info', none_⟩ := at_.unlisted
+    obtain ⟨pi', where_, stmt, _⟩ := position_info h.stands
+    obtain rfl := Option.some.inj (info'.symm.trans where_)
+    rw [stmt, stage] at none_
+    cases none_
+
 theorem Here.first_list (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : DescribePremises w permits src env start received)
     (expressions : ExpressionsTake R src env start m prior) (plain : m.Plain)
@@ -87,11 +120,8 @@ theorem Here.first_list (h : Here R src m prior s f strand fn s0 st0 inputs)
     (simple : ∀ e, x.1.head? = some e →
       partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = none ∧
       objectOf (R.params src) (R.source src) e = none)
-    (stops : ∀ es e dc, x = (es, 0, false) → es[0]? = some e →
-      partMove? (scopeAt fn f.point.pos) (.node "return_stmt" [e]) = none →
-      declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc →
-      ∀ why, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why →
-        stuckOwner why = some .operations → R.SiteReached src)
+    (H : CallTaken.Known w permits src env start received m prior)
+    (now : R.Described src env start (m :: prior))
     (values : ∀ e ∈ s0.stmt.kids.filter (·.prod == "expr"), borrowedOutright e = none)
     (jumps : PlainJump R src m f strand) :
     ReturningStep R src m prior s f strand fn st0 inputs := by
@@ -129,7 +159,7 @@ theorem Here.first_list (h : Here R src m prior s f strand fn s0 st0 inputs)
     have passes := EntryCalls.edge_continues premises.accepts premises.reads h.mem (.inl live) called.2
     rw [atPoint] at passes
     exact ⟨fun is => by simp [prodAt, h.stands, kind] at is,
-      fun _ _ _ _ no => (no passes).elim, stops es e dc rfl at_ whole ordinary⟩
+      fun _ _ _ _ no => (no passes).elim, h.first_stops H now stage first passes⟩
   | none =>
     have takes := stage_opens h premises expressions first stage at_ whole object inside ordinary
       (values e (by rw [exprs]; exact List.mem_of_getElem? at_))
@@ -162,7 +192,7 @@ theorem returning_group (premises : DescribePremises w permits src env start rec
   exact {
     goes := fun described s f ready inSource group noCall n next g step live _ found on same strand t events c look row => by
       obtain ⟨_, _, _, _, h, away, does⟩ := takes described s f ready inSource group strand look
-        (plainJump_step premises free reach ready look step live)
+        (plainJump_step premises free reach ready look step)
       rcases does.1 _ _ _ row noCall with went | ⟨rs, rfl, _⟩
       · have taken := went.taken h premises free reach others writes away row step found on
         cases c <;> exact taken

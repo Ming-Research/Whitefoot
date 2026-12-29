@@ -132,23 +132,23 @@ theorem body_keeps_slots {reader : Reader} {src : SourceProgram} {env : Env}
     intro y l there g' ready eq
     rw [Others.read_ready (h.runsAt free (newest_reached (soFar_before so there).execution)).toLandsAt ready,
       Others.read_ready (h.runsAt free reach).toLandsAt row.ready, eq]
-  obtain ⟨first, step, path⟩ := callee_path so.execution (ClauseReads.direct_before h covered free so)
+  obtain ⟨first, step, path⟩ := callee_path so.execution (ClauseReads.direct_before (h.lands free so.execution) covered so)
     row returns_ after frames waits same
   obtain ⟨owned, history⟩ := (h.runsAt free reach).owned
   have firstOwned := (h.runsAt free (reach.tail (s := .strand s) step)).source
   have lastOwned := (h.runsAt free (newest_reached (soFar_before so returns_.before).execution)).source
   have from_ : (wit.realized src env start received).StepFrom made s strand first :=
-    ⟨owned, history.agree, row.running, step, history.share, history, firstOwned.2.2.2.2⟩
+    ⟨owned, history.agree, row.running, step, history.share, history, firstOwned.edge owned.2.2.1 step⟩
   obtain ⟨live, _, found, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found)
   have running : RunningFrame (reader.started src start received) env made s strand g :=
     ⟨reach, live, row.running, pending, mode, rest, stack⟩
   obtain ⟨_, _, _, _, _, _, _, _, _, point, body, node, last, called, _, callee, _⟩ :=
-    ClauseReads.call_sides h owned history running stack row.row
+    ClauseReads.call_sides h.static owned history running stack row.row
   have activation := CallWrites.callee_act from_ pending mode stack row.row point body node last called
     path lastOwned returns_.running frames waits
   obtain ⟨_, begun, checked, _⟩ :=
-    CallWrites.call_checked from_ pending mode stack row.row point body node last called callee
+    CallWrites.call_checked from_ firstOwned pending mode stack row.row point body node last called callee
   rw [← waits]
   exact earlier_at_end h free so.execution begun checked path returns_ frames activation i
 
