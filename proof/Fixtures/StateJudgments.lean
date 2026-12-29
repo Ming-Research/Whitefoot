@@ -395,6 +395,9 @@ def payloads : List Judged := [
     text := ofChoice written (whereTaken "p^" ["for (i in 0_u64..2_u64) {", "  set p^.Taken.amount = i;", "}", "return 0_u64;"]) },
   { what := "a payload of an element", text := ofChoice "of(v: &Array<Choice, 2>, i: u64) -> r: u64 reads(v)"
       (["if i >= 2_u64 {", "  return 0_u64;", "}"] ++ whereTaken "v^[i]" ["return v^[i].Taken.amount;"]) },
+  { what := "matching one element gives no variant for its neighbour",
+    text := ofChoice "of(v: &Array<Choice, 2>) -> r: u64 reads(v)"
+      (whereTaken "v^[0_u64]" ["return v^[1_u64].Taken.amount;"]), refused := { payload := 1 } },
   { what := "a payload through a reference bound again", text := ofChoice "of(p: &Choice, q: &Choice) -> r: u64 reads(p), reads(q)"
       (["let x = p;", "set x = q;"] ++ whereTaken "x^" ["return x^.Taken.amount;"]) },
   { what := "a payload through a reference to either of two",

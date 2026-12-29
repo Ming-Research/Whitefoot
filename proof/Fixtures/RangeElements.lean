@@ -9,8 +9,7 @@ subscript selects one of its elements, whose type is the run's element type
 [OP-4, REF-4]. A reading that gives the element another type is refused, and
 so is one that gives the run no type or one of other elements. The programs
 here go on after a range step in each form the code gives acts to, a second
-range over the first run and its length among them. A place that goes on after a
-second range step has no acts, and nothing is asked of its type.
+range over the first run and its length among them.
 -/
 
 namespace RangeElements
@@ -18,6 +17,18 @@ namespace RangeElements
 open Kernel Fixture TypedWalks.Roots
 
 def read (e : Tree) : String := String.join (e.tokens.map (·.text))
+
+-- [REF-4] Even an empty re-slice at the upper boundary has a base and a
+-- result. Name both independently of the enumeration used by typedTrees.
+private def measuredRuns : Option (List String) := do
+  let tree ← DeclaredPlaces.treeOf (DeclaredPlaces.program "" [
+    "  let v = array_filled::<u64, 3>(value: 1_u64);",
+    "  let n = v[1_u64..3_u64][2_u64..2_u64].len;"])
+  let f ← (readSource tree).fn? "main"
+  return (typedExprs f).filterMap fun (pos, e) =>
+    if pos == [1] && (borrowedRun e).isSome then some (read e) else none
+
+#guard measuredRuns == some ["&v[1_u64..3_u64]", "&v[1_u64..3_u64][2_u64..2_u64]"]
 
 /-- Whether each typed place that goes on from a run, or from a run taken of
 another, has the borrow of that run among the typed expressions, where

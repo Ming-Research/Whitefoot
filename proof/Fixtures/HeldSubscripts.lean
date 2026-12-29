@@ -239,4 +239,14 @@ private def stageChecks (pick : Choice) : Option (List (Option Nat × Bool) × B
 #guard accepts (secondBorrow "#held2") staged == some true
 #guard accepts (secondBorrow "#held0") staged == some false
 
+-- [REF-1, REF-4] The second bracket belongs to the same borrow. Alter
+-- only its held index, leaving the range and the other argument alone.
+private def indexedRun := text "at: &u64, other: &u64" "at: &v[s.lo..s.hi][s.index], other: &w[0_u64]"
+
+#guard rowsOf indexedRun == some [
+  ("v [ move #held0 .. move #held1 ] [ move #held2 ]", "v [ s . lo .. s . hi ] [ s . index ]"),
+  ("w [ 0_u64 ]", "w [ 0_u64 ]")]
+#guard accepts bracket indexedRun == some true
+#guard accepts (secondBorrow "#held2") indexedRun == some false
+
 end HeldSubscripts
