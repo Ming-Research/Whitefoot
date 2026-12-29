@@ -14,16 +14,19 @@ private theorem releaseName {Ty : Type} [DecidableEq Ty] {b : Body Ty} {st : ASt
     split at chose <;> try contradiction
     split at chose <;> try contradiction
     exact congrArg Prod.fst (Option.some.inj chose)
-  exact List.mem_flatMap.mpr ⟨scope, has, eq ▸ List.mem_reverse.mp there⟩
+  exact List.mem_flatten.mpr ⟨scope, has, eq ▸ List.mem_reverse.mp there⟩
 
 private theorem edgeName {Ty : Type} [DecidableEq Ty] (r : ReadBodies Ty) (pt : SourcePt) (gone : List String)
     {x : String} (mem : x ∈ (r.edge pt gone).2.2.flatten) : x ∈ gone := by
-  unfold ReadBodies.ReadBodies.edge at mem
-  split at mem <;> try (simp at mem)
-  split at mem <;> try (simp at mem)
-  obtain ⟨scope, has, there⟩ := List.mem_flatMap.mp mem
-  obtain ⟨name, fromScope, rfl⟩ := List.mem_map.mp has
-  simpa using (List.mem_singleton.mp there ▸ fromScope)
+  unfold Kernel.ReadBodies.ReadBodies.edge at mem
+  split at mem
+  · simp at mem
+  · split at mem
+    · obtain ⟨scope, has, there⟩ := List.mem_flatten.mp mem
+      obtain ⟨name, fromScope, rfl⟩ := List.mem_map.mp has
+      rw [List.mem_singleton.mp there]
+      exact fromScope
+    · simp at mem
 
 /-- The derived release reader releases only bindings in the source edge's
 scope list. For a strand with no redirects, excluding the saved name from
@@ -38,7 +41,7 @@ theorem savedFailureSourceReleases {Ty : Type} [DecidableEq Ty] (r : ReadBodies 
     (fun (x, t) => (Place.binding act x, releaseWalk cells t)) at mem
   obtain ⟨⟨name, ty⟩, selected, eq⟩ := List.mem_map.mp mem
   cases eq
-  rw [Strand.reached_nil straight, Strand.reached_nil straight]
+  simp only [Strand.reached_nil straight]
   apply ov_overlaps_of_root
   intro same
   have eqName : name = hiddenName "ret0" pt.pos := (Root.binding.inj same).2
