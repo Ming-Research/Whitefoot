@@ -788,7 +788,7 @@ theorem claims_plain {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
 snapshot of the row before the write, which is closed by induction on the
 number of accesses (`RowRun.source_records`). The running strand owes
 nothing, so its activation replaced none that is left. -/
-private theorem runRefs [Code C P] (d : RowWhole C P Ty) (free : ∀ c, ¬ old d.f.act c) (h : Refs old d.m.store) : Refs old d.store := by
+private theorem runRefs [Code C P] (d : RowWhole C P Ty false) (free : ∀ c, ¬ old d.f.act c) (h : Refs old d.m.store) : Refs old d.store := by
   have records := d.source_records
   have claims := claims_plain d.stepChecks.1
   suffices key : (∀ k s', k ≤ (RowEvent.accesses d.events).length → d.snapshot k = some s' → Refs old s') ∧
@@ -852,25 +852,31 @@ private theorem runRefs [Code C P] (d : RowWhole C P Ty) (free : ∀ c, ¬ old d
       exact ht
 
 /-- A running row installs only references its store admits. -/
-private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
+private theorem rowRefsAt [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
     {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P}
-    {K : Machine P → Prop} (h : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f)
+    (h : R.CheckedHere m) (run : RunningFrame R.code R.env m sid st f)
     (free : ∀ c, ¬ old f.act c) (refs : Refs old m.store) (res : R.result m st f = .ok t evs ctl) : Refs old t := by
-  obtain ⟨fn, j, hn, hz⟩ := realizes_at h.1 run
+  obtain ⟨fn, j, hn, hz⟩ := realizes_at h run (fun _ => rfl)
   have res' := res
   unfold Realized.result at res'
   rw [res'] at hz
   obtain ⟨c, st0, node, hat, hx, hl⟩ := stepRealizes_ok hz
   obtain ⟨b, hb, hi, hnd, rfl⟩ := nodeAt?_some hat
-  obtain ⟨_, pass⟩ := Joins.final_pass h.1.1 h.1.2.1 hb
+  obtain ⟨_, pass⟩ := Joins.final_pass h.1 h.2.1 hb
   obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hnd
-  exact runRefs (StepRow.whole
+  exact runRefs (StepRow.wholeAt (allPaths := false)
     { R := R, m := m, strand := sid, st := st, f := f, fn := fn, j := j, b := b
       node := node, input := st0, output := _, store := t, events := evs, ctl := ctl
-      runs := h.bare, running := run, point := hn, body := hb, atNode := hnd
+      runs := h, running := run, point := hn, body := hb, atNode := hnd
       state := Realized.stateAt_of hb hi
       out := Realized.outAt_of (R := R) hb (pass.atNode lt).after
       result := res }) free refs
+
+private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
+    {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P}
+    {K : Machine P → Prop} (h : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f)
+    (free : ∀ c, ¬ old f.act c) (refs : Refs old m.store) (res : R.result m st f = .ok t evs ctl) : Refs old t := by
+  exact rowRefsAt (R := R) (Realized.row_here (R := R) (allPaths := true) h.bare) run free refs res
 
 /-! ## What a call or a start passes -/
 
@@ -2335,11 +2341,10 @@ variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
 /-- A running strand owes nothing, and no other strand has a frame of its
 activations. -/
-private theorem idle {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P} {K : Machine P → Prop}
-    (h : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f) (c : ActId) :
+private theorem idleAt {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
+    (shape : Strands.StrandsShape R.tc R.prog R.nodeOf m) (own : Strands.FramesOwn m.strands) (run : RunningFrame R.code R.env m sid st f) (c : ActId) :
     ¬ Owes m.strands f.act c := by
   rintro ⟨x, hx, g, rest, frames, act, mem⟩
-  obtain ⟨shape, own⟩ := reached_inv1 h.1 h.2.2.1
   obtain ⟨_, _, found, empty, _, callers, stack⟩ := run
   have hst : st ∈ m.strands := List.mem_of_find?_eq_some found
   have one := (own x hx g (by rw [frames]; exact List.mem_cons_self)).1
@@ -2349,13 +2354,34 @@ private theorem idle {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame
   rw [← Option.some.inj byId, empty] at mem
   cases mem
 
+private theorem idle {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P} {K : Machine P → Prop}
+    (h : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f) (c : ActId) :
+    ¬ Owes m.strands f.act c := by
+  obtain ⟨shape, own⟩ := reached_inv1 h.1 h.2.2.1
+  exact idleAt (R := R) shape own run c
+
+/-- The row and the waiting calls used by one step of the stack induction. -/
+structure Source (R : Realized C P Ty) (m : Machine P) : Prop where
+  checked : R.CheckedHere m
+  reach : Reaches R.code R.env (Machine.start R.code) m
+  shape : Strands.StrandsShape R.tc R.prog R.nodeOf m
+  own : Strands.FramesOwn m.strands
+  host : ∀ {x : Strand P}, x ∈ m.strands → ∀ {k d ws next out}, x.mode = .host k d ws next out →
+    R.env.inputs.hostValues x.origin k ws = true ∧
+      (out = none ∨ out = some (R.env.inputs.hostOutcome x.origin k))
+
+theorem Source.of_reached {K : Machine P → Prop} {m : Machine P} (h : R.ReachedWith K m) : Source R m := by
+  obtain ⟨shape, own⟩ := reached_inv1 h.1 h.2.2.1
+  exact ⟨Realized.row_here (R := R) (allPaths := true) h.bare, h.2.2.1, shape, own,
+    fun mem mode => HostCalls.supplied_waiting h.1 h.2.2.1 mem mode⟩
+
 /-- A step of one strand keeps the invariant; the other strands keep their
 frames while their origins' counts grow. -/
 private theorem strandStep {low : Nat} {m u : Machine P} {sid : StrandId} {e : List Effect}
-    {K : Machine P → Prop} (h : R.ReachedWith K m)
+    (h : Source R m)
     (inv : Inv low m) (grow : ∀ y, (m.counts y).acts ≤ (u.counts y).acts) (pos : ∀ y, 0 < (u.counts y).acts)
     (hu : stepStrand R.code R.env m sid = .next u e) : Inv low u := by
-  have shape := reached_strands h.1 h.2.2.1
+  have shape := h.shape
   obtain ⟨hend, ⟨st, hs, hc⟩, hex⟩ := stepStrand_next_shape hu
   have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have stk := inv.2 st hmem
@@ -2418,21 +2444,21 @@ private theorem strandStep {low : Nat} {m u : Machine P} {sid : StrandId} {e : L
       cases hfr : st.frames with
       | nil => simp [hfr] at hu
       | cons f callers =>
-        have run : RunningFrame R.code R.env m sid st f := ⟨h.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
+        have run : RunningFrame R.code R.env m sid st f := ⟨h.reach, hend, hs, hp, hmode, callers, hfr⟩
         cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, res] at hu
         | ok t evs ctl =>
-          have post := rowRefs h run (idle h run) inv.1 res
-          obtain ⟨fn, j, _, hrz⟩ := realizes_at h.1 run
+          have post := rowRefsAt (R := R) h.checked run (idleAt (R := R) shape h.own run) inv.1 res
+          obtain ⟨fn, j, _, hrz⟩ := realizes_at h.checked run (fun _ => rfl)
           rw [res] at hrz
           obtain ⟨cx, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hrz
           simp only [stepActs, Bool.and_eq_true] at hacts
           have hcm := hacts.2
-          have pushed := pushOf post (fun _ _ => tail_params h.1 hat) hcm (stepLeaves_parts hleaves).callArgsMatch
+          have pushed := pushOf post (fun _ _ => tail_params (R := R) h.checked hat) hcm (stepLeaves_parts hleaves).callArgsMatch
           have fresh : ∀ z v, (Root.binding (f.origin, (m.counts f.origin).acts) z, v) ∉ t.roots := by
             intro z v mem
             have now : FrameStep.Inv (m.afterRow st.id t evs) := ((FrameStep.Rel.refl (s := st.id)
-              (FrameStep.inv_reaches h.2.2.1 (FrameStep.inv_start R.code))).row (y := st.id) res).now
+              (FrameStep.inv_reaches h.reach (FrameStep.inv_start R.code))).row (y := st.id) res).now
             have live : (t.root? (.binding (f.origin, (m.counts f.origin).acts) z)).isSome = true := by
               unfold Store.root?
               rw [Option.isSome_map, List.find?_isSome]
@@ -2450,7 +2476,7 @@ private theorem strandStep {low : Nat} {m u : Machine P} {sid : StrandId} {e : L
               Machine.afterRow_store _ _ _ _, hfr.symm, rfl, hp, hu⟩
           exact control hu hM1s hM1c (by rw [hM1t]; exact post) inv.2 grow pos (hxf.trans hfr)
             (stk.congr hxf hxr fun a mem => by rw [hxp] at mem; cases mem) pushed
-            (HostCalls.supplied_at h.1 run hc res) (fun a mem => by rw [hxp] at mem; cases mem)
+            (HostCalls.supplied_at h.checked run hc res (fun _ => rfl)) (fun a mem => by rw [hxp] at mem; cases mem)
             (by rw [hM1c, hM1t]; exact fresh) (controlMatches_realizable hcm)
     · refine inv_set (ReplaySteps.joining_strands hend hs hc hex hp hmode hu) rfl
         (inv.1.after (joining_store hend hs hc hex hp hmode .refl (fun x hx => (inv.2 x hx).result) hu)) old
@@ -2467,7 +2493,7 @@ private theorem strandStep {low : Nat} {m u : Machine P} {sid : StrandId} {e : L
       rcases hcase with ⟨_, hf', _⟩ | ⟨_, _, hf'⟩
       · exact stk'.congr hf' hres fun a mem => (none a mem).elim
       · exact stk'.top hfr hf' rfl rfl rfl hres fun a mem => (none a mem).elim
-    · obtain ⟨vals, given⟩ := HostCalls.supplied_waiting h.1 h.2.2.1 hmem hmode
+    · obtain ⟨vals, given⟩ := h.host hmem hmode
       refine inv_set (Strands.resume_strands hend hs hc hex hp hmode hu) rfl
         (inv.1.after (Plain.resume .refl hend hs hc hex hp hmode vals given hu)) old
         (stk'.congr ?_ ?_ fun a mem => ?_) fun a _ _ mem _ => ?_
@@ -2476,12 +2502,19 @@ private theorem strandStep {low : Nat} {m u : Machine P} {sid : StrandId} {e : L
       · simp only [Strand.goto, hfr, hp, List.not_mem_nil] at mem
       · simp only [Strand.goto, hfr, hp, List.not_mem_nil] at mem
 
-private theorem reached {now : Prop} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedOver now K m) :
-    Inv (Code.entryStart (P := P) R.code).act.2 m := by
-  refine h.invariant (Inv (Code.entryStart (P := P) R.code).act.2)
-    (inv_start R.code fun i x get => ((StartState.realized h.1).objects i x get).1) ?_
-  intro m m' src hr _ inv step
-  have hrm := hr.2.2.1
+/-- Stack order at one machine, before examining its next row. -/
+def Ordered (R : Realized C P Ty) (m : Machine P) : Prop :=
+  Inv (Code.entryStart (P := P) R.code).act.2 m
+
+theorem Ordered.initial {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (real : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val) :
+    Ordered R (Machine.start R.code) :=
+  inv_start R.code fun i x get => ((StartState.realized real).objects i x get).1
+
+theorem Ordered.step {m m' : Machine P} {src : StepSource} (inv : Ordered R m) (hr : Source R m)
+    (step : stepAt R.code R.env m src = some m') : Ordered R m' := by
+  unfold Ordered at inv ⊢
+  have hrm := hr.reach
   have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches hrm (FrameStep.inv_start R.code)) step
   cases src with
   | strand s =>
@@ -2509,7 +2542,7 @@ private theorem reached {now : Prop} {m : Machine P} {K : Machine P → Prop} (h
       rw [Strands.setStrand_strands, Strands.produce_strands hn]
     exact inv_set strands rfl
       (inv.1.after (Plain.production .refl step fun x k d w n hx mode =>
-        (HostCalls.supplied_waiting hr.1 hrm (List.mem_of_find?_eq_some hx) mode).1)) old
+        (hr.host (List.mem_of_find?_eq_some hx) mode).1)) old
       ((old st hmem).congr rfl rfl fun _ mem => mem)
       fun a g rest mem frames => ⟨st, hmem, g, rest, frames, rfl, mem⟩
   | terminate =>
@@ -2517,6 +2550,12 @@ private theorem reached {now : Prop} {m : Machine P} {K : Machine P → Prop} (h
     refine ⟨by rw [hst, hs]; exact inv.1, ?_⟩
     rw [hs]
     exact fun x hx => (inv.2 x hx).grow (fun y => (rel.grow y).1)
+
+private theorem reached {now : Prop} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedOver now K m) :
+    Inv (Code.entryStart (P := P) R.code).act.2 m := by
+  refine h.invariant (Ordered R) (Ordered.initial (R := R) h.1) ?_
+  intro m m' src hr _ inv step
+  exact Ordered.step inv (Source.of_reached hr) step
 
 /-- An access matched in the entry store can reach only roots accessible
 to the activation. A reference parameter takes its entry copy from that
@@ -2673,20 +2712,31 @@ theorem parameterRootsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} 
     ExitFacts.parameterRoots t act b := (rowRefs h run (idle h run) (reached h).1 res).parameterRoots act b
 
 /-- What a row's control passes and saves, after the row. -/
-private theorem pushed_at {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}
-    {evs : List RowEvent} {ctl : Control P} {K : Machine P → Prop} (h : R.ReachedWith K m)
+private theorem pushedHere {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}
+    {evs : List RowEvent} {ctl : Control P} (h : Source R m) (ordered : Ordered R m)
     (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl) : Push f.act ctl := by
-  have refs := rowRefs h run (idle h run) (reached h).1 res
-  obtain ⟨fn, j, _, hz⟩ := realizes_at h.1 run
+  have refs := rowRefsAt (R := R) h.checked run (idleAt (R := R) h.shape h.own run) ordered.1 res
+  obtain ⟨fn, j, _, hz⟩ := realizes_at h.checked run (fun _ => rfl)
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
   obtain ⟨c, st0, node, hat, acts, leaves⟩ := stepRealizes_ok hz
   simp only [stepActs, Bool.and_eq_true] at acts
-  exact pushOf refs (fun _ _ => tail_params h.1 hat) acts.2 (stepLeaves_parts leaves).callArgsMatch
+  exact pushOf refs (fun _ _ => tail_params (R := R) h.checked hat) acts.2 (stepLeaves_parts leaves).callArgsMatch
+
+private theorem pushed_at {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}
+    {evs : List RowEvent} {ctl : Control P} {K : Machine P → Prop} (h : R.ReachedWith K m)
+    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl) : Push f.act ctl := by
+  exact pushedHere (Source.of_reached h) (reached h) run res
 
 /-- The places a row's call to the host names are ones the running activation
 reaches. -/
+theorem Ordered.hostPlaces {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}
+    {evs : List RowEvent} {name : String} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place}
+    {n : P} (ordered : Ordered R m) (h : Source R m) (run : RunningFrame R.code R.env m sid st f)
+    (res : R.result m st f = .ok t evs (.host name args waits dest writes n)) :
+    ∀ q ∈ dest :: writes, ExitFacts.accessible f.act q.root := pushedHere h ordered run res
+
 theorem hostPlaces {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P} {t : Store}
     {evs : List RowEvent} {name : String} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place}
     {n : P} {K : Machine P → Prop} (h : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f)

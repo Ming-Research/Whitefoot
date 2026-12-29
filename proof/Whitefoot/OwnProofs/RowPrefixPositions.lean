@@ -11,6 +11,8 @@ instruction may also add a binding record. A cut keeps both records.
 
 namespace Kernel
 
+variable {allPaths : Bool}
+
 /-! ## Machine cuts -/
 
 /-- Equal access counts determine both the store and all records, even
@@ -34,7 +36,7 @@ private theorem advance_count {P : Type} {r : StrandReach} {row next : Row P}
   unfold RowEvent.accesses at one ⊢
   rw [List.filterMap_append, one, List.length_append, List.length_singleton]
 
-theorem RowAccess.snapshot_after {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowRun C P Ty}
+theorem RowAccess.snapshot_after {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowRun C P Ty allPaths}
     (x : RowAccess d) : d.snapshot ((RowEvent.accesses x.prior).length + 1) = some x.after := by
   have after := (RowPrefix.step x.path x.advance).storeBefore (point := d.f.point)
   rw [advance_count x.prior x.advance] at after
@@ -44,7 +46,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- Retain every preceding witness. The new instruction supplies the
 witness at the old count, including the rest of this same execution. -/
-theorem RowRun.access_at (d : RowRun C P Ty) :
+theorem RowRun.access_at (d : RowRun C P Ty allPaths) :
     ∀ i, i < (RowEvent.accesses d.events).length →
       ∃ x : RowAccess d, (RowEvent.accesses x.prior).length = i := by
   refine execRow_induction d.st.reach d.start d.m.store
@@ -60,7 +62,7 @@ theorem RowRun.access_at (d : RowRun C P Ty) :
 
 /-- Cut just after the preceding instruction, including its possible
 binding. This also works at the very end, where no next access exists. -/
-theorem RowRun.cut (d : RowRun C P Ty) (n : Nat)
+theorem RowRun.cut (d : RowRun C P Ty allPaths) (n : Nat)
     (le : n ≤ (RowEvent.accesses d.events).length) :
     ∃ s prior row, (RowEvent.accesses prior).length = n ∧
       RowPrefix d.st.reach d.start d.m.store row s prior ∧
@@ -72,7 +74,7 @@ theorem RowRun.cut (d : RowRun C P Ty) (n : Nat)
     refine ⟨x.after, x.prior ++ x.added, x.next, ?_, .step x.path x.advance, x.rest⟩
     rw [advance_count _ x.advance, hi]
 
-theorem RowRun.boundary_exists (d : RowRun C P Ty) (pre : List (Ev Ty))
+theorem RowRun.boundary_exists (d : RowRun C P Ty allPaths) (pre : List (Ev Ty))
     (hp : pre <+: d.node.evs) : ∃ s prior, d.boundary pre s prior := by
   obtain ⟨tail, ht⟩ := hp
   have le : (nodeAccesses d.widths d.context d.input pre).length ≤ (RowEvent.accesses d.events).length := by
@@ -81,7 +83,7 @@ theorem RowRun.boundary_exists (d : RowRun C P Ty) (pre : List (Ev Ty))
   obtain ⟨s, prior, row, hn, path, rest⟩ := d.cut _ le
   exact ⟨s, prior, ⟨tail, ht⟩, hn, row, path, rest⟩
 
-theorem RowRun.position_of_boundary (d : RowRun C P Ty) (pre : List (Ev Ty))
+theorem RowRun.position_of_boundary (d : RowRun C P Ty allPaths) (pre : List (Ev Ty))
     (s : Store) (prior : List RowEvent) (h : d.boundary pre s prior) : d.prefixPosition pre s prior := by
   obtain ⟨_, count, row, path, _⟩ := h
   obtain ⟨hi, hn, hs, ha⟩ := d.capturePositions pre
@@ -96,7 +98,7 @@ theorem RowRun.position_of_boundary (d : RowRun C P Ty) (pre : List (Ev Ty))
 
 /-- What the store on entry satisfies and every access keeps holds at each
 cut of the execution: the accesses before a cut are the row's own. -/
-theorem RowRun.prefix_invariant (d : RowRun C P Ty) {Q : Store → Prop} (entry : Q d.m.store)
+theorem RowRun.prefix_invariant (d : RowRun C P Ty allPaths) {Q : Store → Prop} (entry : Q d.m.store)
     (step : ∀ x : RowAccess d, Q x.before → Q x.after) :
     ∀ n, n ≤ (RowEvent.accesses d.events).length → ∀ {row : Row P} {s : Store} {acc : List RowEvent},
       RowPrefix d.st.reach d.start d.m.store row s acc →
@@ -122,7 +124,7 @@ theorem RowRun.prefix_invariant (d : RowRun C P Ty) {Q : Store → Prop} (entry 
 
 /-- What the store on entry satisfies and every access keeps holds at each
 event boundary. -/
-theorem RowRun.boundary_invariant (d : RowRun C P Ty) {Q : Store → Prop} (entry : Q d.m.store)
+theorem RowRun.boundary_invariant (d : RowRun C P Ty allPaths) {Q : Store → Prop} (entry : Q d.m.store)
     (step : ∀ x : RowAccess d, Q x.before → Q x.after) {pre : List (Ev Ty)} {s : Store}
     {prior : List RowEvent} (cut : d.boundary pre s prior) : Q s := by
   obtain ⟨⟨tail, ht⟩, count, row, path, _⟩ := cut
@@ -132,7 +134,7 @@ theorem RowRun.boundary_invariant (d : RowRun C P Ty) {Q : Store → Prop} (entr
 
 /-! ## Every decomposition identifies the same static access -/
 
-theorem RowAccess.static_at {d : RowRun C P Ty} {x : RowAccess d}
+theorem RowAccess.static_at {d : RowRun C P Ty allPaths} {x : RowAccess d}
     {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} (h : x.atEvent pre e sa) :
     (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses x.prior).length]? = some sa := by
   obtain ⟨post, left, right, events, inside, count⟩ := h
@@ -143,7 +145,7 @@ theorem RowAccess.static_at {d : RowRun C P Ty} {x : RowAccess d}
     Nat.sub_self]
   rfl
 
-theorem RowAccess.positions {d : RowRun C P Ty} (x : RowAccess d) :
+theorem RowAccess.positions {d : RowRun C P Ty allPaths} (x : RowAccess d) :
     (∃ pre e sa, x.atEvent pre e sa) ∧ ∀ pre e sa, x.atEvent pre e sa → x.positionFacts sa := by
   obtain ⟨pre, e, post, left, sa, right, events, inside, count, matched, held⟩ := x.matched
   obtain ⟨_, hn, hs, _⟩ := d.capturePositions pre
@@ -169,7 +171,7 @@ theorem RowAccess.positions {d : RowRun C P Ty} (x : RowAccess d) :
 
 /-- A read of a written place is at a place one of its locations could be
 written at, or at the length of selected entries. -/
-theorem RowAccess.read_source {d : RowRun C P Ty} (x : RowAccess d) {pre : List (Ev Ty)} {e : Ev Ty}
+theorem RowAccess.read_source {d : RowRun C P Ty allPaths} (x : RowAccess d) {pre : List (Ev Ty)} {e : Ev Ty}
     {sa : SAccess Ty} (at' : x.atEvent pre e sa) {p : RPlace Ty} (hp : sa.place = some p)
     (read : x.access.kind = .read) :
     RowEdit.lengthPlace d.context.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = true ∨

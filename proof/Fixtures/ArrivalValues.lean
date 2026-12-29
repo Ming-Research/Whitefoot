@@ -301,6 +301,8 @@ example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
     {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
     (mode : st.mode = .host k dest writes next produced) :
     ∃ f rest, st.frames = f :: rest ∧ ∀ q ∈ dest :: writes, ExitFacts.accessible f.act q.root :=
-  StackOrder.waitingPlaces path mem mode
+  path.waitingPlaces mem mode
+
+#print axioms Kernel.Realized.ArrivedOn.waitingPlaces
 
 end Kernel.ArrivalValues

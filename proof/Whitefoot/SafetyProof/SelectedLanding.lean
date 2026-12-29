@@ -288,6 +288,34 @@ theorem ArrivedOn.hostValues (h : Q.ArrivedOn ms ss n) {x : Strand P} (mem : x �
   cases same
   exact ⟨HostCalls.supplied_at h.onRun made.running made.live made.row (fun _ => ⟨j, lt, rfl⟩), given⟩
 
+/-- All the stack step needs at the source, including provenance of a
+previously issued host call. -/
+theorem ArrivedOn.stackSource (h : Q.ArrivedOn ms ss n) (lt : i < n) : StackOrder.Source Q (ms i) := by
+  have pre := h.cut (Nat.le_of_lt lt)
+  exact ⟨h.onRun.mono (fun _ eq => ⟨i, lt, eq⟩) (fun _ _ _ no => no.elim),
+    pre.path.reaches, pre.shape.1.1, pre.shape.1.2, fun mem mode => pre.hostValues mem mode⟩
+
+theorem ArrivedOn.ordered (h : Q.ArrivedOn ms ss n) : StackOrder.Ordered Q (ms n) := by
+  induction n with
+  | zero =>
+    rw [h.path.start]
+    exact StackOrder.Ordered.initial (R := Q) h.onRun
+  | succ n ih =>
+    exact (ih (h.cut (Nat.le_succ n))).step (h.stackSource (Nat.lt_succ_self n))
+      (h.path.taken n (Nat.lt_succ_self n))
+
+theorem ArrivedOn.waitingPlaces (path : Q.ArrivedOn ms ss n) {st : Strand P} (mem : st ∈ (ms n).strands)
+    {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
+    (mode : st.mode = .host k dest writes next produced) :
+    ∃ f rest, st.frames = f :: rest ∧ ∀ q ∈ dest :: writes, ExitFacts.accessible f.act q.root := by
+  obtain ⟨j, lt, s, x, f, callers, store, evs, name, args, d, ws, p, out, _, made, rfl, _⟩ :=
+    path.hostOrigin st mem ⟨_, _, _, _, _, mode⟩
+  have same : (Mode.host ((ms j).counts f.origin).hostCalls d ws p out : Mode P) =
+      .host k dest writes next produced := mode
+  cases same
+  exact ⟨_, _, rfl, (path.cut (Nat.le_of_lt lt)).ordered.hostPlaces (path.stackSource lt)
+    (st := x) (f := f) made.running made.row⟩
+
 /-- The no-handle check is used at the call, before the outcome is produced. -/
 theorem ArrivedOn.hostBare (h : Q.ArrivedOn ms ss n)
     (bare : ∀ j, j < n → HostValuesHoldNoHandleAt Q (ms j))
