@@ -229,7 +229,8 @@ private def shorterLast (writer : String) : Bool × Bool :=
   let entry := (holding shown 0 [2, 3, 7]).store
   let a := { holding shown 0 [2, 9, 7] with entry }
   let b := { holding shown 0 [1, 9, 7] with entry }
-  let ws := [("a^", slot 0), (writer, slot 1)]
+  -- Keep both roots under comparison whichever one writes the first slot.
+  let ws := [("a^", slot 0), ("b^", slot 2), (writer, slot 1)]
   let seen := fun (s : Store) =>
     ((last.parts (windows shown) (fun _ => none) window (captureContents s (.ref (pl "w"))) false).filter
       fun x => !x.support).map fun x => x.path
