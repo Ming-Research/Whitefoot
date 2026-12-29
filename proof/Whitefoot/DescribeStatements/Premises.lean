@@ -268,15 +268,21 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   closes : ClosesHandBackState R src env start
 
 /-- What a piece takes of one execution in which no overlap site's permission is
-taken: every machine before the newest is described. -/
+taken: every machine before the newest is described. The members that run are
+calls (`CallsOrLaunch`). A run of calls that reads references first leaves a
+`.launch` frame. The pieces speak of it too, but `piecesDescribe` uses them only
+while every machine satisfies `CallsOnly`, and `EveryViewed` from the first
+that does not. -/
 structure DescribedSoFar (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
   execution : Execution (R.started src start received) env (m :: prior)
   inOrder : NoneTaken m
+  calls : ∀ n ∈ m :: prior, n.CallsOrLaunch (R.code src)
   before : R.DescribedBefore src env start prior
 
 /-- A statement of every program a piece takes, where no execution has a race,
-and of every execution of it in which no overlap site's permission is taken. -/
+and of every execution of it in which no overlap site's permission is taken and
+every machine satisfies `CallsOrLaunch`. -/
 def EveryDescribed (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop) : Prop :=
   ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
