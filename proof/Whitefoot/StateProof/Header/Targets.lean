@@ -65,7 +65,6 @@ theorem ended (A : Arrived E I h nexts a0 a v0 v w₀) (from_ : SummaryFrom σ E
   obtain ⟨q, x, hq, hx, hc⟩ := summary_stored from_.1 hr
   obtain rfl := Option.some.inj (hq.symm.trans hp)
   refine ⟨⟨x, hx, hc⟩, ?_⟩
-  dsimp only
   rw [sameSelection A from_ hr, A.summary_targets hr]
   obtain ⟨ty, hty⟩ := (A.ok.typed r ls hr).1
   refine List.filter_eq_nil_iff.2 fun t ht => ?_
