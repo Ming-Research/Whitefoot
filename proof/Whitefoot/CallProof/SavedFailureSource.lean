@@ -82,15 +82,15 @@ theorem savedFailureWritten {C : Type} [Code C SourcePt] {code : C} {env : Env}
 ordinary row. The queue uses the same reach that the save did. -/
 theorem savedFailureSaveAndExit {C : Type} [Code C SourcePt] {code : C} {env : Env}
     {m n last : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
-    {v : Owned} {next : SourcePt} {ends : List String} {rel : List (Place × (Owned → List ObjId))}
+    {v : Owned} {next : SourcePt} {ctl : Control SourcePt} {rel : List (Place × (Owned → List ObjId))}
     {mid out : Store} {events added : List RowEvent} {a : Access} {sources : List StepSource}
     (run : RunningFrame code env m s st f) (step : stepAt code env m (.strand s) = some n)
     (place : Place) (saved : place = .binding f.act (hiddenName "ret0" f.point.pos))
     (root : (st.reached place).root = .binding f.act (hiddenName "ret0" f.point.pos))
     (cut : RowPrefix st.reach (Code.rowAt code f.point f.act) m.store
-      (.write place (.owned v) (.finish (.scopeExit ends rel next))) mid events)
-    (write : RowAdvance st.reach (.write place (.owned v) (.finish (.scopeExit ends rel next))) mid
-      a added (.finish (.scopeExit ends rel next)) out)
+      (.write place (.owned v) (.finish ctl)) mid events)
+    (write : RowAdvance st.reach (.write place (.owned v) (.finish ctl)) mid a added (.finish ctl) out)
+    (leaves : (ctl = .goto next ∧ rel = []) ∨ ∃ ends, ctl = .scopeExit ends rel next)
     (apart : ∀ p walk, (p, walk) ∈ rel → (st.reached p).overlaps (st.reached place) = false)
     (values : StartArgsAreValues code)
     (rows : ∀ u, Reaches code env (Machine.start code) u → RowsStayLocalIn code env u)
@@ -104,17 +104,25 @@ theorem savedFailureSaveAndExit {C : Type} [Code C SourcePt] {code : C} {env : E
           (∃ store events, execRow y.reach (Code.rowAt code next f.act) last.store [] = .ok store events (.ret [v])) ∧
           CallerReceives st f v after := by
   subst place
-  have stored := savedFailureWritten run step cut write (.inr (.inl ⟨ends, rel, next, rfl⟩))
+  have exit : (∃ p, ctl = .goto p) ∨ (∃ es rs p, ctl = .scopeExit es rs p) ∨ ∃ p, ctl = .join p :=
+    leaves.elim (fun h => Or.inl ⟨next, h.1⟩) (fun ⟨ends, h⟩ => Or.inr (Or.inl ⟨ends, rel, next, h⟩))
+  have stored := savedFailureWritten run step cut write exit
   obtain ⟨reach, _, here, pending, mode, fs, frames⟩ := run
   have eval : execRow st.reach (Code.rowAt code f.point f.act) m.store [] =
-      .ok out (events ++ added) (.scopeExit ends rel next) := (runsAtCut cut).trans (write.runs events)
+      .ok out (events ++ added) ctl := (runsAtCut cut).trans (write.runs events)
   obtain ⟨raw, _, control, done⟩ := ReplaySteps.rowNextOf step here pending mode frames eval
-  have strands := ReplaySteps.scopeExit_exact control
-  rw [ReplaySteps.rowMachine_strands, pending, List.nil_append, List.map_map] at strands
   let y : Strand SourcePt := { st with
     steps := st.steps + 1
     frames := { f with point := next } :: fs
     pending := rel.map fun r => Pending.release (st.reached r.1) r.2 }
+  have strands : raw.strands = Strands.setL m.strands y := by
+    rcases leaves with ⟨rfl, releases⟩ | ⟨ends, rfl⟩
+    · have eq := Strands.goto_strands control
+      rw [ReplaySteps.rowMachine_strands] at eq
+      simpa only [y, releases, pending, List.map_nil] using eq
+    · have eq := ReplaySteps.scopeExit_exact control
+      rw [ReplaySteps.rowMachine_strands, pending, List.nil_append, List.map_map] at eq
+      exact eq
   have sid := ReplaySteps.foundId here
   have found : n.strand? s = some y := by
     rw [done, ReplaySteps.commit_strand]
@@ -358,7 +366,21 @@ theorem savedFailureSourceReleases {Ty : Type} [DecidableEq Ty] (r : ReadBodies 
   have eqName : name = hiddenName "ret0" pt.pos := (Root.binding.inj same).2
   exact saved (eqName ▸ edgeName r pt gone (releaseName selected))
 
-/-- A saving edge to phase 12 that queues the generated releases leaves
+private def forwardingEdge (ends : List String) (releases : List (Place × (Owned → List ObjId)))
+    (next : SourcePt) : Control SourcePt :=
+  match ends, releases with
+  | [], [] => .goto next
+  | _, _ => .scopeExit ends releases next
+
+private theorem forwardingEdge_cases (ends : List String) (rel : List (Place × (Owned → List ObjId)))
+    (next : SourcePt) :
+    (forwardingEdge ends rel next = .goto next ∧ rel = []) ∨
+      ∃ es, forwardingEdge ends rel next = .scopeExit es rel next := by
+  cases ends <;> cases rel
+  · exact .inl ⟨rfl, rfl⟩
+  all_goals exact .inr ⟨_, rfl⟩
+
+/-- A saving edge to phase 12 with its generated releases leaves
 the forwarding value in its reached binding through that initial cleanup. -/
 theorem savedFailureSourceAtomicSave {Ty : Type} [DecidableEq Ty]
     (r : ReadBodies Ty) (cells : TypeCells Ty) (prm : RowParams) (src : Source)
@@ -371,7 +393,7 @@ theorem savedFailureSourceAtomicSave {Ty : Type} [DecidableEq Ty]
     let next : SourcePt := { fn := fn.name, pos := pt.pos, phase := 12 }
     let ends := leavingRootsBy posInfo fn pt.pos pt.phase pt.pos 12
       (if pt.phase == 1 then takenNames code.params src pt.fn pi.stmt pt.pos else [])
-    let ctl := Control.scopeExit ends (code.params.release { fn := fn.name, pos := pt.pos, phase := pt.phase } f.act ends) next
+    let ctl := forwardingEdge ends (code.params.release { fn := fn.name, pos := pt.pos, phase := pt.phase } f.act ends) next
     RunningFrame code env m s st f → stepAt code env m (.strand s) = some n →
     RowPrefix st.reach (Code.rowAt code pt f.act) m.store (.write place (.owned v) (.finish ctl)) mid events →
     RowAdvance st.reach (.write place (.owned v) (.finish ctl)) mid a added (.finish ctl) out →
@@ -391,7 +413,8 @@ theorem savedFailureSourceAtomicSave {Ty : Type} [DecidableEq Ty]
     fun _ _ mem => savedFailureSourceReleases r cells prm
       { fn := fn.name, pos := pt.pos, phase := pt.phase } f.act ends st straight
       (savedFailureSaveEdgeRoots names code.params src pt pi) mem
-  obtain ⟨alone, held, there, _⟩ := savedFailureSaveAndExit run step place rfl root cut write apart values rows path before
+  obtain ⟨alone, held, there, _⟩ := savedFailureSaveAndExit run step place rfl root cut write
+    (forwardingEdge_cases ends _ next) apart values rows path before
   exact ⟨alone, held, there⟩
 
 #print axioms savedFailureSourceAtomicSave
@@ -643,7 +666,7 @@ theorem savedFailureSourceAtomicReturn {Ty : Type} [DecidableEq Ty]
     let place := Place.binding f.act (hiddenName "ret0" f.point.pos)
     let saveRoots := leavingRootsBy posInfo fn f.point.pos f.point.phase f.point.pos 12
       (if f.point.phase == 1 then takenNames code.params src f.point.fn pi.stmt f.point.pos else [])
-    let save := Control.scopeExit saveRoots
+    let save := forwardingEdge saveRoots
       (code.params.release (pt f.point.phase) f.act saveRoots) (pt 12)
     let returnRoots := returnScope posInfo fn pi.stmt f.point.pos 9
       (takenAt code.params src fn.name fn.body pi.stmt f.point.pos 9)
