@@ -372,8 +372,8 @@ theorem closed_of_frozen {s u : Store} (same : ∀ o, s.root? (.frozen o) = u.ro
 
 omit [DecidableEq T] in
 /-- A resolved step stays under roots closed under frozen handles. -/
-theorem step_roots {ok : Root → Prop} {a : StepR T} {z y : Sel} (hz : z.RootsIn ok) (nd : a ≠ .deref)
-    (h : selStep tc val st z a = some y) (closed : ClosedUnderHandles st ok) : y.RootsIn ok := by
+theorem step_roots_of {ok : Root → Prop} {a : StepR T} {z y : Sel} (hz : z.RootsIn ok) (nd : a ≠ .deref)
+    (h : selStep tc val st z a = some y) (closed : a = .content → ClosedUnderHandles st ok) : y.RootsIn ok := by
   cases z with
   | one q =>
     have hq : ok q.root := hz.1 q List.mem_cons_self
@@ -385,7 +385,7 @@ theorem step_roots {ok : Root → Prop} {a : StepR T} {z y : Sel} (hz : z.RootsI
         cases h
         refine ⟨fun p hp => ?_, fun _ hb => by cases hb⟩
         cases List.mem_singleton.mp hp
-        exact closed q o hq found
+        exact closed rfl q o hq found
       · cases h
     have below : under q.root y := selStep_under (z := .one q) rfl nd hc h
     refine ⟨fun p hp => ?_, fun b hb => ?_⟩
@@ -424,6 +424,11 @@ theorem step_roots {ok : Root → Prop} {a : StepR T} {z y : Sel} (hz : z.RootsI
         exact base
       · cases h
     | _ => simp [selStep] at h
+
+omit [DecidableEq T] in
+theorem step_roots {ok : Root → Prop} {a : StepR T} {z y : Sel} (hz : z.RootsIn ok) (nd : a ≠ .deref)
+    (h : selStep tc val st z a = some y) (closed : ClosedUnderHandles st ok) : y.RootsIn ok :=
+  step_roots_of hz nd h fun _ => closed
 
 omit [DecidableEq T] in
 theorem steps_roots {ok : Root → Prop} {ts : List (StepR T)} {z x : Sel} (hz : z.RootsIn ok) (nd : .deref ∉ ts)

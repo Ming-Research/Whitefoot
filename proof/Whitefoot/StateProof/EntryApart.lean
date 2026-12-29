@@ -248,7 +248,7 @@ is no support. -/
 theorem written_away (whole : RowApartOn (fun _ => True) own o val s act) (below : RowRangesApartOn own o val s act)
     (entries : OwnEntriesApart own o val s act) {a b : ComparedPart} (A : Origin own o val s act a)
     (B : Origin own o val s act b) (hw : a.writes = true) (da : a.descriptor = false) (db : b.descriptor = false)
-    (compared : Compared a b) :
+    (compared : Compared a b) (nf : a.place.root.isFrozen = false) :
     a.place.covers b.place = false ∧ (b.support = false → a.place.overlaps b.place = false) := by
   obtain ⟨x, ts, v, c, root, nd, mem, res, wr, lies, row⟩ := A
   obtain ⟨x', ts', v', c', root', nd', mem', res', _, lies', row'⟩ := B
@@ -258,6 +258,7 @@ theorem written_away (whole : RowApartOn (fun _ => True) own o val s act) (below
   rcases lies with ⟨hs, _⟩ | ⟨Y, hY, e, he, cov⟩
   · rw [sup] at hs
     cases hs
+  have outside := (ov_frozen_covers cov).symm.trans nf
   have stands := selects_of root nd hY
   have away : Away o.tc val s e x' ts' := by
     by_cases same : a.argument = b.argument
@@ -273,10 +274,10 @@ theorem written_away (whole : RowApartOn (fun _ => True) own o val s act) (below
         rw [same]
         exact root'
       obtain ⟨h1, h2⟩ := entries _ _ _ _ _ both (Bool.true_or _) Y stands e he
-      exact ⟨fun y hy q hq => h1 y (selects_of root' nd' hy) q hq,
-        fun k w hk => h2 k (.one w) (stands_of root' (fun hm => nd' (List.mem_of_mem_take hm)) hk)⟩
+      exact ⟨fun y hy q hq => ov_unfrozen outside (h1 y (selects_of root' nd' hy) q hq),
+        fun k w hk => ov_unfrozen outside (h2 k (.one w) (stands_of root' (fun hm => nd' (List.mem_of_mem_take hm)) hk))⟩
     · exact away_of_rowApart whole below (rowApart_of same mem mem' res res' nd nd')
-        (.inl rfl) (.inl rfl) stands he root' nd'
+        (.inl rfl) (.inl rfl) stands he root' nd' outside
   obtain ⟨h1, h2⟩ := lies'.away away.1 away.2
   exact ⟨Bool.eq_false_iff.2 fun hc => Bool.eq_false_iff.1 h1 (ov_covers_trans cov hc),
     fun hp => ov_apart_of_covers (h2 hp) cov (ov_covers_refl _)⟩

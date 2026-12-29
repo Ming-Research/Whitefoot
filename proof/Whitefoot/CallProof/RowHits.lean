@@ -33,7 +33,7 @@ def Hit (tc : TypeCells T) (val : Valuation) (st : Store) (act : ActId) (targets
     (write : Bool) (d : Place) (l : Loc T) : Prop :=
   ∃ y, l.select tc val st act targets = some y ∧ ∃ z ∈ y.accessed write, z.covers d = true
 
-theorem Walks.start {write : Bool} {o : Option Sel} {ss : List (StepR T)} (h : Walks tc val st write d o ss)
+theorem Walks.start (nf : d.root.isFrozen = false) {write : Bool} {o : Option Sel} {ss : List (StepR T)} (h : Walks tc val st write d o ss)
     (nd : .deref ∉ ss) (named : ss.any StepR.isMeasure = false) : Walks tc val st write d o [] := by
   obtain ⟨y, hy, hit⟩ := h
   cases write with
@@ -42,24 +42,30 @@ theorem Walks.start {write : Bool} {o : Option Sel} {ss : List (StepR T)} (h : W
     | none =>
       rw [walk_sees.foldl_none] at hy
       cases hy
-    | some x => exact ⟨x, rfl, over_start nd hy (over_accessed hit)⟩
+    | some x => exact ⟨x, rfl, over_start nf nd hy (over_accessed hit)⟩
   | true =>
+    have nc := no_cross nf nd hy (over_accessed hit)
     obtain ⟨z, hz, cov⟩ := hit
     have hz : z ∈ ovPlaces (ss.foldl (ovStep tc val st) o) := by
       rw [hy]
       exact hz
-    obtain ⟨x, hx, le⟩ := ov_fold_stored ss (fun s hs e => nd (e ▸ hs)) o (takesLength_plain o named) z hz
+    have plain : ss.any StepR.isContent = false := by
+      apply Bool.eq_false_iff.mpr
+      intro bad
+      obtain ⟨r, hr, yes⟩ := List.any_eq_true.mp bad
+      cases r <;> first | exact nc hr | cases yes
+    obtain ⟨x, hx, le⟩ := ov_fold_stored ss (fun s hs e => nd (e ▸ hs)) o (leavesStorage_plain o named plain) z hz
     cases o with
     | none => cases hx
     | some u => exact ⟨u, rfl, x, hx, ov_covers_trans le cov⟩
 
-theorem Walks.cut {write : Bool} {o : Option Sel} {as ss : List (StepR T)} (h : Walks tc val st write d o ss)
+theorem Walks.cut (nf : d.root.isFrozen = false) {write : Bool} {o : Option Sel} {as ss : List (StepR T)} (h : Walks tc val st write d o ss)
     (pre : as <+: ss) (nd : .deref ∉ ss) (named : ss.any StepR.isMeasure = false) : Walks tc val st write d o as := by
   obtain ⟨bs, rfl⟩ := pre
   obtain ⟨y, hy, hit⟩ := h
   rw [List.foldl_append] at hy
   rw [List.any_append, Bool.or_eq_false_iff] at named
-  exact Walks.start ⟨y, hy, hit⟩ (fun m => nd (List.mem_append_right _ m)) named.2
+  exact Walks.start nf ⟨y, hy, hit⟩ (fun m => nd (List.mem_append_right _ m)) named.2
 
 omit [DecidableEq T] in
 theorem plain_named {ss : List (StepR T)} (h : PlainSteps ss) : ss.any StepR.isMeasure = false := by
@@ -185,7 +191,7 @@ omit [DecidableEq T] in
 the same from one selection in two stores that agree at its roots. -/
 theorem fold_alike {many : Bool} {ts us : List (StepR T)} {z x : Sel} (shapes : SameFrom many ts us)
     (vals : SamePositions v w ts us) (elems : many = true → ∃ b es, z = .elems b es)
-    (nd : .deref ∉ ts) (hz : z.RootsIn fun R => s.root? R = S.root? R)
+    (nd : .deref ∉ ts) (nc : .content ∉ ts) (hz : z.RootsIn fun R => s.root? R = S.root? R)
     (h : ts.foldl (ovStep tc v s) (some z) = some x) : us.foldl (ovStep tc w S) (some z) = some x := by
   unfold SamePositions at vals
   induction ts generalizing us z many with
@@ -211,7 +217,8 @@ theorem fold_alike {many : Bool} {ts us : List (StepR T)} {z x : Sel} (shapes : 
         rw [first] at h
         rw [← same, first]
         exact ih after vals.2 (fun many => many_elems many first) (fun mem => nd (List.mem_cons_of_mem _ mem))
-          (step_roots hz ne first) h
+          (fun mem => nc (List.mem_cons_of_mem _ mem))
+          (step_roots_of hz ne first fun eq => (nc (eq ▸ List.mem_cons_self)).elim) h
 
 omit [DecidableEq T] in
 /-- A walk from a selection is one from each selection it begins. -/
@@ -382,7 +389,7 @@ theorem extend_word {k m : Nat} {b : StepR T} (hb : us[k]? = some b) (hm : m ∈
 /-- Where a location of steps a reference is formed by selects a place over `d`,
 so does each beginning of it, a beginning of a loop-header summary's known
 prefix where the summary's target is storage under the prefix. -/
-theorem cut_hits (sel : l.select tc val st a tg = some u') (hit : ∃ z ∈ u'.accessed write, z.covers d = true)
+theorem cut_hits (nf : d.root.isFrozen = false) (sel : l.select tc val st a tg = some u') (hit : ∃ z ∈ u'.accessed write, z.covers d = true)
     (plain : PlainSteps l.allSteps) (nd : .deref ∉ l.allSteps) (target : l.targetHeld tc val st a tg = true)
     (stored : write = true → l.targetStored tc val st a tg = true) {l' : Loc T} (cut : l'.CutOf l) :
     Hit tc val st a tg write d l'.duringCall := by
@@ -397,7 +404,7 @@ theorem cut_hits (sel : l.select tc val st a tg = some u') (hit : ∃ z ∈ u'.a
       obtain ⟨r', ss'⟩ := q'
       obtain ⟨rfl, pre⟩ : r' = q.root ∧ ss' <+: q.steps := cut
       have walk : Walks tc val st write d (rootSel st a q.root) q.steps := ⟨u', sel, hit⟩
-      obtain ⟨y, hy, over⟩ := walk.cut pre nd named
+      obtain ⟨y, hy, over⟩ := walk.cut nf pre nd named
       refine ⟨y, ?_, over⟩
       show (stepsDuringCall ss').foldl (ovStep tc val st) (rootSel st a q.root) = some y
       rw [same pre plain]
@@ -411,7 +418,7 @@ theorem cut_hits (sel : l.select tc val st a tg = some u') (hit : ∃ z ∈ u'.a
     cases l' with
     | cover c' t' suffix' measured' =>
       obtain ⟨rfl, rfl, pre⟩ : c' = c ∧ t' = t ∧ suffix' <+: suffix := cut
-      obtain ⟨y, hy, over⟩ := walk.cut pre nds both.2
+      obtain ⟨y, hy, over⟩ := walk.cut nf pre nds both.2
       refine ⟨y, ?_, over⟩
       show (stepsDuringCall suffix').foldl (ovStep tc val st) (tg t') = some y
       rw [same pre fun b hb => plain b (List.mem_append_right _ hb)]
@@ -419,7 +426,7 @@ theorem cut_hits (sel : l.select tc val st a tg = some u') (hit : ∃ z ∈ u'.a
     | path q' =>
       obtain ⟨r', ss'⟩ := q'
       obtain ⟨rfl, pre⟩ : r' = c.root ∧ ss' <+: c.steps := cut
-      obtain ⟨sel₀, target₀, z, hz, cov⟩ := walk.start nds both.2
+      obtain ⟨sel₀, target₀, z, hz, cov⟩ := walk.start nf nds both.2
       have target₀ : tg t = some sel₀ := target₀
       have whole : Walks tc val st write d (rootSel st a c.root) c.steps := by
         cases write with
@@ -441,9 +448,9 @@ theorem cut_hits (sel : l.select tc val st a tg = some u') (hit : ∃ z ∈ u'.a
           have enc := cover_iff.mp target.2
           obtain ⟨k, e⟩ := RowComparison.present enc
           rw [e] at enc
-          obtain ⟨y, hy, le⟩ := RowComparison.reach_under enc z hz
+          obtain ⟨y, hy, le⟩ := RowComparison.reach_under enc.outside z hz ((ov_frozen_covers cov).symm.trans nf)
           exact ⟨k, e, y, hy, ov_covers_trans le cov⟩
-      obtain ⟨y, hy, over⟩ := whole.cut pre (fun m => nd (List.mem_append_left _ m)) both.1
+      obtain ⟨y, hy, over⟩ := whole.cut nf pre (fun m => nd (List.mem_append_left _ m)) both.1
       refine ⟨y, ?_, over⟩
       show (stepsDuringCall ss').foldl (ovStep tc val st) (rootSel st a c.root) = some y
       rw [same pre fun b hb => plain b (List.mem_append_left _ hb)]
@@ -453,7 +460,7 @@ theorem cut_hits (sel : l.select tc val st a tg = some u') (hit : ∃ z ∈ u'.a
 covers what each cut of the entry covers in the callee's view. The entry's bare
 root may resolve to `k₀` steps, none where the path passed has steps of its
 own. -/
-theorem hits_call {k₀ : Nat} (cells : o.tc = og.tc) (hu : rootSel s a (.refParam x) = some u)
+theorem hits_call (nf : d.root.isFrozen = false) {k₀ : Nat} (cells : o.tc = og.tc) (hu : rootSel s a (.refParam x) = some u)
     (roots : u.RootsIn fun R => s.root? R = S.root? R) (pre : u.IsPrefix u')
     (sel : l.select og.tc vg S ga tg = some u') (plain : PlainSteps l.allSteps) (nd : .deref ∉ l.allSteps)
     (target : l.targetHeld og.tc vg S ga tg = true) (stored : write = true → l.targetStored og.tc vg S ga tg = true)
@@ -473,7 +480,7 @@ theorem hits_call {k₀ : Nat} (cells : o.tc = og.tc) (hu : rootSel s a (.refPar
   have carry : ∀ {as bs : List (StepR T)}, SameFrom l.endsMany as bs → SamePositions v vg as bs → .deref ∉ as →
       Walks o.tc v s write d (some u) as → Walks og.tc vg S write d (some u') bs := by
     rintro as bs shapes vals ndt ⟨y, hy, hit⟩
-    have hy := fold_alike shapes vals elems ndt roots hy
+    have hy := fold_alike shapes vals elems ndt (no_cross nf ndt hy (over_accessed hit)) roots hy
     rw [cells] at hy
     obtain ⟨y', hy', pre'⟩ := fold_prefix pre hy
     exact ⟨y', hy', prefix_accessed pre' hit⟩
@@ -490,7 +497,7 @@ theorem hits_call {k₀ : Nat} (cells : o.tc = og.tc) (hu : rootSel s a (.refPar
       unfold CodePath.upTo
       rw [List.take_append_of_le_length inside]
     rw [path]
-    refine ⟨l', ?_, cut_hits sel ?_ plain nd target stored cut⟩
+    refine ⟨l', ?_, cut_hits nf sel ?_ plain nd target stored cut⟩
     · unfold OverlapAt.reached
       rw [res']
       exact List.mem_cons_self
@@ -569,14 +576,14 @@ theorem hits_call {k₀ : Nat} (cells : o.tc = og.tc) (hu : rootSel s a (.refPar
 /-- Each cut of an entry covers in one view of its function what it covers in
 another, where the parameter has the same referent and the positions the same
 values. -/
-theorem covers_alike_at {k₀ : Nat} (cells : o.tc = og.tc) (hu : rootSel s a (.refParam x) = some u)
+theorem covers_alike_at (nf : d.root.isFrozen = false) {k₀ : Nat} (cells : o.tc = og.tc) (hu : rootSel s a (.refParam x) = some u)
     (hu' : rootSel S ga (.refParam x) = some u) (roots : u.RootsIn fun R => s.root? R = S.root? R)
     (shapes : SameShapes ts us) (vals : SamePositions v vg ts us) (ndt : .deref ∉ ts)
     (cutE : ∀ m, o.resolve ⟨.refParam x, es.take m⟩ = some (.path ⟨.refParam x, ts.take (k₀ + m)⟩))
     (cutQ : ∀ m, og.resolve ⟨.refParam x, es.take m⟩ = some (.path ⟨.refParam x, us.take (k₀ + m)⟩))
     (h : o.CoversDuring v s a to write ⟨.refParam x, es⟩ d) :
     og.CoversDuring vg S ga tg write ⟨.refParam x, es⟩ d := by
-  refine hits_call (p := ⟨.refParam x, []⟩) (l := .path ⟨.refParam x, []⟩) cells hu roots (Sel.IsPrefix.refl u) hu'
+  refine hits_call nf (p := ⟨.refParam x, []⟩) (l := .path ⟨.refParam x, []⟩) cells hu roots (Sel.IsPrefix.refl u) hu'
     (fun _ mem => nomatch mem) List.not_mem_nil rfl (fun _ => rfl) (from_shapes shapes _) vals ndt rfl
     (.inl rfl) cutE (fun _ lt => absurd lt (Nat.not_lt_zero _)) cutQ h
 
@@ -615,7 +622,7 @@ private theorem before_last {ss : List (StepR T)} {k : Nat}
 `d`. At a transition with such a write, it suffices to protect the bases over
 `d` selected by the same cut at launch and on both sides of the transition.
 Only parts and pages also need their length protected there. -/
-theorem StepsAlike.backToLaunch {stores : Nat → Store} {touch : Nat → Place → Prop}
+theorem StepsAlike.backToLaunch (nf : d.root.isFrozen = false) {stores : Nat → Store} {touch : Nat → Place → Prop}
     {start : Option Sel} {ss : List (StepR T)} {n : Nat} {y : Sel} {write : Bool}
     (alike : ∀ i < n, StepsAlike tc val (stores i) (stores (i + 1)) (touch i) start ss)
     (stable : ∀ i < n, (∃ z, touch i z ∧ z.covers d = true) →
@@ -640,12 +647,12 @@ theorem StepsAlike.backToLaunch {stores : Nat → Store} {touch : Nat → Place 
       · refine ⟨y, ?_, hit, fun _ e => e⟩
         apply Classical.byContradiction
         intro diff
-        obtain ⟨k, step, w, here, now, old, cause⟩ := h.changed sel diff
+        obtain ⟨k, step, w, here, now, old, cause⟩ := h.changed sel (no_cross nf h.plain sel (over_accessed hit)) diff
         have lt := (List.getElem?_eq_some_iff.mp here).1
         have cov : w.covers d = true := by
           have tail := sel
           rw [← List.take_append_drop k ss, List.foldl_append, now] at tail
-          obtain ⟨q, hq, under⟩ := over_start (fun m => h.plain (List.mem_of_mem_drop m)) tail (over_accessed hit)
+          obtain ⟨q, hq, under⟩ := over_start nf (fun m => h.plain (List.mem_of_mem_drop m)) tail (over_accessed hit)
           obtain rfl := List.mem_singleton.mp (show q ∈ [w] from hq)
           exact under
         have wh : ∃ z ∈ (Sel.one w).accessed write, z.covers d = true :=
@@ -673,7 +680,7 @@ theorem StepsAlike.backToLaunch {stores : Nat → Store} {touch : Nat → Place 
           rw [walk_sees.foldl_none] at sel
           cases sel
         | some a =>
-          have got := walk_sees clear ss a a y h.plain h.part (sees_refl a) sel h.alike hit
+          have got := walk_sees nf clear ss a a y h.plain h.part (sees_refl a) sel h.alike hit
           rwa [wide] at got
     obtain ⟨x, prev, hx, keep⟩ := back
     obtain ⟨z, first, hz, keeps⟩ := ih (fun i hi => alike i (by omega))
@@ -683,7 +690,7 @@ theorem StepsAlike.backToLaunch {stores : Nat → Store} {touch : Nat → Place 
 /-- A cover of a place in a store is one in an earlier store, where the storage
 the path steps through selects alike there and nothing touched since covers the
 place. The cuts may be read in the later store as written. -/
-theorem covers_back {Tch : Place → Prop} {targets : Nat × String → Option Sel} (during : Bool)
+theorem covers_back (nf : d.root.isFrozen = false) {Tch : Place → Prop} {targets : Nat × String → Option Sel} (during : Bool)
     (cutE : ∀ m, ∃ k, o.resolve ⟨.refParam x, es.take m⟩ = some (.path ⟨.refParam x, ts.take k⟩))
     (root : rootSel E a (.refParam x) = rootSel S a (.refParam x))
     (alike : StepsAlike o.tc val E S Tch (rootSel S a (.refParam x)) ts) (nt : ∀ z, Tch z → z.covers d = false)
@@ -693,7 +700,7 @@ theorem covers_back {Tch : Place → Prop} {targets : Nat × String → Option S
   intro n le
   obtain ⟨l, mem, y, sel, hit⟩ := h n le
   obtain ⟨k, res⟩ := cutE n
-  exact reached_back res ⟨root, alike.take k, fun _ _ _ _ e => nomatch e⟩ nt mem during sel hit
+  exact reached_back nf res ⟨root, alike.take k, fun _ _ _ _ e => nomatch e⟩ nt mem during sel hit
 
 end
 

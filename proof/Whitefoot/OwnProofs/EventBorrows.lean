@@ -490,7 +490,7 @@ theorem Consumed.beside {I : Inside d pre post e} {u : Store} {K : List Place} (
   have nf := Realized.unfrozen_of_type ty
   obtain ⟨⟨l, hl, sl⟩, _⟩ := from_.chosen entry (I.judged.argument_place hq).2.2.1 inside top
   obtain ⟨⟨r, hr, sr⟩, _⟩ := reach.chosen entry (I.judged.argument_place hp).2.2.1 hW
-    (by rw [← (ov_covers_iff.mp over).1]; exact top)
+    (by rw [(ov_covers_iff.mp over).1]; exact top)
   have clear := (chosen_beside I sl sr (I.judged.pair_apart hq hp l hl r hr)).1 T inside W hW
   simp [Place.clashes, Place.overlaps, nf, over] at clear
 
@@ -525,7 +525,7 @@ theorem Begins.on_way {I : Inside d pre post e} {p : RPlace Ty} {z : Sel} (from_
           holdsFitExcept d.R.tc I.s₁ t r [] = true := by
         rcases List.mem_append.mp hr with hr | hr
         · obtain ⟨t, fit, ty⟩ := I.S.entry_at hr
-          exact ⟨t, RowShape.placeAt_of_typed (fun c hc => free c ((ov_covers_iff.mp over).1.symm.trans hc)) ty, fit⟩
+          exact ⟨t, RowShape.placeAt_of_typed (fun c hc => free c ((ov_covers_iff.mp over).1.symm.trans hc)) ((ov_frozen_covers under).symm.trans nf) ty, fit⟩
         · obtain ⟨t, o, rfl, ty, fit⟩ := I.S.open_at hr
           have ty : d.R.rootTy d.st.frames I.s₁ (.state o) = some t := ty
           exact ⟨t, .inl (by simpa [RowEdit.addressTy, RowEdit.route] using ty), fit⟩

@@ -5,7 +5,7 @@ import Whitefoot.ViewsProof.Positions
 /-!
 # What a path selects in a later store it reaches in an earlier one [WIN-2, EFF-5]
 
-`reached_back`: where a path selects, in a later store, a place over `d`, it
+`reached_back`: where a path selects a place over non-frozen `d` in a later store, it
 selects one over `d` in an earlier store too, a last `next` read as `free` and a
 last `last` as `filled`, if each storage it steps through selects alike in the
 two (`StorageAlike`) and no place touched in between covers `d`. The walk from
@@ -54,10 +54,11 @@ theorem slots_get {sub : Subscript} {q z : Place} {h c lo hi i : Nat} :
 
 /-- A step from one storage that selects alike, no part of a window, selects in
 the earlier store what it does in the later one over `d`. -/
-theorem one_sees {q : Place} {a : StepR T} {y : Sel} (h : selStep tc val S (.one q) a = some y) (nd : a ≠ .deref)
+theorem one_sees {q : Place} {a : StepR T} (nc : a ≠ .content) {y : Sel} (h : selStep tc val S (.one q) a = some y) (nd : a ≠ .deref)
     (np : ∀ t w, a ≠ .part t w) (al : StorageAlike tc E S Tch q a) (nt : ∀ z, Tch z → z.covers d = false) :
     ∃ y', selStep tc val E (.one q) a = some y' ∧ Sees d y y' := by
   cases a with
+  | content => exact absurd rfl nc
   | deref => exact absurd rfl nd
   | field i => cases h; exact ⟨_, rfl, sees_refl _⟩
   | payload v i => cases h; exact ⟨_, rfl, sees_refl _⟩
@@ -220,7 +221,7 @@ theorem elems_sees {b : RunBase} {es : List Place} {x' : Sel} {a : StepR T} {y :
       · obtain rfl := all keyed
         exact ⟨y, h, sees_refl y⟩
       · simp [selStep, keyed] at h
-    | field => simp [selStep] at h
+    | content | field => simp [selStep] at h
     | payload => simp [selStep] at h
     | key => simp [selStep] at h
     | keys => simp [selStep] at h
@@ -267,16 +268,32 @@ theorem sees_accessed {x x' : Sel} {write : Bool} (sees : Sees d x x')
 
 variable [DecidableEq T]
 
-theorem over_start {ss : List (StepR T)} {x y : Sel} (nd : .deref ∉ ss)
+/-- After a content step every remaining resolved selection is frozen.
+A hit in ordinary storage therefore cannot have crossed a handle. -/
+theorem no_cross {ss : List (StepR T)} {start : Option Sel} {y : Sel} (nf : d.root.isFrozen = false)
+    (nd : .deref ∉ ss) (h : ss.foldl (ovStep tc val S) start = some y) (hy : Over d y) : .content ∉ ss := by
+  intro mem
+  obtain ⟨pre, post, rfl⟩ := List.append_of_mem mem
+  rw [List.foldl_append, List.foldl_cons] at h
+  obtain ⟨w, hw, cov⟩ := hy
+  have outside := (ov_frozen_covers cov).symm.trans nf
+  have reach : w ∈ ovReach (post.foldl (ovStep tc val S)
+      (ovStep tc val S (pre.foldl (ovStep tc val S) start) .content)) := by rw [h]; exact hw
+  obtain ⟨q, hq, above⟩ := ov_fold_covers_nd post
+    (fun a ha eq => nd (List.mem_append_right _ (List.mem_cons_of_mem _ (eq ▸ ha)))) _ w reach (.inl outside)
+  have frozen := ov_content_frozen (tc := tc) (st := S) (val := val)
+    (o := pre.foldl (ovStep tc val S) start) hq
+  rw [ov_frozen_covers above, frozen] at outside
+  cases outside
+
+theorem over_start {ss : List (StepR T)} {x y : Sel} (nf : d.root.isFrozen = false) (nd : .deref ∉ ss)
     (h : ss.foldl (ovStep tc val S) (some x) = some y) (hy : Over d y) : Over d x := by
   obtain ⟨w, hw, cov⟩ := hy
-  have enc : Encloses (some x) y.places y.base? :=
-    enclose_prefix (tc := tc) (v := val) (st := S) ss (some x) (fun s hs e => nd (e ▸ hs))
-      (by rw [h]; exact RowComparison.encloses_self y)
-  obtain ⟨a, ha, le⟩ := RowComparison.reach_under enc w hw
+  obtain ⟨a, ha, le⟩ := ov_fold_covers_nd (tc := tc) (val := val) (st := S) ss
+    (fun s hs e => nd (e ▸ hs)) (some x) w (by rw [h]; exact hw) (.inl ((ov_frozen_covers cov).symm.trans nf))
   exact ⟨a, ha, ov_covers_trans le cov⟩
 
-theorem step_sees {x x' y : Sel} {a : StepR T} (sees : Sees d x x') (h : selStep tc val S x a = some y)
+theorem step_sees (nf : d.root.isFrozen = false) {x x' y : Sel} {a : StepR T} (sees : Sees d x x') (h : selStep tc val S x a = some y)
     (nd : a ≠ .deref) (np : ∀ t w, a ≠ .part t w) (over : Over d y)
     (al : ∀ w, x = .one w → Tch w ∨ StorageAlike tc E S Tch w a) (nt : ∀ z, Tch z → z.covers d = false) :
     ∃ y', selStep tc val E x' a = some y' ∧ Sees d y y' := by
@@ -288,12 +305,14 @@ theorem step_sees {x x' y : Sel} {a : StepR T} (sees : Sees d x x') (h : selStep
     | one q' =>
       obtain rfl : q = q' := sees
       rcases al q rfl with hit | al
-      · obtain ⟨w, hw, cov⟩ := over_start (tc := tc) (val := val) (S := S) (ss := [a]) (x := .one q) (y := y)
+      · obtain ⟨w, hw, cov⟩ := over_start nf (tc := tc) (val := val) (S := S) (ss := [a]) (x := .one q) (y := y)
           (fun m => nd (List.mem_singleton.mp m).symm) h over
         obtain rfl := List.mem_singleton.mp (show w ∈ [q] from hw)
         rw [nt _ hit] at cov
         cases cov
-      · exact one_sees h nd np al nt
+      · have nc := no_cross (tc := tc) (val := val) (S := S) (ss := [a]) (start := some (.one q))
+          nf (fun m => nd (List.mem_singleton.mp m).symm) h over
+        exact one_sees (fun eq => nc (eq ▸ List.mem_cons_self)) h nd np al nt
 
 omit [DecidableEq T] in
 theorem Sees.one {x y : Sel} (h : Sees d x y) (w : Place) (eq : x = .one w) : y = .one w := by
@@ -304,7 +323,7 @@ theorem Sees.one {x y : Sel} (h : Sees d x y) (w : Place) (eq : x = .one w) : y 
 
 /-- The walk of a path's steps in the two stores, from selections that hold the
 same over `d`. A single place keeps its identity, including at a cut. -/
-theorem walk_sees (nt : ∀ z, Tch z → z.covers d = false) {write : Bool} : ∀ (ss : List (StepR T)) (x x' y : Sel),
+theorem walk_sees (nf : d.root.isFrozen = false) (nt : ∀ z, Tch z → z.covers d = false) {write : Bool} : ∀ (ss : List (StepR T)) (x x' y : Sel),
     .deref ∉ ss → (∀ s ∈ ss.dropLast, ∀ t w, s ≠ .part t w) → Sees d x x' →
     ss.foldl (ovStep tc val S) (some x) = some y →
     (∀ (k : Nat) (step : StepR T) (w : Place), ss[k]? = some step →
@@ -330,7 +349,7 @@ theorem walk_sees (nt : ∀ z, Tch z → z.covers d = false) {write : Bool} : �
         | one q' =>
           obtain rfl : q = q' := sees
           rcases al q rfl with hit | al
-          · obtain ⟨z, hz, cov⟩ := over_start (tc := tc) (val := val) (S := S) (ss := [.part t w]) (x := .one q) (y := y)
+          · obtain ⟨z, hz, cov⟩ := over_start nf (tc := tc) (val := val) (S := S) (ss := [.part t w]) (x := .one q) (y := y)
               nd h (over_accessed hy)
             obtain rfl := List.mem_singleton.mp (show z ∈ [q] from hz)
             rw [nt _ hit] at cov
@@ -342,7 +361,7 @@ theorem walk_sees (nt : ∀ z, Tch z → z.covers d = false) {write : Bool} : �
             obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp h
             cases eq
     · have np : ∀ t w, a ≠ .part t w := fun t w e => part ⟨t, w, e⟩
-      obtain ⟨y', hy', sees'⟩ := step_sees sees h ne np (over_accessed hy) al nt
+      obtain ⟨y', hy', sees'⟩ := step_sees nf sees h ne np (over_accessed hy) al nt
       have same : a.duringCall = a := by
         cases a with
         | part t w => exact absurd rfl (np t w)
@@ -361,10 +380,10 @@ theorem walk_sees (nt : ∀ z, Tch z → z.covers d = false) {write : Bool} : �
       cases h
     | some z =>
       rw [first] at h
-      obtain ⟨z', hz', sees'⟩ := step_sees sees first ne
+      obtain ⟨z', hz', sees'⟩ := step_sees nf sees first ne
         (np a (by rw [List.dropLast_cons_of_ne_nil (List.cons_ne_nil b rest)]; exact List.mem_cons_self))
-        (over_start nd' h (over_accessed hy)) (fun w e => al 0 a w rfl (congrArg some e)) nt
-      obtain ⟨y', hy', hit⟩ := walk_sees nt (b :: rest) z z' y nd'
+        (over_start nf nd' h (over_accessed hy)) (fun w e => al 0 a w rfl (congrArg some e)) nt
+      obtain ⟨y', hy', hit⟩ := walk_sees nf nt (b :: rest) z z' y nd'
         (fun s hs => np s (by
           rw [List.dropLast_cons_of_ne_nil (List.cons_ne_nil b rest)]
           exact List.mem_cons_of_mem _ hs)) sees' h
@@ -443,7 +462,7 @@ base, or a change of length at a part or page. Ordinary indexing uses the
 captured offset even when the length changes. Bounds are a separate judgment. -/
 theorem StepsAlike.changed {start : Option Sel} {ss : List (StepR T)} {y : Sel}
     (h : StepsAlike tc val E S Tch start ss) (sel : ss.foldl (ovStep tc val S) start = some y)
-    (diff : ss.foldl (ovStep tc val E) start ≠ some y) :
+    (nc : .content ∉ ss) (diff : ss.foldl (ovStep tc val E) start ≠ some y) :
     ∃ k step w, ss[k]? = some step ∧
       (ss.take k).foldl (ovStep tc val S) start = some (.one w) ∧
       (ss.take k).foldl (ovStep tc val E) start = some (.one w) ∧
@@ -456,6 +475,7 @@ theorem StepsAlike.changed {start : Option Sel} {ss : List (StepR T)} {y : Sel}
   right
   have nd : step ≠ .deref := fun e => h.plain (e ▸ List.mem_iff_getElem?.mpr ⟨k, here⟩)
   cases step with
+  | content => exact (nc (List.mem_iff_getElem?.mpr ⟨k, here⟩)).elim
   | deref => exact absurd rfl nd
   | field | payload | measure => exact absurd hz lost
   | key | keys =>
@@ -488,7 +508,7 @@ theorem StepsAlike.changed {start : Option Sel} {ss : List (StepR T)} {y : Sel}
         obtain rfl := Option.some.inj ((ov_desc_words desc').1.symm.trans (same.trans (ov_desc_words desc).1))
         exact absurd hz lost
 
-theorem StepsAlike.back {start : Option Sel} {ss : List (StepR T)} (h : StepsAlike tc val E S Tch start ss)
+theorem StepsAlike.back (nf : d.root.isFrozen = false) {start : Option Sel} {ss : List (StepR T)} (h : StepsAlike tc val E S Tch start ss)
     (nt : ∀ z, Tch z → z.covers d = false) {write : Bool} {y : Sel} (sel : ss.foldl (ovStep tc val S) start = some y)
     (hy : ∃ z ∈ y.accessed write, z.covers d = true) :
     ∃ y', (stepsDuringCall ss).foldl (ovStep tc val E) start = some y' ∧
@@ -498,7 +518,7 @@ theorem StepsAlike.back {start : Option Sel} {ss : List (StepR T)} (h : StepsAli
     rw [walk_sees.foldl_none] at sel
     cases sel
   | some x =>
-    obtain ⟨y', eq, hit, _⟩ := walk_sees nt ss x x y h.plain h.part (sees_refl x) sel h.alike hy
+    obtain ⟨y', eq, hit, _⟩ := walk_sees nf nt ss x x y h.plain h.part (sees_refl x) sel h.alike hy
     exact ⟨y', eq, hit⟩
 
 omit [DecidableEq T] in
@@ -630,21 +650,21 @@ theorem StepsAlike.during {start : Option Sel} {ss : List (StepR T)} (h : StepsA
         exact hw
 
 /-- `StepsAlike.back` of steps read as written or as a call reaches them. -/
-theorem StepsAlike.back_either {start : Option Sel} {ss : List (StepR T)} (h : StepsAlike tc val E S Tch start ss)
+theorem StepsAlike.back_either (nf : d.root.isFrozen = false) {start : Option Sel} {ss : List (StepR T)} (h : StepsAlike tc val E S Tch start ss)
     (nt : ∀ z, Tch z → z.covers d = false) {write : Bool} {y : Sel} (during : Bool)
     (sel : (if during then stepsDuringCall ss else ss).foldl (ovStep tc val S) start = some y)
     (hy : ∃ z ∈ y.accessed write, z.covers d = true) :
     ∃ y', (stepsDuringCall ss).foldl (ovStep tc val E) start = some y' ∧
       ∃ z ∈ y'.accessed write, z.covers d = true := by
   cases during with
-  | false => exact h.back nt sel hy
+  | false => exact h.back nf nt sel hy
   | true =>
-    have back := h.during.back nt sel hy
+    have back := h.during.back nf nt sel hy
     rwa [during_twice] at back
 
 /-- What a path selects in the later store over `d`, or a word its positions read
 there, it reaches over `d` in the earlier one as a call does. -/
-theorem reached_back {o : OverlapAt T} {act : ActId} {targets : Nat × String → Option Sel} {write : Bool} {a : CodePath}
+theorem reached_back (nf : d.root.isFrozen = false) {o : OverlapAt T} {act : ActId} {targets : Nat × String → Option Sel} {write : Bool} {a : CodePath}
     {l l₀ : Loc T} (res : o.resolve a = some l) (alike : LocAlike o.tc val E S Tch act targets l)
     (nt : ∀ z, Tch z → z.covers d = false) (mem : l₀ ∈ o.reached write a) {y : Sel} (during : Bool)
     (sel : (if during then l₀.duringCall else l₀).select o.tc val S act targets = some y)
@@ -656,7 +676,7 @@ theorem reached_back {o : OverlapAt T} {act : ActId} {targets : Nat × String �
       StepsAlike o.tc val E S Tch (rootSel S act l.known.root) s →
       ∃ y', l₀.duringCall.select o.tc val E act targets = some y' ∧ ∃ z ∈ y'.accessed write, z.covers d = true := by
     rintro s rfl h
-    obtain ⟨y', hy', hit⟩ := h.back_either nt during (by cases during <;> exact sel) hy
+    obtain ⟨y', hy', hit⟩ := h.back_either nf nt during (by cases during <;> exact sel) hy
     refine ⟨y', ?_, hit⟩
     show (stepsDuringCall s).foldl (ovStep o.tc val E) (rootSel E act l.known.root) = some y'
     rw [alike.root]
@@ -665,7 +685,7 @@ theorem reached_back {o : OverlapAt T} {act : ActId} {targets : Nat × String �
       StepsAlike o.tc val E S Tch (targets t) s →
       ∃ y', l₀.duringCall.select o.tc val E act targets = some y' ∧ ∃ z ∈ y'.accessed write, z.covers d = true := by
     rintro k t s m rfl h
-    exact h.back_either nt during (by cases during <;> exact sel) hy
+    exact h.back_either nf nt during (by cases during <;> exact sel) hy
   unfold OverlapAt.reached at mem
   rw [res] at mem
   rcases List.mem_cons.mp mem with rfl | mem

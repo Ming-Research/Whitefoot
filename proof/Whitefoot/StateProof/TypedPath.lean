@@ -582,16 +582,12 @@ theorem comes_along (w : Wrote tc rt s D t)
     exact ⟨b, comes, typed⟩
   have down : ∀ {c : Place} (l : Path), q.covers c = true → q.covers (c.below l) = true :=
     fun l h => ov_covers_trans h (ov_covers_below _ l)
-  have below : ∀ {c c' : Place} {ts : List (StepR T)}, ¬ Clear D c → .deref ∉ ts →
+  have below : ∀ {c c' : Place} {ts : List (StepR T)}, ¬ Clear D c → (∀ r ∈ ts, plainStep r = true) →
       StandsFrom tc val t (.one c) ts (.one c') → ∃ d ∈ D, d.covers c' = true := by
     intro c c' ts hc nd h
     refine Classical.byContradiction fun none_ => hc fun d hd => ?_
     exact Bool.eq_false_iff.2 fun cov =>
       none_ ⟨d, hd, ov_covers_trans cov (stands_under nd h c' List.mem_cons_self)⟩
-  have noDeref : ∀ {b : T} {ts : List (StepR T)} (k : Nat), PathTyped tc b ts → .deref ∉ ts.take k := by
-    intro b ts k typed hm
-    have bad := typed.plain _ (List.mem_of_mem_take hm)
-    cases bad
   induction typed with
   | nil b => exact fun k _ _ _ _ _ _ => Or.inl List.drop_nil
   | measure m plain elem =>
@@ -616,7 +612,7 @@ theorem comes_along (w : Wrote tc rt s D t)
         cases hy
         rw [List.drop_succ_cons]
         exact ih k (down [i] under) (comes_field w (fun v => fit c b v under) plain elem struct_ hf free comes) vs' h'
-      · exact Or.inr (Or.inl (below free (noDeref (k + 1) typed) h))
+      · exact Or.inr (Or.inl (below free (fun r hr => typed.plain r (List.mem_of_mem_take hr)) h))
   | @payload b u v i fs ts plain elem hv hf rest ih =>
     intro k c c' under comes vs h
     have typed : PathTyped tc b (.payload v i :: ts) := .payload plain elem hv hf rest
@@ -629,7 +625,7 @@ theorem comes_along (w : Wrote tc rt s D t)
         cases hy
         rw [List.drop_succ_cons]
         exact ih k (down [i] under) (comes_payload w plain elem hv hf free vs.1 comes) vs' h'
-      · exact Or.inr (Or.inl (below free (noDeref (k + 1) typed) h))
+      · exact Or.inr (Or.inl (below free (fun r hr => typed.plain r (List.mem_of_mem_take hr)) h))
   | @index b u j ts plain elem keyed rest ih =>
     intro k c c' under comes vs h
     have typed : PathTyped tc b (.index b j :: ts) := .index plain elem keyed rest

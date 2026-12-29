@@ -24,9 +24,14 @@ private theorem cover (f : Frame SourcePt) (a b : Place) :
   apply Bool.eq_iff_iff.mpr
   exact ⟨fun h => by simpa only [twice] using Place.renamed_covers (g := rename f) h, Place.renamed_covers⟩
 
+private theorem frozen (f : Frame SourcePt) (p : Place) :
+    (p.renamed (rename f)).root.isFrozen = p.root.isFrozen := by
+  change (rename f p.root).isFrozen = _
+  cases p.root <;> simp only [rename, swapOwner] <;> split_ifs <;> rfl
+
 private theorem apart {x y : Sel} (f : Frame SourcePt) (h : x.Apart y) : (image f x).Apart (image f y) := by
   have base {u v : Sel} (a : u.Apart v) :
-      ∀ p ∈ (image f u).reach, ∀ b ∈ (image f v).base?, p.covers b = false := by
+      ∀ p ∈ (image f u).reach, ∀ b ∈ (image f v).base?, p.strikes b = false := by
     rw [reach]
     intro p hp b hb
     obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hp
@@ -34,14 +39,19 @@ private theorem apart {x y : Sel} (f : Frame SourcePt) (h : x.Apart y) : (image 
     | one => cases hb
     | elems d es =>
       cases hb
-      exact (cover f z d).trans (a.2.1 z hz d rfl)
+      change (z.renamed (rename f)).strikes (d.toPlace.renamed (rename f)) = false
+      simpa only [Place.strikes, cover, frozen] using a.2.1 z hz d rfl
   refine ⟨?_, base h, base h.swap⟩
   rw [reach, reach]
   intro p hp q hq
   obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hp
   obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hq
-  exact Bool.eq_false_iff.mpr fun bad =>
-    Bool.eq_false_iff.mp (h.1 a ha b hb) (Place.renamed_overlaps (inverse f) bad)
+  rw [Place.clashes, frozen]
+  apply Bool.eq_false_iff.mpr
+  intro bad
+  obtain ⟨over, nf⟩ := Bool.and_eq_true_iff.mp bad
+  exact Bool.eq_false_iff.mp (h.1 a ha b hb)
+    (Bool.and_eq_true_iff.mpr ⟨Place.renamed_overlaps (inverse f) over, nf⟩)
 
 private theorem clear {x y : Sel} (f : Frame SourcePt) (h : x.clears y) :
     (image f x).clears (image f y) := by
@@ -50,7 +60,9 @@ private theorem clear {x y : Sel} (f : Frame SourcePt) (h : x.clears y) :
     apply Bool.eq_iff_iff.mpr
     simp only [bne_iff_ne, ne_eq, (injective f).eq_iff]
   unfold Sel.clears
-  rw [storage]
+  rw [storage, frozen]
+  intro nf
+  specialize h nf
   cases x with
   | one p => simpa [Sel.clears, Sel.holds, Sel.places, image, cover] using h
   | elems b es =>
@@ -139,14 +151,14 @@ private theorem below {p : RPlace String} {v : Valuation} {z : Sel}
   change tail.foldl (ovStep siteCells v (launchStore m f))
     (concretize siteCells v (launchStore m f) f.act (fields String x ns)) = some z at hz
   rw [fieldSelection (tc := tc) (val := val) e] at hz
-  have enc := enclose_prefix (tc := siteCells) (v := v) (st := launchStore m f) tail
+  have enc := enclosed_prefix (tc := siteCells) (v := v) (st := launchStore m f) tail
     ((concretize tc val atRow act (fields T x ns)).map (image f))
     (fun a ha eq => hd (by rw [cut]; exact List.mem_append.mpr (.inr (eq ▸ ha))))
     (ts := z.places) (base := z.base?) (by rw [hz]; exact encloses_self z)
   obtain ⟨_, someSel⟩ := present enc
   obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp someSel
   rw [someSel] at enc
-  exact ⟨u, ⟨held _, hu⟩, enc⟩
+  exact ⟨u, ⟨held _, hu⟩, enc.outside⟩
 
 /-- The current entry corresponding to one source cover. The correspondence
 says nothing about a second path or about separation. -/
@@ -219,7 +231,7 @@ private theorem spares {p : RPlace String} {v : Valuation} {u y : Sel}
     obtain ⟨a, ha, enc⟩ := below (tc := tc) (val := val) entry (p := p.take k) hr longer
       (fun mem => hd (List.mem_of_mem_take mem)) hz
     cases Option.some.inj (ha.2.symm.trans full.2)
-    exact clears_of_apart (apart_under sep (encloses_self _) enc)
+    exact clears_of_apart (apart_under sep (encloses_self (st := atRow) _).outside enc)
 
 theorem descendants {p q : RPlace String} {v w : Valuation} {y : String} {ms : List Nat}
     {u z : Sel} (rows : RowApartOn (fun _ => True) b o val atRow act)
@@ -241,9 +253,9 @@ theorem descendants {p q : RPlace String} {v w : Valuation} {y : String} {ms : L
   have second := rows _ _ _ _ _ (fun _ _ _ _ => ⟨trivial, trivial⟩) (.inr yes) (.inl rfl) (.inl rfl) hl
   have sep := apart f (first.1 l hl)
   exact ⟨apart_under sep enc enc',
-    spares a.entry hp a.pre plain hl (apart_under sep.swap enc' (encloses_self _))
+    spares a.entry hp a.pre plain hl (apart_under sep.swap enc' (encloses_self (st := atRow) _).outside)
       (fun k t ht => clears_under (clear f (first.2 k t ht)) enc'),
-    spares d.entry hq d.pre plain' hr (apart_under sep enc (encloses_self _))
+    spares d.entry hq d.pre plain' hr (apart_under sep enc (encloses_self (st := atRow) _).outside)
       (fun k t ht => clears_under (clear f (second.2 k t ht)) enc)⟩
 
 
