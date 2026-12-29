@@ -169,11 +169,12 @@ theorem within_nil (t : Term) : Within t [] := by simp [Within]
 theorem links (t : Term) (m : String) (l : MeasureLink) :
     let xs := measuresIn ((l.relations t (.measure t m)).flatMap Rel.reads)
     Within t xs ∧ xs.length = linkCount l * 2 * ((measuresIn t.reads).length + 1) := by
+  have nil : measuresIn [] = [] := rfl
   cases l <;>
     simp only [MeasureLink.relations, List.flatMap_cons, List.flatMap_nil, Rel.reads,
-      append, operand, literal, within_append, within_one, within_reads, within_nil,
-      List.length_append, List.length_cons, List.length_nil, linkCount, and_self, true_and]
-  all_goals first | exact ⟨within_nil _, rfl⟩ | omega
+      append, operand, literal, nil, within_append, within_one, within_reads, within_nil,
+      List.length_append, List.length_cons, List.length_nil, linkCount, true_and]
+  all_goals omega
 
 theorem single (t : Term) (m : String) (c : Nat) :
     Within t (measuresIn (((Term.measure t m).reads ++ (Term.lit 64 false c).reads) ++ [])) := by
@@ -203,8 +204,8 @@ theorem declared (ty : MT) (t : Term) (m : String) (link : Bool)
       apply List.mem_filter.mpr
       refine ⟨?_, ?_⟩
       · have name : c.name = m := by
-          unfold ChapterInput.measureCell at found
-          exact beq_iff_eq.mp (List.find?_some found)
+          change (measuresOf I.inv a).find? (·.name == m) = some c at found
+          simpa using List.find?_some found
         rw [← name]
         cases c <;> simp [MeasureCell.name]
         simp [ChapterInput.measureFacts, ChapterInput.measureLink, found,
@@ -220,14 +221,14 @@ theorem chapter (ty : MT) (t : Term) (m : String) (link : Bool) :
     change Within t (measuresIn ((I.measureFacts ty m (.measure t m)).flatMap Rel.reads))
     cases ty with
     | owned a =>
-      unfold ChapterInput.measureFacts
+      simp only [ChapterInput.measureFacts]
       cases I.measureCell (.owned a) m with
       | none => exact within_nil _
       | some c => exact cell t m _ _ c
     | _ => exact within_nil _
   cases link
   · exact ⟨lit, Nat.le_add_right _ _⟩
-  · simp only [StateSetting.readFacts, if_true, StateSetting.fullMeasureFacts, List.flatMap_append,
+  · simp only [StateSetting.readFacts, ite_true, StateSetting.fullMeasureFacts, List.flatMap_append,
       append, within_append, List.length_append, measureCost]
     obtain ⟨ok, eq⟩ := links t m (I.chapterSetting.measureLink ty m)
     exact ⟨⟨lit, ok⟩, Nat.le_of_eq (congrArg (_ + ·) eq)⟩
@@ -335,12 +336,14 @@ theorem allMeasures_complete (E : Env I.chapterSetting) (C : Ctx) (todo : List M
   apply measureComplete_of_bound walk
   refine Work.bound I ?_ walk
   intro p v hv ne
+  obtain ⟨u, m⟩ := p
   have rels := (visit_spec hv).2
   unfold measureRels at rels
+  dsimp only at rels
   split at rels
   · exact False.elim (ne rels)
   · exact False.elim (ne rels)
-  · next ty _ _ hty => exact ⟨ty, _, hty, rels⟩
+  · next ty h1 h2 hty => exact ⟨ty, v.result.any (·.typed), hty, rels⟩
   · exact False.elim (ne rels)
 
 /-- In particular this applies to heldType at any binder and guard list.
@@ -361,9 +364,8 @@ theorem heldMeasures_complete (base : Term → Option MT) (ts : List Term) :
     | none => simp [h] at ne
     | some ty =>
       by_cases has : I.chapterSetting.hasMeasure ty p.2 = true
-      · exact ⟨ty, true, rfl, by simp [h, has, StateSetting.readFacts]⟩
+      · exact ⟨ty, true, rfl, by simp [has, StateSetting.readFacts]⟩
       · simp [h, has] at ne
-  · unfold heldMeasures
-    rw [walk]
+  · simp only [heldMeasures, walk]
 
 end Kernel.ObligationProblem
