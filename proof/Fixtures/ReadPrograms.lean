@@ -91,6 +91,19 @@ def entryInBody : SourceProgram :=
 #guard (unreadProgram entryInBody).map (·.form) == [.entryPlace]
 #guard (rejectedProgram moduleInput).isEmpty
 
+/-- The record reader can find an entry former inside an atomic statement. -/
+def atomicPrefix : String :=
+  "fn f(cell: &Shared<u32>, p: &u32) -> result: unit reads(cell), reads(p) waits {\n  atomic a = &cell^ {\n    set a^ = "
+
+def atomicInput (rhs : String) : SourceProgram :=
+  inputOf (.bundle [mainFile]) libraryDirs
+    ((mainFile, atomicPrefix ++ rhs ++ ";\n  }\n  return unit;\n}\nfn main() -> result: unit pure {\n  return unit;\n}\n") :: library)
+
+#guard (unreadProgram (atomicInput "p^")).map (·.form) == [.atomicStmt]
+#guard (rejectedProgram (atomicInput "p^")).isEmpty
+#guard (rejectedProgram (atomicInput "entry(p)^")) ==
+  [("REL-5", ⟨mainFile, atomicPrefix.utf8ByteSize, (atomicPrefix ++ "entry(p)").utf8ByteSize⟩)]
+
 /-- A file at the place of the bundle's interface is no record of it
 [MOD-2]. -/
 def besideInterface : Program :=
