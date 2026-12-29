@@ -27,6 +27,58 @@ theorem ends_arguments {P : Type} {r : StrandReach} (prm : RowParams) (source : 
       (ends_atom prm source act scope fuel a) fun h =>
         Ends.andThen (V := fun hs k => k (h :: hs)) ih fun hs => Ends.gives (h :: hs)
 
+section Arguments
+
+variable {r : StrandReach} {prm : RowParams} {source : Source} {act : ActId}
+  {scope : List (String × String)} {fuel : Nat} {u store : Store} {events : List RowEvent}
+  {hs : List Held} {trees : List Tree}
+
+/-- Split the successful argument walk at the first atom, retaining the
+intermediate store and the events needed to resume the walk. -/
+theorem argument_cons {a : Tree}
+    (walk : Walks (Q := SourcePt) r u (withAtoms prm source act scope fuel (a :: trees)) (.gives store events hs)) :
+    ∃ mid first rest h tail, hs = h :: tail ∧ events = first ++ rest ∧
+      Walks (Q := SourcePt) r u (withAtom prm source act scope fuel a) (.gives mid first h) ∧
+      Walks (Q := SourcePt) r mid (withAtoms prm source act scope fuel trees) (.gives store rest tail) := by
+  obtain ⟨one, headWalk, _⟩ := ends_atom (P := SourcePt) (r := r) prm source act scope fuel a u
+  cases one with
+  | stops why =>
+    have stopped : Walks (Q := SourcePt) r u (withAtoms prm source act scope fuel (a :: trees)) (.stops why) :=
+      fun k acc => headWalk (fun h => withAtoms prm source act scope fuel trees fun vs => k (h :: vs)) acc
+    cases walk.unique stopped
+  | gives mid first h =>
+    obtain ⟨two, tailWalk, _⟩ := ends_arguments (P := SourcePt) (r := r) prm source act scope fuel trees mid
+    cases two with
+    | stops why =>
+      have stopped : Walks (Q := SourcePt) r u (withAtoms prm source act scope fuel (a :: trees)) (.stops why) := by
+        intro k acc
+        rw [withAtoms, headWalk (fun x => withAtoms prm source act scope fuel trees fun vs => k (x :: vs)) acc,
+          tailWalk (fun vs => k (h :: vs)) (acc ++ first)]
+      cases walk.unique stopped
+    | gives last rest tail =>
+      have full : Walks (Q := SourcePt) r u (withAtoms prm source act scope fuel (a :: trees))
+          (.gives last (first ++ rest) (h :: tail)) := by
+        intro k acc
+        rw [withAtoms, headWalk (fun x => withAtoms prm source act scope fuel trees fun vs => k (x :: vs)) acc,
+          tailWalk (fun vs => k (h :: vs)) (acc ++ first), List.append_assoc]
+      cases walk.unique full
+      exact ⟨mid, first, rest, h, tail, rfl, rfl, headWalk, tailWalk⟩
+
+theorem argument_count
+    (walk : Walks (Q := SourcePt) r u (withAtoms prm source act scope fuel trees) (.gives store events hs)) :
+    hs.length = trees.length := by
+  induction trees generalizing u events hs with
+  | nil =>
+    have empty : Walks (Q := SourcePt) r u (withAtoms prm source act scope fuel []) (.gives u [] []) :=
+      fun k acc => by rw [withAtoms, List.append_nil]
+    cases walk.unique empty
+    rfl
+  | cons a trees ih =>
+    obtain ⟨_, _, _, _, _, rfl, _, _, tail⟩ := argument_cons walk
+    exact congrArg Nat.succ (ih tail)
+
+end Arguments
+
 /-- Recover the complete list before the control discards references.
 The argument events and store are precisely those of the row. -/
 theorem target_inputs {r : StrandReach} {prm : RowParams} {source : Source}
@@ -175,6 +227,25 @@ theorem passed_modes : ∀ {ps : List (String × PassMode)} {hs : List Held} {bi
 
 variable {R : Reader} {src : SourceProgram} {t : CallTarget} {sig : EntrySig (R.setting src)}
   {ty : (R.setting src).Ty} {written : List (R.setting src).Ty} {d : DeclaredFn (R.setting src)}
+
+/-- A successful host call supplies exactly one atom per formal. Thus
+the zip used by declaredCall? retains all the names in contract order. -/
+theorem target_names (agree : DeclarationAgrees R src t sig ty written d)
+    {r : StrandReach} {prm : RowParams} {source : Source} {act : ActId}
+    {scope : List (String × String)} {fuel : Nat} {u store : Store} {events : List RowEvent}
+    {trees : List Tree} {hs : List Held} {bindings : List (String × Held)}
+    {info : CallInfo (R.setting src)} {st : State (R.setting src)}
+    (walk : Walks (Q := SourcePt) r u (withAtoms prm source act scope fuel trees) (.gives store events hs))
+    (pass : passArgs t.params hs = .ok bindings)
+    (formed : info.argumentsFormed st = true) (ctx : info.ctx = d.ctx) :
+    ((t.params.map (·.1)).zip trees).map Prod.fst = info.contract.params := by
+  have size := congrArg List.length (passed_modes pass)
+  simp only [List.length_map, argument_count walk] at size
+  rw [List.map_fst_zip (by rw [List.length_map]; exact Nat.le_of_eq size.symm)]
+  simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at formed
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, named⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := formed
+  rw [← beq_iff_eq.1 named, ctx, agree.types, List.map_map]
+  exact agree.params.1.symm
 
 theorem passed_ranges (agree : DeclarationAgrees R src t sig ty written d)
     {params : List (RootEntry (R.setting src).toRelSetting)} {bindings : List (String × Held)}
