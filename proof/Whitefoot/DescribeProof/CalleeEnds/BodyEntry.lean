@@ -33,6 +33,7 @@ theorem body_parameters (pr : DescribePremises w permits src env start received)
     (sub : (first :: made :: earlier) <:+ prior) (ready : Ready first s f) :
     ParametersAtEntry f.act params := by
   cases ended with
+  | inPlace _ _ _ _ _ _ noCall => exact absurd rfl (noCall entry passed dests resume)
   | body _ _ _ _ k values ends atEntry =>
     obtain ⟨y, n, later, below, callers, ret, lt, frames, waits⟩ := ends.returns
     obtain ⟨next, z, since, there, _, same, _⟩ := returned_entry pr free covered so row ret lt frames waits
@@ -103,7 +104,7 @@ theorem body_passed (pr : DescribePremises w permits src env start received)
     (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
     (given : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
       (.call entry passed dests resume) a1 args) :
-    PassedTo R src made earlier s g strand store events (.call entry passed dests resume) entry passed st
+    EntryRows.PassedTo R src made earlier s g strand store events (.call entry passed dests resume) entry passed st
       before info inputs a1 args ∧
     ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store entry passed a1 args := by
   obtain ⟨decl, owed, gives, well, folds, cov⟩ := Returns.continuation_arguments pr covered free so passes row at_ given
@@ -123,14 +124,14 @@ theorem body_source (pr : DescribePremises w permits src env start received)
     (returned : ReturnedReferenceValid R src env start m prior)
     (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
     (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
-    (handed : PassedTo R src made earlier s g strand store events (.call entry passed dests resume) entry passed
+    (handed : EntryRows.PassedTo R src made earlier s g strand store events (.call entry passed dests resume) entry passed
       st before info inputs a1 args)
     (gives : ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store entry passed a1 args)
     (kept : BodyKept R src (m :: prior) s made earlier g store events (.call entry passed dests resume)
       (st.applyAll before) info a1 args a2 params result atEnd h rs)
     (ret : FrameReturns R src prior s under n later h rs atEnd)
     (sub : (first :: made :: earlier) <:+ (n :: later)) (ready : Ready first s f) (point : f.point = entry)
-    (same : f.act = h.act) (fresh : ¬ FrameStep.Allocated made f.act) (bound : Bound first store f.act passed)
+    (same : f.act = h.act) (fresh : ¬ FrameStep.Allocated made f.act) (bound : EntryRows.Bound first store f.act passed)
     (forms : FormsTake R src env start n later) (inPlace : InPlaceCallDescribed R src env start n later)
     (inside : R.InSource src entry) : ResultGiven R src info a1 a2 params result := by
   obtain ⟨fn, entered, source⟩ := handed.source pr.declarations inside
