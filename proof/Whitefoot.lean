@@ -1710,9 +1710,12 @@ import Whitefoot.DescribeProof.Headers.Binder
 import Whitefoot.DescribeProof.Headers.Body
 import Whitefoot.DescribeProof.Headers.Carry
 import Whitefoot.DescribeProof.Headers.Chain
+import Whitefoot.DescribeProof.Headers.Effects
 import Whitefoot.DescribeProof.Headers.Entries
 import Whitefoot.DescribeProof.Headers.Further
+import Whitefoot.DescribeProof.Headers.Passed
 import Whitefoot.DescribeProof.Headers.Placing
+import Whitefoot.DescribeProof.Headers.Present
 import Whitefoot.DescribeProof.Headers.Records
 import Whitefoot.DescribeProof.Headers.Stays
 import Whitefoot.DescribeProof.Headers.Took
