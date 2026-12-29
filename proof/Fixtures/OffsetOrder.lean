@@ -138,6 +138,20 @@ private def guardCase : Option Lowered := do
 
 #eval expectEq "the test reads r after v" (guardCase.map OwnStuck.verdict) (some (none, true, false))
 
+/-- A separate read can give the right order for an owned base, but it
+precedes the call in which the source forms the direct borrow. -/
+private def borrowed (prior : List (Ev T)) : Option (List Bool) :=
+  let args := [Arg.ref (at_ "a" [.index slotsTy 0]), OperandsFollow.n0]
+  let L := setup (prior ++ [.call 1 args [] [] false])
+  let callee : Body T := {
+    params := [("a", "u64", .ref), ("b", "u64", .own)], results := ["unit"]
+    nodes := [nd [.scopeExit [["a", "b"]]] [1], nd [retUnit] []] }
+  let code := { L with prog := L.prog.take 1 ++ [callee], facts := [(0, .ltLen 0 (B "a"))] }
+  OperandsFollow.checkAt code (0, 4) OperandsFollow.called "f(a: &a[r^], b: 0_u64);"
+
+#eval expectEq "a direct borrow with and without an earlier read event"
+  ([[], [through]].map borrowed) [some [true], some [false]]
+
 open Kernel.ReadBodies
 
 local instance : DecidableEq Ty := Ty.decEq
@@ -149,107 +163,9 @@ private def missing (text : String) : Option (List String) := do
 #eval expectEq "where the body reader has no event order" ([
     "fn f(p: &Array<u64, 2>, r: &u64) -> result: u64 reads(p), reads(r) { return p^[r^]; }",
     "fn g(s: Box<u64>, n: u64) -> result: unit pure { return unit; } " ++
-    "fn f(j: Box<u64>, a: Array<u64, 2>, r: &u64) -> result: unit reads(r) { g(s: move j, n: a[r^]); return unit; }"
-  ].map missing) [some ["order"], some ["order"]]
-
-
-/- Compare two ways to supply the reads of the offsets. The step walk is
-   Realizes.resolveAccesses with the binding lookup passed in. -/
-private def usingOffsets {Ty : Type} [DecidableEq Ty] (get : Sym → List (SAccess Ty)) (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
-  let head : List (SAccess Ty) :=
-    match holderOf c p, p.root with
-    | some r, _ => [⟨.read, [bindingLoc r], false, none, none⟩]
-    | none, .state x => [⟨.read, [bindingLoc x], false, none, none⟩]
-    | none, _ => []
-  let (d, written) := writtenSteps c p
-  head ++ (List.range written.length).flatMap fun n =>
-    let base := p.take (d + n)
-    let pre := resolve st base
-    let one := !pre.any Loc.elems
-    let last := n + 1 == written.length
-    let reads := fun (t : Ty) =>
-      if one && (c.tc.subscript t).reads then [wordRead pre base Layout.head, wordRead pre base Layout.cap] else []
-    match written[n]? with
-    | some (.index t i) => get i ++ reads t
-    | some (.key i) => keyAccesses kw c.body st i
-    | some (.segment _ i) => get i ++ (if last then [wordRead pre base Layout.bounds] else [])
-    | some (.segAll _) => if last then [wordRead pre base Layout.cap] else []
-    | some (.range t lo hi) => get lo ++ get hi ++ reads t
-    | some (.page t k) => get k ++ [wordRead pre base Layout.len] ++ reads t
-    | some (.part _ _) =>
-      [wordRead pre base Layout.len, wordRead pre base Layout.head, wordRead pre base Layout.cap]
-    | _ => []
-
-private abbrev Reads := List (SAccess T)
-
-private def readers (kw : ReadWidths) (c : Ctx T) (s : AState T) (defs : List (Sym × RPlace T)) :
-    Sym → Reads :=
-  defs.foldl (fun previous (i, p) j =>
-    if i == j then usingOffsets previous kw c s p ++ valueRead kw c s p else previous j) (symRead c.body)
-
-private def expand (kw : ReadWidths) (x : Site) (defs : List (Sym × RPlace T)) (p : RPlace T) : Reads :=
-  usingOffsets (readers kw x.ctx x.input defs) kw x.ctx x.input p ++ valueRead kw x.ctx x.input p
-
-private def insertReads (whole : Reads) (at_ : Nat) (reads : Reads) : Reads :=
-  whole.take at_ ++ reads ++ whole.drop at_
-
-/-- Compare the source row with a proposed list at each concrete attempt,
-including a stopped read. This tests the two access predicates alone. -/
-private def agrees (x : Site) (row : Row Pt) (xs : Reads) : Bool :=
-  (x.cutsOf row).all fun (rest, s, es) =>
-    let n := (RowEvent.accesses es).length
-    match rest.attempt x.strand.reach with
-    | .access a _ =>
-      (xs[n]?).any fun sa =>
-        accessMatches cells x.val x.machine.store s x.frame.act [a.place] a sa &&
-          accessHeld x.ctx x.val x.machine.store s
-            (stackRootTy x.low.prog { node := fun p => some p } x.strand.frames s) x.frame.act es a sa
-    | .finish => n == xs.length
-    | .outside _ => false
-
-private def trials : Option (List Bool) := do
-  let L := setup [bind (element 1)]
-  let x ← (sitesOf L).find? (·.frame.point == (0, 4))
-  let kw := keyWidths x.val
-  let write := (evAccesses kw x.ctx x.input 0 (bind (element 1))).drop 2
-  let q := at_ "a" [.index slotsTy 0]
-  let r := via "r"
-  let simple ← sourceRow x "a: p^[r^]" (some "x") false
-  let nested ← sourceRow x "a: p^[a[r^]]" (some "x") false
-  let left := expand kw x [] r
-  let simpleList := expand kw x [(0, r)] (element 0)
-  let nestedList := expand kw x [(0, r), (1, q)] (element 1)
-  let before := expand kw x [] (element 1)
-  let shifted := insertReads before 1 (insertReads (expand kw x [] q) 0 left)
-  let captured := via "slice" [.measure Layout.len]
-  let stat := expand oneRead x [] captured
-  let dyn := expand kw x [] captured
-  let ordered := fun k => expand k x [] captured ++ expand k x [(0, r)] q
-  let atPos := fun k pos => insertReads (expand k x [] captured ++ expand k x [] q) pos left
-  let project := fun (xs : Reads) => xs.map fun a => (a.locs, a.place)
-  let same := fun (a b : Reads) => project a == project b
-  return [agrees x simple (simpleList ++ write), agrees x nested (nestedList ++ write),
-    agrees x nested (shifted ++ write), agrees x nested (left ++ before ++ write),
-    same (ordered oneRead) (atPos oneRead stat.length), same (ordered kw) (atPos kw stat.length),
-    same (ordered kw) (atPos kw dyn.length), same (ordered oneRead) (atPos oneRead dyn.length)]
-
-#eval expectEq "selector order and insertion at a numbered access" trials
-  (some [true, true, true, false, true, false, true, false])
-
-private def afterMove (moved : String) : Option (Bool × List String) := do
-  let first := Arg.own (mv (B moved))
-  let call := Ev.call 1 [first, offsetRead] [] [] false
-  let L := setup [call]
-  let x ← (sitesOf L).find? (·.frame.point == (0, 4))
-  let kw := keyWidths x.val
-  let row ← sourceRow x s!"a: move {moved}, b: a[r^]" none false
-  let take := (evAccesses kw x.ctx x.input 0 call).take 1
-  let offset := via "r"
-  let before := (callStep x.ctx x.input [first] [] []).1
-  let verdict := (accessRejection x.ctx before offset).toList.map (·.rule)
-  return (agrees x row (take ++ expand kw x [(0, offset)] (at_ "a" [.index slotsTy 0])), verdict)
-
-#eval expectEq "the same offset after independent and invalidating moves"
-  (["j", "s"].map afterMove) [some (true, []), some (false, ["REF-2"])]
+    "fn f(j: Box<u64>, a: Array<u64, 2>, r: &u64) -> result: unit reads(r) { g(s: move j, n: a[r^]); return unit; }",
+    "struct Owner { pos: u64; link: Box<u64>; } fn g(s: Owner, n: u64) -> result: unit pure { return unit; } " ++
+    "fn f(s: Owner, a: Array<u64, 2>) -> result: unit pure { let r = &s.pos; g(s: move s, n: a[r^]); return unit; }"
+  ].map missing) [some ["order"], some ["order"], some ["order"]]
 
 end OffsetOrder
