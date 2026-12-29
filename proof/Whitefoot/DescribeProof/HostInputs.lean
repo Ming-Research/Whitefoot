@@ -130,7 +130,7 @@ theorem call_operands {σ : StateSetting} {info : CallInfo σ} {st : State σ}
       obtain ⟨⟨as, y⟩, _, first⟩ := Option.bind_eq_some_iff.1 val
       cases first
       cases last
-      rw [List.map_cons, List.map_cons, ih tailBuilt]
+      rw [List.map_cons, List.map_cons, ih rest tailBuilt]
   refine ⟨parts, built, ?_, ?_⟩
   · cases eq
     rfl
