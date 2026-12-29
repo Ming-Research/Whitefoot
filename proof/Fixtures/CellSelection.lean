@@ -21,7 +21,9 @@ def varied := (base.put element (some (.owned (u8 9)))).getD base
 
 def select {P : Type} (k : KeyedPlace → Row P) : Row P :=
   .read ref fun h => match h with
-  | .ref p ks => index offset fun i => k ((⟨p, ks⟩ : KeyedPlace).below [i])
+  | .ref p ks => .read offset fun x => match x with
+    | .owned (.int _ _ i) => k ((⟨p, ks⟩ : KeyedPlace).below [i.toNat])
+    | _ => .outside "expected index"
   | _ => .outside "expected array reference"
 
 def found : KeyedPlace := ⟨element, [key]⟩
@@ -36,10 +38,8 @@ theorem prefix_run {P : Type} (k : KeyedPlace → Row P) (s : Store) (ok : Known
   change s.get? ref = _ at read
   change ({ kind := .read, place := offset } : Access).defined s [] = true at live'
   change s.get? offset = _ at read'
-  rw [show select k = .read ref (fun h => match h with
-    | .ref p ks => index offset fun i => k ((⟨p, ks⟩ : KeyedPlace).below [i])
-    | _ => .outside "expected array reference") from rfl]
-  simp only [execRow, Place.redirectBy, live, read, index, live', read', List.append_assoc]
+  have redir (p : Place) : p.redirectBy ({} : StrandReach).redirect = p := rfl
+  simp only [select, execRow, redir, live, read, live', read', List.append_assoc]
   rfl
 
 def finalRow (old : Owned) (first last : KeyedPlace) : Row (Held × Held) :=

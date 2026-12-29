@@ -30,18 +30,27 @@ def h := v ([], 0) "h"
 def middle : CellPart := ⟨0, [1, 0], below h [1], .op (u8 0) add⟩
 
 example : middle.In [elems (.op (u8 0) add) (a := ([], 0))] :=
-  ⟨_, rfl, rfl, rfl, 1, rfl, rfl, rfl⟩
+  ⟨elems (.op (u8 0) add) (a := ([], 0)), rfl, rfl, rfl, 1, rfl, rfl, rfl⟩
 
-def second (m : Machine Pt) : Machine Pt := (stepBy script env m []).getD m
-
-def launch := second (second (Machine.start script))
+-- First iteration with its argument bindings and the caller underneath.
+def act : ActId := ([0], 0)
+def caller : Frame Pt := { point := (0, 2), act := ([], 0), origin := [] }
+def member : Strand Pt := { id := [], frames := [
+  { point := (1, 0), act, origin := [0] }, caller] }
+def launch : Machine Pt := { strands := [member], store := {
+  acts := [act, ([], 0)], roots := [
+    ((v act "x").root, .owned (u8 1)), ((v act "k").root, .owned (u8 0)),
+    ((v act "h").root, .ref h []), (h.root, .owned (slots [some (u8 5), none, some (u8 7)]))] } }
 
 def init : Option Bool → Machine Pt
   | none => launch
   | some b => { launch with store := (launch.store.put middle.cell
       (some (.owned (u8 (if b then 9 else 4))))).getD launch.store }
 
-def out (i : Option Bool) : Machine Pt := second (init i)
+def out (i : Option Bool) : Machine Pt :=
+  match stepStrand script env (init i) [] with
+  | .next m _ => m
+  | _ => init i
 
 example : launch.store.placeExists middle.cell = true ∧ launch.store.get? middle.cell = none :=
   ⟨rfl, rfl⟩
@@ -56,7 +65,7 @@ example : ¬ Shared byte middle.family (fun i => (init i).store.get? middle.cell
   change none = some _ at old
   contradiction
 
-def inside (m : Machine Pt) : Prop := 3 < ((m.strand? []).map fun st => st.frames.length).getD 0
+def inside (m : Machine Pt) : Prop := 1 < ((m.strand? []).map fun st => st.frames.length).getD 0
 
 theorem compared : Progress (orderedAt middle byte) some none init out := by
   have typed : ∀ x, (orderedAt middle byte).listed x → ∀ j : Bool,
@@ -83,13 +92,14 @@ theorem compared : Progress (orderedAt middle byte) some none init out := by
   · intro x y eq onX
     unfold inside Machine.strand? at *
     rwa [eq]
-  · exact Nat.lt_succ_self 3
+  · exact Nat.lt_succ_self 1
   · rintro (_ | (_ | _)) <;> rfl
   · intro st o hd seen next stAt
+    change some member = some st at stAt
     cases stAt
     intro mode
     cases mode
-  · exact Nat.lt_irrefl 3
+  · exact Nat.lt_irrefl 1
 
 example : middle.family.Leaves byte (some (.owned (u8 4))) (some (.owned (u8 9)))
     ((out (some false)).store.get? middle.cell) ((out (some true)).store.get? middle.cell) :=
@@ -100,6 +110,6 @@ example (i : Option Bool) : (out i).store.get? middle.cell = (init i).store.get?
 
 example (i : Option Bool) : (out i).store.get? (below h [0]) = some (.owned (u8 6)) ∧
     (out i).store.get? (below h [2]) = some (.owned (u8 7)) ∧ ¬ inside (out i) := by
-  rcases i with _ | (_ | _) <;> exact ⟨rfl, rfl, Nat.lt_irrefl 3⟩
+  rcases i with _ | (_ | _) <;> exact ⟨rfl, rfl, Nat.lt_irrefl 1⟩
 
 end Probe.VacantCell
