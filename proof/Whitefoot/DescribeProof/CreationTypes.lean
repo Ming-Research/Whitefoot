@@ -264,7 +264,7 @@ theorem created {w : Witness R} (accepts : R.Accepts src) (reads : R.Reads src)
   obtain ⟨same, pair⟩ := Prod.mk.inj eq
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj pair
   obtain ⟨own, named, caller⟩ := Formed.edge_from (.inl he)
-  have has := Option.ne_none_of_eq_some obj
+  have has : e.object ≠ none := by rw [obj]; exact Option.some_ne_none _
   obtain ⟨rd, fuel, written, a, argued⟩ := edge_argument caller own has reads hf
   have maps := agree f hf e he has rd fuel written a argued p node
   obtain ⟨_, _, _, _, _, nm, made, prefixEq, value⟩ := (argued.edges e own).acts
