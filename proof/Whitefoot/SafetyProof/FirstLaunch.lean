@@ -152,19 +152,58 @@ theorem Edge.noWait {ty : SourceTyping} (edge : Edge code env J views m u b s y 
     have bar := edge.unbarred formed members
     simp [Member.barred, may] at bar
 
+theorem ReadyAt.write {r : StrandReach} {place : Place} {v : Held} {t : Store} {next : Row SourcePt}
+    (defined : ({kind := .write, place := place.redirectBy r.redirect} : Access).defined
+      t r.writeHolding = true) (fits : FitsWrite t (place.redirectBy r.redirect) v) :
+    ReadyAt r t (.write place v next) := by
+  obtain ⟨both, allowed⟩ := Bool.and_eq_true_iff.mp defined
+  refine ⟨(Bool.and_eq_true_iff.mp both).1, fun no => (no rfl).elim,
+    fun eq => (nomatch eq), fun _ => allowed, ?_, trivial⟩
+  rintro _ rfl
+  exact fits
+
 /-- The actual prefix keeps bindings in live activations. A successful
 lookup therefore also proves existence below a changed root. -/
+private theorem Edge.placeAt (edge : Edge code env J views m u b s y k)
+    {row : Row SourcePt} {t : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) b.store row t events)
+    {dest : Place} {h : Held} (value : t.get? dest = some h) :
+    t.placeExists dest = true ∧ t.holds dest = true := by
+  have reach := edge.reached.tail (s := .strand s) edge.step
+  have bound := path.boundAt (FrameStep.inv_reaches reach (FrameStep.inv_start code)).bound
+  exact ⟨StorePut.existsOfGet bound value, by rw [Store.holds, value]; rfl⟩
+
 theorem Edge.readAt (edge : Edge code env J views m u b s y k)
     {place : Place} {next : Held → Row SourcePt} {t : Store} {events : List RowEvent}
     (path : RowPrefix child.reach (Code.rowAt code f.point f.act) b.store (.read place next) t events)
     {h : Held} (value : t.get? (child.reached place) = some h)
     (allowed : ({kind := .read, place := child.reached place} : Access).admitted child.reach.holding = true) :
     ReadyAt child.reach t (.read place next) ∧ t.get? (child.reached place) = some h := by
-  have reach := edge.reached.tail (s := .strand s) edge.step
-  have bound := path.boundAt (FrameStep.inv_reaches reach (FrameStep.inv_start code)).bound
-  have full : t.holds (child.reached place) = true := by rw [Store.holds, value]; rfl
-  exact ⟨⟨StorePut.existsOfGet bound value, fun _ => full, fun _ => allowed,
+  obtain ⟨live, full⟩ := edge.placeAt path value
+  exact ⟨⟨live, fun _ => full, fun _ => allowed,
     fun no => (no rfl).elim, fun _ eq => (nomatch eq), trivial⟩, value⟩
+
+theorem Edge.consumeAt (edge : Edge code env J views m u b s y k)
+    {place : Place} {next : Held → Row SourcePt} {mark : Bool} {t : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) b.store (.consume place next mark) t events)
+    {h : Held} (value : t.get? (child.reached place) = some h)
+    (allowed : ({kind := .consume, place := child.reached place, updateTarget := mark} : Access).admitted
+      child.writes = true) :
+    ReadyAt child.reach t (.consume place next mark) := by
+  obtain ⟨live, full⟩ := edge.placeAt path value
+  exact ⟨live, fun _ => full, fun eq => (nomatch eq), fun _ => allowed, fun _ eq => (nomatch eq), trivial⟩
+
+theorem Edge.claimAt (edge : Edge code env J views m u b s y k)
+    {place : Place} {next : Held → Row SourcePt} {update : Held → Option Held}
+    {t : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) b.store (.claim place update next) t events)
+    {old : Held} (value : t.get? (child.reached place) = some old)
+    (allowed : ({kind := .write, place := child.reached place, claim := true} : Access).admitted
+      child.writes = true)
+    (fits : ∀ v, update old = some v → FitsWrite t (child.reached place) v) :
+    ReadyAt child.reach t (.claim place update next) :=
+  ⟨(edge.placeAt path value).1, fun no => (no rfl).elim, fun eq => (nomatch eq),
+    fun _ => allowed, fun _ eq => (nomatch eq), old, value, fits⟩
 
 /-- A claim may change the object's record, but cannot make the count
 of an object with a stored handle zero before the share control. -/
