@@ -77,7 +77,7 @@ theorem complete_trace : ∀ (os : List ObjId) {x mc : Machine P} {pend : List P
         exact Exists.intro _ more
 
 /-- The step of a completion leaves the store of its row and its own records. -/
-theorem complete_leaves (hfrom : Q.StepFrom m s st m') (run : RunningFrame Q.code Q.env m s st f)
+theorem complete_leaves (hfrom : Q.run.StepFrom m s st m') (run : RunningFrame Q.code Q.env m s st f)
     (hfr : st.frames = f :: callers) {n : P}
     (hres : Q.result m st f = .ok store evs (.atomicEnd n)) :
     m'.store = store ∧

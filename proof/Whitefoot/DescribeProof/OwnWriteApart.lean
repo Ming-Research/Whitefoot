@@ -88,7 +88,8 @@ theorem nodeRow_of {m : Machine SourcePt} (h : RunsAt w permits src env start re
     obtain ⟨live, st, found, _, pend, mode, rest⟩ := ready
     exact ⟨st, reach, live, found, pend, mode, rest⟩
   obtain ⟨i, j, body, _, node, point, hb, _, hn⟩ :=
-    stateAt_running (R := w.realized src env start received) h.source.1 running (fun _ => .inr ⟨trivial, rfl⟩)
+    stateAt_running (R := (w.realized src env start received).run)
+      h.source.1 (Realized.run_running.mpr running) (fun _ => .inr ⟨trivial, rfl⟩)
   have point : w.nodeOf f.point = some (i, j) := point
   have hb : (R.bodies src)[i]? = some body := hb
   have views := h.ownership.views.agree
@@ -122,9 +123,11 @@ theorem nodeRow_of {m : Machine SourcePt} (h : RunsAt w permits src env start re
   have eff2 : eff2Check (R.functions src) fn.boundary b = none :=
     (ViewsProof.accepted_function h.accepts.calls (ViewsProof.fn_name hf).1 hv).2.2
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, lawful⟩ := h.source.1
-  exact ⟨i, j, body, fn, b, _, _, point, hb, view, at_.cells, lawful,
-    apart.apart s st f _ _ fn running site hf, apart.ranges s st f _ _ fn running site hf,
-    apart.own s st f _ _ fn running site hf, params, eff2, at_.bound⟩
+  have parted := apart.apart s st f _ _ fn running site hf
+  have ranges := apart.ranges s st f _ _ fn running site hf
+  have entries := apart.own s st f _ _ fn running site hf
+  rw [Others.read_ready h.toLandsAt ready] at parted ranges entries
+  exact ⟨i, j, body, fn, b, _, _, point, hb, view, at_.cells, lawful, parted, ranges, entries, params, eff2, at_.bound⟩
 
 /-- A reference parameter of chapter 7's body is one of chapter 9's boundary. -/
 theorem refParam_of {T K : Type} {b : Boundary T K} {y : String} {t : T} (h : (y, t, BindMode.ref) ∈ b.bodyParams) :
@@ -150,7 +153,7 @@ structure RowFacts (R : Reader) (w : Witness R) (permits : HostPermits) (src : S
     (body : Body R.BodyTy) (fn : Fn R.BodyTy R.Clause) (b : BodyView R.BodyTy) (n : Nat) (o : OverlapAt R.BodyTy)
     (rt : Root → Option R.BodyTy) : Prop where
   premises : RunsAt w permits src env start received m
-  attempts : RowsAttemptTheirNode (w.realized src env start received)
+  attempts : (w.realized src env start received).run.RowsAttemptTheirNode
   known : RunsKnown R src
   node : NodeRow R w src m f i j body fn b n o
   reach : ParametersReach R w src m prior s f body fn b n o rt

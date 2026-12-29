@@ -59,8 +59,8 @@ theorem row_logged {w : Witness R} {permits : HostPermits} (h : RunsAt w permits
     ExitHistory.Logged t (m.afterRow s t events).trace := by
   obtain ⟨running, strand', at_, _, owes, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (found.symm.trans at_)
-  exact ExitHistory.recordedAfter (R := w.realized src env entryStart received) h.source
-    ⟨h.reaches, running, found, owes, mode, callers, frames⟩ row
+  exact ExitHistory.recordedAfter (R := (w.realized src env entryStart received).run) h.source
+    (Realized.run_running.mpr ⟨h.reaches, running, found, owes, mode, callers, frames⟩) row
 
 /-- Consumptions made after a row put no reference anywhere. -/
 theorem owed_unreferred {x : Root} {owed : List RowEvent} (quiet : ∀ ev ∈ owed, ∃ b, ev = .access b none)

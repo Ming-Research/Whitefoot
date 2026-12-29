@@ -147,7 +147,7 @@ open AtomicPoints (AtomicAt ending_strands)
 
 section Row
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {o : ObjId}
   {hd : Atomic} {n : P}
 
@@ -272,12 +272,12 @@ theorem waiting_since {x : Machine SourcePt} {later : List (Machine SourcePt)} (
       (∃ st', y.strand? s = some st' ∧ st'.completed = false ∧ st'.pending = [] ∧
         ((st'.holding = st.holding ∧ st'.frames = g :: callers ∧ ∃ seen', st'.mode = .atomic o hd seen' next) ∨
           st'.mode = .run ∧ st'.frames = { g with point := next } :: callers)) ∧
-        SameOn (Readable s st.holding) x.store y.store ∧
+        SameOn (Readable id s st.holding) x.store y.store ∧
         ∃ new : List Event, y.trace = x.trace ++ new.toArray ∧ ∀ e ∈ new, ∀ a : ActId, a.1 = s → Elsewhere a e := by
   have here : (∃ st', x.strand? s = some st' ∧ st'.completed = false ∧ st'.pending = [] ∧
       ((st'.holding = st.holding ∧ st'.frames = g :: callers ∧ ∃ seen', st'.mode = .atomic o hd seen' next) ∨
         st'.mode = .run ∧ st'.frames = { g with point := next } :: callers)) ∧
-      SameOn (Readable s st.holding) x.store x.store ∧
+      SameOn (Readable id s st.holding) x.store x.store ∧
       ∃ new : List Event, x.trace = x.trace ++ new.toArray ∧ ∀ e ∈ new, ∀ a : ActId, a.1 = s → Elsewhere a e :=
     ⟨⟨st, found0, going0, pend, .inl ⟨rfl, frames, seen, mode⟩⟩, .refl _, [], by simp, fun _ h => by cases h⟩
   intro before
@@ -347,7 +347,7 @@ theorem waiting_since {x : Machine SourcePt} {later : List (Machine SourcePt)} (
       have busy : st1.frames ≠ [] := by
         rw [frames1]
         exact List.cons_ne_nil _ _
-      have supplied := not_supplied (R := R) found away step
+      have supplied := not_supplied (R := R.run) found away step
       have kept := source_keeps owned agreed after step mine supplied found busy
       rw [holds] at kept
       obtain ⟨more, trace', quiet'⟩ := source_elsewhere owned agreed after step mine found busy
@@ -389,7 +389,7 @@ theorem begun {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h 
       ∀ o hd n, ctl = .atomicBegin o hd n → f.point.phase = 0 ∧ AtomicAt fn.body f.point.pos) :
     ∃ x, made.strand? s = some x ∧ x.holding = [] ∧ x.frames = f :: callers ∧ x.mode = .run ∧ x.pending = [] ∧
       f.point.phase = 0 ∧ t.stmt.prod = "atomic_stmt" ∧
-      SameOn (fun r => Readable s [] r ∧ ¬ BoundAt f t r) made.store m.store ∧
+      SameOn (fun r => Readable id s [] r ∧ ¬ BoundAt f t r) made.store m.store ∧
       ∃ new : List Event, m.trace = made.trace ++ new.toArray ∧ ∀ e ∈ new, ∀ q ts b, e.kind = .refBind q ts b →
         ∀ a : ActId, a.1 = s → ∀ y, q = .binding a y → BoundAt f t q := by
   -- The row that began the wait is the one the strand executed at `made`.
@@ -414,9 +414,9 @@ theorem begun {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h 
   obtain rfl : from_ = .strand s := by
     apply Classical.byContradiction
     intro other
-    have away := not_supplied (R := w.realized src env entryStart received) running (not_at_host ran.mode) step
+    have away := not_supplied (R := (w.realized src env entryStart received).run) running (not_at_host ran.mode) step
     by_cases live : n1.ended = none
-    · have same := record_kept (R := w.realized src env entryStart received) owned running other away step live
+    · have same := record_kept (R := (w.realized src env entryStart received).run) owned running other away step live
       exact idle n1 (made' :: earlier') sub1 (Nat.lt_succ_self _) f (ready_of_same live ready same.symm)
     · have strands := ending_strands step ready.1 live
       rcases List.suffix_cons_iff.1 sub1 with eq | shorter
@@ -454,8 +454,8 @@ theorem begun {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h 
     · cases no
     obtain ⟨z, hz, eq⟩ := (named _ hv).1
     exact ⟨z, hz, congrArg Place.root eq⟩
-  have hfrom : (w.realized src env entryStart received).StepFrom made' s x n1 :=
-    ⟨owned, run.agree, running, step, run.share, run, (h.suffix ex sub1).edge reach step⟩
+  have hfrom : (w.realized src env entryStart received).run.StepFrom made' s x n1 :=
+    ⟨owned, run.agree, running, step, run.share, run, (h.suffix ex sub1).edge reach step, step⟩
   obtain ⟨kept, binds⟩ := begin_keeps hfrom ran.owes ran.mode ran.frames row written
   obtain ⟨holds, ⟨st1, found1, holds1⟩, new, trace, refs, _⟩ :=
     begins_added (ExitHistory.recording owned) ready running row step

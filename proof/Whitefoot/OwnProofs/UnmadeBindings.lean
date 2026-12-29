@@ -27,8 +27,8 @@ private def Unbound (k : ObjKind) (o : ObjId) (t : History) : Prop :=
 variable {k : ObjKind}
 
 /-- A row that begins no atomic statement on it leaves the object unbound. -/
-private theorem row_unbound (reach : R.ReachedWith K m) (absent : ∀ n, K n → n.obj? o = none)
-    (before : Unbound k o m.trace) {s : StrandId} (run : RunningFrame R.code R.env m s st f)
+private theorem row_unbound (reach : R.run.ReachedWith K m) (absent : ∀ n, K n → n.obj? o = none)
+    (before : Unbound k o m.trace) {s : StrandId} (run : R.run.Running m s st f)
     (res : R.result m st f = .ok t evs ctl) (other : ∀ o' hd n, ctl = .atomicBegin o' hd n → o ∉ hd.held o') :
     Unbound k o (m.afterRow s t evs).trace := by
   intro r i ts b last
@@ -58,7 +58,7 @@ private theorem row_unbound (reach : R.ReachedWith K m) (absent : ∀ n, K n →
   · exact before r i ts b old
 
 /-- No last binding of the trace names an object without a record. -/
-theorem unmade_last (h : R.Reached m) (absent : m.obj? o = none) {r : Root} {i : Nat} {ts : List Place}
+theorem unmade_last (h : R.run.Reached m) (absent : m.obj? o = none) {r : Root} {i : Nat} {ts : List Place}
     {b : RefSupport} (last : lastBind m.trace r = some (i, ts, b)) :
     ExitFacts.rootsOf ts b (· ≠ k.root o) := by
   have none_ : ∀ n : Machine P, n.obj? o = none → n.obj? o = none := fun _ eq => eq
@@ -77,6 +77,7 @@ theorem unmade_last (h : R.Reached m) (absent : m.obj? o = none) {r : Root} {i :
         cases kind
     exact ⟨fun q mem => apart q (.inl mem), fun q mem => apart q (.inr mem)⟩
   intro x y src reach _ before step r i ts b last
+  change stepAt R.code R.env x src = some y at step
   by_cases strand : ∃ id, src = .strand id
   · obtain ⟨id, rfl⟩ := strand
     change stepBy R.code R.env x id = some y at step
@@ -97,13 +98,13 @@ theorem unmade_last (h : R.Reached m) (absent : m.obj? o = none) {r : Root} {i :
     exact before r i ts b ((same r).symm.trans last)
 
 /-- Nor does one of the trace after a row that begins no atomic statement on it. -/
-theorem unmade_last_after (h : R.Reached m) (absent : m.obj? o = none) {s : StrandId}
+theorem unmade_last_after (h : R.run.Reached m) (absent : m.obj? o = none) {s : StrandId}
     (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok t evs ctl)
     (other : ∀ o' hd n, ctl = .atomicBegin o' hd n → o ∉ hd.held o') {r : Root} {i : Nat} {ts : List Place} {b : RefSupport}
     (last : lastBind (m.afterRow s t evs).trace r = some (i, ts, b)) :
     ExitFacts.rootsOf ts b (· ≠ k.root o) :=
   row_unbound (passed_absent h absent) (fun _ eq => eq)
-    (fun _ _ _ _ old => unmade_last h absent old) run res other r i ts b last
+    (fun _ _ _ _ old => unmade_last h absent old) (Realized.run_running.mpr run) res other r i ts b last
 
 end StackOrder
 end Kernel

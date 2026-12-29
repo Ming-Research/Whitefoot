@@ -105,7 +105,7 @@ theorem facts_at_call {made : Machine SourcePt} {earlier : List (Machine SourceP
     ⟨st, R.reading src made earlier s g, before, [], inputs,
       by simpa using (call_formed h.accepts h.reads atArgs.into atArgs.state).2, rfl,
       .point st inputs atArgs.state ⟨_, atArgs.traced, .inl rfl⟩, atArgs.taken⟩,
-    i, j, body, fn, b, n, o, rt, runs, h.ownership.attempts free,
+    i, j, body, fn, b, n, o, rt, runs, (h.tries free).attempts,
       runsKnown covered acceptedCodeFormed h.static, node, reaches⟩
 
 /-- Specialize to the prefix that led to the argument evaluation. -/

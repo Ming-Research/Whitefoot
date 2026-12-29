@@ -6,6 +6,7 @@ import Whitefoot.OwnProofs.ExitSeparate
 import Whitefoot.OwnProofs.RowSelection
 import Whitefoot.OwnProofs.StepSharesWaits
 import Whitefoot.OwnProofs.WaitingAbove
+import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # Reading the same handle after the wait (part L8, #2123)
@@ -24,11 +25,11 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
   {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {o : ObjId}
   {hd : Atomic} {n : P}
 
-private theorem begin_prefix (hfrom : R.StepFrom m s st m')
-    (named : programPlacesNamed R.tc R.pr R.prog = true) (unheld : BeginsUnheld R m)
+private theorem begin_prefix (hfrom : R.run.StepFrom m s st m')
+    (named : programPlacesNamed R.tc R.pr R.prog = true) (unheld : BeginsUnheld R.run m)
     (hp : st.pending = []) (hm : st.mode = .run) (hfr : st.frames = f :: callers)
     (hres : R.result m st f = .ok store evs (.atomicBegin o hd n)) :
-    ∀ a ∈ RowEvent.accesses evs, a.kind = .read → Readable s [] a.place.root ∧
+    ∀ a ∈ RowEvent.accesses evs, a.kind = .read → Readable ActOrder.machine.home s [] a.place.root ∧
       ∀ w ∈ RowEvent.accesses evs, w.kind ≠ .read → a.place.root ≠ w.place.root := by
   have reach := hfrom.1
   have run := SharesKept.running_of hfrom hp hm hfr
@@ -55,7 +56,7 @@ private theorem begin_prefix (hfrom : R.StepFrom m s st m')
     (ExitOthers.strand_id hfrom.2.2.1)
   intro access mem read
   have near := begin_readable d.toRowRun only mem read empty
-  refine ⟨id ▸ (show Readable f.act.1 [] access.place.root from near), fun w there nonread same => ?_⟩
+  refine ⟨id ▸ (show Readable ActOrder.machine.home f.act.1 [] access.place.root from near), fun w there nonread same => ?_⟩
   obtain ⟨z, eq⟩ := SelectionKept.access_of d.toRowRun (show w ∈ RowEvent.accesses d.toRowRun.events from there)
   obtain ⟨⟨y, begun, dest, _⟩, _⟩ := RowShares.begin_write d.toRowContext only z (by rw [eq]; exact nonread)
   rw [eq] at dest
@@ -84,8 +85,8 @@ theorem begin_replay {D : Type} [Code D SourcePt] {R : Realized D SourcePt Ty} {
     {st : Strand SourcePt} {f : Frame SourcePt} {callers : List (Frame SourcePt)}
     {n : SourcePt} {r : StrandReach} {t : Store} {events : List RowEvent}
     {W : (KeyedPlace → Row SourcePt) → Row SourcePt} {p : KeyedPlace} {i : ObjId}
-    (hfrom : R.StepFrom m s st m')
-    (named : programPlacesNamed R.tc R.pr R.prog = true) (unheld : BeginsUnheld R m)
+    (hfrom : R.run.StepFrom m s st m')
+    (named : programPlacesNamed R.tc R.pr R.prog = true) (unheld : BeginsUnheld R.run m)
     (hp : st.pending = []) (hm : st.mode = .run) (hfr : st.frames = f :: callers)
     (hres : R.result m st f = .ok store evs (.atomicBegin o hd n))
     (passes : Passes st.reach m.store W (.gives m.store events p))
@@ -93,11 +94,11 @@ theorem begin_replay {D : Type} [Code D SourcePt] {R : Realized D SourcePt Ty} {
     (got : m.store.get? p.place = some (.owned (.handle i)))
     (inside : ∀ a ∈ RowEvent.accesses events ++ [{kind := .read, place := p.place}],
       a.kind = .read ∧ a ∈ RowEvent.accesses evs)
-    (since : SameOn (Readable s []) store t) (redirect : r.redirect = st.reach.redirect) :
+    (since : SameOn (Readable ActOrder.machine.home s []) store t) (redirect : r.redirect = st.reach.redirect) :
     (∀ e ∈ events, e.IsRead) ∧ Walks r t W (.gives t events p) ∧ t.placeExists p.place = true ∧
       t.get? p.place = some (.owned (.handle i)) := by
   have apart := begin_prefix hfrom named unheld hp hm hfr hres
-  let Z := fun root => Readable s [] root ∧ ∀ w ∈ RowEvent.accesses evs, w.kind ≠ .read → root ≠ w.place.root
+  let Z := fun root => Readable ActOrder.machine.home s [] root ∧ ∀ w ∈ RowEvent.accesses evs, w.kind ≠ .read → root ≠ w.place.root
   have row : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] =
       .ok store evs (.atomicBegin o hd n) := hres
   have kept : SameOn Z m.store store :=

@@ -762,7 +762,7 @@ theorem argument_typed (d : RowPart C P Ty) (mem : e ∈ d.node.evs) {args : Lis
 
 /-- The place of a borrow that is its node's argument exists and holds
 an owned value, in the store in which the row resolves it. -/
-theorem follows_present (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
+theorem follows_present (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) {left : Nat} {W : Place}
     (follows : borrowFollows d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
@@ -806,7 +806,7 @@ theorem follows_present (d : RowPart C P Ty) (headers : HeadersMatchTheirStateme
 
 /-- The place of a borrow that the node forms for the binding that holds it
 exists and holds an owned value, in the store in which the row resolves it. -/
-theorem held_present (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
+theorem held_present (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) {x : String} {W : Place}
     (follows : heldFollows d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act

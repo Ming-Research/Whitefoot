@@ -155,7 +155,7 @@ section Repeat
 variable {r r' : StrandReach} {s u t : Store} {Z : Root → Prop} {id : StrandId}
 
 private theorem defined_again (same : SameOn Z s t) {a : Access}
-    (near : Readable id [] a.place.root) (kept : Z a.place.root)
+    (near : Readable ActOrder.machine.home id [] a.place.root) (kept : Z a.place.root)
     (defined : a.defined s r.holding = true) : a.defined t r'.holding = true := by
   have admitted : a.admitted r'.holding = a.admitted r.holding := by
     unfold Access.admitted
@@ -172,7 +172,7 @@ objects the strand holds. -/
 private theorem prefix_again {start row : Row SourcePt} {events : List RowEvent}
     (path : RowPrefix r start s row u events) (same : SameOn Z s t)
     (redirect : r'.redirect = r.redirect)
-    (reads : ∀ a ∈ RowEvent.accesses events, a.kind = .read ∧ Readable id [] a.place.root ∧ Z a.place.root) :
+    (reads : ∀ a ∈ RowEvent.accesses events, a.kind = .read ∧ Readable ActOrder.machine.home id [] a.place.root ∧ Z a.place.root) :
     u = s ∧ ∀ acc, execRow r' start t acc = execRow r' row t (acc ++ events) := by
   induction path with
   | entry => exact ⟨rfl, fun acc => by rw [List.append_nil]⟩
@@ -197,7 +197,7 @@ theorem handle_again {W : (KeyedPlace → Row SourcePt) → Row SourcePt} {event
     (defined : ({ kind := .read, place := p.place } : Access).defined u r.holding = true)
     (got : u.get? p.place = some (.owned (.handle o))) (same : SameOn Z s t)
     (redirect : r'.redirect = r.redirect)
-    (reads : ∀ a ∈ RowEvent.accesses events, a.kind = .read ∧ Readable id [] a.place.root ∧ Z a.place.root)
+    (reads : ∀ a ∈ RowEvent.accesses events, a.kind = .read ∧ Readable ActOrder.machine.home id [] a.place.root ∧ Z a.place.root)
     (kept : Z p.place.root) :
     Walks r' t W (.gives t events p) ∧ t.placeExists p.place = true ∧
       t.get? p.place = some (.owned (.handle o)) := by

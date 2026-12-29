@@ -30,7 +30,7 @@ abbrev childOf (m : Machine P) (f : Frame P) : StrandId := f.origin ++ [(m.count
 
 /-- The step of a start leaves the store of its row with the arguments bound in the
 new context, its trace with the start, and the strand at the point after it. -/
-theorem start_leaves (hfrom : Q.StepFrom m s st m') (run : RunningFrame Q.code Q.env m s st f)
+theorem start_leaves (hfrom : Q.run.StepFrom m s st m') (run : RunningFrame Q.code Q.env m s st f)
     (hfr : st.frames = f :: callers) {entry n : P} {args : List (String × Held)} {dest : Option Place}
     {walk : Option (Owned → List ObjId)} (hres : Q.result m st f = .ok store evs (.start entry args dest n walk))
     (owned : ∀ z ∈ args, z.2.targets = none) :
@@ -92,23 +92,23 @@ theorem valid_started {r : Root} : ∀ (new : List Event) (t : History), (∀ x 
 
 /-- A row's store holds references of no binding of the context the frame would
 start next, and none into one. -/
-theorem started_unnamed (h : Q.Reached m) (run : RunningFrame Q.code Q.env m s st f) {ctl : Control P}
+theorem started_unnamed (h : Q.run.Reached m) (run : RunningFrame Q.code Q.env m s st f) {ctl : Control P}
     (res : Q.result m st f = .ok store evs ctl) {r : Root} {v : Held} {ts : List Place} (look : store.root? r = some v)
     (targets : v.targets = some ts) : ExitFacts.rootsOf ts v.support (RowControl.Elsewhere (childOf m f)) := by
   have mem := ov_root?_mem look
-  obtain ⟨b, x, rfl, within⟩ := StackOrder.refsAfterRow h run res mem targets
+  obtain ⟨b, x, rfl, within⟩ := StackOrder.refsAfterRow h (Realized.run_running.mpr run) res mem targets
   have exec := res
   unfold Realized.result at exec
-  have valid := PlaceFrame.reached h.2.2.1
+  have valid := PlaceFrame.reached (Realized.run_at.mp h.2.2.1)
   have there : b ∈ m.store.acts := by
     have exists_ := (valid.2.1.row exec) _ _ mem
     rw [← (PlaceFrame.rowFrame exec).1]
     simpa [Store.rootExists] using exists_
-  have inv := FrameStep.inv_reaches h.2.2.1 (FrameStep.inv_start Q.code)
+  have inv := FrameStep.inv_reaches (Realized.run_at.mp h.2.2.1) (FrameStep.inv_start Q.code)
   have other : b.1 ≠ childOf m f := fun same =>
     Nat.lt_irrefl _ ((inv.acts b there).2 f.origin _ (by rw [same]; exact List.prefix_refl _))
-  exact ⟨fun q hq => RowControl.elsewhere_of_accessible other _ (within.1 q hq),
-    fun q hq => RowControl.elsewhere_of_accessible other _ (within.2 q hq)⟩
+  exact ⟨fun q hq => RowControl.elsewhere_of_accessible (ord := .machine) other _ (within.1 q hq),
+    fun q hq => RowControl.elsewhere_of_accessible (ord := .machine) other _ (within.2 q hq)⟩
 
 end Machine
 
@@ -154,7 +154,7 @@ theorem started_taken {w : Witness R} {permits : HostPermits}
   · rw [stored]
     exact SitePlaces.bind_same _ _ _ fun x elsewhere => elsewhere rfl
   · rw [places] at there
-    exact RowControl.elsewhere_of_accessible other _
+    exact RowControl.elsewhere_of_accessible (ord := .machine) other _
       (Arrivals.placed_within (Arrivals.stores_within (h.runsAt free reach).toLandsAt ex) s f there)
   · obtain ⟨i, is⟩ := starts e mem
     rw [is] at kind

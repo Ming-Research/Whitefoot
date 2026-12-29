@@ -95,15 +95,15 @@ theorem waiting_binder (h : DescribePremises w permits src env start received)
   obtain ⟨reached, run⟩ := (h.runsAt free (newest_reached so.execution)).owned
   refine ⟨fun z hz => ⟨?_, fun y held ne there refers valid => ?_⟩, fun q pointed v get => ?_⟩
   rotate_right
-  · have near : Readable s [] q.root := by
-      refine readable_of_accessible own q.root pointed.reaches ?_
+  · have near : Readable ActOrder.machine.home s [] q.root := by
+      refine readable_of_accessible (ord := .machine) own q.root pointed.reaches ?_
       cases root : q.root with
       | state o => exact (pointed.states o root).1
       | _ => exact True.intro
     have got : made.store.get? q = some v := by
       rw [← kept.get? q.path (fun ⟨_, _, same⟩ => pointed.away _ same), ← stored, ← since.get? q.path near]
       exact get
-    exact pointed_owned from_.1 (ready_running reach H.ready H.at_).1 ran.frames pointed got
+    exact pointed_owned from_.1 (Realized.run_running.mpr (ready_running reach H.ready H.at_).1) ran.frames pointed got
   · obtain ⟨_, y, begins, at_⟩ := records _
       (List.mem_filterMap.2 ⟨_, wrote z hz, rfl⟩ : (⟨.write,
         Place.binding f.act (binderName z.1 (f.point.pos ++ [0])), false, false⟩ : Access) ∈ RowEvent.accesses evs)

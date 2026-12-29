@@ -598,8 +598,9 @@ theorem completed_edge {w : Witness R} {permits : HostPermits}
     rfl
   obtain ⟨run, callers, frames⟩ := ready_running reach H.ready H.at_
   have mine : f.readAct.1 = s := by
-    rw [H.own, ExitHistory.frame_ids (h.runsAt free reach).source run.2.1 (List.mem_of_find?_eq_some H.at_) f
-      (by rw [frames]; exact List.mem_cons_self), ExitOthers.strand_id H.at_]
+    rw [H.own]
+    exact (ExitHistory.frame_ids (h.runsAt free reach).source run.2.1 (List.mem_of_find?_eq_some H.at_) f
+      (by rw [frames]; exact List.mem_cons_self)).trans (ExitOthers.strand_id H.at_)
   obtain ⟨acts', begins, _, transfer⟩ := (H.listed h.accepts h.reads).2.1 e edge_
   rw [begins.2 passed, acts] at transfer
   have formed := H.formed _ transfer

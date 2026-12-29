@@ -189,7 +189,7 @@ theorem recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
     obtain ⟨i, x, rfl, get, _⟩ := Machine.start_obj?_some found
     have get : start.objects[i]? = some x := get
     obtain ⟨objectTy, gives, meets⟩ := h.started
-    have shared := ((StartState.realized (R := w.realized src env start received) h.landed.arrived.1).objects i x get).1
+    have shared := ((StartState.realized (R := (w.realized src env start received).run) h.landed.arrived.1).objects i x get).1
     refine .brought objectTy i x rfl get shared (fun m1 mem s1 g i1 brought waits => ?_) meets ?_
     · obtain ⟨st1, callers, primary, hd, seen, next, look, _, mode, frames, _⟩ := waits
       obtain ⟨before, after, eq⟩ := List.append_of_mem mem
@@ -226,8 +226,8 @@ theorem recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
       (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain ran ready) row)
     obtain ⟨acts, x, ty1, listed, typed⟩ := ObjectRows.created_listed H h.accepts h.reads h.laws row
     have creates := creates_at ran.source
-    obtain ⟨g, j, b, node, y, from_, t, point, body, at_, last, _⟩ 
-      := creates s st f store es k walk v d next run row
+    obtain ⟨g, j, b, node, y, from_, t, point, body, at_, last, _⟩ :=
+      creates s st f store es k walk v d next (Realized.run_running.mpr run) row
     have type1 := h.created f.point acts x st0 g j b node listed H.state point body at_ ty1 y from_ t typed last
     have path : Reaches (R.started src start received) env n' made := by
       rcases Nat.lt_or_ge later.length earlier.length with lt | le
@@ -320,7 +320,7 @@ theorem guard_opens {w : Witness R} {permits : HostPermits} {m : Machine SourceP
     (look : m.strand? s = some st) (mode : st.mode = .atomic primary header seen next) (frames : st.frames = f :: callers) :
     GuardOpens R src env start m prior f st (header.held primary) where
   holds := by
-    have shapes := (reached_inv1 h.landed.arrived.1 h.reaches).1
+    have shapes := (reached_inv1 h.landed.arrived.1 h.landed.arrived.2.2.1).1
     rcases (shapes.2.2 st (List.mem_of_find?_eq_some look)).mode with run | ⟨_, _, _, _, _, other, _⟩ |
         ⟨_, _, _, _, _, _, _, _, none_, _⟩ | ⟨_, _, _, _, _, _, _, other⟩
     · rw [mode] at run
@@ -423,7 +423,7 @@ theorem guardedStatesTyped : GuardedStatesTyped := by
         (Machine.start (R.started src start received)) n → n.ended = none → n.strands = m.strands →
         HandleMoves.Shared n o := by
       intro n path running strands
-      have fit := (h.runsAt free path).source.known.contents.guardFit running st (strands.symm ▸ mem)
+      have fit := (h.runsAt free path).source.known.contents.guardFit running Realized.run_calm st (strands.symm ▸ mem)
       have no : ((header.held primary).any fun i =>
           n.strands.any fun x => x.id != st.id && x.holding.contains i) = false := by
         rw [strands, List.any_eq_false]
