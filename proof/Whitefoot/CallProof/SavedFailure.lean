@@ -455,7 +455,7 @@ theorem savedFailureAcrossJoin {f : Frame P} {fs : List (Frame P)} {name : Strin
 
 #print axioms savedFailureAcrossJoin
 
-/-- The row realization's whole-join check gives a result-less child only
+/-- The whole-join destination check gives a result-less child only
 when the child's record is also known to exist. Preserve both facts on entry
 to the waiting mode, which clears the frame's list of children. -/
 theorem savedFailureJoinEntry {f : Frame P} {store : Store} {events : List RowEvent} {next : P}
