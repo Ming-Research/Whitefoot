@@ -119,7 +119,8 @@ theorem Stands.declare (laws : StateLaws σ) (trace : ReadsTrace σ hist) (S : S
     have stored := OwnWriteTyped.declare_typed (a1 := b') laws S.wf decl cover S.rooted place content.symm stands put
       rfl rfl fresh
     exact ⟨Place.binding act root, place, (congrArg (b.store.put (Place.binding act root)) content).trans put, rfl, rfl,
-      fun _ _ => rfl, OwnWriteTaken.kept_constants put rfl, fresh, stored, by rw [content]; exact changed, rfl⟩
+      fun _ _ => rfl, OwnWriteTaken.kept_constants put rfl, fresh, stored, by rw [content]; exact changed, rfl,
+      fun q at_ => Option.some.inj (place.symm.trans at_)⟩
   · refine {
       wf := out.2.wellFormed
       rooted := rooted_more S.wf out.2.wellFormed out.1.kept known S.rooted (fun r mem => ?_) (fun r mem => ?_)
