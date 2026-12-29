@@ -202,6 +202,43 @@ def selects (i k : Nat) :=
 
 end Opened
 
+/-! ## Same field tag, different target
+
+On entry the second alternative is unselected, so changing just its
+field in the ownership description first matters on the back edge.
+The fields even hold equal values. -/
+
+namespace Fields
+
+def seed : Cx := ({} : Cx).applyAll
+  [.lit "pair" (pairV 3 3 0) T.pair, .declare "x" "x" "pair" "x0", .declare "y" "y" "pair" "y0",
+   .form "first" "x" [.field "lo"] (T.ref u64) none, .declare "r" "r" "first" "r0"]
+def info : HeaderInfo :=
+  { Element.loop with summaries := [("r", [{ root := "x", steps := [.place (.field "lo")] },
+    { root := "y", steps := [.place (.field "hi")] }])] }
+def back := (header cx ObligationProblem.derives seed info).applyAll
+  [.form "next" "y" [.field "hi"] (T.ref u64) none, .write "r" [] (.value "next") "r1"]
+
+def visit (r : String) (i : Nat) : ArrivalAt cx :=
+  { arriveCx [("x", .owned (pairV 3 3 0)), ("y", .owned (pairV 3 3 0)),
+      ("r", .ref ((pl r).below [i]))] with history := [rootOf "r"] }
+
+def selects (a : ArrivalAt cx) (i : Nat) :=
+  holderSelected OwnFixture.cells (fun _ => 0) a.store act0
+    { name := "r", targets := [.path ⟨.binding "x", [.field 0]⟩, .path ⟨.binding "y", [.field i]⟩] }
+
+#guard seed.WellFormed && info.formedIn seed [back] && back.WellFormed
+#guard
+  let a := visit "x" 0
+  let b := visit "y" 1
+  let first := info.withSummaries seed a (val a [])
+  let second := info.withSummaries back b first
+  summaryAgreement cx seed info first a && summaryAgreement cx seed info second b &&
+    selects a 0 && selects a 1 && selects b 1 && !selects b 0
+#guard (SStep.field "hi").hasTag (.field 0) && (SStep.field "hi").hasTag (.field 1)
+
+end Fields
+
 /-! ## Two reads of one length -/
 
 /-- A second test of `r^.len` in the body. The head's bound and this one read
