@@ -141,7 +141,7 @@ end ClauseReads
 two histories used for the definition's own references. -/
 theorem suppliedReturnsReadThere : SuppliedReturnsReadThere := by
   intro passes apart _ covered formed typed others rows ways references R w permits src env start received h free m prior so
-  exact ⟨ClauseReads.returnReads_of_passed h.reads h.laws (formed R src h.accepts h.reads) so.execution
+  exact ⟨ClauseReads.returnReads_of_passed h.reads h.laws (formed R src h.accepts h.reads) so.execution so.calls
     (ClauseReads.hostReadsValues h free so.execution _)
     (ClauseReads.passed_at_body passes apart covered formed typed others rows ways references R w permits src env start
       received h free m prior so) (fun _ _ _ => trivial),

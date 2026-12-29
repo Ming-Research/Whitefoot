@@ -42,12 +42,12 @@ structure DescribedInOrder : Prop where
     Execution (R.started src start received) env (m :: prior) → NoneTaken m →
     ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
       (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
-      (m :: prior)
+      ((m :: prior).map (Machine.asStatements (R.code src)))
   stops : RaceFreeRuns (R.started src start received) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
     Execution (R.started src start received) env (m :: prior) → NoneTaken m →
     ArrivalsCoveredIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
       (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
-      (m :: prior) →
+      ((m :: prior).map (Machine.asStatements (R.code src))) →
     ∀ (s : StrandId) (why : String), RunsSource (R := R) src m s →
       stepStrand (R.started src start received) env m s = .stop (.stuck why) → stuckOwner why ≠ some .operations
 
