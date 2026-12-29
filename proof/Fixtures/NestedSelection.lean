@@ -1,6 +1,6 @@
 import Fixtures.MemberProbe
 import Whitefoot.SyntaxProof.LiteralRecord
-import Whitefoot.ReferencePrefixes
+import Whitefoot.ReferenceInputs
 
 /-! # A taken member launches a run through an outer array reference -/
 
@@ -153,7 +153,7 @@ theorem nested :
       refValid (machine 6).trace (.binding child r) = true ∧
       (r, qs) ∈ code.outerReferences inner ∧ some q ∈ qs ∧ actual f = some q.toTargetPlace ∧
       Selected (here f) (launchStore (machine 6) f) f.act r q h
-        [(Place.binding child a).below (Layout.slotPath 1)] := by
+        [(Place.binding child a).below (Layout.slotPath 0)] := by
   have checked : (nestedFrame (machine 6)).any observed = true := by decide +kernel
   obtain ⟨f, found, data⟩ := some_of_any checked
   simp only [observed, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at data
@@ -168,12 +168,34 @@ theorem nested :
     carry inMember (by decide +kernel) (by decide +kernel) (by decide +kernel) array.symm
   have launch : LaunchingAt subject env (machine 6) f :=
     ⟨there.reach, by unfold Race; decide +kernel, siteOf found⟩
-  have use : Required (here f) f r q.toTargetPlace (need child (owner f)) := by
-    refine ⟨path, [base], both.2, ?_, ?_⟩
-    · rw [holder]; rfl
-    · intro p hp
-      exact List.mem_singleton.mp hp
-  obtain ⟨h, ps, selected⟩ := there.storage.select (q := q) use
+  have record := both.1
+  unfold actual at record
+  obtain ⟨w, flow, target⟩ := Option.bind_eq_some_iff.mp record
+  let watch : Watch := fun _ _ name => name = ⟨f, r, true, [base]⟩
+  have seen : watch (machine 6) (ledger 6) ⟨f, r, true, [base]⟩ := rfl
+  have decoded : Name.request ⟨f, r, true, [base]⟩ code (ledger 6) =
+      some ⟨.binding child r, owner f, path, [base]⟩ := by
+    change flowOf code.base.params code.base.source f.point = some w at flow
+    unfold here at target
+    have got := both.2
+    unfold here at got
+    simp only [Name.request, Name.view, flow, Option.bind_eq_bind, Option.bind_some,
+      ↓reduceIte, target, got, holder]
+    all_goals rfl
+  have available : Available (machine 6).store (needsOf code watch (machine 6) (ledger 6)) := by
+    constructor
+    · rintro d ⟨name, eq, req⟩
+      change name = (⟨f, r, true, [base]⟩ : Kernel.ReferenceSelection.Name) at eq
+      subst name
+      rw [decoded] at req
+      cases req
+      exact there.storage.binding _ rfl
+    · rintro p ⟨name, eq, memBase⟩
+      change name = (⟨f, r, true, [base]⟩ : Kernel.ReferenceSelection.Name) at eq
+      subst name
+      exact there.storage.words p (List.mem_singleton.mp memBase)
+  have use := required_of_request seen decoded flow target
+  obtain ⟨h, ps, selected⟩ := available.select (q := q) use
   have stored : (machine 6).store.root? (.binding child r) = some (.ref slot) := by decide +kernel
   rw [← holder] at stored
   have hEq := Option.some.inj (selected.binding.symm.trans (launchLookup (f := f) stored))
