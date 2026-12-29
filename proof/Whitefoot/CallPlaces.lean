@@ -175,15 +175,19 @@ theorem actual {x ref : String} {r : RowRegion} {f : String → String}
   have right := path_subst (info := info) (canon := canon) (f := f) b
     fun n hn => ok n (List.mem_append_right _ hn)
   unfold CallInfo.actualWrite
-  simp only [root, Option.bind_some, left, right]
+  refine Option.bind_eq_some_iff.mpr ⟨ref, root, ?_⟩
+  refine Option.bind_eq_some_iff.mpr ⟨_, left, ?_⟩
+  refine Option.bind_eq_some_iff.mpr ⟨_, right, ?_⟩
   cases sel with
   | interval l u =>
     have lo := ok l (by simp [RowRegion.positions])
     have hi := ok u (by simp [RowRegion.positions])
-    cases (σ.rowOp info.callee).isSome <;> simp [lo, hi, substitute, selection, RowRegion.reached]
+    simp only [lo, hi]
+    cases (σ.rowOp info.callee).isSome <;> rfl
   | segment i | page i =>
     have pos := ok i (by simp [RowRegion.positions])
-    cases (σ.rowOp info.callee).isSome <;> simp [pos, substitute, selection, RowRegion.reached]
+    simp only [pos]
+    cases (σ.rowOp info.callee).isSome <;> rfl
   | _ => cases (σ.rowOp info.callee).isSome <;> rfl
 
 theorem actual_code {x ref : String} {r : RowRegion} {p : List RStep} {f : String → String}
@@ -192,5 +196,83 @@ theorem actual_code {x ref : String} {r : RowRegion} {p : List RStep} {f : Strin
     ∃ q, info.actualWrite canon (x, r) = some (canon ref, q) ∧
       q.code = some (p.map (atCall (!(σ.rowOp info.callee).isSome) f)) :=
   ⟨_, actual root ok, substitute_code _ _ _ (code_of_written written)⟩
+
+variable {T K : Type} {b : Boundary T K} {args : List CallArg}
+
+/-- Resolve reference values in the caller at the argument that supplied them.
+The argument number distinguishes two uses of one reference. -/
+structure ArgumentsRead (info : CallInfo σ) (canon : String → String) (b : Boundary T K)
+    (args : List CallArg) (name : String → String) (paths : Nat → String → List CodePath) : Prop where
+  distinct : (b.params.map (·.name)).Nodup
+  arity : args.length = b.params.length
+  refs : ∀ x ∈ b.refParams, ∃ i ref, b.params.findIdx? (·.name == x) = some i ∧
+    info.refs.lookup x = some ref ∧ args[i]? = some (.ref (paths i (canon ref)))
+  values : ∀ x ∈ b.valueParams, ∃ i move src offsets v w,
+    b.params.findIdx? (·.name == x) = some i ∧ args[i]? = some (.byValue move src offsets v) ∧
+    info.values.lookup x = some w ∧ canon w = name v
+
+variable {name : String → String} {paths : Nat → String → List CodePath}
+
+/-- Formation conditions on the declaration, before substituting anything. -/
+def Formed (b : Boundary T K) (ds : List (String × RowRegion)) : Prop :=
+  ∀ d ∈ ds, d.1 ∈ b.refParams ∧ ∀ x ∈ d.2.positions, x ∈ b.valueParams
+
+theorem supplied (a : ArgumentsRead info canon b args name paths) {r : RowRegion}
+    (h : ∀ x ∈ r.positions, x ∈ b.valueParams) :
+    Supplies info canon (name ∘ substName b args) r.positions := by
+  intro x hx
+  obtain ⟨i, m, src, os, v, w, hi, hv, hw, eq⟩ := a.values x (h x hx)
+  simp [hw, eq, substName, hi, hv]
+
+/-- Read one substituted effect in state value names. Only the suffix from
+the declaration can be widened. The actual path belongs to the caller. -/
+def observed (body : Bool) (name : String → String) (e : CallEffect) : Nat × CodePath :=
+  let p := e.access.path
+  let n := p.steps.length - (e.declared.getD []).length
+  (e.arg, { p with steps := p.steps.take n ++ (p.steps.drop n).map (atCall body name) })
+
+def expand (i : Nat) (ps : List CodePath) (steps : List RStep) : List (Nat × CodePath) :=
+  ps.map fun p => (i, { p with steps := p.steps ++ steps })
+
+/-- Expand the state's actuals in declaration order. The zip is total by
+the length equality in actuals_eq. -/
+def expanded (b : Boundary T K) (paths : Nat → String → List CodePath)
+    (ds actuals : List (String × RowRegion)) : List (Nat × CodePath) :=
+  (ds.zip actuals).flatMap fun ((x, _), (ref, r)) =>
+    let i := (b.params.findIdx? (·.name == x)).getD b.params.length
+    expand i (paths i ref) (r.code.getD [])
+
+def fromEntry (b : Boundary T K) (args : List CallArg) (body : Bool) (name : String → String)
+    (d : String × List RStep) : List (Nat × CodePath) :=
+  match b.params.findIdx? (·.name == d.1) with
+  | none => []
+  | some i =>
+    match args[i]? with
+    | some (.ref ps) => expand i ps (d.2.map (atCall body (name ∘ substName b args)))
+    | _ => []
+
+theorem actuals_eq (a : ArgumentsRead info canon b args name paths)
+    {ds : List (String × RowRegion)} {ps : List (String × List RStep)}
+    (formed : Formed b ds) (written : regionsWritten ds ps = true) :
+    let actuals := ds.filterMap (info.actualWrite canon)
+    actuals.length = ds.length ∧ expanded b paths ds actuals =
+      ps.flatMap (fromEntry b args (!(σ.rowOp info.callee).isSome) name) := by
+  induction ds generalizing ps with
+  | nil => cases ps <;> simp_all [regionsWritten, expanded]
+  | cons d ds ih =>
+    obtain ⟨x, r⟩ := d
+    cases ps with
+    | nil => simp [regionsWritten] at written
+    | cons h ps =>
+      obtain ⟨y, p⟩ := h
+      simp only [regionsWritten, Bool.and_eq_true, beq_iff_eq] at written
+      obtain ⟨⟨rfl, hw⟩, rest⟩ := written
+      obtain ⟨hx, hr⟩ := formed (x, r) List.mem_cons_self
+      obtain ⟨i, ref, hi, root, arg⟩ := a.refs x hx
+      obtain ⟨q, actual, code⟩ := actual_code root (supplied a hr) hw
+      obtain ⟨len, eq⟩ := ih (fun d hd => formed d (List.mem_cons_of_mem _ hd)) rest
+      simp only [List.filterMap_cons, actual, List.length_cons, len, expanded, List.zip_cons_cons,
+        List.flatMap_cons, hi, Option.getD_some, code, fromEntry, arg] at *
+      exact ⟨rfl, congrArg (_ ++ ·) eq⟩
 
 end Kernel.CallPlaces
