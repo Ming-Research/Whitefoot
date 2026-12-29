@@ -391,6 +391,40 @@ def arrayRuns : List Program := [
   { name := "a read in a later iteration than the write", source := laterRead,
     watch := [("a", [0], cells [1, 1, 1])], among := [([1, 0, 0], 2, .run)] }]
 
+/-! Sources shared with the in-order state checks. -/
+
+def limitRows : Source :=
+  SiteCertificates.limit ["use small(q);"] ["alias exit_status = std::process::exit_status;"] fillMain
+
+def replaceArray : Source :=
+  given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
+    (times 3 ["    if i == 1_u64 {", "      let x = r^[0_u64];", "      let y = x +wrap 4_u64;",
+      "      replace(dst: r, v: y);", "    }"])
+    ["fn replace(dst: &Array<u64, 3>, v: u64) -> result: unit writes(dst) {",
+      "  set dst^ = array_filled::<u64, 3>(value: v);", "  return unit;", "}"]
+
+def guardedWrites : Source :=
+  mainOf ([array "a" 2, "  let s = 7_u64;"] ++ times 3 ["    if i == 1_u64 {", "      set a[0_u64] = 5_u64;",
+    "    }", "    if i == 2_u64 {", "      set s = i;", "    }"])
+
+def guardedFill : Source :=
+  mainOf (array "a" 2 :: times 3 ["    if i == 1_u64 {", "      let x = a[0_u64];", "      let y = x +wrap 4_u64;",
+    "      set a = array_filled::<u64, 2>(value: y);", "    }"])
+
+def branchIndex : Source :=
+  mainOf (array "a" 3 :: times 3 ["    let k = 0_u64;", "    if i < 1_u64 {", "      set k = i;",
+    "    } else {", "      let m = i + 0_u64;", "      set k = m;", "    }", "    if k < 3_u64 {",
+    "      set a[k] = 7_u64;", "    }"])
+
+def innerBound : Source :=
+  mainOf (array "a" 8 :: times 2 ["    let base = i * 4_u64;", "    let m = 0_u64;", "    for (",
+    "      j in 0_u64..3_u64,", "      invariant low: m <= j", "    ) {", "      set m = j;", "    }",
+    "    let k = base + m;", "    set a[k] = 9_u64;"])
+
+def guardedPair : Source :=
+  mainOf ([array "a" 2, "  let x = 5_u64;", "  if x < 4_u64 {", "    set a[0_u64] = 1_u64;", "  }",
+    "  if 4_u64 <= x {", "    set a[0_u64] = 2_u64;", "  }"])
+
 def programs : List Program := arrayRuns ++ [
   -- The final target is unchanged. Only the write between the inner join
   -- and the outer return shows which copy received the inner binding [REF-1].
@@ -478,15 +512,11 @@ def programs : List Program := arrayRuns ++ [
   { name := "rows of a width the caller gives", source := rows,
     watch := [("a", [0], cells ((List.range 64).map fun k => if k == 4 then 1 else if k == 8 then 2 else 0))] },
   { name := "a named range fact puts the read past all three writes",
-    source := SiteCertificates.limit ["use small(q);"] ["alias exit_status = std::process::exit_status;"] fillMain,
+    source := limitRows,
     watch := [("a", [0], cells ((List.range 64).map fun k => if k == 1 then 1 else if k == 2 then 2 else 0))],
     among := [([0], 1, .certified)] },
   { name := "only one iteration calls the function that replaces the whole array",
-    source := given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
-      (times 3 ["    if i == 1_u64 {", "      let x = r^[0_u64];", "      let y = x +wrap 4_u64;",
-        "      replace(dst: r, v: y);", "    }"])
-      ["fn replace(dst: &Array<u64, 3>, v: u64) -> result: unit writes(dst) {",
-        "  set dst^ = array_filled::<u64, 3>(value: v);", "  return unit;", "}"],
+    source := replaceArray,
     watch := [("a", [0], cells [4, 4, 4])], among := [([0], 1, .loop)] },
   { name := "two elements through a reference",
     source := given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
@@ -603,26 +633,19 @@ def programs : List Program := arrayRuns ++ [
         "  set a[6_u64] = 4_u64;"]),
     watch := [("a", [0], cells [2, 1, 0, 3, 0, 6, 4])], among := [([2], 1, .loop), ([6], 5, .run)] },
   { name := "one element and a whole binding, each written where one iteration goes",
-    source := mainOf ([array "a" 2, "  let s = 7_u64;"] ++ times 3 ["    if i == 1_u64 {", "      set a[0_u64] = 5_u64;",
-      "    }", "    if i == 2_u64 {", "      set s = i;", "    }"]),
+    source := guardedWrites,
     watch := [("a", [0], cells [5, 0]), ("s", [1], u64V 2)], among := [([2], 1, .loop)] },
   { name := "a whole array written where one iteration goes, beside a read of one element there",
-    source := mainOf (array "a" 2 :: times 3 ["    if i == 1_u64 {", "      let x = a[0_u64];", "      let y = x +wrap 4_u64;",
-      "      set a = array_filled::<u64, 2>(value: y);", "    }"]),
+    source := guardedFill,
     watch := [("a", [0], cells [4, 4])], among := [([1], 1, .loop)] },
   { name := "both branches give each iteration its own offset",
-    source := mainOf (array "a" 3 :: times 3 ["    let k = 0_u64;", "    if i < 1_u64 {", "      set k = i;",
-      "    } else {", "      let m = i + 0_u64;", "      set k = m;", "    }", "    if k < 3_u64 {",
-      "      set a[k] = 7_u64;", "    }"]),
+    source := branchIndex,
     watch := [("a", [0], cells [7, 7, 7])], among := [([1], 1, .loop)] },
   { name := "iterations that each prove the invariant of a loop inside them",
-    source := mainOf (array "a" 8 :: times 2 ["    let base = i * 4_u64;", "    let m = 0_u64;", "    for (",
-      "      j in 0_u64..3_u64,", "      invariant low: m <= j", "    ) {", "      set m = j;", "    }",
-      "    let k = base + m;", "    set a[k] = 9_u64;"]),
+    source := innerBound,
     watch := [("a", [0], cells [0, 0, 9, 0, 0, 0, 9, 0])], among := [([1], 1, .loop)] },
   { name := "two statements that write one element, apart by the conditions of their branches",
-    source := mainOf ([array "a" 2, "  let x = 5_u64;", "  if x < 4_u64 {", "    set a[0_u64] = 1_u64;", "  }",
-      "  if 4_u64 <= x {", "    set a[0_u64] = 2_u64;", "  }"]),
+    source := guardedPair,
     watch := [("a", [0], cells [2, 0])], among := [([2], 2, .run)] },
   moved 1]
 
@@ -703,19 +726,19 @@ def localStaysInside : Bool :=
 
 #guard localStaysInside
 
-def replaceArray : String := "  set a = array_filled::<u64, 3>(value: 1_u64);"
+def replaceArrayStmt : String := "  set a = array_filled::<u64, 3>(value: 1_u64);"
 
 /-- The hand-backs that lose whether a reference is valid, each with whether
 only the overlap does. -/
 def invalid : List ((Program × SourceSite) × Bool) := [
   (branchBeside "a branch that rebinds a reference and then ends it" ["  let r = &x;"] 0
-    ["    set r = &a[0_u64];", "  " ++ replaceArray]
+    ["    set r = &a[0_u64];", "  " ++ replaceArrayStmt]
     [("r", [2], refToElement [1] 0)], false),
   (localTarget, false),
-  (branchBeside "a branch not taken, over a reference that ended" ["  let r = &a[0_u64];", replaceArray] 1
+  (branchBeside "a branch not taken, over a reference that ended" ["  let r = &a[0_u64];", replaceArrayStmt] 1
     ["    set r = &x;"] [("r", [2], refToElement [1] 0)], false),
   (({ name := "a reference to an element beside a write of the whole array",
-      source := mainOf [array "a" 3, replaceArray, "  let r = &a[0_u64];"],
+      source := mainOf [array "a" 3, replaceArrayStmt, "  let r = &a[0_u64];"],
       watch := [("a", [0], cells [1, 1, 1]),
         ("r", [2], refToElement [0] 0)] },
     { fn := "main", first := [1], count := 2 }), true)]
