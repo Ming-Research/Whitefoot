@@ -203,7 +203,7 @@ theorem further_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (wi : I.
       subst other
       have parts := headerParts_of laws formed
       have A : Arrived E I h nexts a0 a v0 v w :=
-        ⟨laws, wf, formed, ⟨wi, parts.known _ next, parts.roots _ next,
+        ⟨laws, wf, formed, kept, .inr next, ⟨wi, parts.known _ next, parts.roots _ next,
           fun k hk y hy => (parts.params k hk y hy).2.2 _ next⟩,
           next_types laws formed next, cover, from_, describes, rfl⟩
       obtain ⟨b, hb, same⟩ := A.follows summed formal unsummed

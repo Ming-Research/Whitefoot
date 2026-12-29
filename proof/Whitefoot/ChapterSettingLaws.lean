@@ -127,6 +127,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   measure_inside := measureInside I L
   lookup_reads := ChapterInput.lookup_reads
   slots_beside := ChapterInput.slots_beside
+  layout_flat := ChapterInput.layout_flat
   part_slots := ChapterInput.part_slots
   parts_unmapped := ChapterInput.parts_unmapped
   entries_no_field := ChapterInput.entries_no_field

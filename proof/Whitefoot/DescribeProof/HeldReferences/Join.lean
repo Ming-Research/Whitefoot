@@ -296,7 +296,8 @@ theorem typed_join (laws : StateLaws σ) {j : String} {fork : State σ} {inputs 
       { a with took := fun z => if z == j then some i else a.took z } (v.atJoin S a j i)) :
     TypedAt (join σ j fork inputs).readMeasures (v.atJoin S a j i)
       { a with took := fun z => if z == j then some i else a.took z } := by
-  obtain ⟨_, _, take⟩ := FormsProof.join_taken laws formed wfs input (by simp) after
+  obtain ⟨_, _, take, _⟩ :=
+    FormsProof.join_taken laws formed wfs input (by rw [after.1]; simp) after.2.2.1
   have quiet := join_parts_wf laws (j := j) (fork := fork) (inputs := inputs) (wellFormed_iff.1 take.jwf)
   have more := readMeasures_more laws quiet.2
   exact typed_quiet_state take.jwf more.wf.wellFormed (quiet.1.trans more.quiet) (fun _ _ => rfl)
@@ -316,7 +317,8 @@ theorem lasts_join (laws : StateLaws σ) {j : String} {fork : State σ} {inputs 
     Lasts σ (join σ j fork inputs).readMeasures (v.atJoin S a j i)
       { a with took := fun z => if z == j then some i else a.took z } [] := by
   have fresh := join_fresh_input formed input
-  obtain ⟨_, _, take⟩ := FormsProof.join_taken laws formed wfs input (by simp) after
+  obtain ⟨_, _, take, _⟩ :=
+    FormsProof.join_taken laws formed wfs input (by rw [after.1]; simp) after.2.2.1
   have quiet := join_parts_wf laws (j := j) (fork := fork) (inputs := inputs) (wellFormed_iff.1 take.jwf)
   have kept : Kept (joinWhole σ j fork inputs) (join σ j fork inputs) :=
     foldl_kept (Parts.verParts_kept fork (joinRemaining σ inputs)) _ _

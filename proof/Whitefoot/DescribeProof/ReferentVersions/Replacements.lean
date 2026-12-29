@@ -1,6 +1,5 @@
 import Whitefoot.DescribeProof.ReferencesSelect.Leads
 import Whitefoot.DescribeProof.ReferentVersions.Writes
-import Whitefoot.StateProof.Header.Overlaid
 
 /-!
 # Complete values at call and loop cuts (#2199, #2240)
@@ -40,61 +39,6 @@ theorem mixed_at_cut {Q : Path → Prop} (mix : Mixed Q old input final)
   have off : ∀ q, Q q → ¬ q <+: p ∧ ¬ p <+: q :=
     fun q h => ⟨clear q h, fun le => over ⟨q, h, le⟩⟩
   exact .inl ((mix.beside p off).trans (spared p (List.prefix_append _ _) off))
-
-/-- At the cut itself, the actual change and the overlay both respect
-the header's list. A named child can be newly occupied. Compare the
-lengths before invoking the selection test on such a child. -/
-theorem overlay_at_cut {N R : PlaceSet} (change : DiffersAt N R old input)
-    (laid : DiffersAt N R old final) (takes : TakesAt N final input)
-    (room : Roomy R final input) (mix : Mix old input final) : final = input := by
-  induction change generalizing final with
-  | named here => simpa [Owned.at?] using takes [] here (.nil _) (.nil _)
-  | same => exact mix.self rfl
-  | @parts N R hp t os xs growth one kids ih =>
-    rcases laid.from_agg with here | ⟨rs, rfl, _, other, sub⟩
-    · simpa [Owned.at?] using takes [] here (.nil _) (.nil _)
-    have even : rs.length = xs.length := by
-      rcases mix.header with ⟨_, eq⟩ | ⟨_, eq⟩
-      · simp only [Owned.partCount] at eq
-        rcases growth with same | ⟨grows, le⟩
-        · omega
-        · have := room [] hp hp t rs xs grows (.nil _) (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?])
-          omega
-      · exact eq.symm
-    congr 1
-    refine parts_ext rs xs even fun i => ?_
-    by_cases named : N [(some t, i)]
-    · by_cases lt : i < rs.length
-      · have eq := takes [i] (by rw [tagsTo_agg]; exact named) (.one lt) (.one (even ▸ lt))
-        rw [at_part, at_part] at eq
-        exact eq
-      · have absent : ∀ ps : Parts, ps.length ≤ i → ps.get? i = none := by
-          intro ps le
-          cases h : ps.get? i with
-          | none => rfl
-          | some v => exact absurd (get?_lt ps i v h) (Nat.not_lt_of_ge le)
-        rw [absent rs (by omega), absent xs (by omega)]
-    cases ho : (os.get? i).join with
-    | none => exact ((other i named).1 ho).trans ((one i named).1 ho).symm
-    | some o =>
-      obtain ⟨x, hx⟩ := Option.ne_none_iff_exists'.1
-        (show (xs.get? i).join ≠ none from fun h => by rw [(one i named).2 h] at ho; cases ho)
-      obtain ⟨z, hz⟩ := Option.ne_none_iff_exists'.1
-        (show (rs.get? i).join ≠ none from fun h => by rw [(other i named).2 h] at ho; cases ho)
-      rw [hz, hx]
-      apply congrArg some
-      refine ih i o x ho hx (sub i o z ho hz) (takes.child hz hx) (room.child hz hx) ?_
-      have step := mix.step i
-      rw [at_part, at_part, at_part, ho, hx, hz] at step
-      rcases step with eq | eq | ⟨_, _, _, a, b, c, m⟩
-      · cases eq
-        exact .left _ _
-      · cases eq
-        exact .right _ _
-      · cases a
-        cases b
-        cases c
-        exact m
 
 private theorem fits_beside {Q : Path → Prop} {w y : Owned} {q : Path}
     (mix : Mixed Q old input w) (off : ∀ p, Q p → ¬ p <+: q ∧ ¬ q <+: p)

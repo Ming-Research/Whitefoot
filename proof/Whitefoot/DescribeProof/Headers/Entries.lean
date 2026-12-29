@@ -68,11 +68,11 @@ theorem joinsAndEntries : JoinsAndEntries := by
     exact took_recorded runs.toLandsAt covered so.execution (Others.ready_plain runs ready) arrives from_ before way run
   · intro s f ready arrives q p acts i st a a' inputs out into state taken way
     obtain ⟨apart, describes, _⟩ := header_judged h.static into state
-    obtain ⟨nexts, _, wf, formedIn, _⟩ := RootsLive.header_formed h.static into state
+    obtain ⟨nexts, _, wf, formedIn, _, _, listing⟩ := RootsLive.header_formed h.static into state
     refine ⟨binder_enters covered h.static into state (traced_run way.1) taken, fun v hv covers => ?_, apart⟩
     have transfer := transfer_into (derives := R.derives src) (into_mem into fun p acts e => by cases e) (Or.inl ⟨i, rfl⟩)
     exact summaryInputs_of
-      { laws := h.laws, wf := wf, formed := formedIn
+      { laws := h.laws, wf := wf, formed := formedIn, listed := listing, source := .inl rfl
         shares := ⟨wf, rfl, fun rv mem => ⟨rv.2, mem, rfl⟩, fun _ _ _ _ => rfl⟩
         roots := fun _ ev _ root type => ⟨ev, root, type⟩
         covers := covers, first := FromFirst.first i covers, describes := describes, values := rfl }
@@ -81,7 +81,7 @@ theorem joinsAndEntries : JoinsAndEntries := by
       (named.enters s f ready arrives q p acts i st a a' inputs out into state taken way v hv covers)
   · intro s f ready arrives q p e acts eacts i st est a a' inputs out into next stateE state taken way previous earlier
       run unwritten v hv covers ⟨u, admits, coversU, keeps⟩
-    obtain ⟨nexts, listed, wf, formedIn, _⟩ := RootsLive.header_formed h.static into stateE
+    obtain ⟨nexts, listed, wf, formedIn, _, _, listing⟩ := RootsLive.header_formed h.static into stateE
     have mem := listed p acts st next state
     have parts := headerParts_of h.laws formedIn
     have ok := headerFormed_of formedIn
@@ -92,11 +92,11 @@ theorem joinsAndEntries : JoinsAndEntries := by
       rw [state'] at transfer'
       exact (transfer_covers (post := []) covered R src h.accepts h.reads h.laws h.sound
         (by rw [List.append_nil]; exact transfer') state (traced_run way.1) taken).1
-    obtain ⟨a0, v0, F⟩ := run_from_first covered h.static into stateE wf formedIn run admits
+    obtain ⟨a0, v0, F, _⟩ := run_from_first covered h.static into stateE wf formedIn run admits
     have rooted : ∀ x ∈ (est.applyAll eacts).known, ∀ y ∈ x.2.parameter :: x.2.params,
         ∃ ver, (y, ver) ∈ (est.applyAll eacts).roots := fun x hx y hy => (parts.params x hx y hy).1
     exact summaryInputs_of
-      { laws := h.laws, wf := wf, formed := formedIn
+      { laws := h.laws, wf := wf, formed := formedIn, listed := listing, source := .inr mem
         shares := ⟨wfI, parts.known _ mem, parts.roots _ mem, fun e he x hx => (parts.params e he x hx).2.2 _ mem⟩
         roots := by
           intro r ev ty root type

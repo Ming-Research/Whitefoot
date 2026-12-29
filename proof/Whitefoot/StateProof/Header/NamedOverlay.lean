@@ -62,7 +62,7 @@ theorem path_overlay (q : Path) {N R : PlaceSet} {o y z x : Owned}
       rcases len with eq | ⟨room, _⟩
       · omega
       obtain rfl : u = t := Option.some.inj (show some u = some t from same [] i q rfl)
-      have le := roomy [] _ _ _ zs xs room (.nil _) (.nil _) rfl rfl
+      have le := roomy [] _ _ _ zs xs room (.nil _) rfl rfl
       omega
     have rest : Stands (xs.get? i).join q := by
       have h := Stands.below (p := [i]) (q := q) sx
@@ -73,7 +73,7 @@ theorem path_overlay (q : Path) {N R : PlaceSet} {o y z x : Owned}
     have below : Stands (zs.get? i).join q ∧
         TagsFrom (ys.get? i).join (xs.get? i).join (zs.get? i).join q := by
       by_cases listed : N [(some t, i)]
-      · have e := takes [i] (by rw [tagsTo_agg]; exact listed) (.one lz) (.one lx)
+      · have e := takes [i] (by rw [tagsTo_agg]; exact listed) (.one lz) (.one _ _)
         rw [at_part, at_part] at e
         rw [e]
         exact ⟨rest, fun _ _ _ _ => .inr rfl⟩

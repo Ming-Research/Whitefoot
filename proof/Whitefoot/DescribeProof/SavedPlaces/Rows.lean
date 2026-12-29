@@ -30,8 +30,7 @@ theorem reached_row (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : i
   have memo := FollowsProof.evalAll_kept ok keeps
   have place := after.2.1.trans (back.1.2.1.trans cover.2.1.symm)
   have took := after.1.trans (back.1.2.2.1.trans cover.1.symm)
-  exact written_reached laws ok (callFormed_of formed) (FollowsProof.coversUnder_same memo took place cover)
-    (rooted_call formed) (returned_of memo place took back) inputs
+  exact (call_storing laws wf formed (FollowsProof.coversUnder_same memo took place cover) back memo place took inputs).1
 
 /-- What holds of one valid reference in the state the call's writes and its row's windows
 make. Each window is taken with the version before the call and the store after it, which
@@ -57,7 +56,7 @@ theorem valued_named (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : 
   have place := after.2.1.trans (back.1.2.1.trans cover.2.1.symm)
   have took := after.1.trans (back.1.2.2.1.trans cover.1.symm)
   have cw : CoversUnder σ S a w := FollowsProof.coversUnder_same memo took place cover
-  have rooted := rooted_call formed
+  have rooted := call_rooted formed
   obtain ⟨c, K, _⟩ := root_capture laws cw rooted back.1 (mem_of_lookup _ hroot)
   have reached := reached_row laws wf formed cover back after keeps inputs
   have hev : S.has ev = true := has_of_isVer (wf_rootVer wf (root, ev) (mem_of_lookup _ hroot))
@@ -111,7 +110,7 @@ theorem PlacesNamed.call {A : Place → σ.Ty → Prop} {P : Prop}
   let U := callContinuation σ S info
   have ok := wellFormed_iff.1 wf
   have cf := callFormed_of formed
-  have rooted := rooted_call formed
+  have rooted := call_rooted formed
   have quiet := callContinuation_quiet laws ok formed
   have q : Quiet V U := quiet.1
   have inv : ThroughInv S V := callValued_inv laws ok cf

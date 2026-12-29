@@ -117,7 +117,7 @@ theorem place_kept {h w : Owned} (projected : Bool) (ty : σ.Ty) (c : ChangedPla
 /-- A part a content has is the other's after a place that names it. -/
 theorem place_takes (laws : StateLaws σ) {c : ChangedPlace} (hc : c.everyValue = false) {projected : Bool} {ty : σ.Ty}
     {h w : Owned} {p : Path} (named : namedAt σ [c] projected ty (tagsTo (some w) p)) (r1 : Reaches w p)
-    (r2 : Reaches h p) : (overlayPlace σ projected w h ty c).at? p = h.at? p := by
+    (r2 : HasAbove h p) : (overlayPlace σ projected w h ty c).at? p = h.at? p := by
   obtain ⟨c', mem, s1, s2, e, n⟩ := named
   rw [List.mem_singleton.1 mem] at n
   obtain ⟨p1, p2, rfl, rfl, _⟩ := tags_split e
@@ -126,9 +126,7 @@ theorem place_takes (laws : StateLaws σ) {c : ChangedPlace} (hc : c.everyValue 
   refine at_below ((place_laid h w projected ty c).own p1 (named_partsIn laws hc n r1) ?_) (List.prefix_append p1 p2)
   rcases r1.part (h.at? p1) with h0 | ⟨h1, _, h3⟩
   · exact .inl h0
-  · rcases r2.part none with h0 | ⟨_, h2, _⟩
-    · exact .inl h0
-    · exact .inr ⟨h1, h2, h3⟩
+  · exact .inr ⟨h1, r2, h3⟩
 
 /-- A slot behind a sequence's own holds nothing after a place is taken, or
 what the other holds there. -/
@@ -218,13 +216,13 @@ theorem reaches_or {w : Owned} : ∀ p : Path, Reaches w p ∨ ∃ q i, q ++ [i]
       · exact .inr ⟨q', j, pre.trans (List.prefix_append _ _), h⟩
   exact fun p => ind _ p rfl
 
-/-- After one more place of a list is taken, a part both contents reach is
-the other's where the place or one before it names the part; and where the
+/-- After one more place of a list is taken, a part the content reaches and the
+other has a value directly above is the other's where the place or one before it names the part; and where the
 first content did not reach it, the path left it at a sequence the place made
 longer. -/
 theorem place_reaches (laws : StateLaws σ) {cs : List ChangedPlace} {c : ChangedPlace} (hc : c.everyValue = false)
     {projected : Bool} {ty : σ.Ty} {h w : Owned} (before : TakesAt (namedAt σ cs projected ty) w h) {p : Path}
-    (r1 : Reaches (overlayPlace σ projected w h ty c) p) (r2 : Reaches h p) :
+    (r1 : Reaches (overlayPlace σ projected w h ty c) p) (r2 : HasAbove h p) :
     (overlayPlace σ projected w h ty c).at? p = h.at? p ∨ Reaches w p ∨
       ∃ q i, p = q ++ [i] ∧ roomsAt σ [c] projected ty (tagsTo (some w) q) ∧
         ¬ namedAt σ [c] projected ty (tagsTo (some w) q) ∧ ¬ namedAt σ cs projected ty (tagsTo (some w) q) ∧
@@ -444,26 +442,16 @@ theorem place_long {h w : Owned} (projected : Bool) (ty : σ.Ty) (c : ChangedPla
 /-- A window whose measure is a word has its slots beside it. -/
 theorem rooms_ne_nil (laws : StateLaws σ) {c : ChangedPlace} {projected : Bool} {ty : σ.Ty} {s : Tagged}
     (h : FromEach σ (TagRooms σ c) c projected ty s) : s ≠ [] := by
-  obtain ⟨_, s1, t, r, _, own, rfl, _⟩ := fromEach_site h
-  cases own with
-  | @room s b t' m w q hw hr own he hm hb =>
-    intro h0
-    have h1 : b = [] := (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 h0).2).2
-    rw [h1] at hb
-    obtain ⟨el, he⟩ := Option.isSome_iff_exists.1 he
-    have apart := laws.slots_beside t' el w (some m) 0 he q (List.mem_append_left _ (by
-      show _ ∈ (σ.measurePath t' w m).toList
-      rw [hm]
-      exact List.mem_cons_self))
-    rw [← hb] at apart
-    simp [pathsApart] at apart
+  obtain ⟨_, w, _, b, _, _, _, _, ne, rfl⟩ := room_window laws h
+  exact fun h0 => ne (List.append_eq_nil_iff.1 h0).2
 
 theorem place_roomy (laws : StateLaws σ) {cs : List ChangedPlace} {c : ChangedPlace}
     (hc : (c :: cs).any ChangedPlace.everyValue = false) {projected : Bool} {ty : σ.Ty} {h w : Owned}
     (takes : TakesAt (namedAt σ cs projected ty) w h) (before : Roomy (roomsAt σ cs projected ty) w h) :
     Roomy (roomsAt σ (c :: cs) projected ty) (overlayPlace σ projected w h ty c) h := by
   have hc := Bool.eq_false_iff.2 (List.any_eq_false.1 hc c List.mem_cons_self)
-  intro p hp hp' t rs qs room r1 r2 hz hh
+  intro p hp hp' t rs qs room r1 hz hh
+  have r2 : HasAbove h p := .of_value hh
   have same : (overlayPlace σ projected w h ty c).at? p = h.at? p → qs.length ≤ rs.length := fun e => by
     rw [hz, hh] at e
     cases e
@@ -496,7 +484,7 @@ theorem place_roomy (laws : StateLaws σ) {cs : List ChangedPlace} {c : ChangedP
       refine .inr ⟨named_roomsIn laws atRoom r, fun h0 => rooms_ne_nil laws atRoom ?_⟩
       rw [h0]
       rfl
-    · exact .inl (before p hp hp' t ps qs ⟨d', hd, atRoom⟩ r r2 hw hh)
+    · exact .inl (before p hp hp' t ps qs ⟨d', hd, atRoom⟩ r hw hh)
   · rw [hz] at e
     cases e
 

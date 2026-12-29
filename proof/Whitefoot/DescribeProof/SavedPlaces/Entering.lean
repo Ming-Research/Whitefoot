@@ -242,12 +242,12 @@ theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed 
 
 /-- The first arrival needs the assertion on the input only. -/
 theorem entering_placed (laws : StateLaws σ) (wf : E.WellFormed = true) (formed : h.formedIn E nexts = true)
-    (empty : NoSuffix h) (describes : h.describesInput E = true) (cover : CoversUnder σ E a v)
+    (listed : h.keptByNexts E nexts = true) (empty : NoSuffix h) (describes : h.describesInput E = true) (cover : CoversUnder σ E a v)
     (alive : ∃ A, HeldReferences.Alive σ E v a A) (n : PlacesNamed E v a) :
     HeaderPlaced σ E E h v a := by
   let w := h.atArrival E E a v (h.indexValues E v)
   have A : Arrived E E h nexts a a v v w :=
-    ⟨laws, wf, formed, ⟨wf, rfl, fun rv hm => ⟨rv.2, hm, rfl⟩, fun _ _ _ _ => rfl⟩,
+    ⟨laws, wf, formed, listed, .inl rfl, ⟨wf, rfl, fun rv hm => ⟨rv.2, hm, rfl⟩, fun _ _ _ _ => rfl⟩,
       fun _ ev _ first typed => ⟨ev, first, typed⟩, cover, .first h cover, describes, rfl⟩
   exact placed_of_named laws wf wf formed empty describes A.roots rfl cover alive n
     fun _ _ _ _ => named_entering A

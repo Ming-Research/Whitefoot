@@ -37,26 +37,22 @@ theorem visits {w : Witness R} {permits : HostPermits} {env : Env} {start : Entr
   · intro s f _ _ q p acts i st a b inputs out into state taken way v hv cover
     have listed := RootsLive.into_listed h.reads into fun e => by cases e
     have empty := (RootsLive.header_shape h.reads listed).2
-    obtain ⟨_, _, wf, formed, _⟩ := RootsLive.header_formed h into state
+    obtain ⟨_, _, wf, formed, _, _, listing⟩ := RootsLive.header_formed h into state
     have transfer := transfer_into (derives := R.derives src) listed (Or.inl ⟨i, rfl⟩)
     have n := inputsNamed s f.readAct p st acts a b inputs out transfer state way.1 taken v hv cover
-    exact entering_placed h.laws wf formed empty (header_judged h into state).2.1 cover n.1 n.2
+    exact entering_placed h.laws wf formed listing empty (header_judged h into state).2.1 cover n.1 n.2
   · intro s f _ _ q p e acts eacts i st est a b inputs out into next stateE state taken way v hv cover
       previous earlier run unwritten ⟨u, admits, _, keeps⟩
     have listed := RootsLive.into_listed h.reads into fun e => by cases e
     have empty := (RootsLive.header_shape h.reads listed).2
-    have code := acceptedCodeFormed R src h.accepts h.reads
-    obtain ⟨nexts, member, actsE, formed, _, _, _, kept⟩ :=
-      header_formed (fun _ => RootsLive.listed_order h.accepts h.reads) code into stateE
-    have wf := applyAll_wellFormed (transfersExtend (R.setting src) (R.derives src) h.laws).2.1 eacts est
-      (accepted_wellFormed R src h.accepts h.reads h.laws e est stateE) actsE
+    obtain ⟨nexts, member, wf, formed, _, _, kept⟩ := RootsLive.header_formed h into stateE
     have transfer := transfer_next (derives := R.derives src) next
     have n := inputsNamed s f.readAct p st acts a b inputs out transfer state way.1 taken v hv cover
     have state' : stateAt (R.symbolic src) (R.derives src) p = some st := state
     rw [state'] at transfer
     have wi := (transfer_covers (post := []) covered R src h.accepts h.reads h.laws h.sound
       (by rw [List.append_nil]; exact transfer) state (traced_run way.1) taken).1
-    obtain ⟨a0, v0, F⟩ := run_from_first covered h into stateE wf formed run admits
+    obtain ⟨a0, v0, F, _⟩ := run_from_first covered h into stateE wf formed run admits
     have parts := headerParts_of h.laws formed
     have rooted : ∀ x ∈ (est.applyAll eacts).known, ∀ y ∈ x.2.parameter :: x.2.params,
         ∃ ver, (y, ver) ∈ (est.applyAll eacts).roots := fun x hx y hy => (parts.params x hx y hy).1
