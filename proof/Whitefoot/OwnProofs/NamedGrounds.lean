@@ -49,7 +49,9 @@ theorem clearNamed (inj : ∀ a b, g a = g b → a = b) (x : Sel) (r : Option Se
         have same (w z : Place) :
             machineRel.properPrefix (w.renamed g) (z.renamed g) = machineRel.properPrefix w z := by
           simp only [machineRel, Place.renamed, beq_names inj]
-        simp only [Option.map_some, renamed, clear, reach, List.all_map, Function.comp_def, same]
+        change ((renamed g x).reach.all fun w => (es.map (Place.renamed g)).all fun z =>
+          !machineRel.properPrefix w z) = (x.reach.all fun w => es.all fun z => !machineRel.properPrefix w z)
+        simp only [reach, List.all_map, Function.comp_def, same]
 
 def Compared (tc : TypeCells T) (v : Valuation) (t : Store) (base : ActId) (p q : RPlace T) : Prop :=
   ∃ x y, concretize tc v t base p = some x ∧ concretize tc v t base q = some y ∧
