@@ -635,8 +635,9 @@ theorem supplied_stores (reads : R.Reads src)
     cases found : params.find? (fun a => a.name == e.name) with
     | none => exact absurd (by simp : (e.name == e.name) = true) (List.find?_eq_none.mp found e he)
     | some other =>
+      have hit := List.find?_some found
       exact congrArg some (eq_of_name (·.name) (List.nodup_cons.mp ordered.2.1).2
-        (List.mem_of_find?_eq_some found) he (eq_of_beq (List.find?_some found)))
+        (List.mem_of_find?_eq_some found) he (eq_of_beq hit))
   refine ⟨Returns.comparison_same sig (fun e he => (kept e he).1) constants, ?_⟩
   apply Returns.comparison_installed same
   · rw [← order]
