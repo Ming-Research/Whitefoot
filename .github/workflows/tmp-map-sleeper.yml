@@ -40,7 +40,7 @@ jobs:
           static _Atomic unsigned long long probe_due;
           static _Atomic uintptr_t probe_ctx;
           static _Thread_local FILE *probe_stat;
-          static void probe(const char *event, uintptr_t arg) {
+          static void trace_map_event(const char *event, uintptr_t arg) {
               unsigned long long wall = wf_file_monotonic_ns();
               struct timespec ts;
               clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
@@ -58,26 +58,26 @@ jobs:
           def before(line, extra):
               change(line, extra + '\n' + line)
           before('    wf_timer_remove(driver, context); /* also unlinks its cancellation watch */',
-                 '    probe("expire", (uintptr_t)context);')
+                 '    trace_map_event("expire", (uintptr_t)context);')
           change('    wf__coro_resume(frame);\n    wf_context_current = NULL;',
-                 '''    probe("start", (uintptr_t)next);
+                 '''    trace_map_event("start", (uintptr_t)next);
               wf__coro_resume(frame);
-              probe("end", (uintptr_t)next);
+              trace_map_event("end", (uintptr_t)next);
               wf_context_current = NULL;''')
-          before('        sighting->requested = now;', '        probe("ask", token);')
-          before('        wf_completion_notify_target(&spare->wake);', '        probe("transfer", token);')
+          before('        sighting->requested = now;', '        trace_map_event("ask", token);')
+          before('        wf_completion_notify_target(&spare->wake);', '        trace_map_event("transfer", token);')
           before('    uint64_t phase = token & WF_DRIVER_PHASE_MASK;\n    uint64_t run = token & ~WF_DRIVER_PHASE_MASK;',
-                 '    probe("scan", token);')
+                 '    trace_map_event("scan", token);')
           line = '    held->request.kind = WF_FILE_SLEEP;'
           assert s.count(line) == 2
           s = s.replace(line, '''    probe_ctx = (uintptr_t)wf_context_current;
               probe_due = deadline;
-              probe("sleep", deadline);
+              trace_map_event("sleep", deadline);
           ''' + line)
           change('uint64_t wf__completion_monotonic_ns(void) {',
                  '''uint64_t wf__completion_monotonic_ns(void) {
               if (probe_ctx == (uintptr_t)wf_context_current && probe_due)
-                  probe("read", (uintptr_t)wf_context_current);''')
+                  trace_map_event("read", (uintptr_t)wf_context_current);''')
           path.write_text(s)
       - name: Build
         run: |
@@ -107,7 +107,7 @@ jobs:
               if code > 44 or len(runs[arm])==1:
                   print(arm,len(runs[arm]),code,"us from due, thread, event, arg, cpu_us, runnable_us, probe_us")
                   for _,t,tid,event,arg,cpu,wait,cost in sorted(rows,key=lambda r:int(r[1])):
-                      if event=="sleep" or due-8000000 <= int(t) <= read:
+                      if event=="sleep" or (due-8000000 <= int(t) <= read or (code > 44 and int(t) <= read)):
                           print((int(t)-due)//1000,tid[-7:],event,arg[-6:],int(cpu)//1000,int(wait)//1000,int(cost)//1000)
                   print([line for line in lines if line.startswith("driver:")])
           for _ in range(20): run("solo")
