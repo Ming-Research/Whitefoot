@@ -761,6 +761,7 @@ import Whitefoot.ConcurrencyProof.PartRuns
 import Whitefoot.ConcurrencyProof.PartRows
 import Whitefoot.ConcurrencyProof.PartComparison
 import Whitefoot.ConcurrencyProof.PartSteps
+import Whitefoot.ConcurrencyProof.PartActions
 import Whitefoot.ConcurrencyProof.HeldValues
 import Whitefoot.ConcurrencyProof.HeldRuns
 import Whitefoot.ConcurrencyProof.HeldRows
