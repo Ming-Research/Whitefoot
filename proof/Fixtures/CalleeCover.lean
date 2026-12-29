@@ -122,8 +122,19 @@ def judge (c : SiteCode) (when_ : When) (l : Launches) (t : Table) (m m' : Machi
     let bad := accs.filter fun a => !calleeAccessCovered c m y f now a
     let operand := if calleeOperandCoversTest c m y s f then [] else
       [s!"member {y}, activation {f.act}: an operand touches what the statement accumulates or storage told of nothing"]
+    let parent := if when_ != .bodies || f.point.fn != "pair" ||
+        !(m.memberLine y s).any (·.point.fn == "put") then [] else
+      accs.filterMap fun a => do
+        guard a.writes
+        let p := m.standsFor a.place
+        let want := if p == Place.binding f.act (binderName "t" [0]) then [1] else [2]
+        guard (want == [1] || !f.act.holds p.root)
+        guard (!now.any fun b => b.point.fn == "pair" && b.point.pos == want &&
+          b.point.callAct? == some f.act && b.point.phase == 0)
+        return s!"expected pair call {want}, got {reprStr (now.map fun b =>
+          (b.point.fn, b.point.pos, b.point.phase, b.point.callAct?, (c.launching? b.point).isSome))}"
     found ++ {
-      wrong := operand ++ bad.map fun a => s!"member {y}, activation {f.act}, call parent {reprStr f.point.callAct?}, race {races m.trace} at {reprStr (now.map fun b =>
+      wrong := parent ++ operand ++ bad.map fun a => s!"member {y}, activation {f.act}, call parent {reprStr f.point.callAct?}, race {races m.trace} at {reprStr (now.map fun b =>
         (b.point.fn, b.point.pos, b.point.phase))}: {if a.writes then "write" else "read"} of {reprStr a.place}"
       uncovered := bad.length
       outside := (accs.filter fun a => !f.act.holds (m.standsFor a.place).root).length
