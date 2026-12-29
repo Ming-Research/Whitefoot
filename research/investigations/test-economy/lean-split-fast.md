@@ -651,3 +651,34 @@ and nothing here asks for a lower limit. This is what was recorded, not a
 comparison with 72 under the same load. Jobs the engine does not record, such as
 those of trial workflows, are missing, and the cause of the waits at 01:42 and
 17:00, with far fewer than 120 recorded jobs, is unknown.
+
+## A limit of 96 (2026-12-29)
+
+Work checks were what the works waited for. Of the 29 works merged since 11:00
+UTC on 12-29, 52% of the time from the first round to the merge was the wait for
+their own checks, 17% the steps of the merge and 12% agents' rounds. Checks
+of 30 minutes or more were 18% of the checks and 63% of the waiting.
+
+From 11:00 to 21:30 UTC, 108 completed fast runs took longer than 30 minutes: 43
+had six parts, 19 three and 46 none. The `proof-start` logs of the 46 say why:
+45 that three more jobs would pass 81, and one that it had waited too long for
+its own machine.
+
+The jobs of this repository and wf-agents running at each of the 180 minutes
+from about 18:20 to 21:20 UTC, from the runs and jobs GitHub lists:
+
+| Jobs running | Median | 90% | Most |
+| --- | ---: | ---: | ---: |
+| fast | 68.5 | 81 | 88 |
+| all others | 5 | 21 | 31 |
+| all | 77 | 96 | 118 |
+
+Fast jobs were 78 or more in 31 minutes. Had they been at the limit in those
+minutes, all jobs would have passed the organization's 120 in 6 minutes at 96
+and in 1 minute at 90. This replay moves no start and does not say how many
+checks would have been divided. Jobs other than fast waited 3 s at the median,
+3 s at 90% and 4 s at 99%.
+
+So 96 trades a wait of some formal jobs in a few minutes for more divided
+checks. After it is on main, take the same counts again. Return to 81 if
+the jobs of checks before a merge often wait two minutes or more.
