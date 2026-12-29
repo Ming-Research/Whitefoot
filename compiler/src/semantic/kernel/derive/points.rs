@@ -6,6 +6,8 @@
 //! points makes a further literal true, the step would not find it
 //! contradictory with those held, and need not be asked. A point answers
 //! nothing else: a literal false at every one of them is asked of the step.
+//! An equality is asked of it too where a point gives two opposite domain
+//! atoms of one row the same operands.
 //!
 //! A literal false at a point is first made true by a move of one atom. Where
 //! that serves at none, a point is read off the elimination that left the set

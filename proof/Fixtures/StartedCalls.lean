@@ -12,7 +12,7 @@ written, and never at its join. Its postconditions hold only from the join of
 a binding statement on [CALL-6].
 
 Each program below is read into its symbolic code, and the four checks of
-`StateAcceptance.lean` are compared with what the draft gives: the points where
+`StateAcceptance.lean` are compared with what the specification gives: the points where
 the flow stops, the calls not checked, the calls not formed, and the calls
 rejected, each by its site. A site of phase 0 is the start and one of phase 5
 the join. The first concurrent case and its two variants with a division are
@@ -143,7 +143,7 @@ private def headersRejected {σ : StateSetting} (c : SrcCode σ) (derives : Stat
     match SymCode.into c q with
     | .header e acts h =>
       match states.lookup e with
-      | some st => (headerRejection derives h (SymCode.formed c q) (st.applyAll acts)
+      | some st => (headerRejection derives h (st.applyAll acts)
           ((SymCode.nextInputs c q).filterMap fun (p, acts) => (states.lookup p).map (·.applyAll acts))).isSome
       | none => true
     | _ => false

@@ -19,7 +19,7 @@ A storage stores only the measure words its shape needs, as readonly fields: an 
 - replaced: A fourth word, `room`, the capacity minus the length, was on main; the owner changed it, because it gave a proof nothing the length and the capacity do not, and it needed a special rule tying every write of the length to the facts about it.
 
 ### decision each-measure-word-has-its-own-facts
-An effect row entry that names one measure word kills only that word's facts, while an entry that names the whole storage overlaps all of its words.
+An effect row entry that names one measure word changes only that word, while an entry that names the whole storage overlaps all of its words.
 - rejected: an agent proposed treating any write inside a storage as a write of its whole descriptor; the owner rejected it, because an operation that moves only the boundary must not cost its caller a capacity fact proved before the call.
 
 ### decision window-parts-are-effect-vocabulary

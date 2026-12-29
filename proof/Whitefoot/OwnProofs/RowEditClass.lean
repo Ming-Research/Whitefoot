@@ -87,7 +87,7 @@ tests of the selection. -/
 theorem slot_words_above {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {a : Access}
     {w : RowSelection Ty}
     (above : ∀ (Q : Place) (t : Ty) (i : Nat), i ≠ Layout.slots → RowEdit.storageAt tc s rt Q = some t →
-      ((∃ j, Q.below [Layout.slots, j] ∈ w.targets) ∨ Q ∈ w.held.base) →
+      ((∃ j, Q.below [Layout.slots, j] ∈ w.targets) ∨ Q ∈ w.held.basePlace) →
       a.place.covers (Q.below [i]) = true → a.place.covers Q = true)
     (targets : ∀ q ∈ w.targets, machineRel.properPrefix a.place q = false)
     (base : ∀ b ∈ w.held.base, a.place.covers b = false) :
@@ -136,8 +136,10 @@ theorem slot_words_above {tc : TypeCells Ty} {s : Store} {rt : Root → Option T
             exact absurd bad (by decide)
           · simp [hk] at hz
       · obtain ⟨⟨t, st⟩, i, hi, rfl⟩ := mem_words hz
-        have covers := above _ t i hi st (.inr (by simpa using hb)) hcov
-        rw [base b (by simpa using hb)] at covers
+        have hb := Option.mem_toList.mp hb
+        have covers := above _ t i hi st (.inr hb) hcov
+        obtain ⟨c, hc, rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_def.mp hb)
+        rw [base c hc] at covers
         exact absurd covers (by decide)
 
 omit [DecidableEq Ty] in
@@ -184,7 +186,7 @@ theorem typed_address {c : Ctx Ty} {now : Store} {rt : Root → Option Ty} {a : 
   split at typed
   · rename_i i heq
     simp only [Bool.and_eq_true, beq_iff_eq] at typed
-    exact absurd heq (nm typed.1 i)
+    exact absurd heq (nm typed.1.1 i)
   · cases hp : c.body.placeTy c.tc p with
     | none => simp [hp] at typed
     | some t => exact ⟨t, rfl, by simpa [hp] using typed⟩

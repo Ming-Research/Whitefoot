@@ -1,0 +1,29 @@
+fn need(n: u64, most: u64) -> result: unit pure contract {
+  requires n <= most;
+} {
+  return unit;
+}
+
+fn probe(a: &Slots<u64>, f1: Bool, f2: Bool, f3: Bool) -> result: unit reads(a.cap), reads(a.len) {
+  doc "Only the read of the length states that it is at most the capacity, which gives a join no state form, so the third join does not know the relation of either choice.";
+  let c = a^.cap;
+  let l = a^.len;
+  let p = l;
+  if f1 {
+    set p = c;
+  }
+  let q = l;
+  if f2 {
+    set q = c;
+  }
+  let t = p;
+  if f3 {
+    set t = q;
+  }
+  need(n: t, most: c);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

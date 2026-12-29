@@ -1,0 +1,245 @@
+struct Duo {
+  left: Slots<u64, 4>;
+  right: Slots<u64, 4>;
+}
+
+fn both_fields(duo: &Duo) -> result: unit writes(duo.left.last), writes(duo.left.len), writes(duo.right.last), writes(duo.right.len) contract {
+  requires duo^.left.len >= 1_u64;
+  requires duo^.right.len >= 1_u64;
+  ensures duo^.left.len >= 1_u64;
+} {
+  if 1_u64 < duo^.left.len {
+    let old = take_back(window: &duo^.left);
+  }
+  let gone = take_back(window: &duo^.right);
+  return unit;
+}
+
+fn trim(window: &Slots<u64, 4>) -> result: unit writes(window.last), writes(window.len) contract {
+  requires window^.len >= 1_u64;
+  ensures window^.len >= 1_u64;
+} {
+  if 1_u64 < window^.len {
+    let old = take_back(window: window);
+  }
+  return unit;
+}
+
+fn both(left: &Slots<u64, 4>, right: &Slots<u64, 4>) -> result: unit writes(left.last), writes(left.len), writes(right.last), writes(right.len) contract {
+  requires left^.len >= 1_u64;
+  requires right^.len >= 1_u64;
+  ensures left^.len >= 1_u64;
+} {
+  if 1_u64 < left^.len {
+    let old = take_back(window: left);
+  }
+  let gone = take_back(window: right);
+  return unit;
+}
+
+fn trim_to(window: &Slots<u64, 4>, need: u64) -> result: unit writes(window.last), writes(window.len) contract {
+  requires need < window^.len;
+  ensures need < window^.len;
+} {
+  let after = need + 1_u64;
+  if after < window^.len {
+    let old = take_back(window: window);
+  }
+  return unit;
+}
+
+fn two(left: &Slots<u64, 4>, right: &Slots<u64, 4>) -> result: unit writes(left), writes(right) {
+  clear(window: left);
+  clear(window: right);
+  return unit;
+}
+
+fn joined_window_through_range(outer: &Slots<Slots<u64, 4>, 4>, other: Bool) -> result: u64 writes(outer) {
+  if outer^.len < 2_u64 {
+    return 0_u64;
+  }
+  let part = &outer^[0_u64..2_u64];
+  if part^[0_u64].len < 2_u64 {
+    return 0_u64;
+  }
+  if part^[1_u64].len < 2_u64 {
+    return 0_u64;
+  }
+  let kept = &part^[1_u64][0_u64];
+  let window = &part^[0_u64];
+  if other {
+    set window = &part^[1_u64];
+  }
+  if window^.len == 0_u64 {
+    return 0_u64;
+  }
+  trim(window: window);
+  return kept^;
+}
+
+fn joined_kept_through_all(outer: &Segments<Slots<u64, 4>>, other: Bool) -> result: u64 writes(outer) {
+  let part = &outer^.all;
+  if part^.len < 2_u64 {
+    return 0_u64;
+  }
+  if part^[0_u64].len < 2_u64 {
+    return 0_u64;
+  }
+  if part^[1_u64].len < 2_u64 {
+    return 0_u64;
+  }
+  let kept = &part^[0_u64][0_u64];
+  if other {
+    set kept = &part^[1_u64][0_u64];
+  }
+  trim(window: &part^[1_u64]);
+  return kept^;
+}
+
+fn nested_through_page(outer: &Paged<Slots<Slots<u64, 4>, 2>>) -> result: u64 writes(outer) {
+  if outer^.pages.len == 0_u64 {
+    return 0_u64;
+  }
+  let part = &outer^.pages[0_u64];
+  if part^.len < 2_u64 {
+    return 0_u64;
+  }
+  if part^[0_u64].len < 2_u64 {
+    return 0_u64;
+  }
+  if part^[0_u64][0_u64].len < 2_u64 {
+    return 0_u64;
+  }
+  let kept = &part^[0_u64][0_u64][0_u64];
+  trim(window: &part^[0_u64][0_u64]);
+  return kept^;
+}
+
+fn kept_range_through_segment(outer: &Segments<Slots<u64, 4>>) -> result: u64 writes(outer) {
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  let part = &outer^[0_u64];
+  if part^.len < 2_u64 {
+    return 0_u64;
+  }
+  if part^[0_u64].len < 2_u64 {
+    return 0_u64;
+  }
+  let kept = &part^[0_u64][0_u64..1_u64];
+  trim(window: &part^[0_u64]);
+  return kept^[0_u64];
+}
+
+fn two_windows_promised_through_all(outer: &Segments<Slots<u64, 4>>) -> result: u64 writes(outer) {
+  let part = &outer^.all;
+  if part^.len < 2_u64 {
+    return 0_u64;
+  }
+  if part^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  if part^[1_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &part^[0_u64][0_u64];
+  both(left: &part^[0_u64], right: &part^[1_u64]);
+  return kept^;
+}
+
+fn field_promised_through_segment(outer: &Segments<Duo>) -> result: u64 writes(outer) {
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  let part = &outer^[0_u64];
+  if part^.len < 2_u64 {
+    return 0_u64;
+  }
+  if part^[0_u64].left.len == 0_u64 {
+    return 0_u64;
+  }
+  if part^[0_u64].right.len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &part^[0_u64].left[0_u64];
+  both_fields(duo: &part^[0_u64]);
+  return kept^;
+}
+
+fn slot_index_kept_through_all(outer: &Segments<Slots<u64, 4>>, first: u64) -> result: u64 writes(outer) {
+  let part = &outer^.all;
+  if part^.len < 2_u64 {
+    return 0_u64;
+  }
+  let j = first;
+  if part^[0_u64].len <= j {
+    return 0_u64;
+  }
+  let kept = &part^[0_u64][j];
+  trim_to(window: &part^[0_u64], need: j);
+  return kept^;
+}
+
+fn two_elements_of_all(s: &Segments<Slots<u64, 4>>, i: u64, j: u64) -> result: unit writes(s) {
+  let all = &s^.all;
+  let other = &s^.all;
+  if s^.len == 0_u64 {
+    return unit;
+  }
+  let one = &s^[0_u64];
+  if all^.len <= i {
+    return unit;
+  }
+  if all^.len <= j {
+    return unit;
+  }
+  if other^.len <= j {
+    return unit;
+  }
+  if one^.len <= j {
+    return unit;
+  }
+  if i == j {
+    return unit;
+  }
+  two(left: &all^[i], right: &all^[j]);
+  return unit;
+}
+
+fn exchange_beside_a_slot(s: &Segments<Slots<u64, 4>>, i: u64, j: u64) -> result: unit writes(s) {
+  let all = &s^.all;
+  let other = &s^.all;
+  if s^.len == 0_u64 {
+    return unit;
+  }
+  let one = &s^[0_u64];
+  if all^.len <= i {
+    return unit;
+  }
+  if all^.len <= j {
+    return unit;
+  }
+  if other^.len <= j {
+    return unit;
+  }
+  if one^.len <= j {
+    return unit;
+  }
+  if i == 0_u64 {
+    return unit;
+  }
+  if all^[0_u64].len == 0_u64 {
+    return unit;
+  }
+  if j == 0_u64 {
+    return unit;
+  }
+  let kept = &all^[0_u64][0_u64];
+  swap(first: &all^[i], second: &all^[j]);
+  let seen = kept^;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

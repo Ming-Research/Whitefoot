@@ -1,0 +1,18 @@
+fn probe(s: &Segments<Box<u64>>) -> result: u64 writes(s) {
+  doc "REF-2, REF-4: Two formations of s.all name the same storage, so the box replaced through the first is the one whose content the reference reached through the second.";
+  let first = &s^.all;
+  let second = &s^.all;
+  if first^.len <= 0_u64 {
+    return 0_u64;
+  }
+  if second^.len <= 0_u64 {
+    return 0_u64;
+  }
+  let kept = &second^[0_u64].inner;
+  set first^[0_u64] = box_new::<u64>(value: 5_u64);
+  return kept^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

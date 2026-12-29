@@ -29,13 +29,13 @@ variable {σ : StateSetting}
 /-! ## A step -/
 
 /-- The setting reads a measure of a type as the rows do: a constant, or the
-word stored at a path. The length of a run is a value of the reference to it,
-and no part of a place. -/
+word stored at a path. The length of a run or of selected entries is a value
+of the reference to it, and no part of a place. -/
 def MeasureSelects (σ : StateSetting) (t : σ.Ty) (m : String) : MeasureRead → Prop
   | .constant n => σ.hasMeasure t m = true ∧ ∀ w, σ.typed w t = true → σ.measure t m w = some (n : Int)
   | .word path => σ.hasMeasure t m = true ∧ ∀ w, σ.typed w t = true →
       ∃ z, w.at? path = some (.int 64 false z) ∧ σ.measure t m w = some z
-  | .elements => True
+  | .elements | .entries => True
 
 /-- The setting selects the slot of each offset below the length that a
 subscript cell does, by the head and the capacity the value stores where the
@@ -54,17 +54,24 @@ def SubscriptSelects (prm : RowParams) (src : Source) (σ : StateSetting) (t : �
   ∀ sub, prm.subscript src s = some sub →
     if hasNode s.kids "range_tail" = true then ∃ tc, σ.rangeCells = some tc ∧ tc.subscript t = sub else SlotSelects σ t sub
 
+/-- A subscript by a key is one of a map: the type has entries, no element the
+setting's paths go to and no subscript cell [OP-4]. -/
+def KeySelects (prm : RowParams) (src : Source) (σ : StateSetting) (t : σ.Ty) (s : Tree) : Prop :=
+  ∀ k, prm.key src s = some k → (entryTy σ t).isSome = true ∧ σ.element t = none ∧ prm.subscript src s = none
+
 /-- The setting takes a place's step from a base of the type `t` as the rows
-do. A name is a measure only as a place's last step (`measured?`). -/
+do. A name is a measure only as a place's last step (`measured?`), and one the
+rows read as a measure is no field of the type [MSR-1], so a place that ends in
+one has no part a write could go to. -/
 def StepSelects (prm : RowParams) (src : Source) (σ : StateSetting) (t : σ.Ty) (last : Bool) (s : Tree) : Prop :=
   match s.kids with
   | [.leaf _, .leaf f] =>
     match (if last then prm.measure src s else none) with
-    | some how => MeasureSelects σ t f.text how
+    | some how => σ.field t f.text = none ∧ MeasureSelects σ t f.text how
     | none => ∀ i, prm.step src s = some i → (σ.field t f.text).map (·.1) = some i
   | [.leaf _, .leaf v, .leaf _, .leaf f] =>
     ∀ i, prm.step src s = some i → (σ.payloadField t v.text f.text).map (·.1) = some i
-  | .leaf _ :: _ :: _ => SubscriptSelects prm src σ t s
+  | .leaf _ :: _ :: _ => SubscriptSelects prm src σ t s ∧ KeySelects prm src σ t s
   | _ => True
 
 /-- Whether a place's step from a base of the type is the page selector. -/
@@ -90,32 +97,32 @@ def StepsSelect (prm : RowParams) (src : Source) (σ : StateSetting) : σ.Ty →
     else StepSelects prm src σ t rest.isEmpty s ∧
       (hasNode s.kids "range_tail" = true → StepsSelect prm src σ t rest) ∧
       (hasNode s.kids "range_tail" = false → rest ≠ [] → ∀ step, wildStep s = some step →
-        ∃ u, pathTy σ t [step] = some u ∧ StepsSelect prm src σ u rest)
+        ∃ u, reachTy σ t step = some u ∧ StepsSelect prm src σ u rest)
 
 /-- The same of the steps after the page selector of the type `t`: the page
 count, which is the setting's measure and no length of a run, or a subscript,
-which selects a page by the type's cell [TYPE-10, OP-4]. -/
+which selects a page by the type's cell and by no key [TYPE-10, OP-4]. -/
 def PagesSelect (prm : RowParams) (src : Source) (σ : StateSetting) : σ.Ty → List Tree → Prop
   | _, [] => False
   | t, s :: rest =>
     match s.kids with
     | [.leaf _, .leaf f] => f.text = "len" ∧ rest = [] ∧ prm.step src s = none ∧
         ∀ how, prm.measure src s = some how → how ≠ .elements ∧ MeasureSelects σ t MeasureCell.pageCount.name how
-    | .leaf _ :: .node _ _ :: _ => hasNode s.kids "range_tail" = false ∧
+    | .leaf _ :: .node _ _ :: _ => (hasNode s.kids "range_tail" = false ∧ prm.key src s = none) ∧
         (∀ sub, prm.subscript src s = some sub → ∃ tc, σ.rangeCells = some tc ∧ tc.subscript t = sub) ∧
         PageSelects prm src σ t rest
     | _ => False
 
 /-- The same of the steps from a page of the type `t`, a run of its elements
 [REF-4]: the run's own length, not the container's; one element, which the
-rows take from the run and by no cell (`withElement`); or a run of it. -/
+rows take from the run, by no cell and no key (`withElement`); or a run of it. -/
 def PageSelects (prm : RowParams) (src : Source) (σ : StateSetting) : σ.Ty → List Tree → Prop
   | _, [] => True
   | t, s :: rest =>
     match s.kids with
     | [.leaf _, .leaf f] => f.text = "len" ∧ rest = [] ∧ prm.step src s = none ∧
         ∀ how, prm.measure src s = some how → how = .elements
-    | .leaf _ :: .node _ _ :: _ => prm.subscript src s = none ∧
+    | .leaf _ :: .node _ _ :: _ => (prm.subscript src s = none ∧ prm.key src s = none) ∧
         (hasNode s.kids "range_tail" = true → PageSelects prm src σ t rest) ∧
         (hasNode s.kids "range_tail" = false → ∃ e, σ.element t = some e ∧ StepsSelect prm src σ e rest)
     | _ => False
@@ -127,7 +134,7 @@ theorem stepsSelect_cons {prm : RowParams} {src : Source} {t : σ.Ty} {s : Tree}
     StepsSelect prm src σ t (s :: rest) = (StepSelects prm src σ t rest.isEmpty s ∧
       (hasNode s.kids "range_tail" = true → StepsSelect prm src σ t rest) ∧
       (hasNode s.kids "range_tail" = false → rest ≠ [] → ∀ step, wildStep s = some step →
-        ∃ u, pathTy σ t [step] = some u ∧ StepsSelect prm src σ u rest)) := by
+        ∃ u, reachTy σ t step = some u ∧ StepsSelect prm src σ u rest)) := by
   rw [StepsSelect, ite_eq_right (by rw [plain]; decide)]
 
 /-- The binding in scope a place starts from, whether its first step selects
@@ -183,7 +190,25 @@ def OutcomeRead (σ : StateSetting) (prm : RowParams) (src : Source) (t : σ.Ty)
       (σ.payloadField r "Err" "error").map (·.1) = some 0 ∧
       prm.outcome src w = .ok (false, .agg false failure (Parts.ofList [some y])))
 
+/-! ## The offsets of a map -/
+
+/-- The rows take a step of a place to be a subscript by the kind of key its
+offset's type is: a `KeySet`, or a reference to a run of bytes [OP-4]. -/
+def KeyOperand (prm : RowParams) (src : Source) (sp : SourceStateParams σ) (f : SourceFn) (pos : SPos) (s : Tree) : Prop :=
+  ∀ (o : Tok) (a : Tree) (more : List Tree) (k : KeyOffset), s.kids = .leaf o :: a :: more → prm.key src s = some k →
+    ∃ t, operandTy sp f pos a = some t ∧
+      match k with
+      | .set => (σ.rangeCells.any fun tc => tc.keySet t) = true
+      | .bytes => (σ.referent t).bind σ.element = some (σ.int 8 false)
+
 /-! ## The condition -/
+
+/-- An edge releases each binding by itself: whether it does and by what walk
+is the binding's own at the point, whichever others leave with it, and it
+releases them in the order they leave in [STOR-3]. -/
+def ReleasesEach (prm : RowParams) : Prop :=
+  ∀ pt : SourcePt, ∃ walk : String → Option (Owned → List ObjId), ∀ (act : ActId) (gone : List String),
+    prm.release pt act gone = gone.filterMap fun b => (walk b).map fun w => (Place.binding act b, w)
 
 /-- The rows and the setting select the same places.
 
@@ -191,6 +216,12 @@ def OutcomeRead (σ : StateSetting) (prm : RowParams) (src : Source) (t : σ.Ty)
   place the source writes takes the same step in both: a field's and a payload
   field's index, a subscript's slot with the path to it, a measure's value and
   a run's slots.
+- `keys`: a subscript by a key has an offset of its kind (`KeyOperand`).
+- `sets`: a subscript by a key set is the last step of its place, whose borrow
+  selects entries [OP-4].
+- `measures`: a step the rows read as a measure is no field to them [OP-15], so
+  no walk of a place goes on below it. A measure that a field declares is that
+  field [MSR-1], and the rows read it as one.
 - `constructions`, `arms`, `destructured`: a constructed value has the tag and
   the order of fields its type has, and an arm or a destructuring reads the
   fields its variant or struct has.
@@ -198,12 +229,16 @@ def OutcomeRead (σ : StateSetting) (prm : RowParams) (src : Source) (t : σ.Ty)
 - `outcomes`: a propagation finds the success and the failure the setting's
   `Ok` and `Err` are (`OutcomeRead`).
 - `releases`, `remains`: an edge releases whole bindings of its activation,
-  the ones the symbolic code consumes (`releasedRoots`), and what a move out
-  of a part leaves is what the bindings it ends still hold [STOR-3, WIN-3]. -/
+  each by itself (`ReleasesEach`), and what a move out of a part leaves is what
+  the bindings it ends still hold [STOR-3, WIN-3]. -/
 structure PlacesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
   places : ∀ f ∈ src.fns, ∃ (rootTy : String → Option σ.Ty) (pageTy : σ.Ty → Option σ.Ty),
     PageTypes pageTy ∧ AllGiven (typeEquations prm sp src f rootTy pageTy) ∧
     ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → PlaceSelects prm src f rootTy x.1 p
+  keys : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → ∀ s ∈ p.kids, KeyOperand prm src sp f x.1 s
+  sets : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → ∀ (above : List Tree) (s next : Tree)
+    (rest : List Tree), p.kids = above ++ s :: next :: rest → prm.key src s ≠ some .set
+  measures : ∀ s how, prm.measure src s = some how → prm.step src s = none
   constructions : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (ck : List Tree) (tag : Nat) (fields : List String) (t : σ.Ty),
     x.2.kids = [.node "call" ck] → resolveCall prm src (.node "call" ck) = .construction tag fields →
     sp.exprTy f x.1 x.2 = some t →
@@ -223,9 +258,90 @@ structure PlacesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ
   outcomes : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∀ (e : Tree) (t : σ.Ty), propagated? x.2.stmt = some e →
     sp.exprTy f x.1 e = some t → ∀ w, σ.typed w t = true →
     OutcomeRead σ prm src t ((sp.declared f.name).map (·.resultTy)) w
-  releases : ∀ (pt : SourcePt) (act : ActId) (gone : List String),
-    (prm.release pt act gone).map (·.1) = (releasedRoots prm pt gone).map (Place.binding act)
+  releases : ReleasesEach prm
   remains : ∀ (pt : SourcePt) (act : ActId) (ended : List String) (left : List (Place × (Owned → List ObjId))),
     prm.remaining pt act ended = some left → left.map (·.1) = ended.map (Place.binding act)
+
+/-! ## The bindings an edge releases -/
+
+/-- The bindings the symbolic code releases among those that leave are the ones
+the rows have a walk for at the point. -/
+theorem releasedRoots_filter {prm : RowParams} {pt : SourcePt} {walk : String → Option (Owned → List ObjId)}
+    (h : ∀ (act : ActId) (gone : List String),
+      prm.release pt act gone = gone.filterMap fun b => (walk b).map fun w => (Place.binding act b, w))
+    (gone : List String) : releasedRoots prm pt gone = gone.filter fun b => (walk b).isSome := by
+  unfold releasedRoots
+  rw [h]
+  induction gone with
+  | nil => rfl
+  | cons b gone ih =>
+    cases e : walk b with
+    | none =>
+      have skip : (b :: gone).filterMap (fun b => (walk b).map fun w => (Place.binding ([], 0) b, w)) =
+          gone.filterMap (fun b => (walk b).map fun w => (Place.binding ([], 0) b, w)) := by
+        simp only [List.filterMap_cons, e, Option.map_none]
+      have off : ((b :: gone).filter fun b => (walk b).isSome) = gone.filter fun b => (walk b).isSome := by
+        simp only [List.filter_cons, e, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+      rw [skip, off]
+      exact ih
+    | some w =>
+      have take : (b :: gone).filterMap (fun b => (walk b).map fun w => (Place.binding ([], 0) b, w)) =
+          (Place.binding ([], 0) b, w) :: gone.filterMap (fun b => (walk b).map fun w => (Place.binding ([], 0) b, w)) := by
+        simp only [List.filterMap_cons, e, Option.map_some]
+      have on : ((b :: gone).filter fun b => (walk b).isSome) = b :: gone.filter fun b => (walk b).isSome := by
+        simp only [List.filter_cons, e, Option.isSome_some, ↓reduceIte]
+      rw [take, on]
+      exact congrArg (List.cons b) ih
+
+/-- The rows release the places of the bindings the symbolic code does, in its
+order. -/
+theorem ReleasesEach.places {prm : RowParams} (each : ReleasesEach prm) (pt : SourcePt) (act : ActId)
+    (gone : List String) :
+    (prm.release pt act gone).map (·.1) = (releasedRoots prm pt gone).map (Place.binding act) := by
+  obtain ⟨walk, h⟩ := each pt
+  rw [releasedRoots_filter h, h]
+  induction gone with
+  | nil => rfl
+  | cons b gone ih =>
+    cases e : walk b with
+    | none =>
+      have skip : (b :: gone).filterMap (fun b => (walk b).map fun w => (Place.binding act b, w)) =
+          gone.filterMap (fun b => (walk b).map fun w => (Place.binding act b, w)) := by
+        simp only [List.filterMap_cons, e, Option.map_none]
+      have off : ((b :: gone).filter fun b => (walk b).isSome) = gone.filter fun b => (walk b).isSome := by
+        simp only [List.filter_cons, e, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+      rw [skip, off]
+      exact ih
+    | some w =>
+      have take : (b :: gone).filterMap (fun b => (walk b).map fun w => (Place.binding act b, w)) =
+          (Place.binding act b, w) :: gone.filterMap (fun b => (walk b).map fun w => (Place.binding act b, w)) := by
+        simp only [List.filterMap_cons, e, Option.map_some]
+      have on : ((b :: gone).filter fun b => (walk b).isSome) = b :: gone.filter fun b => (walk b).isSome := by
+        simp only [List.filter_cons, e, Option.isSome_some, ↓reduceIte]
+      rw [take, on]
+      exact congrArg (List.cons (Place.binding act b)) ih
+
+/-- What leaves together is released one part after the other. -/
+theorem ReleasesEach.append {prm : RowParams} (each : ReleasesEach prm) (pt : SourcePt) (act : ActId)
+    (xs ys : List String) : prm.release pt act (xs ++ ys) = prm.release pt act xs ++ prm.release pt act ys := by
+  obtain ⟨walk, h⟩ := each pt
+  rw [h, h, h, List.filterMap_append]
+
+/-- The same of the bindings the symbolic code releases. -/
+theorem ReleasesEach.roots_append {prm : RowParams} (each : ReleasesEach prm) (pt : SourcePt) (xs ys : List String) :
+    releasedRoots prm pt (xs ++ ys) = releasedRoots prm pt xs ++ releasedRoots prm pt ys := by
+  obtain ⟨walk, h⟩ := each pt
+  rw [releasedRoots_filter h, releasedRoots_filter h, releasedRoots_filter h, List.filter_append]
+
+/-- A released place is that of a binding that leaves. -/
+theorem ReleasesEach.leaving {prm : RowParams} (each : ReleasesEach prm) (pt : SourcePt) (act : ActId)
+    (gone : List String) {x : Place × (Owned → List ObjId)} (mem : x ∈ prm.release pt act gone) :
+    ∃ r ∈ gone, x.1 = Place.binding act r := by
+  have there : x.1 ∈ (prm.release pt act gone).map (·.1) := List.mem_map_of_mem mem
+  rw [each.places] at there
+  obtain ⟨r, released, eq⟩ := List.mem_map.1 there
+  obtain ⟨walk, h⟩ := each pt
+  rw [releasedRoots_filter h] at released
+  exact ⟨r, (List.mem_filter.1 released).1, eq.symm⟩
 
 end Kernel

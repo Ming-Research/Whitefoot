@@ -1,23 +1,22 @@
 //! The pairs of places the structural checker leaves to a proof, and the
-//! questions they become [EFF-5, OP-11, REF-2, OP-10, HOLD-1, SHARE-2].
+//! questions they become [EFF-5, OP-11, REF-2, OP-10, SHARE-2].
 //!
-//! A judgment of two sets of places keeps the sets and its rule
-//! ([`OpenPairs`]) and lists no path. Once a body is checked,
-//! [`Checker::separations`] publishes each judgment once, in its rule's
-//! terms, which the new checker answers over the places its own state gives.
-//! The active flow takes one question for each pair of paths, so the same
-//! call lists those pairs, and only those, in the order in which a
-//! comparison of listed paths meets them, each with the judgments it belongs
-//! to. That part serves the active flow alone and goes with it.
+//! A judgment of two sets of places keeps the sets and its rule ([`OpenPairs`]) and lists no path.
+//! Once a body is checked, [`Checker::separations`] publishes each judgment once, in its rule's
+//! terms, which the checker answers over the places its own state gives. The active flow takes one
+//! question for each pair of paths, so the same call lists those pairs, and only those, in the
+//! order in which a comparison of listed paths meets them, each with the judgments it belongs to.
+//! That part serves the active flow alone and goes with it.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use super::super::goal::GoalExpression;
+use super::super::goal::{GoalExpression, GoalProjection};
 use super::super::model::{
-    BindingId, CheckedCallAccess, CheckedCallSeparation, CheckedCallSeparationPositions,
-    CheckedHeldProtectionUse, CheckedPreservation, CheckedReferenceEvent,
-    CheckedReferenceHolder, CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
+    BindingId, CheckedArgumentWindow, CheckedCallAccess, CheckedCallSeparation,
+    CheckedCallSeparationPositions, CheckedCallStep,
+    CheckedPreservation, CheckedReferenceEvent, CheckedReferenceHolder,
+    CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
     CheckedSeparationOccasion, EventNames, NamedBinding,
 };
 use super::super::place_graph::Side;
@@ -30,7 +29,7 @@ use super::super::places::{
 };
 use super::references::InvalidationEvent;
 use super::{CheckStop, Checker, LocalBinding, TypeContext};
-use crate::{DeclarationId, NodePath, RuleSet, SemanticCompilerFailure};
+use crate::{DeclarationId, NodePath, SemanticCompilerFailure};
 
 /// The bindings in scope where a place is rendered.
 pub(super) trait BindingNames {
@@ -186,19 +185,6 @@ pub(super) enum OpenRule {
         used: NodePath,
         binder: String,
     },
-    /// A write beside each protected region of one observation [HOLD-1].
-    Held {
-        write: Places,
-        regions: Vec<Places>,
-        unstable: Rc<HashSet<CapturedValue>>,
-        held: CheckedHeldProtectionUse,
-    },
-    /// The handle places of two targets of one statement [SHARE-2].
-    Atomic {
-        prior: Places,
-        later: Places,
-        target: NodePath,
-    },
 }
 
 /// One judgment that left pairs of places open.
@@ -235,8 +221,6 @@ impl OpenPairs {
                     PreservationRule::WindowBound => CheckedPreservation::WindowBound,
                 },
             },
-            OpenRule::Held { .. } => CheckedSeparationJudgment::Held,
-            OpenRule::Atomic { .. } => CheckedSeparationJudgment::AtomicTargets,
         };
         CheckedSeparation {
             site: self.site.clone(),
@@ -245,24 +229,10 @@ impl OpenPairs {
     }
 }
 
-/// Which positions of two entries of a call a proof can answer: under the
-/// draft's rules, where the new checker names every value the call read,
-/// each whose values were evaluated, and otherwise each whose values the
-/// active proof families name.
-const fn answerable(rules: RuleSet) -> &'static dyn Fn(CheckedCallSeparationPositions) -> bool {
-    match rules {
-        RuleSet::Draft => &CheckedCallSeparationPositions::captures_its_values,
-        RuleSet::Active => &CheckedCallSeparationPositions::names_its_values,
-    }
-}
-
 /// Whether a position of a call's entries is a question a proof can answer.
-pub(super) fn call_comparison(
-    exchange: bool,
-    rules: RuleSet,
-) -> (Comparison<'static>, fn(Meeting) -> bool) {
+pub(super) fn call_comparison(exchange: bool) -> (Comparison<'static>, fn(Meeting) -> bool) {
     let comparison = Comparison {
-        admits: answerable(rules),
+        admits: &CheckedCallSeparationPositions::captures_its_values,
         ..Comparison::of(Known::CallEntry)
     };
     if exchange {
@@ -272,58 +242,13 @@ pub(super) fn call_comparison(
     }
 }
 
-/// [HOLD-1] a step as the complete block reads it: a captured value that may
-/// change in the block names none, and a cover ends the path, since only its
-/// containing owned cover is stable across the block's states.
-pub(super) fn block_step(unstable: &HashSet<CapturedValue>, step: PlaceStep) -> Option<PlaceStep> {
-    let stable = |value: CapturedValue| {
-        if unstable.contains(&value) {
-            CapturedValue::unknown()
-        } else {
-            value
-        }
-    };
-    Some(match step {
-        PlaceStep::Descendant(_) => return None,
-        PlaceStep::Index(value) => PlaceStep::Index(stable(value)),
-        PlaceStep::Entries(value) => PlaceStep::Entries(stable(value)),
-        PlaceStep::Page(value) => PlaceStep::Page(stable(value)),
-        PlaceStep::Range(range) => PlaceStep::Range(super::super::places::CapturedRange {
-            start: stable(range.start),
-            end: stable(range.end),
-            all: range.all,
-        }),
-        other => other,
-    })
-}
-
-/// [HOLD-1] whether a proof may still separate a met region and write.
-pub(super) const fn held_open(meeting: Meeting) -> bool {
-    !meeting.reaches_support() && meeting.admitted() && !meeting.beside_part()
-}
-
-/// [SHARE-2] the comparison of two targets' handle places.
-pub(super) fn atomic_comparison() -> Comparison<'static> {
-    Comparison {
-        admits: &|position| {
-            !super::control::atomic::one_value_where_the_statement_begins(&position)
-        },
-        ..Comparison::of(Known::OneState)
-    }
-}
-
 type Positions = (Vec<CheckedCallSeparationPositions>, Option<ResolvedPlace>);
 
 /// The positions a proof of a call's pair can answer, and the window one of
 /// them reads.
-fn named_positions(
-    left: &ResolvedPlace,
-    right: &ResolvedPlace,
-    rules: RuleSet,
-) -> Option<Positions> {
+fn named_positions(left: &ResolvedPlace, right: &ResolvedPlace) -> Option<Positions> {
     let (mut positions, window) = separable_by_position(left, right)?;
-    let answerable = answerable(rules);
-    positions.retain(|position| answerable(*position));
+    positions.retain(|position| position.captures_its_values());
     // The window is read only by a position beside its part.
     let window = window.filter(|_| {
         positions.iter().any(|position| {
@@ -335,6 +260,34 @@ fn named_positions(
         })
     });
     (!positions.is_empty()).then_some((positions, window))
+}
+
+/// The window whose part or measure a call's row entry writes, as a place
+/// below the argument, where only steps without an offset lead to it.
+fn argument_window(event: &CheckedReferenceEvent) -> Option<CheckedArgumentWindow> {
+    let CheckedReferenceEvent::Call(CheckedCallAccess::Below {
+        argument,
+        steps: Some(steps),
+    }) = event
+    else {
+        return None;
+    };
+    let below = steps
+        .iter()
+        .take_while(|step| !matches!(step, CheckedCallStep::Part(_) | CheckedCallStep::Measure(_)))
+        .map(|step| match *step {
+            CheckedCallStep::Field(field) => Some(GoalProjection::Field(field)),
+            CheckedCallStep::Deref => Some(GoalProjection::Deref),
+            CheckedCallStep::Payload { variant, field } => {
+                Some(GoalProjection::Payload { variant, field })
+            }
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    Some(CheckedArgumentWindow {
+        argument: *argument,
+        below,
+    })
 }
 
 /// The pairs of one outer set with each of several others: for each place of
@@ -438,10 +391,10 @@ impl TypeContext<'_> {
                 site: pairs.site.clone(),
                 occasion,
                 reference_use: None,
-                held_use: None,
                 positions,
                 contract_indices: Vec::new(),
                 window,
+                argument_window: None,
                 left_spelling: left,
                 right_spelling: right,
                 one_argument: false,
@@ -455,8 +408,7 @@ impl TypeContext<'_> {
                 left,
                 rights,
             } => {
-                let rules = self.declarations.rule_set();
-                let (comparison, met) = call_comparison(*exchange, rules);
+                let (comparison, met) = call_comparison(*exchange);
                 let open = |meeting: Meeting| met(meeting) && meeting.admitted();
                 let found = rights.iter().map(|right| {
                     left.place.pairs(
@@ -470,7 +422,7 @@ impl TypeContext<'_> {
                 });
                 for (at, one, other) in beside_each(found, Side::Left) {
                     let (mut one, mut other) = (one.path.place.clone(), other.path.place.clone());
-                    let Some(positions) = named_positions(&one, &other, rules) else {
+                    let Some(positions) = named_positions(&one, &other) else {
                         continue;
                     };
                     // [OWN-7] positions below different range frames are
@@ -520,8 +472,11 @@ impl TypeContext<'_> {
                 used,
                 binder,
             } => {
-                for (event, occasion, positions, left, right) in self.preserved(preservation)? {
+                for (event, occasion, positions, argument_window, left, right) in
+                    self.preserved(preservation)?
+                {
                     questions.push(CheckedCallSeparation {
+                        argument_window,
                         site: preservation.site.clone(),
                         reference_use: Some(CheckedReferencePreservationUse {
                             site: used.clone(),
@@ -532,73 +487,6 @@ impl TypeContext<'_> {
                         }),
                         ..question(occasion, positions, left, right)
                     });
-                }
-            }
-            OpenRule::Held {
-                write,
-                regions,
-                unstable,
-                held,
-            } => {
-                let reading = |step| block_step(unstable, step);
-                let comparison = Comparison {
-                    reading: Some(&reading),
-                    support: true,
-                    ..Comparison::of(Known::Block)
-                };
-                let found = regions.iter().map(|region| {
-                    region.pairs(
-                        write,
-                        &comparison,
-                        Side::Right,
-                        held_open,
-                        false,
-                        Listing::Questions,
-                    )
-                });
-                let read = |place: &ResolvedPlace| ResolvedPlace {
-                    path: place.path.iter().map_while(|step| reading(*step)).collect(),
-                    ..place.clone()
-                };
-                for (_, region, write) in beside_each(found, Side::Right) {
-                    let (region, write) = (&region.path.place, &write.path.place);
-                    let Some(positions) = separable_by_position(&read(region), &read(write)) else {
-                        continue;
-                    };
-                    questions.push(CheckedCallSeparation {
-                        held_use: Some(held.clone()),
-                        ..question(
-                            CheckedSeparationOccasion::Call,
-                            positions,
-                            spelled(region)?,
-                            spelled(write)?,
-                        )
-                    });
-                }
-            }
-            OpenRule::Atomic {
-                prior,
-                later,
-                target,
-            } => {
-                for (one, other) in prior.pairs(
-                    later,
-                    &atomic_comparison(),
-                    Side::Left,
-                    Meeting::admitted,
-                    false,
-                    Listing::Questions,
-                ) {
-                    let (one, other) = (&one.path.place, &other.path.place);
-                    let Some(positions) = separable_by_position(one, other) else {
-                        continue;
-                    };
-                    questions.push(question(
-                        CheckedSeparationOccasion::AtomicTargets(target.clone()),
-                        positions,
-                        spelled(one)?,
-                        spelled(other)?,
-                    ));
                 }
             }
         }
@@ -615,6 +503,7 @@ impl TypeContext<'_> {
             &'static str,
             CheckedSeparationOccasion,
             Positions,
+            Option<CheckedArgumentWindow>,
             String,
             String,
         )>,
@@ -669,6 +558,7 @@ impl TypeContext<'_> {
                             event,
                             CheckedSeparationOccasion::Call,
                             positions,
+                            None,
                             self.render_resolved_place(written, names)?,
                             self.render_resolved_place(&path, names)?,
                         ));
@@ -691,12 +581,25 @@ impl TypeContext<'_> {
                         continue;
                     };
                     if let Ok(position) = below_window(path.path.get(depth).copied()) {
+                        let handed = &window.path.place;
                         let mut window = path.clone();
                         window.path.truncate(depth);
+                        // Several paths of either side need no care here. A
+                        // call handed another window left this one as it was,
+                        // or that window's own path meets the reference too.
+                        // A write of an index's source supersedes it in every
+                        // reference [REF-1], so two that still read one source
+                        // hold one value here.
+                        let same = handed.root == window.root
+                            && handed.same_storage_while(&window, true);
+                        let argument_window = same
+                            .then(|| argument_window(&preservation.happened))
+                            .flatten();
                         found.push((
                             preservation.event,
                             CheckedSeparationOccasion::WindowBound,
                             (vec![position], Some(window.clone())),
+                            argument_window,
                             self.render_resolved_place(path, names)?,
                             self.render_resolved_place(&window, names)?,
                         ));

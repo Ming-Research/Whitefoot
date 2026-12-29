@@ -3,7 +3,7 @@
 How the compiler carries a numeric conversion's mode from checking to lowering, and what each mode lowers to.
 
 ### decision a-conversion-keeps-its-mode-until-lowering
-A conversion's mode and endpoint types are kept explicitly from semantic formation through goals and checked expressions, and its domain is checked in the existing entailment walk.
+A conversion's mode and endpoint types are kept explicitly from semantic formation through goals and checked expressions, and its domain is checked by the same derivation as other operation domains.
 - rejected: an agent proposed recovering the mode from whether the type pair is total or from the Result layout; the owner rejected it, because exact, checked and domain-query forms share type pairs but have different obligations and result shapes.
 
 ### decision a-bare-conversion-lowers-under-its-domain-proof

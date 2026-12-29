@@ -234,6 +234,7 @@ def changedReading (element : MT → Option MT) (slot : MT → Owned → Int →
     stateOf := sp.stateOf
     headerInvariants := fun _ _ => []
     localInvariant := fun _ _ => none
+    separation := fun _ _ => none
     rowReading := fun _ _ _ => none }
 
 /-- The second case's setting, not knowing the element of an array. -/
@@ -274,7 +275,8 @@ theorem misselected_not_types : ¬ TypesRead secondCaseSource secondCaseParams m
       have unmeasured : measured? secondCaseParams secondCaseSource (.node "place" ks) = none := by
         unfold measured?
         cases namedLast? (.node "place" ks) <;> rfl
-      obtain ⟨pageTy, _, t, reached, _⟩ := types.parameter_place hf he hb hx unmeasured (of_decide_eq_true hr)
+      obtain ⟨pageTy, _, t, reached, _⟩ := types.parameter_place hf he hb hx unmeasured
+        (entriesBorrow?_unkeyed (fun _ => rfl) _) (of_decide_eq_true hr)
       have none_reached : reachedTy (σ := elementless) pageTy (some ty) true [.index "*"] = none := by
         show (elementless.referent ty).bind _ = none
         cases elementless.referent ty <;> rfl
@@ -389,7 +391,7 @@ theorem reversed_not_reading (bound : List (String × Owned)) :
             split at bracketed
             · rename_i hs
               rw [hs] at step
-              have selects : SubscriptSelects secondCaseParams secondCaseSource reversed valuesTy s := step
+              have selects : SubscriptSelects secondCaseParams secondCaseSource reversed valuesTy s := step.1
               have slots := selects directSubscript rfl
               have plain : ¬ hasNode s.kids "range_tail" = true := by
                 simpa using bracketed
@@ -432,7 +434,9 @@ theorem byValue_not_reading (bound : List (String × Owned)) :
     unfold entryRead
     rw [he]
     simp only [Option.any_some, Bool.and_eq_true, beq_iff_eq, List.all_eq_true]
-    exact ⟨⟨hn, hp⟩, hr⟩
+    refine ⟨⟨⟨hn, hp⟩, hr⟩, fun x hx => ?_⟩
+    simp only [Bool.not_eq_true', Option.isNone_iff_eq_none]
+    exact reading.parameters f hf x hx
   revert all
   decide +kernel
 

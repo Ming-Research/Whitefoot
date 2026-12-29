@@ -154,11 +154,24 @@ def tokensCovered (f : FileId) (r : RecordView) (w : TyW) : Bool :=
     | .fnArg q .. => roleCovered f r (fnArgNameUse q none default)
     | _ => true
 
+/-- The domain a path of a clause is looked up in by the spelling of its last
+name [TYPE-6]. -/
+def pathDomain (q : Modules.Path) : Modules.Domain :=
+  if isTypeSpelling (q.comps.getLast?.getD "") then .typeName else .callable
+
+/-- Whether each path of a clause's tokens has its use, `prev` being the token
+before them. A path right after `fn` is a function argument's, so without a
+member it is looked up as a function whatever its spelling [FN-3]. -/
+def clausePaths (f : FileId) (r : RecordView) : Option Modules.STok → List Modules.STok → Bool
+  | _, [] => true
+  | prev, t :: ts =>
+    (match t with
+      | .path q => covered f r (pathDomain q) q || (prev == some (.lit "fn") && covered f r .callable q)
+      | _ => true) && clausePaths f r (some t) ts
+
 def signaturePaths (f : FileId) (r : RecordView) (row : List Modules.STok)
     (clauses : List Modules.Clause) : Bool :=
-  (row ++ clauses.flatMap Modules.Clause.toks).all fun
-    | .path q => covered f r (if isTypeSpelling (q.comps.getLast?.getD "") then .typeName else .callable) q
-    | _ => true
+  clausePaths f r none (row ++ clauses.flatMap Modules.Clause.toks)
 
 /-- rawItems includes the ordinary signature, fields, function formals,
 interface members, initializer constructions and every argument stream.
@@ -308,17 +321,17 @@ def effectRow : List Modules.STok → Bool
 A named bound need only be a TYPEID. FN-3 checks its meaning and
 whether a group argument can serve as a fresh binder. -/
 def genericParam (g : Modules.Generic) : Bool :=
-  match g.kind, g.bound, g.ty, g.fnSig, g.group, g.binders with
-  | "", bound, [], none, none, [] =>
+  match g.kind, g.bound, g.ty, g.fnSig, g.group, g.binders, g.others with
+  | "", bound, [], none, none, [], [] =>
     token [.typeid] g.name && bound.all fun b =>
       token [.typeid] b || (production? "capability_bound").any (fun p => p.rhs.atoms.contains b)
-  | "const", none, ty, none, none, [] => token [.ident] g.name && typeTokens ty
-  | "fn", none, [], some s, none, [] =>
+  | "const", none, ty, none, none, [], [] => token [.ident] g.name && typeTokens ty
+  | "fn", none, [], some s, none, [], [] =>
     token [.ident] g.name && !s.results.isEmpty && signature s.params s.results && effectRow s.row
-  | "interface", none, [], none, some q, bs =>
+  | "interface", none, [], none, some q, bs, os =>
     token [.typeid] g.name && typePath q &&
-      bs.all fun b => token [.typeid, .ident] b || concreteArg b
-  | _, _, _, _, _, _ => false
+      bs.all (fun b => token [.typeid, .ident] b || concreteArg b) && os.all (arguments 1 ·.2)
+  | _, _, _, _, _, _, _ => false
 
 /-- GRAM-2 gives a generic list to exactly these declaration forms.
 A binding's arguments are read in a scope with no generic parameters. -/
@@ -331,6 +344,11 @@ def genericHeader (d : DeclView) : Bool :=
 declaration's key in the CONST-2 environment. -/
 def constName (s : String) : Bool := !s.toList.contains ':'
 
+/-- A `truth_apply` writes one of the fixed words of `truth_row` where a
+call writes its callee [GRAM-5]. -/
+def truthRow (q : Modules.Path) : Bool :=
+  q.single?.any fun s => (production? "truth_row").any fun p => p.rhs.atoms.contains s
+
 def shape (d : DeclView) : Bool :=
   genericHeader d && signature d.header.params d.header.results &&
   d.members.all (fun m => signature m.sig.params m.sig.results) &&
@@ -342,10 +360,10 @@ def shape (d : DeclView) : Bool :=
   d.entries.all (fun e => token [.ident] e.member && callablePath e.fn e.qualifier.length &&
     items (e.qualifier ++ e.targs)) &&
   d.writtenCalls.all (fun (_, c) =>
-    (if c.bare.isEmpty && c.member.isNone then pathShape c.callee else typePath c.callee) &&
+    (if c.bare.isEmpty && c.member.isNone then pathShape c.callee || truthRow c.callee else typePath c.callee) &&
     c.member.all (token [.ident, .typeid]) && items c.bare && items c.targs) &&
   d.stmts.all fun s =>
-    (s.exprs.flatMap Modules.ExprW.atoms).all (fun
+    s.literalAtoms.all (fun
       | .lit text suffix _ => literal text suffix
       | _ => true) &&
     match s.kind with

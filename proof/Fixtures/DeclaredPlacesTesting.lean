@@ -1,11 +1,12 @@
 import Fixtures.DeclaredPlaces
+import Whitefoot.StateTypes
 
 /-!
 # More runs of constructions, moved parts, updates and matches through references (#1730)
 
 Programs beside those of `DeclaredPlaces.lean`, each where two of these forms
 meet, or where one of them meets a statement form no program there has. What a
-run should hold is read off the draft: a consumed part ends its whole owner
+run should hold is read off the specification: a consumed part ends its whole owner
 [WIN-3], an in-place update keeps it [OP-12], a match through a reference binds
 references to the payloads [OWN-13], and a loop's header lists every place a
 step before a next-header input may write [STATE-5].
@@ -171,7 +172,25 @@ private def constructedField := program (pairDecl ++ "struct Frame {\n  pair: Pa
 private def constructedKept := program pairDecl ["  let k = 1_u64;", "  let p = Pair(left: k, right: 2_u64);", "  set k = 5_u64;",
   "  let x = p.left;", "  if x == 1_u64 {", "    set p = Pair(left: 3_u64, right: 4_u64);", "  }", "  let z = p.left;", "  let e = z;"]
 
+/-- A field named `len` beside an array: the field is borrowed and read through
+the reference, and the array's length is a measure [MSR-1, OP-15]. -/
+private def lengthField := program ("struct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n  len: u64;\n}\n\n" ++
+    "fn make_row(first: u64) -> made: Row pure {\n  let zeros = array_filled::<u64, 3>(value: first);\n" ++
+    "  return Row(used: 2_u64, cells: zeros, len: 7_u64);\n}\n\n")
+  ["  let v = make_row(first: 6_u64);", "  let n = &v.len;", "  let x = n^;", "  let r = &v;", "  let q = &r^.len;", "  let y = q^;",
+   "  let z = v.cells.len;", "  let e = v.len;", "  let g = e;"]
+
+-- A step is the measure of an array's length and the field of a struct's.
+#guard (treeOf lengthField).any fun tree =>
+  let src := readSource tree
+  let lengths := (src.fns.flatMap fun f => (typedExprs f).map (·.2)).filterMap fun e =>
+    (e.kids.head?.bind (·.kids.head?)).bind fun p => (namedLast? p).bind fun (_, s) =>
+      if s.tokens.any (·.text == "len") then some ((params.measure src s).isSome, (params.step src s).isSome) else none
+  lengths.contains (true, false) && lengths.contains (false, true) && lengths.all fun (m, f) => m != f
+
 private def values : List Trial := [
+  { what := "field named as a measure, borrowed", text := lengthField,
+    holds := [("x", [2], 7), ("y", [5], 7), ("z", [6], 3), ("e", [7], 7)] },
   { what := "copy field updated through a reference", text := updateCopyThrough, holds := [("x", [3], 8), ("y", [4], 3)] },
   { what := "construction in a field", text := constructedField, holds := [("x", [3], 8), ("y", [5], 4), ("z", [6], 7)] },
   { what := "construction kept", text := constructedKept, holds := [("x", [3], 1), ("z", [5], 3)] }]
@@ -331,7 +350,7 @@ private def otherReferences : List String :=
   expect "the header lists a part of a parameter's referent"
     ((treeOf parameterLoop).any fun tree =>
       match SymCode.into (symOf tree) { fn := "settle", pos := [1], tag := "header" } with
-      | .header _ _ h => h.writes.map (fun (r, p) => (r, placeText p)) == [(referentName "slot", [".left"])]
+      | .header _ _ h => (h.writes.filter fun w => h.counted.map (·.root) != some w.1).map (fun (r, p) => (r, placeText p)) == [(referentName "slot", [".left"])]
       | _ => false) ++
   expect "a call through a binder outside a loop replaces the payload's value"
     (derivedValues (program (choiceDecl ++ bumpDecl) ([taken, "  let r = &m;"] ++ takenArm "r^" ["      bump(slot: a);"] ++
@@ -344,5 +363,38 @@ private def otherReferences : List String :=
 #eval show IO Unit from do
   let bad := (moves ++ values ++ matches_).flatMap Trial.failures ++ ends ++ derived ++ headers ++ otherReferences
   unless bad.isEmpty do throw (IO.userError ("more declared places: " ++ " | ".intercalate bad))
+
+/-! ## An input a join leaves out [STATE-4]
+
+The basis finds the inner arm's state contradictory, so the join after it is
+made without it. The arm moves one binding of the block outside, as every other
+way to the end does [LIV-1], and moves a part of another and makes that owner
+again. A moved binding stays a root of the state, so that input has each root
+the join has, as `Into.formedIn` asks (`State.hasRootsOf`). -/
+
+private def movedInLeftOut := withPurse ["  let t = Token(number: 5_u64, mark: 1_u64);", "  let k = s.count;", "  let n = 0_u64;",
+  "  if k <= 3_u64 {", "    if k > 5_u64 {", "      burn(old: move s.token);", "      set s = make_purse(first: 1_u64);",
+  "      burn(old: move t);", "      set n = 1_u64;", "    } else {", "      burn(old: move t);", "    }", "    set n = 2_u64;",
+  "  } else {", "    burn(old: move t);", "  }", "  let e = n;"]
+
+/-- The joins of a program that leave an input out: whether each has a root of
+the binding `x` of the statement at `pos`. -/
+private def leavingOut (text x : String) (pos : SPos) : List Bool :=
+  (treeOf text).toList.flatMap fun tree =>
+    let c := symOf tree
+    let states := Kernel.statesOf c srcDerives
+    c.table.filterMap fun (q, i) => match i with
+      | .join _ _ inputs =>
+        let ends := inputs.filterMap fun (p, acts) => (states.lookup p).map (·.applyAll acts)
+        if ends.any (basisContradictory _) then
+          some ((states.lookup q).any fun st => (st.rootVer (binderName x pos)).isSome)
+        else none
+      | _ => none
+
+#eval show IO Unit from do
+  let bad := Trial.failures { what := "moved in an arm left out", text := movedInLeftOut, holds := [("e", [5], 0)] }
+  unless bad.isEmpty do throw (IO.userError ("moves in an input left out: " ++ " | ".intercalate bad))
+#guard leavingOut movedInLeftOut "t" [1] == [true]
+#guard leavingOut movedInLeftOut "s" [0] == [true]
 
 end DeclaredPlaces
