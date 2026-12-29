@@ -62,6 +62,11 @@ theorem call_typed (reads : StateReading source prm sp bound) (hf : fn ∈ sourc
   rw [back, written_expr]
   exact typed
 
+theorem call_origins {R : Reader} {src : SourceProgram} {f : Frame SourcePt} {rd : ActReads (R.setting src)}
+    {written : Tree → Tree} {e : Tree} {ck : List Tree} (origin : RowOrigin R src f fn rd q written e)
+    (kids : e.kids = [.node "call" ck]) : ∀ n ∈ (callArgs ck).map (·.2), RowOrigin R src f fn rd q written n :=
+  fun n hn => origin_operands origin n (by rw [operandsOf, kids]; exact hn)
+
 end Typed
 
 /-! ## A place passed by reference existed when borrowed -/

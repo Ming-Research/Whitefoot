@@ -1,3 +1,4 @@
+import Whitefoot.Delivery
 import Whitefoot.StateTypes
 
 /-!
@@ -231,7 +232,8 @@ Use full suffixes, so an invented mixture of held and written endpoints
 cannot stand for a step of this row. -/
 def heldSteps (m : PartMove) : List Tree :=
   let nodes := ownNodes true (m.stmt.size + 1) m.stmt
-  (nodes.filter (·.prod == "place")).flatMap fun p => p.kids.drop 1
+  (nodes.filter fun n => ["call", "expr", "place"].contains n.prod).flatMap fun n =>
+    (Tree.all n.size n).filter (·.prod == "psuffix")
 
 def PartMove.SameCells (m : PartMove) (prm : RowParams) (src : Source) : Prop :=
   ∀ s ∈ heldSteps m, prm.subscript src (m.written s) = prm.subscript src s

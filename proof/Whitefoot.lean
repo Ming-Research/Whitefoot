@@ -2084,6 +2084,7 @@ import Whitefoot.DescribeProof.Expressions.Operations
 import Whitefoot.DescribeProof.Expressions.Arguments
 import Whitefoot.DescribeProof.Expressions.ArgumentStops
 import Whitefoot.DescribeProof.Expressions.CallCloses
+import Whitefoot.DescribeProof.Expressions.HeldOrigins
 import Whitefoot.DescribeProof.Expressions.CallPoints
 import Whitefoot.DescribeProof.Expressions.CallRows
 import Whitefoot.DescribeProof.Expressions.CallShape

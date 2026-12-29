@@ -131,7 +131,8 @@ structure StageCall (R : Reader) (src : SourceProgram) (p : SourcePt) (f : Sourc
   name : p.fn = f.name
   found : (R.source src).fn? p.fn = some f
   phase : p.phase = 0 ∨ 20 ≤ p.phase
-  reading : ∃ tree, (tree, rd, fuel, p.pos, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) f p
+  reading : ∃ tree, (tree, rd, fuel, p.pos, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) f p ∧
+    HeldOrigin.FromRow (R.params src) (R.source src) f p tree written e
   inside : (p.pos, written e) ∈ typedExprs f
   declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) f.name e = some dc
   args : ∃ nm result site, callInfoOf rd fuel dc nm result site = some (acts, info)
@@ -197,7 +198,7 @@ theorem stage_call (reads : R.Reads src) {p : SourcePt} (caller : p.caller = non
       (.inl ⟨moved, rfl, rfl⟩ : StageReads p (scopeReads (R.params src) (R.stateParams src) (R.source src) f p.pos) e0
         second (scopeReads (R.params src) (R.stateParams src) (R.source src) f p.pos) e0) declared
     refine ⟨scopeReads (R.params src) (R.stateParams src) (R.source src) f p.pos, s0.stmt.tokens.length * 4 + 8, id,
-      e0, dc, ⟨named, found, (RootTypes.stage_return stage).2.1, ⟨s0.stmt, ?_⟩, typed0, declared,
+      e0, dc, ⟨named, found, (RootTypes.stage_return stage).2.1, ⟨s0.stmt, ?_, .inl rfl⟩, typed0, declared,
         (each ed (edges ed he)).2 c called,
         ⟨pi, es, i, second, .node "return_stmt" [e0], { p with phase := afterListed es.length i }, info, stage',
           by rw [sc]; exact listed, ?_, ?_, fun act => ⟨whole act, ?_⟩⟩,
@@ -234,7 +235,7 @@ theorem stage_call (reads : R.Reads src) {p : SourcePt} (caller : p.caller = non
             ((rowExprs m.stmt).headD e0)) declared
       refine ⟨heldReads m p.pos (scopeReads (R.params src) (R.stateParams src) (R.source src) f p.pos),
         s0.stmt.tokens.length * 4 + 8, m.written, (rowExprs m.stmt).headD e0, dc,
-        ⟨named, found, (RootTypes.stage_return stage).2.1, ⟨m.stmt, ?_⟩, by rw [back]; exact typed0, declared,
+        ⟨named, found, (RootTypes.stage_return stage).2.1, ⟨m.stmt, ?_, HeldOrigin.staged caller stands stage there moved one⟩, by rw [back]; exact typed0, declared,
           (each ed (edges ed he)).2 c called,
           ⟨pi, es, i, true, m.stmt, { p with phase := afterListed es.length i }, info, stage',
             by rw [sc]; exact listed, ?_, ?_, fun act => ⟨whole act, ?_⟩⟩,

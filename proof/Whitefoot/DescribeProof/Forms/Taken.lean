@@ -337,7 +337,7 @@ expression. -/
 theorem does_expr (expressions : ExpressionsTake R src env entryStart m prior) (ready : Ready m s f)
     (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
-    (inside : (pos, w e) ∈ typedExprs fn) {name x : String}
+    (inside : (pos, w e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd pos w e) {name x : String}
     (gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name e =
       some (acts, x))
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ acts))
@@ -355,7 +355,7 @@ theorem does_expr (expressions : ExpressionsTake R src env entryStart m prior) (
       a.store acc := by
   obtain ⟨fin, walk, passes⟩ := ends_expr (P := SourcePt) (r := strand.reach) (R.params src) (R.source src)
     f.readAct rd.names fuel e a.store
-  obtain ⟨node, walks⟩ := expressions.values s f strand ready at_ fn fn_ tree rd fuel pos w reads e inside name acts x
+  obtain ⟨node, walks⟩ := expressions.values s f strand ready at_ fn fn_ tree rd fuel pos w reads e inside origin name acts x
     gives _ a held acc (along.inRow stood.valid.validWith edge)
   have target : BorrowAtEnd e fin := by
     rintro borrow t events p keys rfl
@@ -387,7 +387,7 @@ the edge, use it. The act after them does. -/
 theorem does_place (expressions : ExpressionsTake R src env entryStart m prior) (ready : Ready m s f)
     (at_ : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
     (reads : (tree, rd, fuel, pos, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {p : Tree}
-    (inside : Walked fn pos w p) (place : p.prod = "place") {name : String} {q : PlaceAt}
+    (inside : Walked fn pos w p) (origin : RowOrigin R src f fn rd pos w p) (place : p.prod = "place") {name : String} {q : PlaceAt}
     (gives : placeActs rd name fuel p = some (acts, q)) (along : Along R src m prior s f st0 inputs done a held)
     {later : List (Act (R.setting src))} (edge : OnEdge R src f st0 (done ++ acts ++ later))
     (uses : q.paths ≠ [] → ∃ act path, path ∈ q.paths ∧ act.place? = some path ∧
@@ -406,7 +406,7 @@ theorem does_place (expressions : ExpressionsTake R src env entryStart m prior) 
   obtain ⟨fin, walk, passes⟩ := ends_place (P := SourcePt) (r := strand.reach) (R.params src) (R.source src)
     f.readAct rd.names fuel p a.store
   obtain ⟨value, stop⟩ := walked along (DescribeProof.Formed.place_rootless gives) edge.before uses
-    (expressions.places s f strand ready at_ fn fn_ tree rd fuel pos w reads fuel (Nat.le_refl _) p place inside
+    (expressions.places s f strand ready at_ fn fn_ tree rd fuel pos w reads fuel (Nat.le_refl _) p place inside origin
       name acts q gives later _ a held acc
       (along.inRow (acts := acts ++ later) stood.valid.validWith (by rw [← List.append_assoc]; exact edge))
       ⟨k, a.store, stood.path, keepsComplete_refl _⟩ fin walk)
