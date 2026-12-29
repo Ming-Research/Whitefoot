@@ -95,18 +95,14 @@ def nextValues (m m' : Machine P) (old renewed : ActId → Valuation) (act : Act
 theorem nextValues_wait {m m' : Machine P} {old renewed : ActId → Valuation} {act : ActId}
     (before : act ∈ waitingActs m) (after : act ∈ waitingActs m') :
     nextValues m m' old renewed act = old act := by
-  simp [nextValues, List.contains_iff_mem.mpr before, List.contains_iff_mem.mpr after]
+  simp [nextValues, before, after]
 
 theorem nextValues_renew {m m' : Machine P} {old renewed : ActId → Valuation} {act : ActId}
     (change : act ∉ waitingActs m ∨ act ∉ waitingActs m') :
     nextValues m m' old renewed act = renewed act := by
   rcases change with before | after
-  · have no : (waitingActs m).contains act = false := by
-      exact Bool.eq_false_iff.mpr (fun yes => before (List.contains_iff_mem.mp yes))
-    simp [nextValues, no]
-  · have no : (waitingActs m').contains act = false := by
-      exact Bool.eq_false_iff.mpr (fun yes => after (List.contains_iff_mem.mp yes))
-    simp [nextValues, no]
+  · simp [nextValues, before]
+  · simp [nextValues, after]
 
 omit [Code C P] in
 /-- Lift the stack's uninterrupted-wait rule to the shared valuation. -/
