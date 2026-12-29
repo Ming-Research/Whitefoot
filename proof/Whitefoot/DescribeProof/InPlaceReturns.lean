@@ -70,7 +70,7 @@ theorem row_at_call {w : Witness R} {permits : HostPermits} {env : Env}
     {entryStart : EntryStart} {received : entryStart.Formed}
     {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
     (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior)
-    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {c : Control SourcePt}
     (row : CallRow R src prior s act made earlier g strand store events c)
