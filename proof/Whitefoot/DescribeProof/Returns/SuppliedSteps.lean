@@ -59,6 +59,7 @@ theorem between (h : DescribePremises w permits src env start received)
       · rw [← (List.cons.inj eq).1]
         exact .refl
       have ex := (soFar_before so (before.trans ret.before)).execution
+      have landed := (h.lands free ex).landed
       obtain ⟨⟨source, step⟩, prev⟩ :
           (∃ source, stepAt (R.started src start received) env u source = some v) ∧
           Execution (R.started src start received) env (u :: l) := ex
@@ -66,7 +67,7 @@ theorem between (h : DescribePremises w permits src env start received)
       have sub := (List.suffix_cons v (u :: l)).trans before
       obtain ⟨st, mem, f, top, act⟩ := input.survives u l earlier sub
       have path := newest_reached prev
-      obtain ⟨_, atU, agreed, edge⟩ := (h.lands free ex).landed.back path step
+      obtain ⟨_, atU, agreed, edge⟩ := landed.back path step
       have idSt : st.id = b.s := (ExitHistory.frame_ids atU earlierLive mem f top).symm.trans
         ((congrArg Prod.fst (act.trans input.same)).trans idK)
       have atSt := strand?_of_nodup (strandIds_nodup path) mem
