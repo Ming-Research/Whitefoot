@@ -241,6 +241,8 @@ theorem ArgumentActs.operands {acts : List (Act σ)} (h : ArgumentActs acts) : O
   unfold argumentAct at is
   split at is <;> first | rfl | cases is
 
+theorem ArgumentActs.rootless {acts : List (Act σ)} (h : ArgumentActs acts) : Rootless acts := h.operands.rootless
+
 theorem reading_argument (q : PlaceAt) (name : String) :
     Gives (q.reading (σ := σ) name) fun a => argumentAct a = true := by
   unfold PlaceAt.reading

@@ -189,7 +189,7 @@ statement would invalidate the reference. This covers steps of other
 strands and steps at a waiting guard as well. -/
 theorem held_through (reach : R.Reached m) (bound : BoundHere R act name) :
     m.ended = none → UsesAt m.trace (.binding act name) o → m.heldAt o (.statement act.1) = true := by
-  refine reach.invariant (fun n => n.ended = none → UsesAt n.trace (.binding act name) o →
+  refine reach.along (fun n => n.ended = none → UsesAt n.trace (.binding act name) o →
     n.heldAt o (.statement act.1) = true) ?_ ?_
   · rintro _ ⟨_, _, _, _, last, uses⟩
     obtain ⟨_, v, _, arg, ht, rfl⟩ := StartState.last_argument last

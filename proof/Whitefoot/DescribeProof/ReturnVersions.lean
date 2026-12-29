@@ -42,9 +42,9 @@ private theorem store_node {W : Place → Prop} {s t : Store} (changed : Changed
       have bad := off z mem
       rw [StateProof.covers_self] at bad
       cases bad
-    obtain ⟨_, _, _, _, before, after, len⟩ := changed.above p mem z cov ne off
-    rw [before, after]
-    simp only [Option.map_some, Owned.node, len]
+    rcases changed.above p mem z cov ne off with
+      ⟨_, _, _, _, before, after, len⟩ | ⟨_, _, before, after, len⟩ <;>
+      simp only [before, after, Option.map_some, Owned.node, len]
   · rw [changed.value fun p mem => ?_]
     unfold Place.overlaps
     rw [off p mem, Bool.false_or]
