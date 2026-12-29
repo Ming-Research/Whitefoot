@@ -56,8 +56,7 @@ theorem discard_ends {ck rest : List Tree} (formed : SourceFormed prm src)
     | (with_reducible refine SourceCall.ends ?_ (const_resume ?_)
        · exact expr.call_of (by assumption)
        exact source _ _ (by assumption))
-    | (refine SourceCall.start ?_ arrival.resume
-       exact expr.spawn_of (by assumption))
+    | spawnArgs expr then arrival.resume
     | (with_reducible refine Supplied.start ?_ ?_ arrival.resume
        all_goals first
          | exact (expr.instance_of formed (marker := some "spawn") (by assumption)).2

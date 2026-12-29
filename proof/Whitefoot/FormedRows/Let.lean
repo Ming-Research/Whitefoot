@@ -17,25 +17,17 @@ theorem Arrivals.point (h : Arrivals prm src f target) :
   obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp found
   exact ⟨rfl, rfl, h _ ha⟩
 
-theorem SourceCall.start {g : SourceFn} {as : List (String × Tree)} {fuel : Nat}
-    {scope : List (String × String)} {slot : Option Place} {resume : Option SourcePt} {pt : SourcePt}
-    (h : SourceCall src fuel g as) (ok : ∀ q, resume = some q → Next prm src f q) :
-    Flows src tail (Next prm src f) (withArgs prm src act scope fuel as fun args =>
-      match ownedAll (args.map (·.2)) with
-      | none => .outside "a starting call's argument that is a reference"
-      | some _ =>
-        match resume with
-        | some r =>
-          let walk := if slot.isNone then prm.resultRelease pt g else none
-          .finish (.start (entryOf g) args slot r walk)
-        | none => .outside whyNormalExit) := by
-  apply args_ends h.atoms
-  intro vs
-  split
-  · exact .outside _ (by decide +kernel)
-  cases resume with
-  | none => exact .outside _ (by decide +kernel)
-  | some r => exact .finish _ ⟨.function h.found, ok r rfl⟩
+macro "spawnArgs " expr:ident " then " resume:term : tactic =>
+  `(tactic| (rename_i hit
+             have spawned := Expression.spawn_of $expr hit
+             with_reducible refine args_ends spawned.atoms ?_
+             intro args
+             repeat' first
+               | (with_reducible refine .outside _ ?_; decide +kernel)
+               | (with_reducible refine .finish _ ?_
+                  exact ⟨.function spawned.found, $resume _ (by assumption)⟩)
+               | dsimp only
+               | split))
 
 macro "letStart " arrival:ident : tactic =>
   `(tactic| (refine flow_if (edge_ends (Arrivals.test $arrival)) ?_
@@ -55,8 +47,7 @@ theorem let_ends (formed : SourceFormed prm src) (kind : pi.stmt.prod = "let_stm
       | returnStep arrival
       | (with_reducible refine SourceCall.ends ?_ arrival.resume
          exact expr.call_of (by assumption))
-      | (refine SourceCall.start (pt := {fn := f.name, pos := pos, phase := _}) ?_ arrival.point
-         exact expr.spawn_of (by assumption))
+      | spawnArgs expr then arrival.point
       | (with_reducible refine Supplied.ends ?_ ?_ arrival.resume
          all_goals first
            | exact (expr.instance_of formed (marker := none) (by assumption)).2
