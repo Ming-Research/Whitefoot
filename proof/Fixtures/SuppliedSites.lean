@@ -1,6 +1,6 @@
 import Whitefoot.Walk
 import Fixtures.CallForms
-import Whitefoot.SourceSites
+import Whitefoot.Prelude.LinkedSites
 
 /-! # Overlap of calls with linked declarations [PAR-1] -/
 
@@ -19,8 +19,12 @@ def projections : Option Bool := do
   let r ← linkedDecl read.fn read.contract (some read.fn.name)
   let len : RowRegion := { path := [], selection := .measure "len" }
   let next : RowRegion := { path := [], selection := .window "next" }
-  return p.effects == [(true, "window", len), (true, "window", next)] &&
-    r.effects == [(false, "shared", { path := [] })]
+  let matchesRows := fun (x y : LinkedDecl) =>
+    x.effects == [(true, "window", len), (true, "window", next)] &&
+    y.effects == [(false, "shared", { path := [] })]
+  return matchesRows p r && !matchesRows p { r with effects := [] } &&
+    !matchesRows { p with effects := p.effects.take 1 } r &&
+    !matchesRows { p with effects := [(true, "window", len), (true, "window", len)] } r
 
 #guard projections == some true
 
@@ -92,7 +96,7 @@ def waiting : Option Bool := do
   let ctx := MemberCtx.of l.prm l.src f [] (.statement [0] [0])
   let [(_, call)] := ctx.nodes.filter fun n => n.2.prod == "call" | none
   let target ← instanceAt l.prm f.name call
-  return target.waits && ctx.waits && !(sitesOf l.prm l.src).any (·.fn == f.name)
+  return target.waits && ctx.view.mayWait && !(sitesOf l.prm l.src).any (·.fn == f.name)
 
 /-- Whether each iteration reads a different clock or all read clock zero.
 An empty certificate asks for the same separation as an obligation. -/
@@ -171,10 +175,70 @@ private def observe {C P : Type} [Code C P] (c : C) (env : Env) (takeSite : Bool
 def execution (takeSite : Bool) : Option Bool := do
   let env := { CallForms.answering [(([], 0), Fixture.statusV 0)] with overlap := fun _ _ => takeSite }
   let l ← CallForms.link ringProgram.1 ringProgram.2 [] env
-  let c := siteCodeOf { source := l.src, params := l.prm }
+  let c := l.code.withSites l.src l.prm
   return observe c env takeSite 200 false false (Machine.start c)
 
 #guard execution false == some true
 #guard execution true == some true
+
+/-- The host records the call under the member origin in both orders.
+The exit status is obtained by the parent after the member returns. -/
+def hostExecution (takeSite : Bool) : Option Bool := do
+  let instant := Owned.agg false 0 (.full (.int 64 false 5) .nil)
+  let clock := Owned.agg false 0 .nil
+  let env := { CallForms.answering [(([0], 0), instant), (([], 0), Fixture.statusV 0)] [.owned clock] with
+               overlap := fun _ _ => takeSite }
+  let l ← CallForms.link (FirstCaseCorners.textOf [
+    "fn main(c: std::time::Clock) -> status: std::process::ExitStatus pure {",
+    "  let a = std::time::now(clock: &c);", "  let b = 0_u8;", CallForms.exits "b", "}"]) [] [] env
+  let c := { l with code := l.code.withSites l.src l.prm }
+  let .ended h m := Kernel.run (c.withInputs clock) env 200 | return false
+  let trace := m.trace.toList
+  return h == .owned (Fixture.statusV 0) && m.members.any (fun (_, k) => k.taken == takeSite) &&
+    CallForms.hostCalls trace == [("std::time::now", []), ("std::process::exit_status", [CallForms.codeV 0])] &&
+    trace.any fun e => match e.kind with
+      | .hostNow "std::time::now" [] 0 v ws _ => e.origin == [0] && v == .owned instant && ws == [.owned clock]
+      | _ => false
+
+#guard hostExecution false == some true
+#guard hostExecution true == some true
+
+/-- An append establishes the nonempty precondition only in the sequential
+state. Entering the take at the append's entry loses exactly that fact. -/
+def needsAppend : Option Bool := do
+  let byte := Ty.int 8 false
+  let slots := Ty.prelude "Slots" [byte] [.lit 2]
+  let l ← CallForms.link (FirstCaseCorners.textOf (CallForms.mainOf [
+    "  let w = slots_new::<u8, 2>();", "  place_back(window: &w, value: 7_u8);",
+    "  let x = take_back(window: &w);", CallForms.exits "x"]))
+    [("slots_new", [byte], [.lit 2]), ("place_back", [slots, byte], []), ("take_back", [slots, byte], [])]
+  let f ← l.src.fn? "main"
+  let debts := fun start =>
+    let m := SoloMember.statement [start] [2]
+    m.unproved l.prm l.src f (soloCode l.prm l.src f [m])
+  let [why] := debts 1 | return false
+  return (debts 2).isEmpty && why.startsWith "a requirement of take_back" &&
+    !(sitesOf l.prm l.src).any fun s => s.positions.contains [1] && s.positions.contains [2]
+
+#eval show IO Unit from do
+  unless needsAppend == some true do throw (IO.userError "take_back must require the preceding append")
+
+private def refused (lines : List String) (picks : List CallForms.Pick) (word : Bool) : Option Bool := do
+  let l ← CallForms.link (FirstCaseCorners.textOf (helper (lines ++ ["  let x = 0_u8;"]))) picks
+  let f ← l.src.fn? "check"
+  let c := MemberCtx.of l.prm l.src f [] (.statement [0] [0])
+  let j := siteJudges l.prm l.src [] []
+  return c.accesses.all (·.place.isSome) && !c.waits &&
+    (if word then j.reachesWord c.boundaries else j.writesHandle c.view) &&
+    !(sitesOf l.prm l.src).any (·.fn == f.name)
+
+#guard refused ["fn check() -> result: unit pure {", "  let d = decision_cell_new();"]
+    [("decision_cell_new", [], [])] true == some true
+
+#guard refused [
+    "fn check(w: &Slots<Shared<u8>, 2>, v: Shared<u8>) -> result: unit writes(w) contract {",
+    "  requires w^.len < w^.cap;", "} {", "  place_back(window: w, value: move v);"]
+    [("place_back", [Ty.prelude "Slots" [Ty.prelude "Shared" [.int 8 false]] [.lit 2],
+      Ty.prelude "Shared" [.int 8 false]], [])] false == some true
 
 end SuppliedSites
