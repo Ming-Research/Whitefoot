@@ -75,4 +75,37 @@ theorem supplied_comparison (h : DescribePremises w permits src env start receiv
     obtain ⟨_, there, _⟩ := constant_there (env := env) (received := received) h.reads hk
     exact (same x ty k hk).trans ((there b.made reach).trans (there next (newest_reached ex)).symm)
 
+/-- Transport a supplied entry comparison through the declaration.
+Only the close case can add guarantees. It has no reference operands. -/
+theorem declared_comparison {t : CallTarget} {sig : EntrySig (R.setting src)}
+    {ty : (R.setting src).Ty} {written : List (R.setting src).Ty} {d : DeclaredFn (R.setting src)}
+    {info : CallInfo (R.setting src)} {before : List (Act (R.setting src))}
+    (agrees : DeclarationAgrees R src t sig ty written d)
+    (declared : (R.stateParams src).declared t.name = some d)
+    (given : CallEdges.Given (R.stateParams src) before info) (name : t.name = info.callee)
+    (entered : EntryFrame.Entered sig info)
+    (clauses : ParameterClausesAgree sig d)
+    (close : t.closes = true → ∀ p ∈ sig.params, p.2.2 = false)
+    (s : Store) (params : List (RootEntry (R.setting src).toRelSetting))
+    (checked : comparedApart (R.setting src) sig s params = true) :
+    comparedApart (R.setting src) info.sig s params = true := by
+  unfold comparedApart at checked ⊢
+  by_cases isClose : t.closes = true
+  · rw [comparison_values agrees.formed entered.same (close isClose)]
+    rfl
+  obtain ⟨other, found, contract, ctx, _⟩ := given.contract
+  rw [← name] at found
+  obtain rfl := Option.some.inj (declared.symm.trans found)
+  have same : info.contract = sig.contract := by
+    rw [contract, agrees.contract, if_neg isClose]
+    simp [Contract.promising]
+  rw [comparison_signature agrees.formed entered.same (name.symm.trans agrees.name.symm) same]
+  · exact checked
+  · rintro ⟨x, ty, ref⟩ mem flag k kind
+    change ref = true at flag
+    subst ref
+    change (invariantPositions _ info.ctx).filterMap (carriedAt _ x k) = _
+    rw [ctx]
+    exact clauses x ty mem k kind
+
 end Kernel.DescribeProof.Returns
