@@ -902,3 +902,35 @@ def borrowedTwice (swap : Bool) : Option Bool := do
 #guard callVerdicts (borrowProgram false "  set i = 0_u64;\n" "reads(a[i])") == some ["EFF-2"]
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+def repeatedSwap (row : String) := bundle
+  ("fn check(a: &Array<u64, 4>, i: u64) -> result: unit " ++ row ++ " contract {\n" ++
+   "  requires i < 4_u64;\n} {\n  swap(first: &a^[i], second: &a^[i]);\n  return unit;\n}\n" ++
+   "fn main() -> result: unit pure { return unit; }\n")
+
+def swapCaptures : Option Bool := do
+  let program := readChapters given (repeatedSwap "writes(a[i])") []
+  let data ← program.calls.toOption
+  let slot ← program.built.callables.find? (·.inst.fn.name == "check")
+  let rd ← data.readings.lookup slot.name
+  let part ← (data.points.bodies.parts.lookup slot.name).join
+  let (_, j) ← data.points.bodies.nodeAt slot.name ([0], 0)
+  let o := data.nodeStates slot.name j
+  let [left, right] := (part.captures.mergeSort fun x y =>
+    (startOf x.2.2.2).getD 0 <= (startOf y.2.2.2).getD 0).map Prod.fst | none
+  let [p, q] := (rd.view.contributes j).filter (·.write) | none
+  let check := fun (a : PathAccess) (k : Sym) =>
+    o.stepwise a.path && match o.resolve a.path with
+    | some (.path ⟨.refParam "a", [.index _ sym]⟩) => sym == k
+    | _ => false
+  return left != right && check p left && check q right
+
+#guard swapCaptures == some true
+#guard callVerdicts (repeatedSwap "writes(a[i])") == some []
+#guard (borrowRows (repeatedSwap "writes(a[i])")).any fun rows =>
+  (rows.filter (·.write)).map (·.path.steps) == [[.index "i"], [.index "i"]]
+#guard callVerdicts (repeatedSwap "reads(a[i])") == some ["EFF-2"]
+
+end Kernel.ReadProgram.Fixtures
