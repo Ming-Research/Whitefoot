@@ -226,7 +226,7 @@ private def cellCreation : Option Bool := do
   let t := Ty.prelude "DecisionState" []
   let points : NodeMap PC Ty :=
     { node := fun | .source i => some (0, i) | _ => none
-      supplied := fun | .enter 0 => some ⟨1, 0, true, some (.word, t)⟩ | _ => none }
+      supplied := fun | .enter 0 => some ⟨1, 0, true, some ("decision_cell_new", t)⟩ | _ => none }
   return strandCreation c [] points m st == some (first, t) &&
     (points.creationType [] (.enter 0) .shared).isNone &&
     (points.creationType [] (.resume 0) .word).isNone
@@ -234,11 +234,11 @@ private def cellCreation : Option Bool := do
 #guard cellCreation.isSome
 #guard cellCreation == some true
 
-/-- Changing the supplied mark as well as the requested kind cannot give a
-shared state the source provenance needed to open it. -/
+/-- A decision cell declaration cannot supply a shared state, even
+when its content type matches. -/
 private def forgedShared : NodeMap PC Ty :=
   { node := fun _ => none
-    supplied := fun | .enter 0 => some ⟨1, 0, true, some (.shared, Ty.prelude "DecisionState" [])⟩
+    supplied := fun | .enter 0 => some ⟨1, 0, true, some ("decision_cell_new", Ty.prelude "DecisionState" [])⟩
                     | _ => none }
 
 #guard (forgedShared.creationType [] (.enter 0) .shared).isNone

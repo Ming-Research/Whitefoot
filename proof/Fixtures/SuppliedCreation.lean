@@ -32,7 +32,7 @@ private def source (ds : List (Definition Pt)) (i : Nat) (a : ActId) : Row Pt :=
 private def points : NodeMap Pt Ty where
   node | .source i => some (0, i) | _ => none
   supplied
-    | .enter 0 => some ⟨1, 0, true, some (.word, content)⟩
+    | .enter 0 => some ⟨1, 0, true, some ("decision_cell_new", content)⟩
     | .resume 0 => some ⟨1, 0, false, none⟩
     | _ => none
 

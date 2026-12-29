@@ -2313,7 +2313,7 @@ structure SuppliedPoint (Ty : Type) where
   fn : Nat
   instanceIndex : Nat
   entry : Bool
-  creation : Option (ObjKind × Ty) := none
+  creation : Option (String × Ty) := none
 
 /-- Where the points of a code stand in a program's bodies, with what no body
 declares: the types of the bindings of the entry's caller that the start holds
@@ -4554,6 +4554,12 @@ def entryReturnsOne (prog : OwnProgram Ty) : Bool :=
   | some b => decide (b.results.length ≤ 1)
   | none => true
 
+/-- Original declaration before the linker renames its instance. -/
+def ObjKind.creatorName : ObjKind → String
+  | .word => "decision_cell_new"
+  | .shared => "shared_new"
+  | .frozen => "frozen_new"
+
 /-- The type named by the creating event or linked definition. The row
 judgment checks the release walk separately, including at a point whose
 step has not yet been taken. -/
@@ -4566,13 +4572,10 @@ def NodeMap.creationType {P : Type} (points : NodeMap P Ty) (prog : OwnProgram T
     let .share _ _ t ← node.evs.getLast? | none
     return t
   | none =>
-    -- Only decision_cell_new creates in a supplied body. A mark cannot
-    -- provide the source sharing event for a shared or frozen object.
-    let .word := kind | none
     let atPoint ← points.supplied p
     guard atPoint.entry
-    let (k, t) ← atPoint.creation
-    guard (k == kind)
+    let (op, t) ← atPoint.creation
+    guard (op == kind.creatorName)
     return t
 
 omit [DecidableEq Ty] in

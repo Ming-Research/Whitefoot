@@ -354,7 +354,7 @@ private def sharedBirth : Option Bool := do
   let start : Machine LP := Machine.start c
   let points : NodeMap LP Ty :=
     { node := fun _ => none
-      supplied := fun | .enter 0 => some ⟨1, 0, true, some (.shared, byte)⟩ | _ => none }
+      supplied := fun | .enter 0 => some ⟨1, 0, true, some ("shared_new", byte)⟩ | _ => none }
   (walk c p.env start 64 ⟨start, .refl _⟩).findSome? fun u => do
     let m := u.val
     let st ← m.strand? []

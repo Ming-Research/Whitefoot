@@ -51,7 +51,7 @@ theorem creation_type (h : LandsAt w permits src env start received m)
     omega))
   obtain ⟨z, store, evs, k, walk, v, d, next, run, row, id⟩ := birth.row ran
   obtain ⟨g, j, b, node, y, from_, t, point, body, atNode, last, _⟩ :=
-    creates_at ran.source s z f store evs k walk v d next run row (fun _ => by
+    creates_at ran.source s z f store evs k walk v d next run row (by
       have here := Realized.realizesAt_of (R := w.realized src env start received) ran.source.1
         (m := n) (.inr ⟨trivial, rfl⟩)
       obtain ⟨_, _, point, _⟩ := here.rows s z f run

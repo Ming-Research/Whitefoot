@@ -235,9 +235,12 @@ theorem recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
     obtain ⟨strand, fn, s0, st0, inputs, H⟩ := here_of ran covered (so.before _ before) ready
       (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain ran ready) row)
     obtain ⟨acts, x, ty1, listed, typed⟩ := ObjectRows.created_listed H h.accepts h.reads h.laws row
+    have here := Realized.realizesAt_of (R := w.realized src env start received) ran.source.1
+      (m := n) (.inr ⟨trivial, rfl⟩)
+    obtain ⟨_, _, source, _⟩ := here.rows s st f run
     have creates := creates_at ran.source
     obtain ⟨g, j, b, node, y, from_, t, point, body, at_, last, _⟩ 
-      := creates s st f store es .shared walk v d next run row (by intro eq; cases eq)
+      := creates s st f store es .shared walk v d next run row (Option.ne_none_iff_exists'.mpr ⟨_, source⟩)
     have type1 := h.created f.point acts x st0 g j b node listed H.state point body at_ ty1 y from_ t typed last
     have path : Reaches (R.started src start received) env n' made := by
       rcases Nat.lt_or_ge later.length earlier.length with lt | le
