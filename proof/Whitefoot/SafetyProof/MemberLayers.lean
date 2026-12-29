@@ -130,13 +130,21 @@ theorem scaledHistory {src : Source} {code : SrcCode (siteStateSetting src)}
     (∃ made, (productHistory st, made) ∈ (siteProducts src code).get) ∧
     ∀ made, (productHistory st, made) ∈ (siteProducts src code).get →
       derivesWith src made st (.holds place n goal (some steps)) = true := by
-  simp only [siteDerivationFor, scaled, ite_true, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at derived
+  let obligation := Obligation.holds place n goal (some steps)
+  let paths := (siteProducts src code).get.filter fun x => x.1 == productHistory st
+  change (if steps.any (fun | .scaled .. => true | _ => false) then
+    !paths.isEmpty && paths.all (fun x => derivesWith src x.2 st obligation)
+    else siteDerives src st obligation) = true at derived
+  split at derived
+  case isFalse absent => exact False.elim (absent scaled)
+  simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at derived
   obtain ⟨nonempty,all⟩ := derived
   constructor
   · obtain ⟨⟨key,made⟩,mem⟩ := List.exists_mem_of_ne_nil _ nonempty
     obtain ⟨listed,same⟩ := List.mem_filter.mp mem
     have eq : key = productHistory st := beq_iff_eq.mp same
-    exact ⟨made, eq ▸ listed⟩
+    subst key
+    exact ⟨made, listed⟩
   · intro made listed
     exact List.all_eq_true.mp all (productHistory st,made) (List.mem_filter.mpr ⟨listed,beq_self_eq_true _⟩)
 
