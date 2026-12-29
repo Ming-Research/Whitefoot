@@ -118,6 +118,14 @@ theorem Retained.transfer {b s h} (old : Retained b s h) {t : Store} {events : L
     rw [agree l hl]
     exact old.lookup l hl
 
+/-- An independent write transports the original occurrences, even when
+another field of the same root changes. -/
+theorem Retained.put {b s h} (old : Retained b s h) {t : Store} {p : Place} {v : Option Held}
+    (write : s.put p v = some t) (apart : ∀ l ∈ b.links, p.overlaps l.place = false)
+    {events : List Event} (safe : Intact b.links events) :
+    Retained b t (h ++ events.toArray) :=
+  old.transfer safe fun l hl => StateProof.get?_put_apart write (apart l hl)
+
 /-- The kind is supplied by typing. Existence, the live bit and the
 positive count follow from this very occurrence. -/
 def Kind (m : Machine P) (o : ObjId) (k : ObjKind) : Prop :=
@@ -174,6 +182,12 @@ theorem Occurs.earlier {r es} (h : Occurs c r) (before : r.before es) :
   have eq : ({ kind := .read, place := r.access.place } : Access) = r.access := by rw [h.actual]
   rw [eq]
   exact List.mem_cons_self
+
+theorem Occurs.storeBefore {r} (h : Occurs c r) :
+    c.row.storeBefore c.strand.reach c.frame.point c.machine.store
+      (RowEvent.accesses r.prior).length = some r.store := by
+  obtain ⟨_, path⟩ := h.instruction
+  exact path.storeBefore
 
 def history (c : Context P) (es : List RowEvent) : History :=
   c.machine.trace ++ (es.map fun e =>
@@ -240,6 +254,14 @@ inductive Source (c : Context P) : List RowEvent → Store → Place → Route �
         ((history c es).toList.drop (history c r.prior).size))
       (target : p.root = .frozen o) (kind : Kind c.machine o .frozen) :
       Source c es s p (.nested parent i r) o
+
+/-- The direct case still supplies the original concrete selection. -/
+theorem Crossing.selects {es r o} (read : Crossing c es r o)
+    (local_ : LocalTo [c.machine.store] c.frame.act c.strand.reach.redirect r.access.place)
+    (root : (∃ a n, r.access.place.root = .binding a n) ∨
+        ∃ t, r.access.place.root = .state t ∧ t ∈ c.strand.reach.holding) :
+    SelectsHandle c.machine.store c.strand c.frame (ReadIn (RowEvent.accesses es)) o :=
+  .selected (read.occurs.earlier read.earlier) local_ read.lookup List.mem_cons_self root
 
 /-- Proof of the frozen component for this evaluation, without any
 whole-execution locality or safety premise. -/
@@ -325,7 +347,7 @@ def At (c : Context P) (es : List RowEvent) (ops : Operands) (prior : List Acces
     ev.use.before es ∧ RowEvent.accesses ev.use.prior = prior ∧ ev.use.access.place = p ∧ Checked c ev o
 
 /-- Same non-frozen obligations as RowFacts. Only words take a live-root
-premise. Header words must actually be word places. -/
+premise. The control retains state liveness for each atomic target. -/
 structure Rest (c : Context P) (env : Env) (es : List RowEvent) (ctl : Control P)
     (selected : ObjId → Prop) : Prop where
   supplied : ctl.receivesValue env c.machine c.frame.origin = true

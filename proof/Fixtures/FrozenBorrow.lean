@@ -111,11 +111,23 @@ def probeStore : Store :=
   { acts := loan.acts, roots := [(g.place.root, .owned (.handle zero)),
       (param.place.root, lent.value), (frozenValue.root, .owned (OwnFixture.u 5))] }
 
-def probe : Context Nat :=
+inductive Operand where
+  | byHandle
+  | byRef
+
+def resolved (op : Operand) (handle ref : Held) : Row Nat :=
+  match op, handle, ref with
+  | .byHandle, .owned (.handle i), _ => .read ⟨.frozen i, []⟩ fun _ => .finish (.goto 1)
+  | .byRef, _, .ref p _ => .read p fun _ => .finish (.goto 1)
+  | _, _, _ => .outside "wrong operand"
+
+def probeFor (op : Operand) : Context Nat :=
   ⟨{ store := probeStore, objects := [(zero, {kind := .frozen, handles := 1})],
      trace := #[⟨[], .refBind param.place.root [frozenValue] lent.value.support, [], false⟩, take "f"] },
    { id := [], frames := [probeFrame] }, probeFrame,
-   .read g.place fun _ => .read param.place fun _ => .read frozenValue fun _ => .finish (.goto 1)⟩
+   .read g.place fun h => .read param.place (resolved op h)⟩
+
+def probe := probeFor .byHandle
 
 def gr : Read := ⟨[], probeStore, g.place, g, .owned (.handle zero)⟩
 def rr : Read := ⟨[.access g none], probeStore, param.place, param, lent.value⟩
@@ -148,7 +160,16 @@ theorem directG : Checked probe ⟨vr, .direct gr⟩ zero := by
     cases get
     rfl
 
-theorem stale : ¬ Checked probe ⟨vr, .borrowed rr oldLoan 0⟩ zero := by
+def evaluated (op : Operand) : Evaluation :=
+  ⟨vr, match op with
+       | .byHandle => .direct gr
+       | .byRef => .borrowed rr oldLoan 0⟩
+
+theorem refUse : Occurs (probeFor .byRef) vr := by
+  refine ⟨⟨_, .step (.step .entry (.read (a := g) (v := gr.result) rfl ?_ ?_))
+    (.read (a := param) (v := rr.result) rfl ?_ ?_)⟩, rfl, ?_, rfl⟩ <;> rfl
+
+theorem stale : ¬ Checked (probeFor .byRef) (evaluated .byRef) zero := by
   intro h
   cases h.source with
   | borrowed _ _ _ _ base _ _ _ =>
@@ -157,7 +178,12 @@ theorem stale : ¬ Checked probe ⟨vr, .borrowed rr oldLoan 0⟩ zero := by
     cases missing
 
 /-- Forgetting which operand supplied the final access loses the refusal. -/
-theorem unrestricted : ∃ route, Checked probe ⟨vr, route⟩ zero := ⟨_, directG⟩
+theorem unrestricted : ∃ route, Checked (probeFor .byRef) ⟨vr, route⟩ zero := by
+  have first : Crossing (probeFor .byRef) vr.prior gr zero :=
+    ⟨⟨⟨_, .entry⟩, rfl, rfl, rfl⟩, readG.earlier, rfl, rfl⟩
+  cases directG.source with
+  | direct _ local_ root kept intact target kind =>
+    exact ⟨.direct gr, refUse, .direct first local_ root kept intact target kind⟩
 
 end RowPlaces.Frozen
 
@@ -384,7 +410,7 @@ theorem layeredLive :
 
 /-- The old handle has gone but its deferred cleanup has not run. -/
 def released : Machine SourcePt :=
-  match Machine.release Owned.handles initial [] (callerLink "k").place with
+  match Kernel.release Owned.handles initial [] (callerLink "k").place with
   | .ok (m, _) => m
   | .error _ => initial
 
@@ -396,5 +422,65 @@ theorem premature :
   have bad : (none : Option Held) = some (.owned (.handle zero)) :=
     h.lookup (callerLink "k") List.mem_cons_self
   cases bad
+
+end RowPlaces.Frozen
+
+namespace RowPlaces.Frozen
+open Kernel Kernel.FrozenBorrow OwnFixture.EntryStartTesting
+
+/-- An intervening write to the other holder has no effect on this
+formation. Both the concrete edit and its event belong to the premise. -/
+theorem independent :
+    ∃ t, (viaCaller "f").formed.put (callerLink "g").place (some (.owned (OwnFixture.u 5))) = some t ∧
+      Retained (viaCaller "f") t #[replace "g"] := by
+  have old : Retained (viaCaller "f") (viaCaller "f").formed #[] :=
+    ⟨Nat.zero_le _, by intro _ _ e he; cases he, twoEntries.1.lookup⟩
+  let edit := (viaCaller "f").formed.put (callerLink "g").place (some (.owned (OwnFixture.u 5)))
+  have someEdit : edit.isSome = true := by decide +kernel
+  have eq : edit = some (edit.get someEdit) := (Option.some_get someEdit).symm
+  refine ⟨_, eq, old.put (events := [replace "g"]) eq ?_ ((intactOne _ _).mpr rfl)⟩
+  intro l hl
+  obtain rfl := List.mem_singleton.mp hl
+  rfl
+
+/-- The two objects have equal contents. Neither a matching payload
+nor its kind can substitute for the selected identity. -/
+def twins : Context Nat :=
+  { probe with machine := { probe.machine with
+      store := { probeStore with roots := (inside.root, .owned (OwnFixture.u 5)) :: probeStore.roots }
+      objects := (innerId, {kind := .frozen, handles := 1}) :: probe.machine.objects } }
+
+theorem wrongObject :
+    twins.machine.store.get? inside = twins.machine.store.get? frozenValue ∧
+    ¬ Checked twins (evaluated .byHandle) innerId := by
+  refine ⟨rfl, fun h => ?_⟩
+  have bad : Root.frozen zero = Root.frozen innerId := h.source.root
+  cases bad
+
+/-- Ending the reference binding invalidates it while the retained
+handle remains in place. -/
+def expired : Context SourcePt :=
+  { context with machine := initial.emit [] [.scopeEnd [param.place.root]] }
+
+theorem expiredRef :
+    expired.machine.liveRoot zero frozenValue.root = true ∧
+    ¬ Checked expired ⟨useValue, .borrowed reference lent 1⟩ zero := by
+  refine ⟨rfl, fun h => ?_⟩
+  cases h.source with
+  | borrowed _ _ _ binding _ _ _ _ =>
+    have no : refValid (history expired useValue.prior) param.place.root = false := by decide +kernel
+    exact Bool.false_ne_true (no.symm.trans binding.2.2.2.2.2)
+
+/-- The support of an empty range includes its base and its captured
+selector. Each can carry a different retaining chain. -/
+theorem rangeSupport :
+    ({ lent with value := .range frozenValue.run [] [inside] } : Loan).formedAt zero ∧
+    ({ passedLoan inside bothLinks with value := .range frozenValue.run [] [inside] } : Loan).formedAt innerId := by
+  refine ⟨⟨entryLoan.formation.1, entryLoan.lookup, .inr (by decide +kernel), rfl⟩,
+    ⟨.inner innerLink entryLoan.formation.1 rfl, ?_, .inr (by decide +kernel), rfl⟩⟩
+  intro l hl
+  change l ∈ bothLinks at hl
+  simp only [bothLinks, List.mem_cons, List.not_mem_nil, or_false] at hl
+  rcases hl with rfl | rfl <;> rfl
 
 end RowPlaces.Frozen
