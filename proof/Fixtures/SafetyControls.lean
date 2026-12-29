@@ -681,6 +681,28 @@ theorem lending_trusted :
     lendingReader.TrustedBase (fun _ => True) lendingProgram firstCaseEnv (lendingStart (.ref lentPlace)) :=
   trusted (by decide +kernel) (lending_startFormed ⟨rfl, by decide⟩)
 
+/-- The access bound in SuppliedMeets compares writes by place. At one
+and the same permitted place, taking and then replacing a byte ends the
+reference, even though its binding and the final value can be identical. -/
+private def lentAccess (kind : AccessKind) : Option Bool := do
+  let start := lendingStart (.ref lentPlace)
+  let sig ← lendingReader.entrySig lendingProgram
+  let a := arrivalOf lendingReader lendingProgram start
+  let params := (entryFrame lendingSetting sig a).roots
+  let parts ← comparisonParts lendingSetting sig a.entry params
+  let access : Access := { kind, place := lentPlace }
+  guard (comparedApart lendingSetting sig a.entry params && access.writes &&
+    parts.any fun p => p.writes && p.place.covers access.place)
+  let r := Root.binding start.act "r"
+  let history := (lendingReader.startOf lendingProgram start).trace
+  let after := (history.push ⟨[], .access access, [], false⟩).push
+    ⟨[], .access { kind := .write, place := lentPlace }, [], false⟩
+  guard (refValid history r && decide (lastBind after r = lastBind history r))
+  return refValid after r
+
+#guard lentAccess .write == some true
+#guard lentAccess .consume == some false
+
 /-- The trusted base refuses a value in the place of the reference. -/
 theorem value_not_trusted (permits : HostPermits) (env : Env) :
     ¬ lendingReader.TrustedBase permits lendingProgram env (lendingStart (.owned (.int 8 false 4))) := by
