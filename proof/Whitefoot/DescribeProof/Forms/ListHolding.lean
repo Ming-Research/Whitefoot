@@ -90,6 +90,7 @@ theorem host_slots {prm : RowParams} {src : Source} {scope : List (String × Str
     (sc : ScopePlain scope) (straight : r.redirect = []) (plain : StorePlain u)
     (ran : execRow r (targetRow mk prm src act scope fuel target args dest resume) u acc =
       .ok t events (.host fn vs waits d writes next)) :
+    d = dest ∧ resume = some next ∧ (∃ names, target.kind = .host fn names false) ∧
     (∀ j, t.get? (listSlot act j) = u.get? (listSlot act j)) ∧
     ∀ j, ∀ p ∈ writes, p.overlaps (listSlot act j) = false := by
   unfold targetRow at ran
@@ -114,7 +115,7 @@ theorem host_slots {prm : RowParams} {src : Source} {scope : List (String × Str
         | false =>
           simp only [Bool.false_eq_true, ↓reduceIte, execRow] at rest
           cases rest
-          refine ⟨same, ?_⟩
+          refine ⟨rfl, rfl, ⟨written, kind⟩, same, ?_⟩
           intro j p mem
           obtain ⟨x, _, hp⟩ := List.mem_flatMap.mp mem
           have all := boundArgs_plain (refs := referencesOf target.params) clean
