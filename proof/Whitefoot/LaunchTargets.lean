@@ -265,6 +265,39 @@ theorem Preserved.advance {T P : Type} {tc : TypeCells T} {rt : Root → Option 
   · exact RowEdit.storageAt_put put fun above =>
       Nat.le_trans (ov_covers_iff.mp covers).2.length_le (safe wr (ov_covers_trans above covers))
 
+/-- The row's REF-2 tests protect a single target from strict ancestor
+writes and a range base from all covering writes, even for an empty list. -/
+theorem Preserved.keeps {C P T : Type} [Code C P] [DecidableEq T]
+    {d : RowRun C P T} {event : RowAccess d} {h : Holder T} {w : RowSelection T}
+    {x : Sel} {before : Store} {tc : TypeCells T} {rt : Root → Option T}
+    (saved : Preserved tc rt before event.before d.f.act w.loc.root x)
+    (held : w.held.sel? = some x) (targets : w.held.targets = some w.targets)
+    (keep : event.Keeps h w)
+    (binding : RowEdit.bindingsKept d.f.act h.name w.loc.root event.access) :
+    Preserved tc rt before event.after d.f.act w.loc.root x := by
+  apply saved.advance event.advance
+  · rcases binding with read | ⟨_, roots⟩
+    · exact .inl read
+    right
+    intro y
+    constructor <;> intro eq <;> rw [eq] at roots <;> exact roots
+  · intro wr above
+    have tests := keepsPathTests_of_keepsTests (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp keep).1).1
+    obtain ⟨points, bases⟩ := RowEdit.kept_positions tests wr
+    cases value : w.held with
+    | owned => rw [value] at held; cases held
+    | ref q keys =>
+      rw [value] at held targets
+      cases held
+      apply points q _ above
+      rw [← Option.some.inj targets]
+      exact List.mem_singleton_self _
+    | range b es keys =>
+      rw [value] at held
+      cases held
+      have clear := bases b (by rw [value]; rfl)
+      exact absurd above (by rw [Sel.storage, clear]; decide)
+
 /-- The physical storage bases on the original walk keep their declared
 types. Only ancestors of the live result need fit in the new store. -/
 structure Live {T : Type} (tc : TypeCells T) (rt : Root → Option T) (holes : List Place)
@@ -348,6 +381,84 @@ theorem reread {L : Ledger} {act : ActId} {loop : SPos} {r : String} {e : LastBo
   simp only [headerTarget, entry, Option.bind_some, path, numbers, last,
     TargetIdentities.renew, ite_true, held]
 
+private def Complete (q : TargetPlace) : Prop :=
+  q.current = none ∧ q.place.steps.all isKept = true
+
+private theorem completeStep {q : ResolvedPlace} {a : StepR String} {os : List SiteOffset} {ty : Option MT}
+    (old : Complete q.toTargetPlace) (step : isKept a = true) :
+    Complete (q.step a os ty).toTargetPlace := by
+  simp [Complete, ResolvedPlace.step, old.1, old.2, step]
+
+private theorem cellKept (ty : Option MT) : (siteRangeKind (sequenceCell ty)).isSome = true := by
+  unfold sequenceCell
+  split <;> rfl
+
+private theorem completeSteps {d : FnReads} {p : SPos} {entry : Bool} {start result : ResolvedPlace}
+    {steps : List Tree} (read : d.selectSteps p entry start steps = some result)
+    (old : Complete start.toTargetPlace) : Complete result.toTargetPlace := by
+  induction steps generalizing start with
+  | nil =>
+    rw [FnReads.selectSteps] at read
+    cases read
+    exact old
+  | cons s rest ih =>
+    rw [FnReads.selectSteps] at read
+    split at read
+    · obtain ⟨⟨i, ty⟩, _, more⟩ := Option.bind_eq_some_iff.mp read
+      exact ih more (completeStep old rfl)
+    · split at read
+      · exact ih read (completeStep old (cellKept _))
+      · contradiction
+    · split at read
+      · split at read
+        · exact ih read (completeStep old (cellKept _))
+        · contradiction
+      · contradiction
+
+private theorem completeRead {d : FnReads} {p : SPos} {t : Tree} {entry : Bool}
+    {target : Option TargetPlace} {result : ResolvedPlace}
+    (read : d.readFrom p t target entry = some result)
+    (old : ∀ q, target = some q → Complete q) : Complete result.toTargetPlace := by
+  unfold FnReads.readFrom at read
+  split at read
+  · obtain ⟨r, _, steps⟩ := Option.bind_eq_some_iff.mp read
+    split at steps
+    · cases steps
+      exact ⟨rfl, rfl⟩
+    · split at steps
+      · obtain ⟨q, base, more⟩ := Option.bind_eq_some_iff.mp steps
+        exact completeSteps more (old q base)
+      · split at steps <;> first | contradiction | exact completeSteps steps ⟨rfl, rfl⟩
+  · contradiction
+
+/-- A whole path never uses a shortened header anchor. Follow each
+projection's input back to its own defining turn on the same execution. -/
+theorem _root_.Kernel.Ledger.OnPrefix.wholePath
+    {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {src : Nat → StepSource}
+    {n : Nat} {history : Machine SourcePt → Ledger} (h : Ledger.OnPrefix c env ms src n history)
+    {d : FnReads} {a : ActId} {r : String} {q : TargetPlace}
+    (path : ((history (ms n)).now d a r).whole = some q) :
+    q.current = none ∧ q.place.steps.all isKept = true := by
+  induction n using Nat.strongRecOn generalizing d a r q with
+  | ind n ih =>
+    rcases (h.wholeOrigin path).2 with param | ⟨i, lt, f, w, tree, _, _, forms, bound⟩
+    · subst q
+      exact ⟨rfl, rfl⟩
+    dsimp only [RefFlow.binds] at bound
+    simp only [forms, ite_true, Option.bind_some] at bound
+    obtain ⟨resolved, read, counted⟩ := Option.bind_eq_some_iff.mp bound
+    unfold TargetPlace.counted at counted
+    obtain ⟨ns, _, eq⟩ := Option.map_eq_some_iff.mp counted
+    subst q
+    change Complete resolved.toTargetPlace
+    apply completeRead read
+    intro base found
+    obtain ⟨e, fromName, whole⟩ := Option.bind_eq_some_iff.mp found
+    obtain ⟨name, _, eq⟩ := Option.map_eq_some_iff.mp fromName
+    subst e
+    change ((history (ms i)).now w.reads f.act name).whole = some base at whole
+    exact ih i lt (h.cut (Nat.le_of_lt lt)) whole
+
 /-- Compare a site lookup with the native renewal in the owning activation.
 Both stores for the walk use the launch frame's names. The ledger at the
 incoming turn suffices to interpret the offsets, even after a transfer. -/
@@ -362,7 +473,6 @@ theorem liveTarget {T : Type} {tc : TypeCells T} {rt : Root → Option T} {holes
     (path : e.whole = some q)
     (numbers : offsetValues (q.offsets.map (launchOffset (history (ms i)) g.act)) = some v)
     (held : ((ms i).store.root? (.binding g.act r)).bind Held.sel? = some x)
-    (kept : q.place.steps.all isKept = true)
     (formed : shapedAlong siteCells v (launchStore (ms i) f) f.act q.place = true)
     (first : concretize siteCells v (launchStore (ms i) f) f.act q.place =
       some (named (LaunchFrame.rename f) x))
@@ -381,6 +491,7 @@ theorem liveTarget {T : Type} {tc : TypeCells T} {rt : Root → Option T} {holes
   have read : offsetValues (q.offsets.map (launchOffset L f.act)) = some v := by
     rw [literals, List.map_map] at numbers ⊢
     exact numbers
+  have kept := ((h.cut le).wholePath whole).2
   have shape := liveShape live kept saved formed first
   have last := replay kept saved.root shape first
   have renewed := arrival (ms i) f r k G

@@ -846,7 +846,7 @@ section
 variable [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
-private theorem kept_positions {strand origin : StrandId} {a : Access} {w : RowSelection Ty}
+theorem kept_positions {strand origin : StrandId} {a : Access} {w : RowSelection Ty}
     (keep : keepsPathTests strand origin a w = true) (wr : a.kind ≠ .read) :
     (∀ p ∈ w.targets, a.place.covers p = true → p.path.length ≤ a.place.path.length) ∧
     (∀ b ∈ w.held.base, a.place.covers b = false) := by
