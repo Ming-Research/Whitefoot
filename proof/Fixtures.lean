@@ -91,6 +91,7 @@ import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
 import Fixtures.MemberProbe
 import Fixtures.RowPlaces
+import Fixtures.FrozenBorrow
 import Fixtures.AccumulatedForms
 import Fixtures.CalleeCover
 import Fixtures.MemberCopies
@@ -327,6 +328,8 @@ import Fixtures.AppendOrder
 import Fixtures.AppendNested
 import Fixtures.SoloPrefixes
 import Fixtures.MemberEntry
+import Fixtures.LaunchValues
+import Fixtures.LaunchRows
 import Fixtures.MemberLaunch
 import Fixtures.JoinOrderParts
 import Fixtures.KernelRfl
@@ -575,6 +578,7 @@ import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
 import Fixtures.MeasureJoin
+import Fixtures.MeasuredSelections
 import Fixtures.ReferentVersions
 import Fixtures.ReferentCombinations
 import Fixtures.ParameterReads

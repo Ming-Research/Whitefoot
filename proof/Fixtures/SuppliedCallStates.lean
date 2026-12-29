@@ -96,6 +96,7 @@ def Prog.rows (p : Prog) (keep : Cat → Bool) (name : String) : List (String ×
     else [])
 
 def Prog.input (p : Prog) : ChapterInput where
+  symbolicLayout := ChapterSettingCases.input.symbolicLayout
   inv := Inventory.of p.own
   order := {}
   consts _ := none

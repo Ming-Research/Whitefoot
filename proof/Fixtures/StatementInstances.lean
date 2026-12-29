@@ -66,6 +66,24 @@ theorem newNodesB_sound {st : State σ} {v : SValuation} {act : Act σ} (h : new
     cases hy
     simpa [hc] using e
 
+/-- Check the selected base even if it was named before this act. -/
+def measuredSourceB (st : State σ) (v : SValuation) (x : String) : Bool :=
+  let memo := evalAll σ v st
+  st.isVal x && st.nodes.all fun n =>
+    if n.name = x then
+      match contentIn memo n.name with
+      | some (.owned c) => σ.typed c n.ty
+      | _ => true
+    else true
+
+theorem measuredSourceB_sound {st : State σ} {v : SValuation} {x : String}
+    (h : measuredSourceB st v x = true) : MeasuredSourceTyped st v x := by
+  obtain ⟨val, allNodes⟩ := Bool.and_eq_true_iff.mp h
+  refine ⟨val, fun n hn eq c hc => ?_⟩
+  have ok := List.all_eq_true.mp allNodes n hn
+  simp only [ite_eq_left eq, hc] at ok
+  exact ok
+
 /-- `ValueTyped`, decided. -/
 def valueTypedB (st : State σ) (v : SValuation) (x : String) : Bool :=
   (contentIn (evalAll σ v st) (st.canon x)).all fun h => (st.tyOf (st.canon x)).all fun t => typedHeld σ h t
@@ -509,25 +527,27 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
           | [t] => runInVersion σ st v a t.root (v.own name)
           | _ => true)
     then some a else none
+  | .measureThrough name ref path m =>
+    let next := st.perform (.measureThrough name ref path m)
+    match st.selectedReadTargets ref v (evalAll σ v st) with
+    | [_] =>
+      if newNodesB st v (.measureThrough name ref path m) && referenceValid st a v ref &&
+        (contentIn (evalAll σ v next) (next.canon name)).isSome &&
+        measuredSourceB next v ((st.readMeasuredThrough (st.measuredName name) ref path m).canon (st.measuredName name))
+      then some a else none
+    | _ => none
+  | .lengthOf name ref =>
+    let next := st.perform (.lengthOf name ref)
+    if newNodesB st v (.lengthOf name ref) && referenceValid st a v ref &&
+      (contentIn (evalAll σ v next) (next.canon name)).isSome then some a else none
   | .measureAt name root path m =>
     if newNodesB st v (.measureAt name root path m) && formalValid st a root &&
       (st.versionRead root path || st.measureKnown root path m ||
         independentRead σ st v a (st.measuredName name) root path) &&
       (contentIn (evalAll σ v (st.perform (.measureAt name root path m)))
-        ((st.perform (.measureAt name root path m)).canon name)).isSome
-    then some a else none
-  | .measureThrough name ref path m =>
-    match st.selectedReadTargets ref v (evalAll σ v st) with
-    | [_] =>
-      if newNodesB st v (.measureThrough name ref path m) && referenceValid st a v ref &&
-        (contentIn (evalAll σ v (st.perform (.measureThrough name ref path m)))
-          ((st.perform (.measureThrough name ref path m)).canon name)).isSome
-      then some a else none
-    | _ => none
-  | .lengthOf name ref =>
-    if newNodesB st v (.lengthOf name ref) && referenceValid st a v ref &&
-      (contentIn (evalAll σ v (st.perform (.lengthOf name ref)))
-        ((st.perform (.lengthOf name ref)).canon name)).isSome
+        ((st.perform (.measureAt name root path m)).canon name)).isSome &&
+      measuredSourceB (st.perform (.measureAt name root path m)) v
+        ((st.readMeasured (st.measuredName name) root path m).canon (st.measuredName name))
     then some a else none
   | .lit n x t => if newNodesB st v (.lit n x t) then some a else none
   | .row n r xs t => if newNodesB st v (.row n r xs t) then some a else none
@@ -703,32 +723,32 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
       have within := slots.2
       rw [eq] at within
       exact within
+  | measureThrough name ref path m =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i t selected
+      split at h
+      · rename_i e
+        cases h
+        simp only [Bool.and_eq_true] at e
+        exact ⟨rfl, newNodesB_sound e.1.1.1, e.1.1.2, ⟨t, selected⟩, e.1.2, measuredSourceB_sound e.2⟩
+      · cases h
+    · cases h
+  | lengthOf name ref =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i e
+      cases h
+      simp only [Bool.and_eq_true] at e
+      exact ⟨rfl, newNodesB_sound e.1.1, e.1.2, e.2⟩
+    · cases h
   | measureAt name root path m =>
     simp only [takeAct] at h
     split at h
     · rename_i c
       cases h
       simp only [Bool.and_eq_true] at c
-      exact ⟨rfl, newNodesB_sound c.1.1.1, c.1.1.2, c.1.2, c.2⟩
-    · cases h
-  | measureThrough name ref path m =>
-    simp only [takeAct] at h
-    split at h
-    · rename_i t ht
-      split at h
-      · rename_i c
-        cases h
-        simp only [Bool.and_eq_true] at c
-        exact ⟨rfl, newNodesB_sound c.1.1, c.1.2, ⟨t, ht⟩, c.2⟩
-      · cases h
-    · cases h
-  | lengthOf name ref =>
-    simp only [takeAct] at h
-    split at h
-    · rename_i c
-      cases h
-      simp only [Bool.and_eq_true] at c
-      exact ⟨rfl, newNodesB_sound c.1.1, c.1.2, c.2⟩
+      exact ⟨rfl, newNodesB_sound c.1.1.1.1, c.1.1.1.2, c.1.1.2, c.1.2, measuredSourceB_sound c.2⟩
     · cases h
   | leave root =>
     simp only [takeAct] at h
