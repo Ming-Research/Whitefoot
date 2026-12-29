@@ -159,9 +159,7 @@ private theorem tokens {r : RowRegion} {xs : List RStep} (code : r.code = some x
     rw [both]
     have spelling : (SRowSelection.measure m).rowTokens = some [".", m] := by
       unfold SRowSelection.rowTokens
-      split
-      · exact False.elim (ordinary rfl)
-      · rfl
+      split <;> simp_all
     simp only [RowRegion.rowTokens, spelling]
     rfl
   | _ => cases code; rw [both]; rfl
@@ -200,7 +198,7 @@ theorem RowEntry.spelling {inv : Inventory} {e : RowEntry} (ok : e.formedAt inv)
       List.flatMap_append, RowRegion.rowTokens, empty]
     have plain := plain_tokens r.path
     unfold stepTokens at plain
-    rw [plain]
+    rw [plain, List.flatMap_nil, List.append_nil]
     rfl
 
 /-- EFF-1 on the chapter 9 entries, before consulting the state reader. -/
