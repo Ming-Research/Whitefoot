@@ -610,3 +610,104 @@ def RecordBody.contributions (r : RecordBody) (sc : PlaceScope) (i : Nat)
   return out
 
 end Kernel.ReadProgram
+
+namespace Kernel.ReadProgram
+
+open Modules (StmtW indexed)
+
+/-- References into the preorder statement list and its block scopes.
+These are independent of the node numbers assigned to execution points. -/
+inductive RecordTarget where
+  | stmt (i : Nat)
+  | block (scope : List Nat)
+  | exit (scope : List Nat)
+  | header (i : Nat)
+  | update (i : Nat)
+  | sink
+  deriving BEq, DecidableEq, Repr
+
+private def normalTarget (ss : List StmtW) (i : Nat) (s : StmtW) : RecordTarget :=
+  match (indexed ss).find? (fun (j, t) => i < j && t.scope == s.scope) with
+  | some (j, _) => .stmt j
+  | none => .exit s.scope
+
+private def insideChild (scope : List Nat) (s : StmtW) (k : Nat) : Bool :=
+  scope.take (s.scope.length + 1) == s.scope ++ [k]
+
+private def loopOf (ss : List StmtW) (s : StmtW) (label : Option String) :
+    Option (Nat × StmtW) :=
+  (indexed ss).reverse.find? fun (_, t) =>
+    match t.kind with
+    | .loop l k | .forLoop l _ _ _ k =>
+      (label.isNone || label == l) && insideChild s.scope t k
+    | _ => false
+
+private def nextIteration (i : Nat) (s : StmtW) : Option RecordTarget :=
+  match s.kind with
+  | .loop _ k => some (.block (s.scope ++ [k]))
+  | .forLoop .. => some (.update i)
+  | _ => none
+
+/-- Structural edges of a statement, including the counted preheader.
+A break inside a nested initializer still contributes to its target loop. -/
+def recordTargets (ss : List StmtW) (i : Nat) : Option (List RecordTarget) := do
+  let s ← ss[i]?
+  let next := normalTarget ss i s
+  let child := fun k => RecordTarget.block (s.scope ++ [k])
+  match s.kind with
+  | .ret _ => return [.sink]
+  | .letProp .. => return [next, .sink]
+  | .letValue _ k => return [child k]
+  | .give _ =>
+    let (j, t) ← (indexed ss).reverse.find? fun (_, t) =>
+      match t.kind with
+      | .letValue _ k => insideChild s.scope t k
+      | _ => false
+    return [normalTarget ss j t]
+  | .ifS _ a b =>
+    let hasElse := ss.any fun t => t.scope == s.scope ++ [b]
+    return [child a, if hasElse then child b else next]
+  | .matchS _ arms => return arms.map fun a => child a.inner
+  | .loop _ k =>
+    let exits := ss.any fun t =>
+      match t.kind with
+      | .brk l => (loopOf ss t l).any fun p => p.1 == i
+      | _ => false
+    return if exits then [child k, next] else [child k]
+  | .forLoop .. => return [.header i]
+  | .brk l =>
+    let (j, t) ← loopOf ss s l
+    return [normalTarget ss j t]
+  | .cont l =>
+    let (j, t) ← loopOf ss s l
+    return [← nextIteration j t]
+  | _ => return [next]
+
+/-- Empty blocks keep their exit, including the self-edge of an empty
+ordinary loop. Only the function's normal exit and return sink terminate. -/
+def recordEdges (ss : List StmtW) : RecordTarget → Option (List RecordTarget)
+  | .stmt i => recordTargets ss i
+  | .sink | .exit [] => some []
+  | .block scope =>
+    match (indexed ss).find? (fun (_, t) => t.scope == scope) with
+    | some (j, _) => some [.stmt j]
+    | none => some [.exit scope]
+  | .exit scope => do
+    let (j, s) ← (indexed ss).find? fun (_, t) =>
+      let owns := fun k => scope == t.scope ++ [k]
+      match t.kind with
+      | .loop _ k | .forLoop _ _ _ _ k | .letValue _ k => owns k
+      | .ifS _ a b => owns a || owns b
+      | .matchS _ arms => arms.any fun a => owns a.inner
+      | _ => false
+    return [(nextIteration j s).getD (normalTarget ss j s)]
+  | .header i => do
+    let s ← ss[i]?
+    let .forLoop _ _ _ _ k := s.kind | none
+    return [.block (s.scope ++ [k]), normalTarget ss i s]
+  | .update i => do
+    let s ← ss[i]?
+    let .forLoop .. := s.kind | none
+    return [.header i]
+
+end Kernel.ReadProgram
