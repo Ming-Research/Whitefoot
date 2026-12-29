@@ -1010,6 +1010,7 @@ import Whitefoot.OwnProofs.HostCalls
 import Whitefoot.OwnProofs.HostPlaces
 import Whitefoot.OwnProofs.HostWrites
 import Whitefoot.OwnProofs.OpenStateShaped
+import Whitefoot.OwnProofs.OpenStateRow
 import Whitefoot.OwnProofs.SharesKept
 import Whitefoot.OwnProofs.WaitingValid
 import Whitefoot.OwnProofs.HostSites
