@@ -61,7 +61,7 @@ def fieldComparison (field : String) : Option (Option Eff5Fail) := do
   let target ← callTarget b o main.inst c
   let callee ← (b.callable? target).bind b.boundary?
   let sc : PlaceScope := { inv := b.inv, binding := main.parameter, value := fun _ => none }
-  let site ← callAt target callee c sc.read sc.value
+  let site ← callAt b.relationInput.cells false target callee c sc.read sc.value
   let rootTy : SRoot → Option Ty
     | .refParam x => (main.params.lookup x).bind referentOf
     | _ => none
@@ -115,7 +115,8 @@ def movedEffect (t : Ty) : Option (List PathAccess) := do
   let call : Modules.CallW :=
     { callee := default, args := [("item", .move ⟨"x", [], default⟩)], site := default }
   let read := fun (_ : Modules.PlaceW) => some ({ paths := [.mk (.binding "x") []] } : ActualPlaces)
-  let site ← callAt "take" callee call read (fun _ => some "value")
+  let tc := (builtOf given constants).relationInput.cells
+  let site ← callAt tc true "take" callee call read (fun _ => some "value")
   return (byValueEffects site.args).map (·.access)
 
 #guard movedEffect Ty.u8 == some [⟨false, .mk (.binding "x") []⟩]

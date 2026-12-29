@@ -109,9 +109,10 @@ end
 /-- One argument at the point where its value has been captured. A copied
 place can have several targets. All are reads, whereas a move consumes the
 one place it names. A constant folded to a literal has no storage path. -/
-def argumentAt (read : PlaceW → Option ActualPlaces) (value : AtomW → Option String)
-    (mode : PassMode) (a : AtomW) : Option (CallArg × List CodePath) := do
-  if mode != .owned then
+def argumentAt (tc : TypeCells Ty) (concrete : Bool)
+    (read : PlaceW → Option ActualPlaces) (value : AtomW → Option String)
+    (formal : BoundaryParam Ty) (a : AtomW) : Option (CallArg × List CodePath) := do
+  if formal.mode != .owned then
     let p ← match a with
       | .read p | .borrow p => read p
       | _ => none
@@ -123,15 +124,18 @@ def argumentAt (read : PlaceW → Option ActualPlaces) (value : AtomW → Option
   | .borrow _ => none
   | .read p | .move p =>
     let actual ← read p
-    guard (!a.isMove || actual.paths.length == 1)
-    return (.byValue a.isMove actual.paths.head? (actual.paths.drop 1 ++ actual.offsets) v, [])
+    -- Chapter 6 has matched the argument's type to the instantiated
+    -- parameter. At a copy type a template's move denotes a read [FN-2].
+    let consumes := a.isMove && !(concrete && tc.copy formal.type)
+    guard (!consumes || actual.paths.length == 1)
+    return (.byValue consumes actual.paths.head? (actual.paths.drop 1 ++ actual.offsets) v, [])
 
 /-- Arguments are already in parameter order [GRAM-8]. Each key-set read
 keeps its argument's ordinal, including where two arguments use one set. -/
-def callAt (target : String) (callee : Boundary Ty RelClause) (c : CallW)
+def callAt (tc : TypeCells Ty) (concrete : Bool) (target : String) (callee : Boundary Ty RelClause) (c : CallW)
     (read : PlaceW → Option ActualPlaces) (value : AtomW → Option String) : Option CallSite := do
   guard (c.args.length == callee.params.length)
-  let args ← (callee.params.zip c.args).mapM fun (formal, _, a) => argumentAt read value formal.mode a
+  let args ← (callee.params.zip c.args).mapM fun (formal, _, a) => argumentAt tc concrete read value formal a
   return { callee := target, args := args.map (·.1)
            selectors := (Modules.indexed args).flatMap fun (i, _, sets) => sets.map (i, ·) }
 
