@@ -1,4 +1,3 @@
-import Whitefoot.ConcurrencyProof.StepUses
 import Whitefoot.OwnProofs.OwedRetire
 import Whitefoot.OwnProofs.ReferenceNames
 import Whitefoot.OwnProofs.StateHeld
@@ -305,7 +304,13 @@ theorem pairsAdmitted (h : Quiet Z a m) {xs : List (Place × Held)} (ok : writeP
     simp only [writePairs] at ok
     split at ok
     · rename_i written
-      exact ih (h.write written (unread _ List.mem_cons_self (StepUses.write_admitted written))) ok
+      have admitted : ({ kind := .write, place := p } : Access).admitted holding = true := by
+        simp only [lifecycleWrite] at written
+        split at written
+        · rename_i defined _
+          exact (Bool.and_eq_true_iff.mp defined).2
+        · cases written
+      exact ih (h.write written (unread _ List.mem_cons_self admitted)) ok
         (fun z hz => owned z (List.mem_cons_of_mem _ hz)) (fun z hz => unread z (List.mem_cons_of_mem _ hz))
     · cases ok
 
@@ -1328,6 +1333,7 @@ theorem step_quiet (hfrom : R.StepFrom m s st m') (pending : st.pending = []) (n
     exact reached_unread reach live found ne hother own (within dest List.mem_cons_self)
       (StateHeld.waiting_held atomicStackHolds reach mem mode dest List.mem_cons_self)
 
+omit [DecidableEq Ty] in
 /-- A successful host write itself checks state access. Only the
 binding bounds and host values need to come from the waiting call. -/
 theorem productionAt (reach : Reaches R.code R.env (Machine.start R.code) m)
