@@ -30,7 +30,22 @@ theorem missing (x : Owned) (e : RowEntry) (z : Place)
   have len : ps.length = 0 := Option.some.inj empty
   exact Nat.not_lt_of_ge (Nat.le_trans (Nat.le_of_eq len) (Nat.zero_le 1)) lt
 
-private def inspectLoop (n : Nat) : Except String Unit := do
+/-- Check the two branches separately on the actual overlay and capture.
+The occupied case proves each proper prefix using the unmapped path. -/
+private def checked (m x : Owned) (cut : Path) : Bool :=
+  ((m.at? cut).isNone && (x.at? cut).isNone) ||
+    (m.unmapped cut && (m.at? cut).isSome && x.unmapped cut && (x.at? cut).isSome)
+
+theorem checked_sound {m x : Owned} {cut : Path} (ok : checked m x cut = true) :
+    (m.at? cut = none ∧ x.at? cut = none) ∨
+    (StateProof.Reaches m cut ∧ StateProof.Reaches x cut) := by
+  simp only [checked, Bool.or_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none,
+    Option.isSome_iff_exists] at ok
+  rcases ok with empty | ⟨⟨⟨left, y, hy⟩, right⟩, z, hz⟩
+  · exact .inl empty
+  exact .inr ⟨Kernel.ReferentVersions.reaches_cut left hy, Kernel.ReferentVersions.reaches_cut right hz⟩
+
+private def inspectLoop (n : Nat) : Except String Owned := do
   let text := sourceText n
   let bad := DeclaredPlaces.problems "payload" text ++ DeclaredPlaces.unfinished "payload" text
   unless bad.isEmpty do throw (reprStr bad)
@@ -47,6 +62,7 @@ private def inspectLoop (n : Nat) : Except String Unit := do
   let some (1, _) := r.d.payloadField ty "Taken" "spare" | throw "payload index"
   let some (1, _) := r.d.field (.named ["Bundle"]) "count" | throw "count index"
   let mut first : Option Owned := none
+  let mut last : Option Owned := none
   let mut counts : List (Option Owned) := []
   for (k, i) in r.carries.zipIdx do
     let some f := atPoint k.prev | continue
@@ -75,12 +91,28 @@ private def inspectLoop (n : Nat) : Except String Unit := do
         first := some old
         let overlay := headerOverlay (tracedOf r.d) false old x (.named ["Bundle"]) (h.placesOf "p^")
         unless overlay == x && old.at? [0] == x.at? [0] do throw "unexpected overlay"
+        unless checked overlay x [0, 1] && checked overlay x [1] do
+          throw "missing evidence at a declared cut"
+        unless (x.at? [1]).isSome do throw "missing count"
+        last := some x
         counts := counts ++ [x.at? [1]]
   unless counts.length == 3 && counts.all (·.isSome) && counts.eraseDups.length == 3 do
     throw "expected entry and two count changes"
 
+  let some x := last | throw "no back edge"
+  return x
+
+private def compareLoops : Except String Unit := do
+  let inactive ← inspectLoop 0
+  let active ← inspectLoop 6
+  if checked active inactive [0, 1] || checked inactive active [0, 1] then
+    throw "one-sided absence admitted"
+
 #eval show IO Unit from do
-  for n in [0, 6] do
-    if let .error why := inspectLoop n then throw (IO.userError s!"choice {n}: {why}")
+  if let .error why := compareLoops then throw (IO.userError why)
+
+#print axioms checked_sound
+#print axioms Kernel.ReferentVersions.ValueAt.header
+#print axioms Kernel.ReferentVersions.AtFormals.headerEdges
 
 end InactivePayload

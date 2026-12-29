@@ -41,7 +41,8 @@ structure HeaderCuts (row : List RowEntry) (alive : String → Prop) (entering i
         (roomsAt σ (h.placesOf r) d.mode.isSome ty) o m p →
         ∃ q, TypedCut σ row d ty c o a.store q ∧ q <+: p) ∧
       (input ∈ nexts → ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
-        ∀ cut z, CutPath e c cut z → StateProof.Reaches m cut ∧ StateProof.Reaches x cut)
+        ∀ cut z, CutPath e c cut z →
+          (m.at? cut = none ∧ x.at? cut = none) ∨ (StateProof.Reaches m cut ∧ StateProof.Reaches x cut))
 
 theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
     (laws : StateLaws σ) (wf : entering.WellFormed = true)
@@ -119,10 +120,13 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
   have right := agrees_entry a.store e c cut z path
   rw [actual] at right
   change x.at? cut = ownedAt a.store z at right
-  have reach : StateProof.Reaches m cut ∧ StateProof.Reaches x cut := by
+  have reach : (m.at? cut = none ∧ x.at? cut = none) ∨
+      (StateProof.Reaches m cut ∧ StateProof.Reaches x cut) := by
     rcases evidence with run | ⟨_, reach⟩
-    · exact (entry.projected laws wf formal first oldCap oldVal run.1 run.2).reaches actual mix path
+    · exact .inr ((entry.projected laws wf formal first oldCap oldVal run.1 run.2).reaches actual mix path)
     exact reach next e mem cat param cut z path
+  rcases reach with ⟨absent, empty⟩ | reach
+  · exact absent.trans (empty.symm.trans right)
   exact (now.agrees e mem cat param).header_cut path right (named_closed _ _ _) change laid takes room mix
     reach.1 reach.2
 
