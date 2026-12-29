@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.Progress
 import Whitefoot.SafetyProof.LaunchOrder
 import Whitefoot.SafetyProof.Composition
 import Whitefoot.ConcurrencyProof.SourceStops
@@ -42,6 +43,20 @@ example {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
     (waits : WaitsInViewIn c J (viewsAt c r.views m) env m)
     (rows : RowsStayLocalIn c env m) (now : HandlesCountedIn m) : Ordered m :=
   orderedAtEdge choice formed views names plain reach edge past cells waits rows now
+
+-- Dispatch needs the operand of this strand alone, even when its row stops.
+example {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+    {prog : Prog T K} {c : C} {r : Realization T P} {env : Env} {tc : TypeCells T}
+    {m : Machine P} {s : StrandId} {why : String} (h : CallProof.Laid prog c r)
+    (typed : ∀ (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T) (t : T),
+      m.ended = none → m.strand? s = some st → st.completed = false → st.pending = [] →
+      st.mode = .run → st.frames.head? = some fr →
+      r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
+      i ≠ b.normalExit → i ≠ b.returnSink → operandType (b.node i) = some t →
+      HandsTyped tc t (r.operand fr.point fr.act) st.reach m.store)
+    (exact_ : TypeValuesExact tc r) (reach : Reaches c env (Machine.start c) m)
+    (stop : stepStrand c env m s = .stop (.stuck why)) : ¬ L6Stuck why :=
+  h.progressAt h.starts_paid typed exact_ reach stop
 
 #print axioms SourceStops.noReductionStop
 #print axioms safetyOfPrefixes
