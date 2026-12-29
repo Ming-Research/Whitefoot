@@ -266,8 +266,8 @@ def countedText : Option (Inputs Ty) := (programs.lookup "a counted loop").bind 
 
 /-! ## Controls: other events -/
 
-/-- Whether the run of a program differs from its bodies with every event
-changed. -/
+/-- Keep the point and reason so that an unrelated failure cannot pass
+a control. -/
 def differences (what : String) (change : Ev Ty → List (Ev Ty)) : List String :=
   match (programs.lookup what).bind fun t => inputsFrom (headText ++ t) with
   | none => ["unread"]
@@ -279,10 +279,11 @@ def differences (what : String) (change : Ev Ty → List (Ev Ty)) : List String 
 
 #guard (differences "arithmetic" fun e => [e]).isEmpty
 -- the arguments of a call in the other order
-#eval expectNone "swapped arguments" <| differences "a call of two bindings" fun
+#eval expectEq "swapped arguments" (differences "a call of two bindings" fun
   | .call f args ws dests t => [.call f args.reverse ws dests t]
-  | e => [e]
+  | e => [e]) ["f [1] 0: [accessesHeld, accessesMatch]"]
 -- a scope exit left out
-#eval expectNone "dropped exit" <| differences "conditionals" fun e => if e.isScopeExit then [] else [e]
+#guard (differences "conditionals" fun e => if e.isScopeExit then [] else [e]).contains
+  "f [0, 0, 0] 0: [controlMatches]"
 
 end Kernel.ReadBodies.Fixtures
