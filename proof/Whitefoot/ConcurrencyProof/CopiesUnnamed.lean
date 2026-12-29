@@ -1,16 +1,18 @@
 import Whitefoot.CopyNames
+import Whitefoot.ConcurrencyProof.ReferencesOpen
 import Whitefoot.ConcurrencyProof.FirstFrames
 import Whitefoot.ConcurrencyProof.StepWalk
 import Whitefoot.ReadyArrivalsProof
 
 /-!
-# No strand's row names a member's copy
+# No strand's row names a member's copy, and no reference selects a temporary
 
 Where every row of a code is plain (`RowPlain`) and the host supplies values
 and no references, which `RowsStayLocalIn` says of an execution's steps
 [HOST-3], no reference the machine holds in its store, as a context's result or
-as a host call's outcome ever selects a member's copy (`Machine.Plain`). So
-each row an execution runs is defined as its check against the copies' names
+as a host call's outcome, and none it has recorded, ever selects a place of a
+member's copy or of a temporary the construct table keeps (`Machine.Plain`).
+So each row an execution runs is defined as its check against the copies' names
 is (`copyNamesApart_of_plainRows`).
 
 Nothing here formalizes a sentence of the specification: it is proof
@@ -21,17 +23,21 @@ namespace Kernel
 
 variable {C P : Type}
 
-/-- An outcome the host has produced for a waiting call selects no copy. -/
+/-- An outcome the host has produced for a waiting call selects no place of a
+copy or of a temporary. -/
 def Mode.PlainOutcome : Mode P → Prop
   | .host _ _ _ _ (some v) => v.Plain
   | _ => True
 
-/-- A strand whose result, and whose host call's outcome, select no copy. -/
+/-- A strand whose result, and whose host call's outcome, select none. -/
 def Strand.Plain (st : Strand P) : Prop := (∀ h, st.result = some h → h.Plain) ∧ st.mode.PlainOutcome
 
+/-- A machine that holds, and has recorded, no reference that selects a place
+of a copy or of a temporary. -/
 structure Machine.Plain (m : Machine P) : Prop where
   store : StorePlain m.store
   strands : ∀ st ∈ m.strands, st.Plain
+  trace : KindsAll EvKind.Open m
 
 namespace CopiesUnnamed
 
@@ -39,23 +45,52 @@ open FrameStep StepWalk ReadyArrivalsProof FrameReach
 
 variable {m n : Machine P}
 
-private theorem remade (h : m.Plain) (same : n.strands = m.strands) (store : StorePlain n.store) : n.Plain :=
-  ⟨store, fun st hst => h.strands st (same ▸ hst)⟩
+/-- Close that the events a step adds record no reference. -/
+local macro "kinds_open" : tactic => `(tactic|
+  (repeat (refine RefsOpen.more True.intro ?_)
+   first
+     | exact RefsOpen.none_
+     | exact RefsOpen.ends
+     | exact RefsOpen.maps fun _ => True.intro))
 
-private theorem keep (h : m.Plain) (same : n.strands = m.strands) (store : n.store = m.store) : n.Plain :=
-  remade h same (store ▸ h.store)
+private theorem remade (h : m.Plain) (same : n.strands = m.strands) (store : StorePlain n.store)
+    (trace : RefsOpen m n := by exact RefsOpen.same rfl) : n.Plain :=
+  ⟨store, fun st hst => h.strands st (same ▸ hst), trace h.trace⟩
+
+private theorem keep (h : m.Plain) (same : n.strands = m.strands) (store : n.store = m.store)
+    (trace : RefsOpen m n := by exact RefsOpen.same rfl) : n.Plain :=
+  remade h same (store ▸ h.store) trace
 
 private theorem quiet {V : Held → Prop} (h : m.Plain) (same : n.strands = m.strands)
-    (q : Quiet V m.store n.store) (ok : ∀ v, V v → v.Plain) : n.Plain :=
-  remade h same (h.store.quiet q ok)
+    (q : Quiet V m.store n.store) (ok : ∀ v, V v → v.Plain) (trace : RefsOpen m n) : n.Plain :=
+  remade h same (h.store.quiet q ok) trace
+
+private theorem wrote {y : StrandId} {hs : List ObjId} {p : Place} {v : Held} (h : m.Plain)
+    (ok : lifecycleWrite m y hs p v = .ok n) (plain : v.Plain) : n.Plain :=
+  quiet h (lifecycleWrite_strands ok) (.ofWrite ok) (by intro _ e; subst e; exact plain) (RefsOpen.ofWrite ok plain)
+
+private theorem pairs {y : StrandId} {hs : List ObjId} {ws : List (Place × Held)} (h : m.Plain)
+    (ok : writePairs m y hs ws = .ok n) (plain : ∀ v, (∃ p, (p, v) ∈ ws) → v.Plain) : n.Plain :=
+  quiet h (writePairs_strands ok) (.ofPairs ok) plain (RefsOpen.ofPairs ok plain)
 
 private theorem finish (h : m.Plain) (e : Option Held) : ({ m with ended := e } : Machine P).Plain := keep h rfl rfl
 
-private theorem still (h : m.Plain) (same : n.strands = m.strands) (q : Still m.store n.store) : n.Plain :=
-  remade h same (h.store.still q)
+private theorem still (h : m.Plain) (same : n.strands = m.strands) (q : Still m.store n.store)
+    (trace : RefsOpen m n) : n.Plain :=
+  remade h same (h.store.still q) trace
 
-private theorem emit (h : m.Plain) (y : StrandId) (ks : List EvKind) : (m.emit y ks).Plain :=
-  keep h (Machine.emit_strands _ _ _) (Machine.emit_store _ _ _)
+private theorem emit (h : m.Plain) (y : StrandId) (ks : List EvKind)
+    (kinds : ∀ k ∈ ks, k.Open := by kinds_open) : (m.emit y ks).Plain :=
+  keep h (Machine.emit_strands _ _ _) (Machine.emit_store _ _ _) (RefsOpen.emit kinds)
+
+private theorem guardEvents {header : Atomic} {o : ObjId} {reads : List Access} :
+    ∀ k ∈ header.effects o ++ reads.map EvKind.access, k.Open := by
+  intro k hk
+  rcases List.mem_append.mp hk with effect | read
+  · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of effect
+    exact True.intro
+  · obtain ⟨_, _, rfl⟩ := List.mem_map.mp read
+    exact True.intro
 
 private theorem counted (h : m.Plain) (o : StrandId) (k : Counts) : (m.setCounts o k).Plain := keep h rfl rfl
 
@@ -63,15 +98,16 @@ private theorem noted (h : m.Plain) (o : StrandId) (site : Nat) (pt : P) : (m.no
   keep h rfl rfl
 
 private theorem set (h : m.Plain) {y : Strand P} (hy : y.Plain) : (m.setStrand y).Plain := by
-  refine ⟨h.store, fun x hx => ?_⟩
+  refine ⟨h.store, fun x hx => ?_, h.trace⟩
   obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hx
   split
   · exact hy
   · exact h.strands z hz
 
 private theorem append (h : m.Plain) {y : Strand P} (same : n.strands = m.strands ++ [y])
-    (store : StorePlain n.store) (hy : y.Plain) : n.Plain := by
-  refine ⟨store, fun x hx => ?_⟩
+    (store : StorePlain n.store) (hy : y.Plain) (trace : RefsOpen m n := by exact RefsOpen.same rfl) :
+    n.Plain := by
+  refine ⟨store, fun x hx => ?_, trace h.trace⟩
   rw [same] at hx
   rcases List.mem_append.mp hx with hx | hx
   · exact h.strands x hx
@@ -91,11 +127,6 @@ private theorem goto {st : Strand P} {next : P} (h : st.Plain) : (Strand.goto st
   · exact h
   · exact h
 
-private theorem passed {ctl : Control P} (h : ctl.outsideCopies = true) : ∀ x ∈ ctl.passes, x.Plain := by
-  simp only [Control.outsideCopies, Bool.and_eq_true] at h
-  intro x hx p hp
-  exact List.all_eq_true.mp h.1 p (List.mem_append_right _ (List.mem_flatMap.mpr ⟨x, hx, hp⟩))
-
 private theorem initial_plain {cells : List Cell} :
     ∀ a ∈ ((List.range cells.length).zip cells).filterMap
         (fun (i, cl) => cl.initialCopy.map fun h => (copyName i, h)), a.2.Plain := by
@@ -113,7 +144,7 @@ private theorem launch (s o : StrandId) (site : Nat) (cells : List Cell) (r : St
     rw [startMembers_cons]
     refine launch s o site cells r rest (i + 1) _ ?_ fun e he => good e (List.mem_cons_of_mem _ he)
     unfold startNext
-    refine emit ?_ _ _
+    refine emit ?_ _ _ (RefsOpen.more True.intro (RefsOpen.binds (good _ List.mem_cons_self)))
     unfold startBase
     refine append h rfl (h.store.bind fun a ha => ?_) (new rfl rfl)
     rcases List.mem_append.mp ha with ha | ha
@@ -131,6 +162,12 @@ private theorem inOrder (o : StrandId) (site : Nat) :
     unfold inOrderNext
     exact remade h rfl (h.store.bind (good _ List.mem_cons_self))
 
+/-- The events that bind the parameters of members executed in order. -/
+private theorem binding {fs : List (Frame P)} {members : List (P × List (String × Held))}
+    (good : ∀ e ∈ members, ∀ a ∈ e.2, a.2.Plain) :
+    ∀ k ∈ (fs.zip members).flatMap fun (g, (_, args)) => bindEvents g.act args, k.Open :=
+  RefsOpen.flat fun ⟨_, e, args⟩ hx => RefsOpen.binds (good (e, args) (List.of_mem_zip hx).2)
+
 private theorem returned {ds : List Place} {results : List Owned} {b : Bool} :
     ∀ v, (∃ p, (p, v) ∈ if b = true then ds.zip (results.map Held.owned) else []) → v.Plain := by
   rintro v ⟨p, mem⟩
@@ -140,11 +177,15 @@ private theorem returned {ds : List Place} {results : List Owned} {b : Bool} :
   · cases mem
 
 private theorem ended (h : m.Plain) (s : StrandId) (act : ActId) : (m.lastReturn s act).Plain := by
-  refine remade h (Machine.lastReturn_strands _ _ _) ?_
-  rw [Machine.lastReturn_store]
-  split
-  · exact h.store
-  · exact h.store.drops [act]
+  refine remade h (Machine.lastReturn_strands _ _ _) ?_ ?_
+  · rw [Machine.lastReturn_store]
+    split
+    · exact h.store
+    · exact h.store.drops [act]
+  · unfold Machine.lastReturn
+    split
+    · exact RefsOpen.same rfl
+    · exact (RefsOpen.emit RefsOpen.ends).trans (RefsOpen.same rfl)
 
 /-- A value that selects no target selects no place. -/
 private theorem value_plain {h : Held} (none : h.targets.isNone = true) : h.Plain := by
@@ -167,11 +208,10 @@ private theorem supplied {env : Env} {o : StrandId} {k : Nat} {writes : List Pla
 
 private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {ctl : Control P}
     {accs : List Access} {eff e : List Effect} (h : applyControl env m st f callers ctl accs eff = .next n e)
-    (hm : m.Plain) (hst : st.Plain) (out : ctl.outsideCopies = true) (inputs : ctl.takesInput = false)
+    (hm : m.Plain) (hst : st.Plain) (pass : ∀ v ∈ ctl.passes, v.Plain) (inputs : ctl.takesInput = false)
     (given : ∀ fn args dest writes next, ctl = .host fn args false dest writes next →
       env.inputs.hostValues f.origin (m.counts f.origin).hostCalls writes = true) :
     n.Plain := by
-  have pass := passed out
   obtain ⟨result, mode⟩ := hst
   cases ctl with
   | goto next =>
@@ -181,8 +221,9 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
   | call entry args dests resume =>
     simp only [applyControl] at h
     cases h
-    refine set (counted (emit ?_ _ _) _ _) ⟨result, mode⟩
-    exact remade hm rfl (hm.store.bind fun a ha => pass _ (List.mem_map.mpr ⟨a, ha, rfl⟩))
+    have bound : ∀ a ∈ args, a.2.Plain := fun a ha => pass _ (List.mem_map.mpr ⟨a, ha, rfl⟩)
+    refine set (counted (emit ?_ _ _ (RefsOpen.binds bound)) _ _) ⟨result, mode⟩
+    exact remade hm rfl (hm.store.bind bound)
   | ret results =>
     cases callers <;> simp only [applyControl] at h
     all_goals repeat' split at h
@@ -191,11 +232,10 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
       | (cases h
          exact emit (finish hm _) _ _)
       | (cases h
-         exact set (quiet hm (lifecycleWrite_strands (by assumption)) (.ofWrite (by assumption))
-           (by intro v e; subst e; exact owned_plain _)) ⟨result, mode⟩)
+         exact set (wrote hm (by assumption) (owned_plain _)) ⟨result, mode⟩)
       | (cases h
-         refine set (quiet (m := Machine.dropActivation (m.emit st.id (activationEnd m f.act)) f.act) ?_
-           (writePairs_strands (by assumption)) (.ofPairs (by assumption)) (by
+         refine set (pairs (m := Machine.dropActivation (m.emit st.id (activationEnd m f.act)) f.act) ?_
+           (by assumption) (by
              rintro v ⟨p, mem⟩
              first
                | exact returned v ⟨p, mem⟩
@@ -216,18 +256,20 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
       | (cases h
          exact set (ended hm _ _) ⟨fun v eq => (by cases eq), mode⟩)
   | tail entry args rel =>
+    have bound : ∀ a ∈ args, a.2.Plain := fun a ha => pass _ (List.mem_map.mpr ⟨a, ha, rfl⟩)
     simp only [applyControl] at h
     repeat' split at h
     all_goals first
       | (cases h; done)
       | (cases h
-         refine set (counted (emit ?_ _ _) _ _) ⟨result, mode⟩
-         exact remade hm rfl (hm.store.bind fun a ha => pass _ (List.mem_map.mpr ⟨a, ha, rfl⟩)))
+         refine set (counted (emit ?_ _ _ (RefsOpen.binds bound)) _ _) ⟨result, mode⟩
+         exact remade hm rfl (hm.store.bind bound))
   | start entry args dest next walk =>
     simp only [applyControl] at h
     cases h
-    refine set (emit (counted ?_ _ _) _ _) ⟨result, mode⟩
-    exact append hm rfl (hm.store.bind fun a ha => pass _ (List.mem_map.mpr ⟨a, ha, rfl⟩)) (new rfl rfl)
+    have bound : ∀ a ∈ args, a.2.Plain := fun a ha => pass _ (List.mem_map.mpr ⟨a, ha, rfl⟩)
+    refine set (emit (counted ?_ _ _) _ _ (RefsOpen.more (by exact True.intro) (RefsOpen.binds bound))) ⟨result, mode⟩
+    exact append hm rfl (hm.store.bind bound) (new rfl rfl)
   | join next =>
     simp only [applyControl] at h
     cases h
@@ -246,25 +288,28 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     · cases h
       exact set (noted (launch _ _ _ _ _ members 0 _ (counted hm _ _) good) _ _ _) ⟨result, True.intro⟩
     · cases h
-      exact set (noted (emit (inOrder _ _ members 0 _ (counted hm _ _) good) _ _) _ _ _) ⟨result, mode⟩
+      exact set (noted (emit (inOrder _ _ members 0 _ (counted hm _ _) good) _ _ (binding good)) _ _ _) ⟨result, mode⟩
   | create kind walk v dest next =>
     simp only [applyControl] at h
     split at h
     · cases h
-      exact set (counted (still hm (create_strands (by assumption)) (.ofCreate (by assumption))) _ _)
+      exact set (counted (still hm (create_strands (by assumption)) (.ofCreate (by assumption))
+        (RefsOpen.ofCreate (by assumption))) _ _)
         ⟨result, mode⟩
     · cases h
   | share o dest next =>
     simp only [applyControl] at h
     split at h
     · cases h
-      exact set (still hm (OwnStep.share_strands (by assumption)) (.ofShare (by assumption))) ⟨result, mode⟩
+      exact set (still hm (OwnStep.share_strands (by assumption)) (.ofShare (by assumption))
+        (RefsOpen.ofShare (by assumption))) ⟨result, mode⟩
     · cases h
   | close handle dest next =>
     simp only [applyControl] at h
     split at h
     · cases h
-      exact set (still hm (OwnStep.close_strands (by assumption)) (.ofClose (by assumption))) ⟨result, mode⟩
+      exact set (still hm (OwnStep.close_strands (by assumption)) (.ofClose (by assumption))
+        (RefsOpen.ofClose (by assumption))) ⟨result, mode⟩
     · cases h
   | scopeExit ends rel next =>
     simp only [applyControl] at h
@@ -281,13 +326,15 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     all_goals first
       | (cases h; done)
       | (cases h
-         exact set (still hm (OwnStep.begins_strands (by assumption)) (.ofBegins (by assumption)))
+         exact set (still hm (OwnStep.begins_strands (by assumption)) (.ofBegins (by assumption))
+           (RefsOpen.ofBegins (by assumption)))
            ⟨result, True.intro⟩)
   | atomicEnd next =>
     simp only [applyControl] at h
     split at h
     · cases h
-      exact set (still hm (OwnStep.complete_strands _ (by assumption)) (.ofComplete (by assumption)))
+      exact set (still hm (OwnStep.complete_strands _ (by assumption)) (.ofComplete (by assumption))
+        (RefsOpen.ofComplete (by assumption)))
         ⟨result, mode⟩
     · cases h
   | host fn args waits dest writes next =>
@@ -304,15 +351,11 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
       obtain ⟨outcome, values⟩ := supplied (reached := st.reached) (given _ _ _ _ _ rfl)
       split at h
       · cases h
-      · rename_i wrote
+      · rename_i written
         split at h
         · rename_i stored
           cases h
-          refine set (quiet (quiet (emit (counted hm _ _) _ _) (writePairs_strands wrote) (.ofPairs wrote) values)
-            (lifecycleWrite_strands stored) (.ofWrite stored) ?_) ⟨result, mode⟩
-          intro v e
-          subst e
-          exact outcome
+          exact set (wrote (pairs (emit (counted hm _ _) _ _) written values) stored outcome) ⟨result, mode⟩
         · cases h
   | input => cases inputs
   | endExecution fn args status dest =>
@@ -330,13 +373,15 @@ private theorem owed {st : Strand P} {p : Pending} {e : List Effect} (h : pendin
     simp only [pendingStep] at h
     split at h
     · cases h
-      exact set (still hm (release_strands (by assumption)) (.ofRelease (by assumption))) ⟨result, mode⟩
+      exact set (still hm (release_strands (by assumption)) (.ofRelease (by assumption))
+        (RefsOpen.ofRelease (by assumption))) ⟨result, mode⟩
     · cases h
   | endOfLife o r =>
     simp only [pendingStep] at h
     split at h
     · cases h
-      refine set (quiet hm (endOfLife_strands (by assumption)) (.ofLife (by assumption)) ?_) ⟨result, mode⟩
+      refine set (quiet hm (endOfLife_strands (by assumption)) (.ofLife (by assumption)) ?_
+        (RefsOpen.ofLife (by assumption))) ⟨result, mode⟩
       rintro v ⟨k, root⟩
       exact hm.store _ _ root
     · cases h
@@ -351,6 +396,7 @@ private theorem owed {st : Strand P} {p : Pending} {e : List Effect} (h : pendin
 private theorem joined {r : StrandReach} {y : StrandId} {ids : List StrandId} (hm : m.Plain)
     (h : joinResults m y r ids = .ok n) : n.Plain := by
   refine quiet hm (OwnStep.joinResults_strands _ h) (.ofResults h) ?_
+    (RefsOpen.ofResults h fun st hst => (hm.strands st hst).1)
   rintro v ⟨i, _, x, hx, eq⟩
   exact (hm.strands x (List.mem_of_find?_eq_some hx)).1 v eq
 
@@ -379,18 +425,22 @@ private theorem own (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) {s : Str
         · rename_i store evs ctl row
           have received := given st f callers store evs ctl (List.mem_of_find?_eq_some hs)
             (by simpa using List.find?_some hs) run owes eq row
-          obtain ⟨_, plain, out, inputs⟩ := (rows f.point f.act).checked _ _ _ _ _ hm.store row
-          refine control h ?_ hst out inputs ?_
+          obtain ⟨_, plain, records, _, inputs, passes⟩ :=
+            (rows f.point f.act).checked _ _ _ _ _ hm.store (fun _ none_ => by cases none_) row
+          refine control h ?_ hst passes inputs ?_
           rotate_left
           · rintro fn args dest writes next rfl
             have count := FrameSample.afterRow_counts m st.id store evs f.origin
             unfold FrameSample.afterRow at count
             rw [count]
             exact received
-          refine remade hm ?_ ?_
+          refine remade hm ?_ ?_ fun old =>
+            KindsAll.claims (KindsAll.emit (m := { m with store }) (fun k hk => ?_) (KindsAll.of_trace rfl old)) _
           · rw [Machine.noteClaims_strands, Machine.emit_strands]
           · rw [Machine.noteClaims_store, Machine.emit_store]
             exact plain
+          · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hk
+            exact records e he
     · split at h
       · cases h
       · split at h
@@ -400,9 +450,11 @@ private theorem own (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) {s : Str
             cases h
             have before : Machine.Plain _ :=
               still (emit hm _ _) (OwnStep.reduceCells_strands _ reduced) (.ofReduces reduced)
-            have after := fun y ks => emit (joined before results) y ks
+                (RefsOpen.ofReduces reduced)
+            have after := fun y ks kinds => emit (joined before results) y ks kinds
             refine set ?_ (goto ⟨hst.1, True.intro⟩)
-            exact remade (after _ _) rfl ((after _ _).store.drops _)
+            refine remade (after _ _ ?_) rfl ((after _ _ ?_).store.drops _) <;>
+              exact RefsOpen.flat fun _ _ => RefsOpen.ends
           · cases h
         · cases h
     · rename_i k dest writes next produced eq
@@ -418,11 +470,7 @@ private theorem own (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) {s : Str
         split at h
         · rename_i stored
           cases h
-          refine set (quiet (emit hm _ _) (lifecycleWrite_strands stored) (.ofWrite stored) ?_)
-            (goto ⟨hst.1, True.intro⟩)
-          intro w e
-          subst e
-          exact plain
+          exact set (wrote (emit hm _ _) stored plain) (goto ⟨hst.1, True.intro⟩)
         · cases h
     · simp only [atomicStep] at h
       repeat' split at h
@@ -431,7 +479,7 @@ private theorem own (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) {s : Str
         | (cases h
            exact set (emit hm _ _) ⟨hst.1, True.intro⟩)
         | (cases h
-           exact set (emit hm _ _) (goto ⟨hst.1, True.intro⟩))
+           exact set (emit hm _ _ guardEvents) (goto ⟨hst.1, True.intro⟩))
         | (cases h
            exact set hm ⟨hst.1, True.intro⟩)
 
@@ -452,9 +500,10 @@ private theorem produced {s : StrandId}
         split at h
         · rename_i made
           cases h
-          obtain ⟨u, wrote, rfl⟩ := produce_writes made
-          have wide : u.Plain := quiet (emit hm _ _) (writePairs_strands wrote) (.ofPairs wrote) values
-          have marked : (u.markHost m.trace.size).Plain := keep (n := u.markHost m.trace.size) wide rfl rfl
+          obtain ⟨u, written, rfl⟩ := produce_writes made
+          have wide : u.Plain := pairs (emit hm _ _) written values
+          have marked : (u.markHost m.trace.size).Plain :=
+            keep (n := u.markHost m.trace.size) wide rfl rfl fun old => KindsAll.mark old _
           refine keep (m := (u.markHost m.trace.size).setStrand
             { st with mode := .host k dest writes next (some (env.inputs.hostOutcome st.origin k)) })
             (set marked ?_) rfl rfl
@@ -463,8 +512,9 @@ private theorem produced {s : StrandId}
       · cases h
     · cases h
 
-private theorem start (caller : (Code.entryStart (P := P) c).CallerPlain) : (Machine.start c : Machine P).Plain := by
-  refine ⟨fun r h found => ?_, fun st hst => ?_⟩
+/-- An execution starts from such a machine. -/
+theorem start (caller : (Code.entryStart (P := P) c).CallerPlain) : (Machine.start c : Machine P).Plain := by
+  refine ⟨fun r h found => ?_, fun st hst => ?_, fun e he => ?_⟩
   · unfold Store.root? at found
     obtain ⟨⟨r', h'⟩, e, rfl⟩ := Option.map_eq_some_iff.mp found
     intro p hp
@@ -472,6 +522,17 @@ private theorem start (caller : (Code.entryStart (P := P) c).CallerPlain) : (Mac
     exact caller.admits admits
   · obtain rfl := List.mem_singleton.mp hst
     exact new rfl rfl
+  · obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨x, v, ts, arg, targets, k⟩⟩ := Machine.start_event he
+    · rw [k]
+      exact True.intro
+    · rw [k]
+      exact True.intro
+    · rw [k]
+      intro p mem
+      refine caller.admits ((Code.entryStart_formed c).refs _ arg p ?_)
+      rcases mem with mem | mem
+      · exact .inl (by show p ∈ v.targets.getD []; rw [targets]; exact mem)
+      · exact .inr mem
 
 /-- Every machine an execution whose steps stay local passes through is
 plain. -/
@@ -488,7 +549,8 @@ theorem plain {z : Machine P} (caller : (Code.entryStart (P := P) c).CallerPlain
     repeat' split at step
     all_goals first
       | (cases step; done)
-      | (cases step; exact keep hm rfl rfl)
+      | (cases step; exact keep hm rfl rfl (RefsOpen.same rfl))
+      | (cases step; exact keep hm rfl rfl (RefsOpen.pushed rfl (by exact True.intro)))
   | host s =>
     simp only [stepAt] at step
     split at step
@@ -525,6 +587,7 @@ theorem copyNamesApart_of_plainRows [Code C P] {c : C} {env : Env} {z m : Machin
     (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (stays : RowsStayLocalIn c env z)
     (passed : PassesThrough c env z m) (y : StrandId) : CopyNamesApart c m y := by
   intro st f fs store evs ctl _ _ _ _ run
-  exact ((rows f.point f.act).checked _ _ _ _ _ (CopiesUnnamed.plain caller rows stays passed).store run).1
+  exact ((rows f.point f.act).checked _ _ _ _ _ (CopiesUnnamed.plain caller rows stays passed).store
+    (fun _ none_ => by cases none_) run).1
 
 end Kernel

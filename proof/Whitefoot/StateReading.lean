@@ -1,4 +1,5 @@
 import Whitefoot.Arrivals
+import Whitefoot.RowExpressions
 import Whitefoot.StateRows
 import Whitefoot.StatePlaces
 import Whitefoot.DeclaredInvariants
@@ -225,7 +226,38 @@ structure QueriesRead (σ : RelSetting) (ownTy : σ.Ty → Option Ty) : Prop whe
   value : ∀ {q : String} {ts tys : List σ.Ty} {vs : List Val} {v : Val}, σ.rowValue q ts tys vs = some v →
     ∃ ts' tys', ts.mapM ownTy = some ts' ∧ tys.mapM ownTy = some tys' ∧ opRowValue q ts' tys' vs = some v
 
+/-! ## Calls of supplied instances -/
+
+/-- The expression evaluated at this point of the source. A list stage
+uses its current item, including the rewrite after a part move. For an
+ordinary statement the held row itself only moves the owner, and the
+rewritten statement evaluates its call at `afterPartMove`. -/
+def InstanceExpression (prm : RowParams) (src : Source) (pt : SourcePt) (pi : PosInfo)
+    (marked : Option String) (e : Tree) : Prop :=
+  match listStage? prm src pt.fn pi.stmt pt.phase with
+  | some (es, i, second) => marked = none ∧ DescribeProof.listedExpr pi.scope es i second = some e
+  | none =>
+    ∃ stmt, (pt.phase = 0 ∧ partMove? pi.scope pi.stmt = none ∧ stmt = pi.stmt ∨
+      pt.phase = afterPartMove ∧ ∃ m, partMove? pi.scope pi.stmt = some m ∧ stmt = m.stmt) ∧
+      (marked = none ∧ DescribeProof.RowCall stmt e ∨ marked = some "spawn" ∧ DescribeProof.RowStart stmt e)
+
+/-- A call or start of a library or host instance writes one argument per
+parameter [GRAM-8]. Compare before pairing names with operands, even if an
+operand stops the row before it can pass the arguments. -/
+def InstanceArgumentsWritten (src : Source) (prm : RowParams) : Prop :=
+  ∀ ⦃pt : SourcePt⦄ ⦃f : SourceFn⦄ ⦃pi : PosInfo⦄ ⦃marked : Option String⦄ ⦃e : Tree⦄
+    ⦃t : CallTarget⦄ ⦃as : List Tree⦄, src.fn? pt.fn = some f → posInfo f pt.pos = some pi →
+      InstanceExpression prm src pt pi marked e → instanceOf? prm src pt.fn marked e = some (t, as) →
+      as.length = t.params.length
+
 /-! ## The condition -/
+
+/-- A struct declares an invariant. An enclosing type can carry it through
+an owned part, such as an array element or an enum payload [INV-2].
+Each carrier has no referent and its typed values are aggregates. -/
+def StructCarriers (σ : StateSetting) : Prop :=
+  ∀ t : σ.Ty, σ.carries t ≠ [] → σ.referent t = none ∧
+    ∀ w, σ.typed w t = true → ∃ heap tag parts, w = .agg heap tag parts
 
 /-- The parameters and the setting of a symbolic code are read from the
 source and the operation table the rows run. `bound` is what the store's
@@ -233,6 +265,16 @@ named constants hold at the start of an execution.
 
 - `table`, `operation`: at each value row of the operation table the rows run
   the table, and the setting applies a row as the rows do [OP-17].
+- `instanceArguments`: a supplied instance takes all the written operands.
+- `rowKeys`: where an expression the source types calls a row, the key the acts
+  name the row by reads back as the row and the type arguments the call writes,
+  so the setting applies the row the call runs [CALL-6].
+- `borrows`: no operand that a row, a construction or a run of elements takes the
+  value of borrows a place: a row's operands have its types [OP-17], an aggregate
+  holds no reference [TYPE-8], and an endpoint is a `u64` [REF-4]. A subscript is none
+  of these, since a map takes a reference as its key [TYPE-12].
+- `nullary`: a construction of a struct or variant without a field writes none
+  [GRAM-8].
 - `total`: a call that resolves to an operation a declaration names is a call
   of the declaration, which owes its requirements and applies no row
   (`declaredCall?`), so the operation has no Domain of its own to stop at: a
@@ -267,8 +309,10 @@ named constants hold at the start of an execution.
   fixes with the reference it was bound with (`ReferencesRead`) [OWN-1, REF-1].
 - `references`, `states`: a reference to a type refers to that type, and the
   type of an object's state is given of a handle's type alone [SHARE-1].
-- `carried`: the types carry an invariant only where a struct declares one,
-  and each struct's invariants read [INV-2].
+- `carried`: the reader reads every declaration's invariants. If no struct
+  declares an invariant, no type carries one [INV-2].
+- `carriers`: a type carrying an invariant of its own or of an owned part
+  has no referent and each of its typed values is an aggregate [INV-2, TYPE-2].
 - `headers`, `locals`: a loop's header has the invariants it writes, and a
   statement is a local invariant exactly where it is written as one, each
   measure they name read as one by the types the program gives the names in
@@ -294,6 +338,14 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
     OpFamily.ofSpelling? row = some (.op o) → prm.operation row targs ws = tableOperation row targs ws
   operation : ∀ (r : String) (ws : List Owned),
     σ.apply r ws = (prm.operation (rowKeyParts r).1 (rowKeyParts r).2 ws).toOption
+  instanceArguments : InstanceArgumentsWritten src prm
+  rowKeys : ∀ f ∈ src.fns, ∀ p ∈ typedExprs f, ∀ (ck : List Tree) (row : String), p.2.kids = [.node "call" ck] →
+    resolveCall prm src (.node "call" ck) = .operation row →
+      rowKeyParts (rowKeyOf row (callTargs ck)) = (row, callTargs ck)
+  borrows : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f,
+    ∀ a ∈ valueOperands prm src x.2, borrowedOutright (atomExpr a) = none
+  nullary : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (ck : List Tree) (tag : Nat), x.2.kids = [.node "call" ck] →
+    resolveCall prm src (.node "call" ck) = .construction tag [] → callArgs ck = []
   total : ∀ (path : List String) (row : String), prm.callee src path = .operation row →
     (sp.declared row).isSome = true → ∀ (targs : List String) (ws : List Owned) (why : String),
       prm.operation row targs ws = .error why → stuckOwner why ≠ some .operations
@@ -332,6 +384,7 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   states : ∀ t u : σ.Ty, sp.stateOf t = some u → ∀ w, σ.typed w t = true → ∃ o, w = .handle o
   carried : (∀ d ∈ src.decls, (writtenInvariants d).isSome = true) ∧
     ((∀ d ∈ src.decls, writtenInvariants d = some []) → ∀ t : σ.Ty, σ.carries t = [])
+  carriers : StructCarriers σ
   headers : HeadersRead src prm sp
   locals : LocalsRead src prm sp
   separations : SeparationsRead src prm sp

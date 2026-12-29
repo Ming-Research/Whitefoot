@@ -99,6 +99,22 @@ theorem raceFree_step {m m' : Machine P} (pre : m.trace.toList <+: m'.trace.toLi
     | frozen o => exact ordered (frozenWords i j e a hij new hi ha (by simp [hr, Root.ofFrozenOrWord]) hc)
     | word o => exact ordered (frozenWords i j e a hij new hi ha (by simp [hr, Root.ofFrozenOrWord]) hc)
 
+/-- A single faithful step preserves both parts of the race induction. -/
+theorem raceFreeAndOrdered_step (bindings : BindingsOrdered) (states : StatesOrdered)
+    (handles : HandlesOrdered) (frozenWords : FrozenWordsOrdered)
+    {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q}
+    {u m : Machine P} {s : StepSource}
+    (sound : SeparationSound J V den) (choice : PermittedChoice J V env) (values : StartArgsAreValues c)
+    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u s = some m)
+    (faith : StepsFaithful c env J V den m) (free : ¬ Race u.trace) (order : HandlesInOrder u) :
+    ¬ Race m.trace ∧ HandlesInOrder m := by
+  have pre := prefix_of_reaches reach (.step _ _ _ s step (.refl _))
+  exact ⟨raceFree_step pre free
+    (bindings C P Q c env J V den u m s sound choice values reach step faith free order)
+    (states C P Q c env J V den u m s sound choice values reach step faith free order)
+    (frozenWords C P Q c env J V den u m s sound choice values reach step faith free order),
+    handles C P Q c env J V den u m s sound choice values reach step faith free order⟩
+
 open MemberRestriction in
 /-- An execution whose steps each order the conflicts under every class of
 roots, and keep each object's uses between its creation and its end, has no
@@ -116,14 +132,8 @@ theorem chapterTwelveRaceFree_of (bindings : BindingsOrdered) (states : StatesOr
       intro start faith h
       have next : Reaches c env (Machine.start c) w := start.tail first
       have here : StepsFaithful c env J V den w := faithful ⟨next, rest⟩ faith
-      have pre : u.trace.toList <+: w.trace.toList :=
-        prefix_of_reaches start (.step u w w src first (.refl w))
-      exact ih next faith
-        ⟨raceFree_step pre h.1
-            (bindings C P Q c env J V den u w src sound permitted values start first here h.1 h.2)
-            (states C P Q c env J V den u w src sound permitted values start first here h.1 h.2)
-            (frozenWords C P Q c env J V den u w src sound permitted values start first here h.1 h.2),
-          handles C P Q c env J V den u w src sound permitted values start first here h.1 h.2⟩
+      exact ih next faith (raceFreeAndOrdered_step bindings states handles frozenWords
+        sound permitted values start first here h.1 h.2)
   exact (key reach (.refl _) whole ⟨start_raceFree c, handlesInOrder_start c⟩).1
 
 end Kernel

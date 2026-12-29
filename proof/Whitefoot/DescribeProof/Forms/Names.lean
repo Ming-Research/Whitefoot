@@ -154,7 +154,7 @@ theorem write_aliases (st : State σ) (root : String) (place : SPath) (w : Write
   · rfl
 
 theorem writeThrough_aliases (st : State σ) (ref : String) (targets : List RefTarget) (place : SPath) (w : WriteKind)
-    (ver : String) : (st.writeThrough ref targets place w ver).aliases = st.aliases := by
+    (ver : String) (region : State.ThroughSource) : (st.writeThrough ref targets place w ver region).aliases = st.aliases := by
   unfold State.writeThrough
   refine aliases_facts ?_ _ _
   rintro T ⟨t, i⟩
@@ -280,7 +280,7 @@ theorem act_names (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tr
     · exact addNode_aliases _ _ _ _
     · rfl
   | write root place w ver => exact same (write_aliases _ _ _ _ _)
-  | through ref place w ver => exact same (writeThrough_aliases _ _ _ _ _ _)
+  | through ref place w ver => exact same (writeThrough_aliases _ _ _ _ _ _ _)
   | branch c truth site => exact same (addFact_aliases _ _ _ _ _)
   | arm s arms k site => exact same (arm_aliases _ _ _ _ _)
   | leave root => exact same rfl

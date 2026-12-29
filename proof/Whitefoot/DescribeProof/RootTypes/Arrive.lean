@@ -236,7 +236,7 @@ theorem stmtEdges_land (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values
   have hNext : Into f pt next := into_following
   have hEdge : ∀ (k : Nat) q acts call owns, Into f pt q → Land f pt (edge k q acts call owns) :=
@@ -328,9 +328,16 @@ theorem stmtEdges_land (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | some _ => exact into_mapped
   have resumeInto : pt.phase = 0 ∨ prodAt f.body pt.pos = some "expr_stmt" → Into f pt resume :=
     fun h => into_resume h hNext
+  have hAlone : pt.phase = 0 ∨ prodAt f.body pt.pos = some "expr_stmt" → ∀ dc c, Into f pt (alone dc c) := by
+    intro h dc c
+    simp only [alone]
+    split
+    · exact into_or (hDiscarding c) (resumeInto h)
+    · exact into_lit 15 (by decide) (by decide) (by decide)
+    · exact hNext
   have againInto : pt.phase = 0 ∨ prodAt f.body pt.pos = some "expr_stmt" → Into f pt again := into_again
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
-    startEdge edge apart site listed discarding
+    startEdge edge apart site listed discarding alone
   by_cases leaving : leavePhase 0 ≤ pt.phase
   · rw [ite_eq_left leaving]
     exact hEdge _ _ _ _ _ (into_test hNext)
@@ -355,7 +362,7 @@ theorem stmtEdges_land (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | (refine hStart _ _ ?_)
       | exact hNext
       | exact hOnEdge (kind_prod prod (by first | assumption | (subst_vars; assumption)) (by decide)) _ _
-      | (refine into_or (hDiscarding _) ?_)
+      | exact hAlone (.inl (by first | assumption | (subst_vars; assumption))) _ _
       | exact into_enter
       | exact into_none
       | exact resumeInto (.inl (by first | assumption | (subst_vars; assumption)))
@@ -526,6 +533,9 @@ theorem list_arrives {rd : ActReads σ} {fuel : Nat} {s0 : Tree} {x : List Tree 
     intro rd e leaves
     simp only [value]
     split
+    · split
+      · exact to_mk after
+      · exact to_nil
     · split
       · intro e he none'
         obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he

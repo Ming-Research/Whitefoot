@@ -167,7 +167,7 @@ theorem binding_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers)
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {name : String} {ty : Ty} {v : Owned} {n : P}
     (decl : d.b.decl? name = some (ty, .own)) (pending : d.ctl.pendingDest = [Place.binding d.f.act name])
-    (released : d.ctl.releasedPlaces = []) (binder : d.ctl.waitingBinder d.node = none)
+    (released : d.ctl.releasedPlaces = []) (binder : d.ctl.waitingBinder d.node = [])
     (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node n)
     (receives : Creation.Receiver (d.R.rootTy d.st.frames d.store) d.b d.output d.f.act name ty)
     (whole : Creation.WholeTargets d.R.tc (d.R.val d.m d.f) d.store d.f.act d.output name)
@@ -303,7 +303,7 @@ open RowControl
 theorem shareStepAgrees_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree) :
     ShareStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs o dest n h hp hm hfr hres
-  exact ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres (fun _ e => by cases e) fun d h frames waits ctl =>
+  exact ofRow (Q := fun R _ => R.AllAgree m') h hp hm hfr hres fun d h frames waits ctl =>
     (share_agrees d row others h frames waits ctl).1
 
 end Kernel

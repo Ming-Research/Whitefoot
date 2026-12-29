@@ -6,7 +6,7 @@ Each program is read from its lines, and the sites the judgments of [PAR-1] and
 [PAR-2] derive for it (`sitesOf`) are compared with the ones listed. Most come
 in pairs that differ in one line, on which the permission rests; a binding that
 several members write is accumulated by one row or one mark [PAR-4]. A line marked
-#2148, #2149, #2167 or #2190 shows a limit of the model.
+#2166, #2190 or #2209 shows a limit of the model.
 [PAR-1] permits the site, and the model does not derive it yet. -/
 
 namespace DerivedSites
@@ -25,9 +25,10 @@ its form. -/
 abbrev Listed := SPos × Nat × SiteForm
 
 /-- Extend the second case's resolution to `imin`, `bxor`, the prelude's Boolean
-constructors and the struct of the invariant example. -/
+constructors and the struct of the invariant example, and read run lengths [REF-4]. -/
 def params : RowParams :=
   { secondCaseParams with
+    measure := fun _ s => if s.tokens.any (·.text == "len") then some .elements else none
     callee := fun src path =>
       match src.expand path with
       | ["imin"] => .operation "imin"
@@ -47,13 +48,13 @@ def words : List String := ["  let x = 0_u64;", "  let y = 0_u64;"]
 /-- Two array writes at written offsets, after the array. -/
 def two (i j : Nat) : Source := mainOf [array "a" 3, s!"  set a[{i}_u64] = 1_u64;", s!"  set a[{j}_u64] = 2_u64;"]
 
-/-- `ask` returns only where its argument is below three, and `write` writes the
-element at its own after the statements `before`. -/
-def bounded (before : List String) : Source :=
+/-- `ask` returns only where its argument is below three. `write` calls it after
+the statements `before`, and the statements `after` follow. -/
+def bounded (before : List String) (after : List String := ["  set a^[k] = 1_u64;"]) : Source :=
   programOf (["fn ask(k: u64) -> result: unit pure contract {", "  ensures k < 3_u64;", "} {", "  if k < 3_u64 {",
     "    return unit;", "  }", "  loop {", "  }", "}",
     "fn write(a: &Array<u64, 3>, k: u64) -> result: unit writes(a) {"] ++ before ++
-    ["  ask(k: k);", "  set a^[k] = 1_u64;", "  return unit;", "}"])
+    ["  ask(k: k);"] ++ after ++ ["  return unit;", "}"])
 
 /-- Each iteration writes its own element after an inner loop with the header
 `header`, which reads the element at `x`. -/
@@ -61,9 +62,25 @@ def held (header : List String) (x : String) : Source :=
   mainOf ([array "a" 3, array "c" 3] ++ times 3 (["    let j = 0_u64;"] ++ header ++
     [s!"      let v = c[{x}];", "      set j = q;", "    }", "    set a[i] = j;"]))
 
-/-- An inner loop over `q` whose invariant nothing in the program needs. -/
-def noted : List String :=
-  ["    for (", "      q in 0_u64..3_u64,", "      invariant below: j <= q", "    ) {"]
+/-- An inner loop over `q` with an invariant. -/
+def noted (invariant_ : String) : List String :=
+  ["    for (", "      q in 0_u64..3_u64,", "      invariant below: " ++ invariant_, "    ) {"]
+
+/-- A loop whose invariant says that `k` is below `n`. -/
+def low (n : String) : List String :=
+  ["  for (", "    q in 0_u64..3_u64,", "    invariant low: k < " ++ n, "  ) {", "    let v = q;", "  }"]
+
+def unlessBelow : List String := ["  if 3_u64 <= k {", "    return unit;", "  }"]
+
+/-- A call after which `words` is at least one, then a loop whose certificate
+needs that, with the requirement `clause`. -/
+def rowed (clause : String) : Source :=
+  programOf (["fn need(w: u64) -> result: unit pure contract {", "  ensures 1_u64 <= w;", "} {", "  if 1_u64 <= w {",
+    "    return unit;", "  }", "  loop {", "  }", "}",
+    "fn fill(a: &Array<u64, 64>, words: u64) -> result: unit writes(a) contract {", "  requires words <= 8_u64;"] ++
+    (if clause.isEmpty then [] else [clause]) ++ ["} {", "  need(w: words);", "  for (", "    i in 0_u64..8_u64,",
+      "    apart(p, q) {", "      use words times (p + 1_u64 <= q);", "    }", "  ) {", "    let o = words * i;",
+      "    if o < 64_u64 {", "      set a^[o] = i;", "    }", "  }", "  return unit;", "}"])
 
 /-- `r` leads to `a`, and each iteration writes the element `x`. -/
 def through (x : String) : Source :=
@@ -95,20 +112,115 @@ def nestedAtZero (index : String) : Source :=
 /-- An array of six, then the lines `body`. -/
 def six (body : List String) : Source := mainOf (array "a" 6 :: body)
 
+/-- Copy three elements through two reference parameters. -/
+def copyParameters : Source :=
+  programOf (["alias exit_status = std::process::exit_status;",
+    "fn pour(a: &Array<u64, 3>, b: &Array<u64, 3>) -> result: unit reads(b), writes(a) {"] ++
+    times 3 ["    let x = b^[i];", "    set a^[i] = x;"] ++
+    ["  return unit;", "}", "fn main() -> status: std::process::ExitStatus pure {", array "a" 3,
+      "  let b = array_filled::<u64, 3>(value: 5_u64);", "  pour(a: &a, b: &b);",
+      "  return exit_status(code: 0_u8);", "}"])
+
 /-- `pour` has the lines `body` over two reference parameters. -/
 def pour (row : String) (body : List String) : Source :=
   programOf ([s!"fn pour(a: &Array<u64, 3>, b: &Array<u64, 3>) -> result: unit {row} \{"] ++ body ++
     ["  return unit;", "}"])
+
+/-- `pour` has the lines `body` over the parameters `params`, each a run of
+three elements at the least. -/
+def pourRuns (row : String) (params : List (String × String)) (body : List String) : Source :=
+  programOf ([s!"fn pour({", ".intercalate (params.map fun (x, t) => s!"{x}: {t}")}) -> result: unit {row} contract \{"] ++
+    params.map (fun (x, _) => s!"  requires 3_u64 <= {x}^.len;") ++ ["} {"] ++ body ++ ["  return unit;", "}"])
+
+/-- `r` leads to `a`, or, where `c` is 0, to `b`: a branch rebinds it. `d` is a
+third array. -/
+def picked (body : List String) (helpers : List String := []) : Source :=
+  programOf (helpers ++ ["fn pick(c: u64) -> result: unit pure {", array "a" 3, array "b" 3, array "d" 3, "  let r = &a;",
+    "  if c == 0_u64 {", "    set r = &b;", "  }"] ++ body ++ ["  return unit;", "}"])
+
+/-- `r` leads to the part `first` of an array of six, or, where `c` is 0, to the
+part `second`. -/
+def parted (first second : String) (body : List String) : Source :=
+  programOf (["fn pick(c: u64) -> result: unit pure {", array "a" 6, s!"  let r = &a[{first}];",
+    "  if c == 0_u64 {", s!"    set r = &a[{second}];", "  }"] ++ body ++ ["  return unit;", "}"])
+
+/-- Two arrays of six, the lines `before`, and a loop over `j` with the lines
+`body`. -/
+def turning (before body : List String) : Source :=
+  mainOf ([array "a" 6, array "b" 6] ++ before ++ ["  for (j in 0_u64..2_u64) {"] ++ body ++ ["  }"])
+
+/-- At the second pair of writes, `j` is 1 and `r` still leads to element 0. -/
+def previousElement : Source :=
+  turning ["  let r = &a[0_u64];"] ["    set r^ = 1_u64;", "    set b[j] = 2_u64;", "    set r = &a[j];"]
+
+/-- `r` leads to the first four elements of `a`, and from the second round of
+`turning` on to four of a part of it: two shapes. -/
+def unlike (body : List String) : Source :=
+  turning ["  let p = &a[0_u64..6_u64];", "  let r = &a[0_u64..4_u64];"] body
+
+/-- The two targets of `unlike`, then the lines `before`, and a loop over `j`
+whose body is the lines `first` and a loop over `k` with the lines `body`. -/
+def nestedRebinding (before body : List String) (first : List String := []) : Source :=
+  turning (["  let p = &a[0_u64..6_u64];", "  let r = &a[0_u64..4_u64];"] ++ before)
+    (first ++ ["    for (k in 0_u64..2_u64) {"] ++ body ++ ["    }"])
+
+/-- The lines `body` where `x` leads to `n` elements or more. -/
+def reaching (n : Nat) (x : String) (body : List String) : List String :=
+  [s!"  if {n}_u64 <= {x}^.len \{"] ++ body.map ("  " ++ ·) ++ ["  }"]
+
+/-- A loop over three elements through `x`, where it leads to so many. -/
+def over (x : String) (line : String) : List String := reaching 3 x (times 3 ["    " ++ line])
+
+/-- Two statements that write one element, the first where `test` holds and the
+second where `x` is four at the least. -/
+def split (test : String) : Source :=
+  programOf (["fn split(a: &Array<u64, 3>, x: u64) -> result: unit writes(a) {", s!"  if {test} \{",
+    "    set a^[0_u64] = 1_u64;", "  }", "  if 4_u64 <= x {", "    set a^[0_u64] = 2_u64;", "  }", "  return unit;", "}"])
 
 /-- The lines `body` over a parameter that is a run of at least two arrays. -/
 def rows (body : List String) : Source :=
   programOf (["fn pour(r: &[Array<u64, 4>]) -> result: unit writes(r) contract {", "  requires 2_u64 <= r^.len;", "} {"] ++
     body ++ ["  return unit;", "}"])
 
+/-- `z` is declared by a conditional that reads `x`, beside an assignment of
+`other`. -/
+def conditional (other : String) : Source :=
+  mainOf (words ++ ["  let z = if x == 1_u64 {", "    give 3_u64;", "  } else {", "    give 4_u64;", "  }",
+    s!"  set {other} = 1_u64;"])
+
 /-- `x` is assigned what `callee` returns, beside an assignment of `y`. -/
 def taking (callee : String) : Source :=
   programOf (["fn one() -> result: u64 pure {", "  return 1_u64;", "}", "fn main() -> result: u64 pure {"] ++
     words ++ [s!"  set x = {callee}();", "  set y = 1_u64;", "  return y;", "}"])
+
+def putFn : List String :=
+  ["fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}"]
+
+/-- Each iteration passes the element at `index` to a helper that writes it. -/
+def putAt (index : String) : Source :=
+  programOf (putFn ++ ["fn main() -> result: u64 pure {", array "a" 3] ++ times 3 [s!"    put(s: &a[{index}], v: i);"] ++
+    ["  let x = a[0_u64];", "  return x;", "}"])
+
+/-- A call reads both `k` and `a[k]` before writing `dst`. -/
+def putValue (next : Nat) : Source :=
+  programOf (["alias exit_status = std::process::exit_status;"] ++ putFn ++
+    ["fn main() -> status: std::process::ExitStatus pure {", array "a" 2, "  let k = 1_u64;", "  let dst = 0_u64;",
+      "  set a[1_u64] = 7_u64;", "  put(s: &dst, v: a[k]);", s!"  set a[{next}_u64] = 9_u64;",
+      "  return exit_status(code: 0_u8);", "}"])
+
+def resetFn : List String :=
+  ["fn reset(slot: &u64, v: u64) -> result: u64 writes(slot) contract {", "  ensures slot^ == 0_u64;",
+    "} {", "  set slot^ = 0_u64;", "  return v;", "}"]
+
+/-- The assignment selects its target after `reset` returns [SET-1]. -/
+def resetTarget : Source :=
+  programOf (resetFn ++ ["fn main() -> result: u64 pure {", array "a" 3] ++
+    times 3 ["    let k = i;", "    set a[k] = reset(slot: &k, v: i);"] ++ ["  return a[0_u64];", "}"])
+
+/-- The second result's argument also follows the change to `k` [GRAM-13]. -/
+def resetResult : Source :=
+  programOf (resetFn ++ putFn ++ ["fn pair(i: u64) -> (first: u64, second: unit) pure {", array "a" 2,
+    "  let k = 1_u64;", "  return reset(slot: &k, v: i), put(s: &a[k], v: i);", "}"])
 
 /-- `main` with other functions before it. -/
 def mainWith (others body : List String) : Source :=
@@ -175,7 +287,39 @@ def addOne : String := "    set s = s +wrap 1_u64;"
 /-- The run of the first two statements. -/
 def lets : Listed := ([0], 2, .run)
 
+-- Under REF-1 and PAR-1 the substituted write can reach either array.
+-- Reading element zero before the call conflicts with iteration zero
+-- on just one branch for each of a and b.
+def pickedCall (x : String) : Source :=
+  picked (times 3 [s!"    let v = {x}[0_u64];", "    put(s: &r^[i], v: v);"]) putFn
+
+-- Evaluating the borrow reads k even though the callee only writes s.
+def borrowBeside (target : String) : Source :=
+  programOf (putFn ++ ["fn main() -> result: u64 pure {", array "a" 2, "  let k = 1_u64;",
+    "  put(s: &a[k], v: 7_u64);", s!"  set {target} = 0_u64;", "  return k;", "}"])
+
+/-- Programs whose sites and executions are both checked (see `MemberProbe`). -/
+def afterWrap : Source :=
+  mainOf (array "a" 2 :: times 2 ["    if i == 0_u64 {", "      let t = i +wrap 1_u64;",
+    "      let u = t;", "    }", "    set a[0_u64] = i;"])
+
+def oneWrite : Source :=
+  mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      set a[0_u64] = i;", "    }"])
+
+def wholeWrite : Source :=
+  mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      let x = a[0_u64];",
+    "      set a = array_filled::<u64, 3>(value: x);", "    }"])
+
+def laterRead : Source :=
+  mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      set a = array_filled::<u64, 3>(value: i);", "    }",
+    "    if i == 2_u64 {", "      let x = a[0_u64];", "    }"])
+
 def expected : List (String × Source × List Listed) := [
+  ("the call never writes d", pickedCall "d", [([0], 3, .run), ([5], 1, .loop)]),
+  ("the call can write a[0] without rebinding", pickedCall "a", [([0], 3, .run)]),
+  ("the call can write b[0] after rebinding", pickedCall "b", [([0], 3, .run)]),
+  ("a borrowed argument beside a different element", borrowBeside "a[0_u64]", [lets, ([2], 2, .run)]),
+  ("a borrowed argument beside a write to its index", borrowBeside "k", [lets]),
   ("each iteration writes its own element", mainOf (array "a" 3 :: times 3 ["    set a[i] = i;"]), [([1], 1, .loop)]),
   ("each iteration writes one element", mainOf (array "a" 3 :: times 3 ["    set a[0_u64] = i;"]), []),
   ("an element beside the binder's", mainOf (array "a" 4 :: times 3 ["    let k = i + 1_u64;", "    set a[k] = i;"]),
@@ -188,13 +332,36 @@ def expected : List (String × Source × List Listed) := [
     mainOf (array "a" 6 :: times 3 ["    let k = i * 2_u64;", "    set a[k] = i;"]), [([1], 1, .loop)]),
   ("an offset each iteration computes alike",
     mainOf (array "a" 3 :: times 3 ["    let k = i - i;", "    set a[k] = i;"]), []),
+  -- The branch and the write can run together within one iteration.
+  -- The writes of different iterations still conflict.
+  ("a wrapping sum in one arm cannot make the writes after it mutually exclusive",
+    afterWrap, [([1, 0, 0], 2, .run)]),
   ("a bound only an earlier member establishes", bounded [], []),
   ("a construction relying on an earlier member's postcondition", constructsIndex, []),
   ("the same conditional without the construction", afterSettled "x", [lets]),
-  ("the same bound before the run", bounded ["  if 3_u64 <= k {", "    return unit;", "  }"], [([1], 2, .run)]),
-  ("a member whose obligation needs its inner loop's invariant (#2148)", held noted "j", [([0], 2, .run)]),
-  ("a member whose inner loop states an invariant nothing needs (#2148)", held noted "q",
+  ("the same bound before the run", bounded unlessBelow, [([1], 2, .run)]),
+  ("a member whose obligation needs its inner loop's invariant", held (noted "j <= q") "j",
+    [([0], 2, .run), ([2], 1, .loop)]),
+  ("a member whose inner loop states an invariant nothing needs", held (noted "j <= q") "q",
+    [([0], 2, .run), ([2], 1, .loop), ([2, 0, 1, 0, 0], 2, .run)]),
+  ("one whose inner loop states what does not hold", held (noted "j < q") "q",
     [([0], 2, .run), ([2, 0, 1, 0, 0], 2, .run)]),
+  ("an inner invariant that only an earlier member gives", bounded [] (low "3_u64"), [([1], 1, .loop)]),
+  ("the same given before the run", bounded unlessBelow (low "3_u64"), [([1], 2, .run), ([2], 1, .loop)]),
+  ("a local invariant that only an earlier member gives, which nothing needs",
+    bounded [] ["  if k != 7_u64 {", "    let gap = 0_u64;", "    invariant low: k < 3_u64;", "  }"], [([0], 2, .run)]),
+  ("one that a subscript needs",
+    bounded [] ["  if k != 7_u64 {", "    let gap = 0_u64;", "    invariant low: k < 3_u64;", "    set a^[k] = 1_u64;", "  }"], []),
+  ("an inner certificate that only an earlier member's fact gives", rowed "", [([1], 1, .certified)]),
+  ("an unrelated local invariant after the inner certificate needs the preceding member",
+    bounded [] ["  if k != 7_u64 {", "    for (", "      i in 0_u64..2_u64,", "      apart(p, q) {",
+      "      }", "    ) {", "      set a^[i] = i;", "    }", "    invariant low: k < 3_u64;", "  }"],
+    [([0], 2, .run), ([1, 0, 0], 1, .certified)]),
+  ("the same local invariant before the inner certificate, which does not need it",
+    bounded [] ["  if k != 7_u64 {", "    invariant low: k < 3_u64;", "    for (", "      i in 0_u64..2_u64,",
+      "      apart(p, q) {", "      }", "    ) {", "      set a^[i] = i;", "    }", "  }"],
+    [([0], 2, .run), ([1, 0, 1], 1, .certified)]),
+  ("the same given by a requirement", rowed "  requires 1_u64 <= words;", [([0], 2, .run), ([1], 1, .certified)]),
   ("a bound the inner binder's range gives", held ["    for (q in 0_u64..3_u64) {"] "q",
     [([0], 2, .run), ([2], 1, .loop), ([2, 0, 1, 0, 0], 2, .run)]),
   ("an offset no fact bounds", mainOf (array "a" 3 :: times 3 ["    let k = i + 1_u64;", "    set a[k] = i;"]), []),
@@ -212,8 +379,21 @@ def expected : List (String × Source × List Listed) := [
     mainOf (array "a" 3 :: ["  for (i in 1_u64..3_u64) {", "    let x = a[0_u64];", "    set a[i] = x;", "  }"]),
     [([1], 1, .loop)]),
   ("a fixed element of the range", mainOf (array "a" 3 :: times 3 ["    let x = a[0_u64];", "    set a[i] = x;"]), []),
+  ("one element written where one iteration goes",
+    oneWrite, [([1], 1, .loop)]),
+  ("the same where two do",
+    mainOf (array "a" 3 :: times 3 ["    if i < 2_u64 {", "      set a[0_u64] = i;", "    }"]), []),
+  ("a whole array written where one iteration goes, beside a read of one element there",
+    wholeWrite, [([1], 1, .loop)]),
+  ("the read where another iteration goes",
+    laterRead, [([1, 0, 0], 2, .run)]),
+  ("two statements apart by the conditions of their branches", split "x < 4_u64", [([0], 2, .run)]),
+  ("two whose conditions one value meets", split "x < 5_u64", []),
   ("two elements", two 0 1, [([1], 2, .run)]),
   ("one element twice", two 1 1, []),
+  ("two elements after an invariant, which is no member",
+    mainOf ([array "a" 3] ++ words ++ ["  invariant low: x <= y;", "  set a[0_u64] = 1_u64;", "  set a[1_u64] = 2_u64;"]),
+    [([0], 3, .run), ([4], 2, .run)]),
   ("a conditional beside an assignment",
     mainOf (words ++ ["  if x == 0_u64 {", "    set x = 1_u64;", "  }", "  set y = 2_u64;"]), [lets, ([2], 2, .run)]),
   ("a conditional that writes the same binding",
@@ -248,16 +428,136 @@ def expected : List (String × Source × List Listed) := [
     elementAt ["  set r^ = 1_u64;", "  set a[1_u64] = 2_u64;"], [lets]),
   ("the element the reference was formed for, the offset's binding assigned since",
     elementAt ["  set k = 2_u64;", "  set r^ = 1_u64;", "  set a[2_u64] = 2_u64;"], [lets, ([3], 3, .run)]),
-  ("a reference that some statement rebinds, a limit of the model (#2149)",
-    mainOf ([array "a" 3, array "b" 3, "  let r = &a;", "  set r = &b;"] ++ times 3 ["    set r^[i] = i;"]), [lets]),
-  ("a parameter that is a run, a limit of the model (#2149)",
-    programOf (["fn pour(r: &[u64]) -> result: unit writes(r) contract {", "  requires 3_u64 <= r^.len;", "} {"] ++
-      times 3 ["    set r^[i] = i;"] ++ ["  return unit;", "}"]), []),
-  ("the same of arrays, each written whole (#2149)",
-    rows (times 2 ["    set r^[i] = array_filled::<u64, 4>(value: i);"]), []),
-  ("an element of it through a reference beside another (#2149)",
+  ("a reference that an assignment has rebound",
+    mainOf ([array "a" 3, array "b" 3, "  let r = &a;", "  set r = &b;"] ++ times 3 ["    set r^[i] = i;"]),
+    [lets, ([4], 1, .loop)]),
+  ("one element through it",
+    mainOf ([array "a" 3, array "b" 3, "  let r = &a;", "  set r = &b;"] ++ times 3 ["    set r^[0_u64] = i;"]), [lets]),
+  ("an element through it beside the array it led to before",
+    mainOf [array "a" 3, array "b" 3, "  let r = &a;", "  set r = &b;", "  set r^[0_u64] = 1_u64;",
+      "  set a[0_u64] = 2_u64;"], [lets, ([4], 2, .run)]),
+  ("the same beside the array it leads to",
+    mainOf [array "a" 3, array "b" 3, "  let r = &a;", "  set r = &b;", "  set r^[0_u64] = 1_u64;",
+      "  set b[0_u64] = 2_u64;"], [lets]),
+  ("a reference that a branch has rebound", picked (times 3 ["    set r^[i] = i;"]), [([0], 3, .run), ([5], 1, .loop)]),
+  ("one element through it", picked (times 3 ["    set r^[0_u64] = i;"]), [([0], 3, .run)]),
+  ("its elements from an array it never leads to",
+    picked (times 3 ["    let x = d[0_u64];", "    set r^[i] = x;"]), [([0], 3, .run), ([5], 1, .loop)]),
+  ("its elements from one it leads to if the branch is taken",
+    picked (times 3 ["    let x = b[0_u64];", "    set r^[i] = x;"]), [([0], 3, .run)]),
+  ("its elements from one it leads to if the branch is not taken",
+    picked (times 3 ["    let x = a[0_u64];", "    set r^[i] = x;"]), [([0], 3, .run)]),
+  ("a reference that a selection gives",
+    programOf (["fn pick(c: u64) -> result: unit pure {", array "a" 3, array "b" 3, "  let r = if c == 0_u64 {",
+      "    give &a;", "  } else {", "    give &b;", "  }"] ++ times 3 ["    set r^[i] = i;"] ++ ["  return unit;", "}"]),
+    [lets, ([3], 1, .loop)]),
+  ("one element through it",
+    programOf (["fn pick(c: u64) -> result: unit pure {", array "a" 3, array "b" 3, "  let r = if c == 0_u64 {",
+      "    give &a;", "  } else {", "    give &b;", "  }"] ++ times 3 ["    set r^[0_u64] = i;"] ++
+      ["  return unit;", "}"]), [lets]),
+  ("a parameter rebound to a local",
+    pour "reads(b), writes(a)" ([array "d" 3, "  set b = &d;"] ++ times 3 ["    let x = b^[0_u64];", "    set a^[i] = x;"]),
+    [([2], 1, .loop)]),
+  ("a parameter rebound to the other",
+    pour "reads(b), writes(a)" ([array "d" 3, "  set b = a;"] ++ times 3 ["    let x = b^[0_u64];", "    set a^[i] = x;"]),
+    []),
+  ("one of two parts beside the elements between them",
+    parted "0_u64..2_u64" "4_u64..6_u64" (reaching 1 "r" ["  set r^[0_u64] = 1_u64;", "  set a[2_u64] = 2_u64;"]),
+    [([3, 0, 0], 2, .run)]),
+  ("the same beside an element of the second part",
+    parted "0_u64..2_u64" "4_u64..6_u64" (reaching 1 "r" ["  set r^[0_u64] = 1_u64;", "  set a[4_u64] = 2_u64;"]), []),
+  ("one of two parts beside a run between them",
+    parted "0_u64..2_u64" "4_u64..6_u64" ("  let q = &a[2_u64..4_u64];" ::
+      reaching 1 "r" ["  set r^[0_u64] = 1_u64;", "  set q^[1_u64] = 2_u64;"]), [([4, 0, 0], 2, .run)]),
+  ("the first element through both references when the second part is chosen",
+    parted "0_u64..2_u64" "4_u64..6_u64" ("  let q = &a[4_u64..6_u64];" ::
+      reaching 1 "r" ["  set r^[0_u64] = 1_u64;", "  set q^[0_u64] = 2_u64;"]), []),
+  ("each element of two parts that share one, since every target of one is compared with every target of the other",
+    parted "0_u64..2_u64" "1_u64..3_u64" (reaching 2 "r" (times 2 ["    set r^[i] = i;"])), []),
+  ("the same through a copy the iteration makes",
+    parted "0_u64..2_u64" "1_u64..3_u64" (reaching 2 "r" (times 2 ["    let q = r;", "    set q^[i] = i;"])), []),
+  ("each element of two parts that share none",
+    parted "0_u64..2_u64" "2_u64..4_u64" (reaching 2 "r" (times 2 ["    set r^[i] = i;"])), [([3, 0, 0], 1, .loop)]),
+  ("two parts of the one run a reference leads to",
+    six ["  let r = &a[2_u64..6_u64];", "  set r = &a[0_u64..4_u64];", "  let x = &r^[0_u64..2_u64];",
+      "  let y = &r^[2_u64..4_u64];", "  set x^[1_u64] = 1_u64;", "  set y^[0_u64] = 2_u64;"], [([5], 2, .run)]),
+  ("two parts of it that share an element",
+    six ["  let r = &a[2_u64..6_u64];", "  set r = &a[0_u64..4_u64];", "  let x = &r^[0_u64..2_u64];",
+      "  let y = &r^[1_u64..4_u64];", "  set x^[1_u64] = 1_u64;", "  set y^[0_u64] = 2_u64;"], []),
+  ("two parts of one of two runs",
+    parted "0_u64..4_u64" "2_u64..6_u64" ["  let x = &r^[0_u64..2_u64];", "  let y = &r^[2_u64..4_u64];",
+      "  set x^[1_u64] = 1_u64;", "  set y^[0_u64] = 2_u64;"], []),
+  ("a copy of a reference rebound since, beside the element the reference leads to now",
+    six ["  let k = 1_u64;", "  let r = &a[k];", "  let q = r;", "  set r = &a[0_u64];", "  set q^ = 1_u64;",
+      "  set a[0_u64] = 2_u64;"], [lets, ([5], 2, .run)]),
+  ("the same beside the element the copy leads to",
+    six ["  let k = 1_u64;", "  let r = &a[k];", "  let q = r;", "  set r = &a[0_u64];", "  set q^ = 1_u64;",
+      "  set a[1_u64] = 2_u64;"], [lets]),
+  ("the copy of one rebound to another array since, beside that array",
+    mainOf [array "a" 6, array "b" 6, "  let r = &a[1_u64];", "  let q = r;", "  set r = &b[1_u64];", "  set q^ = 1_u64;",
+      "  set b[1_u64] = 2_u64;"], [lets, ([5], 2, .run)]),
+  ("the same beside the element it leads to",
+    mainOf [array "a" 6, array "b" 6, "  let r = &a[1_u64];", "  let q = r;", "  set r = &b[1_u64];", "  set q^ = 1_u64;",
+      "  set a[1_u64] = 2_u64;"], [lets]),
+  ("a part of a run whose reference is rebound since",
+    six ["  let r = &a[0_u64..4_u64];", "  let q = &r^[1_u64..3_u64];", "  set r = &a[3_u64..6_u64];",
+      "  set q^[0_u64] = 1_u64;", "  set a[4_u64] = 2_u64;"], [([4], 2, .run)]),
+  ("the same beside the element it leads to",
+    six ["  let r = &a[0_u64..4_u64];", "  let q = &r^[1_u64..3_u64];", "  set r = &a[3_u64..6_u64];",
+      "  set q^[0_u64] = 1_u64;", "  set a[1_u64] = 2_u64;"], []),
+  ("a reference that each round of an outer loop rebinds alike",
+    turning ["  let r = &a[0_u64..3_u64];"] (over "r" "set r^[i] = i;" ++ ["    set r = &a[3_u64..6_u64];"]),
+    [lets, ([3, 0, 0, 0, 0], 1, .loop)]),
+  ("one element through it",
+    turning ["  let r = &a[0_u64..3_u64];"] (over "r" "set r^[0_u64] = i;" ++ ["    set r = &a[3_u64..6_u64];"]), [lets]),
+  ("the element the round before formed it for beside this round's of another array",
+    previousElement, [lets, ([3, 0, 0], 2, .run)]),
+  ("the same beside this round's of its own array",
+    turning ["  let r = &a[0_u64];"] ["    set r^ = 1_u64;", "    set a[j] = 2_u64;", "    set r = &a[j];"], [lets]),
+  ("a reference that each round rebinds to a place of another shape",
+    unlike (over "r" "set r^[i] = i;" ++ ["    set r = &p^[1_u64..5_u64];"]), [lets, ([4, 0, 0, 0, 0], 1, .loop)]),
+  ("one element through it", unlike (over "r" "set r^[0_u64] = i;" ++ ["    set r = &p^[1_u64..5_u64];"]), [lets]),
+  ("a copy of it, the reference rebound since",
+    unlike (["    let q = r;", "    set r = &p^[1_u64..5_u64];"] ++ over "q" "set q^[i] = i;"),
+    [lets, ([4, 0, 2, 0, 0], 1, .loop)]),
+  ("one element through the copy",
+    unlike (["    let q = r;", "    set r = &p^[1_u64..5_u64];"] ++ over "q" "set q^[0_u64] = i;"), [lets]),
+  ("an element through it beside another array",
+    unlike ["    if 3_u64 <= r^.len {", "      set r^[0_u64] = 1_u64;", "      set b[0_u64] = 2_u64;", "    }",
+      "    set r = &p^[1_u64..5_u64];"], [lets, ([4, 0, 0, 0, 0], 2, .run)]),
+  ("the same beside an element of its own",
+    unlike ["    if 3_u64 <= r^.len {", "      set r^[0_u64] = 1_u64;", "      set a[5_u64] = 2_u64;", "    }",
+      "    set r = &p^[1_u64..5_u64];"], [lets]),
+  ("a reference that each of two loops, one in the other, rebinds to another shape",
+    nestedRebinding [] (over "r" "set r^[i] = i;" ++ ["    set r = &p^[1_u64..5_u64];"]),
+    [lets, ([4, 0, 0, 0, 0, 0, 0], 1, .loop)]),
+  ("one element through it",
+    nestedRebinding [] (over "r" "set r^[0_u64] = i;" ++ ["    set r = &p^[1_u64..5_u64];"]), [lets]),
+  ("what it led to in the outer loop's round beside another array",
+    nestedRebinding [] (first := ["    let q = r;"]) (reaching 3 "q" ["  set q^[0_u64] = 1_u64;", "  set b[1_u64] = 2_u64;"] ++
+      ["    set r = &p^[1_u64..5_u64];"]), [lets, ([4, 0, 1, 0, 0, 0, 0], 2, .run)]),
+  ("the same beside another element of what it leads to in the inner loop's",
+    nestedRebinding [] (first := ["    let q = r;"]) (reaching 3 "q" (reaching 3 "r"
+      ["  set q^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]) ++ ["    set r = &p^[1_u64..5_u64];"]), [lets]),
+  ("each element of an array, through a reference that a loop of the iteration rebinds (#2209)",
+    six (times 3 ["    let q = &a[i];", "    for (k in 0_u64..2_u64) {", "      set q^ = k;", "      set q = &a[i];", "    }"]), []),
+  ("the elements of a parameter that is a run",
+    pourRuns "writes(r)" [("r", "&[u64]")] (times 3 ["    set r^[i] = i;"]), [([0], 1, .loop)]),
+  ("one element of it", pourRuns "writes(r)" [("r", "&[u64]")] (times 3 ["    set r^[0_u64] = i;"]), []),
+  ("the elements of a parameter whose run may cross pages",
+    pourRuns "writes(r)" [("r", "&Run<u64>")] (times 3 ["    set r^[i] = i;"]), [([0], 1, .loop)]),
+  ("one element of that", pourRuns "writes(r)" [("r", "&Run<u64>")] (times 3 ["    set r^[0_u64] = i;"]), []),
+  ("the elements of a run of arrays, each written whole",
+    rows (times 2 ["    set r^[i] = array_filled::<u64, 4>(value: i);"]), [([0], 1, .loop)]),
+  ("one element of it", rows (times 2 ["    set r^[0_u64] = array_filled::<u64, 4>(value: i);"]), []),
+  ("an element of it through a reference beside another",
     rows ["  let e = &r^[0_u64];", "  set e^ = array_filled::<u64, 4>(value: 1_u64);",
-      "  set r^[1_u64] = array_filled::<u64, 4>(value: 2_u64);"], []),
+      "  set r^[1_u64] = array_filled::<u64, 4>(value: 2_u64);"], [([1], 2, .run)]),
+  ("the elements of one such parameter from another's first",
+    pourRuns "reads(b), writes(a)" [("a", "&[u64]"), ("b", "&[u64]")]
+      (times 3 ["    let x = b^[0_u64];", "    set a^[i] = x;"]), [([0], 1, .loop)]),
+  ("the same from its own first",
+    pourRuns "writes(a)" [("a", "&[u64]")] (times 3 ["    let x = a^[0_u64];", "    set a^[i] = x;"]), []),
   ("a subscript of the reference itself, which is no form of the draft", through "r[i]", []),
   ("an element of a run each iteration's own", six ("  let r = &a[2_u64..6_u64];" :: times 3 ["    set r^[i] = i;"]),
     [([2], 1, .loop)]),
@@ -307,15 +607,15 @@ def expected : List (String × Source × List Listed) := [
     six (partOfRun ++ ["  set q^[0_u64] = 1_u64;", "  set r^[0_u64] = 2_u64;"]), [([3], 2, .run)]),
   ("the same beside the run's name for it",
     six (partOfRun ++ ["  set q^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]), []),
-  ("a call of a function with no source body (#2149)", taking "host_one", [lets]),
+  ("a call of a function with no source body (#2166)", taking "host_one", [lets]),
   ("a call of a function with one", taking "one", [lets, ([2], 2, .run)]),
-  ("the binder's element, written by a call (#2167)",
-    programOf (["fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}",
-      "fn main() -> result: u64 pure {", array "a" 3] ++ times 3 ["    put(s: &a[i], v: i);"] ++
-      ["  let x = a[0_u64];", "  return x;", "}"]), []),
-  ("a declaration by a conditional (#2167)",
-    mainOf (words ++ ["  let z = if x == 1_u64 {", "    give 3_u64;", "  } else {", "    give 4_u64;", "  }",
-      "  set y = 1_u64;"]), [lets]),
+  ("the binder's element, written by a call", putAt "i", [([1], 1, .loop)]),
+  ("one element written by every call", putAt "0_u64", []),
+  ("a call beside a write to another element", putValue 0, [([0], 3, .run), ([4], 2, .run)]),
+  ("a call beside a write to the element it reads", putValue 1, [([0], 3, .run)]),
+  ("every assignment writes element zero after the call", resetTarget, []),
+  ("a declaration by a conditional", conditional "y", [lets, ([2], 2, .run)]),
+  ("the same beside an assignment of what the condition reads", conditional "x", [lets]),
   ("the same without the reference", mainOf (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]),
     [([0], 3, .run)]),
   ("iterations that add to one binding", summing [] [add], [([1], 1, .loop)]),
@@ -407,14 +707,53 @@ def writesUnplaced (src : Source) (fn : String) (here : SPos) : Bool :=
   ((src.fn? fn).bind fun f => memberOf params src f [] (.statement here here)).any fun m =>
     m.1.accesses.any fun a => a.use == .write && a.place.isNone
 
--- A call of a function with no source body (#2149).
+-- A call of a function with no source body (#2166).
 #guard writesUnplaced (taking "host_one") "main" [2]
 #guard !writesUnplaced (taking "one") "main" [2]
 
+/-- The single write of the iteration, including the case where it conflicts. -/
+def putOffsets (src : Source) : Option (List SiteOffset) := do
+  let f ← src.fn? "main"
+  let (m, _) ← memberOf params src f [] (.iteration [1])
+  let [a] := m.accesses.filter (·.use == .write) | none
+  let q ← a.place
+  guard (!a.own && q.place == ⟨.binding (binderName "a" [0]), [.index arrayCell (.at 0)]⟩ && q.current.isNone)
+  return q.offsets
+
+#guard putOffsets (putAt "i") == some [.value (binderName "i" [1, 0]) [1, 0, 0]]
+#guard putOffsets (putAt "0_u64") == some [.lit 0]
+
+/-- A scalar binding as seen at a standalone statement. -/
+def statementBinding (fn : String) (p : SPos) (r : String) : SitePlace :=
+  { SitePlace.binding r with fn, here := p, path := [.statement p p] }
+
+def readsArgument (src : Source) : Bool := Id.run do
+  let some f := src.fn? "main" | return false
+  let some (m, _) := memberOf params src f [] (.statement [4] [4]) | return false
+  let k := binderName "k" [1]
+  let element : TargetPlace :=
+    { place := ⟨.binding (binderName "a" [0]), [.index arrayCell (.at 0)]⟩, offsets := [.value k [4]] }
+  return m.accesses.any (fun a => !a.own && a.use == .read && a.place == some (statementBinding "main" [4] k)) &&
+    m.accesses.any (fun a => !a.own && a.use == .read && a.place.any (·.toTargetPlace == element)) &&
+    m.accesses.any (fun a => !a.own && a.use == .write && a.place == some (statementBinding "main" [4] (binderName "dst" [2])))
+
+#guard readsArgument (putValue 0) && readsArgument (putValue 1)
+
+-- A return leaves its member regardless of the accesses. Check both writes
+-- directly, including the one whose offset can no longer use the entry value.
+def afterReset (src : Source) (fn : String) (p k : SPos) : Bool := Id.run do
+  let some f := src.fn? fn | return false
+  let some (m, _) := memberOf params src f [] (.statement p p) | return false
+  let writes := (m.accesses.filter (·.use == .write)).map (·.place)
+  return writes.length == 2 && writes.contains (some (statementBinding fn p (binderName "k" k))) && writes.contains none
+
+#guard afterReset resetTarget "main" [1, 0, 1] [1, 0, 0]
+#guard afterReset resetResult "pair" [2] [1]
+
 -- What is below a parameter that is a run, by the parameter's name or through a
--- reference formed below it (#2149).
-#guard writesUnplaced (rows ["  set r^[0_u64] = array_filled::<u64, 4>(value: 1_u64);"]) "pour" [0]
-#guard writesUnplaced (rows ["  let e = &r^[1_u64];", "  set e^ = array_filled::<u64, 4>(value: 1_u64);"]) "pour" [1]
+-- reference formed below it.
+#guard !writesUnplaced (rows ["  set r^[0_u64] = array_filled::<u64, 4>(value: 1_u64);"]) "pour" [0]
+#guard !writesUnplaced (rows ["  let e = &r^[1_u64];", "  set e^ = array_filled::<u64, 4>(value: 1_u64);"]) "pour" [1]
 
 /-- A state whose value `n` is the sum of value `n - 1` with itself, and value 0
 one of kind `first`: written out, value 64 names value 0 more than 10^19 times. -/
@@ -423,14 +762,77 @@ def doubled (first : NodeKind) : State (siteStateSetting (mainOf [])) :=
       { name := toString n, ty := MT.owned (.int 64 false)
         kind := if n == 0 then first else .val (.row "+wrap" [toString (n - 1), toString (n - 1)]) } }
 
-def lastOf (first : NodeKind) (shared : Bool) : ValueKind :=
-  Id.run (StateT.run' (valueKind (fun x => shared && x == "0") (doubled first) 66 "64") {})
+def lastOf (first : NodeKind) (shared : Bool) : Option Nat :=
+  Id.run (StateT.run' (valueNumber (fun x => shared && x == "0") (doubled first) 66 "64") {})
 
 -- Each value is gone through once, whatever the first of them is.
-#guard lastOf (.val .own) true == .one 64
-#guard lastOf (.val (.lit (.int 64 false 1))) false == .one 64
-#guard lastOf (.val .own) false == .own
-#guard lastOf (.ver .base) false == .unfollowed
+#guard lastOf (.val .own) true == some 64
+#guard lastOf (.val (.lit (.int 64 false 1))) false == some 64
+#guard lastOf (.val .own) false == none
+#guard lastOf (.ver .base) false == none
+
+/-- Both branches copy the same captured element back to `r`. The last
+binding can be any of three statements, but there is only one target. -/
+def copiedBack : Source :=
+  programOf ["fn pick(c: u64, d: u64) -> result: unit pure {", array "a" 2, "  let k = 0_u64;", "  let r = &a[k];",
+    "  if c == 0_u64 {", "    let x = r;", "    set r = x;", "  }",
+    "  if d == 0_u64 {", "    let y = r;", "    set r = y;", "  }",
+    "  set r^ = 1_u64;", "  set a[1_u64] = 2_u64;", "  return unit;", "}"]
+
+def copyCounts : Option (Nat × Nat) := do
+  let f ← copiedBack.fn? "pick"
+  let w := RefFlow.of (FnReads.of params copiedBack f)
+  let r := binderName "r" [2]
+  guard w.closed
+  let targets := w.targets [5] r
+  guard (targets.all Option.isSome)
+  return ((w.at_ ([5], 0) r).length, targets.length)
+
+#eval show IO Unit from do
+  unless copyCounts == some (3, 1) do
+    throw <| IO.userError s!"expected three last bindings and one target, got {reprStr copyCounts}"
+
+/-- Inside an iteration, two more copies must still read the offset from
+the outer copy, even though its source has since been rebound. -/
+def copyInside : Bool := Id.run do
+  let src := elementAt (["  let q = r;", "  set r = &a[0_u64];"] ++
+    times 2 ["    let x = q;", "    let y = x;", "    set y^ = i;"])
+  let some f := src.fn? "main" | return false
+  let c := MemberCtx.of params src f [] (.iteration [5])
+  let p := [5, 0, 2]
+  let atWrite := fun x => c.placesAt p (.node "place" [.node "pbase" [wordLeaf x], .node "psuffix" [wordLeaf "^"]])
+  let [some q] := atWrite "q" | return false
+  let [some y] := atWrite "y" | return false
+  let holder := binderName "q" [3]
+  -- The launch table must be the function's. At the write it records y's
+  -- own binding, while the view through y still gets the offset from q.
+  let localName := binderName "y" [5, 0, 1]
+  let [some bound] := c.flow.targets p localName | return false
+  return q.offsets == [.captured (binderName "k" [1]) [2] holder] &&
+    y.toTargetPlace == q.toTargetPlace && bound == q.toTargetPlace.heldBy localName
+
+#guard copyInside
+
+/-- Check the inferred binding, the place of the borrow, the state and
+the path compared for overlap. The two run kinds have the same indices. -/
+def sliceKind (spelling : String) (paged : Bool) (kind : RangeKind) : Bool := Id.run do
+  let src := pourRuns "writes(r)" [("r", spelling)]
+    ("  let q = &r^[0_u64..2_u64];" :: times 2 ["    set q^[i] = i;"])
+  let some f := src.fn? "pour" | return false
+  let c := FnReads.of params src f
+  let some (q, some place) := c.formsAt [0] | return false
+  let some r := through? f [0] place | return false
+  let some part := c.readFrom [0] place (c.atEntry r).place | return false
+  let [.range cell _ _] := part.place.steps | return false
+  let e := Ty.int 64 false
+  let ref := MT.ref (.run paged e)
+  let base := MT.owned (.run paged e)
+  return (c.tys.lookup q).any (MT.same ref) && part.ty.any (MT.same base) &&
+    (secondCaseRelSetting.referent ref).any (MT.same base) && siteRunCells.rangeKind base == some kind &&
+    siteCells.rangeKind cell == some kind && derived src == [([1], 1, .loop)]
+
+#guard sliceKind "&[u64]" false .contiguous
+#guard sliceKind "&Run<u64>" true .run
 
 #eval show IO Unit from do
   let problems := expected.filterMap fun (what, src, sites) =>

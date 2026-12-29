@@ -140,7 +140,7 @@ def reachedIn (x : ViewsFixture.Both) (m : Machine Pt) (f : Frame Pt) (j : Nat) 
 def passedTo (x : ViewsFixture.Both) (f : Frame Pt) (j : Nat) (now : Store) (q : Place) : Bool :=
   match q.root with
   | .binding act _ => act != f.act
-  | .state s => !(x.states (ViewsFixture.fnName 1) (x.map.node 1 j)).opened.any fun v =>
+  | .state s => !(x.states (ViewsFixture.fnName 1) (x.map.node 1 j)).openedNames.any fun v =>
       (now.root? (.binding f.act v)).bind Held.targets == some [⟨.state s, []⟩]
   | _ => false
 
@@ -410,7 +410,7 @@ def stateWritten (seen : List PathAccess) : Both where
       locals := [("c", "Shared", .own), ("v", "u64", .ref)],
       nodes := [
         nd [.share "c" (.leaf (lit (u 0))) "u64"] [1],
-        nd [.atomicBegin "v" (B "c") []] [2],
+        nd [.atomicBegin "v" (B "c") {}] [2],
         nd [.call 1 [.ref (via "v")] [via "v"] [] false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
@@ -445,7 +445,7 @@ def ownState : Both where
         nd [retStatus 0] []] },
       { params := [("cell", "Shared", .own)], locals := [("v", "u64", .ref)],
         nodes := [
-          nd [.atomicBegin "v" (B "cell") []] [1],
+          nd [.atomicBegin "v" (B "cell") {}] [1],
           nd [.assign (via "v") (.leaf (lit (u 2))), .scopeExit []] [2],
           nd [.atomicEnd "v"] [3],
           nd [.scopeExit [["v"]]] [4],
@@ -484,7 +484,7 @@ def guardedElement (seen : List PathAccess) : Both where
       { params := [("cell", "Shared", .own), ("r", "Ring<u64>", .ref), ("i", "u64", .own)],
         locals := [("v", "u64", .ref)], row := [rowReads "r"], syms := [(.at 100, "i")],
         nodes := [
-          nd [.atomicBegin "v" (B "cell") [via "v", via "r" [.index "Ring<u64>" (.at 100)]]] [1],
+          nd [.atomicBegin "v" (B "cell") { guard := [via "v", via "r" [.index "Ring<u64>" (.at 100)]] }] [1],
           nd [.assign (via "v") (.leaf (lit (u 2))), .scopeExit []] [2],
           nd [.atomicEnd "v"] [3],
           nd [.scopeExit [["v"]]] [4],

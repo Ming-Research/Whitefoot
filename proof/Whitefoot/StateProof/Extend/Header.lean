@@ -322,7 +322,7 @@ theorem targets_has {h : HeaderInfo} {st T : State σ} (w : WF st) (ok : HeaderO
     rcases List.mem_append.1 hy' with hy' | hy'
     · rcases List.mem_append.1 hy' with hy' | hy'
       · rw [← he] at hy'
-        have hy'' : y ∈ (if l.plain then Capture.plain else .saved l.mode).operands := hy'
+        have hy'' : y ∈ (if l.plain then Capture.plain else .saved l).operands := hy'
         split at hy'' <;> exact absurd hy'' List.not_mem_nil
       · exact hb.has (has_of_isVal (h3 y (Option.mem_toList.1 hy')))
     · refine hc y (List.mem_map.2 ⟨l, hl, ?_⟩)

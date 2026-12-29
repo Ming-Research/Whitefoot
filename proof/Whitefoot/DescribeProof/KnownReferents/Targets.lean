@@ -24,12 +24,20 @@ def targetsIn : NodeKind → List RefTarget
   | .val (.summary ts) | .val (.ref ts) => ts
   | _ => []
 
+/-- A saved location is read directly when computing the next header. -/
+def CaptureClear (A : String → Prop) : Capture → Prop
+  | .saved l => A l.root
+  | _ => True
+
+def TargetClear (A : String → Prop) (t : RefTarget) : Prop :=
+  A t.root ∧ CaptureClear A t.capture
+
 /-- Each target `T` stores that `st` does not is of a root `A` allows. -/
 def Stores (A : String → Prop) (st T : State σ) : Prop :=
-  ∀ n ∈ T.nodes, n ∈ st.nodes ∨ ∀ t ∈ targetsIn n.kind, A t.root
+  ∀ n ∈ T.nodes, n ∈ st.nodes ∨ ∀ t ∈ targetsIn n.kind, TargetClear A t
 
 /-- Each target the state stores is of a root `A` allows. -/
-def Clear (A : String → Prop) (st : State σ) : Prop := ∀ n ∈ st.nodes, ∀ t ∈ targetsIn n.kind, A t.root
+def Clear (A : String → Prop) (st : State σ) : Prop := ∀ n ∈ st.nodes, ∀ t ∈ targetsIn n.kind, TargetClear A t
 
 theorem Stores.refl (st : State σ) : Stores A st st := fun _ h => .inl h
 
@@ -46,7 +54,7 @@ theorem Stores.clear {st T : State σ} (h : Stores A st T) (c : Clear A st) : Cl
 /-- A transfer that adds no node stores nothing. -/
 theorem stores_same {st T : State σ} (h : T.nodes = st.nodes) : Stores A st T := fun n hn => .inl (by rwa [h] at hn)
 
-theorem stores_node (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) (h : ∀ t ∈ targetsIn k, A t.root) :
+theorem stores_node (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) (h : ∀ t ∈ targetsIn k, TargetClear A t) :
     Stores A st (st.addNode name k ty) := by
   intro n hn
   unfold State.addNode at hn
@@ -96,7 +104,7 @@ theorem stores_typeFacts (st : State σ) (site x : String) (ty : σ.Ty) : Stores
   stores_same (addTypeFacts_nodes _ _ _ _)
 
 theorem stores_value (st : State σ) (name : String) (sv : SVal) (ty : σ.Ty)
-    (h : ∀ t ∈ targetsIn (.val sv), A t.root) : Stores A st (st.addValue name sv ty) := fun n hn => by
+    (h : ∀ t ∈ targetsIn (.val sv), TargetClear A t) : Stores A st (st.addValue name sv ty) := fun n hn => by
   rw [addValue_nodes] at hn
   exact stores_node st name _ ty h n hn
 
@@ -319,12 +327,12 @@ theorem stores_invariant (derives : State σ → Obligation → Bool) (st : Stat
 /-- Each place a reference value of a state refers to is of a root its
 references are to. -/
 theorem targetsVia_clear {st : State σ} (c : Clear A st) (holds : Cond → Bool) :
-    ∀ (n : Nat) (x : String), ∀ t ∈ st.targetsVia holds n x, A t.root
+    ∀ (n : Nat) (x : String), ∀ t ∈ st.targetsVia holds n x, TargetClear A t
   | 0, _, _, h => by cases h
   | n + 1, x, t, h => by
     have follow : ∀ (c' : Cond) (y : String), t ∈ (if !holds c' then [] else
         let ts := st.targetsVia holds n y
-        if c'.isEmpty then ts else ts.map fun t => { t with cond := c' ++ t.cond }) → A t.root := by
+        if c'.isEmpty then ts else ts.map fun t => { t with cond := c' ++ t.cond }) → TargetClear A t := by
       intro c' y h
       dsimp only at h
       split at h
@@ -357,7 +365,7 @@ theorem targetsVia_clear {st : State σ} (c : Clear A st) (holds : Cond → Bool
 
 theorem targetsOf_clear {st : State σ} (c : Clear A st) {n : Nat} {x : String} :
     ∀ t ∈ st.targetsOf n x, A t.root :=
-  targetsVia_clear c _ n x
+  fun t ht => (targetsVia_clear c (fun _ => true) n x t ht).1
 
 /-! ## The acts -/
 
@@ -451,7 +459,8 @@ theorem stores_constRead (st : State σ) (name c : String) : Stores A st (st.con
       ((stores_addFact _ _ _ _ _ _).trans (stores_addFact _ _ _ _ _ _)))
   · exact root.trans (stores_readInto _ _ _ _)
 
-theorem one_target {t u : RefTarget} (h : A t.root) (mem : u ∈ targetsIn (.val (.ref [t]))) : A u.root := by
+theorem one_target {t u : RefTarget} (mem : u ∈ targetsIn (.val (.ref [t])))
+    (h : TargetClear A t) : TargetClear A u := by
   have mem : u ∈ [t] := mem
   cases List.mem_singleton.1 mem
   exact h
@@ -462,18 +471,21 @@ theorem stores_formRef (st : State σ) (name root : String) (path : SPath) (ty :
   split
   · dsimp only
     split
-    · exact (stores_value _ _ _ _ fun u hu => by exact one_target h hu).trans ((stores_readPlace _ _ _ _).trans
+    · exact (stores_value _ _ _ _ fun u hu => by exact one_target hu ⟨h, trivial⟩).trans ((stores_readPlace _ _ _ _).trans
         ((stores_measureRead _ _ _ _).trans (stores_addFact _ _ _ _ _ _)))
-    · exact stores_value _ _ _ _ fun u hu => by exact one_target h hu
+    · exact stores_value _ _ _ _ fun u hu => by exact one_target hu ⟨h, trivial⟩
   · exact .refl st
 
 theorem stores_formRange (st : State σ) (name length root : String) (path : SPath) (ty : σ.Ty) (selector : Capture)
-    (extent : Term) (h : A root) : Stores A st (st.formRange name length root path ty selector extent) := by
+    (extent : Term) (h : A root ∧ CaptureClear A selector) :
+    Stores A st (st.formRange name length root path ty selector extent) := by
+  have cap : CaptureClear A (selector.canonical st.canon) := by
+    cases selector <;> first | exact trivial | exact h.2
   unfold State.formRange
   split
   · exact .refl st
   · dsimp only
-    exact (stores_value _ _ _ _ fun u hu => by exact one_target h hu).trans
+    exact (stores_value _ _ _ _ fun u hu => by exact one_target hu ⟨h.1, cap⟩).trans
       ((stores_plainValue _ _ _ _).trans (stores_addFact _ _ _ _ _ _))
 
 theorem stores_slice {st : State σ} (c : Clear A st) (name length ref : String) (mode : RangeMode) (lo hi : String)
@@ -485,7 +497,7 @@ theorem stores_slice {st : State σ} (c : Clear A st) (name length ref : String)
   obtain ⟨t, ht, hu⟩ := List.mem_filterMap.1 hu
   unfold State.sliceTarget at hu
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 hu
-  exact targetsOf_clear c t ht
+  exact ⟨targetsOf_clear c t ht, trivial⟩
 
 theorem stores_refPart {st : State σ} (c : Clear A st) (name ref : String) (path : SPath) (ty : σ.Ty) :
     Stores A st (st.refPart name ref path ty) := by
@@ -496,7 +508,10 @@ theorem stores_refPart {st : State σ} (c : Clear A st) (name ref : String) (pat
   unfold State.partTarget at hu
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 hu
   have old := targetsOf_clear c t ht
-  split <;> exact old
+  split
+  · exact ⟨old, (targetsVia_clear c (fun _ => true) st.nodes.length ref t ht).2⟩
+  · exact ⟨old, trivial⟩
+  · exact ⟨old, trivial⟩
 
 theorem stores_declare (st : State σ) (x root v ver : String) : Stores A st (st.declare x root v ver) := by
   unfold State.declare
@@ -515,7 +530,7 @@ theorem stores_write (st : State σ) (root : String) (place : SPath) (w : WriteK
   · exact .refl st
 
 theorem stores_writeThrough (st : State σ) (ref : String) (targets : List RefTarget) (place : SPath) (w : WriteKind)
-    (ver : String) (region : Option (RowRegion × List (String × String))) :
+    (ver : String) (region : State.ThroughSource) :
     Stores A st (st.writeThrough ref targets place w ver region) := by
   unfold State.writeThrough
   refine stores_foldl _ _ fun s a _ => ?_
@@ -570,7 +585,8 @@ theorem stores_binder (st : State σ) (x upper : String) (inside : Bool) (site :
 
 /-- The root an act forms a reference to is one `A` allows. -/
 def FormsIn (A : String → Prop) : Act σ → Prop
-  | .form _ root .. | .formRange _ _ root .. => A root
+  | .form _ root .. => A root
+  | .formRange _ _ root _ _ sel _ => A root ∧ CaptureClear A sel
   | _ => True
 
 theorem stores_act {st : State σ} (c : Clear A st) (act : Act σ) (h : FormsIn A act) :
@@ -680,7 +696,11 @@ theorem stores_header (derives : State σ → Obligation → Bool) (st : State �
     · refine (stores_foldl _ _ fun s key _ => stores_plain _ _ _ _).trans
         ((stores_value _ _ _ _ fun u hu => ?_).trans ((stores_plain _ _ _ _).trans (stores_setRoot _ _ _)))
       obtain ⟨l, hl, rfl⟩ := List.mem_map.1 hu
-      exact summed _ mem l hl
+      refine ⟨summed _ mem l hl, ?_⟩
+      change CaptureClear A (if l.plain then .plain else .saved l)
+      split
+      · exact trivial
+      · exact summed _ mem l hl
     · exact .refl s
   have values : Stores A st (headerValues σ derives st h) := by
     unfold headerValues
@@ -811,7 +831,9 @@ theorem clear_entry (sig : EntrySig σ) (own : ∀ p ∈ sig.params, p.2.2 = tru
           (T := State.setRoot _ (referentName x) (entryVerName (referentName x))) rfl) (Stores.trans
             (stores_value _ _ _ _ fun u hu => ?_)
             (stores_placed _ (entryVerName x) (.ver (.value ("&" ++ x))) ty rfl rfl))
-        exact one_target (own _ mem ref) hu
+        refine one_target hu ⟨own _ mem ref, ?_⟩
+        change CaptureClear A (((formalReads σ sig x).mode.map Capture.formal).getD .plain)
+        cases (formalReads σ sig x).mode <;> exact trivial
       · exact .refl s
     · exact stores_placed s (entryVerName x) (.ver .base) ty rfl rfl
   unfold stateAtEntry

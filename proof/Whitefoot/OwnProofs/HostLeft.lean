@@ -51,6 +51,7 @@ abbrev leftFrames (R : Realized C P Ty) (m : Machine P) (objects : List ObjId) (
   a := o
   v := valued R m g v
   objects := objects
+  types := R.StateNamed m
   top := False
 
 /-- State `o` of body `b` is what the events of frame `f`'s node leave. -/
@@ -144,9 +145,7 @@ theorem level (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
     exact Option.some.inj (prog.symm.trans prog')
   subst same
-  have bare := (awaits_waiting reach run mem mode g callers b a stands).1
-    (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1
-  have old := level_waiting reach run live mem mode stands bare
+  have old := level_waiting reach run live mem mode stands
   have order : (g :: callers).Pairwise fun f g => g.act.2 < f.act.2 := (stands.static reach mem).order
   have below : ∀ h ∈ callers, h.act ≠ g.act := fun h hh eq => by
     have lt := (List.pairwise_cons.mp order).1 h hh
@@ -165,7 +164,7 @@ theorem level (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none
     · rw [eh, ec, ee]
       show UpdateReturn.Facts R.tc (valued R m g v g) m.store (R.rootTy (g :: callers) m.store) b g.act o
       rw [valued_top]
-      exact facts_of reach order List.mem_cons_self point prog bare leaves.own leaves.paths names shared.1
+      exact facts_of reach order List.mem_cons_self point prog leaves.own leaves.paths names shared.1
     · have facts := old.rests.facts h c e (.inr ⟨hh, rest⟩)
       show UpdateReturn.Facts R.tc (valued R m g v h) m.store (R.rootTy (g :: callers) m.store) c h.act e
       rw [valued_low (below h hh)]
@@ -277,7 +276,7 @@ theorem answered (d : RowDone C P Ty) (h : d.R.StepFrom d.m d.strand d.st m') (s
 references into them leaves its frame in agreement with the state its node
 left. -/
 theorem _root_.Kernel.Realized.LeftAtHost.others (left : R.LeftAtHost m s f) (reach : R.Reached m)
-    (run : R.AgreedRun m) (after : R.Reached m') (run' : R.AgreedRun m') (live : m.ended = none)
+    (run : R.AgreedRun m) (after : Reaches R.code R.env (Machine.start R.code) m') (run' : R.AgreedRun m') (live : m.ended = none)
     (live' : m'.ended = none) (kept : m'.strand? s = m.strand? s)
     (same : ∀ x, m.strand? s = some x → x.frames ≠ [] → SameOn (Readable s x.holding) m.store m'.store)
     (events : ∀ x, m.strand? s = some x → x.frames ≠ [] →
@@ -341,17 +340,14 @@ theorem _root_.Kernel.Realized.LeftAtHost.others (left : R.LeftAtHost m s f) (re
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
   obtain rfl := Option.some.inj (prog.symm.trans prog')
   have nd := (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1
-  have nd' := (reachableWellFormed C P R.code R.env m' after.2.2.1).2.1
+  have nd' := (reachableWellFormed C P R.code R.env m' after).2.1
   have refs : RefsKept m.store m'.store g.act := .of_same (own g List.mem_cons_self)
   obtain ⟨G, shared⟩ := holds.shares
   refine ⟨x, g, callers, k, dest, writes, resume, produced, b, o, v, found', mode, frames, act, ⟨fn, r, point, prog⟩,
     leaves, ⟨?_, ⟨G, ?_⟩, fun z hz valid i ts base last => ?_⟩, takes.map fun q hq ty lands => ?_⟩
   · rw [types]
     exact frameAgrees_local same nd nd' mine
-      (fun y t param inRow => by
-        obtain ⟨i, at'⟩ := List.getElem?_of_mem param
-        exact named ((params i y t at').1 inRow))
-      (fun i y t param => named (params i y t param).2) (fun z hz valid => named (held z hz valid))
+      (fun y t param inRow => named (params y t param inRow)) (fun z hz valid => named (held z hz valid))
       (ranges'.trans ranges.symm)
       (hloc_of_eq (walkFacts_readable reach s x.holding ranges) same mine fun z hz valid => named (held z hz valid))
       (fun z hz valid _ _ _ _ _ => by

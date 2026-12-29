@@ -195,13 +195,13 @@ def OwnOk (st s : State σ) (v : SValuation) (now : Store) (R : List ReadUse) (x
     Grow st t → Grow t s → m.requests = some R → reqs R x false ≠ [] →
     contentIn (evalAll σ v s) (t.canon ref) = some h →
     (s.tyOf (t.canon ref)).bind σ.referent = some target → ∀ W, captureContents now h = some W →
-    tg ∈ st.targetsOf st.nodes.length ver → v.place tg.root = some p → st.rootVer tg.root = some tv →
+    st.targetsOf st.nodes.length ver = [tg] → v.place tg.root = some p → st.rootVer tg.root = some tv →
     st.tyOf tv = some baseTy →
     SourceAt (evalAll σ v s) s.tyOf now (s.projectionOf tg.root) p baseTy target tg h → tg.path = [] →
     t.versionRead tg.root tg.path = false → t.knownSelection m x ref tg false true tv = true → ∃ W', P W' ∧
       (tg.capture.isRun = false → readContent σ (evalAll σ v s) s.tyOf tv tg.path = some (.owned W') ∧
         inTypeRange σ (.owned W') target = true) ∧
-      (tg.capture.isRun = true → (⟨tg.root, t.canon ref, s.projectionOf tg.root⟩ : RangeSource).contents (v.place tg.root)
+      (tg.capture.isRun = true → (⟨tg.root, t.canon ref, s.projectionOf tg.root, []⟩ : RangeSource).contents (v.place tg.root)
         ((s.projectionOf tg.root).bind (contentIn (evalAll σ v s))) (some h)
         (contentValue (evalAll σ v s) tv) = some W')
 
@@ -333,7 +333,7 @@ theorem point_leg (C : AroundPoint st s v a)
           have hv : lv = tv' := hlv
           subst hv
           obtain ⟨W', q1, q2⟩ := O t' _ ref lv tg' pl baseTy hst' h2 hreq hasked (by rw [hself]; exact hcn)
-            (by rw [hself]; exact hrt) W hW hmem' hp hr0 hb0 hSA hpath hvr hks
+            (by rw [hself]; exact hrt) W hW hts hp hr0 hb0 hSA hpath hvr hks
           exact ⟨W', ⟨rfl, q1⟩, q2⟩ }
 
 /-! ## The referent of one name -/

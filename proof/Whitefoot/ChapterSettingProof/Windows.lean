@@ -60,12 +60,27 @@ theorem range_plain {t : Ty} (h : I.cells.rangeKind t ≠ none) : (I.cells.subsc
   show (rowOf I.inv t).measures.contains .headBounded = false
   simpa using h1
 
+/-- No value is of the type of a run, which has none (`rowNoValue`). -/
 theorem typed_no_run {ty : MT} {a : Owned} (h : I.typed a ty = true) : ty.isRun = false := by
   cases ty with
   | owned t =>
-    have h' : (!(MT.owned t).isRun && fitsTy I.cells t a && I.proper (a.size + 1) t a) = true := h
-    rw [Bool.and_eq_true, Bool.and_eq_true] at h'
-    simpa using h'.1.1
+    cases t with
+    | run p u =>
+      have fit : fitsF I.cells (a.size + 1) (.run p u) a [] = true := h
+      cases a with
+      | agg heap tag parts =>
+        have none : I.cells.noValue (.run p u) = true := rfl
+        simp [fitsF, nodeFits, flagsFit, none] at fit
+      | handle o =>
+        have none : I.cells.handle (.run p u) = false := by cases p <;> rfl
+        exact absurd (none.symm.trans fit) Bool.false_ne_true
+      | keyed s => exact absurd (show false = true from fit) Bool.false_ne_true
+      | int b s z =>
+        exact absurd (show false = true from (Bool.and_eq_true_iff.1 fit).2) Bool.false_ne_true
+      | float b x =>
+        exact absurd (show false = true from (Bool.and_eq_true_iff.1 fit).2) Bool.false_ne_true
+      | unit => exact absurd (show false = true from (Bool.and_eq_true_iff.1 fit).2) Bool.false_ne_true
+    | _ => rfl
   | _ => rfl
 
 theorem run_slots (tc : TypeCells MT) (ty : MT) (h : I.chapterSetting.rangeCells = some tc) :

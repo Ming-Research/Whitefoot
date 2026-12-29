@@ -98,12 +98,11 @@ def tail (first next : RPlace T) (writes : Bool := false) (named : Bool := false
       row := [rowReads "p", if writes then rowWrites "q" else rowReads "q"],
       nodes := [
         nd (if writes then [.assign (via "q") (.leaf (lit (u 1))), .scopeExit []] else [.read (via "q")]) [1],
-        nd [.branch (B "more")] [2, 5],
+        nd [.branch (B "more")] [2, 4],
         nd (if named then [.formRef "r" next] else []) [3],
         nd [.call 1 [.own (lit (bool false)), .ref (via "p"), .ref (if named then via "r" else next)]
-          (wr next) [] true, exit] [4],
-        nd [.transfer 1 3] [],
-        nd [exit] [6],
+          (wr next) [] true, exit] [],
+        nd [exit] [5],
         nd [retUnit] []] }] }
 
 def belowP : RPlace T := via "p" [.measure Layout.len]
@@ -214,7 +213,7 @@ def ofState (e : Ev T) : Lowered :=
       locals := [("h", "Shared<Slots<u64>>", .own), ("v", "Slots<u64>", .ref), ("r", "u64", .ref), ("t", "u64", .own)],
       nodes := [
         nd [.share "h" (.leaf (lit (full [u 1, u 2]))) "Slots<u64>"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.formRef "r" (via "v" [.measure Layout.len])] [3],
         nd [e] [4],
         nd [.pop (via "v") "t"] [5],

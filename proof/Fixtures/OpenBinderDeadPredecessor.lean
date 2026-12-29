@@ -39,7 +39,7 @@ predecessor itself (when `reached` is false) or the successor of the begin
 def body (reached : Bool) : Body T :=
   { params := [("p", "Shared", .ref)], locals := [("x", "u64", .ref)],
     nodes := [
-      nd [.atomicBegin "x" (via "p") []] (if reached then [1, 2] else [2]),
+      nd [.atomicBegin "x" (via "p") {}] (if reached then [1, 2] else [2]),
       nd [] [2],
       nd [] [3],
       nd [.atomicEnd "x"] [4],

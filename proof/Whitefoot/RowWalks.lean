@@ -1,6 +1,5 @@
 import Whitefoot.SafetyPremises
-import Whitefoot.RowPrefix
-import Whitefoot.StateRows
+import Whitefoot.ArgumentCuts
 import Whitefoot.OwnProofs.Store
 
 /-!
@@ -18,18 +17,6 @@ that moment (`ArgumentsGiven`, `CallEnds`, `EdgeFrom`).
 
 namespace Kernel
 
-/-- How a walk ends: it gives a value, with the store and the events by then,
-or the row stops in it. -/
-inductive WalkEnd (α : Type) where
-  | gives (store : Store) (events : List RowEvent) (x : α)
-  | stops (why : String)
-
-/-- A part `W` of a row, which goes on with the value it finds, ends as `e`
-says from the store `s`, whatever the row does after it. -/
-def Walks {α Q : Type} (r : StrandReach) (s : Store) (W : (α → Row Q) → Row Q) : WalkEnd α → Prop
-  | .gives s' events x => ∀ k acc, execRow r (W k) s acc = execRow r (k x) s' (acc ++ events)
-  | .stops why => ∀ k acc, execRow r (W k) s acc = .stuck why
-
 /-- The references of the state's roots that are valid at the arrival are
 exactly those valid after the records `acc` of the strand's row. -/
 def ValidAs {P : Type} {σ : StateSetting} (m : Machine P) (s : StrandId) (act : ActId) (acc : List RowEvent)
@@ -38,18 +25,17 @@ def ValidAs {P : Type} {σ : StateSetting} (m : Machine P) (s : StrandId) (act :
     Kernel.refValid (m.emit s (acc.map RowEvent.toEvKind)).trace (.binding act r.1)
 
 /-- The row of frame `f`, executed in the machine `m` by strand `s`, begins
-with a call of `callee`, written with the type arguments `targs`, that enters
-no body, and evaluated from there alone the
-call gives `r`, the store `store` and the records `events`. The call is the
-first expression of the statement at the frame's point. The row then goes on
-from that store and after those records, which are the first of its own
+with a call of `callee` made in place with type arguments `targs`. At a stage
+of a result list it is that stage's expression. Evaluated alone, the call gives
+`r`, the store `store` and the records `events`. The row then goes on from
+that store and after those records, which are the first of its own
 (`CalledInPlace.first`). -/
 def CalledInPlace (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt)
     (callee : String) (targs : List String) (store : Store) (events : List RowEvent) (r : Owned) : Prop :=
   ∃ strand fn stmt scope fuel e k,
     m.strand? s = some strand ∧ (R.source src).fn? f.point.fn = some fn ∧
-    statementRead fn f.point = some (stmt, scope, fuel) ∧ (rowExprs stmt).head? = some e ∧
-    (∃ dc, declaredCall? (R.params src) (R.stateParams src) (R.source src) e = some dc ∧ dc.enters = false ∧
+    statementRead (R.params src) (R.source src) fn f.point = some (stmt, scope, fuel) ∧ (rowExprs stmt).head? = some e ∧
+    (∃ dc, declaredCall? (R.params src) (R.stateParams src) (R.source src) f.point.fn e = some dc ∧ dc.endsRow = false ∧
       dc.callee = callee ∧ ∃ ck, e.kids = [.node "call" ck] ∧ callTargs ck = targs) ∧
     Code.rowAt (R.code src) f.point f.act =
       withExpr (R.params src) (R.source src) f.readAct scope fuel e k ∧

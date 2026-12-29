@@ -88,25 +88,19 @@ private theorem first_in_args (atoms : HeldAtoms m.held) {n : Option String} {re
       rw [List.find?_cons, Bool.eq_false_iff.2 test] at args
       exact args
 
-private theorem update_argument {g : SourceFn} {x : String} {rest : List (String × Tree)}
-    (atoms : HeldAtoms m.held) (is : e.prod = "expr") (d : Each RootTypes.Derived (m.written e))
-    (called : callOf prm src e = some (g, (x, a) :: rest)) :
-    ∃ ck, e = .node "expr" [.node "call" ck] ∧ ck.findSome? firstIn = some a := by
-  obtain ⟨ks, rfl⟩ := node_of is (by decide)
+def FirstArgument (e a : Tree) : Prop :=
+  ∃ ck n rest, e.kids = [.node "call" ck] ∧ callArgs ck = (n, a) :: rest
+
+theorem first_call {g : SourceFn} {x : String} {rest : List (String × Tree)}
+    (called : callOf prm src e = some (g, (x, a) :: rest)) : FirstArgument e a := by
   unfold callOf at called
   split at called
   · next ck hk =>
-    have hk : ks = [.node "call" ck] := hk
-    subst ks
     split at called
     · cases called
     · split at called
       · obtain ⟨fn, _, eq⟩ := Option.map_eq_some_iff.1 called
         have names := (Prod.mk.inj eq).2
-        simp only [written_node (p := "expr") (by decide) (by decide), List.map_cons, List.map_nil,
-          written_node (p := "call") (by decide) (by decide)] at d
-        have kids : ∀ k ∈ ck, Each RootTypes.Derived (m.written k) := fun k mem =>
-          (d.kid (k := .node "call" (ck.map m.written)) List.mem_cons_self).kid (List.mem_map_of_mem mem)
         cases args : callArgs ck with
         | nil => rw [args] at names; cases names
         | cons hd tail =>
@@ -117,17 +111,31 @@ private theorem update_argument {g : SourceFn} {x : String} {rest : List (String
           | cons _ _ =>
             rw [params, List.zip_cons_cons, List.map_cons] at names
             cases names
-            exact ⟨ck, rfl, first_in_args atoms kids args⟩
+            exact ⟨ck, n, tail, hk, args⟩
       · cases called
   · cases called
 
-theorem update_tokens {g : SourceFn} {x : String} {rest : List (String × Tree)} {target : Tree}
+theorem first_instance {caller : String} {t : CallTarget} {rest : List Tree}
+    (called : instanceOf? prm src caller none e = some (t, a :: rest)) : FirstArgument e a := by
+  obtain ⟨ck, hk, eq⟩ := instance_args called
+  obtain ⟨⟨n, arg⟩, tail, args, rfl, _⟩ := List.map_eq_cons_iff.1 eq.symm
+  exact ⟨ck, n, tail, hk, args⟩
+
+theorem update_tokens {target : Tree}
     (atoms : HeldAtoms m.held) (is : e.prod = "expr") (d : Each RootTypes.Derived (m.written e))
     (found : s.kids.find? (·.prod == "expr") = some e) (left : s.kids.find? (·.prod == "place") = some target)
-    (called : callOf prm src e = some (g, (x, a) :: rest)) (update : isInPlaceUpdate s.kids = true)
+    (first : FirstArgument e a) (update : isInPlaceUpdate s.kids = true)
     (atom : a.prod = "atom") (read : a.kids = [p]) :
     p.tokens.map (·.text) = target.tokens.map (·.text) := by
-  obtain ⟨ck, rfl, first⟩ := update_argument atoms is d called
+  obtain ⟨ck, n, tail, hk, args⟩ := first
+  obtain ⟨ks, rfl⟩ := node_of is (by decide)
+  have hk : ks = [.node "call" ck] := hk
+  subst ks
+  simp only [written_node (p := "expr") (by decide) (by decide), List.map_cons, List.map_nil,
+    written_node (p := "call") (by decide) (by decide)] at d
+  have kids : ∀ k ∈ ck, Each RootTypes.Derived (m.written k) := fun k mem =>
+    (d.kid (k := .node "call" (ck.map m.written)) List.mem_cons_self).kid (List.mem_map_of_mem mem)
+  have first := first_in_args atoms kids args
   obtain ⟨ks, rfl⟩ := node_of atom (by decide)
   have read : ks = [p] := read
   subst ks

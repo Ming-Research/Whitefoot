@@ -489,11 +489,11 @@ theorem with_control {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : 
     (res : R.result m st f = .ok store evs (.host name args waits dest writes n)) :
     Q R m f st store := by
   obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, _⟩ := OpenStates.running_agrees run running stack
-  obtain ⟨node, _, o, atNode, ordinary, _, out⟩ :=
-    ExitOthers.row_node reach running res (fun _ h => by cases h) point body
+  obtain ⟨node, _, o, atNode, _, out⟩ :=
+    ExitOthers.row_node reach running res point body
   let d : RowDone C P Ty := StepRowContext.done
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := o, store, events := evs
-      ctl := .host name args waits dest writes n, reached := reach, running, point, body, atNode, ordinary, state
+      ctl := .host name args waits dest writes n, reached := reach, running, point, body, atNode, state
       out, result := res, agrees, shared := Realized.shares_of_running run.share running point body state
       history := run }
   exact use d stack rfl
