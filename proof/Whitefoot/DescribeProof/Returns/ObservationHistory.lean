@@ -20,7 +20,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
 theorem traced_auxiliary (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
     (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns)
-    (targets : EarlierTargets R src s act g body (m :: prior))
+    (targets : EarlierTargets R src g body)
     (trace : R.Traced src s act ms p a inputs) :
     ms <:+ m :: prior → p.fn = g.name → ∀ st, R.stateAt src p = some st →
       ∀ v, inputs v → CoversUnder (R.setting src) st a v →
@@ -140,8 +140,8 @@ theorem traced_auxiliary (h : DescribePremises w permits src env start received)
         step S h.laws (row.selected h hg first before) call acted (by
           intro u hu raw
           obtain ⟨completed, values⟩ := ret u hu raw
-          exact ⟨completed, values, targets _ _ _ _ sub earlier before _ _ _ _ ended pre post info st into at_
-            taken u hu raw⟩)
+          exact ⟨completed, values, targets _ _ _ (traced_run earlier) before _ pre info post st _ _
+            into at_ taken u hu raw⟩)
       have wf := acts_wellFormed h.laws next.wf.wellFormed formed.2
       have raw := covers_down h.laws wf cover
       have final := physical_prefix (rest := []) h row next types' hg before

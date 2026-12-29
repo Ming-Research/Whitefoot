@@ -21,7 +21,7 @@ theorem shown_of_targets (h : DescribePremises w permits src env start received)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (frames : FramesAgree) (reach : ParametersReachStorage)
     (targets : ∀ g ∈ (R.source src).fns, (SPt.of b.g.point).fn = g.name → ∀ body, FnRow R w src g body →
-      EarlierTargets R src b.s b.g.readAct g body (b.made :: b.earlier)) : b.ShownAlike := by
+      EarlierTargets R src g body) : b.ShownAlike := by
   intro D a2 restored v given cover
   refine b.partial_of_support h covered free so frames reach given cover ?_ ?_
   · intro g hg name body row u hu raw
@@ -104,17 +104,11 @@ restoration are both outside the scope of the cut proof. -/
 theorem shown_of_window_cuts
     (cuts : ∀ {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
       {env : Env} {start : EntryStart} {received : start.Formed} {g : SourceFn} {body : Body R.BodyTy},
-      DescribePremises w permits src env start received → g ∈ (R.source src).fns → FnRow R w src g body →
-      ∀ point arrival earlier, R.Run src point arrival earlier → point.fn = g.name →
-      ∀ q pre info post st a1 (args : SValuation → Prop),
-      SymCode.into (R.symbolic src) q = .continuation point pre info post →
-      R.stateAt src point = some st → ActsTaken (R.setting src) st pre arrival a1 earlier args →
-      ∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
-      WindowCuts body.row (st.applyAll pre) info v a1) : ShownPartsAlike := by
+      StaticPremises w permits src env start received → g ∈ (R.source src).fns → FnRow R w src g body →
+      EarlierTargets R src g body) : ShownPartsAlike := by
   intro frames reach _ _ _ _ _ covered _ _ _ _ _ _ R w permits src env start received h free m prior so b
   apply b.shown_of_targets h covered free so frames reach
-  intro g hg _ body row history point arrival earlier _ traced name q a1 args _ _ pre post info st into state taken
-  exact cuts h hg row point arrival earlier (traced_run traced) name q pre info post st a1 args into state taken
+  exact fun _ hg _ _ row => cuts h.static hg row
 
 #print axioms shown_of_window_cuts
 

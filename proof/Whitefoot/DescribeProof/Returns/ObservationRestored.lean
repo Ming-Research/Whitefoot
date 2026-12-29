@@ -21,7 +21,7 @@ variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermi
 
 include h covered free so in
 theorem auxiliary_at_arguments (hg : g ∈ (R.source src).fns) (name : (SPt.of b.g.point).fn = g.name)
-    (row : FnRow R w src g body) (targets : EarlierTargets R src b.s b.g.readAct g body (b.made :: b.earlier))
+    (row : FnRow R w src g body) (targets : EarlierTargets R src g body)
     (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v) :
     EntryTypes (R.cells src) b.a1.entry body b.g.readAct ∧ Physical R src g body b.g.readAct b.a1 ∧
       AtFormals b.state v (Auxiliary R src body b.g.readAct b.a1.entry b.a1) := by

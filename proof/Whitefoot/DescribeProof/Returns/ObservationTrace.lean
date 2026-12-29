@@ -35,12 +35,11 @@ theorem observations_untouched {cuts : CutFamily} {σ : StateSetting} {st : Stat
     rw [← same]
     exact shapes base ks rfl y pre ne
 
-def EarlierTargets (R : Reader) (src : SourceProgram) (s : StrandId) (act : ActId)
-    (g : SourceFn) (body : Body R.BodyTy) (ms : List (Machine SourcePt)) : Prop :=
-  ∀ history point arrival earlier, history <:+ ms →
-      R.Traced src s act history point arrival earlier → point.fn = g.name → ∀ q a1 args a2,
-      R.CallEnded src s act history point q arrival a1 args a2 →
-      ∀ pre post info st, SymCode.into (R.symbolic src) q = .continuation point pre info post →
+/-- All argument valuations of a continuation, before any return evidence. -/
+def EarlierTargets (R : Reader) (src : SourceProgram) (g : SourceFn) (body : Body R.BodyTy) : Prop :=
+  ∀ point arrival earlier, R.Run src point arrival earlier → point.fn = g.name →
+      ∀ q pre info post st a1 (args : SValuation → Prop),
+      SymCode.into (R.symbolic src) q = .continuation point pre info post →
       R.stateAt src point = some st → ActsTaken (R.setting src) st pre arrival a1 earlier args →
       ∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
       WindowCuts body.row (st.applyAll pre) info v a1
