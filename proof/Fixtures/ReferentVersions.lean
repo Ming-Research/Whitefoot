@@ -948,6 +948,50 @@ private def checkJoined : Bool := Id.run do
       (read (if right then short else window)).isNone
 
 #guard checkJoined
+
+/-- A conditional record does not constrain a choice made outside its
+condition. Check the contract selection and the version selection together. -/
+#eval show IO Unit from do
+  let base := joinedWindows true
+  let entries : List (SNode ChapterSettingCases.σ) := ["a", "b"].flatMap fun x =>
+    [⟨entryVerName ("param" ++ x), .ver (.value ("&" ++ x)), .ref (.one slotsT)⟩,
+     ⟨entryVerName x, .ver .base, .owned slotsT⟩]
+  let st := { base with nodes := entries ++ base.nodes
+                        known := base.known.map fun (r, d) => (r, { d with parameter := "param" ++ r })
+                        joins := [([⟨"outer", 0⟩], "j", [0])] }
+  let place := fun x => Place.binding ([], 0) x
+  let store : Store := { acts := [([], 0)], roots := ["a", "b"].map fun x => ((place x).root, .owned window) }
+  let v : SValuation :=
+    { took := fun j => if j == "outer" || j == "j" then some 1 else none
+      place := fun x => some (place x)
+      base := fun _ => some window
+      own := fun x => if x == "observation" then some (.owned window) else none }
+  let a : ArrivalAt ChapterSettingCases.σ :=
+    ⟨store, store, ValidityDigest.ofTrace [], v.place, v.took⟩
+  let issues := (checkCovers ChapterSettingCases.σ st a v (fun _ => "")).problems
+  unless st.WellFormed && issues.isEmpty do throw (IO.userError s!"join setup: {st.WellFormed}, {issues}")
+  let memo := evalAll ChapterSettingCases.σ v st
+  let [target] := (st.targetsOf st.nodes.length "arg").filter (RefTarget.selected v memo)
+    | throw (IO.userError "no unique contract target")
+  let some h := contentIn memo "arg" | throw (IO.userError "no argument")
+  unless target.root == "b" && targetAt ChapterSettingCases.σ st v store target h (.owned slotsT) &&
+      (st.selectedReadTargets "arg" v memo).isEmpty do throw (IO.userError "unexpected joined selection")
+  if let some (t, y) := st.checkedBase st.rootVer "arg" "observation" [] "len" then
+    unless decide (contentValue (evalAll ChapterSettingCases.σ v t) y = some window) do
+      throw (IO.userError "contract selects b but the checked length lost its selected version")
+
+#eval show IO Unit from do
+  let ty := ChapterSettingCases.pairT
+  let st : State ChapterSettingCases.σ :=
+    { nodes := [⟨"actual", .val .own, .owned ty⟩,
+                ⟨"arg", .val (.ref [{ cond := [], root := "r", ver := "prior", path := [] }]), .ref (.one ty)⟩,
+                ⟨"prior", .ver .base, .owned ty⟩]
+      roots := [("r", "prior")] }
+  unless st.WellFormed do throw (IO.userError "field setup")
+  let some (t, _) := st.checkedBase st.rootVer "arg" "actual" [.field "head"] "len"
+    | throw (IO.userError "field measure not resolved")
+  unless t.WellFormed do throw (IO.userError "field read of the private observation is not well formed")
+
 #print axioms Kernel.StateProof.Growing.checkedMeasure_keeps
 #print axioms Kernel.StateProof.Growing.checkedMeasure_agrees
 
