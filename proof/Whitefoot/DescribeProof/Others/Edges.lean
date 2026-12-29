@@ -213,7 +213,7 @@ theorem leavesVia_twelve {prm : RowParams} {s : Tree} {taken : List String} {p :
     rw [found]
     rfl
   simp only [closedPhase, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at live
-  unfold leavesVia at h
+  unfold leavesVia routeReturn at h
   dsimp only at h
   split at h
   · exact absurd (by assumption) l.twelve

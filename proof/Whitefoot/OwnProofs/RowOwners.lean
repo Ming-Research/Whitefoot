@@ -2575,9 +2575,9 @@ theorem state_facts {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
     hvals e he⟩
 
 /-- The same of a node of a realized program. -/
-theorem node_facts {C P : Type} [Code C P] {R : Realized C P Ty} {fn j : Nat} {b : Body Ty} {node : Node Ty}
+theorem node_facts {C P : Type} [Code C P] {R : SeqRun C P Ty} {fn j : Nat} {b : Body Ty} {node : Node Ty}
     {input : AState Ty} {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
-    (real : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
+    (real : R.RealizesOn on over)
     (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (state : R.stateAt fn j = some input) :
     RInv (ctxAt R.tc (R.pr fn) b j) input ∧
       ∀ e ∈ node.evs, EvOk (ctxAt R.tc (R.pr fn) b j) R.prog fn e :=
@@ -2633,7 +2633,7 @@ private theorem live {C P : Type} [Code C P] (d : RowDone C P Ty) :
   have eqi := Option.some.inj (Option.some.inj (hrec.before.symm.trans ins))
   have heq : d.output =
       d.node.evs.foldl (fun u e => (evStep (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) u e).1) d.input := by
-    have eqo := Option.some.inj (d.out.symm.trans (Realized.outAt_of d.body hrec.after))
+    have eqo := Option.some.inj (d.out.symm.trans (SeqRun.outAt_of d.body hrec.after))
     rw [eqo]
     simp only [Joins.output, eqi, d.atNode, Option.getD_some]
     exact pass_after _ _ _
