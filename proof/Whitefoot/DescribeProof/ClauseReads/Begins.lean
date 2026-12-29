@@ -366,7 +366,7 @@ theorem same_first {n m k : Machine SourcePt} (h : LandsAt w permits src env sta
     m = k := by
   rcases Nat.lt_trichotomy before.length prior.length with lt | eq | gt
   · have older := List.suffix_of_suffix_length_le begins.sub ((List.suffix_cons _ _).trans sub)
-      (by simpa using lt)
+      (by simpa only [List.length_cons] using Nat.succ_le_of_lt lt)
     cases prior with
     | nil => cases lt
     | cons y ys =>
@@ -376,7 +376,7 @@ theorem same_first {n m k : Machine SourcePt} (h : LandsAt w permits src env sta
   · exact (List.cons.inj ((List.suffix_of_suffix_length_le begins.sub sub
       (by simp [eq])).eq_of_length (by simp [eq]))).1
   · have older := List.suffix_of_suffix_length_le sub ((List.suffix_cons _ _).trans begins.sub)
-      (by simpa using gt)
+      (by simpa only [List.length_cons] using Nat.succ_le_of_lt gt)
     cases before with
     | nil => cases gt
     | cons y ys =>
