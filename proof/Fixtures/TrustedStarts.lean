@@ -594,9 +594,10 @@ private def popTrace (separate : Bool) := do
   let sig : EntrySig state.chapterSetting := { fn := "main", contract, ctx := {}, params := ps }
   let boundary := writtenBoundary contract
   guard (firstPoint pops l pairBody && (sourceSites l.src).site l.src.entryPt == some ("main", 0))
-  guard (comparedCovers boundary == [(false, ⟨.refParam "v", []⟩),
+  let expected : List (Bool × CodePath) := [(false, ⟨.refParam "v", []⟩),
     (true, ⟨.refParam "w", [.part .last]⟩), (true, ⟨.refParam "w", [.measure "len"]⟩),
-    (false, ⟨.refParam "w", [.measure "len"]⟩)])
+    (false, ⟨.refParam "w", [.measure "len"]⟩)]
+  guard (comparedCovers boundary == expected)
   guard (boundary.bodyParams == pairBody.params && resolved.sameRow boundary.row pairBody.row)
   let projected := machineOf m
   let st ← projected.strand? []
