@@ -355,9 +355,9 @@ def trial (cross : Bool) (w : Owned) :=
     formalValid s (arrival cross) "p^", covered cross s w, t.canon (s.measuredName "k"),
     (t.nodes.filter fun n => !s.has n.name).map fun n => (n.name, (contentIn memo n.name).any fun h =>
       typedHeld (setting cross) h n.ty), covered cross t w, plainMeasures t.facts)
-#eval trial false bad
-#eval trial true bad
-#eval trial true window
+#eval (throw (IO.userError (reprStr (trial false bad))) : IO Unit)
+#eval (throw (IO.userError (reprStr (trial true bad))) : IO Unit)
+#eval (throw (IO.userError (reprStr (trial true window))) : IO Unit)
 
 def formalGoal := Rel.cmp .le (byRef "len") (byRef "cap")
 def formalTest (cross : Bool) :=
@@ -366,6 +366,6 @@ def formalTest (cross : Bool) :=
   let ps := [Stated.rel (.cmp .lt (number 0) (byRef "len"))]
   let g := Stated.rel (.cmp .lt (number 0) (byRef "cap"))
   (derivesHeld s ps g, derivesStated s hs ps g, derivesHeld s [] (.rel formalGoal))
-#eval formalTest false
-#eval formalTest true
+#eval (throw (IO.userError (reprStr (formalTest false))) : IO Unit)
+#eval (throw (IO.userError (reprStr (formalTest true))) : IO Unit)
 end ChapterSettingCases.Probe
