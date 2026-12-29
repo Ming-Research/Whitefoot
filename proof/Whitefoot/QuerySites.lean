@@ -59,7 +59,9 @@ theorem checkedAt (pt : AtPoint st a u) {sites : Sites tc b j st} (row : RowRead
     refine twoOffsets pt row.formation keys (op := .ne) (sites.typed x listed.2.1)
       (sites.typed y listed.2.2) tr ?_
     intro h
-    simpa [Query.holds, Cmp.eval] using h
+    simp only [Query.holds, bne_iff_ne]
+    intro eq
+    exact (of_decide_eq_true h) (by rw [eq])
   | lt x y =>
     refine twoOffsets pt row.formation keys (op := .lt) (sites.typed x listed.2.1)
       (sites.typed y listed.2.2) tr ?_
@@ -109,7 +111,7 @@ def HeaderInputs (tc : TypeCells T) (prog : OwnProgram T) (heads : Nat → Nat �
 variable {prog : OwnProgram T} {pr : Nat → Nat → Query T → Bool} {fn : Nat}
   {heads : Nat → Nat → Option String} {derive : State σ → Obligation → Bool}
 
-theorem lawsAt {P : Type} {m : Machine P} {f : Frame P} (store : a.store = m.store)
+theorem lawsAt [DecidableEq T] {P : Type} {m : Machine P} {f : Frame P} (store : a.store = m.store)
     (pt : AtPoint st a u) (sound : DerivesSound σ derive)
     (questions : Questions tc prog pr fn j st)
     (rows : ∀ b h, RowReads (questions.sites b h) a f.act val)

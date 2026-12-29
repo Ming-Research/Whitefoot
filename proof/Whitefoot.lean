@@ -1962,6 +1962,7 @@ import Whitefoot.QueryPath
 import Whitefoot.QueryBase
 import Whitefoot.QueryMeasures
 import Whitefoot.QuerySites
+import Whitefoot.QueryAnswers
 import Whitefoot.DescribeProof.SitePrepares
 import Whitefoot.DescribeProof.SiteReturn
 import Whitefoot.DescribeProof.SiteResume
