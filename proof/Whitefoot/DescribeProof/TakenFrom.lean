@@ -271,7 +271,8 @@ theorem taken_from {sig : EntrySig σ} (entry : sp.entry f = some sig) {y x : SP
           · rw [target]
             exact .edge y g hg (onWalk_of_key (List.mem_map.mpr ⟨_, slot, point⟩))
           · apply (chain_first f (sp.localInvariant f) e (live_at _ _ _ f he).2.2).1 _ row acts
-            exact List.mem_singleton.mpr (Prod.ext first.symm (congrArg Prod.snd input))
+            have actsEq : acts = b.input.2 := congrArg Prod.snd input
+            exact List.mem_singleton.mpr (Prod.ext first.symm actsEq)
         · exact .inl (walks he (onWalk_of_key (atX.symm ▸ prev)))
       · obtain ⟨g, hg, _, _, _, slot⟩ := read_origin prm sp src f hu
         exact .inl (walks hg (onWalk_of_key (List.mem_map.mpr ⟨_, slot, (atX.trans out).symm⟩)))

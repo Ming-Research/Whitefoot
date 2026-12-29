@@ -242,6 +242,89 @@ theorem read_path {sig : EntrySig σ} (entry : sp.entry f = some sig)
             exact slot
           · simp [log, events, lookup, idx]
 
+/-- Any visitor to a stage supplies the corresponding input, including
+visitors whose slot is reused for the intermediate join. -/
+theorem stage_slot {sig : EntrySig σ} (entry : sp.entry f = some sig)
+    {a} (ha : a ∈ fnReads prm sp src f) {s}
+    (made : stage prm src f (fnReads prm sp src f) a.key = some s) :
+    let rs := fnReads prm sp src f
+    let out := output rs a.point
+    let input := readInput rs a
+    ∃ i site, s.points = [(out, .invariant input.1 input.2 i site)] ∨
+      ∃ p j fk ins, ∃ n : Nat, s.points = [(p, .join j fk ins), (out, .invariant p [] i site)] ∧
+        ins[n]? = some input := by
+  intro rs out input
+  obtain ⟨n, _, slot⟩ := representative_slot entry ha
+  have self : rs.find? (·.point == a.point) = some a := by
+    cases hit : rs.find? (·.point == a.point) with
+    | none => exact absurd (beq_self_eq_true _) (List.find?_eq_none.mp hit a ha)
+    | some b => exact congrArg some (same_of_nodup_map (reads_unique entry) b
+        (List.mem_of_find?_eq_some hit) a ha (beq_iff_eq.mp (List.find?_some
+          (p := fun t : EdgeLayout.Occurrence σ => t.point == a.point) hit)))
+  change stage prm src f rs a.key = some s at made
+  change (representatives rs (rs.filter (·.key == a.key)) |>.map (readInput rs))[n]? = some input at slot
+  unfold stage at made
+  cases group : rs.filter (·.key == a.key) with
+  | nil => simp [group] at made
+  | cons r rest =>
+    have point : out = r.point := by
+      simp only [out, output, previousRead, self, Option.map_some, first_key, group, List.head?_cons, Option.getD_some]
+    rw [point]
+    rw [group] at slot
+    simp only [group, List.head?_cons, Option.bind_eq_bind, Option.bind_some] at made
+    refine ⟨r.inv, r.site, ?_⟩
+    split at made
+    · cases made
+    · rename_i one
+      rw [one] at slot
+      have eq := List.mem_singleton.mp (List.mem_of_getElem? slot)
+      cases made
+      exact .inl (by rw [eq])
+    · cases fork : forkOf prm src f ((r :: rest).map (·.source)) with
+      | none => rw [fork] at made; cases made
+      | some fk =>
+        rw [fork, Option.bind_some] at made
+        cases rest with
+        | nil => cases made
+        | cons b bs =>
+          simp only [Option.bind_some, List.getElem?_cons_succ, List.getElem?_cons_zero] at made
+          cases made
+          exact .inr ⟨b.point, _, fk, _, n, rfl, slot⟩
+
+theorem assigned_stage {sig : EntrySig σ} (entry : sp.entry f = some sig)
+    {x} (hx : x ∈ fnPointsOnEdges prm sp src f) :
+    (∃ e ∈ liveEdges prm sp src f, x ∈ (chainOf f (sp.localInvariant f) e).2.1 ∧
+      ∃ before info after, x.2 = .continuation (SPt.of e.src) before info after) ∨
+    ∃ a ∈ fnReads prm sp src f, a.point = x.1 ∧ ∃ s ∈ fnStages prm sp src f,
+      stage prm src f (fnReads prm sp src f) a.key = some s ∧ x ∈ s.points := by
+  rcases edge_row entry hx with cont | other
+  · exact .inl cont
+  right
+  obtain ⟨slot, hs, assigned⟩ := List.mem_filterMap.mp hx
+  obtain ⟨c, hc, hs⟩ := List.mem_flatMap.mp hs
+  obtain ⟨e, _, rfl⟩ := List.mem_map.mp hc
+  rcases raw_slot f (sp.localInvariant f) e slot hs with ⟨_, _, _, kind⟩ | ⟨_, _, _, _, kind⟩
+  · simp only [assign, kind, Option.some.injEq] at assigned
+    subst slot
+    rcases other with ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩ <;> rw [kind] at eq <;> cases eq
+  simp only [assign, kind, Option.map_eq_some_iff] at assigned
+  obtain ⟨i, found, rfl⟩ := assigned
+  obtain ⟨s, hs, row⟩ := List.mem_flatMap.mp (mem_of_lookup _ _ _ found)
+  obtain ⟨key, _, made⟩ := List.mem_filterMap.mp hs
+  have finish : ∀ a ∈ fnReads prm sp src f, a.key = key → a.point = slot.1 →
+      ∃ a ∈ fnReads prm sp src f, a.point = (slot.1, i).1 ∧ ∃ s ∈ fnStages prm sp src f,
+        stage prm src f (fnReads prm sp src f) a.key = some s ∧ (slot.1, i) ∈ s.points :=
+    fun a ha eq at_ => ⟨a, ha, at_, s, hs, by rw [eq]; exact made, row⟩
+  obtain ⟨r, hr, kr, one | two⟩ := stage_shape prm src f _ (reads_unique entry) made
+  · obtain ⟨_, _, shape⟩ := one
+    rw [shape] at row
+    exact finish r hr kr (congrArg Prod.fst (List.mem_singleton.mp row)).symm
+  · obtain ⟨b, hb, kb, _, _, _, _, shape⟩ := two
+    rw [shape] at row
+    rcases List.mem_cons.mp row with eq | tail
+    · exact finish b hb kb (congrArg Prod.fst eq).symm
+    · exact finish r hr kr (congrArg Prod.fst (List.mem_singleton.mp tail)).symm
+
 /-- The headers' records a function's arrivals are made with. -/
 def fnHeaders (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (settled : List (SPt × HeaderInfo)) : List (SPos × (HeaderInfo × (SPt × List (Act σ))) × List (ReadSite σ)) :=

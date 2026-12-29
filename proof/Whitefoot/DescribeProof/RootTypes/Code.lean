@@ -106,6 +106,60 @@ theorem code_induction {c : SrcCode σ} {derives : State σ → Obligation → B
   obtain ⟨mem, from_⟩ := all p st h
   exact ⟨mem, from_, each p mem st h from_⟩
 
+/-- A shared read can have several intermediate predecessors. Retain
+the induction hypothesis for all of them, including indirect ones. -/
+theorem order_induction {c : SrcCode σ} {derives : State σ → Obligation → Bool}
+    (formed : CodeFormed σ c derives) (P : SPt → State σ → Prop)
+    (each : ∀ p ∈ SymCode.order c, ∀ st, stateAt c derives p = some st →
+      From c derives P st (SymCode.into c p) →
+      ∀ pre : List SPt, (∀ q ∈ pre, q ∈ SymCode.order c) → (∀ q, q = p ∨ q ∈ pre → ∀ d ∈ (SymCode.into c q).deps, d ∈ pre) →
+        (∀ q ∈ pre, ∀ s, stateAt c derives q = some s → P q s) → P p st) :
+    ∀ p st, stateAt c derives p = some st → P p st := by
+  have raw := code_induction formed (fun _ _ => True) (fun _ _ _ _ _ => trivial)
+  have lift : ∀ i st, From c derives (fun _ _ => True) st i →
+      (∀ q ∈ i.deps, ∀ s, stateAt c derives q = some s → P q s) → From c derives P st i := by
+    intro i st h ih
+    cases i with
+    | entry => exact h
+    | join j f ins =>
+      obtain ⟨fs, sts, hf, all, m⟩ := h
+      refine ⟨fs, sts, hf, fun t ht => ?_, m⟩
+      obtain ⟨x, hx, s, hs, _, acts, eq⟩ := all t ht
+      exact ⟨x, hx, s, hs, ih _ (List.mem_cons_of_mem f (List.mem_map.mpr ⟨x, hx, rfl⟩)) s hs, acts, eq⟩
+    | header =>
+      obtain ⟨ns, s, hs, _, rest⟩ := h
+      exact ⟨ns, s, hs, ih _ List.mem_cons_self s hs, rest⟩
+    | step | invariant | continuation =>
+      obtain ⟨s, hs, _, rest⟩ := h
+      exact ⟨s, hs, ih _ List.mem_cons_self s hs, rest⟩
+  let All := fun l : List SPt => ∀ q ∈ l, ∀ s, stateAt c derives q = some s → P q s
+  have go : ∀ post pre, SymCode.order c = pre ++ post → All pre → All (SymCode.order c) := by
+    intro post
+    induction post with
+    | nil =>
+      intro pre eq old
+      rw [eq, List.append_nil]
+      exact old
+    | cons p post ih =>
+      intro pre eq old
+      have earlier : ∀ q, q = p ∨ q ∈ pre → ∀ d ∈ (SymCode.into c q).deps, d ∈ pre := by
+        rintro q (rfl | hq)
+        · exact formed.1.2.1 pre _ post eq
+        obtain ⟨left, right, split⟩ := List.append_of_mem hq
+        rw [split, List.append_assoc, List.cons_append] at eq
+        intro d hd
+        rw [split]
+        exact List.mem_append_left _ (formed.1.2.1 left q _ eq d hd)
+      refine ih (pre ++ [p]) (by rw [List.append_assoc]; exact eq) ?_
+      intro q hq s hs
+      rcases List.mem_append.mp hq with hq | hq
+      · exact old q hq s hs
+      obtain rfl := List.mem_singleton.mp hq
+      obtain ⟨mem, from_, _⟩ := raw _ s hs
+      exact each _ mem s hs (lift _ s from_ (fun d hd => old d (earlier _ (.inl rfl) d hd))) pre
+        (fun _ h => by rw [eq]; exact List.mem_append_left _ h) earlier old
+  exact fun p st hs => go _ [] rfl (by intro q h; cases h) p (raw p st hs).1 st hs
+
 /-! ## What a value's type is kept by -/
 
 /-- The type of the value a name stands for in a state. -/

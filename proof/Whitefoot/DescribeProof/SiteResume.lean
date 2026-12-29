@@ -559,9 +559,9 @@ theorem call_point (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source sr
         rw [calls]
       obtain ⟨new, list, keys, _⟩ := passChain_facts f ((R.stateParams src).localInvariant f) (SPt.of e.src)
         s!"edge {e.k}" e.passed (SPt.of e.src, e.acts) 0 []
-      have mem : (({ fn := f.name, pos := pos, tag := "call 0" } : SPt), i) ∈ new := by
+      have mem : (({ fn := f.name, pos := pos, tag := "call 0" } : SPt), raw) ∈ new := by
         rw [shape] at mem
-        have mem : (({ fn := f.name, pos := pos, tag := "call 0" } : SPt), i) ∈
+        have mem : (({ fn := f.name, pos := pos, tag := "call 0" } : SPt), raw) ∈
           (passChain f ((R.stateParams src).localInvariant f) (SPt.of e.src) s!"edge {e.k}"
             (SPt.of e.src, e.acts) e.passed 0 []).1 := mem
         rw [list, List.nil_append] at mem

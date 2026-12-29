@@ -690,6 +690,75 @@ theorem header_clean (hl : StateLaws σ) (O : WalkOk prm sp src f settled sig c 
     have e4 : ty = tl := Option.some.inj (ht.symm.trans e3)
     exact typed _ _ (by rw [h0, e1, e4])
 
+open EdgeLayout in
+private theorem earlier_read (P : Placed prm sp src f settled c derives) (entry : sp.entry f = some sig)
+    {p : SPt} {pre : List SPt}
+    (earlier : ∀ q, q = p ∨ q ∈ pre → ∀ d ∈ (SymCode.into c q).deps, d ∈ pre)
+    {a} (ha : a ∈ fnReads prm sp src f) {i} (hi : (p, i) ∈ fnPointsOnEdges prm sp src f)
+    {s} (hs : s ∈ fnStages prm sp src f)
+    (made : stage prm src f (fnReads prm sp src f) a.key = some s) (row : (p, i) ∈ s.points) :
+    ∃ e ∈ liveEdges prm sp src f, a ∈ visits sp f e ∧
+      (if e.call.isSome then e.callPoint else SPt.of e.src) ∈ pre := by
+  let rs := fnReads prm sp src f
+  have dep : ∀ x ∈ fnPointsOnEdges prm sp src f, x.1 = p ∨ x.1 ∈ pre → ∀ d ∈ x.2.deps, d ∈ pre := by
+    intro x hx atX
+    have mem : x ∈ (buildFn prm sp src f settled).table := by
+      rw [buildFn_table _ _ _ _ _ entry]
+      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hx)))
+    have h := earlier _ atX
+    rw [P.into x mem] at h
+    exact h
+  have before : ∀ b ∈ rs, output rs b.point ∈ pre → output rs b.input.1 ∈ pre := by
+    intro b hb prev
+    obtain ⟨_, _, direct | joined⟩ := read_path entry hb
+    · exact dep _ direct.1 (.inr prev) _ List.mem_cons_self
+    obtain ⟨q, _, fk, _, _, join, input, read, _⟩ := joined
+    have hq := dep _ read (.inr prev) q List.mem_cons_self
+    exact dep _ join (.inr hq) _ (List.mem_cons_of_mem fk
+      (List.mem_map.mpr ⟨_, List.mem_of_getElem? input, rfl⟩))
+  have atInput : output rs a.input.1 ∈ pre := by
+    obtain ⟨_, _, direct | joined⟩ := stage_slot entry ha made
+    · rw [direct] at row
+      rw [List.mem_singleton.mp row] at hi
+      exact dep _ hi (.inl (congrArg Prod.fst (List.mem_singleton.mp row)).symm) _ List.mem_cons_self
+    obtain ⟨q, j, fk, ins, n, shape, input⟩ := joined
+    have join : (q, Into.join j fk ins) ∈ fnPointsOnEdges prm sp src f :=
+      stage_listed prm sp src f (fn_tables prm sp src f [] entry).1 _
+        (List.mem_flatMap.mpr ⟨s, hs, by rw [shape]; exact List.mem_cons_self⟩)
+    have hq : q = p ∨ q ∈ pre := by
+      rw [shape] at row
+      rcases List.mem_cons.mp row with eq | row
+      · exact .inl (congrArg Prod.fst eq).symm
+      have eq := List.mem_singleton.mp row
+      rw [eq] at hi
+      exact .inr (dep _ hi (.inl (congrArg Prod.fst eq).symm) q List.mem_cons_self)
+    exact dep _ join hq _ (List.mem_cons_of_mem fk (List.mem_map.mpr ⟨_, List.mem_of_getElem? input, rfl⟩))
+  obtain ⟨e, he, visit⟩ := visit_origin ha
+  refine ⟨e, he, visit, ?_⟩
+  let last := (chainOf f (sp.localInvariant f) e).2.2.1
+  have walk : ∀ l : List (EdgeLayout.Occurrence σ), orderedReads last l → (∀ b ∈ l, b ∈ rs) →
+      a ∈ l → output rs (nextInput last l).1 ∈ pre := by
+    intro l
+    induction l with
+    | nil => intro _ _ h; cases h
+    | cons b l ih =>
+      intro order sub mem
+      rcases List.mem_cons.mp mem with rfl | tail
+      · exact atInput
+      obtain ⟨head, rest⟩ := order
+      have prev := ih rest (fun _ h => sub _ (List.mem_cons_of_mem _ h)) tail
+      rw [head] at prev
+      exact before b (sub _ List.mem_cons_self) prev
+  obtain ⟨order, first⟩ := edge_order f (sp.localInvariant f) e
+  have start := walk _ order (fun _ h => visit_mem he h) visit
+  have plain : tagClass (if e.call.isSome then e.callPoint else SPt.of e.src).tag ≠ 3 := by
+    split
+    · rw [SymEdge.callPoint, tagClass_call]; decide
+    · rw [SPt.of_plain (live_at _ _ _ f he).2.2, tagClass_empty]; decide
+  unfold last rs at start
+  rw [first, output_untagged prm sp src f plain] at start
+  exact start
+
 /-- A point of a function's code says what the state its walk starts from
 has. -/
 theorem base_all (hl : StateLaws σ) (P : Placed prm sp src f settled c derives) (entry : sp.entry f = some sig)
@@ -705,8 +774,8 @@ theorem base_all (hl : StateLaws σ) (P : Placed prm sp src f settled c derives)
       (t = "" ∨ ChainTag e.k t) := fun e caller => ⟨"", (of_tagged caller).symm, .inl rfl⟩
   have same : ∀ {p : SPt} {s s' : State σ}, stateAt c derives p = some s → stateAt c derives p = some s' → s = s' :=
     fun h h' => Option.some.inj (h.symm.trans h')
-  refine fun p st h => (code_induction P.formed (fun p _ => Base f c derives want clean Res p) ?_ p st h).2.2
-  intro p mem st hst from_ fn
+  refine order_induction P.formed (fun p _ => Base f c derives want clean Res p) ?_
+  intro p mem st hst from_ pre subset earlier old fn
   refine (?_ : Base f c derives want clean Res p) fn
   obtain ⟨i, hi⟩ := P.only p mem fn
   rw [P.into (p, i) hi] at from_
@@ -768,29 +837,46 @@ theorem base_all (hl : StateLaws σ) (P : Placed prm sp src f settled c derives)
       rw [SPt.of_plain e0caller]
       exact ⟨P.wf _ _ hst, typed_measured hl m w fun r ty hr => O.cleanEntry r ty (typed r ty hr).1, O.resFirst _⟩
   · -- The points of the chains.
-    obtain ⟨ch, hc, hi⟩ := List.mem_flatMap.1 hi
-    obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
+    rcases assigned_stage entry hi with ⟨e, he, raw, _, _, _, eq⟩ | ⟨a, ha, point, stage, hs, made, row⟩
+    · obtain ⟨_, efn, caller⟩ := live_at prm sp src f he
+      obtain ⟨t, atP, tag⟩ := (chain_facts f (sp.localInvariant f) e).1 _ raw
+      dsimp only at eq atP
+      subst i
+      obtain ⟨_, _, base, _⟩ := from_
+      rw [atP]
+      refine base_edge (chainTag_group (.inr tag)) fun s hs => ?_
+      rw [of_tagged caller] at hs
+      rw [SPt.of_plain caller]
+      exact base_source caller efn (tagged e caller) base s hs
+    obtain ⟨e, he, visit, prior⟩ := earlier_read P entry earlier ha hi hs made row
     obtain ⟨_, efn, caller⟩ := live_at prm sp src f he
-    obtain ⟨t, eq, tag⟩ := (chain_facts f (sp.localInvariant f) e).1 _ hi
-    dsimp only at eq
-    have source : ∀ s, stateAt c derives (SPt.of e.src) = some s → At want Res e.src.pos e.src.phase s := by
-      rcases (chain_from (fun q => ∃ t, q = { SPt.of e.src with tag := t } ∧ (t = "" ∨ ChainTag e.k t)) f
-        (sp.localInvariant f) e (tagged e caller) fun t h => ⟨t, rfl, .inr h⟩).1 _ hi with
-        ⟨_, _, _, _, _, eq'⟩ | ⟨q, now, inv, site, eq', at'⟩
-      · dsimp only at eq'
-        subst eq'
-        obtain ⟨_, _, base, _⟩ := from_
-        exact base_source caller efn (tagged e caller) base
-      · dsimp only at eq'
-        subst eq'
-        obtain ⟨_, _, base, _⟩ := from_
-        exact base_source caller efn at' base
+    have on : OnWalk e p := by
+      unfold visits EdgeLayout.occurrences at visit
+      obtain ⟨_, _, ⟨v, input, inv, site⟩, slot, rfl⟩ := zip_origin _ _ _ _ visit
+      obtain ⟨x, hx, hit⟩ := List.mem_filterMap.mp slot
+      have key : x.1 = v := by
+        unfold EdgeLayout.readSlot at hit
+        split at hit <;> first | cases hit; rfl | contradiction
+      exact onWalk_of_key (List.mem_map.mpr ⟨x, hx, key.trans point⟩)
+    let start := if e.call.isSome then e.callPoint else SPt.of e.src
+    have startTag : ∃ t, start = { SPt.of e.src with tag := t } ∧ (t = "" ∨ ChainTag e.k t) := by
+      unfold start
+      split
+      · exact ⟨_, rfl, .inr (.inl rfl)⟩
+      · exact tagged e caller
+    have named : start.fn = f.name := by
+      obtain ⟨t, eq, _⟩ := startTag
+      rw [eq]
+      exact efn
+    obtain ⟨_, hit⟩ := P.only start (subset _ prior) named
+    obtain ⟨s0, state⟩ := P.stated _ hit
+    have source := base_source caller efn startTag (old start prior s0 state)
+    obtain ⟨t, eq, tag⟩ := on
     rw [eq]
-    refine base_edge (chainTag_group (.inr tag)) fun s hs => ?_
-    rw [of_tagged caller] at hs
-    have A := source s hs
+    refine base_edge (chainTag_group (.inr tag)) fun s h => ?_
+    rw [of_tagged caller] at h
     rw [SPt.of_plain caller]
-    exact A
+    exact source s h
   · -- A header's points.
     obtain ⟨part, hp, hi⟩ := List.mem_flatMap.1 hi
     obtain ⟨q, hq, found⟩ := List.mem_filterMap.1 hp
