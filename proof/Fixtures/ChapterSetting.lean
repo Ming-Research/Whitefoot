@@ -42,6 +42,7 @@ def input : ChapterInput where
 def σ : StateSetting := input.chapterSetting
 
 private theorem lawfulOfNames (ds : List (String × Decl))
+    (plain : (Inventory.of ds).decls.all (fun (_, d) => d.kind != .struct || d.variants.isEmpty) = true)
     (every : (Inventory.of ds).decls.all (fun (_, d) => decide ((d.variants.map (·.name)).Nodup ∧
       (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup)) = true) :
     ChapterInput.Lawful { input with inv := Inventory.of ds } := by
@@ -50,17 +51,21 @@ private theorem lawfulOfNames (ds : List (String × Decl))
     obtain ⟨e, he, eq⟩ := Option.map_eq_some_iff.1 h
     subst eq
     exact of_decide_eq_true (List.all_eq_true.1 every e (List.mem_of_find?_eq_some he))
-  refine ⟨⟨ds.map fun (n, d) => (bundleModule, n, d), by rw [List.map_map]; rfl⟩, fun id d h => (found id d h).1,
+  refine ⟨⟨ds.map fun (n, d) => (bundleModule, n, d), by rw [List.map_map]; rfl⟩, ?_, fun id d h => (found id d h).1,
     fun id d h => (found id d h).2, fun x h => ?_,
     (fun _ op _ _ _ _ _ _ _ _ _ h => nomatch (show (none : Option String) = some op from h)),
     (fun _ op _ _ _ _ _ _ _ _ _ h => nomatch (show (none : Option String) = some op from h))⟩
+  · intro id d h kind
+    obtain ⟨⟨_, _⟩, he, rfl⟩ := Option.map_eq_some_iff.1 h
+    have ok := List.all_eq_true.1 plain _ (List.mem_of_find?_eq_some he)
+    simpa [kind] using ok
   by_cases name : x = "limit"
   · subst name
     decide +kernel
   · simp [input, name] at h
 
 /-- The premises of the laws hold of this program. -/
-theorem input_lawful : input.Lawful := lawfulOfNames own (by decide +kernel)
+theorem input_lawful : input.Lawful := lawfulOfNames own (by decide +kernel) (by decide +kernel)
 
 def ownTy (n : String) : Ty := .named (.program bundleModule n) [] [] []
 def byte (n : Int) : Owned := .int 8 false n
@@ -77,22 +82,27 @@ private def mixed := { input with inv := Inventory.of mixedDecls }
 private def mixedTy := MT.owned (ownTy "Mixed")
 private def payload (x : Owned) := Owned.agg false 1 (.full x .nil)
 
-theorem mixed_refutes : ¬ ChapterPartPresent ∧ ¬ ChapterParts ∧ ¬ ChapterPartReplaced := by
-  have law : mixed.Lawful := lawfulOfNames mixedDecls (by decide +kernel)
-  refine ⟨fun h => ?_, fun h => ?_, fun h => ?_⟩
-  · have bad := h mixed law mixedTy (.owned Ty.u8) (.agg false 0 .nil) (.field "x") [0]
-      (by decide +kernel) rfl
-    cases bad
-  · have bad := h mixed law (fun _ => none) (payload (.int 16 false 256)) mixedTy [.field "x"] [0]
-      (.owned Ty.u8) (.int 16 false 256) (by decide +kernel) rfl rfl
-    cases bad
-  · have lead : TypeLeads mixed.chapterSetting (tagsIn (payload (.int 16 false 256))) mixedTy [0]
-        (.owned Ty.u8) :=
-      TypeLeads.cons (σ := mixed.chapterSetting) (ty := mixedTy) (tags := tagsIn (payload (.int 16 false 256)))
-        [0] [] (MT.owned Ty.u8) (MT.owned Ty.u8) (.field "x" 0 _ rfl) (.nil _ _)
-    have bad := h mixed law (payload (.int 16 false 256)) (byte 1) (payload (byte 1)) mixedTy
-      (.owned Ty.u8) [0] (by decide +kernel) lead rfl (by decide +kernel) rfl
-    cases bad
+theorem mixed_excluded : ¬ mixed.Lawful := by
+  intro h
+  have bad := h.plain (.program bundleModule "Mixed") (mixedDecls.head (by decide)).2 rfl rfl
+  cases bad
+
+/-- Without the declaration condition, a field can be missing, mistyped,
+or admit a replacement which breaks the whole value's fit. -/
+theorem mixed_refutes :
+    let s := mixed.chapterSetting
+    let a := payload (.int 16 false 256)
+    let b := Owned.agg false 0 .nil
+    s.typed b mixedTy = true ∧
+    ObservationStep.part s b mixedTy (.field "x") = some ([0], MT.owned Ty.u8) ∧
+    b.at? [0] = none ∧ s.typed a mixedTy = true ∧
+    walkPath s (fun _ => none) a mixedTy [.field "x"] = some ([0], MT.owned Ty.u8) ∧
+    a.at? [0] = some (.int 16 false 256) ∧ s.typed (.int 16 false 256) (.owned Ty.u8) = false ∧
+    TypeLeads s (tagsIn a) mixedTy [0] (.owned Ty.u8) ∧ s.typed (byte 1) (.owned Ty.u8) = true ∧
+    a.setAt [0] (some (byte 1)) = some (payload (byte 1)) ∧ s.typed (payload (byte 1)) mixedTy = false := by
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_, rfl, rfl, rfl⟩
+  exact TypeLeads.cons (σ := mixed.chapterSetting) (ty := mixedTy) (tags := tagsIn (payload (.int 16 false 256)))
+    [0] [] (MT.owned Ty.u8) (MT.owned Ty.u8) (.field "x" 0 _ rfl) (.nil _ _)
 
 /-- A storage value of the machine's layout, `slots` its slots. -/
 def storage (len cap head : Int) (slots : List (Option Owned)) : Owned :=

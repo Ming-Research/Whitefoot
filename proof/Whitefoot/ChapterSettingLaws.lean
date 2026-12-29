@@ -1,3 +1,4 @@
+import Whitefoot.ChapterSettingProof.Occupied
 import Whitefoot.ChapterSettingProof.Measures
 
 /-!
@@ -146,6 +147,23 @@ theorem chapterProjectionRowSlots : ChapterProjectionRowSlots := fun I _ => Chap
 
 theorem chapterMeasurePresent : ChapterMeasurePresent := fun I _ => ChapterInput.measure_present (I := I)
 
+theorem chapterParts : ChapterParts := by
+  intro I L idx w ty path q el c typed walk found
+  exact ChapterInput.occupied L.plain typed
+    (DescribeProof.ReferencesSelect.leads_of_walk path w ty el q walk) found
+
+theorem chapterPartReplaced : ChapterPartReplaced := fun _ L => ChapterInput.replaced L.plain
+
+theorem chapterSlotsTyped : ChapterSlotsTyped := by
+  intro I L ty el a c k typed elem found
+  exact ChapterInput.occupied L.plain typed
+    (.cons _ [] el el (.slot k el elem) (.nil _ _)) found
+
+theorem chapterEntriesTyped : ChapterEntriesTyped := by
+  intro I L ty el a c k typed elem found
+  exact ChapterInput.occupied L.plain typed
+    (.cons _ [] el el (.entry k el elem) (.nil _ _)) found
+
 /-! ## All of them -/
 
 /-- The chapters' setting meets every law of `StateLaws`, given those still
@@ -154,10 +172,9 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
     (rowFacts : ChapterRowFacts) (rowCommutes : ChapterRowCommutes) (rowCmp : ChapterRowCmp)
     (rowTruth : ChapterRowTruth) (rowQuery : ChapterRowQuery) (rowFactsNames : ChapterRowFactsNames)
     (rowFactsStable : ChapterRowFactsStable) (measureFactsNames : ChapterMeasureFactsNames)
-    (measureFactsStable : ChapterMeasureFactsStable) (parts : ChapterParts)
-    (partReplaced : ChapterPartReplaced)
-    (partPresent : ChapterPartPresent) (slotsTyped : ChapterSlotsTyped)
-    (entriesTyped : ChapterEntriesTyped) (slotInside : ChapterSlotInside)
+    (measureFactsStable : ChapterMeasureFactsStable)
+    (partPresent : ChapterPartPresent)
+    (slotInside : ChapterSlotInside)
     (equalValues : ChapterEqualValues) :
     StateLaws I.chapterSetting where
   theory_sound := (ChapterInput.theory_laws (I := I)).1
@@ -175,8 +192,8 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   measure_facts_stable := measureFactsStable I L
   ranges := ChapterInput.ranges (I := I)
   variants := ChapterInput.variants_law
-  parts := parts I L
-  part_replaced := partReplaced I L
+  parts := chapterParts I L
+  part_replaced := chapterPartReplaced I L
   entry_alone := ChapterInput.entry_alone
   measures := ChapterInput.measures_law
   const_bounds := ChapterInput.const_bounds
@@ -210,8 +227,8 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   parts_distinct := ChapterInput.parts_distinct
   part_present := partPresent I L
   part_inside := ChapterInput.part_inside
-  slots_typed := slotsTyped I L
-  entries_typed := entriesTyped I L
+  slots_typed := chapterSlotsTyped I L
+  entries_typed := chapterEntriesTyped I L
   slot_inside := slotInside I L
   run_slots := ChapterInput.run_slots
   slots_aligned := ChapterInput.slots_aligned

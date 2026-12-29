@@ -25,19 +25,23 @@ theorem storage_agg (typed : I.typed a (.owned t) = true)
     apply named_aggregate typed
     have all := rowOf_all (P := fun r => !(r.parts.hasElements || r.measures.contains .bytesBounded) ||
       !(r.release == .handle)) (by decide +kernel) I.inv (.named id ts cs fs)
-    rw [Bool.or_eq_true.mpr row] at all
+    have yes : ((rowOf I.inv (.named id ts cs fs)).parts.hasElements ||
+        (rowOf I.inv (.named id ts cs fs)).measures.contains .bytesBounded) = true := by
+      rw [Bool.or_eq_true]
+      exact row
+    rw [yes] at all
     simpa [L3.rowHandle] using all
   | run p e => cases (show true = false from typed_no_run typed)
   | int b s =>
     change (rowOf I.inv (.int b s)).parts.hasElements = true ∨
       (rowOf I.inv (.int b s)).measures.contains .bytesBounded = true at row
     unfold rowOf at row
-    split at row <;> simp [Rows.i8, Rows.i16, Rows.i32, Rows.i64, PartsCell.hasElements] at row
+    split at row <;> first | contradiction | simp [Rows.i8, Rows.i16, Rows.i32, Rows.i64, PartsCell.hasElements] at row
   | float b =>
     change (rowOf I.inv (.float b)).parts.hasElements = true ∨
       (rowOf I.inv (.float b)).measures.contains .bytesBounded = true at row
     unfold rowOf at row
-    split at row <;> simp [Rows.f32, Rows.f64, PartsCell.hasElements] at row
+    split at row <;> first | contradiction | simp [Rows.f32, Rows.f64, PartsCell.hasElements] at row
   | _ => exact row.elim (fun h => nomatch (show false = true from h)) (fun h => nomatch (show false = true from h))
 
 theorem storage_shape (typed : I.typed a (.owned t) = true)
@@ -74,7 +78,7 @@ private theorem admitted {c : MeasureCell} (typed : I.typed a (.owned t) = true)
       (r.measures.filter (· != .noMeasure)).all (fun m => m.part.isSome))) (by decide +kernel) I.inv t
   have has (h : (rowOf I.inv t).parts = .elementsOwned ∨ I.cells.keySet t = true) : c.part.isSome = true := by
     have yes : ((rowOf I.inv t).parts == .elementsOwned || (rowOf I.inv t).measures.contains .bytesBounded) = true :=
-      Bool.or_eq_true.mpr (h.imp_left (fun e => by rw [e]; decide))
+      by rw [Bool.or_eq_true]; exact h.imp_left (fun e => by rw [e]; decide)
     rw [yes, Bool.not_true, Bool.false_or] at parts
     exact List.all_eq_true.mp parts c mem
   rcases measured_row (I := I) mem with row | key
@@ -96,10 +100,18 @@ private theorem admitted {c : MeasureCell} (typed : I.typed a (.owned t) = true)
       cases t with
       | named d ts cs fs => cases ts <;> simp [L3.slotType, elementType, no]
       | run p e => cases p <;> cases no
-      | _ => rfl
+      | _ => exact scalar_elem (fun _ _ _ _ e => by cases e) (fun _ _ e => by cases e)
     unfold proper at pr
     simp only [el, no_variants (keySet_row key), List.isEmpty_nil, ↓reduceIte, key, Bool.and_eq_true] at pr
-    exact List.all_eq_true.mp pr.2 c mem
+    have cells := rowOf_all (P := fun r => !r.measures.contains .bytesBounded ||
+      (r.measures.filter (· != .noMeasure)).all (fun d => d == .lenBounded || d == .bytesBounded))
+      (by decide +kernel) I.inv t
+    change (rowOf I.inv t).measures.contains .bytesBounded = true at key
+    rw [key, Bool.not_true, Bool.false_or] at cells
+    have which := List.all_eq_true.mp cells c mem
+    have ok := List.all_eq_true.mp pr.2 c mem
+    rw [Bool.or_eq_true] at which
+    rcases which with h | h <;> rw [eq_of_beq h] at ok ⊢ <;> exact ok
 
 private theorem word_bound {i n : Nat} (h : a.wordAt i = some n) : n < 2 ^ 64 := by
   unfold Owned.wordAt at h
@@ -152,6 +164,7 @@ theorem measure_present (ty : MT) (m : String) (a : Owned) (typed : I.typed a ty
       rfl
     · change (decide (0 ≤ Int.ofNat v) && decide (Int.ofNat v ≤ (2 : Int)^64 - 1)) = true
       have := word_bound hn
+      change (decide (0 ≤ (v : Int)) && decide ((v : Int) ≤ (2 : Int)^64 - 1)) = true
       simp only [Bool.and_eq_true, decide_eq_true_eq]
       omega
   | _ => cases typed

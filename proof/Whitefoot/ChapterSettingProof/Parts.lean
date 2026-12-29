@@ -105,6 +105,10 @@ open StateProof.Parts (indexIn_get)
 
 variable {I : ChapterInput}
 
+/-- A struct declares no variant [GRAM-4]. -/
+def StructsPlain (I : ChapterInput) : Prop :=
+  ∀ id d, I.inv.find? id = some d → d.kind = .struct → d.variants = []
+
 /-- What the program's records owe the laws: its inventory is the prelude's,
 the hosts' and its own declarations; no enum declares a variant twice, and no
 struct or variant a field [TYPE-6]; and a constant's name holds none of the
@@ -115,6 +119,7 @@ its record lists (`RowChanges`): the setting takes `rowOp`, `rowStored`,
 filled. -/
 structure Lawful (I : ChapterInput) : Prop where
   program : L3.ProgramInventory I.inv
+  plain : StructsPlain I
   variantNames : ∀ id d, I.inv.find? id = some d → (d.variants.map (·.name)).Nodup
   fieldNames : ∀ id d, I.inv.find? id = some d →
     (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup
