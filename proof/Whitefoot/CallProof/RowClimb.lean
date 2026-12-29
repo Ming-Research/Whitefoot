@@ -505,8 +505,9 @@ theorem Reading.from_contributed (F : Reading prog c r env ms p t n s x a) {j : 
     show m ≤ (X.path.steps.take _).length
     rw [List.length_take]
     omega)
-  rw [up_to_cut _ leA, ← eq, same] at here
-  exact here
+  rw [up_to_cut _ leA, same] at here
+  rw [CodePath.upTo, eq]
+  exact (F.all.paths.projection gn gf gb k at₀.fn at₀.body (ms q) g at₀.site X mem _ root m leA).during here
 
 /-- An entry of a callee's row covers a place as the call began it: so does a path
 that the call puts for the entry in its node. -/

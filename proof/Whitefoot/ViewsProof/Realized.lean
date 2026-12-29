@@ -46,11 +46,11 @@ theorem viewsRealize : ViewsRealize := by
 
 theorem viewsCoverWrites : ViewsCoverWrites := by
   intro C P T K _ _ _ _ R prog r vm agree runs real
-  exact rowKind_of_views true agree runs real
+  exact rowKind_of_views true agree runs (fun h => nomatch h) real
 
 theorem viewsCoverReads : ViewsCoverReads := by
-  intro C P T K _ _ _ _ R prog r vm agree runs real
-  exact rowKind_of_views false agree runs real
+  intro C P T K _ _ _ _ R prog r vm agree runs projection real
+  exact rowKind_of_views false agree runs (fun _ => projection) real
 
 theorem viewsOverlapSound : ViewsOverlapSound := by
   intro C P T _ _ c env r m cells answers held

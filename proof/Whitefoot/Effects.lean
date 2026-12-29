@@ -352,6 +352,24 @@ is never read: the callee is read through its boundary alone. -/
 def callAccesses {T K : Type} (callee : Boundary T K) (args : List CallArg) : List CallEffect :=
   callee.substRow args ++ byValueEffects args
 
+/-- Restore an entry name only in a position, never in a field or holder. -/
+def RStep.entryStep (names : List (String × String)) (s : RStep) : RStep :=
+  let entry := fun x => (names.lookup x).getD x
+  match s with
+  | .index x => .index (entry x)
+  | .page x => .page (entry x)
+  | .range x y => .range (entry x) (entry y)
+  | _ => s
+
+/-- Write paths use the primary spelling. A concurrent read of the same
+prefix may carry a separate capture. Substitute before projecting. -/
+def BodyView.rowSteps {T : Type} (b : BodyView T) (i : Nat) (a : PathAccess) : List RStep :=
+  if a.write then a.path.steps else
+    a.path.steps.map (RStep.entryStep ((b.aliases.lookup i).getD []))
+
+def BodyView.rowAccess {T : Type} (b : BodyView T) (i : Nat) (a : PathAccess) : PathAccess :=
+  { a with path := { a.path with steps := b.rowSteps i a } }
+
 -- spec EFF-2 63119f52bd545da6
 -- spec EFF-2 0eac5bd4aa99d21f
 -- spec EFF-2 a4b698333e79bb4d
@@ -374,7 +392,7 @@ def exhibited {T K : Type} (prog : Prog T K) (self : Boundary T K) (b : BodyView
          | some callee => (callAccesses callee site.args).map (·.access)
          | none => [])
       | _ => []
-    (own ++ calls).filterMap (project self.valueParams)
+    (own ++ calls).filterMap fun a => project self.valueParams (b.rowAccess i a)
 
 -- spec EFF-2 9c0798f3faa92051
 /-- Whether an access exhibits an entry: a write at or below a write entry's

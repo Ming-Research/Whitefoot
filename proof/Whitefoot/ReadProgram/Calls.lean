@@ -385,6 +385,7 @@ structure TargetReading where
   summary : SRoot → Nat → String → Option (Ty × Bool)
   /-- A named prefix and the same prefix with occurrence-specific positions. -/
   prefixes : List (CodePath × CodePath) := []
+  aliases : List (String × String) := []
 
 namespace TargetReading
 
@@ -537,7 +538,22 @@ def RecordBody.positionEnv (r : RecordBody) (I : ChapterInput) (body : Body Ty)
   let paths := (places.filterMap sc.read).flatMap fun a => a.paths ++ a.offsets ++ a.selectors
   let rename := fun x => ((raw.capture x).bind env.name).getD x
   let prefixes := paths.flatMap (positionPrefixes rename)
-  return { env with prefixes := prefixes.mergeSort fun a b => a.1.steps.length >= b.1.steps.length }
+  -- If two different captures have the same named prefix, spell the
+  -- later occurrence with its own symbol. Never choose between two
+  -- different locations by the order of the arguments at the call.
+  let ambiguous := prefixes.filter fun (p, q) =>
+    prefixes.any fun (p', q') => p == p' && q != q'
+  let aliases := (ambiguous.flatMap fun (_, q) => q.steps.flatMap RStep.names).eraseDups.filterMap fun x => do
+    let k ← raw.capture x
+    let y ← env.name k
+    guard (x != y && env.capture y != some k)
+    return (x, y)
+  let spelling := fun x => if (aliases.lookup x).isSome then x else rename x
+  let prefixes := paths.flatMap (positionPrefixes spelling)
+  return { env with
+    name := fun k => (raw.name k).map spelling <|> env.name k
+    aliases
+    prefixes := prefixes.mergeSort fun a b => a.1.steps.length >= b.1.steps.length }
 
 /-- A record occurrence and its point in the converged analysis.
 The captures are indexed by sites in the original declaration. -/

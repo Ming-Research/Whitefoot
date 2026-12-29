@@ -247,6 +247,7 @@ theorem cover_of_write {prog : Prog T K} {b : BodyView T} {i : Nat} {x : PathAcc
   subst name
   have writes : (e.cat == .writes) = true := by
     simp [wrote write]
+  rw [BodyView.rowSteps, if_pos write] at steps
   have pre : e.steps <+: x.path.steps := steps.trans (ViewsProof.staticPrefix_prefix _ _)
   have cover : (true, ({ root := .refParam e.root, steps := e.steps } : CodePath)) ∈ comparedCovers self := by
     rw [← writes]

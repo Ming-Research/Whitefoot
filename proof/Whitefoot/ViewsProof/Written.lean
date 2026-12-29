@@ -1,4 +1,5 @@
 import Whitefoot.ViewsProof.Covered
+import Whitefoot.ViewsProof.Projection
 
 /-!
 # A step's accesses lie under what its body exhibits and its row states
@@ -270,19 +271,20 @@ theorem access_covered {R : Realized C P T} {prog : Prog T K} {r : Realization T
 /-! ## The row -/
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
-/-- The path a body exhibits of a contributed one is one of its cuts, and each
-cut of it is one too. -/
+/-- Each cut exhibited by EFF-2 is the corresponding cut of the
+contribution with its positions spelled as entry names. -/
 theorem exhibited_cut {prog : Prog T K} {self : Boundary T K} {v : BodyView T} {n : Nat} (bound : n < v.nodes.length)
     {y : PathAccess} (hy : y ∈ nodeContributes prog v n) {x : String} (root : y.path.root = .refParam x) :
-    ∃ e ∈ exhibited prog self v, e.write = y.write ∧ ∀ n ≤ e.path.steps.length,
-      n ≤ (anchorSteps y.path.steps).length ∧
-        (⟨e.path.root, e.path.steps.take n⟩ : CodePath) = ⟨y.path.root, y.path.steps.take n⟩ := by
-  have cut := List.prefix_iff_eq_take.mp (staticPrefix_prefix self.valueParams y.path.steps)
-  have known := static_known self.valueParams y.path.steps
-  refine ⟨{ y with path := { root := .refParam x, steps := staticPrefix self.valueParams y.path.steps } },
-    contributes_exhibited bound hy (by simp only [project, root]), rfl, fun n len => ⟨Nat.le_trans len known, ?_⟩⟩
-  have len' : n ≤ (staticPrefix self.valueParams y.path.steps).length := len
-  have steps : (staticPrefix self.valueParams y.path.steps).take n = y.path.steps.take n := by
+    ∃ e ∈ exhibited prog self v, e.write = y.write ∧ ∀ k ≤ e.path.steps.length,
+      k ≤ (anchorSteps y.path.steps).length ∧
+        (⟨e.path.root, e.path.steps.take k⟩ : CodePath) = ⟨y.path.root, (v.rowSteps n y).take k⟩ := by
+  have cut := List.prefix_iff_eq_take.mp (staticPrefix_prefix self.valueParams (v.rowSteps n y))
+  have known := static_known self.valueParams (v.rowSteps n y)
+  rw [row_anchor] at known
+  refine ⟨{ y with path := { root := .refParam x, steps := staticPrefix self.valueParams (v.rowSteps n y) } },
+    contributes_exhibited bound hy (by simp only [project, BodyView.rowAccess, root]), rfl, fun k len => ⟨Nat.le_trans len known, ?_⟩⟩
+  have len' : k ≤ (staticPrefix self.valueParams (v.rowSteps n y)).length := len
+  have steps : (staticPrefix self.valueParams (v.rowSteps n y)).take k = (v.rowSteps n y).take k := by
     rw [cut, List.take_take, Nat.min_eq_left len']
   simp only [steps, root]
 
@@ -290,6 +292,7 @@ theorem exhibited_cut {prog : Prog T K} {self : Boundary T K} {v : BodyView T} {
 the run. -/
 theorem rowKind_of_views (write : Bool) {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
     (va : ViewsAgree R.tc R.pr R.prog prog r.states vm) (runs : RunsAgree vm R.nodeOf r R.val)
+    (projection : write = false → ProjectionAgrees prog r)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) :
     RowKindCovered write R.code R.env prog r := by
   intro m s st fr fn i f v store evs ctl run site hf hv result n a now at_ before kind passed
@@ -300,7 +303,14 @@ theorem rowKind_of_views (write : Bool) {R : Realized C P T} {prog : Prog T K} {
   refine ⟨e, member, fun isWrite => same.trans (written isWrite), fun n len => ?_⟩
   obtain ⟨anchored, path⟩ := cuts n len
   rw [path]
-  exact covers n anchored
+  obtain ⟨z, hz, over⟩ := covers n anchored
+  cases write with
+  | true =>
+    rw [BodyView.rowSteps, if_pos (written rfl)]
+    exact ⟨z, hz, over⟩
+  | false =>
+    have matchCut := projection rfl fn f v i hf hv m fr site y hy x root n anchored
+    exact ⟨z, matchCut.atNode hz, over⟩
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- EFF-2: an access a body exhibits lies under an entry of its declared row: a
@@ -331,8 +341,10 @@ theorem entry_states {prog : Prog T K} {self : Boundary T K} {v : BodyView T} (e
 /-- The effect cover chapter 9 takes of part L4. -/
 theorem rowCover_of_views {R : Realized C P T} {prog : Prog T K} {r : Realization T P} {vm : ViewMap}
     (va : ViewsAgree R.tc R.pr R.prog prog r.states vm) (runs : RunsAgree vm R.nodeOf r R.val)
+    (projection : ProjectionAgrees prog r)
     (real : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) : RowCoverHyp R.code R.env prog r :=
-  ⟨rowKind_of_views true va runs real, rowKind_of_views false va runs real⟩
+  ⟨rowKind_of_views true va runs (fun h => nomatch h) real,
+    rowKind_of_views false va runs (fun _ => projection) real⟩
 
 /-- EFF-2: what each cut of a path a body exhibits says, an entry of an accepted
 function's declared row says, a `writes` entry of a written path. -/

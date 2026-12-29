@@ -271,6 +271,26 @@ theorem steps_of {root : SRoot} {ss : List RStep} {p : RPlace FTy} (h : exact �
     p.steps = ss.map placed :=
   congrArg RPlace.steps (Loc.path.inj (exact_some h).2)
 
+def noAliases (prog : Prog FTy Clause) : Bool :=
+  prog.all fun f => f.body.all fun b => b.aliases.isEmpty
+
+theorem trivialProjection {prog : Prog FTy Clause} (h : noAliases prog = true) (r : Realization FTy Pt) :
+    ProjectionAgrees prog r := by
+  intro fn f b i hf hb m fr site a ha x root n hn
+  have all := List.all_eq_true.mp h f (List.mem_of_find?_eq_some hf)
+  rw [hb] at all
+  have empty : b.aliases = [] := List.isEmpty_iff.mp (show b.aliases.isEmpty = true from all)
+  have same : b.rowSteps i a = a.path.steps := by
+    unfold BodyView.rowSteps
+    rw [empty]
+    split
+    · rfl
+    induction a.path.steps with
+    | nil => rfl
+    | cons s ss ih => rw [List.map_cons, ih]; cases s <;> rfl
+  left
+  simp only [CodePath.upTo, BodyView.rowAccess, same]
+
 /-- Every node marked as a direct self transfer names its own function. -/
 def tailsSelf (prog : Prog FTy Clause) : Bool :=
   prog.all fun f => f.body.all fun b => b.nodes.all fun
@@ -329,7 +349,7 @@ theorem plain_arg {prog : Prog FTy Clause} (h : plainArgs prog = true) {gn : Str
 /-- Resolution step by step has the laws, in every program whose self-tail
 transfers name their own functions and which passes no part and no measure. -/
 theorem resolves {prog : Prog FTy Clause} (tails : tailsSelf prog = true) (plain : plainArgs prog = true)
-    (at_ : Frame Pt → Nat) :
+    (names : noAliases prog = true) (at_ : Frame Pt → Nat) :
     PathsResolveByStep prog (reading exact at_) where
   cells _ _ _ _ := rfl
   rooted fn i a l h := by
@@ -382,14 +402,15 @@ theorem resolves {prog : Prog FTy Clause} (tails : tailsSelf prog = true) (plain
     exact (plain_arg plain hg hb hk arg ha).1
   opened gn g gb k site paths a s hg hb _ hk arg ha root := ((plain_arg plain hg hb hk arg ha).2 s root).elim
   selfTail gn g gb k site facts hg hb hk direct := tail_self tails hg hb hk direct
+  projection := trivialProjection names _
 
 theorem direct_resolves : PathsResolveByStep (program callsDirect) usual :=
-  resolves (by decide +kernel) (by decide +kernel) _
+  resolves (by decide +kernel) (by decide +kernel) (by decide +kernel) _
 theorem through_resolves : PathsResolveByStep (program callsThrough) usual :=
-  resolves (by decide +kernel) (by decide +kernel) _
+  resolves (by decide +kernel) (by decide +kernel) (by decide +kernel) _
 
 theorem tailing_resolves : PathsResolveByStep tailingProgram usual :=
-  resolves (by decide +kernel) (by decide +kernel) _
+  resolves (by decide +kernel) (by decide +kernel) (by decide +kernel) _
 
 /-- A reading that resolves the length of the window the call passes to that of
 another window. -/
@@ -451,7 +472,7 @@ def drifting : Realization FTy Pt :=
   { usual with states := fun fn i =>
       { usual.states fn i with resolve := fun p => if i == 0 then exact p else exact (otherField p) } }
 
-example : PathsResolveByStep reader usual := resolves (by decide +kernel) (by decide +kernel) _
+example : PathsResolveByStep reader usual := resolves (by decide +kernel) (by decide +kernel) (by decide +kernel) _
 
 example : ¬ PathsResolveByStep reader drifting := by
   intro h

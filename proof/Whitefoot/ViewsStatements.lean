@@ -1,4 +1,5 @@
 import Whitefoot.ExchangeOf
+import Whitefoot.ArgumentPaths
 import Whitefoot.Judgments
 import Whitefoot.ViewsTyped
 
@@ -104,7 +105,7 @@ that says which place a position of such a cut selects. -/
 def ViewsCoverReads : Prop :=
   ∀ (C P T K : Type) [Code C P] [DecidableEq T] [TypeSys T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
     (r : Realization T P) (vm : ViewMap),
-    ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val →
+    ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val → ProjectionAgrees prog r →
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val → RowReadsCovered R.code R.env prog r
 
 /-- Two paths chapter 9 holds disjoint select places that share no storage, at

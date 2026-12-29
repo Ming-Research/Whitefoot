@@ -1465,15 +1465,15 @@ what the body exhibits, up to where its path is static [EFF-2]. -/
 theorem stated_by_row {self : Boundary T K} {b : BodyView T} {i : Nat} {x : PathAccess} {y : String}
     (exact_ : eff2Check prog self b = none) (lt : i < b.nodes.length) (mem : x ∈ nodeContributes prog b i)
     (root : x.path.root = .refParam y) :
-    ∃ e ∈ self.row, e.root = y ∧ e.steps <+: staticPrefix self.valueParams x.path.steps ∧
+    ∃ e ∈ self.row, e.root = y ∧ e.steps <+: staticPrefix self.valueParams (b.rowSteps i x) ∧
       (x.write = true → e.cat = .writes) := by
   obtain ⟨A, hA⟩ : ∃ A : PathAccess, A = { x with
-      path := { root := .refParam y, steps := staticPrefix self.valueParams x.path.steps } } := ⟨_, rfl⟩
+      path := { root := .refParam y, steps := staticPrefix self.valueParams (b.rowSteps i x) } } := ⟨_, rfl⟩
   have shown : A ∈ exhibited prog self b := by
     unfold exhibited
     refine List.mem_flatMap.mpr ⟨i, List.mem_range.mpr lt, List.mem_filterMap.mpr ⟨x, mem, ?_⟩⟩
     rw [hA]
-    simp only [project, root]
+    simp only [project, BodyView.rowAccess, root]
   have row : ∃ e ∈ self.row, e.states A = true := by
     unfold eff2Check at exact_
     dsimp only at exact_

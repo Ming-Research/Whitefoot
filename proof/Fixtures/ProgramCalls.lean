@@ -851,12 +851,21 @@ end Kernel.ReadProgram.Fixtures
 
 namespace Kernel.ReadProgram.Fixtures
 
-def repeatedBorrow (swap : Bool) : SourceProgram :=
+def borrowProgram (swap : Bool) (between row : String) : SourceProgram :=
   let args := if swap then "x: y, y: x" else "x: x, y: y"
   bundle ("fn equal(x: &u64, y: &u64) -> result: Bool reads(x), reads(y) {\n  return x^ == y^;\n}\n" ++
-    "fn check(a: &Array<u64, 4>, i: u64) -> result: Bool reads(a[i]) contract {\n  requires i < 4_u64;\n} {\n" ++
-    "  let x = &a^[i];\n  let y = &a^[i];\n  return equal(" ++ args ++ ");\n}\n" ++
+    "fn check(a: &Array<u64, 4>, i: u64) -> result: Bool " ++ row ++ " contract {\n  requires i < 4_u64;\n} {\n" ++
+    "  let x = &a^[i];\n" ++ between ++ "  let y = &a^[i];\n  return equal(" ++ args ++ ");\n}\n" ++
     "fn main() -> result: unit pure { return unit; }\n")
+
+def repeatedBorrow (swap : Bool) := borrowProgram swap "" "reads(a[i])"
+
+def borrowRows (src : SourceProgram) : Option (List PathAccess) := do
+  let b := builtOf given src
+  let data ← readCalls b (outerOf b) []
+  let check ← b.callables.find? (·.inst.fn.name == "check")
+  let f ← data.functions.find? (·.name == check.name)
+  return (exhibited data.functions f.boundary (← f.body)).filter (·.path.root == .refParam "a")
 
 def borrowedTwice (swap : Bool) : Option Bool := do
   let b := builtOf given (repeatedBorrow swap)
@@ -885,5 +894,11 @@ def borrowedTwice (swap : Bool) : Option Bool := do
 #guard borrowedTwice true == some true
 #guard callVerdicts (repeatedBorrow false) == some []
 #guard callVerdicts (repeatedBorrow true) == some []
+
+#guard [false, true].all fun swap =>
+  (borrowRows (repeatedBorrow swap)).any fun rows =>
+    (rows.filter (·.path.steps == [.index "i"])).length == 2 && rows.all (!·.write)
+#guard callVerdicts (borrowProgram false "" "writes(a[i])") == some ["EFF-2"]
+#guard callVerdicts (borrowProgram false "  set i = 0_u64;\n" "reads(a[i])") == some ["EFF-2"]
 
 end Kernel.ReadProgram.Fixtures

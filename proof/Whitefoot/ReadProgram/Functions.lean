@@ -71,6 +71,7 @@ private def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput
   guard flow.analysis.converged
   let mut nodes := List.replicate part.body.nodes.length (NodeView.other : NodeView Ty)
   let mut effects : List (Nat × List PathAccess) := []
+  let mut aliases : List (Nat × List (String × String)) := []
   let mut answers : List (Nat × OverlapAt Ty) := []
   let mut sites : List (Nat × Modules.Site) := []
   for pos in (part.points.map fun p => p.1.1).eraseDups do
@@ -99,6 +100,7 @@ private def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput
           | _ => false
         let facts := points.facts j
         let some use := r.atUse I flow pos i j (prior.getD 0) facts.positions facts.captures (points.raw j) | none
+        if !use.env.aliases.isEmpty then aliases := (j, use.env.aliases) :: aliases
         answers := (j, use.node) :: answers
         if phase == 0 && first.isNone then
           first := some j
@@ -126,7 +128,7 @@ private def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput
     | _, _ => none
   let states ← (List.range nodes.length).mapM fun j => answers.lookup j
   let (view, written) ← ps.control r nodes fun j => (effects.lookup j).getD []
-  return ⟨view, states, sites ++ written, flow.analysis⟩
+  return ⟨{ view with aliases }, states, sites ++ written, flow.analysis⟩
 
 /-- Number source bodies once. Supplied functions have boundaries and
 no source nodes. The preliminary program is used for signatures only. -/

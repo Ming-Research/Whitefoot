@@ -151,7 +151,8 @@ theorem Setting.enter (H : Setting prog c r env e ms n) (shut : CalleesOpenNoSta
     by_cases own : g.act = (y, 0)
     · exact .inr ⟨t, s, st, g, gn, i, gf, gb, a, z, le, run, own, at₀, bound, mem, write, root, touches⟩
     · refine above own (cover_of_touch (accepted_row H.laid.accepted at₀.fn at₀.body) bound mem write root
-        (H.paths.cut gn i) (fun v cv l hc rt res => ?_) touches)
+        (H.paths.cut gn i) (fun v cv l hc rt res => ?_)
+        (H.paths.projection gn gf gb i at₀.fn at₀.body (ms t) g at₀.site a mem z root) touches)
       obtain ⟨ts, eq, _⟩ := H.paths.own gn gf gb i v cv z l at₀.fn at₀.body reached hc rt res
       exact ⟨ts, eq⟩
 
