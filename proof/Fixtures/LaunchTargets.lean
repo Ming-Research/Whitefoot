@@ -4,6 +4,7 @@ import Whitefoot.LaunchViewsProof
 import Fixtures.FormedReferences
 import Whitefoot.LaunchKeys
 import Whitefoot.LaunchPrefix
+import Whitefoot.LaunchObservations
 import Whitefoot.LaunchHistory
 
 /-! # Reading a saved target at a launch [REF-1]

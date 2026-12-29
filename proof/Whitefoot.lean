@@ -1639,6 +1639,7 @@ import Whitefoot.LaunchHistory
 import Whitefoot.LaunchTargets
 import Whitefoot.LaunchKeys
 import Whitefoot.LaunchPrefix
+import Whitefoot.LaunchObservations
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyPremises.Common
 import Whitefoot.SafetyPremises.Ownership
