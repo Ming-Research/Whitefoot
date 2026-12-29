@@ -1,9 +1,7 @@
 import Whitefoot.DescribeProof.Forms.Acts
 import Whitefoot.DescribeProof.Forms.Evaluating
-import Whitefoot.StateProof.Edges
+import Whitefoot.StateProof.Compose
 import Whitefoot.StateProof.Extend
-import Whitefoot.StateProof.Values
-import Whitefoot.StateProof.ValuesFor
 import Whitefoot.StateProof.Writes
 
 /-!
@@ -29,13 +27,12 @@ theorem act_covered (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = 
     (formed : act.formedIn st = true) {a b : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v)
     (taken : ActTaken σ st v a b act) :
     ∃ w, CoversUnder σ (st.perform act) b w ∧ ActOutput st act v w := by
-  have facts : SourceFactsHold := sourceFactsHold_of_pieces (ValueActs.valueActsCovered transfersExtend)
-    (edgeActsCovered_of transfersExtend valuesForCovered)
   cases act with
   | write root place w ver => exact (writeKeepsCovered σ st a b v root place w ver laws wf covers).1 formed taken
   | through ref place w ver => exact (writeKeepsCovered σ st a b v ref place w ver laws wf covers).2 formed taken
   | _ =>
-    exact facts σ st a b v _ laws wf formed covers (by intro _ _ _ _ e; cases e) (by intro _ _ _ _ e; cases e) taken
+    exact sourceFactsHold σ st a b v _ laws wf formed covers
+      (by intro _ _ _ _ e; cases e) (by intro _ _ _ _ e; cases e) taken
 
 /-- Where the run admits a valuation before the acts, it admits one after them,
 and the state after them is well formed. -/

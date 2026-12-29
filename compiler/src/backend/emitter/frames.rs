@@ -157,6 +157,7 @@ impl FunctionEmitter<'_, '_> {
         self.output
             .push_str(&super::contexts::context_group_initialization(
                 self.function,
+                &self.frame.bound_starts,
             ));
         writeln!(
             self.output,
