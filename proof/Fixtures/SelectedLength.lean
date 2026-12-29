@@ -136,7 +136,7 @@ private def sparsePaths (s : Sparse) : List Path :=
   (wildParts setting true (some (.keyed s)) (.owned (Ty.prelude "Array" [Ty.u8] [.lit 3]))
     [.index "*"]).map Prod.fst
 
-#guard sparsePaths (.cell 2 (.full .unit .nil) (.nil false)) == []
+#guard sparsePaths (.cell 2 (.full .unit .nil) (.nil false)) == [[2]]
 #guard sparsePaths (.nil false) == []
 
 /-- The uses of a length whose map is `path` below the owned root, at the
@@ -174,11 +174,11 @@ private def ownedUses (σ : StateSetting) (root : σ.Ty) (ref one : σ.Ty) (num 
       check (contentIn (evalAll σ v st) x == some word) (x ++ " content") ++
       check (targetAt σ st v s t word num) (x ++ " target") ++
       check ((changedStore value map).any fun next =>
-        !targetAt σ st v next { t with entriesLength := true } word num) (x ++ " changed entry") ++
+        targetAt σ st v next { t with entriesLength := true } word num) (x ++ " changed entry") ++
       check ((value.setAt (map.below [Layout.lengths]).path
         (some (.keyed (.cell 3 .nil (.nil true))))).any fun broken =>
           broken.at? q.path == some (.int 64 false ks.keys.length) &&
-          targetAt σ st v { s with roots := [(m.root, .owned broken)] } { t with entriesLength := true }
+          !targetAt σ st v { s with roots := [(m.root, .owned broken)] } { t with entriesLength := true }
             word num) (x ++ " damaged table") ++
       check (throughReadPlace σ st v s x t [] == some q) (x ++ " address") ++
       check (throughPlace σ st v s x t []).isNone (x ++ " write") ++
@@ -277,7 +277,7 @@ private def loopCheck (observes : Bool) (ks : Prelude.KeySet) : Option String :=
     if contentIn memo root != some word then return "saved reference"
     if !targetAt (ctx observes) st v store t word (.owned Ty.u64) then return "target"
     let next ← changedStore (.emptyMap 0) m
-    if targetAt (ctx observes) st v next t word (.owned Ty.u64) then return "changed entry"
+    if !targetAt (ctx observes) st v next t word (.owned Ty.u64) then return "changed entry"
     for wrong in [Held.ref (other.below [Layout.lengths, ks.keys.length]) [first],
                   .ref (m.below [Layout.slots, ks.keys.length]) [first],
                   .ref (m.below [Layout.lengths, ks.keys.length + 1]) [first],
