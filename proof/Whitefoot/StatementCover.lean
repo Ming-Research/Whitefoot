@@ -115,7 +115,8 @@ def Machine.ownRow? (m : Machine SourcePt) (y s : StrandId) (a : ActId := (y, 0)
     | .run, [], f :: _ =>
       let line := m.memberLine y s
       if y.isPrefixOf f.origin && line.any (·.act == a) &&
-          (line.takeWhile (·.act != a)).all (·.point.inside.isSome) then some f.point
+          (line.takeWhile (·.act != a)).all (fun g =>
+            g.point.inside.isSome || g.point.callAct?.isSome) then some f.point
       else none
     | _, _, _ => none
 
