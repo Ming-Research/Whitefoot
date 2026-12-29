@@ -923,7 +923,7 @@ theorem joined (rows : w.Kept c G) (settle : RowsSettle c G) (reach : Reaches c 
   | member waits eq => exact .inl ⟨waits, eq⟩
   | beginning _ _ _ _ mem => exact .inr (.inl mem)
   | guard _ _ _ _ _ _ _ mem => exact .inr (.inr (.inl mem))
-  | reducing _ _ mem => exact .inr (.inr (.inr mem))
+  | reducing _ _ _ _ _ mem => exact .inr (.inr (.inr mem))
   | leaving running eq row children left_ =>
     obtain ⟨at_, keeps⟩ := runs running eq
     have kept := own_execRow_finishes _ keeps row

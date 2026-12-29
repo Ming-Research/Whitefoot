@@ -84,13 +84,13 @@ def atReduction (c : SiteCode) : Nat → Machine SourcePt → Bool
         let target := Place.binding ([],0) (binderName "s" [0])
         let some after := stepBy c taking.unordered m [] | return false
         return ids.length == 2 && cs.length == 1 &&
-          m.store.get? target == some (u64V 10) &&
+          m.store.get? target == some (MemberProbe.u64V 10) &&
           (ids.all fun z => (m.strand? z).any (·.completed) &&
-            m.store.get? (copyPlace (z,0) 0) == some (u64V 3) &&
+            m.store.get? (copyPlace (z,0) 0) == some (MemberProbe.u64V 3) &&
             m.members.any fun (y,k) => z == y && k.taken && k.origin == []) &&
           launchedAs c m taking ([1],1,.loop) &&
           (launchedAs c m taking ([1,0,0],1,.loop) == (c.launching? innerHeader).isSome) &&
-          after.store.get? target == some (u64V 16)
+          after.store.get? target == some (MemberProbe.u64V 16)
     let some next := (nextMachines c taking.unordered m).head? | return false
     return atReduction c n next
 
