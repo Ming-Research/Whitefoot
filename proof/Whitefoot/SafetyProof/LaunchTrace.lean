@@ -32,25 +32,11 @@ private theorem traceAt (L : MemberLaunch code env ms p j st g es cs q y k) :
   refine ⟨base, prepared, (Machine.afterRow_record u st.id u.store []).trans on, ?_, ?_⟩
   · have count := congrArg Counts.started (Launch.preparedCount u st.id g.origin u.store [])
     exact count
-  have go : stepStrand code env u st.id = applyControl env a (Launch.tick st) g fs
-      (.overlap es cs q) (RowEvent.accesses []) [] := by
-    rw [stepStrand_row ready.live ready.lookup ready.active ready.room ready.empty ready.mode]
-    have ran := ready.row
-    simp only [rowStep, Launch.tick, ready.frames, Strand.reach] at ran ⊢
-    rw [ran] <;> rfl
-  have taken : env.overlap g.origin (a.counts g.origin).sites = true := by
-    rw [show a.counts g.origin = u.counts g.origin from Machine.afterRow_counts ..]
-    exact L.choice
-  have step := L.begins.begins.step
-  change stepBy code env u st.id = _ at step
-  rw [stepBy, go] at step
-  simp only [applyControl, taken, ↓reduceIte] at step
-  split at step
-  · rw [← Option.some.inj step]
-    rw [← show (a.counts g.origin).sites = ((ms j).counts g.origin).sites from
-      congrArg Counts.sites (Machine.afterRow_counts u st.id u.store [] g.origin)]
-    rfl
-  · contradiction
+  have commit := Launch.takenCommit ready L.choice L.begins.begins.step
+  rw [commit]
+  rw [← show (a.counts g.origin).sites = ((ms j).counts g.origin).sites from
+    congrArg Counts.sites (Machine.afterRow_counts u st.id u.store [] g.origin)]
+  rfl
 
 theorem preservedSelection (L : MemberLaunch code env ms p j st g es cs q y k)
     {root : Root} {ts : List Place} {support : RefSupport} {i : Nat}
