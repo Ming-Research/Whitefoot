@@ -363,7 +363,8 @@ end OrderedCellProbe
 namespace CopyStartProbe
 open Kernel
 
-def cl : Cell := { cell := .binding ([], 0) "a", family := .mark (.int 64 false 7),
+def cl : Cell := {
+  cell := .binding ([], 0) "a", family := .mark (.int 64 false 7),
   elements := some { steps := [some 0] } }
 def dest := copyPlace ([0], 0) 0
 def slot : Place := ⟨dest.root, [0, 0]⟩
