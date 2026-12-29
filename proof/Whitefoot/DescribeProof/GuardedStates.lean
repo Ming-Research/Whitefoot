@@ -7,6 +7,7 @@ import Whitefoot.DescribeProof.ObjectSites
 import Whitefoot.DescribeProof.Others.Begun
 import Whitefoot.DescribeProof.UnheldStates
 import Whitefoot.OwnProofs.AtomicBegins
+import Whitefoot.OwnProofs.WordsThere
 import Whitefoot.DescribeProof.ObjectPrefix
 import Whitefoot.DescribeProof.ObjectsMade
 
@@ -183,19 +184,20 @@ theorem bound_unique {store : Store} {act : ActId} {root : String} {i j : ObjId}
   cases a.symm.trans b
   rfl
 
-/-- An object recorded at `m` was brought or made at a type mapped to its
+/-- A shared object recorded at `m` was brought or made at a type mapped to its
 creation type. Earlier descriptions alone say so. -/
 theorem recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
     (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {o : ObjId} {own : R.BodyTy} (sub : (made :: earlier) <:+ (m :: prior))
-    (one : OneType w src env start received made o own) {ty : (R.setting src).Ty} (type : R.ownType src ty = some own) :
+    (one : OneType w src env start received made o own) {ty : (R.setting src).Ty} (type : R.ownType src ty = some own)
+    (shared : HandleMoves.Shared m o) :
     Recorded R src env start (m :: prior) o ty := by
   have inv : ∀ n later, (n :: later) <:+ (m :: prior) → OtherStep.Inv n := fun n later sub =>
     OtherStep.Inv.path (newest_reached (execution_suffix _ n later so.execution sub)) (OtherStep.Inv.start _)
   have there : m.obj? o ≠ none := stays (reaches_between prior m so.execution sub) (inv made earlier sub) one.there
   rcases born (R := w.realized src env start received) prior m so.execution h.landed there with began |
-      ⟨n, n', later, s, within, absent, here, step, st, f, store, es, k, walk, v, d, next, run, row, _⟩
+      ⟨n, n', later, s, within, absent, here, step, st, f, store, es, k, walk, v, d, next, run, row, key⟩
   · -- One of the start.
     obtain ⟨ob, found⟩ := Option.ne_none_iff_exists'.1 began
     obtain ⟨i, x, rfl, get, _⟩ := Machine.start_obj?_some found
@@ -219,6 +221,15 @@ theorem recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
     · rw [type, ← one.one (objectTy i) (.inl ⟨i, x, rfl, get, gives i x get⟩)]
   · -- One a row of the execution made.
     have step : stepBy (R.started src start received) env n s = some n' := step
+    obtain ⟨obj, found, kind⟩ := shared
+    obtain ⟨initial, madeAt, createdKind⟩ :=
+      HandleTypes.created_kind (R := w.realized src env start received) (m' := n') run row step
+    have key' : o = (f.origin, (n.counts f.origin).creations) := key
+    rw [← key'] at madeAt
+    have isShared : k = .shared :=
+      createdKind.symm.trans ((kind_along (reaches_between prior m so.execution within)
+        (inv n' _ within) madeAt found).symm.trans kind)
+    subst k
     have before : (n :: later) <:+ prior := by
       have sub' := (List.suffix_cons n' (n :: later)).trans within
       rcases List.suffix_cons_iff.1 sub' with same | shorter
@@ -239,7 +250,7 @@ theorem recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
     obtain ⟨acts, x, ty1, listed, typed⟩ := ObjectRows.created_listed H h.accepts h.reads h.laws row
     have creates := creates_at ran.source
     obtain ⟨g, j, b, node, y, from_, t, point, body, at_, last, _⟩ 
-      := creates s st f store es k walk v d next run row
+      := creates s st f store es .shared walk v d next run row
     have type1 := h.created f.point acts x st0 g j b node listed H.state point body at_ ty1 y from_ t typed last
     have path : Reaches (R.started src start received) env n' made := by
       rcases Nat.lt_or_ge later.length earlier.length with lt | le
@@ -250,22 +261,23 @@ theorem recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
           (List.suffix_of_suffix_length_le sub sub' (by simp only [List.length_cons]; omega))) (inv made earlier sub)
             one.there)
     have eq : o = (f.origin, (n.counts f.origin).creations) := by assumption
-    obtain rfl := one.one t (.inr ⟨n, n', s, st, f, store, es, k, walk, v, d, next, run, row,
-      NodeMap.creationType_of_share point body at_ last k, eq, step, path⟩)
+    obtain rfl := one.one t (.inr ⟨n, n', s, st, f, store, es, .shared, walk, v, d, next, run, row,
+      NodeMap.creationType_of_share point body at_ last .shared, eq, step, path⟩)
     refine .made f.point acts x st0 ty1 t
       ⟨later.length, n, n', s, f, place_of ((List.suffix_cons _ _).trans within), place_of within, absent,
         Option.isSome_iff_ne_none.2 here, ?_, ready, rfl⟩ listed H.state typed type1 type
     exact (stepBy_started (R.started src start received) env n s).symm.trans step
 
-/-- An object recorded at `m` meets every type mapped to its creation type,
+/-- A shared object recorded at `m` meets every type mapped to its creation type,
 where the unheld states meet their types there. -/
 theorem recorded_meets {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
     (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
     (objects : R.ObjectStatesHold src env start (m :: prior)) {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {o : ObjId} {own : R.BodyTy} (sub : (made :: earlier) <:+ (m :: prior))
-    (one : OneType w src env start received made o own) {ty : (R.setting src).Ty} (type : R.ownType src ty = some own) :
+    (one : OneType w src env start received made o own) {ty : (R.setting src).Ty} (type : R.ownType src ty = some own)
+    (shared : HandleMoves.Shared m o) :
     R.StateMeets src m o ty :=
-  (recorded h covered so sub one type).meets objects
+  (recorded h covered so sub one type shared).meets objects
 
 /-- A step that lets go of an object is the completion of a statement that
 waited for it earlier in the execution. -/
@@ -346,8 +358,15 @@ theorem guard_opens {w : Witness R} {permits : HostPermits} {m : Machine SourceP
     intro st0 acts root ver ty site transfer act
     obtain ⟨o, made, earlier, own, held, bound, sub, one, type⟩ := begun_type h covered so look mode frames transfer act
     obtain ⟨n, rest, x, g, callers', store, evs, within, _, _, ran, _⟩ := waited prior m so.execution st seen look mode
-    exact ⟨o, held, bound, recorded h covered so (sub.trans (List.suffix_cons _ _)) one type, n, rest,
-      within.trans (List.suffix_cons _ _), kinds n rest within x g callers' store evs primary header next ran o held⟩
+    have shared := kinds n rest within x g callers' store evs primary header next ran o held
+    have here := within.trans (List.suffix_cons m prior)
+    obtain ⟨ob, found, kind⟩ := shared
+    have path := reaches_between prior m so.execution here
+    have inv := OtherStep.Inv.path (newest_reached (execution_suffix _ n rest so.execution here)) (OtherStep.Inv.start _)
+    obtain ⟨now, present⟩ := Option.ne_none_iff_exists'.1 (stays (o := o) path inv (by rw [found]; simp))
+    have current : HandleMoves.Shared m o := ⟨now, present, (kind_along path inv found present).trans kind⟩
+    exact ⟨o, held, bound, recorded h covered so (sub.trans (List.suffix_cons _ _)) one type current,
+      n, rest, here, ob, found, kind⟩
 
 /-- A machine an execution stepped from counts its handles. -/
 theorem counts_before {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
@@ -420,12 +439,6 @@ theorem guardedStatesTyped : GuardedStatesTyped := by
     have inv0 : OtherStep.Inv m0 := OtherStep.Inv.path reach0 (OtherStep.Inv.start _)
     have there0 : m0.obj? o ≠ none := stays (reaches_between before m0 earlier_ sub)
       (OtherStep.Inv.path (newest_reached (execution_suffix _ made earlier earlier_ sub)) (OtherStep.Inv.start _)) one.there
-    have met : R.StateMeets src m o ty :=
-      preserved_at h.types reach0 step there0
-        (fun unheld0 => Kernel.UnheldStates.step_left (R := w.realized src env start received)
-          (h.runsAt free reach0).source step unheld0 there0)
-        (fun _ hy held unheld => handed_back lands covered so0 described0 step hy held unheld)
-        type (waits_as (h.runsAt free reach0).toLandsAt covered so0 sub one) (recorded_meets (h.runsAt free reach0).toLandsAt covered so0 described0.2 sub one type)
     have live := all_live _ m lands so.execution st mem o (.inr (by rw [mode]; simp [Mode.begun, held]))
     -- Source guards have no word to read first. The guard fit therefore
     -- witnesses a state root, which the registry assigns only to shared objects.
@@ -454,12 +467,23 @@ theorem guardedStatesTyped : GuardedStatesTyped := by
           exact (counted (h.runsAt free path).toLandsAt running).registry.state .shared o v root
         · cases hit
       · cases fit
-    refine held_value met unheld live ?_
-    by_cases running : m.ended = none
-    · exact atGuard reach running rfl
-    have previous := running_of_stepAt step
-    obtain ⟨ob0, found0, shared0⟩ := atGuard reach0 previous (AtomicPoints.ending_strands step previous running).symm
-    obtain ⟨ob, found, _⟩ := live
-    exact ⟨ob, found, (kind_along (.step _ _ _ _ step (.refl _)) inv0 found0 found).trans shared0⟩
+    have shared : HandleMoves.Shared m o := by
+      by_cases running : m.ended = none
+      · exact atGuard reach running rfl
+      have previous := running_of_stepAt step
+      obtain ⟨ob0, found0, shared0⟩ := atGuard reach0 previous (AtomicPoints.ending_strands step previous running).symm
+      obtain ⟨ob, found, _⟩ := live
+      exact ⟨ob, found, (kind_along (.step _ _ _ _ step (.refl _)) inv0 found0 found).trans shared0⟩
+    have sharedBefore : HandleMoves.Shared m0 o := by
+      obtain ⟨ob0, found0⟩ := Option.ne_none_iff_exists'.1 there0
+      obtain ⟨ob, found, kind⟩ := shared
+      exact ⟨ob0, found0, (kind_along (.step _ _ _ _ step (.refl _)) inv0 found0 found).symm.trans kind⟩
+    have met : R.StateMeets src m o ty :=
+      preserved_at h.types reach0 step there0
+        (fun unheld0 => Kernel.UnheldStates.step_left (R := w.realized src env start received)
+          (h.runsAt free reach0).source step unheld0 there0)
+        (fun _ hy held unheld => handed_back lands covered so0 described0 step hy held unheld)
+        type (waits_as (h.runsAt free reach0).toLandsAt covered so0 sub one) (recorded_meets (h.runsAt free reach0).toLandsAt covered so0 described0.2 sub one type sharedBefore)
+    exact held_value met unheld live shared
 
 end Kernel

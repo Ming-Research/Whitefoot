@@ -899,7 +899,7 @@ theorem row_taken (keeps : RowsKeepHandlesAt R m) (joins : Joins R m.strands) (r
         exact ⟨w, key ▸ List.mem_of_find?_eq_some first⟩
       obtain ⟨ob', mem⟩ := mem
       have there := fresh_ o ob' mem
-      obtain ⟨_, g, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, key⟩ := new
+      obtain ⟨_, g, _, _, _, _, _, _, _, _, _, key⟩ := new
       rw [key] at there
       exact absurd there (Nat.lt_irrefl _)
   refine ⟨fn, j, b, node, reach, run, count, joins, running, res, row,

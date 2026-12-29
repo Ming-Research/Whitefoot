@@ -4565,6 +4565,7 @@ def NodeMap.creationType {P : Type} (points : NodeMap P Ty) (prog : OwnProgram T
     guard (k == kind)
     return t
 
+omit [DecidableEq Ty] in
 theorem NodeMap.creationType_of_share {P : Type} {points : NodeMap P Ty} {prog : OwnProgram Ty}
     {p : P} {fn j : Nat} {b : Body Ty} {node : Node Ty} {x : String} {src : Src Ty} {t : Ty}
     (point : points p = some (fn, j)) (body : prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
