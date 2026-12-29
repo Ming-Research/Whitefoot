@@ -93,18 +93,29 @@ theorem call_by (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
 /-- The same of a completed row. -/
 theorem call_given (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st) {act : ActId} {reach : StrandReach}
-    {store store' : Store} {events : List RowEvent} {entry resume : SourcePt} {args : List (String × Held)}
-    {dests : List Place}
+    {store store' : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (calls : ¬ NoCall ctl)
     (ran : execRow reach (sourceRowOf (R.params src) (R.source src) posInfo p act) store [] =
-      .ok store' events (.call entry args dests resume))
+      .ok store' events ctl)
     {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (listed : (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls) :
     (SPt.of p, before, info) ∈ (R.symbolic src).continuations ∧ ∃ f ∈ (R.source src).fns, p.fn = f.name ∧
       ∃ names dc, ScopeOwn names ∧ GivenBy (R.params src) (R.source src) names (referentPlaceAt f p.pos)
         (R.stateParams src) dc before info := by
   obtain ⟨f, hf, named, s0, stands, fired⟩ := row_fired accepts reads caller state ran
-  obtain ⟨e, enters, placed⟩ := fired
-  obtain ⟨⟨q, after, into⟩, given⟩ := call_by reads caller hf named stands enters placed listed
+  have placed : (∃ q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after) ∧
+      ∃ names dc, ScopeOwn names ∧ GivenBy (R.params src) (R.source src) names (referentPlaceAt f p.pos)
+        (R.stateParams src) dc before info := by
+    cases ctl with
+    | call .. =>
+      obtain ⟨e, enters, placed⟩ := fired
+      exact call_by reads caller hf named stands enters placed listed
+    | tail .. =>
+      obtain ⟨_, s, e, rowed, kind, at_, transfers⟩ := fired
+      obtain ⟨_, into, dc, given⟩ := transfer_listed reads caller hf named stands rowed kind at_ transfers listed
+      exact ⟨into, _, dc, rowNames_own (params_own reads hf) _ _, given⟩
+    | _ => exact (calls True.intro).elim
+  obtain ⟨⟨q, after, into⟩, given⟩ := placed
   refine ⟨?_, f, hf, named, given⟩
   have mem := into_mem into fun _ _ is => nomatch is
   have reached : q ∈ topo (R.symbolic src).table :=
@@ -135,14 +146,13 @@ theorem passes_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   refine ⟨?_, capture, kept⟩
   obtain ⟨_, _, isRef, control⟩ :=
     reference_call ran enters.passes given (EntryRows.owed_formed h.accepts listed state) holds covers ref content type
-  rcases control with ⟨entry', dests, resume, ctl⟩ | ⟨_, _, rfl⟩
-  rotate_left
-  · exact False.elim (EntryCalls.row_no_transfer h.accepts h.reads caller state
-      (EntryRows.source_begins (ph := 0) caller (by exact fun no => no) ran))
-  subst ctl
-  have ran' := EntryRows.source_begins (ph := 0) caller (by exact fun no => no) ran
+  have calls : ¬ MovedRows.NoCall c := by
+    rcases control with ⟨_, _, _, rfl⟩ | ⟨_, _, rfl⟩ <;> exact fun no => no
+  have begins : ¬ BeginsNone 0 c := by
+    rcases control with ⟨_, _, _, rfl⟩ | ⟨_, _, rfl⟩ <;> exact fun no => no
+  have ran' := EntryRows.source_begins caller begins ran
   obtain ⟨member, g, hg, named, names, dc, own, givenBy⟩ :=
-    EntryCalls.call_given h.accepts h.reads caller state ran' listed
+    EntryCalls.call_given h.accepts h.reads caller state calls ran' listed
   have redirect : strand.reach.redirect = [] := Hold.reach_redirect_nil strand
     ((reached_strands h.source.1 h.reaches).2.2 strand (List.mem_of_find?_eq_some found)).redirect
   -- the state the arguments are evaluated in
@@ -185,7 +195,7 @@ theorem passes_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     rw [← act]
     exact Option.some.inj (at_.symm.trans (FormsProof.reading_place none_))
   have gone : ∀ y, MovedRows.MovedAmong y before → store.root? (.binding f.act y) = none := fun y moved =>
-    OwedMoves.owed_gone h.reads caller listed moved redirect ran'
+    OwedMoves.owed_gone h.reads caller listed moved redirect calls ran'
   have spare : PassedLive.Spared u (R.reading src m prior s f) before := by
     intro y ver p mem at_
     have moved : MovedRows.MovedAmong y before := ⟨ver, mem⟩
@@ -222,7 +232,7 @@ theorem passes_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     obtain rfl := placed y p (movedOwn y moved) at_
     obtain rfl := placed z q (readOwn z read) at'
     obtain rfl : y = z := (Root.binding.inj same).2
-    obtain ⟨a, hm, take, lies⟩ := OwedMoves.owed_consumes h.reads caller listed moved ran'
+    obtain ⟨a, hm, take, lies⟩ := OwedMoves.owed_consumes h.reads caller listed moved calls ran'
     have none_ := owners y ⟨a, hm, take, by simpa [redirect, Place.redirectBy] using lies⟩ u stored
     rw [none_] at isRef
     cases isRef

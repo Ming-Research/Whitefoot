@@ -48,6 +48,35 @@ theorem placed_moves (reads : R.Reads src) (caller : p.caller = none) (hf : f �
   · exact declared_moves made (given.2.2.1 root moved)
   · exact started_moves started
 
+/-- Match the unnamed operands of the transfer with the arguments of
+the listed call. Ordinary declarations exclude the transfer mark. -/
+private theorem tail_operands {e : Tree} {as : List Tree} {dc : DeclaredCall (R.setting src)}
+    (made : declaredCall? (R.params src) (R.stateParams src) (R.source src) f.name e = some dc)
+    (args : tailArgs (R.params src) (R.source src) f e = some as) : dc.args.map (·.2) = as := by
+  unfold tailArgs at args
+  split at args
+  · rename_i ck kids
+    rw [declared_unmarked kids made] at args
+    cases args
+  · cases args
+
+theorem transfer_moves (reads : R.Reads src) (caller : p.caller = none) (hf : f ∈ (R.source src).fns)
+    (named : p.fn = f.name) (stands : stmtAt f.body p.pos = some s0)
+    (listed : (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls) (moved : MovedAmong root before) {s : Tree}
+    (rowed : Rowed f p s0 s) (e : Tree) (as : List Tree) (kind : s.prod = "return_stmt") (at_ : RowCall s e)
+    (args : tailArgs (R.params src) (R.source src) f e = some as) :
+    ∃ a ∈ as, ArgMoves (R.params src) (R.source src) (rowNames f p.pos s0) root a := by
+  obtain ⟨_, s', rowed', ⟨dc, _, _, _, made, given⟩ | ⟨_, _, _, start, _⟩⟩ :=
+    placed_listed reads caller hf named stands ⟨s, rowed, at_⟩ listed (by rw [SPt.of_plain caller]; exact named)
+      (by rw [SPt.of_plain caller])
+  · obtain ⟨x, mem, moves⟩ := given.2.2.1 root moved
+    rw [← tail_operands (R := R) (src := src) made args]
+    exact ⟨x.2, List.mem_map_of_mem mem, moves⟩
+  · obtain rfl := (rowed_same rfl rowed rowed').1
+    cases start with
+    | bound is => simp [kind] at is
+    | alone is => simp [kind] at is
+
 /-- So does the expression a stage of a result list evaluates. -/
 theorem stage_moves (reads : R.Reads src) (caller : p.caller = none) (hf : f ∈ (R.source src).fns)
     (named : p.fn = f.name) (stands : stmtAt f.body p.pos = some s0)
@@ -122,10 +151,12 @@ theorem owed_moves (reads : R.Reads src) (caller : p.caller = none)
       have parts' := parts
       rw [sc, st] at parts'
       rcases phase with zero | later | ⟨_, moves⟩
-      · refine stmtRow_taken fun e at_ => ?_
-        rw [st] at at_
-        rw [sc, named, ← rowNames_whole parts']
-        exact placed_moves reads caller hf named stands listed moved (.inl ⟨zero, parts', rfl⟩) at_
+      · refine stmtRow_taken (fun e at_ => ?_) ?_
+        · rw [st] at at_
+          rw [sc, named, ← rowNames_whole parts']
+          exact placed_moves reads caller hf named stands listed moved (.inl ⟨zero, parts', rfl⟩) at_
+        rw [st, sc, ← rowNames_whole parts']
+        exact transfer_moves reads caller hf named stands listed moved (.inl ⟨zero, parts', rfl⟩)
       · exact quiet (stmtRow_quiet (by rw [st]; exact later))
       · rw [parts'] at moves
         cases moves
@@ -141,21 +172,24 @@ theorem owed_moves (reads : R.Reads src) (caller : p.caller = none)
         show laterAt m.stmt.prod (if p.phase = afterPartMove then 0 else p.phase) = true
         rw [ite_eq_right other, Formed.partMove_prod parts']
         exact later
-      · refine stmtRow_taken fun e at_ => ?_
-        have there := placed_moves reads caller hf named stands listed moved (.inr ⟨eleven, m, parts', rfl⟩) at_
-        rw [rowNames_moved parts', ← sc, ← named] at there
+      · refine stmtRow_taken (fun e at_ => ?_) ?_
+        · have there := placed_moves reads caller hf named stands listed moved (.inr ⟨eleven, m, parts', rfl⟩) at_
+          rw [rowNames_moved parts', ← sc, ← named] at there
+          exact there
+        have there := transfer_moves reads caller hf named stands listed moved (s := m.stmt)
+          (.inr ⟨eleven, m, parts', rfl⟩)
+        rw [rowNames_moved parts', ← sc] at there
         exact there
 
 /-- A run of that row that ends in a call has an access that consumes the
 binding. -/
 theorem owed_consumes (reads : R.Reads src) (caller : p.caller = none)
     (listed : (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls) (moved : MovedAmong root before) {act : ActId}
-    {reach : StrandReach} {store store' : Store} {events : List RowEvent} {entry resume : SourcePt}
-    {args : List (String × Held)} {dests : List Place}
-    (ran : execRow reach (sourceRowOf (R.params src) (R.source src) posInfo p act) store [] =
-      .ok store' events (.call entry args dests resume)) :
+    {reach : StrandReach} {store store' : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (calls : ¬ NoCall ctl) (ran : execRow reach (sourceRowOf (R.params src) (R.source src) posInfo p act) store [] =
+      .ok store' events ctl) :
     ∃ a ∈ RowEvent.accesses events, a.kind = .consume ∧ a.place = (Place.binding act root).redirectBy reach.redirect :=
-  taken_event reach (owed_moves reads caller listed moved act) ran
+  taken_event reach (owed_moves reads caller listed moved act) calls ran
 
 end Source
 
