@@ -138,6 +138,7 @@ theorem Trail.selection {h : Holder Ty} {root : Root} {ts : List Place} {support
 
 #print axioms prepared
 #print axioms postBounds
+#print axioms formed
 #print axioms Selected.advance
 #print axioms Trail.selection
 

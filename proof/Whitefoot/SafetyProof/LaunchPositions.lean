@@ -150,10 +150,14 @@ theorem childLookup (s o : StrandId) (cells : List Cell) (r : StrandReach)
   rw [List.find?_append]
   cases (newCopies cells (o ++ [d], 0)).find? (fun (c, _) => c.covers place) <;> rfl
 
+#print axioms mappedAt
+#print axioms iterationAt
+#print axioms sourceLaunchRow
+#print axioms installedLast
 #print axioms installedIteration
 #print axioms runAt
+#print axioms homes
+#print axioms childRights
 #print axioms childLookup
-#print axioms batchValid
-#print axioms directRemoval
 
 end Kernel.MemberEntry

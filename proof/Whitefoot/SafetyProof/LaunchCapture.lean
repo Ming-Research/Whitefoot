@@ -77,8 +77,6 @@ theorem installedCapture [DecidableEq Ty]
   · rw [source] at atomic
     contradiction
 
-#print axioms capturedValue
-#print axioms installedCapture
 
 end Kernel.MemberEntry
 
@@ -109,5 +107,8 @@ theorem rangeAtWindow {c : Ctx Ty} {a : AState Ty} {x : RPlace Ty} {w : Ty}
   rintro rfl
   exact Bool.eq_false_iff.mpr fun direct => directRemoval c a x w xl l h direct resolved inside selected ok mem
 
+#print axioms capturedValue
+#print axioms installedCapture
 #print axioms rangeAtWindow
+
 end Kernel.MemberEntry

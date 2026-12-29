@@ -98,6 +98,7 @@ theorem HeaderInput.saved {code : Started SiteCode} {env : Env} {ms : Nat → Ma
   · cases ran
 
 #print axioms ordinaryHeader
+#print axioms nestedRefs
 #print axioms nestedHeader
 #print axioms HeaderInput.saved
 

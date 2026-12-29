@@ -94,7 +94,8 @@ theorem batchLast (m : Machine P) (s o : StrandId) (site : Nat) (cs : List Cell)
       rw [StrandOrigins.startNext_counts, Nat.add_assoc, Nat.add_comm 1 i] at h
       exact h
 
-#print axioms batchLast
+#print axioms finalBinding
 #print axioms batchUnrelated
+#print axioms batchLast
 
 end Kernel.MemberEntry

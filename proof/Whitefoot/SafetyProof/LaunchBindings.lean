@@ -141,4 +141,13 @@ theorem directRemoval (c : Ctx Ty) (a : AState Ty) (x : RPlace Ty) (w : Ty)
   simp [callKeeps] at keep
   exact keep.1.1 (by simpa using direct)
 
+#print axioms indexedBounds
+#print axioms lastArgument
+#print axioms firstWhole
+#print axioms batchValid
+#print axioms batchArgument
+#print axioms checkedHolder
+#print axioms windowSurvival
+#print axioms directRemoval
+
 end Kernel.MemberEntry
