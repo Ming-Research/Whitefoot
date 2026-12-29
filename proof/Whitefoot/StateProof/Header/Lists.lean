@@ -121,34 +121,32 @@ theorem stored_out {o : String} {call : TableCall} {k : Nat} {t : TableTarget}
     known t.before = some .listed ∧ ∃ d0, known o = some d0 ∧ (σ.changesLess call.callee = false → d0 = .listed) ∧
       ∀ x, Pending d0 x → Pending d x ∨ (t.target.cond, t.target.choice) = x := by
   simp only [Ver.differing] at h
+  obtain ⟨ok, h⟩ := Option.ite_none_right_eq_some.1 h
+  refine ⟨beq_iff_eq.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 ok).1).2, ?_⟩
   split at h
-  · next ok =>
-    refine ⟨beq_iff_eq.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 ok).1).2, ?_⟩
-    split at h
-    · next is => exact ⟨_, is, fun _ => rfl, fun _ h => h.elim⟩
-    · next src before due is =>
-      refine ⟨_, is, fun no => ?_, fun x mem => ?_⟩
-      · split at h
-        · next yes =>
-          rw [yes.2.2] at no
-          cases no
-        · cases h
-      · have mem : x ∈ due := mem
-        split at h
-        · by_cases same : x = (t.target.cond, t.target.choice)
-          · exact .inr same.symm
-          · have left : x ∈ due.filter (· != (t.target.cond, t.target.choice)) :=
-              List.mem_filter.2 ⟨mem, bne_iff_ne.2 same⟩
-            cases rest : due.filter (· != (t.target.cond, t.target.choice)) with
-            | nil =>
-              rw [rest] at left
-              cases left
-            | cons a b =>
-              rw [rest] at h left
-              cases h
-              exact .inl left
-        · cases h
-    · cases h
+  · next is => exact ⟨_, is, fun _ => rfl, fun _ h => h.elim⟩
+  · next src before due is =>
+    refine ⟨_, is, fun no => ?_, fun x mem => ?_⟩
+    · split at h
+      · next yes =>
+        rw [yes.2.2] at no
+        cases no
+      · cases h
+    · have mem : x ∈ due := mem
+      split at h
+      · by_cases same : x = (t.target.cond, t.target.choice)
+        · exact .inr same.symm
+        · have left : x ∈ due.filter (· != (t.target.cond, t.target.choice)) :=
+            List.mem_filter.2 ⟨mem, bne_iff_ne.2 same⟩
+          cases rest : due.filter (· != (t.target.cond, t.target.choice)) with
+          | nil =>
+            rw [rest] at left
+            cases left
+          | cons a b =>
+            rw [rest] at h left
+            cases h
+            exact .inl left
+      · cases h
   · cases h
 
 /-- A write of a part of the root names the place it was asked to be listed at. -/

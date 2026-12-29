@@ -248,12 +248,11 @@ theorem begins_after {c : C} {env : Env} {n n1 : Machine P} {g : Frame P} {store
 /-- From the machine `x`, at which a strand waits at an atomic statement, to a later
 one before which its activation came to no row: it waits still, or runs in the
 statement's block. What it can read is the same. -/
-theorem begin_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
-    {x : Machine P} {later : List (Machine P)} (found0 : x.strand? s = some st) (going0 : st.completed = false)
+theorem begin_since {x : Machine P} {later : List (Machine P)} (found0 : x.strand? s = some st) (going0 : st.completed = false)
     (pend : st.pending = []) {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
     (mode : st.mode = .atomic o hd seen next) {g : Frame P} {callers : List (Frame P)}
     (frames : st.frames = g :: callers) :
-    ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) →
+    ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) → R.Landed y →
       (x :: later) <:+ (y :: before) → y.ended = none →
       (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ∀ k, k.act = g.act → ¬ Ready n s k) →
       (∃ st', y.strand? s = some st' ∧ st'.completed = false ∧ st'.pending = [] ∧
@@ -268,22 +267,23 @@ theorem begin_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n
   intro before
   induction before with
   | nil =>
-    intro y _ sub _ _
+    intro y _ _ sub _ _
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · injection eq with same _
       rw [← same]
       exact here
     · exact absurd (List.suffix_nil.mp shorter) (List.cons_ne_nil _ _)
   | cons y0 before ih =>
-    intro y ex sub live none_
+    intro y ex lands sub live none_
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · injection eq with same _
       rw [← same]
       exact here
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
+    obtain ⟨lands0, owned, agreed, after⟩ := lands.back (newest_reached earlier) step
     have live0 := running_of_stepAt step
     obtain ⟨⟨st1, found, going, pend1, which⟩, same⟩ :=
-      ih y0 earlier shorter live0 fun n rest sub' => none_ n rest (sub'.trans (List.suffix_cons _ _))
+      ih y0 earlier lands0 shorter live0 fun n rest sub' => none_ n rest (sub'.trans (List.suffix_cons _ _))
     have far : later.length ≤ before.length := by
       have := shorter.length_le
       simp only [List.length_cons] at this
@@ -292,8 +292,6 @@ theorem begin_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n
     rotate_left
     · exact absurd ⟨live0, st1, found, going, pend1, run, _, stack⟩
         (none_ y0 before (List.suffix_refl _) far { g with point := next } rfl)
-    obtain ⟨owned, run⟩ := good y0 (newest_reached earlier)
-    have after := (good y (newest_reached ex)).1
     by_cases mine : from_ = .strand s
     · subst mine
       obtain ⟨N, es, raw, rfl⟩ := ConsumeKeeps.stepBy_commit step
@@ -321,7 +319,7 @@ theorem begin_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n
         rw [frames1]
         exact List.cons_ne_nil _ _
       have supplied := not_supplied (R := R) found away step
-      have kept := source_keeps owned run after step mine supplied found busy
+      have kept := source_keeps owned agreed after step mine supplied found busy
       rw [holds] at kept
       exact ⟨⟨st1, (record_kept owned found mine supplied step live).trans found, going, pend1,
         .inl ⟨holds, frames1, seen1, mode1⟩⟩, same.trans kept⟩

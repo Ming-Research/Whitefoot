@@ -82,6 +82,13 @@ theorem payload_no_handle {inv : Inventory} {t : Ty} (h : (rowOf inv t).parts = 
   rw [h] at all
   simpa [L3.rowHandle] using all
 
+theorem parts_no_handle {inv : Inventory} {t : Ty}
+    (h : ((rowOf inv t).parts.hasFields || (rowOf inv t).parts.hasElements) = true) : L3.rowHandle inv t = false := by
+  have all := rowOf_all (P := fun r => !(r.parts.hasFields || r.parts.hasElements) || !(r.release == .handle))
+    (by decide +kernel) inv t
+  simp only [h, Bool.not_true, Bool.false_or] at all
+  simpa [L3.rowHandle] using all
+
 /-- Two types are compared exactly. -/
 theorem MT.same_iff (a b : MT) : a.same b = true ↔ a = b := by
   cases a with
@@ -241,6 +248,34 @@ theorem referent_single (ty u : MT) (h : I.chapterSetting.referent ty = some u) 
 
 theorem int_no_referent (b : Nat) (s : Bool) :
     I.chapterSetting.referent (I.chapterSetting.int b s) = none := rfl
+
+theorem referent_not_reference (ty u : MT) (h : I.chapterSetting.referent ty = some u) :
+    I.chapterSetting.referent u = none := by
+  cases ty with
+  | ref k => cases k <;> (cases h; rfl)
+  | owned _ => cases h
+  | unread _ => cases h
+
+theorem part_plain (ty el : MT) (part : (∃ f i, I.chapterSetting.field ty f = some (i, el)) ∨
+    (∃ vn f i, I.chapterSetting.payloadField ty vn f = some (i, el)) ∨ I.chapterSetting.element ty = some el) :
+    I.chapterSetting.referent el = none := by
+  suffices is : ∃ t, partMode t = some el by
+    obtain ⟨t, is⟩ := is
+    rw [(partMode_some is).1]
+    rfl
+  cases ty with
+  | owned t =>
+    rcases part with ⟨f, i, h⟩ | ⟨vn, f, i, h⟩ | h
+    · obtain ⟨_, _, _, h⟩ := field_spec h
+      obtain ⟨u, _, h⟩ := Option.bind_eq_some_iff.1 h
+      exact ⟨u, h⟩
+    · obtain ⟨_, _, _, _, _, _, _, h⟩ := payload_spec h
+      obtain ⟨u, _, h⟩ := Option.bind_eq_some_iff.1 h
+      exact ⟨u, h⟩
+    · obtain ⟨_, e, _, h⟩ := element_spec h
+      exact ⟨e, h⟩
+  | ref _ | unread _ =>
+    rcases part with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ | h <;> cases h
 
 theorem int_no_element (b : Nat) (s : Bool) : I.chapterSetting.element (I.chapterSetting.int b s) = none := by
   have none_ : I.cells.elem (.int b s) = none := by

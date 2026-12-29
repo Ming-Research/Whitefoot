@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Executed
 import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 import Whitefoot.DescribeProof.VersionsKept
 import Whitefoot.StateProof.Header.Iterations
@@ -163,7 +164,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- What `runs_from_first` gives of an accepted program's run. -/
 theorem run_from_first (covered : StepStaysCovered) {w : Witness R} {permits : HostPermits}
-    (h : DescribePremises w permits src env start received) {q e : SPt} {eacts : List (Act (R.setting src))} {i : HeaderInfo}
+    (h : StaticPremises w permits src env start received) {q e : SPt} {eacts : List (Act (R.setting src))} {i : HeaderInfo}
     {est : State (R.setting src)} {nexts : List (State (R.setting src))}
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est)
     (wf : (est.applyAll eacts).WellFormed = true) (formed : i.formedIn (est.applyAll eacts) nexts = true)
@@ -172,7 +173,7 @@ theorem run_from_first (covered : StepStaysCovered) {w : Witness R} {permits : H
   have code := acceptedCodeFormed R src h.accepts h.reads
   obtain ⟨st, _, state, _⟩ := covered (R.setting src) (R.symbolic src) (R.derives src) q a inputs h.laws h.sound
     h.accepts.headers code run
-  obtain ⟨est', stateE', made⟩ := RootsLive.header_made h into (S := st) state
+  obtain ⟨est', stateE', made⟩ := RootsLive.header_made h.static into (S := st) state
   obtain rfl := Option.some.inj ((show R.stateAt src e = some est' from stateE').symm.trans stateE)
   subst made
   exact runs_from_first covered h.laws h.sound h.accepts.headers code into stateE state wf formed run rfl u admits
