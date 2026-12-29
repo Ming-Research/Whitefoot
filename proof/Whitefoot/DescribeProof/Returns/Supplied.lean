@@ -78,7 +78,7 @@ No control check on the entered definition is needed. -/
 def Destination {T : Type} [DecidableEq T] (tc : TypeCells T) (caller : ActId)
     (value : Held) (ds : List Place) (d : Place) : Prop :=
   (∃ y, d = Place.binding caller y) ∨
-  (ds = [d] ∧ ∃ (ctx : Ctx T) (a : AState T) p fn args ws q,
+  (ds = [d] ∧ ∃ (ctx : Ctx T) (a : AState T), ∃ p fn args ws q,
     ctx.tc = tc ∧ argumentsApart ctx a (.update p fn args ws) = true ∧
     (true, p) ∈ (Ev.update p fn args ws).argPlaces ctx ∧
     (false, q) ∈ (Ev.update p fn args ws).argPlaces ctx ∧
@@ -126,7 +126,7 @@ theorem dest_apart {T : Type} [DecidableEq T] {tc : TypeCells T} {t : T}
     rw [FrameStep.get?_of_root?_none empty] at here
     cases here
   · have sep := moveApart pairs take pass l hl r hr
-    have distinct := (RowComparison.compare facts picked given).2.2 (by simp [overlapsLoc, sep])
+    have distinct := (RowComparison.compare facts picked given).2.2 (by simp [overlapsLoc]; exact sep)
     have eq : heldPlaces v = right.places := by cases v <;> cases sel <;> rfl
     exact distinct.1 _ dest _ (eq ▸ hz)
 

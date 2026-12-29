@@ -73,11 +73,26 @@ private def joined : Option Bool := do
   let call ← (SuppliedCallEnds.endsOf p l)[1]?
   let [last] := call.ends | none
   let result := (Held.owned (codeV 5)).received
+  let ms := p.run l
+  let (parent, act, entry, args, toPlace, born) ← (ms.zip (ms.drop 1)).findSome? fun (m, born) =>
+    (readyOf m).findSome? fun (s, g) =>
+      match rowOf l m s g with
+      | some (.ok _ _ (.start pt args (some dest) _ _)) => some (s, g.act, pointOf pt, args, dest, born)
+      | _ => none
+  guard (!args.isEmpty)
   return call.kind == "joined" && last.strands.any fun st =>
     match st.frames, st.resultTo with
     | [f], some dest =>
+      dest == toPlace && (born.strand? st.id).any (fun child =>
+        child.resultTo == some dest && child.frames.any (fun h => h.point == entry && h.act == f.act) &&
+          args.all fun (x, a) => born.store.root? (.binding f.act x) == some a) &&
+      (ms.any fun m => (readyOf m).any fun (s, g) =>
+        s == parent && g.act == act && g.children.contains st.id &&
+          match rowOf l m s g with
+          | some (.ok _ _ (.joinOne target _)) => target == dest
+          | _ => false) &&
       (CalleeNames.layoutOf l).supplied f.point == some "shared_close#1" && f.dests.isEmpty &&
-        (p.run l).any fun m => (m.strand? st.id).any fun child =>
+        ms.any fun m => (m.strand? st.id).any fun child =>
           child.completed && child.result == some result && call.moment.store.get? dest == some result
     | _, _ => false
 
