@@ -425,16 +425,19 @@ def guardedPair : Source :=
   mainOf ([array "a" 2, "  let x = 5_u64;", "  if x < 4_u64 {", "    set a[0_u64] = 1_u64;", "  }",
     "  if 4_u64 <= x {", "    set a[0_u64] = 2_u64;", "  }"])
 
-def programs : List Program := arrayRuns ++ [
-  -- The final target is unchanged. Only the write between the inner join
-  -- and the outer return shows which copy received the inner binding [REF-1].
+-- The final target is unchanged. Only the write between the inner join
+-- and the outer return shows which copy received the inner binding [REF-1].
+def innerWrite : Program :=
   { name := "the enclosing member writes through the inner result before rebinding again",
     source := mainOf ["  let x = 1_u64;", "  let y = 2_u64;", "  let r = &x;", "  if x == 1_u64 {",
       "    set r = &y;", "    let k = 4_u64;", "    set r^ = 7_u64;", "    set r = &x;", "  }",
       "  let z = 3_u64;", "  let v = r^;"],
     watch := [("x", [0], u64V 1), ("y", [1], u64V 7), ("r", [2], .ref (Place.binding ([], 0) (binderName "x" [0]))),
       ("v", [5], u64V 1)], every := true,
-    sites := some [{ fn := "main", first := [3], count := 2 }, { fn := "main", first := [3, 0, 0], count := 2 }] },
+    sites := some [{ fn := "main", first := [3], count := 2 }, { fn := "main", first := [3, 0, 0], count := 2 }] }
+
+def programs : List Program := arrayRuns ++ [
+  innerWrite,
   delivered,
   { name := "two members copy one reference across an independent declaration",
     source := mainOf (words ++ ["  let r = &x;", "  let q = r;", "  let z = 2_u64;", "  let t = r;"]),

@@ -1,4 +1,5 @@
 import Fixtures.MemberProbe
+import Whitefoot.SiteLaunches
 
 /-! # Automatically selected runs with reference outputs [PAR-1, REF-1, REF-2]
 
@@ -42,7 +43,44 @@ def expectedRuns : List (String × Source × List Listed) := [
 def automatic (p : Program) (sites : List Listed) : Program :=
   { p with sites := none, among := sites, every := p.observeDelivery }
 
+/-- The assignment to n forces the binding into the second member.
+Reading i in j forces a fresh launch after i changes. All elements have
+the same value, so reading v alone cannot identify the selected slot. -/
+def captured : Program :=
+  { name := "a second member captures slot one before i changes"
+    source := mainOf [array "a" 3, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let n = r^;",
+      "  set n = 3_u64;", "  set r = &a[i];", "  set i = 2_u64;", "  let j = i;", "  let v = r^;"]
+    watch := [("r", [2], refToElement [0] 1), ("j", [7], u64V 2), ("v", [8], u64V 0)]
+    among := [([4], 2, .run), ([7], 2, .run)] }
+
+/-- Inspect the row that actually starts the readers. A waiting frame
+can already face this position with the old binding. -/
+def resumed (c : SiteCode) (env : Env) : Nat → Ledger → Machine SourcePt → Bool
+  | 0, _, _ => false
+  | n + 1, L, m => Id.run do
+    let some (s, after) := (stepSources m).findSome? fun s => (stepAt c env m s).map (s, ·)
+      | return false
+    let go := resumed c env n (L.step c.base.params c.base.source m s after) after
+    if after.launches.length == m.launches.length then return go
+    let some f := rowFrame? m s | return false
+    if f.point.pos != [7] then return go
+    let some site := c.siteAt f.point | return false
+    let [(name, [some q])] := c.outerReferences site | return false
+    let some w := flowOf c.base.params c.base.source f.point | return false
+    let here := L.atLaunch c.base.params c.base.source f
+    let r := binderName "r" [2]
+    let e := here.now w.reads f.act r
+    let st := launchStore m f
+    let slot := (Place.binding f.act (binderName "a" [0])).below (Layout.slotPath 1)
+    let root := Place.binding f.act r
+    return name == r && w.closed && countIn m.store f (binderName "i" [1]) == some 2 &&
+      st.get? root == some (.ref slot) && refValid m.trace root.root && st.placeExists slot &&
+      e.target.formed == some [5] && e.values == [some 1] && e.whole.map (·.offsets) == some [.lit 1] &&
+      e.target.place == some q.toTargetPlace && formedTargets here st f.act q == some [slot]
+
 def runs : List Program := [
+  captured,
+  automatic innerWrite [([3], 2, .run), ([3, 0, 0], 2, .run)],
   automatic delivered [([2], 2, .run)],
   automatic (branched 1 2 (refTo "y" [1])) [([3], 2, .run)],
   automatic (branched 0 1 (refTo "x" [0])) [([3], 2, .run)],
@@ -57,7 +95,11 @@ def runs : List Program := [
   let sites := expectedRuns.filterMap fun (what, src, expected) =>
     let got := derived src
     if got == expected then none else some s!"{what}: {reprStr got}"
-  let problems := sites ++ runs.flatMap wrong
+  let c := captured.code
+  let launches := [taking.inOrder, taking.unordered].filterMap fun env =>
+    if resumed c env fuel {} (Machine.start c) then none
+    else some s!"{captured.name}: missing launch or wrong slot, table or ledger (overlap {env.overlap [] 0})"
+  let problems := sites ++ launches ++ runs.flatMap wrong
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 end DerivedReferenceRuns
