@@ -2414,3 +2414,4 @@ file only imports its modules; each module's header says what it holds.
 `Whitefoot/coverage.txt` lists what each part covers, and `lake exe theorems`
 says which statements are proved.
 -/
+import Whitefoot.SafetyProof.MemberJudgments
