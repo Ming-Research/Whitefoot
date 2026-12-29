@@ -198,7 +198,7 @@ theorem RowEntry.spelling {inv : Inventory} {e : RowEntry} (ok : e.formedAt inv)
       List.flatMap_append, RowRegion.rowTokens, empty]
     have plain := plain_tokens r.path
     unfold stepTokens at plain
-    rw [plain, List.flatMap_nil, List.append_nil]
+    simp only [plain, List.flatMap_nil, List.append_nil]
     rfl
 
 /-- EFF-1 on the chapter 9 entries, before consulting the state reader. -/
