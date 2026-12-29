@@ -261,4 +261,14 @@ theorem rootAfterRedirect {R : Reader} {src : SourceProgram} {start : EntryStart
     ∃ act name, (child.reached (Place.binding a x)).root = .binding act name :=
   edge.reachedBinding lookup ⟨a, x, rfl⟩
 
+/-- Every layer of a source launch uses single cells, including
+entries inherited from the starter. -/
+theorem wholeAfterRedirect {R : Reader} {src : SourceProgram} {start : EntryStart}
+    {received : start.Formed} {env : Env} {m u b : Machine SourcePt} {s y : StrandId}
+    {child : Strand SourcePt} {k : MemberKey}
+    (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
+    (lookup : b.strand? y = some child) (a : ActId) (x : String) :
+    ∃ act name, child.reached (Place.binding a x) = Place.binding act name :=
+  edge.wholeBinding lookup a x
+
 end Probe.FirstLaunch
