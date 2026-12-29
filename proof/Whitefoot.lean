@@ -2207,6 +2207,7 @@ import Whitefoot.DescribeProof.CalleeEnds.Arguments
 import Whitefoot.DescribeProof.CalleeEnds.Available
 import Whitefoot.DescribeProof.CalleeEnds.Checked
 import Whitefoot.DescribeProof.CalleeEnds.Close
+import Whitefoot.DescribeProof.CalleeEnds.Delivery
 import Whitefoot.DescribeProof.CalleeEnds.Derived
 import Whitefoot.DescribeProof.CalleeEnds.EntryRecord
 import Whitefoot.DescribeProof.CalleeEnds.ExitSources

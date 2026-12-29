@@ -6,9 +6,8 @@ import Whitefoot.DescribeProof.RootTypes.Stmt
 # Typing the expression a function returns (part L8, #2189)
 
 Use the equation for the original statement even when the row reads
-held parts. For a forwarded call this identifies the callee's result
-type with the enclosing declaration's. For a constructor it identifies
-the type of the newly allocated value.
+held parts. The equation identifies the type of a forwarded
+call or of the value allocated by a constructor.
 -/
 
 namespace Kernel.DescribeProof.CalleeEnds
@@ -42,19 +41,6 @@ theorem return_evals (reads : StateReading src prm sp bound) (laws : StateLaws �
 
 variable {B : String → Option σ.Ty} {st : State σ} {ty : σ.Ty} {a b : ArrivalAt σ}
   {prior out : SValuation → Prop} {x : String} {acts : List (Act σ)}
-
-theorem returned_call (laws : StateLaws σ) (wf : WF st) (ev : Evals prm sp src f.name P rd B e ty)
-    {dc : DeclaredCall σ} (declared : declaredCall? prm sp src f.name e = some dc)
-    {value : String → Tree → Option (List (Act σ) × String)} {nm : String → String}
-    {site : String} {before : List (Act σ)} {info : CallInfo σ}
-    (call : callInfoBy value dc nm x site = some (before, info)) (formed : info.formedIn st = true)
-    {input : ArrivalAt σ} {result : RootEntry σ.toRelSetting} (given : ResultEntry σ info result)
-    (after : (callContinuation σ st info).actsFormed acts = true)
-    (taken : ActsTaken σ (callContinuation σ st info) acts a b (FromCall st info input a result.held prior) out) :
-    Produced ((callContinuation σ st info).applyAll acts) out x ty := by
-  obtain ⟨name, type⟩ := info_result call
-  rw [← name, ← ev.decl declared, ← type]
-  exact produced_call laws wf formed given after taken
 
 theorem returned_constructor (laws : StateLaws σ) (wf : WF st) (ev : Evals prm sp src f.name P rd B e ty)
     {ck : List Tree} {k : Nat} {fields : List String} (call : e.kids = [.node "call" ck])
