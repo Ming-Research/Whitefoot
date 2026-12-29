@@ -30,6 +30,7 @@ import Fixtures.PassedValues
 import Fixtures.RowOperands
 import Fixtures.RowPrograms
 import Fixtures.TypedRows
+import Fixtures.MemberTails
 import Fixtures.FirstCaseTyped
 import Fixtures.EventReadCases
 import Fixtures.EventReads
@@ -93,6 +94,7 @@ import Fixtures.RowPlaces
 import Fixtures.AccumulatedForms
 import Fixtures.CalleeCover
 import Fixtures.MemberCopies
+import Fixtures.InheritedCopies
 import Fixtures.CellControls
 import Fixtures.StatementCover
 import Fixtures.SiteStates
@@ -269,6 +271,9 @@ import Fixtures.ConcurrencyLemmas
 import Fixtures.CleanupTransfer
 import Fixtures.StatementsOnSeveralTesting
 import Fixtures.HandlePremises
+import Fixtures.HandleOrigins
+import Fixtures.CreationTypes
+import Fixtures.EntryTypingChoice
 import Fixtures.DrainedSteps
 import Fixtures.DrainedStepsForms
 import Fixtures.DrainedStepsMore
@@ -492,6 +497,13 @@ import Fixtures.ReadForms
 import Fixtures.ReadPrograms
 import Fixtures.ReadRecordsTesting
 import Fixtures.ReadRecordsRoundTesting
+import Fixtures.ReadBodies
+import Fixtures.ReadBodyLaunches
+import Fixtures.ReadBodyRows
+import Fixtures.ReadBodyTypes
+import Fixtures.ReadBodyUnread
+import Fixtures.ReadBodyWrites
+import Fixtures.ReadCases
 import Fixtures.RecordSites
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns

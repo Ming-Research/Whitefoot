@@ -82,7 +82,7 @@ theorem RedirectInputs.covered (D : RedirectInputs c env J view)
       (∀ m, PassesThrough c env (ms p) m → HandlesCountedIn m) ∧
       ∀ t, t < p → ∀ n s x a, MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
         Layers c env view ms p t n s x a) :
-    MemberAccessesCovered c env view.views (launchDenotes view) := by
+    MemberAccessesCovered c env view.views (physical c view.views (launchDenotes view)) := by
   have facts : AfterRaceFree c env (fun m => MemberEndpoint c env J view m ∧ H m) :=
     fun m n src reach free step => ⟨D.endpoint m n src reach free step, extra m n src reach free step⟩
   apply memberAccesses_of_indexed facts
@@ -91,6 +91,6 @@ theorem RedirectInputs.covered (D : RedirectInputs c env J view)
   obtain ⟨n, x, _, made, _⟩ := event.made run lt kind
   obtain ⟨early, below⟩ := L.before_access run lt event kind under
   have named := end_.1.program run counted L lt event kind under made program
-  exact all t lt n _ x a made named _ _ _ _ _ _ _ _ L early free below
+  exact (all t lt n _ x a made named _ _ _ _ _ _ _ _ L early free below).actual
 
 end Kernel.CallProof
