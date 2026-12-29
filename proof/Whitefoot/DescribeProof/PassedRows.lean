@@ -107,10 +107,10 @@ theorem call_given (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
       ∃ names dc, ScopeOwn names ∧ GivenBy (R.params src) (R.source src) names (referentPlaceAt f p.pos)
         (R.stateParams src) dc before info := by
     cases ctl with
-    | call .. =>
+    | call =>
       obtain ⟨e, enters, placed⟩ := fired
       exact call_by reads caller hf named stands enters placed listed
-    | tail .. =>
+    | tail =>
       obtain ⟨_, s, e, rowed, kind, at_, transfers⟩ := fired
       obtain ⟨_, into, dc, given⟩ := transfer_listed reads caller hf named stands rowed kind at_ transfers listed
       exact ⟨into, _, dc, rowNames_own (params_own reads hf) _ _, given⟩
