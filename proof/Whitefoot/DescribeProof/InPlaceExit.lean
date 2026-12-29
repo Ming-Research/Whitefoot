@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.InPlaceWay
 import Whitefoot.DescribeProof.ClauseReads.Return
 import Whitefoot.DescribeProof.InPlaceSteps
 import Whitefoot.DescribeProof.Forms.Routes
@@ -176,5 +177,68 @@ theorem direct_ends (h : Here R src m prior s f strand fn s0 st inputs)
     have good := (StateProof.Identities.acts_ok laws c.after state wf formed).2
     exact (Grows.measures laws good).holds (fun _ _ => rfl)
       (value v holds (StateProof.Extend.measured_covers laws good covers))
+
+/-- If the continuation returns the operation's value immediately, the
+operation's events and store already account for the whole row. -/
+theorem single_walk {store : Store} {events : List RowEvent} {rs : List Owned}
+    (found : m.strand? s = some strand)
+    (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs))
+    {stmt expr : Tree} {scope : List (String × String)} {fuel : Nat} {k : Held → Row SourcePt}
+    (named : (R.source src).fn? f.point.fn = some fn)
+    (read : statementRead (R.params src) (R.source src) fn f.point = some (stmt, scope, fuel))
+    (item : (rowExprs stmt).head? = some expr)
+    (shape : Code.rowAt (R.code src) f.point f.act =
+      withExpr (R.params src) (R.source src) f.readAct scope fuel expr k)
+    (returns : ∀ r, k (.owned r) = .finish (.ret [r])) :
+    ∀ callee targs u own r, CalledInPlace R src m s f callee targs u own r →
+      u = store ∧ own = events ∧ rs = [r] := by
+  rintro callee targs u own r ⟨_, _, _, _, _, _, _, found', named', read', item', _, _, walk⟩
+  cases found.symm.trans found'
+  cases named.symm.trans named'
+  cases read.symm.trans read'
+  cases item.symm.trans item'
+  rw [shape, walk k [], List.nil_append, returns, execRow] at row
+  cases row
+  exact ⟨rfl, rfl, rfl⟩
+
+/-- A sole returned operation with no cleanup. Reading measures at the
+continuation preserves the result node, and the last arrival reads the
+same entry and parameter places as the row that called the operation. -/
+theorem single_ends {w : Witness R} {permits : HostPermits} {env : Env}
+    {start : EntryStart} {received : start.Formed} (pr : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R src)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
+    (h : Here R src m prior s f strand fn s0 st inputs)
+    {store : Store} {events : List RowEvent} {rs : List Owned}
+    (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs))
+    {e : SymEdge (R.setting src)} {x : SymExit} {c : SymCall (R.setting src)}
+    (mem : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    (leaves : e.exit = some x) (called : e.call = some c)
+    (empty : c.after = []) (name : x.value = c.info.result)
+    (same : ∀ callee targs u own r, CalledInPlace R src m s f callee targs u own r →
+      u = store ∧ own = events ∧ rs = [r]) :
+    R.EndsAt src m prior s f rs (m.afterRow s store events) := by
+  have into := (operation_exit h pr.accepts pr.reads mem leaves called).1
+  obtain ⟨a1, args, own, r, targs, params, result, at_, op, _, post, held, returned⟩ :=
+    direct_arguments pr covered formed ex described walks h row into
+  obtain ⟨eqStore, eqEvents, eqResult⟩ := same _ _ _ _ _ op
+  subst store events rs
+  obtain ⟨state, before, good, _⟩ := Arrivals.continuation_formed pr.accepts pr.reads known at_
+  have wf := (StateProof.Identities.acts_ok pr.laws e.acts st h.wellFormed before).2
+  have well := (StateProof.Extend.callContinuation_wf pr.laws (StateProof.Extend.wellFormed_iff.1 wf) good).2.wellFormed
+  have more := Grows.measures pr.laws well
+  let a2 := { a1 with history := R.history src (m.afterRow s a1.store own).trace }
+  let vs := FromCall (st.applyAll e.acts) c.info a1 a2 (.owned r) args
+  refine direct_ends h pr.laws pr.accepts pr.reads row mem leaves called at_.taken op held state more.two
+    (by rw [empty]; rfl) (last := a2) (out := vs) post returned ?_ ?_ ?_
+  · rw [empty]
+    exact .nil _ _ _
+  · exact ⟨at_.entry, fun _ _ _ _ x _ => ⟨congrFun at_.place x, fun _ _ _ _ _ => ⟨fun _ _ => rfl, rfl⟩⟩⟩
+  · intro v hv _
+    rw [empty, name]
+    have val := hv.2.1
+    rw [← (ResultDeclaration.result_type pr.laws wf good).1] at val
+    exact more.holds (fun _ _ => rfl) val
 
 end Kernel.DescribeProof.InPlaceCalls
