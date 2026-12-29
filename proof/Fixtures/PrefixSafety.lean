@@ -1,3 +1,4 @@
+import Fixtures.TrustedStarts
 import Whitefoot.CallProof.Progress
 import Whitefoot.SafetyProof.LaunchOrder
 import Whitefoot.SafetyProof.Composition
@@ -88,3 +89,56 @@ example {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
 #print axioms orderedAtEdge
 
 end Kernel
+
+namespace PrefixSafety
+open Kernel TrustedStarts OwnFixture.EntryStartTesting
+
+local instance : DecidableEq Ty := Ty.decEq
+
+/-- A caller keeps a frozen scalar. The entry receives no arguments,
+and the object contains no further handles. This isolates the object
+kind from the hidden shared handle case in TrustedStarts. -/
+theorem retainedScalar (b : Body Ty) (params : b.params = [])
+    (σ : StateSetting) (own : σ.Ty → Option Ty) (h : σ.History) (store : Store) :
+    StartFormed actual (some b) (retained false)
+      (StatesMeet (σ := σ) own h store (retained false)) where
+  formed := formed_of_check (by decide +kernel)
+  kept := by
+    intro b' eq x t v mem
+    cases eq
+    simp [params] at mem
+  typed := by
+    refine ⟨fun _ => Ty.prelude "Frozen" [.u64], fun _ => .u64, ⟨?_, ?_, ?_, ?_⟩, ?_⟩
+    · intro i obj get
+      cases i with
+      | zero => cases get; exact ⟨by decide +kernel, rfl⟩
+      | succ => cases get
+    · intro x v mem
+      simp only [retained, List.mem_singleton, Prod.mk.injEq] at mem
+      obtain ⟨rfl, rfl⟩ := mem
+      exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+    · intro b' eq x t mem
+      cases eq
+      simp [params] at mem
+    · intro b' eq x t mem
+      cases eq
+      simp [params] at mem
+    · intro i obj get shared
+      cases i with
+      | zero => cases get; cases shared
+      | succ => cases get
+
+/-- No choice of ownership types can change the object's kind. This
+refutes an intermediate premise, without claiming a stuck execution. -/
+theorem noScalarEntry {C P U : Type} [Code C P] [DecidableEq U] (c : C)
+    (formed : (retained false).Formed) (tc : TypeCells U) (prog : OwnProgram U) (nodes : NodeMap P U) :
+    ¬ EntryRealized (⟨c, retained false, formed⟩ : Started C) tc prog nodes := by
+  intro entry
+  let obj : StartObject := ⟨.frozen, 1, .int 64 false 7, releaseWalk actual Ty.u64⟩
+  have kind : ObjKind.frozen = .shared := (entry.objects 0 obj rfl).1
+  cases kind
+
+#print axioms retainedScalar
+#print axioms noScalarEntry
+
+end PrefixSafety
