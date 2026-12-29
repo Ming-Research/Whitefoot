@@ -26,7 +26,7 @@ private def store : Store := { acts := [([], 0)], roots := [(m.root, .owned (.em
 
 /-- The count at the selection's own word (EntriesCounted, supplied by #2259). -/
 private def countAgrees (a : Store) (base : Place) (n : Nat) : Bool :=
-  (a.get? (base.below [Layout.lengths, n])).isSome
+  a.get? (base.below [Layout.lengths, n]) == some (.owned (.int 64 false n))
 
 /-- L4 locates the length even for an empty selection. A second key set
 of equal size gives the same number place with different dependencies. -/
