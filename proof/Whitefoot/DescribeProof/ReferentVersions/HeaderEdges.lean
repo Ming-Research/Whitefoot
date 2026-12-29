@@ -86,7 +86,7 @@ theorem AtFormals.headerEdges (derives : State σ → Obligation → Bool)
   refine ⟨o, oldVal, ?_⟩
   have evidence := facts.cuts r d formal written partial_ ev ty c o x first type oldCap oldVal actual
   have laid := overlay_differs d.mode.isSome o x ty (h.placesOf r)
-  have mix := headerOverlay_mix (σ := σ) d.mode.isSome o x ty (h.placesOf r) o (.left o x)
+  have mix := headerOverlay_mix (σ := σ) d.mode.isSome o x ty (h.placesOf r)
   let m := headerOverlay σ d.mode.isSome o x ty (h.placesOf r)
   suffices agree : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
       AgreesAt a.store e c (some m) by
