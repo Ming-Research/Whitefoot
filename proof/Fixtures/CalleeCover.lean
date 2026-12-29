@@ -25,10 +25,14 @@ open Kernel DerivedSites MemberProbe
 under it. -/
 abbrev Called := StrandId × Frame SourcePt × StrandId
 
-def called (m : Machine SourcePt) : List Called :=
+/-- The old test also counted waiting call members as bodies. -/
+def oldFrames (m : Machine SourcePt) (y s : StrandId) :=
+  (m.memberLine y s).filter fun f => f.act != (y, 0) && f.point.inside.isNone
+
+def called (m : Machine SourcePt) (old := false) : List Called :=
   (m.members.filter fun (y, _) => (m.baseFrame? y).isSome).flatMap fun (y, _) =>
     m.strands.flatMap fun st =>
-      ((m.memberLine y st.id).filter fun f => f.act != (y, 0) && f.point.inside.isNone).map fun f => (y, f, st.id)
+      (if old then oldFrames m y st.id else m.calledFrames y st.id).map fun f => (y, f, st.id)
 
 /-- The statement begun that each strand executes, for each activation a member
 called. -/
@@ -45,12 +49,11 @@ def Table.after (t : Table) (m m' : Machine SourcePt) (s : StrandId) : Table :=
     let now := stillExecuting (t.now y a) (t.next y a m s) m s
     ((y, a), m'.strands.filterMap fun st => (now st.id).map (st.id, ·))
 
-/-- Read before the row or at launch. The bodies comparison keeps the row
-reading and distinguishes a nested call member from the function it calls. -/
+/-- Read before the row or at launch. Use the former frame selection only as a negative control. -/
 inductive When where
   | row
   | launch
-  | bodies
+  | oldFrames
   deriving BEq
 
 /-- What an execution showed: the accesses not covered, and how many steps under a
@@ -60,12 +63,13 @@ structure Found where
   uncovered : Nat := 0
   outside : Nat := 0
   indices : List (Option Nat × Option Nat) := []
+  localWrite : Bool := false
   bothFrames : Bool := false
   otherRead : Bool := false
 
 instance : Append Found where
   append a b := ⟨a.wrong ++ b.wrong, a.uncovered + b.uncovered, a.outside + b.outside, a.indices ++ b.indices,
-    a.bothFrames || b.bothFrames, a.otherRead || b.otherRead⟩
+    a.localWrite || b.localWrite, a.bothFrames || b.bothFrames, a.otherRead || b.otherRead⟩
 
 /-- The machine each member was launched into. -/
 abbrev Launches := List (StrandId × Machine SourcePt)
@@ -112,25 +116,24 @@ def readsOther (c : SiteCode) (m : Machine SourcePt) (y s : StrandId) (f : Frame
     !operandToldTest x (fun _ => none) m f.act.holds p accs
 
 def judge (c : SiteCode) (when_ : When) (l : Launches) (t : Table) (m m' : Machine SourcePt) (s : StrandId) : Found :=
-  ((called m).filter fun (_, f, strand) =>
-    strand == s && (when_ != .bodies || f.point.callAct?.isNone)).foldl (init := {}) fun found (y, f, _) =>
+  ((called m (when_ == .oldFrames)).filter fun (_, _, strand) => strand == s).foldl (init := {}) fun found (y, f, _) =>
     let now := (t.next y f.act m s).map fun b =>
       match when_ with
-      | .row | .bodies => b
+      | .row | .oldFrames => b
       | .launch => { b with machine := (l.lookup y).getD b.machine }
     let accs := memberStepAccesses m m' y
     let bad := accs.filter fun a => !calleeAccessCovered c m y f now a
     let operand := if calleeOperandCoversTest c m y s f then [] else
       [s!"member {y}, activation {f.act}: an operand touches what the statement accumulates or storage told of nothing"]
-    let parent := if when_ != .bodies || f.point.fn != "pair" ||
-        !(m.memberLine y s).any (·.point.fn == "put") then [] else
+    let parent := if when_ != .row || f.point.fn != "pair" ||
+        !(m.calledFrames y s).any (·.point.fn == "put") then [] else
       accs.filterMap fun a => do
         guard a.writes
         let p := m.standsFor a.place
         let want := if p == Place.binding f.act (binderName "t" [0]) then [1] else [2]
         guard (want == [1] || !f.act.holds p.root)
         guard (!now.any fun b => b.point.fn == "pair" && b.point.pos == want &&
-          b.point.callAct? == some f.act && b.point.phase == 0)
+          b.point.callAct? == some f.act && b.point.phase == 0 && (c.launching? b.point).isNone)
         return s!"expected pair call {want}, got {reprStr (now.map fun b =>
           (b.point.fn, b.point.pos, b.point.phase, b.point.callAct?, (c.launching? b.point).isSome))}"
     found ++ {
@@ -139,10 +142,12 @@ def judge (c : SiteCode) (when_ : When) (l : Launches) (t : Table) (m m' : Machi
       uncovered := bad.length
       outside := (accs.filter fun a => !f.act.holds (m.standsFor a.place).root).length
       indices := indicesAtWrite m y s f now accs
-      bothFrames := f.point.fn == "pair" && f.point.callAct?.isNone &&
+      localWrite := f.point.fn == "pair" && (m.calledFrames y s).any (·.point.fn == "put") &&
+        accs.any fun a => a.writes && m.standsFor a.place == Place.binding f.act (binderName "t" [0])
+      bothFrames := f.point.fn == "pair" &&
         accs.any fun a => a.writes && !f.act.holds (m.standsFor a.place).root &&
-          (m.memberLine y s).any fun h => h.point.fn == "put" && h.point.inside.isNone &&
-            h.point.callAct?.isNone && calleeAccessCovered c m y h (t.next y h.act m s) a
+          calleeAccessCovered c m y f now a &&
+          (m.calledFrames y s).any fun h => h.point.fn == "put" && calleeAccessCovered c m y h (t.next y h.act m s) a
       otherRead := readsOther c m y s f }
 
 /-- Member `y` alone from its launch. -/
@@ -265,19 +270,20 @@ def checkWrapped (label : String) (taken : Bool) (runs : Runs)
   (if members == expected then [] else [s!"{label}: expected isolated calls {expected}, got {members}"]) ++
     check label runs.full ++ calls.flatMap fun (y, _, _, found) => check s!"{label}, alone {y}" found
 
-def problems (what : String) (source : Source) (checkIndex : Bool := false) (when_ : When := .row)
+def problems (what : String) (source : Source) (checkIndex : Bool := false) (checkParent : Bool := false)
     (checkOperand : Bool := false) : List String :=
   let c := siteCodeOf (codeOf source)
   (if c.sites.isEmpty then [s!"{what}: no site"] else []) ++
-    (run c when_).flatMap fun (how, taken, runs) =>
+    (run c .row).flatMap fun (how, taken, runs) =>
       let label := s!"{what}, {how}"
       let errors := fun (name : String) (found : Found) => found.wrong.eraseDups.map (s!"{name}: " ++ ·)
       errors label runs.full ++
         (runs.solos.flatMap fun (y, _, _, found) => errors s!"{label}, alone {y}" found) ++
         (if runs.full.outside == 0 then [s!"{label}: no access of outside storage under a call"] else []) ++
         (if checkOperand && !runs.full.otherRead then [s!"{label}: missing independent operand read"] else []) ++
-        (if when_ == .bodies then checkWrapped label taken runs fun name found =>
-          if found.bothFrames then [] else [s!"{name}: missing write under both pair and put"]
+        (if checkParent then checkWrapped label taken runs fun name found =>
+          (if found.localWrite then [] else [s!"{name}: missing write to the local binding"]) ++
+          (if found.bothFrames then [] else [s!"{name}: missing write under both pair and put"])
         else if checkIndex then checkWrapped label taken runs fun name found =>
           if found.indices.isEmpty || !found.indices.all (· == (some 2, some 0)) then
             [s!"{name}: saved and current indices {reprStr found.indices}"]
@@ -292,8 +298,8 @@ def missed (what : String) (source : Source) (when_ : When) : List String :=
 
 #eval show IO Unit from do
   let found := shown.flatMap (fun (what, source) => problems what source) ++
-    missed "call members counted as function bodies" nestedCalls .row ++
-    problems "two calls inside a called function" nestedCalls false .bodies ++
+    missed "call members counted as function bodies" nestedCalls .oldFrames ++
+    problems "two calls inside a called function" nestedCalls (checkParent := true) ++
     problems "another parameter beside a saved value" externalOperand (checkOperand := true) ++
     problems "a callee whose call changes a subscript" changed true ++
     missed "read at the launch" computed .launch

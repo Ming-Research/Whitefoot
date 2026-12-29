@@ -156,6 +156,10 @@ call or through another function, and strand `s` runs under it. -/
 def Machine.CalledBy (m : Machine SourcePt) (y s : StrandId) (f : Frame SourcePt) : Prop :=
   f ∈ m.memberLine y s ∧ f.act ≠ (y, 0) ∧ f.point.inside = none
 
+/-- All called frames, in stack order. -/
+def Machine.calledFrames (m : Machine SourcePt) (y s : StrandId) : List (Frame SourcePt) :=
+  (m.memberLine y s).filter fun f => f.act != (y, 0) && f.point.inside.isNone
+
 /-- The step and its accumulation operands meet `CalleeCovers` and
 `CalleeOperandCovers` for each function called under the member.
 `run` says it of members overlapped and in order, `alone` of a member that runs
