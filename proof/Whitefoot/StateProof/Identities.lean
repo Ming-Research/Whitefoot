@@ -283,17 +283,17 @@ theorem selected_target {st : State σ} {h : HeaderInfo} {w : SValuation} {a : A
     | true =>
     obtain rfl := Held.same_eq hsx
     refine ⟨saved, t, ty, rfl, hmem t List.mem_cons_self, ?_, rfl, ⟨key, hch, hsv⟩, ?_,
-      refTy, hty, hrf, ?_⟩ <;>
-      simp only [hpl, hst, hty, hrf, hsame, hlive, hch, hsv, hsx, Bool.not_true, Bool.not_false,
-        Bool.false_eq_true, ite_false, ite_true] at h1
+      refTy, rfl, hrf, ?_⟩ <;>
+      simp only [hpl, hst, hty, hrf, hsame, hlive, hch, hsv, hsx, Bool.not_true,
+        Bool.false_eq_true, ite_false] at h1
     · split at h1
       · contradiction
       · split at h1
         · contradiction
-        · next ok => simpa only [Bool.not_eq_true, Bool.not_eq_false'] using ok
+        · next ok => simpa only [Bool.not_eq_true, Bool.not_eq_false'] using! ok
     · split at h1
       · contradiction
-      · next ok => simpa only [Bool.not_eq_true, Bool.not_eq_false'] using ok
+      · next ok => simpa only [Bool.not_eq_true, Bool.not_eq_false'] using! ok
     · intro plain
       simp only [plain, bne_self_eq_false, Bool.false_eq_true, ite_false] at h1
       split at h1

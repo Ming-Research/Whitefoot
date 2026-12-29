@@ -272,24 +272,16 @@ example : Paired T.pair [.place (.field "hi")] [.field 1] :=
 
 example : ¬ Paired T.pair [.place (.field "hi")] [.field 0] := by
   intro h
-  unfold Paired at h
-  cases h with
-  | field eq _ =>
-    change some (1, u64) = some (0, _) at eq
-    cases eq
+  have bad : some (1 : Nat) = some 0 := HeaderPaths.Steps.fieldNumber h
+  cases bad
 
 example : Paired T.insn [.place (.payload "Branch" "t")] [.payload 1 0] :=
   .payload rfl rfl rfl .nil
 
 example : ¬ Paired T.insn [.place (.payload "Branch" "t")] [.payload 0 0] := by
   intro h
-  unfold Paired at h
-  cases h with
-  | payload vs tag _ _ =>
-    change some ["Jump", "Branch", "Halt"] = some _ at vs
-    cases vs
-    change some 1 = some 0 at tag
-    cases tag
+  have bad : some (1 : Nat) = some 0 := HeaderPaths.Steps.variantNumber h
+  cases bad
 
 end Fields
 

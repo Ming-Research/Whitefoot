@@ -73,4 +73,69 @@ theorem ended (A : Arrived E I h nexts a0 a v0 v w₀) (from_ : SummaryFrom σ E
   rw [Arrived.target_selected, A.choice_content hr hl hty, hp]
   simp [invalid]
 
+variable {T : Type} [DecidableEq T] {tc : TypeCells T} {own : σ.Ty → Option T}
+  {b : Body T} {pr : Nat → Query T → Bool} {j : Nat} {heads : Nat → Option String}
+  {input : AState T} {g : Holder T} {act : ActId}
+
+open SavedPaths HeaderBinder
+
+/-- Values of the indices recorded above a saved tail, or along the whole
+plain path. The incoming path may continue past the last recorded index. -/
+def Recorded (I S : State σ) (v w : SValuation) (incoming published : RefTarget) : Prop :=
+  ∀ x y, (x, y) ∈ published.path.subscripts.zip incoming.path.subscripts →
+    ∃ z, contentIn (evalAll σ v I) y = some (.owned (.int 64 false z)) ∧
+      typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true ∧
+      contentIn (evalAll σ w S) x = some (.owned (.int 64 false z))
+
+/-- Selection in an arbitrary covered valuation w, paired with the values
+given by the incoming edge at w₀. No equality between their indices is needed. -/
+theorem selected (read : Reading tc own b pr j heads E I h input)
+    (A : Arrived E I h nexts a0 a v0 v w₀) (K : InputSelects I a v)
+    (from_ : SummaryFrom σ E I h v w a)
+    (mem : g ∈ input.holders) (req : required (reboundAt b j) g = true)
+    (hp : a.place g.name = some (Place.binding act g.name))
+    (valid : σ.refValid a.history (Place.binding act g.name).root = true) :
+    let S := headerSummaries E h
+    ∃ ls d t x ty loc, (g.name, ls) ∈ h.summaries ∧ d ∈ ls ∧
+      incomingTargets I v g.name = [t] ∧ d.describes t = true ∧ d.root = t.root ∧
+      loc ∈ g.targets ∧ Matches tc own S j g.name d loc ∧
+      a.store.get? (Place.binding act g.name) = some x ∧
+      contentIn (evalAll σ w S) (h.choiceName g.name d.root) = some x ∧
+      (let u := h.target (headerBases E h) g.name d
+       (S.targetsOf S.nodes.length (h.summaryName g.name)).filter (RefTarget.selected w (evalAll σ w S)) = [u] ∧
+       targetAt σ S w a.store u x ty = true ∧ Recorded I S v w₀ t u) := by
+  obtain ⟨ls, hr⟩ := entry read.present mem req
+  obtain ⟨rty, hty, _⟩ := (summariesShape A.ok).done g.name ls hr
+  have href := A.ok.referent g.name ls hr
+  rw [hty] at href
+  obtain ⟨ty, href⟩ := Option.isSome_iff_exists.1 href
+  have href : σ.referent rty = some ty := href
+  obtain ⟨ev, hev, hevty⟩ := version_of_type hty
+  obtain ⟨ver, hv, hverty⟩ := A.roots g.name ev rty hev hevty
+  have nonformal := (formal_known A.wf A.shares.wf A.shares.known g.name).trans (A.ok.typed g.name ls hr).2
+  obtain ⟨p, hpl, hstore, typed⟩ := plain_agrees A.covers nonformal hv
+  obtain rfl := Option.some.inj (hp.symm.trans hpl)
+  obtain ⟨known, reads, described⟩ := A.described hr hv
+  obtain ⟨x, hx⟩ := K.held g.name ver hv known
+  have stored := hstore.trans hx
+  have range := inTypeRange_of_typedHeld (typed x rty stored hverty)
+  have source := K.live g.name ver _ x rty ty hv hp valid hx hverty href known reads
+  obtain ⟨t, sel, hat⟩ := source.source
+  have hm : t ∈ (I.targetsOf I.nodes.length ver).filter (RefTarget.selected v (evalAll σ v I)) :=
+    sel.symm ▸ List.mem_singleton_self _
+  have one := incoming_one hv sel
+  obtain ⟨d, hd, desc, _⟩ := described t (List.mem_filter.1 hm).1
+  have root := (described_path (i := fun _ => none) (j := fun _ => none) desc
+    (nameBase h g.name d.root) fun _ _ _ => rfl).1
+  obtain ⟨loc, hl, matched⟩ := read.paths g mem req ls hr ver hv t (List.mem_filter.1 hm).1 d hd desc
+  have picked := (sameSelection A from_ hr).trans (A.one_chosen hr hd hty hv hp valid hx range one root).2
+  obtain ⟨y, u, ty', hy, _, leads, pick, ⟨key, keyEq, content⟩, _⟩ :=
+    Identities.selected_target from_.1 hr hp valid
+  obtain rfl := Option.some.inj (stored.symm.trans hy)
+  obtain rfl := List.cons.inj (picked.symm.trans pick) |>.1
+  have eq : h.choiceName g.name d.root = key := Option.some.inj keyEq
+  subst key
+  exact ⟨ls, d, t, x, ty', loc, hr, hd, one, desc, root, hl, matched, stored, content, picked, leads,
+    fun _ _ pair => A.subscript_values hr hd one root (source.counted t hm hat) pair⟩
+
 end Kernel.HeaderPaths

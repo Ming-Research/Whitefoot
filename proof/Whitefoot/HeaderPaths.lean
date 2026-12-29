@@ -38,6 +38,18 @@ inductive Steps (σ : StateSetting) (tc : TypeCells T) (own : σ.Ty → Option T
      | _ => True) →
     Steps σ tc own ty ss ps → Steps σ tc own ty (.run k :: ss) (s :: ps)
 
+theorem Steps.fieldNumber {tc : TypeCells T} {own : σ.Ty → Option T} {ty f i ss ps}
+    (h : Steps σ tc own ty (.place (.field f) :: ss) (.field i :: ps)) :
+    (σ.field ty f).map Prod.fst = some i := by
+  cases h with
+  | field eq _ => rw [eq]; rfl
+
+theorem Steps.variantNumber {tc : TypeCells T} {own : σ.Ty → Option T} {ty v f k i ss ps}
+    (h : Steps σ tc own ty (.place (.payload v f) :: ss) (.payload k i :: ps)) :
+    (σ.variants ty).bind (indexIn v) = some k := by
+  cases h with
+  | payload vs tag _ _ => rw [vs]; exact tag
+
 /-- The actual ownership alternative, including the holder's own cover
 identity for a path of unknown depth. -/
 structure Matches (tc : TypeCells T) (own : σ.Ty → Option T) (st : State σ)
