@@ -1,4 +1,5 @@
 import Whitefoot.Walk
+import Whitefoot.SiteLaunches
 import Fixtures.CallForms
 import Fixtures.ReadPrograms
 import Whitefoot.Prelude.LinkedSites
@@ -105,16 +106,18 @@ def parameterPair : Option Bool :=
     "  place_back(window: a, value: 7_u8);",
     "  place_back(window: b, value: 8_u8);"]) [put, put] "put" 0
 
-def ringProgram : String × List CallForms.Pick :=
+def ringOf (cap : Nat) : String × List CallForms.Pick :=
   let byte := Ty.int 8 false
-  let ring := Ty.prelude "Ring" [byte] [.lit 2]
+  let ring := Ty.prelude "Ring" [byte] [.lit cap]
   (FirstCaseCorners.textOf (CallForms.mainOf [
-    "  let r = ring_new::<u8, 2>();",
+    s!"  let r = ring_new::<u8, {cap}>();",
     "  place_front(window: &r, value: 1_u8);",
     "  place_back(window: &r, value: 2_u8);",
     "  let b = 0_u8;", CallForms.exits "0_u8"]),
-    [("ring_new", [byte], [.lit 2]), ("place_front", [ring, byte], []),
+    [("ring_new", [byte], [.lit cap]), ("place_front", [ring, byte], []),
      ("place_back", [ring, byte], [])])
+
+def ringProgram := ringOf 2
 
 def ringPair : Option Bool := do
   let l ← CallForms.link ringProgram.1 ringProgram.2
@@ -125,14 +128,55 @@ def ringPair : Option Bool := do
   return (sitesOf l.prm l.src).any fun s =>
     s.fn == f.name && s.form == .run && s.positions.contains [2] && s.positions.contains [3]
 
+private def omitReads (l : CallForms.Linked) : CallForms.Linked :=
+  { l with src := { l.src with linked := l.src.linked.map fun (k, d) =>
+      (k, { d with effects := d.effects.filter (·.1) }) } }
+
+/-- A read of the reference binding itself cannot stand in for the
+declared read of its target. -/
+private def targetAccess (ctx : MemberCtx) (name : String) (use : Use) : Option SitePlace := do
+  let [p] := ctx.view.accesses.filterMap (fun a => do
+    let p ← a.place
+    guard (a.use == use && p.place == ⟨.refParam name, []⟩)
+    return p) | none
+  return p
+
+private def clockReadWrite (same : Bool) : Option Bool := do
+  let header := if same then "fn sample(c: &std::time::Clock) -> result: unit writes(c) {"
+    else "fn sample(c: &std::time::Clock, d: &std::time::Clock) -> result: unit reads(c), writes(d) {"
+  let other := if same then "c" else "d"
+  let l ← CallForms.link (FirstCaseCorners.textOf (helper [header,
+    "  let a = std::time::clock_share(clock: c);", s!"  let b = std::time::now(clock: {other});"]))
+  let l := omitReads l
+  let f ← l.src.fn? "sample"
+  let left := MemberCtx.of l.prm l.src f [] (.statement [0] [0])
+  let right := MemberCtx.of l.prm l.src f [] (.statement [0] [1])
+  let p ← targetAccess left "c" .read
+  let q ← targetAccess right other .write
+  guard (left.proved && right.proved && !left.view.mayWait && !right.view.mayWait)
+  let apart := siteSeparate (memberReads l.prm l.src) none p q
+  guard (apart == (if same then .unproved else .proved))
+  return (sitesOf l.prm l.src).any fun site =>
+    site.fn == f.name && site.form == .run && site.positions.contains [0] && site.positions.contains [1]
+
+#guard clockReadWrite true == some false
+#guard clockReadWrite false == some true
+
 def waiting : Option Bool := do
   let l ← CallForms.link (FirstCaseCorners.textOf (helper [
     "fn pause(d: std::time::Instant, c: &std::time::CancelWatch) -> result: unit reads(c) waits {",
     "  let t = std::time::sleep_until(deadline: d, cancel: c);", "  let x = 0_u8;"]))
+  let l := omitReads l
   let f ← l.src.fn? "pause"
   let ctx := MemberCtx.of l.prm l.src f [] (.statement [0] [0])
   let [(_, call)] := ctx.nodes.filter fun n => n.2.prod == "call" | none
   let target ← instanceAt l.prm f.name call
+  let _ ← targetAccess ctx "c" .read
+  let left := ctx.view.accesses
+  let right := (MemberCtx.of l.prm l.src f [] (.statement [0] [1])).view.accesses
+  guard ((left ++ right).all (·.place.isSome))
+  let sep := siteSeparate (memberReads l.prm l.src) none
+  guard (left.all fun a => right.all fun b => pairOk sep (fun _ => none) a b)
   return target.waits && ctx.view.mayWait && !(sitesOf l.prm l.src).any (·.fn == f.name)
 
 /-- Whether each iteration reads a different clock or all read clock zero.
@@ -219,6 +263,43 @@ def execution (takeSite : Bool) : Option Bool := do
 
 #guard execution false == some true
 #guard execution true == some true
+
+/-- Inspect the parent immediately before it launches the append. With no
+offsets or current targets the valuation and header lookup are unused. -/
+private def appendLaunch (code : LinkedCode SourcePt) (sites : SiteCode) (env : Env) :
+    Nat → Machine (CallPoint SourcePt) → Option Bool
+  | 0, _ => none
+  | n + 1, m => do
+    let next ← (nextMachines code env m).head?
+    if next.members.length <= m.members.length then
+      appendLaunch code sites env n next
+    else
+      let parent := LinkedPoints.machineOf m
+      let frame ← (parent.strand? []).bind (·.frames.head?)
+      let site ← sites.siteAt frame.point
+      guard (site.fn == "main" && site.form == .run && site.positions == [[2], [3]])
+      let member := (sites.launchView frame.point).member 0
+      let [_, some p] := (member.accesses.filter (·.use.writes)).map (·.place) | none
+      let name := binderName "r" [0]
+      guard (p.place == ⟨.binding name, [.part "Ring" .next]⟩ && p.current.isNone && p.offsets.isEmpty)
+      let st := launchStore parent frame
+      let r := Place.binding frame.act name
+      let slot := fun i => r.below (Layout.slotPath i)
+      guard (descriptor st r == some (1, 2, 3) && st.get? (slot 2) == some (.owned (CallForms.codeV 1)))
+      let select := fun (loc : Loc String) =>
+        (loc.select siteCells (fun _ => 0) st frame.act (fun _ => none)).map Sel.reach
+      let exactSlots ← select p.loc
+      let reachable ← select p.loc
+      return exactSlots == [slot 0] && reachable == [slot 0, slot 1] && !reachable.contains (slot 2)
+
+private def ringLaunch : Option Bool := do
+  let env := { CallForms.answering [(([], 0), Fixture.statusV 0)] with overlap := fun _ _ => true }
+  let program := ringOf 3
+  let l ← CallForms.link program.1 program.2 [] env
+  let c := l.code.withSites l.src l.prm
+  appendLaunch c (siteCodeOf { source := l.src, params := l.prm }) env 200 (Machine.start c)
+
+#guard ringLaunch == some true
 
 /-- The host records the call under the member origin in both orders.
 The exit status is obtained by the parent after the member returns. -/

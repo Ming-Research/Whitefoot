@@ -60,6 +60,7 @@ def hostFns : List (Fn Ty RelClause) := [
   hostFn "std::fs::close_directory_write"
     [⟨"factory", .ref, factoryTy⟩, ⟨"directory", .owned, hostTy "std::fs::DirectoryWrite"⟩]
     [.unit] (writes := ["factory"]) (waits := true),
+  hostFn "std::time::clock_share" [⟨"clock", .ref, clockTy⟩] [clockTy] (reads := ["clock"]),
   hostFn "std::time::now" [⟨"clock", .ref, clockTy⟩] [instantTy] (writes := ["clock"]),
   hostFn "std::time::instant_after" [⟨"instant", .owned, instantTy⟩, ⟨"nanoseconds", .owned, u64⟩] [instantTy],
   hostFn "std::time::nanoseconds_from" [⟨"earlier", .owned, instantTy⟩, ⟨"later", .owned, instantTy⟩] [u64],
