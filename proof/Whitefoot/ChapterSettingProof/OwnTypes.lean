@@ -50,7 +50,7 @@ theorem ownType_some {t : MT} {s : Ty} (h : ownType t = some s) :
     exact ⟨rfl, by assumption⟩
   | _ => cases h
 
-private theorem part_free {s : Ty} (h : runFree s = true) :
+theorem part_free {s : Ty} (h : runFree s = true) :
     partMode s = some (.owned s) ∧ ownType (.owned s) = some s := by
   cases s with
   | run p e => exact ((runFree_iff _).mp h p e List.mem_cons_self).elim
@@ -103,6 +103,7 @@ theorem structsPlain_ofProgram {pr : Modules.Params} {l3 : L3Params} {p : Module
         (fun q => !(decide (q.2.kind = .struct)) || q.2.variants.isEmpty) = true := by rfl
     have valid := List.all_eq_true.mp check (key, decl) fixed
     intro kind
+    change decl.kind = .struct at kind
     simpa [kind, List.isEmpty_iff] using valid
   obtain ⟨⟨m, file, view⟩, src, eq⟩ := List.mem_filterMap.mp own
   dsimp only at eq
@@ -114,7 +115,8 @@ theorem structsPlain_ofProgram {pr : Modules.Params} {l3 : L3Params} {p : Module
     have none : view.variants = [] := parts.1.1.1.2
     intro _
     simp only [elaborate, none, List.map_nil]
-  · simp [elaborate, enumKind]
+  · have isEnum : (view.kind == .enum) = true := by rw [enumKind]; rfl
+    simp [elaborate, isEnum]
 
 variable {I : ChapterInput} {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
 
@@ -191,18 +193,33 @@ private theorem fields_free (fields : FieldsRunFree I.inv) {t s : Ty}
           exact field_free fields hd h sub mem
   | _ => simp [L3.fieldTypes] at mem
 
-private theorem payload_free (fields : FieldsRunFree I.inv)
-    (h : ownable (.named id ts cs fs) = true) {d : Decl} (hd : I.inv.find? id = some d)
-    (parts : (rowOf I.inv (.named id ts cs fs)).parts = .payloadFieldsOwned)
-    {k i : Nat} {s : Ty}
-    (get : ((I.cells.variants (.named id ts cs fs))[k]?).bind (·[i]?) = some s) :
+private theorem payload_free (fields : FieldsRunFree I.inv) {t s : Ty} {us : List Ty}
+    (h : ownable t = true) (variant : us ∈ I.cells.variants t) (mem : s ∈ us) :
     runFree s = true := by
-  change ((L3.payloadTypes I.inv (.named id ts cs fs))[k]?).bind (·[i]?) = some s at get
-  simp only [L3.payloadTypes, parts, Inventory.declOf, hd] at get
-  obtain ⟨us, hu, hs⟩ := Option.bind_eq_some_iff.mp get
-  obtain ⟨v, hv, rfl⟩ := List.mem_map.mp (List.mem_of_getElem? hu)
-  exact field_free fields hd h (fun _ hf => List.mem_append_right _
-    (List.mem_flatMap.mpr ⟨v, Decl.mem_variantsByTag hv, hf⟩)) (List.mem_of_getElem? hs)
+  change us ∈ L3.payloadTypes I.inv t at variant
+  cases t with
+  | named d ts cs fs =>
+    cases parts : (rowOf I.inv (.named d ts cs fs)).parts <;>
+      simp only [L3.payloadTypes, parts, Inventory.declOf] at variant
+    all_goals first
+      | exact (List.not_mem_nil variant).elim
+      | cases hd : I.inv.find? d <;> rw [hd] at variant
+        · cases variant
+        · obtain ⟨v, hv, rfl⟩ := List.mem_map.mp variant
+          exact field_free fields hd h (fun _ hf => List.mem_append_right _
+            (List.mem_flatMap.mpr ⟨v, Decl.mem_variantsByTag hv, hf⟩)) mem
+  | _ => simp [L3.payloadTypes] at variant
+
+/-- Every immediate part in the ownership cells is a storable type.
+This includes entries, whose element is an option. -/
+theorem runFree_child (fields : FieldsRunFree I.inv) {t u : Ty} (h : runFree t = true)
+    (child : u ∈ I.cells.fields t ∨ (∃ vs ∈ I.cells.variants t, u ∈ vs) ∨ I.cells.elem t = some u) :
+    runFree u = true := by
+  have ok := (ownType_some (part_free h).2).2
+  rcases child with field | ⟨vs, variant, mem⟩ | slot
+  · exact fields_free fields ok field
+  · exact payload_free fields ok variant mem
+  · exact slot_free (I := I) ok slot
 
 theorem typesMatch (fields : FieldsRunFree I.inv) {sp : SourceStateParams I.chapterSetting}
     (same : ∀ t, sp.stateOf t = I.stateOf t) :
@@ -236,9 +253,9 @@ theorem typesMatch (fields : FieldsRunFree I.inv) {sp : SourceStateParams I.chap
     cases hn
     rw [hj] at hk
     cases hk
-    obtain ⟨parts, id, ts, cs, fs, d, rfl, hd, _⟩ := tagged_spec hvs
     obtain ⟨v, hv, hm⟩ := Option.bind_eq_some_iff.mp get
-    exact ⟨v, mapped (payload_free fields h hd parts hv) hm, hv⟩
+    obtain ⟨us, variant, mem⟩ := Option.bind_eq_some_iff.mp hv
+    exact ⟨v, mapped (payload_free fields h (List.mem_of_getElem? variant) (List.mem_of_getElem? mem)) hm, hv⟩
   elements t u s ht hu := by
     obtain ⟨rfl, h⟩ := ownType_some ht
     obtain ⟨_, v, hv, hm⟩ := element_spec (I := I) (t := s) (el := u) hu

@@ -49,6 +49,14 @@ example (sp : SourceStateParams input.chapterSetting) :
 
 local instance : DecidableEq Ty := Ty.decEq
 
+/-- The same element type does not turn an ordinary range into a keyed selection. -/
+example (p : RPlace Ty) (range : p.formsRange = true) :
+    let base := Ty.prelude "Array" [Ty.option Ty.u8] [.lit 1]
+    tyAgrees input.cells p base (.run false (Ty.option Ty.u8)) = true ∧
+      tyAgrees input.cells p base (Ty.entries Ty.u8) = false := by
+  simp only [tyAgrees, range, ↓reduceIte]
+  exact ⟨rfl, rfl⟩
+
 #guard startValue input.cells [] (fun _ => Ty.u8) Ty.u8 (byte 4)
 #guard typedHeld input.chapterSetting (.owned (byte 4)) (.owned Ty.u8)
 #guard !startValue input.cells [] (fun _ => Ty.u8) Ty.u8 (.int 16 false 256)
