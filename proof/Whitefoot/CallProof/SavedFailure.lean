@@ -663,7 +663,7 @@ theorem savedFailureUntilNextRow {f : Frame P} {name : String} {next : P} {v : O
       exact Classical.byContradiction (fun other => fails (fun h => (other h).elim))
     subst src
     obtain ⟨kept, held, nextAt⟩ := savedFailureAtContinuation root reach atNext stored releases values rows prior all
-    obtain ⟨y, here, _, _, _, _⟩ := nextAt
+    obtain ⟨y, here, run, same, frames, queue⟩ := nextAt
     have empty : y.pending = [] := by
       cases h : y.pending with
       | nil => rfl
@@ -672,7 +672,8 @@ theorem savedFailureUntilNextRow {f : Frame P} {name : String} {next : P} {v : O
         apply fails
         intro _
         simp [here, h]
-    exact .inr ⟨pre, post, u, w, y, labels, prior, kept, held, nextAt, here, empty, step, after⟩
+    exact .inr ⟨pre, post, u, w, y, labels, prior, kept, held,
+      ⟨y, here, run, same, frames, queue⟩, here, empty, step, after⟩
 
 #print axioms savedFailureUntilNextRow
 
