@@ -402,6 +402,24 @@ theorem entered :
     comparedApart (windows reads writes) (sig reads writes) (store filled) (params reads writes 0 1) = true :=
   comparedApart_of_apart judged (by decide +kernel)
 
+/-- Changing only the state's read to the length leaves the caller's
+comparison and even the full write list unchanged. Both arguments name
+the same window, so this read conflicts with the write of its length. -/
+def lengthRead : List RowRegion := [{ path := [], selection := .measure "len" }]
+
+theorem missing_read_correspondence :
+    ArgumentsApart (realization true 0 1) (machine filled) frame "main" 0 (site "w" "w") (callee row) (args 0 1) ∧
+    (windows lengthRead writes).rowWrites "grow" = (windows reads writes).rowWrites "grow" ∧
+    ¬ CallViewsAgree "grow" (sig lengthRead writes) typeOf (callee row) ∧
+    (comparisonParts (windows lengthRead writes) (sig lengthRead writes) (store filled)
+      (params lengthRead writes 0 1)).isSome = true ∧
+    comparedApart (windows lengthRead writes) (sig lengthRead writes) (store filled)
+      (params lengthRead writes 0 1) = false := by
+  refine ⟨judged, rfl, ?_, by decide +kernel, by decide +kernel⟩
+  intro agree
+  have same := agree.reads "a"
+  exact absurd same (by decide +kernel)
+
 /-- With both positions one, a row that writes `b[j]` is not apart, in either
 view. -/
 def clash : EffRow := [ent .reads "a" [.index "i"], ent .writes "b" [.index "j"]]
