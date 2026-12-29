@@ -25,7 +25,7 @@ theorem foundSymbol (xs : List (Sym × String)) (i : Sym) :
     rcases p with ⟨s, x⟩
     by_cases eq : s = i
     · subst s; simp
-    · simp [List.lookup, eq, ih]
+    · simp [List.lookup, eq, Ne.symm eq, ih]
 
 /-- The lowering's formation record (#1225), restricted to the first
 event's integer operands. It records a physical binding read, independently
@@ -61,12 +61,12 @@ theorem offsetTerm (cover : CoversUnder σ st a u) (formation : Formation b j st
         by_cases cap : e.capturesSymbol (.at n) = true
         · obtain ⟨offset, typed⟩ := site node e hn he cap
           cases hs : b.syms.lookup (.at n) with
-          | none => simp [symTerm, hn, he, cap, hs] at tr
+          | none => simp [symTerm, hn, hs] at tr
           | some r =>
             cases hx : st.sourceNameOf r with
-            | none => simp [symTerm, hn, he, cap, hs, hx] at tr
+            | none => simp [symTerm, hn, hs, hx] at tr
             | some x =>
-              have eq : Term.name x = t := by simpa [symTerm, hn, he, cap, hs, hx] using tr
+              have eq : Term.name x = t := by simpa [symTerm, hn, he, cap, hs, hx, guard] using tr
               subst t
               obtain ⟨ver, ty, hv, ht⟩ := typed r hs
               obtain ⟨y, hy, hr⟩ := Option.map_eq_some_iff.mp ((foundSymbol _ _).trans hs)
@@ -81,7 +81,7 @@ theorem offsetTerm (cover : CoversUnder σ st a u) (formation : Formation b j st
               have free : (a.frameOf st).bound = [] := rfl
               simp only [evalInt, evalVal, free, List.lookup, cell.lookup cover]
               rfl
-        · simp [symTerm, hn, he, cap] at tr
+        · simp [symTerm, hn, he, cap, guard] at tr
 
 /-- Both consequences of translating a question, before committing to
 any one extension of the key identities. -/

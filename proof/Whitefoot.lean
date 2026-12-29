@@ -1959,6 +1959,7 @@ import Whitefoot.ArrivalValues
 import Whitefoot.QueryReads
 import Whitefoot.QueryComparison
 import Whitefoot.QueryPath
+import Whitefoot.QueryBase
 import Whitefoot.DescribeProof.SitePrepares
 import Whitefoot.DescribeProof.SiteReturn
 import Whitefoot.DescribeProof.SiteResume
