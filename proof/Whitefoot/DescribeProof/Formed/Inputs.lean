@@ -136,7 +136,7 @@ theorem distinct_keys (chains : List (EdgeChain σ)) :
     ((EdgeLayout.distinctChains chains).map chainKey).Nodup := by
   have sub := representative_keys chainKey
     (fun k => chains.find? (fun c => chainKey c == k))
-    (fun k b h => beq_iff_eq.mp (List.find?_some h)) (chains.map chainKey).eraseDups
+    (fun k b h => beq_iff_eq.mp (List.find?_some (p := fun c => chainKey c == k) h)) (chains.map chainKey).eraseDups
   exact sub.nodup (nodup_erased _ _ (Nat.le_refl _))
 
 theorem distinct_origin (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
@@ -154,7 +154,7 @@ theorem distinct_rep (chains : List (EdgeChain σ)) {c : EdgeChain σ} (h : c �
   | none => exact absurd (beq_self_eq_true _) (List.find?_eq_none.mp found c h)
   | some b =>
     exact ⟨b, List.mem_filterMap.mpr ⟨chainKey c,
-      List.mem_eraseDups.mpr (List.mem_map.mpr ⟨c, h, rfl⟩), found⟩, beq_iff_eq.mp (List.find?_some found)⟩
+      List.mem_eraseDups.mpr (List.mem_map.mpr ⟨c, h, rfl⟩), found⟩, beq_iff_eq.mp (List.find?_some (p := fun t => chainKey t == chainKey c) found)⟩
 
 /-- Within a function, each join's inputs come from different points. -/
 theorem fn_inputs (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
@@ -210,8 +210,8 @@ theorem fn_inputs (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (
         ((List.filter_sublist.map _).nodup (distinct_keys _)) fun a ha b hb same => ?_
       obtain ⟨ma, da⟩ := List.mem_filter.mp ha
       obtain ⟨mb, db⟩ := List.mem_filter.mp hb
-      have dst : a.1.dst = b.1.dst := (beq_iff_eq.mp (Bool.and_eq_true.mp da).1).trans
-        (beq_iff_eq.mp (Bool.and_eq_true.mp db).1).symm
+      simp only [Bool.and_eq_true, beq_iff_eq] at da db
+      have dst : a.1.dst = b.1.dst := da.1.trans db.1.symm
       obtain ⟨u, hu, eu, au⟩ := distinct_origin prm sp src f ma
       obtain ⟨v, hv, ev, bv⟩ := distinct_origin prm sp src f mb
       change a.1.src = b.1.src at same

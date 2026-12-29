@@ -439,7 +439,7 @@ theorem output_machine {p u : SPt} (plain : tagClass p.tag = 0) :
       | none => exact hr
       | some _ => exact List.mem_of_find?_eq_some next
     · intro eq
-      exact absurd ((beq_iff_eq.mp (List.find?_some found)).trans eq) (off _ hr)
+      exact absurd ((beq_iff_eq.mp (List.find?_some (p := fun t : EdgeLayout.Occurrence σ => t.point == u) found)).trans eq) (off _ hr)
 
 /-- A plain predecessor is its own representative. Sharing an earlier
 read cannot make a different machine statement supply its actions. -/
@@ -704,7 +704,8 @@ theorem initial_rep (reads group : List (EdgeLayout.Occurrence σ))
   cases found : group.find? (fun b => key b == key r) with
   | none => exact absurd (beq_self_eq_true _) (List.find?_eq_none.mp found r hr)
   | some b =>
-    have eq : inputKey reads b = inputKey reads r := beq_iff_eq.mp (List.find?_some found)
+    have eq : inputKey reads b = inputKey reads r :=
+      beq_iff_eq.mp (List.find?_some (p := fun t => key t == key r) found)
     unfold inputKey at eq
     rw [direct] at eq
     cases prev : previousRead reads b.input.1 with
