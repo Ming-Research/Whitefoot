@@ -1,4 +1,5 @@
 import Whitefoot.CallProof.Answers
+import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.CallProof.KeyAnswers
 import Whitefoot.StateProof.ComparedCalls
 import Whitefoot.DescribeProof.Returns.Compared
@@ -566,6 +567,120 @@ theorem changed :
   refine ⟨?_, by decide +kernel, by decide +kernel⟩
   intro agree
   exact absurd (agree.reads "a") (by decide +kernel)
+
+open RegionReads
+
+theorem beside (rs : List RowRegion) : WordsBesideSlots (setting rs) window := by
+  intro a q wd mem
+  cases q with
+  | measure m =>
+    change wd ∈ (if m == "len" then some [0] else (none : Option Path)).toList ++ [] at mem
+    split at mem
+    · rename_i hm
+      have eq : wd = [0] := List.mem_singleton.mp mem
+      subst wd
+      exact ⟨0, [], rfl, by decide, fun _ => .inr (.inr ⟨m, rfl, if_pos hm⟩)⟩
+    · cases mem
+  | slot z | segment z =>
+    obtain rfl : wd = [0] := List.mem_singleton.mp mem
+    exact ⟨0, [], rfl, by decide, fun _ => .inl rfl⟩
+  | rowSlots sel =>
+    obtain rfl : wd = [0] := List.mem_singleton.mp mem
+    exact ⟨0, [], rfl, by decide, fun _ => .inr (.inl ⟨sel, rfl⟩)⟩
+
+theorem alike (rs : List RowRegion) :
+    SlotsAlike (setting rs) atCall.tc (Shaped atCall.tc) .record window u64 where
+  element := rfl
+  sequence := rfl
+  layout := beside rs
+  words := by
+    intro a shape
+    unfold Shaped at shape
+    obtain ⟨_, _, _, _, n, _, _, c, _, _, h, _, _, _, _, rfl⟩ := window_form shape
+    exact ⟨n.toNat, h.toNat, c.toNat, rfl, rfl, rfl, fun _ => (window_iff.mp shape).1.2.1⟩
+  slot := by
+    intro _ a n h c _ hn hh hc z k hit
+    simp only [setting, hn, hh, hc, Option.bind_eq_bind, Option.bind_some, guard, Option.pure_def] at hit
+    split at hit
+    · rename_i hz
+      exact ⟨z.toNat, (Int.toNat_of_nonneg hz.1).symm, hz.2, (Option.some.inj hit).symm⟩
+    · cases hit
+  found := by
+    intro _ a n h c _ hn hh hc j hj
+    simp [setting, hn, hh, hc, guard, hj]
+  page := by
+    intro _ a n h c _ _ _ _ x idx z ks _ impossible
+    cases impossible
+  window := by
+    intro _ a n h c _ hn hh hc w idx ks hit
+    change slots a (.window (partWord w)) = some ks at hit
+    have part : windowPart? (partWord w) = some w := by cases w <;> rfl
+    simp only [slots, part, hn, hh, hc, Option.bind_eq_bind, Option.bind_some, Option.pure_def] at hit
+    exact (Option.some.inj hit).symm
+  segment := by intro h; cases h
+
+private def aReads := formalReads (setting reads) (signature reads) "a"
+private def bReads := formalReads (setting reads) (signature reads) "b"
+
+theorem indexListed :
+    EntryListed (setting reads) atCall.tc (callee row) atCall aReads window .record where
+  rows := by
+    intro eval val positions r mem
+    obtain rfl : r = { path := [.index "i"] } := List.mem_singleton.mp mem
+    have pos := positions false ⟨.refParam "a", [.index "i"]⟩
+      ⟨.refParam "a", [.index .record (symIx "i")]⟩ List.mem_cons_self rfl
+      0 _ _ _ _ rfl rfl (.index "i" .record (symIx "i")) (.name "i") List.mem_cons_self rfl
+    refine ⟨ent .reads "a" [.index "i"], List.mem_cons_self, rfl, fun h => nomatch h,
+      rfl, [.index .record (symIx "i")], rfl, ?_, fun h => nomatch h⟩
+    have eq := pos.2.2 "i" rfl
+    change Seen _ _ _ _ _ window [((eval (.name "i")).map ObservationStep.index).getD .missing]
+      [.index .record (symIx "i")] ∧ _
+    rw [eq]
+    exact ⟨.index rfl (fun _ e => Int.ofNat_inj.mp e) (alike reads) (.cut _ _),
+      .index rfl (u := .u64) rfl rfl (.nil _)⟩
+  contracts := by intro _ _ _ _ h; cases h
+  selects := by
+    intro r mem
+    obtain rfl : r = { path := [.index "i"] } := List.mem_singleton.mp mem
+    exact ⟨⟨fun _ _ tc h => by cases h; rfl, fun _ _ => trivial⟩, fun _ _ => ⟨trivial, trivial⟩⟩
+  ranges := by intro h; cases h
+
+theorem writesListed :
+    EntryListed (setting reads) atCall.tc (callee row) atCall bReads window .record where
+  rows := by
+    intro eval val _ r mem
+    change r ∈ [({ path := [], selection := .window "next" } : RowRegion),
+      { path := [], selection := .measure "len" }] at mem
+    rcases List.mem_cons.mp mem with rfl | mem
+    · have goes : Goes (setting reads) atCall.tc bReads (fun x => eval (.name x)) val window .record
+          [.group (.window "next")] [.part .record .next] :=
+        ⟨.window (w := .next) rfl (alike reads), .many (u := .u64) rfl rfl rfl rfl⟩
+      refine ⟨ent .writes "b" [.part .next], by decide +kernel, rfl, fun _ => rfl, rfl,
+        [.part .record .next], rfl, goes, fun _ => ⟨goes, fun _ => ?_, fun h => nomatch h⟩⟩
+      change Whole val [.group (.window "next")] [.part .record .next]
+      refine ⟨rfl, by simp, by simp, ?_⟩
+      intro i z b s h
+      cases i <;> simp at h
+    · cases List.mem_singleton.mp mem
+      have goes : Goes (setting reads) atCall.tc bReads (fun x => eval (.name x)) val window .record
+          [.measure "len"] [.measure Layout.len] :=
+        ⟨.measure (fun _ _ h => (Option.some.inj h).symm) (beside reads), .measure (u := .u64) _ rfl rfl⟩
+      exact ⟨ent .writes "b" [.measure "len"], by decide +kernel, rfl, fun _ => rfl, rfl,
+        [.measure Layout.len], rfl, goes, fun _ => ⟨goes, fun h => nomatch h, fun _ => ⟨_, List.mem_cons_self⟩⟩⟩
+  contracts := by intro _ _ _ _ h; cases h
+  selects := by
+    intro r mem
+    change r ∈ [({ path := [], selection := .window "next" } : RowRegion),
+      { path := [], selection := .measure "len" }] at mem
+    rcases List.mem_cons.mp mem with rfl | mem
+    · refine ⟨trivial, fun b h => ?_⟩
+      cases h
+      exact ⟨selects reads, fun _ _ => trivial⟩
+    · cases List.mem_singleton.mp mem
+      refine ⟨trivial, fun b h => ?_⟩
+      cases h
+      exact ⟨rfl, trivial⟩
+  ranges := by intro h; cases h
 
 end CheckedWindow
 end Grow
