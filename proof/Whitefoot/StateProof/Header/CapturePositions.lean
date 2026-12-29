@@ -26,9 +26,9 @@ theorem converted_positions {r : SRoot} {pre : List StepTag} {ss : List (StepR T
       cases step <;> simp only [StepR.atHeader, StepR.syms, List.map_cons, List.map_nil, List.cons.injEq]
       all_goals
         first
-        | rfl
-        | exact ⟨atStep 0 _ rfl, rfl⟩
-        | exact ⟨atStep 0 _ rfl, atStep 1 _ rfl, rfl⟩
+        | exact True.intro
+        | exact ⟨atStep 0 _ rfl, True.intro⟩
+        | exact ⟨atStep 0 _ rfl, atStep 1 _ rfl, True.intro⟩
     rw [one]
 
 private theorem same_count {p q : SPath} {here incoming : String → Option Int}
@@ -109,7 +109,7 @@ theorem arrived_reading [DecidableEq T] {C P : Type} [Code C P] {d : RowDone C P
     (path : SamePath (contentIndex (evalAll σ u S)) (contentIndex (evalAll σ entry I)) p.path front)
     (records : HeaderPaths.Recorded I S entry u t p)
     (incoming : ∀ h ∈ d.output.holders, h.name = x.name → ∀ w,
-      Tracked d G d.store d.events (history d origin d.node.evs.reverse) h w →
+      Tracked d G d.store d.events (CaptureArrival.history d origin d.node.evs.reverse) h w →
       loc.known.root = w.loc.known.root →
       IncomingPositions I entry t w.loc.known.steps (d.R.val d.m d.f) p.path.subscripts.length)
     {sym : Sym} {y : String} (member : sym ∈ ps.flatMap StepR.syms)
@@ -122,7 +122,7 @@ theorem arrived_reading [DecidableEq T] {C P : Type} [Code C P] {d : RowDone C P
   have same : name = y := by
     cases sym with
     | «at» _ => simp [identityIn] at key
-    | header .. => exact Option.some.inj (key.symm.trans read)
+    | header _ _ _ _ _ => exact Option.some.inj (key.symm.trans read)
   subst name
   exact ⟨_, value, Int.natCast_nonneg _, rfl⟩
 

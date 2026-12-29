@@ -5,7 +5,7 @@ import Whitefoot.OwnProofs.CapturePrefix
 import Whitefoot.OwnProofs.CaptureTransport
 import Whitefoot.QueryReads
 import Whitefoot.SafetyProof.PrefixInduction
-import Whitefoot.StateProof.Header.CapturePositions
+import Whitefoot.StateProof.Header.CaptureAnswers
 import Whitefoot.WalkClosure
 
 /-! # Reading captured values at an arrival -/
@@ -93,15 +93,6 @@ def located (lo : Nat) (v : Valuation) :=
     (fun r => if r == xs.root then some "Array<u64>" else none) a)
 
 #guard located 0 (values 0) == [true, true, true]
-/-- The state may stop before the range. The delivered path still
-records both endpoints and the index of the element below it. -/
-example (v : Valuation) :
-    let ss : List (StepR String) := [.range "Array<u64>" 3 4, .index "Range<u64>" 5]
-    ((headerSteps 2 "d" (.binding "xs") [] ss).flatMap StepR.syms).map (combine 2 picked v) =
-      [v (.at 3), v (.at 4), v (.at 5)] := by
-  let l : Loc String := .path ⟨.binding "xs", [.range "Array<u64>" 3 4, .index "Range<u64>" 5]⟩
-  exact converted_positions (equations 2 "d" picked v l rfl)
-
 #guard located 1 (values 0) == [false, true, true]
 
 /-- Empty ranges at distinct offsets have the same held value. -/
@@ -243,6 +234,15 @@ def prior (lo hi : Nat) : Valuation
   | .at 2 => 1
   | .at 4 => 2
   | _ => 0
+
+/-- The state may stop before the range. The delivered path still
+records both endpoints and the index of the element below it. -/
+example (v : Valuation) :
+    let ss : List (StepR String) := [.range "Array<u64>" 3 4, .index "Range<u64>" 5]
+    ((headerSteps 2 "d" (.binding "xs") [] ss).flatMap StepR.syms).map (combine 2 picked v) =
+      [v (.at 3), v (.at 4), v (.at 5)] := by
+  let l : Loc String := .path ⟨.binding "xs", [.range "Array<u64>" 3 4, .index "Range<u64>" 5]⟩
+  exact converted_positions (equations 2 "d" picked v l rfl)
 
 #guard located 1 (combine 2 picked (prior 1 2)) == [true, true, true]
 #guard selected 1 (combine 2 picked (prior 0 1)) == [false, true, true]
