@@ -114,6 +114,18 @@ theorem read_formation_operand {C P : Type} [Code C P] {d : RowContext C P Ty}
     obtain ⟨held, actual⟩ := RowShape.advance_found x.advance (by rw [read]; decide)
     exact ⟨name, held, rfl, read, place, by simpa only [place] using actual⟩
 
+/-- The occurrence's record uses the value found at the indicated access
+of this row. This also distinguishes two reads of one binding separated
+by a write. -/
+theorem recorded_formation_operand {C P : Type} [Code C P] {d : RowContext C P Ty}
+    (x : RowAccess d.toRowRun) {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} {n : Nat}
+    (event : x.atEvent pre e sa) (operand : sa ∈ symRead d.b (.at n)) :
+    ∃ name held, (d.b.syms.find? (·.1 == .at n)).map Prod.snd = some name ∧
+      x.access.kind = .read ∧ x.access.place = Place.binding d.f.act name ∧
+      foundAt d.snapshot (RowEvent.accesses d.events) (RowEvent.accesses x.prior).length = some held := by
+  obtain ⟨name, held, written, read, place, actual⟩ := read_formation_operand x event operand
+  exact ⟨name, held, written, read, place, x.found.trans (place.symm ▸ actual)⟩
+
 /-- The formation's own candidate satisfies the selection invariant at
 the binding access when the places it formed are present. -/
 theorem selection_at_binding {C P : Type} [Code C P] (d : RowContext C P Ty) (x : RowAccess d.toRowRun)

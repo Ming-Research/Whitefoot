@@ -62,6 +62,33 @@ when more than one operation in a formation uses that occurrence. -/
 def compatible (b : Body Ty) (k : Nat) (reads : List (Nat × Nat)) : Bool :=
   reads.all fun pair => freshAt b k pair.1 && reads.lookup pair.1 == some pair.2
 
+/-- Repeated reads of the written occurrence may contribute multiple
+records. The value at the first lookup is the same as at every such cut. -/
+theorem compatible_of_reads {reads : List (Nat × Nat)}
+    (fresh : ∀ n v, (n, v) ∈ reads → freshAt b k n = true)
+    (same : ∀ n v w, (n, v) ∈ reads → (n, w) ∈ reads → v = w) :
+    compatible b k reads = true := by
+  apply List.all_eq_true.mpr
+  rintro ⟨n, v⟩ member
+  refine Bool.and_eq_true_iff.mpr ⟨fresh n v member, beq_iff_eq.mpr ?_⟩
+  have lookup (xs : List (Nat × Nat)) (included : xs ⊆ reads) (present : (n, v) ∈ xs) :
+      xs.lookup n = some v := by
+    induction xs with
+    | nil => simp at present
+    | cons pair rest ih =>
+      obtain ⟨key, value⟩ := pair
+      rw [List.lookup_cons]
+      by_cases eq : n = key
+      · subst key
+        have values := same n value v (included List.mem_cons_self) (included present)
+        simp [values]
+      · rw [beq_eq_false_iff_ne.mpr eq]
+        apply ih (fun _ m => included (List.mem_cons_of_mem _ m))
+        rcases List.mem_cons.mp present with hit | tail
+        · exact (eq (congrArg Prod.fst hit)).elim
+        · exact tail
+  exact lookup reads (fun _ m => m) member
+
 def renew (k : Nat) (picked : String → Option (Loc Ty)) (reads : List (Nat × Nat))
     (old : Valuation) : Valuation
   | .at n => (reads.lookup n).getD (old (.at n))
