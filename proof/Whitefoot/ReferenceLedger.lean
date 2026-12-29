@@ -174,6 +174,11 @@ def Ledger.deliver (L : Ledger) (v : MemberAt) (own : ActId) (st : Store) : Ledg
     headers := fun a key => if L.sendsHeader v own st a key then L.headers own key else L.headers a key
     saved := fun a key => L.sendsHeader v own st a key || L.saved a key }
 
+def Ledger.ordinary (L : Ledger) (w : RefFlow) (f : Frame SourcePt) (st : Store) : Ledger :=
+  { L.leave w f with
+    refs := fun a r =>
+      if a = f.act then some (w.binds (w.nodeAt f.point) st f (L.now w.reads f.act) r) else L.refs a r }
+
 /-- Preparation stays at the same input. Launch crosses the header but
 does not execute the first member. A returning member has no source step. -/
 def Ledger.row (L : Ledger) (c : SiteCode) (w : RefFlow) (f : Frame SourcePt) (st : Store) : Ledger :=
@@ -184,11 +189,8 @@ def Ledger.row (L : Ledger) (c : SiteCode) (w : RefFlow) (f : Frame SourcePt) (s
     match f.point.caller with
     | some (.member v) =>
       if c.hasMember v && f.point.phase == memberReturnPhase then L.deliver v f.act st
-      else ordinary
-    | _ => ordinary
-where
-  ordinary : Ledger := { L.leave w f with refs := fun a r =>
-    if a = f.act then some (w.binds (w.nodeAt f.point) st f (L.now w.reads f.act) r) else L.refs a r }
+      else L.ordinary w f st
+    | _ => L.ordinary w f st
 
 /-- The first activation of each new member inherits the launcher's
 records. A new call starts with its own entry targets. -/
