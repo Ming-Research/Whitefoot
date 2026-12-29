@@ -327,4 +327,64 @@ def swap (g : String) : Option (Loc String) :=
 
 end Combining
 
+namespace EmptyRangePrefix
+
+open Combining
+
+def source : Body String :=
+  { locals := [("r", "Range<u64>", .ref)]
+    syms := [(.at 0, "lo0"), (.at 1, "hi0"), (.at 2, "lo1"), (.at 3, "hi1")] }
+
+def bindRange (act : ActId) (n next : Nat) : Row Probe.Pt :=
+  OwnFixture.captureRow source act
+    (OwnFixture.at_ "xs" [.range "Array<u64>" (.at n) (.at (n + 1))]) fun keys sel =>
+    .write (Place.binding act "r") (sel.capture keys) (.finish (.goto (0, next)))
+
+/-- Both inputs reach the same join and loop head, through distinct formation rows. -/
+def code : Script := ⟨[[
+  fun act => .finish (.host "choose" [] false (Place.binding act "choice") [] (0, 1)),
+  fun act =>
+    let branch : Row Probe.Pt := .read (Place.binding act "choice") fun choice =>
+      match choice with
+      | .owned (.int _ _ 0) => .finish (.goto (0, 2))
+      | _ => .finish (.goto (0, 3))
+    .write (Place.binding act "xs") (.owned (.fullArray [OwnFixture.u 1, OwnFixture.u 2]))
+      (.write (Place.binding act "lo0") (.owned (OwnFixture.u 0))
+      (.write (Place.binding act "hi0") (.owned (OwnFixture.u 0))
+        (.write (Place.binding act "lo1") (.owned (OwnFixture.u 1))
+          (.write (Place.binding act "hi1") (.owned (OwnFixture.u 1)) branch)))),
+  fun act => bindRange act 0 4,
+  fun act => bindRange act 2 4,
+  fun act => OwnFixture.captureRow source act (OwnFixture.via "r") fun keys sel =>
+    .write (Place.binding act "alias") (sel.capture keys) (.finish (.goto (0, 5))),
+  fun _ => .finish (.goto (0, 6)),
+  fun act => bindRange act 2 5
+]]⟩
+
+def prefix (right : Bool) : Option (Machine Probe.Pt) :=
+  let env : Env := { inputs := { hostOutcome := fun _ _ =>
+    .owned (OwnFixture.u (if right then 1 else 0)) } }
+  (List.range 4).foldl (fun m _ => m.bind fun now => stepBy code env now [])
+    (some (Machine.start code))
+
+def captured (m : Machine Probe.Pt) : Bool :=
+  ["r", "alias"].all fun name =>
+    match m.store.root? (.binding a name) with
+    | some held => held.targets == some [] && held.base == some xs.run
+    | none => false
+
+#guard [false, true].all fun right => (prefix right).any captured
+
+def arrived (right : Bool) : Bool := (prefix right).any fun m =>
+  let r : Holder String := { name := "r", targets := [.path HeaderIdentity.range] }
+  let first := combine 2 (arm false) offsets
+  let second := combine 2 (arm true) offsets
+  holderSelected OwnFixture.cells first m.store a r &&
+    holderSelected OwnFixture.cells second m.store a r &&
+    matchesArm right first
+
+#guard [false, true].all arrived
+
+end EmptyRangePrefix
+
 end Kernel.ArrivalValues
