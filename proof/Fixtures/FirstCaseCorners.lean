@@ -8,7 +8,7 @@ import Whitefoot.FirstCase
 `Fixtures/FirstCase.lean` checks the rows and views `Whitefoot/Rows.lean` and
 `Whitefoot/SourceViews.lean` derive on the first concurrent case and a few
 programs written for them. These checks run the same derivation on other
-source forms and compare it with what the draft specification states:
+source forms and compare it with what the specification states:
 
 - where [WAIT-3] puts the join of a binding statement's starting call when a
   later statement of its block holds a `break`, `continue`, delivery or

@@ -18,9 +18,6 @@ namespace SecondCaseRuns
 
 open Kernel
 
-/-- The transcription has no overlap site, so no point of it is a member's. -/
-instance : PointReading OwnFixture.Pt := {}
-
 -- A two-element array distinguishes the slot count from the four
 -- outer parts of storage. A flat four-element aggregate has no slots.
 private def twoWords := OwnFixture.storage 2 2 0 [some (u64V 7), some (u64V 9)]
@@ -486,7 +483,7 @@ private def loopWrites (t : Tree) : Option (List (String × SPath)) := do
   let c := secondCaseSymOf (readSource t)
   let pt : SPt := { fn := "main", pos := [4, 0, 0], tag := "header" }
   let .header _ _ h := SymCode.into c pt | none
-  h.writes.mapM fun (r, c) => if c.word.isNone then some (r, c.path) else none
+  (h.writes.filter fun w => h.counted.map (·.root) != some w.1).mapM fun (r, c) => if c.word.isNone then some (r, c.path) else none
 
 #guard (loopWrite true).bind loopWrites == some []
 #guard (loopWrite false).bind loopWrites == some [(binderName "a" [1], [])]
@@ -533,12 +530,13 @@ private def countVersionKept (t : Tree) : Option Bool := do
 -- A header lists a direct assignment only when a path from it reaches a
 -- next-header input of the loop: one that returns, or breaks out of the
 -- loop, does not [STATE-5]. The loop is at position [3]; `m` is declared at
--- [1] and `k` at [2].
+-- [1] and `k` at [2]. A counted loop lists its counter besides, which
+-- `Fixtures/LoopStretches.lean` checks.
 private def headerWritesAt (lines : List String) (loopPos : SPos) : Option (List (String × SPath)) := do
   let t ← replaceFill (["  let m = 0_u64;", "  let k = 0_u64;"] ++ lines)
   let c := secondCaseSymOf (readSource t)
   let .header _ _ h := SymCode.into c { fn := "main", pos := loopPos, tag := "header" } | none
-  h.writes.mapM fun (r, c) => if c.word.isNone then some (r, c.path) else none
+  (h.writes.filter fun w => h.counted.map (·.root) != some w.1).mapM fun (r, c) => if c.word.isNone then some (r, c.path) else none
 
 private def sameWrites (got? : Option (List (String × SPath))) (want : List (String × SPath)) : Bool :=
   got?.any fun got => got.length == want.length && want.all got.contains

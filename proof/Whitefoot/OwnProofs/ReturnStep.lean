@@ -86,7 +86,6 @@ private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet 
       chain := .refl
       nd
       ranges := (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2
-      unprepared := unprepared_same h.machine nd h.waits.unprepared
       own := fun _ live => h.live_own live
       machine := fun _ special => h.machine_dead special
       declared := fun _ _ decl => h.own_type decl
@@ -113,21 +112,20 @@ private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet 
       valid := fun _ _ _ ref => ref
       fit := fun _ _ _ _ fits => fits
       word := fun _ _ _ _ fits => fits
-      temps := fun _ _ _ fits => fits
       quiet := fun _ mem _ root _ value => hole_owned old mem root value }
   exact carries.agrees old
 
 /-- So for every frame that waits below the running one. -/
-private theorem below_retyped (stack : d.st.frames = d.f :: callers)
+theorem below_retyped (stack : d.st.frames = d.f :: callers)
     (before : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) (quiet : d.node.beginsAtomic = false)
     (nd : (d.store.roots.map (·.1)).Nodup) {N : Machine P} (store : N.store = d.store) :
     ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame P), (above :: rest) <:+ d.st.frames →
       (d.R.valuedAt d.m).SuspendedAgree N d.st.frames holes above rest →
       (d.R.valuedAt d.m).SuspendedAgree N callers holes above rest
-  | [], _, _, _, _ => by simp [Realized.SuspendedAgree]
+  | [], _, _, _, _ => by simp [SeqRun.SuspendedAgree]
   | g :: rest, holes, above, suffix, old => by
     obtain ⟨fn, r, b, a, h, share, _⟩ := callers_here stack before suffix
-    simp only [Realized.SuspendedAgree] at old ⊢
+    simp only [SeqRun.SuspendedAgree] at old ⊢
     obtain ⟨⟨fn', r', b', a', point, body, state, held⟩, waiting, pending, older⟩ := old
     obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node h point body state
     refine ⟨⟨fn', r', b', a', point, body, state, ?_⟩, waiting, pending,
@@ -195,29 +193,30 @@ theorem popped (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ctl = .ret result
   have old := below_retyped stack before (return_quiet d ctl) nd store (g :: fs) [] d.f
     (by rw [stack]; exact List.suffix_refl _) waits
   have lower := callers_lower stack
-  have closed : EarlierRefs d.f.act.2 (RowControl.rowMachine d).store := by
+  have closed : EarlierRefs d.R.order.rank (d.R.order.rank d.f.act) (RowControl.rowMachine d).store := by
     rw [store]
     exact earlierAfterRow d.reached d.running d.ran _
-  have keys : KeysBelow d.f.act.2 (RowControl.rowMachine d).store := by
+  have keys : KeysBelow d.R.order.rank (d.R.order.rank d.f.act) (RowControl.rowMachine d).store := by
     rw [store]
     exact keysAfterRow d.reached d.running d.ran _
-  have valid : KeepsHeldValid d.f.act.2 (RowControl.rowMachine d).store (RowControl.rowMachine d).trace
+  have valid : KeepsHeldValid d.R.order.rank (d.R.order.rank d.f.act) (RowControl.rowMachine d).store
+    (RowControl.rowMachine d).trace
       (dropped d).trace := by
     refine closed.endValid (act := d.f.act) keys (row_record d) (fun r w ts held targets => ?_) d.strand
     rw [store] at held
     obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.ran r w ts held targets
     exact ⟨i, last⟩
-  have view : BelowView d.f.act.2 (RowControl.rowMachine d).store (dropped d).store := by
+  have view : BelowView d.R.order.rank (d.R.order.rank d.f.act) (RowControl.rowMachine d).store (dropped d).store := by
     rw [store]
-    exact BelowView.drop d.store d.f.act
-  have types : ∀ q, RootBelow d.f.act.2 q → d.R.rootTy (g :: fs) (dropped d).store q =
+    exact BelowView.drop (rank := d.R.order.rank) d.store d.f.act
+  have types : ∀ q, RootBelow d.R.order.rank (d.R.order.rank d.f.act) q → d.R.rootTy (g :: fs) (dropped d).store q =
       d.R.rootTy (g :: fs) (RowControl.rowMachine d).store q := by
     intro q _
     rw [store]
     exact congrFun (drop_types stack fun _ hx => hx) q
   have ranges : rangesWellFormed (dropped d).store = true :=
     RootKept.dropActivation_ranges d.f.act (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2
-  simp only [Realized.SuspendedAgree, List.nil_append] at old
+  simp only [SeqRun.SuspendedAgree, List.nil_append] at old
   obtain ⟨⟨fn, j, b, a, point, body, state, agree⟩, _, pending, older⟩ := old
   have middle := lower g List.mem_cons_self
   refine ⟨⟨fn, j, b, a, point, body, state,
@@ -257,7 +256,7 @@ theorem source_fixed (stack : d.st.frames = d.f :: g :: fs)
   rcases src with ⟨e, he, writes, z, hz, cover⟩ | ⟨x, root, _⟩ | ⟨o, root, _⟩
   · have below := d.reached.stack d.running.2.1 d.running.2.2.1
     rw [stack, StackBelow] at below
-    simp only [Realized.SuspendedAgree] at before
+    simp only [SeqRun.SuspendedAgree] at before
     exact writesNotConstant fs _ g _ before.2.2.2 below.2.2.2 fi next b point body
       z (WriteSource.entry_place he writes hz) c ((ov_covers_iff.mp cover).1.symm.trans eq)
   · rw [root] at eq
@@ -275,6 +274,7 @@ abbrev callerFrames (d : RowDone C P Ty) (g : Frame P) (fs : List (Frame P)) (b 
   a := a
   v := d.R.val d.m
   objects := []
+  types := d.R.StateNamed d.m
   top := False
 
 section Level
@@ -334,15 +334,15 @@ theorem ended_level
              { ranges := RootKept.dropActivation_ranges d.f.act (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2
                nd := dropNd, facts := fun h b a here => ?_, names := fun h b a here => ?_, shares := ?_
                keeps := fun h hh => keeps h (List.mem_cons_of_mem _ hh), roots := fun above h rest suf p hp => ?_
-               opened := fun _ _ _ _ _ ho => absurd ho List.not_mem_nil
+               opened := fun _ _ _ _ ho => absurd ho List.not_mem_nil
                lent := fun x t typed => ?_, bottom := fun h last => ?_ }
-           top := head, low := older, fits := fun _ _ _ _ _ _ _ ho => absurd ho List.not_mem_nil
+           top := head, low := older, fits := fun _ _ _ _ _ _ ho => absurd ho List.not_mem_nil
            lent := fun (no : False) => no.elim }
   · obtain ⟨_, _, _, _, _, h', share, _⟩ := caller_at stack before point body state here
     exact k.facts h' share
   · obtain ⟨_, _, _, _, _, h', _⟩ := caller_at stack before point body state here
     exact k.names h'
-  · obtain ⟨⟨_, _, _, _, G, point₂, body₂, state₂, held⟩, _⟩ := keeps g List.mem_cons_self
+  · obtain ⟨_, _, _, _, G, point₂, body₂, state₂, held⟩ := keeps g List.mem_cons_self
     rw [point] at point₂
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point₂)
     rw [body] at body₂
@@ -431,7 +431,7 @@ end Level
 
 /-- Results of the types their places have, each written at a root of its own,
 leave every frame in agreement. -/
-theorem write_results {R : Realized C P Ty} {T : HostWrites.Frames P Ty} {m₀ : Machine P} {s : StrandId}
+theorem write_results {R : SeqRun C P Ty} {T : HostWrites.Frames P Ty} {m₀ : Machine P} {s : StrandId}
     {held : List ObjId} (reach : R.Reached m₀) (S : T.Static R) :
     ∀ (xs : List (Place × Held)) {N N' : Machine P}, HostWrites.Level R T N (xs.map Prod.fst) →
       (∀ p ∈ xs, ∃ ty v, p.2 = .owned v ∧ HostWrites.Lands R T N.store p.1 ty ∧ fitsTy R.tc ty v = true) →
@@ -460,13 +460,13 @@ theorem write_results {R : Realized C P Ty} {T : HostWrites.Frames P Ty} {m₀ :
 /-! ## The step -/
 
 section Step
-variable {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st X : Strand P} {f g : Frame P}
+variable {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st X : Strand P} {f g : Frame P}
   {fs : List (Frame P)} {store : Store} {evs : List RowEvent}
 
 /-- A return to an older frame drops the returning activation, writes its
 results to the places its frame saved, if any, and leaves the callers in the
 strand's record. It starts no strand. -/
-private theorem returned {results : List Owned} (h : R.StepFrom m s st m') (hp : st.pending = [])
+theorem returned {results : List Owned} (h : R.StepFrom m s st m') (hp : st.pending = [])
     (hm : st.mode = .run) (hs : st.frames = f :: g :: fs) (hr : R.result m st f = .ok store evs (.ret results)) :
     let row := m.afterRow st.id store evs
     let ended := row.emit st.id (activationEnd row f.act)
@@ -504,11 +504,11 @@ private theorem resumed (h : R.StepFrom m s st m') (hs : st.frames = f :: g :: f
   constructor
   · obtain ⟨fn, j, b, a, hn, hb, hu, agree⟩ := head
     have mem : g ∈ st.frames := by rw [hs]; exact List.mem_cons_of_mem _ List.mem_cons_self
-    exact ⟨fn, j, b, a, hn, hb, hu, frameAgrees_of_capturesKept (R := R) h.1.1 h.1.2.2.1 h.2.2.2.1 h.2.2.1 mem found
+    exact ⟨fn, j, b, a, hn, hb, hu, frameAgrees_of_capturesKept (R := R) h.carries h.1.2.2.1 h.goes h.2.2.1 mem found
       frames rfl hn hb hu agree⟩
-  · refine (Realized.suspendedAgree_valuedAt (R := R) (x := m') (y := m') rfl rfl [] g fs fun x hx => ?_).mp older
+  · refine (SeqRun.suspendedAgree_valuedAt (R := R) (x := m') (y := m') rfl rfl [] g fs fun x hx => ?_).mp older
     have mem : x ∈ g :: fs := List.mem_cons_of_mem _ hx
-    exact (capturesKept_step h.1.1 m m' s s s st X x x h.1.2.2.1 h.2.2.2.1 h.2.2.1
+    exact (capturesKept_step m m' s h.carries s s st X x x h.1.2.2.1 h.goes h.2.2.1
       (by rw [hs]; exact List.mem_cons_of_mem _ mem) found rfl).2.2 f (g :: fs) g fs hs mem frames hx
 
 /-- The last return of a strand leaves it no frame. -/
@@ -547,19 +547,19 @@ theorem returnAgrees : ReturnAgrees := by
     have reach := h.1
     have run := h.running hp hm hs
     obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, before⟩ := h.beforeRow hp hm hs
-    obtain ⟨node, input, output, atNode, ordinary, state', out⟩ :=
-      ExitOthers.row_node reach run hr (fun _ e => by cases e) point body
+    obtain ⟨node, input, output, atNode, state', out⟩ :=
+      ExitOthers.row_node reach run hr point body
     rw [state] at state'
     obtain rfl := Option.some.inj state'
     let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := st.id, st, f, fn, j, b, node, input := a, output, store, events := evs, ctl := .ret results
-        reached := reach, running := run, point, body, atNode, ordinary, state, out, result := hr, agrees
-        shared := Realized.shares_of_running h.2.2.2.2.1 run point body state, history := h.2.2.2.2.2.1 }
-    have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
+        reached := reach, running := run, point, body, atNode, state, out, result := hr, agrees
+        shared := SeqRun.shares_of_running h.2.2.2.2.1 run point body state, history := h.2.2.2.2.2.1 }
+    have wf := reach.2.2.1.wellFormed
     have clean : Reachability.Clean store := by
       have exec := hr
       unfold Realized.result at exec
-      exact Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup reach.2.2.1⟩ exec
+      exact Reachability.Clean.row _ ⟨wf.2.1, reach.2.2.1.activationIds_nodup⟩ exec
     obtain ⟨⟨found, none⟩, y, held, wrote, stored, trace⟩ := returned h hp hm hs hr
     obtain ⟨⟨fi, next, bg, ag, pointg, bodyg, stateg, _⟩, pending, _⟩ := popped (d := d) hs rfl before clean.1
     have pointg : R.nodeOf g.point = some (fi, next) := pointg
@@ -612,7 +612,7 @@ theorem returnAgrees : ReturnAgrees := by
     · refine ⟨fi, next, bg, ag, pointg, bodyg, stateg, ?_⟩
       rw [stored, trace]
       exact final.top
-    · exact (Realized.suspendedAgree_valuedAt (R := R.valuedAt m) (m := m) (x := y) (y := m')
+    · exact (SeqRun.suspendedAgree_valuedAt (R := R.valuedAt m) (m := m) (x := y) (y := m')
         stored trace [] g fs fun _ _ => rfl).mp final.low
 
 end Kernel

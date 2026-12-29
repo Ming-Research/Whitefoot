@@ -89,6 +89,8 @@ def cells : TypeCells MT where
   scalar _ v := v.isInt 64 false
   releaseAction _ := false
   word := word
+  size _ := none
+  noValue _ := false
 
 /-- The measures and the types, `field` giving a type's fields. -/
 def relWith (field : MT → String → Option (Nat × MT)) : RelSetting :=
@@ -245,7 +247,7 @@ theorem typingFacts : TypingFacts (σ := setting) src prm reading typeAt (fun _ 
 
 /-- The types of the reading are the function's. -/
 theorem types_read : TypesRead src prm reading := by
-  refine TypesRead.of_facts typingFacts (fun _ h => absurd h List.not_mem_nil) (fun _ _ h => ?_) (fun _ h => ?_)
+  refine TypesRead.of_facts typingFacts (fun _ => rfl) (fun _ h => absurd h List.not_mem_nil) (fun _ _ h => ?_) (fun _ h => ?_)
     (fun ty h => ?_) (fun _ _ _ _ _ h => ?_)
   · exact absurd (show (none : Option MT) = some _ from h) (by simp)
   · exact absurd (show (none : Option MT) = some _ from h) (by simp)
@@ -284,7 +286,7 @@ theorem steps_of_silent {σ : StateSetting} {t : σ.Ty} :
     · rename_i f heq
       rw [heq] at h
       exact ⟨eq_of_beq h, rfl, rfl, fun _ e => absurd (show (none : Option MeasureRead) = some _ from e) (by simp)⟩
-    · refine ⟨by simpa using one, fun _ e => absurd (show (none : Option Subscript) = some _ from e) (by simp), ?_⟩
+    · refine ⟨⟨by simpa using one, rfl⟩, fun _ e => absurd (show (none : Option Subscript) = some _ from e) (by simp), ?_⟩
       exact trivial
     · rename_i first second
       split at h
@@ -313,10 +315,10 @@ theorem silent : (src.fns.all fun f => (typedExprs f).all (silentPlace f)) = tru
 
 /-- The rows and the setting select the same places of the function. -/
 theorem places_read : PlacesRead src prm reading := by
-  refine PlacesRead.of_places (rootTy := fun _ => rootTy) pageTypes
-    (fun f hf => gives_of_givesB (List.all_eq_true.mp typingFacts.expressions f hf)) ?_ (by decide +kernel)
+  refine PlacesRead.of_places (rootTy := fun _ => rootTy) (fun _ => rfl) pageTypes
+    (fun f hf => gives_of_givesB (List.all_eq_true.mp typingFacts.expressions f hf)) ?_ (fun _ _ _ => rfl) (by decide +kernel)
     (by decide +kernel) (by decide +kernel)
-    (fun _ act _ => releases_whole (l := []) (fun _ => rfl) act) (fun _ _ _ => rfl)
+    (fun _ => ⟨fun _ => none, fun _ gone => (List.filterMap_eq_nil_iff.2 fun _ _ => rfl).symm⟩) (fun _ _ _ => rfl)
   intro f hf x hx p hp b held steps base
   have h := List.all_eq_true.mp (List.all_eq_true.mp silent f hf) x hx
   unfold silentPlace at h
@@ -528,7 +530,7 @@ theorem cell_refused (h : pagedAt σ t = true) {i j : String} {sub : Subscript}
   intro steps
   have run := (selected h steps).2.2
   have after : PageSelects prm src σ t [at_ j] := (show _ ∧ _ ∧ PageSelects prm src σ t [at_ j] from run).2.2
-  have none_ : prm.subscript src (at_ j) = none := (show prm.subscript src (at_ j) = none ∧ _ from after).1
+  have none_ : prm.subscript src (at_ j) = none := (show (prm.subscript src (at_ j) = none ∧ _) ∧ _ from after).1.1
   rw [none_] at cell
   exact absurd cell (by simp)
 
@@ -592,7 +594,8 @@ theorem page_typed {field : MT → String → Option (Nat × MT)} {place borrow 
       unfold measured?
       cases namedLast? (.node "place" ks) <;> rfl
     obtain ⟨pageTy, pages, t, reached, given⟩ :=
-      types.parameter_place hf entry List.mem_cons_self hx unmeasured (of_decide_eq_true hp)
+      types.parameter_place hf entry List.mem_cons_self hx unmeasured
+        (entriesBorrow?_unkeyed (fun _ => rfl) _) (of_decide_eq_true hp)
     have through : reachedTy (σ := settingWith field) pageTy (some pagedRef) true [.field "pages", .index "*"] =
         (pageTy paged).bind some := by
       show ((settingWith field).referent pagedRef).bind _ = _

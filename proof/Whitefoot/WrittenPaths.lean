@@ -57,7 +57,7 @@ def OverlapAt.writable [DecidableEq T] (o : OverlapAt T) (a : CodePath) : Bool :
   | some l =>
     o.stepwise a &&
       (match a.root with
-       | .state x => o.opened.contains x
+       | .state x => o.openedNames.contains x
        | _ => true) && l.storageOnly
 
 /-- Owed by the reading of a program (#762), as `ViewsAgree` is: every path the
@@ -81,12 +81,12 @@ through, where it stays in storage, has its current target in storage under its
 known prefix (`Loc.targetStored`). `Loc.targetHeld` does not give this: it
 admits a target at the number of a map's selected entries, which lies under
 none of the entries the prefix selects. -/
-def CoverTargetsStoredAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
+def CoverTargetsStoredAt [DecidableEq T] [Code C P] [PointReading P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
     (m : Machine P) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
     (b : BodyView T) (a : CodePath) (l : Loc T),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
     a ∈ controlWritten prog b i → (r.states fn i).resolve a = some l → l.storageOnly = true →
-    l.targetStored (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) = true
+    l.targetStored (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr) = true
 
 end Kernel

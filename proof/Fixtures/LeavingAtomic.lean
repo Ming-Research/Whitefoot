@@ -1,3 +1,4 @@
+import Whitefoot.MachineKey
 import Fixtures.FirstCaseStates
 import Fixtures.FirstCaseCorners
 import Fixtures.DeclaredPlaces
@@ -10,7 +11,7 @@ A `break`, a `continue`, a delivery or a `return` out of an atomic block
 evaluates its value and ends the block's bindings, completes the statement,
 then ends the statement's binding and the scopes around it (`Rows.lean`,
 phases 12 to 14). Each program here runs to the status its text gives by the
-draft, and the symbolic code covers every machine of the run, under the
+specification, and the symbolic code covers every machine of the run, under the
 first case's typing. A failure propagated out of the block, a call's or a
 binding's, runs under the fragment's typing, which has the enum it takes
 apart. Where the function starts a call as a whole statement, the return joins
@@ -306,6 +307,7 @@ private structure Tried where
   code : Nat
   ofCall : Bool
   starts : Bool
+  outside : Bool := false
 
 private def Tried.what (t : Tried) : String :=
   s!"a propagated {if t.ofCall then "call" else "binding"} from {t.n}{if t.starts then ", after a start" else ""}"
@@ -315,8 +317,10 @@ private def Tried.text (t : Tried) : String := DeclaredPlaces.sumDecl ++ textOf 
     "  return Ok(value: n);", "}", "", "fn idle() -> result: unit pure waits {", "  return unit;", "}", "",
     "fn tried(cell: Shared<u64>, n: u64) -> made: Sum pure waits {", "  let given = checked(n: n);"] ++
   (if t.starts then ["  spawn idle();"] else []) ++
-  ["  atomic value = &cell {", "    set value^ = 6_u64;",
-    s!"    let inner = propagate {if t.ofCall then "checked(n: n)" else "given"};", "    set value^ = inner;", "  }",
+  (let enter := ["  atomic value = &cell {", "    set value^ = 6_u64;"]
+   let bind := [s!"  let inner = propagate {if t.ofCall then "checked(n: n)" else "given"};"]
+   if t.outside then bind ++ enter else enter ++ bind) ++
+  ["    set value^ = inner;", "  }",
     "  return Ok(value: 1_u64);", "}", "",
     "fn main() -> status: std::process::ExitStatus pure waits {", "  let cell = shared_new::<u64>(value: 3_u64);",
     "  let handle = shared_share::<u64>(shared: &cell);", s!"  let made = tried(cell: move handle, n: {t.n}_u64);",
@@ -350,6 +354,74 @@ private def Tried.problems (t : Tried) (without : Option SourcePt := none) : Lis
     let (run, code) := t.problems
     (run.take 2 ++ code).map (s!"{t.what}: " ++ ·)
 
+/-- Follow the failing propagation with and without a whole join. -/
+private def savedFailureInterval (t : Tried) : Option (List String) := do
+  let starts := t.starts
+  let tree ← DeclaredPlaces.treeOf t.text
+  let c : SourceCodeK := { source := readSource tree, params := triedParams }
+  let pos : SPos := [if starts then 2 else 1] ++ (if t.outside then [] else [0, 1])
+  let savedPoint := sp "tried" pos (if t.outside then 14 else 12)
+  let throughSave := stepUntil c [] (rootAt savedPoint) 100 (Machine.start c)
+  let before ← throughSave.dropLast.getLast?
+  let saved ← throughSave.getLast?
+  let st ← saved.strand? []
+  let fr ← st.frames.head?
+  let [dest] := fr.dests | none
+  let q := st.reached (Place.binding fr.act (hiddenName "ret0" pos))
+  let operandName := if t.ofCall then hiddenName "result" pos else binderName "given" [0]
+  let operand := st.reached (Place.binding fr.act operandName)
+  let failure ← before.store.get? operand
+  let joining := fun (m : Machine SourcePt) => (m.strand? []).any fun s =>
+    match s.mode with
+    | .joining ids _ next => ids == [[0]] && next == sp "tried" pos 9
+    | _ => false
+  let (afterSave, waitProblems) ← if starts then do
+    let throughJoin := stepUntil c [] joining 100 saved
+    let waiting ← throughJoin.getLast?
+    let childSteps := stepUntil c [0] (fun _ => false) 100 waiting
+    let completed ← childSteps.getLast?
+    let afterSave := thenBy (thenBy throughJoin (fun _ => childSteps)) (picked c {} 100)
+    pure (afterSave, problem (joining waiting && childSteps.length > 1 && (completed.strand? [0]).any (·.completed))
+      "the child did not run to completion while the parent waited")
+  else
+    let afterSave := picked c {} 100 saved
+    let at_ := fun phase m => rootAt (sp "tried" pos phase) m
+    pure (afterSave, problem ((afterSave.zip afterSave.tail).any (fun (m, n) => at_ 13 m && at_ 9 n))
+      "the atomic exit did not go straight from phase 13 to phase 9" ++
+      problem (afterSave.all (!at_ 14 ·)) "the run entered phase 14 without a start")
+  let touches := fun (e : Event) => match e.kind with
+    | .access a => a.place.overlaps q
+    | _ => false
+  let pairs := afterSave.zip afterSave.tail
+  let interval := pairs.takeWhile fun (before, _) =>
+    !rootAt (sp "tried" pos 4) before || (before.strand? []).any (fun s => !s.pending.isEmpty)
+  let (sink, returned) ← pairs[interval.length]?
+  let atRelease := st.reached (Place.binding fr.act "cell")
+  let release := fun (e : Event) => match e.kind with
+    | .access a => e.strand == [] && a.kind == .consume && a.place == atRelease
+    | _ => false
+  let intervening := interval.flatMap fun (m, n) => stepEvents m n
+  let final ← afterSave.getLast?
+  pure <| problem (rootAt savedPoint saved && saved.store.get? q == some failure &&
+      (stepEvents before saved).any touches) "the forwarding step did not save the original failure" ++
+    waitProblems ++
+    problem (if starts then eventsInOrder intervening [rootEvent (.join [0]), release]
+      else intervening.any release && intervening.all (fun e => !rootEvent (.join [0]) e))
+      "the join or release events differ from the expected path" ++
+    problem (intervening.all (!touches ·) && interval.all (fun (m, n) =>
+      m.store.acts.contains fr.act && n.store.acts.contains fr.act)) "the interval touched the result or ended its activation" ++
+    problem (sink.store.get? q == some failure && (stepEvents sink returned).any touches &&
+      returned.store.get? (st.reached dest) == some failure && final.ended.bind Fixture.statusOf == some 0)
+      "the sink did not take the saved failure and deliver it to the caller"
+
+#eval expectNone "a saved failure is untouched while its child runs and its releases finish" <|
+  (savedFailureInterval { n := 0, seen := 6, code := 9, ofCall := false, starts := true }).getD
+    ["the execution did not reach the return sink"]
+
+#eval expectNone "a saved failure leaves atomic directly for phase 9 without a start" <|
+  (savedFailureInterval { n := 0, seen := 6, code := 9, ofCall := false, starts := false }).getD
+    ["the execution did not reach the return sink"]
+
 -- Without its edge from any of its points, a propagated failure is found by
 -- the run's comparison and by the check of the code.
 #eval expectNone "a propagated failure without an edge is found" <|
@@ -359,6 +431,48 @@ private def Tried.problems (t : Tried) (without : Option SourcePt := none) : Lis
       let (run, code) := t.problems (some (sp "tried" [2, 0, 1] phase))
       problem (!run.isEmpty) s!"phase {phase}: the run finds nothing" ++
         problem (code.any (·.startsWith s!"tried at {([2, 0, 1] : SPos)}, phase {phase}: ")) s!"phase {phase}: {code}"
+
+/-! ## The same wait outside an atomic statement [WAIT-3] -/
+
+/-- Both orders reach the standalone join with the result already stored. -/
+private def ordinary := mainOf (before := ["fn idle() -> result: unit pure waits {", "  return unit;", "}", ""])
+  ["  spawn idle();", "  return std::process::exit_status(code: 7_u8);"]
+
+#eval expectNone "a return before or after the child finishes" <|
+  match codedOf ordinary [("main", binderName "cell" [0])] with
+  | none => ["no program"]
+  | some c =>
+    let p := fun phase => sp "main" [2] phase
+    let points := rootArrivals ordinary c.prm
+    let orders : List Bool := match closureOf c.code ({} : Env).unordered (fun _ => true) id Machine.sameKeyB 200 with
+      | .closed ms => ms.filterMap fun (m : Machine SourcePt) => do
+        let s ← m.strand? []
+        let .run := s.mode | none
+        guard ((← s.frames.head?).point == p 14)
+        return (← m.strand? [0]).completed
+      | _ => []
+    problem (orders.contains true && orders.contains false) s!"completion at join: {orders}" ++
+      problem (inOrder points ([0, 14, 9, 4].map p)) s!"main arrives at {reprStr points}" ++
+      problem (endsWith (runText ordinary c.prm) 7) "lost return value" ++
+      covers c c.sym (picked c.code {} 4000 (Machine.start c.code)) ++
+      [(0, 14), (14, 9), (9, 4)].flatMap fun (phase, dest) =>
+        problem (c.sym.arrivals.any fun a => a.1 == (p phase, p dest))
+          s!"missing return edge at {phase}"
+
+/-- Move the propagation before the block. Failure skips every write in it. -/
+private def outsideFailure : Tried := { n := 0, seen := 3, code := 9, ofCall := true, starts := true, outside := true }
+
+#eval expectNone "a resumed propagation saves before the standalone join and returns the original failure" <|
+  (savedFailureInterval outsideFailure).getD ["the execution did not reach the return sink"]
+
+#eval expectNone "a failed propagation joins before releasing cell" <|
+  let (run, code) := outsideFailure.problems
+  let result := runText outsideFailure.text triedParams
+  problem (endsWith result 0) (shown result) ++ run.take 2 ++ code ++ [1, 14, 9].flatMap fun phase =>
+    let p := sp "tried" [2] phase
+    let (missing, gaps) := outsideFailure.problems (some p)
+    problem (!missing.isEmpty && gaps.any (·.startsWith s!"tried at {p.pos}, phase {phase}: "))
+      s!"missing edge undetected at {phase}"
 
 /-! ## On the machine alone -/
 
@@ -417,5 +531,44 @@ private def exitsRelease : String := textOf [
       rootEvent (.join [0]), consumes]) "the exits, the join and the release are not in order" ++
     problem ((root.filter (rootEvent (.join [0]))).length == 1 && (root.filter consumes).length == 1)
       "the return does not join once and release once"
+
+/-- [WAIT-3, STOR-3] Either child can finish first. The other must still
+hold up the return with both scopes intact, even if it started outside
+the branch that returns. -/
+private def nestedStarts := mainOf
+  (before := ["fn idle() -> result: unit pure waits {", "  return unit;", "}", ""])
+  ["  spawn idle();", "  if 1_u8 == 1_u8 {",
+   "    let inner = shared_share::<u8>(shared: &cell);", "    spawn idle();",
+   "    return std::process::exit_status(code: 7_u8);", "  }",
+   "  return std::process::exit_status(code: 1_u8);"]
+
+#eval expectNone "both starts join before either scope releases its handle" <|
+  let outer := binderName "cell" [0]
+  let inner := binderName "inner" [2, 0, 0]
+  let ret := sp "main" [2, 0, 2] 14
+  let roots := [hiddenName "ret0" ret.pos, inner, outer].map fun x => (Place.binding ([], 0) x).root
+  match codedOf nestedStarts [("main", outer), ("main", inner)] with
+  | none => ["no program"]
+  | some c =>
+    [([0], [1]), ([1], [0])].flatMap fun (first, last) =>
+      let advance := fun s => stepUntil c.code s (fun _ => false) 100
+      let saved := stepUntil c.code [] (rootAt ret) 100 (Machine.start c.code)
+      let waiting := thenBy (thenBy saved (advance first)) (advance [])
+      let ms := thenBy (thenBy waiting (advance last)) (advance [])
+      let consume := fun x => rootEvent (.access { kind := .consume, place := Place.binding ([], 0) x })
+      let problems :=
+        problem (saved.getLast?.any (rootAt ret)) "no separate join after saving the result" ++
+        problem (waiting.getLast?.any fun m =>
+          (m.strand? first).any (·.completed) && (m.strand? last).any (!·.completed) &&
+          roots.all (fun r => (m.store.root? r).isSome) &&
+          (stepBy c.code {} m []).isNone) "one child left but the result or a handle is missing, or main can step" ++
+        problem (ms.getLast?.any fun m => m.ended.bind Fixture.statusOf == some 7 &&
+          let events := m.trace.toList
+          let order := [rootEvent (.join [0]), rootEvent (.join [1]), consume inner, consume outer,
+            rootEvent (.endOfLife ([], 0) false)]
+          eventsInOrder events order && order.all (fun p => (events.filter p).length == 1))
+          "wrong status, joins or handle lifetime" ++
+        (covers c c.sym ms).take 2
+      problems.map (s!"first child {reprStr first}: " ++ ·)
 
 end LeavingAtomic

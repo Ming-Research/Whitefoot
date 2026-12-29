@@ -1,9 +1,9 @@
 import Fixtures.OwnershipProbes
 
 /-!
-# Tests of references into a window after a call or an end take, against the draft
+# Tests of references into a window after a call or an end take, against the specification
 
-Each body's verdict is what `spec/next/kernel-spec.md` gives it. A call of a
+Each body's verdict is what `spec/kernel-spec.md` gives it. A call of a
 user function whose row writes a window's `last` or `filled` part ends a
 reference into the window whose bound is not proved in the state after the
 call, and no other. An end take ends every reference into the window, whatever

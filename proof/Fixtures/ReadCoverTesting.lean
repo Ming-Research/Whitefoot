@@ -3,7 +3,7 @@ import Fixtures.ReadCover
 /-!
 # Views and rows of a read that name another place (#2065)
 
-The draft gives what each body here reads: a measure read reads the measure
+The specification gives what each body here reads: a measure read reads the measure
 [MSR-1], forming `&s^[i]` reads `s[i].len` and selecting a page reads `p.len`
 [REF-4], and a row states every access its body exhibits [EFF-2]. A view that
 says something else is not one of the program, whether or not the word the
@@ -35,7 +35,7 @@ def capacityAsElement : ViewsFixture.Both where
   nodes := [[0, 1, 2, 3], [0, 1, 2]]
 
 /- A row `reads(r[i])` does not cover a read of `r.cap` [EFF-2], so a view
-that hides the read lets chapter 9 accept a function the draft refuses. -/
+that hides the read lets chapter 9 accept a function the specification refuses. -/
 #eval expectEq "a ring's capacity read, a view that says an element is read: refused" (refused capacityAsElement) true
 
 /-! ## The length a segment's reference captures -/
@@ -156,7 +156,7 @@ says `es.len` or `es` [EFF-1]. -/
 def guardedCapacity : ViewsFixture.Both :=
   let x := ReadCover.guardedElement elementRead
   let swapped : Ev T → Ev T := fun
-    | .atomicBegin v h _ => .atomicBegin v h [via "v", via "r" [.measure Layout.cap]]
+    | .atomicBegin v h _ => .atomicBegin v h { guard := [via "v", via "r" [.measure Layout.cap]] }
     | e => e
   { x with low := { x.low with prog := x.low.prog.map fun b =>
       { b with nodes := b.nodes.map fun n => { n with evs := n.evs.map swapped } } } }
@@ -242,7 +242,7 @@ def words (tc : TypeCells T) (p : RPlace T) : Option (List Nat × List Nat) := d
     ((resolve st p).flatMap (·.positionReads tc)).filterMap fun l => word l.known)
 
 /- The list holds each word read but a length, which a page and a window part
-read and the draft attributes to `len` itself [REF-4, WIN-2]. -/
+read and the specification attributes to `len` itself [REF-4, WIN-2]. -/
 #eval expectEq "words read and listed: a ring's element and last part, a slot, a page"
   ([at_ "w" [.index "Ring<u64>" 0], at_ "w" [.part "Ring<u64>" .last], at_ "s" [.index "Slots<u64>" 0],
     at_ "p" [.page "Paged<u64>" 0]].map (words cells))

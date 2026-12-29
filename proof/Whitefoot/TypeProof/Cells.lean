@@ -66,6 +66,10 @@ theorem payload_not_handle (inv : Inventory) (t : Ty) (h : (rowOf inv t).parts =
     rowHandle inv t = false :=
   (rowOf_payload inv t h).1
 
+theorem payload_not_keySet (inv : Inventory) (t : Ty) (h : (rowOf inv t).parts = .payloadFieldsOwned) :
+    (rowOf inv t).measures.contains .bytesBounded = false :=
+  (rowOf_payload inv t h).2
+
 theorem primitive_not_handle (inv : Inventory) (t : Ty) (hp : rowPrimitive inv t = true) :
     rowHandle inv t = false := by
   cases t with

@@ -1,11 +1,10 @@
-//! A contract of `define`s that each use the one before it twice. Written out
-//! as a tree the last one doubles with every step; every count here grows
-//! with the number of `define`s. The sizes stay small because the
-//! draft forms no relation of more than 4096 nodes [REL-2].
+//! A contract of `define`s that each use the one before it twice. Written out as a tree the last
+//! one doubles with every step; every count here grows with the number of `define`s. The sizes stay
+//! small because the specification forms no relation of more than 4096 nodes [REL-2].
 
 use super::relation::recording::{FormationRecord, Recording};
 use super::tallies::{Counting, Tally};
-use crate::{CompilerLimits, RuleSet, SourceInput, check_under};
+use crate::{CompilerLimits, SourceInput, check};
 
 const MAIN: &str = "fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
@@ -36,13 +35,12 @@ fn function(name: &str, parameters: &str, contract: &str, body: &str) -> String 
     )
 }
 
-/// The draft check's rejection of `source`, or `accepted`, and what it counted.
+/// The specification check's rejection of `source`, or `accepted`, and what it counted.
 fn counted(source: &str) -> (String, Counting) {
     let counting = Counting::start();
-    let outcome = check_under(
+    let outcome = check(
         &[SourceInput::new("chain.wf", source.as_bytes())],
         CompilerLimits::default(),
-        RuleSet::Draft,
     );
     (
         outcome.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned()),
@@ -241,4 +239,63 @@ fn the_names_of_a_restatement_are_indexed_once_and_only_for_a_rejection() {
     let (said, counting) = counted(&format!("{levels}{need}{callers}{MAIN}"));
     assert!(said.contains("restate the requirement of `need`"), "{said:.2000}");
     assert_eq!(counting.of(Tally::NameIndex), 1);
+}
+
+/// [REL-1, REL-2] Each extra definition doubles the number of occurrences
+/// after substitution. At 8, 9 and 10 definitions we are below the node
+/// ceiling but above the threshold for writing the expansion in a message.
+fn check_doubled_definitions(program: impl Fn(&str, &str) -> String, check_answer: impl Fn(&str, &str)) {
+    let readings = [8, 9, 10].map(|size| {
+        let defines = chain(size, "n + n", |d| format!("{d} + {d}"));
+        let last = format!("d{}", size - 1);
+        let (said, counts) = counted(&format!("{}{MAIN}", program(&defines, &last)));
+        check_answer(&said, &last);
+        (counts.of(Tally::Define), said.len())
+    });
+    let [(first, short), (middle, between), (last, long)] = readings;
+    assert!(first > 0 && middle <= 2 * first && last <= 2 * first, "{readings:?}");
+    assert!(between <= 2 * short && long <= 2 * short && long < 8_000, "{readings:?}");
+}
+
+/// [REL-6] A caller cannot use the callee's definition as a local name.
+/// A repair may introduce it together with the definitions it depends on.
+#[test]
+fn a_call_describes_the_value_of_a_long_chain_in_the_callee() {
+    check_doubled_definitions(
+        |defines, last| {
+            let clauses = format!("{defines}  requires forall small(k in 0_u64..v^.len): v^[k] < {last};\n");
+            let need = function("need", "v: &[u64], n: u64", &clauses, "");
+            let caller = function("caller", "v: &[u64], m: u64", "", "  need(v: v, n: m);\n");
+            need + &caller
+        },
+        |said, last| {
+            let described = format!("‹the value {last} that the callee's contract defines›");
+            assert!(said.contains("REL-6") && said.contains(&described), "{said:.2000}");
+            assert!(said.contains("restate the requirement of `need`"), "{said:.2000}");
+        },
+    );
+}
+
+/// [INV-2] Only a contract can bind definitions. Use its bound to prove
+/// the invariant at the construction and at the return of the value.
+#[test]
+fn a_type_invariant_follows_from_a_shared_chain_in_a_requirement() {
+    check_doubled_definitions(
+        |defines, last| format!(
+            "struct Limited {{\n  value: u64;\n  invariant small(item): item.value <= 1024_u64;\n}}\n\nfn make(n: u64) -> r: Limited pure contract {{\n{defines}  requires {last} <= 1024_u64;\n}} {{\n  return Limited(value: n);\n}}\n\n"
+        ),
+        |said, _| assert_eq!(said, "accepted"),
+    );
+}
+
+/// [CALL-6] A member's contract is formed even before any binding.
+#[test]
+fn an_interface_member_shares_the_definitions_of_its_contract() {
+    check_doubled_definitions(
+        |defines, last| format!(
+            "interface Bound {{\n  fn limit(n: u64) -> r: u64 pure contract {{\n{}    requires {last} <= 1024_u64;\n  }};\n}}\n\n",
+            defines.replace("  define ", "    define ")
+        ),
+        |said, _| assert_eq!(said, "accepted"),
+    );
 }

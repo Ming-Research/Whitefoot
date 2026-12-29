@@ -564,6 +564,7 @@ impl Said {
             (
                 Node::Constant(_)
                 | Node::ConstGeneric(_)
+                | Node::Identity { .. }
                 | Node::DerivedConst(_)
                 | Node::Sum { .. }
                 | Node::Product(_)

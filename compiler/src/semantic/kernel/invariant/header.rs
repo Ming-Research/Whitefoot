@@ -23,18 +23,16 @@
 //! arm's block walked before it. Once the last next input has been
 //! walked, judge those inputs in source order, before any shared update.
 //!
-//! The active checker records a loop's affine header invariants; one
-//! written as a range clause its range judgment judges with no record, and one
-//! it has no form of nothing of it judges, so the walk owes each as a
-//! record of the checker's own ([`super::super::sources::own`]) in the same
-//! batch.
+//! The front end gives a loop's affine header invariants shared records; one written as a range
+//! clause has none, so the walk owes it as a record of the checker's own
+//! ([`super::super::sources::own`]) in the same batch.
 
 use crate::ir::analysis::LoopInputs;
 use crate::semantic::model::{BindingId, CheckedType};
 use super::super::number::Num;
 use super::super::sources::operations::{relation, sum};
-use super::super::sources::contracts::{Contract, clause_measures, clause_roots, owed_reads, selection_goal};
-use super::super::relation::{DomainSide, Root, Selection, Version, Written};
+use super::super::sources::contracts::{Contract, clause_measures, clause_roots, selection_goal};
+use super::super::relation::{DomainSide, Root, Version, Written};
 
 use super::super::derive::Outcome;
 use super::super::relation::{Formed as FormedRelation, Read};
@@ -47,19 +45,18 @@ use super::super::state::facts::{ClauseName, Fact};
 use super::super::state::{EdgeId, Point, State, StateFailure};
 use crate::NodePath;
 use crate::semantic::RelationPlace;
-use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrProof, IrTerminator};
+use crate::ir::{IrBlockId, IrTerminator};
 use crate::semantic::model::CheckedLoopId;
 
-/// One member of a loop's batch: its record, where the active checker
-/// forms one, the node it is owed at, the contract that writes it, its
-/// relation, and each subscript it reads with its record, where it has one.
+/// One member of a loop's batch: its shared record, where it has one, the node it is owed at, the
+/// contract that writes it, its relation, and each subscript it reads with its record, where it has
+/// one.
 #[derive(Clone, Debug)]
 pub(crate) struct Member<'c> {
     record: Option<u32>,
     site: &'c NodePath,
     contract: &'c Contract,
     relation: &'c FormedRelation<Read>,
-    bounds: Vec<(Option<u32>, Selection<'c>)>,
 }
 
 /// The inputs of one batch are the cleaned-up, unmerged predecessors
@@ -82,55 +79,22 @@ fn members<'c>(walk: &mut Walk<'c>, state: &State<'_>, header: IrBlockId, id: Ch
         return Vec::new();
     };
     let mut members = Vec::new();
-    for instruction in &ir.instructions {
-        let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Obligation { record })) = instruction else {
-            continue;
-        };
-        let Some(entry) = function.obligations.get(*record as usize) else {
-            continue;
-        };
-        if obligations::kind(function, entry) != RecordKind::HeaderInvariant {
-            continue;
-        }
-        match contracts.header_invariant(function.id, &entry.site) {
-            None => walk.stop(*record, Unsupported::NoContract),
+    for (record, site) in obligations::header_records(function, ir) {
+        match contracts.header_invariant(function.id, site) {
+            None => walk.stop(record, Unsupported::NoContract),
             Some(contract) => match &contract.formed {
-                Err(why) => walk.stop(*record, Unsupported::Unformed(why.clone())),
-                Ok(relation) => members.push(Member {
-                    record: Some(*record),
-                    site: &entry.site,
-                    contract,
-                    relation,
-                    bounds: owed_reads(function, contract, RelationPlace::LoopHeaderInvariant, &entry.site)
-                        .into_iter()
-                        .map(|(record, subscript)| (Some(record), Selection::Subscript(subscript)))
-                        .collect(),
-                }),
+                Err(why) => walk.stop(record, Unsupported::Unformed(why.clone())),
+                Ok(relation) => members.push(Member { record: Some(record), site, contract, relation }),
             },
         }
     }
     let at = Point { block: header, index: 0 };
-    let unrecorded = function.range_facts.loops.get(&id);
-    let nodes = unrecorded
-        .into_iter()
-        .flat_map(|counted| counted.invariants.iter().map(|clause| &clause.node).chain(&counted.moved));
-    for node in nodes {
+    for node in function.range_facts.loops.get(&id).into_iter().flat_map(|stated| &stated.invariants) {
         match contracts.header_invariant(function.id, node) {
             None => open(walk, at, node, Unsupported::NoContract),
             Some(contract) => match &contract.formed {
                 Err(why) => open(walk, at, node, Unsupported::Unformed(why.clone())),
-                Ok(relation) => members.push(Member {
-                    record: None,
-                    site: node,
-                    contract,
-                    relation,
-                    // A range clause's reads owe nothing beside its own claim
-                    // [REL-4].
-                    bounds: match relation {
-                        FormedRelation::Plain(_) => contract.selections().into_iter().map(|selection| (None, selection)).collect(),
-                        FormedRelation::Forall(_) => Vec::new(),
-                    },
-                }),
+                Ok(relation) => members.push(Member { record: None, site: node, contract, relation }),
             },
         }
     }
@@ -284,18 +248,10 @@ fn judge_input(
     let mut proved = Vec::with_capacity(members.len());
     for member in members {
         let mut bounded = true;
-        for (read, (record, selection)) in member.bounds.iter().enumerate() {
+        for (read, selection) in member.contract.owed_selections().into_iter().enumerate() {
             let place = RelationPlace::LoopHeaderInvariant;
-            let formed = selection_goal(walk, state, &binder, place, member.contract, *selection, &assuming)?;
-            let Some(record) = record else {
-                bounded &= walk.draft_bound(state, derivation, OwnKey::read(point, member.site, read), formed)?;
-                continue;
-            };
-            let answer = walk.answered(state, derivation, point, *record, formed)?;
-            bounded &= answer.as_ref().is_some_and(|answer| answer.outcome == Outcome::Proved);
-            if let Some(answer) = answer {
-                input_answer(walk, *record, point, answer)?;
-            }
+            let formed = selection_goal(walk, state, &binder, place, member.contract, selection, &assuming)?;
+            bounded &= walk.own_bound(state, derivation, OwnKey::read(point, member.site, read), formed)?;
         }
         let goal = match input_goal(state, member, point, &assuming, &binder)? {
             Ok(goal) => goal,
@@ -321,7 +277,7 @@ fn judge_input(
             stated: None,
         };
         let Some(record) = member.record else {
-            let outcome = walk.draft(state, derivation, OwnKey::clause(point, member.site), formed)?;
+            let outcome = walk.judge_own(state, derivation, OwnKey::clause(point, member.site), formed)?;
             proved.push(bounded && outcome == Some(Outcome::Proved));
             continue;
         };

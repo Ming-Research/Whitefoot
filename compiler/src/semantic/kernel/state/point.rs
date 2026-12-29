@@ -20,7 +20,7 @@ use crate::ir::{
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::place_graph::PlaceId;
-use crate::semantic::model::{BindingId, CheckedConstantId, CheckedMeasure, CheckedType, IntegerType};
+use crate::semantic::model::{BindingId, CheckedConstantId, CheckedMeasure, CheckedNominalKind, CheckedType, IntegerType};
 
 /// The value of each shared application and subscript offset one resolution
 /// has evaluated, so that each is evaluated once however many places name it
@@ -66,6 +66,24 @@ pub(crate) enum ReadBase {
         entry: bool,
         at: Point,
     },
+}
+
+/// One member a path selects.
+pub(crate) enum Member {
+    /// A field, a `Box`'s `inner` or a measure, by its name.
+    Named(String),
+    /// The element at a value.
+    Element(ValueId),
+}
+
+/// The members a path selects: as a path writes them, and as a relation's
+/// read takes them with the value of each of its subscripts beside it, whose
+/// own offset says nothing.
+#[derive(Default)]
+pub(crate) struct Members {
+    pub(crate) written: Vec<Member>,
+    pub(crate) steps: Vec<ReadStep>,
+    pub(crate) subscripts: Vec<ValueId>,
 }
 
 impl State<'_> {
@@ -523,6 +541,61 @@ impl State<'_> {
                 }
             }
         }
+    }
+
+    /// The members `path` selects below the storage `root`; `None` where a
+    /// step is no field, `Box` content, element or measure.
+    pub(crate) fn members_of_root(&self, root: IrRootId, path: &[Step]) -> Result<Option<Members>, StateFailure> {
+        match self.root_named(root)? {
+            Some(named) => self.members(named, path),
+            None => Ok(None),
+        }
+    }
+
+    /// [`Self::members_of_root`], below a value. A run borrow carries its
+    /// element type in the IR. Its captured length is a value of the
+    /// reference [REF-4], with no member path below that element.
+    pub(crate) fn members_of_value(
+        &mut self,
+        value: ValueId,
+        path: &[Step],
+    ) -> Result<Option<Members>, StateFailure> {
+        if let [Step::Measure(CheckedMeasure::Length)] = path
+            && let Node::Opaque(reference) = *self.values.node(value)
+            && matches!(self.reference_named(reference, &mut HashMap::new())?, Some(Named::Run(_)))
+        {
+            return Ok(None);
+        }
+        match self.values.named(value) {
+            Some(named) => self.members(named, path),
+            None => Ok(None),
+        }
+    }
+
+    fn members(&self, mut at: Named, path: &[Step]) -> Result<Option<Members>, StateFailure> {
+        let mut members = Members::default();
+        for step in path {
+            let (name, read) = match (step, at.ty().and_then(|ty| self.types.nominal(ty))) {
+                (Step::Field(field), Some(CheckedNominalKind::Struct { fields })) => match fields.get(*field as usize) {
+                    Some(declared) => (declared.name.as_str(), ReadStep::Field(*field)),
+                    None => return Ok(None),
+                },
+                (Step::Deref, _) => ("inner", ReadStep::Field(0)),
+                (Step::Measure(measure), _) => (measure.spelling(), ReadStep::Measure(*measure)),
+                (Step::Index(index), _) => {
+                    members.written.push(Member::Element(*index));
+                    members.steps.push(ReadStep::Index(Shared::new(Linear::constant(0))));
+                    members.subscripts.push(*index);
+                    at = self.types.step(at, step, |value| self.values.named(value))?;
+                    continue;
+                }
+                _ => return Ok(None),
+            };
+            members.written.push(Member::Named(name.to_owned()));
+            members.steps.push(read);
+            at = self.types.step(at, step, |value| self.values.named(value))?;
+        }
+        Ok(Some(members))
     }
 
     /// The steps a read's `steps` take below what `at` names, `subscripts`

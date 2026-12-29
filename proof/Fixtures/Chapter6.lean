@@ -9,7 +9,7 @@ functions' statements, with the span of the source text each writes as its
 site. Nothing that typing gives is written: chapter 6 derives it, and the
 verdict is part L13's `check` with chapter 6's judgments (`runProbe`). A
 `#guard` checks that each probe gets its expected verdict, and section C of
-`lake exe runs` checks each expectation against the manifest as the draft's
+`lake exe runs` checks each expectation against the manifest as the specification's
 rule maps read it.
 
 The sample follows the owner's choice for part L3 (#764): a probe for each
@@ -892,7 +892,7 @@ def constStruct : Probe :=
        stmt (.ret [.call (callW (here "exit_status") ⟨f, 900, 923⟩ [("code", rd "code" ⟨f, 918, 922⟩)])])
          ⟨f, 893, 924⟩] ⟨f, 201, 926⟩)])
 
--- tests/conformance/next/cases/const2-pos-string-utf8-encoding-test-undecided.wf
+-- tests/conformance/cases/const2-pos-string-utf8-encoding-test-undecided.wf
 def constUtf8Encoding : Probe :=
   let f := caseFile "const2-pos-string-utf8-encoding-test-undecided"
   let check (n : Nat) (x : String) (k : Nat) (byte : String) (word read is tested call seen cond ret : Site) : List StmtW :=
@@ -1098,7 +1098,7 @@ def pageCountReference : Probe :=
        stmt (.letE "observed" (.atom (rd "count" ⟨f, 160, 166⟩ [.referent]))) ⟨f, 145, 167⟩]
       ⟨f, 0, 217⟩ ⟨f, 170, 215⟩]
 
--- tests/conformance/next/cases/msr1-pos-declared-ring-measure-borrows-in-order.wf
+-- tests/conformance/cases/msr1-pos-declared-ring-measure-borrows-in-order.wf
 def ringMeasureBorrows : Probe :=
   let f := caseFile "msr1-pos-declared-ring-measure-borrows-in-order"
   let ringRef : Param := { name := "window", kind := "&", ty := tyN "Ring" [tyP "u8", [.const { left := .num 2 }]] }
@@ -2175,7 +2175,7 @@ def valueBlock : Program :=
 
 A name in a const argument may be a top-level named const [CONST-1], whose
 value CONST-2 fixes: a literal, or an IDENT naming a const of that exact type,
-evaluated along the dependencies (spec/next/kernel-spec.md:1094, 1096). -/
+evaluated along the dependencies (spec/kernel-spec.md:1094, 1096). -/
 
 /-- `const name: ty = cvalue;` in the constructed record at `a`. -/
 def constNamed (name ty : String) (cv : List CVTok) (a : Nat) : ItemView :=

@@ -1122,7 +1122,8 @@ theorem produced (rows : RowsStayLocalIn c env last) (old : Places m) {x : Stran
       exact hi
 
 /-- The events of a step of a strand that runs in origin `o` name what is
-near `o` (`Lineage.Kind`), beside the children `ids` of `o` it joins, which
+near `o` (`Lineage.Kind`), or put a reference in a binding of an origin above
+that an access of the step writes (`Lineage.Handed`), beside the children `ids` of `o` it joins, which
 have completed. A child it starts or whose binding takes a reference is no
 strand before the step. -/
 def Named (m n : Machine P) (s : StrandId) : Prop :=
@@ -1172,14 +1173,14 @@ theorem one (rows : RowsStayLocalIn c env last) {src : StepSource} (reach : Reac
     refine ⟨unmoved same.2 (by rw [same.1]; exact old.roots) old tended, [], ⟨_, trace, fun e he => ?_⟩,
       fun _ h => (by cases h)⟩
     cases List.mem_singleton.mp he
-    trivial
+    exact .inl trivial
 
 /-- So its accesses are near its origin. -/
 theorem Named.near {src : StepSource} (named : Named m n src.concerns)
     (step : stepAt c env m src = some n) : ∀ e ∈ stepEvents m n, StrandOrder.Near e := by
   intro e he acc kind
   obtain ⟨ids, made, edges⟩ := named
-  have reached := made.events he
+  have reached := made.kind he fun _ _ _ h => by rw [kind] at h; cases h
   rw [kind] at reached
   rcases StepEvents.source step he with ⟨_, origin, _⟩ | ⟨_, v, other⟩
   · rw [origin]
@@ -1281,8 +1282,7 @@ theorem completedBelow (rows : RowsStayLocalIn c env m) (reach : Reaches c env (
       · obtain ⟨f, hf, hy'⟩ := List.mem_flatMap.mp mem
         obtain ⟨i, eq⟩ := (fit.frames f hf).kids y hy'
         refine ⟨f.origin, i, eq, ?_⟩
-        rw [← (all p t hp).homed f hf]
-        exact (all p t hp).owner f.act (List.mem_append_left _ (List.mem_map_of_mem hf))
+        exact (all p t hp).ran f hf
       · have fits := fit.mode
         cases hm : t.mode with
         | joining ids cells next =>

@@ -7,7 +7,7 @@ import Whitefoot.FairEnd
 
 Scripts of `tests/programs/bound_context_block_end.wf`, of variants of it
 that move its join, of `tests/programs/deadlock_loop_join.wf`, and of two
-contending strands, run on the draft's machine (`Interpreter.lean`) under
+contending strands, run on the specification's machine (`Interpreter.lean`) under
 chosen schedules, under every interleaving (`explore`) and under every order
 of their shared effects. Each `#guard` fails the build when the machine gives
 another outcome. `research/investigations/places-and-progress/SCHEDULES.md`

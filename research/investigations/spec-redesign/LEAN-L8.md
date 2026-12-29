@@ -492,8 +492,9 @@ Their premises on the derivation, statement by statement:
 - `StoresFold a`, that the arrival's stores hold each named constant as
   folded: `ContradictoryHasNoArrival`, `LocalInvariantHolds`,
   `ExitDerivedGivesReturn` and `ExitDerivedGivesInvariants`, and a header's
-  edges in `HeaderArrival` and `SymRun`. The exits also take `ExitSources`,
-  and the header's edges `ReadSources` for both batches.
+  edges in `HeaderArrival` and `SymRun`. The header's edges take `ReadSources` for
+  both batches. At exits [#2189](S5-PREMISES/2189.md) proves `ExitSources`
+  using the parameter versions saved at entry.
 - `DerivesSound σ derives` (including the read premise above):
   `ContradictoryHasNoArrival`, `LocalInvariantHolds`,
   `HeaderCoversEveryIteration`, `StepStaysCovered`, `DescribedRunsCovered`
@@ -542,8 +543,8 @@ Three assumptions that these statements share are stronger since #1205:
   premise (`EntryArrival`), `ReadsAvailable` at a local invariant,
   `ReadSources` and `CallReadSources`. A content of such a type is an owned
   value [TYPE-12], so it follows where the frame's contents have their types;
-  `invariantRootsLive` (#2028) gives it of what the invariants read, and #2030
-  owes it of a return's clauses.
+  `invariantRootsLive` (#2028) gives it of what the invariants read, and
+  `returnsReadThere` (#2030) of a return's clauses.
 - `ProvesHoldsOfCover` takes `LocalValuesSound` and `HeadersAgree`, for the
   questions that name a loop head's identities. `localValuesSound` gives the
   first from `StateLaws`, well-formed states at the running arrivals and the
@@ -2689,7 +2690,9 @@ definitions before this change it fails in each of these parts
 ([run 51476609588](https://github.com/Ming-Research/Whitefoot/actions/runs/51476609588)).
 Two instances changed with the overlay: the steps of `VacatedSlot` fail
 `UnwrittenKept` already where each is compared with the content just before,
-and the header of `StoredReference` covers its arrival under every valuation.
+and the header of `StoredReference` covered its arrival under every valuation.
+Since #2161 a reference is a content of reference types alone, and the state on
+entering that loop does not cover the arrival either.
 
 **The header version's definition in L9 (item 1939).** Both theorems speak of
 paths of parts in the stored content, not of the reads a source program writes. A
@@ -2768,9 +2771,9 @@ section in `Fixtures/StateCounterexamples.lean` that asserts the corrected
 result beside the nearest instance that is formed or covered.
 
 - **A stored reference and a write below it** (`StoredReference`). A root of
-  a struct type may hold a reference, `typedHeld` holding of a reference at
-  a type with neither a range nor variants, and the loop may write one of
-  its fields. A header version was an overlay of owned contents or no content
+  a struct type could hold a reference, `typedHeld` holding of a reference at
+  a type with neither a range nor variants until #2161, and the loop may write
+  one of its fields. A header version was an overlay of owned contents or no content
   at all, so no valuation gave it the reference. `nodeContent` now gives the
   entering content where that content or the header's own value is no owned
   one, unless the loop changes the whole root. This is the fault that item 901 had read from the definitions and not
@@ -3142,7 +3145,7 @@ program with a symbolic code that makes a waiting host call. The model has
 none yet.
 
 **What an assembly owes.** An assembly that proves `ArrivalsDescribedIn`
-of a program's executions owes two things. The first is `OthersAndAtomic` (#2021, open), which
+of a program's executions owes two things. The first is `OthersAndAtomic` (#2021, proved), which
 also says it of a strand waiting at a guard, and the second is part of
 `EntriesAndReturns` (see [Body return](LEAN-L8/BodyReturn.md)):
 
@@ -3161,7 +3164,7 @@ object's creation and from each edge that leaves a block on it, where
 acceptance derived them (`typeInvariantRejections`). Of an object the
 execution starts with, it carries it from the start. There the trusted base
 gives it for the type chapter 7 gives the object (`StatesMeet`), and that the
-state is a value of that type (`OthersKeep.guarded`, #2011), both read through
+state is a value of that type (`GuardedStatesTyped`, #2011), both read through
 the reader's map between the two views' types (`Reader.ownType`). That this is
 the type an atomic statement on the object reads takes the map to be right,
 which `DescribePremises.types` and `.bindings` say
@@ -3222,8 +3225,8 @@ activations a strand's frames read. A strand runs its own origin and that of
 each member it began in order, no other strand runs one of them, and the
 activation that reached a site waits below its members on the same stack
 (`SiteFramesStand`, proved in `DescribeProof/SiteFrames.lean`, #2024).
-`OthersAndAtomic` is proved once from it, for every execution in which no
-site's permission is taken (#2021). Two statements, one of the executions that
+`OthersAndAtomic` is one statement, for every execution in which no site's
+permission is taken (#2021). Two statements, one of the executions that
 reach no site and one of the others, were not kept: a machine keeps its
 members, so the first says nothing of any machine after a site, and the second
 would have proved it all again.

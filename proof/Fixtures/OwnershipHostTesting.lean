@@ -12,7 +12,7 @@ so the judgment reads a call of one as it reads any call.
 The first part runs programs that take each of these steps, unpatched: every
 step realizes its node, every frame agrees with the analysis at every machine,
 a strand that waits on the host included, and the run ends. Expected results
-are the draft's: the host's outcome goes to the call's binding or to the
+are the specification's: the host's outcome goes to the call's binding or to the
 update's target [HOST-2, OP-12], the host writes the places the row's `writes`
 entries name [EFF-1, HOST-2], an input goes to its binding [EXEC-7], and an
 end by a host call runs no release [EXEC-5].
@@ -238,7 +238,7 @@ def heldAt (L : Lowered) (pt : Pt) (xs : List String) : List (Option Nat) :=
   let m := (checkRunUntil L (· == pt) 200 nine).machine
   xs.map fun x => (m.store.root? (.binding ([], 0) x)).map natOf
 
--- The outcome, the host's write and the input are where the draft puts them.
+-- The outcome, the host's write and the input are where the specification puts them.
 #eval expectEq "a call's outcome and write" ([true, false].map fun w => heldAt (calls w) (0, 4) ["out", "got", "other"])
   [[some 9, some 3, some 0], [some 9, some 3, some 0]]
 #eval expectEq "an update's outcome" ([true, false].map fun w => heldAt (updates w) (0, 3) ["t", "other"])
@@ -419,7 +419,7 @@ def formMissed (L : Lowered) : List String :=
    ("hosts", hostsFormed L.prog)].filterMap fun (n, ok) => if ok then none else some n
 
 /-- A start of `after`, which takes values alone and does not wait, so the
-draft refuses it [WAIT-3], as `hostsFormed` does. -/
+specification refuses it [WAIT-3], as `hostsFormed` does. -/
 def startsHost (host : Bool) : Lowered := { prog := [
   { results := ["Status"],
     nodes := [nd [.start 1 [lit (u 1), lit (u 2)] none] [1], nd [.join] [2], nd [retStatus 0] []] },

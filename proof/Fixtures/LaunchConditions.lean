@@ -2,6 +2,7 @@ import Fixtures.Calls
 import Fixtures.Concurrency
 import Fixtures.SuffixCounterexamples
 import Whitefoot.LaunchPlacesProof
+import Whitefoot.SafetyProof.LaunchOrder
 
 /-!
 # The conditions on what the judges separate, on instances
@@ -36,7 +37,7 @@ def judges (separate : Q → Q → Derived) : Judges Q where
   steps := fun _ => noSteps
   basis := fun _ _ => false
   identity := fun _ _ => false
-  body := fun _ => []
+  body := fun _ _ => []
   callees := []
   next := fun _ => []
   oneWord := fun _ => true
@@ -89,6 +90,7 @@ theorem separatesAt_own7 {views : P → SiteView Q} {states : P → OverlapAt Na
     | some rels =>
       obtain ⟨_, _, _, _, _, says⟩ := asked
       exact says
+  refine .inr ?_
   show judgeLoc (states pt).tc (states pt).pr ((Loc.path p).mapSyms id) ((Loc.path q).mapSyms id) = .disjoint
   rw [Loc.mapSyms_id, Loc.mapSyms_id]
   unfold byOwn7 at says
@@ -214,9 +216,9 @@ theorem pairFacts : LaunchFactsHold pairCode takeAll pairJudges pairReading := b
   have ok := pair_launch reached site
   simp only [launchOk, Bool.and_eq_true] at ok
   obtain ⟨⟨⟨⟨⟨_, held⟩, below⟩, _⟩, _⟩, _⟩ := ok
-  refine ⟨SuffixCounter.lawfulA, ?_, ?_, ?_, held⟩
+  refine ⟨SuffixCounter.lawfulA, ?_, ?_, fun _ _ _ _ _ _ _ _ => rfl, ?_, held⟩
   · rintro _ _ _ _ _ _ _ ⟨_, _, _, rfl, rfl⟩
-    exact ⟨rfl, rfl⟩
+    exact ⟨fun _ _ => rfl, fun _ _ => rfl⟩
   · rintro _ _ _ _ _ _ _ ⟨_, _, _, rfl, rfl⟩ q _ says
     have e : q = .ltLen 0 w := beq_iff_eq.mp (show (q == Query.ltLen 0 w) = true from says)
     subst e
@@ -442,3 +444,44 @@ def selected (l : Loc Nat) : Option (List Place) :=
 #guard selected (.path ⟨.binding "w", [.part 0 .last, .field 0]⟩) == none
 
 end Probe.LaunchConditions
+
+open Kernel in
+-- The two comparisons need only launches that led to this destination.
+example {C P Q T : Type} [Code C P] [DecidableEq T] {c : C} {env : Env}
+    {J : Judges Q} {r : LaunchReading P Q T} {m : Machine P}
+    (own : ∀ u f, LaunchingAt c env u f → SeparatesAt J r f.point)
+    (past : ∀ {o n u f}, Launched c env m o n u f →
+      LaunchFactsHoldAt J r u f ∧ WidenedApartHoldsAt J r u f ∧ WritesSpareWordsAt r u f) :
+    SeparationSound J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) ∧
+    PositionReadsApart J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) :=
+  have grounds {o n u f} (h : Launched c env m o n u f) : LaunchGroundsAt J r u f :=
+    have ⟨st, members, cells, next, _, site, _⟩ := h.passed
+    (past h).1.grounds (past h).2.1 (own u f ⟨h.reached, h.raceFree, st, members, cells, next, site⟩)
+  ⟨launchesSeparateAt grounds, launchWordsApartAt grounds fun h => (past h).2.2⟩
+
+open Kernel Kernel.PrefixInduction in
+-- Coverage of later member accesses, supplied over the execution, fits the
+-- step of the concrete reading at its own edge.
+example {c : Started SiteCode} {env : Env} {u m : Machine SourcePt} {s : StepSource}
+    (h : SiteInputs c env c.code.judges (siteReading c env))
+    (covered : MemberAccessesCovered c env (siteReading c env).views (launchDenotes (siteReading c env)))
+    (reach : Reaches c env (Machine.start c) u) (edge : stepAt c env u s = some m) (previous : Ordered u)
+    (past : Before c env (AtLaunch c env c.code.judges (siteReading c env)) m)
+    (counts : Before c env HandlesCountedIn m) (now : HandlesCountedIn m) : Ordered m :=
+  h.step reach edge previous past (covered u m s reach previous.1 edge) counts now
+
+open Kernel Kernel.PrefixInduction in
+-- Where launches run in order, a reader needs the readings of `m` and of the
+-- machines before it, and the launch answers of those before it. Nothing is
+-- known here of a later machine, nor of a launch at `m` itself.
+example {R : Reader} {w : Witness R} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {D B : Type} [Code D B] {m : Machine SourcePt} {xs : List (Machine SourcePt)}
+    (h : SiteInputs (R.started src start received) env (R.judges src) (w.launchReading src))
+    (run : Execution (R.started src start received) env (m :: xs)) (none : NoneTaken m)
+    (past : Before (R.started src start received) env
+      (SequentialArrivals.Supplied D B (w.realized src env start received)) m)
+    (here : SequentialArrivals.Supplied D B (w.realized src env start received) m)
+    (launch : Before (R.started src start received) env
+      (AtLaunch (R.started src start received) env (R.judges src) (w.launchReading src)) m) : Ordered m :=
+  (readerInOrder h (fun z passed _ => past.inclusive here z passed)
+    (fun z v s reach step rest _ _ => launch z v s reach step rest) run none).2.2

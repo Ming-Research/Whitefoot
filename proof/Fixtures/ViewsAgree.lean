@@ -111,7 +111,9 @@ def Both.states (x : Both) (name : String) (i : Nat) : OverlapAt T :=
         | .apart _ _ => false
         | q => x.answers k i q
       resolve := resolveIn x.tc ((x.low.prog[k]?).getD {}) ((x.crossed[k]?).getD []),
-      opened := ((x.low.prog[k]?).getD {}).atomicBinders }
+      opened :=
+        let b := (x.low.prog[k]?).getD {}
+        b.atomicBinders.filterMap fun y => (b.decl? y).map fun (t, _) => (y, t) }
   | none => { tc := x.tc, pr := fun _ => false, resolve := fun _ => none, opened := [] }
 
 /-- The answers at a node of chapter 7's, chapter 9's own (`ViewsAgree`). -/
@@ -264,7 +266,7 @@ def exchanged : Both where
     fn 1 (bnd [valP "more" "bool", refP "src" "Pair", refP "dst" "Pair"] [ent .writes "src" [], ent .writes "dst" []])
       [(.other, [1, 4], []), step 2 [rd (par "src" [.field "0"])], step 3 [wr (par "dst" [.field "0"])],
         (tailTo 1 [litArg, .ref [par "dst"], .ref [par "src"]], [], []), step 5, done]]
-  nodes := [[0, 1, 2, 3, 4], [0, 1, 2, 3, 3, 4, 5]]
+  nodes := [[0, 1, 2, 3, 4], [0, 1, 2, 3, 4, 5]]
 
 def positives : List (String × Both) :=
   [("twoArrays", twoArrays), ("updateParam", updateParam), ("updateCopied", updateCopied), ("exchanged", exchanged)]

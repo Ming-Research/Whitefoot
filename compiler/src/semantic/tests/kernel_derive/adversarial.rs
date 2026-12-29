@@ -18,7 +18,8 @@ use crate::semantic::kernel::state::values::{Node, ValueId};
 
 use super::invariants::walk;
 use super::{SPREAD, checked, each_invariant, formed, invariant_point, joined, over_values, the_join, values_of};
-use crate::semantic::kernel::relation::recording::{FormationRecord, Site};
+use crate::semantic::kernel::relation::Site;
+use crate::semantic::kernel::relation::recording::FormationRecord;
 use crate::semantic::kernel::state::recording::KeptForm;
 
 /// One deterministic stream of small numbers.

@@ -9,7 +9,7 @@ that a row of a caller entered by a call or a start (`entered`).
 
 - The program's first activation has what its entry asks from the trusted base,
   which speaks of the machine's start as this arrival reads it
-  (`start_reading`).
+  (`entry_reading`).
 - A row's callee has the parameters, the requirements and the type invariants
   from its caller's state (`passed_meets`), and its arguments are apart by
   `EntryArgumentsApart` (`EntryArguments.lean`).
@@ -65,9 +65,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 /-- A first arrival at its function's first point that meets what the entry asks
 is described. -/
-theorem described_first (h : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env)
-    {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+theorem described_first {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src entryStart received) env (m :: prior))
     {s : StrandId} {f : Frame SourcePt} (arrives : Reader.Arrives (m :: prior) s f)
     (first : R.lastPoint src prior s f = none) {g : SourceFn} (hg : g ∈ (R.source src).fns)
@@ -84,7 +82,10 @@ theorem described_first (h : DescribePremises w permits src env entryStart recei
         R.SlotsHold src f (R.reading src m prior s f) to_ := by
   obtain ⟨atEntry, -⟩ := first_places ex arrives first
   have formed := entry_formed h.accepts h.reads hg entry
-  have available := ClauseReads.reads_at_entry h.reads h.laws ex (h.ownership.counted free)
+  have available := ClauseReads.reads_at_entry_prefix h.reads h.laws ex
+    (fun n hn => by
+      obtain ⟨before, after, eq⟩ := List.append_of_mem hn
+      exact (h.suffix ex ⟨before, eq.symm⟩).countedAt)
     (first_reading ex arrives first) formed atEntry meets
   exact ⟨entryPt g, sig, entry_into h.reads hg entry,
     ⟨formed, atEntry, meets.2.1, meets.1, constants_at h.reads (newest_reached ex) rfl atEntry sig, meets.2.2.1,
@@ -136,21 +137,20 @@ theorem receives_names {T : Type} {params : List (String × T × Bool)} {args : 
 
 /-! ## The start of the program -/
 
-/-- The arrival at the start of an execution is the start as the trusted base
-reads it. -/
-theorem start_reading {m : Machine SourcePt} (ex : Execution (R.started src entryStart received) env [m]) {s : StrandId}
-    {f : Frame SourcePt} (arrives : Reader.Arrives [m] s f) :
-    R.reading src m [] s f = arrivalRead (R.setting src) (R.history src) referentBinding none s f m := by
-  obtain ⟨r, hr, opened, took, entry⟩ := first_record ex arrives rfl
+/-- The first arrival of an activation is its machine as the trusted base reads
+an entry in it. -/
+theorem entry_reading {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src entryStart received) env (m :: prior)) {s : StrandId}
+    {f : Frame SourcePt} (arrives : Reader.Arrives (m :: prior) s f) (first : R.lastPoint src prior s f = none) :
+    R.reading src m prior s f = arrivalRead (R.setting src) (R.history src) referentBinding none s f m := by
+  obtain ⟨r, hr, opened, took, entry⟩ := first_record ex arrives first
   unfold Reader.reading arrivalRead recordKey
   simp only [hr, opened, took, entry, Option.map_some, Option.getD_some, Option.bind_some, Option.bind_none,
     Option.map_none, Option.getD_none, List.lookup_nil]
 
-theorem start_described (h : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env)
-    {m : Machine SourcePt}
+theorem start_described {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m)
     (ex : Execution (R.started src entryStart received) env [m]) : EntryDescribed R src env entryStart m [] := by
-  intro s f ready arrives first
+  intro s f ready _ arrives first
   obtain ⟨machine, strand, frame⟩ := first_start ex ready
   obtain ⟨sig, signature, receives, base, -⟩ := h.base.entry.1
   obtain ⟨g, found, entry⟩ := Option.bind_eq_some_iff.1 signature
@@ -159,13 +159,13 @@ theorem start_described (h : DescribePremises w permits src env entryStart recei
     show (R.source src).entryPt = entryOf g
     simp only [Source.entryPt, found]
   have meets : EntryMeets (R.setting src) sig (R.reading src m [] s f) := by
-    rw [start_reading ex arrives, machine, strand, frame]
+    rw [entry_reading ex arrives first, machine, strand, frame]
     exact base
   have mem := List.mem_of_find?_eq_some found
   have formed := entry_formed h.accepts h.reads mem entry
-  refine described_first h free ex arrives first mem point entry meets ?_
+  refine described_first h ex arrives first mem point entry meets ?_
   have own : f.readAct = entryStart.act := by
-    rw [Others.read_ready h free (newest_reached ex) ready, frame]
+    rw [Others.read_ready h ready, frame]
     rfl
   rw [machine, own]
   refine FrameStep.get?_of_root?_none (Machine.start_root?_none (fun k held => ?_) fun x constant => ?_)
@@ -200,32 +200,34 @@ open DescribeProof DescribeProof.EntryRows in
 what the row that entered the function passes it and that those arguments are
 apart. -/
 theorem entriesDescribed : EntriesDescribed := by
-  intro passes apart covered formed typed others rows ways references clauses R w permits src env entryStart received
+  intro passes apart covered formed typed others rows ways references _ R w permits src env entryStart received
     h free m prior so
+  have lands := h.lands free so.execution
   cases prior with
-  | nil => exact start_described h free so.execution
+  | nil => exact start_described lands so.execution
   | cons made earlier =>
-    intro s f ready arrives first
+    intro s f ready source arrives first
     have before := soFar_before so (List.suffix_refl _)
     have calls := (rows covered formed typed others R w permits src env entryStart received h free made earlier
       before).calls
     obtain ⟨caller, g, st0, store, events, c, fn, args, st, acts, info, inputs, a1, values, point, bound, passed⟩ :=
-      entered h covered free so calls ready first
+      entered lands covered so calls ready source first
     have gives := passes covered formed typed others rows R w permits src env entryStart received h free made earlier
       before (so.before _ (List.suffix_refl _)) caller g st0 passed.ready passed.found st acts info inputs passed.state
-      passed.owed passed.traced store events c args passed.ran passed.enters.passes a1 values passed.taken
+      passed.owed passed.traced store events c (entryOf fn) args passed.ran passed.enters a1 values passed.taken
     obtain ⟨sig, entry, -⟩ := h.reads.entry fn passed.mem
-    obtain ⟨given, requires, invariants⟩ := passed_meets h free so.execution
-      (references covered formed ways R w permits src env entryStart received h free made earlier before) bound passed
-      gives ready arrives first entry
-    have compared := apart passes covered formed typed others rows ways references clauses R w permits src env
-      entryStart received h free m (made :: earlier) so (List.cons_ne_nil _ _) s f ready arrives first fn passed.mem
-      point sig entry
-    have signature := entered_signature h.accepts h.reads passed.mem entry passed.given passed.callee
-    refine described_first h free so.execution arrives first passed.mem point entry
+    have signed := source_signed h.accepts h.reads passed.mem entry passed.given passed.callee
+    obtain ⟨given, requires, invariants⟩ := passed_meets lands so.execution
+      (references covered formed ways R w permits src env entryStart received h free made earlier before) bound
+      passed.toPassedTo gives ready arrives first signed
+    have compared := apart passes covered formed typed others rows ways references R w permits src env
+      entryStart received h free m (made :: earlier) so (List.cons_ne_nil _ _) s f ready arrives first sig
+      (.inl ⟨fn, passed.mem, point, entry⟩)
+    have signature := signed.entered
+    refine described_first lands so.execution arrives first passed.mem point entry
       ⟨given, compared, requires, invariants⟩ ?_
-    rw [Others.read_ready h free (newest_reached so.execution) ready]
+    rw [Others.read_ready lands ready]
     exact hidden_empty h.reads bound passed.mem entry signature.formed
-      (fun b hb => by rw [← signature.contract]; exact gives.names b hb) _ _
+      (fun b hb => by rw [← signature.named]; exact gives.names b hb) _ _
 
 end Kernel

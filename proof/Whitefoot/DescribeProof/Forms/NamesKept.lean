@@ -150,7 +150,7 @@ theorem keepsNames_readInto (st : State σ) {name : String} (free : st.aliases.l
       · exact .refl st
   · exact .refl st
 
-theorem keepsNames_measureRead (st : State σ) (name x m : String) : KeepsNames st (st.measureRead name x m) := by
+theorem keepsNames_measureRead (st : State σ) (name x m : String) (linked := true) : KeepsNames st (st.measureRead name x m linked) := by
   unfold State.measureRead
   dsimp only
   split
@@ -454,7 +454,7 @@ theorem keepsNames_header (derives : State σ → Obligation → Bool) (st : Sta
 /-! ## A call's continuation -/
 
 theorem keepsNames_writeThrough (st : State σ) (ref : String) (targets : List RefTarget) (place : SPath)
-    (w : WriteKind) (ver : String) (region : Option (RowRegion × List (String × String))) :
+    (w : WriteKind) (ver : String) (region : State.ThroughSource) :
     KeepsNames st (st.writeThrough ref targets place w ver region) := by
   unfold State.writeThrough
   refine keepsNames_foldl (fun s a => ?_) _ _
@@ -569,7 +569,7 @@ theorem keepsNames_joinPlaces (j : String) (fork : State σ) (remaining : List (
     unfold measurePlace
     dsimp only
     split
-    · exact (keepsNames_readInto _ (unused_free _ _ _) _ _).trans (keepsNames_measureRead _ _ _ _)
+    · exact (keepsNames_readInto _ (unused_free _ _ _) _ _).trans (keepsNames_measureRead _ _ _ _ false)
     · exact .refl _
   unfold joinPlaces
   refine keepsNames_folded (fun acc rv => ?_) joined (st, _, _)

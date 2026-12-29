@@ -1,6 +1,7 @@
 //! What lowering asks of the layers that may be overlapped, beside that they
 //! may: which writes of a loop accumulate a cell two iterations may both
-//! access, so that a split gives each its own [PAR-4], and which storage one
+//! access, so that a split gives each its own [PAR-4], and which references it
+//! forms to entries of a map two iterations may both use; and which storage one
 //! statement of a run releases that another borrows, so that a group ends
 //! between them (`overlap::storage`).
 //!
@@ -25,6 +26,7 @@ use super::super::alone::{Cut, Judged, Layer, Loop, Pause, Start, Walked, copied
 use super::super::members::Tree;
 use super::super::{Permissions, apart, judge};
 use super::{Kind, Layers};
+use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrRegionId, IrStep};
 use crate::semantic::overlap::{SharedWrite, Site};
 use crate::semantic::overlap::storage::{
@@ -43,8 +45,9 @@ struct Question<'l> {
 
 enum Asked {
     /// Which cells of a loop, of this number among the function's, are
-    /// shared: the writes found so far.
-    Cells { number: usize, shared: Vec<SharedWrite> },
+    /// shared: the writes found so far; and the references formed to entries
+    /// of a map its iterations share.
+    Cells { number: usize, shared: Vec<SharedWrite>, entered: Vec<NodePath> },
     /// Which ends of the storage of a run's statements meet: the first
     /// conflict found so far of each pair of them.
     Ends { members: Vec<IrRegionId>, described: Described, pairs: Vec<CallStoragePair> },
@@ -199,8 +202,9 @@ impl<'f> Layers<'_, 'f> {
         permissions.unplaced = unplaced;
         for question in questions {
             match question.of {
-                Asked::Cells { number, shared } if question.answered => {
+                Asked::Cells { number, shared, entered } if question.answered => {
                     permissions.loops[number].shared = shared;
+                    permissions.loops[number].entered = entered;
                 }
                 Asked::Ends { pairs, .. } if question.answered => permissions.storage.extend(pairs),
                 Asked::Ends { described, .. } => {
@@ -231,10 +235,10 @@ impl<'f> Layers<'_, 'f> {
                     Kind::Loop(region, _) if region == counted.region => Some(item.number),
                     _ => None,
                 })?;
-                if permissions.loops[number].cells.is_empty() {
+                if permissions.loops[number].cells.is_empty() && permissions.loops[number].entered.is_empty() {
                     return None;
                 }
-                Asked::Cells { number, shared: Vec::new() }
+                Asked::Cells { number, shared: Vec::new(), entered: Vec::new() }
             }
             Layer::Run(members) => {
                 let places = places.get_or_init(|| PlaceMap::for_function(self.alone.read.function));
@@ -312,10 +316,21 @@ impl<'f> Layers<'_, 'f> {
         summaries: &mut Summaries<'_, '_>,
     ) -> Result<(), StateFailure> {
         match (&mut question.of, &question.cut.layer) {
-            (Asked::Cells { shared, .. }, Layer::Loop(counted)) => {
+            (Asked::Cells { shared, entered, .. }, Layer::Loop(counted)) => {
                 for write in self.cells(judged, *counted, summaries)? {
                     if !shared.contains(&write) {
                         shared.push(write);
+                    }
+                }
+                let tree = self.alone.tree;
+                let formed = if counted.certified {
+                    judge::formed(tree, judged.state, counted.region)
+                } else {
+                    judge::entered(tree, judged.state, counted.region)?
+                };
+                for node in formed {
+                    if !entered.contains(&node) {
+                        entered.push(node);
                     }
                 }
             }

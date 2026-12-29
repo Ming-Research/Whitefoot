@@ -103,7 +103,7 @@ theorem arrival {prior : List M} (run : RunningFrame secondCaseLowered env m s s
 
 theorem covered (env : Env) :
     RunningCovered reading secondCaseLowered env some secondCaseStateAt := by
-  intro m s strand f run
+  intro m s strand f run _
   refine ⟨execution_of_reaches run.1, ?_⟩
   intro prior ex
   obtain ⟨st, a, ha, hc, _⟩ := arrival run ex

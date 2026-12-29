@@ -5,7 +5,7 @@ import Whitefoot.Realizes
 
 `WaitsFormed waits prog` says that the assignment `waits` of the functions
 that wait fits the program [WAIT-1, SHARE-2]: a body that begins an atomic
-statement waits, and a call of a function that waits stands in the body of a
+statement or closes a shared handle waits, and a call of a function that waits stands in the body of a
 function that waits, at a node where no atomic statement is open. It reads the
 bodies and the assignment alone. That no statement begins at a node where one
 is open in the same body is `Body.atomicsFormed`'s, part of `programFormed`,
@@ -19,16 +19,22 @@ namespace Kernel
 
 variable {Ty : Type}
 
-/-- The function an event runs on its own strand, by a call, a tail transfer
-or an in-place update [OP-12]. A start is none, unlike in `Ev.callee?`: the
+/-- The function an event runs on its own strand, by a call, a self-tail call's
+transfer included, or an in-place update [OP-12]. A start is none, unlike in `Ev.callee?`: the
 call it starts runs on a strand of its own [WAIT-3]. -/
 def Ev.strandCallee? : Ev Ty → Option Nat
-  | .update _ f .. | .call f .. | .transfer f _ => some f
+  | .update _ f .. | .call f .. => some f
   | _ => none
 
 /-- Whether an event begins an atomic statement. -/
 def Ev.beginsAtomic : Ev Ty → Bool
   | .atomicBegin .. => true
+  | _ => false
+
+/-- Whether an event closes a shared handle. The close is a waiting call
+[WAIT-1], whose body this event is. -/
+def Ev.closesHandle : Ev Ty → Bool
+  | .close .. => true
   | _ => false
 
 /-- Whether no atomic statement of the body is open on entry to its node `j`
@@ -38,11 +44,11 @@ def Body.closedAt (b : Body Ty) (j : Nat) : Bool :=
   | some (some _) => false
   | _ => true
 
-/-- Every body that begins an atomic statement is a function's that waits
-[WAIT-1]. -/
+/-- Every body that begins an atomic statement or closes a shared handle is a
+function's that waits [WAIT-1]. -/
 def atomicsWait (waits : Nat → Bool) (prog : OwnProgram Ty) : Bool :=
   (List.range prog.length).all fun fn => (prog[fn]?).all fun b =>
-    waits fn || b.nodes.all fun node => node.evs.all fun e => !e.beginsAtomic
+    waits fn || b.nodes.all fun node => node.evs.all fun e => !(e.beginsAtomic || e.closesHandle)
 
 /-- Every call of a function that waits stands in the body of one that waits
 [WAIT-1]. -/

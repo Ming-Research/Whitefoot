@@ -147,7 +147,10 @@ def firstCaseCells : TypeCells String where
     (t == "u64" && v.isInt 64 false) || (t == "u8" && v.isInt 8 false) || (t == "unit" && v.isUnit)
   releaseAction t := t == "Shared<u64>" || t == "Shared<u8>"
   word := "u64"
-  state t := if t == "Shared<u64>" then some "u64" else if t == "Shared<u8>" then some "u8" else none
+  size _ := none
+  noValue _ := false
+  object t :=
+    if t == "Shared<u64>" then some (.shared, "u64") else if t == "Shared<u8>" then some (.shared, "u8") else none
 
 /-- The derived release's walk of a `u64`, which is the walk of every type of
 `firstCaseCells` without owned parts (`firstCaseWalk_of`). -/

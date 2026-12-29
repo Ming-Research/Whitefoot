@@ -317,7 +317,7 @@ def rowFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : Li
 -- spec REL-2 989d26092b0dd913
 -- spec REL-2 b170446c0ce6d27a
 -- spec REL-1 696d6c627e770c37
--- spec MSR-3 dec83c7aabca3485
+-- spec MSR-3 4453b32a20e27e4c
 mutual
 /-- Conditions 1 and 2 on a term, at its smallest failing node: each form is
 one REL-1 and REL-2 admit, each read begins at a root the place admits, each
@@ -414,7 +414,7 @@ def termsFailure (σ : RelSetting) (ctx : PlaceCtx σ) (k : PlaceKind) (bound : 
 
 end
 
--- spec REL-5 4471771a61086c4a
+-- spec REL-5 9da26687ac4480b3
 -- spec REL-3 46d6edef4d5d15a0
 -- spec REL-2 c791df6ec088b166
 -- spec MSR-3 40c25f7548a22d8f

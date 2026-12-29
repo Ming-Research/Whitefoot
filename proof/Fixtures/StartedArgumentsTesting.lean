@@ -9,7 +9,7 @@ elements, moved values, payloads, another start's result and nothing, and
 stand in loops, arms and a started function's own body.
 
 What each start gives is written out for each program. It is read off the
-program by WAIT-3 of the draft: `spawn` evaluates the arguments in the starting
+program by WAIT-3 of the specification: `spawn` evaluates the arguments in the starting
 strand, at the start, in the order written. At each start of a run the check
 asks three things.
 

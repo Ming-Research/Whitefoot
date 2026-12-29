@@ -105,6 +105,123 @@ theorem binder_name {x y : String} {p q : SPos} (h : binderName x p = binderName
   rw [binder_chars, binder_chars] at h
   exact String.toList_injective (split_last (position_free p) (position_free q) h)
 
+/-- Digits before text that begins with none are split from it in one way. -/
+theorem digits_split : ∀ {a b s t : List Char}, (∀ c ∈ a, c.isDigit = true) → (∀ c ∈ b, c.isDigit = true) →
+    (∀ c ∈ s.head?, c.isDigit = false) → (∀ c ∈ t.head?, c.isDigit = false) → a ++ s = b ++ t → a = b ∧ s = t
+  | [], [], _, _, _, _, _, _, h => ⟨rfl, h⟩
+  | [], y :: b, s, t, _, hb, hs, _, h => by
+    have h : s = y :: (b ++ t) := h
+    have no := hs y (by rw [h]; rfl)
+    rw [hb y List.mem_cons_self] at no
+    cases no
+  | x :: a, [], s, t, ha, _, _, ht, h => by
+    have h : x :: (a ++ s) = t := h
+    have no := ht x (by rw [← h]; rfl)
+    rw [ha x List.mem_cons_self] at no
+    cases no
+  | x :: a, y :: b, s, t, ha, hb, hs, ht, h => by
+    have h : x :: (a ++ s) = y :: (b ++ t) := h
+    obtain ⟨one, two⟩ := digits_split (fun c hc => ha c (List.mem_cons_of_mem _ hc))
+      (fun c hc => hb c (List.mem_cons_of_mem _ hc)) hs ht (List.cons.inj h).2
+    exact ⟨by rw [(List.cons.inj h).1, one], two⟩
+
+/-- The text of the numbers after a position's first. -/
+def laterText (l : SPos) : List Char := l.flatMap fun y => ',' :: ' ' :: (toString y).toList
+
+theorem later_text : ∀ (l : SPos) (s : String),
+    (l.foldl (fun l r => l ++ ", " ++ toString r) s).toList = s.toList ++ laterText l
+  | [], s => by simp [laterText]
+  | x :: l, s => by
+    rw [List.foldl_cons, later_text l, String.toList_append, String.toList_append,
+      show ", ".toList = [',', ' '] by decide]
+    simp [laterText]
+
+theorem later_head (l : SPos) : ∀ c ∈ (laterText l ++ [']']).head?, c.isDigit = false := by
+  intro c hc
+  cases l with
+  | nil =>
+    obtain rfl := Option.some.inj hc
+    decide
+  | cons y l =>
+    obtain rfl := Option.some.inj hc
+    decide
+
+theorem number_text {x y : Nat} {s t : List Char} (hs : ∀ c ∈ s.head?, c.isDigit = false)
+    (ht : ∀ c ∈ t.head?, c.isDigit = false) (h : (toString x).toList ++ s = (toString y).toList ++ t) :
+    x = y ∧ s = t := by
+  obtain ⟨one, two⟩ := digits_split (digits_toList x) (digits_toList y) hs ht h
+  exact ⟨Nat.repr_inj.mp (String.toList_injective one), two⟩
+
+theorem later_injective : ∀ {l l' : SPos}, laterText l ++ [']'] = laterText l' ++ [']'] → l = l'
+  | [], [], _ => rfl
+  | [], y :: l', h => by
+    have h : [']'] = ',' :: ' ' :: _ := h
+    exact absurd (List.cons.inj h).1 (by decide)
+  | x :: l, [], h => by
+    have h : ',' :: ' ' :: _ = [']'] := h
+    exact absurd (List.cons.inj h).1 (by decide)
+  | x :: l, y :: l', h => by
+    have shape : ∀ (z : Nat) (k : SPos), laterText (z :: k) ++ [']'] =
+        ',' :: ' ' :: ((toString z).toList ++ (laterText k ++ [']'])) := fun z k => by
+      simp [laterText]
+    rw [shape, shape] at h
+    obtain ⟨same, rest⟩ := number_text (later_head l) (later_head l') (List.cons.inj (List.cons.inj h).2).2
+    rw [same, later_injective rest]
+
+/-- A position's text gives back the position. -/
+theorem position_text {p q : SPos} (h : toString p = toString q) : p = q := by
+  have shape : ∀ (x : Nat) (l : SPos),
+      (toString (x :: l : SPos)).toList = '[' :: ((toString x).toList ++ (laterText l ++ [']'])) := by
+    intro x l
+    show (List.toString (x :: l)).toList = _
+    cases l with
+    | nil =>
+      rw [show List.toString [x] = "[" ++ toString x ++ "]" from rfl, String.toList_append, String.toList_append,
+        show "[".toList = ['['] by decide, show "]".toList = [']'] by decide]
+      simp [laterText]
+    | cons y l =>
+      rw [show (List.toString (x :: y :: l)).toList =
+        (List.foldl (fun l r => l ++ ", " ++ toString r) ("[" ++ toString x) (y :: l)).toList ++ [']'] by
+          simp only [List.toString, String.toList_push], later_text, String.toList_append,
+        show "[".toList = ['['] by decide]
+      simp
+  have none_ : (toString ([] : SPos)).toList = ['[', ']'] := by
+    rw [show toString ([] : SPos) = "[]" from rfl]
+    decide
+  have bracket : ∀ (x : Nat) (s : List Char), (toString x).toList ++ s ≠ [']'] := by
+    intro x s eq
+    cases digits : (toString x).toList with
+    | nil =>
+      have : toString x = "" := String.toList_injective digits
+      exact Nat.repr_ne_empty this
+    | cons c rest =>
+      rw [digits] at eq
+      have one : c = ']' := (List.cons.inj eq).1
+      have is := digits_toList x c (by rw [digits]; exact List.mem_cons_self)
+      rw [one] at is
+      exact absurd is (by decide)
+  have h := congrArg String.toList h
+  match p, q with
+  | [], [] => rfl
+  | [], y :: q =>
+    rw [none_, shape] at h
+    exact absurd (List.cons.inj h).2.symm (bracket y _)
+  | x :: p, [] =>
+    rw [none_, shape] at h
+    exact absurd (List.cons.inj h).2 (bracket x _)
+  | x :: p, y :: q =>
+    rw [shape, shape] at h
+    obtain ⟨same, rest⟩ := number_text (later_head p) (later_head q) (List.cons.inj h).2
+    rw [same, later_injective rest]
+
+/-- A binding's key gives back its position. -/
+theorem binder_position {x y : String} {p q : SPos} (h : binderName x p = binderName y q) : p = q := by
+  have name := binder_name h
+  subst name
+  have h := congrArg String.toList h
+  rw [binder_chars, binder_chars] at h
+  exact position_text (String.toList_injective (List.cons.inj (List.append_cancel_left h)).2)
+
 theorem binder_no_referent (x y : String) (pos : SPos) : binderName x pos ≠ referentName y := fun h => by
   have own := FormsProof.binder_own x pos
   rw [h, referentBinding_referentName] at own

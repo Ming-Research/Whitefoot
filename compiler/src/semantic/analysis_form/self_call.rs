@@ -1,11 +1,10 @@
-//! The body by which the new checker judges a declaration's contract, whether
-//! or not the declaration has one of its own: one call on its own parameters,
-//! whose result it returns. The call is of the declaration itself where the
-//! question is whether its contract is contradictory [CALL-6], and of the
-//! supplied function where a function parameter's contract is judged at a
-//! binding [REL-6]. And the empty body by which it judges a goal over a
-//! constant's value. A type over the limit on carried invariants at a
-//! position of that body stops the judgment, as it does a function's [INV-2].
+//! The body by which the checker judges a declaration's contract, whether or not the declaration
+//! has one of its own: one call on its own parameters, whose result it returns. The call is of the
+//! declaration itself where the question is whether its contract is contradictory [CALL-6], and of
+//! the supplied function where a function parameter's contract is judged at a binding [REL-6]. And
+//! the empty body by which it judges a goal over a constant's value. A type over the limit on
+//! carried invariants at a position of that body stops the judgment, as it does a function's
+//! [INV-2].
 
 use std::sync::Arc;
 
@@ -20,7 +19,7 @@ use super::super::model::{
     DerivedConst, FunctionId,
 };
 use super::super::places::{PlaceSets, Places, ResolvedPlace};
-use super::{AnalysisInputs, ConstGenericNames, DraftStop, SourceNames, Taken, build, validated, within_limit};
+use super::{AnalysisInputs, GenericNames, FormStop, SourceNames, Taken, build, validated, within_limit};
 use crate::ir::IrFunction;
 use crate::{DeclarationId, NodePath};
 
@@ -44,14 +43,14 @@ pub(crate) fn judge_contract(
     function: &CheckedFunction,
     declaration: &NodePath,
     inputs: &ContractInputs<'_>,
-) -> Result<Judged, DraftStop> {
+) -> Result<Judged, FormStop> {
     unnamed(inputs, |inputs| {
         let calling = calling(function, function.id, declaration);
         let form = build(&calling, inputs)?;
         validated(&calling, &form)?;
         within_limit(&calling, &form, inputs)?;
         contradiction::judge(&calling, &form, inputs)
-            .map_err(|why| DraftStop::State(SemanticCompilerFailure::state(function.id, why)))
+            .map_err(|why| FormStop::State(SemanticCompilerFailure::state(function.id, why)))
     })
 }
 
@@ -108,7 +107,7 @@ fn unnamed<T>(inputs: &ContractInputs<'_>, judge: impl FnOnce(&AnalysisInputs<'_
             module: &|_: crate::ModuleId| -> Option<String> { None },
             supplied: inputs.supplied,
             judged_at_template: &|_: FunctionId| false,
-            const_generics: &ConstGenericNames::default(),
+            generics: &GenericNames::default(),
         },
     })
 }
@@ -120,14 +119,14 @@ pub(crate) fn judge_entry(
     function: &CheckedFunction,
     declaration: &NodePath,
     inputs: &AnalysisInputs<'_>,
-) -> Result<Sources, DraftStop> {
+) -> Result<Sources, FormStop> {
     let mut calling = calling(function, function.id, declaration);
     calling.requirements.retain(|requirement| requirement.subject.is_some());
     let form = build(&calling, inputs)?;
     validated(&calling, &form)?;
     within_limit(&calling, &form, inputs)?;
-    let judged = sources::judged(&calling, &form, inputs, Shortcuts::On, super::DRAFT_VACUITY);
-    judged.map(|(sources, _)| sources).map_err(|why| DraftStop::State(SemanticCompilerFailure::state(calling.id, why)))
+    let judged = sources::judged(&calling, &form, inputs, Shortcuts::On, super::VACUITY);
+    judged.map(|(sources, _)| sources).map_err(|why| FormStop::State(SemanticCompilerFailure::state(calling.id, why)))
 }
 
 /// The fact sources of `formal`, a function parameter's declaration, over the
@@ -139,13 +138,13 @@ pub(crate) fn judge_supplied(
     supplied: FunctionId,
     binding: &NodePath,
     inputs: &AnalysisInputs<'_>,
-) -> Result<Sources, DraftStop> {
+) -> Result<Sources, FormStop> {
     let calling = calling(formal, supplied, binding);
     let form = build(&calling, inputs)?;
     validated(&calling, &form)?;
     within_limit(&calling, &form, inputs)?;
-    let judged = sources::judged(&calling, &form, inputs, Shortcuts::On, super::DRAFT_VACUITY);
-    judged.map(|(sources, _)| sources).map_err(|why| DraftStop::State(SemanticCompilerFailure::state(calling.id, why)))
+    let judged = sources::judged(&calling, &form, inputs, Shortcuts::On, super::VACUITY);
+    judged.map(|(sources, _)| sources).map_err(|why| FormStop::State(SemanticCompilerFailure::state(calling.id, why)))
 }
 
 /// `function` with that body, whose call at `site` is of `called`, and no
@@ -180,8 +179,6 @@ fn calling(function: &CheckedFunction, called: FunctionId, site: &NodePath) -> C
             })
             .collect(),
         actual_captures: Vec::new(),
-        goal_arguments: Vec::new(),
-        goal_regions: Vec::new(),
         requirements: Vec::new(),
         routed_requirements: Vec::new(),
         result: function.result,

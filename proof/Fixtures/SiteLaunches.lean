@@ -26,10 +26,13 @@ open Lean Elab Term in
 elab "program_source%" : term => return Probe.RowsRealized.sourceExpr program
 
 /-- The loop's code, with its derived site. -/
-def code : SiteCode :=
+def sites : SiteCode :=
   ⟨{ source := program_source%, params := secondCaseParams }, [{ fn := "main", first := [1], form := .loop }]⟩
 
-#guard sitesOf secondCaseParams code.base.source == code.sites
+#guard sitesOf secondCaseParams sites.base.source == sites.sites
+
+/-- An execution of it, whose entry receives nothing. -/
+def code : Started SiteCode := ⟨sites, {}, EntryStart.formed_empty⟩
 
 def env : Env := { overlap := fun _ _ => true }
 
@@ -96,7 +99,7 @@ def second : StrandId := lit% ((started.members.find? (·.2.index == 1)).map (·
 /-- The place the view of an iteration names. -/
 def element : SitePlace :=
   { place := ⟨.binding (binderName "a" [0]), [.index arrayCell (.at 0)]⟩
-    offsets := [.value (binderName "k" [1, 0, 0]) [1, 0, 1]], fn := "main", path := [.iteration [1]] }
+    offsets := [.value (binderName "k" [1, 0, 0]) [1, 0, 1]], fn := "main", path := [.iteration [1]], here := [1, 0, 1] }
 
 /-- A strand's run alone, with what it read last of the offset. -/
 def alone : Nat → Machine SourcePt → List (Option Nat) → Machine SourcePt × List (Option Nat)
@@ -106,27 +109,27 @@ def alone : Nat → Machine SourcePt → List (Option Nat) → Machine SourcePt 
     | some m' => alone n m' (seenAt second element.fn element.offsets m' seen)
     | none => (m, seen)
 
-theorem alone_seen : ∀ (n : Nat) (m : Machine SourcePt) (seen : List (Option Nat)),
-    OffsetsSeen code env second element.fn element.offsets started m seen →
-    OffsetsSeen code env second element.fn element.offsets started (alone n m seen).1 (alone n m seen).2
-  | 0, _, _, h => h
-  | n + 1, m, seen, h => by
+theorem alone_seen {initial : Ledger} : ∀ (n : Nat) (m : Machine SourcePt) (seen : List (Option Nat)) (L : Ledger),
+    OffsetsSeen code env second element.fn element.offsets started initial m seen L →
+    ∃ L', OffsetsSeen code env second element.fn element.offsets started initial (alone n m seen).1 (alone n m seen).2 L'
+  | 0, _, _, _, h => ⟨_, h⟩
+  | n + 1, m, seen, _, h => by
     unfold alone
     cases step : stepBy code env.solo m second with
-    | none => exact h
-    | some m' => exact alone_seen n m' _ (.step h step)
+    | none => exact ⟨_, h⟩
+    | some m' => exact alone_seen n m' _ _ (.step h step)
 
 def firstSeen : List (Option Nat) := seenAt second element.fn element.offsets started []
 
 def toWrite : Nat := lit%
-  ((List.range 20).find? fun n => lastRead second element.fn element.offsets (alone n started firstSeen).1).getD 0
+  ((List.range 20).find? fun n => standsAt second element.fn element.here (alone n started firstSeen).1).getD 0
 
 def writing : Machine SourcePt × List (Option Nat) := alone toWrite started firstSeen
 
 /-- The element of the array at an index. -/
 def slot (i : Nat) : Place := (Place.binding ([], 0) (binderName "a" [0])).below (Layout.slotPath i)
 
-def reading : LaunchReading SourcePt SitePlace String := siteReading code env
+noncomputable def reading : LaunchReading SourcePt SitePlace String := siteReading code env
 
 /-- The value the second iteration computes. -/
 def two : Valuation := fun s => if s == .at 0 then 2 else 0
@@ -171,16 +174,26 @@ theorem starts : MemberStarts code env atLaunch (frameOf atLaunch) 1 second star
 iteration writes when it reaches the statement: the array's last. -/
 theorem second_element : launchDenotes reading atLaunch (frameOf atLaunch) 1 element (slot 2) ∧
     written = [slot 2] := by
-  refine ⟨⟨?_, element.loc, two, rfl, .inr ⟨second, started, writing.1, writing.2, starts, alone_seen _ _ _ .start, ?_, ?_⟩,
+  obtain ⟨L, trace⟩ := alone_seen (initial := (ledgerAt code env atLaunch).step code.code.base.params
+    code.code.base.source atLaunch (.strand (frameOf atLaunch).act.1) started) toWrite _ _ _ .start
+  refine ⟨⟨?_, element.loc, two, rfl, ⟨?_, second, started, writing.1, writing.2, starts, L, trace, ?_, ?_⟩,
     ⟨by decide +kernel, by decide +kernel⟩, ?_⟩, by decide +kernel⟩
   · have listed : (((reading.views (frameOf atLaunch).point).member 1).accesses.any (·.place == some element)) = true := by
       decide +kernel
     obtain ⟨u, mem, same⟩ := List.any_eq_true.mp listed
     exact ⟨u, mem, beq_iff_eq.mp same⟩
+  · intro i o at_ given
+    have read : element.offsets.all element.localOffset = true := by decide +kernel
+    have own := List.all_eq_true.mp read o (List.mem_of_getElem? at_)
+    rw [given] at own
+    cases own
   · decide +kernel
-  · intro i hi
-    have only : i = 0 := Nat.lt_one_iff.mp hi
+  · intro i o at_ _
+    have within : i < element.offsets.length := (List.getElem?_eq_some_iff.mp at_).1
+    have only : i = 0 := Nat.lt_one_iff.mp within
     subst only
+    have read : element.offsets.all SiteOffset.isRead = true := by decide +kernel
+    rw [memberOffset, ite_eq_left (List.all_eq_true.mp read o (List.mem_of_getElem? at_))]
     decide +kernel
   · have selected : ((element.loc.duringCall.select (reading.cells (frameOf atLaunch).point) two
         (reading.store atLaunch (frameOf atLaunch)) (frameOf atLaunch).act

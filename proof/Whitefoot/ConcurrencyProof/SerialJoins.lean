@@ -259,7 +259,7 @@ theorem own_counted (inv : FrameStep.Inv u) (step : stepBy c env u s = some u') 
             · exact quiet _ Y hs here (id.trans hid) ⟨result, steps⟩ fun i d p => by
                 rw [mode]
                 exact still i d p
-          | tail entry args rel => exact quiet _ _ (ReplaySteps.tail_strands raw) here hid ⟨rfl, rfl⟩ still
+          | tail entry args rel => exact quiet _ _ (Strands.tail_strands raw) here hid ⟨rfl, rfl⟩ still
           | start entry args dest p walk =>
             obtain ⟨S, hs, _⟩ := Strands.start_strands raw
             exact quiet _ _ hs (Strands.strandAt_append_some here) hid ⟨rfl, rfl⟩ still

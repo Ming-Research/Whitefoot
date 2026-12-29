@@ -15,13 +15,34 @@ variable {R : Reader}
 /-! ## Piece 2: a row and the acts of its edge -/
 
 /-- Whether a row that ends so evaluated the arguments of the call at its
-point. The join of a started call evaluates none: the start did. The row that
-begins an overlap site evaluates none either: its point is the first member's
-statement, and that call's arguments are evaluated at the member's entry, whose
-row is the statement's own (`SiteCode.member_row`). -/
-def Control.evaluatesArguments {P : Type} : Control P → Bool
+point. The join of a started call evaluates none: the start did. A site may read
+outer references and then launch its members in a separate row. Both rows
+leave the evaluation of arguments to the members (`SiteCode.member_row`). -/
+def Control.evaluatesArguments : Control SourcePt → Bool
   | .joinOne _ _ | .overlap _ _ _ => false
+  | .goto next =>
+    match next.caller with
+    | some (.launch ..) => false
+    | _ => true
   | _ => true
+
+/-- A start finishes in the argument store. A call into a body can take
+its destination [OP-12], preserving the shape above it and the active
+activations. A declared operation can be followed by further
+evaluation in this row, including consumptions [EXEC-3]. -/
+def ArgumentStoresAgree (t store : Store) (events : List RowEvent) (c : Control SourcePt) : Prop :=
+  match c with
+  | .start .. => t = store
+  | .host _ _ _ dest _ _ => ∀ q : Place, (store.get? dest = none → dest.overlaps q = false) →
+      t.get? q = store.get? q
+  | .call _ _ dests _ =>
+      (∀ q : Place, (∀ d ∈ dests, store.get? d = none → d.overlaps q = false) →
+        t.get? q = store.get? q) ∧
+      t.acts = store.acts ∧
+      ∀ q : Place, (∀ d ∈ dests, store.get? d = none → d.covers q ≠ true) →
+        (t.get? q).map Held.shape = (store.get? q).map Held.shape
+  | _ => ∀ q : Place, (∀ x ∈ RowEvent.accesses events, x.writes = true → x.place.overlaps q = false) →
+      t.get? q = store.get? q
 
 /-- What the evaluation of a call's arguments gives, of a row at a point that
 makes a call: from the row's arrival `a` the acts before the call are taken to
@@ -30,34 +51,40 @@ binding of the activation and no store its entry, so every root keeps its
 place, and they pass no join, so the arrival keeps what the joins took.
 
 `store`, `events` and `c` are what the row of the frame `f` ended with in the
-machine `m`. The store after the acts, `a1`'s, is that one but where the row
-wrote a result after them, which only a call made in place does. A row that
-enters a body writes nothing, and the two differ only at a destination it left
-empty: an in-place update takes its target's value, which the acts read, and
-leaves it to the return to put one there [OP-12]. So they agree at the target
+machine `m`. A start keeps the whole store after the acts. An operation
+run in place keeps it off the row's writes, which include consumptions
+while evaluating the assignment target. A call into a body or to the host agrees with it
+away from destinations left empty: an in-place update takes its target's value, which the acts read, and
+leaves it to the return or the host to put one there [OP-12]. So they agree at the target
 of `x = f(&x)`. Where the row enters a body or starts a call, its activation's
-arguments are the values. Where it carries the call out in place, the operation
-it ran had them as operands. The operation ran once, so its operands and its
+arguments are the values. A host call passes the owned arguments. A returning
+host call also names the places selected by the references its row writes, in
+row order. Where the row carries the call out in place, the operation it ran
+had the arguments as operands. The operation ran once, so its operands and its
 result are the same whatever valuation reads them, and `a1` is where that
 evaluation left the row (`CalledInPlace`): in its store, with exactly the
 references valid that are after its records. It is said of no row that
-evaluates none
-(`Control.evaluatesArguments`). -/
+evaluates none (`Control.evaluatesArguments`). -/
 def ArgumentsGiven (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt)
     (st : State (R.setting src)) (before : List (Act (R.setting src))) (info : CallInfo (R.setting src))
     (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) (store : Store) (events : List RowEvent)
     (c : Control SourcePt) (a1 : ArrivalAt (R.setting src)) (values : SValuation → Prop) : Prop :=
   ActsTaken (R.setting src) st before a a1 inputs values ∧ a1.entry = a.entry ∧ a1.place = a.place ∧
     a1.took = a.took ∧
-    (∀ q : Place,
-      (match c with
-        | .call _ _ dests _ => ∀ d ∈ dests, store.get? d = none → d.overlaps q = false
-        | _ => ∀ x ∈ RowEvent.accesses events, x.kind = .write → x.place.overlaps q = false) →
-      a1.store.get? q = store.get? q) ∧
+    ArgumentStoresAgree a1.store store events c ∧
     match c with
     | .call _ args _ _ | .start _ args _ _ _ =>
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
         ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧ ∀ e ∈ params, (e.name, e.held) ∈ args
+    | .host fn args _ _ writes _ =>
+      ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+        ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
+          fn = info.callee ∧ HostValuesAgree params args ∧
+          writes = ((R.setting src).rowWrites info.callee).flatMap fun w => selectedBy params w.1
+    | .endExecution fn args _ _ =>
+      ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+        ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
+          fn = info.callee ∧ HostValuesAgree params args
     | _ => ∃ own r targs ws, CalledInPlace R src m s f info.callee targs a1.store own r ∧
         ValidAs m s f.readAct own (st.applyAll before) a1 ∧
         (R.params src).operation info.callee targs ws = .ok r ∧
@@ -107,7 +134,9 @@ structure CallsTake (R : Reader) (src : SourceProgram) (env : Env) (start : Entr
         ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events
           (.start entry args dest next rel)
 
-/-- What each form of a statement's row is of its edge, but for a call.
+/-- What each form of a statement's row is of its edge, but for a call. It is of
+the rows of the source alone: a definition the build supplies has no edges
+(`InSource`).
 
 - `arrives`: where the activation arrived before at a point that makes no
   call, its arrival is reached from a run there: the row's edge is the way,
@@ -121,15 +150,17 @@ structure CallsTake (R : Reader) (src : SourceProgram) (env : Env) (start : Entr
   that is undefined, at a row or in the guard of an atomic statement. -/
 structure FormsTake (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
-  arrives : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ p, R.lastPoint src prior s f = some p →
-    p.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of p) → R.ReachedFrom src m prior s f (SPt.of p)
-  ends : R.Described src env start (m :: prior) → ∀ s f st, Ready m s f → m.strand? s = some st →
+  arrives : ∀ s f, Ready m s f → R.InSource src f.point → Reader.Arrives (m :: prior) s f →
+    ∀ p, R.lastPoint src prior s f = some p → p.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of p) →
+      R.ReachedFrom src m prior s f (SPt.of p)
+  ends : R.Described src env start (m :: prior) → ∀ s f st, Ready m s f → R.InSource src f.point →
+    m.strand? s = some st →
     f.point.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
     ∀ store events rs,
       execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs) →
       R.EndsAt src m prior s f rs (m.afterRow s store events)
-  stops : R.Described src env start (m :: prior) → ∀ s why, stepStrand (R.code src) env m s = .stop (.stuck why) →
-    stuckOwner why = some .operations → R.SiteReached src
+  stops : R.Described src env start (m :: prior) → ∀ s why, RunsSource (R := R) src m s →
+    stepStrand (R.code src) env m s = .stop (.stuck why) → stuckOwner why = some .operations → R.SiteReached src
 
 /-- What a row executed is of its edge: what its form is, and that the arguments
 of a call it makes or starts are taken. -/

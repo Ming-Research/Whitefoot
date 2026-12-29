@@ -54,12 +54,13 @@ read and this write) and to a value whose definition reads no cell the
 members accumulate (`clean`). `markWrite cell value clean` writes the one
 value `value`, whose definition reads no storage when `clean`; `value` is that
 value's spelling as value equality [EXEC-1] decides it, with no proof.
-`cellRead cell onlyOld` reads the cell, `onlyOld` when its value reaches only
-the member's accumulating writes of the cell as their old value; the read a
-call makes through a reference argument whose callee accumulates the referent
-(`Judges.bodyAcc`) is such a read.
-`callWrite cell callee` writes the cell through a reference argument of a
-call of `callee`. Every other access is a `read`, a `write` or a
+`cellRead cell onlyOld` is a read the member itself makes of the cell, `onlyOld`
+when its value is the old value that one of the member's accumulating writes of
+the cell takes and reaches only such writes. A reading tells no read a call makes
+through a reference argument as such a read, so the model permits no member
+whose call declares a read of a cell, fewer than [PAR-4] does.
+`callWrite cell callee param` writes the cell through the argument of a call
+of `callee` for its reference parameter `param`. Every other access is a `read`, a `write` or a
 `consume`. -/
 inductive Use where
   | read
@@ -68,7 +69,7 @@ inductive Use where
   | opWrite (cell : Nat) (row : String) (fromOld clean : Bool)
   | markWrite (cell : Nat) (value : String) (clean : Bool)
   | cellRead (cell : Nat) (onlyOld : Bool)
-  | callWrite (cell : Nat) (callee : String)
+  | callWrite (cell : Nat) (callee param : String)
   deriving DecidableEq, Repr
 
 /-- Whether an access writes: a consumption is a write [EXEC-3], and every
@@ -83,14 +84,25 @@ def Use.cell? : Use → Option Nat
   | .opWrite c _ _ _ => some c
   | .markWrite c _ _ => some c
   | .cellRead c _ => some c
-  | .callWrite c _ => some c
+  | .callWrite c _ _ => some c
   | _ => none
 
--- spec PAR-4 1f1578d67fbb5441
+/-- Whether an access is a write of a cell that a called function makes. -/
+def Use.byCall : Use → Bool
+  | .callWrite _ _ _ => true
+  | _ => false
+
+theorem Use.byCall_some {u : Use} {i : Nat} (call : u.byCall = true) (cell : u.cell? = some i) :
+    ∃ g x, u = .callWrite i g x := by
+  cases u <;> cases call
+  cases cell
+  exact ⟨_, _, rfl⟩
+
+-- spec PAR-4 2226004888b2524f
 /-- What a callee's body does with the referent of a reference parameter,
 read with that referent in place of the cell's root: an operation
-accumulation by a row, a mark, a read of the old value (`onlyOld` when it
-reaches only those writes), a read of a measure of the referent or of a part
+accumulation by a row, a mark, a read of the old value (`onlyOld` when an
+accumulating write takes it and it reaches only those writes), a read of a measure of the referent or of a part
 of it (`reached` when the type of a value that these writes write there, those
 of a call that passes the referent on among them, or a part of that type, has
 a measure [TYPE-12]), any other access, or a call that passes the
@@ -101,7 +113,7 @@ inductive BodyUse where
   | oldRead (onlyOld : Bool)
   | measureRead (reached : Bool)
   | other
-  | call (callee : String)
+  | call (callee param : String)
   deriving DecidableEq, Repr
 
 -- spec PAR-4 ddf7062f173f574b
@@ -222,8 +234,9 @@ built yet.
   no definition opened, no join probed and no case tried (part L9).
 * `identity cell row`: whether the row has an accumulation identity at the
   cell's type [OP-17] (part L3).
-* `body f`: what callee `f`'s body does with a reference parameter's
-  referent, and `callees` every callee the program has.
+* `body f x`: what callee `f`'s body does with the referent of its reference
+  parameter `x`, and `callees` every callee the program has, with each of its
+  reference parameters.
 * `next`, `oneWord` and `nodes`: the boundary graph of declared boundaries,
   each node's parameter and result types, function-kind parameters and their
   boundaries, and interface members' boundaries; whether a type's
@@ -240,8 +253,8 @@ structure Judges (Q : Type) where
   steps : CertifiedLoop Q → StepJudge
   basis : Q → Q → Bool
   identity : Nat → String → Bool
-  body : String → List BodyUse
-  callees : List String
+  body : String → String → List BodyUse
+  callees : List (String × String)
   next : BNode → List BNode
   oneWord : Nat → Bool
   nodes : List BNode
@@ -287,48 +300,100 @@ it establishes. -/
 def Member.barred (J : Judges Q) (m : Member Q) : Bool :=
   m.mayWait || J.reachesWord m.calls || m.leaves || J.writesHandle m || J.obligations m != .proved
 
--- spec PAR-4 1f1578d67fbb5441
-/-- The ways a callee's body writes a reference parameter's referent, along
-the calls that pass it on: `some` when the body writes it only by
-accumulations and reads it only as their old values or in a measure none of
-those writes reaches, along a chain of calls
-that never returns to a callee it has passed (`seen`), `none` otherwise. The
-fuel bounds the chain by the number of callees, so a chain that would need
-more is a cycle. -/
-def Judges.bodyAcc (J : Judges Q) : Nat → List String → String → Option (List AccBy)
-  | 0, _, _ => none
-  | fuel + 1, seen, f =>
-    if seen.contains f then none else
-    (J.body f).foldl
-      (fun acc u =>
-        match acc, u with
-        | none, _ => none
-        | some xs, .op row fromOld clean => if fromOld && clean then some (xs ++ [.op row]) else none
-        | some xs, .mark value clean => if clean then some (xs ++ [.mark value]) else none
-        | some xs, .oldRead onlyOld => if onlyOld then some xs else none
-        | some xs, .measureRead reached => if reached then none else some xs
-        | some _, .other => none
-        | some xs, .call g => (J.bodyAcc fuel (f :: seen) g).map (xs ++ ·))
-      (some [])
+namespace BodyAcc
+
+abbrev Key := String × String
+abbrev Reading := String → String → List BodyUse
+
+/-- Materialize each reached body once. The equality lets the proof read the
+stored list as the actual uses of the parameter. -/
+structure Recorded (body : Reading) where
+  key : Key
+  uses : List BodyUse
+  read : uses = body key.1 key.2
+
+def discover (body : Reading) (keys : List Key) :
+    Nat → List Key → List (Recorded body) → List (Recorded body)
+  | 0, _, done => done
+  | n + 1, pending, done =>
+    let fresh := pending.eraseDups.filter fun k => keys.contains k && !done.any (·.key == k)
+    if fresh.isEmpty then done else
+      let more : List (Recorded body) := fresh.map fun k => ⟨k, body k.1 k.2, rfl⟩
+      let next := more.flatMap fun r => r.uses.filterMap fun
+        | .call f x => some (f, x)
+        | _ => none
+      discover body keys n next (more ++ done)
+
+/-- An absent entry has no justification. An entry containing none is a
+successful summary with no write. -/
+abbrev Table := List (Key × Option AccBy)
+
+def get (table : Table) (k : Key) : Option (Option AccBy) :=
+  (table.find? (·.1 == k)).map (·.2)
+
+def combine : Option AccBy → Option AccBy → Option (Option AccBy)
+  | none, w | w, none => some w
+  | some a, some b => if a == b then some (some a) else none
+
+def summarize (table : Table) (uses : List BodyUse) : Option (Option AccBy) :=
+  uses.foldl (fun acc u =>
+    match acc, u with
+    | none, _ => none
+    | some w, .op row old clean => if old && clean then combine w (some (.op row)) else none
+    | some w, .mark value clean => if clean then combine w (some (.mark value)) else none
+    | some w, .oldRead onlyOld => if onlyOld then some w else none
+    | some w, .measureRead reached => if reached then none else some w
+    | some _, .other => none
+    | some w, .call g y => (get table (g, y)).bind (combine w)) (some none)
+
+/-- Every new entry reads only earlier rounds, so no cycle can supply its
+own justification. Each round scans at most the recorded uses. -/
+def resolve {body : Reading} (records : List (Recorded body)) : Nat → Table
+  | 0 => []
+  | n + 1 =>
+    let table := resolve records n
+    table ++ records.filterMap fun r =>
+      if (get table r.key).isSome then none
+      else (summarize table r.uses).map (r.key, ·)
+
+def reached (body : Reading) (inventory roots : List Key) : List (Recorded body) :=
+  let keys := inventory.eraseDups
+  discover body keys keys.length roots []
+
+end BodyAcc
+
+-- spec PAR-4 2226004888b2524f
+/-- The summaries for all calls on a cell. Each nonempty discovery round
+finds a new parameter. Each productive resolution round completes a new one.
+The distinct declared pairs therefore bound both passes. -/
+def Judges.bodyAcc (J : Judges Q) (roots : List BodyAcc.Key) : BodyAcc.Table :=
+  if roots.isEmpty then [] else
+    BodyAcc.resolve (BodyAcc.reached J.body J.callees roots) J.callees.eraseDups.length
 
 -- spec PAR-4 e3c169a9593c52cc
 -- spec PAR-4 ddf7062f173f574b
 -- spec PAR-4 9fb1d4e60b6897bc
 -- spec PAR-4 fa3119702ff83fab
 -- spec PAR-4 bdba961fbb0be3ff
--- spec PAR-4 3c7645369f9200e7
--- spec PAR-4 1f1578d67fbb5441
+-- spec PAR-4 73d8389359c75c4a
+-- spec PAR-4 ccf52301590f41ef
+-- spec PAR-4 2226004888b2524f
 /-- How the members, whose accesses are `uses`, accumulate cell `cell`:
 `some` the one row with an accumulation identity at the cell's type, or the
 one marked value, when every write of the cell is such an accumulation and
-every other access of it a read whose value reaches only the member's
-accumulating writes as their old value; `none` when it accumulates by
-neither, a cell written both by a row and by a mark among them. A write
+every other access of it a read of the old value one of the member's
+accumulating writes takes, reaching only such writes, which the reading says of
+each (`onlyOld`); a mark takes no old value, and no reading tells a read of a
+marked cell as such a read (`cellHow`). `none` when it accumulates by neither, a
+cell written both by a row and by a mark among them. A write
 through a call accumulates only for a loop's iterations. -/
 def Judges.cellAcc (J : Judges Q) (serves : Serves) (uses : List Use) (cell : Nat) : Option AccBy :=
   let lawful : AccBy → Bool := fun
     | .op row => J.identity cell row
     | .mark _ => true
+  let table := J.bodyAcc (uses.filterMap fun
+    | .callWrite i f x => if serves == .loop && i == cell then some (f, x) else none
+    | _ => none)
   let ways := uses.foldl
     (fun acc u =>
       match acc with
@@ -340,10 +405,10 @@ def Judges.cellAcc (J : Judges Q) (serves : Serves) (uses : List Use) (cell : Na
           if fromOld && clean && J.identity cell row then some (xs ++ [.op row]) else none
         | .markWrite _ value clean => if clean then some (xs ++ [.mark value]) else none
         | .cellRead _ onlyOld => if onlyOld then some xs else none
-        | .callWrite _ f =>
+        | .callWrite _ f x =>
           if serves == .loop then
-            match J.bodyAcc (J.callees.length + 1) [] f with
-            | some ys => if ys.all lawful then some (xs ++ ys) else none
+            match BodyAcc.get table (f, x) with
+            | some ys => if ys.toList.all lawful then some (xs ++ ys.toList) else none
             | none => none
           else none
         | _ => some xs)
@@ -356,10 +421,8 @@ def Judges.cellAcc (J : Judges Q) (serves : Serves) (uses : List Use) (cell : Na
 def Judges.accOf (J : Judges Q) (serves : Serves) (members : List (Member Q)) : Nat → Option AccBy :=
   J.cellAcc serves (members.flatMap fun m => m.accesses.map (·.use))
 
--- spec PAR-1 a47a8870fe0cc33b
-/-- Whether two accesses are a pair of accumulating accesses of one cell:
-each touches one cell that the members accumulate, a write that accumulates
-it or a read whose value reaches only such writes. -/
+-- spec PAR-1 2716062be4c1d280
+/-- Whether both accesses accumulate the same cell under [PAR-4]. -/
 def accumulatingPair (acc : Nat → Option AccBy) (a b : Use) : Bool :=
   match a.cell?, b.cell? with
   | some c, some d => c == d && (acc c).isSome
@@ -367,7 +430,7 @@ def accumulatingPair (acc : Nat → Option AccBy) (a b : Use) : Bool :=
 
 -- spec PAR-1 2c5f21deeda384ab
 -- spec PAR-1 05ed2fa8ed9332c8
--- spec PAR-1 a47a8870fe0cc33b
+-- spec PAR-1 2716062be4c1d280
 /-- Whether a pair of accesses of two members leaves them free to overlap:
 read and read never conflict; a pair of which one writes is a pair of
 accumulating accesses of one cell, or the derivation proves its places

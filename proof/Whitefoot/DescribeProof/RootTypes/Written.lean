@@ -365,6 +365,53 @@ theorem measured_words {prm : RowParams} {src : Source} {p : Tree} (h : (measure
       | none => simp [hm] at h
       | some how => simp [hm]
 
+omit atoms in
+/-- The measure a place ends in is the one the written place ends in. -/
+theorem measured_same {prm : RowParams} {src : Source} {p b : Tree} {how : MeasureRead}
+    (h : measured? prm src p = some (b, how)) : ∃ b', measured? prm src (m.written p) = some (b', how) := by
+  unfold measured? at h ⊢
+  obtain ⟨⟨base, s⟩, named, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨is, measure, same⟩ := Option.map_eq_some_iff.1 h
+  cases same
+  suffices ∃ base', namedLast? (m.written p) = some (base', s) by
+    obtain ⟨base', eq⟩ := this
+    refine ⟨base', ?_⟩
+    rw [eq, Option.bind_some]
+    dsimp only
+    rw [measure, Option.map_some]
+  unfold namedLast? at named ⊢
+  split at named
+  · next last step =>
+    split at named
+    · next u w two =>
+      have is : last = s := congrArg Prod.snd (Option.some.inj named)
+      have words : ∀ k ∈ last.kids, ∃ t, k = .leaf t := fun k hk => by
+        rw [two] at hk
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
+        rcases hk with rfl | rfl <;> exact ⟨_, rfl⟩
+      have same : (m.written p).kids.getLast? = some last := by
+        cases p with
+        | leaf _ => cases step
+        | node q ks =>
+          have step : ks.getLast? = some last := step
+          by_cases callee : q = "callee"
+          · subst callee
+            rw [written_callee]
+            exact step
+          · rw [written_kept (not_whole fun w t e => ?_) callee]
+            · show (ks.map m.written).getLast? = _
+              rw [List.getLast?_map, step]
+              exact congrArg some (written_words words)
+            · rw [e] at step
+              cases step
+              cases two
+      rw [same]
+      dsimp only
+      rw [two]
+      exact ⟨_, congrArg (fun s => some (_, s)) is⟩
+    · cases named
+  · cases named
+
 theorem measured_none {prm : RowParams} {src : Source} {x : Tok} {steps : List Tree}
     (is : ∀ s ∈ steps, s.prod = "psuffix")
     (h : measured? prm src (.node "place" (.node "pbase" [.leaf x] :: steps)) = none) :

@@ -1,0 +1,2086 @@
+program	file	function	granted by	sites
+corpus	continue-pos-counted-update.wf	main	new loop	5
+corpus	eff5-pos-one-argument-bystander-values.wf	inspect_loop	new loop	77
+corpus	fn8-pos-element-bound-proved-at-a-call.wf	run	new loop	16
+corpus	fn8-pos-two-independent-input-lengths.wf	fold_pair	new loop	12
+corpus	inv1-pos-a-subscript-inside-an-invariant-s-measure-place.wf	main	new loop	11
+corpus	op4-pos-mirrored-counted-index.wf	reverse	new loop	9
+corpus	op4-pos-nested-affine-index.wf	fill	new loop	7, 8
+corpus	own13-pos-affine-element-matched-through-reference.wf	window_total	new loop	38
+corpus	par1-pos-outer-certificate-rests-on-an-inner-loops-invariant.wf	spread	old pair	21-22
+corpus	par2-neg-indexed-contribution-read.wf	reduce	new loop	4
+corpus	par2-neg-indexed-copied-cell-root-read.wf	reduce	new loop	4
+corpus	par2-neg-indexed-copied-cell-twice.wf	reduce	new loop	4
+corpus	par2-neg-indexed-field-sibling-read.wf	reduce	new loop	12
+corpus	par2-neg-indexed-field-whole-write.wf	reduce	new loop	12
+corpus	par2-neg-indexed-helper-argument-read.wf	reduce	new loop	22
+corpus	par2-neg-indexed-mark-constants.wf	reduce	new loop	4
+corpus	par2-neg-indexed-mark-operation.wf	reduce	new loop	4
+corpus	par2-neg-indexed-prefix-read.wf	reduce	new loop	4
+corpus	par2-neg-indexed-range-formation.wf	reduce	new loop	4
+corpus	par2-neg-indexed-temporary-borrow.wf	reduce	new loop	4
+corpus	par2-neg-indexed-temporary-chain.wf	reduce	new loop	4
+corpus	par2-neg-indexed-temporary-contribution-write.wf	reduce	new loop	4
+corpus	par2-neg-indexed-temporary-rebound.wf	reduce	new loop	4
+corpus	par2-neg-indexed-temporary-root-read.wf	reduce	new loop	4
+corpus	par2-neg-indexed-temporary-root-write.wf	reduce	new loop	4
+corpus	par2-neg-indexed-temporary-twice.wf	reduce	new loop	4
+corpus	par2-pos-element-subtree-writes.wf	main	new loop	73
+corpus	par2-pos-indexed-aliased-updates.wf	fields	old loop	53
+corpus	par2-pos-indexed-aliased-updates.wf	fields_reversed	old loop	67
+corpus	par2-pos-runtime-stride-range-helper.wf	rows	old pair	22-25
+corpus	par2-pos-tag-of-its-own-element-through-a-reference.wf	probe	new loop	7
+corpus	range3-pos-reads-apart-at-two-positions.wf	probe	new loop	13
+corpus	range5-pos-operation-domain-of-one-iteration.wf	trail	new loop	5
+corpus	range5-pos-scatter-through-left-inverse.wf	reversed	new loop	29
+corpus	ref2-pos-before-ring-shrink-through-index.wf	ring_slot_through_index_after_a_user_pop_through_index	old pair	18-19
+corpus	ref2-pos-before-uses-in-a-control.wf	for_endpoint_through_a_reference_its_owner_replaced	new loop	27
+corpus	ref2-pos-before-uses-in-a-proof.wf	for_invariant_through_a_reference_its_owner_replaced	new loop	44
+corpus	ref2-pos-bystander-preservation.wf	inspect_loop	new loop	90
+corpus	ref2-pos-ring-slot-reference-after-user-length-ensures.wf	probe	old pair	18-19
+corpus	share-pos-map-handle-in-an-entry.wf	read	new loop	44
+corpus	share-pos-map-scan-order-across-maps.wf	main	new loop	86
+corpus	share-pos-map-scan-within-long-keys.wf	main	new loop	16, 95
+corpus	share1-pos-frozen-context-workers.wf	fill	new loop	9
+corpus	x-buffer-borrowed-columns-run.wf	fold	new loop	32
+firn	access.wf	access_frequency	new pair	54-58, 60-64
+firn	access.wf	access_frequency	new run	54x3, 60x2
+firn	access.wf	config_memory_value	new pair	370-374
+firn	access.wf	config_memory_value	new run	370x3
+firn	access.wf	parse_integer_config	new pair	278-292
+firn	access.wf	parse_integer_config	new run	278x3
+firn	access.wf	parse_integer_config	old run	292x4
+firn	access.wf	parse_memory_config	new pair	341-342, 342-345, 345-348
+firn	access.wf	parse_memory_config	new run	342x2
+firn	access.wf	reply_memory_unsigned	new pair	163-170
+firn	access.wf	reply_memory_unsigned	new run	163x2
+firn	aof-rewrite.wf	run_aof_rewrite	new pair	25-26
+firn	aof-rewrite.wf	run_aof_rewrite	new run	25x2
+firn	assemble.wf	assemble	new pair	391-395, 329-330, 338-343, 344-345, 345-349, 360-364, 368-371
+firn	assemble.wf	assemble	new run	338x2, 344x3, 360x2, 368x2, 391x3
+firn	attempt.wf	attempt_due_commit	new pair	273-276
+firn	attempt.wf	attempt_due_commit	new run	273x2
+firn	attempt.wf	copy_value	new pair	121-124, 133-136, 147-148, 150-153
+firn	attempt.wf	copy_value	new run	121x2, 133x2, 147x3, 150x2
+firn	builtins.wf	error_location	new pair	226-239
+firn	builtins.wf	error_location	new run	226x2
+firn	bytes.wf	class_match	new pair	529-533, 595-598, 570-575
+firn	bytes.wf	class_match	new run	529x2, 570x2, 595x2
+firn	bytes.wf	class_match	old run	575x3
+firn	bytes.wf	decimal_text	new pair	276-279, 282-295, 286-290
+firn	bytes.wf	decimal_text	new run	276x3, 282x2, 286x2
+firn	bytes.wf	decimal_text	old run	279x3
+firn	bytes.wf	name_code	new loop	432
+firn	bytes.wf	name_code	new pair	432-445, 435-438
+firn	bytes.wf	name_code	new run	432x2, 435x2
+firn	calls.wf	enter_lua	new loop	275, 295
+firn	calls.wf	enter_lua	new pair	249-252, 281-294, 295-301, 304-307
+firn	calls.wf	enter_lua	new run	249x2, 281x2, 295x4, 304x3
+firn	calls.wf	finish	new pair	129-130, 100-101, 101-104
+firn	calls.wf	finish	new run	100x5, 128x3
+firn	calls.wf	move_results	new loop	61
+firn	calls.wf	move_results	new pair	34-37, 41-44
+firn	calls.wf	move_results	new run	34x2, 41x2
+firn	calls.wf	unwind	new pair	189-193
+firn	calls.wf	unwind	new run	189x4
+firn	calls.wf	unwind_finish	new pair	161-162, 162-165, 166-169
+firn	calls.wf	unwind_finish	new run	161x3, 166x2
+firn	code.wf	addk	new pair	216-219
+firn	code.wf	addk	new run	216x2
+firn	code.wf	fixjump	new pair	46-49
+firn	code.wf	fixjump	new run	46x2
+firn	code.wf	jumpon	new pair	537-540
+firn	code.wf	jumpon	new run	537x3
+firn	collect.wf	collect_if_due	new pair	91-99
+firn	collect.wf	collect_if_due	new run	91x2
+firn	collect.wf	mark_roots	new pair	9-13, 19-23
+firn	collect.wf	mark_roots	new run	9x2, 19x2
+firn	collection-scan.wf	collection_scan_body	new pair	405-410
+firn	collection-scan.wf	collection_scan_body	new run	405x2
+firn	collection-scan.wf	collection_scan_limit	new pair	274-290
+firn	collection-scan.wf	collection_scan_limit	new run	274x2
+firn	commands.wf	publish	new pair	205-206, 206-211
+firn	commands.wf	publish	new run	206x2
+firn	commands.wf	unsubscribe_all	new pair	79-80, 80-87
+firn	commands.wf	unsubscribe_all	new run	79x3
+firn	config.wf	config_append	new pair	135-149, 138-145
+firn	config.wf	config_append	new run	135x3, 138x3
+firn	config.wf	config_append	old run	145x3, 149x3
+firn	config.wf	config_ingest	new pair	285-291, 295-299
+firn	config.wf	config_ingest	new run	285x4, 295x2
+firn	config.wf	config_lines	new loop	1105
+firn	config.wf	config_lines	new pair	1020-1036, 1037-1038, 1082-1083, 1083-1086, 1120-1125
+firn	config.wf	config_lines	new run	1020x2, 1037x2, 1083x2, 1120x2
+firn	config.wf	config_lines	old run	1036x2
+firn	config.wf	config_number	new pair	173-177
+firn	config.wf	config_number	new run	173x2
+firn	config.wf	read_options	new pair	1294-1318, 1298-1299
+firn	config.wf	read_options	new run	1294x2, 1298x2
+firn	coroutine-storage.wf	coroutine_reset	new pair	14-23, 24-36, 37-43
+firn	coroutine-storage.wf	coroutine_reset	new run	14x2, 24x2, 37x3
+firn	coroutines.wf	coroutine_deliver	new pair	649-650
+firn	coroutines.wf	coroutine_deliver	new run	649x2
+firn	coroutines.wf	coroutine_exchange	new pair	125-129
+firn	coroutines.wf	coroutine_exchange	new run	125x2
+firn	coroutines.wf	coroutine_prepare	new pair	398-401
+firn	coroutines.wf	coroutine_prepare	new run	398x2
+firn	coroutines.wf	coroutine_transfer	new pair	528-532, 565-569, 569-572, 573-594
+firn	coroutines.wf	coroutine_transfer	new run	528x3, 565x3, 573x2
+firn	decimal.wf	decimal_round	new pair	217-223, 217-223, 217-223
+firn	decimal.wf	decimal_round	new run	217x2, 217x2, 217x2
+firn	decimal.wf	left_shift	new loop	112, 112, 112
+firn	decimal.wf	left_shift	new pair	102-111, 112-120, 102-111, 112-120, 102-111, 112-120
+firn	decimal.wf	left_shift	new run	102x2, 112x2, 102x2, 112x2, 102x2, 112x2
+firn	decimal.wf	round_significant	new pair	378-386, 378-386
+firn	decimal.wf	round_significant	new run	378x2, 378x2
+firn	decode.wf	next	new pair	146-147, 178-181
+firn	decode.wf	next	new run	146x2, 178x2
+firn	dispatch.wf	execute_promoted	new pair	1428-1432
+firn	dispatch.wf	execute_promoted	new run	1428x2
+firn	dtoa.wf	emit_digits	new pair	386-391
+firn	dtoa.wf	emit_digits	new run	386x3
+firn	dtoa.wf	generate_digits	new pair	263-269
+firn	dtoa.wf	generate_digits	new run	263x2
+firn	dtoa.wf	generate_digits	old run	269x2
+firn	dtoa.wf	round_digit	new pair	229-237
+firn	dtoa.wf	round_digit	new run	229x2
+firn	encode.wf	array	new pair	243-251
+firn	encode.wf	array	new run	243x2
+firn	encode.wf	binary	new pair	189-196
+firn	encode.wf	binary	new run	189x2
+firn	encode.wf	boolean	new pair	77-80
+firn	encode.wf	boolean	new run	77x2
+firn	encode.wf	extension	new pair	231-235
+firn	encode.wf	extension	new run	231x2
+firn	encode.wf	map	new pair	259-267
+firn	encode.wf	map	new run	259x2
+firn	encode.wf	signed	new pair	112-125
+firn	encode.wf	signed	new run	112x2
+firn	encode.wf	string	new pair	166-177
+firn	encode.wf	string	new run	166x2
+firn	encode.wf	unsigned	new pair	87-100
+firn	encode.wf	unsigned	new run	87x2
+firn	engine.wf	compile	new pair	123-124
+firn	engine.wf	compile	new run	123x2
+firn	engine.wf	forget_all	new pair	154-160, 160-166, 166-172
+firn	engine.wf	forget_all	new run	154x4
+firn	engine.wf	refresh_roots	new pair	58-62
+firn	engine.wf	refresh_roots	new run	58x2
+firn	engine.wf	reset	new pair	141-145
+firn	engine.wf	reset	new run	141x5
+firn	engine.wf	unpin	new pair	337-338
+firn	engine.wf	unpin	new run	337x2
+firn	entry.wf	complete_command_call	new pair	358-361, 361-365, 367-372
+firn	entry.wf	complete_command_call	new run	358x4, 367x2
+firn	entry.wf	complete_command_call	old run	372x2
+firn	entry.wf	record_effects	new pair	253-257
+firn	entry.wf	record_effects	new run	253x2
+firn	entry.wf	return_engine	new pair	97-98
+firn	entry.wf	return_engine	new run	97x2
+firn	entry.wf	script	new pair	715-716, 794-795, 795-796
+firn	entry.wf	script	new run	715x2, 794x3
+firn	entry.wf	take_engine	new pair	59-60, 60-61, 61-65, 62-63
+firn	entry.wf	take_engine	new run	59x4, 62x2
+firn	environment.wf	config_restore	new pair	382-387
+firn	environment.wf	config_restore	new run	382x2
+firn	environment.wf	error_reply_value	new pair	234-239, 272-291
+firn	environment.wf	error_reply_value	new run	234x2, 272x2
+firn	error.wf	format_chunk	new pair	70-78
+firn	error.wf	format_chunk	new run	70x2
+firn	errors.wf	redis_error_field	new loop	90
+firn	eviction.wf	evict_before	new pair	385-386, 416-419, 419-424
+firn	eviction.wf	evict_before	new run	385x2, 415x4
+firn	eviction.wf	eviction_sample	new pair	203-208, 208-212, 220-227, 230-238, 245-283, 306-309, 285-286
+firn	eviction.wf	eviction_sample	new run	203x3, 220x2, 230x8, 245x2, 285x2, 306x2
+firn	execution.wf	storage_buffers	new pair	58-59
+firn	execution.wf	storage_buffers	new run	58x2
+firn	expr.wf	constructor	new pair	71-72, 88-93
+firn	expr.wf	constructor	new run	71x2, 88x2
+firn	expr.wf	constructor	old run	93x2
+firn	extended.wf	decimal_wide	new pair	357-360, 361-367, 373-383, 384-387
+firn	extended.wf	decimal_wide	new run	357x2, 361x3, 373x2, 384x2
+firn	extended.wf	extended_add	new pair	870-893, 896-897, 924-938
+firn	extended.wf	extended_add	new run	870x2, 924x2
+firn	extended.wf	left_shift	new loop	204
+firn	extended.wf	left_shift	new pair	194-203, 204-212
+firn	extended.wf	left_shift	new run	194x2, 204x2
+firn	extended.wf	push_shifted	new pair	1006-1016, 1031-1041, 1048-1051
+firn	extended.wf	push_shifted	new run	1006x2, 1031x2, 1048x2
+firn	extended.wf	read_decimal	new pair	581-593
+firn	extended.wf	read_decimal	new run	581x2
+firn	extended.wf	read_exponent	new pair	501-510, 537-540, 524-530
+firn	extended.wf	read_exponent	new run	501x3, 524x3, 537x2
+firn	extended.wf	read_hex	new pair	737-751, 662-688, 667-668, 674-675, 679-682
+firn	extended.wf	read_hex	new run	662x2, 667x2, 673x3, 679x2, 737x2
+firn	extended.wf	round_wide	new pair	404-439, 414-415
+firn	extended.wf	round_wide	new run	404x2, 414x2
+firn	fdlimit.wf	fd_raise	new pair	95-98
+firn	fdlimit.wf	fd_raise	new run	95x2
+firn	format.wf	text_number	new pair	40-44
+firn	format.wf	text_number	new run	40x2
+firn	gc.wf	gc_begin	new pair	6-7
+firn	gc.wf	gc_begin	new run	6x2
+firn	gc.wf	gc_mark	new pair	54-55, 65-66, 76-77
+firn	gc.wf	gc_mark	new run	54x2, 65x2, 76x2
+firn	gc.wf	gc_sweep	new pair	411-412, 438-439, 466-467, 493-494, 520-521
+firn	gc.wf	gc_sweep	new run	411x2, 438x2, 466x2, 493x2, 520x2
+firn	gc.wf	mark_thread_contents	new pair	223-234, 239-243
+firn	gc.wf	mark_thread_contents	new run	223x2, 239x2
+firn	gc.wf	thread_stack_limit	new pair	189-192
+firn	gc.wf	thread_stack_limit	new run	189x2
+firn	handlers.wf	fast_instruction_self_k	new pair	3675-3676
+firn	handlers.wf	fast_instruction_self_k	new run	3675x2
+firn	hashes.wf	add_float	new pair	908-928
+firn	hashes.wf	add_float	new run	908x2
+firn	hashes.wf	distinct_fields	new pair	1042-1052
+firn	hashes.wf	distinct_fields	new run	1042x2
+firn	hashes.wf	float_sum	new pair	880-881
+firn	hashes.wf	float_sum	new run	880x2
+firn	info.wf	info_body	new pair	274-275, 382-385, 403-407, 414-417, 426-429
+firn	info.wf	info_body	new run	274x2, 382x2, 403x2, 414x2, 426x2
+firn	info.wf	info_plan	new pair	222-229
+firn	info.wf	info_plan	new run	222x2
+firn	info.wf	memory_human	new pair	638-645, 646-661
+firn	info.wf	memory_human	new run	638x2, 646x3
+firn	info.wf	run_info_promoted	new pair	565-575, 581-586, 588-592, 593-596, 601-609, 610-613
+firn	info.wf	run_info_promoted	new run	565x2, 581x3, 588x2, 593x6, 601x2, 610x2
+firn	info.wf	run_info_promoted	old run	575x2
+firn	info.wf	section_matches	new pair	127-133
+firn	info.wf	section_matches	new run	127x2
+firn	info.wf	text_number	new pair	194-198
+firn	info.wf	text_number	new run	194x2
+firn	install.wf	install	new pair	15-21
+firn	install.wf	install	new run	15x2
+firn	instructions.wf	create_closure	new pair	81-84
+firn	instructions.wf	create_closure	new run	81x2
+firn	keys.wf	expire_meta	new pair	814-815, 816-821
+firn	keys.wf	expire_meta	new run	814x2, 816x2
+firn	keys.wf	expire_plan	new pair	749-752, 752-755
+firn	keys.wf	expire_plan	new run	749x3
+firn	keys.wf	reply_unsupported	new pair	687-703
+firn	keys.wf	reply_unsupported	new run	687x2
+firn	keys.wf	run_copy	old pair	1265-1266
+firn	keys.wf	run_del	new pair	400-403
+firn	keys.wf	run_del	new run	400x2
+firn	keys.wf	run_exists	new pair	432-440, 447-454, 473-476
+firn	keys.wf	run_exists	new run	432x2, 447x2, 473x2
+firn	keys.wf	run_rename	old pair	1228-1229
+firn	keys.wf	transfer_meta	new pair	1086-1087
+firn	keys.wf	transfer_meta	new run	1086x2
+firn	library-base.wf	base_number	new pair	423-439, 473-476
+firn	library-base.wf	base_number	new run	423x4, 473x2
+firn	library-bit.wf	library_bit	new pair	154-160
+firn	library-bit.wf	library_bit	new run	154x2
+firn	library-callbacks.wf	discard_library_context	new pair	22-32, 32-42
+firn	library-callbacks.wf	discard_library_context	new run	22x3
+firn	library-callbacks.wf	pcall_lookup_finish	new pair	118-121, 123-147
+firn	library-callbacks.wf	pcall_lookup_finish	new run	118x3, 123x2
+firn	library-cjson-decode.wf	cj_string_token	new pair	52-56
+firn	library-cjson-decode.wf	cj_string_token	new run	52x3
+firn	library-cjson-decode.wf	cjson_decode	new pair	489-495, 526-530, 532-533, 540-541, 547-548, 553-557, 558-559, 564-568, 569-570, 584-588, 588-592, 629-630
+firn	library-cjson-decode.wf	cjson_decode	new run	489x2, 526x2, 531x3, 539x3, 547x2, 553x2, 558x2, 564x2, 569x2, 584x3, 629x2
+firn	library-cjson.wf	cjson_quote	new pair	309-314
+firn	library-cjson.wf	cjson_quote	new run	309x2
+firn	library-cjson.wf	cjson_table	new pair	210-227
+firn	library-cjson.wf	cjson_table	new run	210x2
+firn	library-cjson.wf	cjson_write	new pair	447-486, 459-460
+firn	library-cjson.wf	cjson_write	new run	447x3
+firn	library-cjson.wf	library_cjson	new pair	662-666, 683-689, 692-700, 778-779
+firn	library-cjson.wf	library_cjson	new run	662x2, 683x3, 692x3, 778x2
+firn	library-cjson.wf	library_cjson	old run	666x2, 689x3
+firn	library-cmsgpack.wf	library_cmsgpack	new pair	368-369, 437-441
+firn	library-cmsgpack.wf	library_cmsgpack	new run	437x3
+firn	library-cmsgpack.wf	mp_request_error	new pair	493-498, 503-508
+firn	library-cmsgpack.wf	mp_request_error	new run	493x2, 503x2
+firn	library-cmsgpack.wf	mp_write	new pair	74-75
+firn	library-codecs.wf	install_codecs	new pair	425-428
+firn	library-codecs.wf	install_codecs	new run	425x2
+firn	library-decimal.wf	format_left_shift	new loop	112
+firn	library-decimal.wf	format_left_shift	new pair	102-111, 112-120
+firn	library-decimal.wf	format_left_shift	new run	102x2, 112x2
+firn	library-decimal.wf	format_round_significant	new pair	245-253
+firn	library-decimal.wf	format_round_significant	new run	245x2
+firn	library-dispatch.wf	library_error_location	new loop	97
+firn	library-dispatch.wf	library_error_location	new pair	97-104
+firn	library-dispatch.wf	library_error_location	new run	97x2
+firn	library-format.wf	format_fixed	new pair	142-150
+firn	library-format.wf	format_fixed	new run	142x2
+firn	library-format.wf	format_float	new pair	200-203, 211-214, 219-222
+firn	library-format.wf	format_float	new run	200x3, 211x2, 219x2, 223x2
+firn	library-format.wf	format_float	old run	222x2
+firn	library-format.wf	format_round_fixed	new pair	106-109
+firn	library-format.wf	format_round_fixed	new run	106x2
+firn	library-format.wf	format_scientific	new pair	168-173
+firn	library-format.wf	format_scientific	new run	168x2
+firn	library-format.wf	format_unsigned	new pair	35-39
+firn	library-format.wf	format_unsigned	new run	35x2
+firn	library-format.wf	library_format	new pair	284-287, 336-346, 613-623, 629-630, 630-633, 636-643, 650-653, 393-442, 521-530, 544-547, 532-533, 566-573, 580-583, 617-620
+firn	library-format.wf	library_format	new run	284x4, 336x2, 393x2, 521x2, 532x2, 544x3, 566x4, 580x2, 613x2, 617x2, 629x3, 636x2, 650x2
+firn	library-format.wf	library_format	old run	346x2
+firn	library-hyperbolic.wf	math_expm1	new pair	20-23
+firn	library-hyperbolic.wf	math_expm1	new run	20x2
+firn	library-libm.wf	math_atan	new pair	425-429
+firn	library-libm.wf	math_atan	new run	425x2
+firn	library-math.wf	library_math	new pair	130-133
+firn	library-math.wf	library_math	new run	130x2, 134x3
+firn	library-math.wf	library_math	old run	133x2
+firn	library-pattern-api.wf	pattern_gmatch_next	new pair	272-281, 243-244
+firn	library-pattern-api.wf	pattern_gmatch_next	new run	243x2, 272x2
+firn	library-pattern.wf	pattern_class	new pair	31-36
+firn	library-pattern.wf	pattern_class	new run	31x3
+firn	library-pattern.wf	pattern_match	new pair	321-325
+firn	library-pattern.wf	pattern_match	new run	321x3
+firn	library-sort.wf	sort_push	new pair	12-16
+firn	library-sort.wf	sort_push	new run	12x2
+firn	library-string.wf	library_string	new pair	146-147, 147-150
+firn	library-string.wf	library_string	new run	147x2
+firn	library-struct.wf	library_struct	new pair	316-317, 317-322, 377-378, 400-404, 414-426, 528-529
+firn	library-struct.wf	library_struct	new run	316x3, 377x2, 400x2, 414x2, 528x2
+firn	library-struct.wf	struct_num	new pair	50-53
+firn	library-struct.wf	struct_num	new run	50x2
+firn	library-struct.wf	struct_option	new pair	66-69, 72-75, 78-81, 81-84, 96-99
+firn	library-struct.wf	struct_option	new run	66x2, 72x2, 78x3, 96x3
+firn	library-trig.wf	math_tan_kernel	new pair	235-238
+firn	library-trig.wf	math_tan_kernel	new run	235x2
+firn	library-trig.wf	math_tan_kernel	old run	238x2
+firn	library-trig.wf	trig_reduce	new pair	35-53, 41-50
+firn	library-trig.wf	trig_reduce	new run	35x2, 41x2
+firn	library.wf	install_libraries	new pair	1172-1175
+firn	library.wf	install_libraries	new run	1172x2
+firn	library.wf	lib_argprefix	new pair	1082-1099
+firn	library.wf	lib_argprefix	new run	1082x2
+firn	lists.wf	linsert_body	new pair	1921-1925
+firn	lists.wf	linsert_body	new run	1921x2
+firn	lists.wf	lmove_body	new pair	2130-2136, 2131-2134, 2146-2149, 2165-2170
+firn	lists.wf	lmove_body	new run	2130x2, 2131x2, 2146x2, 2165x3
+firn	lists.wf	lmove_parse	new pair	2081-2084
+firn	lists.wf	lmove_parse	new run	2081x2
+firn	lists.wf	lrem_body	new pair	1788-1791, 1791-1795
+firn	lists.wf	lrem_body	new run	1788x3
+firn	lists.wf	lset_body	new pair	1722-1726
+firn	lists.wf	lset_body	new run	1722x2
+firn	lists.wf	ltrim_body	new pair	1844-1845, 1855-1858
+firn	lists.wf	ltrim_body	new run	1855x2
+firn	lists.wf	place_element	new pair	1293-1294
+firn	lists.wf	place_element	new run	1293x2
+firn	lists.wf	pop_body	new pair	1527-1528, 1538-1541, 1541-1544
+firn	lists.wf	pop_body	new run	1538x3
+firn	lists.wf	pop_parse	new pair	1513-1516
+firn	lists.wf	pop_parse	new run	1513x2
+firn	lists.wf	push_body	new pair	1427-1428
+firn	lists.wf	range_items	new pair	426-427, 427-430, 430-433, 444-447
+firn	lists.wf	range_items	new run	427x2, 444x2
+firn	lists.wf	range_items	old run	447x2
+firn	lists.wf	remove_matches	new pair	753-757, 774-781
+firn	lists.wf	remove_matches	new run	753x3, 774x2
+firn	lists.wf	seek_items	new pair	1135-1138, 1139-1171
+firn	lists.wf	seek_items	new run	1135x2, 1139x2
+firn	lists.wf	trim_items	new pair	900-901, 901-904, 904-907, 907-910, 917-920
+firn	lists.wf	trim_items	new run	901x2, 907x3, 917x2
+firn	lists.wf	trim_items	old run	910x4, 920x2
+firn	manifest.wf	aof_persist_record	new pair	437-459
+firn	manifest.wf	aof_persist_record	new run	437x2
+firn	manifest.wf	aof_read_manifest	new pair	262-263, 280-284
+firn	manifest.wf	aof_read_manifest	new run	262x2, 280x3
+firn	manifest.wf	aof_sequence	new pair	109-112, 129-135
+firn	manifest.wf	aof_sequence	new run	109x3, 129x2
+firn	owners.wf	close_record	new pair	362-363
+firn	owners.wf	close_record	new run	362x2
+firn	owners.wf	forget	new pair	375-376
+firn	owners.wf	forget	new run	375x2
+firn	owners.wf	forget_idle	new pair	446-447
+firn	owners.wf	forget_idle	new run	446x3
+firn	owners.wf	input_push	new pair	173-174
+firn	owners.wf	input_push	new run	173x2
+firn	owners.wf	stop	new pair	230-231, 231-232, 233-234
+firn	owners.wf	stop	new run	230x5
+firn	parse_support.wf	leaveblock	new pair	724-728
+firn	parse_support.wf	leaveblock	new run	724x2
+firn	parse_support.wf	syntax	new pair	142-161
+firn	parse_support.wf	syntax	new run	142x5
+firn	persistence.wf	replay	new pair	203-204, 209-210
+firn	persistence.wf	replay	new run	202x3, 209x2
+firn	persistence.wf	write_log	new pair	93-94, 94-95
+firn	persistence.wf	write_log	new run	93x3, 105x4
+firn	promoted.wf	receive_promoted	new pair	64-73, 75-83, 108-117
+firn	promoted.wf	receive_promoted	new run	64x3, 75x2, 108x2
+firn	protocol.wf	clear_items	new pair	750-757
+firn	protocol.wf	clear_items	new run	750x2
+firn	protocol.wf	client_new	new pair	703-709
+firn	protocol.wf	client_new	new run	703x13
+firn	protocol.wf	put_decimal	new pair	893-900, 903-915, 910-913
+firn	protocol.wf	put_decimal	new run	893x2, 903x2, 910x2
+firn	protocol.wf	reply_bulk	new pair	994-1001, 976-981
+firn	protocol.wf	reply_bulk	new run	976x2, 994x2
+firn	protocol.wf	reply_bulk_decimal	new pair	1047-1050, 1060-1063
+firn	protocol.wf	reply_bulk_decimal	new run	1047x2, 1060x2
+firn	protocol.wf	reply_bulk_decimal	old run	1050x2
+firn	pull.wf	next	new pair	246-251
+firn	pull.wf	next	new run	246x2
+firn	ranges.wf	range_open	new pair	487-490
+firn	ranges.wf	range_open	new run	487x2
+firn	ranges.wf	range_ranked	new pair	522-523, 523-526, 526-529, 541-544, 548-553
+firn	ranges.wf	range_ranked	new run	523x2, 541x2, 548x2
+firn	ranges.wf	range_ranked	old run	544x2
+firn	ranges.wf	rank_take	new pair	306-310
+firn	ranges.wf	rank_take	new run	306x3
+firn	ranges.wf	read_range	new pair	185-186, 186-187, 187-188
+firn	ranges.wf	read_range	new run	186x2
+firn	ranges.wf	remove_walked	new pair	922-923, 923-926, 926-929, 938-941
+firn	ranges.wf	remove_walked	new run	923x2, 938x2
+firn	ranges.wf	remove_walked	old run	941x2
+firn	ranges.wf	zrange_parse	new pair	667-670, 670-673, 691-694, 736-737
+firn	ranges.wf	zrange_parse	new run	667x3, 691x3, 736x2
+firn	ranges.wf	zrange_parse	old run	673x3
+firn	read.wf	nan_payload	new pair	579-599
+firn	read.wf	nan_payload	new run	579x3
+firn	read.wf	quick_decimal	new pair	134-140, 165-171, 98-104
+firn	read.wf	quick_decimal	new run	134x2, 165x2, 98x2
+firn	read.wf	read_bound	new pair	533-541
+firn	read.wf	read_bound	new run	533x2
+firn	read.wf	read_decimal	new pair	219-220, 223-227, 244-245, 248-253, 250-251, 254-258, 275-276, 279-284, 158-159, 162-166, 183-184, 187-192
+firn	read.wf	read_decimal	new run	219x2, 223x2, 244x2, 248x2, 250x2, 254x2, 275x2, 279x2, 158x2, 162x2, 183x2, 187x2
+firn	read.wf	read_exponent	new pair	96-99, 101-116, 117-120, 127-130, 132-147, 148-151, 60-63, 65-80, 81-84
+firn	read.wf	read_exponent	new run	96x3, 101x2, 117x2, 127x3, 132x2, 148x2, 60x3, 65x2, 81x2
+firn	read.wf	read_hex	new pair	356-365, 360-363, 384-391, 466-469, 379-388, 383-386, 407-414
+firn	read.wf	read_hex	new run	356x2, 360x2, 384x2, 379x2, 383x2, 407x2, 466x2
+firn	read.wf	read_signed	new pair	503-506
+firn	read.wf	read_signed	new run	503x2
+firn	read.wf	str2number	new pair	630-637
+firn	read.wf	str2number	new run	630x2
+firn	replies.wf	value_reply	new pair	23-29
+firn	replies.wf	value_reply	new run	23x4
+firn	replies.wf	write_value	new pair	332-333, 265-268, 288-293
+firn	replies.wf	write_value	new run	265x3, 288x2, 332x2
+firn	rewrite-boundary.wf	aof_rw_boundary_read	new pair	183-184
+firn	rewrite-boundary.wf	aof_rw_boundary_read	new run	183x2
+firn	rewrite-capture.wf	rewrite_journal_room	new pair	216-217
+firn	rewrite-capture.wf	sequence_publish	new pair	303-321
+firn	rewrite-capture.wf	sequence_publish	new run	303x2
+firn	rewrite-dataset.wf	aof_rw_dataset	new pair	227-238, 97-98, 117-124, 167-168, 201-202
+firn	rewrite-dataset.wf	aof_rw_dataset	new run	117x2, 167x2, 200x3, 227x2
+firn	rewrite-dataset.wf	aof_rw_dataset	old run	124x2
+firn	rewrite-dataset.wf	aof_rw_reconcile	new pair	349-352, 378-385
+firn	rewrite-dataset.wf	aof_rw_reconcile	new run	349x2, 378x2
+firn	rewrite-dataset.wf	aof_rw_reconcile	old run	385x3
+firn	rewrite-image.wf	rewrite_measure	new loop	230
+firn	rewrite-image.wf	rewrite_measure	new pair	220-221, 229-230, 253-254
+firn	rewrite-image.wf	rewrite_measure	new run	229x2, 253x2
+firn	rewrite-image.wf	rewrite_measure_stream	new loop	203, 207
+firn	rewrite-image.wf	rewrite_measure_stream	new pair	206-207
+firn	rewrite-image.wf	rewrite_measure_stream	new run	206x2
+firn	rewrite-journal.wf	aof_rw_journal_count	new pair	174-180, 191-192
+firn	rewrite-journal.wf	aof_rw_journal_count	new run	174x2, 189x4
+firn	rewrite-journal.wf	aof_rw_journal_count	old run	180x3
+firn	rewrite-journal.wf	aof_rw_journal_drain	new pair	240-243, 245-246, 246-247
+firn	rewrite-journal.wf	aof_rw_journal_drain	new run	240x2, 245x3
+firn	rewrite-journal.wf	aof_rw_journal_remove	new pair	91-92
+firn	rewrite-journal.wf	aof_rw_journal_remove	new run	91x2
+firn	rewrite.wf	aof_rw_admit	new pair	576-577, 602-603, 603-604, 604-605, 605-606, 606-607, 607-608, 610-611, 611-612, 612-613, 613-614, 614-615, 615-616, 616-619
+firn	rewrite.wf	aof_rw_admit	new run	576x3, 602x8, 610x8
+firn	rewrite.wf	aof_rw_complete	new pair	166-169, 169-172, 172-173, 173-174, 174-175, 175-176, 176-177, 177-178, 178-179, 179-180, 180-181, 181-182, 182-183
+firn	rewrite.wf	aof_rw_complete	new run	166x14
+firn	rewrite.wf	aof_rw_cut	new pair	697-698, 698-699, 699-700, 716-717, 707-708, 708-709, 710-714
+firn	rewrite.wf	aof_rw_cut	new run	697x4, 707x2, 710x2, 716x3
+firn	rewrite.wf	aof_rw_cycle	new pair	927-928, 989-990
+firn	rewrite.wf	aof_rw_cycle	new run	927x3, 989x2
+firn	rewrite.wf	aof_rw_direct	new loop	819
+firn	rewrite.wf	aof_rw_direct	new pair	819-829, 844-851, 851-852, 852-853, 853-854, 854-855, 855-856, 858-859, 859-860
+firn	rewrite.wf	aof_rw_direct	new run	819x2, 844x5, 855x3, 858x3
+firn	rewrite.wf	aof_rw_drain	new pair	1155-1156, 1156-1157, 1178-1179, 1165-1166, 1169-1170, 1170-1171
+firn	rewrite.wf	aof_rw_drain	new run	1155x3, 1165x3, 1169x3, 1178x2
+firn	rewrite.wf	aof_rw_flush	new pair	313-314, 314-315, 342-343, 396-403
+firn	rewrite.wf	aof_rw_flush	new run	313x3, 342x2, 396x2
+firn	rewrite.wf	aof_rw_install	new loop	467
+firn	rewrite.wf	aof_rw_install	new pair	467-479
+firn	rewrite.wf	aof_rw_install	new run	467x2
+firn	rewrite.wf	aof_rw_sealed_retry	new pair	739-740, 740-741
+firn	rewrite.wf	aof_rw_sealed_retry	new run	739x3
+firn	rewrite.wf	aof_rw_switch	new pair	73-74, 74-75, 135-136
+firn	rewrite.wf	aof_rw_switch	new run	73x3, 135x2
+firn	scan.wf	long_body	new pair	84-89
+firn	scan.wf	long_body	new run	84x2
+firn	scan.wf	number	new pair	338-341, 341-344
+firn	scan.wf	number	new run	338x3
+firn	scan.wf	numeral_valid	new pair	214-223, 226-243, 230-233, 275-278, 282-285
+firn	scan.wf	numeral_valid	new run	214x3, 226x3, 230x2, 275x2, 282x2
+firn	scan.wf	scan_body	new pair	232-233
+firn	scan.wf	scan_body	new run	232x2
+firn	scan.wf	short_string	new pair	107-108, 108-111
+firn	scan.wf	short_string	new run	107x2
+firn	script.wf	script_get	new pair	513-514
+firn	script.wf	script_get	new run	513x2
+firn	script.wf	script_incr	new pair	545-548
+firn	script.wf	script_incr	new run	545x2
+firn	script.wf	script_key_plan	new pair	345-348, 350-354
+firn	script.wf	script_key_plan	new run	345x3, 350x3
+firn	script.wf	script_named	new pair	2873-2876, 2886-2887, 2895-2899
+firn	script.wf	script_named	new run	2873x2, 2886x2, 2895x2
+firn	script.wf	script_set_key	new pair	2815-2819
+firn	script.wf	script_set_key	new run	2815x2
+firn	script.wf	script_zcard	new pair	4104-4105
+firn	script.wf	script_zcard	new run	4101x3
+firn	script.wf	script_zcount	new pair	4283-4284
+firn	script.wf	script_zcount	new run	4280x3
+firn	sequence.wf	sequence_change	new pair	55-60
+firn	sequence.wf	sequence_change	new run	55x2
+firn	sequence.wf	sequence_commit	new pair	129-130
+firn	sequence.wf	sequence_commit	new run	128x3
+firn	server.wf	log_accept_error	new loop	140, 168, 174
+firn	server.wf	log_accept_error	new pair	140-144, 146-154, 168-173, 174-178
+firn	server.wf	log_accept_error	new run	140x3, 146x2, 168x2, 174x2
+firn	server.wf	memory_value	new pair	567-570, 545-565
+firn	server.wf	memory_value	new run	545x2, 567x4
+firn	server.wf	parse_address	new pair	1046-1049
+firn	server.wf	parse_address	new run	1046x2
+firn	server.wf	read_time	new pair	516-521
+firn	server.wf	read_time	new run	516x2
+firn	server.wf	reject_client	new pair	81-82
+firn	server.wf	reject_client	new run	81x4
+firn	server.wf	run	new pair	1134-1135, 1135-1136, 1136-1137, 1137-1138, 1138-1139, 1139-1140, 1143-1144, 1249-1250, 1333-1334
+firn	server.wf	run	new run	1134x7, 1143x2, 1248x3, 1332x3
+firn	server.wf	run_config	new pair	819-853, 831-834, 901-902, 903-904
+firn	server.wf	run_config	new run	819x2, 831x2, 901x4
+firn	server.wf	run_config_set	new pair	1235-1238, 1238-1241, 1241-1244, 1244-1247, 1247-1250, 1250-1253, 1253-1256, 1256-1259, 1259-1262, 1262-1265
+firn	server.wf	run_config_set	new run	1235x11
+firn	server.wf	save_token_valid	new pair	614-624, 625-637, 662-665
+firn	server.wf	save_token_valid	new run	614x2, 625x2, 662x2
+firn	server.wf	serve	new pair	572-575, 576-583
+firn	server.wf	serve	new run	572x2, 576x3
+firn	serverlog.wf	log_message_number	new pair	84-88
+firn	serverlog.wf	log_message_number	new run	84x2
+firn	serverlog.wf	logfile_open	new pair	376-390, 394-401, 406-407
+firn	serverlog.wf	logfile_open	new run	376x2, 394x2, 406x2
+firn	serverlog.wf	serverlog_stamped	new pair	250-251, 251-259
+firn	serverlog.wf	serverlog_stamped	new run	250x2
+firn	sets.wf	combine	new pair	1138-1139
+firn	sets.wf	combine	new run	1138x2
+firn	sets.wf	operand_keys	new pair	986-989, 989-992, 998-1001
+firn	sets.wf	operand_keys	new run	986x3, 998x2
+firn	sets.wf	random_members	new pair	663-667
+firn	sets.wf	random_members	new run	663x2
+firn	sets.wf	set_combine_parse	new pair	1896-1899
+firn	sets.wf	set_combine_parse	new run	1896x2
+firn	sets.wf	smove_body	new pair	1755-1759, 1774-1781, 1765-1768, 1769-1770, 1775-1778, 1789-1790, 1808-1811
+firn	sets.wf	smove_body	new run	1755x2, 1765x4, 1774x2, 1775x3, 1789x2, 1808x2
+firn	sets.wf	smove_body	old run	1781x2
+firn	sets.wf	spop_meta	new pair	1710-1711
+firn	sets.wf	survey	new pair	1041-1044, 1047-1048
+firn	sets.wf	survey	new run	1041x3, 1047x2
+firn	sha1.wf	sha1_block	new pair	19-29, 20-21, 37-59, 61-62, 62-63
+firn	sha1.wf	sha1_block	new run	19x6, 20x2, 37x2, 61x3
+firn	sha1.wf	sha1_block	old run	63x2
+firn	sha1.wf	sha1hex	new pair	107-111
+firn	sha1.wf	sha1hex	new run	107x2
+firn	slabs.wf	free_closure	new pair	227-228
+firn	slabs.wf	free_closure	new run	227x2
+firn	slabs.wf	free_string	new pair	95-96
+firn	slabs.wf	free_string	new run	95x2
+firn	slabs.wf	free_table	new pair	161-162
+firn	slabs.wf	free_table	new run	161x2
+firn	slabs.wf	free_upvalue	new pair	287-288
+firn	slabs.wf	free_upvalue	new run	287x2
+firn	sorted.wf	add_ranked	new pair	284-285, 288-289
+firn	sorted.wf	add_ranked	new run	283x3, 288x2
+firn	sorted.wf	pop_ranked	new pair	793-794
+firn	sorted.wf	pop_ranked	new run	792x3
+firn	sorted.wf	sorted_command	new pair	1588-1589, 1589-1592, 1616-1617, 1644-1645, 1645-1648
+firn	sorted.wf	sorted_command	new run	1588x3, 1616x2, 1644x3
+firn	sorted.wf	zpop_parse	new pair	860-863
+firn	sorted.wf	zpop_parse	new run	860x2
+firn	sorted.wf	zrank_parse	new pair	1363-1366
+firn	sorted.wf	zrank_parse	new run	1363x2
+firn	startup.wf	aof_load_parts	new pair	162-163, 176-177, 177-178, 178-179
+firn	startup.wf	aof_load_parts	new run	162x2, 176x4
+firn	startup.wf	aof_prepare	new pair	279-282
+firn	startup.wf	aof_prepare	new run	279x2
+firn	startup.wf	aof_upgrade	new loop	80
+firn	state.wf	call_type_error	new pair	1450-1458
+firn	state.wf	call_type_error	new run	1450x3
+firn	state.wf	reset	new pair	696-697, 697-703, 703-709, 718-719, 726-727, 727-733
+firn	state.wf	reset	new run	696x4, 718x2, 726x8
+firn	state.wf	symbolic_name	new pair	1263-1266, 965-966
+firn	state.wf	symbolic_name	new run	965x2, 1263x2
+firn	statements.wf	assignment	new loop	465
+firn	statements.wf	assignment	new pair	467-471
+firn	statements.wf	assignment	new run	467x2
+firn	statements.wf	body	new pair	31-35, 93-98, 99-102
+firn	statements.wf	body	new run	31x2, 93x2, 99x2
+firn	statements.wf	condition	new pair	135-138
+firn	statements.wf	condition	new run	135x2
+firn	statements.wf	forbody	new pair	253-258
+firn	statements.wf	forbody	new run	253x2
+firn	statements.wf	funcstat	new pair	422-431
+firn	statements.wf	funcstat	new run	422x2
+firn	statements.wf	localstat	new pair	381-393
+firn	statements.wf	localstat	new run	381x3
+firn	store.wf	aof_failed	new pair	692-699
+firn	store.wf	aof_failed	new run	692x2
+firn	store.wf	expire_key	new run	171x3
+firn	store.wf	keyspace_new	new pair	68-71
+firn	store.wf	keyspace_new	new run	68x3
+firn	store.wf	log_count	new pair	372-377
+firn	store.wf	log_count	new run	372x2
+firn	store.wf	log_group_prefix	new loop	634
+firn	store.wf	log_number	new pair	321-325
+firn	store.wf	log_number	new run	321x2
+firn	store.wf	log_reserve	new pair	283-293
+firn	store.wf	log_reserve	new run	283x2
+firn	store.wf	record_access	new pair	555-561
+firn	store.wf	record_access	new run	555x2
+firn	store.wf	remove_expired	new run	198x3
+firn	store.wf	request_shutdown	new pair	513-514
+firn	store.wf	request_shutdown	new run	513x2
+firn	stream.wf	parse_request_stream	new pair	65-68
+firn	stream.wf	parse_request_stream	new run	65x4
+firn	stream.wf	stream_digits	new pair	41-45
+firn	stream.wf	stream_digits	new run	41x2
+firn	streams.wf	append_into_node	new pair	966-971
+firn	streams.wf	append_into_node	new run	966x3
+firn	streams.wf	item_size	new loop	644
+firn	streams.wf	item_size	new pair	643-644, 644-658, 647-651
+firn	streams.wf	item_size	new run	643x3, 647x2
+firn	streams.wf	node_bytes	new pair	675-676, 676-677
+firn	streams.wf	node_bytes	new run	675x3
+firn	streams.wf	run_xread	new pair	2343-2350
+firn	streams.wf	run_xread	new run	2343x2
+firn	streams.wf	stream_add	new pair	1038-1044
+firn	streams.wf	stream_add	new run	1038x2
+firn	streams.wf	stream_apply	new pair	1327-1328
+firn	streams.wf	stream_apply	new run	1326x3
+firn	streams.wf	stream_delete	new pair	1225-1232, 1209-1212, 1214-1217, 1218-1221
+firn	streams.wf	stream_delete	new run	1209x3, 1214x2, 1218x2, 1225x3
+firn	streams.wf	stream_held	new pair	2450-2454
+firn	streams.wf	stream_held	new run	2450x2
+firn	streams.wf	stream_held	old run	2454x2
+firn	streams.wf	stream_node_new	new pair	686-687, 687-700, 692-693
+firn	streams.wf	stream_node_new	new run	686x3, 692x2
+firn	streams.wf	stream_part	new pair	386-397, 398-407, 425-428
+firn	streams.wf	stream_part	new run	386x2, 398x4, 425x2
+firn	streams.wf	stream_setid	new pair	1259-1260, 1260-1263, 1266-1269
+firn	streams.wf	stream_setid	new run	1259x4, 1266x2
+firn	streams.wf	stream_write_body	new pair	1963-1967
+firn	streams.wf	stream_write_body	new run	1963x2
+firn	streams.wf	stream_write_body	old run	1967x3
+firn	streams.wf	stream_write_meta	new pair	2031-2036
+firn	streams.wf	stream_write_meta	new run	2031x2
+firn	streams.wf	walk_take	new pair	755-756, 764-765
+firn	streams.wf	walk_take	new run	754x3, 764x2
+firn	streams.wf	xadd_parse	new pair	1658-1659
+firn	streams.wf	xdel_parse	new pair	1784-1789
+firn	streams.wf	xdel_parse	new run	1784x2
+firn	streams.wf	xrange_parse	new pair	1757-1760
+firn	streams.wf	xrange_parse	new run	1757x3
+firn	streams.wf	xread_held	new pair	2251-2256, 2231-2240
+firn	streams.wf	xread_held	new run	2231x2, 2251x5
+firn	streams.wf	xread_held	old run	2240x2
+firn	streams.wf	xread_parse	new pair	1907-1910
+firn	streams.wf	xread_parse	new run	1907x2
+firn	strings.wf	append_body	new pair	1825-1826
+firn	strings.wf	append_body	new run	1825x2
+firn	strings.wf	getex_meta	new pair	2128-2131, 2132-2139
+firn	strings.wf	getex_meta	new run	2132x2
+firn	strings.wf	getex_plan	new pair	2077-2081
+firn	strings.wf	getex_plan	new run	2077x2
+firn	strings.wf	incrbyfloat_body	new pair	2003-2004
+firn	strings.wf	incrbyfloat_body	new run	2003x2
+firn	strings.wf	intern	new pair	115-127
+firn	strings.wf	intern	new run	115x2
+firn	strings.wf	rebuild_intern	new pair	71-76
+firn	strings.wf	rebuild_intern	new run	71x2
+firn	strings.wf	remove_intern	new pair	170-173
+firn	strings.wf	remove_intern	new run	170x3
+firn	strings.wf	reply_text_range	new pair	1331-1332, 1332-1335, 1335-1338, 1338-1341, 1344-1347
+firn	strings.wf	reply_text_range	new run	1332x2, 1338x2, 1344x2
+firn	strings.wf	reply_text_range	old run	1347x2
+firn	strings.wf	run_mget	new pair	1552-1559
+firn	strings.wf	run_mget	new run	1552x2
+firn	strings.wf	run_mset	new pair	845-859, 852-855
+firn	strings.wf	run_mset	new run	845x2, 852x2
+firn	strings.wf	run_msetnx	new pair	1604-1618, 1611-1614, 1632-1639, 1664-1677, 1677-1680
+firn	strings.wf	run_msetnx	new run	1604x4, 1611x2, 1632x2, 1664x3
+firn	strings.wf	set_meta	new pair	605-606, 613-616, 617-630
+firn	strings.wf	set_meta	new run	603x4, 613x2, 617x2
+firn	strings.wf	setex_parse	new pair	704-707
+firn	strings.wf	setex_parse	new run	704x2
+firn	strings.wf	setrange_body	new pair	1873-1874, 1881-1882
+firn	strings.wf	setrange_body	new run	1873x2, 1881x2
+firn	strings.wf	string_hash	new pair	11-19
+firn	strings.wf	string_hash	new run	11x2
+firn	strings.wf	string_options	new pair	291-319, 336-337, 337-341
+firn	strings.wf	string_options	new run	291x2, 336x3
+firn	strings.wf	text_with	new pair	1151-1154, 1175-1178
+firn	strings.wf	text_with	new run	1151x2, 1175x2
+firn	support.wf	line_step	new pair	76-81
+firn	support.wf	line_step	new run	76x2
+firn	tables.wf	insert_nodes	new pair	599-600
+firn	tables.wf	insert_nodes	new run	598x3
+firn	tables.wf	rehash	new pair	665-671, 671-678, 645-648, 775-782
+firn	tables.wf	rehash	new run	645x2, 665x6, 775x4
+firn	threads.wf	free_thread	new pair	155-156
+firn	threads.wf	free_thread	new run	155x2
+firn	transaction.wf	queue_or_refuse	new pair	230-233
+firn	transaction.wf	queue_or_refuse	new run	230x2
+firn	transaction.wf	run_exec	new pair	397-401
+firn	transaction.wf	run_exec	new run	397x2
+firn	transaction.wf	run_exec_events	new pair	320-324
+firn	transaction.wf	run_exec_events	new run	320x2
+firn	transaction.wf	transaction_reset	new pair	75-76, 76-83, 83-84
+firn	transaction.wf	transaction_reset	new run	71x8
+firn	unicode.wf	scalar	new pair	113-135
+firn	unicode.wf	scalar	new run	113x2
+firn	values.wf	format_error	new loop	229
+firn	values.wf	format_error	new pair	229-236
+firn	values.wf	format_error	new run	229x2
+firn	write.wf	text_number	new pair	204-208
+firn	write.wf	text_number	new run	204x2
+firn	zalgebra.wf	zalg_compute	new pair	542-545, 546-549, 549-555
+firn	zalgebra.wf	zalg_compute	new run	542x2, 546x3
+firn	zalgebra.wf	zalg_footprint	new pair	1043-1048
+firn	zalgebra.wf	zalg_footprint	new run	1043x2
+firn	zalgebra.wf	zalg_parse	new pair	756-831
+firn	zalgebra.wf	zalg_parse	new run	756x4
+firn	zalgebra.wf	zalg_parse	old run	831x9
+firn	zmpop.wf	zmpop_keys	new pair	120-123
+firn	zmpop.wf	zmpop_keys	new run	120x2
+firn	zrandmember.wf	random_ranked	new pair	171-174, 198-202
+firn	zrandmember.wf	random_ranked	new run	171x2, 198x2
+firn	zrangestore.wf	zrangestore_body	new pair	39-40
+halo	assemble.wf	assemble	new pair	391-395, 329-330, 338-343, 344-345, 345-349, 360-364, 368-371
+halo	assemble.wf	assemble	new run	338x2, 344x3, 360x2, 368x2, 391x3
+halo	builtins.wf	error_location	new pair	226-239
+halo	builtins.wf	error_location	new run	226x2
+halo	calls.wf	enter_lua	new loop	275, 295
+halo	calls.wf	enter_lua	new pair	249-252, 281-294, 295-301, 304-307
+halo	calls.wf	enter_lua	new run	249x2, 281x2, 295x4, 304x3
+halo	calls.wf	finish	new pair	129-130, 100-101, 101-104
+halo	calls.wf	finish	new run	100x5, 128x3
+halo	calls.wf	move_results	new loop	61
+halo	calls.wf	move_results	new pair	34-37, 41-44
+halo	calls.wf	move_results	new run	34x2, 41x2
+halo	calls.wf	unwind	new pair	189-193
+halo	calls.wf	unwind	new run	189x4
+halo	calls.wf	unwind_finish	new pair	161-162, 162-165, 166-169
+halo	calls.wf	unwind_finish	new run	161x3, 166x2
+halo	cjson-probe.wf	cjson_configs_probe	new pair	176-179
+halo	cjson-probe.wf	cjson_configs_probe	new run	176x3
+halo	code.wf	addk	new pair	216-219
+halo	code.wf	addk	new run	216x2
+halo	code.wf	fixjump	new pair	46-49
+halo	code.wf	fixjump	new run	46x2
+halo	code.wf	jumpon	new pair	537-540
+halo	code.wf	jumpon	new run	537x3
+halo	collect.wf	collect_if_due	new pair	91-99
+halo	collect.wf	collect_if_due	new run	91x2
+halo	collect.wf	mark_roots	new pair	9-13, 19-23
+halo	collect.wf	mark_roots	new run	9x2, 19x2
+halo	coroutine-storage.wf	coroutine_reset	new pair	14-23, 24-36, 37-43
+halo	coroutine-storage.wf	coroutine_reset	new run	14x2, 24x2, 37x3
+halo	coroutines.wf	coroutine_deliver	new pair	649-650
+halo	coroutines.wf	coroutine_deliver	new run	649x2
+halo	coroutines.wf	coroutine_exchange	new pair	125-129
+halo	coroutines.wf	coroutine_exchange	new run	125x2
+halo	coroutines.wf	coroutine_prepare	new pair	398-401
+halo	coroutines.wf	coroutine_prepare	new run	398x2
+halo	coroutines.wf	coroutine_transfer	new pair	528-532, 565-569, 569-572, 573-594
+halo	coroutines.wf	coroutine_transfer	new run	528x3, 565x3, 573x2
+halo	decimal.wf	decimal_round	new pair	217-223, 217-223
+halo	decimal.wf	decimal_round	new run	217x2, 217x2
+halo	decimal.wf	left_shift	new loop	112, 112
+halo	decimal.wf	left_shift	new pair	102-111, 112-120, 102-111, 112-120
+halo	decimal.wf	left_shift	new run	102x2, 112x2, 102x2, 112x2
+halo	decimal.wf	round_significant	new pair	378-386
+halo	decimal.wf	round_significant	new run	378x2
+halo	decode.wf	next	new pair	146-147, 178-181
+halo	decode.wf	next	new run	146x2, 178x2
+halo	driver.wf	json_bytes	new pair	115-138, 120-125
+halo	driver.wf	json_bytes	new run	115x2, 120x3
+halo	driver.wf	main	new pair	758-761
+halo	driver.wf	main	new run	758x2
+halo	driver.wf	reply	new pair	226-229
+halo	driver.wf	reply	new run	226x2
+halo	driver.wf	reply	old run	229x2
+halo	driver.wf	serve_call	new pair	366-376
+halo	driver.wf	serve_call	new run	366x2
+halo	dtoa.wf	emit_digits	new pair	386-391
+halo	dtoa.wf	emit_digits	new run	386x3
+halo	dtoa.wf	generate_digits	new pair	263-269
+halo	dtoa.wf	generate_digits	new run	263x2
+halo	dtoa.wf	generate_digits	old run	269x2
+halo	dtoa.wf	round_digit	new pair	229-237
+halo	dtoa.wf	round_digit	new run	229x2
+halo	encode.wf	array	new pair	243-251
+halo	encode.wf	array	new run	243x2
+halo	encode.wf	binary	new pair	189-196
+halo	encode.wf	binary	new run	189x2
+halo	encode.wf	boolean	new pair	77-80
+halo	encode.wf	boolean	new run	77x2
+halo	encode.wf	extension	new pair	231-235
+halo	encode.wf	extension	new run	231x2
+halo	encode.wf	map	new pair	259-267
+halo	encode.wf	map	new run	259x2
+halo	encode.wf	signed	new pair	112-125
+halo	encode.wf	signed	new run	112x2
+halo	encode.wf	string	new pair	166-177
+halo	encode.wf	string	new run	166x2
+halo	encode.wf	unsigned	new pair	87-100
+halo	encode.wf	unsigned	new run	87x2
+halo	engine.wf	compile	new pair	123-124
+halo	engine.wf	compile	new run	123x2
+halo	engine.wf	forget_all	new pair	154-160, 160-166, 166-172
+halo	engine.wf	forget_all	new run	154x4
+halo	engine.wf	refresh_roots	new pair	58-62
+halo	engine.wf	refresh_roots	new run	58x2
+halo	engine.wf	reset	new pair	141-145
+halo	engine.wf	reset	new run	141x5
+halo	engine.wf	unpin	new pair	337-338
+halo	engine.wf	unpin	new run	337x2
+halo	error.wf	format_chunk	new pair	70-78
+halo	error.wf	format_chunk	new run	70x2
+halo	execution.wf	storage_buffers	new pair	58-59
+halo	execution.wf	storage_buffers	new run	58x2
+halo	expr.wf	constructor	new pair	71-72, 88-93
+halo	expr.wf	constructor	new run	71x2, 88x2
+halo	expr.wf	constructor	old run	93x2
+halo	format.wf	text_number	new pair	40-44
+halo	format.wf	text_number	new run	40x2
+halo	gc-probe.wf	gc_pause_pending_trial	new pair	626-627, 627-628
+halo	gc-probe.wf	gc_pause_pending_trial	new run	626x3
+halo	gc.wf	gc_begin	new pair	6-7
+halo	gc.wf	gc_begin	new run	6x2
+halo	gc.wf	gc_mark	new pair	54-55, 65-66, 76-77
+halo	gc.wf	gc_mark	new run	54x2, 65x2, 76x2
+halo	gc.wf	gc_sweep	new pair	411-412, 438-439, 466-467, 493-494, 520-521
+halo	gc.wf	gc_sweep	new run	411x2, 438x2, 466x2, 493x2, 520x2
+halo	gc.wf	mark_thread_contents	new pair	223-234, 239-243
+halo	gc.wf	mark_thread_contents	new run	223x2, 239x2
+halo	gc.wf	thread_stack_limit	new pair	189-192
+halo	gc.wf	thread_stack_limit	new run	189x2
+halo	handlers.wf	fast_instruction_self_k	new pair	3675-3676
+halo	handlers.wf	fast_instruction_self_k	new run	3675x2
+halo	host.wf	command	new pair	891-894, 1026-1029, 1029-1032, 1032-1035, 971-984, 1002-1011, 1128-1131, 1200-1201, 1201-1204, 1204-1207, 1207-1210
+halo	host.wf	command	new run	891x3, 971x2, 1002x2, 1026x2, 1032x2, 1128x3, 1201x2, 1207x3
+halo	host.wf	error_reply_table	new pair	352-358, 359-364, 365-371, 373-380
+halo	host.wf	error_reply_table	new run	352x2, 359x2, 365x3, 373x2
+halo	host.wf	sort_members	new pair	322-323
+halo	host.wf	sort_members	new run	322x2
+halo	install.wf	install	new pair	15-21
+halo	install.wf	install	new run	15x2
+halo	instructions.wf	create_closure	new pair	81-84
+halo	instructions.wf	create_closure	new run	81x2
+halo	library-base.wf	base_number	new pair	423-439, 473-476
+halo	library-base.wf	base_number	new run	423x4, 473x2
+halo	library-bit.wf	library_bit	new pair	154-160
+halo	library-bit.wf	library_bit	new run	154x2
+halo	library-callbacks.wf	discard_library_context	new pair	22-32, 32-42
+halo	library-callbacks.wf	discard_library_context	new run	22x3
+halo	library-callbacks.wf	pcall_lookup_finish	new pair	118-121, 123-147
+halo	library-callbacks.wf	pcall_lookup_finish	new run	118x3, 123x2
+halo	library-cjson-decode.wf	cj_string_token	new pair	52-56
+halo	library-cjson-decode.wf	cj_string_token	new run	52x3
+halo	library-cjson-decode.wf	cjson_decode	new pair	489-495, 526-530, 532-533, 540-541, 547-548, 553-557, 558-559, 564-568, 569-570, 584-588, 588-592, 629-630
+halo	library-cjson-decode.wf	cjson_decode	new run	489x2, 526x2, 531x3, 539x3, 547x2, 553x2, 558x2, 564x2, 569x2, 584x3, 629x2
+halo	library-cjson.wf	cjson_quote	new pair	309-314
+halo	library-cjson.wf	cjson_quote	new run	309x2
+halo	library-cjson.wf	cjson_table	new pair	210-227
+halo	library-cjson.wf	cjson_table	new run	210x2
+halo	library-cjson.wf	cjson_write	new pair	447-486, 459-460
+halo	library-cjson.wf	cjson_write	new run	447x3
+halo	library-cjson.wf	library_cjson	new pair	662-666, 683-689, 692-700, 778-779
+halo	library-cjson.wf	library_cjson	new run	662x2, 683x3, 692x3, 778x2
+halo	library-cjson.wf	library_cjson	old run	666x2, 689x3
+halo	library-cmsgpack.wf	library_cmsgpack	new pair	368-369, 437-441
+halo	library-cmsgpack.wf	library_cmsgpack	new run	437x3
+halo	library-cmsgpack.wf	mp_request_error	new pair	493-498, 503-508
+halo	library-cmsgpack.wf	mp_request_error	new run	493x2, 503x2
+halo	library-cmsgpack.wf	mp_write	new pair	74-75
+halo	library-codecs.wf	install_codecs	new pair	425-428
+halo	library-codecs.wf	install_codecs	new run	425x2
+halo	library-decimal.wf	format_left_shift	new loop	112
+halo	library-decimal.wf	format_left_shift	new pair	102-111, 112-120
+halo	library-decimal.wf	format_left_shift	new run	102x2, 112x2
+halo	library-decimal.wf	format_round_significant	new pair	245-253
+halo	library-decimal.wf	format_round_significant	new run	245x2
+halo	library-dispatch.wf	library_error_location	new loop	97
+halo	library-dispatch.wf	library_error_location	new pair	97-104
+halo	library-dispatch.wf	library_error_location	new run	97x2
+halo	library-format.wf	format_fixed	new pair	142-150
+halo	library-format.wf	format_fixed	new run	142x2
+halo	library-format.wf	format_float	new pair	200-203, 211-214, 219-222
+halo	library-format.wf	format_float	new run	200x3, 211x2, 219x2, 223x2
+halo	library-format.wf	format_float	old run	222x2
+halo	library-format.wf	format_round_fixed	new pair	106-109
+halo	library-format.wf	format_round_fixed	new run	106x2
+halo	library-format.wf	format_scientific	new pair	168-173
+halo	library-format.wf	format_scientific	new run	168x2
+halo	library-format.wf	format_unsigned	new pair	35-39
+halo	library-format.wf	format_unsigned	new run	35x2
+halo	library-format.wf	library_format	new pair	284-287, 336-346, 613-623, 629-630, 630-633, 636-643, 650-653, 393-442, 521-530, 544-547, 532-533, 566-573, 580-583, 617-620
+halo	library-format.wf	library_format	new run	284x4, 336x2, 393x2, 521x2, 532x2, 544x3, 566x4, 580x2, 613x2, 617x2, 629x3, 636x2, 650x2
+halo	library-format.wf	library_format	old run	346x2
+halo	library-hyperbolic.wf	math_expm1	new pair	20-23
+halo	library-hyperbolic.wf	math_expm1	new run	20x2
+halo	library-libm.wf	math_atan	new pair	425-429
+halo	library-libm.wf	math_atan	new run	425x2
+halo	library-math.wf	library_math	new pair	130-133
+halo	library-math.wf	library_math	new run	130x2, 134x3
+halo	library-math.wf	library_math	old run	133x2
+halo	library-pattern-api.wf	pattern_gmatch_next	new pair	272-281, 243-244
+halo	library-pattern-api.wf	pattern_gmatch_next	new run	243x2, 272x2
+halo	library-pattern.wf	pattern_class	new pair	31-36
+halo	library-pattern.wf	pattern_class	new run	31x3
+halo	library-pattern.wf	pattern_match	new pair	321-325
+halo	library-pattern.wf	pattern_match	new run	321x3
+halo	library-sort.wf	sort_push	new pair	12-16
+halo	library-sort.wf	sort_push	new run	12x2
+halo	library-string.wf	library_string	new pair	146-147, 147-150
+halo	library-string.wf	library_string	new run	147x2
+halo	library-struct.wf	library_struct	new pair	316-317, 317-322, 377-378, 400-404, 414-426, 528-529
+halo	library-struct.wf	library_struct	new run	316x3, 377x2, 400x2, 414x2, 528x2
+halo	library-struct.wf	struct_num	new pair	50-53
+halo	library-struct.wf	struct_num	new run	50x2
+halo	library-struct.wf	struct_option	new pair	66-69, 72-75, 78-81, 81-84, 96-99
+halo	library-struct.wf	struct_option	new run	66x2, 72x2, 78x3, 96x3
+halo	library-trig.wf	math_tan_kernel	new pair	235-238
+halo	library-trig.wf	math_tan_kernel	new run	235x2
+halo	library-trig.wf	math_tan_kernel	old run	238x2
+halo	library-trig.wf	trig_reduce	new pair	35-53, 41-50
+halo	library-trig.wf	trig_reduce	new run	35x2, 41x2
+halo	library.wf	install_libraries	new pair	1172-1175
+halo	library.wf	install_libraries	new run	1172x2
+halo	library.wf	lib_argprefix	new pair	1082-1099
+halo	library.wf	lib_argprefix	new run	1082x2
+halo	parse_support.wf	leaveblock	new pair	724-728
+halo	parse_support.wf	leaveblock	new run	724x2
+halo	parse_support.wf	syntax	new pair	142-161
+halo	parse_support.wf	syntax	new run	142x5
+halo	probe.wf	dead_handle_probe	new pair	1190-1191
+halo	probe.wf	dead_handle_probe	new run	1190x2
+halo	pull.wf	next	new pair	246-251
+halo	pull.wf	next	new run	246x2
+halo	read.wf	nan_payload	new pair	579-599
+halo	read.wf	nan_payload	new run	579x3
+halo	read.wf	quick_decimal	new pair	165-171, 98-104
+halo	read.wf	quick_decimal	new run	165x2, 98x2
+halo	read.wf	read_decimal	new pair	250-251, 254-258, 275-276, 279-284, 158-159, 162-166, 183-184, 187-192
+halo	read.wf	read_decimal	new run	250x2, 254x2, 275x2, 279x2, 158x2, 162x2, 183x2, 187x2
+halo	read.wf	read_exponent	new pair	127-130, 132-147, 148-151, 60-63, 65-80, 81-84
+halo	read.wf	read_exponent	new run	127x3, 132x2, 148x2, 60x3, 65x2, 81x2
+halo	read.wf	read_hex	new pair	466-469, 379-388, 383-386, 407-414
+halo	read.wf	read_hex	new run	379x2, 383x2, 407x2, 466x2
+halo	read.wf	str2number	new pair	630-637
+halo	read.wf	str2number	new run	630x2
+halo	redis-error.wf	redis_error_field	new loop	90
+halo	scan.wf	long_body	new pair	84-89
+halo	scan.wf	long_body	new run	84x2
+halo	scan.wf	number	new pair	338-341, 341-344
+halo	scan.wf	number	new run	338x3
+halo	scan.wf	numeral_valid	new pair	214-223, 226-243, 230-233, 275-278, 282-285
+halo	scan.wf	numeral_valid	new run	214x3, 226x3, 230x2, 275x2, 282x2
+halo	scan.wf	short_string	new pair	107-108, 108-111
+halo	scan.wf	short_string	new run	107x2
+halo	sha1.wf	sha1_block	new pair	19-29, 20-21, 37-59, 61-62, 62-63
+halo	sha1.wf	sha1_block	new run	19x6, 20x2, 37x2, 61x3
+halo	sha1.wf	sha1_block	old run	63x2
+halo	sha1.wf	sha1hex	new pair	107-111
+halo	sha1.wf	sha1hex	new run	107x2
+halo	slabs.wf	free_closure	new pair	227-228
+halo	slabs.wf	free_closure	new run	227x2
+halo	slabs.wf	free_string	new pair	95-96
+halo	slabs.wf	free_string	new run	95x2
+halo	slabs.wf	free_table	new pair	161-162
+halo	slabs.wf	free_table	new run	161x2
+halo	slabs.wf	free_upvalue	new pair	287-288
+halo	slabs.wf	free_upvalue	new run	287x2
+halo	state.wf	call_type_error	new pair	1450-1458
+halo	state.wf	call_type_error	new run	1450x3
+halo	state.wf	reset	new pair	696-697, 697-703, 703-709, 718-719, 726-727, 727-733
+halo	state.wf	reset	new run	696x4, 718x2, 726x8
+halo	state.wf	symbolic_name	new pair	1263-1266, 965-966
+halo	state.wf	symbolic_name	new run	965x2, 1263x2
+halo	statements.wf	assignment	new loop	465
+halo	statements.wf	assignment	new pair	467-471
+halo	statements.wf	assignment	new run	467x2
+halo	statements.wf	body	new pair	31-35, 93-98, 99-102
+halo	statements.wf	body	new run	31x2, 93x2, 99x2
+halo	statements.wf	condition	new pair	135-138
+halo	statements.wf	condition	new run	135x2
+halo	statements.wf	forbody	new pair	253-258
+halo	statements.wf	forbody	new run	253x2
+halo	statements.wf	funcstat	new pair	422-431
+halo	statements.wf	funcstat	new run	422x2
+halo	statements.wf	localstat	new pair	381-393
+halo	statements.wf	localstat	new run	381x3
+halo	strings.wf	intern	new pair	115-127
+halo	strings.wf	intern	new run	115x2
+halo	strings.wf	rebuild_intern	new pair	71-76
+halo	strings.wf	rebuild_intern	new run	71x2
+halo	strings.wf	remove_intern	new pair	170-173
+halo	strings.wf	remove_intern	new run	170x3
+halo	strings.wf	string_hash	new pair	11-19
+halo	strings.wf	string_hash	new run	11x2
+halo	support.wf	line_step	new pair	76-81
+halo	support.wf	line_step	new run	76x2
+halo	switch-probe.wf	switch_edge_active	new pair	591-592, 592-597
+halo	switch-probe.wf	switch_edge_active	new run	589x6
+halo	switch-probe.wf	switch_edge_saved	new pair	509-512, 534-535
+halo	switch-probe.wf	switch_edge_saved	new run	509x2, 533x3
+halo	switch-probe.wf	switch_immediate_probe	new pair	795-796
+halo	switch-probe.wf	switch_immediate_probe	new run	795x2
+halo	switch-probe.wf	switch_limit_probe	new pair	908-911, 921-933
+halo	switch-probe.wf	switch_limit_probe	new run	908x2, 921x2
+halo	switch-probe.wf	switch_pending_probe	new pair	212-213
+halo	switch-probe.wf	switch_pending_probe	new run	212x2
+halo	switch-probe.wf	switch_stop_probe	new pair	315-316
+halo	switch-probe.wf	switch_stop_probe	new run	315x2
+halo	tables.wf	insert_nodes	new pair	599-600
+halo	tables.wf	insert_nodes	new run	598x3
+halo	tables.wf	rehash	new pair	665-671, 671-678, 645-648, 775-782
+halo	tables.wf	rehash	new run	645x2, 665x6, 775x4
+halo	thread-edges-probe.wf	thread_edge_install	new pair	97-100, 100-103, 103-106, 106-109, 116-119, 119-122, 122-125, 134-137, 137-140, 140-143
+halo	thread-edges-probe.wf	thread_edge_install	new run	97x5, 116x4, 134x4
+halo	thread-edges-probe.wf	thread_edge_window	new pair	240-243, 260-264
+halo	thread-edges-probe.wf	thread_edge_window	new run	240x2, 260x3
+halo	thread-probe.wf	thread_probe	new pair	615-618, 619-620
+halo	thread-probe.wf	thread_probe	new run	615x3
+halo	threads.wf	free_thread	new pair	155-156
+halo	threads.wf	free_thread	new run	155x2
+halo	unicode.wf	scalar	new pair	113-135
+halo	unicode.wf	scalar	new run	113x2
+halo	upvalue-probe.wf	up_probe_access	new pair	358-361, 362-365
+halo	upvalue-probe.wf	up_probe_access	new run	358x2, 362x2
+halo	upvalue-probe.wf	up_probe_gc	new pair	219-222
+halo	upvalue-probe.wf	up_probe_gc	new run	219x3
+halo	values.wf	format_error	new loop	229
+halo	values.wf	format_error	new pair	229-236
+halo	values.wf	format_error	new run	229x2
+snowghost	adoption.wf	adoption_reparent	new pair	349-357, 369-374, 376-381, 270-278, 280-293, 305-313
+snowghost	adoption.wf	adoption_reparent	new run	270x2, 280x2, 305x2, 349x2, 369x2, 376x2
+snowghost	adoption.wf	find_last_formatting_element	new pair	11-20
+snowghost	adoption.wf	find_last_formatting_element	new run	11x2
+snowghost	afe.wf	afe_push_element	new pair	426-435, 459-466, 449-453
+snowghost	afe.wf	afe_push_element	new run	426x2, 449x2, 459x2
+snowghost	afe.wf	afe_push_element	old run	435x5
+snowghost	atom.wf	atom_table_new	new pair	22-29, 32-42
+snowghost	atom.wf	atom_table_new	new run	22x2, 32x3
+snowghost	atom.wf	rebuild_index	new pair	222-228
+snowghost	atom.wf	rebuild_index	new run	222x2
+snowghost	base.wf	span_bounds_checked	new pair	26-29
+snowghost	base.wf	span_bounds_checked	new run	26x2
+snowghost	bidi_rule.wf	rtl_digits_ok	new loop	72
+snowghost	bidi_rule.wf	rtl_digits_ok	new pair	76-79
+snowghost	bidi_rule.wf	rtl_digits_ok	new run	76x2
+snowghost	bits.wf	decode_symbol	new pair	96-97
+snowghost	bits.wf	decode_symbol	new run	96x2
+snowghost	box.wf	height_limits	new pair	175-176, 176-181
+snowghost	box.wf	height_limits	new run	176x2
+snowghost	box.wf	intrinsic_sizes	new pair	416-417, 426-433, 434-441
+snowghost	box.wf	intrinsic_sizes	new run	416x3, 426x2, 434x2, 442x2
+snowghost	box.wf	intrinsic_sizes	old run	441x2, 443x4
+snowghost	box.wf	width_limits	new pair	155-156, 156-161
+snowghost	box.wf	width_limits	new run	156x2
+snowghost	boxes.wf	align_value	new pair	196-197, 197-202
+snowghost	boxes.wf	align_value	new run	197x2
+snowghost	boxes.wf	align_value	old run	202x4
+snowghost	boxes.wf	expand_place	new pair	538-545, 545-552
+snowghost	boxes.wf	expand_place	new run	538x5
+snowghost	boxes.wf	ratio_value	new pair	684-685
+snowghost	boxes.wf	ratio_value	new run	684x2
+snowghost	buffer.wf	append_byte	new pair	67-73
+snowghost	buffer.wf	append_byte	new run	67x2
+snowghost	buffer.wf	append_codepoint	new pair	16-22
+snowghost	buffer.wf	append_codepoint	new run	16x2
+snowghost	buffer.wf	append_scalar	new pair	12-18
+snowghost	buffer.wf	append_scalar	new run	12x2
+snowghost	build.wf	add_anonymous_row	new pair	2279-2284
+snowghost	build.wf	add_anonymous_row	new run	2279x3
+snowghost	build.wf	add_content	new pair	993-1006
+snowghost	build.wf	add_content	new run	993x2
+snowghost	build.wf	add_inside_marker	new pair	1355-1368
+snowghost	build.wf	add_inside_marker	new run	1355x2
+snowghost	build.wf	add_quote	new pair	910-915, 931-936, 936-941
+snowghost	build.wf	add_quote	new run	910x3, 931x2
+snowghost	build.wf	add_row	new pair	2357-2362
+snowghost	build.wf	add_row	new run	2357x3
+snowghost	build.wf	add_text	new pair	173-184, 184-189
+snowghost	build.wf	add_text	new run	173x2
+snowghost	build.wf	attribute_of	new pair	691-705
+snowghost	build.wf	attribute_of	new run	691x2
+snowghost	build.wf	build_alt	new pair	1294-1297
+snowghost	build.wf	build_alt	new run	1294x3
+snowghost	build.wf	build_box_body	new pair	1735-1736
+snowghost	build.wf	build_box_body	new run	1735x2
+snowghost	build.wf	build_boxes	new pair	2897-2905, 2915-2916, 2921-2922
+snowghost	build.wf	build_boxes	new run	2897x3, 2915x2, 2921x2
+snowghost	build.wf	build_element	new pair	621-626
+snowghost	build.wf	build_element	new run	621x2
+snowghost	build.wf	build_table	new pair	2489-2492
+snowghost	build.wf	build_table	new run	2489x3
+snowghost	build.wf	count_tree	new loop	2637, 701
+snowghost	build.wf	count_tree	new pair	695-698, 701-707
+snowghost	build.wf	count_tree	new run	695x4, 701x2
+snowghost	build.wf	fill_categories	new pair	35-60
+snowghost	build.wf	fill_categories	new run	35x2
+snowghost	build.wf	fill_pictographic	new pair	76-105
+snowghost	build.wf	fill_pictographic	new run	76x2
+snowghost	build.wf	format_counter	new pair	880-883
+snowghost	build.wf	format_counter	new run	880x2
+snowghost	build.wf	local_name_of	new pair	1100-1111
+snowghost	build.wf	local_name_of	new run	1100x2
+snowghost	build.wf	note_use	new pair	2764-2771, 2752-2753
+snowghost	build.wf	note_use	new run	2750x4, 2764x2
+snowghost	build.wf	parse_kind_ranges	new pair	77-97
+snowghost	build.wf	parse_kind_ranges	new run	77x2
+snowghost	build.wf	parse_lb_ranges	new pair	37-59
+snowghost	build.wf	parse_lb_ranges	new run	37x2
+snowghost	build.wf	parse_pict_ranges	new pair	153-173
+snowghost	build.wf	parse_pict_ranges	new run	153x2
+snowghost	build.wf	parse_wide_ranges	new pair	115-135
+snowghost	build.wf	parse_wide_ranges	new run	115x2
+snowghost	build.wf	place_cell	new pair	2084-2097
+snowghost	build.wf	place_cell	new run	2084x2
+snowghost	build.wf	place_element	new pair	1609-1610
+snowghost	build.wf	place_element	new run	1609x2
+snowghost	build.wf	place_element	old run	1610x2
+snowghost	build.wf	push_alpha	new pair	795-796
+snowghost	build.wf	push_alpha	new run	795x2
+snowghost	build.wf	record_uses	new pair	2813-2816, 2819-2823, 2824-2829, 2830-2837
+snowghost	build.wf	record_uses	new run	2813x4, 2819x2, 2824x2, 2830x3
+snowghost	build.wf	restore_inlines	new pair	384-388
+snowghost	build.wf	restore_inlines	new run	384x2
+snowghost	build.wf	stash_inlines	new pair	370-377
+snowghost	build.wf	stash_inlines	new run	370x2
+snowghost	build.wf	sweep_packed	new pair	154-165
+snowghost	build.wf	sweep_packed	new run	154x2
+snowghost	bytes.wf	decode_scalar_inner	new pair	209-249, 225-230, 230-235
+snowghost	bytes.wf	decode_scalar_inner	new run	209x2, 225x2
+snowghost	cascade.wf	build_rule_index	new pair	125-129
+snowghost	cascade.wf	build_rule_index	new run	125x2
+snowghost	cascade.wf	cascade_element	new pair	113-118
+snowghost	cascade.wf	cascade_element	new run	113x2
+snowghost	cascade.wf	has_pseudo	new pair	533-534
+snowghost	cascade.wf	has_pseudo	new run	533x2
+snowghost	cascade.wf	match_indexed	new pair	270-275, 288-304, 327-334
+snowghost	cascade.wf	match_indexed	new run	270x3, 288x4, 327x3
+snowghost	cascade.wf	match_with	new loop	663
+snowghost	cascade.wf	match_with	new pair	688-689, 689-693, 694-720, 666-667, 667-670, 698-703, 703-708
+snowghost	cascade.wf	match_with	new run	667x2, 689x2, 694x3, 698x2
+snowghost	cascade.wf	pseudo_flags	new pair	567-568, 568-573
+snowghost	cascade.wf	pseudo_flags	new run	567x2
+snowghost	cascade.wf	test_classes	new pair	239-246
+snowghost	cascade.wf	test_classes	new run	239x2
+snowghost	charref.wf	consume_decimal_digits	new pair	118-124
+snowghost	charref.wf	consume_decimal_digits	new run	118x2
+snowghost	charref.wf	consume_hex_digits	new pair	88-94
+snowghost	charref.wf	consume_hex_digits	new run	88x2
+snowghost	charref.wf	resolve_character_reference	new pair	240-245, 260-265
+snowghost	charref.wf	resolve_character_reference	new run	240x2, 260x2
+snowghost	checksums.wf	adler32	new pair	78-79
+snowghost	checksums.wf	adler32	new run	77x3
+snowghost	chunks.wf	parse_chunks	new run	249x4
+snowghost	cmap.wf	cmap_range	new pair	250-251
+snowghost	cmap.wf	cmap_range	new run	249x3
+snowghost	cmap.wf	compile_groups	new pair	229-230
+snowghost	cmap.wf	compile_groups	new run	229x2
+snowghost	cmap.wf	compile_segments	new pair	119-120
+snowghost	cmap.wf	compile_segments	new run	119x3
+snowghost	columns.wf	column_shape	new pair	42-48
+snowghost	columns.wf	column_shape	new run	42x2
+snowghost	components.wf	word_index	new loop	751
+snowghost	compose.wf	canonical_compose	new pair	52-77, 61-64, 65-73
+snowghost	compose.wf	canonical_compose	new run	52x2, 61x2, 65x2
+snowghost	compose_pairs.wf	build_composition_tables	new pair	17-49
+snowghost	compose_pairs.wf	build_composition_tables	new run	17x6
+snowghost	convert.wf	hsl_to_rgb	new pair	41-49
+snowghost	convert.wf	hsl_to_rgb	new run	41x2
+snowghost	convert.wf	hwb_to_rgb	new pair	73-74
+snowghost	convert.wf	hwb_to_rgb	new run	73x3
+snowghost	css_rules.wf	parent_table	new pair	537-548
+snowghost	css_rules.wf	parent_table	new run	537x2
+snowghost	css_rules.wf	put_items	new pair	429-433
+snowghost	css_rules.wf	put_items	new run	429x2
+snowghost	css_selectors.wf	element_id	new pair	646-660
+snowghost	css_selectors.wf	element_id	new run	646x2
+snowghost	data_state.wf	markup_declaration_open	new pair	137-148
+snowghost	data_state.wf	markup_declaration_open	new run	137x2
+snowghost	data_state.wf	open_tag	new pair	175-176, 202-203, 185-186, 209-210, 216-217
+snowghost	data_state.wf	open_tag	new run	175x2, 185x2, 202x2, 209x2, 216x2
+snowghost	declarations.wf	copy_side	new pair	2230-2235, 2235-2240
+snowghost	declarations.wf	copy_side	new run	2230x4
+snowghost	declarations.wf	expand_border	new pair	977-989, 992-1003
+snowghost	declarations.wf	expand_border	new run	977x2, 992x2
+snowghost	declarations.wf	expand_border	old run	989x2, 1003x2
+snowghost	declarations.wf	expand_font	new pair	1461-1472
+snowghost	declarations.wf	expand_font	new run	1461x2
+snowghost	declarations.wf	expand_list_style	new pair	1187-1195, 1203-1204
+snowghost	declarations.wf	expand_list_style	new run	1187x2, 1203x2
+snowghost	declarations.wf	expand_list_style	old run	1195x2
+snowghost	declarations.wf	finish_family	new pair	1343-1358
+snowghost	declarations.wf	finish_family	new run	1343x3
+snowghost	declarations.wf	parse_pending	new pair	1834-1835
+snowghost	declarations.wf	parse_pending	new run	1834x2
+snowghost	declarations.wf	parse_pending_named	new pair	1867-1868
+snowghost	declarations.wf	parse_pending_named	new run	1867x2
+snowghost	decode.wf	consume_escape	new pair	261-268
+snowghost	decode.wf	consume_escape	new run	261x5
+snowghost	decode.wf	decode_one	new pair	50-55, 95-96, 96-101, 101-106
+snowghost	decode.wf	decode_one	new run	50x3, 96x3
+snowghost	decode.wf	decode_utf8	new pair	74-114, 90-95, 95-100
+snowghost	decode.wf	decode_utf8	new run	74x2, 90x2
+snowghost	decompose.wf	sort_run	new pair	100-111, 113-119, 134-137
+snowghost	decompose.wf	sort_run	new run	100x3, 113x2, 134x2
+snowghost	delta.wf	apply_class_edit	new pair	569-570
+snowghost	delta.wf	apply_class_edit	new run	569x2
+snowghost	delta.wf	classify_groups	new pair	575-584, 585-594, 595-604, 605-614, 615-624, 625-634, 635-644, 645-654, 655-664
+snowghost	delta.wf	classify_groups	new run	575x2, 585x2, 595x2, 605x2, 615x2, 625x2, 635x2, 645x2, 655x2
+snowghost	delta.wf	classify_lists	new pair	529-538, 539-548, 549-555, 556-562
+snowghost	delta.wf	classify_lists	new run	529x2, 539x2, 549x2, 556x2
+snowghost	delta.wf	differing	new pair	786-805, 814-815
+snowghost	delta.wf	differing	new run	786x3, 814x2
+snowghost	delta.wf	layout_changes	new pair	845-850, 869-874, 874-879
+snowghost	delta.wf	layout_changes	new run	845x2, 869x2
+snowghost	delta.wf	layout_changes	old run	850x2
+snowghost	delta.wf	put_without_token	new loop	203
+snowghost	delta.wf	put_without_token	new pair	222-223, 223-228, 189-195
+snowghost	delta.wf	put_without_token	new run	189x2, 222x2
+snowghost	delta.wf	run_incremental	new pair	889-890, 973-976
+snowghost	delta.wf	run_incremental	new run	889x2, 973x3
+snowghost	delta.wf	run_incremental	old run	976x3
+snowghost	delta.wf	run_restyle	new pair	657-658, 712-718, 721-734
+snowghost	delta.wf	run_restyle	new run	657x2, 712x4, 721x2
+snowghost	doctype.wf	parse_doctype	new pair	103-107
+snowghost	doctype.wf	parse_doctype	new run	103x2
+snowghost	dom.wf	relocate	new pair	543-556
+snowghost	dom.wf	relocate	new run	543x2
+snowghost	dom.wf	relocate	old run	556x2
+snowghost	dom_selftest.wf	mutation_steps	new pair	801-802, 802-810
+snowghost	dom_selftest.wf	mutation_steps	new run	800x3
+snowghost	dom_selftest.wf	selftest	new pair	169-175
+snowghost	dom_selftest.wf	selftest	new run	169x2
+snowghost	dom_walk.wf	find_attribute	new pair	331-336
+snowghost	dom_walk.wf	find_attribute	new run	331x2
+snowghost	driver.wf	drive	new pair	372-373
+snowghost	driver.wf	drive	new run	372x2
+snowghost	driver.wf	put_profile	new pair	680-686
+snowghost	driver.wf	put_profile	new run	680x2
+snowghost	driver.wf	run_shape	new pair	420-431, 507-508
+snowghost	driver.wf	run_shape	new run	420x2, 507x2
+snowghost	edit.wf	apply_edit	new pair	683-684, 757-767, 767-768
+snowghost	edit.wf	apply_edit	new run	683x2, 757x2
+snowghost	edit.wf	apply_structure_edit	new pair	1255-1256
+snowghost	edit.wf	apply_structure_edit	new run	1255x2
+snowghost	edit.wf	full_structure_edit	new pair	1302-1303
+snowghost	edit.wf	full_structure_edit	new run	1302x2
+snowghost	edit.wf	list_nodes	new pair	1754-1755, 1755-1768, 1768-1781, 1758-1761, 1801-1808, 1809-1810, 1823-1854, 1828-1836
+snowghost	edit.wf	list_nodes	new run	1755x3, 1758x2, 1801x3, 1823x2, 1828x2
+snowghost	edit.wf	put_counts	new pair	1449-1450
+snowghost	edit.wf	put_counts	new run	1449x2
+snowghost	edit.wf	put_without_token	new loop	431
+snowghost	edit.wf	put_without_token	new pair	450-451, 451-456, 417-423
+snowghost	edit.wf	put_without_token	new run	417x2, 450x2
+snowghost	edit.wf	report_dump	new pair	923-927
+snowghost	edit.wf	report_dump	new run	923x2
+snowghost	edit.wf	run_edits	new pair	1518-1519, 1519-1520, 1520-1525, 1525-1531, 1572-1573, 1573-1581, 1669-1678
+snowghost	edit.wf	run_edits	new run	1517x5, 1571x3, 1669x3
+snowghost	edit.wf	stamp	new pair	1031-1032
+snowghost	edit.wf	stamp	new run	1031x2
+snowghost	edit.wf	structure_flags	new pair	1171-1181, 1192-1193
+snowghost	edit.wf	structure_flags	new run	1171x2, 1192x2
+snowghost	edit.wf	structure_neighbours	new pair	585-586
+snowghost	edit.wf	structure_neighbours	new run	585x2
+snowghost	emit.wf	emit_u16_array	new pair	86-90, 88-92, 88-92, 52-56
+snowghost	emit.wf	emit_u16_array	new run	86x2, 88x2, 88x2, 52x2
+snowghost	emit.wf	emit_u32_array	new pair	54-58, 56-60, 56-60
+snowghost	emit.wf	emit_u32_array	new run	54x2, 56x2, 56x2
+snowghost	emit.wf	emit_u8_array	new pair	118-122, 120-124, 120-124, 84-88
+snowghost	emit.wf	emit_u8_array	new run	118x2, 120x2, 120x2, 84x2
+snowghost	entry.wf	parse_document	new pair	54-55
+snowghost	entry.wf	parse_document	new run	52x4
+snowghost	entry.wf	parse_fragment	new pair	190-191
+snowghost	entry.wf	parse_fragment	new run	188x4
+snowghost	expand.wf	build_decomposition_tables	new pair	92-93, 93-100
+snowghost	expand.wf	build_decomposition_tables	new run	91x4
+snowghost	expand.wf	expand_gray16	new pair	120-123
+snowghost	expand.wf	expand_gray16	new run	120x3
+snowghost	expand.wf	expand_rgb16	new pair	293-296
+snowghost	expand.wf	expand_rgb16	new run	293x3
+snowghost	expand.wf	expand_rgb8	new pair	241-244
+snowghost	expand.wf	expand_rgb8	new run	241x3
+snowghost	expand.wf	put_rgba	new pair	9-10, 10-11, 11-12
+snowghost	expand.wf	put_rgba	new run	10x3
+snowghost	filter.wf	element_features	new pair	269-299, 271-285, 329-336
+snowghost	filter.wf	element_features	new run	269x2, 271x2, 329x2
+snowghost	flex.wf	flex_align_main	new pair	984-989, 972-973, 1014-1015, 1015-1019, 1019-1024, 1024-1029
+snowghost	flex.wf	flex_align_main	new run	972x2, 984x3, 1014x2, 1019x2
+snowghost	flex.wf	flex_content_height	new pair	397-402, 403-407
+snowghost	flex.wf	flex_content_height	new run	397x2, 403x2
+snowghost	flex.wf	flex_contribution	new pair	259-260, 261-262
+snowghost	flex.wf	flex_contribution	new run	259x2, 261x2
+snowghost	flex.wf	flex_final	new pair	1223-1224
+snowghost	flex.wf	flex_final	new run	1223x2
+snowghost	flex.wf	flex_line_cross	new loop	1051
+snowghost	flex.wf	flex_place_lines	new pair	1152-1161
+snowghost	flex.wf	flex_place_lines	new run	1152x3
+snowghost	flex.wf	flex_position	new pair	1338-1343, 1343-1348
+snowghost	flex.wf	flex_position	new run	1338x2
+snowghost	flex.wf	flex_prepare	new pair	430-431, 431-432, 449-450, 450-455, 455-460, 460-465, 465-470, 477-478, 478-479, 479-480, 488-489, 501-506, 509-510, 510-517, 520-521, 535-544, 560-575, 606-607, 607-612, 586-587
+snowghost	flex.wf	flex_prepare	new run	430x4, 446x8, 477x5, 482x6, 488x2, 501x3, 509x2, 520x2, 535x2, 560x4, 586x2, 606x3
+snowghost	flex.wf	flex_prepare	old run	480x4
+snowghost	flex.wf	flex_resolve	new pair	826-827, 854-855
+snowghost	flex.wf	flex_resolve	new run	826x2, 854x2
+snowghost	flex.wf	flex_static	new pair	1285-1286, 1286-1291, 1291-1296, 1303-1304, 1304-1311, 1311-1318
+snowghost	flex.wf	flex_static	new run	1285x5, 1304x2
+snowghost	flex.wf	flex_stretch	new pair	1261-1262
+snowghost	flex.wf	flex_stretch	new run	1261x2
+snowghost	flex.wf	lay_out_flex	new pair	1387-1394, 1394-1395, 1405-1410, 1410-1415, 1415-1416, 1437-1438, 1522-1527, 1528-1533, 1490-1491
+snowghost	flex.wf	lay_out_flex	new run	1387x3, 1405x4, 1437x2, 1489x3, 1522x2, 1528x2
+snowghost	flow.wf	auto_margin_offset	new pair	126-127
+snowghost	flow.wf	auto_margin_offset	new run	126x2
+snowghost	flow.wf	block_relative_offset	new pair	1515-1516
+snowghost	flow.wf	block_relative_offset	new run	1515x2
+snowghost	flow.wf	block_width	new pair	84-85, 85-86, 86-87
+snowghost	flow.wf	block_width	new run	83x3, 86x3
+snowghost	flow.wf	finish_flow	new pair	2462-2463
+snowghost	flow.wf	flow_frame	new pair	2425-2432, 2432-2433
+snowghost	flow.wf	flow_frame	new run	2425x3
+snowghost	flow.wf	intrinsic_flow	new pair	2795-2802, 2831-2832, 2849-2850, 2855-2858, 2858-2859
+snowghost	flow.wf	intrinsic_flow	new run	2795x10, 2831x2, 2849x2, 2855x3
+snowghost	flow.wf	lay_out_replaced	new pair	2983-2984, 2986-2991
+snowghost	flow.wf	lay_out_replaced	new run	2983x3, 2986x2
+snowghost	flow.wf	merge_pass	new pair	1102-1127
+snowghost	flow.wf	merge_pass	new run	1102x2
+snowghost	flow.wf	narrow_beside	new pair	586-590
+snowghost	flow.wf	narrow_beside	new run	586x2
+snowghost	flow.wf	narrow_beside	old run	590x2
+snowghost	flow.wf	paragraph_intrinsic	new pair	2700-2739, 2719-2722, 2748-2753, 2755-2761
+snowghost	flow.wf	paragraph_intrinsic	new run	2700x2, 2719x2, 2748x2, 2755x4
+snowghost	flow.wf	place_context	new pair	3179-3183, 3184-3192, 3205-3209, 3213-3214, 3214-3219
+snowghost	flow.wf	place_context	new run	3179x2, 3184x2, 3205x2, 3214x2
+snowghost	flow.wf	place_float	new pair	492-493, 493-498
+snowghost	flow.wf	place_float	new run	491x4
+snowghost	flow.wf	position_child	new pair	2505-2510, 2510-2515, 2515-2520, 2520-2525, 2525-2530, 2530-2535, 2535-2540, 2540-2545, 2601-2602, 2602-2611, 2611-2620, 2567-2568, 2568-2574, 2574-2580, 2588-2589
+snowghost	flow.wf	position_child	new run	2505x4, 2525x5, 2568x3, 2602x4
+snowghost	flow.wf	position_out_children	new pair	2666-2667
+snowghost	flow.wf	position_out_children	new run	2666x2
+snowghost	flow.wf	prepare_spaces	new pair	248-249
+snowghost	flow.wf	prepare_spaces	new run	248x2
+snowghost	flow.wf	relative_offset	new pair	158-159, 159-166
+snowghost	flow.wf	relative_offset	new run	159x2
+snowghost	flow.wf	resolve_open	new pair	545-548
+snowghost	flow.wf	resolve_open	new run	545x2
+snowghost	flow.wf	restack_settles	new pair	1420-1421, 1421-1426
+snowghost	flow.wf	restack_settles	new run	1420x3
+snowghost	flow.wf	resume_float_state	new pair	1593-1598
+snowghost	flow.wf	resume_float_state	new run	1593x2
+snowghost	flow.wf	resume_open_frames	new pair	1636-1637
+snowghost	flow.wf	resume_open_frames	new run	1636x2
+snowghost	flow.wf	split_fragments_with_empty	new pair	920-934, 941-962, 962-963, 963-964, 951-952
+snowghost	flow.wf	split_fragments_with_empty	new run	920x2, 941x2, 951x2, 963x2
+snowghost	flow.wf	split_fragments_with_empty	old run	964x6
+snowghost	flow.wf	stack_flow	new pair	1712-1713, 1713-1714, 1744-1749, 1754-1761, 1755-1756, 1776-1779, 1787-1788, 1788-1789, 1793-1798, 1807-1813, 1838-1839, 1839-1840, 1895-1898, 1848-1853, 1878-1879, 1916-1921, 1922-1933, 1933-1942, 1942-1947, 1998-1999, 1999-2000, 2001-2007, 2007-2008, 2009-2012, 2030-2037, 2038-2043, 2076-2077, 2077-2078, 2078-2079, 2085-2092, 2101-2102, 2152-2153, 2153-2154, 2154-2155, 2125-2126, 2163-2164, 2164-2171, 2183-2184, 2191-2196, 2196-2201, 2221-2222, 2230-2231, 2231-2237
+snowghost	flow.wf	stack_flow	new run	1712x2, 1744x2, 1754x3, 1755x2, 1776x4, 1786x4, 1793x2, 1807x2, 1838x3, 1848x2, 1877x3, 1895x2, 1916x2, 1922x4, 1998x3, 2001x2, 2009x2, 2030x2, 2038x2, 2075x3, 2078x2, 2085x2, 2101x2, 2125x2, 2153x3, 2161x5, 2183x2, 2191x3, 2221x2, 2230x2
+snowghost	font_face.wf	put_metrics	new pair	328-333
+snowghost	font_face.wf	put_metrics	new run	328x2
+snowghost	fonts.wf	font_set_add	new pair	113-120
+snowghost	fonts.wf	font_set_add	new run	113x2
+snowghost	foreign.wf	process_foreign_content	new pair	421-424
+snowghost	foreign.wf	process_foreign_content	new run	421x2
+snowghost	functions.wf	assemble_hsl	new pair	648-649
+snowghost	functions.wf	assemble_hsl	new run	648x3, 651x5
+snowghost	functions.wf	assemble_hsl	old run	649x5
+snowghost	functions.wf	assemble_hwb	new pair	666-667
+snowghost	functions.wf	assemble_hwb	new run	666x3, 669x5
+snowghost	functions.wf	assemble_hwb	old run	667x5
+snowghost	functions.wf	channels_missing_bits	new pair	609-612, 613-616, 617-620
+snowghost	functions.wf	channels_missing_bits	new run	609x2, 613x2, 617x2
+snowghost	functions.wf	parse_legacy_hsl	new pair	540-541
+snowghost	functions.wf	parse_legacy_hsl	new run	540x2
+snowghost	functions.wf	parse_legacy_rgb	new pair	280-281, 336-337, 361-362
+snowghost	functions.wf	parse_legacy_rgb	new run	280x2, 336x2, 361x2
+snowghost	generated.wf	content_value	new pair	299-313, 301-302
+snowghost	generated.wf	content_value	new run	299x2, 301x2
+snowghost	generated.wf	counters_value	new pair	338-339, 371-375
+snowghost	generated.wf	counters_value	new run	338x2, 371x3
+snowghost	generated.wf	quotes_value	new pair	468-477
+snowghost	generated.wf	quotes_value	new run	468x2
+snowghost	grid.wf	expand_grid	new pair	1428-1429
+snowghost	grid.wf	expand_grid	new run	1428x2
+snowghost	grid.wf	expand_lines	new pair	1126-1127, 1127-1132, 1173-1178, 1178-1183
+snowghost	grid.wf	expand_lines	new run	1126x2, 1173x2
+snowghost	grid.wf	flow_value	new pair	869-870
+snowghost	grid.wf	flow_value	new run	869x2
+snowghost	grid.wf	grid_apply	new pair	1577-1587
+snowghost	grid.wf	grid_apply	new run	1577x3
+snowghost	grid.wf	grid_area_line	new pair	690-695
+snowghost	grid.wf	grid_area_line	new run	690x2
+snowghost	grid.wf	grid_build_tracks	new pair	1207-1211, 1212-1226, 1231-1249, 1255-1260
+snowghost	grid.wf	grid_build_tracks	new run	1207x2, 1212x3, 1231x3, 1255x2
+snowghost	grid.wf	grid_collect	new pair	854-858, 874-875
+snowghost	grid.wf	grid_collect	new run	854x3, 873x3
+snowghost	grid.wf	grid_def	new pair	425-431, 431-438, 406-412
+snowghost	grid.wf	grid_def	new run	406x3, 425x3
+snowghost	grid.wf	grid_expand_definite	new loop	1696
+snowghost	grid.wf	grid_expand_definite	new pair	1662-1665, 1688-1691, 1721-1728
+snowghost	grid.wf	grid_expand_definite	new run	1662x3, 1688x2, 1721x2
+snowghost	grid.wf	grid_expand_intrinsic	new pair	1747-1761, 1773-1778, 1789-1792
+snowghost	grid.wf	grid_expand_intrinsic	new run	1747x2, 1773x2, 1789x2
+snowghost	grid.wf	grid_finish_child	new pair	2468-2473, 2473-2474, 2480-2485
+snowghost	grid.wf	grid_finish_child	new run	2468x4, 2480x2
+snowghost	grid.wf	grid_first_baseline	new pair	2561-2562
+snowghost	grid.wf	grid_first_baseline	new run	2559x4
+snowghost	grid.wf	grid_item_space	new pair	2041-2042, 2042-2043, 2061-2062, 2069-2070, 2070-2071
+snowghost	grid.wf	grid_item_space	new run	2041x2, 2069x2
+snowghost	grid.wf	grid_line_named	new pair	611-612
+snowghost	grid.wf	grid_line_named	new run	611x2
+snowghost	grid.wf	grid_mark_baselines	new pair	2230-2231
+snowghost	grid.wf	grid_mark_baselines	new run	2229x3
+snowghost	grid.wf	grid_measure_column	new pair	2173-2174, 2179-2186
+snowghost	grid.wf	grid_measure_column	new run	2173x2, 2179x3
+snowghost	grid.wf	grid_measure_column	old run	2186x3
+snowghost	grid.wf	grid_pass	new pair	1632-1639
+snowghost	grid.wf	grid_pass	new run	1632x2
+snowghost	grid.wf	grid_place	new loop	997, 1107, 1181
+snowghost	grid.wf	grid_place	new pair	1052-1053, 1068-1105, 1123-1124, 1124-1180, 1001-1004, 1019-1026, 1031-1032, 1077-1078, 1078-1086, 1098-1099, 1149-1153
+snowghost	grid.wf	grid_place	new run	1001x2, 1019x2, 1031x2, 1052x2, 1068x3, 1078x2, 1098x2, 1124x2, 1149x3
+snowghost	grid.wf	grid_place_axis	new pair	2088-2102
+snowghost	grid.wf	grid_place_axis	new run	2088x2
+snowghost	grid.wf	grid_position	new pair	2342-2347
+snowghost	grid.wf	grid_position	new run	2342x2
+snowghost	grid.wf	grid_size	new pair	1817-1837, 1820-1825
+snowghost	grid.wf	grid_size	new run	1817x3, 1820x2
+snowghost	grid.wf	grid_spot	new pair	755-760, 762-763, 763-768, 768-773
+snowghost	grid.wf	grid_spot	new run	755x3, 762x4
+snowghost	grid.wf	grid_spread	new pair	1395-1400, 1459-1462
+snowghost	grid.wf	grid_spread	new run	1395x3, 1459x2
+snowghost	grid.wf	grid_spread_flex	new pair	1539-1540
+snowghost	grid.wf	grid_spread_flex	new run	1538x3
+snowghost	grid.wf	grid_sum	new pair	1323-1326
+snowghost	grid.wf	grid_sum	new run	1323x2
+snowghost	grid.wf	grid_sum_flexless	new pair	1349-1352
+snowghost	grid.wf	grid_sum_flexless	new run	1349x2
+snowghost	grid.wf	grid_template_index	new pair	506-507
+snowghost	grid.wf	grid_template_index	new run	506x2
+snowghost	grid.wf	grid_track_at	new pair	519-524
+snowghost	grid.wf	grid_track_at	new run	519x2
+snowghost	grid.wf	grid_track_from	new pair	239-240, 240-251, 251-256, 261-262, 262-267, 267-278, 278-283, 283-288, 288-293
+snowghost	grid.wf	grid_track_from	new run	239x2, 251x2, 261x3, 278x4
+snowghost	grid.wf	grid_track_from	old run	293x3
+snowghost	grid.wf	intrinsic_grid	new pair	2669-2670
+snowghost	grid.wf	intrinsic_grid	new run	2668x3
+snowghost	grid.wf	lay_out_grid	new pair	2596-2605, 2607-2608
+snowghost	grid.wf	lay_out_grid	new run	2596x2, 2606x3
+snowghost	grid.wf	line_value	new pair	957-960
+snowghost	grid.wf	line_value	new run	957x2
+snowghost	grid.wf	names_block	new pair	253-257
+snowghost	grid.wf	names_block	new run	253x2
+snowghost	grid.wf	parse_areas	new pair	631-632, 644-645, 645-656, 726-727, 727-730, 730-733, 733-736, 736-739
+snowghost	grid.wf	parse_areas	new run	631x2, 643x4, 727x5
+snowghost	grid.wf	parse_areas	old run	632x4
+snowghost	grid.wf	template_areas_form	new pair	1231-1237
+snowghost	grid.wf	template_areas_form	new run	1231x2
+snowghost	grid.wf	template_areas_form	old run	1237x2
+snowghost	hangul.wf	decompose_hangul	new pair	50-56
+snowghost	hangul.wf	decompose_hangul	new run	50x2
+snowghost	hints.wf	element_hints	new pair	385-390, 420-425, 429-435, 471-476
+snowghost	hints.wf	element_hints	new run	385x5, 420x2, 429x2, 471x2
+snowghost	hints.wf	parse_number	new pair	103-117, 151-187, 137-140, 166-169
+snowghost	hints.wf	parse_number	new run	103x2, 137x2, 151x2, 166x2
+snowghost	host.wf	percent_decode_bytes	new pair	57-60
+snowghost	host.wf	percent_decode_bytes	new run	57x2
+snowghost	host.wf	percent_decode_bytes	old run	60x2
+snowghost	html_entities.wf	build_index	new pair	813-816
+snowghost	html_entities.wf	build_index	new run	813x2
+snowghost	html_entities.wf	build_index	old run	816x2
+snowghost	html_entities.wf	entity_before	new pair	729-734
+snowghost	html_entities.wf	entity_before	new run	729x2
+snowghost	html_entities.wf	print_entity_table	new pair	847-882
+snowghost	html_entities.wf	print_entity_table	new run	847x2
+snowghost	html_entities.wf	print_index_array	new pair	890-901, 892-896
+snowghost	html_entities.wf	print_index_array	new run	890x2, 892x2
+snowghost	html_entities.wf	print_table	new pair	933-934, 934-935
+snowghost	html_entities.wf	print_table	new run	933x3
+snowghost	html_entities.wf	put_decimal	new pair	289-294
+snowghost	html_entities.wf	put_decimal	new run	289x2
+snowghost	html_entities.wf	put_name_array_bytes	new pair	826-830
+snowghost	html_entities.wf	put_name_array_bytes	new run	826x2
+snowghost	html_entities.wf	put_name_bytes	new pair	534-538
+snowghost	html_entities.wf	put_name_bytes	new run	534x3
+snowghost	html_tokenizer.wf	print_cases	new pair	229-230
+snowghost	html_tokenizer.wf	print_cases	new run	229x2
+snowghost	html_tokenizer.wf	put_attributes	new pair	552-556
+snowghost	html_tokenizer.wf	put_attributes	new run	552x2
+snowghost	html_tokenizer.wf	put_tokens	new pair	397-401
+snowghost	html_tokenizer.wf	put_tokens	new run	397x2
+snowghost	idna_mapping.wf	record_mapping	new pair	70-76, 89-90, 90-93
+snowghost	idna_mapping.wf	record_mapping	new run	70x3, 90x2
+snowghost	idna_virama.wf	parse_unicode_data_virama	new pair	68-90
+snowghost	idna_virama.wf	parse_unicode_data_virama	new run	68x2
+snowghost	incremental.wf	map_pseudos	new pair	89-92
+snowghost	incremental.wf	map_pseudos	new run	89x2
+snowghost	incremental.wf	pseudo_bits	new pair	113-114, 114-119
+snowghost	incremental.wf	pseudo_bits	new run	113x2
+snowghost	incremental.wf	pseudo_reads_attribute	new pair	766-771
+snowghost	incremental.wf	pseudo_reads_attribute	new run	766x2
+snowghost	incremental.wf	rebuild_all	new pair	1470-1473, 1512-1515, 1530-1539, 1585-1589, 1601-1605, 1609-1613
+snowghost	incremental.wf	rebuild_all	new run	1470x2, 1512x2, 1530x2, 1585x2, 1601x2, 1609x2
+snowghost	incremental.wf	rematch_node	new pair	152-155, 155-158
+snowghost	incremental.wf	rematch_node	new run	152x3
+snowghost	incremental.wf	reset_node	new pair	309-310, 310-313, 313-316, 316-319, 319-322, 322-325, 325-328, 328-331, 331-334, 334-337, 337-340, 340-343
+snowghost	incremental.wf	reset_node	new run	310x12
+snowghost	incremental.wf	restyle	new pair	1414-1420, 1293-1296, 1383-1389, 1401-1408
+snowghost	incremental.wf	restyle	new run	1293x2, 1383x2, 1401x5, 1414x2
+snowghost	incremental.wf	restyle_level	new pair	1146-1149, 1084-1085, 1160-1161, 1171-1174, 1175-1189, 1210-1215, 1215-1220
+snowghost	incremental.wf	restyle_level	new run	1083x3, 1146x3, 1159x3, 1171x2, 1175x2, 1210x2
+snowghost	incremental.wf	root_font_readers	new pair	992-1002
+snowghost	incremental.wf	root_font_readers	new run	992x2
+snowghost	index.wf	build_rule_index	new pair	98-102
+snowghost	index.wf	build_rule_index	new run	98x2
+snowghost	index.wf	match_indexed	new loop	270
+snowghost	index.wf	match_indexed	new pair	270-275, 288-304, 327-334
+snowghost	index.wf	match_indexed	new run	270x3, 288x4, 327x3
+snowghost	index.wf	test_bucket	new loop	184
+snowghost	index.wf	test_classes	new pair	239-246
+snowghost	index.wf	test_classes	new run	239x2
+snowghost	inflate.wf	copy_stored	new loop	62
+snowghost	inflate.wf	copy_stored	new pair	62-67
+snowghost	inflate.wf	copy_stored	new run	62x5
+snowghost	inflate.wf	read_code_lengths	new pair	96-101, 104-107, 149-150
+snowghost	inflate.wf	read_code_lengths	new run	96x3, 104x4
+snowghost	inflate_codes.wf	inflate_codes	new pair	106-107, 107-111
+snowghost	inflate_codes.wf	inflate_codes	new run	107x2
+snowghost	inherited.wf	collect_customs	new pair	765-784, 784-789
+snowghost	inherited.wf	collect_customs	new run	765x3
+snowghost	inherited.wf	compute_node	new pair	1299-1300, 1311-1316, 1317-1318, 1334-1344, 1345-1353, 1356-1361, 1367-1384
+snowghost	inherited.wf	compute_node	new run	1299x2, 1311x2, 1317x2, 1334x2, 1345x2, 1356x7, 1367x5
+snowghost	inherited.wf	compute_node	old run	1353x2
+snowghost	inherited.wf	custom_set	new pair	895-900
+snowghost	inherited.wf	custom_set	new run	895x3
+snowghost	inherited.wf	declared_inherited	new pair	996-997
+snowghost	inherited.wf	declared_inherited	new run	996x2
+snowghost	inherited.wf	font_units	new pair	1677-1682
+snowghost	inherited.wf	font_units	new run	1677x2
+snowghost	inherited.wf	gather_plain	new pair	1112-1113, 1113-1114, 1114-1115, 1115-1116, 1116-1117, 1117-1118, 1118-1119, 1119-1120, 1120-1121, 1121-1122, 1122-1123, 1123-1124, 1124-1125, 1125-1126, 1126-1127, 1127-1128, 1128-1129, 1129-1130, 1130-1131, 1131-1132, 1132-1133
+snowghost	inherited.wf	gather_plain	new run	1112x21
+snowghost	inherited.wf	invalidate_cycles	new loop	1835
+snowghost	inherited.wf	is_html_th	new pair	1581-1592
+snowghost	inherited.wf	is_html_th	new run	1581x2
+snowghost	inherited.wf	resolve_stored	new pair	2016-2019, 1989-1990
+snowghost	inherited.wf	resolve_stored	new run	1989x2, 2016x2
+snowghost	inherited.wf	store_node	new pair	1230-1233, 1234-1237, 1238-1241, 1242-1245, 1246-1249, 1250-1253, 1254-1257, 1258-1261, 1262-1265, 1266-1269
+snowghost	inherited.wf	store_node	new run	1230x2, 1234x2, 1238x2, 1242x2, 1246x2, 1250x2, 1254x2, 1258x2, 1262x2, 1266x2
+snowghost	inline.wf	add_box_rects	new pair	622-626, 637-641
+snowghost	inline.wf	add_box_rects	new run	622x3, 637x3
+snowghost	inline.wf	box_rect	new pair	587-588, 588-593, 593-598
+snowghost	inline.wf	box_rect	new run	588x3
+snowghost	inline.wf	break_lines	new pair	415-422, 428-440, 447-452, 505-506
+snowghost	inline.wf	break_lines	new run	415x3, 428x4, 447x8, 503x4
+snowghost	inline.wf	exclusion_room	new loop	397
+snowghost	inline.wf	finish_lines	new pair	1066-1079, 1081-1102, 1111-1118, 1086-1087, 1087-1090, 1139-1155, 1159-1170, 1176-1181, 1181-1186, 1186-1191, 1490-1495, 1496-1533, 1568-1583, 1584-1612, 1613-1688, 1243-1249, 1249-1255, 1256-1257, 1258-1259, 1259-1260, 1266-1279, 1303-1304, 1353-1359, 1359-1365, 1366-1367, 1367-1368, 1377-1378, 1378-1379, 1398-1401, 1401-1406, 1431-1437, 1437-1443, 1448-1453, 1454-1455, 1462-1469, 1469-1473, 1478-1483, 1587-1592, 1592-1597, 1597-1602, 1620-1621, 1631-1638, 1647-1648
+snowghost	inline.wf	finish_lines	new run	1066x3, 1081x4, 1087x2, 1111x2, 1139x3, 1159x2, 1176x5, 1243x3, 1256x2, 1258x3, 1266x3, 1302x3, 1353x3, 1366x3, 1376x4, 1398x5, 1431x5, 1448x2, 1454x2, 1462x5, 1478x2, 1490x2, 1496x2, 1568x2, 1584x2, 1587x4, 1613x2, 1631x2, 1647x2
+snowghost	inline.wf	finish_lines	old run	1368x2, 1379x3
+snowghost	inline.wf	framed_inside	new pair	717-720
+snowghost	inline.wf	framed_inside	new run	717x2
+snowghost	inline.wf	measure	new pair	183-188, 189-207, 212-213, 217-218, 218-223, 241-242
+snowghost	inline.wf	measure	new run	183x2, 189x2, 212x2, 216x4, 241x2
+snowghost	inline.wf	measure	old run	223x2
+snowghost	inline.wf	next_line	new pair	318-328
+snowghost	inline.wf	next_line	new run	318x3
+snowghost	inline.wf	next_line	old run	328x9
+snowghost	insert.wf	appropriate_place	new pair	147-167
+snowghost	insert.wf	appropriate_place	new run	147x2
+snowghost	insert.wf	appropriate_place	old run	167x2
+snowghost	intern.wf	empty_styles	new pair	1484-1485, 1499-1502
+snowghost	intern.wf	empty_styles	new run	1484x2, 1499x44
+snowghost	intern.wf	hash_set	new pair	1707-1708, 1712-1713
+snowghost	intern.wf	hash_set	new run	1707x2, 1712x2
+snowghost	intern.wf	intern_group	new loop	182
+snowghost	intern.wf	intern_group	new pair	182-186
+snowghost	intern.wf	intern_group	new run	182x3
+snowghost	intern.wf	intern_styles	new pair	1419-1424, 1425-1426, 1432-1440
+snowghost	intern.wf	intern_styles	new run	1419x2, 1425x2, 1432x3
+snowghost	intern.wf	intern_values	new pair	1646-1647
+snowghost	intern.wf	intern_values	new run	1639x9
+snowghost	intern.wf	same_sets	new pair	1724-1725, 1725-1726, 1746-1747, 1747-1748
+snowghost	intern.wf	same_sets	new run	1724x2, 1746x2
+snowghost	io.wf	put_decimal	new pair	298-303, 298-303, 298-303, 298-303
+snowghost	io.wf	put_decimal	new run	298x2, 298x2, 298x2, 298x2
+snowghost	ipv4.wf	parse_ipv4_address	new pair	220-231
+snowghost	ipv4.wf	parse_ipv4_address	new run	220x2
+snowghost	ipv6.wf	ipv6_compressed_index	new pair	289-294
+snowghost	ipv6.wf	ipv6_compressed_index	new run	289x2
+snowghost	ipv6.wf	serialize_ipv6	new pair	374-377
+snowghost	ipv6.wf	serialize_ipv6	new run	374x2
+snowghost	lay.wf	fold_tree	new pair	288-291
+snowghost	lay.wf	fold_tree	new run	288x2
+snowghost	lay.wf	lay_context	new pair	255-256
+snowghost	lay.wf	lay_context	new run	255x2
+snowghost	lay.wf	stack_flow	new pair	186-187
+snowghost	lay.wf	stack_flow	new run	186x2
+snowghost	layout.wf	bucket	new pair	275-276, 276-289, 290-294, 298-314, 306-309
+snowghost	layout.wf	bucket	new run	276x2, 290x2, 298x2, 306x2
+snowghost	layout.wf	mode_of	new loop	172
+snowghost	layout.wf	sort_bucket	new pair	349-350
+snowghost	layout.wf	sort_bucket	new run	349x2
+snowghost	layout.wf	write_dump_ordered	new pair	429-430, 498-499, 503-508, 508-548, 452-459, 480-487, 514-515
+snowghost	layout.wf	write_dump_ordered	new run	429x4, 452x2, 480x2, 498x5, 503x4, 514x2
+snowghost	lengths.wf	compute_length	new pair	1084-1089, 1089-1094, 1115-1116
+snowghost	lengths.wf	compute_length	new run	1084x8, 1100x4, 1115x2
+snowghost	lengths.wf	compute_length	old run	1094x9
+snowghost	lengths.wf	is_calc_name	new pair	178-179
+snowghost	lengths.wf	is_calc_name	new run	178x2
+snowghost	lengths.wf	is_round_name	new pair	520-521
+snowghost	lengths.wf	is_round_name	new run	520x2
+snowghost	lengths.wf	round_in	new pair	566-567
+snowghost	lengths.wf	round_in	new run	565x3
+snowghost	lengths.wf	sum_in	new pair	689-690, 747-748, 748-753
+snowghost	lengths.wf	sum_in	new run	681x10, 746x5
+snowghost	lengths.wf	unit_lengths	new pair	104-105
+snowghost	lengths.wf	unit_lengths	new run	104x2
+snowghost	levels.wf	cascade_levels	new pair	129-136
+snowghost	levels.wf	cascade_levels	new run	129x2
+snowghost	levels.wf	declares_customs	new pair	406-411
+snowghost	levels.wf	declares_customs	new run	406x2
+snowghost	levels.wf	inherit_level	new pair	223-224, 227-230, 230-233, 233-236, 236-239, 239-242, 242-245, 245-248, 248-251, 251-254, 254-257, 257-260
+snowghost	levels.wf	inherit_level	new run	227x12
+snowghost	levels.wf	inherit_pseudos	new pair	317-318, 321-324, 324-327, 327-330, 330-333, 333-336, 336-339, 339-342, 342-345, 345-348, 348-351, 351-354
+snowghost	levels.wf	inherit_pseudos	new run	321x12
+snowghost	line_break.wf	put_mismatch	new pair	526-535, 537-545
+snowghost	line_break.wf	put_mismatch	new run	526x2, 537x2
+snowghost	line_break.wf	write_run_span	new pair	48-52
+snowghost	line_break.wf	write_run_span	new run	48x2
+snowghost	lists.wf	computed_breadth	new pair	268-273, 273-278, 278-283, 283-288
+snowghost	lists.wf	computed_breadth	new run	268x5
+snowghost	lists.wf	content_id	new pair	733-750
+snowghost	lists.wf	content_id	new run	733x2
+snowghost	lists.wf	counter_id	new pair	787-802
+snowghost	lists.wf	counter_id	new run	787x2
+snowghost	lists.wf	intern_container_group	new pair	505-521
+snowghost	lists.wf	intern_container_group	new run	505x3
+snowghost	lists.wf	intern_content_group	new pair	878-893
+snowghost	lists.wf	intern_content_group	new run	878x2
+snowghost	lists.wf	parse_rule_list	new pair	203-204
+snowghost	lists.wf	parse_rule_list	new run	203x2
+snowghost	lists.wf	parse_stylesheet	new pair	195-196
+snowghost	lists.wf	parse_stylesheet	new run	195x2
+snowghost	lists.wf	quote_id	new pair	840-858
+snowghost	lists.wf	quote_id	new run	840x2
+snowghost	lists.wf	word_intern	new pair	151-154, 175-176, 176-180
+snowghost	lists.wf	word_intern	new run	151x2, 175x3
+snowghost	lists.wf	word_intern	old run	154x4
+snowghost	lists.wf	word_table_new	new pair	46-51
+snowghost	lists.wf	word_table_new	new run	46x3
+snowghost	lists.wf	word_table_new	old run	51x4
+snowghost	match.wf	instr_matches	new pair	542-543, 544-545, 561-562, 563-564, 565-566, 626-627, 628-629
+snowghost	match.wf	instr_matches	new run	542x2, 544x2, 561x2, 563x2, 565x2, 626x2, 628x2
+snowghost	match.wf	lang_matches	new pair	351-352
+snowghost	match.wf	lang_matches	new run	351x2
+snowghost	media.wf	feature_holds	new pair	442-443, 460-461
+snowghost	media.wf	feature_holds	new run	442x2, 460x2
+snowghost	media.wf	feature_of	new pair	55-79
+snowghost	media.wf	feature_of	new run	55x2
+snowghost	media.wf	feature_value	new pair	274-282, 237-238
+snowghost	media.wf	feature_value	new run	237x2, 274x3
+snowghost	media.wf	in_parens	new pair	595-603
+snowghost	media.wf	in_parens	new run	595x2
+snowghost	media.wf	media_condition	new pair	672-679
+snowghost	media.wf	media_condition	new run	672x2
+snowghost	media.wf	media_query	new pair	743-744, 788-796
+snowghost	media.wf	media_query	new run	788x2
+snowghost	media.wf	operator_at	new pair	364-370
+snowghost	media.wf	operator_at	new run	364x2
+snowghost	metrics.wf	read_os2	new pair	151-160
+snowghost	metrics.wf	read_os2	new run	151x2
+snowghost	mode_after.wf	mode_in_frameset	new pair	147-166
+snowghost	mode_after.wf	mode_in_frameset	new run	147x2
+snowghost	mode_body_end.wf	in_body_end_tag	new pair	46-50, 59-63, 100-104, 114-118, 127-131, 151-156
+snowghost	mode_body_end.wf	in_body_end_tag	new run	46x2, 59x2, 100x2, 114x2, 127x2, 151x2
+snowghost	mode_body_main.wf	mode_in_body	new pair	44-45, 58-61
+snowghost	mode_body_main.wf	mode_in_body	new run	44x2, 58x2
+snowghost	mode_body_start.wf	in_body_start_tag	new pair	139-147, 156-161, 331-335
+snowghost	mode_body_start.wf	in_body_start_tag	new run	139x2, 156x2, 331x2
+snowghost	mode_caption_colgroup.wf	mode_in_column_group	new pair	181-185
+snowghost	mode_caption_colgroup.wf	mode_in_column_group	new run	181x2
+snowghost	mode_head2.wf	mode_in_head	new pair	152-159
+snowghost	mode_head2.wf	mode_in_head	new run	152x2
+snowghost	mode_head4.wf	mode_text	new pair	100-101
+snowghost	mode_head4.wf	mode_text	new run	100x2
+snowghost	mode_table.wf	mode_in_table	new pair	173-174, 174-182, 206-210
+snowghost	mode_table.wf	mode_in_table	new run	173x2, 206x2
+snowghost	mode_table_body.wf	mode_in_cell	new pair	314-320
+snowghost	mode_table_body.wf	mode_in_cell	new run	314x2
+snowghost	mode_table_body.wf	mode_in_row	new pair	228-233
+snowghost	mode_table_body.wf	mode_in_row	new run	228x2
+snowghost	mode_table_body.wf	mode_in_table_body	new pair	123-128
+snowghost	mode_table_body.wf	mode_in_table_body	new run	123x2
+snowghost	normalization.wf	fill_prefix	new pair	553-561
+snowghost	normalization.wf	fill_prefix	new run	553x2
+snowghost	nth.wf	nth_scan	new pair	76-88
+snowghost	nth.wf	nth_scan	new run	76x2
+snowghost	numbers.wf	consume_number	new pair	145-160, 197-229, 294-307, 310-311, 246-249, 264-268
+snowghost	numbers.wf	consume_number	new run	145x2, 197x2, 246x2, 264x2, 294x3, 310x2
+snowghost	parse.wf	parse_one_compound	new pair	175-176, 176-180
+snowghost	parse.wf	parse_one_compound	new run	174x4
+snowghost	parse.wf	parse_selector_list	new pair	450-451
+snowghost	parse.wf	parse_selector_list	new run	450x7
+snowghost	parser.wf	clean_input	new pair	7-25, 26-43
+snowghost	parser.wf	clean_input	new run	7x2, 26x2
+snowghost	parser.wf	clean_input	old run	43x2
+snowghost	parser.wf	process_userinfo_segment	new pair	634-637
+snowghost	parser.wf	process_userinfo_segment	new run	634x2
+snowghost	parser.wf	process_userinfo_segment	old run	637x2
+snowghost	parser.wf	run_query_state	new pair	1042-1043
+snowghost	parser.wf	run_query_state	new run	1041x3
+snowghost	parser.wf	run_special_authority_slashes_state	new pair	493-498, 500-505
+snowghost	parser.wf	run_special_authority_slashes_state	new run	493x2, 500x2
+snowghost	parser.wf	run_special_relative_or_authority_state	new pair	461-466, 468-473
+snowghost	parser.wf	run_special_relative_or_authority_state	new run	461x2, 468x2
+snowghost	parser.wf	scan_host	new pair	772-773, 776-779
+snowghost	parser.wf	scan_host	new run	776x3
+snowghost	path.wf	is_double_dot_segment	new pair	51-56
+snowghost	path.wf	is_double_dot_segment	new run	51x3
+snowghost	picks.wf	extend_picks	new pair	346-347, 347-358, 348-353
+snowghost	picks.wf	extend_picks	new run	346x3, 348x2
+snowghost	picks.wf	extend_picks	old run	358x3
+snowghost	picks.wf	face_extents	new pair	160-165
+snowghost	picks.wf	face_extents	new run	160x3
+snowghost	picks.wf	group_chain	new pair	209-210
+snowghost	picks.wf	pick_fonts	new loop	288
+snowghost	picks.wf	pick_fonts	new pair	270-276, 288-298
+snowghost	picks.wf	pick_fonts	new run	270x2, 288x4
+snowghost	pixels.wf	gray_table	new loop	190
+snowghost	pixels.wf	gray_table	new pair	195-205, 209-210, 210-211, 211-212
+snowghost	pixels.wf	gray_table	new run	195x2, 210x3
+snowghost	pixels.wf	store_palette	new pair	123-124, 124-125, 125-126
+snowghost	pixels.wf	store_palette	new run	124x4
+snowghost	png.wf	compare_image	new pair	561-576
+snowghost	png.wf	compare_image	new run	561x3
+snowghost	png.wf	put_pixel_mismatch	new pair	656-660
+snowghost	png.wf	put_pixel_mismatch	new run	656x3
+snowghost	png.wf	put_rgba	new pair	531-535
+snowghost	png.wf	put_rgba	new run	531x2
+snowghost	positions.wf	children_changed	new pair	267-268, 271-272, 272-275, 306-331, 312-313, 313-316
+snowghost	positions.wf	children_changed	new run	267x2, 271x2, 306x2, 313x2
+snowghost	positions.wf	class_value	new pair	358-372
+snowghost	positions.wf	class_value	new run	358x2
+snowghost	positions.wf	sibling_positions	new pair	104-107, 113-166, 124-155, 130-133, 179-202, 185-188
+snowghost	positions.wf	sibling_positions	new run	104x3, 113x3, 124x2, 130x2, 179x2, 185x2
+snowghost	prep.wf	add_bytes	new pair	403-407, 413-414
+snowghost	prep.wf	add_bytes	new run	403x2, 413x2
+snowghost	prep.wf	add_text_scalar	new pair	314-315
+snowghost	prep.wf	add_text_scalar	new run	314x2
+snowghost	prep.wf	prepare_context	new pair	717-723
+snowghost	prep.wf	prepare_context	new run	717x2
+snowghost	profile.wf	fix_up_totals	new pair	44-48, 49-65
+snowghost	profile.wf	fix_up_totals	new run	44x2, 49x2
+snowghost	props.wf	parse_exclusion_line	new pair	115-121
+snowghost	props.wf	parse_exclusion_line	new run	115x2
+snowghost	punycode.wf	insert_codepoint	new pair	172-178
+snowghost	punycode.wf	insert_codepoint	new run	172x2
+snowghost	punycode.wf	punycode_adapt	new pair	120-148
+snowghost	punycode.wf	punycode_adapt	new run	120x2
+snowghost	punycode.wf	punycode_decode	new pair	232-233, 345-346, 290-291
+snowghost	punycode.wf	punycode_decode	new run	232x2, 290x2, 345x2
+snowghost	reach.wf	feature_reaches	new pair	378-379, 406-412
+snowghost	reach.wf	feature_reaches	new run	378x2, 406x3
+snowghost	reach.wf	nested_reaches	new pair	554-560
+snowghost	reach.wf	nested_reaches	new run	554x3
+snowghost	reach.wf	run_reach	new pair	139-145, 146-161, 164-177
+snowghost	reach.wf	run_reach	new run	139x2, 146x4, 164x3
+snowghost	reset.wf	applied_value	new pair	222-223, 223-228, 228-233
+snowghost	reset.wf	applied_value	new run	222x4
+snowghost	reset.wf	pending_value	new pair	144-149, 151-152
+snowghost	reset.wf	pending_value	new run	144x3, 151x2
+snowghost	reset.wf	reset_element	new pair	427-432, 438-444, 449-462, 477-478, 478-489, 489-500, 503-504, 504-509
+snowghost	reset.wf	reset_element	new run	427x2, 438x2, 445x2, 449x2, 478x3, 503x5
+snowghost	reset.wf	reset_element	old run	444x2
+snowghost	reset.wf	reset_second	new pair	866-871, 888-900, 911-923, 947-948, 956-961
+snowghost	reset.wf	reset_second	new run	866x2, 888x2, 911x2, 947x2, 956x2
+snowghost	reset_mode.wf	reset_insertion_mode	new pair	31-44, 44-57
+snowghost	reset_mode.wf	reset_insertion_mode	new run	31x2
+snowghost	restyle.wf	class_restyle	new pair	420-426, 427-433, 450-451
+snowghost	restyle.wf	class_restyle	new run	420x2, 427x2, 450x2
+snowghost	restyle.wf	element_keys	new pair	250-261, 283-287
+snowghost	restyle.wf	element_keys	new run	250x3, 283x3
+snowghost	restyle.wf	order_reaches	new pair	104-108
+snowghost	restyle.wf	order_reaches	new run	104x2
+snowghost	restyle.wf	reach_places	new pair	704-709, 709-714, 716-719
+snowghost	restyle.wf	reach_places	new run	704x3, 716x2
+snowghost	restyle.wf	reach_places	old run	714x2
+snowghost	restyle.wf	rematched	new pair	556-559, 577-582, 586-589, 592-595
+snowghost	restyle.wf	rematched	new run	556x5, 577x3, 586x2, 592x2
+snowghost	restyle.wf	structural_restyle	new loop	821
+snowghost	restyle.wf	structural_restyle	new pair	800-818, 825-828, 829-832, 834-837
+snowghost	restyle.wf	structural_restyle	new run	800x4, 825x2, 829x2, 834x2
+snowghost	restyle.wf	take_reach	new pair	129-132, 133-136, 137-140
+snowghost	restyle.wf	take_reach	new run	129x2, 133x2, 137x3
+snowghost	rows.wf	decode_interlaced	new pair	174-175
+snowghost	rows.wf	decode_interlaced	new run	174x2
+snowghost	rows.wf	decode_pass	old pair	130-133, 142-145
+snowghost	rows.wf	scatter_pixels	new run	41x7
+snowghost	rules.wf	advance_state	new pair	218-223, 223-235, 236-246, 248-249, 249-256
+snowghost	rules.wf	advance_state	new run	218x3, 236x4, 249x2
+snowghost	rules.wf	initial_state	new pair	196-201, 201-207
+snowghost	rules.wf	initial_state	new run	196x5
+snowghost	runs.wf	extend_last_run	new pair	152-153, 153-157
+snowghost	runs.wf	extend_last_run	new run	153x2
+snowghost	scan.wf	narrow_f32	new pair	62-63
+snowghost	scan.wf	strip_important	new pair	284-303, 293-300
+snowghost	scan.wf	strip_important	new run	284x2, 293x2
+snowghost	script_data.wf	double_escape_word	new pair	29-33
+snowghost	script_data.wf	double_escape_word	new run	29x4
+snowghost	script_data.wf	scan_script_data	new pair	95-96, 99-100, 144-147, 157-158, 160-170, 163-166, 180-184
+snowghost	script_data.wf	scan_script_data	new run	95x2, 99x2, 144x3, 157x2, 160x2, 163x2, 180x2
+snowghost	second.wf	attribute_value	new loop	491
+snowghost	second.wf	put_breadth	new pair	188-189
+snowghost	second.wf	put_breadth	new run	188x2
+snowghost	second.wf	put_content	new pair	584-596, 609-650, 611-612, 632-633
+snowghost	second.wf	put_content	new run	584x2, 609x2, 611x2, 632x2
+snowghost	second.wf	put_css_string	new pair	101-102, 102-106
+snowghost	second.wf	put_css_string	new run	102x2
+snowghost	second.wf	put_quotes	new pair	714-715, 718-719, 719-720
+snowghost	second.wf	put_quotes	new run	714x2, 718x2
+snowghost	second.wf	put_second	new pair	869-874
+snowghost	second.wf	put_second	new run	869x2
+snowghost	second.wf	put_track_list	new pair	274-275
+snowghost	second.wf	put_track_list	new run	271x3
+snowghost	serialize.wf	emit_string	new pair	114-115
+snowghost	serialize.wf	emit_string	new run	114x2
+snowghost	serialize.wf	substitute	new pair	456-463
+snowghost	serialize.wf	substitute	new run	456x2
+snowghost	shape.wf	apply_spacing	new pair	568-571
+snowghost	shape.wf	apply_spacing	new run	568x3
+snowghost	shape.wf	find_breaks	new pair	751-754, 755-758
+snowghost	shape.wf	find_breaks	new run	751x2, 755x3
+snowghost	shape.wf	itemize_faces	new pair	223-228
+snowghost	shape.wf	itemize_faces	new run	223x2
+snowghost	shape.wf	itemize_faces	old run	228x2
+snowghost	shape.wf	shape_segment	new pair	354-355
+snowghost	shape.wf	shape_segment	new run	353x3
+snowghost	shape.wf	table_break	new pair	633-637
+snowghost	shape.wf	table_break	new run	633x2
+snowghost	shape_apply.wf	apply_chained	new pair	899-904, 871-872
+snowghost	shape_apply.wf	apply_chained	new run	899x2
+snowghost	shape_apply.wf	apply_records	new pair	743-748, 784-789
+snowghost	shape_apply.wf	apply_records	new run	743x4, 784x2
+snowghost	shape_apply.wf	ligate_input	new pair	616-621, 631-632, 632-641, 645-677
+snowghost	shape_apply.wf	ligate_input	new run	616x2, 631x4, 645x2
+snowghost	shape_apply.wf	ligate_input	old run	677x2
+snowghost	shape_buffer.wf	merge_clusters	new loop	472
+snowghost	shape_buffer.wf	merge_clusters	new pair	472-477, 482-496
+snowghost	shape_buffer.wf	merge_clusters	new run	472x5, 482x2
+snowghost	shape_buffer.wf	merge_out_clusters	new loop	550
+snowghost	shape_buffer.wf	merge_out_clusters	new pair	550-555, 556-568
+snowghost	shape_buffer.wf	merge_out_clusters	new run	550x2, 556x3
+snowghost	shape_buffer.wf	move_to	new pair	383-389
+snowghost	shape_buffer.wf	move_to	new run	383x2
+snowghost	shape_buffer.wf	next_glyphs	new pair	225-242, 231-239
+snowghost	shape_buffer.wf	next_glyphs	new run	225x2, 231x2
+snowghost	shape_normalize.wf	fraction_masks	new pair	615-627, 628-639
+snowghost	shape_normalize.wf	fraction_masks	new run	615x2, 628x2
+snowghost	shape_normalize.wf	fraction_masks	old run	639x2
+snowghost	shape_plan.wf	make_plan	new pair	368-369, 369-374, 374-379, 379-384
+snowghost	shape_plan.wf	make_plan	new run	369x4
+snowghost	shape_position.wf	find_base	new pair	346-353
+snowghost	shape_position.wf	find_base	new run	346x2
+snowghost	shape_position.wf	position_mark_base	new pair	393-399
+snowghost	shape_position.wf	position_mark_base	new run	393x2
+snowghost	shape_position.wf	position_mark_mark	new pair	527-533
+snowghost	shape_position.wf	position_mark_mark	new run	527x2
+snowghost	shape_position.wf	position_pair	new pair	167-171
+snowghost	shape_position.wf	position_pair	new run	167x2
+snowghost	shape_properties.wf	unicode_props_of	new pair	318-335, 341-342
+snowghost	shape_properties.wf	unicode_props_of	new run	318x3
+snowghost	shape_run.wf	shape_run	new pair	86-90
+snowghost	shape_run.wf	shape_run	new run	86x2
+snowghost	shape_run.wf	start_buffer	new pair	18-29
+snowghost	shape_run.wf	start_buffer	new run	18x2
+snowghost	shape_substitute.wf	substitute_multiple	new pair	87-92, 96-97
+snowghost	shape_substitute.wf	substitute_multiple	new run	87x4, 96x2
+snowghost	shapes.wf	cascade_elements	new pair	258-259
+snowghost	shapes.wf	cascade_elements	new run	258x2
+snowghost	shapes.wf	match_elements	old pair	220-223
+snowghost	shapes.wf	side_text	new pair	246-247
+snowghost	shapes.wf	side_text	new run	246x2
+snowghost	shapes.wf	style_level	new pair	30-31
+snowghost	shapes.wf	style_level	new run	30x2
+snowghost	shapes.wf	style_shape_a	new pair	68-69
+snowghost	shapes.wf	style_shape_a	new run	68x2, 70x3, 73x3
+snowghost	shapes.wf	style_shape_a	old run	69x3, 72x2
+snowghost	store.wf	add_rule	new pair	557-561
+snowghost	store.wf	add_rule	new run	557x2
+snowghost	store.wf	attribute_of	new pair	621-635
+snowghost	store.wf	attribute_of	new run	621x2
+snowghost	store.wf	hash_components	new pair	538-539
+snowghost	store.wf	hash_components	new run	538x2
+snowghost	store.wf	is_html_style	new pair	752-753
+snowghost	store.wf	is_html_style	new run	752x2
+snowghost	store.wf	supports_condition	new pair	411-418
+snowghost	store.wf	supports_condition	new run	411x2
+snowghost	store.wf	supports_in_parens	new pair	346-354
+snowghost	store.wf	supports_in_parens	new run	346x2
+snowghost	store.wf	take_item	new pair	199-200, 201-202
+snowghost	store.wf	take_item	new run	199x2, 201x2
+snowghost	store.wf	value_bounds	new pair	342-350
+snowghost	store.wf	value_bounds	new run	342x3
+snowghost	structure.wf	apply_structure_line	new pair	208-209, 240-250, 250-251
+snowghost	structure.wf	apply_structure_line	new run	208x2, 240x2
+snowghost	structure.wf	changed_outside	new pair	329-330, 330-336
+snowghost	structure.wf	changed_outside	new run	329x3
+snowghost	structure.wf	fill_serials	new pair	366-374
+snowghost	structure.wf	fill_serials	new run	366x3
+snowghost	structure.wf	mark_fresh	new pair	612-618, 619-622, 625-626
+snowghost	structure.wf	mark_fresh	new run	612x2, 619x4, 625x2
+snowghost	structure.wf	place_rebuilt	new pair	675-680
+snowghost	structure.wf	place_rebuilt	new run	675x2
+snowghost	structure.wf	retained_outside	new pair	262-266
+snowghost	structure.wf	retained_outside	new run	262x2
+snowghost	structure.wf	reuse_prepared	new pair	549-599, 573-576
+snowghost	structure.wf	reuse_prepared	new run	549x2, 573x2
+snowghost	structure.wf	reuse_prepared	old run	576x2
+snowghost	structure.wf	structure_changed	new pair	740-743, 744-752, 764-769, 769-770, 770-771, 783-784, 789-790
+snowghost	structure.wf	structure_changed	new run	740x2, 744x3, 764x3, 783x2, 789x2
+snowghost	structure.wf	structure_differing	new pair	409-416
+snowghost	structure.wf	structure_differing	new run	409x2
+snowghost	structure.wf	structure_neighbours	new pair	148-149
+snowghost	structure.wf	structure_neighbours	new run	148x2
+snowghost	structure.wf	structure_restyle	new loop	369
+snowghost	structure.wf	structure_restyle	new pair	329-332, 342-343, 343-346, 346-349, 349-352, 352-355, 369-375, 375-378, 378-381, 381-382, 382-385, 385-388
+snowghost	structure.wf	structure_restyle	new run	329x2, 341x5, 352x2, 369x7
+snowghost	style.wf	dump	new pair	1302-1307
+snowghost	style.wf	dump	new run	1302x2
+snowghost	style.wf	dump	old run	1307x2
+snowghost	style.wf	put_families	new pair	987-990
+snowghost	style.wf	put_families	new run	987x2
+snowghost	style.wf	put_number	new pair	733-740, 779-782
+snowghost	style.wf	put_number	new run	733x2, 779x2
+snowghost	style.wf	word_number	new loop	182
+snowghost	style_update.wf	mark_style_context	new pair	363-367, 368-375, 376-387, 389-392, 393-396, 378-383
+snowghost	style_update.wf	mark_style_context	new run	363x2, 368x2, 376x3, 378x2, 389x2, 393x3
+snowghost	style_update.wf	mark_use	new pair	669-674, 678-681, 629-642, 647-658
+snowghost	style_update.wf	mark_use	new run	629x4, 647x2, 669x2, 678x2
+snowghost	style_update.wf	retained_attributes	new pair	506-510
+snowghost	style_update.wf	retained_attributes	new run	506x2
+snowghost	style_update.wf	retained_styles	new pair	225-229, 229-233, 233-239, 246-251
+snowghost	style_update.wf	retained_styles	new run	225x4, 246x2
+snowghost	style_update.wf	styles_restyled	new pair	712-729, 721-724
+snowghost	style_update.wf	styles_restyled	new run	712x2, 721x2
+snowghost	support.wf	put_decimal	new pair	528-533
+snowghost	support.wf	put_decimal	new run	528x2
+snowghost	sweep.wf	sweep_ccc	new pair	60-71
+snowghost	sweep.wf	sweep_ccc	new run	60x2
+snowghost	sweep.wf	sweep_ids	new pair	128-139
+snowghost	sweep.wf	sweep_ids	new run	128x2
+snowghost	sweep.wf	sweep_packed	new pair	80-130, 93-99, 100-101, 102-103, 104-105, 106-107, 110-111, 112-113, 115-116, 116-121, 121-126
+snowghost	sweep.wf	sweep_packed	new run	80x2, 93x2, 100x2, 102x2, 104x2, 106x2, 110x2, 112x2, 114x3, 121x2
+snowghost	sweep.wf	sweep_u16	new pair	130-141
+snowghost	sweep.wf	sweep_u16	new run	130x2
+snowghost	sweep.wf	sweep_u8	new pair	62-73
+snowghost	sweep.wf	sweep_u8	new run	62x2
+snowghost	table.wf	add_column_fragments	new pair	1088-1089, 1099-1120, 1120-1121, 1103-1110, 1135-1143
+snowghost	table.wf	add_column_fragments	new run	1088x2, 1099x2, 1103x2, 1135x2
+snowghost	table.wf	add_row_fragments	new pair	1042-1050
+snowghost	table.wf	add_row_fragments	new run	1042x2
+snowghost	table.wf	apply_group_heights	new pair	651-652, 664-675
+snowghost	table.wf	apply_group_heights	new run	651x2, 664x2
+snowghost	table.wf	grow_tracks	new pair	497-502
+snowghost	table.wf	grow_tracks	new run	497x2
+snowghost	table.wf	intrinsic_table	new pair	241-242
+snowghost	table.wf	intrinsic_table	new run	241x4
+snowghost	table.wf	lay_out_table	new pair	702-703, 703-704, 713-718, 726-747, 769-773, 776-779, 788-802, 806-813, 819-820, 839-845, 849-858, 921-929, 932-962, 873-874, 902-903, 903-907
+snowghost	table.wf	lay_out_table	new run	701x4, 713x2, 726x3, 769x2, 776x5, 788x4, 806x3, 819x2, 839x2, 849x5, 873x2, 902x5, 921x3, 932x3
+snowghost	table.wf	lay_out_table	old run	704x3, 907x4
+snowghost	table.wf	measure_cells	new pair	68-69, 71-72, 72-77, 77-82, 86-87, 92-93, 93-98, 98-103, 103-108
+snowghost	table.wf	measure_cells	new run	68x3, 71x3, 86x2, 92x2, 98x4
+snowghost	table.wf	measure_rows	new pair	541-542, 542-559, 612-618, 570-571, 571-572, 573-579, 591-600, 600-603, 593-594
+snowghost	table.wf	measure_rows	new run	542x2, 570x3, 573x4, 591x3, 612x5
+snowghost	table.wf	prepare_table	new pair	136-140, 140-147, 147-154, 154-160, 160-166, 170-179
+snowghost	table.wf	prepare_table	new run	136x6, 170x2
+snowghost	table.wf	shift_cell	new pair	379-385, 386-392, 393-402
+snowghost	table.wf	shift_cell	new run	379x2, 386x2, 393x2
+snowghost	table.wf	table_width	new pair	267-268, 285-290
+snowghost	table.wf	table_width	new run	267x3, 285x2
+snowghost	tableborders.wf	collapse_borders	new pair	139-178, 198-217, 143-150, 154-155, 155-163, 163-170
+snowghost	tableborders.wf	collapse_borders	new run	139x2, 143x2, 154x3, 198x5
+snowghost	tableborders.wf	separate_borders	new pair	97-106
+snowghost	tableborders.wf	separate_borders	new run	97x2
+snowghost	tablegrid.wf	column_totals	new pair	713-722
+snowghost	tablegrid.wf	column_totals	new run	713x2
+snowghost	tablegrid.wf	distribute_auto	new pair	769-770, 779-786, 787-797, 799-805
+snowghost	tablegrid.wf	distribute_auto	new run	779x2, 787x2, 799x2
+snowghost	tablegrid.wf	distribute_fixed	new pair	848-851, 853-856, 856-859
+snowghost	tablegrid.wf	distribute_fixed	new run	848x2, 853x3
+snowghost	tablegrid.wf	distribute_span	new pair	472-476, 479-484, 485-489
+snowghost	tablegrid.wf	distribute_span	new run	472x2, 479x2, 485x2
+snowghost	tablegrid.wf	excess_weights	new loop	267
+snowghost	tablegrid.wf	excess_weights	new pair	277-278, 278-281, 281-284, 284-287, 287-290
+snowghost	tablegrid.wf	excess_weights	new run	277x3, 284x3
+snowghost	tablegrid.wf	mark_collapsed	new pair	183-184
+snowghost	tablegrid.wf	mark_collapsed	new run	183x2
+snowghost	tablegrid.wf	measure_columns	new pair	506-507, 507-525, 555-560, 512-513, 514-520, 530-531, 532-536, 545-550
+snowghost	tablegrid.wf	measure_columns	new run	505x4, 512x2, 514x2, 530x2, 532x2, 545x2, 555x3
+snowghost	tablegrid.wf	measure_columns	old run	550x2
+snowghost	tablegrid.wf	measure_fixed	new pair	577-578, 583-584, 585-589, 608-614
+snowghost	tablegrid.wf	measure_fixed	new run	583x2, 585x2, 608x3
+snowghost	tablegrid.wf	share_out	new pair	227-233
+snowghost	tablegrid.wf	share_out	new run	227x2
+snowghost	tags.wf	consume_attribute_value	new pair	70-75
+snowghost	tags.wf	consume_attribute_value	new run	70x3
+snowghost	tags.wf	parse_attributes	new pair	397-401
+snowghost	tags.wf	parse_attributes	new run	397x2
+snowghost	tags.wf	record_last_start_tag	new pair	564-569, 579-583
+snowghost	tags.wf	record_last_start_tag	new run	564x3, 579x2
+snowghost	text.wf	parse_number	new pair	221-229, 266-269, 255-256
+snowghost	text.wf	parse_number	new run	221x5, 255x2, 266x2
+snowghost	text.wf	print_all	new pair	747-754
+snowghost	text.wf	print_all	new run	747x3
+snowghost	text.wf	put_extents	new pair	878-881
+snowghost	text.wf	put_extents	new run	878x2
+snowghost	text_states.wf	restore_source_case	new pair	67-71
+snowghost	text_states.wf	restore_source_case	new run	67x2
+snowghost	tokenizer.wf	consume_unicode_range	new pair	271-296
+snowghost	tokenizer.wf	consume_unicode_range	new run	271x2
+snowghost	tokenizer.wf	consume_unicode_range	old run	296x2
+snowghost	traversal.wf	build_traversal	new pair	75-81, 77-83, 94-95
+snowghost	traversal.wf	build_traversal	new run	75x2, 77x2, 94x2
+snowghost	types.wf	tokenizer_new	new pair	14-21
+snowghost	types.wf	tokenizer_new	new run	14x2
+snowghost	ucd_data.wf	parse_unicode_data	new pair	162-209, 167-180
+snowghost	ucd_data.wf	parse_unicode_data	new run	162x2, 167x2
+snowghost	update.wf	count_marked	new pair	284-285
+snowghost	update.wf	count_marked	new run	283x3
+snowghost	update.wf	finish_in_place	new pair	1086-1092
+snowghost	update.wf	finish_in_place	new run	1086x3
+snowghost	update.wf	full_width_lines	new pair	473-474
+snowghost	update.wf	full_width_lines	new run	473x2
+snowghost	update.wf	mark_path	new pair	140-145
+snowghost	update.wf	mark_path	new run	140x2
+snowghost	update.wf	marked_children_state	new loop	688
+snowghost	update.wf	patch_pieces	new pair	115-120
+snowghost	update.wf	patch_pieces	new run	115x3
+snowghost	update.wf	prepare_local_widths	new pair	2051-2058, 2063-2069
+snowghost	update.wf	prepare_local_widths	new run	2051x3, 2063x3
+snowghost	update.wf	reset_tree	new pair	343-346
+snowghost	update.wf	reset_tree	new run	343x2
+snowghost	update.wf	restack_block	new loop	2155, 2217
+snowghost	update.wf	restack_block	new pair	2217-2225, 2243-2250, 2148-2151, 2151-2154, 2219-2220
+snowghost	update.wf	restack_block	new run	2148x3, 2217x2, 2219x2, 2243x2
+snowghost	update.wf	restack_entry	new pair	2313-2314, 2336-2337
+snowghost	update.wf	restack_entry	new run	2312x3, 2336x2
+snowghost	update.wf	restack_flow	new pair	1609-1612, 1625-1630, 1632-1633, 1673-1679
+snowghost	update.wf	restack_flow	new run	1609x7, 1625x2, 1631x3, 1673x2
+snowghost	update.wf	sum_counts	new loop	717
+snowghost	update.wf	translate_after	new pair	1029-1032
+snowghost	update.wf	translate_after	new run	1029x2
+snowghost	update.wf	update_flow	new pair	1414-1415, 1415-1416, 1487-1490, 1492-1493, 1493-1494, 1509-1514, 1566-1571, 1442-1443, 1445-1446, 1446-1451, 1451-1452, 1465-1466, 1532-1533, 1533-1538, 1538-1544
+snowghost	update.wf	update_flow	new run	1414x3, 1442x2, 1445x4, 1465x2, 1487x3, 1492x3, 1509x2, 1531x3, 1538x3, 1566x3
+snowghost	update.wf	update_flow	old run	1416x3, 1443x2, 1571x4
+snowghost	update.wf	update_in_place	new pair	1187-1188, 1194-1195, 1228-1233, 1233-1238, 1238-1245, 1245-1254, 1287-1288, 1288-1289, 1289-1295
+snowghost	update.wf	update_in_place	new run	1187x2, 1194x2, 1228x2, 1238x2, 1287x2, 1289x3
+snowghost	update.wf	update_in_place	old run	1188x2, 1195x2
+snowghost	update.wf	write_local_paragraph	new loop	1978
+snowghost	update.wf	write_local_paragraph	new pair	1976-1992
+snowghost	update.wf	write_local_paragraph	new run	1976x3
+snowghost	url.wf	put_getters	new pair	722-726, 739-748, 753-761
+snowghost	url.wf	put_getters	new run	722x2, 739x2, 753x2
+snowghost	url.wf	rebuild_href	new pair	645-653
+snowghost	url.wf	rebuild_href	new run	645x2

@@ -1,7 +1,6 @@
-//! What a repair names of the facts a judgment lost [DIAG-1]: the calls whose
-//! writes removed them, and the header relation a join did not keep; and a
-//! counted loop's header relation restated at one element. Both checkers give
-//! their findings in these forms, and `check` words them.
+//! What a repair names of the facts a judgment lost [DIAG-1]: the calls whose writes removed them,
+//! and the header relation a join did not keep; and a counted loop's header relation restated at
+//! one element. The checker's judgments give their findings in these forms, and `check` words them.
 
 use super::model::BindingId;
 use crate::NodePath;
@@ -30,7 +29,7 @@ pub(crate) struct LostHeaderRelationNote {
     pub(crate) calls: Vec<MeasureKillNote>,
 }
 
-/// [INV-1, RANGE-1] a counted loop's header relation with a fresh bound
+/// [REL-3, REL-1] a counted loop's header relation with a fresh bound
 /// variable standing for the binder wherever it occurs. Over the processed
 /// prefix or over every element of the subscripted run it is the range form
 /// of the per-element fact the header relation states at the binder.

@@ -186,7 +186,22 @@ def PageTypes (pageTy : σ.Ty → Option σ.Ty) : Prop :=
 /-- The map that types no page, of a source that selects none. -/
 theorem PageTypes.none : PageTypes (σ := σ) fun _ => Option.none := fun _ _ h => absurd h (by simp)
 
-/-- The type a path reaches from a type (`pathTy`), where a page selector is
+/-- The type of an entry a byte key selects of a map of the type, which the
+setting's paths do not go to (`σ.element`), or none for any other type [OP-4]. -/
+def entryTy (σ : StateSetting) (t : σ.Ty) : Option σ.Ty :=
+  σ.rangeCells.bind fun tc => if tc.keyed t then tc.elem t else none
+
+/-- The type one step reaches from a type: the setting's, or a map's entry where
+the step is a subscript. -/
+def reachTy (σ : StateSetting) (t : σ.Ty) (s : SStep) : Option σ.Ty :=
+  (pathTy σ t [s]).or (match s with | .index _ => entryTy σ t | _ => none)
+
+theorem reachTy_of_path {t u : σ.Ty} {s : SStep} (h : pathTy σ t [s] = some u) : reachTy σ t s = some u := by
+  unfold reachTy
+  rw [h]
+  rfl
+
+/-- The type a path reaches from a type (`reachTy`), where a page selector is
 read apart from a field [TYPE-10]: `.pages.len` is the page count, a measure
 that no field declares and that need not be stored [MSR-1], and `.pages[i]` is
 a page, whose type `pageTy` gives. The selector has no other use. -/
@@ -199,12 +214,13 @@ def reachedPath (pageTy : σ.Ty → Option σ.Ty) : σ.Ty → SPath → Option �
         if f == "len" && σ.hasMeasure t MeasureCell.pageCount.name then some (σ.int 64 false) else none
       | .index _ :: rest => (pageTy t).bind fun u => reachedPath pageTy u rest
       | _ => none
-    else (pathTy σ t [s]).bind fun u => reachedPath pageTy u rest
+    else (reachTy σ t s).bind fun u => reachedPath pageTy u rest
 
-/-- A path from a type meets no page selector. -/
+/-- A path from a type meets no page selector and no entry of a map. -/
 def MeetsNoPage (σ : StateSetting) : σ.Ty → SPath → Prop
   | _, [] => True
-  | t, s :: rest => selectsPage σ t s = false ∧ ∀ u, pathTy σ t [s] = some u → MeetsNoPage σ u rest
+  | t, s :: rest => selectsPage σ t s = false ∧ reachTy σ t s = pathTy σ t [s] ∧
+      ∀ u, pathTy σ t [s] = some u → MeetsNoPage σ u rest
 
 theorem pathTy_cons (t : σ.Ty) (s : SStep) (rest : SPath) :
     pathTy σ t (s :: rest) = (pathTy σ t [s]).bind fun u => pathTy σ u rest := by
@@ -213,14 +229,14 @@ theorem pathTy_cons (t : σ.Ty) (s : SStep) (rest : SPath) :
   | payload v f => simp only [pathTy]; cases σ.payloadField t v f <;> rfl
   | index i => simp only [pathTy]; cases σ.element t <;> rfl
 
-/-- Where no page is selected, a path reaches the type `pathTy` gives. -/
+/-- Where no page or entry is selected, a path reaches the type `pathTy` gives. -/
 theorem reachedPath_plain (pageTy : σ.Ty → Option σ.Ty) :
     ∀ (path : SPath) (t : σ.Ty), MeetsNoPage σ t path → reachedPath pageTy t path = pathTy σ t path
   | [], _, _ => rfl
-  | s :: rest, t, ⟨plain, below⟩ => by
+  | s :: rest, t, ⟨plain, step, below⟩ => by
     rw [pathTy_cons, reachedPath.eq_def]
     dsimp only
-    rw [ite_eq_right (by rw [plain]; decide)]
+    rw [ite_eq_right (by rw [plain]; decide), step]
     cases hu : pathTy σ t [s] with
     | none => rfl
     | some u => exact reachedPath_plain pageTy rest u (below u hu)
@@ -260,25 +276,95 @@ def selectedTy (sp : SourceStateParams σ) (rootTy : String → Option σ.Ty) (p
   | some (b, held, path) => some (reachedTy pageTy (rootTy b) held path)
   | none => afterRunTy sp pageTy f pos p
 
+/-- The type of a place that is no measure, where its form fixes one. A place
+that ends in a subscript by a key set has the type its borrow refers to, as a
+run has (`afterRunTy`); `TypesRead.entries` ties it to the map's entries. -/
+def sourcePlaceTy (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rootTy : String → Option σ.Ty)
+    (pageTy : σ.Ty → Option σ.Ty) (f : SourceFn) (pos : SPos) (p : Tree) : Option (Option σ.Ty) :=
+  match entriesBorrow? (prm.key src) p with
+  | some _ => some ((sp.exprTy f pos (borrowOf p)).bind σ.referent)
+  | none => selectedTy sp rootTy pageTy f pos p
+
+theorem sourcePlaceTy_plain {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rootTy : String → Option σ.Ty}
+    {pageTy : σ.Ty → Option σ.Ty} {f : SourceFn} {pos : SPos} {p : Tree} (h : entriesBorrow? (prm.key src) p = none) :
+    sourcePlaceTy prm sp src rootTy pageTy f pos p = selectedTy sp rootTy pageTy f pos p := by
+  unfold sourcePlaceTy
+  rw [h]
+
+theorem sourcePlaceTy_entries {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rootTy : String → Option σ.Ty}
+    {pageTy : σ.Ty → Option σ.Ty} {f : SourceFn} {pos : SPos} {p : Tree} {r : Tree × Tree}
+    (h : entriesBorrow? (prm.key src) p = some r) :
+    sourcePlaceTy prm sp src rootTy pageTy f pos p = some ((sp.exprTy f pos (borrowOf p)).bind σ.referent) := by
+  unfold sourcePlaceTy
+  rw [h]
+
+/-- Where no subscript is by a key, no borrow selects entries. -/
+theorem entriesBorrow?_unkeyed {key : Tree → Option KeyOffset} (none_ : ∀ s, key s = none) (p : Tree) :
+    entriesBorrow? key p = none := by
+  unfold entriesBorrow?
+  cases placedLast? p with
+  | none => rfl
+  | some r =>
+    show (if key r.2.1 = some .set then some (r.1, r.2.2) else none) = none
+    rw [none_]
+    rfl
+
+/-- The last step of a place whose borrow selects entries. -/
+theorem entriesBorrow?_last {key : Tree → Option KeyOffset} {p : Tree} {r : Tree × Tree} (h : entriesBorrow? key p = some r) :
+    ∃ s o a c, p.kids.getLast? = some s ∧ s.kids = [.leaf o, .node "atom" a, .leaf c] ∧ key s = some .set := by
+  unfold entriesBorrow? placedLast? at h
+  cases last : p.kids.getLast? with
+  | none =>
+    rw [last] at h
+    cases h
+  | some s =>
+    rw [last] at h
+    dsimp only at h
+    split at h
+    · next o ks c kids =>
+      refine ⟨s, o, _, c, rfl, kids, ?_⟩
+      rw [Option.bind_some] at h
+      dsimp only at h
+      split at h
+      · assumption
+      · cases h
+    · cases h
+
 /-- The place an expression borrows, where it borrows no run. -/
 def borrowedOutright (e : Tree) : Option Tree :=
   match e.kids with
   | [.node "atom" [.node "borrow_expr" [_, p]]] => if (runBorrow? p).isSome then none else some p
   | _ => none
 
-/-- The function a call names, as a call reads it: of the source or one a
-declaration names. -/
-def calledDecl (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (call : Tree) : Option (DeclaredFn σ) :=
+/-- The operands an expression takes the values of: an operation row's or a truth
+row's, a construction's fields, and the endpoints of the run it borrows. -/
+def valueOperands (prm : RowParams) (src : Source) (e : Tree) : List Tree :=
+  match e.kids with
+  | [a, .node "infix_tail" [_, b]] => [a, b]
+  | [.node "truth_apply" (_ :: rest)] => rest.filter (·.prod == "atom")
+  | [.node "call" ck] =>
+    match resolveCall prm src (.node "call" ck) with
+    | .operation _ | .construction _ _ => (callArgs ck).map (·.2)
+    | _ => []
+  | _ => ((borrowedRun e).map fun run => [run.lo, run.hi]).getD []
+
+/-- The function a call in the function `caller` names, as a call reads it: of
+the source, one a declaration names, or the instance of a library or host
+function. -/
+def calledDecl (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (call : Tree) :
+    Option (DeclaredFn σ) :=
   match resolveCall prm src call with
   | .function g | .operation g => sp.declared g
+  | .external _ => (instanceAt prm caller call).bind fun t => sp.declared t.name
   | _ => none
 
 /-- The type the source fixes of an expression at a position, `rootTy` giving
 each binding's and `pageTy` a page's: a comparison's and a truth row's is `Bool`; any other infix
 row's its left operand's [OP-17]; a call's its callee's declared result
 [CALL-6]; an exchange's `unit`; a literal's its spelling's; a measure's `u64`
-[OP-15]; and any other place's what it reaches (`selectedTy`), a page count
-that the rows give no reading of and an element of a run among them.
+[OP-15]; and any other place's what it reaches (`sourcePlaceTy`), a page count
+that the rows give no reading of, an element of a run and an entry of a map
+among them.
 
 The outer option is none where the form fixes no type, and the inner one
 where it fixes one that the reading does not give, which `TypesRead` refuses.
@@ -296,14 +382,14 @@ def fixedType (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (root
   | [.node "call" ck] =>
     match resolveCall prm src (.node "call" ck) with
     | .exchange => some (sp.litTy .unit)
-    | _ => (calledDecl prm sp src (.node "call" ck)).map fun d => some d.resultTy
+    | _ => (calledDecl prm sp src f.name (.node "call" ck)).map fun d => some d.resultTy
   | [.node "atom" [.leaf t]] =>
     match literalValue t with
     | .ok v => some (sp.litTy v)
     | .error _ => none
-  | [.node "atom" [.leaf _, p]] => selectedTy sp rootTy pageTy f pos p
+  | [.node "atom" [.leaf _, p]] => sourcePlaceTy prm sp src rootTy pageTy f pos p
   | [.node "atom" [p]] =>
-    if (measured? prm src p).isSome then some (some (σ.int 64 false)) else selectedTy sp rootTy pageTy f pos p
+    if (measured? prm src p).isSome then some (some (σ.int 64 false)) else sourcePlaceTy prm sp src rootTy pageTy f pos p
   | _ => none
 
 /-- The bindings a statement introduces, each with the type its form gives
@@ -315,7 +401,7 @@ or a reference to it where the match selects through one [OWN-13]. A type
 that is none here is one the reading does not give, which `TypesRead`
 refuses. The statements left out bind nothing here: a `let` whose initializer
 is a conditional or a `match` has its type from each delivery, and a result
-list of no function of the source has no edge. -/
+list whose callee gives no names for its results has no edge (`listResults`). -/
 def introduced (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pos : SPos) (s0 : Tree) :
     List (String × Option σ.Ty) :=
   let s := s0.stmt
@@ -331,8 +417,8 @@ def introduced (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f :
       | none, none =>
         match s.kids.find? (·.prod == "call"), s.kids.find? (·.prod == "place") with
         | some call, _ =>
-          match callOf prm src (atomExpr call) with
-          | some (g, _) => (g.results.zip names).map fun (r, x) =>
+          match listResults prm sp src f.name (atomExpr call) with
+          | some rs => (rs.zip names).map fun (r, x) =>
               (binderName x pos, fieldTyOf (sp.exprTy f pos (atomExpr call)) r)
           | none => []
         | none, some p =>
@@ -386,7 +472,8 @@ def conditionOf (pos : SPos) (s : Tree) : Option (SPos × Tree) :=
 
 /-- Where a value is passed on, the type of where it goes, and its own: a
 returned value's the declared result, or the field of its result [REL-6];
-an argument's the parameter's [CALL-6]; an assigned value's its target's
+an argument's the parameter's, by its name, or by its place where the callee is a
+library or host function [CALL-6]; an assigned value's its target's
 [TYPE-5]; a counted loop's endpoints' that of the 1 its update adds
 [GRAM-13]; and a condition's `Bool` (`conditionOf`). A type of where it goes that is none asks nothing: of an undeclared
 function's result, which acceptance refuses at the function's end
@@ -416,8 +503,12 @@ def passedEquations (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
   (typedExprs f).flatMap fun (pos, e) =>
     match e.kids with
     | [.node "call" ck] =>
-      match calledDecl prm sp src (.node "call" ck) with
-      | some d => ((callArgs ck).zip d.params).map fun ((n, a), p) => (d.ctx.params.lookup (n.getD p), operandTy sp f pos a)
+      match calledDecl prm sp src f.name (.node "call" ck) with
+      | some d => ((callArgs ck).zip d.params).map fun ((n, a), p) =>
+          let x := match resolveCall prm src (.node "call" ck) with
+            | .external _ => p
+            | _ => n.getD p
+          (d.ctx.params.lookup x, operandTy sp f pos a)
       | none => []
     | _ => []
 
@@ -462,6 +553,16 @@ def HandleState (sp : SourceStateParams σ) (op : ObjectOp) (handle : σ.Ty) (ar
   | .create .. => True
   | .share => ∃ r t, arg = some r ∧ σ.referent r = some t ∧ sp.stateOf handle = sp.stateOf t
 
+/-- What the types at a borrow `&m[set]` of the type `ty` that selects entries
+say: each place has the type the reference to it refers to, the map is one, the
+set is a `KeySet`, and the selected entries are the map's [OP-4, PRE-1]. -/
+def EntriesTyped (sp : SourceStateParams σ) (f : SourceFn) (pos : SPos) (m set : Tree) (ty : σ.Ty) : Prop :=
+  ∃ (tc : TypeCells σ.Ty) (rm rs map keys view el : σ.Ty), σ.rangeCells = some tc ∧
+    sp.exprTy f pos (borrowOf m) = some rm ∧ σ.referent rm = some map ∧
+    sp.exprTy f pos (borrowOf set) = some rs ∧ σ.referent rs = some keys ∧
+    sp.exprTy f pos (placeExpr set) = some keys ∧ tc.keySet keys = true ∧
+    tc.keyed map = true ∧ tc.elem map = some el ∧ σ.referent ty = some view ∧ tc.entryView view = some el
+
 /-! ## The condition -/
 
 /-- The types a reading gives are the source's.
@@ -474,6 +575,8 @@ def HandleState (sp : SourceStateParams σ) (op : ObjectOp) (handle : σ.Ty) (ar
   maps (`typeEquations`). A type that is fixed and not given is refused.
 - `borrows`: the type of a borrow that is given refers to the type of the
   place it borrows, and that place has one [REF-1].
+- `entries`: a borrow that selects entries of a map by a key set has the types
+  of its map, its set and its result (`EntriesTyped`).
 - `passed`: the source is well typed by them where a value is passed on
   (`passedEquations`).
 - `rows`, `constructions`, `lists`, `objects`: the value an operation row, a
@@ -491,6 +594,9 @@ structure TypesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
   borrows : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (p : Tree) (ty : σ.Ty),
     borrowedOutright x.2 = some p → sp.exprTy f x.1 x.2 = some ty →
     ∃ t, σ.referent ty = some t ∧ sp.exprTy f x.1 (placeExpr p) = some t
+  entries : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (p m set : Tree) (ty : σ.Ty),
+    borrowedOutright x.2 = some p → entriesBorrow? (prm.key src) p = some (m, set) → sp.exprTy f x.1 x.2 = some ty →
+    EntriesTyped sp f x.1 m set ty
   passed : ∀ f ∈ src.fns, Fixes (passedEquations prm sp src f)
   rows : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ (r : String) (args : List Tree) (ty : σ.Ty) (ts : List σ.Ty)
       (ws : List Owned) (w : Owned),
@@ -530,14 +636,15 @@ theorem AllGiven.parameter {src : Source} {prm : RowParams} {sp : SourceStatePar
   obtain ⟨t, h₁, h₂⟩ := given _ hm
   exact h₂.trans h₁.symm
 
-/-- A place below a parameter that names no measure has a type: the setting
+/-- A place below a parameter that names no measure and no selection of entries
+has a type: the setting
 knows each step from the type the function is entered with, and a page it
 selects has a type. -/
 theorem TypesRead.parameter_place {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
     (types : TypesRead src prm sp) {f : SourceFn} (hf : f ∈ src.fns) {sig : EntrySig σ} (he : sp.entry f = some sig)
     {b : String} {ty : σ.Ty} {byRef : Bool} (hb : (b, ty, byRef) ∈ sig.params) {pos : SPos} {ks : List Tree}
     (hx : (pos, placeExpr (.node "place" ks)) ∈ typedExprs f) (hm : measured? prm src (.node "place" ks) = none)
-    {held : Bool} {path : SPath}
+    (he' : entriesBorrow? (prm.key src) (.node "place" ks) = none) {held : Bool} {path : SPath}
     (hp : placeParts f pos (.node "place" ks) = some (b, held, path)) :
     ∃ pageTy : σ.Ty → Option σ.Ty, PageTypes pageTy ∧ ∃ t, reachedTy pageTy (some ty) held path = some t ∧
       sp.exprTy f pos (placeExpr (.node "place" ks)) = some t := by
@@ -547,12 +654,13 @@ theorem TypesRead.parameter_place {src : Source} {prm : RowParams} {sp : SourceS
       some (reachedTy pageTy (some ty) held path) := by
     have read : fixedType prm sp src rootTy pageTy f pos (placeExpr (.node "place" ks)) =
         if (measured? prm src (.node "place" ks)).isSome then some (some (σ.int 64 false))
-        else selectedTy sp rootTy pageTy f pos (.node "place" ks) := by
+        else sourcePlaceTy prm sp src rootTy pageTy f pos (.node "place" ks) := by
       first
         | rfl
         | simp [fixedType, placeExpr, Tree.kids]
     rw [read, hm]
-    show selectedTy sp rootTy pageTy f pos (.node "place" ks) = _
+    show sourcePlaceTy prm sp src rootTy pageTy f pos (.node "place" ks) = _
+    rw [sourcePlaceTy_plain he']
     unfold selectedTy
     rw [hp, ← root]
   have mem : (reachedTy pageTy (some ty) held path, sp.exprTy f pos (placeExpr (.node "place" ks))) ∈
@@ -569,12 +677,12 @@ theorem TypesRead.parameter_place_plain {src : Source} {prm : RowParams} {sp : S
     (types : TypesRead src prm sp) {f : SourceFn} (hf : f ∈ src.fns) {sig : EntrySig σ} (he : sp.entry f = some sig)
     {b : String} {ty : σ.Ty} {byRef : Bool} (hb : (b, ty, byRef) ∈ sig.params) {pos : SPos} {ks : List Tree}
     (hx : (pos, placeExpr (.node "place" ks)) ∈ typedExprs f) (hm : measured? prm src (.node "place" ks) = none)
-    {held : Bool} {path : SPath}
+    (he' : entriesBorrow? (prm.key src) (.node "place" ks) = none) {held : Bool} {path : SPath}
     (hp : placeParts f pos (.node "place" ks) = some (b, held, path))
     (plain : ∀ t, startTy (some ty) held = some t → MeetsNoPage σ t path) :
     ∃ t, (startTy (some ty) held).bind (fun t => pathTy σ t path) = some t ∧
       sp.exprTy f pos (placeExpr (.node "place" ks)) = some t := by
-  obtain ⟨pageTy, _, t, reached, typed⟩ := types.parameter_place hf he hb hx hm hp
+  obtain ⟨pageTy, _, t, reached, typed⟩ := types.parameter_place hf he hb hx hm he' hp
   refine ⟨t, ?_, typed⟩
   unfold reachedTy at reached
   cases hs : startTy (some ty) held with

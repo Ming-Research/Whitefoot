@@ -127,13 +127,8 @@ def withReturns {σ : StateSetting} (code : SourceCode) (c : SrcCode σ) (k : Fa
   results ++ k.wits.filter fun w => (results.lookup w.1).isNone
 
 /-- What fails of STATE-1, and of the summaries of the headers passed
-(`Arrive.summariesHold`), along the run of a code's `main`, at the run's
-machines as `alter` gives them. -/
-def runProblemsOf {σ : StateSetting} (code : SourceCode) (F : FactsSpec σ)
-    (alter : Machine SourcePt → Machine SourcePt := id) : List String :=
-  let ms := (machines code).map alter
-  let ended := if (ms.getLast?.bind (·.ended)).any (fun v => statusOf v == some 0) then []
-    else ["the run does not end with status 0"]
+(`Arrive.summariesHold`), at the machines `ms` of a run of a code. -/
+def coverProblems {σ : StateSetting} (code : SourceCode) (F : FactsSpec σ) (ms : List (Machine SourcePt)) : List String :=
   match ms with
   | [] => ["no starting machine"]
   | m :: rest =>
@@ -149,7 +144,16 @@ def runProblemsOf {σ : StateSetting} (code : SourceCode) (F : FactsSpec σ)
         return { point := sa.frame.point, strand := sa.strand, arrived := true,
                  text := "a header's summary does not hold" }
       { after with problems := after.problems ++ unheld }
-    ended ++ last.problems.map fun p => s!"{p.point.fn} at {p.point.pos}, phase {p.point.phase}: {p.text}"
+    last.problems.map fun p => s!"{p.point.fn} at {p.point.pos}, phase {p.point.phase}: {p.text}"
+
+/-- What fails along the run of a code's `main` (`coverProblems`), at the run's
+machines as `alter` gives them, and whether it ends well. -/
+def runProblemsOf {σ : StateSetting} (code : SourceCode) (F : FactsSpec σ)
+    (alter : Machine SourcePt → Machine SourcePt := id) : List String :=
+  let ms := (machines code).map alter
+  let ended := if (ms.getLast?.bind (·.ended)).any (fun v => statusOf v == some 0) then []
+    else ["the run does not end with status 0"]
+  ended ++ coverProblems code F ms
 
 /-- What fails of STATE-1 along the run of `main` under a symbolic code, at
 the run's machines as `alter` gives them. -/
@@ -319,9 +323,9 @@ private def delivers (x : String) := program choiceDecl ["  let m = choose(count
   "    }", "  }", "  let y = x;"]
 #guard (scopeEnds (delivers "b")).contains ["b", "a"]
 
-def endHolds (text x : String) (pos : SPos) (n : Int) : Bool :=
+def endHolds (text x : String) (pos : SPos) (n : Int) (prm : RowParams := params) : Bool :=
   (treeOf text).any fun tree =>
-    (machines { source := readSource tree, params }).any fun m =>
+    (machines { source := readSource tree, params := prm }).any fun m =>
       match m.store.get? (Place.binding ([], 0) (binderName x pos)) with
       | some (.owned (.int 64 false z)) => z == n
       | _ => false
@@ -419,10 +423,12 @@ private def borrowOf (place : String) : Option (List String × String × List St
 
 /-! ## Loop headers -/
 
+/-- What a header lists of `main` but its loop's counter, which
+`Fixtures/LoopStretches.lean` checks. -/
 def headerWrites (text : String) (q : SPos) : Option (List (String × List String)) :=
   (treeOf text).bind fun tree =>
     match SymCode.into (symOf tree) { fn := "main", pos := q, tag := "header" } with
-    | .header _ _ h => some (h.writes.map fun (r, p) => (r, placeText p))
+    | .header _ _ h => some ((h.writes.filter fun w => h.counted.map (·.root) != some w.1).map fun (r, p) => (r, placeText p))
     | _ => none
 
 -- An element below a field is written at any subscript [STATE-5].
@@ -813,7 +819,7 @@ private def valueArmLoop := program choiceDecl ["  let m = Taken(amount: 1_u64, 
 private def fieldLoopBy (write : String) := program (pairDecl ++ nineDecl) ["  let p = Pair(left: 1_u64, right: 2_u64);",
   "  let h = &p.left;", "  let q = h;", "  for (i in 0_u64..2_u64) {", s!"    {write}", "  }", "  let e = p.left;", "  let g = e;"]
 
-/-- Through a reference bound twice, whose place the code does not know. -/
+/-- Through a reference bound twice before the loop, whose place the states give. -/
 private def reboundLoop (write : String) := program nineDecl ["  let c = 0_u64;", "  let n = 1_u64;", "  let r = &c;", "  set r = &n;",
   "  for (i in 0_u64..2_u64) {", s!"    {write}", "  }", "  let e = n;", "  let g = e;"]
 
@@ -823,7 +829,7 @@ private def loopsWriting : List (String × String × SPos × List (String × Lis
   ["set q^ = 9_u64;", "nine(slot: h);", "nine(slot: q);", "nine(slot: &p.left);"].map (fun w =>
     (s!"field, {w}", fieldLoopBy w, [3], [(binderName "p" [0], [".left"])])) ++
   ["set r^ = 9_u64;", "nine(slot: r);"].map (fun w =>
-    (s!"rebound, {w}", reboundLoop w, [4], [(binderName "n" [1], []), (binderName "c" [0], [])])) ++
+    (s!"rebound, {w}", reboundLoop w, [4], [(binderName "n" [1], [])])) ++
   [("arm of a value", valueArmLoop, [2], [(binderName "m" [0], [".Taken.amount"])])]
 
 /-- The header lists exactly the places the loop may write, so that the state

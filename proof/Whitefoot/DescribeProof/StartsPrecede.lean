@@ -190,7 +190,7 @@ theorem past_source (S : StartEdge prm sp src f e0.src e0 before info) (he0 : e0
     e = e0 ∨ PastStart f e0.src e.src := by
   obtain ⟨here, fn, caller⟩ := live_at prm sp src f he
   obtain ⟨_, fn0, caller0⟩ := live_at prm sp src f he0
-  rcases live_enters prm sp src f he _ _ _ S.less beyond with pos | past
+  rcases (live_enters prm sp src f he).past _ _ _ S.less beyond with pos | past
   · have pos : e.src.pos = e0.src.pos := pos.trans S.split.symm
     by_cases phase : e.src.phase = e0.src.phase
     · have same : e.src = e0.src := of_inj caller caller0 (fn.trans fn0.symm) (by
@@ -390,7 +390,7 @@ theorem startedCallsPrecede : StartedCallsPrecede := by
     have S := start_edge (live_at _ _ _ f he0).1 start
     obtain ⟨_, fn0, caller0⟩ := live_at _ _ _ f he0
     obtain ⟨s0, state0, args⟩ := start_formed accepts given
-    obtain ⟨rd, fuel, t, launch, result, site, made⟩ := S.read
+    obtain ⟨_, rd, fuel, t, launch, result, site, made⟩ := S.read
     have plain : Plain before := (DescribeProof.SiteEdges.start_rootless made).plain
     -- The header, and the edge that comes back to it.
     obtain ⟨ins, listed, taken⟩ := next_listed next
@@ -479,7 +479,8 @@ theorem startedCallsPrecede : StartedCallsPrecede := by
           change (stateAt (R.symbolic src) (R.derives src) b).map (·.applyAll acts) = _
           rw [stateB]
           rfl⟩
-      have nodes := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 (Bool.and_eq_true_iff.1 kept).2 _ input)).2
+      have nodes := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1
+        (List.all_eq_true.1 (Bool.and_eq_true_iff.1 kept).2 _ input)).1).2
       rw [← StateProof.Bounds.nodes_same_eq laws _ _ nodes] at hn
       exact List.mem_of_mem_drop hn
     · obtain ⟨ty, param, plain'⟩ := start_values made mem

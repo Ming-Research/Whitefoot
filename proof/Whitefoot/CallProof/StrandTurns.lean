@@ -336,7 +336,7 @@ theorem control_turn {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : 
       obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
       exact ⟨.release z.1 z.2 (List.mem_map.mpr ⟨z, hz, rfl⟩), fun _ e => by cases e⟩
     obtain ⟨first, last⟩ := last_drop (a := f.act) fun p mem => (each p mem).2
-    refine one (ReplaySteps.tail_strands ok) rfl rfl rfl
+    refine one (Strands.tail_strands ok) rfl rfl rfl
       ⟨.replaced _ next rfl rfl ⟨_, _, _, rfl⟩, fun _ _ _ e => ?_, fun _ _ _ _ _ e => ?_, ?_, fun _ => ?_, last,
         fun _ _ _ e => ?_⟩
     · rw [show _ = Mode.run from run] at e

@@ -4,7 +4,7 @@ use crate::syntax::grammar::{
     LookaheadPredicate, Production, RuleOwner, diagnostic_terminal_order,
 };
 use crate::syntax::terminal::TerminalSet;
-use crate::{ByteOffset, RuleSet, SourceId};
+use crate::{ByteOffset, SourceId};
 
 use crate::ClassifiedBundle;
 
@@ -168,11 +168,9 @@ pub enum SyntaxRule {
     Const2,
     /// EFF-1 effect-row grammar.
     Eff1,
-    /// MOD-5 qualified path written where a value stands.
-    Mod5,
-    /// The same path under the draft, whose MOD-13 states it.
+    /// MOD-13 qualified path written where a value stands.
     Mod13,
-    /// The redesigned REL-1's contract, invariant and relation grammar.
+    /// REL-1's contract, invariant and relation grammar.
     Rel1,
 }
 
@@ -193,7 +191,6 @@ impl SyntaxRule {
             Self::Const1 => "CONST-1",
             Self::Const2 => "CONST-2",
             Self::Eff1 => "EFF-1",
-            Self::Mod5 => "MOD-5",
             Self::Mod13 => "MOD-13",
             Self::Rel1 => "REL-1",
         }
@@ -215,11 +212,9 @@ impl From<RuleOwner> for SyntaxRule {
     }
 }
 
-/// Closed expected-terminal set in the first-occurrence order of the grammar
-/// it was read from.
+/// Closed expected-terminal set in the first-occurrence order of the grammar.
 #[derive(Clone, Copy)]
 pub struct ExpectedTerminals {
-    rules: RuleSet,
     terminals: TerminalSet,
     source_end: bool,
 }
@@ -255,7 +250,7 @@ impl ExpectedTerminals {
 
     /// Returns the distinct expected predicates in exact DIAG-1 order.
     pub fn iter(self) -> impl Iterator<Item = LookaheadPredicate> {
-        diagnostic_terminal_order(self.rules)
+        diagnostic_terminal_order()
             .iter()
             .copied()
             .filter(move |predicate| self.contains(*predicate))
@@ -276,23 +271,20 @@ impl ExpectedTerminals {
 }
 
 pub(crate) struct ExpectedBuilder {
-    rules: RuleSet,
     terminals: TerminalSet,
     source_end: bool,
 }
 
 impl ExpectedBuilder {
-    pub(crate) const fn empty(rules: RuleSet) -> Self {
+    pub(crate) const fn empty() -> Self {
         Self {
-            rules,
             terminals: TerminalSet::empty(),
             source_end: false,
         }
     }
 
-    pub(crate) const fn only_end(rules: RuleSet) -> Self {
+    pub(crate) const fn only_end() -> Self {
         Self {
-            rules,
             terminals: TerminalSet::empty(),
             source_end: true,
         }
@@ -307,7 +299,6 @@ impl ExpectedBuilder {
 
     pub(crate) const fn finish(self) -> ExpectedTerminals {
         ExpectedTerminals {
-            rules: self.rules,
             terminals: self.terminals,
             source_end: self.source_end,
         }
@@ -335,10 +326,10 @@ pub enum SyntaxRepair {
 }
 
 impl SyntaxRepair {
-    /// The repair's words for a unit formed under `rules`, reading any
+    /// The repair's words, reading any
     /// spelling it names from the bytes of the source the rejection cites.
     #[must_use]
-    pub fn sentence(self, rules: RuleSet, source: &[u8]) -> Option<String> {
+    pub fn sentence(self, source: &[u8]) -> Option<String> {
         match self {
             Self::Fixed(sentence) => Some(sentence.to_owned()),
             Self::QualifiedValue(path) => path.sentence(source),
@@ -346,7 +337,7 @@ impl SyntaxRepair {
                 let start = usize::try_from(name.start().value()).ok()?;
                 let end = usize::try_from(name.end().value()).ok()?;
                 let spelling = core::str::from_utf8(source.get(start..end)?).ok()?;
-                crate::diagnostic_repairs::reserved_name_fix(rules, spelling, |candidate| {
+                crate::diagnostic_repairs::reserved_name_fix(spelling, |candidate| {
                     crate::diagnostic_repairs::source_word(source, candidate)
                 })
             }

@@ -1,5 +1,88 @@
 # What the new checker does not prove downstream, and why
 
+## At the v1.0 switch
+
+For the migrations of Firn, Halo and Snowghost and the parallelism review
+(#1716), [switch-proofs.tsv](switch-proofs.tsv) lists the missing proofs,
+decided conditions, unanswered steps and redundant certificate by function.
+[switch-permissions.tsv](switch-permissions.tsv) lists permissions that
+differ. Both are from run 52022337770 on `4f3b13f16b`, which added only
+the trial workflow and log printer to `2137ff44ed`. The program pins in
+`.github/measure-programs.pin` at that revision are Firn `97b419016c67`,
+Halo `555dac4f918a` and Snowghost `d807aa7831a5`.
+
+| Program | Records answered by both | Proofs left open | Conditions now decided true | Steps unanswered | Pairs lost / gained | Loops lost / gained |
+|---|---:|---:|---:|---:|---:|---:|
+| Firn | 19,019 | 27 | 2 | 0 | 2 / 716 | 0 / 25 |
+| Halo | 11,168 | 2 | 0 | 0 | 0 / 296 | 0 / 10 |
+| Snowghost | 25,638 | 2 | 9 | 11 | 3 / 1,214 | 0 / 33 |
+
+The study checks the old source with the former front end and compares
+recorded obligations and permissions where both checkers can judge them.
+The keys in the proofs file are the old syntax node, role and ordinal.
+Repeated explanations of one obligation are shown once. In Snowghost,
+`match_all` has both an open local invariant record and a redundant
+certificate for `winners_within`. The unanswered steps use retired syntax.
+See [Forms to rewrite at the switch](#forms-to-rewrite-at-the-switch) for
+source changes which this method cannot find. The comparison cannot predict
+what further failures will appear after rewriting a module.
+
+In the permissions file, old and new name the checker granting the permission.
+Sites are source lines, two lines for a pair, and the first line times the
+number of statements for a run. A run is listed when no single run of the
+other checker contains it. The corpus rows cover the losses and the newly
+permitted loops among cases judged by both checkers. The comparison found
+four pairs and two loops lost and forty loops gained in that corpus. These
+are permissions before lowering, measured on the original sources. In
+particular the lost pair inside `rows` is distinct from the loop itself.
+
+### First rejection in each module and entry
+
+[switch-modules.tsv](switch-modules.tsv) gives the first diagnostic in each
+rejected unit. Run 52058728205 (`811efa7360`, compiler of `12c8a0aec6`)
+ran `whitefootc --check-modules --report` with a fresh cache on each pinned
+graph. All three commands exited 1. Every failure was a language rejection
+with a rule. A failure in an imported interface appears in each unit that
+reads it. A syntax error can precede identification of the function.
+
+| Graph | Modules rejected / checked | Entries rejected / checked | Earlier count reported by #2155 |
+|---|---:|---:|---:|
+| firn-test | 10 / 29 | 1 / 1 | 18 |
+| halo-e2e | 4 / 17 | 5 / 5 | 7 |
+| snowghost | 12 / 52 | 9 / 26 | 17 |
+
+The last column preserves the module counts reported during preparation
+(#480 message 14). The two inventories have not been matched unit by unit.
+The 11 Snowghost proof steps above can be hidden behind the first rejection
+in a module. Halo's pinned graph still fails EFF-1, so it gives no elapsed
+time for a successful build under both specifications.
+
+### Where lowering stops
+
+[switch-lowering.tsv](switch-lowering.tsv) records every declined split and
+every pair narrowed for unknown storage in the same run's `splits` job.
+It compiled each single-file corpus source separately with overlap on and
+read the permission report. Of 2,428 successful compilations, the reports
+gave 225 loop decisions, including 28 declined splits. Those loops update
+shared storage in a form the splitter cannot recombine and run in order.
+The site of a loop is its syntax path. The last column links 23 of these
+loops to the 40 newly permitted loops above by case and function. For
+the two map scans it uses the corresponding one-object cases. The original
+`x-buffer-borrowed-columns-run` stops at OP-5. Its `-test-undecided`
+counterpart splits `fold` under `+wrap`.
+
+The six pairs give the first and last source lines and the statement
+whose storage the report could not describe. A release may overlap a
+borrow there, so the group ends. A destructuring, propagating or value
+match binding, a general match, a loop, an atomic statement or a control
+transfer has unknown storage ends. A match on a call can also inherit
+unknown ends from its arms. The list sees reported conflicts only. A
+statement outside a permitted run or after an earlier stop may give no
+line. The lowering test `a_run_over_a_statement_with_no_described_ends_forms_no_group`
+also puts a destructuring binding between two calls in a supplied run.
+
+## Earlier investigation
+
 Question: for each obligation and loop permission of Firn, Halo and Snowghost
 that only the active checker grants, is the cause a fault of the new checker, a
 form the draft (`spec/next/`) drops, or a rule of the draft to change?
@@ -371,25 +454,15 @@ the theory rose from 172,370 to 173,296 (0.54%) and literals from 5,438,240 to
 - `store/store.wf:54` in Firn: `shared_map_new` is not in the draft's prelude. The draft
   creates the map as a value, `map_new`, inside the state of a shared object, `shared_new` (OP-1, SHARE-2).
 
-## Running the comparisons again
+## Reproducing the two-checker comparison
 
-Both are jobs of `.github/workflows/downstream-compare.yml`, started for one
-program at a time on the branch that holds the compiler to judge:
-
-```
-gh workflow run downstream-compare.yml --ref <branch> -f program=firn
-```
-
-with `halo` and `snowghost` for the other two. The job `compare` judges the
-obligations and `loops` the loop permissions. The rows are the `SHORTCUT STUDY`
-lines of each job's log, which name every record that only one checker grants, with
-why. Each took under six minutes with its build (run 51320958353). The other jobs
-time the derivation and are not needed here. The job `loops` can be started this
-way only once it is on main; a work of the engine, which cannot start a workflow by
-hand, copies the two jobs into a `tmp-<name>.yml` that starts on `wf-try/**`.
-
-To judge a change not merged yet, merge its branch into a side commit and run
-there.
+Commit `2137ff44ed` keeps both checkers, the study and its original scripts.
+Once the workflow leaves the default branch, selecting that commit in
+Actions cannot dispatch it. To reproduce the comparison, use the project's
+temporary workflow procedure on that revision with the original jobs from
+`.github/workflows/downstream-compare.yml` and the program pins above.
+The `compare` and `loops` jobs print `SHORTCUT STUDY` lines for obligations
+and permissions respectively.
 
 ## Limits
 

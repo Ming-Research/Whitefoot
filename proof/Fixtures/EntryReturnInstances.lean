@@ -38,11 +38,6 @@ section Checks
 
 variable {σ : StateSetting}
 
-theorem any_some {α : Type} {o : Option α} {p : α → Bool} (h : o.any p = true) : ∃ x, o = some x ∧ p x = true := by
-  cases o with
-  | none => cases h
-  | some x => exact ⟨x, rfl, h⟩
-
 def sameRoots : List (Root × Held) → List (Root × Held) → Bool
   | [], [] => true
   | (r, h) :: l, (s, k) :: m => decide (r = s) && (h.same k && sameRoots l m)
@@ -340,7 +335,7 @@ there names (`Reader.SlotsHold`). -/
 def slotsB (q : SourcePt) (act : ActId) (now : ArrivalAt secondCaseStateSetting) (w : SValuation)
     (to_ : State secondCaseStateSetting) : Bool :=
   slotsAgree secondCaseStateSetting to_ w now act
-    (hiddenSlots secondCaseParams source sym (Code.rowAt code q act) q act)
+    (hiddenSlots secondCaseParams (secondCaseStateParams source) source sym (Code.rowAt code q act) q act)
 
 /-- The edges from `start`, whose arrival is `a` under `v`, lead to the
 machine's arrival `now` at a statement's point: every name the state there
