@@ -301,7 +301,7 @@ theorem OperandPremises.emptied (given : OperandPremises env start received m pr
 /-- The walk of a place's steps. -/
 theorem steps_taken (given : OperandPremises env start received m prior s f K fn rd q written) {n : Nat}
     (atoms : AtomsTo K fn rd q written n) : ∀ fuel ≤ n, ∀ (steps : List Tree),
-    (∀ s ∈ steps, ∀ a ∈ s.kids, a.prod = "atom" → (q, written (atomExpr a)) ∈ typedExprs fn) →
+    (∀ s ∈ steps, ∀ a ∈ s.kids, a.prod = "atom" → ((q, written (atomExpr a)) ∈ typedExprs fn ∧ RowOrigin R src f fn rd q written a)) →
     ∀ (base : KeyedPlace) name j fuel' acts path, stepsActs rd name fuel' j steps = some (acts, path) →
     ∀ later st b held acc k target, K.Edge (acts ++ later) st b held → NamesPlaced rd.names f.readAct st b held →
     K.Stands (withSteps (R.params src) (R.source src) f.readAct rd.names fuel base steps k) acc st b →
@@ -336,7 +336,7 @@ theorem steps_taken (given : OperandPremises env start received m prior s f K fn
       exact .here stands rfl (.nil _ _ _) rfl fun v _ _ =>
         ⟨rfl, [], by rw [List.append_nil], fun _ => rfl, fun w _ => ⟨rfl, rfl⟩, fun _ mem => by cases mem⟩
     | cons s rest =>
-    have others : ∀ s ∈ rest, ∀ a ∈ s.kids, a.prod = "atom" → (q, written (atomExpr a)) ∈ typedExprs fn :=
+    have others : ∀ s ∈ rest, ∀ a ∈ s.kids, a.prod = "atom" → ((q, written (atomExpr a)) ∈ typedExprs fn ∧ RowOrigin R src f fn rd q written a) :=
       fun s hs => offsets s (List.mem_cons_of_mem _ hs)
     rcases steps_cons gives with ⟨o, ak, more, as, i, bs, tail, kids, bracket, plain, one, two, rfl, rfl⟩ |
         ⟨step, tail, wild, noOffset, more, rfl⟩
@@ -394,7 +394,7 @@ theorem steps_taken (given : OperandPremises env start received m prior s f K fn
           obtain ⟨ty, expr, node⟩ := (given.edge edge_).next.given prem.accepts prem.reads prem.laws given.fn_ listed
             (e := atomExpr (.node "atom" ak)) (offsets s List.mem_cons_self _ (by
               rw [kids]
-              exact List.mem_cons_of_mem _ List.mem_cons_self) rfl) (exprActs_atom.trans one)
+              exact List.mem_cons_of_mem _ List.mem_cons_self) rfl).1 (exprActs_atom.trans one)
           have valued := valued_kept prem.laws taken1 wf formed rootless' (fun v o c => ⟨(value v o c).1,
             fun h' t' content type => by
               cases (value v o c).1.symm.trans content

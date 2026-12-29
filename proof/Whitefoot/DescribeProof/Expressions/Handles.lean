@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Expressions.GuardWalks
+import Whitefoot.DescribeProof.Expressions.GuardSite
 import Whitefoot.DescribeProof.Expressions.Taken
 
 /-!
@@ -238,8 +238,31 @@ theorem handles_of_reads (places : PlacesStep) (forms : ReferencesForm) (entries
     (fun edge => edge) (fun stands => ⟨_, HandleAt.valid stands⟩)
   have safe := checked R w permits src env start received h free m prior so live s f strand callers o header seen next
     found idle mode frames fn fn_ tree rd fuel q written reads x p member walked name acts at_ gives later st a held row
+  have origin : RowOrigin R src f fn rd q written p := by
+    obtain ⟨fn', pi, _, _, eq, info, kind, _⟩ :=
+      waiting_site (h.runsAt free (newest_reached so.execution)).toLandsAt found mode frames
+    rw [fn_] at eq
+    cases eq
+    obtain ⟨stmt, here, same⟩ := Option.map_eq_some_iff.mp info
+    have atomic : stmt.stmt.prod = "atomic_stmt" := by subst pi; exact kind
+    have noMoves : heldMoves (R.params src) (R.source src) fn f.point.pos (SPt.of f.point).phase = [] := by
+      have ended : endedOwners (scopeAt fn f.point.pos) stmt.stmt = [] := by simp [endedOwners, rowExprs, atomic] <;> rfl
+      have stage : listStage? (R.params src) (R.source src) fn.name stmt.stmt (SPt.of f.point).phase = none := by
+        rw [listStage?, atomic] <;> rfl
+      simp only [heldMoves, here, stage, partMove?, ended, Option.toList_none]
+    unfold rowReads at reads
+    rw [here] at reads
+    dsimp only at reads
+    rcases List.mem_cons.mp reads with ordinary | other
+    · cases ordinary
+      exact .plain
+    · simp only [noMoves, List.map_nil, List.append] at other
+      split at other
+      · cases List.mem_singleton.mp other
+        exact .plain
+      · cases other
   have result := (operands_taken places forms entries given fuel).1.places fuel (Nat.le_refl _) p (target_place member)
-    walked fuel name acts at_ gives later st a held [] (fun _ => .outside "end of handle resolution")
+    walked origin fuel name acts at_ gives later st a held [] (fun _ => .outside "end of handle resolution")
     ⟨row.1, row.2.2⟩ (given.namesPlaced row) ⟨safe, (fun _ mem => by cases mem), row.2.1⟩
   obtain ⟨actual, ran, taken⟩ := result.taken
   rw [Walks.unique walk ran]

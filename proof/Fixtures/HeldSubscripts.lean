@@ -213,8 +213,8 @@ private def checks (pick : Choice) (src : Source) (fn : SourceFn) : Bool :=
     (heldRows (reading pick) src fn pos).all fun row => sameCells pick src row.2
 
 private theorem checks_iff (pick : Choice) (src : Source) (fn : SourceFn) :
-    checks pick src fn = true ↔ EvaluatedCells (reading pick) src fn := by
-  simp only [checks, EvaluatedCells, List.all_eq_true, sameCells_iff]
+    checks pick src fn = true ↔ HeldCells (reading pick) src fn := by
+  simp only [checks, HeldCells, List.all_eq_true, sameCells_iff]
 
 private def accepts (pick : Choice) (program : String) : Option Bool := do
   let src ← sourceOf program

@@ -1,3 +1,4 @@
+import Whitefoot.SyntaxProof.DeliveryBasics
 import Whitefoot.DescribeStatements
 import Whitefoot.KnownReferents
 import Whitefoot.PathStands
@@ -199,6 +200,76 @@ def barePlace (p : Tree) : Bool :=
   | [.node "pbase" [.leaf _]] => true
   | [.node "pbase" [.leaf _], s] => isReferentStep s
   | _ => false
+
+/-- The suffixes of this operand that change when restored come from the
+evaluated rewrite of this very row. The tuple keeps the symbolic fuel
+independent of the fuel remaining in the operand walk. -/
+def StepOrigin (R : Reader) (src : SourceProgram) (f : Frame SourcePt) (fn : SourceFn)
+    (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree) (k : Tree) : Prop :=
+  k.prod = "psuffix" → written k = k ∨
+    ∃ row ∈ heldRows (R.params src) (R.source src) fn f.point.pos,
+      (∀ ph, row.1 = some ph → (SPt.of f.point).phase = ph) ∧
+      f.point.pos ∈ fnPositions fn ∧ written = row.2.written ∧
+      (∃ fuel, (row.2.stmt, rd, fuel, q, written) ∈
+        rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) ∧ k ∈ heldSteps row.2
+
+def RowOrigin (R : Reader) (src : SourceProgram) (f : Frame SourcePt) (fn : SourceFn)
+    (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree) (e : Tree) : Prop :=
+  ∀ k, DeliveryProof.Desc k e → StepOrigin R src f fn rd q written k
+
+namespace RowOrigin
+
+variable {R : Reader} {src : SourceProgram} {f : Frame SourcePt} {fn : SourceFn}
+  {rd : ActReads (R.setting src)} {q : SPos} {written : Tree → Tree} {e u : Tree}
+
+theorem plain : RowOrigin R src f fn rd q id e := fun _ _ _ => .inl rfl
+
+theorem below (o : RowOrigin R src f fn rd q written e) (d : DeliveryProof.Desc u e) :
+    RowOrigin R src f fn rd q written u := fun k h => o k (h.trans d)
+
+theorem kid (o : RowOrigin R src f fn rd q written e) (mem : u ∈ e.kids) :
+    RowOrigin R src f fn rd q written u := by
+  cases e with
+  | leaf _ => cases mem
+  | node p ks => exact o.below (.kid mem (.refl u))
+
+theorem node {p : String} {ks : List Tree} (other : p ≠ "psuffix")
+    (kids : ∀ k ∈ ks, RowOrigin R src f fn rd q written k) :
+    RowOrigin R src f fn rd q written (.node p ks) := by
+  intro k d is
+  rcases d.node_inv with rfl | ⟨t, ht, h⟩
+  · exact absurd is other
+  · exact kids t ht k h is
+
+theorem leaf {t : Tok} : RowOrigin R src f fn rd q written (.leaf t) := by
+  intro k d is
+  rw [d.leaf_inv] at is
+  simp [Tree.prod] at is
+
+theorem wrap {p : String} (o : RowOrigin R src f fn rd q written e) (other : p ≠ "psuffix") :
+    RowOrigin R src f fn rd q written (.node p [e]) :=
+  node other fun _ h => by cases List.mem_singleton.mp h; exact o
+
+theorem borrow (o : RowOrigin R src f fn rd q written e) :
+    RowOrigin R src f fn rd q written (borrowOf e) := by
+  refine wrap (p := "expr") ?_ (by decide)
+  refine wrap (p := "atom") ?_ (by decide)
+  refine node (p := "borrow_expr") (by decide) ?_
+  intro k h
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+  rcases h with rfl | rfl
+  · exact leaf
+  · exact o
+
+theorem cell (o : RowOrigin R src f fn rd q written e) (reads : R.Reads src)
+    (hf : fn ∈ (R.source src).fns) (mem : u ∈ e.kids) (suffix : u.prod = "psuffix") :
+    (R.params src).subscript (R.source src) (written u) = (R.params src).subscript (R.source src) u := by
+  rcases o.kid mem u (.refl u) suffix with same | ⟨row, hr, _, pos, back, _, step⟩
+  · rw [same]
+  · rw [back]
+    exact reads.places.heldCells fn hf _ pos row hr u step
+
+end RowOrigin
 
 /-- A place whose steps the reading speaks of at the position `q`, `written`
 giving the tree the source wrote: one it types there, or one with no steps to

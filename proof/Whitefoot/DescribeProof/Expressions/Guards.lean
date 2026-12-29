@@ -78,7 +78,7 @@ private theorem at_guard (positions : GuardPositions source) (site : HeaderSite 
     (fn_ : source.fn? pt.fn = some fn) {tree : Tree} {rd : ActReads σ} {fuel : Nat} {q : SPos} {w : Tree → Tree}
     (reads : (tree, rd, fuel, q, w) ∈ rowReads prm sp source fn pt)
     (test : atomicGuard? tree = some g) (typed : (q, w g) ∈ typedExprs fn) :
-    ∃ s, stmtAt fn.body pt.pos = some s ∧ s.stmt.prod = "atomic_stmt" ∧ atomicGuard? s.stmt = some g ∧
+    w = id ∧ ∃ s, stmtAt fn.body pt.pos = some s ∧ s.stmt.prod = "atomic_stmt" ∧ atomicGuard? s.stmt = some g ∧
       (pt.pos ++ [0, 0], g) ∈ typedExprs fn ∧
       ∀ act vs, (atomicHeaderAt prm source pt act).test vs =
         rowTest (withExpr prm source act rd.names fuel g guardResult) := by
@@ -104,7 +104,7 @@ private theorem at_guard (positions : GuardPositions source) (site : HeaderSite 
   · simp only [noMoves, List.map_nil, List.append] at other
     split at other
     · cases List.mem_singleton.mp other
-      refine ⟨s, here, atomic, test, typed, ?_⟩
+      refine ⟨rfl, s, here, atomic, test, typed, ?_⟩
       intro act vs
       simp only [atomicHeaderAt, atomicHeaderBy, fn_, posInfo, here, Option.map_some, selected, atomicHeader, test] <;> rfl
     · cases other
@@ -141,7 +141,7 @@ theorem guards_taken (places : PlacesStep) (forms : ReferencesForm) (entries : E
   intro roots active fin walk
   have runs := h.runsAt free (newest_reached so.execution)
   have site := waiting_site runs.toLandsAt found mode frames
-  obtain ⟨stmt, here, kind, guard, listed, same⟩ := at_guard (positions R src h.reads) site fn_ reads test inside
+  obtain ⟨rfl, stmt, here, kind, guard, listed, same⟩ := at_guard (positions R src h.reads) site fn_ reads test inside
   have mem := List.mem_of_find?_eq_some fn_
   have plain := guard_not_borrowed h.reads.types h.laws mem here kind guard listed
   have silent := SourceGuards.guard_of_accepted h.accepts.contexts mem here kind
@@ -159,7 +159,7 @@ theorem guards_taken (places : PlacesStep) (forms : ReferencesForm) (entries : E
     rw [List.append_nil]
     exact ⟨row.1, row.2.2⟩
   obtain ⟨actual, ran, taken⟩ := expression_taken (k := guardResult) (fuel := fuel) (later := []) (acc := []) given
-    (fun n => (operands_taken places forms entries given n).2) inside gives edge (given.namesPlaced row) stands
+    (fun n => (operands_taken places forms entries given n).2) inside .plain gives edge (given.namesPlaced row) stands
     (fun borrow => (borrow plain).elim) (fun ck kids exchange => (noSwap ck kids exchange).elim)
   exact test_end (fin := actual) ran walk taken
 

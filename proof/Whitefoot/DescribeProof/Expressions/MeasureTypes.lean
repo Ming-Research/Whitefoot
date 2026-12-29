@@ -112,7 +112,7 @@ theorem measure_selects (given : OperandPremises env start received m prior s f 
     rw [versionType_at wf at_ver typed] at type
     cases through : at_.through with
     | none =>
-      obtain ⟨on, is_, selects⟩ := edge1.own_selects prem.accepts prem.reads prem.laws given.fn_ listed (.inl typedPlace)
+      obtain ⟨on, is_, selects⟩ := edge1.own_selects prem.accepts prem.reads prem.laws given.fn_ listed (.inl typedPlace) cut.walked.2
         found through root at_ver typed
       cases is_ plain
       rw [self_] at selects
@@ -145,7 +145,7 @@ theorem measure_selects (given : OperandPremises env start received m prior s f 
     rw [pathTy_canonical] at leads
     obtain ⟨refTy, selects⟩ : ∃ refTy, RefSelects (R.params src) (R.source src) (R.setting src) st ref
         (reachedSteps (b.kids.drop 1)) [e] at_.path refTy := by
-      have selects := edge.ref_selects prem.accepts prem.reads prem.laws given.fn_ listed (.inl typedPlace) found through
+      have selects := edge.ref_selects prem.accepts prem.reads prem.laws given.fn_ listed (.inl typedPlace) cut.walked.2 found through
       rw [self_, ← is] at selects
       exact selects
     rw [selects.type, Option.bind_some] at refers

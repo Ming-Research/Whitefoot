@@ -236,18 +236,13 @@ def heldSteps (m : PartMove) : List Tree :=
 def PartMove.SameCells (m : PartMove) (prm : RowParams) (src : Source) : Prop :=
   ∀ s ∈ heldSteps m, prm.subscript src (m.written s) = prm.subscript src s
 
-def EvaluatedCells (prm : RowParams) (src : Source) (f : SourceFn) : Prop :=
-  ∀ pos ∈ fnPositions f, ∀ row ∈ heldRows prm src f pos, row.2.SameCells prm src
-
 /-- The rows' subscript cell at each step of a place over held values is the one at
 the step the source writes. The second row of a statement that moves a part reads
 such places: it borrows a place with the slot of a held value for a subscript or an
 endpoint of a run (`holdOperand`), and `PartMove.written` gives the source's place.
 A step keeps its bracket, by which the source tells it from every other. -/
 def HeldCells (prm : RowParams) (src : Source) (f : SourceFn) : Prop :=
-  ∀ (pos : SPos) (phase : Nat), ∀ m ∈ heldMoves prm src f pos phase, ∀ p : Tree,
-    (pos, m.written (placeExpr p)) ∈ typedExprs f → ∀ s ∈ p.kids.drop 1,
-      prm.subscript src (m.written s) = prm.subscript src s
+  ∀ pos ∈ fnPositions f, ∀ row ∈ heldRows prm src f pos, row.2.SameCells prm src
 
 /-- The rows and the setting select the same places.
 

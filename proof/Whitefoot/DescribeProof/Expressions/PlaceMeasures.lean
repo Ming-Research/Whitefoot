@@ -57,7 +57,7 @@ theorem stored_named (given : OperandPremises env start received m prior s f K f
     (mem : (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn)
     (measure : measured? (R.params src) (R.source src) (.node "place" ps) = some (.node "place" bs, how))
     (last : (Tree.node "place" ps).tokens.getLast? = some t) {fuel : Nat} {as : List (Act (R.setting src))} {at_ : PlaceAt}
-    (walked : WalkedOn fn q written (.node "place" bs))
+    (walked : WalkedOn R src f fn rd q written (.node "place" bs))
     (found : placeActs rd name fuel (.node "place" bs) = some (as, at_)) (measuring : at_.measuring name t.text = some act)
     {later st b c held out} (edge : K.Edge (as ++ act :: later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
     (taken : ActsTaken (R.setting src) st as b c held out) {row : Row Q} {evs : List RowEvent}
@@ -126,7 +126,8 @@ theorem stored_named (given : OperandPremises env start received m prior s f K f
 theorem stored_evaluated (given : OperandPremises env start received m prior s f K fn rd q written)
     (facts : CutFacts R src m prior s f fn rd q written) (measures : MeasureFacts R src m prior s f fn rd q written)
     {n : Nat} (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n + 1) {ps : List Tree}
-    (mem : (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn) {base : Tree} {how : MeasureRead}
+    (mem : (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd q written (.node "place" ps)) {base : Tree} {how : MeasureRead}
     (measure : measured? (R.params src) (R.source src) (.node "place" ps) = some (base, how))
     (stored : (∃ z, how = .constant z) ∨ ∃ path, how = .word path) {fuel' : Nat} {name x : String}
     {acts : List (Act (R.setting src))}
@@ -145,8 +146,9 @@ theorem stored_evaluated (given : OperandPremises env start received m prior s f
   obtain ⟨rfl, made⟩ := atomActs_measured (by rw [reading_measure listed]; exact measure) gives
   obtain ⟨fl, t, as, at_, act, last, found, measuring, rfl⟩ := measureActs_stored stored made
   obtain ⟨bs, e, rfl, split_⟩ := measured_base measure
-  have walked : WalkedOn fn q written (.node "place" bs) := by
-    refine ⟨[e], .inl ?_⟩
+  have walked : WalkedOn R src f fn rd q written (.node "place" bs) := by
+    rw [split_] at origin
+    refine ⟨⟨[e], .inl ?_⟩, origin_prefix origin rfl (fun _ hk => List.mem_append_left _ hk)⟩
     rw [split_] at mem
     exact mem
   have edge_ : K.Edge (as ++ act :: later) st b held := by
@@ -300,7 +302,8 @@ its base's binding refers to. -/
 theorem length_evaluated (given : OperandPremises env start received m prior s f K fn rd q written)
     (facts : CutFacts R src m prior s f fn rd q written) (measures : MeasureFacts R src m prior s f fn rd q written)
     {n : Nat} (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n + 1) {ps : List Tree}
-    (mem : (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn) {base : Tree} {how : MeasureRead}
+    (mem : (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd q written (.node "place" ps)) {base : Tree} {how : MeasureRead}
     (measure : measured? (R.params src) (R.source src) (.node "place" ps) = some (base, how))
     (length : how = .elements ∨ how = .entries) {fuel' : Nat} {name x : String} {acts : List (Act (R.setting src))}
     (gives : atomActs rd name (fuel' + 1) (.node "atom" [.node "place" ps]) = some (acts, x)) {later st b held acc}
@@ -325,7 +328,12 @@ theorem length_evaluated (given : OperandPremises env start received m prior s f
           (Held → Row Q) → Row Q) = fun k => withRunOf (R.params src) (R.source src) f.readAct rd.names fuel run
             fun h => withCount k h := funext fun k => (withAtom_elements measure k).trans (by rw [borrow] <;> rfl)
       rw [walk] at stands ⊢
-      refine (runs_found given facts atoms le (e := borrowOf base) borrow (length_typed given measure mem borrow ran) ran edge
+      have baseOrigin : RowOrigin R src f fn rd q written base := by
+        obtain ⟨bs, last, rfl, split_⟩ := measured_base measure
+        rw [split_] at origin
+        exact origin_prefix origin rfl (fun _ hk => List.mem_append_left _ hk)
+      refine (runs_found given facts atoms le (e := borrowOf base) borrow (length_typed given measure mem borrow ran)
+        baseOrigin.borrow ran edge
         placed stands).bind (V := fun h (k : Held → Row Q) => withCount k h) ?_
       intro events h h' c out taken left value alike beside
       exact count_evaluated given measures (K.edge_after ((Formed.walks_rootless rd fl).run _ _ _ _ ran) edge taken)
@@ -384,7 +392,7 @@ theorem length_evaluated (given : OperandPremises env start received m prior s f
 theorem reads_found (given : OperandPremises env start received m prior s f K fn rd q written)
     (facts : CutFacts R src m prior s f fn rd q written) (measures : MeasureFacts R src m prior s f fn rd q written)
     {n : Nat} (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n + 1) {p : Tree} (is : p.prod = "place")
-    (mem : (q, written (placeExpr p)) ∈ typedExprs fn) : AtomTaken K rd fuel (.node "atom" [p]) := by
+    (mem : (q, written (placeExpr p)) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written p) : AtomTaken K rd fuel (.node "atom" [p]) := by
   intro fuel' name acts x gives later st b held acc k edge placed stands
   refine .inr ?_
   cases fuel with
@@ -407,32 +415,32 @@ theorem reads_found (given : OperandPremises env start received m prior s f K fn
     have is : pr = "place" := is
     subst is
     cases measure : measured? (R.params src) (R.source src) (.node "place" ps) with
-    | none => exact place_read_evaluated given facts atoms (by omega) mem measure gives edge placed stands
+    | none => exact place_read_evaluated given facts atoms (by omega) mem origin measure gives edge placed stands
     | some made =>
       obtain ⟨base, how⟩ := made
       cases how with
       | constant z =>
-        exact stored_evaluated given facts measures atoms (by omega) mem measure (.inl ⟨z, rfl⟩) gives edge
+        exact stored_evaluated given facts measures atoms (by omega) mem origin measure (.inl ⟨z, rfl⟩) gives edge
           placed stands
       | word path =>
-        exact stored_evaluated given facts measures atoms (by omega) mem measure (.inr ⟨path, rfl⟩) gives
+        exact stored_evaluated given facts measures atoms (by omega) mem origin measure (.inr ⟨path, rfl⟩) gives
           edge placed stands
       | elements =>
-        exact length_evaluated given facts measures atoms (by omega) mem measure (.inl rfl) gives edge placed stands
+        exact length_evaluated given facts measures atoms (by omega) mem origin measure (.inl rfl) gives edge placed stands
       | entries =>
-        exact length_evaluated given facts measures atoms (by omega) mem measure (.inr rfl) gives edge placed stands
+        exact length_evaluated given facts measures atoms (by omega) mem origin measure (.inr rfl) gives edge placed stands
 
 /-- The step for places, from what the cuts of the edge have. -/
 theorem places_of_facts (given : OperandPremises env start received m prior s f K fn rd q written)
     (facts : CutFacts R src m prior s f fn rd q written) (measures : MeasureFacts R src m prior s f fn rd q written)
     {n : Nat} (atoms : AtomsTo K fn rd q written n) : PlacesTo K fn rd q written (n + 1) where
-  places := fun _ le _ is walked _ _ _ _ found _ _ _ _ _ _ edge placed stands =>
+  places := fun _ le _ is walked origin _ _ _ _ found _ _ _ _ _ _ edge placed stands =>
     Evaluated.map (g := fun h => h) (g' := fun h => h)
-      (places_found given facts atoms le is (.of_walked is walked) found edge placed stands)
+      (places_found given facts atoms le is (.of_walked is walked origin) found edge placed stands)
       (fun _ _ _ _ h => ⟨fun there => h.2.1 (.inl there), h.2.2⟩) fun _ _ same => same
-  runs := fun _ le _ _ borrowed mem _ _ _ _ gives _ _ _ _ _ _ edge placed stands =>
-    runs_found given facts atoms le borrowed mem gives edge placed stands
-  reads := fun _ le _ is mem => reads_found given facts measures atoms le is mem
+  runs := fun _ le _ _ borrowed mem origin _ _ _ _ gives _ _ _ _ _ _ edge placed stands =>
+    runs_found given facts atoms le borrowed mem origin gives edge placed stands
+  reads := fun _ le _ is mem origin => reads_found given facts measures atoms le is mem origin
 
 end Measures
 

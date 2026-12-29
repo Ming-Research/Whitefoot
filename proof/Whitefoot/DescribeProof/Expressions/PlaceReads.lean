@@ -290,6 +290,7 @@ theorem place_read_evaluated (given : OperandPremises env start received m prior
     (facts : CutFacts R src m prior s f fn rd q written)
     {n : Nat} (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n + 1) {ps : List Tree}
     (mem : (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd q written (.node "place" ps))
     (plain : measured? (R.params src) (R.source src) (.node "place" ps) = none) {fuel' : Nat} {name x : String}
     {acts : List (Act (R.setting src))}
     (gives : atomActs rd name (fuel' + 1) (.node "atom" [.node "place" ps]) = some (acts, x)) {later st b held acc}
@@ -313,7 +314,7 @@ theorem place_read_evaluated (given : OperandPremises env start received m prior
   have edge_ : K.Edge (as ++ act :: later) st b held := by
     rw [show as ++ act :: later = as ++ [act] ++ later by simp]
     exact edge
-  have walked : WalkedOn fn q written (.node "place" ps) := .of_walked rfl (.inl mem)
+  have walked : WalkedOn R src f fn rd q written (.node "place" ps) := .of_walked rfl (.inl mem) origin
   have rootless : Formed.Rootless as := (Formed.walks_rootless rd fuel').place _ _ _ found
   obtain ⟨goes, at_place, among⟩ := reading_goes reading
   refine (places_found given facts atoms le rfl walked found edge_ placed stands).bind_used

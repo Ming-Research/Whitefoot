@@ -75,7 +75,7 @@ def EndsStand (rd : ActReads (R.setting src)) (run : RunBorrow) (lo hi : String)
 fuel, and borrow no place. -/
 theorem ends_atoms (given : OperandPremises env start received m prior s f K fn rd q written) {n : Nat}
     (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n) {e : Tree} {run : RunBorrow}
-    (is : e.prod = "expr") (borrowed : borrowedRun e = some run) (mem : (q, written e) ∈ typedExprs fn) :
+    (is : e.prod = "expr") (borrowed : borrowedRun e = some run) (mem : (q, written e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written e) :
     (AtomTaken K rd fuel run.lo ∧ borrowedOutright (atomExpr run.lo) = none) ∧
       AtomTaken K rd fuel run.hi ∧ borrowedOutright (atomExpr run.hi) = none := by
   obtain ⟨w, permits, h⟩ := given.premises
@@ -84,8 +84,8 @@ theorem ends_atoms (given : OperandPremises env start received m prior s f K fn 
   obtain ⟨mv, held_, back, _, _⟩ := reading_written h.reads hf listed
   rw [back] at mem
   obtain ⟨⟨lo, loTyped, loPlain⟩, hi, hiTyped, hiPlain⟩ := run_ends h.reads hf held_ is borrowed mem
-  exact ⟨⟨atoms fuel le _ lo (by rw [back]; exact loTyped), loPlain⟩,
-    atoms fuel le _ hi (by rw [back]; exact hiTyped), hiPlain⟩
+  exact ⟨⟨atoms fuel le _ lo ⟨by rw [back]; exact loTyped, (origin_run origin borrowed).2.1⟩, loPlain⟩,
+    atoms fuel le _ hi ⟨by rw [back]; exact hiTyped, (origin_run origin borrowed).2.2⟩, hiPlain⟩
 
 /-- A run's endpoints are evaluated and the run is formed, of a base found already, and a
 walk goes on from it. -/
@@ -217,7 +217,7 @@ theorem referent_taken (given : OperandPremises env start received m prior s f K
     (scope : List.lookup x rd.names = some r) {k0 : Tree} {t : Tok} {mid : List Tree} (kids : k0.kids = [.leaf t])
     {fuel' : Nat} {as : List (Act (R.setting src))} {at_ : PlaceAt}
     (gives : stepsActs rd name fuel' 0 mid = some (as, at_.path)) (through : at_.through = some (name ++ " reference"))
-    (typed : ∀ k ∈ mid, ∀ a ∈ k.kids, a.prod = "atom" → (q, written (atomExpr a)) ∈ typedExprs fn)
+    (typed : ∀ k ∈ mid, ∀ a ∈ k.kids, a.prod = "atom" → ((q, written (atomExpr a)) ∈ typedExprs fn ∧ RowOrigin R src f fn rd q written a))
     {later st b held acc} {k : KeyedPlace → Row Q} {target : List ActPath}
     (edge : K.Edge ((.read (name ++ " reference") r [] :: as) ++ later) st b held)
     (placed : NamesPlaced rd.names f.readAct st b held)
@@ -284,7 +284,7 @@ theorem referent_taken (given : OperandPremises env start received m prior s f K
 /-- A place is found where its acts say (`Reached`). -/
 theorem place_taken (given : OperandPremises env start received m prior s f K fn rd q written) {n : Nat}
     (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n + 1) {p : Tree} (is : p.prod = "place")
-    (walked : WalkedOn fn q written p) {fuel' : Nat} {name : String} {acts : List (Act (R.setting src))} {at_ : PlaceAt}
+    (walked : WalkedOn R src f fn rd q written p) {fuel' : Nat} {name : String} {acts : List (Act (R.setting src))} {at_ : PlaceAt}
     (found : placeActs rd name fuel' p = some (acts, at_)) {later st b held acc} {k : KeyedPlace → Row Q}
     {target : List ActPath} (edge : K.Edge (acts ++ later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
     (needs : PlaceNeeds K rd (TypedAt fn q written) name p acts later at_ target st b held)
@@ -425,6 +425,7 @@ theorem place_taken (given : OperandPremises env start received m prior s f K fn
         have placed1 := placed.after taken0 rootlessBs
         obtain ⟨lower, upper⟩ := ends_atoms (fuel := left) given atoms (by omega)
           (e := borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [run.step]))) rfl borrows mem
+          (origin_range walked.2 is kids)
         refine formed_run given lower upper parts.lower parts.upper parts.forms.rootless
           (V := fun run' k => withElement (R.params src) (R.source src) f.readAct rd.names left run' rest k) edge1 placed1
           stands0 (fun z u c out row evs taken edge2 stands2 stand =>
@@ -434,7 +435,7 @@ theorem place_taken (given : OperandPremises env start received m prior s f K fn
           Formed.rootless_append (Formed.rootless_append ((Formed.walks_rootless rd fuel').atom _ _ _ parts.lower)
             ((Formed.walks_rootless rd fuel').atom _ _ _ parts.upper)) parts.forms.rootless
         have placed2 := placed1.after taken1 rootless1
-        have typedRest : ∀ k ∈ rest, ∀ a ∈ k.kids, a.prod = "atom" → (q, written (atomExpr a)) ∈ typedExprs fn :=
+        have typedRest : ∀ k ∈ rest, ∀ a ∈ k.kids, a.prod = "atom" → ((q, written (atomExpr a)) ∈ typedExprs fn ∧ RowOrigin R src f fn rd q written a) :=
           fun k hk => typed k (List.mem_append_right _ (List.mem_cons_of_mem _ hk))
         refine (element_taken given atoms (by omega) typedRest gives edge2 placed2 stands2
           (elements rb es h.selectors c0 out0 c out taken0 taken1 edge2 named)).says_of
@@ -472,7 +473,7 @@ def RunHeld {σ : StateSetting} (name : String) : Says σ Held := fun st _ v h =
 /-- A run that a typed expression borrows is the one its acts name. -/
 theorem run_taken (given : OperandPremises env start received m prior s f K fn rd q written) {n : Nat}
     (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n + 1) {e : Tree} {run : RunBorrow}
-    (borrowed : borrowedRun e = some run) (is : e.prod = "expr") (mem : (q, written e) ∈ typedExprs fn) {fuel' : Nat}
+    (borrowed : borrowedRun e = some run) (is : e.prod = "expr") (mem : (q, written e) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written e) {fuel' : Nat}
     {name : String} {bs ls us form : List (Act (R.setting src))} {at1 : PlaceAt} {lo hi : String} {ty : (R.setting src).Ty}
     {made : RunSource} (parts : RunActsOf rd name fuel' run e bs at1 ls lo us hi ty made form) {later st b held acc}
     {k : Held → Row Q} {target : List ActPath} (edge : K.Edge ((bs ++ ls ++ us ++ form) ++ later) st b held)
@@ -521,7 +522,7 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
           exact stands0
     have edge1 := K.edge_after rootlessBs edge0 taken0
     have placed1 := placed.after taken0 rootlessBs
-    obtain ⟨lower, upper⟩ := ends_atoms (fuel := left) given atoms small is borrowed mem
+    obtain ⟨lower, upper⟩ := ends_atoms (fuel := left) given atoms small is borrowed mem origin
     refine formed_run given lower upper parts.lower parts.upper parts.forms.rootless
       (V := fun r k => k r) edge1 placed1 stands0 (fun z u c out row evs taken edge2 stands2 stand =>
         needs.cut above of_ h c0 out0 z u c out row evs taken0 value0 taken edge2 stands2 stand) ?_
@@ -536,6 +537,7 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
   have seen := run_seen prem.reads hf held_ is borrowed (by rw [← back]; exact mem)
   have basePlace : run.base.prod = "place" := seen.1
   have baseTyped : Walked fn q written run.base := .inl (by rw [back]; exact seen.2.1)
+  have baseOrigin := (origin_run origin borrowed).1 basePlace
   match fuel, le, stands with
   | 0, _, _ =>
     have walk : (withRunOf (R.params src) (R.source src) f.readAct rd.names 0 run : (Held → Row Q) → Row Q) =
@@ -586,7 +588,7 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
             fun h => withEnds (R.params src) (R.source src) f.readAct rd.names (fuel + 1) run.step run.lo run.hi k h.1 :=
         funext fun k => withRunOf_base borrows baseParts.steps scope fuel k
       rw [walk] at stands ⊢
-      obtain ⟨typed, _⟩ := walked_steps given basePlace baseTyped kids
+      obtain ⟨typed, _⟩ := walkedOn_steps given basePlace (.of_walked basePlace baseTyped baseOrigin) kids
       refine (base_taken given atoms (by omega) scope baseParts typed edge0 placed (needs.base.past r) stands).bind_late
         needs.apart (V := fun h k => withEnds (R.params src) (R.source src) f.readAct rd.names (fuel + 1) run.step run.lo
           run.hi k h.1) ?_
@@ -640,7 +642,7 @@ theorem run_taken (given : OperandPremises env start received m prior s f K fn r
         rw [withRunOf, none_]
         rfl
       rw [walk] at stands ⊢
-      refine (place_taken given atoms (by omega) basePlace (.of_walked basePlace baseTyped) parts.base edge0 placed needs.base stands).bind_late
+      refine (place_taken given atoms (by omega) basePlace (.of_walked basePlace baseTyped baseOrigin) parts.base edge0 placed needs.base stands).bind_late
         needs.apart (V := fun kp k => withEnds (R.params src) (R.source src) f.readAct rd.names (fuel + 1) run.step run.lo
           run.hi k (KeyedPlace.borrowed kp)) ?_
       intro evs h h' c0 out0 taken0 _ value0 alike stands0

@@ -92,11 +92,11 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
   have offsets := reached.offsets
   obtain ⟨name, fuel, acts, st0, b, held, found, edge, placed, taken, is⟩ := cut.acts
   have wf := (thr.stands.edge.formed prem.accepts prem.reads prem.laws).1
-  obtain ⟨next, onward⟩ := cut.walked
+  obtain ⟨next, onward⟩ := cut.walked.1
   obtain ⟨refTy, selects⟩ : ∃ refTy, RefSelects (R.params src) (R.source src) (R.setting src) T ref
       (reachedSteps (p.kids.drop 1)) (next.map written) at_.path refTy := by
     rw [is]
-    exact edge.ref_selects prem.accepts prem.reads prem.laws given.fn_ listed onward found goes
+    exact edge.ref_selects prem.accepts prem.reads prem.laws given.fn_ listed onward cut.walked.2 found goes
   have type := selects.type
   obtain ⟨ty, refers⟩ : ∃ ty, (R.setting src).referent refTy = some ty := by
     rcases selects.refers with empty | some_

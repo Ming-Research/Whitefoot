@@ -315,7 +315,7 @@ structure RefFound (p : Tree) (at_ : PlaceAt) (ref name : String) (fuel : Nat)
     (acts later : List (Act (R.setting src))) (st0 T : State (R.setting src)) (b c : ArrivalAt (R.setting src))
     (held out : SValuation → Prop) (v : SValuation) (h : Held) (refTy ty : (R.setting src).Ty) : Prop where
   is : p.prod = "place"
-  walked : WalkedOn fn q written p
+  walked : WalkedOn R src f fn rd q written p
   goes : at_.through = some ref
   found : placeActs rd name fuel p = some (acts, at_)
   edge : OnEdge R src m prior s f (acts ++ later) st0 b held

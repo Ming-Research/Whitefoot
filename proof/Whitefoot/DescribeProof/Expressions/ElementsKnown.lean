@@ -78,7 +78,7 @@ theorem elements_known (given : OperandPremises env start received m prior s f K
     (H : RunsHeld R src m prior s f fn rd q written) {p : Tree} {name : String} {fuel : Nat}
     {before as later : List (Act (R.setting src))} {at_ : PlaceAt} {st : State (R.setting src)}
     {b c : ArrivalAt (R.setting src)} {held out : SValuation → Prop} {ref : String} {rb : RunBase} {es ks : List Place}
-    (is : p.prod = "place") (walked : WalkedOn fn q written p)
+    (is : p.prod = "place") (walked : WalkedOn R src f fn rd q written p)
     (found : placeActs rd name fuel p = some (before ++ as, at_)) (through : at_.through = some ref)
     (makes : ActsMake before ref) (edge : OnEdge R src m prior s f (before ++ (as ++ later)) st b held)
     (placed : NamesPlaced rd.names f.readAct st b held) (taken : ActsTaken (R.setting src) st before b c held out)

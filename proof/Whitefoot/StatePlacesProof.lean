@@ -145,7 +145,7 @@ theorem PlacesRead.of_places {src : Source} {prm : RowParams} {sp : SourceStateP
     (cells : ∀ s t : Tree, prm.subscript src s = prm.subscript src t) :
     PlacesRead src prm sp where
   places f hf := ⟨rootTy f, pageTy, pages, types f hf, places f hf⟩
-  heldCells _ _ _ _ _ _ _ _ _ _ := cells _ _
+  heldCells _ _ _ _ _ _ _ _ := cells _ _
   measures := measures
   constructions := by
     intro f hf x hx ck tag names t hk hr

@@ -324,7 +324,7 @@ def ElementSays (prm : RowParams) (source : Source) (es keys : List Place) (step
 walk stops, which `past` says of its acts. -/
 theorem element_taken (given : OperandPremises env start received m prior s f K fn rd q written) {n : Nat}
     (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n) {steps : List Tree}
-    (typed : ∀ s ∈ steps, ∀ a ∈ s.kids, a.prod = "atom" → (q, written (atomExpr a)) ∈ typedExprs fn)
+    (typed : ∀ s ∈ steps, ∀ a ∈ s.kids, a.prod = "atom" → ((q, written (atomExpr a)) ∈ typedExprs fn ∧ RowOrigin R src f fn rd q written a))
     {base : RunBase} {es keys : List Place} {name : String} {j fuel' : Nat} {acts : List (Act (R.setting src))}
     {path : SPath} (gives : stepsActs rd name fuel' j steps = some (acts, path)) {later st b held acc k target}
     (edge : K.Edge (acts ++ later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
@@ -399,7 +399,7 @@ theorem element_taken (given : OperandPremises env start received m prior s f K 
           simp only [derefStep, selected, Option.map_none]
         refine .inl ⟨_, by rw [out_]; exact K.outside _ _, ?_⟩
         exact past ak _ fuel' as bs i tail z b1 out one
-          (typed t List.mem_cons_self _ (by rw [kids]; exact List.mem_cons_of_mem _ List.mem_cons_self) rfl) rfl rfl taken value (List.getElem?_eq_none_iff.1 selected)
+          (typed t List.mem_cons_self _ (by rw [kids]; exact List.mem_cons_of_mem _ List.mem_cons_self) rfl).1 rfl rfl taken value (List.getElem?_eq_none_iff.1 selected)
       | some el =>
         have walk : (afterElement (R.params src) (R.source src) f.readAct rd.names fuel (.range base es keys) rest
             (.owned (.int 64 false z)) : (KeyedPlace → Row Q) → Row Q) =
@@ -416,7 +416,7 @@ theorem element_taken (given : OperandPremises env start received m prior s f K 
         obtain ⟨ty, expr, node⟩ := (given.edge edge_).next.given prem.accepts prem.reads prem.laws given.fn_ listed
           (e := atomExpr (.node "atom" ak)) (typed t List.mem_cons_self _ (by
             rw [kids]
-            exact List.mem_cons_of_mem _ List.mem_cons_self) rfl) (exprActs_atom.trans one)
+            exact List.mem_cons_of_mem _ List.mem_cons_self) rfl).1 (exprActs_atom.trans one)
         have valued := valued_kept prem.laws taken1 wf formed rootless' (fun v o c => ⟨(value v o c).1,
           fun h' t' content type => by
             cases (value v o c).1.symm.trans content

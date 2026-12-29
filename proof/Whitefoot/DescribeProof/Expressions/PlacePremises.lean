@@ -50,7 +50,7 @@ place's acts. -/
 structure ThroughCut (p : Tree) (at_ : PlaceAt) (ref : String) (after later : List (Act (R.setting src)))
     (st : State (R.setting src)) (c : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop where
   is : p.prod = "place"
-  walked : WalkedOn fn q written p
+  walked : WalkedOn R src f fn rd q written p
   through : at_.through = some ref
   acts : ∃ name fuel done st0 b held, placeActs rd name fuel p = some (done ++ after, at_) ∧ ActsMake done ref ∧
     OnEdge R src m prior s f (done ++ (after ++ later)) st0 b held ∧ NamesPlaced rd.names f.readAct st0 b held ∧
@@ -63,7 +63,7 @@ through has been given. -/
 structure MadeCut (p : Tree) (at_ : PlaceAt) (ref : String) (after later : List (Act (R.setting src)))
     (st : State (R.setting src)) (c : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop where
   is : p.prod = "place"
-  walked : WalkedOn fn q written p
+  walked : WalkedOn R src f fn rd q written p
   through : at_.through = some ref
   acts : ∃ name fuel done st0 b held, placeActs rd name fuel p = some (done ++ after, at_) ∧ ActsMake done ref ∧
     OnEdge R src m prior s f (done ++ (after ++ later)) st0 b held ∧ NamesPlaced rd.names f.readAct st0 b held ∧
@@ -232,7 +232,7 @@ and its endpoints (#2272). -/
 def RunsNamed : Prop :=
   ∀ {name fuel run e bs at1 ls lo us hi ty made form later st b c0 c held out0 out above h z u},
     RunActsOf rd name fuel run e bs at1 ls lo us hi ty made form → borrowedRun e = some run →
-    (q, written e) ∈ typedExprs fn → e.prod = "expr" →
+    (q, written e) ∈ typedExprs fn → RowOrigin R src f fn rd q written e → e.prod = "expr" →
     OnEdge R src m prior s f (bs ++ ((ls ++ us) ++ (form ++ later))) st b held →
     NamesPlaced rd.names f.readAct st b held → ActsTaken (R.setting src) st bs b c0 held out0 →
     (above = run.base.kids.drop 1 ∨ above = reachedSteps (run.base.kids.drop 1)) →

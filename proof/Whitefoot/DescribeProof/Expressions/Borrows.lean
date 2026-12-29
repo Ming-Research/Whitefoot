@@ -739,7 +739,8 @@ theorem length_keys (given : OperandPremises env start received m prior s f K fn
 theorem borrow_taken (forms : ReferencesForm) (entries : EntriesForm)
     (given : OperandPremises env start received m prior s f K fn rd q written)
     {n fuel : Nat} (le : fuel ≤ n) (places : PlacesTo K fn rd q written n) {o p : Tree}
-    (typed : (q, written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) ∈ typedExprs fn) :
+    (typed : (q, written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd q written (.node "atom" [.node "borrow_expr" [o, p]])) :
     AtomTaken K rd fuel (.node "atom" [.node "borrow_expr" [o, p]]) := by
   intro fuel' name acts x gives later st b held acc k edge placed stands
   obtain ⟨w, permits, h⟩ := given.premises
@@ -771,7 +772,7 @@ theorem borrow_taken (forms : ReferencesForm) (entries : EntriesForm)
         withRunOf (R.params src) (R.source src) f.readAct rd.names fuel run_ :=
       funext fun k => withAtom_run kids run k
     rw [walk] at stands ⊢
-    exact .inr (places.runs fuel (by omega) (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) run_ run typed fuel' name
+    exact .inr (places.runs fuel (by omega) (atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) run_ run typed (origin.wrap (by decide)) fuel' name
       acts made found later st b held acc k edge placed stands)
   | none =>
     obtain ⟨named, as, at_, ty, form, found, given_, forming, rfl⟩ := atomActs_borrow run gives
@@ -841,7 +842,8 @@ theorem borrow_taken (forms : ReferencesForm) (entries : EntriesForm)
     have edge_ : K.Edge (as ++ form :: later) st b held := by
       rw [show as ++ form :: later = as ++ [form] ++ later by simp]
       exact edge
-    have first := places.places fuel (by omega) p isPlace (.inl typedPlace) fuel' name as at_ found (form :: later) st b
+    have first := places.places fuel (by omega) p isPlace (.inl typedPlace)
+      ((origin.kid (u := .node "borrow_expr" [o, p]) List.mem_cons_self).kid (List.mem_cons_of_mem _ List.mem_cons_self)) fuel' name as at_ found (form :: later) st b
       held acc _ edge_ placed stands
     have rootless : Formed.Rootless as := fun act mem =>
       Formed.atom_rootless gives act (List.mem_append_left _ mem)
@@ -900,7 +902,7 @@ theorem borrow_taken (forms : ReferencesForm) (entries : EntriesForm)
 theorem atoms_taken (forms : ReferencesForm) (entries : EntriesForm)
     (given : OperandPremises env start received m prior s f K fn rd q written) {n : Nat}
     (places : PlacesTo K fn rd q written n) : AtomsTo K fn rd q written n := by
-  intro fuel le a is typed fuel' name acts x gives
+  rintro fuel le a is ⟨typed, origin⟩ fuel' name acts x gives
   obtain ⟨w, permits, h⟩ := given.premises
   obtain ⟨tree, top, listed⟩ := given.reads
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
@@ -908,7 +910,7 @@ theorem atoms_taken (forms : ReferencesForm) (entries : EntriesForm)
   obtain ⟨ak, rfl⟩ := node_of is (by decide)
   rcases acts_kids gives with ⟨t, rfl⟩ | ⟨o, p, rfl⟩ | ⟨o, p, rfl⟩ | ⟨p, rfl, leaf, borrow⟩
   · exact literal_taken given typed fuel' name acts x gives
-  · exact borrow_taken forms entries given le places typed fuel' name acts x gives
+  · exact borrow_taken forms entries given le places typed origin fuel' name acts x gives
   · exact move_taken given typed fuel' name acts x gives
   · have isPlace : p.prod = "place" := by
       rw [back, written_expr, written_single] at typed
@@ -921,7 +923,7 @@ theorem atoms_taken (forms : ReferencesForm) (entries : EntriesForm)
         have is : p.prod = "borrow_expr" := (written_prod held_ p).symm.trans (by rw [e] <;> rfl)
         obtain ⟨l, rfl⟩ := node_of is (by decide)
         exact absurd rfl (borrow l)
-    exact places.reads fuel le p isPlace typed fuel' name acts x gives
+    exact places.reads fuel le p isPlace typed (origin.kid List.mem_cons_self) fuel' name acts x gives
 
 /-- Atoms and places are taken, whatever fuel they are walked with. -/
 theorem operands_taken (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)

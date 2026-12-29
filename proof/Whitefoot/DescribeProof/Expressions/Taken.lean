@@ -79,7 +79,7 @@ theorem values_of_exchange (places : PlacesStep) (forms : ReferencesForm) (entri
     (writes : EveryDescribed WritesTake)
     (others : OthersAndAtomic) (exchange : EveryDescribed RowExchanges) : EveryDescribed ValuesTake := by
   intro R w permits src env start received h free m prior so s f strand ready found fn fn_ tree rd fuel q written
-    reads e inside name acts x gives st a held acc row
+    reads e inside origin name acts x gives st a held acc row
   refine ⟨row.1.typed h.accepts h.reads h.laws fn_ reads inside gives, ?_⟩
   rintro ⟨k, u, prefix_, kept⟩ fin walk target
   have runs := h.runsAt free (newest_reached so.execution)
@@ -98,7 +98,7 @@ theorem values_of_exchange (places : PlacesStep) (forms : ReferencesForm) (entri
   have present : BorrowPresent K e (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) a.store :=
     fun borrow t es p ks other => target borrow t es p ks (Walks.unique walk other)
   obtain ⟨_, actual, taken⟩ := expression_taken (k := k) (fuel := fuel) (later := []) given
-    (fun n => (operands_taken places forms entries given n).2) inside gives edge (given.namesPlaced row) stands present
+    (fun n => (operands_taken places forms entries given n).2) inside origin gives edge (given.namesPlaced row) stands present
     (fun ck kids swaps => exchange R w permits src env start received h free m prior so s f strand ready found
       plain fn fn_ tree rd fuel q written reads e inside ck kids swaps name acts x gives st a held acc row k stands takes)
   rw [Walks.unique walk actual]

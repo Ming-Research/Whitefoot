@@ -283,13 +283,48 @@ theorem walked_steps (given : OperandPremises env start received m prior s f K f
           simp only [List.length_append, List.length_cons, List.length_nil] at n
           omega
 
+/-- Keeping a prefix leaves every retained suffix, including its offsets, unchanged. -/
+theorem origin_prefix {p : Tree} (origin : RowOrigin R src f fn rd q written p)
+    (is : p.prod = "place") {ks : List Tree} (sub : ∀ k ∈ ks, k ∈ p.kids) :
+    RowOrigin R src f fn rd q written (.node p.prod ks) :=
+  .node (by rw [is]; decide) fun k hk => origin.kid (sub k hk)
+
+theorem origin_range {p : Tree} (origin : RowOrigin R src f fn rd q written p)
+    (is : p.prod = "place") {x : Tok} {above rest : List Tree} {step : Tree}
+    (kids : p.kids = .node "pbase" [.leaf x] :: (above ++ step :: rest)) :
+    RowOrigin R src f fn rd q written (borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [step]))) := by
+  apply RowOrigin.borrow
+  apply origin_prefix origin is
+  intro k hk
+  rw [kids]
+  simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hk ⊢
+  grind
+
+theorem origin_run {e : Tree} {run : RunBorrow} (origin : RowOrigin R src f fn rd q written e)
+    (borrowed : borrowedRun e = some run) :
+    (run.base.prod = "place" → RowOrigin R src f fn rd q written run.base) ∧
+      RowOrigin R src f fn rd q written run.lo ∧ RowOrigin R src f fn rd q written run.hi := by
+  obtain ⟨o, p, shape, found⟩ := borrowed_shape borrowed
+  have place := ((origin.kid (u := .node "atom" [.node "borrow_expr" [o, p]]) (by rw [shape]; exact List.mem_cons_self)).kid
+    (u := .node "borrow_expr" [o, p]) List.mem_cons_self).kid (u := p) (List.mem_cons_of_mem _ List.mem_cons_self)
+  obtain ⟨step, x, rest, d, kids, tail⟩ := run_step found
+  have last := place.kid step
+  refine ⟨?_, last.kid (by rw [kids]; exact List.mem_cons_of_mem _ List.mem_cons_self), ?_⟩
+  · rw [(run_borrow_parts found).2.2.1]
+    exact fun is => origin_prefix place is (fun _ hk => List.dropLast_subset _ hk)
+  · have ending := last.kid (u := .node "range_tail" [d, run.hi]) (by
+      rw [kids]
+      exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_of_find?_eq_some tail)))
+    exact ending.kid (List.mem_cons_of_mem _ List.mem_cons_self)
+
 /-- A place that a walked one goes on from, or that one itself: what comes before the last
 steps of a walked place, as the place a measure is read of does. -/
-def WalkedOn (fn : SourceFn) (q : SPos) (written : Tree → Tree) (p : Tree) : Prop :=
-  ∃ more, Walked fn q written (.node p.prod (p.kids ++ more))
+def WalkedOn (R : Reader) (src : SourceProgram) (f : Frame SourcePt) (fn : SourceFn) (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree) (p : Tree) : Prop :=
+  (∃ more, Walked fn q written (.node p.prod (p.kids ++ more))) ∧ RowOrigin R src f fn rd q written p
 
 theorem WalkedOn.of_walked {fn : SourceFn} {q : SPos} {written : Tree → Tree} {p : Tree} (is : p.prod = "place")
-    (walked : Walked fn q written p) : WalkedOn fn q written p := by
+    (walked : Walked fn q written p) (origin : RowOrigin R src f fn rd q written p) : WalkedOn R src f fn rd q written p := by
+  refine ⟨?_, origin⟩
   cases p with
   | leaf t => exact absurd is (by simp [Tree.prod])
   | node pr ks =>
@@ -300,18 +335,19 @@ theorem WalkedOn.of_walked {fn : SourceFn} {q : SPos} {written : Tree → Tree} 
 /-- What `walked_steps` gives of a walked place, it gives of the places that one goes on
 from. -/
 theorem walkedOn_steps (given : OperandPremises env start received m prior s f K fn rd q written) {p : Tree} {x : Tok}
-    {steps : List Tree} (is : p.prod = "place") (on : WalkedOn fn q written p)
+    {steps : List Tree} (is : p.prod = "place") (on : WalkedOn R src f fn rd q written p)
     (kids : p.kids = .node "pbase" [.leaf x] :: steps) :
-    (∀ k ∈ steps, ∀ a ∈ k.kids, a.prod = "atom" → (q, written (atomExpr a)) ∈ typedExprs fn) ∧
+    (∀ k ∈ steps, ∀ a ∈ k.kids, a.prod = "atom" → ((q, written (atomExpr a)) ∈ typedExprs fn ∧ RowOrigin R src f fn rd q written a)) ∧
       ∀ above k rest, steps = above ++ k :: rest → (∀ a ∈ above, hasNode a.kids "range_tail" = false) →
         hasNode k.kids "range_tail" = true →
         (q, written (borrowOf (.node p.prod ((.node "pbase" [.leaf x] :: above) ++ [k])))) ∈ typedExprs fn := by
-  obtain ⟨more, walked⟩ := on
+  obtain ⟨more, walked⟩ := on.1
   obtain ⟨typed, ranged⟩ := walked_steps given (p := .node p.prod (p.kids ++ more)) (x := x) (steps := steps ++ more) is
     walked (by
       show p.kids ++ more = _
       rw [kids, List.cons_append])
-  refine ⟨fun k hk => typed k (List.mem_append_left _ hk), fun above k rest split => ?_⟩
+  refine ⟨fun k hk a ha atom => ⟨typed k (List.mem_append_left _ hk) a ha atom,
+    (on.2.kid (u := k) (by rw [kids]; exact List.mem_cons_of_mem _ hk)).kid ha⟩, fun above k rest split => ?_⟩
   exact ranged above k (rest ++ more) (by rw [split, List.append_assoc, List.cons_append])
 
 /-- The walk reads the whole of a binding, which its act names. -/
@@ -396,7 +432,7 @@ theorem base_taken (given : OperandPremises env start received m prior s f K fn 
     (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n) {x r name : String}
     (scope : List.lookup x rd.names = some r) {above : List Tree} {acts : List (Act (R.setting src))} {at_ : PlaceAt}
     (parts : BaseActs rd name r above acts at_)
-    (typed : ∀ k ∈ above, ∀ a ∈ k.kids, a.prod = "atom" → (q, written (atomExpr a)) ∈ typedExprs fn)
+    (typed : ∀ k ∈ above, ∀ a ∈ k.kids, a.prod = "atom" → ((q, written (atomExpr a)) ∈ typedExprs fn ∧ RowOrigin R src f fn rd q written a))
     {later st b held acc} {J : Held × Nat → Row Q} {target : List ActPath} (edge : K.Edge (acts ++ later) st b held)
     (placed : NamesPlaced rd.names f.readAct st b held)
     (past : ∀ as base es ks c out, acts = .read (name ++ " reference") r [] :: as →
@@ -493,7 +529,7 @@ theorem base_taken (given : OperandPremises env start received m prior s f K fn 
         (.nil _ _ _) rfl fun v holds covers => .inl ⟨_, below, through, path, value v holds covers⟩
     | cons t1 ts =>
       have each := steps_shapes gives
-      have typed' : ∀ k ∈ t1 :: ts, ∀ a ∈ k.kids, a.prod = "atom" → (q, written (atomExpr a)) ∈ typedExprs fn :=
+      have typed' : ∀ k ∈ t1 :: ts, ∀ a ∈ k.kids, a.prod = "atom" → ((q, written (atomExpr a)) ∈ typedExprs fn ∧ RowOrigin R src f fn rd q written a) :=
         fun k hk => typed k (List.mem_cons_of_mem _ hk)
       have rootless' := (Formed.walks_rootless rd fuel').steps name 0 (t1 :: ts) _ gives
       let more : Held → (Held × Nat → Row Q) → Row Q := fun h J =>

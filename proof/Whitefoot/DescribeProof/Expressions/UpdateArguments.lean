@@ -178,6 +178,7 @@ theorem update_tail (H : Known w permits src env start received m prior) (ready 
     (typed : (f.point.pos, written (placeExpr place)) ∈ typedExprs fn)
     (more : PartsOf rd fuel (others.map (·.2)) (ps.map fun p => (p.2.1, p.2.2.1)))
     (rest : ∀ n ∈ others.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ others.map (·.2), RowOrigin R src f fn rd f.point.pos written n)
     (transfer : FormsProof.OnEdge R src f st (head.2.1 ++ ps.flatMap (·.2.1)))
     (edge : EdgeOf R src m prior s f (head.2.1 ++ ps.flatMap (·.2.1)) st (R.reading src m prior s f) inputs)
     (placed : NamesPlaced rd.names f.readAct st (R.reading src m prior s f) inputs)
@@ -214,7 +215,7 @@ theorem update_tail (H : Known w permits src env start received m prior) (ready 
     ready (fun e => e) (fun stands => RowAt.valid stands)
   have walked := arguments_evaluated given (fun n => (operands_taken H.places H.forms H.entries given n).2)
     (later := []) (fuel := fuel') (k := fin) (st := st.applyAll head.2.1) (b := b)
-    (held := out) (acc := acc) more rest (by rw [List.append_nil]; exact next) (placed.after first quiet) row
+    (held := out) (acc := acc) more rest origins (by rw [List.append_nil]; exact next) (placed.after first quiet) row
     present
   cases walked with
   | stops why walk _ =>
@@ -277,6 +278,7 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
     (names : ∀ x y : String, nm s!"argument {x}" = nm s!"argument {y}" → x = y)
     (is : place.prod = "place") (typed : (f.point.pos, written (placeExpr place)) ∈ typedExprs fn)
     (rest : ∀ n ∈ others.map (·.2), n.prod = "atom" ∧ (f.point.pos, written (atomExpr n)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ others.map (·.2), RowOrigin R src f fn rd f.point.pos written n)
     {fuel' : Nat} {fin : Place → Held → List (String × Held) → Row SourcePt}
     {Q : List (String × Held) → Control SourcePt → Prop}
     (row : Code.rowAt (R.code src) f.point f.act =
@@ -344,7 +346,7 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
   obtain ⟨last, replay, same⟩ := replay
   obtain ⟨b', out', args', captured, agree, entered⟩ :=
     update_tail H ready found (store := store) (param := param) at_ (H.begin_walk state stands) (a := a) (head := head) (ps := ps)
-      one typed more rest on edge placed first says (fuel' := fuel') (fin := fin q y) (Q := Q) next replay
+      one typed more rest origins on edge placed first says (fuel' := fuel') (fin := fin q y) (Q := Q) next replay
       (present q y b.store t acc path off last replay (same.imp id And.left)) (fun xs t' acc' ended => by
         obtain ⟨eq, passed⟩ := ends q y xs t' acc' last ended
         refine ⟨eq, passed, ?_⟩
