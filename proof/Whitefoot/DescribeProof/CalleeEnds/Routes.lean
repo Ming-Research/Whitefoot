@@ -101,9 +101,8 @@ theorem route_fresh (formed : info.clausesFormed = true) (apart : RouteNamesApar
   rw [params]
   exact List.mem_map.2 ⟨_, mem, rfl⟩
 
-theorem exit_route_fits (formed : info.clausesFormed = true) (apart : RouteNamesApart σ info.contract)
-    (params : info.contract.params = info.ctx.params.map (·.1)) {o : Obligation} {i : Nat} {rt : Route}
-    (routed : exitRoute info.contract o = some (i, rt)) : RouteFits σ info.contract info.resultTy rt := by
+theorem route_of_exit {c : Contract} {o : Obligation} {i : Nat} {rt : Route}
+    (routed : exitRoute c o = some (i, rt)) : ∃ e ∈ c.ensures, e.route = some rt := by
   unfold exitRoute at routed
   split at routed <;> simp only [Option.bind_eq_bind, Option.bind_some, Option.bind_none,
     Option.bind_eq_some_iff] at routed
@@ -111,7 +110,13 @@ theorem exit_route_fits (formed : info.clausesFormed = true) (apart : RouteNames
     | (cases routed; done)
     | (obtain ⟨e, at_, r, route, eq⟩ := routed
        cases eq
-       exact route_fits formed apart params (List.mem_of_getElem? at_) route)
+       exact ⟨e, List.mem_of_getElem? at_, route⟩)
+
+theorem exit_route_fits (formed : info.clausesFormed = true) (apart : RouteNamesApart σ info.contract)
+    (params : info.contract.params = info.ctx.params.map (·.1)) {o : Obligation} {i : Nat} {rt : Route}
+    (routed : exitRoute info.contract o = some (i, rt)) : RouteFits σ info.contract info.resultTy rt := by
+  obtain ⟨e, he, route⟩ := route_of_exit routed
+  exact route_fits formed apart params he route
 
 /-- The names read by an owed clause have entries of their declared
 types. A read through a reference cannot start at an owned value. -/
