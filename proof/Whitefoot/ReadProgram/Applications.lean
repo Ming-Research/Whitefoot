@@ -29,7 +29,7 @@ def Built.relationInput (b : Built) : ChapterInput where
   rowPaths _ _ := []
   rowWrites _ := []
   rowOp _ := none
-  rowStored _ _ := none
+  constructed _ _ := none
   rowRefs _ := []
   component _ := []
   Carried := Empty
