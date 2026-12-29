@@ -206,15 +206,23 @@ def nestedTransfers (c : SiteCode) (env : Env) (w : RefFlow) :
       return []
     return go
 
+/-- Each layer can independently run in order or overlap. The nested launch
+has its member's origin even when both layers use the same strand. -/
+def schedules (nested : Bool) : List Env :=
+  [taking.inOrder, taking.unordered] ++
+    if nested then [{ taking.unordered with overlap := fun origin _ => origin.isEmpty },
+                    { taking.unordered with overlap := fun origin _ => !origin.isEmpty }]
+    else []
+
 #eval show IO Unit from do
   let problems := [rebound 4, rebound 5, indexed].flatMap fun p =>
     let c := p.code
     match flowOf c.base.params p.source p.source.entryPt with
     | none => ["missing entry flow"]
-    | some w => wrong p ++ [taking.inOrder, taking.unordered].flatMap fun env =>
+    | some w => wrong p ++ (schedules (p.name == indexed.name)).flatMap fun env =>
       let run := if p.name == indexed.name then nestedTransfers else transfers
       (run c env w fuel {} (Machine.start c)).map fun msg =>
-        s!"{p.name}, overlap {env.overlap [] 0}: {msg}"
+        s!"{p.name}, outer {env.overlap [] 0}, inner {env.overlap [0] 0}: {msg}"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 end OuterReferencesRunTesting
