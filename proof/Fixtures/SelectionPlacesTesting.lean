@@ -62,7 +62,8 @@ private def types : List (String × MT) :=
    ("byte", one Ty.u8), ("byte^", .owned Ty.u8), ("mark", .owned Ty.bool), ("tables", .ref (.run false mapT)),
    ("groups", one (Ty.prelude "Entries" [keysT])), ("grid", one (Ty.prelude "Entries" [mapT])),
    ("groups^[0_u64]", .owned (Ty.option keysT)), ("None<KeySet>()", .owned (Ty.option keysT)),
-   ("grid^[0_u64]", .owned (Ty.option mapT)), ("shelved", .owned (Ty.prelude "Array" [mapT] [.lit 2])), ("mapped", one mapT)] ++
+   ("grid^[0_u64]", .owned (Ty.option mapT)), ("shelved", .owned (Ty.prelude "Array" [mapT] [.lit 2])), ("mapped", one mapT),
+   ("tables^", .owned (.run false mapT))] ++
   ["run", "&tables^[0_u64..2_u64]", "&shelved[0_u64..2_u64]"].map (·, .ref (.run false mapT))
 
 private def textOf (t : Tree) : String := String.join (t.tokens.map (·.text))
