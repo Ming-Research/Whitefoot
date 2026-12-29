@@ -169,7 +169,6 @@ theorem scaled_sum {p q : Affine} (h : ∀ t, p.eval t + q.eval t = 1)
   rw [scaled_eval, scaled_eval]
   have hx := h x
   have hz := congrArg (fun a => (d - 1) * a) (h (fun _ => 0))
-  dsimp only at hz
   rw [Int.mul_add, Int.mul_one] at hz
   omega
 
