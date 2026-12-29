@@ -74,4 +74,12 @@ theorem checkedSlice {x len ref lo hi : String} {mode : RangeMode}
     judgeRange ObligationProblem.derives (st.applyAll before) "" [] (.interval mode lo hi (some ref)) = [] :=
   SoloMember.sliceAt ok here edge
 
+/-- The interval proof must start with the value at the canonical node. -/
+theorem inferredInterval {σ : StateSetting} {s : State σ} {a : ArrivalAt σ} {v : SValuation}
+    (laws : StateLaws σ) (wf : s.WellFormed = true) (cover : CoversUnder σ s a v) (fold : StoresFold a)
+    {x : String} {t : IntTy} {z : Int} {I : Itv} (value : s.isVal (s.canon x) = true)
+    (held : OperandHolds σ s v x (.owned (t.val z))) (typed : t.mem z = true)
+    (read : basisInterval s x t = some I) : I.mem z = true :=
+  basisInterval_mem laws wf cover fold value held typed read
+
 end Probe.MemberJudgments

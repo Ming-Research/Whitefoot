@@ -78,6 +78,53 @@ theorem rowAt {name r : String} {args : List String} {ty : (siteStateSetting src
   unfold rowRejections at clean
   exact noAct edge rfl clean
 
+theorem indexAt {act : Act (siteStateSetting src)}
+    (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
+    (edge : (p, some st, before ++ act :: after) ∈ c.transfers (siteDerivationFor src c))
+    {base : PathBase} {i : String} {front tl : SPath} (place : act.place? = some ⟨base, front ++ .index i :: tl⟩) :
+    ∃ r, (st.applyAll (evaluating ((⟨base, front ++ .index i :: tl⟩ : ActPath).namesTo (front.length + 1)) before)).lengthAt
+        ⟨base, front⟩ = some r ∧
+      askRel ObligationProblem.derives (r.1.bindOperand "the offset" "the offset's version" i).1
+        (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" i).2 r.2) = [] := by
+  apply DescribeProof.index_judged (front := front) (tl := tl)
+  have atAct : (act, before.length) ∈ (before ++ act :: after).zipIdx := by
+    rw [List.mem_zipIdx_iff_getElem?]
+    simp
+  have h : judgeSubscripts (siteDerivationFor src c) st before ⟨base, front ++ .index i :: tl⟩ = [] := by
+    apply List.eq_nil_iff_forall_not_mem.mpr
+    intro fault hf
+    apply noFault ok here (fault := fault)
+    apply List.mem_append_left
+    apply List.mem_append_right
+    refine List.mem_flatMap.mpr ⟨_, edge, ?_⟩
+    refine List.mem_flatMap.mpr ⟨_, atAct, ?_⟩
+    dsimp only
+    rw [place, List.take_left]
+    exact List.mem_map.mpr ⟨_, List.mem_flatMap.mpr ⟨_, List.mem_cons_self, hf⟩, rfl⟩
+  exact h
+
+theorem sliceAt {x len ref lo hi : String} {mode : RangeMode}
+    {ty : (siteStateSetting src).Ty} {extent : Term}
+    (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
+    (edge : (p, some st, before ++ .slice x len ref mode lo hi ty extent :: after) ∈
+      c.transfers (siteDerivationFor src c)) :
+    judgeRange ObligationProblem.derives (st.applyAll before) "" [] (.interval mode lo hi (some ref)) = [] := by
+  have clean : ∀ fault, (⟨p, fault⟩ : SiteRejection) ∉ rangeRejections c (siteDerivationFor src c) :=
+    fun _ h => noFault ok here (List.mem_append_right _ h)
+  unfold rangeRejections at clean
+  exact noAct edge rfl clean
+
+theorem rangeAt {x len root : String} {path : SPath} {selector : Capture}
+    {ty : (siteStateSetting src).Ty} {extent : Term}
+    (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
+    (edge : (p, some st, before ++ .formRange x len root path ty selector extent :: after) ∈
+      c.transfers (siteDerivationFor src c)) :
+    judgeRange ObligationProblem.derives (st.applyAll before) root path selector = [] := by
+  have clean : ∀ fault, (⟨p, fault⟩ : SiteRejection) ∉ rangeRejections c (siteDerivationFor src c) :=
+    fun _ h => noFault ok here (List.mem_append_right _ h)
+  unfold rangeRejections at clean
+  exact noAct edge rfl clean
+
 theorem callAt {info : CallInfo (siteStateSetting src)}
     (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
     (call : (p, before, info) ∈ c.owedCalls)
