@@ -1,4 +1,5 @@
 import Fixtures.DeclaredPlaces
+import Whitefoot.StateTypes
 
 /-!
 # More runs of constructions, moved parts, updates and matches through references (#1730)
@@ -171,7 +172,25 @@ private def constructedField := program (pairDecl ++ "struct Frame {\n  pair: Pa
 private def constructedKept := program pairDecl ["  let k = 1_u64;", "  let p = Pair(left: k, right: 2_u64);", "  set k = 5_u64;",
   "  let x = p.left;", "  if x == 1_u64 {", "    set p = Pair(left: 3_u64, right: 4_u64);", "  }", "  let z = p.left;", "  let e = z;"]
 
+/-- A field named `len` beside an array: the field is borrowed and read through
+the reference, and the array's length is a measure [MSR-1, OP-15]. -/
+private def lengthField := program ("struct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n  len: u64;\n}\n\n" ++
+    "fn make_row(first: u64) -> made: Row pure {\n  let zeros = array_filled::<u64, 3>(value: first);\n" ++
+    "  return Row(used: 2_u64, cells: zeros, len: 7_u64);\n}\n\n")
+  ["  let v = make_row(first: 6_u64);", "  let n = &v.len;", "  let x = n^;", "  let r = &v;", "  let q = &r^.len;", "  let y = q^;",
+   "  let z = v.cells.len;", "  let e = v.len;", "  let g = e;"]
+
+-- A step is the measure of an array's length and the field of a struct's.
+#guard (treeOf lengthField).any fun tree =>
+  let src := readSource tree
+  let lengths := (src.fns.flatMap fun f => (typedExprs f).map (·.2)).filterMap fun e =>
+    (e.kids.head?.bind (·.kids.head?)).bind fun p => (namedLast? p).bind fun (_, s) =>
+      if s.tokens.any (·.text == "len") then some ((params.measure src s).isSome, (params.step src s).isSome) else none
+  lengths.contains (true, false) && lengths.contains (false, true) && lengths.all fun (m, f) => m != f
+
 private def values : List Trial := [
+  { what := "field named as a measure, borrowed", text := lengthField,
+    holds := [("x", [2], 7), ("y", [5], 7), ("z", [6], 3), ("e", [7], 7)] },
   { what := "copy field updated through a reference", text := updateCopyThrough, holds := [("x", [3], 8), ("y", [4], 3)] },
   { what := "construction in a field", text := constructedField, holds := [("x", [3], 8), ("y", [5], 4), ("z", [6], 7)] },
   { what := "construction kept", text := constructedKept, holds := [("x", [3], 1), ("z", [5], 3)] }]
