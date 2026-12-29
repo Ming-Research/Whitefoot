@@ -126,8 +126,9 @@ theorem measurePage_concrete {t e : Ty} {pair : Nat × Nat}
     rw [layout]
   simp [physical, measurePage, elem, layout]
 
-theorem measureFacts_layout (layout : Ty → Nat × Nat) (ty : MT) (m : String) (y : Term) :
-    ({ I with symbolicLayout := layout } : ChapterInput).measureFacts ty m y = I.measureFacts ty m y := by
+theorem measureFacts_layout (layout : Ty → Nat × Nat) (ty : MT) (m : String) (x y : Term) :
+    ({ I with symbolicLayout := layout } : ChapterInput).chapterSetting.fullMeasureFacts ty m x y =
+      I.chapterSetting.fullMeasureFacts ty m x y := by
   cases ty <;> rfl
 
 /-- What the program's records owe the laws: its inventory is the prelude's,

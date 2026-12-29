@@ -270,7 +270,7 @@ theorem linked_measures (ty : MT) (m : String) (x y : Term) (f : RelFrame I.chap
               exact Option.some.inj hn ▸ b c rfl
           simp only [evalRel, hy, capRead rt c hc, Cmp.eval, Option.some.injEq, decide_eq_true_eq, Int.ofNat_eq_natCast]
           omega
-        · simp only [rt, ↓reduceIte, MeasureLink.relations, List.not_mem_nil] at hr
+        · simp only [rt, Bool.false_eq_true, ↓reduceIte, MeasureLink.relations, List.not_mem_nil] at hr
       | pageCount =>
         have rt := page_runtime cell
         have hn' : (w.numberAt Layout.len).map (pageCount (I.measurePage t)) = some n := hn
