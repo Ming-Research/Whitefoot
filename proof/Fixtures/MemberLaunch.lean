@@ -5,11 +5,11 @@ open Kernel Probe.Concurrency Probe.JoinHandleProof
 
 /-- Include events inherited from the starter, even for the second sibling. -/
 theorem outerHistory (i : Bool) :
-    ∀ j e a, (born i).trace[j]? = some e → b <+: e.origin → e.kind = .access a → False :=
+    ∀ (j : Nat) (e : Event) (a : Access), (born i).trace[j]? = some e → b <+: e.origin → e.kind = .access a → False :=
   MemberEntry.birthHistory (birth i)
 
 theorem innerHistory :
-    ∀ j e a, innerBirth.trace[j]? = some e → child <+: e.origin → e.kind = .access a → False :=
+    ∀ (j : Nat) (e : Event) (a : Access), innerBirth.trace[j]? = some e → child <+: e.origin → e.kind = .access a → False :=
   MemberEntry.birthHistory childBirth
 
 theorem batchOrder :
