@@ -364,7 +364,7 @@ open Kernel Kernel.MemberEntry
 
 /-- In a function with one reference parameter, the first read can
 use the entry holder directly. No forming row precedes this read.
-The same argument applies to program entry and to an ordinary call. -/
+This covers program entry, an ordinary call and a self-tail transfer. -/
 example {R : Reader} {w : Witness R} {src : SourceProgram}
     {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     {n f j : Nat} {entry : SourcePt} {act : ActId} {t : History} {s o : StrandId}

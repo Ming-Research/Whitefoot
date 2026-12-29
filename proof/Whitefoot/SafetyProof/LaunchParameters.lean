@@ -55,8 +55,9 @@ variable {code : Started SiteCode} {env : Env} {m n : Machine SourcePt}
   {store : Store} {events : List RowEvent} {entry resume : SourcePt} {dests : List Place}
   {args : List (String × Held)}
 
-theorem callArgument (step : stepBy code env m s = some n)
-    (row : RanRow code m s st fr fs store events (.call entry args dests resume))
+private theorem transferArgument {ctl : Control SourcePt} (step : stepBy code env m s = some n)
+    (row : RanRow code m s st fr fs store events ctl)
+    (kind : (∃ pt ds next, ctl = .call pt args ds next) ∨ (∃ pt rel, ctl = .tail pt args rel))
     (on : m.record = true) (prior : List (String × Held)) (x : String) (v : Held)
     (rest : List (String × Held)) (ts : List Place) (splitArgs : args = prior ++ (x,v)::rest)
     (targets : v.targets = some ts) (last : x ∉ rest.map Prod.fst) :
@@ -77,25 +78,58 @@ theorem callArgument (step : stepBy code env m s = some n)
   let u := m.afterRow st.id store events
   obtain ⟨accs, eff, control⟩ : ∃ (accs : List Access) (eff : List Effect),
       applyControl env u { st with steps := st.steps + 1, frames := fr :: fs } fr fs
-        (.call entry args dests resume) accs eff = .next m₂ e := ⟨_, _, raw⟩
-  simp only [applyControl] at control
-  cases control
+        ctl accs eff = .next m₂ e := ⟨_, _, raw⟩
   have count : u.counts fr.origin = m.counts fr.origin := Machine.afterRow_counts _ _ _ _ _
   have recOn : u.record = true := (Machine.afterRow_record _ _ _ _).trans on
   let act := (fr.origin, (u.counts fr.origin).acts)
   let updated : Machine SourcePt := { u with store := bindArgs u.store act args }
+  let emitted := updated.emit st.id (bindEvents act args)
+  have output : (commit m₂ e).store = emitted.store ∧ (commit m₂ e).trace = emitted.trace := by
+    rcases kind with ⟨pt, ds, next, rfl⟩ | ⟨pt, rel, rfl⟩
+    · simp only [applyControl] at control
+      cases control
+      exact ⟨rfl, rfl⟩
+    · simp only [applyControl] at control
+      split at control
+      · contradiction
+      split at control
+      · contradiction
+      cases control
+      exact ⟨rfl, rfl⟩
   apply argument _ _ _ _ _ _ _ _ _ targets last
-  · change (updated.emit st.id (bindEvents act args)).store.root? _ = _
+  · rw [output.1]
+    change (updated.emit st.id (bindEvents act args)).store.root? _ = _
     rw [Machine.emit, ite_eq_left (show updated.record = true from recOn), ← count]
     change (bindArgs u.store act args).root? (.binding act x) = _
     rw [splitArgs]
     exact lastArgument _ _ _ _ _ _ last
-  · change (updated.emit st.id (bindEvents act args)).trace = _
+  · rw [output.2]
+    change (updated.emit st.id (bindEvents act args)).trace = _
     rw [Machine.emit, ite_eq_left (show updated.record = true from recOn), ← count, ← splitArgs]
     rfl
 
-/-- The only parameter sources are the initial machine and a call
-control. In particular, overlap control cannot start a new origin. -/
+theorem callArgument (step : stepBy code env m s = some n)
+    (row : RanRow code m s st fr fs store events (.call entry args dests resume))
+    (on : m.record = true) (prior : List (String × Held)) (x : String) (v : Held)
+    (rest : List (String × Held)) (ts : List Place) (splitArgs : args = prior ++ (x,v)::rest)
+    (targets : v.targets = some ts) (last : x ∉ rest.map Prod.fst) :
+    let u := m.afterRow st.id store events
+    AtArgument n u.trace st.id (u.originOf st.id) (fr.origin, (m.counts fr.origin).acts)
+      prior x v rest ts := by
+  exact transferArgument step row (.inl ⟨entry,dests,resume,rfl⟩) on prior x v rest ts splitArgs targets last
+
+theorem tailArgument {rel : List (Place × (Owned → List ObjId))} (step : stepBy code env m s = some n)
+    (row : RanRow code m s st fr fs store events (.tail entry args rel))
+    (on : m.record = true) (prior : List (String × Held)) (x : String) (v : Held)
+    (rest : List (String × Held)) (ts : List Place) (splitArgs : args = prior ++ (x,v)::rest)
+    (targets : v.targets = some ts) (last : x ∉ rest.map Prod.fst) :
+    let u := m.afterRow st.id store events
+    AtArgument n u.trace st.id (u.originOf st.id) (fr.origin, (m.counts fr.origin).acts)
+      prior x v rest ts := by
+  exact transferArgument step row (.inr ⟨entry,rel,rfl⟩) on prior x v rest ts splitArgs targets last
+
+/-- Program entry, ordinary calls and self-tail transfers bind parameters.
+An overlap launch can only copy an existing reference. -/
 inductive ParameterSite (code : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt) :
     Nat → SourcePt → ActId → List (String × Held) → History → StrandId → StrandId → Prop where
   | entry (start : ms 0 = Machine.start code) :
@@ -104,6 +138,13 @@ inductive ParameterSite (code : Started SiteCode) (env : Env) (ms : Nat → Mach
   | call {j s st fr fs store events entry args dests resume}
       (step : stepBy code env (ms j) s = some (ms (j+1)))
       (row : RanRow code (ms j) s st fr fs store events (.call entry args dests resume))
+      (on : (ms j).record = true) :
+      ParameterSite code env ms (j+1) entry (fr.origin, ((ms j).counts fr.origin).acts) args
+        ((ms j).afterRow st.id store events).trace st.id
+        (((ms j).afterRow st.id store events).originOf st.id)
+  | tail {j s st fr fs store events entry args rel}
+      (step : stepBy code env (ms j) s = some (ms (j+1)))
+      (row : RanRow code (ms j) s st fr fs store events (.tail entry args rel))
       (on : (ms j).record = true) :
       ParameterSite code env ms (j+1) entry (fr.origin, ((ms j).counts fr.origin).acts) args
         ((ms j).afterRow st.id store events).trace st.id
@@ -120,6 +161,7 @@ theorem ParameterSite.argument {ms : Nat → Machine SourcePt} {j : Nat} {act : 
     rw [start]
     exact entryArgument code prior x v rest ts atName targets last
   | call step row on => exact callArgument step row on prior x v rest ts atName targets last
+  | tail step row on => exact tailArgument step row on prior x v rest ts atName targets last
 
 /-- The predecessor identifies the declaration and entry holder. The
 machine binding and its position follow from the argument list. -/
@@ -158,5 +200,6 @@ def BindingSource {R : Reader} (w : Witness R) (src : SourceProgram) (code : Sta
 #print axioms Parameter.received
 #print axioms entryArgument
 #print axioms callArgument
+#print axioms tailArgument
 
 end Kernel.MemberEntry
