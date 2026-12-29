@@ -617,7 +617,7 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
     · rw [B.key_val U.toBelow h, U.mem]
       rfl
   selected := by
-    intro x m c ty e w z o ne hr hw hz ho
+    intro x m c ty e w ne hr hw
     obtain ⟨actual, t, mem, hd, _⟩ := (Growing.scalarBase_cases E.st x m).resolve_left ne
     have hframe := B.frame_node mem rfl
     have hconst := B.no_const mem
@@ -635,9 +635,7 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
       obtain ⟨a, u, t', b, rfl, _, hv, ht, ha, hu⟩ :=
         Growing.checkedMeasure_agrees B.wf (v := v) mem hc
       cases hw
-      rw [hz] at ha
-      cases ha
-      refine ⟨u, t', fun q => ?_, hu⟩
+      refine ⟨b, ha, fun o ho => ⟨u, t', fun q => ?_, hu⟩⟩
       rw [← B.origin_mem U.toBelow _ _ o ho q]
       exact B.mem_named hv ht q
   bound := U.bound

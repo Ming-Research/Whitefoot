@@ -341,10 +341,15 @@ def nameNeed (E : Env σ) (C : Ctx) (x : String) (ty : σ.Ty) (typed : Bool) : T
   else (E.exAt x).map fun a => [exists_ a]
 
 /-- What a measure of a part needs to have a value. -/
-def measureNeed (E : Env σ) (C : Ctx) (r : Res σ) (v : Nat) (p : List Der.Step) (ty : σ.Ty) (m : String) :
+def measureNeed (E : Env σ) (C : Ctx) (t : Term) (r : Res σ) (v : Nat) (p : List Der.Step) (ty : σ.Ty) (m : String) :
     Tr σ (Option (List Lit)) :=
   if !C.needs then .ok none
   else if r.typed then .ok (if σ.hasMeasure ty m then r.need else none)
+  -- A checked base exists only when the two observations have this
+  -- measure. Its own existence is still required.
+  else if (match t with
+    | .name x => decide (E.st.scalarBase x m ≠ x)
+    | _ => false) then .ok r.need
   else (E.endAt C v p (.measured m)).map fun b => r.need.map (· ++ [isOne b])
 
 /-- A term no part of which has another translation, as one atom; a term
@@ -451,7 +456,7 @@ def termTr (E : Env σ) (C : Ctx) : Term → Tr σ (Res σ)
     match r.shape with
     | .at v p ty => do
       let a ← E.measureAt C t v p m
-      let need ← measureNeed E C r v p ty m
+      let need ← measureNeed E C t r v p ty m
       return ⟨.num (Affine.var a), true, r.typed, need, r.facts⟩
     | _ => .error .none
   | .add a b => do

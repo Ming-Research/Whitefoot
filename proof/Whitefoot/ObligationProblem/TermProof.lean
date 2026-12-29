@@ -340,9 +340,9 @@ theorem leaf_end {L : Labels} (n : Nat) (hl : partStep L (.sel n) = none) (w : O
 /-- What a frame and a valuation of a problem's atoms share. -/
 structure Reading (E : Env σ) (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Interp) : Prop where
   read : ∀ {v p a}, E.readAt C v p = .ok a → I.val a = I.mem v (p.map (Der.Step.val I.val))
-  selected : ∀ {x m c ty e w z o}, E.st.scalarBase x m ≠ x →
+  selected : ∀ {x m c ty e w}, E.st.scalarBase x m ≠ x →
     readAt σ.toRelSetting f false (.name x) = some (c, ty, e) → c.value? = some w →
-    σ.measure ty m w = some z → E.nameVer (.node (E.st.scalarBase x m)) = .ok o →
+    ∃ z, σ.measure ty m w = some z ∧ ∀ o, E.nameVer (.node (E.st.scalarBase x m)) = .ok o →
     ∃ u t, Sub σ E.labels I o.1 (o.2.map (Der.Step.val I.val)) u t ∧ σ.measure t m u = some z
   bound : ∀ x, f.bound.lookup x = (C.bound.lookup x).map I.val
   term : ∀ {t a}, E.key (.term t) = .ok a → (t.names.any fun x => (C.bound.lookup x).isSome) = false →
@@ -399,7 +399,10 @@ theorem Reading.measureAt (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a
     · rw [R.measure h hs, hz]; rfl
     · next ne =>
       obtain ⟨o, ho, ha⟩ := bind_ok h
-      obtain ⟨u, t', sub, eq⟩ := R.selected ne hr hw hz ho
+      obtain ⟨z', hz', atVersion⟩ := R.selected ne hr hw
+      rw [hz] at hz'
+      cases hz'
+      obtain ⟨u, t', sub, eq⟩ := atVersion o ho
       rw [R.measure ha sub, eq]; rfl
   · rw [R.measure h hs, hz]; rfl
 
@@ -985,14 +988,22 @@ theorem measure_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {m : 
           obtain ⟨z, hz, _⟩ := laws.measure_present ty m w (((A.read _ _ _ h1).2.2 w h2).2.2 hty) hhm
           exact ⟨z, by rw [hm c e w h1 h2, hz]; rfl⟩
         · cases hds
-      · obtain ⟨b, hb, rfl⟩ := map_ok hneed
-        obtain ⟨ds', h1, rfl⟩ := Option.map_eq_some_iff.1 hds
-        obtain ⟨c, e, w, h2, h3, _⟩ := A.need hn ds' h1 fun d hd => hh d (List.mem_append_left _ hd)
-        have h4 := holds_isOne.1 (hh (isOne b) (List.mem_append_right _ (List.mem_singleton.2 rfl)))
-        rw [R.measured hb ((A.read _ _ _ h2).2.2 w h3).1] at h4
-        cases hz : σ.measure ty m w with
-        | none => rw [hz] at h4; cases h4
-        | some z => exact ⟨z, by rw [hm c e w h2 h3, hz]; rfl⟩
+      · split at hneed
+        · next checked =>
+          cases hneed
+          obtain ⟨c, e, w, h1, h2, _⟩ := A.need hn ds hds hh
+          split at checked
+          · obtain ⟨z, hz, _⟩ := R.selected (of_decide_eq_true checked) h1 h2
+            exact ⟨z, by rw [hm c e w h1 h2, hz]; rfl⟩
+          · cases checked
+        · obtain ⟨b, hb, rfl⟩ := map_ok hneed
+          obtain ⟨ds', h1, rfl⟩ := Option.map_eq_some_iff.1 hds
+          obtain ⟨c, e, w, h2, h3, _⟩ := A.need hn ds' h1 fun d hd => hh d (List.mem_append_left _ hd)
+          have h4 := holds_isOne.1 (hh (isOne b) (List.mem_append_right _ (List.mem_singleton.2 rfl)))
+          rw [R.measured hb ((A.read _ _ _ h2).2.2 w h3).1] at h4
+          cases hz : σ.measure ty m w with
+          | none => rw [hz] at h4; cases h4
+          | some z => exact ⟨z, by rw [hm c e w h2 h3, hz]; rfl⟩
 
 /-- A term's translation has the term's value. -/
 theorem termTr_den (laws : StateLaws σ) (R : Reading E C f I) :
