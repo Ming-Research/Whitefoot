@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.LaunchOrder
 import Whitefoot.SafetyProof.Composition
 import Whitefoot.ConcurrencyProof.SourceStops
 
@@ -25,5 +26,21 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {env : Env}
     R.FactsHoldAt src env start ∧
     (∀ m, Reaches (R.code src) env (R.startOf src start) m → NoneTaken m → ¬ Race m.trace) :=
   safetyOfPrefixes history
+
+open PrefixInduction
+
+-- The destination supplies locality, cells, waits and counts. Its own
+-- launch judgments are unavailable until after this step.
+example {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
+    {J : Judges Q} {r : LaunchReading SourcePt Q T} {u m : Machine SourcePt} {src : StepSource}
+    (choice : PermittedLaunches c env J r.views (Machine.start c))
+    (formed : SitesFormed c.code) (views : ViewsHaveTheirMembers c.code J r.views)
+    (names : ReaderNames c.code.base.params c.code.base.source) (plain : c.start.CallerPlain)
+    (reach : Reaches c env (Machine.start c) u) (edge : stepAt c env u src = some m)
+    (past : Before c env (Prior c env J r) m)
+    (cells : CellsStandIn c env r.views (launchDenotes r) m)
+    (waits : WaitsInViewIn c J (viewsAt c r.views m) env m)
+    (rows : RowsStayLocalIn c env m) (now : HandlesCountedIn m) : Ordered m :=
+  orderedAtEdge choice formed views names plain reach edge past cells waits rows now
 
 end Kernel
