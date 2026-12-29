@@ -837,6 +837,7 @@ import Whitefoot.OwnProofs.CaptureJoins
 import Whitefoot.OwnProofs.CapturePass
 import Whitefoot.OwnProofs.CapturePrefix
 import Whitefoot.OwnProofs.CaptureRenewal
+import Whitefoot.OwnProofs.CaptureRun
 import Whitefoot.OwnProofs.CaptureTransport
 import Whitefoot.OwnProofs.Continuing
 import Whitefoot.OwnProofs.TargetIdentities
