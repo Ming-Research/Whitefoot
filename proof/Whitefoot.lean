@@ -1899,6 +1899,7 @@ import Whitefoot.DescribeProof.Returns.CallerRoots
 import Whitefoot.DescribeProof.Returns.Compared
 import Whitefoot.DescribeProof.Returns.Covering
 import Whitefoot.DescribeProof.Returns.End
+import Whitefoot.DescribeProof.Returns.Delivery
 import Whitefoot.DescribeProof.Returns.EntryCopies
 import Whitefoot.DescribeProof.Returns.EntryNode
 import Whitefoot.DescribeProof.Returns.Interval
@@ -1908,6 +1909,7 @@ import Whitefoot.DescribeProof.Returns.Parameters
 import Whitefoot.DescribeProof.Returns.PartsReplaced
 import Whitefoot.DescribeProof.Returns.Positions
 import Whitefoot.DescribeProof.Returns.Reads
+import Whitefoot.DescribeProof.Returns.Supplied
 import Whitefoot.DescribeProof.Returns.Restore
 import Whitefoot.DescribeProof.Returns.Selection
 import Whitefoot.DescribeProof.Returns.Shown
