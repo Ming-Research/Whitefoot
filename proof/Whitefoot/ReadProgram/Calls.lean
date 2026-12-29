@@ -161,6 +161,19 @@ def RecordBody.places (r : RecordBody) (pos : SPos) (i : Nat)
         guard (!actual.paths.isEmpty)
         return (t, m, actual) }
 
+/-- A dynamic selection can yield a run, a map slot or an Entries
+view. Use the same types as chapter 6 for the rest of the path. -/
+private def callStep (inv : Inventory) (t : Ty) (s : RStep) : Option Ty := do
+  if let .index x := s then
+    let cells := (rowOf inv t).subscript
+    if cells.contains .segmentOffset then
+      guard (elementType inv t).isSome
+      return subscriptType inv false false t
+    if cells.contains .key || cells.contains .entryOffset then
+      let .named _ (_ :: _) _ _ := t | none
+      return subscriptType inv false (x.startsWith "@keys:") t
+  l3Step inv t s
+
 /-- The written steps below a binding, with the values of their positions.
 A page selector and its subscript name one step. Its count reads the length
 word [OP-15]. -/
@@ -168,7 +181,7 @@ def PlaceScope.steps (sc : PlaceScope) : Ty → List Modules.PStep → Option (L
   | _, [] => some []
   | t, step :: rest => do
     let next (s : RStep) := do
-      let u ← l3Step sc.inv t s
+      let u ← callStep sc.inv t s
       return s :: (← sc.steps u rest)
     match step with
     | .referent => none
@@ -181,12 +194,12 @@ def PlaceScope.steps (sc : PlaceScope) : Ty → List Modules.PStep → Option (L
         | [.field "len"] => return [.measure "len"]
         | .index a :: tail =>
           let s := RStep.page (← sc.value a)
-          let u ← l3Step sc.inv t s
+          let u ← callStep sc.inv t s
           return s :: (← sc.steps u tail)
         | _ => none
       else if x == "all" && hasSegments sc.inv t && rest.isEmpty then
         return [.index "@all"]
-      else if (l3Step sc.inv t (.measure x)).isSome then next (.measure x)
+      else if (callStep sc.inv t (.measure x)).isSome then next (.measure x)
       else next (.field x)
 
 mutual
@@ -309,13 +322,6 @@ def locationStep (I : ChapterInput) (capture : String → Option Sym) (t : Ty) :
     return .index t k
   | .below .. => none
 
-/-- Both segment selections yield a contiguous run. The key set is
-a terminal dependency on the keyed storage. -/
-private def selectedType (inv : Inventory) (t : Ty) (s : RStep) : StepR Ty → Option Ty
-  | .segAll _ | .segment .. => (elementType inv t).map (Ty.run false)
-  | .keys _ => some t
-  | _ => l3Step inv t s
-
 /-- A loop header supplies the type below its known prefix and remembers
 whether a path it summarized crossed a measure. A missing capture or type
 leaves the path unresolved. OWN-7 then grants no separation. -/
@@ -331,7 +337,7 @@ def resolvePath (I : ChapterInput) (rootTy : SRoot → Option Ty) (capture : Str
       return (.cover anchor (head, holder) [] measured, u)
     | _ =>
       let step ← locationStep I capture t s
-      let u ← selectedType I.inv t s step
+      let u ← callStep I.inv t s
       return (loc.extend [step], u)
   return loc
 
@@ -434,7 +440,7 @@ private def codeSteps (env : TargetReading) (start : Ty) (ss : List (StepR Ty)) 
   for step in ss do
     let s ← env.codeStep t step
     out := s :: out
-    t ← selectedType env.input.inv t s step
+    t ← callStep env.input.inv t s
   return out.reverse
 
 /-- Preserve the known prefix of a loop cover as well as any subsequent
@@ -532,7 +538,7 @@ private def formation (inv : Inventory) (base : CodePath) (t : Ty) (steps : List
       | _ => pure ()
     | .page _ => reads := reads ++ [{ path with steps := path.steps ++ [.measure "len"] }]
     | _ => pure ()
-    ty := (← l3Step inv ty step)
+    ty := (← callStep inv ty step)
     path := { path with steps := path.steps ++ [step] }
   if ring then reads := reads ++ [path]
   if segment then reads := reads ++ [{ path with steps := path.steps ++ [.measure "len"] }]
@@ -548,7 +554,7 @@ def PlaceScope.borrowReads (sc : PlaceScope) (p : PlaceW) : Option (List PathAcc
     | .own, ss => some ss
   let all := steps.getLast? == some (.field "all")
   let below ← sc.steps t (if all then steps.dropLast else steps)
-  let ty ← below.foldlM (l3Step sc.inv) t
+  let ty ← below.foldlM (callStep sc.inv) t
   let captureAll := all && (rowOf sc.inv ty).subscript.contains .segmentOffset
   let below ← if all && !captureAll then sc.steps t steps else some below
   let paths ← base.paths.mapM fun root => do
@@ -562,7 +568,7 @@ def PlaceScope.consumes (sc : PlaceScope) (tc : TypeCells Ty) (concrete : Bool) 
   if !concrete then return true
   let (t, m, _) ← sc.binding p.base
   let steps ← sc.steps t (if m == .ref then p.steps.drop 1 else p.steps)
-  return !tc.copy (← steps.foldlM (l3Step sc.inv) t)
+  return !tc.copy (← steps.foldlM (callStep sc.inv) t)
 
 private def PlaceScope.access (sc : PlaceScope) (p : PlaceW) (write : Bool) : Option (List PathAccess) := do
   let places ← sc.read p
