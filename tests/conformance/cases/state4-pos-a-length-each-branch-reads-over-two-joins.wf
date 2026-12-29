@@ -1,0 +1,30 @@
+fn need(n: u64, most: u64) -> result: unit pure contract {
+  requires n <= most;
+} {
+  return unit;
+}
+
+fn probe(a: &Slots<u64>, f1: Bool, f2: Bool, f3: Bool) -> result: unit reads(a.cap), reads(a.len) {
+  doc "The length and the capacity both exist where each branch begins, and the bound the branch's read states of them passes the join.";
+  let c = a^.cap;
+  let p = c;
+  if f1 {
+    let m = a^.len;
+    set p = m;
+  }
+  let q = c;
+  if f2 {
+    let m = a^.len;
+    set q = m;
+  }
+  let t = p;
+  if f3 {
+    set t = q;
+  }
+  need(n: t, most: c);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -5,6 +5,16 @@ struct Pair {
   two: u64;
 }
 
+struct Gated {
+  entries: ConcurrentHashMap<u64>;
+  gate: u64;
+}
+
+struct Maps {
+  left: ConcurrentHashMap<u64>;
+  right: ConcurrentHashMap<u64>;
+}
+
 struct Board {
   cells: Array<u64, 64>;
 }
@@ -20,11 +30,10 @@ fn worth(slot: &Option<u64>) -> value: u64 reads(slot) {
   }
 }
 
-fn raise_all(gate: Shared<u64>, pair: Shared<Pair>) -> result: unit pure waits {
-  doc "Adds 1 to the gate and to both numbers in one statement, again and again.";
+fn raise_pair(pair: Shared<Pair>) -> result: unit pure waits {
+  doc "Adds 1 to both numbers in one statement, again and again.";
   for (round in 0_u64..400_u64) {
-    atomic g = &gate, s = &pair {
-      set g^ = g^ +wrap 1_u64;
+    atomic s = &pair {
       set s^.one = s^.one +wrap 1_u64;
       set s^.two = s^.two +wrap 1_u64;
     }
@@ -32,15 +41,29 @@ fn raise_all(gate: Shared<u64>, pair: Shared<Pair>) -> result: unit pure waits {
   return unit;
 }
 
-fn raise_entries(left: Shared<ConcurrentHashMap<u64>>, right: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+fn raise_gated(gated: Shared<Gated>) -> result: unit pure waits {
+  doc "Adds 1 to the gate and to the entry in one statement, again and again.";
+  let a = &names[0_u64..1_u64];
+  for (round in 0_u64..400_u64) {
+    atomic s = &gated {
+      let old = worth(slot: &s^.entries[a]);
+      let more = old +wrap 1_u64;
+      set s^.entries[a] = Some<u64>(value: more);
+      set s^.gate = more;
+    }
+  }
+  return unit;
+}
+
+fn raise_entries(maps: Shared<Maps>) -> result: unit pure waits {
   doc "Adds 1 to one entry of each map, both in one statement, again and again.";
   let a = &names[0_u64..1_u64];
   for (round in 0_u64..400_u64) {
-    atomic l = &left, r = &right {
-      let old = worth(slot: &l^[a]);
+    atomic m = &maps {
+      let old = worth(slot: &m^.left[a]);
       let more = old +wrap 1_u64;
-      set l^[a] = Some<u64>(value: more);
-      set r^[a] = Some<u64>(value: more);
+      set m^.left[a] = Some<u64>(value: more);
+      set m^.right[a] = Some<u64>(value: more);
     }
   }
   return unit;
@@ -90,17 +113,18 @@ fn after_exit(pair: &Shared<Pair>, turn: u64) -> sum: u64 reads(pair) waits {
   return sum;
 }
 
-fn guarded_gate(gate: &Shared<u64>, pair: &Shared<Pair>) -> sum: u64 reads(gate), reads(pair) waits {
-  doc "The same where the guard reads another object, so that only the loop uses this one.";
+fn guarded_gate(gated: &Shared<Gated>) -> sum: u64 reads(gated) waits {
+  doc "The entry less the gate, 32 times, where the guard reads the gate, so that only the loop uses the map.";
+  let a = &names[0_u64..1_u64];
   let sum = 0_u64;
-  atomic g = &gate^, s = &pair^ when g^ != 5000_u64 {
+  atomic s = &gated^ when s^.gate != 5000_u64 {
     for (i in 0_u64..64_u64) {
       let odd = i % 2_u64;
       let v = 0_u64;
       if odd == 0_u64 {
-        set v = s^.one;
+        set v = worth(slot: &s^.entries[a]);
       } else {
-        let taken = s^.two;
+        let taken = s^.gate;
         set v = 0_u64 -wrap taken;
       }
       set sum = sum +wrap v;
@@ -109,17 +133,23 @@ fn guarded_gate(gate: &Shared<u64>, pair: &Shared<Pair>) -> sum: u64 reads(gate)
   return sum;
 }
 
-fn guarded_pair(gate: &Shared<u64>, pair: &Shared<Pair>) -> sum: u64 reads(gate), reads(pair) waits {
-  doc "The gate less the first number, 32 times, where the guard reads the pair and only the loop uses the gate.";
+fn below_the_mark(slot: &Option<u64>) -> result: Bool reads(slot) {
+  let value = worth(slot: slot);
+  return value != 5000_u64;
+}
+
+fn guarded_entry(gated: &Shared<Gated>) -> sum: u64 reads(gated) waits {
+  doc "The gate less the entry, 32 times, where the guard reads the entry and only the loop uses the gate.";
+  let a = &names[0_u64..1_u64];
   let sum = 0_u64;
-  atomic g = &gate^, s = &pair^ when s^.one != 5000_u64 {
+  atomic s = &gated^ when below_the_mark(slot: &s^.entries[a]) {
     for (i in 0_u64..64_u64) {
       let odd = i % 2_u64;
       let v = 0_u64;
       if odd == 0_u64 {
-        set v = g^;
+        set v = s^.gate;
       } else {
-        let taken = s^.one;
+        let taken = worth(slot: &s^.entries[a]);
         set v = 0_u64 -wrap taken;
       }
       set sum = sum +wrap v;
@@ -128,10 +158,12 @@ fn guarded_pair(gate: &Shared<u64>, pair: &Shared<Pair>) -> sum: u64 reads(gate)
   return sum;
 }
 
-fn key_set_targets(left: &Shared<ConcurrentHashMap<u64>>, right: &Shared<ConcurrentHashMap<u64>>, keys: &KeySet) -> sum: u64 reads(left), reads(right), reads(keys) waits {
-  doc "The left entry less the right one, 32 times, through targets that name a key set's entries.";
+fn key_set_entries(maps: &Shared<Maps>, keys: &KeySet) -> sum: u64 reads(maps), reads(keys) waits {
+  doc "The left entry less the right one, 32 times, through references to a key set's entries.";
   let sum = 0_u64;
-  atomic l = &left^[keys^], r = &right^[keys^] {
+  atomic m = &maps^ {
+    let l = &m^.left[keys^];
+    let r = &m^.right[keys^];
     for (i in 0_u64..64_u64) {
       let odd = i % 2_u64;
       let v = 0_u64;
@@ -150,7 +182,7 @@ fn key_set_targets(left: &Shared<ConcurrentHashMap<u64>>, right: &Shared<Concurr
 }
 
 fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  doc "A statement whose split loop is the first to use an object, while another context writes it, in the form the number of arguments picks: a loop that writes the object, a loop after an exit, a loop in a guarded statement whose guard reads the other object, both ways round, and a loop over key set targets. The status is 1 where a statement saw another's write half done or lost one.";
+  doc "A statement whose split loop is the first to use an object or a part of it, while another context writes it, in the form the number of arguments picks: a loop that writes the object, a loop after an exit, a loop in a guarded statement whose guard reads the other of the two parts the loop uses, both ways round, and a loop over the entries of a key set in two maps. The status is 1 where a statement saw another's write half done or lost one.";
   let argument_count = std::text::args_count(args: &inputs.args);
   let std::process::Inputs(cwd: directory, handles: factory, ..) = move inputs;
   let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
@@ -182,34 +214,43 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
       }
     }
   } else if form == 4_u64 {
-    let left = shared_map_new::<u64>(capacity: 1_u64);
-    let right = shared_map_new::<u64>(capacity: 1_u64);
+    let left = map_new::<u64>(capacity: 1_u64);
+    let right = map_new::<u64>(capacity: 1_u64);
+    let both = Maps(left: move left, right: move right);
+    let maps = shared_new::<Maps>(value: move both);
     let keys = key_set_new(capacity: 1_u64);
     key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
-    let left_two = shared_share::<ConcurrentHashMap<u64>>(shared: &left);
-    let right_two = shared_share::<ConcurrentHashMap<u64>>(shared: &right);
-    spawn raise_entries(left: move left_two, right: move right_two);
+    let maps_two = shared_share::<Maps>(shared: &maps);
+    spawn raise_entries(maps: move maps_two);
     for (round in 0_u64..400_u64) {
-      let sum = key_set_targets(left: &left, right: &right, keys: &keys);
+      let sum = key_set_entries(maps: &maps, keys: &keys);
+      if sum != 0_u64 {
+        set wrong = 1_u64;
+      }
+    }
+  } else if form == 1_u64 {
+    let start = Pair(one: 0_u64, two: 0_u64);
+    let pair = shared_new::<Pair>(value: start);
+    let pair_two = shared_share::<Pair>(shared: &pair);
+    spawn raise_pair(pair: move pair_two);
+    for (round in 0_u64..400_u64) {
+      let sum = after_exit(pair: &pair, turn: round);
       if sum != 0_u64 {
         set wrong = 1_u64;
       }
     }
   } else {
-    let start = Pair(one: 0_u64, two: 0_u64);
-    let gate = shared_new::<u64>(value: 0_u64);
-    let pair = shared_new::<Pair>(value: start);
-    let gate_two = shared_share::<u64>(shared: &gate);
-    let pair_two = shared_share::<Pair>(shared: &pair);
-    spawn raise_all(gate: move gate_two, pair: move pair_two);
+    let entries = map_new::<u64>(capacity: 1_u64);
+    let start = Gated(entries: move entries, gate: 0_u64);
+    let gated = shared_new::<Gated>(value: move start);
+    let gated_two = shared_share::<Gated>(shared: &gated);
+    spawn raise_gated(gated: move gated_two);
     for (round in 0_u64..400_u64) {
       let sum = 0_u64;
-      if form == 1_u64 {
-        set sum = after_exit(pair: &pair, turn: round);
-      } else if form == 2_u64 {
-        set sum = guarded_gate(gate: &gate, pair: &pair);
+      if form == 2_u64 {
+        set sum = guarded_gate(gated: &gated);
       } else {
-        set sum = guarded_pair(gate: &gate, pair: &pair);
+        set sum = guarded_entry(gated: &gated);
       }
       if sum != 0_u64 {
         set wrong = 1_u64;

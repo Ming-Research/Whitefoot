@@ -161,7 +161,7 @@ const fn prelude(
     }
 }
 
-/// Distinct OP-1 spellings in normative table order.
+/// Distinct OP-7 spellings in normative table order.
 pub(crate) const OPERATION_FAMILIES: [&str; 88] = [
     "+wrap",
     "-wrap",
@@ -318,7 +318,7 @@ mod tests {
                 .iter()
                 .all(|word| !OPERATION_FAMILIES.contains(word))
         );
-        // OP-1's derived-set consequence of the v0.41 comparison symbols:
+        // OP-17's derived-set consequence of the v0.41 comparison symbols:
         // the six integer comparisons are operator spellings, so they occupy
         // their contiguous family ordinals but are no longer dotless names,
         // and the retired names are free identifiers.
@@ -342,7 +342,7 @@ mod tests {
                 "{retired} is a free identifier"
             );
         }
-        // OP-1's table no longer carries a reader, view, or acquiring row, so
+        // OP-17's table no longer carries a reader, view, or acquiring row, so
         // the twelve v0.59 spellings below became free identifiers with them.
         for retired in [
             "len_of",
@@ -367,7 +367,7 @@ mod tests {
         // PRE-1 construction function [OP-13], so it is taken by declaration
         // collision rather than by reservation.
         assert_eq!(reserved_name("box_new"), None);
-        // OP-1 has 42 distinct spellings before `cvt`: 22 integer
+        // OP-7 has 42 distinct spellings before `cvt`: 22 integer
         // arithmetic, 6 comparisons, 10 float, and 4 Boolean operations.
         assert_eq!(
             reserved_name("cvt"),
@@ -389,7 +389,7 @@ mod tests {
     }
 
     #[test]
-    fn catalogs_match_independent_extraction_from_exact() {
+    fn catalogs_match_independent_extraction_from_the_specification() {
         let extracted_prelude = extract_prelude_records(crate::ACTIVE_KERNEL_SPEC_TEXT);
         let catalog_prelude: Vec<_> = PRELUDE_DECLARATIONS
             .iter()
@@ -397,10 +397,13 @@ mod tests {
             .collect();
         assert_eq!(catalog_prelude, extracted_prelude);
 
-        assert_eq!(
-            OPERATION_FAMILIES.as_slice(),
-            extract_operation_families(crate::ACTIVE_KERNEL_SPEC_TEXT)
-        );
+        // The table groups its rows by what they compute, so the two agree as
+        // sets; an ordinal is the catalog's own order.
+        let mut families = OPERATION_FAMILIES.to_vec();
+        families.sort_unstable();
+        let mut written = extract_operation_families(crate::ACTIVE_KERNEL_SPEC_TEXT);
+        written.sort_unstable();
+        assert_eq!(families, written);
     }
 
     /// The built-in half of [PRE-1], read out of the rule's own fences.
@@ -480,21 +483,28 @@ mod tests {
         records
     }
 
+    /// The spellings of the operation table's rows [OP-17], without the rows a
+    /// program calls through their prelude record [PRE-1].
     fn extract_operation_families(spec: &str) -> Vec<&str> {
-        let operation_section = spec.split_once("[OP-1]").expect("exact OP-1 opening").1;
-        let mut rows = operation_section
+        let rows = spec
+            .split_once("\n| Operation | Operand types |")
+            .expect("the operation table")
+            .1
             .lines()
-            .skip_while(|line| !line.starts_with("| op |"))
-            .skip(2);
+            .skip(2)
+            .take_while(|line| line.starts_with("| `"));
         let mut seen = HashSet::new();
         let mut operations = Vec::new();
-        for row in rows.by_ref().take_while(|line| line.starts_with("| `")) {
-            let op_cell = row
+        for row in rows {
+            let cell = row
                 .strip_prefix('|')
-                .and_then(|rest| rest.split_once('|'))
+                .and_then(|rest| rest.split_once(" | "))
                 .map(|(cell, _)| cell)
-                .expect("OP-1 operation cell");
-            for (index, part) in op_cell.split('`').enumerate() {
+                .expect("an operation cell");
+            if cell.contains("called through its record") {
+                continue;
+            }
+            for (index, part) in cell.split('`').enumerate() {
                 if index % 2 == 1 && seen.insert(part) {
                     operations.push(part);
                 }

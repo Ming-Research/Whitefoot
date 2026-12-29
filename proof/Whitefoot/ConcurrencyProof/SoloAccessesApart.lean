@@ -9,14 +9,16 @@ machine: of two different members of a taken site, each run alone from the
 launch, two accesses of which one writes do not overlap, unless they are
 accumulating accesses of one of the site's cells. Each run is one member's
 alone, so what a member before it does is no premise. That an interleaving
-of the members makes only such accesses is `PermissionSeparates`' and
-`ChapterTwelveRaceFree`'s, which stay open; `Fixtures/SoloMembers.lean` shows
-that step for members apart from the machine.
+of the members makes only such accesses is `ChapterTwelveRaceFree`'s, which
+stays open; `PermissionSeparates` (`Separation.lean`) separates the accesses
+of an interleaving from the cover of its own trace, and
+`Fixtures/SoloMembers.lean` shows that step for members apart from the
+machine.
 -/
 
 namespace Kernel
 
--- spec PAR-1 afc6dc3b0911514e
+-- spec PAR-1 05ed2fa8ed9332c8
 -- spec PAR-2 002efe7ba637d7e3
 /-- Two accesses of two different members of a taken site, each made by its
 member run alone from the site's launch, one of them a write, do not overlap,
@@ -26,7 +28,8 @@ places, and the derivation's soundness that of the places themselves. -/
 def SoloAccessesApart : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (m : Machine P),
-    SeparationSound J V den → ObligationsSound c J V den env m → PermittedChoice J V env →
+    SeparationSound J V den → PositionReadsApart J V den → ObligationsSound c J V den env m →
+    PermittedChoice J V env →
     SitesFaithfulIn c J V den env m →
     ∀ (b : MemberSite P) (z w : StrandId) (k l : MemberKey) (u v : Machine P),
       b.Occurs c env m → b.Starts z k → b.Starts w l → k.index ≠ l.index →
@@ -36,7 +39,7 @@ def SoloAccessesApart : Prop :=
         z <+: e.origin → w <+: e'.origin → e.kind = .access a → e'.kind = .access d →
         u.objectReleaseAt i = false → v.objectReleaseAt j = false →
         (a.writes = true ∨ d.writes = true) →
-        (∀ cl ∈ b.cells, ¬ (cl.cell.covers a.place = true ∧ cl.cell.covers d.place = true)) →
+        (∀ cl ∈ b.cells, ¬ (cl.places.covers a.place = true ∧ cl.places.covers d.place = true)) →
         d.place.overlaps a.place = false
 
 /-- An access a direct child makes in its run alone is covered by the
@@ -60,9 +63,9 @@ private theorem soloCover {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Jud
     ⟨[], List.append_nil z⟩
 
 theorem soloAccessesApart : SoloAccessesApart := by
-  intro C P Q _ c env J V den m separation obligations permitted sites b z w k l u v launch left
+  intro C P Q _ c env J V den m separation positions obligations permitted sites b z w k l u v launch left
     right ne runL runR i j e e' a d recL recR origL origR kindL kindR relL relR writing noPair
-  exact JoinSiblingsApart.viewsApart separation sites permitted launch left right ne
+  exact JoinSiblingsApart.viewsApart separation positions sites permitted launch left right ne
     (PlaceSource.soloMembers launch left runL _ right.2.2.2.2.2.2)
     (PlaceSource.soloMembers launch right runR _ left.2.2.2.2.2.2)
     (soloCover obligations permitted sites launch left runL recL origL kindL relL)

@@ -1,0 +1,176 @@
+alias Clock = std::time::Clock;
+alias ExitStatus = std::process::ExitStatus;
+alias Inputs = std::process::Inputs;
+alias exit_status = std::process::exit_status;
+alias instant_after = std::time::instant_after;
+alias instant_reached = std::time::instant_reached;
+alias now = std::time::now;
+
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+struct State {
+  left: ConcurrentHashMap<u64>;
+  count: u64;
+  right: ConcurrentHashMap<u64>;
+}
+
+fn compute(clock: &Clock) -> result: unit writes(clock) {
+  doc "Computes for 3 ms without waiting, longer than a run may keep its driver beside other contexts, so that others begin their statements meanwhile.";
+  let begun = now(clock: clock);
+  let limit = instant_after(instant: begun, nanoseconds: 3000000_u64);
+  loop @run {
+    let at = now(clock: clock);
+    if instant_reached(deadline: limit, instant: at) {
+      break @run;
+    }
+  }
+  return unit;
+}
+
+fn add_one(slot: &Option<u64>) -> result: unit writes(slot) {
+  match slot^ {
+    Some(value: seen) => {
+      let next = seen^ +wrap 1_u64;
+      set slot^ = Some<u64>(value: next);
+    }
+    None() => {
+      set slot^ = Some<u64>(value: 1_u64);
+    }
+  }
+  return unit;
+}
+
+fn left_then_right(clock: &Clock, state: &Shared<State>) -> result: unit reads(state), writes(clock) waits {
+  let key = &names[0_u64..1_u64];
+  atomic s = &state^ {
+    add_one(slot: &s^.left[key]);
+    compute(clock: clock);
+    add_one(slot: &s^.right[key]);
+  }
+  return unit;
+}
+
+fn right_then_left(clock: &Clock, state: &Shared<State>) -> result: unit reads(state), writes(clock) waits {
+  let key = &names[0_u64..1_u64];
+  atomic s = &state^ {
+    add_one(slot: &s^.right[key]);
+    compute(clock: clock);
+    add_one(slot: &s^.left[key]);
+  }
+  return unit;
+}
+
+fn entry_then_count(clock: &Clock, state: &Shared<State>) -> result: unit reads(state), writes(clock) waits {
+  let key = &names[0_u64..1_u64];
+  atomic s = &state^ {
+    add_one(slot: &s^.left[key]);
+    compute(clock: clock);
+    set s^.count = s^.count +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn entries_then_count(clock: &Clock, state: &Shared<State>) -> result: unit reads(state), writes(clock) waits {
+  let later = &names[1_u64..2_u64];
+  let earlier = &names[0_u64..1_u64];
+  let keys = key_set_new(capacity: 2_u64);
+  key_set_insert(keys: &keys, key: later);
+  key_set_insert(keys: &keys, key: earlier);
+  atomic s = &state^ {
+    let slots = &s^.right[keys];
+    for @each (index in 0_u64..slots^.len) {
+      add_one(slot: &slots^[index]);
+    }
+    compute(clock: clock);
+    set s^.count = s^.count +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn whole_then_count(clock: &Clock, state: &Shared<State>) -> result: unit reads(state), writes(clock) waits {
+  let present = 0_u64;
+  atomic s = &state^ {
+    set present = map_count::<u64>(map: &s^.left);
+    compute(clock: clock);
+    set s^.count = s^.count +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn work(kind: u64, clock: Clock, state: Shared<State>) -> result: unit pure waits {
+  doc "Three statements of one kind, each of which reaches two parts of the state and computes once it has the first.";
+  for @rounds (round in 0_u64..3_u64) {
+    if kind == 0_u64 {
+      left_then_right(clock: &clock, state: &state);
+    } else if kind == 1_u64 {
+      right_then_left(clock: &clock, state: &state);
+    } else if kind == 2_u64 {
+      entry_then_count(clock: &clock, state: &state);
+    } else if kind == 3_u64 {
+      entries_then_count(clock: &clock, state: &state);
+    } else {
+      whole_then_count(clock: &clock, state: &state);
+    }
+  }
+  return unit;
+}
+
+fn run(clock: &Clock, state: &Shared<State>) -> result: unit reads(clock), reads(state) waits {
+  for @twice (turn in 0_u64..2_u64) {
+    for @kinds (kind in 0_u64..5_u64) {
+      let own_clock = std::time::clock_share(clock: clock);
+      let own_state = shared_share::<State>(shared: state);
+      spawn work(kind: kind, clock: move own_clock, state: move own_state);
+    }
+  }
+  return unit;
+}
+
+fn worth(slot: &Option<u64>) -> value: u64 reads(slot) {
+  match slot^ {
+    Some(value: seen) => {
+      return seen^;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main(inputs: Inputs) -> status: ExitStatus pure waits {
+  doc "Ten contexts begin statements over one state of two maps and a count, whose parts cross: an entry of each map in both orders, and an entry, a set of both entries in the other order and a whole map, each before the count. Each block computes for 3 ms, so the others meet a part held and wait, some with an earlier part in hand. The exit status is 0 when every statement took effect exactly once: 18 additions to the count and to the first entry of each map, and 6 to the second entry of the right one.";
+  let Inputs(cwd: cwd_directory, handles: handles, clock: clock, ..) = move inputs;
+  let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
+  std::fs::close_directory_write(factory: &handles, directory: move cwd_write);
+  std::fs::close_directory(factory: &handles, directory: move cwd);
+  let left = map_new::<u64>(capacity: 4_u64);
+  let right = map_new::<u64>(capacity: 4_u64);
+  let start = State(left: move left, count: 0_u64, right: move right);
+  let state = shared_new::<State>(value: move start);
+  run(clock: &clock, state: &state);
+  let first_key = &names[0_u64..1_u64];
+  let second_key = &names[1_u64..2_u64];
+  let left_total = 0_u64;
+  let count = 0_u64;
+  let right_total = 0_u64;
+  let second_total = 0_u64;
+  atomic s = &state {
+    set left_total = worth(slot: &s^.left[first_key]);
+    set count = s^.count;
+    set right_total = worth(slot: &s^.right[first_key]);
+    set second_total = worth(slot: &s^.right[second_key]);
+  }
+  if left_total != 18_u64 {
+    return exit_status(code: 1_u8);
+  }
+  if count != 18_u64 {
+    return exit_status(code: 2_u8);
+  }
+  if right_total != 18_u64 {
+    return exit_status(code: 3_u8);
+  }
+  if second_total != 6_u64 {
+    return exit_status(code: 4_u8);
+  }
+  return exit_status(code: 0_u8);
+}

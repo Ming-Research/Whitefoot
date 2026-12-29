@@ -22,7 +22,7 @@ mod map_values;
 mod order;
 pub(super) mod sources;
 
-use self::atomic::{MapState, Table};
+use self::atomic::Table;
 use self::order::{processing_order, rejoined, reverse_postorder, successors};
 use self::indexed::{Block, BlockCall, Family};
 pub(crate) use self::indexed::{Built, ChunkBlock, ChunkFamily, FamilyCaptures};
@@ -247,6 +247,7 @@ pub(crate) fn represent<'c>(
             (facts.whole_read, &mut function.whole_read_reference_parameters),
             (facts.whole_write, &mut function.whole_write_reference_parameters),
             (facts.box_keeping, &mut function.box_keeping_reference_parameters),
+            (facts.unnamed, &mut function.unnamed_reference_parameters),
         ] {
             if holds {
                 list.push(value);
@@ -294,9 +295,7 @@ pub(crate) fn represent<'c>(
         awaited: HashMap::new(),
         addresses,
         objects: HashMap::new(),
-        map_states: HashMap::new(),
         tables: HashMap::new(),
-        read_targets: std::collections::HashSet::new(),
         captured,
         splits: Vec::new(),
         rejoined,
@@ -499,15 +498,10 @@ struct Representation<'f, 'c> {
     addresses: HashMap<IrRootId, IrValueId>,
     /// The object and nominal each atomic target's hold loaded.
     objects: HashMap<IrRootId, (IrValueId, crate::IrNominalId)>,
-    /// Each map target's state address, from its hold to its table step.
-    map_states: HashMap<IrRootId, MapState>,
-    /// The address of each atomic target's state, where maps are ordinary
-    /// values, and what it holds.
+    /// The address of each atomic target's state and what it holds.
     states: HashMap<IrRootId, (IrValueId, IrAddressed)>,
     /// Each map's table that a statement locks and how it takes it.
     tables: HashMap<crate::IrAtomicUnit, Table>,
-    /// The targets whose statements only read them.
-    read_targets: std::collections::HashSet<IrRootId>,
     /// In a chunk, the parameter each captured root comes in by, and how.
     captured: HashMap<IrRootId, (IrValueId, CaptureSource)>,
     splits: Vec<PendingSplit>,
@@ -740,6 +734,35 @@ impl Representation<'_, '_> {
             .get(callee as usize)
             .copied()
             .ok_or(RewriteFailure::malformed())
+    }
+
+    /// `arguments` of a call of physical function `callee`, with a reference
+    /// that names no storage for each parameter `callee`'s declared effects
+    /// do not name: nothing is read to form an argument the callee never
+    /// reads or writes through [EFF-2].
+    fn used_arguments(
+        &mut self,
+        out: &mut Output,
+        callee: u32,
+        arguments: Vec<IrValueId>,
+    ) -> Result<Vec<IrValueId>, RewriteFailure> {
+        let unnamed = self
+            .context
+            .unnamed_parameters
+            .get(callee as usize)
+            .filter(|unnamed| unnamed.len() == arguments.len())
+            .ok_or(RewriteFailure::malformed())?;
+        arguments
+            .into_iter()
+            .zip(unnamed)
+            .map(|(argument, unnamed)| {
+                if !unnamed {
+                    return Ok(argument);
+                }
+                let ty = self.value_type(argument)?;
+                self.define(out, ty, IrOperation::UnusedReference)
+            })
+            .collect()
     }
 
     /// Notes the result type each bound context start's await defines,
@@ -1917,13 +1940,12 @@ impl Representation<'_, '_> {
                         _ => {
                             // A borrow may write what it names unless a
                             // statement holds that storage only to read it.
-                            // Where maps are ordinary values, a match that
-                            // borrows an entry creates none: an arm that has
-                            // a payload to write has a present one.
-                            let matched = self.context.map_values && self.matches_borrow(block, arm, result);
+                            // A match that borrows an entry creates none: an
+                            // arm that has a payload to write has a present
+                            // one.
+                            let matched = self.matches_borrow(block, arm, result);
                             let kept = self.held.contains(&result) || !self.arguments.contains(&result);
                             let write = writable == Some(true)
-                                && !self.read_targets.contains(&borrowed.base)
                                 && !self.read_borrows.contains(&result)
                                 && !matched;
                             if Self::selects_entry(&borrowed) {
@@ -1958,11 +1980,10 @@ impl Representation<'_, '_> {
                 IrAnalysisInstruction::Hold {
                     root,
                     handle,
-                    key,
                     new_content,
                     kept_by_place,
                     ..
-                } => self.hold(&mut rewritten, root, handle, key, new_content, kept_by_place)?,
+                } => self.hold(&mut rewritten, root, handle, new_content, kept_by_place)?,
                 IrAnalysisInstruction::Atomic(step) if self.context.clears_maps => {
                     self.clearing_step(&mut rewritten, origin.statement, step)?;
                 }
@@ -1972,6 +1993,8 @@ impl Representation<'_, '_> {
                 // in becomes that jump.
                 IrAnalysisInstruction::Call { result, call } if call.tail_transfer => {
                     let arguments = call.arguments.iter().map(|argument| argument.value).collect();
+                    let callee = u32::try_from(self.index).map_err(|_| RewriteFailure::malformed())?;
+                    let arguments = self.used_arguments(&mut rewritten, callee, arguments)?;
                     self.tail_calls.insert(result, arguments);
                 }
                 IrAnalysisInstruction::Call { result, call } => {
@@ -1995,6 +2018,7 @@ impl Representation<'_, '_> {
                         .ok_or(RewriteFailure::malformed())? = ty;
                     let arguments = call.arguments.iter().map(|argument| argument.value).collect();
                     let arguments = self.block_arguments(&mut rewritten, &spans, &site, arguments)?;
+                    let arguments = self.used_arguments(&mut rewritten, callee, arguments)?;
                     rewritten.push(IrInstruction::Define {
                         result,
                         ty,
@@ -2031,6 +2055,7 @@ impl Representation<'_, '_> {
                     let callee = self.callee(call.site)?;
                     let given = call.arguments.iter().map(|argument| argument.value).collect();
                     let given = self.block_arguments(&mut rewritten, &spans, &site, given)?;
+                    let given = self.used_arguments(&mut rewritten, callee, given)?;
                     let arguments = std::iter::once(condition).chain(given).collect::<Vec<_>>();
                     let types = arguments
                         .iter()
@@ -2110,7 +2135,7 @@ impl Representation<'_, '_> {
                         }
                     }
                 }
-                // [GRAM-4, CALL-4] a destructuring `let` of a struct, which
+                // [GRAM-4, REL-3] a destructuring `let` of a struct, which
                 // [TYPE-2] keeps from a `Box`: the fields a final `..` covers
                 // released first [WIN-3], then each field it binds projected,
                 // consuming the value, one field at a time where its binding
@@ -2190,7 +2215,7 @@ impl Representation<'_, '_> {
                                 released.push(self.value_drop(&mut rewritten, value, &drop.fields, drop.ty)?);
                             }
                         }
-                        // [GRAM-10, WIN-3] the payloads an arm's `..` covers,
+                        // [GRAM-8, WIN-3] the payloads an arm's `..` covers,
                         // each projected from the scrutinee and released as a
                         // value where the arm begins.
                         IrRegionKind::Arm => {
@@ -2751,8 +2776,10 @@ impl Representation<'_, '_> {
         Ok(())
     }
 
-    /// The descriptor of the whole run at `address`, which holds `referent`,
-    /// and its type: a run of a paged window, a range of anything else.
+    /// The descriptor a subrange of the run at `address`, which holds
+    /// `referent`, is cut from, and its type: a run of a paged window, a range
+    /// of anything else. The subrange's own endpoints give its length, so a
+    /// window's is not read.
     fn run_slice(
         &mut self,
         out: &mut Output,
@@ -2773,7 +2800,10 @@ impl Representation<'_, '_> {
         let operation = if buffer {
             IrOperation::SliceFromBuffer { buffer: address }
         } else {
-            IrOperation::SliceFromRun { run: address }
+            IrOperation::SliceFromRun {
+                run: address,
+                measured: false,
+            }
         };
         Ok((self.define(out, ty, operation)?, ty))
     }
@@ -3364,7 +3394,7 @@ impl Representation<'_, '_> {
                 },
                 element(inner)?,
             ),
-            // [MSR-1, MSR-2] a measure's cell: its descriptor word, or the
+            // [MSR-1, STATE-1] a measure's cell: its descriptor word, or the
             // immutable storage of a constant the type fixes.
             (IrStep::Measure(measure), referent) => {
                 let measure = lower_measure(measure);
@@ -3548,10 +3578,10 @@ impl Representation<'_, '_> {
                     return Err(RewriteFailure::unsupported("the entries of a key set a map holds"));
                 }
                 let table = self.define(out, IrType::Nominal(map), IrOperation::Load { address, referent })?;
-                // Where maps are ordinary values, storage below an entry is
-                // reached only while the entry holds a value [REF-1], so
-                // only an access of the entry itself creates one.
-                let operation = if self.context.map_values && write && position + 1 == steps.len() {
+                // Storage below an entry is reached only while the entry
+                // holds a value [REF-1], so only an access of the entry
+                // itself creates one.
+                let operation = if write && position + 1 == steps.len() {
                     IrOperation::MapOwnEntry {
                         nominal: map,
                         table,
@@ -3563,7 +3593,7 @@ impl Representation<'_, '_> {
                         nominal: map,
                         table,
                         key: *offset,
-                        write: write && !self.context.map_values,
+                        write: false,
                     }
                 };
                 address = self.define(out, IrType::Address(entry), operation)?;

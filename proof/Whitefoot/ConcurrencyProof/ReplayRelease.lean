@@ -2,7 +2,6 @@ import Whitefoot.ConcurrencyProof.ReplayKeep
 import Whitefoot.ConcurrencyProof.ReplayEntry
 import Whitefoot.ConcurrencyProof.ObjectBirths
 import Whitefoot.ConcurrencyProof.SoloHeld
-import Whitefoot.ConcurrencyProof.JoinStorage
 import Whitefoot.ConcurrencyProof.ChildObjectEvents
 
 /-! # The paired release of the child and the starter (#1679)
@@ -236,34 +235,7 @@ theorem releaseNext {walk : Owned → List ObjId} {p : Place} {st : Strand P} {n
 
 end
 
-/-! ## Places that hold a value, and roots a release consumes -/
-
-/-- A place that holds a value exists, where every binding that holds one
-belongs to an activation that exists. -/
-theorem existsOfGet {s : Store} (bound : FrameStep.Bound s) {p : Place} {held : Held}
-    (get : s.get? p = some held) : s.placeExists p = true := by
-  have roots : ∀ r, (s.root? r).isSome = true → s.rootExists r = true := by
-    intro r some
-    cases r with
-    | binding act name => exact List.contains_iff_mem.mpr (bound act name some)
-    | _ => rfl
-  obtain ⟨r, path⟩ := p
-  cases path with
-  | nil =>
-    rw [Store.get?_root] at get
-    rw [JoinStorage.exists_root]
-    exact roots r (by rw [get]; rfl)
-  | cons i path =>
-    cases held with
-    | owned val => exact (rel_placeExists_of_get roots get).1
-    | _ =>
-      exfalso
-      simp only [Store.get?] at get
-      split at get
-      · contradiction
-      · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp get
-        cases e
-      · cases get
+/-! ## Roots a release consumes -/
 
 /-- A root a strand may consume is free (`ReplayKeep.Free`). -/
 theorem free_of_consume {z : StrandId} {holding hs : List ObjId} {p : Place}
@@ -338,15 +310,15 @@ variable [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Deno
 theorem viewOf
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
     {u : Machine P} (begun : StepsAlone c env.solo z (fun _ => True) { b.start with store := varied } u) :
-    ReplayKeep.View b z v current u := by
+    ReplayKeep.View b (b.Uses c env) z v current u := by
   obtain ⟨_, _, _, starts⟩ := ReplaySides.childBirth given
   obtain ⟨_, _, _, _, _, _, _, _, sites, _⟩ :=
     ReplaySides.paired given.facts given.ready.wait.launch starts given.input.legal given.input.isolated
-  refine ⟨⟨(given.facts.sites b given.ready.wait.launch).1.1, targetRoots given⟩, ?_, ?_⟩
+  refine ⟨⟨fun _ h => h.1, (given.facts.sites b given.ready.wait.launch).1.1, targetRoots given⟩, ?_, ?_⟩
   · have grown := (ReplaySides.grows begun (variedInv given)).length_le
     simpa using grown
-  · intro e mem x kind i cl hi
-    exact sites e mem x kind i cl hi
+  · intro e mem x kind
+    exact sites e mem x kind
 
 /-- The objects the statement around the site holds live along the child's
 actual run. -/
@@ -391,7 +363,7 @@ theorem sameValue
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
     {u w : Machine P} {t : Strand P} {p : Place} {e : Event}
     (begun : StepsAlone c env.solo z (fun _ => True) { b.start with store := varied } u)
-    (S : ReplayStorage b z v q current u w) (site : OnSite b z p)
+    (S : ReplayStorage c env b z v q current u w) (site : OnSite b (b.Uses c env) z p)
     (holdT : t.reach.holding = current.reach.holding)
     (found : v.trace[u.trace.size]? = some e) (kind : e.kind = .access { kind := .consume, place := p })
     (owed : ({ kind := .consume, place := p } : Access).admitted t.writes = true ∨
@@ -401,12 +373,10 @@ theorem sameValue
   · have sub : ∀ o ∈ t.writes, o ∈ current.reach.holding := fun o ho => by
       rw [← holdT]
       exact ReplayPlaces.writesHeld ho
-    rcases placeCases site with ⟨i, cl, hi, at', stands⟩ | ⟨off, stands⟩
+    rcases placeCases (fun _ h => h.1) site with ⟨x, d, used, at', stands⟩ | ⟨off, stands⟩
     · rw [stands]
-      refine ((S.copies i cl hi).2 p.path).trans ?_
-      have h : (⟨(copyPlace (z, 0) i).root, (copyPlace (z, 0) i).path ++ p.path⟩ : Place) = p :=
-        at'.symm
-      rw [h]
+      refine ((S.copies x used).2 d).trans ?_
+      rw [← at']
     · rw [stands]
       have quiet : v.cleanupObject? p = none :=
         cleanup_admitted adm (by rw [holdT]; exact heldAtEnd given)
@@ -416,7 +386,7 @@ theorem sameValue
     obtain ⟨i, e', le, at', kind'⟩ := ObjectBirths.written (variedInv given).record begun
       (ReplayEntry.startUnborn given pre) look
     exact ((S.written ⟨ob.kind.root o, []⟩ (fun name => FrameStep.root_not_binding ob.kind o _ _)
-      (fun cl mem => site.apart mem) (compared_of_born pre) i e' _ le at' kind'
+      (fun x used => site.apart used.1) (compared_of_born pre) i e' _ le at' kind'
       (noRelease at' kind' (.inl (by simp [ObjectBirths.rootWrite]))) rfl
       (ov_covers_refl _)).2 _ (ov_covers_refl _)).symm
 
@@ -431,7 +401,7 @@ theorem released (held : SoloHeldObjectsLive)
     (keep : Pending.replayed z u (.release p walk) = true) {s : Strand P} {ys : List Pending}
     (lookS : w.strand? b.starter.id = some s)
     (owes : s.pending = Pending.onStack b z (.release p walk) :: ys) :
-    ∃ w', stepBy c env.solo w b.starter.id = some w' ∧ ReplayStorage b z v q current u' w' ∧
+    ∃ w', stepBy c env.solo w b.starter.id = some w' ∧ ReplayStorage c env b z v q current u' w' ∧
       ∃ t' s', u'.strand? z = some t' ∧ w'.strand? b.starter.id = some s' ∧
         s'.pending.filter (Pending.replayed z w') =
           (t'.pending.filter (Pending.replayed z u')).map (Pending.onStack b z) := by
@@ -513,7 +483,7 @@ theorem released (held : SoloHeldObjectsLive)
     refine ⟨ev, ?_, kindEv⟩
     rw [← Array.getElem?_toList, ← grown]
     simp
-  have site : OnSite b z p :=
+  have site : OnSite b (b.Uses c env) z p :=
     V₀.seen e (drop_of_index V₀.after foundV) _ kindV
   -- What the child owes is admitted, or the root of an object of its subtree.
   have memX : Pending.release p walk ∈ t.pending := by rw [hp]; exact List.mem_cons_self
@@ -545,9 +515,9 @@ theorem released (held : SoloHeldObjectsLive)
     show (((w.cleanupObject? (b.onStack z p)).map fun o => z.isPrefixOf o.1).getD true) = true
     rcases owed with adm | ⟨o, ob, pre, hob, dead, zero, rfl⟩
     · have none : w.cleanupObject? (b.onStack z p) = none := by
-        rcases placeCases site with ⟨i, cl, hi, _, stands⟩ | ⟨_, stands⟩
+        rcases placeCases (fun _ h => h.1) site with ⟨x, d, used, _, stands⟩ | ⟨_, stands⟩
         · rw [stands]
-          rcases targetRoots given cl (List.mem_of_getElem? hi) with ⟨a, name, root⟩ | ⟨o, ho, root⟩
+          rcases targetRoots given x used with ⟨a, name, root⟩ | ⟨o, ho, root⟩
           · exact cleanup_binding root
           · exact cleanup_live (.inl root) (liveW o (by rw [reachS]; exact ho))
         · rw [stands]
@@ -574,10 +544,10 @@ theorem released (held : SoloHeldObjectsLive)
     rw [eqW]
     exact fun o => life o
   have invW : FrameStep.Inv w := F.frame
-  have stage : Stage b z v q current u w (commit nn₁ e₁) (commit nn₂ e₂) := by
+  have stage : Stage c env b z v q current u w (commit nn₁ e₁) (commit nn₂ e₂) := by
     obtain ⟨es₀, L₀, tr₀, log₀, R₀⟩ := (Stage.start S invU.record).runs
     have edited := R₀.put (x := { kind := .consume, place := p }) (h := none) V₀.layout V₀.ahead site free
-      (existsOfGet invU.bound getU) (existsOfGet invW.bound getW) rfl putU putW
+      (StorePut.existsOfGet invU.bound getU) (StorePut.existsOfGet invW.bound getW) rfl putU putW
     refine ⟨invU'.record, ⟨es₀ ++ ev :: es,
       L₀ ++ [{ kind := .consume, place := p }], ?_, ?_, ?_⟩, ?_⟩
     · have tr : (commit nn₁ e₁).trace.toList = m'.trace.toList := by rw [eqU] <;> rfl
@@ -614,7 +584,7 @@ theorem released (held : SoloHeldObjectsLive)
       unfold Machine.walk? at h ⊢
       rw [a', d']
       exact h
-  have storage : ReplayStorage b z v q current (commit nn₁ e₁) (commit nn₂ e₂) :=
+  have storage : ReplayStorage c env b z v q current (commit nn₁ e₁) (commit nn₂ e₂) :=
     stage.close V₀.after lifeU lifeW
   -- The queues.
   have setU : nn₁.strands = Strands.setL u.strands

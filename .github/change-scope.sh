@@ -58,9 +58,6 @@ rust-toolchain.toml                       read        read
 lib                                       read        read
 spec/kernel-spec.md                       read        read
 spec/kernel-appendix.md                   read        read
-spec/next/kernel-spec.md                  read        read
-spec/next/kernel-appendix.md              read        read
-spec/next/rules                           read        read
 tests/conformance                         read        read
 tests/programs                            read        read
 tests/package-fixtures                    read        read
@@ -68,9 +65,6 @@ docs/guide                                read        read        corpus
 docs/manual                               read        read        corpus
 README.md                                 read        read        corpus
 README.zh-CN.md                           read        read        corpus
-# The helper compiler/Makefile runs for one part of a gate group; the package
-# names it, and the check cannot tell which of its recipes a job runs.
-.github/shard-tests.pl                    read        read
 # A checkout writes each .wf, .wfm and .wfg file byte for byte by this file.
 .gitattributes                            read        read
 #

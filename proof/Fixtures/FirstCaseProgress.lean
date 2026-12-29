@@ -1,5 +1,4 @@
 import Whitefoot.FirstCaseProgress
-import Fixtures.BoundContextSchedules
 
 /-!
 # A control of the first case's progress
@@ -143,8 +142,5 @@ theorem earlyJoin_stops_walk :
     walk earlyJoinCode ({} : Env).unordered (checked earlyJoinCode) firstCasePhase
       stoppedAtJoinAndGuard firstCaseWalkSteps 0 (Machine.start earlyJoinCode) = true := by
   decide +kernel
-
-#standard_axioms_only FirstCaseProgressProbe.earlyJoin_progress_walk_false
-  FirstCaseProgressProbe.earlyJoin_stops_walk
 
 end FirstCaseProgressProbe

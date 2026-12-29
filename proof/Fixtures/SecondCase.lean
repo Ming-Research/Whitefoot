@@ -18,6 +18,9 @@ namespace SecondCaseRuns
 
 open Kernel
 
+/-- The transcription has no overlap site, so no point of it is a member's. -/
+instance : PointReading OwnFixture.Pt := {}
+
 -- A two-element array distinguishes the slot count from the four
 -- outer parts of storage. A flat four-element aggregate has no slots.
 private def twoWords := OwnFixture.storage 2 2 0 [some (u64V 7), some (u64V 9)]
@@ -31,7 +34,7 @@ private def wordsTy (n : Nat) := MT.owned (arrayTy (.int 64 false) n)
 case's relation setting. -/
 private def flagIs (b : Bool) (variant : String) : Option Bool :=
   let fr : RelFrame secondCaseRelSetting :=
-    { entry := {}, now := {}, history := (),
+    { entry := {}, now := {}, history := [],
       roots := [{ name := "flag", root := .binding ([], 0) "flag", held := .owned (Owned.bool b),
                   ty := MT.owned Ty.bool }] }
   evalRel secondCaseRelSetting fr (.isV (.name "flag") false variant)
@@ -407,7 +410,7 @@ private def bareWrite := replaceFill [
         (stateAt c secondCaseDerives p).any fun st =>
           let here := st.applyAll before
           let a := binderName "a" [1]
-          let edges := c.arrive { fn := p.fn, pos := p.pos } { fn := p.fn, pos := [4, 0, 1] }
+          let edges := c.arrive { fn := p.fn, pos := p.pos } { fn := p.fn, pos := p.pos, phase := discardPhase }
           info.argumentsFormed here && (callWrites secondCaseStateSetting info here.canon).length == 1 &&
             (callContinuation secondCaseStateSetting here info).rootVer a != here.rootVer a &&
             edges.any fun e => e.writes.any (·.1 == info.writeName 0)
@@ -445,7 +448,7 @@ private def aliasSite : SPt := { fn := "main", pos := [4] }
         let here := st.applyAll before
         let a := binderName "a" [1]
         info.argumentsFormed here && (callContinuation secondCaseStateSetting here info).rootVer a != here.rootVer a &&
-          (c.arrive { fn := "main", pos := [4] } { fn := "main", pos := [5] }).any fun e =>
+          (c.arrive { fn := "main", pos := [4] } { fn := "main", pos := [4], phase := discardPhase }).any fun e =>
             e.writes.any (·.1 == info.writeName 0)
     | _ => false
 -- Keep the argument and continuation intact, removing only the witness
@@ -483,7 +486,7 @@ private def loopWrites (t : Tree) : Option (List (String × SPath)) := do
   let c := secondCaseSymOf (readSource t)
   let pt : SPt := { fn := "main", pos := [4, 0, 0], tag := "header" }
   let .header _ _ h := SymCode.into c pt | none
-  h.writes.mapM fun (r, c) => if c.word.isNone then some (r, c.path) else none
+  (h.writes.filter fun w => h.counted.map (·.root) != some w.1).mapM fun (r, c) => if c.word.isNone then some (r, c.path) else none
 
 #guard (loopWrite true).bind loopWrites == some []
 #guard (loopWrite false).bind loopWrites == some [(binderName "a" [1], [])]
@@ -530,12 +533,13 @@ private def countVersionKept (t : Tree) : Option Bool := do
 -- A header lists a direct assignment only when a path from it reaches a
 -- next-header input of the loop: one that returns, or breaks out of the
 -- loop, does not [STATE-5]. The loop is at position [3]; `m` is declared at
--- [1] and `k` at [2].
+-- [1] and `k` at [2]. A counted loop lists its counter besides, which
+-- `Fixtures/LoopStretches.lean` checks.
 private def headerWritesAt (lines : List String) (loopPos : SPos) : Option (List (String × SPath)) := do
   let t ← replaceFill (["  let m = 0_u64;", "  let k = 0_u64;"] ++ lines)
   let c := secondCaseSymOf (readSource t)
   let .header _ _ h := SymCode.into c { fn := "main", pos := loopPos, tag := "header" } | none
-  h.writes.mapM fun (r, c) => if c.word.isNone then some (r, c.path) else none
+  (h.writes.filter fun w => h.counted.map (·.root) != some w.1).mapM fun (r, c) => if c.word.isNone then some (r, c.path) else none
 
 private def sameWrites (got? : Option (List (String × SPath))) (want : List (String × SPath)) : Bool :=
   got?.any fun got => got.length == want.length && want.all got.contains
@@ -716,7 +720,7 @@ private def endpointAnswers : Query String → Bool :=
       nodes := [cNode [.formRange "left" (cWhole "values") 0 1] [1],
                 cNode [.assign (cWhole "i") (.leaf (.lit (cU64 1)))] [2],
                 cNode [.formRange "right" (cWhole "values") 2 3] []] }
-  prOfStates secondCaseDerives [b] (fun _ _ => some endpointState) 0 2
+  prOfStates secondCaseDerives noHeads [b] (fun _ _ => some endpointState) 0 2
 
 #guard endpointState.canon "old" == "three" && endpointState.canon "new" == "one"
 #guard endpointAnswers (.le 2 2)
@@ -860,7 +864,7 @@ def mismatches (facts : List (Nat × Query String)) : List (Pt × Query String) 
       | _ => false
   | _, _ => false
 #guard (mismatches secondCaseFacts).isEmpty
-#guard analysesAgree (prOfStates secondCaseDerives secondCaseProg secondCaseStateAt) secondCaseFacts
+#guard analysesAgree (prOfStates secondCaseDerives noHeads secondCaseProg secondCaseStateAt) secondCaseFacts
 #guard secondCaseDecision.accepts
 
 -- The page-count question of OP-4 is the offset below the page count measure
@@ -891,7 +895,7 @@ structure Visit where
 A missing activation or a missing state fails the whole traversal. -/
 def visits? : Option (List Visit) := do
   let r := secondCaseReading (P := Pt)
-  let records := arrivalRecords r.joinOf r.preds loweredMachines
+  let records := arrivalRecords r.joinOf r.preds r.opens loweredMachines
   let visits ← loweredMachines.zipIdx.mapM fun (m, i) => do
     let w ← records[i]?
     (readyOf m).mapM fun (s, f) => do
@@ -909,7 +913,7 @@ named frame, after applying the transcription's hidden-name mapping. -/
 def Visit.hasValue (v : Visit) (st : State secondCaseStateSetting) (x binding : String) (n : Nat) : Bool :=
   st.names.lookup x == some binding &&
   ((v.arrival.frameOf st).lookup x).map (·.held) == some (.owned (cU64 n)) &&
-  v.arrival.store.get? (Place.binding v.frame.act (localName binding)) == some (.owned (cU64 n))
+  v.arrival.store.get? (Place.binding v.frame.act binding) == some (.owned (cU64 n))
 
 /-- The phase and entry values at every visit to a counted-loop node.
 The two tests of the same header share each new iteration's binder and sum. -/
@@ -933,7 +937,7 @@ def returnAligned (pt : Pt) (ended : List String) (cleanup : Bool) : Bool :=
   match (secondCasePointOf pt).bind (fun p => secondCaseStates.lookup p), secondCaseStateAt pt.1 pt.2 with
   | some before, some after =>
     let st := if cleanup then after else before
-    let retained := fun r => !ended.contains (localName r)
+    let retained := fun r => !ended.contains r
     let vs := visitsTo pt
     st.roots == before.roots.filter (fun e => retained e.1) &&
     st.names == before.names.filter (fun e => retained e.2) &&
@@ -1074,7 +1078,8 @@ def noAnswerDecision : SecondCaseJudgment := secondCaseChecks secondCaseTree noA
 #guard noAnswerDecision.onlyUnprovedAt [(1, 3, true), (2, 3, false)]
 
 -- (3) Passing the count 5, the call's requirement is not derived, and the
--- rows' run stops at `fill`'s subscript, its fifth offset past the end.
+-- rows' run stops at `fill`'s subscript, its fifth offset past the end, as the
+-- assignment reads the value its target holds.
 #guard match callRejections (secondCaseSymOf secondCaseOverSource) secondCaseDerives with
   | [⟨site, .holds .requirement 0 (.rel (.cmp .le (.lit 64 false 5) (.lit 64 false 4))) none, .semantic⟩] =>
     site == "[1].0 call"
@@ -1089,7 +1094,7 @@ def overMachines : List (Machine SourcePt) :=
       !noneStuck secondCaseOverCode ({} : Env).unordered m &&
       f.point == FirstCaseProbe.sp "fill" [0, 0, 1] &&
       m.store.get? (Place.binding f.act iF) == some (.owned (cU64 4)) &&
-      why == whyWriteUndefined
+      why == "a read of a place that does not exist, holds no value or does not admit it"
     | _, _ => false
   | none => false
 
@@ -1193,7 +1198,7 @@ private def matchOn (scrutinee : String) (arms : List String) : Option Tree :=
 #guard (matchOn "m +wrap 1_u64" supportedArms).any fun t => (flowOf t).isEmpty
 #guard ((matchOn "m +wrap 1_u64" supportedArms).bind (armsInto · [3, 1, 0])) == some [(1, "L64false0,else")]
 
--- Three empty arms reach one point, numbered by their arms; each arm's
+-- Three empty arms, numbered by their arms, each at its own point; each arm's
 -- edge is needed for the match to be complete [STATE-1].
 private def threeEmpty := ["    0_u64 => {", "    }", "    1_u64 => {", "    }", "    else => {", "    }"]
 #guard (matchIn threeEmpty).any fun t => (flowOf t).isEmpty

@@ -1,0 +1,14 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn probe(r: &Ring<u64, 4>, i: u64) -> result: unit reads(r[i]) contract {
+  requires i < r^.len;
+} {
+  doc "The slot of a ring's element depends on the ring's head, so forming a reference to the element reads it and the row states the read.";
+  let e = &r^[i];
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

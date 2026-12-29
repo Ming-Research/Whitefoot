@@ -53,6 +53,9 @@ at once a race.
 | 9 | insert K; insert H, at the threshold | the move loses neither key |
 | 10 | insert K; a payload-only write of K, absent at first | that write claims no cell |
 | 11 | remove K; a payload-only write of K, present | K has no cell at the end |
+| 12 | take K, insert G as the same user, then end K as another user; hold the whole map | the hold sees no statement under way, and both keys have their update |
+| 13 | insert K, whose release starts a move while G is held; end G. Then a hold of the whole map | the hold finishes what the move listed, and no key is lost |
+| 14 | insert K; hold the whole map; hold the whole map | the insert enters between the holds only while the gate is open |
 
 K and G start at one cell. `HASTY` uses up a statement's patience at its first
 wait, so that it holds the whole table. `WF_CMAP_TAG_MASK=1` leaves two
@@ -65,7 +68,7 @@ claim, no watch and no holder left; two holders at once race on the count.
 | `shared.c` case | Threads |
 |---|---|
 | 1, 5 | two, three statements that park |
-| 2, 6 | one, two that park, and one that takes (it cannot park, so it queues a claim) |
+| 2, 6 | one, two that park, and one that takes (it parks too, in a claim of its own) |
 | 3 | two that take |
 | 7 | one that parks, two that take |
 | 4, 8 | a guarded statement, and one, two that park |
@@ -74,6 +77,8 @@ claim, no watch and no holder left; two holders at once race on the count.
 | 11 | a guarded statement, one that parks, one that takes |
 | 12 | a guarded statement, a thread that takes twice |
 | 13 | two guarded statements that write nothing, one that parks |
+| 14 | one that takes to write, two that take to read, as a map's lock is taken |
+| 15 | two that take to write, one that takes to read |
 
 `DUE=2` starts each statement with the vain wakes after which an unlock hands
 it the object; at `DUE=0` an unlock wakes it to try again. `AGED` makes each
@@ -81,69 +86,80 @@ watch older than the threshold, so that its notification reserves the object.
 
 ## Results
 
-Run [51193507737](https://github.com/Ming-Research/Whitefoot/actions/runs/51193507737)
-on the commit 336575ea1, 2026-12-22, on GitHub's `ubuntu-24.04`, up to four
-rows at a time. Times are in seconds, at least 1. Every row
-ends with no error. The counts are the same under both models.
+Run [51581017271](https://github.com/Ming-Research/Whitefoot/actions/runs/51581017271)
+on the commit ccdffc781, 2026-12-24, on GitHub's `ubuntu-24.04`, up to four
+rows at a time. Case 9 under IMM is run
+[51595691402](https://github.com/Ming-Research/Whitefoot/actions/runs/51595691402)
+on 0c712ba21, with the same runtime and clients. The rows of `shared.c` and
+all the planted faults are run
+[51621692376](https://github.com/Ming-Research/Whitefoot/actions/runs/51621692376)
+on 267c0af8e, which changed the objects' claims and nothing `map.c` compiles.
+Times are in seconds, at
+least 1. Every row ends with no error. The counts are the same under both
+models.
 
 | Client | Flags | Complete executions | Blocked | RC11 s | IMM s |
 |---|---|---|---|---|---|
-| `map.c` | `CASE=1` | 156 | 102 | 1 | 1 |
-| `map.c` | `HASTY, CASE=1` | 296 | 33 | 1 | 4 |
-| `map.c` | `CASE=2` | 1,260 | 474 | 3 | 8 |
-| `map.c` | `WF_CMAP_TAG_MASK=1, CASE=2` | 55,560 | 35,768 | 106 | 236 |
-| `map.c` | `CASE=3` | 32 | 10 | 1 | 1 |
-| `map.c` | `HASTY, CASE=3` | 42 | 5 | 1 | 1 |
-| `map.c` | `WF_CMAP_TAG_MASK=1, CASE=3` | 32 | 10 | 1 | 1 |
-| `map.c` | `CASE=4` | 4 | 2 | 1 | 1 |
-| `map.c` | `HASTY, CASE=4` | 4 | 2 | 1 | 1 |
-| `map.c` | `CASE=5` | 17 | 2 | 1 | 1 |
-| `map.c` | `HASTY, CASE=5` | 102 | 2 | 1 | 1 |
-| `map.c` | `CASE=6` | 725 | 91 | 3 | 14 |
-| `map.c` | `HASTY, CASE=6` | 1,896 | 181 | 7 | 24 |
-| `map.c` | `CASE=7` | 72 | 14 | 1 | 16 |
-| `map.c` | `HASTY, CASE=7` | 53 | 5 | 2 | 22 |
-| `map.c` | `CASE=8` | 80 | 10 | 1 | 4 |
-| `map.c` | `HASTY, CASE=8` | 54 | 5 | 2 | 9 |
-| `map.c` | `CASE=9` | 47,791 | 19,019 | 247 | 1105 |
-| `map.c` | `CASE=10` | 6 | 1 | 1 | 1 |
-| `map.c` | `HASTY, CASE=10` | 7 | 0 | 1 | 1 |
-| `map.c` | `STABLE=1, CASE=10` | 9 | 3 | 1 | 1 |
-| `map.c` | `CASE=11` | 6 | 4 | 1 | 1 |
-| `map.c` | `HASTY, CASE=11` | 20 | 2 | 1 | 1 |
-| `map.c` | `STABLE=1, CASE=11` | 6 | 4 | 1 | 1 |
+| `map.c` | `CASE=1` | 156 | 55 | 12 | 14 |
+| `map.c` | `HASTY, CASE=1` | 764 | 18 | 18 | 38 |
+| `map.c` | `CASE=2` | 1,260 | 253 | 26 | 38 |
+| `map.c` | `WF_CMAP_TAG_MASK=1, CASE=2` | 55,560 | 12,703 | 469 | 810 |
+| `map.c` | `CASE=3` | 32 | 5 | 5 | 4 |
+| `map.c` | `WF_CMAP_TAG_MASK=1, CASE=3` | 32 | 5 | 5 | 4 |
+| `map.c` | `HASTY, CASE=3` | 78 | 0 | 5 | 6 |
+| `map.c` | `CASE=4` | 15 | 8 | 4 | 3 |
+| `map.c` | `HASTY, CASE=4` | 15 | 8 | 3 | 3 |
+| `map.c` | `CASE=5` | 17 | 2 | 11 | 9 |
+| `map.c` | `HASTY, CASE=5` | 140 | 9 | 12 | 11 |
+| `map.c` | `CASE=6` | 725 | 219 | 18 | 35 |
+| `map.c` | `HASTY, CASE=6` | 2,557 | 58 | 35 | 119 |
+| `map.c` | `CASE=7` | 72 | 14 | 6 | 19 |
+| `map.c` | `HASTY, CASE=7` | 95 | 0 | 6 | 50 |
+| `map.c` | `CASE=8` | 80 | 5 | 7 | 8 |
+| `map.c` | `HASTY, CASE=8` | 90 | 0 | 7 | 20 |
+| `map.c` | `CASE=9` | 47,791 | 70,140 | 874 | 1729 |
+| `map.c` | `CASE=10` | 6 | 0 | 5 | 4 |
+| `map.c` | `STABLE=1, CASE=10` | 26 | 8 | 5 | 5 |
+| `map.c` | `HASTY, CASE=10` | 13 | 0 | 5 | 4 |
+| `map.c` | `CASE=11` | 6 | 2 | 11 | 8 |
+| `map.c` | `STABLE=1, CASE=11` | 24 | 2 | 10 | 9 |
+| `map.c` | `HASTY, CASE=11` | 38 | 0 | 11 | 9 |
+| `map.c` | `CASE=12` | 43 | 12 | 5 | 5 |
+| `map.c` | `CASE=13` | 11,431 | 3,120 | 193 | - |
+| `map.c` | `CASE=14` | 158 | 49 | 4 | 4 |
 | `shared.c` | `CASE=1, DUE=0` | 20 | 13 | 1 | 1 |
 | `shared.c` | `CASE=1, DUE=2` | 20 | 13 | 1 | 1 |
-| `shared.c` | `CASE=2, DUE=0` | 13 | 12 | 1 | 1 |
-| `shared.c` | `CASE=2, DUE=2` | 13 | 12 | 1 | 1 |
-| `shared.c` | `CASE=3, DUE=0` | 6 | 7 | 1 | 1 |
-| `shared.c` | `CASE=3, DUE=2` | 6 | 7 | 1 | 1 |
-| `shared.c` | `CASE=4, DUE=0` | 50 | 53 | 1 | 5 |
-| `shared.c` | `CASE=4, DUE=2` | 50 | 53 | 1 | 5 |
-| `shared.c` | `CASE=4, DUE=2, AGED` | 50 | 53 | 1 | 6 |
-| `shared.c` | `CASE=5, DUE=0` | 3,978 | 2,973 | 18 | - |
-| `shared.c` | `CASE=5, DUE=2` | 2,988 | 2,285 | 15 | - |
-| `shared.c` | `CASE=6, DUE=0` | 2,244 | 2,053 | 11 | - |
-| `shared.c` | `CASE=6, DUE=2` | 1,848 | 1,683 | 9 | - |
-| `shared.c` | `CASE=7, DUE=0` | 952 | 1,111 | 6 | - |
-| `shared.c` | `CASE=7, DUE=2` | 886 | 939 | 3 | - |
-| `shared.c` | `CASE=8, DUE=2` | 39,400 | 39,175 | 271 | - |
-| `shared.c` | `CASE=8, DUE=2, AGED` | 33,448 | 31,591 | 242 | - |
-| `shared.c` | `CASE=9, DUE=2` | 111,112 | 66,390 | 592 | - |
-| `shared.c` | `CASE=9, DUE=2, AGED` | 105,160 | 62,070 | 573 | - |
-| `shared.c` | `CASE=10, DUE=0` | 22 | 24 | 1 | 2 |
-| `shared.c` | `CASE=10, DUE=2` | 22 | 24 | 1 | 2 |
-| `shared.c` | `CASE=10, DUE=2, AGED` | 22 | 24 | 1 | 2 |
-| `shared.c` | `CASE=11, DUE=2` | 16,610 | 17,826 | 142 | - |
-| `shared.c` | `CASE=11, DUE=2, AGED` | 15,734 | 16,710 | 136 | - |
-| `shared.c` | `CASE=12, DUE=0` | 269 | 271 | 2 | 23 |
-| `shared.c` | `CASE=12, DUE=2` | 221 | 235 | 2 | 19 |
-| `shared.c` | `CASE=12, DUE=2, AGED` | 221 | 235 | 2 | 21 |
-| `shared.c` | `CASE=13, DUE=2` | 94,678 | 60,912 | 508 | - |
-| `shared.c` | `CASE=13, DUE=2, AGED` | 88,726 | 56,592 | 485 | - |
+| `shared.c` | `CASE=2, DUE=0` | 15 | 11 | 1 | 1 |
+| `shared.c` | `CASE=2, DUE=2` | 15 | 11 | 1 | 1 |
+| `shared.c` | `CASE=3, DUE=0` | 10 | 7 | 1 | 1 |
+| `shared.c` | `CASE=3, DUE=2` | 10 | 7 | 1 | 1 |
+| `shared.c` | `CASE=4, DUE=0` | 50 | 53 | 1 | 4 |
+| `shared.c` | `CASE=4, DUE=2` | 50 | 53 | 1 | 4 |
+| `shared.c` | `CASE=4, DUE=2, AGED` | 50 | 53 | 1 | 3 |
+| `shared.c` | `CASE=5, DUE=0` | 3,978 | 2,973 | 12 | - |
+| `shared.c` | `CASE=5, DUE=2` | 2,988 | 2,285 | 9 | - |
+| `shared.c` | `CASE=6, DUE=0` | 2,934 | 2,568 | 10 | - |
+| `shared.c` | `CASE=6, DUE=2` | 1,890 | 1,444 | 6 | - |
+| `shared.c` | `CASE=7, DUE=0` | 1,794 | 1,855 | 6 | - |
+| `shared.c` | `CASE=7, DUE=2` | 1,080 | 823 | 4 | - |
+| `shared.c` | `CASE=8, DUE=2` | 39,400 | 39,175 | 259 | - |
+| `shared.c` | `CASE=8, DUE=2, AGED` | 33,448 | 31,591 | 230 | - |
+| `shared.c` | `CASE=9, DUE=2` | 111,112 | 66,390 | 575 | - |
+| `shared.c` | `CASE=9, DUE=2, AGED` | 105,160 | 62,070 | 555 | - |
+| `shared.c` | `CASE=10, DUE=0` | 30 | 31 | 1 | 1 |
+| `shared.c` | `CASE=10, DUE=2` | 30 | 31 | 1 | 2 |
+| `shared.c` | `CASE=10, DUE=2, AGED` | 30 | 31 | 1 | 3 |
+| `shared.c` | `CASE=11, DUE=2` | 14,519 | 14,407 | 124 | - |
+| `shared.c` | `CASE=11, DUE=2, AGED` | 13,087 | 12,583 | 114 | - |
+| `shared.c` | `CASE=12, DUE=0` | 433 | 347 | 2 | 24 |
+| `shared.c` | `CASE=12, DUE=2` | 415 | 311 | 2 | 25 |
+| `shared.c` | `CASE=12, DUE=2, AGED` | 415 | 311 | 2 | 24 |
+| `shared.c` | `CASE=13, DUE=2` | 94,678 | 60,912 | 485 | - |
+| `shared.c` | `CASE=13, DUE=2, AGED` | 88,726 | 56,592 | 467 | - |
+| `shared.c` | `CASE=14, DUE=0` | 454 | 336 | 2 | - |
+| `shared.c` | `CASE=15, DUE=0` | 558 | 460 | 2 | - |
 
-A dash marks a row that is not run. The planted faults, in the same run under
-RC11:
+A dash marks a row that is not run. The planted faults, under RC11:
 
 | Fault | Client | What GenMC reports |
 |---|---|---|
@@ -154,9 +170,16 @@ RC11:
 | A claim does not look for a move | map 9 | `cells_of(H, &value) == 1` fails |
 | A writer does not wait for the readers | map 5 | a race |
 | A reader does not look at the key again | map 5 | a race |
+| A whole-map hold that parks does not look again for a statement that left meanwhile | map 4 | `atomic_load(&a->woken)` fails: the hold is never woken |
+| A statement leaves the map with a release decrement, not a sequentially consistent one | map 4 | the same: a lost wake |
+| A user's mark is a flag, not a count | map 12 | `inside_k == 0` fails: the hold sees K still held |
+| A statement that met a closed gate gives the map's lock back before it marks itself | map 14 | `gate == 0` fails as it enters |
+| A mover drops what is left of a block it gives up | map 13 | `cells_of(G, &value) == 1` fails |
 | A shared object's lock is released with a relaxed store | shared 1 | a race |
 | A wake that comes before the park is dropped | shared 1 | a wait without end |
-| A claim borrows a hold without the exact check | shared 7 | a race |
+| A take queues its claim without looking whether the object has come free | shared 3 | a wait without end |
+| A claimant parks although an unlock granted it before it did | shared 3 | a wait without end |
+| An unlock grants a run of claims without looking whether each only reads | shared 14 | a race |
 | An unlock does not look for the reservation's owner in the queue | shared 12, `AGED` | a wait without end |
 
 `run.sh self-test` shows that the judge refuses a planted fault marked good, a
@@ -173,7 +196,7 @@ that no longer matches the source.
 | A weak compare-and-swap is a strong one | A spurious failure only repeats its read |
 | A pause in the map is an assumption that ends the execution | The execution in which the awaited write was seen covers it. So a wait nothing ends does not show in the map |
 | A spin lock's test-and-set is a compare-and-swap whose failure only reads | GenMC then sees its waiter as waiting and can report a wait without end |
-| `WF_SHARED_TAKE_WITNESS` is set: after a look that misses, a take with a queued claim waits in the client's hook until its claim is granted or the hint says it may borrow a hold | Production's loop repeats these two looks, without the lock and without a write, until one of them holds. The hook leaves out only rounds that change nothing, and GenMC sees it as a wait |
+| A map statement that parks waits on its thread, in the client's stand-ins for the runtime's waits, and the client asserts that it was woken | GenMC has no contexts. The map's waits are assumptions, so only the assertion shows a lost wake |
 | The functions the shared objects' waits call are inlined | GenMC takes a loop for a wait only when it calls nothing. Without this, cases 6, 7, 11 and 12 with `DUE=2` did not finish |
 | Allocation, `memcpy`, `memset` and `memcmp` are the clients' own, by whole words | GenMC has no model of the host's |
 | The clock is fixed | A watch's age is a setting of the client |
@@ -200,8 +223,11 @@ finish on the whole of `bridge.c` in minutes.
   in the table.
 - **Statements over several objects** (`wf__atomic_group_acquire`), and guards
   that watch several units or a map. Each client has one object.
-- **Read holds of a shared object.** No compiled program takes one: lowering
-  asks only for write holds.
+- **A mix of read holds and parked statements on one object.** Only a map's
+  lock is taken to read, and only by claims, which cases 14 and 15 cover.
+- **The unfinished move (case 13) under IMM** did not finish in 600 s
+  ([run](https://github.com/Ming-Research/Whitefoot/actions/runs/51519712147),
+  commit 3a6ad40b2). It runs under RC11 only.
 - **The map's swaps, scans and the release of its reserve.**
 
 ## The other two protocols

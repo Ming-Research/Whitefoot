@@ -394,7 +394,7 @@ impl Representation<'_, '_> {
             let (element, operation) = match held {
                 IrAddressed::Buffer { element } => (element, IrOperation::SliceFromBuffer { buffer: run }),
                 IrAddressed::Array { element, .. } | IrAddressed::Window { element, .. } => {
-                    (element, IrOperation::SliceFromRun { run })
+                    (element, IrOperation::SliceFromRun { run, measured: true })
                 }
                 _ => return Err(RewriteFailure::unsupported("an indexed family's run")),
             };
@@ -633,7 +633,7 @@ impl Representation<'_, '_> {
         let (element, operation) = match referent {
             IrAddressed::Buffer { element } => (element, IrOperation::SliceFromBuffer { buffer: address }),
             IrAddressed::Array { element, .. } | IrAddressed::Window { element, .. } => {
-                (element, IrOperation::SliceFromRun { run: address })
+                (element, IrOperation::SliceFromRun { run: address, measured: true })
             }
             _ => return Err(RewriteFailure::unsupported("an indexed family's run")),
         };

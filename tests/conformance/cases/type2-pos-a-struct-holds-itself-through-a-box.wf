@@ -1,0 +1,23 @@
+struct Node {
+  weight: u64;
+  next: Option<Box<Node>>;
+}
+
+enum Tree {
+  Leaf(value: u64);
+  Branch(left: Box<Tree>, right: Box<Tree>);
+}
+
+struct Empty {
+  values: Box<Array<Empty, 0>>;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let end = None<Box<Node>>();
+  let last = Node(weight: 2_u64, next: move end);
+  let cell = box_new::<Node>(value: move last);
+  let rest = Some<Box<Node>>(value: move cell);
+  let first = Node(weight: 1_u64, next: move rest);
+  let leaf = Tree::Leaf(value: 3_u64);
+  return std::process::exit_status(code: 0_u8);
+}

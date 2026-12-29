@@ -1,0 +1,37 @@
+struct Leaf {
+  value: u64;
+  invariant small(leaf): leaf.value <= 9_u64;
+}
+
+struct Six {
+  p0: Leaf;
+  p1: Leaf;
+  p2: Leaf;
+  p3: Leaf;
+  p4: Leaf;
+  p5: Leaf;
+}
+
+struct Four {
+  p0: Six;
+  p1: Six;
+  p2: Six;
+  p3: Six;
+}
+
+struct Large {
+  p0: Four;
+  p1: Four;
+  p2: Four;
+  p3: Four;
+}
+
+struct Three {
+  p0: Large;
+  p1: Large;
+  p2: Large;
+}
+
+fn keep(trees: &[Three]) -> result: unit pure {
+  return unit;
+}

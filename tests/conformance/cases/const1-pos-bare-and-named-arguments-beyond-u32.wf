@@ -1,0 +1,22 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+const large: u64 = 4294967296_u64;
+
+fn capacity_of<const n: u64>() -> r: u64 pure {
+  doc "Reads the const generic at its written type u64.";
+  return n;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "The bare decimal and the named const supply one value above the u32 range, and each instance reads it.";
+  let bare = capacity_of::<4294967296>();
+  let named = capacity_of::<large>();
+  if bare != 4294967296_u64 {
+    return exit_status(code: 1_u8);
+  }
+  if named != bare {
+    return exit_status(code: 2_u8);
+  }
+  return exit_status(code: 0_u8);
+}

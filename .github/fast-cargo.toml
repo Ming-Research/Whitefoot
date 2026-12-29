@@ -3,8 +3,8 @@
 # argument, which `.github/fast-state.sh cargo-args` gives together with the
 # profile, in the workflow and in the measurement. No other file, environment
 # variable or command line of the fast workflow sets these. The Windows I/O
-# job and the gate's unit parts on GitHub-hosted Linux disable Rust local
-# ThinLTO independently of this file.
+# job and the gate's unit and corpus parts on GitHub-hosted Linux disable
+# Rust local ThinLTO independently of this file.
 #
 # The crate's own ThinLTO is off: with it a change of two units of code
 # generation made rustc optimise and generate 169 of 256 units again

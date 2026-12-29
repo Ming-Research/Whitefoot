@@ -110,6 +110,7 @@ fn resolve_module_prefix(
                 kind: ResolutionIssueKind::LibraryNamesItself {
                     path: written_path(qualifier, ""),
                 },
+                unformed: None,
             }));
         }
         package = crate::Package::Standard;
@@ -141,6 +142,7 @@ fn resolve_module_prefix(
                 kind: ResolutionIssueKind::UnknownModule {
                     path: written_path(qualifier, ""),
                 },
+                unformed: None,
             }));
         }
     }
@@ -165,6 +167,7 @@ fn resolve_module_prefix(
             kind: ResolutionIssueKind::UnknownModule {
                 path: written_path(qualifier, ""),
             },
+            unformed: None,
         }));
     };
     if !modules.permits(use_record.module, module) {
@@ -175,6 +178,7 @@ fn resolve_module_prefix(
                 from: modules.name(use_record.module),
                 to: modules.name(module),
             },
+            unformed: None,
         }));
     }
     Ok(Ok(module))
@@ -259,7 +263,6 @@ pub(super) fn resolve_uses_deferred(
         let universe = universe_classes(use_record.role);
         let mut candidates = Vec::new();
         let mut invisible = Vec::new();
-        let mut invisible_headers_only = true;
         let mut available = HashSet::new();
         for meta in index
             .with_spelling(&use_record.spelling)
@@ -317,13 +320,6 @@ pub(super) fn resolve_uses_deferred(
                         candidates.push(candidate_target(declarations, metas, meta, *class)?);
                     } else {
                         invisible.push(declaration.diagnostic_origin(*class));
-                        invisible_headers_only &= *class == DeclarationClass::Invariant
-                            && scopes.records.get(meta.scope.index()).is_some_and(|scope| {
-                                matches!(
-                                    scope.kind(),
-                                    crate::ScopeKind::LoopLabel | crate::ScopeKind::CountedRange
-                                )
-                            });
                     }
                 }
             }
@@ -385,6 +381,7 @@ pub(super) fn resolve_uses_deferred(
                                 role: use_record.role,
                                 origins: labels,
                             },
+                            unformed: None,
                         }),
                     ));
                 }
@@ -398,6 +395,10 @@ pub(super) fn resolve_uses_deferred(
                 origin: use_record.origin.clone(),
                 target: *target,
             }),
+            // [PRF-2] The invariants the first written value's type declares
+            // may have the name; the semantic stage, which knows the type,
+            // judges a name that neither lookup finds.
+            [] if use_record.role == LexicalUseRole::InvariantFact => {}
             [] if !invisible.is_empty() && use_record.role != LexicalUseRole::BreakLabel => {
                 invisible.sort_by(|left, right| {
                     conflict_key(left, declarations).cmp(&conflict_key(right, declarations))
@@ -416,15 +417,10 @@ pub(super) fn resolve_uses_deferred(
                             {
                                 Some("write an in-scope named const or integer literal of the scrutinee's exact integer type".to_owned())
                             } else {
-                                (use_record.role == LexicalUseRole::InvariantFact
-                                    && invisible_headers_only)
-                                    .then(|| {
-                                        crate::semantic::header_invariant_scope_repair(
-                                            &use_record.spelling,
-                                        )
-                                    })
+                                None
                             },
                         },
+                        unformed: None,
                     }),
                 ));
             }
@@ -442,6 +438,7 @@ pub(super) fn resolve_uses_deferred(
                             admissible,
                             available,
                         },
+                        unformed: None,
                     }),
                 ));
             }
@@ -518,6 +515,7 @@ fn resolve_qualified(
                         spelling: use_record.spelling.clone(),
                         module: modules.name(module),
                     },
+                    unformed: None,
                 }));
             }
             Ok(Ok(candidate_target(declarations, metas, meta, *class)?))
@@ -538,6 +536,7 @@ fn resolve_qualified(
                     use_record,
                 ),
             },
+            unformed: None,
         })),
         _ => Err(ResolutionCompilerFailure::AmbiguousResolution),
     }
@@ -602,6 +601,7 @@ fn resolve_member(
                 spelling: use_record.spelling.clone(),
                 reason,
             },
+            unformed: None,
         }))
     };
     let ResolvedTarget::Source {
@@ -663,10 +663,9 @@ fn admissible_classes(role: LexicalUseRole, spelling: &str) -> Vec<DeclarationCl
             vec![DeclarationClass::NamedConst]
         }
         LexicalUseRole::PlaceBase => {
-            // [MSR-6] a `pbase` admits an in-scope const generic beside a
-            // named const: a const generic is a monomorphization-time
-            // constant and already an [ENT-2] symbolic constant term, so
-            // this admission adds a spelling and no fact source.
+            // [MSR-6] a `pbase` admits an in-scope const generic beside a named const: a const
+            // generic is a monomorphization-time constant and already a [STATE-1] symbolic constant
+            // term, so this admission adds a spelling and no fact source.
             vec![
                 DeclarationClass::NamedConst,
                 DeclarationClass::ConstGeneric,
@@ -689,16 +688,14 @@ fn admissible_classes(role: LexicalUseRole, spelling: &str) -> Vec<DeclarationCl
             DeclarationClass::FunctionParameter,
         ],
         LexicalUseRole::GenericNumericSuffix => vec![DeclarationClass::GenericType],
-        // [MSR-6, INV-1] an affine atom is one bare place whose `pbase` is an
-        // IDENT, and an in-scope const generic is a value in exactly that
-        // position: it is a constant of [ENT-2] clause (c) rather than a
-        // tracked place, so it reaches the affine domain as an immutable atom
-        // nothing kills.
+        // [MSR-6, REL-3] an affine atom is one bare place whose `pbase` is an IDENT, and an
+        // in-scope const generic is a value in exactly that position: it is a constant [REL-2]
+        // rather than a tracked place, so it reaches the affine domain as an immutable atom nothing
+        // kills.
         LexicalUseRole::InvariantValue | LexicalUseRole::ProofValue => {
-            // A named integer const is already an [ENT-2] constant term, so it
-            // denotes the same value in a proof relation that it denotes
-            // everywhere else; excluding it here forced the digits to be
-            // rewritten inline in every invariant that names the same limit.
+            // A named integer const is already a constant term [REL-2], so it denotes the same
+            // value in a proof relation that it denotes everywhere else; excluding it here forced
+            // the digits to be rewritten inline in every invariant that names the same limit.
             vec![
                 DeclarationClass::Value,
                 DeclarationClass::ConstGeneric,
@@ -757,10 +754,9 @@ fn universe_classes(role: LexicalUseRole) -> Vec<DeclarationClass> {
         ],
         LexicalUseRole::OperationCallee => vec![DeclarationClass::OperationFamily],
         LexicalUseRole::InvariantValue | LexicalUseRole::ProofValue => {
-            // A named integer const is already an [ENT-2] constant term, so it
-            // denotes the same value in a proof relation that it denotes
-            // everywhere else; excluding it here forced the digits to be
-            // rewritten inline in every invariant that names the same limit.
+            // A named integer const is already a constant term [REL-2], so it denotes the same
+            // value in a proof relation that it denotes everywhere else; excluding it here forced
+            // the digits to be rewritten inline in every invariant that names the same limit.
             vec![
                 DeclarationClass::Value,
                 DeclarationClass::ConstGeneric,
@@ -773,8 +769,9 @@ fn universe_classes(role: LexicalUseRole) -> Vec<DeclarationClass> {
 
 fn use_rule(role: LexicalUseRole) -> ResolutionRule {
     match role {
-        LexicalUseRole::Type | LexicalUseRole::TypeArgument | LexicalUseRole::PlaceBase => {
-            ResolutionRule::Type5
+        LexicalUseRole::Type | LexicalUseRole::PlaceBase => ResolutionRule::Type5,
+        LexicalUseRole::TypeArgument => {
+            ResolutionRule::Type6
         }
         LexicalUseRole::GenericBound | LexicalUseRole::FormalGroup => ResolutionRule::Fn3,
         LexicalUseRole::Construct
@@ -784,15 +781,21 @@ fn use_rule(role: LexicalUseRole) -> ResolutionRule {
         LexicalUseRole::EffectRoot | LexicalUseRole::EffectIndex => ResolutionRule::Eff1,
         LexicalUseRole::Const => ResolutionRule::Const1,
         LexicalUseRole::ConstValue => ResolutionRule::Const2,
-        LexicalUseRole::IntegerMatchValue => ResolutionRule::Gram12,
-        LexicalUseRole::IdentifierCallee | LexicalUseRole::OperationCallee => ResolutionRule::Op1,
+        LexicalUseRole::IntegerMatchValue => {
+            ResolutionRule::Type6
+        }
+        LexicalUseRole::IdentifierCallee | LexicalUseRole::OperationCallee => {
+            ResolutionRule::Op7
+        }
         // FN-3 selects the function named by a binding group's member;
         // FN-4 checks its compatibility after resolution.
         LexicalUseRole::FunctionBinding => ResolutionRule::Fn3,
-        LexicalUseRole::GenericNumericSuffix => ResolutionRule::Form5,
-        LexicalUseRole::InvariantValue => ResolutionRule::Inv1,
+        LexicalUseRole::GenericNumericSuffix => {
+            ResolutionRule::Type6
+        }
+        LexicalUseRole::InvariantValue => ResolutionRule::Rel5,
         LexicalUseRole::ProofValue => ResolutionRule::Prf1,
-        LexicalUseRole::InvariantFact => ResolutionRule::Inv1,
+        LexicalUseRole::InvariantFact => ResolutionRule::Prf2,
     }
 }
 
@@ -840,6 +843,7 @@ pub(super) fn resolve_alias_targets(
                 target: written_path(qualifier, ""),
                 reason,
             },
+            unformed: None,
         };
         if modules.bound_package(alias_module, &spelling).is_some() {
             issues.push((
@@ -850,6 +854,7 @@ pub(super) fn resolve_alias_targets(
                     kind: ResolutionIssueKind::AliasNamesPackage {
                         spelling: spelling.clone(),
                     },
+                    unformed: None,
                 },
             ));
             continue;
@@ -875,6 +880,7 @@ pub(super) fn resolve_alias_targets(
                     kind: ResolutionIssueKind::LibraryNamesItself {
                         path: written_path(qualifier, ""),
                     },
+                    unformed: None,
                 },
             )),
             Err(AliasRefusal::Edge(target_module)) => issues.push((
@@ -886,6 +892,7 @@ pub(super) fn resolve_alias_targets(
                         from: modules.name(alias_module),
                         to: modules.name(target_module),
                     },
+                    unformed: None,
                 },
             )),
             Ok(target) => {

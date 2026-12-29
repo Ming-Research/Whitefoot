@@ -3,12 +3,12 @@
 The limit on implicit generic expansion chosen for #1094: at most 16 argument
 vectors for each open written application, judged in each module's own check
 and nowhere else. The Lean model defines and proves it
-(`proof/Whitefoot/ExpansionLimit.lean`). The draft and the compiler do not have
-it yet, which is #1093. The
+(`proof/Whitefoot/ExpansionLimit.lean`). FN-12 states it in the draft, and the
+compiler judges it under the draft's rules. The
 [comparison](../../experiments/generic-expansion/COMPARISON.md) left rule B, a
 fixed number K of vectors per origin and target, for further study. This note
-states why a fixed number is the wrong shape, what is counted instead and what
-#1093 takes over.
+states why a fixed number is the wrong shape, what is counted instead and where
+the rule is judged.
 
 ## The fault of a fixed number
 
@@ -156,42 +156,35 @@ the interface part of one of those modules does (`ExpansionInterfacesAgree`).
 Both results are functions of the comparison view of MOD-8, so a change to
 another module's body changes neither (`ExpansionReadsInterfaces`).
 
-## What #1093 takes over
+## The rule and its implementation
 
-- **Rule.** For each judged function, struct or enum declaration g and each
-  such declaration d, the distinct argument vectors that reach d from g's own
-  parameters over one or more open written applications are at most 16 times the
-  distinct open written applications on the paths from g to d whose applications
-  are all open. A written application is open when a parameter of its writer
-  occurs in its arguments, and two are the same when their writer, target and
-  arguments are. A module's verdict judges the declarations of its interface
-  record on interface records alone, and then all its declarations on its own
-  records and the interface records it may read.
-- **Stage.** Semantic, in a module's verdict, after FN-6 and before any
-  instance is expanded. A build judges FN-6 for every module of the unit, then
-  this limit for every module, and expands instances only if all pass. The
-  search for this limit is bounded on any input, so it may also run where FN-6
-  refuses. A check of a single module first judges FN-6 and this limit on the
-  declarations of the interface records it reads. It reports a refusal there as
-  that module's and gives no verdict on the module it was asked about. It reads
-  no other module's body. #1093 chooses whether DIAG-4 gets a stage of its own
-  for this or an order within the semantic stage.
-- **No count at composition.** #1093 must not add one, nor a warning in its
-  place.
-- **Site.** The declaration g.
-- **Payload.** The target d, the count at which the search stopped, the
-  allowance, and for each vector its applications in order with a site that
-  writes each. The search stops at allowance + 1, so the count is no total.
-- **Representation.** One table of shared subterms for each search, for type,
-  function and const arguments and the operands of const operations, with
-  vectors compared by number. Comparing whole terms makes an accepted program
-  exponential, and so does printing one without its shared parts. Written
-  arguments should enter the table shared as well, since a written list can
-  repeat what a binding supplies.
-- **Repair.** Write one of the applications with closed arguments, give the
-  applications at one level the same wrapping type, or move the part that does
-  not depend on the parameter into a function that is not generic. The program
-  is within the limit once no target exceeds its allowance.
+FN-12 of the [draft](../../../spec/next/kernel-spec.md) states the limit, its
+place in a module's check, its site and its payload. The compiler judges it
+under the draft's rules (`compiler/src/semantic/check/generics/expansion_limit.rs`)
+and the active rules have no limit. In the Lean model it is one of the
+judgments of a module's check (`chapter6Judgments` in
+`proof/Whitefoot/ExpansionLimit.lean`). `ExpansionLimitPasses` gives every
+module of a passing unit the two premises that `ExpansionCoversInstances`
+takes of the limit, and `PassingModulesBounded` joins them to the bounds on
+source and prelude instances.
+
+- **Order.** Each module's check judges FN-6 and then this limit, before it
+  forms any instance. No pass over all modules comes first, because it would
+  not lower the bound. A check's input holds no other module's body, and the
+  declarations of the interfaces it reads are judged before any instance is
+  formed. A body beyond the limit in another module therefore adds no work to
+  this check. With faults in several modules, the first in module order is
+  reported, whatever its rule.
+- **Payload.** The search stops at the allowance + 1, so the number of lists
+  it reports is no total. The applications on the way are listed once, each
+  with a number and a site, and each list is the sequence of those numbers.
+  No complete type is printed, since its text can grow exponentially.
+- **Representation.** The compiler hashes the terms and the lists that the
+  model scans. Its count of visited argument nodes stays small where the
+  terms, written out, hold 2^96 parameters. Written arguments enter the table
+  shared as well: each written application becomes rows once for each writing
+  of a declaration, so a chain of bindings that each name the one before twice
+  is not expanded again at every use.
 
 ## What the bound leaves out
 

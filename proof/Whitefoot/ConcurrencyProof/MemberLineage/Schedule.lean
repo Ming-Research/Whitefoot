@@ -14,7 +14,7 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {last m n u : Machine P}
 
 theorem Turn.joined (d : Turn c env last m n st) (edit : Edit m st t)
     (children : ∀ x ∈ ids, Child m st.origin x) (done : Clear m ids)
-    (changes : Joined m u st.origin ids) {eff : List Effect}
+    (changes : Joined Any m u st.origin ids) {eff : List Effect}
     (eq : n = commit (u.setStrand t) eff) : Advance c env last m n st.id := by
   obtain ⟨roots, trace, strands, origins, records, acts⟩ := changes
   have upd : Update m n t [] := by
@@ -60,8 +60,8 @@ theorem Turn.joining (d : Turn c env last m n st) (mode : st.mode = .joining ids
     intro j _ t ht
     rw [← foundId ht]
     exact (d.state.get ht).result
-  have joined := Lineage.join d.state.roots d.ok.safe
-    (fun cl hc => (targets cl hc).redirect d.ok.safe) values reduced results
+  have joined := Lineage.join (N := Any) d.state.roots d.ok.safe
+    targets values reduced results
   exact d.joined (.resume d.ok d.live pending _) children (d.clear _ _ _ mode pending) joined eq
 
 theorem Turn.atomic (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)
@@ -98,15 +98,16 @@ theorem Turn.atomic (d : Turn c env last m n st) (localRows : RowsStayLocalIn c 
         have queue := d.ok.pending
         rw [origin, frames] at queue
         have go : Edit m st (Strand.goto
-            { st with steps := st.steps + 1, mode := .run, holding := [o], readOnly := h.readOnly }
+            { st with steps := st.steps + 1, mode := .run, holding := h.held o, readOnly := h.readOnly }
             next) := by
           unfold Strand.goto
           simp only [frames]
           exact Edit.hold d.ok frames _ _ _ (by simp [ctx]) queue
-        refine d.quiet (.emit m st.id (.atomicEffect o :: reads.map EvKind.access) ?_) go run
+        refine d.quiet (.emit m st.id (h.effects o ++ reads.map EvKind.access) ?_) go run
         intro k hk
-        rcases List.mem_cons.mp hk with rfl | tail
-        · trivial
+        rcases List.mem_append.mp hk with taken | tail
+        · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of taken
+          trivial
         · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp tail
           left
           have safe := d.ok.safe
@@ -244,9 +245,9 @@ theorem production {s : StrandId} (localRows : RowsStayLocalIn c env last)
   | ok u =>
     change (Except.ok (u.markHost m.trace.size) : Except String (Machine P)) = .ok b at made
     cases made
-    have argsWritten := Quiet.hostWrites (st := t)
+    have argsWritten := Quiet.hostWrites (N := Any) (st := t)
       (fun p hp => (places p hp).redirect d.ok.safe) values hw
-    have q : Quiet t.origin [] m u := by
+    have q : Quiet Any t.origin [] m u := by
       refine Quiet.trans ?_ argsWritten
       exact .emit _ _ _ (by simp [Kind])
     rw [← idt]

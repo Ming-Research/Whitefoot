@@ -5,7 +5,8 @@ import Whitefoot.ExpansionLimitStatements
 # The limit on generic expansion
 
 The first part gives the search a graph of applications. The second reads
-programs, whose applications the judgments collect.
+programs, whose applications the judgments collect. The last runs the limit
+among chapter 6's judgments.
 -/
 
 namespace Kernel.Modules.Fixtures.ExpansionLimit
@@ -388,5 +389,76 @@ def boundElsewhere : Program :=
 
 -- The 40 calls and the 40 types they apply `frozen_new` to.
 #guard (preludeApplications (input preludeCalls)).length == 80
+
+/-! ## Constructions and group members -/
+
+/-- `S0<T>` to `S8<T>`, each with a field of the next at `Option<T>` and one at
+`Box<T>`, then `ds`. -/
+def wrappers (ds : List DeclView) : Program :=
+  single ((List.range 9).map (fun i =>
+    structOf s!"S{i}" rootMain (100 * i) (if i = 8 then [] else
+      ["Option", "Box"].map fun c => tyN s!"S{i + 1}" [tyN c [tyN "T"]])) ++ ds)
+
+def firstAt (c : String) : TyW := tyN "S0" [tyN c [tyN "T"]]
+
+/-- `g<T>` constructs `S0<c<T>>` for each `c` in `cs`. -/
+def constructs (cs : List String) : Program :=
+  wrappers [fnDef "g" rootMain 1000 1001
+    ((Modules.indexed cs).map fun (i, c) =>
+      let at_ (x y : Nat) := mainAt (1010 + 10 * i + x) (1010 + 10 * i + y)
+      letCall s!"v{i}" { callW (here "S0") (at_ 3 8) with bare := [tyN c [tyN "T"]] } (at_ 2 9))
+    { u8Sig with generics := oneType }]
+
+/-- `interface I<T>` has the member `run`, with a parameter of type `S0<c<T>>`
+for each `c` in `cs`, and `g<interface I<T>>` introduces it. -/
+def introduces (cs : List String) : Program :=
+  let run : FnSigW := { u8FnSig with
+    params := (Modules.indexed cs).map fun (i, c) => { name := s!"x{i}", ty := firstAt c } }
+  wrappers [ifaceView "I" [{ name := "run", sig := run, site := mainAt 1010 1020 }] (mainAt 1000 1001) oneType,
+    caller "g" [{ name := "I", kind := "interface", group := some (here "I"), binders := ["T"] }] [] 1100]
+
+-- `g`'s two applications of `S0` add to the 16 below it, and are the only
+-- ones it writes: 512 vectors against 288, and with one of them 256 against
+-- 272.
+#guard [constructs, introduces].all fun p =>
+  let own := open_ (p ["Option", "Box"]) "g"
+  own.length == 2 && ["Option", "Box"].all (fun c => own.contains (node "S0", [over c [T]])) &&
+    inModule (p ["Option", "Box"]) == some (node "g", node "S8", 288, 289) &&
+    inModule (p ["Option"]) == none
+
+/-! ## In a module's check -/
+
+/-- What chapter 6's judgments report of FN-12: the stage, the site, and the
+target, the allowance and the number of routes. -/
+def reported (p : Program) (m : ModId := rootMod) : List (Stage × Site × List String × Nat) :=
+  ((moduleReports fixtureParams l3Fixture p m).filter fun x => x.2.rule == "FN-12").map fun x =>
+    (x.1, x.2.site, x.2.payload.take 2, x.2.payload.length - 2)
+
+def beyondAt (s : Site) (d : DeclRef) : List (Stage × Site × List String × Nat) :=
+  [(.semantic, s, [d.text, "288"], 289)]
+
+#guard reported (levels 8) == []
+#guard reported (levels 9) == beyondAt (mainAt 0 1) (level 9)
+#guard reported (raisedByBody true) == beyondAt ⟨rootIface, 1000, 1001⟩ (node "S8")
+#guard reported (functionLinks 9) == []
+
+-- A module that reads an interface beyond the limit reports it at that
+-- interface's declaration, as the module that declares it does.
+#guard reported (usesStruct 9) == beyondAt ⟨linkIface 0, 0, 5⟩ (linkDecl 9 "S")
+#guard reported (usesStruct 9) (linkMod 0) == reported (usesStruct 9)
+#guard reported (usesStruct 9) (linkMod 1) == [] && reported (usesStruct 8) == []
+
+-- FN-6 comes first: it reports the growing recursion, and FN-12 does not.
+#guard
+  let grow := single [caller "grow" oneType [(here "grow", [tyN "Option" [tyN "T"]])] 0]
+  reported grow == [] && (moduleReports fixtureParams l3Fixture grow rootMod).any fun x => x.2.rule == "FN-6"
+
+/-- `levels n` as a source bundle. -/
+def bundled (n : Nat) : Program :=
+  let level (i : Nat) := caller s!"f{i}" oneType (if i = n then [] else
+    ["Option", "Box"].map fun c => (here s!"f{i + 1}", [tyN c [tyN "T"]])) (100 * i)
+  bundleProgram rootMain { items := (List.range (n + 1)).map fun i => .decl (level i) }
+
+#guard reported (bundled 8) == [] && reported (bundled 9) == beyondAt (mainAt 0 1) (level 9)
 
 end Kernel.Modules.Fixtures.ExpansionLimit

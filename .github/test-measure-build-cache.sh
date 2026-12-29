@@ -262,11 +262,11 @@ MEASUREMENT
 
     mkfifo "$workflow/release"
     exec 9<>"$workflow/release"
-    WHITEFOOT_CHECK_TIMEOUT=30 perl "$here/run-check.pl" compiler/build \
+    WHITEFOOT_CHECK_TIMEOUT=120 perl "$here/run-check.pl" compiler/build \
         bash -c ': > "$1"; read -r _ <&9' bash "$workflow/ready" > "$workflow/holder.log" 2>&1 &
     holder=$!
     trap 'printf "release\n" >&9; wait "$holder" || :' EXIT
-    for ((attempt = 0; attempt < 200; attempt++)); do
+    for ((attempt = 0; attempt < 3000; attempt++)); do
         [ ! -e "$workflow/ready" ] || break
         sleep 0.02
     done

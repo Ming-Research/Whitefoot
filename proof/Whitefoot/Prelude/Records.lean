@@ -59,14 +59,14 @@ private def group1 := lit% (chunk 4 (some 4))
 -- spec PRE-1 419a4f7379a14129
 -- spec PRE-1 b4707f53b2f7f30f
 -- spec PRE-1 63fd60fdf4929dc5
--- spec PRE-1 43f7e830efb2ca91
+-- spec PRE-1 a2490864a69e7cd5
 -- spec PRE-1 299bcc596ebcf7ff
 -- spec PRE-1 a9f799514b06d7c0
 private def group2 := lit% (chunk 8 (some 4))
 -- spec PRE-1 9d6c96bb9f5ab1a7
 -- spec PRE-1 34041082705efc77
 -- spec PRE-1 d491e9326f5ef908
--- spec PRE-1 dfc4254b6b5f007b
+-- spec PRE-1 297cde45549230bf
 -- spec PRE-1 57068acb62ff0878
 -- spec PRE-1 fd8a2d7e1028ec01
 -- spec PRE-1 46755f547cb253fb

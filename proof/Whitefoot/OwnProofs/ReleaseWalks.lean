@@ -8,8 +8,9 @@ The derived walk of a value that fits its type is, as a multiset, the handles
 the value holds (`releaseWalk_perm`). A storage is walked by logical offset
 while its handles are counted by slot, so the walk is exact only where
 distinct offsets below the capacity select distinct slots, which `LawfulCells`
-says of every type with an element type [TYPE-12]. The keyed slots of a map
-are walked in key order, with no slot map between.
+says of every type with an element type [TYPE-12]. The entries of a map are
+walked in an order that is an input of the execution, with no slot map
+between; every such order visits the same handles.
 -/
 
 namespace Kernel
@@ -43,7 +44,7 @@ private theorem flatMap_filter {α β : Type} (p : α → Bool) (f : α → List
     have tail := flatMap_filter p f xs fun y hy => h y (List.mem_cons_of_mem _ hy)
     cases hx : p x with
     | true => simp only [List.filter_cons, hx, ↓reduceIte, List.flatMap_cons, tail]
-    | false => simp [List.filter_cons, hx, tail, h x List.mem_cons_self hx]
+    | false => simp [hx, tail, h x List.mem_cons_self hx]
 
 /-- Offsets that select distinct slots, among them every slot that holds a
 value, visit the values of the storage once each. -/
@@ -118,19 +119,28 @@ private theorem after_handles {t : Ty} {len cap : Int} :
   | .full (.agg ..) (.vacant _), h => by simp [afterSlots] at h
   | .full (.agg ..) (.full ..), h => by simp [afterSlots] at h
 
-private theorem keyed_walk {g : Owned → List ObjId} {e : Ty}
+private theorem cells_walk {g : Owned → List ObjId} {e : Ty}
     (ih : ∀ v, fitsF tc n e v [] = true → (g v).Perm v.handles) : ∀ (s : Sparse) (start : Nat),
-    Sparse.fits (fitsF tc n e) [] s start = true → (Sparse.walk g s).Perm s.handles
-  | .nil, _, _ => .refl _
+    Sparse.fits (fitsF tc n e) [] s start = true →
+      ((s.cells start).flatMap fun c => match c.2 with
+        | .nil => []
+        | _ => g (.agg false 1 c.2)).Perm s.handles
+  | .nil _, _, _ => .refl _
   | .cell k ps tail, start, h => by
     simp only [Sparse.fits, pathsUnder, List.filterMap_nil,
       show ([] : List Path).contains [] = false from rfl, Bool.false_or, Bool.and_eq_true] at h
-    have rest := keyed_walk ih tail (start + k + 1) h.2
+    have rest := cells_walk ih tail (start + k + 1) h.2
     cases ps with
     | nil => cases h.1
     | full v r | vacant r =>
-      simp only [Sparse.walk, Sparse.handles]
+      simp only [Sparse.cells, List.flatMap_cons, Sparse.handles]
       exact (ih _ h.1).append rest
+
+/-- The order of the entries does not change what a release of a map visits. -/
+private theorem keyed_walk {g : Owned → List ObjId} {e : Ty} (order : EntryOrder)
+    (ih : ∀ v, fitsF tc n e v [] = true → (g v).Perm v.handles) (s : Sparse)
+    (h : Sparse.fits (fitsF tc n e) [] s 0 = true) : (Sparse.walk order g s).Perm s.handles :=
+  ((order.perm _).flatMap_right _).trans (cells_walk ih s 0 h)
 
 private theorem walkF_perm (law : LawfulCells tc) (n : Nat) :
     ∀ t v, fitsF tc n t v [] = true → (walkF tc n t v).Perm v.handles := by
@@ -163,7 +173,7 @@ private theorem walkF_perm (law : LawfulCells tc) (n : Nat) :
           | some us =>
             simp only [ht] at shape
             simp only [ht, Option.getD_some]
-            exact fields_walk ih 0 _ _ shape
+            exact fields_walk ih 0 _ _ (Bool.and_eq_true_iff.mp shape).2
       | some e =>
         simp only [he, pathsUnder, List.filterMap_nil] at shape
         cases hk : tc.keyed t with
@@ -171,11 +181,11 @@ private theorem walkF_perm (law : LawfulCells tc) (n : Nat) :
           simp only [hk, ↓reduceIte] at shape
           split at shape <;> try contradiction
           have fit := (Bool.and_eq_true_iff.mp shape).2
-          simpa only [Parts.handles, Owned.handles, List.nil_append, List.append_nil]
-            using keyed_walk (ih e) _ 0 fit
+          simpa only [Parts.handles, Owned.handles, Sparse.handles, List.nil_append, List.append_nil]
+            using keyed_walk tc.entryOrder (ih e) _ fit
         | false =>
           simp only [hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at shape
-          obtain ⟨hw, hs⟩ := shape
+          obtain ⟨hw, hs, _⟩ := shape
           unfold windowShapedExcept at hw
           split at hw
           · rename_i b1 s1 len b2 s2 cap b3 s3 head sh sg slots rest heq
@@ -205,6 +215,80 @@ holds, each as often as the value holds it [STOR-3]. -/
 theorem releaseWalk_perm (law : LawfulCells tc) {t : Ty} {v : Owned} (h : fitsTy tc t v = true) :
     (releaseWalk tc t v).Perm v.handles :=
   walkF_perm law _ t v h
+
+/-- A part of parts that hold no handle holds none. -/
+private theorem part_bare : ∀ {ps : Parts} {i : Nat} {v : Owned}, ps.handles = [] → ps.get? i = some (some v) →
+    v.handles = []
+  | .nil, _, _, _, got => by simp [Parts.get?] at got
+  | .vacant _, 0, _, _, got => by simp [Parts.get?] at got
+  | .vacant r, _ + 1, _, none_, got => part_bare (ps := r) none_ got
+  | .full w r, 0, v, none_, got => by
+    simp only [Parts.get?, Option.some.injEq] at got
+    subst got
+    exact (List.append_eq_nil_iff.mp none_).1
+  | .full w r, _ + 1, _, none_, got => part_bare (ps := r) (List.append_eq_nil_iff.mp none_).2 got
+
+private theorem cells_bare : ∀ (s : Sparse) (start : Nat), s.handles = [] → ∀ c ∈ s.cells start, c.2.handles = []
+  | .nil _, _, _, _, mem => by simp [Sparse.cells] at mem
+  | .cell gap ps tail, start, none_, c, mem => by
+    obtain ⟨first, rest⟩ := List.append_eq_nil_iff.mp (show ps.handles ++ tail.handles = [] from none_)
+    simp only [Sparse.cells, List.mem_cons] at mem
+    rcases mem with rfl | mem
+    · exact first
+    · exact cells_bare tail _ rest c mem
+
+private theorem keyed_bare {g : Owned → List ObjId} (order : EntryOrder)
+    (ih : ∀ v : Owned, v.handles = [] → g v = []) (s : Sparse) (none_ : s.handles = []) :
+    Sparse.walk order g s = [] := by
+  unfold Sparse.walk
+  refine List.flatMap_eq_nil_iff.mpr fun c mem => ?_
+  have bare := cells_bare s 0 none_ c ((order.perm _).mem_iff.mp mem)
+  split
+  · rfl
+  · exact ih _ bare
+
+private theorem parts_bare {g : Ty → Owned → List ObjId} (ih : ∀ t (v : Owned), v.handles = [] → g t v = [])
+    (ts : List Ty) {ps : Parts} (none_ : ps.handles = []) : walkParts g ts ps = [] := by
+  unfold walkParts
+  refine List.flatMap_eq_nil_iff.mpr fun i _ => ?_
+  split
+  · rename_i got _
+    exact ih _ _ (part_bare none_ got)
+  · rfl
+
+private theorem walkF_bare (n : Nat) : ∀ t (v : Owned), v.handles = [] → walkF tc n t v = [] := by
+  induction n with
+  | zero => exact fun _ _ _ => rfl
+  | succ n ih =>
+    intro t v none_
+    cases v with
+    | handle o => simp [Owned.handles] at none_
+    | agg heap tag ps =>
+      have none_ : ps.handles = [] := none_
+      simp only [walkF]
+      cases he : tc.elem t with
+      | none =>
+        cases tc.variants t with
+        | nil => exact parts_bare ih _ none_
+        | cons a ts => exact parts_bare ih _ none_
+      | some e =>
+        dsimp only
+        split
+        · simp only [Parts.handles, Owned.handles, List.nil_append, List.append_nil, List.append_eq_nil_iff] at none_
+          exact keyed_bare tc.entryOrder (ih e) _ none_.1
+        · simp only [Parts.handles, Owned.handles, List.nil_append, List.append_eq_nil_iff] at none_
+          refine List.flatMap_eq_nil_iff.mpr fun i _ => ?_
+          split
+          · rename_i got
+            exact ih e _ (part_bare none_.1 got)
+          · rfl
+        · rfl
+    | _ => rfl
+
+/-- The derived walk of any type ends nothing in a value that holds no handle,
+whether or not the value fits the type. -/
+theorem releaseWalk_bare {t : Ty} {v : Owned} (none_ : v.handles = []) : releaseWalk tc t v = [] :=
+  walkF_bare _ t v none_
 
 end ReleaseWalks
 end Kernel

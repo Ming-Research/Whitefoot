@@ -226,6 +226,7 @@ impl Checker<'_, '_> {
                 if validated {
                     validated = super::check_semantics_attempt(
                         self.types.declarations.resolved,
+                        self.types.verdict_scope,
                         true,
                         None,
                         RepairMode::Validate(rows.clone()),
@@ -543,7 +544,7 @@ impl EffectCall {
             .iter()
             .filter_map(|base| {
                 let below = mapped.iter().fold(base.clone(), |above, step| {
-                    graph.below(above, *step, false, false)
+                    graph.below(above, *step)
                 });
                 graph.node(&below)
             })

@@ -118,8 +118,8 @@ under one of the anchor's places. -/
 def unsoundCovers (places : List (RPlace T)) (val : Valuation) : List (RPlace T × RPlace T) :=
   coverAnchors.flatMap fun c =>
     (places.filter fun p =>
-      (judgeLoc cells (oraclePr val) (.path p) (.cover c (0, "a") []) == .disjoint ||
-        judgeLoc cells (oraclePr val) (.cover c (0, "a") []) (.path p) == .disjoint) &&
+      (judgeLoc cells (oraclePr val) (.path p) (.cover c (0, "a") [] false) == .disjoint ||
+        judgeLoc cells (oraclePr val) (.cover c (0, "a") [] false) (.path p) == .disjoint) &&
       (oracleSel val p).any fun a => (oracleSel val c).any a.overlaps).map fun p => (c, p)
 
 /-- What the judgment says of every pair of the first places, under every

@@ -64,7 +64,7 @@ fn add(total: u64, n: u64) -> result: u64 pure {
 
 被拒：`set` 一个没有声明过的名字，它不会顺手造出新名字。
 
-```whitefoot reject SET-1
+```whitefoot reject TYPE-5
 fn add(total: u64, n: u64) -> result: u64 pure {
   set sum = total +wrap n;
   return total;
@@ -163,7 +163,7 @@ fn weight(count: u64) -> result: u64 pure {
 
 被拒：两个分支交出的类型不同。
 
-```whitefoot reject GIVE-1
+```whitefoot reject GIVE-2
 fn weight(count: u64) -> result: u64 pure {
   let chosen = if count < 4_u64 {
     give 8_u64;
@@ -192,7 +192,7 @@ fn pick(code: u8) -> result: u8 pure {
 
 ## `for` 走半开区间，它的计数名只能由编译器改
 
-`for (i in 低..高)` 的两端是 `u64`，各算一次，访问 `低` 到 `高 - 1`；`低` 不小于 `高` 就一圈也不跑。`i` 是 `u64`，循环体里不能 `set` 它。
+`for (i in 低..高)` 的两端是任意的 `u64` 值，元素和字段也行，各算一次，访问 `低` 到 `高 - 1`；`低` 不小于 `高` 就一圈也不跑。`i` 是 `u64`，循环体里不能 `set` 它。
 
 能过：
 
@@ -241,7 +241,7 @@ fn halvings(start: u64) -> result: u64 pure {
 
 被拒：没有 `break` 的 `loop` 后面还有 `return`。
 
-```whitefoot reject FN-1
+```whitefoot reject FN-11
 fn first() -> result: u64 pure {
   loop {
     return 1_u64;
@@ -252,7 +252,7 @@ fn first() -> result: u64 pure {
 
 被拒：有 `break`，但 `loop` 后面没有交代函数怎么结束。
 
-```whitefoot reject FN-1
+```whitefoot reject FN-11
 fn spin(n: u64) -> result: u64 pure {
   loop {
     if n < 1_u64 {
@@ -375,7 +375,7 @@ fn digit(code: u8) -> result: u8 pure {
 
 被拒：同一个值写了两次，字符字面量 `'0'_u8` 和 `48_u8` 是同一个值。
 
-```whitefoot reject GRAM-12
+```whitefoot reject GRAM-14
 fn digit(code: u8) -> result: u8 pure {
   match code {
     '0'_u8 => {
@@ -414,7 +414,7 @@ fn double(x: u8) -> result: u8 pure {
 
 被拒：字段名写错。
 
-```whitefoot reject GRAM-10
+```whitefoot reject GRAM-8
 fn double(x: u8) -> result: u8 pure {
   let sum = x +checked x;
   let value = match sum {

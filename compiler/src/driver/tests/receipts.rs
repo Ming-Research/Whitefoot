@@ -153,8 +153,8 @@ fn a_borrow_of_joined_places_is_keyed_by_the_places() {
         assert_eq!(check(&source), (missed, 0), "the second analyzes nothing");
         assert_eq!(
             check(&joined_borrow(levels, "c")),
-            (missed + 1, 0),
-            "another field on one arm is another key"
+            (missed + 2, 0),
+            "another field on one arm is another key for the judgment and for the permissions"
         );
         assert!(key > 0);
         if let Some(before) = before {
@@ -167,7 +167,32 @@ fn a_borrow_of_joined_places_is_keyed_by_the_places() {
     }
 }
 
-/// [MOD-8, ENT-2] a function whose proof reads a projected integer offset
+/// [MOD-8, FN-4] what a call through a function parameter reads of the
+/// formal's contract is part of its function's key: every analysis builds a
+/// key, and a warm check runs none afresh. One program binds a formal that
+/// promises a frame relation, the other one whose contract reads an entry
+/// value through a written reference.
+#[test]
+fn a_call_through_a_formal_with_a_contract_is_taken_from_its_receipt() {
+    let cases = [
+        include_str!("../../../../tests/conformance/cases/fn4-pos-pure-frame-binding.wf"),
+        include_str!("../../../../tests/conformance/cases/msr3-pos-entry-written-reference-ensures.wf"),
+    ];
+    for (index, source) in cases.into_iter().enumerate() {
+        let directory = CacheDirectory::new(&format!("formal-contract-receipts-{index}"));
+        let cache = directory.open();
+        let inputs = [SourceInput::new("formal.wf", source.as_bytes())];
+        let check = || driver::check_with_cache(&inputs, CompilerLimits::default(), &cache).expect("the case is accepted");
+        check();
+        let (missed, keyless) = cache.receipt_misses();
+        assert!(missed > 0, "case {index}: the cold check analyzes afresh");
+        assert_eq!(keyless, 0, "case {index}: every analysis builds a key");
+        check();
+        assert_eq!(cache.receipt_misses(), (missed, 0), "case {index}: a warm check runs none afresh");
+    }
+}
+
+/// [MOD-8, STATE-1] a function whose proof reads a projected integer offset
 /// keys its receipt by the place the offset stands for, not by the order the
 /// compilation interned places in: every analysis builds a key, a warm check
 /// runs none afresh, and an earlier function that interns other places first
@@ -220,8 +245,8 @@ fn main() -> status: std::process::ExitStatus pure {
     // offsets first, so every place `select` reads takes another dense id.
     assert_eq!(
         analyzed(&format!("{cursor}{first}{select}")),
-        (Ok(()), (1, 0)),
-        "only the new function is analyzed afresh"
+        (Ok(()), (2, 0)),
+        "only the new function's judgment and permissions are analyzed afresh"
     );
 }
 
@@ -432,7 +457,9 @@ fn an_overlap_lowering_takes_its_permission_evidence_from_receipts() {
 /// requirement rests on `check`'s return, the two stamps are apart only
 /// because `check` returned with `n < 10`, and `spans`' subtraction rests on
 /// its loop's invariant, which holds because `guard_at` returned in the
-/// iteration before.
+/// iteration before. The certificates of `rows` and `cells` hold only by the
+/// inner loop's invariant and by what `settled` ensures, and the two stamps
+/// in `split`'s arm are apart only because `ordered` returned (#1827).
 const RESTING_ON_EARLIER_MEMBERS: &str = r#"fn check(n: u64) -> result: u64 pure contract {
   ensures result == n;
   ensures result < 10_u64;
@@ -502,6 +529,109 @@ fn spans(n: u64, k: u64) -> result: u64 pure contract {
   return 0_u64;
 }
 
+fn rows(count: u64, steps: u64, out: &[u64]) -> result: u64 writes(out) contract {
+  requires count <= 1000_u64;
+} {
+  for (
+    k in 0_u64..count,
+    apart(a, b) {
+    }
+  ) {
+    let base = k * 4_u64;
+    if base < out^.len {
+      set out^[base] = k;
+    }
+    for (
+      j in 0_u64..steps,
+      invariant few: j <= 3_u64
+    ) {
+      let p = base +wrap j;
+      if p < out^.len {
+        let v = out^[p];
+      }
+      if 3_u64 <= j {
+        loop @spin {
+          let idle = 0_u64;
+        }
+      }
+    }
+  }
+  return 0_u64;
+}
+
+fn settled(value: u64) -> result: u64 pure contract {
+  ensures result == value;
+  ensures result < 4_u64;
+} {
+  if value < 4_u64 {
+    return value;
+  }
+  loop @spin {
+    let idle = 0_u64;
+  }
+}
+
+fn peek(cell: &u64) -> result: u64 reads(cell) {
+  return cell^;
+}
+
+fn cells(count: u64, at: u64, out: &[u64]) -> result: u64 writes(out) contract {
+  requires count <= 1000_u64;
+  requires at < 4000_u64;
+} {
+  for (
+    k in 0_u64..count,
+    apart(a, b) {
+    }
+  ) {
+    let base = k * 4_u64;
+    if base < out^.len {
+      set out^[base] = k;
+    }
+    let p = base + at;
+    if p < out^.len {
+      let one = settled(value: at);
+      invariant small: at < 4_u64;
+      let two = peek(cell: &out^[p]);
+    }
+  }
+  return 0_u64;
+}
+
+fn ordered(low: u64, high: u64) -> result: u64 pure contract {
+  ensures result == low;
+  ensures result <= high;
+} {
+  if low <= high {
+    return low;
+  }
+  loop @spin {
+    let idle = 0_u64;
+  }
+}
+
+fn sort_n(n: u64) -> result: Result<u64, u64> pure {
+  return Ok<u64, u64>(value: n);
+}
+
+fn split(a: u64, b: u64, end: u64, part: &[u64]) -> result: u64 writes(part) contract {
+  requires end <= part^.len;
+  requires a <= end;
+  requires b <= end;
+} {
+  let first = ordered(low: a, high: b);
+  match sort_n(n: a) {
+    Ok(value: good) => {
+      stamp(part: &part^[0_u64..a]);
+      stamp(part: &part^[b..end]);
+    }
+    Err(error: bad) => {
+      let none = bad;
+    }
+  }
+  return first;
+}
+
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
@@ -511,7 +641,9 @@ fn main() -> status: std::process::ExitStatus pure {
 /// proofs rest on reaches an overlap lowering from a receipt. A compile
 /// without a cache refuses the pair whose second member rests on the first's
 /// return, forms no run that holds `check` and both stamps, and refuses the
-/// loop whose body rests on its invariant; a cold and then a warm compile
+/// loop whose body rests on its invariant, and it refuses each layer whose
+/// overlap a certificate or a statement around it rules out; a cold and then a
+/// warm compile
 /// through one cache emit the same module and ledger, and the warm compile
 /// analyzes nothing afresh. A receipt that lost what the proofs rest on would
 /// grant in the warm compile what the fresh one refuses.
@@ -533,23 +665,26 @@ fn an_overlap_lowering_takes_what_its_proofs_rest_on_from_receipts() {
         (module.into_string(), ledger)
     };
     let fresh = emitted(None);
-    let refused = |condition: &str| {
-        fresh
-            .1
-            .iter()
-            .any(|line| line.contains("denied") && line.contains(condition))
-    };
-    assert!(
-        refused("condition 4: ") && refused("condition 6: "),
-        "{:#?}",
-        fresh.1
+    let without = "is not derived without what the members before establish";
+    super::assert_answers(
+        &fresh.1,
+        &[
+            (
+                "PAR-1",
+                21,
+                &format!("not granted: a requirement of a call `read_at(v: v, n: n)` (program.wf:22) {without}"),
+            ),
+            (
+                "PAR-2",
+                59,
+                &format!("not granted: the domain of an operation `base - i` (program.wf:64) {without}"),
+            ),
+        ],
     );
+    let separation = super::ledger_answer(&fresh.1, "PAR-2", 82);
     assert!(
-        !fresh.1.iter().any(|line| line.starts_with("PAR chain")
-            && line.contains("check")
-            && line.matches("stamp").count() >= 2),
-        "{:#?}",
-        fresh.1
+        separation.starts_with("not granted: the separation of `for (") && separation.contains(without),
+        "{separation}"
     );
     let directory = CacheDirectory::new("overlap-receipts-resting");
     let cache = directory.open();
@@ -589,7 +724,7 @@ fn module_program_records(library: &[u8]) -> Vec<(&'static str, &[u8])> {
 /// [MOD-8, PAR-1] a module program built with the overlap lowering through
 /// one cache analyzes afresh only what an edit changed: every analysis of
 /// the build from nothing builds a key, a one-line edit of one function's
-/// body runs that one analysis afresh and takes the rest from receipts,
+/// body runs that function's judgment and permissions afresh and takes the rest from receipts,
 /// undoing the edit runs none afresh, and a build with nothing changed
 /// reuses the recorded module and analyzes nothing. A cached build takes its
 /// composition's analyses from the receipts its own module verdicts
@@ -668,8 +803,8 @@ fn a_one_line_edit_of_a_module_program_reanalyzes_one_function() {
     assert!(!recorded_module, "the edit changes the composition");
     assert_eq!(
         misses,
-        (1, 0),
-        "only the edited function is analyzed afresh"
+        (2, 0),
+        "only the edited function's judgment and permissions are analyzed afresh"
     );
     assert!(from_receipts > 0, "the other analyses come from receipts");
     let (undone, recorded_module, from_receipts, misses) = build(&unedited);
@@ -707,6 +842,48 @@ fn emitted_program(
         driver::compile_for_emission(&inputs, CompilerLimits::default(), overlap, cache, false)
             .unwrap_or_else(|failure| panic!("{name} compiles: {failure}"));
     (module.into_string(), ledger)
+}
+
+/// [MOD-8, OP-4, PAR-2] Only the constant changes. With stride two the
+/// offsets are distinct and at most 126. Zero aliases every write and
+/// three puts the last write at 189, beyond the 128 elements.
+#[test]
+fn a_stride_edit_revokes_permission_then_invalidates_the_bound() {
+    let source = |stride| {
+        let body = AFFINE_INDEX_MAP.replace("step * 2_u64", "step * stride");
+        format!("const stride: u64 = {stride}_u64;\n\n{body}")
+    };
+    let directory = CacheDirectory::new("stride-edits");
+    let cache = directory.open();
+    let split = |stride| {
+        let (module, _) = emitted_program("stride", "stride.wf", &source(stride), OverlapLowering::On, Some(&cache));
+        module.contains("@wf__par_split_")
+    };
+    assert!(split(2));
+    assert!(!split(0));
+    let invalid = source(3);
+    let inputs = [SourceInput::new("stride.wf", invalid.as_bytes())];
+    let error = driver::check_with_cache(&inputs, CompilerLimits::default(), &cache)
+        .expect_err("the last write is out of bounds");
+    assert_eq!(error.rule_id(), Some("OP-4"), "{error}");
+    let (used, _) = cache.receipt_counts();
+    assert!(split(2));
+    assert!(cache.receipt_counts().0 > used);
+}
+
+/// [REL-5, MOD-8] A cached proof cannot supply the omitted variant test.
+#[test]
+fn dropping_a_truth_variant_invalidates_an_admitted_contract() {
+    let directory = CacheDirectory::new("truth-edit");
+    let cache = directory.open();
+    let check = |suffix: &str| {
+        let source = format!("fn admit(flag: Bool) -> result: unit pure contract {{\n  requires flag{suffix};\n}} {{\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n");
+        driver::check_with_cache(&[SourceInput::new("flag.wf", source.as_bytes())], CompilerLimits::default(), &cache)
+    };
+    check(" is True").expect("the variant test is a relation");
+    let error = check("").expect_err("a bare truth value is not a relation");
+    assert_eq!(error.rule_id(), Some("REL-5"), "{error}");
+    check(" is True").expect("restoring the test restores the contract");
 }
 
 /// [MOD-8, PAR-1, PAR-2] an analysis and its key do not depend on the
@@ -801,8 +978,8 @@ fn receipt_evidence_is_rebound_after_an_earlier_item_is_inserted() {
         let rebound = emitted_program(name, path, &moved, OverlapLowering::On, Some(&cache));
         assert_eq!(
             cache.receipt_misses(),
-            (missed + 1, 0),
-            "{name}: only the inserted function is analyzed afresh"
+            (missed + 2, 0),
+            "{name}: only the inserted function's judgment and permissions are analyzed afresh"
         );
         assert_eq!(rebound, fresh, "{name}: the compile from rebound receipts");
     }
@@ -909,8 +1086,8 @@ fn a_library_functions_permission_evidence_reaches_an_entry_build_from_its_recei
     let (_, without) = sequence(OverlapLowering::Off, "off");
     assert_eq!(
         (without[1].1, without[1].2),
-        (1, 0),
-        "without overlap, only the new function is analyzed afresh"
+        (2, 0),
+        "without overlap, only the new function's judgment and permissions are analyzed afresh"
     );
     let (rebuilt, with) = sequence(OverlapLowering::On, "on");
     assert_eq!(

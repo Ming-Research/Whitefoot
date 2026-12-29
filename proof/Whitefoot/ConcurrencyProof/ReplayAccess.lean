@@ -120,7 +120,7 @@ theorem memberReplayAccess : MemberReplayAccess := by
     (((given.facts.sites b given.ready.wait.launch).2 z key starts.2.2.2.2.2.2 notBefore).2.2
       varied b.start.store given.input.legal
       ((given.facts.sites b given.ready.wait.launch).2 z key starts.2.2.2.2.2.2 notBefore).2.1
-      u pos.begun).1 t f fs store evs ctl look modeT hp hfr rowT
+      u pos.begun).1.1 t f fs store evs ctl look modeT hp hfr rowT
   obtain ⟨now, sources, _, notEnd⟩ := Fw.rows s f (fs ++ rest) store₂ evs₂ ctl₂ lookS modeS idle framesS rowS
   have redirectS : s.redirect = b.starter.reach.redirect := by
     have h := ReplayAdvance.starterRedirect given hs₀
@@ -151,7 +151,8 @@ theorem memberReplayAccess : MemberReplayAccess := by
       unfold Strand.origin
       rw [hfr]
     have R := (FrameStep.frameWalk c env.solo z).controls (FrameStep.Rel.refl relU.now) lookM hfr ctlT tid
-      hp rfl originM rfl modeT rfl (fun _ hall => own_execRow_finishes _ hall rowT) active hp modeT
+      hp rfl originM rfl modeT rfl (fun _ hall => own_execRow_finishes _ hall rowT) active rfl rfl
+      (fun _ => rfl) hp modeT rfl
     rw [eqU]
     exact R.trace
   obtain ⟨sameCtl, stores, accesses, words⟩ := rowMatched frk given path pos step invU.record rowT checked
@@ -177,10 +178,10 @@ theorem memberReplayAccess : MemberReplayAccess := by
   subst eqW
   by_cases isRet : ∃ r, ctl = .ret r
   · obtain ⟨r, rfl⟩ := isRet
-    have S₂ : ReplayStorage b z v q current (ReplaySteps.rowMachine u t.id store evs)
+    have S₂ : ReplayStorage c env b z v q current (ReplaySteps.rowMachine u t.id store evs)
         (ReplaySteps.rowMachine w s.id store₂ evs₂) :=
       S₁.close view.after (row_life _ _ _ _) (row_life _ _ _ _)
-    have V' : ReplayKeep.View b z v current (ReplaySteps.rowMachine u t.id store evs) :=
+    have V' : ReplayKeep.View b (b.Uses c env) z v current (ReplaySteps.rowMachine u t.id store evs) :=
       viewGrow view relU.trace
     have Fq := ReplaySides.soloFacts given.facts birth given.ready.live
       (ReplayControl.starterPath given (inside := fun _ => True) (.refl q))
@@ -193,10 +194,10 @@ theorem memberReplayAccess : MemberReplayAccess := by
     have D := destsAt given pos.begun look
     cases fs with
     | cons g gs =>
-      have copiesKept : b.cells ≠ [] → f.act ≠ (z, 0) := by
-        intro ne eq
-        refine ne (ReplayCleanup.keepsFirst given (ReplayControl.snoc pos.begun trivial step) remaining'
-          fun mem => ?_)
+      have copiesKept : (∃ x, b.Uses c env x) → f.act ≠ (z, 0) := by
+        rintro ⟨x, used⟩ eq
+        refine ReplayCleanup.keepsFirst given (ReplayControl.snoc pos.begun trivial step) remaining'
+          (fun mem => ?_) x used
         exact (((ReplayEffects.ret_cons ctlT rfl).2.2.2 (z, 0)).mp mem).2 eq.symm
       exact returned (t := { t with steps := t.steps + 1 }) (s := { s with steps := s.steps + 1 }) (f := f)
         (g := g) (gs := gs) (g₂ := g) (gs₂ := gs ++ rest) S₂ V' relU.now.record copiesKept
@@ -223,7 +224,7 @@ theorem memberReplayAccess : MemberReplayAccess := by
       exact lastReturned (t := { t with steps := t.steps + 1 }) (s := { s with steps := s.steps + 1 }) (f := f)
         (g₂ := g) (gs₂ := gs) S₂ V' relU.now.record entry targets noDests crec.member tid
         full ctlT ctlS (by rw [over]; exact Nat.le_refl _)
-  · have turn : Turn b z v q current u w (ReplaySteps.rowMachine u t.id store evs)
+  · have turn : Turn c env b z v q current u w (ReplaySteps.rowMachine u t.id store evs)
         (ReplaySteps.rowMachine w s.id store₂ evs₂) { t with steps := t.steps + 1 }
         { s with steps := s.steps + 1 } f ctl :=
       { stage := S₁
@@ -245,7 +246,7 @@ theorem memberReplayAccess : MemberReplayAccess := by
           (List.all_eq_true.mp (Bool.and_eq_true_iff.mp named).1 p (List.mem_append_left _ mem)) }
     have S₂ := control turn (env := env.solo) (fun _ _ => rfl) now notEnd (fun r h => isRet ⟨r, h⟩)
       ctlT ctlS later
-    have S₃ : Stage b z v q current u w (commit m₂ e) (commit n₂ e₂) :=
+    have S₃ : Stage c env b z v q current u w (commit m₂ e) (commit n₂ e₂) :=
       S₂.same rfl rfl rfl rfl rfl rfl rfl rfl
     exact S₃.close view.after lifeU lifeW
 

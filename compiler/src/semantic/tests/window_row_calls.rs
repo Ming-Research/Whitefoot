@@ -1,21 +1,18 @@
-//! [OP-10, REF-2, WIN-2] what the call of a user function, or a call through a
-//! function parameter, leaves of the references into a window whose last or
-//! filled part its row writes: a reference stays valid exactly where the state
-//! the call leaves proves the bound it was formed under and no other
-//! invalidation ends it. The conformance cases call such a function by name
-//! and read a reference to an element or a range of the window itself. These
-//! programs reach the call through a function parameter, read below an element
-//! the call may have replaced, and move the proof of the bound to a later
-//! point. The active specification and its draft state the same verdicts, so
-//! each program is judged under both rule sets.
+//! [OP-10, REF-2, WIN-2] what the call of a user function, or a call through a function parameter,
+//! leaves of the references into a window whose last or filled part its row writes: a reference
+//! stays valid exactly where the state the call leaves proves the bound it was formed under and no
+//! other invalidation ends it. The conformance cases call such a function by name and read a
+//! reference to an element or a range of the window itself. These programs reach the call through a
+//! function parameter, read below an element the call may have replaced, and move the proof of the
+//! bound to a later point.
 
-use crate::{CompilerLimits, RuleSet, SourceInput};
+use crate::{CompilerLimits, SourceInput};
 
 const DECLARATIONS: &str = "struct Cell {
   value: u64;
 }
 
-fn replace_last(window: &Slots<u64, 8>) -> result: unit writes(window.last), writes(window.next), writes(window.len) contract {
+fn replace_last(window: &Slots<u64, 8>) -> result: unit writes(window.last), writes(window.len), writes(window.next) contract {
   requires window^.len > 0_u64;
   ensures window^.len == entry(window)^.len;
 } {
@@ -24,7 +21,7 @@ fn replace_last(window: &Slots<u64, 8>) -> result: unit writes(window.last), wri
   return unit;
 }
 
-fn replace_untold(window: &Slots<u64, 8>) -> result: unit writes(window.last), writes(window.next), writes(window.len) contract {
+fn replace_untold(window: &Slots<u64, 8>) -> result: unit writes(window.last), writes(window.len), writes(window.next) contract {
   requires window^.len > 0_u64;
 } {
   let old = take_back(window: window);
@@ -40,7 +37,7 @@ fn remove_first(window: &Slots<u64, 8>) -> result: unit writes(window.filled), w
   return unit;
 }
 
-fn replace_row(window: &Slots<Slots<u64, 4>, 8>) -> result: unit writes(window.last), writes(window.next), writes(window.len) contract {
+fn replace_row(window: &Slots<Slots<u64, 4>, 8>) -> result: unit writes(window.last), writes(window.len), writes(window.next) contract {
   requires window^.len > 0_u64;
   ensures window^.len == entry(window)^.len;
 } {
@@ -50,7 +47,7 @@ fn replace_row(window: &Slots<Slots<u64, 4>, 8>) -> result: unit writes(window.l
   return unit;
 }
 
-fn replace_cell(window: &Slots<Cell, 8>) -> result: unit writes(window.last), writes(window.next), writes(window.len) contract {
+fn replace_cell(window: &Slots<Cell, 8>) -> result: unit writes(window.last), writes(window.len), writes(window.next) contract {
   requires window^.len > 0_u64;
   ensures window^.len == entry(window)^.len;
 } {
@@ -67,28 +64,23 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ";
 
-/// Judges every program under both rule sets and reports all wrong verdicts at
-/// once. `keeps` is whether the reference is still valid where it is read.
+/// Judges every program and reports all wrong verdicts at once. `keeps` is whether the reference is still valid where it is read.
 fn judge(cases: &[(&str, bool, String)]) {
     let mut wrong = Vec::new();
     for (name, keeps, program) in cases {
         let source = format!("{DECLARATIONS}\n{program}{MAIN}");
-        for rule_set in [RuleSet::Active, RuleSet::Draft] {
-            let outcome = crate::check_under(
-                &[SourceInput::new("window_rows.wf", source.as_bytes())],
-                CompilerLimits::default(),
-                rule_set,
-            );
-            let right = match &outcome {
-                Ok(()) => *keeps,
-                Err(failure) => !keeps && failure.rule_id() == Some("REF-2"),
-            };
-            if !right {
-                let got =
-                    outcome.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned());
-                let want = if *keeps { "accepted" } else { "REF-2" };
-                wrong.push(format!("{name} under {rule_set:?}: want {want}, got {got}"));
-            }
+        let outcome = crate::check(
+            &[SourceInput::new("window_rows.wf", source.as_bytes())],
+            CompilerLimits::default(),
+        );
+        let right = match &outcome {
+            Ok(()) => *keeps,
+            Err(failure) => !keeps && failure.rule_id() == Some("REF-2"),
+        };
+        if !right {
+            let got = outcome.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned());
+            let want = if *keeps { "accepted" } else { "REF-2" };
+            wrong.push(format!("{name}: want {want}, got {got}"));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -100,7 +92,7 @@ fn judge(cases: &[(&str, bool, String)]) {
 fn a_call_through_a_function_parameter_keeps_only_proved_window_references() {
     let source = |row: &str, ensures: &str, least: u64, actual: &str| {
         format!(
-            "fn apply<fn act(items: &Slots<u64, 8>) -> result: unit {row}, writes(items.len) contract {{
+            "fn apply<fn act(items: &Slots<u64, 8>) -> result: unit {row} contract {{
   requires items^.len > 0_u64;
 {ensures}}}>(window: &Slots<u64, 8>) -> result: u64 writes(window) contract {{
   requires window^.len >= {least}_u64;
@@ -119,7 +111,7 @@ fn probe(window: &Slots<u64, 8>) -> result: u64 writes(window) contract {{
 "
         )
     };
-    let last = "writes(items.last), writes(items.next)";
+    let last = "writes(items.last), writes(items.len), writes(items.next)";
     let same = "  ensures items^.len == entry(items)^.len;\n";
     let shorter = "  ensures items^.len + 1_u64 == entry(items)^.len;\n";
     judge(&[
@@ -136,17 +128,17 @@ fn probe(window: &Slots<u64, 8>) -> result: u64 writes(window) contract {{
         (
             "filled, one left",
             true,
-            source("writes(items.filled)", shorter, 2, "remove_first"),
+            source("writes(items.filled), writes(items.len)", shorter, 2, "remove_first"),
         ),
         (
             "filled, maybe none left",
             false,
-            source("writes(items.filled)", shorter, 1, "remove_first"),
+            source("writes(items.filled), writes(items.len)", shorter, 1, "remove_first"),
         ),
         (
             "filled, length untold",
             false,
-            source("writes(items.filled)", "", 2, "remove_first"),
+            source("writes(items.filled), writes(items.len)", "", 2, "remove_first"),
         ),
     ]);
 }

@@ -60,7 +60,7 @@ private theorem walk_good {n : Nat} {k : Snapshot}
 private theorem snapshot_at {ms : List M} (ex : Execution secondCaseLowered env ms) :
     ∀ (i : Nat) (x : M), (fromStart ms)[i]? = some x → x.ended = none →
     ∃ (n : Nat) (k : Snapshot), walk secondCaseLowered inputs node advance leaf n k x = true ∧
-      k.current = x ∧ (arrivalRecords reading.joinOf reading.preds (fromStart ms))[i]? = some k.records ∧
+      k.current = x ∧ (arrivalRecords reading.joinOf reading.preds reading.opens (fromStart ms))[i]? = some k.records ∧
       (k.ok = true → runningAll x (checkFrame x k.records k.wits) = true)
   | 0, x, hx, _ => by
     rw [(execution_steps ex).1] at hx
@@ -103,7 +103,7 @@ theorem arrival {prior : List M} (run : RunningFrame secondCaseLowered env m s s
 
 theorem covered (env : Env) :
     RunningCovered reading secondCaseLowered env some secondCaseStateAt := by
-  intro m s strand f run
+  intro m s strand f run _
   refine ⟨execution_of_reaches run.1, ?_⟩
   intro prior ex
   obtain ⟨st, a, ha, hc, _⟩ := arrival run ex

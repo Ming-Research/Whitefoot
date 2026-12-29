@@ -63,6 +63,135 @@ fn main() -> status: std::process::ExitStatus pure {
 ];
 
 pub(super) const WRITER_OWNERSHIP: &[RepairPair] = &[
+    // [OWN-1, TYPE-9] a boxed runtime-capacity array used bare: no `move`
+    // takes it out of its cell, so the repair names none.
+    RepairPair {
+        name: "writer-boxed-array-content-stays-in-its-box.wf",
+        rejected: br#"fn main() -> status: std::process::ExitStatus pure {
+  let b = box_array_filled::<u8>(count: 2_u64, value: 7_u8);
+  let copied = b.inner;
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "OWN-16",
+        sentences: &[
+            "]: BareAffineUse\n",
+            "\n  mechanical_fix: keep the value in its box and use it through `b.inner`, naming the element or measure to read; or, to have a second value, build a new box with `box_array_filled` and write each element of `b.inner` into it\n",
+        ],
+        repaired: &[
+            br#"fn main() -> status: std::process::ExitStatus pure {
+  let b = box_array_filled::<u8>(count: 2_u64, value: 7_u8);
+  let first = b.inner[0_u64];
+  let length = b.inner.len;
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn main() -> status: std::process::ExitStatus pure {
+  let b = box_array_filled::<u8>(count: 2_u64, value: 7_u8);
+  let copied = box_array_filled::<u8>(count: 2_u64, value: 0_u8);
+  for (i in 0_u64..2_u64) {
+    set copied.inner[i] = b.inner[i];
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // [OWN-1, TYPE-9] the same array reached through a reference.
+    RepairPair {
+        name: "writer-array-behind-a-reference-stays-in-its-box.wf",
+        rejected: br#"fn read(cell: &Array<u8>) -> result: unit reads(cell) {
+  let copied = cell^;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "OWN-16",
+        sentences: &[
+            "]: BareAffineUse\n",
+            "\n  mechanical_fix: keep the value in its box and use it through `cell^`, naming the element or measure to read; or, to have a second value, build a new box with `box_array_filled` and write each element of `cell^` into it\n",
+        ],
+        repaired: &[
+            br#"fn read(cell: &Array<u8>) -> result: unit reads(cell) {
+  let length = cell^.len;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            br#"fn read(cell: &Array<u8>) -> result: unit reads(cell) {
+  let count = cell^.len;
+  let copied = box_array_filled::<u8>(count: count, value: 0_u8);
+  for (i in 0_u64..count) {
+    set copied.inner[i] = cell^[i];
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // [OWN-1, TYPE-9] an array whose element has no copy is not rebuilt by
+    // reading its elements, so the repair offers only its use in place.
+    RepairPair {
+        name: "writer-boxed-array-of-boxes-stays-in-its-box.wf",
+        rejected: br#"fn read(cell: &Array<Box<u8>>) -> result: unit reads(cell) {
+  let copied = cell^;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "OWN-16",
+        sentences: &[
+            "]: BareAffineUse\n",
+            "\n  mechanical_fix: keep the value in its box and use it through `cell^`, naming the element or measure to read\n",
+        ],
+        repaired: &[
+            br#"fn read(cell: &Array<Box<u8>>) -> result: unit reads(cell) {
+  let length = cell^.len;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
+    // [OWN-1, TYPE-9] a boxed runtime-capacity window used bare.
+    RepairPair {
+        name: "writer-boxed-window-content-stays-in-its-box.wf",
+        rejected: br#"fn main() -> status: std::process::ExitStatus pure {
+  let b = box_slots_new::<u8>(capacity: 2_u64);
+  let copied = b.inner;
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "OWN-16",
+        sentences: &[
+            "]: BareAffineUse\n",
+            "\n  mechanical_fix: keep the value in its box and use it through `b.inner`, naming the element or measure to read\n",
+        ],
+        repaired: &[
+            br#"fn main() -> status: std::process::ExitStatus pure {
+  let b = box_slots_new::<u8>(capacity: 2_u64);
+  let length = b.inner.len;
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        ],
+    },
     RepairPair {
         name: "writer-reference-copy-needs-no-move.wf",
         rejected: br#"fn read(p: &u8) -> result: u8 reads(p) {
@@ -145,7 +274,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OWN-1",
+        rule: "OWN-16",
         sentences: &[
             "\n  binding: p\n",
             "\n  ty: Result<Box<u8>, unit>\n",
@@ -171,7 +300,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OWN-1",
+        rule: "OWN-16",
         sentences: &[
             "\n  binding: p\n",
             "\n  ty: Result<u8, unit>\n",
@@ -203,7 +332,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "OWN-1",
+        rule: "OWN-16",
         sentences: &[
             "\n  ty: Parcel<Box<u8>>\n",
             "its `zebra` field has non-copy type Box<u8>",
@@ -301,7 +430,7 @@ fn a_constant_unbalanced_join_precedes_condition_redundancy() {
         .expect_err("the structural join retains the owner on only one edge");
         assert_eq!(failure.rule_id(), Some("LIV-1"), "{failure}");
         assert!(failure.to_string().contains(
-            "\n  live_predecessor: the implicit false edge of this `if` (no `else` is written); constant conditions do not remove this structural edge [FN-1]\n"
+            "\n  live_predecessor: the implicit false edge of this `if` (no `else` is written); constant conditions do not remove this structural edge [FN-11]\n"
         ));
 
         let source = std::str::from_utf8(JOIN_REPAIRED[2])
@@ -350,7 +479,7 @@ fn contradictory_conditions_do_not_remove_structural_ownership_edges() {
                 let failure = outcome.expect_err("structural ownership still judges both edges");
                 assert_eq!(failure.rule_id(), Some("LIV-1"), "{failure}");
                 assert!(failure.to_string().contains(
-                    "\n  live_predecessor: the implicit false edge of this `if` (no `else` is written); constant conditions do not remove this structural edge [FN-1]\n"
+                    "\n  live_predecessor: the implicit false edge of this `if` (no `else` is written); constant conditions do not remove this structural edge [FN-11]\n"
                 ));
             }
         }

@@ -1,0 +1,14 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn capped(value: u64) -> bound: u64 pure contract {
+  define bound = 8_u64;
+  requires value <= bound;
+} {
+  doc "The definition takes the result's name, which is in its scope whether or not a postcondition reads it [FN-9, TYPE-6].";
+  return value;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

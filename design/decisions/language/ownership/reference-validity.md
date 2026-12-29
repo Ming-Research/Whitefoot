@@ -35,6 +35,10 @@ A call of `take_back` or `remove_at` ends every reference into its window formed
 - rejected: an agent proposed keeping a reference across `take_back` where its index is proved below the new length; the overseer rejected it for the owner, because each use asks one more proof, while forming the reference again costs nothing at run time.
 - rejected: an agent proposed also keeping the references below the index `remove_at` removes; the overseer rejected it for the owner, because the call moves the later elements, so the rule and its proof grow.
 
+### decision a-split-keeps-the-references-before-it
+A `split_off` keeps each reference into its source whose bound is proved in the state after it, as a user call does, and ends every other.
+- rejected: an agent proposed ending every reference into the source, as `take_back` does; the owner rejected it, because the elements before the split do not move, and an accepted program would have to form its reference again.
+
 ### decision call-protects-only-own-target
 A reference passed to a call is protected only from content writes at or below its own target, and another argument's destructive write to an ancestor still invalidates it.
 - rejected: an agent proposed exempting every reference passed to a call from invalidation after the call; the owner rejected it, because one argument can replace an ancestor while another, unused argument names its destroyed descendant.
@@ -48,3 +52,7 @@ A move never re-roots a reference: references formed through the old place becom
 - rejected: an agent proposed evaluating the target first and holding its storage valid across the right-hand side; the owner rejected it, because it adds a concept and a refusal, refuses clear programs that regrow or replace the target's storage, and differs from binding first.
 - rejected: an agent proposed forbidding every right-hand side to write, move out of or release a prefix of its target; the owner rejected it, because an ordinary assignment leaves no vacant place during its right-hand side, so the rule refuses safe programs, and it keeps the target evaluated first.
 - rejected: an agent proposed reading the target's subscripts before the right-hand side and locating the place after it; the owner rejected it, because it joins two moments of evaluation and still differs from binding first when the right-hand side changes a subscript's source.
+
+### decision a-parameter-write-spares-other-parameters-references
+A write through one reference parameter ends no reference below another reference parameter, since their roots differ and the caller compared the places the row and contract name.
+- rejected: an agent proposed refusing a read of `r^.a` after a write of `p` unless the row names all of `r`; the overseer rejected it for the owner, because safe programs would be refused and the wider row would refuse safe calls.

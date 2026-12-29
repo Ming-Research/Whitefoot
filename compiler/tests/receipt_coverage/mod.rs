@@ -16,7 +16,7 @@
 //! error, so each verdict's outcome is read.
 //!
 //! With `WHITEFOOT_CONFORMANCE_SHARD=INDEX/COUNT` the test takes every
-//! COUNT-th accepted case from the INDEX-th, so that the three walk parts of
+//! COUNT-th accepted case from the INDEX-th, so that the walk parts of
 //! the gate run each accepted case once between them; unset it takes them all.
 //!
 //! What it cannot see is a key that changes only when the unit's dense

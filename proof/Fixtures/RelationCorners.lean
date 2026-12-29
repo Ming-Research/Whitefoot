@@ -3,7 +3,7 @@ import Fixtures.Relations
 /-!
 # Corner probes of part L7's relation language
 
-`#guard`s that judge part L7 against chapter 10 of `spec/next/kernel-spec.md`
+`#guard`s that judge part L7 against chapter 10 of `spec/kernel-spec.md`
 at corners the probes of `Fixtures/Relations.lean` leave open: reads under the
 entry former in a conclusion and in what an exit owes, what a call owes, named
 consts at the places other than a requirement and a postcondition, the domain
@@ -148,12 +148,12 @@ def loopCtx : PlaceCtx setting := { live := [("i", u64)], consts := ["N"] }
                 binders := [{ var := "x", lo := .field (n "w") "lo", hi := .field (n "w") "hi" }],
                 guards := [], concl := [.cmp .ge (n "x") (lit 0)] })).isNone
 
-/-! ## A binding's frame discharge [REL-6] -/
+/-! ## What a binding owes [REL-6] -/
 
--- REL-6, third bullet: a formal's postcondition that an integer read ends
--- equal to its entry value is derived from the actual's row writing nothing
--- that overlaps that read, a routed one included, and one that states the
--- equality as `unchanged` [MSR-3] included.
+-- REL-6, third bullet: a formal's postcondition is owed at the exit of the
+-- one call whatever it states, an equality of a read and its entry value, a
+-- routed one and an `unchanged` included; the state after the call holds what
+-- the actual's row does not write.
 def routedKeep : Contract :=
   { params := ["x"], result := "res", requires := [],
     ensures := [{ route := some (route "Branch" [{ field := "c", bound := "cc" }]),
@@ -162,8 +162,8 @@ def unchangedKeep : Contract :=
   { params := ["x"], result := "res", requires := [],
     ensures := [{ route := none, body := .rel (.unchanged (len (deref "x"))) }] }
 def quietActual : Contract := { params := ["y"], result := "out", requires := [], ensures := [] }
-#guard (bindingOwed routedKeep quietActual fun _ => true).isEmpty
-#guard (bindingOwed unchangedKeep quietActual fun _ => true).isEmpty
+#guard (bindingOwed routedKeep quietActual).2.map (·.1) == [some "Branch"]
+#guard (bindingOwed unchangedKeep quietActual).2.map (·.1) == [none]
 
 /-! ## Meaning at the corners [REL-1, REL-4, MSR-3] -/
 
@@ -186,5 +186,31 @@ def quietActual : Contract := { params := ["y"], result := "out", requires := []
 -- element that changed variant is not unchanged, the other is.
 #guard evalRel setting cFr (.unchanged (.index (deref "ops") (lit 0))) == some false
 #guard evalRel setting cFr (.unchanged (.index (deref "ops") (lit 1))) == some true
+
+-- MSR-3: a subscript inside the former is read at the version its own
+-- spelling selects. `cur^` is 1 at entry and 0 at the point, so
+-- `entry(sb^[cur^])` is the entry array's element 0, `entry(sb^[entry(cur^)])`
+-- its element 1, and `entry(sb^[res])` reads a result, which has no entry
+-- version, at the exit.
+def curPlace : Place := ⟨rootOf "curPlace", []⟩
+def curFr : RelFrame setting :=
+  { entry := { roots := (rootOf "curPlace", .owned (u 1)) :: cEntry.roots },
+    now := { roots := (rootOf "curPlace", .owned (u 0)) :: cPoint.roots },
+    history := [rootOf "sb", rootOf "cur"],
+    roots := [
+      entryOf "sb" (.ref (.arr u64)) (.ref shrunkPlace),
+      entryOf "cur" (.ref u64) (.ref curPlace),
+      entryOf "res" u64 (.owned (u 1))] }
+#guard evalInt setting curFr (.entry (.index (deref "sb") (deref "cur"))) == some 1
+#guard evalInt setting curFr (.entry (.index (deref "sb") (.entry (deref "cur")))) == some 50
+#guard evalInt setting curFr (.entry (.index (deref "sb") (n "res"))) == some 50
+
+/-! ## The order of a relation's reads [REL-4] -/
+
+-- From left to right, each read after the reads of its prefixes and then of
+-- its subscripts, so of `a[i[0]] < b` the reads of `a`, of `i` and of `i[0]`
+-- come before the read of `a[i[0]]`, and `b` is last.
+#guard (Rel.cmp .lt (.index (n "a") (.index (n "i") (lit 0))) (n "b")).reads.isEqv
+  [n "a", n "i", .index (n "i") (lit 0), .index (n "a") (.index (n "i") (lit 0)), n "b"] Term.beq
 
 end RelProbe

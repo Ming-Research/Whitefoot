@@ -3,7 +3,7 @@
 //! grows with the graph of places and not with the paths through it.
 
 use super::{Apart, Disposition, certified, concrete, function, kind, only_loop, report};
-use crate::semantic::place_graph::counted;
+use crate::semantic::kernel::tallies::{Counting, Tally};
 
 /// A loop that writes the cell at the row and the column its binder names,
 /// where `distinct` holds for two binders under `when`.
@@ -108,9 +108,9 @@ fn elements(levels: usize) -> String {
 fn two_statements_through_a_descent_grow_with_its_levels() {
     let mut before = None;
     for levels in [4, 6, 8] {
-        counted::take();
+        let counting = Counting::start();
         let functions = concrete(&elements(levels));
-        let work = counted::take();
+        let work = (counting.of(Tally::PlacePair), counting.of(Tally::PlaceProblem));
         let (record, permissions) = function(&functions, "elements");
         let pair = permissions
             .pairs
@@ -118,11 +118,11 @@ fn two_statements_through_a_descent_grow_with_its_levels() {
             .find(|pair| record.spell(&pair.first).contains("set q0^[x0]"))
             .unwrap_or_else(|| panic!("the two writes are a pair: {}", report(&functions, "elements")));
         assert_eq!(kind(&pair.verdict), "Open", "{}", report(&functions, "elements"));
-        eprintln!("{levels} levels: {work:?}");
-        assert!(work.pairs > 0 && work.problems > 0, "{levels} levels: {work:?}");
-        if let Some(counted::Work { pairs, problems }) = before {
+        eprintln!("{levels} levels, pairs and problems: {work:?}");
+        assert!(work.0 > 0 && work.1 > 0, "{levels} levels: {work:?}");
+        if let Some((pairs, problems)) = before {
             assert!(
-                2 * work.pairs <= 5 * pairs && 2 * work.problems <= 5 * problems,
+                2 * work.0 <= 5 * pairs && 2 * work.1 <= 5 * problems,
                 "{levels} levels: {work:?} after {before:?} at two levels fewer"
             );
         }
@@ -143,16 +143,16 @@ fn two_iterations_through_a_descent_grow_with_its_levels() {
         let body = body.replace("= 5_u64", "= k").replace("= 6_u64", "= k");
         let body = body.lines().map(|line| format!("  {line}\n")).collect::<String>();
         let looped = format!("{head}}} {{\n  for (k in 0_u64..3_u64) {{\n{body}  }}\n  return unit;\n}}\n");
-        counted::take();
+        let counting = Counting::start();
         let functions = concrete(&looped);
-        let work = counted::take();
+        let work = (counting.of(Tally::PlacePair), counting.of(Tally::PlaceProblem));
         let shown = report(&functions, "elements");
         assert_ne!(kind(&only_loop(&functions, "elements").verdict), "granted", "{shown}");
-        eprintln!("{levels} levels: {work:?}");
-        assert!(work.pairs > 0 && work.problems > 0, "{levels} levels: {work:?}");
-        if let Some(counted::Work { pairs, problems }) = before {
+        eprintln!("{levels} levels, pairs and problems: {work:?}");
+        assert!(work.0 > 0 && work.1 > 0, "{levels} levels: {work:?}");
+        if let Some((pairs, problems)) = before {
             assert!(
-                2 * work.pairs <= 5 * pairs && 2 * work.problems <= 5 * problems,
+                2 * work.0 <= 5 * pairs && 2 * work.1 <= 5 * problems,
                 "{levels} levels: {work:?} after {before:?} at two levels fewer"
             );
         }

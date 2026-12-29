@@ -1,20 +1,21 @@
-//! [REL-3, REL-4] the bounds of the subscripts a relation reads, where a
-//! call owes a requirement and where a loop's inputs owe an invariant.
+//! [REL-3, REL-4] the bounds of the subscripts a relation reads, at a
+//! function's entry and where a loop's inputs owe an invariant.
 
 use super::super::super::derive::{Outcome, Shortcuts};
 use super::super::derivation::{Derivation, Judged, One};
-use super::super::obligations::{self, DraftKind, RecordKind};
+use super::super::obligations::{self, OwnKind, RecordKind};
+use super::super::own::OwnSlot;
 use super::super::{Goal, Slot, Unsupported};
 use super::{TypeRanges, proved, with_sources_of};
 use crate::semantic::kernel::relation::Relation;
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 
-/// Each subscript a callee's requirement writes has a goal at the call: one
-/// through a page selector, and one whose read the relation's two sides
-/// cancel. The caller's own bound decides each.
+/// Each subscript a function's requirement writes has a goal at its entry:
+/// one through a page selector, and one whose read the relation's two sides
+/// cancel. A call owes the requirements and none of them again.
 #[test]
-fn a_call_owes_the_bound_of_every_subscript_its_requirements_write() {
+fn an_entry_owes_the_bound_of_every_subscript_its_requirements_write() {
     let parameters = "rows: &Array<Slots<u8, 8>, 4>, pages: &Paged<u64>, i: u64";
     let requirements = |limit: &str| {
         format!(
@@ -26,16 +27,22 @@ fn a_call_owes_the_bound_of_every_subscript_its_requirements_write() {
         requirements("4_u64"),
         requirements("4_u64"),
     );
+    with_sources_of(&items, "need", &mut One::new(Shortcuts::On), |_, _, sources| {
+        assert!(sources.unformed.is_empty(), "{:?}", sources.unformed);
+        assert!(sources.unanswered.is_empty(), "{:?}", sources.unanswered);
+        let slots = sources.own.records.iter().zip(&sources.own_answers);
+        let reads = slots.filter(|(record, _)| record.kind == OwnKind::RequirementReads).map(|(_, slot)| slot).collect::<Vec<_>>();
+        assert_eq!(reads.len(), 3, "both sides' `rows^[i]` and the page: {reads:?}");
+        assert!(
+            reads.iter().all(|slot| matches!(slot, OwnSlot::Judged(own_goal) if own_goal.answer.outcome == Outcome::Proved)),
+            "{reads:?}"
+        );
+    });
     with_sources_of(&items, "ask", &mut One::new(Shortcuts::On), |_, _, sources| {
         assert!(sources.unformed.is_empty(), "{:?}", sources.unformed);
         assert!(sources.unanswered.is_empty(), "{:?}", sources.unanswered);
-        let reads = sources
-            .draft_only
-            .iter()
-            .filter(|goal| goal.kind == DraftKind::RequirementReads)
-            .collect::<Vec<_>>();
-        assert_eq!(reads.len(), 3, "both sides' `rows^[i]` and the page: {reads:?}");
-        assert!(reads.iter().all(|goal| goal.answer.outcome == Outcome::Proved), "{reads:?}");
+        let own = sources.own.records.iter().map(|record| record.kind).collect::<Vec<_>>();
+        assert_eq!(own, [OwnKind::RequirementReads; 3], "its own requirements' reads");
     });
 }
 
@@ -57,8 +64,8 @@ impl Derivation for Declining {
         self.ranges.judge(state, point, goal)
     }
 
-    fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
-        self.ranges.contradictory_with_no_split(state, point)
+    fn contradictory_with_no_case(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
+        self.ranges.contradictory_with_no_case(state, point)
     }
 
     fn contradictory(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {

@@ -104,12 +104,6 @@ structure CarryInputs (base : RelSetting) where
   TYPE-12's slot map and measures give (parts L3 and L4); `SlotsPresent`
   states what it lists. -/
   present : base.Ty → Owned → List Int
-  /-- Whether a type is a run of elements. A run is the referent of a range
-  reference, whose elements are no owned part of the reference (TYPE-12's
-  `elements reached`), and it is also what a segment offset of a `Segments`
-  selects. Its steps are read only below that `Segments`, so at a position it
-  carries nothing (`carriedAtPosition`). -/
-  isRun : base.Ty → Bool := fun _ => false
 
 /-- An invariant a type carries: an invariant `inv` declared by the type
 `owner` of an owned part, lifted to the path that reaches that part, each
@@ -295,18 +289,12 @@ def carried (base : RelSetting) (inp : CarryInputs base) (T : base.Ty) : List (L
   let root : CarryPath base.Ty := { path := [], tys := [T], last := T }
   (reachLevels base inp (inp.instances.length + 1) [root]).flatMap (liftedAt base inp)
 
-/-- The invariants the type at a position carries: its carried set, and none
-where the type is the run a range reference names, which owns no element. -/
-def carriedAtPosition (base : RelSetting) (inp : CarryInputs base) (T : base.Ty) :
-    List (Lifted base.Ty) :=
-  if inp.isRun T then [] else carried base inp T
-
 -- spec INV-2 0b4a968527141eca
 /-- Part L7's setting with the carried set filled in: `Carried` is `Lifted`
-and `carries` is `carriedAtPosition`, so REL-3's type invariant row owes and gives
+and `carries` is `carried`, so REL-3's type invariant row owes and gives
 each carried invariant as it does one the type declares. -/
 def CarryInputs.setting {base : RelSetting} (inp : CarryInputs base) : RelSetting :=
-  { base with Carried := Lifted base.Ty, carries := carriedAtPosition base inp }
+  { base with Carried := Lifted base.Ty, carries := carried base inp }
 
 /-- A path INV-2 lets a type reach: from the type itself, one owned-part step
 at a time, never to a part whose type is already on the path. -/
@@ -354,6 +342,7 @@ def pathNames {Ty : Type} (t : Term) (p : List (Nat × PartStep Ty)) : List Stri
 
 /-! ## The steps part L3's Parts cell gives -/
 
+-- spec INV-2 e2a7c2ef4955afbe
 /-- The owned-part steps of an L3 type that a path of an invariant follows
 [INV-2], in declaration order, as its Parts cell gives them [OWN-15]: a
 struct's fields and an enum's payload fields read at the type's arguments,
@@ -362,8 +351,8 @@ type's subscript takes a segment offset, the step selects a segment, the run
 of its elements, and that run's own step an element, so an element is two
 index steps below. A map's entry has no step: its subscript takes a key, no
 integer offset. A segment is `Ty.run false`, which is also the referent of a
-`&[T]`; `carriedAtPosition` keeps that referent from carrying what a segment
-does. `StepsOfAreOwnedParts` states how their types follow from
+`&[T]`, and `Ty.run true` is the referent of a `&Run<T>`: INV-2 counts each
+of the two as a type whose one step selects its element. `StepsOfAreOwnedParts` states how their types follow from
 `ownedStepTys`'s, so the cell is stated once. -/
 def stepsOf (inv : Inventory) (t : Ty) : List (PartStep Ty) :=
   match t with
@@ -381,12 +370,7 @@ def stepsOf (inv : Inventory) (t : Ty) : List (PartStep Ty) :=
         PartStep.index (if (rowOf inv t).subscript.contains .segmentOffset then Ty.run false e else e)
     | .contentOwned => (ts.take 1).map (PartStep.field "inner")
     | _ => []
-  | .run false e => [PartStep.index e]
+  | .run _ e => [PartStep.index e]
   | _ => []
-
-/-- Whether a type is a run of elements (`CarryInputs.isRun`). -/
-def Ty.isRun : Ty → Bool
-  | .run .. => true
-  | _ => false
 
 end Kernel

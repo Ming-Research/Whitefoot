@@ -125,12 +125,12 @@ theorem sigMTs_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m
   · exact List.map_congr_left fun x hx => by rw [each x (List.mem_append_right _ hx)]
 
 theorem instantiate_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
-    (ps rs : List Modules.Param) (row : List Modules.STok) (waits : Bool) (ts : List Ty)
+    (ps rs : List Modules.Param) (row : List Modules.STok) (waits : Bool) (clauses : List Modules.Clause) (ts : List Ty)
     (cs : List CArg) (fs : List FnTy) (mem : ∀ x ∈ ps ++ rs, ∃ s, ((none : Point), x.ty, s) ∈ rawItems sc.d) :
-    instantiateSignature (onto (read p m).program sc) ps rs row waits ts cs fs =
-      instantiateSignature sc ps rs row waits ts cs fs := by
+    instantiateSignature (onto (read p m).program sc) ps rs row waits clauses ts cs fs =
+      instantiateSignature sc ps rs row waits clauses ts cs fs := by
   unfold instantiateSignature
-  rw [sigMTs_onto P h ps rs ts cs fs mem]
+  rw [sigMTs_onto P h ps rs ts cs fs mem, onto_d, onto_f]
 
 /-! ## A forwarded function parameter's signature -/
 
@@ -150,7 +150,7 @@ def formalSlots (sc : NameScope) (ts : List Ty) (cs : List CArg) (fs : List FnTy
 
 def formalSlot :
     NameScope × Option Modules.FnSigW × List Ty × List CArg × List FnTy → Option InstantiatedSignature
-  | (src, some sig, σ, ρ, φ) => some (instantiateSignature src sig.params sig.results sig.row sig.waits σ ρ φ)
+  | (src, some sig, σ, ρ, φ) => some (instantiateSignature src sig.params sig.results sig.row sig.waits sig.clauses σ ρ φ)
   | (_, none, _, _, _) => none
 
 theorem fnFormalSignature_shape (sc : NameScope) (k : Nat) (args : List XArg) :
@@ -225,7 +225,7 @@ theorem fnFormalSignature_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kep
     | none => rfl
     | some sig =>
       simp only [Option.map_some, Option.bind_some, formalSlot]
-      rw [instantiate_onto P facts.1 sig.params sig.results sig.row sig.waits σ ρ φ (facts.2 sig rfl)]
+      rw [instantiate_onto P facts.1 sig.params sig.results sig.row sig.waits sig.clauses σ ρ φ (facts.2 sig rfl)]
 
 theorem formalAt_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     (k : Nat) (args : List XArg) :
@@ -239,7 +239,7 @@ theorem actualSignature_decl (sc : NameScope) (k : ModId) (n : String) (args : L
     actualSignature sc (.entry (.decl k n) args o) =
       ((Modules.inventory sc.p k).find? fun x => x.2.name == n && x.2.kind == .func).bind fun x =>
         some (instantiateSignature (NameScope.of sc.pr sc.l3 sc.p k x.1 x.2) x.2.header.params
-          x.2.header.results x.2.header.row x.2.header.waits (XArg.types args) (XArg.consts args)
+          x.2.header.results x.2.header.row x.2.header.waits x.2.header.clauses (XArg.types args) (XArg.consts args)
           (XArg.fns args)) :=
   rfl
 
@@ -266,7 +266,7 @@ theorem actualSignature_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept 
         refine congrArg some ?_
         rw [h.pr_eq, h.l3_eq]
         exact instantiate_onto P (sc := NameScope.of pr l3 p k x.1 x.2) ⟨k, x.1, x.2, ret, rfl⟩
-          x.2.header.params x.2.header.results x.2.header.row x.2.header.waits _ _ _
+          x.2.header.params x.2.header.results x.2.header.row x.2.header.waits x.2.header.clauses _ _ _
           (fun y hy => ⟨_, InputTyping.paramMem hy⟩)
 
 theorem refineActual_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
@@ -827,7 +827,7 @@ def entryOne (sc isc : NameScope) (i : DeclView) (app : List XArg) (e : Modules.
   let mem ← i.members.find? (·.name == e.member)
   let [actual] ← (resolveFns sc none e.site [entryItem e]).run' [] | none
   let sig := mem.sig
-  let formal := instantiateSignature isc sig.params sig.results sig.row sig.waits (XArg.types app)
+  let formal := instantiateSignature isc sig.params sig.results sig.row sig.waits sig.clauses (XArg.types app)
     (XArg.consts app) (XArg.fns app)
   (refineActual sc e.site e.member formal actual).map fun r => (Modules.Stage.semantic, r)
 
@@ -885,7 +885,7 @@ theorem entryOne_onto (P : Prem pr l3 p m u0) {sc isc : NameScope} (h : Kept pr 
         | nil =>
           have fa := resolved_fns P h he [actual] hr
           simp only [Option.bind_some]
-          rw [instantiate_onto P kb mm.sig.params mm.sig.results mm.sig.row mm.sig.waits
+          rw [instantiate_onto P kb mm.sig.params mm.sig.results mm.sig.row mm.sig.waits mm.sig.clauses
               (XArg.types app) (XArg.consts app) (XArg.fns app) (fun x hx => ⟨_, InputTyping.memberMem hmm hx⟩),
             refineActual_onto P h e.site e.member _ actual
               (fun k n args o e' => fa k n args o (e' ▸ List.mem_cons_self))]

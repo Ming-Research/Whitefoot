@@ -1,0 +1,32 @@
+struct Node {
+  users: ConcurrentHashMap<u64>;
+  size: u64;
+  next: Option<Box<Node>>;
+}
+
+fn probe(root: &Node, key: &[u8], n: u64) -> result: u64 reads(key), writes(root) contract {
+  requires root^.size == 2_u64;
+} {
+  let cursor = root;
+  for (i in 0_u64..n) {
+    match cursor^.users[key] {
+      Some(value: found) => {
+        set found^ = 0_u64;
+      }
+      None() => {
+      }
+    }
+    match cursor^.next {
+      Some(value: child) => {
+        set cursor = &child^.inner;
+      }
+      None() => {
+      }
+    }
+  }
+  return 10_u64 / root^.size;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

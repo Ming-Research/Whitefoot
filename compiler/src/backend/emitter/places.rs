@@ -7,10 +7,10 @@
 
 use super::*;
 
-/// [REF-1, PRE-1, MSR-1, STOR-7] immutable target backing for type-fixed
+/// [REF-1, PRE-1, MSR-1, EXEC-1] immutable target backing for type-fixed
 /// readonly fields, deduplicated by value in each emitted module.
 pub(super) fn emit_measure_constants(output: &mut Module, program: &IrProgram) {
-    // [REF-1, PRE-1, MSR-1, STOR-7] type-constant readonly fields share one
+    // [REF-1, PRE-1, MSR-1, EXEC-1] type-constant readonly fields share one
     // immutable word per value. Record each symbol's function references at
     // projection emission so whole-module and fragment rendering agree.
     let mut measures = BTreeSet::new();
@@ -204,7 +204,9 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrOperation::ContainerMeasure { measure, container } => {
                 self.emit_container_measure(result, ty, *measure, *container)?;
             }
-            IrOperation::SliceFromRun { run } => self.emit_slice_from_run(result, ty, *run)?,
+            IrOperation::SliceFromRun { run, measured } => {
+                self.emit_slice_from_run(result, ty, *run, *measured)?;
+            }
             IrOperation::ProjectAddress {
                 address,
                 projection,

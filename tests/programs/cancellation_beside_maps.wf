@@ -1,0 +1,242 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+struct Board {
+  entries: ConcurrentHashMap<u64>;
+  begun: Bool;
+  ended: Bool;
+}
+
+struct Outcome {
+  finished: u64;
+  wrong: u8;
+}
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it, so that a test of the result stays open.";
+  return value;
+}
+
+fn decided(cell: &DecisionCell) -> result: Bool reads(cell) {
+  let verdict = decision_cell_read(cell: cell);
+  let open = Open();
+  return verdict != open;
+}
+
+fn full(observed: &Option<u64>) -> result: Bool reads(observed) {
+  match observed^ {
+    Some(value: unused) => {
+      return True();
+    }
+    None() => {
+      return False();
+    }
+  }
+}
+
+fn either(stopped: &Bool, observed: &Option<u64>) -> result: Bool reads(stopped), reads(observed) {
+  if stopped^ {
+    return True();
+  }
+  return full(observed: observed);
+}
+
+fn await_decision(cell: &DecisionCell) -> result: unit reads(cell) {
+  doc "Looks for the cell's decision for a while.";
+  for @look (turn in 0_u64..1000000_u64) {
+    let seen = decided(cell: cell);
+    if seen {
+      break @look;
+    }
+  }
+  return unit;
+}
+
+fn finish(outcome: Shared<Outcome>, wrong: u8) -> result: unit pure waits {
+  doc "Counts one context as finished and keeps the first wrong count.";
+  atomic o = &outcome {
+    set o^.finished = o^.finished +wrap 1_u64;
+    if o^.wrong == 0_u8 {
+      set o^.wrong = wrong;
+    }
+  }
+  return unit;
+}
+
+fn look_inside(board: Shared<Board>, stop: SharedRead<std::time::CancelState>, inside: DecisionCell, fired: DecisionCell, posted: DecisionCell, outcome: Shared<Outcome>) -> result: unit pure waits {
+  doc "Reads the flag and an entry, says that it is inside its statement, looks for the end of the firing or of the post for a while, and reads both again: neither ends while the statement runs.";
+  let key = &names[0_u64..1_u64];
+  let wrong = 0_u8;
+  atomic b = &board, state = &stop {
+    let early = state^.fired;
+    let before = full(observed: &b^.entries[key]);
+    claim_written(cell: &inside);
+    for @look (turn in 0_u64..1000000_u64) {
+      let stopped = decided(cell: &fired);
+      let changed = decided(cell: &posted);
+      let left = bor(stopped, changed);
+      if left {
+        break @look;
+      }
+    }
+    let late = state^.fired;
+    let after = full(observed: &b^.entries[key]);
+    let first = seen_at_run(value: early);
+    if first != late {
+      set wrong = 1_u8;
+    }
+    if before != after {
+      set wrong = 2_u8;
+    }
+    let not_seen = bnot(late);
+    let overtaken = band(b^.ended, not_seen);
+    if overtaken {
+      set wrong = 4_u8;
+    }
+  }
+  finish(outcome: move outcome, wrong: wrong);
+  return unit;
+}
+
+fn look_before(board: Shared<Board>, stop: SharedRead<std::time::CancelState>, inside: DecisionCell, fired: DecisionCell, outcome: Shared<Outcome>) -> result: unit pure waits {
+  doc "Reads the board's first update, says that it is inside its statement, looks for the end of the firing for a while, and then reads the flag, which is not true where that update was not there.";
+  let wrong = 0_u8;
+  atomic b = &board, state = &stop {
+    let not_begun = bnot(b^.begun);
+    claim_written(cell: &inside);
+    await_decision(cell: &fired);
+    let missed = band(state^.fired, not_begun);
+    if missed {
+      set wrong = 3_u8;
+    }
+  }
+  finish(outcome: move outcome, wrong: wrong);
+  return unit;
+}
+
+fn stop_all(board: Shared<Board>, source: std::time::CancelSource, waits_first: Bool, inside: DecisionCell, fired: DecisionCell, outcome: Shared<Outcome>) -> result: unit pure waits {
+  doc "Updates the board, fires the cancellation once the other statement runs, and updates the board again. Where `waits_first`, the first update too comes once that statement runs.";
+  if waits_first {
+    await_decision(cell: &inside);
+  }
+  atomic b = &board {
+    set b^.begun = True();
+  }
+  await_decision(cell: &inside);
+  std::time::cancel_fire(source: &source);
+  claim_written(cell: &fired);
+  atomic b = &board {
+    set b^.ended = True();
+  }
+  std::time::close_cancel_source(source: move source);
+  finish(outcome: move outcome, wrong: 0_u8);
+  return unit;
+}
+
+fn post(board: Shared<Board>, inside: DecisionCell, posted: DecisionCell, outcome: Shared<Outcome>) -> result: unit pure waits {
+  doc "Makes the entry once the other statement runs.";
+  let key = &names[0_u64..1_u64];
+  await_decision(cell: &inside);
+  atomic b = &board {
+    set b^.entries[key] = Some<u64>(value: 1_u64);
+  }
+  claim_written(cell: &posted);
+  finish(outcome: move outcome, wrong: 0_u8);
+  return unit;
+}
+
+fn wait_for_either(board: Shared<Board>, stop: SharedRead<std::time::CancelState>, outcome: Shared<Outcome>) -> result: unit pure waits {
+  doc "Waits for an entry nobody makes or the cancellation.";
+  let key = &names[1_u64..2_u64];
+  let wrong = 0_u8;
+  atomic b = &board, state = &stop when either(stopped: &state^.fired, observed: &b^.entries[key]) {
+    if bnot(state^.fired) {
+      set wrong = 5_u8;
+    }
+  }
+  finish(outcome: move outcome, wrong: wrong);
+  return unit;
+}
+
+fn update_round() -> result: u8 pure waits {
+  doc "One context reads the board and then the flag inside one statement, while another updates the board and fires.";
+  let entries = map_new::<u64>(capacity: 2_u64);
+  let no = False();
+  let start = Board(entries: move entries, begun: no, ended: no);
+  let board = shared_new::<Board>(value: move start);
+  let nothing = Outcome(finished: 0_u64, wrong: 0_u8);
+  let outcome = shared_new::<Outcome>(value: nothing);
+  let source = std::time::cancel_source();
+  let watch = std::time::cancel_watch(source: &source);
+  let inside = decision_cell_new();
+  let fired = decision_cell_new();
+  let looker_board = shared_share::<Board>(shared: &board);
+  let looker_stop = std::time::cancel_state(watch: &watch);
+  let looker_inside = decision_cell_share(cell: &inside);
+  let looker_fired = decision_cell_share(cell: &fired);
+  let looker_outcome = shared_share::<Outcome>(shared: &outcome);
+  let stopper_outcome = shared_share::<Outcome>(shared: &outcome);
+  let yes = True();
+  spawn look_before(board: move looker_board, stop: move looker_stop, inside: move looker_inside, fired: move looker_fired, outcome: move looker_outcome);
+  spawn stop_all(board: move board, source: move source, waits_first: yes, inside: move inside, fired: move fired, outcome: move stopper_outcome);
+  let wrong = 0_u8;
+  atomic o = &outcome when o^.finished == 2_u64 {
+    set wrong = o^.wrong;
+  }
+  std::time::close_cancel_watch(watch: move watch);
+  return wrong;
+}
+
+fn round() -> result: u8 pure waits {
+  let entries = map_new::<u64>(capacity: 2_u64);
+  let no = False();
+  let start = Board(entries: move entries, begun: no, ended: no);
+  let board = shared_new::<Board>(value: move start);
+  let nothing = Outcome(finished: 0_u64, wrong: 0_u8);
+  let outcome = shared_new::<Outcome>(value: nothing);
+  let source = std::time::cancel_source();
+  let watch = std::time::cancel_watch(source: &source);
+  let inside = decision_cell_new();
+  let fired = decision_cell_new();
+  let posted = decision_cell_new();
+  let waiter_board = shared_share::<Board>(shared: &board);
+  let waiter_stop = std::time::cancel_state(watch: &watch);
+  let waiter_outcome = shared_share::<Outcome>(shared: &outcome);
+  let looker_board = shared_share::<Board>(shared: &board);
+  let looker_stop = std::time::cancel_state(watch: &watch);
+  let looker_inside = decision_cell_share(cell: &inside);
+  let looker_fired = decision_cell_share(cell: &fired);
+  let looker_posted = decision_cell_share(cell: &posted);
+  let looker_outcome = shared_share::<Outcome>(shared: &outcome);
+  let poster_board = shared_share::<Board>(shared: &board);
+  let poster_inside = decision_cell_share(cell: &inside);
+  let poster_outcome = shared_share::<Outcome>(shared: &outcome);
+  let stopper_outcome = shared_share::<Outcome>(shared: &outcome);
+  spawn wait_for_either(board: move waiter_board, stop: move waiter_stop, outcome: move waiter_outcome);
+  spawn look_inside(board: move looker_board, stop: move looker_stop, inside: move looker_inside, fired: move looker_fired, posted: move looker_posted, outcome: move looker_outcome);
+  spawn stop_all(board: move board, source: move source, waits_first: no, inside: move inside, fired: move fired, outcome: move stopper_outcome);
+  spawn post(board: move poster_board, inside: move poster_inside, posted: move posted, outcome: move poster_outcome);
+  let wrong = 0_u8;
+  atomic o = &outcome when o^.finished == 4_u64 {
+    set wrong = o^.wrong;
+  }
+  std::time::close_cancel_watch(watch: move watch);
+  return wrong;
+}
+
+fn main() -> status: ExitStatus pure waits {
+  doc "Statements that name a cancellation state beside an object with a map and other fields. In each round one context stays inside such a statement while another fires the cancellation and a third makes an entry of the map, and a fourth waits on an entry or the cancellation. Before that, one context reads the board and then the flag while another updates the board and fires. The status is 0, or names the first wrong reading: 1 the flag changed inside a statement, 2 the entry did, 3 the flag was seen without the update made before the firing, 4 an update made after the firing was seen without the flag, 5 a guard held without its reason.";
+  for @rounds (index in 0_u64..4_u64) {
+    let missed = update_round();
+    if missed != 0_u8 {
+      return exit_status(code: missed);
+    }
+    let wrong = round();
+    if wrong != 0_u8 {
+      return exit_status(code: wrong);
+    }
+  }
+  return exit_status(code: 0_u8);
+}

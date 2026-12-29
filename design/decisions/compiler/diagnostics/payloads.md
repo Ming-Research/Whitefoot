@@ -8,7 +8,7 @@ Every payload string that names a source construct spells it as the writer would
 - rejected: an agent proposed inventing an expression for a captured value without its source text, or using a binding's current spelling after the binding was overwritten; the owner rejected it, because either can name a different value.
 
 ### decision unwritable-values-are-described-in-words
-A value with no source spelling is written as a description in words between two marks no source text contains, never as `?`, in payload fields and repair sentences alike.
+A value with no source spelling, a callee's `define` or a function argument's own arguments past 1000 bytes are described in words between marks no source text has, never `?`, in payloads and repairs.
 - replaced: Printing `?` for a captured value with no source spelling, such as an index read before its binding was rewritten, was on main; the owner changed it, because `?` reads as source text and tells the writer nothing about which value the field names.
 - rejected: an agent proposed leaving out the field or repair sentence that needs such a value; the owner rejected it, because [FN-8], [EFF-5] and [OP-4] require the goal, paths and residual in the payload.
 - rejected: an agent proposed revising the specification to prescribe the description's words or to allow leaving the field out; the owner rejected it, because the amendment needs conformance cases and the model, and the specification leaves wording to the toolchain [DIAG-1].

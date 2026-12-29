@@ -29,7 +29,6 @@ package «whitefoot-proof»
 
 lean_exe coverage where root := `Probe
 lean_exe theorems where root := `Theorems
-lean_exe conformance where root := `Conformance
 lean_exe runs where root := `Runs
 lean_exe «syntax» where root := `Syntax
 LEAN
@@ -46,7 +45,7 @@ printf 'def gone := 4\n' > proof/Whitefoot/Keep.Gone.lean
 printf 'def moduleTrace := 5\n' > proof/ModuleTrace.so.lean
 # Its ordinary trace also names the plugin trace of Whitefoot.Absent.
 printf 'def liveTrace := 6\n' > proof/whitefoot_x2dproof_Whitefoot_Absent.so.lean
-for root in Theorems Conformance Runs Syntax; do
+for root in Theorems Runs Syntax; do
     printf 'def main : IO Unit := pure ()\n' > "proof/$root.lean"
 done
 cat > proof/Probe.lean <<'LEAN'

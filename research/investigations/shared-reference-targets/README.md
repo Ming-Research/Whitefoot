@@ -89,8 +89,9 @@ is sound for one pair of paths, so a later draft could admit the first program;
 over the shared graph it asks about whole paths, which is what the graph avoids
 listing.
 
-Outside certificates with steps the permission's state holds neither a
-function's `requires` nor a branch's condition: two writes inside `if a != c`
+For a loop without a holding `apart` and for adjacent statements, the
+permission compares accesses in a state that holds neither a function's
+`requires` nor a branch's condition: two writes inside `if a != c`
 to `g^[a][b]` and `g^[c][d]` stay open (run 51163404739).
 
 ## Values read through such a reference

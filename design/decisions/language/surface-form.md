@@ -28,5 +28,7 @@ Iteration has two forms: an ordinary loop with an optional label, and an ascendi
 - replaced: `loop` with `break` as the only iteration form was on main; the owner changed it, because every bounded walk spelled its own counter, guard and increment, and three real SHA-256 index walks and three of four hostile writer probes each chose the same counted shape.
 
 ### decision numeric-literals-carry-a-suffix
-Every numeric literal carries a type suffix; the generic identities `0_T` and `1_T` under a numeric bound are the only relief.
+A numeric literal in an expression carries a type suffix, `0_T` and `1_T` under a numeric bound being the only relief; a const argument is written without one, as bare digits or a named const.
 - rejected: an agent proposed inferring a literal's type from its context; the owner rejected it, because the language is as explicit as it can be by design.
+- rejected: an agent proposed accepting a const argument both bare and with a suffix of its parameter's type; the overseer rejected it for the owner, because one meaning would have two spellings, against principle one-meaning-one-spelling.
+- rejected: an agent proposed accepting only suffixed const arguments; the overseer rejected it for the owner, because every fixed-capacity type would grow longer, as `Array<u8, 4_u64>`, and the suffix adds nothing to the type its parameter declares.
