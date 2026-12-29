@@ -470,3 +470,26 @@ def loopEdges (transfer : String) : Option (List (List RecordTarget)) := do
   [.block [0]], [.block [0, 1], .stmt 3], [.block [0]], [.sink], [.sink]]
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+/-- The next subscript indexes the selected run or Entries view. Its
+base type must survive the trip through chapter 9's path representation. -/
+def selectedPaths : Bool := Id.run do
+  let I := (builtOf given constants).relationInput
+  let seg := Ty.prelude "Segments" [Ty.u8]
+  let tab := Ty.prelude "ConcurrentHashMap" [Ty.u8]
+  let body : Body Ty := { params := [("m", tab, .ref), ("s", seg, .ref)] }
+  let env := TargetReading.ofState I body (entryState body) [] [.at 1, .at 2]
+  let sc : PlaceScope :=
+    { inv := I.inv, binding := fun _ => none, value := fun _ => some "k" }
+  let i := Modules.AtomW.lit "0" default default
+  return (sc.steps seg [.index i, .index i]).isSome &&
+    (env.path (.path ⟨.refParam "s", [.segment seg (.at 1), .index (.run false Ty.u8) (.at 2)]⟩)).isSome &&
+    (env.path (.path ⟨.refParam "m", [.key (.at 1)]⟩)).isSome &&
+    (env.path (.path ⟨.refParam "m", [.keys (.at 1), .index (Ty.entries Ty.u8) (.at 2)]⟩)).isSome &&
+    (env.path (.path ⟨.refParam "m", [.keys (.at 1), .key (.at 2)]⟩)).isNone
+
+#guard selectedPaths
+
+end Kernel.ReadProgram.Fixtures
