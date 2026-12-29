@@ -1,3 +1,4 @@
+import Whitefoot.EntryReturnStatements
 import Whitefoot.StateProof.CallAttributed
 import Whitefoot.StateProof.EntryApart
 import Whitefoot.StateProof.ExitView
@@ -79,12 +80,59 @@ theorem ComparedWrite.listed (w : ComparedWrite σ sig s params p) {ps : List Pl
     (resolved : w.row.places σ (fun x => entryIndex σ sig s params w.reads (.name x))
       w.ty w.argument.held (captureContents s w.argument.held) = some ps) : p.place ∈ ps := by
   refine (CallAttributed.places_parts resolved).2 w.part ?_ w.terminal p.place w.physical
-  have region : ∀ (r : RowRegion) (eval : Term → Option Int),
-      r.region (fun t => match t with | .name x => eval (.name x) | _ => none) = r.region eval := by
-    intro r eval
-    rfl
-  unfold RowRegion.parts
-  rw [region]
   exact w.shown
+
+/-- The comparison's write list comes from the declared writes
+of this parameter, with the original region unchanged. -/
+theorem ComparedWrite.in_row (w : ComparedWrite σ sig s params p) (formed : sig.formed = true) :
+    (w.reads.parameter, w.row) ∈ σ.rowWrites sig.fn := by
+  have known := w.known
+  rw [(entryRoots_shape formed).known] at known
+  obtain ⟨a, _, eq⟩ := List.mem_map.1 known
+  have reads : w.reads = formalReads σ sig a.1 := (Prod.mk.inj eq).2.symm
+  have written := w.written
+  rw [reads] at written ⊢
+  obtain ⟨⟨x, r⟩, mem, found⟩ := List.mem_filterMap.1 written
+  change (if x == a.1 then some r else none) = some w.row at found
+  split at found
+  · rename_i same
+    obtain rfl := beq_iff_eq.1 same
+    obtain rfl := Option.some.inj found
+    exact mem
+  · cases found
+
+/-- Only the constant case of a readable caller root is excluded.
+A supplied definition opens no states of its own. -/
+theorem kept_passed {strand : StrandId} {held : List ObjId} {act : ActId} {q : Place}
+    (kept : KeptRoot strand held act q.root) (mutable : ∀ x, q.root ≠ .constant x) :
+    PassedIn [] s act q := by
+  obtain ⟨readable, outside⟩ := kept
+  cases eq : q.root with
+  | binding a x => exact .inl ⟨a, x, eq, fun same => outside x (same ▸ eq)⟩
+  | constant x => exact (mutable x eq).elim
+  | state o => exact .inr ⟨o, eq, fun ⟨_, mem, _⟩ => nomatch mem⟩
+  | frozen | word => rw [eq] at readable; cases readable
+
+/-- The covering region of an actual write to a kept nonconstant
+root, identified at the entry of this very execution. -/
+theorem supplied_write {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {first m : Machine SourcePt} {s₀ strand : StrandId} {y st : Strand SourcePt} {f g : Frame SourcePt}
+    {fn : String} {signature : EntrySig (R.setting src)} {ty : (R.setting src).Ty}
+    {written : List (R.setting src).Ty} {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    {held : List ObjId} {a : Access}
+    (definitions : SuppliedMeets (R.setting src) (R.history src) (R.declaration src) (R.layout src)
+      (R.code src) env (R.startOf src start))
+    (run : SuppliedRuns (R := R) src env start first s₀ y f m strand st g fn signature ty written)
+    (row : execRow st.reach (Code.rowAt (R.code src) g.point g.act) m.store [] = .ok store events ctl)
+    (mem : a ∈ RowEvent.accesses events) (write : a.writes = true)
+    (kept : KeptRoot strand held g.act a.place.root) (mutable : ∀ x, a.place.root ≠ .constant x) :
+    let arrival := arrivalRead (R.setting src) (R.history src) referentBinding none s₀ f first
+    ∃ p : ComparedPart, p.place.covers a.place = true ∧
+      Nonempty (ComparedWrite (R.setting src) signature first.store
+        (entryFrame (R.setting src) signature arrival).roots p) := by
+  have access := (definitions first m s₀ strand y st f g fn signature ty written run.began run.entry run.first
+    run.since run.runs run.act run.point run.declared run.meets).2 store events ctl row
+  obtain ⟨parts, made, p, hp, writtenAt, covers⟩ := access.1 a mem (kept_passed kept mutable)
+  exact ⟨p, covers, comparison_write made hp (writtenAt write)⟩
 
 end Kernel.DescribeProof.Returns
