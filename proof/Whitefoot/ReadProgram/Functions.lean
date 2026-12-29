@@ -77,6 +77,14 @@ private def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput
     let (i, stmt) ← r.statement pos
     let tree ← stmtAt f.body pos
     let calls ← r.boundaryCalls i stmt
+    -- An ordinary assignment locates its destination on resumption.
+    -- An in-place call already takes the destination at the transfer.
+    let delayed := match stmt.kind with
+      | .assign .. => !calls.isEmpty &&
+          (updateOf ps.code.base.params b.source tree.stmt).isNone &&
+          (targetUpdateOf? ps.code.base.params b.source f.name tree.stmt).isNone
+      | _ => false
+    let mut pending := delayed
     let mut remaining := calls
     let mut first : Option Nat := none
     let mut last : Option Nat := none
@@ -94,7 +102,11 @@ private def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput
         answers := (j, use.node) :: answers
         if phase == 0 && first.isNone then
           first := some j
-          let accesses ← r.contributions use.places i stmt
+          let accesses ← r.contributions use.places i stmt (!delayed) true
+          effects := (j, accesses) :: effects
+        if phase == 1 && pending then
+          pending := false
+          let accesses ← r.contributions use.places i stmt true false
           effects := (j, accesses) :: effects
         last := some j
         if prior.isSome then
@@ -105,7 +117,7 @@ private def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput
           sites := (j, c.site) :: sites
         else
           sites := (j, stmt.site) :: sites
-    guard remaining.isEmpty
+    guard (remaining.isEmpty && !pending)
     let j ← last
     let finish ← r.finishNode pos tree i stmt
     match finish, nodes[j]? with

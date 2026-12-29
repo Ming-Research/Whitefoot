@@ -582,10 +582,10 @@ private def PlaceScope.access (sc : PlaceScope) (p : PlaceW) (write : Bool) : Op
 in `exhibited`. Its reference formations are evaluated in the caller.
 Operations and constructors have no such boundary. -/
 def RecordBody.contributions (r : RecordBody) (sc : PlaceScope) (i : Nat)
-    (s : Modules.StmtW) : Option (List PathAccess) := do
+    (s : Modules.StmtW) (destination := true) (operands := true) : Option (List PathAccess) := do
   let tc := r.built.relationInput.cells
   let concrete := concreteInstance r.caller.inst
-  let mut out ← match s.kind with
+  let mut out ← if !destination then some [] else match s.kind with
     | .assign p _ live => do
       -- Only the destination contribution is empty. Still read the RHS.
       if p.steps.isEmpty then
@@ -594,6 +594,7 @@ def RecordBody.contributions (r : RecordBody) (sc : PlaceScope) (i : Nat)
     | .letDestr _ _ _ _ p moved => do
       sc.access p (← if moved then sc.consumes tc concrete p else some false)
     | _ => some []
+  if !operands then return out
   for e in s.exprs do
     let kind ← match e with
       | .call c => r.callKind i c
