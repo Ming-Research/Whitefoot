@@ -778,6 +778,30 @@ def lateInvariant : Option String := do
 #guard callVerdicts indexedResult == some []
 #guard assignmentPhases == some true
 #guard lateInvariant == some "invariant late: x <= 1_u64;"
-#eval ([slotWrite, outsideRange, indexedResult].map callVerdicts, assignmentPhases, lateInvariant)
+def slotPosition (src : SourceProgram) : Option Bool := do
+  let data ← (readChapters given src []).calls.toOption
+  let f ← data.functions.find? (·.name == "write_slot")
+  let rd ← data.readings.lookup f.name
+  let part ← (data.points.bodies.parts.lookup f.name).join
+  letI : DecidableEq Ty := Ty.decEq
+  let js := List.range part.body.nodes.length
+  guard (js.all fun j => (data.nodeStates f.name j).sameRow f.boundary.row part.body.row)
+  let a ← (js.flatMap rd.view.contributes).find? fun a => a.write && a.path.root == .refParam "window"
+  let [.index name] := a.path.steps | none
+  return name == "index"
+
+def earlyWrite := processBundle
+  ((include_str "../../tests/conformance/cases/eff1-pos-index-parameter-written-after-last-access.wf").replace
+    "set window^[index] = 9_u64;\n  set index = 0_u64;" "set index = 0_u64;\n  set window^[index] = 9_u64;")
+def insideRange := processBundle
+  ((include_str "../../tests/conformance/cases/own7-pos-index-outside-range-separate.wf").replace
+    "slot: 3_u64" "slot: 1_u64")
+
+#guard slotPosition slotWrite == some true
+#guard slotPosition earlyWrite == some false
+#guard (callVerdicts insideRange).any fun xs => xs.any (·.startsWith "EFF-5 record_run(")
+#guard callVerdicts (bundle "fn main(x: u64) -> result: unit pure { invariant early: x <= 1_u64; return unit; }") == some []
+#eval ([slotWrite, outsideRange, indexedResult, insideRange].map callVerdicts, assignmentPhases,
+  lateInvariant, slotPosition slotWrite, slotPosition earlyWrite)
 
 end Kernel.ReadProgram.Fixtures
