@@ -29,6 +29,7 @@ import Fixtures.LibraryValues
 import Fixtures.PassedValues
 import Fixtures.RowPrograms
 import Fixtures.TypedRows
+import Fixtures.MemberTails
 import Fixtures.FirstCaseTyped
 import Fixtures.EventReadCases
 import Fixtures.EventReads
