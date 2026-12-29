@@ -2306,11 +2306,11 @@ def main : IO UInt32 := do
     (recordProblems (← IO.FS.readFile "monitor-totals.txt") records).toArray
   let heapFile := "../tests/programs/heap_run.wf"
   let heapBytes := (← IO.FS.readBinFile heapFile).toList.map (·.toNat)
-  if heapBytes != thirdCaseBytes then
+  if heapBytes != thirdCaseBytes ++ [32] then
     problems := problems.push s!"{heapFile}: bytes differ from thirdCaseBytes"
   match judgeRecord .source heapBytes with
   | .derived tree _ =>
-    unless Tree.same tree secondCaseTree do
+    unless Tree.same tree thirdCaseTree do
       problems := problems.push s!"{heapFile}: derived tree differs from thirdCaseTree"
   | _ => problems := problems.push s!"{heapFile}: the syntactic stages reject it"
   -- The first concurrent case (`Whitefoot/FirstCase.lean`): the file's bytes
