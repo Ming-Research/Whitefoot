@@ -70,7 +70,8 @@ theorem original (occ : b.Occurs c env end_) (starts : b.Starts z k)
     have entry := List.mem_of_find?_eq_some first
     have empty : dest.path = [] := ((copy_origins reach actor actorMem).valid.copies _ entry).2
     have same : a.place.root = (x.copy (z, 0)).root := by
-      rcases Bool.or_eq_true.mp hit with left | right
+      simp only [Place.overlaps, Bool.or_eq_true] at hit
+      rcases hit with left | right
       · exact (ov_covers_iff.mp left).1.symm
       · exact (ov_covers_iff.mp right).1
     have agree : places = cl.places := copy_agree reach actorMem (List.mem_of_find?_eq_some found)
@@ -86,7 +87,8 @@ theorem original (occ : b.Occurs c env end_) (starts : b.Starts z k)
       simpa using CellPlaces.below_part member (p := x.cell) (by simp [Place.covers])
     rw [source]
     constructor
-    · rcases Bool.or_eq_true.mp hit with left | right
+    · simp only [Place.overlaps, Bool.or_eq_true] at hit
+      rcases hit with left | right
       · obtain ⟨p, sub, other, cover, eq⟩ := (cl.places.below_iff q l).mp below
         have pre : l <+: x.sub := suffix ▸ (ov_covers_iff.mp left).2
         rw [eq] at pre
@@ -95,7 +97,9 @@ theorem original (occ : b.Occurs c env end_) (starts : b.Starts z k)
       · exact CellPlaces.below_covers self below (by rw [← suffix]; exact (ov_covers_iff.mp right).2)
     · intro eq
       rw [eq, self] at below
-      exact congrArg₂ Place.mk same (suffix.trans (Option.some.inj below).symm)
+      have paths : a.place.path = (x.copy (z, 0)).path := suffix.trans (Option.some.inj below).symm
+      exact (congrArg (fun r => Place.mk r a.place.path) same).trans
+        (congrArg (Place.mk (x.copy (z, 0)).root) paths)
   · obtain ⟨_, _, _, _, _, _, _, _, _, _, eq, _⟩ := direct
     rw [eq] at write
     cases write
@@ -114,7 +118,8 @@ theorem writes (occ : b.Occurs c env end_) (starts : b.Starts z k)
       a.place = x.copy (z, 0) ∧ a.kind ≠ .consume := by
   intro e mem a kind write hit
   have root : a.place.root = (x.copy (z, 0)).root := by
-    rcases Bool.or_eq_true.mp hit with left | right
+    simp only [Place.overlaps, Bool.or_eq_true] at hit
+    rcases hit with left | right
     · exact (ov_covers_iff.mp left).1.symm
     · exact (ov_covers_iff.mp right).1
   have from_ := origins e mem a kind write root
@@ -122,6 +127,35 @@ theorem writes (occ : b.Occurs c env end_) (starts : b.Starts z k)
   obtain ⟨same, keep⟩ := source e mem a kind write from_ under
   exact ⟨recover same, keep⟩
 
-#print axioms writes
+/-- At a particular turn after the launch, use the event's trace index to
+obtain the actual actor and the first matching redirect. -/
+theorem writesAt {Q T : Type} [DecidableEq T] {J : Judges Q} {view : LaunchReading SourcePt Q T}
+    {ms : Nat → Machine SourcePt} {p j t : Nat} {st : Strand SourcePt} {g : Frame SourcePt}
+    {members : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt}
+    (endpoint : MemberEndpoint c env J view (ms p)) (run : RunTo c env ms p)
+    (launch : MemberLaunch c env ms p j st g members cells next z k)
+    (after : j < t) (lt : t < p) (part : x.In cells)
+    (actors : ∀ e ∈ stepEvents (ms t) (ms (t+1)), ∀ a, e.kind = .access a → a.writes = true →
+      a.place.root = (x.copy (z, 0)).root → z <+: e.strand)
+    (source : ∀ e ∈ stepEvents (ms t) (ms (t+1)), ∀ a, e.kind = .access a → a.writes = true →
+      CopyOrigin (ms t) z e.strand a → x.cell.covers ((ms t).standsFor a.place) = true →
+      (ms t).standsFor a.place = x.cell ∧ a.kind ≠ .consume) :
+    ∀ e ∈ stepEvents (ms t) (ms (t+1)), ∀ a, e.kind = .access a → a.writes = true →
+      a.place.overlaps (x.copy (z, 0)) = true →
+      a.place = x.copy (z, 0) ∧ a.kind ≠ .consume := by
+  obtain ⟨site, occ, starts, first, _, _, listed⟩ := launch.occurs run after (Nat.le_of_lt lt)
+  have path : Reaches c env site.start (ms t) := by
+    rw [first]
+    exact run.reaches after (Nat.le_of_lt lt)
+  refine writes occ starts path (by rwa [listed]) ?_ source
+  intro e mem a kind write root
+  obtain ⟨i, seen⟩ := List.getElem?_of_mem mem
+  rw [stepEvents, List.getElem?_drop, Array.getElem?_toList] at seen
+  have turn : AtTurn ms t ((ms t).trace.size + i) e := ⟨Nat.le_add_right _ _, seen⟩
+  obtain ⟨_, _, _, made, _⟩ := turn.made run lt kind
+  exact endpoint.copy_origin run launch after lt (actors e mem a kind write root) made
+    ⟨(z, 0), x.index, root⟩
+
+#print axioms writesAt
 
 end Kernel.SourceCopyWrites
