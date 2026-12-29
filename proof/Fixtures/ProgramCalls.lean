@@ -848,3 +848,42 @@ def copyConstant (generic : Bool) (n : Nat) : SourceProgram :=
   xs == ["EFF-5 copy_within(values: &values, i: first, j: 1_u64);"]
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+def repeatedBorrow (swap : Bool) : SourceProgram :=
+  let args := if swap then "x: y, y: x" else "x: x, y: y"
+  bundle ("fn equal(x: &u64, y: &u64) -> result: Bool reads(x), reads(y) {\n  return x^ == y^;\n}\n" ++
+    "fn check(a: &Array<u64, 4>, i: u64) -> result: Bool reads(a[i]) contract {\n  requires i < 4_u64;\n} {\n" ++
+    "  let x = &a^[i];\n  let y = &a^[i];\n  return equal(" ++ args ++ ");\n}\n" ++
+    "fn main() -> result: unit pure { return unit; }\n")
+
+def borrowedTwice (swap : Bool) : Option Bool := do
+  let b := builtOf given (repeatedBorrow swap)
+  let o := outerOf b
+  let f ← b.source.fns.find? (·.params == ["a", "i"])
+  let r ← recordBody b f
+  let ps ← readPoints b o []
+  let pt : SourcePt := { fn := f.name, pos := [2] }
+  let use ← ps.callUse r o pt
+  let part ← (ps.bodies.parts.lookup f.name).join
+  let [(x, [0], _, _), (y, [1], _, _)] := part.captures | none
+  let (i, stmt) ← r.statement [2]
+  let [(_, site)] ← r.callsAt o (functionsOf b o (fun _ => none)) use.places i stmt | none
+  let [first, second] := site.args | none
+  let matchesHolder := fun (name : String) (pos : Nat) (k : Sym) (arg other : CallArg) => Id.run do
+    let .ref [p] := arg | return false
+    let some (.path ⟨.refParam "a", [.index _ actual]⟩) := use.node.resolve p | return false
+    let ref : Arg Ty := .ref ⟨.binding (binderName name [pos]), [.deref]⟩
+    letI : DecidableEq Ty := Ty.decEq
+    return actual == k && use.node.stepwise p && use.node.sameArg use.state ref arg &&
+      !use.node.sameArg use.state ref other
+  let (a, d) := if swap then (second, first) else (first, second)
+  return x != y && matchesHolder "x" 0 x a d && matchesHolder "y" 1 y d a
+
+#guard borrowedTwice false == some true
+#guard borrowedTwice true == some true
+#guard callVerdicts (repeatedBorrow false) == some []
+#guard callVerdicts (repeatedBorrow true) == some []
+
+end Kernel.ReadProgram.Fixtures
