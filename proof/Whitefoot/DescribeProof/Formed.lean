@@ -387,8 +387,21 @@ def fnHeaderPart (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     (settled : List (SPt × HeaderInfo)) (q : SPos) : Option (HeaderPart σ) :=
   headerPartOf prm sp src f settled (liveEdges prm sp src f) (fnChains prm sp src f) q
 
+def fnReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :=
+  (fnChains prm sp src f).flatMap (EdgeLayout.occurrences (sp.localInvariant f))
+
+def fnStages (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :=
+  let reads := fnReads prm sp src f
+  (reads.map (·.pos)).eraseDups.filterMap (EdgeLayout.stage prm src f reads)
+
+def fnDistinct (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :=
+  EdgeLayout.distinctChains ((fnChains prm sp src f).map (EdgeLayout.finish (fnReads prm sp src f)))
+
+def fnPointsOnEdges (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :=
+  EdgeLayout.chainPoints (fnChains prm sp src f) (fnStages prm sp src f)
+
 def fnJoined (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :=
-  (joinTargets (entryOf f) (fnChains prm sp src f)).filterMap (joinedOf prm src f (fnChains prm sp src f))
+  (joinTargets (entryOf f) (fnChains prm sp src f)).filterMap (joinedOf prm src f (fnDistinct prm sp src f))
 
 theorem buildFn_table (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (settled : List (SPt × HeaderInfo)) {sig : EntrySig σ} (entry : sp.entry f = some sig) :
@@ -396,7 +409,7 @@ theorem buildFn_table (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
       (({ fn := f.name, pos := [], tag := "entry" }, .entry sig) :: (entryChain (sp.localInvariant f) f).1 ++
           [(SPt.of (entryOf f), .step (entryChain (σ := σ) (sp.localInvariant f) f).2.1.1
             (entryChain (σ := σ) (sp.localInvariant f) f).2.1.2)]) ++
-        (fnChains prm sp src f).flatMap (fun (_, vs, _, _) => vs) ++
+        fnPointsOnEdges prm sp src f ++
         ((fnLoops prm sp src f).filterMap (fnHeaderPart prm sp src f settled)).flatMap (·.1) ++
         (fnJoined prm sp src f).map (·.1) ++
         ((exitEdges prm sp src f).filterMap SymEdge.exitPoints).flatMap (·.1) := by
@@ -414,7 +427,7 @@ theorem buildFn_arrivals (prm : RowParams) (sp : SourceStateParams σ) (src : So
     have := chainOf_edge f (sp.localInvariant f) e
     exact ⟨_, _, _, Prod.ext this rfl⟩
   refine ⟨_, List.mem_map.2 ⟨(e.src, e.dst), List.mem_eraseDups.2 (List.mem_map.2 ?_), rfl⟩, rfl⟩
-  refine ⟨_, List.mem_map.2 ⟨(e, vs, last, hdr), List.mem_map.2 ⟨e, he, shape⟩, rfl⟩, rfl⟩
+  refine ⟨_, List.mem_map.2 ⟨_, List.mem_map.2 ⟨(e, vs, last, hdr), List.mem_map.2 ⟨e, he, shape⟩, rfl⟩, rfl⟩, rfl⟩
 
 theorem headerPart_facts (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (settled : List (SPt × HeaderInfo)) {q : SPos} {part : HeaderPart σ}
@@ -540,6 +553,27 @@ theorem filterMap_then {α β γ : Type} (g : α → Option β) (h : β → List
   | a :: rest => by
     cases found : g a <;> simp [found, filterMap_then g h rest]
 
+theorem assigned_keys (points slots : List (SPt × Into σ SPt)) :
+    ((slots.filterMap (EdgeLayout.assign points)).map (·.1)).Sublist (slots.map (·.1)) := by
+  induction slots with
+  | nil => exact .slnil
+  | cons x xs ih =>
+    rw [List.map_cons]
+    cases h : EdgeLayout.assign points x with
+    | none =>
+      rw [List.filterMap_cons_none h]
+      exact ih.cons _
+    | some y =>
+      have same : y.1 = x.1 := by
+        unfold EdgeLayout.assign at h
+        split at h
+        · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+          rfl
+        · cases h
+          rfl
+      rw [List.filterMap_cons_some h, List.map_cons, same]
+      exact ih.cons_cons _
+
 theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (settled : List (SPt × HeaderInfo)) {sig : EntrySig σ} (entry : sp.entry f = some sig) :
     ((buildFn prm sp src f settled).table.map (·.1)).Nodup ∧
@@ -583,7 +617,7 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
   let K4 : List SPt := (fnJoined prm sp src f).map (·.1.1)
   let K5 : List SPt := (exitEdges prm sp src f).flatMap fun e =>
     e.exitPoints.toList.flatMap fun r => r.1.map (·.1)
-  have keys : (buildFn prm sp src f settled).table.map (·.1) = K1 ++ K2 ++ K3 ++ K4 ++ K5 := by
+  have keys : ((buildFn prm sp src f settled).table.map (·.1)).Sublist (K1 ++ K2 ++ K3 ++ K4 ++ K5) := by
     have chains : ((fnChains prm sp src f).flatMap fun (_, vs, _, _) => vs).map (·.1) = K2 := by
       unfold fnChains
       rw [List.flatMap_map, List.map_flatMap]
@@ -596,8 +630,13 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     have exits : (((exitEdges prm sp src f).filterMap SymEdge.exitPoints).flatMap (·.1)).map (·.1) = K5 := by
       rw [List.map_flatMap, filterMap_then]
     rw [buildFn_table prm sp src f settled entry]
-    rw [List.map_append, List.map_append, List.map_append, List.map_append, chains, heads, joins, exits]
+    rw [List.map_append, List.map_append, List.map_append, List.map_append, heads, joins, exits]
+    have sub : ((fnPointsOnEdges prm sp src f).map (·.1)).Sublist K2 := by
+      rw [← chains]
+      exact assigned_keys _ _
     simp only [K1, List.map_append, List.map_cons, List.map_nil]
+    exact ((((List.Sublist.refl _).append sub).append (List.Sublist.refl _)).append
+      (List.Sublist.refl _)).append (List.Sublist.refl _)
   obtain ⟨entryNew, entryList, entryKeys, entryNodup, _, _⟩ :=
     passChain_facts (σ := σ) f (sp.localInvariant f) { fn := f.name, pos := [], tag := "entry" } "entry"
       (entryWith f).2 ({ fn := f.name, pos := [], tag := "entry" }, []) 0 []
@@ -784,7 +823,7 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
       induction targets with
       | nil => exact .slnil
       | cons t rest ih =>
-        cases found : joinedOf prm src f (fnChains prm sp src f) t with
+        cases found : joinedOf prm src f (fnDistinct prm sp src f) t with
         | none =>
           rw [List.filterMap_cons_none found, List.map_cons]
           exact ih.cons _
@@ -945,7 +984,8 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     rw [eq, zero caller] at h5
     omega
   refine ⟨?_, fun x hx => ?_⟩
-  · rw [keys, List.nodup_append, List.nodup_append, List.nodup_append, List.nodup_append]
+  · apply keys.nodup
+    rw [List.nodup_append, List.nodup_append, List.nodup_append, List.nodup_append]
     refine ⟨⟨⟨⟨n1, n2, d12⟩, n3, fun x hx y hy => ?_⟩, n4, fun x hx y hy => ?_⟩, n5, fun x hx y hy => ?_⟩
     · rcases List.mem_append.1 hx with hx | hx
       · exact d13 x hx y hy
@@ -962,7 +1002,7 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
           · exact d25 x hx y hy
         · exact d35 x hx y hy
       · exact d45 x hx y hy
-  · have mem : x.1 ∈ K1 ++ K2 ++ K3 ++ K4 ++ K5 := keys ▸ List.mem_map.2 ⟨x, hx, rfl⟩
+  · have mem : x.1 ∈ K1 ++ K2 ++ K3 ++ K4 ++ K5 := keys.subset (List.mem_map.2 ⟨x, hx, rfl⟩)
     simp only [List.mem_append] at mem
     rcases mem with (((h | h) | h) | h) | h
     · exact (m1 _ h).1
@@ -1144,10 +1184,11 @@ theorem nexts_in_table (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     (settled : List (SPt × HeaderInfo)) {sig : EntrySig σ} (entry : sp.entry f = some sig) :
     ((buildFn prm sp src f settled).nexts.map (·.1)).Sublist
       ((buildFn prm sp src f settled).table.map (·.1)) := by
-  have nexts : (buildFn prm sp src f settled).nexts =
-      ((fnLoops prm sp src f).filterMap (fnHeaderPart prm sp src f settled)).map (·.2.1) := by
+  have nexts : ((buildFn prm sp src f settled).nexts.map (·.1)) =
+      (((fnLoops prm sp src f).filterMap (fnHeaderPart prm sp src f settled)).map (·.2.1)).map (·.1) := by
     unfold buildFn
     rw [entry]
+    simp only [List.map_map]
     rfl
   have head : ∀ q part, fnHeaderPart prm sp src f settled q = some part →
       ∃ into tail, part.1 = (part.2.1.1, into) :: tail := by

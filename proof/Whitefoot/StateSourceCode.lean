@@ -591,7 +591,7 @@ join counts that output once even if several machine edges took it. -/
 def output (reads : List (Occurrence σ)) (p : SPt) : SPt :=
   match reads.find? (·.point == p) with
   | none => p
-  | some r => { fn := p.fn, pos := r.pos, tag := "after invariant" }
+  | some r => ((reads.find? (·.pos == r.pos)).getD r).point
 
 def distinctInputs (xs : List (SPt × List (Act σ))) : List (SPt × List (Act σ)) :=
   (xs.map (·.1)).eraseDups.filterMap fun p => (xs.lookup p).map (p, ·)
@@ -613,7 +613,10 @@ def stage (prm : RowParams) (src : Source) (f : SourceFn) (reads : List (Occurre
   | _ =>
     let fork ← forkOf prm src f (group.map (·.source))
     let j := s!"JI{pos}"
-    let before := { out with tag := "before invariant" }
+    -- Two different predecessors supply at least two point keys. Keep
+    -- the first for the read and the second for its incoming join.
+    let second ← group[1]?
+    let before := second.point
     return ⟨pos, [(before, .join j fork inputs), (out, .invariant before [] r.inv r.site)],
       some (j, inputs.map (·.1))⟩
 
@@ -638,6 +641,21 @@ edges. Retain its first occurrence in source order. -/
 def distinctChains (chains : List (EdgeChain σ)) : List (EdgeChain σ) :=
   let key := fun (c : EdgeChain σ) => (c.1.dst, c.2.2.1.1)
   (chains.map key).eraseDups.filterMap fun k => chains.find? (fun c => key c == k)
+
+/-- The table uses only keys allocated by passChain. Calls retain their
+continuations. Each shared read and its join occupy one slot each. -/
+def assign (points : List (SPt × Into σ SPt)) (slot : SPt × Into σ SPt) : Option (SPt × Into σ SPt) :=
+  match slot.2 with
+  | .invariant .. => (points.lookup slot.1).map (slot.1, ·)
+  | _ => some slot
+
+def chainPoints (walks : List (EdgeChain σ)) (stages : List (Stage σ)) : List (SPt × Into σ SPt) :=
+  let points := stages.flatMap (·.points)
+  (walks.flatMap (·.2.1)).filterMap (assign points)
+
+def nexts (reads : List (Occurrence σ)) (part : SPt × List (SPt × List (Act σ))) :
+    SPt × List (SPt × List (Act σ)) :=
+  (part.1, distinctInputs (part.2.map fun (p, acts) => (output reads p, acts)))
 
 end EdgeLayout
 
@@ -710,18 +728,17 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
     let stages := (reads.map (·.pos)).eraseDups.filterMap (EdgeLayout.stage prm src f reads)
     let chains := walks.map (EdgeLayout.finish reads)
     let distinct := EdgeLayout.distinctChains chains
-    let chainPts := (chains.flatMap fun (_, vs, _, _) => vs.filter fun (_, into) =>
-      match into with | .invariant .. => false | _ => true) ++ stages.flatMap (·.points)
+    let chainPts := EdgeLayout.chainPoints walks stages
     -- Loop headers.
-    let loops := (chains.filterMap fun (_, _, _, hdr) => hdr.map (·.1)).eraseDups
-    let headerParts := loops.filterMap (headerPartOf prm sp src f settled edges distinct)
+    let loops := (walks.filterMap fun (_, _, _, hdr) => hdr.map (·.1)).eraseDups
+    let headerParts := loops.filterMap (headerPartOf prm sp src f settled edges walks)
     let headerPts := headerParts.flatMap (·.1)
     -- The entry, with the invariant statements before its first point.
     let E : SPt := { fn := f.name, pos := [], tag := "entry" }
     let (entryVs, entryLast, _) := passChain f inv E "entry" (E, []) passed0 0 []
     let entryPts : List (SPt × Into σ SPt) :=
       (E, .entry sig) :: entryVs ++ [(SPt.of e0, .step entryLast.1 entryLast.2)]
-    let joined := (joinTargets e0 distinct).filterMap (joinedOf prm src f distinct)
+    let joined := (joinTargets e0 walks).filterMap (joinedOf prm src f distinct)
     let joinOf := fun (e : SymEdge σ) (p : SPt) =>
       (joined.filterMap (·.2.2)).findSome? fun (q, j, _) =>
         if q == e.dst then
@@ -741,7 +758,7 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
     let grouped := (arrives.map (·.1)).eraseDups.map fun key => (key, (arrives.filter (·.1 == key)).map (·.2))
     let exits := (ending.filter fun e => live.contains e.src).filterMap SymEdge.exitPoints
     { table := entryPts ++ chainPts ++ headerPts ++ joined.map (·.1) ++ exits.flatMap (·.1),
-      nexts := headerParts.map (·.2.1),
+      nexts := headerParts.map fun part => EdgeLayout.nexts reads part.2.1,
       arrivals := grouped,
       joins := (joined.filterMap (·.2.2)).map fun (q, j, _) => (q, j),
       preds := headerParts.map (·.2.2.2.1) ++ joined.map (·.2.1),
