@@ -99,4 +99,29 @@ def slotsOf (prm : RowParams) (text : String) : Option (List (List (Option Nat) 
 #guard slotsOf byOffset elements == some [([some 5], [some 0]), ([some 1], [some 1])]
 #guard slotsOf byOffset run == some [([some 5], [some 0]), ([some 1], [some 1])]
 
+/-! ## What restoring the written tree tells us -/
+
+/-- Only a range with its lower endpoint held and its upper endpoint
+still written gets a different cell. -/
+private def mixedCell : RowParams :=
+  { byBracket with subscript := fun src s =>
+      if (s.tokens.any (·.text == "#held0")) && (s.tokens.any (·.text == "hi"))
+      then some (cell 5) else byBracket.subscript src s }
+
+/-- Restoring just the upper endpoint gives another preimage of the
+typed source place. It does not occur in the generated second row. -/
+private def mixedPlace : Option (String × List (Option Nat) × List (Option Nat)) := do
+  let src ← sourceOf run
+  let [(f, pos, m)] := movesOf mixedCell src | none
+  let [p, _] := subscripted m.stmt | none
+  let upper := { m with held := m.held.filter (·.1 == "#held1") }
+  let mixed := upper.written p
+  guard (!(subscripted m.stmt).any (·.same mixed))
+  guard ((m.written (placeExpr mixed)).same (m.written (placeExpr p)))
+  guard ((typedExprs f).any fun x => x.1 == pos && x.2.same (m.written (placeExpr mixed)))
+  return (tokensOf mixed, firstSlots mixedCell src mixed, firstSlots mixedCell src (m.written mixed))
+
+#guard slotsOf mixedCell run == some [([some 0], [some 0]), ([some 1], [some 1])]
+#guard mixedPlace == some ("v [ move #held0 .. s . hi ]", [some 5], [some 0])
+
 end HeldSubscripts
