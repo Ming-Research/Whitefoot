@@ -376,8 +376,8 @@ private def ordinary := mainOf (before := ["fn idle() -> result: unit pure waits
   | some c =>
     let p := fun phase => sp "main" [2] phase
     let points := rootArrivals ordinary c.prm
-    let orders := match closureOf c.code ({} : Env).unordered (fun _ => true) id Machine.sameKeyB 200 with
-      | .closed ms => ms.filterMap fun m => do
+    let orders : List Bool := match closureOf c.code ({} : Env).unordered (fun _ => true) id Machine.sameKeyB 200 with
+      | .closed ms => ms.filterMap fun (m : Machine SourcePt) => do
         let s ← m.strand? []
         let .run := s.mode | none
         guard ((← s.frames.head?).point == p 14)
