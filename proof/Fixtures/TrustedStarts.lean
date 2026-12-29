@@ -3,6 +3,7 @@ import Fixtures.SuppliedCallConditions
 import Fixtures.EntryStartTesting
 import Fixtures.SafetyControls
 import Fixtures.ArgumentPaths
+import Whitefoot.TypeProof.ActualCells
 
 /-! # Entry storage and the first supplied frame
 
@@ -64,8 +65,8 @@ private def walk {C P : Type} [Code C P] (c : C) (env : Env) (start : Machine P)
     Nat → { m : Machine P // Reaches c env start m } → List { m : Machine P // Reaches c env start m }
   | 0, m => [m]
   | n + 1, m =>
-    let next := m.val.strands.findSome? fun st =>
-      match step : stepBy c env m.val st.id with
+    let next := m.val.strands.findSome? fun (st : Strand P) =>
+      match step : stepAt c env m.val (.strand st.id) with
       | some u => some (⟨u, m.property.tail (s := .strand st.id) step⟩ :
           { m : Machine P // Reaches c env start m })
       | none => none
@@ -141,7 +142,13 @@ private def selected (i : Nat) : Bool :=
     { params := [("r", .u64, .ref)] } "r" .u64 (.ref (slotOf i))
 
 #guard [2,3,4].all fun i => formedCheck (element i)
-#eval [2,3,4].map selected
+#guard [2,3,4].all selected
+
+private def captured (i : Nat) : Bool :=
+  captureTyped (test false).setting (.owned .u64) none { roots := (element i).roots }
+    (slotOf i) (.ref (slotOf i))
+
+#guard [2,3,4].map captured == [true, false, false]
 
 open ArgumentPathCases Probe Probe.Calls in
 example : ¬ Entry.call.Made
@@ -154,5 +161,96 @@ example : ¬ Entry.call.Made
   exact (Option.isSome_iff_exists.mp refused).elim fun _ eq => by
     rw [show callsDirect = Entry.call.site from rfl, h.judged] at eq
     cases eq
+
+
+/-! ## Removing twice from a window passed beside its first slot -/
+
+private def window := sized "Slots" 2
+private def a := lent "a"
+private def first := a.below [Layout.slots, 0]
+private def two := OwnFixture.storage 2 2 0 [some (OwnFixture.u 7), some (OwnFixture.u 8)]
+
+private def pair (separate : Bool) : EntryStart :=
+  let v := Held.ref (if separate then lent "b" else first)
+  let w := Held.ref a
+  { caller := [("a", two)] ++ (if separate then [("b", OwnFixture.u 7)] else [])
+    args := [("v", v), ("w", w), (entryName "v", v), (entryName "w", w)] }
+
+private def before : Store := { roots := (pair false).roots, acts := (pair false).acts }
+
+/-- The contradiction uses the two resolved covers alone. In particular
+it does not choose the caller's paths, answers, or valuation. -/
+theorem no_call {K : Type} [TypeSys Ty] [ContractReads K] {b : Boundary Ty K}
+    {o : OverlapAt Ty} (cells : o.tc = actual)
+    (read : o.CoverAt b false "v" [])
+    (write : o.CoverAt b true "w" [.part window .last])
+    (val : Valuation) (e : EntryCall Ty) :
+    ¬ e.Made b o val before (pair false).act := by
+  intro made
+  have lawful : LawfulCells o.tc := cells.symm ▸ actualCells_lawful (Inventory.of []) L3.segmentsLengths
+  have apart := CallProof.entry_apart made lawful made.selects (fun _ _ => trivial)
+  have outside := (apart.removed false true "v" "w" [] [] window .last read write
+    (by decide) trivial trivial rfl rfl a ⟨rfl, rfl⟩).1 0 (.one first)
+    (by simp [PlainSteps]) ⟨rfl, rfl⟩
+  have same : first = a := outside.1 rfl
+  exact (by decide : first ≠ a) same
+
+open Probe.Calls in
+private def shrink : Boundary Ty RelClause :=
+  ⟨[⟨"v", .ref, .u64⟩, ⟨"w", .ref, window⟩], [.u64],
+    [ent .reads "v" [], ent .writes "w" [.part .last], ent .writes "w" [.measure "len"]],
+    false, [], [], false⟩
+
+private def resolved : OverlapAt Ty :=
+  { tc := actual, opened := [], pr := fun _ => false
+    resolve := fun p => match p.steps with
+      | [] => some (.path ⟨p.root, []⟩)
+      | [.part .last] => some (.path ⟨p.root, [.part window .last]⟩)
+      | [.measure "len"] => some (.path ⟨p.root, [.measure Layout.len]⟩)
+      | _ => none }
+
+local instance : TypeSys Ty := L3.typeSys (Inventory.of []) fun _ _ _ => []
+
+example (val : Valuation) (e : EntryCall Ty) :
+    ¬ e.Made shrink resolved val before (pair false).act :=
+  no_call (b := shrink) (o := resolved) rfl ⟨⟨.refParam "v", []⟩, by decide +kernel, rfl, rfl⟩
+    ⟨⟨.refParam "w", [.part .last]⟩, by decide +kernel, rfl, rfl⟩ val e
+
+private def pops : SuppliedCallStates.Prog :=
+  { what := "two removals before a read"
+    text := FirstCaseCorners.textOf [
+      "fn main(v: &u64, w: &Slots<u64, 2>) -> result: u64 reads(v), writes(w.last), writes(w.len) contract {",
+      "  requires w^.len == 2_u64;", "} {", "  let x = take_back(window: w);",
+      "  let y = take_back(window: w);", "  return v^;", "}"]
+    picks := List.replicate 2 ("take_back", [window, .u64], [])
+    parts := [("main", [("w", { path := [], selection := .window "last" }),
+                        ("w", { path := [], selection := .measure "len" })])] }
+
+private def popTrace (separate : Bool) := do
+  let l ← pops.linked
+  let ms := traceFrom l.code pops.env (pair separate)
+  let m ← ms.head?
+  let last ← ms.getLast?
+  let valid := fun (x : String) => refValid m.trace (.binding (pair separate).act x)
+  let state := { pops.input with rowPaths := fun fn x =>
+    if fn == "main" && x == "v" then [{ path := [] }] else pops.input.rowPaths fn x }
+  let decl ← l.src.decls.find? fun d => d.prod == "fn_decl" && (readFn d).name == "main"
+  let contract ← writtenContract decl
+  let sig : EntrySig state.chapterSetting :=
+    { fn := "main", contract, ctx := {}
+      params := [("v", .ref (.one .u64), true), ("w", .ref (.one window), true)] }
+  let st ← m.strand? []
+  let frame ← st.frames.head?
+  let arrival := arrivalRead state.chapterSetting ValidityDigest.ofTrace referentBinding none [] frame m
+  let roots := (entryFrame state.chapterSetting sig arrival).roots
+  let apart := comparedApart state.chapterSetting sig m.store roots
+  let stop := match stepStrand l.code pops.env last [] with
+    | .stop (.stuck why) => why
+    | _ => "other"
+  return (valid "v", valid "w", apart, roots.length, ms.length, last.ended.isSome, stop,
+    last.store.get? first == none)
+
+#eval popTrace false
+#eval popTrace true
 
 end TrustedStarts
