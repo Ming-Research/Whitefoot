@@ -1771,6 +1771,7 @@ import Whitefoot.StateCallLengths
 import Whitefoot.WindowRecords
 import Whitefoot.ComparedCalls
 import Whitefoot.StateProof.ComparedCalls
+import Whitefoot.StateProof.SuppliedComparison
 import Whitefoot.ViewsProof.Overlap
 import Whitefoot.ViewsProof.Targets
 import Whitefoot.ViewsAgree
@@ -1801,6 +1802,8 @@ import Whitefoot.LedPlaces
 import Whitefoot.DescribeStatements
 import Whitefoot.DescribeStatements.Began
 import Whitefoot.DescribeStatements.Common
+import Whitefoot.SuppliedSites
+import Whitefoot.DescribeStatements.SuppliedOperands
 import Whitefoot.DescribeStatements.Premises
 import Whitefoot.DescribeStatements.Formed
 import Whitefoot.DescribeStatements.Others
@@ -2122,6 +2125,7 @@ import Whitefoot.StateProof.FramesAlike
 import Whitefoot.StateProof.StoresAlike
 import Whitefoot.StateProof.ViewTargets
 import Whitefoot.DescribeProof.EntryArguments
+import Whitefoot.DescribeProof.BoundEntry
 import Whitefoot.DescribeProof.BodyKept
 import Whitefoot.DescribeProof.WaysKept.Heads
 import Whitefoot.DescribeProof.WaysKept.MapNumbers
