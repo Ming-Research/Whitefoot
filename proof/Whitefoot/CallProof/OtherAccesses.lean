@@ -91,7 +91,7 @@ theorem other_source (run : RunTo c env ms p) (controls : ∀ q, q < p → Contr
   | @row f fs store evs ctl ran here =>
     exact OtherSource.allowed (.inr ⟨_, ReplayMatch.rowAdmittedFrom y.reach _ ran.row (by simp [RowEvent.accesses]) a
       (List.mem_of_getElem? here)⟩)
-  | @control f fs store evs ctl ran made =>
+  | @control f fs store evs ctl ran made _ =>
     have org := (FrameReach.struct_reaches reach).org y hy f (by rw [ran.frames]; exact List.mem_cons_self)
     have same := Option.some.inj (act.symm.trans (actor_head ran.owes ran.frames))
     cases made with

@@ -15,6 +15,8 @@ the one the layout marks it with.
 - `source_of_undeclared`: what is entered is a function of the source where the
   name called has no supplied declaration. The call says so, not the node: a
   library definition's entry could have a node too.
+- `source_of_node`: what is entered is a function of the source where its entry
+  has a node. It holds only while no library point has one (#2261).
 - `named_supplied`: the condition at the entry of a library definition holds of
   the instance's name and of no other.
 -/
@@ -44,6 +46,21 @@ theorem source_of_undeclared (declarations : DeclarationsAgree R src) {caller : 
   · exact source
   · obtain ⟨_, _, _, _, declared, _⟩ := declarations _ _ _ there
     cases declared.symm.trans undeclared
+
+/-- What a call enters is a function of the source where its entry has a node:
+`RunsAgree` gives a point with a node a site, and `SuppliedConfined` gives a
+library point none. When #2261 lets a library point have a node, the uses of
+this lemma owe the library case. -/
+theorem source_of_node {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart}
+    {received : start.Formed} (h : DescribePremises w permits src env start received) {caller : String}
+    {entry : SourcePt} {name : String} {k n : Nat} (node : w.nodeOf.node entry = some (k, n))
+    (enters : EntryOf (R.params src) (R.source src) caller entry name) :
+    ∃ g ∈ (R.source src).fns, entry = entryOf g ∧ g.name = name := by
+  rcases enters with source | ⟨offset, t, there, kind, rfl⟩
+  · exact source
+  · obtain ⟨_, _, _, _, _, _, agrees⟩ := h.declarations _ _ _ there
+    have noSite := h.base.supplied.1 entry (by simp [(agrees.entered entry kind).2.1])
+    cases noSite.symm.trans (h.runs.1 entry k n node)
 
 /-- At the entry of a library definition that a call names, the names the
 layout and the source allow are the instance's alone. -/

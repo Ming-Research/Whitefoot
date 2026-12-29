@@ -307,13 +307,13 @@ theorem kept (run : RunTo c env ms p) : ∀ t, t ≤ p → ∀ y ∈ (ms t).stra
         simp at e
 
 /-- A destination of the results of an activation that a step begins is one the
-control of the frame that began it names, or, after a tail transfer, one of the
-destinations of that frame's own results. -/
+control of the frame that began it names, or, where that control is a tail
+transfer, one of the destinations of that frame's own results. -/
 theorem result_named (run : RunTo c env ms p) {j : Nat} (lt : j < p) {s : StrandId} {st : Strand P} {g : Frame P}
     {act : ActId} (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) act) {d : Place}
     (h : ResultOf (ms (j + 1)) act d) :
     (∃ ctl, RowAt c env (ms j) s st g ctl ∧ ∃ q ∈ ctl.callWrites, d = st.reached q) ∨
-      ∃ q ∈ g.dests, d = st.reached q := by
+      (∃ entry args rel, RowAt c env (ms j) s st g (.tail entry args rel)) ∧ ∃ q ∈ g.dests, d = st.reached q := by
   have reach := run.started (Nat.le_of_lt lt)
   have step : stepAt c env (ms j) (.strand s) = some (ms (j + 1)) := begins.step
   obtain ⟨no, _⟩ := begun_fresh begins
@@ -356,9 +356,10 @@ theorem result_named (run : RunTo c env ms p) {j : Nat} (lt : j < p) {s : Strand
           · exact (gone f top rfl).elim
           · exact (gone h (below h hh) rfl).elim
       | returned _ => exact (gone h (below h hh) rfl).elim
-      | replaced g act dests none_ =>
+      | replaced g act dests none_ is =>
         rcases List.mem_cons.mp hh with rfl | hh
-        · exact .inr ⟨q, dests ▸ hq, rfl⟩
+        · obtain ⟨entry, args, rel, rfl⟩ := is
+          exact .inr ⟨⟨entry, args, rel, row⟩, q, dests ▸ hq, rfl⟩
         · exact (gone h (below h hh) rfl).elim
     · rcases turn.frames with same | ⟨f, fs, pt, was, now⟩
       · exact (gone h (same ▸ hh) rfl).elim
