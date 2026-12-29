@@ -90,8 +90,6 @@ theorem storedTwice :
     cases h with
     | owned v => exact owned_plain v
     | _ => cases no
-  have birth : MemberStart withHandles takeAll outgoing [0] ⟨[],0,0,true⟩ outgoing :=
-    ⟨incoming, [], reach, go_ok (by decide +kernel), .refl _, by decide +kernel, by decide +kernel, rfl⟩
   have h := MemberEntry.batchOfRow (b := outgoing) (st := { id := [], frames := [
       { point := (0, 2), act := ([], 0), origin := [] }], steps := 2 })
     (g := { point := (0, 2), act := ([], 0), origin := [] }) (fs := []) (es := entries)
@@ -103,10 +101,18 @@ theorem storedTwice :
       · simp only [List.mem_cons, List.not_mem_nil, or_false] at hx
         rcases hx with rfl | rfl <;> exact ⟨by decide +kernel, owned_plain _, rfl⟩
       · cases hx)
-  have res := MemberEntry.transferBatch reach (s := []) (go_ok (by decide +kernel) :
-    stepBy withHandles takeAll incoming [] = some outgoing) (by decide +kernel)
-    (MemberEntry.entry birth) h
-  exact ⟨res.1, res.2.1, (h.held _).trans (by decide +kernel), by decide +kernel⟩
+  have res := h.resources
+  exact ⟨res.live, res.counted, (h.held _).trans (by decide +kernel), by decide +kernel⟩
+
+/-- A client at the signature of the transfer callback has no suffix. -/
+theorem callback {code : Started SiteCode} {env : Env} {u b : Machine SourcePt}
+    {s y : StrandId} {k : MemberKey}
+    (names : ReaderNames code.code.base.params code.code.base.source)
+    (reach : Reaches code env (Machine.start code) u) (prior : MemberEntry.Prior u)
+    (step : stepBy code env u s = some b) (fresh : (y,k) ∉ u.members)
+    (entry : MemberEntry.Entry b y k) :
+    StoredHandlesLive b ∧ HandlesCountedIn b ∧ CopyNamesApart code b y :=
+  MemberEntry.transferBatch names reach prior step fresh entry
 
 #check MemberEntry.sourceBirth
 
