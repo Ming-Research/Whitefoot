@@ -167,7 +167,7 @@ theorem Account.strand (old : Account c E y a m t) (allow : E env)
   · exact kept (same Z mem')
   rcases all Z mem' with rfl | ⟨before, _⟩ | ⟨_, mode, empty, g, frames, _⟩
   · have eq := idZ.symm.trans (idX.trans (found_id look))
-    subst eq
+    rw [eq] at hz ⊢
     rw [stillExecuting, ite_eq_left (Or.inl rfl)]
     have prior := old.trail s st look
     rcases turn with ⟨f, fs, store, evs, ctl, ran, row⟩ | ⟨late, busy⟩

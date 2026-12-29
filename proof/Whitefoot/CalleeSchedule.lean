@@ -136,6 +136,37 @@ theorem Issued.scheduled (i : Issued c E y a s v X) (busy : Busy X) :
   exact schedule ((strand?_same (ReplaySteps.rowMachine_strands _ _ _ _) s).trans i.look)
     i.ran.mode i.ran.owes (ReplaySteps.rowMachine_counts _ _ _ _ _) (n := n) out ok busy
 
+/-- If a nonempty queue belongs to someone other than the current head,
+the queue was installed by the retiring frame's tail transfer. The new
+activation's slot is still empty, even halfway through the releases. -/
+theorem Trail.retiring (history : Trail c E y a s x v) (owed : x.pending ≠ [])
+    {g : Frame SourcePt} {fs : Frames} (head : x.frames = g :: fs)
+    (other : x.actor ≠ some g.act) :
+    ∃ X (i : Issued c E y a s v X), Outstanding c E s X x ∧
+      x.actor = some i.head.act ∧ (a = g.act → v = none) ∧
+      ∃ entry args rel, i.ctl = .tail entry args rel ∧
+        X.pending = (rel.map fun p => Pending.release (i.st.reached p.1) p.2) ++ [.drop i.head.act] := by
+  obtain ⟨X, ⟨i⟩, path⟩ := history.busy (.inl owed)
+  obtain ⟨start, actor, frames, _⟩ := path.pending i owed
+  rw [head, List.map_cons] at frames
+  have source : QueueSource i.st i.head i.rest i.ctl X i.before := by
+    cases i.scheduled (.inl start) with
+    | queue _ source => exact source
+    | _ => exact (start (by assumption)).elim
+  rcases source with nil | ⟨f, eq, same⟩ | ⟨entry, args, rel, f, ctl, eq, _, _, fresh, queue⟩
+  · rw [nil, List.map_nil] at frames
+    cases frames
+  · rw [eq, List.map_cons] at frames
+    have act := (List.cons.inj frames).1.trans same
+    exact (other (actor.trans (congrArg some act.symm))).elim
+  · rw [eq, List.map_cons] at frames
+    refine ⟨X, i, path, actor, ?_, entry, args, rel, ctl, queue⟩
+    intro same
+    apply i.fresh
+    rw [same, (List.cons.inj frames).1]
+    exact fresh
+
+#print axioms Trail.retiring
 #print axioms Issued.scheduled
 
 end Kernel.CalleeRows
