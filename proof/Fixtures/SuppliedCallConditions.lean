@@ -33,10 +33,25 @@ private def inputTo (a : ActId) : Control Nat := .input (resultPlace a) 1
 private def releaseFrom (a : ActId) : Control Nat :=
   .scopeExit ["x"] [(Place.binding a "x", fun _ => [])] 1
 
-example : ownedByNoKind (inputTo ([], 1)) := by trivial
-example : ¬ ownedByNoKind (inputTo ([], 0)) := by unfold inputTo ownedByNoKind; decide
-example : ownedByNoKind (releaseFrom ([], 1)) := by trivial
-example : ¬ ownedByNoKind (releaseFrom ([], 0)) := by unfold releaseFrom ownedByNoKind; decide
+example : PrivateControl ([], 1) 1 (inputTo ([], 1)) := .input
+example : ¬ PrivateControl ([], 1) 1 (inputTo ([], 0)) := by
+  intro h
+  unfold inputTo resultPlace Place.binding at h
+  cases h
+
+example : PrivateControl ([], 1) 1 (releaseFrom ([], 1)) := by
+  apply PrivateControl.exit
+  intro p hp
+  obtain rfl := List.mem_singleton.mp hp
+  exact ⟨"x", rfl⟩
+
+example : ¬ PrivateControl ([], 1) 1 (releaseFrom ([], 0)) := by
+  intro h
+  unfold releaseFrom at h
+  cases h with
+  | exit own =>
+    obtain ⟨_, eq⟩ := own _ List.mem_cons_self
+    cases eq
 
 /-! ## Requirements at the call -/
 
