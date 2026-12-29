@@ -548,6 +548,7 @@ import Whitefoot.ConcurrencyProof.ChildEventsFine
 import Whitefoot.ConcurrencyProof.ChildEventsControl
 import Whitefoot.ConcurrencyProof.ChildQueue
 import Whitefoot.ConcurrencyProof.ChildObjectEvents
+import Whitefoot.ConcurrencyProof.ReleasePrefix
 import Whitefoot.ConcurrencyProof.JoinObjectInputs
 import Whitefoot.ConcurrencyProof.JoinFrozen
 import Whitefoot.ConcurrencyProof.JoinWords

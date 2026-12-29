@@ -1,5 +1,5 @@
 import Fixtures.MemberOrigins
-import Whitefoot.ConcurrencyProof.ChildObjectEvents
+import Whitefoot.ConcurrencyProof.ReleasePrefix
 
 /-! # Comparing recorded accesses on paths to a common endpoint -/
 
