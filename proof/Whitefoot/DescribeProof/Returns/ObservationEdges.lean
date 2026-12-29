@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Headers.Chain
 import Whitefoot.DescribeProof.Returns.ObservationHeader
 import Whitefoot.DescribeProof.Returns.ObservationActs
 import Whitefoot.DescribeProof.RootsOnce
@@ -155,6 +156,7 @@ theorem observation_edges (derives : State σ → Obligation → Bool)
             rw [actual, Option.map_some] at read
             rw [contentValue_of (header_over made.wf w node' partial_ old
               ((tyOf_cases hE made.wf made.enters (.inl has)).trans typed) read)]
+            rfl
       have observes := (backedge_listed kept next part first prevRoot).2.1 nonempty d formalE
       exact (covered_presence laws after ((carries.formal r).trans formal) observes result
         ((carries.capture r d formal).trans cap)).trans (covered_presence laws cover formal observes member cap).symm
@@ -198,21 +200,21 @@ theorem observation_edges (derives : State σ → Obligation → Bool)
 /-- Use the actual incoming valuation chosen by the header. Only a
 back edge must recover an earlier passage through the entering edge. -/
 theorem observations_at_header {code : SrcCode σ} {derives : State σ → Obligation → Bool}
-    (laws : StateLaws σ) (formed : CodeFormed σ code derives)
+    (covered : StepStaysCovered) (laws : StateLaws σ) (sound : DerivesSound σ derives)
+    (headers : HeadersAccepted σ code derives) (formed : CodeFormed σ code derives)
     (wf : ∀ p st, stateAt code derives p = some st → st.WellFormed = true)
     (once : ∀ p st, stateAt code derives p = some st → OneEach st)
-    {p q e : SPt} {acts eacts : List (Act σ)} {st est T : State σ} {out : SValuation → Prop}
-    (state : stateAt code derives q = some T) (into : SymCode.into code q = .header e eacts h)
+    {p q e : SPt} {acts eacts : List (Act σ)} {st est : State σ} {out : SValuation → Prop}
+    (state : stateAt code derives q = some (header σ derives (est.applyAll eacts) h).readMeasures)
+    (into : SymCode.into code q = .header e eacts h)
     (at_ : stateAt code derives p = some st) (enter : stateAt code derives e = some est)
     (edge : (e, eacts) = (p, acts) ∨ (p, acts) ∈ SymCode.nextInputs code q)
     (incoming : ∀ v, out v → CoversUnder σ (st.applyAll acts) a v →
       AtFormals (st.applyAll acts) v (Observations row a))
-    (link : (p, acts) ∈ SymCode.nextInputs code q → ∀ v, out v → CoversUnder σ (st.applyAll acts) a v →
-      ∃ prior initial, CoversUnder σ (est.applyAll eacts) prior initial ∧ KeepsInputs (est.applyAll eacts) initial v)
+    (run : SymRun σ code derives q a (FromHeader (est.applyAll eacts) (st.applyAll acts) h a out))
     (given : FromHeader (est.applyAll eacts) (st.applyAll acts) h a out w)
     (after : CoversUnder σ (header σ derives (est.applyAll eacts) h).readMeasures a w) :
     AtFormals (header σ derives (est.applyAll eacts) h).readMeasures w (Observations row a) := by
-  obtain ⟨v, hv, raw, keeps, _, own⟩ := given
   obtain ⟨nexts, among, ok⟩ := formed_nexts formed state
   rw [into] at ok
   simp only [Into.formedIn, enter, Option.map_some, Option.getD_some, Bool.and_eq_true] at ok
@@ -225,14 +227,15 @@ theorem observations_at_header {code : SrcCode σ} {derives : State σ → Oblig
     exact (formed_into formed state).1 p acts next st at_
   have wi := (Grows.acts laws (wf p st at_) valid).two
   have one := acts_once laws (Extend.wellFormed_iff.mp (wf p st at_)) valid (once p st at_)
-  have history := incoming v hv raw
+  obtain ⟨_, _, first⟩ := DescribeProof.Headers.runs_from_first covered laws sound headers formed into
+    enter state front ok.1.1.2 run rfl w given
+  obtain ⟨v, hv, raw, keeps, _, own⟩ := given
+  refine observation_edges derives laws front wi one ok.1.1.2 ?_ ok.2.2 first.covers
+    (fun n hn => (first.inputs n hn).trans (keeps n hn).symm) raw (incoming v hv raw) keeps own after
   rcases edge with eq | next
   · cases eq
     cases enter.symm.trans at_
-    exact observation_edges derives laws front wi one ok.1.1.2 (.inl rfl) ok.2.2 raw
-      (fun _ _ => rfl) raw history keeps own after
-  obtain ⟨_, _, entry, carried⟩ := link next v hv raw
-  exact observation_edges derives laws front wi one ok.1.1.2 (.inr (among _ _ _ next at_)) ok.2.2
-    entry carried raw history keeps own after
+    exact .inl rfl
+  exact .inr (among _ _ _ next at_)
 
 end Kernel.ReferentVersions
