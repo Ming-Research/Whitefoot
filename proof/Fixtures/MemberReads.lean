@@ -93,22 +93,41 @@ def listsRoot (r : Root) : Sites := { named with place := fun _ _ _ _ => some �
   accessCoveredB s frozenMachine [0] (key 0) (part (.binding ([], 0) "h") .consume)
 #guard !accessCoveredB broad frozenMachine [0] (key 0) (part (.frozen ([1], 0)) .read)
 
-/-- Feed the reads recorded above to the three statement checks with no
-listed place. The rows have numbered points, so keep the membership and
-the empty redirection of these runs and use an empty source statement
-reading. This checks the judgments, not a source-to-row correspondence. -/
+/-- Source contexts for testing individual accesses. The first statement
+does not name an external place, the unknown call supplies an unresolved
+write, and the assignment writes the parameter's referent. No acceptance
+or execution of the unknown call is assumed. -/
+def contexts : SiteCode :=
+  let src := DerivedSites.mainWith
+    ["fn put(s: &u64) -> result: unit writes(s) {", "  let x = 0_u64;",
+     "  missing();", "  set s^ = 1_u64;", "  return unit;", "}"] []
+  ⟨MemberProbe.codeOf src, [{ fn := "put", first := [0], count := 3 }]⟩
+
+/-- Use the same access, original target and position in all three checks.
+The last check gives the callee only a result destination. -/
+def checks (i pos : Nat) (a : Access) : List Bool := Id.run do
+  let pt : SourcePt := { fn := "put", pos := [pos] }
+  let y := [i]
+  let f : Frame SourcePt := { point := pt, act := (y, 0), origin := y }
+  let target : Place := ⟨a.place.root, []⟩
+  let m : Machine SourcePt := { Machine.startAt pt [] {} with
+    members := frozenMachine.members
+    strands := [{ id := y, frames := [f] }]
+    store := { roots := [(.binding f.act (entryName "s"), .ref target)] } }
+  let some x := contexts.ctxOf? m y | return []
+  let b : Begun := ⟨pt, m, y⟩
+  let stands := b.stands y f.act
+  return [accessCoveredTest contexts stands m y y (key i) (some pt) a,
+    calleeAccessCovered contexts m y f (some b) a,
+    operandToldTest x stands m (ownRootB y) pt.pos [a],
+    calleeAccessCovered contexts m y { f with dests := [target] } none a]
+
+/-- Use accesses from the two actual runs in the unlisted context. -/
 def unlistedRead (runEnd : Machine Pt) (i : Nat) (r : Root) : List Bool := Id.run do
   let some e := runEnd.trace.toList.find? (fun e =>
     e.origin == [i] && e.kind == .access (readAt r)) | return []
   let .access a := e.kind | return []
-  let c := siteCodeOf (MemberProbe.codeOf (DerivedSites.mainOf ["  let x = 0_u64;"]))
-  let some x := c.calleeCtx? "main" | return []
-  let f : Frame SourcePt := { point := { fn := "main", pos := [] }, act := ([i], 1), origin := [i] }
-  let m : Machine SourcePt := { Machine.startAt f.point [] {} with members := runEnd.members }
-  let absent := fun _ : SitePlace => (none : Option Place)
-  return [accessCoveredTest c absent m [i] [i] (key i) none a,
-    calleeAccessCovered c m [i] f none a,
-    operandToldTest x absent m (ownRootB [i]) [0] [a]]
+  return checks i 0 a
 
 /-- With no statement at the supplied position the reading supplies an
 unresolved write. Test hypothetical accesses, not writes in the trace. -/
@@ -122,9 +141,31 @@ def broadOperand (r : Root) (kind : AccessKind) : Bool := Id.run do
 #guard !broadOperand (.constant "k") .write
 #guard !broadOperand (.frozen firstObject) .consume
 
-#guard unlistedRead frozenMachine 0 (.constant "k") == [true, true, true]
-#guard unlistedRead frozenMachine 1 (.frozen firstObject) == [true, true, true]
-#guard unlistedRead (machineOf wordRun) 1 (.word firstObject) == [false, false, false]
+#eval show IO Unit from do
+  let mut errors : List String := []
+  let names := ["member", "callee", "operand", "destination"]
+  let compare := fun (label : String) (actual expected : List Bool) =>
+    if actual.length != names.length then [s!"{label} missing context"] else
+      (names.zip (actual.zip expected)).filterMap fun (name, got, want) =>
+        if got == want then none else some s!"{label} {name} expected {want}"
+  for (m, i, r, want) in [(frozenMachine, 0, Root.constant "k", true),
+      (frozenMachine, 1, .frozen firstObject, true), (machineOf wordRun, 1, .word firstObject, false)] do
+    errors := errors ++ compare s!"recorded {reprStr r}" (unlistedRead m i r) [want, want, want, true]
+  -- Hypothetical accesses, including descendants of a listed root.
+  for r in [Root.constant "k", .frozen firstObject, .binding ([], 0) "h"] do
+    let mutableRoot := r == .binding ([], 0) "h"
+    for path in [[], [0]] do
+      let p : Place := ⟨r, path⟩
+      errors := errors ++ compare s!"unlisted read {reprStr p}" (checks 0 0 { kind := .read, place := p })
+        [!mutableRoot, !mutableRoot, !mutableRoot, true]
+      for pos in [1, 2] do
+        for kind in [AccessKind.write, .consume] do
+          errors := errors ++ compare s!"statement {pos} {reprStr kind} {reprStr p}"
+            (checks 0 pos { kind, place := p }) (List.replicate 4 mutableRoot)
+  unless errors.isEmpty do throw <| IO.userError ("\n".intercalate errors)
+
+#guard checks 0 0 (part (.frozen ([0], 0)) .write) == [true, true, true, true]
+#guard checks 0 1 (part (.frozen ([1], 0)) .read) == [false, true, true, true]
 
 #print axioms Root.immutableB_iff
 #print axioms AccessCovered.notImmutable
