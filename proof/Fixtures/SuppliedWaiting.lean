@@ -1,5 +1,6 @@
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallTesting
+import Whitefoot.OwnProofs.SuppliedWaiting
 
 /-!
 # Waiting across linked library steps
@@ -44,7 +45,7 @@ private def closeReceiver (p : Prog) : Option (Bool × Bool) := do
       if (CalleeNames.layoutOf l).supplied f.point == some "shared_close#1" &&
           r == resultPlace f.act && m.store.get? r == some (.owned (.agg false 0 .nil)) &&
           m.store.get? ⟨.state o, []⟩ == some (.owned (codeV 5)) then
-        let fits := fun (u : Machine SourcePt) => deliveredStateFit p.input.cells [] (fun _ => none) u st
+        let fits := fun (u : Machine SourcePt) => Kernel.SuppliedWaiting.receiverFit p.input.cells (.int 8 false) u st
         let wrong := m.store.setRoot (.state o) (some (.owned .unit))
         some (fits m, fits { m with store := wrong })
       else none

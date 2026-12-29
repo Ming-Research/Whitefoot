@@ -1,0 +1,125 @@
+import Whitefoot.OwnProofs.WaitingKept
+import Whitefoot.Prelude.Supplied
+
+/-!
+# A caller below a supplied definition
+
+The caller has a node. Only the declaration, activation and saved return
+places of the frame above it enter the waiting judgment. In particular
+the contents reached through a written parameter can change.
+-/
+
+namespace CalleeNames
+open Kernel
+
+open WaitingKept in
+/-- A waiting caller needs only the saved references of written parameters
+from the activation above it. Its declaration may have no nodes. Changing
+the contents of the caller's window is allowed. -/
+theorem waits_of_saved {T : Type} [DecidableEq T] {s t : Store} {act upper : ActId}
+    {prog : OwnProgram T} {pr : Nat → Nat → Query T → Bool} {tc : TypeCells T} {fn r fa : Nat}
+    {dests : List Place} {b ba : Body T} {a : AState T} (body : prog[fn]? = some b)
+    (above : prog[fa]? = some ba) (state : (analyzeBody tc (pr fn) b).pass.ins[r]? = some (some a))
+    (same : SameMachine s t act)
+    (holders : ∀ z ∈ a.holders, z.invalid = none → t.root? (.binding act z.name) = s.root? (.binding act z.name))
+    (saved : ∀ e ∈ ba.row, e.cat = .writes →
+      t.root? (.binding upper (entryName e.path.param)) = s.root? (.binding upper (entryName e.path.param)))
+    (old : waitsHeld tc prog pr s fn r act fa upper dests = true) :
+    waitsHeld tc prog pr t fn r act fa upper dests = true := by
+  have narrow : ∀ part : Body T, (∀ e ∈ part.row, e ∈ ba.row) →
+      WritesNarrow (writeEntryPlaces s part upper) (writeEntryPlaces t part upper) := by
+    intro part sub q hq
+    obtain ⟨e, he, hw, mem⟩ := written_entry hq
+    rw [saved e (sub e he) hw] at mem
+    refine ⟨q, List.mem_flatMap.mpr ⟨e, he, ?_⟩, ov_covers_refl q⟩
+    simpa only [hw, beq_self_eq_true, ↓reduceIte] using mem
+  exact waits_same body above state same holders (narrow ba fun _ h => h)
+    (narrow (ba.structuralRow tc) fun _ h => (List.mem_filter.mp h).1) old
+
+end CalleeNames
+
+namespace Kernel.SuppliedWaiting
+open StoreEdits WaitingKept
+
+variable {T : Type} [DecidableEq T] {tc : TypeCells T} {s t : Store} {rt : Root → Option T}
+  {k : Limits} {a : AState T} {b ba : Body T} {act upper : ActId}
+
+/-- A saved destination retains its type, filled slot and last-part check.
+The type map here is the caller suffix's map, common to the two stores. -/
+theorem position (edits : Chain k tc rt s t) {q : Place} {u : T} (kept : k.kept q)
+    (old : pendingPosition tc s rt u q = true) : pendingPosition tc t rt u q = true := by
+  simp only [pendingPosition, Bool.and_eq_true] at old ⊢
+  rw [edits.filled kept, edits.last kept]
+  exact ⟨edits.typed kept old.1, old.2⟩
+
+/-- Transport the caller conditions through ordered edits. The incoming
+frame facts describe selections and ownership. Only written parameters
+of the upper declaration need protected entry copies. -/
+theorem caller {val : Valuation} {tr tr' : History} {L L' dests : List Place}
+    {prog : OwnProgram T} {pr : Nat → Nat → Query T → Bool} {fn r fa : Nat}
+    (body : prog[fn]? = some b) (above : prog[fa]? = some ba)
+    (state : (analyzeBody tc (pr fn) b).pass.ins[r]? = some (some a))
+    (edits : Carries k tc val rt rt s t tr tr' b act a L L')
+    (protectedEntries : ∀ e ∈ ba.row, e.cat = .writes →
+      k.still (.binding upper (entryName e.path.param)))
+    (destinations : ∀ q ∈ dests, k.kept q)
+    (before : frameAgrees tc val s tr rt b act L [] a = true)
+    (waiting : waitsHeld tc prog pr s fn r act fa upper dests = true)
+    (ready : ∀ i q, dests[i]? = some q → ∃ u, ba.results[i]? = some u ∧ pendingPosition tc s rt u q = true)
+    (away : ∀ z ∈ a.holders, z.invalid = none → ∀ x, s.root? (.binding act z.name) = some x →
+      L'.all (fun d => !x.selectsInside d) = true) :
+    frameAgrees tc val t tr' rt b act L' [] a = true ∧
+    waitsHeld tc prog pr t fn r act fa upper dests = true ∧
+    (∀ i q, dests[i]? = some q → ∃ u, ba.results[i]? = some u ∧ pendingPosition tc t rt u q = true) ∧
+    (∀ z ∈ a.holders, z.invalid = none → ∀ x, t.root? (.binding act z.name) = some x →
+      L'.all (fun d => !x.selectsInside d) = true) := by
+  have holders : ∀ z ∈ a.holders, z.invalid = none →
+      t.root? (.binding act z.name) = s.root? (.binding act z.name) := by
+    intro z mem valid
+    obtain ⟨_, known, _⟩ := edits.known z mem valid
+    obtain ⟨u, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
+    exact edits.same (edits.ref_dead (.inl ⟨u, decl⟩))
+  refine ⟨edits.agrees before, CalleeNames.waits_of_saved body above state edits.sameMachine holders
+    (fun e mem hw => edits.chain.root (protectedEntries e mem hw)) waiting, ?_, ?_⟩
+  · intro i q atDest
+    obtain ⟨u, result, old⟩ := ready i q atDest
+    exact ⟨u, result, position edits.chain (destinations q (List.mem_of_getElem? atDest)) old⟩
+  · intro z mem valid x got
+    rw [holders z mem valid] at got
+    exact away z mem valid x got
+
+open Prelude
+
+variable {P : Type}
+
+/-- A close's receiver is private to its activation. The continuation
+point alone says nothing about whether the state has arrived. -/
+def receiverFit (cells : TypeCells Ty) (content : Ty) (m : Machine P) (st : Strand P) : Bool :=
+  match st.pending, st.frames with
+  | .endOfLife o (some r) :: _, f :: _ =>
+    r == resultPlace f.act && m.store.get? r == some (.owned (.agg false 0 .nil)) &&
+    (m.obj? o).any (fun ob => ob.kind == .shared && ob.live && ob.handles == 0) &&
+    holdsFitExcept cells m.store content ⟨.state o, []⟩ []
+  | _, _ => false
+
+/-- The state moves out of the object and into the private result.
+The step leaves no release of the transferred value behind. -/
+theorem deliver {m n : Machine P} {sid : StrandId} {o : ObjId} {ob : Obj} {v : Owned}
+    {pend : List Pending} (obj : m.obj? o = some ob) (kind : ob.kind = .shared)
+    (value : m.store.get? ⟨.state o, []⟩ = some (.owned v))
+    (step : endOfLife m sid o (some (resultPlace act)) = .ok (n, pend)) :
+    pend = [] ∧ n.store.root? (.state o) = none ∧
+      n.store.get? (resultPlace act) = some (Held.owned v).received := by
+  simp only [endOfLife, obj, kind, ObjKind.root, Machine.emit_store, Machine.setObj, value,
+    resultPlace, Place.binding, Store.put_root] at step
+  split at step
+  · cases step
+  split at step
+  · cases step
+  cases step
+  rw [Machine.emit_store]
+  refine ⟨rfl, ?_, ?_⟩
+  · rw [Store.root?_setRoot_other _ _ (by simp), Store.root?_setRoot_self]
+  · exact Store.root?_setRoot_self _ _ _
+
+end Kernel.SuppliedWaiting
