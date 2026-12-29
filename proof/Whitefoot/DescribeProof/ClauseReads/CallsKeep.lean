@@ -175,7 +175,8 @@ theorem call_returns (lands : R.Landed y) (at' : w.At n1) (below : w.below = k :
     obtain ⟨_, _, now⟩ := at'.along start path reached
     rcases call_goes reached now edge step with deep | ⟨st, g, store, evs, out, h, pending, mode, frames, res⟩
     · obtain ⟨_, _, after⟩ := now.forward reached edge step deep
-      exact absurd acts (caller_waits last after below)
+      have waiting := caller_waits (k := k) (cs := cs) last after below
+      exact absurd acts waiting
     · change st.frames = g :: w.below at frames
       rw [below] at frames
       exact ⟨m, st, g, store, evs, out, reached, path, h, pending, mode, frames, res⟩

@@ -362,9 +362,10 @@ theorem CallTurns.write_covered (F : CallTurns w prog r ms p j e) {t n : Nat} (g
     | frozen => rw [is] at old; exact (show False from old).elim
     | word => rw [is] at old; exact (show False from old).elim
   rcases F.premises.done F.untouched t lt n _ x a made kept j s₀ st₀ g₀ w.call.act begins ltj F.source from_ passed with
-    ⟨_, q, s', st, f, store, evs, ctl, running, is, step, ran, ends, at_⟩ |
+    ⟨_, delivery⟩ |
       ⟨e₀, _, first, q, s, st, fr, fn, i, f, b, le', rest⟩
   · exfalso
+    obtain ⟨q, s', st, f, store, evs, ctl, running, is, step, ran, ends, at_⟩ := delivery.first
     have gone : ∀ {i : Nat}, j < i → i ≤ e → i = q + 1 → False := by
       rintro _ gt' le' rfl
       obtain ⟨_, later⟩ := F.run.2 (q + 1) (Nat.lt_of_le_of_lt le' F.last)
