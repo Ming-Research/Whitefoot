@@ -53,7 +53,7 @@ theorem CallShape.args {ck} (h : CallShape fuel ck) : Atoms fuel ((callArgs ck).
 
 /-- Keep the enclosing statement's fuel while descending to an operand. -/
 structure Within (fuel : Nat) (n : Tree) : Prop extends Checked n where
-  enough : 4 * n.tokens.length + 4 ≤ fuel
+  enough : 2 * n.tokens.length + 4 ≤ fuel
 
 theorem Within.child {q r : String} {ks js : List Tree} (h : Within fuel (.node q ks))
     (mem : Tree.node r js ∈ ks) (live : active q = true := by decide)
@@ -63,7 +63,7 @@ theorem Within.child {q r : String} {ks js : List Tree} (h : Within fuel (.node 
   exact ⟨h.toChecked.child mem live name, by omega⟩
 
 theorem Within.operand {ks} (h : Within fuel (.node "atom" ks)) : Operand fuel (.node "atom" ks) :=
-  ⟨h.toChecked.atom, by have := h.enough; omega⟩
+  ⟨h.toChecked.atom, h.enough⟩
 
 private theorem filter_atoms {q : String} {ks} (h : Within fuel (.node q ks)) (live : active q = true) :
     Atoms fuel (ks.filter (·.prod == "atom")) := by

@@ -70,18 +70,15 @@ private theorem save_step {acc : Acc} {s : Tree} (hs : StepShape s)
   obtain ⟨done, hsaved⟩ := acc
   change Saved fuel hsaved at hh
   change Steps done at hd
+  dsimp only
   cases hs with
   | index l r a =>
     obtain ⟨ks, rfl⟩ := a.node
     simp only [Tree.tokens, Tree.tokensList, List.length_append, List.length_cons, List.length_nil] at bound
     have one := saved_atom (scope := scope) (ended := ended)
       ⟨a, by simp only [Tree.tokens]; omega⟩ hh
-    dsimp only [saveStep, Tree.kids, Tree.prod]
-    dsimp only at one
-    generalize holdAtom scope ended hsaved (.node "atom" ks) = pair at one ⊢
-    obtain ⟨off, saved⟩ := pair
     obtain ⟨shape, le, ok⟩ := one
-    apply append_step hd ok (.index l r shape)
+    refine append_step hd ok (.index l r shape) ?_
     simp only [Tree.tokens, Tree.tokensList, List.length_append, List.length_cons, List.length_nil] at le ⊢
     omega
   | @range l dots r _ b a hi =>
@@ -89,18 +86,10 @@ private theorem save_step {acc : Acc} {s : Tree} (hs : StepShape s)
     simp only [Tree.tokens, Tree.tokensList, List.length_append, List.length_cons, List.length_nil] at bound
     have one := saved_atom (scope := scope) (ended := ended)
       ⟨a, by simp only [Tree.tokens]; omega⟩ hh
-    dsimp only [saveStep, Tree.kids, Tree.prod]
-    dsimp only at one
-    generalize holdAtom scope ended hsaved (.node "atom" ks) = pair at one ⊢
-    obtain ⟨off, saved⟩ := pair
     obtain ⟨shape, le, ok⟩ := one
-    change Saved fuel saved at ok
     have two := saved_atom (scope := scope) (ended := ended) ⟨hi, by omega⟩ ok
-    dsimp only at two ⊢
-    generalize holdAtom scope ended saved b = upper at *
-    obtain ⟨last, saved'⟩ := upper
     obtain ⟨shape', le', ok'⟩ := two
-    apply append_step hd ok' (.range l dots r shape shape')
+    refine append_step hd ok' (.range l dots r shape shape') ?_
     simp only [Tree.tokens, Tree.tokensList, List.length_append, List.length_cons, List.length_nil] at le le' ⊢
     omega
   | deref t => exact append_step hd hh (.deref t) (by omega)
