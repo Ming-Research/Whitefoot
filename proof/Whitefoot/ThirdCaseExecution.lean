@@ -35,6 +35,9 @@ def ForRuns (goal : Linked → Env → EntryStart → Prop) : Prop :=
   ∀ env, InputsAllowed env → ∀ start : EntryStart, start.Formed → start.args = [] →
     ∃ l, link thirdCaseSource env.inputs = some l ∧ goal l env start
 
+def orderBlocked (env : Env) (_m : M) : Bool :=
+  !namesNext [] env.inputs.hostOrder[0]? || !namesNext [] env.inputs.firstEnd[0]?
+
 def top (m : M) := (m.strand? []).bind (·.frames.head?)
 
 /-- A caller can retain roots even when main has no parameters. -/
@@ -105,7 +108,7 @@ def ThirdCaseProgress : Prop :=
       tail.length ≤ bound ∧
       (∀ s next es, stepStrand l.code env m s = .next next es → s = []) ∧
       (Final l.code env m → m.ended.isSome ∨ m.exhausted env ∨
-        ¬ namesNext [] env.inputs.hostOrder[0]? ∨ ¬ namesNext [] env.inputs.firstEnd[0]?)
+        orderBlocked env m)
 
 def ThirdCaseRelease : Prop :=
   ForRuns fun l env start =>

@@ -1,3 +1,4 @@
+import Whitefoot.ViewsAgree
 import Whitefoot.ThirdCaseStatements
 import Fixtures.SuppliedCallStates
 
@@ -116,6 +117,28 @@ def check (v : Change) : IO Unit := do
 
 local instance : DecidableEq Ty := Ty.decEq
 local instance : TypeSys Ty := L3.typeSys inv (fun _ _ _ => [])
+
+/-- Block the call, the return's host effect or its ending effect. -/
+def blockedAt (order ends : List StrandId) (doneCount : Nat) : Bool := Id.run do
+  let env := { normal 12 with inputs := { (normal 12).inputs with hostOrder := order, firstEnd := ends } }
+  let some l := link thirdCaseSource env.inputs | return false
+  let some m := (FirstCaseCorners.picked l.code env 100 (Machine.start l.code)).getLast? | return false
+  let .next _ effects := stepStrand l.code env m [] | return false
+  return m.ended.isNone && !m.exhausted env && m.hostDone == doneCount &&
+    (replies m).length == doneCount && m.ends == 0 && !stepInTurn env m [] effects && orderBlocked env m
+
+#guard blockedAt [[1]] [] 0
+#guard blockedAt [[], [1]] [] 1
+#guard blockedAt [] [[1]] 1
+
+#guard writesFromRows (bodies false)
+
+#guard (mainView.nodes[3]?).any fun n => match n with
+  | .call site 0 => site.callee == "place_back#1"
+  | _ => false
+
+#guard (spec? "place_back#1").any fun app =>
+  ((bodies false)[3]?).any fun b => overlap.sameRow app.fn.boundary.row b.row
 
 #eval show IO Unit from do
   let some prog := HeapCase.functions | throw (IO.userError "missing chapter 9 view")
