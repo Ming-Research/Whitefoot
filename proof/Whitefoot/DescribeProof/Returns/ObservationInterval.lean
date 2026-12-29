@@ -1,0 +1,84 @@
+import Whitefoot.DescribeProof.Returns.ObservationSubtree
+import Whitefoot.OwnProofs.CallKeeps
+import Whitefoot.OwnProofs.UpdateReturn
+
+/-! # A descriptor during a call above its declaring frames
+
+The tracked root predates the activation. Every write that could
+replace the window would have to be under one of its fixed selections.
+-/
+
+namespace Kernel.ReferentVersions
+
+open CallWrites
+
+variable {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
+  {w : Ongoing R} {c p : Place} {b u : T} {j : Nat} {s t : Store}
+
+/-- A window address is interpreted with the root types of the
+waiting frames. The auxiliary location needs no holder. -/
+structure SupportWindow (w : Ongoing R) (c : Place) (j : Nat) (b : T) : Prop where
+  old : w.Old c.root
+  off : ∀ q, w.chosen q → q.covers c = false
+  elem : ∃ u, R.tc.elem b = some u
+  slot : j ≠ Layout.slots
+  len : j ≠ Layout.len
+
+theorem SupportWindow.spared (h : SupportWindow w c j b) (allowed : w.Allowed p) : p.covers c = false := by
+  refine Bool.eq_false_iff.mpr fun hit => ?_
+  obtain ⟨q, selected, over⟩ := allowed (by rw [← (ov_covers_iff.mp hit).1]; exact h.old)
+  exact Bool.false_ne_true ((h.off q selected).symm.trans (ov_covers_trans over hit))
+
+/-- Both addresses use the store immediately before the write. -/
+theorem SupportWindow.put (h : SupportWindow w c j b) {v : Option Held} {rt : Root → Option T}
+    (addr : RowEdit.addressTy R.tc s rt c = some b) (allowed : w.Allowed p)
+    (typed : RowEdit.addressTy R.tc s rt p = some u) (put : s.put p v = some t) :
+    RowEdit.addressTy R.tc t rt c = some b ∧ ownedAt t (c.below [j]) = ownedAt s (c.below [j]) := by
+  obtain ⟨_, elem⟩ := h.elem
+  have off := h.spared allowed
+  have miss := typed_spares_support addr elem h.slot off typed
+  refine ⟨(RowEdit.addressTy_put put (fun cover => by rw [off] at cover; cases cover)).trans addr, ?_⟩
+  unfold ownedAt
+  rw [FrameStep.get?_put_apart put miss]
+
+theorem SupportWindow.row (d : RowDone C P T) {w : Ongoing d.R} (h : SupportWindow w c j b)
+    (during : w.At d.m) (strand : d.strand = w.call.strand)
+    {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers)
+    (addr : RowEdit.addressTy d.R.tc d.m.store (d.R.rootTy w.below d.m.store) c = some b) :
+    RowEdit.addressTy d.R.tc d.store (d.R.rootTy w.below d.store) c = some b ∧
+      ownedAt d.store (c.below [j]) = ownedAt d.m.store (c.below [j]) := by
+  have found : d.m.strand? w.call.strand = some d.st := by rw [← strand]; exact d.running.2.2.1
+  obtain ⟨above, g, shape, act, point, _⟩ := during.parts found
+  have low : w.below <:+ d.st.frames := by rw [shape]; exact ⟨above ++ [g], by simp⟩
+  have mem := List.mem_of_find?_eq_some found
+  have order := StackOrder.activationOrder d.reached mem
+  rw [stack] at shape order
+  obtain ⟨later, _, age, _⟩ := front_order shape order
+  have outside : RowEdits.Outside d c.root := by
+    have old := h.old
+    constructor
+    · intro y root
+      rw [root] at old
+      exact Nat.not_lt_of_le (by rw [← act]; exact age) old.2
+    · intro o root
+      rw [root] at old
+      exact old
+    · intro y binder o ks bound root
+      rw [root] at old
+      obtain ⟨_, x, hx, opened⟩ := old
+      exact OpenBelow.callers_closed d.reached d.running stack d.point d.body binder
+        ⟨_, [⟨.state o, []⟩], bound, rfl, .inl (.inl ⟨_, List.mem_singleton_self _, rfl⟩)⟩ x (later x hx) opened
+  have off : ∀ y, RowEdits.Entry d y → (∀ n, y.root ≠ .constant n) → y.covers c = false := by
+    rintro y ⟨e, he, writes, q, selected, over⟩ _
+    exact h.spared (origin_allowed d w stack ⟨shape, act, point⟩ during.body during.live.1
+      (.entry e he writes q selected over))
+  obtain ⟨_, root⟩ := RowHeldFit.root_typed addr
+  have types := root.trans (WaitingKept.root_suffix d.reached mem low root).symm
+  have full : RowEdit.addressTy d.R.tc d.m.store (RowKept.startTy d.toRowContext) c = some b :=
+    (RowOperands.addressTy_congr rfl types).symm.trans addr
+  obtain ⟨_, elem⟩ := h.elem
+  obtain ⟨next, kept⟩ := support_row d outside off full elem h.slot h.len
+  rw [UpdateReturn.row_types stack later]
+  exact ⟨(RowOperands.addressTy_congr rfl types).trans next, kept⟩
+
+end Kernel.ReferentVersions
