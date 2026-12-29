@@ -193,8 +193,8 @@ private theorem pending_copy {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Re
     have origin := pendingHeadOrigin C P Ty A m st.id st job rest reach live found queue
     cases job with
     | release p walk =>
-      obtain ⟨_, _, _, released, rfl⟩ := ConsumeKeeps.release_step_shape step found queue
-      refine StoreSame.release_same (r := .binding g.act (entryName x)) released (.other ?_)
+      obtain ⟨u, _, _, released, rfl⟩ := ConsumeKeeps.release_step_shape step found queue
+      refine StoreSame.release_same (u := u) (r := .binding g.act (entryName x)) released (.other ?_)
       intro eq
       rcases origin with ⟨k, o, rfl⟩ | ⟨_, _, _, _, root, names, _⟩ | ⟨_, empty, _⟩ | ⟨_, _, _, _, root, names, _⟩
       · cases k <;> cases eq
@@ -203,8 +203,8 @@ private theorem pending_copy {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Re
         cases mem
       · exact names x (Root.binding.inj (root.symm.trans eq)).2
     | endOfLife o receiver =>
-      obtain ⟨_, _, ended, rfl⟩ := ConsumeKeeps.endOfLife_step_shape step found queue
-      refine StoreSame.endOfLife_same (r := .binding g.act (entryName x)) ended ?_
+      obtain ⟨u, _, ended, rfl⟩ := ConsumeKeeps.endOfLife_step_shape step found queue
+      refine StoreSame.endOfLife_same (u := u) (r := .binding g.act (entryName x)) ended ?_
       intro d delivered
       refine ⟨by simp, by simp, by simp, ?_⟩
       rcases origin with none_ | ⟨f, _, _, to, _, _, y, _, _, _, _, _, rfl, _, body, decl, _⟩
