@@ -1,4 +1,4 @@
-fn f(p: &Slots<u64, 4>, v: u64) -> done: unit writes(p.next), writes(p.len) contract {
+fn f(p: &Slots<u64, 4>, v: u64) -> done: unit writes(p.len), writes(p.next) contract {
   requires v <= 9_u64;
 } {
   doc "Uses a window whose row names parts.";

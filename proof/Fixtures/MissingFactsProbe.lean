@@ -55,9 +55,9 @@ def fragment : List String := [
   judged "6 passing q" (forwarded "q"),
   judged "7 same spelling" (spelled ["requires v^[i] <= 3_u64"] [] "i"),
   judged "7 a copy" (spelled ["requires v^[i] <= 3_u64"] ["let j = i;"] "j"),
-  judged "7 a sum" (spelled ["requires v^[i + 1_u64] <= 3_u64"] ["let j = i + 1_u64;"] "j"),
-  judged "7 a sum, read" (spelled ["requires v^[i + 1_u64] <= 3_u64"] ["let j = i + 1_u64;"] "j" "reads(v)"),
-  judged "7 another" (spelled ["requires v^[i + 1_u64] <= 3_u64"] ["let j = i + 2_u64;"] "j"),
+  judged "7 a sum" (spelled ["requires k == i + 1_u64", "requires v^[k] <= 3_u64"] ["let j = i + 1_u64;"] "j"),
+  judged "7 a sum, read" (spelled ["requires k == i + 1_u64", "requires v^[k] <= 3_u64"] ["let j = i + 1_u64;"] "j" "reads(v)"),
+  judged "7 another" (spelled ["requires k == i + 1_u64", "requires v^[k] <= 3_u64"] ["let j = i + 2_u64;"] "j"),
   judged "7 chosen" (spelled ["requires v^[i] <= 3_u64", "requires v^[k] <= 3_u64"] chosen "j"),
   judged "7 chosen, read" (spelled ["requires v^[i] <= 3_u64", "requires v^[k] <= 3_u64"] chosen "j" "reads(v)"),
   judged "7 chosen, one known" (spelled ["requires v^[i] <= 3_u64"] chosen "j"),
@@ -76,19 +76,21 @@ def joinsOf (what text : String) : List String :=
   (treeOf text).toList.flatMap fun tree =>
     let c := symOf tree
     let states := Kernel.statesOf c srcDerives
+    let get (p : SPt) : Option (State (sourceStateSettingOf (typeDeclsOf tree))) := states.lookup p
     c.table.filterMap fun (q, i) => match i with
       | .join j fork inputs =>
-        match states.lookup fork, inputs.mapM fun (p, acts) => (states.lookup p).map (·.applyAll acts) with
+        let incoming := inputs.mapM fun (p, acts) => (get p).map fun st => State.applyAll st acts
+        match get fork, incoming with
         | some f, some ss =>
           let bare := ss.map fun s =>
             { s with facts := s.facts.map fun x => { x with cond := [] }, joins := s.joins.map fun e => ([], e.2) }
-          let pairs := fun (test : State _ → State _ → Bool) => ss.all fun s => ss.all fun t => test s t
+          let pairs := fun (test : State (sourceStateSettingOf (typeDeclsOf tree)) → State (sourceStateSettingOf (typeDeclsOf tree)) → Bool) => ss.all fun s => ss.all fun t => test s t
           let facts := pairs fun s t => s.facts.all fun x => (t.facts.find? (·.id == x.id)).all (Fact.same x)
           let joins := pairs fun s t => s.joins.all fun e => (t.joins.find? (·.2.1 == e.2.1)).all (· == e)
           let forkBare := { f with facts := f.facts.map fun x => { x with cond := [] }, joins := f.joins.map fun e => ([], e.2) }
           if joinFormed j f ss then none
-          else some s!"{what} at {q.pos} {q.phase} {q.tag}: facts {facts} joins {joins} formed without conditions {joinFormed j forkBare bare}"
-        | _, _ => some s!"{what} at {q.pos}: no states"
+          else some s!"{what} at {repr q.pos} {q.phase} {q.tag}: facts {facts} joins {joins} formed without conditions {joinFormed j forkBare bare}"
+        | _, _ => some s!"{what} at {repr q.pos}: no states"
       | _ => none
 
 def joins : List String :=
@@ -132,13 +134,13 @@ def windows : List Prog := [
   windowed "11 appended, parts, no room" ["place_back", "slots_new"] (appends "writes(p.len), writes(p.next)" false) ["  f(p: &w, v: 7_u8);"]
     [] [("p", len), ("p", part "next")],
   windowed "11 appended, whole" ["place_back", "slots_new"] (appends "writes(p)") ["  f(p: &w, v: 7_u8);"] ["p"],
-  windowed "12 an element, parts" ["slots_new", "place_back"] (refers "writes(p.next), writes(p.len)" ["0_u64 < p^.len"])
-    ["  place_back(window: &w, value: 7_u8);", "  f(p: &w, v: 7_u8);"] [] [("p", part "next"), ("p", len)],
-  windowed "12 an element, parts, no length" ["slots_new", "place_back"] (refers "writes(p.next), writes(p.len)" ["v <= 9_u8"])
-    ["  place_back(window: &w, value: 7_u8);", "  f(p: &w, v: 7_u8);"] [] [("p", part "next"), ("p", len)],
+  windowed "12 an element, parts" ["slots_new", "place_back"] (refers "writes(p.len), writes(p.next)" ["0_u64 < p^.len"])
+    ["  place_back(window: &w, value: 7_u8);", "  f(p: &w, v: 7_u8);"] [] [("p", len), ("p", part "next")],
+  windowed "12 an element, parts, no length" ["slots_new", "place_back"] (refers "writes(p.len), writes(p.next)" ["v <= 9_u8"])
+    ["  place_back(window: &w, value: 7_u8);", "  f(p: &w, v: 7_u8);"] [] [("p", len), ("p", part "next")],
   windowed "12 an element and a place, parts" ["place_back", "slots_new", "place_back"]
-    (refers "writes(p.next), writes(p.len)" ["0_u64 < p^.len", "p^.len < p^.cap"] ["  place_back(window: p, value: v);"])
-    ["  place_back(window: &w, value: 7_u8);", "  f(p: &w, v: 7_u8);"] [] [("p", part "next"), ("p", len)],
+    (refers "writes(p.len), writes(p.next)" ["0_u64 < p^.len", "p^.len < p^.cap"] ["  place_back(window: p, value: v);"])
+    ["  place_back(window: &w, value: 7_u8);", "  f(p: &w, v: 7_u8);"] [] [("p", len), ("p", part "next")],
   windowed "12 an element and a place, whole" ["place_back", "slots_new", "place_back"]
     (refers "writes(p)" ["0_u64 < p^.len", "p^.len < p^.cap"] ["  place_back(window: p, value: v);"])
     ["  place_back(window: &w, value: 7_u8);", "  f(p: &w, v: 7_u8);"] ["p"]]
