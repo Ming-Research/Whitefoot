@@ -249,7 +249,7 @@ def readBody (inp : Inputs Ty) (f : SourceFn) (place : Placing Ty := fun _ ds =>
   let some types := inp.types f.name | throw [unread (entry, .untyped s!"the function {f.name}")]
   let some (_, sig) := inp.sigs.find? (·.1 == f.name) | throw [unread (entry, .callee f.name)]
   let order := bodyOrder f.body
-  let read := fun p => (readPoint inp f types p {}).map (·.done)
+  let read := fun p => (readPoint inp f types p { edgesOnly := true }).map (·.done)
   let (seen, bad) := reachedGo read (4 * order.length + 8) [entry] [] []
   if !bad.isEmpty then throw (bad.map unread)
   match seen.find? fun p => !order.contains p with

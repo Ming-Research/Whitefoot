@@ -114,8 +114,11 @@ def ready (at_ : At Ty) (t : Ty) (s : Src Ty) : Rd Ty (Src Ty) := do
   let b := { sig with locals := m.locals, consts := m.consts }
   for l in s.leaves do
     if let .use p .bare := l then
-      let u ← need (b.placeTy at_.inp.tc p) (.untyped "a saved operand")
-      checkUse at_ p u .bare
+      -- A saved result can name a local of an earlier row, such as #list0.
+      -- Its spelling affects no edge and is checked in the ordered pass.
+      unless m.edgesOnly do
+        let u ← need (b.placeTy at_.inp.tc p) (.untyped "a saved operand")
+        checkUse at_ p u .bare
     spend (.val l)
   return .op t []
 

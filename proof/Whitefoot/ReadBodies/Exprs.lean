@@ -105,6 +105,9 @@ structure Draft (Ty : Type) where
 nodes of the point, and what the body declares for them. `accessed` tells
 whether the event in progress has made an access. -/
 structure Made (Ty : Type) where
+  /-- During reachability, points are read in isolation for their edges.
+  Only the ordered pass has the declarations made at earlier points. -/
+  edgesOnly : Bool := false
   evs : List (Ev Ty) := []
   accessed : Bool := false
   done : List (Draft Ty) := []
