@@ -1877,6 +1877,7 @@ import Whitefoot.DescribeProof.Returns.EntryNode
 import Whitefoot.DescribeProof.Returns.Interval
 import Whitefoot.DescribeProof.Returns.Kept
 import Whitefoot.DescribeProof.Returns.Listed
+import Whitefoot.DescribeProof.Returns.ObservationActs
 import Whitefoot.DescribeProof.Returns.ObservationCuts
 import Whitefoot.DescribeProof.Returns.ObservationEdits
 import Whitefoot.DescribeProof.Returns.Parameters
