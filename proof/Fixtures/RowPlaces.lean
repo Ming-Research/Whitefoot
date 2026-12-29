@@ -224,12 +224,13 @@ theorem ordinary_row :
     ∃ store es ctl, execRow strand.reach (Code.rowAt plain frame.point frame.act)
       (Machine.start plain).store [] = .ok store es ctl ∧
       RowFacts (Machine.start plain) strand frame {} es ctl ∧
-      Uses (RowEvent.accesses es) ctl.guardWords (FrozenRead (Machine.start plain) strand frame) := by
+      RowSources {} (Machine.start plain) strand frame es ctl := by
   have h : shape lentRead (execRow strand.reach (Code.rowAt plain frame.point frame.act)
       (Machine.start plain).store []) = true := by decide +kernel
   obtain ⟨store, next, eq⟩ := complete h
-  refine ⟨store, events lentRead, .goto next, eq, facts next (by decide +kernel) rfl
-    (fun _ => trivial) (by intros _ _ bad; cases bad), ?_⟩
+  have ok : RowFacts (Machine.start plain) strand frame {} (events lentRead) (.goto next) :=
+    facts next (by decide +kernel) rfl (fun _ => trivial) (by intros _ _ bad; cases bad)
+  refine ⟨store, events lentRead, .goto next, eq, ok, (row_iff ..).mpr ⟨ok, ?_⟩⟩
   apply uses <;> intros _ _ bad <;> cases bad
 
 theorem loan_row :

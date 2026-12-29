@@ -75,46 +75,85 @@ theorem row_iff (env : Env) (es : List RowEvent) (ctl : Control P) :
 
 variable (c : Started SiteCode) (env : Env)
 
-/-- Facts about all paths to the endpoint, including a final guard
-evaluation whether or not the strand takes another step. -/
-structure AtEndpoint (endpt : Machine SourcePt) : Prop where
-  rows : ∀ (u : Machine SourcePt) (s : Strand SourcePt) (g : Frame SourcePt) callers store es ctl,
+/-- Each successful row on any execution to the endpoint. -/
+def OnRows (endpt : Machine SourcePt)
+    (check : Machine SourcePt → Strand SourcePt → Frame SourcePt → List RowEvent → Control SourcePt → Prop) : Prop :=
+  ∀ (u : Machine SourcePt) (s : Strand SourcePt) (g : Frame SourcePt) callers store es ctl,
     StepTaken c env endpt u s.id → s ∈ u.strands → s.mode = .run → s.pending = [] →
     s.frames = g :: callers →
     execRow s.reach (Code.rowAt c g.point g.act) u.store [] = .ok store es ctl →
-    RowFacts u s g env es ctl ∧ Uses (RowEvent.accesses es) ctl.guardWords (FrozenRead u s g)
-  production : ∀ (u v : Machine SourcePt) (s : Strand SourcePt) k dest writes next,
-    Reaches c env (Machine.start c) u → stepAt c env u (.host s.id) = some v →
-    Reaches c env v endpt → u.strand? s.id = some s → s.mode = .host k dest writes next none →
-    env.inputs.hostValues s.origin k writes = true
-  tests : ∀ (u : Machine SourcePt) (s : Strand SourcePt) (g : Frame SourcePt) callers o
+    check u s g es ctl
+
+/-- The test sees the objects the statement would hold. The test may
+evaluate even if the strand takes no step from this machine. -/
+def OnTests (endpt : Machine SourcePt)
+    (check : Machine SourcePt → Strand SourcePt → Frame SourcePt → List Access → Prop → Prop) : Prop :=
+  ∀ (u : Machine SourcePt) (s : Strand SourcePt) (g : Frame SourcePt) callers o
       (h : Atomic) (seen : List (Held × Nat)) next b reads,
     PassesThrough c env endpt u → s ∈ u.strands → s.mode = .atomic o h seen next →
     s.frames = g :: callers → seen.length = h.words.length →
     evalTest (h.held o) (h.test (seen.map (·.1))) u.store [] = .ok (b, reads) →
-    (StepTaken c env endpt u s.id →
-      Uses reads [] (Live u) ∧ Uses reads [] (WordRead u { s with holding := h.held o } g) ∧
-        Uses reads [] (FrozenRead u { s with holding := h.held o } g)) ∧
+    check u { s with holding := h.held o } g reads (StepTaken c env endpt u s.id)
+
+/-- Independent facts, with no frozen read witness. -/
+structure AtEndpoint (endpt : Machine SourcePt) : Prop where
+  rows : OnRows c env endpt fun u s g es ctl => RowFacts u s g env es ctl
+  production : ∀ (u v : Machine SourcePt) (s : Strand SourcePt) k dest writes next,
+    Reaches c env (Machine.start c) u → stepAt c env u (.host s.id) = some v →
+    Reaches c env v endpt → u.strand? s.id = some s → s.mode = .host k dest writes next none →
+    env.inputs.hostValues s.origin k writes = true
+  tests : OnTests c env endpt fun u s g reads taken =>
+    (taken → Uses reads [] (Live u) ∧ Uses reads [] (WordRead u s g)) ∧
     ∀ r ∈ reads, LocalTo [u.store] g.act s.reach.redirect r.place
 
-theorem endpoint_iff (endpt : Machine SourcePt) :
-    RowsStayLocalIn c env endpt ↔ AtEndpoint c env endpt := by
+/-- The part refuted by the frozen loan in Fixtures.RowPlaces. -/
+structure Remaining (endpt : Machine SourcePt) : Prop where
+  rows : OnRows c env endpt fun u s g es ctl =>
+    Uses (RowEvent.accesses es) ctl.guardWords (FrozenRead u s g)
+  tests : OnTests c env endpt fun u s g reads taken => taken → Uses reads [] (FrozenRead u s g)
+
+theorem endpoint_facts (endpt : Machine SourcePt) (h : RowsStayLocalIn c env endpt) :
+    AtEndpoint c env endpt := by
+  refine ⟨?_, h.2.1, ?_⟩
+  · intro u s g callers store es ctl t mem run pending frames eq
+    exact ((row_iff ..).mp (h.1 u s g callers store es ctl t mem run pending frames eq)).1
+  · intro u s g callers o hd seen next b reads path mem mode frames len eq
+    have test := h.2.2.2 u s g callers o hd seen next b reads path mem mode frames len eq
+    refine ⟨fun t => ?_, test.2⟩
+    have parts := (uses_iff ..).mp (test.1 t)
+    exact ⟨parts.1, parts.2.1⟩
+
+theorem endpoint_iff (endpt : Machine SourcePt) (parts : AtEndpoint c env endpt) :
+    RowsStayLocalIn c env endpt ↔ Remaining c env endpt := by
   constructor
-  · rintro ⟨rows, host, _, tests⟩
-    refine ⟨?_, host, ?_⟩
-    · simpa only [row_iff] using rows
-    · simpa only [uses_iff] using tests
-  · intro parts
+  · intro h
+    constructor
+    · intro u s g callers store es ctl t mem run pending frames eq
+      exact ((row_iff ..).mp (h.1 u s g callers store es ctl t mem run pending frames eq)).2
+    · intro u s g callers o hd seen next b reads path mem mode frames len eq t
+      exact ((uses_iff ..).mp (h.2.2.2 u s g callers o hd seen next b reads path mem mode frames len eq t)).2.2
+  · intro rest
     refine ⟨?_, parts.production, ?_, ?_⟩
-    · simpa only [row_iff] using parts.rows
+    · intro u s g callers store es ctl t mem run pending frames eq
+      exact (row_iff ..).mpr ⟨parts.rows u s g callers store es ctl t mem run pending frames eq,
+        rest.rows u s g callers store es ctl t mem run pending frames eq⟩
     · intro u s g callers o h seen next p taken mem mode _ _ word
       have look := strand?_of_nodup (strandIds_nodup taken.1) mem
       have empty := (GuardPoints.noWords (c := c) (siteCode_guardsNameNoWord c.code) taken.1 look mode).1
       simp [empty] at word
-    · simpa only [uses_iff] using parts.tests
+    · intro u s g callers o hd seen next b reads path mem mode frames len eq
+      have test := parts.tests u s g callers o hd seen next b reads path mem mode frames len eq
+      exact ⟨fun t => (uses_iff ..).mpr ⟨(test.1 t).1, (test.1 t).2,
+        rest.tests u s g callers o hd seen next b reads path mem mode frames len eq t⟩, test.2⟩
 
-theorem places_iff :
-    RowsNameTheirPlaces (P := SourcePt) c env ↔ AfterRaceFree c env (AtEndpoint c env) := by
-  simp only [RowsNameTheirPlaces, AfterRaceFree, endpoint_iff]
+theorem places_facts (h : RowsNameTheirPlaces (P := SourcePt) c env) :
+    AfterRaceFree c env (AtEndpoint c env) :=
+  fun u v src reach free step => endpoint_facts c env v (h u v src reach free step)
+
+theorem places_iff (facts : AfterRaceFree c env (AtEndpoint c env)) :
+    RowsNameTheirPlaces (P := SourcePt) c env ↔ AfterRaceFree c env (Remaining c env) := by
+  constructor
+  · exact fun h u v src r f e => (endpoint_iff c env v (facts u v src r f e)).mp (h u v src r f e)
+  · exact fun h u v src r f e => (endpoint_iff c env v (facts u v src r f e)).mpr (h u v src r f e)
 
 end Kernel.RowPlaces
