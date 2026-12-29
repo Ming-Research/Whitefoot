@@ -926,13 +926,13 @@ def opensAll (src : Source) (states : List (String × Ty)) : Bool := Id.run do
           | .atomic r _ u _ => r == referentName b && MT.same u (.owned t)
           | _ => false
 
-def beside : Source :=
+def openBeside : Source :=
   programOf ["fn paint(h: &Shared<u64>, stop: &SharedRead<std::time::CancelState>) -> result: unit reads(h), reads(stop) waits {",
     "  atomic s = &h^, flag = &stop^ {", "    let fired = flag^.fired;", "    set s^ = 1_u64;",
     "  }", "  return unit;", "}"]
 
 #guard opensAll reboundState [("s", .int 64 false)]
-#guard opensAll beside [("s", .int 64 false), ("flag", .named (.host "std::time::CancelState") [] [] [])]
-#guard !opensAll beside [("s", .int 64 false)]
+#guard opensAll openBeside [("s", .int 64 false), ("flag", .named (.host "std::time::CancelState") [] [] [])]
+#guard !opensAll openBeside [("s", .int 64 false)]
 
 end DerivedSites
