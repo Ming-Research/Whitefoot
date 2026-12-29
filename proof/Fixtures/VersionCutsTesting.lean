@@ -339,7 +339,7 @@ when the next edge stops following the formal. -/
 example {c : SrcCode stSetting} {derive : St → Obligation → Bool} {p : SPt}
     {v : SValuation} {s : St} {visit : Visit stSetting} {prior : SValuation → Prop}
     (record : StateProof.ArrivalRecord c derive [] (track.live Call.before) [visit] p Call.before prior s v) :
-    MeasuresTyped stSetting s v ∧ visit.Held c derive [] (track.live later) s v := by
+    StateProof.Extend.MeasuresTyped stSetting s v ∧ visit.Held c derive [] (track.live later) s v := by
   have back : track.before Call.before later := by
     intro r d fixed found valid
     obtain rfl : r = "s" := fixed

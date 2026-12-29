@@ -86,6 +86,7 @@ nothing of its environment. -/
 def Enumerated : Prop := walk secondCaseLowered inputs nodeB nextMoment lastMoment 128 firstMoment start = true
 
 theorem enumerated : Enumerated := by
+  unfold Enumerated
   decide +kernel
 
 /-! ## The evidence at a machine of any execution -/
