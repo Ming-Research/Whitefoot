@@ -123,6 +123,7 @@ structure PlaceScope where
   inv : Inventory
   binding : String → Option (Ty × BindMode × ActualPlaces)
   value : AtomW → Option String
+  mode : String → Option BindMode := fun x => (binding x).map (·.2.1)
 
 /-- A parameter names either its own storage or the place its caller passed.
 No selection the caller made is spelled in this function [REF-1]. -/
@@ -149,14 +150,16 @@ An unknown target is not an empty set of accesses. -/
 def RecordBody.places (r : RecordBody) (pos : SPos) (i : Nat)
     (targets : String → Option ActualPlaces) (value : AtomW → Option String) : PlaceScope :=
   let names := scopeAt r.fn pos
+  let declared (x key : String) : Option (Ty × BindMode) := do
+    if key == x then (r.caller.params.lookup x).bind ReadBodies.held
+    else r.types.binding (← r.position x key) x
   { inv := r.built.inv, value
+    mode := fun x => (names.lookup x).bind fun key => (declared x key).map Prod.snd
     binding := fun x => do
       match names.lookup x with
       | none => return (← r.folded i x, .own, { paths := [] })
       | some key =>
-        let (t, m) ← if key == x then
-          (r.caller.params.lookup x).bind ReadBodies.held
-        else do r.types.binding (← r.position x key) x
+        let (t, m) ← declared x key
         if m == .own then return (t, m, { paths := [⟨.binding key, []⟩] })
         let actual ← targets key
         guard (!actual.paths.isEmpty)
@@ -585,8 +588,8 @@ def RecordBody.contributions (r : RecordBody) (sc : PlaceScope) (i : Nat)
   let mut out ← match s.kind with
     | .assign p _ live => do
       if p.steps.isEmpty then
-        let (_, mode, _) ← sc.binding p.base
-        if !live || mode == .ref then return []
+        -- Rebinding overwrites the holder, even if its old target is invalid.
+        if !live || (← sc.mode p.base) == .ref then return []
       sc.access p true
     | .letDestr _ _ _ _ p moved => do
       sc.access p (← if moved then sc.consumes tc concrete p else some false)
