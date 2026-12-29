@@ -63,10 +63,12 @@ def OriginalAt (c : Started SiteCode) (env : Env) (view : LaunchReading SourcePt
   OwnRoot y (now.standsFor a.place).root ∨
     (∀ v l, (v, l) ∈ now.members → l.origin = k.origin → l.site = k.site →
       ¬ OwnRoot v (now.standsFor a.place).root) ∧
-    ∃ (current : ExecutingStatements) ctx pt, ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none) now current ∧
+    ∃ current : ExecutingStatements, ∃ ctx pt,
+      ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none) now current ∧
       c.code.ctxOf? now y = some ctx ∧ current.next y now s = some pt ∧
       ∃ u ∈ c.code.tells ctx pt,
         (u.use.cell? = none ∨ u.use.byCall = true ∨ now.atStatement y s = true ∧ c.code.touches ctx.f pt = true) ∧
+        u.Covers (launchDenotes (siteReading c env) start g) k.index (now.asCell a) ∧
         ∃ v ∈ ((view.views g.point).member k.index).accesses, v.use = u.use ∧
           v.Covers (launchDenotes view start g) k.index (now.asCell a)
 
@@ -80,6 +82,13 @@ def CalleesAt (c : Started SiteCode) (env : Env) (m : Machine SourcePt)
     CalleeAccessCovered c.code m y f ((m.beginning? y f.act s).or (now s)) a ∧
       CalleeOperandCovers c.code m y s f
 
+structure CopyStatement (c : Started SiteCode) (env : Env) (view : LaunchReading SourcePt Q T)
+    (start now : Machine SourcePt) (g : Frame SourcePt) (y s : StrandId) (k : MemberKey)
+    (a : Access) : Prop where
+  member : OriginalAt c env view start now g y s k a
+  operands : OperandCovers c.code (fun _ _ => launchDenotes (siteReading c env) start g) now y s k
+  callees : CalleesAt c env now y s a
+
 /-- Sibling comparisons use the physical place. Ordinary accesses
 also retain the original selection for the range-base proof. -/
 structure LayerRecord (c : Started SiteCode) (env : Env) (view : LaunchReading SourcePt Q T)
@@ -87,7 +96,7 @@ structure LayerRecord (c : Started SiteCode) (env : Env) (view : LaunchReading S
     (a : Access) : Prop where
   actual : ListedAt view.views (physical c view.views (launchDenotes view)) end_ start g y k a
   ordinary : ¬ CopyRoot a.place.root → ListedAt view.views (launchDenotes view) end_ start g y k a
-  original : CopyRoot a.place.root → OriginalAt c env view start now g y s k a ∧ CalleesAt c env now y s a
+  original : CopyRoot a.place.root → CopyStatement c env view start now g y s k a
 
 /-- What the induction retains at each layer. The launch must precede the
 access. It need only be race-free up to that launch. -/

@@ -120,7 +120,7 @@ def CopyLocal (call : Bool) (prog : Prog T K) (c : Started SiteCode) (env : Env)
       (∀ i z f entries cells pc v l, MemberLaunch c env ms p i z f entries cells pc v l →
         i < t → ¬ Race (ms i).trace → v <+: y → v ≠ y →
         LayerRecord c env view (ms p) (ms i) (ms t) f v s l a) →
-      OriginalAt c env view (ms j) (ms t) g y s k a ∧ CalleesAt c env (ms t) y s a
+      CopyStatement c env view (ms j) (ms t) g y s k a
 
 /-- At a launch the binding of a cell already being accumulated
 belongs to an activation whose strand number has been allocated. -/
@@ -137,7 +137,7 @@ theorem MemberInputs.copy_step (I : MemberInputs c env r J view ms p)
     CopyStep prog c env r view ms p := by
   intro t n s x a lt made named history copy reading j st g xs cs next y k L early free under outer
   obtain ⟨flag, form⟩ := sourceMemberAt L.site L.index
-  have source : OriginalAt c env view (ms j) (ms t) g y s k a ∧ CalleesAt c env (ms t) y s a := by
+  have source : CopyStatement c env view (ms j) (ms t) g y s k a := by
     cases flag with
     | false => exact others t n s x a lt made named history copy reading _ _ _ _ _ _ _ _ L early free under form outer
     | true => exact calls t n s x a lt made named history copy reading _ _ _ _ _ _ _ _ L early free under form outer
@@ -158,7 +158,7 @@ theorem MemberInputs.copy_step (I : MemberInputs c env r J view ms p)
     have pre : y <+: act.1 := List.isPrefixOf_iff_prefix.mp mine
     rw [L.id] at pre
     exact Nat.not_lt_of_ge (Nat.le_add_right _ k.index) (used _ _ pre)
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, u, mem, _, cover⟩ := source.1.resolve_left old
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, u, mem, _, cover⟩ := source.member.resolve_left old
   refine .inr ⟨?_, ?_⟩
   · rw [root]
     exact L.inherited_external R.run inherited
