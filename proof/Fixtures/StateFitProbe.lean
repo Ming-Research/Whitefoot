@@ -58,13 +58,14 @@ example {H : List (ObjId × ObjKind × Ty)} {m : Machine P} {y : Strand P}
     | some ob => exact whole _ _ head _ listed ob h
   · rfl
 
-example {entry : Option (Body Ty)} {caller : String → Ty} {types : Nat → Ty}
-    {i : Nat} {x : StartObject}
-    (start : StartTyped R.tc entry (Code.entryStart R.code) caller types)
-    (get : (Code.entryStart R.code).objects[i]? = some x) :
-    holdsFitExcept R.tc (Machine.start R.code : Machine P).store (types i)
-      ⟨x.kind.root ([], i), []⟩ [] = true := by
-  refine FitEdit.fit_of_get (v := x.value) (m := x.value.size + 1) ?_ (startValue_fits (start.objects i x get).1)
-  exact Machine.start_root?_of_holds (.object get)
+example {o : ObjId} {T : Ty} (start : R.EntryChecks) (made : StartedAs R.code R.nodeOf o T) :
+    holdsFitExcept R.tc (Machine.start R.code : Machine P).store T ⟨.state o, []⟩ [] = true := by
+  obtain ⟨i, x, rfl, get, ty⟩ := made
+  obtain ⟨kind, t, atT, fit, _⟩ := start.arguments.objects i x get
+  obtain rfl := Option.some.inj (ty.symm.trans atT)
+  have root : (Machine.start R.code : Machine P).store.root? (x.kind.root ([], i)) = some (.owned x.value) :=
+    Machine.start_root?_of_holds (.object get)
+  rw [kind] at root
+  exact FitEdit.fit_of_get (m := x.value.size + 1) root fit
 
 end Kernel.StateFitProbe
