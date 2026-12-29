@@ -210,7 +210,11 @@ def armWrites (other : String) : Source :=
 def stateWrites (other : String) : Source :=
   programOf ["struct Pair {", "  left: u64;", "  right: u64;", "}",
     "fn paint(h: &Shared<Pair>) -> result: unit reads(h) waits {", "  atomic s = &h^ {",
-    "    set s^.left = 1_u64;", s!"    set s^.{other} = 2_u64;", "  }", "  return unit;", "}"]
+    "    set s^.left = 1_u64;", s!"    set s^.{other} = 2_u64;", "  }",
+    "  let spare = 3_u64;", "  return unit;", "}"]
+
+#guard ((stateWrites "right").fn? "paint").any fun f =>
+  (MemberCtx.of params (stateWrites "right") f [] (.statement [0] [0])).waits
 
 def pickedPayload (other : String) : Source :=
   programOf ["enum Choice {", "  Empty();", "  Full(value: u64);", "}",
@@ -961,8 +965,9 @@ def dispatchChecks : Bool := Id.run do
   let base := Place.binding ([], 0) "pair"
   let value := Owned.int 64 false 0
   let check := fun (tag k : Nat) => Id.run do
-    let input : EntryStart := { args := [("c", .ref base)],
-      caller := [("pair", .agg false tag (.full value (.full value .nil)))] }
+    let input : EntryStart :=
+      { args := [("c", .ref base)],
+        caller := [("pair", .agg false tag (.full value (.full value .nil)))] }
     let m := Machine.startAt (entryOf f) [] input
     let .ok st _ (.goto dst) := execRow {} (sourceRowOf prm repeated posInfo (entryOf f) input.act) m.store []
       | return false
