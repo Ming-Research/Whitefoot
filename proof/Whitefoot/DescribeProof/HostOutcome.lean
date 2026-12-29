@@ -146,7 +146,8 @@ theorem resumed_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code)
   · exact absurd ⟨_, _, _, _, _, mode⟩ (ready_away ready same.1)
   have reach := (good b (newest_reached (execution_suffix _ b l ex ((List.suffix_cons _ _).trans inside)))).1
   have mine : z = .strand s := by
-    by_contra other
+    apply Classical.byContradiction
+    intro other
     have away : z ≠ .host s := by
       rintro rfl
       obtain ⟨_, _, _, _, _, _, _, hz, _, waiting, _⟩ := Strands.stepAt_host step
