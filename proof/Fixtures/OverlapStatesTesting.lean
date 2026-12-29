@@ -1,7 +1,7 @@
 import Fixtures.OverlapStates
 import Fixtures.ReadBodyRows
 import Whitefoot.ReadBodies.Launches
-import Whitefoot.MemberSelections
+import Whitefoot.OwnProofs.NamedSelections
 
 /-!
 # More programs with overlap sites, executed in order
@@ -363,9 +363,13 @@ def inspect (source : String) (pos : SPos) (expected : List Int) : Except String
     let .ok _ es _ := execRow st.reach (Code.rowAt S.code f.point f.act) m.store [] | throw "no row"
     let .one target := actual | throw "expected element"
     let writes := match event with | .assign .. => true | _ => false
-    unless (RowEvent.accesses es).any (fun a =>
-        a.place == target && a.kind == (if writes then .write else .read)) do
-      throw "selection missing from actual accesses"
+    let k := if writes then 3 else 2
+    let acc := RowEvent.accesses es
+    let some a := acc[k]? | throw s!"missing access {k} of {acc.length}"
+    unless a.place == target && a.kind == (if writes then .write else .read) do
+      throw s!"wrong access {k}, expected {acc.findIdx (fun z => z.place == target && z.kind == (if writes then .write else .read))}"
+    unless q.answerHolds inp.tc val (m.asStatements S.code).store f.readAct do
+      throw "ownership length answer missing"
     let raw := q.holds inp.tc val m.store f.readAct
     let own := q.holds inp.tc val m.store f.act
     let viewed := q.holds inp.tc val (m.asStatements S.code).store f.readAct
@@ -498,7 +502,7 @@ open Fixture OverlapStatesProbe
       unless holder == Place.binding f.act r && holder.renamed g == Place.binding f.readAct r &&
           sameHeld (m.store.get? holder) (some (.ref y)) &&
           sameHeld ((m.asStatements S.code).store.get? (holder.renamed g)) (some (.ref (y.renamed g))) &&
-          (RowEvent.accesses es).any (fun a => a.kind == .write && a.place == y) &&
+          ((RowEvent.accesses es)[2]?).any (fun a => a.kind == .write && a.place == y) &&
           !(RowEvent.accesses es).any (fun a => a.kind == .write && a.place == x) do
         throw (IO.userError "wrong target in continuation")
       resumed := resumed ++ [f.act]
@@ -506,6 +510,7 @@ open Fixture OverlapStatesProbe
     throw (IO.userError s!"return and continuation {repr owners}, {repr resumed}")
 
 end OrderedSelection
+
 namespace OrderedAnswers
 
 open Kernel
@@ -517,6 +522,6 @@ example {C P T : Type} [Code C P] [PointReading P] [DecidableEq T]
     (answers : ∀ s st f k j, RunningFrame c env m s st f → nodes f.point = some (k, j) →
       ∀ v, KeyVals (val m f) v → ∀ q, pr k j q = true →
         q.answerHolds tc v viewed f.readAct = true) :
-    ProvesHoldsAt c env tc pr nodes val m := answers
+    AnswersIn c env tc pr nodes val m viewed := answers
 
 end OrderedAnswers
