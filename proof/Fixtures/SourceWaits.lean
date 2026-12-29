@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.WaitCalls
 import Fixtures.FirstCaseCorners
 import Whitefoot.SiteLaunches
 import Whitefoot.LaunchViews
@@ -83,7 +84,8 @@ private def earlyJoin (marked : Bool) : Bool :=
 private def atomicMark (declared taken swap marked : Bool) : Bool :=
   sample (indirect declared) pair taken fun c m f ctl k =>
     let view := viewsAt c c.launchView m k.origin k.site
-    f.point.fn == "leaf" && k.index == 1 &&
+    CallsDeclareWaits c.base.params c.base.source == declared &&
+      f.point.fn == "leaf" && k.index == 1 &&
       (match ctl with | .atomicBegin .. => true | _ => false) &&
       (m.members.any fun (_, j) => j.origin == k.origin && j.site == k.site && j.index == 0 && j.taken == taken) &&
       !(view.member 0).mayWait && (view.member 1).mayWait == declared &&

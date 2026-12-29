@@ -44,7 +44,7 @@ private theorem keep (reach : Reaches c env (Machine.start c) m) (step : stepAt 
   exact marked _ _ old pre
 
 private theorem child {o : StrandId} {j : Nat} (reach : Reaches c env (Machine.start c) m)
-    (step : stepAt c env m src = some n) (low : (m.counts o).started ≤ j)
+    (low : (m.counts o).started ≤ j)
     (parent : Marked c views n o)
     (direct : ∀ k, (o ++ [j], k) ∈ n.members → (o ++ [j], k) ∉ m.members →
       ((viewsAt c views n k.origin k.site).member k.index).mayWait = true) :
@@ -59,7 +59,12 @@ private theorem frameAt {s : StrandId} {st : Strand P} {f : Frame P} (look : m.s
     st.pending = [] ∧ st.mode = .run ∧ ∃ fs, st.frames = f :: fs := by
   simp only [rowFrame?, look, Option.bind_some] at frame
   cases hp : st.pending <;> cases hm : st.mode <;> simp [hp, hm] at frame
-  exact ⟨rfl, rfl, frame⟩
+  refine ⟨rfl, rfl, ?_⟩
+  cases hs : st.frames with
+  | nil => simp [hs] at frame
+  | cons g gs =>
+    simp [hs] at frame
+    exact ⟨gs, by rw [frame]⟩
 
 private theorem advance (laws : Assignment c views good flag) (reach : Reaches c env (Machine.start c) m)
     {s : StrandId} (step : stepAt c env m (.strand s) = some n)
@@ -85,7 +90,7 @@ private theorem advance (laws : Assignment c views good flag) (reach : Reaches c
     exact fun _ _ => ⟨on.1, fun w => parent (on.2 w)⟩
   case start =>
     refine ⟨here _ on.1, fun _ _ => ⟨on.2.1, fun w =>
-      child reach step (Nat.le_refl _) (parent (on.2.2 w)) ?_⟩⟩
+      child reach (Nat.le_refl _) (parent (on.2.2 w)) ?_⟩⟩
     intro k mem new
     obtain ⟨u, g, es, cs, q, eq, site, _⟩ := fresh step mem new
     cases eq
@@ -95,9 +100,9 @@ private theorem advance (laws : Assignment c views good flag) (reach : Reaches c
     cases ran.symm.trans row
   case overlap es cs q =>
     refine ⟨here _ on.1, ?_⟩
-    intro i e pos _ _
+    intro i e pos _ _ _
     have hit := on.2 e (List.mem_of_getElem? pos)
-    refine ⟨hit.1, fun w => child reach step (Nat.le_add_right _ i) (parent (hit.2 w)) ?_⟩
+    refine ⟨hit.1, fun w => child reach (Nat.le_add_right _ i) (parent (hit.2 w)) ?_⟩
     intro k mem new
     obtain ⟨u, g, _, _, _, eq, site, origin, num, edge, _⟩ := fresh step mem new
     cases eq
