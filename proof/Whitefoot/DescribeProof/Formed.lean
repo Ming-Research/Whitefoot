@@ -1087,12 +1087,13 @@ theorem stage_shape (prm : RowParams) (src : Source) (f : SourceFn) (reads : Lis
     · cases found
       exact .inl ⟨_, _, rfl⟩
     · cases fork : forkOf prm src f ((r :: rest).map (·.source)) with
-      | none => simp [fork] at found
+      | none => rw [fork] at found; cases found
       | some p =>
+        rw [fork, Option.bind_some] at found
         cases rest with
-        | nil => simp [fork] at found
+        | nil => cases found
         | cons b bs =>
-          simp only [fork, Option.bind_some, List.getElem?_cons_succ, List.getElem?_cons_zero] at found
+          simp only [Option.bind_some, List.getElem?_cons_succ, List.getElem?_cons_zero] at found
           cases found
           have second := List.mem_filter.mp (show b ∈ reads.filter (·.pos == pos) by rw [group]; simp)
           refine .inr ⟨b, second.1, beq_iff_eq.mp second.2, ?_, _, _, _, rfl⟩
@@ -1125,7 +1126,7 @@ theorem stage_keys (prm : RowParams) (src : Source) (f : SourceFn) (reads : List
       · rw [shape]
         have ne := diff
         refine ⟨by simp [Ne.symm ne], fun k hk => ?_⟩
-        simp only [List.map_cons, List.map_nil, List.mem_cons, List.mem_singleton] at hk
+        simp at hk
         rcases hk with rfl | rfl
         · exact ⟨b, hb, rfl, eb⟩
         · exact ⟨r, hr, rfl, eq⟩
@@ -1177,8 +1178,7 @@ theorem stage_listed (prm : RowParams) (sp : SourceStateParams σ) (src : Source
     subst into
     refine List.mem_filterMap.mpr ⟨_, hq, ?_⟩
     change (List.lookup p ((fnStages prm sp src f).flatMap (·.points))).map (p, ·) = some (p, i)
-    rw [slot_lookup unique hx]
-    rfl
+    exact congrArg (Option.map (p, ·)) (slot_lookup unique hx)
   · cases atSlot
 
 theorem chain_kinds (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt) (label : String) :
