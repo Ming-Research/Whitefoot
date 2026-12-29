@@ -125,7 +125,10 @@ theorem comparison_started {sig : EntrySig σ} {code : SiteCode} {pt entry next 
     refine (fold_preserves_known _ ?_).trans rfl
     rintro st ⟨x, ty, ref⟩ mem
     cases ref with
-    | false => rfl
+    | false =>
+      change (st.addNode (entryVerName x) (.ver .base) ty).known = st.known
+      unfold State.addNode
+      split <;> rfl
     | true =>
       obtain ⟨h, given, targets⟩ := bound x ty mem
       obtain ⟨v, owned⟩ := siteCode_startArgsAreValues code pt act reach s t events entry args dest next walk ran _ given
