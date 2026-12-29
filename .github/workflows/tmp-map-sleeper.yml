@@ -1,0 +1,130 @@
+name: Trace map sleeper
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  trace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Prepare
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          sh .github/host-toolchain.sh start
+          rustup show active-toolchain
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+          cat /proc/thread-self/schedstat
+          sh .github/host-toolchain.sh wait >/dev/null
+      - name: Trace the bridge in the temporary checkout
+        shell: python
+        run: |
+          from pathlib import Path
+          path = Path('compiler/src/backend/completion/bridge.c')
+          s = path.read_text()
+          def change(old, new):
+              global s
+              assert s.count(old) == 1, old
+              s = s.replace(old, new)
+          marker = 'static int wf_driver_expire_wait('
+          change(marker, r'''
+          #include <stdio.h>
+          #include <time.h>
+          #include <pthread.h>
+          static _Atomic unsigned long long probe_due;
+          static _Atomic uintptr_t probe_ctx;
+          static _Thread_local FILE *probe_stat;
+          static void probe(const char *event, uintptr_t arg) {
+              unsigned long long wall = wf_file_monotonic_ns();
+              struct timespec ts;
+              clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+              if (!probe_stat) probe_stat = fopen("/proc/thread-self/schedstat", "r");
+              if (!probe_stat) abort();
+              rewind(probe_stat);
+              unsigned long long cpu, delay;
+              if (fscanf(probe_stat, "%llu %llu", &cpu, &delay) != 2) abort();
+              fprintf(stderr, "T %llu %lx %s %lx %llu %llu %llu\n", wall,
+                  (unsigned long)pthread_self(), event, (unsigned long)arg,
+                  (unsigned long long)ts.tv_sec * 1000000000 + ts.tv_nsec,
+                  delay, (unsigned long long)wf_file_monotonic_ns() - wall);
+          }
+          ''' + marker)
+          def before(line, extra):
+              change(line, extra + '\n' + line)
+          before('    wf_timer_remove(driver, context); /* also unlinks its cancellation watch */',
+                 '    probe("expire", (uintptr_t)context);')
+          change('    wf__coro_resume(frame);\n    wf_context_current = NULL;',
+                 '''    probe("start", (uintptr_t)next);
+              wf__coro_resume(frame);
+              probe("end", (uintptr_t)next);
+              wf_context_current = NULL;''')
+          before('        sighting->requested = now;', '        probe("ask", token);')
+          before('        wf_completion_notify_target(&spare->wake);', '        probe("transfer", token);')
+          before('    uint64_t phase = token & WF_DRIVER_PHASE_MASK;\n    uint64_t run = token & ~WF_DRIVER_PHASE_MASK;',
+                 '    probe("scan", token);')
+          line = '    held->request.kind = WF_FILE_SLEEP;'
+          assert s.count(line) == 2
+          s = s.replace(line, '''    probe_ctx = (uintptr_t)wf_context_current;
+              probe_due = deadline;
+              probe("sleep", deadline);
+          ''' + line)
+          change('uint64_t wf__completion_monotonic_ns(void) {',
+                 '''uint64_t wf__completion_monotonic_ns(void) {
+              if (probe_ctx == (uintptr_t)wf_context_current && probe_due)
+                  probe("read", (uintptr_t)wf_context_current);''')
+          path.write_text(s)
+      - name: Build
+        run: |
+          perl .github/run-check.pl compiler cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc
+          perl .github/run-check.pl witness compiler/target/gate/whitefootc -o "$RUNNER_TEMP/map" tests/programs/sleeper_beside_map_statements.wf
+      - name: Compare CPU competition
+        run: |
+          cat > "$RUNNER_TEMP/drive.py" <<'PY'
+          import os, subprocess, collections
+          cpus = sorted(os.sched_getaffinity(0))
+          print(cpus)
+          assert len(cpus) >= 2
+          runs = collections.defaultdict(list)
+          def run(arm):
+              p = subprocess.run([os.environ["RUNNER_TEMP"]+"/map"], stderr=subprocess.PIPE,
+                                 env=dict(os.environ, WF_DRIVERS="1", WF_SCHED_REPORT="2"), timeout=60)
+              code = p.returncode
+              lines = p.stderr.decode().splitlines()
+              if not 0 <= code < 250:
+                  print(code, lines[-12:])
+                  raise RuntimeError("bad status")
+              rows = [line.split() for line in lines if line.startswith("T ")]
+              due, = [int(r[4],16) for r in rows if r[3]=="sleep"]
+              read = next(int(r[1]) for r in rows if r[3]=="read")
+              assert abs((read-due)/1e6-code)<2, (code,read,due)
+              runs[arm].append(code)
+              if code > 44 or len(runs[arm])==1:
+                  print(arm,len(runs[arm]),code,"us from due, thread, event, arg, cpu_us, runnable_us, probe_us")
+                  for _,t,tid,event,arg,cpu,wait,cost in sorted(rows,key=lambda r:int(r[1])):
+                      if event=="sleep" or due-8000000 <= int(t) <= read:
+                          print((int(t)-due)//1000,tid[-7:],event,arg[-6:],int(cpu)//1000,int(wait)//1000,int(cost)//1000)
+                  print([line for line in lines if line.startswith("driver:")])
+          for _ in range(20): run("solo")
+          hogs = []
+          try:
+              for _ in range(12):
+                  hogs.append(subprocess.Popen(["sh","-c","while :; do :; done"]))
+              for i in range(300):
+                  for arm in (("shared","free") if i%2==0 else ("free","shared")):
+                      for h in hogs:
+                          os.sched_setaffinity(h.pid,cpus if arm=="shared" else cpus[:len(cpus)//2])
+                      run(arm)
+                  if sum(x>44 for x in runs["shared"])>=3: break
+          finally:
+              for h in hogs: h.kill(); h.wait()
+          for arm, values in runs.items():
+              s=sorted(values)
+              print(arm,len(s),s[len(s)//2],max(s),sum(x>44 for x in s))
+          PY
+          perl .github/run-check.pl trace python3 -I "$RUNNER_TEMP/drive.py"
