@@ -1,6 +1,7 @@
 import Whitefoot.CallProof.Covers
 import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 import Whitefoot.DescribeProof.EntriesProof
+import Whitefoot.DescribeProof.EntryGiven
 import Whitefoot.DescribeProof.OwnWriteApart
 import Whitefoot.DescribeProof.PassedRows
 import Whitefoot.DescribeProof.Returns.Compared
@@ -207,6 +208,26 @@ new activation has any bindings. -/
 def targetOf (args : List (RootEntry σ.toRelSetting)) (name : String) : Option Sel :=
   (args.find? fun e => e.name == name).bind fun e => e.held.sel?
 
+/-- What the caller evaluated for each reference parameter. The lookup
+uses the actual names even when the site named a formal. -/
+def Captures (sig : EntrySig σ) (s : Store) (params : List (RootEntry σ.toRelSetting)) : Prop :=
+  ∀ x ty, (x, ty, true) ∈ sig.params → ∀ t, σ.referent ty = some t →
+    ∃ e y q, params.find? (fun a => a.name == x) = some e ∧ e.ty = ty ∧
+      captureTyped σ t (sig.ranges.lookup x) s q e.held = true ∧ e.held.sel? = some y
+
+/-- How chapter 7 types the places of the evaluated operands. -/
+def OperandTypes {T K : Type} [DecidableEq T] (sig : EntrySig σ) (tyOf : T → σ.Ty) (actual : Boundary T K)
+    (o : OverlapAt T) (rt : Root → Option T) (s : Store) (params : List (RootEntry σ.toRelSetting)) : Prop :=
+  ∀ x ty, (x, ty, true) ∈ sig.params → ∀ p ∈ actual.params, p.name = x →
+      ∀ e y q, params.find? (fun a => a.name == x) = some e → e.ty = ty →
+        captureTyped σ (tyOf p.type) (sig.ranges.lookup x) s q e.held = true → e.held.sel? = some y →
+      ∃ u,
+        (if (sig.ranges.lookup x).isSome then o.tc.elem p.type = some u else p.type = u) ∧
+        (∀ b es ks, e.held = .range b es ks → o.tc.entryView p.type = none → b.keyed = false) ∧
+        (∀ z ∈ y.places, ∀ c b v, z.covers c = true → RowEdit.addressTy o.tc s rt c = some b →
+          ownedAt s c = some v → ∃ n, fitsF o.tc n b v [] = true) ∧
+        ∀ z ∈ y.places, TypedPath.Comes o.tc rt s s z u
+
 /-- The declaration determines the regions and the caller supplies
 typed operands and the valuation of the positions in those regions.
 No state or program point of the supplied body occurs here. -/
@@ -215,21 +236,16 @@ theorem supplied_parts {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K
     {rt : Root → Option T} (laws : StateLaws σ) (lawful : LawfulCells o.tc)
     (formed : sig.formed = true) (regions : SuppliedRegions sig tyOf actual o)
     (positions : EntryPositionsRead σ actual o val sig params s)
-    (operands : ∀ x ty, (x, ty, true) ∈ sig.params → ∀ p ∈ actual.params, p.name = x →
-      ∃ e u y q, params.find? (fun a => a.name == x) = some e ∧ e.ty = ty ∧
-        captureTyped σ (tyOf p.type) (sig.ranges.lookup x) s q e.held = true ∧ e.held.sel? = some y ∧
-        (if (sig.ranges.lookup x).isSome then o.tc.elem p.type = some u else p.type = u) ∧
-        (∀ b es ks, e.held = .range b es ks → o.tc.entryView p.type = none → b.keyed = false) ∧
-        (∀ z ∈ y.places, ∀ c b v, z.covers c = true → RowEdit.addressTy o.tc s rt c = some b →
-          ownedAt s c = some v → ∃ n, fitsF o.tc n b v [] = true) ∧
-        ∀ z ∈ y.places, TypedPath.Comes o.tc rt s s z u) :
+    (captures : Captures sig s params)
+    (operands : OperandTypes sig tyOf actual o rt s params) :
     ∃ parts, comparisonParts σ sig s params = some parts ∧
       ∀ a ∈ parts, EntryApart.ArgumentOrigin actual o val s (targetOf (σ := σ) params) a := by
   apply argument_parts (rt := rt) laws lawful
   intro r d known
   obtain ⟨x, ty, _, mem, _, rfl⟩ := known_param formed known
   obtain ⟨t, ⟨p, hp, name, rfl⟩, ref, listed⟩ := regions.listed x ty mem
-  obtain ⟨e, u, y, q, found, eq, cap, sel, elem, keyed, fit, comes⟩ := operands x ty mem p hp name
+  obtain ⟨e, y, q, found, eq, cap, sel⟩ := captures x ty mem _ ref
+  obtain ⟨u, elem, keyed, fit, comes⟩ := operands x ty mem p hp name e y q found eq cap sel
   refine ⟨e, tyOf p.type, p.type, u, y, found, by rw [eq]; exact ref, listed, positions.positions _ _ known,
     positions.counted _ _ known, positions.known _ _ known, sel, ?_, ?_, elem, keyed, fit, comes,
     there_of_captured cap⟩
@@ -422,6 +438,28 @@ theorem direct_apart {passed : List (String × Held)}
       · exact absurd (ea.selected.writes wa).2 (by rw [footprint_reads he]; simp)
       · exact absurd (fb.selected.writes wb).2 (by rw [footprint_reads hf]; simp)
 
+/-- A direct library entry, with the declaration interpreted at the caller.
+The two equalities transfer the successful computation, including every
+support and descriptor, through evaluation and installation. -/
+theorem direct_installed {passed : List (String × Held)} {tyOf : T → σ.Ty}
+    {rt : Root → Option T} {arrival : ArrivalAt σ} {evaluated : Store}
+    (laws : StateLaws σ) (lawful : LawfulCells o.tc) (formed : sig.formed = true)
+    (regions : SuppliedRegions sig tyOf actual o)
+    (positions : EntryPositionsRead σ actual o v sig params m.store)
+    (captures : Captures sig m.store params)
+    (operands : OperandTypes sig tyOf actual o rt m.store params)
+    (judged : ArgumentsApart r m fr fn i site actual passed)
+    (paths : DirectPaths r m fr fn i site actual o v ch (targetOf (σ := σ) params))
+    (moves : comparisonParts σ sig m.store params = comparisonParts σ sig evaluated params)
+    (installed : comparisonParts σ sig evaluated params =
+      comparisonParts σ sig arrival.entry (entryFrame σ sig arrival).roots) :
+    comparedApart σ sig arrival.entry (entryFrame σ sig arrival).roots = true := by
+  have parts := supplied_parts (σ := σ) (sig := sig) (params := params) (rt := rt) laws lawful formed regions positions captures operands
+  have result := direct_apart (σ := σ) (sig := sig) (params := params) judged paths parts
+  unfold comparedApart at result ⊢
+  rw [← installed, ← moves]
+  exact result
+
 end Paths
 
 end Supplied
@@ -539,6 +577,7 @@ theorem supplied_stores (reads : R.Reads src)
     (plain : ∀ x ty mode, (x, ty, mode) ∈ sig.params → referentBinding x = none)
     {st : State (R.setting src)} {before : List (Act (R.setting src))}
     {a a1 : ArrivalAt (R.setting src)} {inputs values : SValuation → Prop}
+    (argsFormed : info.argumentsFormed (st.applyAll before) = true)
     (initial : a.store = made.store) (given : CallEdges.Given (R.stateParams src) before info)
     (formed : st.actsFormed before = true)
     (whole : ∀ x ver p, Act.write x [] .consumed ver ∈ before → a.place x = some p → p.path = [])
@@ -549,7 +588,8 @@ theorem supplied_stores (reads : R.Reads src)
     (ordered : ReturnArgs (R.setting src) (st.applyAll before) info v params)
     (mem : ∀ e ∈ params, (e.name, e.held) ∈ args) :
     let arrival := R.reading src m (made :: earlier) s f
-    comparisonParts (R.setting src) sig made.store params = comparisonParts (R.setting src) sig a1.store params ∧
+    Captures sig made.store params ∧
+      comparisonParts (R.setting src) sig made.store params = comparisonParts (R.setting src) sig a1.store params ∧
       comparisonParts (R.setting src) sig a1.store params =
         comparisonParts (R.setting src) sig arrival.entry (entryFrame (R.setting src) sig arrival).roots := by
   have kept : ∀ e ∈ params, StoresAlike.HeldAgree made.store a1.store e.held ∧
@@ -575,6 +615,28 @@ theorem supplied_stores (reads : R.Reads src)
     rw [← initial]
     exact (acts_keepConstants taken hv).2.2 x ty k hk
   obtain ⟨same, places⟩ := first_places ex arrives first
+  constructor
+  · intro x ty hp t ref
+    rw [← order] at hp
+    simp only [CallInfo.sig, ← ordered.1, List.map_map, Function.comp_def] at hp
+    obtain ⟨e, he, eq⟩ := List.mem_map.mp hp
+    obtain rfl : e.name = x := congrArg Prod.fst eq
+    obtain rfl : e.ty = ty := congrArg (fun a => a.2.1) eq
+    obtain ⟨r, one⟩ := (EntryFrame.given argsFormed ordered).2 e he
+    rcases one.kind with ⟨no, -⟩ | ⟨-, lookup, shape⟩
+    · cases no.symm.trans ref
+    obtain ⟨-, typed, same⟩ := passed.references v hv cov e.name r e.held e.ty t lookup one.content one.type ref
+    obtain ⟨q, cap⟩ := typed sig signed
+    have back := EntryFrame.captured_agree (s2 := made.store)
+      (fun z hz => (((kept e he).1 z hz).trans (same z hz)).symm) cap
+    obtain ⟨y, sel⟩ : ∃ y, e.held.sel? = some y := by
+      rcases shape with ⟨_, _, isRef⟩ | ⟨_, _, _, isRef⟩ <;> rw [isRef] <;> exact ⟨_, rfl⟩
+    refine ⟨e, y, q, ?_, rfl, back, sel⟩
+    cases found : params.find? (fun a => a.name == e.name) with
+    | none => exact absurd (by simp : (e.name == e.name) = true) (List.find?_eq_none.mp found e he)
+    | some other =>
+      exact congrArg some (eq_of_name (·.name) (List.nodup_cons.mp ordered.2.1).2
+        (List.mem_of_find?_eq_some found) he (eq_of_beq (List.find?_some found)))
   refine ⟨Returns.comparison_same sig (fun e he => (kept e he).1) constants, ?_⟩
   apply Returns.comparison_installed same
   · rw [← order]
@@ -674,6 +736,7 @@ theorem incoming (passes : RowsPassArguments) (covered : StepStaysCovered)
       SuppliedBinding path name site actual formal ∧
       SuppliedRegions sig tyOf actual { R.nodeStates src fn i with resolve := resolve } ∧
       ArgumentsApart (w.realization src) made g fn i site formal args ∧
+      Captures sig made.store params ∧
       comparisonParts (R.setting src) sig made.store params = comparisonParts (R.setting src) sig a1.store params ∧
       comparisonParts (R.setting src) sig a1.store params =
         comparisonParts (R.setting src) sig arrival.entry (entryFrame (R.setting src) sig arrival).roots := by
@@ -711,7 +774,8 @@ theorem incoming (passes : RowsPassArguments) (covered : StepStaysCovered)
   exact ⟨sid, g, strand, store, events, c, args, st, before, info, inputs, a1, values, v, params, fn, i, site, actual,
     formal, path, tyOf, resolve, row, call, gives, hv, cov, ordered, mem, loc, named, valid, order, token, selected, compared, binding,
     regions, judged, supplied_stores h.reads so.execution arrives first (Others.read_ready lands ready) bound
-      signed order plain rfl row.given acts whole row.taken.1 gives hv cov ordered mem⟩
+      signed order plain (owed_formed h.accepts row.owed row.state) rfl row.given acts whole row.taken.1
+      gives hv cov ordered mem⟩
 
 /-! ## The entries of the function's row -/
 
