@@ -209,7 +209,7 @@ needs. Each goes to the item whose statement or proof has what gives it.
 | Premise of #1205 | What gives it | Owner |
 | --- | --- | --- |
 | `ReadSources`, both batches of a header and an invariant statement | `ClauseReadsAvailable` concludes it | #2001 |
-| `ExitSources` | the callee's run to its end, where `EntriesAndReturns` derives the postconditions a return gives. No statement changes: its proof meets the premise | #1912 |
+| `ExitSources` | proved at covered exits from saved parameter versions in [2189.md](S5-PREMISES/2189.md) | #2189 |
 | `FrameSources`, at the frames of a run (`LocalDerivationSound`) | the reads of chapter 7's questions, and the lemma that proves `ReadSources` | #1880 |
 | `WriteGives`, a part of `ActTaken` | `RowTakesActs` for a row's writes, those that evaluate a call's arguments among them, `EntriesAndReturns` for what a call gives | #1998, #1999, #1912 |
 | `TransfersFormed` | `Accepts.complete`, whose part `unformedSteps` asks it at every point of the order, with the order. `acceptedCodeFormed` gives `CodeFormed`, and `accepted_states` that under `StateLaws` every point of the order has a well-formed state | #1910 gives both; #1967 states `TransfersFormed` from them, unless the statement is on main when #1910 merges |
@@ -302,7 +302,7 @@ owners read their conclusions, and they take these.
 | `LicensedCreatesNone`, `LicensedSharesNone`, `LicensedReadsNone`, `LicensedStartsNone` | conditions EFF-3 sets on a licensed call | none: hypotheses on the call, met where the statement is used |
 | `ArgsUnchangedBetween`, `ResultsKeptBetween` | the state between the two calls of a deduplication (parts L4 and L8) | none: hypotheses on the two calls, met where the statement is used |
 | `CallTakesNothing` | that the deduplicated call's step only reads, reads no one-word cell's word and ends no argument whose release does work (parts L3 and L4) | none: a hypothesis on the second call, met where the statement is used |
-| `ResultUntouched` | L2's graph and temporaries, L4's ownership and L12's joins, between an exit's write and the return sink | none: `ForwardedFailureReturned` takes it of the path it speaks of |
+| `ResultUntouched` | L2's graph and temporaries, L4's ownership and L12's joins, between an exit's write and the return sink | [#2111](S5-PREMISES/2111.md) derives the save and isolation through cleanup and whole joins from source operand delivery under the listed premises. `ForwardedFailureReturned` still takes it as a premise. |
 | `RunningCovered` | the cover of the execution's arrivals (`ArrivalsCoveredIn`), at each running frame's. `coveredInOrder` gives it of an execution that takes no parallel group's permission, and nothing gives it of another: the states need not cover an overlapped member's arrival | #1880: the executions that take no permission. For the others `holds` needs another ground, #2118 |
 | `LocalDerivationSound` | `DerivesSound` (#1205), at the frames of the run, given that each read of a question of chapter 7 is available there and each reference it reads through points where the state records. The second follows along a run as it does for the clauses (`ClauseReadsAvailable`, #2001) | #1880, with `RunningCovered` and `QueryAgrees` |
 | `QueryAgrees` | the translation of chapter 7's question keeps its truth | #1880 |
@@ -327,7 +327,7 @@ owners read their conclusions, and they take these.
 | #2000 | `FormsTakeActs` | #1998, #1999, #2021 |
 | #2001 | `SelectedReadsAvailable` | #1999: `ReferencesSelect` |
 | #2002 | `AcceptedOperationsDefined` | none |
-| #1912 | `EntriesAndReturns`, with `ExitSources` in its proof | #1998 to #2001, #2021: what it takes of rows, reads and other sources |
+| #1912 | `EntriesAndReturns`, using #2189 for callee guarantees | #1998 to #2001, #2021: what it takes of rows, reads and other sources |
 | #1913 | `JoinsAndHeaders` | #1910, #1998 to #2001, #2021: what it takes of them |
 | #1914 | `other_reads_kept` and `others_kept`, proved: a step of another strand or the host keeps what a strand can read, and so what its state reads where each root of the state is placed there ([its record](LEAN-L8/1914.md)) | #2021: that the roots are placed there, proved |
 | #2021 | `OthersAndAtomic`, proved ([its record](S5-PREMISES/2021.md)) | none |
