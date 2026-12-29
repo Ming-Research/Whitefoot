@@ -94,8 +94,8 @@ private def atomicMark (declared taken swap marked : Bool) : Bool :=
 #guard [false, true].all fun taken => atomicMark true taken true false
 #guard [false, true].all fun taken => atomicMark false taken false false
 
-#guard earlyJoin true
-#guard [false, true].all fun taken => atomicMark true taken true true
-#guard [false, true].all fun taken => atomicMark false taken false true
+#guard !earlyJoin true
+#guard [false, true].all fun taken => !atomicMark true taken true true
+#guard [false, true].all fun taken => !atomicMark false taken false true
 
 end SourceWaitsFixture

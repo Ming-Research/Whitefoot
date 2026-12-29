@@ -76,10 +76,22 @@ a trace without a race. The reader owes this correspondence (#762). -/
 def CellsStandForThemselves : Prop :=
   AfterRaceFree c env fun m => CellsStandIn c env views den m
 
+/-- The wait flag covers every waiting row below a member. -/
+def MembersWaitAsTold : Prop :=
+  AfterRaceFree c env fun m => WaitingRowsIn c (viewsAt c views m) env m
+
+/-- An external word access is covered by the member's call boundary. -/
+def WordCallsAreTold : Prop :=
+  AfterRaceFree c env fun m => ∀ n, PassesThrough c env m n → wordCallsIn J (viewsAt c views m) n = true
+
 /-- A member waits, and reads or claims a one-word cell of others, only where
 its view says that it may. -/
 def WaitsAreInTheView : Prop :=
   AfterRaceFree c env fun m => WaitsInViewIn c J (viewsAt c views m) env m
+
+theorem WaitsAreInTheView.of_parts (rows : MembersWaitAsTold c env views)
+    (words : WordCallsAreTold c env J views) : WaitsAreInTheView c env J views :=
+  fun m n src reach free step => ⟨rows m n src reach free step, words m n src reach free step⟩
 
 /-- Each row names places of its own frame, or places that what it reads
 gives it. -/
@@ -140,6 +152,19 @@ def SitesFormed (c : SiteCode) : Prop :=
         (s.positions.getLast?.bind (followingWith f.body)).isSome = true
     | _ => ∃ pi, posInfo f s.first = some pi ∧ pi.stmt.prod = "for_stmt" ∧
         (enterWith f.body s.first 0).isSome = true
+
+/-- Even in order, a member must not take the enclosing function's
+return edge, which can join contexts started outside the member. -/
+def MembersStayInRegion (c : SiteCode) : Prop :=
+  ∀ s ∈ c.sites, ∀ f, c.base.source.fn? s.fn = some f → ∀ m ∈ s.solo, m.leaves f = false
+
+/-- Each waiting statement of a run is marked at its own index. A counted
+loop has one source member for every dynamic iteration. -/
+def ViewsTellWaits {Q : Type} (c : SiteCode) (views : SourcePt → SiteView Q) : Prop :=
+  ∀ pt s, c.siteAt pt = some s → ∀ f, c.base.source.fn? s.fn = some f →
+    ∀ (i : Nat) (m : SoloMember), s.solo[if s.form = .run then i else 0]? = some m →
+    (MemberCtx.of c.base.params c.base.source f s.outer m).waits = true →
+    ((views pt).member i).mayWait = true
 
 /-- Whether a view is one of the site's form: a run's has one member for each
 statement of the site, and a counted loop's is of its iteration, with the

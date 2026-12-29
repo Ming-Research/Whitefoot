@@ -285,7 +285,7 @@ private theorem waits_startless {c : MemberCtx} (quiet : c.waits = false) {p : S
       exact (none_ ck own marked).elim
 
 /-- A member's view waits where the member does. -/
-private theorem memberOf_waits {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
+theorem memberOf_waits {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
     {m : SoloMember} {cells : List String} {within : List (List SoloMember)} {v : Member SitePlace × Bool}
     (h : memberOf prm src f outer m cells within = some v) :
     (MemberCtx.of prm src f outer m cells within).waits = v.1.mayWait := by
@@ -296,12 +296,20 @@ private theorem memberOf_waits {prm : RowParams} {src : Source} {f : SourceFn} {
     | (cases h; done)
     | (cases h; rfl)
 
-/-- Each member of a permitted site, as its views are read, starts no context
-at a statement of its own. -/
-private theorem permitted_startless {prm : RowParams} {src : Source} {s : SourceSite}
+private theorem memberOf_leaves {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
+    {m : SoloMember} {cells : List String} {within : List (List SoloMember)} {v : Member SitePlace × Bool}
+    (h : memberOf prm src f outer m cells within = some v) : m.leaves f = v.1.leaves := by
+  unfold memberOf at h
+  dsimp only at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; rfl)
+
+private theorem permitted_member {prm : RowParams} {src : Source} {s : SourceSite}
     (ok : sitePermitted prm src s = true) {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember}
-    (hm : m ∈ s.solo) {p : SPos} {t : Tree} (inside : m.region <+: p) (at' : stmtAt f.body p = some t) :
-    spawnBinding? t = none ∧ spawnStatement? t = none := by
+    (hm : m ∈ s.solo) :
+    (MemberCtx.of prm src f s.outer m).waits = false ∧ m.leaves f = false := by
   unfold sitePermitted SourceSite.members membersOf at ok
   rw [fn] at ok
   dsimp only at ok
@@ -313,11 +321,21 @@ private theorem permitted_startless {prm : RowParams} {src : Source} {s : Source
   | some ms =>
     rw [views] at ok
     obtain ⟨v, hv, view⟩ := (mapM_some_each views).2 m hm
-    have quiet := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).1 v hv
-    have quiet : v.1.mayWait = false := by
-      have := (Bool.and_eq_true_iff.mp quiet).1
-      simpa using this
-    exact waits_startless (c := MemberCtx.of prm src f s.outer m _ s.inner) ((memberOf_waits view).trans quiet) inside at'
+    obtain ⟨wait, leave⟩ := Bool.and_eq_true_iff.mp quiet
+    exact ⟨(memberOf_waits view).trans (by simpa using wait),
+      (memberOf_leaves view).trans (by simpa using leave)⟩
+
+theorem membersStayInRegion_of_sitesOf (base : SourceCodeK) : MembersStayInRegion (siteCodeOf base) := by
+  intro s hs f fn m hm
+  exact (permitted_member (sitesOf_derived (show s ∈ sitesOf base.params base.source from hs)).1 fn hm).2
+
+/-- Each member of a permitted site, as its views are read, starts no context
+at a statement of its own. -/
+private theorem permitted_startless {prm : RowParams} {src : Source} {s : SourceSite}
+    (ok : sitePermitted prm src s = true) {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember}
+    (hm : m ∈ s.solo) {p : SPos} {t : Tree} (inside : m.region <+: p) (at' : stmtAt f.body p = some t) :
+    spawnBinding? t = none ∧ spawnStatement? t = none := by
+  exact waits_startless (c := MemberCtx.of prm src f s.outer m) (permitted_member ok fn hm).1 inside at'
 
 /-- A statement that has a view, and that leads to the next one of its site, is
 one the launch makes an entry of. -/
