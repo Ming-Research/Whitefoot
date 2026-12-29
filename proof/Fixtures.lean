@@ -571,6 +571,7 @@ import Fixtures.ReferentVersionsTesting
 import Fixtures.VersionCutsTesting
 import Fixtures.ArgumentCuts
 import Fixtures.ReturnedWriteCuts
+import Fixtures.MeasureOnlyReturn
 import Fixtures.PrefixDescription
 import Fixtures.RootKeys
 import Fixtures.FormationCuts
