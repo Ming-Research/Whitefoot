@@ -112,6 +112,18 @@ def nestedAtZero (index : String) : Source :=
 /-- An array of six, then the lines `body`. -/
 def six (body : List String) : Source := mainOf (array "a" 6 :: body)
 
+/-- Read through the saved range after changing the original holder. -/
+def localReads (next : String) : List String :=
+  ["let r = &c[0_u64..4_u64];", "for (k in 0_u64..2_u64) {",
+   "  let saved = r;", "  set r = &" ++ next ++ "[1_u64..5_u64];",
+   "  if 0_u64 < saved^.len {", "    let seen = saved^[0_u64];", "  }", "}"]
+
+def localLoop (next : String) : Source :=
+  mainOf ([array "c" 6, array "d" 6] ++ times 2 (localReads next ++ ["set d[i] = i;"]))
+
+#guard (derived (localLoop "c")).contains ([2], 1, .loop)
+#guard !(derived (localLoop "d")).contains ([2], 1, .loop)
+
 /-- Copy three elements through two reference parameters. -/
 def copyParameters : Source :=
   programOf (["alias exit_status = std::process::exit_status;",
