@@ -117,4 +117,116 @@ private theorem project_effects (inv : Inventory) (ps : List (String × Ty)) (op
          List.filter_cons, List.filter_nil, List.filterMap_cons, List.filterMap_nil, h, k, beq_self_eq_true, ↓reduceIte]
        rfl)
 
+private def FromPrelude (b : Parts) (a : Prelude.Application) (s : Prelude.Specialization) : Prop :=
+  (∃ i : Modules.Inst, i.fn = .prel a.name ∧ a.id = b.name i) ∧
+  ∃ z, Prelude.specializationOf a.name a.types a.consts b.inv = some z ∧
+    s.fn.boundary = z.fn.boundary
+
+private theorem made {b : Parts} {cx : TCtx} {i : Modules.Inst} {pt : Nat} {c : Modules.CallW}
+    {n : String} {a : Prelude.Application} {s : Prelude.Specialization}
+    (h : applicationOf b cx i pt c n = some (a, s)) : FromPrelude b a s := by
+  unfold applicationOf at h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨⟨_, _⟩, _, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨z, hz, h⟩ := Option.bind_eq_some_iff.mp h
+  cases h
+  exact ⟨⟨_, rfl, rfl⟩, z, hz, rfl⟩
+
+private theorem inUnit {b : Built} {u : Piece} {tree : Option Tree} {call : OuterCall}
+    {a : Prelude.Application} {s : Prelude.Specialization}
+    (h : .inl call ∈ unitCalls b u tree) (named : call.called = .inl (a, s)) :
+    FromPrelude b.parts a s := by
+  unfold unitCalls at h
+  split at h
+  · contradiction
+  split at h
+  · contradiction
+  obtain ⟨⟨pt, c⟩, _, got⟩ := List.mem_filterMap.mp h
+  dsimp only at got
+  split at got <;> try contradiction
+  · split at got
+    · rename_i pair hpair
+      cases got
+      cases named
+      exact made hpair
+    · contradiction
+  · split at got
+    · contradiction
+    split at got <;> cases got
+    contradiction
+
+private theorem kept (xs : List (Prelude.Application × Prelude.Specialization))
+    (z : Prelude.Application × Prelude.Specialization) :
+    z ∈ xs.foldr (init := []) (fun a as => if as.any (·.1.id == a.1.id) then as else a :: as) → z ∈ xs := by
+  induction xs with
+  | nil => exact id
+  | cons x xs ih =>
+    rw [List.foldr_cons]
+    split
+    · exact fun h => List.mem_cons_of_mem _ (ih h)
+    · intro h
+      exact List.mem_cons.mpr ((List.mem_cons.mp h).imp_right ih)
+
+private theorem origin {b : Built} {fn : String} {a : Prelude.Application} {s : Prelude.Specialization}
+    (found : (outerOf b).app? fn = some (a, s)) : FromPrelude b.parts a s := by
+  have mem := List.mem_of_find?_eq_some found
+  simp only [outerOf] at mem
+  obtain ⟨call, hcall, named⟩ := List.mem_filterMap.mp (kept _ _ mem)
+  obtain ⟨z, hz, eq⟩ := List.mem_filterMap.mp hcall
+  obtain ⟨⟨u, tree⟩, _, hu⟩ := List.mem_flatMap.mp hz
+  cases z <;> cases eq
+  cases e : call.called with
+  | inr => rw [e] at named; contradiction
+  | inl pair =>
+    rw [e] at named
+    cases named
+    exact inUnit hu e
+
+private theorem apart {g : Given} {src : SourceProgram} {i : Modules.Inst} {n : String}
+    (pre : i.fn = .prel n) :
+    (builtOf g src).callable? ((partsOf g src).name i) = none := by
+  cases h : (builtOf g src).callable? ((partsOf g src).name i) with
+  | none => rfl
+  | some c =>
+    have mem := List.mem_of_find?_eq_some h
+    have name : c.name = (partsOf g src).name i := by simpa using List.find?_some h
+    simp only [builtOf] at mem
+    obtain ⟨j, _, got⟩ := List.mem_filterMap.mp mem
+    obtain ⟨⟨_, _, _⟩, decl, read⟩ := Option.bind_eq_some_iff.mp got
+    unfold callableAt at read
+    split at read
+    · cases read
+      have eq : j = i := name_injective name
+      rw [eq, pre] at decl
+      contradiction
+    · contradiction
+
+private theorem distinct (b : Parts) (i : Modules.Inst) (op : WinOp) : b.name i ≠ op.spelling := by
+  have other : ReadRecords.instanceName i ≠ op.spelling :=
+    ReadRecords.instanceName_apart i (by cases op <;> decide +kernel)
+  unfold Parts.name
+  split
+  · unfold ReadRecords.unitName
+    split
+    · cases op <;> decide
+    · exact other
+  · exact other
+
+private theorem empty (I : ChapterInput) (o : Outer) (name : String)
+    (outside : ∀ op : WinOp, name ≠ op.spelling) (os : List (MT × Owned)) (ws : List Owned) (r : Owned)
+    (stored : operationGives I o name os = some (ws, r)) : ws = [] := by
+  unfold operationGives at stored
+  obtain ⟨_, _, stored⟩ := Option.bind_eq_some_iff.mp stored
+  split at stored
+  · rename_i row h
+    exact False.elim (outside row.op (beq_iff_eq.mp (List.find?_some h)).symm)
+  · obtain ⟨⟨_, _⟩, _, stored⟩ := Option.bind_eq_some_iff.mp stored
+    obtain ⟨_, _, stored⟩ := Option.bind_eq_some_iff.mp stored
+    obtain ⟨_, _, stored⟩ := Option.bind_eq_some_iff.mp stored
+    cases stored
+    rfl
+
 end Kernel.ReadProgram
