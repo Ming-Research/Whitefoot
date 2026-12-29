@@ -177,7 +177,8 @@ end Probe.HandleOrigins
 
 namespace ArgumentRuns.MemberStores
 
-open Kernel Probe (Pt)
+open Kernel
+open Probe (Pt)
 
 /-- A declaration that depends on a sibling's frame changes while the
 owner and its value stay put. The fixed declaration also covers a binding
@@ -229,6 +230,6 @@ example : unresolved (fun t => t = "u64") := by
 example : ¬ unresolved (fun t => t = "unit") := by
   intro law
   obtain ⟨_, t, read, rfl⟩ := law.roots (Machine.start code) emptyRoot ⟨rfl, rfl⟩
-  cases read
+  exact (by decide : ("u64" : String) ≠ "unit") (Option.some.inj read)
 
 end ArgumentRuns.MemberStores
