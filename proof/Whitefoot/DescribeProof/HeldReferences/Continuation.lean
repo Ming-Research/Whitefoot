@@ -393,7 +393,7 @@ theorem edge_origin (env : Env) (start : EntryStart)
       ⟨rfl, point s f held stands T state u hu cov, fun types => ?_⟩⟩
     exact types _ _ _ _ _ stands T acts [] acts listed state rfl _ _ (.nil _ _ _) u hu cov
   | called q before after info S inputs args a1 targs own r into state stands first _ same refs =>
-    obtain ⟨edge, formed, call⟩ := call_transfer know accepts into state
+    obtain ⟨edge, formed, call⟩ := call_transfer accepts know.reads into state
     have wf := know.states _ _ state
     obtain ⟨joins, well⟩ := ReferencesSelect.acts_joins know.laws before S wf formed
     have quiet := callContinuation_quiet know.laws (wellFormed_iff.1 well) call
