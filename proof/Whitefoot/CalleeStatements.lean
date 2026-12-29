@@ -27,7 +27,7 @@ namespace MemberCtx
 /-! ## The reading with no cell -/
 
 /-- The reading of the same statements with no cell. -/
-def bare (c : MemberCtx) : MemberCtx := { c with cells := [], through := false, kept := [], held := [] }
+def bare (c : MemberCtx) : MemberCtx := { c with cells := [], through := false, kept := [], held := [], writes := [] }
 
 theorem calleeCtx_bare (prm : RowParams) (src : Source) (g : SourceFn) (r : String) :
     MemberCtx.of prm src g [] (.statement [] []) = (MemberCtx.body prm src g r).bare := rfl
@@ -189,7 +189,10 @@ theorem access_told (u u' : Use) (q : ResolvedPlace) (d d' : Bool) :
 
 theorem placeAccess_told (entry : Bool) (u : Use) (t : Tree) : Told N r (c.bare.placeAccess p entry u t) (c.placeAccess p entry u t) := by
   unfold MemberCtx.placeAccess
-  rw [bare_placesAt]
+  have length : c.bare.capturedLength p t = c.capturedLength p t := rfl
+  rw [bare_placesAt, length]
+  split
+  · exact Told.nil
   refine Told.flatMap fun target _ => ?_
   cases target with
   | none =>

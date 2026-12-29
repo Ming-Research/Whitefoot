@@ -134,7 +134,7 @@ theorem Accumulation.tell_cases (y : Accumulation) (a : FootAccess SitePlace) :
     split
     · rename_i same
       right
-      rw [use, ← beq_iff_eq.mp same]
+      rw [use, ← beq_iff_eq.mp (Bool.and_eq_true_iff.mp same).1]
       rfl
     · exact .inl rfl
   · exact .inl rfl
