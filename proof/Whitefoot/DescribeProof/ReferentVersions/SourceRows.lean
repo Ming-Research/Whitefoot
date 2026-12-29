@@ -241,6 +241,57 @@ theorem CutSelects.offsets {row : RowRegion} {e : Term → Option Int} (cut : Cu
     | same => exact ⟨m, _, rfl⟩
     | offsets bad => exact absurd bad Bool.false_ne_true
 
+private theorem term_alike (pos pos' : Term → ObservationStep)
+    (same : ∀ i, AlikeRegions [pos i] [pos' i]) :
+    ∀ t : Term, AlikeRegions (t.observation pos) (t.observation pos')
+  | .field t _ => (term_alike pos pos' same t).append (.refl _)
+  | .payload t .. => (term_alike pos pos' same t).append (.refl _)
+  | .measure t _ => (term_alike pos pos' same t).append (.refl _)
+  | .index t i => (term_alike pos pos' same t).append (same i)
+  | .deref _ => .nil
+  | .lit .. | .flt .. | .name _ | .entry _ | .row .. | .add .. | .sub .. | .mul .. => .refl _
+
+/-- Changing the valuation can lose an offset, but it cannot turn a
+fixed offset into an observation of every element or conversely. -/
+private theorem use_alike (σ : StateSetting) (d : FormalReads) (req : Bool)
+    (e e' : Term → Option Int) (u : ReadUse) :
+    AlikeRegions (u.region σ d req e) (u.region σ d req e') := by
+  have key : ∀ eval t, offset (keptStep eval t) = true := by
+    intro eval t
+    unfold keptStep
+    cases eval t.norm <;> cases t.direct <;> rfl
+  unfold ReadUse.region
+  apply term_alike
+  intro i
+  by_cases keep : u.keepPosition σ d req i = true
+  · simp only [if_pos keep]
+    exact .offsets (key _ _) (key _ _) .nil
+  · simp only [if_neg keep]
+    exact .refl _
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+/-- Recover a declaration region for a current observation at any frozen
+valuation. Only its static cut is transported back to the actual call. -/
+theorem entry_cut_for_region {eval : Term → Option Int} (mem : obs ∈ d.regions σ eval false)
+    (atEntry : Term → Option Int) :
+    ∃ o ∈ entryRegions σ d atEntry, ∀ steps, CutAt σ ty o steps → CutAt σ ty obs steps := by
+  have clause : ∀ req u, u ∈ (if req = true then d.requirements else d.postconditions) →
+      ReadUse.region σ d req atEntry u ∈ (clausesOf d).regions σ atEntry true := by
+    intro req u hu
+    cases req with
+    | false => exact List.mem_append_right _ (List.mem_map.mpr ⟨u, List.mem_filter.mpr ⟨hu, rfl⟩, rfl⟩)
+    | true => exact List.mem_append_left _ (List.mem_append_right _
+        (List.mem_map.mpr ⟨u, List.mem_filter.mpr ⟨hu, rfl⟩, rfl⟩))
+  unfold FormalReads.regions at mem
+  simp only [List.mem_append, List.mem_map, List.mem_filter] at mem
+  rcases mem with ((⟨row, hr, rfl⟩ | ⟨u, ⟨hu, _⟩, rfl⟩) | ⟨u, ⟨hu, _⟩, rfl⟩)
+  · exact ⟨_, List.mem_append_left _ (List.mem_map.mpr ⟨row, hr, rfl⟩),
+      fun _ cut => cut_alike cut (region_alike row atEntry eval)⟩
+  · exact ⟨_, List.mem_append_right _ (clause true u hu),
+      fun _ cut => cut_alike cut (use_alike σ d true atEntry eval u)⟩
+  · exact ⟨_, List.mem_append_right _ (clause false u hu),
+      fun _ cut => cut_alike cut (use_alike σ d false atEntry eval u)⟩
+
 omit [DecidableEq T] in
 private theorem constant_read : CoversRead own o (positionTerms σ d) (fun _ => some 0) (fun _ => 0) := by
   intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
