@@ -43,6 +43,7 @@ theorem Located.partAt (loc : Located s c (.one p)) {path : Path} {k : Nat}
 /-- Static slot correspondence on typed storage, independent of the
 particular subscript. A range indexes its element list directly. -/
 def SlotCell (σ : StateSetting) (tc : TypeCells T) (ty : σ.Ty) (t : T) : Prop :=
+  σ.slotsPath ty ≠ [] →
   σ.slotsPath ty = [Layout.slots] ∧
   ∀ s : Store, ∀ p w n h cap, s.get? p = some (.owned w) → σ.typed w ty = true →
     descriptor s p = some (n, h, cap) → ∀ i, i < n →
@@ -63,7 +64,7 @@ inductive Slots (σ : StateSetting) (tc : TypeCells T) (s : Store) (val : Valuat
     σ.Ty → Sel → List (StepR T) → Sel → Prop
   | stop (ty sel) : Slots σ tc s val ty sel [] sel
   | storage {ty et p w n h cap i t rest last child} :
-      s.get? p = some (.owned w) → σ.typed w ty = true → descriptor s p = some (n, h, cap) →
+      σ.slotsPath ty ≠ [] → s.get? p = some (.owned w) → σ.typed w ty = true → descriptor s p = some (n, h, cap) →
       val i < n → σ.element ty = some et →
       s.get? (p.below (Layout.slotPath ((tc.subscript t).slot h cap (val i)))) = some (.owned child) →
       Slots σ tc s val et (.one (p.below (Layout.slotPath ((tc.subscript t).slot h cap (val i))))) rest last →
@@ -114,17 +115,18 @@ theorem Trail.read (cover : CoversUnder σ st a u) (formation : Formation b j st
       rw [same] at value
       simp only [stepsTerm, hi, elem] at tr
       cases slots with
-      | @storage _ et' p w n h cap _ _ _ _ child get typed desc bound el got tail =>
+      | @storage _ et' p w n h cap _ _ _ _ child storage get typed desc bound el got tail =>
         cases Option.some.inj (elem.symm.trans el)
+        have layout := cell storage
         have next := indexRead (et := et) (next := .one (p.below (Layout.slotPath
           ((tc.subscript tag).slot h cap (val i))))) base idx value (by
             intro c loc
-            have slot := cell.2 _ _ _ _ _ _ get typed desc _ bound
+            have slot := layout.2 _ _ _ _ _ _ get typed desc _ bound
             obtain ⟨d, part, there⟩ := loc.partAt (path := [Layout.slots])
               (k := (tc.subscript tag).slot h cap (val i)) got
             refine ⟨d, ?_, there⟩
             have cv := loc.valueAt get
-            cases loc <;> simp only [stepIndex, elem, cv, slot, cell.1, part, Option.map_some])
+            cases loc <;> simp only [stepIndex, elem, cv, slot, layout.1, part, Option.map_some])
         obtain ⟨eq, path, found⟩ := ih tail next tr
         refine ⟨eq, path, ?_⟩
         simpa [follow, selStep, desc, same, slotPlaces] using found

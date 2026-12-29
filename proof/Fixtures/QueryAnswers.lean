@@ -45,15 +45,61 @@ theorem wrongTag : ¬ PageStep body 0 "large" 0 := by
 example (sites : Sites cells body 0 state) : ¬ sites.listed (question "large") :=
   fun h => wrongTag h.2.2
 
-example : OffsetReads body 0 a contents offset := by
-  intro node e hn he n occurs y hy
+theorem offsets : OffsetReads body 0 a contents offset := by
+  intro node e hn he n _ y hy
   simp [body] at hn
   subst node
   simp at he
   subst e
-  simp [body, List.find?] at hy
-  subst y
+  simp [body] at hy
+  obtain ⟨_, rfl⟩ := hy
   exact ⟨64, false, rfl⟩
+
+def arrival : ArrivalAt setting :=
+  { store := contents, entry := contents, history := ([] : List Root),
+    place := fun r => some (Place.binding a r), took := fun _ => none }
+
+def inputs : SValuation :=
+  { base := fun x => if x == "iv" then some (OwnFixture.u 1)
+      else some (OwnFixture.storage 3 3 0 [some (OwnFixture.u 0), some (OwnFixture.u 0), some (OwnFixture.u 0)]),
+    own := fun _ => none, took := arrival.took, place := arrival.place }
+
+theorem covered : CoversUnder setting state arrival inputs := by
+  have root (r ver : String) (w : Owned) (ty : setting.Ty) (plain : state.formal? r = none)
+      (get : contents.get? (Place.binding a r) = some (.owned w))
+      (value : contentIn (evalAll setting inputs state) ver = some (.owned w))
+      (type : state.tyOf ver = some ty) (ok : typedHeld setting (.owned w) ty = true)
+      (fresh : state.has (entryVerName r) = false) :
+      RootAgreement state (evalAll setting inputs state) contents contents r ver (Place.binding a r) := by
+    simp only [RootAgreement, plain]
+    refine ⟨get.trans value.symm, ?_, by simp [fresh]⟩
+    intro h t hg ht
+    cases Option.some.inj (get.symm.trans hg)
+    cases Option.some.inj (type.symm.trans ht)
+    exact ok
+  refine ⟨rfl, rfl, by simp [SValuation.choosesIn, state], ?_, by simp [FactsHold, state]⟩
+  intro r hr
+  simp [state] at hr
+  rcases hr with rfl | rfl
+  · exact ⟨_, rfl, root "i" "iv" (OwnFixture.u 1) RelProbe.u64 rfl rfl rfl rfl (by decide +kernel) rfl⟩
+  · exact ⟨_, rfl, root "xs" "xv" (OwnFixture.storage 3 3 0 [some (OwnFixture.u 0),
+      some (OwnFixture.u 0), some (OwnFixture.u 0)]) RelProbe.T.wordStorage rfl rfl rfl rfl (by decide +kernel) rfl⟩
+
+example : Operand state arrival (.name "i") ∧
+    evalInt setting.toRelSetting (arrival.frameOf state) (.name "i") = some 1 := by
+  have site : OffsetAt body 0 state 0 := by
+    intro node e hn he _
+    simp [body] at hn
+    subst node
+    simp at he
+    subst e
+    refine ⟨by decide, ?_⟩
+    intro r hr
+    simp [body] at hr
+    subst r
+    exact ⟨"iv", RelProbe.u64, rfl, rfl⟩
+  exact offsetTerm covered (act := a) (val := offset) ⟨offsets, fun _ _ _ => rfl⟩ site
+    (t := .name "i") rfl (v := changeKeys offset) (by intro i h; simp [changeKeys, h])
 
 example : ¬ OffsetReads body 0 a {} offset := by
   intro reads
