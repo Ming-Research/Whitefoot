@@ -850,7 +850,9 @@ theorem numberAt_inside {σ : StateSetting} {s : Store} {parent h : Held} {mapTy
 
 /-- Resolve the captured path to physical storage. For a range, the
 array is the one the path names, and each logical slot must be in it and in
-the backing root or at or below a slot of the parent capture. The array holds a value where the root is
+the backing root or at or below a slot of the parent capture. For a run
+below an element of a parameter, the base must hold a value so the path
+to it can be read from the parameter's version. The array holds a value where the root is
 not a range formal: the version of a range formal has a content whatever its
 array holds. That version lists the elements of its capture.
 An ordinary path has the type and address given by its source. A path below an
@@ -870,7 +872,7 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
   let runAt := fun (b : Place) (es : List Place) (ty : σ.Ty) =>
     decide es.Nodup && (σ.element ty).isSome &&
       known.any (t.capture.leadsTo · b) && ((st.projectionOf t.root).isSome || (ownedAt s b).isSome) &&
-      es.all fun q => b.covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone) &&
+      es.all fun q => b.covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone || (ownedAt s b).isSome) &&
         (src.versionPath (some p) (some parent) q).isSome
   match h with
   | .ref q _ =>

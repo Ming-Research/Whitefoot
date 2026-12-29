@@ -728,19 +728,19 @@ theorem targetAt_of {st : State σ} {v : SValuation} {ver : String}
         obtain ⟨u, hu⟩ := h6 hc
         rw [hu]
         rfl
-    have h10 : (es.all fun q => (b : Place).covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone) &&
+    have h10 : (es.all fun q => (b : Place).covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone || (ownedAt S b).isSome) &&
         ((⟨t.root, st.canon "", st.projectionOf t.root, []⟩ : RangeSource).versionPath (some p) (some x) q).isSome) =
           true := by
       refine List.all_eq_true.2 fun q hq => ?_
       obtain ⟨h11, h12, h13⟩ := h7 q hq
       rw [h11, h13]
-      rcases h12 with h12 | h12 <;> simp [h12]
+      rcases h12 with h12 | h12 | h12 <;> simp [h12]
     have h14 : (t.capture.isRun && (decide es.Nodup && (σ.element ty).isSome &&
         (if t.path.isEmpty then some p
           else selectedPlace σ S (contentIndex (evalAll σ v st)) baseTy x t.path).any
             (fun q => t.capture.leadsTo q b) &&
         ((st.projectionOf t.root).isSome || (ownedAt S b).isSome) &&
-        es.all fun q => (b : Place).covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone) &&
+        es.all fun q => (b : Place).covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone || (ownedAt S b).isSome) &&
           ((⟨t.root, st.canon "", st.projectionOf t.root, []⟩ : RangeSource).versionPath (some p) (some x) q).isSome)) =
         true := by
       rw [hleads, h1, h3, h8, h9, h10, decide_eq_true h2]
