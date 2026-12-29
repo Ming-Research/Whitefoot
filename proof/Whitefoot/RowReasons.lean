@@ -1151,8 +1151,16 @@ theorem plainRow_ends (texts : ReaderTexts c.base.params c.base.source) {pt : So
           · exact .finish _ (.inl plain)
         · exact .outside _ (by decide +kernel)
     · split
-      · exact ends_edge (mk := fun q _ => q) fun _ _ none => .inl none
-      · exact source
+      · unfold loopEndRow
+        split
+        · exact .outside _ (by decide +kernel)
+        · refine .read _ _ fun _ => ?_
+          split
+          · exact .write _ _ _ (.finish _ (.inl plain))
+          · exact .outside _ (by decide +kernel)
+      · split
+        · exact ends_edge (mk := fun q _ => q) fun _ _ none => .inl none
+        · exact source
 
 /-- The reader's parameters give the same texts where a member's marks displace
 no value. -/
@@ -1247,7 +1255,8 @@ private theorem siteRow_ends (formed : SitesFormed c) {s : SourceSite} {pt : Sou
             .finish (.overlap ((List.range (upper - lower).toNat).map fun (k : Nat) =>
                 (w.next { fn := s.fn, pos := first.1, phase := first.2 },
                   (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: (w.inputs ++ pt.refs)))
-              (s.launchCells c.base.params c.base.source pt act) (backTo pt.inside { fn := s.fn, pos := s.first, phase := leavePhase 1 }))
+              (s.launchCells c.base.params c.base.source pt act)
+              (backTo pt.inside { fn := s.fn, pos := s.first, phase := loopLaunchPhase }))
           | _, _, _ => .outside whyNormalExit) := by
       split
       · refine .finish _ ⟨fun e he => ?_, backTo_placed held rfl⟩

@@ -39,9 +39,13 @@ def owner (n : String) : ActId := (w.outer.lookup n).getD own
 activation: the launch gave it the value, or the member binds it. -/
 def keeps (n : String) : Bool := w.given.contains n || w.bound.contains n
 
-/-- The activation whose binding a row of the member names under a name: its
-own for a reference variable the member keeps. -/
-def home (n : String) : ActId := if w.keeps n then own else w.owner own n
+/-- The activation whose binding a name stands for in the member's rows and
+in what is read of it: its own for a reference variable the member keeps;
+for any other name of a binding declared outside, in scope at the
+member or not, and for what a reference parameter was passed on entry
+(`entryName`), the one it was read in where the member was launched; its own
+for every other. -/
+def home (n : String) : ActId := if w.keeps n then own else (w.seen.lookup n).getD own
 
 /-- The place a row of the member names. -/
 def place (p : Place) : Place :=
@@ -76,6 +80,13 @@ def next (q : SourcePt) : SourcePt :=
     | some (.launch range refs _) => { q with caller := some (.launch range refs (some w)) }
     | _ => { q with fn := w.fn, caller := some (.member w) }
   else { fn := w.fn, pos := w.region, phase := memberReturnPhase, caller := some (.member w) }
+
+/-- A point of a member that is no call is a point of no call's. -/
+theorem next_called (q : SourcePt) : (w.next q).callAct? = none := by
+  unfold next
+  split
+  · split <;> rfl
+  · rfl
 
 def test : Test → Test
   | .read p k => .read (w.place own p) fun h => test (k h)
@@ -158,6 +169,20 @@ member keeps it is `act` itself, so a member launched inside it hands back to
 that member's copy. -/
 def outerNames (inside : Option MemberAt) (act : ActId) (names : List String) : List (String × ActId) :=
   names.map fun n => (n, (inside.map fun w => w.home act n).getD act)
+
+/-- The activation whose statement a site launched by activation `act` is:
+the one that reached the outermost site it stands in. -/
+def reaching (inside : Option MemberAt) (act : ActId) : ActId := (inside.map (·.base)).getD act
+
+/-- The activation a name stands for in a frame of activation `act`, in the
+member it stands in or outside any (`MemberAt.home`). -/
+def homeIn (inside : Option MemberAt) (act : ActId) (n : String) : ActId :=
+  (inside.map fun w => w.home act n).getD act
+
+/-- The activation each of the names stands for in the running activation `act`,
+in the member it runs in or outside any. -/
+def seenNames (inside : Option MemberAt) (act : ActId) (names : List String) : List (String × ActId) :=
+  names.map fun n => (n, homeIn inside act n)
 
 /-- A point of the member a launch stands in, or of no member. -/
 def backTo (inside : Option MemberAt) (q : SourcePt) : SourcePt :=
