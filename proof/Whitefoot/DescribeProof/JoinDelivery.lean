@@ -33,7 +33,7 @@ theorem ready_held (h : DescribePremises w permits src env start received)
   obtain ⟨live, st, found, _, pending, mode, stack⟩ := ready
   obtain rfl := Option.some.inj (found.symm.trans running)
   exact BoundStates.running (R := w.realized src env start received) (f := g) (name := x)
-    (h.runsAt free reach).source ⟨reach, live, found, pending, mode, stack⟩ own there valid
+    (h.runsAt free reach).source ⟨⟨Realized.run_at.mpr reach, rfl, Realized.run_calm⟩, live, found, pending, mode, stack⟩ own there valid
 
 /-- The roots placed at this row are readable by the caller by
 `OthersKeep.apart`. For the places a reference selects, stack order
@@ -45,7 +45,7 @@ theorem join_places (h : DescribePremises w permits src env start received)
     (ready : Ready m s g) (running : m.strand? s = some strand)
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of g.point) = some st)
     {root : String} :
-    JoinPlaces R src m prior s g (Readable s strand.holding) st root := by
+    JoinPlaces R src m prior s g (Readable ActOrder.machine.home s strand.holding) st root := by
   have locates := keep.placed s g ready st state
   have reach := newest_reached so.execution
   have mine : g.readAct.1 = s := by

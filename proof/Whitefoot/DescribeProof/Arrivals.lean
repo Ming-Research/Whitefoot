@@ -407,7 +407,7 @@ theorem wait_since
       have hfrom := RootsLive.step_from lands reached found step
       obtain ⟨z, hz, run, stack, owes, _, active⟩ := join_resumes hfrom pend frames mode
       exact .inr ⟨y0, before, rfl, waited, hfrom, live, z, hz, active.trans going, owes, run, _, stack⟩
-    have supplied := not_supplied (R := R) found away step
+    have supplied := not_supplied (R := R.run) found away step
     have now := (record_kept owned found mine supplied step live).trans found
     obtain ⟨new, trace, apart⟩ := waited.trace
     obtain ⟨more, trace2, apart2⟩ := source_apart owned run after step live mine supplied found busy

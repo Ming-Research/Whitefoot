@@ -40,13 +40,13 @@ caller, including the child's retirement. -/
 theorem join_writes {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     {z m : Machine P} {s t : StrandId} {st y : Strand P} {next : P} {act : ActId} {name : String}
     {v : Owned} {store : Store} {trace : History} {holding : List ObjId}
-    (hfrom : R.StepFrom z s st m) (pend : st.pending = []) (mode : st.mode = .joining [t] [] next)
+    (hfrom : R.run.StepFrom z s st m) (pend : st.pending = []) (mode : st.mode = .joining [t] [] next)
     (frames : st.frames ≠ []) (holds : st.holding = holding)
     (child : z.strand? t = some y) (dest : y.resultTo = some (Place.binding act name))
-    (value : y.result = some (.owned v)) (same : SameOn (Readable s holding) store z.store)
-    (waited : ∃ new : List Event, z.trace = trace ++ new.toArray ∧ ∀ x ∈ new, EvApart (Readable s holding) x) :
-    SameOn (Readable s holding) (store.setRoot (.binding act name) (some (.owned v))) m.store ∧
-    JoinWrite (Readable s holding) trace m.trace (Place.binding act name) := by
+    (value : y.result = some (.owned v)) (same : SameOn (Readable ActOrder.machine.home s holding) store z.store)
+    (waited : ∃ new : List Event, z.trace = trace ++ new.toArray ∧ ∀ x ∈ new, EvApart (Readable ActOrder.machine.home s holding) x) :
+    SameOn (Readable ActOrder.machine.home s holding) (store.setRoot (.binding act name) (some (.owned v))) m.store ∧
+    JoinWrite (Readable ActOrder.machine.home s holding) trace m.trace (Place.binding act name) := by
   subst holding
   have reach := hfrom.1
   have found := hfrom.2.2.1

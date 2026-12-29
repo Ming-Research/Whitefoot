@@ -60,12 +60,12 @@ theorem joined_at (h : DescribePremises w permits src env start received)
     R.Moment src m prior s f m.view [] ∧ f.point = next ∧
     ∃ t under n later k rs atEnd, t ∈ g.children ∧ FrameReturns R src prior t under n later k rs atEnd ∧
       under.frames = [k] ∧ under.resultTo = some dest ∧
-      ∃ z st y, (w.realized src env start received).StepFrom z s st m ∧ st.pending = [] ∧
+      ∃ z st y, (w.realized src env start received).run.StepFrom z s st m ∧ st.pending = [] ∧
         st.mode = .joining [t] [] next ∧ st.frames ≠ [] ∧ st.holding = strand.holding ∧
         z.strand? t = some y ∧ y.resultTo = some dest ∧ y.result = some (.owned (packResults rs)) ∧
-        SameOn (Readable s strand.holding) store z.store ∧
+        SameOn (Readable ActOrder.machine.home s strand.holding) store z.store ∧
         ∃ new : List Event, z.trace = (made.afterRow s store events).trace ++ new.toArray ∧
-          ∀ e ∈ new, EvApart (Readable s strand.holding) e := by
+          ∀ e ∈ new, EvApart (Readable ActOrder.machine.home s strand.holding) e := by
   obtain ⟨x, sub, step, _, _⟩ := left_by (h.runsAt free (newest_reached ex)).toLandsAt ex ready arrives row
   obtain ⟨t, y0, st, callers, child, found0, to0, found, mode, stack, due, active, holds, stored, trace⟩ :=
     Arrivals.waits_one row.ready row.running row.row step

@@ -32,14 +32,14 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 /-- The last record of each binding of activation `a` selects places `a` may
 reach. -/
 def Within (t : History) (a : ActId) : Prop :=
-  ∀ x i ts b, lastBind t (.binding a x) = some (i, ts, b) → ExitFacts.rootsOf ts b (ExitFacts.accessible a)
+  ∀ x i ts b, lastBind t (.binding a x) = some (i, ts, b) → ExitFacts.rootsOf ts b (ExitFacts.accessible ActOrder.machine a)
 
 theorem Within.keep {t t' : History} {a : ActId} (h : Within t a) (quiet : Quiet a t t') : Within t' a :=
   fun x i ts b last => h x i ts b ((quiet x).symm.trans last)
 
 /-- A row of the activation itself keeps it. -/
 theorem Within.row {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {u : Store}
-    {es : List RowEvent} {ctl : Control P} (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {es : List RowEvent} {ctl : Control P} (reach : R.run.Reached m) (run : R.run.Running m s st f)
     (res : R.result m st f = .ok u es ctl) (h : Within m.trace f.act) (id : StrandId) :
     Within (m.afterRow id u es).trace f.act := by
   intro x i ts b last
@@ -57,14 +57,14 @@ theorem Within.row {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} 
 /-- The arguments a call or a transfer binds are all the records of the
 activation it begins, and the store holds each. -/
 private theorem entered {N : Machine P} {u : Store} {act : ActId} {args : List (String × Held)}
-    (reach : R.ReachedOver False R.SourceFacts N) (distinct : (args.map Prod.fst).Nodup) (store : N.store = bindArgs u act args)
+    (reach : R.run.ReachedOver False R.run.SourceFacts N) (distinct : (args.map Prod.fst).Nodup) (store : N.store = bindArgs u act args)
     (passed : FrameSteps.Passed N.trace act args) : Within N.trace act := by
   intro x i ts b last
   obtain ⟨v, mem, targets, rfl⟩ := passed x i ts b last
   exact StackOrder.targetsAt reach (by rw [store]; exact Kernel.bindArgs_root distinct mem) targets
 
 /-- It holds of each frame through a run. -/
-def tracking (R : Realized C P Ty) : FrameSteps.Tracking R R.SourceFacts where
+def tracking (R : Realized C P Ty) : FrameSteps.Tracking R.run R.run.SourceFacts where
   At _ t _ g _ := Within t g.act
   Wait _ t _ g _ := Within t g.act
   Closed _ := True
@@ -115,7 +115,7 @@ def tracking (R : Realized C P Ty) : FrameSteps.Tracking R R.SourceFacts where
     cases targets
 
 /-- It holds of every frame of a strand that runs. -/
-theorem of_frame {m : Machine P} {s : StrandId} {st : Strand P} (reach : R.Reached m) (live : m.ended = none)
+theorem of_frame {m : Machine P} {s : StrandId} {st : Strand P} (reach : R.run.Reached m) (live : m.ended = none)
     (found : m.strand? s = some st) (mode : st.mode = .run) : ∀ g ∈ st.frames, Within m.trace g.act := by
   intro g mem
   obtain ⟨_, at_⟩ := ((FrameSteps.ready (tracking R) reach live (List.mem_of_find?_eq_some found)).running mode).mem g mem
@@ -123,7 +123,7 @@ theorem of_frame {m : Machine P} {s : StrandId} {st : Strand P} (reach : R.Reach
 
 /-- While the strand runs no row of activation `a`, no step binds one of its
 references. -/
-theorem caller_quiet (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n) {a : ActId}
+theorem caller_quiet (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.run.Reached n) {a : ActId}
     {s : StrandId} (own : a.1 = s) {x : Machine P} {later : List (Machine P)} (old : FrameStep.Allocated x a) :
     ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) →
       (x :: later) <:+ (y :: before) → y.ended = none →
@@ -149,7 +149,7 @@ theorem caller_quiet (good : ∀ n, Reaches R.code R.env (Machine.start R.code) 
       none_ n rest (sub'.trans (List.suffix_cons _ _))
     have reach := good y0 (newest_reached earlier)
     have path := reach.2.2.1
-    have inv := FrameStep.inv_reaches path (FrameStep.inv_start R.code)
+    have inv := path.inv
     have rel := FrameStep.stepAt_rel inv step
     refine ⟨⟨Nat.lt_of_lt_of_le there.1 (rel.grow a.1).1, FrameStep.reservedGrow there.2 fun z => (rel.grow z).2⟩,
       quiet.trans ?_⟩
@@ -270,7 +270,7 @@ theorem return_quiet (h : DescribePremises w permits src env start received)
     Quiet g.act (made.emit s (events.map RowEvent.toEvKind)).trace atEnd.trace := by
   let Q := w.realized src env start received
   have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
-      Q.Reached n := fun n reach => (h.runsAt free reach).source
+      Q.run.Reached n := fun n reach => (h.runsAt free reach).source
   have reachMade := newest_reached (execution_suffix (m :: prior) made earlier ex
     (row.before.trans (List.suffix_cons m prior)))
   have goodMade := good made reachMade
@@ -330,8 +330,8 @@ theorem return_quiet (h : DescribePremises w permits src env start received)
     exact Nat.lt_irrefl _ lt
   obtain ⟨live, z, found, _, due', mode', frames'⟩ := returns_.ready
   obtain rfl := Option.some.inj (found.symm.trans returns_.running)
-  exact first.trans (between.trans (row_quiet (R := Q) (good n reachN)
-    ⟨reachN, live, found, due', mode', frames'⟩ ran s apart))
+  exact first.trans (between.trans (row_quiet (R := Q.run) (good n reachN)
+    ⟨⟨Realized.run_at.mpr reachN, rfl, Realized.run_calm⟩, live, found, due', mode', frames'⟩ ran s apart))
 
 /-- After the callee's last row each reference of the caller's bindings still
 selects only what the caller may reach. -/
@@ -344,7 +344,7 @@ theorem return_within (h : DescribePremises w permits src env start received)
   obtain ⟨under, n, rest, below, cs, returns_, _, stack, called⟩ := ends.returns
   have reachN := newest_reached (execution_suffix (m :: prior) n rest ex
     (returns_.before.trans (List.suffix_cons m prior)))
-  have good : Q.Reached n := (h.runsAt free reachN).source
+  have good : Q.run.Reached n := (h.runsAt free reachN).source
   obtain ⟨store, events, ran, rfl⟩ := returns_.row
   have mem : below ∈ under.frames := by rw [stack]; exact List.mem_cons_of_mem _ List.mem_cons_self
   obtain ⟨live, z, found, _, due, mode, frames⟩ := returns_.ready
@@ -357,7 +357,7 @@ theorem return_within (h : DescribePremises w permits src env start received)
     rw [called, eq] at lt
     exact Nat.lt_irrefl _ lt
   have before : Within n.trace caller := called ▸ of_frame (R := Q) good live found mode below mem
-  exact before.keep (row_quiet (R := Q) good ⟨reachN, live, found, due, mode, frames⟩ ran s apart)
+  exact before.keep (row_quiet (R := Q.run) good ⟨⟨Realized.run_at.mpr reachN, rfl, Realized.run_calm⟩, live, found, due, mode, frames⟩ ran s apart)
 
 /-- The next arrival counts a reference of the caller valid where the callee's
 last row left it valid, unless it stands at a destination of the call or
@@ -387,7 +387,7 @@ theorem returned_valid (h : DescribePremises w permits src env start received)
   · intro i ts b last q hq
     refine ⟨fun y eq => ?_, fun p hp => selects i ts b last q hq p (written p hp)⟩
     have near := return_within h free ex ends x i ts b last
-    have near : ExitFacts.accessible g.act q.root := hq.elim (near.1 q) (near.2 q)
+    have near : ExitFacts.accessible ActOrder.machine g.act q.root := hq.elim (near.1 q) (near.2 q)
     rw [eq] at near
     exact Nat.not_le_of_lt higher near.2
 

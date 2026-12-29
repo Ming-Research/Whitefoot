@@ -307,6 +307,7 @@ theorem kept (h : DescribePremises w permits src env entryStart received) (cover
     alone := alone
     into := to_
     atEntry := entry
-    returned := rfl }⟩
+    returned := rfl
+    named := ⟨rfl, rfl⟩ }⟩
 
 end Kernel.DescribeProof.JoinStore

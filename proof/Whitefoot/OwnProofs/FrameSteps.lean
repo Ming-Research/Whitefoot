@@ -1545,10 +1545,10 @@ theorem step_records (reach : R.ReachedWith K m) (step : stepStrand R.code R.env
 /-- The same, naming of the activation whose row runs only that it is numbered. -/
 theorem step_quiet_running (reach : R.ReachedWith K m) (step : stepStrand R.code R.env m s = .next n e) (a : ActId) :
     Quiet a m.trace n.trace ∨
-      (a ∈ n.store.acts ∧ ∃ st f u es ctl args, RunningFrame R.code R.env m s st f ∧
+      (a ∈ n.store.acts ∧ ∃ st f u es ctl args, R.Running m s st f ∧
         R.result m st f = .ok u es ctl ∧ PassesTo m.counts f.origin ctl a args ∧
         (Unrecorded m.trace a → Passed n.trace a args)) ∨
-      (FrameStep.Allocated m a ∧ ∃ st f, RunningFrame R.code R.env m s st f ∧ st.completed = false ∧ f.act = a) := by
+      (FrameStep.Allocated m a ∧ ∃ st f, R.Running m s st f ∧ st.completed = false ∧ f.act = a) := by
   rcases step_records reach step a with quiet | begun | ⟨st, f, _, _, _, run, _, same, _⟩
   · exact .inl quiet
   · exact .inr (.inl begun)
@@ -1557,11 +1557,8 @@ theorem step_quiet_running (reach : R.ReachedWith K m) (step : stepStrand R.code
     obtain rfl := Option.some.inj (found.symm.trans found')
     have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
     have hf : f ∈ st.frames := by rw [stack]; exact List.mem_cons_self
-    have inv := FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)
     rw [same]
-    refine .inr (.inr ⟨⟨StackOrder.counted reach mem hf, ?_⟩, st, f, run, hc, rfl⟩)
-    rw [← StackOrder.frameOrigin reach mem f hf]
-    exact inv.frames st mem f hf
+    exact .inr (.inr ⟨reach.2.2.1.allocated mem hf, st, f, run, hc, rfl⟩)
 
 /-- An activation with a new record is begun by the step or already has a frame. -/
 theorem step_quiet (reach : R.ReachedWith K m) (step : stepStrand R.code R.env m s = .next n e) (a : ActId) :

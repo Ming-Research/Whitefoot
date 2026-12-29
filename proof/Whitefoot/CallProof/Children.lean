@@ -83,7 +83,7 @@ theorem move_kids {fs gs : List (Frame P)} {md md' : Mode P} (move : Move c new 
     have other : f.act ≠ act := apart rfl f fs rfl
     exact Holding.cons (Holding.beside held other)
   | call _ _ => exact (held.under rfl).at
-  | inOrder _ all => exact (held.beneath fun g mem => (all g mem).2.2.2).at
+  | inOrder _ all => exact (held.beneath fun g mem => (all g mem).2.2.2.1).at
   | ret _ => exact held.cons
   | tail _ _ => exact (held.under rfl).cons
 
@@ -103,7 +103,7 @@ theorem row_kids {ctl : Control P} {f : Frame P} {fs gs : List (Frame P)} {md : 
   | next _ after => exact goes after held
   | enter _ _ _ _ _ after => exact goes after held
   | call _ _ => exact .inl (held.under rfl).at
-  | inOrder _ all => exact .inl (held.beneath fun g mem => (all g mem).2.2.2).at
+  | inOrder _ all => exact .inl (held.beneath fun g mem => (all g mem).2.2.2.1).at
   | ret _ => exact .inl held.cons
   | tail _ _ => exact .inl (held.under rfl).cons
 

@@ -180,14 +180,14 @@ variable {R : Realized C P Ty} {m : Machine P} {act : ActId} {name : String}
 /-- A new record must select a state of a statement the strand has
 begun. While the strand waits at the guard it has yet to take effect. -/
 def BoundHere (R : Realized C P Ty) (act : ActId) (name : String) : Prop :=
-  ∀ m n src, R.Reached m → R.Reached n → stepAt R.code R.env m src = some n → n.ended = none →
+  ∀ m n src, R.run.Reached m → R.run.Reached n → stepAt R.code R.env m src = some n → n.ended = none →
     ∀ i ts b, lastBind n.trace (.binding act name) = some (i, ts, b) → m.trace.size ≤ i →
       ∀ o, UsesState ts b o → n.heldAt o (.statement act.1) = true
 
 /-- From formation up to the next row, the only way to give up a
 statement would invalidate the reference. This covers steps of other
 strands and steps at a waiting guard as well. -/
-theorem held_through (reach : R.Reached m) (bound : BoundHere R act name) :
+theorem held_through (reach : R.run.Reached m) (bound : BoundHere R act name) :
     m.ended = none → UsesAt m.trace (.binding act name) o → m.heldAt o (.statement act.1) = true := by
   refine reach.along (fun n => n.ended = none → UsesAt n.trace (.binding act name) o →
     n.heldAt o (.statement act.1) = true) ?_ ?_
@@ -195,7 +195,8 @@ theorem held_through (reach : R.Reached m) (bound : BoundHere R act name) :
     obtain ⟨_, v, _, arg, ht, rfl⟩ := StartState.last_argument last
     exact absurd uses (StateRuns.start_uses_none (Machine.start_arg (record := true) arg) ht o)
   · rintro u n src here there ih step live ⟨valid, i, ts, b, last, used⟩
-    have path := here.2.2.1
+    have path := Realized.run_at.mp here.2.2.1
+    change stepAt R.code R.env u src = some n at step
     obtain ⟨events, ext⟩ := LateSteps.prefixStep path step
     have trace : n.trace = u.trace ++ events.toArray := by
       apply Array.ext'
@@ -214,7 +215,7 @@ theorem held_through (reach : R.Reached m) (bound : BoundHere R act name) :
       cases host
 
 /-- At a row the statement has already taken effect. -/
-theorem held_running (reach : R.Reached m) (bound : BoundHere R act name)
+theorem held_running (reach : R.run.Reached m) (bound : BoundHere R act name)
     (live : m.ended = none) {st : Strand P} (found : m.strand? act.1 = some st) (mode : st.mode = .run)
     (uses : UsesAt m.trace (.binding act name) o) : o ∈ st.holding := by
   obtain ⟨x, look, held⟩ := HandleSteps.statement_iff.mp (held_through reach bound live uses)

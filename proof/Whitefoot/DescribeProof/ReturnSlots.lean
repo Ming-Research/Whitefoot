@@ -403,7 +403,7 @@ theorem caller_reference {R : Reader} {w : Witness R} {permits : HostPermits} {s
   · exact own
   · rw [StackOrder.object_owned owned (k := .shared) (o := o) get] at ref
     cases ref
-  · rw [Parameters.pointed_owned owned run resumed (origin.given z p points).1 get] at ref
+  · rw [Parameters.pointed_owned owned (Realized.run_running.mpr run) resumed (origin.given z p points).1 get] at ref
     cases ref
 
 /-- A single result write cannot alter a different root of the caller. -/
