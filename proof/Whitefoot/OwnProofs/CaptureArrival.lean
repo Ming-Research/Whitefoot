@@ -251,6 +251,81 @@ section Event
 
 variable {C P : Type} [Code C P]
 
+/-- The rest of a batch writes only reference bindings. Its writes spare
+the storage used to traverse the mapped suffix at the binding cut. -/
+theorem bound_suffix (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
+    {s u : Store} {past later : List RowEvent} {G : TargetMap}
+    {h : Holder Ty} {w : RowSelection Ty} (x : RowAccess d.toRowRun)
+    (split : d.node.evs = pre ++ e :: post)
+    (before : d.boundary pre s past) (after : d.boundary (pre ++ [e]) u later)
+    (bound : h.name ∈ e.boundRefs)
+    (lo : (d.captures pre).accesses ≤ (RowEvent.accesses x.prior).length)
+    (hi : (RowEvent.accesses x.prior).length < (d.captures (pre ++ [e])).accesses)
+    (member : h ∈ (d.captures (pre ++ [e])).input.holders)
+    (wit : RowShares.WitnessIn d G x.after h w) :
+    w.loc.typedBelow d.R.tc (d.R.val d.m d.f) u (d.R.rootTy d.st.frames u) G w.held = true := by
+  have he : e ∈ d.node.evs := by simp [split]
+  have unique := framesDistinct C P Ty d.R d.m d.strand d.st d.f d.reached d.running
+  obtain ⟨finish, _, during⟩ := RowBinding.binding_lookups split bound before after d.toRowRun.source_records
+  have start := during ((RowEvent.accesses x.prior).length + 1) x.after (Nat.le.step lo) hi x.snapshot_after
+  have same : ∀ r, (∀ n ∈ e.boundRefs, r ≠ .binding d.f.act n) → u.root? r = x.after.root? r :=
+    fun r away => (finish r away).trans (start r away).symm
+  rw [RowBinding.root_types_kept (d := d) he unique same]
+  refine RowShares.typedBelow_store (s := x.after) ?_
+    (RowEdit.witness_resolved (d := d.toRowRun) after.1 member wit.1.2.2.1).2 wit.2
+  intro r typed
+  apply same
+  intro n hm eq
+  rw [eq, RowBinding.binding_untyped (d := d) he hm] at typed
+  cases typed
+
+/-- Through a non-opening event the access proof keeps the particular
+witness it was given, including the mapped part of a cover. -/
+theorem kept_witness (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
+    {s u : Store} {past later : List RowEvent} {G : TargetMap}
+    {h : Holder Ty} {w : RowSelection Ty}
+    (split : d.node.evs = pre ++ e :: post)
+    (before : d.boundary pre s past) (after : d.boundary (pre ++ [e]) u later)
+    (ordinary : ∀ n p g, e ≠ .atomicBegin n p g)
+    (all : RowShares.Witnessed d G s (d.captures pre).input)
+    (carried : RowShares.Carried d pre e h) (wit : RowShares.WitnessIn d G s h w) :
+    RowShares.WitnessIn d G u h w := by
+  have snap := (d.toRowRun.position_of_boundary _ _ _ after).2.2.2.1
+  rw [RowShares.accesses_event] at snap
+  suffices keeps : ∀ k, k ≤ (evAccesses d.widths d.context (d.captures pre).input pre.length e).length →
+      ∀ t, d.snapshot ((d.captures pre).accesses + k) = some t → RowShares.WitnessIn d G t h w from
+    keeps _ (Nat.le_refl _) u snap
+  intro k
+  induction k with
+  | zero =>
+    intro _ t ht
+    rw [Nat.add_zero] at ht
+    obtain rfl : t = s := Option.some.inj
+      (ht.symm.trans (d.toRowRun.position_of_boundary _ _ _ before).2.2.2.1)
+    exact wit
+  | succ k ih =>
+    intro le t ht
+    have total := RowShares.event_accesses_le (d := d) split
+    obtain ⟨x, hx⟩ := d.toRowRun.access_at ((d.captures pre).accesses + k) (by omega)
+    have atX : d.snapshot ((d.captures pre).accesses + k) = some x.before := by
+      rw [← hx]
+      exact x.path.storeBefore
+    have next := x.snapshot_after
+    rw [hx] at next
+    rw [← Nat.add_assoc] at ht
+    obtain rfl : t = x.after := Option.some.inj (ht.symm.trans next)
+    have prev := ih (by omega) x.before atX
+    by_cases read : x.access.kind = .read
+    · rw [x.advance.read_store read]
+      exact prev
+    obtain ⟨left, sa, right, inside, len⟩ := RowShares.split_at
+      (evAccesses d.widths d.context (d.captures pre).input pre.length e) k le
+    have others := RowShares.walk (RowShares.begin_obligations d G) split before all k
+      (Nat.le_of_succ_le le) x.before atX
+    rw [← len] at others hx
+    exact (RowShares.access_edit (x := x) split before all inside hx others
+      (RowShares.passes_of_carried split carried _) prev read ordinary).2
+
 /-- The last write in this event determines the origin. All its ordinary
 binders project from the same choices at the preceding cut. -/
 inductive EventOrigin (d : RowDone C P Ty) (pre : List (Ev Ty)) (e : Ev Ty)
