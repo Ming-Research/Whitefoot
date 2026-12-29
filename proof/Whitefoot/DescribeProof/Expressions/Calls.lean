@@ -98,12 +98,12 @@ theorem callsTake_of_places (places : PlacesStep) (forms : ReferencesForm) (entr
     (borrows : HostArgumentBorrowsPresent)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect) (referents : ReferentsTyped)
-    (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (writes : EveryDescribed WritesTake)
-    (others : OthersAndAtomic) : EveryDescribed CallsTake := by
+    (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
+    (writes : EveryDescribed WritesTake) (others : OthersAndAtomic) : EveryDescribed CallsTake := by
   intro R w permits src env start received h free m prior so
   exact CallTaken.calls_take (w := w) (permits := permits) (received := received) borrows
-    (CallTaken.Known.of_walks places forms entries covered formed typed ways references referents led keys writes others
-      h free so)
+    (CallTaken.Known.of_walks places forms entries covered formed typed ways references referents known led keys writes
+      others h free so)
 
 #print axioms callsTake_of_places
 

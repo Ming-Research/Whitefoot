@@ -39,7 +39,7 @@ def InPlaceTargetsReach (R : Reader) (src : SourceProgram) (env : Env) (start : 
 from. -/
 def InPlaceTargetsReachSites : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
+    ReferentsTyped → ReferentsKnown → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       ExpressionsTakeActs → OthersAndAtomic →
       EveryDescribed InPlaceTargetsReach
 

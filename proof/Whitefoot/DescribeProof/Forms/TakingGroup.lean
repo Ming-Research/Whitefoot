@@ -361,21 +361,21 @@ open DescribeProof FormsProof
 /-- `TakingFormsReachEdges` holds where the eight statements it is proved from
 do. -/
 theorem taking_forms_reach_edges (borrows : ArgumentBorrowsPresent) (second : SecondRowsReachEdges)
-    (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (placeReads : FoundPlacesRead) 
+    (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (placeReads : FoundPlacesRead)
     (placeForms : FoundPlacesForm) (targets : InPlaceTargetsReachSites) : TakingFormsReachEdges := by
-  intro covered formed typed ways references referents alike keys writes expressions others R w permits
+  intro covered formed typed ways references referents known alike keys writes expressions others R w permits
     src env entryStart received premises free m prior so
-  have rows := second borrows covered formed typed ways references referents alike keys writes expressions others R w
+  have rows := second borrows covered formed typed ways references referents known alike keys writes expressions others R w
     permits src env entryStart received premises free m prior so
-  have placeReads := placeReads covered formed typed ways references referents alike keys writes expressions others R w
+  have placeReads := placeReads covered formed typed ways references referents known alike keys writes expressions others R w
     permits src env entryStart received premises free m prior so
-  have placeForms := placeForms covered formed typed ways references referents alike keys writes expressions others R w
+  have placeForms := placeForms covered formed typed ways references referents known alike keys writes expressions others R w
     permits src env entryStart received premises free m prior so
-  have targets := targets covered formed typed ways references referents alike keys writes expressions others R w
+  have targets := targets covered formed typed ways references referents known alike keys writes expressions others R w
     permits src env entryStart received premises free m prior so
-  have H := CallTaken.Known.of_walks places forms entries covered formed typed ways references referents alike keys writes others
+  have H := CallTaken.Known.of_walks places forms entries covered formed typed ways references referents known alike keys writes others
     premises free so
-  have expressions := expressions covered formed typed ways references referents alike keys writes others R w permits
+  have expressions := expressions covered formed typed ways references referents known alike keys writes others R w permits
     src env entryStart received premises free m prior so
   have others := others covered formed R w permits src env entryStart received premises free m prior so
   have reach := newest_reached so.execution
