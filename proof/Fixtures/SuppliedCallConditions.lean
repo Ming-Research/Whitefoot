@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.WindowEvaluation
 import Fixtures.SuppliedCallStates
 import Whitefoot.SuppliedConditions
 import Whitefoot.Prelude.Linked
@@ -327,7 +328,7 @@ private def appendSelection (forget : Bool) : Option RowRegion := do
 
 /-- Keep the exact entry, exit and return of one linked execution.
 Change only the evaluator, either failing it or dropping its output. -/
-private def appendEvidence : Option (List Bool) := do
+private def appendEvidence : Option (List (Bool × Bool)) := do
   let p := placing 1
   let name := "place_back#1"
   let l ← p.linked
@@ -337,13 +338,14 @@ private def appendEvidence : Option (List Bool) := do
   guard (p.setting.rowOp name == some "place_back" && (windowPlaces params).length == 1)
   let check := fun (eval : String → List (p.setting.Ty × Owned) → Option (List Owned × Owned)) =>
     let σ := { p.setting with rowStored := eval }
-    rowExecuted σ name params
+    let followed := rowExecuted σ name params
       { name := d.contract.result, root := .binding f.act d.contract.result,
         held := .owned (packResults rs), ty := d.resultTy } m.store store
+    (followed, DescribeProof.Returns.completeWindows σ "place_back" m.store params)
   return [check p.setting.rowStored, check (fun _ _ => none),
     check (fun op os => (p.setting.rowStored op os).map fun out => ([], out.2))]
 
-#guard appendEvidence == some [true, false, false]
+#guard appendEvidence == some [(true, true), (true, false), (true, false)]
 
 /-! ## Actual entries and returns (#2176) -/
 
