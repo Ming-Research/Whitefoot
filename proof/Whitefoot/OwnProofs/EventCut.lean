@@ -194,7 +194,8 @@ theorem strikes_binding (y : String) (kind : AccessKind) (mark : Bool) (key : Op
     Strikes (⟨kind, [bindingLoc y], mark, none, key⟩ : SAccess Ty) y := ⟨⟨.binding y, []⟩, rfl, rfl, by simp⟩
 
 omit [DecidableEq Ty] in
-private theorem operand_move {x : Arg Ty} {sa : SAccess Ty} (mem : sa ∈ RowOperands.argAccesses kw c a x)
+/-- An operand's one access that is no read consumes the place it moves. -/
+theorem operand_move {x : Arg Ty} {sa : SAccess Ty} (mem : sa ∈ RowOperands.argAccesses kw c a x)
     (nonread : sa.kind ≠ .read) :
     ∃ p, x = .own (.use p .move) ∧ sa = ⟨.consume, resolve a p, false, some p, none⟩ := by
   cases x with
