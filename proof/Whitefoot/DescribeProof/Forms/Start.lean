@@ -68,7 +68,7 @@ theorem listed_kept {R : Reader} {src : SourceProgram} (accepts : R.Accepts src)
     intro q hq mem
     have ok := formed.2 q hq
     simp only [SymCode.formedAt, SymCode.temporariesKept, Bool.and_eq_true] at ok
-    have one := List.all_eq_true.mp ok.1.2.1 _ mem
+    have one := List.all_eq_true.mp ok.1.2.1.1 _ mem
     simpa only [state, Option.all_some] using one
   have ordered : ∀ x ∈ c.table, x.1 ∈ c.order := fun x hx => by
     rw [order]
@@ -183,7 +183,7 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : RunsAt w permits sr
   have ready : Ready m s f := ⟨running, strand, at_, live, owes, mode, callers, frames⟩
   refine ⟨strand, fn, s0, st0, inputs, {
     ready, at_, mem, named, caller, stands, state, traced, follows, slots, started
-    plain := ((reached_strands h.source.1 h.reaches).2.2 strand
+    plain := ((reached_strands h.source.1 h.source.2.2.1).2.2 strand
       (List.mem_of_find?_eq_some at_)).redirect
     fn_ := by rw [named]; exact Formed.found_fn h.reads mem
     own := (SourcePt.reading_plain caller).1 f.act

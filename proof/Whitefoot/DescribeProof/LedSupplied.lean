@@ -59,6 +59,8 @@ theorem supplied_steps : ∀ (fuel j : Nat) (steps : List Tree) (as : List (Act 
     split at h
     · split at h
       · split at h
+        · cases h
+        split at h
         · next first x later tail atom steps =>
           cases h
           intro i inside
@@ -154,6 +156,9 @@ theorem producer (laws : StateLaws σ) {a : Act σ} {st : State σ} (wf : WF st)
   | slice =>
     cases out
     exact ⟨by simp [Act.gives], _, value_slice formed⟩
+  | entries =>
+    cases out
+    exact ⟨by simp [Act.gives], _, value_entries formed⟩
   | _ => cases out
 
 theorem Supplied.made (supplied : Supplied acts i) (laws : StateLaws σ) {st : State σ}

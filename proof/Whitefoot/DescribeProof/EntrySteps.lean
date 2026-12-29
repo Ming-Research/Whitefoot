@@ -1,3 +1,4 @@
+import Whitefoot.DescribeStatements.Began
 import Whitefoot.ConcurrencyProof.HeldLive
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.Others
@@ -11,8 +12,8 @@ keeps the activation of each frame of each strand but for the frame a call
 puts on its strand and the frame of a strand a start adds, which execute their
 first rows next (`step_frames`). So every frame of a strand is of an activation
 that has executed a row, or does so next (`frames_arrived`). A self-tail
-transfer and an overlap site begin activations too. No row of a realized
-program begins a site (`PlainPoints.overlap_unrealized`). That no row transfers
+transfer and an overlap site begin activations too. No row of a described
+program begins a site (`DescribePremises.unlaunched`). That no row transfers
 is a hypothesis here: chapter 8's acceptance gives it at a described machine
 (`EntryRows.never_tails`).
 -/
@@ -26,38 +27,6 @@ open Strands (setL strandAt)
 section Steps
 
 variable {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {s : StrandId}
-
-/-- Strand `s` runs the row of its frame `f` at the machine `m`, which leaves
-`store`, records `events` and ends in `ctl`. -/
-structure RanRow (c : C) (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
-    (store : Store) (events : List RowEvent) (ctl : Control P) : Prop where
-  ready : Ready m s f
-  found : m.strand? s = some st
-  frames : st.frames = f :: callers
-  ran : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store events ctl
-
-/-- The step from `m` to `m'` starts the activation of the frame `g` of the
-strand `s`: a call of that strand, or a start of another. The store is the
-row's with the arguments bound in the new activation, where each reference among
-them is valid. -/
-inductive Began (c : C) (m m' : Machine P) : StrandId → Frame P → Prop
-  | call {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
-      {events : List RowEvent} {entry resume : P} {args : List (String × Held)} {dests : List Place}
-      (row : RanRow c m s st f callers store events (.call entry args dests resume))
-      (stored : m'.store = bindArgs store (f.origin, (m.counts f.origin).acts) args)
-      (valid : m.record = true → ∀ x v ts, (x, v) ∈ args → v.targets = some ts →
-        refValid m'.trace (.binding (f.origin, (m.counts f.origin).acts) x) = true) :
-      Began c m m' s { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin }
-  | start {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
-      {events : List RowEvent} {entry next : P} {args : List (String × Held)} {dest : Option Place}
-      {walk : Option (Owned → List ObjId)}
-      (row : RanRow c m s st f callers store events (.start entry args dest next walk))
-      (stored : m'.store = bindArgs store (f.origin ++ [(m.counts f.origin).started], 0) args)
-      (valid : m.record = true → ∀ x v ts, (x, v) ∈ args → v.targets = some ts →
-        refValid m'.trace (.binding (f.origin ++ [(m.counts f.origin).started], 0) x) = true) :
-      Began c m m' (f.origin ++ [(m.counts f.origin).started])
-        { point := entry, act := (f.origin ++ [(m.counts f.origin).started], 0),
-          origin := f.origin ++ [(m.counts f.origin).started] }
 
 theorem Began.stores {n : Machine P} {g : Frame P} (h : Began c m m' s g) (same : n.store = m'.store)
     (trace : n.trace = m'.trace) : Began c m n s g := by
@@ -437,9 +406,9 @@ theorem RanRow.realized {w : Witness R} {permits : HostPermits}
   obtain ⟨live, st', found', _, owes, mode, _, _⟩ := row.ready
   obtain rfl := Option.some.inj (found'.symm.trans row.found)
   obtain ⟨fn, j, node, real⟩ := realizes_at h.source.1
-    (show RunningFrame (R.started src entryStart received) env m s st' f from
+    (Realized.run_running.mpr <| show RunningFrame (R.started src entryStart received) env m s st' f from
       ⟨h.reaches, live, row.found, owes, mode, callers, row.frames⟩)
-  have ran : execRow st'.reach (Code.rowAt (w.realized src env entryStart received).code f.point f.act) m.store [] =
+  have ran : execRow st'.reach (Code.rowAt (w.realized src env entryStart received).run.code f.point f.act) m.store [] =
       .ok store events ctl := row.ran
   rw [ran] at real
   exact ⟨fn, j, node, real⟩

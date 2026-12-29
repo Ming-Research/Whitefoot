@@ -82,6 +82,20 @@ structure OperandPremises (env : Env) (start : EntryStart) (received : start.For
   inRow : ∀ {acts st a held row acc}, K.Edge acts st a held → K.Stands row acc st a →
     ∃ recorded, InRow R src m prior s f recorded acts st a held
   edge : ∀ {acts st a held}, K.Edge acts st a held → OnEdge R src m prior s f acts st a held
+  /-- Where the row and the arrival can be at different stores, the row did not
+  read a key set with a part missing (`KeySetsWhole`). -/
+  sets : ¬ E → ∀ {acc st a}, ¬ K.Stands (.outside "the selecting key set is malformed") acc st a
+
+/-- A row comes to no key set with a part missing. That stop is a fault of typing
+(`stuckOwner`): a value of the type `KeySet` is one `KeySet.ofOwned` reads. -/
+def KeySetsWhole (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
+    (m : Machine SourcePt) (_ : List (Machine SourcePt)) : Prop :=
+  ∀ s f strand, Ready m s f → m.strand? s = some strand → ∀ u acc,
+    ¬ RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (.outside "the selecting key set is malformed") u acc
+
+/-- `KeySetsWhole` of every run described so far. -/
+def SelectingSetsWhole : Prop := EveryDescribed KeySetsWhole
 
 /-! ## What a fuel gives -/
 
@@ -160,6 +174,31 @@ def PlacesStep : Prop :=
 
 variable {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
   {written : Tree → Tree}
+
+/-- A borrow of one place names a place in the store when the walk gives
+the reference, and a whole root holds an owned value then. A run has its own formation step. -/
+def BorrowPresent {σ : StateSetting} {act : ActId} (K : Walking σ Q act E) (e : Tree)
+    (W : (Held → Row Q) → Row Q) (initial : Store) : Prop :=
+  borrowedOutright e ≠ none →
+    ∀ t events p keys, K.Ends initial W (.gives t events (.ref p keys)) → t.borrowedThere p = true
+
+/-- One atom, with the continuation that will use its value. -/
+theorem atom_evaluated (atoms : ∀ n, AtomsTo K fn rd q written n)
+    {a : Tree} (is : a.prod = "atom") (typed : (q, written (atomExpr a)) ∈ typedExprs fn)
+    {fuel fuel' : Nat} {name x : String} {acts : List (Act (R.setting src))}
+    (gives : atomActs rd name fuel' a = some (acts, x))
+    {later : List (Act (R.setting src))} {st : State (R.setting src)} {b : ArrivalAt (R.setting src)}
+    {held : SValuation → Prop} {acc : List RowEvent} {k : Held → Row Q} (edge : K.Edge (acts ++ later) st b held)
+    (placed : NamesPlaced rd.names f.readAct st b held)
+    (row : K.Stands (withAtom (R.params src) (R.source src) f.readAct rd.names fuel a k) acc st b)
+    (present : BorrowPresent K (atomExpr a)
+      (withAtom (R.params src) (R.source src) f.readAct rd.names fuel a) b.store) :
+    Evaluated K (withAtom (R.params src) (R.source src) f.readAct rd.names fuel a) k acts
+      (fun st _ v h => StandsFor rd st (atomExpr a) x v h) (Alike E) [] acc st b held := by
+  refine (atoms fuel fuel (Nat.le_refl _) a is typed fuel' name acts x gives later st b held acc k edge placed
+    row).resolve_left ?_
+  rintro ⟨borrow, t, events, p, keys, walk, missing⟩
+  cases missing.symm.trans (present borrow t events p keys walk)
 
 /-- Without fuel every walk stops, for a reason that is none of an
 operation's. -/

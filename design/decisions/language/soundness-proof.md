@@ -72,7 +72,7 @@ The Lean model's relation part reads the machine's values and places, and merged
 - rejected: an agent proposed writing the relation part only after the parts for types, ownership, the operation table and calls merge, on their definitions; the owner rejected it, because the relation part, and with it the switch that needs every part's model and statements, would wait behind them.
 
 ### decision lean-parts-read-one-record-view
-Lean parts read a program through part L13's one record view, typed by chapter 6; the construct rows and chapter 12's views read the parse tree's `Source` until that view holds starts and atomics.
+Lean parts read a program through part L13's one record view, typed by chapter 6; the construct rows and the parts read at their points read the parse tree's `Source` until they move to it together.
 - rejected: an agent proposed adding starts and atomic statements to the record view before chapter 12's views read it; the architect rejected it for the owner, because the first concurrent program's statement, proof and probes would wait for that projection.
 - rejected: an agent proposed a record view of chapter 6's own beside part L13's; the owner rejected it, because a declaration's fields, readonly marks and generic lists would be written twice and could disagree, the grammar part would project twice, and L13's typed data would stay hand-written.
 
@@ -98,8 +98,11 @@ The Lean model's formation asks that each input of a join has every root of the 
 L8's `TransfersExtend` gives a loop header's intermediate states `headerSummaries` and `headerValues` well formed, each extending the one before, as it does the final `header`.
 - rejected: an agent proposed that the header's piece prove those two states well formed itself, the shared statement unchanged; the architect rejected it for the owner, because it repeats the transfer piece's work on the header, an estimated several hundred lines.
 
-### decision l8-unwritten-kept-keeps-agreement-with-earlier-contents
-L8's `UnwrittenKept` compares each iteration with the last, keeps agreement with all earlier contents, and lets only a whole-root write or a summary empty or fill a root, unobserved referents aside.
+### decision l8-unwritten-kept-asks-no-contents
+L8's `UnwrittenKept` says of an iteration which places stay and which roots still hold a value; that unlisted contents agree follows from the header's check of its list of writes.
+- replaced: keeping agreement with all earlier contents was on main; the architect changed it for the owner, because an iteration that appends an element to a window does not meet it.
+- rejected: an agent proposed comparing the contents with those on entering the loop alone; the architect rejected it for the owner, because it leaves a premise that can be derived and that every later proof would have to supply.
+- rejected: an agent proposed keeping agreement with all earlier contents of the right type; the architect rejected it for the owner, because it needs unmeasured further proofs whose results nothing later uses.
 - rejected: an agent proposed comparing each iteration with the arrival on entering the loop; the architect rejected it for the owner, because the symbolic run would have to record each loop's entering arrival, changing its structure, the composition and the instances that use it.
 - rejected: an agent proposed keeping the comparison under a condition that the loop keep the parts above each written place and each array's length; the architect rejected it for the owner, because composing overlays across iterations is unmeasured work guessed at over a thousand lines.
 - rejected: an agent proposed counting a written root that a loop may empty as written whole in STATE-5's header; the architect rejected it for the owner, because it revises the specification, the compiler and the model and gives the header fewer facts with no correct program newly accepted.
@@ -566,6 +569,10 @@ Each member that accumulates elements of an array has one sparse copy in the Lea
 Lean references carry their targets and selecting key sets through aliases, projections and calls, so a write to a selecting set invalidates even an empty or unchanged selection.
 - rejected: an agent proposed tracking dependencies in a separate table; the architect rejected it for the owner, because every transfer, rebinding and scope exit would need to update the table and preserve its agreement with the references.
 
+### decision lean-key-set-selection-is-an-act-of-its-own
+In the Lean model one symbolic act of its own selects a map's entries by a key set, from a reference to the map and a reference to the set.
+- rejected: an agent proposed extending the two acts that form a run between integer endpoints to take a key set too; the architect rejected it for the owner, because the key set rules would be written twice and the proofs about endpoints redone.
+
 ### decision update-target-is-marked-on-the-access
 An update's take is marked on its access, which realization matches to the destination and first argument; the trace reads it as a write, the later arguments' analysis as a consumption.
 - rejected: an agent proposed a separate execution event for the take and its destination; the architect rejected it for the owner, because every proof by cases on events would gain a branch and the common logic of a consumption would need reorganizing.
@@ -602,6 +609,11 @@ Only `ReleaseFixedPerEdge`, its clauses, `ReleaseStopsExcluded` and `OwnershipSt
 Beside `RealizesProgram`, `RowsAttemptTheirNode` says that each access a row attempts, completed or stuck, is its node's next, and never that the access is defined.
 - rejected: an agent proposed the comparison of stuck rows alone; the architect rejected it for the owner, because one too strict for correct code would show only in the construct table's proof, and later proofs would treat completed and stuck rows apart.
 - rejected: an agent proposed putting the comparison into the realization relation; the architect rejected it for the owner, because every theorem and instance using the relation would be rechecked and parallel proofs changed, most of which do not need it.
+
+### decision l4-direct-borrows-are-compared-with-their-node
+Only in frames reading their own activation does `BorrowsFollowTheirNode` match each direct borrow of a call or update to its node by position, without requiring the place to exist.
+- rejected: an agent proposed a premise on the program text alone, matching the node's operands with the source's places; the architect rejected it for the owner, because the places' correspondence would have to be written and both sides' subscripts proved equal when run.
+- rejected: an agent proposed no premise, leaving the statement that a borrow's target exists open; the architect rejected it for the owner, because the statement could not be proved and the groups of statements that take it could not be finished.
 
 ### decision l4-release-stops-extend-the-run-inductions-there-are
 The run facts part L4's release stops need are parts of the inductions that count handles and keep their objects' creation types, follow joins, track frames and fit open states.
@@ -1015,7 +1027,9 @@ The Lean proof that a live reference selects one target takes as a premise that 
 - rejected: an agent proposed that each write a step takes assert that it keeps every such way; the architect rejected it for the owner, because two other proofs would owe it, and the assertion does not say which references are live.
 
 ### decision lean-a-replaced-part-keeps-the-type
-The Lean model's type laws include that a value with a part replaced by a value of the part's type keeps its type, which each setting proves of its own types.
+In Lean, replacing an occupied part reached through fields, variant payloads or physical slots by a value of its type preserves the enclosing type.
+- replaced: limiting replacement to parts reached by a walk using logical indices was on main; the architect changed it for the owner, because a write through another parameter can identify a physical slot without giving its index.
+- rejected: an agent proposed a second law giving every occupied slot a logical index; the architect rejected it for the owner, because each setting would owe another proof and every use at a ring slot would have to recover the index first.
 - rejected: an agent proposed saying the type only of the parts a function's row observes; the architect rejected it for the owner, because an invariant's read needs the whole value typed.
 - rejected: an agent proposed saying it only at the points used today; the architect rejected it for the owner, because a later use at another point would have no ground.
 
@@ -1031,6 +1045,10 @@ The Lean model's formation of a loop header judges that each further iteration k
 ### decision lean-header-formation-judges-that-its-summaries-cover
 For each summarized reference, the Lean model checks at loop header formation that the summary covers every target and location from every input.
 - rejected: an agent proposed proving that the earlier pass covers every target of the final pass throughout symbolic execution; the architect rejected it for the owner, because the proof would follow every operation through both passes and the header can check coverage directly.
+
+### decision lean-joins-and-edge-acts-are-checked-at-formation
+The Lean model's formation checks that a join's inputs have the same roots, a loop is entered with no unmerged whole write, and an edge has only acts a function's own code makes.
+- rejected: an agent proposed proving these of the generated code; the architect rejected it for the owner, because the proofs that use these facts then owe nothing for them, at the cost that the model may refuse more programs.
 
 ### decision lean-an-iteration-keeps-the-places-of-the-headers-roots
 L8's comparison of two arrivals at a loop's header asks the same place only of the roots the header's state has and of the counter.
@@ -1062,6 +1080,10 @@ In the Lean model a taken read, direct or through a reference, names a value of 
 ### decision lean-header-formation-checks-the-list-of-writes
 When a loop header keeps any part of a root, the Lean model checks at formation that each back edge's version can differ from the entering version only where the header lists a write.
 - rejected: an agent proposed proving the list complete for every source program; the architect rejected it for the owner, because that proof would follow every statement, call and path through the body, and only accepted programs need the result.
+
+### decision lean-header-formation-checks-the-counters-step
+The Lean model checks at the formation of a counted loop's header that each back edge's counter is the header's plus one and that the header's is still known to be below the upper endpoint.
+- rejected: an agent proposed proving it from the two checks that refuse a write of the counter through a reference; the architect rejected it for the owner, because nothing proves yet where each reference leads in execution.
 
 ### decision lean-a-row-that-keeps-parts-must-give-its-window
 In the Lean model, when a table row changes less than its effect row writes and gives no window at the version's operands, the selected window's new version has no content.

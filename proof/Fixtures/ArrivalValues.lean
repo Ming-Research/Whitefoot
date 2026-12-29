@@ -1,6 +1,7 @@
 import Fixtures.Examples
 import Fixtures.HeaderIdentities
 import Whitefoot.ArrivalValues
+import Whitefoot.QueryReads
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.WalkClosure
 
@@ -45,13 +46,12 @@ theorem oneRun {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine
 /-- The established ownership interface can consume the rows and
 transports on just the steps that were taken. -/
 theorem onRun {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
-    {ms : Nat → Machine P} {n : Nat} (static : R.Static)
-    (rows : ∀ i, i < n → R.RealizesAt (ms i))
+    {ms : Nat → Machine P} {n : Nat} (static : R.run.Static)
+    (rows : ∀ i, i < n → R.run.RealizesAt (ms i))
     (edges : ∀ i, i < n → ∀ src, stepAt R.code R.env (ms i) src = some (ms (i + 1)) →
-      R.Carries (ms i) src (ms (i + 1))) :
-    RealizesOn (fun m => ∃ i < n, m = ms i)
-      (fun u s v => ∃ i < n, u = ms i ∧ v = ms (i + 1) ∧ stepAt R.code R.env u s = some v)
-      R.code R.env R.tc R.pr R.prog R.nodeOf R.val := by
+      R.run.Carries (ms i) src (ms (i + 1))) :
+    R.run.RealizesOn (fun m => ∃ i < n, m = ms i)
+      (fun u s v => ∃ i < n, u = ms i ∧ v = ms (i + 1) ∧ stepAt R.code R.env u s = some v) := by
   apply static.realizes
   · rintro _ ⟨i, hi, rfl⟩
     exact rows i hi
@@ -207,6 +207,29 @@ example (v : Valuation) : KeyVals v (changeKeys v) := by
 
 open HeaderIdentity in
 #guard answer (head true) (.le 5 5)
+
+namespace Endpoint
+
+open HeaderIdentity StateCounter
+
+/-- The upper endpoint of the re-slice is read at the first event.
+The same derived comparison needs that binding even when both sides agree. -/
+def goal : Stated := .rel (.cmp .le (.name "hi") (.name "hi"))
+
+#guard match (Query.le 5 5 : Query String).toObligation body 3 (head true) with
+  | some (.entails [] (.rel (.cmp .le (.name "hi") (.name "hi")))) => true
+  | _ => false
+
+def atPoint (present : Bool) :=
+  (arriveCx (if present then [("hi", .owned (.int 64 false 1))] else [])).frameOf (head true)
+
+#guard frameReads cx (atPoint true) ((head true).readsFor [goal])
+#guard !frameReads cx (atPoint false) (Obligation.entails [] goal).rootReads
+
+example : frameReads cx (atPoint true) (Obligation.entails [] goal).rootReads = true :=
+  goalReads (head true) goal (by decide +kernel)
+
+end Endpoint
 
 open HeaderIdentity in
 #guard (Query.le Element.subscript Element.subscript : Query String).toObligation body 3 Element.head |>.isNone
