@@ -45,6 +45,27 @@ theorem kept_at_join {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {b : B
   simp only [holderLocated, stored, targets, base]
   exact List.any_eq_true.mpr ⟨loc, member, Bool.and_eq_true_iff.mpr ⟨typed.selection.holds, typed.known⟩⟩
 
+/-- The completed row already has the values of its written operands.
+The selected control edge renews the destination's header identities
+from those choices, with no new operand read during the conversion. -/
+theorem completed_edge_values {C P : Type} [Code C P] (d : RowWhole C P Ty)
+    {j : Nat} {dest : AState Ty} {s : Store} {rt : Root → Option Ty}
+    {chosen : Holder Ty → Option (RowSelection Ty)}
+    (edge : j ∈ d.node.succ ∨ d.node.back = some j)
+    (landed : d.R.stateAt d.fn j = some dest)
+    (shape : CaptureFresh.sourceShape d.b = true)
+    (choices : ∀ h ∈ d.output.holders, h.invalid = none →
+      ∃ w, chosen h = some w ∧ w.Known d.R.tc (d.R.val d.m d.f) d.f.act s rt d.b h) :
+    FrameValues d.R.tc (d.R.pr d.fn) d.b j dest s rt d.f.act (d.R.val d.m d.f)
+      (CaptureFresh.renew j (edgePick d.output chosen) [] (d.R.val d.m d.f)) := by
+  obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
+  have out := d.out
+  simp only [Realized.outAt, Realized.analysis, d.body, Option.map_some, Option.bind_some] at out
+  have transfer := Joins.edge_transfer pass d.reached.1.2.1 d.body d.atNode edge out
+    (Realized.ins_of_stateAt d.body landed)
+  have node := (List.getElem?_eq_some_iff.mp d.atNode).1
+  exact .renewed shape rfl (pass.outGood node out).holders transfer.refs choices rfl
+
 theorem FrameValues.carried {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {b : Body Ty}
     {j : Nat} {dest : AState Ty} {s : Store} {rt : Root → Option Ty} {act : ActId} {old next : Valuation}
     (settled : (analyzeBody tc pr b).pass.ins[j]? = some (some dest))
