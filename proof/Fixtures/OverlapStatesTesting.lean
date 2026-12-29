@@ -294,4 +294,33 @@ theorem privateCopy {a : ActId} {w : MemberAt} {xs : List (ActId × MemberAt)}
   unless whole S.code && noneTaken ms && seen == [([0,0,2], true), ([0,0,3], true)] do
     throw (IO.userError s!"outer binding and inner copies: {repr seen}, sites {repr (S.code.sites.map (·.first))}")
 
+-- Read the trace using the waiting enclosing frames as well as the running
+-- one. The store still uses the running member's exchange alone.
+def withEnclosing (m : Machine SourcePt) : Machine SourcePt :=
+  let frames := m.strands.flatMap fun st => st.frames.filterMap fun f =>
+    f.point.inside.map fun w => (f.act, w)
+  { m.asSource with trace := m.trace.map (m.readEvent frames) }
+
+#eval show IO Unit from do
+  let source := text [] ["  if 0_u64 == 0_u64 {", "    let a = 1_u64;", "    let r = &a;",
+    "    if 0_u64 == 0_u64 {", "      let x = r^;", "      let y = r^;", "    }",
+    "    let k = 2_u64;", "  }", "  let z = 5_u64;"]
+  let some tree := DeclaredPlaces.treeOf source | throw (IO.userError "missing tree")
+  let S := subject tree
+  let ms := inOrder S.code
+  let n := binderName "r" [0, 0, 1]
+  let seen := ms.filterMap fun m => do
+    let [(a, w)] := m.running | none
+    let f :: _ ← (m.strand? []).map (·.frames) | none
+    guard (f.point.phase == 0 && f.act == a && w.region.length == 5 && w.given.contains n)
+    let r := Root.binding w.base n
+    let view := m.asStatements S.code
+    return (w.region, (view.store.root? r).isSome, (lastBind view.trace r).isSome,
+      refValid view.trace r, refValid (withEnclosing m).trace r)
+  let fixed := { S with view := withEnclosing }
+  unless whole S.code && noneTaken ms && seen.length == 2 && fixed.differs.isEmpty do
+    throw (IO.userError s!"incomplete: {repr seen}, sites {repr (S.code.sites.map (·.first))}, {repr fixed.differs}")
+  unless S.differs.isEmpty do
+    throw (IO.userError s!"deep copies: {repr seen}, {repr S.differs}")
+
 end MemberEventProbe
