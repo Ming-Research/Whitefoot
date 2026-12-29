@@ -21,11 +21,12 @@ theorem whole_overlay_cut {d : FormalReads} {ty : σ.Ty} {s : Store} {base : Pla
     TypedCut σ row d ty (.ref base keys) o s [] := by
   obtain ⟨e, mem, write, param, bare⟩ := whole
   obtain ⟨y, cap, typed⟩ := there
-  cases cap.symm.trans actual
+  have same : y = x := Option.some.inj (cap.symm.trans actual)
+  subst y
   refine ⟨⟨e, mem, write, param, base.below [], ?_, rfl⟩, fun _ =>
-    ⟨unmapped_nil o, y, ?_, typed_of_typedHeld typed⟩⟩
+    ⟨unmapped_nil o, x, ?_, typed_of_typedHeld typed⟩⟩
   · simp [RowPath.below, bare]
-  · simp [cap, Owned.at?]
+  · simp [actual, Owned.at?]
 
 /-- The remaining local checks for an ordinary reference. There is no
 replacement obligation here if the row writes the entire parameter.
