@@ -42,7 +42,7 @@ structure WriterFacts (J : Judges Q) (r : LaunchReading SourcePt Q T) (m : Machi
       ∀ x, launchDenotes r m g l.index q x → cl.places.Part x []
   far : OwnRoot z d.place.root ∨ ∀ cl ∈ cells, cl.places.covers d.place ≠ true
 
-private theorem binding_cell (L : MemberLaunch c env ms p j st g members cells next z l)
+theorem MemberLaunch.binding_cell (L : MemberLaunch c env ms p j st g members cells next z l)
     {cl : Cell} (mem : cl ∈ cells) :
     (∃ act name, cl.cell.root = .binding act name) ∧ cl.elements = none := by
   obtain ⟨_, _, _, _, _, _, row⟩ := L.site
@@ -99,7 +99,7 @@ theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env 
   · intro index cl found v mem use
     obtain ⟨q, place, _⟩ := named index cl found l.index v mem use
     refine ⟨q, place, fun x selected => ?_⟩
-    have whole := (binding_cell L (List.mem_of_getElem? found)).2
+    have whole := (L.binding_cell (List.mem_of_getElem? found)).2
     have same := D.cells _ _ _ _ _ _ start clear L.site L.choice index cl found l.index v mem use q place x selected
     simp [CellPlaces.Part, Cell.places, whole, same]
   · by_cases own : OwnRoot z d.place.root
@@ -107,7 +107,7 @@ theorem RedirectInputs.writer (D : RedirectInputs c env J r) (run : RunTo c env 
     right
     intro cl mem covered
     obtain ⟨q, sub, part, over⟩ := (CellPlaces.covers_iff _ _).mp covered
-    obtain ⟨act, name, eq⟩ := (binding_cell L mem).1
+    obtain ⟨act, name, eq⟩ := (L.binding_cell mem).1
     have root : d.place.root = .binding act name := (ov_covers_iff.mp over).1.trans (part.root.trans eq)
     have program := Ordinary.notCleanup event.seen kind (by rw [root]; trivial)
       (fun _ state => by rw [root] at state; cases state)

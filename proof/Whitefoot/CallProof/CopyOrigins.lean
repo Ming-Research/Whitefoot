@@ -166,7 +166,8 @@ private theorem joining_layers (reach : Reaches c env (Machine.start c) m) : Joi
     refine ⟨w, found, ?_⟩
     rw [data.2.2.1] at mem
     rcases JoinWrites.setMem mem with rfl | born
-    · have id : y.id = z := Lineage.foundId found
+    · have id := Lineage.foundId found
+      change y.id = z at id
       rw [← id, sid, old] at absent
       cases absent
     obtain ⟨_, _, _, _, _, _, _, _, _, _, shape, _⟩ :=

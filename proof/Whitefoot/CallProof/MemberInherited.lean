@@ -1,4 +1,5 @@
 import Whitefoot.CallProof.CopyOrigins
+import Whitefoot.CallProof.PhysicalLaunch
 
 /-! # Redirects inherited from a member's starter [PAR-4] -/
 
@@ -105,5 +106,50 @@ theorem MemberLaunch.inherits (L : MemberLaunch c env ms p j st g members cells 
     · have present := (StrandTrace.growth (run.started L.begins.lt)
         (run.reaches ju up)).present y L.child
       exact ih ju up z (outside_unchanged reach step present under below look) below
+
+
+/-- A destination already in the starter's redirects has a strand
+number reserved before any sibling started. -/
+theorem MemberLaunch.inherited_external (L : MemberLaunch c env ms p j st g members cells next y k)
+    (run : RunTo c env ms p) {e : CellPlaces × Place} (mem : e ∈ st.redirect)
+    (v : StrandId) (l : MemberKey) (listed : (v, l) ∈ (ms p).members)
+    (origin : l.origin = k.origin) (site : l.site = k.site) : ¬ OwnRoot v e.2.root := by
+  have choice : env.overlap l.origin l.site = true := by
+    rw [origin, site, L.origin, L.count]
+    exact L.choice
+  obtain ⟨j', st', g', _, _, _, V⟩ := member_launched_of_choice run listed (.inr choice)
+  obtain ⟨rfl, rfl, rfl⟩ := launched_together run V L origin site
+  have reach := L.begins.begins.running.1
+  have here := List.mem_of_find?_eq_some L.site.1
+  obtain ⟨w, i, below, eq⟩ := (copy_origins reach _ here).roots e mem
+  have used := ((FrameStep.inv_reaches reach (FrameStep.inv_start c)).ids _ here).above below
+  rw [eq]
+  intro own
+  have sub : v <+: w := List.isPrefixOf_iff_prefix.mp own
+  rw [V.id] at sub
+  exact Nat.not_lt_of_ge (Nat.le_add_right _ l.index) (used _ _ sub)
+
+/-- An active cell would have intercepted this descendant before
+lookup reached the inherited suffix. Inactive indices impose no test. -/
+theorem MemberLaunch.missed_key {T Q : Type} [DecidableEq T]
+    {view : LaunchReading SourcePt Q T}
+    (L : MemberLaunch c env ms p j st g members cells next y k)
+    (names : CellsAtLaunch c env view) (clear : ¬ Race (ms j).trace)
+    {d : Place} (miss : ∀ cell ∈ cells, cell.places.covers d ≠ true)
+    {key : Q} {x : Place} (sel : launchDenotes view (ms j) g k.index key x)
+    (cov : x.covers d = true) :
+    Physical.Ordinary (view.views g.point) (cellCount c g.point) k.index key := by
+  rw [cellCount_at L.site]
+  intro u mem place i use
+  apply Nat.le_of_not_lt
+  intro hi
+  have at_ := List.getElem?_eq_getElem hi
+  have eq := names _ _ _ _ _ _ L.begins.begins.running.1 clear L.site L.choice
+    i _ at_ _ u mem use key place x sel
+  have inside := List.mem_of_getElem? at_
+  apply miss _ inside
+  have one := (L.binding_cell inside).2
+  exact (CellPlaces.covers_iff _ _).mpr ⟨x, [], by
+    simp [CellPlaces.Part, Cell.places, one, eq], cov⟩
 
 end Kernel.CallProof
