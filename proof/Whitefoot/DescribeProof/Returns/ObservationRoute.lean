@@ -81,7 +81,8 @@ theorem ActiveSteps.spares {suffix : List (StepR T)}
     simpa [Place.below] using typed_spares_support window elem slot miss addr
   | @field p i tail present _ ih =>
     cases over : p.covers c with
-    | false => exact ov_apart_of_covers (typed_spares_support window elem slot over addr)
+    | false =>
+      exact ov_apart_of_covers (typed_spares_support window elem slot over addr)
         (ov_covers_below p _) (ov_covers_refl _)
     | true =>
       change RegionReads.PathTyped tc t (.field i :: (tail.map RowStep.toStepR ++ suffix)) at typed
@@ -105,7 +106,8 @@ theorem ActiveSteps.spares {suffix : List (StepR T)}
         exact ih more child (fun _ _ _ h => fit _ _ _ (ov_covers_trans (ov_covers_below p _) h)) off
   | @payload p tag i tail present _ ih =>
     cases over : p.covers c with
-    | false => exact ov_apart_of_covers (typed_spares_support window elem slot over addr)
+    | false =>
+      exact ov_apart_of_covers (typed_spares_support window elem slot over addr)
         (ov_covers_below p _) (ov_covers_refl _)
     | true =>
       change RegionReads.PathTyped tc t (.payload tag i :: (tail.map RowStep.toStepR ++ suffix)) at typed
