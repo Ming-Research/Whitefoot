@@ -20,7 +20,7 @@ private theorem kept_write {st : State σ} {made : List String} {act : Act σ}
   induction before generalizing st made with
   | nil =>
     simp only [List.nil_append, State.temporariesKept, Bool.and_eq_true] at kept
-    exact kept.1.2
+    exact kept.1.2.1
   | cons x xs ih =>
     rw [List.cons_append, State.temporariesKept, Bool.and_eq_true] at kept
     exact ih kept.2

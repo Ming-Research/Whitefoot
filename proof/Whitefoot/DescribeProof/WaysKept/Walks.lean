@@ -321,9 +321,8 @@ theorem target_moves_from {st : State σ} {v : SValuation} {s t : Store} {r : Re
     ((st.rangeSource r.root "").versionPath (some p) (some parent) q).isSome
   let runAt : Store → Place → List Place → σ.Ty → Bool := fun S b es ty =>
     decide es.Nodup && (σ.element ty).isSome && (known S).any (r.capture.leadsTo · b) &&
-      ((st.projectionOf r.root).isSome || (ownedAt S b).isSome) &&
-      es.all fun q => b.covers q &&
-        (r.path.isEmpty || (st.projectionOf r.root).isNone || (ownedAt S b).isSome) && versioned q
+      ((r.path.isEmpty && (st.projectionOf r.root).isSome) || (ownedAt S b).isSome) &&
+      es.all fun q => b.covers q && versioned q
   have knows : ∀ q0, known s = some q0 → LiesAlong h q0 → known t = some q0 := by
     intro q0 eq reach
     simp only [known] at eq ⊢
@@ -340,13 +339,10 @@ theorem target_moves_from {st : State σ} {v : SValuation} {s t : Store} {r : Re
     intro b es ty reach holds
     simp only [runAt, Bool.and_eq_true] at holds ⊢
     obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := holds
-    have base := owned b (reach b (ov_covers_refl b))
-    refine ⟨⟨⟨⟨h1, h2⟩, any _ h3 fun q0 leads => reach q0 (leadsTo_covers leads)⟩, ?_⟩, ?_⟩
-    · exact Bool.or_eq_true_iff.2 ((Bool.or_eq_true_iff.1 h4).imp id base)
-    · simp only [List.all_eq_true, Bool.and_eq_true] at h5 ⊢
-      intro q hq
-      obtain ⟨⟨cover, here⟩, path⟩ := h5 q hq
-      exact ⟨⟨cover, Bool.or_eq_true_iff.2 ((Bool.or_eq_true_iff.1 here).imp id base)⟩, path⟩
+    refine ⟨⟨⟨⟨h1, h2⟩, any _ h3 fun q0 leads => reach q0 (leadsTo_covers leads)⟩, ?_⟩, h5⟩
+    rcases Bool.or_eq_true_iff.1 h4 with h6 | h6
+    · exact Bool.or_eq_true_iff.2 (.inl h6)
+    · exact Bool.or_eq_true_iff.2 (.inr (owned b (reach b (ov_covers_refl b)) h6))
   cases h with
   | owned _ => simp [targetAt, hp, hr, hv, hty, hb] at at_
   | range b es ks =>
@@ -413,7 +409,7 @@ theorem target_moves_from {st : State σ} {v : SValuation} {s t : Store} {r : Re
           have inside : b.toPlace.covers z = true := by
             have := List.all_eq_true.1 holds.2 z mem
             simp only [Bool.and_eq_true] at this
-            exact this.1.1
+            exact this.1
           exact ⟨⟨h1, selected _ _ _ _ (.element source below sourceTy _ taken hs hg) h2
             (reach q (ov_covers_refl q))⟩,
             runs _ _ _ (fun q0 above => reach q0 (ov_covers_trans above (ov_covers_trans inside cover))) h3, h4⟩

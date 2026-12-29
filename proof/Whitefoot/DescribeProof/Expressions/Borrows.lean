@@ -142,6 +142,9 @@ theorem reference_typed (laws : StateLaws σ) {rty : σ.Ty} (refers : σ.referen
     rw [(laws.referent_plain ty rty refers).1, (laws.referent_plain ty rty refers).2]
   unfold typedHeld
   rw [inRange, Bool.true_and]
+  show (σ.referent ty).isSome = true
+  rw [refers]
+  rfl
 
 open StateProof StateProof.Extend in
 /-- Quiet acts give no root a version. -/
@@ -162,6 +165,9 @@ theorem range_refers (laws : StateLaws σ) {rty : σ.Ty} (refers : σ.referent t
     rw [(laws.referent_plain ty rty refers).1, (laws.referent_plain ty rty refers).2]
   unfold typedHeld
   rw [inRange, Bool.true_and]
+  show (σ.referent ty).isSome = true
+  rw [refers]
+  rfl
 
 open StateProof StateProof.Growing StateProof.ValueActs in
 /-- A read gives no root a version. -/
@@ -184,6 +190,7 @@ For an indirect target the place step needs its projection and the parent
 of a selected element. -/
 structure FormationFacts {σ : StateSetting} (start : State σ) (b : ArrivalAt σ)
     (st : State σ) (a : ArrivalAt σ) (v : SValuation) (q : PlaceAt) (keys : List Place) : Prop where
+  counted : PathCounted σ st v q.path
   root : ∀ r, q.root = some r → formalValid start b r = true ∧ formalValid st a r = true ∧
     leadsAlike σ st v a r q.path = true ∧
     (q.path = [] → st.projectionOf r = none → ∃ V, (st.rootVer r).bind (contentValue (evalAll σ v st)) = some V) ∧
@@ -1057,6 +1064,7 @@ theorem formation_taken (forms : ReferencesForm)
             found ty form later forming st b held edge placed c out taken acc events _ _ stands row
             v holds covers y.place y.keys there is says.2
           exact .inl ⟨is, {
+            counted := facts.counted
             root := fun r known => by
               obtain ⟨before, valid, leads, whole, capture⟩ := facts.root r known
               have keys := BindingKeys.at_formation given found (given.edge edge).next placed taken holds covers

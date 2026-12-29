@@ -66,7 +66,7 @@ def PlaceAt.Is (q : PlaceAt) (st : State σ) (a : ArrivalAt σ) (v : SValuation)
     ∀ ref, q.through = some ref → (∃ t,
       (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
         throughPlace σ st v a.store ref t q.path = some p) ∧
-      referenceValid st a v ref = true ∧ TemporaryResolves σ st v a.store ref
+      referenceValid st a v ref = true ∧ TemporaryResolves σ st v a ref
 
 /-- The key sets a place is reached with: those of the reference it is reached
 through, and none where no reference leads to it [REF-2]. -/
@@ -109,7 +109,7 @@ structure NumberFound (st : State σ) (a : ArrivalAt σ) (v : SValuation) (ref :
     (t : RefTarget) (ver : String) (w : EntriesWord) : Prop where
   one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]
   valid : referenceValid st a v ref = true
-  resolves : TemporaryResolves σ st v a.store ref
+  resolves : TemporarySelects σ st v a.store ref
   other : t.capture ≠ .plain
   recorded : t.capture.isRun = false → t.capture.isSaved = false → t.projection = st.projectionOf t.root
   number : NumberAt st v a.store ref t path ver w
