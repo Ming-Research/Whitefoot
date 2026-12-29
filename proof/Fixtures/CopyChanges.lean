@@ -11,7 +11,7 @@ def part (n : Nat) : CellPart := ⟨0, [n, 0], below h [n], .op (u8 0) add⟩
 def D := copiesAt [cell] y (fun _ => byte)
 
 theorem listed (n : Nat) : (part n).In [cell] :=
-  ⟨cell, rfl, rfl, rfl, n, rfl, rfl, rfl⟩
+  ⟨cell, rfl, rfl, rfl, n, by simp [Elements.takes, Elements.free, Elements.decode, Elements.code], rfl, rfl⟩
 
 theorem all_parts (x : CellPart) (hx : x.In [cell]) : ∃ n, x = part n := by
   obtain ⟨c, eq, _, family, loc⟩ := hx
@@ -38,10 +38,21 @@ theorem laws (x : CellPart) (hx : x.In [cell]) : x.family.Lawful byte := by
   obtain ⟨n, rfl⟩ := all_parts x hx
   exact law
 
+theorem default_at (n : Nat) (i : Bool) :
+    D.read (part n) start i = some (.owned (u8 (fill i))) := by
+  have root : (start i).store.root? (copyPlace (y, 0) 0).root =
+      some (.owned (.keyed (.nil (.filled (.int 8 false (fill i)))))) := rfl
+  change (start i).store.get? ⟨(copyPlace (y, 0) 0).root, [n, 0]⟩ = _
+  rw [CopyEntries.get_payload root]
+  simp only [Sparse.get, Sparse.find?, Sparse.unpack]
+  rfl
+
 theorem initial : Progress D id false start start := by
   refine ⟨fun x hx => shared_start (laws x hx) _ ?_, fun _ _ _ _ _ _ => rfl⟩
   obtain ⟨n, rfl⟩ := all_parts x hx
   intro i
+  change (part n).family.Starts byte (D.read (part n) start i)
+  rw [default_at]
   cases i
   · exact ⟨4, by decide, rfl⟩
   · exact ⟨9, by decide, rfl⟩
@@ -71,6 +82,7 @@ theorem advance {m : Bool → Machine Unit} (prev : Progress D id false start m)
   obtain ⟨a, put⟩ := StorePut.putDefined (x := some (add (v i) (u8 d))) (can i).1
     (by intro w _; simp [Store.takesAt, (can i).2])
   have read : (m i).store.get? ((part n).copy (y, 0)) = some (.owned (v i)) := val i
+  simp only [Option.map] at put
   simp only [write, read, put]
   rfl
 
@@ -84,8 +96,12 @@ theorem changed : Progress D id false start last := by
   exact advance b 2 4 (by decide) (by intro i; cases i <;> exact ⟨rfl, rfl⟩)
 
 example (n : Nat) : (part n).family.Leaves byte (some (.owned (u8 4))) (some (.owned (u8 9)))
-    (D.read (part n) last false) (D.read (part n) last true) :=
-  changed.leaves _ (listed n) false true
+    (D.read (part n) last false) (D.read (part n) last true) := by
+  have leaves := changed.leaves _ (listed n) false true
+  change (part n).family.Leaves byte (D.read (part n) start false) (D.read (part n) start true)
+    (D.read (part n) last false) (D.read (part n) last true) at leaves
+  rw [default_at, default_at] at leaves
+  exact leaves
 
 example : D.read (part 2) last false = some (.owned (u8 10)) ∧
     D.read (part 2) last true = some (.owned (u8 15)) ∧
