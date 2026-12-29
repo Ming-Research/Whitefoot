@@ -318,3 +318,57 @@ theorem array_not_equal :
 #guard σ.constBounds "limit" == some (9, 9) && σ.constBounds "other" == none
 
 end ChapterSettingCases
+
+namespace ChapterSettingCases.Measured
+open Kernel ObligationProblem
+
+def bad := storage 2 1 0 (full [5])
+def place (x : String) : Place := ⟨.binding ([], 0) x, []⟩
+def p := place "p"
+def obj := place "obj"
+def arrival : ArrivalAt σ :=
+  let s : Store := { roots := [(p.root, .ref obj), (obj.root, .owned window)] }
+  { store := s, entry := s, history := [⟨p.root, [obj], ⟨none, []⟩, true⟩], took := fun _ => none,
+    place := fun x => some (if x == "p^" then obj else place x) }
+def vals (w : Owned) : SValuation :=
+  ⟨fun x => some (if x == "cur" then w else window), fun _ => none, fun _ => none, arrival.place⟩
+def byRef (m : String) := Term.measure (.deref (.name "p")) m
+def sig : EntrySig σ :=
+  { fn := "g", params := [("p", .ref (.one slotsT), true)], ctx := {},
+    contract := { params := ["p"], result := "result", requires := [.rel (.cmp .le (number 1) (byRef "len"))],
+      ensures := [] } }
+def current :=
+  ((entryRoots σ sig).addNode "cur" (.ver .base) (.owned slotsT)).setRoot "p^" "cur"
+def reused := current.readMeasured "old" "p^" [] "len"
+def covered (s : State σ) (w : Owned) :=
+  (checkCovers σ s arrival (vals w) fun _ => "").problems.isEmpty
+def step : Act σ := .measureAt "k" "p^" [] "len"
+
+-- A symbolic version can agree on the observed word alone.
+#guard reused.WellFormed && step.formedIn reused && formalValid reused arrival "p^" &&
+  reused.measureKnown "p^" [] "len" && !reused.measureKnown "p^" [] "cap" && covered reused bad
+#guard (reused.perform step).canon (reused.measuredName "k") == "old"
+#guard covered (reused.perform step) window && !covered (reused.perform step) bad
+#guard (plainMeasures (reused.perform step).facts).contains ("old", "cap")
+#guard (plainMeasures (current.perform step).facts).contains (current.measuredName "k", "cap")
+
+def raw := ({} : State σ).addNode "w" (.val .own) (.owned slotsT)
+def goal := Rel.cmp .le (measureOf "len") (measureOf "cap")
+def seen := [Rel.paired (measureOf "len") (measureOf "len"), Rel.paired (measureOf "cap") (measureOf "cap")]
+def contradictory :=
+  (raw.addFact "a" [] (.rel (.cmp .eq (measureOf "len") (number 2))) .call).addFact "b" []
+    (.rel (.cmp .eq (measureOf "cap") (number 1))) .call
+
+#guard !typed slotsT bad && raw.WellFormed && contradictory.WellFormed
+#guard !derivesValues raw [] (seen.map Stated.rel) (.rel goal) [] ["w"]
+#guard derivesValues raw ["w"] (seen.map Stated.rel) (.rel goal)
+#guard !derivesValues contradictory [] [] (.rel (.cmp .eq (number 0) (number 1))) [] ["w"]
+
+def pages := entryRoots σ { fn := "pages", params := [("p", .ref (.one pagedT), true),
+    ("q", .ref (.one pagedT), true)], ctx := {},
+    contract := { params := ["p", "q"], result := "result", requires := [], ensures := [] } }
+def pageBound (x : String) := Stated.rel (.cmp .le (byRef "pages.len") (.measure (.deref (.name x)) "cap"))
+#guard pages.WellFormed && !derivesHeld pages [] (pageBound "q")
+#guard derivesHeld pages [] (pageBound "p")
+
+end ChapterSettingCases.Measured
