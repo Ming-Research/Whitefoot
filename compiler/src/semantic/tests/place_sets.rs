@@ -628,9 +628,38 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
 fn each_place_of_a_set_is_reached_as_the_listed_places_are() {
     let mut random = Lcg(2079);
     let mut told = [[0; 2]; 4];
-    for case in 0..8000 {
+    let generated = (0..8000).map(|_| {
         let sets = Arc::new(PlaceSets::default());
         let [(left, _), (right, _)] = references(&mut random, &sets);
+        (left, right)
+    });
+    // Even adding a descendant of every left path cannot reach an empty
+    // slice. Exercise the start, interior and end of the other selection.
+    let empty_slices = (0..=2).map(|at| {
+        let sets = Arc::new(PlaceSets::default());
+        let root = ResolvedPlace::binding(BindingId(0));
+        let base = Reference {
+            set: sets.one(&root),
+            lacking: sets.one(&root),
+            list: vec![root],
+        };
+        let slice = |formation, lo, hi| {
+            let bound = |id, n| CapturedValue::new(CaptureId::source(id), CapturedTerm::Literal(n));
+            base.extended(run(formation, true), false).extended(
+                PlaceStep::Range(CapturedRange {
+                    start: bound(formation + 4, lo),
+                    end: bound(formation + 5, hi),
+                    all: false,
+                }),
+                false,
+            )
+        };
+        let empty = slice(1, at, at);
+        let other = slice(3, 0, 2);
+        assert!(!places_overlap(&UnprovedSeparations, &empty.list[0], &other.list[0]));
+        (empty, other)
+    });
+    for (case, (left, right)) in generated.chain(empty_slices).enumerate() {
         let unknown = || PlaceStep::Index(CapturedValue::unknown());
         let rights = [
             right.clone(),
