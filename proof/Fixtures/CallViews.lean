@@ -270,6 +270,16 @@ def tabled (table : Sparse) : Owned :=
 #guard !(EntriesWord.mk (pl "w") 2 []).inMap (tabled (.cell 1 .nil (.nil true)))
 #guard !(EntriesWord.mk (pl "w") 2 []).inMap (tabled (.nil false))
 
+/-- A hole elsewhere leaves the selected scalar unchanged. -/
+private def selectedAtTwo (table : Sparse) : Bool :=
+  let map := pl "w"
+  let w := EntriesWord.mk map 2 []
+  let value := tabled table
+  value.at? [Layout.lengths, 2] == some w.value && w.inMap value
+
+#guard selectedAtTwo (.nil true)
+#guard selectedAtTwo (.cell 1 .nil (.nil true))
+
 /-! ### A clause's read beside the growth
 
 A clause that reads `a^[z]` reads the same before the growth and after it, but
