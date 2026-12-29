@@ -38,10 +38,10 @@ def departing (a : ActId) (v : Held) : Bool :=
 /-- In order, read each private binding and either leave its owner alone or
 replace the owner's binding. Later reads see the preceding writes. -/
 inductive Handed (w : MemberAt) (own : ActId) : List String → Store → Store → Prop
-  | done (t) : Handed w own [] t t
-  | skip {n ns} {t u : Store} {v : Held} : t.get? (Place.binding own n) = some v → departing own v = true →
+  | done (t : Store) : Handed w own [] t t
+  | skip {n : String} {ns : List String} {t u : Store} {v : Held} : t.get? (Place.binding own n) = some v → departing own v = true →
       Handed w own ns t u → Handed w own (n :: ns) t u
-  | put {n ns} {t u : Store} {v : Held} : t.get? (Place.binding own n) = some v → departing own v = false →
+  | put {n : String} {ns : List String} {t u : Store} {v : Held} : t.get? (Place.binding own n) = some v → departing own v = false →
       Handed w own ns (t.setRoot (.binding (w.owner own n) n) (some v)) u → Handed w own (n :: ns) t u
 
 theorem Handed.keeps {ns : List String} (h : Handed w own ns t u) (x : Root)
@@ -92,7 +92,8 @@ theorem outer_owner {inside : Option MemberAt} {a : ActId} {names : List String}
     by_cases eq : n = x
     · subst x
       simp [homeIn]
-    · simpa [outerNames, eq, Ne.symm eq] using ih (by simpa [eq] using mem)
+    · rw [beq_eq_false_iff_ne.mpr eq]
+      exact ih (by simpa [eq] using mem)
 
 /-- Control at the suspended starter, including one inside a member. -/
 def resume (inside : Option MemberAt) (fn : String) (pos : SPos) : SourcePt :=
@@ -152,8 +153,7 @@ theorem guardRow (info : posInfo fn pt.pos = some pi)
       some (.owned (.int 64 false hi)))
     (h : execRow r (loopHeaderRow fn pt own) t acc = .ok u evs ctl) :
     u = t ∧ ((hi ≤ lo ∧ ctl = .goto { pt with phase := leavePhase 1 }) ∨
-      (lo < hi ∧ ∃ refs, ctl = .goto { fn := pt.fn, pos := pt.pos, phase := loopLaunchPhase,
-        caller := some (.launch (some (lo, hi)) refs none) } ∧ refs.map Prod.fst = usedRefs fn [pt.pos] ∧
+      (lo < hi ∧ ∃ refs, ctl = .goto { fn := pt.fn, pos := pt.pos, phase := loopLaunchPhase, caller := some (.launch (some (lo, hi)) refs none) } ∧ refs.map Prod.fst = usedRefs fn [pt.pos] ∧
         ∀ x ∈ refs, t.get? ((Place.binding own x.1).redirectBy r.redirect) = some x.2)) := by
   simp only [loopHeaderRow, info] at h
   obtain ⟨_, _, read, row⟩ := read_ok h
@@ -163,8 +163,7 @@ theorem guardRow (info : posInfo fn pt.pos = some pi)
   split at row'
   · rename_i lt
     obtain ⟨same, refs, go, names, reads⟩ := prepared (k := fun refs =>
-      { fn := pt.fn, pos := pt.pos, phase := loopLaunchPhase,
-        caller := some (.launch (some (lo, hi)) refs none) }) row'
+      { fn := pt.fn, pos := pt.pos, phase := loopLaunchPhase, caller := some (.launch (some (lo, hi)) refs none) }) row'
     exact ⟨same, .inr ⟨lt, refs, go, names, fun x hx => (reads x hx).resolve_left List.not_mem_nil⟩⟩
   · rename_i ge
     simp only [execRow] at row'
