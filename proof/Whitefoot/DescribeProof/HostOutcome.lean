@@ -236,7 +236,7 @@ theorem now_wrote (ready : Ready made s g) (running : made.strand? s = some stra
       (n1.ended = none → Ready n1 s { g with point := next }) := by
   obtain ⟨_, z, hz, going, idle, run, _, frames⟩ := id ready
   obtain rfl := Option.some.inj (running.symm.trans hz)
-  obtain ⟨sid, _, _, _, _, N, es, raw, rfl⟩ := row_step ready running row step
+  obtain ⟨sid, _, _, callers, _, N, es, raw, rfl⟩ := row_step ready running row step
   subst sid
   rw [← Machine.afterRow_counts made strand.id store events g.origin]
   have look : (made.afterRow strand.id store events).strand? strand.id = some strand :=
@@ -385,7 +385,9 @@ theorem host_delivered {R : Reader} {src : SourceProgram} {env : Env} {start : E
         omega
       · rw [delivered] at liveD ⊢
         simp only [Strand.goto, frames] at liveD ⊢
-        refine ⟨liveD, { st with steps := st.steps + 1, mode := .run,
+        refine ⟨liveD, { st with
+          steps := st.steps + 1
+          mode := .run
           frames := { g with point := next } :: callers }, ?_, going, idle, rfl, callers, rfl⟩
         refine committed foundD ?_ rfl
         rw [lifecycleWrite_strands put, Machine.emit_strands]
