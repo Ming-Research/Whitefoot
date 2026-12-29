@@ -33,7 +33,7 @@ theorem source_at_join {c : SiteCode} {p : SourcePt} (caller : p.caller = none) 
   unfold SiteCode.plainRow
   split
   · rfl
-  · simp [five, runLeavePhase]
+  · simp [five, loopLaunchPhase, runLeavePhase]
 
 /-- What a row says of a call that it makes in place, among the values the
 call's arguments have. -/
