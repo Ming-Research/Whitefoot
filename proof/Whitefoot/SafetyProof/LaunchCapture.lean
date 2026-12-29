@@ -18,12 +18,13 @@ theorem capturedValue {tc : TypeCells Ty} {val : Valuation} {s : Store} {act : A
   | some data =>
     obtain ⟨now, sel, reads⟩ := data
     simp only [RefCapture.matchesRecord, eq] at matched
-    obtain ⟨both, same⟩ := Bool.and_eq_true.mp matched
-    obtain ⟨held, keys⟩ := Bool.and_eq_true.mp both
+    obtain ⟨both, same⟩ := Bool.and_eq_true_iff.mp matched
+    obtain ⟨held, keys⟩ := Bool.and_eq_true_iff.mp both
     refine ⟨now, sel, reads, rfl, ?_, List.any_eq_true.mp held⟩
     clear held
     cases v <;> cases sel <;>
-      simp_all [Held.targets, Held.support, Held.base, Held.selectors, Sel.capture]
+      simp [Held.targets, Held.support, Held.base, Held.selectors, Sel.capture] at targets keys same ⊢ <;>
+      grind
 
 variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
