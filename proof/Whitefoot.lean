@@ -2309,6 +2309,14 @@ import Whitefoot.ReadRecords.ItemsProof
 import Whitefoot.ReadRecords.GraphsProof
 import Whitefoot.ReadRecords.ProgramProof
 import Whitefoot.ReadRecords.InstanceNamesProof
+import Whitefoot.ReadBodies.Body
+import Whitefoot.ReadBodies.Exprs
+import Whitefoot.ReadBodies.Launches
+import Whitefoot.ReadBodies.Life
+import Whitefoot.ReadBodies.Releases
+import Whitefoot.ReadBodies.Stmts
+import Whitefoot.ReadBodies.Types
+import Whitefoot.ReadBodies.Unread
 import Whitefoot.SourceCallRows
 import Whitefoot.DescribeProof.WaysKept.CallActs
 import Whitefoot.DescribeProof.WaysKept.Callers
