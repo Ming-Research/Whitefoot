@@ -3,6 +3,7 @@ import Whitefoot.TypeProof.Storage
 import Fixtures.ProgramCallables
 import Fixtures.ProgramRows
 import Whitefoot.ReadProgram.Calls
+import Whitefoot.ReferenceFlow
 
 /-!
 # Calls read from records (FN-2, EFF-5)
@@ -99,6 +100,26 @@ def fieldComparison (field : String) : Option (Option Eff5Fail) := do
 #guard fieldComparison "b" == some none
 #guard fieldComparison "a" == some (some
   ⟨⟨true, .mk (.refParam "p") [.field "a"]⟩, ⟨false, .mk (.refParam "p") [.field "a"]⟩⟩)
+
+/-- The window call needs the target selected by the local reference,
+including the segment selection, even with the real binding types. -/
+def throughAll := bundle (include_str "../../tests/conformance/cases/eff5-pos-window-operation-through-all.wf")
+
+def segmentTarget : Option (List (Option TargetPlace)) := do
+  let b := builtOf given throughAll
+  let f ← b.source.fns.find? (·.name != "main")
+  let r ← recordBody b f
+  let ty ← r.types.binding [0] "all"
+  let prm := rowInputs b (outerOf b) (selectedOf b)
+  let c : FnReads := { prm, src := b.source, f,
+    tys := r.caller.params ++ [(binderName "all" [0], modeOf ty)] }
+  let w := RefFlow.of c
+  guard w.closed
+  return w.targets [3] (binderName "all" [0])
+
+#eval reprStr segmentTarget
+#guard segmentTarget.any fun xs => !xs.isEmpty && xs.all fun x =>
+  x.any fun q => q.place.root == .refParam "s" && q.place.steps.map StepR.tag == [.segAll]
 
 end Kernel.ReadProgram.Fixtures
 
