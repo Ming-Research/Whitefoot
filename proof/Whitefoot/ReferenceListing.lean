@@ -250,6 +250,35 @@ theorem rowStep {src : StepSource} (listed : RefersAsListed c env m L)
 
 #print axioms rowStep
 
+/-- No other frame needs a new input when the row goes on locally
+or starts a nested group. A pending writer may itself be that starter. -/
+theorem besideContinuation (before : ListedFrame c env m L a pt) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (step : stepBy c env m t.id = some n) (live : n.ended = none)
+    (ends : ∀ v, f.point.caller = some (.member v) → f.point.phase ≠ memberReturnPhase)
+    (goes : (∃ p, ctl = .goto p) ∨ ∃ es cells p, ctl = .overlap es cells p)
+    (alive : a ∈ m.store.acts) (other : a ≠ f.act) :
+    ListedFrame c env n (L.step c.code m (.strand t.id) n) a pt := by
+  have frame : rowFrame? m (.strand t.id) = some f := by
+    simp [rowFrame?, run.lookup, run.empty, run.mode, run.frames]
+  refine before.standing (src := .strand t.id) step live ?_ ?_ ?_
+  · intro name apart
+    exact keepsBeside (c := c) alive (by
+      intro g eq
+      cases Option.some.inj (frame.symm.trans eq)
+      exact other) apart
+  · rintro _ _ _ _ ⟨g, v, _, eq, _, role, _, last, _⟩
+    cases Option.some.inj (frame.symm.trans eq)
+    exact (ends v role last).elim
+  · intro name writer d u input pending _ _ g eq same
+    cases Option.some.inj (frame.symm.trans eq)
+    have id := pending.facts.2.1.writerId past.reached run.lookup run.frames same
+    refine ⟨ends, ?_⟩
+    rw [← id, ← same]
+    exact staysOnStack run step goes
+
+#print axioms besideContinuation
+
 /-- An executing row can have unused copies but never a pending input. -/
 theorem running (listed : RefersAsListed c env m L) (past : Followed c env m L)
     (run : Launch.Running c env m t f fs store evs ctl)

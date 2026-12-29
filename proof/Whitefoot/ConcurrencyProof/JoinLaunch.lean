@@ -1887,7 +1887,7 @@ theorem Running.apart (ok : Valid m) (run : Running c env m t f fs store evs ctl
   simp only [Store.rootExists, (rowFacts run.row).1, List.contains_iff_mem] at live
   exact Used.fresh le (ok.acts _ live)
 
-private theorem Running.result (run : Running c env m t f fs store evs ctl)
+theorem Running.result (run : Running c env m t f fs store evs ctl)
     (step : stepBy c env m t.id = some n)
     (result : applyControl env (m.afterRow t.id store evs) (tick t) f fs ctl
       (RowEvent.accesses evs) (effects evs) = .next u (effects evs)) :

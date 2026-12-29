@@ -247,6 +247,51 @@ private theorem unique_holder (ok : FrameReach.Struct m) {x y : Strand SourcePt}
   found_unique ok.nd hx hy ((ok.apart x hx y hy a (List.mem_append_left _ left)).1 a
     (List.mem_append_left _ right) rfl)
 
+/-- A writer taking a step runs on the strand of its launch interval. -/
+theorem Waiting.writerId (h : Waiting m a d u) (reach : Reaches c env (Machine.start c) m)
+    {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    (lookup : m.strand? st.id = some st) (frames : st.frames = f :: fs) (writer : f.act = a) :
+    st.id = u := by
+  obtain ⟨child, get, has, _⟩ := h
+  have top : a ∈ Stack st := by
+    simp only [Stack, FrameReach.keys, frames, List.map_cons, FrameReach.key, writer]
+    exact List.mem_cons_self
+  have eq := unique_holder (struct_reaches reach) (List.mem_of_find?_eq_some lookup)
+    (List.mem_of_find?_eq_some get) top has
+  exact (congrArg Strand.id eq).trans (Lineage.foundId get)
+
+/-- Both a local continuation and a nested launch keep the activation
+on the same strand. This includes a launch with no entries. -/
+theorem staysOnStack {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {store : Store} {evs : List RowEvent} {ctl : Control SourcePt}
+    (run : Launch.Running c env m st f fs store evs ctl)
+    (step : stepBy c env m st.id = some n)
+    (goes : (∃ p, ctl = .goto p) ∨ ∃ es cells p, ctl = .overlap es cells p) :
+    ∃ after, n.strand? st.id = some after ∧ f.act ∈ Stack after := by
+  rcases goes with ⟨p, rfl⟩ | ⟨es, cells, p, rfl⟩
+  · let next := { Launch.tick st with frames := { f with point := p } :: fs }
+    let ready := m.afterRow st.id store evs
+    have result := run.result (u := ready.setStrand next) step rfl
+    have present : ready.strand? st.id = some st := by
+      unfold Machine.strand? ready
+      rw [Machine.afterRow_strands]
+      exact run.lookup
+    rw [result]
+    exact ⟨next, FrameStep.strand?_setStrand_self ready (st := next) rfl present, List.mem_cons_self⟩
+  · have mem := List.mem_of_find?_eq_some run.lookup
+    cases choice : env.overlap f.origin (m.counts f.origin).sites with
+    | true =>
+      refine ⟨_, (Launch.takenExact run choice step).parentAt mem rfl, ?_⟩
+      change f.act ∈ Stack st
+      simp only [Stack, FrameReach.keys, run.frames, List.map_cons, FrameReach.key]
+      exact List.mem_cons_self
+    | false =>
+      refine ⟨_, (Launch.orderedExact run choice step).parentAt mem rfl, ?_⟩
+      simp only [Stack, FrameReach.keys, List.map_append, List.map_cons, FrameReach.key]
+      exact List.mem_append_right _ List.mem_cons_self
+
+#print axioms staysOnStack
+
 /-- A running row cannot be a waiting recipient, even if its recorded
 continuation already names a statement that uses the new binding. -/
 theorem Waiting.not_running (h : Waiting m a d u) (reach : Reaches c env (Machine.start c) m)
