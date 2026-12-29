@@ -41,16 +41,16 @@ def input : ChapterInput where
 
 def σ : StateSetting := input.chapterSetting
 
-/-- The premises of the laws hold of this program. -/
-theorem input_lawful : input.Lawful := by
-  have every : input.inv.decls.all (fun (_, d) => decide ((d.variants.map (·.name)).Nodup ∧
-      (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup)) = true := by decide +kernel
-  have found (id : DeclId) (d : Decl) (h : input.inv.find? id = some d) : (d.variants.map (·.name)).Nodup ∧
+private theorem lawfulOfNames (ds : List (String × Decl))
+    (every : (Inventory.of ds).decls.all (fun (_, d) => decide ((d.variants.map (·.name)).Nodup ∧
+      (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup)) = true) :
+    ChapterInput.Lawful { input with inv := Inventory.of ds } := by
+  have found (id : DeclId) (d : Decl) (h : (Inventory.of ds).find? id = some d) : (d.variants.map (·.name)).Nodup ∧
       (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup := by
     obtain ⟨e, he, eq⟩ := Option.map_eq_some_iff.1 h
     subst eq
     exact of_decide_eq_true (List.all_eq_true.1 every e (List.mem_of_find?_eq_some he))
-  refine ⟨⟨own.map fun (n, d) => (bundleModule, n, d), rfl⟩, fun id d h => (found id d h).1,
+  refine ⟨⟨ds.map fun (n, d) => (bundleModule, n, d), rfl⟩, fun id d h => (found id d h).1,
     fun id d h => (found id d h).2, fun x h => ?_,
     (fun _ op _ _ _ _ _ _ _ _ _ h => nomatch (show (none : Option String) = some op from h)),
     (fun _ op _ _ _ _ _ _ _ _ _ h => nomatch (show (none : Option String) = some op from h))⟩
@@ -59,9 +59,38 @@ theorem input_lawful : input.Lawful := by
     decide +kernel
   · simp [input, name] at h
 
+/-- The premises of the laws hold of this program. -/
+theorem input_lawful : input.Lawful := lawfulOfNames own (by decide +kernel)
+
 def ownTy (n : String) : Ty := .named (.program bundleModule n) [] [] []
 def byte (n : Int) : Owned := .int 8 false n
 def full (ns : List Int) : List (Option Owned) := ns.map fun n => some (byte n)
+
+/-- A declaration the source reader cannot produce. The field lookup reads
+the struct fields, but the fit reads the variant at the held tag. -/
+private def mixedDecls : List (String × Decl) :=
+  [("Mixed", { fields := [{ name := "x", ty := Ty.u8 }],
+      variants := [{ name := "A" }, { name := "B", fields := [{ name := "y", ty := .int 16 false }] }] })]
+
+private def mixed := { input with inv := Inventory.of mixedDecls }
+private def mixedTy := MT.owned (ownTy "Mixed")
+private def payload (x : Owned) := Owned.agg false 1 (.full x .nil)
+
+theorem mixed_refutes : ¬ ChapterPartPresent ∧ ¬ ChapterParts ∧ ¬ ChapterPartReplaced := by
+  have law : mixed.Lawful := lawfulOfNames mixedDecls (by decide +kernel)
+  refine ⟨fun h => ?_, fun h => ?_, fun h => ?_⟩
+  · have bad := h mixed law mixedTy (.owned Ty.u8) (.agg false 0 .nil) (.field "x") [0]
+      (by decide +kernel) rfl
+    cases bad
+  · have bad := h mixed law (fun _ => none) (payload (.int 16 false 256)) mixedTy [.field "x"] [0]
+      (.owned Ty.u8) (.int 16 false 256) (by decide +kernel) rfl rfl
+    cases bad
+  · have lead : TypeLeads mixed.chapterSetting (tagsIn (payload (.int 16 false 256))) mixedTy [0]
+        (.owned Ty.u8) :=
+      .cons [0] [] (.owned Ty.u8) (.owned Ty.u8) (.field "x" 0 _ rfl) (.nil _ _)
+    have bad := h mixed law (payload (.int 16 false 256)) (byte 1) (payload (byte 1)) mixedTy
+      (.owned Ty.u8) [0] (by decide +kernel) lead rfl (by decide +kernel) rfl
+    cases bad
 
 /-- A storage value of the machine's layout, `slots` its slots. -/
 def storage (len cap head : Int) (slots : List (Option Owned)) : Owned :=
