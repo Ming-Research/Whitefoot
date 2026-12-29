@@ -67,7 +67,7 @@ theorem locations_direct (wf : S.WellFormed = true) (hx : S.has x = true)
     runLoc (rootLoc (keyedRef S x) t) t.capture.steps t.capture.mode? ∈ S.locationsOf t x := by
   refine target_mem wf hx ht ?_
   cases h : t.capture with
-  | element _ _ => rw [h] at noParent; cases noParent
+  | element _ _ | entries _ _ => rw [h] at noParent; cases noParent
   | saved l => exact absurd h (fresh l)
   | interval m a b y =>
     rw [h] at noParent

@@ -23,7 +23,7 @@ theorem act_names (laws : StateLaws σ) (entries : HasEntry S) (act : Act σ) : 
   have params : FormalTypes S := entries.params laws cover
   refine (?_ : NamesAct S act) made wf formed coded kept a b v w cover lasts was taken output after caps typed
   cases act with
-  | constant => exact False.elim coded
+  | constant | entries => exact False.elim coded
   | read => exact read_names laws _ _ _
   | form => exact form_names laws params _ _ _ _ _
   | formRange => exact formRange_names laws params _ _ _ _ _ _ _

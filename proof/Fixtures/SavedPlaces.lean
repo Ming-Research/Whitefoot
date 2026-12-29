@@ -85,13 +85,16 @@ theorem headerPlaced_of {σ : StateSetting} {entering input : State σ} {h : Hea
 
 /-- The places judged at each arrival at a header along the run of a program's
 `main`. A control changes the header (`alter`), as nothing else of the run. The
-code must refer to no length of selected entries, as the proof of the statement
-asks (`Reader.NoLengthReferences`). -/
+transfers must satisfy both `Reader.NoLengthReferences` and
+`Reader.NoEntrySelections`. -/
 def placesAlong (text : String) (alter : HeaderInfo → HeaderInfo := id) (prm : RowParams := DeclaredPlaces.params) :
     Except String (List Place_) := do
   let r ← followRun prm text
-  if !(r.sym.transfers ObligationProblem.derives).all fun (_, st, acts) => st.all (·.formsNoLength acts) then
+  let transfers := r.sym.transfers ObligationProblem.derives
+  if !transfers.all fun (_, st, acts) => st.all (·.formsNoLength acts) then
     .error "a length of selected entries is referred to"
+  if transfers.any fun (_, st, acts) => st.isSome && acts.any Act.selectsEntries then
+    .error "entries are selected from a map"
   let found ← r.carries.zipIdx.mapM fun ((k, i) : FactsCarry × Nat) =>
       show Except String (List Place_) from do
     let some f := atPoint k.prev | return []

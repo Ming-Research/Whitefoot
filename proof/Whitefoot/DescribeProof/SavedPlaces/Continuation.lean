@@ -22,7 +22,7 @@ def NamesStep (R : Reader) (src : SourceProgram) : Prop :=
     NamesAct (S.applyAll pre) act
 
 theorem transfer_saved (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src) (types : TypesStep R src) (step : NamesStep R src)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src) (types : TypesStep R src) (step : NamesStep R src)
     {p : SPt} {S : State (R.setting src)} {acts : List (Act (R.setting src))}
     (mem : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src))
     (wf : S.WellFormed = true) {a b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
@@ -35,7 +35,7 @@ theorem transfer_saved (know : FormalsApart.RunsKnown R src) (accepts : R.Accept
   exact ⟨⟨A, al⟩, saved.captured, saved.typed.1, saved.named.1⟩
 
 theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (ways : KeepsWays R src env start m prior) (plain : R.NoLengthReferences src)
+    (ways : KeepsWays R src env start m prior) (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
     (types : TypesStep R src) (step : NamesStep R src)
     (validity : ReturningValidity R src (m :: prior)) (resume : ReturningEmptyTags R src (m :: prior))
     {s : StrandId} {act : ActId}
@@ -92,7 +92,7 @@ theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
 /-- A previously visited header has coverage. Recover the live input
 from the transfer ending there and use the actual summary choices. -/
 theorem header_names (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src) (types : TypesStep R src)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src) (types : TypesStep R src)
     (live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => AtActivation act True)) :
     HeaderNames R src (m :: prior) := by
   intro s act q e eacts h est p acts st a b before out into entering input state trace taken named
@@ -139,7 +139,7 @@ theorem header_names (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
 /-- Supply both visits with the invariant at the end of the actual
 transfer, before choosing any valuation for the new header. -/
 theorem inputs_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (ways : KeepsWays R src env start m prior) (plain : R.NoLengthReferences src)
+    (ways : KeepsWays R src env start m prior) (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
     (types : TypesStep R src) (step : NamesStep R src)
     (validity : ReturningValidity R src (m :: prior)) (resume : ReturningEmptyTags R src (m :: prior))
     (live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => AtActivation act True)) :

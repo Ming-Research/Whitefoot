@@ -28,7 +28,7 @@ theorem one_mono {keyed : Bool} {f g : String → List HeaderLoc} {t : RefTarget
     cases p with
     | none => exact fun _ h => h
     | some y => exact below y (inc y rfl) _ _
-  | element y way => exact below y (inc y rfl) _ _
+  | element y _ | entries y _ => exact below y (inc y rfl) _ _
   | _ => exact fun _ h => h
 
 theorem filtered_mono (wf : S.WellFormed = true) (hx : S.has x = true) {f g : RefTarget → Bool}

@@ -9,7 +9,7 @@ import Whitefoot.HeaderStatements
 visit of a stretch of the run since the header. Of what they take,
 `HeaderPartsFollow` is proved. `SavedPlacesNamed`, `ReferencesSelect` and
 `ReferentsTyped` are proved of a program with `Reader.NoLengthReferences` and
-stay open for the others (#2268). `WaysKept` and `HeadersLedAlike` are open.
+`Reader.NoEntrySelections` and stay open for the others (#2268, #2257). `WaysKept` and `HeadersLedAlike` are open.
 -/
 
 namespace Kernel

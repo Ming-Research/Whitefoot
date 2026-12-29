@@ -141,7 +141,7 @@ theorem saved_step (laws : StateLaws σ) {act : Act σ} (entries : HasEntry S)
 /-- Both an ordinary edge and the acts after a call start without any
 temporary of known location. The call result has no reference target. -/
 theorem named_with_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src) (types : TypesStep R src)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src) (types : TypesStep R src)
     {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
     (transfer : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
     (wf : st.WellFormed = true)
@@ -171,7 +171,7 @@ theorem named_with_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.Acc
     cases known
 
 theorem named_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src) (types : TypesStep R src)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src) (types : TypesStep R src)
     {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
     (transfer : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
     (wf : st.WellFormed = true)
@@ -197,7 +197,7 @@ theorem saved_at (know : FormalsApart.RunsKnown R src) {p : SPt} {st : State (R.
 live references at the actual input, without a separate proof that
 Lasts with an empty temporary list is closed under every run step. -/
 theorem actsKeep_of (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src) (types : TypesStep R src)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src) (types : TypesStep R src)
     (alive : ∀ s act, RunKeeps R src s act ms (fun _ => AtActivation act True))
     (step : ∀ p st xs act ys, (p, some st, xs ++ act :: ys) ∈ (R.symbolic src).transfers (R.derives src) →
       NamesAct (st.applyAll xs) act) : ActsKeep R src ms := by
