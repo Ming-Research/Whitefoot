@@ -33,12 +33,13 @@ open StateProof.CallWrites (chosenTargets pathOf)
 
 /-- A supplied entry is identified by the target at the actual call site.
 Keep the declaration and its layout together for the comparison at entry. -/
-def SuppliedAt (R : Reader) (src : SourceProgram) (caller entry : SourcePt) : Prop :=
+def SuppliedAt (R : Reader) (src : SourceProgram) (caller entry : SourcePt)
+    (passed : List (String × Held)) : Prop :=
   ∃ offset t sig ty written d, (R.params src).target caller.fn offset = some t ∧
     t.kind = .supplied entry ∧ EntryCalls.Gives R src caller false t.name ∧
     R.declaration src t.name = some (sig, ty, written) ∧
     (R.stateParams src).declared t.name = some d ∧ DeclarationAgrees R src t sig ty written d ∧
-    R.EntersWith src entry sig ∧ ¬ R.InSource src entry ∧
+    R.EntersWith src entry sig ∧ ¬ R.InSource src entry ∧ t.Binds passed ∧
     ∃ path, EntryCalls.AtToken (R.params src) (R.source src) caller offset path
 
 /-- The entry immediately after this call and the path from there
@@ -197,7 +198,7 @@ def Restores (b : BodyReturn R src m prior) (D : Place → Prop) (a2 : ArrivalAt
 is the one the symbolic call names, the arguments are apart where its row
 writes one, and what it changed lies under the places the call lists. -/
 def SuppliedKept (b : BodyReturn R src m prior) : Prop :=
-  SuppliedAt R src b.g.point b.entry →
+  SuppliedAt R src b.g.point b.entry b.passed →
     ((∃ sig, R.SignatureOf src b.entry b.info.callee sig) ∧
       comparedApart (R.setting src) b.info.sig b.store b.params = true) ∧
     ∃ D : Place → Prop, (∀ d, D d → KeptRoot b.s b.under.holding b.k.act d.root) ∧

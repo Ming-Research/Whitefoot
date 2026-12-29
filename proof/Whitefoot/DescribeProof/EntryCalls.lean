@@ -737,13 +737,13 @@ theorem row_fired (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt}
     (by rw [named]; exact found_fn reads hf) named stands (symEdges_later stands some_)) ran⟩
 
 /-- Keep the expression's token when moving from evaluation to the target table. -/
-def EntryAt (prm : RowParams) (src : Source) (p entry : SourcePt) (name : String) : Prop :=
+def EntryAt (prm : RowParams) (src : Source) (p entry : SourcePt) (name : String) (args : List (String × Held)) : Prop :=
   (∃ g ∈ src.fns, entry = entryOf g ∧ g.name = name) ∨
     ∃ offset t, prm.target p.fn offset = some t ∧ t.kind = .supplied entry ∧ t.name = name ∧
-      ∃ path, AtToken prm src p offset path
+      t.Binds args ∧ ∃ path, AtToken prm src p offset path
 
 theorem EntryAt.forget {prm : RowParams} {source : Source} {p entry : SourcePt} {name : String}
-    (h : EntryAt prm source p entry name) : EntryOf prm source p.fn entry name := by
+    {args : List (String × Held)} (h : EntryAt prm source p entry name args) : EntryOf prm source p.fn entry name := by
   rcases h with own | ⟨offset, t, target, kind, eq, _⟩
   · exact .inl own
   · exact .inr ⟨offset, t, target, kind, eq⟩
@@ -751,16 +751,16 @@ theorem EntryAt.forget {prm : RowParams} {source : Source} {p entry : SourcePt} 
 theorem entry_at {prm : RowParams} {source : Source} {p entry : SourcePt} {f : SourceFn}
     {s e : Tree} {marked : Bool} (found : source.fn? p.fn = some f) (named : p.fn = f.name)
     (stmt : stmtAt f.body p.pos = some s) (placed : Placed prm source f p s e)
-    (enters : Enters prm source f.name marked e entry) :
-    ∃ name, Names prm source f.name marked e name ∧ EntryAt prm source p entry name := by
-  obtain ⟨ck, kids, mark, ⟨n, g, callee, fn, point⟩ | ⟨n, t, callee, inst, kind⟩⟩ := enters
+    {args : List (String × Held)} (enters : Enters prm source f.name marked e entry args) :
+    ∃ name, Names prm source f.name marked e name ∧ EntryAt prm source p entry name args := by
+  obtain ⟨ck, kids, mark, ⟨n, g, callee, fn, point⟩ | ⟨n, t, callee, inst, kind, binds⟩⟩ := enters
   · have eq : g.name = n := by simpa using List.find?_some fn
     exact ⟨n, ⟨ck, kids, mark, .inl callee⟩, .inl ⟨g, List.mem_of_find?_eq_some fn, point, eq⟩⟩
   · obtain ⟨tok, token, target⟩ := Option.bind_eq_some_iff.mp inst
     obtain ⟨c, which, first⟩ := Option.bind_eq_some_iff.mp token
     rw [← named] at target
     exact ⟨t.name, ⟨ck, kids, mark, .inr ⟨n, t, callee, inst, rfl⟩⟩,
-      .inr ⟨tok.start, t, target, kind, rfl, _, f, s, e, ck, c, tok, found, stmt, placed, kids,
+      .inr ⟨tok.start, t, target, kind, rfl, binds, _, f, s, e, ck, c, tok, found, stmt, placed, kids,
         which, first, rfl, rfl⟩⟩
 
 /-- A row of an accepted source at a point the program reaches that begins an
@@ -772,8 +772,8 @@ theorem row_begins_at (accepts : R.Accepts src) (reads : R.Reads src) {p : Sourc
     {store store' : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (ran : execRow reach (sourceRowOf (R.params src) (R.source src) posInfo p act) store [] = .ok store' events ctl) :
     match ctl with
-    | .call entry _ _ _ => ∃ name, EntryAt (R.params src) (R.source src) p entry name ∧ Gives R src p false name
-    | .start entry _ _ _ _ => ∃ name, EntryAt (R.params src) (R.source src) p entry name ∧ Gives R src p true name
+    | .call entry args _ _ => ∃ name, EntryAt (R.params src) (R.source src) p entry name args ∧ Gives R src p false name
+    | .start entry args _ _ _ => ∃ name, EntryAt (R.params src) (R.source src) p entry name args ∧ Gives R src p true name
     | .tail .. => False
     | _ => True := by
   obtain ⟨f, hf, named, s0, stands, fired⟩ := row_fired accepts reads caller state ran
