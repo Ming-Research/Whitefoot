@@ -381,6 +381,17 @@ def row : EffRow := [ent .reads "a" [.index "i"], ent .writes "b" [.part .next],
 /-- One element of three, at a head that is not the first slot. -/
 def filled : Held := held 1 1 [none, some 7, none]
 
+-- Remove the indexed read from the call below. The only comparison
+-- parts covering the old element are traversal prefixes. They are
+-- needed for separation but cannot authorize the read [WIN-2].
+private def nextOnly : Option (Bool × Bool × Bool) := do
+  let parts ← comparisonParts (windows [] writes) (sig [] writes) (store filled) (params [] writes 0 1)
+  let covers := fun (k : Nat) => parts.filter fun p =>
+    p.place.covers ((pl "w").below (Layout.slotPath k))
+  return (!(covers 1).isEmpty, (covers 1).all (·.support), (covers 2).any (·.writes))
+
+#guard nextOnly == some (true, true, true)
+
 #guard (eff5Check (answers true) (callee row) (site "w" "w")).isNone
 #guard pairsApart false (realization true 0 1) (machine filled) (site "w" "w") (callee row)
 

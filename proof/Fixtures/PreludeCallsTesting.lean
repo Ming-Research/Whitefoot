@@ -334,6 +334,29 @@ private def replaceLast (wrapped : Bool) (xs : List Nat) : Option Bool := do
 
 private def cells := L3.actualCells (Inventory.of []) (fun _ => none)
 
+-- Isolate a slot consumption from both the old whole write and any
+-- operation record. Only the element going out of bounds loses its
+-- value during the call. The slot itself continues to exist.
+private def slotOnly (xs : List Nat) : Option (Bool × Bool × Bool) := do
+  let w := here "w"
+  let first := w.below (Layout.slotPath 0)
+  let old := window 2 0 (bytes xs)
+  let short := window 2 0 (bytes xs.dropLast)
+  let final := window 2 0 (bytes (xs.dropLast ++ [7]))
+  let c ← LinkedCode.ofInstances (Inventory.of []) {} 0 [] fun _ i _ =>
+    match i with
+    | 0 => .write w (.owned old) <| .write (here "first") (.ref first) (.finish (.goto (.source 1)))
+    | 1 => shortenWindow w old short (.finish (.goto (.source 2)))
+    | _ => extendWindow w short final none (.finish (.ret [.unit]))
+  let .outOfFuel mid := run c {} 2 | none
+  let .ended (.owned .unit) m := runFrom c {} 3 mid | none
+  guard (mid.store.get? w == own short && mid.store.placeExists first && m.store.get? w == own final)
+  let fit := fun s => selFitsExcept cells s [] u8 (some (.one first))
+  return (fit mid.store, fit m.store, refValid m.trace (here "first").root)
+
+#guard slotOnly [1] == some (false, true, false)
+#guard slotOnly [1, 2] == some (true, true, true)
+
 private def splitEmpty : Option (Bool × Bool) := do
   let w := here "w"
   let empty := fun (i : Nat) (x : String) (next : Row PC) =>
