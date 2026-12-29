@@ -70,7 +70,8 @@ theorem SupportWindow.row (d : RowDone C P T) {w : Ongoing d.R} (h : SupportWind
     {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers)
     (addr : RowEdit.addressTy d.R.tc d.m.store (d.R.rootTy w.below d.m.store) c = some b) :
     RowEdit.addressTy d.R.tc d.store (d.R.rootTy w.below d.store) c = some b ∧
-      ownedAt d.store (c.below [j]) = ownedAt d.m.store (c.below [j]) := by
+      ownedAt d.store (c.below [j]) = ownedAt d.m.store (c.below [j]) ∧
+      ∀ a ∈ RowEvent.accesses d.events, a.kind ≠ .read → a.place.overlaps (c.below [j]) = false := by
   have found : d.m.strand? w.call.strand = some d.st := by rw [← strand]; exact d.running.2.2.1
   obtain ⟨above, g, shape, act, point, _⟩ := during.parts found
   have low : w.below <:+ d.st.frames := by rw [shape]; exact ⟨above ++ [g], by simp⟩
@@ -101,9 +102,49 @@ theorem SupportWindow.row (d : RowDone C P T) {w : Ongoing d.R} (h : SupportWind
   have full : RowEdit.addressTy d.R.tc d.m.store (RowKept.startTy d.toRowContext) c = some b :=
     (RowOperands.addressTy_congr rfl types).symm.trans addr
   obtain ⟨_, elem⟩ := h.elem
-  obtain ⟨next, kept⟩ := support_row d outside off full elem h.slot h.len
+  obtain ⟨next, kept, accesses⟩ := support_row d outside off full elem h.slot h.len
   rw [UpdateReturn.row_types stack later]
-  exact ⟨(RowOperands.addressTy_congr rfl types).trans next, kept⟩
+  refine ⟨(RowOperands.addressTy_congr rfl types).trans next, kept, ?_⟩
+  intro a mem
+  obtain ⟨x, rfl⟩ := SelectionKept.access_of d.toRowRun mem
+  exact accesses x
+
+/-- A write event on the old root that meets the auxiliary location
+must come from the control after a row or from host production. -/
+theorem SupportWindow.control {m n : Machine P} {e : Event} {a : Access}
+    (h : SupportWindow w c j b) (during : w.At m) (reach : R.Reached m)
+    (live : m.ended = none) (history : R.AgreedRun m)
+    (addr : RowEdit.addressTy R.tc m.store (R.rootTy w.below m.store) c = some b)
+    (leaves : w.Leaves m n e) (kind : e.kind = .access a) (write : a.kind ≠ .read)
+    (hit : a.place.overlaps (c.below [j]) = true) :
+    (∃ st k above g, m.strand? w.call.strand = some st ∧ st.frames = k :: above ++ g :: w.below ∧
+      a.place ∈ k.dests) ∨ w.HostNames m a.place := by
+  rcases leaves.source with apart | ⟨st, f, callers, store, evs, ctl, ev, found, pending, mode, stack, res, mem, made⟩ |
+    ⟨st, k, above, g, d, found, stack, hd, made⟩ | ⟨q, host, made⟩
+  · have same : a.place.root = c.root := by
+      by_contra ne
+      have miss : a.place.overlaps (c.below [j]) = false := ov_overlaps_false fun eq => (ne eq).elim
+      exact Bool.false_ne_true (miss.symm.trans hit)
+    exact (apart.2.1 a kind write (.inl (by rw [same]; exact h.old))).elim
+  · have access : a ∈ RowEvent.accesses evs := by
+      rw [kind] at made
+      cases ev with
+      | access x u =>
+        cases made
+        exact List.mem_filterMap.mpr ⟨_, mem, rfl⟩
+      | refBind => cases made
+    have run : RunningFrame R.code R.env m w.call.strand st f :=
+      ⟨reach.2.2.1, live, found, pending, mode, callers, stack⟩
+    obtain ⟨fn, j', body, node, i, out, here⟩ := SharesKept.at_of reach run res
+    let d : RowDone C P T := SharesKept.contextOf reach history run stack res here
+    have miss := (SupportWindow.row d h during rfl stack addr).2.2 a access write
+    exact (Bool.false_ne_true (miss.symm.trans hit)).elim
+  · rw [kind] at made
+    cases made
+    exact .inl ⟨st, k, above, g, found, stack, hd⟩
+  · rw [kind] at made
+    cases made
+    exact .inr host
 
 omit [Code C P] in
 /-- A result written after the returning frame has been removed. -/

@@ -304,18 +304,25 @@ private theorem takes_none (respects : Respects d k) (x : RowAccess d.toRowRun)
       Nat.lt_of_lt_of_le below_lt (ov_covers_iff.mp hit).2.length_le
     exact window _ (ov_covers_trans (ov_covers_below _ _) hit) lt (ov_covers_refl _)
 
-/-- An access of the row that is no read replaces no proper ancestor of a kept
-place, and one that takes a value away covers none. -/
-theorem access_keeps (respects : Respects d k) (x : RowAccess d.toRowRun) (read : x.access.kind ≠ .read) {q : Place}
-    (kept : k.kept q) : Protected x.access.place q ∧
-      (x.access.kind = .consume → x.access.updateTarget = false → x.access.place.covers q = false) := by
+/-- Retain the prefix and the edit together, so that both addresses
+in a comparison can be interpreted at the access itself. -/
+theorem access_step (respects : Respects d k) (x : RowAccess d.toRowRun) (read : x.access.kind ≠ .read) :
+    Chain k d.R.tc (startTy d.toRowContext) d.m.store x.before ∧
+      Step k d.R.tc (startTy d.toRowContext) x.before x.access.place x.after := by
   have inside : (RowEvent.accesses x.prior).length ≤ (RowEvent.accesses d.events).length := by
     obtain ⟨more, whole⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
     rw [whole]
     simp only [RowEvent.accesses, List.filterMap_append, List.length_append]
     omega
-  have step := step_at respects x read
-    (d.toRowRun.prefix_invariant (Q := Reach d k) .start (Reach.advance respects) _ inside x.path rfl)
+  have reach := d.toRowRun.prefix_invariant (Q := Reach d k) .start (Reach.advance respects) _ inside x.path rfl
+  exact ⟨reach.chain, step_at respects x read reach⟩
+
+/-- An access of the row that is no read replaces no proper ancestor of a kept
+place, and one that takes a value away covers none. -/
+theorem access_keeps (respects : Respects d k) (x : RowAccess d.toRowRun) (read : x.access.kind ≠ .read) {q : Place}
+    (kept : k.kept q) : Protected x.access.place q ∧
+      (x.access.kind = .consume → x.access.updateTarget = false → x.access.place.covers q = false) := by
+  have step := (access_step respects x read).2
   exact ⟨step.protect q kept, fun kind mark => takes_none respects x step kind mark kept⟩
 
 /-- An access of the row takes no kept target of a reference nor its kept
