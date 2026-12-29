@@ -273,6 +273,15 @@ def keys : Owned := Prelude.KeySet.owned { capacity := 4, bytes := 64, keys := [
 
 /-! ## Two values that hold the same variants and integers (`equal_values`) -/
 
+/-- A type outside the domain of the summary table. Box takes no const
+argument. Its layout still holds a float, which fails value equality even
+against itself. -/
+def extraConstBox := Ty.prelude "Box" [.float 32] [.lit 1]
+def boxedFloat : Owned := .agg true 0 (.full (.float 32 0x3F800000) .nil)
+
+#guard typed extraConstBox boxedFloat && σ.isEquality (.owned extraConstBox) &&
+  !eqValue boxedFloat boxedFloat
+
 /-- Without its premise that the type is an equality type the law fails at a
 float: `1.0` is no value equal to itself there. -/
 theorem float_not_equal :
