@@ -466,22 +466,25 @@ theorem row_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {
 /-! ### A measure's read -/
 
 /-- What `State.measureRead` adds of a value whose type the state has. -/
-structure MeasureSpec (st : State σ) (name x m : String) (T : State σ) : Prop where
+structure MeasureSpecAt (st : State σ) (name x m base : String) (T : State σ) : Prop where
   kept : Kept st T
   canon : ∀ y, T.canon y = st.canon y
   sub : ∀ n ∈ st.nodes, n ∈ T.nodes
   made : ∀ ty, st.tyOf (st.canon x) = some ty →
-    (⟨name, .val (.measure (st.canon x) m), σ.int 64 false⟩ : SNode σ) ∈ T.nodes
+    (⟨name, .val (.measure base m), σ.int 64 false⟩ : SNode σ) ∈ T.nodes
   facts : ∀ f ∈ T.facts, f ∈ st.facts ∨ ∃ ty, st.tyOf (st.canon x) = some ty ∧
     (f.stated ∈ typeFacts σ name (σ.int 64 false) ∨
       ∃ rel ∈ σ.measureFacts ty m (T.termOf (st.canon x)) (.name name), f.stated = .rel rel ∧ f.source = .measure)
 
-theorem measureSpec_of_rels {st : State σ} {name x m : String} {ty : σ.Ty} {T : State σ}
+abbrev MeasureSpec (st : State σ) (name x m : String) :=
+  MeasureSpecAt st name x m (st.canon x)
+
+theorem measureSpec_of_rels {st : State σ} {name x m base : String} {ty : σ.Ty} {T : State σ}
     (hhas : st.has name = false) (hne : ∀ y, name ≠ entryVerName y) (hty : st.tyOf (st.canon x) = some ty)
-    (h : RelsAdded (st.addValue name (.measure (st.canon x) m) (σ.int 64 false))
-      (σ.measureFacts ty m ((st.addValue name (.measure (st.canon x) m) (σ.int 64 false)).termOf (st.canon x))
-        (.name name)).zipIdx .measure T) : MeasureSpec st name x m T := by
-  have hnodes := addValue_new_nodes st name (.measure (st.canon x) m) (σ.int 64 false) hhas
+    (h : RelsAdded (st.addValue name (.measure base m) (σ.int 64 false))
+      (σ.measureFacts ty m ((st.addValue name (.measure base m) (σ.int 64 false)).termOf (st.canon x))
+        (.name name)).zipIdx .measure T) : MeasureSpecAt st name x m base T := by
+  have hnodes := addValue_new_nodes st name (.measure base m) (σ.int 64 false) hhas
   refine ⟨(addValue_kept st name _ _ hne).trans h.kept, fun y => ?_, fun n hn => ?_, fun _ _ => ?_, fun f hf => ?_⟩
   · rw [canon_of_aliases h.aliases, addValue_canon]
   · rw [h.nodes, hnodes]
@@ -497,7 +500,8 @@ theorem measureSpec_of_rels {st : State σ} {name x m : String} {ty : σ.Ty} {T 
       exact mem_of_mem_zipIdx hi
 
 theorem measureRead_spec (st : State σ) (name x m : String) (hhas : st.has name = false)
-    (hne : ∀ y, name ≠ entryVerName y) : MeasureSpec st name x m (st.measureRead name x m) := by
+    (hne : ∀ y, name ≠ entryVerName y)
+    (base : String := st.canon x) : MeasureSpecAt st name x m base (st.measureRead name x m base) := by
   unfold State.measureRead
   dsimp only
   split

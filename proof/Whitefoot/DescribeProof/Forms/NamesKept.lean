@@ -150,7 +150,7 @@ theorem keepsNames_readInto (st : State σ) {name : String} (free : st.aliases.l
       · exact .refl st
   · exact .refl st
 
-theorem keepsNames_measureRead (st : State σ) (name x m : String) : KeepsNames st (st.measureRead name x m) := by
+theorem keepsNames_measureRead (st : State σ) (name x m : String) (base : String := st.canon x) : KeepsNames st (st.measureRead name x m base) := by
   unfold State.measureRead
   dsimp only
   split
@@ -318,7 +318,7 @@ theorem keepsNames_measuresRead : ∀ (n : Nat) (todo : List (String × String))
     unfold State.measuresRead
     dsimp only
     split
-    · exact (keepsNames_measureRead _ _ _ _).trans (keepsNames_measuresRead n _ _)
+    · exact (keepsNames_measureRead _ _ _ _ (st.scalarBase y m)).trans (keepsNames_measuresRead n _ _)
     · exact keepsNames_measuresRead n _ _
 
 theorem keepsNames_measuresRestated (st : State σ) : KeepsNames st st.measuresRestated := by
