@@ -10,8 +10,8 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {m n p q r : Machine P}
 /-- Each edge avoids the activation of the binding, even if the
 binding is empty at both cuts. -/
 inductive Avoid (c : C) (env : Env) (root : Root) : Machine P → Machine P → Prop where
-  | nil (m) : Avoid c env root m m
-  | cons {m n p s} : stepAt c env.unordered m s = some n → stepEvents m n = [] →
+  | nil (m : Machine P) : Avoid c env root m m
+  | cons {m n p : Machine P} {s : StepSource} : stepAt c env.unordered m s = some n → stepEvents m n = [] →
       (∀ act ∈ m.stepActs n s.concerns, ∀ name, root ≠ .binding act name) →
       Avoid c env root n p → Avoid c env root m p
 
@@ -99,5 +99,50 @@ theorem Silent.lift (path : Silent c env m n) (I : Inputs c env) (reach : Reache
       obtain ⟨d', more, al⟩ := suffix.copy ((reach.tail next).tail side.stepN)
         ((reach.tail step).tail left) alike.symm
       exact ⟨d', .cons left silent more, al.symm.trans eq⟩
+
+end Kernel.AccessComparison
+
+namespace Kernel.AccessComparison
+
+variable {C P : Type} [Code C P] {c : C} {env : Env} {m n p q : Machine P} {a : StepSource}
+
+/-- The extensions are available to readers with their own local laws. -/
+def Compared (c : C) (env : Env) (root : Root) (m n : Machine P) : Prop :=
+  ∃ u v, Avoid c env root m u ∧ Avoid c env root n v ∧
+    Reached c env u ∧ Reached c env v ∧ Machine.Alike u v
+
+theorem Compared.read {root : Root} {α : Type} {f : Machine P → α}
+    (h : Compared c env root m n) (left : Reached c env m) (right : Reached c env n)
+    (law : LocalRead c env root f) : f m = f n := by
+  obtain ⟨_, _, x, y, u, v, same⟩ := h
+  exact (x.read left law).trans ((law.alike u v same).trans (y.read right law).symm)
+
+/-- At a common extension both replays have the same source.
+Functionality fixes the whole event block, up to scope-end order. -/
+theorem Meet.visible (h : Meet c env m n) (I : Inputs c env)
+    (left : Reached c env m) (right : Reached c env n) (free : ¬ Race m.trace)
+    (free' : ¬ Race n.trace) (x : stepAt c env.unordered m a = some p)
+    (y : stepAt c env.unordered n a = some q) (live : a ≠ .terminate)
+    (vx : stepEvents m p ≠ []) (vy : stepEvents n q ≠ []) :
+    EventsAlike (stepEvents m p) (stepEvents n q) ∧ p.ended = q.ended ∧
+    (∀ e ∈ stepEvents m p, ∀ root, e.names root → Compared c env root m n) ∧
+    (p.ended = none → Meet c env p q) := by
+  obtain ⟨u, v, l, r, same⟩ := h
+  have ru := l.reached left
+  have rv := r.reached right
+  obtain ⟨w, sw, ew, endw, aw, postw⟩ := l.lift I left free x live vx
+  obtain ⟨d, sd, ed, endd, ad, postd⟩ := r.lift I right free' y live vy
+  obtain ⟨j, sj, label, al⟩ := alikeRespectsSteps C P c env u v w a ru rv same sw
+  obtain rfl := Option.some.inj (sd.symm.trans sj)
+  have blocks := (ew.symm.trans label.2.1.symm).trans ed
+  have ends := endw.symm.trans (al.ended.trans endd)
+  refine ⟨blocks, ends, ?_, ?_⟩
+  · intro e he root names
+    obtain ⟨e', he', like⟩ := blocks.symm.mem he
+    exact ⟨u, v, aw e he root names, ad e' he' root (like.names names), ru, rv, same⟩
+  · intro run
+    obtain ⟨_, l', x'⟩ := postw run
+    obtain ⟨_, r', y'⟩ := postd (ends.symm.trans run)
+    exact ⟨_, _, l', r', x'.trans (al.trans y'.symm)⟩
 
 end Kernel.AccessComparison

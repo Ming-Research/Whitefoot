@@ -13,8 +13,8 @@ abbrev Reached (c : C) (env : Env) (m : Machine P) :=
   Reaches c env.unordered (Machine.start c) m
 
 inductive Silent (c : C) (env : Env) : Machine P → Machine P → Prop where
-  | nil (m) : Silent c env m m
-  | cons {m n p s} : stepAt c env.unordered m s = some n → stepEvents m n = [] →
+  | nil (m : Machine P) : Silent c env m m
+  | cons {m n p : Machine P} {s : StepSource} : stepAt c env.unordered m s = some n → stepEvents m n = [] →
       Silent c env n p → Silent c env m p
 
 theorem quiet_trace (reach : Reaches c env (Machine.start c) m)
