@@ -138,6 +138,7 @@ def ring : Owned := storage 3 4 2 [some (byte 7), none, some (byte 5), some (byt
 -- Words that say it holds five elements in four slots give it no last one, for
 -- that would be the slot of the first.
 #guard rows ringT (storage 5 4 0 (full [5, 6, 7, 8])) (.window "last") == none
+#guard !typed ringT (storage 5 4 0 (full [5, 6, 7, 8]))
 #guard σ.slot (.owned ringT) (storage 5 4 0 (full [5, 6, 7, 8])) 0 == some 0
 #guard !typed ringT (storage 3 4 1 [some (byte 7), none, some (byte 5), some (byte 6)])
 -- A head past the capacity, though the elements lie where it would put them.
@@ -206,10 +207,7 @@ def paged : Owned := storage 5 8 0 []
 
 /-! ## What a state derives of two measures of one value
 
-A cell's bound by a constant capacity is a fact of each state. Its relation to
-another measure of the value is not yet: `limit` marks an obligation the specification
-derives [TYPE-12, STATE-2] and this setting does not
-(`research/investigations/spec-redesign/LEAN-L8/1880.md`). -/
+The bounds of [TYPE-12, STATE-2] relate measures of the same value. -/
 
 def measureOf (m : String) : Term := .measure (.name "w") m
 def number (z : Int) : Term := .lit 64 false z
@@ -220,16 +218,22 @@ def entered (t : Ty) (r : Rel) : State σ :=
       contract := { params := ["w", "i"], result := "result", requires := [.rel r], ensures := [] } }
 def derived (st : State σ) (r : Rel) : Bool :=
   st.WellFormed && ObligationProblem.derives st (.holds .localInvariant 0 (.rel r) none)
-def limit (st : State σ) (r : Rel) : Bool := st.WellFormed && !derived st r
 
 def below (t : Ty) : State σ := entered t (.cmp .lt (.name "i") (measureOf "len"))
 def nonempty : State σ := entered pagedT (.cmp .le (number 1) (measureOf "len"))
 
 #guard derived (below slotsT) (.cmp .lt (.name "i") (measureOf "len"))
 #guard derived (below (Ty.prelude "Slots" [Ty.u8] [.lit 4])) (.cmp .lt (.name "i") (measureOf "cap"))
-#guard limit (below slotsT) (.cmp .lt (.name "i") (measureOf "cap"))
+#guard derived (below slotsT) (.cmp .lt (.name "i") (measureOf "cap"))
+#guard derived (below pagedT) (.cmp .lt (.name "i") (measureOf "cap"))
+#guard derived (entered ringT (.cmp .lt (.name "i") (measureOf "head"))) (.cmp .lt (.name "i") (measureOf "cap"))
+def belowCap : State σ := entered slotsT (.cmp .lt (.name "i") (measureOf "cap"))
+#guard derived belowCap (.cmp .lt (.name "i") (measureOf "cap")) &&
+  !derived belowCap (.cmp .lt (.name "i") (measureOf "len"))
 #guard derived nonempty (.cmp .le (number 0) (measureOf "pages.len"))
-#guard limit nonempty (.cmp .le (number 1) (measureOf "pages.len"))
+#guard derived nonempty (.cmp .le (number 1) (measureOf "pages.len"))
+#guard derived nonempty (.cmp .le (measureOf "pages.len") (measureOf "len"))
+#guard derived (entered pagedT (.cmp .eq (measureOf "len") (number 0))) (.cmp .eq (measureOf "pages.len") (number 0))
 
 /-! ## A struct and an enum -/
 
