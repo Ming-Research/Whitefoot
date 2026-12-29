@@ -3,6 +3,7 @@ import Fixtures.HeaderIdentities
 import Whitefoot.DescribeProof.SiteBegins
 import Whitefoot.DescribeProof.ClauseReads.PassedReferences
 import Whitefoot.SafetyProof.PrefixInduction
+import Whitefoot.WalkClosure
 
 /-! # Reading captured values at an arrival -/
 
@@ -87,6 +88,22 @@ theorem oneRun {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine
   have ex : ∃ j, j ≤ n ∧ ms j = ms i := ⟨i, hi, rfl⟩
   exact congrArg v (unique _ (Classical.epsilon_spec ex))
 
+/-- The established ownership interface can consume the rows and
+transports on just the steps that were taken. -/
+theorem onRun {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
+    {ms : Nat → Machine P} {n : Nat} (static : R.Static)
+    (rows : ∀ i, i < n → R.RealizesAt (ms i))
+    (edges : ∀ i, i < n → ∀ src, stepAt R.code R.env (ms i) src = some (ms (i + 1)) →
+      R.Carries (ms i) src (ms (i + 1))) :
+    RealizesOn (fun m => ∃ i < n, m = ms i)
+      (fun u s v => ∃ i < n, u = ms i ∧ v = ms (i + 1) ∧ stepAt R.code R.env u s = some v)
+      R.code R.env R.tc R.pr R.prog R.nodeOf R.val := by
+  apply static.realizes
+  · rintro _ ⟨i, hi, rfl⟩
+    exact rows i hi
+  · rintro _ src _ ⟨i, hi, rfl, rfl, step⟩
+    exact edges i hi src step
+
 open Probe
 
 /-- Two different predecessors even with no overlap. The child's
@@ -99,9 +116,14 @@ def fork : Script := ⟨[
 def walk (ss : List StrandId) : Option (Machine Pt) :=
   ss.foldl (fun m s => m.bind fun x => stepBy fork {} x s) (some (Machine.start fork))
 
-set_option maxHeartbeats 1000000 in
-example : walk [[], [], [0]] = walk [[], [0], []] := by rfl
-#guard (walk [[], [], [0]]).isSome
+def sameEnd : Option Bool := do
+  let left ← walk [[], [], [0]]
+  let right ← walk [[], [0], []]
+  return Machine.compareWith
+    (Strand.compareWith (fun _ => Mode.sameB) Pending.sameB (fun x y => x.isNone && y.isNone))
+    (fun x y => x.isEmpty && y.isEmpty) left right
+
+#guard sameEnd == some true
 #guard (walk [[], []]).map (·.trace.size) != (walk [[], [0]]).map (·.trace.size)
 
 def a : ActId := ([], 0)
