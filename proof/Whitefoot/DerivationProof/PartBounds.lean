@@ -36,7 +36,7 @@ private theorem bound_scaled {E r : Affine} {m : Int}
   omega
 
 /-- The old exclusions are still enough at the end forced by E ≤ 0. -/
-private theorem bound_stop {E r : Affine} (he : E.Normal) {m : Int} (hm : m ≠ 0)
+private theorem bound_stop {E r : Affine} (he : E.Normal) {m : Int}
     (hev : ∀ t, E.eval t = 1 + m * r.eval t)
     {ns : List Affine} (hn : ∀ q ∈ ns, q.Normal) (hne : ∀ q ∈ ns, ¬ ∀ t, q.eval t = 0)
     {x : Atom → Int} {d : Int} (hd : 0 < d) (hr : r.evalScaled x d ≤ 0)
@@ -125,8 +125,8 @@ theorem strict_covered {ns ns' : List Affine} (hn : ∀ q ∈ ns, q.Normal)
       rcases h with h | h
       · exact ⟨m, hm, fun t => by rw [h, hev]⟩
       · exact ⟨-m, by omega, fun t => by rw [h, hev, Int.neg_mul]; omega⟩
-    obtain ⟨a, ha, heq⟩ := em
-    obtain ⟨z, hz, hx, hs⟩ := bound_stop he ha heq hn hne hd hold hb
+    obtain ⟨_, _, heq⟩ := em
+    obtain ⟨z, hz, hx, hs⟩ := bound_stop he heq hn hne hd hold hb
     refine ⟨z, ?_, hx⟩
     apply Classical.byContradiction
     intro hlt
