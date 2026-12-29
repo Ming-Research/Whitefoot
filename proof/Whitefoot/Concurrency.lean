@@ -503,18 +503,23 @@ def LaunchesFitIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views Q)
         u.use.cell? = some i →
         ∃ q, u.place = some q ∧ cl.NamedBy (den f.origin (m₀.counts f.origin).sites) k q
 
+/-- A waiting row below a member is marked at that member's index,
+including a member run in order [PAR-1, WAIT-1]. -/
+def WaitingRowsIn {C P Q : Type} [Code C P] (c : C) (V : Views Q) (env : Env) (m : Machine P) : Prop :=
+  ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
+      (accs : List RowEvent) (ctl : Control P) (y : StrandId) (k : MemberKey),
+    PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .run → st.pending = [] →
+    st.frames = f :: callers →
+    execRow st.reach (Code.rowAt c f.point f.act) m₀.store [] = .ok s' accs ctl → ctl.waits = true →
+    (y, k) ∈ m₀.members → y <+: f.origin → ((V k.origin k.site).member k.index).mayWait = true
+
 /-- What the rows and the calls below a member give of its waits, at every
 machine that the execution reaching `m` passes. A waiting step requires a view
 that contains one [PAR-1, WAIT-1], and each external word read or claim requires a
 call boundary reaching a one-word cell. -/
 def WaitsInViewIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views Q) (env : Env)
     (m : Machine P) : Prop :=
-  (∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
-      (accs : List RowEvent) (ctl : Control P) (y : StrandId) (k : MemberKey),
-    PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .run → st.pending = [] →
-    st.frames = f :: callers →
-    execRow st.reach (Code.rowAt c f.point f.act) m₀.store [] = .ok s' accs ctl → ctl.waits = true →
-    (y, k) ∈ m₀.members → y <+: f.origin → ((V k.origin k.site).member k.index).mayWait = true) ∧
+  WaitingRowsIn c V env m ∧
   ∀ n, PassesThrough c env m n → wordCallsIn J V n = true
 
 /-- What chapter 12's statements take of the sites besides the effect cover
