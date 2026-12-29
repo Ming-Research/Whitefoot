@@ -398,8 +398,8 @@ structure RefTarget where
   path : SPath
   capture : Capture := .plain
   /-- For a path below a projected formal, the capture mapping the formal's
-  logical slots to physical places. A run taken of another reference lies in
-  that one and has none. -/
+  logical slots to physical places, of a run taken of another reference
+  too: its path is that one's. -/
   projection : Option String := none
   choice : Option TargetChoice := none
   /-- A saved scalar from the exact length projection, never a cover. -/
