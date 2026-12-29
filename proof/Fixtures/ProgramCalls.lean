@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.Storage
 import Fixtures.ProgramCallables
 import Whitefoot.ReadProgram.Calls
 
@@ -44,6 +45,7 @@ def fieldComparison (field : String) : Option (Option Eff5Fail) := do
   let st : OverlapAt Ty :=
     { tc := b.relationInput.cells, pr := fun _ => false, opened := []
       resolve := resolvePath b.relationInput rootTy (fun _ => none) (fun _ _ => none) }
+  letI : DecidableEq Ty := Ty.decEq
   letI := b.typeSys
   return eff5Check st callee site
 
