@@ -73,7 +73,7 @@ theorem used {x : String} {ty : Ty} {h : Held}
     cases hb : h.base <;>
       simpa [Held.named, Held.support, RefSupport.places, Held.basePlace, hb, or_assoc] using named
   have path := kept x ty h param arg p part o root
-  rw [if_pos read] at path
+  rw [ite_eq_left read] at path
   obtain ⟨q, k, origin, get, xs, j, eq, chain⟩ := source roots path
   exact ⟨q, k, origin, get, xs, j, root.trans eq, chain⟩
 
