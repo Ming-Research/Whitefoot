@@ -356,7 +356,7 @@ private def frameChecks (l : Linked) (env : Env) (input : EntryStart) (formed : 
 /-- Witness the successful private creation before checking the ownership
 reading. The creator is not the source frame that invoked shared_new. -/
 private def sharedBirth (instanceName := "shared_new#0") (expected := byte) (argument := codeV 5)
-    (missing := false) : Option Bool := do
+    (missing := false) (op := "shared_new") : Option Bool := do
   let p := test false
   let l ← p.linked
   let c : LC := ⟨l.code, {}, formed_of_check (by decide +kernel)⟩
@@ -364,7 +364,7 @@ private def sharedBirth (instanceName := "shared_new#0") (expected := byte) (arg
   let start : Machine LP := Machine.start c
   let points : NodeMap LP Ty :=
     { node := fun _ => none
-      supplied := fun | .enter 0 => some ⟨1, 0, true, some ("shared_new", byte)⟩ | _ => none }
+      supplied := fun | .enter 0 => some ⟨1, 0, true, some (op, byte)⟩ | _ => none }
   (walk c p.env start 64 ⟨start, .refl _⟩).findSome? fun u => do
     let m := u.val
     let st ← m.strand? []
@@ -391,6 +391,8 @@ private def sharedBirth (instanceName := "shared_new#0") (expected := byte) (arg
 #guard sharedBirth (expected := Ty.u64) == some true
 #guard (sharedBirth (argument := codeV 6)).isSome
 #guard (sharedBirth (missing := true)).isSome
+#guard sharedBirth (op := "frozen_new") == some true
+#guard sharedBirth (op := "decision_cell_new") == some true
 
 /-- Inspect each ready row of the definition on the linked code. Local
 bindings cannot be PassedIn, and a close continues in the same instance. -/
