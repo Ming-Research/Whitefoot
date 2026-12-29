@@ -1931,6 +1931,7 @@ import Whitefoot.DescribeProof.Returns.ObservationSubtree
 import Whitefoot.DescribeProof.Returns.ObservationInterval
 import Whitefoot.DescribeProof.Returns.ObservationSteps
 import Whitefoot.DescribeProof.Returns.ObservationOrigin
+import Whitefoot.DescribeProof.Returns.ObservationAddress
 import Whitefoot.DescribeProof.Returns.ObservationBody
 import Whitefoot.DescribeProof.Returns.ObservationWaiting
 import Whitefoot.DescribeProof.Returns.ObservationEnd
