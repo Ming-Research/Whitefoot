@@ -120,7 +120,8 @@ def view (I : ChapterInput) : OverlapAt Ty := {
 private theorem measure_goes {d : FormalReads} (mode : d.mode = none)
     (idx : String → Option Int) (v : Valuation) :
     RegionReads.Goes I.chapterSetting I.cells d idx v (.owned slots1) slots1 [.measure "len"] [.measure Layout.len] := by
-  rw [RegionReads.Goes, mode]
+  unfold RegionReads.Goes
+  rw [mode]
   exact ⟨.measure (fun _ _ h => (Option.some.inj (show some [Layout.len] = _ from h)).symm)
     (beside I), .measure (u := .int 8 false) _ rfl rfl⟩
 
@@ -162,7 +163,8 @@ private theorem clause_path {b : Boundary Ty RelClause} {d : FormalReads} (mode 
     rcases hm with rfl | rfl
     · exact ⟨w, _, [.measure Layout.len], mem, rfl, measure_goes I mode _ _⟩
     · refine ⟨w, _, [.measure Layout.cap], mem, rfl, ?_⟩
-      rw [RegionReads.Goes, mode]
+      unfold RegionReads.Goes
+      rw [mode]
       exact ⟨.measure (m := "cap") (fun _ _ h => (Option.some.inj (show some [Layout.cap] = _ from h)).symm)
         (beside I), .measure (u := .int 8 false) _ rfl rfl⟩
   · cases ok
@@ -182,7 +184,8 @@ theorem listed {b : Boundary Ty RelClause} {d : FormalReads} (ok : checks I b d 
       obtain ⟨rfl, entry, _⟩ := of_decide_eq_true check
       have goes : RegionReads.Goes I.chapterSetting I.cells d (fun x => eval (.name x)) v (.owned slots1) slots1
           [.group (.window (partWord w))] [.part slots1 w] := by
-        rw [RegionReads.Goes, mode]
+        unfold RegionReads.Goes
+        rw [mode]
         exact ⟨.window (w := w) rfl (alike I), .many (u := .int 8 false) rfl rfl rfl rfl⟩
       refine ⟨_, entry, rfl, fun _ => rfl, by cases w <;> rfl, [.part slots1 w], rfl, goes,
         fun _ => ⟨goes, fun _ => ?_, (fun h => nomatch h)⟩⟩
