@@ -133,14 +133,10 @@ theorem FieldsAt.number {src : RangeSource} {cap : Option Held} {refTy : Option 
       · obtain ⟨_, _, direct⟩ := Option.bind_eq_some_iff.mp direct
         obtain ⟨_, eq, direct⟩ := Option.bind_eq_some_iff.mp direct
         cases Option.some.inj eq
-        obtain ⟨_, eq, direct⟩ := Option.bind_eq_some_iff.mp direct
-        cases Option.some.inj eq
         obtain ⟨v, _, direct⟩ := Option.bind_eq_some_iff.mp direct
         obtain ⟨⟨r, t⟩, mem, at_⟩ := List.exists_of_findSome?_eq_some direct
         exact ⟨r, number_map at_, .of_steps (wildParts_steps path false version ty (r, t) mem)⟩
     · obtain ⟨_, _, under⟩ := Option.bind_eq_some_iff.mp under
-      obtain ⟨_, eq, under⟩ := Option.bind_eq_some_iff.mp under
-      cases Option.some.inj eq
       obtain ⟨_, eq, under⟩ := Option.bind_eq_some_iff.mp under
       cases Option.some.inj eq
       obtain ⟨v, _, under⟩ := Option.bind_eq_some_iff.mp under
@@ -206,6 +202,17 @@ theorem ParentFields.captured (laws : StateLaws σ)
           cases ref with
           | none => exact FieldsAt.interval plain cap atBase type fit member
           | some r => exact (parents r (by rw [cap]; rfl)).slice cap fit member
+        | entries map set =>
+          have fields := parents map (by rw [cap]; rfl)
+          simp only [RefTarget.fits, cap] at fit
+          split at fit
+          · next z ms _ _ held _ =>
+            have slot := List.all_eq_true.mp (Bool.and_eq_true_iff.mp fit).2 p member
+            obtain ⟨k, _, eq⟩ := (Option.any_eq_true _ _).mp slot
+            rw [eq_of_beq eq]
+            exact (fields _ held z List.mem_cons_self).below
+              (ov_covers_iff.mpr ⟨rfl, [Layout.slots, k], rfl⟩)
+          · cases fit
         | saved => exact FieldsAt.run plain cap atBase type fit member
         | page | segment | all =>
           simp only [RefTarget.fits, cap, atBase, type] at fit
@@ -243,6 +250,6 @@ theorem ParentFields.captured (laws : StateLaws σ)
           exact FieldsAt.saved plain (Bool.and_eq_true_iff.mp fit).1
         · cases value
       · cases value
-    | interval | formal | page | segment | all => exact (run (by rw [cap]; rfl)).elim
+    | interval | formal | page | segment | all | entries => exact (run (by rw [cap]; rfl)).elim
 
 end Kernel.ReferentVersions

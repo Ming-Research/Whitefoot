@@ -235,6 +235,67 @@ theorem ChosenOperand.formRange (laws : StateLaws σ) (wf : WF S) {sel : Capture
   obtain rfl := given_run run own value
   exact range_fields laws plain cover hr kept at_ hs hb captured run rfl
 
+/-- The map supplies the selected target. The key set contributes
+support, but does not replace the map as the root of the entries. -/
+theorem ChosenOperand.entries (laws : StateLaws σ) (wf : WF S) {map set : String}
+    (formed : (Act.entries name len map set t e : Act σ).formedIn S = true)
+    (cover : CoversUnder σ S a u) (taken : ActTaken σ S u a b (.entries name len map set t e))
+    (output : ActOutput S (.entries name len map set t e) u w)
+    (took : w.took = u.took) (place : w.place = u.place) (parent : S.readsVal map = true →
+      S.placesKnown map = true → ((S.tyOf (S.canon map)).bind σ.referent).isSome = true →
+      OperandAt S u (S.canon map)) :
+    (S.perform (.entries name len map set t e)).has name = true ∧
+    ChosenOperand (S.perform (.entries name len map set t e)) w name := by
+  have form := formed
+  simp only [Act.formedIn, Bool.and_eq_true] at form
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨fresh, _⟩, ne⟩, hmap⟩, hset⟩, _⟩, _⟩, known⟩, _, types⟩, each⟩ := form
+  unfold State.entriesFormed at types
+  obtain ⟨_, _, types⟩ := (Option.any_eq_true _ _).mp types
+  obtain ⟨_, eq, _⟩ := (Option.any_eq_true _ _).mp (Bool.and_eq_true_iff.mp types).2
+  have parent := parent hmap known (by rw [eq]; rfl)
+  obtain ⟨_, _, _, _, _, _, _, content, _⟩ := mapEntriesAt_parts taken.2.2
+  have changed : ∀ x ∈ S.targetsOf S.nodes.length map, ∀ y,
+      S.entriesTarget (S.canon map) (S.canon set) x = some y →
+      y.selected u (evalAll σ u S) = x.selected u (evalAll σ u S) := by
+    intro x _ y eq
+    unfold State.entriesTarget at eq
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp eq
+    rfl
+  have node : (S.perform (.entries name len map set t e)).node? name = some ⟨name, .val (.ref
+      ((S.targetsOf S.nodes.length map).filterMap (S.entriesTarget (S.canon map) (S.canon set)))), t⟩ :=
+    DescribeProof.RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
+  have ok := entriesTarget_ok wf hmap hset
+  have live : (S.targetsOf S.nodes.length map).filter (RefTarget.selected u (evalAll σ u S)) ≠ [] := by
+    intro empty
+    have member := (node?_mem node).1
+    obtain ⟨q, wt⟩ := perform_quiet laws wf _ formed rfl
+    obtain ⟨value, present⟩ := Option.isSome_iff_exists.mp (taken.2.1 _ member (fresh_name fresh).new).1
+    have given := val_content wt.wellFormed member rfl present
+    unfold nodeContent at given
+    dsimp only at given
+    rw [← List.head?_filter, List.filter_congr fun x hx =>
+      selected_alike (u := u) (w := u) wf.wellFormed wf.wellFormed wt.wellFormed (fun _ h => h) q.adds.nodes
+        (fun _ _ => rfl) rfl (ok x hx), filter_changed changed, empty] at given
+    cases given
+  obtain ⟨tg, mem, one, old⟩ := parent.source wf hmap content live
+  obtain ⟨ver, hr⟩ := Option.isSome_iff_exists.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp each tg mem)).2
+  have part : S.entriesTarget (S.canon map) (S.canon set) tg = some { tg with
+      ver, capture := .entries (S.canon map) (S.canon set), projection := none } := by
+    unfold State.entriesTarget
+    rw [hr]
+    rfl
+  refine made laws wf formed rfl output took place (node?_mem node).1 ok
+    (tg := { tg with ver, capture := .entries (S.canon map) (S.canon set), projection := none }) ?_
+    fun h value => OperandTarget.of_given laws cover hr (fun _ => nofun) value ?_
+  · rw [filter_changed changed, one, List.filterMap_cons_some part]
+    rfl
+  intro d formal ordinary
+  refine ⟨rfl, ?_⟩
+  intro base ty atBase type x cap
+  cases Option.some.inj cap
+  rw [content]
+  exact ((old.fields d formal ordinary).2 base ty atBase type).1
+
 theorem ChosenOperand.slice (laws : StateLaws σ) (wf : WF S) {mode : RangeMode}
     (formed : (Act.slice name len ref mode lo hi t e : Act σ).formedIn S = true)
     (cover : CoversUnder σ S a u) (taken : ActTaken σ S u a b (.slice name len ref mode lo hi t e))
@@ -320,72 +381,6 @@ theorem ChosenOperand.slice (laws : StateLaws σ) (wf : WF S) {mode : RangeMode}
     rfl
   intro d formal ordinary
   refine ⟨projection_none formal ordinary, ?_⟩
-  intro base ty atBase type x cap
-  cases Option.some.inj cap
-  rw [content]
-  exact ((old.fields d formal ordinary).2 base ty atBase type).1
-
-theorem ChosenOperand.entries (laws : StateLaws σ) (wf : WF S) {set : String}
-    (formed : (Act.entries name len ref set t e : Act σ).formedIn S = true)
-    (cover : CoversUnder σ S a u) (taken : ActTaken σ S u a b (.entries name len ref set t e))
-    (output : ActOutput S (.entries name len ref set t e) u w)
-    (took : w.took = u.took) (place : w.place = u.place) (parent : S.readsVal ref = true →
-      S.placesKnown ref = true → ((S.tyOf (S.canon ref)).bind σ.referent).isSome = true →
-      OperandAt S u (S.canon ref)) :
-    (S.perform (.entries name len ref set t e)).has name = true ∧
-    ChosenOperand (S.perform (.entries name len ref set t e)) w name := by
-  have formed' := formed
-  simp only [Act.formedIn, Bool.and_eq_true] at formed'
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨fresh, _⟩, ne⟩, isRef⟩, isSet⟩, _⟩, _⟩, known⟩, _, types⟩, each⟩ := formed'
-  have selects := taken.2.2
-  obtain ⟨g, content⟩ : ∃ g, contentIn (evalAll σ u S) (S.canon ref) = some g := by
-    unfold mapEntriesAt at selects
-    dsimp only at selects
-    split at selects
-    · next target p ms q ss refers content keys => exact ⟨_, content⟩
-    · cases selects
-  have changed : ∀ x ∈ S.targetsOf S.nodes.length ref, ∀ y,
-      S.entriesTarget (S.canon ref) (S.canon set) x = some y →
-      y.selected u (evalAll σ u S) = x.selected u (evalAll σ u S) := by
-    intro x _ y e
-    unfold State.entriesTarget at e
-    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 e
-    rfl
-  have node : (S.perform (.entries name len ref set t e)).node? name = some ⟨name, .val (.ref
-      ((S.targetsOf S.nodes.length ref).filterMap (S.entriesTarget (S.canon ref) (S.canon set)))), t⟩ :=
-    DescribeProof.RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
-  have live : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected u (evalAll σ u S)) ≠ [] := by
-    intro empty
-    have member := (node?_mem node).1
-    obtain ⟨q, wt⟩ := perform_quiet laws wf _ formed (by rfl)
-    obtain ⟨value, present⟩ := Option.isSome_iff_exists.mp (taken.2.1 _ member (fresh_name fresh).new).1
-    have given := val_content wt.wellFormed member rfl present
-    unfold nodeContent at given
-    dsimp only at given
-    have ok := entriesTarget_ok wf isRef isSet
-    rw [← List.head?_filter, List.filter_congr fun x hx =>
-      selected_alike (u := u) (w := u) wf.wellFormed wf.wellFormed wt.wellFormed (fun _ h => h) q.adds.nodes
-        (fun _ _ => rfl) rfl (ok x hx), filter_changed changed, empty] at given
-    cases given
-  unfold State.entriesFormed at types
-  obtain ⟨_, _, types⟩ := (Option.any_eq_true ..).1 types
-  obtain ⟨_, found, _⟩ := (Option.any_eq_true ..).1 (Bool.and_eq_true_iff.1 types).2
-  have parent := parent isRef known (Option.isSome_iff_exists.2 ⟨_, found⟩)
-  obtain ⟨tg, mem, one, old⟩ := parent.source wf isRef content live
-  obtain ⟨ver, hr⟩ := Option.isSome_iff_exists.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp each tg mem)).2
-  have isEntries : S.entriesTarget (S.canon ref) (S.canon set) tg = some { tg with
-      ver, capture := .entries (S.canon ref) (S.canon set), projection := none } := by
-    unfold State.entriesTarget
-    rw [hr]
-    rfl
-  refine made laws wf formed rfl output took place (node?_mem node).1 (entriesTarget_ok wf isRef isSet)
-    (tg := { tg with
-      ver, capture := .entries (S.canon ref) (S.canon set), projection := none }) ?_
-    fun h value => OperandTarget.of_given laws cover hr (fun _ => nofun) value ?_
-  · rw [filter_changed changed, one, List.filterMap_cons_some isEntries]
-    rfl
-  intro d formal ordinary
-  refine ⟨rfl, ?_⟩
   intro base ty atBase type x cap
   cases Option.some.inj cap
   rw [content]

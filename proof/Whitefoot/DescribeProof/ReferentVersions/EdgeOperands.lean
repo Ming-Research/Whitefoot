@@ -89,9 +89,9 @@ private theorem kept_head (kept : S.temporariesKept made (act :: acts) = true) :
     have one : (!((S.tyOf (S.canon x)).bind σ.referent).isSome || made.contains (S.canon x)) = true := binds
     rw [refers] at one
     exact List.contains_iff_mem.mp one
-  · rw [eq] at divides
+  · have parent := List.all_eq_true.mp divides x eq
     have one : (!((S.tyOf (S.canon x)).bind σ.referent).isSome || !(S.holdersOf x).isEmpty ||
-        made.contains (S.canon x)) = true := divides
+        made.contains (S.canon x)) = true := parent
     rw [refers] at one
     have one : (!(S.holdersOf x).isEmpty || made.contains (S.canon x)) = true := one
     rcases Bool.or_eq_true_iff.mp one with one | one
