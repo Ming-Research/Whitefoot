@@ -236,12 +236,17 @@ open CallViews.LengthBesideElement
 
 /-- With the reduced layout of CallViews, writing just the length
 can expose a difference at the old second slot. -/
-private def visible (n : Int) : Bool :=
-  shownAlike (windows [element]) (body [element]) (values [element] 1)
-    (holding [element] 1 [1, 3, 7]) (holding [element] 1 [2, 3, n])
-    (places [element] 1 "resize")
+private def visible (n : Int) : Bool × Bool :=
+  let a := entered [element] 1
+  let v := values [element] 1
+  let prior := { v with base := fun x =>
+    if x == entryVerName "a^" then some (projV [1, 3, n]) else v.base x }
+  let writes := places [element] 1 "resize" "a"
+  let agrees := fun after => shownAlike (windows [element]) (body [element]) prior a after writes
+  (agrees a, agrees (holding [element] 1 [2, 3, 7]))
 
-#guard visible 7 && !visible 9
+#eval OwnFixture.expectEq "old second slot before and after length-only exposure"
+  [visible 7, visible 9] [(true, true), (true, false)]
 
 end Windows
 end SelectionCuts
