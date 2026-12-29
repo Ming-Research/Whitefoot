@@ -142,7 +142,7 @@ theorem readerArrival {R : Reader} {w : Witness R} {src : SourceProgram} {start 
     (run : Execution (R.started src start received) env (m :: xs))
     (past : Before (R.started src start received) env
       (Prior (R.started src start received) env (R.judges src) (w.launchReading src)) m)
-    (arrived : (w.realized src env start received).Arrival m) : Ordered m :=
+    (arrived : (w.realized src env start received).run.Arrival m) : Ordered m :=
   h.arrival run past arrived.counted
 
 /-- Where launches run in order, the readings of the machine reached and of its

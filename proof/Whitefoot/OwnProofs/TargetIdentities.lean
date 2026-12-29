@@ -772,7 +772,7 @@ end Joins
 
 /-- An edge keeps the shared targets where the store's ranges are well formed,
 from those of the holders that stay valid across it. -/
-theorem TargetIdentities.edge_shares {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+theorem TargetIdentities.edge_shares {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     {fn j k : Nat} {b : Body Ty} {node : Node Ty} {o a : AState Ty} {val val' : Valuation} {store : Store}
     {rootTy : Root → Option Ty} {act : ActId} {G : TargetMap}
     (hc : accepted R.tc R.pr R.prog = true) (hf : programFormed R.tc R.pr R.prog = true)

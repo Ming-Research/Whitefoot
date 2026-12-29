@@ -28,12 +28,12 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 /-- The frame a ready strand executes is one that part L4's statements speak
 of. -/
 theorem row_runs (h : RunsAt w permits src env start received m) (ready : Ready m s f)
-    (found : m.strand? s = some strand) : (w.realized src env start received).Reached m ∧
-      RunningFrame (w.realized src env start received).code (w.realized src env start received).env m s strand f := by
+    (found : m.strand? s = some strand) : (w.realized src env start received).run.Reached m ∧
+      (w.realized src env start received).run.Running m s strand f := by
   obtain ⟨live, st, there, _, pending, mode, callers, frames⟩ := ready
   have same : strand = st := Option.some.inj (found.symm.trans there)
   subst same
-  exact ⟨h.source, h.reaches, live, found, pending, mode, callers, frames⟩
+  exact ⟨h.source, Realized.run_running.mpr ⟨h.reaches, live, found, pending, mode, callers, frames⟩⟩
 
 /-- What a row does next is defined, wherever it came to stand. -/
 theorem row_goes (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received) (ready : Ready m s f)
