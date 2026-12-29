@@ -69,3 +69,33 @@ def scope (c : SiteCode) : Option Nat := do
 #guard (scope both).any fun n => (scope outerOnly).any fun k => k < n
 
 end Probe.JoinCopies
+
+namespace Probe.JoinCopies
+open Kernel MemberProbe
+
+/-- Stop at a real, nonempty outer reduction before applying the join.
+The two children each accumulate 0 + 1 + 2 into their own copy. -/
+def atReduction (c : SiteCode) : Nat → Machine SourcePt → Bool
+  | 0, _ => false
+  | n + 1, m => Id.run do
+    let some parent := m.strand? [] | return false
+    if let .joining ids cs _ := parent.mode then
+      if waitingAtJoin m ids == none && !cs.isEmpty then
+        let target := Place.binding ([],0) (binderName "s" [0])
+        let some after := stepBy c taking.unordered m [] | return false
+        return ids.length == 2 && cs.length == 1 &&
+          m.store.get? target == some (u64V 10) &&
+          (ids.all fun z => (m.strand? z).any (·.completed) &&
+            m.store.get? (copyPlace (z,0) 0) == some (u64V 3) &&
+            m.members.any fun (y,k) => z == y && k.taken && k.origin == []) &&
+          launchedAs c m taking ([1],1,.loop) &&
+          (launchedAs c m taking ([1,0,0],1,.loop) == (c.launching? innerHeader).isSome) &&
+          after.store.get? target == some (u64V 16)
+    let some next := (nextMachines c taking.unordered m).head? | return false
+    return atReduction c n next
+
+#guard outerOnly.sites.all fun s => sitePermitted outerOnly.base.params outerOnly.base.source s
+#guard atReduction outerOnly fuel (Machine.start outerOnly)
+#guard atReduction both fuel (Machine.start both)
+
+end Probe.JoinCopies
