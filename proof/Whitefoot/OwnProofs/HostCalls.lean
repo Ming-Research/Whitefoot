@@ -47,19 +47,18 @@ theorem mem_setL {xs : List (Strand P)} {y x : Strand P} (h : x ∈ setL xs y) :
 
 /-- A strand that waits on the host after a step of strand `s` waited before
 it and is another strand, or made its call in that step. -/
-theorem step_waits {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
+theorem step_waits_at {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
     {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {val : Machine P → Frame P → Valuation}
     {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
     (hreal : RealizesOn on over c env tc pr prog nodeOf val) {m m' : Machine P} {s : StrandId}
     (hrm : Reaches c env (Machine.start c) m) (hstep : stepBy c env m s = some m')
     (idle : ∀ y ∈ m.strands, y.atHost → y.pending = []) {x : Strand P} (hx : x ∈ m'.strands) (hh : x.atHost)
-    (here : Reaches c env (Machine.start c) m → on m := by realized_here)
-    (past : ∀ u, StrictlyBefore c env m u → on u := by realized_past) :
+    (here : Reaches c env (Machine.start c) m → on m)
+    (hsh : StrandsShape tc prog nodeOf m) :
     (x ∈ m.strands ∧ x.id ≠ s) ∨
       ∃ st f callers store evs name args dest writes next,
         Made c env m s st f callers store evs name args dest writes next ∧
           x = waiting st f callers (m.counts f.origin).hostCalls dest writes next none := by
-  have hsh := reached_strands hreal hrm
   obtain ⟨m₂, e, hss⟩ := stepBy_next hstep
   have hm' : m' = commit m₂ e := by
     unfold stepBy at hstep
@@ -232,6 +231,20 @@ theorem step_waits {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat →
         split <;> rfl
       · unfold Strand.goto
         split <;> rfl
+
+theorem step_waits {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
+    {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {val : Machine P → Frame P → Valuation}
+    {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : RealizesOn on over c env tc pr prog nodeOf val) {m m' : Machine P} {s : StrandId}
+    (hrm : Reaches c env (Machine.start c) m) (hstep : stepBy c env m s = some m')
+    (idle : ∀ y ∈ m.strands, y.atHost → y.pending = []) {x : Strand P} (hx : x ∈ m'.strands) (hh : x.atHost)
+    (here : Reaches c env (Machine.start c) m → on m := by realized_here)
+    (past : ∀ u, StrictlyBefore c env m u → on u := by realized_past) :
+    (x ∈ m.strands ∧ x.id ≠ s) ∨
+      ∃ st f callers store evs name args dest writes next,
+        Made c env m s st f callers store evs name args dest writes next ∧
+          x = waiting st f callers (m.counts f.origin).hostCalls dest writes next none := by
+  exact step_waits_at hreal hrm hstep idle hx hh here (reached_strands hreal hrm past)
 
 /-- A fact of a machine and a strand that waits on the host there, by
 induction over the run: the step of the row that made the call gives it, and

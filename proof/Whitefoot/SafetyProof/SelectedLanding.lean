@@ -215,6 +215,96 @@ theorem ArrivedOn.shape (h : Q.ArrivedOn ms ss n) :
     exact ⟨step_inv1 h.onRun before.path.reaches here shape taken,
       ReleaseTrace.advance (R := Q) reachableWellFormed h.onRun before.path.reaches here shape.1 trace taken⟩
 
+/-- A waiting strand remembers the turn of its call even after host production. -/
+def HostOrigin (Q : Realized C P T) (ms : Nat → Machine P) (ss : Nat → StepSource)
+    (n : Nat) (x : Strand P) : Prop :=
+  ∃ j < n, ∃ s st f callers store evs name args d ws next result,
+    ss j = .strand s ∧ HostCalls.Made Q.code Q.env (ms j) s st f callers store evs name args d ws next ∧
+    x = HostCalls.waiting st f callers ((ms j).counts f.origin).hostCalls d ws next result ∧
+    (result = none ∨ result = some (Q.env.inputs.hostOutcome x.origin ((ms j).counts f.origin).hostCalls))
+
+omit [DecidableEq T] in
+theorem HostOrigin.later {x : Strand P} (h : Q.HostOrigin ms ss n x) : Q.HostOrigin ms ss (n + 1) x := by
+  obtain ⟨j, lt, rest⟩ := h
+  exact ⟨j, Nat.lt_succ_of_lt lt, rest⟩
+
+omit [DecidableEq T] in
+theorem HostOrigin.idle {x : Strand P} (h : Q.HostOrigin ms ss n x) : x.pending = [] := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, made, rfl, _⟩ := h
+  exact made.running.2.2.2.1
+
+theorem ArrivedOn.hostOrigin (h : Q.ArrivedOn ms ss n) :
+    ∀ x ∈ (ms n).strands, x.atHost → Q.HostOrigin ms ss n x := by
+  induction n with
+  | zero =>
+    intro x mem waits
+    rw [h.path.start] at mem
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at mem
+    subst x
+    obtain ⟨_, _, _, _, _, mode⟩ := waits
+    cases mode
+  | succ n ih =>
+    have before := h.cut (Nat.le_succ n)
+    have old := ih before
+    have step := h.path.taken n (Nat.lt_succ_self _)
+    intro x mem waits
+    cases src : ss n with
+    | terminate =>
+      rw [src] at step
+      rw [HeldLive.terminateStrands step] at mem
+      exact (old x mem waits).later
+    | host s =>
+      rw [src] at step
+      obtain ⟨y, k, d, ws, next, _, _, was, _, _, mode, strands⟩ := HostCalls.produced_strands step
+      rw [strands] at mem
+      rcases HostCalls.mem_setL mem with rfl | ⟨prev, _⟩
+      · obtain ⟨j, lt, t, st, f, callers, store, evs, name, args, d', ws', p, out, source, made, eq, _⟩ :=
+          old y was ⟨_, _, _, _, _, mode⟩
+        subst y
+        have same : (Mode.host ((ms j).counts f.origin).hostCalls d' ws' p out : Mode P) =
+            .host k d ws next none := mode
+        cases same
+        exact ⟨j, Nat.lt_succ_of_lt lt, t, st, f, callers, store, evs, name, args, _, _, _, _, source, made,
+          rfl, .inr rfl⟩
+      · exact (old x prev waits).later
+    | strand s =>
+      rw [src] at step
+      rcases HostCalls.step_waits_at h.onRun before.path.reaches (s := s) step
+        (fun y hy wait => (old y hy wait).idle) mem waits (fun _ => ⟨n, Nat.lt_succ_self _, rfl⟩)
+        before.shape.1.1 with ⟨prev, _⟩ | ⟨st, f, callers, store, evs, name, args, d, ws, next, made, eq⟩
+      · exact (old x prev waits).later
+      · exact ⟨n, Nat.lt_succ_self _, s, st, f, callers, store, evs, name, args, d, ws, next, none,
+          src, made, eq, .inl rfl⟩
+
+theorem ArrivedOn.hostValues (h : Q.ArrivedOn ms ss n) {x : Strand P} (mem : x ∈ (ms n).strands)
+    {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
+    (mode : x.mode = .host k dest writes next produced) :
+    Q.env.inputs.hostValues x.origin k writes = true ∧
+      (produced = none ∨ produced = some (Q.env.inputs.hostOutcome x.origin k)) := by
+  obtain ⟨j, lt, s, st, f, callers, store, evs, name, args, d, ws, p, out, _, made, rfl, given⟩ :=
+    h.hostOrigin x mem ⟨_, _, _, _, _, mode⟩
+  have same : (Mode.host ((ms j).counts f.origin).hostCalls d ws p out : Mode P) =
+      .host k dest writes next produced := mode
+  cases same
+  exact ⟨HostCalls.supplied_at h.onRun made.running made.live made.row (fun _ => ⟨j, lt, rfl⟩), given⟩
+
+/-- The no-handle check is used at the call, before the outcome is produced. -/
+theorem ArrivedOn.hostBare (h : Q.ArrivedOn ms ss n)
+    (bare : ∀ j, j < n → HostValuesHoldNoHandleAt Q (ms j))
+    {x : Strand P} (mem : x ∈ (ms n).strands)
+    {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
+    (mode : x.mode = .host k dest writes next produced) :
+    (Q.env.inputs.hostOutcome x.origin k).handleList = [] ∧
+      ∀ v ∈ Q.env.inputs.hostWrites x.origin k, v.handleList = [] := by
+  obtain ⟨j, lt, s, st, f, callers, store, evs, name, args, d, ws, p, out, _, made, rfl, _⟩ :=
+    h.hostOrigin x mem ⟨_, _, _, _, _, mode⟩
+  have same : (Mode.host ((ms j).counts f.origin).hostCalls d ws p out : Mode P) =
+      .host k dest writes next produced := mode
+  have none_ := bare j lt s st f store evs (.host name args true d ws p) made.running made.row
+  obtain ⟨_, outcome, written, _⟩ := CountHost.host_bare none_
+  cases same
+  exact ⟨outcome, written⟩
+
 /-- The queue of a strand awaiting a delivery came from its own close.
 The host may change the mode, but leaves the queue and frames intact. -/
 theorem ArrivedOn.delivery (h : Q.ArrivedOn ms ss n) :
@@ -304,6 +394,63 @@ theorem ArrivedOn.deliveryValues (h : Q.ArrivedOn ms ss n)
     cases v with
     | owned v => exact ⟨v, w, stored, rfl⟩
     | ref | range => simp [holdsFitExcept, exemptUnder, Place.binding, Store.get?_root, stored] at fit
+
+/-- A binding release or a drop names the acting strand. An object release
+names a dead object, whereas every held state is live. Neither fact needs
+the extra conditions enabling occupancy and cleanup. -/
+theorem ArrivedOn.pendingApart (path : Q.ArrivedOn ms ss n) (h : Q.ArrivalOn ms ss n)
+    (live : (ms n).ended = none) {s t : StrandId} {st other : Strand P}
+    (found : (ms n).strand? s = some st) (ne : t ≠ s) (lookup : (ms n).strand? t = some other) :
+    OtherStrands.PendingApart s t st other := by
+  have mem : st ∈ (ms n).strands := List.mem_of_find?_eq_some found
+  have sid := ExitOthers.strand_id found
+  rcases h.balance with count | done
+  · have queue := count.queue st mem
+    have ready := queue.ready
+    refine ⟨?_, ?_, ?_⟩
+    · intro o d tail due
+      obtain ⟨_, receiver⟩ := path.delivery st mem o d (by rw [due]; exact List.mem_cons_self)
+      obtain ⟨f, callers, x, frames, eq⟩ := receiver.root
+      exact ⟨f.act, x, eq, (path.shape.1.2 st mem f (by rw [frames]; exact List.mem_cons_self)).1.trans sid⟩
+    · intro p w tail due
+      rw [due, StrandCount.Ready] at ready
+      have item := queue.items (.release p w) (by rw [due]; exact List.mem_cons_self)
+      rcases item with ⟨a, x, root⟩ | ⟨kind, o, rfl, _⟩
+      · rw [root]
+        exact OwedRetire.own_unread ((ready.1 a x root).1.trans sid) ne
+      · cases kind with
+        | frozen => exact id
+        | word => exact id
+        | shared =>
+          intro held
+          have listed : o ∈ StrandCount.releasing (ms n).strands := by
+            refine List.mem_flatMap.mpr ⟨st, mem, ?_⟩
+            rw [due]
+            exact List.mem_filterMap.mpr ⟨_, List.mem_cons_self, StrandCount.stateOf_root .shared o w⟩
+          have dead := (count.released o listed).1
+          obtain ⟨ob, look, alive⟩ := h.live other (List.mem_of_find?_eq_some lookup) o (.inl held)
+          simp [HandleCount.life, look, alive] at dead
+    · intro a tail due
+      rw [due, StrandCount.Ready] at ready
+      exact ready.1.trans sid
+  · rw [live] at done
+    cases done.1
+
+theorem ArrivedOn.pendingEffects (path : Q.ArrivedOn ms ss (n + 1)) (h : Q.ArrivalOn ms ss n)
+    {s t : StrandId} {st other : Strand P} (source : ss n = .strand s)
+    (found : (ms n).strand? s = some st) (due : st.pending ≠ [])
+    (ne : t ≠ s) (lookup : (ms n).strand? t = some other) :
+    StrandLocal.SameOn (StrandLocal.Readable t other.holding) (ms n).store (ms (n + 1)).store ∧
+    ∃ new : List Event, (ms (n + 1)).trace = (ms n).trace ++ new.toArray ∧
+      ∀ e ∈ new, StrandLocal.EvApart (StrandLocal.Readable t other.holding) e := by
+  have step := path.path.taken n (Nat.lt_succ_self _)
+  have later := (h.nextLive step).2
+  rw [source] at step
+  have taken : stepBy Q.code Q.env (ms n) s = some (ms (n + 1)) := step
+  obtain ⟨_, _, next⟩ := stepBy_next taken
+  have apart := (path.cut (Nat.le_succ n)).pendingApart h (stepStrand_next_shape next).1 found ne lookup
+  exact ⟨OtherStrands.pendingReads taken found due ne lookup later apart,
+    OtherStrands.pendingEvents taken found due ne lookup later apart h.agreed.run.agree.1⟩
 
 theorem AgreedOn.caller (h : Q.AgreedOn ms ss n) (checks : Q.Static) : Q.CallerFit (ms n) := by
   cases h with

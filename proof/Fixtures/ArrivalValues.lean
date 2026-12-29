@@ -290,4 +290,31 @@ example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
 
 #print axioms Kernel.Realized.ArrivedOn.deliveryValues
 
+/-- Only the earlier rows of this execution supply the host values. -/
+example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
+    {ms : Nat → Machine P} {ss : Nat → StepSource} {n : Nat}
+    (h : Q.ArrivedOn ms ss n) {x : Strand P} (mem : x ∈ (ms n).strands)
+    {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
+    (mode : x.mode = .host k dest writes next produced) :
+    Q.env.inputs.hostValues x.origin k writes = true ∧
+      (produced = none ∨ produced = some (Q.env.inputs.hostOutcome x.origin k)) :=
+  h.hostValues mem mode
+
+#print axioms Kernel.Realized.ArrivedOn.hostValues
+
+/-- Another strand's queued work preserves readable roots and adds no
+event that binds a reference in the observing strand. -/
+example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
+    {ms : Nat → Machine P} {ss : Nat → StepSource} {n : Nat}
+    (path : Q.ArrivedOn ms ss (n + 1)) (h : Q.ArrivalOn ms ss n)
+    {s t : StrandId} {st other : Strand P} (source : ss n = .strand s)
+    (found : (ms n).strand? s = some st) (due : st.pending ≠ [])
+    (ne : t ≠ s) (lookup : (ms n).strand? t = some other) :
+    StrandLocal.SameOn (StrandLocal.Readable t other.holding) (ms n).store (ms (n + 1)).store ∧
+    ∃ new : List Event, (ms (n + 1)).trace = (ms n).trace ++ new.toArray ∧
+      ∀ e ∈ new, StrandLocal.EvApart (StrandLocal.Readable t other.holding) e :=
+  path.pendingEffects h source found due ne lookup
+
+#print axioms Kernel.Realized.ArrivedOn.pendingEffects
+
 end Kernel.ArrivalValues
