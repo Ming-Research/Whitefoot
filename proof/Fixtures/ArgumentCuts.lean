@@ -1,0 +1,51 @@
+import Whitefoot.DescribeProof.ReferentVersions.RunCases
+import Whitefoot.EntryReturnStatements
+import Whitefoot.WindowRecords
+
+/-! # Calling a table operation before any result is available (#2263) -/
+
+namespace ArgumentCuts
+
+open Kernel Kernel.StateProof Kernel.ReferentVersions Kernel.WindowRecords
+
+-- A length entry alone cannot provide the enclosing window. Check the
+-- declaration itself, including the argument position skipped by split_off.
+example (op : WinOp) (x : String) (i : Nat) (mem : (x, i) ∈ windowRefs op) :
+    ∃ r, (x, r) ∈ windowWrites op ∧ r.path = [] ∧ r.suffix = [] ∧
+      (r.selection = .whole ∨ ∃ part, r.selection = .window part) :=
+  windowRef_written mem
+
+example : (windowRefs .splitOff)[1]? = some ("destination", 2) := by decide
+
+variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+  {env : Env} {start : EntryStart} {received : start.Formed} {s : StrandId}
+  {g : SourceFn} {body : Body R.BodyTy} {q : SPt} {before after : List (Act (R.setting src))}
+  {st : State (R.setting src)} {info : CallInfo (R.setting src)} {a1 : ArrivalAt (R.setting src)}
+  {inputs args : SValuation → Prop}
+
+-- The historical callback of #2315 and ReturnWrites.window both have this
+-- prefix. Keep the conclusion expanded to check both path equations.
+example {ms : List (Machine SourcePt)} {id : ActId} {p : SPt} {a : ArrivalAt (R.setting src)}
+    (h : DescribePremises w permits src env start received)
+    (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns)
+    (trace : R.Traced src s id ms p a inputs) (name : p.fn = g.name)
+    (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
+    (state : R.stateAt src p = some st) (taken : ActsTaken (R.setting src) st before a a1 inputs args)
+    (v : SValuation) (given : args v) (cover : CoversUnder (R.setting src) (st.applyAll before) a1 v) :
+    ∀ op, (R.setting src).rowOp info.callee = some op →
+      ∀ t ∈ (tableCall (st.applyAll before) info op).targets, ∀ d held,
+      (st.applyAll before).formal? t.src.root = some d → a1.capture d = some held →
+      ∀ z path, t.place v (evalAll (R.setting src) v (st.applyAll before)) = some (z, path) →
+        BelowCut body.row d held z path :=
+  row.windowCuts h.static hg trace name into state taken v given cover
+
+-- #2249 has only the landed prefix and the evaluated arguments.
+example {m : Machine SourcePt} {xs : List (Machine SourcePt)} {f : Frame SourcePt}
+    (lands : LandsAt w permits src env start received m)
+    (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns) (name : (SPt.of f.point).fn = g.name)
+    (call : ArgumentsAt R src m xs s f q before info after st inputs a1 args) :
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      WindowCuts body.row (st.applyAll before) info v a1 :=
+  row.windowCuts lands.toStaticPremises hg call.traced name call.into call.state call.taken
+
+end ArgumentCuts
