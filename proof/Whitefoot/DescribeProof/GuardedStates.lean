@@ -229,7 +229,7 @@ theorem recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
     have isShared : k = .shared :=
       createdKind.symm.trans ((kind_along (reaches_between prior m so.execution within)
         (inv n' _ within) madeAt found).symm.trans kind)
-    subst k
+    rw [isShared] at row
     have before : (n :: later) <:+ prior := by
       have sub' := (List.suffix_cons n' (n :: later)).trans within
       rcases List.suffix_cons_iff.1 sub' with same | shorter

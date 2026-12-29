@@ -176,13 +176,14 @@ private theorem creationRow : creation.RealizesAt (Machine.start firstCaseCode) 
     change false = true at yes
     cases yes
   · intro s st f store evs k w v d n run ok
-    obtain ⟨fn, j, b, node, x, src, t, point, rest⟩ :=
-      firstCase_creationsWalk firstCaseEnv _ s st f store evs k w v d n run ok
-    refine ⟨fn, j, b, node, x, src, t, ?_, rest⟩
+    obtain ⟨t, origin, walk⟩ := firstCase_creationsWalk firstCaseEnv _ s st f store evs k w v d n run ok
+    refine ⟨t, ?_, walk⟩
     obtain ⟨rfl, rfl⟩ := runningAtStart run
     have here : firstCaseNodeOf entryFrame.point = some (0, 0) := by decide +kernel
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (here.symm.trans point))
-    exact (show creation.nodeOf entryFrame.point = some (0, 0) by decide +kernel)
+    have kept : creation.nodeOf entryFrame.point = some (0, 0) := by decide +kernel
+    change creation.nodeOf.creationType firstCaseBodies entryFrame.point k = some t
+    simp only [NodeMap.creationType, kept, here] at origin ⊢
+    exact origin
   · intro s st f store evs ctl fn j b node run waits ok point body at_
     have all := (Realized.realizesAt_of (R := full) (m := Machine.start firstCaseCode)
       (firstCase_realizes firstCaseEnv) trivial).values
