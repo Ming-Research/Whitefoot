@@ -1981,7 +1981,7 @@ theorem readPairs_sublist {l m : List Read} (sub : l.Sublist m) :
     intro pr h
     rw [readPairs]
     exact List.mem_append_right _ (ih pr h)
-  | cons₂ _ sub ih =>
+  | cons_cons _ sub ih =>
     intro pr h
     rw [readPairs, List.mem_append] at h ⊢
     rcases h with h | h
