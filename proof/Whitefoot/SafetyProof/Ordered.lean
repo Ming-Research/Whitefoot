@@ -300,7 +300,7 @@ theorem Received.objects {i : Input R} {d : Reading R} (e : i.Received d) :
 /-- Only the stack-origin consumer still demands a shared-only start.
 It does not follow from the object evidence or the trusted entry. -/
 theorem Received.realized {i : Input R} {d : Reading R} (e : i.Received d)
-    (stack : ∀ k x, i.start.objects[k]? = some x → x.kind = .shared) :
+    (stack : ∀ (k : Nat) (x : StartObject), i.start.objects[k]? = some x → x.kind = .shared) :
     EntryRealized i.code (R.cells i.src) (R.bodies i.src) d.nodes := by
   obtain ⟨ct, ot, typed, _, caller, _⟩ := e.declarations
   refine ⟨e.objects, stack, e.domain, ?_, ?_, ?_⟩
@@ -319,7 +319,7 @@ structure Initial : Prop where
   names : namesFormed (R.bodies i.src) = true
   entry : d.nodes (Code.entry i.code) = some (0, 0)
   received : i.Received d
-  stack : ∀ k x, i.start.objects[k]? = some x → x.kind = .shared
+  stack : ∀ (k : Nat) (x : StartObject), i.start.objects[k]? = some x → x.kind = .shared
   cells : LawfulCells (R.cells i.src)
   first : ∃ b, (R.bodies i.src)[0]? = some b ∧ 0 < b.nodes.length
 

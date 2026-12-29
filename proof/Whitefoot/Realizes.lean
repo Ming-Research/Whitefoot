@@ -4714,7 +4714,7 @@ bindings have types and names distinct from machine bindings. The stack
 origin bound here covers starts whose objects all have shared state. -/
 structure EntryRealized {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty)
     (nodeOf : NodeMap P Ty) : Prop extends EntryObjects c tc prog nodeOf where
-  shared : ∀ i x, (Code.entryStart c).objects[i]? = some x → x.kind = .shared
+  shared : ∀ (i : Nat) (x : StartObject), (Code.entryStart c).objects[i]? = some x → x.kind = .shared
   typed : ∀ x t, nodeOf.caller x = some t → ∃ v, (x, v) ∈ (Code.entryStart c).caller
   caller : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → ∃ t, nodeOf.caller x = some t ∧ fitsTy tc t v = true
   named : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → machineName x = false
