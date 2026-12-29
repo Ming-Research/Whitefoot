@@ -96,9 +96,9 @@ theorem arguments_stuck (borrows : ArgumentBorrowsPresent) (H : Known w permits 
     ⟨[], by simpa using EntryRows.listed_transfer H.base.reads listed state⟩
   have given := H.for_reading (s := s) fn_ reading
     (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True)
-    ready (fun e => e) (fun stands => RowAt.valid stands)
+    ready (fun e => e) (fun stands => RowAt.valid stands) (fun no => absurd trivial no)
   refine apart ((arguments_done (Post := fun _ _ _ => True) rfl given
-    (fun n => (operands_taken H.places H.forms H.entries given n).2) (made.parts fun _ _ _ h => h) typed
+    (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2) (made.parts fun _ _ _ h => h) typed
     (H.begin_walk state stands) edge row present fun b out own args done =>
       ⟨fun _ _ _ _ => trivial, fun _ _ _ => ?_⟩).2 why ran owner)
   have passed : execRow strand.reach
@@ -188,7 +188,7 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
       ⟨⟨st, _, [], [], inputs, by simpa using transfer, rfl, .point _ _ state stands, .nil _ _ _⟩,
         fun _ _ _ _ => .inl rfl⟩
     have given := H.operands ready found at_
-    have here := (operands_taken H.places H.forms H.entries given fuel').1.places fuel' (Nat.le_refl _) place is (.inl typed)
+    have here := (operands_taken H.places H.forms H.entries H.selections given fuel').1.places fuel' (Nat.le_refl _) place is (.inl typed)
       fuel _ as q acts (take :: more) st _ inputs [] _ edge (placed edge) atRow
     cases here with
     | gives events x _ b _ walk _ _ _ _ _ =>
@@ -221,8 +221,8 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
     have quiet := Formed.atom_rootless (x := head.2.2.1) one
     have given := H.for_walk (s := s) at_
       (takingWalk H.runs H.tries ready found (H.straight ready found) H.writes)
-      ready (fun e => e) (fun stands => stands.valid)
-    rcases target_read (fun n => (operands_taken H.places H.forms H.entries given n).1) (fuel := fuel') is measured typed one
+      ready (fun e => e) (fun stands => stands.valid) (fun no => absurd trivial no)
+    rcases target_read (fun n => (operands_taken H.places H.forms H.entries H.selections given n).1) (fuel := fuel') is measured typed one
         edge (placed edge)
         (enter := fun q y => withArgs (R.params src) (R.source src) f.readAct rd.names fuel' others (fin q y))
         (moves := moves) atRow with
@@ -247,7 +247,10 @@ theorem update_stops (borrows : ArgumentBorrowsPresent) (H : Known w permits src
       have given := H.for_walk (s := s) at_
         (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes False)
         ready (fun e => e) (fun stands => RowAt.valid stands)
-      have walked := arguments_evaluated given (fun n => (operands_taken H.places H.forms H.entries given n).2)
+        (fun _ {_ _ _} stands => by
+          obtain ⟨u, path, _⟩ := RowAt.stands stands
+          exact H.whole s f strand ready found u _ path)
+      have walked := arguments_evaluated given (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2)
         (later := []) (fuel := fuel') (k := fin q y) (st := st.applyAll head.2.1) (b := b)
         (held := out) (acc := acc) more rest (by rw [List.append_nil]; exact edge.after quiet first)
         ((placed edge).after first quiet) next present

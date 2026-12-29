@@ -112,7 +112,7 @@ theorem object_argument (premises : DescribePremises w permits src env start rec
         refine .inr ?_
         have unowned := (Classical.not_imp.1 whole).2
         show Does _ _ _ (Row.read q _) _ _
-        rcases walks_read (P := SourcePt) strand.reach t q with ⟨y, got, walk⟩ | ⟨why, owner, walk⟩
+        rcases walks_read (P := SourcePt) strand.reach t q with ⟨y, got, _, walk⟩ | ⟨why, owner, walk⟩
         · rw [same] at got
           refine does_walk
             (fin := .gives t [.access { kind := .read, place := q.redirectBy strand.reach.redirect } none] y) walk
@@ -148,7 +148,7 @@ theorem object_argument (premises : DescribePremises w permits src env start rec
     | range _ _ _ => exact does_outside fun owner => absurd owner (object_apart (by simp))
     | ref q support =>
       show Does _ _ _ (Row.read q _) _ _
-      rcases walks_read (P := SourcePt) strand.reach b.store q with ⟨y, _, walk⟩ | ⟨why, owner, walk⟩
+      rcases walks_read (P := SourcePt) strand.reach b.store q with ⟨y, _, _, walk⟩ | ⟨why, owner, walk⟩
       · refine does_walk
           (fin := .gives b.store [.access { kind := .read, place := q.redirectBy strand.reach.redirect } none] y) walk
           (fun t' events z eq => ?_) fun why eq => nomatch eq

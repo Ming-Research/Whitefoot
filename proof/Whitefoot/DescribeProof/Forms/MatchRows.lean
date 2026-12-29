@@ -491,7 +491,7 @@ theorem match_takes
         rw [measure]
         exact binding_unmeasured x
       exact place_match_takes (moved := true) row nearer is.self loops holds is.test is.expr declared through steps
-        of none_ (binding_unmeasured x) (.inr rfl) (named through _ _ of none_) fits arms (fun _ => plain w x kids) stays quiet begun
+        of none_ (binding_unmeasured x) (.inr (.inl rfl)) (named through _ _ of none_) fits arms (fun _ => plain w x kids) stays quiet begun
     · by_cases placed : ∃ ps, c.kids = [.node "atom" [.node "place" ps]] ∧
           measured? (R.params src) (R.source src) (.node "place" ps) = none
       · obtain ⟨ps, kids, none_⟩ := placed
