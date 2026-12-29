@@ -53,7 +53,7 @@ theorem discard_row {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
   obtain ⟨name, pos, ph, site⟩ := pt
   obtain rfl : ph = 0 := phase
   simp only [stmtRow, early0, stmt, kind, kids, call, spawn, object, library, noStart,
-    next, scope, fuels, BEq.rfl, Nat.reduceBEq, Bool.false_eq_true, ↓reduceIte] <;> rfl
+    next, scope, fuels, ↓reduceIte] <;> rfl
 
 theorem discard_edges {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
     {src : Source} {fn : SourceFn} {pt : SourcePt} {stmt child : Tree} {rest : List Tree}
@@ -71,10 +71,10 @@ theorem discard_edges {σ : StateSetting} {prm : RowParams} {sp : SourceStatePar
   have test : testKind? stmt = none := by simp [testKind?, valueForm?, kind]
   cases built : callInfoOf rd fuel dc (fun tag => s!"{pos}.{0} {tag}") s!"{pos}.0 {"result"}" s!"{pos}.0 {"call"}" with
   | none =>
-    exact absurd (by simp only [stmtEdges, early0, test, Option.getD_none, kind, kids, decl, way, built]) nonempty
+    exact absurd (by simp only [stmtEdges, early0, test, Option.getD_none, kind, kids, decl, built, ↓reduceIte]) nonempty
   | some pair =>
     obtain ⟨before, info⟩ := pair
-    exact ⟨before, info, by simp only [stmtEdges, early0, test, Option.getD_none, kind, kids, decl, way, built]⟩
+    exact ⟨before, info, by simp only [stmtEdges, early0, test, Option.getD_none, kind, kids, decl, way, built, ↓reduceIte]⟩
 
 variable {R : Reader} {src : SourceProgram} {m made : Machine SourcePt}
   {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g : Frame SourcePt}
@@ -135,7 +135,7 @@ theorem discard_returns {w : Witness R} {permits : HostPermits} {env : Env}
   rw [exec] at ran
   have along := after_call origin (show b.place = _ from at_.place)
   have point := here.atPoint h read
-  have went := (point.goesBy (k := 0) (target := followingWith fn.body g.point.pos) (owns := [])
+  have went := (point.goesBy (a := b) (st0 := S) (k := 0) (target := followingWith fn.body g.point.pos) (owns := [])
     (first := []) (fun _ h => by cases h) Formed.within_nil (congrFun at_.place) along (.same stood.valid [])).1
   rw [phase] at went
   obtain ⟨d, roots, aside, last, out, dst, _, ends, going⟩ := resumed_walk madeEdge call (went _ _ _ ran)
