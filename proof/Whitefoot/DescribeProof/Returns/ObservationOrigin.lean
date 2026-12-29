@@ -158,4 +158,50 @@ theorem origin_at_call {m now made : Machine SourcePt} {ms prior earlier : List 
   rw [← own]
   exact ⟨W, first, before, begins, saved, sid, id, origin, stack, point⟩
 
+open FormsProof
+
+/-- The independent description at the calling machine identifies the
+entry node. Only its function is used, never its choice of inputs. -/
+theorem ObservationOrigin.body_eq {m made first : Machine SourcePt} {prior earlier before : List (Machine SourcePt)}
+    {W : Ongoing (w.realized src env start received)} {base : Place}
+    (origin : ObservationOrigin W first made base)
+    (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (sub : (made :: earlier) <:+ prior)
+    (begins : Begins (made :: earlier) W.call.strand W.call.act first before)
+    {f : Frame SourcePt} (ready : Ready made W.call.strand f) (own : f.readAct = W.call.act)
+    {g : SourceFn} (hg : g ∈ (R.source src).fns) (name : (SPt.of f.point).fn = g.name)
+    {body : Body R.BodyTy} (row : FnRow R w src g body) : W.body = body := by
+  have past := soFar_before so sub
+  have runs := h.runsAt free (newest_reached past.execution)
+  have source : R.InSource src f.point := by
+    rw [SPt.of_plain (Others.ready_plain runs ready)] at name
+    change f.point.fn = g.name at name
+    show ((R.source src).fn? f.point.fn).isSome = true
+    rw [name, Formed.found_fn h.reads hg]
+    rfl
+  obtain ⟨_, trace, _⟩ := (so.before _ sub).1 _ _ ready source
+  have know := FormalsApart.runsKnown covered acceptedCodeFormed h.static
+  obtain ⟨⟨k, older, frame, _, began⟩, _⟩ := traced_places know h.accepts past.execution trace (List.suffix_refl _)
+  have same := same_first runs.toLandsAt past.execution
+    (s := W.call.strand) (f := frame) (by rw [began.act_, own]; exact begins) began.sub began.ready began.first
+  subst k
+  obtain ⟨point, act, reach, i, j, b, _, _, _, _, node, _⟩ := began_row h covered free past began hg name
+  obtain ⟨_, st, found, _, _, _, rest, stack⟩ := began.ready
+  obtain ⟨above, other, shape, otherAct, ⟨index, loc⟩, _⟩ := origin.during.parts found
+  have reached := (h.runsAt free reach).source
+  have order := StackOrder.activationOrder reached (List.mem_of_find?_eq_some found)
+  rw [stack] at shape order
+  obtain ⟨_, _, _, only⟩ := front_order shape order
+  obtain ⟨rfl, rfl⟩ := only ((act.trans own).trans otherAct.symm)
+  have atEntry : w.nodeOf.node (entryOf g) = some (W.call.fn, index) := by
+    rw [← point]
+    exact loc
+  obtain ⟨_, _, _, _, _, _, entry, code, _⟩ := row
+  have eq := (Prod.mk.inj (Option.some.inj (entry.symm.trans atEntry))).1
+  rw [eq] at code
+  have selected : (R.bodies src)[W.call.fn]? = some W.body := origin.during.body
+  exact Option.some.inj (selected.symm.trans code)
+
 end Kernel.ReferentVersions
