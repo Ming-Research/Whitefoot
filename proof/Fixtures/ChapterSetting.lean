@@ -50,7 +50,7 @@ private theorem lawfulOfNames (ds : List (String × Decl))
     obtain ⟨e, he, eq⟩ := Option.map_eq_some_iff.1 h
     subst eq
     exact of_decide_eq_true (List.all_eq_true.1 every e (List.mem_of_find?_eq_some he))
-  refine ⟨⟨ds.map fun (n, d) => (bundleModule, n, d), rfl⟩, fun id d h => (found id d h).1,
+  refine ⟨⟨ds.map fun (n, d) => (bundleModule, n, d), by rw [List.map_map]; rfl⟩, fun id d h => (found id d h).1,
     fun id d h => (found id d h).2, fun x h => ?_,
     (fun _ op _ _ _ _ _ _ _ _ _ h => nomatch (show (none : Option String) = some op from h)),
     (fun _ op _ _ _ _ _ _ _ _ _ h => nomatch (show (none : Option String) = some op from h))⟩
@@ -69,8 +69,9 @@ def full (ns : List Int) : List (Option Owned) := ns.map fun n => some (byte n)
 /-- A declaration the source reader cannot produce. The field lookup reads
 the struct fields, but the fit reads the variant at the held tag. -/
 private def mixedDecls : List (String × Decl) :=
-  [("Mixed", { fields := [{ name := "x", ty := Ty.u8 }],
-      variants := [{ name := "A" }, { name := "B", fields := [{ name := "y", ty := .int 16 false }] }] })]
+  [("Mixed", {
+    fields := [{ name := "x", ty := Ty.u8 }]
+    variants := [{ name := "A" }, { name := "B", fields := [{ name := "y", ty := .int 16 false }] }] })]
 
 private def mixed := { input with inv := Inventory.of mixedDecls }
 private def mixedTy := MT.owned (ownTy "Mixed")
@@ -87,7 +88,8 @@ theorem mixed_refutes : ¬ ChapterPartPresent ∧ ¬ ChapterParts ∧ ¬ Chapter
     cases bad
   · have lead : TypeLeads mixed.chapterSetting (tagsIn (payload (.int 16 false 256))) mixedTy [0]
         (.owned Ty.u8) :=
-      .cons [0] [] (.owned Ty.u8) (.owned Ty.u8) (.field "x" 0 _ rfl) (.nil _ _)
+      TypeLeads.cons (σ := mixed.chapterSetting) (ty := mixedTy) (tags := tagsIn (payload (.int 16 false 256)))
+        [0] [] (MT.owned Ty.u8) (MT.owned Ty.u8) (.field "x" 0 _ rfl) (.nil _ _)
     have bad := h mixed law (payload (.int 16 false 256)) (byte 1) (payload (byte 1)) mixedTy
       (.owned Ty.u8) [0] (by decide +kernel) lead rfl (by decide +kernel) rfl
     cases bad
@@ -382,6 +384,20 @@ theorem missingElement_refutes : ¬ ChapterMeasurePresent := by
   obtain ⟨z, read, _⟩ := law input input_lawful (.owned (Ty.prelude "Array" [])) "len" (.agg false 0 .nil)
     (by decide +kernel) (by decide +kernel)
   cases read
+
+-- Probe the existing type information at every step, including leaves.
+private def complete (s : StateSetting) : Nat → s.Ty → Bool
+  | depth, t =>
+    s.isEquality t && (s.element t).isNone &&
+      (s.rangeCells.all fun tc => !tc.handle t && !tc.keySet t && !tc.cell t && (tc.elem t).isNone) &&
+      match depth with
+      | 0 => (s.partSteps t).isEmpty
+      | k + 1 => (s.partSteps t).all fun e => complete s k e.2
+
+#guard complete σ 1 (.owned shapeT) && complete σ 0 σ.truth && complete σ 0 (.owned .unit)
+#guard !complete σ 0 (.owned shapeT) && !complete σ 1 (.owned pairT)
+#guard !complete σ 1 (.owned extraConstBox) && !complete σ 0 extraConstFrozen
+#guard !complete σ 0 (.owned (.float 32)) && !complete σ 0 (.owned keySetTy)
 
 /-- Without its premise that the type is an equality type the law fails at a
 float: `1.0` is no value equal to itself there. -/
