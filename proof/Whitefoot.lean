@@ -1742,6 +1742,7 @@ import Whitefoot.SafetyProof.LaunchResources
 import Whitefoot.SafetyProof.LaunchBatch
 import Whitefoot.SafetyProof.SourceBirth
 import Whitefoot.SafetyProof.MemberFirstRow
+import Whitefoot.SafetyProof.MemberOperands
 import Whitefoot.SafetyProof.MemberOldValue
 import Whitefoot.SafetyProof.MemberBinder
 import Whitefoot.SafetyProof.MemberLayers

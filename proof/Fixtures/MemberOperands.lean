@@ -1,6 +1,4 @@
-import Whitefoot.SafetyProof.SourceValues
-import Whitefoot.SafetyProof.MemberFirstRow
-import Whitefoot.SafetyProof.MemberBinder
+import Whitefoot.SafetyProof.MemberOperands
 
 namespace Probe.MemberOperands
 open Kernel Kernel.MemberEntry Kernel.CallProof
