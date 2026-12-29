@@ -1,0 +1,82 @@
+# Temporary (W2189): builds the modules named in .github/tmp-w2189-modules, so
+# that their Lean errors are read without the whole proof check. Removed before
+# the work is handed in.
+name: tmp-w2189-lean
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: |
+            .github
+            proof
+      - name: Install Lean
+        working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-none
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+      - name: Choose the kept build
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl .github/proof-sources.pl select "$CONFIG" fast
+      - uses: actions/cache/restore@v6
+        if: ${{ steps.start.outputs.key != '' }}
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+      - name: Take the modules of the last run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          touch "$RUNNER_TEMP/mark"
+          sleep 1
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=lean-w2189&per_page=10" --jq '[.artifacts[]|select(.expired|not)]|sort_by(.created_at)|last|.id // empty')
+          if [ -n "$id" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/last.zip"
+            unzip -q "$RUNNER_TEMP/last.zip" -d "$RUNNER_TEMP/last"
+            mkdir -p proof/.lake
+            tar -xmf "$RUNNER_TEMP/last/made.tar" -C proof/.lake
+          fi
+      - name: build
+        working-directory: proof
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 4800
+        run: |
+          perl ../.github/run-check.pl tmp-w2189-lean lake build $(sed 's/^/+/' ../.github/tmp-w2189-modules) > "$RUNNER_TEMP/log" 2>&1 || said=1
+          grep -v '^✔\|^ℹ\|^info:' "$RUNNER_TEMP/log" | head -c 60000
+          exit ${said:-0}
+      - name: Keep what was made
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/made"
+          cd proof/.lake
+          find . -type f -newer "$RUNNER_TEMP/mark" -print0 | tar --null -cf "$RUNNER_TEMP/made/made.tar" -T -
+          ls -l "$RUNNER_TEMP/made"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: lean-w2189
+          path: ${{ runner.temp }}/made
+          compression-level: 1
+          retention-days: 3
