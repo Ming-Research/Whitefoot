@@ -327,3 +327,34 @@ example {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {h : Holder Ty
   fun transfer => transfer.nonempty rfl
 
 end Probe.LaunchValues
+
+namespace Probe.LaunchValues
+open Kernel Kernel.MemberEntry
+
+/-- The unmodified range argument is already bound before the loop.
+The caller's storage and the entry's activation may be different. -/
+example (code : Started SiteCode) (base : RunBase) (ps : List Place)
+    (args : code.start.args = [("r", Held.range base ps)]) :
+    let m : Machine SourcePt := Machine.start code
+    let r := Root.binding code.start.act "r"
+    m.store.root? r = some (.range base ps) ∧
+      ∃ i, lastBind m.trace r = some (i,ps,(Held.range base ps).support) := by
+  obtain ⟨store,record,_⟩ := entryArgument code [] "r" (.range base ps) [] ps args rfl (by simp)
+  exact ⟨store, _, record⟩
+
+/-- The binding follows the row, including any records made while
+computing the arguments. The control must actually be a call. -/
+example {code : Started SiteCode} {env : Env} {m n : Machine SourcePt}
+    {s : StrandId} {st : Strand SourcePt} {fr : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {store : Store} {events : List RowEvent} {entry resume : SourcePt} {dests : List Place}
+    {base : RunBase} {ps : List Place}
+    (step : stepBy code env m s = some n)
+    (row : DescribeProof.RanRow code m s st fr fs store events
+      (.call entry [("r", .range base ps)] dests resume)) (on : m.record = true) :
+    let r := Root.binding (fr.origin, (m.counts fr.origin).acts) "r"
+    n.store.root? r = some (.range base ps) ∧
+      ∃ i, lastBind n.trace r = some (i,ps,(Held.range base ps).support) := by
+  obtain ⟨stored,record,_⟩ := callArgument step row on [] "r" (.range base ps) [] ps rfl rfl (by simp)
+  exact ⟨stored, _, record⟩
+
+end Probe.LaunchValues
