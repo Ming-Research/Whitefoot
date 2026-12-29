@@ -273,14 +273,15 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {a : ArrivalAt (R.setting src)}
 
-theorem more_follow (laws : StateLaws (R.setting src))
+/-- Version agreement can start either at the row's reading or immediately
+after an operation. Each write uses the same origin as the acts before it. -/
+theorem more_follow {origin : ArrivalAt (R.setting src)} (laws : StateLaws (R.setting src))
     (writes : ∀ act : Act (R.setting src), act.changesStore = true → FollowsAfter R src m prior s f act)
-    (state : R.stateAt src (SPt.of f.point) = some st0) (wf : st0.WellFormed = true)
+    (from_ : EdgeFrom R src m prior s f st0 origin inputs) (wf : st0.WellFormed = true)
     (formed : ∀ acts, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
-      st0.actsFormed acts = true)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs) :
+      st0.actsFormed acts = true) :
     ∀ (todo before : List (Act (R.setting src))) {b : ArrivalAt (R.setting src)} {mid : SValuation → Prop},
-      ActsTaken (R.setting src) st0 before (R.reading src m prior s f) b inputs mid →
+      ActsTaken (R.setting src) st0 before origin b inputs mid →
       (∀ v, mid v → CoversUnder (R.setting src) (st0.applyAll before) b v →
         versionsFollow (R.setting src) (st0.applyAll before) v b = true) →
       ActsTaken (R.setting src) (st0.applyAll before) todo b a mid held → OnEdge R src f st0 (before ++ todo) →
@@ -309,7 +310,7 @@ theorem more_follow (laws : StateLaws (R.setting src))
         cases changes : act.changesStore with
         | true =>
           exact writes act changes _ _ _
-            ⟨st0, _, before, todo ++ after, inputs, by simpa using mem, rfl, .point _ _ state stands, first⟩
+            ⟨st0, _, before, todo ++ after, inputs, by simpa using mem, rfl, from_, first⟩
             _ _ one now
         | false =>
           have all := formed _ mem
@@ -325,7 +326,7 @@ theorem more_follow (laws : StateLaws (R.setting src))
             have own := owned [] root todo rfl
             rw [List.append_nil] at own
             exact leave_follows whole own now
-      have go := more_follow laws writes state wf formed stands todo (before ++ [act]) (first.append one) next
+      have go := more_follow laws writes from_ wf formed todo (before ++ [act]) (first.append one) next
         (by rw [eq]; exact rest) ⟨after, by simpa using mem⟩
         (fun x hx => stated x (List.mem_cons_of_mem act hx)) (fun x hx => each x (List.mem_cons_of_mem act hx))
         fun pre root post eq => by
@@ -349,8 +350,27 @@ theorem along_follows {done : List (Act (R.setting src))} (laws : StateLaws (R.s
     (owned : ∀ pre root post, done = pre ++ .leave root :: post → (st0.applyAll pre).formal? root = none) :
     ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
       versionsFollow (R.setting src) (st0.applyAll done) v a = true :=
-  more_follow laws (writes.follows s f ready) along.state wf formed along.stands done [] (.nil _ _ _) (start st0 along.state)
+  more_follow laws (writes.follows s f ready) (.point _ _ along.state along.stands) wf formed
+    done [] (.nil _ _ _) (start st0 along.state)
     along.taken edge stated each owned
+
+/-- The first valuation after the call comes from the return guarantee.
+No state lookup at the row's point is needed for the continuation. -/
+theorem after_follows {done : List (Act (R.setting src))} {origin : ArrivalAt (R.setting src)}
+    (laws : StateLaws (R.setting src)) (writes : WritesTake R src env entryStart m prior)
+    (ready : Ready m s f) (wf : st0.WellFormed = true)
+    (formed : ∀ acts, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      st0.actsFormed acts = true)
+    (start : ∀ v, inputs v → CoversUnder (R.setting src) st0 origin v →
+      versionsFollow (R.setting src) st0 v origin = true)
+    (along : AlongFrom R src m prior s f st0 inputs (some origin) done a held) (edge : OnEdge R src f st0 done)
+    (stated : ∀ act ∈ done, DescribeProof.Formed.writesEffect act = false)
+    (each : ∀ act ∈ done, DescribeProof.Formed.crosses act = true → ∃ root, act = .leave root)
+    (owned : ∀ pre root post, done = pre ++ .leave root :: post → (st0.applyAll pre).formal? root = none) :
+    ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
+      versionsFollow (R.setting src) (st0.applyAll done) v a = true :=
+  more_follow laws (writes.follows s f ready) (origin := origin) (inputs := inputs) along.basis wf formed
+    done [] (.nil _ _ _) start along.taken edge stated each owned
 
 end Edge
 

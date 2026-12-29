@@ -16,7 +16,7 @@ cut and the moment at its end.
 namespace Kernel.DescribeProof.InPlaceCalls
 
 open FormsProof Arrivals
-open _root_.Kernel.DescribeProof.Formed (walkLeaves)
+open _root_.Kernel.DescribeProof.Formed (liveEdges walkLeaves)
 
 theorem windows_held {σ : StateSetting} {info : CallInfo σ} (refs : info.refs = [])
     (st : State σ) (v : SValuation) (store : Store) : WindowsHeld σ st info v store := by
