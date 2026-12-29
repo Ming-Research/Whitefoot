@@ -310,12 +310,12 @@ def capacityRead (ty : String) (viaRef : Bool) : Bool := Id.run do
   let arg := if viaRef then "&" ++ ty else ty
   let effect := if viaRef then "reads(s)" else "pure"
   let place := if viaRef then "s^.cap" else "s.cap"
-  let some inp := inputsOf s!"fn f(s: {arg}) -> result: u64 {effect} {{ return {place}; }}" | return false
+  let some inp := inputsOf ("fn f(s: " ++ arg ++ ") -> result: u64 " ++ effect ++ " { return " ++ place ++ "; }") | return false
   let .ok r := readBodies inp | return false
   return r.prog.any fun b => b.nodes.any fun n => n.evs.any fun ev =>
     match ev with
     | .ret [.leaf (.use p .bare)] _ | .init _ (.leaf (.use p .bare)) =>
-      p.steps.getLast? == some (.measure Layout.cap)
+      (p.steps.getLast?.map StepR.tag) == some (.measure Layout.cap)
     | _ => false
 
 #eval OwnFixture.expectNone "capacity read as another measure" <|
