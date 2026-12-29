@@ -119,6 +119,53 @@ private def traceFrom {C P : Type} [Code C P] (c : C) (env : Env) (input : Entry
   let start := startWith c input
   (walk c env start 64 ⟨start, .refl _⟩).map Subtype.val
 
+private def nullary : SuppliedCallStates.Prog :=
+  { what := "leave the caller untouched"
+    text := FirstCaseCorners.textOf ["fn main() -> result: u64 pure {", "  return 0_u64;", "}"] }
+
+example (b : Body Ty) (params : b.params = []) (h : nullary.setting.History) (store : Store) :
+    StartFormed actual (some b) (retained true)
+      (StatesMeet (σ := nullary.setting) MT.ownedTy? h store (retained true)) := by
+  apply hiddenStart b params
+  intro i x get kind ty eq
+  match i with
+  | 0 =>
+    cases get
+    change MT.ownedTy? ty = some Ty.u64 at eq
+    cases ty with
+    | owned t =>
+      change some t = some Ty.u64 at eq
+      cases eq
+      refine ⟨by decide +kernel, ?_⟩
+      intro c mem
+      change c ∈ [] at mem
+      cases mem
+    | ref | unread => cases eq
+  | 1 => cases get; cases kind
+  | _ + 2 => cases get
+
+private def sourceEntry (p : SuppliedCallStates.Prog) (l : Linked) (input : EntryStart)
+    (m : Machine SourcePt) : Bool := Id.run do
+  let some (ps, contract, _) := p.written l.src "main" | return false
+  let sig : EntrySig p.setting := { fn := "main", params := ps, contract, ctx := {} }
+  let some st := m.strand? [] | return false
+  let some f := st.frames.head? | return false
+  let a := arrivalRead p.setting ValidityDigest.ofTrace referentBinding none [] f m
+  return f.point == l.src.entryPt && SafetyControls.meetsChecked sig input.args a &&
+    SafetyControls.writesChecked sig a
+
+private def inspectRetained (hidden : Bool) : Bool := Id.run do
+  let some l := nullary.linked | return false
+  let input := retained hidden
+  let ms := traceFrom (siteCodeOf ⟨l.src, l.prm⟩) nullary.env input
+  let some m := ms.head? | return false
+  let some last := ms.getLast? | return false
+  return sourceEntry nullary l input m && last.ended == some (.owned (OwnFixture.u 0)) &&
+    last.store.get? ⟨.frozen ([], if hidden then 1 else 0), []⟩ ==
+      some (.owned (if hidden then .handle ([], 0) else OwnFixture.u 7))
+
+#guard inspectRetained true && inspectRetained false
+
 private def given : EntryStart :=
   { args := [("h", .owned (.handle ([], 0)))]
     objects := [⟨.shared, 1, codeV 5, releaseWalk actual byte⟩] }
@@ -152,6 +199,7 @@ private def inspectClose (direct : Bool) : Bool := Id.run do
   let c := siteCodeOf ⟨l.src, l.prm⟩
   let layout := CalleeNames.layoutOf l
   let bare := traceFrom c p.env input
+  unless bare.head?.any (sourceEntry p l input) do return false
   let linked := (traceFrom l.code p.env input).map machineOf
   let i := if direct then 0 else 1
   let fn := s!"shared_close#{i}"
@@ -304,6 +352,9 @@ private def pops : SuppliedCallStates.Prog :=
 private def popTrace (separate : Bool) := do
   let l ← pops.linked
   let ms := traceFrom l.code pops.env (pair separate)
+  let projectedRun := ms.map machineOf
+  guard ([0,1].all fun i =>
+    (SuppliedCallConditions.definitionRuns l projectedRun i).length == 1)
   let m ← ms.head?
   let last ← ms.getLast?
   let valid := fun (x : String) => refValid m.trace (.binding (pair separate).act x)
@@ -331,10 +382,13 @@ private def popTrace (separate : Bool) := do
     (.binding (pair separate).act x)
   let params := SafetyControls.meetsChecked { sig with contract := { contract with requires := [] } }
     (pair separate).args arrival
-  return (valid "v", valid "w", apart, req, params, validDigest, SafetyControls.writesChecked sig arrival, roots.length, ms.length, last.ended.isSome, stop,
+  let entryOK := valid "v" && valid "w" && apart && req == [true] && params && validDigest &&
+    SafetyControls.writesChecked sig arrival && roots.length == 2
+  return (entryOK, ms.length, last.ended == some (.owned (OwnFixture.u 7)), stop,
     last.store.get? first == none)
 
-#eval popTrace false
-#eval popTrace true
+#guard popTrace false == some (true, 5, false,
+  "a read of a place that does not exist, holds no value or does not admit it", true)
+#guard popTrace true == some (true, 6, true, "other", true)
 
 end TrustedStarts
