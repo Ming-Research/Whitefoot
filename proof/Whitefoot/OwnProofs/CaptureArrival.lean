@@ -62,6 +62,29 @@ theorem choices_at_join {tc : TypeCells Ty} {val : Valuation} {store : Store} {r
   obtain ⟨l, lm, history, sel, keys, held, typed⟩ := choices y ym live
   exact ⟨l, keep lm, ⟨y, ym, name, live, history⟩, sel, keys, by simpa only [name] using held, typed⟩
 
+/-- A matched occurrence reads its written binding at this access's own
+cut. A value of that binding at any other cut cannot supply this read. -/
+theorem read_formation_operand {C P : Type} [Code C P] {d : RowContext C P Ty}
+    (x : RowAccess d.toRowRun) {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} {n : Nat}
+    (event : x.atEvent pre e sa) (operand : sa ∈ symRead d.b (.at n)) :
+    ∃ name held, (d.b.syms.find? (·.1 == .at n)).map Prod.snd = some name ∧
+      x.access.kind = .read ∧ x.access.place = Place.binding d.f.act name ∧
+      x.before.get? (Place.binding d.f.act name) = some held := by
+  cases found : d.b.syms.find? (·.1 == .at n) with
+  | none => simp [symRead, found] at operand
+  | some binding =>
+    obtain ⟨i, name⟩ := binding
+    have same : sa = ⟨.read, [bindingLoc name], false, none, none⟩ := by
+      simpa [symRead, found] using operand
+    subst sa
+    have matches := (x.positions.2 pre e _ event).2.1
+    have read : x.access.kind = .read := (matched_kind matches).1
+    have storage := matched_storage matches rfl
+    simp only [List.any_cons, List.any_nil, Bool.or_false] at storage
+    have place := RowOperands.bindingLoc_place (Bool.and_eq_true_iff.mp storage).1
+    obtain ⟨held, actual⟩ := RowShape.advance_found x.advance (by rw [read]; decide)
+    exact ⟨name, held, rfl, read, place, by simpa only [place] using actual⟩
+
 /-- The formation's own candidate satisfies the selection invariant at
 the binding access when the places it formed are present. -/
 theorem selection_at_binding {C P : Type} [Code C P] (d : RowContext C P Ty) (x : RowAccess d.toRowRun)

@@ -58,6 +58,7 @@ theorem valuation_restrict {ms : Nat → Machine P} {n k i : Nat} (run : RunTo c
   exact (valuation_at run (Nat.le_trans hi hk) values outside).trans
     (valuation_at initial hi values outside).symm
 
+omit [Code C P] in
 /-- The two node correspondences are supplied by the program reading.
 Both views use the same function on this prefix and on its extension. -/
 theorem views_agree {Ty : Type} (own : Realized C P Ty) (calls : Realization Ty P) (vm : ViewMap)

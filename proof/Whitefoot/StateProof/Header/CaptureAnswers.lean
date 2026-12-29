@@ -20,6 +20,7 @@ private theorem plain_value {b : Body T} {i : Sym} {x : String}
     | false => rfl
     | true => simp [symValue, identityIn, h] at read
 
+omit [DecidableEq T] in
 /-- The captured integers and the range's selection need only be related
 to the state at the shared valuation. A key-set valuation can change no
 symbol used by these reads. -/
