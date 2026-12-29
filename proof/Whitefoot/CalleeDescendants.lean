@@ -112,4 +112,126 @@ private theorem fixed (shape : FrameReach.Struct m) (ok : Aligned m.members c m)
       rw [ih parent active yes]
     · rfl
 
+
+/-- When an intervening function is on the starter's line, both slots
+still name the same row. A member executing the body's own statements
+has no such constraint. -/
+def Inherited (m : Machine SourcePt) (y : StrandId) (a : ActId) (t : Table) : Prop :=
+  ∀ x ∈ m.strands, x.member = true → x.completed = false → Behind m y a x.starter →
+    t x.id = t x.starter
+
+private theorem records (step : stepAt c env m src = some n) (shape : FrameReach.Struct m)
+    (mem : X ∈ n.strands) :
+    (∃ x ∈ m.strands, HeldLive.Same x X ∧ (X.completed = false → x.completed = false)) ∨
+    (∃ s, src = .strand s ∧ m.strand? X.id = none ∧ (X.member = true → X.starter = s)) := by
+  have old : X ∈ m.strands → _ := fun h =>
+    show (∃ x ∈ m.strands, HeldLive.Same x X ∧ (X.completed = false → x.completed = false)) ∨
+      (∃ s, src = .strand s ∧ m.strand? X.id = none ∧ (X.member = true → X.starter = s)) from
+      .inl ⟨X, h, .refl _, id⟩
+  rcases HeldLive.stepRecords step with ⟨x, z, look, live, after, follows, all⟩ | eq
+  · rcases all X mem with was | rfl | born
+    · exact old was
+    · exact .inl ⟨_, List.mem_of_find?_eq_some look, follows.same, fun _ => live⟩
+    by_cases was : X ∈ m.strands
+    · exact old was
+    have nd := (structural shape step).nd
+    by_cases same : X.id = src.concerns
+    · have changed := strand?_of_nodup nd mem
+      rw [same, after] at changed
+      have ex := Option.some.inj changed
+      subst X
+      exact .inl ⟨_, List.mem_of_find?_eq_some look, follows.same, fun _ => live⟩
+    have fresh : m.strand? X.id = none := by
+      cases pre : m.strand? X.id with
+      | none => rfl
+      | some w =>
+        have changed := strand?_of_nodup nd mem
+        have rel := stepAt_rel shape.inv step
+        by_cases diff : n.strand? X.id = m.strand? X.id
+        · rw [diff, pre] at changed
+          have hw := List.mem_of_find?_eq_some pre
+          exact (was ((Option.some.inj changed) ▸ hw)).elim
+        exact (rel.strands _ same diff).1
+    cases src with
+    | strand s =>
+      refine .inr ⟨s, rfl, fresh, fun member => ?_⟩
+      exact (born.starter member).1.trans (found_id after)
+    | host _ | terminate =>
+      have ids := OwnStep.host_ids (fun _ e => by cases e) step
+      have h : X.id ∈ n.strands.map (·.id) := List.mem_map.mpr ⟨X, mem, rfl⟩
+      rw [ids] at h
+      obtain ⟨w, hw, e⟩ := List.mem_map.mp h
+      have got := strand?_of_nodup shape.nd hw
+      rw [e, fresh] at got
+      cases got
+  · exact old (eq ▸ mem)
+
+private theorem Inherited.next {t' : Table} (h : Inherited m y a t)
+    (shape : FrameReach.Struct m) (ok : Aligned m.members c m)
+    (step : stepAt c env m src = some n)
+    (kept : ∀ z st, m.strand? z = some st → m.beginning? y a z = none → t' z = t z)
+    (new : ∀ z k, src = .strand k → m.strand? z = none → t' z = t' k) :
+    Inherited n y a t' := by
+  intro X mem member live behind
+  rcases records step shape mem with ⟨x, old, same, alive⟩ | ⟨s, eq, fresh, starter⟩
+  · rw [same.starter] at behind
+    have look := strand?_of_nodup shape.nd old
+    have isMember := same.member.symm.trans member
+    have active := alive live
+    obtain ⟨k, g, line, data⟩ := behind
+    rw [fixed shape ok step look active isMember k] at line
+    have parent : Behind m y a x.starter := ⟨k, g, line, data⟩
+    have child : Behind m y a x.id := by
+      refine ⟨k + 1, g, ?_, data⟩
+      simp only [Machine.frameLine, look, isMember, ↓reduceIte]
+      exact List.mem_append_right _ line
+    obtain ⟨_, waits, _⟩ := ok _ _ look
+    obtain ⟨_, _, _, _, _, _, _, found, ready, _⟩ := waits isMember active
+    rw [same.id, same.starter, kept _ _ look (child.none shape ok look active),
+      kept _ _ found (parent.none shape ok found ready)]
+    exact h _ old isMember active parent
+  · rw [starter member]
+    exact new X.id s eq fresh
+
+theorem Inherited.follow {start : Machine SourcePt} {initial : Table} {who : StrandId → Prop}
+    (h : Inherited start y a initial) (account : Account c E y a start initial)
+    (inputs : Inputs c ty) (allow : E env)
+    (path : FollowedRuns c env (Machine.beginning? y a) who start initial m t) :
+    Inherited m y a t := by
+  induction path with
+  | refl => exact h
+  | @step u w pre z path _ step ih =>
+    have old := account.follow allow path
+    refine ih.next old.shape ((old.ready inputs).2 (Future.refl u))
+      (src := .strand z) (env := env) step ?_ ?_
+    · intro b st look no
+      by_cases eq : b = z
+      · subst b
+        simp [stillExecuting, no]
+      · simp [stillExecuting, eq, look]
+    · intro b k eq fresh
+      cases eq
+      simp [stillExecuting, fresh]
+  | @host u w pre what path other step ih =>
+    have old := account.follow allow path
+    exact ih.next old.shape ((old.ready inputs).2 (Future.refl u)) step
+      (fun _ _ _ _ => rfl) (fun _ k eq => (other k eq).elim)
+
+theorem inheritedRun (inputs : Inputs c ty)
+    (path : FollowedRuns c env (Machine.beginning? y a) (fun _ => True)
+      (Machine.start c) (fun _ => none) m t) : Inherited m y a t :=
+  Inherited.follow (fun _ _ _ _ _ => rfl) Account.initial inputs (E := (· = env)) rfl path
+
+theorem inheritedAlone {now : Table} (inputs : Inputs c ty)
+    (pre : FollowedRuns c env (Machine.beginning? y a) (fun _ => True)
+      (Machine.start c) (fun _ => none) m t)
+    (path : FollowedRuns c env.solo (Machine.beginning? y a) (· = s) m t n now) :
+    Inherited n y a now :=
+  (inheritedRun inputs pre).follow
+    (E := fun e => e = env ∨ e = env.solo) (Account.initial.follow (.inl rfl) pre)
+    inputs (.inr rfl) path
+
+#print axioms inheritedRun
+#print axioms inheritedAlone
+
 end Kernel.CalleeRows
