@@ -64,6 +64,20 @@ private theorem append_step {done : List Tree} {n : Nat} (hd : Steps done) (hh :
     exact hs
   · simpa [count, Tree.tokensList_append, Tree.tokensList] using le
 
+private theorem index_length {a b : Tree} (l r : Tok) (n : Nat)
+    (le : b.tokens.length ≤ 2 * a.tokens.length) :
+    n + (Tree.node "psuffix" [.leaf l, b, .leaf r]).tokens.length ≤
+      n + 2 * (Tree.node "psuffix" [.leaf l, a, .leaf r]).tokens.length := by
+  simp only [Tree.tokens, Tree.tokensList, List.length_append, List.length_cons, List.length_nil]
+  omega
+
+private theorem range_length {a b x y : Tree} (l dots r : Tok) (n : Nat)
+    (lo : x.tokens.length ≤ 2 * a.tokens.length) (hi : y.tokens.length ≤ 2 * b.tokens.length) :
+    n + (Tree.node "psuffix" [.leaf l, x, .node "range_tail" [.leaf dots, y], .leaf r]).tokens.length ≤
+      n + 2 * (Tree.node "psuffix" [.leaf l, a, .node "range_tail" [.leaf dots, b], .leaf r]).tokens.length := by
+  simp only [Tree.tokens, Tree.tokensList, List.length_append, List.length_cons, List.length_nil]
+  omega
+
 private theorem save_step {acc : Acc} {s : Tree} (hs : StepShape s)
     (bound : 4 * s.tokens.length + 4 ≤ fuel) (hd : Steps acc.1) (hh : Saved fuel acc.2) :
     Kept fuel (count acc.1 + 2 * s.tokens.length) (saveStep scope ended acc s) := by
@@ -78,9 +92,7 @@ private theorem save_step {acc : Acc} {s : Tree} (hs : StepShape s)
     have one := saved_atom (scope := scope) (ended := ended)
       ⟨a, by simp only [Tree.tokens]; omega⟩ hh
     obtain ⟨shape, le, ok⟩ := one
-    refine append_step hd ok (.index l r shape) ?_
-    simp only [Tree.tokens, Tree.tokensList, List.length_append, List.length_cons, List.length_nil] at le ⊢
-    omega
+    exact append_step hd ok (.index l r shape) (index_length l r (count done) le)
   | @range l dots r _ b a hi =>
     obtain ⟨ks, rfl⟩ := a.node
     simp only [Tree.tokens, Tree.tokensList, List.length_append, List.length_cons, List.length_nil] at bound
@@ -89,9 +101,7 @@ private theorem save_step {acc : Acc} {s : Tree} (hs : StepShape s)
     obtain ⟨shape, le, ok⟩ := one
     have two := saved_atom (scope := scope) (ended := ended) ⟨hi, by omega⟩ ok
     obtain ⟨shape', le', ok'⟩ := two
-    refine append_step hd ok' (.range l dots r shape shape') ?_
-    simp only [Tree.tokens, Tree.tokensList, List.length_append, List.length_cons, List.length_nil] at le le' ⊢
-    omega
+    exact append_step hd ok' (.range l dots r shape shape') (range_length l dots r (count done) le le')
   | deref t => exact append_step hd hh (.deref t) (by omega)
   | field a b => exact append_step hd hh (.field a b) (by omega)
   | payload a b c d => exact append_step hd hh (.payload a b c d) (by omega)
