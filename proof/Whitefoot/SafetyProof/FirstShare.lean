@@ -69,6 +69,8 @@ private theorem branches {c : Prop} [Decidable c] {a b : Row SourcePt}
 local macro "share_cases" : tactic => `(tactic|
   repeat' first
     | exact atom
+    | (apply Before.read; intro)
+    | (apply Before.consume; intro)
     | exact Before.apart (hold _ _ _ _ _ _ _ _)
     | (refine Before.apart ?_; exact .outside _)
     | (refine Before.apart ?_; exact .finish _ trivial)
