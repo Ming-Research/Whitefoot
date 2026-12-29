@@ -105,7 +105,7 @@ theorem sitesFollow_of_formed {c : SiteCode} (formed : SitesFormed c) : SitesFol
     obtain ⟨f', fn', quiet, _⟩ := formed s hs
     rw [name, fn] at fn'
     cases fn'
-    exact quiet m hm p t (region.symm ▸ inside) at'
+    exact (quiet m hm p t (region.symm ▸ inside) at').1
 
 /-- A plain point that ran a row belongs to its source function, including
 when it launches a site. -/

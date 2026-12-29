@@ -256,18 +256,31 @@ theorem starts_own {t : Tree} (h : spawnBinding? t ≠ none ∨ spawnStatement? 
         · cases start
       · cases start
 
+/-- What a member's view judges holds each own node of a statement in it. -/
+private theorem node_of_own {c : MemberCtx} {p : SPos} {t n : Tree} (inside : c.member.region <+: p)
+    (at' : stmtAt c.f.body p = some t) (own : n ∈ t.stmt.own) : (p, n) ∈ c.nodes := by
+  have at_ : p ∈ c.member.positions c.f :=
+    List.mem_filter.mpr ⟨mem_bodyPositions at', List.isPrefixOf_iff_prefix.mpr inside⟩
+  refine List.mem_flatMap.mpr ⟨p, at_, ?_⟩
+  rw [at']
+  exact List.mem_map.mpr ⟨_, own, rfl⟩
+
+/-- No statement of a member that does not wait is atomic. -/
+private theorem waits_atomless {c : MemberCtx} (quiet : c.waits = false) {p : SPos} {t : Tree}
+    (inside : c.member.region <+: p) (at' : stmtAt c.f.body p = some t) : t.stmt.prod ≠ "atomic_stmt" := by
+  intro atomic
+  have node := node_of_own inside at' ((SourceStarts.Below.refl t.stmt).own (by omega))
+  unfold MemberCtx.waits at quiet
+  have this := List.any_eq_false.mp (Bool.or_eq_false_iff.mp quiet).1 _ node
+  simp [atomic] at this
+
 /-- No statement of a member that does not wait starts a context. -/
 private theorem waits_startless {c : MemberCtx} (quiet : c.waits = false) {p : SPos} {t : Tree}
     (inside : c.member.region <+: p) (at' : stmtAt c.f.body p = some t) :
     spawnBinding? t = none ∧ spawnStatement? t = none := by
   have none_ : ∀ ck, Tree.node "call" ck ∈ t.stmt.own → hasLeaf ck "spawn" = true → False := by
     intro ck own marked
-    have at_ : p ∈ c.member.positions c.f :=
-      List.mem_filter.mpr ⟨mem_bodyPositions at', List.isPrefixOf_iff_prefix.mpr inside⟩
-    have node : (p, Tree.node "call" ck) ∈ c.nodes := by
-      refine List.mem_flatMap.mpr ⟨p, at_, ?_⟩
-      rw [at']
-      exact List.mem_map.mpr ⟨_, own, rfl⟩
+    have node : (p, Tree.node "call" ck) ∈ c.nodes := node_of_own inside at' own
     unfold MemberCtx.waits at quiet
     have nodes := (Bool.or_eq_false_iff.mp quiet).1
     have this := List.any_eq_false.mp nodes _ node
@@ -309,7 +322,8 @@ private theorem memberOf_leaves {prm : RowParams} {src : Source} {f : SourceFn} 
 private theorem permitted_member {prm : RowParams} {src : Source} {s : SourceSite}
     (ok : sitePermitted prm src s = true) {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember}
     (hm : m ∈ s.solo) :
-    (MemberCtx.of prm src f s.outer m).waits = false ∧ m.leaves f = false := by
+    (MemberCtx.of prm src f s.outer m
+      ((cellsOf prm src f s.outer s.serves s.solo).map (·.root)) s.inner).waits = false ∧ m.leaves f = false := by
   unfold sitePermitted SourceSite.members membersOf at ok
   rw [fn] at ok
   dsimp only at ok
@@ -330,13 +344,20 @@ theorem membersStayInRegion_of_sitesOf (base : SourceCodeK) : MembersStayInRegio
   intro s hs f fn m hm
   exact (permitted_member (sitesOf_derived (show s ∈ sitesOf base.params base.source from hs)).1 fn hm).2
 
-/-- Each member of a permitted site, as its views are read, starts no context
-at a statement of its own. -/
-private theorem permitted_startless {prm : RowParams} {src : Source} {s : SourceSite}
+private theorem permitted_quiet {prm : RowParams} {src : Source} {s : SourceSite}
+    (ok : sitePermitted prm src s = true) {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember}
+    (hm : m ∈ s.solo) : (MemberCtx.of prm src f s.outer m
+      ((cellsOf prm src f s.outer s.serves s.solo).map (·.root)) s.inner).waits = false :=
+  (permitted_member ok fn hm).1
+
+/-- No statement of a member of a permitted site starts a context or is
+atomic. -/
+private theorem permitted_still {prm : RowParams} {src : Source} {s : SourceSite}
     (ok : sitePermitted prm src s = true) {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember}
     (hm : m ∈ s.solo) {p : SPos} {t : Tree} (inside : m.region <+: p) (at' : stmtAt f.body p = some t) :
-    spawnBinding? t = none ∧ spawnStatement? t = none := by
-  exact waits_startless (c := MemberCtx.of prm src f s.outer m) (permitted_member ok fn hm).1 inside at'
+    (spawnBinding? t = none ∧ spawnStatement? t = none) ∧ t.stmt.prod ≠ "atomic_stmt" :=
+  ⟨waits_startless (c := MemberCtx.of prm src f s.outer m _ s.inner) (permitted_quiet ok fn hm) inside at',
+    waits_atomless (c := MemberCtx.of prm src f s.outer m _ s.inner) (permitted_quiet ok fn hm) inside at'⟩
 
 /-- A statement that has a view, and that leads to the next one of its site, is
 one the launch makes an entry of. -/
@@ -366,6 +387,40 @@ private theorem member_entry {prm : RowParams} {src : Source} {s : SourceSite} {
       simp only [siteMember, info, whole, leads, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
       split <;> exact ⟨_, rfl⟩
 
+/-- No statement of a member of a derived site is atomic: an atomic statement
+is a waiting step [WAIT-1]. This rules out a completion by the member's own
+statements. Other strands can complete atomic statements in the meantime
+(`refValid_asSource`). -/
+theorem member_atomless (base : SourceCodeK) {w : MemberAt} (hw : (siteCodeOf base).hasMember w = true)
+    {f : SourceFn} (fn : base.source.fn? w.fn = some f) {p : SPos} {t : Tree} (inside : w.region <+: p)
+    (at' : stmtAt f.body p = some t) : t.stmt.prod ≠ "atomic_stmt" := by
+  unfold SiteCode.hasMember at hw
+  rcases Bool.or_eq_true_iff.mp hw with run | loop
+  · obtain ⟨s, hs, at_⟩ := List.any_eq_true.mp run
+    simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at at_
+    obtain ⟨⟨name, form⟩, here⟩ := at_
+    refine waits_atomless (c := MemberCtx.of base.params base.source f s.outer (.statement s.first w.region) _ s.inner)
+      (permitted_quiet (sitesOf_derived (show s ∈ sitesOf base.params base.source from hs)).1
+        (by rw [name]; exact fn) ?_) inside at'
+    unfold SourceSite.solo
+    rw [form]
+    exact List.mem_map.mpr ⟨_, here, rfl⟩
+  · obtain ⟨last, loop⟩ := Bool.and_eq_true_iff.mp loop
+    have last : w.region.getLast? = some 0 := by simpa using last
+    obtain ⟨s, hs, at_⟩ := List.any_eq_true.mp loop
+    simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at at_
+    obtain ⟨⟨name, form⟩, first⟩ := at_
+    have region : s.first ++ [0] = w.region := by
+      obtain ⟨init, eq⟩ := List.getLast?_eq_some_iff.mp last
+      rw [first, eq, List.dropLast_concat]
+    refine waits_atomless (c := MemberCtx.of base.params base.source f s.outer (.iteration s.first) _ s.inner)
+      (permitted_quiet (sitesOf_derived (show s ∈ sitesOf base.params base.source from hs)).1
+        (by rw [name]; exact fn) ?_) (by rw [← region] at inside; exact inside) at'
+    unfold SourceSite.solo
+    cases kind : s.form with
+    | run => exact absurd kind form
+    | loop | certified => exact List.mem_singleton.mpr rfl
+
 /-- Each site a source's code derives is one the launch makes entries of. -/
 theorem sitesFormed_of_sitesOf (base : SourceCodeK) : SitesFormed (siteCodeOf base) := by
   intro s hs
@@ -386,7 +441,7 @@ theorem sitesFormed_of_sitesOf (base : SourceCodeK) : SitesFormed (siteCodeOf ba
         rw [views] at ok
         cases ok
       | some ms =>
-        refine ⟨f, fn, fun m hm p t inside at' => permitted_startless permitted fn hm inside at', ?_⟩
+        refine ⟨f, fn, fun m hm p t inside at' => permitted_still permitted fn hm inside at', ?_⟩
         simp only [form]
         have leads : s.positions.all (s.leadsOn f) = true := by
           unfold SourceSite.direct at direct
@@ -399,10 +454,12 @@ theorem sitesFormed_of_sitesOf (base : SourceCodeK) : SitesFormed (siteCodeOf ba
           exact List.mem_map.mpr ⟨p, hp, rfl⟩)
         exact member_entry view (List.all_eq_true.mp leads p hp) inside act refs
   · have fn : base.source.fn? s.fn = some f := by rw [name]; exact found
-    refine ⟨f, fn, fun m hm p t inside at' => permitted_startless permitted fn hm inside at', ?_⟩
+    refine ⟨f, fn, fun m hm p t inside at' => permitted_still permitted fn hm inside at', ?_⟩
     cases kind' : s.form with
     | run => exact absurd kind' form
     | loop => exact ⟨pi, info, kind, body⟩
     | certified => exact ⟨pi, info, kind, body⟩
+
+#print axioms member_atomless
 
 end Kernel
