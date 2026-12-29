@@ -334,4 +334,52 @@ def clockRecord : Option Bool := do
 
 #guard clockRecord == some true
 
+open Kernel.Modules.Fixtures.Forms in
+private def interfaceOf (modName body : String) : Modules.Program × Tree :=
+  let std := Modules.Reader.stdDir
+  let iface := libFile modName "module.wfm"
+  let files := [(mainFile, FirstCaseCorners.textOf (CallForms.mainOf [CallForms.exits "0_u8"])),
+    ((std, "modules.wfg"), "pkg::" ++ modName ++ ": [];\n"), (iface, body)]
+  let input := inputOf (.bundle [mainFile]) [[], std, std ++ [modName]] files
+  (ReadRecords.readProgram input, ((ReadRecords.treesOf input .source).lookup iface).getD (.node "program" []))
+
+private def hostParams : Modules.Params where
+  ownStorageOnHeap _ := false
+  partStep _ := []
+
+private def copyInterface := interfaceOf "text"
+  ("public opaque nocopy struct HostString {\n}\n\npublic enum CopyError {\n  CopyTooSmall(public required: u64);\n}\n\n" ++
+   "public fn host_copy_bytes(value: &HostString, destination: &[u8], start: u64, end: u64) -> result: Result<u64, CopyError> reads(value), writes(destination) contract {\n" ++
+   "  requires start <= end;\n  requires end <= destination^.len;\n" ++
+   "  ensures when Ok(value: next): start <= next;\n  ensures when Ok(value: next): next <= end;\n" ++
+   "} doc \"Copies bytes.\";\n")
+
+private def reserveInterface := interfaceOf "process"
+  ("public opaque nocopy struct MemoryMeter {\n}\n\n" ++
+   "public fn release_map_reserve<V: drop>(map: &ConcurrentHashMap<V>, meter: &MemoryMeter) -> freed: u64 reads(map), writes(meter) doc \"Releases reserve.\";\n")
+
+#guard (copyInterface.1.view (Modules.Reader.stdDir ++ ["text"], "module.wfm")).decls.any
+  (fun d => d.name == "host_copy_bytes" && d.header.clauses.length == 4)
+#guard (hostDeclaration hostParams { opNames := [] } copyInterface.1
+  ⟨Modules.Reader.stdDir, ["text"]⟩ "host_copy_bytes").isNone
+
+private def reserve : Option Bool := do
+  let app ← hostDeclaration hostParams { opNames := [] } reserveInterface.1
+    ⟨Modules.Reader.stdDir, ["process"]⟩ "release_map_reserve"
+  return app.fn.boundary.params.head?.any (·.type == Ty.prelude "ConcurrentHashMap" [Ty.u64])
+
+#guard reserve == some true
+
+private def nestedClocks (other : String) : Option Bool := do
+  let l ← CallForms.link (FirstCaseCorners.textOf (helper [
+    "fn sample(c: &Array<Array<std::time::Clock, 2>, 2>) -> result: unit writes(c) {",
+    "  let a = std::time::now(clock: &c^[0_u64][0_u64]);",
+    s!"  let b = std::time::now(clock: &c^[{other}][0_u64]);"]))
+  let f ← l.src.fn? "sample"
+  guard (stmtAt f.body [1]).isSome
+  return (sitesOf l.prm l.src).any (·.fn == f.name)
+
+#guard nestedClocks "1_u64" == some true
+#guard nestedClocks "0_u64" == some false
+
 end SuppliedSites
