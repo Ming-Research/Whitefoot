@@ -605,7 +605,7 @@ theorem reference_operands (accepts : R.Accepts src) (reads : R.Reads src)
     {c : Control SourcePt} {entry : SourcePt} {args : List (String × Held)} {st : State (R.setting src)}
     {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {inputs values : SValuation → Prop}
     {a1 : ArrivalAt (R.setting src)}
-    (row : PassedTo R src made earlier sid g strand store events c entry args st before info inputs a1 values)
+    (row : EntryRows.PassedTo R src made earlier sid g strand store events c entry args st before info inputs a1 values)
     (caller : g.point.caller = none) {v : SValuation} (hv : values v)
     (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
     {params : List (RootEntry (R.setting src).toRelSetting)}
@@ -658,7 +658,7 @@ theorem incoming (passes : RowsPassArguments) (covered : StepStaysCovered)
     letI := R.bodyTypes src
     let arrival := R.reading src m (made :: earlier) s f
     ∃ sid g strand store events c args st before info inputs a1 values v params fn i site actual formal path tyOf resolve,
-      PassedTo R src made earlier sid g strand store events c f.point args st before info inputs a1 values ∧
+      EntryRows.PassedTo R src made earlier sid g strand store events c f.point args st before info inputs a1 values ∧
       (∃ dests resume, c = .call f.point args dests resume) ∧
       ArgumentsPassed R src st before info (R.reading src made earlier sid g) inputs store f.point args a1 values ∧
       values v ∧ CoversUnder (R.setting src) (st.applyAll before) a1 v ∧
