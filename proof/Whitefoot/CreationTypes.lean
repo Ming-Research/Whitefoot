@@ -129,7 +129,7 @@ of typed occurrences comes from ownership, not from this shape. -/
 def RootEvidence (tc : TypeCells T) (rootTy : Machine P → Root → Option T)
     (m : Machine P) (H : CreationList T) : Prop :=
   ∀ r t v, rootTy m r = some t → m.store.root? r = some (.owned v) →
-    v.handles = [] ∨ (HandleObjects tc t ∧ Good tc H m.store r t ∧ ∃ holes, Retained tc t v holes)
+    v.handles = [] ∨ (HandleObjects tc t ∧ HandleTypes.Good tc H m.store r t ∧ ∃ holes, Retained tc t v holes)
 
 omit [Code C P] in
 theorem at_roots (types : CreationTypesAt m H) (roots : RootEvidence tc rootTy m H) :
@@ -149,7 +149,7 @@ The remaining shape includes the pending releases of the frame. -/
 theorem ordered_root [DecidableEq T] {R : Realized C P T} (typed : Typed R H m)
     {r : Root} {t : T} {v : Owned} (decl : TypedRoot R H m.strands r t)
     (objects : HandleObjects R.tc t) {holes : List Path} (shape : Retained R.tc t v holes) :
-    HandleObjects R.tc t ∧ Good R.tc H m.store r t ∧ ∃ ex, Retained R.tc t v ex :=
+    HandleObjects R.tc t ∧ HandleTypes.Good R.tc H m.store r t ∧ ∃ ex, Retained R.tc t v ex :=
   ⟨objects, typed.roots r t decl, holes, shape⟩
 
 theorem handlesLie (first : CreationTypesAt (Machine.start c : Machine P) initial)
