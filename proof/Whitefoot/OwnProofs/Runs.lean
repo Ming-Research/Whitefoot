@@ -625,9 +625,9 @@ def EdgeInputs (R : SeqRun C P Ty) : Prop :=
       edgeMovesFit R.tc b f.act st.reach (Code.rowAt R.code f.point f.act) f.point m.store
         node.evs (RowEvent.accesses evs) = true
 
-/-- `Kernel.RowsKeepHandles` at the machines of the run. -/
-def RowsKeepHandles (R : SeqRun C P Ty) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (store : Store)
+/-- `Kernel.RowsKeepHandlesAt` at a machine of the run. -/
+def RowsKeepHandlesAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (store : Store)
     (evs : List RowEvent) (ctl : Control P),
     R.Running m s st f → R.nodeOf f.point = some (fn, j) →
     R.result m st f = .ok store evs ctl →
@@ -637,9 +637,12 @@ def RowsKeepHandles (R : SeqRun C P Ty) : Prop :=
       ∀ (x : String) (t : Ty), ((bindingLoc x : Loc Ty), t) ∈ (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1 →
         b.decl? x = none → ∀ v, store.root? (.binding f.act x) = some (.owned v) → fitsTy R.tc t v = true
 
-/-- `Kernel.RowsKeepHandleTypes` at the machines of the run. -/
-def RowsKeepHandleTypes (R : SeqRun C P Ty) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
+/-- `Kernel.RowsKeepHandles` at the machines of the run. -/
+def RowsKeepHandles (R : SeqRun C P Ty) : Prop := ∀ m, R.RowsKeepHandlesAt m
+
+/-- `Kernel.RowsKeepHandleTypesAt` at a machine of the run. -/
+def RowsKeepHandleTypesAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
     (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P),
     R.Running m s st f → R.nodeOf f.point = some (fn, j) →
     nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
@@ -647,15 +650,21 @@ def RowsKeepHandleTypes (R : SeqRun C P Ty) : Prop :=
     handleTypesKeptFrom (keyWidths (R.val m f)) c R.prog (rowStoreBefore R.code m st f) (RowEvent.accesses evs) ctl
       0 0 a node.evs = true
 
-/-- `Kernel.HostValuesHoldNoHandle` at the machines of the run. -/
-def HostValuesHoldNoHandle (R : SeqRun C P Ty) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
+/-- `Kernel.RowsKeepHandleTypes` at the machines of the run. -/
+def RowsKeepHandleTypes (R : SeqRun C P Ty) : Prop := ∀ m, R.RowsKeepHandleTypesAt m
+
+/-- `Kernel.HostValuesHoldNoHandleAt` at a machine of the run. -/
+def HostValuesHoldNoHandleAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
     (ctl : Control P), R.Running m s st f → R.result m st f = .ok store evs ctl →
     ctl.hostHandles R.env f.origin (m.counts f.origin) store = []
 
-/-- `Kernel.ExitsWalkTheirType` at the machines of the run. -/
-def ExitsWalkTheirType (R : SeqRun C P Ty) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (node : Node Ty)
+/-- `Kernel.HostValuesHoldNoHandle` at the machines of the run. -/
+def HostValuesHoldNoHandle (R : SeqRun C P Ty) : Prop := ∀ m, R.HostValuesHoldNoHandleAt m
+
+/-- `Kernel.ExitsWalkTheirTypeAt` at a machine of the run. -/
+def ExitsWalkTheirTypeAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (node : Node Ty)
     (a : AState Ty) (store : Store) (evs : List RowEvent) (ctl : Control P)
     (rel : List (Place × (Owned → List ObjId))),
     R.Running m s st f → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
@@ -664,6 +673,9 @@ def ExitsWalkTheirType (R : SeqRun C P Ty) : Prop :=
     ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
       (∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧ w = releaseWalk R.tc t) ∧
       ∀ v, (store.releasedBefore rel k).get? q = some (.owned v) → (w v).Perm v.handles
+
+/-- `Kernel.ExitsWalkTheirType` at the machines of the run. -/
+def ExitsWalkTheirType (R : SeqRun C P Ty) : Prop := ∀ m, R.ExitsWalkTheirTypeAt m
 
 /-- `Kernel.ReturnedCopiesOwnNothing` at the machines of the run. -/
 def ReturnedCopiesOwnNothing (R : SeqRun C P Ty) : Prop :=
@@ -674,11 +686,14 @@ def ReturnedCopiesOwnNothing (R : SeqRun C P Ty) : Prop :=
     ∀ (x : String) (t : Ty) (v : Owned), b.decl? x = some (t, .own) →
       store.root? (.binding f.act x) = some (.owned v) → copyOwnsNothing R.tc t v = true
 
-/-- `Kernel.StartsWalkTheirType` at the machines of the run. -/
-def StartsWalkTheirType (R : SeqRun C P Ty) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
+/-- `Kernel.StartsWalkTheirTypeAt` at a machine of the run. -/
+def StartsWalkTheirTypeAt (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
     (ctl : Control P), R.Running m s st f → R.result m st f = .ok store evs ctl →
     StartWalkAgrees R.tc R.prog R.nodeOf ctl
+
+/-- `Kernel.StartsWalkTheirType` at the machines of the run. -/
+def StartsWalkTheirType (R : SeqRun C P Ty) : Prop := ∀ m, R.StartsWalkTheirTypeAt m
 
 /-- `Kernel.HeadersReadOnly` at the machines of the run. -/
 def HeadersReadOnly (R : SeqRun C P Ty) : Prop :=

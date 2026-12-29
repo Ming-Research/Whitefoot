@@ -88,6 +88,7 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
   callWrites := h.callWrites
   regions := h.regions
   ends := h.ends
+  parts := h.parts
   entries := h.entries
   entered := h.entered
   runs := h.runs

@@ -835,7 +835,7 @@ theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
 
 /-- A row and its control keep the count of handles, but for a host call that
 ends the execution, of which `CountHost.ended` speaks. -/
-theorem control {ctl : Control P} (exits : R.ExitsWalkTheirType)
+theorem control {ctl : Control P} (exits : R.ExitsWalkTheirTypeAt m)
     (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂)
     (bare : ctl.hostHandles R.env f.origin (m.counts f.origin) u = [])
     (stays : ∀ name args status dest, ctl ≠ .endExecution name args status dest)

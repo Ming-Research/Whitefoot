@@ -92,7 +92,7 @@ theorem objectStatesKept_of_parts (ways : WaysKept) (references : ReferencesSele
   have ways := ways covered formed typed
   have writes := writesTakeActs covered formed ways references others frames reach led
   have keys := keys covered formed typed ways references referentsKnown
-  have values := expressions covered formed typed ways references referents alike keys writes others
+  have values := expressions covered formed typed ways references referents referentsKnown alike keys writes others
   refine objects_prefix h.types so.execution (fun n rest eq => ?_) (fun n rest eq => ?_)
   · subst eq
     exact (so.before _ (List.suffix_refl _)).2

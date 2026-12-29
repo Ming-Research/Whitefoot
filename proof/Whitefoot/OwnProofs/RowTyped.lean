@@ -393,7 +393,7 @@ variable {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f :
 
 /-- The store a row leaves and the values its control carries hold only
 handles of the list, at their types. -/
-theorem row_typed (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles R.prog = true) (reach : R.Reached m)
+theorem row_typed (rows : R.RowsKeepHandleTypesAt m) (plain : literalsWithoutHandles R.prog = true) (reach : R.Reached m)
     (run : R.AgreedRun m) (registry : HandleMoves.Registry m)
     (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (typed : Typed R H m)
     (running : R.Running m s st f) (res : R.result m st f = .ok store evs ctl) :
@@ -406,7 +406,7 @@ theorem row_typed (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHandles
   unfold Realized.result at exec
   rw [exec] at hz
   obtain ⟨c, a, node, at_, _, _⟩ := stepRealizes_ok hz
-  have kept := rows m s st f fn j c a node store evs ctl running point at_ res
+  have kept := rows s st f fn j c a node store evs ctl running point at_ res
   obtain ⟨b, body, input, atNode, context⟩ := nodeAt?_some at_
   have state := Realized.stateAt_of (R := R) body input
   suffices main : (∀ r t, TypedRoot R H m.strands r t → Good R.tc H store r t) ∧
@@ -438,7 +438,7 @@ the list at their types begins it on objects of the list, each of the type of
 the handle and of the declaration of each of the statement's bindings that
 names it. Of the machine this asks no frame's agreement and no fact but that
 the run reaches it. -/
-theorem begin_names (rows : R.RowsKeepHandleTypes) (reach : R.ReachedWith (fun _ => True) m)
+theorem begin_names (rows : R.RowsKeepHandleTypesAt m) (reach : R.ReachedWith (fun _ => True) m)
     (registry : HandleMoves.Registry m) (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (typed : Typed R H m)
     (running : R.Running m s st f) {after : Store} {o : ObjId} {hd : Atomic} {n : P}
     (ran : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok after evs (.atomicBegin o hd n))
@@ -454,7 +454,7 @@ theorem begin_names (rows : R.RowsKeepHandleTypes) (reach : R.ReachedWith (fun _
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
   rw [ran] at hz
   obtain ⟨c, a, node', at_, acts, _⟩ := stepRealizes_ok hz
-  have kept := rows m s st f fn j c a node' after evs _ running point at_ res
+  have kept := rows s st f fn j c a node' after evs _ running point at_ res
   obtain ⟨b', body', input, atNode', context⟩ := nodeAt?_some at_
   obtain rfl := Option.some.inj (body.symm.trans body')
   obtain rfl := Option.some.inj (atNode.symm.trans atNode')
@@ -487,7 +487,7 @@ theorem begin_names (rows : R.RowsKeepHandleTypes) (reach : R.ReachedWith (fun _
 /-- Each object a strand begins a statement on is of the list, at the type
 `beginAtType` asks of the statement's bindings and handles and of each binding
 of the strand that names the object. -/
-theorem begin_typed (rows : R.RowsKeepHandleTypes) (reach : R.ReachedWith (fun _ => True) m)
+theorem begin_typed (rows : R.RowsKeepHandleTypesAt m) (reach : R.ReachedWith (fun _ => True) m)
     (registry : HandleMoves.Registry m) (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (typed : Typed R H m)
     (mem : st ∈ m.strands) (live : m.ended = none) (calm : R.Calm m) {after : Store} {os : List ObjId}
     (cap : beginCapture R.code m st = some (f, after, os)) {o : ObjId} (ho : o ∈ os) :
@@ -608,7 +608,7 @@ private theorem alike_of_typed (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ 
 
 /-- The statement bindings of a running frame that name one object of the list
 are declared alike, those its row begins a statement with among them. -/
-theorem names_alike (rows : R.RowsKeepHandleTypes) (reach : R.ReachedWith (fun _ => True) m)
+theorem names_alike (rows : R.RowsKeepHandleTypesAt m) (reach : R.ReachedWith (fun _ => True) m)
     (registry : HandleMoves.Registry m) (once : ∀ o t t', (o, t) ∈ H → (o, t') ∈ H → t = t') (typed : Typed R H m)
     (running : R.Running m s st f) {fn j : Nat} (point : R.nodeOf f.point = some (fn, j)) :
     rowNamesAlike (nodeAt? R.tc R.prog R.pr fn j) m.store f.act

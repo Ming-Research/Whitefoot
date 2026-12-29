@@ -111,7 +111,8 @@ theorem begins {R : SeqRun C P Ty} (keeps : R.RowsKeepHandles) (bare : R.HostVal
       cases ended
   have same : StatementBindings.Back R m m :=
     ⟨fun y hy c hc => .inl (.self hy hc), fun _ _ h => .inl h⟩
-  obtain ⟨fn, j, b, node, T⟩ := CountSteps.row_taken (hist' := none) keeps starts reach run count
+  obtain ⟨fn, j, b, node, T⟩ := CountSteps.row_taken (hist' := none) (keeps m)
+    (StrandJoins.reached_joins starts reach) reach run count
     (fun _ h => by cases h) same running frames ran
   obtain ⟨_, _, _, _, _, J⟩ := CountRows.judged T.reach T.running T.res
   have held : st.holding = [] := unheld st.id st f running store evs o hd n ran

@@ -1,5 +1,7 @@
 import Whitefoot.FirstCaseRealizes
+import Whitefoot.OwnProofs.CountedRuns
 import Whitefoot.OwnProofs.MemberConclusions
+import Fixtures.CountedRows
 
 /-!
 # The joint count takes no liveness premise
@@ -16,7 +18,8 @@ give the rest.
 The other examples take one step at a time. Maps of the first case's nodes cut
 after node 0 and after node 1 show that agreement at a machine asks nothing of
 its own row, and the start of the child, that it asks nothing of the child's
-or of the begin its parent stands at.
+or of the begin its parent stands at. The count of handles, with and without
+their creation types, is had at the same arrivals from the same steps.
 -/
 
 namespace OwnFixture
@@ -79,7 +82,15 @@ private theorem entryChecks (last : Nat) : (throughNode last).run.EntryChecks :=
   · exact EntryRealized.empty (c := firstCaseCode) (prog := firstCaseBodies) (tc := firstCaseCells)
       (nodeOf := (throughNode last).nodeOf) rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel)
 
-example : entryOnly.run.AgreedRun (Machine.start entryOnly.code) := (entryChecks 0).initial
+private theorem startsRun (last : Nat) : (throughNode last).run.At (Machine.start (throughNode last).code) :=
+  Realized.run_at.mpr (.refl _)
+
+example : entryOnly.run.AgreedRun (Machine.start entryOnly.code) := (entryChecks 0).initial (startsRun 0)
+
+-- Even with no successor mapped, the initial handles have their creation types.
+example : StrandCount.Count entryOnly.run (fun _ => 0) (Machine.start entryOnly.code)
+    (some (HandleTypes.startCreations entryOnly.run)) :=
+  CountSteps.initial (entryChecks 0) firstCaseCells_lawful rfl fun _ eq => (Option.some.inj eq).symm
 
 private def atStep : Nat → Machine SourcePt
   | 0 => Machine.start firstCaseCode
@@ -312,7 +323,8 @@ running frame, under a map that has no node for the preheader's successor. -/
 private theorem creationAgrees : creation.run.AgreedRun afterCreation ∧
     ∀ s st f rest, RunningFrame creation.code creation.env afterCreation s st f → st.frames = f :: rest →
       creation.run.FrameAgreesAt afterCreation st.frames f [] [] := by
-  have run := agreedRun_step returnAgrees creation.run _ _ _ creationSource creationEdge (entryChecks 1).initial creationStep
+  have run := agreedRun_step returnAgrees creation.run _ _ _ creationSource creationEdge
+    ((entryChecks 1).initial (startsRun 1)) creationStep
   exact ⟨run, fun _ _ _ _ running stack =>
     (OpenStates.running_agrees run (Realized.run_running.mpr running) stack).1⟩
 
@@ -346,6 +358,35 @@ example : ¬ creation.run.RealizesAt afterCreation := by
       obtain ⟨_, _, point, step, joins, _⟩ := real.rows [] st f (Realized.run_running.mpr run)
       exact Bool.false_ne_true (no.symm.trans (nodeRealizedB_of point step joins))
     · cases fails
+
+/-- The creation's row and history, all the count of the next machine reads. -/
+private theorem creationEvidence : CountSteps.SourceEvidence creation.run (Machine.start firstCaseCode) ∧
+    creation.run.RowsKeepHandleTypesAt (Machine.start firstCaseCode) :=
+  evidence_of_rows creationSource ((entryChecks 1).initial (startsRun 1)) fun s st f run => by
+    obtain ⟨rfl, rfl⟩ := runningAtStart run
+    decide +kernel
+
+private theorem creationPast : CountSteps.EvidenceBefore creation.run afterCreation := fun u v src reach step rest => by
+  rw [beforeOnly ⟨reach, v, src, step, rest⟩]
+  exact creationEvidence.1
+
+/-- The preheader's arrival has the frames and the count of the creation's one
+step, although its own row does not realize its node. -/
+private theorem creationCounted : creation.run.Arrival afterCreation :=
+  SeqRun.Arrival.step (SeqRun.Arrival.initial (entryChecks 1) firstCaseCells_lawful (startsRun 1)) creationPast
+    creationEdge.arrived creationEdge.captures creationEdge.entries creationStep
+
+-- The two counts the order of the creation's step reads.
+example : afterCreation.statementsLive ∧ creation.run.Before HandlesCountedIn afterCreation ∧ HandlesCountedIn afterCreation :=
+  ⟨creationCounted.live, creationPast.counts, creationCounted.counted⟩
+
+-- On every path of creations to it, the handle it holds is of the type the
+-- object was created with.
+example {H : List (ObjId × ObjKind × String)} (trail : HandleTypes.Trail creation.run afterCreation H) :
+    StrandCount.Count creation.run (fun _ => 0) afterCreation (some H) :=
+  CountSteps.trailed (show literalsWithoutHandles firstCaseBodies = true by decide +kernel) trail creationEdge.arrived
+    creationPast (fun u v src reach step rest => by rw [beforeOnly ⟨reach, v, src, step, rest⟩]; exact creationEvidence.2)
+    (Option.isNone_iff_eq_none.mp (by decide +kernel))
 
 private abbrev beforeStart := atStep 4
 private abbrev beforeBegin := atStep 5
@@ -440,6 +481,23 @@ example {dest : Option Place} {walk : Option (Owned → List ObjId)} (from_ : R.
 
 -- A program realized throughout has the witness of each edge.
 example (reached : R.Reached n) : R.EntryNodes n := reached.entryNodes
+
+-- The count needed for ordering is available before the next row is read, and
+-- reads no creation type and no literal.
+example {u : Machine P} {src : StepSource} (keeps : R.RowsKeepHandlesAt u) (exits : R.ExitsWalkTheirTypeAt u)
+    (bare : ∀ v, R.PassesThrough u v → R.HostValuesHoldNoHandleAt v)
+    (starts : ∀ v, R.PassesThrough u v → R.StartsWalkTheirTypeAt v)
+    (source : R.Reached u) (run : R.AgreedRun u) (old : CountSteps.Balance R u none)
+    (step : R.Goes u src m) : HandlesCountedIn m := by
+  have result := CountSteps.advance_untyped keeps bare exits (StrandJoins.joins_before starts source)
+    source run step old
+  exact result.elim StrandCount.Count.counted fun done => done.2.1
+
+-- Where the balance is no strong count, the host ended the execution: the
+-- handles stay counted and the trace says so.
+example (here : R.Arrival m) (ended : ¬ StrandCount.Count R (fun _ => 0) m none) :
+    m.ended.isSome = true ∧ HandlesCountedIn m ∧ EndsByHost m.trace :=
+  here.balance.resolve_left ended
 
 -- Answers promised in order hold at a machine where no permission was taken,
 -- the one about to take the first included, and at every one before it.

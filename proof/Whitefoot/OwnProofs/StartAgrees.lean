@@ -161,8 +161,8 @@ theorem shares (real : R.EntryChecks) : R.AllShare (Machine.start R.code) := by
     args.keys
   exact ⟨0, 0, b, a', G, point, body, state', shared⟩
 
-theorem initial (real : R.EntryChecks) : R.AgreedRun (Machine.start R.code) :=
-  .start real.agrees real.shares
+theorem initial (real : R.EntryChecks) (here : R.At (Machine.start R.code)) : R.AgreedRun (Machine.start R.code) :=
+  .start (here := here) real.agrees real.shares
 
 end SeqRun.EntryChecks
 

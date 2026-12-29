@@ -27,7 +27,7 @@ Every obligation of both invariants is proved. The induction on a run
 namespace Kernel
 
 /-- Both invariants hold of every machine a realized run reaches and of every
-machine before it (`Realized.AgreedRun`, whose `agree` and `share` give the
+machine before it (`SeqRun.AgreedRun`, whose `agree` and `share` give the
 two at the machine itself), where returns keep the frame invariant. -/
 theorem allAgree_of_agreeing (hRet : ReturnAgrees)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P)
@@ -52,7 +52,7 @@ theorem agreedRun_step (hRet : ReturnAgrees)
     endExecutionStepAgrees hostCallStepAgrees hostResumeAgrees owedStepShares gotoStepShares scopeExitStepShares
     createStepShares callEntryShares tailStepShares returnShares otherStepsShare startStepShares joinStepShares shareStepShares closeStepShares
     atomicBeginStepShares atomicEndStepShares hostStepsShare inputStepShares endExecutionStepShares hostCallStepShares
-    hostResumeShares stepsKeepStates R m n src here edge history step
+    hostResumeShares shiftsAgree shiftsShare stepsKeepStates R m n src here edge history step
 
 /-- The frame invariant of every realized run, where returns keep it. -/
 theorem framesAgree_of_agreeing (hRet : ReturnAgrees) : FramesAgree := by

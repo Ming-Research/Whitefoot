@@ -6,6 +6,7 @@ import Whitefoot.OwnProofs.Common
 import Whitefoot.OwnProofs.MemberClock
 import Whitefoot.OwnProofs.MemberControls
 import Whitefoot.WalkTests
+import Whitefoot.SafetyProof.SequentialArrivals
 
 /-!
 # The controls of parallel groups, of the host and of self-tail transfers
@@ -250,6 +251,16 @@ end Group
 
 /-! ## Host termination and release -/
 
+/-- The root's running frame stands at the row that launches the group. -/
+private def launches (m : Machine SourcePt) : Bool :=
+  (m.strand? []).any fun st =>
+    match st.pending, st.mode, st.frames with
+    | [], .run, f :: _ =>
+      match execRow st.reach (Code.rowAt overlapCaseCode f.point f.act) m.store [] with
+      | .ok _ _ (.overlap ..) => true
+      | _ => false
+    | _, _, _ => false
+
 -- Follow the actual launch, including the machine just before the choice.
 private def launchBoundary (taken : Bool) : Nat → Machine SourcePt → Bool
   | 0, _ => false
@@ -257,13 +268,87 @@ private def launchBoundary (taken : Bool) : Nat → Machine SourcePt → Bool
     match stepBy overlapCaseCode { overlap := fun _ _ => taken } m [] with
     | none => false
     | some n =>
-      if refusedAt overlapCaseCode m == some "overlap" then
+      if launches m then
         m.members.isEmpty && !n.members.isEmpty && n.members.all (·.2.taken == taken)
       else launchBoundary taken k n
 
 example : launchBoundary true 8 (Machine.start overlapCaseCode) = true ∧
     launchBoundary false 8 (Machine.start overlapCaseCode) = true := by
   decide +kernel
+
+private def siteStep (taken : Bool) : Nat → Machine SourcePt
+  | 0 => Machine.start overlapCaseCode
+  | k + 1 => (stepBy overlapCaseCode { overlap := fun _ _ => taken } (siteStep taken k) []).getD (siteStep taken k)
+
+/-- How many steps the root takes to the launch. -/
+private def launchStep : Nat :=
+  ((List.range 8).find? fun k => launches (siteStep false k)).getD 0
+
+-- The launch in order leaves members with a false record, and its first
+-- member then runs: two steps of the machine, both where nothing is taken.
+example : launches (siteStep false launchStep) = true ∧
+    ([launchStep, launchStep + 1].all fun k =>
+      (stepBy overlapCaseCode { overlap := fun _ _ => false } (siteStep false k) []).isSome) = true ∧
+    (siteStep false (launchStep + 1)).members.isEmpty = false ∧
+    ((siteStep false (launchStep + 2)).members.all fun x => !x.2.taken) = true := by
+  decide +kernel
+
+section
+open SequentialArrivals
+
+variable {Ty D Q : Type} [DecidableEq Ty] [Code D Q]
+
+/-- The case's code under a choice, with any program and valuation read of it. -/
+private def siteRun (taken : Bool) (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty)
+    (nodeOf : NodeMap SourcePt Ty) (val : Machine SourcePt → Frame SourcePt → Valuation) :
+    Realized SiteCode SourcePt Ty :=
+  { code := overlapCaseCode, env := { overlap := fun _ _ => taken }, tc, pr, prog, nodeOf, val }
+
+-- Across that launch and the step after it, a lawful reading keeps the frames
+-- in agreement and counts the machine's handles. It is given what holds before
+-- the launch, and nothing of either machine after it.
+example {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty}
+    {val : Machine SourcePt → Frame SourcePt → Valuation} {S : SeqRun D Q Ty}
+    (V : Reading (siteRun false tc pr prog nodeOf val) S) (law : V.Lawful (siteStep false (launchStep + 2)))
+    (known : V.KnownTo (siteStep false (launchStep + 2))) (before : V.Stands (siteStep false launchStep))
+    (launch : V.Taken (siteStep false launchStep) (.strand []) (siteStep false (launchStep + 1)))
+    (member : V.Taken (siteStep false (launchStep + 1)) (.strand []) (siteStep false (launchStep + 2))) :
+    S.AllAgree (V.view (siteStep false (launchStep + 2))) ∧ S.AllShare (V.view (siteStep false (launchStep + 2))) ∧
+      HandlesCountedIn (siteStep false (launchStep + 1)) ∧ HandlesCountedIn (siteStep false (launchStep + 2)) :=
+  have after := before.step law known launch (.step _ _ _ _ member (.refl _))
+  have there := after.step law known member (.refl _)
+  ⟨there.kept.facts.agree, there.kept.facts.share, after.counted law, there.counted law⟩
+
+-- Where the members stand after the launch, the counts there and before it rest
+-- on the readings of that machine and of those before it. Nothing is asked of a
+-- row that runs there next, nor of a machine after it.
+example {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty}
+    {val : Machine SourcePt → Frame SourcePt → Valuation} {S : SeqRun D Q Ty}
+    (V : Reading (siteRun false tc pr prog nodeOf val) S) (law : V.Lawful (siteStep false (launchStep + 1)))
+    (checks : S.EntryChecks) (cells : LawfulCells S.tc) (known : V.KnownTo (siteStep false (launchStep + 1)))
+    (past : PrefixInduction.Before overlapCaseCode { overlap := fun _ _ => false } (Supplied D Q (siteRun false tc pr prog nodeOf val))
+      (siteStep false (launchStep + 1))) :
+    PrefixInduction.Before overlapCaseCode { overlap := fun _ _ => false } HandlesCountedIn (siteStep false (launchStep + 1)) ∧
+      HandlesCountedIn (siteStep false (launchStep + 1)) :=
+  counts past ⟨S, V, law, checks, cells, known⟩
+
+-- Where the launch is taken, its source has taken nothing and the machine it
+-- leads to is the end of no reading.
+example : NoneTaken (siteStep true launchStep) := by
+  intro x mem
+  have none_ : (siteStep true launchStep).members.isEmpty = true := by decide +kernel
+  rw [List.isEmpty_iff.mp none_] at mem
+  cases mem
+
+example {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty}
+    {val : Machine SourcePt → Frame SourcePt → Valuation} {S : SeqRun D Q Ty}
+    (V : Reading (siteRun true tc pr prog nodeOf val) S) : ¬ V.Lawful (siteStep true (launchStep + 1)) := by
+  intro law
+  have some_ : ((siteStep true (launchStep + 1)).members.any (·.2.taken)) = true := by decide +kernel
+  obtain ⟨x, mem, taken⟩ := List.any_eq_true.mp some_
+  exact Bool.false_ne_true ((law.inOrder x mem).symm.trans taken)
+
+end
 
 /-- A shared object is created and a host call then ends the execution: no
 scope exit releases the handle, as [EXEC-8] states. -/

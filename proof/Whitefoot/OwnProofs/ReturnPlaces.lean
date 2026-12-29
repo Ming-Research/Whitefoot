@@ -421,7 +421,7 @@ theorem waiting_clear {m : Machine P} (reach : R.Reached m) (run : R.AgreedRun m
   refine OtherRoots.waiting
     (Q := fun _ x => ∀ k dest writes next produced, x.mode = .host k dest writes next produced →
       Clear R (dest :: writes) x.frames) ?_ ?_ ?_ reach run x hx ⟨_, _, _, _, _, mode⟩ k dest writes next produced mode
-  · intro m m₁ s st f callers store evs name args dest writes next here now _ _ made k' dest' writes' next' p' eq
+  · intro m m₁ s st f callers store evs name args dest writes next here now _ _ made _ k' dest' writes' next' p' eq
     have same : (Mode.host (m.counts f.origin).hostCalls dest writes next none : Mode P) =
         .host k' dest' writes' next' p' := eq
     cases same

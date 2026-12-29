@@ -339,12 +339,12 @@ theorem shift_root {m' : Machine P} {s id : StrandId} {holding : List ObjId} (sh
 an agreed run where it holds after each host call that waits, the steps of the
 other strands keep it, which leave the roots the strand reads, and the host's
 production of the outcome gives it of the strand that has one. -/
-theorem waiting {Q : Machine P → Strand P → Prop}
+theorem waiting {last : Machine P} {Q : Machine P → Strand P → Prop}
     (call : ∀ {m m₁ : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
       {store : Store} {evs : List RowEvent} {name : String} {args : List Owned} {dest : Place} {writes : List Place}
       {next : P}, R.Reached m → R.AgreedRun m → R.AgreedRun m₁ → stepBy R.code R.env m s = some m₁ →
       HostCalls.Made R m s st f callers store evs name args dest writes next →
-      Q m₁ (HostCalls.waiting st f callers (m.counts f.origin).hostCalls dest writes next none))
+      R.Passes m last → Q m₁ (HostCalls.waiting st f callers (m.counts f.origin).hostCalls dest writes next none))
     (other : ∀ {m m' : Machine P} {x : Strand P}, R.Reached m → R.AgreedRun m → x ∈ m.strands → x ∈ m'.strands →
       x.atHost → (∀ r, Readable R.order.home x.id x.holding r → RootKept.Same r m.store m'.store) →
       Q m x → Q m' x)
@@ -352,10 +352,13 @@ theorem waiting {Q : Machine P → Strand P → Prop}
       R.Reached m → R.AgreedRun m → stepAt R.code R.env m (.host x.id) = some m' → x ∈ m.strands →
       x.mode = .host k dest writes next none → Q m x →
       Q m' { x with mode := .host k dest writes next (some (R.env.inputs.hostOutcome x.origin k)) })
-    {m : Machine P} (reach : R.Reached m) (run : R.AgreedRun m) : ∀ x ∈ m.strands, x.atHost → Q m x := by
+    (reach : R.Reached last) (run : R.AgreedRun last) : ∀ x ∈ last.strands, x.atHost → Q last x := by
+  suffices ∀ {m}, R.Reached m → R.AgreedRun m → R.Passes m last →
+      ∀ x ∈ m.strands, x.atHost → Q m x from this reach run (.refl _)
+  intro m reach run
   induction run with
   | start _ _ =>
-    intro x hx ⟨_, _, _, _, _, mode⟩
+    intro _ x hx ⟨_, _, _, _, _, mode⟩
     simp only [Machine.start, Machine.startAt, List.mem_singleton] at hx
     subst hx
     cases mode
@@ -375,7 +378,9 @@ theorem waiting {Q : Machine P → Strand P → Prop}
       | state o => exact kept _ read fun _ h => nomatch h
       | frozen o => exact kept _ read fun _ h => nomatch h
       | word o => exact kept _ read fun _ h => nomatch h
-    intro x hx waits
+    intro rest x hx waits
+    have path : R.Passes m last := .step _ _ _ src goes rest
+    have old := old here path
     cases here.2.2.1.steps goes with
     | shift sh =>
       rcases sh.mem hx with rfl | ⟨before, ne⟩
@@ -383,7 +388,7 @@ theorem waiting {Q : Machine P → Strand P → Prop}
         have mode : sh.st.mode = _ := mode
         rw [sh.mode] at mode
         cases mode
-      · exact other here run before hx waits (fun _ read => shift_root sh ne read) (old here x before waits)
+      · exact other here run before hx waits (fun _ read => shift_root sh ne read) (old x before waits)
     | honest step => ?_
     cases src with
     | strand s =>
@@ -391,7 +396,7 @@ theorem waiting {Q : Machine P → Strand P → Prop}
       rcases HostCalls.step_waits here.1 here.2.2.1 taken (fun y hy h => HostCalls.idle here.1 here.2.2.1 hy h) hx
         waits with ⟨before, ne⟩ | ⟨st, f, callers, store, evs, name, args, dest, writes, next, made, rfl⟩
       · obtain ⟨n, e, hn, eq⟩ := ConsumeKeeps.stepBy_commit taken
-        refine other here run before hx waits (whole fun r read plain => ?_) (old here x before waits)
+        refine other here run before hx waits (whole fun r read plain => ?_) (old x before waits)
         have busy : x.frames ≠ [] := by
           obtain ⟨_, _, _, _, _, mode⟩ := waits
           obtain ⟨_, _, frames, _⟩ := StackOrder.waitingPlaces here before mode
@@ -401,19 +406,19 @@ theorem waiting {Q : Machine P → Strand P → Prop}
         rw [eq] at next reach ⊢
         have same := step_root here run hn reach.statementsLive (fun _ hx => next.home hx) before ne busy read plain
         exact same
-      · exact call here run (.step _ run goes agree share fits) taken made
+      · exact call here run (.step _ run goes agree share fits) taken made path
     | host s =>
       obtain ⟨st, k, dest, writes, next, _, _, mem, id, _, mode, strands⟩ := HostCalls.produced_strands step
       subst id
       rw [strands] at hx
       rcases mem_setL hx with ⟨rfl, _⟩ | ⟨before, ne⟩
-      · exact produce here run step mem mode (old here st mem ⟨_, _, _, _, _, mode⟩)
-      · refine other here run before (by rw [strands]; exact hx) waits (whole fun r read plain => ?_) (old here x before waits)
+      · exact produce here run step mem mode (old st mem ⟨_, _, _, _, _, mode⟩)
+      · refine other here run before (by rw [strands]; exact hx) waits (whole fun r read plain => ?_) (old x before waits)
         exact production_root here step before ne read plain
     | terminate =>
       obtain ⟨_, _, _, strands, _, _, store, _⟩ := stepAt_terminate step
       rw [strands] at hx
-      exact other here run hx (by rw [strands]; exact hx) waits (fun _ _ => .of_eq store) (old here x hx waits)
+      exact other here run hx (by rw [strands]; exact hx) waits (fun _ _ => .of_eq store) (old x hx waits)
 
 end OtherRoots
 end Kernel
