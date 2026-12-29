@@ -140,4 +140,39 @@ private def rangeResult (values : List Held) : Option (Bool × List (Option Int)
 #eval StartedArguments.expect "the second element has the wrong type" (rangeResult [byte 10, .owned .unit])
   (some (false, [some 10, none], [some 10, none], some 7))
 
+/-! ## Postconditions of the host signatures in appendix B
+
+Eleven functions bound the next position on Ok. The same two bounds
+apply to the named result of directory_next without a route. The two
+other clauses bound the signed offset returned by local_offset_seconds.
+The range requirements of the byte transfers can read a reference. Only
+the postconditions have to survive a change of store. -/
+
+private def bounds (route : Option Route) : List Ensures :=
+  [⟨route, .rel (.cmp .le (.name "start") (.name "next"))⟩,
+   ⟨route, .rel (.cmp .le (.name "next") (.name "end"))⟩]
+
+private def offsetRoute : Route :=
+  { result := none, variant := "Some", binds := [{ field := "value", bound := "offset" }] }
+
+private def offsetBounds : List Ensures :=
+  [⟨some offsetRoute, .rel (.cmp .lt (.lit 64 true (-86400)) (.name "offset"))⟩,
+   ⟨some offsetRoute, .rel (.cmp .lt (.name "offset") (.lit 64 true 86400))⟩]
+
+private def stablePosts (es : List Ensures) : Bool :=
+  es.all fun e => (e.atResult "result").1.stable
+
+#guard stablePosts (bounds (some { result := none, variant := "Ok",
+  binds := [{ field := "value", bound := "next" }] }))
+#guard stablePosts (bounds none)
+#guard stablePosts offsetBounds
+
+-- A synthetic clause with a dereference above a projection passes the
+-- selection check, but fails hostStable after the variant substitution.
+private def changed : Ensures :=
+  ⟨some offsetRoute, .rel (.bare (.deref (.field (.name "offset") "ref")))⟩
+
+#guard (changed.atResult "result").1.readUses.all (·.selection.isNone)
+#guard !stablePosts [changed]
+
 end HostWriteBack

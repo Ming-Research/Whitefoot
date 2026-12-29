@@ -184,7 +184,7 @@ theorem delivered_result {R : Reader} {src : SourceProgram} {ms earlier : List (
     (fixed : ∀ c, dest.root ≠ .constant c)
     (wrote : HostWrote ms s made earlier g strand store events fn args waits dest writes next value values atEnd)
     (same : a1.sameBut a2)
-    (stable : ∀ e ∈ sig.contract.ensures, (e.atResult sig.contract.result).1.stable = true)
+    {names : List String} {ends : Bool} (kind : t.kind = .host fn names ends)
     (meets : ResultMeets (R.setting src) sig ty params root store
       (hostWritten store ((writes.map strand.reached).zip values)) (R.history src made.trace) value)
     (agree : DeclarationAgrees R src t sig ty written d)
@@ -193,6 +193,6 @@ theorem delivered_result {R : Reader} {src : SourceProgram} {ms earlier : List (
     ResultGiven R src info a1 a2 params
       { name := sig.contract.result, root, held := value, ty } :=
   host_result agree ordinary supplied contract ctx type
-    (result_after_writes given fixed wrote same stable meets)
+    (result_after_writes given fixed wrote same (agree.hostStable fn names ends kind) meets)
 
 end Kernel.DescribeProof.HostCalls

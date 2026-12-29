@@ -80,6 +80,11 @@ structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (t
     fn = t.name ∧ writes = ((R.setting src).rowWrites t.name).map (·.1) ∧
       (∀ w ∈ (R.setting src).rowWrites t.name, w.2 = { path := [] }) ∧
       ∀ e ∈ sig.contract.ensures, ∀ u ∈ e.body.readUses, u.selection = none
+  /-- Appendix B postconditions compare values, including payloads of the
+  result. Their truth survives a change of store that preserves constants.
+  The absence of selected names alone does not exclude every dereference. -/
+  hostStable : ∀ fn writes ends, t.kind = .host fn writes ends →
+    ∀ e ∈ sig.contract.ensures, (e.atResult sig.contract.result).1.stable = true
 
 /-- Each instance that a call of the source names has both declarations, and
 they agree (`DeclarationAgrees`). #2169 proves it. -/
