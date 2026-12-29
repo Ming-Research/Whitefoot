@@ -428,6 +428,7 @@ structure ReferenceChecks (c : SiteCode) : Prop where
   separate : c.separateOutputs = true
   copies : c.siblingCopies = true
   transfers : c.transfers = true
+  entries : c.entryCopies = true
 
 namespace ReferenceChecks
 
@@ -532,3 +533,86 @@ theorem MemberAt.Direct.no_redirect {reach : StrandReach} (empty : reach.redirec
 #print axioms MemberAt.Direct.no_redirect
 
 end Kernel
+
+namespace Kernel.ReferenceChecks
+
+/-- An actual run entry receives the header image of its starter.
+The second case uses the same indexed launch as the copied binding,
+even if a sibling has already changed the source table at this point. -/
+theorem memberFrame {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L : Ledger}
+    {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {store : Store} {evs : List RowEvent} {es : Launch.Entries SourcePt}
+    {cells : List Cell} {next : SourcePt} {j : Nat} {e : SourcePt × Launch.Args}
+    {s : SourceSite} {fn : SourceFn} {p : SPos} {pi : PosInfo}
+    {inside : Option MemberAt} {given : List String}
+    (checks : ReferenceChecks c.code) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs (.overlap es cells next))
+    (step : stepBy c env m t.id = some n) (live : n.ended = none) (entry : es[j]? = some e)
+    (here : c.code.siteAt f.point = some s) (found : c.code.base.source.fn? s.fn = some fn)
+    (form : s.form = .run) (source : s.solo[j]? = some (.statement s.first p))
+    (info : posInfo fn p = some pi)
+    (shape : e.1 = { fn := s.fn, pos := p,
+      caller := some (.member (runMember s.fn fn inside f.act p pi given)) })
+    (rooted : f.point.Rooted)
+    (inputs : let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
+              ∀ r, (L.now w.reads f.act r).target ∈ w.at_ s.launchNode r) :
+    ListedFrame c env n (L.step c.code m (.strand t.id) n)
+      (f.origin ++ [(m.counts f.origin).started + j], 0) e.1 := by
+  let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
+  let member := SoloMember.statement s.first p
+  let v := runMember s.fn fn inside f.act p pi given
+  have indexed : s.solo[if s.form == .run then j else 0]? = some member := by
+    simpa only [form, beq_self_eq_true, ↓reduceIte] using source
+  have mem := List.mem_of_find?_eq_some here
+  have check := List.all_eq_true.mp checks.entries s mem
+  rw [found, Option.any_some] at check
+  have sep := (checks.atSite mem found).1
+  have agrees := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp sep
+    (member, j) (List.mk_mem_zipIdx_iff_getElem?.mpr source))).1
+  have copies := (Ledger.atLaunchEntry past run step live entry here found indexed).2.1
+  obtain ⟨same, node, _⟩ := siteNode here rooted w
+  have initial : flowOf c.code.base.params c.code.base.source f.point = some w := by
+    unfold flowOf
+    rw [← same, found]
+    rfl
+  rw [shape]
+  refine ⟨⟨?_, ?_⟩, ?_⟩
+  · intro z eq
+    change some v = some z at eq
+    rw [← Option.some.inj eq]
+    rfl
+  · intro range refs other eq
+    cases eq
+  · intro _ _ table obtainTable _ r
+    have tableEq : w = table := by
+      unfold flowOf at obtainTable
+      dsimp only at obtainTable
+      rw [found] at obtainTable
+      exact Option.some.inj obtainTable
+    subst table
+    have start : w.memberEntry member = some (w.reads.node p 0) := rfl
+    rcases RefFlow.entryCopies.classify (now := L.now w.reads f.act) check
+        (List.mem_of_getElem? source) start (inputs r) with passed | ⟨pos, unused⟩
+    · left
+      unfold Ledger.now
+      rw [copies]
+      simp only [Ledger.atLaunch, initial, Ledger.leave, node, ↓reduceIte, Option.getD_some]
+      exact passed
+    · right
+      right
+      have readEq : w.reads = FnReads.of c.code.base.params c.code.base.source fn :=
+        RefFlow.of_reads _
+      have safe := unused
+      rw [readEq] at safe
+      have kept : v.keeps r = false :=
+        (FnReads.untouched.in_member safe agrees info s.fn inside f.act given).1
+      refine ⟨member, v, _, .entry past run step live entry here found indexed,
+        rfl, kept, pos, unused, ?_⟩
+      intro site atPoint isRun
+      have data := List.find?_some atPoint
+      simp only [isRun, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at data
+      exact fun eq => data.2.2 (eq.trans data.1.2.symm)
+
+#print axioms memberFrame
+
+end Kernel.ReferenceChecks

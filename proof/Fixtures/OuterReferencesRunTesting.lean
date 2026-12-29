@@ -241,14 +241,29 @@ theorem indexedCopies : indexed.code.siblingCopies = true := by decide +kernel
 #print axioms reboundFiveCopies
 #print axioms indexedCopies
 
+set_option maxRecDepth 16384 in
+theorem reboundFourEntries : (rebound 4).code.entryCopies = true := by decide +kernel
+
+#print axioms reboundFourEntries
+
+set_option maxRecDepth 16384 in
+theorem reboundFiveEntries : (rebound 5).code.entryCopies = true := by decide +kernel
+
+#print axioms reboundFiveEntries
+
+set_option maxRecDepth 16384 in
+theorem indexedEntries : indexed.code.entryCopies = true := by decide +kernel
+
+#print axioms indexedEntries
+
 theorem reboundFourChecks : ReferenceChecks (rebound 4).code :=
-  ⟨reboundFourOutputs, reboundFourCopies, reboundFourTransfers⟩
+  ⟨reboundFourOutputs, reboundFourCopies, reboundFourTransfers, reboundFourEntries⟩
 
 theorem reboundFiveChecks : ReferenceChecks (rebound 5).code :=
-  ⟨reboundFiveOutputs, reboundFiveCopies, reboundFiveTransfers⟩
+  ⟨reboundFiveOutputs, reboundFiveCopies, reboundFiveTransfers, reboundFiveEntries⟩
 
 theorem indexedChecks : ReferenceChecks indexed.code :=
-  ⟨indexedOutputs, indexedCopies, indexedTransfers⟩
+  ⟨indexedOutputs, indexedCopies, indexedTransfers, indexedEntries⟩
 
 /-- Control groups differ only in the sibling beside the assignment. -/
 def siblingControl (stmt : String) : SiteCode :=

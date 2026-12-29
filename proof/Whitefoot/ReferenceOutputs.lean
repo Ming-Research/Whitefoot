@@ -401,3 +401,43 @@ theorem RefFlow.outsideRoot.home {w : RefFlow} {first p : SPos} {pi : PosInfo}
 #print axioms RefFlow.outsideRoot.home
 
 end Kernel
+
+namespace Kernel
+
+/-- Classify every name at each entry, including those with no use there.
+A name that cannot pass the entry table must be unused throughout this
+member. The position check gives the domain of that exclusion proof. -/
+def RefFlow.entryCopies (w : RefFlow) (sites : List SourceSite) (s : SourceSite) : Bool :=
+  s.solo.all fun m => (w.memberEntry m).any fun entry =>
+    w.names.all fun r => w.passesTo s.launchNode entry r ||
+      ((m.positions w.reads.f).contains entry.1 && w.reads.untouched sites m r)
+
+def SiteCode.entryCopies (c : SiteCode) : Bool :=
+  c.sites.all fun s => (c.base.source.fn? s.fn).any fun f =>
+    (RefFlow.of (.of c.base.params c.base.source f)).entryCopies c.sites s
+
+theorem RefFlow.entryCopies.classify {w : RefFlow} {sites : List SourceSite}
+    {s : SourceSite} {member : SoloMember} {entry : FlowNode} {name : String}
+    {now : String → LastBound} (check : w.entryCopies sites s = true)
+    (mem : member ∈ s.solo) (start : w.memberEntry member = some entry)
+    (here : (now name).target ∈ w.at_ s.launchNode name) :
+    (w.leaves s.launchNode now name).target ∈ w.at_ entry name ∨
+      entry.1 ∈ member.positions w.reads.f ∧ w.reads.untouched sites member name = true := by
+  cases named : w.names.contains name with
+  | false =>
+    left
+    unfold leaves
+    rw [passed_other named]
+    simpa only [at_, named, Bool.false_eq_true, ↓reduceIte] using here
+  | true =>
+    have all := List.all_eq_true.mp check member mem
+    rw [start, Option.any_some] at all
+    have one := List.all_eq_true.mp all name (List.mem_of_elem_eq_true named)
+    rcases Bool.or_eq_true.mp one with pass | unused
+    · exact .inl (passesTo.leaves pass here)
+    · right
+      simpa only [Bool.and_eq_true, List.contains_iff_mem] using unused
+
+#print axioms RefFlow.entryCopies.classify
+
+end Kernel
