@@ -501,9 +501,11 @@ import Fixtures.PassedSignatures
 import Fixtures.TailTransfers
 import Fixtures.ReferentTypes
 import Fixtures.ReplacedSlots
+import Fixtures.ReusedReads
 import Fixtures.WordReferents
 import Fixtures.StoreWays
 import Fixtures.LedAlike
+import Fixtures.PartReadsListed
 import Fixtures.EndedTemporaries
 import Fixtures.FoundReads
 import Fixtures.EndedTemporariesTesting

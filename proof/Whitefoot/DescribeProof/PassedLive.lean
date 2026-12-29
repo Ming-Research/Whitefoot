@@ -562,7 +562,7 @@ theorem held_at_end (laws : StateLaws σ) {st : State σ} (w : WF st) {before si
   | cons _ _ _ _ _ _ _ _ _ nil_ =>
     cases nil_
     obtain ⟨u, u0, batch, prior, covers0, fresh, took, _⟩ := taken_from rest ⟨v, holds⟩
-    obtain ⟨rfl, _, _, valid, _, some_⟩ := took
+    obtain ⟨rfl, _, _, valid, _, some_, _⟩ := took
     obtain ⟨h', content'⟩ := Option.isSome_iff_exists.1 some_
     have quiet := (perform_quiet laws wb _ one rfl).1
     have there_ : c.store.get? q = some h' := by

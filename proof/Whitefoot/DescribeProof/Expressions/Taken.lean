@@ -21,7 +21,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 /-- The evidence used by all three walkers at a reading of a described point. -/
 theorem at_reading (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
-    (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic)
+    (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
+    (others : OthersAndAtomic)
     (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     {Q : Type} {E : Prop} (K : Walking (R.setting src) Q f.readAct E) {fn : SourceFn}
@@ -42,7 +43,7 @@ theorem at_reading (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (t
   ways := ways R w permits src env start received h free m prior so
   selects := selects covered formed ways R w permits src env start received h free m prior so
   referents := refs covered formed typed ways selects R w permits src env start received h free m prior so
-  led := led covered formed typed ways selects R w permits src env start received h free m prior so
+  led := led covered formed typed ways selects refs known R w permits src env start received h free m prior so
   keys := keys R w permits src env start received h free m prior so
   fn_ := fn_
   reads := ⟨tree, fuel, reads⟩
@@ -77,7 +78,8 @@ theorem values_of_exchange (places : PlacesStep) (forms : ReferencesForm) (entri
     (selections : SelectionForm) (whole : SelectingSetsWhole)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
-    (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (writes : EveryDescribed WritesTake)
+    (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
+    (writes : EveryDescribed WritesTake)
     (others : OthersAndAtomic) (exchange : EveryDescribed RowExchanges) : EveryDescribed ValuesTake := by
   intro R w permits src env start received h free m prior so s f strand ready found fn fn_ tree rd fuel q written
     reads e inside name acts x gives st a held acc row
@@ -88,7 +90,7 @@ theorem values_of_exchange (places : PlacesStep) (forms : ReferencesForm) (entri
   have plain := Hold.reach_redirect_nil strand (exitStackOrigins _ _ _ _ _ _ _ good run.2.1 found).1
   have takes := writes R w permits src env start received h free m prior so
   let K := rowWalking runs (h.tries free) ready found plain takes False
-  have given := at_reading (s := s) (f := f) covered formed typed ways selects refs led keys others h free so
+  have given := at_reading (s := s) (f := f) covered formed typed ways selects refs known led keys others h free so
     K fn_ reads (.inl ready) (fun edge => edge) (fun stands => ⟨_, RowAt.valid stands⟩)
     (fun _ {_ _ _} stands => by
       obtain ⟨u, path, _⟩ := RowAt.stands stands
