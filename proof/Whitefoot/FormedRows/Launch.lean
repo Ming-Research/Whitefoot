@@ -12,7 +12,7 @@ namespace Kernel.FormedRows
 def Step (c : SiteCode) (ctl : Control SourcePt) : Prop :=
   Finish True ctl ∧ ∀ q ∈ ctl.reaches, Valid c q
 
-abbrev Steps (c : SiteCode) := RowEnds (Step c) Other
+abbrev RowSteps (c : SiteCode) := RowEnds (Step c) Other
 
 variable {c : SiteCode} {pt : SourcePt} {s : SourceSite} {f : SourceFn}
 
@@ -45,12 +45,12 @@ private theorem run_phase {last : SPos} {target : Arrival} {prm : RowParams} {sr
   dsimp only
   split
   · exact Phase.low
-  · have ok : Arrivals prm src f (followingWith f.body p) := following_ok
-    exact ok.continuation (p := p) (info := posInfo) (stmtContinuation posInfo f p a)
+  · have ok : Arrivals prm src f (followingWith f.body last) := following_ok
+    exact ok.continuation (p := last) (info := posInfo) (stmtContinuation posInfo f last target)
       (by rw [ha]; rfl)
 
 theorem site_ends (sites : SitesFormed c) (site : c.siteAt pt = some s) (valid : Valid c pt)
-    (act : ActId) : Steps c (siteRow c.base.params c.base.source s pt act) := by
+    (act : ActId) : RowSteps c (siteRow c.base.params c.base.source s pt act) := by
   have hs : s ∈ c.sites := List.mem_of_find?_eq_some site
   have atSite := List.find?_some site
   simp only [Bool.and_eq_true] at atSite
