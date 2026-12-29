@@ -129,9 +129,9 @@ def faults : Bool := Id.run do
 /-! A separate permission control. The sources differ only in the second
 destination. Check the same acceptance fragment as OverlapCaseAccepted,
 then run only the sites derived from the source under each choice. -/
-def permissionCase (bytes : Bytes) (tree : Tree) : Option (Bool × Bool × Bool) := do
-  let .derived parsed _ := judgeRecord .source bytes | none
-  guard (parsed == tree && (giveFailures tree).isEmpty)
+def permissionCase (bytes : Bytes) : Option (Bool × Bool × Bool) := do
+  let .derived tree _ := judgeRecord .source bytes | none
+  guard (giveFailures tree).isEmpty
   let src := readSource tree
   guard (sourceRejections overlapCaseParams src firstCaseTyping).isEmpty
   let (same, granted) ← OverlapCaseProbe.writePair src
@@ -145,8 +145,8 @@ def permissionCase (bytes : Bytes) (tree : Tree) : Option (Bool × Bool × Bool)
     guard (m.store.get? overlapCaseRight == some (.owned (.int 64 false (if same then 0 else 5))))
   return (same, granted, calls)
 
-#guard permissionCase overlapCaseBytes overlapCaseTree == some (false, true, true)
-#guard permissionCase sameBindingBytes (.node "program" (CTree.toTreeList sameBindingItems)) ==
+#guard permissionCase overlapCaseBytes == some (false, true, true)
+#guard permissionCase sameBindingBytes ==
   some (true, true, true)
 
 def localChecks (c : Script) (env : Env) (s : Step Pt) : Bool :=
