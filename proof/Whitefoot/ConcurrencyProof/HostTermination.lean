@@ -264,7 +264,7 @@ theorem terminatedFollowsInOrder_of (hHost : HostEffectsFollowSharedState) : Ter
   have moved := movedReach (k := m'.hostDone) (status := status) reach' (.refl _) live' (Nat.le_refl _)
   obtain ⟨n, step', ended'⟩ := terminates_here c quiet live' status
   obtain ⟨status', trace', _, _, _, _, _, ended''⟩ := terminated_of moved step'
-  have same : status' = status := Option.some.inj (ended''.symm.trans ended')
+  have same : status' = status := by simpa using (ended''.symm.trans ended')
   subst same
   exact ⟨u, status', env', m', n, late, merged, before, going, step, ended, history_terminated trace, reordering,
     moved, step', ended', history_terminated trace', hlate, merge, admits⟩

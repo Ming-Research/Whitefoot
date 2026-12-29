@@ -112,7 +112,7 @@ theorem held_eq (m : Machine P) (program : m.endedByHost = false) (o : ObjId) :
     · rw [ite_eq_right h, ite_eq_right fun mem => h ((joinsLater_iff m y.id).mpr mem)]
   have status : (if m.endedByHost = true then 0 else (returnedHandles m.ended).count o) =
       (returnedHandles m.ended).count o := by
-    rw [program]
+    simp [program]
   rw [program] at status
   have marks : (m.strands.map fun y => if (y.holding.contains o || y.mode.begun o) = true then 1 else 0).sum =
       (m.strands.map fun y => mark y o).sum := rfl
