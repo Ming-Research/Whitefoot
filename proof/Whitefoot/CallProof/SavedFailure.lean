@@ -573,7 +573,7 @@ theorem savedFailureScopeExit {f : Frame P} {name : String} {ends : List String}
 
 #print axioms savedFailureScopeExit
 
-private theorem keptValue {sources : List StepSource} {v : Held}
+theorem keptValue {sources : List StepSource} {v : Held}
     (reach : Reaches c env (Machine.start c) m) (saved : m.store.get? q = some v)
     (path : Confluence.Path (stepAt c env) m sources n) (untouched : ResultUntouched c env m sources n q) :
     n.store.get? q = some v :=

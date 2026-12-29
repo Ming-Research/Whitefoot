@@ -70,7 +70,12 @@ theorem savedFailureSaveAndExit {C : Type} [Code C SourcePt] {code : C} {env : E
     (path : Confluence.Path (stepAt code env) n sources last)
     (before : OnReturnPath code env n sources last (BeforeReturnRow s)) :
     ResultUntouched code env n sources last (st.reached place) ∧
-      last.store.get? (st.reached place) = some (.owned v) ∧ AtSink s st f next last := by
+      last.store.get? (st.reached place) = some (.owned v) ∧ AtSink s st f next last ∧
+      ∀ {T : Type} {copy : T → Bool} {ty : T},
+        TakesToReturn copy [(place, ty)] [] (Code.rowAt code next f.act) →
+        ∀ y, last.strand? s = some y → y.pending = [] → ∀ after, stepAt code env last (.strand s) = some after →
+          (∃ store events, execRow y.reach (Code.rowAt code next f.act) last.store [] = .ok store events (.ret [v])) ∧
+          CallerReceives st f v after := by
   subst place
   have stored := savedFailureWritten run step cut write (.inr (.inl ⟨ends, rel, next, rfl⟩))
   obtain ⟨reach, _, here, pending, mode, fs, frames⟩ := run
@@ -99,7 +104,10 @@ theorem savedFailureSaveAndExit {C : Type} [Code C SourcePt] {code : C} {env : E
     obtain ⟨⟨q, w⟩, picked, eq⟩ := List.mem_map.mp mem
     cases eq
     exact apart q w picked
-  exact savedFailureAtContinuation root (reach.tail step) atNext stored releases values rows path before
+  obtain ⟨untouched, held, atLast⟩ :=
+    savedFailureAtContinuation root (reach.tail step) atNext stored releases values rows path before
+  exact ⟨untouched, held, atLast, fun takes =>
+    (savedFailureReturnedAtSink root (reach.tail step) atNext stored takes releases values rows path before).2⟩
 
 #print axioms savedFailureSaveAndExit
 
@@ -121,14 +129,37 @@ theorem savedFailureSaveAndJoin {C : Type} [Code C SourcePt] {code : C} {env : E
     (rows : ∀ u, Reaches code env (Machine.start code) u → RowsStayLocalIn code env u)
     (path : Confluence.Path (stepAt code env) n sources last) (other : ∀ src ∈ sources, src ≠ .strand s) :
     ResultUntouched code env n sources last (st.reached place) ∧
-      n.store.get? (st.reached place) = some (.owned v) := by
+      last.store.get? (st.reached place) = some (.owned v) ∧
+      ∀ {T : Type} {copy : T → Bool} {ty : T} {joined ready : Machine SourcePt} {beforeTake : List StepSource},
+        stepAt code env last (.strand s) = some joined →
+        Confluence.Path (stepAt code env) joined beforeTake ready →
+        OnReturnPath code env joined beforeTake ready (BeforeReturnRow s) →
+        TakesToReturn copy [(place, ty)] [] (Code.rowAt code next f.act) →
+        ResultUntouched code env n (sources ++ .strand s :: beforeTake) ready (st.reached place) ∧
+          ∀ z, ready.strand? s = some z → z.pending = [] → ∀ after, stepAt code env ready (.strand s) = some after →
+            (∃ store events, execRow z.reach (Code.rowAt code next f.act) ready.store [] = .ok store events (.ret [v])) ∧
+            CallerReceives st f v after := by
   subst place
   have stored := savedFailureWritten run step cut write (.inr (.inr ⟨next, rfl⟩))
   have eval : execRow st.reach (Code.rowAt code f.point f.act) m.store [] =
       .ok out (events ++ added) (.join next) := (runsAtCut cut).trans (write.runs events)
-  obtain ⟨y, found, frames, mode, _, empty, children⟩ := savedFailureJoinEntry run step eval unbound contexts
-  exact ⟨(savedFailureAcrossJoin (f := { f with children := [] }) root
-    (run.1.tail step) found frames empty mode children values rows path other).1, stored⟩
+  obtain ⟨y, found, frames, mode, same, empty, children⟩ := savedFailureJoinEntry run step eval unbound contexts
+  have reach := run.1.tail step
+  have waits := (savedFailureAcrossJoin (f := { f with children := [] }) root
+    reach found frames empty mode children values rows path other).1
+  refine ⟨waits, keptValue reach stored path waits, ?_⟩
+  intro T copy ty joined ready beforeTake join nextPath before takes
+  have samePlace (p : Place) : y.reached p = st.reached p := by simp only [Strand.reached, same]
+  obtain ⟨intact, _, receive⟩ := savedFailureThroughJoinToTake (f := { f with children := [] })
+    (by rw [samePlace]; exact root) reach found frames empty mode children (by rw [samePlace]; exact stored)
+    values rows path other join nextPath before takes
+  rw [samePlace] at intact
+  refine ⟨intact, fun z lookup clean after returned => ?_⟩
+  obtain ⟨result, caller⟩ := receive z lookup clean after returned
+  refine ⟨result, fun d tail dest => ?_⟩
+  have tailSame : y.frames.tail = st.frames.tail := by rw [frames]; rfl
+  rw [← samePlace]
+  exact caller d (by rwa [tailSame]) dest
 
 #print axioms savedFailureSaveAndJoin
 
