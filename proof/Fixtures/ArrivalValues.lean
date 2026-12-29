@@ -279,7 +279,8 @@ example (right : Bool) :
   have keep : Joins.Retains 2 x x := ⟨fun _ h => h, fun _ h => h⟩
   have result := together (old := offsets) (tc := OwnFixture.cells) (s := emptyStore) (act := a)
     (rt := fun r => if r == xs.root then some "Array<u64>" else none)
-    (held := .range xs.run []) (ts := []) hit rfl rfl
+    (held := .range xs.run []) (ts := []) (v := combine 2 (arm right) offsets)
+    (fun _ _ _ _ => rfl) hit rfl rfl
     (by simp [Joins.Resolved, incoming, Loc.known]) (by cases right <;> rfl)
     (by cases right <;> rfl) (by cases right <;> exact List.mem_cons_self) keep
   obtain ⟨agree, _, _, _, _, _, _, _, _, located⟩ := result
