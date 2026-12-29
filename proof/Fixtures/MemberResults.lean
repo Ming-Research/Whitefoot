@@ -4,17 +4,19 @@ import Whitefoot.Walk
 /-! # Operation results used by both permission and separation [OP-17, PAR-1..3]
 
 The new checker's companion cases are in driver/rule_tests/permissions.rs.
-Each read is below 16. Moving the writes down from 16..24 to 0..8
+The runtime quotient needs the comparison with a constant to select an instance.
+For the other rows each read is below 16. Moving the writes down from 16..24 to 0..8
 puts at least one write at another iteration's read. -/
 
 namespace MemberResults
 open Kernel
 
 def params : RowParams :=
-  { secondCaseParams with callee := fun src path =>
-    match src.expand path with
-    | [name] => if (OpFamily.ofSpelling? name).isSome then .operation name else secondCaseParams.callee src path
-    | _ => secondCaseParams.callee src path }
+  { secondCaseParams with
+    callee := fun src path =>
+      match src.expand path with
+      | [name] => if (OpFamily.ofSpelling? name).isSome then .operation name else secondCaseParams.callee src path
+      | _ => secondCaseParams.callee src path }
 
 def probe (expr : String) (apart high : Bool) : Source :=
   let head := ["fn probe(a: &Array<u64, 24>, n: u64, d: u64) -> result: unit writes(a) contract {",
@@ -23,7 +25,10 @@ def probe (expr : String) (apart high : Bool) : Source :=
     ["  for (", "    i in 0_u64..8_u64,", "    apart(p, q) {", "    }", "  ) {"]
     else ["  for (i in 0_u64..8_u64) {"]
   let accesses := ["let seen = a^[k];", if high then "let w = i + 16_u64;" else "let w = i;", "set a^[w] = i;"]
-  let body := if expr.contains "checked" then
+  let body := if expr == "n / d" then
+    ["    let k = n / d;", if high then "    if k > 3_u64 {" else "    if k > 2_u64 {",
+     "      set a^[0_u64] = i;", "    }"]
+    else if expr.contains "checked" then
     ["    let z = " ++ expr ++ ";", "    match z {", "      Ok(value: k) => {"] ++
     accesses.map ("        " ++ ·) ++ ["      }", "      Err(error: err) => {", "      }", "    }"]
     else ["    let k = " ++ expr ++ ";"] ++ accesses.map ("    " ++ ·)
