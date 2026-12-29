@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ClauseReads.RootsLive
 import Whitefoot.DescribeProof.Headers.Bound
 import Whitefoot.DescribeProof.Headers.Further
 import Whitefoot.DescribeProof.ClauseReads.HeaderReads
@@ -130,5 +131,48 @@ theorem CountStep.upper (step : CountStep E S h b) (laws : StateLaws σ)
   rw [same, content_carried wfE wf (fun n hn => quiet.adds.nodes n (nodes n (sub n hn))) first.inputs
     (has_of_tyOf ok.tyUpper)]
   exact content.symm.trans present
+
+/-- The counter and endpoints are direct reads at the next input. Their
+liveness needs no result about what is reached through a reference. -/
+theorem next_counter (covered : StepStaysCovered) {R : Reader} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed} {w : Witness R} {permits : HostPermits}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} (land : LandsAt w permits src env start received m)
+    (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId} {f : Frame SourcePt}
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f) {q e p : SPt}
+    {acts eacts : List (Act (R.setting src))} {i : HeaderInfo} {est st : State (R.setting src)}
+    {visited : List (Machine SourcePt)} {previous a a' : ArrivalAt (R.setting src)}
+    {earlier inputs out : SValuation → Prop}
+    (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est)
+    (next : (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q) (state : R.stateAt src p = some st)
+    (taken : ActsTaken (R.setting src) st acts a a' inputs out)
+    (way : R.OnTheWay src m prior s f p a inputs q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) i a' out))
+    (since : R.Since src s f.readAct (· ≠ q) q visited previous earlier (m :: prior) p a inputs)
+    (unwritten : UnwrittenKept (R.setting src) (est.applyAll eacts) i previous a') :
+    NextBinder (est.applyAll eacts) i previous a' := by
+  intro b hb
+  have counted : i.counted = some b := hb
+  have H := land.static
+  obtain ⟨_, _, live, v, admits, now⟩ := RootsLive.header_live covered land so ready
+    (Others.arrives_plain land ready arrives) arrives into (.inr next) stateE state taken way
+  obtain ⟨nexts, further, wfE, formed, _, again, kept⟩ := RootsLive.header_formed H into stateE
+  have member := further p acts st next state
+  have step := count_step kept member counted
+  have visit := traced_run (since_visit since)
+  obtain ⟨Q, _, stateQ, _⟩ := run_valued covered H visit
+  have made := header_state H into stateE stateQ
+  have ok := (formed_into (acceptedCodeFormed R src H.accepts H.reads) stateQ).1 p acts next st state
+  obtain ⟨sub, wfS⟩ := Identities.acts_ok H.laws acts st
+    (accepted_wellFormed R src H.accepts H.reads H.laws _ _ state) ok
+  have nodes := visit_nodes H into stateQ (.inr (next_edge H.reads into next)) state
+  rw [made] at nodes
+  obtain ⟨u, earlierU, before, past, keeps⟩ := next_back covered H into next stateE state taken since admits now
+  obtain ⟨a0, v0, first, summary, ends⟩ := run_from_first covered H into stateE wfE formed visit earlierU
+  have own := RootsLive.counter_next H.reads (RootsLive.into_listed H.reads into fun eq => by cases eq) b counted
+  obtain ⟨r, place, place'⟩ := next_places covered H into stateE next state taken since (.inr ⟨b, counted, rfl⟩)
+  obtain ⟨t, z, was, is, operand⟩ := step.stores H.reads H.laws wfE wfS formed member counted own before now
+    (fun n mem => sub n (nodes n mem)) keeps (live next b hb) place place'
+  have upper : b.upper ∈ i.endpoints := by simp [HeaderInfo.endpoints, counted]
+  exact ⟨r, t.bits, t.signed, z, place, was, is, step.upper H.laws wfE wfS formed kept member counted
+    ((again _ member).2 _ (.inl upper)) before now first summary ends past unwritten operand, step.endpoints⟩
 
 end Kernel.DescribeProof.Headers

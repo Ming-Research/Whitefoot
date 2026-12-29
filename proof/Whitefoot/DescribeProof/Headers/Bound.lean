@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Headers.Count
 import Whitefoot.StateProof.Bounds.Contents
+import Whitefoot.StateProof.Header.Binder
 
 /-!
 # The upper bound at an iteration's end (part L8, #2265)
@@ -20,7 +21,7 @@ theorem CountStep.less (step : CountStep E S h b) (laws : StateLaws σ) (wf : S.
     (name : S.names.lookup b.upper = some ru) (place : a.place ru = some p)
     (upper : a.store.get? p = some (.owned (.int bu su zu))) : z < zu := by
   obtain ⟨_, _, x, y, _, _, _, _, _, _, row, _, _, _, _, _, _, order⟩ := step.sum
-  have args := Bounds.kind_clause wf (node?_mem row).1
+  have args := StateProof.Bounds.kind_clause wf (node?_mem row).1
   dsimp only at args
   have member : b.value ∈ [x, y] := by
     rcases order with ⟨eq, _⟩ | ⟨eq, _⟩ <;> simp [eq]
@@ -33,7 +34,7 @@ theorem CountStep.less (step : CountStep E S h b) (laws : StateLaws σ) (wf : S.
   obtain ⟨q, there, same, typed⟩ := plain_agrees covers (formal?_of_name named) root
   obtain rfl := Option.some.inj (there.symm.trans place)
   obtain ⟨ty, tyOf⟩ := tyOf_of_has (has_of_isVer (wf_rootVer wf _ (mem_of_lookup _ root)))
-  obtain ⟨n, hn, label, ⟨sv, val⟩, type, read⟩ := Bounds.reads_value laws v wf
+  obtain ⟨n, hn, label, ⟨sv, val⟩, type, read⟩ := StateProof.Bounds.reads_value laws v wf
     (y := u) (p := []) (.inl ⟨rfl, value⟩) tyOf
   have written : contentIn (evalAll σ v S) n.name = some (.owned (.int bu su zu)) := by
     rw [label, read]
