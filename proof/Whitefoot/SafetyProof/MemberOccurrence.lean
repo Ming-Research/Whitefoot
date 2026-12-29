@@ -162,4 +162,95 @@ theorem ordered {s : Store} {evs : List RowEvent} {start : Row P} {r : StrandRea
     obtain ⟨u, v, pre, live, put, post⟩ := (SerialRowStore.control_wrote goes record ok).puts.atIndex hit
     exact .inr ⟨le, p, x, u, v, hit, raw, loc, rfl, pre, live, put, post⟩
 
+
+def tick (st : Strand P) : Strand P := { st with steps := st.steps + 1 }
+
+def rowEffects (evs : List RowEvent) : List Effect :=
+  ((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared
+
+structure Prepared (c : C) [Code C P] (env : Env) (m : Machine P) (y : StrandId)
+    (st : Strand P) (f : Frame P) : Prop where
+  record : m.record = true
+  running : m.ended = none
+  lookup : m.strand? y = some st
+  id : st.id = y
+  origin : f.origin = y
+  first : f.act = (st.id, 0)
+  active : st.completed = false
+  free : st.pending = []
+  mode : st.mode = .run
+  frames : st.frames = [f]
+  row : RowReady st.reach (Code.rowAt c f.point f.act) m.store
+  control : ∀ t evs ctl, RowPrefix st.reach (Code.rowAt c f.point f.act) m.store (.finish ctl) t evs →
+    ControlReady env (m.afterRow st.id t evs) (tick st) f ctl
+
+structure Executed (c : C) [Code C P] (env : Env) (m n : Machine P) (st : Strand P) (f : Frame P)
+    (t : Store) (evs : List RowEvent) (ctl : Control P) (raw : Machine P) (effects : List Effect) : Prop where
+  path : RowPrefix st.reach (Code.rowAt c f.point f.act) m.store (.finish ctl) t evs
+  row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl
+  control : applyControl env.solo (m.afterRow st.id t evs) (tick st) f [] ctl
+    (RowEvent.accesses evs) (rowEffects evs) = .next raw effects
+  result : n = commit raw effects
+
+def Occurrence (c : C) [Code C P] (env : Env) (m n : Machine P) (st : Strand P) (f : Frame P)
+    (i : Nat) (a : Access) : Prop :=
+  ∃ t evs ctl raw effects, Executed c env m n st f t evs ctl raw effects ∧
+    (RowCause st.reach (Code.rowAt c f.point f.act) m.store evs (ordinal m n i) a ∨
+      ((RowEvent.accesses evs).length ≤ ordinal m n i ∧
+        ControlCause env.solo (m.afterRow st.id t evs) raw (tick st) f ctl
+          (ordinal m n i - (RowEvent.accesses evs).length) a))
+
+structure FirstRun (c : C) [Code C P] (env : Env) (m n : Machine P) (y : StrandId)
+    (st : Strand P) (f : Frame P) : Prop where
+  executed : ∃ t evs ctl raw effects, Executed c env m n st f t evs ctl raw effects ∧
+    stepStrand c env.solo m y = .next raw effects
+  committed : stepBy c env.solo m y = some n
+  inherited : m.trace.toList <+: n.trace.toList
+  occurrences : ∀ i e a, m.trace.size ≤ i → n.trace[i]? = some e → e.kind = .access a →
+    e.strand = y ∧ e.origin = y ∧ Occurrence c env m n st f i a
+
+theorem firstRun (h : Prepared c env m y st f) : ∃ n, FirstRun c env m n y st f := by
+  obtain ⟨t, evs, ctl, path, row⟩ := runReady h.row
+  have ready := h.control _ _ _ path
+  obtain ⟨raw, effects, control⟩ := controlNext (accs := RowEvent.accesses evs)
+    (eff := rowEffects evs) ready
+  let n := commit raw effects
+  have next : stepStrand c env.solo m y = .next raw effects := by
+    simp only [stepStrand, h.running, h.lookup, h.active, ReplayControl.soloRoom, h.free,
+      h.mode, Bool.false_eq_true, ↓reduceIte, rowStep, h.frames]
+    rw [show (tick st).reach = st.reach from rfl, row]
+    exact control
+  have step : stepBy c env.solo m y = some n := by
+    simp only [stepBy, next, ReplayControl.soloTurn, ↓reduceIte, n]
+  have run : Executed c env m n st f t evs ctl raw effects := ⟨path, row, control, rfl⟩
+  have before : Lists m (m.afterRow st.id t evs) (evs.map RowEvent.toEvKind) :=
+    row_lists h.record _ _ _ _
+  have hr : (m.afterRow st.id t evs).record = true := by
+    rw [Machine.afterRow, Machine.noteClaims_record, Machine.emit_record]
+    exact h.record
+  refine ⟨n, ⟨_, _, _, _, _, run, next⟩, step, ?_, ?_⟩
+  · obtain ⟨xs, tr, _⟩ := before
+    obtain ⟨ys, more, _⟩ := control_accesses control
+    exact ⟨xs ++ ys, by change raw.trace.toList = _; rw [more, tr, List.append_assoc]⟩
+  intro i e a fresh seen kind
+  have at_i : (stepEvents m n)[i - m.trace.size]? = some e := by
+    rw [stepEvents, List.getElem?_drop, Array.getElem?_toList, Nat.add_sub_of_le fresh, seen]
+  rcases StepEvents.source (c := c) (env := env.solo) (src := .strand y) step
+      (List.mem_of_getElem? at_i) with ⟨strand, origin, _⟩ | ⟨_, _, no⟩
+  · have orig : m.originOf y = y := by simp [Machine.originOf, h.lookup, Strand.origin, h.frames, h.origin]
+    refine ⟨strand, origin.trans orig, _, _, _, _, _, run, ?_⟩
+    obtain ⟨ks, later, cause⟩ := ordered (i := ordinal m n i) (a := a) path h.first hr ready control
+    apply cause
+    obtain ⟨xs, tr, kinds⟩ := (before.trans later).same (u := n) rfl
+    have eq : stepEvents m n = xs := by
+      unfold stepEvents
+      rw [tr, List.drop_left' (by simp)]
+    have accesses : accessesOf (stepEvents m n) = RowEvent.accesses evs ++ ks.filterMap access? := by
+      rw [eq, ← accesses_row, ← List.filterMap_append, ← kinds, List.filterMap_map]
+      rfl
+    rw [← accesses]
+    exact atOrdinal at_i kind
+  · rw [kind] at no
+    contradiction
+
 end Kernel.MemberEntry

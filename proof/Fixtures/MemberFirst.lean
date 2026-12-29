@@ -1,7 +1,6 @@
-import Whitefoot.SafetyProof.MemberControl
+import Whitefoot.SafetyProof.MemberOccurrence
 import Fixtures.MemberEntry
 import Fixtures.AppendOrder
-import Whitefoot.SafetyProof.MemberControlOrder
 
 namespace Probe.MemberEntryCase
 open Kernel Probe.Concurrency Probe.JoinHandleProof
