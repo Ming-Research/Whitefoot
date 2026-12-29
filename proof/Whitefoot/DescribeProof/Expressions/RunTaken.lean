@@ -112,22 +112,22 @@ theorem Storage.ranges {s : Store} {b : Place} {base : σ.Ty} {w : Owned} (h : S
   rw [h.kind]
   exact fun e => by cases e
 
-theorem Storage.selects (laws : StateLaws σ) (words : RangeWords σ) (cells : σ.rangeCells = some tc) {s : Store}
+theorem Storage.selects (laws : StateLaws σ) (cells : σ.rangeCells = some tc) {s : Store}
     {b : Place} {base : σ.Ty} {w : Owned} (h : Storage tc s b base el mode u w) {v : SValuation}
     (ends : EndsHold st v lo hi z u) (least : 0 ≤ z) (order : z ≤ u) (keys : List Place) :
     selectionAt tc s b base (contentIn (evalAll σ v st)) (.interval mode (st.canon lo) (st.canon hi) none) keys =
       some (.range b.run ((offsets z.toNat u.toNat).map fun j => b.below [Layout.slots, j]) keys) :=
-  selects_slots laws words cells h.kind h.element h.stored h.typed ends.lower ends.upper least order h.within keys
+  selects_slots laws cells h.kind h.element h.stored h.typed ends.lower ends.upper least order h.within keys
 
-theorem Storage.captures (laws : StateLaws σ) (words : RangeWords σ) (cells : σ.rangeCells = some tc) {s : Store}
+theorem Storage.captures (laws : StateLaws σ) (cells : σ.rangeCells = some tc) {s : Store}
     {b : Place} {base : σ.Ty} {w : Owned} (h : Storage tc s b base el mode u w) (elements : σ.element target = some el)
     (ordinary : σ.entryElement target = none) (least : 0 ≤ z) (order : z ≤ u) (m : RangeMode) (keys : List Place) : captureTyped σ target (some m) s b
       (.range b.run ((offsets z.toNat u.toNat).map fun j => b.below [Layout.slots, j]) keys) = true :=
-  captured_slots laws words cells h.ranges h.element elements ordinary h.stored h.typed
+  captured_slots laws cells h.ranges h.element elements ordinary h.stored h.typed
     (fun n measure => by have := h.within n measure; omega) m keys
 
 /-- A run formed below a root, of the storage its path leads to. -/
-theorem root_run (laws : StateLaws σ) (words : RangeWords σ) (well : st.WellFormed = true)
+theorem root_run (laws : StateLaws σ) (well : st.WellFormed = true)
     (cells : σ.rangeCells = some tc) {root : String} {path : SPath}
     (formed : (Act.formRange name len root path ty (.interval mode lo hi none) (.sub (.name hi) (.name lo)) :
       Act σ).formedIn st = true) (refers : σ.referent ty = some target) (elements : σ.element target = some el)
@@ -141,8 +141,8 @@ theorem root_run (laws : StateLaws σ) (words : RangeWords σ) (well : st.WellFo
     RunNamed st (.formRange name len root path ty (.interval mode lo hi none) (.sub (.name hi) (.name lo))) name run a prior := by
   cases made_slots laws cells storage.ranges made
   exact run_named laws well formed cells refers elements type storage.element (fun _ => ⟨w, storage.typed⟩) at_ from_
-    (storage.captures laws words cells elements ordinary least order mode _) (counted _ _ _ rfl) fun v holds covers =>
-      ⟨(each v holds covers).2, storage.selects laws words cells (each v holds covers).1 least order _,
+    (storage.captures laws cells elements ordinary least order mode _) (counted _ _ _ rfl) fun v holds covers =>
+      ⟨(each v holds covers).2, storage.selects laws cells (each v holds covers).1 least order _,
         fun x none_ => by cases none_⟩
 
 /-- A run formed below a root, a part of the run that the reference `x` holds there. -/
@@ -191,7 +191,7 @@ theorem slice_part (laws : StateLaws σ) (well : st.WellFormed = true) (cells : 
       cases place
 
 /-- A run taken of the storage at the one place the reference `ref` names. -/
-theorem slice_run (laws : StateLaws σ) (words : RangeWords σ) (well : st.WellFormed = true)
+theorem slice_run (laws : StateLaws σ) (well : st.WellFormed = true)
     (cells : σ.rangeCells = some tc) {ref : String}
     (formed : (Act.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo)) : Act σ).formedIn st = true)
     (refers : σ.referent ty = some target) (elements : σ.element target = some el)
@@ -204,7 +204,7 @@ theorem slice_run (laws : StateLaws σ) (words : RangeWords σ) (well : st.WellF
       ∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t]) :
     RunNamed st (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo))) name run a prior := by
   cases made_slots laws cells storage.ranges made
-  exact slice_named laws well formed cells refers (storage.captures laws words cells elements ordinary least order mode _)
+  exact slice_named laws well formed cells refers (storage.captures laws cells elements ordinary least order mode _)
     (counted _ _ _ rfl) fun v holds covers => by
       obtain ⟨ends, held, valid, one⟩ := each v holds covers
       refine ⟨one, valid, ?_, fun p ps _ => ⟨base, el, type, storage.element, elements, w, storage.typed⟩⟩
@@ -214,7 +214,7 @@ theorem slice_run (laws : StateLaws σ) (words : RangeWords σ) (well : st.WellF
           (.interval mode (st.canon lo) (st.canon hi) none) [] with
         | some (.range b es _) => some (Held.range b es ks)
         | _ => none) = _
-      rw [storage.selects laws words cells ends least order]
+      rw [storage.selects laws cells ends least order]
 
 end Acts
 

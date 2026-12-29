@@ -1,4 +1,6 @@
 import Whitefoot.ChapterSettingProof.Inside
+import Whitefoot.ChapterSettingProof.RangeWords
+import Whitefoot.ChapterSettingProof.CountWords
 
 /-!
 # Which laws of `StateLaws` the chapters' setting is still to be proved to meet
@@ -211,6 +213,8 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
     simp only [Bool.and_eq_true, decide_eq_true_eq] at filtered
     change decide (0 ≤ z ∧ z < (2 : Int) ^ 64) = true
     exact decide_eq_true (by omega)
+  range_words := ChapterInput.range_words I
+  count_words := ChapterInput.count_words I
   measure_present := measurePresent I L
   equal_values := equalValues I L
   same_ty := ChapterInput.same_ty

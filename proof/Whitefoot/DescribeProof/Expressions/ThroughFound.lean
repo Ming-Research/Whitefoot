@@ -30,20 +30,15 @@ variable {σ : StateSetting}
 
 /-! ## Parts of aggregates -/
 
-/-- A part a step reaches in a value of a type is a part of an aggregate, never an entry
+/-- The part a path leads to in a value of a type is a part of an aggregate, never an entry
 of a map. -/
-def PartsInside (σ : StateSetting) : Prop :=
-  ∀ (ty el : σ.Ty) (w : Owned) (s : ObservationStep) (p : Path),
-    σ.typed w ty = true → s.part σ w ty = some (p, el) → w.partAt p = true
-
-/-- So is the part a path leads to. -/
-theorem walk_ends_inside (laws : StateLaws σ) (inside : PartsInside σ) {idx : String → Option Int} :
+theorem walk_ends_inside (laws : StateLaws σ) {idx : String → Option Int} :
     ∀ {path : SPath} {w : Owned} {ty t : σ.Ty} {q : Path}, σ.typed w ty = true → path ≠ [] →
       walkPath σ idx w ty path = some (q, t) → w.partAt q = true
   | [], _, _, _, _, _, steps, _ => absurd rfl steps
   | s :: path, w, ty, t, q, typed, _, walk => by
     obtain ⟨o, p, el, at_, part, rest⟩ := Writes.walk_uncons walk
-    have first := inside ty el w o p typed part
+    have first := laws.part_inside ty el w o p typed part
     rcases rest with ⟨c, r, here, tail, rfl⟩ | ⟨_, rfl, _⟩
     · by_cases empty : path = []
       · subst empty
@@ -52,7 +47,7 @@ theorem walk_ends_inside (laws : StateLaws σ) (inside : PartsInside σ) {idx : 
         exact first
       · have one : walkPath σ idx w ty [s] = some (p, el) := walk_one at_ part here
         exact partAt_below here (partAt_unmapped first)
-          (walk_ends_inside laws inside (laws.parts idx w ty [s] p el c typed one here) empty tail)
+          (walk_ends_inside laws (laws.parts idx w ty [s] p el c typed one here) empty tail)
           (Writes.walk_ne_nil empty tail)
     · exact first
 
@@ -91,7 +86,7 @@ theorem own_held {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers : C
 
 /-- A path that leads from an ordinary root to a value of the store leads there in the
 root's version. -/
-theorem own_placed (laws : StateLaws σ) (inside : PartsInside σ) {st : State σ} {a : ArrivalAt σ} {v : SValuation}
+theorem own_placed (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {v : SValuation}
     (covers : CoversUnder σ st a v) {root ver : String} {base : σ.Ty} {p0 p : Place} {ks : List Place} {path : SPath}
     {u : Owned} (own : st.formal? root = none) (at_ : st.rootVer root = some ver) (typed : st.tyOf ver = some base)
     (here : v.place root = some p0)
@@ -112,7 +107,7 @@ theorem own_placed (laws : StateLaws σ) (inside : PartsInside σ) {st : State �
     rfl
   · have some_ : path.isEmpty = false := not_empty (a := []) steps
     have part : V.partAt k = true :=
-      walk_ends_inside laws inside (own_read_base covers own at_ typed V (contentValue_of content)) steps walk
+      walk_ends_inside laws (own_read_base covers own at_ typed V (contentValue_of content)) steps walk
     rw [some_, content, typed]
     dsimp only
     rw [intIn_eq, walk]
@@ -209,7 +204,7 @@ theorem through_ways {st : State σ} {S : Store} {v : SValuation} {ref : String}
 
 /-- A path through a reference whose target is a plain place names the place of the store
 that the path leads to. -/
-theorem through_plain (laws : StateLaws σ) (inside : PartsInside σ) {st : State σ} (well : st.WellFormed = true)
+theorem through_plain (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)
     {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v) {ref : String} {t : RefTarget} {path : SPath}
     {p : Place} {u : Owned} {h : Held} {rty : σ.Ty} (ok : TargetOk st t) (plain : t.capture = .plain)
     (chosen : t.selected v (evalAll σ v st) = true) (content : contentIn (evalAll σ v st) (st.canon ref) = some h)
@@ -244,7 +239,7 @@ theorem through_plain (laws : StateLaws σ) (inside : PartsInside σ) {st : Stat
     | none =>
       rw [unprojected formal] at isParent
       cases Option.some.inj isParent
-      exact own_placed laws inside covers formal at_ typed here whole got
+      exact own_placed laws covers formal at_ typed here whole got
     | some d =>
       obtain ⟨captured, alike⟩ := alike plain d formal
       obtain ⟨p', there, agrees⟩ := covers.2.2.2.1 (t.root, ver) (StateProof.mem_of_lookup _ at_)

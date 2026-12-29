@@ -87,7 +87,7 @@ end Select
 
 /-- A place selected from what a reference refers to is the one the reference's selected
 target names. -/
-theorem is_through (laws : StateLaws σ) (inside : PartsInside σ) {st : State σ} (well : st.WellFormed = true)
+theorem is_through (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)
     {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v) {ref : String} {path : SPath} {p : Place}
     {u : Owned} {h : Held} {refTy ty : σ.Ty} (content : contentIn (evalAll σ v st) (st.canon ref) = some h)
     (type : st.tyOf (st.canon ref) = some refTy) (refers : σ.referent refTy = some ty)
@@ -113,7 +113,7 @@ theorem is_through (laws : StateLaws σ) (inside : PartsInside σ) {st : State �
     have refers_ : (st.tyOf (st.canon ref)).bind σ.referent = some ty := by rw [type, Option.bind_some, refers]
     refine ⟨t, one, ?_⟩
     by_cases plain : t.capture = .plain
-    · exact through_plain laws inside well covers (targetsOf_ok (wellFormed_iff.1 well) _ _ t mem) plain chosen content
+    · exact through_plain laws well covers (targetsOf_ok (wellFormed_iff.1 well) _ _ t mem) plain chosen content
         refers_ resolves selected got (alike t one)
     · obtain ⟨named, within⟩ := address t one plain
       exact through_led plain chosen content refers_ selected named within
@@ -358,7 +358,7 @@ theorem StepsSay.whole {σ : StateSetting} {prm : RowParams} {source : Source} {
   exact ⟨whole rfl, place⟩
 
 /-- The place a walk finds is the one its acts name. -/
-theorem Reached.is (laws : StateLaws (R.setting src)) (inside : PartsInside (R.setting src)) {prm : RowParams}
+theorem Reached.is (laws : StateLaws (R.setting src)) {prm : RowParams}
     {source : Source} {act : ActId}
     {at_ : PlaceAt} {steps : List Tree} {st : State (R.setting src)} (well : st.WellFormed = true)
     {a : ArrivalAt (R.setting src)} {v : SValuation} (covers : CoversUnder (R.setting src) st a v) {kp : KeyedPlace}
@@ -381,7 +381,7 @@ theorem Reached.is (laws : StateLaws (R.setting src)) (inside : PartsInside (R.s
       cases none_
     · rw [goes] at goes'
       cases goes'
-      exact is_through laws inside well covers content base.type base.refers base.valid base.selected base.kept selected got
+      exact is_through laws well covers content base.type base.refers base.valid base.selected base.kept selected got
         (fun t one => base.alike t _ u one selected got) fun t one other => ⟨base.address t _ u one other selected got, base.within t one other⟩
   rcases says with ⟨r, none_, root, says⟩ | ⟨ref, goes, ⟨p, ks, content, says⟩ | ⟨b, es, ks, content, says⟩⟩
   · cases empty : ownedAt a.store (Place.binding act r) with
@@ -408,7 +408,7 @@ theorem Reached.is (laws : StateLaws (R.setting src)) (inside : PartsInside (R.s
     refine ⟨fun r' root' => ?_, fun ref goes => ?_⟩
     · rw [root] at root'
       cases root'
-      exact ⟨own_placed laws inside covers own.own own.version own.type own.placed selected got, fun _ => own.direct⟩
+      exact ⟨own_placed laws covers own.own own.version own.type own.placed selected got, fun _ => own.direct⟩
     · rw [none_] at goes
       cases goes
   · exact by_ref ref _ goes content (.inl ⟨p, ks, rfl, says⟩)

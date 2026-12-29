@@ -93,7 +93,7 @@ theorem index_named {p : ActPath} {i : String} {tail : SPath} (path : p.path = .
 /-- Where the offset of a place's first subscript is past the elements of the run the
 place starts in, the act that uses the place is undefined at the act that names the
 offset. -/
-theorem offset_past {α : Type} (laws : StateLaws σ) (counts : ∀ (z : Int) (ty : σ.Ty), σ.typed (.int 64 false z) ty = true → 0 ≤ z)
+theorem offset_past {α : Type} (laws : StateLaws σ)
     {rd : ActReads σ} {name i : String} {fuel : Nat} {o : Tree} {as bs : List (Act σ)}
     (gives : atomActs rd name fuel o = some (as, i)) {st : State σ}
     (wf : st.WellFormed = true) (formed : st.actsFormed (as ++ bs) = true) {a c : ArrivalAt σ}
@@ -141,7 +141,7 @@ theorem offset_past {α : Type} (laws : StateLaws σ) (counts : ∀ (z : Int) (t
   have typedZ : typedHeld σ (.owned (.int 64 false z)) t = true := by
     obtain ⟨_, w, o, cov⟩ := acts_covered laws second wf1 formed2 ⟨v, holds, covers⟩
     exact (value w o cov).2
-  have least := counts z t (typed_of_typedHeld typedZ)
+  have least := laws.count_words.counts z t (typed_of_typedHeld typedZ)
   refine .inr ⟨p.namesTo 1, ⟨p, i, tail, es, z, place, path, rfl, starts, elements,
     ⟨content v holds covers, t, typed1, typedZ⟩, by omega⟩, ⟨init, last, rfl, ?_⟩, ?_⟩
   · exact List.any_eq_true.2 ⟨i, index_named path, main_gives main⟩
@@ -167,7 +167,6 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 (`ElementPast`), where the places a later act uses start in that run at each cut of the
 offset's acts. -/
 theorem element_past (given : OperandPremises env start received m prior s f K fn rd q written)
-    (counts : ∀ (z : Int) (ty : (R.setting src).Ty), (R.setting src).typed (.int 64 false z) ty = true → 0 ≤ z)
     {es : List Place} {before acts later : List (Act (R.setting src))} {path : SPath} {st : State (R.setting src)}
     {b0 b : ArrivalAt (R.setting src)} {held0 held : SValuation → Prop} {target : List ActPath}
     (edge : K.Edge (before ++ (acts ++ later)) st b0 held0)
@@ -184,7 +183,7 @@ theorem element_past (given : OperandPremises env start received m prior s f K f
   rw [FormsProof.actsFormed_append, FormsProof.actsFormed_append _ (as ++ bs), Bool.and_eq_true, Bool.and_eq_true] at formed
   obtain ⟨t, expr, type⟩ := OnEdge.given_after (pre := before) (acts := as) (later := bs ++ later) h.accepts h.reads h.laws
     given.fn_ (by simpa only [List.append_assoc] using edge1) listed typed (exprActs_atom.trans gives)
-  refine offset_past h.laws counts gives
+  refine offset_past h.laws gives
     (acts_wellFormed h.laws wf formed.1) formed.2.1 taken type (fun v holds covers => ?_) past some_ (fun p hp => ?_) bases
     (fun p hp pre rest c out same => runs p hp pre (rest ++ bs) c out (by rw [same, List.append_assoc])) _
   · obtain ⟨content, types⟩ := value v holds covers

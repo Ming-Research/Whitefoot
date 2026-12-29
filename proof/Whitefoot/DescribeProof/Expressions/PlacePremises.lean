@@ -285,12 +285,10 @@ structure ThroughPremises : Prop where
   within : TargetsWithin R src m prior s f fn rd q written
   numbers : TargetsNumbers R src m prior s f fn rd q written
 
-/-- The premises of the step for places. Each field is one owner's, or a law of the setting
-or of the source's cells. -/
+/-- The premises of the step for places. Each field is one owner's, or a law of the source's
+cells. -/
 structure PlacesPremises : Prop where
   measured : MeasuredSteps (R.params src) (R.source src)
-  inside : PartsInside (R.setting src)
-  counts : CountWords (R.setting src)
   settles : PayloadsSettled R src f rd
   through : ThroughPremises R src m prior s f fn rd q written
   held : RunsHeld R src m prior s f fn rd q written

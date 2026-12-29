@@ -77,8 +77,7 @@ theorem formal_reaches (P : ThroughPremises R src m prior s f fn rd q written)
 /-- What the cut where a place was found has of the reference it goes through, where a
 later act uses the place and it is no number of selected entries. -/
 theorem ref_base (given : OperandPremises env start received m prior s f K fn rd q written)
-    (measured : MeasuredSteps (R.params src) (R.source src)) (inside : PartsInside (R.setting src))
-    (counts : CountWords (R.setting src)) (settles : PayloadsSettled R src f rd)
+    (measured : MeasuredSteps (R.params src) (R.source src)) (settles : PayloadsSettled R src f rd)
     (P : ThroughPremises R src m prior s f fn rd q written)
     (cut : FoundCut R src m prior s f fn rd q written p at_ later T c out) (goes : at_.through = some ref)
     (use : at_.InUse T later) (holds : out v) (covers : CoversUnder (R.setting src) T c v)
@@ -116,7 +115,7 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
       StepsHold (R.setting src) (offsetAt (R.setting src) T v) w t0 path := by
     intro front0 path e w t0 split0 leads0 here typed0 leads front step tail split_ r t C walk part
     have whole : at_.path = (front0 ++ front) ++ step :: tail := by rw [split0, split_, List.append_assoc]
-    refine ref_step given inside counts settles P F offsets whole (leads front r t walk)
+    refine ref_step given settles P F offsets whole (leads front r t walk)
       (owned_of_get (get_part (ownedAt_get here) part)) ?_ (prem.laws.parts _ w t0 front r t C typed0 walk part)
     rw [RootTypes.pathTy_append, leads0, Option.bind_some]
     exact Writes.walk_type walk
@@ -153,7 +152,8 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
         · exact (run_holds_run wf run (through_known given P thr holds covers content type refers still
               fun empty => ⟨rfl, ordinary empty⟩).selected).elim
       obtain ⟨_, more, _, _, row, _⟩ := says
-      refine ⟨still, single.leads prem.laws measured counts.slotted typed (row w (ownedAt_get here)) settled,
+      refine ⟨still, single.leads prem.laws measured prem.laws.count_words.slotted typed
+          (row w (ownedAt_get here)) settled,
         fun p1 ks1 w1 same here1 => ?_, fun _ _ _ _ _ _ _ _ _ no => by cases no⟩
       cases same
       rw [here] at here1
@@ -172,7 +172,7 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
         rw [offset]
       have low : 0 ≤ z := by
         obtain ⟨ti, typeI⟩ := tyOf_of_node (node_of_content offset)
-        exact counts.counts z ti (typedHeld_owned (valued _ _ offset typeI))
+        exact prem.laws.count_words.counts z ti (typedHeld_owned (valued _ _ offset typeI))
       have settled := steps (front0 := [.index i]) (path := tail) path
         (by simp only [pathTy, element, Option.bind_some]) here typed fun front r t walk => by
           show selectedPlace _ _ _ _ _ (.index (T.canon i) :: front.canonical T.canon) = _
@@ -182,7 +182,8 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
       obtain ⟨_, more, _, _, row, _⟩ := says
       have leads : (pathTy (R.setting src) el tail).isSome = true := by
         rw [split_] at after
-        exact StepsSelected.leads prem.laws measured counts.slotted after typed (row w (ownedAt_get here)) settled
+        exact StepsSelected.leads prem.laws measured prem.laws.count_words.slotted after typed
+          (row w (ownedAt_get here)) settled
       refine ⟨⟨e, List.mem_of_getElem? at_e, owned_root here⟩, ?_, fun _ _ _ no => (by cases no),
         fun rb' es' ks' el' i' tail' z' e' w' same element' path' index' at_e' here' => ?_⟩
       · rw [path]
@@ -230,7 +231,7 @@ theorem ref_base (given : OperandPremises env start received m prior s f K fn rd
         obtain ⟨typeR, own, _⟩ := P.known thr root v holds covers h refTy ty content type refers
         obtain ⟨p0, ks, rfl, at_place⟩ := own formal
         obtain ⟨ver, at_ver, type_ver⟩ := Option.bind_eq_some_iff.1 typeR
-        exact own_placed prem.laws inside covers formal at_ver type_ver at_place selected got }⟩
+        exact own_placed prem.laws covers formal at_ver type_ver at_place selected got }⟩
 
 /-- What a later act that goes to a parameter's referent asks of the parameter, where the
 place was found through a reference to that referent. -/

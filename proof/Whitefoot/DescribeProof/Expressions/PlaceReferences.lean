@@ -277,7 +277,7 @@ theorem through_alike (P : ThroughPremises R src m prior s f fn rd q written)
 /-- The reference leads to a place the walk went by, at the steps up to it, where the place
 has steps. -/
 theorem through_named (given : OperandPremises env start received m prior s f K fn rd q written)
-    (inside : PartsInside (R.setting src)) (P : ThroughPremises R src m prior s f fn rd q written)
+    (P : ThroughPremises R src m prior s f fn rd q written)
     (cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out) {front more : SPath}
     (split_ : at_.path = front ++ more) (steps : at_.path ≠ []) (holds : out v)
     (covers : CoversUnder (R.setting src) st c v)
@@ -294,7 +294,7 @@ theorem through_named (given : OperandPremises env start received m prior s f K 
   refine ⟨K0, ⟨fun r root => absurd (show none = some r from root) (by simp), fun ref' goes => ?_⟩⟩
   have goes : some ref = some ref' := goes
   cases goes
-  refine is_through prem.laws inside wf covers content type refers K0.valid K0.selected K0.kept selected got
+  refine is_through prem.laws wf covers content type refers K0.valid K0.selected K0.kept selected got
     (fun t one => through_alike P cut split_ holds covers content type refers K0 selected got one) fun t one other =>
       ⟨P.alike.address cut split_ v holds covers h refTy ty t e U content type refers one other
           (fun nowhere => absurd nowhere steps) selected got,
@@ -357,7 +357,7 @@ theorem RefFound.stands (F : RefFound R src m prior s f fn rd q written p at_ re
 /-- The judgments of a place below a reference that a later act goes to by the reference
 read the value the walk found there. -/
 theorem through_judged (given : OperandPremises env start received m prior s f K fn rd q written)
-    (inside : PartsInside (R.setting src)) (P : ThroughPremises R src m prior s f fn rd q written)
+    (P : ThroughPremises R src m prior s f fn rd q written)
     (F : RefFound R src m prior s f fn rd q written p at_ ref name fuel acts later st0 T b c held out v h refTy ty)
     {front more : SPath} (split_ : at_.path = front ++ more) (steps : at_.path ≠ [])
     (cut : JudgedCut R src m prior s f rd acts later st0 b held T c out (.through ref) front S rest c1 mid)
@@ -399,7 +399,7 @@ theorem through_judged (given : OperandPremises env start received m prior s f K
     exact (A.carried.type has_).symm.trans type
   have selected1 := selected_back A cut.known selected
   have got1 := owned_filled A.store got
-  obtain ⟨K1, is1⟩ := through_named given inside P thr split_ steps holds1 covers1 content1 type1 F.refers selected1 got1
+  obtain ⟨K1, is1⟩ := through_named given P thr split_ steps holds1 covers1 content1 type1 F.refers selected1 got1
   -- The state knows the reference's places, as the act that goes to the place is formed.
   have known : S.placesKnown ref = true := by
     obtain ⟨l1, act, l2, more', same, place⟩ := cut.use
@@ -604,7 +604,7 @@ theorem root_judged (given : OperandPremises env start received m prior s f K fn
 /-- What acceptance settled of a step of a place through a reference holds of the value the
 walk took the step of. -/
 theorem ref_step (given : OperandPremises env start received m prior s f K fn rd q written)
-    (inside : PartsInside (R.setting src)) (counts : CountWords (R.setting src)) (settles : PayloadsSettled R src f rd)
+    (settles : PayloadsSettled R src f rd)
     (P : ThroughPremises R src m prior s f fn rd q written)
     (F : RefFound R src m prior s f fn rd q written p at_ ref name fuel acts later st0 T b c held out v h refTy ty)
     (offsets : ∀ y ∈ SPath.subscripts at_.path, OffsetTyped T v y) {front tail : SPath} {step : SStep}
@@ -628,7 +628,7 @@ theorem ref_step (given : OperandPremises env start received m prior s f K fn rd
       have goes := by_ref ref' rfl
       rw [F.goes] at goes
       cases goes
-      exact through_judged given inside P F split_ some_ cut selected got leads
+      exact through_judged given P F split_ some_ cut selected got leads
     | root r =>
       have root := by_root r rfl
       cases formal : T.formal? r with
@@ -645,13 +645,13 @@ theorem ref_step (given : OperandPremises env start received m prior s f K fn rd
         have same := Writes.walk_type walk
         rw [leads] at same
         cases same
-        exact own_judged given inside cut F.placed_after formal F.holds F.covers at_place here at_ver type_ver walk there
+        exact own_judged given cut F.placed_after formal F.holds F.covers at_place here at_ver type_ver walk there
   cases step with
   | field _ => trivial
   | payload u g =>
     exact step_payload given settles F.found reach F.edge F.same F.taken ⟨act, mem, more, place⟩ split_ typedU judges
   | index i =>
-    exact step_index given counts F.found reach F.edge F.same F.taken ⟨act, mem, more, place⟩ offsets split_ typedU judges
+    exact step_index given F.found reach F.edge F.same F.taken ⟨act, mem, more, place⟩ offsets split_ typedU judges
 
 end Steps
 

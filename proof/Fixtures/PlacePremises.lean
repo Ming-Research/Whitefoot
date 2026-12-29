@@ -440,12 +440,8 @@ theorem measures_mixed (src : Source) :
     ¬ MeasuredSteps { DeclaredPlaces.params with measure := fun _ _ => some (.constant 4), step := fun _ _ => some 0 } src :=
   fun apart => absurd (apart (.node "step" []) (.constant 4) rfl) (fun none_ => by cases none_)
 
-/-- A setting that types every number as each type and gives a number a field. -/
-def loose : StateSetting := { cx with typed := fun _ _ => true, field := fun _ _ => some (0, (u64 : T)) }
-
-/-- A field of a number is no part inside a value. -/
-theorem parts_outside : ¬ PartsInside loose := fun inside =>
-  absurd (inside (u64 : T) (u64 : T) (.int 64 false 0) (.field "f") [0] rfl rfl) (by decide)
+/-- A setting that types every value as each type. -/
+def loose : StateSetting := { cx with typed := fun _ _ => true }
 
 /-- Its negative numbers count nothing. -/
 theorem counts_nothing : ¬ CountWords loose := fun words =>

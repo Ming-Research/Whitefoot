@@ -1,4 +1,3 @@
-import Whitefoot.ChapterSettingProof.RangeWords
 import Whitefoot.DescribeProof.ClauseReads.Shape
 import Whitefoot.DescribeProof.Expressions.RunWalks
 
@@ -16,8 +15,7 @@ Where the row stops for an operation's reason the forming act is at an undefined
 (`reversed_site`, `over_site`), and the acts before it are what the walk says
 (`forming_stops`).
 
-A state's laws do not say that a value a run is formed of has the words of a storage;
-`RangeWords` does, and holds of the chapters' setting (`ChapterInput.range_words`).
+That a value a run is formed of has the words of a storage is the law `range_words`.
 -/
 
 namespace Kernel
@@ -58,7 +56,7 @@ theorem offsetIn_of {get : String → Option Held} {x : String} {z : Int} (value
   exact ite_eq_left least
 
 /-- What an interval selects of the storage at a place, whose length admits it. -/
-theorem selects_slots (laws : StateLaws σ) (words : RangeWords σ) {tc : TypeCells σ.Ty} (cells : σ.rangeCells = some tc)
+theorem selects_slots (laws : StateLaws σ) {tc : TypeCells σ.Ty} (cells : σ.rangeCells = some tc)
     {s : Store} {b : Place} {ty el : σ.Ty} {w : Owned} {mode : RangeMode} (kind : tc.rangeKind ty = some mode)
     (element : σ.element ty = some el) (stored : s.get? b = some (.owned w)) (typed : σ.typed w ty = true)
     {get : String → Option Held} {lo hi : String} {l u : Int} (lower : get lo = some (.owned (.int 64 false l)))
@@ -67,7 +65,7 @@ theorem selects_slots (laws : StateLaws σ) (words : RangeWords σ) {tc : TypeCe
     selectionAt tc s b ty get (.interval mode lo hi none) keys =
       some (.range b.run ((offsets l.toNat u.toNat).map fun j => b.below [Layout.slots, j]) keys) := by
   have some_ : tc.rangeKind ty ≠ none := by rw [kind]; exact fun e => by cases e
-  obtain ⟨_, n, h, c, len, head, cap, measure⟩ := words tc ty el w cells some_ element typed
+  obtain ⟨_, n, h, c, len, head, cap, measure⟩ := laws.range_words tc ty el w cells some_ element typed
   have most := within _ measure
   have ordered : l.toNat ≤ u.toNat ∧ u.toNat ≤ n := by omega
   have picks : selectorPlaces tc s b ty get (.interval mode lo hi none) =
@@ -135,12 +133,12 @@ theorem offsets_nodup (l u : Nat) : (offsets l u).Nodup := by
   exact List.pairwise_map.2 (once.imp fun {i j} (ne : i ≠ j) (e : i + l = j + l) => ne (Nat.add_right_cancel e))
 
 /-- Each slot below the length of a typed storage holds a value of its element type. -/
-theorem slot_holds (laws : StateLaws σ) (words : RangeWords σ) {tc : TypeCells σ.Ty} (cells : σ.rangeCells = some tc)
+theorem slot_holds (laws : StateLaws σ) {tc : TypeCells σ.Ty} (cells : σ.rangeCells = some tc)
     {s : Store} {b : Place} {ty el : σ.Ty} {w : Owned} (kind : tc.rangeKind ty ≠ none)
     (element : σ.element ty = some el) (stored : s.get? b = some (.owned w)) (typed : σ.typed w ty = true) {n : Int}
     (len : σ.measure ty "len" w = some n) {j : Nat} (below : (j : Int) < n) :
     ∃ x, s.get? (b.below [Layout.slots, j]) = some (.owned x) ∧ σ.typed x el = true := by
-  obtain ⟨whole, _⟩ := words tc ty el w cells kind element typed
+  obtain ⟨whole, _⟩ := laws.range_words tc ty el w cells kind element typed
   have one : σ.selectsElement ty = true := by
     unfold StateSetting.selectsElement
     rw [cells]
@@ -168,20 +166,20 @@ theorem slot_holds (laws : StateLaws σ) (words : RangeWords σ) {tc : TypeCells
 
 /-- The slots an interval selects are captured at the storage as places apart, each with a
 value of the element type. -/
-theorem captured_slots (laws : StateLaws σ) (words : RangeWords σ) {tc : TypeCells σ.Ty}
+theorem captured_slots (laws : StateLaws σ) {tc : TypeCells σ.Ty}
     (cells : σ.rangeCells = some tc) {s : Store} {b : Place} {ty target el : σ.Ty} {w : Owned}
     (kind : tc.rangeKind ty ≠ none) (element : σ.element ty = some el) (elements : σ.element target = some el)
     (ordinary : σ.entryElement target = none) (stored : s.get? b = some (.owned w)) (typed : σ.typed w ty = true) {l u : Nat}
     (within : ∀ n, σ.measure ty "len" w = some n → (u : Int) ≤ n) (mode : RangeMode) (keys : List Place) :
     captureTyped σ target (some mode) s b
       (.range b.run ((offsets l u).map fun j => b.below [Layout.slots, j]) keys) = true := by
-  obtain ⟨_, n, _, _, _, _, _, measure⟩ := words tc ty el w cells kind element typed
+  obtain ⟨_, n, _, _, _, _, _, measure⟩ := laws.range_words tc ty el w cells kind element typed
   have most := within _ measure
   unfold captureTyped
   simp only [Bool.and_eq_true, Option.isSome_some, true_and, elements, Option.any_some, ordinary]
   refine ⟨⟨⟨beq_self_eq_true b, slots_list_apart b (offsets_nodup l u)⟩, rfl⟩, List.all_eq_true.2 fun q inside => ?_⟩
   obtain ⟨j, mem, rfl⟩ := List.mem_map.1 inside
-  obtain ⟨x, at_, holds⟩ := slot_holds laws words cells kind element stored typed measure
+  obtain ⟨x, at_, holds⟩ := slot_holds laws cells kind element stored typed measure
     (j := j) (by have := (Kernel.mem_offsets.1 mem).2; omega)
   refine Bool.and_eq_true_iff.2 ⟨covers_iff.2 ⟨rfl, List.prefix_append _ _⟩, ?_⟩
   unfold ownedAt

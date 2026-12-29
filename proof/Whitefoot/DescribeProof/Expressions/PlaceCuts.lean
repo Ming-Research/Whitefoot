@@ -5,7 +5,6 @@ import Whitefoot.DescribeProof.Expressions.OffsetReads
 import Whitefoot.DescribeProof.Expressions.PlacesJoined
 import Whitefoot.DescribeProof.Expressions.PlaceTypes
 import Whitefoot.DescribeProof.Expressions.PlaceViews
-import Whitefoot.ChapterSettingProof.CountWords
 import Whitefoot.DescribeProof.Transfers
 
 /-!
@@ -331,7 +330,7 @@ def Judged (σ : StateSetting) (act : ActId) (S T : State σ) (c1 c : ArrivalAt 
 /-- The judgments of a place below a root that holds a value of its own read the value the
 store has at the place. -/
 theorem own_judged (given : OperandPremises env start received m prior s f K fn rd q written)
-    (inside : PartsInside (R.setting src)) {acts later : List (Act (R.setting src))} {st0 S T : State (R.setting src)}
+    {acts later : List (Act (R.setting src))} {st0 S T : State (R.setting src)}
     {b c1 c : ArrivalAt (R.setting src)} {held mid out : SValuation → Prop} {rest : List (Act (R.setting src))}
     {r : String} {front : SPath}
     (cut : JudgedCut R src m prior s f rd acts later st0 b held T c out (.root r) front S rest c1 mid)
@@ -372,7 +371,7 @@ theorem own_judged (given : OperandPremises env start received m prior s f K fn 
     exact walk
   have selected := selected_of_walk (ks := []) here1 walk1
   have got := owned_of_get (get_part (ownedAt_get here1) there)
-  have named := own_placed h.laws inside covers1 own1 at1 type1 place1 selected got
+  have named := own_placed h.laws covers1 own1 at1 type1 place1 selected got
   have leads := (versionType_at wf at1 type1 front).trans (Writes.walk_type walk)
   obtain ⟨based, subs⟩ := root_based given edge covers1 known use named got leads
     (fun d formal => by rw [own1] at formal; cases formal) fun d formal => by rw [own1] at formal; cases formal
@@ -388,7 +387,7 @@ theorem own_judged (given : OperandPremises env start received m prior s f K fn 
 /-- The offset of a subscript of a place is below the length of the value it selects in,
 where the judgment reads that value. -/
 theorem step_index (given : OperandPremises env start received m prior s f K fn rd q written)
-    (counts : CountWords (R.setting src)) {p : Tree} {name : String} {fuel : Nat}
+    {p : Tree} {name : String} {fuel : Nat}
     {acts later : List (Act (R.setting src))} {at_ : PlaceAt} (found : placeActs rd name fuel p = some (acts, at_))
     {base : PathBase} (reach : (⟨base, at_.path⟩ : ActPath) ∈ at_.paths) {st0 T : State (R.setting src)}
     {b c : ArrivalAt (R.setting src)} {held out : SValuation → Prop}
@@ -418,7 +417,7 @@ theorem step_index (given : OperandPremises env start received m prior s f K fn 
   subst same
   obtain ⟨ti, typeI⟩ := tyOf_of_node (node_of_content content)
   have typedI : typedHeld (R.setting src) (.owned (.int 64 false z')) ti = true := valued _ _ content typeI
-  refine ⟨counts.counts z' ti (typedHeld_owned typedI), fun n measure => ?_⟩
+  refine ⟨h.laws.count_words.counts z' ti (typedHeld_owned typedI), fun n measure => ?_⟩
   obtain ⟨act, mem, more, place⟩ := use
   obtain ⟨l1, l2, rfl⟩ := List.append_of_mem mem
   have place : act.place? = some ⟨base, front ++ .index i :: (tail ++ more)⟩ := by
@@ -498,8 +497,8 @@ theorem step_index (given : OperandPremises env start received m prior s f K fn 
     rw [canon] at content typeI
     exact ⟨(later.carried.content has_).symm.trans content, ti, (later.carried.type has_).symm.trans typeI, typedI⟩
   have below := (based n typedU measure).bound h.laws h.sound folds
-    (fun b' s' z'' typed => counts.unmeasured b' s' z'' t "len" typed) wholeAt offset (madeName_of (by decide))
-    (madeName_of (by decide)) long asked
+    (fun b' s' z'' typed => h.laws.count_words.unmeasured b' s' z'' t "len" typed) wholeAt offset
+    (madeName_of (by decide)) (madeName_of (by decide)) long asked
   exact of_decide_eq_true below
 
 variable (R src f rd) in
@@ -645,7 +644,7 @@ theorem step_payload (given : OperandPremises env start received m prior s f K f
 /-- What acceptance settled of the steps of a place below a root that holds a value of its
 own holds where a later act goes to the place by the root. -/
 theorem own_holds (given : OperandPremises env start received m prior s f K fn rd q written)
-    (inside : PartsInside (R.setting src)) (counts : CountWords (R.setting src)) (settles : PayloadsSettled R src f rd)
+    (settles : PayloadsSettled R src f rd)
     {p : Tree} {name : String} {fuel : Nat}
     {acts later : List (Act (R.setting src))} {at_ : PlaceAt} (found : placeActs rd name fuel p = some (acts, at_))
     {r : String} (root : at_.root = some r) {st0 T : State (R.setting src)}
@@ -674,10 +673,10 @@ theorem own_holds (given : OperandPremises env start received m prior s f K fn r
   | field g => trivial
   | payload u g =>
     exact step_payload given settles found reach edge is taken use split_ typedU fun cut =>
-      own_judged given inside cut placed own holds covers at_place here at_ver type walk there
+      own_judged given cut placed own holds covers at_place here at_ver type walk there
   | index i =>
-    exact step_index given counts found reach edge is taken use offsets split_ typedU fun cut =>
-      own_judged given inside cut placed own holds covers at_place here at_ver type walk there
+    exact step_index given found reach edge is taken use offsets split_ typedU fun cut =>
+      own_judged given cut placed own holds covers at_place here at_ver type walk there
 
 /-- Where a later act uses a place found with no reference, one goes to it by its root. -/
 theorem _root_.Kernel.PlaceAt.InUse.direct {σ : StateSetting} {at_ : PlaceAt} {st : State σ} {later : List (Act σ)}
@@ -706,7 +705,7 @@ def MeasuredSteps (prm : RowParams) (source : Source) : Prop :=
 own, where a later act uses the place. -/
 theorem own_base (given : OperandPremises env start received m prior s f K fn rd q written)
     (measured : MeasuredSteps (R.params src) (R.source src))
-    (inside : PartsInside (R.setting src)) (counts : CountWords (R.setting src)) (settles : PayloadsSettled R src f rd)
+    (settles : PayloadsSettled R src f rd)
     {p : Tree} {at_ : PlaceAt} {later : List (Act (R.setting src))} {st : State (R.setting src)}
     {c : ArrivalAt (R.setting src)} {out : SValuation → Prop}
     (cut : FoundCut R src m prior s f fn rd q written p at_ later st c out) (direct : at_.through = none) (r : String)
@@ -744,7 +743,7 @@ theorem own_base (given : OperandPremises env start received m prior s f K fn rd
   obtain ⟨_, walked⟩ := cut.walked
   obtain ⟨_, _, selects⟩ := edge1.own_selects h.accepts h.reads h.laws given.fn_ listed walked found direct root at_ver type
   have selects : StepsSelected _ _ _ _ _ := ⟨_, selects⟩
-  have settled := own_holds given inside counts settles found root edge is taken placed1 used own.1 holds covers offsets
+  have settled := own_holds given settles found root edge is taken placed1 used own.1 holds covers offsets
     (by rw [covers.2.1]; exact place) here at_ver type typed
   exact ⟨ver, base, {
     own := own.1
@@ -757,7 +756,7 @@ theorem own_base (given : OperandPremises env start received m prior s f K fn rd
     here
     typed
     selects
-    leads := selects.leads h.laws measured counts.slotted typed row settled
+    leads := selects.leads h.laws measured h.laws.count_words.slotted typed row settled
     holds := settled }⟩
 
 end Judged

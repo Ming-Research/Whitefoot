@@ -12,15 +12,6 @@ subscript of it selects one element.
 
 namespace Kernel
 
-/-- What the formation of a run needs of the storage's value: its three words
-are there, the measure `len` is the length's word, and the type is no run of
-segments, whose subscript selects more than an element [REF-4, TYPE-12]. -/
-def RangeWords (σ : StateSetting) : Prop :=
-  ∀ (tc : TypeCells σ.Ty) (ty el : σ.Ty) (w : Owned), σ.rangeCells = some tc → tc.rangeKind ty ≠ none →
-    σ.element ty = some el → σ.typed w ty = true →
-    tc.segmented ty = false ∧ ∃ n h c : Nat, w.at? [Layout.len] = some (.int 64 false n) ∧ w.at? [Layout.head] = some (.int 64 false h) ∧
-      w.at? [Layout.cap] = some (.int 64 false c) ∧ σ.measure ty "len" w = some (n : Int)
-
 theorem Owned.at_of_wordAt {w : Owned} {i n : Nat} (h : w.wordAt i = some n) : w.at? [i] = some (.int 64 false n) := by
   unfold Owned.wordAt at h
   split at h

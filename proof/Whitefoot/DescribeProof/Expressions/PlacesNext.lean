@@ -24,9 +24,9 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 theorem cut_facts (given : OperandPremises env start received m prior s f K fn rd q written)
     (P : PlacesPremises R src m prior s f fn rd q written) : CutFacts R src m prior s f fn rd q written where
   own := fun cut direct r root use v holds covers kp reached w here =>
-    own_base given P.measured P.inside P.counts P.settles cut direct r root use v holds covers kp reached w here
+    own_base given P.measured P.settles cut direct r root use v holds covers kp reached w here
   through := fun cut _ _ goes use _ holds covers ordinary _ reached content =>
-    ref_base given P.measured P.inside P.counts P.settles P.through cut goes use holds covers ordinary reached content
+    ref_base given P.measured P.settles P.through cut goes use holds covers ordinary reached content
   number := fun cut _ _ goes empty use _ holds covers n =>
     number_read_of P.through ((cut.through goes use).whole empty) empty holds covers n
   formal := by
@@ -41,7 +41,7 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
         cases goes'
         exact ⟨_, content⟩
     obtain ⟨refTy, ty, base⟩ :=
-      ref_base given P.measured P.inside P.counts P.settles P.through cut goes use holds covers (fun empty w n => by
+      ref_base given P.measured P.settles P.through cut goes use holds covers (fun empty w n => by
         have none_ := (number_read_of P.through ((cut.through goes use).whole empty) empty holds covers n).1.1
         rw [root] at none_
         cases none_) reached content
@@ -100,12 +100,12 @@ theorem constant_present (given : OperandPremises env start received m prior s f
       · obtain ⟨empty, w, n⟩ := number
         exact ⟨w.value, by rw [(reached.number goes empty n).1]; exact number_stored n.table⟩
       obtain ⟨_, _, base⟩ :=
-        ref_base given P.measured P.inside P.counts P.settles P.through cut goes use holds covers
+        ref_base given P.measured P.settles P.through cut goes use holds covers
           (fun empty w n => number ⟨empty, w, n⟩) reached content
       exact (base.found prem.laws says).2
     rcases reached with ⟨r, none_, root, says⟩ | ⟨ref, goes, ⟨p, ks, content, says⟩ | ⟨b', es, ks, content, says⟩⟩
     · obtain ⟨w, here⟩ := P.there measure mem cut none_ root use v holds covers
-      obtain ⟨_, _, own⟩ := own_base given P.measured P.inside P.counts P.settles cut none_ r root use v holds covers kp
+      obtain ⟨_, _, own⟩ := own_base given P.measured P.settles cut none_ r root use v holds covers kp
         (.inl ⟨r, none_, root, says⟩) w here
       exact (steps_select prem.laws (ks := []) says own.here own.typed own.selects own.leads own.holds).2
     · exact by_ref ref _ goes content (.inl ⟨p, ks, rfl, says⟩)
@@ -121,7 +121,8 @@ theorem measure_facts (given : OperandPremises env start received m prior s f K 
     measure_based P.through.parameters P.through.targets cut measuring use holds covers
   counted := by
     intro recorded name ref later st c out row v holds covers rb es ks content
-    refine ⟨P.valid row v holds covers rb es ks content, P.counts.whole _ ?_, fun p base u got => ?_⟩
+    obtain ⟨_, _, prem⟩ := given.premises
+    refine ⟨P.valid row v holds covers rb es ks content, prem.laws.count_words.whole _ ?_, fun p base u got => ?_⟩
     · have few : es.length < 2 ^ 64 := P.counted row v holds covers rb es ks content
       have within : (0 : Int) ≤ (es.length : Int) ∧ (es.length : Int) < (2 : Int) ^ 64 := by omega
       simp only [inRange, Bool.false_eq_true, ite_false, decide_eq_true_eq]
@@ -133,7 +134,7 @@ theorem measure_facts (given : OperandPremises env start received m prior s f K 
 theorem places_next (given : OperandPremises env start received m prior s f K fn rd q written)
     (P : PlacesPremises R src m prior s f fn rd q written) {n : Nat} (atoms : AtomsTo K fn rd q written n) :
     PlacesTo K fn rd q written (n + 1) :=
-  places_of_facts given (cut_facts given P) (measure_facts given P) P.inside P.counts atoms
+  places_of_facts given (cut_facts given P) (measure_facts given P) atoms
 
 /-- The step holds wherever its premises do. -/
 theorem placesStep_of
