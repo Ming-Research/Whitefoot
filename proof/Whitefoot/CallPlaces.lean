@@ -35,9 +35,9 @@ private theorem unique {p q : List RStep} {ds : List DeclaredStep}
   induction ds generalizing p q with
   | nil => exact (List.map_eq_nil_iff.mp hp).trans (List.map_eq_nil_iff.mp hq).symm
   | cons d ds ih =>
-    cases p <;> cases q <;> simp only [List.map_cons, List.cons.injEq, reduceCtorEq] at hp hq
+    cases p <;> cases q <;> simp only [List.map_cons, List.cons.injEq] at hp hq
     all_goals try contradiction
-    exact congrArg₂ List.cons (declaredStep_injective (by rw [hp.1]; rfl) (hp.1.trans hq.1.symm)) (ih hp.2 hq.2)
+    rw [declaredStep_injective (by rw [hp.1]; rfl) (hp.1.trans hq.1.symm), ih hp.2 hq.2]
 
 /-- Each complete declared region has exactly the steps of its entry. -/
 theorem code_of_written {r : RowRegion} {p : List RStep} (h : writtenAs r p = true) :
@@ -105,7 +105,7 @@ theorem substitute_code (body : Bool) (f : String → String) (r : RowRegion)
   have window : ∀ x w, windowPart? x = some w → x = partWord w := by
     intro x w e
     unfold windowPart? at e
-    split at e <;> simp_all [partWord]
+    split at e <;> cases e <;> rfl
   have both : ∀ xs ys : List RStep, ys = xs.map (atCall body f) →
       (a.map (step f)).map SStep.code ++ ys ++ (b.map (step f)).map SStep.code =
         (a.map SStep.code ++ xs ++ b.map SStep.code).map (atCall body f) := by
@@ -138,5 +138,59 @@ theorem substitute_code (body : Bool) (f : String → String) (r : RowRegion)
   | segment i =>
     cases h
     cases body <;> exact congrArg some (both [.index i] _ rfl)
+
+variable {σ : StateSetting} {info : CallInfo σ} {canon : String → String}
+
+/-- Agreement is needed only for the actual positions used in this region. -/
+def Supplies (info : CallInfo σ) (canon f : String → String) (xs : List String) : Prop :=
+  ∀ x ∈ xs, (info.values.lookup x).map canon = some (f x)
+
+private theorem path_subst {f : String → String} (p : SPath)
+    (ok : Supplies info canon f p.subscripts) :
+    p.mapM (fun s => match s with
+      | .index n => ((info.values.lookup n).map canon).map SStep.index
+      | s => some s) = some (p.map (step f)) := by
+  induction p with
+  | nil => rfl
+  | cons a p ih =>
+    have tail := ih fun n hn => ok n (List.mem_filterMap.mpr (by
+      obtain ⟨u, hu, he⟩ := List.mem_filterMap.mp hn
+      exact ⟨u, List.mem_cons_of_mem _ hu, he⟩))
+    rw [List.mapM_cons, tail]
+    cases a with
+    | index n =>
+      have eq := ok n (List.mem_filterMap.mpr ⟨.index n, List.mem_cons_self, rfl⟩)
+      simp [eq, step]
+    | _ => rfl
+
+/-- A supplied entry survives filterMap. This also covers a segment's
+index and both ends of a range. -/
+theorem actual {x ref : String} {r : RowRegion} {f : String → String}
+    (root : info.refs.lookup x = some ref) (ok : Supplies info canon f r.positions) :
+    info.actualWrite canon (x, r) = some (canon ref,
+      if !(σ.rowOp info.callee).isSome then (substitute f r).reached else substitute f r) := by
+  obtain ⟨a, sel, b⟩ := r
+  have left := path_subst (info := info) (canon := canon) (f := f) a
+    fun n hn => ok n (List.mem_append_left _ (List.mem_append_left _ hn))
+  have right := path_subst (info := info) (canon := canon) (f := f) b
+    fun n hn => ok n (List.mem_append_right _ hn)
+  unfold CallInfo.actualWrite
+  simp only [root, Option.bind_some, left, right]
+  cases sel with
+  | interval l u =>
+    have lo := ok l (by simp [RowRegion.positions])
+    have hi := ok u (by simp [RowRegion.positions])
+    cases (σ.rowOp info.callee).isSome <;> simp [lo, hi, substitute, selection, RowRegion.reached]
+  | segment i | page i =>
+    have pos := ok i (by simp [RowRegion.positions])
+    cases (σ.rowOp info.callee).isSome <;> simp [pos, substitute, selection, RowRegion.reached]
+  | _ => cases (σ.rowOp info.callee).isSome <;> rfl
+
+theorem actual_code {x ref : String} {r : RowRegion} {p : List RStep} {f : String → String}
+    (root : info.refs.lookup x = some ref) (ok : Supplies info canon f r.positions)
+    (written : writtenAs r p = true) :
+    ∃ q, info.actualWrite canon (x, r) = some (canon ref, q) ∧
+      q.code = some (p.map (atCall (!(σ.rowOp info.callee).isSome) f)) :=
+  ⟨_, actual root ok, substitute_code _ _ _ (code_of_written written)⟩
 
 end Kernel.CallPlaces
