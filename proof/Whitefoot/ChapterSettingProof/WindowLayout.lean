@@ -83,7 +83,7 @@ theorem view_at {ring : Bool} {v : View} (view : (WindowLayout.machine ring).vie
   obtain ⟨ss, hs, core⟩ := bind_some view
   obtain ⟨hp, tag, ps, atSlots, rfl⟩ : ∃ hp tag ps, a.at? [Layout.slots] = some (.agg hp tag ps) ∧
       ps.toList = ss := by
-    unfold slotsAt at hs
+    unfold WinFacts.slotsAt at hs
     generalize h : a.at? (WindowLayout.machine ring).slots = o at hs
     cases o with
     | none => cases hs
@@ -138,8 +138,7 @@ theorem viewed {v : View} (cells : WindowCells I t s)
       have win : L3.rowWindow (rowOf I.inv t) = true := cells.window
       simp only [win, Bool.not_true, Bool.false_or, decide_eq_true_eq] at all
       exact all
-    unfold measureNat at hn
-    rw [cell] at hn
+    simp only [measureNat, cell] at hn
     have h : (a.numberAt Layout.len).map (fun m =>
       MeasureCell.bounded (measuresOf I.inv t) (constCapacityOf t) m .lenExact) = some n := hn
     rw [show a.numberAt Layout.len = some v.len from hl] at h
@@ -156,7 +155,7 @@ theorem viewed {v : View} (cells : WindowCells I t s)
     have bound := Nat.lt_of_lt_of_le high (Nat.le_trans (short n hn) le)
     obtain ⟨el, he⟩ := Option.isSome_iff_exists.mp cells.layout.element
     have he : I.element (.owned t) = some el := he
-    simp only [slot, he, Option.isNone_some, cells.plain, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
+    simp only [slot, he, cells.plain, ↓reduceIte,
       hn, Option.bind_some, low, high, and_self, cells.ring]
     cases ring : s.isRing with
     | false =>
@@ -182,6 +181,7 @@ theorem viewed {v : View} (cells : WindowCells I t s)
         rw [read]
         rfl
       simp [cap, hd, bound, slotEq]
+      rfl
   refine ⟨short, below, ?_⟩
   intro z k hs
   obtain ⟨n, hn, low, high, _⟩ := slot_spec hs
