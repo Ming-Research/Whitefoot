@@ -124,14 +124,21 @@ theorem Moving.control (mv : Moving c m x p) {ctl : Control SourcePt} {accs : Li
       ⟨stack.onward rfl rfl hk.2 regular.2, mode _⟩ ?_
     · exact (Machine.emit_strands _ _ _).trans (congrArg (· ++ [z]) same)
     · intro v hv _
-      obtain rfl := List.mem_singleton.mp hv
-      exact ⟨none, fun impossible => by cases impossible, Stack.single hk.1 regular.1, True.intro⟩
+      rw [List.mem_singleton.mp hv]
+      refine ⟨none, ?_, ?_, True.intro⟩
+      · intro impossible
+        cases impossible
+      · exact Stack.single (f := { point := entry, act := (child,0), origin := child }) hk.1 regular.1
   | join next | joinOne _ next =>
     simp only [applyControl] at h
     all_goals try split at h
     all_goals first
       | (cases h; done)
-      | (cases h; exact mv.set same rfl rfl rfl ⟨stack.onward rfl rfl good rfl, go hk regular⟩)
+      | (cases h
+         refine mv.set same rfl rfl rfl ⟨stack.onward rfl rfl good rfl, hk, ?_⟩
+         intro g rest eq
+         cases eq
+         exact regular)
   | overlap => exact regular.elim
   | create kind walk v dest next =>
     simp only [applyControl] at h

@@ -157,12 +157,16 @@ theorem Aligned.step (ok : Aligned c m) (i : Inputs c ty) {src : StepSource}
     · cases step
 
 theorem Inputs.start (i : Inputs c ty) : Aligned c (Machine.start c) := by
-  have settle := SourceJoins.siteCode_rowsSettle (c := c) i.accepts i.formed
+  have settle := siteCode_rowsSettle (c := c) i.accepts i.formed
     (sitesFollow_of_formed i.formed) i.texts i.once
   intro s st hs
   have mem : st ∈ (Machine.start c : Machine SourcePt).strands := List.mem_of_find?_eq_some hs
-  obtain rfl := List.mem_singleton.mp mem
-  exact ⟨none, fun impossible => by cases impossible, Stack.single settle.entry
-    (memberOf_plain c.code.entry_caller), True.intro⟩
+  rw [List.mem_singleton.mp mem]
+  refine ⟨none, ?_, ?_, True.intro⟩
+  · intro impossible
+    cases impossible
+  · apply Stack.single
+    · exact settle.entry
+    · exact memberOf_plain c.code.entry_caller
 
 end Kernel.CalleeRows
