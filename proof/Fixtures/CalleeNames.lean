@@ -252,7 +252,7 @@ theorem described_excludes_running_supplied {R : Reader} {w : Witness R} {permit
     (marked : (R.layout src).supplied f.point = some fn) : False := by
   obtain ⟨_, _, _, _, steps, _⟩ := h.ownership.realizes free
   obtain ⟨_, _, node, _⟩ := steps m s st f running
-  exact Option.noConfusion ((described_supplied_has_no_node h marked).symm.trans node)
+  cases (described_supplied_has_no_node h marked).symm.trans node
 
 -- Check the mark on a frame the run reaches, independently of the call target.
 #guard (placing 1).linked.any fun l =>
