@@ -280,7 +280,7 @@ def resultWitness (l : Linked) {σ : StateSetting} (F : FactsSpec σ) (k : Facts
         | _ => none).orElse fun _ => (k.prev.strand? sa.strand).bind fun st => match st.mode with
           | .host _ _ _ _ out => out
           | _ => none
-      return (v, [])
+      pure (v, [])
   let own := inputs.foldl (fun acc (x, h) =>
     h.toList.map (fun value => (x, value)) ++ acc.filter (·.1 != x)) w.own
   return (act, { w with own := (name, v) :: own.filter (·.1 != name) })
