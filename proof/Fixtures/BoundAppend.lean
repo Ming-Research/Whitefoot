@@ -49,6 +49,20 @@ def m := machine (held 1 0 [some 7, none])
 theorem caller_judged : ArgumentsApart call m frame "main" 0 through joinBoundary suppliedArgs :=
   argumentsApart_of (by decide +kernel)
 
+/-- A traversal inside a whole argument has support below the
+formal's last step. The prefix test alone cannot find that place. -/
+private def inside : ComparedPart :=
+  { argument := "to", place := (pl "w").below [Layout.slots, 0], writes := false, support := true }
+
+private def wholeWrite : CallEffect := ⟨0, ⟨true, loc "w"⟩, some []⟩
+
+#guard (joinBoundary.substRow through.args).contains wholeWrite
+#guard !chosenBy call m frame "main" 0 through joinBoundary inside wholeWrite
+
+theorem nested_support : Selection call m frame "main" 0 inside wholeWrite := by
+  refine ⟨fun h => nomatch h, fun _ => .inr ?_, fun h => nomatch h⟩
+  exact ⟨.one (pl "w"), .inl ⟨rfl, rfl⟩, pl "w", List.mem_cons_self, rfl⟩
+
 private def base (a : ComparedPart) : Place := ⟨a.place.root, []⟩
 
 private def component (a : ComparedPart) : Nat :=
