@@ -85,7 +85,7 @@ theorem after_listed (at_ : ArgumentsAt R src m prior s f start before info afte
   unfold SrcCode.transfers
   dsimp only
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨_, mem, ?_⟩))
-  simp only [found, Option.map_some, List.mem_cons, List.mem_singleton, or_true]
+  simp only [found, Option.map_some, List.mem_cons, true_or, or_true]
 
 /-- An assignment evaluates its target in the state the operation left.
 In particular, a subscript can read values changed by the operation. -/
@@ -116,7 +116,7 @@ theorem after_target {env : Env} {entryStart : EntryStart} {strand : Strand Sour
   obtain ⟨_, _, wf, good, _⟩ := call_continues_of_reads accepts reads row.laws at_.into at_.state
   have formed := (call_transfer_of_reads reads accepts at_.into at_.state).2.2
   have listed := after_listed at_
-  have onEdge : OnEdge R src f S after := ⟨[], by rw [List.append_nil]; exact listed⟩
+  have onEdge : FormsProof.OnEdge R src f S after := ⟨[], by rw [List.append_nil]; exact listed⟩
   exact does_target (h := result.held) (k := k) row inside place target (after_call edge (places.trans at_.place)) onEdge good
     (transfers_formed R src accepts reads _ _ _ listed)
     (fun _ from_ _ => ResultDeclaration.result_value row.laws wf formed typed from_) stood rest

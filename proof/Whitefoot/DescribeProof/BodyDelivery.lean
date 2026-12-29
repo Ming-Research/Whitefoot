@@ -94,6 +94,6 @@ theorem body_goes_on (h : DescribePremises w permits src env start received)
     st inputs a1 args at_ actual argued a2 params result atEnd k rs kept post follow
   have point : e.dst = f.point := dst.trans (congrArg Frame.point frame).symm
   exact call_way h free known parts so.execution ready arrives row closed moment here.mem live source point
-    called at_ kept.same taken same landing
+    called at_ kept.same taken same landing (fun _ _ _ _ ended => absurd ended List.not_mem_nil)
 
 end Kernel.DescribeProof
