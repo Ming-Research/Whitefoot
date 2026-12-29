@@ -14,7 +14,8 @@ namespace Kernel.DescribeProof
 
 /-- Compose the five walks given the place step, the formation of references
 and of selections and their lengths (#2259), whole selecting sets (#2169), exchanges
-(#2224) and the targets of the direct borrows passed to a host (#2231). #2259
+(#2224), the targets of direct host borrows (#2231) and correspondence with
+the final host event (#2136). #2259
 starts from #2200's conditional place step and from `references_form_of`. -/
 theorem expressions_of_walks (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (selections : SelectionForm) (whole : SelectingSetsWhole)

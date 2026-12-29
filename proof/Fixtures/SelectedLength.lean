@@ -223,8 +223,8 @@ private def project (observes : Bool) (name : String) : List (Act (ctx observes)
 private def scope (acts : List (Act (ctx true))) : Bool × Bool :=
   ((stateAtEntry (ctx true) (signature true)).formsNoLength acts, !(acts.any Act.selectsEntries))
 
-#guard scope (project true "initial").dropLast == (true, false)
-#guard scope (project true "initial") == (true, true)
+#guard scope (project true "initial").dropLast == (true, true)
+#guard scope (project true "initial") == (false, true)
 
 private def headPt : SPt := { fn := "walk", pos := [1] }
 

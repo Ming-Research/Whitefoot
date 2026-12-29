@@ -13,8 +13,8 @@ from the run up to the call, whose own calls ended before it (`return_points`,
 `run_points`), so no part of the proof takes `KeepsWays` itself. With the references an
 activation begins with (`enters`), both parts of `KeepsWays` follow (`keeps_ways`).
 The references a call writes through are live at the call (`arguments_held`), so
-`waysKept_of` gives the result under the same `Reader.NoLengthReferences`
-condition as the run induction. The unrestricted statement is open (#2268).
+`waysKept_of` uses the run induction's two conditions, `Reader.NoLengthReferences`
+(#2268) and `Reader.NoEntrySelections` (#2257). The unrestricted statement stays open.
 -/
 
 namespace Kernel.WaysKept

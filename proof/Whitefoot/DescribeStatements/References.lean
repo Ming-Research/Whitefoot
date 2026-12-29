@@ -95,8 +95,8 @@ def Act.selectsEntries {σ : StateSetting} : Act σ → Bool
   | _ => false
 
 /-- The held-reference induction uses steps of the map's type to reach each
-entry. Until those steps are available, it covers transfers without this
-formation. This is independent of borrowing a length. -/
+entry. Until the induction handles the selection act (#2257), it covers
+transfers without this formation. This is independent of borrowing a length. -/
 def Reader.NoEntrySelections (R : Reader) (src : SourceProgram) : Prop :=
   ∀ p S acts, (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src) →
     ∀ act ∈ acts, act.selectsEntries = false
@@ -263,7 +263,7 @@ theorem KeepsWays.returned {R : Reader} {src : SourceProgram} {env : Env} {start
   exact ⟨target, there, fun z hz d over ne => tagAt_of_heads (heads z hz d over ne)⟩
 
 /-- Each execution keeps the ways to what its valid references select. The proof
-(`waysKept_of`, under `Reader.NoLengthReferences` pending #2268) is of the machine's own steps, from chapter 7's typing of the store,
+(`waysKept_of`, under `Reader.NoLengthReferences` and `Reader.NoEntrySelections` pending #2268 and #2257) is of the machine's own steps, from chapter 7's typing of the store,
 and takes no statement of what a row's acts are: those rest on
 `ReferencesSelect`, which takes this. -/
 def WaysKept : Prop :=
