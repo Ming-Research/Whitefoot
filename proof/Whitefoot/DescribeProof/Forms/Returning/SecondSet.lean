@@ -32,8 +32,9 @@ theorem Here.second_assignment (h : Here R src m prior s f strand fn s0 st0 inpu
     ∀ tag v ws, targetActs (secondReads R src fn f.point move) fuel tag v p = some ws →
       ((secondReads R src fn f.point move).exprTy e).isSome = true := by
   obtain ⟨p', e', S⟩ := set_second reads h.mem h.stands kind moves
-  obtain rfl := Option.some.inj (S.target.symm.trans target)
-  obtain rfl := Option.some.inj (S.expr.symm.trans expr)
+  have hp := Option.some.inj (S.target.symm.trans target)
+  have he := Option.some.inj (S.expr.symm.trans expr)
+  subst p' e'
   let rd := secondReads R src fn f.point move
   obtain ⟨_, _, here⟩ := h.listed accepts reads
   obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads h.mem
