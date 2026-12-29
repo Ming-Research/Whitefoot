@@ -102,14 +102,17 @@ private theorem siteInt (laws : StateLaws (siteStateSetting src)) (ty : MT) (b :
 
 /-- A zipped interval belongs to the argument at the same index. Existing
 literal intervals survive the refinement unchanged. -/
-theorem memberIntervals {st : State (siteStateSetting src)} {a : ArrivalAt (siteStateSetting src)}
+theorem memberIntervals {st : State σ} {a : ArrivalAt σ} {ownTy : σ.Ty → Option Ty}
     {args : List String} {raw : Occurrence} {ws : List Owned}
-    (laws : StateLaws (siteStateSetting src)) (wf : st.WellFormed = true)
+    (laws : StateLaws σ)
+    (ints : ∀ ty b sign w, ownTy ty = some (.int b sign) → σ.typed w ty = true → ∃ z, w = .int b sign z)
+    (ranges : ∀ ty (t : IntTy), ownTy ty = some (.int t.bits t.signed) → σ.range ty = some (t.lo, t.hi))
+    (wf : st.WellFormed = true)
     (cover : CoversUnder _ st a v) (fold : StoresFold a)
     (nodes : ∀ u ∈ args, st.isVal (st.canon u) = true)
     (len : args.length = ws.length)
     (held : ∀ u w, (u, w) ∈ args.zip ws → OperandHolds _ st v u (.owned w))
-    (types : args.mapM (fun x => (st.tyOf (st.canon x)).bind MT.ownedTy?) = some raw.tys)
+    (types : args.mapM (fun x => (st.tyOf (st.canon x)).bind ownTy) = some raw.tys)
     (literal : SingletonIntervals raw ws) : IntervalsRead (allIntervals st args raw) ws := by
   intro i I hi
   unfold allIntervals at hi
@@ -134,11 +137,9 @@ theorem memberIntervals {st : State (siteStateSetting src)} {a : ArrivalAt (site
       have holds := held x w (zip_mem hx hw)
       obtain ⟨u, hu, typed⟩ := holds.2
       rw [hu] at hty
-      have own : MT.ownedTy? u = some (.int t.bits t.signed) := hty
-      obtain ⟨z, rfl⟩ := siteInt laws u _ _ w own (typedHeld_owned typed)
-      have range : (siteStateSetting src).range u = some (t.lo, t.hi) := by
-        rw [ownedTy_some own]
-        cases t <;> rfl
+      have own : ownTy u = some (.int t.bits t.signed) := hty
+      obtain ⟨z, rfl⟩ := ints u _ _ w own (typedHeld_owned typed)
+      have range := ranges u t own
       obtain ⟨_, _, _, eq, lo, hi⟩ := laws.ranges _ _ _ _ (typedHeld_owned typed) range
       cases eq
       exact ⟨_, _, z, hw, basisInterval_mem laws wf cover fold (nodes x (List.mem_of_getElem? hx))
@@ -147,6 +148,34 @@ theorem memberIntervals {st : State (siteStateSetting src)} {a : ArrivalAt (site
 
 /-- Keep the actual OP-17 route, including a constant or the corner test
 of a product. Only the interval evidence changes from the raw reading. -/
+theorem intervalOccurrence_domain {st : State σ} {a : ArrivalAt σ}
+    {sp : SourceStateParams σ} {ownTy : σ.Ty → Option Ty} {inv : Inventory} {bounds : List Bound} {r : String} {args : List String} {raw : Occurrence} {ws : List Owned}
+    (laws : StateLaws σ)
+    (ints : ∀ ty b sign w, ownTy ty = some (.int b sign) → σ.typed w ty = true → ∃ z, w = .int b sign z)
+    (ranges : ∀ ty (t : IntTy), ownTy ty = some (.int t.bits t.signed) → σ.range ty = some (t.lo, t.hi))
+    (queries : QueriesRead σ.toRelSetting ownTy)
+    (wf : st.WellFormed = true) (cover : CoversUnder _ st a v) (fold : StoresFold a)
+    (read : readOccurrence ownTy st r args = some raw)
+    (reading : sp.rowReading st r args =
+      some (.occurrence inv bounds (withIntervals st args raw)))
+    (nodes : ∀ u ∈ args, st.isVal (st.canon u) = true)
+    (len : args.length = ws.length)
+    (held : ∀ u w, (u, w) ∈ args.zip ws → OperandHolds _ st v u (.owned w))
+    (judged : judgeRowAct sp ObligationProblem.derives st r args = []) :
+    raw.op.domainAt raw.targs ws ≠ some false := by
+  have safe := judged_occurrence_with laws (ObligationProblem.derives_sound laws) ints queries
+    wf cover fold reading read len held (by
+      intro f ops R
+      unfold withIntervals
+      split
+      · exact ⟨R.tys, R.targs, R.numeric, R.shape, R.consts, R.length, R.itvs.mem, R.vals⟩
+      · exact ⟨R.tys, R.targs, R.numeric, R.shape, R.consts, R.length,
+          memberIntervals laws ints ranges wf cover fold nodes len held (readOccurrence_spec read).2.2.1 R.itvs, R.vals⟩)
+    judged
+  unfold withIntervals at safe
+  split at safe <;> exact safe
+
+/-- Specialization to the member reading with the source's integer shapes. -/
 theorem siteOccurrence_domain {st : State (siteStateSetting src)} {a : ArrivalAt (siteStateSetting src)}
     {prm : RowParams} {r : String} {args : List String} {raw : Occurrence} {ws : List Owned}
     (laws : StateLaws (siteStateSetting src)) (queries : QueriesRead (siteStateSetting src).toRelSetting MT.ownedTy?)
@@ -158,17 +187,36 @@ theorem siteOccurrence_domain {st : State (siteStateSetting src)} {a : ArrivalAt
     (len : args.length = ws.length)
     (held : ∀ u w, (u, w) ∈ args.zip ws → OperandHolds _ st v u (.owned w))
     (judged : judgeRowAct (siteStateParams src prm) ObligationProblem.derives st r args = []) :
-    raw.op.domainAt raw.targs ws ≠ some false := by
-  have safe := judged_occurrence_with laws (ObligationProblem.derives_sound laws) (siteInt laws) queries
-    wf cover fold reading read len held (by
-      intro f ops R
-      unfold withIntervals
-      split
-      · exact ⟨R.tys, R.targs, R.numeric, R.shape, R.consts, R.length, R.itvs.mem, R.vals⟩
-      · exact ⟨R.tys, R.targs, R.numeric, R.shape, R.consts, R.length,
-          memberIntervals laws wf cover fold nodes len held (readOccurrence_spec read).2.2.1 R.itvs, R.vals⟩)
-    judged
-  unfold withIntervals at safe
-  split at safe <;> exact safe
+    raw.op.domainAt raw.targs ws ≠ some false :=
+  intervalOccurrence_domain laws (siteInt laws) (by
+    intro ty t h
+    rw [ownedTy_some h]
+    cases t <;> rfl) queries wf cover fold read reading nodes len held judged
+
+/-- The typed selection and the decoder identify the same row. Its domain
+then suffices for execution and the result has the selected type. -/
+theorem selectedValue {own : List (String × Decl)} {o : Op} {targs tys : List Ty}
+    {row : ScalarRow} {rt : Ty} {ws : List Owned} {d : row.In}
+    (sel : o.select? (Inventory.of own) [] targs tys = some (row, rt))
+    (typed : OperandsTyped (Inventory.of own) tys ws)
+    (picked : o.rows.find? (fun r => (r.decode o targs ws).isSome) = some row)
+    (decode : row.decode o targs ws = some d)
+    (safe : o.domainAt targs ws ≠ some false) :
+    o.apply targs ws = some (row.value o d) ∧ HasType (Inventory.of own) rt (row.value o d) := by
+  have admitted : row.domain o d = true := by
+    unfold Op.domainAt at safe
+    rw [picked] at safe
+    cases h : row.domain o d with
+    | true => rfl
+    | false =>
+      apply False.elim
+      apply safe
+      change row.domainAt o targs ws = some false
+      rw [ScalarRow.domainAt, decode, Option.map_some, h]
+  have eval := ((rowsDefinedOnDomain row (Op.select?_some sel).1 o targs ws).1 d decode).1 admitted
+  refine ⟨?_, resultsInResultType own o targs tys row rt ws _ sel typed eval⟩
+  unfold Op.apply
+  rw [picked]
+  exact eval
 
 end Kernel

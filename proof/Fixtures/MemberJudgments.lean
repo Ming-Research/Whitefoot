@@ -187,3 +187,15 @@ theorem directSlot {σ : StateSetting} (laws : StateLaws σ) {s : State σ}
   simpa [Cmp.eval] using SoloMember.measuredBound laws model index extent ask
 
 end Probe.MemberJudgments
+
+#print axioms Kernel.MemberCtx.branches
+#print axioms Kernel.MemberCtx.totalDomain
+#print axioms Kernel.SoloMember.rowAt
+#print axioms Kernel.SoloMember.indexAt
+#print axioms Kernel.SoloMember.rangeAt
+#print axioms Kernel.SoloMember.sliceAt
+#print axioms Kernel.SoloMember.runBound
+#print axioms Kernel.SoloMember.measuredBound
+#print axioms Kernel.SoloMember.requirements
+#print axioms Kernel.siteOccurrence_domain
+#print axioms Kernel.selectedValue

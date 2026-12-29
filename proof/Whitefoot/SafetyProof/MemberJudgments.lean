@@ -184,12 +184,12 @@ theorem callAt {info : CallInfo (siteStateSetting src)}
   rcases List.mem_append.mp ho with ho | ho <;>
     obtain ⟨⟨s, i⟩, _, rfl⟩ := List.mem_map.mp ho <;> exact h
 
-theorem runBound {a : ArrivalAt (siteStateSetting src)} {v : SValuation} {base : PathBase}
-    {es : List Place} {i : String} {z : Int} {r : State (siteStateSetting src) × Term}
-    (laws : StateLaws (siteStateSetting src))
-    (lengths : ∀ (n : Nat) (k : Int) (ty : (siteStateSetting src).Ty),
-      (siteStateSetting src).typed (.int 64 false k) ty = true → (n : Int) ≤ k →
-        typedHeld (siteStateSetting src) (.owned (.int 64 false n)) ((siteStateSetting src).int 64 false) = true)
+theorem runBound {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SValuation} {base : PathBase}
+    {es : List Place} {i : String} {z : Int} {r : State σ × Term}
+    (laws : StateLaws σ)
+    (lengths : ∀ (n : Nat) (k : Int) (ty : σ.Ty),
+      σ.typed (.int 64 false k) ty = true → (n : Int) ≤ k →
+        typedHeld σ (.owned (.int 64 false n)) (σ.int 64 false) = true)
     (wf : st.WellFormed = true) (cover : CoversUnder _ st a v) (fold : StoresFold a)
     (starts : st.startsInRun base = true) (elements : runElements st (evalAll _ v st) base = some es)
     (offset : OperandHolds _ st v i (.owned (.int 64 false z))) (len : st.lengthAt ⟨base, []⟩ = some r)
