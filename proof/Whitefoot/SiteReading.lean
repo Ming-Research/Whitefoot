@@ -818,28 +818,60 @@ def writeAnalysis (i : Nat) : WriteAnalysis :=
   let taking : List ((SPos × Nat) × Tree) := positions.filterMap fun p =>
     (c.takingExpr i p).map ((p, 0), ·)
   let takes := taking.map (·.1)
-  let saved := taking.filterMap fun ((p, phase), e) =>
-    let usesSaved := (c.stateAt i p).any fun σ =>
-      (c.namedIn p e).any fun x =>
-        match σ.held x with
-        | .old | .result _ => true
-        | _ => false
-    if usesSaved then some (p, phase) else none
-  let rec takenFrom (acrossIterations : Bool) : Nat → List (SPos × Nat) → List (SPos × Nat)
+  let rec takenFrom : Nat → List (SPos × Nat) → List (SPos × Nat)
     | 0, found => found
     | fuel + 1, found =>
       let next := edges.foldr (init := found) fun (p, written, targets) acc =>
         let reachesTake := targets.any fun (q, nextIteration) =>
-          (acrossIterations || nextIteration.isNone) && acc.contains q
+          nextIteration.isNone && acc.contains q
         if !written && !acc.contains p && reachesTake then p :: acc else acc
-      if next == found then found else takenFrom acrossIterations fuel next
-  -- A new iteration's own read cannot justify an earlier iteration's read.
-  -- A temporary that still holds the old value or its row result can carry it.
-  let takenLater := takenFrom false points.length takes ++ takenFrom true points.length saved
+      if next == found then found else takenFrom fuel next
+  let takenLater := takenFrom points.length takes
+  let inputs := fun (p : SPos) (σ : HeldState) (e : Tree) =>
+    (c.namedIn p e).filter fun x =>
+      match σ.held x with
+      | .old | .result _ => true
+      | _ => false
+  -- Follow the temporaries a taking write actually uses. On an assignment,
+  -- the demand for the destination reaches its operands and never its old
+  -- binding, which could hold a value from the previous iteration.
+  let transfers := edges.map fun (point, written, targets) =>
+    let (p, phase) := point
+    let state := if phase == 0 then c.stateAt i p else none
+    let seed := (state.bind fun σ => (taking.lookup point).map (inputs p σ)).getD []
+    let assigned := state.bind fun σ => do
+      let n ← c.stmt? p
+      let (.binding x, e) ← c.assigned? p n | none
+      if !c.kept.contains x then none
+      else
+        match c.valueAt i σ p e with
+        | some .old | some (.result _) => some (x, some (inputs p σ e))
+        | _ => some (x, none)
+    (point, written, targets.map (·.1), seed, assigned)
+  let demandAfter := fun (demands : List ((SPos × Nat) × List String)) (targets : List (SPos × Nat)) =>
+    targets.flatMap fun q => (demands.lookup q).getD []
+  let rec closeDemands : Nat → List ((SPos × Nat) × List String) → List ((SPos × Nat) × List String)
+    | 0, demands => demands
+    | fuel + 1, demands =>
+      let next := transfers.foldr (init := demands) fun (point, written, targets, seed, assigned) acc =>
+        let after := if written then [] else demandAfter acc targets
+        let before := match assigned with
+          | none => after
+          | some (x, deps) => after.filter (· != x) ++ if after.contains x then deps.getD [] else []
+        let old := (acc.lookup point).getD []
+        let added := ((seed ++ before).filter fun x => !old.contains x).eraseDups
+        if added.isEmpty then acc else (point, old ++ added) :: acc.filter (·.1 != point)
+      if next == demands then demands else closeDemands fuel next
+  let demands := closeDemands (points.length * c.kept.length + 1) []
+  let carriedReads := transfers.filterMap fun (point, written, targets, _, assigned) =>
+    match assigned with
+    | some (x, some []) =>
+      if !written && (demandAfter demands targets).contains x then some point else none
+    | _ => none
   -- Each write has one fresh origin and at most one for each enclosing loop.
   { origins := close (points.length * (positions.length * (positions.length + 1) + 1) + 1) start
     takes
-    takenLater }
+    takenLater := takenLater ++ carriedReads }
 
 /-- The reading with these cells, their temporaries and possible last writes
 shared by every query about the same cell. -/

@@ -275,7 +275,7 @@ fn an_unused_read_is_admitted_only_as_the_value_a_write_takes() {
         scalar(name, &format!("    for (j in 0_u64..2_u64) {{\n      let old = s;\n      set s = old +wrap 1_u64;\n{late}    }}\n"))
     };
     let nested_source = nested("reread", "      let t = s;\n") + &nested("read_only_before", "");
-    let source = format!("{pair}{functions}{marking}{nested_source}");
+    let source = format!("{pair}{functions}{nested_source}{marking}");
     let functions = concrete(&source);
     for (name, expected) in [("reread", false), ("read_only_before", true)] {
         assert_eq!(

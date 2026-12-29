@@ -312,12 +312,15 @@ private def copyInsideInnerLoop (hi : Nat) (before : Bool) : Source :=
 #guard (siteAt (copyInsideInnerLoop 6 false) "main" [1] false).isNone
 #guard (siteAt (copyInsideInnerLoop 6 true) "main" [1] false).isSome
 
-private def rereadsInNextIteration (late : Bool) : Source :=
-  calling [] (["    for (j in 0_u64..2_u64) {", "      let old = s;",
+private def rereadsInNextIteration (rebind late : Bool) : Source :=
+  calling [] ((if rebind then ["    let old = 0_u64;"] else []) ++
+    ["    for (j in 0_u64..2_u64) {", if rebind then "      set old = s;" else "      let old = s;",
     "      set s = old +wrap 1_u64;"] ++ (if late then ["      let t = s;"] else []) ++ ["    }"])
 
-#guard (siteAt (rereadsInNextIteration true) "main" [1] false).isNone
-#guard (siteAt (rereadsInNextIteration false) "main" [1] false).isSome
+#guard (siteAt (rereadsInNextIteration false true) "main" [1] false).isNone
+#guard (siteAt (rereadsInNextIteration false false) "main" [1] false).isSome
+#guard (siteAt (rereadsInNextIteration true true) "main" [1] false).isNone
+#guard (siteAt (rereadsInNextIteration true false) "main" [1] false).isSome
 
 /-- What is wrong with the site of an accepted program. -/
 def Accepted.problem (a : Accepted) : Option String :=
@@ -426,7 +429,7 @@ trip uses the saved sum. Only a new sum on the edge can include the write. -/
 private def acrossContinue (refresh : Bool) : Source :=
   calling adder (["    let t = s +wrap i;", "    for (j in 0_u64..2_u64) {", "      if j == 0_u64 {",
     "        add(p: &s, v: 1_u64);"] ++ (if refresh then ["        set t = s +wrap i;"] else []) ++
-    ["        continue;", "      }", "      set s = t;", "      break;", "    }"])
+    ["        continue;", "      }", "      let copied = t;", "      set s = copied;", "      break;", "    }"])
 
 /- [REF-1] Both copies lead to p's referent. It may supply the old
 value but cannot also supply the amount, even via a value argument. -/
