@@ -109,7 +109,7 @@ theorem supplied_kept {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     (selects : SelectsReferences R src env start b.made b.earlier)
     (entries : EveryDescribed EntryComparedApart)
     (contexts : SuppliedContexts R src) (modes : CloseModes R src)
-    (controls : SuppliedInput.Controls R src)
+    (rows : SuppliedInput.RowsFromSupply R src)
     (slots : WindowSlotsFixed (R.setting src))
     (shapes : SuppliedAt R src b.g.point b.entry →
       ∀ x r, (x, r) ∈ (R.setting src).rowWrites b.info.callee →
@@ -120,7 +120,7 @@ theorem supplied_kept {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     supplied_apart h covered free so b passes selects entries contexts modes inst
   have well := (continuation_arguments h covered free so passes b.row b.at_ b.given).2.2.2.1
   exact ⟨⟨⟨sig, signed.signature⟩, apart⟩, input.Edited, fun _ edit => edit.1,
-    fun _ edit => edit.2.1, input.kept h free so controls,
+    fun _ edit => edit.2.1, input.kept h free so rows.controls,
     input.listed h signed.entered.formed slots (shapes inst) well⟩
 
 end Kernel.DescribeProof.Returns

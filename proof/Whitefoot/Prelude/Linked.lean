@@ -626,6 +626,20 @@ private theorem linked_stays {inv : Inventory} {inputs : Inputs} {start : P} {ap
   exact ⟨rfl, s.at_, by rw [show d'.fn.boundary = selected.fn.boundary by rw [s.same]]; exact s.results,
     s.first, s.after⟩
 
+/-- Control at the points used to build a definition, including the
+evidence that a continuing row has a second phase. -/
+theorem supply_control {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty RelClause}
+    {types : List Ty} {consts : List CArg} {entry next : P} {d : Definition P}
+    (built : supply tc inputs fn types consts entry next = some d)
+    {a : ActId} {row : ActId → Row P} (which : row = d.first ∨ d.after = some row)
+    {reach : StrandReach} {s t : Store} {events : List RowEvent} {ctl : Control P}
+    (ran : execRow reach (row a) s [] = .ok t events ctl) :
+    (PrivateControl a next ctl ∧ d.after.isSome = true) ∨ ∃ v, ctl = .ret [v] := by
+  have stays := supply_stays built
+  rcases which with rfl | after
+  · exact (stays.first a).exec ran
+  · exact ((stays.after row after a).exec ran).imp_left fun h => ⟨h.1, by rw [after]; rfl⟩
+
 /-- On both the entry and the resume row of the selected instance,
 control effects use private bindings until the result is delivered. -/
 theorem linked_control {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Application}
@@ -636,10 +650,8 @@ theorem linked_control {inv : Inventory} {inputs : Inputs} {start : P} {apps : L
     {reach : StrandReach} {s t : Store} {events : List RowEvent} {ctl : Control (CallPoint P)}
     (ran : execRow reach (row a) s [] = .ok t events ctl) :
     PrivateControl a (.resume i) ctl ∨ ∃ v, ctl = .ret [v] := by
-  have stays := linked_stays linked i d found
-  rcases which with rfl | after
-  · exact ((stays.first a).exec ran).imp_left And.left
-  · exact ((stays.after row after a).exec ran).imp_left And.left
+  obtain ⟨_, _, _, _, _, built, rfl⟩ := linkedDefinition linked found
+  exact (supply_control built which ran).imp_left And.left
 
 theorem linkedEntriesConfined : LinkedEntriesConfined := by
   intro P inv inputs start apps source code src val linked
