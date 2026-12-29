@@ -57,9 +57,23 @@ private theorem store_shape_off (put : s.put p c = some t) (off : p.covers z = f
 by a write. Store the shapes above ordinary cuts separately. -/
 def ObservationAgreement (row : List RowEntry) (s : Store) (r : String) (d : FormalReads)
     (h : Held) (x : Option Owned) : Prop :=
-  Tracked row (fun _ => False) r d → ∀ e ∈ row, e.path.param = d.parameter →
+  Tracked row (fun _ => False) r d → ∀ e, ProtectedCut row e → e.path.param = d.parameter →
     AgreesAt s e h x ∧ ∀ base ks, h = .ref base ks →
       ∀ y : Path, y <+: e.path.below → y ≠ e.path.below → shapeAt x y = shapeAt (ownedAt s base) y
+
+/-- With no other declared writer the comparison reaches the root.
+This does not claim that the effect row contains a whole read. -/
+theorem ObservationAgreement.sole {row : List RowEntry} {r : String} {d : FormalReads}
+    {base : Place} {ks : List Place}
+    (agree : ObservationAgreement row s r d (.ref base ks) x)
+    (tracked : Tracked row (fun _ => False) r d)
+    (sole : ∀ f ∈ row, f.cat = .writes → f.path.param = d.parameter) :
+    x = ownedAt s base := by
+  let e : RowEntry := ⟨.reads, ⟨d.parameter, []⟩⟩
+  have safe : ProtectedCut row e := fun f mem cat ne => absurd (sole f mem cat).symm ne
+  have same := (agree tracked e safe rfl).1 [] base ⟨rfl, by simp [Place.below]⟩
+  rw [bind_at_nil] at same
+  exact same
 
 variable {σ : StateSetting} {st T : State σ} {a b : ArrivalAt σ} {v out : SValuation}
   {α : Type} {body : Body α} {saved : Store} {act : ActId} {root : String}
