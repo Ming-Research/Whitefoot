@@ -543,6 +543,7 @@ theorem realized_target (h : DescribePremises w permits src env entryStart recei
     rw [n] at node call
     have eq : site' = site := Option.some.inj call
     subst site
+    dsimp only at node
     cases lookup : (R.functions src).fn? site'.callee with
     | none => rw [lookup] at node; exact False.elim node
     | some callee =>
