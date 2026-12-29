@@ -805,7 +805,7 @@ theorem savedFailureAfterControlEdge {f : Frame P} {name : String} {next : P}
     (rows : ∀ a, Reaches c env (Machine.start c) a → RowsStayLocalIn c env a)
     (path : Confluence.Path (stepAt c env) n sources u)
     (before : OnReturnPath c env n sources u (BeforeReturnRow s)) :
-    ResultUntouched c env m (.strand s :: sources) u q ∧ u.store.get? q = some (.owned v) := by
+    ResultUntouched c env m (.strand s :: sources) u q ∧ u.store.get? q = some (.owned v) ∧ AtSink s x f next u := by
   have first : LeavesResultAlone q m (.strand s) n ∧ AtSink s x f next n ∧
       ∀ y, n.strand? s = some y → ∀ p walk, .release p walk ∈ y.pending → p.overlaps q = false := by
     rcases edge with jump | ⟨ends, rel, exit, apart⟩
@@ -819,9 +819,9 @@ theorem savedFailureAfterControlEdge {f : Frame P} {name : String} {next : P}
     · exact savedFailureScopeExit root running step exit apart
   obtain ⟨alone, atNext, releases⟩ := first
   have reach := running.1.tail step
-  have apart := resultUntouchedAtSink root reach atNext releases values rows before
-  exact ⟨(untouchedCons step path).2 ⟨alone, apart⟩,
-    keptValue reach ((place_kept running.1 step alone).trans stored) path apart⟩
+  obtain ⟨apart, held, here⟩ := savedFailureAtContinuation root reach atNext
+    ((place_kept running.1 step alone).trans stored) releases values rows path before
+  exact ⟨(untouchedCons step path).2 ⟨alone, apart⟩, held, here⟩
 
 #print axioms savedFailureAfterControlEdge
 
@@ -1093,7 +1093,7 @@ theorem savedFailureFromAtomicToWait
             (∃ store events, execRow y.reach (Code.rowAt c sink joinFrame.act) finish.store [] = .ok store events (.ret [v])) ∧
             CallerReceives joinStrand joinFrame v after := by
   obtain ⟨first, atEdge⟩ := savedFailureAfterAtomicEnd root running atomicEnd atomicRow stored values rows afterAtomic beforeExit
-  obtain ⟨second, atJoin⟩ := savedFailureAfterControlEdge (by rwa [edgeAct]) edgeRunning edgeStep
+  obtain ⟨second, atJoin, _⟩ := savedFailureAfterControlEdge (by rwa [edgeAct]) edgeRunning edgeStep
     edgeRow atEdge values rows afterEdge beforeStart
   obtain ⟨third, held⟩ := savedFailureThroughJoinEntry (by rwa [joinAct]) joinRunning joinStep
     joinRow unbound contexts atJoin values rows wait other

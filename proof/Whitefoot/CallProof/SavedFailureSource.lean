@@ -647,6 +647,72 @@ theorem savedFailureSourceTake {T : Type} {copy : T → Bool} {ty : T}
 #print axioms savedFailureSourceReturnExit
 #print axioms savedFailureSourceTake
 
+/-- Follow the actual edge out of the atomic statement when its function
+does not start a whole context. Its continuation is phase 9, and the prefix
+may stop during the edge's cleanup without taking the phase-9 row. -/
+theorem savedFailureSourceAtomicWithoutJoin {Ty : Type} [DecidableEq Ty]
+    (r : ReadBodies Ty) (cells : TypeCells Ty) (prm : RowParams) (src : Source)
+    {env : Env} {m n last : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
+    {fn : SourceFn} {pi : PosInfo} {v : Owned} {sources : List StepSource}
+    (names : FnNames fn) (straight : st.redirect = []) (plain : f.point.caller = none)
+    (found : src.fn? f.point.fn = some fn) (pos : posInfo fn f.point.pos = some pi)
+    (kind : pi.stmt.prod = "let_stmt") (noMove : partMove? pi.scope pi.stmt = none)
+    (phase : f.point.phase = 13) (starts : startsWhole fn.body = false) :
+    let code : SourceCodeK := ⟨src, r.params cells prm⟩
+    let place := Place.binding f.act (hiddenName "ret0" f.point.pos)
+    let next : SourcePt := { fn := fn.name, pos := f.point.pos, phase := 9 }
+    RunningFrame code env m s st f → stepAt code env m (.strand s) = some n →
+    m.store.get? (st.reached place) = some (.owned v) → StartArgsAreValues code →
+    (∀ u, Reaches code env (Machine.start code) u → RowsStayLocalIn code env u) →
+    Confluence.Path (stepAt code env) n sources last →
+    OnReturnPath code env n sources last (BeforeReturnRow s) →
+    ResultUntouched code env m (.strand s :: sources) last (st.reached place) ∧
+      last.store.get? (st.reached place) = some (.owned v) ∧ AtSink s st f next last := by
+  intro code place next running step stored values rows path before
+  have root : (st.reached place).root = .binding f.act (hiddenName "ret0" f.point.pos) := by
+    rw [Strand.reached_nil straight]
+    rfl
+  have edge := savedFailureSourceAtomicEdge r cells prm src f.point f.act fn pi st straight names
+    plain found pos kind noMove phase next (by simp [next, starts])
+  exact savedFailureAfterControlEdge root running step edge stored values rows path before
+
+#print axioms savedFailureSourceAtomicWithoutJoin
+
+/-- A phase-9 continuation with an empty generated release list takes the
+saved failure directly. Finite prefixes may stop before that take. -/
+theorem savedFailureSourceTakeAfterNine {Ty : Type} [DecidableEq Ty] {code : SourceCodeK}
+    {env : Env} {m last : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
+    {fn : SourceFn} {pi : PosInfo} {v : Owned} {sources : List StepSource} {copy : Ty → Bool} {ty : Ty}
+    (straight : st.redirect = []) (reach : Reaches code env (Machine.start code) m)
+    (stored : m.store.get? (st.reached (.binding f.act (hiddenName "ret0" f.point.pos))) = some (.owned v))
+    (found : code.source.fn? fn.name = some fn) (pos : posInfo fn f.point.pos = some pi)
+    (kind : pi.stmt.prod = "let_stmt") (noMove : partMove? pi.scope pi.stmt = none)
+    (one : fn.results.length = 1) (copies : code.params.copyResult fn 0 = some (copy ty)) :
+    let pt : SourcePt := { fn := fn.name, pos := f.point.pos, phase := 9 }
+    let place := Place.binding f.act (hiddenName "ret0" f.point.pos)
+    (code.params.release pt f.act (returnScope posInfo fn pi.stmt pt.pos pt.phase
+      (takenAt code.params code.source pt.fn fn.body pi.stmt pt.pos pt.phase))).isEmpty = true →
+    AtSink s st f pt m →
+    (∀ y, m.strand? s = some y → ∀ p walk, .release p walk ∈ y.pending →
+      p.overlaps (st.reached place) = false) →
+    StartArgsAreValues code →
+    (∀ u, Reaches code env (Machine.start code) u → RowsStayLocalIn code env u) →
+    Confluence.Path (stepAt code env) m sources last →
+    OnReturnPath code env m sources last (BeforeReturnRow s) →
+    ResultUntouched code env m sources last (st.reached place) ∧
+      ∀ y, last.strand? s = some y → y.pending = [] → ∀ after, stepAt code env last (.strand s) = some after →
+        (∃ store events, execRow y.reach (Code.rowAt code pt f.act) last.store [] = .ok store events (.ret [v])) ∧
+        CallerReceives st f v after := by
+  intro pt place empty atNine separate values rows path before
+  have root : (st.reached place).root = .binding f.act (hiddenName "ret0" f.point.pos) := by
+    rw [Strand.reached_nil straight]
+    rfl
+  have take := savedFailureSourceTake code pt f.act fn pi rfl found pos kind noMove one copies (.inr ⟨rfl, empty⟩)
+  exact ⟨resultUntouchedAtSink root reach atNine separate values rows before,
+    (savedFailureReturnedAtSink root reach atNine stored take separate values rows path before).2⟩
+
+#print axioms savedFailureSourceTakeAfterNine
+
 /-- A forwarding path that exits an atomic statement, waits for whole starts,
 and releases its return scope. The cuts are in one actual execution. Each
 row is read from the source and the releases come from the body reader. -/
