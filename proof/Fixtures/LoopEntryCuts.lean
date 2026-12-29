@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.ReferentVersions.BackedgeCuts
+import Whitefoot.DescribeProof.ReferentVersions.OverlayCuts
 import Whitefoot.DescribeProof.ReferentVersions.Remaining
 import Whitefoot.DescribeProof.ReferentVersions.LoopEntries
 
@@ -20,6 +20,9 @@ example : EveryRun fun R src s id fn _ known used history =>
 #print axioms loopsPassTheirEntry_of
 
 #print axioms AtFormals.unlisted_backedge
+#print axioms whole_overlay_cut
+#print axioms OverlayParts.of_bare
+#print axioms HeaderCuts.of_parts
 
 open Kernel.StateProof
 
