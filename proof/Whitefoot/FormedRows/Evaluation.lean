@@ -71,6 +71,7 @@ private theorem read_ends (ih : Evaluation K prm src act scope fuel) {p} (h : Pl
   cases h with
   | base x ss steps =>
     simp only [withAtom, Tree.kids]
+    conv => arg 3; whnf
     cases read : measured? prm src (.node "place" (.node "pbase" [.leaf x] :: ss)) with
     | none => exact ih.place shape (by omega) fun q => .read _ _ hk
     | some pair =>
@@ -100,9 +101,11 @@ private theorem borrow_ends (ih : Evaluation K prm src act scope fuel) {p} (h : 
     RowEnds K Other (withAtom prm src act scope (fuel + 1)
       (.node "atom" [.node "borrow_expr" [.leaf t, p]]) k) := by
   simp only [withAtom, Tree.kids]
+  conv => arg 3; whnf
   cases run : runBorrow? p with
   | some r => exact ih.run (h.run run) le hk
   | none =>
+    conv => arg 3; whnf
     split
     · rename_i b read
       obtain ⟨base, bound⟩ := h.measure read
@@ -168,6 +171,7 @@ private theorem deref_ends (ih : Evaluation K prm src act scope fuel) {ss} (step
   refine .read _ _ fun h => ?_
   cases h with
   | ref =>
+    conv => arg 3; whnf
     split
     · exact ih.steps steps (by omega) hk
     · exact .outside _ (by decide +kernel)
@@ -176,6 +180,7 @@ private theorem deref_ends (ih : Evaluation K prm src act scope fuel) {ss} (step
     cases ss with
     | nil => exact .outside _ (by decide +kernel)
     | cons s ss =>
+      conv => arg 3; whnf
       split
       · exact ih.range steps.head (by assumption) steps.tail (by omega) hk
       · exact ih.element steps le hk
@@ -220,11 +225,18 @@ private theorem steps_ends (ih : Evaluation K prm src act scope fuel) {ss} (step
 theorem evaluation (K : Control P → Prop) (prm : RowParams) (src : Source) (act : ActId)
     (scope : List (String × String)) (fuel : Nat) : Evaluation K prm src act scope fuel := by
   induction fuel with
-  | zero => constructor <;> intros <;> omega
+  | zero =>
+    constructor
+    case range =>
+      intro s ss hs _ _ le
+      have := hs.positive
+      rw [Tree.tokensList, List.length_append] at le
+      omega
+    all_goals intros; omega
   | succ fuel ih =>
-    refine ⟨?_, ?_, fun h le hk => steps_ends ih h le hk, ?_,
-      fun h range tail le hk => range_ends ih h range tail le hk,
-      fun h le hk => element_ends ih h le hk⟩
+    refine ⟨?_, ?_, fun h le {_ _} hk => steps_ends ih h le hk, ?_,
+      fun h range tail le {_ _} hk => range_ends ih h range tail le hk,
+      fun h le {_ _} hk => element_ends ih h le hk⟩
     · intro a h le k hk
       cases h with
       | literal t ok =>
@@ -236,16 +248,16 @@ theorem evaluation (K : Control P → Prop) (prm : RowParams) (src : Source) (ac
         simp only [Tree.tokens, Tree.tokensList, List.append_nil] at le
         exact read_ends ih h (by omega) hk
       | move t h =>
-        simp only [Tree.tokens, Tree.tokensList, List.append_nil, List.length_cons] at le
+        simp only [Tree.tokens, Tree.tokensList, List.append_nil, List.cons_append, List.nil_append, List.length_cons] at le
         rw [withAtom]
         exact ih.place h (by omega) fun q => .consume q.place k hk
       | borrow t h =>
-        simp only [Tree.tokens, Tree.tokensList, List.append_nil, List.length_cons] at le
+        simp only [Tree.tokens, Tree.tokensList, List.append_nil, List.cons_append, List.nil_append, List.length_cons] at le
         exact borrow_ends ih h (by omega) hk
     · intro p h le k hk
       cases h with
       | base x ss steps =>
-        simp only [Tree.tokens, Tree.tokensList, List.append_nil, List.length_cons] at le
+        simp only [Tree.tokens, Tree.tokensList, List.append_nil, List.cons_append, List.nil_append, List.length_cons] at le
         simp only [withPlace, Tree.kids]
         split
         · exact ih.steps steps (by omega) hk
