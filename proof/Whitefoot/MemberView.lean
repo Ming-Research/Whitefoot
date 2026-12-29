@@ -13,8 +13,9 @@ map of names it is made of (`MemberAt.home`).
 
 The store is read with the names of the member that runs exchanged with those
 of the activation that reached its site (`MemberAt.exchange`), so that each
-binding a statement there names is found. The trace is read with the member's
-events as that activation's (`MemberAt.asBase`). The launch puts the value of
+binding a statement there names is found. The trace follows every member frame,
+including the waiting frames that may have made an earlier binding
+(`MemberAt.asBase`). The launch puts the value of
 each reference variable the member is given into a binding of the member; the
 source has no such step, so the record of it stays under the member's name,
 where nothing reads it, and what the variable refers to is valid exactly where
@@ -22,6 +23,26 @@ the variable the source declares is. Every event keeps its position.
 -/
 
 namespace Kernel
+
+/-- A copied reference may keep its binding name while its targets and
+support change names with the other places in the event. -/
+def EvKind.renameRoots (g binding : Root → Root) : EvKind → EvKind
+  | .access a => .access (a.renamed g)
+  | .refBind r ts b =>
+    .refBind (binding r) (ts.map (Place.renamed g))
+      ⟨b.base.map fun x => ⟨x.toPlace.renamed g, x.keyed⟩, b.selectors.map (Place.renamed g)⟩
+  | .scopeEnd rs => .scopeEnd (rs.map g)
+  | .hostNow fn args call outcome writes accesses =>
+    .hostNow fn args call (outcome.renamed g) (writes.map (Held.renamed g)) (accesses.map (Access.renamed g))
+  | .hostProduce call outcome writes => .hostProduce call (outcome.renamed g) (writes.map (Held.renamed g))
+  | k => k
+
+def Event.renameRoots (g binding : Root → Root) (e : Event) : Event :=
+  { e with kind := e.kind.renameRoots g binding }
+
+def EvKind.renamed (g : Root → Root) : EvKind → EvKind := EvKind.renameRoots g g
+
+def Event.renamed (g : Root → Root) (e : Event) : Event := { e with kind := e.kind.renamed g }
 
 namespace MemberAt
 
@@ -37,19 +58,7 @@ def asBase : Root → Root
 /-- A launch binding keeps its private root through every change of names.
 Its targets and support are places in the same reading as other events. -/
 def asBaseEvent (copied : Bool) (e : Event) : Event :=
-  let g := w.asBase own
-  { e with
-    kind := match e.kind with
-      | .access a => .access (a.renamed g)
-      | .refBind r ts b =>
-        .refBind (if copied then r else g r) (ts.map (Place.renamed g))
-          ⟨b.base.map fun x => ⟨x.toPlace.renamed g, x.keyed⟩, b.selectors.map (Place.renamed g)⟩
-      | .scopeEnd rs => .scopeEnd (rs.map g)
-      | .hostNow fn args call outcome writes accesses =>
-        .hostNow fn args call (outcome.renamed g) (writes.map (Held.renamed g)) (accesses.map (Access.renamed g))
-      | .hostProduce call outcome writes =>
-        .hostProduce call (outcome.renamed g) (writes.map (Held.renamed g))
-      | k => k }
+  e.renameRoots (w.asBase own) (if copied then id else w.asBase own)
 
 end MemberAt
 
@@ -83,15 +92,30 @@ def Machine.launchBinding (m : Machine SourcePt) (e : Event) : Bool :=
     (m.members.lookup child).any fun key => key.origin == e.origin
   | _ => false
 
+/-- Unlike the store, the trace can name a binding from any enclosing
+member, even when the current member received a copy through another one. -/
+def Machine.historyMembers (m : Machine SourcePt) : List (ActId × MemberAt) :=
+  m.strands.flatMap fun st => st.frames.filterMap fun f =>
+    f.point.inside.map fun w => (f.act, w)
+
+/-- Read a root from the innermost frame outwards. -/
+def historyNames : List (ActId × MemberAt) → Root → Root
+  | [] => id
+  | (own, w) :: rest => historyNames rest ∘ w.asBase own
+
 def viewEvent (copied : Bool) (xs : List (ActId × MemberAt)) (e : Event) : Event :=
-  xs.foldl (fun e x => x.2.asBaseEvent x.1 copied e) e
+  match xs with
+  | [] => e
+  | _ :: _ =>
+    let g := historyNames xs
+    e.renameRoots g (if copied then id else g)
 
 def Machine.readEvent (m : Machine SourcePt) (xs : List (ActId × MemberAt)) (e : Event) : Event :=
   viewEvent (m.launchBinding e) xs e
 
 /-- A machine as the statements of its frames name it. -/
 def Machine.asSource (m : Machine SourcePt) : Machine SourcePt :=
-  { m with store := m.store.renamed (viewNames m.running), trace := m.trace.map (m.readEvent m.running) }
+  { m with store := m.store.renamed (viewNames m.running), trace := m.trace.map (m.readEvent m.historyMembers) }
 
 /-- Where no member runs but calls, a machine is read as it is. -/
 theorem Machine.asSource_plain {m : Machine SourcePt} (plain : ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.point.inside = none) :
@@ -106,8 +130,14 @@ theorem Machine.asSource_plain {m : Machine SourcePt} (plain : ∀ st ∈ m.stra
       exact ih fun g hg => h g (List.mem_cons_of_mem _ hg)
   have none : m.running = [] :=
     List.flatMap_eq_nil_iff.mpr fun st hst => frames st.frames (plain st hst)
+  have empty : m.historyMembers = [] := by
+    apply List.flatMap_eq_nil_iff.mpr
+    intro st hst
+    apply List.filterMap_eq_nil_iff.mpr
+    intro f hf
+    simp only [plain st hst f hf, Option.map_none]
   have same : m.readEvent [] = id := rfl
-  simp only [Machine.asSource, none, viewNames, Store.renamed_id, same, Array.map_id]
+  simp only [Machine.asSource, none, empty, viewNames, Store.renamed_id, same, Array.map_id]
 
 theorem viewNames_rootMap (xs : List (ActId × MemberAt)) : RootMap (viewNames xs) := by
   induction xs with

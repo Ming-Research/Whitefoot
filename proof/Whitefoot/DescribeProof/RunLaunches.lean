@@ -17,7 +17,7 @@ step describes it after (`described_on`).
 
 What the state there reads of the store and the history is the same under the
 names of the members that run after the step and of those before it by
-`LaunchNamesKept` (#2141), the one premise `runLaunchesTaken` has beside those
+`LaunchNamesKept` (#2351), the one premise `runLaunchesTaken` has beside those
 of every piece.
 -/
 
