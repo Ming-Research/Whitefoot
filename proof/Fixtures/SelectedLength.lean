@@ -202,6 +202,35 @@ private def loopCode (observes : Bool) : FnCode (ctx observes) :=
       info, holders := ["r"], scope := ["es", "r"],
       written := [.known "r" { path := [] }], anywhere := [] })] }
 
+/- The two incoming edges for r in read_two, restricted to the Some arm
+on the backedge. Derive the summary, then compare the inputs separately. -/
+private def mixed : Option (Bool × Bool × Bool × Bool × Bool) := do
+  let σ : StateSetting := { setting with rowPaths := fun _ _ => [{ path := [] }] }
+  let sig : EntrySig σ := { fn := "read_two", params := [("es", .ref (.one (Ty.prelude "Entries" [Ty.u64])), true)],
+    ranges := [("es", .run)], contract := { params := ["es"], result := "result", requires := [], ensures := [] }, ctx := {} }
+  let start : SPt := { fn := "read_two", pos := [0] }
+  let point : SPt := { fn := "read_two", pos := [2] }
+  let info : HeaderInfo := { name := "each", writes := [] }
+  let enter : List (Act σ) := [.read "base" "es" [], .refPart "initial" "base" [.field "len"] (.ref (.one Ty.u64)),
+    .declare "r" "r" "initial" "start r"]
+  let back : List (Act σ) := [.read "next base" "es" [], .lit "zero" (.int 64 false 0) (.owned Ty.u64),
+    .refPart "v" "next base" [.index "zero", .payload "Some" "value"] (.ref (.one Ty.u64)),
+    .write "r" [] (.value "v") "next r"]
+  let code : FnCode σ := { table := [(start, .entry sig), (point, .header start enter info)],
+    nexts := [(point, [(point, back)])],
+    headers := [(point, { info, holders := ["r"], scope := ["es", "r"],
+      written := [.known "r" { path := [] }], anywhere := [] })] }
+  let hs ← code.settle 6
+  let h ← hs.lookup point
+  let [a, b] := code.headerInputs (code.statesWith hs) point | none
+  let [loc] ← h.summaries.lookup "r" | none
+  let ver ← a.rootVer "r"
+  let [t] := a.targetsOf a.nodes.length ver | none
+  return (loc.cover && loc.lengths, loc.describes t && t.entriesLength && (a.projectionOf t.root).isSome,
+    h.describesInput a, h.describesInput b, h.formedIn a [b])
+
+#eval OwnFixture.expectEq "mixed read_two" mixed (some (true, true, true, true, true))
+
 private def valuation (ks : Prelude.KeySet) : SValuation :=
   let sel := Sel.entries m ks
   { base := fun x => if x == entryVerName "es^" then some (projectRange store sel.places) else none
