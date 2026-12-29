@@ -84,3 +84,30 @@ example (miss : (newCopies cs (y,0)).find? (fun (cell, _) => cell.covers dest) =
   firstMiss L lookup path dest kept miss live
 
 end Probe.MemberOperands
+
+namespace Probe.MemberOperands
+open Kernel Kernel.MemberEntry Kernel.CallProof
+
+/-- At entry the new holder has its own binding event. No event of the
+child has run, so no action correspondence is needed at this cut. -/
+example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat}
+    {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    {w : Witness R} {run : RunTo (R.started src start received) env ms p}
+    {L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k}
+    (values : BirthValues w src start received run L)
+    (look : (ms (j+1)).strand? y = some child) (top : child.frames.head? = some f)
+    {prior rest : List (String × Held)} {x : String} {v : Held}
+    {c : Ctx R.BodyTy} {a : AState R.BodyTy} {place : RPlace R.BodyTy}
+    (saved : g.point.refs = prior ++ (x,v)::rest) (last : x ∉ rest.map Prod.fst)
+    (use : Uses w src (es[k.index]'L.index).1 c a place x) :
+    (ms (j+1)).store.root? (.binding (y,0) x) = some v ∧
+    ∃ ts d, v.targets = some ts ∧ Selected (.binding (y,0) x) ts v.support d
+      ((ms (j+1)).afterRow y (ms (j+1)).store []).trace := by
+  apply firstReference values look top saved last use RowPrefix.entry
+  · simp [RowEvent.accesses]
+  · intro ts _ left ev right split
+    simp at split
+
+end Probe.MemberOperands
