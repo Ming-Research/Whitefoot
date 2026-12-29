@@ -249,3 +249,39 @@ example (L : MemberLaunch code env ms p j st g es cs q y k) (place : Place)
   copyMiss L place miss live
 
 end Probe.LaunchValues
+
+namespace Probe.LaunchValues
+open Kernel Kernel.MemberEntry Kernel.CallProof
+
+/-- From the member's start, keep the suffix and both a projected copy
+lookup and permission for every enclosing member on that same path. -/
+example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
+    {permits : HostPermits} (w : Witness R) (accepts : R.Accepts src)
+    (base : R.TrustedBase permits src env start)
+    (names : ReaderNames (R.code src).base.params (R.code src).base.source)
+    (past : PrefixInduction.Before (R.started src start received) env (fun u =>
+      ¬ Race u.trace ∧ StorePlain u.store ∧ StoredHandlesLive u ∧ HandlesCountedIn u) m)
+    (birth : MemberStart (R.started src start received) env m y k b)
+    (inputs : ∀ ms p j, ∀ run : RunTo (R.started src start received) env ms p,
+      ms p = m → ms (j+1) = b → ∀ st g es cs q,
+      ∀ L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k,
+      LaunchInputs w src start received run L) :
+    ∃ ms p j, ∃ run : RunTo (R.started src start received) env ms p,
+      ms p = m ∧ ms (j+1) = b ∧
+      (∀ z l, (z,l) ∈ b.members → l.taken = true → z <+: y →
+        (viewsAt (R.started src start received) (R.views src) m l.origin l.site).permits
+          (R.judges src) = true) ∧
+      ∃ st g es cs q, ∃ L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k,
+        BirthValues w src start received run L ∧
+        ∀ i cl, cs[i]? = some cl → b.store.root? (copyPlace (y,0) i).root = cl.family.initialCopy := by
+  obtain ⟨ms,p,j,run,last,post,layers,st,g,es,cs,q,L,batch,values,copies⟩ :=
+    sourceValues w accepts base names (received := received) past birth inputs
+  refine ⟨ms,p,j,run,last,post,?_,st,g,es,cs,q,L,values,copies⟩
+  intro z l mem tk below
+  rw [← post] at mem
+  obtain ⟨_,_,_,_,_,_,_,_,_,permission,view,_⟩ := layers z l mem tk below
+  rw [← last, view]
+  exact permission
+
+end Probe.LaunchValues
