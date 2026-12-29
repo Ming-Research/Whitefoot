@@ -975,6 +975,7 @@ import Whitefoot.OwnProofs.SharesReached
 import Whitefoot.OwnProofs.WordsThere
 import Whitefoot.OwnProofs.StartAgrees
 import Whitefoot.OwnProofs.StartStore
+import Whitefoot.OwnProofs.Arrivals
 import Whitefoot.OwnProofs.CountedRuns
 import Whitefoot.OwnProofs.StepShares
 import Whitefoot.OwnProofs.StepSharesBinds
@@ -1554,6 +1555,8 @@ import Whitefoot.SafetyProof.States
 import Whitefoot.SafetyProof.Calls
 import Whitefoot.SafetyProof.Ownership
 import Whitefoot.SafetyProof.Rows
+import Whitefoot.SafetyProof.SequentialArrivals
+import Whitefoot.SafetyProof.ArrivalOrder
 import Whitefoot.StateCallsAgree
 import Whitefoot.StateCallLengths
 import Whitefoot.ComparedCalls
