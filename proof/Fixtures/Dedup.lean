@@ -1502,25 +1502,29 @@ def pairDeduped : Rows := pairTwice.put (0, 1) fun a =>
 #guard exitOf (run pairTwice) == some 2
 #guard exitOf (run pairDeduped) == some 2
 
-private def pairExit (m n : Machine Pt) : Bool :=
-  m.ended.isSome && n.ended.isSome && decide (m.ended = some (exitStatus (.owned (u8 2)))) &&
-    decide (SameObserved Renaming.refl m.trace n.trace m.ended n.ended)
+private def pairEnv : Env := {}
+private def pairEnv' : Env := { pairEnv with inputs := pairEnv.inputs.rename Renaming.refl }
+private def pairEnd := nthRoot pairTwice pairEnv 5
+private def copyEnd := nthRoot pairDeduped pairEnv' 4
+
+private def pairAgrees : Bool :=
+  pairEnd.ended.isSome && copyEnd.ended.isSome &&
+    decide (pairEnd.ended = some (exitStatus (.owned (u8 2)))) &&
+    decide (SameObserved Renaming.refl pairEnd.trace copyEnd.trace pairEnd.ended copyEnd.ended)
+
+private theorem pair_check : pairAgrees = true := by decide +kernel
 
 /-- Both executions reach the same observed exit, with no change of names. -/
 theorem pair_observed :
-    let env : Env := {}
-    let env' : Env := { env with inputs := env.inputs.rename Renaming.refl }
     ∃ m n : Machine Pt,
-      Reaches pairTwice env (Machine.start pairTwice) m ∧ Final pairTwice env m ∧
-      Reaches pairDeduped env' (Machine.start pairDeduped) n ∧ Final pairDeduped env' n ∧
+      Reaches pairTwice pairEnv (Machine.start pairTwice) m ∧ Final pairTwice pairEnv m ∧
+      Reaches pairDeduped pairEnv' (Machine.start pairDeduped) n ∧ Final pairDeduped pairEnv' n ∧
       m.ended = some (exitStatus (.owned (u8 2))) ∧
       SameObserved Renaming.refl m.trace n.trace m.ended n.ended := by
-  intro env env'
-  have h : pairExit (nthRoot pairTwice env 5) (nthRoot pairDeduped env' 4) = true := by
-    decide +kernel
-  simp only [pairExit, Bool.and_eq_true, decide_eq_true_eq] at h
-  exact ⟨_, _, nthRoot_le pairTwice env (Nat.zero_le 5), final_of_ended h.1.1.1,
-    nthRoot_le pairDeduped env' (Nat.zero_le 4), final_of_ended h.1.1.2, h.1.2, h.2⟩
+  have h := pair_check
+  simp only [pairAgrees, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact ⟨pairEnd, copyEnd, nthRoot_le pairTwice pairEnv (Nat.zero_le 5), final_of_ended h.1.1.1,
+    nthRoot_le pairDeduped pairEnv' (Nat.zero_le 4), final_of_ended h.1.1.2, h.1.2, h.2⟩
 
 /-! ## (d) A row that computes with its activation's number -/
 
