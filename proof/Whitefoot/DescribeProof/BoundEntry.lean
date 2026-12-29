@@ -167,7 +167,7 @@ theorem bound_installed {σ : StateSetting} {sig : EntrySig σ} {tyOf : T → σ
   rw [← Returns.comparison_installed same order placed held constants, eq]
   show ComparedPart.separated (parts ++ []) = true
   rw [List.append_nil]
-  exact transfer judged agree (fun a ha => bound_selection paths cuts (origins a ha))
+  exact SuppliedComparison.transfer (parts := parts) judged agree (fun a ha => bound_selection paths cuts (origins a ha))
     (fun a ha b hb => inside a b (origins a ha) (origins b hb))
 
 end Kernel.DescribeProof.EntryArguments
