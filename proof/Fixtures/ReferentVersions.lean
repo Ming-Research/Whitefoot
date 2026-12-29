@@ -974,11 +974,71 @@ condition. Check the contract selection and the version selection together. -/
   let [target] := (st.targetsOf st.nodes.length "arg").filter (RefTarget.selected v memo)
     | throw (IO.userError "no unique contract target")
   let some h := contentIn memo "arg" | throw (IO.userError "no argument")
-  unless target.root == "b" && targetAt ChapterSettingCases.σ st v store target h (.owned slotsT) &&
-      (st.selectedReadTargets "arg" v memo).isEmpty do throw (IO.userError "unexpected joined selection")
-  if let some (t, y) := st.checkedBase st.rootVer "arg" "observation" [] "len" then
-    unless decide (contentValue (evalAll ChapterSettingCases.σ v t) y = some window) do
-      throw (IO.userError "contract selects b but the checked length lost its selected version")
+  unless target.root == "b" && targetAt ChapterSettingCases.σ st v store target h (.owned slotsT) do
+    throw (IO.userError "unexpected contract target")
+  let [selected] := st.selectedReadTargets "arg" v memo
+    | throw (IO.userError "inactive record removed the selected input")
+  unless selected.root == "b" && v.holds selected.cond && (st.refReads "arg" [] (some "len")).isSome do
+    throw (IO.userError "ordinary length lost its selected version")
+  let some (t, y) := st.checkedBase st.rootVer "arg" "observation" [] "len"
+    | throw (IO.userError "missing checked length")
+  unless decide (contentValue (evalAll ChapterSettingCases.σ v t) y = some window) do
+    throw (IO.userError "contract selects b but the checked length lost its selected version")
+
+/- These are local selection witnesses. Only a protects its length.
+The same inner join is reached under distinct guards. -/
+private def sharedWindows (parents : Nat) (omit : Option Nat) : State ChapterSettingCases.σ :=
+  let base := joinedWindows false
+  let nodes : List (SNode ChapterSettingCases.σ) :=
+    [⟨"top", .ver (.joined "top" (List.replicate parents "outer" ++ ["left"])), .ref (.one slotsT)⟩,
+     ⟨"outer", .ver (.joined "outer" ["joined", "joined", "left"]), .ref (.one slotsT)⟩]
+  let guards : List Cond := if parents == 0 then [[]] else
+    (List.range parents).map fun i => [⟨"top", i⟩]
+  let restrictions := guards.flatMap fun g => [0, 1].map fun i => g ++ [⟨"outer", i⟩]
+  let records : List (Cond × String × List Nat) := restrictions.zipIdx.filterMap fun (g, i) =>
+    if omit == some i then none else some (g, "j", [0])
+  { base with
+      nodes := nodes ++ base.nodes
+      joins := ([], "top", List.range (parents + 1)) :: ([], "outer", [0, 1, 2]) :: records }
+
+private def sharedRead (st : State ChapterSettingCases.σ) (root : String)
+    (top outer j : Nat) (expected : String) : Bool := Id.run do
+  let v : SValuation :=
+    { took := fun x => [("top", top), ("outer", outer), ("j", j)].lookup x
+      place := fun r => some (.binding ([], 0) r)
+      base := fun n => if n == expected ++ "0" then some window else none
+      own := fun x => if x == "observation" then some (.owned window) else none }
+  unless st.WellFormed && st.joins.all (fun (g, k, ins) =>
+      !v.holds g || (v.took k).any ins.contains) do return false
+  let memo := evalAll ChapterSettingCases.σ v st
+  let [target] := (st.targetsOf st.nodes.length root).filter (RefTarget.selected v memo) | return false
+  let [selected] := st.selectedReadTargets root v memo | return false
+  unless target.root == expected && selected.root == expected && v.holds selected.cond do return false
+  let direct := st.refReads root [] (some "len")
+  let source := st.measureSource st.rootVer root [] "len"
+  let checked := st.checkedBase st.rootVer root "observation" [] "len"
+  if expected == "b" then
+    return direct.isNone && source.isNone && checked.isNone &&
+      decide (contentValue memo "observation" = some window)
+  let some (_, targets) := st.readTargets root | return false
+  let some (t, y) := checked | return false
+  return direct.isSome && source.isSome && targets.all (fun e => e.2.root == "a") &&
+    decide (contentValue (evalAll ChapterSettingCases.σ v t) y = some window)
+
+private def sharedCases (parents : Nat) : Bool :=
+  let root := if parents == 0 then "outer" else "top"
+  let count := max 1 parents
+  let st := sharedWindows parents none
+  (List.range count).all (fun i =>
+    [0, 1, 2].all fun k => sharedRead st root i k 0 "a") &&
+  (parents == 0 || sharedRead st root parents 1 1 "a") &&
+  (List.range (2 * count)).all (fun i =>
+    sharedRead (sharedWindows parents (some i)) root (i / 2) (i % 2) 1 "b") &&
+  (parents == 0 || sharedRead st "outer" parents 1 1 "b")
+
+#guard sharedCases 0
+#guard sharedCases 1
+#guard sharedCases 2
 
 #eval show IO Unit from do
   let ty := ChapterSettingCases.pairT
