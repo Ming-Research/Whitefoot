@@ -282,3 +282,95 @@ required stage on a partial failure also needs live verification.
 These results support investigating runner variation. They do not
 establish the proposed ten-minute reduction or a reliable improvement
 in end-to-end latency from one handoff.
+
+## Small Actions trials on December 29, 2026
+
+[Success 52599284326](https://github.com/Ming-Research/Whitefoot/actions/runs/52599284326)
+at `71911c5d0e` used eight independent job pairs, sharing steps with a
+YAML alias. First job i alone could pass the work to i + 8. The first
+job supplied an absolute deadline to the second. This trial controlled
+the input model, including unknown on 4 and a second 7763 on every
+handoff. Actual models are below. No real pair drew two 7763s.
+The jobs simulated the build and produced small files and stage CSVs.
+The table gives queue and occupied seconds for each actual job. Gap is
+time between first completion and second creation.
+
+| Part | First | Queue | Held | Gap | Second | Queue | Held |
+| ---: | --- | ---: | ---: | ---: | --- | ---: | ---: |
+| 0 | 8573C | 3 | 4 | 0 | 6975P-C | 3 | 15 |
+| 1 | 7763 | 2 | 3 | 1 | 6973P-C | 2 | 8 |
+| 2 | 7763 | 2 | 4 | 0 | 9V74 | 3 | 8 |
+| 3 | 9V45 | 2 | 3 | 1 | 9V45 | 3 | 8 |
+| 4 | 6975P-C | 2 | 11 | | | | |
+| 5 | 9V45 | 3 | 7 | | | | |
+| 6 | 6975P-C | 2 | 10 | | | | |
+| 7 | 9V74 | 2 | 7 | | | | |
+
+All four second jobs took the work despite their controlled model.
+Each started after its own first job finished. The four handoffs took
+7, 6, 7 and 7 s from first start to second start. Peak occupancy was
+eight by half-open runner intervals. The report matched all eight
+products by original part, the stage directory by actual producer and
+the unit by original part. It also checked synthetic timeout, cancellation,
+skip and failure results, and advanced the producer's start past a real
+product to check that it was refused. No rerun took place.
+
+[Negative control 52599609767](https://github.com/Ming-Research/Whitefoot/actions/runs/52599609767)
+at `a0f703258f` failed as intended. The report printed the following
+outcomes before exiting 1. Peak occupancy was again eight.
+
+| Part | Observation |
+| ---: | --- |
+| 0 | First job exited 17, job 8 skipped |
+| 1 | Job 9 exited 1 on a simulated Lean diagnostic, its XML reported recurs and the combined rejected signal was true |
+| 2 | Job 10 exited 124 on its inherited expired deadline |
+| 3 | Job 11 was deliberately skipped after a successful handoff |
+| 4 | Successful producer uploaded a stage but no product |
+| 5 | Job 13 reached its one-minute job timeout, occupying 74 s, with both the API and needs reporting cancelled |
+| 6, 7 | Direct success with both files |
+
+The engine's temporary workflow response listed Lean part (0) through
+(15), including the skipped jobs, and Lean model and proofs, with their
+conclusions. Neither run has a row in the engine's timed table. The
+mapping check and diagnostic check ran inside the trial's report.
+This leaves the formal Test results artifact, its ingestion and a
+real Lake join to verify. The 74 s observation also shows why setting
+a job limit alone cannot enforce an inherited build deadline. The
+admission script counts incomplete jobs of fast.yml only. A waiting
+successor in proof.yml contributes zero to that query. Counting every
+job name in a formal run as an occupied runner would overcount.
+
+### Replay with the four observed delays
+
+The second step of the successful report reruns A and B above. For
+each handoff it independently samples one observed (first, gap, queue)
+triple with replacement using Random(run ID + 1), adds all three to
+the completion time and only the first to occupied time. Values are
+candidate minus control seconds at sorted positions 200, median and
+1800, followed by the count strictly worse out of 2000. The triplets
+describe simulated changes in a run, including its final job.
+
+| Run | Draw | Elapsed | Slower | Occupied | More |
+| --- | --- | --- | ---: | --- | ---: |
+| 52583499483 | A | −655,−10,110 | 758 | −2785,−1669,−599 | 82 |
+| | B | −655,−107,67 | 497 | −2796,−1791,−800 | 12 |
+| 52583468329 | A | −96,−96,7 | 279 | −847,−515,3 | 279 |
+| | B | −96,−96,49 | 438 | −756,−355,45 | 438 |
+| 52573656672 | A | −153,−153,6 | 237 | −1048,−334,3 | 237 |
+| | B | −153,−153,40 | 442 | −925,−543,37 | 422 |
+| 52540132843 | A | −410,−360,46 | 495 | −1842,−1003,−370 | 96 |
+| | B | −410,−40,81 | 705 | −1793,−926,−44 | 170 |
+| 52540123585 | A | −566,−9,60 | 760 | −2182,−1422,−571 | 75 |
+| | B | −516,−42,55 | 447 | −2048,−1238,−445 | 30 |
+| 52529804919 | A | −11,18,39 | 1694 | −583,−249,10 | 217 |
+| | B | −130,−3,32 | 924 | −1647,−1200,−713 | 0 |
+| 52529787780 | A | −193,−178,6 | 257 | −685,−385,−176 | 91 |
+| | B | −193,−39,0 | 205 | −690,−356,−18 | 152 |
+
+The median of the seven median elapsed savings is 96 s in A and 42 s
+in B. The corresponding occupied savings are 515 and 926 s. Of 14,000
+draws per model, 4,480 and 3,658 take longer (32.0% and 26.1%) and
+1,077 and 1,224 use more runner time (7.7% and 8.7%). This sample
+only measures the cost of transferring work with a short queue.
+It does not measure the speed of a changed build or establish that
+a second allocation is independent of the first.
