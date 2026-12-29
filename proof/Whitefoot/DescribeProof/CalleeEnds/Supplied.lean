@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.CalleeEnds.Transport
+import Whitefoot.DescribeProof.Returns.Compared
 import Whitefoot.SuppliedConditions
 
 /-!
@@ -28,6 +29,53 @@ theorem no_carried_posts {σ : StateSetting} {info : CallInfo σ} (flag : info.c
   intro bad
   cases bad
 
+/-- A library definition reads the arguments from its own bindings. The
+caller reads references from their saved entry bindings, even when a
+parameter has been rebound. A joined call has no reference arguments. -/
+theorem supplied_arguments {R : Reader} {src : SourceProgram} {prior : List (Machine SourcePt)}
+    (valid : SuppliedReferencesValid R src prior)
+    {s : StrandId} {under : Strand SourcePt} {n atEnd : Machine SourcePt} {later : List (Machine SourcePt)}
+    {h : Frame SourcePt} {rs : List Owned} (ret : FrameReturns R src prior s under n later h rs atEnd)
+    {sig : EntrySig (R.setting src)} {ty written} {q p : SPt} {before after : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
+    (marked : (R.layout src).supplied h.point = some info.callee)
+    (decl : R.declaration src info.callee = some (sig, ty, written))
+    (entered : EntryFrame.Entered sig info)
+    {st : State (R.setting src)} (formed : info.formedIn st = true)
+    {v : SValuation} {params : List (RootEntry (R.setting src).toRelSetting)}
+    (args : ReturnArgs (R.setting src) st info v params)
+    {a a1 a2 : ArrivalAt (R.setting src)} (arrived : EntryFrame.Arrived params sig a)
+    (placed : ∀ e ∈ params, a.place e.name = some (Place.binding h.act e.name))
+    (atEntry : ParametersAtEntry h.act params)
+    (old : ∀ e ∈ params, HeldAgree a.store a1.store e.held)
+    (history : ∀ e ∈ params, ((R.setting src).referent e.ty).isSome = true →
+      a2.history = R.history src atEnd.trace)
+    (now : ∀ e ∈ params, info.readsThrough e.name → HeldAgree a2.store atEnd.store e.held) :
+    SameArguments info (entryFrame (R.setting src) sig a).roots params a.store atEnd.store
+      a1.store a2.store (R.history src n.trace) a2.history := by
+  rw [Returns.entry_roots entered args arrived]
+  refine ⟨?_, args.2.1, ?_, ?_⟩
+  · rw [List.map_map]
+    exact args.2.1
+  · rw [List.map_map]
+    rfl
+  · intro d hd
+    obtain ⟨e, he, rfl⟩ := List.mem_map.1 hd
+    refine ⟨e, he, rfl, rfl, rfl, fun ref through => ?_⟩
+    have refers := argument_ref args he ref
+    obtain ⟨flag, listed⟩ := entered.listed args he
+    have isRef := ((params_apart entered.formed).2.2 _ listed).2.symm.trans refers
+    rw [isRef] at listed
+    obtain ⟨left, right⟩ := valid s under n later h rs atEnd ret _ sig ty written marked decl
+      q p before info after into rfl e.name e.ty listed through
+    refine ⟨?_, old e he, fun y hy => (now e he through y hy).symm⟩
+    change (R.setting src).refValid (R.history src n.trace) (Returns.installed a e) =
+      (R.setting src).refValid a2.history e.root
+    rw [history e he refers, atEntry e he ((parameter_held formed args he).2 refers)]
+    unfold Returns.installed
+    rw [placed e he]
+    exact left.trans right.symm
+
 theorem supplied_result {R : Reader} {src : SourceProgram} (laws : StateLaws (R.setting src))
     (reads : R.Reads src) {t : CallTarget} {sig : EntrySig (R.setting src)} {ty written d}
     (decl : DeclarationAgrees R src t sig ty written d) {info : CallInfo (R.setting src)}
@@ -49,7 +97,9 @@ theorem supplied_result {R : Reader} {src : SourceProgram} (laws : StateLaws (R.
         info.contract.result (e.atResult info.contract.result)) :
     ResultGiven R src info a1 a2 params result := by
   have promised := contract.trans decl.contract
-  have name : info.contract.result = sig.contract.result := congrArg Contract.result promised
+  have name : info.contract.result = sig.contract.result := by
+    have sameName := congrArg Contract.result promised
+    exact sameName
   have typeEq := resultTy.trans decl.result.1
   obtain ⟨⟨w, hw⟩, typed, holds⟩ := meets
   refine ⟨⟨named.1, named.2, w, hw, ?_⟩, ?_, ?_⟩
