@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Expressions.OperationTaken
 import Whitefoot.DescribeProof.Expressions.StageTaken
+import Whitefoot.DescribeProof.Expressions.TransferGiven
 import Whitefoot.DescribeProof.Expressions.UpdateGiven
 import Whitefoot.DescribeProof.InPlaceReturns
 
