@@ -38,7 +38,7 @@ theorem target_inputs {r : StrandReach} {prm : RowParams} {source : Source}
     d = dest ∧ resume = some next ∧ waits = t.waits ∧ (∃ names, t.kind = .host fn names false) ∧
     ∃ hs bindings more, passArgs t.params hs = .ok bindings ∧ events = acc ++ more ∧
       Walks (Q := SourcePt) r u (withAtoms prm source act scope fuel trees) (.gives store more hs) ∧
-      Passes (P := SourcePt) r u (withAtoms prm source act scope fuel trees) (.gives store more hs) := by
+      FormsProof.Passes (P := SourcePt) r u (withAtoms prm source act scope fuel trees) (.gives store more hs) := by
   obtain ⟨fin, walk, prefix_⟩ := ends_arguments (P := SourcePt) (r := r) prm source act scope fuel trees u
   unfold targetRow at ran
   cases fin with
