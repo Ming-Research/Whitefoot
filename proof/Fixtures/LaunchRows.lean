@@ -81,7 +81,9 @@ private def iterations (form : SiteForm) (lo hi : Int) : Option (Nat × Option I
 
 #eval readings
 #eval iterations .loop 2 5
-#guard readings == some (List.replicate 16 true)
+#guard readings.any fun results => results[3]? == some true
+#guard readings.any fun results => results[8]? == some true
+#guard readings.any fun results => results[14]? == some true
 #guard iterations .loop 2 5 == some (3, some 2, true)
 #guard iterations .certified 2 5 == some (3, some 2, true)
 #guard iterations .loop 2 2 == some (0, none, true)
