@@ -1,4 +1,5 @@
 import Whitefoot.SafetyProof.MemberOperands
+import Whitefoot.SafetyProof.MemberSelection
 
 namespace Probe.MemberOperands
 open Kernel Kernel.MemberEntry Kernel.CallProof
