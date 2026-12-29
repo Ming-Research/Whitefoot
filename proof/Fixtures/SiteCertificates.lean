@@ -673,7 +673,30 @@ private def splitAccess (test : String) : Source :=
   unless verdict == "left out" || verdict.startsWith "PAR-3:" do
     throw <| IO.userError s!"a certificate for a sum read by its members: {verdict}"
 
+/-- [OWN-7] Two independent row indices are transparent. The column can
+separate the writes even when both members visit both rows. -/
+def privateRow (column : String) (steps : List String := []) : Source :=
+  fill steps ["let r = &a^[0_u64];", "for (k in 0_u64..2_u64) {",
+    "  set r^[" ++ column ++ "] = i;", "  set r = &a^[1_u64];", "}"]
+    (range := "2_u64") (of := "&Array<Array<u64, 2>, 2>")
+
+/-- [REF-1] At normal exit the lower iteration has shifted the range.
+Its copy writes c[1], as does the higher iteration's unshifted copy. -/
+def copiedExit : Source :=
+  fill [] ["let r = &c[0_u64..2_u64];", "for (k in 0_u64..2_u64) {",
+    "  if i == 0_u64 {", "    set r = &c[1_u64..3_u64];", "  }", "}",
+    "let saved = r;", "set r = &c[0_u64..2_u64];",
+    "if i < saved^.len {", "  set saved^[i] = i;", "}"]
+    (first := outer.take 1) (range := "2_u64")
+
 def expected : List (String × Source × List (String × Bool)) := [
+  ("different columns under private row indices", privateRow "i", [("holds", true)]),
+  ("the same column in both rows", privateRow "0_u64",
+    [("PAR-3: write a[r 0][0], write a[r 0][0]", false)]),
+  ("the basis separates columns despite private row indices",
+    privateRow "i" ["use (p + 1_u64 <= q);"], [("PRF-1", false)]),
+  ("copy after normal exit before resetting the holder", copiedExit,
+    [("PAR-3: write c[r 0][r 1][i], write c[r 0][r 1][i]", false)]),
   ("an external write of an aggregate of integers", externalWrite "u64", [("holds", true)]),
   ("an external write of an aggregate of handles", externalWrite "Shared<Bool>", [("holds", false)]),
   ("ordered range arguments", orderedBound "p, q", [("holds", true)]),
