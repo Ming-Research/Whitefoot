@@ -1285,9 +1285,10 @@ private theorem encloses_one {o : Option Sel} {q : Place} {w : RowSelection Ty}
   refine ⟨fun p hp => below p (hen.1 p hp), ?_⟩
   intro b hb
   have eq : w.held.base = some b := by simpa using hb
-  rcases hen.2 b eq with under | ⟨es, he⟩
+  rcases hen.2 b eq with under | ⟨z, es, he, hp, _⟩
   · exact (below _ under).1
-  · exact base b es he
+  · rw [← hp]
+    exact base z es he
 
 omit [DecidableEq Ty] in
 private theorem encloses_slots {q : RunBase} {es : List Place} {w : RowSelection Ty}
@@ -1318,7 +1319,7 @@ private theorem encloses_after_step {q : Place} {a : StepR Ty} {w : RowSelection
       obtain ⟨_, hm, _⟩ := hen.1 p (by simp [ht])
       exact (ov_cell_none hm).elim
     | range b es =>
-      rcases hen.2 b (by simp [x, Held.base]) with ⟨_, hm, _⟩ | ⟨_, eq⟩
+      rcases hen.2 b (by simp [x, Held.base]) with ⟨_, hm, _⟩ | ⟨_, _, eq, _, _⟩
       · exact (ov_cell_none hm).elim
       · cases eq
   · rw [h] at hen
@@ -1919,7 +1920,7 @@ private theorem suffix_walk {rt : Root → Option Ty} {w : RowSelection Ty} {G :
     rw [pre.base_eq] at hq
     cases y with
     | one => cases hq
-    | elems b es => cases hq; exact .inr ⟨es, rfl⟩
+    | elems b es => cases hq; exact .inr ⟨_, es, rfl, rfl, rfl⟩
 
 /-- A step of a cover's suffix taken from one place leaves every target
 strictly below that place, and a range's base at or below it. -/

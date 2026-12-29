@@ -2684,7 +2684,7 @@ def locSelects (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) 
        | some b =>
          concretizesB tc val st act l b ||
            (match concretize tc val st act a with
-            | some (.elems b' _) => b' == b
+            | some (.elems b' _) => b'.toPlace == b.toPlace && b'.keyed == b.keyed
             | _ => false)
        | none => true)
 

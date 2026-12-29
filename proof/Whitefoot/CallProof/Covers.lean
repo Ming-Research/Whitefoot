@@ -245,10 +245,11 @@ theorem roots_under {x z : Sel} {ok : Root → Prop} (h : Encloses (some z) x.pl
     rw [(ov_covers_iff.mp cov).1]
     exact cell_root hz ha
   refine ⟨fun p hp => under p (h.1 p hp), fun b hb => ?_⟩
-  rcases h.2 b hb with low | ⟨es, eq⟩
+  rcases h.2 b hb with low | ⟨zbase, es, eq, hp, _⟩
   · exact under b low
   · cases eq
-    exact hz.2 b rfl
+    rw [← hp]
+    exact hz.2 zbase rfl
 
 /-- Selections under roots of two kinds are apart. -/
 theorem roots_apart {A B : Root → Prop} {x y : Sel} (no : ∀ R, A R → ¬ B R) (hx : x.RootsIn A) (hy : y.RootsIn B) :
