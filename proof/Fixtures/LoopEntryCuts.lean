@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ReferentVersions.BackedgeCuts
 import Whitefoot.DescribeProof.ReferentVersions.Remaining
 import Whitefoot.DescribeProof.ReferentVersions.LoopEntries
 
@@ -17,5 +18,22 @@ example : EveryRun fun R src s id fn _ known used history =>
 
 #print axioms LoopBack.passed
 #print axioms loopsPassTheirEntry_of
+
+#print axioms AtFormals.unlisted_backedge
+
+open Kernel.StateProof
+
+-- An inactive payload at entry needs no layout hypothesis, including
+-- when the two incoming versions have different names.
+example {N R : PlaceSet} {o y m x : Owned} {cut : Path}
+    (closed : ∀ r s, N r → N (r ++ s))
+    (incoming : DiffersAt N R o y) (overlay : DiffersAt N R o m)
+    (off : ¬ N (tagsTo (some o) cut)) (agree : y.at? cut = x.at? cut)
+    (missing : o.at? cut = none) :
+    (m.at? cut = none ∧ x.at? cut = none) ∨ (Kernel.StateProof.Reaches m cut ∧ Kernel.StateProof.Reaches x cut) :=
+  unlisted_cut closed incoming overlay off agree (by
+    intro b _ found _
+    rw [missing] at found
+    cases found)
 
 end LoopEntryCuts
