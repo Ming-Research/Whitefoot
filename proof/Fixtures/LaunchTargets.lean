@@ -70,6 +70,18 @@ def emptyAt (n : Nat) : Bool :=
     [0, 1].all fun i => launchOffset L ([], 0) (.header [0] "r" (.binding "a") i) == some n
 
 #guard emptyAt 0 && emptyAt 1
+#guard (headerTarget (empty 0) {} ([], 0) (targetName [0] "r")).isNone
+#guard (headerTarget (empty 0) { roots := [(.binding ([], 0) "a", .owned (.fullArray []))] }
+  ([], 0) (targetName [0] "other")).isNone
+
+/-- Even the empty result of a slice needs the descriptor at its base. -/
+example (act : ActId) (v : Valuation) (s : Store) :
+    let p : RPlace String := ⟨.binding "a", [.range arrayCell (.at 0) (.at 1)]⟩
+    let a := Place.binding act "a"
+    concretize siteCells v s act p = some (.elems a.run []) →
+    a.covers (Sel.elems a.run []).storage = true := by
+  intro p a selected
+  exact LaunchTarget.storageAncestor (p := p) (n := 0) (q := a) (by rfl) selected rfl
 #guard launchOffset (empty 0) ([], 0) (.header [0] "r" (.binding "a") 1) !=
   launchOffset (empty 1) ([], 0) (.header [0] "r" (.binding "a") 1)
 #guard (launchOffset (empty 1) ([], 0) (.header [0] "r" (.binding "b") 1)).isNone
