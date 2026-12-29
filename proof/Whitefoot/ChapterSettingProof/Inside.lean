@@ -31,11 +31,11 @@ theorem runtime_words {t : Ty} {w : Owned} {i n : Nat}
     show ((rowOf I.inv t).parts == .entriesOwned) = false
     rw [parts]; rfl
   have fit : fitsF I.cells (w.size + 1) t w [] = true := typed
-  rw [fitsF, if_neg (by decide)] at fit
   cases w with
-  | keyed _ => cases fit
+  | keyed _ => simp [fitsF] at fit
   | agg heap tag ps =>
-    simp only [Bool.and_eq_true] at fit
+    simp only [fitsF, show ([] : List Path).contains [] = false from rfl,
+      Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at fit
     obtain ⟨⟨_, _, node⟩, inner⟩ := fit
     have header := (Bool.and_eq_true_iff.1 node).2
     cases el : I.cells.elem t with
