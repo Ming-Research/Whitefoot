@@ -786,7 +786,7 @@ def writeAnalysis (i : Nat) : WriteAnalysis :=
   let positions := c.member.positions c.f
   let points := positions.flatMap fun p =>
     if (c.stmt? p).any (·.prod == "for_stmt") then [(p, 0), (p, 3)] else [(p, 0)]
-  let edges := points.map fun point =>
+  let edges : List ((SPos × Nat) × Bool × List ((SPos × Nat) × Option SPos)) := points.map fun point =>
     (point, point.2 == 0 && c.writesCell i point.1, c.originEdges point)
   let cross := fun (loop : SPos) (origin : WriteOrigin) =>
     match origin with
