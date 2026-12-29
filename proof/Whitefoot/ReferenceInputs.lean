@@ -39,7 +39,7 @@ structure LocalInputs (c : Started SiteCode) (env : Env) (watch : Watch) : Prop 
   entry : ∀ name, watch (Machine.start c) {} name →
     ∃ d, name.request c.code {} = some d ∧ Argument (Machine.start c).store d
   edge : ∀ {m n L s}, Followed c env m L → stepAt c env m s = some n →
-    let after := L.step c.code.base.params c.code.base.source m s n
+    let after := L.step c.code m s n
     ∀ name, watch n after name →
       (∃ d, name.request c.code after = some d ∧
         Change m.store n.store (needsOf c.code watch m L).binding d) ∧
@@ -119,6 +119,27 @@ theorem LocalInputs.formed (local_ : LocalInputs c env watch) (listed : Listed c
     SiteReferencesFormed c env :=
   siteReferencesFormed local_.inputs listed local_.uses
 
+/-- Only listing can be taken from the last running prefix. The storage
+induction still processes the ending edge, including its row writes. -/
+theorem listedFromInputs
+    (inputs : ∀ {u L}, Followed c env u L → u.ended = none → ∀ {f}, LaunchingAt c env u f →
+      ∀ {s}, c.code.siteAt f.point = some s → ∀ x ∈ c.code.outerReferences s,
+        f.point.Rooted ∧ ∀ w, flowOf c.code.base.params c.code.base.source f.point = some w →
+          w.closed = true → (L.now w.reads f.act x.1).target ∈ w.at_ (w.nodeAt f.point) x.1) :
+    Listed c env := by
+  intro m L history f launch s site x mem
+  obtain ⟨u, past, runs, there⟩ := history.launchPrefix launch
+  obtain ⟨rooted, input⟩ := inputs past runs there site x mem
+  exact Ledger.outerListed (g := f) site rooted mem input
+
+theorem listedOfReader (base : SourceCodeK) (texts : ReaderTexts base.params base.source)
+    {start : EntryStart} {received : start.Formed} :
+    Listed ⟨siteCodeOf base, start, received⟩ env := by
+  intro m L history f launch s site x mem
+  exact launchBoundIsListed base texts history launch site mem
+
+#print axioms listedFromInputs
+#print axioms listedOfReader
 #print axioms LocalInputs.formed
 
 end Kernel.ReferenceSelection

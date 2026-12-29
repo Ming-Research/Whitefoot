@@ -48,7 +48,7 @@ def machine : Nat → M
 
 def ledger : Nat → Ledger
   | 0 => {}
-  | i + 1 => (ledger i).step code.base.params source (machine i) (turn i) (machine (i+1))
+  | i + 1 => (ledger i).step code (machine i) (turn i) (machine (i+1))
 
 structure Reached (i : Nat) (needs : Needs) : Prop where
   history : Followed subject env (machine i) (ledger i)

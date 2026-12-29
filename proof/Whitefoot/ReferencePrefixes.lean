@@ -70,7 +70,7 @@ ledger keeps distinct histories of the same machine separate. -/
 structure Inputs (c : Started SiteCode) (env : Env) (needs : M → Ledger → Needs) : Prop where
   start : Initial (Machine.start c).store (needs (Machine.start c) {})
   step : ∀ {m n L s}, Followed c env m L → stepAt c env m s = some n →
-    Edge m.store n.store (needs m L) (needs n (L.step c.code.base.params c.code.base.source m s n))
+    Edge m.store n.store (needs m L) (needs n (L.step c.code m s n))
 
 theorem along {needs : M → Ledger → Needs} (inputs : Inputs c env needs) (history : Followed c env m L) :
     Available m.store (needs m L) := by
