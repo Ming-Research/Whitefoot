@@ -365,9 +365,10 @@ own place, checked at the selector after earlier operands. That no write is of a
 reads both views of it from one source. -/
 def programPlacesNamed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   programEvsAll tc pr prog fun _ b c st e =>
-    (operandsNamed c st e && (e.places ++ e.guardPlaces).all fun p => match p.root with
+    operandsNamed c st e &&
+    ((e.places ++ e.guardPlaces).all fun p => match p.root with
       | .binding _ | .constant _ => true
-      | _ => false)) &&
+      | _ => false) &&
     (e.captures.all fun i => (b.syms.find? (·.1 == i)).all fun s => st.readable s.2) &&
     (e.offsets.all fun i => (b.syms.find? (·.1 == i)).all fun s => !b.isRef s.2) &&
     readsKept (e.captures.filterMap fun i => (b.syms.find? (·.1 == i)).map (·.2)) (evAccesses oneRead c st 0 e)
