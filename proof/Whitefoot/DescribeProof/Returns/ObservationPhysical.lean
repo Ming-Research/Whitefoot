@@ -108,7 +108,7 @@ private theorem physical_change {pre post : List (Act (R.setting src))} {act : A
   have well := S.wf.wellFormed
   have named := listed_names h.accepts h.reads h.laws hg name listed act (by simp)
   have off := before.off h.laws S cover (transfer_params h.accepts h.reads h.laws listed)
-    (fun _ _ => transfer_versions h.accepts h.reads h.laws listed) entry
+    (fun formal => transfer_versions h.accepts h.reads h.laws listed formal) entry
   cases act with
   | write root path wk ver =>
     obtain ⟨_, _, _, edit⟩ := edit_direct h.laws well cover formed named.2 taken output.1 after
@@ -181,5 +181,26 @@ theorem physical_prefix {acts rest : List (Act (R.setting src))} {prior out : SV
   have here := S.acts h.laws formed.1 (known_along h hg listed name).2 earlier given
   rw [← (unplaced_kept earlier given).2.1] at types
   exact physical_change h row hg name listed here types old ready change cover one output after
+
+open FormsProof DescribeProof.RootsMade
+
+theorem Physical.untouched (before : Physical R src g body id a)
+    (h : DescribePremises w permits src env start received) (state : R.stateAt src p = some st)
+    (S : RowStart (knownOf R src g) body id st a) (cover : CoversUnder (R.setting src) st a v)
+    (obs : AtFormals st v (Observations body.row a))
+    (entry : b.entry = a.entry) (kept : Untouched (R.setting src) st v a b) :
+    Physical R src g body id b := by
+  refine before.kept entry ?_
+  intro r d known base ks saved
+  have formal : st.formal? r = some d := by rw [Iterations.formal?_known S.wf.wellFormed r, S.knows, known]
+  obtain ⟨ver, _, held, root, _, cap, _⟩ := obs r d formal
+  have capturedAt := captured h.laws cover formal root (parameter_roots h.accepts h.reads h.laws state r d formal) cap
+  have eq := Option.some.inj (capturedAt.symm.trans ((S.saved r d known).symm.trans saved))
+  subst held
+  have same : captureContents a.store (.ref base ks) = captureContents b.store (.ref base ks) := by
+    refine captureContents_agree _ fun z mem => sameHeld_eq (List.all_eq_true.mp kept.1 z ?_)
+    unfold coverPlaces
+    exact List.mem_flatMap.mpr ⟨(r, ver), mem_of_lookup _ root, by simp [formal, cap, mem]⟩
+  exact same.symm
 
 end Kernel.ReferentVersions
