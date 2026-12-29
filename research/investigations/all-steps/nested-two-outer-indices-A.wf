@@ -1,0 +1,35 @@
+fn both(a: &Slots<u64, 4>, b: &Slots<u64, 4>) -> result: u64 writes(a.last), writes(a.len), writes(b.last), writes(b.len) {
+  if 0_u64 < a^.len {
+    let one = take_back(window: a);
+    if 0_u64 < b^.len {
+      let two = take_back(window: b);
+      return two;
+    }
+    return one;
+  }
+  return 0_u64;
+}
+
+fn probe(o: &Segments<Box<Segments<Slots<u64, 4>>>>) -> result: u64 writes(o) {
+  let outer = &o^.all;
+  let again = &o^.all;
+  if outer^.len <= 1_u64 {
+    return 0_u64;
+  }
+  if again^.len <= 1_u64 {
+    return 0_u64;
+  }
+  let first = &outer^[0_u64].inner.all;
+  let second = &again^[1_u64].inner.all;
+  if first^.len <= 0_u64 {
+    return 0_u64;
+  }
+  if second^.len <= 0_u64 {
+    return 0_u64;
+  }
+  return both(a: &first^[0_u64], b: &second^[0_u64]);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
