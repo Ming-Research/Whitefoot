@@ -13,9 +13,13 @@ variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
 operands. A direct launch with no saved references needs no such row. -/
 def Preparation (code : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt)
     (j : Nat) (st : Strand SourcePt) (g : Frame SourcePt) : Prop :=
-  g.point.refs = [] ∨ ∃ i parent home names before after next,
+  g.point.refs = [] ∨ ∃ i parent (frame : Frame SourcePt) fs home names before after
+      (next : List (String × Held) → SourcePt),
     i < j ∧ (ms i).strand? st.id = some parent ∧
     stepBy code env (ms i) st.id = some (ms (i+1)) ∧
+    parent.frames = frame :: fs ∧
+    RowPrefix parent.reach (Code.rowAt code frame.point frame.act) (ms i).store
+      (readRefs home names [] fun refs => .finish (.goto (next refs))) (ms i).store before ∧
     execRow parent.reach (readRefs home names [] fun refs => .finish (.goto (next refs)))
       (ms i).store before = .ok (ms i).store after (.goto g.point) ∧
     ∀ refs, ∃ bounds inside, (next refs).caller = some (.launch bounds refs inside)
@@ -26,7 +30,7 @@ theorem Preparation.lookup (prep : Preparation code env ms j st g)
       stepBy code env (ms i) st.id = some (ms (i+1)) ∧
       (ms i).store.get? (parent.reached (Place.binding act x)) = some v ∧
       x.startsWith copyPrefix = false ∧ v.targets.isSome = true := by
-  rcases prep with empty | ⟨i, parent, home, names, before, after, next, lt, here, edge, row, caller⟩
+  rcases prep with empty | ⟨i, parent, frame, fs, home, names, before, after, next, lt, here, edge, _, _, row, caller⟩
   · rw [empty] at mem
     contradiction
   obtain ⟨more, dest, _, reads⟩ := prepared row

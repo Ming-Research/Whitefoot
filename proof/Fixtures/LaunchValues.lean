@@ -3,6 +3,7 @@ import Whitefoot.SafetyProof.LaunchSelection
 import Whitefoot.SafetyProof.LaunchRecord
 import Whitefoot.SafetyProof.LaunchTrace
 import Whitefoot.SafetyProof.LaunchInputs
+import Whitefoot.SafetyProof.LaunchValues
 import Whitefoot.SafetyProof.LaunchOrder
 import Whitefoot.CallProof.MemberStart
 import Whitefoot.OwnProofs.RowEditEvents
