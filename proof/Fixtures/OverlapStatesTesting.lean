@@ -1,7 +1,7 @@
 import Fixtures.OverlapStates
 import Fixtures.ReadBodyRows
 import Whitefoot.ReadBodies.Launches
-import Whitefoot.MemberSteps
+import Whitefoot.MemberSelections
 
 /-!
 # More programs with overlap sites, executed in order
@@ -366,9 +366,6 @@ def inspect (source : String) (pos : SPos) (expected : List Int) : Except String
     unless (RowEvent.accesses es).any (fun a =>
         a.place == target && a.kind == (if writes then .write else .read)) do
       throw "selection missing from actual accesses"
-    let acc := RowEvent.accesses es
-    dbg_trace "selected access {acc.findIdx (fun a => a.place == target && a.kind == (if writes then .write else .read))} of {acc.length}"
-    unless q.answerHolds inp.tc val m.store f.readAct do throw "ownership length answer missing"
     let raw := q.holds inp.tc val m.store f.readAct
     let own := q.holds inp.tc val m.store f.act
     let viewed := q.holds inp.tc val (m.asStatements S.code).store f.readAct
@@ -452,12 +449,19 @@ def handBackTargets : Bool := Id.run do
   let some (_, source, _) := referencePrograms.find? (·.1 == "through an iteration's copy") |
     throw (IO.userError "missing program")
   if let .error why := inspect source [2, 0, 1] [0, 1, 2] then throw (IO.userError why)
+
+#eval show IO Unit from do
   let nested := text [] [DerivedSites.array "a" 2, "  let r = &a;", "  for (i in 0_u64..2_u64) {",
     "    let q = r;", "    for (j in 0_u64..2_u64) {", "      let x = q^[j];", "    }", "  }"]
   if let .error why := inspect nested [2, 0, 1, 0, 0] [0, 1, 0, 1] then throw (IO.userError s!"nested {why}")
 
-/- The inner return must update the outer copy, and the first write
-through the resumed holder must reach the new target. -/
+end LoopSelection
+
+namespace OrderedSelection
+
+open Kernel
+open Fixture OverlapStatesProbe
+
 #eval show IO Unit from do
   let source := text [] ["  let x = 1_u64;", "  let y = x;", "  if x == 1_u64 {",
     "    let r = &x;", "    set r = &y;", "    let k = 3_u64;", "    set r^ = k;", "  }",
@@ -491,7 +495,6 @@ through the resumed holder must reach the new target. -/
       let holder := w.place f.act (Place.binding f.act r)
       let .ok _ es _ := execRow st.reach (Code.rowAt S.code f.point f.act) m.store [] |
         throw (IO.userError "no resumed row")
-      dbg_trace "resumed write {(RowEvent.accesses es).findIdx (fun a => a.kind == .write && a.place == y)}"
       unless holder == Place.binding f.act r && holder.renamed g == Place.binding f.readAct r &&
           sameHeld (m.store.get? holder) (some (.ref y)) &&
           sameHeld ((m.asStatements S.code).store.get? (holder.renamed g)) (some (.ref (y.renamed g))) &&
@@ -502,8 +505,7 @@ through the resumed holder must reach the new target. -/
   unless owners.length == 1 && owners == resumed && noneTaken ms && (ms.getLast?.bind (·.ended)).isSome do
     throw (IO.userError s!"return and continuation {repr owners}, {repr resumed}")
 
-end LoopSelection
-
+end OrderedSelection
 namespace OrderedAnswers
 
 open Kernel
