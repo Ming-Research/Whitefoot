@@ -290,6 +290,7 @@ import Whitefoot.Sharing
 import Whitefoot.Concurrency
 import Whitefoot.LaunchViews
 import Whitefoot.ContextParts
+import Whitefoot.RowPlaceParts
 import Whitefoot.LaunchPlaces
 import Whitefoot.SideSymbols
 import Whitefoot.SourceSitesFormed
