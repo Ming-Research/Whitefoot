@@ -1933,6 +1933,7 @@ import Whitefoot.DescribeProof.Returns.ObservationSteps
 import Whitefoot.DescribeProof.Returns.ObservationOrigin
 import Whitefoot.DescribeProof.Returns.ObservationBody
 import Whitefoot.DescribeProof.Returns.ObservationWaiting
+import Whitefoot.DescribeProof.Returns.ObservationEnd
 import Whitefoot.DescribeProof.Returns.ObservationEdges
 import Whitefoot.DescribeProof.Returns.ObservationHeader
 import Whitefoot.DescribeProof.Returns.ObservationOverlay
