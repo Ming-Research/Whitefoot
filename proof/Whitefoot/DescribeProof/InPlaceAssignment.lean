@@ -129,7 +129,8 @@ theorem resumed_walk {fn : SourceFn} {k : Nat} {target : Option Arrival}
     (called : e.call = some actual)
     (went : WentBy R src m prior s f st inputs (some a) r
       (mkEdge fn f.point [] k target c.after none []) c.after [] [] t events ctl) :
-    ∃ (d : SymEdge (R.setting src)) (roots : List String) aside b out, d.dst = e.dst ∧ d.passed = e.passed ∧
+    ∃ (d : SymEdge (R.setting src)) (roots : List String), ∃ aside b out,
+      d.dst = e.dst ∧ d.passed = e.passed ∧
       actual.after = c.after ++ roots.map Act.leave ∧
       GoingFrom R src m prior s f st inputs (some a) r d t events ctl c.after [] [] roots aside b out := by
   obtain ⟨gone, shape, d, _, dst, passed, acts, unique⟩ := resumed_edge mem
