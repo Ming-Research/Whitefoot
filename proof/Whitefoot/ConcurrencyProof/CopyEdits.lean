@@ -17,7 +17,8 @@ variable {s t : Store} {q : Place} {S : Place → Option Held → Prop}
 /-- Includes an untouched key in a family that other keys changed. -/
 theorem unchanged (edits : Edits S q.root s t)
     (apart : ∀ p w, S p w → p.overlaps q = false) : t.get? q = s.get? q := by
-  by_contra different
+  apply Classical.byContradiction
+  intro different
   obtain ⟨p, w, here, hit⟩ := edits.changes rfl different
   cases (apart p w here).symm.trans hit
 
@@ -46,7 +47,7 @@ theorem staysOwned (edits : Edits S q.root s t)
 
 variable {P : Type} {m n : Machine P} {actor y : StrandId} {x : CellPart}
 
-theorem copyEdits (rel : Rel actor m n) (first : (y, 0) ∈ m.store.acts)
+theorem copyEdits (rel : FrameStep.Rel actor m n) (first : (y, 0) ∈ m.store.acts)
     (last : (y, 0) ∈ n.store.acts) :
     Edits (WrittenAt (stepEvents m n)) (x.copy (y, 0)).root m.store n.store := by
   apply rel.edits
@@ -57,7 +58,7 @@ theorem copyEdits (rel : Rel actor m n) (first : (y, 0) ∈ m.store.acts)
 
 /-- Use the same preservation argument while the member runs and after
 its return while its starter is still waiting for this group. -/
-theorem protectedCopy (rel : Rel actor m n) (safe : Lineage.Protected m n y)
+theorem protectedCopy (rel : FrameStep.Rel actor m n) (safe : Lineage.Protected m n y)
     (first : (y, 0) ∈ m.store.acts) (part : CellPart) :
     n.store.get? (part.copy (y, 0)) = m.store.get? (part.copy (y, 0)) := by
   obtain ⟨live, quiet⟩ := safe (y, 0) (Lineage.self y)
@@ -72,7 +73,7 @@ theorem protectedCopy (rel : Rel actor m n) (safe : Lineage.Protected m n y)
 
 /-- Project the write classification onto a non-root copy. No assumption
 about the value in a write event is needed for an indexed part. -/
-theorem indexedCopy (rel : Rel actor m n) (first : (y, 0) ∈ m.store.acts)
+theorem indexedCopy (rel : FrameStep.Rel actor m n) (first : (y, 0) ∈ m.store.acts)
     (last : (y, 0) ∈ n.store.acts) (sub : x.sub ≠ [])
     (initial : ∃ v, m.store.get? (x.copy (y, 0)) = some (.owned v))
     (writes : ∀ e ∈ stepEvents m n, ∀ a, e.kind = .access a → a.writes = true →

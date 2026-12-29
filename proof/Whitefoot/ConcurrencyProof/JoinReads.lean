@@ -32,7 +32,7 @@ theorem beforeJoin (ok : Lineage.Sound m st) (mode : st.mode = .joining ids cell
 open Lineage in
 theorem afterReturn {C : Type} [Code C P] {c : C} {env : Env} {last n : Machine P}
     {s z : StrandId} {k : MemberKey} {t : Strand P}
-    (state : State c env last m) (advance : Advance c env last m n s)
+    (state : Lineage.State c env last m) (advance : Advance c env last m n s)
     (parent : m.strand? st.id = some st) (mode : st.mode = .joining ids cells next)
     (other : s ≠ st.id) (listed : z ∈ ids) (tk : Taken m z k)
     (child : m.strand? z = some t) (done : t.completed = true) :
@@ -134,6 +134,7 @@ theorem noMissingCopy (ok : Lineage.Sound m st) (mode : st.mode = .joining ids c
     intro x hx e f op a ha
     obtain ⟨z, hz, rfl⟩ := List.mem_map.mp ha
     obtain ⟨t, found, done⟩ := (beforeJoin ok mode ready z hz).1
+    rw [FrameStep.emit_store]
     exact copies z hz t found done x (joinedParts_in hx) e f op _ List.mem_cons_self
   · intro x hx a ha i
     obtain ⟨z, hz, rfl⟩ := List.mem_map.mp ha
