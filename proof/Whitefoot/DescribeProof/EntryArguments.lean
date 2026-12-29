@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.Covers
 import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 import Whitefoot.DescribeProof.EntriesProof
 import Whitefoot.DescribeProof.OwnWriteApart
@@ -236,6 +237,69 @@ theorem supplied_parts {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K
   · have mode := Writes.capture_mode cap
     revert mode
     cases e.held <;> exact id
+
+section Paths
+
+open CallProof ComparedCalls PlacesSeen
+
+variable {T P : Type} [DecidableEq T] {r : Realization T P} {m : Machine P} {fr : Frame P}
+  {fn : String} {i : Nat} {o : OverlapAt T} {v : Valuation} {l : Loc T}
+  {ts us : List (StepR T)} {u u' : Sel}
+
+private theorem at_path {p : CodePath} {x : Sel} (res : (r.states fn i).resolve p = some l)
+    (stands : LocStands (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) l x) :
+    r.standsAt m fr fn i p = true ∧ r.selectedAt m fr fn i p = some x := by
+  unfold Realization.standsAt Realization.selectedAt OverlapAt.selected
+  rw [res]
+  exact ⟨Bool.and_eq_true_iff.mpr ⟨stands.held, stands.target⟩, stands.select⟩
+
+/-- A resolved effect extending the operand by the declaration's steps
+selects every part on that path. A range may reach only its initial
+elements. A traversal may end before the final step. -/
+theorem selection_of_path {a : ComparedPart} {e : CallEffect}
+    (cells : o.tc = (r.states fn i).tc)
+    (operand : LocStands (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) l u')
+    (pre : u.IsPrefix u') (nd : .deref ∉ ts) (shapes : SameFrom l.endsMany ts us)
+    (vals : SamePositions v (r.val m fr) ts us)
+    (resolve : (r.states fn i).resolve e.access.path = some (l.extend us))
+    (cuts : ∀ k, ∃ n, (r.states fn i).resolve (e.access.path.upTo n) = some (l.extend (us.take k)))
+    (write : a.writes = true → a.support = false ∧ e.access.write = true)
+    (lies : LiesOn o.tc v m.store u ts a.support a.place) : Selection r m fr fn i a e := by
+  have roots : u.RootsIn fun R => m.store.root? R = m.store.root? R :=
+    ⟨fun _ _ => rfl, fun _ _ => rfl⟩
+  have go := argument_along (o := o) (og := r.states fn i) cells roots nd shapes vals
+    operand.held operand.target operand.select pre
+  rcases lies with ⟨support, k, atCut⟩ | ⟨y, selects, p, mem, covers⟩
+  · obtain ⟨z, held, target, sel, prefix⟩ := go k _ (ViewsProof.stepsFrom_of_held atCut.1 atCut.2)
+    obtain ⟨n, res⟩ := cuts k
+    obtain ⟨stands, selected⟩ := at_path (r := r) (m := m) (fr := fr) (x := z) res ⟨held, target, sel⟩
+    exact ⟨write, fun _ => .inl ⟨n, z, stands, selected, (prefix_base prefix).2.symm⟩,
+      fun h => False.elim (Bool.false_ne_true (h.symm.trans support))⟩
+  · suffices under : UnderEffect r m fr fn i e a.place from
+      ⟨write, fun _ => .inr under, fun _ => under⟩
+    rcases selects with stands | ⟨front, t, lo, hi, z, rfl, hz, cut⟩
+    · have walk := ViewsProof.stepsFrom_of_held stands.1 stands.2
+      obtain ⟨x, held, target, sel, prefix⟩ := go ts.length y (by rw [List.take_length]; exact walk)
+      rw [from_length shapes, List.take_length] at held target sel
+      exact ⟨x, .inl (at_path resolve ⟨held, target, sel⟩), p, prefix.places_subset mem, covers⟩
+    · have walk := ViewsProof.stepsFrom_of_held hz.1 hz.2
+      obtain ⟨z', held, target, sel, prefix⟩ := go front.length z (by rw [List.take_left]; exact walk)
+      have many : l.endsMany = true → ∃ b es, u = .elems b es := by
+        intro h
+        obtain ⟨b, es, rfl⟩ := location_many h operand.select
+        cases u with
+        | one => cases pre
+        | elems b' es' => exact ⟨b', es', rfl⟩
+      obtain ⟨us', t', lo', hi', rfl, len, elo, ehi, same, kept⟩ :=
+        below_alike shapes vals many (fun h => nd (List.mem_append.mpr (.inl h))) roots walk
+      obtain ⟨x, hx, sub⟩ := rangeBelow_alike same kept prefix cut
+      rw [elo, ehi, cells] at hx
+      rw [← len, List.take_left] at held target sel
+      refine ⟨x, .inr ?_, p, sub.places_subset mem, covers⟩
+      rw [Realization.belowAt, resolve, Option.bind_some, ← extend_append]
+      exact below_of ⟨held, target, sel⟩ hx
+
+end Paths
 
 end Supplied
 

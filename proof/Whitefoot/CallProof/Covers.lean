@@ -991,22 +991,17 @@ structure Shown (og : OverlapAt T) (vg : Valuation) (S : Store) (ga : ActId) (tg
     ∃ c z', c.CutOf l ∧ LocStands og.tc vg S ga tg c z' ∧ z.storage = z'.storage
 
 omit [TypeSys T] in
-/-- What a beginning of steps from a parameter's referent selects is selected,
-or begun, by the same beginning of steps read alike from the argument's
-location. -/
-theorem linked_along {x : String} {ts us : List (StepR T)} {u u' : Sel} {l : Loc T} (cells : o.tc = og.tc)
+/-- Read a prefix from the argument before a callee binding is available. -/
+theorem argument_along {ts us : List (StepR T)} {u u' : Sel} {l : Loc T} (cells : o.tc = og.tc)
     (roots : u.RootsIn fun R => s.root? R = S.root? R) (nd : .deref ∉ ts) (shapes : SameFrom l.endsMany ts us)
-    (vals : SamePositions v vg ts us) (hu : rootSel s a (.refParam x) = some u)
+    (vals : SamePositions v vg ts us)
     (held : l.heldAt og.tc vg S ga tg = true) (target : l.targetHeld og.tc vg S ga tg = true)
     (sel : l.select og.tc vg S ga tg = some u') (pre : u.IsPrefix u') (n : Nat) (X : Sel)
-    (hX : (⟨.refParam x, ts.take n⟩ : RPlace T).Stands o.tc v s a X) :
+    (st : stepsFrom o.tc v s u (ts.take n) = some X) :
     ∃ X', (l.extend (us.take n)).heldAt og.tc vg S ga tg = true ∧
       (l.extend (us.take n)).targetHeld og.tc vg S ga tg = true ∧
       (l.extend (us.take n)).select og.tc vg S ga tg = some X' ∧ X.IsPrefix X' := by
   have nd' : .deref ∉ us := from_deref shapes nd
-  obtain ⟨_, z, hz, st⟩ := steps_of_stands hX
-  have same : u = z := Option.some.inj (hu.symm.trans hz)
-  subst same
   have cut : .deref ∉ us.take n := fun m => nd' (List.mem_of_mem_take m)
   -- An argument that ends in a range is a range, and so is the parameter's referent.
   have elems : l.endsMany = true → ∃ b es, u = .elems b es := fun many => by
@@ -1020,6 +1015,24 @@ theorem linked_along {x : String} {ts us : List (StepR T)} {u u' : Sel} {l : Loc
   obtain ⟨X', sX, pX⟩ := steps_prefix pre cut st'
   obtain ⟨held', sel'⟩ := location_extend held sel cut sX
   exact ⟨X', held', (ViewsProof.targetHeld_extend l _).trans target, sel', pX⟩
+
+omit [TypeSys T] in
+/-- What a beginning of steps from a parameter's referent selects is selected,
+or begun, by the same beginning of steps read alike from the argument's
+location. -/
+theorem linked_along {x : String} {ts us : List (StepR T)} {u u' : Sel} {l : Loc T} (cells : o.tc = og.tc)
+    (roots : u.RootsIn fun R => s.root? R = S.root? R) (nd : .deref ∉ ts) (shapes : SameFrom l.endsMany ts us)
+    (vals : SamePositions v vg ts us) (hu : rootSel s a (.refParam x) = some u)
+    (held : l.heldAt og.tc vg S ga tg = true) (target : l.targetHeld og.tc vg S ga tg = true)
+    (sel : l.select og.tc vg S ga tg = some u') (pre : u.IsPrefix u') (n : Nat) (X : Sel)
+    (hX : (⟨.refParam x, ts.take n⟩ : RPlace T).Stands o.tc v s a X) :
+    ∃ X', (l.extend (us.take n)).heldAt og.tc vg S ga tg = true ∧
+      (l.extend (us.take n)).targetHeld og.tc vg S ga tg = true ∧
+      (l.extend (us.take n)).select og.tc vg S ga tg = some X' ∧ X.IsPrefix X' := by
+  obtain ⟨_, z, hz, st⟩ := steps_of_stands hX
+  have same : u = z := Option.some.inj (hu.symm.trans hz)
+  subst same
+  exact argument_along cells roots nd shapes vals held target sel pre n X st
 
 omit [DecidableEq T] [TypeSys T] in
 theorem extend_append (l : Loc T) (as bs : List (StepR T)) : (l.extend as).extend bs = l.extend (as ++ bs) := by
