@@ -440,3 +440,31 @@ an expired record, a record before the producer's start and an absent
 record. It printed that all controls were verified before exiting 1.
 The workflow failure was intentional. The trial response showed the
 individual job results. This exercised the trial collector only.
+
+## Complete comparison inputs
+
+[First control 52602429945](https://github.com/Ming-Research/Whitefoot/actions/runs/52602429945)
+at `88b83234ab` missed the exact formal Lake key ending in
+`f12b0a9fe15ae4d91ff9586c6a2f384be9e5c62b`. This fixes the comparison
+to cold starts. Its timing cache hit was `proof-times-Linux-621223010cf1d413be4296600dd92001ca8c41cb`,
+from the checked proof tree. The configuration was
+`Linux-4650bdff405cbacd31168f8d35730db2344ebb5465e5924c8ec9e34d51aef629`.
+The one-day input artifact 18179846217 froze the following SHA-256
+digests. The sums file covers origin, split and times.
+
+| File | Digest |
+| --- | --- |
+| origin | `70e4fe6baf7d22e937630cb252cd1b96d6eafa61ce50ee3430623a103b246134` |
+| split | `542d0f649bc94980d49098176e97a29b23a6af16bf4ad1c6cfe90c750a649f76` |
+| times | `a8fd45c9998a879b79a17081d3d3a9b271eb2b6e8dfa82f41f83d12240915470` |
+| sums | `9e1f43e232f4843d47205f0d0359f85ca0bcd97caeddef2bfdd7b47e5c61125b` |
+
+The 377 distinct targets in index order had group estimates in seconds
+of 2384.994, 2384.910, 2385.045, 2384.766, 2385.351, 2385.366, 2385.155
+and 2093.528. The first control and
+[first candidate 52613880948](https://github.com/Ming-Research/Whitefoot/actions/runs/52613880948)
+at `ab2ba77aa7` reported the same split and digests. Both joins counted
+3,047 finished and 11 remaining modules. All five stages exited 0 in
+each. Jobs 10 through 13 took over parts 2 through 5. Jobs 11 and 13
+landed on 7763 again and built on that second host. Their deadlines
+matched their first jobs' 1798584132 (Unix seconds).
