@@ -24,6 +24,7 @@ def own : List (String × Decl) :=
     ("Never", { kind := .enum })]
 
 def input : ChapterInput where
+  symbolicLayout _ := (1024, 1)
   inv := Inventory.of own
   order := {}
   consts x := if x == "limit" then some (.owned Ty.u64, some 9) else none
@@ -219,8 +220,8 @@ def pageCases (i : ChapterInput) (five : Nat) : Bool :=
 
 #guard input.cells.pageSize symbolicPaged == 0
 #guard typed symbolicPaged (symbolicWindow 5)
-#guard pageCases input 2
-#guard pageCases input 3
+#guard pageCases { input with symbolicLayout := fun _ => (1024, 1) } 2
+#guard pageCases { input with symbolicLayout := fun _ => (2048, 1) } 3
 
 /-! ## What a state derives of two measures of one value
 

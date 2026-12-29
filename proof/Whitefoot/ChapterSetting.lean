@@ -189,6 +189,9 @@ def MeasureCell.admits (cells : List MeasureCell) (cap : Option Nat) (w : Owned)
 structure ChapterInput where
   /-- The declarations a type may name (L3). -/
   inv : Inventory
+  /-- One interpretation of the layouts of symbolic element types [OP-13].
+  A known layout always takes precedence. -/
+  symbolicLayout : Ty → Nat × Nat
   /-- The order in which a release takes a map's entries (L4). -/
   order : EntryOrder
   /-- The type of each named const and const generic, and the integer it folds
@@ -290,10 +293,16 @@ def measureCell : MT → String → Option MeasureCell
   | .owned t, m => (measuresOf I.inv t).find? (·.name == m)
   | _, _ => none
 
+/-- Symbolic measures use the same layout for each occurrence of an element
+type. Physical page selection continues to use the machine's cells. -/
+def measurePage (t : Ty) : Nat :=
+  let e := (elementType I.inv t).getD t
+  pageLength (strideCeiling ((layoutOf I.inv e).getD (I.symbolicLayout e)))
+
 def measureNat : MT → String → Owned → Option Nat
   | .owned t, m, w =>
     (I.measureCell (.owned t) m).bind fun c =>
-      c.read (measuresOf I.inv t) (constCapacityOf t) (I.cells.pageSize t) w
+      c.read (measuresOf I.inv t) (constCapacityOf t) (I.measurePage t) w
   | _, _, _ => none
 
 def measureFacts : MT → String → Term → List Rel

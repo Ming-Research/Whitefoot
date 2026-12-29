@@ -105,6 +105,31 @@ open StateProof.Parts (indexIn_get)
 
 variable {I : ChapterInput}
 
+theorem measurePage_bounds (t : Ty) (len : Nat) :
+    MeasureCell.Bounds none len (pageCount (I.measurePage t) len) .pageCount :=
+  pageCount_bounds _ _ _ (L3.ActualCells.page_positive _)
+
+theorem measurePage_same {a b e : Ty} (ha : elementType I.inv a = some e)
+    (hb : elementType I.inv b = some e) : I.measurePage a = I.measurePage b := by
+  rw [measurePage, measurePage, ha, hb]
+
+/-- After instantiation, page counts use exactly the divisor of the physical
+selector, independently of the interpretation of symbolic layouts. -/
+theorem measurePage_concrete {t e : Ty} {pair : Nat × Nat}
+    (page : (rowOf I.inv t).subscript.contains .page = true)
+    (elem : elementType I.inv t = some e) (layout : layoutOf I.inv e = some pair) :
+    I.measurePage t = I.cells.pageSize t ∧ I.measurePage t = pageLength (strideCeiling pair) := by
+  have physical : I.cells.pageSize t = pageLength (strideCeiling pair) := by
+    show (if (rowOf I.inv t).subscript.contains .page then L3.pageFor I.inv t else 0) = _
+    rw [ite_eq_left page, L3.pageFor, elem]
+    show (match layoutOf I.inv e with | some p => pageLength (strideCeiling p) | none => 0) = _
+    rw [layout]
+  simp [physical, measurePage, elem, layout]
+
+theorem measureFacts_layout (layout : Ty → Nat × Nat) (ty : MT) (m : String) (y : Term) :
+    ({ I with symbolicLayout := layout } : ChapterInput).measureFacts ty m y = I.measureFacts ty m y := by
+  cases ty <;> rfl
+
 /-- What the program's records owe the laws: its inventory is the prelude's,
 the hosts' and its own declarations; no enum declares a variant twice, and no
 struct or variant a field [TYPE-6]; and a constant's name holds none of the
@@ -440,12 +465,12 @@ theorem measures_law (ty : MT) (m : String) (x y : Term) (f : RelFrame I.chapter
     have mem' : rel ∈ ((I.measureCell (.owned t) m).map fun c =>
         c.facts (measuresOf I.inv t) (constCapacityOf t) y).getD [] := mem
     have hn' : ((I.measureCell (.owned t) m).bind fun c =>
-        c.read (measuresOf I.inv t) (constCapacityOf t) (I.cells.pageSize t) w) = some n := hn
+        c.read (measuresOf I.inv t) (constCapacityOf t) (I.measurePage t) w) = some n := hn
     cases hc : I.measureCell (.owned t) m with
     | none => rw [hc] at hn'; cases hn'
     | some c =>
       rw [hc] at hn' mem'
-      have hn'' : c.read (measuresOf I.inv t) (constCapacityOf t) (I.cells.pageSize t) w = some n := hn'
+      have hn'' : c.read (measuresOf I.inv t) (constCapacityOf t) (I.measurePage t) w = some n := hn'
       have mem'' : rel ∈ c.facts (measuresOf I.inv t) (constCapacityOf t) y := mem'
       have bound : ∀ {i : Nat}, c.part = some i → c ≠ .pageCount → ∃ k, c.bounded (measuresOf I.inv t) (constCapacityOf t) k = n := by
         intro i hi page
@@ -459,7 +484,7 @@ theorem measures_law (ty : MT) (m : String) (x y : Term) (f : RelFrame I.chapter
             exact Option.some.inj hn''
           · have hn'' : some b = some n := hn''
             exact Option.some.inj hn''
-        · have eq : c.read (measuresOf I.inv t) (constCapacityOf t) (I.cells.pageSize t) w =
+        · have eq : c.read (measuresOf I.inv t) (constCapacityOf t) (I.measurePage t) w =
               (w.numberAt i).map fun k => c.bounded (measuresOf I.inv t) (constCapacityOf t) k := by
             cases hb : constCapacityOf t with
             | none =>

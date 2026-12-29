@@ -71,6 +71,32 @@ def ChapterMeasureFactsStable : Prop := ChapterLaw fun σ =>
   ∀ (ty : σ.Ty) (m : String) (x y : Term),
     x.stable = true → y.stable = true → ∀ rel ∈ σ.measureFacts ty m x y, rel.stable = true
 
+private theorem literal_measure_fact (I : ChapterInput) (ty : MT) (m : String) (y : Term)
+    (r : Rel) (hr : r ∈ I.measureFacts ty m y) :
+    ∃ op n, r = .cmp op y (.lit 64 false n) := by
+  cases ty with
+  | owned t =>
+    unfold ChapterInput.measureFacts at hr
+    cases h : I.measureCell (.owned t) m with
+    | none => simp [h] at hr
+    | some cell =>
+      simp only [h, Option.map_some, Option.getD_some] at hr
+      cases cap : constCapacityOf t <;> cases cell <;> simp [MeasureCell.facts, cap] at hr
+      all_goals first | exact ⟨_, _, hr⟩ | exact ⟨_, _, hr.2⟩
+  | _ => cases hr
+
+theorem chapterMeasureFactsNames : ChapterMeasureFactsNames := by
+  intro I _ ty m x y r hr z hz
+  obtain ⟨op, n, rfl⟩ := literal_measure_fact I ty m y r hr
+  right
+  have empty : (Term.lit 64 false n).reads = [] := rfl
+  simpa only [Rel.names, Rel.reads, empty, List.append_nil, Term.names] using hz
+
+theorem chapterMeasureFactsStable : ChapterMeasureFactsStable := by
+  intro I _ ty m x y _ hy r hr
+  obtain ⟨op, n, rfl⟩ := literal_measure_fact I ty m y r hr
+  simp [Rel.stable, Term.stable, hy]
+
 /-- A value of an integer type is an integer of its range [TYPE-1]. -/
 def ChapterRanges : Prop := ChapterLaw fun σ =>
   ∀ (w : Owned) (ty : σ.Ty) (lo hi : Int), σ.typed w ty = true → σ.range ty = some (lo, hi) →
@@ -140,8 +166,7 @@ open. -/
 theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
     (rowFacts : ChapterRowFacts) (rowCommutes : ChapterRowCommutes) (rowCmp : ChapterRowCmp)
     (rowTruth : ChapterRowTruth) (rowQuery : ChapterRowQuery) (rowFactsNames : ChapterRowFactsNames)
-    (rowFactsStable : ChapterRowFactsStable) (measureFactsNames : ChapterMeasureFactsNames)
-    (measureFactsStable : ChapterMeasureFactsStable) (ranges : ChapterRanges) (parts : ChapterParts)
+    (rowFactsStable : ChapterRowFactsStable) (ranges : ChapterRanges) (parts : ChapterParts)
     (partReplaced : ChapterPartReplaced)
     (measureInside : ChapterMeasureInside) (projectionRowSlots : ChapterProjectionRowSlots)
     (partPresent : ChapterPartPresent) (slotsTyped : ChapterSlotsTyped) (slotInside : ChapterSlotInside)
@@ -157,9 +182,9 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   row_query := rowQuery I L
   truth_variants := ChapterInput.truth_variants L
   row_facts_names := rowFactsNames I L
-  measure_facts_names := measureFactsNames I L
+  measure_facts_names := chapterMeasureFactsNames I L
   row_facts_stable := rowFactsStable I L
-  measure_facts_stable := measureFactsStable I L
+  measure_facts_stable := chapterMeasureFactsStable I L
   ranges := ranges I L
   variants := ChapterInput.variants_law
   parts := parts I L

@@ -83,6 +83,7 @@ def rows (keep : Cat → Bool) (name : String) : List (String × RowRegion) :=
   | none => []
 
 def input : ChapterInput where
+  symbolicLayout _ := (1, 1)
   inv := inv
   order := {}
   consts _ := none
