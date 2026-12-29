@@ -1,62 +1,12 @@
 import Fixtures.Examples
 import Fixtures.HeaderIdentities
-import Whitefoot.DescribeProof.SiteBegins
-import Whitefoot.DescribeProof.ClauseReads.PassedReferences
+import Whitefoot.ArrivalValues
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.WalkClosure
-import Whitefoot.SecondCaseOwnership
-import Whitefoot.CallProof.KeyAnswers
 
 /-! # Reading captured values at an arrival -/
 
 namespace Kernel.ArrivalValues
-
-open ReadyArrivalsProof DescribeProof
-
-def reading (R : Reader) (src : SourceProgram) : ArrivalReading (R.setting src) SourcePt :=
-  ⟨R.history src, (R.symbolic src).joinOf, (R.symbolic src).preds, (R.symbolic src).opens, referentBinding⟩
-
-/-- A running frame uses its actual activation record, even at a node
-where no question was asked. -/
-theorem aligned {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
-    {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    {s : StrandId} {y : Strand SourcePt} {f : Frame SourcePt}
-    {node : SourcePt → Option (Nat × Nat)} {atNode : Nat → Nat → Option (State (R.setting src))}
-    {i j : Nat} (ex : Execution (R.started src start received) env (m :: prior))
-    (run : RunningFrame (R.started src start received) env m s y f)
-    (point : node f.point = some (i, j))
-    (same : atNode i j = R.stateAt src (SPt.of f.point))
-    (cov : ∃ st, R.stateAt src (SPt.of f.point) = some st ∧ Covers (R.setting src) st (R.reading src m prior s f)) :
-    ∃ st, (reading R src).aligned node atNode m s f prior = some (i, j, st, R.reading src m prior s f) ∧
-      Covers (R.setting src) st (R.reading src m prior s f) := by
-  have ready := ClauseReads.ready_of_running run
-  obtain ⟨r, record⟩ := Option.isSome_iff_exists.mp (Others.ready_recorded ex ready)
-  have last := SiteSteps.newest_last ex ready record
-  obtain ⟨st, state, cover⟩ := cov
-  refine ⟨st, ?_, cover⟩
-  unfold Others.recordOf at record
-  cases hw : R.recordsOf src (m :: prior) with
-  | none => rw [hw] at record; cases record
-  | some w =>
-    rw [hw] at record
-    change w.get (s, f.readAct) = some r at record
-    have rd : (reading R src).readAt w s f m = some (R.reading src m prior s f) := by
-      simp [ArrivalReading.readAt, Reader.reading, hw, recordKey, record, last, reading, guard]
-    change (arrivalRecords (reading R src).joinOf (reading R src).preds (reading R src).opens
-      (fromStart (m :: prior)))[prior.length]? = some w at hw
-    simp [ArrivalReading.aligned, point, same, state, hw, rd]
-
-theorem running {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
-    {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    {s : StrandId} {y : Strand SourcePt} {f : Frame SourcePt}
-    (run : RunningFrame (R.started src start received) env m s y f)
-    (source : R.InSource src f.point)
-    (cov : ArrivalsCoveredIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of
-      (R.InSource src) (m :: prior)) :
-    ∃ st, R.stateAt src (SPt.of f.point) = some st ∧ Covers (R.setting src) st (R.reading src m prior s f) := by
-  have mem := (readyOf_iff (strandIds_nodup run.1)).mpr (ClauseReads.ready_of_running run)
-  exact cov _ (mem_readyArrivals (fromStart_last m prior) mem) source
 
 /-- The ordinal of a turn on a given execution can be recovered from
 its machine. This makes no uniqueness claim about histories. -/
@@ -211,21 +161,34 @@ example {st : State σ} {arr : ArrivalAt σ} {u v : SValuation}
 
 example {st : State σ} {arr : ArrivalAt σ} {u : SValuation} (cov : CoversUnder σ st arr u) :
     ModelsUnder σ st (arr.frameOf st) u :=
-  ArrivalAt.models_of_covers ⟨u, cov⟩
+  ArrivalAt.modelsUnder_of_coversUnder cov
 
 example {T : Type} (derive : State σ → Obligation → Bool) (heads : Nat → Nat → Option String)
     (b : Body T) (st : State σ) (q : Query T) (o : Obligation)
     (translated : q.toObligation b 0 st = some o) (failed : derive st o = false) :
     prOfStates derive heads [b] (fun _ _ => some st) 0 0 q ≠ true := by
   intro yes
-  exact Bool.false_ne_true (failed.symm.trans yes)
+  obtain ⟨body, hb, branch⟩ := prOfStates_yes (st := st) (by rfl) yes
+  simp at hb
+  subst body
+  simp [translated, failed] at branch
 
-example {C T : Type} [Code C P] [DecidableEq T] (c : C) (env : Env) (tc : TypeCells T)
+/-- The type of CallArrival.answers on this turn, with no condition on
+the other ways to reach the machine. -/
+example {C T : Type} [Code C P] [DecidableEq T] {c : C} {env : Env} (tc : TypeCells T)
     (pr : Nat → Nat → Query T → Bool) (node : P → Option (Nat × Nat))
-    (val : Machine P → Frame P → Valuation) (prior : List (Machine P))
-    (ex : Execution c env (m :: prior)) (ordered : NoneTaken m) :
-    StateAnswersAt c env tc pr node val m := by
-  exact provesHoldsOfCover C P T σ r c env tc
+    (val : Machine P → Frame P → Valuation) {ms : Nat → Machine P} {n : Nat}
+    (run : RunTo c env ms n) (ordered : NoneTaken (ms n))
+    (prog : OwnProgram T) (derive : State σ → Obligation → Bool) (heads : Nat → Nat → Option String)
+    (lookup : Nat → Nat → Option (State σ))
+    (origin : ∀ i j (q : Query T), q.isApart = false → pr i j q = true →
+      prOfStates derive heads prog lookup i j q = true)
+    (frames : Execution c env (ms n :: PrefixInduction.prior ms n) → NoneTaken (ms n) →
+      ∀ sid y g i j, RunningFrame c env (ms n) sid y g → node g.point = some (i, j) →
+      ∃ st a u, r.aligned node lookup (ms n) sid g (PrefixInduction.prior ms n) = some (i, j, st, a) ∧
+        CoversUnder σ st a u ∧ AnswerLaws tc prog derive heads pr (ms n) g i j st a u (val (ms n) g)) :
+    StateAnswersAt c env tc pr node val (ms n) :=
+  answersAt r _ origin (frames (PrefixInduction.actual run) ordered)
 
 end Controls
 
@@ -236,11 +199,22 @@ open HeaderIdentity in
 #guard !answer (head true) (.ne (identity 0) (identity 1))
 
 open HeaderIdentity in
-#guard !prOfStates ObligationProblem.derives heads [] (fun _ _ => some (head true)) 0 3
+#guard !prOfStates ObligationProblem.derives HeaderIdentity.heads [] (fun _ _ => some (head true)) 0 3
   (.le Element.subscript Element.subscript : Query String)
 
 open HeaderIdentity in
-#guard !prOfStates ObligationProblem.derives heads [body] (fun _ _ => none) 0 3
+#guard !prOfStates ObligationProblem.derives HeaderIdentity.heads [body] (fun _ _ => none) 0 3
   (.le Element.subscript Element.subscript)
+
+def changeKeys (v : Valuation) : Valuation := fun i => if i.keyed then v i + 1 else v i
+
+example (v : Valuation) : KeyVals v (changeKeys v) := by
+  intro i plain
+  simp [changeKeys, plain]
+
+#guard changeKeys (values 0) (HeaderIdentity.Element.subscript (g := "$keys")) == 1
+
+open HeaderIdentity in
+#guard answer (head true) (.le 5 5)
 
 end Kernel.ArrivalValues
