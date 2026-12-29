@@ -1,5 +1,5 @@
 struct Cell {
-  value: u64;
+  value: Box<u64>;
 }
 
 fn probe(s: &Segments<Cell>, i: u64, j: u64) -> result: u64 writes(s) {
