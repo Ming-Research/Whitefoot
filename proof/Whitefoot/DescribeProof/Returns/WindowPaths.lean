@@ -23,7 +23,7 @@ private theorem selected_walk {idx : String → Option Int} {parent : Held} {ful
   cases start with
   | ref => exact ⟨nonempty, by simp [selectedPlace, nonempty, here, walk, Place.below]⟩
   | range b es ks i rest z u q index pos elem get =>
-    exact ⟨rfl, by simp [selectedPlace, index, pos, elem, derefStep, get, nonempty, here, walk, Place.below]⟩
+    exact ⟨rfl, by simp [selectedPlace, index, pos, guard, elem, derefStep, get, nonempty, here, walk, Place.below]⟩
 
 theorem range_walk_base {b : RunBase} {es ks : List Place}
     (target : targetAt σ st v s tg (.range b es ks) ty = true)

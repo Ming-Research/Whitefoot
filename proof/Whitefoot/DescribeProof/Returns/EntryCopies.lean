@@ -104,6 +104,24 @@ theorem passed_roots (begun : Begun w first before args)
     rw [same] at old
     exact Ongoing.young (w := w) (a := w.call.act) (x := z) (Nat.le_refl _) old
 
+/-- The last binding after the return row already belonged to the
+first machine of the callee. This also applies to temporary arguments. -/
+theorem copy_bound (begun : Begun w first before args)
+    (path : DirectPath R.code R.env w.call.strand w.call.depth first n)
+    (reach : R.Reached n) (run : RunningFrame R.code R.env n w.call.strand st f)
+    (ran : R.result n st f = .ok store evs ctl)
+    {x : String} {v : Held} {ts : List Place} (given : (entryName x, v) ∈ args) (ht : v.targets = some ts) :
+    w.At n ∧ ∃ i, i < first.trace.size ∧
+      lastBind (n.afterRow w.call.strand store evs).trace (.binding w.call.act (entryName x)) =
+        some (i, ts, v.support) := by
+  obtain ⟨last, new, trace, spared⟩ := begun.under.through begun.reached path reach run ran
+  obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt begun.reached _ v ts (begun.root given) ht
+  have kept : lastBind (n.afterRow w.call.strand store evs).trace (.binding w.call.act (entryName x)) =
+      some (i, ts, v.support) := by
+    rw [trace]
+    exact Ongoing.bound_through (w := w) (.inr ⟨x, rfl⟩) new bound spared
+  exact ⟨last, i, OtherSteps.last_below bound, kept⟩
+
 /-- An entry copy's targets and support are at roots the caller can
 read. Their paths keep their heads, with a strict bound only for targets. -/
 theorem copy_heads (begun : Begun w first before args)
@@ -119,12 +137,7 @@ theorem copy_heads (begun : Begun w first before args)
   have roots := begun.under.passed_old begun.reached ready act (begun.root given) ht
   have old : ∀ z ∈ ts ++ v.support.places, w.Old z.root := fun z hz =>
     (List.mem_append.mp hz).elim (roots.1 z) (roots.2 z)
-  obtain ⟨last, new, trace, spared⟩ := begun.under.through begun.reached path reach run ran
-  obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt begun.reached _ v ts (begun.root given) ht
-  have kept : lastBind (n.afterRow w.call.strand store evs).trace (.binding w.call.act (entryName x)) =
-      some (i, ts, v.support) := by
-    rw [trace]
-    exact Ongoing.bound_through (w := w) (.inr ⟨x, rfl⟩) new bound spared
+  obtain ⟨last, i, early, kept⟩ := copy_bound begun path reach run ran given ht
   have start := inv_reaches begun.reached.2.2.1 (inv_start R.code)
   have steps := StepHeads.reaches_path (CallScope.reaches_of_above path.above) start
   have steps := steps.row start (inv_reaches run.1 (inv_start R.code)) ran w.call.strand
@@ -150,8 +163,8 @@ theorem copy_heads (begun : Begun w first before args)
   rcases alive_or_absent begun path reach run ran steps (old z mem) above with live | ⟨a, b⟩
   · rcases part with ⟨target, ne⟩ | support
     · have lt : d.path.length < z.path.length := Nat.lt_of_not_ge fun le => ne (FitEdit.same_of_cover above le)
-      simpa only [Machine.afterRow_store] using steps.valid valid kept (OtherSteps.last_below bound) target live above lt
-    · simpa only [Machine.afterRow_store] using steps.support valid kept (OtherSteps.last_below bound) support live above
+      simpa only [Machine.afterRow_store] using steps.valid valid kept early target live above lt
+    · simpa only [Machine.afterRow_store] using steps.support valid kept early support live above
   · rw [a, b]
     exact .same _
 
