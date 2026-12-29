@@ -80,7 +80,7 @@ private theorem owned_types {I : ChapterInput} {os : List (MT × Owned)}
     obtain ⟨ts, read, eq⟩ := ih rest
     cases ty with
     | owned t =>
-      exact ⟨t :: ts, by simp [List.mapM_cons, MT.ownedTy?, read], by simp [eq]⟩
+      exact ⟨t :: ts, by rw [List.mapM_cons, read]; rfl, by simp [eq]⟩
     | _ => cases fits
 
 /-- The same ordered list supplies both evaluator guards. The parameter
