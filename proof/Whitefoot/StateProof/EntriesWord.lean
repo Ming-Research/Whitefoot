@@ -52,25 +52,23 @@ map in it, which a path of the target or a step of the types leads to. -/
 theorem number_at_map {src : RangeSource} {base : Option Place} {parent capture : Option Held}
     {ty rootTy : Option σ.Ty} {version : Option Owned} {mapPath : SPath}
     (found : src.number σ base parent capture ty rootTy version path mapPath = some w) :
-    ∃ base' parent' rootTy' version', ((∃ u, version' = some u) → ∃ u, version = some u) ∧
-      src.numberAtMap σ base' parent' capture (ty.bind σ.referent) rootTy' version' path = some w := by
+    ∃ src' base' parent' rootTy' version', ((∃ u, version' = some u) → ∃ u, version = some u) ∧
+      RangeSource.numberAtMap src' σ base' parent' capture (ty.bind σ.referent) rootTy' version' path = some w := by
   unfold RangeSource.number RangeSource.numberUnder at found
   rcases Growing.orElse_cases found with found | found
   · unfold RangeSource.numberFor at found
     split at found
-    · exact ⟨_, _, _, _, id, found⟩
+    · exact ⟨_, _, _, _, _, id, found⟩
     · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
-      obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
       obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
       obtain ⟨u, here, found⟩ := Option.bind_eq_some_iff.1 found
       obtain ⟨⟨_, _⟩, _, found⟩ := List.exists_of_findSome?_eq_some found
-      exact ⟨_, _, _, _, fun _ => ⟨u, here⟩, found⟩
+      exact ⟨_, _, _, _, _, fun _ => ⟨u, here⟩, found⟩
   · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
-    obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨u, here, found⟩ := Option.bind_eq_some_iff.1 found
     obtain ⟨⟨_, _, _⟩, _, found⟩ := List.exists_of_findSome?_eq_some found
-    exact ⟨_, _, _, _, fun _ => ⟨u, here⟩, found⟩
+    exact ⟨_, _, _, _, _, fun _ => ⟨u, here⟩, found⟩
 
 /-- A number recovered from a saved reference has the key sets of that reference. -/
 theorem saved_keys {base : Option Place} {parent : Option Held} {ty : Option σ.Ty} {h : Held}
@@ -103,7 +101,7 @@ theorem number_keys {src : RangeSource} {base : Option Place} {parent capture : 
     {ty rootTy : Option σ.Ty} {version : Option Owned} {mapPath : SPath}
     (found : src.number σ base parent capture ty rootTy version path mapPath = some w) :
     (capture.map Held.selectors).getD [] = w.keys := by
-  obtain ⟨base, parent, rootTy, version, _, at_⟩ := number_at_map found
+  obtain ⟨src, base, parent, rootTy, version, _, at_⟩ := number_at_map found
   cases capture with
   | none => simp [RangeSource.numberAtMap] at at_
   | some h =>
