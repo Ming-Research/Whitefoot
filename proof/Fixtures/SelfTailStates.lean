@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.PassedValid
 import Whitefoot.ReadyArrivals
 import Fixtures.StateJudgments
 import Fixtures.CallForms
@@ -138,6 +139,8 @@ private def exchangeTrace (omitFirst : Bool) : Bool := Id.run do
   let selects := fun (m : Machine (Kernel.Prelude.CallPoint SourcePt)) (r : Root) (p : Place) =>
     m.store.root? r == some (.ref p) && (lastBind m.trace r).any (fun b => b.2.1 == [p]) &&
       refValid m.trace r
+  let some first := ms.find? (fun m => selects m old x) | return false
+  let some (index, targets, support) := lastBind first.trace old | return false
   let pending := ms.any fun n => (n.strand? []).any fun t =>
     match t.pending with
     | [.drop a] => a == ([], 1) && selects n old x && selects n new y
@@ -150,6 +153,9 @@ private def exchangeTrace (omitFirst : Bool) : Bool := Id.run do
         f.act == ([], 2) && caller.act == ([], 0) && st.pending.isEmpty &&
           selects m new y && selects m other (if omitFirst then y else x) &&
           !refValid m.trace old && (m.store.root? old).isNone &&
+          lastBind m.trace old == some (index, targets, support) &&
+          targets == [x] && targets != [y] &&
+          (m.trace.toList.drop first.trace.size).all (CallWrites.selectionSurvives old targets support) &&
           m.store.get? x == some (.owned (CallForms.codeV 3)) &&
           m.store.get? y == some (.owned (CallForms.codeV 7)) &&
           match execRow st.reach (Code.rowAt l.code f.point f.act) m.store [] with

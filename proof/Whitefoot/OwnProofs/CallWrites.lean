@@ -1632,26 +1632,27 @@ theorem Ongoing.At.steps (at' : w.At m) (start : Reaches R.code R.env (Machine.s
     refine ⟨last, first ++ second, by rw [more, grows, Array.append_assoc]; simp, fun e he => ?_⟩
     exact (List.mem_append.mp he).elim (all e) (also e)
 
-/-- A replacement strictly increases the activation number. When the
-original frame runs again, every intervening step spared its entry copies,
-even if a nested call or another strand transferred. -/
-theorem Ongoing.At.steps_same (at' : w.At m) (start : Reaches R.code R.env (Machine.start R.code) m)
+/-- Each event spares the old roots and the entry copies of the activation
+current at that step. Its number lies between those at the endpoints. -/
+theorem Ongoing.At.steps_across (at' : w.At m) (start : Reaches R.code R.env (Machine.start R.code) m)
     (path : ReachesAbove R.code R.env w.call.strand w.call.depth m n) (reach : R.Reached n)
     (goes : w.below = [] → n.ended = none)
-    (same : ∀ k le, (w.atNumber k le).At n → k = w.call.act.2) :
-    w.At n ∧ ∃ new : List Event, n.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Spares e := by
+    : ∃ k le, (w.atNumber k le).At n ∧ ∃ new : List Event, n.trace = m.trace ++ new.toArray ∧
+      ∀ e ∈ new, ∃ j hj, j ≤ k ∧ (w.atNumber j hj).Spares e := by
+  suffices ∀ a ha, (w.atNumber a ha).At m → ∃ k le, (w.atNumber k le).At n ∧ a ≤ k ∧
+      ∃ new : List Event, n.trace = m.trace ++ new.toArray ∧
+        ∀ e ∈ new, ∃ j hj, j ≤ k ∧ (w.atNumber j hj).Spares e by
+    obtain ⟨k, le, last, _, rest⟩ := this _ (Nat.le_refl _) at'
+    exact ⟨k, le, last, rest⟩
+  clear at'
   induction path with
-  | refl => exact ⟨at', [], by simp, fun _ he => by cases he⟩
+  | refl => exact fun a ha at' => ⟨a, ha, at', Nat.le_refl _, [], by simp, fun _ he => by cases he⟩
   | step m m' n src step deep rest ih =>
+    intro a ha at'
     have here : R.Reached m := reach.earlier start (CallScope.reaches_of_above (.step _ _ _ src step deep rest))
     have next : R.Reached m' := reach.earlier (start.tail step) (CallScope.reaches_of_above rest)
     obtain ⟨k, le, now⟩ := at'.forward here (next.edge here.2.2.1 step) step deep
-    obtain ⟨j, hj, last⟩ := now.along (start.tail step) rest reach
-    change k ≤ j at hj
-    have eq := same j (Nat.le_trans le hj) last
-    have back : k = w.call.act.2 := Nat.le_antisymm (by rw [eq] at hj; exact hj) le
-    subst k
-    have one : ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Spares e := by
+    have one : ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, (w.atNumber a ha).Spares e := by
       cases src with
       | strand s =>
         have byStep : stepBy R.code R.env m s = some m' := step
@@ -1671,9 +1672,29 @@ theorem Ongoing.At.steps_same (at' : w.At m) (start : Reaches R.code R.env (Mach
         rw [List.mem_singleton.mp he]
         constructor <;> intros <;> contradiction
     obtain ⟨first, grows, all⟩ := one
-    obtain ⟨last, second, more, also⟩ := ih now (start.tail step) reach goes same
-    refine ⟨last, first ++ second, by rw [more, grows, Array.append_assoc]; simp, fun e he => ?_⟩
-    exact (List.mem_append.mp he).elim (all e) (also e)
+    obtain ⟨j, hj, last, upper, second, more, also⟩ :=
+      ih (start.tail step) reach goes k (Nat.le_trans ha le) now
+    have between := Nat.le_trans le upper
+    refine ⟨j, hj, last, between, first ++ second, by rw [more, grows, Array.append_assoc]; simp,
+      fun e he => ?_⟩
+    exact (List.mem_append.mp he).elim (fun earlier => ⟨a, ha, between, all e earlier⟩) (also e)
+
+/-- A replacement strictly increases the activation number. When the
+original frame runs again, every intervening step spared its entry copies,
+even if a nested call or another strand transferred. -/
+theorem Ongoing.At.steps_same (at' : w.At m) (start : Reaches R.code R.env (Machine.start R.code) m)
+    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m n) (reach : R.Reached n)
+    (goes : w.below = [] → n.ended = none)
+    (same : ∀ k le, (w.atNumber k le).At n → k = w.call.act.2) :
+    w.At n ∧ ∃ new : List Event, n.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Spares e := by
+  obtain ⟨k, le, last, new, grows, all⟩ := at'.steps_across start path reach goes
+  have eq := same k le last
+  subst k
+  refine ⟨last, new, grows, fun e he => ?_⟩
+  obtain ⟨j, hj, upper, saved⟩ := all e he
+  have eq := Nat.le_antisymm hj upper
+  subst j
+  exact saved
 
 /-- The call a step makes, as `Ongoing` states it: its selected places are the
 ones it writes at (`CallScope.CallWritten`). -/
@@ -1872,6 +1893,40 @@ theorem Ongoing.valid_through {r : Root} (kept : w.Kept r) {ts : List Place} {ba
     (all : ∀ e ∈ new, w.Spares e) :
     lastBind (t ++ new.toArray) r = some (i, ts, base) ∧ refValid (t ++ new.toArray) r = true :=
   valid_over new bound valid fun e he => (all e he).preservesRef kept roots places targets support
+
+/-- What survives for a clause whose original holder may have left scope.
+Scope ends still invalidate the selected roots, range base and selecting keys.
+Atomic completion is checked on the original strand. -/
+def selectionSurvives (r : Root) (ts : List Place) (base : RefSupport) (e : Event) : Bool :=
+  !completesState r ts base e &&
+    match invEvOf (fun _ => none) e with
+    | some ev => !(ts.any (invalidates machineRel ev)) && !(base.endedBy ev)
+    | none => true
+
+omit [Code C P] [DecidableEq Ty] in
+theorem Ongoing.Spares.selection {e : Event} (spares : w.Spares e) (x : String)
+    {ts : List Place} {base : RefSupport} (roots : ∀ q ∈ ts, w.Old q.root)
+    (places : ∀ q ∈ base.places, w.Old q.root)
+    (targets : ∀ c, w.chosen c → ∀ q ∈ ts, machineRel.properPrefix c q = false)
+    (support : ∀ c, w.chosen c → ∀ q ∈ base.places, c.covers q = false) (r : Root) :
+    selectionSurvives r ts base e = true := by
+  have safe := spares.preservesRef (ts := ts) (base := base) (r := .binding w.call.act (entryName x))
+    (.inr ⟨x, rfl⟩) roots places targets support
+  have no : completesState r ts base e = false := by
+    unfold completesState
+    split
+    · rename_i o kind
+      have apart : ((ts ++ base.places).any fun q => q.root == .state o) = false :=
+        StrandLocal.any_eq_false_of fun q hq => beq_false_of_ne (safe.completes o kind q hq)
+      rw [apart, Bool.and_false]
+    · rfl
+  unfold selectionSurvives
+  rw [no]
+  cases inv : invEvOf (fun _ => none) e with
+  | none => rfl
+  | some ev =>
+    obtain ⟨one, two, _⟩ := safe.nothing ev inv
+    simp [one, two]
 
 end CallWrites
 end Kernel

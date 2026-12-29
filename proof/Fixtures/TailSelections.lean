@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.PassedValid
 import Fixtures.OwnershipCounterexamples
 
 /-!
@@ -122,5 +123,27 @@ def staleArg (k : ArgKind) (x y : String) : Lowered :=
   (argsMatchAt (staleArg .one "q" "a") (1, 4)) (some false)
 #eval expectEq "a stale argument does not realize its node"
   (firstUnrealized (staleArg .plain "q" "a")) (some "function 1 node 4: what it leaves")
+
+/-- Only the holder can leave scope without invalidating the selection.
+An empty range still depends on its base and a keyed selection on its key. -/
+private def selectionChecks : Bool :=
+  let holder := Root.binding ([], 1) (entryName "p")
+  let target := Place.binding ([], 0) "x"
+  let key := Place.binding ([], 0) "key"
+  let obj : ObjId := ([], 0)
+  let state : Place := ⟨.state obj, []⟩
+  let kept := fun ts base kind =>
+    CallWrites.selectionSurvives holder ts base ⟨[], kind, [], false⟩
+  kept [target] ⟨none, []⟩ (.scopeEnd [holder]) &&
+  !kept [target] ⟨none, []⟩ (.scopeEnd [target.root]) &&
+  !kept [target] ⟨none, []⟩ (.access { kind := .consume, place := target }) &&
+  kept [target] ⟨none, []⟩ (.access { kind := .write, place := target }) &&
+  !kept [target] ⟨none, [key]⟩ (.access { kind := .write, place := key }) &&
+  !kept [] ⟨some target.run, []⟩ (.access { kind := .write, place := target }) &&
+  !kept [state] ⟨none, []⟩ (.atomicEnd obj) &&
+  CallWrites.selectionSurvives holder [state] ⟨none, []⟩ ⟨[1], .atomicEnd obj, [1], false⟩
+
+#guard selectionChecks
+#print axioms Kernel.CallWrites.Begun.selection
 
 end OwnTail

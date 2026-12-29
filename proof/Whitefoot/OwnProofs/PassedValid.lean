@@ -175,6 +175,41 @@ theorem Begun.root {w : Ongoing R} {before : Store} {args : List (String × Held
   rw [h.stored]
   exact bindArgs_lookup _ _ _ h.distinct mem
 
+/-- The binding event is in the entry history. The suffix is exactly
+the trace added since that history, including the last row. -/
+structure ContractSelection (entry finish : History) (r : Root) (ts : List Place)
+    (base : RefSupport) : Prop where
+  recorded : ExitFacts.recorded entry 0 r ts base
+  valid : refValid entry r = true
+  kept : ∃ events : List Event, finish = entry ++ events.toArray ∧
+    ∀ e ∈ events, selectionSurvives r ts base e = true
+
+/-- A contract keeps the original selection even when the physical holder
+has been dropped. The last frame may bind the same name to another place. -/
+theorem Begun.selection {w : Ongoing R} {before store : Store} {args : List (String × Held)}
+    {evs : List RowEvent} {ctl : Control P} (h : Begun w m₁ before args)
+    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs ctl)
+    {x : String} {v : Held} {ts : List Place} (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
+    (targets : ∀ c, w.chosen c → ∀ q ∈ ts, machineRel.properPrefix c q = false)
+    (support : ∀ c, w.chosen c → ∀ q ∈ v.support.places, c.covers q = false) :
+    ContractSelection m₁.trace (n.afterRow w.call.strand store evs).trace
+      (.binding w.call.act (entryName x)) ts v.support := by
+  obtain ⟨_, _, run₁, act⟩ := h.running
+  obtain ⟨roots, places⟩ := h.under.passed_old h.first h.reached run₁ act (h.root passed) ht
+  obtain ⟨k, le, last, new, grows, all⟩ :=
+    h.under.steps_across h.reached.2.2.1 path reach fun _ => run.2.1
+  obtain ⟨more, longer, rows⟩ :=
+    ExitSeparate.afterRow_new n w.call.strand store evs (ExitHistory.recording reach)
+  refine ⟨ExitHistory.recordedAt h.reached _ v ts (h.root passed) ht, h.valid _ v ts passed ht,
+    new ++ more, by rw [longer, grows, Array.append_assoc]; simp, fun e he => ?_⟩
+  rcases List.mem_append.mp he with earlier | later
+  · obtain ⟨j, hj, _, saved⟩ := all e earlier
+    exact saved.selection (ts := ts) (base := v.support) x roots places targets support _
+  · obtain ⟨ev, mem, kind⟩ := rows e later
+    have saved := last.row reach (allAgree_of_agreeing returnAgrees R n reach) run res mem kind
+    exact saved.selection (ts := ts) (base := v.support) x roots places targets support _
+
 /-- **A reference an activation was passed is valid at its return.** The entry
 binding is the one the activation began with, once its last row has run, where
 no place its written paths select lies strictly above what the reference
