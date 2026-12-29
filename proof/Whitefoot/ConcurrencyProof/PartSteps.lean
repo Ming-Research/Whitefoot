@@ -76,9 +76,8 @@ private theorem claims (m : Machine P) (a : Store) (xs : List Access) :
     | true =>
       cases x.place.root with
       | word w =>
-        have eq : ({m with store := a} : Machine P).obj? w = m.obj? w := rfl
-        rw [eq]
-        cases m.obj? w with
+        simp only [Machine.obj?]
+        cases (m.objects.find? (·.1 == w)).map Prod.snd with
         | none => exact ih m
         | some ob => exact ih (m.setObj w {ob with claims := ob.claims + 1})
       | _ => exact ih m
@@ -123,9 +122,15 @@ theorem row [Code C P] {c : C} {y : StrandId} {events : List RowEvent}
   refine ⟨n, fun i => ?_⟩
   have atY : ({m with store := s i} : Machine P).strand? y = some st := found
   have ex : ({m with store := s i} : Machine P).exhausted env = false := room
-  have reach : ({st with steps := st.steps + 1} : Strand P).reach = st.reach := rfl
-  simp only [stepStrand, running, atY, active, ex, Bool.false_eq_true, ↓reduceIte,
-    pending, mode, rowStep, stack, reach, runs i, Vary.emit_on, claims]
+  have runRow (z : Machine P) (on_ : z.ended = none) (at_ : z.strand? y = some st)
+      (space : z.exhausted env = false) :
+      stepStrand c env z y = rowStep c env z {st with steps := st.steps + 1} := by
+    simp only [stepStrand, on_, at_, active, space, Bool.false_eq_true, ↓reduceIte, pending, mode]
+  rw [runRow {m with store := s i} running atY ex, rowStep_ok (m := {m with store := s i}) (c := c) (st := {st with steps := st.steps + 1})
+    (f := f) (fs := fs) (s₁ := t i) (evs := events) (ctl := ctl) stack (runs i)]
+  change applyControl env ((({m with store := t i} : Machine P).emit st.id
+    (events.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses events)) _ _ _ _ _ _ = _
+  rw [Vary.emit_on, claims]
   exact all i
 
 end PartSteps
