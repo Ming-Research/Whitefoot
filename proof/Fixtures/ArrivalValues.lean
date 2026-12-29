@@ -1,7 +1,7 @@
 import Fixtures.Examples
 import Fixtures.HeaderIdentities
 import Whitefoot.ArrivalValues
-import Whitefoot.SafetyProof.PrefixInduction
+import Whitefoot.SafetyProof.SelectedPrefix
 import Whitefoot.WalkClosure
 
 /-! # Reading captured values at an arrival -/
@@ -9,54 +9,6 @@ import Whitefoot.WalkClosure
 namespace Kernel.ArrivalValues
 
 open ReadyArrivalsProof
-
-/-- The ordinal of a turn on a given execution can be recovered from
-its machine. This makes no uniqueness claim about histories. -/
-theorem oneRun {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {n : Nat}
-    (run : RunTo c env ms n) (v : Nat → Frame P → Valuation) :
-    ∃ val : Machine P → Frame P → Valuation, ∀ i ≤ n, val (ms i) = v i := by
-  classical
-  have inc : ∀ i < n, (ms i).taken < (ms (i + 1)).taken := by
-    intro i hi
-    obtain ⟨s, step⟩ := run.2 i hi
-    have earlier : RunTo c env ms i := ⟨run.1, fun j hj => run.2 j (Nat.lt_trans hj hi)⟩
-    exact StrandSteps.taken_lt (execution_reaches (PrefixInduction.actual earlier) _ _ (fromStart_last _ _)) step
-  have grows : ∀ j ≤ n, ∀ i < j, (ms i).taken < (ms j).taken := by
-    intro j
-    induction j with
-    | zero => intro _ i hi; omega
-    | succ j ih =>
-      intro hj i hi
-      have lt := inc j hj
-      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with h | rfl
-      · exact Nat.lt_trans (ih (by omega) i h) lt
-      · exact lt
-  refine ⟨fun m => v (Classical.epsilon fun j => j ≤ n ∧ ms j = m), ?_⟩
-  intro i hi
-  have unique : ∀ j, j ≤ n ∧ ms j = ms i → j = i := by
-    rintro j ⟨hj, eq⟩
-    rcases Nat.lt_trichotomy j i with h | h | h
-    · exact False.elim ((Nat.ne_of_lt (grows i hi j h)) (congrArg Machine.taken eq))
-    · exact h
-    · exact False.elim ((Nat.ne_of_lt (grows j hj i h)) (congrArg Machine.taken eq.symm))
-  have ex : ∃ j, j ≤ n ∧ ms j = ms i := ⟨i, hi, rfl⟩
-  exact congrArg v (unique _ (Classical.epsilon_spec ex))
-
-/-- The established ownership interface can consume the rows and
-transports on just the steps that were taken. -/
-theorem onRun {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
-    {ms : Nat → Machine P} {n : Nat} (static : R.Static)
-    (rows : ∀ i, i < n → R.RealizesAt (ms i))
-    (edges : ∀ i, i < n → ∀ src, stepAt R.code R.env (ms i) src = some (ms (i + 1)) →
-      R.Carries (ms i) src (ms (i + 1))) :
-    RealizesOn (fun m => ∃ i < n, m = ms i)
-      (fun u s v => ∃ i < n, u = ms i ∧ v = ms (i + 1) ∧ stepAt R.code R.env u s = some v)
-      R.code R.env R.tc R.pr R.prog R.nodeOf R.val := by
-  apply static.realizes
-  · rintro _ ⟨i, hi, rfl⟩
-    exact rows i hi
-  · rintro _ src _ ⟨i, hi, rfl, rfl, step⟩
-    exact edges i hi src step
 
 /-- A row is due only at a turn that actually supplied a step. -/
 example {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
@@ -66,11 +18,8 @@ example {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
     (checks : R.Static) (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
     (rows : ∀ i, i < n → R.RealizesAt (ms i))
     (edges : ∀ i, i < n → R.Carries (ms i) (sources i) (ms (i + 1))) :
-    R.Arrived (ms n) := by
-  have reach := execution_reaches (PrefixInduction.actual run) _ _ (fromStart_last _ _)
-  apply Realized.Arrived.of_past checks reach constants
-  · exact rows
-  · exact edges
+    R.ArrivedOn ms sources n :=
+  ⟨⟨run.1, taken⟩, checks, constants, rows, edges⟩
 
 open Probe
 
