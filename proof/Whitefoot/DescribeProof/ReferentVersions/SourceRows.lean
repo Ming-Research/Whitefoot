@@ -244,7 +244,7 @@ theorem signature_entry {row : RowRegion} {store : Store} {p : Place}
     (held : captureTyped σ ty d.mode store p h = true) (member : row ∈ d.writes) (eval : Term → Option Int) :
     ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
       CutSelects σ ty h (row.region eval) e.path ∧ CutSelects σ ty h (row.reached.region eval) e.path := by
-  obtain ⟨c, hc, root, write, _, ts, resolved, goes⟩ :=
+  obtain ⟨c, hc, root, write, _, ts, resolved, goes, _⟩ :=
     listed.rows _ _ constant_read row (List.mem_append_right _ member)
   have resolved : o.resolve ⟨.refParam c.root, c.steps⟩ = some (.path ⟨.refParam d.parameter, ts⟩) := by
     rw [root]
