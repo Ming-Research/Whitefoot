@@ -129,22 +129,6 @@ theorem placeSelects_of_read {src : Source} {prm : RowParams} {subscripted : σ.
   | none => rw [ht] at h'; exact Bool.noConfusion h'
   | some t => rw [ht] at h'; exact ⟨t, rfl, stepsSelect_of_read fields measures slots steps t h'⟩
 
-/-- An edge's releases are whole bindings where the rows give each as one,
-with a walk of its own. -/
-theorem releases_whole {prm : RowParams} {pt : SourcePt} {gone : List String}
-    {l : List (String × (Owned → List ObjId))}
-    (h : ∀ act, prm.release pt act gone = l.map fun e => (Place.binding act e.1, e.2)) (act : ActId) :
-    (prm.release pt act gone).map (·.1) = (releasedRoots prm pt gone).map (Place.binding act) := by
-  have e : releasedRoots prm pt gone = l.map (·.1) := by
-    unfold releasedRoots
-    rw [h]
-    clear h
-    induction l with
-    | nil => rfl
-    | cons b l ih => exact congrArg (List.cons b.1) ih
-  rw [e, h, List.map_map, List.map_map]
-  rfl
-
 /-- A program that constructs, matches and destructures no value and propagates
 nothing asks of its places alone. -/
 theorem PlacesRead.of_places {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
@@ -155,8 +139,7 @@ theorem PlacesRead.of_places {src : Source} {prm : RowParams} {sp : SourceStateP
     (noParts : (src.fns.all fun f => (statementsOf f).all fun x =>
       (armsOf x.2).isEmpty && !hasNode x.2.stmt.kids "fieldbind_list" && (propagated? x.2.stmt).isNone) = true)
     (single : (src.fns.all fun f => decide (f.results.length = 1)) = true)
-    (releases : ∀ (pt : SourcePt) (act : ActId) (gone : List String),
-      (prm.release pt act gone).map (·.1) = (releasedRoots prm pt gone).map (Place.binding act))
+    (releases : ReleasesEach prm)
     (remains : ∀ (pt : SourcePt) (act : ActId) (ended : List String), prm.remaining pt act ended = none) :
     PlacesRead src prm sp where
   places f hf := ⟨rootTy f, pageTy, pages, types f hf, places f hf⟩
@@ -204,8 +187,7 @@ theorem PlacesRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePa
     (types : ∀ f ∈ src.fns, AllGiven (typeEquations prm sp src f (rootTy f) fun _ => none))
     (fields : ∀ s, prm.step src s = none) (measures : ∀ s, prm.measure src s = none)
     (slots : ∀ t s sub, subscripted t = true → prm.subscript src s = some sub → SlotSelects σ t sub)
-    (releases : ∀ (pt : SourcePt) (act : ActId) (gone : List String),
-      (prm.release pt act gone).map (·.1) = (releasedRoots prm pt gone).map (Place.binding act))
+    (releases : ReleasesEach prm)
     (remains : ∀ (pt : SourcePt) (act : ActId) (ended : List String), prm.remaining pt act ended = none) :
     PlacesRead src prm sp := by
   refine PlacesRead.of_places PageTypes.none types (fun f hf x hx p hp => ?_) facts.noConstruction facts.noParts
@@ -232,16 +214,17 @@ theorem firstCasePlaces_read :
     PlacesRead firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) := by
   refine PlacesRead.of_facts firstCasePlaceFacts
     (fun f hf => gives_of_givesB (List.all_eq_true.mp firstCaseTypingFacts.expressions f hf))
-    (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ h => ?_) (fun pt act gone => ?_) (fun _ _ _ => rfl)
+    (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ h => ?_) (fun pt => ?_) (fun _ _ _ => rfl)
   · have h' : (none : Option Subscript) = some _ := h
     exact absurd h' (by simp)
-  · refine releases_whole (l := gone.filterMap fun b => (firstCaseLive.find? (·.1 == (pt.fn, b))).map fun e =>
-      (b, releaseWalk firstCaseCells e.2)) (fun act => ?_) act
+  · refine ⟨fun b => (firstCaseLive.find? (·.1 == (pt.fn, b))).map fun e => releaseWalk firstCaseCells e.2,
+      fun act gone => ?_⟩
     show releasesOf firstCaseLive pt act gone = _
     unfold releasesOf
-    rw [List.map_filterMap]
     congr 1
     funext b
+    show _ = ((firstCaseLive.find? (·.1 == (pt.fn, b))).map fun e => releaseWalk firstCaseCells e.2).map fun w =>
+      (Place.binding act b, w)
     rw [Option.map_map]
     rfl
 
@@ -255,38 +238,46 @@ theorem secondCasePlaceFacts :
   noParts := by decide +kernel
   single := by decide +kernel
 
+theorem runOf?_array {t : MT} {x : Ty × Nat} (h : arrayOf? t = some x) : runOf? t = none := by
+  unfold arrayOf? at h
+  split at h
+  · rfl
+  · cases h
+
 /-- The slot the second case's setting gives an offset of an array is the one
 its rows select. -/
 theorem secondCase_slots {t : MT} (array : (arrayOf? t).isSome = true) :
     SlotSelects secondCaseStateSetting t directSubscript := by
-  intro w hw
+  intro w _
   obtain ⟨⟨e, n⟩, ha⟩ := Option.isSome_iff_exists.mp array
-  have typed : secondCaseTyped w t = true := hw
-  unfold secondCaseTyped at typed
-  rw [ha] at typed
-  cases hs : w.arraySlots with
-  | none => rw [hs] at typed; exact absurd typed (by simp)
-  | some ps =>
-    rw [hs] at typed
-    simp only [Option.any_some, Bool.and_eq_true, beq_iff_eq] at typed
-    refine ⟨n, 0, 0, ?_, fun h => absurd h (by simp [directSubscript]), fun _ => ⟨rfl, rfl⟩, fun z hz => ⟨z, ?_, rfl⟩⟩
-    · show secondCaseRelSetting.measure t "len" w = some (n : Int)
-      simp [secondCaseRelSetting, ha]
-    · show secondCaseRelSetting.slot t w (z : Int) = some z
-      simp [secondCaseRelSetting, ha, hs, typed.1, hz]
+  refine ⟨n, 0, 0, ?_, fun h => absurd h (by simp [directSubscript]), fun _ => ⟨rfl, rfl⟩, fun z hz => ⟨z, ?_, ?_⟩⟩
+  · show secondCaseRelSetting.measure t "len" w = some (n : Int)
+    simp [secondCaseRelSetting, lengthOf?, runOf?_array ha, ha]
+  · show secondCaseRelSetting.slot t w (z : Int) = some z
+    simp [secondCaseRelSetting, lengthOf?, runOf?_array ha, ha, hz]
+  · show (if (runOf? t).isSome then [] else [Layout.slots]) ++ [z] = [Layout.slots] ++ [z]
+    rw [runOf?_array ha]
+    rfl
 
 /-- The second case's rows and its setting select the same places. -/
 theorem secondCasePlaces_read :
     PlacesRead secondCaseSource secondCaseParams (secondCaseStateParams secondCaseSource) := by
   refine PlacesRead.of_facts secondCasePlaceFacts
     (fun f hf => gives_of_givesB (List.all_eq_true.mp secondCaseTypingFacts.expressions f hf))
-    (fun _ => rfl) (fun _ => rfl) (fun t _ sub array h => ?_) (fun pt act gone => ?_) (fun _ _ _ => rfl)
+    (fun _ => rfl) (fun _ => rfl) (fun t _ sub array h => ?_) (fun pt => ?_) (fun _ _ _ => rfl)
   · have h' : some directSubscript = some sub := h
     cases h'
     exact secondCase_slots array
-  · refine releases_whole (l := (gone.filter fun b => secondCaseLive.contains (pt.fn, b)).map fun b =>
-      (b, secondCaseWalk)) (fun act => ?_) act
-    rw [List.map_map]
-    rfl
+  · refine ⟨fun b => if secondCaseLive.contains (pt.fn, b) then some secondCaseWalk else none, fun act gone => ?_⟩
+    show (gone.filter fun b => secondCaseLive.contains (pt.fn, b)).map (fun b => (Place.binding act b, secondCaseWalk)) =
+      gone.filterMap fun b => (if secondCaseLive.contains (pt.fn, b) then some secondCaseWalk else none).map fun w =>
+        (Place.binding act b, w)
+    induction gone with
+    | nil => rfl
+    | cons b gone ih =>
+      cases e : secondCaseLive.contains (pt.fn, b) with
+      | true => simp only [List.filter_cons, List.filterMap_cons, e, ↓reduceIte, List.map_cons, Option.map_some, ih]
+      | false =>
+        simp only [List.filter_cons, List.filterMap_cons, e, Bool.false_eq_true, ↓reduceIte, Option.map_none, ih]
 
 end Kernel

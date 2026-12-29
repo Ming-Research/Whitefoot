@@ -3,6 +3,7 @@ import Whitefoot.ConcurrencyProof.SerialFirst
 import Whitefoot.ConcurrencyProof.SerialBeside
 import Whitefoot.ConcurrencyProof.JoinAvailable
 import Whitefoot.ConcurrencyProof.JoinStorage
+import Whitefoot.ConcurrencyProof.JoinCopies
 
 /-!
 # Where a step of the running member starts
@@ -133,7 +134,70 @@ end kept
 /-! ## Writes of the cells -/
 
 section fill
-variable {s s' : Store} {p : Place} {h : Option Held}
+variable {s s' t : Store} {p : Place} {h : Option Held}
+
+/-- A place takes the value it holds. -/
+theorem held_takes {w : Owned} (get : s.get? p = some (.owned w)) : s.takesAt p w = true := by
+  obtain ⟨r, path⟩ := p
+  rcases rel_nil_or_snoc path with h | ⟨q, i, h⟩
+  · subst path
+    simp [Store.takesAt, Store.selectsEntry]
+  · subst path
+    by_cases keyed : ∃ e, s.get? ⟨r, q⟩ = some (.owned (.keyed e))
+    case neg =>
+      have none : keyedRead (s.get? ⟨r, q⟩) = none := by
+        unfold keyedRead
+        split
+        · exact (keyed ⟨_, by assumption⟩).elim
+        · rfl
+      simp [Store.takesAt, Store.selectsEntry, none]
+    obtain ⟨entries, parent⟩ := keyed
+    obtain ⟨old, root, above⟩ := rel_get?_owned parent
+    obtain ⟨old', root', here⟩ := rel_get?_owned get
+    obtain rfl : old = old' := by simpa using root.symm.trans root'
+    rw [PlaceFrame.at?_append, above] at here
+    have read : entries.get i = some w := by
+      have part : (Owned.keyed entries).at? [i] = some w := here
+      simp only [Owned.at?] at part
+      split at part
+      · rename_i w' eq
+        rw [eq, part]
+      · cases part
+    have packs : (Sparse.pack entries.numbers i (some w)).isSome = true := by
+      rw [← read, Sparse.get, Sparse.pack_unpack]
+      rfl
+    simp [Store.takesAt, Store.selectsEntry, parent, keyedRead, packs]
+
+/-- What one store holds at a place can be put there in another, where the
+place exists and both tell alike whether it is a map's entry. -/
+theorem put_held (live : s.placeExists p = true) (entry : s.selectsEntry p = t.selectsEntry p) :
+    (s.put p (t.get? p)).isSome = true := by
+  obtain ⟨r, l⟩ := p
+  cases l with
+  | nil =>
+    rw [Store.put_root]
+    rfl
+  | cons i l =>
+    obtain ⟨y, get⟩ : ∃ y : Option Owned, t.get? ⟨r, i :: l⟩ = y.map Held.owned := by
+      cases root : t.root? r with
+      | none => exact ⟨none, by simp [Store.get?, root]⟩
+      | some hd =>
+        cases hd with
+        | owned v => exact ⟨v.at? (i :: l), by simp [Store.get?, root]⟩
+        | _ => exact ⟨none, by simp [Store.get?, root]⟩
+    rw [get]
+    obtain ⟨_, put⟩ := StorePut.putDefined (x := y) live fun w here => by
+      rw [here] at get
+      simp only [Store.takesAt, entry]
+      exact held_takes get
+    rw [put]
+    rfl
+
+/-- What a write left at a place can be written there again. -/
+theorem put_again (live : s.placeExists p = true) (put : s.put p h = some s') : (s'.put p h).isSome = true := by
+  have again := put_held (s := s') (t := s') (p := p)
+    ((PlaceFrame.put_exists_of_not_above put fun _ => Nat.le_refl _).trans live) rfl
+  rwa [StateProof.get?_put_self put] at again
 
 /-- A place a write succeeds at exists, where its root does. -/
 theorem exists_of_put (live : s.rootExists p.root = true) (put : s.put p h = some s') :
@@ -174,16 +238,15 @@ theorem fold_apart (l : List α) (s : Store) (off : ∀ c ∈ l, (to c).overlaps
   PlaceFrame.observe_agrees _ _ _ fun _ cover =>
     (fold_observe (to := to) (v := v) l s fun c hc => uncovered (off c hc) cover).symm
 
-/-- Writes at places apart from each other, each of which succeeds alone, leave
-each place with what was written there. -/
+/-- Writes of a list at the same place or at places apart, each of which
+succeeds alone, leave each place with what was written there. -/
 theorem fold_filled : ∀ (l : List α) (s : Store),
-    l.Pairwise (fun c d => (to c).overlaps (to d) = false) →
+    (∀ c ∈ l, ∀ d ∈ l, c ≠ d → (to c).overlaps (to d) = false) →
     (∀ c ∈ l, (s.put (to c) (v c)).isSome = true ∧ s.placeExists (to c) = true) →
     ∀ c ∈ l, (l.foldl (fun s c => putAt s (to c) (v c)) s).placeExists (to c) = true ∧
       (l.foldl (fun s c => putAt s (to c) (v c)) s).get? (to c) = v c
   | [], _, _, _, _, h => by cases h
   | c :: l, s, apart, puts, d, hd => by
-    obtain ⟨head, rest⟩ := List.pairwise_cons.mp apart
     obtain ⟨some_, live⟩ := puts c List.mem_cons_self
     obtain ⟨t, put⟩ := Option.isSome_iff_exists.mp some_
     have first : putAt s (to c) (v c) = t := by
@@ -191,14 +254,22 @@ theorem fold_filled : ∀ (l : List α) (s : Store),
       rw [put]
       rfl
     rw [List.foldl_cons, first]
-    rcases List.mem_cons.mp hd with rfl | hd
-    · have keep := fold_apart (v := v) (p := to d) l t fun e he => ReplayKeep.overlaps_symm (head e he)
+    by_cases more : d ∈ l
+    case neg =>
+      obtain rfl : d = c := (List.mem_cons.mp hd).resolve_right more
+      have keep := fold_apart (v := v) (p := to d) l t fun e he => apart e (List.mem_cons_of_mem _ he) d hd
+        fun eq => more (eq ▸ he)
       rw [← keep.1, ← keep.2 _ (ov_covers_refl _), StateProof.get?_put_self put]
       exact ⟨(PlaceFrame.put_exists_of_not_above put fun _ => Nat.le_refl _).trans live, rfl⟩
-    · refine fold_filled l t rest (fun e he => ?_) d hd
+    case pos =>
+      refine fold_filled l t (fun a ha b hb => apart a (List.mem_cons_of_mem _ ha) b (List.mem_cons_of_mem _ hb))
+        (fun e he => ?_) d more
+      by_cases eq : e = c
+      · rw [eq]
+        exact ⟨put_again live put, (PlaceFrame.put_exists_of_not_above put fun _ => Nat.le_refl _).trans live⟩
       obtain ⟨some_, live⟩ := puts e (List.mem_cons_of_mem _ he)
       obtain ⟨_, put'⟩ := Option.isSome_iff_exists.mp some_
-      have same := StorePut.Agrees.apart put (head e he)
+      have same := StorePut.Agrees.apart put (apart c List.mem_cons_self e (List.mem_cons_of_mem _ he) (Ne.symm eq))
       obtain ⟨_, put''⟩ := StorePut.Agrees.putDefined (s := t) (t := s)
         ⟨StorePut.agrees_symm same.1, same.2.symm⟩ live put'
       exact ⟨by rw [put'']; rfl, same.1.1.symm.trans live⟩
@@ -216,18 +287,21 @@ theorem state (h : Runner c env J T L n os o x st k) :
     Lineage.State c (env.below (L + 1)) n n :=
   h.stage.all.state h.stage.reach h.stage.live
 
-/-- A cell's binding is of an origin above the starter's. -/
-theorem cell_above (h : Runner c env J T L n os o x st k) {cl : Cell} (hc : cl ∈ o.site.cells)
+/-- The binding of a part the site is compared at is of an origin above the
+starter's. -/
+theorem cell_above (h : Runner c env J T L n os o x st k) {cl : CellPart} (hc : cl ∈ o.parts)
     {a : ActId} {name : String} (root : (o.site.starter.reached cl.cell).root = .binding a name) :
     a.1 <+: st.origin := by
   have ok := (state h).get h.waiter.look
-  refine (((ok.joining _ _ _ h.waiter.mode).2 cl hc).redirect ok.safe) a name ?_
+  obtain ⟨d, hd, _, part⟩ := (h.waiter.inside cl hc).mem
+  have base : Lineage.Local st.origin d.places.toPlace := (ok.joining _ _ _ h.waiter.mode).2 d hd
+  refine ((base.part part).redirect ok.safe) a name ?_
   show (cl.cell.redirectBy st.reach.redirect).root = _
   rw [h.waiter.redirect]
   exact root
 
 /-- No cell is in a binding below a member of the site. -/
-theorem cell_off (h : Runner c env J T L n os o x st k) {cl : Cell} (hc : cl ∈ o.site.cells)
+theorem cell_off (h : Runner c env J T L n os o x st k) {cl : CellPart} (hc : cl ∈ o.parts)
     {a : ActId} {name : String} (root : (o.site.starter.reached cl.cell).root = .binding a name)
     {z : StrandId} (hz : z ∈ o.ids) : ¬ z <+: a.1 := by
   intro pre
@@ -241,22 +315,61 @@ theorem facts (h : Runner c env J T L n os o x st k) :
   h.stage.all n h.stage.reach
 
 theorem near (h : Runner c env J T L n os o x st k) :
-    SerialBeside.Near o.site x.id (· ∈ x.activations) where
+    SerialBeside.Near o.site o.parts x.id (· ∈ x.activations) where
+  inside := h.waiter.inside
   apart := by
     obtain ⟨_, _, facts⟩ := facts h
-    exact (facts.sites o.site h.site.launch).1.1
+    exact fun X hX Y hY => (facts.sites o.site h.site.launch).1.1 X Y (h.site.used X hX) (h.site.used Y hY)
   cells := fun _ hc _ _ root => cell_off h hc root h.listed
   under := fun a ha => h.known.own x.id h.listed x h.look a ha
 
+/-- A store the member `z` starts from alone where each of the chosen parts
+holds in its copy what `s` holds at the part: the launch's with other copies of
+`z`'s. -/
+structure StartFrom (T : Place → Owned → Prop) (b : MemberSite P) (parts : List CellPart) (z : StrandId)
+    (s t : Store) : Prop where
+  legal : b.CopyStarts T z t
+  values : ∀ X ∈ parts, t.get? (X.copy (z, 0)) = s.get? (b.starter.reached X.cell)
+  others : ∀ r, (∀ j, r ≠ (copyPlace (z, 0) j).root) → t.root? r = b.start.store.root? r
+
+/-- A member has such a start, where the chosen parts hold what a copy may start
+from: every other element of a family starts as at the launch. -/
+theorem start_from {b : MemberSite P} {V : Views Q} {den : Denotes Q} {z : StrandId} {k : MemberKey}
+    (facts : MemberFacts c env J V den T n) (occ : b.Occurs c env n) (starts : b.Starts z k)
+    {parts : List CellPart} (inside : ∀ X ∈ parts, X.In b.cells)
+    (whole : ∀ X : CellPart, X.In b.cells → X.sub = [] → X ∈ parts) {s : Store}
+    (values : ∀ X ∈ parts, X.family.Starts (T X.cell) (s.get? (b.starter.reached X.cell)) ∧
+      (s.get? (b.starter.reached X.cell) = none ∨
+        ∃ w, s.get? (b.starter.reached X.cell) = some (.owned w) ∧ T X.cell w)) :
+    ∃ t, StartFrom T b parts z s t := by
+  have chosen : ∀ X : CellPart, X.In b.cells → X.sub = [] ∨ X ∈ parts → X ∈ parts := fun X hX how =>
+    how.elim (whole X hX) id
+  obtain ⟨init, copies⟩ := Segments.vary (z := z) (used := parts)
+    (value := fun X => s.get? (b.starter.reached X.cell))
+    (fun i cl at_ => JoinProtection.copyRoot facts.faithful.names occ starts at_)
+    ((facts.sites b occ).2 z k starts.2.2.2.2.2.2 starts.2.2.2.2.2.1).1 inside
+    fun X hX how => (values X (chosen X hX how)).2.imp id fun ⟨v, eq, _⟩ => ⟨v, eq⟩
+  refine ⟨_, ⟨.inr ⟨init, rfl⟩, fun X hX => ?_⟩, fun X hX => (copies X (inside X hX)).1 (.inr hX),
+    fun r off => Segments.copyStore_root_other fun j _ => off j⟩
+  suffices ok : Segments.Legal (T X.cell) X.family
+      ((Segments.copyStore b.start.store z init b.cells.length).get? (X.copy (z, 0))) from
+    ⟨ok.1, ok.2, (copies X hX).2.2.imp id fun there => there (List.contains_iff_mem.mpr (born occ starts).2)⟩
+  by_cases how : X.sub = [] ∨ X ∈ parts
+  · rw [(copies X hX).1 how]
+    exact values X (chosen X hX how)
+  · obtain ⟨family, free⟩ := not_or.mp how
+    rw [(copies X hX).2.1 family free]
+    exact Segments.legal_initial (JoinProtection.partLawful facts occ X hX).1
+
 /-- The activation that holds a cell exists while the member runs. -/
-theorem cell_live (h : Runner c env J T L n os o x st k) {cl : Cell} (hc : cl ∈ o.site.cells)
+theorem cell_live (h : Runner c env J T L n os o x st k) {cl : CellPart} (hc : cl ∈ o.parts)
     {a : ActId} {name : String} (root : (o.site.starter.reached cl.cell).root = .binding a name) :
     a ∈ n.store.acts := by
   obtain ⟨_, _, facts⟩ := facts h
   have occ := h.site.launch
-  have target := ((facts.sites o.site occ).1.2 cl hc).2
+  have target := ((facts.sites o.site occ).1.2 cl (h.site.used cl hc)).2
     { kind := .write, place := cl.cell.redirectBy o.site.starter.reach.redirect }
-    (by unfold Cell.reductionAccesses; dsimp only; cases cl.family <;> simp)
+    (by unfold CellPart.reductionAccesses; dsimp only; cases cl.family <;> simp)
   have place : o.site.store.placeExists (o.site.starter.reached cl.cell) = true :=
     ReplayRows.defined_exists target.2.1
   have live : o.site.store.rootExists (o.site.starter.reached cl.cell).root = true :=
@@ -377,7 +490,7 @@ theorem copy_free {r : Root} (off : ∀ z ∈ o.ids, ∀ name, r ≠ .binding (z
       | succ _ => exact absurd test Bool.false_ne_true
     | _ => exact absurd test Bool.false_ne_true
 
-theorem not_copy (h : Runner c env J T L n os o x st k) {cl : Cell} (hc : cl ∈ o.site.cells) :
+theorem not_copy (h : Runner c env J T L n os o x st k) {cl : CellPart} (hc : cl ∈ o.parts) :
     copyRoot o (o.site.starter.reached cl.cell).root = false ∧
       SerialSites.ownRoot x (o.site.starter.reached cl.cell).root = false :=
   ⟨copy_free fun _ hz _ root => cell_off h hc root hz (self _),
@@ -400,8 +513,8 @@ theorem lowered_root {q : Machine P} {r : Root}
     exact reg
 
 /-- The root of a cell exists after the reductions. -/
-theorem cell_root (h : Runner c env J T L n os o x st k) {q : Machine P} (red : o.reduced n = some q) {cl : Cell}
-    (hc : cl ∈ o.site.cells) : q.store.rootExists (o.site.starter.reached cl.cell).root = true := by
+theorem cell_root (h : Runner c env J T L n os o x st k) {q : Machine P} (red : o.reduced n = some q) {cl : CellPart}
+    (hc : cl ∈ o.parts) : q.store.rootExists (o.site.starter.reached cl.cell).root = true := by
   cases root : (o.site.starter.reached cl.cell).root with
   | binding a name =>
     refine List.contains_iff_mem.mpr ((reduced_acts red).mpr ⟨cell_live h hc root, fun gone => ?_⟩)
@@ -409,50 +522,42 @@ theorem cell_root (h : Runner c env J T L n os o x st k) {q : Machine P} (red : 
     exact cell_off h hc root hz (self _)
   | _ => rfl
 
-/-- Filling the cells leaves at each what the run `varied` holds in its
+/-- The place of each part of the site's cells in the member's copy exists in
+the run `varied`. -/
+theorem copy_live (h : Runner c env J T L n os o x st k) (first : (o.split n).2 = x :: later) {X : CellPart}
+    (hX : X.In o.site.cells) : o.varied.store.placeExists (X.copy (x.id, 0)) = true := by
+  obtain ⟨_, _, _, _, legal, _, _, alone, _⟩ := h.site.running x later first
+  obtain ⟨_, _, facts⟩ := facts h
+  have occ := h.site.launch
+  exact Segments.partExists occ (facts.sites o.site occ).2 h.starts (born occ h.starts).2 legal alone hX
+    ((own_acts h (a := (x.id, 0)) (self _)).mp (first_live h))
+
+/-- Filling the cells leaves at each part what the run `varied` holds in its
 copy. -/
 theorem filled_cell (h : Runner c env J T L n os o x st k) (first : (o.split n).2 = x :: later) {q : Machine P}
-    (red : o.reduced n = some q) {i : Nat} {cl : Cell} (hi : o.site.cells[i]? = some cl) :
-    PlaceProjects (filled o x q.store) (o.site.starter.reached cl.cell) o.varied.store
-      (copyPlace (x.id, 0) i) := by
+    (red : o.reduced n = some q) {X : CellPart} (hX : X ∈ o.parts) :
+    PlaceProjects (filled o x q.store) (o.site.starter.reached X.cell) o.varied.store (X.copy (x.id, 0)) := by
   obtain ⟨_, _, _, r, _, red', _, _, _, _, puts⟩ := h.site.running x later first
   obtain rfl : q = r := Option.some.inj (red.symm.trans red')
-  have numbered : (i, cl) ∈ (List.range o.site.cells.length).zip o.site.cells :=
-    ReplayPlaces.mem_numbered.mpr ⟨i, (List.getElem?_eq_some_iff.mp hi).1,
-      congrArg (Prod.mk i) (List.getElem?_eq_some_iff.mp hi).2.symm⟩
-  have pairs : ((List.range o.site.cells.length).zip o.site.cells).Pairwise fun c d =>
-      (o.site.starter.reached c.2.cell).overlaps (o.site.starter.reached d.2.cell) = false := by
-    refine (List.pairwise_map (f := Prod.snd) (R := fun c d : Cell =>
-      (o.site.starter.reached c.cell).overlaps (o.site.starter.reached d.cell) = false)).mp ?_
-    rw [List.map_snd_zip (by simp)]
-    exact (near h).apart
-  obtain ⟨there, value⟩ := fold_filled (to := fun c : Nat × Cell => o.site.starter.reached c.2.cell)
-    (v := fun c : Nat × Cell => o.varied.store.get? (copyPlace (x.id, 0) c.1)) _ q.store pairs
-    (by
-      rintro ⟨j, cj⟩ hj
-      obtain ⟨j', hj', eq⟩ := ReplayPlaces.mem_numbered.mp hj
-      cases eq
-      have put := puts j o.site.cells[j] (List.getElem?_eq_getElem hj')
+  obtain ⟨there, value⟩ := fold_filled (to := fun X : CellPart => o.site.starter.reached X.cell)
+    (v := fun X : CellPart => o.varied.store.get? (X.copy (x.id, 0))) o.parts q.store (near h).apart
+    (fun Y hY => by
+      have put := puts Y hY
       obtain ⟨_, put'⟩ := Option.isSome_iff_exists.mp put
-      exact ⟨put, exists_of_put (cell_root h red (List.getElem_mem hj')) put'⟩) (i, cl) numbered
-  have copyLive : o.varied.store.placeExists (copyPlace (x.id, 0) i) = true := by
-    show o.varied.store.placeExists ⟨.binding (x.id, 0) (copyName i), []⟩ = true
-    rw [JoinStorage.exists_root]
-    exact List.contains_iff_mem.mpr ((own_acts h (a := (x.id, 0)) (self _)).mp (first_live h))
-  exact ReplayRows.projects_iff.mpr ⟨there.trans copyLive.symm, value⟩
+      exact ⟨put, exists_of_put (cell_root h red hY) put'⟩) X hX
+  exact ReplayRows.projects_iff.mpr ⟨there.trans (copy_live h first (h.waiter.inside X hX)).symm, value⟩
 
 /-- Before the member's step the starter's store lies beside that of the run
 `varied`. -/
 theorem beside_start (h : Runner c env J T L n os o x st k) (b : Between c env J T L m n n os) (mem : o ∈ os)
     (first : (o.split n).2 = x :: later) :
-    o.site.Beside x.id m.store (· ∈ x.activations) [] (fun _ => False) m.store o.varied.store := by
+    o.site.Beside o.parts x.id m.store (· ∈ x.activations) [] (fun _ => False) m.store o.varied.store := by
   obtain ⟨q, red, roots, acts⟩ := lowered b mem first
   refine ⟨?_, ?_, ?_, fun _ hx => (List.not_mem_nil hx).elim, fun _ _ _ _ => rfl, fun _ _ => Iff.rfl⟩
-  · intro i cl hi
-    have hc : cl ∈ o.site.cells := List.mem_of_getElem? hi
+  · intro cl hc
     obtain ⟨notCopy, notOwn⟩ := not_copy h hc
     obtain ⟨root, live⟩ := lowered_root roots acts (region_targets ⟨cl, hc, rfl⟩) notCopy notOwn
-    exact ReplayEdits.projects_left root live (filled_cell h first red hi)
+    exact ReplayEdits.projects_left root live (filled_cell h first red hc)
   · intro a ha
     have own : x.id <+: a.1 := (near h).under a ha
     have there : a ∈ n.store.acts :=

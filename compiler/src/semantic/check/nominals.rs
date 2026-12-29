@@ -6,11 +6,10 @@ use crate::syntax::NodeId;
 use crate::{
     BuiltinPreludeId, DeclarationClass, DeclarationRole, LexicalUseRole, Production,
     ResolvedTarget, SemanticCompilerFailure, SemanticIssueKind, SemanticRule,
-    UnsupportedSemanticFeature,
 };
 
 use super::super::model::{
-    CellContent, CheckedConst, CheckedConstructor, CheckedField, CheckedNominal,
+    CellContent, CheckedConstructor, CheckedField, CheckedNominal,
     CheckedNominalKind, CheckedType, CheckedVariant, IntegerType, NominalId,
 };
 use super::{CheckStop, Checker, PreludeType};
@@ -23,7 +22,7 @@ impl<'unit> Checker<'_, 'unit> {
     /// The mode judgment itself belongs to `build_function_signature`, which
     /// reports it at the offending `rtype`; this reader is the shared walk
     /// both the nominal pre-scan and the signature build take over the same
-    /// ordinals [GRAM-2, CALL-4].
+    /// ordinals [GRAM-2, REL-3].
     pub(super) fn result_list_fields(
         &mut self,
         check_context: &CheckContext<'_>,
@@ -102,11 +101,9 @@ impl<'unit> TypeContext<'unit> {
     /// The nominals whose layout the layout of a value of each type of
     /// `pending` reads, other than through a `Box`.
     ///
-    /// The draft's rules read an element type's size and alignment at a
-    /// constant capacity of zero too [TYPE-2, TYPE-12]; under the active
-    /// rules an array of length zero reads none.
+    /// An element type's size and alignment are read at a constant capacity
+    /// of zero too [TYPE-2, TYPE-12].
     fn embedded_nominals(&self, mut pending: Vec<CheckedType>) -> Result<Vec<NominalId>, CheckStop> {
-        let reads_empty = self.declarations.rule_set() == crate::RuleSet::Draft;
         let mut visited = HashSet::new();
         let mut dependencies = Vec::new();
         while let Some(ty) = pending.pop() {
@@ -119,8 +116,7 @@ impl<'unit> TypeContext<'unit> {
                         dependencies.push(id);
                     }
                 }
-                CheckedType::Array { element, length } if reads_empty || length != CheckedConst::Value(0) =>
-                {
+                CheckedType::Array { element, .. } => {
                     pending.push(self.element_type(element)?);
                 }
                 CheckedType::Window { element, .. } => {
@@ -147,8 +143,7 @@ impl<'unit> TypeContext<'unit> {
     /// only after an instance was appended or completed or the selected
     /// view changed; each such change invalidates the cached judgment.
     ///
-    /// The draft's rules reject the declaration [TYPE-2]; the active rules
-    /// state no rejection for it, so there it stops as unsupported.
+    /// [TYPE-2] rejects the declaration.
     pub(super) fn reject_recursive_nominal_layouts(
         &mut self,
         check_context: &CheckContext<'_>,
@@ -177,20 +172,7 @@ impl<'unit> TypeContext<'unit> {
                         stack.push((dependency, 0, self.nominal_dependencies(dependency)?));
                     }
                     Some(1) => {
-                        if self.declarations.rule_set() == crate::RuleSet::Draft {
-                            return self.reject_self_containment(check_context);
-                        }
-                        let node = stack
-                            .iter()
-                            .filter_map(|(index, _, _)| {
-                                self.nominal_nodes.get(*index).copied().flatten()
-                            })
-                            .next()
-                            .or_else(|| self.nominal_nodes.get(dependency).copied().flatten())
-                            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                        return self
-                            .declarations
-                            .unsupported(UnsupportedSemanticFeature::RecursiveNominalLayout, node);
+                        return self.reject_self_containment(check_context);
                     }
                     Some(2) => {}
                     _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
@@ -416,7 +398,6 @@ impl<'unit> TypeContext<'unit> {
             linear: false,
             // [PRE-1] `opaque nocopy struct Box<T>`.
             nocopy: true,
-            type_invariant: false,
             result_list: false,
         });
         self.nominal_nodes.push(None);
@@ -456,7 +437,6 @@ impl<'unit> TypeContext<'unit> {
             kind: CheckedNominalKind::Struct { fields },
             linear: false,
             nocopy: false,
-            type_invariant: false,
             result_list: true,
         });
         self.nominal_nodes.push(None);
@@ -626,7 +606,6 @@ impl<'unit> TypeContext<'unit> {
             kind: CheckedNominalKind::Enum { variants },
             linear: false,
             nocopy: false,
-            type_invariant: false,
             result_list: false,
         });
         self.nominal_nodes.push(None);

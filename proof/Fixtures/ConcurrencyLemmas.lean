@@ -185,8 +185,9 @@ def readsAgreeB (env : Env) (m n m' : Machine P) (s : StrandId) : Bool :=
       | none => true) &&
     (match m.guardReads s with
      | some g =>
-       (n.strands.any fun x => x.id != s && x.holding.contains g.object) ==
-           (m.strands.any fun x => x.id != s && x.holding.contains g.object) &&
+       g.objects.all (fun i =>
+           (n.strands.any fun x => x.id != s && x.holding.contains i) ==
+             (m.strands.any fun x => x.id != s && x.holding.contains i)) &&
          g.words.all (fun p =>
            match p.root with
            | .word w => claimsSame n m w
@@ -256,7 +257,9 @@ def membersJoinedB (m : Machine P) : Bool :=
       match m.strand? st.starter with
       | some x =>
         x.mode.joins st.id && st.within == x.reach.holding && st.withinReadOnly == x.reach.readOnly &&
-          x.reach.redirect.isSuffixOf st.redirect
+          decide (x.reach.redirect.length ≤ st.redirect.length) &&
+          Probe.Determinism.listSame Probe.Determinism.redirectSame x.reach.redirect
+            (st.redirect.drop (st.redirect.length - x.reach.redirect.length))
       | none => false
 
 /-- `HolderPrefixesMembers` at one machine. -/
@@ -315,8 +318,8 @@ def framesAndInvariants (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
 /-- `GuardReads.Keeps` decided. -/
 def guardKeptB (g : GuardReads) (e : Event) : Bool :=
   match e.kind with
-  | .atomicEffect o => o != g.object
-  | .atomicEnd o => o != g.object
+  | .atomicEffect o _ => !g.objects.contains o
+  | .atomicEnd o => !g.objects.contains o
   | .access a =>
     (!a.claim || g.words.all (·.root != a.place.root)) && (!a.writes || g.reads.all fun b => !a.overlaps b)
   | _ => true
@@ -1138,7 +1141,7 @@ def positionAt (places : Bool) (c : C) (env : Env) (m start : Machine P) (y : St
       match n.strand? y with
       | some t =>
         Probe.Determinism.listSame Probe.Determinism.frameSame st.frames t.frames &&
-          st.completed == t.completed && st.redirect == t.redirect &&
+          st.completed == t.completed && Probe.Determinism.listSame Probe.Determinism.redirectSame st.redirect t.redirect &&
           (m.origins.all fun (o, k) => !y.isPrefixOf o || Probe.Determinism.countsSame k (n.counts o)) &&
           (!places || (needsOf c env m n y t).any fun ps => ps.all fun p =>
             heldSame (m.store.get? p) (n.store.get? p) && m.store.placeExists p == n.store.placeExists p)

@@ -1,27 +1,19 @@
-# The Lean models of the specification and their proofs, `proof/`
-# (design/decisions/language/soundness-proof.md): `WhitefootProof` models
-# the active specification and `Whitefoot` models the draft in spec/next/. The sentence coverage check fails when a covered
-# rule's text and a model's coverage list disagree, or when a block of the
-# draft has no entry in its list; the build fails when a proof does not check,
-# when any declaration of either model depends on an axiom beyond Lean's
-# standard three, or when a `#guard` of the scripts that drive the draft's
-# machine fails; the theorem check fails when a statement of
-# the draft model is neither proved nor listed under `proof/Whitefoot/open/`,
-# or is both; the conformance
-# comparison fails when the active model disagrees with a conformance case
-# written in its fragment; the run of the draft's machine fails when it does
-# not take a case of that fragment to its expected exit or takes an accepted
-# one to a stuck stop; and the draft's syntax check fails when the draft
-# model's grammar data differs from the draft's fences or is not strong
-# LL(2), or when its judgment of a conformance case by the lexical and
-# grammar rules and GIVE-1 disagrees with the case's verdict in the overlay
-# that .github/check-spec-next.py writes. The stages are in
+# The Lean model of the specification and its proofs, `proof/`
+# (design/decisions/language/soundness-proof.md). Coverage checks every
+# block of the specification against the model's marks and exclusions.
+# The build checks proofs, guards and the restriction to Lean's standard
+# three axioms. Every theorem statement must be proved or listed under
+# proof/Whitefoot/open/, exactly one of the two. The machine runs the
+# cases in its fragment and checks exits and stuck stops. The syntax check
+# compares the grammar data with the specification, requires strong LL(2)
+# and checks lexical, grammar and GIVE-1 judgments against the manifest.
+# The stages are in
 # .github/proof-check.sh, which the fast workflow's check `proof` runs too (an
 # agent names it to `run_tests` while it writes). The regression of the kept
 # build's cleanup, .github/test-proof-cache.sh, runs in a job of its own beside
 # the stages, so that the build does not wait for it. A pull request that changes
-# the specification, its draft, the models, the conformance cases, the script
-# that writes the overlay, this workflow or its scripts runs it on every
+# the specification, the model, the conformance cases, the bound context
+# example, this workflow or its scripts runs it on every
 # push, drafts included, so a covered rule or a compared case cannot change
 # without the model changing in the same work; a push to main with such a
 # change runs it again.
@@ -53,7 +45,7 @@
 #           the machine with all that they import, as `proof-build-part`, and
 #           uploads the files it made
 #   proof   restores the same build, puts the files of every part over it
-#           (.github/proof-join.sh) and runs the six stages, the whole
+#           (.github/proof-join.sh) and runs the five stages, the whole
 #           `lake build --wfail` first among Lean's. Lake compares hashes, so it
 #           builds here whatever a part did not finish or made from other bytes.
 #
@@ -69,9 +61,10 @@
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
 # merge (`commit`), or for a precheck a throw-away commit before its work's
 # turn, and a value only its request knows (`call`), which the
-# run's name holds. The scope job uses the verified manifest base for a batch
-# dispatch and the merge base with origin/main for an engine dispatch without
-# a manifest. It checks whether the change touches the paths listed below. A
+# run's name holds. It also gives the kind of the run (`kind`: `check`,
+# `precheck` or `ahead`). The scope job uses the verified manifest base for a
+# batch dispatch and the merge base with origin/main for an engine dispatch
+# without a manifest. It checks whether the change touches the paths listed below. A
 # push, a pull request and a dispatch by hand are always checked: their paths
 # were compared by GitHub, or a person asked.
 # The engine run has its own concurrency group and ends with `Test results`,
@@ -86,11 +79,9 @@ on:
     paths:
       - spec/kernel-spec.md
       - spec/kernel-appendix.md
-      - spec/next/**
       - proof/**
       - tests/conformance/**
       - tests/programs/bound_context_block_end.wf
-      - .github/check-spec-next.py
       - .github/workflows/proof.yml
       - .github/proof-check.sh
       - .github/proof-sources.pl
@@ -102,11 +93,9 @@ on:
     paths:
       - spec/kernel-spec.md
       - spec/kernel-appendix.md
-      - spec/next/**
       - proof/**
       - tests/conformance/**
       - tests/programs/bound_context_block_end.wf
-      - .github/check-spec-next.py
       - .github/workflows/proof.yml
       - .github/proof-check.sh
       - .github/proof-sources.pl
@@ -134,6 +123,11 @@ on:
         # An optional input: the engine sends it with `call` and the run's name holds it; a manual dispatch may omit it and gets `github`. The jobs' `runs-on` still names the machine.
         required: false
         default: 'github'
+      kind:
+        description: The kind of run the engine asks for (check, precheck or ahead); a run by hand is a check
+        type: string
+        required: false
+        default: check
 
 # Each main commit gets its own group, as in gate.yml: a shared main group
 # would cancel the run of every merge but the last of a quick succession, and
@@ -146,6 +140,11 @@ concurrency:
 
 env:
   WHITEFOOT_LOT_MANIFEST: ${{ inputs.batch_manifest }}
+  # A fetch from GitHub sometimes stalls for up to 20 minutes. Git gives up on
+  # one under 1000 bytes a second for 60 seconds, and actions/checkout tries
+  # it again, three times in all.
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
 
 jobs:
   # Validate any batch manifest, decide whether an engine's dispatch needs checks,
@@ -205,9 +204,9 @@ jobs:
           else
             base=$(sh .github/merge-base.sh)
           fi
-          if git diff-tree -r --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance \
+          if git diff-tree -r --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md proof tests/conformance \
               tests/programs/bound_context_block_end.wf \
-              .github/check-spec-next.py .github/workflows/proof.yml .github/proof-check.sh \
+              .github/workflows/proof.yml .github/proof-check.sh \
               .github/proof-sources.pl .github/proof-join.sh .github/proof-cache.pl .github/proof-cache-modules.lean \
               .github/test-proof-cache.sh; then
             echo "The change from $base touches none of the model's paths."
@@ -257,19 +256,18 @@ jobs:
       # A commit whose proof-check.sh cannot build a part is built on one
       # machine. So is a waiting work that the engine checks before its turn:
       # several are checked at once, and their parts would take the runners a
-      # lot's check needs. The engine gives such a commit the subject below
-      # (`message` of its act `precheck`); under another subject the check is
-      # only divided. The early run of the next lot, "Run of W... before its
-      # turn", is divided, as that lot's check waits for it.
+      # lot's check needs. The engine says so in the input `kind`, `precheck`.
+      # The early run of the next lot (`ahead`) is divided, as that lot's check
+      # waits for it.
       - name: Divide the build over the machines
         id: split
         if: ${{ steps.scope.outputs.run == 'true' }}
         env:
           KEY: ${{ steps.start.outputs.key }}
+          KIND: ${{ inputs.kind }}
         run: |
           echo "began=$(date +%s)" >> "$GITHUB_OUTPUT"
-          subject=$(git log -1 --format=%s)
-          if [[ $subject == 'Check of W'*' before its turn'* ]]; then
+          if [[ $KIND == precheck ]]; then
             echo "One machine builds it all: a waiting work's check before its turn."
           elif grep -q WHITEFOOT_PROOF_TARGETS .github/proof-check.sh; then
             GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" split "$KEY" 8 300
@@ -373,6 +371,8 @@ jobs:
         id: stages
         if: ${{ !cancelled() && inputs.call }}
         env:
+          # A job run-check.pl stopped a stage of says so in the results.
+          WHITEFOOT_STAGES_STOPS: ${{ job.status != 'success' && '1' || '' }}
           PART: ${{ matrix.part }}
         run: |
           python3 -B .github/junit.py stages --command proof --job "Lean part ($PART)" --unit="part-$PART" \
@@ -497,15 +497,15 @@ jobs:
           START: ${{ steps.lake-cache.outputs.cache-matched-key == needs.scope.outputs.key && 'chosen' || 'other' }}
         run: bash "$RUNNER_TEMP/proof-join.sh"
 
-      # The six stages, in .github/proof-check.sh: the sentence coverage check,
-      # the proofs, the draft model's theorem check, the conformance comparison,
-      # the run of the draft's machine and the draft's syntax check. Each runs
+      # The five stages, in .github/proof-check.sh: the sentence coverage check,
+      # the proofs, the theorem check, the machine runs and the syntax check.
+      # Each runs
       # under run-check.pl with its own label. A failed one does not stop the
       # others, except that after a build stopped at its time limit no later
       # stage starts, and none starts once the deadline leaves it no time. The
       # step ends with a summary of the failures and of the stages that did not
       # run. The fast workflow's check `proof` runs the same script.
-      - name: Lean models and proofs
+      - name: Lean model and proofs
         id: models
         run: bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
 
@@ -527,10 +527,9 @@ jobs:
       # none is kept of these sources. The engine's check of a commit to merge
       # is such a run, so main's next checks start from it as soon as it is
       # merged. A run on another ref keeps nothing: only that ref could read it.
-      # A check before its turn is a run on main's file of a commit that never
-      # merges; the engine writes its message as `Check of W<n> before its turn`.
-      # It keeps no build and no module timings, so it names none here and the
-      # two save steps below are skipped.
+      # A check before its turn (`kind` is `precheck`) is a run on main's file of
+      # a commit that never merges. It keeps no build and no module timings, so
+      # it names none here and the two save steps below are skipped.
       - name: Name the build to keep
         id: keep
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (steps.models.outcome == 'success' || steps.models.outcome == 'failure') }}
@@ -538,8 +537,9 @@ jobs:
           CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
           KEPT: ${{ needs.scope.outputs.kept }}
           MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
+          KIND: ${{ inputs.kind }}
         run: |
-          if git log -1 --format=%s | grep -Eq '^Check of W[0-9]+ before its turn'; then
+          if [[ $KIND == precheck ]]; then
             echo "A check before its turn keeps no build or module timings."
             exit 0
           fi
@@ -574,6 +574,8 @@ jobs:
         id: stages
         if: ${{ !cancelled() && inputs.call }}
         env:
+          # A job run-check.pl stopped a stage of says so in the results.
+          WHITEFOOT_STAGES_STOPS: ${{ job.status != 'success' && '1' || '' }}
           UNIT: proof
         run: |
           python3 -B .github/junit.py stages --command proof --job "Lean model and proofs" --unit="$UNIT" \

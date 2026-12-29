@@ -30,21 +30,26 @@
 //! Those inside one permission are judged together, and each half of them apart
 //! where that fails. One inside no permission is judged before the crossing
 //! pairs inside its own statements, which then are inside a permission too.
+//!
+//! What lowering asks beside the permissions is answered last, of all that
+//! stay (`answers`).
 
-use std::cell::OnceCell;
+mod answers;
+
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
-use super::super::sources::Unsupported;
-use super::super::state::{Contradicted, State, StateFailure};
+use super::super::sources::Gap;
+use super::super::state::{State, StateFailure};
 use super::accumulate::Summaries;
-use super::alone::{Alone, Cut, Judged, Layer, Loop, Pause, Start, Walked, copied};
+use super::alone::{Alone, Cut, Found, Judged, Layer, Loop, Pause, Start, Walked, copied};
 use super::judge::{self, Decide, Facts};
 use super::members::Tree;
 use super::{Apart, Overlapping, Permissions, Read, Resting, Verdict, apart};
 use crate::NodePath;
 use crate::ir::IrRegionId;
 use crate::semantic::model::CheckedLoopId;
+use crate::semantic::overlap::storage::CalleeBoundary;
 
 /// A counted loop, by its region and its id.
 type CountedLoop = (IrRegionId, CheckedLoopId);
@@ -127,8 +132,8 @@ pub(crate) fn certificates(read: Read<'_>) -> BTreeMap<CheckedLoopId, Apart> {
 fn verdicts(read: Read<'_>) -> Result<BTreeMap<CheckedLoopId, Apart>, StateFailure> {
     let state = read.state()?;
     let tree = Tree::new(read.form, read.function, &state);
-    let contradicted = OnceCell::new();
-    let mut layers = Layers::new(read, &tree, &contradicted);
+    let found = Found::default();
+    let mut layers = Layers::new(read, &tree, &found);
     layers.certified()?;
     let Layers { mut certificates, .. } = layers;
     Ok(tree
@@ -162,10 +167,10 @@ impl<'a, 'f> Layers<'a, 'f> {
     pub(super) fn new(
         read: Read<'f>,
         tree: &'a Tree<'f>,
-        contradicted: &'a OnceCell<Rc<Contradicted>>,
+        found: &'a Found,
     ) -> Self {
         Self {
-            alone: Alone { read, tree, contradicted },
+            alone: Alone { read, tree, found },
             items: Vec::new(),
             pairs: Vec::new(),
             loops: Vec::new(),
@@ -190,15 +195,16 @@ impl<'a, 'f> Layers<'a, 'f> {
         self.loops.push(None);
     }
 
-    /// Judges what is left and gives `permissions` the verdicts and the runs.
-    pub(super) fn judge(mut self, summaries: &mut Summaries<'_, '_>, permissions: &mut Permissions) {
+    /// Judges what is left and gives `permissions` the verdicts, the runs and
+    /// what lowering asks of them, with the callees' boundaries `rows`.
+    pub(super) fn judge(mut self, rows: &[CalleeBoundary], summaries: &mut Summaries<'_, '_>, permissions: &mut Permissions) {
         self.items
             .sort_by_key(|item| (item.region().0, matches!(item.kind, Kind::Loop(..))));
         // A walk that fails here fails again below, where it is reported.
         if self.deep()
             && let Ok(found) = self.alone.in_order()
         {
-            self.alone.contradicted.get_or_init(|| Rc::new(found));
+            self.alone.found.contradicted.get_or_init(|| Rc::new(found));
         }
         if let Err(failure) = self.certified() {
             for (region, id) in self.alone.tree.counted_loops() {
@@ -220,6 +226,7 @@ impl<'a, 'f> Layers<'a, 'f> {
         let failed = self.level(None, false, summaries).and_then(|()| self.outermost_crossing(summaries)).err();
         if failed.is_some() {
             self.granted.clear();
+            self.crossed.clear();
         }
         for item in &self.items {
             let (judged, verdict) = match item.kind {
@@ -234,7 +241,7 @@ impl<'a, 'f> Layers<'a, 'f> {
                 continue;
             }
             if let Some(failure) = &failed {
-                *verdict = Verdict::Rests(Resting::Unjudged(failure.0.clone()));
+                *verdict = Verdict::Rests(Resting::Failed(failure.0.clone()));
             } else if let Some(judged) = judged {
                 verdict.clone_from(judged);
             }
@@ -245,6 +252,7 @@ impl<'a, 'f> Layers<'a, 'f> {
             }
         }
         permissions.runs.sort_by(|left, right| left[0].components().cmp(right[0].components()));
+        self.answer(rows, summaries, permissions);
     }
 
     /// Whether the members to be judged alone hold the function's instructions
@@ -355,7 +363,7 @@ impl<'a, 'f> Layers<'a, 'f> {
         // Each item in the order the walk reaches it, or in source order
         // where which is judged first matters.
         let mut found = Vec::new();
-        let mut each = |layers: &mut Self, state: &State<'f>, unformed: &[Unsupported], item: usize| -> Result<(), StateFailure> {
+        let mut each = |layers: &mut Self, state: &State<'f>, unformed: &[Gap], item: usize| -> Result<(), StateFailure> {
             if layers.passed(before, item) {
                 return Ok(());
             }
@@ -489,7 +497,7 @@ impl<'a, 'f> Layers<'a, 'f> {
         &mut self,
         items: &[Item],
         item: &Item,
-        (state, unformed): (&State<'f>, &[Unsupported]),
+        (state, unformed): (&State<'f>, &[Gap]),
         summaries: &mut Summaries<'_, '_>,
     ) -> Result<(), StateFailure> {
         let Some(pair) = item.overlapped() else {
@@ -681,7 +689,7 @@ impl<'a, 'f> Layers<'a, 'f> {
             let start = match &before {
                 Some(start) => start,
                 None if number == 0 => walked.start,
-                None => return Ok(Some(Resting::Unjudged("the walk did not reach a run around or inside the pair".to_owned()))),
+                None => return Ok(Some(Resting::Unjudged("the walk did not reach a run around or inside the pair".into()))),
             };
             let within = |other: &&&Cut| matches!(other.layer, Layer::Loop(_)) && self.cut_inside(&cut.layer, other);
             let around = walked.cuts.iter().copied().filter(|other| self.cut_inside(&other.layer, cut)).collect::<Vec<_>>();
@@ -719,7 +727,7 @@ impl<'a, 'f> Layers<'a, 'f> {
             }
         }
         let missed = whole < loops.len();
-        Ok(missed.then(|| Resting::Unjudged("the walk did not reach a loop inside the pair".to_owned())))
+        Ok(missed.then(|| Resting::Unjudged("the walk did not reach a loop inside the pair".into())))
     }
 
     /// Whether `region` is inside a member of the run `layer` after the first;

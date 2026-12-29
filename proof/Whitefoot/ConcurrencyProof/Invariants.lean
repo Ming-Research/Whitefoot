@@ -224,7 +224,7 @@ theorem endKeeps {src : StepSource} (step : stepAt c env u src = some m) (runnin
         by rw [id]; exact look, pending, mode, frames, by rw [stored]; exact exec⟩⟩
     have strands := ReplaySteps.rowMachine_strands u st.id store evs
     have stores := ReplaySteps.rowMachine_store u st.id store evs
-    rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, rfl⟩
+    rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, dest, rfl⟩
     · have empty : st.id = [] := id.trans root
       simp only [applyControl, empty, List.isEmpty_nil, Bool.and_self, ↓reduceIte] at control
       split at control
@@ -324,7 +324,7 @@ theorem endEvents {src : StepSource} {r : Machine P} (before : Reaches c env (Ma
     have here : e ∈ m₂.trace.toList := by
       rw [eq] at he
       exact he
-    rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, rfl⟩
+    rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, dest, rfl⟩
     · have empty : st.id = [] := id.trans root
       simp only [applyControl, empty, List.isEmpty_nil, Bool.and_self, ↓reduceIte] at control
       rw [empty] at fromRow

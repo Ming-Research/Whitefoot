@@ -58,9 +58,6 @@ rust-toolchain.toml                       read        read
 lib                                       read        read
 spec/kernel-spec.md                       read        read
 spec/kernel-appendix.md                   read        read
-spec/next/kernel-spec.md                  read        read
-spec/next/kernel-appendix.md              read        read
-spec/next/rules                           read        read
 tests/conformance                         read        read
 tests/programs                            read        read
 tests/package-fixtures                    read        read

@@ -42,11 +42,13 @@
 use std::cell::OnceCell;
 use std::collections::HashSet;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use super::super::derive::{Outcome, Shortcuts};
 use super::super::sources::derivation::One;
-use super::super::sources::obligations::{self, DraftKind, RecordKind};
-use super::super::sources::{self, Context, Slot, Unsupported, Vacuity, Walk};
+use super::super::sources::obligations::{self, OwnKind, RecordKind};
+use super::super::sources::own::{Own, OwnSlot};
+use super::super::sources::{self, Context, Gap, Slot, Unsupported, Vacuity, Walk};
 use super::super::state::{Contradicted, Point, State, StateFailure};
 use super::members::{Extent, Tree};
 use super::{Read, Resting};
@@ -99,7 +101,7 @@ pub(super) struct Cut {
 pub(super) struct Start<'f> {
     pub(super) state: State<'f>,
     /// Each fact a source could not form before them, with why.
-    pub(super) unformed: Vec<Unsupported>,
+    pub(super) unformed: Vec<Gap>,
 }
 
 /// What a state is walked with.
@@ -123,7 +125,7 @@ pub(super) struct Judged<'v, 'c, 'f> {
     /// themselves, by the node each is written at: no facts of the state.
     pub(super) withheld: &'v [NodePath],
     /// Each fact a source could not form, with why.
-    pub(super) unformed: &'v [Unsupported],
+    pub(super) unformed: &'v [Gap],
 }
 
 /// A point the walk stops before, with what is asked there.
@@ -138,26 +140,43 @@ pub(super) struct Pause {
 pub(super) struct Alone<'a, 'f> {
     pub(super) read: Read<'f>,
     pub(super) tree: &'a Tree<'f>,
+    pub(super) found: &'a Found,
+}
+
+/// What the walks of one function's members share, each found once.
+#[derive(Default)]
+pub(super) struct Found {
     /// Where the walk of the whole function in order found the facts
     /// contradictory, where it was walked for that.
-    pub(super) contradicted: &'a OnceCell<Rc<Contradicted>>,
+    pub(super) contradicted: OnceCell<Rc<Contradicted>>,
+    /// The checker's own records of the function.
+    own: OnceCell<Arc<Own>>,
 }
 
 impl<'f> Alone<'_, 'f> {
     /// A state no walk went over.
     pub(super) fn fresh(&self) -> Result<Start<'f>, StateFailure> {
         let mut state = self.read.state()?;
-        if let Some(known) = self.contradicted.get() {
+        if let Some(known) = self.found.contradicted.get() {
             state.contradictory_only_in(Rc::clone(known));
         }
         Ok(Start { state, unformed: Vec::new() })
+    }
+
+    /// The checker's own records of the function.
+    fn own(&self, state: &State<'_>) -> Result<Arc<Own>, StateFailure> {
+        if let Some(own) = self.found.own.get() {
+            return Ok(Arc::clone(own));
+        }
+        let own = Own::of(state, &self.context_of(sources::Alone::default()))?;
+        Ok(Arc::clone(self.found.own.get_or_init(|| own)))
     }
 
     /// Walks the whole function in order, for where its facts are
     /// contradictory.
     pub(super) fn in_order(&self) -> Result<Contradicted, StateFailure> {
         let mut state = self.read.state()?;
-        let context = self.context_of(sources::Alone::default());
+        let context = self.context_of(sources::Alone { own: self.own(&state)?, ..sources::Alone::default() });
         if let Some(extent) = self.tree.whole(&state) {
             let mut walk = Walk::partial(&mut state, &context);
             go_over(&mut walk, &mut state, &mut One::new(Shortcuts::On), (&extent, &[]), &mut |_, _, _| Ok(()))?;
@@ -167,7 +186,7 @@ impl<'f> Alone<'_, 'f> {
 
     /// What the walk of `walked` reads.
     fn context(&self, state: &State<'_>, walked: &Walked<'_, 'f>, withheld: &[NodePath]) -> Result<Context<'f>, StateFailure> {
-        let mut alone = sources::Alone { withheld: withheld.to_vec(), ..sources::Alone::default() };
+        let mut alone = sources::Alone { withheld: withheld.to_vec(), own: self.own(state)?, ..sources::Alone::default() };
         for cut in walked.around.iter().chain(walked.cuts) {
             match &cut.layer {
                 Layer::Loop(counted) => alone.headers.extend(state.counted_header(counted.region)?),
@@ -380,13 +399,13 @@ impl<'f> Alone<'_, 'f> {
                     && !self.inside(self.tree.body(region), &record.site)
             })
             .map(|record| record.site.clone());
-        let ranges = function
+        let own = function
             .range_facts
             .loops
             .get(&id)
             .into_iter()
-            .flat_map(|range| range.invariants.iter().map(|clause| clause.node.clone()));
-        recorded.chain(ranges).collect()
+            .flat_map(|counted| counted.invariants.iter().cloned());
+        recorded.chain(own).collect()
     }
 
     /// The first obligation of the member whose statements are `statements`
@@ -443,11 +462,8 @@ impl<'f> Alone<'_, 'f> {
                 Slot::Inputs(inputs) => {
                     stopped.is_none() && inputs.iter().all(|(_, answer)| answer.outcome == Outcome::Proved)
                 }
-                // A step of a certificate, which its target's judgment covers.
-                Slot::Certified => true,
-                // The draft's exchange owes no invariant [REL-3, OP-11], and
-                // whether a test is redundant is no obligation of the
-                // execution [OP-5].
+                // The specification's exchange owes no invariant [REL-3, OP-11], and whether a test
+                // is redundant is no obligation of the execution [OP-5].
                 Slot::Unowed | Slot::Condition(_) => true,
                 // One no path reaches is not owed.
                 Slot::Unanswered => match stopped {
@@ -458,42 +474,59 @@ impl<'f> Alone<'_, 'f> {
                 Slot::Exits(_) => false,
             };
             if !proved {
-                return Ok(Some(Resting::Obligation { at: record.site.clone(), what: record_name(kind) }));
+                return Ok(Some(Resting::Obligation { at: record.site.clone(), what: record_name(kind).into() }));
             }
         }
-        for drafted in walk.sources.draft_only.iter().chain(&walk.sources.unrecorded) {
-            if drafted.answer.outcome == Outcome::Proved {
+        for (record, slot) in walk.sources.own_slots() {
+            let OwnSlot::Judged(own_goal) = slot else {
+                continue;
+            };
+            // A local invariant's reads are of its proof.
+            if own_goal.answer.outcome == Outcome::Proved || own_goal.kind == OwnKind::LocalReads {
                 continue;
             }
-            let inside = match &drafted.owed {
+            let inside = match &own_goal.owed {
                 Some(owed) => self.inside(statements, &owed.site),
-                None => extent.holds(drafted.point),
+                None => extent.holds(own_goal.point),
             };
             if inside {
                 // The clause of a callee or of a type is not of this
                 // function, so the construct that owes it is named.
-                let at = match &drafted.owed {
+                let at = match &own_goal.owed {
                     Some(owed)
                         if !matches!(
-                            drafted.kind,
-                            DraftKind::RangeRequirement | DraftKind::MovedRequirement | DraftKind::CarriedInvariant
+                            own_goal.kind,
+                            OwnKind::RangeRequirement | OwnKind::SuppliedRequirement | OwnKind::CarriedInvariant
                         ) =>
                     {
                         owed.clause.clone()
                     }
-                    _ => self.tree.origin(drafted.point),
+                    _ => record.site.clone(),
                 };
-                return Ok(Some(Resting::Obligation { at, what: draft_name(drafted.kind) }));
+                return Ok(Some(Resting::Obligation { at, what: own_name(own_goal.kind).into() }));
             }
+        }
+        // One the walk went over and did not answer is not derived either. A
+        // member that owes
+        // what an atomic statement does is never judged alone.
+        let unanswered = walk.sources.unanswered_own().find(|(record, _)| {
+            extent.holds(record.key.point)
+                && self.inside(statements, &record.site)
+                && !settled.contains(&record.key.clause)
+                && record.kind != OwnKind::LocalReads
+                && record.key.carried.as_ref().is_none_or(|(_, atomic)| atomic.is_none())
+        });
+        if let Some((record, _)) = unanswered {
+            return Ok(Some(Resting::Obligation { at: record.site.clone(), what: own_name(record.kind).into() }));
         }
         if let Some(site) = judged.withheld.iter().find(|site| self.inside(statements, site)) {
             return Ok(Some(Resting::Obligation {
                 at: site.clone(),
-                what: record_name(RecordKind::HeaderInvariant),
+                what: record_name(RecordKind::HeaderInvariant).into(),
             }));
         }
         let unjudged = walk.sources.unjudged.iter().find(|(point, _)| extent.holds(*point));
-        Ok(unjudged.map(|(_, why)| Resting::Unjudged(format!("{why:?}"))))
+        Ok(unjudged.map(|(_, why)| Resting::Unjudged(unjudged_for(why).into())))
     }
 
     fn instruction(&self, point: Point) -> Option<&'f IrInstruction> {
@@ -537,7 +570,7 @@ pub(super) fn copied<'f>(state: &State<'f>) -> State<'f> {
 
 /// What a walk hands over where it stops: the state, each fact a source could
 /// not form so far, and what is asked there.
-type At<'w, 'f> = &'w mut dyn FnMut(&State<'f>, &[Unsupported], usize) -> Result<(), StateFailure>;
+type At<'w, 'f> = &'w mut dyn FnMut(&State<'f>, &[Gap], usize) -> Result<(), StateFailure>;
 
 /// Walks the instructions of `extent`, stopping before each of `pauses`.
 fn go_over<'f>(
@@ -582,7 +615,6 @@ const fn of_local_invariant(kind: RecordKind) -> bool {
     matches!(
         kind,
         RecordKind::LocalInvariant
-            | RecordKind::CertificateBounds
             | RecordKind::RelationBounds(RelationPlace::LocalInvariant)
     )
 }
@@ -590,7 +622,7 @@ const fn of_local_invariant(kind: RecordKind) -> bool {
 /// What a record's obligation is, for the permission report.
 const fn record_name(kind: RecordKind) -> &'static str {
     match kind {
-        RecordKind::Bounds | RecordKind::RelationBounds(_) | RecordKind::CertificateBounds => "the bound of a subscript",
+        RecordKind::Bounds | RecordKind::RelationBounds(_) => "the bound of a subscript",
         RecordKind::IntegerDomain | RecordKind::ConversionDomain => "the domain of an operation",
         RecordKind::RangeFormation(_) | RecordKind::RangeEndpoints => "the bounds of a range",
         RecordKind::CallRequirement | RecordKind::CarriedRequirement => "a requirement of a call",
@@ -600,28 +632,36 @@ const fn record_name(kind: RecordKind) -> &'static str {
         RecordKind::LocalInvariant => "a local invariant",
         RecordKind::CallSeparation
         | RecordKind::ExchangeSeparation
-        | RecordKind::ReferencePreservation
-        | RecordKind::HeldSeparation
-        | RecordKind::AtomicTargets => "a separation",
+        | RecordKind::ReferencePreservation => "a separation",
         RecordKind::Condition => "a condition",
     }
 }
 
-/// What the obligation of a goal with no record is.
-const fn draft_name(kind: DraftKind) -> &'static str {
+/// What the obligation of one of the checker's own records is.
+const fn own_name(kind: OwnKind) -> &'static str {
     match kind {
-        DraftKind::RequirementReads
-        | DraftKind::PostconditionReads
-        | DraftKind::MovedRequirementReads
-        | DraftKind::MovedPostconditionReads => record_name(RecordKind::Bounds),
-        DraftKind::IntegerDomain | DraftKind::ConversionDomain => record_name(RecordKind::IntegerDomain),
-        DraftKind::CallRequirement | DraftKind::RangeRequirement | DraftKind::MovedRequirement => {
+        OwnKind::RequirementReads | OwnKind::PostconditionReads | OwnKind::HeaderReads | OwnKind::LocalReads => record_name(RecordKind::Bounds),
+        OwnKind::IntegerDomain | OwnKind::ConversionDomain => record_name(RecordKind::IntegerDomain),
+        OwnKind::CallRequirement | OwnKind::RangeRequirement | OwnKind::SuppliedRequirement => {
             record_name(RecordKind::CallRequirement)
         }
-        DraftKind::CarriedInvariant => record_name(RecordKind::Construction),
-        DraftKind::RangeEndpoints => record_name(RecordKind::RangeEndpoints),
-        DraftKind::RangeHeaderInvariant => record_name(RecordKind::HeaderInvariant),
-        DraftKind::RangePostcondition | DraftKind::MovedPostcondition => record_name(RecordKind::Postcondition),
+        OwnKind::CarriedInvariant => record_name(RecordKind::Construction),
+        OwnKind::RangeEndpoints => record_name(RecordKind::RangeEndpoints),
+        OwnKind::RangeHeaderInvariant => record_name(RecordKind::HeaderInvariant),
+        OwnKind::RangePostcondition | OwnKind::SuppliedPostcondition => record_name(RecordKind::Postcondition),
+    }
+}
+
+/// Why the walk gave a record no answer, as the report says it.
+const fn unjudged_for(why: &Unsupported) -> &'static str {
+    match why {
+        Unsupported::NoValue(_) => "a read names no value",
+        Unsupported::NoInstruction => "no instruction reaches the construct that owes a goal",
+        Unsupported::NoContract | Unsupported::Unformed(_) => "a clause has no formed relation",
+        Unsupported::Unreached => "no block the walk reaches holds the construct that owes a goal",
+        Unsupported::RangeClause => "a range clause has no form in the derivation",
+        Unsupported::Certificate(_) => "a certificate is not judged",
+        Unsupported::UnresolvedPlace(_) => "a place a separation compares is not named",
     }
 }
 

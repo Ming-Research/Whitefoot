@@ -329,7 +329,7 @@ private def repeated : Program :=
   let calls := (callsOf fixtureParams p entry).filterMap fun
     | .inst key site => some (key, site)
     | .op .. => none
-  calls == [(callbackKey "a", cat 800 805), (callbackKey "a", cat 820 825), (status, cat 900 930)] &&
+  calls == [(callbackKey "a", cat 800 805), (callbackKey "a", cat 820 825), (status, cat 907 929)] &&
     closure fixtureParams probeFuel p entry.fn ==
       [(entry, none), (callbackKey "a", some 0), (status, some 0), (leaf, some 1)]
 
@@ -429,7 +429,7 @@ private def rowCalls (seeds : List (Site × Kernel.L3.Instance)) : RequestOps wh
   let p := repeated.typed fixtureParams l3Fixture
   let r := DeclRef.decl bundleModule "main"
   let ops := rowCalls [(cat 800 805, callback "a"), (cat 820 825, callback "a"),
-    (cat 900 930, root (.decl ⟨Reader.stdDir, ["process"]⟩ "exit_status"))]
+    (cat 907 929, root (.decl ⟨Reader.stdDir, ["process"]⟩ "exit_status"))]
   let read := EntryRows.liftRows rowEncoding ops fixtureParams l3Fixture (withEntries repeated [])
     (closure fixtureParams probeFuel p r)
   (read 0).any (fun i => i.fn == r && i.args.isEmpty) &&

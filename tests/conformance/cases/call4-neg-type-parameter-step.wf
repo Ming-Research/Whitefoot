@@ -13,7 +13,7 @@ struct Holder<T> {
 fn hold<T>(item: T) -> result: Holder<T> pure contract {
   ensures result.item.count == 0_u64;
 } {
-  doc "A value whose declared type is a type parameter declares no field below it [CALL-4, FN-2], so the step result.item.count supplies no datum in the generic template and the clause is refused under FN-9.";
+  doc "In the generic template, result.item has type T, which declares no field count. TYPE-5 and REL-5 reject the same field selection, so DIAG-4 selects TYPE-5.";
   let observed = Holder<T>(item: move item, serial: 0_u64);
   return move observed;
 }

@@ -44,7 +44,7 @@ def wrong (text : String) (prm : RowParams := DeclaredPlaces.params) : List Stri
       note "missingCalls" (missingCalls prm sp src c).length ++
       note "unformedCalls" (unformedCalls c states).length ++
       note "unformedSteps" (unformedSteps c srcDerives states).length ++
-      note "sharedInputs" (sharedInputs c).length ++
+      note "joins with an input twice" (c.joins.filter fun j => !decide (c.preds j.1).Nodup).length ++
       codeProblems prm src c srcDerives
 
 /-- Report every program whose problems differ from those expected, at once. -/
@@ -148,7 +148,7 @@ def atomicProbe (block : List String) : Option (Bool × Bool × List Nat) :=
     some (decide (c.order.eraseDups.length < c.order.length), SymCode.orderedOn c (c.table.map (·.1)),
       [(incompleteFlow prm src c states).length, (missingCalls prm sp src c).length,
         (unformedCalls c states).length, (unformedSteps c firstCaseDerives states).length,
-        (sharedInputs c).length, (callRejections c firstCaseDerives).length,
+        (callRejections c firstCaseDerives).length,
         (stateRejections sp src c firstCaseDerives).length])
   | _ => none
 

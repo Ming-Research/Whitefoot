@@ -76,16 +76,7 @@ theorem reads_of_agree (ex : a.placeExists q = b.placeExists q)
   ⟨⟨get q (ov_covers_refl q), Bool.eq_iff_iff.mp ex⟩, entry⟩
 
 theorem keyedRead_shape {v w : Option Held} (h : v.map Held.shape = w.map Held.shape) :
-    keyedRead v = keyedRead w := by
-  have key : ∀ u : Option Held, keyedRead u = true ↔ u.map Held.shape = some .map := by
-    intro u
-    cases u with
-    | none => simp [keyedRead]
-    | some u => cases u with
-      | owned u => cases u <;> simp [keyedRead, Held.shape]
-      | ref _ _ => simp [keyedRead, Held.shape]
-      | range _ _ _ => simp [keyedRead, Held.shape]
-  exact Bool.eq_iff_iff.mpr (by rw [key, key, h])
+    keyedRead v = keyedRead w := StorePut.keyedRead_of_shape h
 
 /-- Two stores that agree at `q` still do once both hold one value at `p`. -/
 theorem Reads.put (h : Reads a b q) (left : a.put p x = some a') (right : b.put p x = some b')
@@ -96,7 +87,7 @@ theorem Reads.put (h : Reads a b q) (left : a.put p x = some a') (right : b.put 
   | nil => simp [Store.selectsEntry, hq]
   | cons i l =>
     have old := h.entry
-    simp only [Store.selectsEntry, hq, List.isEmpty_cons, Bool.not_false, Bool.true_and] at old ⊢
+    simp only [Store.selectsEntry, hq, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at old ⊢
     by_cases over : p.covers ⟨q.root, (i :: l).dropLast⟩ = true
     · obtain ⟨hr, d, hd⟩ := ov_covers_iff.mp over
       dsimp only at hr hd
@@ -135,7 +126,7 @@ theorem put_reads (h : Reads a b p) (put : a.put p x = some a') (live : b.placeE
         refine ⟨_, eq, ?_⟩
         rw [atA, eq] at same
         cases c <;> simp [keyedRead] at same
-        simpa [Owned.setAt, Sparse.set?] using fits
+        simpa [Owned.setAt, Sparse.set?, same] using fits
       · cases slot
     obtain ⟨w, hw, hu⟩ := rel_get?_owned atB
     obtain ⟨w', hw'⟩ := Option.isSome_iff_exists.mp ((StateProof.setAt_isSome l w i y).mpr ⟨u, hu, takes⟩)
@@ -265,11 +256,7 @@ theorem writeAlike {m n m' : Machine P} {s : StrandId} {hs : List ObjId} {p : Pl
   exact ⟨t, u, rfl, by simp only [lifecycleWrite, d', put']; rfl, put_acts put, put_acts put',
     fun q hq => hq.put put put' (defined_exists d) (defined_exists d')⟩
 
-theorem emit_nil (m : Machine P) (s : StrandId) : m.emit s [] = m := by
-  unfold Machine.emit Machine.noteBindings
-  cases m
-  dsimp only
-  split <;> simp
+theorem emit_nil (m : Machine P) (s : StrandId) : m.emit s [] = m := Machine.emit_nil m s
 
 /-- Events appended to a machine whose store an operation changed after it
 appended others. -/
@@ -816,8 +803,8 @@ theorem obj?_set {o : ObjId} {b : Obj} (h : m.obj? o = some b) (v : Obj) : (m.se
     show some (upd x).2 = some v
     simp only [upd, hx, ↓reduceIte]
 
-theorem reads_quiet (acts : List ActId) (i : Nat) :
-    ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i }, k.touchesObject = false := by
+theorem reads_quiet (acts : List ActId) (x : CellPart) :
+    ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := x.copy a }, k.touchesObject = false := by
   intro k hk
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
   rfl
@@ -1155,8 +1142,8 @@ theorem life (h : Told s a m) {o : ObjId} {r : Option Place} {ps : List Pending}
       cases ok
       exact base.stores t y ((put_acts hput).trans (setRoot_acts _ _ _)) (by simp [EvKind.touchesObject])
 
-theorem reduceOne (h : Told s a m) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell m y r acts i cl = .ok n) : Told s a n := by
+theorem reduceOne (h : Told s a m) {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell m y r acts cl = .ok n) : Told s a n := by
   simp only [reduceCell] at ok
   split at ok
   · split at ok <;> try contradiction
@@ -1170,15 +1157,13 @@ theorem reduceOne (h : Told s a m) {r : StrandReach} {acts : List ActId} {i : Na
     · cases ok
       exact h.emit y (reads_quiet _ _)
 
-theorem reduceAll {r : StrandReach} {acts : List ActId} :
-    ∀ {cells : List Cell} {m n : Machine P} {i : Nat}, Told s a m → reduceCells m y r acts i cells = .ok n →
-      Told s a n
-  | [], _, _, _, h, ok => by cases ok; exact h
-  | cl :: cs, m, n, i, h, ok => by
-    rw [reduceCells] at ok
-    split at ok <;> try contradiction
-    rename_i _ first
-    exact reduceAll (h.reduceOne first) ok
+theorem reduceAll {r : StrandReach} {acts : List ActId} {cells : List Cell} {m n : Machine P} {i : Nat}
+    (h : Told s a m) (ok : reduceCells m y r acts i cells = .ok n) : Told s a n :=
+  reduceCells_keeps (R := Told s a) ok
+    (fun ks reads => h.emit y fun k hk => by
+      obtain ⟨_, _, _, rfl⟩ := reads k hk
+      rfl)
+    (fun _ _ _ _ g first => g.reduceOne first)
 
 theorem results {r : StrandReach} :
     ∀ {ids : List StrandId} {m n : Machine P}, Told s a m → joinResults m y r ids = .ok n → Told s a n
@@ -1272,7 +1257,7 @@ theorem toldWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   emit := fun h quiet _ => ⟨h.1.emit _ _, h.2.emit _ quiet⟩
   ended := fun h => ⟨(frameWalk c env s).ended h.1,
     h.2.same (fun _ => Nat.le_refl _) rfl rfl rfl rfl rfl fun _ ha => .inl ha⟩
-  drop := fun h d _ => ⟨h.1.drop _, h.2.drop d⟩
+  drop := fun h d _ => ⟨h.1.drop _ d, h.2.drop d⟩
   write := fun h ok _ => ⟨h.1.write ok, h.2.write ok⟩
   counts := fun h ho ha hs hc =>
     ⟨h.1.setCounts ho _ (Nat.le_of_eq ha.symm) (Nat.le_of_eq hs.symm), h.2.setCounts hc⟩
@@ -1295,6 +1280,8 @@ theorem toldWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   reduce := fun h ok _ => ⟨FrameStep.Rel.reduceAll h.1 ok, Told.reduceAll h.2 ok⟩
   results := fun h ok _ => ⟨FrameStep.Rel.results h.1 ok, Told.results h.2 ok⟩
   commit := fun h => ⟨(frameWalk c env s).commit h.1,
+    h.2.same (fun _ => Nat.le_refl _) rfl rfl rfl rfl rfl fun _ ha => .inl ha⟩
+  note := fun h => ⟨(frameWalk c env s).note h.1,
     h.2.same (fun _ => Nat.le_refl _) rfl rfl rfl rfl rfl fun _ ha => .inl ha⟩
 
 theorem toldHost (s : StrandId) : HostWalk s fun (a m : Machine P) => FrameStep.Rel s a m ∧ Told s a m where

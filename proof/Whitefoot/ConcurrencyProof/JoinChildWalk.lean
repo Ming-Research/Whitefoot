@@ -569,7 +569,7 @@ theorem ownCreated (kind : ObjKind) {o : ObjId} (mine : z <+: o.1) : OwnRoot z (
 
 /-- A place the redirects `A ++ B` give is under a target of `A` or is a
 place `B` gives. -/
-theorem redirect_split (q : Place) (A B : List (Place × Place)) :
+theorem redirect_split (q : Place) (A B : List (CellPlaces × Place)) :
     (∃ e ∈ A, (q.redirectBy (A ++ B)).root = e.2.root) ∨
       q.redirectBy (A ++ B) = q.redirectBy B := by
   unfold Place.redirectBy
@@ -586,7 +586,7 @@ theorem redirect_split (q : Place) (A B : List (Place × Place)) :
 
 /-- An access at a place the child's redirects give is to storage the child
 owns, its copies, or to a place the starter's redirects give. -/
-theorem ownOf {A R : List (Place × Place)} (copies : ∀ e ∈ A, ∃ i, e.2 = copyPlace (z, 0) i)
+theorem ownOf {A R : List (CellPlaces × Place)} (copies : ∀ e ∈ A, ∃ i, e.2 = copyPlace (z, 0) i)
     (q : Place) :
     OwnRoot z (q.redirectBy (A ++ R)).root ∨ ∃ p : Place, q.redirectBy (A ++ R) = p.redirectBy R := by
   rcases redirect_split q A R with ⟨e, he, root⟩ | eq
