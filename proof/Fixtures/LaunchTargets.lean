@@ -272,11 +272,19 @@ theorem selected (values : Nat → Frame SourcePt → Valuation) :
       ∀ j ≤ turn, val (ms j) = values j :=
   Ledger.onPrefixWithValues (by rfl) (steps turn (by decide +kernel)) values
 
+def listed (pt : SourcePt) : Bool :=
+  match code.code.launchView pt with
+  | .loop it => it.accesses.any fun u => u.place.any fun p =>
+      p.offsets.any SiteOffset.isRead && p.current.any fun t =>
+        t.loop == [4] && t.holder == binderName "r" [3]
+  | _ => false
+
 theorem boundary :
     NoneTaken (ms turn) ∧
     (∃ st f members cells next, RunningFrame code env (ms turn) st.id st f ∧
       AtSite code (ms turn) st f members cells next ∧ LaunchingAt code env (ms turn) f ∧
-      env.overlap f.origin ((ms turn).counts f.origin).sites = true) ∧
+      env.overlap f.origin ((ms turn).counts f.origin).sites = true ∧
+      listed f.point = true ∧ ∃ it, code.code.launchView f.point = .loop it) ∧
     stepAt code env (ms turn) (.strand []) = some (ms (turn + 1)) ∧ ¬ NoneTaken (ms (turn + 1)) := by
   have ordered : NoneTaken (ms turn) := by
     have empty : (ms turn).members = [] := by decide +kernel
@@ -299,11 +307,20 @@ theorem boundary :
     intro race
     rw [racesE_of_races race] at ok
     cases ok
-  rcases LaunchViews.stepAt_launches next with ⟨_, _, same⟩ | ⟨st, f, members, cells, pt, _, site, _⟩
+  rcases LaunchViews.stepAt_launches next with ⟨_, _, same⟩ | ⟨st, f, members, cells, pt, source, site, _⟩
   · exact (taken fun x mem => ordered x (same ▸ mem)).elim
   · have active : (ms turn).ended = none := by decide +kernel
-    exact ⟨st, f, members, cells, pt, ⟨reach, active, site.1, site.2.1, site.2.2.1, site.2.2.2.1⟩,
-      site, ⟨reach, clean, st, members, cells, pt, site⟩, rfl⟩
+    have view : (rowFrame? (ms turn) (.strand [])).any (fun g => listed g.point) = true := by
+      decide +kernel
+    obtain ⟨rest, frames⟩ := site.2.2.2.1
+    rw [source] at view
+    simp only [rowFrame?, site.1, Option.bind_some, site.2.1, site.2.2.1, frames,
+      List.head?_cons, Option.any_some] at view
+    refine ⟨st, f, members, cells, pt, ⟨reach, active, site.1, site.2.1, site.2.2.1, site.2.2.2.1⟩,
+      site, ⟨reach, clean, st, members, cells, pt, site⟩, rfl, view, ?_⟩
+    unfold listed at view
+    cases eq : code.code.launchView f.point <;> simp [eq] at view
+    exact ⟨_, rfl⟩
 
 end AliasRun
 

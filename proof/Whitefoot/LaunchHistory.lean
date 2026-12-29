@@ -61,6 +61,18 @@ structure OnPrefix (c : Started SiteCode) (env : Env) (ms : Nat → Machine Sour
   taken : ∀ i < n, stepAt c env (ms i) (src i) = some (ms (i + 1))
   recorded : ∀ i ≤ n, history (ms i) = along c ms src i
 
+/-- Index the supplied valuations and the step ledger together. The same
+assignments work at every earlier turn of this sequence. -/
+theorem onPrefixWithValues (start : ms 0 = Machine.start c)
+    (taken : ∀ i < n, stepAt c env (ms i) (src i) = some (ms (i + 1)))
+    (values : Nat → Frame SourcePt → Valuation) :
+    ∃ history, ∃ val : Machine SourcePt → Frame SourcePt → Valuation,
+      OnPrefix c env ms src n history ∧ ∀ j ≤ n, val (ms j) = values j := by
+  have run : RunTo c env ms n := ⟨start, fun i lt => ⟨src i, taken i lt⟩⟩
+  obtain ⟨both, eq⟩ := ArrivalValues.oneRun run (fun i => (along c ms src i, values i))
+  exact ⟨fun m => (both m).1, fun m => (both m).2,
+    ⟨start, taken, fun i le => congrArg Prod.fst (eq i le)⟩, fun i le => congrArg Prod.snd (eq i le)⟩
+
 theorem onPrefix (start : ms 0 = Machine.start c)
     (taken : ∀ i < n, stepAt c env (ms i) (src i) = some (ms (i + 1))) :
     ∃ history, OnPrefix c env ms src n history := by
