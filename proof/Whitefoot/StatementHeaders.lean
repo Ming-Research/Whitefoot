@@ -16,17 +16,21 @@ namespace Kernel
 section
 variable {Ty : Type} [DecidableEq Ty]
 
-/-- Whether a node's atomic statement names a read-only handle [SHARE-1]. -/
+/-- Whether the target of a node's atomic statement is named by a read-only
+handle [SHARE-1]. What the header the strand holds the states under says of
+writes is the target's: a state beside it is read-only whatever its handle
+(`Body.readsOnly`). -/
 def readOnlyStatement (c : Ctx Ty) (node : Node Ty) : Bool :=
   match node.evs with
   | [.atomicBegin _ h _] => (c.body.placeTy c.tc h).any c.tc.readOnly
   | _ => false
 
-/-- Whether a body's atomic statement with the binding `x` names a read-only
-handle. -/
+/-- Whether a body's atomic statement opens the binding `x` read-only: `x` is
+the binding of its target, named by a read-only handle, or of a state beside
+its target, which the statement only reads [SHARE-2]. -/
 def Body.readsOnly (tc : TypeCells Ty) (b : Body Ty) (x : String) : Bool :=
   b.nodes.any fun node => node.evs.any fun
-    | .atomicBegin y h _ => y == x && (b.placeTy tc h).any tc.readOnly
+    | .atomicBegin y h g => (y == x && (b.placeTy tc h).any tc.readOnly) || g.beside.any (·.1 == x)
     | _ => false
 
 end

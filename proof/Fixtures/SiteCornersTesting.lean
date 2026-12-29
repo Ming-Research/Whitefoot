@@ -25,9 +25,8 @@ def verdictOf (src : Source) : Option CertificateVerdict :=
 
 /-- What a call gives with a postcondition, and what it writes with a row. -/
 def helpers : List String :=
-  ["fn same(k: u64) -> result: u64 pure contract {", "  ensures result == k;", "} {", "  return k;", "}",
-    "fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}",
-    "fn only(k: u64) -> result: unit pure contract {", "  ensures k == 1_u64;", "} {", "  if k == 1_u64 {",
+  ["fn same(k: u64) -> result: u64 pure contract {", "  ensures result == k;", "} {", "  return k;", "}"] ++ putFn ++
+    ["fn only(k: u64) -> result: unit pure contract {", "  ensures k == 1_u64;", "} {", "  if k == 1_u64 {",
     "    return unit;", "  }", "  loop {", "  }", "}"]
 
 /-- Certificates that hold, by their steps, their loops' bodies and what
@@ -62,11 +61,9 @@ def allowed : List (String × List String × List String × List String) := [
     ["let o = words * i;", "if o < 64_u64 {", "  for (j in 0_u64..words) {", "    let at = o + j;"] ++
       (guarded "at").map ("    " ++ ·) ++ ["  }", "}"], [])]
 
-/-- Certificates that [PAR-3] holds and the model gives no verdict, as its
-judgment takes none of a call's written elements (#2167) and not all that the
-operation table says of a result (#2190). None may be rejected. -/
+/-- Certificates that hold under [PAR-3] but lack a verdict because the
+reading lacks operation result facts (#2190). None may be rejected. -/
 def unjudged : List (String × List String) := [
-  ("an element a call writes", ["if i < 64_u64 {", "  put(s: &a^[i], v: i);", "}"]),
   ("a multiple by a wrapping product above every write [OP-17]",
     ["if i < 8_u64 {", "  let m = i *wrap 2_u64;", "  let k = m +wrap 16_u64;", "  let seen = a^[k];", "  set a^[i] = seen;", "}"]),
   ("an element below every write by the lesser of two values [OP-17]",
@@ -86,6 +83,13 @@ def single : List (String × List String × List String) := [
   ("an element written by the one iteration", ["set a^[0_u64] = i;"], []),
   ("a binding written by the one iteration", ["set s = i;"], ["  let s = 0_u64;"])]
 
+def fixedCall : List String := ["put(s: &a^[0_u64], v: i);"]
+
+-- Require a verdict and check the certified site as well as the named pair.
+#guard SiteCertificates.outcome (fill [] ["if i < 64_u64 {", "  put(s: &a^[i], v: i);", "}"] helpers) ==
+  [("holds", true)]
+#guard SiteCertificates.outcome (fill [] fixedCall helpers) == [("PAR-3: write a[0], write a[0]", false)]
+
 /-- Loops of which two iterations may touch one element, one writing it. -/
 def overlapping : List (String × List String) := [
   ("two neighbours", ["if i < 63_u64 {", "  let k = i + 1_u64;", "  set a^[i] = i;", "  set a^[k] = i;", "}"]),
@@ -99,7 +103,7 @@ def overlapping : List (String × List String) := [
   ("an offset one branch moves", ["let k = 0_u64;", "if i == 1_u64 {", "  set k = 1_u64;", "}", "set a^[k] = i;"]),
   ("an offset captured before it changes",
     ["let k = 0_u64;", "let r = &a^[k];", "set k = i;", "set r^ = i;"]),
-  ("an element a call writes", ["put(s: &a^[0_u64], v: i);"]),
+  ("an element a call writes", fixedCall),
   ("one element written by two iterations of a branch", ["if i < 2_u64 {", "  set a^[0_u64] = i;", "}"]),
   ("the first element read by every iteration but the first",
     ["if i != 0_u64 {", "  let seen = a^[0_u64];", "}"] ++ guarded "i")]

@@ -1,15 +1,16 @@
+import Whitefoot.OwnProofs.OwedDelivery
 import Whitefoot.OwnProofs.OwedRetire
 import Whitefoot.OwnProofs.SharesBound
 
 /-!
 # The shared targets across the steps a strand owes
 
-After a scope exit a strand owes releases, ends of life and the retirement of
+After a scope exit or a close a strand owes releases, ends of life and the retirement of
 its last activation, each a step of its own (`pendingHeadOrigin`). A release
 consumes a root that holds no reference and that no reference a frame reads
 selects (`ConsumeKeeps.RootUnheld`), so every frame keeps its targets
 (`released_keep`), and so does the end of an activation a self-tail transfer
-replaced (`replaced_keep`). The end of an object's life changes no store. The
+replaced (`replaced_keep`). The end of an object's life changes no store or delivers the state to a close's binding (`Delivery.delivery_shares`). The
 release of a result no binding receives and the retirement of the last
 activation run where the strand has no frame, and change only its own bindings
 (`frameless_keep`).
@@ -102,7 +103,7 @@ theorem unread_keep (hfrom : R.StepFrom m s st m') {Z : Root → Prop} (same : S
   | nil => rw [before] at mem; cases mem
   | cons f0 rest =>
     have after : o'.frames = f0 :: rest := stack.trans before
-    refine keeps.land reach (ranges wf) (SharesKept.carried reach hfrom.2.2.2.1 ho ho' before after rfl ?_)
+    refine keeps.land reach (ranges wf) (SharesKept.carried reach hfrom.carries hfrom.2.2.2.1 ho ho' before after rfl ?_)
     rw [before] at mem
     rcases List.mem_cons.mp mem with rfl | hg
     · exact .inl ⟨rfl, rfl⟩
@@ -172,7 +173,7 @@ theorem frameless_keep (hfrom : R.StepFrom m s st m') (gone : st.frames = [])
     rw [eq] at ho
     rw [Option.some.inj (ho.symm.trans hfrom.2.2.1), gone] at mem
     cases mem
-  exact others_keep hfrom.1 hfrom.2.2.2.1 live hfrom.2.1 hfrom.2.2.2.2.1 ho ho' stack
+  exact others_keep hfrom.1 hfrom.carries hfrom.2.2.2.1 live hfrom.2.1 hfrom.2.2.2.2.1 ho ho' stack
     (ranges (ranges_at live hfrom.2.1 ho mem)) (fun r reads => same t _ r ne reads) g mem'
 
 /-- Every step a strand owes. -/
@@ -187,8 +188,9 @@ theorem _root_.Kernel.owedStepShares : OwedStepShares := by
     have origin := pendingHeadOrigin C P Ty R m s st head tail reach live hs hp
     cases head with
     | endOfLife o r =>
-      have empty : r = none := origin
-      subst empty
+      cases r with
+      | some d => exact Delivery.delivery_shares hfrom hp
+      | none =>
       obtain ⟨m1, pend, ends, eq⟩ := ConsumeKeeps.endOfLife_step_shape step hs hp
       obtain ⟨extends', _⟩ := ConsumeKeeps.endOfLife_shape ends
       have store : m'.store = m.store := by rw [eq]; exact extends'.store
@@ -197,7 +199,7 @@ theorem _root_.Kernel.owedStepShares : OwedStepShares := by
         (show ({ st with steps := st.steps + 1, pending := pend ++ tail } : Strand P).id = s from sid) rfl
         extends'.strands (by rw [eq] at ho'; exact ho')
       have mem : g ∈ o.frames := by rw [← stack]; exact mem'
-      exact others_keep reach step live agree shares ho ho' stack
+      exact others_keep reach hfrom.carries step live agree shares ho ho' stack
         (by rw [store]; exact ranges_at live agree ho mem) (fun r _ => by rw [store]) g mem'
     | release p walk =>
       obtain ⟨m1, pend, e, release, eq⟩ := ConsumeKeeps.release_step_shape step hs hp

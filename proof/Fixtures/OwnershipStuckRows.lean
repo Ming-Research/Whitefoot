@@ -110,7 +110,7 @@ theorem Checked.stops_false {L : Lowered} (h : Checked L) {why : String}
     (stuck : stuckWhy (stepStrand L ({} : Env) (Machine.start L) []) = some why)
     (owner : stuckOwner why = some .ownership) :
     RealizesProgram L ({} : Env) cells L.pr L.prog { node := fun p => some p } (fun _ _ => Sym.own) ∧
-      ProvesHolds L ({} : Env) cells L.pr { node := fun p => some p } (fun _ _ => Sym.own) ∧
+      FrameAnswersThroughout L ({} : Env) cells L.pr { node := fun p => some p } (fun _ _ => Sym.own) ∧
       constantsHeld cells L.prog (Machine.start L : Machine Pt).store = true ∧
       ¬ StopsExcluded L ({} : Env) .ownership := by
   refine ⟨h.realizes _, ?_, h.consts, fun excluded => ?_⟩
@@ -143,7 +143,7 @@ theorem returnsReference_checked : Checked returnsReference where
 theorem readsMissing_stops :
     RealizesProgram readsMissing ({} : Env) cells readsMissing.pr readsMissing.prog { node := fun p => some p }
         (fun _ _ => Sym.own) ∧
-      ProvesHolds readsMissing ({} : Env) cells readsMissing.pr { node := fun p => some p } (fun _ _ => Sym.own) ∧
+      FrameAnswersThroughout readsMissing ({} : Env) cells readsMissing.pr { node := fun p => some p } (fun _ _ => Sym.own) ∧
       constantsHeld cells readsMissing.prog (Machine.start readsMissing : Machine Pt).store = true ∧
       ¬ StopsExcluded readsMissing ({} : Env) .ownership :=
   readsMissing_checked.stops_false
@@ -154,7 +154,7 @@ theorem readsMissing_stops :
 theorem returnsReference_stops :
     RealizesProgram returnsReference ({} : Env) cells returnsReference.pr returnsReference.prog
         { node := fun p => some p } (fun _ _ => Sym.own) ∧
-      ProvesHolds returnsReference ({} : Env) cells returnsReference.pr { node := fun p => some p } (fun _ _ => Sym.own) ∧
+      FrameAnswersThroughout returnsReference ({} : Env) cells returnsReference.pr { node := fun p => some p } (fun _ _ => Sym.own) ∧
       constantsHeld cells returnsReference.prog (Machine.start returnsReference : Machine Pt).store = true ∧
       ¬ StopsExcluded returnsReference ({} : Env) .ownership :=
   returnsReference_checked.stops_false (why := whyReturnRef) (by decide +kernel) (by decide +kernel)
@@ -281,7 +281,7 @@ def guardReading (x : String) : Lowered :=
       locals := [("h", "Shared", .own), ("v", "u64", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
-        nd [.atomicBegin "v" (B "h") [via "v"]] [2],
+        nd [.atomicBegin "v" (B "h") { guard := [via "v"] }] [2],
         nd [.atomicEnd "v"] [3],
         nd [.scopeExit [["v"], ["h"]]] [4],
         nd [retStatus 0] []] }],
@@ -304,7 +304,7 @@ def guardSubscript (live : Bool) : Lowered :=
       nodes := [
         nd [.init (if live then "i" else "w") (.leaf (lit (u 1)))] [1],
         nd [.share "h" (.leaf (lit (full [u 1, u 2]))) "Slots<u64>"] [2],
-        nd [.atomicBegin "v" (B "h") [via "v" [.index "Slots<u64>" 1]]] [3],
+        nd [.atomicBegin "v" (B "h") { guard := [via "v" [.index "Slots<u64>" 1]] }] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h", "i", "w"]]] [6],

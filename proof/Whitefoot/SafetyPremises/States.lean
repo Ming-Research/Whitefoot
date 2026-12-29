@@ -42,12 +42,12 @@ structure DescribedInOrder : Prop where
     Execution (R.started src start received) env (m :: prior) → NoneTaken m →
     ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
       (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
-      (m :: prior)
+      ((m :: prior).map (Machine.asStatements (R.code src)))
   stops : RaceFreeRuns (R.started src start received) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
     Execution (R.started src start received) env (m :: prior) → NoneTaken m →
     ArrivalsCoveredIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
       (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
-      (m :: prior) →
+      ((m :: prior).map (Machine.asStatements (R.code src))) →
     ∀ (s : StrandId) (why : String), RunsSource (R := R) src m s →
       stepStrand (R.started src start received) env m s = .stop (.stuck why) → stuckOwner why ≠ some .operations
 
@@ -79,11 +79,11 @@ trusted base (`SuppliedMeets`), which asks these of the caller.
 - `entries`: a frame that executes a row of no function of the source runs a
   supplied definition, entered with its declaration's conditions met.
 - `runs`: a strand in such a frame that is stuck for a reason of an
-  operation's is at a row. A definition begins no atomic statement, so none
-  waits at a guard, and what a strand owes after a row is stuck for reasons of
-  other parts.
+  operation's is at a row. A guard it waits at gives no such reason
+  (`SuppliedGuardsDefined`), and what a strand owes after a row is stuck for
+  reasons of other parts.
 
-`SuppliedEntriesMeet` (`EntryReturnStatements.lean`, #2176) gives it. -/
+`suppliedEntriesMeet` (`DescribeProof/SuppliedEntry.lean`) gives it. -/
 structure SuppliedEntered (m : Machine SourcePt) : Prop where
   entries : ∀ s st f, RunningFrom (R.code src) env (R.startOf src start) m s st f → ¬ R.InSource src f.point →
     ∃ m₀ s₀ st₀ f₀ fn sig ty written, SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written

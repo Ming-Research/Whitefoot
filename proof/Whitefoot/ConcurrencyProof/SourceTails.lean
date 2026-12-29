@@ -26,7 +26,7 @@ open OwedJoins SourceStarts DescribeProof.Formed
 
 /-- A statement inside the block of another is one of those `innerNodes`
 reads. -/
-private theorem inside {body : List Tree} {pos q : SPos} {t s : Tree} (at' : stmtAt body pos = some t)
+theorem inside {body : List Tree} {pos q : SPos} {t s : Tree} (at' : stmtAt body pos = some t)
     (inner : q ∈ enclosing pos) (here : stmtAt body q = some s) : pos ∈ (positionsUnder body q).drop 1 := by
   obtain ⟨r, some_, rfl, _⟩ := mem_enclosing inner
   obtain ⟨shape, even⟩ := snoc_of_statement here

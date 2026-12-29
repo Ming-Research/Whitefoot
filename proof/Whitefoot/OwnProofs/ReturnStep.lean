@@ -273,6 +273,7 @@ abbrev callerFrames (d : RowDone C P Ty) (g : Frame P) (fs : List (Frame P)) (b 
   a := a
   v := d.R.val d.m
   objects := []
+  types := d.R.StateNamed d.m
   top := False
 
 section Level
@@ -332,9 +333,9 @@ theorem ended_level
              { ranges := RootKept.dropActivation_ranges d.f.act (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2
                nd := dropNd, facts := fun h b a here => ?_, names := fun h b a here => ?_, shares := ?_
                keeps := fun h hh => keeps h (List.mem_cons_of_mem _ hh), roots := fun above h rest suf p hp => ?_
-               opened := fun _ _ _ _ _ ho => absurd ho List.not_mem_nil
+               opened := fun _ _ _ _ ho => absurd ho List.not_mem_nil
                lent := fun x t typed => ?_, bottom := fun h last => ?_ }
-           top := head, low := older, fits := fun _ _ _ _ _ _ _ ho => absurd ho List.not_mem_nil
+           top := head, low := older, fits := fun _ _ _ _ _ _ ho => absurd ho List.not_mem_nil
            lent := fun (no : False) => no.elim }
   · obtain ⟨_, _, _, _, _, h', share, _⟩ := caller_at stack before point body state here
     exact k.facts h' share
@@ -502,11 +503,11 @@ private theorem resumed (h : R.StepFrom m s st m') (hs : st.frames = f :: g :: f
   constructor
   · obtain ⟨fn, j, b, a, hn, hb, hu, agree⟩ := head
     have mem : g ∈ st.frames := by rw [hs]; exact List.mem_cons_of_mem _ List.mem_cons_self
-    exact ⟨fn, j, b, a, hn, hb, hu, frameAgrees_of_capturesKept (R := R) h.1.1 h.1.2.2.1 h.2.2.2.1 h.2.2.1 mem found
+    exact ⟨fn, j, b, a, hn, hb, hu, frameAgrees_of_capturesKept (R := R) h.carries h.1.2.2.1 h.2.2.2.1 h.2.2.1 mem found
       frames rfl hn hb hu agree⟩
   · refine (Realized.suspendedAgree_valuedAt (R := R) (x := m') (y := m') rfl rfl [] g fs fun x hx => ?_).mp older
     have mem : x ∈ g :: fs := List.mem_cons_of_mem _ hx
-    exact (capturesKept_step h.1.1 m m' s s s st X x x h.1.2.2.1 h.2.2.2.1 h.2.2.1
+    exact (capturesKept_step m m' s h.carries s s st X x x h.1.2.2.1 h.2.2.2.1 h.2.2.1
       (by rw [hs]; exact List.mem_cons_of_mem _ mem) found rfl).2.2 f (g :: fs) g fs hs mem frames hx
 
 /-- The last return of a strand leaves it no frame. -/

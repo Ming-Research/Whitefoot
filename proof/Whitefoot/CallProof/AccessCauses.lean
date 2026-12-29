@@ -307,6 +307,29 @@ theorem Allowed.reads {a : Access} (h : Allowed a) (root : (∃ k, a.place.root 
   rw [kind]
   rfl
 
+/-- Direct reads at a join use a child's own numbered copy, even
+when the joining strand would redirect the target elsewhere. -/
+inductive JoinedCopy (store : Store) (acts : List ActId) (cells : List Cell) : Nat → Path → Prop
+  | part (cl : CellPart) (mem : cl ∈ joinedParts store acts 0 cells) :
+      JoinedCopy store acts cells cl.index cl.sub
+  | family (i : Nat) (cl : Cell) (at_ : cells[i]? = some cl) (many : cl.elements.isSome = true) :
+      JoinedCopy store acts cells i []
+
+private theorem family_read_at {acts : List ActId} {k : EvKind} :
+    ∀ {cells : List Cell} {i : Nat}, k ∈ familyReads acts i cells →
+      ∃ a ∈ acts, ∃ j cl, cells[j]? = some cl ∧ cl.elements.isSome = true ∧
+        k = .access { kind := .read, place := copyPlace a (i + j) }
+  | [], _, h => by cases h
+  | c :: cs, i, h => by
+    rcases List.mem_append.mp h with h | h
+    · split at h
+      · rename_i many
+        obtain ⟨a, mem, rfl⟩ := List.mem_map.mp h
+        exact ⟨a, mem, 0, c, rfl, many, rfl⟩
+      · cases h
+    · obtain ⟨a, mem, j, cl, at_, many, eq⟩ := family_read_at h
+      exact ⟨a, mem, j + 1, cl, by simpa using at_, many, by rw [show i + (j + 1) = i + 1 + j by omega]; exact eq⟩
+
 /-- An access of a step that runs no row, made by the strand of record `x` at
 machine `m`, the host's production of its outcome among them. -/
 inductive Late (m : Machine P) (x : Strand P) : Access → Prop
@@ -319,7 +342,9 @@ inductive Late (m : Machine P) (x : Strand P) : Access → Prop
       Late m x { kind := .write, place := p }
   | copied {ids : List StrandId} {cells : List Cell} {next : P} (act : ActId) (i : Nat) (l : Path)
       (owes : x.pending = [])
-      (mode : x.mode = .joining ids cells next) : Late m x { kind := .read, place := ⟨(copyPlace act i).root, l⟩ }
+      (mode : x.mode = .joining ids cells next) (child : act ∈ ids.map fun z => (z, 0))
+      (source : JoinedCopy m.store (ids.map fun z => (z, 0)) cells i l) :
+      Late m x { kind := .read, place := ⟨(copyPlace act i).root, l⟩ }
   | reduced {ids : List StrandId} {cells : List Cell} {next : P} {cl : CellPart} {a : Access} (owes : x.pending = [])
       (mode : x.mode = .joining ids cells next) 
       (mem : cl ∈ joinedParts m.store (ids.map fun i => (i, 0)) 0 cells) (here : a.place = x.reached cl.cell)
@@ -356,13 +381,13 @@ theorem strand?_write {hs : List ObjId} {p : Place} {v : Held} (ok : lifecycleWr
   rfl
 
 theorem reduced_accesses {r : StrandReach} {acts : List ActId} {S : Access → Prop} {cl : CellPart}
-    (h : Adds (Among S) m n) (copies : ∀ act i l, S { kind := .read, place := ⟨(copyPlace act i).root, l⟩ })
+    (h : Adds (Among S) m n) (copies : ∀ act ∈ acts, S { kind := .read, place := cl.copy act })
     (own : ∀ a : Access, a.place = cl.cell.redirectBy r.redirect → Allowed a → S a) (ok : reduceCell n s r acts cl = .ok u) :
     Adds (Among S) m u ∧ ∀ i, u.strand? i = n.strand? i := by
   have reads : ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := cl.copy a }, Among S k := by
     intro k hk
-    obtain ⟨a, _, rfl⟩ := List.mem_map.mp hk
-    exact .one (copies a _ _)
+    obtain ⟨a, mem, rfl⟩ := List.mem_map.mp hk
+    exact .one (copies a mem)
   simp only [reduceCell] at ok
   split at ok
   · split at ok
@@ -381,31 +406,38 @@ theorem reduced_accesses {r : StrandReach} {acts : List ActId} {S : Access → P
       exact ⟨h.emit reads, fun i => emit_strand _ _ _ _⟩
 
 theorem parts_reduced {r : StrandReach} {acts : List ActId} {S : Access → Prop}
-    (copies : ∀ act i l, S { kind := .read, place := ⟨(copyPlace act i).root, l⟩ }) :
-    ∀ {parts : List CellPart} {n u : Machine P},
+    : ∀ {parts : List CellPart} {n u : Machine P},
+    (∀ cl ∈ parts, ∀ act ∈ acts, S { kind := .read, place := cl.copy act }) →
     (∀ cl ∈ parts, ∀ a : Access, a.place = cl.cell.redirectBy r.redirect → Allowed a → S a) →
     Adds (Among S) m n → reduceParts n s r acts parts = .ok u → Adds (Among S) m u ∧ ∀ i, u.strand? i = n.strand? i
-  | [], _, _, _, h, ok => by
+  | [], _, _, _, _, h, ok => by
     cases ok
     exact ⟨h, fun _ => rfl⟩
-  | cl :: cs, n, u, own, h, ok => by
+  | cl :: cs, n, u, copies, own, h, ok => by
     rw [reduceParts] at ok
     split at ok
     · rename_i _ first
-      have one := reduced_accesses h copies (own cl List.mem_cons_self) first
-      have rest := parts_reduced copies (fun cl mem => own cl (List.mem_cons_of_mem _ mem)) one.1 ok
+      have one := reduced_accesses h (copies cl List.mem_cons_self) (own cl List.mem_cons_self) first
+      have rest := parts_reduced (fun cl mem => copies cl (List.mem_cons_of_mem _ mem))
+        (fun cl mem => own cl (List.mem_cons_of_mem _ mem)) one.1 ok
       exact ⟨rest.1, fun i => (rest.2 i).trans (one.2 i)⟩
     · cases ok
 
 theorem all_reduced {r : StrandReach} {acts : List ActId} {S : Access → Prop}
-    (copies : ∀ act i l, S { kind := .read, place := ⟨(copyPlace act i).root, l⟩ }) {cells : List Cell} {n u : Machine P}
+    {cells : List Cell} {n u : Machine P}
+    (copies : ∀ act ∈ acts, ∀ i l, JoinedCopy m.store acts cells i l →
+      S { kind := .read, place := ⟨(copyPlace act i).root, l⟩ })
     (same : n.store = m.store) (own : ∀ cl ∈ joinedParts m.store acts 0 cells, ∀ a : Access, a.place = cl.cell.redirectBy r.redirect → Allowed a → S a)
     (h : Adds (Among S) m n) (ok : reduceCells n s r acts 0 cells = .ok u) :
     Adds (Among S) m u ∧ ∀ i, u.strand? i = n.strand? i := by
   unfold reduceCells at ok
-  have done := parts_reduced copies (fun cl mem => own cl (by rw [← same]; exact mem)) (h.emit fun k hk => by
-    obtain ⟨z, _, j, rfl⟩ := familyReads_mem hk
-    exact .one (copies z j [])) ok
+  have done := parts_reduced (S := S) (fun cl mem act child =>
+    copies act child _ _ (.part cl (by rw [← same]; exact mem)))
+    (fun cl mem => own cl (by rw [← same]; exact mem)) (h.emit fun k hk => by
+      obtain ⟨z, child, j, cl, at_, many, eq⟩ := family_read_at hk
+      rw [Nat.zero_add] at eq
+      rw [eq]
+      exact .one (copies z child j [] (.family j cl at_ many))) ok
   exact ⟨done.1, fun i => (done.2 i).trans (emit_strand _ _ _ _)⟩
 
 theorem result_accesses {r : StrandReach} {S : Access → Prop} {ids₀ : List StrandId}
@@ -585,6 +617,7 @@ inductive Cause (c : C) (m : Machine P) (x : Strand P) (k : Nat) (a : Access) : 
       (ran : StepUses.Ran c m x f callers store evs ctl) (here : (RowEvent.accesses evs)[k]? = some a)
   | control {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
       (ran : StepUses.Ran c m x f callers store evs ctl) (made : ByControl m x f ctl a)
+      (after : (RowEvent.accesses evs).length ≤ k)
   | late (made : Late m x a)
 
 /-- The accesses of a list of events. -/
@@ -597,6 +630,18 @@ theorem accesses_row (evs : List RowEvent) : (evs.map RowEvent.toEvKind).filterM
   funext ev
   cases ev <;> rfl
 
+/-- The accesses of the events a step appends are those of the step. -/
+theorem step_accesses {es : List Event} (tr : n.trace.toList = m.trace.toList ++ es) :
+    accessesOf es = (stepAccesses m n).map Prod.snd := by
+  have step : stepEvents m n = es := by
+    unfold stepEvents
+    rw [tr, List.drop_left' (by simp)]
+  unfold accessesOf stepAccesses
+  rw [step, List.map_filterMap]
+  congr 1
+  funext e
+  cases h : e.kind <;> simp [access?]
+
 /-- The accesses a step appends, in order. -/
 theorem access_at {es : List Event} (tr : n.trace.toList = m.trace.toList ++ es)
     (here : (stepAccesses m n)[k]? = some (s, a)) :
@@ -604,13 +649,7 @@ theorem access_at {es : List Event} (tr : n.trace.toList = m.trace.toList ++ es)
   have step : stepEvents m n = es := by
     unfold stepEvents
     rw [tr, List.drop_left' (by simp)]
-  have pairs : accessesOf es = (stepAccesses m n).map Prod.snd := by
-    unfold accessesOf stepAccesses
-    rw [step, List.map_filterMap]
-    congr 1
-    funext e
-    cases h : e.kind <;> simp [access?]
-  refine ⟨by rw [pairs, List.getElem?_map, here]; rfl, ?_⟩
+  refine ⟨by rw [step_accesses tr, List.getElem?_map, here]; rfl, ?_⟩
   have mem := List.mem_of_getElem? here
   unfold stepAccesses at mem
   rw [step] at mem
@@ -659,7 +698,7 @@ theorem row_cause {es : List Effect} (recs : m.record = true) (owes : x.pending 
     have what : e.kind = .access a := by
       cases h : e.kind <;> rw [h] at is <;> simp only [access?, Option.some.injEq, reduceCtorEq] at is
       rw [is]
-    refine .control ran ?_
+    refine .control ran ?_ (Nat.le_of_not_lt less)
     cases each e he a what with
     | named q mem adm => exact .named q mem adm
     | closed q mem adm => exact .closed q mem adm
@@ -712,7 +751,8 @@ theorem strand_cause {es : List Effect} (recs : m.record = true) (look : m.stran
         intro k hk
         obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hk
         exact fun _ e => nomatch e
-      have cellsDone := all_reduced (S := Late m x) (fun act i l => .copied act i l hp hm)
+      have cellsDone := all_reduced (S := Late m x)
+        (fun act child i l source => .copied act i l hp hm child source)
         (by unfold Machine.emit; split <;> rfl)
         (fun cl mem a here allowed => .reduced hp hm mem here allowed) ((Adds.refl m).emit joins) first
       have after := result_accesses (S := Late m x) (ids₀ := ids) (fun i mem y d look to allowed =>
@@ -765,6 +805,41 @@ theorem cause (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m
     · obtain ⟨x, look, adds⟩ := produced_accesses step
       exact ⟨x, look, late_cause adds here⟩
     · cases step
+
+/-- The accesses of a step that runs a row begin with those of the row. -/
+theorem row_listed (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some n)
+    (look : m.strand? s = some x) {f : Frame P} {fs : List (Frame P)} {store : Store} {evs : List RowEvent}
+    {ctl : Control P} (ran : StepUses.Ran c m x f fs store evs ctl) (here : (RowEvent.accesses evs)[k]? = some a) :
+    (stepAccesses m n)[k]? = some (s, a) := by
+  have recs := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
+  obtain ⟨m₂, es, control, done⟩ := ReplaySteps.rowNextOf step look ran.owes ran.mode ran.frames ran.row
+  obtain ⟨es₁, tr₁, kinds⟩ := StepUses.row_lists recs x.id store evs (RowEvent.accesses evs)
+  obtain ⟨es₂, tr₂, _⟩ := control_accesses control
+  have tr : n.trace.toList = m.trace.toList ++ (es₁ ++ es₂) := by
+    have rowed : (ReplaySteps.rowMachine m x.id store evs).trace.toList = m.trace.toList ++ es₁ := tr₁
+    rw [done]
+    show m₂.trace.toList = _
+    rw [tr₂, rowed, List.append_assoc]
+  have first : accessesOf es₁ = RowEvent.accesses evs := by
+    unfold accessesOf
+    rw [← accesses_row, ← kinds, List.filterMap_map]
+    rfl
+  have less := (List.getElem?_eq_some_iff.mp here).1
+  have at_ : (accessesOf (es₁ ++ es₂))[k]? = some a := by
+    have split : accessesOf (es₁ ++ es₂) = accessesOf es₁ ++ accessesOf es₂ := List.filterMap_append
+    rw [split, first, List.getElem?_append_left less]
+    exact here
+  rw [step_accesses tr, List.getElem?_map] at at_
+  cases found : (stepAccesses m n)[k]? with
+  | none =>
+    rw [found] at at_
+    cases at_
+  | some z =>
+    obtain ⟨s', a'⟩ := z
+    rw [found] at at_
+    obtain rfl : a' = a := Option.some.inj at_
+    obtain rfl : s = s' := (cause (src := .strand s) reach step found).1
+    rfl
 
 end
 end Kernel.CallProof

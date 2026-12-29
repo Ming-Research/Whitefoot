@@ -282,6 +282,41 @@ def readByte : Option (Int × List Path) := do
 
 #guard readByte == some (169, [[Layout.slots, 1, Layout.slots, 1]])
 
+/- Two parameters name the same rows. Each projection retains its own
+selecting sets [PRE-1, REF-1], even when a slice is empty [REF-4]. -/
+namespace Aliases
+
+def left := [Place.binding act "outer", Place.binding act "left"]
+def right := [Place.binding act "outer", Place.binding act "right"]
+def second := base.below [Layout.slots, 1]
+
+def bindings : Option Store := do
+  let src := "fn pick(p: &[Array<u8, 2>], q: &[Array<u8, 2>]) -> result: u8 reads(p), reads(q) {\n" ++
+    "  let a = &p^[1_u64..2_u64];\n  let b = &a^[0_u64][1_u64..2_u64];\n" ++
+    "  let c = &b^[0_u64];\n  let d = &q^[1_u64][1_u64];\n" ++
+    "  let e = &q^[1_u64][2_u64..2_u64];\n  return 0_u8;\n}\n"
+  let .derived t _ := judgeRecord .source (bytesOf src) | none
+  let code := codeOf (readSource t)
+  let rows := [base.below [Layout.slots, 0], second]
+  let initial := (atByte 169).setRoot (.binding act "p") (some (.range base.run rows left))
+  let mut s := initial.setRoot (.binding act "q") (some (.range base.run rows right))
+  for n in [:5] do
+    let .ok next _ _ := execRow {} (Code.rowAt code { fn := "pick", pos := [n] } act) s [] | none
+    s := next
+  return s
+
+def holds (name : String) (n : Nat) (h : Held) : Bool :=
+  sameHeld (bindings.bind fun s => s.get? (Place.binding act (binderName name [n]))) (some h)
+
+def lastByte := second.below [Layout.slots, 1]
+#guard holds "a" 0 (.range base.run [second] left)
+#guard holds "b" 1 (.range second.run [lastByte] left)
+#guard holds "c" 2 (.ref lastByte left)
+#guard holds "d" 3 (.ref lastByte right)
+#guard holds "e" 4 (.range second.run [] right)
+
+end Aliases
+
 -- MSR-3 selects different stores for the same nested read.
 def matrixTy := RelProbe.T.arr (.arr (.int 8 false))
 def byteFrame : RelFrame RelProbe.setting :=

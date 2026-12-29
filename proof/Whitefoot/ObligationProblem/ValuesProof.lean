@@ -68,7 +68,10 @@ theorem fill_same (facts : List Fact) (held : List Stated) (shown : Bool) (goal 
 theorem envOf_same (st : State σ) (typed made : List String) (facts : List Fact) (held : List Stated) (shown : Bool)
     (goal : Stated) : Same { st, typed, made } (envOf st typed made facts held shown goal) := by
   unfold envOf
-  exact ((fill_same facts held shown goal _).trans (fill_same facts held shown goal _)).trans (fill_same facts held shown goal _)
+  refine Same.trans ?_ (fill_same facts held shown goal _)
+  refine Same.trans ?_ (fill_same facts held shown goal _)
+  refine Same.trans ?_ (fill_same facts held shown goal _)
+  exact ⟨rfl, rfl, rfl⟩
 
 /-! ## Members of a problem's lists -/
 

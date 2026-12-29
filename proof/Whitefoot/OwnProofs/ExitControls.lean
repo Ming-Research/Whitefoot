@@ -56,13 +56,14 @@ def ControlEdge (nodeOf : NodeMap P Ty) (fn : Nat) (node : Node Ty) : Control P 
     (∃ f e, node.evs.getLast? = some e ∧ entersFn f e ∧ nodeOf entry = some (f, 0)) ∧
     EdgeTo nodeOf fn node resume
   | .ret _ => LastPlain node ∧ ∃ s r, node.evs.getLast? = some (Ev.ret s r)
-  | .create .shared _ _ _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
+  | .create _ _ _ _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
   | .start entry _ _ n _ => LastPlain node ∧
     (∃ f e, node.evs.getLast? = some e ∧ entersFn f e ∧ nodeOf entry = some (f, 0)) ∧
     EdgeTo nodeOf fn node n
   | .join n => LastPlain node ∧ EdgeTo nodeOf fn node n
   | .joinOne _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
   | .share _ _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
+  | .close _ _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
   | .atomicBegin _ _ n => EdgeTo nodeOf fn node n ∧ ∃ x h gd, node.evs.getLast? = some (Ev.atomicBegin x h gd)
   | .atomicEnd n => EdgeTo nodeOf fn node n ∧ ∃ x, node.evs.getLast? = some (Ev.atomicEnd x)
   | .input _ n => LastPlain node ∧ EdgeTo nodeOf fn node n
@@ -99,6 +100,9 @@ theorem controlMatches_edge {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     refine ⟨?_, next.at_node hnd⟩
     rcases last with ⟨_, _, _, _, hl, _⟩ | ⟨_, _, _, _, hl, _⟩
     all_goals exact LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h')
+  case close handle dest n =>
+    obtain ⟨_, _, hl, _, _, next⟩ := controlMatches_close h0
+    exact ⟨LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h'), next.at_node hnd⟩
   case endExecution name args status dest =>
     obtain ⟨_, _, _, _, hl, _⟩ := controlMatches_end h0
     exact LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h')
@@ -163,25 +167,22 @@ theorem controlMatches_edge {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
         exact ⟨LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h'), s, r', rfl⟩
       all_goals simp [hl] at h2
   case create kind w v dest n =>
-    cases kind
-    case shared =>
-      show LastPlain node ∧ EdgeTo nodeOf fn node n
-      simp only [Bool.and_eq_true] at h
-      obtain ⟨_, h2⟩ := h
-      cases hl : node.evs.getLast? with
-      | none => simp [hl] at h2
-      | some e =>
-        cases e
-        case share x src t =>
-          simp only [hl, Bool.and_eq_true] at h2
-          obtain ⟨_, h3⟩ := h2
-          refine ⟨LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h'), ?_⟩
-          rcases hn : nodeOf n with _ | ⟨f', k⟩
-          · simp [hn] at h3
-          · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h3
-            exact edgeTo_of_next hn h3.1 h3.2
-        all_goals simp [hl] at h2
-    all_goals simp at h
+    show LastPlain node ∧ EdgeTo nodeOf fn node n
+    simp only [Bool.and_eq_true] at h
+    obtain ⟨_, h2⟩ := h
+    cases hl : node.evs.getLast? with
+    | none => simp [hl] at h2
+    | some e =>
+      cases e
+      case share x src t =>
+        simp only [hl, Bool.and_eq_true] at h2
+        obtain ⟨_, h3⟩ := h2
+        refine ⟨LastPlain.of_eq hl (fun _ _ _ h' => by cases h') (fun _ h' => by cases h'), ?_⟩
+        rcases hn : nodeOf n with _ | ⟨f', k⟩
+        · simp [hn] at h3
+        · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h3
+          exact edgeTo_of_next hn h3.1 h3.2
+      all_goals simp [hl] at h2
   case start entry args dest n _ =>
     show LastPlain node ∧ (∃ f e, node.evs.getLast? = some e ∧ entersFn f e ∧ nodeOf entry = some (f, 0)) ∧
       EdgeTo nodeOf fn node n

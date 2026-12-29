@@ -228,17 +228,35 @@ theorem root_good {q : Place} (whole : q.path = [])
     exact absurd (List.append_eq_nil_iff.mp whole).2 (wordPath_ne path)
 
 omit [DecidableEq Ty] in
-/-- A place that exists and fits what a reference selects it as is sound: no
-place is both a part of a type and a descriptor word. -/
+/-- What is sound but at some places is sound but at more. -/
+theorem Sound.mono {gone more : List Place} {q : Place} (sub : ∀ g ∈ gone, g ∈ more) (good : Sound tc s rt gone q) :
+    Sound tc s rt more q := by
+  intro rooted off
+  obtain ⟨full, good⟩ := good rooted fun g hg => off g (sub g hg)
+  exact ⟨full, fun u hu => ⟨(good.part u hu).1, holdsFit_mono sub (good.part u hu).2⟩,
+    fun word => ⟨(good.word word).1, holdsFit_mono sub (good.word word).2⟩, good.occ⟩
+
+omit [DecidableEq Ty] in
+/-- A place that exists and fits what a reference selects it as, but at the
+places `gone`, is sound but there: no place is both a part of a type and a
+descriptor word. -/
 theorem good_of_placed {q : Place} {v : Ty} (placed : RowFormedStep.PlaceAt tc s rt v q)
-    (there : s.placeExists q = true) (fit : holdsFitExcept tc s v q [] = true) : Sound tc s rt [] q := by
+    (there : s.placeExists q = true) {gone : List Place} (fit : holdsFitExcept tc s v q gone = true) :
+    Sound tc s rt gone q := by
   have apart : ∀ u, RowEdit.addressTy tc s rt q = some u → RowEdit.wordPos tc s rt q = true → False := by
     intro u ty word
     have no := RowHeldFit.word_covers_none word ty
     rw [ov_covers_refl] at no
     cases no
-  have full := holds_of_holdsFitExcept_nil fit
-  refine fun _ _ => ⟨full, fun u hu => ?_, fun word => ?_, .inl full⟩
+  intro _ off
+  have free : (exemptUnder q gone).contains [] = false := by
+    refine Bool.eq_false_iff.mpr fun hole => ?_
+    obtain ⟨g, mem, above⟩ := RowHeldFit.covers_of_exempt hole
+    rw [off g mem] at above
+    cases above
+  obtain ⟨w, get, _⟩ := holdsFit_get fit free
+  have full : s.holds q = true := by simp [Store.holds, get]
+  refine ⟨full, fun u hu => ?_, fun word => ?_, .inl full⟩
   · rcases placed with ty | ⟨_, word⟩
     · obtain rfl := Option.some.inj (ty.symm.trans hu)
       exact ⟨there, fit⟩
@@ -249,35 +267,33 @@ theorem good_of_placed {q : Place} {v : Ty} (placed : RowFormedStep.PlaceAt tc s
       exact ⟨there, fit⟩
 
 omit [DecidableEq Ty] in
-/-- Emptying a place `W` that has a type leaves a place that is not under it
-sound but at `W`. -/
+/-- Emptying a place `W` that has a type, a whole root or a part that is
+there, leaves a place that is not under it as sound as it was but at `W`. -/
 theorem Sound.after {u : Store} {W q : Place} {U : Ty} (put : s.put W none = some u)
-    (typed : RowEdit.addressTy tc s rt W = some U) (occ : ∃ w, s.get? W = some (.owned w))
-    (good : Sound tc s rt [] q) : Sound tc u rt [W] q := by
-  intro rooted off
-  have off : W.covers q = false := off W (List.mem_singleton_self W)
-  obtain ⟨full, good⟩ := good rooted (by simp)
+    (typed : RowEdit.addressTy tc s rt W = some U) (occ : W.path = [] ∨ ∃ w, s.get? W = some (.owned w))
+    {gone : List Place} (good : Sound tc s rt gone q) : Sound tc u rt (W :: gone) q := by
+  intro rooted all
+  have off : W.covers q = false := all W List.mem_cons_self
+  obtain ⟨full, good⟩ := good rooted fun g hg => all g (List.mem_cons_of_mem _ hg)
   have edit : RowKept.Edit s u W := .inr ⟨none, put⟩
   have safe : W.covers q = true → q.path.length ≤ W.path.length := fun h => by rw [off] at h; cases h
-  have free : (exemptUnder q [W]).contains [] = false := by
-    cases h : (exemptUnder q [W]).contains [] with
-    | false => rfl
-    | true =>
-      obtain ⟨z, hz, cover⟩ := RowHeldFit.covers_of_exempt h
-      rw [List.mem_singleton.mp hz, off] at cover
-      cases cover
   have kept : ∀ v, (RowEdit.addressTy tc s rt q = some v ∨ RowEdit.wordPos tc s rt q = true) →
-      s.placeExists q = true ∧ holdsFitExcept tc s v q [] = true →
-      u.placeExists q = true ∧ holdsFitExcept tc u v q [W] = true := by
+      s.placeExists q = true ∧ holdsFitExcept tc s v q gone = true →
+      u.placeExists q = true ∧ holdsFitExcept tc u v q (W :: gone) = true := by
     rintro v here ⟨there, fit⟩
     refine ⟨edit.existsAt (RowKept.protect safe) there, ?_⟩
-    have fit : holdsFitExcept tc s v q [W] = true := holdsFit_mono (by simp) fit
+    have fit : holdsFitExcept tc s v q (W :: gone) = true :=
+      holdsFit_mono (fun _ hd => List.mem_cons_of_mem _ hd) fit
     cases above : q.covers W with
     | false =>
       exact FitEdit.fit_of_same (StateProof.get?_put_apart put (by simp [Place.overlaps, off, above])) fit
     | true =>
       rcases here with ty | word
-      · exact FitEdit.fit_edit edit (ov_covers_refl W) above off ty typed occ fit
+      · refine FitEdit.fit_edit edit (ov_covers_refl W) above List.mem_cons_self all ty typed (occ.resolve_left ?_) fit
+        intro whole
+        obtain ⟨root, _⟩ := ov_covers_iff.mp above
+        rw [ov_covers_iff.mpr ⟨root.symm, by rw [whole]; exact List.nil_prefix⟩] at off
+        cases off
       · rw [RowHeldFit.word_covers_none word typed] at above
         cases above
   have holds : u.holds q = true :=
@@ -689,8 +705,7 @@ theorem at_binding {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valua
     {dests : List Place} {acc : Access} {sa : SAccess Ty}
     (matched : accessMatches tc val entry now act dests acc sa = true) {x : String}
     (locs : sa.locs = [bindingLoc x]) : acc.place = Place.binding act x := by
-  simp only [accessMatches, Bool.and_eq_true] at matched
-  have located := matched.2
+  have located := matched_storage matched (matched_plain matched (by rw [locs]; simp))
   rw [locs] at located
   simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.and_eq_true] at located
   exact RowOperands.bindingLoc_place located.1
@@ -832,7 +847,7 @@ variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {p : RPlace T
   {rt : Root → Option Ty} {act : ActId} {gone : List Place} {W : Place}
 
 /-- Whether an access is the read of a byte of a map's key. -/
-def KeyByte (sa : SAccess Ty) : Prop := ∃ k i n, sa.key = some ⟨k, i, some n⟩
+def KeyByte (sa : SAccess Ty) : Prop := ∃ k i n, sa.subject = some (.key ⟨k, i, some n⟩)
 
 /-- What the resolution of `p` starts from is under the roots `OwnOrigin` names,
 and its places above `W` are on the way there. -/
@@ -875,7 +890,7 @@ theorem key_there {val : Valuation} {entry : Store} {acc : Access} {prior : List
     {i : Sym} {k : String} {n : Nat}
     (step : .key i ∈ (writtenSteps c p).2) (var : c.body.keyVar? i = some k)
     {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool}
-    (held : accessHeld c val entry s rt act prior acc ⟨kind, locs, mark, none, some ⟨k, i, some n⟩⟩ = true) :
+    (held : accessHeld c val entry s rt act prior acc ⟨kind, locs, mark, none, some (.key ⟨k, i, some n⟩)⟩ = true) :
     ∃ b es, KeyRef c p k ∧
       RowEdit.fresh c val entry s rt act (boundSoFar act prior) (keyPlace k) = some (.elems b es) ∧
       heldSel s act (boundSoFar act prior) k = some (.elems b es) ∧ acc.place ∈ es := by
@@ -930,7 +945,7 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : ReadWidths} {val : Valuati
     intro x locs there
     rw [at_binding matched locs]
     exact ⟨.inl ⟨x, rfl⟩, there⟩
-  have keyless : sa.key = none → ¬ KeyByte sa := by
+  have keyless : sa.subject = none → ¬ KeyByte sa := by
     rintro none_ ⟨_, _, _, eq⟩
     rw [none_] at eq
     cases eq
@@ -1044,7 +1059,7 @@ theorem place_itself (law : LawfulCells c.tc) {val : Valuation} {entry : Store} 
     (ground : Ground c s rt act (boundSoFar act prior) gone acc.place p) (roots : RootsExist s)
     (beside : ∀ g ∈ gone, g.covers acc.place = false)
     (parts : namesPart p = false) (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
-    {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option KeyRead}
+    {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option (Subject Ty)}
     (held : accessHeld c val entry s rt act prior acc ⟨kind, locs, mark, some p, key⟩ = true) :
     (OwnOrigin c s act (boundSoFar act prior) p acc.place.root ∧ s.placeExists acc.place = true ∧
       s.holds acc.place = true) ∧ (∃ w, s.get? acc.place = some (.owned w)) ∧

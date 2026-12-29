@@ -230,6 +230,49 @@ def left : Step :=
 #guard stepsOf (releasing ["s"]) blockEnding "main" [1, 0, 0] 1 (store := other (binderName "one" [0])) ==
   [some { left with state := false, versions := false }]
 
+/-! ## A binding taken apart -/
+
+/-- A binding moved out of whole and taken apart. -/
+def apart : String := program purseDecl ["  let t = Token(number: 6_u64, mark: 4_u64);",
+  "  let Token(number: n, mark: m) = move t;", "  let x = n;"]
+
+def parted : Step := { assigned with from_ := ([1], 0) }
+
+/-- The acts without those that consume a place. -/
+def unconsumed {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
+  acts.filter fun
+    | .write _ _ .consumed _ => false
+    | _ => true
+
+-- The row consumes the binding and writes one for each field.
+#guard stepsOf DeclaredPlaces.params apart "main" [1] 0 == [some parted]
+-- Without the consumption the acts leave a value where the row leaves none.
+#guard stepsOf DeclaredPlaces.params apart "main" [1] 0 (acts := unconsumed) ==
+  [some { parted with state := false, versions := false }]
+
+/-! ## A propagation that succeeds -/
+
+/-- `go` propagates an outcome it holds, which succeeded. -/
+def forwarded : String := program (sumDecl ++ "fn checked(n: u64) -> made: Sum pure {\n  if n == 0_u64 {\n" ++
+    "    let o = Overflow();\n    return Err(error: o);\n  }\n  return Ok(value: n);\n}\n\nfn go(n: u64) -> made: Sum pure {\n" ++
+    "  let given = checked(n: n);\n  let x = propagate given;\n  return Ok(value: x);\n}\n\n")
+  ["  let r = go(n: 6_u64);"]
+
+def succeeded : Step := { assigned with from_ := ([1], 0) }
+
+/-- The acts without those that end a root. -/
+def unleft {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
+  acts.filter fun
+    | .leave _ => false
+    | _ => true
+
+-- The acts bind the outcome to a root of their own, read its value there and
+-- end the root. The row writes the binding alone.
+#guard stepsOf DeclaredPlaces.params forwarded "go" [1] 0 == [some succeeded]
+-- With that root left in the state, the machine's store has nothing there.
+#guard stepsOf DeclaredPlaces.params forwarded "go" [1] 0 (acts := unleft) ==
+  [some { succeeded with state := false, versions := false }]
+
 /-! ## An object, a context and an atomic block -/
 
 /-- The steps of a strand of the first case's run. -/

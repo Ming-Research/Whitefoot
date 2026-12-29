@@ -131,6 +131,9 @@ theorem control_frames {env : Env} {ctl : Control P} {accs : List Access} {eff e
     obtain ⟨_, _, _, _, _, eq⟩ := joinOne_strands hc
     exact one eq (.inl (head rfl))
   case create => exact one (ctlCreate_strands hc) (.inl (head rfl))
+  case close =>
+    obtain ⟨_, _, _, _, eq⟩ := ctlClose_strands hc
+    exact one eq (.inl (head rfl))
   case share => exact one (ctlShare_strands hc) (.inl (head rfl))
   case atomicBegin =>
     obtain ⟨_, eq⟩ := ctlAtomicBegin_strands hc
@@ -231,7 +234,7 @@ theorem row_arguments {s : StrandId} {u : Store} {es : List RowEvent} {ctl : Con
       out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res })
 
 /-- No binding of an activation a step begins holds a reference into it. -/
-theorem begun_outside (reach : R.ReachedWith K m) (after : R.ReachedWith K n)
+theorem begun_outside {now : Prop} (reach : R.ReachedWith K m) (after : R.ReachedOver now K n)
     (step : stepAt R.code R.env m src = some n) (live : n.ended = none) {a : ActId}
     (new : ¬ FrameStep.Allocated m a) {x : String} {v : Held} {ts : List Place}
     (get : n.store.root? (.binding a x) = some v) (refs : v.targets = some ts) :

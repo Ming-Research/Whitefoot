@@ -17,7 +17,7 @@ open ExitFacts BinderSet Pr Strands ControlSame
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
 
 /-- No frame has the activation the next call of an origin begins. -/
-theorem act_ne_called {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
+theorem act_ne_called {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
     (hg : g ∈ y.frames) (o : StrandId) : g.act ≠ (o, (m.counts o).acts) := by
   intro hact
   have hc := StackOrder.counted reach hy hg
@@ -25,7 +25,7 @@ theorem act_ne_called {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : 
   exact Nat.lt_irrefl _ hc
 
 /-- No strand has the identity of the strand an origin starts next. -/
-theorem id_ne_started {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : Strand P} (hy : y ∈ m.strands) (o : StrandId) :
+theorem id_ne_started {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) {y : Strand P} (hy : y ∈ m.strands) (o : StrandId) :
     y.id ≠ o ++ [(m.counts o).started] := by
   intro hid
   have r := (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)).ids y hy
@@ -33,7 +33,7 @@ theorem id_ne_started {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : 
   exact Nat.lt_irrefl _ (r o (m.counts o).started (List.prefix_refl _))
 
 /-- No frame has the first activation of the strand an origin starts next. -/
-theorem act_ne_started {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
+theorem act_ne_started {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
     (hg : g ∈ y.frames) (o : StrandId) : g.act ≠ (o ++ [(m.counts o).started], 0) := by
   intro hact
   have e1 : g.act.1 = y.id := ((reached_inv1 reach.1 reach.2.2.1).2 y hy g hg).1
@@ -48,15 +48,15 @@ theorem openAt_back {f f' : Frame P} {fn j k : Nat} {b : Body Ty} {x : String}
     (hb : R.prog[fn]? = some b)
     (hlab : b.hasAtomic = true → (b.opensOnEntry[k]?).bind id = (b.opensOnEntry[j]?).bind id)
     (ho : OpenAt R f' x) : OpenAt R f x := by
-  obtain ⟨ha, hl⟩ := openAt_node h1' hb ho
-  exact ⟨fn, j, b, h1, hb, ha, (hlab ha).symm.trans hl⟩
+  obtain ⟨ha, t, hl, bound⟩ := openAt_node h1' hb ho
+  exact ⟨fn, j, b, h1, hb, ha, t, (hlab ha).symm.trans hl, bound⟩
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A frame at the first node of a function is open at no statement. -/
 theorem not_open_zero {c : Frame P} {fn : Nat} {b : Body Ty} {x : String}
     (hc : R.nodeOf c.point = some (fn, 0)) (hb : R.prog[fn]? = some b) : ¬ OpenAt R c x := by
   intro h
-  obtain ⟨ha, hl⟩ := openAt_node hc hb h
+  obtain ⟨ha, _, hl, _⟩ := openAt_node hc hb h
   rw [Body.label_zero b (hasAtomic_pos ha)] at hl
   cases hl
 
@@ -172,8 +172,8 @@ theorem ret_inv {r : List Owned} {K : Machine P → Prop} (reach : R.ReachedWith
   have hfm : f ∈ st.frames := by rw [S.hfr]; exact List.mem_cons_self
   have hnoopen : ∀ x, ¬ OpenAt R f x := by
     intro x ho
-    obtain ⟨_, hl⟩ := openAt_node S.rf.point S.rf.body ho
-    exact (S.rf.quiet x hl (Ev.ret s0 r0) (Ev.mem_of_getLast? hlast)).2 s0 r0 rfl
+    obtain ⟨_, t, hl, _⟩ := openAt_node S.rf.point S.rf.body ho
+    exact (S.rf.quiet t hl (Ev.ret s0 r0) (Ev.mem_of_getLast? hlast)).2 s0 r0 rfl
   have hne : ∀ a x, Pr R m a x → a ≠ f.act := by
     intro a x hp ha
     have hop := pr_frame reach hp S.hmem hfm ha.symm
@@ -272,8 +272,10 @@ theorem tail_inv {entry : P} {args : List (String × Held)} {rel : List (Place �
     ⟨_, h2, rfl, rfl, S.hmode, rfl, rfl⟩
   have hfm : f ∈ st.frames := by rw [S.hfr]; exact List.mem_cons_self
   have hentry : R.nodeOf entry = some (fn, 0) := S.rf.edge.2
-  have hnoopen : ∀ x, ¬ OpenAt R f x := fun x ho =>
-    (S.rf.tail entry args rel rfl).2 x (openAt_node S.rf.point S.rf.body ho).2
+  have hnoopen : ∀ x, ¬ OpenAt R f x := by
+    intro x ho
+    obtain ⟨_, t, label, _⟩ := openAt_node S.rf.point S.rf.body ho
+    exact (S.rf.tail entry args rel rfl).2 t label
   have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store := by
     intro a x hp
     have hc := tail_same (r := .binding a x) hss fun y heq => by

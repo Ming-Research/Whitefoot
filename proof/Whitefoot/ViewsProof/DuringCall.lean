@@ -336,7 +336,7 @@ theorem locationsApart_duringCall {targets : Nat × String → Option Sel} (cell
     | false =>
       rw [a] at h
       exact answers q a h
-  refine locationsApart (RowComparison.Facts.sameStore cells held truly).rows ?_ hl hr tl tr hx hy
+  refine locationsApart (RowComparison.Facts.sameStore cells held (fun q yes => Query.answer_of_holds (truly q yes))).rows ?_ hl hr tl tr hx hy
   cases l with
   | path p =>
     cases r with
