@@ -365,7 +365,7 @@ theorem mem_places {g : Sel → List Place} {o : Option Sel} {p : Place} (h : p 
 /-- `ResolvedOverlapSoundAt` of a machine whose cells are lawful, whose
 state's answers are true and whose running frames hold well-formed
 references. -/
-theorem resolvedOverlapAt {c : C} {env : Env} {r : Realization T P} {m : Machine P}
+theorem resolvedOverlapAt [PointReading P] {c : C} {env : Env} {r : Realization T P} {m : Machine P}
     (cells : ∀ fn i, LawfulCells (r.states fn i).tc) (answers : AnswersHoldAt c env r m)
     (held : ReferencesHeldAt c env m) : ResolvedOverlapSoundAt c env r m := by
   intro s st fr fn i a b run site hj ha hb x y hx hy

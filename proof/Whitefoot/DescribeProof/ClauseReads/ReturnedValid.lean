@@ -57,7 +57,7 @@ theorem owed_read_named (h : StaticPremises w permits src env start received)
     rw [named] at path
     exact contract_named path
   · obtain ⟨c, hs, u, hu, root, selects⟩ := ClauseRoots.owed_invariant_used owed ht through
-    obtain ⟨decl, declared, contract, ctx⟩ := continuation_declared h.reads into
+    obtain ⟨decl, declared, contract, ctx, -⟩ := continuation_declared h.reads into
     obtain ⟨sig', entered', fn, _⟩ := h.reads.entry f hf
     obtain rfl := Option.some.inj (entered.symm.trans entered')
     rw [callee, fn] at declared
@@ -77,12 +77,12 @@ theorem owed_read_named (h : StaticPremises w permits src env start received)
 exits read through, from how it began and what its maker checked. -/
 private theorem returned_of (h : StaticPremises w permits src env start received)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
-    {W : CallWrites.Ongoing (w.realized src env start received)} {n₁ n : Machine SourcePt} {before store : Store}
+    {W : CallWrites.Ongoing (w.realized src env start received).run} {n₁ n : Machine SourcePt} {before store : Store}
     {args : List (String × Held)} {rt : Root → Option R.BodyTy} (begun : CallWrites.Begun W n₁ before args)
     (checked : CallWrites.Checked W before args rt) {under : Strand SourcePt} {k : Frame SourcePt}
     {evs : List RowEvent} {rs : List Owned}
     (path : CallWrites.DirectPath (w.realized src env start received).code (w.realized src env start received).env W.call.strand
-      W.call.depth n₁ n) (reach : (w.realized src env start received).Reached n)
+      W.call.depth n₁ n) (reach : (w.realized src env start received).run.Reached n)
     (running : RunningFrame (w.realized src env start received).code (w.realized src env start received).env n
       W.call.strand under k)
     (res : (w.realized src env start received).result n under k = .ok store evs (.ret rs)) (ours : k.act = W.call.act)
@@ -100,6 +100,8 @@ private theorem returned_of (h : StaticPremises w permits src env start received
     refValid (n.afterRow W.call.strand store evs).trace (.binding k.act (entryName x)) = true ∧
       ∀ q ks, held = .ref q ks → (n₁.store.get? q).isSome = true ∧ (store.get? q).isSome = true := by
   letI := R.bodyTypes src
+  have path := CallWrites.DirectPath.onRun (w.realized src env start received) path
+  have running := (Realized.run_running (R := w.realized src env start received)).mpr running
   -- The function the activation runs, in the three views.
   have body : (R.bodies src)[W.call.fn]? = some W.body := begun.under.body
   obtain ⟨j, point⟩ := begun.point path reach running res ours
@@ -173,8 +175,8 @@ theorem returned_valid {m : Machine SourcePt} (h : LandsAt w permits src env sta
     cases atEntry with
     | true => simpa using (there q ks eq).1
     | false => simpa using (there q ks eq).2
-  have all : ∀ k l, (k :: l) <:+ (n :: later) → (w.realized src env start received).Reached k ∧
-      (w.realized src env start received).AgreedRun k := fun k l sub =>
+  have all : ∀ k l, (k :: l) <:+ (n :: later) → (w.realized src env start received).run.Reached k ∧
+      (w.realized src env start received).run.AgreedRun k := fun k l sub =>
     (runsₙ.suffix ex' sub).owned
   have origin := began (R := w.realized src env start received) later n ex'
     (fun k l sub => direct k l (sub.trans ((List.suffix_cons _ _).trans returns.before))) all live found (pre := []) frames
@@ -187,7 +189,7 @@ theorem returned_valid {m : Machine SourcePt} (h : LandsAt w permits src env sta
     refine ⟨_, entry_begins runsₙ.toLandsAt ex' returns.ready begins, fun root => ?_⟩
     subst strand
     rw [depth] at path
-    have reach₀ := ownedₙ.earlier (.refl _) reach
+    have reach₀ := ownedₙ.earlier (Realized.run_at.mpr (.refl _)) (Realized.run_passes.mpr reach)
     obtain ⟨b, body, _⟩ := reach₀.2.2.2.2.2
     exact returned_of h.static code (CallWrites.start_begun reach₀ body) (CallWrites.start_checked reach₀ body) path ownedₙ
       running res act hf name entered owed ht through param apart
@@ -198,9 +200,11 @@ theorem returned_valid {m : Machine SourcePt} (h : LandsAt w permits src env sta
     refine ⟨_, entry_begins runsₙ.toLandsAt ex' returns.ready begins, fun root => ?_⟩
     rw [depth] at path
     obtain ⟨fn, j, b, node, e, fa, ws, cb, boundary, point, caller, atNode, last, called, _, body, _, of_name, params,
-      compared⟩ := call_sides h.static from_.1 from_.2.2.2.2.2.1 (SharesKept.running_of from_ pending₀ mode₀ stack) stack row
+      compared⟩ := call_sides h.static from_.1 from_.2.2.2.2.2.1
+        (Realized.run_running.mp (SharesKept.running_of from_ pending₀ mode₀ stack)) stack row
     obtain ⟨pos, begun, checked, clear⟩ :=
-      CallWrites.call_checked from_ (ownedₙ.earlier from_.next_reached.2.2.1 (CallScope.reaches_of_above path.above))
+      CallWrites.call_checked from_ (ownedₙ.earlier from_.next_reached.2.2.1
+        (CallScope.reaches_of_above (Realized.run_passesAbove.mpr path.above)))
         pending₀ mode₀ stack row point caller atNode last called body
     refine returned_of h.static code begun checked path ownedₙ running res act hf name entered owed ht through param apart
       (fun boundary' of' i' p' hi mode' rd hrd eq u ts given targets => ?_) root refers

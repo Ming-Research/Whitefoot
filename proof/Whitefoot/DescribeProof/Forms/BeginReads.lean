@@ -105,7 +105,7 @@ private theorem read_admitted {r : StrandReach} {u v : Store} {row next : Row P}
 and constants, including when it follows a parameter's reference. -/
 theorem begin_readable (d : RowRun C P Ty) (only : d.node.evs = [.atomicBegin n p guard]) {a : Access}
     (mem : a ∈ RowEvent.accesses d.events) (read : a.kind = .read) (unheld : d.st.reach.holding = []) :
-    StrandLocal.Readable d.f.act.1 [] a.place.root := by
+    StrandLocal.Readable d.R.order.home (d.R.order.home d.f.act.1) [] a.place.root := by
   obtain ⟨x, sa, rfl, same, _, at', handle, _, source⟩ := begin_read_at d only mem read
   have storage : sa.isWord = false := by
     rcases source with res | rfl
@@ -115,7 +115,7 @@ theorem begin_readable (d : RowRun C P Ty) (only : d.node.evs = [.atomicBegin n 
   rw [same] at matched
   obtain ⟨_, l, _, hit⟩ := RowOwners.match_loc matched storage
   refine StrandLocal.readable_of_accessible (act := d.f.act) rfl _
-    (StackOrder.entry_accessible d.reached hit) ?_
+    (StackOrder.entry_accessible d.runs hit) ?_
   have admitted := read_admitted x.advance read
   rw [Access.admitted, unheld] at admitted
   cases eq : x.access.place.root with

@@ -13,8 +13,6 @@ later in the same row.
 
 namespace Kernel
 
-variable {allPaths : Bool}
-
 variable {kw : ReadWidths}
 
 section Records
@@ -178,7 +176,7 @@ section OtherBindings
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-private def RowRun.otherBinding (d : RowRun C P Ty allPaths)
+private def RowRun.otherBinding (d : RowRun C P Ty)
     (r : Root) (ts : List Place) (base : RefSupport) : Bool :=
   atomicBindMatches d.f.act d.node.evs r ts base
 
@@ -186,14 +184,14 @@ omit [DecidableEq Ty] in
 private theorem Ev.boundRefs_named {e : Ev Ty} {x : String} (h : x ∈ e.boundRefs) : x ∈ e.names := by
   cases e <;> simp_all [Ev.boundRefs, Ev.names]
 
-theorem RowRun.source_binding_written (d : RowRun C P Ty allPaths)
+theorem RowRun.source_binding_written (d : RowRun C P Ty)
     {b : RefCapture Ty} (h : b ∈ nodeCaptures d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input d.node.evs) :
     machineName b.name = false := by
   have mem : b.name ∈ d.node.evs.flatMap Ev.boundRefs := by
     rw [← nodeCaptures_names d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input]
     exact List.mem_map_of_mem (f := RefCapture.name) h
   obtain ⟨e, he, hx⟩ := List.mem_flatMap.mp mem
-  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.checked
+  obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
   have body := List.all_eq_true.mp names d.b (List.mem_of_getElem? d.body)
   have named := (Bool.and_eq_true_iff.mp body).2
   have src : b.name ∈ d.b.nodes.flatMap (·.evs.flatMap Ev.names) :=
@@ -201,7 +199,7 @@ theorem RowRun.source_binding_written (d : RowRun C P Ty allPaths)
       List.mem_flatMap.mpr ⟨e, d.mem_whole he, Ev.boundRefs_named hx⟩⟩
   simpa using List.all_eq_true.mp named b.name (List.mem_append.mpr (.inr src))
 
-private theorem RowRun.source_not_atomic (d : RowRun C P Ty allPaths) {x : String}
+private theorem RowRun.source_not_atomic (d : RowRun C P Ty) {x : String}
     (hx : x ∈ d.node.evs.flatMap Ev.boundRefs) (r : Root) (ts : List Place) (base : RefSupport) :
     atomicBindMatches d.f.act d.node.evs r ts base = false := by
   unfold atomicBindMatches
@@ -218,7 +216,7 @@ private theorem RowRun.source_not_atomic (d : RowRun C P Ty allPaths) {x : Strin
       have eq : ev = .atomicBegin binder p guard := by simpa [only] using last
       simp [only, eq, Ev.boundRefs] at hx
 
-private theorem RowRun.source_of_match (d : RowRun C P Ty allPaths) :
+private theorem RowRun.source_of_match (d : RowRun C P Ty) :
     let bs := nodeCaptures d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input d.node.evs
     let records := d.events.filter (sourceRecord d.otherBinding)
     records.length = bs.length ∧
@@ -266,12 +264,12 @@ private theorem event_binding_batch {c : Ctx Ty} {a : AState Ty} {k : Nat} {e : 
 
 variable {C P : Type} [Code C P]
 
-private theorem RowRun.binding_batch (d : RowRun C P Ty allPaths) {pre post : List (Ev Ty)}
+private theorem RowRun.binding_batch (d : RowRun C P Ty) {pre post : List (Ev Ty)}
     {e : Ev Ty} (he : d.node.evs = pre ++ e :: post) :
     let a := d.captures pre
     ∃ lead : List (SAccess Ty),
       evAccesses d.widths d.context a.input a.index e = lead ++ e.boundRefs.map bindingWrite := by
-  have hct := d.checked.2.2.2.1
+  have hct := d.reached.1.2.2.2.1
   have hmem : e ∈ d.node.evs := by simp [he]
   have ht := (callsTyped_at hct d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole hmem)).1
   apply event_binding_batch
@@ -282,7 +280,7 @@ private theorem RowRun.binding_batch (d : RowRun C P Ty allPaths) {pre post : Li
   | none => simp [evTyped, h] at ht
   | some => rfl
 
-private def RowRun.designatedBindings (d : RowRun C P Ty allPaths) :
+private def RowRun.designatedBindings (d : RowRun C P Ty) :
     List (Ev Ty) → List (Ev Ty) → List (String × Nat)
   | _, [] => []
   | pre, e :: tail =>
@@ -290,13 +288,13 @@ private def RowRun.designatedBindings (d : RowRun C P Ty allPaths) :
     let stop := (d.captures next).accesses
     e.boundRefs.zipIdx (stop - e.boundRefs.length) ++ d.designatedBindings next tail
 
-private theorem RowRun.designated_names (d : RowRun C P Ty allPaths) (pre tail : List (Ev Ty)) :
+private theorem RowRun.designated_names (d : RowRun C P Ty) (pre tail : List (Ev Ty)) :
     (d.designatedBindings pre tail).map Prod.fst = tail.flatMap Ev.boundRefs := by
   induction tail generalizing pre with
   | nil => rfl
   | cons e tail ih => simp [RowRun.designatedBindings, ih]
 
-private theorem RowRun.binding_start_le (d : RowRun C P Ty allPaths) {pre post : List (Ev Ty)}
+private theorem RowRun.binding_start_le (d : RowRun C P Ty) {pre post : List (Ev Ty)}
     {e : Ev Ty} (he : d.node.evs = pre ++ e :: post) :
     (d.captures pre).accesses + e.boundRefs.length ≤ (d.captures (pre ++ [e])).accesses := by
   obtain ⟨lead, batch⟩ := d.binding_batch he
@@ -306,7 +304,7 @@ private theorem RowRun.binding_start_le (d : RowRun C P Ty allPaths) {pre post :
   rw [count, batch, List.length_append, List.length_map]
   omega
 
-private theorem RowRun.designated_order (d : RowRun C P Ty allPaths) (pre tail : List (Ev Ty))
+private theorem RowRun.designated_order (d : RowRun C P Ty) (pre tail : List (Ev Ty))
     (he : d.node.evs = pre ++ tail) :
     (d.designatedBindings pre tail).Pairwise (fun p q => p.2 < q.2) ∧
       ∀ p ∈ d.designatedBindings pre tail, (d.captures pre).accesses ≤ p.2 := by
@@ -409,7 +407,7 @@ private theorem RowAdvance.binding_occurrences {r : StrandReach} {row next : Row
 
 variable {C Ty : Type} [Code C P] [DecidableEq Ty]
 
-private theorem RowRun.source_occurrence (d : RowRun C P Ty allPaths) {i : Nat} {ev : RowEvent}
+private theorem RowRun.source_occurrence (d : RowRun C P Ty) {i : Nat} {ev : RowEvent}
     (h : (i, ev) ∈ bindingOccurrences d.otherBinding 0 d.events) :
     ∃ x : RowAccess d, (RowEvent.accesses x.prior).length = i ∧ ev ∈ x.added := by
   refine execRow_induction d.st.reach d.start d.m.store
@@ -428,7 +426,7 @@ private theorem RowRun.source_occurrence (d : RowRun C P Ty allPaths) {i : Nat} 
         cases here
         exact ⟨⟨row, s, prior, a, added, next, t, path, step, rest⟩, rfl, bind⟩
 
-private theorem RowRun.ordered_source_occurrences (d : RowRun C P Ty allPaths) :
+private theorem RowRun.ordered_source_occurrences (d : RowRun C P Ty) :
     (bindingOccurrences d.otherBinding 0 d.events).Pairwise (fun a b => a.1 < b.1) := by
   refine (execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result
@@ -499,7 +497,7 @@ section Alignment
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-private theorem RowRun.designated_case (d : RowRun C P Ty allPaths) {evs start tail : List (Ev Ty)}
+private theorem RowRun.designated_case (d : RowRun C P Ty) {evs start tail : List (Ev Ty)}
     (he : evs = start ++ tail) {x : String} {n : Nat} (h : (x, n) ∈ d.designatedBindings start tail) :
     ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (i : Nat),
       evs = pre ++ e :: post ∧ e.boundRefs[i]? = some x ∧
@@ -514,7 +512,7 @@ private theorem RowRun.designated_case (d : RowRun C P Ty allPaths) {evs start t
       omega
     · exact ih (by simpa [List.append_assoc] using he) rest
 
-private theorem RowRun.source_alignment (d : RowRun C P Ty allPaths)
+private theorem RowRun.source_alignment (d : RowRun C P Ty)
     (allowed : ∀ i ev, (i, ev) ∈ bindingOccurrences d.otherBinding 0 d.events →
       ∃ x, (x, i) ∈ d.designatedBindings [] d.node.evs) :
     (bindingOccurrences d.otherBinding 0 d.events).map Prod.fst =
@@ -671,7 +669,7 @@ private theorem captureFold_extends (c : Ctx Ty) (val : Valuation) (act : ActId)
 
 variable {C P : Type} [Code C P]
 
-private theorem RowRun.capture_at_binding (d : RowRun C P Ty allPaths) {pre post : List (Ev Ty)}
+private theorem RowRun.capture_at_binding (d : RowRun C P Ty) {pre post : List (Ev Ty)}
     {e : Ev Ty} {i : Nat} {name : String}
     (he : d.node.evs = pre ++ e :: post) (hi : e.boundRefs[i]? = some name) :
     ∃ (b : RefCapture Ty), (nodeCaptures d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input d.node.evs)[(pre.flatMap Ev.boundRefs).length + i]? = some b ∧
@@ -707,7 +705,7 @@ section SourcePositions
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-private theorem RowRun.designated_append (d : RowRun C P Ty allPaths)
+private theorem RowRun.designated_append (d : RowRun C P Ty)
     (start first rest : List (Ev Ty)) :
     d.designatedBindings start (first ++ rest) =
       d.designatedBindings start first ++ d.designatedBindings (start ++ first) rest := by
@@ -731,7 +729,7 @@ private theorem zipIdx_at {α : Type} {xs : List α} {i n : Nat} {x : α}
       simpa [List.zipIdx_cons, Nat.add_assoc, Nat.add_comm 1 i] using
         ih (n := n + 1) (i := i) (by simpa using h)
 
-private theorem RowRun.designated_at (d : RowRun C P Ty allPaths) {pre post : List (Ev Ty)}
+private theorem RowRun.designated_at (d : RowRun C P Ty) {pre post : List (Ev Ty)}
     {e : Ev Ty} {i : Nat} {x : String}
     (he : d.node.evs = pre ++ e :: post) (hi : e.boundRefs[i]? = some x) :
     (d.designatedBindings [] d.node.evs)[(pre.flatMap Ev.boundRefs).length + i]? =
@@ -762,7 +760,7 @@ private theorem capture_snapshot {c : Ctx Ty} {val : Valuation} {act : ActId} {s
     obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
     exact congrArg (fun p : Store × Sel × List (Nat × Place) => some p.1) (Option.some.inj h)
 
-private theorem RowRun.source_at_designated (d : RowRun C P Ty allPaths)
+private theorem RowRun.source_at_designated (d : RowRun C P Ty)
     (aligned : (bindingOccurrences d.otherBinding 0 d.events).map Prod.fst =
       (d.designatedBindings [] d.node.evs).map Prod.snd)
     {pre post : List (Ev Ty)} {e : Ev Ty} {i : Nat} {x : String}
@@ -955,10 +953,10 @@ section WrittenPlaces
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-private theorem RowRun.source_decl (d : RowRun C P Ty allPaths) {x : String}
+private theorem RowRun.source_decl (d : RowRun C P Ty) {x : String}
     (hx : x ∈ d.node.evs.flatMap Ev.boundRefs) : ∃ t, d.b.decl? x = some (t, .ref) := by
   obtain ⟨e, he, hm⟩ := List.mem_flatMap.mp hx
-  have typed := (callsTyped_at d.checked.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole he)).1
+  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole he)).1
   cases e with
   | formRef y p =>
     have eq : x = y := by simpa [Ev.boundRefs] using hm
@@ -996,12 +994,12 @@ private theorem RowRun.source_decl (d : RowRun C P Ty allPaths) {x : String}
     · contradiction
   | _ => simp [Ev.boundRefs] at hm
 
-private theorem RowRun.source_untyped_root (d : RowRun C P Ty allPaths) {s : Store} {x : String}
+private theorem RowRun.source_untyped_root (d : RowRun C P Ty) {s : Store} {x : String}
     (hx : x ∈ d.node.evs.flatMap Ev.boundRefs) :
     d.R.rootTy d.st.frames s (.binding d.f.act x) = none := by
   obtain ⟨t, hd⟩ := d.source_decl hx
   obtain ⟨rest, frames⟩ := d.running.2.2.2.2.2
-  simp [Realized.rootTy, stackRootTy, frames, d.point, d.body, hd]
+  simp [SeqRun.rootTy, stackRootTy, frames, d.point, d.body, hd]
 
 private theorem fold_measure_deep {tc : TypeCells Ty} {val : Valuation} {s : Store}
     {rt : Root → Option Ty} {ss : List (StepR Ty)} {n : Nat} {start : Option Sel} {sel : Sel}
@@ -1051,7 +1049,7 @@ private theorem fresh_measure_deep {c : Ctx Ty} {val : Valuation} {entry now : S
     · exact fold_measure_deep last run
   · exact fold_measure_deep last run
 
-private theorem RowAccess.no_untyped_place_write {d : RowRun C P Ty allPaths} (w : RowAccess d)
+private theorem RowAccess.no_untyped_place_write {d : RowRun C P Ty} (w : RowAccess d)
     {sa : SAccess Ty} {p : RPlace Ty} {x : String} (hs : w.operandAt sa)
     (hp : sa.place = some p) (kind : w.access.kind = .write)
     (root : d.R.rootTy d.st.frames w.before (.binding d.f.act x) = none) :
@@ -1072,7 +1070,7 @@ section ActualPositions
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-private theorem RowRun.source_name_of_occurrence (d : RowRun C P Ty allPaths)
+private theorem RowRun.source_name_of_occurrence (d : RowRun C P Ty)
     {n : Nat} {ev : RowEvent} (hm : (n, ev) ∈ bindingOccurrences d.otherBinding 0 d.events) :
     ∃ x ts base, ev = .refBind (.binding d.f.act x) ts base ∧ x ∈ d.node.evs.flatMap Ev.boundRefs := by
   have mr := List.mem_map_of_mem (f := Prod.snd) hm
@@ -1089,13 +1087,13 @@ private theorem RowRun.source_name_of_occurrence (d : RowRun C P Ty allPaths)
       exact List.mem_map_of_mem (f := RefCapture.name) hb
     · simp [sourceRecord, other] at source
 
-theorem RowRun.source_name_written (d : RowRun C P Ty allPaths) {x : String}
+theorem RowRun.source_name_written (d : RowRun C P Ty) {x : String}
     (hx : x ∈ d.node.evs.flatMap Ev.boundRefs) : machineName x = false := by
   rw [← nodeCaptures_names d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input] at hx
   obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hx
   exact d.source_binding_written hb
 
-theorem RowRun.atomic_only (d : RowRun C P Ty allPaths) {x : String}
+theorem RowRun.atomic_only (d : RowRun C P Ty) {x : String}
     {p : RPlace Ty} {g : AtomicHead Ty} (h : Ev.atomicBegin x p g ∈ d.node.evs) :
     d.node.evs = [.atomicBegin x p g] := by
   have alone : d.node.evs.any Ev.standsAlone = true := List.any_eq_true.mpr ⟨_, h, rfl⟩
@@ -1107,7 +1105,7 @@ theorem RowRun.atomic_only (d : RowRun C P Ty allPaths) {x : String}
 
 /-- Every source formation and every atomic begin records its binding,
 including a binding whose target is unchanged [REF-1, SHARE-2]. -/
-theorem RowRun.binds_of_refWrites (d : RowRun C P Ty allPaths) {x : String}
+theorem RowRun.binds_of_refWrites (d : RowRun C P Ty) {x : String}
     (hx : x ∈ d.node.evs.flatMap refWrites) : BindsRoot (.binding d.f.act x) d.events := by
   obtain ⟨e, he, write⟩ := List.mem_flatMap.mp hx
   unfold refWrites at write
@@ -1136,7 +1134,7 @@ private theorem temp_machine (kind : String) (i : Nat) : machineName (tempName k
   change "$".toList ++ (kind ++ toString i).toList = (("$" ++ kind) ++ toString i).toList
   simp [String.toList_append]
 
-private theorem RowRun.direct_source (d : RowRun C P Ty allPaths) {e : Ev Ty} {k : Nat} {x : String}
+private theorem RowRun.direct_source (d : RowRun C P Ty) {e : Ev Ty} {k : Nat} {x : String}
     (he : e ∈ d.node.evs) (hx : x ∈ d.node.evs.flatMap Ev.boundRefs) (direct : DirectName e k x) :
     x ∈ e.boundRefs := by
   have written := d.source_name_written hx
@@ -1154,7 +1152,7 @@ private theorem RowRun.direct_source (d : RowRun C P Ty allPaths) {e : Ev Ty} {k
     rw [eq] at he
     simp [d.atomic_only he, Ev.boundRefs] at hx
 
-private theorem RowAccess.direct_write_name {d : RowRun C P Ty allPaths} (w : RowAccess d)
+private theorem RowAccess.direct_write_name {d : RowRun C P Ty} (w : RowAccess d)
     {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} {x : String}
     (h : w.atEvent pre e sa) (kind : w.access.kind = .write)
     (root : w.access.place = Place.binding d.f.act x) (none : sa.place = none)
@@ -1208,7 +1206,7 @@ private theorem binding_write_inj {x y : String} :
     bindingWrite (Ty := Ty) x = bindingWrite y → x = y := by
   simp [bindingWrite, bindingLoc, Loc.path.injEq, RPlace.mk.injEq]
 
-private theorem RowRun.source_ordinal (d : RowRun C P Ty allPaths)
+private theorem RowRun.source_ordinal (d : RowRun C P Ty)
     {n : Nat} {ev : RowEvent} (hm : (n, ev) ∈ bindingOccurrences d.otherBinding 0 d.events) :
     ∃ x, (x, n) ∈ d.designatedBindings [] d.node.evs := by
   obtain ⟨x, ts, base, rfl, source⟩ := d.source_name_of_occurrence hm
@@ -1225,7 +1223,7 @@ private theorem RowRun.source_ordinal (d : RowRun C P Ty allPaths)
   obtain ⟨kind, binder⟩ := w.direct_write_name atEvent write place absent source
   obtain ⟨post, left, right, he, atWrite, count⟩ := atEvent
   have em : e ∈ d.node.evs := by simp [he]
-  have ht := (callsTyped_at d.checked.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole em)).1
+  have ht := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole em)).1
   obtain ⟨lead, hb, clean⟩ := bound_batch_after_reads
     d.context (d.captures pre).input pre.length e binder (by
       rintro p lo hi y rfl
@@ -1267,7 +1265,7 @@ private theorem RowRun.source_ordinal (d : RowRun C P Ty allPaths)
     omega
   rwa [equal] at loc
 
-theorem RowAccess.same_records {d : RowRun C P Ty allPaths} (x y : RowAccess d)
+theorem RowAccess.same_records {d : RowRun C P Ty} (x y : RowAccess d)
     (ordinal : (RowEvent.accesses x.prior).length = (RowEvent.accesses y.prior).length) :
     x.prior = y.prior ∧ x.added = y.added := by
   have prior := (RowPrefix.same_cut d.f.point x.path y.path ordinal).2
@@ -1284,7 +1282,7 @@ theorem RowAccess.same_records {d : RowRun C P Ty allPaths} (x y : RowAccess d)
 
 /-- Each source binder of the row has its write, and every other binding record
 is an atomic statement's (`RowRun.sourceRecords`). -/
-theorem RowRun.source_records (d : RowRun C P Ty allPaths) : d.sourceRecords := by
+theorem RowRun.source_records (d : RowRun C P Ty) : d.sourceRecords := by
   have aligned := d.source_alignment (fun _ _ hm => d.source_ordinal hm)
   refine ⟨fun pre e post he i x hi => d.source_at_designated aligned he hi, ?_⟩
   intro w r ts base record
@@ -1942,7 +1940,7 @@ theorem RowRun.keys_checked (d : RowRun C P Ty) {pre post : List (Ev Ty)}
     · exact beq_iff_eq.mpr address
     · have law : LawfulCells d.R.tc := by
         have all := d.reached.1
-        unfold RealizesOn at all
+        unfold SeqRun.RealizesOn at all
         exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
       have no : d.R.tc.keySet d.R.tc.word = false := law.primitive_not_keySet _ law.word_primitive
       exact absurd (no.symm.trans isSet) Bool.false_ne_true

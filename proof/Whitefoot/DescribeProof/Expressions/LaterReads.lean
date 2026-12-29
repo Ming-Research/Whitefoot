@@ -135,7 +135,11 @@ theorem reads_later {S T : State σ} {v w : SValuation} (h : Later S T v w) {a :
   suffices both : SelectedSource σ T w a.store ref held' rty ∧ TargetKept σ T w ref from
     ⟨both.1, both.2, fun ty leads => fits rty ty refers leads⟩
   by_cases unheld : T.holdersOf ref = []
-  · exact resolves_later h known has_ temporary unheld held' tr rty content' type refers'
+  · obtain ⟨tg, one, at_, inputs, _⟩ := resolves_later h known has_ temporary unheld held' tr rty content' type refers'
+    refine ⟨⟨tg, one, at_⟩, fun u eq => ?_⟩
+    rw [one] at eq
+    cases eq
+    exact inputs
   · refine resolves ref held' tr rty root through unheld ?_ content' type refers' reads
     unfold referenceValid at valid'
     rcases Bool.or_eq_true_iff.1 valid' with one | one

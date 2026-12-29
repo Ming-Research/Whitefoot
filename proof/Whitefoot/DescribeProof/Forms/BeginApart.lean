@@ -25,7 +25,7 @@ private theorem binder_invalid (d : RowDone C P Ty)
   rintro ⟨h, found, valid⟩
   obtain ⟨callers, frames⟩ := d.running.2.2.2.2.2
   have ready := FrameSteps.ready (StateRuns.stateTracking atomicStackHolds stateOriginsLanding d.R)
-    d.toRowRun.reached d.running.2.1 (List.mem_of_find?_eq_some d.running.2.2.1)
+    d.runs d.running.2.1 (List.mem_of_find?_eq_some d.running.2.2.1)
   simp only [FrameSteps.Ready, d.running.2.2.2.2.1] at ready
   obtain ⟨_, tracked⟩ := ready.mem d.f (by rw [frames]; exact List.mem_cons_self)
   have here := tracked d.fn d.j d.b d.input d.point d.body d.state

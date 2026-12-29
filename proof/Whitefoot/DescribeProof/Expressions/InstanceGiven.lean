@@ -238,7 +238,7 @@ theorem instance_arguments (H : Known w permits src env start received m prior)
   | host kind =>
     intro v holds covers
     obtain ⟨params, ret, all⟩ := pass v holds covers
-    obtain ⟨host, places, _⟩ := agree.host _ _ _ kind
+    obtain ⟨host, _, places, _⟩ := agree.host _ _ _ kind
     obtain ⟨owned, selected⟩ := delivered ret all
     refine ⟨params, ret, host.trans named.symm, owned, ?_⟩
     rw [named, places]
@@ -324,7 +324,7 @@ theorem instance_given (borrows : HostArgumentBorrowsPresent) (H : Known w permi
       (at_.inside e ck call kids) declared inst count read source ⟨pi0, pos0, ?_⟩
       (row.trans (eq.trans (by rw [sc]))) ran
     rw [stage0]
-    refine ⟨at_.phase, .call call ?_⟩
+    refine ⟨at_.phase.imp_right .inl, .call call ?_⟩
     rw [at_.name]
     exact .target (CallShape.instance_call inst) inst
   · rw [row, stop] at ran
@@ -397,7 +397,7 @@ theorem instance_updated (borrows : HostArgumentBorrowsPresent) (H : Known w per
       have phase : ArgumentPhase R src fn f.point pi.stmt m.store (others.map (·.2)) t acc := by
         refine ⟨pi0, pos0, ?_⟩
         rw [stage0]
-        refine ⟨at_.phase, ?_⟩
+        refine ⟨at_.phase.imp_right .inl, ?_⟩
         rw [values]
         exact .targetUpdate kind (by rw [at_.name]; exact update)
       refine instance_present borrows H described ready found (initial := initial)

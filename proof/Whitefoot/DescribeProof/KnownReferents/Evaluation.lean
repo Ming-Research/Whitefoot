@@ -48,6 +48,47 @@ structure Evaluations (F : Fixes) (rd : ActReads σ) (A : Tree → Prop) (fuel :
     Gives (placeActs rd name fuel p) fun x => Walks F x.1 ∧ PathOutput F bare x.2
   steps : ∀ name j ss, Offsets A ss → Gives (stepsActs rd name fuel j ss) fun x => Walks F x.1
 
+theorem place_has_base {p : Tree} {name : String} {res : List (Act σ) × PlaceAt}
+    (got : placeActs rd name fuel p = some res) : ∃ x steps, p.kids = .node "pbase" [.leaf x] :: steps := by
+  cases fuel with
+  | zero => unfold placeActs at got; cases got
+  | succ n =>
+    unfold placeActs at got
+    split at got
+    · next x steps hk => exact ⟨x, steps, hk⟩
+    · cases got
+
+theorem forming_calm {q : PlaceAt} (away : ∀ r, q.root = some r → ¬F.Whole r) (name : String) (ty : σ.Ty)
+    (how : Option (Tree × MeasureRead)) : Gives (q.forming (σ := σ) name ty how) (Calm F) := by
+  unfold PlaceAt.forming
+  split
+  · next r hr => exact gives_some (away r (PlaceAt.formationRoot_known hr))
+  · exact gives_map (gives_any _) fun _ _ => trivial
+
+/-- A selection forms a reference to its map, as any borrow does, and one to its
+key set. The set can be read whole, and the acts then refuse a fixed reference. -/
+theorem selecting_walks (I : Inputs F rd A) {name : String} {m set e : Tree} {as bs : List (Act σ)} {p q : PlaceAt}
+    (one : Walks F as) (map : PathOutput F false p) (two : Walks F bs) (keys : PathOutput F true q) :
+    Gives (selectingActs rd name m set e as p bs q) (Walks F) := by
+  intro acts h
+  unfold selectingActs at h
+  obtain ⟨_, free, h⟩ := Option.bind_eq_some_iff.1 h
+  have free := StateProof.of_guard_some free
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨formMap, hm, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨formSet, hs, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  cases h
+  have away : ∀ r, q.root = some r → ¬F.Whole r := by
+    intro r hr whole
+    cases through : q.through with
+    | some y => exact keys.through y through r hr whole
+    | none =>
+      simp [through, hr, I.fixed r whole] at free
+  exact ((one.append (walks_one (forming_calm (map.root rfl) _ _ _ _ hm))).append
+    (two.append (walks_one (forming_calm away _ _ _ _ hs)))).append (.calm trivial (walks_one trivial))
+
 theorem atom_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : String) (a : Tree) (ok : A a) :
     Gives (atomActs rd name (fuel + 1) a) fun x => Walks F x.1 := by
   unfold atomActs
@@ -59,6 +100,18 @@ theorem atom_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : St
     have path := I.borrow a amp p ok hk
     split
     · next run hr => exact gives_map (ih.run _ _ _ (path.of_run hr)) fun _ h => h.1
+    split
+    · next m set chosen =>
+      obtain ⟨ofMap, ofSet⟩ := path.of_entries chosen
+      intro res h
+      obtain ⟨⟨as, p⟩, first, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨⟨bs, q⟩, second, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨acts, made, h⟩ := Option.bind_eq_some_iff.1 h
+      cases h
+      obtain ⟨x, steps, kids⟩ := place_has_base first
+      obtain ⟨one, map⟩ := ih.place _ _ ofMap _ first
+      obtain ⟨two, keys⟩ := ih.place _ _ (I.read _ _ (ofSet x steps kids) rfl) _ second
+      exact selecting_walks I one map two keys _ made
     · refine gives_bind (ih.place _ _ path) fun ⟨as, q⟩ h => ?_
       refine gives_bind (gives_any _) fun _ _ => ?_
       unfold PlaceAt.forming
@@ -89,16 +142,6 @@ theorem atom_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : St
       exact gives_bind (reading_calm _ name) fun _ c => gives_some (h.1.append (walks_one c))
   · exact gives_none
 
-theorem place_has_base {p : Tree} {name : String} {res : List (Act σ) × PlaceAt}
-    (got : placeActs rd name fuel p = some res) : ∃ x steps, p.kids = .node "pbase" [.leaf x] :: steps := by
-  cases fuel with
-  | zero => unfold placeActs at got; cases got
-  | succ n =>
-    unfold placeActs at got
-    split at got
-    · next x steps hk => exact ⟨x, steps, hk⟩
-    · cases got
-
 theorem run_walks (ih : Evaluations F rd A fuel) (name : String) (run : RunBorrow) (e : Tree)
     (input : RunInput F rd A run) : Gives (runActs rd name (fuel + 1) run e) fun x => Walks F x.1 ∧ RunOutput F x.2 := by
   intro res h
@@ -119,7 +162,7 @@ theorem run_walks (ih : Evaluations F rd A fuel) (name : String) (run : RunBorro
     obtain ⟨_, form, h⟩ := Option.bind_eq_some_iff.1 h
     cases form
     cases h
-    exact ⟨first.append (walks_one (source root path hr)), source⟩
+    exact ⟨first.append (walks_one ⟨source root path hr, trivial⟩), source⟩
   · split at h
     · obtain ⟨_, form, h⟩ := Option.bind_eq_some_iff.1 h
       cases form
@@ -219,6 +262,8 @@ theorem steps_walks (ih : Evaluations F rd A fuel) (name : String) (j : Nat) (ss
       · next yes =>
         have atom := eq_of_beq (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 yes).1).2
         have operand := (ok s List.mem_cons_self o a tail hk).1 atom
+        split
+        · exact gives_none
         split
         · next one two => exact gives_some ((ih.atom _ _ operand _ one).append (ih.steps _ _ _ more _ two))
         · exact gives_none

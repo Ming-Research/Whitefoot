@@ -177,7 +177,12 @@ theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : Li
   | slice name len ref mode lo hi u e =>
     have eq : r = name := (Option.some.inj named).symm
     subst eq
-    obtain ⟨one_, two, three⟩ := form_names one (.inr (.inr (.inr ⟨len, ref, mode, lo, hi, u, e, rfl⟩)))
+    obtain ⟨one_, two, three⟩ := form_names one (.inr (.inr (.inr (.inl ⟨len, ref, mode, lo, hi, u, e, rfl⟩))))
+    exact made one_ two three
+  | entries name len map set u e =>
+    have eq : r = name := (Option.some.inj named).symm
+    subst eq
+    obtain ⟨one_, two, three⟩ := form_names one (.inr (.inr (.inr (.inr ⟨len, map, set, u, e, rfl⟩))))
     exact made one_ two three
   | _ => cases named
 
@@ -196,7 +201,7 @@ theorem continuation_kept {R : Reader} {src : SourceProgram} (accepts : R.Accept
     unfold SymCode.formedAt at here
     dsimp only at here
     rw [Bool.and_eq_true, Bool.and_eq_true] at here
-    have kept := here.1.2
+    have kept := (Bool.and_eq_true_iff.1 here.1.2).1
     unfold SymCode.temporariesKept at kept
     have into' : SymCode.into (R.symbolic src) q = _ := into
     dsimp only at kept

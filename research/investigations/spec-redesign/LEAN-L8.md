@@ -492,8 +492,9 @@ Their premises on the derivation, statement by statement:
 - `StoresFold a`, that the arrival's stores hold each named constant as
   folded: `ContradictoryHasNoArrival`, `LocalInvariantHolds`,
   `ExitDerivedGivesReturn` and `ExitDerivedGivesInvariants`, and a header's
-  edges in `HeaderArrival` and `SymRun`. The exits also take `ExitSources`,
-  and the header's edges `ReadSources` for both batches.
+  edges in `HeaderArrival` and `SymRun`. The header's edges take `ReadSources` for
+  both batches. At exits [#2189](S5-PREMISES/2189.md) proves `ExitSources`
+  using the parameter versions saved at entry.
 - `DerivesSound σ derives` (including the read premise above):
   `ContradictoryHasNoArrival`, `LocalInvariantHolds`,
   `HeaderCoversEveryIteration`, `StepStaysCovered`, `DescribedRunsCovered`
@@ -2689,7 +2690,9 @@ definitions before this change it fails in each of these parts
 ([run 51476609588](https://github.com/Ming-Research/Whitefoot/actions/runs/51476609588)).
 Two instances changed with the overlay: the steps of `VacatedSlot` fail
 `UnwrittenKept` already where each is compared with the content just before,
-and the header of `StoredReference` covers its arrival under every valuation.
+and the header of `StoredReference` covered its arrival under every valuation.
+Since #2161 a reference is a content of reference types alone, and the state on
+entering that loop does not cover the arrival either.
 
 **The header version's definition in L9 (item 1939).** Both theorems speak of
 paths of parts in the stored content, not of the reads a source program writes. A
@@ -2768,9 +2771,9 @@ section in `Fixtures/StateCounterexamples.lean` that asserts the corrected
 result beside the nearest instance that is formed or covered.
 
 - **A stored reference and a write below it** (`StoredReference`). A root of
-  a struct type may hold a reference, `typedHeld` holding of a reference at
-  a type with neither a range nor variants, and the loop may write one of
-  its fields. A header version was an overlay of owned contents or no content
+  a struct type could hold a reference, `typedHeld` holding of a reference at
+  a type with neither a range nor variants until #2161, and the loop may write
+  one of its fields. A header version was an overlay of owned contents or no content
   at all, so no valuation gave it the reference. `nodeContent` now gives the
   entering content where that content or the header's own value is no owned
   one, unless the loop changes the whole root. This is the fault that item 901 had read from the definitions and not

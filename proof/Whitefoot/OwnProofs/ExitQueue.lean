@@ -25,7 +25,7 @@ variable {C P Ty : Type} {b : Body Ty} {a : AState Ty}
 /-- A local release can affect neither a surviving holder nor any of its
 possible local targets or key sets. A release below the root leaves the root
 due. The binding is no reference variable of the frame's function. -/
-def DueBinding [DecidableEq Ty] (R : Realized C P Ty) (f : Frame P)
+def DueBinding [DecidableEq Ty] (R : SeqRun C P Ty) (f : Frame P)
     (p : Place) (tail : List Pending) : Prop :=
   ∃ x, p.root = .binding f.act x ∧
     (∀ y, x ≠ entryName y) ∧
@@ -37,18 +37,18 @@ def DueBinding [DecidableEq Ty] (R : Realized C P Ty) (f : Frame P)
 
 /-- The pending work of one strand, with the remaining queue attached
 to each entry. Other strands' work never enters this queue. -/
-def DueHead [DecidableEq Ty] (R : Realized C P Ty) (s : StrandId) (fs : List (Frame P))
+def DueHead [DecidableEq Ty] (R : SeqRun C P Ty) (s : StrandId) (fs : List (Frame P))
     (head : Pending) (tail : List Pending) : Prop :=
   match head with
   | .endOfLife _ receiver => lifeReceiver R fs receiver tail
   | .release p _ =>
     (∃ (k : ObjKind) (o : ObjId), p = ⟨k.root o, []⟩) ∨
     (∃ f callers, fs = f :: callers ∧ DueBinding R f p tail) ∨
-    (∃ a : ActId, fs = [] ∧ a.1 = s ∧ p = discardedResultPlace a ∧ tail = [.drop a]) ∨
+    (∃ a : ActId, fs = [] ∧ R.order.home a.1 = s ∧ p = discardedResultPlace a ∧ tail = [.drop a]) ∨
     replacedRelease R fs s p tail
-  | .drop a => (fs = [] ∨ replaced fs a) ∧ a.1 = s ∧ tail = []
+  | .drop a => (fs = [] ∨ replaced R.order fs a) ∧ R.order.home a.1 = s ∧ tail = []
 
-def Due [DecidableEq Ty] (R : Realized C P Ty) (s : StrandId) (fs : List (Frame P))
+def Due [DecidableEq Ty] (R : SeqRun C P Ty) (s : StrandId) (fs : List (Frame P))
     (ps : List Pending) : Prop :=
   ∀ i head tail, ps.drop i = head :: tail → DueHead R s fs head tail
 
@@ -153,7 +153,7 @@ theorem queued_drop_places (rs : Releases) (a : ActId) :
   | nil => rfl
   | cons r rs ih => exact congrArg (List.cons r.1) ih
 
-variable [Code C P] {R : Realized C P Ty} {m : Machine P}
+variable [Code C P] {R : SeqRun C P Ty} {m : Machine P}
 
 omit [Code C P] in
 theorem edge_lt {fn j k : Nat} {node : Node Ty} (form : programFormed R.tc R.pr R.prog = true)
@@ -248,7 +248,7 @@ owner the body declares, no binding of an atomic statement and no name of the
 machine's. -/
 theorem close_handle {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
     {events : List RowEvent} {handle dest : Place} {n : P} {K : Machine P → Prop} (reach : R.ReachedWith K m)
-    (run : RunningFrame R.code R.env m s st f)
+    (run : R.Running m s st f)
     (res : R.result m st f = .ok store events (.close handle dest n)) :
     ∃ fn j b node x y t, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
       node.evs.getLast? = some (.close x y) ∧ handle = Place.binding f.act y ∧ dest = Place.binding f.act x ∧
@@ -290,24 +290,22 @@ private theorem close_binds (c : Ctx Ty) (s : AState Ty) (x y : String) :
   · simp
 
 /-- The binding of a close is a live owner where the closing frame goes on. -/
-theorem close_receiver_at {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
-    {events : List RowEvent} {handle dest : Place} {n : P} {on : Machine P → Prop}
-    {over : Machine P → StepSource → Machine P → Prop}
-    (real : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val) (here : on m)
-    (run : RunningFrame R.code R.env m s st f)
+theorem close_receiver {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
+    {events : List RowEvent} {handle dest : Place} {n : P} {K : Machine P → Prop} (reach : R.ReachedWith K m)
+    (run : R.Running m s st f)
     (res : R.result m st f = .ok store events (.close handle dest n)) :
     closeReceiver R { f with point := n } dest := by
-  obtain ⟨fn, j, _, hz⟩ := realizes_at real run (fun _ => here)
+  obtain ⟨fn, j, _, hz⟩ := realizes_at reach.1 run
   unfold Realized.result at res
   rw [res] at hz
   obtain ⟨c, input, node, atNode, acts, _⟩ := stepRealizes_ok hz
-  have formed := nodeFormed_of_programFormed real.2.1 atNode
+  have formed := nodeFormed_of_programFormed reach.1.2.1 atNode
   obtain ⟨b, hb, hi, hn, rfl⟩ := nodeAt?_some atNode
   simp only [stepActs, Bool.and_eq_true] at acts
   obtain ⟨x, y, last, _, place, next⟩ := controlMatches_close acts.2
   obtain ⟨k, point, edge⟩ := next.at_node (node := node) hn
   have mem : Ev.close x y ∈ node.evs := Ev.mem_of_getLast? last
-  have typed := (callsTyped_at real.2.2.2.1 hb (List.mem_of_getElem? hn) mem).1
+  have typed := (callsTyped_at reach.1.2.2.2.1 hb (List.mem_of_getElem? hn) mem).1
   obtain ⟨tx, t, decl, result⟩ : ∃ tx t, b.decl? x = some (tx, .own) ∧ closeResult R.tc tx t = true := by
     simp only [evTyped] at typed
     split at typed
@@ -318,12 +316,12 @@ theorem close_receiver_at {s : StrandId} {st : Strand P} {f : Frame P} {store : 
     · cases typed
   refine ⟨x, tx, t, fn, k, b, place, point, hb, decl, result, ?_, ?_⟩
   · intro binder
-    obtain ⟨_, ref⟩ := Guards.binder_ref real.2.2.2.1 hb binder
+    obtain ⟨_, ref⟩ := Guards.binder_ref reach.1.2.2.2.1 hb binder
     rw [decl] at ref
     cases ref
   · intro a ha
     let ctx := ctxAt R.tc (R.pr fn) b j
-    obtain ⟨_, pass⟩ := Joins.final_pass real.1 real.2.1 hb
+    obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 hb
     obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hn
     have recd := pass.atNode lt
     have eqi := Option.some.inj (Option.some.inj (recd.before.symm.trans hi))
@@ -334,7 +332,7 @@ theorem close_receiver_at {s : StrandId} {st : Strand P} {f : Frame P} {store : 
       rfl
     have edge' : k ∈ node.succ ∨ node.back = some k := by
       simpa only [Bool.or_eq_true, List.contains_iff_mem, beq_iff_eq] using edge
-    have transfer := Joins.edge_transfer pass real.2.1 hb hn edge'
+    have transfer := Joins.edge_transfer pass reach.1.2.1 hb hn edge'
       (Option.bind_eq_some_iff.mpr ⟨_, output, rfl⟩) (Realized.ins_of_stateAt hb ha)
     refine (transfer.live x).mp ?_
     rcases Guards.split_last node.evs with none_ | ⟨pre, e, whole⟩
@@ -349,20 +347,13 @@ theorem close_receiver_at {s : StrandId} {st : Strand P} {f : Frame P} {store : 
       rw [List.foldl_append]
       exact close_binds _ _ x y
 
-theorem close_receiver {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
-    {events : List RowEvent} {handle dest : Place} {n : P} {K : Machine P → Prop} (reach : R.ReachedWith K m)
-    (run : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok store events (.close handle dest n)) :
-    closeReceiver R { f with point := n } dest :=
-  close_receiver_at (R := R) reach.1 (.inr ⟨trivial, rfl⟩) run res
-
 /-- What a row says of the releases its scope exit or self-tail transfer
 leaves: each is of a binding of its activation that is neither an entry copy nor
 a reference variable of its function, owns no live value after the node, and
 whose root a later one of them releases where it releases a part [STOR-3]. -/
 theorem exit_names {st : Strand P} {f : Frame P} {store : Store} {s : StrandId}
     {events : List RowEvent} {ctl : Control P} {rs : Releases}
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok store events ctl) (releases : ctl.exitReleases = some rs) :
     ∃ fn j b node input o, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
       (analyzeBody R.tc (R.pr fn) b).pass.outs[j]? = some (some o) ∧
@@ -415,7 +406,7 @@ theorem exit_names {st : Strand P} {f : Frame P} {store : Store} {s : StrandId}
 cannot run because releases are due. -/
 theorem scope_due {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
     {events : List RowEvent} {ends : List String} {rs : Releases} {n : P}
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) (callers : List (Frame P)) :
     Due R st.id ({ f with point := n } :: callers) (queued rs) := by
   obtain ⟨fn, j, b, node, input, o, _, hb, hn, output, control, each, _⟩ := exit_names reach run res rfl
@@ -453,7 +444,7 @@ theorem scope_due {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
 an own-mode one that the analysis holds dead after the node's events. -/
 theorem scope_dead {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
     {events : List RowEvent} {ends : List String} {rs : Releases} {n : P}
-    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok store events (.scopeExit ends rs n)) {fn j : Nat} {b : Body Ty} {node : Node Ty}
     {a : AState Ty} (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (atNode : b.nodes[j]? = some node) (state : R.stateAt fn j = some a) :
