@@ -93,7 +93,7 @@ jobs:
           # Normalize only by processors found in every complete run.
           for run,(cpu,build,end,total,wall,occupied) in complete.items():
               def normalize(models,sums):
-                  base = median(t for c,t in zip(models,sums) if c=='6975P-C')
+                  base = median(t for c,t in zip(models,sums) if c=='7763')
                   return [s/base for s in sums]
               factors = normalize(cpu,total)
               pool = [f for r,(cs,_,_,ts,_,_) in complete.items() if r!=run for f in normalize(cs,ts)]
