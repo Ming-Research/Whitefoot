@@ -1625,6 +1625,7 @@ import Whitefoot.SafetyProof.SequentialArrivals
 import Whitefoot.SafetyProof.ArrivalOrder
 import Whitefoot.StateCallsAgree
 import Whitefoot.StateCallLengths
+import Whitefoot.WindowRecords
 import Whitefoot.ComparedCalls
 import Whitefoot.StateProof.ComparedCalls
 import Whitefoot.ViewsProof.Overlap
@@ -2278,6 +2279,14 @@ import Whitefoot.ChapterSettingProof.Values
 import Whitefoot.HostMeetsFit
 import Whitefoot.ChapterSettingProof.Windows
 import Whitefoot.ChapterSettingProof.Inside
+import Whitefoot.ChapterSettingProof.TableRows
+import Whitefoot.ChapterSettingProof.Rows
+import Whitefoot.ChapterSettingProof.Stored
+import Whitefoot.ChapterSettingProof.WindowOverlay
+import Whitefoot.ChapterSettingProof.WindowLayout
+import Whitefoot.ChapterSettingProof.WindowSpare
+import Whitefoot.ChapterSettingProof.WindowOperands
+import Whitefoot.ChapterSettingProof.RowWindows
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.DescribeProof.WaysKept.Arguments
 import Whitefoot.DescribeProof.WaysKept.BelowArgument

@@ -225,6 +225,27 @@ def loops : List Trial := [
 
 #eval report loops
 
+/-- A whole write through a joined reference just before a header [STATE-3, STATE-4,
+STATE-5]. The loop changes the branch condition. Read both roots afterwards
+so a write to both, or to the other root, gives a different answer. -/
+private def joinedWrite (test : String) (answer : Int) : Trial where
+  what := "joined write before a loop with " ++ test
+  out := false
+  e := answer
+  body := ["  let q = 2_u64;", "  let r = &n;", "  if " ++ test ++ " {", "    set r = &q;", "  }",
+    "  set r^ = 5_u64;", "  for (i in 0_u64..1_u64) {", "    set k = i;", "  }", "  let e = n +wrap q;"]
+
+-- k starts at 8. Writing q gives 0 + 5 and writing n gives 5 + 2.
+#eval report [joinedWrite "k >= 3_u64" 5, joinedWrite "k < 3_u64" 7]
+
+-- Both endpoints may equal the old length [REF-4]. Rebinding the parent
+-- keeps the earlier copy's two elements [REF-1, REF-2].
+#eval report [
+  { what := "a range rebound to its empty suffix before a loop", out := false, e := 2
+    body := ["  let v = array_filled::<u64, 3>(value: 1_u64);", "  let r = &v[1_u64..3_u64];",
+    "  let old = r;", "  set r = &r^[2_u64..2_u64];", "  for (i in 0_u64..1_u64) {",
+    "    set n = old^.len;", "  }", "  let m = r^.len;", "  let e = n -wrap m;"] }]
+
 /-! ## Ways that differ in their own bindings, with no input left out
 
 The inputs of a join agree on its roots though the ways to it had bindings of their own,

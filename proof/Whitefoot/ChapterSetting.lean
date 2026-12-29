@@ -5,6 +5,7 @@ import Whitefoot.StateSourceCode
 import Whitefoot.TypeProof.Segments
 import Whitefoot.Typing
 import Whitefoot.ValidityDigest
+import Whitefoot.WindowRecords
 
 /-!
 # The setting the chapters' own definitions give (parts L3 to L9)
@@ -192,8 +193,8 @@ structure ChapterInput where
   rowWrites : String → List (String × RowRegion)
   /-- The operation table row a function is the record of (L5). -/
   rowOp : String → Option String
-  /-- What such a row gives its windows and its result (L5). -/
-  rowStored : String → List (MT × Owned) → Option (List Owned × Owned)
+  /-- A construction's value at its instance, including its type arguments. -/
+  constructed : String → List (MT × Owned) → Option Owned
   /-- The reference parameters of a row's record in order, each with its place
   among the operands (L6). -/
   rowRefs : String → List (String × Nat)
@@ -454,6 +455,28 @@ it, `fitsTy`. No value is a run. -/
 def typed (w : Owned) : MT → Bool
   | .owned t => fitsTy I.cells t w
   | _ => false
+
+/-- Each retained window has an element type for the slot operations of
+the state. Even an empty window needs one when growth makes new slots. -/
+def selectableWindows (row : WindowRow) (ts : List Ty) : Bool :=
+  (WindowRecords.windowRefs row.op).all fun ref =>
+    (ts[ref.2]?).any fun t =>
+      (if row.boxed then boxContent t else some t).any fun u => (I.element (.owned u)).isSome
+
+/-- The same window evaluator as the supplied record, on the operand types
+and values that the row admits. The state keeps the windows and the result. -/
+def storedWindow (row : WindowRow) (ts : List Ty) (vs : List Owned) : Option (List Owned × Owned) := do
+  guard ((row.admits ts).isSome && I.selectableWindows row ts)
+  let r ← row.eval Layouts.machine ts vs
+  return (r.windows, r.result)
+
+/-- The operation's answer at the state's operands. Construction instances
+supply their own type arguments and never leave a window behind. -/
+def rowStored (op : String) (os : List (MT × Owned)) : Option (List Owned × Owned) := do
+  guard (os.all fun x => I.typed x.2 x.1)
+  match windowRows.find? (·.op.spelling == op) with
+  | some row => I.storedWindow row (← os.mapM fun x => MT.ownedTy? x.1) (os.map (·.2))
+  | none => return ([], ← I.constructed op os)
 
 /-- An integer type's least and greatest value. -/
 def _root_.Kernel.MT.range : MT → Option (Int × Int)

@@ -1348,6 +1348,65 @@ theorem evalVals_operands {st : State σ} (hw : st.WellFormed = true) (v : SValu
           (fun b hb => hval b (List.mem_cons_of_mem _ hb)) hr
         simp only [List.foldr_cons, evalVals, ht, ih, List.map_cons]
 
+/-- A relation reads a row's operand at the type of the value the row reads. -/
+theorem termOf_typed {st : State σ} (hw : st.WellFormed = true) (v : SValuation) (entry now : Store)
+    (history : σ.History) {x : String} (hx : st.isVal x = true) {w : Owned}
+    (h : operandValue σ (evalAll σ v st) st.tyOf x = some w) :
+    ReadTyped σ (frameOf σ st (evalAll σ v st) entry now history) (st.termOf x) w := by
+  obtain ⟨hc, ty, hty, typed⟩ := operandValue_some h
+  refine ⟨ty, typed, ?_⟩
+  obtain ⟨e, he, _, het⟩ := value_entry hw v entry now history hx (contentValue_some hc)
+  obtain ⟨n, hn, rfl, sv, hk⟩ := isVal_mem hx
+  have hcontent := val_content hw hn hk (contentValue_some hc)
+  unfold State.termOf
+  rw [wf_canon hw n hn, node?_of_mem (wf_parts hw).1 hn]
+  split
+  · next b s z t heq =>
+    have hn' := Option.some.inj heq
+    rw [hn'] at hcontent
+    have hw' : Held.owned (.int b s z) = .owned w := Option.some.inj hcontent
+    cases hw'
+    exact Or.inr ⟨b, s, z, rfl, rfl⟩
+  · refine Or.inl ?_
+    have hf : (frameOf σ st (evalAll σ v st) entry now history).tyOf n.name = some e.ty := by
+      unfold RelFrame.tyOf
+      rw [he]
+      rfl
+    exact hf.trans (het.symm.trans hty)
+
+/-- So the relation a query row states reads each at its value's type. -/
+theorem terms_typed {st : State σ} (hw : st.WellFormed = true) (v : SValuation) (entry now : Store)
+    (history : σ.History) : ∀ (args : List String) (ws : List Owned), (∀ a ∈ args, st.isVal a = true) →
+      (∀ p ∈ args.zip ws, operandValue σ (evalAll σ v st) st.tyOf p.1 = some p.2) →
+      ∀ p ∈ (args.foldr (fun a acc => Terms.cons (st.termOf a) acc) .nil).toList.zip ws,
+        ReadTyped σ (frameOf σ st (evalAll σ v st) entry now history) p.1 p.2
+  | [], _, _, _, _, m => by cases m
+  | _ :: _, [], _, _, _, m => by cases m
+  | a :: args, w :: ws, hval, h, p, m => by
+    have m : p ∈ (st.termOf a, w) :: (args.foldr (fun a acc => Terms.cons (st.termOf a) acc) .nil).toList.zip ws := m
+    rcases List.mem_cons.1 m with rfl | m
+    · exact termOf_typed hw v entry now history (hval a List.mem_cons_self)
+        (h (a, w) (by rw [List.zip_cons_cons]; exact List.mem_cons_self))
+    · exact terms_typed hw v entry now history args ws (fun b hb => hval b (List.mem_cons_of_mem _ hb))
+        (fun q hq => h q (by rw [List.zip_cons_cons]; exact List.mem_cons_of_mem _ hq)) p m
+
+/-- The two values a comparison row reads are of one type [OP-17]. -/
+theorem comparedValues_typed (laws : StateLaws σ) {st : State σ} {memo : List (String × Option Held)} {r : String}
+    {op : Cmp} {a b : String} {x y : Owned} (types : st.operandTypes r [a, b] = true)
+    (cmp : σ.rowCmp r = some op) (hx : operandValue σ memo st.tyOf a = some x)
+    (hy : operandValue σ memo st.tyOf b = some y) : ∃ ty, σ.typed x ty = true ∧ σ.typed y ty = true := by
+  obtain ⟨_, t, ht, tx⟩ := operandValue_some hx
+  obtain ⟨_, u, hu, ty⟩ := operandValue_some hy
+  have h := (Bool.and_eq_true_iff.1 types).2
+  unfold State.comparedOperands at h
+  rw [cmp] at h
+  have h : ((st.tyOf a).any fun ty => (st.tyOf b).any (σ.sameTy ty)) = true := h
+  rw [ht] at h
+  have h : (st.tyOf b).any (σ.sameTy t) = true := h
+  rw [hu] at h
+  have same : t = u := laws.same_ty t u h
+  exact ⟨u, same ▸ tx, ty⟩
+
 /-- The relation a value of the truth type states has the value's truth, at
 each depth to which its operands are expanded. -/
 theorem statedBy_holds (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed = true) (v : SValuation)
@@ -1381,7 +1440,7 @@ theorem statedBy_holds (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed
     subst hk
     cases sv with
     | row r args =>
-      have hargs : args.all st.isVal = true ∧ st.truthOperands r args = true := by
+      have hargs : args.all st.isVal = true ∧ st.operandTypes r args = true := by
         have hw' := hw
         simp only [State.WellFormed, Bool.and_eq_true] at hw'
         have hk := hw'.2.1.1.1
@@ -1389,11 +1448,12 @@ theorem statedBy_holds (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed
         have h := List.all_eq_true.1 (Bool.and_eq_true_iff.1 hk).2 _ hn
         exact Bool.and_eq_true_iff.1 h
       have hvals : ∀ a ∈ args, st.isVal a = true := List.all_eq_true.1 hargs.1
-      have hrow : ((args.mapM (contentValue (evalAll σ v st))).bind (σ.apply r)).map Held.owned =
+      have hrow : ((args.mapM (operandValue σ (evalAll σ v st) st.tyOf)).bind (σ.apply r)).map Held.owned =
           some (.owned (Owned.bool b)) := hcon
       obtain ⟨z, hz, hzb⟩ := WinFacts.map_some hrow
       cases hzb
-      obtain ⟨ws, hws, happ⟩ := Option.bind_eq_some_iff.1 hz
+      obtain ⟨ws, hread, happ⟩ := Option.bind_eq_some_iff.1 hz
+      obtain ⟨hws, hall⟩ := operandValues_some args ws hread
       -- An operand's relation, given its truth.
       have sub : ∀ a ∈ args, (σ.rowTruth r).isSome = true → ∀ p,
           contentValue (evalAll σ v st) a = some (Owned.bool p) →
@@ -1401,7 +1461,7 @@ theorem statedBy_holds (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed
         intro a ha hsome p hp
         have hcan := canon_of_has hw (has_of_isVal (hvals a ha))
         have htr : st.tyOf a = some σ.truth := by
-          have h := hargs.2
+          have h := (Bool.and_eq_true_iff.1 hargs.2).1
           unfold State.truthOperands at h
           cases ht : σ.rowTruth r with
           | none =>
@@ -1445,7 +1505,9 @@ theorem statedBy_holds (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed
       · rw [hr]
         obtain ⟨x, y, hx, hy, hxy⟩ := two a a' he
         rw [hxy] at happ
+        rw [he, hxy] at hall
         obtain ⟨t, ht, hbt⟩ := laws.row_cmp r op x y _ (st.termOf a) (st.termOf a') _ hcmp happ
+          (comparedValues_typed laws (by rw [← he]; exact hargs.2) hcmp (hall (a, x) (by simp)) (hall (a', y) (by simp)))
           (term a (by rw [he]; simp) x hx) (term a' (by rw [he]; simp) y hy)
         rw [ht, bool_inj hbt]
       · rw [hr]
@@ -1490,6 +1552,7 @@ theorem statedBy_holds (laws : StateLaws σ) {st : State σ} (hw : st.WellFormed
         · rename_i hq
           obtain ⟨t, ht, hbt⟩ := laws.row_query r ws _ _ _ hq happ
             (evalVals_operands hw v entry now history args ws hvals hws)
+            (terms_typed hw v entry now history args ws hvals hall)
           rw [ht, bool_inj hbt]
         · exact atom c b hval hty hc
     | _ =>
