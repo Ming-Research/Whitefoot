@@ -128,11 +128,12 @@ theorem bound_selection (paths : DirectPaths r m fr fn i site actual o v ch targ
   simp only [covers, Bool.and_eq_true, (write w).2, Bool.not_true, Bool.false_or] at cover
   exact cover.1.1.2
 
-/-- Only pairs within one actual argument can need a layout proof.
-The observations in this obligation have their original regional witnesses. -/
-def InternalPairs (actual formal : Boundary T K) (site : CallSite) (o : OverlapAt T)
-    (v : Valuation) (s : Store) (targets : String → Option Sel) : Prop :=
-  ∀ a b, EntryApart.ArgumentOrigin actual o v s targets a → EntryApart.ArgumentOrigin actual o v s targets b →
+/-- Check only observations emitted together by this computation.
+Regional origins describe where a part can lie but do not determine
+whether the observer actually emitted traversal support there. -/
+def InternalPairs {σ : StateSetting} (actual formal : Boundary T K) (site : CallSite)
+    (sig : EntrySig σ) (s : Store) (params : List (RootEntry σ.toRelSetting)) : Prop :=
+  ∀ parts, comparisonParts σ sig s params = some parts → ∀ a ∈ parts, ∀ b ∈ parts,
     a.argument = b.argument → a.descriptor = false → b.descriptor = false →
     a.contractRead = false → b.contractRead = false → (a.writes = true ∨ b.writes = true) →
     (a.declared.any fun x => b.declared.any fun y => overlapAtEveryPosition x.declared y.declared) = false →
@@ -153,7 +154,7 @@ theorem bound_installed {σ : StateSetting} {sig : EntrySig σ} {tyOf : T → σ
     (agree : agrees actual formal site.args = true)
     (paths : DirectPaths r m fr fn i site actual o v ch (targetOf (σ := σ) params))
     (cuts : CoverPaths r m fn i site actual formal o v ch (targetOf (σ := σ) params) fr)
-    (inside : InternalPairs actual formal site o v m.store (targetOf (σ := σ) params))
+    (inside : InternalPairs actual formal site sig m.store params)
     (same : arrival.entry = arrival.store)
     (order : sig.params = params.map fun e => (e.name, e.ty, (σ.referent e.ty).isSome))
     (placed : ∀ e ∈ params, ∃ p, arrival.place e.name = some p ∧ arrival.store.get? p = some e.held)
@@ -168,6 +169,6 @@ theorem bound_installed {σ : StateSetting} {sig : EntrySig σ} {tyOf : T → σ
   show ComparedPart.separated (parts ++ []) = true
   rw [List.append_nil]
   exact SuppliedComparison.transfer (parts := parts) judged agree (fun a ha => bound_selection paths cuts (origins a ha))
-    (fun a ha b hb => inside a b (origins a ha) (origins b hb))
+    (inside parts eq)
 
 end Kernel.DescribeProof.EntryArguments

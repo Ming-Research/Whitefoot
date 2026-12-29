@@ -1,4 +1,5 @@
 import Fixtures.ComparedCalls
+import Whitefoot.DescribeProof.BoundEntry
 
 /-! # The supplied append called through join (FN-4) -/
 
@@ -162,26 +163,28 @@ private theorem trace_sound {a : ComparedPart} {e : CallEffect} (h : trace a e =
     apply selection
     simpa only [hf.cover, Bool.not_true, Bool.false_or] using ok
 
-private def evidence (parts : List ComparedPart) : Bool :=
-  parts.all fun a => (a.descriptor ||
-    (appendBoundary.substRow through.args ++ footprint appendBoundary through.args).any (trace a)) &&
-      parts.all (layoutCheck a)
+/-- The populated source contributes a filled-slot write and a length
+write. Its length word never appears as traversal support. -/
+#guard (comparisonParts layout signature m.store values).any fun parts =>
+  (parts.any fun a => a.argument == "source" && a.writes && a.place == (pl "v").below (Layout.slotPath 0)) &&
+  (parts.any fun a => a.argument == "source" && a.writes && a.place == (pl "v").below [Layout.len]) &&
+  !(parts.any fun a => a.argument == "source" && a.support && a.place == (pl "v").below [Layout.len])
 
-private theorem separated {parts : List ComparedPart} (h : evidence parts = true) :
-    ComparedPart.separated parts = true := by
-  have each := List.all_eq_true.mp h
-  apply transfer caller_judged refinement
-  · intro a ha nd
-    have traceExists := (Bool.and_eq_true_iff.mp (each a ha)).1
-    rw [nd, Bool.false_or] at traceExists
-    obtain ⟨e, _, he⟩ := List.any_eq_true.mp traceExists
-    exact ⟨e, trace_sound he⟩
-  · intro a ha b hb same da db ca cb wr decl _ _ _ _ _ _
-    have ok := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (each a ha)).2 b hb
-    have writes := Bool.or_eq_true_iff.mpr wr
-    unfold layoutCheck at ok
-    rw [ite_eq_left (by simp [same, da, db, ca, cb, writes, decl])] at ok
-    exact .inr ⟨base a, [], component a, component b, [], [], of_decide_eq_true ok⟩
+theorem internal_pairs : DescribeProof.EntryArguments.InternalPairs appendBoundary joinBoundary through
+    signature m.store values := by
+  have checked : (comparisonParts layout signature m.store values).any
+      (fun parts => parts.all fun a => parts.all (layoutCheck a)) = true := by decide +kernel
+  intro parts eq a ha b hb same da db ca cb wr decl _ _ _ _ _ _
+  rw [eq, Option.any_some] at checked
+  have ok := List.all_eq_true.mp (List.all_eq_true.mp checked a ha) b hb
+  have writes := Bool.or_eq_true_iff.mpr wr
+  unfold layoutCheck at ok
+  rw [ite_eq_left (by simp [same, da, db, ca, cb, writes, decl])] at ok
+  exact .inr ⟨base a, [], component a, component b, [], [], of_decide_eq_true ok⟩
+
+private def evidence (parts : List ComparedPart) : Bool :=
+  parts.all fun a => a.descriptor ||
+    (appendBoundary.substRow through.args ++ footprint appendBoundary through.args).any (trace a)
 
 theorem entered : comparedApart layout signature m.store values = true := by
   have h : (comparisonParts layout signature m.store values).any evidence = true := by decide +kernel
@@ -190,7 +193,12 @@ theorem entered : comparedApart layout signature m.store values = true := by
   rw [eq]
   show ComparedPart.separated (parts ++ []) = true
   rw [List.append_nil]
-  exact separated each
+  refine StateProof.SuppliedComparison.transfer (parts := parts) caller_judged refinement ?_ (internal_pairs parts eq)
+  intro a ha nd
+  have traceExists := List.all_eq_true.mp each a ha
+  rw [nd, Bool.false_or] at traceExists
+  obtain ⟨e, _, he⟩ := List.any_eq_true.mp traceExists
+  exact ⟨e, trace_sound he⟩
 
 /-! ## The other internal pair, in insert_at
 
