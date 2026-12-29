@@ -7,6 +7,7 @@ import Whitefoot.ViewsProof.Targets
 import Whitefoot.LedPlaces
 import Whitefoot.EntryRegions
 import Whitefoot.WriteActs
+import Whitefoot.PartReadsListed
 
 /-!
 # The shared readings of symbolic execution (part L8)
@@ -390,6 +391,18 @@ def Launches (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) 
   ∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f ∧
     a.how = .enter ∧ f.point.callAct?.isSome = true
 
+/-- Frame `f` stands where a site is launched from the values its members are
+given: a run whose outer references have been read, or a counted loop whose
+range has. -/
+def AtLaunch (f : Frame SourcePt) : Prop :=
+  ∃ range refs inside, f.point.caller = some (.launch range refs inside)
+
+/-- Strand `s` comes to a launch in frame `f`, in an execution's newest machine.
+The step to it read what the site's members are given. A run's strand is at the
+statement it was at, whose edge is not taken yet. -/
+def Prepares (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
+  (∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f) ∧ AtLaunch f
+
 /-- The edges the joins took that activation `act` of strand `s` had recorded
 before the newest machine: none where it had not arrived. -/
 def tookBefore (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId) (act : ActId) :
@@ -409,10 +422,11 @@ def StartsFrom (src : SourceProgram) (prior : List (Machine SourcePt)) (s : Stra
 /-- Strand `s` arrives at frame `f` in an execution's newest machine: by its
 last step, or at its start. The beginning of a site's members is no arrival of
 the activation that reached it (`Launches`), so a loop's iteration whose body
-begins with a site is counted once. -/
+begins with a site is counted once, and neither is the step that reads what the
+members are given (`Prepares`). -/
 def Arrives (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
   ∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f ∧
-    ¬ (a.how = .enter ∧ f.point.callAct?.isSome = true)
+    ¬ (a.how = .enter ∧ f.point.callAct?.isSome = true) ∧ ¬ AtLaunch f
 
 /-- An arrival of a run reads a machine of the execution: its store, its
 history and where the activation's roots are there. -/
@@ -702,6 +716,41 @@ inductive Traced (src : SourceProgram) (s : StrandId) (act : ActId) :
       (R.reading src m prior s f).took = a.took →
       Traced src s act (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs
 
+/-- The stretch of a run that reads an execution (`Traced`) since a visit of the
+point `q`: the run reached `q` at the arrival `previous` with the valuations
+`earlier`, in the machines `visited`, and went on by the steps of `Traced`, each
+to a point for which `passes` holds. With `(· ≠ q)` for `passes` the visit is the
+last one: no later step arrives at `q`. -/
+inductive Since (src : SourceProgram) (s : StrandId) (act : ActId) (passes : SPt → Prop) (q : SPt)
+    (visited : List (Machine SourcePt)) (previous : ArrivalAt (R.setting src)) (earlier : SValuation → Prop) :
+    List (Machine SourcePt) → SPt → ArrivalAt (R.setting src) → (SValuation → Prop) → Prop
+  | visit : R.Traced src s act visited q previous earlier →
+      Since src s act passes q visited previous earlier visited q previous earlier
+  | along (ms : List (Machine SourcePt)) (p r : SPt) (a b : ArrivalAt (R.setting src))
+      (before after : SValuation → Prop) :
+      Since src s act passes q visited previous earlier ms p a before →
+      SymStep (R.symbolic src) (R.derives src) p a before r b after → R.Run src r b after → passes r →
+      Since src s act passes q visited previous earlier ms r b after
+  | returned (ms : List (Machine SourcePt)) (p r : SPt) (a b : ArrivalAt (R.setting src))
+      (before after : SValuation → Prop) (a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop)
+      (a2 : ArrivalAt (R.setting src)) :
+      Since src s act passes q visited previous earlier ms p a before →
+      SymReturn (R.symbolic src) (R.derives src) p a before a1 args a2 r b after →
+      R.CallEnded src s act ms p r a a1 args a2 → passes r →
+      Since src s act passes q visited previous earlier ms r b after
+  | later (m : Machine SourcePt) (ms : List (Machine SourcePt)) (p : SPt) (a : ArrivalAt (R.setting src))
+      (inputs : SValuation → Prop) :
+      Since src s act passes q visited previous earlier ms p a inputs →
+      Since src s act passes q visited previous earlier (m :: ms) p a inputs
+  | settles (m : Machine SourcePt) (prior : List (Machine SourcePt)) (f : Frame SourcePt)
+      (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) :
+      Since src s act passes q visited previous earlier (m :: prior) (SPt.of f.point) a inputs →
+      Ready m s f ∨ WaitsAtGuard m s f → f.readAct = act →
+      Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs a (R.reading src m prior s f) →
+      R.ValidFrom src act (SPt.of f.point) a (R.reading src m prior s f) →
+      (R.reading src m prior s f).took = a.took →
+      Since src s act passes q visited previous earlier (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs
+
 /-- A run of activation `act` stands at `a` in the execution's newest machine:
 one that reads the execution (`Traced`), or, while the strand waits at the
 guard of an atomic statement whose row began in an earlier machine, one that
@@ -732,35 +781,68 @@ def MadeAt (src : SourceProgram) (env : Env) (ms : List (Machine SourcePt)) (o :
     (fromStart ms)[j]? = some n ∧ (fromStart ms)[j + 1]? = some n' ∧ n.obj? o = none ∧ (n'.obj? o).isSome = true ∧
       stepBy (R.code src) env n s = some n' ∧ Ready n s f ∧ f.point = p
 
-/-- The state of object `o`, where no strand of the machine holds it,
-satisfies each invariant the type `ty` carries [INV-2, SHARE-2]. A strand that
-holds an object may leave its state without them until the atomic statement
-ends, which owes them. -/
+/-- Where no strand of the machine holds the shared object `o`, its state is
+an owned value while the object is live, and a value there is one of the type
+`ty` and satisfies each invariant that type carries [INV-2, SHARE-2]. A strand
+that holds an object may leave its state without them until the atomic
+statement ends, which owes them. -/
 def StateMeets (src : SourceProgram) (m : Machine SourcePt) (o : ObjId) (ty : (R.setting src).Ty) : Prop :=
-  ∀ w : Owned, (∀ y ∈ m.strands, o ∉ y.holding) →
-    m.store.get? { root := .state o, path := [] } = some (.owned w) →
-    InvariantsMet (R.setting src) (R.history src m.trace) m.store (.state o) w ty
+  (∀ y ∈ m.strands, o ∉ y.holding) →
+    (∀ ob, m.obj? o = some ob → ob.kind = .shared → ob.live = true →
+      ∃ w, m.store.get? { root := .state o, path := [] } = some (.owned w)) ∧
+    ∀ w : Owned, m.store.get? { root := .state o, path := [] } = some (.owned w) →
+      typedHeld (R.setting src) (.owned w) ty = true ∧
+        InvariantsMet (R.setting src) (R.history src m.trace) m.store (.state o) w ty
 
-/-- Each shared object no strand holds has a state that satisfies the
-invariants its type carries (`StateMeets`).
+/-- Strand `s` of a machine waits in frame `f` at the guard of an atomic
+statement on object `o`, having finished what its row owed [SHARE-3]. -/
+def WaitsOn (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) (o : ObjId) : Prop :=
+  ∃ st callers primary header seen next, m.strand? s = some st ∧ st.pending = [] ∧
+    st.mode = .atomic primary header seen next ∧ st.frames = f :: callers ∧ o ∈ header.held primary
+
+/-- The opening root names the object reached through its own binding. -/
+def BoundObject (store : Store) (act : ActId) (o : ObjId) (root : String) : Prop :=
+  (referentBinding root).bind (fun x => store.get? (Place.binding act x)) = some (.ref ⟨.state o, []⟩)
+
+/-- At a wait, each act that opens a state gives it the object's type.
+The type map is the same one used at creation. -/
+def OpenedAs {σ : StateSetting} {T : Type} (ownType : σ.Ty → Option T) (acts : List (Act σ)) (own : T)
+    (names : String → Prop) : Prop :=
+  ∀ root ver ty site, Act.atomic root ver ty site ∈ acts → names root → ownType ty = some own
+
+/-- At each machine of `ms` where a strand waits at an atomic statement on an
+object of the start, the state's type there is one that chapter 7's type for
+the object, `objectTy`, is given for. -/
+def WaitedAs (src : SourceProgram) (start : EntryStart) (ms : List (Machine SourcePt)) (objectTy : Nat → R.BodyTy) :
+    Prop :=
+  ∀ m ∈ ms, ∀ s f i, (start.objects[i]?).isSome = true → WaitsOn m s f ([], i) →
+    ∀ st0 acts, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      OpenedAs (R.ownType src) acts (objectTy i) (BoundObject m.store f.act ([], i))
+
+/-- Each shared object no strand holds has a state of its type that satisfies
+the invariants the type carries (`StateMeets`), at every type of the setting
+that the reader's map gives the one type of chapter 7.
 
 - `made`: of an object the execution made, the type is that of the value it
   was made with, in the state of the row that made it.
 - `brought`: of an object the execution started with, it is the type a typing
   of the start gives it, under which each state met its invariants at the
-  start. The trusted base gives one (`StartFormed.typed`). The typing is
-  chapter 7's, so this speaks of the type a symbolic state gives the object
-  only where the reader's map between the two is right
-  (`DescribePremises.types`, `.bindings`). -/
+  start. Two typings of the start can differ on an object, and an atomic
+  statement leaves a state of its own handle's type, so the typing is one each
+  statement that waited so far agrees with (`WaitedAs`). The guarantee covers
+  every type mapped to that object's entry type.
+
+Neither names a premise or a machine after `ms`, so an induction on the
+execution can carry them. -/
 structure ObjectStatesHold (src : SourceProgram) (env : Env) (start : EntryStart)
     (ms : List (Machine SourcePt)) : Prop where
   made : ∀ m ∈ ms.head?, ∀ (o : ObjId) (p : SourcePt) (acts : List (Act (R.setting src))) (x : String)
     (st : State (R.setting src)) (ty : (R.setting src).Ty),
     R.MadeAt src env ms o p → (SPt.of p, acts, x) ∈ (R.symbolic src).objects →
     R.stateAt src (SPt.of p) = some st → (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some ty →
-    R.StateMeets src m o ty
-  brought : ∀ m ∈ ms.head?, ∀ (callerTy : String → R.BodyTy) (objectTy : Nat → R.BodyTy),
-    StartTyped (R.cells src) (R.bodies src)[0]? start callerTy objectTy →
+    ∀ (own : R.BodyTy) (u : (R.setting src).Ty), R.ownType src ty = some own → R.ownType src u = some own →
+      R.StateMeets src m o u
+  brought : ∀ m ∈ ms.head?, ∀ (objectTy : Nat → R.BodyTy), R.WaitedAs src start ms objectTy →
     StatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
       (R.startOf src start).store start objectTy →
     ∀ (i : Nat) (x : StartObject) (ty : (R.setting src).Ty), start.objects[i]? = some x → x.kind = .shared →

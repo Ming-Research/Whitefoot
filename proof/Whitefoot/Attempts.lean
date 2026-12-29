@@ -10,7 +10,7 @@ statements of part L4 on stuck reasons need the comparison for those rows
 too: each access a row attempts is its node's next, whether or not the store
 lets it happen. `RowsAttemptTheirNode` says so, beside `RealizesProgram`,
 and does not say that an attempted access is defined. A completed row that
-makes no claim and realizes its node meets it (`attempts_of_realized`), so it
+claims only words and realizes its node meets it (`attempts_of_realized`), so it
 adds nothing about the rows `RealizesProgram` already judges.
 
 The other premises here are read of what no row shows: whether an atomic
@@ -41,6 +41,14 @@ def Row.attempt {P : Type} (r : StrandReach) : Row P → Attempt
   | .claim p _ _ => .access { kind := .write, place := p.redirectBy r.redirect, claim := true } none
   | .outside why => .outside why
   | .finish _ => .finish
+
+/-- What the word a claim is at holds after the claim, made in the store `now`
+[SHARE-3]: the value the claim writes, or the one it found where it writes
+none. `Row.attempt` cannot give it, since the claim computes it from the value
+it finds. -/
+def Row.claimed {P : Type} (r : StrandReach) (now : Store) : Row P → Option Held
+  | .claim p update _ => (now.get? (p.redirectBy r.redirect)).map fun old => (update old).getD old
+  | _ => none
 
 /-- Whether `check` holds at each point an execution of a row reaches, given
 the store and the records there: before each access it attempts, the one it is
@@ -163,7 +171,9 @@ access is at a place one of the static access's locations selects
 value of the variant its event names (`variantsHeldTo`), as the branch that
 enters the arm tested: without it the fields the selection binds would hold
 values of another variant's, and a read of a part of one could be stuck. The
-access is no claim: no event of a node is one. An update's first
+access is a claim only where it is the event's access of a cell's word, and then
+exactly where the event claims (`accessMatches`), and leaves there what the
+event says a write leaves (`Row.claimed`) [SHARE-3]. An update's first
 argument is compared with the control's destination only once the row ends
 with a control, so here its own place stands for that. A reason the row gives
 itself is not one of chapter 7's.
@@ -185,9 +195,11 @@ def attemptRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : Nod
     | .finish => true
     | .outside why => stuckOwner why != some .ownership
     | .access a value =>
-      !a.claim && ((nodeAccesses (keyWidths val) c st0 node.evs)[accs.length]?).any fun sa =>
-        accessMatches c.tc val entry now act [a.place] a sa && accessHeld c val entry now (rt now) act acc a sa &&
-          value.all fun v =>
+      ((nodeAccesses (keyWidths val) c st0 node.evs)[accs.length]?).any fun sa =>
+        (!a.claim || sa.isWord) && accessMatches c.tc val entry now act [a.place] a sa && accessHeld c val entry now (rt now) act acc a sa &&
+          (value.all fun v =>
+            (nodeWriteAt (keyWidths val) c before accs 0 0 st0 node.evs accs.length).any (·.stores c.tc v)) &&
+          (row.claimed r now).all fun v =>
             (nodeWriteAt (keyWidths val) c before accs 0 0 st0 node.evs accs.length).any (·.stores c.tc v)
 
 end

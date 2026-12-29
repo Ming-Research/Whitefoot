@@ -260,9 +260,9 @@ variable {R : Reader} {src : SourceProgram}
 
 /-- The entries of a source's symbolic code are those of its functions, and the
 counter of each of its headers is at a root that stands for no referent. -/
-theorem symbolic_own (reads : R.Reads src) {q : SPt} {i : Into (R.setting src) SPt}
+theorem symbolic_own_named (reads : R.Reads src) {q : SPt} {i : Into (R.setting src) SPt}
     (mem : (q, i) ∈ (R.symbolic src).table) :
-    Passing i ∨ (∃ f ∈ (R.source src).fns, ∃ sig, (R.stateParams src).entry f = some sig ∧ i = .entry sig) ∨
+    Passing i ∨ (∃ f ∈ (R.source src).fns, q.fn = f.name ∧ ∃ sig, (R.stateParams src).entry f = some sig ∧ i = .entry sig) ∨
       ∃ p acts info, i = .header p acts info ∧ OwnCounter info := by
   rw [Formed.symbolic_table] at mem
   obtain ⟨f, hf, mem⟩ := List.mem_flatMap.1 mem
@@ -278,8 +278,16 @@ theorem symbolic_own (reads : R.Reads src) {q : SPt} {i : Into (R.setting src) S
       · rename_i hs found
         exact ⟨hs, settle_own found (built_own fun _ h => (by cases h)), rfl⟩
       · exact ⟨[], fun _ h => (by cases h), rfl⟩
+  have fn := Formed.part_named R src reads hf _ mem
   rw [table] at mem
-  exact (table_own own entry mem).imp id (.imp (fun eq => ⟨f, hf, sig, entry, eq⟩) id)
+  exact (table_own own entry mem).imp id (.imp (fun eq => ⟨f, hf, fn, sig, entry, eq⟩) id)
+
+theorem symbolic_own (reads : R.Reads src) {q : SPt} {i : Into (R.setting src) SPt}
+    (mem : (q, i) ∈ (R.symbolic src).table) :
+    Passing i ∨ (∃ f ∈ (R.source src).fns, ∃ sig, (R.stateParams src).entry f = some sig ∧ i = .entry sig) ∨
+      ∃ p acts info, i = .header p acts info ∧ OwnCounter info := by
+  exact (symbolic_own_named reads mem).imp id (.imp
+    (fun ⟨f, hf, _, sig, entry, eq⟩ => ⟨f, hf, sig, entry, eq⟩) id)
 
 /-- What a point of the code is entered by, where that is not the empty step
 of a point the code does not list, is in its table. -/
