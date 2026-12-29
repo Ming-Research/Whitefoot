@@ -309,11 +309,11 @@ def holds (name : String) (n : Nat) (h : Held) : Bool :=
   sameHeld (bindings.bind fun s => s.get? (Place.binding act (binderName name [n]))) (some h)
 
 def lastByte := second.below [Layout.slots, 1]
-#guard holds "a" 0 (.range base.run [second] left)
-#guard holds "b" 1 (.range second.run [lastByte] left)
+#guard holds "a" 0 (.range (base.run.advance 1) [second] left)
+#guard holds "b" 1 (.range (second.run.advance 1) [lastByte] left)
 #guard holds "c" 2 (.ref lastByte left)
 #guard holds "d" 3 (.ref lastByte right)
-#guard holds "e" 4 (.range second.run [] right)
+#guard holds "e" 4 (.range (second.run.advance 2) [] right)
 
 end Aliases
 

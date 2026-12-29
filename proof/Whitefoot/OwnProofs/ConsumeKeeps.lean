@@ -560,8 +560,8 @@ theorem locSelects_avoid (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc
           cases fin with
           | one q => cases h2
           | elems b' es' =>
-            have : b' = b := beq_iff_eq.mp h2
-            subst this
+            have same : b'.toPlace = b.toPlace := beq_iff_eq.mp (Bool.and_eq_true_iff.mp h2).1
+            rw [← same] at hzb
             exact hzb
       | none =>
         rcases hne with hne | hne

@@ -1401,8 +1401,8 @@ or places among the slots. -/
 private theorem slot_shape (q : Place) (a : StepR Ty) (slot : a.isSlot = true) :
     selStep tc val s (.one q) a = none ∨
       (∃ k, selStep tc val s (.one q) a = some (.one (q.below [Layout.slots, k]))) ∨
-      ∃ (keyed : Bool) (es : List Place),
-        selStep tc val s (.one q) a = some (.elems ⟨q, keyed⟩ es) ∧ SlotsOf q es := by
+      ∃ (start : Option Nat) (es : List Place),
+        selStep tc val s (.one q) a = some (.elems ⟨q, start⟩ es) ∧ SlotsOf q es := by
   have nd : a ≠ .deref := by
     rintro rfl
     cases slot
