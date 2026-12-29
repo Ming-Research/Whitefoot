@@ -635,7 +635,7 @@ theorem run_strict {s : SourceSite} (site : c.siteAt pt = some s) (good : c.Good
       | some _ => simp [role, form] at at_
       | none =>
         simp only [role] at good
-        exact (good.2.2 w (by simpa only [SourcePt.inside, role] using here)).2 rfl
+        exact (good.2.2 w (by simpa only [SourcePt.inside, role] using here)).2 trivial
 
 theorem run_under {s : SourceSite} (site : c.siteAt pt = some s) (good : c.Good pt)
     (form : s.form = .run) {w : MemberAt} (here : pt.inside = some w)
@@ -644,7 +644,7 @@ theorem run_under {s : SourceSite} (site : c.siteAt pt = some s) (good : c.Good 
   have ne := run_strict site good form w here
   have lt : w.region.length < pt.pos.length := by
     obtain ⟨tail, eq⟩ := under
-    rw [eq] at ne ⊢
+    rw [← eq] at ne ⊢
     cases tail with
     | nil => simp at ne
     | cons _ _ => simp

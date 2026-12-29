@@ -38,7 +38,7 @@ private theorem explained_stmt {t : Tree} {scope : List (String × String)} {ph 
     (hf : f ∈ src.fns) (at' : stmtAt f.body p.pos = some s) (fits : Fits f.body p.pos p.phase)
     (carries : SourceStarts.Carries scope s.stmt t) (phase : ph = 14 → p.phase = 14)
     (ctl : Control SourcePt) (h : Called prm src f.name ph t ctl) : Explained prm src f p s ctl := by
-  have own : ∀ {e}, RowCall t e → Occurs s e := fun call {_} kids => rowCall_own carries call kids
+  have own : ∀ {e}, RowCall t e → Occurs s e := fun {_} call {_} kids => rowCall_own carries call kids
   cases ctl with
   | call entry _ _ _ =>
     obtain ⟨e, call, enters⟩ := h
@@ -63,7 +63,7 @@ private theorem explained_stmt {t : Tree} {scope : List (String × String)} {ph 
   | tail _ _ _ =>
     obtain ⟨kind, _⟩ := h
     exact carried_return carries (.inl kind)
-  | close .. | input .. | overlap .. => exact h.elim
+  | close _ _ _ | input _ _ | overlap _ _ _ => exact h.elim
   | _ => exact True.intro
 
 theorem explained_source {act : ActId} (calls : CallsDeclareWaits prm src = true)
@@ -85,7 +85,7 @@ theorem explained_source {act : ActId} (calls : CallsDeclareWaits prm src = true
     rw [st] at stage
     obtain ⟨_, rfl, _⟩ := stage_facts stage
     have own : ∀ {e}, listedExpr pi.scope (s.stmt.kids.filter (·.prod == "expr")) i second = some e →
-        Occurs s e := fun listed {_} kids => listed_own listed kids
+        Occurs s e := fun {_} listed {_} kids => listed_own listed kids
     refine listRow_called.mono fun ctl h => ?_
     rw [named] at h
     cases ctl with
@@ -101,7 +101,7 @@ theorem explained_source {act : ActId} (calls : CallsDeclareWaits prm src = true
     | endExecution _ _ _ _ =>
       obtain ⟨e, listed, host⟩ := h
       exact host_reason calls hf at' (own listed) host
-    | start .. | tail .. | join .. | atomicBegin .. | close .. | input .. | overlap .. => exact h.elim
+    | start _ _ _ _ _ | tail _ _ _ | join _ | atomicBegin _ _ _ | close _ _ _ | input _ _ | overlap _ _ _ => exact h.elim
     | _ => exact True.intro
   | none =>
     dsimp only

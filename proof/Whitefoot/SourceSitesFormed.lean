@@ -226,7 +226,7 @@ theorem mapM_some_of {A B : Type} {f : A → Option B} :
 /-! ## No member starts a context -/
 
 /-- A statement that starts a context holds the marked call of its own. -/
-private theorem starts_own {t : Tree} (h : spawnBinding? t ≠ none ∨ spawnStatement? t ≠ none) :
+theorem starts_own {t : Tree} (h : spawnBinding? t ≠ none ∨ spawnStatement? t ≠ none) :
     ∃ ck, Tree.node "call" ck ∈ t.stmt.own ∧ hasLeaf ck "spawn" = true := by
   rcases h with h | h
   · obtain ⟨⟨x, ck⟩, start⟩ := Option.ne_none_iff_exists'.mp h
