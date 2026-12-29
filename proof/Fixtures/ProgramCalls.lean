@@ -778,9 +778,12 @@ def lateInvariant : Option String := do
 #guard callVerdicts indexedResult == some []
 #guard assignmentPhases == some true
 #guard lateInvariant == some "invariant late: x <= 1_u64;"
+
 def slotPosition (src : SourceProgram) : Option Bool := do
-  let data ← (readChapters given src []).calls.toOption
-  let f ← data.functions.find? (·.name == "write_slot")
+  let program := readChapters given src []
+  let data ← program.calls.toOption
+  let slot ← program.built.callables.find? (·.inst.fn.name == "write_slot")
+  let f ← data.functions.find? (·.name == slot.name)
   let rd ← data.readings.lookup f.name
   let part ← (data.points.bodies.parts.lookup f.name).join
   let accesses := List.flatMap rd.view.contributes (List.range rd.view.nodes.length)
