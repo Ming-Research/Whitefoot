@@ -31,7 +31,7 @@ theorem specialized_write {name : String} {ts : List Ty} {cs : List CArg}
   obtain ⟨effects, refs⟩ := Function.instantiated_effects atTypes
   have ok := List.all_eq_true.mp written_steps f (List.mem_of_find?_eq_some found)
   rw [effects] at ok
-  have named : f.name = name := eq_of_beq (List.find?_some found)
+  have named : f.name = name := by simpa using List.find?_some found
   have valid := List.all_eq_true.mp (show (s.fn.boundary.row.all fun x =>
     x.cat != .writes || suppliedSteps f.name x.steps) = true from ok) e member
   exact ⟨by simpa [write, named] using valid, refs e member⟩
