@@ -81,15 +81,18 @@ private theorem read_ends (ih : Evaluation K prm src act scope fuel) {p} (h : Pl
       | constant => exact ih.place base (by omega) fun _ => hk _
       | word => exact ih.place base (by omega) fun _ => .read _ _ hk
       | elements =>
+        conv => arg 3; whnf
         cases run : runBorrow? b with
         | some r => exact ih.run (base.run run) (by omega) (count_ends hk)
         | none =>
+          conv => arg 3; whnf
           cases held : referentHolder? b with
           | none => exact .outside _ (by decide +kernel)
           | some q =>
             obtain ⟨holder, len⟩ := base.holder held
             exact ih.place holder (by omega) fun _ => .read _ _ (count_ends hk)
       | entries =>
+        conv => arg 3; whnf
         cases held : referentHolder? b with
         | none => exact .outside _ (by decide +kernel)
         | some q =>
@@ -170,17 +173,16 @@ private theorem deref_ends (ih : Evaluation K prm src act scope fuel) {ss} (step
   simp only [withSteps, Tree.kids]
   refine .read _ _ fun h => ?_
   cases h with
-  | ref =>
-    conv => arg 3; whnf
-    split
-    · exact ih.steps steps (by omega) hk
-    · exact .outside _ (by decide +kernel)
+  | ref => exact ih.steps steps (by omega) hk
   | owned => exact .outside _ (by decide +kernel)
-  | range =>
+  | range b es ks =>
     cases ss with
     | nil => exact .outside _ (by decide +kernel)
     | cons s ss =>
-      conv => arg 3; whnf
+      let v := Held.range b es ks
+      change RowEnds K Other (if hasNode s.kids "range_tail" then
+        withRangeStep prm src act scope fuel v s ss k
+        else withElement prm src act scope fuel v (s :: ss) k)
       split
       · exact ih.range steps.head (by assumption) steps.tail (by omega) hk
       · exact ih.element steps le hk
@@ -234,9 +236,9 @@ theorem evaluation (K : Control P → Prop) (prm : RowParams) (src : Source) (ac
       omega
     all_goals intros; omega
   | succ fuel ih =>
-    refine ⟨?_, ?_, fun h le {_ _} hk => steps_ends ih h le hk, ?_,
-      fun h range tail le {_ _} hk => range_ends ih h range tail le hk,
-      fun h le {_ _} hk => element_ends ih h le hk⟩
+    refine ⟨?_, ?_, fun {_} h le {_ _} hk => steps_ends ih h le hk, ?_,
+      fun {_ _} h range tail le {_ _} hk => range_ends ih h range tail le hk,
+      fun {_} h le {_ _} hk => element_ends ih h le hk⟩
     · intro a h le k hk
       cases h with
       | literal t ok =>
