@@ -336,6 +336,7 @@ import Fixtures.TypeAgreement
 import Fixtures.TypeAgreementTesting
 import Fixtures.HeaderChanges
 import Fixtures.HeaderIdentities
+import Fixtures.ArrivalValues
 import Fixtures.ChangedParts
 import Fixtures.CallValues
 import Fixtures.HeaderPartsGrown

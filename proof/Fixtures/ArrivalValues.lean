@@ -1,0 +1,122 @@
+import Fixtures.Examples
+import Fixtures.HeaderIdentities
+import Whitefoot.DescribeProof.SiteBegins
+import Whitefoot.DescribeProof.ClauseReads.PassedReferences
+import Whitefoot.SafetyProof.PrefixInduction
+
+/-! # Reading captured values at an arrival -/
+
+namespace Kernel.ArrivalValues
+
+open ReadyArrivalsProof DescribeProof
+
+def reading (R : Reader) (src : SourceProgram) : ArrivalReading (R.setting src) SourcePt :=
+  ⟨R.history src, (R.symbolic src).joinOf, (R.symbolic src).preds, (R.symbolic src).opens, referentBinding⟩
+
+/-- A running frame uses its actual activation record, even at a node
+where no question was asked. -/
+theorem aligned {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    {s : StrandId} {y : Strand SourcePt} {f : Frame SourcePt}
+    {node : SourcePt → Option (Nat × Nat)} {atNode : Nat → Nat → Option (State (R.setting src))}
+    {i j : Nat} (ex : Execution (R.started src start received) env (m :: prior))
+    (run : RunningFrame (R.started src start received) env m s y f)
+    (point : node f.point = some (i, j))
+    (same : atNode i j = R.stateAt src (SPt.of f.point))
+    (cov : ∃ st, R.stateAt src (SPt.of f.point) = some st ∧ Covers (R.setting src) st (R.reading src m prior s f)) :
+    ∃ st, (reading R src).aligned node atNode m s f prior = some (i, j, st, R.reading src m prior s f) ∧
+      Covers (R.setting src) st (R.reading src m prior s f) := by
+  have ready := ClauseReads.ready_of_running run
+  obtain ⟨r, record⟩ := Option.isSome_iff_exists.mp (Others.ready_recorded ex ready)
+  have last := SiteSteps.newest_last ex ready record
+  obtain ⟨st, state, cover⟩ := cov
+  refine ⟨st, ?_, cover⟩
+  unfold Others.recordOf at record
+  cases hw : R.recordsOf src (m :: prior) with
+  | none => rw [hw] at record; cases record
+  | some w =>
+    rw [hw] at record
+    change w.get (s, f.readAct) = some r at record
+    have rd : (reading R src).readAt w s f m = some (R.reading src m prior s f) := by
+      simp [ArrivalReading.readAt, Reader.reading, hw, recordKey, record, last, reading]
+    change (arrivalRecords (reading R src).joinOf (reading R src).preds (reading R src).opens
+      (fromStart (m :: prior)))[prior.length]? = some w at hw
+    simp [ArrivalReading.aligned, point, same, state, hw, rd]
+
+/-- The ordinal of a turn on a given execution can be recovered from
+its machine. This makes no uniqueness claim about histories. -/
+theorem oneRun {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {n : Nat}
+    (run : RunTo c env ms n) (v : Nat → Frame P → Valuation) :
+    ∃ val : Machine P → Frame P → Valuation, ∀ i ≤ n, val (ms i) = v i := by
+  classical
+  have inc : ∀ i < n, (ms i).taken < (ms (i + 1)).taken := by
+    intro i hi
+    obtain ⟨s, step⟩ := run.2 i hi
+    have earlier : RunTo c env ms i := ⟨run.1, fun j hj => run.2 j (Nat.lt_trans hj hi)⟩
+    exact StrandSteps.taken_lt (execution_reaches (PrefixInduction.actual earlier) _ _ (fromStart_last _ _)) step
+  have grows : ∀ j ≤ n, ∀ i < j, (ms i).taken < (ms j).taken := by
+    intro j
+    induction j with
+    | zero => intro _ i hi; omega
+    | succ j ih =>
+      intro hj i hi
+      have lt := inc j hj
+      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with h | rfl
+      · exact Nat.lt_trans (ih (by omega) i h) lt
+      · exact lt
+  refine ⟨fun m => v (Classical.epsilon fun j => j ≤ n ∧ ms j = m), ?_⟩
+  intro i hi
+  have unique : ∀ j, j ≤ n ∧ ms j = ms i → j = i := by
+    rintro j ⟨hj, eq⟩
+    rcases Nat.lt_trichotomy j i with h | h | h
+    · exact False.elim ((Nat.ne_of_lt (grows i hi j h)) (congrArg Machine.taken eq))
+    · exact h
+    · exact False.elim ((Nat.ne_of_lt (grows j hj i h)) (congrArg Machine.taken eq.symm))
+  exact congrArg v (unique _ (Classical.epsilon_spec ⟨i, hi, rfl⟩))
+
+open Probe
+
+/-- Two different predecessors even with no overlap. The child's
+control step leaves no event. -/
+def fork : Script := ⟨[
+  [fun _ => .finish (.start (1, 0) [] none (0, 1)),
+   fun a => .write (Place.binding a "x") (.owned (u8 2)) (.finish (.goto (0, 2)))],
+  [fun _ => .finish (.goto (1, 1))]]⟩
+
+def walk (ss : List StrandId) : Option (Machine Pt) :=
+  ss.foldl (fun m s => m.bind fun x => stepBy fork {} x s) (some (Machine.start fork))
+
+example : walk [[], [], [0]] = walk [[], [0], []] := by rfl
+#guard (walk [[], [], [0]]).isSome
+#guard (walk [[], []]).map (·.trace.size) != (walk [[], [0]]).map (·.trace.size)
+
+def a : ActId := ([], 0)
+def xs := Place.binding a "xs"
+def elem (i : Nat) := xs.below [Layout.slots, i]
+def store (lo : Nat) : Store :=
+  { roots := [(xs.root, .owned (.fullArray [OwnFixture.u 1, OwnFixture.u 2])),
+      (.binding a "r", .range xs.run [elem lo]), (.binding a "c", .ref (elem 1)),
+      (.binding a "d", .ref (elem 0))] }
+
+def holders : List (Holder String) :=
+  [{ name := "r", targets := [.path HeaderIdentity.range] },
+   { name := "c", targets := [(.cover ⟨.binding "xs", [.index "Array<u64>" 0]⟩ (0, "c") [] false :
+       Loc String).atHeader 2 "c"] },
+   { name := "d", targets := [.path ((⟨.binding "xs", [.range "Array<u64>" 0 1, .index "Range<u64>" 2]⟩ :
+       RPlace String).atHeader 2 "d")] }]
+
+def values (lo : Nat) : Valuation
+  | .header _ "r" _ _ e => lo + e
+  | .header _ "c" .. => 1
+  | .header _ "d" _ [.range] 1 => 2
+  | _ => 0
+
+def selected (lo : Nat) (v : Valuation) :=
+  holders.map (holderSelected OwnFixture.cells v (store lo) a)
+
+#guard selected 0 (values 0) == [true, true, true]
+#guard selected 1 (values 1) == [true, true, true]
+#guard selected 1 (values 0) == [false, true, true]
+#guard selected 0 (fun _ => 0) == [false, false, false]
+
+end Kernel.ArrivalValues
