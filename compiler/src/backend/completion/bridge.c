@@ -5030,14 +5030,20 @@ static int wf_driver_poll_wait_ms(const wf_driver *driver) {
  * although contexts are still ready. */
 #define WF_DRIVER_REAP_RUNS 64u
 
+enum wf_driver_reap_mode { WF_REAP_COMPLETIONS, WF_REAP_WITH_FILE_WORK };
+
 /* [WAIT-2] a context whose host outcome has arrived proceeds even while the
  * contexts ready here keep making one another ready, as two that hand a guard
  * back and forth do: the driver otherwise reaps its ring, publishes helper
  * completions and polls readiness only when it has nothing ready. */
-static void wf_driver_reap(wf_driver *driver) {
+static void wf_driver_reap(wf_driver *driver, enum wf_driver_reap_mode mode) {
     driver->runs_since_reap = 0u;
     (void)wf_driver_expire(driver);
-    (void)wf_bridge_progress();
+    if (mode == WF_REAP_WITH_FILE_WORK) {
+        (void)wf_bridge_progress();
+    } else {
+        (void)wf_bridge_ring_progress();
+    }
     (void)wf_context_harvest(driver);
     if (driver->polling != NULL) {
         (void)wf_context_poll(driver, 0);
@@ -5113,7 +5119,8 @@ static void wf_context_retire(wf_driver *driver, int retained) {
 static int wf_context_run(wf_driver *driver, wf_context *next) {
     void *frame = next->resume;
     driver->runs_since_reap += 1u;
-    if (driver->runs_since_reap >= WF_DRIVER_REAP_RUNS) wf_driver_reap(driver);
+    if (driver->runs_since_reap >= WF_DRIVER_REAP_RUNS)
+        wf_driver_reap(driver, WF_REAP_WITH_FILE_WORK);
     wf_driver_end_search(driver, 1);
     if (atomic_load_explicit(&driver->run_count, memory_order_relaxed) != 0u) {
         wf_drivers_wake_one();
@@ -5144,7 +5151,8 @@ static int wf_context_run(wf_driver *driver, wf_context *next) {
          * helper completions and readiness first, so what they make ready
          * runs ahead of the context that yielded, instead of after
          * WF_DRIVER_REAP_RUNS more yields. */
-        if (next->disposition == WF_HAND_BACK_FAIR) wf_driver_reap(driver);
+        if (next->disposition == WF_HAND_BACK_FAIR)
+            wf_driver_reap(driver, WF_REAP_WITH_FILE_WORK);
         wf_context_adopt(driver, next);
     } else wf_context_ingress(driver, next);
     wf_context_retire(driver, retained);
@@ -5409,8 +5417,9 @@ static void wf_driver_acquire_reserved(wf_driver *driver) {
     atomic_fetch_sub_explicit(&wf_drivers_moving, 1u, memory_order_seq_cst);
     wf_quiescence_unlock();
     /* A ready queue can keep the replacement from taking the idle poll.
-     * Service due work before another run can hand the role over again. */
-    wf_driver_reap(driver);
+     * Service due work now, leaving potentially blocking adapter requests
+     * to the existing progress paths. */
+    wf_driver_reap(driver, WF_REAP_COMPLETIONS);
 }
 
 /* A displaced launcher is also reusable, but only that physical thread may
