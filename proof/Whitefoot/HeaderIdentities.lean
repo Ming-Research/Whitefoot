@@ -34,13 +34,14 @@ variable {σ : StateSetting} {T : Type}
 
 /-! ## The value an identity is -/
 
-/-- Whether a resolved place's root is a root of the state: a binding's own,
-the referent root of a reference parameter, or a named constant's. -/
+/-- An opened state and a formal referent both have a synthetic name.
+Only the latter has the parameter's record. Ordinary source names contain
+neither the referent suffix nor the constant prefix. -/
 def SRoot.isRootOf (st : State σ) (x : String) : SRoot → Bool
-  | .binding y => x == y && (st.formal? x).isNone
+  | .binding y => x == y && (st.formal? x).isNone && !x.endsWith "^" && !x.startsWith "const "
   | .refParam y => (st.formal? x).any fun d => d.parameter == y
   | .constant c => x == State.constRootName c
-  | .state _ => false
+  | .state y => x == referentName y && (st.formal? x).isNone
 
 /-- Whether a step of a state's path is of the kind a tag names. The number
 of a field is its layout's and is not compared. -/
