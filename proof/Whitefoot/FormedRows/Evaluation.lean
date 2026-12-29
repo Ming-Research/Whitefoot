@@ -37,6 +37,31 @@ private theorem entries_ends {k : Place → List Place → Row P} (hk : ∀ p ks
   · exact hk _ _
   · exact .outside _ (by decide +kernel)
 
+private theorem ends_keyBytes {ps : List Place} {k : Prelude.MapKey → Row P} (hk : ∀ key, RowEnds K Other (k key)) :
+    RowEnds K Other (Row.readKeyBytes ps k) := by
+  induction ps generalizing k with
+  | nil => exact hk []
+  | cons p ps ih =>
+    refine .read _ _ fun h => ?_
+    cases h with
+    | owned v =>
+      dsimp only
+      cases Prelude.KeySet.byte (some v) with
+      | some b => exact ih fun key => hk (b :: key)
+      | none => exact .outside _ (by decide +kernel)
+    | ref | range => exact .outside _ (by decide +kernel)
+
+private theorem ends_mapEntries {p q : KeyedPlace} {k : Held → Row P} (hk : ∀ h, RowEnds K Other (k h)) :
+    RowEnds K Other (Row.mapEntries p.borrowed q.borrowed k) := by
+  refine .read _ _ fun h => ?_
+  cases h with
+  | owned v =>
+    dsimp only
+    cases Prelude.KeySet.ofOwned v with
+    | some keys => exact hk _
+    | none => exact .outside _ (by decide +kernel)
+  | ref | range => exact .outside _ (by decide +kernel)
+
 def Steps (ss : List Tree) := ∀ s ∈ ss, StepShape s
 
 theorem Steps.tail {s ss} (h : Steps (s :: ss)) : Steps ss :=
@@ -110,15 +135,23 @@ private theorem borrow_ends (ih : Evaluation K prm src act scope fuel) {p} (h : 
   | some r => exact ih.run (h.run run) le hk
   | none =>
     conv => arg 3; whnf
-    split
-    · rename_i b read
-      obtain ⟨base, bound⟩ := h.measure read
-      cases held : referentHolder? b with
-      | none => exact .outside _ (by decide +kernel)
-      | some q =>
-        obtain ⟨holder, len⟩ := base.holder held
-        exact ih.place holder (by omega) fun _ => .read _ _ (entries_ends fun _ _ => hk _)
-    · exact ih.place h (by omega) fun _ => hk _
+    cases selected : entriesBorrow? (prm.key src) p with
+    | some pair =>
+      obtain ⟨m, q⟩ := pair
+      obtain ⟨mapShape, mapBound, setShape, setBound⟩ := h.selection selected
+      exact ih.place mapShape (by omega) fun _ =>
+        ih.place setShape (by omega) fun _ => ends_mapEntries hk
+    | none =>
+      conv => arg 3; whnf
+      split
+      · rename_i b read
+        obtain ⟨base, bound⟩ := h.measure read
+        cases held : referentHolder? b with
+        | none => exact .outside _ (by decide +kernel)
+        | some q =>
+          obtain ⟨holder, len⟩ := base.holder held
+          exact ih.place holder (by omega) fun _ => .read _ _ (entries_ends fun _ _ => hk _)
+      · exact ih.place h (by omega) fun _ => hk _
 
 private theorem range_ends (ih : Evaluation K prm src act scope fuel) {s ss} (hs : StepShape s)
     (range : hasNode s.kids "range_tail" = true) (tail : Steps ss)
@@ -211,11 +244,14 @@ private theorem steps_ends (ih : Evaluation K prm src act scope fuel) {ss} (step
       obtain ⟨_, rfl⟩ := a.node
       simp only [Tree.tokensList, Tree.tokens, List.length_append, List.length_cons, List.length_nil] at le
       rw [withSteps]
-      apply ih.atom a (by simp only [Tree.tokens]; omega)
-      intro h
+      conv => arg 3; whnf
+      have enough := ih.atom a (by simp only [Tree.tokens]; omega)
       repeat' first
         | exact .outside _ (by decide +kernel)
+        | exact ih.steps tail (by omega) hk
         | exact slot_ends fun _ => ih.steps tail (by omega) hk
+        | (apply ends_keyBytes; intro)
+        | (apply enough; intro)
         | split
     | @range l dots u _ b lo hi =>
       obtain ⟨a, rfl⟩ := lo.node
