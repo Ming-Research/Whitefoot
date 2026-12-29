@@ -259,7 +259,7 @@ theorem instance_arguments (matchHost : HostReferencesMatch) (H : Known w permit
     have result : (w.realized src env start received).result m other f =
         .ok store events (.host fn (hostValues args) t.waits dest (hostPlaces t args writes) next) := ran
     obtain ⟨_, _, _, _, _, _, atRow⟩ := SharesKept.at_of reach running result
-    let row : RowDone (Started SiteCode) SourcePt R.BodyTy :=
+    let row : RowDone (_root_.Kernel.Started SiteCode) SourcePt R.BodyTy :=
       SharesKept.contextOf reach agreed running stack result atRow
     obtain ⟨call⟩ := HostPlaces.host_call row (name := fn) (args := hostValues args)
       (waits := t.waits) (dest := dest) (writes := hostPlaces t args writes) (n := next) rfl
