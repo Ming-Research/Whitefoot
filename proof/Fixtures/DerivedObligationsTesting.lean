@@ -83,6 +83,20 @@ fact does, that values whose compared integers agree are equal: the law
 `equal_values` of `StateLaws`, which the derivation does not use yet (#2084). -/
 def copied : St := (stateAtEntry stSetting (sig [("p", .pair, false), ("r", .pair, false)])).applyAll
   [.read "v" "p" [], .declare "q" "q" "v" "q0"]
+
+def fieldsAgree (a b : String) (field : String) : Rel := eq (.field (n a) field) (.field (n b) field)
+
+-- Compare all three fields internally, including the one hidden from source.
+#guard derived copied (.rel (.truth2 .band (fieldsAgree "q" "p" "lo")
+  (.truth2 .band (fieldsAgree "q" "p" "hi") (fieldsAgree "q" "p" "secret"))))
+
+def differing : St := DerivedObligations.Field.built.applyAll
+  [.lit "one" (u 1) u64,
+   .construct "q" 0 [(.field "lo", "a"), (.field "hi", "b"), (.field "secret", "one")] .pair,
+   .declare "other" "other" "q" "other0"]
+#guard derived differing (.rel (.truth2 .band (fieldsAgree "w" "other" "lo") (fieldsAgree "w" "other" "hi")))
+#guard !derived differing (.rel (eq (n "w") (n "other")))
+
 #guard derived copied (.rel (eq (n "q") (n "p")))
 #guard !derived copied (.rel (eq (n "q") (n "r")))
 

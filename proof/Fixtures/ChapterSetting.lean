@@ -282,6 +282,75 @@ def boxedFloat : Owned := .agg true 0 (.full (.float 32 0x3F800000) .nil)
 #guard typed extraConstBox boxedFloat && σ.isEquality (.owned extraConstBox) &&
   !eqValue boxedFloat boxedFloat
 
+private theorem below {P : MT → Prop}
+    (closed : ∀ t, P t → σ.element t = none ∧ ∀ e ∈ σ.partSteps t, P e.2)
+    (q : SPath) (t u : MT) (root : P t) (path : pathTy σ t q = some u) : P u := by
+  induction q generalizing t with
+  | nil =>
+    change some t = some u at path
+    exact Option.some.inj path ▸ root
+  | cons s q ih =>
+    obtain ⟨noEl, step⟩ := closed t root
+    cases s with
+    | field f =>
+      rw [pathTy] at path
+      obtain ⟨⟨i, v⟩, h, rest⟩ := Option.bind_eq_some_iff.1 path
+      exact ih v (step _ (ChapterInput.steps_fields (I := input) t f i v h)) rest
+    | payload vn f =>
+      rw [pathTy] at path
+      obtain ⟨⟨i, v⟩, h, rest⟩ := Option.bind_eq_some_iff.1 path
+      exact ih v (step _ (ChapterInput.steps_payloads (I := input) t vn f i v h)) rest
+    | index i => rw [pathTy, noEl] at path; cases path
+
+/-- Even the universal path premises hold. No subscript is possible and
+each observation of a value agrees with itself. -/
+theorem extraConstBox_refutes : ¬ ChapterEqualValues := by
+  intro law
+  have closed : ∀ t : MT, (t = .owned extraConstBox ∨ t = .owned (.float 32)) →
+      σ.element t = none ∧ ∀ e ∈ σ.partSteps t, e.2 = .owned extraConstBox ∨ e.2 = .owned (.float 32) := by
+    rintro _ (rfl | rfl)
+    · refine ⟨rfl, ?_⟩
+      change ∀ e ∈ [(SStep.field "inner", MT.owned (.float 32))], _
+      intro e h
+      obtain rfl := List.mem_singleton.1 h
+      exact Or.inr rfl
+    · exact ⟨rfl, fun _ h => nomatch (show _ ∈ ([] : List (SStep × MT)) from h)⟩
+  have bad := law input input_lawful (.owned extraConstBox) boxedFloat boxedFloat
+    (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (fun q u _ h => (closed u (below closed q _ u (Or.inl rfl) h)).1)
+    (by
+      intro q p u x y _ _ hx hy
+      have same := Option.some.inj (hx.symm.trans hy)
+      subst y
+      exact ⟨rfl, rfl⟩)
+  cases bad
+
+/-- Checking the same summary at every reached type would still miss a
+handle. The only path here is the empty one. -/
+def extraConstFrozen := MT.owned (Ty.prelude "Frozen" [Ty.u8] [.lit 1])
+
+theorem handle_unseen :
+    (∀ q u, pathTy σ extraConstFrozen q = some u → σ.element u = none ∧ σ.isEquality u = true) ∧
+    σ.typed (.handle ([], 0)) extraConstFrozen = true ∧ σ.typed (.handle ([], 1)) extraConstFrozen = true ∧
+    eqValue (.handle ([], 0)) (.handle ([], 1)) = false := by
+  refine ⟨?_, by decide +kernel, by decide +kernel, by decide +kernel⟩
+  intro q u h
+  have closed : ∀ t : MT, t = extraConstFrozen →
+      σ.element t = none ∧ ∀ e ∈ σ.partSteps t, e.2 = extraConstFrozen := by
+    rintro _ rfl
+    exact ⟨rfl, fun _ m => nomatch (show _ ∈ ([] : List (SStep × MT)) from m)⟩
+  have hu := below closed q _ u rfl h
+  subst u
+  exact ⟨rfl, by decide +kernel⟩
+
+/-- Without the element argument the row still gives Array a length, but
+the layout has no slot type and accepts an empty struct. -/
+theorem missingElement_refutes : ¬ ChapterMeasurePresent := by
+  intro law
+  obtain ⟨z, read, _⟩ := law input input_lawful (.owned (Ty.prelude "Array" [])) "len" (.agg false 0 .nil)
+    (by decide +kernel) (by decide +kernel)
+  cases read
+
 /-- Without its premise that the type is an equality type the law fails at a
 float: `1.0` is no value equal to itself there. -/
 theorem float_not_equal :
