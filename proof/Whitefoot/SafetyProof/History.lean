@@ -123,6 +123,7 @@ theorem OrderedSites.race (h : OrderedSites c env J r X) {m u src xs}
     SeparationSound J V den ∧ PermittedChoice J V env ∧ StartArgsAreValues (P := SourcePt) c ∧
       CoveredIn V den m ∧ PositionReadsApart J V den ∧ SitesFaithfulIn c J V den env m ∧
       RowsStayLocalIn c env m ∧ FirstFrameTailsIn c V env m ∧ CopiesUnnamedIn c env m := by
+  have here := h.edge m u src xs ex step none past count
   obtain ⟨_, prev⟩ : (∃ s, stepAt c env u s = some m) ∧ Execution c env (u :: xs) := ex
   obtain ⟨ms, run, eq, _⟩ := indexed prev
   have reach : Reaches c env (Machine.start c) u := eq ▸ run.started (Nat.le_refl _)
@@ -131,7 +132,6 @@ theorem OrderedSites.race (h : OrderedSites c env J r X) {m u src xs}
   have sound := launchesSeparateAt (m := m) (r := r) fun l => (launch.atLaunch l).1
   have pos := launchWordsApartAt (m := m) (r := r)
     (fun l => (launch.atLaunch l).1) (fun l => (launch.atLaunch l).2)
-  have here := h.edge m u src xs ex step none past count
   have fits := siteCode_launchesFitAt h.formed h.views (launchDenotes r) here.cells pos
   refine ⟨sound, LaunchViews.permittedChoice_viewsAt h.choice (reach.tail step), siteCode_startArgsAreValues c.code,
     LaunchAccesses.coveredAfterNone reach step old.none, pos, ⟨fits, here.waits⟩, here.rows,
@@ -152,7 +152,8 @@ theorem OrderedSites.arrival (h : OrderedSites c env J r X) {m xs}
     subst m
     exact ⟨start_raceFree _, handlesInOrder_start c⟩
   | cons u ys =>
-    obtain ⟨⟨s, step⟩, prev⟩ : (∃ s, stepAt c env u s = some m) ∧ Execution c env (u :: ys) := run
+    have incoming : (∃ s, stepAt c env u s = some m) ∧ Execution c env (u :: ys) := run
+    obtain ⟨⟨s, step⟩, prev⟩ := incoming
     obtain ⟨ms, path, eq, _⟩ := indexed prev
     have reach : Reaches c env (Machine.start c) u := eq ▸ path.started (Nat.le_refl _)
     have old := (past u m s reach step (.refl _) ys prev).2
