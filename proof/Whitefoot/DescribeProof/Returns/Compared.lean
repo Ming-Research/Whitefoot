@@ -174,7 +174,7 @@ theorem comparison_installed {sig : EntrySig σ} {a : ArrivalAt σ}
     (same : a.entry = a.store)
     (order : sig.params = params.map fun e => (e.name, e.ty, (σ.referent e.ty).isSome))
     (placed : ∀ e ∈ params, ∃ p, a.place e.name = some p ∧ a.store.get? p = some e.held)
-    (held : ∀ e ∈ params, StoresAlike.HeldAgree s a.store e.held)
+    (held : ∀ e ∈ params, FramesAlike.HeldAgree s a.store e.held)
     (constants : ∀ x ty k, σ.constant x = some (ty, k) →
       s.get? ⟨.constant x, []⟩ = a.store.get? ⟨.constant x, []⟩) :
     comparisonParts σ sig s params = comparisonParts σ sig a.entry (entryFrame σ sig a).roots := by

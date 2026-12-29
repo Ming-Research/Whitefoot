@@ -564,7 +564,7 @@ theorem installed_comparison :
 
 open StateProof in
 theorem changed_capture :
-    ¬ StoresAlike.HeldAgree (store filled) (store (held 1 1 [none, some 8, none])) (.ref (pl "w")) := by
+    ¬ FramesAlike.HeldAgree (store filled) (store (held 1 1 [none, some 8, none])) (.ref (pl "w")) := by
   intro h
   exact absurd (h (pl "w") (by simp [heldPlaces])) (by decide +kernel)
 

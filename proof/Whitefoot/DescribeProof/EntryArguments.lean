@@ -649,8 +649,8 @@ theorem supplied_stores (reads : R.Reads src)
       comparisonParts (R.setting src) sig made.store params = comparisonParts (R.setting src) sig a1.store params ∧
       comparisonParts (R.setting src) sig a1.store params =
         comparisonParts (R.setting src) sig arrival.entry (entryFrame (R.setting src) sig arrival).roots := by
-  have kept : ∀ e ∈ params, StoresAlike.HeldAgree made.store a1.store e.held ∧
-      StoresAlike.HeldAgree a1.store m.store e.held := by
+  have kept : ∀ e ∈ params, FramesAlike.HeldAgree made.store a1.store e.held ∧
+      FramesAlike.HeldAgree a1.store m.store e.held := by
     intro e he
     rcases (ordered.2.2 e he).2 with ⟨_, _, _, own, _⟩ | ⟨r, ty, ref, content, tp, refers, _⟩
     · rw [own]

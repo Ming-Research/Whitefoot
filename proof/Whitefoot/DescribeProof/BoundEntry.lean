@@ -158,7 +158,7 @@ theorem bound_installed {σ : StateSetting} {sig : EntrySig σ} {tyOf : T → σ
     (same : arrival.entry = arrival.store)
     (order : sig.params = params.map fun e => (e.name, e.ty, (σ.referent e.ty).isSome))
     (placed : ∀ e ∈ params, ∃ p, arrival.place e.name = some p ∧ arrival.store.get? p = some e.held)
-    (held : ∀ e ∈ params, StoresAlike.HeldAgree m.store arrival.store e.held)
+    (held : ∀ e ∈ params, FramesAlike.HeldAgree m.store arrival.store e.held)
     (constants : ∀ x ty k, σ.constant x = some (ty, k) →
       m.store.get? ⟨.constant x, []⟩ = arrival.store.get? ⟨.constant x, []⟩) :
     comparedApart σ sig arrival.entry (entryFrame σ sig arrival).roots = true := by
