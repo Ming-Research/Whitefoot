@@ -21,7 +21,7 @@ fn bounds_outcomes(source: &[u8], function: &str) -> Vec<bool> {
 
 #[test]
 fn entry_reads_in_a_return_and_an_atomic_invariant_cite_the_former() {
-    let bump = br#"fn bump(p: &u32) -> old: u32 reads(p), writes(p) {
+    let bump = br#"fn bump(p: &u32) -> old: u32 writes(p) {
   set p^ = 1_u32;
   return entry(p)^;
 }
@@ -32,7 +32,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     assert_rule_at(bump, SemanticRule::Rel5, "entry(p)");
 
-    let current = r#"fn f(cell: &Shared<u32>, p: &u32) -> result: unit reads(cell), reads(p), writes(p) waits {
+    let current = r#"fn f(cell: &Shared<u32>, p: &u32) -> result: unit reads(cell), writes(p) waits {
   atomic a = &cell^ {
     invariant held: p^ == p^;
     set a^ = p^;

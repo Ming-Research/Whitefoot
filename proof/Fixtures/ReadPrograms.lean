@@ -109,7 +109,7 @@ def atomicInput (rhs : String) : SourceProgram :=
   [("REL-5", ⟨mainFile, atomicPrefix.utf8ByteSize, (atomicPrefix ++ "entry(p)").utf8ByteSize⟩)]
 
 private def atomicInvariantPrefix : String :=
-  "fn f(cell: &Shared<u32>, p: &u32) -> result: unit reads(cell), reads(p), writes(p) waits {\n  atomic a = &cell^ {\n    invariant held: "
+  "fn f(cell: &Shared<u32>, p: &u32) -> result: unit reads(cell), writes(p) waits {\n  atomic a = &cell^ {\n    invariant held: "
 
 private def atomicInvariantInput (lhs : String) : SourceProgram :=
   inputOf (.bundle [mainFile]) libraryDirs
@@ -119,8 +119,12 @@ private def atomicInvariantInput (lhs : String) : SourceProgram :=
 -- of p's referent [REL-5 condition 2, MSR-3].
 #guard (unreadProgram (atomicInvariantInput "p^")).map (·.form) == [.atomicStmt]
 #guard (rejectedProgram (atomicInvariantInput "p^")).isEmpty
-#guard (rejectedProgram (atomicInvariantInput "entry(p)^")) ==
-  [("REL-5", ⟨mainFile, atomicInvariantPrefix.utf8ByteSize, (atomicInvariantPrefix ++ "entry(p)").utf8ByteSize⟩)]
+#eval show IO Unit from do
+  let actual := rejectedProgram (atomicInvariantInput "entry(p)^")
+  let start := atomicInvariantPrefix.utf8ByteSize
+  let stop := (atomicInvariantPrefix ++ "entry(p)").utf8ByteSize
+  unless actual == [("REL-5", ⟨mainFile, start, stop⟩)] do
+    throw (IO.userError s!"expected REL-5 over entry(p), got {reprStr actual}")
 
 private def apartPrefix : String :=
   "fn f(p: &u64) -> result: unit writes(p) {\n  for (\n    i in 0_u64..2_u64,\n    apart(a, b) {\n      use ("
