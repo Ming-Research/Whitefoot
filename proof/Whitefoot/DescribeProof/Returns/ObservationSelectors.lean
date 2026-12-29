@@ -55,6 +55,7 @@ theorem CutAt.locate (cut : CutAt σ ty o steps)
       | some a =>
         simp only [layoutWords, Bool.false_eq_true, ↓reduceIte, List.mem_map] at dep
         obtain ⟨q, member, rfl⟩ := dep
+        change q ∈ (σ.measurePath t a m).toList ++ σ.layoutSupport t a (.measure m) at member
         rcases List.mem_append.mp member with atWord | extra
         · have eq := word a q (Option.mem_toList.mp atWord)
           subst q
@@ -80,8 +81,8 @@ theorem ObservationAgreement.at_cut {row : List RowEntry} {s : Store} {r : Strin
     (tracked : Tracked row (fun _ => False) r d)
     (member : e ∈ row) (param : e.path.param = d.parameter)
     (cut : CutAt σ ty o e.path.steps) (mem : part ∈ observePath σ idx o [] ty w false)
-    (extra : MeasureSupportAt σ e.path.below part → Alike x (ownedAt s p) part) :
-    Alike x (ownedAt s p) part := by
+    (extra : MeasureSupportAt σ e.path.below part → StateProof.CallWrites.Alike x (ownedAt s p) part) :
+    StateProof.CallWrites.Alike x (ownedAt s p) part := by
   obtain ⟨value, shapes⟩ := agree tracked e (fun _ _ _ _ => member) param
   have path : CutPath e (.ref p ks) e.path.below (p.below e.path.below) := ⟨rfl, rfl⟩
   have where_ := cut.locate mem

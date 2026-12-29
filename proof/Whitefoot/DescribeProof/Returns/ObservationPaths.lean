@@ -44,7 +44,7 @@ old length lookup cannot admit an index. -/
 theorem alike_above_write {x y : Owned} {q : Path} {part : ObservedPart}
     (taken : StateProof.CallWrites.Takes x y q) (above : part.path <+: q) (strict : part.path ≠ q)
     (support : part.prefixOnly = true ∨ part.lookup.isSome = true) :
-    Alike (some x) (some y) part := by
+    StateProof.CallWrites.Alike (some x) (some y) part := by
   refine ⟨fun u pre _ => (taken.above u (pre.trans above)
     (fun eq => strict (prefix_antisymm above (eq ▸ pre)))).1, ?_, ?_⟩
   · intro look plain
@@ -65,7 +65,7 @@ theorem projected_alike {row : List RowEntry} {s saved : Store} {act : ActId}
     {q : Path} {w y : Owned} (path : placeOf (.range base es ks) q = some z)
     (version : x = some w) (stored : captureContents s (.range base es ks) = some y) (taken : StateProof.CallWrites.Takes w y q)
     {part : ObservedPart} {loc : Place} (physical : physicalObservation (.range base es ks) part = some loc) :
-    Alike x (captureContents s (.range base es ks)) part := by
+    StateProof.CallWrites.Alike x (captureContents s (.range base es ks)) part := by
   obtain ⟨_, mem, _⟩ := under
   rw [param, held, heldRowPlaces_range] at mem
   have empty : e.path.steps = [] := by
