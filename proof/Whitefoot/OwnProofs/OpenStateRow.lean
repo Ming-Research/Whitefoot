@@ -283,4 +283,98 @@ theorem update_take (d : RowRun C P Ty) {pre : List (Ev Ty)} {p : RPlace Ty} {fn
   rw [before] at take addr
   exact ⟨x, before, dest, take, t, ty, addr⟩
 
+/-- The event proof works at the state root. A missing part requires the
+marked take of a consuming update at the end of this node. -/
+def Leaves (d : RowRun C P Ty) (t : Ty) (o : ObjId) : Prop :=
+  holdsFitExcept d.R.tc d.store t ⟨.state o, []⟩ [] = true ∨
+  ∃ p fn args ws, d.node.evs.getLast? = some (.update p fn args ws) ∧
+    targetConsumed d.context p = true ∧
+    holdsFitExcept d.R.tc d.store t ⟨.state o, []⟩ d.ctl.pendingDest = true
+
+/-- No begin can occur in a node with an open statement. -/
+private theorem noBegin (d : RowWhole C P Ty) {x : String} (opened : d.b.openBinder d.j = some x) :
+    d.node.beginsAtomic = false := by
+  obtain ⟨fn, j, b, node, row⟩ := row_facts d.runs d.running d.ran
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (d.point.symm.trans row.point))
+  obtain rfl := Option.some.inj (d.body.symm.trans row.body)
+  obtain rfl := Option.some.inj (d.atNode.symm.trans row.hn)
+  apply Bool.eq_false_iff.mpr
+  intro begins
+  obtain ⟨e, mem, yes⟩ := List.any_eq_true.mp begins
+  have quiet := (row.quiet x (OpenStateRootTyped.label_of_open opened) e mem).1
+  cases e <;> try cases yes
+  exact quiet _ _ _ rfl
+
+/-- Reduce the row check to preservation for an edited state. Silent rows
+and handback use entry fit directly. -/
+theorem assemble (d : RowWhole C P Ty) (fit : d.R.OpenFit d.m)
+    (types : StatementBindings.BindersTyped d.R d.m)
+    (edited : d.node.beginsAtomic = false → ∀ x t o, x ∈ d.b.openBinders d.j →
+      d.b.decl? x = some (t, .ref) →
+      boundState d.m.store d.f.act x = some ⟨.state o, []⟩ →
+      d.R.rootTy d.st.frames d.m.store (.state o) = some t →
+      holdsFitExcept d.R.tc d.m.store t ⟨.state o, []⟩ [] = true →
+      (∃ a : RowAccess d.toRowRun, a.access.kind ≠ .read ∧ a.access.place.root = .state o) →
+      Leaves d.toRowRun t o) :
+    openStateFit d.context d.m.store d.store d.f.act d.node d.ctl = true := by
+  by_cases ends : ∃ n, d.ctl = .atomicEnd n
+  · obtain ⟨n, eq⟩ := ends
+    exact handback d fit types eq
+  unfold openStateFit
+  cases opened : d.b.openBinder d.j with
+  | none =>
+    simp only [RowRun.context, ctxAt, opened]
+    cases eq : d.ctl <;> first | rfl | exact False.elim (ends ⟨_, eq⟩)
+  | some x =>
+    simp only [RowRun.context, ctxAt, opened]
+    apply List.all_eq_true.mpr
+    intro y hy
+    have mem : y ∈ d.b.openBinders d.j := by simpa only [Body.openBinders, opened] using hy
+    obtain ⟨t, o, decl, bound, whole⟩ := entry d fit types mem
+    simp only [decl, bound]
+    have after : Leaves d.toRowRun t o := by
+      by_cases changed : ∃ a : RowAccess d.toRowRun,
+          a.access.kind ≠ .read ∧ a.access.place.root = .state o
+      · exact edited (noBegin d opened) y t o mem decl bound (rootType d types mem decl bound) whole changed
+      · have same := unchanged d.toRowRun o (fun a wr eq => changed ⟨a, wr, eq⟩)
+        exact .inl (FitEdit.fit_of_same (RowOperands.get_congr same) whole)
+    rcases after with full | ⟨p, fn, args, ws, last, consumes, except⟩
+    · exact holdsFit_mono (fun _ h => by cases h) full
+    obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists d.node.evs.dropLast (List.dropLast_prefix _)
+    obtain ⟨a, _, pending, _⟩ := update_take d.toRowRun (StructuralRow.split_last last) cut consumes
+    have acts := d.stepChecks.1
+    simp only [stepActs, Bool.and_eq_true] at acts
+    rw [pending] at except
+    unfold RowRun.context ctxAt at consumes
+    rcases RowEdits.update_call acts.2 pending last with
+      ⟨_, _, _, call⟩ | ⟨_, _, _, _, _, host⟩
+    · simpa only [last, call, consumes, ↓reduceIte] using except
+    · simpa only [last, host, consumes, ↓reduceIte] using except
+
+/-- Resolve the actual node and execution result. Only a completed row
+needs the event proof. -/
+theorem ofCompleted {R : SeqRun C P Ty} {m : Machine P}
+    (runs : R.ReachedWith (fun _ => True) m)
+    (completed : ∀ d : StepRow C P Ty, d.R = R → d.m = m →
+      openStateFit d.whole.context d.m.store d.store d.f.act d.node d.ctl = true)
+    (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat)
+    (running : R.Running m s st f) (point : R.nodeOf f.point = some (fn, j)) :
+    rowStateFit (nodeAt? R.tc R.prog R.pr fn j) m.store f.act
+      (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true := by
+  cases result : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
+  | stuck why => unfold rowStateFit; split <;> rfl
+  | ok store events ctl =>
+    cases lookup : nodeAt? R.tc R.prog R.pr fn j with
+    | none => rfl
+    | some data =>
+      obtain ⟨c, input, node⟩ := data
+      obtain ⟨b, body, ins, atNode, rfl⟩ := nodeAt?_some lookup
+      obtain ⟨_, pass⟩ := Joins.final_pass runs.1.1 runs.1.2.1 body
+      let d : StepRow C P Ty :=
+        { R, m, strand := s, st, f, fn, j, b, node, input, output := _, store, events, ctl,
+          runs, running, point, body, atNode, state := Realized.stateAt_of body ins,
+          out := SeqRun.outAt_of (R := R) body (pass.atNode (List.getElem?_eq_some_iff.mp atNode).1).after,
+          result }
+      exact completed d rfl rfl
+
 end Kernel.OpenStateRow

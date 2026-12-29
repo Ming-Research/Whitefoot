@@ -298,9 +298,9 @@ theorem whole_owner {p : RPlace Ty} {n : String} (h : n ∈ p.wholeBinding.toLis
 
 /-! ## An assignment -/
 
-theorem Here.assign {p : RPlace Ty} {src : Src Ty} (H : Here d pre (.assign p src) post s prior) (next : InnerBoundary d (pre ++ [.assign p src]))
+theorem Here.assign {p : RPlace Ty} {src : Src Ty} (H : Here d pre (.assign p src) post s prior)
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.assign p src]) u prior') :
-    BoundaryShaped d (pre ++ [.assign p src]) u := by
+    WholeBoundary d.toRowRun (pre ++ [.assign p src]) u := by
   have clean := (RowEditEvents.assign_shape d.context _ p src H.clean).1
   have after := RowOwners.assign_after H.clean
   have typed := H.typed
@@ -349,7 +349,7 @@ theorem Here.assign {p : RPlace Ty} {src : Src Ty} (H : Here d pre (.assign p sr
       rfl
     subst whole
     have place : y.access.place = Place.binding d.f.act x := bind_place ev rfl
-    refine H.shaped_binds next cut' M1 [x] (fun R hR => ?_) (fun n hn => ?_) (fun n hn t hd => ?_)
+    refine H.shaped_binds cut' M1 [x] (fun R hR => ?_) (fun n hn => ?_) (fun n hn t hd => ?_)
     · rw [← bef]
       exact RowOperands.advance_root y.advance R fun _ eq =>
         hR x (List.mem_singleton.mpr rfl) (eq.symm.trans (congrArg Place.root place))
@@ -421,7 +421,7 @@ theorem Here.assign {p : RPlace Ty} {src : Src Ty} (H : Here d pre (.assign p sr
       have keeps := put_keeps y (useLeaves d.context (d.captures pre).input src.leaves).1.live kind
         (by rw [bef]; exact addr) (by rw [bef]; exact occ) hw fit
       rw [bef] at keeps
-      refine H.shaped_roots next cut' _ M2.restricts.live (M2.keeps.trans keeps) [] (fun _ _ => rfl) (fun n hn => .inr ?_)
+      refine H.shaped_roots cut' _ M2.restricts.live (M2.keeps.trans keeps) [] (fun _ _ => rfl) (fun n hn => .inr ?_)
         (fun n hn => by cases hn)
       rcases H.live_from hn with h | ⟨h, no⟩
       · exact RowOwners.displaces_live hj (whole_owner h (H.ok.values n h))
@@ -471,9 +471,9 @@ theorem value_leaves {v : Held} {o h : Option Held} (found : o = some v)
   subst found
   simpa [Written.leaves] using w
 
-theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (next : InnerBoundary d (pre ++ [.swap p q]))
+theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior)
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.swap p q]) u prior') :
-    BoundaryShaped d (pre ++ [.swap p q]) u := by
+    WholeBoundary d.toRowRun (pre ++ [.swap p q]) u := by
   have both : swapOperandRejection d.context (d.captures pre).input p = none ∧
       swapOperandRejection d.context (d.captures pre).input q = none := by
     have h := H.clean
@@ -587,7 +587,7 @@ theorem Here.swap {p q : RPlace Ty} (H : Here d pre (.swap p q) post s prior) (n
     | held _ _ hg hx mem => exact H.swap_apart inside2 rfl rfl c3 bef3 k3 wr hg hx mem cov
   have second := put_keeps x4 (d.captures pre).input.live k4 addrQ occ left4 fit1
   rw [bef4] at second
-  refine H.shaped_roots next cut' _ (fun _ h => h) (first.trans second) [] (fun _ _ => rfl) (fun n hn => .inr ?_)
+  refine H.shaped_roots cut' _ (fun _ h => h) (first.trans second) [] (fun _ _ => rfl) (fun n hn => .inr ?_)
     (fun n hn => by cases hn)
   rcases H.live_from hn with h | ⟨h, _⟩
   · have own := H.ok.values n h
@@ -687,9 +687,9 @@ theorem part_window {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty} {t : Ty} (
   simp only [take, get, ty, Bool.and_eq_true] at h
   exact h.2.1
 
-theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) post s prior) (next : InnerBoundary d (pre ++ [.pop p dest]))
+theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) post s prior)
     {u : Store} {prior' : List RowEvent} (cut' : d.boundary (pre ++ [.pop p dest]) u prior') :
-    BoundaryShaped d (pre ++ [.pop p dest]) u := by
+    WholeBoundary d.toRowRun (pre ++ [.pop p dest]) u := by
   have accept : accessRejection d.context (d.captures pre).input p = none := by
     have h := H.clean
     simp only [evStep, popStep] at h
@@ -955,7 +955,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
         rw [outer c, ov_covers_refl] at above
         exact above rfl
       exact (wh.put_below put4 a b).put_below put5 a b
-  refine H.shaped_roots next cut' _ (fun _ hn => hn) keeps [dest] roots (fun n hn => ?_) (fun n hn t' hd => ?_)
+  refine H.shaped_roots cut' _ (fun _ hn => hn) keeps [dest] roots (fun n hn => ?_) (fun n hn t' hd => ?_)
   · rcases H.live_from hn with h | ⟨h, _⟩
     · exact .inl h
     · exact .inr h
@@ -1018,23 +1018,26 @@ theorem no_begin (next : InnerBoundary d (pre ++ [e])) :
 theorem Here.step (H : Here d pre e post s prior) (next : InnerBoundary d (pre ++ [e])) {u : Store} {prior' : List RowEvent}
     (cut' : d.boundary (pre ++ [e]) u prior') : BoundaryShaped d (pre ++ [e]) u := by
   have goes := goes_on H.split next
+  unfold BoundaryShaped
+  rw [next.1]
+  change WholeBoundary d.toRowRun (pre ++ [e]) u
   cases e with
-  | init x src => exact H.init next cut'
-  | assign p src => exact H.assign next cut'
-  | swap p q => exact H.swap next cut'
-  | read p => exact H.read next cut'
-  | formRef r p => exact H.formRef next cut'
-  | formRange r b lo hi => exact H.formRange next cut'
-  | formEntries r m ks i => exact H.formEntries next cut'
-  | selectRef p v bs => exact H.selectRef next cut'
-  | select l v bs cov => exact H.select next cut'
-  | destructure l bs cov => exact H.destructure next cut'
-  | storeRef r p => exact H.storeRef next cut'
-  | decide h claim => exact H.decide next cut'
-  | pop p dest => exact H.pop next cut'
+  | init x src => exact H.init cut'
+  | assign p src => exact H.assign cut'
+  | swap p q => exact H.swap cut'
+  | read p => exact H.read cut'
+  | formRef r p => exact H.formRef cut'
+  | formRange r b lo hi => exact H.formRange cut'
+  | formEntries r m ks i => exact H.formEntries cut'
+  | selectRef p v bs => exact H.selectRef cut'
+  | select l v bs cov => exact H.select cut'
+  | destructure l bs cov => exact H.destructure cut'
+  | storeRef r p => exact H.storeRef cut'
+  | decide h claim => exact H.decide cut'
+  | pop p dest => exact H.pop cut'
   | call fn args writes dest tail =>
     cases tail with
-    | true => exact H.tailCall next cut'
+    | true => exact H.tailCall cut'
     | false => cases goes
   | _ => cases goes
 
