@@ -61,6 +61,10 @@ structure Reading [DecidableEq T] (tc : TypeCells T) (own : σ.Ty → Option T)
   settled : (analyzeBody tc pr b).converged = true
   input : ((analyzeBody tc pr b).pass.ins[j]?).bind id = some a
   head : heads j = some h.name
+  ordinary : ∀ g ∈ a.holders, required (reboundAt b j) g = true → machineName g.name = false
+  distinct : ∀ ls, ∀ r, (r, ls) ∈ h.summaries → ∀ d ∈ ls, ∀ e ∈ ls, ∀ root : SRoot,
+    root.isRootOf (headerSummaries E h) d.root = true →
+    root.isRootOf (headerSummaries E h) e.root = true → d.root = e.root
   present : listed (reboundAt b j) a.holders h = true
   paths : ∀ g ∈ a.holders, required (reboundAt b j) g = true →
     ∀ ls, (g.name, ls) ∈ h.summaries → ∀ ver, I.rootVer g.name = some ver →

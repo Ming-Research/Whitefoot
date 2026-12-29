@@ -1228,6 +1228,7 @@ import Whitefoot.ObligationProblem.HeldProof
 import Whitefoot.ObligationProblem.DerivesProof
 import Whitefoot.HeaderIdentities
 import Whitefoot.HeaderPaths
+import Whitefoot.StateProof.Header.Targets
 import Whitefoot.StateProof.Identities
 import Whitefoot.StateProof.HeaderAnswers
 import Whitefoot.StateProof.Measures

@@ -272,16 +272,24 @@ example : Paired T.pair [.place (.field "hi")] [.field 1] :=
 
 example : ¬ Paired T.pair [.place (.field "hi")] [.field 0] := by
   intro h
+  unfold Paired at h
   cases h with
-  | field eq _ => cases eq
+  | field eq _ =>
+    change some (1, u64) = some (0, _) at eq
+    cases eq
 
 example : Paired T.insn [.place (.payload "Branch" "t")] [.payload 1 0] :=
   .payload rfl rfl rfl .nil
 
 example : ¬ Paired T.insn [.place (.payload "Branch" "t")] [.payload 0 0] := by
   intro h
+  unfold Paired at h
   cases h with
-  | payload vs tag _ _ => cases vs; cases tag
+  | payload vs tag _ _ =>
+    change some ["Jump", "Branch", "Halt"] = some _ at vs
+    cases vs
+    change some 1 = some 0 at tag
+    cases tag
 
 end Fields
 
