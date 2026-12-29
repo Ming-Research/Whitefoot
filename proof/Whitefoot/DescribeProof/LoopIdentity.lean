@@ -164,25 +164,32 @@ private theorem strandMove (settle : RowsSettle b b.code.Good)
         · rename_i row
           dsimp only at h
           rw [fr]
-          exact rowMove (x := { Launch.tick x' with pending := [] }) hm fr (keepsInside (f := g) (b := b) (m := m) (x := x') good.placed row) h
+          exact rowMove (x := { Launch.tick x' with mode := .run, completed := false, pending := [] }) rfl fr (keepsInside (f := g) (b := b) (m := m) (x := x') good.placed row) h
     | joining ids cells next =>
       simp only [hm] at h
       repeat' split at h
-      all_goals first | (cases h; done) | (cases h; exact
-        resumeMove (q := next) (z := { Launch.tick x' with mode := .run, pending := [] }) rfl)
+      all_goals first
+        | (cases h; done)
+        | (cases h
+           exact resumeMove (q := next)
+             (z := { Launch.tick x' with mode := .run, completed := false, pending := [] }) rfl)
     | host k dest writes next produced =>
       simp only [hm] at h
       repeat' split at h
-      all_goals first | (cases h; done) | (cases h; exact
-        resumeMove (q := next) (z := { Launch.tick x' with mode := .run, pending := [] }) rfl)
+      all_goals first
+        | (cases h; done)
+        | (cases h
+           exact resumeMove (q := next)
+             (z := { Launch.tick x' with mode := .run, completed := false, pending := [] }) rfl)
     | atomic o hd seen next =>
       simp only [hm, atomicStep] at h
       repeat' split at h
       all_goals first
         | (cases h; done)
         | (cases h; exact .inr ⟨_, _, rfl, rfl, .same _⟩)
-        | (cases h; exact resumeMove (q := next)
-            (z := { Launch.tick x' with mode := .run, pending := [], holding := hd.held o, readOnly := hd.readOnly }) rfl)
+        | (cases h
+           exact resumeMove (q := next)
+             (z := { Launch.tick x' with mode := .run, completed := false, pending := [], holding := hd.held o, readOnly := hd.readOnly }) rfl)
 
 private theorem stepMove {src : StepSource} (settle : RowsSettle b b.code.Good)
     (reach : Reaches b env (Machine.start b) m) (step : stepAt b env m src = some n)
