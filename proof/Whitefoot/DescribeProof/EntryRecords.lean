@@ -30,13 +30,6 @@ def OutsideRefs (s : Store) (a : ActId) : Prop :=
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed}
 
-/-- No row of the machines of `prior` ends in a self-tail transfer, as
-`EntryRows.never_tails` says of the machines described. -/
-def NoTransfer (R : Reader) (src : SourceProgram) (start : EntryStart) (received : start.Formed)
-    (prior : List (Machine SourcePt)) : Prop :=
-  ∀ n later, (n :: later) <:+ prior → ∀ {s st f callers store events entry args rel},
-    ¬ RanRow (R.started src start received) n s st f callers store events (.tail entry args rel)
-
 /-! ## The entry store of a record -/
 
 /-- A step keeps the entry store of each record. -/
@@ -187,7 +180,7 @@ def Cleanup (old : ActId) : Pending → Prop
   | .endOfLife _ receiver => receiver = none
   | .drop a => a = old
 
-private theorem initial_cleanup {w : Witness R} {permits : HostPermits} {m n : Machine SourcePt}
+theorem initial_cleanup {w : Witness R} {permits : HostPermits} {m n : Machine SourcePt}
     {s : StrandId} {g : Frame SourcePt} {ps : List Pending} {held : List ObjId}
     (runs : RunsAt w permits src env start received m)
     (replacement : Replaced (R.started src start received) m n s g ps held) :
@@ -225,7 +218,7 @@ private theorem initial_cleanup {w : Witness R} {permits : HostPermits} {m n : M
     · obtain rfl := List.mem_singleton.mp dropped
       rfl
 
-private theorem pending_jobs {C P : Type} [Code C P] {c : C} {m n : Machine P}
+theorem pending_jobs {C P : Type} [Code C P] {c : C} {m n : Machine P}
     {st y : Strand P} {old : ActId} (found : m.strand? st.id = some st)
     (after : n.strand? st.id = some y) (due : st.pending ≠ [])
     (jobs : ∀ j ∈ st.pending, Cleanup old j) (step : stepBy c env m st.id = some n) :
@@ -307,7 +300,7 @@ theorem Preserved.valid {P : Type} {Z : Root → Prop} {m n : Machine P}
   rw [trace]
   exact (valid_extend targets support holder es binding valid apart).2
 
-private theorem pending_preserved {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Realized C P Ty}
+theorem pending_preserved {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Realized C P Ty}
     {m n : Machine P} {st y : Strand P} {old : ActId} (reach : A.Reached m) (live : m.ended = none)
     (found : m.strand? st.id = some st) (after : n.strand? st.id = some y) (due : st.pending ≠ [])
     (jobs : ∀ j ∈ st.pending, Cleanup old j) (step : stepBy A.code A.env m st.id = some n) :

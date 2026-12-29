@@ -490,14 +490,6 @@ theorem never_tails {w : Witness R} {permits : HostPermits} {made : Machine Sour
   fun row => source_never_tails h covered described row
     (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h row.ready) row.ran)
 
-theorem noTransfer_before {w : Witness R} {permits : HostPermits}
-    {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) (covered : StepStaysCovered)
-    {prior : List (Machine SourcePt)}
-    (so : DescribedSoFar (R := R) src env entryStart received m prior) :
-    EntryRecords.NoTransfer R src entryStart received prior :=
-  fun _ _ sub => never_tails (h.earlier so.execution sub) covered
-    (so.before _ sub)
-
 /-- The transfer installs the entry of the very function whose statement
 ran, including when the statement uses a moved part. -/
 theorem transfer_entry {w : Witness R} {permits : HostPermits} {made : Machine SourcePt}
