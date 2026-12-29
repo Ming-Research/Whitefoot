@@ -1,5 +1,6 @@
 import Whitefoot.ReferencePrefixes
 import Whitefoot.ReferenceRecords
+import Whitefoot.ReferenceDeliveryProof
 
 /-! # Moving the recorded selection to another activation -/
 
@@ -49,10 +50,10 @@ theorem deliveredChange {before : Request → Prop} {home dest : String → ActI
     (prior : before ⟨.binding own r, home, p, ds⟩)
     (read : next.root? (.binding (v.owner own r) r) = st.root? (.binding own r))
     (keep : KeepsRoot st next home dest p.root) :
-    ∃ target path, ((L.deliver v own st).now w.reads (v.owner own r) r).target.place = some target ∧
-      capture (L.deliver v own st) (v.owner own r) target = some path ∧
-      Change st next before ⟨.binding (v.owner own r) r, dest, path, ds⟩ := by
-  refine ⟨q, p, ?_, ?_, .transfer _ _ _ prior read keep⟩
+    ((L.deliver v own st).now w.reads (v.owner own r) r).target.place = some q ∧
+      capture (L.deliver v own st) (v.owner own r) q = some p ∧
+      Change st next before ⟨.binding (v.owner own r) r, dest, p, ds⟩ := by
+  refine ⟨?_, ?_, .transfer _ _ _ prior read keep⟩
   · rw [Ledger.delivered writes]
     exact actual
   refine Eq.trans (capture_transferred ?_ ?_ ?_) decoded
@@ -69,6 +70,35 @@ theorem deliveredChange {before : Request → Prop} {home dest : String → ActI
   · intro t cur e saved b whole o mem
     obtain ⟨i, rfl⟩ := counted t cur e saved b whole o mem
     rfl
+
+/-- The actual hand-back runs before activation removal. Removal must
+preserve the receiver, but the row's result is derived from its execution. -/
+structure ReturnRow (v : MemberAt) (own : ActId) (st next : Store) (r : String)
+    (L : Ledger) (p : RPlace String) : Prop where
+  execution : ∃ reach mid evs ctl,
+    v.Direct own reach (v.bound.filter fun n => (Place.binding own n).outsideCopies) ∧
+    execRow reach (v.handBack own) st [] = .ok mid evs ctl ∧
+    next.root? (.binding (v.owner own r) r) = mid.root? (.binding (v.owner own r) r)
+  record : ∃ (w : RefFlow) q, (L.now w.reads own r).target.place = some q ∧
+    capture L own q = some p ∧
+    (∀ x pos holder, .captured x pos holder ∈ q.offsets → holder = r) ∧
+    (∀ loop holder, (∃ root i, .header loop holder root i ∈ q.offsets) ∨
+        (∃ t, q.current = some t ∧ t.loop = loop ∧ t.holder = holder) →
+      (L.deliver v own st).headers (v.owner own r) (targetName loop holder) =
+        L.headers own (targetName loop holder)) ∧
+    (∀ t, q.current = some t → ∀ e, L.headers own (targetName t.loop t.holder) = some e →
+      ∀ b, e.whole = some b → ∀ o ∈ b.offsets, ∃ i, o = SiteOffset.lit i)
+
+theorem ReturnRow.change {before : Request → Prop} {home dest : String → ActId} {ds : List Place}
+    (row : ReturnRow v own st next r L p) (writes : v.delivers own st r = true)
+    (prior : before ⟨.binding own r, home, p, ds⟩) (keep : KeepsRoot st next home dest p.root) :
+    Change st next before ⟨.binding (v.owner own r) r, dest, p, ds⟩ := by
+  obtain ⟨_, _, _, _, direct, ok, survives⟩ := row.execution
+  have read := (MemberAt.handBack_lookup direct ok (v.owner own r) r).2
+  rw [if_pos ⟨rfl, writes⟩] at read
+  obtain ⟨flow, _, actual, decoded, captured, keys, counted⟩ := row.record
+  exact (deliveredChange (w := flow) writes actual decoded captured keys counted prior
+    (survives.trans read) keep).2.2
 
 #print axioms copiedCapture
 #print axioms deliveredChange

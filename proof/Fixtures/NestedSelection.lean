@@ -3,7 +3,7 @@ import Fixtures.NestedBirth
 namespace NestedSelection
 open Kernel Kernel.ReferenceSelection
 
-#guard (formation code (machine 2) (machine 3) (turn 2) (ledger 2) parent r).isSome
+#guard (formation code (machine 2) (machine 3) (turn 2) (ledger 2) parent r).isNone
 
 def nestedFrame (m : M) : Option (Frame SourcePt) := do
   let st ← m.strand? [0]

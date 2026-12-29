@@ -14,14 +14,15 @@ the old whole path of the source of a projection. Only the new offsets
 are read from this store by binds. The event rules out preparation,
 cleanup and other steps merely facing the same source position. -/
 def formation (c : SiteCode) (m n : M) (s : StepSource) (L : Ledger)
-    (act : ActId) (r : String) : Option (RPlace String) := do
+    (act : ActId) (r : String) (via : Option Root := none) : Option (RPlace String) := do
   let f ← rowFrame? m s
   guard (f.act == act && n.ended.isNone && (c.siteAt f.point).isNone &&
     rebound m n (.binding act r))
   let w ← flowOf c.base.params c.base.source f.point
   let node := w.nodeAt f.point
   let (x, some _) ← (w.reads.stepAt w.names node).forms | none
-  guard (x == r)
+  guard (x == r && ((w.reads.stepAt w.names node).through.map fun name =>
+    Root.binding (owner f name) name) == via)
   let b := w.binds node m.store f (L.now w.reads f.act) r
   let whole ← b.whole
   guard (whole.current.isNone && ((L.step c m s n).refs act r).any fun e =>
@@ -56,7 +57,7 @@ inductive RowChange (c : SiteCode) (m n : M) (s : StepSource) (L : Ledger)
       (phase : f.point.phase = memberReturnPhase) (due : (L.owed f.act).isSome = true)
       (writes : v.delivers f.act m.store r = true)
       (prior : before ⟨.binding f.act r, home, p, ds⟩)
-      (read : n.store.root? (.binding (v.owner f.act r) r) = m.store.root? (.binding f.act r))
+      (back : ReturnRow v f.act m.store n.store r L p)
       (root : KeepsRoot m.store n.store home dest p.root) :
       RowChange c m n s L before ⟨.binding (v.owner f.act r) r, dest, p, ds⟩
   | form (act : ActId) (r base : String) (home : String → ActId)
@@ -67,7 +68,7 @@ inductive RowChange (c : SiteCode) (m n : M) (s : StepSource) (L : Ledger)
       RowChange c m n s L before ⟨.binding act r, home, ⟨.binding base, ss⟩, ds⟩
   | project (old : Request) (act : ActId) (r : String) (home : String → ActId)
       (ss : List (StepR String)) (h result : Held) (ds : List Place)
-      (formed : formation c m n s L act r = some (old.path.extend ss))
+      (formed : formation c m n s L act r (some old.holder) = some (old.path.extend ss))
       (prior : before old) (read : m.store.root? old.holder = some h)
       (ops : Operands m.store h ss result ds)
       (written : n.store.root? (.binding act r) = some result)
@@ -81,7 +82,7 @@ theorem RowChange.change {c : SiteCode} {m n : M} {s : StepSource} {L : Ledger}
   | kept old home prior _ read root => exact .transfer old _ home prior read root
   | argument _ _ _ _ _ _ arg => exact .argument arg
   | copied old _ _ home prior _ _ _ read root => exact .transfer old _ home prior read root
-  | returned _ _ _ _ _ _ _ _ _ _ _ _ prior read root => exact .transfer _ _ _ prior read root
+  | returned _ _ _ _ _ _ _ _ _ _ _ writes prior back root => exact back.change writes prior root
   | form _ _ _ _ _ _ _ _ ops written => exact .form _ _ _ _ _ _ ops written
   | project old _ _ _ _ _ _ _ _ prior read ops written root =>
     exact .project old _ _ _ _ _ _ prior read ops written root

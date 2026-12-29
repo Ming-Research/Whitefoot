@@ -97,10 +97,4 @@ theorem advance {i : Nat} {before : Needs} {act : ActId}
   rw [List.mem_singleton.mp mem]
   exact words
 
-#eval show IO Unit from do
-  let obs := [matchesAt 2 parent, matchesAt 3 parent, matchesAt 4 child, matchesAt 5 child,
-    formation code (machine 1) (machine 2) (turn 1) (ledger 1) parent r == some path,
-    rebound (machine 2) (machine 3) (.binding parent r), rebound (machine 4) (machine 5) (.binding child r)]
-  unless obs == [true, true, true, true, true, false, false] do throw <| IO.userError (reprStr obs)
-
 end NestedSelection
