@@ -492,8 +492,9 @@ Their premises on the derivation, statement by statement:
 - `StoresFold a`, that the arrival's stores hold each named constant as
   folded: `ContradictoryHasNoArrival`, `LocalInvariantHolds`,
   `ExitDerivedGivesReturn` and `ExitDerivedGivesInvariants`, and a header's
-  edges in `HeaderArrival` and `SymRun`. The exits also take `ExitSources`,
-  and the header's edges `ReadSources` for both batches.
+  edges in `HeaderArrival` and `SymRun`. The header's edges take `ReadSources` for
+  both batches. At exits [#2189](S5-PREMISES/2189.md) proves `ExitSources`
+  using the parameter versions saved at entry.
 - `DerivesSound σ derives` (including the read premise above):
   `ContradictoryHasNoArrival`, `LocalInvariantHolds`,
   `HeaderCoversEveryIteration`, `StepStaysCovered`, `DescribedRunsCovered`
