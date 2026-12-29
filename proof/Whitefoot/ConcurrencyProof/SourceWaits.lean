@@ -17,7 +17,7 @@ variable {c : SiteCode} {p : SourcePt} {act : ActId} {ty : SourceTyping}
 private theorem combine {ctl : Control SourcePt}
     (kept : (siteOwing c.base.source).Keeps p act ctl) (onto : ctl.Onto c.Good)
     (flows : Flows c p ctl) (idx : Indexed c (views p) ctl) :
-    Carries c.Good (Flag c) (views p) p ctl := by
+    WaitFrames.Carries c.Good (Flag c) (views p) p ctl := by
   refine ⟨fun wait => Classical.byContradiction fun no => (flows no).1 wait, ?_, idx⟩
   have next : ∀ q, c.Good q → (¬ Flag c p → ¬ Flag c q) →
       c.Good q ∧ (Flag c q → Flag c p) :=

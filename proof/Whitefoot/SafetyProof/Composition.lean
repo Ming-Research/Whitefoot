@@ -57,7 +57,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
   cases owner : stuckOwner why with
   | none =>
     exact (siteCode_stops (c := R.started src start received) (sourceJudged accepts) h.contexts.sites (sitesFollow_of_formed h.contexts.sites)
-      h.rows.texts h.rows.once reach (noMemberWaits choice h.contexts plain free reach s) stuck).1 owner
+      h.rows.texts h.rows.once reach (noMemberWaits accepts h.rows.texts choice h.contexts plain free reach s) stuck).1 owner
   | some o =>
     cases o with
     | form => exact formStopsExcluded formedRows env h.rows.formed m s why reach stuck owner
@@ -91,7 +91,7 @@ theorem chaptersGiveSafety : ChaptersGiveSafety := by
     exact typed.callerPlain
   have choice : PermittedLaunches (R.started src start base.entry.2.formed) env (R.judges src) (R.views src)
       (Machine.start (R.started src start base.entry.2.formed)) := permittedLaunches_started base.choice
-  have free := racesExcluded races choice h.contexts plain
+  have free := racesExcluded races accepts h.rows.texts choice h.contexts plain
   refine ⟨fun m reach s why => ?_, ?_, fun m reach => free m (reaches_started.mpr reach)⟩
   · have moves := stuckExcluded owned progress covered typedRows formedRows accepts choice base.supplied base.definitions h plain free m
       (reaches_started.mpr reach) s why
