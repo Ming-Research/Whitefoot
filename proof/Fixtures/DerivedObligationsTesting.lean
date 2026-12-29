@@ -86,6 +86,23 @@ def copied : St := (stateAtEntry stSetting (sig [("p", .pair, false), ("r", .pai
 
 def fieldsAgree (a b : String) (field : String) : Rel := eq (.field (n a) field) (.field (n b) field)
 
+open ObligationProblem in
+private def typedOperands (st : St) (a b : String) : Bool :=
+  let goal := Stated.rel (eq (n a) (n b))
+  let us := goal.readUses
+  let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
+  let typed := mappedTyped st t m us
+  (goal.checkedValues stSetting m).any fun g =>
+    let E := envOf t typed [] [] [] false g
+    [a, b].all fun x => (m.name x).any fun name =>
+      match termTr E { needs := true } (.name name) with
+      | .ok r => match r.shape with
+        | .at _ _ ty => r.typed && stSetting.sameTy ty T.pair && r.need.isSome
+        | _ => false
+      | _ => false
+
+#guard typedOperands copied "q" "p"
+
 -- Compare all three fields internally, including the one hidden from source.
 #guard derived copied (.rel (.truth2 .band (fieldsAgree "q" "p" "lo")
   (.truth2 .band (fieldsAgree "q" "p" "hi") (fieldsAgree "q" "p" "secret"))))
@@ -95,6 +112,8 @@ def differing : St := DerivedObligations.Field.built.applyAll
    .construct "q" 0 [(.field "lo", "a"), (.field "hi", "b"), (.field "secret", "one")] .pair,
    .declare "other" "other" "q" "other0"]
 #guard derived differing (.rel (.truth2 .band (fieldsAgree "w" "other" "lo") (fieldsAgree "w" "other" "hi")))
+#guard typedOperands differing "w" "other"
+#guard !derived differing (.rel (fieldsAgree "w" "other" "secret"))
 #guard !derived differing (.rel (eq (n "w") (n "other")))
 
 #guard derived copied (.rel (eq (n "q") (n "p")))

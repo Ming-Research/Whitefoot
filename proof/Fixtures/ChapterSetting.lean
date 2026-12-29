@@ -282,7 +282,7 @@ def boxedFloat : Owned := .agg true 0 (.full (.float 32 0x3F800000) .nil)
 #guard typed extraConstBox boxedFloat && σ.isEquality (.owned extraConstBox) &&
   !eqValue boxedFloat boxedFloat
 
-private theorem below {P : MT → Prop}
+private theorem closedAlongPath {P : MT → Prop}
     (closed : ∀ t, P t → σ.element t = none ∧ ∀ e ∈ σ.partSteps t, P e.2)
     (q : SPath) (t u : MT) (root : P t) (path : pathTy σ t q = some u) : P u := by
   induction q generalizing t with
@@ -317,7 +317,7 @@ theorem extraConstBox_refutes : ¬ ChapterEqualValues := by
     · exact ⟨rfl, fun _ h => nomatch (show _ ∈ ([] : List (SStep × MT)) from h)⟩
   have bad := law input input_lawful (.owned extraConstBox) boxedFloat boxedFloat
     (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (fun q u _ h => (closed u (below closed q _ u (Or.inl rfl) h)).1)
+    (fun q u _ h => (closed u (closedAlongPath closed q _ u (Or.inl rfl) h)).1)
     (by
       intro q p u x y _ _ hx hy
       have same := Option.some.inj (hx.symm.trans hy)
@@ -339,7 +339,7 @@ theorem handle_unseen :
       σ.element t = none ∧ ∀ e ∈ σ.partSteps t, e.2 = extraConstFrozen := by
     rintro _ rfl
     exact ⟨rfl, fun _ m => nomatch (show _ ∈ ([] : List (SStep × MT)) from m)⟩
-  have hu := below closed q _ u rfl h
+  have hu := closedAlongPath closed q _ u rfl h
   subst u
   exact ⟨rfl, by decide +kernel⟩
 
