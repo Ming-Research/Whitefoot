@@ -41,8 +41,8 @@ def SiteCode.Good (c : SiteCode) (pt : SourcePt) : Prop :=
   | some (.call _) => (pt.phase = 0 ∨ pt.returnsMember = true) ∧ c.callHeld pt.fn pt.pos = true
   | some (.member w) => c.hasMember w = true ∧ (pt.phase ≠ memberReturnPhase →
       Steady c.base.source { pt with caller := none } ∧ c.InMember w pt)
-  | some (.launch _ _ inside) => (c.siteAt pt).isSome = true ∧ Steady c.base.source { pt with caller := none } ∧
-      ∀ w, inside = some w → c.InMember w pt
+  | some (.launch range _ inside) => (c.siteAt pt).isSome = true ∧ Steady c.base.source { pt with caller := none } ∧
+      ∀ w, inside = some w → c.InMember w pt ∧ (range = none → w.region ≠ pt.pos)
 
 theorem SiteCode.Good.placed (h : c.Good pt) : c.Placed pt := by
   unfold SiteCode.Good at h
@@ -59,7 +59,7 @@ theorem SiteCode.Good.placed (h : c.Good pt) : c.Placed pt := by
       exact h.1
     | launch _ _ _ =>
       simp only [role] at h
-      exact ⟨h.1, fun w eq => (h.2.2 w eq).1⟩
+      exact ⟨h.1, fun w eq => (h.2.2 w eq).1.1⟩
 
 /-- The point whose owed joins an activation's point has: a launch outside any
 member owes what the statement it launches does. -/
@@ -235,7 +235,9 @@ theorem lift {ctl : Control SourcePt} (plain : pt.caller = none) (h : Onward src
 
 /-- A point outside any member, whose phase fits its statement: one of the
 source's own, or the launch of a counted loop. -/
-def Fresh (c : SiteCode) (n : SourcePt) : Prop := Bare c n ∧ Steady c.base.source { n with caller := none }
+def Fresh (c : SiteCode) (n : SourcePt) : Prop :=
+  (n.caller = none ∨ ∃ range refs, n.caller = some (.launch (some range) refs none) ∧
+    (c.siteAt n).isSome = true) ∧ Steady c.base.source { n with caller := none }
 
 theorem fresh_of_steady {n : SourcePt} (h : Steady c.base.source n) : Fresh c n :=
   ⟨.inl h.1, by rw [plain_self h.1]; exact h⟩
@@ -274,7 +276,7 @@ theorem next_good {w : MemberAt} (hw : c.hasMember w = true) {q : SourcePt} (h :
       · rw [siteAt_inside role]
         exact site
       · cases eq
-        exact ⟨hw, near, within⟩
+        exact ⟨⟨hw, near, within⟩, fun no => nomatch no⟩
   · exact ⟨hw, fun no => absurd rfl no⟩
 
 /-! ## The statements of a site -/
@@ -592,7 +594,7 @@ theorem launching {s : SourceSite} (site : c.siteAt pt = some s) (good : c.Good 
       · simp [SourcePt.inside, role] at none_
     | launch range refs inside =>
       simp only [role] at good
-      refine ⟨good.2.1, fun w here => good.2.2 w ?_, fun none_ => ?_, fun some_ => ?_⟩
+      refine ⟨good.2.1, fun w here => (good.2.2 w ?_).1, fun none_ => ?_, fun some_ => ?_⟩
       · simpa only [SourcePt.inside, role] using here
       · simp only [SourcePt.inside, role] at none_
         subst none_
@@ -625,12 +627,56 @@ theorem back_onward (L : Launching c pt) {n : SourcePt} (h : Next c.base.source 
     exact ⟨inside_same (L.inner (by rw [here]; exact Option.some_ne_none _)) (next_starter _ _) ((next_near there).trans near.symm),
       next_good hw (fresh_of_steady h.2) there⟩
 
+/-- The first statement of a run cannot relaunch its own run. Reading
+references preserves this restriction even though the lookup at the
+second point only checks the phase. -/
+theorem run_strict {s : SourceSite} (site : c.siteAt pt = some s) (good : c.Good pt)
+    (form : s.form = .run) (w : MemberAt) (here : pt.inside = some w) : w.region ≠ pt.pos := by
+  have at_ := List.find?_some site
+  unfold SiteCode.Good at good
+  cases role : pt.caller with
+  | none => simp [SourcePt.inside, role] at here
+  | some r =>
+    cases r with
+    | call _ => simp [SourcePt.inside, role] at here
+    | member v =>
+      simp only [SourcePt.inside, role, Option.some.injEq] at here
+      subst v
+      simp only [role, form, Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at at_
+      rw [← at_.1.2]
+      exact at_.2.2
+    | launch range refs inside =>
+      cases range with
+      | some _ => simp [role, form] at at_
+      | none =>
+        simp only [role] at good
+        exact (good.2.2 w (by simpa only [SourcePt.inside, role] using here)).2 trivial
+
+theorem run_under {s : SourceSite} (site : c.siteAt pt = some s) (good : c.Good pt)
+    (form : s.form = .run) {w : MemberAt} (here : pt.inside = some w)
+    {p : SPos} (mem : p ∈ s.positions) : w.region <+: p := by
+  have under := ((launching site good).inside w here).2.2
+  have ne := run_strict site good form w here
+  have lt : w.region.length < pt.pos.length := by
+    obtain ⟨tail, eq⟩ := under
+    rw [← eq] at ne ⊢
+    cases tail with
+    | nil => simp at ne
+    | cons _ _ => simp
+  have first := List.find?_some site
+  simp only [Bool.and_eq_true, beq_iff_eq] at first
+  obtain ⟨i, _, rfl⟩ := List.mem_map.mp mem
+  rw [first.1.2]
+  exact (List.prefix_of_prefix_length_le under (List.dropLast_prefix pt.pos)
+    (by simp only [List.length_dropLast]; omega)).trans (List.prefix_append _ _)
+
 /-- A run launched where its references have been read owes what it did. -/
-theorem relaunch_onward (L : Launching c pt) (refs : List (String × Held))
+theorem relaunch_onward (L : Launching c pt) (strict : ∀ w, pt.inside = some w → w.region ≠ pt.pos)
+    (refs : List (String × Held))
     (site : (c.siteAt { pt with caller := some (.launch none refs pt.inside) }).isSome = true) :
     (siteOwing c.base.source).Same pt { pt with caller := some (.launch none refs pt.inside) } ∧
       c.Good { pt with caller := some (.launch none refs pt.inside) } := by
-  refine ⟨?_, site, L.steady, L.inside⟩
+  refine ⟨?_, site, L.steady, fun w h => ⟨L.inside w h, fun _ => strict w h⟩⟩
   cases here : pt.inside with
   | none =>
     refine ⟨fun k => ?_, ?_, rfl⟩
@@ -682,7 +728,7 @@ theorem run_onward (formed : SitesFormed c) (follow : SitesFollow c) {s : Source
   simp only [siteRow, fn, form, launch]
   split
   rotate_left
-  · exact readRefs_finishes _ (fun refs => .finish _ (relaunch_onward L refs (relaunch_site site form refs))) _ _
+  · exact readRefs_finishes _ (fun refs => .finish _ (relaunch_onward L (run_strict site good form) refs (relaunch_site site form refs))) _ _
   split
   · exact .outside _
   · rename_i last target found
@@ -921,7 +967,7 @@ theorem rows_stand (accepts : sourceRejections c.base.params c.base.source ty = 
     exact rows
   have hf : f ∈ c.base.source.fns := List.mem_of_find?_eq_some fn
   have name : f.name = pt.fn := by simpa using List.find?_some fn
-  refine ⟨fun h => ?_, fits.whole, ?_, ?_, ?_⟩
+  refine ⟨fun h => ?_, fun h => (fits.whole h).1, ?_, ?_, ?_⟩
   · obtain ⟨t', ⟨x, ck⟩, there, start⟩ := fits.joins h
     rw [at'] at there
     cases there

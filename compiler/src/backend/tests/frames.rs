@@ -8,7 +8,33 @@
 //! count at which a transfer that kept even a few dozen bytes of native stack
 //! would exhaust it and end in the stack record instead of the exit status.
 
-use super::{compile, compile_and_run};
+use super::{compile, compile_and_run, emit, emitted_function};
+
+/// LLVM's opaque pointers cannot check the size of the result slot a child
+/// receives. Inspect that allocation without executing the starter's loop.
+#[test]
+fn an_unreached_join_reserves_the_slot_passed_to_the_child() {
+    let module = emit(include_bytes!(
+        "../../../../tests/conformance/cases/wait3-pos-unreached-join.wf"
+    ));
+    let spin = emitted_function(&module, "spin");
+    let (before_launch, _) = spin
+        .split_once("  call void @wf__context_launch(")
+        .expect("spin launches the bound child");
+    let result_store = before_launch
+        .lines()
+        .last()
+        .and_then(|line| line.strip_prefix("  store ptr "))
+        .expect("the child receives its result address before launch");
+    let (slot, _) = result_store
+        .split_once(", ptr ")
+        .expect("the result address is stored in the child's argument block");
+    let allocation = format!("  {slot} = alloca i64, align 8");
+    assert!(
+        spin.lines().any(|line| line == allocation),
+        "the child writes a u64, so {slot} must hold an aligned i64:\n{spin}"
+    );
+}
 
 /// A hundred million calls of a waiting function that returns at once: every
 /// call is a transfer into the callee and one back, so the native stack

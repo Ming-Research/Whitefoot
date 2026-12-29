@@ -312,24 +312,26 @@ theorem take_carries {j : String} {fork : State σ} {inputs : List (State σ)} {
     | none => exact absurd found kept
     | some ver' => exact ⟨ver', by rw [h.grows.roots]; exact mem_of_lookup _ found⟩
 
-/-- The input the covered arrival took survived the join's test for
-contradictory inputs. Both the store agreement and the reference proofs
-use the resulting correspondence between versions. -/
+/-- What an arrival that took the input `st` of a formed join knows of it, and
+what the state at the join has over the join's nodes, roots and formals. -/
 theorem join_taken (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
-    (formed : joinFormed j fork inputs = true) (wfs : ∀ s ∈ inputs, s.WellFormed = true)
-    {i : Nat} {st : State σ} (input : inputs[i]? = some st) {b : ArrivalAt σ} (took : b.took j = some i)
-    {w : SValuation} (cover : CoversUnder σ (join σ j fork inputs).readMeasures b w) :
-    ∃ k first, JoinCovered.Take j fork inputs i k st first (joinWhole σ j fork inputs) w := by
+    (formed : joinFormed j fork inputs = true) (wfs : ∀ s ∈ inputs, s.WellFormed = true) {i : Nat} {st : State σ}
+    (input : inputs[i]? = some st) {w : SValuation} (mine : w.took j = some i)
+    (chooses : w.choosesIn (join σ j fork inputs).readMeasures) :
+    ∃ k first, JoinCovered.Take j fork inputs i k st first (joinWhole σ j fork inputs) w ∧
+      (join σ j fork inputs).readMeasures.WellFormed = true ∧
+      (∀ n ∈ (joinWhole σ j fork inputs).nodes, n ∈ (join σ j fork inputs).readMeasures.nodes) ∧
+      (join σ j fork inputs).readMeasures.roots = (joinWhole σ j fork inputs).roots ∧
+      (join σ j fork inputs).readMeasures.known = (joinWhole σ j fork inputs).known := by
   have parts := JoinStages.joinFormed_parts formed
   obtain ⟨hJ, extends_⟩ := Extend.wholeExtends σ laws j fork inputs formed wfs
   have quiet := Extend.join_parts_wf laws (j := j) (fork := fork) (inputs := inputs) (Extend.wellFormed_iff.1 hJ)
   have hJoin := quiet.2.wellFormed
-  have mine : w.took j = some i := by rw [cover.1]; exact took
   -- The basis does not leave this input out: the covered arrival took it.
   have possible : basisContradictory σ st = false := by
-    have chooses : w.choosesIn (join σ j fork inputs) :=
-      choosesIn_of_extends (StateProof.measuresCover laws hJoin).2.1.1 trivial cover.2.2.1
-    obtain ⟨k, hk, here⟩ := chooses _ (JoinStages.join_head (j := j) (fork := fork) parts.nonempty) rfl
+    have whole : w.choosesIn (join σ j fork inputs) :=
+      choosesIn_of_extends (StateProof.measuresCover laws hJoin).2.1.1 trivial chooses
+    obtain ⟨k, hk, here⟩ := whole _ (JoinStages.join_head (j := j) (fork := fork) parts.nonempty) rfl
     obtain ⟨⟨k', s⟩, hm, hk'⟩ := List.mem_map.1 hk
     obtain ⟨hs, off⟩ := JoinStages.mem_joinRemaining.1 hm
     have hk' : k' = k := hk'
@@ -346,7 +348,15 @@ theorem join_taken (laws : StateLaws σ) {j : String} {fork : State σ} {inputs 
       taken := by rw [hlive]; exact hrem
       live := hm, jwf := hJ, sub := (extends_ i st input (.inl possible)).1
       firstSub := (extends_ k first hfirst.1 (.inl hfirst.2)).1, grows := hgv, named := hnn }
-  exact ⟨k, first, take⟩
+  have more := StateProof.measuresCover laws hJoin
+  have kept := readMeasures_kept (join σ j fork inputs)
+  have sub : ∀ n ∈ (joinWhole σ j fork inputs).nodes, n ∈ (join σ j fork inputs).readMeasures.nodes :=
+    fun n mem => more.2.1.1.1 n (quiet.1.adds.nodes n mem)
+  have roots : (join σ j fork inputs).readMeasures.roots = (joinWhole σ j fork inputs).roots :=
+    kept.roots.trans quiet.1.roots
+  have known : (join σ j fork inputs).readMeasures.known = (joinWhole σ j fork inputs).known :=
+    kept.known.trans quiet.1.known
+  exact ⟨k, first, take, more.1, sub, roots, known⟩
 
 /-- A join keeps the capture, the type fixed at entry and the value of
 the version of the selected arm. This needs no agreement outside or
@@ -404,7 +414,8 @@ theorem join_contents (laws : StateLaws σ) {j : String} {fork : State σ} {inpu
     (keeps : KeepsInputs st v w)
     (cover : CoversUnder σ (join σ j fork inputs).readMeasures b w) :
     JoinedContents st (join σ j fork inputs).readMeasures v w := by
-  obtain ⟨_, _, take⟩ := join_taken laws formed wfs input took cover
+  obtain ⟨_, _, take, _⟩ :=
+    join_taken laws formed wfs input (by rw [cover.1]; exact took) cover.2.2.1
   exact contents_of_take take rooted keeps
 
 /-- Over a join the versions follow the store as they did in the state of the
@@ -525,12 +536,6 @@ theorem header_made (laws : StateLaws σ) (derives : State σ → Obligation →
       fun b counted => ok.binder b counted (r, d) (known_of_formal formal)
     rw [kept.roots, h3.roots]
     exact (headerValues_kept laws derives h1.wf (other := True) fun _ => other).2 trivial ver
-
-/-- The overlay of a root's changed places mixes the two contents. -/
-theorem headerOverlay_mix (projected : Bool) (o x : Owned) (ty : σ.Ty) : ∀ (pats : List ChangedPlace) (y : Owned),
-    Mix o x y → Mix o x (headerOverlay σ projected y x ty pats)
-  | [], _, h => h
-  | c :: pats, y, h => headerOverlay_mix projected o x ty pats _ ((overlayPlace_mix projected y x ty c).trans h)
 
 open StateProof.Iterations StateProof.HeaderSummary in
 /-- What the store holds of a referent the loop writes, at an arrival the
@@ -738,7 +743,7 @@ theorem enters_inPart (laws : StateLaws σ) (derives : State σ → Obligation �
       | some x =>
         rw [now, Option.map_some] at stored
         refine .inr (.inr ⟨o, x, headerOverlay σ (entering.projectionOf r).isSome o x ty (patterns h r), rfl, rfl, ?_,
-          headerOverlay_mix _ o x ty (patterns h r) o (.left o x)⟩)
+          headerOverlay_mix _ o x ty (patterns h r)⟩)
         unfold contentValue
         rw [header_over made.wf w node' partial_ old typed' stored]
 
@@ -887,7 +892,7 @@ theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
         follow r d ver formal written inPart mem a' u w covers follows kept value cover
     · rw [← Bounds.nodes_same_eq laws _ _ nodes] at mem
       exact List.mem_of_mem_drop mem
-    · have one := List.all_eq_true.1 unwritten (r, ver) mem
+    · have one := List.all_eq_true.1 ((Bool.and_eq_true _ _).mp unwritten).2 (r, ver) mem
       obtain ⟨d, formal⟩ := Option.isSome_iff_exists.1 formal
       have known : (est.applyAll eacts).known.any (·.1 == r) = true :=
         List.any_eq_true.2 ⟨(r, d), known_of_formal formal, by simp⟩

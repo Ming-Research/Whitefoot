@@ -102,8 +102,9 @@ structure Seen where
   ended : List String
   /-- Those whose version has no content of its type. -/
   unheld : List String
-  /-- Those of `unheld` whose version holds something, of another type. -/
-  mistyped : List String := []
+  /-- For each single place originally passed, whether its current store
+  content has the expected type, or none if the place is empty. -/
+  stored : List (String × Option Bool)
   /-- Those whose parameter holds a valid reference, whichever it holds now. -/
   holding : List String := []
   /-- Where an act to come goes through a reference, the referents it goes to,
@@ -140,8 +141,11 @@ def seenOf (st : State σ) (v : SValuation) (a : ArrivalAt σ) (later : List (Ac
     ended := named.filter fun r => !formalValid st a r
     selected := later.filterMap (selectedSlot st v a)
     unheld := formals.filter fun r => !contentB st v r
-    mistyped := formals.filter fun r => !contentB st v r &&
-      ((st.rootVer r).bind (contentValue (evalAll σ v st))).isSome
+    stored := formals.filterMap fun r => do
+      let d ← st.formal? r
+      let some (.ref p _) := a.capture d | none
+      let ty ← st.tyOf (← st.rootVer r)
+      return (r, (ownedAt a.store p).map (σ.typed · ty))
     holding := formals.filter fun r => formalValid st a r
     aimed := (later.flatMap fun act => match act.place? with
       | some ⟨.through ref, _⟩ =>
@@ -390,9 +394,9 @@ valid itself. -/
 /-! ## A parameter that ended and is not used again
 
 `q` refers to the payload of the value `p` refers to, and the row names nothing of
-`q`, so the call is admitted and the write of `p^` ends `q`. The loop writes through a
-reference whose place the code does not know, so its header lists every referent
-in scope, `q^` too, and takes there what the store holds: nothing. No act names `q^`
+`q`, so the call is admitted and the write of `p^` ends `q`. The loop writes through
+`r`, which now refers only to `y`. Its header keeps the typed version of `q^`
+even though its original place is empty or holds a different type. No act names `q^`
 after it ended. -/
 
 /-- `after` is the value that replaces the payload `q` refers to. The payload of
@@ -406,14 +410,15 @@ def endedParameter (after : String) (between : List String := []) : String :=
      "    Taken(amount: a, spare: b) => {", "      let e = f(p: &s, q: &s.Taken.amount);", "    }", "  }"]
 
 #eval show IO Unit from do
-  let seenAs := fun (typed : Bool) (ss : List (String × List Seen)) =>
-    ss.any (·.2.any fun s => s.unheld == ["q^"] && s.mistyped == (if typed then [] else ["q^"])) &&
-      ss.all (·.2.all fun s => s.ended.isEmpty && s.unlike.all (· == "q^"))
-  let bad := (["Missing()", "Small(part: 3_u8)"].flatMap fun after =>
-      report s!"ended parameter, then assigned, {after}" "f" (endedParameter after ["set q = &x;"]) fun ss =>
-        ss.any (·.2.any fun s => s.unheld == ["q^"] && s.holding.contains "q^")) ++
-    report "ended parameter, no content" "f" (endedParameter "Missing()") (seenAs true) ++
-    report "ended parameter, another type" "f" (endedParameter "Small(part: 3_u8)") (seenAs false)
+  let seenAs := fun (stored : Option Bool) (assigned : Bool) (ss : List (String × List Seen)) =>
+    ss.any (·.2.any fun s => !s.holding.contains "q^" && s.stored.contains ("q^", stored)) &&
+    ss.all (·.2.all fun s => s.ended.isEmpty && s.unheld.isEmpty && s.unlike.all (· == "q^")) &&
+    ss.getLast?.any fun last => last.2.any fun s =>
+      s.holding.contains "q^" == assigned && s.stored.contains ("q^", stored)
+  let bad := [("Missing()", none), ("Small(part: 3_u8)", some false)].flatMap fun (after, stored) =>
+    report s!"ended parameter, then assigned, {after}" "f" (endedParameter after ["set q = &x;"])
+        (seenAs stored true) ++
+    report s!"ended parameter, {after}" "f" (endedParameter after) (seenAs stored false)
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 /-- `p` is given a reference that then ends, and the copy still refers to what `p`

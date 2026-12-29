@@ -851,7 +851,7 @@ private def valueArmLoop := program choiceDecl ["  let m = Taken(amount: 1_u64, 
 private def fieldLoopBy (write : String) := program (pairDecl ++ nineDecl) ["  let p = Pair(left: 1_u64, right: 2_u64);",
   "  let h = &p.left;", "  let q = h;", "  for (i in 0_u64..2_u64) {", s!"    {write}", "  }", "  let e = p.left;", "  let g = e;"]
 
-/-- Through a reference bound twice, whose place the code does not know. -/
+/-- Through a reference bound twice before the loop, whose place the states give. -/
 private def reboundLoop (write : String) := program nineDecl ["  let c = 0_u64;", "  let n = 1_u64;", "  let r = &c;", "  set r = &n;",
   "  for (i in 0_u64..2_u64) {", s!"    {write}", "  }", "  let e = n;", "  let g = e;"]
 
@@ -861,7 +861,7 @@ private def loopsWriting : List (String × String × SPos × List (String × Lis
   ["set q^ = 9_u64;", "nine(slot: h);", "nine(slot: q);", "nine(slot: &p.left);"].map (fun w =>
     (s!"field, {w}", fieldLoopBy w, [3], [(binderName "p" [0], [".left"])])) ++
   ["set r^ = 9_u64;", "nine(slot: r);"].map (fun w =>
-    (s!"rebound, {w}", reboundLoop w, [4], [(binderName "n" [1], []), (binderName "c" [0], [])])) ++
+    (s!"rebound, {w}", reboundLoop w, [4], [(binderName "n" [1], [])])) ++
   [("arm of a value", valueArmLoop, [2], [(binderName "m" [0], [".Taken.amount"])])]
 
 /-- The header lists exactly the places the loop may write, so that the state
