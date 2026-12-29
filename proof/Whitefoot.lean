@@ -1813,7 +1813,7 @@ import Whitefoot.DescribeProof.InPlaceCalls
 import Whitefoot.DescribeProof.InPlaceReturns
 import Whitefoot.DescribeProof.InPlaceSteps
 import Whitefoot.DescribeProof.InPlaceWay
-import Whitefoot.DescribeProof.InPlaceTest
+import Whitefoot.DescribeProof.InPlaceBranches
 import Whitefoot.DescribeProof.HostOutcome
 import Whitefoot.DescribeProof.ListCallTypes
 import Whitefoot.DescribeProof.ListCallsFill

@@ -1,0 +1,109 @@
+import Whitefoot.DescribeProof.InPlaceTest
+import Whitefoot.DescribeProof.Forms.Landing
+import Whitefoot.DescribeProof.Forms.Opening
+
+/-!
+# The arrival after a conditional operation (#2192)
+
+The walk selects the continuation before any argument valuation is
+given. A deferred cleanup goes to a leaving phase of the test itself.
+-/
+
+namespace Kernel.DescribeProof.InPlaceCalls
+
+open FormsProof Arrivals
+
+variable {R : Reader} {src : SourceProgram} {m made : Machine SourcePt}
+  {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g : Frame SourcePt}
+  {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+
+/-- The conclusion of the returning case, shared by the statement forms. -/
+def OperationReturns (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) (made : Machine SourcePt) (earlier : List (Machine SourcePt))
+    (g : Frame SourcePt) (store : Store) (events : List RowEvent) (ctl : Control SourcePt) : Prop :=
+  ctl.evaluatesArguments = true ∧ ∃ start before info after,
+    SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after ∧
+    ∀ st inputs a1 args, ArgumentsAt R src made earlier s g start before info after st inputs a1 args →
+      VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of g.point)
+        (R.reading src made earlier s g) inputs →
+      R.SlotsHold src g (R.reading src made earlier s g) inputs →
+      ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events ctl a1 args →
+      ∃ a2 params result atEnd,
+        StoreKept R src (m :: prior) s made earlier g store events ctl (st.applyAll before) info a1 args a2 params result
+          atEnd ∧
+        GoesOn R src m prior s f start (st.applyAll before) info after a1 args a2 params result
+
+theorem test_returns {w : Witness R} {permits : HostPermits} {env : Env}
+    {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (reads : ReadsThere R src m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    {fn : SourceFn} {s0 cond : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
+    {dc : DeclaredCall (R.setting src)} {st : State (R.setting src)} {inputs : SValuation → Prop}
+    (here : Here R src made earlier s g strand fn s0 st inputs)
+    (phase : g.point.phase = 0)
+    (edges : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn g.point =
+      stmtEdges (R.params src) (R.stateParams src) (R.source src) fn g.point s0.stmt rd fuel)
+    (form : s0.stmt.prod = "if_stmt" ∨ (valueForm? s0.stmt).isSome = true)
+    (kind : testKind? s0.stmt = some "if_stmt")
+    (expr : ((valueForm? s0.stmt).getD s0.stmt).kids.find? (·.prod == "expr") = some cond)
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name cond = some dc)
+    (inside : dc.endsRow = false) (type : dc.decl.resultTy = (R.setting src).truth)
+    (passed : propagated? s0.stmt = none) (moved : partMove? (scopeAt fn g.point.pos) s0.stmt = none)
+    {scope : List (String × String)} {depth : Nat}
+    (read : statementRead (R.params src) (R.source src) fn g.point = some (s0.stmt, scope, depth))
+    (item : (rowExprs s0.stmt).head? = some cond)
+    (shape : Code.rowAt (R.code src) g.point g.act =
+      withExpr (R.params src) (R.source src) g.readAct scope depth cond
+        (branchRow g.point (testArm fn g.point.pos s0.stmt 0) (testArm fn g.point.pos s0.stmt 1))) :
+    OperationReturns R src m prior s f made earlier g store events ctl := by
+  obtain ⟨truth, q, target, rfl, selected⟩ := test_walk row here.fn_ read item shape
+  obtain ⟨e, live, source, dst, c, called, ty, ⟨site, branch⟩, into⟩ :=
+    live_test h.accepts h.reads here phase edges form kind expr decl inside target
+  have ordinary : s0.stmt.prod = "if_stmt" ∨ s0.stmt.prod = "let_stmt" := by
+    rcases form with test | value
+    · exact .inl test
+    right
+    by_cases eq : s0.stmt.prod = "let_stmt"
+    · exact eq
+    · simp [valueForm?, eq] at value
+  have closed : (R.symbolic src).opens (PointReading.statement g.point) = [] := by
+    rw [(SourcePt.reading_plain here.caller).2.1]
+    apply Opening.opens_away h.reads here.mem here.named
+    intro atomic _
+    simp only [prodAt, here.stands, Option.map_some, Option.some.injEq] at atomic
+    rcases ordinary with eq | eq <;> simp [eq] at atomic
+  have landed : Landed fn g.point e := by
+    rw [Landed, dst]
+    refine ⟨rfl, rfl, ?_⟩
+    cases truth
+    · apply target_lands here.stands phase (established := []) (s := s0.stmt) (k := 1) (a := q)
+      rw [phase]
+      exact target
+    · apply target_lands here.stands phase (established := []) (s := s0.stmt) (k := 0) (a := q)
+      rw [phase]
+      exact target
+  have caller : ({ fn := g.point.fn, pos := q.1.1, phase := q.1.2 } : SourcePt).caller = g.point.caller :=
+    here.caller.symm
+  have frame := (ListCalls.goto_arrival h free so.execution ready arrives row caller).1
+  have same : e.dst = f.point := by rw [frame]; exact dst
+  have notReturn : s0.stmt.prod ≠ "return_stmt" := by
+    rcases ordinary with eq | eq <;> simp [eq]
+  have empty := plain_slots h.reads here.mem here.fn_ here.stands
+    (fun _ => ⟨notReturn, passed, moved⟩) landed f.act
+  have plain := landed.2.1
+  rw [same] at empty plain
+  have own : f.readAct = f.act := (SourcePt.reading_plain plain).1 _
+  refine ⟨rfl, _, _, _, _, into, ?_⟩
+  intro state values a args at_ initial _ given
+  exact operation_goes_on h covered formed free known parts so reads ready arrives row
+    (fun _ _ _ _ eq => by cases eq) (fun _ _ eq => by cases eq) (fun _ _ _ _ _ _ eq => by cases eq)
+    closed here.mem live source same called at_ initial given
+    (receives_test h free so.execution ready arrives row caller at_ branch (ty.trans type) selected
+      (by rw [own]; exact empty))
+
+end Kernel.DescribeProof.InPlaceCalls
