@@ -26,9 +26,6 @@ def ControlOperands (R : Reader) (src : SourceProgram) (b : Machine SourcePt)
       hostTargets? (R.setting src) (R.hostArguments src f.point f.act t)
         (((R.setting src).rowWrites sig.fn).map Prod.fst) = some targets ∧
       targets.map Prod.fst = ps ∧ HostSlots (R.setting src) child (child.reached dest) ty targets t
-  | .input dest _ =>
-    ∃ ty, R.inputTy src f.point = some ty ∧ ∀ v, typedHeld (R.setting src) (.owned v) ty = true →
-      Writable t child.writes (child.reached dest) (.owned v)
   | _ => True
 
 /-- Each cut concerns the next operand in its own store, including the
@@ -110,9 +107,7 @@ private theorem Edge.frameInputs
       exact edge.shareCount stored t events
     · rw [Machine.afterRow_store]
       exact write
-  case input =>
-    obtain ⟨_, declared, slot⟩ := h
-    exact edge.inputAt base lookup frames path declared slot
+  case input => exact (edge.noInput checks tells lookup frames path).elim
   case host _ _ waits _ _ _ =>
     cases waits
     · obtain ⟨_, _, _, _, declared, selected, places, slots⟩ := h
@@ -213,20 +208,28 @@ theorem shareBinding {o : ObjId} {place : Place}
   rw [target]
   exact bindingSlot (activeAt L batch path) _ _ _
 
-theorem inputBinding {ty : (R.setting src).Ty}
-    (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
-    (batch : SourceBatch (R.started src start received) (ms j) (ms (j+1)) st g es cs q)
-    (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
-      (ms (j+1)).store (.finish (.input dest next)) t events)
-    (declared : R.inputTy src f.point = some ty)
-    (x : String) (target : child.reached dest = Place.binding (y, 0) x) :
-    CutOperands R src (ms (j+1)) child f t (.finish (.input dest next)) := by
-  refine ⟨ty, declared, fun v _ => ?_⟩
-  rw [target]
-  exact bindingSlot (activeAt L batch path) _ _ v
+/-- Both the result and each argument can be whole bindings. Repeated
+destinations are allowed, and each put preserves the activation used
+by all remaining writes. -/
+theorem HostSlots.bindings {σ : StateSetting} {ty : σ.Ty} {targets : List (Place × σ.Ty)}
+    (live : (y, 0) ∈ t.acts) (result : String)
+    (slots : ∀ pair ∈ targets, ∃ name, child.reached pair.1 = Place.binding (y, 0) name) :
+    HostSlots σ child (Place.binding (y, 0) result) ty targets t := by
+  induction targets generalizing t with
+  | nil => exact fun v _ => bindingSlot live _ result v
+  | cons pair rest ih =>
+    obtain ⟨p, kind⟩ := pair
+    obtain ⟨name, target⟩ := slots (p, kind) List.mem_cons_self
+    change child.reached p = Place.binding (y, 0) name at target
+    refine ⟨fun v _ => bindingSlot live _ result v, fun v _ => ⟨?_, ?_⟩⟩
+    · rw [target]
+      exact bindingSlot live _ name v
+    · intro u put
+      exact ih (by rw [FrameStep.put_acts put]; exact live)
+        (fun pair mem => slots pair (List.mem_cons_of_mem _ mem))
 
 end Kernel.MemberEntry
 
 #print axioms Kernel.MemberEntry.createBinding
 #print axioms Kernel.MemberEntry.shareBinding
-#print axioms Kernel.MemberEntry.inputBinding
+#print axioms Kernel.MemberEntry.HostSlots.bindings

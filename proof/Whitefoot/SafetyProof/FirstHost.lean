@@ -73,24 +73,6 @@ theorem Edge.hostAt
   simp only [ControlReady, Machine.afterRow_counts, Machine.afterRow_store, eq, ← places]
   exact slots.deliver (answer.1 targets selected) typed
 
-theorem Edge.inputAt
-    (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
-    (base : R.TrustedBase permits src env start)
-    (lookup : b.strand? y = some child) (frames : child.frames = [f])
-    {dest q t events}
-    (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act) b.store
-      (.finish (.input dest q)) t events)
-    {ty} (declared : R.inputTy src f.point = some ty)
-    (slot : ∀ v, typedHeld (R.setting src) (.owned v) ty = true →
-      Writable t child.writes (child.reached dest) (.owned v)) :
-    ControlReady env (b.afterRow child.id t events) (tick child) f (.input dest q) := by
-  obtain ⟨⟨v, eq⟩, typed⟩ := base.host.inputs b y child f t events dest q ty
-    (edge.runningFrom lookup frames) ((CutRow.path_runs path).trans (by rw [execRow])) declared
-  rw [eq] at typed
-  simp only [ControlReady, Machine.afterRow_counts, Machine.afterRow_store, eq]
-  exact slot v typed
-
 end Kernel.MemberEntry
 
 #print axioms Kernel.MemberEntry.Edge.hostAt
-#print axioms Kernel.MemberEntry.Edge.inputAt

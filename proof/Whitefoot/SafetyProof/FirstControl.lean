@@ -144,6 +144,31 @@ theorem Edge.firstControl {Q : Type} {J : Judges Q} {views : SourcePt → SiteVi
   · rintro _ rfl
     exact atom
 
+/-- Unlike an arbitrary script, a checked source row at a reachable point
+cannot end with the machine's input control. -/
+theorem Edge.noInput {Q : Type} {J : Judges Q} {views : SourcePt → SiteView Q}
+    {m u b : Machine SourcePt} {s : StrandId} {ty : SourceTyping}
+    (edge : Edge code env J views m u b s y k)
+    (checks : WaitPoints.Checks code.code ty) (tells : ViewsTellWaits code.code views)
+    (lookup : b.strand? y = some child) (frames : child.frames = [f])
+    {dest next t events}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) b.store
+      (.finish (.input dest next)) t events) : False := by
+  obtain ⟨st, _, found, _, _, mode, _⟩ := edge.entry.ready
+  have same := Option.some.inj (lookup.symm.trans found)
+  rw [← same] at mode
+  have reach := edge.reached.tail (s := .strand s) edge.step
+  have on := WaitFrames.standing (WaitPoints.assignment (code := code) checks tells)
+    reach child (List.mem_of_find?_eq_some lookup) f
+    (by rw [Strand.facing, mode, frames]; exact List.mem_cons_self)
+  have onward := SourceJoins.rowAt_onward (c := code.code) (act := f.act) (pt := f.point)
+    checks.accepts checks.formed (sitesFollow_of_formed checks.formed) checks.texts on.1
+  have ran : execRow child.reach (Code.rowAt code.code f.point f.act) b.store [] =
+      .ok t events (.input dest next) := (CutRow.path_runs path).trans (by rw [execRow])
+  exact (own_execRow_finishes child.reach onward ran).1
+
 end Kernel.MemberEntry
+
+#print axioms Kernel.MemberEntry.Edge.noInput
 
 #print axioms Kernel.MemberEntry.Edge.firstControl
