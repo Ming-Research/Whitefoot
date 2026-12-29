@@ -40,7 +40,7 @@ def probe : Nat → M → List String
     return info :: probe n next
 
 #eval show IO Unit from do
-  throw <| IO.userError (reprStr (code.outerReferences inner) ++ "\n" ++
+  throw <| IO.userError (reprStr ((code.outerReferences inner).map (fun x => (x.1, x.2.map (fun q => q.map (·.toTargetPlace))))) ++ "\n" ++
     "\n".intercalate (probe 12 (Machine.start subject)))
 
 end NestedSelection
