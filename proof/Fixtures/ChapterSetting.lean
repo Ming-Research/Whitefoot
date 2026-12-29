@@ -31,7 +31,7 @@ def input : ChapterInput where
   rowPaths _ _ := []
   rowWrites _ := []
   rowOp _ := none
-  rowStored _ _ := none
+  constructed _ _ := none
   rowRefs _ := []
   component f := [f]
   Carried := Unit

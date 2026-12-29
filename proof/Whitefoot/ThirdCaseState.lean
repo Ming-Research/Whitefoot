@@ -90,12 +90,7 @@ def input : ChapterInput where
   rowPaths f x := (rows (fun _ => true) f).filterMap fun (r, w) => if r == x then some w else none
   rowWrites := rows (· == .writes)
   rowOp f := (spec? f).bind fun app => if app.fn.name == "place_back" then some app.fn.name else none
-  rowStored op os := do
-    guard (op == "place_back")
-    let ts ← os.mapM fun o => MT.ownedTy? o.1
-    guard ((ts.zip os).all fun (t, o) => fitsTy cells t o.2)
-    let r ← winPlaceBack.eval Layouts.machine ts (os.map (·.2))
-    some (r.windows, r.result)
+  constructed _ _ := none
   rowRefs f := ((spec? f).map fun app =>
     app.fn.boundary.params.zipIdx.filterMap fun (x, i) => if x.mode == .owned then none else some (x.name, i)).getD []
   component f := [f]

@@ -80,45 +80,51 @@ theorem applyRow_found (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed
       rw [nodes]
       exact List.mem_cons_of_mem _ memk
 
-/-- Names that stand for owned values, in order, have the values as contents. -/
-theorem mapM_contents {memo : List (String × Option Held)} : ∀ {xs : List String} {ws : List Owned},
-    xs.length = ws.length → (∀ x w, (x, w) ∈ xs.zip ws → contentIn memo x = some (.owned w)) →
-      xs.mapM (contentValue memo) = some ws
+theorem mapM_zip {g : String → Option Owned} : ∀ {xs : List String} {ws : List Owned},
+    xs.length = ws.length → (∀ x w, (x, w) ∈ xs.zip ws → g x = some w) → xs.mapM g = some ws
   | [], [], _, _ => by simp
   | [], _ :: _, len, _ => by cases len
   | _ :: _, [], len, _ => by cases len
   | x :: xs, w :: ws, len, holds => by
-    have first := contentValue_of (holds x w (by rw [List.zip_cons_cons]; exact List.mem_cons_self))
-    have rest := mapM_contents (Nat.succ.inj len) fun y u mem =>
+    have first := holds x w (by rw [List.zip_cons_cons]; exact List.mem_cons_self)
+    have rest := mapM_zip (Nat.succ.inj len) fun y u mem =>
       holds y u (by rw [List.zip_cons_cons]; exact List.mem_cons_of_mem _ mem)
     rw [List.mapM_cons, first, rest]
     rfl
 
-/-- **A row's act.** Where each operand stands for a value and the row gives a
+/-- Names that stand for owned values, in order, have the values as contents. -/
+theorem mapM_contents {memo : List (String × Option Held)} {xs : List String} {ws : List Owned}
+    (len : xs.length = ws.length) (holds : ∀ x w, (x, w) ∈ xs.zip ws → contentIn memo x = some (.owned w)) :
+    xs.mapM (contentValue memo) = some ws :=
+  mapM_zip len fun x w mem => contentValue_of (holds x w mem)
+
+/-- **A row's act.** Where each operand stands for a value of its type and the row gives a
 result of the act's type at them, the act is taken and its name stands for the
 result. -/
 theorem row_named (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {name r : String}
     {args : List String} {ty : σ.Ty} (formed : (Act.row name r args ty).formedIn st = true) (a : ArrivalAt σ)
     {v : SValuation} {ws : List Owned} (len : args.length = ws.length)
-    (holds : ∀ x w, (x, w) ∈ args.zip ws → contentIn (evalAll σ v st) (st.canon x) = some (.owned w))
+    (holds : ∀ x w, (x, w) ∈ args.zip ws → OperandHolds σ st v x (.owned w))
     {w : Owned} (gives : σ.apply r ws = some w) (typed : typedHeld σ (.owned w) ty = true) :
     Named st (.row name r args ty) name a v (.owned w) := by
   have fresh : st.fresh name = true := by
-    have parts : (st.fresh name && args.all st.readsVal && st.truthOperands r (args.map st.canon)) = true := formed
+    have parts : (st.fresh name && args.all st.readsVal && st.operandTypes r (args.map st.canon)) = true := formed
     simp only [Bool.and_eq_true] at parts
     exact parts.1.1
   have wf' : (st.applyRow name r args ty).WellFormed = true := (perform_wf transfersExtend laws wf formed).2
   obtain ⟨m, ys, found⟩ := applyRow_found laws wf fresh r args ty
-  have operands : (args.map st.canon).mapM (contentValue (evalAll σ v (st.applyRow name r args ty))) = some ws := by
-    refine mapM_contents (by rw [List.length_map]; exact len) fun y u mem => ?_
+  have operands : (args.map st.canon).mapM
+      (operandValue σ (evalAll σ v (st.applyRow name r args ty)) (st.applyRow name r args ty).tyOf) = some ws := by
+    refine mapM_zip (by rw [List.length_map]; exact len) fun y u mem => ?_
     rw [List.zip_map_left] at mem
     obtain ⟨⟨x, u'⟩, there, is⟩ := List.mem_map.1 mem
     cases is
-    have old := holds x u' there
+    obtain ⟨old, t, known, held⟩ := holds x u' there
     obtain ⟨k, memk, called⟩ := node_of_content old
     have same := content_sub v wf wf' found.kept k memk
-    rw [called] at same
-    exact same.trans old
+    have type := (tyOf_of_mem (wf_parts wf').1 (found.kept k memk)).trans (tyOf_of_mem (wf_parts wf).1 memk).symm
+    rw [called] at same type
+    exact operandValue_of (contentValue_of (same.trans old)) (type.trans known) (Bool.and_eq_true_iff.1 held).2
   have content : contentIn (evalAll σ v (st.applyRow name r args ty)) m.name = some (.owned w) := by
     rw [node_content wf' v found.mem, evalNode_val found.kind]
     unfold nodeContent

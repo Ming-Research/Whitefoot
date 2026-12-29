@@ -24,6 +24,17 @@ def HeadsKept (s t : Store) (h : Held) : Prop :=
   ∀ z d : Place, d.covers z = true → (z ∈ heldPlaces h ∧ d ≠ z) ∨ z ∈ h.support.places →
     RowKept.SameHead (s.get? d) (t.get? d)
 
+/-- In particular, every tag the type steps read on the way is unchanged. -/
+theorem HeadsKept.tags (heads : HeadsKept s t h) (z : Place) (mem : z ∈ heldPlaces h)
+    (d : Place) (above : d.covers z = true) (ne : d ≠ z) : tagAt t d = tagAt s d :=
+  StepHeads.head_tag (heads z d above (.inl ⟨mem, ne⟩))
+
+/-- Support includes the base even for an empty range. Its own tag
+and the tags above it are preserved. -/
+theorem HeadsKept.support_tags (heads : HeadsKept s t h) (z : Place) (mem : z ∈ h.support.places)
+    (d : Place) (above : d.covers z = true) : tagAt t d = tagAt s d :=
+  StepHeads.head_tag (heads z d above (.inr mem))
+
 theorem HeadsKept.along (heads : HeadsKept s t h) {q d : Place} (along : LiesAlong h q)
     (above : d.covers q = true) (off : d ∉ heldPlaces h ∨ d ≠ q) :
     RowKept.SameHead (s.get? d) (t.get? d) := by

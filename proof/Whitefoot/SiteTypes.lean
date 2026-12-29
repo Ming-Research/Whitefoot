@@ -75,7 +75,7 @@ def cellsOf (d : SiteTypes) : ChapterInput where
   rowPaths := secondCaseStateSetting.rowPaths
   rowWrites := secondCaseStateSetting.rowWrites
   rowOp := secondCaseStateSetting.rowOp
-  rowStored := secondCaseStateSetting.rowStored
+  constructed _ _ := none
   rowRefs := secondCaseStateSetting.rowRefs
   component := secondCaseStateSetting.component
   Carried := Lifted MT
