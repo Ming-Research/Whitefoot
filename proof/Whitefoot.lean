@@ -315,6 +315,7 @@ import Whitefoot.ThirdCase
 import Whitefoot.ThirdCaseState
 import Whitefoot.ThirdCaseExecution
 import Whitefoot.ThirdCaseChecks
+import Whitefoot.ThirdCaseBodies
 import Whitefoot.Prelude.LinkedPoints
 import Whitefoot.SecondCaseState
 import Whitefoot.StateAnswers

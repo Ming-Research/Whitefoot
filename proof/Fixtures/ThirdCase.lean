@@ -1,4 +1,4 @@
-import Whitefoot.ThirdCaseChecks
+import Whitefoot.ThirdCaseBodies
 import Fixtures.FirstCaseCorners
 
 /-! Controls for the heap program's acceptance and execution. -/
@@ -60,6 +60,14 @@ def check (v : Change) : IO Unit := do
     | _ => none
   let pts := (arrivals l ms.reverse).map (·.1)
   let q := (top m).map fun f => LinkedPoints.pointOf f.point
+  if v == .original then
+    for x in ms do
+      let some f := top x | continue
+      let pt := LinkedPoints.pointOf f.point
+      let roots := x.store.roots.filterMap fun (r, h) => match r, h with
+        | .binding _ b, .owned w => if w.allocations != 0 then some b else none
+        | _, _ => none
+      IO.println s!"owner {pt.fn} {pt.pos} {pt.phase} {roots} {frees x}"
   IO.println s!"heap {repr v}: {complete l c} {ps} {failed} {fs} {hs} {ls} {bs} {room} {len} {ownership ms} {frees m} {stopped} {q.map (·.fn)} {q.map (·.pos)} {pts.length}"
   unless complete l c && ps.length == 4 && hs == [true] && ls == [true] &&
       bs.all id && room == [true] && len == [true] && failed.isEmpty && fs.isEmpty &&
@@ -67,7 +75,15 @@ def check (v : Change) : IO Unit := do
       replies m == [(exitFn.name, [.int 8 false 12], 0, .owned (exitStatusValue 12), [])] do
     throw (IO.userError s!"heap positive control failed for {repr v}")
 
+local instance : DecidableEq Ty := Ty.decEq
+
 #eval show IO Unit from do
+  letI := L3.typeSys inv (fun _ _ _ => [])
+  let some prog := functions | throw (IO.userError "missing chapter 9 view")
+  for f in prog do
+    IO.println s!"call view {f.name} {(fnCheck prog (fun _ => overlap) f).isNone}"
+  for late in [false, true] do
+    IO.println s!"own view {late} {accepted cells answers (bodies late)} {repr (checkOwnership cells answers (bodies late))}"
   let mut failed := false
   for v in [Change.original, .longer, .smaller, .shorter, .noHeader, .noLocal, .noRequirement, .late, .four, .noRelease] do
     try check v catch err =>
