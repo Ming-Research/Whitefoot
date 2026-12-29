@@ -120,7 +120,7 @@ theorem saved {pt : SourcePt} {lo hi : Int} {refs : List (String × Held)} {insi
     pt.sourcePhase = 2 ∧ pt.inside = inside ∧ c.between pt = false := by
   simp [SourcePt.sourcePhase, SourcePt.inside, SiteCode.between, role]
 
-private theorem prepared {names : List String} {home : String → ActId}
+theorem prepared {names : List String} {home : String → ActId}
     {args : List (String × Held)} {k : List (String × Held) → SourcePt}
     (h : execRow r (readRefs home names args (fun refs => .finish (.goto (k refs)))) t acc = .ok u evs ctl) :
     u = t ∧ ∃ refs, ctl = .goto (k refs) ∧ refs.map Prod.fst = args.map Prod.fst ++ names ∧

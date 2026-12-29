@@ -1,4 +1,5 @@
 import Whitefoot.MemberSelections
+import Whitefoot.DescribeProof.LoopRows
 import Whitefoot.ConcurrencyProof.FrameReach
 
 /-!
@@ -21,24 +22,14 @@ theorem read {r : StrandReach} (plain : r.redirect = []) {s t : Store} {before a
     (ran : execRow r (readRefs home names seen fun refs => .finish (.goto (next refs))) s before =
       .ok t after (.goto dest)) :
     t = s ∧ ∃ refs, dest = next refs ∧ refs.map Prod.fst = seen.map Prod.fst ++ names ∧ Saved t home refs := by
-  induction names generalizing seen before with
-  | nil =>
-    simp only [readRefs, execRow] at ran
-    cases ran
-    exact ⟨rfl, seen, rfl, (List.append_nil _).symm, prior⟩
-  | cons n names ih =>
-    simp only [readRefs, execRow, plain] at ran
-    split at ran
-    · rename_i h _ got
-      have saved : Saved s home (seen ++ [(n,h)]) := by
-        intro x hx
-        rcases List.mem_append.mp hx with old | new
-        · exact prior x old
-        · obtain rfl := List.mem_singleton.mp new
-          exact got
-      obtain ⟨eq, refs, hdest, ns, kept⟩ := ih saved ran
-      exact ⟨eq, refs, hdest, by simp [ns], kept⟩
-    · cases ran
+  obtain ⟨eq, refs, go, ns, reads⟩ := DescribeProof.Loop.prepared ran
+  cases go
+  subst t
+  refine ⟨rfl, refs, rfl, ns, fun x hx => ?_⟩
+  rcases reads x hx with old | hit
+  · exact prior x old
+  · rw [plain] at hit
+    exact hit
 
 theorem prepare {s t : Store} {before after : List RowEvent} {r : StrandReach}
     {prm : RowParams} {src : Source} {site : SourceSite} {f : SourceFn} {pt dest : SourcePt} {a : ActId}
@@ -76,7 +67,7 @@ private theorem inherited {inside : Option MemberAt} {act : ActId} {ns : List St
     by_cases eq : n = x
     · subst x
       simpa [seenNames, List.lookup, homeIn] using look.symm
-    · exact ih (by simpa [seenNames, List.lookup, eq, Ne.symm eq] using look)
+    · exact ih (by simpa only [seenNames, List.map_cons, List.lookup_cons, beq_eq_false_iff_ne.mpr eq] using look)
 
 theorem home {w : MemberAt} {inside : Option MemberAt} {act own : ActId} {ns : List String}
     (seen : w.seen = seenNames inside act ns) (n : String) :
