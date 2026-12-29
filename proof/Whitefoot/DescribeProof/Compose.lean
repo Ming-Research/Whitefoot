@@ -507,6 +507,15 @@ theorem arrivals_described {ms : List (Machine SourcePt)} (ex : Execution (R.sta
 
 /-! ## The composition -/
 
+/-- No strand of an execution that launches no site is about to launch one:
+each runs at a point without a caller. -/
+private theorem prepares_never {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (h : RunsAt w permits src env start received m) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+    (comes : Reader.Prepares (m :: prior) s f) : StepKeepsArrival R src m prior s f := by
+  obtain ⟨_, _, _, _, launch⟩ := comes
+  rw [Others.ready_plain h ready] at launch
+  cases launch
+
 end DescribeProof
 
 open DescribeProof in
@@ -526,7 +535,8 @@ theorem piecesDescribe : PiecesDescribe := by
       enters := enters covered formed typed others rows reads parts R w permits src env start received h free m prior so
       joins := joins covered formed typed others rows R w permits src env start received h free m prior so
       since := fun _ _ ready arrives _ _ moment _ valid => moment_from (h.lands free so.execution) so.execution ready arrives moment valid
-      sites := sites formed parts R w permits src env start received h free m prior so }
+      sites := ⟨sites formed parts R w permits src env start received h.toSitePremises (.inr h.unlaunched) free m prior so,
+        fun _ _ ready comes => prepares_never (h.runsAt free (newest_reached so.execution)) ready comes⟩ }
   have viewed : RaceFreeRuns (R.started src start received) env →
       ∀ m prior, ViewedSoFar (R := R) src env start received m prior →
       (∀ s f, Ready (m.asStatements (R.code src)) s f → R.InSource src f.point →

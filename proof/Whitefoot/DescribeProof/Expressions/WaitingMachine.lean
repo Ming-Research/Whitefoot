@@ -47,7 +47,7 @@ theorem waiting_lookup_at {R : Reader} {w : Witness R} {permits : HostPermits} {
     (phase : f.point.phase = 0) {fn : SourceFn} {tree : Tree}
     (found : (R.source src).fn? f.point.fn = some fn) (stands : stmtAt fn.body f.point.pos = some tree)
     (kind : tree.stmt.prod = "atomic_stmt") {x : String} {p : Tree} (target : (x, p) ∈ atomicTargets tree.stmt)
-    {t : Store} (cut : ∀ q : Place, Readable f.readAct.1 [] q.root →
+    {t : Store} (cut : ∀ q : Place, Readable id f.readAct.1 [] q.root →
       (∀ z ∈ atomicTargets tree.stmt, q.root ≠ .binding f.readAct (binderName z.1 (f.point.pos ++ [0]))) → q.Open →
       ∀ v, t.get? q = some v → m.store.get? q = some v) :
     HandleReads m f.readAct t
@@ -77,7 +77,7 @@ theorem waiting_lookup_at {R : Reader} {w : Witness R} {permits : HostPermits} {
   obtain ⟨made_, walks⟩ := found_target plain caller found stands phase kind row
   obtain ⟨k, v, lead, u, es, place, path, passes, inside⟩ := walks (x, p) target
   rw [← code] at path
-  have result : (w.realized src env start received).result made st f =
+  have result : (w.realized src env start received).run.result made st f =
       .ok store evs (.atomicBegin o hd next) := ran.row
   obtain ⟨idx, j, b, node, a, _, at_⟩ := SharesKept.at_of owned run result
   let d := SharesKept.contextOf owned there.owned.2 run ran.frames result at_
@@ -101,11 +101,11 @@ theorem waiting_lookup_at {R : Reader} {w : Witness R} {permits : HostPermits} {
     present going pend waitingMode stack prior m ex h.landed sub live
     (fun n later suffix size g _ => idle n later (suffix.trans (List.suffix_cons _ _)) size g)).2
   rw [stored] at kept
-  have id := ExitHistory.frame_ids owned ready.1 (List.mem_of_find?_eq_some running) f
-    (by rw [ran.frames]; exact List.mem_cons_self)
-  rw [ExitOthers.strand_id running] at id
-  have since : SameOn (Readable f.act.1 []) store m.store := by
-    rw [id]
+  have own_ : f.act.1 = s :=
+    (ExitHistory.frame_ids owned ready.1 (List.mem_of_find?_eq_some running) f
+      (by rw [ran.frames]; exact List.mem_cons_self)).trans (ExitOthers.strand_id running)
+  have since : SameOn (Readable id f.act.1 []) store m.store := by
+    rw [own_]
     refine ⟨fun root near => kept.root root ?_, fun act y near => kept.act act y near⟩
     cases root <;> first | exact near | cases near
   conv => arg 4; rw [own]

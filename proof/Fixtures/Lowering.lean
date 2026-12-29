@@ -318,6 +318,9 @@ def nd (evs : List (Ev T)) (succ : List Nat) (back : Option Nat := none) (counte
 /-- A point: a function and a node. -/
 abbrev Pt := Nat × Nat
 
+/-- The lowering launches no parallel group, so no point of it is a member's. -/
+instance : PointReading Pt := {}
+
 /-- A program with the derivation's answers, which the lowering reads, the
 changes `patch` makes to the lowering's rows at some points: the code of a
 counterexample, which departs from the lowering there, or the value of an

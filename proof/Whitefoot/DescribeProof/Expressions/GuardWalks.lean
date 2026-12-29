@@ -276,7 +276,7 @@ theorem guard_checked (h : RunsAt w permits src env start received m) (tries : A
     show (atomicHeaderAt (R.params src) (R.source src) f.point f.readAct).words[seen.length]? = none
     rw [atomicHeaderBy_words]
     rfl
-  obtain ⟨check, all, each⟩ := GuardReads.attempts_checked good tries.headers h.ownership.named live found
+  obtain ⟨check, all, each⟩ := GuardReads.attempts_checked good tries.headers h.ownership.named live Realized.run_calm found
     idle mode words alone frames
   have test : header.test = (atomicHeaderAt (R.params src) (R.source src) f.point f.readAct).test := by
     have tests := congrArg Atomic.test same

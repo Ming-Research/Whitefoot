@@ -11,8 +11,8 @@ keeps the activation of each frame of each strand but for the frame a call
 puts on its strand and the frame of a strand a start adds, which execute their
 first rows next (`step_frames`). So every frame of a strand is of an activation
 that has executed a row, or does so next (`frames_arrived`). A self-tail
-transfer and an overlap site begin activations too. No row of a realized
-program begins a site (`PlainPoints.overlap_unrealized`). That no row transfers
+transfer and an overlap site begin activations too. No row of a described
+program begins a site (`DescribePremises.unlaunched`). That no row transfers
 is a hypothesis here: chapter 8's acceptance gives it at a described machine
 (`EntryRows.never_tails`).
 -/
@@ -437,9 +437,9 @@ theorem RanRow.realized {w : Witness R} {permits : HostPermits}
   obtain ⟨live, st', found', _, owes, mode, _, _⟩ := row.ready
   obtain rfl := Option.some.inj (found'.symm.trans row.found)
   obtain ⟨fn, j, node, real⟩ := realizes_at h.source.1
-    (show RunningFrame (R.started src entryStart received) env m s st' f from
+    (Realized.run_running.mpr <| show RunningFrame (R.started src entryStart received) env m s st' f from
       ⟨h.reaches, live, row.found, owes, mode, callers, row.frames⟩)
-  have ran : execRow st'.reach (Code.rowAt (w.realized src env entryStart received).code f.point f.act) m.store [] =
+  have ran : execRow st'.reach (Code.rowAt (w.realized src env entryStart received).run.code f.point f.act) m.store [] =
       .ok store events ctl := row.ran
   rw [ran] at real
   exact ⟨fn, j, node, real⟩

@@ -277,10 +277,11 @@ theorem host (s : StrandId) : HostWalk s (fun _ m : Machine P => Keyed m) where
   produced := fun _ h _ _ _ => h.keep rfl rfl
   hostEnded := fun h => h.keep rfl rfl
 
+theorem start [Code C P] (c : C) : Keyed (Machine.start c : Machine P) := by
+  simp only [Keyed, Machine.start, Machine.startAt, List.map_map, Function.comp_def]
+
 theorem reached [Code C P] {c : C} {env : Env} (path : Reaches c env (Machine.start c) m) : Keyed m := by
-  have entry : Keyed (Machine.start c : Machine P) := by
-    simp only [Keyed, Machine.start, Machine.startAt, List.map_map, Function.comp_def]
-  refine reaches_invariant Keyed entry ?_ path
+  refine reaches_invariant Keyed (start c) ?_ path
   intro u v src _ h step
   exact (stepWalk c env src.concerns).source (host src.concerns) h step
 
@@ -303,4 +304,17 @@ theorem Keyed.walk? (h : Keyed m) {o : ObjId} {v : Obj} (found : m.obj? o = some
     simp at none
 
 end ObjectWalks
+
+/-! ## At a machine of a run -/
+
+section
+variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
+
+theorem SeqRun.At.keyed (h : R.At m) : ObjectWalks.Keyed m := by
+  refine h.invariant ObjectWalks.Keyed (ObjectWalks.start R.code) fun u v src here old goes => ?_
+  exact StepWalk.goes (ObjectWalks.stepWalk R.code R.env src.concerns) (ObjectWalks.host src.concerns)
+    old rfl rfl (here.steps goes) (fun _ _ k => k.keep rfl rfl) fun _ _ _ _ _ _ => old
+
+end
+
 end Kernel

@@ -83,8 +83,8 @@ theorem instance_present (borrows : HostArgumentBorrowsPresent)
   obtain ⟨live, st', found', _, owes, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (found'.symm.trans found)
   obtain ⟨reach, history⟩ := H.runs.owned
-  exact call_targets (A := w.realized src env start received) reach history
-    ⟨H.reach, live, found, owes, mode, callers, frames⟩ ran x p keys (passed _ mem)
+  exact call_targets (A := (w.realized src env start received).run) reach history
+    (Realized.run_running.mpr ⟨H.reach, live, found, owes, mode, callers, frames⟩) ran x p keys (passed _ mem)
 
 /-- Apply the same test to the whole argument list or just the suffix
 after an update. Only the supplied entry retains all the bindings. -/

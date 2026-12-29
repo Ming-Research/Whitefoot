@@ -706,11 +706,11 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
       split at live <;> contradiction
   all_goals cases hr
 
-private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
-    (hseq : R.prog.sequential = true) (hr : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
+    (hseq : R.prog.sequential = true) (hr : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle)
     (reach : R.Reached m) {s : StrandId}
     {st : Strand P} {f : Frame P} (hc : Clean st) (hf : st.frames = f :: fs)
-    (run : RunningFrame R.code R.env m s st f) (h : Safe m (f :: fs))
+    (run : R.Running m s st f) (h : Safe m (f :: fs))
     {e : List Effect} (he : rowStep R.code R.env m {st with steps := st.steps + 1} = .next m' e) :
     Inv m' := by
   obtain ⟨fn, j, node, hrz⟩ := realizes_at reach.1 run
@@ -734,9 +734,9 @@ private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
         exact older_row st.reach hc.writes _ (h.older .shared) hx
       intro q v mem
       obtain ⟨_, _, _, _, rf⟩ := Hold.row_facts reach run hx
-      have wf := reachableWellFormed C P R.code R.env m run.1
+      have wf := reach.2.2.1.wellFormed
       have root := Store.root?_of_mem
-        (Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup run.1⟩ hx).1 mem
+        (Reachability.Clean.row _ ⟨wf.2.1, reach.2.2.1.activationIds_nodup⟩ hx).1 mem
       cases k with
       | shared => contradiction
       | word =>
@@ -779,9 +779,9 @@ private theorem goto_frames {st : Strand P} {g : Frame P} {rest : List (Frame P)
 /-- At every machine a realized run of a sequential program reaches, each
 state holds handles only of objects with a smaller number, where the states
 its entry's call brings do. -/
-theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} (busy : ∀ pt, R.idle pt = false)
     (hseq : R.prog.sequential = true) (agreed : ∀ x, R.Reached x → R.AgreedRun x)
-    (hr : RowsKeepHandles R) (bare : HostValuesHoldNoHandle R)
+    (hr : R.RowsKeepHandles) (bare : R.HostValuesHoldNoHandle)
     (given : ∀ (i : Nat) (x : StartObject), (Code.entryStart (P := P) R.code).objects[i]? = some x → ∀ o ∈ x.value.handles, o.2 < i)
     (reach : R.Reached m) : StatesOlder m.store := by
   refine (reach.invariant Inv ?_ ?_).1
@@ -802,8 +802,12 @@ theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
       obtain ⟨i, rfl, lt⟩ := (Code.entryStart_formed (P := P) R.code).known o (List.count_pos_iff.mp some_)
       rw [Machine.start_counts, ite_eq_left rfl]
       exact lt
-  · intro x y src here _ inv step
+  · intro x y src here _ inv goes
     have pathx := here.2.2.1
+    have step : stepAt R.code R.env x src = some y := by
+      cases pathx.steps goes with
+      | honest step => exact step
+      | shift sh => exact (Bool.false_ne_true ((busy sh.f.point).symm.trans sh.waits)).elim
     cases src
     case host s =>
       obtain ⟨t, k, dest, writes, next, live, _, mem, sid, _, mode, _⟩ := HostCalls.produced_strands step
@@ -857,7 +861,7 @@ theorem statesOlder {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P 
         | nil => simp [rowStep, hf] at hs
         | cons f fs =>
           rw [hf] at h
-          exact row hseq hr bare here hc hf ⟨pathx, hend, hst, hp, mode, fs, hf⟩ h hs
+          exact row hseq hr bare here hc hf ⟨⟨pathx, busy f.point, pathx.calm exh⟩, hend, hst, hp, mode, fs, hf⟩ h hs
       · have mem : st ∈ x.strands := List.mem_of_find?_eq_some hst
         have reach : R.Reached x := here
         obtain ⟨g, rest, frames, _⟩ := StackOrder.waitingPlaces reach mem mode

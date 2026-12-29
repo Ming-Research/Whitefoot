@@ -310,6 +310,11 @@ instance : PointReading SourcePt where
   statement pt := if pt.callAct?.isSome then
       { pt with phase := if pt.phase == discardPhase then discardPhase else 0, caller := none }
     else { pt with phase := pt.sourcePhase, caller := none }
+  plain pt := pt.callAct?.isNone && pt.inside.isNone
+  plain_act pt a plain := by
+    obtain ⟨call, inside⟩ := Bool.and_eq_true_iff.mp plain
+    rw [Option.isNone_iff_eq_none.mp call, Option.isNone_iff_eq_none.mp inside]
+    rfl
 
 /-- A point that is no member's is read in its frame's own activation, as
 itself. -/

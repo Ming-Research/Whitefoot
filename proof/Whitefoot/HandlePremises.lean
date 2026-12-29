@@ -231,11 +231,12 @@ def Control.countsCarried {P : Type} : Control P → Bool
   | _ => true
 
 /-- `RowsKeepHandles` gives the first part of `HandlesNotMade.rows` at every
-control whose handles it counts. -/
+control whose handles it counts, up to the first launch that takes a site's
+permission. #2118 owes it afterwards. -/
 def KeptRowsMakeNoHandle : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m₀ : Machine P) (st : Strand P)
+  ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m m₀ : Machine P) (st : Strand P)
     (f : Frame P) (callers : List (Frame P)) (fn j : Nat) (s' : Store) (evs : List RowEvent) (ctl : Control P),
-    RowsKeepHandles R → StepTaken R.code R.env m m₀ st.id → st ∈ m₀.strands → st.mode = .run →
+    RowsKeepHandles R → NoneTaken m₀ → StepTaken R.code R.env m m₀ st.id → st ∈ m₀.strands → st.mode = .run →
     st.pending = [] → st.frames = f :: callers → R.nodeOf f.point = some (fn, j) →
     R.result m₀ st f = .ok s' evs ctl → ctl.countsCarried = true →
     ∀ o, (storeHandles s' ++ ctl.handles).count o ≤ (storeHandles m₀.store).count o

@@ -161,8 +161,8 @@ theorem update_present (H : Known w permits src env start received m prior) (rea
   obtain ⟨live, st', found', _, owes, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (found'.symm.trans found)
   obtain ⟨reach, history⟩ := H.runs.owned
-  exact call_targets (A := w.realized src env start received) reach history
-    ⟨H.reach, live, found, owes, mode, callers, frames⟩ ran x p keys
+  exact call_targets (A := (w.realized src env start received).run) reach history
+    (Realized.run_running.mpr ⟨H.reach, live, found, owes, mode, callers, frames⟩) ran x p keys
     (List.mem_append_left _ (List.mem_cons_of_mem _ mem))
 
 /-- Take the remaining arguments, retaining the target's value under the name

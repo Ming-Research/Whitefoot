@@ -317,7 +317,7 @@ theorem row_bound {w : Witness R} {permits : HostPermits} {made : Machine Source
       refValid m.trace (.binding act x) = true) : Bound m store act args := by
   obtain ⟨_, _, _, real⟩ := row.realized h
   exact ⟨stored, entering_distinct h.source.1.2.2.2.2.2.2.2.2.1 enters real,
-    fun x => StatementBindings.fresh_root (R := w.realized src env entryStart received)
+    fun x => StatementBindings.fresh_root (R := (w.realized src env entryStart received).run)
       h.source row.ran new x,
     valid (PlaceFrame.reached h.reaches).1⟩
 
