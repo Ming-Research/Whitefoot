@@ -304,18 +304,18 @@ theorem clearing_installation {w : Witness R} {permits : HostPermits} {g : Frame
       Replaced (R.started src start received) made installed y.id g ps ∧
       (m.ended = none → installed.ended = none) ∧ installed.trace.toList <+: m.trace.toList ∧
       (∀ x, lastBind m.trace (.binding g.act x) = lastBind installed.trace (.binding g.act x)) ∧
-      g.act.1 = y.id ∧ ∃ old, g.act ≠ old ∧ (∀ j ∈ y.pending, Cleanup old j) ∧
+      g.act.1 = y.id ∧ ∃ old, g.act ≠ old ∧ (∀ j ∈ ps, Cleanup old j) ∧ (∀ j ∈ y.pending, Cleanup old j) ∧
         ∀ a : ActId, a.1 = y.id → a ≠ old → ∀ x,
           m.store.root? (.binding a x) = installed.store.root? (.binding a x) := by
   induction path with
   | installed step _ _ row =>
     obtain ⟨actor, old, ne, jobs⟩ := initial_cleanup (h.earlier ex (List.suffix_refl _)) row
     exact ⟨_, _, _, _, _, List.suffix_refl _, List.suffix_refl _, step, row, id, List.prefix_refl _,
-      (fun _ => rfl), actor, old, ne, jobs, fun _ _ _ _ => rfl⟩
+      (fun _ => rfl), actor, old, ne, jobs, jobs, fun _ _ _ _ => rfl⟩
   | @more m n prior st y from_ path due step present same _ ih =>
     have earlier := (execution_tail ex).2
     have live0 := running_of_stepAt step
-    obtain ⟨_, _, _, _, _, sub, before, put, row, live, grows, bindings, actor, old, ne, jobs, copies⟩ :=
+    obtain ⟨_, _, _, _, _, sub, before, put, row, live, grows, bindings, actor, old, ne, initial, jobs, copies⟩ :=
       ih (h.earlier ex (List.suffix_refl _)).toLandsAt earlier
     obtain ⟨mem, below, top⟩ := clearing_top path
     have reach := newest_reached earlier
@@ -334,7 +334,7 @@ theorem clearing_installation {w : Witness R} {permits : HostPermits} {g : Frame
     have after := strand?_of_nodup (strandIds_nodup (newest_reached ex)) present
     rw [same] at after ⊢
     refine ⟨_, _, _, _, _, sub.trans (List.suffix_cons _ _), before.trans (List.suffix_cons _ _),
-      put, row, fun _ => live live0, grows.trans ?_, (fun x => ?_), actor, old, ne, ?_⟩
+      put, row, fun _ => live live0, grows.trans ?_, (fun x => ?_), actor, old, ne, initial, ?_⟩
     · rw [trace, Array.toList_append]
       exact List.prefix_append _ _
     · rw [trace, last_elsewhere x es m.trace apart, bindings]
@@ -386,7 +386,7 @@ theorem record_outside {w : Witness R} {permits : HostPermits} {s : StrandId} {a
     · cases eq
       rw [← same, read_ready h ready, entry]
       obtain ⟨_, st, found, _, _, _, rest, frames⟩ := ready
-      have mem : t ∈ m.strands := List.mem_of_find?_eq_some found
+      have mem := List.mem_of_find?_eq_some found
       rw [begun] at mem ⊢
       have here : f ∈ st.frames := by rw [frames]; exact List.mem_cons_self
       obtain rfl := List.mem_singleton.mp mem
