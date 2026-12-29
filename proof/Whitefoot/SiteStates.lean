@@ -270,7 +270,8 @@ unsigned value the conclusion already follows from the type. -/
 def quotientClause (f : Nat → ResultFact) : Option RangeClause := do
   let .whenG (.cmp .le (.sub a (.mul _ b)) _) (.plain (.cmp .le q _)) := f 0 | none
   let j := Term.name "%quotient bound"
-  return { name := "", binders := [⟨"%quotient bound", tK 0, tK (2 ^ 64)⟩],
+  return {
+    name := "", binders := [⟨"%quotient bound", tK 0, tK (2 ^ 64)⟩],
     guards := [rLe (.sub a (.mul (.add j (tK 1)) b)) (tK (-1))], concl := [rLe q j] }
 
 /-- The facts at one occurrence, over its operands' values. -/
@@ -349,7 +350,7 @@ def selectedFamilies {σ : StateSetting} (st : State σ) (ps : List Stated) (g :
   let lits := first ++ Der.implLits ((inst ++ below).map (·.2))
   let mut out := st
   for (f, c, var, q) in families do
-    let ctx : Ctx := { cond := f.cond }
+    let ctx : ObligationProblem.Ctx := { cond := f.cond }
     let some r := (termTr E ctx q).toOption | continue
     let some e := (r.num E ctx).toOption | continue
     let [(a, 1)] := e.coeffs | continue
@@ -402,8 +403,9 @@ def siteActs {src : Source} (st : SiteState src) (acts : List (Act (siteStateSet
 /-- Evaluate each edge before its join, header, invariant or call. -/
 def siteTransfer {src : Source} (derives : SiteState src → Obligation → Bool)
     (lookup : SPt → Option (SiteState src)) (into : Into (siteStateSetting src) SPt) : Option (SiteState src) :=
-  let apply := fun p acts => (lookup p).map fun st => siteActs st acts
-  let out := match into with
+  let apply (p : SPt) (acts : List (Act (siteStateSetting src))) : Option (SiteState src) :=
+    (lookup p).map fun st => siteActs st acts
+  let out : Option (SiteState src) := match into with
     | .entry sig => some (stateAtEntry _ sig)
     | .step p acts => apply p acts
     | .join j f ins => do
@@ -413,7 +415,7 @@ def siteTransfer {src : Source} (derives : SiteState src → Obligation → Bool
     | .header p acts h => (apply p acts).map fun st => header _ derives st h
     | .continuation p before info after =>
       (apply p before).map fun st => siteActs (callContinuation _ st info) after
-    | .invariant p acts inv site => (apply p acts).map fun st => st.localInvariant derives inv site
+    | .invariant p acts inv site => (apply p acts).map fun st => State.localInvariant st derives inv site
   out.map State.readMeasures
 
 def siteStatesOf {src : Source} (c : SrcCode (siteStateSetting src)) (derives : SiteState src → Obligation → Bool) :
