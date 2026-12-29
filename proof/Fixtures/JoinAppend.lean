@@ -35,7 +35,9 @@ local instance : DecidableEq Ty := Ty.decEq
 to the call. Index 1 denotes join, 2 denotes append, and 3 is a duplicate
 declaration used to check that signature equality cannot select the target. -/
 private def waitingChecks (p : Prog) (direct : Bool) (name : String)
-    (g f : Frame SourcePt) (s t : Store) : Bool := Id.run do
+    (g f : Frame (CallPoint SourcePt)) (s t : Store) : Bool := Id.run do
+  let .source callerPt := g.point | return false
+  let .enter 4 := f.point | return false
   let some app := p.spec? name | return false
   let sig := app.fn.boundary
   let x := binderName "a" [0]
@@ -64,7 +66,7 @@ private def waitingChecks (p : Prog) (direct : Bool) (name : String)
   let held := fun store upper (origin : Option WaitEdge) =>
     waitsHeld p.input.cells prog (fun _ _ _ => false) store 0 2 g.act upper f.act f.dests origin
   let expected := [a, a.below [Layout.len], b, b.below [Layout.len]]
-  return g.point.pos == [4] && f.dests == [Place.binding g.act d] &&
+  return callerPt.pos == [4] && callerPt.phase == 15 && f.dests == [Place.binding g.act d] &&
     sig.row == [⟨.writes, "destination", [.part .free], false⟩,
       ⟨.writes, "destination", [.measure "len"], false⟩, ⟨.writes, "source", [.part .filled], false⟩,
       ⟨.writes, "source", [.measure "len"], false⟩] &&
