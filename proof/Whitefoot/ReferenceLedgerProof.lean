@@ -503,7 +503,7 @@ targets listed for the point: that of the statement that bound it last, or
 what it had where the function began. A member that is a call evaluates its
 operands in the activation that launched it, and one that has ended names
 nothing. -/
-def RefersAsListed (prm : RowParams) (src : Source) (L : Ledger) (act : ActId) (pt : SourcePt) : Prop :=
+def AllReferencesListed (prm : RowParams) (src : Source) (L : Ledger) (act : ActId) (pt : SourcePt) : Prop :=
   (∀ a, pt.caller ≠ some (.call a)) → (∀ v, pt.caller = some (.member v) → pt.phase ≠ memberReturnPhase) →
     ∀ w, flowOf prm src pt = some w → w.closed = true → ∀ r, (L.now w.reads act r).target ∈ w.at_ (w.nodeAt pt) r
 
@@ -518,7 +518,7 @@ namespace FollowedRefs
 
 /-- The relation, with what a step of it needs. -/
 def Listed (prm : RowParams) (src : Source) (L : Ledger) (act : ActId) (pt : SourcePt) : Prop :=
-  pt.Rooted ∧ RefersAsListed prm src L act pt
+  pt.Rooted ∧ AllReferencesListed prm src L act pt
 
 section
 
@@ -1259,7 +1259,7 @@ open FollowedRefs
 
 /-- A run launches at phase zero. A loop launches at the point reached after
 its bounds have been read. Neither is a call member or a returning member. -/
-private theorem siteNode {c : SiteCode} {pt : SourcePt} {s : SourceSite}
+theorem siteNode {c : SiteCode} {pt : SourcePt} {s : SourceSite}
     (site : c.siteAt pt = some s) (rooted : pt.Rooted) (w : RefFlow) :
     s.fn = pt.fn ∧ w.nodeAt pt = s.launchNode ∧ (∀ a, pt.caller ≠ some (.call a)) ∧
       (∀ v, pt.caller = some (.member v) → pt.phase ≠ memberReturnPhase) := by
@@ -1630,7 +1630,7 @@ from there. -/
 theorem referencesFollowed (base : SourceCodeK) (texts : ReaderTexts base.params base.source) {start : EntryStart}
     {received : start.Formed} {env : Env} {m : Machine SourcePt} {L : Ledger}
     (h : Followed ⟨siteCodeOf base, start, received⟩ env m L) (runs : m.ended = none) :
-    StandingFrames.On (RefersAsListed base.params base.source L) m := fun y hy g hg =>
+    StandingFrames.On (AllReferencesListed base.params base.source L) m := fun y hy g hg =>
   (((referencesListed (c := ⟨siteCodeOf base, start, received⟩) (sitesNoOutputs base) (sitesKeepReferences base) ⟨texts.supplied⟩ h).2 runs) y hy g hg).2
 
 /-- At any node, the ledger and the list cross the same header before a
@@ -1657,7 +1657,7 @@ theorem Ledger.listedAfterHeader {L : Ledger} {g : Frame SourcePt} {w : RefFlow}
   · exact .inl rfl
 
 private theorem listedAtNode {prm : RowParams} {src : Source} {L : Ledger} {g : Frame SourcePt}
-    (listed : RefersAsListed prm src L g.act g.point) (calls : ∀ a, g.point.caller ≠ some (.call a))
+    (listed : AllReferencesListed prm src L g.act g.point) (calls : ∀ a, g.point.caller ≠ some (.call a))
     (ends : ∀ v, g.point.caller = some (.member v) → g.point.phase ≠ memberReturnPhase) {w : RefFlow}
     (flow : flowOf prm src g.point = some w) (r : String) :
     w.targetsAt (w.nodeAt g.point) r = [none] ∨

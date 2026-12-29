@@ -192,7 +192,7 @@ theorem Pending.returned {f : Frame SourcePt} {t : Strand SourcePt} {fs : List (
     | binding b name =>
       have ne : b ≠ f.act := fun eq => safe value got p mem name (by rw [root, eq])
       simp [ne]
-    | _ => rfl
+    | _ => simp
   have cleared := (Ledger.atReturn live frame flow away role member last due writer).1
   obtain ⟨_, refs, headers⟩ := Ledger.atReturn live frame flow away role member last due recipient
   refine ⟨.step (s := .strand t.id) past step, by simpa using cleared, ?_, ?_, headers⟩
