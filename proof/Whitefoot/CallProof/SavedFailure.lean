@@ -756,6 +756,17 @@ theorem resultUntouchedAppend {sources : List StepSource}
     obtain ⟨alone, tail⟩ := (untouchedCons step rest).1 early
     exact (untouchedCons step (rest.append path)).2 ⟨alone, ih path tail last⟩
 
+/-- Every initial segment of a covered execution inherits its isolation. -/
+theorem resultUntouchedPrefix {early later : List StepSource} {u : Machine P}
+    (rest : Confluence.Path (stepAt c env) n later u)
+    (whole : ResultUntouched c env m (early ++ later) u q) :
+    ResultUntouched c env m early n q := by
+  intro pre src post a b eq path step tail
+  exact whole pre src (post ++ later) a b (by rw [eq, List.append_assoc]; rfl)
+    path step (tail.append rest)
+
+#print axioms resultUntouchedPrefix
+
 /-- Complete the forwarding atomic statement and follow any prefix of its
 cleanup, stopping before executing the continuation's row. -/
 theorem savedFailureAfterAtomicEnd {f : Frame P} {name : String} {next : P}
