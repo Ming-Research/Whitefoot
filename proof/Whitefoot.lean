@@ -1650,6 +1650,7 @@ import Whitefoot.StatementCover
 import Whitefoot.CalleeCover
 import Whitefoot.CalleeRows
 import Whitefoot.CalleeHistory
+import Whitefoot.CalleeRoles
 import Whitefoot.CellStatements
 import Whitefoot.CalleeStatements
 import Whitefoot.SourceSiblings
