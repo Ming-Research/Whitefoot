@@ -1690,6 +1690,7 @@ import Whitefoot.KnownReferents
 import Whitefoot.RowWalks
 import Whitefoot.LedPlaces
 import Whitefoot.DescribeStatements
+import Whitefoot.DescribeStatements.Began
 import Whitefoot.DescribeStatements.Common
 import Whitefoot.DescribeStatements.Premises
 import Whitefoot.DescribeStatements.Formed
@@ -1787,6 +1788,7 @@ import Whitefoot.DescribeProof.ClauseReads.OwedReads
 import Whitefoot.DescribeProof.ClauseReads.ParameterNames
 import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
 import Whitefoot.DescribeProof.ClauseReads.Return
+import Whitefoot.DescribeProof.ClauseReads.Host
 import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 import Whitefoot.DescribeProof.ClauseReads.PassedTyped
 import Whitefoot.DescribeProof.ClauseReads.EntryFree
@@ -1965,6 +1967,7 @@ import Whitefoot.DescribeProof.OwnWriteTyped
 import Whitefoot.DescribeProof.EdgeBegins
 import Whitefoot.DescribeProof.WritesFollow
 import Whitefoot.DescribeProof.EntrySteps
+import Whitefoot.DescribeProof.PointsLaid
 import Whitefoot.DescribeProof.EntryWay
 import Whitefoot.DescribeProof.DeclaredCalls
 import Whitefoot.DescribeProof.InstanceArguments
@@ -1985,6 +1988,12 @@ import Whitefoot.DescribeProof.EntryFrame
 import Whitefoot.DescribeProof.EntryGiven
 import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.DescribeProof.EntriesProof
+import Whitefoot.DescribeProof.FrameLevels
+import Whitefoot.DescribeProof.ReturnEntry
+import Whitefoot.DescribeProof.SuppliedEntry
+import Whitefoot.DescribeProof.SuppliedReferences
+import Whitefoot.DescribeProof.SuppliedReturns
+import Whitefoot.DescribeProof.ClosedStates
 import Whitefoot.DescribeProof.InPlaceCalls
 import Whitefoot.DescribeProof.InPlaceReturns
 import Whitefoot.StateProof.StoresAlike
