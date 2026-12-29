@@ -30,6 +30,18 @@ variable {T K C P Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code 
   {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool} {vm : ViewMap} {nodeOf : P → Option (Nat × Nat)}
   {val : Machine P → Frame P → Valuation} {N : Nat}
 
+/-- The provider only checked paths for the strand selected at this turn. -/
+theorem incoming {sources : Nat → StepSource} (path : SelectedPrefix c env ms sources N)
+    {j : Nat} (lt : j < N)
+    (paths : ∀ s st g act gn k gf gb site callee, BeginsAt c env (ms j) s st g (ms (j + 1)) act →
+      sources j = .strand s →
+      AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
+      boundaryOf prog site.callee = some callee →
+      PassedPathsStand r (ms j) g gn k callee site.args (ms (j + 1)) act) :
+    PassedOn c env prog r ms j := by
+  intro s st g act gn k gf gb site callee begins
+  exact paths s st g act gn k gf gb site callee begins
+
 /-- The step at every turn up to `N`, in turn. The machines before a turn give
 their facts from its earlier turns. -/
 theorem replay (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c env ms N) (ordered : NoneTaken (ms N))
