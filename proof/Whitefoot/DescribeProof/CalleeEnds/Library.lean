@@ -64,7 +64,7 @@ theorem library_result {R : Reader} {src : SourceProgram} {env : Env} {start : E
     obtain ⟨_, listed⟩ := entered.listed args he
     have free : referentBinding e.name = none := plain _ listed
     rw [run.act, ← own]
-    exact EntryRows.parameter_place free
+    exact EntryRows.parameter_place (entry := first.store) (opened := []) (act := f.readAct) free
   · intro closing
     exact close_transfer laws reads decl contract ctx resultTy shape entered.formed named args ending final value
       (closed s under n later h rs atEnd ret info.callee sig ty written run.point (closes closing) run.declared) closing
