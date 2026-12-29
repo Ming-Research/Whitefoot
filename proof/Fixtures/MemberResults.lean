@@ -40,8 +40,9 @@ def problems (expr : String) (apart high : Bool) : List String := Id.run do
   let some f := src.fn? "probe" | return [label ++ ": no function"]
   let m := SoloMember.iteration [0]
   let owed := m.unproved params src f (soloCode params src f [m])
-  let sites := (sitesOf params src).filter fun s => s.fn == "probe" && s.first == [0]
-  let granted := sites.any fun s => s.form == (if apart then .certified else .loop)
+  -- The loop comes first. Its judgment precedes the search for runs inside it.
+  let granted := (loopSite params src f [] [] [0]).any fun s =>
+    s.first == [0] && s.form == (if apart then .certified else .loop)
   let verdict := (certifiedOf src).map fun l => l.verdict params src
   let right := match apart, verdict with
     | false, [] => true
@@ -54,7 +55,10 @@ def problems (expr : String) (apart high : Bool) : List String := Id.run do
 #eval show IO Unit from do
   let rows := ["i / 2_u64", "n / d", "i % 2_u64", "ishr(i, 1_u32)", "i +wrap 1_u64",
     "i *wrap 2_u64", "i -sat 2_u64", "imin(i, 3_u64)", "iand(i, 3_u64)", "i +checked 1_u64"]
-  let failures := rows.flatMap fun row => [false, true].flatMap fun cert => [false, true].flatMap (problems row cert)
-  unless failures.isEmpty do throw <| IO.userError ("\n".intercalate failures)
+  for row in rows do
+    let start ← IO.monoMsNow
+    let failures := [false, true].flatMap fun cert => [false, true].flatMap (problems row cert)
+    unless failures.isEmpty do throw <| IO.userError ("\n".intercalate failures)
+    IO.println s!"{row} took {(← IO.monoMsNow) - start} ms"
 
 end MemberResults

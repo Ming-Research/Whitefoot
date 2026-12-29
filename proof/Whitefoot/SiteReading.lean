@@ -192,8 +192,8 @@ def targetsAt (n : FlowNode) (r : String) : List (Option TargetPlace) :=
 
 /-- The places a `place` node at a position may name: one, or, through a
 reference variable, one for each target the variable may have there
-(`MemberCtx.targetsAt`), none standing for one this reading does not resolve. What
-a `match` or an atomic statement binds has none (#2208). -/
+(`MemberCtx.targetsAt`), none standing for one this reading does not resolve. Owned Result payloads
+can supply offsets. Reference payloads and atomic bindings remain outside this reading (#2208). -/
 def placesAt (p : SPos) (t : Tree) (entry : Bool := c.toFnReads.entryOffsets p) : List (Option ResolvedPlace) :=
   match through? c.f p t with
   | some r => (c.targetsAt (p, 0) r).map fun q => c.readFrom p t (q.bind c.fromOutside) entry

@@ -239,7 +239,10 @@ def expr (d : SiteTypes) (prm : RowParams) (src : Source) (env : List (String ×
   | _ => ordinary ()
 
 def bindings (d : SiteTypes) (src : Source) (f : SourceFn) (prm : RowParams) : List (String × MT) :=
-  bindingsWith f (d.params src f.name) d.base.field (d.expr prm src)
+  bindingsWith f (d.params src f.name) d.base.field (d.expr prm src) fun t tag fld =>
+    match t with
+    | .owned (.named (.prelude "Result") ..) => (d.base.payloadField t tag fld).map Prod.snd
+    | _ => none
 
 def exprAt (d : SiteTypes) (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
   let tys := d.bindings src f prm

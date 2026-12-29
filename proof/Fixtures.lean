@@ -103,6 +103,10 @@ import Fixtures.DerivedSites
 import Fixtures.NestedSites
 import Fixtures.SiteCertificates
 import Fixtures.SiteComparisons
+import Fixtures.SiteCornerCertificates
+import Fixtures.SiteCornerOverlaps
+import Fixtures.SiteCornerRefusals
+import Fixtures.SiteCornerRuns
 import Fixtures.SiteCornersTesting
 import Fixtures.SiteLaunches
 import Fixtures.LaunchReferences
