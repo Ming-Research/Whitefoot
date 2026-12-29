@@ -677,7 +677,7 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
       generalize says R hist' m₂.strands = Θ at put ⊢
       rw [eq]
       exact (put.trans (.setStrand _ _)).weaken (fun _ h => h) (fun _ h => h) fun o => by
-        simp [Control.carried_ret]
+        simp [Control.carried_ret, Held.handleList]
     have exact_ : Visits (releaseWalk R.tc t v) v := ReleaseWalks.releaseWalk_perm (cells_lawful T.reach) fit
     refine T.count.one T.live T.nodup mv T.row.hmem rfl (by exact rfl) strands rfl (fun q => ?_) (fun _ h no => (no h).elim)
       ⟨?_, fun p hp => ?_⟩ (fun _ h => by cases h) (fun q _ owes => (owes.not_empty T.row.hpend0).elim)
