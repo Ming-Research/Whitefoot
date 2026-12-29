@@ -14,19 +14,20 @@ namespace Kernel.FormedRows
 open RenderInv DeliveryProof ReadRecords
 
 private theorem good_record {kind : RecordKind} {bs : Bytes} {t : Tree} {toks : List Tok}
-    (record : judgeRecord kind bs = .derived t toks) : Good t := by
+    (record : judgeRecord kind bs = .derived t toks) : ReadRecords.Good t := by
   obtain ⟨all, flat, der⟩ := judgeRecord_derived record
   obtain ⟨shape, tokens⟩ := (recognitionExact _ toks).1 (start_isSome kind) t der
   have name : t.prod = kind.start := by
     obtain ⟨_, _, eq, _, _⟩ := inv_ref shape
     cases eq
     rfl
-  refine ⟨by rw [name]; exact shape, fun x hx => (judged_tokens lexShaped all x ?_).1⟩
-  rw [flat, ← tokens]
-  exact hx
+  refine ⟨by rw [name]; exact shape, ?_⟩
+  intro x hx
+  have mem : x ∈ (segJudged kind bs).flatMap (·.2) := by rw [flat, ← tokens]; exact hx
+  exact (judged_tokens lexShaped all x mem).1
 
 private theorem good_fn {prm : RowParams} {src : Source} (formed : SourceFormed prm src)
-    {f : SourceFn} (mem : f ∈ src.fns) : ∃ d, Good d ∧ d.prod = "fn_decl" ∧ readFn d = f := by
+    {f : SourceFn} (mem : f ∈ src.fns) : ∃ d, ReadRecords.Good d ∧ d.prod = "fn_decl" ∧ readFn d = f := by
   obtain ⟨d, hd, prod, read⟩ := formed.functions f mem
   obtain ⟨_, _, _, _, record, item, hi, child⟩ := formed.derived d hd
   have nonempty : item.prod ≠ "" := by
@@ -40,7 +41,7 @@ private theorem good_fn {prm : RowParams} {src : Source} (formed : SourceFormed 
       cases someProd
   exact ⟨d, ((good_record record).kid hi nonempty).kid child (by rw [prod]; decide), prod, read⟩
 
-private theorem node_ok_of {q : String} {ks : List Tree} (h : Good (.node q ks)) : NodeOK q ks := by
+private theorem node_ok_of {q : String} {ks : List Tree} (h : ReadRecords.Good (.node q ks)) : NodeOK q ks := by
   apply ok_node
   apply shapes_ok h.shapes _ _ List.mem_cons_self _ (.refl _)
   intro t ht
@@ -55,12 +56,12 @@ private theorem first_block {n x : Tree} (h : x ∈ (bracedBlocks n.kids).headD 
 
 /-- A position holds either a statement or a chained value conditional. -/
 structure Statement (s : Tree) : Prop where
-  good : Good s
+  good : ReadRecords.Good s
   name : s.prod ∈ stmtNames ∨ s.prod = "value_if"
 
-private theorem wrapped_statement {n : Tree} (h : Good n) (p : n.prod = "stmt") : Statement n.stmt := by
+private theorem wrapped_statement {n : Tree} (h : ReadRecords.Good n) (p : n.prod = "stmt") : Statement n.stmt := by
   cases n with
-  | leaf => cases p
+  | leaf => simp [Tree.prod] at p
   | node q ks =>
     change q = "stmt" at p
     subst q
@@ -74,16 +75,16 @@ private theorem wrapped_statement {n : Tree} (h : Good n) (p : n.prod = "stmt") 
     have mem : s ∈ (Tree.node "stmt" [s]).kids := List.mem_cons_self
     exact ⟨h.kid mem ne, .inl (h.among (q := "stmt") rfl mem ne stmtNames (by decide +kernel))⟩
 
-private theorem block_statement {n x : Tree} {b : List Tree} (h : Good n)
+private theorem block_statement {n x : Tree} {b : List Tree} (h : ReadRecords.Good n)
     (hb : b ∈ bracedBlocks n.kids) (hx : x ∈ b) (hw : Wrapped b) : Statement x.stmt := by
   obtain ⟨_, eq⟩ := hw x hx
   have prod : x.prod = "stmt" := by rw [eq]; rfl
   exact wrapped_statement (h.kid (mem_bracedBlocks hb hx) (by rw [prod]; decide)) prod
 
-private theorem arm_statement {a x : Tree} (ha : Good a) (prod : a.prod = "arm")
+private theorem arm_statement {a x : Tree} (ha : ReadRecords.Good a) (prod : a.prod = "arm")
     (hx : x ∈ (bracedBlocks a.kids).headD []) : Statement x.stmt := by
   cases a with
-  | leaf => cases prod
+  | leaf => simp [Tree.prod] at prod
   | node q ks =>
     cases (node_ok_of ha).2.2.2.1 prod with
     | arm plain op cl wrapped _ =>
@@ -91,7 +92,7 @@ private theorem arm_statement {a x : Tree} (ha : Good a) (prod : a.prod = "arm")
       simp only [Tree.kids, eq, List.headD_cons] at hx
       exact block_statement ha (by rw [Tree.kids, eq]; exact List.mem_cons_self) hx wrapped
 
-private theorem braces {n : Tree} {b : List Tree} (h : Good n)
+private theorem braces {n : Tree} {b : List Tree} (h : ReadRecords.Good n)
     (kind : n.prod ∈ ["if_stmt", "value_if", "loop_stmt", "for_stmt", "atomic_stmt"])
     (hb : b ∈ bracedBlocks n.kids) : Wrapped b := by
   cases n with
@@ -122,7 +123,7 @@ private theorem braces {n : Tree} {b : List Tree} (h : Good n)
          simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
          rcases hb with rfl | rfl <;> assumption)
 
-private theorem in_form {n x : Tree} {b : List Tree} (h : Good n) (hb : b ∈ formBlocks n)
+private theorem in_form {n x : Tree} {b : List Tree} (h : ReadRecords.Good n) (hb : b ∈ formBlocks n)
     (hx : x ∈ b) : Statement x.stmt := by
   have brace : n.prod ∈ ["if_stmt", "value_if", "loop_stmt", "for_stmt", "atomic_stmt"] →
       b ∈ bracedBlocks n.kids → Statement x.stmt :=
@@ -164,12 +165,12 @@ private theorem in_form {n x : Tree} {b : List Tree} (h : Good n) (hb : b ∈ fo
   dsimp only at hb
   repeat' split at hb
   all_goals first
-    | (cases hb; done)
+    | exact absurd hb List.not_mem_nil
     | exact arm hb
-    | exact first (by simp_all only [List.mem_cons, List.not_mem_nil, or_true, true_or]) hb
-    | exact brace (by simp_all only [List.mem_cons, List.not_mem_nil, or_true, true_or]) hb
+    | exact first (by simp only [List.mem_cons]; repeat' first | left; assumption | right) hb
+    | exact brace (by simp only [List.mem_cons]; repeat' first | left; assumption | right) hb
     | (rcases List.mem_append.mp hb with mem | mem
-       · exact brace (by simp_all only [List.mem_cons, List.not_mem_nil, or_true, true_or]) mem
+       · exact brace (by simp only [List.mem_cons]; repeat' first | left; assumption | right) mem
        · exact chain _ (by assumption) mem)
 
 private theorem in_blocks {t x : Tree} {b : List Tree} (h : Statement t.stmt) (hb : b ∈ blocksOf t)
