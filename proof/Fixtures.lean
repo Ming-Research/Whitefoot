@@ -154,6 +154,7 @@ import Fixtures.PageReferenceTesting
 import Fixtures.Derivation
 import Fixtures.DerivationTesting
 import Fixtures.DerivationStatementChecks
+import Fixtures.DerivationParts
 import Fixtures.DerivationOrderTesting
 import Fixtures.Select
 import Fixtures.GraphReader

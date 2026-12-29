@@ -1,0 +1,46 @@
+import Fixtures.DerivationStatementChecks
+
+/-! # Parts of a completed DER-1 problem whose open pairs change -/
+
+namespace DerPartCheck
+
+open Kernel.Der
+open DerProbe (v k)
+
+private def completed (reads : List Read) (ls : List Lit) (choices : List Choice := []) : Elab :=
+  ⟨⟨reads, 8, ls, [], [], [], [], choices, [], [], []⟩, 8, 0⟩
+
+-- Atoms 0 and 1 are i and j, 2 and 3 are a[i] and a[j].
+private def readsA : List Read := [⟨2, 0, [.sub (v 0)]⟩, ⟨3, 0, [.sub (v 1)]⟩]
+
+private def weak : Elab :=
+  completed readsA [.le (v 2), .le (1 - v 3), .le (v 0 - v 1)]
+
+private def part : Elab :=
+  completed readsA (.le (v 1 - v 0) :: weak.st.lits)
+
+private def whole : Elab :=
+  completed readsA (.eq (v 0 - v 1) :: part.st.lits)
+
+#guard DerStatementCheck.orders.all fun s =>
+  !(weak.refuted s) && !(part.ctx s).pairs.isEmpty && (whole.ctx s).pairs.isEmpty &&
+    part.refuted s && whole.refuted s
+
+-- Here i is b[k], atom 4 is b[m], and atoms 5 and 6 are k and m.
+-- Only the open pair of reads of a makes the choice naming i near.
+private def joined : Choice := ⟨0, 7, 0, [], [[.le 1]]⟩
+
+private def withJoin (ls : List Lit) : Elab :=
+  completed (⟨0, 1, [.sub (v 5)]⟩ :: ⟨4, 1, [.sub (v 6)]⟩ :: readsA) ls [joined]
+
+private def small : Elab := withJoin []
+private def large : Elab :=
+  withJoin [.eq (v 5 - v 6), .eq (v 4 - k 3), .eq (v 1 - k 5)]
+
+#guard DerStatementCheck.orders.all fun s =>
+  (small.ctx s).near small.st.lits joined && !(large.ctx s).near large.st.lits joined &&
+    small.refuted s
+
+#guard DerStatementCheck.orders.all fun s => large.refuted s
+
+end DerPartCheck
