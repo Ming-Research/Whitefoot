@@ -1837,12 +1837,12 @@ def Env.opens (E : Env σ) (n : SNode σ) : Bool :=
       ((σ.rowCmp r).isSome && args.length == 2) || (σ.rowTruth r).isSome || σ.rowQuery r
     | _ => false
 
-/-- The condition under which such a value exists: none where it exists wherever
-the state holds, and otherwise that of the type fact that names it. -/
-def Env.openedAt (E : Env σ) (n : SNode σ) : Option Cond :=
-  if !E.opens n then none
-  else if E.valued [] n.name then some []
-  else (E.st.facts.find? fun f => f.source == .type && f.stated.names.contains n.name).map (·.cond)
+/-- Each way the computed value is available. One unconditional witness
+covers every path. Otherwise each type fact supplies its own conjunction. -/
+def Env.openedAt (E : Env σ) (n : SNode σ) : List Cond :=
+  if !E.opens n then []
+  else if E.valued [] n.name then [[]]
+  else ((E.st.facts.filter fun f => f.source == .type && f.stated.names.contains n.name).map (·.cond)).eraseDups
 
 /-- The relation such a value states. -/
 def Env.states (E : Env σ) (n : SNode σ) : Rel := E.st.statedBy E.st.nodes.length n.name
@@ -1908,23 +1908,19 @@ problem the atom is the truth value of the relation's negation, as every tag the
 problem reads from a `Bool` is. The atom has a value whether or not the truth
 value was computed, so its definition has no condition. -/
 def truthTr (E : Env σ) (n : SNode σ) : Tr σ (List TruthDef) :=
-  match E.openedAt n with
-  | some c => do
+  (E.openedAt n).mapM fun c => do
     let r ← relTr E { cond := c } (E.states n)
     let tag ← E.key (.holds r.lit)
-    return [{ tag, stated := r.lit.neg }]
-  | none => .ok []
+    return { tag, stated := r.lit.neg }
 
-/-- A computed truth value has the tag of that atom wherever it was computed. -/
+/-- A computed truth value has the tag of its relation's atom wherever it was computed. -/
 def tagTr (E : Env σ) (n : SNode σ) : Tr σ (List (List Lit × Lit)) :=
-  match E.openedAt n with
-  | some c => do
+  (E.openedAt n).mapM fun c => do
     let ls ← condTr E c
     let v ← E.ver (.node n.name)
     let a ← E.endAt {} v [] .tag
     let r ← relTr E { cond := c } (E.states n)
-    return [(ls, .eq (Affine.var a - Affine.var (← E.key (.holds r.lit))))]
-  | none => .ok []
+    return (ls, .eq (Affine.var a - Affine.var (← E.key (.holds r.lit))))
 
 /-- Whether some read asks whether a node holds a value. -/
 def Env.asksEx (E : Env σ) : Bool :=
