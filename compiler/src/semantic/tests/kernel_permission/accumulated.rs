@@ -4,7 +4,7 @@
 //! the cell is a read "whose value reaches only that member's accumulating writes of the cell, as
 //! their old value". A loop refused here gives, overlapped, a result it cannot give in order.
 
-use super::{MAIN, concrete_of, function, judged, kind, report};
+use super::{MAIN, concrete, concrete_of, function, judged, kind, only_loop, report};
 
 /// `look` reads its referent and gives it back.
 const LOOK: &str = "fn look(value: &u64) -> result: u64 reads(value) {
@@ -251,3 +251,34 @@ fn updates_in_an_inner_loop_and_in_two_arms_accumulate() {
     );
 }
 
+
+/// [PAR-4] a read of a scalar cell is admitted only as the old value an
+/// accumulating write takes, so a copy that nothing uses is refused where the
+/// cell is marked, and where the copy takes the value the sum left. A call
+/// that marks a field its row also reads accumulates it.
+#[test]
+fn an_unused_read_is_admitted_only_as_the_value_a_write_takes() {
+    let pair = "struct Pair {\n  left: u64;\n  right: u64;\n}\n\nfn wipe(p: &Pair) -> result: unit reads(p), writes(p.left) {\n  set p^.left = 0_u64;\n  return unit;\n}\n\n";
+    let scalar = |name: &str, body: &str| {
+        format!("fn {name}() -> result: u64 pure {{\n  let s = 0_u64;\n  for (i in 0_u64..4_u64) {{\n{body}  }}\n  return s;\n}}\n\n")
+    };
+    let cases = [
+        ("marked", "    let t = s;\n    if i == 2_u64 {\n      set s = 7_u64;\n    }\n", false),
+        ("after_sum", "    set s = s +wrap 1_u64;\n    let t = s;\n", false),
+        ("mark_alone", "    if i == 2_u64 {\n      set s = 7_u64;\n    }\n", true),
+        ("before_sum", "    let t = s;\n    set s = s +wrap 1_u64;\n", true),
+        ("other_arm", "    if i == 2_u64 {\n      set s = s +wrap 1_u64;\n    } else {\n      let t = s;\n    }\n", true),
+    ];
+    let marking = "fn marking() -> result: u64 pure {\n  let pair = Pair(left: 1_u64, right: 2_u64);\n  for (i in 0_u64..4_u64) {\n    let done = wipe(p: &pair);\n  }\n  return pair.left;\n}\n";
+    let functions = cases.map(|(name, body, _)| scalar(name, body)).join("");
+    let source = format!("{pair}{functions}{marking}");
+    let functions = concrete(&source);
+    let wrong = cases
+        .iter()
+        .map(|(name, _, expected)| (*name, *expected))
+        .chain([("marking", true)])
+        .filter(|(name, expected)| (kind(&only_loop(&functions, name).verdict) == "granted") != *expected)
+        .map(|(name, _)| format!("{name}: {}", report(&functions, name)))
+        .collect::<Vec<_>>();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
