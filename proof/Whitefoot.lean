@@ -1119,6 +1119,7 @@ import Whitefoot.CallStatements
 import Whitefoot.MatchProof
 import Whitefoot.CellTypes
 import Whitefoot.OpFit
+import Whitefoot.CallProof.Dedup
 import Whitefoot.CallProof.ExecutionEnd
 import Whitefoot.CallProof.HostHistory
 import Whitefoot.CallProof.HostWrites
