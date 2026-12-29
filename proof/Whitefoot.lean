@@ -1181,6 +1181,7 @@ import Whitefoot.CallProof.MemberRoots
 import Whitefoot.CallProof.CopyOrigins
 import Whitefoot.CallProof.MemberInherited
 import Whitefoot.CallProof.MemberLayer
+import Whitefoot.ConcurrencyProof.SourceCopyWrites
 import Whitefoot.CallProof.MemberHandleReads
 import Whitefoot.CallProof.MemberHandleMoves
 import Whitefoot.CallProof.MemberHandleSources
