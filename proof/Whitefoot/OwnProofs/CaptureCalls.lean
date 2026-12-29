@@ -168,6 +168,62 @@ private theorem pushed_types {m n : Machine P} {src : StepSource} {st : Strand P
   | frozen => rfl
   | word => rfl
 
+private theorem call_types (d : RowDone C P Ty) {resume : P} {args : List (String × Held)}
+    {callers : List (Frame P)} {n : Machine P} {callee : Frame P} {k : Nat}
+    (before : d.st.frames = d.f :: callers)
+    (act : callee.act = (d.f.origin, (d.m.counts d.f.origin).acts))
+    (stored : n.store = bindArgs d.store callee.act args)
+    (next : d.R.nodeOf resume = some (d.fn, k)) :
+    d.R.rootTy ({ d.f with point := resume } :: callers) n.store = d.R.rootTy d.st.frames d.store := by
+  have types : d.R.rootTy d.st.frames n.store = d.R.rootTy d.st.frames d.store := by
+    refine rootTy_same fun g hg x => ?_
+    rw [stored]
+    refine bindArgs_other _ _ _ _ ?_
+    intro y eq
+    have lt := StackOrder.below_next d.reached (List.mem_of_find?_eq_some d.running.2.2.1) before hg
+    rw [← act, (Root.binding.inj eq).1] at lt
+    exact Nat.lt_irrefl _ lt
+  rw [← types, before]
+  exact congrFun (stackRootTy_point (prog := d.R.prog) (f := d.f) (callers := callers)
+    d.point next) n.store
+
+/-- All older frames keep their particular selections when arguments
+are bound, including the caller newly moved to its continuation. -/
+theorem Paths.pushed (d : RowDone C P Ty) {resume : P} {args : List (String × Held)}
+    {callers : List (Frame P)} {n : Machine P} {st : Strand P} {callee g : Frame P}
+    {k : Nat} {tracks : Holder Ty → Loc Ty → Prop} {val : Valuation} {G : TargetMap}
+    {b : Body Ty} {a : AState Ty}
+    (before : d.st.frames = d.f :: callers)
+    (step : d.R.Goes d.m (.strand d.strand) n) (mem : st ∈ n.strands)
+    (stack : st.frames = callee :: { d.f with point := resume } :: callers)
+    (act : callee.act = (d.f.origin, (d.m.counts d.f.origin).acts))
+    (stored : n.store = bindArgs d.store callee.act args)
+    (next : d.R.nodeOf resume = some (d.fn, k)) (hg : g ∈ d.st.frames)
+    (paths : Paths tracks d.R.tc val d.store (d.R.rootTy d.st.frames d.store) g.act G b a) :
+    Paths tracks d.R.tc val n.store (d.R.rootTy st.frames n.store) g.act G b a := by
+  have low := call_types d before act stored next
+  have lt := StackOrder.below_next d.reached (List.mem_of_find?_eq_some d.running.2.2.1) before hg
+  rw [← act] at lt
+  have away (r : Root) (acc : ExitFacts.accessible d.R.order g.act r) :
+      ∀ x, r ≠ .binding callee.act x := by
+    intro x eq
+    subst r
+    exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt acc.le lt)
+  have free {r : Root} {x : String} (hit : ExitHistory.RootPoints d.store g.act x r) :
+      ∀ y, r ≠ .binding callee.act y := by
+    obtain ⟨held, ts, root, targets, sel⟩ := hit
+    exact away r (of_points (StackOrder.targetsAfterRow d.reached d.running d.ran root targets) sel)
+  refine paths.kept (ranges_after d) (.of_same ?_) ?_ ?_
+  · intro x
+    rw [stored]
+    exact bindArgs_other _ _ _ _ (away _ ExitFacts.accessible.self)
+  · intro _ _ _ r hit
+    rw [stored]
+    exact bindArgs_other _ _ _ _ (free hit)
+  · intro _ _ _ r hit typed
+    rw [← low] at typed ⊢
+    exact pushed_types d.reached step mem stack r (free hit) typed
+
 open RowShares in
 /-- Use the actual arguments and copies of the successful call. The
 caller and callee use the same store after argument installation. -/
@@ -197,27 +253,7 @@ theorem call_paths (d : RowDone C P Ty) {entry resume : P} {args : List (String 
     intro r away
     rw [stored]
     exact bindArgs_other _ _ _ _ away
-  have types : d.R.rootTy d.st.frames n.store = d.R.rootTy d.st.frames d.store := by
-    have here := List.mem_of_find?_eq_some d.running.2.2.1
-    have above := StackOrder.above d.reached here
-      (f := d.f) (by rw [before]; exact List.mem_cons_self)
-    have order := StackOrder.activationOrder d.reached here
-    rw [before] at order
-    refine rootTy_same fun g hg x => unread _ ?_
-    intro y eq
-    have lt : d.R.order.rank g.act < d.R.order.rank callee.act := by
-      rw [act]
-      rw [before] at hg
-      rcases List.mem_cons.mp hg with rfl | lower
-      · exact above
-      · exact Nat.lt_trans ((List.pairwise_cons.mp order).1 g lower).2 above
-    rw [(Root.binding.inj eq).1] at lt
-    exact Nat.lt_irrefl _ lt
-  have low : d.R.rootTy ({ d.f with point := resume } :: callers) n.store =
-      d.R.rootTy d.st.frames d.store := by
-    rw [← types, before]
-    exact congrFun (stackRootTy_point (prog := d.R.prog) (f := d.f) (callers := callers)
-      d.point next) n.store
+  have low := call_types d before act stored next
   have wf : rangesWellFormed n.store = true := by
     rw [stored]
     refine List.all_eq_true.mpr fun z hz => ?_
@@ -248,5 +284,87 @@ theorem call_paths (d : RowDone C P Ty) {entry resume : P} {args : List (String 
         rw [low] at tall
         exact (arg_moved tall (unread _ free)).trans typed)
   exact ⟨fa, cb, a, enter, body, state, paths⟩
+
+/-- Find the actual suspended frame along the stack, carrying the
+allowed writes of each intervening call down to it. -/
+private theorem waiting_site (d : RowDone C P Ty) {callers : List (Frame P)}
+    (stack : d.st.frames = d.f :: callers) :
+    ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame P), (above :: rest) <:+ d.st.frames →
+      (∀ p, RowEdits.Entry d p → WaitingWrites.Apart d.R d.m id above rest p) →
+      (∀ p, RowEdits.Structural d p → WaitingWrites.Apart d.R d.m (WaitingWrites.parts d.R) above rest p) →
+      (∀ p, RowEdits.Entry d p → ∀ c, p.root ≠ .constant c) →
+      d.R.SuspendedAgree d.m d.st.frames holes above rest → ∀ g ∈ rest,
+        ∃ upper tail fn j b a, WaitingKept.Here d callers upper g tail fn j b a
+  | [], _, _, _, _, _, _, _ => fun g mem => by cases mem
+  | g :: rest, holes, above, suffix, apart, structural, writes, old => by
+    simp only [SeqRun.SuspendedAgree] at old
+    obtain ⟨_, waiting, _, older⟩ := old
+    obtain ⟨fn, r, b, a, waits⟩ := WaitingWrites.waits_of d.reached waiting
+    have here : WaitingKept.Here d callers above g rest fn r b a := ⟨stack, suffix, waits, apart, structural, writes⟩
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact ⟨above, rest, fn, r, b, a, here⟩
+    · exact waiting_site d stack rest (holes ++ above.dests) g ((List.suffix_cons above _).trans suffix)
+        (fun p entry => (apart p entry).down waits (fun w hw => (waits.allows w hw).1) here.order)
+        (fun p entry => (structural p entry).down waits (fun w hw => (waits.structural w hw).1) here.order)
+        writes older x hx
+
+open RowShares in
+/-- Keep the original selection, its suffix and its formation history
+through the row above a suspended caller. -/
+theorem Paths.through_row (d : RowDone C P Ty) {callers : List (Frame P)}
+    {g : Frame P} {fn j : Nat} {b : Body Ty} {a : AState Ty}
+    {tracks : Holder Ty → Loc Ty → Prop} {G : TargetMap}
+    (stack : d.st.frames = d.f :: callers) (mem : g ∈ callers)
+    (point : d.R.nodeOf g.point = some (fn, j)) (body : d.R.prog[fn]? = some b)
+    (state : d.R.stateAt fn j = some a)
+    (paths : Paths tracks d.R.tc (d.R.val d.m g) d.m.store (d.R.rootTy d.st.frames d.m.store) g.act G b a) :
+    Paths tracks d.R.tc (d.R.val d.m g) d.store (d.R.rootTy d.st.frames d.store) g.act G b a := by
+  have old := (agrees_top d.history.agree d.running stack d.point d.body d.state).2
+  obtain ⟨upper, tail, i, k, c, input, h⟩ := waiting_site d stack callers [] d.f ⟨[], stack.symm⟩
+    (fun _ entry => .inl (WaitingWrites.entry_writes (view := id) entry))
+    (fun _ entry => .inl (WaitingWrites.entry_writes (view := WaitingWrites.parts d.R) entry))
+    (WaitingWrites.entry_not_constant d stack old) old g mem
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans h.waits.point))
+  obtain rfl := Option.some.inj (body.symm.trans h.waits.body)
+  obtain rfl := Option.some.inj (state.symm.trans h.waits.state)
+  refine ⟨paths.good, ?_⟩
+  intro z hz valid
+  obtain ⟨w, hw, origin⟩ := paths.selected z hz valid
+  obtain ⟨resolved, suffix⟩ := h.paths hz hw.1.2.2.1
+  obtain ⟨keptTargets, keptBase⟩ := h.holder_kept hz valid hw.1
+  have moved := (WaitingKept.chain d).witness (RowEdits.lawful d.toRowWhole) (fun bad => resolved _ bad rfl) suffix
+    (h.still_read hz hw.1) keptTargets keptBase hw
+  refine ⟨w, witness_root moved resolved suffix (fun _ start => start_rooted (ranges_after d) start) ?_, origin⟩
+  intro q hq
+  by_cases stateful : ∃ o, q.root = .state o
+  · obtain ⟨o, root⟩ := stateful
+    have quiet := h.holder_no_begin hz valid hw.1.1 (by rw [hw.1.2.1]; exact hq) root
+    exact congrFun (boundary_types d.toRowContext quiet d.finalBoundary) _
+  · exact rootTy_off_state d.R d.st.frames d.m.store d.store fun o eq => stateful ⟨o, eq⟩
+
+/-- From a caller's paths before the returning row, obtain its paths
+after all results have been delivered. This works for the resumed
+frame and every still waiting frame under it. -/
+theorem Paths.return_step {m m1 : Machine P} {s : StrandId} {st : Strand P}
+    {f g h : Frame P} {rest : List (Frame P)} {store : Store} {evs : List RowEvent}
+    {r : List Owned} {e : List Effect} {i k : Nat} {b : Body Ty} {a : AState Ty}
+    {tracks : Holder Ty → Loc Ty → Prop} {G : TargetMap}
+    (reach : R.Reached m) (history : R.AgreedRun m)
+    (run : R.Running m s st f) (stack : st.frames = f :: g :: rest)
+    (res : R.result m st f = .ok store evs (.ret r))
+    (step : applyControl R.env (m.afterRow s store evs)
+      { st with steps := st.steps + 1, frames := f :: g :: rest } f (g :: rest) (.ret r)
+      (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
+        .next m1 e)
+    (hh : h ∈ g :: rest) (point : R.nodeOf h.point = some (i, k))
+    (body : R.prog[i]? = some b) (state : R.stateAt i k = some a)
+    (paths : Paths tracks R.tc (R.val m h) m.store (R.rootTy st.frames m.store) h.act G b a) :
+    Paths tracks R.tc (R.val m h) (commit m1 e).store
+      (R.rootTy (g :: rest) (commit m1 e).store) h.act G b a := by
+  obtain ⟨_, _, _, _, _, _, site⟩ := at_of reach run res
+  let d := contextOf reach history run stack res site
+  exact Paths.returned reach history history.agree history.share run stack res step hh point body state
+    (Paths.through_row d stack hh point body state paths)
 
 end Kernel.CaptureArrival
