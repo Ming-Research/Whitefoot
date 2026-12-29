@@ -1,4 +1,4 @@
-import Whitefoot.OwnProofs.NamedSelections
+import Whitefoot.OwnProofs.NamedBindings
 
 /-! # Physical typing at an ordered access
 
@@ -57,10 +57,11 @@ theorem storage (seen : NamedAs g ok s t) (tc : TypeCells Ty) (q : Place)
 
 theorem lengthNamed (seen : NamedAs g ok s t) (tc : TypeCells Ty) (q : Place)
     (decl : vt (g q.root) = rt q.root) :
-    lengthPlace tc t vt (q.renamed g) = lengthPlace tc s rt q := by
+    RowEdit.lengthPlace tc t vt (q.renamed g) = RowEdit.lengthPlace tc s rt q := by
   have above : ∀ ps, storageAt tc t vt ⟨g q.root, ps⟩ = storageAt tc s rt ⟨q.root, ps⟩ :=
     fun ps => storage seen tc ⟨q.root, ps⟩ decl
-  simp only [lengthPlace, seen.get, Place.renamed, above]
+  simp only [RowEdit.lengthPlace, seen.get]
+  simp only [Place.renamed, above]
   cases s.get? q with
   | none => rfl
   | some h => cases h <;> rfl
@@ -72,13 +73,15 @@ theorem wordNamed (seen : NamedAs g ok s t) (tc : TypeCells Ty) (q : Place)
     fun ps => address seen tc ⟨q.root, ps⟩ decl
   simp only [wordPos, Place.renamed, above]
 
+variable [DecidableEq Ty]
+
 theorem parent (seen : NamedAs g ok s t) (tc : TypeCells Ty) (z : Sel) (a : StepR Ty)
     (decl : vt (g z.storage.root) = rt z.storage.root) :
     parentFits tc t vt (renamed g z) a = parentFits tc s rt z a := by
   have addr := address seen tc z.storage decl
   have store := storage seen tc z.storage decl
-  have len : ∀ ps, lengthPlace tc t vt ((z.storage.renamed g).below ps) =
-      lengthPlace tc s rt (z.storage.below ps) :=
+  have len : ∀ ps, RowEdit.lengthPlace tc t vt ((z.storage.renamed g).below ps) =
+      RowEdit.lengthPlace tc s rt (z.storage.below ps) :=
     fun ps => lengthNamed seen tc (z.storage.below ps) decl
   cases z with
   | one p =>
@@ -115,6 +118,21 @@ theorem edit (seen : NamedAs g ok s t) (c : Ctx Ty) (a : Access) (p : RPlace Ty)
   simp only [editTyped, Access.renamed, placed, address seen _ _ decl]
   simp only [Place.renamed, above]
 
+/-- Read the source declaration at the image of each inspected root.
+The caller equates this type with the physical declaration at that root
+when applying parent or edit. -/
+theorem fresh (start : NamedAs g ok entry source) (seen : NamedAs g ok s t)
+    (names : RootMap g) (inj : ∀ a b, g a = g b → a = b)
+    {locate : String → ActId} {base : ActId}
+    (eq : ∀ n, g (.binding (locate n) n) = .binding base n)
+    (c : Ctx Ty) (v : Valuation) (types : Root → Option Ty) (es : List RowEvent) (p : RPlace Ty) :
+    RowEdit.fresh c v source t types base (boundSoFar base (es.map (RowEvent.renamed g))) p =
+      (RowEdit.fresh c v entry s (types ∘ g) (rootAct locate base p.root)
+        (boundSoFar (rootAct locate base p.root) es) p).map (renamed g) := by
+  exact resolve (formation start seen inj eq p.root) names inj eq
+    (fun z a => freshNamed seen inj c.tc v z a (rt := types ∘ g) (vt := types) rfl) c.body es p
+
+#print axioms fresh
 #print axioms freshNamed
 #print axioms edit
 
