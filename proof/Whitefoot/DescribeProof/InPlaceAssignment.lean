@@ -84,7 +84,7 @@ theorem assignment_edges {σ : StateSetting} {prm : RowParams} {sp : SourceState
         inside, Bool.false_eq_true, ↓reduceIte, written, built]) existsEdge
     | some pair =>
       obtain ⟨before, info⟩ := pair
-      refine ⟨before, info, after, built, ?_, ?_⟩
+      refine ⟨before, info, after, rfl, ?_, ?_⟩
       · rw [(RootTypes.info_result built).1]
         exact written
       · simp only [pt, stmtEdges, early0, test, Option.getD_none, kind, target, expr, decl, update,
