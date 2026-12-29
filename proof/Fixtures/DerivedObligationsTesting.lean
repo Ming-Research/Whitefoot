@@ -240,27 +240,25 @@ def both : State cfg :=
 #guard derived both (.rel (.isV (n "b") false "True"))
 #guard !derived both (.rel (.isV (n "b") false "False"))
 
-/-- Two exits passed the comparison x < 5, the third bypassed it.
-Ask DER-1 about the tag alone with all other arms contradicted. Asking
-to read x5 on the bypass would also require proving that it exists. -/
+/-- Two exits passed the comparison x < 5, the third assigned y < 9.
+Only one input is feasible, but all three supply a version of b. -/
 private def conditionalTruth (reverse : Bool) (input : Nat) : Bool :=
-  let st := base [.rel (le (n "x") (lit 3))]
+  let fork := base [.rel (le (n "x") (lit 3))]
   let namesX := fun (f : Fact) => f.source == .type && f.stated.names.contains "x5"
-  let guarded := (if reverse then [1, 0] else [0, 1]).flatMap fun i =>
-    (st.facts.filter namesX).map fun f => { f with cond := [⟨"pick", i⟩] }
-  let excluded := ((List.range 3).erase input).map fun i =>
-    ({ id := s!"excluded {i}", cond := [⟨"pick", i⟩], source := .branch,
-       stated := .rel (lt (n "five") (n "five")) } : Fact)
-  let st := { st with facts := guarded ++ excluded ++ st.facts.filter (!namesX ·), joins := [([], "pick", [0, 1, 2])] }
-  let goal := Stated.rel (.isV (n "x5") false "True")
+  let fork := { fork with facts := fork.facts.filter (!namesX ·),
+                          nodes := fork.nodes.filter (·.name != "x5") }
+  let inputs := (if reverse then [1, 0, 2] else [0, 1, 2]).map fun i =>
+    let st := if i == 2 then fork else fork.applyAll [.row "x5" "<" ["vx", "five"] T.bool]
+    let st := st.applyAll [.declare "b" "b" (if i == 2 then "y9" else "x5") s!"b{i}"]
+    if i == input then st else st.addFact s!"out{i}" [] (.rel (lt (n "five") (n "five"))) .branch
+  let live := joinInputs inputs
+  let st := joinVersions "pick" inputs [("b", "b0")] (joinBase "pick" fork inputs live live (inputs.headD fork))
+  let st := st.applyAll [.read "vb" "b" []]
+  let goal := Stated.rel (.isV (n "vb") false "True")
   let E := ObligationProblem.envOf st [] [] st.facts [] false goal
-  match ObligationProblem.relTr E { needs := true } (.isV (n "x5") false "True") with
-  | .ok r =>
-    let p := E.problem st.facts [] goal (.rel r.lit) r.facts
-    guarded.length == 2 && !E.valued [] "x5" && (st.node? "x5").any E.opens &&
-      decide p.WellFormed && !ObligationProblem.proves { p with goal := .rel r.lit.neg } &&
-      (ObligationProblem.proves p == (input != 2))
-  | .error _ => false
+  (st.facts.filter namesX).length == 2 && !E.valued [] "x5" && (st.node? "x5").any E.opens &&
+    limit st (.rel (.isV (n "b") false "False")) &&
+    (derived st (.rel (.isV (n "b") false "True")) == (input != 2))
 
 #guard conditionalTruth false 0
 #guard conditionalTruth false 1
