@@ -103,7 +103,7 @@ theorem suppliedStarted : RowsPassArguments → EntryArgumentsApart → BeforeRe
       next.strand? s ≠ made.strand? s → made.strand? t = none → next.strand? t = some y →
       FrameReturns R src prior t under n later k rs atEnd → under.frames = [k] →
       (∀ fn ∈ (R.source src).fns, fn.name ≠ info.callee) →
-      ∃ (f : Frame SourcePt) sig ty written, Signed R src f.point info sig ∧
+      ∃ f : Frame SourcePt, ∃ sig ty written, Signed R src f.point info sig ∧
         SuppliedRuns (R := R) src env start next t y f n t under k info.callee sig ty written ∧
         ∀ x v, (x, v) ∈ args → ∃ p,
           (arrivalRead (R.setting src) (R.history src) referentBinding none t f next).place x = some p ∧
@@ -135,7 +135,7 @@ theorem suppliedStarted : RowsPassArguments → EntryArgumentsApart → BeforeRe
   have here := soFar_before so ret.before
   obtain ⟨_, z, lookup, _, _, _, rest, stack⟩ := id ready
   obtain rfl := Option.some.inj (born.symm.trans lookup)
-  have last := started_outside h free here.execution sub born target
+  have last := started_outside (f := f) h free here.execution sub born target
     (by rw [stack]; exact List.mem_cons_self) mark ret.running alone same
   have gives := passes covered formed typed others rows R w permits src env start received h free made earlier
     before described s g strand passed.ready passed.found st acts info inputs passed.state passed.owed passed.traced
@@ -145,6 +145,6 @@ theorem suppliedStarted : RowsPassArguments → EntryArgumentsApart → BeforeRe
     (apart passes covered formed typed others rows ways references R w permits src env start received h free
       next (made :: earlier) first) bound passed gives ready born fresh outside ret same last
   exact ⟨f, sig, ty, written, signed, run, fun x v mem =>
-    ⟨_, argsAt x v mem (passed.plain_arguments runs outside x v mem)⟩⟩
+    ⟨Place.binding f.act x, argsAt x v mem (passed.plain_arguments runs outside x v mem)⟩⟩
 
 end Kernel
