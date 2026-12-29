@@ -129,7 +129,7 @@ theorem CountStep.increment {src : Source} {prm : RowParams} {sp : SourceStatePa
   obtain ⟨ws, operands, applied⟩ := Option.bind_eq_some_iff.1 computed
   have operands := (operandValues_some _ _ operands).1
   obtain ⟨t, i, j, rfl, rfl⟩ := added reading applied
-  obtain ⟨a, rest, eq, left, more⟩ := DomainAtom.mapM_cons_some operands
+  obtain ⟨a, rest, eq, left, more⟩ := DomainAtom.mapM_cons_some (operandValues_some _ _ operands).1
   cases eq
   obtain ⟨c, tail, eq, right, _⟩ := DomainAtom.mapM_cons_some more
   cases eq

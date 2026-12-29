@@ -202,7 +202,7 @@ theorem AgreesAt.header_cut (agree : AgreesAt t e h (some incoming))
   cases Option.some.inj (ho.symm.trans ho')
   obtain ⟨take, grow⟩ := restrict_overlay takes room left hy hx
   rw [hy, hx]
-  refine congrArg some (overlay_at_cut diff overlay take grow ?_)
+  refine congrArg some (Mix.settled ?_ diff overlay take grow)
   have localMix := Mix.at cut mix
   rw [ho, hx, hy] at localMix
   rcases localMix with eq | eq | ⟨_, _, _, a, b, c, m⟩

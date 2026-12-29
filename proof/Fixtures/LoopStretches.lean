@@ -287,4 +287,60 @@ def uncounted : String := program ""
     !b.stretch && b.next)
   (visitsAlong DeclaredPlaces.params uncounted)
 
+/-- The inner update still adds one, but the outer guard alone cannot justify it
+[GRAM-13, for_stmt]. Keep both versions of the input to check each position
+in the list of back edges. -/
+def missingInnerBound : Option (List Bool) := do
+  let tree ← treeOf nested
+  let σ := tracedOf (typeDeclsOf tree)
+  let c : SrcCode σ := Kernel.srcCode DeclaredPlaces.params (tracedParams tree) (readSource tree)
+  let inputs := headerInputs c (stateAt c ObligationProblem.derives)
+  let some (_, _, h, entering, input) := inputs.find? (fun x => x.1.pos == [3, 0, 1]) | none
+  let b ← h.counted
+  let weak := { input with facts := input.facts.filter fun f => match f.stated with
+    | .rel (.cmp .lt (.name x) _) => x != b.value
+    | _ => true }
+  guard (weak.facts.length < input.facts.length)
+  guard (weak.facts.any fun f => f.plain && match f.stated with
+    | .rel (.cmp .lt ..) => true
+    | _ => false)
+  return [[input], [weak, input], [input, weak]].map (h.keptByNexts entering)
+
+#eval show IO Unit from do
+  let results := missingInnerBound
+  unless results == some [true, false, false] do
+    throw (IO.userError s!"inner bound (intact, missing first, missing last): {repr results}")
+
+/-- Both arms reach the write. Only the first outer iteration leaves the
+inner loop by continue, without incrementing j [GRAM-13, continue_stmt].
+The second iteration runs both inner updates. -/
+def skipInnerUpdate : String := program ""
+  ["  let k = 1_u64;", "  let m = 5_u64;", "  let n = 6_u64;", "  for @outer (i in 0_u64..2_u64) {",
+   "    for (j in 0_u64..2_u64) {", "      let w = &k;", "      if j == 1_u64 {", "        set w = &n;",
+   "      }", "      set w^ = i;", "      if i == 0_u64 {", "        continue @outer;", "      }",
+   "    }", "  }", "  let e = k;", "  let g = m;", "  let f = n;"]
+
+#eval expectRun "skipInnerUpdate" (fun bs => keptAt [3] 2 bs && keptAt [3, 0, 0] 2 bs)
+  (visitsAlong DeclaredPlaces.params skipInnerUpdate)
+
+/-- The write through w reaches exactly k and n among the outer bindings.
+In particular it cannot change i, even on the edge to the outer update. -/
+def innerTargets : Option (List Bool) := do
+  let tree ← treeOf skipInnerUpdate
+  let σ := tracedOf (typeDeclsOf tree)
+  let c : SrcCode σ := Kernel.srcCode DeclaredPlaces.params (tracedParams tree) (readSource tree)
+  let inputs := headerInputs c (stateAt c ObligationProblem.derives)
+  let some (_, _, outer, entering, next) := inputs.find? (fun x => x.1.pos == [3]) | none
+  let some (_, _, inner, _, _) := inputs.find? (fun x => x.1.pos == [3, 0, 0]) | none
+  let b ← outer.counted
+  return [(inner.placesOf (binderName "k" [0])).any ChangedPlace.whole,
+    (inner.placesOf (binderName "n" [2])).any ChangedPlace.whole,
+    (inner.placesOf (binderName "m" [1])).isEmpty, (inner.placesOf b.root).isEmpty,
+    outer.keptByNexts entering [next]]
+
+#eval show IO Unit from do
+  let results := innerTargets
+  unless results == some [true, true, true, true, true] do
+    throw (IO.userError s!"inner writes k, n, spares m, i, outer input kept: {repr results}")
+
 end LoopStretches

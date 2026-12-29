@@ -88,7 +88,7 @@ theorem join_good (laws : StateLaws σ) {j : String} {fork : State σ} {inputs :
   intro w admits took' place F kept o at_ L
   obtain ⟨v, holds, tookV, placeV, keeps⟩ := back w admits took' place
   obtain ⟨k, first, take, wfJ, sub, roots, _⟩ :=
-    join_taken_of_choices laws formed wfs input (by rw [took']; exact took) (chooses w took')
+    join_taken laws formed wfs input (by rw [took']; exact took) (chooses w took')
   have hst := wfs st (List.mem_of_getElem? input)
   have wfT := wellFormed_iff.1 wfJ
   have nodes : ∀ n ∈ st.nodes, n ∈ (join σ j fork inputs).readMeasures.nodes := fun n mem => sub n (take.sub n mem)
@@ -146,7 +146,7 @@ theorem header_version (laws : StateLaws σ) (derives : State σ → Obligation 
   · obtain ⟨b, counted, rfl⟩ := counter
     obtain ⟨tl, C, _⟩ := reads.counter b counted
     obtain rfl := Option.some.inj (at_.symm.trans C.root)
-    exact .inr (.inr ⟨b.value, tl, nodes _ (StateProof.node?_mem C.node).1⟩)
+    exact .inr (.inr ⟨b.value, tl, nodes _ (node?_mem C.node).1⟩)
   rw [reads.roots r fun b counted eq => counter ⟨b, counted, eq⟩] at at_
   cases summed : h.summaries.any (·.1 == r) with
   | true =>
