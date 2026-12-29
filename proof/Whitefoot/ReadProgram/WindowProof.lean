@@ -229,4 +229,44 @@ private theorem empty (I : ChapterInput) (o : Outer) (name : String)
     cases stored
     rfl
 
+/-- Every operation selected by the program reader uses the reference
+indices and writes of its own record. Construction results have no windows. -/
+theorem chapterInput_records (g : Given) (src : SourceProgram) (prm : RowParams) :
+    let b := builtOf g src
+    RecordRows (chapterInput b (outerOf b) prm).chapterSetting := by
+  intro b fn name h
+  let o := outerOf b
+  change (o.app? fn).bind (fun (a, s) => operationOf b.relationInput.cells a s) = some name at h
+  obtain ⟨⟨a, s⟩, found, op⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨⟨i, pre, idEq⟩, z, hz, boundary⟩ := origin found
+  have exactName : a.id = fn := by simpa using List.find?_some found
+  have noSource : b.callable? fn = none := by rw [← exactName, idEq]; exact apart pre
+  dsimp only at op
+  unfold operationOf at op
+  split at op
+  · rename_i isWindow
+    cases op
+    unfold windowRow? at isWindow
+    split at isWindow
+    · contradiction
+    obtain ⟨row, hr⟩ := Option.isSome_iff_exists.mp isWindow
+    have spelling : a.name = row.op.spelling := (beq_iff_eq.mp (List.find?_some hr)).symm
+    rw [spelling] at hz
+    obtain ⟨refs, rowEq, roots⟩ := specialized hz
+    refine .inl ⟨row.op, spelling, ?_, ?_⟩
+    · change ((o.app? fn).map fun x => windowParams x.2).getD [] = _
+      rw [found]
+      change windowParams s = _
+      unfold windowParams
+      rw [boundary]
+      exact refs
+    · change rowRegions b o .writes fn = _
+      simp only [rowRegions, noSource, found, boundary, rowEq]
+      rw [rowEq] at roots
+      exact project_effects b.inv _ _ roots
+  · obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp op
+    subst name
+    apply Or.inr
+    exact empty b.relationInput o a.id (by rw [idEq]; exact distinct b.parts i)
+
 end Kernel.ReadProgram
