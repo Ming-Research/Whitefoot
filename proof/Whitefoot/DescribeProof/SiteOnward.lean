@@ -264,7 +264,6 @@ theorem member_record {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     rw [e, Option.bind_some, into_get_self _ w (stepArrivals_strands nd) mem, step_get_self, old]
     refine ⟨_, rfl, ?_⟩
     simp only [here]
-    rfl
 
 end SiteSteps
 end DescribeProof

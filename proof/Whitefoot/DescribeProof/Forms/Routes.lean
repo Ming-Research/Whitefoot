@@ -111,7 +111,7 @@ private theorem staged_route {prm : RowParams} {sp : SourceStateParams σ} {src 
   | nil =>
     intro start j pts ss End inv walk edge rs log shape _ tail
     have h : pts.filterMap readSlot = pts.filterMap readSlot ++ ss := shape
-    have : ss = [] := List.append_cancel_left ((List.append_nil _).trans h)
+    have : ss = [] := List.append_cancel_left ((List.append_nil _).trans h).symm
     subst ss
     exact tail
   | cons item rest ih =>
@@ -119,7 +119,7 @@ private theorem staged_route {prm : RowParams} {sp : SourceStateParams σ} {src 
     cases item with
     | header q =>
       have h : pts.filterMap readSlot = pts.filterMap readSlot ++ ss := shape
-      have : ss = [] := List.append_cancel_left ((List.append_nil _).trans h)
+      have : ss = [] := List.append_cancel_left ((List.append_nil _).trans h).symm
       subst ss
       exact tail
     | invariant pos =>
@@ -141,6 +141,7 @@ private theorem staged_route {prm : RowParams} {sp : SourceStateParams σ} {src 
           refine ⟨keep, fun a h => ?_, ?_, ?_⟩
           · cases a <;> first | exact ⟨_, pos, rfl, List.contains_iff_mem.mp h⟩ | exact absurd h Bool.false_ne_true
           · simp only [parts, List.partition_eq_filter_filter]
+            rfl
           · simp only [parts, List.partition_eq_filter_filter]
         obtain ⟨more, list, _⟩ := passChain_facts f inv (SPt.of e.src) s!"edge {e.k}" rest
           (v, parts.1) (j+1) (pts ++ [row])
