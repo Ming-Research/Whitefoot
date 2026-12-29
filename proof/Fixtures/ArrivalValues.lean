@@ -261,11 +261,9 @@ example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
     (get : (ms i).store.get? ⟨ob.kind.root o, []⟩ = some state) :
     ∃ v w, (ms i).store.root? d.root = some (.owned v) ∧ state = .owned w := by
   have history := (land.arrivals i (Nat.le_of_lt lt)).agreed.run
-  obtain ⟨_, held, _⟩ := Receivers.delivery_held (land.facts i lt) history st mem o d
-    (by rw [due]; exact List.mem_cons_self)
-  have plain := StackOrder.object_owned (land.facts i lt) get
-  cases state with
-  | owned w => exact ⟨_, w, held, rfl⟩
-  | ref | range => cases plain
+  exact (land.arrived.cut (Nat.le_of_lt lt)).deliveryValues history.agree (land.facts i lt)
+    live mem mode due look get
+
+#print axioms Kernel.Realized.ArrivedOn.deliveryValues
 
 end Kernel.ArrivalValues

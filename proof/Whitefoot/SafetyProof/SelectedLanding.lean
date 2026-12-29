@@ -215,6 +215,96 @@ theorem ArrivedOn.shape (h : Q.ArrivedOn ms ss n) :
     exact ⟨step_inv1 h.onRun before.path.reaches here shape taken,
       ReleaseTrace.advance (R := Q) reachableWellFormed h.onRun before.path.reaches here shape.1 trace taken⟩
 
+/-- The queue of a strand awaiting a delivery came from its own close.
+The host may change the mode, but leaves the queue and frames intact. -/
+theorem ArrivedOn.delivery (h : Q.ArrivedOn ms ss n) :
+    ∀ y ∈ (ms n).strands, ∀ o d, .endOfLife o (some d) ∈ y.pending →
+      y.pending = [.endOfLife o (some d)] ∧ ExitFacts.lifeReceiver Q y.frames (some d) [] := by
+  induction n with
+  | zero =>
+    intro y mem o d due
+    rw [h.path.start] at mem
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at mem
+    subst mem
+    cases due
+  | succ n ih =>
+    have before := h.cut (Nat.le_succ n)
+    have old := ih before
+    have step := h.path.taken n (Nat.lt_succ_self _)
+    intro y mem o d due
+    cases src : ss n with
+    | terminate =>
+      rw [src] at step
+      rw [(HeldLive.terminateStrands step)] at mem
+      exact old y mem o d due
+    | host s =>
+      rw [src] at step
+      obtain ⟨st, _, _, _, _, _, _, was, _, _, _, strands⟩ := HostCalls.produced_strands step
+      rw [strands] at mem
+      rcases Strands.mem_setL mem with ⟨rfl, _⟩ | ⟨was', _⟩
+      · exact old st was o d due
+      · exact old y was' o d due
+    | strand s =>
+      rw [src] at step
+      have byStep : stepBy Q.code Q.env (ms n) s = some (ms (n + 1)) := step
+      obtain ⟨_, _, next⟩ := stepBy_next byStep
+      obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape next
+      have here : ∃ i < n + 1, ms n = ms i := ⟨n, Nat.lt_succ_self _, rfl⟩
+      have left := Receivers.delivery_step (R := Q) h.onRun here before.path.reaches before.shape.1.1
+        found byStep (fun fs dest => ExitFacts.lifeReceiver Q fs (some dest) [])
+        (fun {f callers store evs handle dest k} run _ result =>
+          .inr ⟨_, callers, dest, rfl, rfl, rfl, ExitHistory.close_receiver_at (R := Q) h.onRun here run result⟩)
+        (fun o d owes => (old st (List.mem_of_find?_eq_some found) o d owes).1) y mem
+      rcases left with ⟨was, _⟩ | plain | ⟨o', d', eq, receiver⟩
+      · exact old y was o d due
+      · exact (plain o d due).elim
+      · rw [eq] at due
+        cases List.mem_singleton.mp due
+        exact ⟨eq, receiver⟩
+
+/-- The description's delivery case only needs ownership of both values.
+The live result binding is typed by frame agreement, the delivered object
+by the close clause at this same source. -/
+theorem ArrivedOn.deliveryValues (h : Q.ArrivedOn ms ss n)
+    (agree : Q.AllAgree (ms n)) (facts : Q.SourceFacts (ms n)) (live : (ms n).ended = none)
+    {st : Strand P} (mem : st ∈ (ms n).strands) (mode : st.mode = .run)
+    {o : ObjId} {d : Place} {tail : List Pending} (due : st.pending = .endOfLife o (some d) :: tail)
+    {ob : Obj} (look : (ms n).obj? o = some ob) {state : Held}
+    (get : (ms n).store.get? ⟨ob.kind.root o, []⟩ = some state) :
+    ∃ v w, (ms n).store.root? d.root = some (.owned v) ∧ state = .owned w := by
+  obtain ⟨_, receiver⟩ := h.delivery st mem o d (by rw [due]; exact List.mem_cons_self)
+  rcases receiver with no | ⟨f, callers, dest, eq, frames, _, x, tx, t, fn, j, b, place, point, body, decl, result, _, inside⟩
+  · cases no
+  have same := Option.some.inj eq
+  subst dest
+  subst d
+  have fits := facts.contents.closeFit live st mem
+  have variants : Q.tc.variants tx = [[], [t]] := by
+    simp only [closeResult, Bool.and_eq_true, beq_iff_eq] at result
+    exact result.1.1.1.1.1
+  have whole : holdsFitExcept Q.tc (ms n).store t ⟨ob.kind.root o, []⟩ [] = true := by
+    unfold deliveredStateFit at fits
+    simpa [due, frames, Place.binding, point, body, decl, variants, look] using fits
+  obtain ⟨w, rfl⟩ : ∃ w, state = .owned w := by
+    cases state with
+    | owned w => exact ⟨w, rfl⟩
+    | ref | range => simp [holdsFitExcept, exemptUnder, get] at whole
+  have stack := agree.2 live st.id st (strand?_of_nodup h.shape.1.1.1 mem)
+  rw [Strand.awaited_run mode, frames] at stack
+  obtain ⟨⟨fn', j', b', a, named, read, atNode, frame⟩, _⟩ := stack
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (named.symm.trans point))
+  obtain rfl := Option.some.inj (read.symm.trans body)
+  unfold frameAgrees fitsIn liveFit at frame
+  simp only [Bool.and_eq_true, List.all_eq_true] at frame
+  have fit := frame.1.1.1.1 x (inside a atNode)
+  simp only [decl] at fit
+  cases stored : (ms n).store.root? (.binding f.act x) with
+  | none => simp [holdsFitExcept, exemptUnder, Place.binding, Store.get?_root, stored] at fit
+  | some v =>
+    cases v with
+    | owned v => exact ⟨v, w, stored, rfl⟩
+    | ref | range => simp [holdsFitExcept, exemptUnder, Place.binding, Store.get?_root, stored] at fit
+
 theorem AgreedOn.caller (h : Q.AgreedOn ms ss n) (checks : Q.Static) : Q.CallerFit (ms n) := by
   cases h with
   | start eq _ _ =>

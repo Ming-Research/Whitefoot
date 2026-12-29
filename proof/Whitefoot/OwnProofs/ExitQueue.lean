@@ -290,22 +290,24 @@ private theorem close_binds (c : Ctx Ty) (s : AState Ty) (x y : String) :
   · simp
 
 /-- The binding of a close is a live owner where the closing frame goes on. -/
-theorem close_receiver {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
-    {events : List RowEvent} {handle dest : Place} {n : P} {K : Machine P → Prop} (reach : R.ReachedWith K m)
+theorem close_receiver_at {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
+    {events : List RowEvent} {handle dest : Place} {n : P} {on : Machine P → Prop}
+    {over : Machine P → StepSource → Machine P → Prop}
+    (real : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val) (here : on m)
     (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok store events (.close handle dest n)) :
     closeReceiver R { f with point := n } dest := by
-  obtain ⟨fn, j, _, hz⟩ := realizes_at reach.1 run
+  obtain ⟨fn, j, _, hz⟩ := realizes_at real run (fun _ => here)
   unfold Realized.result at res
   rw [res] at hz
   obtain ⟨c, input, node, atNode, acts, _⟩ := stepRealizes_ok hz
-  have formed := nodeFormed_of_programFormed reach.1.2.1 atNode
+  have formed := nodeFormed_of_programFormed real.2.1 atNode
   obtain ⟨b, hb, hi, hn, rfl⟩ := nodeAt?_some atNode
   simp only [stepActs, Bool.and_eq_true] at acts
   obtain ⟨x, y, last, _, place, next⟩ := controlMatches_close acts.2
   obtain ⟨k, point, edge⟩ := next.at_node (node := node) hn
   have mem : Ev.close x y ∈ node.evs := Ev.mem_of_getLast? last
-  have typed := (callsTyped_at reach.1.2.2.2.1 hb (List.mem_of_getElem? hn) mem).1
+  have typed := (callsTyped_at real.2.2.2.1 hb (List.mem_of_getElem? hn) mem).1
   obtain ⟨tx, t, decl, result⟩ : ∃ tx t, b.decl? x = some (tx, .own) ∧ closeResult R.tc tx t = true := by
     simp only [evTyped] at typed
     split at typed
@@ -316,12 +318,12 @@ theorem close_receiver {s : StrandId} {st : Strand P} {f : Frame P} {store : Sto
     · cases typed
   refine ⟨x, tx, t, fn, k, b, place, point, hb, decl, result, ?_, ?_⟩
   · intro binder
-    obtain ⟨_, ref⟩ := Guards.binder_ref reach.1.2.2.2.1 hb binder
+    obtain ⟨_, ref⟩ := Guards.binder_ref real.2.2.2.1 hb binder
     rw [decl] at ref
     cases ref
   · intro a ha
     let ctx := ctxAt R.tc (R.pr fn) b j
-    obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 hb
+    obtain ⟨_, pass⟩ := Joins.final_pass real.1 real.2.1 hb
     obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hn
     have recd := pass.atNode lt
     have eqi := Option.some.inj (Option.some.inj (recd.before.symm.trans hi))
@@ -332,7 +334,7 @@ theorem close_receiver {s : StrandId} {st : Strand P} {f : Frame P} {store : Sto
       rfl
     have edge' : k ∈ node.succ ∨ node.back = some k := by
       simpa only [Bool.or_eq_true, List.contains_iff_mem, beq_iff_eq] using edge
-    have transfer := Joins.edge_transfer pass reach.1.2.1 hb hn edge'
+    have transfer := Joins.edge_transfer pass real.2.1 hb hn edge'
       (Option.bind_eq_some_iff.mpr ⟨_, output, rfl⟩) (Realized.ins_of_stateAt hb ha)
     refine (transfer.live x).mp ?_
     rcases Guards.split_last node.evs with none_ | ⟨pre, e, whole⟩
@@ -346,6 +348,13 @@ theorem close_receiver {s : StrandId} {st : Strand P} {f : Frame P} {store : Sto
       unfold after
       rw [List.foldl_append]
       exact close_binds _ _ x y
+
+theorem close_receiver {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
+    {events : List RowEvent} {handle dest : Place} {n : P} {K : Machine P → Prop} (reach : R.ReachedWith K m)
+    (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store events (.close handle dest n)) :
+    closeReceiver R { f with point := n } dest :=
+  close_receiver_at (R := R) reach.1 (.inr ⟨trivial, rfl⟩) run res
 
 /-- What a row says of the releases its scope exit or self-tail transfer
 leaves: each is of a binding of its activation that is neither an entry copy nor
