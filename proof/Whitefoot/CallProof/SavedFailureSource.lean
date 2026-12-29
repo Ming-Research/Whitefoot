@@ -438,9 +438,9 @@ theorem savedFailureSourceJoinEntry {code : SourceCodeK} {env : Env} {m n : Mach
     (savedFailureJoinRow code f.point f.act fn pi plain found pos phase kind starts noMove) unbound contexts
 
 /-- At a phase-14 row of the started code, use the reachable context facts
-and the row realization to recover the children of the join. Every finite
-waiting prefix of that same execution keeps the saved value and the
-references at the join entry miss the reached binding. -/
+and the row realization to recover the children of the join. The execution
+determines the interval through waiting and completion, up to the next
+ordinary row. References at join entry miss the reached binding. -/
 theorem startedSavedFailureWait {Ty Q : Type} [DecidableEq Ty]
     {c : Started SiteCode} {env : Env} {m n last : Machine SourcePt}
     {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
@@ -457,12 +457,17 @@ theorem startedSavedFailureWait {Ty Q : Type} [DecidableEq Ty]
     (pos : posInfo fn f.point.pos = some pi) (phase : f.point.phase = 14) (kind : pi.stmt.prod = "let_stmt")
     (starts : startsWhole fn.body = true) (noMove : partMove? pi.scope pi.stmt = none)
     (stored : m.store.get? (.binding f.act (hiddenName "ret0" f.point.pos)) = some (.owned v))
-    (path : Confluence.Path (stepAt c env) n sources last) (other : ∀ src ∈ sources, src ≠ .strand s) :
+    (path : Confluence.Path (stepAt c env) n sources last) :
+    let q := st.reached (.binding f.act (hiddenName "ret0" f.point.pos))
     (∀ root h, m.store.root? root = some h → ∀ p ∈ h.places,
-      p.overlaps (st.reached (.binding f.act (hiddenName "ret0" f.point.pos))) = false) ∧
+      p.overlaps q = false) ∧
     (∀ i ∈ f.children, ∃ child, n.strand? i = some child ∧ child.member = false ∧ child.resultTo = none) ∧
-    ResultUntouched c env m (.strand s :: sources) last (st.reached (.binding f.act (hiddenName "ret0" f.point.pos))) ∧
-    last.store.get? (st.reached (.binding f.act (hiddenName "ret0" f.point.pos))) = some (.owned v) := by
+    ((ResultUntouched c env m (.strand s :: sources) last q ∧ last.store.get? q = some (.owned v)) ∨
+      ∃ pre post ready after waiting, sources = pre ++ .strand s :: post ∧
+        Confluence.Path (stepAt c env) m (.strand s :: pre) ready ∧
+        ResultUntouched c env m (.strand s :: pre) ready q ∧ ready.store.get? q = some (.owned v) ∧
+        AtSink s waiting { f with children := [] } { f.point with phase := 9 } ready ∧
+        stepAt c env ready (.strand s) = some after ∧ Confluence.Path (stepAt c env) after post last) := by
   obtain ⟨reach, unended, here, empty, mode, fs, frames⟩ := running
   have running : RunningFrame c env m s st f := ⟨reach, unended, here, empty, mode, fs, frames⟩
   have state := (SerialJoins.preserves facts unended).state ⟨reach, .refl _⟩
@@ -476,11 +481,18 @@ theorem startedSavedFailureWait {Ty Q : Type} [DecidableEq Ty]
   have root : (st.reached place).root = .binding f.act (hiddenName "ret0" f.point.pos) := by
     rw [Strand.reached_nil straight]
     rfl
-  obtain ⟨_, _, _, _, _, _, _, childRecords⟩ := savedFailureQuietJoinEntry root running step row unbound children
+  obtain ⟨alone, waiting, there, landed, mode, _, pending, childRecords⟩ :=
+    savedFailureQuietJoinEntry root running step row unbound children
   have held : m.store.get? (st.reached place) = some (.owned v) := by rwa [Strand.reached_nil straight]
-  refine ⟨?_, childRecords, savedFailureThroughJoinEntry root running step row unbound children held
-    (startedForwardingStartArgsAreValues c) rows path other⟩
-  simpa only [Strand.reached_nil straight] using refs
+  have afterEntry := (place_kept reach step alone).trans held
+  refine ⟨?_, childRecords, ?_⟩
+  · simpa only [Strand.reached_nil straight] using refs
+  · rcases savedFailureUntilJoinReturnRow (f := { f with children := [] }) root (reach.tail step)
+        there landed pending mode childRecords afterEntry (startedForwardingStartArgsAreValues c) rows path with
+      ⟨untouched, stored⟩ | ⟨pre, post, ready, after, labels, prior, untouched, stored, atReady, next, suffix⟩
+    · exact .inl ⟨(resultUntouchedCons step path).2 ⟨alone, untouched⟩, stored⟩
+    · exact .inr ⟨pre, post, ready, after, waiting, labels, .cons _ _ _ _ _ step prior,
+        (resultUntouchedCons step prior).2 ⟨alone, untouched⟩, stored, atReady, next, suffix⟩
 
 #print axioms startedSavedFailureWait
 

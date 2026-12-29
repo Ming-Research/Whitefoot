@@ -792,7 +792,7 @@ theorem savedFailureAtomicEnd {f : Frame P} {name : String} {next : P}
 
 #print axioms savedFailureAtomicEnd
 
-private theorem untouchedCons {u : Machine P} {sources : List StepSource} {src : StepSource}
+theorem resultUntouchedCons {u : Machine P} {sources : List StepSource} {src : StepSource}
     (step : stepAt c env m src = some u) (rest : Confluence.Path (stepAt c env) u sources n) :
     ResultUntouched c env m (src :: sources) n q ↔
       LeavesResultAlone q m src u ∧ ResultUntouched c env u sources n q := by
@@ -818,7 +818,7 @@ private theorem untouchedCons {u : Machine P} {sources : List StepSource} {src :
 
 private theorem untouchedOne {src : StepSource} (step : stepAt c env m src = some n)
     (alone : LeavesResultAlone q m src n) : ResultUntouched c env m [src] n q := by
-  refine (untouchedCons step (.nil n)).2 ⟨alone, ?_⟩
+  refine (resultUntouchedCons step (.nil n)).2 ⟨alone, ?_⟩
   intro pre label post a b eq
   cases pre <;> cases eq
 
@@ -832,8 +832,8 @@ theorem resultUntouchedAppend {sources : List StepSource}
   | nil => intro _ _ _ _ last; exact last
   | cons _ _ _ _ _ step rest ih =>
     intro u later path early last
-    obtain ⟨alone, tail⟩ := (untouchedCons step rest).1 early
-    exact (untouchedCons step (rest.append path)).2 ⟨alone, ih path tail last⟩
+    obtain ⟨alone, tail⟩ := (resultUntouchedCons step rest).1 early
+    exact (resultUntouchedCons step (rest.append path)).2 ⟨alone, ih path tail last⟩
 
 /-- Every initial segment of a covered execution inherits its isolation. -/
 theorem resultUntouchedPrefix {early later : List StepSource} {u : Machine P}
@@ -866,7 +866,7 @@ theorem savedFailureAfterAtomicEnd {f : Frame P} {name : String} {next : P}
     subst z
     obtain ⟨_, eq⟩ := jobs _ mem
     cases eq) values rows before
-  exact ⟨(untouchedCons step path).2 ⟨alone, apart⟩,
+  exact ⟨(resultUntouchedCons step path).2 ⟨alone, apart⟩,
     keptValue reach ((place_kept running.1 step alone).trans stored) path apart⟩
 
 #print axioms savedFailureAfterAtomicEnd
@@ -900,7 +900,7 @@ theorem savedFailureAfterControlEdge {f : Frame P} {name : String} {next : P}
   have reach := running.1.tail step
   obtain ⟨apart, held, here⟩ := savedFailureAtContinuation root reach atNext
     ((place_kept running.1 step alone).trans stored) releases values rows path before
-  exact ⟨(untouchedCons step path).2 ⟨alone, apart⟩, held, here⟩
+  exact ⟨(resultUntouchedCons step path).2 ⟨alone, apart⟩, held, here⟩
 
 #print axioms savedFailureAfterControlEdge
 
@@ -923,7 +923,7 @@ theorem savedFailureThroughJoinEntry {f : Frame P} {name : String} {next : P}
   have reach := running.1.tail step
   have waits := (savedFailureAcrossJoin (f := { f with children := [] }) root
     reach here frames empty mode children values rows path other).1
-  exact ⟨(untouchedCons step path).2 ⟨alone, waits⟩,
+  exact ⟨(resultUntouchedCons step path).2 ⟨alone, waits⟩,
     keptValue reach ((place_kept running.1 step alone).trans stored) path waits⟩
 
 #print axioms savedFailureThroughJoinEntry
@@ -951,7 +951,7 @@ theorem savedFailureAfterScope {f : Frame P} {name : String} {ends : List String
   have reach := running.1.tail scope
   have untouched := resultUntouchedAtSink root reach atSink apart values rows before
   have held := (place_kept running.1 scope alone).trans stored
-  exact ⟨(untouchedCons scope path).2 ⟨alone, untouched⟩,
+  exact ⟨(resultUntouchedCons scope path).2 ⟨alone, untouched⟩,
     savedFailureReturnedAtSink root reach atSink held takes apart values rows path before⟩
 
 #print axioms savedFailureAfterScope
@@ -1021,7 +1021,7 @@ theorem savedFailureThroughJoinAndScope {f : Frame P} {fs : List (Frame P)} {nam
     hs takes values rows drain before
   rw [samePlace] at exitAlone value
   refine ⟨resultUntouchedAppend wait (.cons _ _ _ _ _ join (between.append (.cons _ _ _ _ _ scope drain)))
-    waitAlone ((untouchedCons join (between.append (.cons _ _ _ _ _ scope drain))).2
+    waitAlone ((resultUntouchedCons join (between.append (.cons _ _ _ _ _ scope drain))).2
       ⟨joinAlone, resultUntouchedAppend between (.cons _ _ _ _ _ scope drain) readyAlone exitAlone⟩), value, ?_⟩
   intro y found' empty' after step
   obtain ⟨out, receives⟩ := returns y found' empty' after step
@@ -1074,7 +1074,7 @@ theorem savedFailureThroughJoinToTake {f : Frame P} {fs : List (Frame P)} {name 
     cases mem
   have tailAlone := resultUntouchedAtSink root joinedReach atSink releases values rows before
   exact ⟨resultUntouchedAppend wait (.cons _ _ _ _ _ join path) waitAlone
-      ((untouchedCons join path).2 ⟨joinAlone, tailAlone⟩),
+      ((resultUntouchedCons join path).2 ⟨joinAlone, tailAlone⟩),
     savedFailureReturnedAtSink root joinedReach atSink afterJoin takes releases values rows path before⟩
 
 #print axioms savedFailureThroughJoinToTake
@@ -1113,9 +1113,62 @@ theorem savedFailureThroughJoinCompletion {f : Frame P} {fs : List (Frame P)} {n
   obtain ⟨afterAlone, held, endpoint⟩ :=
     savedFailureAtContinuation root (waitedReach.tail join) atNext afterWait releases values rows path before
   exact ⟨resultUntouchedAppend wait (.cons _ _ _ _ _ join path) waitAlone
-    ((untouchedCons join path).2 ⟨joinAlone, afterAlone⟩), held, endpoint⟩
+    ((resultUntouchedCons join path).2 ⟨joinAlone, afterAlone⟩), held, endpoint⟩
 
 #print axioms savedFailureThroughJoinCompletion
+
+private theorem onlyOtherSources {holds : Machine P → StepSource → Machine P → Prop}
+    {sources : List StepSource} (path : Confluence.Path (stepAt c env) m sources n)
+    (on : OnReturnPath c env m sources n holds)
+    (other : ∀ u src v, holds u src v → src ≠ .strand s) : ∀ src ∈ sources, src ≠ .strand s := by
+  intro src mem
+  obtain ⟨pre, post, eq⟩ := List.append_of_mem mem
+  have whole := path
+  rw [eq] at whole
+  obtain ⟨u, prior, rest⟩ := Confluence.Path.split pre m n (src :: post) whole
+  obtain ⟨v, step, after⟩ := rest.uncons
+  exact other u src v (on pre src post u v eq prior step after)
+
+/-- Find join completion and the first ordinary row from the execution
+itself. The protected interval may end while waiting or after completion. -/
+theorem savedFailureUntilJoinReturnRow {f : Frame P} {fs : List (Frame P)} {name : String}
+    {ids : List StrandId} {next : P} {sources : List StepSource} {v : Owned}
+    (root : q.root = .binding f.act name) (reach : Reaches c env (Machine.start c) m)
+    (here : m.strand? s = some x) (frames : x.frames = f :: fs) (empty : x.pending = [])
+    (mode : x.mode = .joining ids [] next)
+    (children : ∀ i ∈ ids, ∃ child, m.strand? i = some child ∧ child.member = false ∧ child.resultTo = none)
+    (stored : m.store.get? q = some (.owned v))
+    (values : StartArgsAreValues c) (rows : ∀ u, Reaches c env (Machine.start c) u → RowsStayLocalIn c env u)
+    (path : Confluence.Path (stepAt c env) m sources n) :
+    (ResultUntouched c env m sources n q ∧ n.store.get? q = some (.owned v)) ∨
+      ∃ pre post ready after, sources = pre ++ .strand s :: post ∧
+        Confluence.Path (stepAt c env) m pre ready ∧ ResultUntouched c env m pre ready q ∧
+        ready.store.get? q = some (.owned v) ∧ AtSink s x f next ready ∧
+        stepAt c env ready (.strand s) = some after ∧ Confluence.Path (stepAt c env) after post n := by
+  let waitingOnly : Machine P → StepSource → Machine P → Prop := fun _ src _ => src ≠ .strand s
+  rcases returnPathOrFirst (holds := waitingOnly) path with
+    all | ⟨waiting, src, later, waited, resumed, labels, wait, all, join, endsWait, rest⟩
+  · have other := onlyOtherSources (s := s) path all (fun _ _ _ h => h)
+    have untouched := (savedFailureAcrossJoin root reach here frames empty mode children values rows path other).1
+    exact .inl ⟨untouched, keptValue reach stored path untouched⟩
+  · have own : src = .strand s := Classical.byContradiction endsWait
+    subst src
+    have other := onlyOtherSources (s := s) wait all (fun _ _ _ h => h)
+    rcases returnPathOrFirst (holds := BeforeReturnRow s) rest with
+      all | ⟨before, src, post, ready, after, laterLabels, toReady, all, row, endsCleanup, suffix⟩
+    · subst sources
+      obtain ⟨untouched, held, _⟩ := savedFailureThroughJoinCompletion root reach here frames empty mode children
+        stored values rows wait other join rest all
+      exact .inl ⟨untouched, held⟩
+    · have own : src = .strand s := Classical.byContradiction (fun different => endsCleanup (fun e => (different e).elim))
+      subst src
+      refine .inr ⟨waiting ++ .strand s :: before, post, ready, after, ?_, path_then wait join toReady, ?_⟩
+      · simp [labels, laterLabels, List.append_assoc]
+      · obtain ⟨untouched, held, atReady⟩ := savedFailureThroughJoinCompletion root reach here frames empty mode children
+          stored values rows wait other join toReady all
+        exact ⟨untouched, held, atReady, row, suffix⟩
+
+#print axioms savedFailureUntilJoinReturnRow
 
 /-- Carry the saved value through atomic completion, the edge out of the
 atomic statement and entry to a whole-statement wait. The wait prefix can
@@ -1197,7 +1250,7 @@ theorem savedFailureFromAtomicToWait
   let readyPath := wait.append (.cons _ _ _ _ _ finishJoin (middle.append (.cons _ _ _ _ _ scope drain)))
   have early := resultUntouchedAppend p₁ p₂ first second
   have full := resultUntouchedAppend (p₁.append p₂) (.cons _ _ _ _ _ joinStep readyPath) early
-    ((untouchedCons joinStep readyPath).2 ⟨alone, tail⟩)
+    ((resultUntouchedCons joinStep readyPath).2 ⟨alone, tail⟩)
   refine ⟨full, fun z lookup clean after step => ?_⟩
   obtain ⟨result, caller⟩ := returned z lookup clean after step
   refine ⟨result, fun d mem dest => ?_⟩
