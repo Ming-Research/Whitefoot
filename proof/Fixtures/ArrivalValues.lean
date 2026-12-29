@@ -58,6 +58,20 @@ theorem onRun {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
   · rintro _ src _ ⟨i, hi, rfl, rfl, step⟩
     exact edges i hi src step
 
+/-- A row is due only at a turn that actually supplied a step. -/
+example {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
+    {ms : Nat → Machine P} {n : Nat} (run : RunTo R.code R.env ms n)
+    (sources : Nat → StepSource)
+    (taken : ∀ i, i < n → stepAt R.code R.env (ms i) (sources i) = some (ms (i + 1)))
+    (checks : R.Static) (constants : constantsHeld R.tc R.prog (Machine.start R.code).store = true)
+    (rows : ∀ i, i < n → R.RealizesAt (ms i))
+    (edges : ∀ i, i < n → R.Carries (ms i) (sources i) (ms (i + 1))) :
+    R.Arrived (ms n) := by
+  have reach := execution_reaches (PrefixInduction.actual run) _ _ (fromStart_last _ _)
+  apply Realized.Arrived.of_past checks reach constants
+  · exact rows
+  · exact edges
+
 open Probe
 
 /-- Two different predecessors even with no overlap. The child's
