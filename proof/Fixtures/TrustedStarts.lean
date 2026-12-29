@@ -145,7 +145,9 @@ theorem retained_kind :
     (retained false).Created (fun _ => some Ty.u64) ([], 0) (.frozen, Ty.u64) ∧
     ¬ (retained false).Created (fun _ => some Ty.u64) ([], 0) (.shared, Ty.u64) ∧
     ¬ (retained false).Created (fun _ => some Ty.u64) ([], 0) (.frozen, byte) := by
-  simp only [← EntryStart.mem_creations]
+  have entries : (retained false).creations (fun _ => some Ty.u64) =
+      [(([], 0), .frozen, Ty.u64)] := rfl
+  simp only [← EntryStart.mem_creations, entries, List.mem_singleton, Prod.mk.injEq]
   decide +kernel
 
 /-- The general object evidence below cannot supply the extra stack
@@ -294,26 +296,30 @@ example {C P : Type} [Code C P] (c : C) :
     EntryObjects (P := P) (⟨c, mixed, (checked_start mixedCheck walks).1⟩ : Started C) actual [body] (nodes P types) :=
   supplied c _ _ _ mixedCheck walks rfl rfl
 
-example : mixed.creations (some ∘ types) =
+private theorem mixed_creations : mixed.creations (some ∘ types) =
     [(([], 0), .frozen, Ty.u64), (([], 1), .shared, frozen), (([], 2), .word, decision)] := by rfl
 
 example : mixed.creations (fun i => if i == 1 then none else some (types i)) =
     [(([], 0), .frozen, Ty.u64), (([], 2), .word, decision)] := by rfl
 
 example : ¬ mixed.Created (some ∘ types) ([], 2) (.shared, decision) := by
-  rw [← EntryStart.mem_creations]
+  rw [← EntryStart.mem_creations, mixed_creations]
+  simp only [List.mem_cons, List.not_mem_nil, Prod.mk.injEq, or_false]
   decide +kernel
 
 example : ¬ mixed.Created (some ∘ types) ([], 0) (.frozen, Ty.u8) := by
-  rw [← EntryStart.mem_creations]
+  rw [← EntryStart.mem_creations, mixed_creations]
+  simp only [List.mem_cons, List.not_mem_nil, Prod.mk.injEq, or_false]
   decide +kernel
 
 example : ¬ mixed.Created (some ∘ types) ([], 3) (.word, decision) := by
-  rw [← EntryStart.mem_creations]
+  rw [← EntryStart.mem_creations, mixed_creations]
+  simp only [List.mem_cons, List.not_mem_nil, Prod.mk.injEq, or_false]
   decide +kernel
 
 example : ¬ mixed.Created (some ∘ types) ([1], 0) (.frozen, Ty.u64) := by
-  rw [← EntryStart.mem_creations]
+  rw [← EntryStart.mem_creations, mixed_creations]
+  simp only [List.mem_cons, List.not_mem_nil, Prod.mk.injEq, or_false]
   decide +kernel
 
 -- The caller still has a valid frozen handle to object zero, but the

@@ -275,6 +275,7 @@ structure ReceivedArgs (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
   apart : rowsApartHeld s b act = true
   keys : entryKeysApart s b act
   constants : ∀ q ∈ writeEntryPlaces s b act, ∀ x, q.root ≠ .constant x
+  unfrozen : ∀ q ∈ writeEntryPlaces s b act, ∀ o, q.root ≠ .frozen o
 
 /-- The witness must read a single admissible choice of caller and
 object declarations. Merely knowing that some typing exists does not
@@ -297,10 +298,11 @@ theorem Received.objects {i : Input R} {d : Reading R} (e : i.Received d) :
   exact HandleOrigin.entry_objects (callerTy := ct) (objectTy := ot)
     typed types caller fun b found => (e.args b found).names
 
-/-- Only the stack-origin consumer still demands a shared-only start.
+/-- Only the stack-origin consumer still demands shared objects when a reference is passed.
 It does not follow from the object evidence or the trusted entry. -/
 theorem Received.realized {i : Input R} {d : Reading R} (e : i.Received d)
-    (stack : ∀ (k : Nat) (x : StartObject), i.start.objects[k]? = some x → x.kind = .shared) :
+    (stack : ∀ (x : String) (h : Held), (x, h) ∈ i.start.args → h.targets.isSome = true →
+      ∀ (k : Nat) (obj : StartObject), i.start.objects[k]? = some obj → obj.kind = .shared) :
     EntryRealized i.code (R.cells i.src) (R.bodies i.src) d.nodes := by
   obtain ⟨ct, ot, typed, _, caller, _⟩ := e.declarations
   refine ⟨e.objects, stack, e.domain, ?_, ?_, ?_⟩
@@ -308,7 +310,7 @@ theorem Received.realized {i : Input R} {d : Reading R} (e : i.Received d)
   · exact fun x v mem => (typed.caller x v mem).2.1
   intro b found
   have a := e.args b found
-  exact ⟨a.names, a.copies, a.selections, a.values, a.apart, a.keys, a.constants⟩
+  exact ⟨a.names, a.copies, a.selections, a.values, a.apart, a.keys, a.constants, a.unfrozen⟩
 
 end Entry
 
@@ -319,7 +321,8 @@ structure Initial : Prop where
   names : namesFormed (R.bodies i.src) = true
   entry : d.nodes (Code.entry i.code) = some (0, 0)
   received : i.Received d
-  stack : ∀ (k : Nat) (x : StartObject), i.start.objects[k]? = some x → x.kind = .shared
+  stack : ∀ (x : String) (h : Held), (x, h) ∈ i.start.args → h.targets.isSome = true →
+      ∀ (k : Nat) (obj : StartObject), i.start.objects[k]? = some obj → obj.kind = .shared
   cells : LawfulCells (R.cells i.src)
   first : ∃ b, (R.bodies i.src)[0]? = some b ∧ 0 < b.nodes.length
 
