@@ -236,6 +236,16 @@ private def parentChecks : Except String (List (Bool × Bool × Bool × Bool)) :
 #eval expectRun "a parent with a target on only one arm"
   (· == [(true, true, true, false)]) parentChecks
 
+private def temporaryExchange := program ""
+    [threes, "  let a = 5_u64;", "  let p = &a;", "  swap(first: p, second: &v[1_u64..3_u64][1_u64]);", "  let e = p^;",
+     "  let g = e;"]
+
+-- Only the second write uses an unbound range. Keep p and all root
+-- versions unchanged. A skipped comparison must fail this control.
+#eval expect "wrong temporary range at the second swap write"
+  (fun fs => (fs.filter fun f => f.live && f.known).length == 1)
+  (failures DeclaredPlaces.params temporaryExchange (temporary := id))
+
 private def programs : List (String × String) := [
   ("a slot outside the contract reads", boundOnly),
   ("a parent whose endpoint is a call result", fromResult),
@@ -271,9 +281,7 @@ private def programs : List (String × String) := [
     [threes, "  let k = 3_u64;", "  let part = if k == 3_u64 {", "    give &v[1_u64..3_u64];", "  } else {",
      "    give &v[0_u64..2_u64];", "  }", "  set part^[0_u64] = 9_u64;", "  let rest = &part^[0_u64..1_u64];", "  let a = rest^[0_u64];",
      "  let g = a;"]),
-  ("an exchange through a run no variable holds", program ""
-    [threes, "  let a = 5_u64;", "  let p = &a;", "  swap(first: p, second: &v[1_u64..3_u64][1_u64]);", "  let e = p^;",
-     "  let g = e;"]),
+  ("an exchange through a run no variable holds", temporaryExchange),
   ("an exchange of an element of a part with one of a run", program rowDecl
     ["  let s = make_row(first: 1_u64);", "  let r = &s.cells;", threes, "  let i = 1_u64;",
      "  swap(first: &r^[i], second: &v[1_u64..3_u64][0_u64]);", "  let e = r^[1_u64];", "  let g = e;"]),
