@@ -14,7 +14,7 @@ open StateProof
 variable {σ : StateSetting} {ty el : σ.Ty} {idx : String → Option Int} {path : SPath}
   {q tail : Path} {base p z : Place} {t : RefTarget}
 
-theorem ArgumentFields.below (fields : ArgumentFields σ ty path q) (suffix : Path) :
+theorem ArgumentFields.extendPath (fields : ArgumentFields σ ty path q) (suffix : Path) :
     ArgumentFields σ ty path (q ++ suffix) := by
   induction fields with
   | nil => exact .nil
@@ -72,7 +72,7 @@ theorem FieldsAt.below (fields : FieldsAt σ ty path base p) (covers : p.covers 
   have offsets := fields.2
   rw [← prev, List.drop_left] at offsets
   rw [← eq, ← prev, List.append_assoc, List.drop_left]
-  exact offsets.below suffix
+  exact offsets.extendPath suffix
 
 theorem FieldsAt.walk (laws : StateLaws σ) {w : Owned}
     (walk : walkPath σ idx w ty path = some (q, el)) :
