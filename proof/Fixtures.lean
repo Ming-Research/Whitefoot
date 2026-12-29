@@ -294,6 +294,7 @@ import Fixtures.PremiseForms
 import Fixtures.MemberSteps
 import Fixtures.ReplayQueues
 import Fixtures.MemberOrigins
+import Fixtures.AccessComparison
 import Fixtures.RaceParts
 import Fixtures.RacePartCases
 import Fixtures.NestingLevels
@@ -475,6 +476,7 @@ import Fixtures.RecordSites
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
 import Fixtures.MeasureContents
+import Fixtures.MeasureCuts
 import Fixtures.OwnWrites
 import Fixtures.WritePremises
 import Fixtures.EntryPremises

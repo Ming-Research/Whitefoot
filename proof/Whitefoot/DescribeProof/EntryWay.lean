@@ -42,8 +42,8 @@ section States
 
 variable {σ : StateSetting}
 
-theorem entry_state (laws : StateLaws σ) {sig : EntrySig σ} (formed : sig.formed = true) :
-    QuietWF (entryRoots σ sig) (stateAtEntry σ sig).readMeasures := by
+theorem raw_entry_state (laws : StateLaws σ) {sig : EntrySig σ} (formed : sig.formed = true) :
+    QuietWF (entryRoots σ sig) (stateAtEntry σ sig) := by
   have w : WF (entryRoots σ sig) := wellFormed_iff.1 (entryRoots_wellFormed laws formed)
   have values := valuesFor_inv laws w (entryNames σ sig) (entryRoots σ sig).rootVer (some (entryUses σ sig))
   rw [stateAtEntry_eq]
@@ -59,8 +59,13 @@ theorem entry_state (laws : StateLaws σ) {sig : EntrySig σ} (formed : sig.form
     fun s _ ws x _ => by
       obtain ⟨t, i⟩ := x
       exact addMapped_wf ws _ t r.2 .entry none (.inl rfl)
-  have more := readMeasures_more laws two.2
-  exact ⟨((values.quiet.trans one.1.quiet).trans two.1.quiet).trans more.quiet, more.wf⟩
+  exact ⟨(values.quiet.trans one.1.quiet).trans two.1.quiet, two.2⟩
+
+theorem entry_state (laws : StateLaws σ) {sig : EntrySig σ} (formed : sig.formed = true) :
+    QuietWF (entryRoots σ sig) (stateAtEntry σ sig).readMeasures := by
+  have raw := raw_entry_state laws formed
+  have more := readMeasures_more laws raw.2
+  exact ⟨raw.1.trans more.quiet, more.wf⟩
 
 theorem measures_state (laws : StateLaws σ) {base st : State σ} (h : QuietWF base st) :
     QuietWF base st.readMeasures :=
