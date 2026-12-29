@@ -13,10 +13,10 @@ evaluates it begins (`OffsetsSeen`), by the time the run stands where it makes
 the access (`standsAt`), so an offset an iteration computes has
 the value that iteration gives it, and not one the launch would. An offset that
 the formation of an outer reference captured has the value it had at that
-formation, and one of a target a loop's header gave a variable the value it had
-at the last arrival there: both are what an execution to the launching machine
-leaves (`Ledger`, `launchOffset`), whatever the store holds since. A current
-target is what the variable referred to at that arrival (`headerTarget`).
+formation. A header outside the member gives its last selection at launch
+(`launchOffset`, `headerTarget`). A header within the member gives its
+offsets at the last arrival in the solo run. A private unknown tail is
+covered by its known prefix in the launch store.
 
 A site inside a member of another is launched by a frame whose activation holds
 none of the bindings declared outside that member. A place names a binding by
@@ -171,26 +171,32 @@ def seenAt (y : StrandId) (fn : String) (os : List SiteOffset) (u : Machine Sour
     List (Option Nat) :=
   os.zipIdx.map fun (o, i) => (offsetAt y fn u o).or (seen[i]?.join)
 
-/-- Strand `y`, run alone from a machine, reaches another, and `seen` is what it
-read last of each offset on the way [PAR-1, PAR-2]. -/
-inductive OffsetsSeen (y : StrandId) (fn : String) (os : List SiteOffset) (start : Machine SourcePt) :
-    Machine SourcePt → List (Option Nat) → Prop
-  | start : OffsetsSeen y fn os start start (seenAt y fn os start [])
-  | step {u u' : Machine SourcePt} {seen : List (Option Nat)} :
-      OffsetsSeen y fn os start u seen → stepBy c env.solo u y = some u' →
-      OffsetsSeen y fn os start u' (seenAt y fn os u' seen)
+/-- Follow the member's own header arrivals on the very same solo prefix
+as its statement reads. The launch hands the new activation its references. -/
+inductive OffsetsSeen (y : StrandId) (fn : String) (os : List SiteOffset) (start : Machine SourcePt)
+    (initial : Ledger) : Machine SourcePt → List (Option Nat) → Ledger → Prop
+  | start : OffsetsSeen y fn os start initial start (seenAt y fn os start []) initial
+  | step {u u' : Machine SourcePt} {seen : List (Option Nat)} {L : Ledger} :
+      OffsetsSeen y fn os start initial u seen L → stepBy c env.solo u y = some u' →
+      OffsetsSeen y fn os start initial u' (seenAt y fn os u' seen)
+        (L.step c.code.base.params c.code.base.source u (.strand y) u')
+
+/-- A private header has no entry at launch. Its values belong to the
+member's first activation, even when an alias outlives a rebinding. -/
+def memberOffset (L : Ledger) (y : StrandId) (seen : List (Option Nat)) (i : Nat) (o : SiteOffset) : Option Nat :=
+  if o.isRead then seen[i]?.join else launchOffset L (y, 0) o
 
 /-- The values the symbols of a place may have for member `k` of the site
 launched at `m₀`, where its own run makes the access: the run stands at the
-access's statement, an offset the member reads has the value it read last, since
-a loop inside the member reads it again in its next iteration, and any other has
-that of the launch (`launchOffset`). -/
+access's statement. Only values already fixed at launch use its ledger. -/
 def SiteValue (m₀ : Machine SourcePt) (f : Frame SourcePt) (k : Nat) (q : SitePlace) (v : Valuation) : Prop :=
-  (∀ i o, q.offsets[i]? = some o → o.isRead = false →
+  (∀ i o, q.offsets[i]? = some o → q.localOffset o = false →
     launchOffset (launchLedger c env m₀ f) f.act o = some (v (.at i))) ∧
   ∃ y start u seen, MemberStarts c env m₀ f k y start ∧
-    OffsetsSeen c env y q.fn q.offsets start u seen ∧ standsAt y q.fn q.here u = true ∧
-    ∀ i o, q.offsets[i]? = some o → o.isRead = true → seen[i]? = some (some (v (.at i)))
+    ∃ L, OffsetsSeen c env y q.fn q.offsets start
+      ((ledgerAt c env m₀).step c.code.base.params c.code.base.source m₀ (.strand f.act.1) start) u seen L ∧
+      standsAt y q.fn q.here u = true ∧
+      ∀ i o, q.offsets[i]? = some o → q.localOffset o = true → memberOffset L y seen i o = some (v (.at i))
 
 end Values
 
@@ -287,7 +293,7 @@ theorem siteCode_separatesAsOwn7 (c : Started SiteCode) (env : Env) :
   · rename_i apart
     rcases Bool.or_eq_true_iff.mp apart with apart | never
     · unfold separatedBy at apart
-      exact .inr (beq_iff_eq.mp apart)
+      exact .inr (beq_iff_eq.mp (Bool.and_eq_true_iff.mp apart).1)
     · exact .inl never
   · cases says
 
@@ -365,8 +371,8 @@ number for two members of one launch. -/
 theorem SiteValue.same {c : Started SiteCode} {env : Env} {m₀ : Machine SourcePt} {f : Frame SourcePt} {k k' : Nat}
     {p q : SitePlace} {v v' : Valuation} (first : SiteValue c env m₀ f k p v) (second : SiteValue c env m₀ f k' q v')
     {i j : Nat} {o : SiteOffset} (left : p.offsets[i]? = some o) (right : q.offsets[j]? = some o)
-    (given : o.isRead = false) : v (.at i) = v' (.at j) :=
-  Option.some.inj ((first.1 i o left given).symm.trans (second.1 j o right given))
+    (given : p.localOffset o = false ∧ q.localOffset o = false) : v (.at i) = v' (.at j) :=
+  Option.some.inj ((first.1 i o left given.1).symm.trans (second.1 j o right given.2))
 
 /-- Two places of a launched site below two reference parameters whose paths the
 function's row names, one by a write (`rowSeparates`), are apart where they

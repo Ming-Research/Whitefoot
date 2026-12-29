@@ -60,8 +60,7 @@ deriving instance DecidableEq for Member
 
 /-! ## Places -/
 
-/-- Whether the member's own run reads an offset; any other is what
-it is at its launch. -/
+/-- Whether a statement evaluates the offset directly. -/
 def SiteOffset.isRead : SiteOffset → Bool
   | .value .. => true
   | _ => false
@@ -88,6 +87,18 @@ structure SitePlace extends TargetPlace where
 /-- What a place names, whoever accesses it: its root and steps, its offsets, any
 current target and the function they are of. -/
 def SitePlace.storage (p : SitePlace) : TargetPlace × String := (p.toTargetPlace, p.fn)
+
+/-- The same header may be inside an outer member and already reached
+at an inner launch. Only the member at this site's depth decides. -/
+def SitePlace.localHeader (p : SitePlace) (loop : SPos) : Bool :=
+  p.path[p.depth]?.any fun m => m.region.isPrefixOf loop
+
+def SitePlace.localOffset (p : SitePlace) : SiteOffset → Bool
+  | .header loop .. => p.localHeader loop
+  | o => o.isRead
+
+def SitePlace.localCover (p : SitePlace) : Bool :=
+  p.current.any fun t => p.localHeader t.loop
 
 /-- A binding as a place, of a type that holds no shared handle. -/
 def SitePlace.binding (r : String) : SitePlace := { place := ⟨.binding r, []⟩ }
@@ -173,11 +184,8 @@ namespace MemberCtx
 
 variable (c : MemberCtx)
 
-/-- A place that a reference variable refers to inside the member, as the member's
-launch names its offsets. One that a formation captured is the one the last of
-its holders declared outside the member keeps, or, of a reference the member
-forms itself, one of its own. The member finds no target at the header of a
-loop of its own (#2209). -/
+/-- Only an outside header can supply a target at launch. Accesses within
+the member also have its own headers, read from the member's solo run. -/
 def fromOutside (q : TargetPlace) : Option TargetPlace :=
   let own := fun (loop : SPos) => c.member.region.isPrefixOf loop
   if (q.offsets.any fun o => match o with | .header loop .. => own loop | _ => false) ||
@@ -196,7 +204,7 @@ reference variable, one for each target the variable may have there
 a `match` or an atomic statement binds has none (#2208). -/
 def placesAt (p : SPos) (t : Tree) (entry : Bool := c.toFnReads.entryOffsets p) : List (Option ResolvedPlace) :=
   match through? c.f p t with
-  | some r => (c.targetsAt (p, 0) r).map fun q => c.readFrom p t (q.bind c.fromOutside) entry
+  | some r => (c.targetsAt (p, 0) r).map fun q => c.readFrom p t q entry
   | none => [c.readFrom p t none entry]
 
 /-- A resolved place as a view names it, for an access of the statement at a
