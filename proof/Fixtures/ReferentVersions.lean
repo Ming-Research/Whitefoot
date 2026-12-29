@@ -987,7 +987,7 @@ condition. Check the contract selection and the version selection together. -/
 
 /- These are local selection witnesses. Only a protects its length.
 The same inner join is reached under distinct guards. -/
-private def sharedWindows (parents : Nat) (omit : Option Nat) : State ChapterSettingCases.σ :=
+private def sharedWindows (parents : Nat) (missing : Option Nat) : State ChapterSettingCases.σ :=
   let base := joinedWindows false
   let nodes : List (SNode ChapterSettingCases.σ) :=
     [⟨"top", .ver (.joined "top" (List.replicate parents "outer" ++ ["left"])), .ref (.one slotsT)⟩,
@@ -996,7 +996,7 @@ private def sharedWindows (parents : Nat) (omit : Option Nat) : State ChapterSet
     (List.range parents).map fun i => [⟨"top", i⟩]
   let restrictions := guards.flatMap fun g => [0, 1].map fun i => g ++ [⟨"outer", i⟩]
   let records : List (Cond × String × List Nat) := restrictions.zipIdx.filterMap fun (g, i) =>
-    if omit == some i then none else some (g, "j", [0])
+    if missing == some i then none else some (g, "j", [0])
   { base with
       nodes := nodes ++ base.nodes
       joins := ([], "top", List.range (parents + 1)) :: ([], "outer", [0, 1, 2]) :: records }
@@ -1031,14 +1031,20 @@ private def sharedCases (parents : Nat) : Bool :=
   let st := sharedWindows parents none
   (List.range count).all (fun i =>
     [0, 1, 2].all fun k => sharedRead st root i k 0 "a") &&
-  (parents == 0 || sharedRead st root parents 1 1 "a") &&
-  (List.range (2 * count)).all (fun i =>
-    sharedRead (sharedWindows parents (some i)) root (i / 2) (i % 2) 1 "b") &&
-  (parents == 0 || sharedRead st "outer" parents 1 1 "b")
+  (parents == 0 || sharedRead st root parents 1 1 "a")
+
+private def withoutRestriction (parents i : Nat) : Bool :=
+  let root := if parents == 0 then "outer" else "top"
+  sharedRead (sharedWindows parents (some i)) root (i / 2) (i % 2) 1 "b"
 
 #guard sharedCases 0
 #guard sharedCases 1
 #guard sharedCases 2
+#guard (List.range 2).all (withoutRestriction 0)
+#guard (List.range 2).all (withoutRestriction 1)
+#guard (List.range 4).all (withoutRestriction 2)
+#guard sharedRead (sharedWindows 1 none) "outer" 1 1 1 "b"
+#guard sharedRead (sharedWindows 2 none) "outer" 2 1 1 "b"
 
 #eval show IO Unit from do
   let ty := ChapterSettingCases.pairT
