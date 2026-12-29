@@ -46,7 +46,7 @@ def launchFrom (code : SiteCode) (w : Option RefFlow) (first : SPos) :
         | .ok _ _ (.overlap ..) => true
         | _ => false
     let on := fun turn => (stepBy code env.inOrder m []).bind fun m' =>
-      launchFrom code w first n turn m' (L.stepIn (flowAt code w) m (.strand []) m')
+      launchFrom code w first n turn m' (L.stepIn code (flowAt code w) m (.strand []) m')
     match launching, turn with
     | some f, 0 => some ⟨launchStore m f, f.act, L.atLaunch code.base.params code.base.source f⟩
     | some _, turn + 1 => on turn
@@ -98,7 +98,7 @@ def shifted (L : Ledger) : Ledger :=
   let more := fun (e : LastBound) => { e with
     values := e.values.map (·.map (· + 1))
     whole := e.whole.map fun q => { q with offsets := q.offsets.map shiftLiteral } }
-  { refs := fun act r => (L.refs act r).map more, headers := fun act key => (L.headers act key).map more }
+  { L with refs := fun act r => (L.refs act r).map more, headers := fun act key => (L.headers act key).map more }
 
 /-- A ledger whose targets at the headers are what the variables refer to
 now. -/

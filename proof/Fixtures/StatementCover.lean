@@ -138,7 +138,7 @@ def alone (c : SiteCode) (forced : List String) (env : Env) (y : StrandId) : Nat
   | n + 1, L, t, m =>
     match stepBy c env.solo m y with
     | some m' => judge L c forced t m m' y ++
-        alone c forced env y n (L.step c.base.params c.base.source m (.strand y) m') (t.after m m' y) m'
+        alone c forced env y n (L.step c m (.strand y) m') (t.after m m' y) m'
     | none => {}
 
 /-- An execution, and each member it launches overlapped, alone. -/
@@ -152,7 +152,7 @@ def follow (c : SiteCode) (forced : List String) (env : Env) (pick : Nat → Nat
     | some (s, m') =>
       let t' := t.after m m' s
       let started := (m'.members.drop m.members.length).filter (·.2.taken)
-      let L' := L.step c.base.params c.base.source m (.strand s) m'
+      let L' := L.step c m (.strand s) m'
       judge L c forced t m m' s ++
         started.foldl (fun found (y, _) => found ++ alone c forced env y fuel L' t' m') {} ++
         follow c forced env pick n L' t' m'
@@ -238,7 +238,7 @@ def launched (c : SiteCode) : Nat → Ledger → Machine SourcePt → Option (Le
   | n + 1, L, m => do
     if !(listedCells m).isEmpty then return (L, m)
     let (s, m') ← (stepSources m).findSome? fun s => (stepAt c MemberProbe.taking.unordered m s).map (s, ·)
-    launched c n (L.step c.base.params c.base.source m s m') m'
+    launched c n (L.step c m s m') m'
 
 /-- The members a machine runs. -/
 def running (m : Machine SourcePt) : List StrandId :=
