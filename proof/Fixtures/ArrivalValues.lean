@@ -293,4 +293,14 @@ example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
 
 #print axioms Kernel.Realized.ArrivedOn.pendingEffects
 
+/-- A waiting call reaches only roots accessible to the caller, even
+when the only rows supplied are the earlier turns of the chosen run. -/
+example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
+    {ms : Nat → Machine P} {ss : Nat → StepSource} {n : Nat}
+    (path : Q.ArrivedOn ms ss n) {st : Strand P} (mem : st ∈ (ms n).strands)
+    {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
+    (mode : st.mode = .host k dest writes next produced) :
+    ∃ f rest, st.frames = f :: rest ∧ ∀ q ∈ dest :: writes, ExitFacts.accessible f.act q.root :=
+  StackOrder.waitingPlaces path mem mode
+
 end Kernel.ArrivalValues
