@@ -41,6 +41,19 @@ theorem acts_adds (laws : StateLaws σ) : ∀ (acts : List (Act σ)) (st : State
     have one := Extend.perform_addsWF laws (Extend.wellFormed_iff.1 wf) act formed.1
     exact one.1.trans (acts_adds laws acts (st.perform act) one.2.wellFormed formed.2)
 
+private theorem same_fact (f : Fact) : f.same f = true := by
+  have rel : ∀ r : Rel, r.same r = true := by
+    intro r
+    induction r <;> simp_all [Rel.same, term_beq_refl]
+  have stated : f.stated.same f.stated = true := by
+    cases f.stated with
+    | rel r => exact rel r
+    | range c =>
+      have bs := Extend.listSame_refl (eq := fun (x y : Binder) =>
+        x.var == y.var && x.lo.beq y.lo && x.hi.beq y.hi) (fun b => by simp [term_beq_refl]) c.binders
+      simp [Stated.same, bs, Extend.listSame_refl rel]
+  simp [Fact.same, stated]
+
 /-- A join has the facts and records every one of its inputs has. -/
 theorem join_records {S fork : State σ} {j : String} {inputs : List (State σ)} (some_ : inputs ≠ [])
     (each : ∀ s ∈ inputs, Records S s) : Records S (join σ j fork inputs) := by
@@ -58,7 +71,7 @@ theorem join_records {S fork : State σ} {j : String} {inputs : List (State σ)}
     unfold joinBase
     dsimp only
     refine List.mem_append_left _ (List.mem_filter.2 ⟨(of_live _ live).facts f hf, List.all_eq_true.2 fun x mem => ?_⟩)
-    exact List.any_eq_true.2 ⟨f, (of_live x mem).facts f hf, beq_iff_eq.2 rfl⟩
+    exact List.any_eq_true.2 ⟨f, (of_live x mem).facts f hf, same_fact f⟩
   · intro e he
     rw [whole.joins, grows.joins]
     show e ∈ (joinVersions j inputs _ _).joins
@@ -67,7 +80,7 @@ theorem join_records {S fork : State σ} {j : String} {inputs : List (State σ)}
     dsimp only
     refine List.mem_append_left _ (List.mem_cons_of_mem _
       (List.mem_filter.2 ⟨(of_live _ live).joins e he, List.all_eq_true.2 fun x mem => ?_⟩))
-    exact List.any_eq_true.2 ⟨e, (of_live x mem).joins e he, beq_iff_eq.2 rfl⟩
+    exact List.contains_iff_mem.2 ((of_live x mem).joins e he)
 
 /-- A state names each join a state names whose nodes, facts and records it has. -/
 theorem names_join {S T : State σ} {j : String} (nodes : ∀ n ∈ S.nodes, n ∈ T.nodes) (records : Records S T)
