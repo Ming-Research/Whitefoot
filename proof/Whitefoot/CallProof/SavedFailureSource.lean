@@ -368,6 +368,40 @@ theorem savedFailureSourceAtomicEnd (code : SourceCodeK) (pt : SourcePt) (act : 
   simp only [sourceRowOf, sourceRowWith, plain, found, pos, stage, noMove]
   simp only [stmtRow, phase, kind, show ¬ leavePhase 0 ≤ 12 from by decide, ↓reduceIte, plain]
 
+/-- A saved forwarding result at phase 12 survives that phase's atomic
+completion and any prefix before the row at phase 13. -/
+theorem savedFailureSourceAfterAtomicEnd {code : SourceCodeK} {env : Env}
+    {m n last : Machine SourcePt} {s : StrandId} {st y : Strand SourcePt}
+    {f : Frame SourcePt} {v : Owned} {sources : List StepSource} {fn : SourceFn} {pi : PosInfo}
+    (reach : Reaches code env (Machine.start code) m)
+    (straight : st.redirect = [])
+    (atTwelve : AtSink s st f { fn := fn.name, pos := f.point.pos, phase := 12 } m)
+    (here : m.strand? s = some y) (empty : y.pending = [])
+    (step : stepAt code env m (.strand s) = some n)
+    (found : code.source.fn? fn.name = some fn) (pos : posInfo fn f.point.pos = some pi)
+    (kind : pi.stmt.prod = "let_stmt") (noMove : partMove? pi.scope pi.stmt = none)
+    (stored : m.store.get? (st.reached (.binding f.act (hiddenName "ret0" f.point.pos))) = some (.owned v))
+    (values : StartArgsAreValues code)
+    (rows : ∀ u, Reaches code env (Machine.start code) u → RowsStayLocalIn code env u)
+    (path : Confluence.Path (stepAt code env) n sources last)
+    (before : OnReturnPath code env n sources last (BeforeReturnRow s)) :
+    ResultUntouched code env m (.strand s :: sources) last
+      (st.reached (.binding f.act (hiddenName "ret0" f.point.pos))) ∧
+    last.store.get? (st.reached (.binding f.act (hiddenName "ret0" f.point.pos))) = some (.owned v) := by
+  let next : SourcePt := { fn := fn.name, pos := f.point.pos, phase := 12 }
+  let atPhase : Frame SourcePt := { f with point := next }
+  obtain ⟨z, there, mode, _, frames, _⟩ := atTwelve
+  cases Option.some.inj (there.symm.trans here)
+  obtain ⟨_, _, raw⟩ := stepBy_next (step : stepBy code env m s = some n)
+  have running : RunningFrame code env m s y atPhase :=
+    ⟨reach, (stepStrand_next_shape raw).1, here, empty, mode, _, frames⟩
+  have root : (st.reached (.binding f.act (hiddenName "ret0" f.point.pos))).root =
+      .binding atPhase.act (hiddenName "ret0" f.point.pos) := by rw [Strand.reached_nil straight]; rfl
+  exact savedFailureAfterAtomicEnd root running step
+    (savedFailureSourceAtomicEnd code next f.act fn pi rfl found pos kind noMove rfl) stored values rows path before
+
+#print axioms savedFailureSourceAfterAtomicEnd
+
 /-- Phase 13 takes the edge out of the atomic statement. It either goes
 straight to its continuation or queues separate releases first. -/
 theorem savedFailureSourceAtomicEdge {Ty : Type} [DecidableEq Ty] (r : ReadBodies Ty) (cells : TypeCells Ty)
