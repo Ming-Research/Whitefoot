@@ -4,7 +4,7 @@ import Whitefoot.TypeProof.Storage
 import Fixtures.ProgramCallables
 import Fixtures.ProgramRows
 import Whitefoot.ReadProgram.Calls
-import Whitefoot.ReadProgram.Occurrences
+import Whitefoot.ReadProgram.Control
 
 /-!
 # Calls read from records (FN-2, EFF-5)
@@ -138,7 +138,6 @@ def parameterActuals (src : SourceProgram) (pos : SPos) : Option (List CallArg) 
   let [(_, site)] ← r.callsAt o (functionsOf b o (fun _ => none)) sc i stmt | none
   return site.args
 
-#eval reprStr (parameterActuals beforeRebind [0], parameterActuals afterRebind [1])
 #guard (parameterActuals beforeRebind [0]).any fun args =>
   match args with
   | [.ref [⟨.refParam "a", []⟩], .ref [⟨.refParam "b", [.index _]⟩]] => true
@@ -204,22 +203,6 @@ def comparedAt (src : SourceProgram) (params : List String) (pos : SPos) :
     | [⟨.refParam "s", [.index "@all", .index i, .part .last]⟩,
        ⟨.refParam "s", [.index "@all", .index j, .measure "len"]⟩] => i == j
     | _ => false
-
-private def probeRejections : Option (List OwnRejection) := do
-  let b := builtOf given afterRebind
-  let o := outerOf b
-  let f ← b.source.fns.find? (·.params == ["a", "b"])
-  let r ← recordBody b f
-  let self ← b.boundary? r.caller
-  let ps ← readPoints b o []
-  let pt : SourcePt := { fn := f.name, pos := [1] }
-  let (part, _) ← ps.bodies.nodesOf pt
-  let (fn, _) ← ps.code.nodeOf ps.bodies pt
-  let I := chapterInput b o ps.code.base.params
-  return (boundaryFacts b I self part.body [] (ps.answers b o I fn)).analysis.rejections
-
-#eval reprStr probeRejections
-#eval reprStr ((comparedAt throughAll ["s"] [3]).map fun (bad, writes, _) => (bad, writes))
 
 end Kernel.ReadProgram.Fixtures
 
@@ -626,5 +609,27 @@ def rebindEffects (sourceKnown : Bool) : Option (List PathAccess) := do
 
 #guard rebindEffects true == some []
 #guard rebindEffects false == none
+
+end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+/-- Both assignments are members. Only the supplied site gives the
+starter a direct edge to the return. -/
+def runControl (placed : Bool) : Option Bool := do
+  let b := builtOf given (bundle ("fn main(x: u64, y: u64) -> result: u64 pure {\n" ++
+    "  set x = 1_u64;\n  set y = 2_u64;\n  return x;\n}\n"))
+  let r ← recordBody b (← b.source.fn? "main")
+  let site : SourceSite := { fn := "main", first := [0], count := 2 }
+  let ps ← readPoints b (outerOf b) (if placed then [site] else [])
+  let part ← (ps.bodies.parts.lookup "main").join
+  let view ← ps.control r (List.replicate part.body.nodes.length .other) (fun _ => [])
+  guard (fn11Check view).isNone
+  let (_, dest) ← ps.bodies.nodeAt "main" ([2], 0)
+  let (_, src) ← ps.bodies.nodeAt "main" ([0], if placed then ReadBodies.runLaunchPoint else 0)
+  return (view.succ src).contains dest
+
+#guard runControl false == some false
+#guard runControl true == some true
 
 end Kernel.ReadProgram.Fixtures
