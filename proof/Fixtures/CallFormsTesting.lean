@@ -359,6 +359,7 @@ private def received (text : String) (picks : List Pick) (ty : Ty) : Option Bool
         { evs := [.scopeExit [names]] }] },
     { results := [ty] }] : OwnProgram Ty)
   let tc := L3.actualCells (Inventory.of []) L3.segmentsLengths
+  letI : DecidableEq Ty := Ty.decEq
   let caller ← (body names)[0]?
   let leave ← caller.nodes[1]?
   let pr := fun (_ : Nat) (_ : Query Ty) => false
