@@ -2,6 +2,8 @@ import Whitefoot.CallProof.Covers
 import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 import Whitefoot.DescribeProof.EntriesProof
 import Whitefoot.DescribeProof.OwnWriteApart
+import Whitefoot.DescribeProof.PassedLive
+import Whitefoot.DescribeProof.Returns.Compared
 import Whitefoot.DescribeProof.TakenFrom
 import Whitefoot.StateProof.EntryApart
 
@@ -501,6 +503,74 @@ theorem supplied_comparison (h : DescribePremises w permits src env entryStart r
   exact ⟨fn, i, site, actual, formal, path, tyOf, resolve, loc, named, selected, judged, binding, regions,
     h.compared free m ordered sid strand fr fn i site formal store events ctl args running loc
       ⟨f, body, found, code, call⟩ judged ran passed⟩
+
+/-- Evaluation moves whole bindings. A place that still holds a captured
+value afterwards therefore held that value before evaluation. Installation
+only adds fresh bindings. Both equalities use the actual signature. -/
+theorem supplied_stores (reads : R.Reads src)
+    {m made : Machine SourcePt} {earlier : List (Machine SourcePt)}
+    (ex : Execution (R.started src entryStart received) env (m :: made :: earlier))
+    {s : StrandId} {f : Frame SourcePt} (arrives : Reader.Arrives (m :: made :: earlier) s f)
+    (first : R.lastPoint src (made :: earlier) s f = none) (read : f.readAct = f.act)
+    {store : Store} {args : List (String × Held)} (bound : Bound m store f.act args)
+    {sig : EntrySig (R.setting src)} {info : CallInfo (R.setting src)}
+    (signed : R.SignatureOf src f.point info.callee sig) (entered : EntryFrame.Entered sig info)
+    (plain : ∀ x ty mode, (x, ty, mode) ∈ sig.params → referentBinding x = none)
+    {st : State (R.setting src)} {before : List (Act (R.setting src))}
+    {a a1 : ArrivalAt (R.setting src)} {inputs values : SValuation → Prop}
+    (initial : a.store = made.store) (given : CallEdges.Given (R.stateParams src) before info)
+    (formed : st.actsFormed before = true)
+    (whole : ∀ x ver p, Act.write x [] .consumed ver ∈ before → a.place x = some p → p.path = [])
+    (taken : ActsTaken (R.setting src) st before a a1 inputs values)
+    (passed : ArgumentsPassed R src st before info a inputs store f.point args a1 values)
+    {v : SValuation} (hv : values v) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    {params : List (RootEntry (R.setting src).toRelSetting)}
+    (ordered : ReturnArgs (R.setting src) (st.applyAll before) info v params)
+    (mem : ∀ e ∈ params, (e.name, e.held) ∈ args) :
+    let arrival := R.reading src m (made :: earlier) s f
+    comparisonParts (R.setting src) sig made.store params = comparisonParts (R.setting src) sig a1.store params ∧
+      comparisonParts (R.setting src) sig a1.store params =
+        comparisonParts (R.setting src) sig arrival.entry (entryFrame (R.setting src) sig arrival).roots := by
+  have kept : ∀ e ∈ params, StoresAlike.HeldAgree made.store a1.store e.held ∧
+      StoresAlike.HeldAgree a1.store m.store e.held := by
+    intro e he
+    rcases (ordered.2.2 e he).2 with ⟨_, _, _, own, _⟩ | ⟨r, ty, ref, content, tp, refers, _⟩
+    · rw [own]
+      constructor <;> intro q hq <;> cases hq
+    obtain ⟨-, typed, same⟩ := passed.references v hv cov e.name r e.held e.ty ty ref content tp refers
+    obtain ⟨_, cap⟩ := typed sig signed
+    constructor
+    · intro q hq
+      obtain ⟨w, held⟩ := EntryFrame.captured_present cap q hq
+      have after := (same q hq).trans held
+      rw [← initial, after]
+      exact PassedLive.operands_back given.evaluated.1 formed taken ⟨v, hv⟩ whole after
+    · intro q hq
+      obtain ⟨_, held⟩ := EntryFrame.captured_present cap q hq
+      exact (same q hq).trans (bound.kept held)
+  have constants : ∀ x ty k, (R.setting src).constant x = some (ty, k) →
+      made.store.get? ⟨.constant x, []⟩ = a1.store.get? ⟨.constant x, []⟩ := by
+    intro x ty k hk
+    rw [← initial]
+    exact (acts_keepConstants taken hv).2.2 x ty k hk
+  obtain ⟨same, places⟩ := first_places ex arrives first
+  refine ⟨Returns.comparison_same sig (fun e he => (kept e he).1) constants, ?_⟩
+  apply Returns.comparison_installed same
+  · rw [← entered.same]
+    simp only [CallInfo.sig, ← ordered.1, List.map_map, Function.comp_def]
+  · intro e he
+    obtain ⟨mode, listed⟩ := entered.listed ordered he
+    refine ⟨Place.binding f.act e.name, ?_, ?_⟩
+    · rw [places, read]
+      exact parameter_place (plain e.name e.ty mode listed)
+    · change m.store.get? _ = _
+      rw [bound.stored]
+      exact bindArgs_lookup store f.act args bound.distinct (mem e he)
+  · exact fun e he => (kept e he).2
+  · intro x ty k hk
+    obtain ⟨_, there, -⟩ := constant_there (env := env) (received := received) reads hk
+    exact ((constants x ty k hk).symm.trans (there made (newest_reached (execution_tail ex).2))).trans
+      (there m (newest_reached ex)).symm
 
 /-! ## The entries of the function's row -/
 
