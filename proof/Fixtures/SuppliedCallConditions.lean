@@ -322,10 +322,10 @@ private theorem eventFits_sound {r : Root} {ts : List Place} {base : RefSupport}
     simpa only [eventFits, kind, List.all_eq_true, decide_eq_true_eq] using ok
   · intro a kind writes
     simp only [eventFits, kind, Bool.and_eq_true] at ok
-    simpa only [if_pos writes, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] using ok.1
+    simpa only [ite_eq_left writes, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] using ok.1
   · intro a kind takes mark
     simp only [eventFits, kind, Bool.and_eq_true] at ok
-    simpa only [if_pos (And.intro takes mark), List.all_eq_true, decide_eq_true_eq] using ok.2
+    simpa only [ite_eq_left (And.intro takes mark), List.all_eq_true, decide_eq_true_eq] using ok.2
 
 private def eventsFit (t t' : History) (r : Root) (h : Held) : Bool :=
   let added := t'.toList.drop t.size
