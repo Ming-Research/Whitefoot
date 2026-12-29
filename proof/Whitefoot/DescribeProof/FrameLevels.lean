@@ -253,7 +253,9 @@ theorem entered_by {later : List (Machine P)} (ex : Execution c env (n :: later)
     (last : ∀ p l, (p :: l) <:+ later → earlier.length < l.length → ∀ g', g'.act = g.act → ¬ Ready p s g') :
     made₀ = made ∧ earlier₀ = earlier ∧ ∃ st callers store events args dests resume,
       RanRow c made s st g callers store events (.call f₀.point args dests resume) ∧
-        m₀.store = bindArgs store f₀.act args := by
+        m₀.store = bindArgs store f₀.act args ∧
+        (made.record = true → ∀ x v ts, (x, v) ∈ args → v.targets = some ts →
+          refValid m₀.trace (.binding f₀.act x) = true) := by
   have ex₀ := execution_suffix _ m₀ (made₀ :: earlier₀) ex since
   obtain ⟨⟨_, step⟩, older⟩ := execution_tail ex₀
   have reach := newest_reached older
@@ -332,7 +334,7 @@ theorem entered_by {later : List (Machine P)} (ex : Execution c env (n :: later)
         (by simp only [List.length_cons]; omega)
     obtain ⟨rfl, rfl⟩ := List.cons.inj whole
     obtain rfl := ready_frame row.ready ready
-    exact ⟨rfl, rfl, st, callers₀, store, events, args, dests, resume, row, stored⟩
+    exact ⟨rfl, rfl, st, callers₀, store, events, args, dests, resume, row, stored, valid⟩
 
 end FrameLevels
 

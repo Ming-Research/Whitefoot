@@ -41,7 +41,7 @@ theorem hostReadsValues {R : Reader} {w : Witness R} {permits : HostPermits} {sr
     rw [List.map_eq_nil_iff, List.filter_eq_nil_iff]
     intro p hp
     rw [ctx] at hp
-    simp only [invariantPositions, agrees.supplied, if_true, List.append_nil] at hp
+    simp only [invariantPositions, agrees.supplied, ite_true, List.append_nil] at hp
     split at hp
     · cases hp
     · obtain ⟨⟨_, _⟩, _, mem⟩ := List.mem_flatMap.1 hp
