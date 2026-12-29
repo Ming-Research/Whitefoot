@@ -114,6 +114,10 @@ theorem Issued.change (i : Issued c E y a s v X) :
         intro o
         unfold pre Launch.incrementSite u
         rw [Lineage.countsSet]
-        split <;> rw [ReplaySteps.rowMachine_counts] <;> exact Nat.le_refl _
+        split
+        · subst o
+          rw [ReplaySteps.rowMachine_counts]
+          exact Nat.le_refl _
+        · rw [ReplaySteps.rowMachine_counts]
 
 end Kernel.CalleeRows
