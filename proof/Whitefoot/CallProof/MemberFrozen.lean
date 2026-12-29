@@ -141,7 +141,7 @@ theorem MemberInputs.frozen_listed (I : MemberInputs c env r J view ms p)
   have named : ¬ OwnRelease (ms t) s { kind := .read, place := q } := fun h => by cases h.1
   have layer := I.read_before R cut lt history (.inr ⟨rfl, less⟩) old named
     (reads _ _ _ _ _ lt old named mutable rfl)
-  exact ⟨_, ov_covers_refl _, layer _ _ _ _ _ _ _ _ L jt free ys⟩
+  exact ⟨_, ov_covers_refl _, (layer _ _ _ _ _ _ _ _ L jt free ys).actual⟩
 
 /-- Mutable reads used to trace handles are reconstructed from the same
 local facts as writes. Neither branch asks for an earlier read in the
@@ -150,18 +150,19 @@ theorem MemberInputs.callStep (I : MemberInputs c env r J view ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
     (end_ : MemberEndpoint c env J view (ms p))
     (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
+    (copies : CopyStep prog c env r view ms p)
     (other : LayerStep false prog c env r view ms p)
     (inputs : CallLocal prog c env r view ms p) :
     CallStep prog c env r view ms p := by
   have reads : HolderReads prog c env r view ms p := by
     intro u m w d b lt made named mutable _ history
     exact ⟨I.mutable_step R cut end_ tails lt made named history mutable inputs,
-      other u m w d b lt made named history⟩
+      copies u m w d b lt made named history, other u m w d b lt made named history⟩
   intro t n s x a lt made named history
   cases mode : a.place.root.immutableB with
   | false => exact I.mutable_step R cut end_ tails lt made named history mode inputs
   | true =>
-    intro j st g members cells next y k L jt free ys _ _ _
+    intro j st g members cells next y k L jt free ys _ _ _ _
     suffices ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a from
       ⟨⟨a, ov_covers_refl _, this⟩, fun _ => this⟩
     rcases end_.classify R L jt lt made named ys with listed | passed | copy |
@@ -179,10 +180,11 @@ theorem MemberInputs.result (I : MemberInputs c env r J view ms p)
     (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
     (end_ : MemberEndpoint c env J view (ms p))
     (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
+    (copies : CopyStep prog c env r view ms p)
     (other : LayerStep false prog c env r view ms p)
     (inputs : CallLocal prog c env r view ms p) :
     MemberResult prog c env r view ms p :=
-  I.induct R cut (I.callStep R cut end_ tails other inputs) other
+  I.induct R cut copies (I.callStep R cut end_ tails copies other inputs) other
 
 /-- Obligations on a path to the chosen endpoint. The non-call
 branch can use the same induction hypotheses as the call branch. -/
@@ -193,6 +195,11 @@ structure MemberLocals (prog : Prog T K) (c : Started SiteCode) (env : Env)
   states : ∀ q, q ≤ p → PassedStatesHeldAt c env r ms q
   other : LayerStep false prog c env r view ms p
   calls : CallLocal prog c env r view ms p
+  callCopies : CopyLocal true prog c env r view ms p
+  otherCopies : CopyLocal false prog c env r view ms p
+  reserved : ReservedCells c env ms p
+  joint : ∀ j st g xs cs next y k, MemberLaunch c env ms p j st g xs cs next y k →
+    ¬ Race (ms j).trace → Physical.PlainJoint (launchDenotes view (ms j) g) k.index
 
 /-- Pick the execution for the endpoint reading before applying the
 joint induction, so the place and its position words share a launch. -/
@@ -205,7 +212,7 @@ theorem RedirectInputs.covered_of_local (D : RedirectInputs c env J view)
     (spared : WritesSpareWords c env view)
     (localFacts : ∀ ms p, RunTo c env ms p → MemberEndpoint c env J view (ms p) →
       ∀ before last, TraceCut (ms p) before last → MemberLocals prog c env r view ms p) :
-    MemberAccessesCovered c env view.views (launchDenotes view) := by
+    MemberAccessesCovered c env view.views (physical c view.views (launchDenotes view)) := by
   have extra : AfterRaceFree c env (fun m => RowsStayLocalIn c env m ∧
       (∀ u, PassesThrough c env m u → HandlesCountedIn u) ∧
       FirstFrameTailsIn c (viewsAt c view.views m) env m) :=
@@ -215,8 +222,9 @@ theorem RedirectInputs.covered_of_local (D : RedirectInputs c env J view)
   intro ms p run end_ facts before last cut
   have L := localFacts ms p run end_ before last cut
   have I : MemberInputs c env r J view ms p :=
-    ⟨values, facts.1, L.states, facts.2.1, D, grounds, spared⟩
-  have joint := I.result L.row cut end_ facts.2.2 L.other L.calls
+    ⟨values, facts.1, L.states, facts.2.1, D, grounds, spared, L.joint⟩
+  have joint := I.result L.row cut end_ facts.2.2
+    (I.copy_step L.row end_ L.reserved L.callCopies L.otherCopies) L.other L.calls
   exact ⟨I.counted, fun t lt n s x a made named =>
     (joint.accesses t lt n s x a made named).2⟩
 
