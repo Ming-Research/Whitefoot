@@ -111,11 +111,11 @@ theorem callee_ended {w : Witness R} {permits : HostPermits} (h : DescribePremis
     ∃ k rs atEnd, CalleeEnds R src prior s g.act earlier k rs atEnd := by
   have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
       (w.realized src env start received).Reached n ∧ (w.realized src env start received).AgreedRun n :=
-    fun n reach => owned_reached h free reach
+    fun n reach => (h.runsAt free reach).owned
   have reachMade := newest_reached (execution_suffix (m :: prior) made earlier ex
     (row.before.trans (List.suffix_cons m prior)))
-  have own : g.act = f.readAct := (read_ready h free reachMade row.ready).symm.trans row.own
-  obtain ⟨n0, sub0, mine, _, _⟩ := left_by h free ex ready arrives row
+  have own : g.act = f.readAct := (read_ready (h.runsAt free reachMade).toLandsAt row.ready).symm.trans row.own
+  obtain ⟨n0, sub0, mine, _, _⟩ := left_by (h.lands free ex) ex ready arrives row
   obtain ⟨_, z, hz, _, due, mode, callers, frames0⟩ := id row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans hz)
   have first : ∃ st, n0.strand? s = some st ∧ Above { g with point := resume } callers dests st.frames := by
@@ -142,7 +142,7 @@ theorem callee_ended {w : Witness R} {permits : HostPermits} (h : DescribePremis
     rw [top] at on sorted
     have lt := above_top on sorted
     change g.act.2 < f.act.2 at lt
-    rw [← read_ready h free reach ready, ← own] at lt
+    rw [← read_ready (h.runsAt free reach).toLandsAt ready, ← own] at lt
     exact Nat.lt_irrefl _ lt
   cases prior with
   | nil => exact absurd (List.suffix_nil.1 row.before) (List.cons_ne_nil _ _)
@@ -168,7 +168,7 @@ theorem callee_ended {w : Witness R} {permits : HostPermits} (h : DescribePremis
         have reach := newest_reached (execution_suffix (m :: m0 :: before) x rest ex
           (sub.trans (List.suffix_cons _ _)))
         exact row.last x rest sub (by simp only [List.length_cons] at long; omega) _
-          ((read_ready h free reach there).trans own) there
+          ((read_ready (h.runsAt free reach).toLandsAt there).trans own) there
       have sub1 : (n0 :: made :: earlier) <:+ (m0 :: before) := by
         refine List.suffix_of_suffix_length_le sub0 (List.suffix_cons m _) ?_
         simp only [List.length_cons]

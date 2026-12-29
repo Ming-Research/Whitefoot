@@ -102,11 +102,11 @@ theorem earlier_at_end {reader : Reader} {src : SourceProgram} {env : Env}
     Earlier below.act i before atEnd.store := by
   have reach := newest_reached (execution_suffix (now :: prior) lastMachine later ex
     (returns_.before.trans (List.suffix_cons now prior)))
-  obtain ⟨owned, history⟩ := Others.owned_reached h free reach
+  obtain ⟨owned, history⟩ := (h.runsAt free reach).owned
   obtain ⟨live, strand, found, _, due, mode, _⟩ := returns_.ready
   obtain rfl := Option.some.inj (returns_.running.symm.trans found)
   obtain ⟨u, events, ran, rfl⟩ := returns_.row
-  exact earlier_through_body begun checked (machine_plain h free begun.reached.2.2.1).store frames
+  exact earlier_through_body begun checked (reached_plain h free begun.reached.2.2.1).store frames
     path owned history ⟨reach, live, returns_.running, due, mode, _, frames⟩ ran act i
 
 /-- Both source and supplied entries run the same call control. Use the
@@ -130,13 +130,13 @@ theorem body_keeps_slots {reader : Reader} {src : SourceProgram} {env : Env}
   have same : ∀ y l, (y :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready y s g' → g'.act = g.act →
       g'.readAct = g.readAct := by
     intro y l there g' ready eq
-    rw [Others.read_ready h free (newest_reached (soFar_before so there).execution) ready,
-      Others.read_ready h free reach row.ready, eq]
+    rw [Others.read_ready (h.runsAt free (newest_reached (soFar_before so there).execution)).toLandsAt ready,
+      Others.read_ready (h.runsAt free reach).toLandsAt row.ready, eq]
   obtain ⟨first, step, path⟩ := callee_path so.execution (ClauseReads.direct_before h covered free so)
     row returns_ after frames waits same
-  obtain ⟨owned, history⟩ := Others.owned_reached h free reach
-  have firstOwned := (Others.owned_reached h free (reach.tail (s := .strand s) step)).1
-  have lastOwned := (Others.owned_reached h free (newest_reached (soFar_before so returns_.before).execution)).1
+  obtain ⟨owned, history⟩ := (h.runsAt free reach).owned
+  have firstOwned := (h.runsAt free (reach.tail (s := .strand s) step)).source
+  have lastOwned := (h.runsAt free (newest_reached (soFar_before so returns_.before).execution)).source
   have from_ : (wit.realized src env start received).StepFrom made s strand first :=
     ⟨owned, history.agree, row.running, step, history.share, history, firstOwned.2.2.2.2⟩
   obtain ⟨live, _, found, _, pending, mode, rest, stack⟩ := row.ready

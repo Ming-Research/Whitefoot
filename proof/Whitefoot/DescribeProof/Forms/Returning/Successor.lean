@@ -76,14 +76,16 @@ theorem WentWithSlots.taken {w : Witness R} {permits : HostPermits} {start : Ent
       R.EdgeTaken src m prior s f g m1 st1 (R.leftView src m s g strand.reach t events gone rel) gone
     | _ => R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
   obtain ⟨e, mem, call, exit, opens, caller, made, own, extra, roots, aside, a, out, going, slots⟩ := went
-  have recording := ExitHistory.recording (Others.owned_reached premises free reach).1
+  have recording := ExitHistory.recording (premises.runsAt free reach).source
   have agrees : EdgeSlots R src s f st0 out e made a m1 := by
     intro st found' v holds covers
     rw [going.leads.store recording h.ready h.at_ h.reach_plain row step found']
     exact slots v holds covers
   have took := went_taken premises.validity recording h.ready h.at_ h.reach_plain h.own row
     ((stepBy_started (R.started src start received) env m s).trans step) h.fn_ mem call exit opens h.started going
-    (edge_closes_with_slots h premises free reach others writes row mem call exit away agrees going)
+    (edge_closes_with_slots h (premises.runsAt free reach)
+      (reached_plain premises free reach)
+      others writes row mem call exit away agrees going)
     (((SourcePt.reading_plain caller).1 _).trans h.own.symm) found on
   cases c <;> exact took
 

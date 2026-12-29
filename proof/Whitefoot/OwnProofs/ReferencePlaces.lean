@@ -29,13 +29,13 @@ def Known (sa : SAccess Ty) : Prop := sa.kind = .write ∨ sa.place.isSome = tru
 /-- Each access of a list is one of these. -/
 def AllKnown (l : List (SAccess Ty)) : Prop := ∀ sa ∈ l, Known sa
 
-theorem known_write {ls : List (Loc Ty)} {u : Bool} {p : Option (RPlace Ty)} {k : Option KeyRead} :
+theorem known_write {ls : List (Loc Ty)} {u : Bool} {p : Option (RPlace Ty)} {k : Option (Subject Ty)} :
     Known (⟨.write, ls, u, p, k⟩ : SAccess Ty) := .inl rfl
 
-theorem known_placed {kind : AccessKind} {ls : List (Loc Ty)} {u : Bool} {p : RPlace Ty} {k : Option KeyRead} :
+theorem known_placed {kind : AccessKind} {ls : List (Loc Ty)} {u : Bool} {p : RPlace Ty} {k : Option (Subject Ty)} :
     Known (⟨kind, ls, u, some p, k⟩ : SAccess Ty) := .inr (.inl rfl)
 
-theorem known_nowhere {kind : AccessKind} {u : Bool} {p : Option (RPlace Ty)} {k : Option KeyRead} :
+theorem known_nowhere {kind : AccessKind} {u : Bool} {p : Option (RPlace Ty)} {k : Option (Subject Ty)} :
     Known (⟨kind, [], u, p, k⟩ : SAccess Ty) := .inr (.inr (.inr (.inr rfl)))
 
 theorem all_nil : AllKnown ([] : List (SAccess Ty)) := fun _ mem => absurd mem List.not_mem_nil
@@ -137,9 +137,9 @@ theorem recorded_variable (d : RowDone C P Ty) {r : Root} {ts : List Place} {bas
     obtain ⟨pre, post, split⟩ := List.append_of_mem mem
     obtain ⟨t, decl⟩ := (RowEditEvents.ev_facts d.toRowContext split).refs _ bound
     exact ⟨_, t, is, decl⟩
-  · obtain ⟨x, p, g, last, is⟩ := atomicBindMatches_root atomic
+  · obtain ⟨x, _, last, begun, is⟩ := atomicBindMatches_root atomic
     obtain ⟨pre, post, split⟩ := List.append_of_mem (Ev.mem_of_getLast? last)
-    obtain ⟨t, decl⟩ := (RowEditEvents.ev_facts d.toRowContext split).begin x p g rfl
+    obtain ⟨t, decl⟩ := (RowEditEvents.ev_facts d.toRowContext split).begin x begun
     exact ⟨x, t, is, decl⟩
 
 variable (d : RowPart C P Ty)
@@ -152,17 +152,11 @@ theorem clean_cut (bound : ∀ r ts base, RowEvent.refBind r ts base ∈ d.event
   cases targets : v.targets with
   | none => rfl
   | some ts =>
-    have claims : ∀ a value, RowEvent.access a value ∈ d.events → a.claim = true →
-        (value.bind Held.targets).isNone = true := by
-      intro a value mem claim
-      rw [CutRow.made_claimless (d := d) (List.mem_filterMap.2 ⟨_, mem, rfl⟩)] at claim
-      cases claim
-    rcases d.path.reference_origin claims root targets with old | new
+    rcases d.path.reference_origin (CutRow.claims_owned (d := d)) root targets with old | new
     · exact targets.symm.trans (CutRow.start_clean (d := d) r own v old)
     · obtain ⟨x, t, is, decl⟩ := bound _ _ _ new
       rcases own with ⟨o, other⟩ | ⟨u, t', ty⟩
-      · rw [is] at other
-        cases other
+      · rcases other with other | other <;> rw [is] at other <;> cases other
       · rw [is] at ty
         have same := CutRow.own_of_type ty
         rw [decl] at same
@@ -175,8 +169,8 @@ theorem reference_place (bound : ∀ r ts base, RowEvent.refBind r ts base ∈ d
     {a : Access} {value : Option Held} (starts : d.row.attempt d.st.reach = .access a value) (kind : a.kind ≠ .write)
     {v : Held} (get : d.store.get? a.place = some v) {ts : List Place} (targets : v.targets = some ts) :
     ∃ x, a.place = Place.binding d.f.act x := by
-  obtain ⟨_, sa, index, matched, held, _⟩ := d.next starts
-  have kinds : a.kind = sa.kind := (RowOwners.match_loc matched).1
+  obtain ⟨sa, _, index, matched, held, _⟩ := d.next starts
+  have kinds : a.kind = sa.kind := (matched_kind matched).1
   have found : ¬ (sa.place.isSome = true ∨ sa.locs = []) := fun typed => by
     have none_ := CutRow.found_clean (clean_cut d bound) matched held typed get
     rw [targets] at none_

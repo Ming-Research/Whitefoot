@@ -102,7 +102,7 @@ theorem Here.given_apart (h : Here R src m prior s f strand fn s0 st0 inputs)
   obtain ⟨v, holds, _⟩ := h.admits
   obtain ⟨n, mem, entry⟩ := traced_entry h.traced ⟨v, holds⟩
   obtain ⟨later, earlier, eq⟩ := List.append_of_mem mem
-  have plain := machine_plain premises free (newest_reached (execution_suffix _ n earlier ex ⟨later, eq.symm⟩))
+  have plain := reached_plain premises free (newest_reached (execution_suffix _ n earlier ex ⟨later, eq.symm⟩))
   intro _ _ _ _ _ _ p held _ got _ q sel y hy
   rw [entry] at got
   have target : q ∈ held.targets.getD [] := by cases held <;> exact sel
@@ -234,7 +234,7 @@ theorem Here.returns_at (h : Here R src m prior s f strand fn s0 st0 inputs)
     kind := kind.imp_right And.left
     each := premises.reads.places.releases
     ends
-    apart := return_unselected premises (machine_plain premises free reach) (pos := pos) (fun _ mem => kept_own mem)
+    apart := return_unselected premises (reached_plain premises free reach) (pos := pos) (fun _ mem => kept_own mem)
     off := h.return_off premises
     names := fun x mem => (pointScope_own (params_own premises.reads h.mem) pos phase x
       (Scope.return_scope stands after mem).1).1

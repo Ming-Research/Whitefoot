@@ -118,7 +118,7 @@ theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand
         (ListStage.arrivals_of_items premises covered free parts known h.stands ret rfl left.items) jumps
     · exact h.past_step premises read joined kind jumps
     · exact h.resumed_step premises free ex others expressions writes read statement one kind jumps
-  · refine h.first_list premises expressions (machine_plain premises free (newest_reached ex)) stage first simple ?_
+  · refine h.first_list premises expressions (reached_plain premises free (newest_reached ex)) stage first simple ?_
       (by obtain ⟨_, _, _⟩ := x; exact values (ListStage.stage (pt := f.point) (s0 := s0) stage).1) jumps
     intro es e dc eq item whole declared
     exact left.first h first (stage.trans (congrArg some eq)) item whole declared
@@ -163,7 +163,7 @@ theorem returning_takes (premises : DescribePremises w permits src env start rec
   obtain ⟨others, _, writes⟩ := parts m prior so
   refine returning_group premises free (newest_reached so.execution) others writes ?_
   intro now s f ready inSource group strand at_ jumps
-  obtain ⟨strand', fn, s0, st0, inputs, h⟩ := here_of premises covered free so now ready inSource
+  obtain ⟨strand', fn, s0, st0, inputs, h⟩ := here_of (premises.runsAt free (newest_reached so.execution)) covered now ready inSource
   obtain rfl := Option.some.inj (at_.symm.trans h.at_)
   exact ⟨fn, s0, st0, inputs, h, h.returning_step premises covered free so now parts left group jumps⟩
 

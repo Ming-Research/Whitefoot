@@ -1672,7 +1672,6 @@ import Whitefoot.RowActsStatements.Writes
 import Whitefoot.RowActsStatements.Storage
 import Whitefoot.RowActsStatements.WriteComposition
 import Whitefoot.RowActsStatements.Forms
-import Whitefoot.RowActsStatements.ArgumentBorrows
 import Whitefoot.RowActsStatements.SecondRows
 import Whitefoot.RowActsStatements.ListCalls
 import Whitefoot.RowActsStatements.InPlaceTargets

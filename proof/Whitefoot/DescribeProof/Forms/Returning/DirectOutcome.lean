@@ -71,7 +71,7 @@ theorem Here.direct_outcome (h : Here R src m prior s f strand fn s0 st0 inputs)
     (by rw [written_eq]; exact inside) call declared object (ty := ty) (by rw [first]; exact type)
     (premises.reads.places.outcomes fn h.mem (f.point.pos, s0)
       (List.mem_filterMap.2 ⟨f.point.pos, here, by rw [h.stands]; rfl⟩) _ _ prop type)
-    (h.outcome_spared others (machine_plain premises free (newest_reached ex)))
+    (h.outcome_spared others (reached_plain premises free (newest_reached ex)))
     (machine_before premises.reads h.mem ⟨"%outcome", by decide, f.point.pos, rfl⟩) fresh begun
 
 end Kernel.FormsProof

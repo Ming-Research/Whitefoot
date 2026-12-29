@@ -323,7 +323,8 @@ theorem ended_state {w : Witness R} {permits : HostPermits} {m m' : Machine Sour
   -- The state the edge leaves from, and the type of its root.
   obtain ⟨taken, begins, _, transfer⟩ := all e he
   obtain ⟨pre, left, acts⟩ := first.acts
-  rw [begins.2 first.passed, acts] at transfer
+  obtain ⟨after, prefixEq⟩ := begins.2 first.passed
+  rw [prefixEq, acts, List.append_assoc, List.cons_append] at transfer
   have formed := H.formed _ transfer
   let cut := st0.applyAll (RootTypes.leaving pre)
   have split := RootTypes.formed_append formed

@@ -84,18 +84,18 @@ theorem arrived_at_once
     ∃ n1 st1 callers, (n1 :: n :: earlier) <:+ (m :: prior) ∧ stepBy (R.code src) env n s = some n1 ∧
       n1.strand? s = some st1 ∧ st1.mode = .run ∧ st1.frames = f :: callers ∧
       Arrivals.CleanupOnly st1.pending := by
-  obtain ⟨n1, sub, step, _, _⟩ := left_by h free ex ready arrives row
+  obtain ⟨n1, sub, step, _, _⟩ := left_by (h.lands free ex) ex ready arrives row
   obtain ⟨st1, g1, callers, found, mode, frames, act, cleanup⟩ :=
     Arrivals.runs_after (c := R.started src start received) row.ready row.running row.row step once
   have reach : ∀ {x rest}, (x :: rest) <:+ prior →
       Reaches (R.started src start received) env (Machine.start (R.started src start received)) x := fun {x rest} there =>
     newest_reached (execution_suffix (m :: prior) x rest ex (there.trans (List.suffix_cons m prior)))
-  have own : g.act = f.readAct := (Others.read_ready h free (reach row.before) row.ready).symm.trans row.own
+  have own : g.act = f.readAct := (Others.read_ready (h.runsAt free (reach row.before)).toLandsAt row.ready).symm.trans row.own
   obtain ⟨st, seen, _, stack, _⟩ :=
     Arrivals.store_since (R := w.realized src env start received)
-      (fun _ reach => Others.owned_reached h free reach) found mode frames cleanup prior m ex sub ready.1
+      (fun _ reach => (h.runsAt free reach).owned) found mode frames cleanup prior m ex sub ready.1
       fun x rest before size is => row.last x rest before (by simp only [List.length_cons] at size; omega) g1
-        ((Others.read_ready h free (reach before) is).trans (act.trans own)) is
+        ((Others.read_ready (h.runsAt free (reach before)).toLandsAt is).trans (act.trans own)) is
   obtain ⟨_, actual, there, _, _, _, _, top⟩ := id ready
   obtain rfl := Option.some.inj (there.symm.trans seen)
   have resumed := (List.cons.inj (top.symm.trans stack)).1
@@ -328,11 +328,11 @@ private theorem other_step (h : DescribePremises w permits src env start receive
       Execution (R.started src start received) env (n :: earlier) := ex
   obtain ⟨⟨_, step⟩, prev⟩ := both
   have reach := newest_reached prev
-  obtain ⟨owned, run⟩ := Others.owned_reached h free reach
-  rw [Others.read_ready h free reach was]
+  obtain ⟨owned, run⟩ := (h.runsAt free reach).owned
+  rw [Others.read_ready (h.runsAt free reach).toLandsAt was]
   obtain ⟨live, st, found, _, _, _, _, frames⟩ := was
   have busy : st.frames ≠ [] := by rw [frames]; exact List.cons_ne_nil _ _
-  have kept := Others.unread_kept owned run (Others.owned_reached h free (newest_reached ex)).1
+  have kept := Others.unread_kept owned run (h.runsAt free (newest_reached ex)).source
     step ready.1 found same busy
   have own : f.act.1 = s := by
     refine (ExitHistory.frame_ids owned live (List.mem_of_find?_eq_some found) f ?_).trans

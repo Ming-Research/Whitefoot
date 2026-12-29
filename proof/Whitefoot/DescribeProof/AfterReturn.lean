@@ -357,7 +357,7 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
       R.Moment src m prior s f m.view [] := by
   have good : ∀ n, Reaches (R.started src start received) env (Machine.start (R.started src start received)) n →
       (w.realized src env start received).Reached n ∧ (w.realized src env start received).AgreedRun n :=
-    fun n reach => owned_reached h free reach
+    fun n reach => (h.runsAt free reach).owned
   obtain ⟨under, n, later, b, cs, returns_, after, frames, called⟩ := ends
   obtain ⟨before, readyN, last, running, store', events', ran, atEnd_⟩ := returns_
   have subn := before.trans (List.suffix_cons m prior)
@@ -366,9 +366,9 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
   have ownedN := (good n reachN).1
   have reachMade := newest_reached (execution_suffix (m :: prior) made earlier ex
     (row.before.trans (List.suffix_cons m prior)))
-  have own : g.act = f.readAct := (read_ready h free reachMade row.ready).symm.trans row.own
+  have own : g.act = f.readAct := (read_ready (h.runsAt free reachMade).toLandsAt row.ready).symm.trans row.own
   -- The machine after the call's row has the callee above the caller's frame.
-  obtain ⟨n0, sub0, mine, live0, _⟩ := left_by h free ex ready arrives row
+  obtain ⟨n0, sub0, mine, live0, _⟩ := left_by (h.lands free ex) ex ready arrives row
   obtain ⟨goingMade, z, hz, _, due, mode, callers, frames0⟩ := id row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans hz)
   have first : ∃ st, n0.strand? s = some st ∧ Above { g with point := resume } callers dests st.frames := by
@@ -390,7 +390,7 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
       ¬ Ready x s ({ g with point := resume } : Frame SourcePt) := by
     intro x rest sub' size there
     have reach := newest_reached (execution_suffix (m :: prior) x rest ex (sub'.trans (List.suffix_cons _ _)))
-    exact row.last x rest sub' size _ ((read_ready h free reach there).trans own) there
+    exact row.last x rest sub' size _ ((read_ready (h.runsAt free reach).toLandsAt there).trans own) there
   have between : ∀ x rest, (x :: rest) <:+ prior → earlier.length < rest.length →
       ∃ st, x.strand? s = some st ∧ Above { g with point := resume } callers dests st.frames := by
     intro x rest sub' size
@@ -423,7 +423,7 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
   have live1 : n1.ended = none := RootsLive.runs_before ex ready.1 sub1
   have apart : k ≠ f := fun eq => by
     have same : k.act = f.act := by rw [eq]
-    rw [same, ← read_ready h free (newest_reached ex) ready, ← own] at higher
+    rw [same, ← read_ready (h.runsAt free (newest_reached ex)).toLandsAt ready, ← own] at higher
     exact Nat.lt_irrefl _ higher
   obtain ⟨_, z, hz, activeN, dueN, modeN, _, _⟩ := id readyN
   obtain rfl := Option.some.inj (running.symm.trans hz)
@@ -469,7 +469,7 @@ theorem returned_at {w : Witness R} {permits : HostPermits} (h : DescribePremise
     obtain rfl := Option.some.inj (found.symm.trans found')
     have reach := newest_reached (execution_suffix (n1 :: n :: later) x rest ex sub')
     have sorted := order x (good x reach).1 st found
-    have named := read_own h free reach found (f := top) (by rw [at_]; exact List.mem_cons_self)
+    have named := read_own (h.runsAt free reach).toLandsAt found (f := top) (by rw [at_]; exact List.mem_cons_self)
     rw [at_] at on sorted
     have lt := above_top on sorted
     change g.act.2 < top.act.2 at lt
@@ -498,7 +498,7 @@ theorem returned_writes {w : Witness R} {permits : HostPermits} (h : DescribePre
         ((dests.zip (rs.map Held.owned)).map fun x => .access { kind := .write, place := x.1 }) := by
   obtain ⟨under, n, later, callers, u, es, rfl, running, frames, due, mode, straight, saved, same, higher,
     ran, rfl, step, moment⟩ := returned_at h free ex ready arrives row ends
-  have record := ExitHistory.recording (owned_reached h free (newest_reached (execution_tail ex).2)).1
+  have record := ExitHistory.recording (h.runsAt free (newest_reached (execution_tail ex).2)).source
   obtain ⟨now, puts, sizes, M, o, o', stored, trace⟩ :=
     return_leaves (c := R.started src start received) running due mode frames straight record ran step
   rw [saved] at puts sizes trace

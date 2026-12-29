@@ -50,7 +50,7 @@ theorem Here.return_left (h : Here R src m prior s f strand fn s0 st0 inputs)
       h.at_ id set))
     rw [eq] at on
     have same : caller = g := by simpa [Strand.goesOn, mode] using on
-    have order := StackOrder.activationOrder (Others.owned_reached premises free reach).1
+    have order := StackOrder.activationOrder (premises.runsAt free reach).source
       (List.mem_of_find?_eq_some h.at_)
     rw [frames] at order
     have lt := ((List.pairwise_cons.mp order).1 caller List.mem_cons_self).2

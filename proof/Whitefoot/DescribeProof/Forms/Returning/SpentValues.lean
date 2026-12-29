@@ -243,7 +243,7 @@ theorem Here.spent_several (h : Here R src m prior s f strand fn s0 st0 inputs)
         (return_components (R := R) (src := src) (m := m) (f := f) (strand := strand) (fn := fn)
           (pt := ⟨fn.name, f.point.pos, 0, none⟩) (stmt := pi.stmt) (hs := hs) (t := u)
           (Post := fun _ _ _ => ∃ ws : List Owned, hs = ws.map Held.owned) (Site := True) h.reach_plain
-          (return_unselected premises (machine_plain premises free reach) (pos := f.point.pos)
+          (return_unselected premises (reached_plain premises free reach) (pos := f.point.pos)
             fun _ mem => kept_own (List.mem_append_left
               (takenNames (R.params src) (R.source src) fn.name pi.stmt f.point.pos) mem))
           (h.stored_results premises free reach) fits wide path

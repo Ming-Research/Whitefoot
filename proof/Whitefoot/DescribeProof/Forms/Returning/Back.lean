@@ -60,7 +60,7 @@ theorem Here.back_takes {R : Reader} {src : SourceProgram} {env : Env} {entrySta
   · exact blocked _ _
   constructor
   · intro t events c ran
-    have plain := machine_plain premises free (newest_reached ex)
+    have plain := reached_plain premises free (newest_reached ex)
     refine .inr (gives_back h premises.laws premises.accepts premises.reads premises.validity read
       (h.listed premises.accepts premises.reads).1 last (results_present premises.reads h.mem) ?_ ?_ row ran)
     · intro i

@@ -72,7 +72,7 @@ theorem Here.nine_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (fun x mem => h.return_off premises x (inside x mem)) reserved present
     (fun x mem => by
       rw [emit_none]
-      exact reserved_unreferred (machine_plain premises free (newest_reached ex)) (reserved x mem))
+      exact reserved_unreferred (reached_plain premises free (newest_reached ex)) (reserved x mem))
     (fun x mem => (pointScope_own (params_own premises.reads h.mem) f.point.pos 9 x
       (Scope.return_scope h.stands after mem).1).1) stays begun
   rw [source, read.row, read.edges, ← h.own, point]

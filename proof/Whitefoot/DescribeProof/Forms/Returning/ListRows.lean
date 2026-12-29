@@ -82,7 +82,7 @@ theorem Here.listed_step (h : Here R src m prior s f strand fn s0 st0 inputs)
   have many : es.length ≠ 1 := by omega
   have same := return_count premises.reads h.mem h.stands original
   rw [statement, exprs] at same
-  have plain := machine_plain premises free (newest_reached ex)
+  have plain := reached_plain premises free (newest_reached ex)
   have owned := h.stored_results premises free (newest_reached ex)
   refine h.ordinary_step premises free ex expressions writes read statement phase (.inr (.inr rfl))
     (.inl original) jumps fun _ ret row begun => listed_takes ret row kind rfl

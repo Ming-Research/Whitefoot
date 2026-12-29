@@ -106,7 +106,7 @@ theorem Here.resumed_outcome (h : Here R src m prior s f strand fn s0 st0 inputs
       (c := R.symbolic src) (act := f.readAct) (row := Code.rowAt (R.code src) f.point f.act)
       (copy := copy) ((actual.trans same).trans steps)
     rw [result_slot_name] at slot
-    have plain := machine_plain premises free (newest_reached ex)
+    have plain := reached_plain premises free (newest_reached ex)
     refine propagates_after ret row kind form noValue kids ordinary found prop binds taken
       (return_slot_free premises plain (Kept.reserved (pos := f.point.pos) (.inr (.inl rfl))))
       (fun _ got => h.slot_content slot got)

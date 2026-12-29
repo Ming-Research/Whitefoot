@@ -200,7 +200,7 @@ theorem ends_held (h : Here R src m prior s f strand fn s0 st0 inputs)
       left.beside outer entries ?_
     rw [val]
     exact value
-  have recording := ExitHistory.recording (Others.owned_reached premises free reach).1
+  have recording := ExitHistory.recording (premises.runsAt free reach).source
   have whole := end_whole h premises free reach others (made_closed mem' away acts) formed made.places ran left
   have refs : RefsLast (st0.applyAll e.acts) f.readAct (m.afterRow s t acc).trace a := by
     have last := end_refs (t' := t) recording (row_logged premises free reach h.ready h.at_ ran) left

@@ -94,7 +94,7 @@ theorem arrivals_of_items (h : DescribePremises w permits src env start received
         show ((R.source src).fn? f.point.fn).isSome = true
         rw [fn_]
         rfl
-      obtain ⟨current, fn', s2, st2, inputs2, now_⟩ := here_of h covered free so now ready source
+      obtain ⟨current, fn', s2, st2, inputs2, now_⟩ := here_of (h.runsAt free (newest_reached so.execution)) covered now ready source
       obtain rfl : fn' = fn := Option.some.inj (now_.fn_.symm.trans fn_)
       obtain rfl : s2 = s1 := by
         have standsF := now_.stands

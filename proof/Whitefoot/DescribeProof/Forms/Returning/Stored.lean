@@ -84,7 +84,7 @@ theorem Here.stored_results {R : Reader} {src : SourceProgram} {env : Env}
   obtain rfl := Option.some.inj (here.at_.symm.trans found)
   have run : RunningFrame (R.started src start received) env m s strand f :=
     ⟨reach, live, here.at_, pending, mode, rest, stack⟩
-  obtain ⟨k, j, b, point, body, names⟩ := completed_names (Others.owned_reached h free reach).1 run
+  obtain ⟨k, j, b, point, body, names⟩ := completed_names (h.runsAt free reach).source run
     (u := u) (es := events) (ctl := ctl) ran
   rw [here.own] at got
   exact named_result names got (h.returnSlots fn here.mem f.point k j b here.named point body many i lt)

@@ -87,7 +87,7 @@ theorem call_keeps (premises : DescribePremises w permits program env start rece
       exact (SourceNames.heldNames (SourceNames.partMove_plain sc (SourceNames.single single) moves).2.1
         f.point.pos).append sc
   have straight : strand.reach.redirect = [] := here.reach_plain
-  have plain := (machine_plain premises free reach).store
+  have plain := (reached_plain premises free reach).store
   rw [row] at ran
   unfold sourceRowOf sourceRowWith at ran
   simp only [here.caller, here.fn_, info, stmtEq, stageAt] at ran
