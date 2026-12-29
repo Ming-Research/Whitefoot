@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.MeasureReturns
+import Whitefoot.DescribeProof.CallWriteApart
 import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
 import Whitefoot.TableOperands
 import Whitefoot.ViewsProof.Written
@@ -55,6 +56,18 @@ theorem BelowCut.of_under {s : Store} {act : ActId}
   obtain ⟨z, mem, covers⟩ := under
   rw [param, saved] at mem
   exact BelowCut.of_member entry write param mem covers apart path
+
+/-- With an empty row path the original range ordinal comes directly
+from the version path. Distinctness of the elements is unnecessary here. -/
+theorem BelowCut.of_range {base : RunBase} {es keys : List Place}
+    (entry : e ∈ row) (write : e.cat = .writes) (param : e.path.param = d.parameter)
+    (empty : e.path.steps = []) (path : placeOf (.range base es keys) q = some p) :
+    BelowCut row d (.range base es keys) p q := by
+  cases q with
+  | nil => cases path
+  | cons i tail =>
+    obtain ⟨z, selected, same⟩ := Option.map_eq_some_iff.mp path
+    exact ⟨e, entry, write, param, [i], z, tail, ⟨empty, i, rfl, selected⟩, rfl, same.symm⟩
 
 /-- Invert the operand list before losing the parameter position and lookup. -/
 theorem table_operand {op : String} {t : TableTarget} (mem : t ∈ (tableCall st info op).targets) :
@@ -181,5 +194,68 @@ theorem listed_argument_entry {R : Reader} {w : Witness R} {permits : HostPermit
   rcases shape with empty | ⟨part, single, _⟩
   · rw [empty]; rfl
   · rw [single]; rfl
+
+open DescribeProof
+
+section Caller
+
+variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+  {env : Env} {start : EntryStart} {received : start.Formed} {g : SourceFn}
+  {body : Body R.BodyTy} {pt next : SPt} {before after : List (Act (R.setting src))}
+  {initial : State (R.setting src)} {call : CallInfo (R.setting src)}
+
+/-- The listed state is precisely the state after evaluating the arguments. -/
+theorem continuation_listed
+    (into : SymCode.into (R.symbolic src) next = .continuation pt before call after)
+    (state : R.stateAt src pt = some initial) :
+    (pt, some (initial.applyAll before), call) ∈ (R.symbolic src).calls (R.derives src) := by
+  have found : (statesOf (R.symbolic src) (R.derives src)).lookup pt = some initial := state
+  refine List.mem_filterMap.mpr ⟨_, HeaderCounters.into_mem into (by intro eq; cases eq), ?_⟩
+  simp only [found, Option.map_some]
+
+/-- Recover the write of the caller's formal from the declared effect,
+keeping the path of that particular write among all writes of the root. -/
+theorem FnRow.argument_region (row : FnRow R w src g body)
+    (H : StaticPremises w permits src env start received) (hg : g ∈ (R.source src).fns)
+    (name : pt.fn = g.name)
+    (into : SymCode.into (R.symbolic src) next = .continuation pt before call after)
+    (state : R.stateAt src pt = some initial)
+    {op x ref : String} {i : Nat} {t : RefTarget}
+    (table : (R.setting src).rowOp call.callee = some op)
+    (operand : call.tableOperand (initial.applyAll before) i x ref t)
+    (formal : (initial.applyAll before).formal? t.root = some d)
+    (ordinary : t.capture.isRun ≠ true) :
+    ∃ region ∈ d.writes, ∃ steps, writtenAs region steps = true ∧
+      staticSteps steps <+: t.path.map SStep.code := by
+  letI := R.bodyTypes src
+  obtain ⟨fn, j, caller, b, n, o, node, _, view, _⟩ := row
+  obtain ⟨e, mem, write, root, pre⟩ := listed_argument_entry H hg name node view
+    (continuation_listed into state) table operand formal ordinary
+  have key := (H.callees.functions (entryOf g) fn j node).source g hg (Formed.entry_point g).1
+  have boundary : boundaryOf (R.functions src) g.name = some caller.boundary := by
+    rw [key, boundaryOf, (ViewsProof.viewAt_some view).1]
+    rfl
+  obtain ⟨_, reading⟩ := H.callsRead
+  obtain ⟨sig, atSig, agree, _⟩ := stateCallsAgree H.reads reading hg boundary
+  obtain ⟨otherSig, atSig', fnName, _⟩ := H.reads.entry g hg
+  have sameSig : otherSig = sig := Option.some.inj (atSig'.symm.trans atSig)
+  subst otherSig
+  have listed : (e.root, e.steps) ∈ caller.boundary.entriesOf .writes :=
+    List.mem_map.mpr ⟨e, List.mem_filter.mpr ⟨mem, by simp [write]⟩, rfl⟩
+  obtain ⟨region, rowMem, written⟩ := regionsWritten_right (Bool.and_eq_true_iff.mp agree.regions).2 listed
+  have transfer := (CallWriteApart.call_formed H.accepts H.reads into state).2
+  obtain ⟨wf, known⟩ := known_along_static H hg (pre := before) (post := []) (by simpa using transfer) name
+  rw [KnownReferents.formal_known wf, known] at formal
+  have here : knownOf R src g = (entryRoots (R.setting src) sig).known :=
+    (KnownReferents.source_entry H.reads hg atSig).known
+  rw [here] at formal
+  obtain ⟨param, _, _, _, _, rfl⟩ := EntryArguments.known_param
+    (EntryRows.entry_formed H.accepts H.reads hg atSig) (mem_of_lookup _ formal)
+  refine ⟨region, ?_, e.steps, written, pre⟩
+  change e.root = param at root
+  rw [root, ← fnName] at rowMem
+  exact List.mem_filterMap.mpr ⟨_, rowMem, by simp⟩
+
+end Caller
 
 end Kernel.ReferentVersions

@@ -25,7 +25,11 @@ example : ¬ RowRegion.atWindow { path := [], selection := .measure "len" } := b
 
 example (d : FormalReads) (t : RefTarget) (empty : t.path = []) :
     ¬ CodePath.tablePrefix ⟨.refParam d.parameter, [.field "other"]⟩ d t := by
-  simp [CodePath.tablePrefix, empty, staticSteps, RStep.isStatic]
+  intro aligned
+  have pre := aligned.2
+  rw [empty] at pre
+  change [RStep.field "other"] <+: [] at pre
+  cases List.prefix_nil.mp pre
 
 example (d : FormalReads) (t : RefTarget) :
     CodePath.tablePrefix ⟨.refParam d.parameter, []⟩ d t :=
