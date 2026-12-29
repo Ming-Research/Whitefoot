@@ -180,6 +180,34 @@ def definitionRuns (l : Linked) (ms : List (Machine SourcePt)) (i : Nat) :
       | _ => none
       else none).map fun last => ((m, s, f), last)
 
+/-- Read the moved handle from the start row, then look it up at the
+child's birth. The two controls change just the child or the value. -/
+private def startedArgument : Option (Bool × Bool × Bool) := do
+  let p ← forms.find? (·.text == startedClose)
+  let l ← p.linked
+  let ms := p.run l
+  let births := (ms.zip ms.tail).filterMap fun (m, n) => do
+    let parent ← m.strand? []
+    let caller ← parent.frames.head?
+    let some (.ok _ _ (.start (.enter 1) [("shared", v)] _ _ _)) := rowOf l m [] caller | none
+    let t := caller.origin ++ [(m.counts caller.origin).started]
+    guard ((m.strand? t).isNone && (n.strand? t).isSome)
+    return (m, n, t, v)
+  let [(before, next, child, value)] := births | none
+  let [((first, s, f), _)] := definitionRuns l ms 1 | none
+  guard (s == child && f.act == (child, 0) && first.trace.size == next.trace.size)
+  let .owned (.handle o) := value | none
+  let matchesEntry := fun (t : StrandId) (v : Held) => Id.run do
+    let some st := next.strand? t | return false
+    let [frame] := st.frames | return false
+    let a := arrivalRead p.setting ValidityDigest.ofTrace referentBinding none t frame next
+    return (before.strand? t).isNone && frame.point == f.point && frame.act == f.act &&
+      (a.place "shared").bind next.store.get? == some v
+  return (matchesEntry child value, matchesEntry [] value,
+    matchesEntry child (.owned (.handle (o.1, o.2 + 1))))
+
+#guard startedArgument == some (true, false, false)
+
 /-- What a definition's parameters hold at its entry. -/
 def enteredWith (p : Prog) (l : Linked) (m : Machine SourcePt) (f : Frame SourcePt) (name : String) :
     List (RootEntry p.setting.toRelSetting) :=
