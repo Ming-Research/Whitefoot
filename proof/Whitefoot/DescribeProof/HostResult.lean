@@ -30,7 +30,8 @@ theorem result_in_stores {σ : StateSetting} {sig : EntrySig σ} {ty : σ.Ty}
     (now : ConstantsKept σ.toRelSetting after a2.store) :
     ResultMeets σ sig ty params root a1.store a2.store a2.history value := by
   refine ⟨meets.1, meets.2.1, fun e he => ?_⟩
-  exact stable_exit ⟨rfl, rfl, entry, now⟩ _ _ (stable e he) (meets.2.2 e he)
+  refine stable_exit ?_ _ _ (stable e he) (meets.2.2 e he)
+  exact ⟨rfl, rfl, entry, now⟩
 
 /-- A supplied declaration has invariant requirements, but contributes
 no carried postconditions to the caller's continuation. -/
