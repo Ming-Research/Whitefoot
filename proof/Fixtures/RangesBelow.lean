@@ -3,7 +3,7 @@ import Fixtures.ArgumentRuns
 /-!
 # Ranges whose window lost elements since the call [EFF-5, REF-4, WIN-2]
 
-Each case is a call `f(&a, &a, 1, 4)` on a window `a` of four elements, where
+The first cases use a call `f(&a, &a, 1, 4)` on a window `a` of four elements, where
 `f(x, w, one, j)` reads `x[one..j]` and takes an element of the window through
 `x` before it goes on. The upper end is then past the length, so the path no
 longer meets its bound and `RowApartOn` says nothing of it, while the two
@@ -82,7 +82,7 @@ def apart (x y : Sel) : Bool :=
 /-- What the answers of `f`'s row say of its range at the machines `f` runs
 at, where `select` gives what the range holds: whether the range meets its
 bound, and whether what it holds is apart from what each other path selects
-and clears each part of that path. -/
+and clears each part of that path, also as a call reaches the path. -/
 def held (x : Case) (select : Store → ActId → RPlace T → Option Sel) : List (Bool × Bool) :=
   (x.runs.flatMap fun h => (machines h).flatMap fun m => (running m).flatMap fun (_, fr) =>
     match x.nodeAt fr.point with
@@ -97,9 +97,10 @@ def held (x : Case) (select : Store → ActId → RPlace T → Option Sel) : Lis
         | some s =>
           if (standsBelow m.store fr.act p).isSome && (rowApart f.boundary o p q || rowApart f.boundary o q p) then
             some ((stands m.store fr.act p).isSome,
-              ((stands m.store fr.act q).or (standsBelow m.store fr.act q)).all (apart s) &&
-                (List.range (q.steps.length + 1)).all fun k => (stands m.store fr.act (q.take k)).all fun z =>
-                  !s.holds z.storage)
+              [q, q.duringCall].all fun q =>
+                ((stands m.store fr.act q).or (standsBelow m.store fr.act q)).all (apart s) &&
+                  (List.range (q.steps.length + 1)).all fun k => (stands m.store fr.act (q.take k)).all fun z =>
+                    !s.holds z.storage)
           else none
         | none => none
     | none => []).eraseDups
@@ -166,5 +167,63 @@ of `w.next` is not. -/
 #eval expectEq "a window part written beside the range"
   (([.last, .filled, .free, .next] : List WinPart).map fun k =>
     callAccepted (beside slots4 [] [ent .writes "w" [.part k]] takeFrom)) [false, false, true, true]
+
+/-! Two independent windows. The callee reads the run, removes the last
+element through x and replaces w. Both bounds are value arguments. -/
+def independentArgs : List CallArg := [.ref [own "a"], .ref [own "b"], litArg "one", litArg "j"]
+
+def independent : Case where
+  prog :=
+    let row := ent .reads "x" range :: takesLast ++ [ent .writes "w" []]
+    [main [node [1], (callTo 1 independentArgs, [2], [])],
+     { name := fnName 1
+       boundary := bnd [refP "x" slots4.ty, refP "w" slots4.ty, valP "one" "u64", valP "j" "u64"] row
+       body := bodyOf [node [1] [rd (par "x" range), wr (par "x" [.part .last]), wr (par "x" [.measure "len"])],
+         finished [wr (par "w" [])]] }]
+  code := [[fun a => .write (v a "a") (.owned slots4.held) (.write (v a "b") (.owned (window 3 8)) (goTo (0, 1))),
+      fun a => call 1 [("x", .ref (v a "a")), ("w", .ref (v a "b")),
+        ("one", .owned (u 1)), ("j", .owned (u 4))] (0, 2), exit],
+    [into "x" fun w => .read (slot w 1) fun _ => takeFrom w (goTo (1, 1)),
+     into "w" fun w => .write w (.owned slots4.held) (.finish (.ret []))]]
+  roots := [[(.binding "a", slots4.ty), (.binding "b", slots4.ty)],
+    [(.refParam "x", slots4.ty), (.refParam "w", slots4.ty)]]
+
+#eval expectEq "independent windows pass both functions" (verdicts independent) [true, true]
+#eval expectEq "the range stops standing after removal" (held independent standsBelow) [(true, true), (false, true)]
+
+/-- The only call passes bare roots. Check every resolved suffix at
+the caller and callee, including both endpoints after substitution. -/
+def independentPositions : Option (List (List (List Nat))) := do
+  let f ← independent.prog[1]?
+  f.boundary.row.mapM fun e => do
+    let ts ← readSteps slots4.ty e.steps
+    let us ← readSteps slots4.ty (e.steps.map (substStep f.boundary independentArgs))
+    let here := ts.map fun a => a.syms.map values
+    guard (here == us.map fun a => a.syms.map values)
+    return here
+
+#eval expectEq "the caller and callee agree on the range endpoints"
+  independentPositions (some [[[1, 4]], [[]], [[]], []])
+
+/-- At the second node, both windows have length three. Also compare
+deliberately interfering selections in that store. -/
+def afterRemoval (st : Store) (act : ActId) : Option (List Bool) := do
+  let run (name : String) (lo : Sym) : RPlace T := ⟨.refParam name, [.range slots4.ty lo (.at 101)]⟩
+  let x ← standsBelow st act (run "x" (.at 104))
+  let y ← standsBelow st act (run "w" (.at 104))
+  let empty ← standsBelow st act (run "x" (.at 100))
+  let base ← stands st act ⟨.refParam "x", []⟩
+  let bad : RPlace T := ⟨.refParam "w", [.index slots4.ty (.at 101)]⟩
+  let front ← stands st act (bad.take 0)
+  let a := v ([], 0) "a"
+  return [x.places == [slot a 1, slot a 2], y.places.length == 2,
+    (stands st act (run "w" (.at 104))).isNone, apart x y, apart x x,
+    empty.places.isEmpty, empty.base? == some a.run, apart empty y, apart empty base,
+    (stands st act bad).isNone, x.holds front.storage, x.holds (slot a 1)]
+
+#eval expectEq "surviving slots, two short ranges, empty base and a standing prefix"
+  (independent.runs.flatMap fun h => (machines h).flatMap fun m => (running m).filterMap fun (_, fr) =>
+    if fr.point != (1, 1) then none else afterRemoval m.store fr.act)
+  [[true, true, true, true, false, true, true, true, false, true, false, true]]
 
 end RangesBelow

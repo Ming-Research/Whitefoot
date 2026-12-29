@@ -108,8 +108,9 @@ theorem rangesDoNotInterfere {T K C P : Type} [DecidableEq T] [TypeSys T] [Contr
     · exact (compared_mem h).2
     · exact (compared_mem h).1
   have says : RowSays (r.states fn i).tc ((r.states fn i).withRow f.boundary).pr (r.val m fr) m.store fr.act :=
-    ⟨fun p q y h hq => rows s st fr fn i f run at_ hf p q y (fun _ _ _ _ => ⟨trivial, trivial⟩) h hq,
-      fun p q x h hp => ranges s st fr fn i f run at_ hf p q x h hp⟩
+    ⟨fun p q y h hq => rows s st fr fn i f run at_ hf p q p.steps q.steps y
+        (fun _ _ _ _ => ⟨trivial, trivial⟩) h (.inl rfl) (.inl rfl) hq,
+      fun p q x h hp => ranges s st fr fn i f run at_ hf p q p.steps q.steps x h (.inl rfl) (.inl rfl) hp⟩
   have here : ∀ {a : CodePath} {l : Loc T} {X : Sel}, (r.states fn i).resolve a = some l →
       r.standsAt m fr fn i a = true → r.selectedAt m fr fn i a = some X →
       LocStands (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) l X := by
@@ -199,9 +200,9 @@ theorem argumentsDoNotInterfere : ArgumentsDoNotInterfere := by
 
 /-- EFF-5's judgment of an accepted call in the store of the machine that
 makes it, and the integers it passes by value. -/
-theorem argumentsApart {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K}
+theorem argumentsApartAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K}
     {c : C} {r : Realization T P} {env : Env} {m : Machine P} (accepted : Accepted prog r.states)
-    (realized : RealizesCalls c env prog r) (paths : PathsResolveByStep prog r)
+    (values : ValueArgsRealizedAt c env prog r m) (paths : PathsResolveByStep prog r)
     (cells : ∀ fn i, LawfulCells (r.states fn i).tc) (written : ∀ f ∈ prog, f.boundary.NamesNoSummary)
     (answers : AnswersHoldAt c env r m) (held : ReferencesHeldAt c env m) (targets : CoverTargetsHeldAt c env prog r m)
     (rows : RowApartHoldsAt c env prog r m) (ranges : RowRangesApartHoldsAt c env prog r m) {s : StrandId}
@@ -223,8 +224,24 @@ theorem argumentsApart {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractRea
   · obtain ⟨Y, hY, memY⟩ := ViewsProof.mem_places hq
     exact clears_places ((both x y pair (by rw [wy, Bool.or_true]) sy Y hY).2 n z sz hz) q memY
   · intro k move place offsets v bits signed z arg value e _ n q l t last res end_
-    exact realized.2.2 m s st fr fn i f b site store evs ctl args run at_ hf hb call ran passed k move place offsets v
+    exact values s st fr fn i f b site store evs ctl args run at_ hf hb call ran passed k move place offsets v
       bits signed z arg value _ q l t last res end_
+
+theorem argumentsApart {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K}
+    {c : C} {r : Realization T P} {env : Env} {m : Machine P} (accepted : Accepted prog r.states)
+    (realized : RealizesCalls c env prog r) (paths : PathsResolveByStep prog r)
+    (cells : ∀ fn i, LawfulCells (r.states fn i).tc) (written : ∀ f ∈ prog, f.boundary.NamesNoSummary)
+    (answers : AnswersHoldAt c env r m) (held : ReferencesHeldAt c env m) (targets : CoverTargetsHeldAt c env prog r m)
+    (rows : RowApartHoldsAt c env prog r m) (ranges : RowRangesApartHoldsAt c env prog r m) {s : StrandId}
+    {st : Strand P} {fr : Frame P} {fn : String} {i : Nat}
+    {f : Fn T K} {b : BodyView T} {site : CallSite} {callee : Boundary T K} {store : Store} {evs : List RowEvent}
+    {ctl : Control P} {args : List (String × Held)} (run : RunningFrame c env m s st fr)
+    (at_ : r.site fr.point = some (fn, i)) (hf : prog.fn? fn = some f) (hb : f.body = some b)
+    (call : (b.node i).callSite? = some site) (resolved : boundaryOf prog site.callee = some callee)
+    (ran : execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl)
+    (passed : ctl.passed = some args) : ArgumentsApart r m fr fn i site callee args :=
+  argumentsApartAt accepted (realized.2.2 m) paths cells written answers held targets rows ranges run
+    at_ hf hb call resolved ran passed
 
 end CallProof
 end Kernel

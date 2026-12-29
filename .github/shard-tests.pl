@@ -7,12 +7,10 @@
 #       tests recorded as slow by their seconds (`partition`).
 #   shard-tests.pl corpus walk-i/N CARGO
 #       The conformance walk, the one test that checks every manifest case,
-#       over every N-th case from the i-th (WHITEFOOT_CONFORMANCE_SHARD), and
-#       beside it the verdict ledger's test over every N-th entry from the i-th.
+#       over every N-th case from the i-th (WHITEFOOT_CONFORMANCE_SHARD).
 #       Each walk part then runs, in a process of its own with the same
 #       variable, the changed-path receipt coverage test over every N-th
-#       accepted case from the i-th, and after it the ledger's receipt test
-#       over every N-th entry from the i-th.
+#       accepted case from the i-th.
 #   shard-tests.pl corpus receipts CARGO
 #       The proof-receipt test alone, over every case in one process.
 #   shard-tests.pl corpus rest CARGO
@@ -22,7 +20,7 @@
 # libtest has no shard option, so this uses its list and exact names. Every
 # shard checks that libtest reported as many results (passed, failed and
 # ignored) as it selected, so a name that matched no test, or one that matched
-# more, fails the shard instead of passing it with less coverage. The five
+# more, fails the shard instead of passing it with less coverage. The three
 # corpus-wide tests are named in full and must each be listed exactly once:
 # a renamed test stops the corpus parts instead of leaving them to run it twice
 # or not at all. A filter is always exact: a test whose name only contains one
@@ -41,33 +39,20 @@ use warnings;
 my $usage = "usage: shard-tests.pl unit I/N CARGO | corpus walk-I/N CARGO | corpus receipts CARGO | corpus rest CARGO | --self-test\n";
 my $walk = 'conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path';
 my $receipts = 'conformance::adapter::a_shared_proof_receipt_cache_reaches_every_declared_source_verdict';
-my $ledger = 'conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules';
-my $ledger_receipts = 'conformance::adapter::ledger::receipts::shared_proof_receipts_reach_every_target_under_the_draft_rules';
 my $path_coverage = 'receipt_coverage::every_accepted_analysis_is_taken_from_its_receipt_under_other_paths';
 
-# These tests read kernel_corpus::corpus(), or the active and draft pair
-# runs in pinned_repairs::harness. Each initializer is shared per process.
+# These tests read kernel_corpus::corpus(), or the pair runs in pinned_repairs::harness. Each initializer is shared per process.
 # `--self-test` reads the driver tests' sources and requires every test that
 # calls corpus(), directly or through a function of its file, to be named.
 my @corpus_readers = qw(
-    driver::tests::kernel_corpus::a_wrong_answer_about_places_is_found
-    driver::tests::kernel_corpus::apart_certificates_keep_their_verdict
-    driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by_the_new
-    driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new
-    driver::tests::kernel_corpus::the_access_list_covers_the_old_checkers_footprints
     driver::tests::kernel_corpus::the_derivation_runs_over_every_function_of_the_corpus
     driver::tests::kernel_corpus::the_named_cases_accumulate_as_par4_reads_them
     driver::tests::kernel_corpus::the_permission_judgment_runs_over_every_function_of_the_corpus
-    driver::tests::kernel_corpus::the_questions_about_places_are_answered_as_the_active_checker_answers_them
     driver::tests::kernel_corpus::the_sources_answer_every_record_of_the_corpus
     driver::tests::kernel_corpus::the_state_builds_for_every_form_of_the_corpus
-    driver::tests::kernel_corpus::the_table_lowering_reads_is_the_same_from_either_checker
-    driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed
     driver::tests::redundancy_corpus::the_redundancy_judgments_repeat_over_the_corpus
-    driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms
 );
 my @repair_readers = qw(
-    driver::pinned_repairs::each_draft_repair_is_carried_out_by_its_programs
     driver::pinned_repairs::each_pinned_repair_is_carried_out_by_its_programs
     driver::pinned_repairs::every_rejection_kind_has_a_repair_pair
     driver::pinned_repairs::every_relation_reason_has_a_repair_pair
@@ -122,18 +107,15 @@ sub parse_corpus_part {
 # parts, never which tests run. Refresh the durations from the engine's
 # per-test times of full runs when the parts drift apart.
 my @heavy = (
-    ['driver::tests::decided_conditions::no_condition_the_new_checker_decides_is_contradicted_by_a_run', 58629],
-    ['semantic::entailment::state::tests::seeded_closures_match_complete_closures_on_real_programs', 27642],
+    ['driver::tests::decided_conditions::no_condition_the_checker_decides_is_contradicted_by_a_run', 58629],
     ['driver::tests::doc_edit_differential::every_doc_text_gets_the_verdict_a_fresh_build_gives', 24132],
     ['semantic::tests::kernel_derive::probes::a_chain_of_joins_that_move_by_a_joined_part_grows_at_most_five_fold_when_it_doubles', 23506],
     ['driver::tests::doc_edit_differential::a_walk_of_doc_and_code_edits_agrees_with_fresh_builds_and_reuses_over_docs_alone', 22120],
-    ['semantic::entailment::state::tests::generated_flows_close_incrementally_like_the_complete_closure', 20274],
-    ['driver::tests::kernel_corpus::every_certificate_is_judged_beside_the_old_checker_and_its_target', 17738],
     ['semantic::tests::place_sets::every_decision_on_the_graph_is_that_of_the_listed_places', 13447],
     ['backend::tests::ranges::compute_oracle_rejects_wrong_values_and_missing_worker_observations', 11850],
     ['semantic::tests::kernel_permission::a_certificate_reads_the_branches_each_iteration_takes', 11000],
     ['semantic::kernel::derive::tests::a_bound_over_more_than_4096_atoms_is_computed', 10436],
-    ['semantic::kernel::derive::tests::reference::the_decision_is_the_one_the_draft_s_sentences_give', 10252],
+    ['semantic::kernel::derive::tests::reference::the_decision_is_the_one_the_specification_s_sentences_give', 10252],
     ['backend::tests::ranges::blocked_compute_matches_independent_oracles_at_runtime_dimensions', 9492],
     ['driver::tests::place_oracle::random_places_are_apart_where_every_assignment_of_their_indices_says_so', 8991],
     ['backend::tests::ranges::irregular_compute_matches_independent_sort_and_graph_oracles', 8767],
@@ -170,7 +152,7 @@ my @heavy = (
     ['semantic::tests::kernel_derive::a_join_bounds_no_more_parts_than_the_ceiling', 4413],
     ['backend::tests::completion::linked_enum_results_preserve_narrow_tags_payloads_and_destinations', 4399],
     ['backend::tests::deterministic_target::write_no_progress_answers_are_internal_until_one_write_progresses', 4391],
-    ['driver::draft_rules::tests::expansion::corners::drawn_graphs_have_the_verdict_of_a_full_count', 4359],
+    ['driver::rule_tests::expansion::corners::drawn_graphs_have_the_verdict_of_a_full_count', 4359],
     ['backend::tests::arrays::general_run_elements_close_recursive_descriptor_layout_and_cleanup', 4349],
     ['backend::tests::deterministic_target::a_forced_short_write_reports_the_absolute_endpoint_after_the_host_prefix', 4343],
     ['backend::tests::arrays::full_array_zero_extents_and_zero_byte_elements_execute_without_payload_access', 4335],
@@ -199,7 +181,6 @@ my @heavy = (
     ['backend::tests::deterministic_target::an_affine_output_drop_does_not_call_a_close', 3609],
     ['backend::tests::arrays::full_arrays_preserve_boxed_element_ownership_through_generic_helpers', 3591],
     ['semantic::kernel::sources::tests::truths::generated_truth_values_are_derived_exactly', 3549],
-    ['semantic::tests::entailment::real_sources_retain_complete_proof_roots_without_counted_false_positives', 3435],
     ['semantic::tests::kernel_derive::left_out::an_input_left_out_decides_nothing_of_a_read_through_a_reference', 3399],
     ['semantic::tests::kernel_permission::enumerated::two_iterations_through_random_joined_references_get_the_verdict_of_their_listed_places', 3386],
     ['backend::tests::arrays::indexed_set_has_no_bounds_branch_and_updates_the_run', 3337],
@@ -210,11 +191,9 @@ my @heavy = (
     ['driver::tests::doc_edits::a_reworded_doc_reuses_the_emitted_module', 3001],
     ['backend::tests::large_value_semantics::copies_of_large_values_stay_independent_on_both_sides_of_the_bound', 2989],
     ['semantic::tests::kernel_derive::stopped_joins::every_way_of_choosing_a_part_stops_at_the_ceiling', 2790],
-    ['semantic::range_judgment::walk::together::tests::a_certificate_is_judged_again_a_bounded_number_of_times', 2768],
     ['semantic::tests::kernel_derive::probes::a_symmetric_chain_s_work_grows_at_most_five_fold_when_it_doubles', 2738],
     ['semantic::tests::kernel_derive::probes::a_boxed_length_a_program_reads_at_each_step_grows_at_most_five_fold_when_they_double', 2639],
-    ['driver::draft_rules::tests::contract_check_corners::a_computed_operand_over_a_nested_definition_has_its_own_type', 2616],
-    ['driver::tests::place_questions::each_form_of_question_is_answered_by_the_new_checker', 2565],
+    ['driver::rule_tests::contract_check_corners::a_computed_operand_over_a_nested_definition_has_its_own_type', 2616],
     ['semantic::tests::kernel_permission::alone::crossing_pairs_one_inside_another_grow_at_most_five_fold_when_the_nesting_doubles', 2546],
 );
 
@@ -366,24 +345,19 @@ sub run_corpus {
     my ($listing, $status) = $runner->(0, @test, '--', '--list', '--format', 'terse');
     return listing_failed($listing, $status) if $status;
     my @names = listed_names($listing);
-    my @assigned = ($walk, $receipts, $ledger, $path_coverage, $ledger_receipts);
+    my @assigned = ($walk, $receipts, $path_coverage);
     for my $name (@assigned) {
         my $listed = grep { $_ eq $name } @names;
         $listed == 1 or die "test shards: corpus: the test '$name' is listed $listed times, expected once\n";
     }
     if ($part eq 'walk') {
-        my $walk_status = run_selected($runner, "corpus walk $index/$count", 2, "$index/$count",
-            @test, '--', @times, '--exact', '--nocapture', $walk, $ledger);
+        my $walk_status = run_selected($runner, "corpus walk $index/$count", 1, "$index/$count",
+            @test, '--', @times, '--exact', '--nocapture', $walk);
         return $walk_status if $walk_status;
         # In a process of its own, after the walk, so that the walk's seconds
         # and the tests' use of every processor stay apart.
-        for my $part (['corpus receipt path coverage', $path_coverage], ['ledger receipts', $ledger_receipts]) {
-            my ($label, $name) = @$part;
-            my $part_status = run_selected($runner, "$label $index/$count", 1, "$index/$count",
-                @test, '--', @times, '--exact', '--nocapture', $name);
-            return $part_status if $part_status;
-        }
-        return 0;
+        return run_selected($runner, "corpus receipt path coverage $index/$count", 1, "$index/$count",
+            @test, '--', @times, '--exact', '--nocapture', $path_coverage);
     }
     if ($part eq 'receipts') {
         return run_selected($runner, 'corpus receipts', 1, undef,
@@ -639,21 +613,19 @@ sub self_test {
     # Corpus-wide tests are assigned by exact name, including when another
     # test name contains the assigned name.
     my $longer = "$walk" . '_with_more';
-    my @corpus = ('a::one', 'b::two', $walk, $receipts, $ledger, $longer, "x::$receipts", $path_coverage, "x::$path_coverage", $ledger_receipts);
+    my @corpus = ('a::one', 'b::two', $walk, $receipts, $longer, "x::$receipts", $path_coverage, "x::$path_coverage");
     %listing_of = (corpus => [@corpus]);
     for my $index (1 .. 3) {
         local $ENV{WHITEFOOT_CONFORMANCE_SHARD} = '1/4';
         @calls = ();
         check(run_corpus('cargo', ['walk', $index, 3], $runner) == 0, "walk $index of 3 passes");
         @run_call = grep { !grep { $_ eq '--list' } @{$_->{command}} } @calls;
-        check(@run_call == 3, "walk $index of 3 runs path coverage and the ledger's receipts after the walk");
+        check(@run_call == 2, "walk $index of 3 runs path coverage after the walk");
         my $prefix = "cargo test --profile gate --bins --test * --locked --offline $runner_text -- $times_text --exact --nocapture";
-        check(join(' ', @{$run_call[0]{command}}) eq "$prefix $walk $ledger",
-            "walk $index of 3 runs the walk and ledger by exact full name");
+        check(join(' ', @{$run_call[0]{command}}) eq "$prefix $walk",
+            "walk $index of 3 runs the walk by exact full name");
         check(join(' ', @{$run_call[1]{command}}) eq "$prefix $path_coverage",
             "walk $index of 3 runs path coverage alone by exact full name");
-        check(join(' ', @{$run_call[2]{command}}) eq "$prefix $ledger_receipts",
-            "walk $index of 3 runs the ledger's receipt test alone by exact full name");
         check(!(grep { !$_->{present} || $_->{shard} ne "$index/3" } @run_call),
             "walk $index of 3 gives each invocation the same shard");
     }
@@ -668,15 +640,15 @@ sub self_test {
         check(run_corpus('cargo', ['rest'], $runner) == 0, 'the rest part passes');
         @run_call = grep { !grep { $_ eq '--list' } @{$_->{command}} } @calls;
         check(!$run_call[0]{present}, 'the rest part clears an ambient walk variable');
-        check(join(' ', @{$run_call[0]{command}}[-15 .. -1]) eq "-- $times_text --exact --skip $walk --skip $receipts --skip $ledger --skip $path_coverage --skip $ledger_receipts",
-            'the rest part skips the five assigned tests by exact full name');
+        check(join(' ', @{$run_call[0]{command}}[-11 .. -1]) eq "-- $times_text --exact --skip $walk --skip $receipts --skip $path_coverage",
+            'the rest part skips the three assigned tests by exact full name');
     }
     {
         local $ENV{SELF_TEST_REPORT_SHORT} = 1;
         dies_with(sub { run_corpus('cargo', ['rest'], $runner) }, qr/selected 5 tests, libtest reported 4/,
             'a corpus part that reports fewer tests');
     }
-    for my $missing ($walk, $receipts, $ledger, $path_coverage, $ledger_receipts) {
+    for my $missing ($walk, $receipts, $path_coverage) {
         %listing_of = (corpus => [grep { $_ ne $missing } @corpus]);
         dies_with(sub { run_corpus('cargo', ['rest'], $runner) }, qr/listed 0 times/, 'a renamed test');
     }

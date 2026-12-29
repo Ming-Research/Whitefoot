@@ -1,4 +1,5 @@
 import Whitefoot.StopStatements
+import Whitefoot.SourceSites
 import Whitefoot.CellTypes
 
 /-!
@@ -62,21 +63,15 @@ def Kind.admitsAt (tc : TypeCells T) : Option (Kind T) → Held → Prop
 abbrev Tape (T : Type) := List (Option (Kind T))
 
 /-- What a binding of a body holds whole: a value of its declared type, a
-reference, or a reference to a run where `runs` says of its name which; the
-temporary of a self-tail call's argument holds what the parameter does
-[FN-10]. -/
+reference, or a reference to a run where `runs` says of its name which. -/
 def bindingKind (b : Body T) (runs : String → Option Bool) (x : String) : Option (Kind T) :=
-  let held : String → T × BindMode → Kind T := fun y d =>
+  (b.decl? x).map fun d =>
     match d.2 with
     | .own => .value d.1
     | .ref =>
-      match runs y with
+      match runs x with
       | some entries => .run entries
       | none => .ref
-  if isArgName x then
-    ((List.range b.params.length).find? fun i => tempName "arg" i == x).bind fun i =>
-      b.params[i]?.map fun p => held p.1 p.2
-  else (b.decl? x).map (held x)
 
 /-- The type of a place, its root's by the root's kind: the state an atomic
 statement's binding names has the binding's declared type [SHARE-2]. -/
@@ -88,7 +83,8 @@ def placeTyAt (b : Body T) (tc : TypeCells T) (p : RPlace T) : Option T :=
 /-- What an access that reads or consumes gives, as chapter 7's view names
 it: a binding read whole, or a place below one by its type. No kind is given
 of a key's bytes, nor of the boundaries of a run of segments, which are no
-word. -/
+word, nor of what a one-word cell's word holds, which no row of a source
+reads: only a body the implementation supplies does [SHARE-3]. -/
 def accessKind (c : Ctx T) (runs : String → Option Bool) (sa : SAccess T) : Option (Kind T) :=
   match sa.place with
   | some p =>
@@ -98,7 +94,7 @@ def accessKind (c : Ctx T) (runs : String → Option Bool) (sa : SAccess T) : Op
       if p.steps.getLast? = some (.measure Layout.bounds) then none
       else (placeTyAt c.body c.tc p).map .value
   | none =>
-    match sa.key, sa.locs with
+    match sa.subject, sa.locs with
     | none, [.path ⟨.binding x, []⟩] => bindingKind c.body runs x
     | _, _ => none
 
@@ -879,14 +875,61 @@ def memberWalk (prm : RowParams) (src : Source) (pt : SourcePt) : Walk T Unit :=
         | none => .outside "a member with no call of a function of the source"
     else .outside "a member that is no expression statement"
 
-/-- The walk of the row at a point of a source's code (`SiteCode.rowAt`). The
-launch of a site and a member's return read nothing. -/
-def codeWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
-  match code.siteAt pt with
+/-- The reads of the reference variables a site's members are given
+(`readRefs`), whose values the row does not look at. -/
+def refsWalk : List String → Walk T Unit
+  | [] => pure ()
+  | _ :: names => do Walk.skip; refsWalk names
+
+/-- The walk of the row that launches a site (`siteRow`). Only the step before
+the launch of a run, which reads the reference variables its members name,
+reads anything. -/
+def siteWalk (src : Source) (s : SourceSite) (pt : SourcePt) : Walk T Unit :=
+  match src.fn? s.fn, s.form with
+  | some f, .run => if s.ready f pt then pure () else refsWalk (usedRefs f s.positions)
+  | _, _ => pure ()
+
+/-- The walk of the header of a counted loop that is a site (`loopHeaderRow`):
+its binder, its bound and the reference variables its iterations name. -/
+def loopHeaderWalk (f : SourceFn) (pt : SourcePt) : Walk T Unit := do
+  if (posInfo f pt.pos).isNone then .outside whyNormalExit
+  else
+    Walk.word tc "a counted loop binder that is no u64"
+    Walk.word tc "a counted loop binder that is no u64"
+    refsWalk (usedRefs f [pt.pos])
+
+/-- The walk of `SiteCode.plainRow`, also used inside a statement member.
+After the iterations, `loopEndRow` reads only the upper endpoint and writes
+the binder directly. The edge out of a run reads nothing. -/
+def plainWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
+  match code.base.source.fn? pt.fn with
   | none => sourceWalk x tc code.base.params code.base.source pt act
-  | some _ =>
-    if pt.caller.isSome && !pt.returnsMember then memberWalk x tc code.base.params code.base.source pt
-    else pure ()
+  | some f =>
+    if pt.phase == 2 && code.isLoop pt.fn pt.pos then loopHeaderWalk tc f pt
+    else if pt.phase == loopLaunchPhase && code.isLoop pt.fn pt.pos then
+      if (posInfo f pt.pos).isNone then .outside whyNormalExit
+      else Walk.word tc "a counted loop binder that is no u64"
+    else if pt.phase == runLeavePhase && code.inRun pt.fn pt.pos then pure ()
+    else sourceWalk x tc code.base.params code.base.source pt act
+
+/-- The walk of the row at a point of a source's code (`SiteCode.rowAt`). A
+member runs the statement in another activation (`MemberAt.row`). Its marks
+displace no value (`SiteCode.marking`), and a member's return reads nothing. -/
+def codeWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
+  match code.siteAt pt, pt.caller with
+  | some s, _ => siteWalk code.base.source s pt
+  | none, none => plainWalk x tc code pt act
+  | none, some (.call _) =>
+    if code.inRun pt.fn pt.pos then
+      if pt.returnsMember then pure ()
+      else if pt.phase == 0 then memberWalk x tc code.base.params code.base.source pt
+      else sourceWalk x tc code.base.params code.base.source pt act
+    else sourceWalk x tc code.base.params code.base.source pt act
+  | none, some (.member w) =>
+    if code.hasMember w then
+      if pt.phase == memberReturnPhase then pure () else plainWalk x tc code.marking { pt with caller := none } act
+    else sourceWalk x tc code.base.params code.base.source pt act
+  | none, some (.launch _ _ _) => sourceWalk x tc code.base.params code.base.source pt act
 
 /-- The walk of the guard of the atomic statement at a point
 (`atomicHeader`). -/
@@ -934,7 +977,7 @@ def sourceOperand (code : SiteCode) (pt : SourcePt) (act : ActId)
     | some (isMatch, e) =>
       if pt'.phase = 0 then
         match if isMatch then scrutineeThrough? e else none with
-        | some p => withPlace prm src act pi.scope pi.fuel p fun q => .read q fun h => k (some q, h)
+        | some p => withPlace prm src act pi.scope pi.fuel p fun q => .read q.place fun h => k (some q.place, h)
         | none => withExpr prm src act pi.scope pi.fuel e fun h => k (none, h)
       else takeOne (Place.binding act (hiddenName "result" pt'.pos)) (resultCopy prm src pt'.fn pi.stmt) fun h => k (none, h)
 

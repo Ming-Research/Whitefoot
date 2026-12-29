@@ -5,7 +5,7 @@ import Whitefoot.StateAcceptance
 /-!
 # A call where a binding has a named constant's name (`unformedCalls`)
 
-TYPE-6 of the draft: a binding may not take the spelling of a named constant of
+TYPE-6 of the specification: a binding may not take the spelling of a named constant of
 its module, wherever the constant is declared. `type6-neg-local-beside-const`
 is the conformance case. So no such call is formed, whether or not the callee's
 clauses read the name. TYPE-6 also says what stays accepted, and no call of it

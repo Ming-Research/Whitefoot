@@ -42,6 +42,14 @@ def unmet (ok : Step → Bool) : List String :=
   (.ok (runs.map fun steps => (steps.filter fun
     | .ok s => s.completing.any (!·.1)
     | .error _ => false).length) : Except String (List Nat))
+-- The root the completion leaves is that of the state, `value^`, and in scope
+-- before no statement. The binding `value` is, before each of the block, and
+-- leaves at the end of a later edge, where `EdgeTaken` has it.
+#eval expectRun "apart" (·.isEmpty) (.ok (unmet (·.apart.1)))
+#eval expectRun "bindings" (·.all (·.contains true))
+  (.ok (runs.map fun steps => steps.map fun
+    | .ok s => !s.apart.2
+    | .error _ => false) : Except String (List (List Bool)))
 #eval expect "leftEarly" (·.isEmpty) (failures atomicParams leftEarly)
 
 end AtomicArrivals

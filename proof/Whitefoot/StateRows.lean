@@ -30,13 +30,18 @@ variable {σ : StateSetting}
 /-! ## The row of a statement -/
 
 /-- What the row of a statement evaluates at a point (`sourceRowWith`): the
-statement, or the one over held values where it moved a part first, with the
-names its places are found by and the fuel of its walks. -/
-def statementRead (f : SourceFn) (pt : SourcePt) : Option (Tree × List (String × String) × Nat) :=
-  (posInfo f pt.pos).map fun pi =>
-    match partMove? pi.scope pi.stmt with
-    | none => (pi.stmt, pi.scope, pi.fuel)
-    | some m => (m.stmt, m.names pt.pos ++ pi.scope, pi.fuel)
+statement, restricted to the current expression at a result list's stage
+(`listRow`), over held values where it moved a part first. The scope and fuel
+are those the row gives its walks. -/
+def statementRead (prm : RowParams) (src : Source) (f : SourceFn) (pt : SourcePt) :
+    Option (Tree × List (String × String) × Nat) := do
+  let pi ← posInfo f pt.pos
+  let stmt ← match listStage? prm src pt.fn pi.stmt pt.phase with
+    | some (es, i, _) => es[i]?.map fun e => Tree.node "return_stmt" [e]
+    | none => some pi.stmt
+  match partMove? pi.scope stmt with
+  | none => return (stmt, pi.scope, pi.fuel)
+  | some m => return (m.stmt, m.names pt.pos ++ pi.scope, pi.fuel)
 
 /-- The signature of a declared function, as a call of it reads it
 (`CallInfo.sig`) and is compared by (`callCompared`): a parameter is a
@@ -155,12 +160,12 @@ def writtenEffects (decl : Tree) (category : String) : List (String × List Stri
   | none => []
 
 /-- The parameters a declaration writes as references to runs, each with its
-kind: `&[T]` a contiguous one, `&Run<T>` one that may cross pages [REF-4]. -/
+kind: `&[T]` a contiguous one, `&Run<T>` one that may cross pages, and keyed selections [REF-4, PRE-1]. -/
 def writtenRanges (decl : Tree) : List (String × RangeMode) :=
   (writtenParams decl).filterMap fun (x, n, kids) =>
     if hasLeaf kids "&" then
       if hasLeaf kids "[" then some (x, .contiguous)
-      else if (n.tokens.head?.map (·.text)) == some "Run" then some (x, .run)
+      else if n.tokens.head?.any (fun t => t.text == "Run" || t.text == "Entries") then some (x, .run)
       else none
     else none
 
@@ -259,6 +264,15 @@ types, and those whose referent the declared row writes. -/
 def writtenCtx (decl : Tree) (sig : EntrySig σ) : PlaceCtx σ.toRelSetting :=
   { params := sig.params.map fun p => (p.1, p.2.1), written := (writtenEffects decl "writes").map (·.1) }
 
+/-- The operands of a declared operation carried out by the row. The machine
+uses every written operand by position [OP-17]. The reading keeps them all,
+in the order of the value parameters. A named argument supplies its own
+name [GRAM-8], a positional operand gets one from the declaration. -/
+structure InPlaceOperands (dc : DeclaredCall σ) (ck : List Tree) : Prop where
+  operands : dc.args.map (·.2) = (callArgs ck).map (·.2)
+  order : dc.args.map (·.1) = dc.decl.ctx.params.map (·.1)
+  values : ∀ p ∈ dc.decl.ctx.params, σ.referent p.2 = none
+
 /-- The rows, the call graph and the promises a reading gives are the
 source's.
 
@@ -283,7 +297,8 @@ source's.
   result they return, wherever its requirements hold [CALL-6, HOST-1].
 - `inPlace`: a declared function whose call a statement's row carries out where
   it stands is no function of the source, its signature is formed as a source
-  function's is [REL-1], and at operands of its parameters' types the call gives
+  function's is [REL-1], the reading preserves its operands (`InPlaceOperands`),
+  and at operands of its parameters' types the call gives
   a value of the declared result's type [TYPE-5]. -/
 structure RowsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
   writes : ∀ d ∈ src.decls, d.prod = "fn_decl" →
@@ -334,9 +349,9 @@ structure RowsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) 
         rowExecuted σ info.callee params result store store = true
   inPlace : ∀ f ∈ src.fns, ∀ (pt : SourcePt) (stmt : Tree) (scope : List (String × String)) (fuel : Nat) (e : Tree)
       (dc : DeclaredCall σ) (ck : List Tree),
-    statementRead f pt = some (stmt, scope, fuel) → (rowExprs stmt).head? = some e →
-    declaredCall? prm sp src e = some dc → dc.enters = false → e.kids = [.node "call" ck] →
-    src.fn? dc.callee = none ∧ (dc.decl.sig dc.callee).formed = true ∧
+    statementRead prm src f pt = some (stmt, scope, fuel) → (rowExprs stmt).head? = some e →
+    declaredCall? prm sp src pt.fn e = some dc → dc.endsRow = false → e.kids = [.node "call" ck] →
+    src.fn? dc.callee = none ∧ (dc.decl.sig dc.callee).formed = true ∧ InPlaceOperands dc ck ∧
       ∀ (ws : List Owned) (r : Owned), TypedAs σ (dc.decl.ctx.params.map (·.2)) ws →
         prm.operation dc.callee (callTargs ck) ws = .ok r → σ.typed r dc.decl.resultTy = true
 

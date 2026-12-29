@@ -275,7 +275,8 @@ theorem written_away (whole : RowApartOn (fun _ => True) own o val s act) (below
       obtain ⟨h1, h2⟩ := entries _ _ _ _ _ both (Bool.true_or _) Y stands e he
       exact ⟨fun y hy q hq => h1 y (selects_of root' nd' hy) q hq,
         fun k w hk => h2 k (.one w) (stands_of root' (fun hm => nd' (List.mem_of_mem_take hm)) hk)⟩
-    · exact away_of_rowApart whole below (rowApart_of same mem mem' res res' nd nd') stands he root' nd'
+    · exact away_of_rowApart whole below (rowApart_of same mem mem' res res' nd nd')
+        (.inl rfl) (.inl rfl) stands he root' nd'
   obtain ⟨h1, h2⟩ := lies'.away away.1 away.2
   exact ⟨Bool.eq_false_iff.2 fun hc => Bool.eq_false_iff.1 h1 (ov_covers_trans cov hc),
     fun hp => ov_apart_of_covers (h2 hp) cov (ov_covers_refl _)⟩
@@ -395,7 +396,7 @@ theorem comparedApart_entry (laws : StateLaws σ) (lawful : LawfulCells o.tc)
       · exact row_shown laws E hr y (turn hy)
       · have hy := turn hy
         obtain ⟨z, hz, rfl⟩ := Option.map_eq_some_iff.1 hc
-        obtain ⟨en, hen, hroot, hcat, written, ts, res, goes⟩ := E.listed.rows _ _ E.read row hr
+        obtain ⟨en, hen, hroot, hcat, written, ts, res, goes, -⟩ := E.listed.rows _ _ E.read row hr
         obtain ⟨nd, placed⟩ := region_placed lawful E goes
         refine ⟨x, ts, en.cat == .writes, _, E.root, nd, ?_, res, fun hw => ?_, ?_,
           fun _ => ⟨row, en, rfl, hen, hroot, written, fun hw => ?_, rfl⟩⟩

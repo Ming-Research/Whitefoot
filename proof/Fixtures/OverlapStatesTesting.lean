@@ -39,15 +39,24 @@ def drifted {σ : StateSetting} [DecidableEq σ.Ty] (S : Subject σ) : List Stri
 def withSites {σ : StateSetting} (S : Subject σ) (sites : List SourceSite) : Subject σ :=
   { S with code := { S.code with sites } }
 
-/-- What fails of a run whose members are to begin at `entries`, in order. -/
+/-- What fails of a run whose members that are calls are to begin at `entries`, in order. -/
 def failuresOf {σ : StateSetting} [DecidableEq σ.Ty] (S : Subject σ) (entries : List (String × SPos)) : List String :=
-  let begun := (membersOf S.run.visits).filterMap fun (fn, p, phase) => if phase == 0 then some (fn, p) else none
+  -- Nested calls enter with a statement member's frame (siteMember).
+  let begun := S.run.visits.filterMap fun v => do
+    let p := v.frame.point
+    guard (p.phase == 0)
+    if p.callAct?.isNone then
+      let w ← p.inside
+      guard (w.region == p.pos)
+      let f ← S.code.base.source.fn? p.fn
+      let pi ← posInfo f p.pos
+      guard (callStatement S.code.base.params S.code.base.source pi.stmt)
+    return (p.fn, p.pos)
   let ms := inOrder S.code
-  S.failures ++ drifted S ++ rowFailures ms S.code ++ frameFailures ms ++
+  S.failures ++ S.projectionFailures ++ drifted S ++ rowFailures ms S.code ++ frameFailures ms ++
     if begun == entries then [] else [s!"the members begun are {begun}"]
 
-/-- A program under the sites the judgment derives, which are to be `sites`,
-with its statements' results kept and released. -/
+/-- Check the derived sites including nesting, with results kept and released. -/
 def derived (what source : String) (sites : List SourceSite) (entries : List (String × SPos)) : List String :=
   match DeclaredPlaces.treeOf source with
   | none => [s!"{what}: the source has no tree"]
@@ -95,17 +104,33 @@ def backEdgeText : String := text [] ["  let k = 0_u64;", "  loop {", "    if k 
 def at_ (first : SPos) (count : Nat := 2) : SourceSite := { fn := "main", first, count }
 def main (ps : List SPos) : List (String × SPos) := ps.map ("main", ·)
 
+def trailingSites : List SourceSite :=
+  let parent := SoloMember.statement [1] [1]
+  let a := [1, 0, 0]
+  let b := [1, 0, 2]
+  let paths : List (List SoloMember) := [[parent, .statement a a], [parent, .statement a [1, 0, 1]],
+    [parent, .statement b b], [parent, .statement b [1, 0, 3]]]
+  [{ at_ [1] with inner := paths }, { at_ a with outer := [parent] }, { at_ b with outer := [parent] }]
+
+def armSites : List SourceSite :=
+  let parent := SoloMember.iteration [2]
+  let a := [2, 0, 0, 0, 0]
+  let paths : List (List SoloMember) := [[parent, .statement a a], [parent, .statement a [2, 0, 0, 0, 1]]]
+  [at_ [0], { fn := "main", first := [2], form := .loop, inner := paths }, { at_ a with outer := [parent] }]
+
 #eval show IO Unit from do
-  let bad := derived "three members" threeText [at_ [3] 3] (main [[3], [4], [5]]) ++
-    derived "two sites in a row" adjacentText [at_ [2], at_ [4]] (main [[2], [3], [4], [5]]) ++
-    derived "a site after sites in both arms, the first taken" (armsText "0_u64") [at_ [3], at_ [2, 0, 0], at_ [2, 1, 0]]
-      (main [[2, 0, 0], [2, 0, 1], [3], [4]]) ++
+  let bad := derived "three members" threeText [at_ [0] 3, at_ [3] 3] (main [[3], [4], [5]]) ++
+    derived "two sites in a row" adjacentText [at_ [0], at_ [2], at_ [4]] (main [[2], [3], [4], [5]]) ++
+    derived "a site after sites in both arms, the first taken" (armsText "0_u64")
+      [at_ [0], at_ [3], at_ [2, 0, 0], at_ [2, 1, 0]] (main [[2, 0, 0], [2, 0, 1], [3], [4]]) ++
     derived "a site after sites in both arms, the second taken" (armsText "1_u64")
-      [at_ [3], at_ [2, 0, 0], at_ [2, 1, 0]] (main [[2, 1, 0], [2, 1, 1], [3], [4]]) ++
-    derived "a site before a trailing invariant" trailingText [at_ [1, 0, 2]] (main [[1, 0, 2], [1, 0, 3]]) ++
-    derived "a site in an arm that ends a loop's body" armInLoopText [at_ [2, 0, 0, 0, 0]]
+      [at_ [0], at_ [3], at_ [2, 0, 0], at_ [2, 1, 0]] (main [[2, 1, 0], [2, 1, 1], [3], [4]]) ++
+    derived "a site before a trailing invariant" trailingText trailingSites
+      (main [[1, 0, 2], [1, 0, 3]]) ++
+    derived "a site in an arm that ends a loop's body" armInLoopText armSites
       (main [[2, 0, 0, 0, 0], [2, 0, 0, 0, 1]]) ++
-    derived "a site before a back edge that leaves a scope" backEdgeText [at_ [1, 0, 4]]
+    derived "a site before a back edge that leaves a scope" backEdgeText
+      [at_ [1, 0, 1] 3, at_ [1, 0, 4]]
       (main [[1, 0, 4], [1, 0, 5], [1, 0, 4], [1, 0, 5]])
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 

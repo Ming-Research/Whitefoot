@@ -181,6 +181,9 @@ jobs:
     if: needs.scope.outputs.run == 'true' && needs.scope.outputs.needed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # The stages run-check.pl stopped, which the job `Test results` says.
+    outputs:
+      note: ${{ steps.stops.outputs.note }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -213,17 +216,14 @@ jobs:
           nproc
           echo "kernel.io_uring_disabled=$(cat /proc/sys/kernel/io_uring_disabled 2>/dev/null || echo 'absent')"
 
-      # The ring exclusion controls intentionally die with SIGSEGV. As in
-      # gate.yml, use a file pattern so Makefile's zero core limit also stops
-      # Ubuntu's piped systemd-coredump collection; only the signal is evidence.
+      # As in gate.yml, a file pattern lets Makefile's zero core limit also
+      # stop Ubuntu's piped systemd-coredump collection.
       - name: Decline core dumps
         run: |
           sudo sysctl -w kernel.core_pattern=core
           cat /proc/sys/kernel/core_pattern
 
-      # completion-test also builds/runs the x86-64 glibc fork capsule witness,
-      # its no-DONTFORK fault control, close-loop fallback and advice-refusal
-      # image. Keep that raw child closure outside sanitizer instrumentation.
+      # completion-test also builds and runs the close-loop fallback image.
       - name: Native runtime correctness (io_uring required)
         run: |
           WHITEFOOT_CHECK_TIMEOUT=180 perl .github/run-check.pl linux-runtime \
@@ -277,6 +277,11 @@ jobs:
         if: always()
         run: perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
 
+      - name: Name the stopped stages
+        id: stops
+        if: ${{ failure() && inputs.call }}
+        run: python3 -B .github/junit.py stops --record "$WHITEFOOT_TIME_BUDGET_RECORD" >> "$GITHUB_OUTPUT"
+
       # Only in a run the engine asked for: the seconds and the budget of each
       # stage of this job, as the two files of CSV the engine reads beside the
       # results (.github/junit.py stages), with this runner's machine.csv.
@@ -307,6 +312,7 @@ jobs:
     # Windows code. The job `Test results` marks the failure with it.
     outputs:
       recurs: ${{ steps.recurs.outputs.recurs }}
+      note: ${{ steps.stops.outputs.note }}
     env:
       # The C compiler for the runtime units and the test images: clang from
       # llvm-mingw, naming the target explicitly as every whitefootc clang
@@ -417,10 +423,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/build-logs"
           # Each stage's output is also kept, for the step that says whether a
           # compiler rejected the code.
+          # tee ignores the signals that stop a stage, so that the log keeps the
+          # lines the wrapper writes as it stops; it ends when the stage's
+          # output does, or at the owner's KILL.
           stage() {
             WHITEFOOT_CHECK_STAGE_GROUP=1 \
               perl .github/run-check.pl "$1" bash --noprofile --norc -eo pipefail "$scratch/$1.sh" \
-              2>&1 | tee "$RUNNER_TEMP/build-logs/$1.log"
+              2>&1 | (trap '' HUP INT TERM; exec tee "$RUNNER_TEMP/build-logs/$1.log")
           }
 
           # A MinGW UCRT image imports the C runtime through api-ms-win-crt-* or
@@ -721,8 +730,19 @@ jobs:
         id: recurs
         if: ${{ failure() && inputs.call && (steps.windows-test-images.outcome == 'failure' || steps.windows-checks.outcome == 'failure') }}
         shell: bash
+        # The record given also stands for the two chains' records beside it.
         run: |
-          python -B .github/junit.py recurs --log "$(cygpath -m "$RUNNER_TEMP")"/build-logs/*.log >> "$GITHUB_OUTPUT"
+          python -B .github/junit.py recurs --record "$(cygpath -w "$WHITEFOOT_TIME_BUDGET_RECORD")" \
+            --log "$(cygpath -m "$RUNNER_TEMP")"/build-logs/*.log >> "$GITHUB_OUTPUT"
+
+      - name: Name the stopped stages
+        id: stops
+        if: ${{ failure() && inputs.call }}
+        shell: bash
+        run: |
+          if [ -n "${WHITEFOOT_TIME_BUDGET_RECORD:-}" ]; then
+            python -B .github/junit.py stops --record "$(cygpath -w "$WHITEFOOT_TIME_BUDGET_RECORD")" >> "$GITHUB_OUTPUT"
+          fi
 
       # Collect records outside the owned group, which a deadline may stop
       # before the launcher can finish waiting. Judge each record with its own

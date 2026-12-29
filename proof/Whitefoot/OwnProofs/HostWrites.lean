@@ -28,7 +28,7 @@ namespace Kernel
 namespace HostWrites
 
 open RowControl StoreEdits RowKept WaitingWrites WaitingKept UpdateReturn SharesKept
-open Realized (OpenAs StackStatesFit)
+open Realized (OpenIn StackStatesFit)
 
 /-! ## The trace -/
 
@@ -96,8 +96,8 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- A stack whose top frame `f` stands at the state `a` of its body `b`, over
 the frames `callers`, each read with its valuation, the objects its strand
-holds, and whether the strand is the entry's, whose frames reach the storage of
-the entry's caller. -/
+holds, with their types, and whether the strand is the entry's, whose frames
+reach the storage of the entry's caller. -/
 structure Frames (P Ty : Type) where
   f : Frame P
   callers : List (Frame P)
@@ -105,6 +105,7 @@ structure Frames (P Ty : Type) where
   a : AState Ty
   v : Frame P → Valuation
   objects : List ObjId
+  types : ObjId → Ty → Prop
   top : Prop
 
 abbrev Frames.all (T : Frames P Ty) : List (Frame P) := T.f :: T.callers
@@ -144,7 +145,8 @@ structure Rests (R : Realized C P Ty) (T : Frames P Ty) (u : Store) : Prop where
   keeps : ∀ g ∈ T.callers, Keeps R (T.v g) u T.all g
   roots : ∀ above g rest, (above :: g :: rest) <:+ T.all → ∀ p ∈ above.dests,
     R.rootTy T.all u p.root = R.rootTy (g :: rest) u p.root
-  opened : ∀ g ∈ T.all, ∀ t, OpenAs R g t → ∀ o ∈ T.objects, R.rootTy T.all u (.state o) = some t
+  opened : ∀ g ∈ T.all, (∃ b x, OpenIn R g b x) → ∀ o ∈ T.objects, ∀ t, T.types o t →
+    R.rootTy T.all u (.state o) = some t
   lent : ∀ x t, R.nodeOf.callerTy (callerRoot x) = some t → R.rootTy T.all u (callerRoot x) = some t
   bottom : ∀ k, T.all.getLast? = some k → k.dests = []
 
@@ -165,7 +167,7 @@ structure Level (R : Realized C P Ty) (T : Frames P Ty) (N : Machine P) (L : Lis
   rests : Rests R T N.store
   top : frameAgrees R.tc (T.v T.f) N.store N.trace (R.rootTy T.all N.store) T.b T.f.act L [] T.a = true
   low : (T.held R).SuspendedAgree N T.all L T.f T.callers
-  fits : StackStatesFit R N.store T.all T.objects L
+  fits : StackStatesFit R T.types N.store T.all T.objects L
   lent : T.top → ∀ x t, R.nodeOf.callerTy (callerRoot x) = some t →
     holdsFitExcept R.tc N.store t ⟨callerRoot x, []⟩ (L ++ T.all.flatMap (·.dests)) = true
 
@@ -298,7 +300,7 @@ theorem rests_after (old : Rests R T N.store) (place : Lands R T N.store q ty) :
     rfl
   refine { ranges := w.ranges_kept, nd := w.nd, facts := fun g b a here => ?_, names := fun g b a here => ?_
            shares := ?_, keeps := fun g hg => ?_, roots := fun above g rest suf p hp => ?_
-           opened := fun g hg t opened o ho => ?_, lent := fun x t typed => ?_
+           opened := fun g hg opened o ho t named => ?_, lent := fun x t typed => ?_
            bottom := old.bottom }
   · rw [types]
     exact w.facts (old.facts g b a here) (place.site g b a here)
@@ -313,10 +315,9 @@ theorem rests_after (old : Rests R T N.store) (place : Lands R T N.store q ty) :
     exact frame_of_holders (fun z mem valid => (holder_of_frame held mem valid).put (law_of reach) (S.paths z mem)
       old.ranges w.put plain w.fixed w.typed (fun x root => site.clear z mem valid x root)
       (fun x root k hk _ => site.keys z mem valid x root k hk) free) (apart_kept refs held.2.2)
-  · obtain ⟨⟨fn, r, b, a, G, point, body, state, _⟩, _⟩ := old.keeps g hg
+  · obtain ⟨fn, r, b, a, G, point, body, state, _⟩ := old.keeps g hg
     have here : T.At R g b a := .inr ⟨hg, fn, r, point, body, state⟩
     have site := place.site g b a here
-    have idle := Idle.of_empty (old.facts g b a here).unprepared
     have node : ∀ {fn' r' : Nat} {b' : Body Ty} {a' : AState Ty}, R.nodeOf g.point = some (fn', r') →
         R.prog[fn']? = some b' → R.stateAt fn' r' = some a' → b' = b ∧ a' = a := by
       intro fn' r' b' a' point' body' state'
@@ -326,27 +327,19 @@ theorem rests_after (old : Rests R T N.store) (place : Lands R T N.store q ty) :
       rw [state] at state'
       exact ⟨(Option.some.inj body').symm, (Option.some.inj state').symm⟩
     refine (old.keeps g hg).put reach (law_of reach) old.ranges w.put plain w.fixed w.typed types
-      (free_of reach S w here (old.names _ _ _ here)) ?_ ?_ idle
+      (free_of reach S w here (old.names _ _ _ here)) ?_ ?_
     · rintro y held ⟨fn', r', b', a', point', body', state', reads⟩ root
       obtain ⟨rfl, rfl⟩ := node point' body' state'
-      rcases reads with ⟨z, hz, valid, rfl⟩ | ⟨n, _, _, _, rfl⟩
-      · exact site.clear z hz valid held root
-      · have none_ := idle n held root
-        cases held with
-        | owned _ => rfl
-        | ref _ => cases none_
-        | range _ _ => cases none_
+      obtain ⟨z, hz, valid, rfl⟩ := reads
+      exact site.clear z hz valid held root
     · rintro y held ⟨fn', r', b', a', point', body', state', reads⟩ root k hk _
       obtain ⟨rfl, rfl⟩ := node point' body' state'
-      rcases reads with ⟨z, hz, valid, rfl⟩ | ⟨n, _, _, _, rfl⟩
-      · exact site.keys z hz valid held root k hk
-      · obtain ⟨ts, targets⟩ := StateLanding.targets_of_selector hk
-        rw [idle n held root] at targets
-        cases targets
+      obtain ⟨z, hz, valid, rfl⟩ := reads
+      exact site.keys z hz valid held root k hk
   · rw [types, low suf]
     exact old.roots above g rest suf p hp
   · rw [types]
-    exact old.opened g hg t opened o ho
+    exact old.opened g hg opened o ho t named
   · rw [types]
     exact old.lent x t typed
 
@@ -367,10 +360,12 @@ omit reach S [Code C P] in
 /-- The states of the objects the strand holds keep the shape of their
 statements' types, and a write at a hole closes it. -/
 theorem fits_after (old : Rests R T N.store) (sub : ∀ p ∈ L₀, p ∈ q :: L)
-    (fits : StackStatesFit R N.store T.all T.objects L₀) : StackStatesFit R N'.store T.all T.objects L := by
-  intro younger g older eq t opened o ho
-  have typed := old.opened g (by rw [eq]; simp) t opened o ho
-  refine w.fits (protect fun _ => Nat.zero_le _) ?_ (holdsFit_mono (fun p hp => ?_) (fits younger g older eq t opened o ho))
+    (fits : StackStatesFit R T.types N.store T.all T.objects L₀) :
+    StackStatesFit R T.types N'.store T.all T.objects L := by
+  intro younger g older eq opened o ho
+  obtain ⟨t, named, fit⟩ := fits younger g older eq opened o ho
+  have typed := old.opened g (by rw [eq]; simp) opened o ho t named
+  refine ⟨t, named, w.fits (protect fun _ => Nat.zero_le _) ?_ (holdsFit_mono (fun p hp => ?_) fit)⟩
   · simp [typedAt, typed, typeUnder, Place.covers]
   · rcases List.mem_append.mp hp with hole | dest
     · rcases List.mem_cons.mp (sub p hole) with rfl | hole
@@ -432,7 +427,7 @@ theorem write_one (reach : R.Reached m₀) (S : T.Static R) (at' : Level R T N L
       (fun above g rest suf => ?_) T.callers L₀ L T.f (List.suffix_refl _) sub sup
       (fun x special => w.root_kept (site.dead x (facts.machine x special))) (fun p hp => w.settled (aside p hp)) at'.low
     have mem := mem_below suf
-    obtain ⟨⟨fn, r, b, a, _, point, body, state, _⟩, _⟩ := rests.keeps g mem
+    obtain ⟨fn, r, b, a, _, point, body, state, _⟩ := rests.keeps g mem
     have here : T.At R g b a := .inr ⟨mem, fn, r, point, body, state⟩
     exact ⟨fn, r, b, a, point, body, state, rests.facts g b a here, place.site g b a here, fun p hp _ _ =>
       ⟨w.settled (place.aside above g rest suf p hp), rests.roots above g rest suf p hp⟩⟩

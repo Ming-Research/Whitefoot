@@ -4433,24 +4433,26 @@ theorem boundsIn_all : ∀ (bs : List Binder) (S : List String), BoundsIn (fun _
   | _ :: bs, _ =>
     ⟨⟨⟨trivial, fun _ _ => Or.inr trivial⟩, trivial, fun _ _ => Or.inr trivial⟩, boundsIn_all bs _⟩
 
-/-- A clause holds in the second frame with each name the substitution maps
-replaced, where it holds in the first and each name is read in the first as
-its image is in the second. It is the substitution a routed postcondition
-needs: the clause may read entry versions and `P unchanged`, and no premise
-says that an integer has no measure. -/
-theorem holds_subst {F1 F2 : RelFrame σ} (hs : Same F1 F2) (m : List (String × Term))
-    (hN : ∀ y, NRT F1 F2 y (img m y)) : ∀ s : Stated, Holds σ F1 s → Holds σ F2 (s.substMany m)
-  | .rel R, h => by
+/-- Substitution only needs agreement on the free names of the clause.
+The condition on bounds can come from formation or be trivial. -/
+theorem holds_subst_on {Ok : String → Prop} {TOk : Term → Prop} {F1 F2 : RelFrame σ} (hs : Same F1 F2) (m : List (String × Term))
+    (hN : ∀ y, Ok y → NRT F1 F2 y (img m y)) : ∀ s : Stated,
+      (match s with
+       | .rel r => ∀ y ∈ relNames r, Ok y
+       | .range c => BoundsIn Ok TOk [] c.binders ∧ ∀ r ∈ c.guards ++ c.concl,
+           ∀ y ∈ relNames r, y ∈ c.binders.map (·.var) ∨ Ok y) →
+      Holds σ F1 s → Holds σ F2 (s.substMany m)
+  | .rel R, names, h => by
     show evalRel σ F2 (R.substMany m) = some true
-    rw [substR_eq_map, ← simRel_of (ownedSim hs) R (Or.inr trivial) (fun y _ => (hN y).toSim hs)]
+    rw [substR_eq_map, ← simRel_of (ownedSim hs) R (Or.inr trivial) (fun y hy => (hN y (names y hy)).toSim hs)]
     exact h
-  | .range cl, h => by
+  | .range cl, names, h => by
     show holdsFrom σ (callerClause m cl) F2 (callerClause m cl).binders
     rw [callerClause_binders]
     have h' : holdsFrom σ cl F1 cl.binders := h
     revert h'
-    refine walk_of (A := fun F1 F2 φ y => NRT F1 F2 y (φ y)) (Fr := Same) (Ok := fun _ => True)
-      (TOk := fun _ => True) (D := fun p q => p → q)
+    refine walk_of (A := fun F1 F2 φ y => NRT F1 F2 y (φ y)) (Fr := Same) (Ok := Ok)
+      (TOk := TOk) (D := fun p q => p → q)
       (fun _ _ x v z h => h.bind x v z)
       (fun F1 F2 _ x v z hφ => nrt_congr hφ (nrt_bound F1 F2 x v z))
       (fun _ _ _ _ _ _ z h hyx hv => nrt_bind z h hyx hv)
@@ -4460,12 +4462,12 @@ theorem holds_subst {F1 F2 : RelFrame σ} (hs : Same F1 F2) (m : List (String ×
         obtain ⟨lo, hi, h1, h2, hz⟩ := hp
         exact ⟨lo, hi, h1, h2, fun z hl hh => h z (hz z hl hh)⟩)
       m cl (callerClause m cl) _ ?_ cl.binders [] (usedOf (avoidOf m) cl) [] F1 F2
-      (boundsIn_all cl.binders []) (fun b hb => hb) (fun y hy => Or.inr hy) (fun w hw => hw)
-      (fun y w hw => (img_names m y w hw).imp id Or.inl) (fun y _ _ => hN y) hs rfl
+      names.1 (fun b hb => hb) (fun y hy => Or.inr hy) (fun w hw => hw)
+      (fun y w hw => (img_names m y w hw).imp id Or.inl) (fun y _ hy => hN y (hy.resolve_left (by simp))) hs rfl
     intro F1 F2 hs hA Hc
     have hNR : ∀ R ∈ cl.guards ++ cl.concl, ∀ y ∈ relNames R, NRT F1 F2 y (comp m
         (renameBinders (avoidOf m) [] (usedOf (avoidOf m) cl) cl.binders).2 y) :=
-      fun R hR y hy => hA y (used_guard hR hy) (Or.inr trivial)
+      fun R hR y hy => hA y (used_guard hR hy) (names.2 R hR y hy)
     have hrel : ∀ R ∈ cl.guards ++ cl.concl, evalRel σ F1 R = evalRel σ F2 (mapR (comp m
         (renameBinders (avoidOf m) [] (usedOf (avoidOf m) cl) cl.binders).2) R) :=
       fun R hR => simRel_of (ownedSim hs) R (Or.inr trivial) (fun y hy => (hNR R hR y hy).toSim hs)
@@ -4486,6 +4488,18 @@ theorem holds_subst {F1 F2 : RelFrame σ} (hs : Same F1 F2) (m : List (String ×
     · intro g hgm
       rw [hrel g (List.mem_append.2 (Or.inl hgm))]
       exact hg _ (List.mem_map.2 ⟨g, hgm, rfl⟩)
+
+/-- A clause holds in the second frame with each name the substitution maps
+replaced, where it holds in the first and each name is read in the first as
+its image is in the second. It is the substitution a routed postcondition
+needs: the clause may read entry versions and `P unchanged`, and no premise
+says that an integer has no measure. -/
+theorem holds_subst {F1 F2 : RelFrame σ} (hs : Same F1 F2) (m : List (String × Term))
+    (hN : ∀ y, NRT F1 F2 y (img m y)) : ∀ s : Stated, Holds σ F1 s → Holds σ F2 (s.substMany m)
+  | .rel r => holds_subst_on (Ok := fun _ => True) (TOk := fun _ => True) hs m
+      (fun y _ => hN y) (.rel r) (fun _ _ => trivial)
+  | .range c => holds_subst_on (Ok := fun _ => True) (TOk := fun _ => True) hs m
+      (fun y _ => hN y) (.range c) ⟨boundsIn_all _ _, fun _ _ _ _ => Or.inr trivial⟩
 
 /-! ## The two kinds of name a routed postcondition reads -/
 

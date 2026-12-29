@@ -177,14 +177,14 @@ private def joinBetween := body "fn note(x: u64) -> result: unit pure {\n  retur
 
 private def across : List SourceSite := [{ fn := "main", first := [3], count := 2 }]
 
-/-- A guard whose row consumes a place. The draft refuses this program for
+/-- A guard whose row consumes a place. The specification refuses this program for
 more than its guard: a `Bool` has copy, so [OWN-16] refuses the `move`. It
 shows the reason such a row stops for. -/
 private def movingGuard := body ""
   ["let t = 1_u64 == 1_u64;", "atomic value = &cell when move t {", "  set value^ = 1_u64;", "}"]
 
 /-- A guard that moves a value whose type has no copy into a call. Of the
-draft's rules only [SHARE-2] refuses it: a guard writes no path, and a
+specification's rules only [SHARE-2] refuses it: a guard writes no path, and a
 consumption is a write [EXEC-3]. -/
 private def consumingGuard := body
   ("nocopy struct Token {\n  n: u64;\n}\n\n" ++

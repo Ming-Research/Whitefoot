@@ -2,13 +2,12 @@
 //! DER-1's theory and decision. Problems with a join's choice are also
 //! checked against an enumeration of integer valuations over a small box:
 //! where the decision says contradictory, no valuation in the box may
-//! satisfy the problem. Join-free problems are checked against the range
-//! judgment's solver, the active implementation of the same theory.
+//! satisfy the problem.
 
 use std::collections::BTreeMap;
 
 use super::super::number::Num;
-use super::super::relation::{Relation, Shared};
+use super::super::relation::{self, Shared};
 use super::super::state::StateFailure;
 use super::instances::{
     ATOMS, AtInstance, Ceiling, Clause, Conclusion, INSTANCES, Key, Reads, Stated, Template, TemplateLiteral,
@@ -732,124 +731,134 @@ impl Stream {
     }
 }
 
-/// [DER-1] the theory, saturation and splits agree with the range
-/// judgment's solver on join-free problems: generated problems over a few
-/// atoms, reads among them, with equalities, disequalities, bounds, strict
-/// bounds, choices and rules, are contradictory exactly when that solver
-/// refutes them.
+/// A linear form as the generated problems hold it: coefficients by atom,
+/// and a constant.
+#[derive(Clone, Debug)]
+struct Form(Vec<(u32, i128)>, i128);
+
+impl Form {
+    fn at(&self, values: &[i128]) -> i128 {
+        self.0.iter().map(|(atom, factor)| factor * values[*atom as usize]).sum::<i128>() + self.1
+    }
+
+    fn lin(&self) -> Lin {
+        Lin::of(self.0.iter().map(|(atom, factor)| (*atom, n(*factor))), n(self.1))
+    }
+}
+
+/// A generated relation: equal, unequal, at most, below.
+#[derive(Clone, Debug)]
+struct Relation(Form, u64, Form);
+
+impl Relation {
+    fn holds(&self, values: &[i128]) -> bool {
+        let (left, right) = (self.0.at(values), self.2.at(values));
+        match self.1 {
+            0 => left == right,
+            1 => left != right,
+            2 => left <= right,
+            _ => left < right,
+        }
+    }
+
+    fn literal(&self) -> Literal {
+        let (left, right) = (self.0.lin(), self.2.lin());
+        match self.1 {
+            0 => Literal::equal(&left, &right),
+            1 => Literal::unequal(&left, &right),
+            2 => Literal::at_most(&left, &right),
+            _ => Literal::below(&left, &right),
+        }
+    }
+}
+
+/// [DER-1] the theory, saturation and splits against every assignment of a
+/// small box: generated problems over a few atoms, reads among them, with
+/// equalities, disequalities, bounds, strict bounds, choices and rules. A
+/// problem some assignment satisfies is never contradictory, and nearly
+/// every problem whose atoms are bounded to the box and that no assignment
+/// satisfies is. The derivation is not complete over the integers, so the
+/// second is a count.
 #[test]
-fn the_theory_agrees_with_the_range_solver_on_generated_problems() {
-    use crate::semantic::range_judgment::solver as old;
+fn no_generated_problem_an_assignment_satisfies_is_contradictory() {
     let mut stream = Stream(0x5eed_0470);
-    let mut compared = 0;
-    let mut refuted = 0;
+    let (mut satisfied, mut refuted, mut missed) = (0, 0, 0);
     for _ in 0..3000 {
         let atom_count = 2 + stream.next(3) as usize;
-        let mut kinds = Vec::new();
-        let mut old_kinds = Vec::new();
-        for atom in 0..atom_count {
-            if atom >= 2 && stream.next(3) == 0 {
-                let index = stream.next(2) as u32;
-                let offset = stream.small(1);
-                kinds.push(AtomKind::Read {
-                    base: 0,
-                    subscripts: vec![lin(&[(index, 1)], offset)],
-                });
-                old_kinds.push(old::AtomKind::Read {
-                    place: 0,
-                    indices: vec![old::Linear {
-                        terms: vec![(index, 1)],
-                        constant: offset,
-                    }],
-                });
-            } else {
-                kinds.push(AtomKind::Plain);
-                old_kinds.push(old::AtomKind::Plain);
-            }
-        }
+        // Each read's one subscript, by its atom.
+        let mut subscripts = Vec::new();
+        let kinds = (0..atom_count)
+            .map(|atom| {
+                if atom < 2 || stream.next(3) != 0 {
+                    return AtomKind::Plain;
+                }
+                let subscript = Form(vec![(stream.next(2) as u32, 1)], stream.small(1));
+                let kind = AtomKind::Read { base: 0, subscripts: vec![subscript.lin()] };
+                subscripts.push((atom, subscript));
+                kind
+            })
+            .collect();
         let side = |stream: &mut Stream| {
             let mut terms = BTreeMap::new();
             for _ in 0..1 + stream.next(2) {
                 let atom = stream.next(atom_count as u64) as u32;
                 *terms.entry(atom).or_insert(0) += stream.small(3);
             }
-            let terms = terms.into_iter().filter(|(_, value)| *value != 0).collect::<Vec<_>>();
-            let constant = stream.small(4);
-            (
-                Lin::of(terms.iter().map(|(atom, value)| (*atom, n(*value))), n(constant)),
-                old::Linear { terms, constant },
-            )
+            Form(terms.into_iter().filter(|(_, value)| *value != 0).collect(), stream.small(4))
         };
-        let literal = |stream: &mut Stream| {
-            let (left, old_left) = side(stream);
-            let (right, old_right) = side(stream);
-            match stream.next(4) {
-                0 => (
-                    Literal::equal(&left, &right),
-                    old::Literal::new(old_left, old::Relation::Equal, old_right),
-                ),
-                1 => (
-                    Literal::unequal(&left, &right),
-                    old::Literal::new(old_left, old::Relation::NotEqual, old_right),
-                ),
-                2 => (
-                    Literal::at_most(&left, &right),
-                    old::Literal::new(old_left, old::Relation::LessEqual, old_right),
-                ),
-                _ => (
-                    Literal::below(&left, &right),
-                    old::Literal::new(old_left, old::Relation::Less, old_right),
-                ),
+        let relation = |stream: &mut Stream| {
+            let left = side(stream);
+            let right = side(stream);
+            Relation(left, stream.next(4), right)
+        };
+        let mut problem = Problem { atoms: kinds, ..Problem::default() };
+        let mut given = Vec::new();
+        for atom in 0..atom_count as u32 {
+            given.push(Relation(Form(Vec::new(), -3), 2, Form(vec![(atom, 1)], 0)));
+            given.push(Relation(Form(vec![(atom, 1)], 0), 2, Form(Vec::new(), 3)));
+        }
+        given.extend((0..2 + stream.next(4)).map(|_| relation(&mut stream)));
+        problem.given.extend(given.iter().map(|relation| Given { literal: relation.literal(), reaches: true }));
+        let choices = (0..stream.next(2)).map(|_| [relation(&mut stream), relation(&mut stream)]).collect::<Vec<_>>();
+        problem.choices.extend(choices.iter().map(|choice| Choice {
+            alternatives: choice.iter().map(|relation| vec![relation.literal()]).collect(),
+            join: None,
+        }));
+        let rule = (stream.next(2) == 0).then(|| [relation(&mut stream), relation(&mut stream)]);
+        problem.rules.extend(rule.iter().map(|[guard, conclusion]| Rule {
+            condition: Vec::new(),
+            under: None,
+            guards: vec![guard.literal()],
+            conclusions: vec![conclusion.literal()],
+        }));
+        let models = |values: &[i128]| {
+            given.iter().all(|relation| relation.holds(values))
+                && choices.iter().all(|choice| choice.iter().any(|relation| relation.holds(values)))
+                && rule.iter().all(|[guard, conclusion]| !guard.holds(values) || conclusion.holds(values))
+                // Two reads at one position read one value.
+                && subscripts.iter().all(|(left, at)| {
+                    subscripts
+                        .iter()
+                        .all(|(right, other)| at.at(values) != other.at(values) || values[*left] == values[*right])
+                })
+        };
+        let model = (0..7_u32.pow(atom_count as u32)).find_map(|number| {
+            let values = (0..atom_count as u32)
+                .map(|atom| i128::from(number / 7_u32.pow(atom) % 7) - 3)
+                .collect::<Vec<_>>();
+            models(&values).then_some(values)
+        });
+        match (model, contradictory(&problem)) {
+            (Some(values), judged) => {
+                assert!(!judged, "{values:?} satisfies {problem:#?}");
+                satisfied += 1;
             }
-        };
-        let mut problem = Problem {
-            atoms: kinds,
-            ..Problem::default()
-        };
-        let mut reference = old::Problem {
-            atoms: old_kinds,
-            ..old::Problem::default()
-        };
-        for _ in 0..2 + stream.next(4) {
-            let (new, old) = literal(&mut stream);
-            problem.given.push(Given { literal: new, reaches: true });
-            reference.units.push(old);
+            (None, true) => refuted += 1,
+            (None, false) => missed += 1,
         }
-        for _ in 0..stream.next(2) {
-            let mut alternatives = Vec::new();
-            let mut old_alternatives = Vec::new();
-            for _ in 0..2 {
-                let (new, old) = literal(&mut stream);
-                alternatives.push(vec![new]);
-                old_alternatives.push(vec![old]);
-            }
-            problem.choices.push(Choice { alternatives, join: None });
-            reference.choices.push(old_alternatives);
-        }
-        if stream.next(2) == 0 {
-            let (guard, old_guard) = literal(&mut stream);
-            let (conclusion, old_conclusion) = literal(&mut stream);
-            problem.rules.push(Rule {
-                condition: Vec::new(),
-                under: None,
-                guards: vec![guard],
-                conclusions: vec![conclusion],
-            });
-            reference.rules.push(old::Rule {
-                guards: vec![old_guard],
-                conclusions: vec![old_conclusion],
-            });
-        }
-        let Ok(expected) = reference.judge() else {
-            continue;
-        };
-        compared += 1;
-        let expected = expected == old::Verdict::Refuted;
-        refuted += usize::from(expected);
-        assert_eq!(contradictory(&problem), expected, "{problem:#?}");
     }
-    assert!(compared > 2900, "the range solver judged {compared} of 3000");
-    assert!(refuted > 100 && refuted + 100 < compared, "{refuted} of {compared} refuted");
+    assert!(satisfied > 100 && refuted > 100, "{satisfied} satisfied, {refuted} refuted");
+    assert!(missed * 20 < refuted, "{missed} of {} without a model are not refuted", refuted + missed);
 }
 
 /// A problem of `count` plain atoms, each at least zero: consistent.
@@ -906,7 +915,7 @@ impl Reads for Versions<'_> {
         Err(StateFailure("these clauses apply no row".to_owned()))
     }
 
-    fn relation(&mut self, _: &Relation<usize>, _: &[Lin]) -> Result<Vec<Literal>, StateFailure> {
+    fn relation(&mut self, _: &relation::Relation<usize>, _: &[Lin]) -> Result<Vec<Literal>, StateFailure> {
         Err(StateFailure("these clauses state comparisons alone".to_owned()))
     }
 
@@ -1089,7 +1098,7 @@ fn a_bound_over_more_than_4096_atoms_is_computed() {
 }
 
 /// T2's C3 row, item 213 [REL-2, DER-1]: over a `u64` value r, the bound
-/// (2^64-1)(2^63-1) that the new formation folds exactly is decided as it
+/// (2^64-1)(2^63-1) that the formation folds exactly is decided as it
 /// is: `r <= bound` is proved, and `r >= bound` is refuted, no `u64` value
 /// reaching it.
 #[test]
@@ -1129,7 +1138,7 @@ fn a_disequality_proves_the_disjunction_of_its_two_sides() {
     }
 }
 
-/// T2's C3 row, `range2-neg-ordinary-variable-product` and
+/// T2's C3 row, `range2-neg-ordinary-disjunction` and
 /// `-signed-division` [DER-1 step 1]: the range fact `xs[k] == v` is
 /// instanced at the problem's read `xs[0]`, which then is v.
 #[test]

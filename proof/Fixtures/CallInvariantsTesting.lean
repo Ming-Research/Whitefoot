@@ -10,7 +10,7 @@ import Whitefoot.StateCallsAgree
 a relation. Here `carriedReads` reads the sets INV-2 gives the types of
 `Fixtures/Invariants.lean`: a range invariant, an enum's payload, two
 subscripts and several paths of one type. Each `#guard` states what a sentence
-of EFF-5, INV-2 or REL-3 in `spec/next/kernel-spec.md` gives.
+of EFF-5, INV-2 or REL-3 in `spec/kernel-spec.md` gives.
 -/
 
 namespace CallInvariantsTesting
@@ -106,6 +106,8 @@ def byRoots : OverlapAt Ty where
     primitive _ := false
     scalar _ _ := false
     releaseAction _ := false
+    size _ := none
+    noValue _ := false
     word := word }
   pr _ := false
   resolve p := some (.path ⟨p.root, []⟩)

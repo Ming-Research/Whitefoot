@@ -634,4 +634,21 @@ theorem holdersKeepOrder : HoldersKeepOrder := by
     HolderOrder.holders_keep ⟨sound, permitted, values, reach, faithful, free, order⟩ runs live
   exact ⟨settled, kept⟩
 
+namespace HolderOrder
+
+theorem handlesOrdered : HandlesOrdered :=
+  handlesOrdered_of statementUsesOrdered handlesMove holdersKeepOrder
+
+theorem frozenWordsOrdered : FrozenWordsOrdered :=
+  frozenWordsOrdered_of handlesOrdered
+
+theorem chapterTwelveRaceFree : ChapterTwelveRaceFree :=
+  chapterTwelveRaceFree_of bindingsOrdered statesOrdered handlesOrdered frozenWordsOrdered
+
+#print axioms handlesOrdered
+#print axioms frozenWordsOrdered
+#print axioms chapterTwelveRaceFree
+
+end HolderOrder
+
 end Kernel

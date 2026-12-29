@@ -11,7 +11,7 @@ handles are read-only are typing's to say, so these programs name states of
 `u8` and the parameters of the rows say it of each handle; no function here
 makes a state that settles. `CancellationBesideTesting.lean` runs programs
 whose settled state is a cancellation state. Each program that runs ends with the status its
-text gives by the draft, and the symbolic code covers every machine of the run
+text gives by the specification, and the symbolic code covers every machine of the run
 and has an edge at every point.
 -/
 

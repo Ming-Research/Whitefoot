@@ -5,9 +5,6 @@ use super::super::model::{
 };
 use super::{assert_rule, assert_rule_kind, with_semantics};
 
-const ENDPOINT_TERM_FIX: &str =
-    "bind the computed u64 value with one preceding ordinary let and use that term as the endpoint";
-
 /// [SET-1]'s closed writability relation, as the diagnostic names it. There is
 /// no permission marker on a reference any more, so the required classes are a
 /// live own-mode binding and a path below `^` of a reference whose row
@@ -173,7 +170,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn counted_endpoints_require_a_preceding_term_or_constant() {
+fn a_counted_endpoint_is_any_expression_read_once() {
     let subscript = br#"const bounds: Array<u64, 2> =[0_u64, 0_u64];
 
 fn probe() -> result: unit pure {
@@ -186,14 +183,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule(
-        subscript,
-        SemanticRule::Ent2,
-        SemanticIssueKind::InvalidCountedEndpoint {
-            mechanical_fix: ENDPOINT_TERM_FIX,
-        },
-    );
-    super::assert_rule_at(subscript, SemanticRule::Ent2, "bounds[0_u64]");
+    assert_checks(subscript);
 
     // [EFF-1] a by-value parameter has no effect entry at all, so the row
     // names only the reference endpoint. The v0.59 spelling declared
@@ -236,12 +226,11 @@ fn check_records_client(main: &[u8]) -> Result<(), crate::CompilationFailure> {
     )
 }
 
-/// [ENT-2] clause (b): a readonly field below a subscript is an endpoint term
-/// exactly when every offset in its place is itself a clause (a) or clause
-/// (c) term.
+/// [REL-2] a readonly field below a subscript is an endpoint term exactly when every offset in its
+/// place is itself such a term or a constant.
 ///
 /// A bare binding offset is represented and admitted. An array-element offset
-/// is no term, so the place is no term and the endpoint is ENT-2's rejection.
+/// is no term, so the place is no term and the endpoint is STATE-1's rejection.
 /// A tracked field place is an admitted offset with its own identity and
 /// support, so it also supplies a readonly-field endpoint.
 #[test]
@@ -272,18 +261,15 @@ fn main() -> status: std::process::ExitStatus pure {{
         )
     };
     check_records_client(program("i").as_bytes()).expect("a bare binding offset is admitted");
+    // The bound of a subscript inside the endpoint is owed as any other.
     let failure = check_records_client(program("slots[0_u64]").as_bytes())
-        .expect_err("an element offset is no term");
-    assert_eq!(failure.rule_id(), Some("ENT-2"), "{failure}");
-    assert!(
-        failure.to_string().contains("InvalidCountedEndpoint"),
-        "{failure}"
-    );
+        .expect_err("nothing bounds the element");
+    assert_eq!(failure.rule_id(), Some("OP-4"), "{failure}");
     check_records_client(program("cursor.at").as_bytes())
         .expect("a tracked field offset is admitted");
 }
 
-/// [ENT-2] projected offsets share their tracked-place identity in body
+/// [STATE-1] projected offsets share their tracked-place identity in body
 /// reads, contract clauses and measures.
 #[test]
 fn projected_offsets_are_represented_in_bodies_clauses_and_measures() {
@@ -695,12 +681,13 @@ fn an_unlabeled_break_requires_an_enclosing_loop() {
 
 #[test]
 fn continue_cleanup_retains_target_and_reverse_scope_release_order() {
-    let source = include_bytes!("../../../../tests/conformance/cases/continue-pos-cleanup.wf");
+    let source = include_bytes!("../../../../tests/conformance/cases/continue-pos-cleanup-test-undecided.wf");
     with_semantics(source, |outcome| {
         let SemanticOutcome::Complete(checked) = outcome else {
             panic!("continue cleanup source must check: {outcome:?}");
         };
-        let body = checked.data.functions[0].body.as_deref().expect("WF body");
+        let main = checked.data.functions.iter().find(|function| function.name == "main").expect("the case's entry");
+        let body = main.body.as_deref().expect("WF body");
         let CheckedStatement::Let {
             binding: retained, ..
         } = &body[0]

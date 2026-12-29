@@ -195,8 +195,8 @@ def HeadDescriptionSelects : Prop :=
 has a state, which is well formed, and the acts, joins and calls of each edge are formed in the
 states they are applied to. `CodeFormed`, which `acceptedCodeFormed` proves of
 an accepted program, checks these at each point of the code's order, and
-`accepted_states` gives those points well-formed states. #1967 owes this from
-the two. -/
+`accepted_states` gives those points well-formed states. `DescribeProof.acceptedTransfersFormed`
+combines them for the source reading. -/
 structure TransfersFormed {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C)
     (derives : State σ → Obligation → Bool) : Prop where
   state : ∀ p a ins, SymRun σ c derives p a ins → ∃ st, stateAt c derives p = some st ∧ st.WellFormed = true
@@ -232,14 +232,11 @@ gives every value of the state they share, and so every identity named
 there, the content it has now. Only the head an identity belongs to gives it
 a value again, on the next arrival there, whose shared state is the one on
 entering that loop. This is the second clause of `CapturesCarried` for the
-identities of loop heads. `covered` is what `StepStaysCovered` concludes at a
-head. -/
+identities of loop heads. -/
 def HeadIdentitiesKept : Prop :=
   ∀ {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C) (derives : State σ → Obligation → Bool)
     (q : P) (a : ArrivalAt σ) (inputs : SValuation → Prop),
     StateLaws σ → TransfersFormed σ c derives →
-    (∀ q e eacts h est b ins, SymCode.into c q = .header e eacts h → stateAt c derives e = some est →
-      SymRun σ c derives q b ins → ∃ u, ins u ∧ CoversUnder σ (header σ derives (est.applyAll eacts) h) b u) →
     SymRun σ c derives q a inputs →
     (∃ sig, SymCode.into c q = .entry sig) ∨
       ∀ w, inputs w → ∃ p b prior s v, SymRun σ c derives p b prior ∧ prior v ∧ ComesFrom σ c derives q p s ∧

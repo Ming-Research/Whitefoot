@@ -5,7 +5,7 @@ import Fixtures.OwnershipStopsTesting
 # Host steps at the shapes of appendix B's functions (#1876)
 
 Tests of chapter 7's realization beside `OwnershipHostTesting.lean`, from the
-draft alone. [HOST-3] has a host function called by the ordinary call rules
+specification alone. [HOST-3] has a host function called by the ordinary call rules
 through its declared boundary, so a program whose host function is replaced by
 an ordinary one of the same signature is the reference: where the relation
 admits the second it admits the first. The signatures are the kinds appendix B
@@ -195,7 +195,7 @@ def callsInAtomic : Lowered := { prog := [
     locals := [("h", "Shared", .own), ("v", "u64", .ref), ("x", "u64", .own)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.call 1 [.ref (via "v")] [via "v"] ["x"] false] [3],
       nd [.scopeExit [["x"]]] [4],
       nd [.atomicEnd "v"] [5],
@@ -214,7 +214,7 @@ def consumesInAtomic : Lowered := { prog := [
     locals := [("h", "Shared<Slots<u64>>", .own), ("v", "Slots<u64>", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (full [u 1]))) "Slots<u64>"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.update (via "v") 1 [] []] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],

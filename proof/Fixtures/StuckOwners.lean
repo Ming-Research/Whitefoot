@@ -19,7 +19,8 @@ def sources : List String :=
   [include_str "../Whitefoot/Interpreter.lean", include_str "../Whitefoot/Step.lean",
    include_str "../Whitefoot/Objects.lean", include_str "../Whitefoot/Rows.lean",
    include_str "../Whitefoot/Forward.lean", include_str "../Whitefoot/SourceSites.lean",
-   include_str "../Whitefoot/OpTable.lean", include_str "../Whitefoot/ArrayRows.lean"]
+   include_str "../Whitefoot/MemberRows.lean", include_str "../Whitefoot/OpTable.lean",
+   include_str "../Whitefoot/ArrayRows.lean"]
 
 /-- The literal a text begins with, after white space and parentheses: its
 characters, each interpolated part replaced by `x`. -/

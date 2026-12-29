@@ -226,6 +226,7 @@ impl State<'_> {
             Node::InIteration { value, .. } => self.anchors(*value, seen, anchors),
             Node::Constant(_)
             | Node::ConstGeneric(_)
+            | Node::Identity { .. }
             | Node::DerivedConst(_)
             | Node::NamedConst(_)
             | Node::Unspecified

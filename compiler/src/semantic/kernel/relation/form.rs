@@ -97,19 +97,10 @@ pub(crate) trait Env {
     /// Whether `ty` is the argument of a type parameter at a concrete
     /// instance of the relation's function [REL-3].
     fn argument(&self, ty: CheckedType) -> bool;
-    /// Whether a truth value and a relation may stand for each other: a
-    /// truth value written alone states a relation, true where it is `True`,
-    /// and `==` compares a relation. The active rules admit both [FN-8]; the
-    /// draft's name a truth value's variant with `is` and compare values
-    /// alone [REL-1, REL-2].
-    fn admits_bare_truth(&self) -> bool;
-    /// Whether a relation is held to [`NODES`] expression nodes, as the
-    /// draft's rules hold it [REL-2].
-    fn limits_nodes(&self) -> bool;
     /// The number of the variant `variant` names in `ty`.
     fn variant(&self, ty: CheckedType, variant: NodeId) -> Result<u32, Unanswered>;
-    /// What a call in a relation denotes, over operands of the formed types
-    /// `operands`: the row the active judgment selects from them [OP-2].
+    /// What a call in a relation denotes, over operands of the formed types `operands`: the row
+    /// their types select [OP-17].
     fn call(&self, call: NodeId, operands: &[CheckedType]) -> Result<CallForm, Unanswered>;
     /// What an infix operator other than a comparison or an exact `+`, `-`
     /// or `*` denotes over operands of the formed types `operands`.
@@ -121,15 +112,18 @@ pub(crate) trait Env {
 pub(crate) enum Unanswered {
     /// The written form fails a condition of [REL-5].
     Refused(Refusal),
-    /// A rule the draft defines before REL-5 rejects the form at this node
-    /// [DIAG-4].
-    Preceded(&'static str),
+    /// A reference is not followed by `^` before a step below its referent,
+    /// which [TYPE-7] rejects, a rule defined before REL-5 [DIAG-4].
+    Unfollowed,
     /// An operation's operands or written type arguments meet no row of its
     /// family [OP-7].
     Untyped(Untyped),
-    /// A range step over a base of this type, which gives no range kind
-    /// [REF-4].
-    Rangeless(CheckedType),
+    /// The selected value has no step of the written form, which the rule of
+    /// that form rejects, one defined before REL-5 [DIAG-4]: a range step
+    /// over a base that gives no range kind [REF-4], a referent step after no
+    /// reference [TYPE-7], a subscript of a value without elements [OP-4], or
+    /// a member the value's type does not declare [TYPE-5].
+    Stepless(Selected),
     /// The environment's own state broke an invariant: a compiler failure,
     /// never a source verdict.
     Malformed,
@@ -138,10 +132,11 @@ pub(crate) enum Unanswered {
 /// How an operation as written meets no row of its family [OP-7].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Untyped {
-    /// Too few operands, or types no row takes.
+    /// Too few operands, or written types no row takes.
     Row,
-    /// An operand beyond the row's, at this position.
-    Extra(usize),
+    /// The operand at this position is beyond the row's, or has a type none
+    /// of the family's rows takes.
+    At(usize),
     /// The operand at `position` has the type `found` where the row takes
     /// `expected`.
     Operand {
@@ -174,7 +169,7 @@ pub(crate) enum Name {
 }
 
 /// What a place's suffixes have selected so far.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Selected {
     Value(CheckedType),
     /// A reference binding not yet followed by `^`; a range reference's
@@ -205,7 +200,8 @@ pub(crate) enum StepForm {
     /// A paged window's pages, which a subscript selects one of.
     Pages(CheckedType),
     /// The content of a `Box`, which the same suffix then applies to: a
-    /// measure written on a boxed window reads the window inside.
+    /// measure a prelude clause writes on a boxed window reads the window
+    /// inside.
     Content(CheckedType),
 }
 
@@ -402,7 +398,7 @@ pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Arguments, F
 pub(crate) fn value_failure(node: NodeId, env: &dyn Env) -> Option<FormationFailure> {
     let mut former = Former::new(env);
     let failure = former.define(node, &[], false).err()?;
-    if matches!(failure.kind, FailureKind::Preceded { .. }) && former.stands_for(node, failure.node).unwrap_or(false) {
+    if matches!(failure.kind, FailureKind::Preceded(_)) && former.stands_for(node, failure.node).unwrap_or(false) {
         return None;
     }
     Some(failure.at(env.tree(), node))
@@ -427,9 +423,9 @@ struct Failure {
 enum FailureKind {
     Pending(Box<super::PendingRead>),
     Refused(Refusal),
-    Preceded { rule: &'static str, whole: ReadWhole },
+    Preceded(ReadWhole),
     Untyped(Option<(CheckedType, CheckedType)>),
-    Rangeless(CheckedType),
+    Stepless(Selected),
     Malformed,
 }
 
@@ -440,10 +436,10 @@ impl Failure {
             kind: FailureKind::Refused(reason),
         }
     }
-    fn preceded(node: NodeId, rule: &'static str, whole: ReadWhole) -> Self {
+    fn preceded(node: NodeId, whole: ReadWhole) -> Self {
         Self {
             node: Some(node),
-            kind: FailureKind::Preceded { rule, whole },
+            kind: FailureKind::Preceded(whole),
         }
     }
     fn malformed(node: NodeId) -> Self {
@@ -462,12 +458,12 @@ impl Failure {
             node: Some(node),
             kind: match answer {
                 Unanswered::Refused(reason) => FailureKind::Refused(reason),
-                Unanswered::Preceded(rule) => FailureKind::Preceded { rule, whole: ReadWhole::Reference },
+                Unanswered::Unfollowed => FailureKind::Preceded(ReadWhole::Reference),
                 Unanswered::Untyped(Untyped::Operand { expected, found, .. }) => {
                     FailureKind::Untyped(Some((expected, found)))
                 }
-                Unanswered::Untyped(Untyped::Row | Untyped::Extra(_)) => FailureKind::Untyped(None),
-                Unanswered::Rangeless(base) => FailureKind::Rangeless(base),
+                Unanswered::Untyped(Untyped::Row | Untyped::At(_)) => FailureKind::Untyped(None),
+                Unanswered::Stepless(base) => FailureKind::Stepless(base),
                 Unanswered::Malformed => FailureKind::Malformed,
             },
         }
@@ -476,7 +472,7 @@ impl Failure {
     /// operands `written`, at the operand it is about where it is about one.
     fn unselected(node: NodeId, written: &[NodeId], answer: Unanswered) -> Self {
         let position = match answer {
-            Unanswered::Untyped(Untyped::Extra(position) | Untyped::Operand { position, .. }) => Some(position),
+            Unanswered::Untyped(Untyped::At(position) | Untyped::Operand { position, .. }) => Some(position),
             _ => None,
         };
         let at = position.and_then(|position| written.get(position)).copied().unwrap_or(node);
@@ -493,9 +489,9 @@ impl Failure {
         match self.kind {
             FailureKind::Pending(read) => FormationFailure::Pending(read),
             FailureKind::Refused(reason) => FormationFailure::Refused { node, reason },
-            FailureKind::Preceded { rule, whole } => FormationFailure::Preceded { node, rule, whole },
+            FailureKind::Preceded(whole) => FormationFailure::Preceded { node, whole },
             FailureKind::Untyped(operand) => FormationFailure::Untyped { node, operand },
-            FailureKind::Rangeless(base) => FormationFailure::Rangeless { node, base },
+            FailureKind::Stepless(base) => FormationFailure::Stepless { node, base },
             FailureKind::Malformed => FormationFailure::Malformed { node },
         }
     }
@@ -620,6 +616,9 @@ struct Former<'env> {
     written_bound: Option<Bound<Read>>,
     /// Each place the relation reads, with its text as written.
     reads: Vec<(Read, String)>,
+    /// How many bytes of the place just formed come before the measure a
+    /// prelude clause writes on a boxed window.
+    unboxed_at: Option<usize>,
     names: Vec<(String, Meaning)>,
     subscripts: Vec<Subscript>,
     payloads: Vec<PayloadRead>,
@@ -648,10 +647,11 @@ impl<'env> Former<'env> {
             binder_read: false,
             written_bound: None,
             reads: Vec::new(),
+            unboxed_at: None,
             names: Vec::new(),
             subscripts: Vec::new(),
             payloads: Vec::new(),
-            nodes: env.limits_nodes().then_some(0),
+            nodes: Some(0),
             oversized: None,
         }
     }
@@ -721,7 +721,7 @@ impl Former<'_> {
     fn formed(&mut self, node: NodeId) -> Formation<Formed<Read>> {
         let relation = match self.tree().production(node)? {
             Production::RangeClause => return Ok(Formed::Forall(self.range_clause(node)?)),
-            Production::ClauseExpr | Production::Relation => node,
+            Production::Relation => node,
             Production::HeaderInvariant | Production::TypeInvariant => {
                 if let Some(range) = self.tree().first_child_with(node, Production::RangeClause)? {
                     return Ok(Formed::Forall(self.range_clause(range)?));
@@ -737,7 +737,7 @@ impl Former<'_> {
             // A step's comparison in parentheses forms as a local
             // invariant's relation forms [PRF-1]; a named premise is no
             // relation of its own.
-            Production::UsePremise | Production::ProofUse => self
+            Production::ProofUse => self
                 .tree()
                 .relation(node)?
                 .ok_or_else(|| Failure::malformed(node))?,
@@ -921,10 +921,10 @@ impl Former<'_> {
     }
 
     /// The relation the form at `node` states as a clause or as a truth
-    /// row's operand: a relation or, where a bare truth value is admitted, a
-    /// `Bool` value.
+    /// row's operand. A `Bool` value states none: a relation names its variant
+    /// with `is` [REL-1].
     fn stated(&mut self, node: NodeId, value: Value) -> Formation<Relation<Read>> {
-        if matches!(value, Value::Place(_, CheckedType::Bool)) && !self.env.admits_bare_truth() {
+        if matches!(value, Value::Place(_, CheckedType::Bool)) {
             return Err(Failure::refused(node, Refusal::BareTruth));
         }
         self.truth(node, value)
@@ -1085,7 +1085,7 @@ impl Former<'_> {
     }
 
     /// One guard or conclusion of a range clause, a comparison's value
-    /// equality yielding one conclusion per part [RANGE-1], and the variants
+    /// equality yielding one conclusion per part [REL-1], and the variants
     /// it requires and excludes.
     fn range_relation(
         &mut self,
@@ -1199,18 +1199,8 @@ impl Former<'_> {
                     return Err(Failure::refused(node, Refusal::NotAnInteger));
                 }
                 let parts = match (&left, &right) {
-                    (Value::Relation(_), _) | (_, Value::Relation(_)) if !self.env.admits_bare_truth() => {
-                        return Err(Failure::refused(node, Refusal::RelationAsValue));
-                    }
-                    // A Bool formed as a relation has no tag to read, so two
-                    // Bools are equal where both hold or neither does.
                     (Value::Relation(_), _) | (_, Value::Relation(_)) => {
-                        let left = self.truth(node, left)?;
-                        let right = self.truth(node, right)?;
-                        vec![Part {
-                            relation: Relation::Not(Box::new(Relation::xor(left, right))),
-                            guards: Vec::new(),
-                        }]
+                        return Err(Failure::refused(node, Refusal::RelationAsValue));
                     }
                     (Value::Place(_, ty), _) | (_, Value::Place(_, ty)) => {
                         let ty = *ty;
@@ -1468,7 +1458,7 @@ impl Former<'_> {
     /// affine expression over one is refused, whichever type a row of the
     /// family takes there: it has none [REL-3].
     fn selected(&self, node: NodeId, written: &[NodeId], answer: Result<CallForm, Unanswered>) -> Formation<CallForm> {
-        if !matches!(answer, Ok(CallForm::Connective(_)) | Err(Unanswered::Refused(_) | Unanswered::Preceded(_))) {
+        if !matches!(answer, Ok(CallForm::Connective(_)) | Err(Unanswered::Refused(_))) {
             for operand in written {
                 if self.is_over_binder(*operand)? {
                     return Err(Failure::refused(*operand, Refusal::BinderOperand));
@@ -1744,9 +1734,11 @@ impl Former<'_> {
     }
 
     /// Keeps the text of the place `place` where it is written whole and
-    /// reads one value; the suffixes of a `define`'s use, `following`, are
+    /// reads one value, with the content step a prelude clause leaves out,
+    /// which a program writes; the suffixes of a `define`'s use, `following`, are
     /// written elsewhere.
     fn note_read(&mut self, place: NodeId, following: &[NodeId], value: &Value) -> Formation<()> {
+        let unboxed_at = self.unboxed_at.take();
         let read = match value {
             Value::Integer(sum, _) => sum.as_single_term(),
             Value::Place(read, _) => Some(read.clone()),
@@ -1755,25 +1747,32 @@ impl Former<'_> {
         if let Some(read) = read.filter(|_| following.is_empty())
             && !self.reads.iter().any(|(noted, _)| *noted == read)
         {
-            let text = self.tree().source_spelling(place)?;
+            let mut text = self.tree().source_spelling(place)?;
+            if let Some(at) = unboxed_at {
+                text.insert_str(at, ".inner");
+            }
             self.reads.push((read, text));
         }
         Ok(())
     }
 
     /// Keeps the text of each operation whose result a term of `relation` is,
-    /// as the clause or its `define` applies it.
+    /// or whose result's variant one is, as the clause or its `define`
+    /// applies it.
     fn note_applications(&mut self, relation: &Relation<Read>) -> Formation<()> {
         let mut terms = Vec::new();
         relation_terms(relation, &mut terms);
         for read in terms {
             if let Root::Apply(application) = &read.root
-                && read.steps.is_empty()
+                && matches!(read.steps.as_slice(), [] | [Step::Tag])
                 && let Some((_, node)) = self.applications.get(&application.address())
-                && !self.reads.iter().any(|(noted, _)| noted == read)
             {
+                let applied = Read { steps: Vec::new(), ..read.clone() };
+                if self.reads.iter().any(|(noted, _)| *noted == applied) {
+                    continue;
+                }
                 let text = self.env.tree().source_spelling(*node)?;
-                self.reads.push((read.clone(), text));
+                self.reads.push((applied, text));
             }
         }
         Ok(())
@@ -1917,7 +1916,7 @@ impl Former<'_> {
             return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
         };
         // Exact `+`, `-` and `*` read as the affine expression the same
-        // operands written inline form [INV-1].
+        // operands written inline form [REL-3].
         let sign = match self.tree().token_bytes(*token)? {
             b"+" => Some(Num::ONE),
             b"-" => Some(Num::from(-1_i128)),
@@ -1963,6 +1962,7 @@ impl Former<'_> {
             match (step, offset) {
                 (StepForm::Content(content), _) => {
                     // The same suffix applies again, to the content.
+                    self.unboxed_at = Some(self.selected_text(pbase, &suffixes[..position])?.len());
                     read.steps.push(Step::Field(0));
                     selected = Selected::Value(content);
                     self.nodes = nodes;
@@ -2032,10 +2032,10 @@ impl Former<'_> {
                 _ => Ok(Value::Place(read, ty)),
             },
             // [TYPE-7] a reference not followed by `^`, or a run read whole.
-            Selected::Holder { range: false, .. } => Err(Failure::preceded(place, "TYPE-7", ReadWhole::Reference)),
-            Selected::Holder { range: true, .. } => Err(Failure::preceded(place, "TYPE-7", ReadWhole::RangeReference)),
-            Selected::Run(_) => Err(Failure::preceded(place, "TYPE-7", ReadWhole::Run)),
-            Selected::Pages(_) => Err(Failure::preceded(place, "TYPE-7", ReadWhole::Pages)),
+            Selected::Holder { range: false, .. } => Err(Failure::preceded(place, ReadWhole::Reference)),
+            Selected::Holder { range: true, .. } => Err(Failure::preceded(place, ReadWhole::RangeReference)),
+            Selected::Run(_) => Err(Failure::preceded(place, ReadWhole::Run)),
+            Selected::Pages(_) => Err(Failure::preceded(place, ReadWhole::Pages)),
         }
     }
 

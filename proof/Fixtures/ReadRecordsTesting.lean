@@ -3,8 +3,8 @@ import Fixtures.ReadPrograms
 /-!
 # What later rules find in records read from source
 
-Each expected value comes from `spec/next/kernel-spec.md` or from a
-conformance case the ledger keeps, never from the reader. `ReadForms` shows
+Each expected value comes from `spec/kernel-spec.md` or from a
+conformance case, never from the reader. `ReadForms` shows
 each form of the grammar alone; these programs put forms beside each other
 and judge the result by the rules that read it.
 -/
@@ -20,7 +20,7 @@ open Kernel.ReadRecords (readProgram unreadProgram readItem unitName calledInsta
 MOD-15 compares two contracts after "renaming generic and contract-local
 binders consistently", and in `0_T` the suffix is the type parameter T
 [FORM-5]. The first two pairs are the records of the cases
-`mod7-pos-generic-literal-suffix-renamed`, which the ledger runs, and
+`mod7-pos-generic-literal-suffix-renamed`, a run case, and
 `mod7-neg-generic-literal-suffix-differs`, which it rejects by MOD-15. -/
 
 def dataFile : FileId := (["data"], "f.wf")

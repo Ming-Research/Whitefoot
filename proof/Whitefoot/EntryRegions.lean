@@ -33,7 +33,8 @@ it, where `ty` is the state's type for what it refers to and `t` chapter 7's typ
 parameter.
 
 - `rows`: each entry of the state's row is one of chapter 9's by the same declared path, a
-  write where it is one, and its region goes the way of that path.
+  write where it is one, and its region goes the way of that path. A write's is the
+  whole of it, or a measure's (`CountedRow`), as `ParameterListed.counted` says.
 - `contracts`: each region of a clause goes the way of a compared path. The length of a
   range is in no place, and a contract's read of it is not compared [REF-4].
 - `selects`: each entry selects by what its tokens write at the types it is taken from.
@@ -45,7 +46,8 @@ structure EntryListed [TypeSys T] [ContractReads K] (σ : StateSetting) (tc : Ty
     ∃ e ∈ own.row, e.root = d.parameter ∧ (row ∈ d.writes → (e.cat == .writes) = true) ∧
       writtenAs row e.steps = true ∧
       ∃ ts, o.resolve ⟨.refParam d.parameter, e.steps⟩ = some (.path ⟨.refParam d.parameter, ts⟩) ∧
-        Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts
+        Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts ∧
+        (row ∈ d.writes → CountedRow σ tc d eval val ty t row ts)
   contracts : ∀ eval val, CoversRead own o (positionTerms σ d) eval val →
     ∀ r ∈ (clausesOf d).regions σ eval true,
       (d.mode.isSome = true ∧ ∃ m rest, r = .measure m :: rest) ∨

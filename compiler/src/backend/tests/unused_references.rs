@@ -41,7 +41,9 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_loads_nothing(&module, "form");
 }
 
-/// The head a `Ring` element's slot is counted from.
+/// The head a `Ring` element's slot is counted from. The row names the
+/// element the formation reads [REF-1]; the emitted code loads no head that
+/// nothing uses.
 #[test]
 fn an_unused_ring_element_reference_loads_no_head() {
     let module = compile(
@@ -49,7 +51,7 @@ fn an_unused_ring_element_reference_loads_no_head() {
   return unit;
 }
 
-fn form(r: &Ring<u64, 4>, i: u64) -> result: unit pure contract {
+fn form(r: &Ring<u64, 4>, i: u64) -> result: unit reads(r[i]) contract {
   requires i < r^.len;
 } {
   touch(x: &r^[i]);
@@ -184,7 +186,8 @@ fn form(m: &ConcurrentHashMap<u8>, key: &[u8]) -> result: unit reads(key) {
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let store_map = map_new::<u8>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let code = 0_u8;
   atomic t = &store {
     set t^[&name[0_u64..1_u64]] = Some<u8>(value: 9_u8);
@@ -223,7 +226,8 @@ fn form(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: unit reads(keys) {
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 2_u64);
+  let store_map = map_new::<u8>(capacity: 2_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let keys = key_set_new(capacity: 1_u64);
   key_set_insert(keys: &keys, key: &name[0_u64..1_u64]);
   let code = 0_u8;
@@ -509,7 +513,8 @@ fn f(m: &ConcurrentHashMap<u8>, key: &[u8], other: &[u8], c: u64) -> result: u64
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 4_u64);
+  let store_map = map_new::<u8>(capacity: 4_u64);
+  let store = shared_new::<ConcurrentHashMap<u8>>(value: move store_map);
   let keys = key_set_new(capacity: 2_u64);
   key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
   key_set_insert(keys: &keys, key: &names[1_u64..2_u64]);
@@ -546,12 +551,11 @@ fn main() -> status: std::process::ExitStatus pure waits {
     assert_exits(&module, 0);
 }
 
-/// Under the draft's rules a map is an ordinary value, and a borrow that may
-/// write an entry makes it through the runtime's own-entry path. A named borrow
-/// may write where the row writes the map, as in each function but `bare`:
-/// `one`, `several` and `count` name one that nothing reads or writes through,
-/// `count` taking its length, and `fill` writes through one.
-const DRAFT_MAP: &str = r#"const names: Array<u8, 2> =[97_u8, 98_u8];
+/// A map is an ordinary value, and a borrow that may write an entry makes it through the runtime's
+/// own-entry path. A named borrow may write where the row writes the map, as in each function but
+/// `bare`: `one`, `several` and `count` name one that nothing reads or writes through, `count`
+/// taking its length, and `fill` writes through one.
+const WRITTEN_MAP: &str = r#"const names: Array<u8, 2> =[97_u8, 98_u8];
 
 fn touch_entry(e: &Option<u8>) -> result: unit pure {
   return unit;
@@ -642,20 +646,19 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
 
-fn draft_map() -> String {
-    crate::compile_with_overlap_under(
-        &[crate::SourceInput::new("draft.wf", DRAFT_MAP.as_bytes())],
+fn written_map() -> String {
+    crate::compile_with_overlap(
+        &[crate::SourceInput::new("probe.wf", WRITTEN_MAP.as_bytes())],
         crate::CompilerLimits::default(),
         crate::OverlapLowering::Off,
-        crate::RuleSet::Draft,
     )
-    .unwrap_or_else(|failure| panic!("the draft's rules compile the program: {failure}"))
+    .unwrap_or_else(|failure| panic!("the program compiles: {failure}"))
     .into_string()
 }
 
 #[test]
-fn an_unused_entry_of_a_map_the_row_leaves_out_reads_no_table_under_the_draft() {
-    let module = draft_map();
+fn an_unused_entry_of_a_map_the_row_leaves_out_reads_no_table() {
+    let module = written_map();
     let bare = emitted_function(&module, "bare");
     assert!(!bare.contains("= load "), "{bare}");
     assert!(!bare.contains("@wf__map_own_"), "{bare}");
@@ -664,8 +667,8 @@ fn an_unused_entry_of_a_map_the_row_leaves_out_reads_no_table_under_the_draft() 
 /// The write of `key` is the one use of the map in each: it loads the table
 /// once and makes its own entry.
 #[test]
-fn an_unused_entry_of_a_written_map_is_not_made_under_the_draft() {
-    let module = draft_map();
+fn an_unused_entry_of_a_written_map_is_not_made() {
+    let module = written_map();
     let wrong = ["one", "several", "count"]
         .into_iter()
         .map(|function| emitted_function(&module, function))
@@ -679,8 +682,8 @@ fn an_unused_entry_of_a_written_map_is_not_made_under_the_draft() {
 }
 
 #[test]
-fn an_entry_written_through_a_reference_is_made_under_the_draft() {
-    let module = draft_map();
+fn an_entry_written_through_a_reference_is_made() {
+    let module = written_map();
     let fill = emitted_function(&module, "fill");
     assert!(fill.contains("@wf__map_own_entries("), "{fill}");
     assert_exits(&module, 0);

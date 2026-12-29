@@ -496,7 +496,7 @@ theorem rowsApart (match' : MemberPrefixesMatch) (facts : MemberFacts c env J V 
     starts facts.reached step (.refl _) kept runs.look runs.under runs.empty).2 e he a kind
   exact JoinSiblingsApart.viewsApart facts.separation facts.faithful.positions facts.faithful.sites
     facts.permitted launch starts starts' ne memberR memberL covA covD writing
-    fun own cl hc both => far.resolve_left own cl hc both.1
+    fun own cl hc both => far.1.resolve_left own cl hc both.1
 
 end MemberRowPairs
 end Kernel

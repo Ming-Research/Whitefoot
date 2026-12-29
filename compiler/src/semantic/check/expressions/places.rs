@@ -544,95 +544,6 @@ impl<'unit> Checker<'_, 'unit> {
         )
     }
 
-    /// [INV-1, ENT-6] the read one written affine factor denotes when it is a
-    /// tracked field place: its base names a live binding, followed by `^`
-    /// exactly when that binding is a `&T` reference and then by one or more
-    /// field selections, and its proof path is that root with field
-    /// selections alone, ending at an integer field. `None` for every other
-    /// place, which the caller judges by its own rows.
-    pub(in crate::semantic::check) fn tracked_field_factor(
-        &mut self,
-        check_context: &CheckContext<'_>,
-        node: NodeId,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-        root_role: LexicalUseRole,
-    ) -> Result<Option<(DeclarationId, CheckedExpression)>, CheckStop> {
-        use crate::syntax::views::PlaceSuffix;
-        let suffixes = self
-            .types
-            .declarations
-            .tree
-            .children_with(node, Production::Psuffix)?;
-        let Some(&first) = suffixes.first() else {
-            return Ok(None);
-        };
-        let dereferenced = matches!(
-            self.types.declarations.tree.place_suffix(first)?,
-            PlaceSuffix::Dereference
-        );
-        let fields = if dereferenced {
-            &suffixes[1..]
-        } else {
-            suffixes.as_slice()
-        };
-        if fields.is_empty() {
-            return Ok(None);
-        }
-        for suffix in fields {
-            if !matches!(
-                self.types.declarations.tree.place_suffix(*suffix)?,
-                PlaceSuffix::Member(_)
-            ) {
-                return Ok(None);
-            }
-        }
-        let pbase = self
-            .types
-            .declarations
-            .tree
-            .first_child_with(node, Production::Pbase)?
-            .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        if !self.types.declarations.tree.children(pbase)?.is_empty() {
-            return Ok(None);
-        }
-        let usage = self
-            .types
-            .declarations
-            .use_at(check_context, pbase, root_role)?;
-        let ResolvedTarget::Source {
-            declaration,
-            class: DeclarationClass::Value,
-        } = usage.target()
-        else {
-            return Ok(None);
-        };
-        // The written `^` follows the root exactly when the root is a `&T`
-        // reference; any other spelling is no tracked field place, and the
-        // caller's own rows judge it.
-        let Some(root) = bindings.get(&declaration) else {
-            return Ok(None);
-        };
-        if !root.live || dereferenced != (root.mode == CheckedMode::Reference) {
-            return Ok(None);
-        }
-        let place =
-            self.elaborate_place_prefix(check_context, node, node, &suffixes, bindings, root_role)?;
-        let identity = &place.resolved.identity;
-        if !matches!(place.ty, CheckedType::Integer(_))
-            || place.measure.is_some()
-            || place.range_referent
-            || !matches!(identity.root, PlaceRoot::Binding(_))
-            || identity.path.is_empty()
-            || !identity
-                .path
-                .iter()
-                .all(|step| matches!(step, PlaceStep::Field(_)))
-        {
-            return Ok(None);
-        }
-        Ok(Some((declaration, place.expression)))
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(super) fn elaborate_place_prefix(
         &mut self,
@@ -649,16 +560,7 @@ impl<'unit> Checker<'_, 'unit> {
             .tree
             .first_child_with(node, Production::Pbase)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        // [MSR-3] projects an entry former through the same typed suffix
-        // walk as a bare parameter. Its contract admission is checked by
-        // check_entry_formers; it introduces no executable place form.
-        let projected_entry = check_context.active_postcondition.is_some()
-            && self
-                .types
-                .declarations
-                .tree
-                .has_fixed(pbase, crate::FixedTerminal::Entry)?;
-        if !self.types.declarations.tree.children(pbase)?.is_empty() && !projected_entry {
+        if !self.types.declarations.tree.children(pbase)?.is_empty() {
             return self
                 .types
                 .declarations
@@ -1024,7 +926,7 @@ impl<'unit> Checker<'_, 'unit> {
         Err(SemanticCompilerFailure::InvalidResolution.into())
     }
 
-    /// [REF-1, ENT-3.S15] a new payload selection needs a current arm
+    /// [REF-1, STATE-2] a new payload selection needs a current arm
     /// witness for every possible enum the written prefix can name.
     pub(in crate::semantic::check) fn require_payload_variant(
         &self,
@@ -1145,62 +1047,6 @@ impl<'unit> Checker<'_, 'unit> {
 }
 
 impl<'unit> TypeContext<'unit> {
-    /// [TYPE-7] type range-referent steps before the narrower expression
-    /// shapes of contracts and proofs can attribute their use to another rule.
-    pub(in crate::semantic::check) fn check_range_referent_places(
-        &self,
-        check_context: &CheckContext<'_>,
-        expression: NodeId,
-        bindings: &HashMap<DeclarationId, LocalBinding>,
-    ) -> Result<(), CheckStop> {
-        for place in self
-            .declarations
-            .tree
-            .descendants_with(expression, Production::Place)?
-        {
-            let suffixes = self
-                .declarations
-                .tree
-                .children_with(place, Production::Psuffix)?;
-            let Some(0) = self.declarations.tree.reference_step(&suffixes)? else {
-                continue;
-            };
-            // [REF-3] result selectors cannot denote references.
-            if self
-                .declarations
-                .postcondition_selector_spelling(check_context, place)?
-                .is_some()
-            {
-                continue;
-            }
-            let base = self
-                .declarations
-                .tree
-                .first_child_with(place, Production::Pbase)?
-                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-            let usage = self.declarations.resolved_use_at_roles(
-                check_context,
-                base,
-                &[
-                    LexicalUseRole::PlaceBase,
-                    LexicalUseRole::InvariantValue,
-                    LexicalUseRole::ProofValue,
-                ],
-            )?;
-            if let ResolvedTarget::Source {
-                declaration,
-                class: DeclarationClass::Value,
-            } = usage.target()
-                && bindings
-                    .get(&declaration)
-                    .is_some_and(|local| local.mode.is_range())
-            {
-                self.declarations.check_range_referent(suffixes[0])?;
-            }
-        }
-        Ok(())
-    }
-
     /// Resolve the type transition without choosing a diagnostic. A write
     /// judges readonly members before ordinary member validity; other uses
     /// judge validity first. Both consume this same type-directed selection.
@@ -1663,7 +1509,7 @@ impl<'unit> TypeContext<'unit> {
                     // enum still cannot be abandoned by this consume.
                     if let Some(obligation) = self.linear_release_obligation(check_context, ty)? {
                         return self.declarations.issue_node(
-                            self.declarations.cited(SemanticRule::Prov6, SemanticRule::Prov7),
+                            SemanticRule::Prov7,
                             place_node,
                             SemanticIssueKind::LinearValuePartiallyConsumed {
                                 obligation,
@@ -2263,7 +2109,7 @@ impl<'unit> TypeContext<'unit> {
                 return Ok(());
             }
             if self.declarations.tree.subscript_offset(suffix)?.is_some() {
-                // [MSR-2] a write at an element position reaches that
+                // [STATE-1] a write at an element position reaches that
                 // element's own storage; the offset carries no member name.
                 ty = match ty {
                     CheckedType::Array { element, .. } | CheckedType::Window { element, .. } => {
@@ -2358,7 +2204,7 @@ impl<'unit> TypeContext<'unit> {
         })
     }
 
-    /// The text of a place the new checker left open.
+    /// The text of a place the checker left open.
     pub(in crate::semantic::check) fn render_open_place(
         &self,
         place: &OpenPlace,
@@ -2433,18 +2279,10 @@ impl<'unit> DeclarationInventory<'unit> {
         caret: NodeId,
     ) -> Result<(), CheckStop> {
         use crate::syntax::views::PlaceSuffix;
-        // The steps inside an entry former apply before those after it
-        // [MSR-3].
-        let mut place = self
+        let place = self
             .tree
             .parent(caret)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        if self.tree.production(place)? == Production::Pbase {
-            place = self
-                .tree
-                .parent(place)?
-                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        }
         let suffixes = self.tree.children_with(place, Production::Psuffix)?;
         let position = suffixes
             .iter()
@@ -2465,43 +2303,12 @@ impl<'unit> DeclarationInventory<'unit> {
                 _ => {}
             }
         }
-        // A relation can write neither the alias nor a borrow, which the
-        // active rule names wherever the run is used.
-        let mechanical_fix = if self.rule_set() == crate::RuleSet::Draft && self.in_a_relation(place)? {
-            let pbase = self
-                .tree
-                .first_child_with(place, Production::Pbase)?
-                .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-            super::super::repairs::writer_references::run_in_relation(
-                &super::super::repairs::writer_references::referent(&self.tree.source_spelling(pbase)?),
-            )
-        } else {
-            super::super::repairs::RUN_READ_WHOLE.to_owned()
-        };
+        let mechanical_fix = super::super::repairs::RUN_READ_WHOLE.to_owned();
         self.issue_node(
             SemanticRule::Type7,
             place,
             SemanticIssueKind::RangeReferentUse { mechanical_fix },
         )
-    }
-
-    /// Whether `node` is written in a contract, an invariant or a
-    /// certificate, whose expressions are a relation's [REL-1].
-    fn in_a_relation(&self, node: NodeId) -> Result<bool, CheckStop> {
-        let mut at = self.tree.parent(node)?;
-        while let Some(above) = at {
-            if matches!(
-                self.tree.production(above)?,
-                Production::ContractBlock
-                    | Production::HeaderInvariant
-                    | Production::InvariantStmt
-                    | Production::ApartClause
-            ) {
-                return Ok(true);
-            }
-            at = self.tree.parent(above)?;
-        }
-        Ok(false)
     }
 
     /// The measure a written `psuffix` run ends with [OP-15, MSR-1], if any.

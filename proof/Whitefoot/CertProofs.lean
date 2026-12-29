@@ -4,7 +4,7 @@ import Whitefoot.RelProofs
 /-!
 # The proofs of part L10
 
-The five statements of `CertStatements.lean` that its own file leaves open:
+The statements of `CertStatements.lean` that its own file leaves open:
 a scaled step's fold keeps its meaning, every relation an accepted
 certificate's steps give holds in the entering state, the derivation that
 judges a certificate is sound, redundancy reads only the basis, and a named
@@ -12,7 +12,7 @@ step's instance of a range fact holds where the fact does. The last rests on
 a substitution lemma: binding a range clause's variables to integers gives
 each guard, conclusion and range end the meaning of the same relation with
 the written values in their place, for what formation admits at the places
-the lexical lookup reads (`cert_subst_term`, `cert_formed_rel`).
+the lexical and type lookups read (`cert_subst_term`, `cert_formed_rel`).
 `research/investigations/spec-redesign/LEAN-L10.md` records the premises.
 -/
 
@@ -2040,14 +2040,8 @@ theorem cert_descend {ctx : PlaceCtx σ} {k : PlaceKind} (hk : k ≠ .postcondit
 
 end Ranges
 
-theorem namedInstanceSound : NamedInstanceSound := by
-  intro σ f ctx k c vals hk hform hP hnd hlen hvals hholds
-  have hk' : k ≠ .postcondition := by
-    rcases hk with rfl | rfl
-    · intro h
-      cases h
-    · intro h
-      cases h
+theorem formedRangeInstanceSound : FormedRangeInstanceSound := by
+  intro σ f ctx k c vals hk' hform hP hnd hlen hvals hholds
   obtain ⟨hranges, hrels⟩ := rangeFailure_none hform
   have hok : ∀ x ∈ c.guards ++ c.concl, CertRelOk (c.binders.map (·.var) ++ []) x :=
     fun x hx => cert_formed_rel hk' hP x (hrels x hx)
@@ -2074,5 +2068,9 @@ theorem namedInstanceSound : NamedInstanceSound := by
   have hres : evalRel σ (certFrame f pre') r = some true := hconc hD hG
   rw [cert_subst_rel hA r hr_ok] at hres
   exact hres
+
+theorem namedInstanceSound : NamedInstanceSound := by
+  intro σ f ctx k c vals hk
+  exact formedRangeInstanceSound σ f ctx k c vals (by rcases hk with rfl | rfl <;> intro h <;> cases h)
 
 end Kernel

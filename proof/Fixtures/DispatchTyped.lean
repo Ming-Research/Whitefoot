@@ -57,6 +57,8 @@ def cells : TypeCells FTy where
     | _, _ => false
   releaseAction _ := false
   word := .u64
+  size _ := none
+  noValue _ := false
 
 /-- The types the walk reads of the source: `+wrap` takes two `u8`s. -/
 def types : SourceTypes FTy where

@@ -242,7 +242,7 @@ root holds now. -/
 def sliceTarget (st : State σ) (ref : String) (mode : RangeMode) (lo hi : String) (t : RefTarget) :
     Option RefTarget :=
   (st.rootVer t.root).map fun ver =>
-    { t with ver, capture := .interval mode lo hi (some ref), projection := none }
+    { t with ver, capture := .interval mode lo hi (some ref), projection := st.projectionOf t.root }
 
 /-- A reference to the elements from `lo` up to `hi` of the run or the place
 the reference value `ref` refers to, each of whose paths it keeps, with its
@@ -262,7 +262,10 @@ def partTarget (st : State σ) (ref : String) (path : SPath) (t : RefTarget) : O
     match t.capture with
     | .plain => { t with ver, path := t.path ++ path }
     | .element parent below => { t with ver, capture := .element parent (below ++ path) }
-    | _ => { t with ver, capture := .element ref path, projection := st.projectionOf t.root }
+    | _ =>
+      let entriesLength := (t.entriesLength && path.isEmpty) || t.capture.isRun &&
+        ((st.tyOf ref).bind σ.referent).any (fun ty => σ.entriesLength ty path)
+      { t with ver, capture := .element ref path, projection := st.projectionOf t.root, entriesLength }
 
 -- spec STATE-3 711c05229c6e3288
 /-- A reference to the place `path` below what the reference value `ref`
@@ -744,7 +747,8 @@ root: that at the end of its path, or below an element of the run its parent
 refers to. -/
 def placeTy (st : State σ) (base : String) (t : RefTarget) : Option σ.Ty :=
   match t.capture with
-  | .element parent below => ((st.tyOf parent).bind σ.referent).bind fun ty => pathTy σ ty below
+  | .element parent below => ((st.tyOf parent).bind σ.referent).bind fun ty =>
+    if σ.entriesLength ty below then some (σ.int 64 false) else pathTy σ ty below
   | _ => (st.tyOf base).bind fun ty => pathTy σ ty t.path
 
 /-- Materialize one requested store version. An independent observation
@@ -761,7 +765,9 @@ def mapLeg (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget)
   else if isRange && us.any (fun reads => reads.all fun u => match u.term with
     | .measure (.deref _) "len" => true
     | _ => false) then (st, m, some ref)
-  else if !st.knownSelection m x ref t atEntry activation ver ||
+  -- A call's clause reads the actual scalar as an independent input.
+  -- A map number has no slot in the version of a projected formal.
+  else if t.entriesLength || !st.knownSelection m x ref t atEntry activation ver ||
       (!isRange && !t.capture.isSaved && !(st.placeTy ver t).any (σ.sameTy target)) then
     let fresh := st.unused ("observation " ++ name)
     let i : ReadInput := ⟨fresh, x, atEntry⟩
@@ -1051,6 +1057,14 @@ def formalReads (σ : StateSetting) (sig : EntrySig σ) (x : String) : FormalRea
 /-- The referent root of a reference parameter. -/
 def referentName (x : String) : String := x ++ "^"
 
+/-- The binding a root reached through a reference is the referent of: the
+binding `x` of a root `x^` (`referentName`), a reference parameter or an
+atomic statement's binding, which holds the reference. -/
+def referentBinding (r : String) : Option String :=
+  match r.toList.reverse with
+  | '^' :: rest => some (String.ofList rest.reverse)
+  | _ => none
+
 /-- A carried invariant is rewritten in its own binder frame. Formation
 uses the type of that binder and the declaration's constants. -/
 def carriedFormed (σ : StateSetting) (ctx : PlaceCtx σ.toRelSetting) (ty : σ.Ty)
@@ -1300,13 +1314,16 @@ def measuredName (st : State σ) (name : String) : String :=
 
 /-- An origin shared by several inputs keeps the conditions that all its
 routes imply. The route table retains the choices used at an arrival. -/
-private def mergeOrigin (origins : List (String × Cond)) (entry : String × Cond) :
+def mergeOrigin (origins : List (String × Cond)) (entry : String × Cond) :
     List (String × Cond) :=
   if let some old := origins.lookup entry.1 then
     origins.map fun e => if e.1 == entry.1 then (e.1, old.filter entry.2.contains) else e
   else origins ++ [entry]
 
-private structure ReadOrigins where
+/-- Where a reference value's targets are stored: the node or join its name
+leads to, and each node that stores targets of it with the conditions every
+route to that node has. -/
+structure ReadOrigins where
   source : String
   conditions : List (String × Cond)
 
@@ -1392,7 +1409,9 @@ def refReadAt (st : State σ) (ty : σ.Ty) (ref : String) (suffix : SPath) (orig
   else
     let path := target.capture.below ++ suffix
     guard ((!target.capture.isRun || startsAtOffset suffix) && st.isVer version && path.subscripts.all st.isVal &&
-      st.versionRead target.root target.path)
+      (st.versionRead target.root target.path ||
+        (suffix.isEmpty && m.isNone && target.projection.isSome && target.path.isEmpty &&
+          st.measureKnown target.root target.path "len" && target.entriesLength)))
     return { target, version, path, origin, source := some (st.rangeSource target.root (target.capture.source ref)) }
 
 /-- Resolve a path through the reference as it is now, then pair
@@ -1418,7 +1437,7 @@ def readThrough (st : State σ) (name ref : String) (path : SPath) : State σ :=
         return st.readVer name r.version r.path
     let sameReads := fun (r s : RefRead) =>
       r.origin == s.origin && r.version == s.version && r.path == s.path && r.source == s.source &&
-        r.target.cond == s.target.cond && r.target.choice == s.target.choice
+        r.target.cond == s.target.cond && r.target.choice == s.target.choice && r.target.path == s.target.path
     if let some older := st.nodes.find? (fun n => match n.kind with
       | .val (.refRead rs selected) => selected == selection && listSame sameReads reads rs && σ.sameTy ty n.ty
       | _ => false) then
@@ -1513,6 +1532,7 @@ def perform (st : State σ) : Act σ → State σ
   | .write root place w ver => st.write root (place.canonical st.canon) (st.canonWrite w) ver
   | .through ref place w ver =>
     st.writeThrough ref (st.targetsOf st.nodes.length ref) (place.canonical st.canon) (st.canonWrite w) ver
+      { locs := st.locationsOf }
   | .branch c truth site => st.branch c truth site
   | .arm s arms k site => st.arm s arms k site
   | .atomic root ver ty site => st.atomicEntry root ver ty site
@@ -1631,6 +1651,19 @@ row made is that it holds the truth type's variant `True`. -/
 def truthOperands (st : State σ) (r : String) (args : List String) : Bool :=
   (σ.rowTruth r).isNone || args.all fun x => (st.tyOf x).any (σ.sameTy σ.truth)
 
+/-- Whether the two operands of a comparison row are of one type: `==` and `!=`
+take (T, T), T an equality type [OP-16], and the four integer orders two values
+of one integer type [OP-17]. The relation a branch states of the row compares
+the numbers alone, which are the row's answer only where the types are one. -/
+def comparedOperands (st : State σ) (r : String) (args : List String) : Bool :=
+  (σ.rowCmp r).isNone || match args with
+    | [a, b] => (st.tyOf a).any fun ty => (st.tyOf b).any (σ.sameTy ty)
+    | _ => true
+
+/-- Whether the operands of a row have the types its relation reads them at. -/
+def operandTypes (st : State σ) (r : String) (args : List String) : Bool :=
+  st.truthOperands r args && st.comparedOperands r args
+
 end State
 
 /-- Whether the parameters that the referents' observations read, those a
@@ -1654,14 +1687,17 @@ state and of no form a transfer gives what it makes by; each name it reads
 subscript) stands for a value of the state, each root it reads or writes is
 a root of the state and each name in scope it reads is one; each term it
 carries (an arm's literal, a formation's extent) reads only values of the
-state; each operand of a truth row has the truth type; the names a counted
+state; each operand of a truth row has the truth type, and the two of a
+comparison one type; the names a counted
 binder's edge reads are no named constant's [TYPE-6]; a binding's root
 is no root of the state; a write's state, and that of a run of a referent's
 storage, still has the parameters its referents' observations read
 (`State.formalsRooted`); a write below a referent root, and a reference formed
 there, are where the parameter still has what it was passed
-(`State.passedKept`); and a run of a range formal's root itself is a part of
-the run its reference names. No transfer checks the
+(`State.passedKept`); a run of a range formal's root itself is a part of
+the run its reference names; and a part of a run is of one whose place every path
+gives, and has its type [REF-4], as a slice is. A write through a reference has no
+target that may be a length of selected entries (`RefTarget.writable`). No transfer checks the
 names it is given, so a step's state is only what its acts' formation
 makes it. -/
 def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
@@ -1672,7 +1708,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
         | .index _ :: _ => true
         | _ => false
   | .readThrough name ref path => st.fresh name && (st.refReads ref path).isSome && st.placesKnown ref
-  | .row name r args _ => st.fresh name && args.all st.readsVal && st.truthOperands r (args.map st.canon)
+  | .row name r args _ => st.fresh name && args.all st.readsVal && st.operandTypes r (args.map st.canon)
   | .construct name _ fields _ => st.fresh name && fields.all fun f => st.readsVal f.2
   | .measureThrough name ref path m => st.fresh name && (st.refReads ref path (some m)).isSome && st.placesKnown ref
   | .measureAt name root path _ =>
@@ -1697,13 +1733,14 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
       | .plain | .formal _ | .saved _ | .element .. => false
       | .interval mode _ _ (some parent) =>
         let ts := st.targetsOf st.nodes.length parent
-        !ts.isEmpty && ts.all fun t =>
+        !ts.isEmpty && st.placesKnown parent && (st.tyOf (st.canon parent)).any (σ.sameTy ty) && ts.all fun t =>
           t.root == root && t.path == path.canonical st.canon && t.capture.mode? == some mode
       | _ => (st.formal? root).isNone || st.formalsRooted && ((st.projectionOf root).isNone || !path.isEmpty))
   | .refPart name ref path ty =>
     let targets := st.targetsOf st.nodes.length ref
     st.fresh name && st.readsVal ref && path.subscripts.all st.readsVal && !targets.isEmpty && st.placesKnown ref &&
-      targets.all fun t => (!t.capture.isRun || State.startsAtOffset path) &&
+      targets.all fun t => (!t.capture.isRun || State.startsAtOffset path ||
+        ((st.tyOf (st.canon ref)).bind σ.referent).any (fun ty => σ.entriesLength ty path)) &&
         (st.partTarget (st.canon ref) path t).any fun part => st.placeFormed part ty
   | .slice name len ref mode lo hi ty e =>
     let targets := st.targetsOf st.nodes.length ref
@@ -1726,7 +1763,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
         (if t.capture == .plain then st.capturePath t.root (t.path ++ place)
          else st.capturePath t.root t.path && (t.capture.below ++ place).subscripts.all st.readsVal &&
           (((st.tyOf (st.canon ref)).bind σ.referent).bind (pathTy σ · place)).isSome) &&
-        (!t.capture.isRun || State.startsAtOffset place)) &&
+        ((!t.capture.isRun || State.startsAtOffset place) && t.writable)) &&
       ((List.range targets.length).all fun i =>
         st.fresh (ver ++ "#" ++ toString i) && st.fresh (ver ++ "?" ++ toString i)) &&
       st.formalsRooted && st.placesKnown ref
@@ -1782,13 +1819,14 @@ variable {σ : StateSetting}
 its name would change the root's content. A branch expands a row's
 operands and a whole read reuses a stored value directly. Both can put
 these names in facts, so they must name values. The branch states an operand
-of a truth row as a relation, so it has the truth type. A reusable read, including
+of a truth row as a relation, so it has the truth type, and a comparison row as
+the comparison of its operands, so they have one type. A reusable read, including
 one occupying its canonical name, must carry the selected type; that of an
 element of a run has the type its reference gives an element. -/
 def nodeKinds (st : State σ) : Bool :=
   st.roots.all (fun rv => st.isVer rv.2) &&
     st.nodes.all fun n => match n.kind with
-      | .val (.row r args) => args.all st.isVal && st.truthOperands r args
+      | .val (.row r args) => args.all st.isVal && st.operandTypes r args
       | .val (.construct _ fields) => fields.all fun f => st.isVal f.2
       | .ver (.value x) => st.isVal x && (st.tyOf x).any (σ.sameTy n.ty)
       | .val (.read ver path) =>
@@ -1802,7 +1840,7 @@ def nodeKinds (st : State σ) : Bool :=
 /-- A state is well formed when its nodes' names are distinct, each node
 reads only older nodes, roots name versions, row operands, a construction's
 fields and the operand of a `.value` version name values, a truth row's operands of the
-truth type (`nodeKinds`), no node
+truth type and a comparison row's of one type (`nodeKinds`), no node
 has the name of a named const, each fact
 reads only values of the state, named consts and its own bound variables,
 each bound variable where a binder before the read binds it

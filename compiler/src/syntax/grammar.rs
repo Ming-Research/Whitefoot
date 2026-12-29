@@ -1,14 +1,10 @@
 //! Immutable grammar and strong-LL(2) production data of the active
-//! specification and of the redesigned one, whose rules run beside it.
+//! specification.
 //!
 //! This module contains no parser and grants no syntax or semantic authority.
-//! Cargo derives its arrays from the two specifications' normative EBNF. The
-//! two grammars share one node arena and one `Production` type: a node
-//! identity belongs to one of them, and a production's root, its owning rule
-//! and the inventories ask which rule set's grammar is meant.
+//! Cargo derives its arrays from the specification's normative EBNF.
 
 use crate::syntax::terminal::{ALL_TERMINAL_PREDICATES, FixedTerminal, TerminalPredicate};
-use crate::RuleSet;
 
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/grammar_tables.rs"));
@@ -16,32 +12,10 @@ mod generated {
 
 pub use generated::Production;
 
-/// The tables of one grammar that are not in the shared node arena.
-///
-/// `roots` and `owners` are indexed by [`Production::index`]; a production the
-/// grammar does not have is absent from both.
-pub(crate) struct GrammarTables {
-    productions: &'static [Production],
-    roots: &'static [Option<GrammarNodeId>; Production::COUNT],
-    owners: &'static [Option<RuleOwner>; Production::COUNT],
-    diagnostic_order: &'static [LookaheadPredicate],
-    /// The grammar's first decision and its decision count.
-    #[cfg_attr(not(test), allow(dead_code))]
-    decisions: [usize; 2],
-}
-
-fn tables(rules: RuleSet) -> &'static GrammarTables {
-    match rules {
-        RuleSet::Active => &generated::GRAMMAR_TABLES[0],
-        RuleSet::Draft => &generated::GRAMMAR_TABLES[1],
-    }
-}
-
-/// One grammar's decisions, in source order.
+/// The grammar's decisions, in source order.
 #[cfg(test)]
-pub(crate) fn decisions(rules: RuleSet) -> &'static [Decision] {
-    let [start, len] = tables(rules).decisions;
-    &generated::DECISIONS[start..start + len]
+pub(crate) fn decisions() -> &'static [Decision] {
+    &generated::DECISIONS
 }
 
 /// The numbered rule containing a production's unique definition.
@@ -61,7 +35,7 @@ pub enum RuleOwner {
     Const2,
     /// EFF-1 effect-row grammar.
     Eff1,
-    /// The redesigned REL-1's contract, invariant and relation grammar.
+    /// REL-1's contract, invariant and relation grammar.
     Rel1,
 }
 
@@ -100,7 +74,7 @@ pub enum LookaheadPredicate {
     SourceEnd,
 }
 
-/// Dense identity of one source-EBNF node of one of the two grammars.
+/// Dense identity of one source-EBNF node.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GrammarNodeId(u16);
 
@@ -417,18 +391,16 @@ impl SelectRow {
 }
 
 impl Production {
-    /// Returns the root source-EBNF node for this production in the grammar
-    /// `rules` read, when that grammar has the production.
+    /// Returns the root source-EBNF node for this production.
     #[must_use]
-    pub fn root(self, rules: RuleSet) -> Option<GrammarNodeId> {
-        tables(rules).roots[self.index()]
+    pub fn root(self) -> GrammarNodeId {
+        generated::ROOTS[self.index()]
     }
 
-    /// Returns the numbered rule containing this production in the grammar
-    /// `rules` read, when that grammar has the production.
+    /// Returns the numbered rule containing this production.
     #[must_use]
-    pub fn owner(self, rules: RuleSet) -> Option<RuleOwner> {
-        tables(rules).owners[self.index()]
+    pub fn owner(self) -> RuleOwner {
+        generated::OWNERS[self.index()]
     }
 
     /// Reports whether this production is a grammar start: `program` for
@@ -441,11 +413,10 @@ impl Production {
     }
 }
 
-/// Returns every production of the grammar `rules` read, in
-/// specification-definition order.
+/// Returns every production, in specification-definition order.
 #[must_use]
-pub fn productions(rules: RuleSet) -> &'static [Production] {
-    tables(rules).productions
+pub fn productions() -> &'static [Production] {
+    &generated::PRODUCTIONS
 }
 
 /// Returns one checked grammar node.
@@ -476,11 +447,10 @@ fn select_atom(index: u16) -> Option<SelectAtom> {
     generated::SELECT_ATOMS.get(usize::from(index)).copied()
 }
 
-/// Returns all terminal predicates of the grammar `rules` read, in first
-/// source-grammar occurrence order.
+/// Returns all terminal predicates, in first source-grammar occurrence order.
 #[must_use]
-pub fn diagnostic_terminal_order(rules: RuleSet) -> &'static [LookaheadPredicate] {
-    tables(rules).diagnostic_order
+pub fn diagnostic_terminal_order() -> &'static [LookaheadPredicate] {
+    &generated::DIAGNOSTIC_ORDER
 }
 
 /// The child sequence of one [PRE-1] declaration head: `fn_sig`'s generated
@@ -491,8 +461,8 @@ pub fn diagnostic_terminal_order(rules: RuleSet) -> &'static [LookaheadPredicate
 /// Reusing these generated nodes introduces no grammar datum or source item
 /// production. Only the prelude reader uses this sequence; an interface
 /// member's ordinary `fn_sig` still admits no generic header.
-pub(crate) fn prelude_signature_children(rules: RuleSet) -> Option<Vec<GrammarNodeId>> {
-    let signature = grammar_node(Production::FnSig.root(rules)?)?;
+pub(crate) fn prelude_signature_children() -> Option<Vec<GrammarNodeId>> {
+    let signature = grammar_node(Production::FnSig.root())?;
     if !matches!(signature.kind(), GrammarNodeKind::Sequence) {
         return None;
     }
@@ -504,7 +474,7 @@ pub(crate) fn prelude_signature_children(rules: RuleSet) -> Option<Vec<GrammarNo
     {
         return None;
     }
-    let header = optional_generics_node(rules)?;
+    let header = optional_generics_node()?;
     let mut children = vec![*name, *identifier, header];
     children.extend_from_slice(rest);
     Some(children)
@@ -520,8 +490,8 @@ fn is_terminal(node: GrammarNodeId, predicate: TerminalPredicate) -> bool {
 
 /// `fn_decl`'s own `generics?` node, found in the generated tables rather
 /// than written down, so a grammar amendment moves it without editing this.
-fn optional_generics_node(rules: RuleSet) -> Option<GrammarNodeId> {
-    grammar_node(Production::FnDecl.root(rules)?)?
+fn optional_generics_node() -> Option<GrammarNodeId> {
+    grammar_node(Production::FnDecl.root())?
         .children()
         .iter()
         .copied()

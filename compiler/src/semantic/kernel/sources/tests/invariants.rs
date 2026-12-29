@@ -29,7 +29,7 @@ use crate::semantic::kernel::sources::audit::audit;
 use crate::semantic::kernel::sources::derivation::{Derivation, Judged, type_interval};
 use crate::semantic::kernel::sources::obligations::{self, OwnKind, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Place, TypeSite};
-use crate::semantic::kernel::sources::{Answer, Claim, Drafted, ExitAnswer, Goal, Slot, Sources};
+use crate::semantic::kernel::sources::{Answer, Claim, OwnGoal, ExitAnswer, Goal, Slot, Sources};
 use crate::semantic::kernel::state::facts::{ClauseName, ClauseRoot, Fact, relation_keys};
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::values::{Step, ValueId};
@@ -90,8 +90,7 @@ const RESET: &str = "struct Tally {\n  n: u64;\n  invariant few(tally): tally.n 
 /// carries `Leaf`'s through a part [SHARE-2, INV-2].
 const SHELF: &str = "struct Shelf {\n  leaf: Leaf;\n}\n\nfn wipe(shelf: Shared<Shelf>) -> result: u64 pure waits {\n  atomic c = &shelf {\n    set c^.leaf.v = 0_u64;\n  }\n  return 0_u64;\n}\n";
 
-/// A range header invariant written before an affine one: the active
-/// checker records only the affine one [RANGE-1].
+/// A range header invariant written before an affine one: only the affine one has a shared record.
 const BUILT: &str = "fn fill(cells: &Array<u64, 4>) -> r: unit writes(cells) {\n  for (\n    i in 0_u64..4_u64,\n    invariant forall built(q in 0_u64..i): cells^[q] == q,\n    invariant capped: i <= 4_u64\n  ) {\n    set cells^[i] = i;\n  }\n  return unit;\n}\n";
 
 /// An ordinary loop with three next-header inputs, in source order: a
@@ -204,18 +203,18 @@ fn local_root(kept: &KeptForm, statement: usize) -> IrRootId {
     root(&kept.form, IrRootKey::Storage(CheckedPlaceRoot::Binding(*binding)))
 }
 
-/// The goals of the carried set that answer no record of the active checker.
-fn unrecorded(sources: &Sources) -> impl Iterator<Item = &Drafted> {
+/// The goals of the carried set that answer no shared record.
+fn unrecorded(sources: &Sources) -> impl Iterator<Item = &OwnGoal> {
     sources
-        .drafted()
-        .filter(|drafted| drafted.carried.as_ref().is_some_and(|carried| !sources.keys.contains(&carried.key)))
+        .own_goals()
+        .filter(|own_goal| own_goal.carried.as_ref().is_some_and(|carried| !sources.keys.contains(&carried.key)))
 }
 
 /// The claims of the goals of the carried set at `at` that answer no record.
-fn carried_drafts(sources: &Sources, at: Point) -> Vec<Claim> {
+fn carried_goals(sources: &Sources, at: Point) -> Vec<Claim> {
     unrecorded(sources)
-        .filter(|drafted| drafted.point == at)
-        .map(|drafted| drafted.answer.goal.claim.clone())
+        .filter(|own_goal| own_goal.point == at)
+        .map(|own_goal| own_goal.answer.goal.claim.clone())
         .collect()
 }
 
@@ -439,10 +438,9 @@ fn carried_invariants_hold_from_the_entry_after_the_written_requirements() {
     });
 }
 
-/// [REL-3] a call owes its callee's carried requirements: the record the
-/// active checker forms for a struct's own invariant is answered over the
-/// argument's referent before the call, and each part's invariant, which
-/// has no record, is a goal in the carried set's order.
+/// [REL-3] a call owes its callee's carried requirements: the shared record of a struct's own
+/// invariant is answered over the argument's referent before the call, and each part's invariant,
+/// which has no record, is a goal in the carried set's order.
 #[test]
 fn a_call_owes_its_callees_carried_requirements() {
     let items = format!("{LEAVES}{NEED}");
@@ -462,7 +460,7 @@ fn a_call_owes_its_callees_carried_requirements() {
         let answer = one_answer(kept, sources, RecordKind::CarriedRequirement);
         assert_eq!(answer.goal.claim, at_most_claim(leaf_v, 9), "the record's invariant over leaf");
         assert_eq!(
-            carried_drafts(sources, at),
+            carried_goals(sources, at),
             vec![at_most_claim(pad, 4), at_most_claim(top_leaf_v, 9), at_most_claim(mid_leaf_v, 9)],
             "top's parts' invariants, in the carried set's order"
         );
@@ -553,13 +551,13 @@ fn a_supplied_callee_owes_requirements_and_gives_no_carried_postcondition() {
             panic!("two calls: {calls:?}");
         };
         for at in [*placed_at, *taken_at] {
-            let drafted = carried_drafts(sources, at);
+            let goals = carried_goals(sources, at);
             assert!(
-                drafted.iter().any(|claim| matches!(
+                goals.iter().any(|claim| matches!(
                     claim,
                     Claim::Clause { roots, .. } if roots.iter().any(|(root, version, _)| *root == Root::Parameter(0) && *version == Version::Entry)
                 )),
-                "the window's elements' invariant before the call: {drafted:?}"
+                "the window's elements' invariant before the call: {goals:?}"
             );
             let after = next(at);
             let facts = state.facts(after).expect("facts");
@@ -603,7 +601,7 @@ fn a_generic_instance_carries_its_types_invariants() {
             _ => {
                 assert_eq!(owed, 0, "a type parameter carries nothing");
                 assert!(
-                    sources.drafted().all(|drafted| drafted.kind != OwnKind::CarriedInvariant),
+                    sources.own_goals().all(|own_goal| own_goal.kind != OwnKind::CarriedInvariant),
                     "{:?}",
                     sources.own_answers
                 );
@@ -655,24 +653,23 @@ fn a_range_postcondition_reads_each_version_of_a_written_referent() {
     });
 }
 
-/// [REL-3] a callee's range requirement is owed at the call as a clause
-/// whose parameter root stands for the argument's referent before the
-/// call; the active checker forms no record for it.
+/// [REL-3] a callee's range requirement is owed at the call as a clause whose parameter root stands
+/// for the argument's referent before the call; it has no shared record.
 #[test]
 fn a_range_requirement_is_a_clause_at_the_call() {
     with_sources_of(CELLS, "ask", &mut proved(), |kept, state, sources| {
         let (at, _, call) = call_of(kept, "need");
         let (window, path) = state.window(call, 0).expect("a window").expect("one place");
         let before = state.value_at(at, window, &path).expect("a value").expect("cells holds a value");
-        let drafted = sources
-            .drafted()
-            .filter(|drafted| drafted.kind == OwnKind::RangeRequirement && drafted.point == at)
+        let own_goal = sources
+            .own_goals()
+            .filter(|own_goal| own_goal.kind == OwnKind::RangeRequirement && own_goal.point == at)
             .collect::<Vec<_>>();
-        let [drafted] = drafted.as_slice() else {
+        let [own_goal] = own_goal.as_slice() else {
             panic!("one range requirement at the call: {:?}", sources.own_answers);
         };
-        let Claim::Clause { roots, at: read_at, .. } = &drafted.answer.goal.claim else {
-            panic!("a clause: {:?}", drafted.answer.goal);
+        let Claim::Clause { roots, at: read_at, .. } = &own_goal.answer.goal.claim else {
+            panic!("a clause: {:?}", own_goal.answer.goal);
         };
         assert_eq!(*read_at, at, "read before the call");
         let [(Root::Parameter(0), _, root)] = roots.as_slice() else {
@@ -731,8 +728,8 @@ fn a_certificate_is_judged_by_its_steps() {
             };
             assert_eq!(certified.name, "bounded");
             match &certified.verdict {
-                Ok(certificate::Outcome::Holds) => assert!(holds, "{certified:?}"),
-                Ok(certificate::Outcome::TargetNotDerived(_)) => assert!(!holds, "{certified:?}"),
+                certificate::Outcome::Holds => assert!(holds, "{certified:?}"),
+                certificate::Outcome::TargetNotDerived(_) => assert!(!holds, "{certified:?}"),
                 other => panic!("a verdict of the steps: {other:?}"),
             }
             let Slot::One(answer) = &sources.answers[*record as usize] else {
@@ -896,10 +893,9 @@ fn header_invariants_are_judged_as_one_batch_at_each_input() {
                 "header facts once the base batch is derived: {facts:?}"
             );
         }
-        // [STATE-5, DIAG-4] the base batch is judged before the body's
-        // goals, and the next-header batch after them, so the order the
-        // draft's acceptance reports the first failure in places each input's
-        // answer where the walk reaches it.
+        // [STATE-5, DIAG-4] the base batch is judged before the body's goals, and the next-header
+        // batch after them, so the order the specification's acceptance reports the first failure
+        // in places each input's answer where the walk reaches it.
         let body_order = form
             .function
             .obligations
@@ -1077,7 +1073,7 @@ fn an_atomic_exit_owes_the_held_states_invariants() {
             "no record owes Leaf's invariant through Shelf's part"
         );
         let owed = sources
-            .drafted()
+            .own_goals()
             .filter_map(|goal| goal.carried.as_ref())
             .map(|carried| (carried.position, carried.key.role.clone()))
             .collect::<Vec<_>>();
@@ -1086,7 +1082,7 @@ fn an_atomic_exit_owes_the_held_states_invariants() {
 }
 
 /// [STATE-5, REL-3] a range header invariant, which no record owes, is a
-/// member of its loop's batch in written order: drafted at each input,
+/// member of its loop's batch in written order: posed at each input,
 /// judged with no other member's instance there, and a clause of the
 /// header's values only once the base batch is derived.
 #[test]
@@ -1119,12 +1115,12 @@ fn a_range_header_invariant_is_a_member_of_its_loops_batch() {
             seen: Vec::new(),
         };
         let sources = form.sources(&mut state, &mut watching).expect("the sources form");
-        let drafted = sources
-            .drafted()
-            .filter(|drafted| drafted.kind == OwnKind::RangeHeaderInvariant)
-            .map(|drafted| drafted.point)
+        let points = sources
+            .own_goals()
+            .filter(|own_goal| own_goal.kind == OwnKind::RangeHeaderInvariant)
+            .map(|own_goal| own_goal.point)
             .collect::<Vec<_>>();
-        assert_eq!(drafted, vec![base_at, next_at], "drafted at the base input, then at the next-header one");
+        assert_eq!(points, vec![base_at, next_at], "judged at the base input, then at the next-header one");
         let mut built = None;
         for at in [base_at, next_at] {
             // The range member is the one clause judged at the input, and
@@ -1230,9 +1226,8 @@ fn next_header_answers_are_in_source_order() {
     });
 }
 
-/// The corpus test's audit over this module's fixtures, under both
-/// outcomes: every invariant record answered or listed, and every carried
-/// invariant no record owes a draft-only goal.
+/// The corpus test's audit over this module's fixtures, under both outcomes: every invariant record
+/// answered or listed, and every carried invariant no shared record owes a goal of an own record.
 #[test]
 fn the_invariant_fixtures_pass_the_audit() {
     let programs = [
@@ -1250,7 +1245,7 @@ fn the_invariant_fixtures_pass_the_audit() {
         (BUILT.to_owned(), vec!["fill"]),
         (SPIN.to_owned(), vec!["spin"]),
     ];
-    let (mut invariants, mut drafted) = (0, 0);
+    let (mut invariants, mut carried) = (0, 0);
     for (items, names) in &programs {
         let forms = forms_of(items, names);
         for name in names {
@@ -1263,10 +1258,10 @@ fn the_invariant_fixtures_pass_the_audit() {
                 let audit = audit(&mut state, &form.function, &sources).expect("the audit runs");
                 assert!(audit.defects.is_empty(), "{name}: {:?}", audit.defects);
                 invariants += audit.invariants;
-                drafted += audit.carried;
+                carried += audit.carried;
             }
         }
     }
     assert!(invariants > 0, "invariant records are answered");
-    assert!(drafted > 0, "carried invariants are drafted");
+    assert!(carried > 0, "no goal of a carried invariant was judged");
 }

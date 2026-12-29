@@ -153,6 +153,7 @@ impl<'f> State<'f> {
     pub(crate) fn known_integer(&self, value: ValueId) -> Option<i128> {
         match (self.values.node(value), self.constant_value(value)) {
             (Node::Constant(constant), _) => Some(*constant),
+            (Node::Identity { one, .. }, _) => Some(i128::from(*one)),
             (_, Some(CheckedValue::Integer { ty, bits })) => Some(integer_value(ty, bits)),
             _ => match self.declared_values(value)?.as_slice() {
                 [CheckedValue::Integer { ty, bits }] => Some(integer_value(*ty, *bits)),

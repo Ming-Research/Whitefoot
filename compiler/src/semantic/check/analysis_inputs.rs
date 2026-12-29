@@ -4,9 +4,10 @@
 
 use std::sync::{Arc, OnceLock};
 
+use super::generics::GenericParameter;
 use super::taken_names::TakenNames;
 use super::{CheckStop, CheckedFunctionInventory, TypeContext};
-use crate::semantic::analysis_form::{AnalysisInputs, ConstGenericNames, SourceNames, Taken};
+use crate::semantic::analysis_form::{AnalysisInputs, GenericNames, SourceNames, Taken};
 use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::kernel::sources::contracts::ContractTable;
 use crate::semantic::kernel::state::Types;
@@ -19,34 +20,30 @@ pub(super) struct Shared {
     /// analysis: the signatures' in their own pass, the bodies' in their
     /// checks.
     pub(super) contracts: Arc<ContractTable>,
-    /// Whether the build supplies each function instance's definition, by
-    /// its id, under the draft's rules or where a test records states, and
-    /// empty elsewhere.
+    /// Whether the build supplies each function instance's definition, by its id or where a test
+    /// records states, and empty elsewhere.
     pub(super) supplied: Vec<bool>,
     /// Whether the judgments of each function's written body are made at it
     /// and not at another instance of its declaration, by its id [OP-5,
     /// FN-2].
     pub(super) judge_conditions: Vec<bool>,
-    const_generics: ConstGenericNames,
+    generics: GenericNames,
     #[cfg(test)]
     cancel_state: Option<crate::semantic::model::CheckedType>,
 }
 
 impl TypeContext<'_> {
     pub(super) fn shared_inputs(&self, judge_conditions: Vec<bool>) -> Result<Shared, CheckStop> {
-        let supplied = if self.declarations.rule_set() == crate::RuleSet::Draft || records_states() {
-            self.signatures
-                .iter()
-                .map(|signature| self.supplied_definition(signature))
-                .collect::<Result<Vec<_>, _>>()?
-        } else {
-            Vec::new()
-        };
+        let supplied = self
+            .signatures
+            .iter()
+            .map(|signature| self.supplied_definition(signature))
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(Shared {
             contracts: Arc::new(self.contracts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()),
             supplied,
             judge_conditions,
-            const_generics: self.const_generic_names(),
+            generics: self.generic_names(),
             #[cfg(test)]
             cancel_state: if records_states() { standard_cancel_state(self) } else { None },
         })
@@ -81,13 +78,12 @@ impl TypeContext<'_> {
                 judged_at_template: &|id: FunctionId| {
                     !shared.judge_conditions.get(id.0 as usize).copied().unwrap_or(true)
                 },
-                const_generics: &shared.const_generics,
+                generics: &shared.generics,
             },
         })
     }
 
-    /// The types and const items of the unit, as the new checker's state
-    /// reads them.
+    /// The types and const items of the unit, as the checker's state reads them.
     pub(super) fn state_types(&self) -> Types<'_> {
         Types {
             nominals: &self.nominals,
@@ -97,9 +93,8 @@ impl TypeContext<'_> {
         }
     }
 
-    /// Opens the new checker's permission group of this inventory where a
-    /// compiler test records: its callee rows, types and each function's
-    /// boundary.
+    /// Opens the checker's permission group of this inventory where a compiler test records: its
+    /// callee rows, types and each function's boundary.
     #[cfg(test)]
     pub(super) fn open_permission_group(&self, functions: &[CheckedFunctionInventory], callees: &[EntailmentCallee]) {
         use crate::semantic::kernel::permission::{Boundary, recording};
@@ -115,18 +110,23 @@ impl TypeContext<'_> {
         recording::open_group(callees, self.state_types(), boundaries, self.nominals_holding_handles());
     }
 
-    /// The name each const generic of the unit is declared with.
-    pub(super) fn const_generic_names(&self) -> ConstGenericNames {
-        ConstGenericNames::new(
-            self.const_generic_types()
-                .filter_map(|(id, _)| Some((id, self.declarations.declaration_spelling(id).ok()?)))
+    /// The name each type and const generic of the unit is declared with.
+    pub(super) fn generic_names(&self) -> GenericNames {
+        GenericNames::new(
+            self.generic_parameters()
+                .filter_map(|parameter| match parameter {
+                    GenericParameter::Type { declaration, .. } | GenericParameter::Const { declaration, .. } => {
+                        Some((*declaration, self.declarations.declaration_spelling(*declaration).ok()?))
+                    }
+                    GenericParameter::Function { .. } => None,
+                })
                 .collect(),
         )
     }
 }
 
-/// The source text of a node, a function's name and a module's source, which
-/// the new checker's keys and payloads a compiler test forms name them by.
+/// The source text of a node, a function's name and a module's source, which the checker's keys and
+/// payloads a compiler test forms name them by.
 pub(super) struct CheckerNames<'t> {
     pub(super) tree: &'t TreeView<'t>,
     bundle: &'t crate::source::SourceBundle,
@@ -195,9 +195,8 @@ impl<'t> CheckerNames<'t> {
     }
 }
 
-/// Whether a compiler test records the new checker's states on this thread,
-/// whose fact sources read which definitions the build supplies, as they do
-/// under the draft's rules.
+/// Whether a compiler test records the checker's states on this thread, whose fact sources read
+/// which definitions the build supplies, as they do.
 #[cfg(test)]
 fn records_states() -> bool {
     crate::semantic::kernel::state::recording::current().is_some()
@@ -216,8 +215,20 @@ fn standard_cancel_state(types: &TypeContext<'_>) -> Option<crate::semantic::mod
     })
 }
 
-/// Never outside the compiler's own tests.
-#[cfg(not(test))]
-const fn records_states() -> bool {
-    false
+#[cfg(test)]
+impl TypeContext<'_> {
+    /// Gives the permission recording the source text of each node it names.
+    pub(super) fn spell_permission_nodes(&self) {
+        use crate::semantic::kernel::permission::recording::{Spelling, module_of, spell};
+        let tree = &self.declarations.tree;
+        spell(|node| {
+            let text = tree.path_spelling(node).ok()?;
+            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            let (display_path, line) = tree.source_line(node).ok()?;
+            Some(Spelling {
+                module: module_of(&display_path),
+                text: format!("`{text}` (line {line})"),
+            })
+        });
+    }
 }

@@ -1716,7 +1716,7 @@ fn main() -> status: std::process::ExitStatus pure {
             panic!("lex")
         };
         let TerminalOutcome::Complete(classified) =
-            classify_terminals(&lexed, lexed.source_bundle().rule_set().grammar_hash(), limits.terminals)
+            classify_terminals(&lexed, crate::ACTIVE_KERNEL_SPEC_HASH, limits.terminals)
         else {
             panic!("terminals")
         };

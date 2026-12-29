@@ -6,7 +6,7 @@
 use std::sync::PoisonError;
 
 use super::{CheckStop, TypeContext};
-use crate::semantic::analysis_form::DraftStop;
+use crate::semantic::analysis_form::FormStop;
 use crate::semantic::kernel::invariant::limit::{CarriedSet, Excess, Owner};
 use crate::semantic::kernel::invariant::positions::{LimitSite, OverLimit};
 use crate::semantic::kernel::relation::Step;
@@ -14,17 +14,14 @@ use crate::semantic::kernel::state::Types;
 use crate::semantic::model::{CheckedMode, CheckedNominalKind, CheckedType, FunctionId};
 use crate::semantic::{SemanticCompilerFailure, SemanticIssue, SemanticIssueKind, SemanticRule};
 use crate::syntax::NodeId;
-use crate::{Production, RuleSet};
+use crate::Production;
 
 impl TypeContext<'_> {
     /// [INV-2, REL-3] a construction a `const` initializer writes at `node`
     /// forms a value of `carrying` with no function around it, so the limit is
-    /// judged here under the draft's rules. A function's positions are
+    /// judged here. A function's positions are
     /// `over_limit`'s.
     pub(super) fn judge_constant_limit(&self, node: NodeId, carrying: CheckedType) -> Result<(), CheckStop> {
-        if self.declarations.rule_set() != RuleSet::Draft {
-            return Ok(());
-        }
         let types = Types {
             nominals: &self.nominals,
             elements: &self.elements,
@@ -43,13 +40,13 @@ impl TypeContext<'_> {
         Err(CheckStop::source_issue(self.over_limit_issue(&OverLimit { site, carrying: carrying.into(), mode: CheckedMode::Own, set })?))
     }
 
-    /// The verdict of a judgment the new checker stopped for `stop`: the
-    /// rejection of a type over the limit, at the instance of a callee the
-    /// call that requested it is named with, or the compiler's failure.
-    pub(super) fn draft_stop(&self, stop: &DraftStop) -> CheckStop {
+    /// The verdict of a judgment the checker stopped for `stop`: the rejection of a type over the
+    /// limit, at the instance of a callee the call that requested it is named with, or the
+    /// compiler's failure.
+    pub(super) fn form_stop(&self, stop: &FormStop) -> CheckStop {
         let over = match stop {
-            DraftStop::State(failure) => return (*failure).into(),
-            DraftStop::OverLimit(over) => over,
+            FormStop::State(failure) => return (*failure).into(),
+            FormStop::OverLimit(over) => over,
         };
         let stop = self.over_limit_issue(over).map_or_else(|stop| stop, CheckStop::source_issue);
         match over.site {
@@ -113,6 +110,7 @@ impl TypeContext<'_> {
                 allowed_paths: count(excess.allowance())?,
             },
             request: None,
+            further: Vec::new(),
             unformed: None,
         })
     }

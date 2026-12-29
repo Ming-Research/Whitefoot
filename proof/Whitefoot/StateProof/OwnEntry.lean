@@ -169,8 +169,8 @@ theorem written_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ
     intro y hy
     rw [hmode] at hy
     exact typed y (List.mem_flatten.2 ⟨_, List.mem_map.2 ⟨_, region_mem mem _, rfl⟩, hy⟩)
-  obtain ⟨ps, places, under⟩ := row_covers goes (whole plain) hmode sel (fits_take k fits) one (variants_take k vs) hc'
-    (ov_covers_trans cov hc) above parts
+  obtain ⟨ps, places, under⟩ := row_covers goes (whole plain) hmode sel (fits_take k fits) (.inl one)
+    (variants_take k vs) hc' (ov_covers_trans cov hc) above parts
   exact attributed_of hd capture (by rw [rootVer]; exact hty) mem plain places under
 
 end OwnEntry

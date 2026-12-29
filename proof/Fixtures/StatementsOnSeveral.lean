@@ -10,7 +10,7 @@ transitions. The root context creates the objects A and B, hands a context it
 starts a handle of each, and executes one statement on A that names B twice
 and A again beside it. The started context executes one statement on B alone,
 which sets B's state. Each `#guard` states what a sentence of
-`spec/next/kernel-spec.md` gives:
+`spec/kernel-spec.md` gives:
 
 - the statement counts as one handle of each object, however often it names it
   (EXEC-2), and all of these end where it completes;

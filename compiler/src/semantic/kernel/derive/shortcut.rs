@@ -2,22 +2,20 @@
 //! problem, the same decision [DER-1] on the part of the problem connected
 //! to the goal, answering proved where it finds that part contradictory.
 //!
-//! Its ground is DER-1's own: a set refuted at a level stays refuted there
-//! with literals, items and instances added. The part's
-//! literals are literals the problem gives with no case, its choices are
-//! the problem's choice of the goal's negation and the definitions of the
-//! combinations the part names, and each read it pairs is a
-//! read of the problem. A read the part's literals do not name is a plain
-//! atom there, which only takes read congruence away. So whatever part is
-//! taken, a part the decision refutes belongs to a problem the decision
-//! refutes, and the shortcut changes which work answers proved, never the
-//! outcome. A build with debug assertions judges the whole problem again
+//! DER-1's monotonicity in literals applies within one problem. Here the
+//! part also has fewer reads and definitions, and no join choice. A pair
+//! open only in the part already has a case settled by the whole's root
+//! literals. Trying it cannot make a join near in the part. The model's
+//! `DerPartRefutes` proves the implication for such parts and
+//! `DerPartShortcutSound` applies it after the ceilings (see
+//! `research/investigations/spec-redesign/S5-PREMISES/2089.md`).
+//! A build with debug assertions judges the whole problem again
 //! wherever the shortcut answers proved, and a difference is an internal
 //! failure (`derive::decide_with`).
 //!
 //! - It takes only the literals the problem gives with no case. A literal of
 //!   a choice's alternative or of a rule's conclusion holds in one case and
-//!   is not one of the set the sentence speaks of.
+//!   is not a given literal of the whole problem.
 //! - It answers only proved. Refuted needs the search of the negation's
 //!   problem first, and open is the search's own answer.
 //! - It is tried only on a problem within the ceilings [DER-2], so a problem
@@ -30,7 +28,6 @@
 use std::collections::BTreeMap;
 
 use super::literal::{AtomId, Lin, Literal};
-use super::phases::{self, Phase};
 use super::search::{Choice, Given, Problem, Work};
 use super::theory::AtomKind;
 
@@ -47,8 +44,7 @@ pub(crate) enum Shortcuts {
 /// trials of cases, with the decision's work; `None` where the part would be
 /// the whole problem, which the search decides anyway.
 pub(crate) fn decide(problem: &Problem, negated: &[Vec<Literal>]) -> Option<(bool, Work)> {
-    let part = phases::time(Phase::Part, || part(problem, negated))?;
-    Some(phases::time_decision(|| part.contradictory()))
+    Some(part(problem, negated)?.contradictory())
 }
 
 /// The part of the problem `problem`, with the goal's negation `negated`

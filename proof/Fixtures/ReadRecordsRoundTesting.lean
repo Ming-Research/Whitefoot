@@ -4,7 +4,7 @@ import Fixtures.ReadForms
 # A record written back as source
 
 The expected value is the source itself, by the productions GRAM-2 to GRAM-5,
-CONST-1, CONST-2, EFF-1 and REL-1 of `spec/next/kernel-spec.md`. `Back` writes
+CONST-1, CONST-2, EFF-1 and REL-1 of `spec/kernel-spec.md`. `Back` writes
 an item's view as the grammar writes it, without the reader, and `flat` joins
 the tokens of the item's tree. A field the reader drops, puts in another order
 or gives to another part makes the two texts differ. DIAG-1 gives a node the

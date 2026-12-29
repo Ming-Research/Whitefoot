@@ -6,7 +6,7 @@ import Whitefoot.ReadRecords.Program
 # What the item reader gives each form of the grammar
 
 Each case is a source text and the record view written by hand from the
-draft's grammar and the view's documentation. The views are compared without
+specification's grammar and the view's documentation. The views are compared without
 their spans, which section C of `lake exe runs` compares on the conformance
 cases. The texts of all the cases together take every alternative of every
 production, every optional part and every repetition both ways (`untaken`), so

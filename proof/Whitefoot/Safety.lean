@@ -2,6 +2,7 @@ import Whitefoot.StateJudgments
 import Whitefoot.StateStatements
 import Whitefoot.StatementsL3
 import Whitefoot.SourceSites
+import Whitefoot.MemberView
 import Whitefoot.LaunchViews
 import Whitefoot.SourceViews
 import Whitefoot.Realize
@@ -166,6 +167,11 @@ the rows of its overlap sites. -/
 def code (src : SourceProgram) : SiteCode :=
   { base := { source := R.source src, params := R.params src }, sites := R.sites src }
 
+/-- Whether a point stands in a function of the program's source. A frame at
+any other point runs a definition the build supplies, in which the checker
+records no state. -/
+abbrev InSource (src : SourceProgram) (pt : SourcePt) : Prop := (R.source src).has pt
+
 /-- The symbolic code of a program [STATE-1], which part L8 reads from the
 same source. -/
 def symbolic (src : SourceProgram) : SrcCode (R.setting src) :=
@@ -191,7 +197,7 @@ derivation does not derive is among the rejections, so nothing is accepted
 unproved. A projection that leaves out a reachable point or a call, or has a
 step its states do not follow, gives no verdict, so it accepts nothing
 (`complete`); the theorems over accepted programs then say nothing of a program whose steps these definitions cannot
-yet express, though the draft may accept it. A call that `spawn` starts owes
+yet express, though the specification may accept it. A call that `spawn` starts owes
 its callee's requirements at its start, as every other call does where it is
 made (`requirements`). Every other obligation the states decide, of an
 operation, a subscript, a run, an end, an invariant and an entry, is derived
@@ -253,13 +259,15 @@ theorem stepStrand_started (c : Started C) (env : Env) (m : Machine P) (s : Stra
     stepStrand c env m s = stepStrand c.code env m s :=
   stepStrand_of_rows (fun _ _ => rfl) env m s
 
+theorem stepBy_started (c : Started C) (env : Env) (m : Machine P) (s : StrandId) :
+    stepBy c env m s = stepBy c.code env m s := by
+  unfold stepBy
+  rw [stepStrand_started]
+
 theorem stepAt_started (c : Started C) (env : Env) (m : Machine P) (src : StepSource) :
     stepAt c env m src = stepAt c.code env m src := by
   cases src with
-  | strand s =>
-    show stepBy c env m s = stepBy c.code env m s
-    unfold stepBy
-    rw [stepStrand_started]
+  | strand s => exact stepBy_started c env m s
   | host s => rfl
   | terminate => rfl
 
@@ -341,6 +349,30 @@ def ResultMeets (σ : StateSetting) (sig : EntrySig σ) (ty : σ.Ty) (params : L
 def hostWritten (store : Store) (writes : List (Place × Held)) : Store :=
   writes.foldl (fun s x => (s.put x.1 (some x.2)).getD s) store
 
+/-- The places selected by whole host write parameters, in row order, with
+the type of each write. A range contributes its elements in capture order,
+including none for an empty range, as in chapter 7's `hostWriteTargets`. -/
+def hostTargets? (σ : StateSetting) (params : List (RootEntry σ.toRelSetting))
+    (names : List String) : Option (List (Place × σ.Ty)) := do
+  let groups : List (List (Place × σ.Ty)) ← names.mapM fun x => do
+    let e ← params.find? (·.name == x)
+    let ty ← σ.referent e.ty
+    match e.held with
+    | .ref p _ => return [(p, ty)]
+    | .range _ es _ =>
+      let el ← σ.element ty
+      return es.map (·, el)
+    | .owned _ => none
+  return groups.flatten
+
+/-- Each value written is owned and has the type of its individual target.
+A shorter answer writes just the corresponding prefix [HOST-2], and a value
+beyond the last target goes nowhere. -/
+def hostWritesFit (σ : StateSetting) (targets : List (Place × σ.Ty)) (values : List Held) : Bool :=
+  (targets.zip values).all fun ((_, ty), v) => match v with
+    | .owned _ => typedHeld σ v ty
+    | _ => false
+
 section Conditions
 
 variable {C P : Type} [Code C P]
@@ -397,7 +429,15 @@ appendix permits (`permits`); the outcome of each host call and each value it
 writes through the call's arguments is an owned value of its declared type,
 holding no reference, and the outcome meets the postconditions; and each
 other input value is of the type the row that receives it declares. The
-status a termination carries is an owned value. -/
+status a termination carries is an owned value.
+
+The declared type of a written value is that of the place it goes to
+(`hostTargets?`): the referent of the parameter the row writes through, and of
+a range the element's, for each element the argument selects. The types of the
+parameters are part of the boundary [FN-1], the host writes only through its
+arguments within the row [HOST-3], and the definition that makes the call
+implements its declaration as a body of the language would [SCOPE-3], whose
+writes are of the places' types. -/
 structure HostMeets (permits : HostPermits) (σ : StateSetting) (hist : Array Event → σ.History)
     (declaration : String → Option (EntrySig σ × σ.Ty × List σ.Ty))
     (arguments : P → ActId → Store → List (RootEntry σ.toRelSetting)) (inputTy : P → Option σ.Ty)
@@ -411,7 +451,8 @@ structure HostMeets (permits : HostPermits) (σ : StateSetting) (hist : Array Ev
     declaration fn = some (sig, ty, written) →
     let call := (m.counts f.origin).hostCalls
     let values := env.inputs.hostWrites f.origin call
-    (∀ x ∈ values.zip written, (∃ w, x.1 = .owned w) ∧ typedHeld σ x.1 x.2 = true) ∧
+    (∀ targets, hostTargets? σ (arguments f.point f.act store) ((σ.rowWrites sig.fn).map (·.1)) = some targets →
+        hostWritesFit σ targets values = true) ∧
       ResultMeets σ sig ty (arguments f.point f.act store) (.binding f.act sig.contract.result) store
         (hostWritten store ((writes.map st.reached).zip values)) (hist m.trace)
         (env.inputs.hostOutcome f.origin call)
@@ -539,18 +580,22 @@ def NeverStuckAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :
   ∀ m, Reaches (R.code src) env (R.startOf src start) m →
     ∀ s why, stepStrand (R.code src) env m s ≠ .stop (.stuck why)
 
-/-- Every arrival of every execution of the program from `start` under `env`
-that overlaps no members (`NoneTaken`) is at a point with a recorded state, and
-that state covers it: under the valuation STATE-1 gives the arrival, each
+/-- Every arrival in a function of the source, in every execution of the program
+from `start` under `env` that overlaps no members (`NoneTaken`), is at a point
+with a recorded state, and that state covers it: under the valuation STATE-1 gives the arrival, each
 root's version is what the store holds and each fact whose condition holds is
-true (`Covers`). A member that overlaps an earlier one may arrive before the
+true (`Covers`). The checker records nothing in a definition the build supplies,
+so nothing is said of an arrival there (`InSource`). A member that overlaps an earlier one may arrive before the
 earlier one has written, so nothing is said of an execution once it overlaps
 members; `NeverStuckAt` and `RaceFreeAt` speak of it all the same, and PAR-1
-says what every place holds at the end of the members. -/
+says what every place holds at the end of the members. The states are of the
+source's statements, so the arrivals are read as those have them
+(`Machine.asStatements`): a member run in order is a statement of the activation
+that reached its site [PAR-1, PAR-2]. -/
 def FactsHoldAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
   ∀ ms, ExecutionFrom (R.code src) env (R.startOf src start) ms → (∀ m ∈ ms, NoneTaken m) →
     ∀ x ∈ arrivalsOf (R.setting src) (R.history src) (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens
-        referentBinding (fromStart ms),
+        referentBinding (fromStart (ms.map (Machine.asStatements (R.code src)))), R.InSource src x.1 →
       ∃ st, R.stateAt src (SPt.of x.1) = some st ∧ Covers (R.setting src) st x.2
 
 /-- No machine the program's execution reaches from `start` under `env` has a

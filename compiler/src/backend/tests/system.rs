@@ -54,7 +54,7 @@ pub(super) fn with_ir_layout<R>(
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        lexed.source_bundle().rule_set().grammar_hash(),
+        crate::ACTIVE_KERNEL_SPEC_HASH,
         TerminalLimits {
             max_tokens: LEX_LIMITS.max_tokens,
         },
@@ -265,18 +265,18 @@ fn behavior_actuals_preserve_ordinary_range_reference_calls_rows_and_contracts()
         );
         assert_eq!(
             compile_rejection(out_of_range.as_bytes()).rule_id(),
-            Some("FN-8")
+            Some("REL-6")
         );
-        // Two directions [FN-4] refuses: an actual whose row writes a path the
-        // formal does not declare, and an actual whose `requires` is stronger
-        // than the formal's. Dropping an `ensures` from the formal is the
+        // Two directions are refused: an actual whose row writes a path the
+        // formal does not declare [FN-4], and an actual whose `requires` is
+        // stronger than the formal's [REL-6]. Dropping an `ensures` from the formal is the
         // third direction and is *admitted* — [FN-4] asks the actual's
         // postcondition to be stronger, and an actual carrying one clause the
         // formal does not is exactly that — so the second negative narrows a
         // `requires` instead of an `ensures`.
-        for changed_formal in [
-            formal.replace(", writes(destination)", ""),
-            formal.replace("    requires end <= destination^.len;\n", ""),
+        for (changed_formal, rule) in [
+            (formal.replace(", writes(destination)", ""), "FN-4"),
+            (formal.replace("    requires end <= destination^.len;\n", ""), "REL-6"),
         ] {
             // FN-4 checks the binding itself, before any generic caller is
             // needed. Keeping the forwarding body out of these negatives
@@ -285,7 +285,7 @@ fn behavior_actuals_preserve_ordinary_range_reference_calls_rows_and_contracts()
             let mismatched = format!("{changed_formal}{actual}{COPY_BYTES_WRAPPER}");
             let mismatched = format!("{}\n", mismatched.trim_end());
             let failure = compile_rejection(mismatched.as_bytes());
-            assert_eq!(failure.rule_id(), Some("FN-4"), "{member}: {failure:?}");
+            assert_eq!(failure.rule_id(), Some(rule), "{member}: {failure:?}");
         }
     }
 }
@@ -322,7 +322,7 @@ fn opaque_drop_has_no_implicit_native_close() {
 #[test]
 fn generic_host_instances_call_one_host_symbol() {
     let source = include_bytes!(
-        "../../../../tests/conformance/cases/share-pos-map-release-reserve-read-handle.wf"
+        "../../../../tests/conformance/cases/share-pos-map-release-reserve-read-map.wf"
     );
     let llvm = super::emit(source);
     let symbol = "@wf_std.process.release_map_reserve";
@@ -356,7 +356,7 @@ fn generic_host_instances_call_one_host_symbol() {
 #[test]
 fn key_set_bytes_calls_the_retained_storage_bridge() {
     let source =
-        include_bytes!("../../../../tests/conformance/cases/share-pos-key-set-bytes-read.wf");
+        include_bytes!("../../../../tests/conformance/cases/share-pos-key-set-bytes-read-one-object.wf");
     let llvm = super::emit(source);
     assert!(llvm.contains("call i64 @wf__key_set_bytes(ptr "), "{llvm}");
     assert_eq!(

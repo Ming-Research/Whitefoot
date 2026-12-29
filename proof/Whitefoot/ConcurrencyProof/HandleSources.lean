@@ -220,7 +220,9 @@ theorem Only.life {y : StrandId} {o : ObjId} {r : Option Place} {ps : List Pendi
               rw [Machine.emit_store]
               refine Only.put (h.set (ob.kind.root o) (w := none) fun _ e => by cases e) put fun v e => ?_
               cases e
-              exact h.get get
+              intro z has
+              rw [Held.received_handleList] at has
+              exact h.get get z has
 
 theorem Only.close {y : StrandId} {hs : List ObjId} {p d : Place} {ps : List Pending}
     (h : Only K m.store) (ok : close m y hs p d = .ok (n, ps)) : Only K n.store := by
@@ -882,7 +884,7 @@ theorem Standing.control (h : Standing K u) (inv : FrameStep.Inv u) (mem : x ∈
       obtain ⟨g', hg, has⟩ := named
       exact ⟨g', List.mem_cons_of_mem _ (eq ▸ hg), has⟩
   | tail entry args rel =>
-    refine plain (ReplaySteps.tail_strands ok) (.row frames mode rfl rfl rfl fun i named => ?_)
+    refine plain (Strands.tail_strands ok) (.row frames mode rfl rfl rfl fun i named => ?_)
     obtain ⟨g, hg, has⟩ := named
     rcases List.mem_cons.mp hg with rfl | old
     · cases has

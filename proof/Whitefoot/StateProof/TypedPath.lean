@@ -673,11 +673,12 @@ theorem comes_from (w : Wrote tc rt s D t) {x : Sel}
       | range | measure => exact Or.inl (by rw [List.drop_succ_cons, List.drop_nil])
 
 /-- The place is a word of a window that a beginning of the path leads to in the
-store `s`, and the window has its type in the store `t`. -/
+store `s`, and the window has its type in the store `t`. `LengthRead` says how the part
+`y` reads it. -/
 def WordIn (tc : TypeCells T) (rt : Root → Option T) (val : Valuation) (s t : Store) (x : Sel) (ts : List (StepR T))
-    (z : Place) : Prop :=
-  ∃ k c b e i rest, StandsFrom tc val s x (ts.take k) (.one c) ∧ RowEdit.addressTy tc t rt c = some b ∧
-    tc.elem b = some e ∧ i ≠ Layout.slots ∧ z = c.below (i :: rest)
+    (y : ObservedPart) (z : Place) : Prop :=
+  ∃ k c b e r i rest, StandsFrom tc val s x (ts.take k) (.one c) ∧ RowEdit.addressTy tc t rt c = some b ∧
+    tc.elem b = some e ∧ ts[k]? = some r ∧ i ≠ Layout.slots ∧ LengthRead y r (i :: rest) ∧ z = c.below (i :: rest)
 
 /-- A word of a window the path passes in the later store is one of a window it
 leads to in the machine's, or lies below a place written since. -/
@@ -685,9 +686,10 @@ theorem word_before (w : Wrote tc rt s D t) {x : Sel}
     (fit : ∀ q ∈ x.places, ∀ c b v, q.covers c = true → RowEdit.addressTy tc s rt c = some b →
       ownedAt s c = some v → ∃ m, fitsF tc m b v [] = true)
     {u : T} {ts : List (StepR T)} (typed : FromTyped tc u x ts) (comes : ∀ q ∈ x.places, Comes tc rt s t q u) {n : Nat}
-    (keeps : KeepsAlong tc val t (SameHead tc s t) x (ts.take n)) {z : Place} (h : WordOn tc val t x (ts.take n) z) :
-    WordIn tc rt val s t x ts z ∨ ∃ d, Met tc val s D x ts d ∧ d.covers z = true := by
-  obtain ⟨k, c, r, a, i, rest, hc, vs, hr, hw, ha, hi, rfl⟩ := h
+    (keeps : KeepsAlong tc val t (SameHead tc s t) x (ts.take n)) {y : ObservedPart} {z : Place}
+    (h : WordOn tc val t x (ts.take n) y z) :
+    WordIn tc rt val s t x ts y z ∨ ∃ d, Met tc val s D x ts d ∧ d.covers z = true := by
+  obtain ⟨k, c, r, a, i, rest, hc, vs, hr, hw, ha, hi, read, rfl⟩ := h
   have low := stands_before (D := D) (fun r hr => typed.plain r (List.mem_of_mem_take (List.mem_of_mem_take hr)))
     (keeps.kept.take k) vs hc
   rw [List.getElem?_take] at hr
@@ -713,7 +715,7 @@ theorem word_before (w : Wrote tc rt s D t) {x : Sel}
         obtain ⟨e, elem, plain⟩ := elem
         by_cases free : Clear D c
         · rcases come with addr | ⟨_, two⟩ | leaf
-          · exact Or.inl ⟨k, c, b, e, i, rest, hs, (address_wrote w free).trans addr, elem, hi, rfl⟩
+          · exact Or.inl ⟨k, c, b, e, r, i, rest, hs, (address_wrote w free).trans addr, elem, hr, hi, read, rfl⟩
           · rw [two] at ha
             cases ha
           · rw [plain] at leaf
@@ -729,7 +731,7 @@ there, or at a word of a window the path leads to there. -/
 def FoundBefore (tc : TypeCells T) (rt : Root → Option T) (val : Valuation) (s t : Store) (D : List Place) (x : Sel)
     (ts : List (StepR T)) (y : ObservedPart) (z : Place) : Prop :=
   (LiesOn tc val s x ts y.prefixOnly z ∨ ∃ d, Met tc val s D x ts d ∧ d.covers z = true) ∨
-    y.descriptor = true ∧ WordIn tc rt val s t x ts z
+    y.descriptor = true ∧ WordIn tc rt val s t x ts y z
 
 /-- A part found on the path in the later store, taken back to the earlier one. -/
 theorem found_before (w : Wrote tc rt s D t) {x : Sel}

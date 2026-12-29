@@ -347,7 +347,7 @@ fn the_join_delivers_range_roots_and_routed_facts() {
             }
         }
         if name == "start" {
-            let needed = sources.drafted().find(|item|
+            let needed = sources.own_goals().find(|item|
                 item.kind == super::super::obligations::OwnKind::RangeRequirement).expect("range goal");
             let Claim::Clause { roots, .. } = &needed.answer.goal.claim else { panic!("a range requirement") };
             let (_, _, expected) = roots.iter().find(|(root, _, _)|
