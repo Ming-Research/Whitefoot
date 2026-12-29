@@ -22,12 +22,15 @@ theorem Valid.inside (h : Valid c pt) : SameFunction pt.fn pt.inside := by
   unfold Valid at h
   unfold SourcePt.inside
   split
-  · next m role =>
+  · rename_i role
+   
     rw [role] at h
     intro v eq
     cases eq
     exact h.1
-  · next _ _ _ role => rw [role] at h; exact h
+  · rename_i role
+    rw [role] at h
+    exact h
   · intro _ eq; cases eq
 
 theorem Valid.plain (fn : c.base.source.fn? pt.fn = some f) (plain : pt.caller = none)
@@ -38,12 +41,13 @@ theorem Valid.plain (fn : c.base.source.fn? pt.fn = some f) (plain : pt.caller =
 theorem Valid.next (fn : c.base.source.fn? pt.fn = some f) (named : w.fn = pt.fn)
     (plain : pt.caller = none) (phase : Phase c.base.params c.base.source f pt.pos pt.phase) :
     Valid c (w.next pt) := by
+  have lookup : c.base.source.fn? w.fn = some f := by rw [named]; exact fn
   unfold MemberAt.next
   split
   · next within =>
-    simp only [plain, Valid, named]
-    exact ⟨rfl, List.isPrefixOf_iff_prefix.mp within, f, fn, phase⟩
-  · exact ⟨rfl, List.prefix_refl _, f, by rw [named]; exact fn, Phase.low⟩
+    simp only [plain, Valid]
+    exact ⟨rfl, List.isPrefixOf_iff_prefix.mp within, f, lookup, phase⟩
+  · exact ⟨rfl, List.prefix_refl _, f, lookup, Phase.low⟩
 
 theorem Valid.back {inside : Option MemberAt} (fn : c.base.source.fn? pt.fn = some f)
     (same : SameFunction pt.fn inside) (plain : pt.caller = none)
