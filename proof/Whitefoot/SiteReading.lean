@@ -320,7 +320,7 @@ def capturedLength (p : SPos) (t : Tree) : Bool :=
   match measured? c.prm c.src t with
   | some (b, .elements) =>
     b.kids.length == 2 && (through? c.f p b).any fun r =>
-      c.tys.lookup r matches some (.ref (.run ..))
+      (c.tys.lookup r matches some (.ref (.run ..)))
   | _ => false
 
 /-- An access of use `u` of each place a `place` node may name. A place this
