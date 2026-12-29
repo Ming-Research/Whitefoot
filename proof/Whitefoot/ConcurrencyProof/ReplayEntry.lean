@@ -353,7 +353,7 @@ theorem memberReplayEntry : MemberReplayEntry := by
             · unfold CellPart.copy
               rw [one]
               simp [Store.placeExists, Store.rootExists, copyPlace, Place.binding, zVaried]
-            · exact here
+            · exact here.1
           exact ⟨present.trans copied.symm, StorePut.below_of same⟩
         ahead := fun i e a le he k hr away cmp => g.input.places i e a le he k hr away
           fun o fr present => absurd (objs o (by rw [fr] at cmp; exact cmp)).1 present

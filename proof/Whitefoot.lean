@@ -601,6 +601,7 @@ import Whitefoot.ConcurrencyProof.JoinOrder
 import Whitefoot.ConcurrencyProof.MemberJoin
 import Whitefoot.ConcurrencyProof.StepWalk
 import Whitefoot.ConcurrencyProof.ShiftWalk
+import Whitefoot.ConcurrencyProof.OrderedMembers
 import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.ConcurrencyProof.MemberBirths
 import Whitefoot.ConcurrencyProof.FrameStep
@@ -753,12 +754,18 @@ import Whitefoot.ConcurrencyProof.HandleDelivery
 import Whitefoot.ConcurrencyProof.StarterPlaces
 import Whitefoot.ConcurrencyProof.SourceMembers
 import Whitefoot.ConcurrencyProof.VariedStore
+import Whitefoot.ConcurrencyProof.VariedParts
 import Whitefoot.ConcurrencyProof.OperandRows
 import Whitefoot.ConcurrencyProof.AccumulatingRow
 import Whitefoot.ConcurrencyProof.CellRows
 import Whitefoot.ConcurrencyProof.VariedStep
 import Whitefoot.ConcurrencyProof.CellSteps
 import Whitefoot.ConcurrencyProof.CellRuns
+import Whitefoot.ConcurrencyProof.PartRuns
+import Whitefoot.ConcurrencyProof.PartRows
+import Whitefoot.ConcurrencyProof.PartComparison
+import Whitefoot.ConcurrencyProof.PartSteps
+import Whitefoot.ConcurrencyProof.PartActions
 import Whitefoot.ConcurrencyProof.HeldValues
 import Whitefoot.ConcurrencyProof.HeldRuns
 import Whitefoot.ConcurrencyProof.HeldRows
