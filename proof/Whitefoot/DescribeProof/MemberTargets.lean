@@ -124,15 +124,16 @@ theorem newTarget (h : Located b.code m) (rows : RowsStayLocalIn b env last)
     (refs : Refs b env m) (reach : Reaches b env (Machine.start b) m)
     (step : stepAt b env m src = some u) (rest : Reaches b env u last)
     {d : ActId} {n : String} (new : Mentions u (.binding d n)) (old : ¬ Mentions m (.binding d n)) :
-    ∃ x f fs, m.strand? src.concerns = some x ∧ x.pending = [] ∧ x.frames = f :: fs ∧ f.act = d := by
+    ∃ x f fs, m.strand? src.concerns = some x ∧ x.pending = [] ∧ x.frames = f :: fs ∧ f.act = d ∧
+      ∃ v, FromRow b m x v ∧ ∃ p ∈ v.places, p.root = .binding d n := by
   obtain ⟨r, v, read, p, hp, root⟩ := new
-  rcases FrameReach.taken h.inv.inv h.inv.nd h.inv.org step with
+  rcases FrameReach.takenWithRows h.inv.inv h.inv.nd h.inv.org step with
     ⟨_, eq⟩ | ⟨x, X, added, gone, B, look, _, more⟩
   · rw [eq] at read
     exact absurd ⟨r, v, read, p, hp, root⟩ old
   have feeds := (more (supplied rows refs reach step rest x look)).1
   rcases feeds r v read (fun e => by rw [e] at hp; cases hp) with was |
-      ⟨a, ks, A, _, _, top, clear, _, _, named⟩
+      ⟨a, ks, A, _, _, top, clear, _, _, named, row⟩
   · exact absurd ⟨r, v, was, p, hp, root⟩ old
   rcases named with loc | ⟨q, _, _, _, _, held⟩
   · have straight : x.redirect = [] := by
@@ -144,7 +145,7 @@ theorem newTarget (h : Located b.code m) (rows : RowsStayLocalIn b env last)
       | nil => simp [FrameReach.keys, fr] at top
       | cons f fs =>
         simp only [FrameReach.keys, fr, List.map_cons, List.cons.injEq] at top
-        exact ⟨x, f, fs, look, clear, fr, (congrArg Prod.fst top.1).trans same.symm⟩
+        exact ⟨x, f, fs, look, clear, fr, (congrArg Prod.fst top.1).trans same.symm, v, row, p, hp, root⟩
     · rw [straight] at mem
       cases mem
     · cases List.mem_singleton.mp ht

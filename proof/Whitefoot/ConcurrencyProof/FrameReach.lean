@@ -609,6 +609,26 @@ def Feeds (m : Machine P) (t : Store) (x : Strand P) : Prop :=
     ∃ a ks A b n, keys x = (a, ks) :: A ∧ x.pending = [] ∧ r = .binding b n ∧
       (b = a ∨ ¬ Allocated m b ∨ ∀ p ∈ h.places, LocalTo [m.store] b [] p) ∧ Named m x a h
 
+/-- Keep the row that installed a reference, including references from
+arguments bound as part of applying the control. -/
+def FromRow [Code C P] (c : C) (m : Machine P) (x : Strand P) (h : Held) : Prop :=
+  ∃ f fs t evs ctl, x.frames = f :: fs ∧ x.mode = .run ∧
+    execRow x.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl ∧
+    ((∃ r, t.root? r = some h) ∨ h ∈ ctl.passes)
+
+def RowFeeds [Code C P] (c : C) (m : Machine P) (t : Store) (x : Strand P) : Prop :=
+  ∀ r h, t.root? r = some h → h.places ≠ [] → m.store.root? r = some h ∨
+    ∃ a ks A b n, keys x = (a, ks) :: A ∧ x.pending = [] ∧ r = .binding b n ∧
+      (b = a ∨ ¬ Allocated m b ∨ ∀ p ∈ h.places, LocalTo [m.store] b [] p) ∧
+      Named m x a h ∧ FromRow c m x h
+
+theorem RowFeeds.feeds [Code C P] {c : C} {m : Machine P} {t : Store} {x : Strand P}
+    (rows : RowFeeds c m t x) : Feeds m t x := by
+  intro r h found ne
+  rcases rows r h found ne with old | ⟨a, ks, A, b, n, top, clear, root, home, named, _⟩
+  · exact .inl old
+  · exact .inr ⟨a, ks, A, b, n, top, clear, root, home, named⟩
+
 /-- The outcome the host produced for a strand's call names no place. -/
 def HostValue (x : Strand P) : Prop :=
   ∀ k d w nx v, x.mode = .host k d w nx (some v) → v.targets = none
@@ -1525,7 +1545,7 @@ variable [Code C P] {c : C} {env : Env} {m n : Machine P} {s : StrandId} {x : St
 /-- What a step of a strand whose record is `x` does. -/
 def Steps (c : C) (env : Env) (m n : Machine P) (x : Strand P) : Prop :=
   ∃ X new gone B, Moved m n.strands n.store x X new gone B ∧
-    (Sources c env m x → Feeds m n.store x ∧ HostValue X)
+    (Sources c env m x → RowFeeds c m n.store x ∧ HostValue X)
 
 /-- A step that keeps the frames and the owed drops. -/
 theorem Steps.keep (inv : FrameStep.Inv m) (mem : x ∈ m.strands) (live : x.completed = false)
@@ -1831,10 +1851,12 @@ theorem steps (inv : FrameStep.Inv m) (nd : (m.strands.map (·.id)).Nodup)
           · rw [ReplaySteps.rowMachine_store] at old
             rcases (row_refs valid run).2 r h old ne with was | ⟨b'', n'', er, home, places⟩
             · exact .inl was
-            · refine .inr ⟨f.act, f.children, fs.map key, b'', n'', ready.keyed, hp, er, home.imp id .inr, .inl ?_⟩
+            · refine .inr ⟨f.act, f.children, fs.map key, b'', n'', ready.keyed, hp, er, home.imp id .inr, .inl ?_,
+                f, fs, t, evs, ctl, frames', hm, run, .inl ⟨r, old⟩⟩
               exact fun p hq => localAt p (by simp [places p hq])
           · subst same
-            refine .inr ⟨f.act, f.children, fs.map key, b, n'', ready.keyed, hp, er, .inr (.inl new'), ?_⟩
+            refine .inr ⟨f.act, f.children, fs.map key, b, n'', ready.keyed, hp, er, .inr (.inl new'), ?_,
+              f, fs, t, evs, ctl, frames', hm, run, .inr hv⟩
             exact named_of_sources fun q hq =>
               localAt q (List.mem_append_right _ (List.mem_flatMap.mpr ⟨v, hv, hq⟩))
 
@@ -2232,12 +2254,12 @@ def Given (c : C) (env : Env) (m : Machine P) (x : Strand P) : StepSource → Pr
 
 /-- A step of any source: the host's termination changes no strand and no
 store, and any other concerns one strand. -/
-theorem taken (inv : FrameStep.Inv m) (nd : (m.strands.map (·.id)).Nodup)
+theorem takenWithRows (inv : FrameStep.Inv m) (nd : (m.strands.map (·.id)).Nodup)
     (org : ∀ y ∈ m.strands, ∀ g ∈ y.frames, g.act.1 = g.origin) {src : StepSource}
     (step : stepAt c env m src = some n) :
     (n.strands = m.strands ∧ n.store = m.store) ∨
       ∃ x X new gone B, m.strand? src.concerns = some x ∧ Moved m n.strands n.store x X new gone B ∧
-        (Given c env m x src → Feeds m n.store x ∧ HostValue X) := by
+        (Given c env m x src → RowFeeds c m n.store x ∧ HostValue X) := by
   cases src with
   | strand s =>
     simp only [stepAt] at step
@@ -2304,6 +2326,16 @@ theorem taken (inv : FrameStep.Inv m) (nd : (m.strands.map (·.id)).Nodup)
         simp only [Inputs.hostValues, Bool.and_eq_true] at hv
         cases h
         simpa using hv.1
+
+theorem taken (inv : FrameStep.Inv m) (nd : (m.strands.map (·.id)).Nodup)
+    (org : ∀ y ∈ m.strands, ∀ g ∈ y.frames, g.act.1 = g.origin) {src : StepSource}
+    (step : stepAt c env m src = some n) :
+    (n.strands = m.strands ∧ n.store = m.store) ∨
+      ∃ x X new gone B, m.strand? src.concerns = some x ∧ Moved m n.strands n.store x X new gone B ∧
+        (Given c env m x src → Feeds m n.store x ∧ HostValue X) := by
+  rcases takenWithRows inv nd org step with same | ⟨x, X, new, gone, B, look, moved, more⟩
+  · exact .inl same
+  · exact .inr ⟨x, X, new, gone, B, look, moved, fun h => ⟨(more h).1.feeds, (more h).2⟩⟩
 
 /-- Every machine an execution reaches has the structure. -/
 theorem struct_reaches (reach : Reaches c env (Machine.start c) m) : Struct m := by
