@@ -86,7 +86,7 @@ theorem homesFixed (accepts : sourceRejections b.code.base.params b.code.base.so
       introduced here rows refs ra step rest (fun x hx => (SourceStops.settled settle ra x hx).1)
         (copies _ _ _ ra step rest) ⟨q, v, read, p, hp, root⟩ old
     have hx : x ∈ a.strands := List.mem_of_find?_eq_some found
-    have mem : tag.1 ∈ (keys s).map Prod.fst := by
+    have mem : tag.1 ∈ (FrameReach.keys s).map Prod.fst := by
       rw [← tagActs]
       exact List.mem_map_of_mem member
     have same := (inv.apart s hs x hx _ (List.mem_append_left _ mem)).1 _

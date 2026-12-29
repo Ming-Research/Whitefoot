@@ -26,16 +26,16 @@ private theorem strip {d : ActId} {rest : List ActId} {N : List Key} {A : List A
     · exact ih (fun j hj => fresh j (List.mem_cons_of_mem _ hj)) sub
 
 theorem tagActs (x : Strand SourcePt) :
-    (Loop.view x.mode x.frames).map Prod.fst = (keys x).map Prod.fst := by
+    (Loop.view x.mode x.frames).map Prod.fst = (FrameReach.keys x).map Prod.fst := by
   cases x.mode <;> cases h : x.frames <;>
-    simp [Loop.view, keys, h, List.map_map, Function.comp_def, Loop.tag, key]
+    simp [Loop.view, FrameReach.keys, h, List.map_map, Function.comp_def, Loop.tag, FrameReach.key]
 
 private theorem depth {new gone B} (turn : Turn m x y new gone B)
     (old : Allocated m a.1) (sub : a :: tail <:+ Loop.view y.mode y.frames) :
     tail.length < (Loop.view x.mode x.frames).length := by
   have mapped := sub.map (fun t => t.1)
   rw [tagActs] at mapped
-  suffices tail.length < (keys x).length by simpa [Loop.size, keys] using this
+  suffices tail.length < (FrameReach.keys x).length by simpa [Loop.size, FrameReach.keys] using this
   have le := mapped.length_le
   simp only [List.length_map, List.length_cons] at le
   cases turn with
