@@ -384,11 +384,11 @@ private def ordinary := mainOf (before := ["fn idle() -> result: unit pure waits
         return (← m.strand? [0]).completed
       | _ => []
     problem (orders.contains true && orders.contains false) s!"completion at join: {orders}" ++
-      problem (inOrder points ([1, 14, 9, 4].map p)) s!"main arrives at {reprStr points}" ++
+      problem (inOrder points ([0, 14, 9, 4].map p)) s!"main arrives at {reprStr points}" ++
       problem (endsWith (runText ordinary c.prm) 7) "lost return value" ++
       covers c c.sym (picked c.code {} 4000 (Machine.start c.code)) ++
-      [1, 14, 9].flatMap fun phase =>
-        problem (c.sym.arrivals.any fun a => a.1 == (p phase, p (if phase == 1 then 14 else if phase == 14 then 9 else 4)))
+      [(0, 14), (14, 9), (9, 4)].flatMap fun (phase, dest) =>
+        problem (c.sym.arrivals.any fun a => a.1 == (p phase, p dest))
           s!"missing return edge at {phase}"
 
 /-- Move the propagation before the block. Failure skips every write in it. -/
