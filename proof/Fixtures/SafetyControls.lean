@@ -686,14 +686,16 @@ and the same permitted place, taking and then replacing a byte ends the
 reference, even though its binding and the final value can be identical. -/
 private def lentAccess (kind : AccessKind) : Option Bool := do
   let start := lendingStart (.ref lentPlace)
-  let sig ← lendingReader.entrySig lendingProgram
+  let raw ← lendingReader.entrySig lendingProgram
+  let post : Ensures := { route := none, body := .rel (.cmp .eq (.deref (.name "r")) (.lit 8 false 4)) }
+  let sig := { raw with contract := { raw.contract with ensures := [post] } }
   let a := arrivalOf lendingReader lendingProgram start
   let params := (entryFrame lendingSetting sig a).roots
   let parts ← comparisonParts lendingSetting sig a.entry params
   let access : Access := { kind, place := lentPlace }
   guard (comparedApart lendingSetting sig a.entry params && access.writes &&
     parts.any fun p => p.writes && p.place.covers access.place)
-  let r := Root.binding start.act "r"
+  let r := Root.binding start.act (entryName "r")
   let history := (lendingReader.startOf lendingProgram start).trace
   let after := (history.push ⟨[], .access access, [], false⟩).push
     ⟨[], .access { kind := .write, place := lentPlace }, [], false⟩

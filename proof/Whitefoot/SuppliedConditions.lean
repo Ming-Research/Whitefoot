@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.CallWrites
 import Whitefoot.RelSubstitution
 import Whitefoot.DescribeStatements.Began
 import Whitefoot.SafetyPremises
@@ -20,9 +21,9 @@ between the two, and none is part of the trusted base:
   table does what the row's cells say.
 - `ClosesHandBackState` (#2303): a close of the last handle gives the value the
   object's state held while no strand held the object.
-- `SuppliedKeepsParameters` (#1872): a library function leaves the references it
+- `SuppliedKeepsParameters` (#2302): a library function leaves the references it
   was passed as they were, and values of their types behind them.
-- `SuppliedGuardsDefined` (#1872): a guard a library function waits at is
+- `SuppliedGuardsDefined` (#2302): a guard a library function waits at is
   defined.
 
 They are stated for the definitions the code runs. `Reader.code` links none yet
@@ -235,11 +236,14 @@ parameter named `x` holds, at the return or as it was at the call. -/
 def CallInfo.readsThrough {σ : StateSetting} (info : CallInfo σ) (x : String) : Prop :=
   ∃ s tag, (s, tag) ∈ info.returnClauses ∧ ∃ u ∈ s.readUses, u.root = x ∧ u.selection.isSome = true
 
-/-- What the events between the histories `t` and `t'` leave of the reference the
-root `r` holds: they bind none there anew, and end it only if it had ended
-[REF-2]. -/
-def ReferenceKept (t t' : History) (r : Root) : Prop :=
-  lastBind t' r = lastBind t r ∧ (refValid t r = true → refValid t' r = true)
+/-- Facts about the individual events of a supplied step. The binding
+condition (`PreservesRef.binds`) is separate from scope and atomic completion
+and from the places a write or a take reaches. In particular an unmarked
+take of the target itself counts as a write for `SuppliedMeets` but ends
+the reference [REF-2]. No validity judgment is assumed here. -/
+def ParameterEvents (t t' : History) (r : Root) (h : Held) : Prop :=
+  ∃ events : List Event, t' = t ++ events.toArray ∧
+    ∀ ts, h.targets = some ts → ∀ e ∈ events, CallWrites.PreservesRef r ts h.support e
 
 /-- What a definition, entered in the machine `m₀` by the activation `act` of the
 strand `s`, leaves of the reference `h` that its parameter `x` was passed.
@@ -254,11 +258,11 @@ structure ParameterKept (sig : EntrySig (R.setting src)) (m₀ : Machine SourceP
     (ty : (R.setting src).Ty) (h : Held) : Prop where
   kept : ∀ m m' by_, Reaches (R.code src) env m₀ m → by_ = .strand s ∨ by_ = .host s →
     stepAt (R.code src) env m by_ = some m' → (∃ st ∈ m'.strands, ∃ g ∈ st.frames, g.act = act) →
-    ∀ y, y = x ∨ y = entryName x → ReferenceKept m.trace m'.trace (.binding act y)
+    ∀ y, y = x ∨ y = entryName x → ParameterEvents m.trace m'.trace (.binding act y) h
   atEnd : ∀ m st f store evs rs, Reaches (R.code src) env m₀ m →
     RunningFrom (R.code src) env (R.startOf src start) m s st f → f.act = act →
     execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs (.ret rs) →
-      ReferenceKept m.trace (m.afterRow s store evs).trace (.binding act (entryName x)) ∧
+      ParameterEvents m.trace (m.afterRow s store evs).trace (.binding act (entryName x)) h ∧
         ∀ rty q, (R.setting src).referent ty = some rty →
           captureTyped (R.setting src) rty (sig.ranges.lookup x) m₀.store q h = true →
             captureTyped (R.setting src) rty (sig.ranges.lookup x) store q h = true
@@ -270,7 +274,7 @@ of no binding of its own and allows it to take what it may write, and a
 postcondition need not say what a written place holds. A reference no clause
 reads through is left out, since a write through another parameter may end it.
 It speaks of the definition's own steps alone: that no other strand ends such a
-reference is proved (`DescribeProof/SuppliedReferences.lean`). #1872 proves it of
+reference is proved (`DescribeProof/SuppliedReferences.lean`). #2302 proves it of
 the definitions it links, entered with their conditions met. -/
 def SuppliedKeepsParameters : Prop :=
   ∀ m₀ s₀ st₀ f₀ fn sig ty written,

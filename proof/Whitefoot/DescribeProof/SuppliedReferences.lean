@@ -14,8 +14,8 @@ library definition is entered with each reference parameter bound to a valid
 reference, and the same one at the binding that keeps it (`LibraryRun`). From
 there to the return (`kept_since`):
 
-- a step of the strand, or of the host for it, keeps them by what the
-  definitions do (`SuppliedKeepsParameters`);
+- a step of the strand, or of the host for it, gives the event bounds
+  (`ParameterEvents`). `CallWrites.valid_over` lifts them to the history;
 - a step of another source ends no reference through a root the strand can read
   (`Others.source_apart`), and what the two references select and depend on is in
   such roots: bindings of the strand, constants, and the states of objects the
@@ -96,9 +96,10 @@ theorem kept_since (h : DescribePremises w permits src env start received)
     (ex : Execution (R.started src start received) env ms) {m₀ : Machine SourcePt} {before : List (Machine SourcePt)}
     {s : StrandId} {act : ActId} (own : act.1 = s) {x : String} {ts : List Place} {base : RefSupport}
     (near : ExitFacts.rootsOf ts base (ExitFacts.accessible act))
+    {v : Held} (targets : v.targets = some ts) (support : v.support = base)
     (kept : ∀ m m' by_, Reaches (R.code src) env m₀ m → by_ = .strand s ∨ by_ = .host s →
       stepAt (R.code src) env m by_ = some m' → (∃ st ∈ m'.strands, ∃ g ∈ st.frames, g.act = act) →
-      ∀ y, y = x ∨ y = entryName x → ReferenceKept m.trace m'.trace (.binding act y))
+      ∀ y, y = x ∨ y = entryName x → ParameterEvents m.trace m'.trace (.binding act y) v)
     (given : ∀ y, y = x ∨ y = entryName x →
       (∃ i, lastBind m₀.trace (.binding act y) = some (i, ts, base)) ∧ refValid m₀.trace (.binding act y) = true)
     (stays : ∀ n later, (m₀ :: before) <:+ (n :: later) → (n :: later) <:+ ms →
@@ -126,8 +127,12 @@ theorem kept_since (h : DescribePremises w permits src env start received)
       refine ⟨reach.tail step', fun y hy => ?_⟩
       obtain ⟨⟨i, last⟩, valid⟩ := was y hy
       by_cases mine : by_ = .strand s ∨ by_ = .host s
-      · obtain ⟨same, still⟩ := kept p n by_ reach mine step' (stays n _ since upTo) y hy
-        exact ⟨⟨i, same.trans last⟩, still valid⟩
+      · obtain ⟨events, trace, facts⟩ := kept p n by_ reach mine step' (stays n _ since upTo) y hy
+        rw [trace]
+        have preserves := facts ts targets
+        rw [support] at preserves
+        obtain ⟨last', valid'⟩ := CallWrites.valid_over events last valid preserves
+        exact ⟨⟨i, last'⟩, valid'⟩
       · obtain ⟨st, hst, g, hg, act_⟩ := stays p rest since' upTo'
         obtain ⟨reached, run⟩ := (h.runsAt free (newest_reached ex0)).owned
         have ids : g.act.1 = st.id := ExitHistory.frame_ids reached liveP hst g hg
@@ -180,12 +185,16 @@ theorem kept_at_return (h : DescribePremises w permits src env start received)
     obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt reached₀ _ _ _ (bound y mem) targets
     exact ⟨⟨i, last⟩, bindings.valid y v ts mem targets⟩
   obtain ⟨since, all⟩ := kept_since h free ex own₀ (StackOrder.targetsAt reached₀ (bound x given) targets)
-    keeps.kept recorded stays later n within (List.suffix_refl _) returns.ready.1
+    targets rfl keeps.kept recorded stays later n within (List.suffix_refl _) returns.ready.1
   obtain ⟨store, events, row, rfl⟩ := returns.row
   rw [same]
   have end_ := keeps.atEnd n st k store events rs since run same row
+  obtain ⟨new, trace, facts⟩ := end_.1
+  obtain ⟨⟨_, last⟩, valid⟩ := all _ (.inr rfl)
+  have still := (CallWrites.valid_over new last valid (facts ts targets)).2
+  rw [← trace] at still
   exact ⟨(h.validity _ _).1.trans (all x (.inl rfl)).2,
-    (h.validity _ _).1.trans (end_.1.2 (all _ (.inr rfl)).2), by rw [Machine.afterRow_store]; exact end_.2⟩
+    (h.validity _ _).1.trans still, by rw [Machine.afterRow_store]; exact end_.2⟩
 
 end DescribeProof.SuppliedReferences
 

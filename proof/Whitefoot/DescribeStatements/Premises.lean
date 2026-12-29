@@ -174,8 +174,8 @@ It has the limit the calls have (#2018).
 The last seven are of the functions with no source body
 (`SuppliedConditions.lean`): `declarations` and `hostArguments`, that a caller's
 state and the trusted base agree on the declaration, and on the postconditions and the places written with
-the arguments passed (#2169); `tableRows`, `keeps` and `guards`, what a library function does
-beyond its declaration (#1872), and `closes` and `closeTypes`, the state a close hands back and its type (#2303).
+the arguments passed (#2169); `tableRows` (#1872), `keeps` and `guards` (#2302), what
+a library function does beyond its declaration, and `closes` and `closeTypes`, the state a close hands back and its type (#2303).
 
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The
