@@ -167,7 +167,12 @@ theorem passed_live (laws : StateLaws σ) {st : State σ} (w : WF st) {acts : Li
   | slice name len ref mode lo hi u e =>
     have eq : r = name := (Option.some.inj named).symm
     subst eq
-    obtain ⟨one_, two, three⟩ := form_names one (.inr (.inr (.inr ⟨len, ref, mode, lo, hi, u, e, rfl⟩)))
+    obtain ⟨one_, two, three⟩ := form_names one (.inr (.inr (.inr (.inl ⟨len, ref, mode, lo, hi, u, e, rfl⟩))))
+    exact made one_ two three
+  | entries name len map set u e =>
+    have eq : r = name := (Option.some.inj named).symm
+    subst eq
+    obtain ⟨one_, two, three⟩ := form_names one (.inr (.inr (.inr (.inr ⟨len, map, set, u, e, rfl⟩))))
     exact made one_ two three
   | _ => cases named
 

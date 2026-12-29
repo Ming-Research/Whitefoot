@@ -39,7 +39,7 @@ theorem argument_act_cases {act : Act σ} (h : argumentAct act = true) :
       | consumed => exact .inl ⟨root, ver, rfl⟩
       | value x => simp [argumentAct] at h
       | effect => simp [argumentAct] at h
-  | lit | read | readThrough | measureAt | measureThrough | lengthOf | form | formRange | refPart | slice =>
+  | lit | read | readThrough | measureAt | measureThrough | lengthOf | form | formRange | refPart | slice | entries =>
     exact .inr ⟨rfl, fun st v a b => ⟨rfl, fun t => And.left t⟩⟩
   | _ => simp [argumentAct] at h
 
@@ -141,7 +141,7 @@ theorem live_made (laws : StateLaws σ) {st : State σ} (w : WF st) {before sinc
     (rest : ActsTaken σ ((st.applyAll before).perform act) since c a after out)
     (gives : act.givesReference = true) (new : (st.applyAll before).has name = false)
     (now : ((st.applyAll before).perform act).has name = true)
-    (parent : ∀ ref, act.parent? = some ref → ∀ u, there u → CoversUnder σ (st.applyAll before) b u →
+    (parent : ∀ ref ∈ act.divides, ∀ u, there u → CoversUnder σ (st.applyAll before) b u →
       LiveReference st a0 inputs before b there u ref)
     (content : contentIn (evalAll σ v (st.applyAll (before ++ act :: since))) name = some h)
     (evals : ArgumentActs since)
@@ -166,7 +166,8 @@ theorem form_names {st : State σ} {act : Act σ} {name : String} (formed : act.
     (is : (∃ root path ty, act = .form name root path ty none) ∨
       (∃ len root path ty sel e, act = .formRange name len root path ty sel e) ∨
       (∃ ref path ty, act = .refPart name ref path ty) ∨
-      ∃ len ref mode lo hi ty e, act = .slice name len ref mode lo hi ty e) :
+      (∃ len ref mode lo hi ty e, act = .slice name len ref mode lo hi ty e) ∨
+      ∃ len map set ty e, act = .entries name len map set ty e) :
     act.givesReference = true ∧ st.has name = false ∧ (st.perform act).has name = true := by
   have fresh : ∀ {x : String}, st.fresh x = true → st.has x = false := fun h => by
     simp only [State.fresh, Bool.and_eq_true, Bool.not_eq_true'] at h
@@ -187,7 +188,7 @@ theorem form_names {st : State σ} {act : Act σ} {name : String} (formed : act.
     obtain ⟨n, mem, rfl⟩ := has_iff.1 (addValue_has_name s name sv ty)
     exact has_of_mem (kept _ n ((addValue_keeps _ len sv' ty').1 n mem))
   rcases is with ⟨root, path, ty, rfl⟩ | ⟨len, root, path, ty, sel, e, rfl⟩ | ⟨ref, path, ty, rfl⟩ |
-    ⟨len, ref, mode, lo, hi, ty, e, rfl⟩
+    ⟨len, ref, mode, lo, hi, ty, e, rfl⟩ | ⟨len, map, set, ty, e, rfl⟩
   · simp only [Act.formedIn, Bool.and_eq_true] at formed
     refine ⟨rfl, fresh formed.1.1, ?_⟩
     have ref := formed.1.2
@@ -216,6 +217,8 @@ theorem form_names {st : State σ} {act : Act σ} {name : String} (formed : act.
     exact ⟨rfl, fresh formed.1.1.1.1.1, addValue_has_name _ _ _ _⟩
   · simp only [Act.formedIn, Bool.and_eq_true] at formed
     exact ⟨rfl, fresh formed.1.1.1.1.1.1.1.1, twice _ _ _ _ _ _ _ _⟩
+  · simp only [Act.formedIn, Bool.and_eq_true] at formed
+    exact ⟨rfl, fresh formed.1.1.1.1.1.1.1.1.1, twice _ _ _ _ _ _ _ _⟩
 
 /-! ## A reference a variable holds -/
 
