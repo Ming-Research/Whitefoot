@@ -200,7 +200,7 @@ def judges (x : Case) : Judges (Pt × CodePath) where
   steps := fun _ => { form := fun _ => .ok [], derive := fun _ => .ok [] }
   basis := fun _ _ => false
   identity := fun cell row => x.sum.isSome && cell == 0 && row == "+"
-  body := fun _ => []
+  body := fun _ _ => []
   callees := []
   next := fun _ => []
   oneWord := fun _ => false

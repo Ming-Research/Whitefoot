@@ -10,23 +10,30 @@ open ReferentVersions
 namespace StateProof
 
 variable {σ : StateSetting} {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
-  {row : List RowEntry}
+  {row : List RowEntry} {alive : String → Prop}
 
 theorem raw_bases (laws : StateLaws σ) (cover : CoversUnder σ st a v)
-    (values : AtFormals st v (ValueAt σ row a.store)) :
-    PointValues.SingleBases st v ∧ VersionsTyped st v :=
-  completed_bases (values_at_cut values laws cover [] (by simp)) cover
+    (values : AtFormals st v (ValueAt σ row alive a.store)) :
+    MeasureBases row alive st v := by
+  intro r tracked
+  apply FormsProof.read_version_typed cover
+  intro d formal ver ty root type
+  obtain ⟨name, t, _, found, entry, _, value⟩ := values.current laws cover formal
+  obtain rfl := Option.some.inj (found.symm.trans root)
+  obtain rfl := Option.some.inj (entry.symm.trans type)
+  rw [Iterations.projection_mode formal]
+  exact value.base (tracked d formal)
 
 /-- The node type in the measure obligation is the type of this very read.
 This also applies before the check for a supported measure succeeds. -/
 theorem raw_measure_read (laws : StateLaws σ) (wf : st.WellFormed = true)
-    (bases : VersionsTyped st v) {r ver : String} {ty : σ.Ty}
+    {r ver : String} (base : VersionTyped st v r) {ty : σ.Ty}
     (root : st.rootVer r = some ver) (type : st.tyOf ver = some ty)
     (plain : st.projectionOf r = none) {path : SPath} {n : SNode σ}
     (member : n ∈ st.nodes) (read : Bounds.ReadsAt st ver path n.name)
     {x : Owned} (content : contentIn (evalAll σ v st) n.name = some (.owned x)) :
     σ.typed x n.ty = true := by
-  have base := bases r ver ty root type
+  have base := base ver ty root type
   rw [plain] at base
   obtain ⟨target, hold, typed⟩ := reads_at_typed laws wf read type base content
   obtain ⟨m, mem, name, rfl, _⟩ := hold.node
@@ -42,11 +49,11 @@ theorem acts_version_inputs {acts : List (Act σ)} {prior out : SValuation → P
     (laws : StateLaws σ) (taken : ActsTaken σ st acts a b prior out)
     (wf : st.WellFormed = true) (formed : st.actsFormed acts = true)
     (input : prior v) (cover : CoversUnder σ st a v)
-    (start : ValuesUnder row st a prior) (support : ActsSupport row id st acts a prior) :
+    (start : ValuesUnder row alive st a prior) (support : ActsSupport row id st acts a prior) :
     ∃ w, out w ∧ KeepsInputs st v w ∧ ActInputs σ st acts a b v w ∧
       (st.applyAll acts).WellFormed = true ∧ CoversUnder σ (st.applyAll acts) b w ∧
-      AtFormals (st.applyAll acts) w (ValueAt σ row b.store) ∧
-      PointValues.SingleBases (st.applyAll acts) w ∧ VersionsTyped (st.applyAll acts) w := by
+      AtFormals (st.applyAll acts) w (ValueAt σ row alive b.store) ∧
+      MeasureBases row alive (st.applyAll acts) w := by
   obtain ⟨w, done, kept, ⟨well, raw⟩, steps⟩ := acts_inputs laws taken wf formed input cover
   have values := support.apply laws wf formed taken start w done raw
   exact ⟨w, done, kept, steps, well, raw, values, raw_bases laws raw values⟩
@@ -54,11 +61,11 @@ theorem acts_version_inputs {acts : List (Act σ)} {prior out : SValuation → P
 /-- A step of another strand keeps the values at the same valuation,
 the parameters' complete versions included. -/
 theorem untouched_bases (laws : StateLaws σ) (wf : st.WellFormed = true) (cover : CoversUnder σ st a v)
-    (before : AtFormals st v (ValueAt σ row a.store)) (carried : CarriedHold σ st v a.entry a.store a.history)
+    (before : AtFormals st v (ValueAt σ row alive a.store)) (carried : CarriedHold σ st v a.entry a.store a.history)
     (entry : b.entry = a.entry) (place : b.place = a.place) (took : b.took = a.took)
     (away : Untouched σ st v a b) :
-    CoversUnder σ st b v ∧ AtFormals st v (ValueAt σ row b.store) ∧
-      PointValues.SingleBases st v ∧ VersionsTyped st v := by
+    CoversUnder σ st b v ∧ AtFormals st v (ValueAt σ row alive b.store) ∧
+      MeasureBases row alive st v := by
   obtain ⟨after, _⟩ := untouched_inputs laws wf cover carried entry place took away
   have values := values_untouched before away
   exact ⟨after, values, raw_bases laws after values⟩
@@ -105,8 +112,8 @@ theorem traced_entry_inputs {env : Env} {start : EntryStart} {received : start.F
       let w := initial.supply (pair.2.batch σ (pointFrame σ roots initial first))
       EntryArrival σ sig first ∧ KeepsInputs roots initial w ∧
       CoversUnder σ (stateAtEntry σ sig) first w ∧
-      PointValues.SingleBases (stateAtEntry σ sig) w ∧ VersionsTyped (stateAtEntry σ sig) w ∧
-      ∀ row, AtFormals (stateAtEntry σ sig) w (ValueAt σ row first.store) := by
+      PointValues.SingleBases (stateAtEntry σ sig) w ∧ (∀ r, VersionTyped (stateAtEntry σ sig) w r) ∧
+      ∀ row alive, AtFormals (stateAtEntry σ sig) w (ValueAt σ row alive first.store) := by
   obtain ⟨history, q, sig, first, sub, into, entry, _, n, earlier, f, _, _, atEntry,
     ready, arrives, last, act, rfl, _⟩ := entry_of_trace trace
   have pre := atEntry.trans sub
@@ -114,9 +121,11 @@ theorem traced_entry_inputs {env : Env} {start : EntryStart} {received : start.F
     noneTaken_suffix _ _ _ _ ex none_ pre, ready, arrives, last, act, into, ?_⟩
   obtain ⟨keep, _, raw, _⟩ := entry_inputs laws entry
   have like := raw_entry_state laws entry.1
-  have values := values_entry (row := []) laws entry like raw
+  have values := values_entry (row := []) (alive := fun _ => True) laws entry like raw
   have bases := raw_bases laws raw values
-  exact ⟨entry, keep, raw, bases.1, bases.2, fun _ => values_entry laws entry like raw⟩
+  have all := fun r => bases r (fun _ _ => .inl trivial)
+  exact ⟨entry, keep, raw, single_bases_of_read_base (fun r _ x t _ => all r x t),
+    all, fun _ _ => values_entry laws entry like raw⟩
 
 end DescribeProof
 end Kernel

@@ -8,11 +8,12 @@ import Whitefoot.SyntaxProof.Select
 Where `Judges.cellAcc` accepts a cell of a derived site, the reading of its
 members tells every access of the cell as an accumulating one, and gives no
 access without a place, which would overlap the cell. The reading tells an
-access as an accumulating one only of a statement that accumulates the cell
-(`MemberCtx.statementAccesses`). So each access it tells of the cell is of such a
-statement (`siteCode_cellStatement`), and where each step's accesses are told of
+access as an accumulating one only of a statement that accumulates the cell or
+keeps its value in a temporary (`MemberCtx.statementAccesses`), and of a call
+that passes the cell on. So each access it tells of the cell is of such a
+statement (`sitesOf_cellStatement`), and where each step's accesses are told of
 its statement (`StatementCovers`), a step that touches the cell, or a member's
-copy of it, is of a statement that accumulates it
+copy of it, is of such a statement
 (`siteCode_touchesAccumulate`).
 -/
 
@@ -29,25 +30,27 @@ def Use.accumulates : Use → Bool
   | .cellRead _ onlyOld => onlyOld
   | _ => true
 
-private theorem foldl_none {A B : Type} {f : Option B → A → Option B} (kept : ∀ a, f none a = none) :
+/-- A fold that keeps `none` gives `none` from it. -/
+theorem foldl_kept_none {A B : Type} {f : Option B → A → Option B} (kept : ∀ a, f none a = none) :
     ∀ l : List A, l.foldl f none = none
   | [] => rfl
-  | a :: l => by rw [List.foldl_cons, kept, foldl_none kept l]
+  | a :: l => by rw [List.foldl_cons, kept, foldl_kept_none kept l]
 
-private theorem foldl_some {A B : Type} {f : Option B → A → Option B} (kept : ∀ a, f none a = none) :
+/-- Where such a fold gives a value, each step of it does. -/
+theorem foldl_each_some {A B : Type} {f : Option B → A → Option B} (kept : ∀ a, f none a = none) :
     ∀ (l : List A) (b : B) (r : B), l.foldl f (some b) = some r → ∀ a ∈ l, ∃ b' r', f (some b') a = some r'
   | [], _, _, _, _, h => absurd h List.not_mem_nil
   | a :: l, b, r, h, x, hx => by
     rw [List.foldl_cons] at h
     cases step : f (some b) a with
     | none =>
-      rw [step, foldl_none kept] at h
+      rw [step, foldl_kept_none kept] at h
       cases h
     | some b' =>
       rw [step] at h
       rcases List.mem_cons.mp hx with same | later
       · exact ⟨b, b', by rw [same, step]⟩
-      · exact foldl_some kept l b' r h x later
+      · exact foldl_each_some kept l b' r h x later
 
 /-- Where a cell is accepted, each use of it accumulates it. -/
 theorem cellAcc_accumulates {Q : Type} {J : Judges Q} {serves : Serves} {uses : List Use} {i : Nat} {w : AccBy}
@@ -57,7 +60,7 @@ theorem cellAcc_accumulates {Q : Type} {J : Judges Q} {serves : Serves} {uses : 
   dsimp only at h
   split at h
   · rename_i ways
-    obtain ⟨xs, ys, step⟩ := foldl_some (fun _ => rfl) uses [] _ ways u hu
+    obtain ⟨xs, ys, step⟩ := foldl_each_some (fun _ => rfl) uses [] _ ways u hu
     dsimp only at step
     rw [cell] at step
     cases u with
@@ -93,10 +96,13 @@ namespace MemberCtx
 
 variable (x : MemberCtx)
 
-/-- A tree's own reading tells no use of a cell as an accumulating one. -/
+/-- A tree's own reading tells no use of a cell as an accumulating one but a
+write a call makes. -/
 theorem treeAccesses_other (p : SPos) (fuel : Nat) (t : Tree) :
-    EachAccess (fun a => a.use.cell? ≠ none → a.use.accumulates = false) (x.treeAccesses p fuel true t) := by
-  refine EachAccess.treeAccesses p ⟨fun _ plain some_ => absurd plain some_, fun at_ u q d plain some_ => ?_⟩ fuel true t
+    EachAccess (fun a => a.use.cell? ≠ none → a.use.accumulates = false ∨ ∃ i g y, a.use = .callWrite i g y)
+      (x.treeAccesses p fuel true t) := by
+  refine EachAccess.treeAccesses p ⟨fun _ plain some_ => absurd plain some_, fun at_ u q d plain some_ => .inl ?_,
+    fun _ _ _ i g y _ _ _ => .inr ⟨i, g, y, rfl⟩⟩ fuel true t
   show (x.access at_ u q).use.accumulates = false
   have some_ : (x.access at_ u q).use.cell? ≠ none := some_
   unfold MemberCtx.access at some_ ⊢
@@ -116,31 +122,44 @@ theorem Accumulation.tell_cases (y : Accumulation) (a : FootAccess SitePlace) :
   split
   · rename_i use
     split
+    · exact .inl rfl
+    · split
+      · rename_i same
+        right
+        rw [use, ← beq_iff_eq.mp same]
+        rfl
+      · exact .inl rfl
+  · rename_i use
+    split
     · rename_i same
       right
       rw [use, ← beq_iff_eq.mp same]
       rfl
     · exact .inl rfl
-  · rename_i use
-    split
-    · rename_i same
-      right
-      rw [use, ← beq_iff_eq.mp ((Bool.and_eq_true _ _).mp same).1]
-      rfl
-    · exact .inl rfl
   · exact .inl rfl
 
+/-- Telling an access by a list of accumulations leaves it, or one of them is of
+its cell; its cell stays. -/
+theorem tell_all_cases (b : FootAccess SitePlace) : ∀ (ys : List Accumulation) (l : List (FootAccess SitePlace)),
+    b ∈ ys.foldl (fun l y => l.map y.tell) l →
+      b ∈ l ∨ ∃ y ∈ ys, b.use.cell? = some y.cell
+  | [], _, h => .inl h
+  | y :: ys, l, h => by
+    rcases tell_all_cases b ys _ h with h | ⟨z, hz, cell⟩
+    · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp h
+      rcases y.tell_cases a with same | of
+      · rw [same]
+        exact .inl ha
+      · refine .inr ⟨y, List.mem_cons_self, ?_⟩
+        rw [(CellsTold.tell_kept y a).1, of]
+    · exact .inr ⟨z, List.mem_cons_of_mem _ hz, cell⟩
+
 /-- An access of a statement that is told as one that accumulates a cell is of a
-statement that accumulates that cell. -/
+statement that accumulates that cell or keeps its value in a temporary, or is a
+write that a call of the statement makes. -/
 theorem statementAccesses_accumulates {p : SPos} {a : FootAccess SitePlace} {i : Nat}
     (told : a ∈ x.statementAccesses p) (cell : a.use.cell? = some i) (acc : a.use.accumulates = true) :
-    ∃ s y, x.stmt? p = some s ∧ x.accumulates p s = some y ∧ y.cell = i := by
-  have other : ∀ (s : Tree) (b : FootAccess SitePlace), b ∈ x.treeAccesses p ((s.tokens.length + 1) * 128) true s →
-      b.use.cell? = some i → b.use.accumulates = true → False := by
-    intro s b h cell acc
-    have no := x.treeAccesses_other p _ s b h (by rw [cell]; exact Option.some_ne_none i)
-    rw [no] at acc
-    cases acc
+    ∃ s, x.stmt? p = some s ∧ ((∃ y ∈ x.accumulates p s, y.cell = i) ∨ ∃ g z, a.use = .callWrite i g z) := by
   unfold statementAccesses at told
   cases stmt : x.stmt? p with
   | none =>
@@ -149,25 +168,35 @@ theorem statementAccesses_accumulates {p : SPos} {a : FootAccess SitePlace} {i :
     cases cell
   | some s =>
     rw [stmt] at told
-    dsimp only at told
-    cases made : x.accumulates p s with
-    | none =>
-      rw [made] at told
-      exact (other s a told cell acc).elim
-    | some y =>
-      rw [made] at told
-      obtain ⟨b, hb, rfl⟩ := List.mem_map.mp told
-      refine ⟨s, y, rfl, made, ?_⟩
-      rcases y.tell_cases b with same | of
-      · rw [same] at cell acc
-        exact (other s b hb cell acc).elim
-      · rw [(CellsTold.tell_kept y b).1, of] at cell
-        exact Option.some.inj cell
+    refine ⟨s, rfl, ?_⟩
+    rcases List.mem_append.mp told with told | told
+    · rcases tell_all_cases a _ _ told with own | ⟨y, hy, of⟩
+      · right
+        rcases x.treeAccesses_other p _ s a own (by rw [cell]; exact Option.some_ne_none i) with no | ⟨j, g, z, use⟩
+        · rw [no] at acc
+          cases acc
+        · rw [use] at cell
+          cases cell
+          exact ⟨g, z, use⟩
+      · exact .inl ⟨y, hy, Option.some.inj (of.symm.trans cell)⟩
+    · obtain ⟨⟨r, _⟩, _, rfl⟩ := List.mem_map.mp told
+      exfalso
+      have use : (x.otherRead r).use = ((x.cellOf (x.cellPlace r)).map fun j => otherUse j Use.read).getD Use.read := rfl
+      change (x.otherRead r).use.cell? = some i at cell
+      change (x.otherRead r).use.accumulates = true at acc
+      rw [use] at cell acc
+      cases of : x.cellOf (x.cellPlace r) with
+      | none =>
+        rw [of] at cell
+        cases cell
+      | some j =>
+        rw [of] at acc
+        cases acc
 
 /-- Where a cell is accepted, a member whose cells are distinct has no access
 without a place: with one, `unseen` tells a read of the cell that accumulates
 nothing. -/
-theorem view_placed {i : Nat} (distinct : x.cells.Nodup) (listed : i < x.cells.length)
+theorem view_placed (bindings : x.through = false) {i : Nat} (distinct : x.cells.Nodup) (listed : i < x.cells.length)
     (all : ∀ a ∈ x.view.accesses, a.use.cell? = some i → a.use.accumulates = true) :
     ∀ a ∈ x.accesses, a.place ≠ none := by
   intro a ha none_
@@ -176,12 +205,15 @@ theorem view_placed {i : Nat} (distinct : x.cells.Nodup) (listed : i < x.cells.l
     refine List.findIdx?_eq_some_iff_getElem.mpr ⟨listed, beq_self_eq_true _, fun j lt => ?_⟩
     intro same
     exact List.pairwise_iff_getElem.mp distinct j i _ listed lt (beq_iff_eq.mp same)
-  let q : ResolvedPlace := { place := ⟨.binding x.cells[i], []⟩, ty := x.tys.lookup x.cells[i] }
-  have use : (x.access x.member.region .read q).use = .cellRead i false := by
-    show ((x.cells.findIdx? (· == x.cells[i])).map fun i => otherUse i Use.read).getD Use.read = _
-    rw [least]
+  have of : x.cellOf (x.cellPlace x.cells[i]) = some i := by
+    unfold cellOf cellPlace cellRoot
+    simp only [bindings, Bool.false_eq_true, ite_false]
+    exact least
+  have use : (x.otherRead x.cells[i]).use = .cellRead i false := by
+    show ((x.cellOf (x.cellPlace x.cells[i])).map fun i => otherUse i Use.read).getD Use.read = _
+    rw [of]
     rfl
-  have mem : x.access x.member.region .read q ∈ x.view.accesses := by
+  have mem : x.otherRead x.cells[i] ∈ x.view.accesses := by
     refine List.mem_append.mpr (.inr ?_)
     unfold unseen
     have some_cell : x.cells.isEmpty = false := by
@@ -201,30 +233,24 @@ end MemberCtx
 /-- The cells of a site are distinct bindings. -/
 theorem cellsOf_distinct (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (serves : Serves)
     (ms : List SoloMember) : ((cellsOf prm src f outer serves ms).map (·.root)).Nodup := by
-  have kept : ∀ (g : String × Nat → Option SiteCell), (∀ r c, g r = some c → c.root = r.1) →
-      ∀ (l : List String) (n : Nat), (((l.zipIdx n).filterMap g).map (·.root)).Sublist l := by
+  have kept : ∀ (g : String → Option SiteCell), (∀ r c, g r = some c → c.root = r) →
+      ∀ l : List String, ((l.filterMap g).map (·.root)).Sublist l := by
     intro g named l
     induction l with
-    | nil => intro n; exact List.Sublist.slnil
+    | nil => exact List.Sublist.slnil
     | cons r l ih =>
-      intro n
-      rw [List.zipIdx_cons, List.filterMap_cons]
+      rw [List.filterMap_cons]
       split
-      · exact (ih (n + 1)).cons r
+      · exact ih.cons r
       · rename_i c made
         rw [List.map_cons, named _ _ made]
-        exact (ih (n + 1)).cons_cons r
+        exact ih.cons_cons r
   unfold cellsOf
-  dsimp only
-  split
-  · exact List.Pairwise.nil
-  · refine List.Pairwise.sublist (kept _ ?_ _ 0) (SelectProof.nodup_eraseDups _ _ (Nat.le_refl _))
-    rintro ⟨r, i⟩ c made
-    obtain ⟨how, _, made⟩ := Option.bind_eq_some_iff.mp made
-    split at made
-    · obtain ⟨family, _, rfl⟩ := Option.map_eq_some_iff.mp made
-      rfl
-    · cases made
+  refine List.Pairwise.sublist (kept _ ?_ _) (SelectProof.nodup_eraseDups _ _ (Nat.le_refl _))
+  intro r c made
+  obtain ⟨how, _, made⟩ := Option.bind_eq_some_iff.mp made
+  obtain ⟨family, _, rfl⟩ := Option.map_eq_some_iff.mp made
+  rfl
 
 theorem SourceSite.cells_distinct (prm : RowParams) (src : Source) (s : SourceSite) :
     ((s.cells prm src).map (·.root)).Nodup := by
@@ -289,17 +315,19 @@ theorem sitesOf_accumulates {prm : RowParams} {src : Source} {s : SourceSite} (s
 theorem sitesOf_placed {prm : RowParams} {src : Source} {s : SourceSite} (site : s ∈ sitesOf prm src)
     {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember} (member : m ∈ s.solo)
     (some_ : 0 < (s.cells prm src).length) : ∀ a ∈ (s.ctx prm src f m).accesses, a.place ≠ none :=
-  (s.ctx prm src f m).view_placed (i := 0) (s.cells_distinct prm src)
+  (s.ctx prm src f m).view_placed rfl (i := 0) (s.cells_distinct prm src)
     (by show 0 < ((s.cells prm src).map (·.root)).length; rw [List.length_map]; exact some_)
     (sitesOf_accumulates site fn member some_)
 
 /-- An access told of a statement of a member of a derived site, as one of a
-listed cell, is of a statement that accumulates that cell. -/
+listed cell, is of a statement that accumulates that cell or keeps its value,
+or a write that a call of the statement makes. -/
 theorem sitesOf_cellStatement {prm : RowParams} {src : Source} {s : SourceSite} (site : s ∈ sitesOf prm src)
     {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember} (member : m ∈ s.solo) {i : Nat}
     (listed : i < (s.cells prm src).length) {p : SPos} (at_ : p ∈ m.positions f) {a : FootAccess SitePlace}
     (told : a ∈ (s.ctx prm src f m).statementAccesses p) (cell : a.use.cell? = some i) :
-    ∃ t y, (s.ctx prm src f m).stmt? p = some t ∧ (s.ctx prm src f m).accumulates p t = some y ∧ y.cell = i :=
+    ∃ t, (s.ctx prm src f m).stmt? p = some t ∧
+      ((∃ y ∈ (s.ctx prm src f m).accumulates p t, y.cell = i) ∨ ∃ g z, a.use = .callWrite i g z) :=
   (s.ctx prm src f m).statementAccesses_accumulates told cell
     (sitesOf_accumulates site fn member listed a
       (List.mem_append.mpr (.inl (List.mem_flatMap.mpr ⟨p, at_, told⟩))) cell)
@@ -353,8 +381,9 @@ theorem Place.covers_overlaps {x y z : Place} (cover : x.covers y = true) (touch
 
 /-- Where a step's accesses are told of its statement, one that touches a listed
 cell of the member's site, or a copy of it, is the first row of a statement that
-accumulates the cell, or launches a site inside the member or joins it, one of
-whose statements does. -/
+accumulates the cell or keeps its value in a temporary, or launches a site inside
+the member or joins it, one of whose statements does; or it is of a statement that
+passes the cell to a call that writes it. -/
 theorem siteCode_touchesAccumulate {base : SourceCodeK} {s : SourceSite}
     (site : s ∈ sitesOf base.params base.source) {f : SourceFn} (fn : base.source.fn? s.fn = some f)
     {m : SoloMember} (member : m ∈ s.solo) {den : Denotes SitePlace} {u u' : Machine SourcePt}
@@ -367,9 +396,11 @@ theorem siteCode_touchesAccumulate {base : SourceCodeK} {s : SourceSite}
     {j : Nat} {e : Event} {a : Access} (new : u.trace.size ≤ j) (there : u'.trace[j]? = some e)
     (kind : e.kind = .access a) (program : u'.objectReleaseAt j = false) (inside : y <+: e.origin)
     (touch : (u.standsFor a.place).overlaps c = true) :
-    ∃ q p t w l n, pt = some q ∧ u.atStatement y v = true ∧ (siteCodeOf base).touches f q = true ∧
-      (s.ctx base.params base.source f m).stmt? p = some t ∧
-      (s.ctx base.params base.source f m).accumulates p t = some w ∧ w.cell = n ∧ places[n]? = some l ∧
+    ∃ q p t l n, pt = some q ∧ (s.ctx base.params base.source f m).stmt? p = some t ∧
+      ((u.atStatement y v = true ∧ (siteCodeOf base).touches f q = true ∧
+          ∃ w ∈ (s.ctx base.params base.source f m).accumulates p t, w.cell = n) ∨
+        ∃ a ∈ (s.ctx base.params base.source f m).statementAccesses p, ∃ g z, a.use = .callWrite n g z) ∧
+      places[n]? = some l ∧
       l.covers (u.standsFor a.place) = true ∧
       (((siteCodeOf base).launching? q = none ∧ p = q.pos) ∨
         ∃ s', (siteCodeOf base).launching? q = some s' ∧ s'.regions.any (·.isPrefixOf p) = true) := by
@@ -398,9 +429,14 @@ theorem siteCode_touchesAccumulate {base : SourceCodeK} {s : SourceSite}
         have below : n < (s.cells base.params base.source).length := by
           rw [← length]
           exact (List.getElem?_eq_some_iff.mp here).1
-        obtain ⟨t, w, stmt, made, of⟩ := sitesOf_cellStatement site fn member below position told' use
-        have now := when_.resolve_left (by rw [use]; exact Option.some_ne_none n)
-        exact ⟨q, p, t, w, z, n, at_, now.1, now.2, stmt, made, of, here, cover, where_⟩
+        obtain ⟨t, stmt, made⟩ := sitesOf_cellStatement site fn member below position told' use
+        refine ⟨q, p, t, z, n, at_, stmt, ?_, here, cover, where_⟩
+        rcases when_ with none_ | call | now
+        · rw [use] at none_
+          cases none_
+        · obtain ⟨g, y, call⟩ := Use.byCall_some call use
+          exact .inr ⟨told, told', g, y, call⟩
+        · exact made.imp (fun of => ⟨now.1, now.2, of⟩) fun ⟨g, y, call⟩ => ⟨told, told', g, y, call⟩
     · have no := apart.words told among notOwn r z some_ word c mem
       rw [Place.covers_overlaps cover touch] at no
       cases no

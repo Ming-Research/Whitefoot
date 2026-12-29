@@ -102,6 +102,14 @@ structure Seen where
   ended : List String
   /-- Those whose version has no content of its type. -/
   unheld : List String
+  /-- Those of `unheld` whose version holds something, of another type. -/
+  mistyped : List String := []
+  /-- Those whose parameter holds a valid reference, whichever it holds now. -/
+  holding : List String := []
+  /-- Where an act to come goes through a reference, the referents it goes to,
+  each with whether its parameter holds a valid reference and whether its version
+  has content of its type. -/
+  aimed : List (String × Bool × Bool) := []
   /-- Whether each selected range element needed for a further step is present. -/
   selected : List Bool
   /-- Those whose version is not the store where the row writes. -/
@@ -132,6 +140,15 @@ def seenOf (st : State σ) (v : SValuation) (a : ArrivalAt σ) (later : List (Ac
     ended := named.filter fun r => !formalValid st a r
     selected := later.filterMap (selectedSlot st v a)
     unheld := formals.filter fun r => !contentB st v r
+    mistyped := formals.filter fun r => !contentB st v r &&
+      ((st.rootVer r).bind (contentValue (evalAll σ v st))).isSome
+    holding := formals.filter fun r => formalValid st a r
+    aimed := (later.flatMap fun act => match act.place? with
+      | some ⟨.through ref, _⟩ =>
+        ((st.targetsOf st.nodes.length ref).filter fun t =>
+            t.selected v (evalAll σ v st) && formals.contains t.root).map fun t =>
+          (t.root, formalValid st a t.root, contentB st v t.root)
+      | _ => []).eraseDups
     unlike := formals.filter fun r => !ownWritesB st v a r
     through := later.zipIdx.filterMap fun (act, i) => match act with
       | .read name holder [] =>
@@ -229,11 +246,11 @@ def report (what fn text : String) (ok : List (String × List Seen) → Bool := 
 
 /-! ## The programs -/
 
-private def pair := ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let t = Pair(left: 3_u64, right: 4_u64);"]
+def pair := ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let t = Pair(left: 3_u64, right: 4_u64);"]
 
 /-- A program with `fn f` of these parameters, row and body, which `main` calls
 with `args` and then reads the result. -/
-private def calling (decls params row : String) (body : List String) (setup : List String) (args : String) : String :=
+def calling (decls params row : String) (body : List String) (setup : List String) (args : String) : String :=
   program (decls ++ s!"fn f({params}) -> made: u64 {row} \{\n" ++ "".intercalate (body.map ("  " ++ · ++ "\n")) ++ "}\n\n")
     (setup ++ [s!"  let e = f({args});", "  let g = e;"])
 
@@ -368,6 +385,55 @@ valid itself. -/
   let bad := report "copied, then assigned" "f" copiedThenAssigned fun ss =>
     (ss.flatMap fun edge => edge.2.flatMap (·.through)).count (binderName "a" [0]) == 2 &&
       ss.all (·.2.all fun s => s.named.isEmpty && s.unheld.isEmpty && s.selected.all id && s.unlike.isEmpty)
+  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+
+/-! ## A parameter that ended and is not used again
+
+`q` refers to the payload of the value `p` refers to, and the row names nothing of
+`q`, so the call is admitted and the write of `p^` ends `q`. The loop writes through a
+reference whose place the code does not know, so its header lists every referent
+in scope, `q^` too, and takes there what the store holds: nothing. No act names `q^`
+after it ended. -/
+
+/-- `after` is the value that replaces the payload `q` refers to. The payload of
+`Small` is where that of `Taken` was, and is of another type. -/
+def endedParameter (after : String) (between : List String := []) : String :=
+  program (choiceDecl.replace "  Taken(" "  Small(part: u8);\n  Taken(" ++ "fn f(p: &Choice, q: &u64) -> made: u64 writes(p) {\n" ++ "".intercalate
+      (["set p^ = " ++ after ++ ";", "let x = 1_u64;", "let y = 2_u64;"] ++ between ++ ["let r = &x;", "set r = &y;",
+        "for (i in 0_u64..2_u64) {", "  set r^ = i;", "}", "return 1_u64;"].map ("  " ++ · ++ "\n")) ++ "}\n\n")
+    ["  let s = choose(count: 6_u64);", "  match s {", "    Missing() => {", "      let z = 1_u64;", "    }",
+     "    Small(part: c) => {", "      let z = 1_u64;", "    }",
+     "    Taken(amount: a, spare: b) => {", "      let e = f(p: &s, q: &s.Taken.amount);", "    }", "  }"]
+
+#eval show IO Unit from do
+  let seenAs := fun (typed : Bool) (ss : List (String × List Seen)) =>
+    ss.any (·.2.any fun s => s.unheld == ["q^"] && s.mistyped == (if typed then [] else ["q^"])) &&
+      ss.all (·.2.all fun s => s.ended.isEmpty && s.unlike.all (· == "q^"))
+  let bad := (["Missing()", "Small(part: 3_u8)"].flatMap fun after =>
+      report s!"ended parameter, then assigned, {after}" "f" (endedParameter after ["set q = &x;"]) fun ss =>
+        ss.any (·.2.any fun s => s.unheld == ["q^"] && s.holding.contains "q^")) ++
+    report "ended parameter, no content" "f" (endedParameter "Missing()") (seenAs true) ++
+    report "ended parameter, another type" "f" (endedParameter "Small(part: 3_u8)") (seenAs false)
+  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+
+/-- `p` is given a reference that then ends, and the copy still refers to what `p`
+was passed. The version of `p^` is what the copy reads. -/
+def copiedThenEnded := calling (pairDecl ++ "struct Outer {\n  inner: Pair;\n  tag: u64;\n}\n\n") "p: &Pair" "reads(p.right)"
+  ["let a = &p^;", "let z = Pair(left: 5_u64, right: 6_u64);", "let o = Outer(inner: z, tag: 1_u64);",
+   "set p = &o.inner;", "set o = Outer(inner: z, tag: 2_u64);", "let b = a^.right;", "return b;"] pair "p: &s"
+
+/-- The same, where the copy reads a measure. -/
+def copiedMeasure := calling ("struct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n}\n\n" ++
+    "struct Outer {\n  inner: Row;\n  tag: u64;\n}\n\n") "p: &Row" "reads(p.cells)"
+  ["let a = &p^;", "let c = array_filled::<u64, 3>(value: 5_u64);", "let z = Row(used: 1_u64, cells: c);",
+   "let o = Outer(inner: z, tag: 1_u64);", "set p = &o.inner;", "set o = Outer(inner: z, tag: 2_u64);",
+   "let b = a^.cells.len;", "return b;"]
+  ["  let c = array_filled::<u64, 3>(value: 1_u64);", "  let s = Row(used: 2_u64, cells: c);"] "p: &s"
+
+#eval show IO Unit from do
+  let through := fun (ss : List (String × List Seen)) => ss.any (·.2.any fun s => s.aimed == [("p^", false, true)])
+  let bad := report "copied, then ended" "f" copiedThenEnded through ++
+    report "copied, then ended, a measure" "f" copiedMeasure through
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 /-! ## What the source machine admits as an in-place operation

@@ -110,7 +110,20 @@ def u64s : String := "pick(v: &Array<u64, 4>, i: u64) -> r: u64 reads(v)"
 def smallLeft : List (Whitefoot.Ty × String × Stated) :=
   [(.named ["Pair"], "p", .rel (.cmp .le (.field (.name "p") "left") (.lit 64 false 3)))]
 
+/-- `p.left <= most` of each `Pair`. -/
+def leftBelow (most : Term) : List (Whitefoot.Ty × String × Stated) :=
+  [(.named ["Pair"], "p", .rel (.cmp .le (.field (.name "p") "left") most))]
+
+/-- `p.left * p.left <= p.left * p.left` of each `Pair`. -/
+def leftSquared : List (Whitefoot.Ty × String × Stated) :=
+  let left : Term := .field (.name "p") "left"
+  [(.named ["Pair"], "p", .rel (.cmp .le (.mul left left) (.mul left left)))]
+
 def pairOnly : String := "struct Pair {\n  left: u64;\n  right: u64;\n}\n\n"
+
+/-- A function that makes a `Pair` of its parameter. -/
+def leftOf : String :=
+  fnProgram "left_of(a: u64) -> r: u64 pure" [] ["let p = Pair(left: a, right: 9_u64);", "let left = p.left;", "return left;"] pairOnly
 
 /-- A part, up to `hi`, of a run whose reference is bound again, which the
 code forms from the reference's value alone (`Act.slice`): the second run has
@@ -158,6 +171,21 @@ def ofElement (hi : Nat) : String :=
     | .slice .. => true
     | _ => false
 
+-- Both inequalities follow from the construction. Only the second
+-- clause changes its root, which [REL-3, REL-5] check for each clause.
+private def secondRoot (external : Bool) : Judged :=
+  let rhs : Term := if external then .name "a" else .field (.name "q") "left"
+  { what := if external then "second clause reads a parameter" else "two distinct binders"
+    text := fnProgram "make(a: u64) -> r: u64 pure" []
+      ["let p = Pair(left: a, right: a);", "return a;"] pairOnly
+    invariants := [
+      (.named ["Pair"], "p", .rel (.cmp .le (.field (.name "p") "left") (.field (.name "p") "right"))),
+      (.named ["Pair"], "q", .rel (.cmp .le (.field (.name "q") "right") rhs))]
+    refused := { typeInvariant := if external then 1 else 0 } }
+
+#eval FirstCaseCorners.expectNone "each carried relation has its own scope"
+  ([false, true].flatMap fun external => (secondRoot external).problems)
+
 def functions : List Judged :=
   withAndWithout "a division by a divisor that may be zero" "half(a: u64, b: u64) -> r: u64 pure"
     ["requires b >= 1_u64"] ["return a / b;"] { row := 1 } ++
@@ -195,6 +223,14 @@ def functions : List Judged :=
   withAndWithout "a constructed value's invariant" "left_of(a: u64) -> r: u64 pure" ["requires a <= 3_u64"]
     ["let p = Pair(left: a, right: 9_u64);", "let left = p.left;", "return left;"] { typeInvariant := 1 }
     (decls := pairOnly) (invariants := smallLeft) ++
+  -- A type invariant reads its binder and named constants alone, and has no
+  -- product of two names, though each of these is derived of the value [REL-5].
+  [{ what := "a constructed value's invariant that reads a parameter", refused := { typeInvariant := 1 },
+     invariants := leftBelow (.name "a"), text := leftOf },
+   { what := "a constructed value's invariant with a product of two reads", refused := { typeInvariant := 1 },
+     invariants := leftSquared, text := leftOf },
+   { what := "a constructed value's invariant that reads its binder", invariants := leftBelow (.field (.name "p") "left"),
+     text := leftOf }] ++
   withAndWithout "a requirement's read" u64s ["requires i <= 3_u64"] ["return 0_u64;"] { entry := 1 }
     (always := ["requires v^[i] <= 3_u64"]) ++
   -- Only a postcondition reads a parameter at entry by the former [MSR-3].
@@ -238,7 +274,48 @@ def objectProgram (what : String) (made : List String) (body : List String) (ref
 
 def bumped : List String := ["let old = value^;", "set value^ = old +wrap 1_u32;"]
 
+/-- Both runs store 6 while the statement holds the object. Only the
+first repairs the invariant before handing the state back. -/
+def handback (repair : Bool) : Judged :=
+  objectProgram (if repair then "repair 6 before handback" else "hand back 6") ["3_u32"]
+    (["atomic value = &cell {", "  let old = value^;", "  set value^ = old +wrap 3_u32;"] ++
+      (if repair then ["  set value^ = 2_u32;"] else []) ++ ["}"]) (if repair then 0 else 1)
+
+open FirstCaseCorners in
+#eval expectNone "state inside and after the atomic block" <|
+  [true, false].flatMap fun repair =>
+    let j := handback repair
+    match codeFor j.text (paramsFor j.handles) with
+    | none => [j.what ++ " did not parse"]
+    | some c =>
+      let ms := picked c {} 100 (Machine.start c)
+      let o : ObjId := ([], 0)
+      let atValue := fun (m : Machine SourcePt) (n : Int) =>
+        m.store.get? ⟨.state o, []⟩ == some (.owned (.int 32 false n))
+      let held := fun (m : Machine SourcePt) => m.strands.any fun st => st.holding.contains o
+      let after := ms.dropWhile fun m => !(held m && atValue m 6)
+      problem (after.any fun m => !held m && atValue m (if repair then 2 else 6)) j.what
+
+/-- The second result has its own row. The invariant must be checked at
+that row, even though the handle goes into a hidden result slot. -/
+def madeInList : String :=
+  fnProgram "pair() -> (mark: u8, cell: Shared<u32>) pure waits" []
+    ["return 1_u8, shared_new::<u32>(value: 3_u32);"]
+
+#eval FirstCaseCorners.expectNone "creation in the second result" <|
+  match treeOf madeInList with
+  | none => ["the result list did not parse"]
+  | some tree =>
+    let src := readSource tree
+    let d := typeDeclsOf tree
+    let sp := sourceParams src (fnInfos tree src d) d
+    let c := Kernel.srcCode (paramsFor []) sp src
+    FirstCaseCorners.problem
+      (c.objects.any fun (p, _, _) => p.fn == "pair" && p.phase == afterListed 2 0)
+      "no object at the second result's point"
+
 def objects : List Judged := [
+  handback true, handback false,
   objectProgram "an object's state left above its bound" ["3_u32"]
     (["atomic value = &cell {"] ++ bumped.map ("  " ++ ·) ++ ["}"]) 1,
   objectProgram "an object's state left at a constant" ["3_u32"] ["atomic value = &cell {", "  set value^ = 2_u32;", "}"] 0,
@@ -247,7 +324,10 @@ def objects : List Judged := [
   objectProgram "an object's state left by a break" ["3_u32"]
     (["loop {", "  atomic value = &cell {"] ++ bumped.map ("    " ++ ·) ++ ["    break;", "  }", "}"]) 1,
   objectProgram "an object made of a value above its bound" ["let sum = 3_u32 +wrap 3_u32;", "sum"] [] 1,
-  objectProgram "an object made of a constant" ["let sum = 3_u32;", "sum"] [] 0]
+  objectProgram "an object made of a constant" ["let sum = 3_u32;", "sum"] [] 0,
+  -- The literal is refused where it is formed and again where the object is made.
+  { objectProgram "an object made at a type whose invariant has a product of two reads" ["let sum = 3_u32;", "sum"] [] 2 with
+    invariants := [(.int .u32, "x", .rel (.cmp .le (.mul (.name "x") (.name "x")) (.mul (.name "x") (.name "x"))))] }]
 
 /-! ## A guard that divides [SHARE-3]
 
@@ -297,46 +377,99 @@ def unreadable : Option (List SiteFault × List SiteFault) := do
   | some ([.unread _], [.noState]) => true
   | _ => false
 
-/-! ## A length only a requirement knows [OP-4]
+/-! ## A measure only a requirement knows [OP-4]
 
 `requires i < r^.len` publishes the length of the referent's version and not its
-elements, so the version's measure is known where its value is not read. The
-setting is the source's with no length fixed by a type, so an array stands there
-as a window does: its length is its value's own. -/
+elements, so the version's measure is known where its value is not read. The same
+holds for the count of a window's pages, `pages.len`. The setting is the source's
+with no length fixed by a type, so an array stands there as a window does: its
+length is its value's own, and it has a page count too. -/
 
-/-- The setting in which no measure is fixed by its type. -/
-def windows : StateSetting := { sourceStateSettingOf {} with measureFacts := fun _ _ _ _ => [] }
+/-- The setting in which no measure is fixed by its type and each type with a
+length has a page count. -/
+def windows : StateSetting :=
+  let source := sourceStateSettingOf {}
+  { source with
+    measureFacts := fun _ _ _ _ => []
+    hasMeasure := fun ty m => source.hasMeasure ty "len" && (m == "len" || m == "pages.len") }
+
+/-- What the function requires of the measure `m` of `r^`: that `i` is below
+it, that it is not zero, which makes it known and does not bound `i`, or
+nothing. -/
+inductive WindowRequirement where
+  | bound
+  | nonempty
+  | nothing
+
+def WindowRequirement.clauses (m : String) : WindowRequirement → List Stated
+  | .bound => [.rel (.cmp .lt (.name "i") (.measure (.deref (.name "r")) m))]
+  | .nonempty => [.rel (.cmp .lt (.lit 64 false 0) (.measure (.deref (.name "r")) m))]
+  | .nothing => []
 
 inductive WindowVerdict where
   | accepted
   | missingBound
+  | unread
   | other
   deriving DecidableEq, Repr
 
-/-- The verdict of the subscript of `r^` by the parameter `i`, in the entry
-state of a function whose row is pure and that requires `i < r^.len` or
-requires nothing, with whether the state reads the referent's value and whether
-it knows the referent's length. -/
-def windowSubscript (required : Bool) : Option (Bool × Bool × WindowVerdict) := do
+/-- What `judge` finds in the entry state of a function whose row is pure and
+that has the requirement, with whether the state reads the referent's value and
+whether it knows the measure. The one missing bound is a strict bound by `m`. -/
+def windowVerdict (m : String) (judge : State windows → List SiteFault) (required : WindowRequirement) :
+    Option (Bool × Bool × WindowVerdict) := do
   let ref ← refTy (.array .u64 3)
-  let bound : Stated := .rel (.cmp .lt (.name "i") (.measure (.deref (.name "r")) "len"))
   let sig : EntrySig windows :=
     { fn := "f", params := [("r", ref, true), ("i", Whitefoot.Ty.int .u64, false)], ctx := {},
       contract := { params := ["r", "i"], result := "result", ensures := [],
-                    requires := if required then [bound] else [] } }
+                    requires := required.clauses m } }
   let st := stateAtEntry windows sig
-  let faults := judgeSubscripts (ObligationProblem.derives (σ := windows)) st [.read "k" "i" []]
-    ⟨.root "r^", [.index "k"]⟩
-  let verdict : WindowVerdict := match faults with
+  let verdict : WindowVerdict := match judge st with
     | [] => .accepted
-    | [.obligation (.entails [] (.rel (.cmp .lt _ (.measure _ "len"))))] => .missingBound
+    | [.obligation (.entails [] (.rel (.cmp .lt _ (.measure _ k))))] => if k == m then .missingBound else .other
+    | [.unread _] => .unread
     | _ => .other
-  return (st.versionRead "r^" [], st.measureKnown "r^" [] "len", verdict)
+  return (st.versionRead "r^" [], st.measureKnown "r^" [] m, verdict)
 
-#eval FirstCaseCorners.expectNone "a length only a requirement knows" <|
-  FirstCaseCorners.problem (windowSubscript true == some (false, true, .accepted))
-    s!"required, the subscript is judged {repr (windowSubscript true)}" ++
-  FirstCaseCorners.problem (windowSubscript false == some (false, false, .missingBound))
-    s!"not required, the subscript is judged {repr (windowSubscript false)}"
+/-- The subscript of `r^` by the parameter `i`. -/
+def windowSubscript : WindowRequirement → Option (Bool × Bool × WindowVerdict) :=
+  windowVerdict "len" fun st =>
+    judgeSubscripts (ObligationProblem.derives (σ := windows)) st [.read "k" "i" []]
+      ⟨.root "r^", [.index "k"]⟩
+
+/-- The same subscript through `p`, a local copy of the reference `r`. -/
+def referenceSubscript : WindowRequirement → Option (Bool × Bool × WindowVerdict) :=
+  windowVerdict "len" fun st =>
+    judgeSubscripts (ObligationProblem.derives (σ := windows)) st [.read "p" "r" [], .read "k" "i" []]
+      ⟨.through "p", [.index "k"]⟩
+
+/-- The page of `r^` that the parameter `i` selects. -/
+def pageSelection : WindowRequirement → Option (Bool × Bool × WindowVerdict) :=
+  windowVerdict "pages.len" fun st =>
+    judgeRange (ObligationProblem.derives (σ := windows)) (st.applyAll [.read "k" "i" []]) "r^" [] (.page "k")
+
+/-- The problems of a use that is accepted where its bound is required, that
+owes exactly this bound where the measure is known and does not bound the
+index, and whose verdict is `unknown` where nothing names the measure. -/
+def windowProblems (what : String) (unknown : WindowVerdict)
+    (use : WindowRequirement → Option (Bool × Bool × WindowVerdict)) : List String :=
+  FirstCaseCorners.problem (use .bound == some (false, true, .accepted))
+    s!"{what}, bound required: {repr (use .bound)}" ++
+  FirstCaseCorners.problem (use .nonempty == some (false, true, .missingBound))
+    s!"{what}, only the measure known: {repr (use .nonempty)}" ++
+  FirstCaseCorners.problem (use .nothing == some (false, false, unknown))
+    s!"{what}, nothing required: {repr (use .nothing)}"
+
+#eval FirstCaseCorners.expectNone "a length only a requirement knows"
+  (windowProblems "a subscript" .missingBound windowSubscript)
+
+-- A read through a reference has no value where the state knows nothing of the
+-- place it names, so nothing states the bound there and the use is refused as
+-- unread.
+#eval FirstCaseCorners.expectNone "a length only a requirement knows, through a reference"
+  (windowProblems "a subscript through a reference" .unread referenceSubscript)
+
+#eval FirstCaseCorners.expectNone "a page count only a requirement knows"
+  (windowProblems "a page selection" .missingBound pageSelection)
 
 end StateJudgmentsProbe

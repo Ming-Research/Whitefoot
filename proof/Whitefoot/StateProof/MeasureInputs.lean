@@ -116,7 +116,7 @@ theorem entry_inputs (laws : StateLaws σ) (entry : EntryArrival σ sig a) :
       rw [Option.some.inj (h.symm.trans hr)]⟩
   let pair := (entryRoots σ sig).valuesFor (entryNames σ sig) (entryRoots σ sig).rootVer (some (entryUses σ sig))
   exact (covered_with_selections laws wf ev roots held (entryRoots_sources laws entry _ roots)
-    (t := pair.1) (m := pair.2) rfl own).2.2.2.2 u member b y sel mapped len bases
+    (t := pair.1) (m := pair.2) rfl own).2.2.2.2 u member b y sel mapped len (bases.selected _)
 
 section Read
 
@@ -155,6 +155,16 @@ theorem reads_at_typed (laws : StateLaws σ) (wf : st.WellFormed = true)
   refine ⟨n.ty, ⟨⟨n, member, name, rfl, kind⟩, value⟩, ?_⟩
   simp only [typedHeld, Bool.and_eq_true]
   exact ⟨ranged, read_content_typed laws type base result content⟩
+
+/-- Keep an earlier value across a change of inputs and node growth.
+No property of the other nodes of the larger state is required. -/
+theorem Holds1.kept_in {u : SValuation} (held : Holds1 st v y w ty)
+    (wf : st.WellFormed = true) (next : t.WellFormed = true)
+    (sub : ∀ n ∈ st.nodes, n ∈ t.nodes) (keep : KeepsInputs st v u) :
+    Holds1 t u y w ty := by
+  obtain ⟨⟨n, member, rfl, type, kind⟩, value⟩ := held
+  refine ⟨⟨n, sub _ member, rfl, type, kind⟩, ?_⟩
+  rw [Growing.content_cases u wf next sub (Or.inl (has_of_mem member)), ← keep _ member, value]
 
 end Read
 

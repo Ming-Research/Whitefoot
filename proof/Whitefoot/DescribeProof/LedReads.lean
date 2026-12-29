@@ -51,18 +51,16 @@ theorem projected_inside (laws : StateLaws σ) {st : State σ} {memo : List (Str
     cases value1
     rw [count]
     exact (List.getElem?_eq_some_iff.1 inRun).1
-  have slot : V.partAt [z.toNat] = true := by
-    cases V <;> first | rfl | exact absurd room (Nat.not_lt_zero _)
   by_cases empty : rest = []
   · subst rest
     simp only [walkPath, Option.some.injEq, Prod.mk.injEq] at walk
     rw [← walk.1, List.append_nil]
-    exact slot
+    cases V <;> first | rfl | exact absurd room (Nat.not_lt_zero _)
   · obtain ⟨_, _, same, eq, fits⟩ := based
     rw [element] at same
     cases same
     cases eq
-    exact partAt_below first (StateProof.partAt_unmapped slot) (walk_inside laws (fits _ c first) empty walk) (Writes.walk_ne_nil empty walk)
+    exact partAt_below first (slot_clear room) (walk_inside laws (fits _ c first) empty walk) (Writes.walk_ne_nil empty walk)
 
 /-- Readability of a nonempty path suffices when the selection in the store
 has reached a value. The version needs a type only at this one root. -/

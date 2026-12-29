@@ -193,7 +193,7 @@ example {C P : Type} [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
       a'.writes = true → ¬ OwnRelease (ms t') s' a' →
       ∀ j s₀ st₀ g A, BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → j < p →
         ¬ SuppliedRun r ms p A → BegunFrom c env ms p A x' → PassedTo c env r ms p A t' a'.place →
-        Claim prog c r env ms t' j A a'.writes a'.place) :
+        Claim prog c r env ms t' n' j A a'.writes a'.place) :
     Reading prog c r env ms p t n s x a :=
   ⟨R, lt, made, named, outside, earlier⟩
 
@@ -207,9 +207,9 @@ example {C P : Type} [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
     (second : MadeAt ms t 1 s x { kind := .write, place := b })
     (taken : ¬ OwnRelease (ms t) s { kind := .consume, place := a })
     (written : ¬ OwnRelease (ms t) s { kind := .write, place := b }) :
-    (RowAtAccess prog c r env ms p t x { kind := .consume, place := a } ∧
+    (RowAtAccess prog c r env ms p t 0 x { kind := .consume, place := a } ∧
       listed t 0 s x { kind := .consume, place := a }) ∧
-    (RowAtAccess prog c r env ms p t x { kind := .write, place := b } ∧
+    (RowAtAccess prog c r env ms p t 1 x { kind := .write, place := b } ∧
       listed t 1 s x { kind := .write, place := b }) :=
   ⟨history t 0 (.inr ⟨rfl, by decide⟩) s x _ first rfl taken,
    history t 1 (.inr ⟨rfl, by decide⟩) s x _ second rfl written⟩

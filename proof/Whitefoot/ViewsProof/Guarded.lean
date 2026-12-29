@@ -140,8 +140,8 @@ theorem guardReadsCovered : GuardReadsCovered := by
   have matched := (Bool.and_eq_true_iff.mp ok).1
   have member := List.mem_of_getElem? index
   simp only [guardReads, only] at member
-  simp only [accessMatches, Bool.and_eq_true] at matched
-  obtain ⟨l, hl, selects⟩ := List.any_eq_true.mp matched.2
+  have plain : w.isWord = false := guardAccesses_plain member
+  obtain ⟨l, hl, selects⟩ := List.any_eq_true.mp (matched_storage matched plain)
   have selects := (Bool.and_eq_true_iff.mp selects).1
   -- and one chapter 9's node contributes
   have event := RowOwners.evs_check _ (clauses va.program).accesses body atNode input (pre := []) (post := []) only

@@ -69,15 +69,6 @@ theorem entry_holds {u : Sel} (h : rootSel m act (.refParam x) = some u) {R : Ro
     cases none_ _ e
   · cases h
 
-theorem extend_inj {l : Loc T} {us vs : List (StepR T)} (h : l.extend us = l.extend vs) : us = vs := by
-  cases l with
-  | path p =>
-    have h : p.steps ++ us = p.steps ++ vs := congrArg RPlace.steps (Loc.path.inj h)
-    exact List.append_cancel_left h
-  | cover a t s measured =>
-    have h : s ++ us = s ++ vs := (Loc.cover.inj h).2.2.1
-    exact List.append_cancel_left h
-
 theorem held_plain [DecidableEq T] {tc : TypeCells T} {val : Valuation} {targets : Nat × String → Option Sel} {l : Loc T}
     (held : l.heldAt tc val m act targets = true) : .deref ∉ l.allSteps := by
   cases l with
@@ -142,7 +133,8 @@ variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C 
 structure RowPremises (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat) :
     Prop where
   run : RunTo c env ms p
-  laid : Laid prog c r env
+  laid : Laid prog c r
+  destinations : ∀ q, q < p → DestinationsRealizedAt c env prog r (ms q)
   paths : PathsResolveByStep prog r
   unnamed : ∀ f ∈ prog, f.boundary.NamesNoSummary
   refs : ReferencesKept c env prog r ms p
@@ -171,28 +163,49 @@ def OutsideAt (c : C) (env : Env) (r : Realization T P) (ms : Nat → Machine P)
 
 variable {prog : Prog T K} {c : C} {r : Realization T P} {env : Env} {ms : Nat → Machine P} {p : Nat}
 
-/-- What `RowCoveredFromStart` claims of place `d`, up to turn `t`. -/
-def Claim (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (t j : Nat) (A : ActId)
-    (w : Bool) (d : Place) : Prop :=
-  InResult (ms (j + 1)) A d ∨ ∃ e ≤ t, FirstRuns c env ms j A e ∧ RowCovers c env prog r ms t A (ms e).store w d
+/-- Before access `n` of the step after turn `t` a frame of `A` has run the row
+that ends it, all its own accesses: it returned, or handed over to another
+activation. -/
+def Leaves (c : C) (env : Env) (ms : Nat → Machine P) (t n : Nat) (A : ActId) : Prop :=
+  ∃ q s st f store evs ctl, RunningFrame c env (ms q) s st f ∧ f.act = A ∧ stepBy c env (ms q) s = some (ms (q + 1)) ∧
+    execRow st.reach (Code.rowAt c f.point f.act) (ms q).store [] = .ok store evs ctl ∧
+    ((∃ vs, ctl = .ret vs) ∨ ∃ entry args rel, ctl = .tail entry args rel) ∧
+    (q < t ∨ q = t ∧ (RowEvent.accesses evs).length ≤ n)
 
-theorem Claim.less {t' t j : Nat} {A : ActId} {v w : Bool} {q d : Place} (h : Claim prog c r env ms t' j A v q)
-    (le : t' ≤ t) (write : w = true → v = true) (cov : q.covers d = true) : Claim prog c r env ms t j A w d := by
-  rcases h with ⟨z, res, over⟩ | ⟨e₀, le₀, first, q', s, st, fr, fn, i, f, b, le', run, is, at_, e, he, wr, cover⟩
-  · exact .inl ⟨z, res, ov_covers_trans over cov⟩
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+theorem Leaves.later {t' n' t n : Nat} {A : ActId} (h : Leaves c env ms t' n' A) (le : Precedes t' n' t n) :
+    Leaves c env ms t n A := by
+  obtain ⟨q, s, st, f, store, evs, ctl, run, is, step, ran, ends, at_⟩ := h
+  refine ⟨q, s, st, f, store, evs, ctl, run, is, step, ran, ends, ?_⟩
+  unfold Precedes at le
+  omega
+
+/-- What `RowCoveredFromStart` claims of place `d`, up to turn `t`, and that a
+destination of `A`'s results is written only as `A` ends. -/
+def Claim (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (t n j : Nat) (A : ActId)
+    (w : Bool) (d : Place) : Prop :=
+  (InResult (ms (j + 1)) A d ∧ Leaves c env ms t n A) ∨ ∃ e ≤ t, FirstRuns c env ms j A e ∧ RowCovers c env prog r ms t A (ms e).store w d
+
+theorem Claim.less {t' n' t n j : Nat} {A : ActId} {v w : Bool} {q d : Place} (h : Claim prog c r env ms t' n' j A v q)
+    (pre : Precedes t' n' t n) (write : w = true → v = true) (cov : q.covers d = true) : Claim prog c r env ms t n j A w d := by
+  have le : t' ≤ t := by
+    unfold Precedes at pre
+    omega
+  rcases h with ⟨⟨z, res, over⟩, left⟩ | ⟨e₀, le₀, first, q', s, st, fr, fn, i, f, b, le', run, is, at_, e, he, wr, cover⟩
+  · exact .inl ⟨⟨z, res, ov_covers_trans over cov⟩, left.later pre⟩
   · exact .inr ⟨e₀, Nat.le_trans le₀ le, first, q', s, st, fr, fn, i, f, b, Nat.le_trans le' le, run, is, at_, e, he, fun k => wr (write k),
       covers_less write cov cover⟩
 
 /-- The row part of the induction result for one program access. -/
 def RowAtAccess (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P)
-    (p t : Nat) (x : ActId) (a : Access) : Prop :=
+    (p t n : Nat) (x : ActId) (a : Access) : Prop :=
     ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (A : ActId), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A →
       j < p → ¬ SuppliedRun r ms p A → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
-      Claim prog c r env ms t j A a.writes a.place
+      Claim prog c r env ms t n j A a.writes a.place
 
 /-- The statement for access `n` of the step after turn `t`. -/
 def Done (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p t n : Nat) : Prop :=
-  ∀ s x a, MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a → RowAtAccess prog c r env ms p t x a
+  ∀ s x a, MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a → RowAtAccess prog c r env ms p t n x a
 
 /-- The access being followed, and the statement for those before it. -/
 structure Reading (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p t n : Nat)
@@ -203,7 +216,7 @@ structure Reading (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (m
   named : ¬ OwnRelease (ms t) s a
   outside : OutsideAt c env r ms p t n x a
   before : ∀ t' n', Precedes t' n' t n → ∀ s' x' a', MadeAt ms t' n' s' x' a' →
-    a'.writes = true → ¬ OwnRelease (ms t') s' a' → RowAtAccess prog c r env ms p t' x' a'
+    a'.writes = true → ¬ OwnRelease (ms t') s' a' → RowAtAccess prog c r env ms p t' n' x' a'
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- An activation that runs a row after it began has a turn at which it first does. -/
@@ -406,7 +419,7 @@ theorem Reading.answer (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀
     (from_ : BegunFrom c env ms p A x) (passed : PassedTo c env r ms p A t a.place) {e : Nat}
     (first : FirstRuns c env ms j A e) (refers : RefersTo (ms e).store A a.place.root) {t₁ n₁ : Nat}
     (le : t₁ < t ∨ t₁ = t ∧ n₁ ≤ n) (touched : Touched ms e t₁ n₁ a.place) :
-    Claim prog c r env ms t j A a.writes a.place := by
+    Claim prog c r env ms t n j A a.writes a.place := by
   obtain ⟨t', n', s', x', a', after, pre, made, writes, cov⟩ := touched
   have pre := precedes_mono pre le
   have less : t' ≤ t := by
@@ -416,7 +429,7 @@ theorem Reading.answer (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀
     from_ passed refers after pre made writes cov
   have got := F.before t' n' pre s' x' a' made writes named j s₀ st₀ g A begins lt no from'
     ((passed.root (covers_root cov).symm).less less)
-  exact got.less less (fun _ => writes) cov
+  exact got.less pre (fun _ => writes) cov
 
 /-- An entry of a frame's row under which the access lies in a later store covers
 it in the store the activation first ran in. -/
@@ -430,7 +443,7 @@ theorem Reading.settled (F : Reading prog c r env ms p t n s x a) {j : Nat} {s�
     (h : ∀ m ≤ e.steps.length, ∃ l ∈ (r.states fn i).reached a.writes ⟨.refParam e.root, e.steps.take m⟩,
       Hit (r.states fn i).tc (r.val (ms q) fr) (rootStore (ms q).store S fr.act ⟨.refParam e.root, e.steps⟩) fr.act
         (r.targets (ms q) fr) a.writes a.place (if during then l.duringCall else l)) :
-    Claim prog c r env ms t j fr.act a.writes a.place := by
+    Claim prog c r env ms t n j fr.act a.writes a.place := by
   have R := F.all
   have tp := F.lt
   have qt : q ≤ t := by omega
@@ -477,7 +490,7 @@ theorem Reading.from_contributed (F : Reading prog c r env ms p t n s x a) {j : 
     (root : X.path.root = .refParam y)
     (cov : (r.states gn k).CoversDuring (r.val (ms q) g) (rootStore (ms q).store (ms e).store g.act X.path) g.act
       (r.targets (ms q) g) a.writes (X.path.upTo (anchorSteps X.path.steps).length) a.place) :
-    Claim prog c r env ms t j g.act a.writes a.place := by
+    Claim prog c r env ms t n j g.act a.writes a.place := by
   obtain ⟨en, he, wr, cuts⟩ := entry_named F.all.laid.accepted (F.all.unnamed _ (ViewsProof.fn_name at₀.fn).1) at₀ bound
     mem root
   have eroot : X.path.root = .refParam en.root := (congrArg CodePath.root (cuts 0 (Nat.zero_le _)).2.2).symm
@@ -618,7 +631,7 @@ theorem Reading.rise_member (F : Reading prog c r env ms p t n s x a) {j : Nat} 
     {gn : String} {k : Nat} {gf : Fn T K} {gb : BodyView T} (at₀ : AtNode prog r g.point gn k gf gb)
     (node : (gb.node k).callSite? = none)
     (h : RowCovers c env prog r ms t next (ms (q + 1)).store a.writes a.place) :
-    Claim prog c r env ms t j g.act a.writes a.place := by
+    Claim prog c r env ms t n j g.act a.writes a.place := by
   have R := F.all
   have tp := F.lt
   have qp : q ≤ p := by omega

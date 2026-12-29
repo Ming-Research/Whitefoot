@@ -12,7 +12,7 @@ the write follows the payload reads and precedes the declarations.
 
 namespace Kernel.DescribeProof.KnownReferents
 
-open RootTypes (matched matched_back matched_kind stmt_derived)
+open RootTypes (matched matched_back stmt_derived)
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
   {consts : List (String × Owned)} {f : SourceFn} {q : SPos} {m : PartMove}
@@ -24,7 +24,7 @@ def ArmClear (F : Fixes) (s : Tree) (pos : SPos) : Prop :=
 theorem arm_clear (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
     (hs : stmtAt f.body q = some s0) (b : RootTypes.Back s0 m s)
     (kind : (testKind? s).getD s.prod = "match_stmt") : ArmClear (sourceFixes sp f) s q := by
-  have kind := matched_kind kind
+  have kind := RootTypes.matched_kind kind
   have D := stmt_derived reads hf hs
   obtain ⟨plain, _, _, _, prod, kids, _⟩ := matched_back b (RootTypes.root_of D) kind
   have orig : (matched s0.stmt).prod = "match_stmt" ∨ (matched s0.stmt).prod = "value_match" := by

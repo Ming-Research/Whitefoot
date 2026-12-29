@@ -61,8 +61,7 @@ structure OperandPremises (env : Env) (start : EntryStart) (received : start.For
     (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt)
     (K : Walking (R.setting src) Q f.readAct E) (fn : SourceFn) (rd : ActReads (R.setting src))
     (q : SPos) (written : Tree → Tree) : Prop where
-  premises : ∃ (w : Witness R) (permits : HostPermits), DescribePremises w permits src env start received
-  free : RaceFreeRuns (R.started src start received) env
+  premises : ∃ (w : Witness R) (permits : HostPermits), StaticPremises w permits src env start received
   so : DescribedSoFar (R := R) src env start received m prior
   covered : StepStaysCovered
   formed : AcceptedCodeFormed
@@ -92,13 +91,14 @@ variable (K : Walking (R.setting src) Q f.readAct E) (fn : SourceFn) (rd : ActRe
   (written : Tree → Tree)
 
 /-- The walk `W` of the atom `a` from the store `s` forms a reference to a place that
-the store it leaves has nothing at. The act that forms a reference is taken only
-where the paths of the state lead to a place of the store, so of such a borrow the
-acts say nothing. A row that needs the value of an operand stops at any reference.
+the store it leaves does not have, or to a whole root that holds no owned value there
+(`Store.borrowedThere`). The act that forms a reference is taken only where the paths
+of the state lead to a place of the store and the version it reads has content, so of
+such a borrow the acts say nothing. A row that needs the value of an operand stops at any reference.
 Where a reference is used, who uses it knows that the place is there. -/
 def BorrowsNothing (W : (Held → Row Q) → Row Q) (a : Tree) (s : Store) : Prop :=
   borrowedOutright (atomExpr a) ≠ none ∧
-    ∃ t evs p ks, K.Ends s W (.gives t evs (.ref p ks)) ∧ t.placeExists p = false
+    ∃ t evs p ks, K.Ends s W (.gives t evs (.ref p ks)) ∧ t.borrowedThere p = false
 
 /-- The atom `a`, walked with the fuel `fuel`: from an arrival the walker stands
 beside, its acts, the next of the edge, are taken, and the name they give it
@@ -118,7 +118,8 @@ def AtomsTo (n : Nat) : Prop :=
 
 /-- What the same fuel gives of places.
 
-- `places`: a place whose steps the reading types is the storage its acts name,
+- `places`: a place whose steps the reading types is the storage its acts name, or
+  the readonly length of selected entries (`PlaceAt.Reads`),
   where the store has one there and the acts `later` still use it, and is found
   with the key sets of the reference it is reached through (`PlaceAt.Keys`).
 - `runs`: a run of elements that a typed expression borrows, or that a place
@@ -131,7 +132,7 @@ structure PlacesTo (n : Nat) : Prop where
     K.Stands (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) acc st b →
     Evaluated K (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) k acts
       (fun st c v place =>
-        (c.store.placeExists place.place = true → at_.InUse st later → at_.Is st c v place.place) ∧
+        (c.store.placeExists place.place = true → at_.InUse st later → at_.Reads st c v place) ∧
           at_.Keys st v place.keys)
       Eq at_.paths acc st b held
   runs : ∀ fuel ≤ n, ∀ e run, borrowedRun e = some run → (q, written e) ∈ typedExprs fn →

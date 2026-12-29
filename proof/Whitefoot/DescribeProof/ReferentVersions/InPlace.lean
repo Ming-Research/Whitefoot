@@ -52,15 +52,6 @@ theorem AtFormals.in_place (before : AtFormals st v P) (laws : StateLaws σ) (we
   rw [callValued_values refs] at quiet
   exact before.kept well quiet.2.wellFormed quiet.1.adds.nodes quiet.1.roots quiet.1.known keeps
 
-/-- Where the argument evidence is available, obtain the empty reference
-list from the values passed to the operation. -/
-theorem AtFormals.values_call (before : AtFormals st v P) (laws : StateLaws σ) (well : st.WellFormed = true)
-    (formed : info.formedIn st = true) {params : List (RootEntry σ.toRelSetting)} {ws : List Owned}
-    (args : ReturnArgs σ st info v params) (helds : params.map (·.held) = ws.map Held.owned)
-    (keeps : KeepsInputs st v w) : AtFormals (callContinuation σ st info) w P := by
-  have refs := refs_none (Bool.and_eq_true_iff.mp formed).1 args (values_owned helds)
-  exact before.in_place laws well formed refs keeps
-
 open DescribeProof DescribeProof.FormalsApart
 
 /-- To carry a property of the versions and the store to either origin

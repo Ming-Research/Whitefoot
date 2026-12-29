@@ -27,19 +27,10 @@ def TypesAt (st : State σ) (v : SValuation) (a : ArrivalAt σ) : Prop :=
 
 /-- The parameter's root still has its entry version. Use the source name
 of the parameter even if the act came from a copy. -/
-theorem parameter_kept {st : State σ} {f : SourceFn} {pos : SPos} {root ver : String} {d : FormalReads}
-    (rooted : st.formalsRooted = true) (known : KnownThere f pos st)
-    (at_ : st.rootVer root = some ver) (formal : st.formal? root = some d)
-    (fixed : referentAt f pos d.parameter = some root) :
+theorem parameter_kept {st : State σ} {f : SourceFn} {pos : SPos} {root u : String} {d : FormalReads}
+    (known : KnownThere f pos st) (binding : st.rootVer d.parameter = some u)
+    (formal : st.formal? root = some d) (fixed : referentAt f pos d.parameter = some root) :
     st.rootVer d.parameter = some (entryVerName d.parameter) := by
-  have mem : (root, ver) ∈ st.roots := mem_of_lookup _ at_
-  have roots := List.all_eq_true.1 (show st.roots.all _ = true from rooted) (root, ver) mem
-  dsimp only at roots
-  rw [formal] at roots
-  have param := List.all_eq_true.1 (show (d.parameter :: d.params).all _ = true from roots)
-    d.parameter List.mem_cons_self
-  simp only [Bool.and_eq_true] at param
-  obtain ⟨u, binding⟩ := Option.isSome_iff_exists.1 param.1.1
   have kept := (known d.parameter root u fixed binding).2
   simpa only [State.passedKept, formal, Option.all_some, beq_iff_eq] using kept
 
@@ -49,7 +40,7 @@ theorem capture_at (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : A
     {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
     {rootTy : String → Option σ.Ty} {pos : SPos} {phase : Nat}
     {root ver : String} {d : FormalReads} {ty : σ.Ty}
-    (covers : CoversUnder σ st a v) (rooted : st.formalsRooted = true)
+    (covers : CoversUnder σ st a v) (ordinary : st.formal? d.parameter = none)
     (roots : RootsTyped prm sp src f rootTy pos phase st) (types : TypesAt st v a)
     (formal : st.formal? root = some d) (at_ : st.rootVer root = some ver)
     (typed : st.tyOf ver = some ty) (valid : formalValid st a root = true)
@@ -66,7 +57,8 @@ theorem capture_at (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : A
   rw [formal] at agrees
   obtain ⟨c, _, parts⟩ := Iterations.formalParts_of laws agrees
   have held : a.capture d = some c :=
-    (Writes.parameters_held covers rooted mem formal d.parameter List.mem_cons_self).2.trans parts.parameter
+    (Iterations.entry_held covers (mem_of_lookup _ kept) ordinary
+      (Iterations.has_of_content parts.parameter)).symm.trans parts.parameter
   refine ⟨held.trans parts.capture.symm, ?_⟩
   intro h cap
   cases held.symm.trans cap

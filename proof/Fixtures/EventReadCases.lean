@@ -392,7 +392,14 @@ theorem row_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : St
   let d : RowPart C P T := {
     R, m, strand := s, st, f, fn, j, b, node := node', input, row := row', store := u, events := acc, reached, running,
     point, body, atNode, state, path
-    attempts := attempts_of_realized R reached running point there exec claimless
+    attempts := attempts_of_realized R reached running point there exec fun _ _ _ at_ _ claim => by
+      obtain ⟨y, mem, eq⟩ := List.mem_filterMap.mp (List.mem_of_getElem? at_)
+      cases y with
+      | access z v =>
+        obtain rfl := Option.some.inj eq
+        rw [claimless _ _ mem] at claim
+        cases claim
+      | refBind => cases eq
     agrees := (SharesKept.agrees_top (allAgree_of_agreeing returnAgrees R m reached).agree running top point body
       state).1
     shared := Realized.shares_of_running (allAgree_of_agreeing returnAgrees R m reached).share running point body state
@@ -410,7 +417,7 @@ theorem row_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : St
   | some h =>
   rw [got] at ok
   have index' : (nodeAccesses d.widths d.context d.input d.node.evs)[d.made]? = some sa := by rw [made]; exact index
-  obtain ⟨claims, sa', next, matched, held, _⟩ := d.next (a := x) (value := value) starts
+  obtain ⟨sa', claims, next, matched, held, _⟩ := d.next (a := x) (value := value) starts
   rw [index'] at next
   obtain rfl := Option.some.inj next
   have refs : RowKinded d fun _ => none := fun _ _ _ _ _ _ _ path _ => plain_at plain path
@@ -546,7 +553,7 @@ theorem guard_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : 
       agrees := agree
       shared := ⟨G, shared⟩ },
     x, p, guard, h.held o, sa, q, v, only, bound, plainRefs_kinded plain, List.mem_of_getElem? index,
-    ⟨rfl, matched, held⟩, defined, got, of_decide_eq_true kind, admitsB_sound ok⟩
+    ⟨fun claim => by simp at claim, matched, held⟩, defined, got, of_decide_eq_true kind, admitsB_sound ok⟩
 
 end
 

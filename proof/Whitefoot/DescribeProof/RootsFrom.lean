@@ -16,6 +16,8 @@ each root after the transfer.
 - `act_from`: each such act.
 - `header_from`, `call_from`, `invariant_from`, `measures_from`, `join_from`:
   the other transfers, a join from each input its basis does not leave out.
+- `OneEach`: a state lists each root once, which these keep; `join_once` for a
+  join of any inputs.
 - `atomic_from`: the entry of an atomic statement, whose object's state is a
   root and no referent.
 -/
@@ -35,9 +37,16 @@ def ValueRoot (st : State σ) (r : String) : Prop := referentBinding r = none �
 
 /-- `T` observes the referents `S` does, and each root of `T` is one of `S` or
 stands for no referent. -/
-structure RootsFrom (S T : State σ) : Prop where
+structure RootsWithin (S T : State σ) : Prop where
   known : T.known = S.known
   roots : ∀ r, HasRoot T r → HasRoot S r ∨ ValueRoot S r
+
+/-- No root is listed twice, so each has one version. -/
+def OneEach (st : State σ) : Prop := (st.roots.map (·.1)).Nodup
+
+/-- `T` has the roots `RootsWithin` says, and lists none twice where `S` does not. -/
+structure RootsFrom (S T : State σ) : Prop extends RootsWithin S T where
+  once : OneEach S → OneEach T
 
 theorem hasRoot_of {st : State σ} {r ver : String} (h : st.rootVer r = some ver) : HasRoot st r :=
   ⟨ver, mem_of_lookup _ h⟩
@@ -51,16 +60,34 @@ theorem lookup_off {β : Type} {y : String} : ∀ (l : List (String × β)), (�
 
 /-! ## What a state is made larger by -/
 
-theorem RootsFrom.refl (S : State σ) : RootsFrom S S := ⟨rfl, fun _ h => .inl h⟩
+theorem RootsFrom.refl (S : State σ) : RootsFrom S S := ⟨⟨rfl, fun _ h => .inl h⟩, id⟩
 
-theorem RootsFrom.trans {S T U : State σ} (h : RootsFrom S T) (h' : RootsFrom T U) : RootsFrom S U :=
+theorem RootsWithin.trans {S T U : State σ} (h : RootsWithin S T) (h' : RootsWithin T U) : RootsWithin S U :=
   ⟨h'.known.trans h.known, fun r has => by
     rcases h'.roots r has with old | ⟨own, off⟩
     · exact h.roots r old
     · exact .inr ⟨own, by rw [← h.known]; exact off⟩⟩
 
+theorem RootsFrom.trans {S T U : State σ} (h : RootsFrom S T) (h' : RootsFrom T U) : RootsFrom S U :=
+  ⟨h.toRootsWithin.trans h'.toRootsWithin, fun one => h'.once (h.once one)⟩
+
 theorem from_same {S T : State σ} (known : T.known = S.known) (roots : T.roots = S.roots) : RootsFrom S T :=
-  ⟨known, fun _ ⟨ver, mem⟩ => .inl ⟨ver, by rw [← roots]; exact mem⟩⟩
+  ⟨⟨known, fun _ ⟨ver, mem⟩ => .inl ⟨ver, by rw [← roots]; exact mem⟩⟩, fun one => by
+    unfold OneEach
+    rw [roots]
+    exact one⟩
+
+theorem OneEach.filter {l : List (String × String)} (one : (l.map (·.1)).Nodup) (p : String × String → Bool) :
+    ((l.filter p).map (·.1)).Nodup :=
+  List.Pairwise.sublist (List.filter_sublist.map _) one
+
+/-- A root that takes a version is listed once. -/
+theorem OneEach.setRoot {st : State σ} (one : OneEach st) (r ver : String) : OneEach (st.setRoot r ver) := by
+  show (((r, ver) :: st.roots.filter (·.1 != r)).map (·.1)).Nodup
+  rw [List.map_cons, List.nodup_cons]
+  refine ⟨fun mem => ?_, OneEach.filter one _⟩
+  obtain ⟨x, hx, eq⟩ := List.mem_map.1 mem
+  exact bne_iff_ne.1 (List.mem_filter.1 hx).2 eq
 
 theorem from_quiet {S T : State σ} (h : Quiet S T) : RootsFrom S T := from_same h.known h.roots
 
@@ -69,11 +96,11 @@ theorem from_grows {S T : State σ} (h : JoinStages.Grows S T) : RootsFrom S T :
 /-- A root that is one of `S`, or stands for no referent, takes a version. -/
 theorem RootsFrom.setRoot {S T : State σ} (h : RootsFrom S T) {r : String} (ver : String)
     (ok : HasRoot S r ∨ ValueRoot S r) : RootsFrom S (T.setRoot r ver) :=
-  ⟨h.known, fun x ⟨v, mem⟩ => by
+  ⟨⟨h.known, fun x ⟨v, mem⟩ => by
     rcases Iterations.setRoot_mem mem with eq | ⟨old, _⟩
     · cases eq
       exact ok
-    · exact h.roots x ⟨v, old⟩⟩
+    · exact h.roots x ⟨v, old⟩⟩, fun one => (h.once one).setRoot r ver⟩
 
 theorem addNode_from (st : State σ) (name : String) (k : NodeKind) (ty : σ.Ty) :
     RootsFrom st (st.addNode name k ty) :=
@@ -345,8 +372,9 @@ theorem act_from (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tru
 observes no referent there. -/
 theorem atomic_from (st : State σ) (root ver : String) (ty : σ.Ty) (site : String) :
     (st.perform (.atomic root ver ty site)).known = st.known.filter (·.1 != root) ∧
-      ∀ r, HasRoot (st.perform (.atomic root ver ty site)) r → r = root ∨ HasRoot st r ∨
-        ValueRoot (st.perform (.atomic root ver ty site)) r := by
+      (∀ r, HasRoot (st.perform (.atomic root ver ty site)) r → r = root ∨ HasRoot st r ∨
+        ValueRoot (st.perform (.atomic root ver ty site)) r) ∧
+      (OneEach st → OneEach (st.perform (.atomic root ver ty site))) := by
   have made : RootsFrom { (st.addNode ver (.ver .base) ty).setRoot root ver with
       known := ((st.addNode ver (.ver .base) ty).setRoot root ver).known.filter (·.1 != root) }
       (st.atomicEntry root ver ty site) := by
@@ -358,7 +386,7 @@ theorem atomic_from (st : State σ) (root ver : String) (ty : σ.Ty) (site : Str
     split
     · exact addRead_from _ _ _ _ _ _
     · exact .refl s
-  refine ⟨made.known.trans ?_, fun r has => ?_⟩
+  refine ⟨made.known.trans ?_, fun r has => ?_, fun one => made.once ?_⟩
   · show (st.addNode ver (.ver .base) ty).known.filter (·.1 != root) = _
     rw [addNode_known]
   · rcases made.roots r has with ⟨v, mem⟩ | new
@@ -369,6 +397,7 @@ theorem atomic_from (st : State σ) (root ver : String) (ty : σ.Ty) (site : Str
       · rw [addNode_roots] at old
         exact .inr (.inl ⟨v, old⟩)
     · exact .inr (.inr ⟨new.1, (congrArg (·.lookup r) made.known).trans new.2⟩)
+  · exact ((addNode_from st ver (.ver .base) ty).once one).setRoot root ver
 
 /-! ## A loop's header -/
 
@@ -553,6 +582,34 @@ theorem measures_from (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed 
 
 /-! ## A join -/
 
+/-- A join starts from roots each listed once. -/
+theorem joinBase_once {j : String} {fork : State σ} {inputs : List (State σ)} (formed : joinFormed j fork inputs = true)
+    {k : Nat} {first : State σ} (among : (k, first) ∈ liveInputs σ inputs) :
+    OneEach (joinBase j fork inputs (joinRemaining σ inputs) (liveInputs σ inputs) first) :=
+  OneEach.filter (l := first.roots) (noRepeat_iff.1 ((JoinStages.joinFormed_parts formed).rootsOnce first
+    (List.mem_of_getElem? (JoinStages.mem_liveInputs among)))) _
+
+/-- Each root of a join is listed once. -/
+theorem join_once {j : String} {fork : State σ} {inputs : List (State σ)} (formed : joinFormed j fork inputs = true) :
+    OneEach (join σ j fork inputs) := by
+  obtain ⟨_, first, among, stages⟩ := JoinStages.join_stages (j := j) (fork := fork) (inputs := inputs)
+    (JoinStages.joinFormed_parts formed).nonempty
+  have versions : OneEach (JoinStages.versionsOf j fork inputs first) := by
+    unfold JoinStages.versionsOf joinVersions
+    refine foldl_inv OneEach _ (fun t e _ h => ?_) _ (joinBase_once formed among)
+    unfold joinVersion
+    split
+    · exact ((addNode_from _ _ _ _).once h).setRoot _ _
+    · exact h
+  have placed : OneEach (JoinStages.placesOf j fork inputs first).1 :=
+    (from_grows (JoinStages.joinPlaces_grows j fork _ _ _).1).once versions
+  have whole : OneEach (joinWhole σ j fork inputs) := by
+    rw [stages]
+    split
+    · exact placed
+    · exact (from_grows (JoinStages.joinBounds_grows j fork _ _ _ _)).once placed
+  exact (foldl_from (fun s ver => from_grows (JoinStages.verParts_grows fork _ s ver)) _ _).once whole
+
 /-- The roots of a join are roots of each input its basis does not leave out,
 and it observes the referents each input does. -/
 theorem join_from (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
@@ -562,7 +619,7 @@ theorem join_from (laws : StateLaws σ) {j : String} {fork : State σ} {inputs :
   have live : (i, s) ∈ liveInputs σ inputs := mem_live input (.inl possible)
   have wf' : ∀ t ∈ inputs, WF t := fun t mem => wellFormed_iff.1 (wf t mem)
   have known : s.known = fork.known := (inputs_of laws formed wf').known s (List.mem_of_getElem? input)
-  obtain ⟨k, first, _, stages⟩ := JoinStages.join_stages (j := j) (fork := fork) (inputs := inputs)
+  obtain ⟨k, first, among, stages⟩ := JoinStages.join_stages (j := j) (fork := fork) (inputs := inputs)
     fun none_ => by rw [none_] at input; cases input
   have common : ∀ e ∈ commonRoots (liveInputs σ inputs) first, HasRoot s e.1 := by
     intro e mem
@@ -571,7 +628,7 @@ theorem join_from (laws : StateLaws σ) {j : String} {fork : State σ} {inputs :
     obtain ⟨u, found⟩ := Option.isSome_iff_exists.1 here
     exact ⟨u, mem_of_lookup _ found⟩
   have base : RootsFrom s (joinBase j fork inputs (joinRemaining σ inputs) (liveInputs σ inputs) first) :=
-    ⟨known.symm, fun r ⟨v, mem⟩ => .inl (common (r, v) mem)⟩
+    ⟨⟨known.symm, fun r ⟨v, mem⟩ => .inl (common (r, v) mem)⟩, fun _ => joinBase_once formed among⟩
   have versions : RootsFrom s (JoinStages.versionsOf j fork inputs first) := by
     unfold JoinStages.versionsOf joinVersions
     refine foldl_inv (RootsFrom s) _ (fun t e mem h => ?_) _ base
