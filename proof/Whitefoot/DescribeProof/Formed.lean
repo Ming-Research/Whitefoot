@@ -1063,10 +1063,13 @@ theorem occurrence_keys (inv : SPos → Option LocalInvariant) (walks : List (Ed
     rw [List.flatMap_cons, List.flatMap_cons, List.filterMap_append, List.map_append, List.map_append]
     refine List.Sublist.append ?_ ih
     unfold occurrences
-    exact zip_keys _ _ _ (fun _ _ => rfl) _ _
+    dsimp only
+    refine zip_keys _ _ _ ?_ _ _
+    rintro pos ⟨point, input, i, site⟩
+    rfl
 
-theorem stage_shape (prm : RowParams) (src : Source) (f : SourceFn) (reads : List (Occurrence σ))
-    (unique : (reads.map (·.point)).Nodup) {pos : SPos} {s : Stage σ} (found : stage prm src f reads pos = some s) :
+theorem stage_shape (prm : RowParams) (src : Source) (f : SourceFn) (reads : List (EdgeLayout.Occurrence σ))
+    (unique : (reads.map (·.point)).Nodup) {pos : SPos} {s : EdgeLayout.Stage σ} (found : stage prm src f reads pos = some s) :
     ∃ r ∈ reads, r.pos = pos ∧
       ((∃ p acts, s.points = [(r.point, .invariant p acts r.inv r.site)]) ∨
        ∃ b ∈ reads, b.pos = pos ∧ r.point ≠ b.point ∧
@@ -1094,13 +1097,13 @@ theorem stage_shape (prm : RowParams) (src : Source) (f : SourceFn) (reads : Lis
           have second := List.mem_filter.mp (show b ∈ reads.filter (·.pos == pos) by rw [group]; simp)
           refine .inr ⟨b, second.1, beq_iff_eq.mp second.2, ?_, _, _, _, rfl⟩
           have sub : (reads.filter (·.pos == pos)).Sublist reads := List.filter_sublist
-          have nd := sub.map Occurrence.point
+          have nd := sub.map EdgeLayout.Occurrence.point
           rw [group] at nd
           have unique := nd.nodup unique
           rw [List.map_cons, List.nodup_cons, List.map_cons] at unique
           exact fun eq => unique.1 (List.mem_cons.mpr (.inl eq))
 
-theorem stage_keys (prm : RowParams) (src : Source) (f : SourceFn) (reads : List (Occurrence σ))
+theorem stage_keys (prm : RowParams) (src : Source) (f : SourceFn) (reads : List (EdgeLayout.Occurrence σ))
     (unique : (reads.map (·.point)).Nodup) :
     let stages := (reads.map (·.pos)).eraseDups.filterMap (stage prm src f reads)
     ((stages.flatMap (·.points)).map (·.1)).Nodup ∧
