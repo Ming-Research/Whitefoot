@@ -114,8 +114,8 @@ theorem source_ends (formed : SourceFormed prm src) (fn : src.fn? f.name = some 
       simp only [rowExprs, ret] at orig
       rw [← same] at orig
       refine list_ends (next := Next prm src f) (pt := {fn := f.name, pos, phase := ph})
-        (pi := pi) (second := second) formed orig lt ⟨rfl, rfl, Phase.listed ?_ info after⟩
-        ⟨rfl, rfl, Phase.listed (by omega) info held⟩
+        (pi := pi) (second := second) formed orig lt ⟨rfl, rfl, Phase.listed (ph := afterListed es.length i) ?_ info after⟩
+        ⟨rfl, rfl, Phase.listed (ph := 20 + 2 * i + 1) (by omega) info held⟩
       unfold afterListed
       split <;> omega
     | none =>
