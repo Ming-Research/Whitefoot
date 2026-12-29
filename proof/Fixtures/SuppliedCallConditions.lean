@@ -67,6 +67,28 @@ def stirred : Prog :=
       "  let a = std::probe::stir(left: &x, into: &y);", "  let t = x;", "  let u = y;", exits "9_u8"])
     tys := owned ["x", "y", "a", "t", "u"] u8 }
 
+/-- Read the references of stir at its source point and compare the
+selected targets with the control. Swapping two byte references preserves
+the types but changes the written place. -/
+private def stirTargets (swap : Bool) : Option Bool := do
+  let l ← stirred.linked
+  (stirred.run l).findSome? fun m => (readyOf m).findSome? fun (s, f) => do
+    let .ok store _ (.host fn _ _ _ writes _) ← rowOf l m s f | none
+    guard (fn == "std::probe::stir")
+    let d ← stirred.declared l.src fn
+    let x := Place.binding f.act (binderName "x" [0])
+    let y := Place.binding f.act (binderName "y" [1])
+    guard (store.get? x == some (.owned (codeV 1)) && store.get? y == some (.owned (codeV 2)))
+    let places := if swap then [y, x] else [x, y]
+    let params : List (RootEntry stirred.setting.toRelSetting) :=
+      (d.ctx.params.zip places).map fun ((name, ty), q) => ⟨name, .binding f.act name, .ref q, ty⟩
+    let targets ← hostTargets? stirred.setting params d.ctx.written
+    return targets.map Prod.fst == writes && writes == [y] && hostWritesFit stirred.setting targets
+      (stirred.env.inputs.hostWrites f.origin (m.counts f.origin).hostCalls)
+
+#guard stirTargets false == some true
+#guard stirTargets true == some false
+
 /-- What is wrong of the facts on both sides of a host call, the third
 statement of `main`: it reads through `x` and writes through `y`. -/
 private def factProblems (p : Prog) : List String :=

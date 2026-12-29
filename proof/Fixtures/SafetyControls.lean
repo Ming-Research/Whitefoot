@@ -1,5 +1,6 @@
 import Whitefoot.CoverCheck
 import Whitefoot.Safety
+import Whitefoot.SuppliedConditions
 import Whitefoot.SafetyMachine
 import Whitefoot.StateReadingProof
 import Whitefoot.SecondCaseBodies
@@ -1291,17 +1292,36 @@ instance : Code FillCall Nat where
   entry _ := 0
   rowAt c _ act := .finish (.host "fill" [] true (Place.binding act "x") (filled c.n) 1)
 
-/-- The call's declaration. No list of types of a fixed length can give the
-type of each written byte, so it lists none. -/
+def fillSignature : EntrySig rangeSetting :=
+  let ty := MT.ref (.run false (.int 8 false))
+  { fn := "fill", params := [("dest", ty, true)], ranges := [("dest", .contiguous)]
+    ctx := { params := [("dest", ty)], written := ["dest"], supplied := true }
+    contract := { params := ["dest"], result := "result", requires := [], ensures := [] } }
+
+/-- No fixed list of types can give the type of each written byte. -/
 def fillDeclaration (_ : String) : Option (EntrySig rangeSetting × MT × List MT) :=
-  some ({ fn := "fill", params := [], ctx := {},
-          contract := { params := [], result := "result", requires := [], ensures := [] } },
-    MT.owned .unit, [])
+  some (fillSignature, MT.owned .unit, [])
 
 /-- What the call's argument holds. -/
 def fillParams (n : Nat) : List (RootEntry rangeSetting.toRelSetting) :=
   [{ name := "dest", root := .binding ([], 0) "bytes"
      held := .range (Place.binding ([], 0) "bytes").run (filled n) [], ty := MT.ref (.run false (.int 8 false)) }]
+
+/-- The actual control and the reader agree on every selected byte.
+The reader names the formal, while the actual names the array. -/
+theorem fill_targets (n : Nat) :
+    ∃ targets, HostPassed rangeSetting fillSignature [] (filled n) (fillParams n) targets ∧
+      hostTargets? rangeSetting ((fillParams n).map fun e => { e with root := .binding ([], 0) "dest" })
+        ["dest"] = some targets := by
+  refine ⟨(filled n).map (·, MT.owned (.int 8 false)), ⟨rfl, ?_, rfl, ?_, ?_⟩, ?_⟩
+  · intro e mem
+    obtain rfl := List.mem_singleton.mp mem
+    rfl
+  · change some (((filled n).map (·, MT.owned (.int 8 false))) ++ []) = _
+    rw [List.append_nil]
+  · simp [List.map_map, Function.comp_def]
+  · change some (((filled n).map (·, MT.owned (.int 8 false))) ++ []) = _
+    rw [List.append_nil]
 
 /-- The environment whose host writes `values` at every call. -/
 def filling (values : List Held) : Env :=
