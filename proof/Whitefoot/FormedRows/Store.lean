@@ -45,6 +45,30 @@ macro "commonPhase " arrival:ident : tactic =>
     | (with_reducible refine take_ends ?_; intro)
     | (with_reducible refine one_ends ?_; intro))
 
+theorem make_ends {e a : Tree} {op : ObjectOp} {q : SourcePt} {dest : Place}
+    {scope : List (String × String)} {fuel : Nat} (expr : Expression fuel e)
+    (found : objectOf prm src e = some (op, [a])) (step : Next prm src f q) :
+    Flows src tail (Next prm src f)
+      (withAtom prm src act scope fuel a fun h => op.apply h dest q) :=
+  (expr.object_of found a List.mem_cons_self).ends fun _ => object_ends step
+
+macro "splitStatement" : tactic =>
+  `(tactic| (split
+             all_goals try (exfalso; solve | contradiction | simp_all)))
+
+macro "evaluateOne " formed:ident " using " expr:ident : tactic =>
+  `(tactic| first
+    | (with_reducible refine Expression.ends $formed $expr ?_; intro)
+    | (with_reducible refine SourceCall.ends ?_ resume_one
+       exact Expression.call_of $expr (by assumption))
+    | (with_reducible refine Supplied.ends ?_ ?_ resume_one
+       all_goals first
+         | exact (Expression.instance_of $expr $formed (marker := none) (by assumption)).2
+         | exact (Expression.instance_of $expr $formed (marker := none) (by assumption)).1)
+    | (with_reducible refine make_ends $expr ?_ ?_
+       · assumption
+       · exact resume_one _ (by assumption)))
+
 set_option maxHeartbeats 4000000 in
 theorem store_ends (formed : SourceFormed prm src) (kind : pi.stmt.prod = "set_stmt")
     (assign : Assignment pi.fuel pi.stmt) (arrival : Arrivals prm src f pi.next) :
@@ -54,23 +78,13 @@ theorem store_ends (formed : SourceFormed prm src) (kind : pi.stmt.prod = "set_s
   obtain ⟨e, right, expr⟩ := assign.right
   simp only [stmtRow, kind, left, right]
   refine flow_if (edge_ends arrival.test) ?_
-  split
+  splitStatement
   all_goals repeat' first
     | commonPhase arrival
     | with_reducible exact assign.source (by assumption) arrival.resume
     | with_reducible exact assign.external formed (by assumption) arrival.resume
     | (with_reducible refine Path.ends path ?_; intro)
-    | (with_reducible refine Expression.ends formed expr ?_; intro)
-    | (with_reducible refine SourceCall.ends ?_ resume_one
-       exact expr.call_of (by assumption))
-    | (with_reducible refine Supplied.ends ?_ ?_ resume_one
-       all_goals first
-         | exact (expr.instance_of formed (caller := f.name) (marker := none) (by assumption)).2
-         | exact (expr.instance_of formed (caller := f.name) (marker := none) (by assumption)).1)
-    | (with_reducible refine Operand.ends ?_ ?_
-       · exact expr.object_of (by assumption) _ List.mem_cons_self
-       · intro)
-    | with_reducible exact object_ends next_one
+    | evaluateOne formed using expr
     | dsimp only
     | split
 
