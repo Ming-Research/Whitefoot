@@ -51,10 +51,10 @@ theorem matchAt {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
           rw [matchRefRecords] at matched
           split at matched
           · rename_i equal
-            rw [if_pos equal, List.getElem?_cons_succ] at atSlot
+            rw [ite_eq_left equal, List.getElem?_cons_succ] at atSlot
             exact ih (Bool.and_eq_true_iff.mp matched).2 record atSlot
           · rename_i different
-            rw [if_neg different] at atSlot
+            rw [ite_eq_right different] at atSlot
             exact ih (Bool.and_eq_true_iff.mp matched).2 record atSlot
 
 /-- The actual row and its ownership node at a numbered step. -/

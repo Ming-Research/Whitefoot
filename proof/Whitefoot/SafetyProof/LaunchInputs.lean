@@ -9,21 +9,6 @@ variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
   {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
 
-/-- The final reads of the actual preparatory row, after any header
-operands. A direct launch with no saved references needs no such row. -/
-def Preparation (code : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt)
-    (j : Nat) (st : Strand SourcePt) (g : Frame SourcePt) : Prop :=
-  g.point.refs = [] ∨ ∃ i parent, ∃ frame : Frame SourcePt, ∃ fs home names before after,
-      ∃ next : List (String × Held) → SourcePt,
-    i < j ∧ (ms i).strand? st.id = some parent ∧
-    stepBy code env (ms i) st.id = some (ms (i+1)) ∧
-    parent.frames = frame :: fs ∧
-    RowPrefix parent.reach (Code.rowAt code frame.point frame.act) (ms i).store
-      (readRefs home names [] fun refs => .finish (.goto (next refs))) (ms i).store before ∧
-    execRow parent.reach (readRefs home names [] fun refs => .finish (.goto (next refs)))
-      (ms i).store before = .ok (ms i).store after (.goto g.point) ∧
-    ∀ refs, ∃ bounds inside, (next refs).caller = some (.launch bounds refs inside)
-
 /-- One read of the actual preparation, with the home chosen by the
 row. No intervening step of this strand can replace its continuation. -/
 def ReadAt (code : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt)
@@ -40,24 +25,34 @@ def ReadAt (code : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt)
       (ms n).store before = .ok (ms n).store after (.goto g.point) ∧
     (∀ refs, ∃ bounds inside, (next refs).caller = some (.launch bounds refs inside)) ∧
     parent.reached (Place.binding (home x) x) = ⟨r, []⟩ ∧
-    (ms n).store.get? ⟨r, []⟩ = some v
+    (x,v) ∈ g.point.refs
 
-theorem Preparation.lookup (prep : Preparation code env ms j st g)
-    {x : String} {v : Held} (mem : (x,v) ∈ g.point.refs) :
-    ∃ i parent act, i < j ∧ (ms i).strand? st.id = some parent ∧
-      stepBy code env (ms i) st.id = some (ms (i+1)) ∧
-      (ms i).store.get? (parent.reached (Place.binding act x)) = some v ∧
+theorem ReadAt.lookup {x : String} {v : Held} {n : Nat} {r : Root}
+    (read : ReadAt code env ms j st g x v n r) :
+    (ms n).store.get? ⟨r, []⟩ = some v ∧
       x.startsWith copyPrefix = false ∧ v.targets.isSome = true := by
-  rcases prep with empty | ⟨i, parent, frame, fs, home, names, before, after, next, lt, here, edge, _, _, row, caller⟩
-  · rw [empty] at mem
-    contradiction
+  obtain ⟨parent, frame, fs, home, names, before, after, next, _, _, _, _, _, _, row, caller, homeEq, mem⟩ := read
   obtain ⟨more, dest, _, reads⟩ := prepared row
   rw [List.nil_append] at dest
   obtain ⟨bounds, inside, saved⟩ := caller more
   rw [dest, SourcePt.refs, saved] at mem
   obtain ⟨listed, filter⟩ := List.mem_filter.mp mem
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at filter
-  exact ⟨i, parent, home x, lt, here, edge, reads x v listed, filter.1.2, filter.1.1⟩
+  rw [← homeEq]
+  exact ⟨reads x v listed, filter.1.2, filter.1.1⟩
+
+/-- A direct launch has no saved references. Otherwise retain the
+physical root of each read, independently of later name shadowing. -/
+def Preparation (code : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt)
+    (j : Nat) (st : Strand SourcePt) (g : Frame SourcePt) : Prop :=
+  ∀ x v, (x,v) ∈ g.point.refs → ∃ n r, ReadAt code env ms j st g x v n r
+
+theorem Preparation.lookup (prep : Preparation code env ms j st g)
+    {x : String} {v : Held} (mem : (x,v) ∈ g.point.refs) :
+    ∃ n r, ReadAt code env ms j st g x v n r ∧ (ms n).store.get? ⟨r, []⟩ = some v ∧
+      x.startsWith copyPrefix = false ∧ v.targets.isSome = true := by
+  obtain ⟨n,r,read⟩ := prep x v mem
+  exact ⟨n,r,read,read.lookup⟩
 
 /-- For both kinds of site, the saved values form the suffix of each
 argument list. A private input earlier in the list cannot shadow one. -/
@@ -114,7 +109,7 @@ structure Origin (w : Witness R) (src : SourceProgram) (code : Started SiteCode)
   live : (ms j).store.rootExists root = true
   targets : v.targets = some ts
   history : ∀ h, a.holders.find? (·.name == x) = some h →
-    ∃ n r bound, ReadAt code env ms j st g x v n r ∧
+    ∀ n r, ReadAt code env ms j st g x v n r → ∃ bound,
       Copies code env ms root x v ts i bound n r ∧
       Trail w src code env ms j root ts v i bound h (ms j).trace a
 
@@ -129,17 +124,18 @@ theorem savedSelection (L : MemberLaunch code env ms p j st g es cs q y k)
     Selected root ts v.support i (ms (j+1)).trace ∧
     (ms (j+1)).store.root? (.binding (y,0) x) = some v ∧
     ∃ d, Selected (.binding (y,0) x) ts v.support d (ms (j+1)).trace := by
-  obtain ⟨_, _, _, _, _, _, _, plain, _⟩ :=
+  obtain ⟨n,r,read,_,plain,_⟩ :=
     prep.lookup (x := x) (v := v) (by rw [saved]; simp)
   obtain ⟨h, mem, found, ok⟩ := checkedHolder c a place x origin.holder origin.checked
   obtain ⟨args, suffix⟩ := savedSuffix L
   rw [saved, ← List.append_assoc] at suffix
-  obtain ⟨n,r,bound,read,chain,path⟩ := origin.history h found
+  obtain ⟨bound,chain,path⟩ := origin.history h found n r read
   obtain ⟨selected, first, state, formation⟩ := path.selection ok mem
   exact ⟨⟨n,r,bound,first,state,read,chain,formation⟩,
     preservedSelection L origin.live selected,
     installedSelection L _ _ _ _ suffix last plain ts origin.targets⟩
 
+#print axioms ReadAt.lookup
 #print axioms Preparation.lookup
 #print axioms savedSuffix
 #print axioms savedSelection
