@@ -22,12 +22,6 @@ def DerPartSound : Prop :=
   ∀ (s : Strategy) (q e : Elab), q.st.PartOf e.st → q.refuted s = true →
     ¬ ∃ I, e.st.Holds I
 
-end Kernel
-
-namespace Kernel
-
-open Der
-
 /-- A part without join choices cannot gain a refutation by changing
 which pairs of reads are open. -/
 def DerPartRefutes : Prop :=

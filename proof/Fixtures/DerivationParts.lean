@@ -1,4 +1,4 @@
-import Whitefoot.DerivationParts
+import Whitefoot.DerivationProof.Parts
 import Fixtures.DerivationStatementChecks
 
 /-! # Parts of a completed DER-1 problem whose open pairs change -/
@@ -65,5 +65,45 @@ theorem joins_change_refutation :
   have he := h Strategy.canon Strategy.canon small large hp hs
   rw [hl] at he
   cases he
+
+/-- A concrete selector that omits every join and every instance. -/
+private def selectPart (e : Elab) : Option Elab :=
+  some { e with st := { e.st with choices := [], insts := [] } }
+
+example : ShortcutSound (partShortcut selectPart Strategy.canon) := by
+  apply Kernel.derPartShortcutSound
+  intro e q he
+  cases he
+  refine ⟨⟨List.Sublist.refl _, fun _ h => h, fun _ h => h, fun _ h => h,
+    List.nil_subset _, ?_, List.nil_subset _⟩, rfl⟩
+  intro d hd
+  exact ⟨d, hd, rfl⟩
+
+-- Vary a nested read's index and the facts about the two outer reads.
+-- Sample subsets of the literals, definitions, instances and reads with
+-- fixed seeds. The extra equality closes the inner pair in the whole.
+private def sample (seed : Nat) : Elab × Elab :=
+  let bit := fun i => seed.testBit i
+  let reads := (small.st.reads.filter fun r => r.ver == 1 || bit (r.atom + 2))
+  let facts : List Lit := [.le (v 2), .le (1 - v 3), .le (v 0 - v 1), .le (v 1 - v 0)]
+  let defn : Def := ⟨1, [[.eq (v 1 - v 4)], [.eq (v 1 - v 4 - 1)]]⟩
+  let rule : Impl := ⟨[.ne (v 0 - v 1)], .le (v 3), []⟩
+  let eqn := Lit.eq (v 5 - v 6 - k (if bit 8 then 1 else 0))
+  let base := completed small.st.reads (eqn :: facts)
+  let full := { base with st := { base.st with defs := [defn], insts := [rule] } }
+  let q := completed reads ((facts.zipIdx.filter fun p => bit p.2).map Prod.fst)
+  let sub := { q with st := { q.st with defs := if bit 6 then [defn] else [],
+    insts := if bit 7 then [rule] else [] } }
+  (sub, full)
+
+private def samples := (List.range 16).map fun n => sample ((1664525 * n + 1013904223) % 512)
+
+#guard samples.any fun (q, e) =>
+  (q.ctx Strategy.canon).pairs.any fun pr => !(e.ctx Strategy.canon).pairs.contains pr
+
+#guard samples.any fun (q, _) => q.refuted Strategy.canon
+#guard samples.any fun (_, e) => !(e.refuted Strategy.canon)
+#guard samples.all fun (q, e) => DerStatementCheck.orders.all fun s =>
+  !(q.refuted s) || e.refuted s
 
 end DerPartCheck
