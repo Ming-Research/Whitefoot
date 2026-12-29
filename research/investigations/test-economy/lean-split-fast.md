@@ -659,13 +659,13 @@ UTC on 12-29, 52% of the time from the first round to the merge was the wait for
 their own checks, 17% the steps of the merge and 12% agents' rounds. Checks
 of 30 minutes or more were 18% of the checks and 63% of the waiting.
 
-From 11:00 to 21:30 UTC, 108 completed fast runs took longer than 30 minutes: 43
+From 11:00 to about 20:50 UTC, 108 completed fast runs took longer than 30 minutes: 43
 had six parts, 19 three and 46 none. The `proof-start` logs of the 46 say why:
 45 that three more jobs would pass 81, and one that it had waited too long for
 its own machine.
 
 The jobs of this repository and wf-agents running at each of the 180 minutes
-from about 18:20 to 21:20 UTC, from the runs and jobs GitHub lists:
+from about 17:50 to 20:50 UTC, from the runs and jobs GitHub lists:
 
 | Jobs running | Median | 90% | Most |
 | --- | ---: | ---: | ---: |
