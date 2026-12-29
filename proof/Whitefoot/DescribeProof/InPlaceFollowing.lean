@@ -152,7 +152,7 @@ theorem chosen_assignment {σ : StateSetting} {prm : RowParams} {sp : SourceStat
     obtain ⟨⟨⟨q, k⟩, passed⟩, _, eq⟩ := List.mem_map.mp mem
     rw [← eq]
   let nm := fun (tag : String) => s!"{pos}.{0} {tag}"
-  refine ⟨_, call, nm, nm "result", nm "call", nm "written", after, ?_, writes, ?_⟩
+  refine ⟨_, call, nm, s!"{pos}.0 {"result"}", s!"{pos}.0 {"call"}", nm "written", after, ?_, writes, ?_⟩
   · rw [acts]
     exact built
   · rw [acts]
