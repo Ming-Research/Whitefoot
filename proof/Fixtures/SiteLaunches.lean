@@ -193,7 +193,7 @@ theorem second_element : launchDenotes reading atLaunch (frameOf atLaunch) 1 ele
     have only : i = 0 := Nat.lt_one_iff.mp within
     subst only
     have read : element.offsets.all SiteOffset.isRead = true := by decide +kernel
-    rw [memberOffset, if_pos (List.all_eq_true.mp read o (List.mem_of_getElem? at_))]
+    rw [memberOffset, ite_eq_left (List.all_eq_true.mp read o (List.mem_of_getElem? at_))]
     decide +kernel
   · have selected : ((element.loc.duringCall.select (reading.cells (frameOf atLaunch).point) two
         (reading.store atLaunch (frameOf atLaunch)) (frameOf atLaunch).act

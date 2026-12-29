@@ -134,7 +134,7 @@ theorem value_of_check {q : SitePlace} {i : Nat} (run : RunTo c env ms p)
     have direct := List.all_eq_true.mp reads o (List.mem_of_getElem? get)
     cases o <;> simp [SiteOffset.isRead, SitePlace.localOffset] at direct given
   · intro l o get _
-    rw [memberOffset, if_pos (List.all_eq_true.mp reads o (List.mem_of_getElem? get)), values, List.getElem?_map, get]
+    rw [memberOffset, ite_eq_left (List.all_eq_true.mp reads o (List.mem_of_getElem? get)), values, List.getElem?_map, get]
     rfl
 
 /-- Interpret the check at the launch on this execution. The new
