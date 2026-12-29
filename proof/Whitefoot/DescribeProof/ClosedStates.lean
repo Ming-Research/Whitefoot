@@ -57,9 +57,17 @@ theorem handback (passes : RowsPassArguments) (apart : EntryArgumentsApart) (obj
   have here := soFar_before so (back.untilReturn.trans returns.before)
   have reach := newest_reached here.execution
   have all := objects covered formed typed others rows R w permits src env start received h free atClose past here
+  obtain ⟨v, payload, held⟩ := back.value
+  have running : atClose.ended = none := by
+    cases ObjectsMade.reaches_between later n so'.execution back.untilReturn with
+    | refl => exact live
+    | step _ _ _ _ step _ => exact ReadyArrivalsProof.running_of_stepAt step
+  -- The registry distinguishes this state from a word at the very prefix
+  -- used by recorded_meets (#2310).
+  have _shared : HandleMoves.Shared atClose o :=
+    (EndedStates.counted (h.runsAt free reach).toLandsAt running).registry.state .shared o (.owned v) held
   have meets := GuardedStates.recorded_meets (h.runsAt free reach).toLandsAt covered here all
     (List.suffix_refl _) one type
-  obtain ⟨v, payload, held⟩ := back.value
   have met := ((meets back.free).2 v held).2
   refine ⟨o, v, ?_, StateProof.invariantsMet_store ?_ met, ?_⟩
   · simpa [closedState?, variants, tagged, index, field] using payload
@@ -107,7 +115,9 @@ theorem routed {x result : String} {c : Stated} {r root : Root} {v w : Owned} {t
       exact NamedClauses.nrt_root (r := r) (h := .owned v) (ty := state) rfl rfl
         (single ⟨x, r, .owned v, state⟩ a b trace) (single ⟨"closed state", r, .owned v, state⟩ a b trace)
     · rw [other _ eq]
-      refine nrt_same ⟨rfl, rfl, rfl⟩ rfl ?_
+      apply nrt_same
+      · exact ⟨rfl, rfl, rfl⟩
+      · rfl
       simp [mid, RelFrame.lookup, Ne.symm eq, Ne.symm (hy.resolve_left eq).1]
   have over : StatedOver (fun y => y = "closed state" ∨ y ≠ result) (c.substMany [(x, .name "closed state")]) := by
     refine CarriedOwed.statedOver_subst (fun y hy => ?_) c names
@@ -130,7 +140,9 @@ theorem routed {x result : String} {c : Stated} {r root : Root} {v w : Owned} {t
       rfl (single ⟨"closed state", r, .owned v, state⟩ a b trace)
       rfl (single ⟨result, root, .owned w, ty⟩ a b trace) part rfl
   · rw [other _ eq]
-    refine nrt_same ⟨rfl, rfl, rfl⟩ rfl ?_
+    apply nrt_same
+    · exact ⟨rfl, rfl, rfl⟩
+    · rfl
     simp [mid, RelFrame.lookup, Ne.symm eq, Ne.symm (hy.resolve_left eq)]
 
 theorem some_tag {f : RelFrame σ} {x : String} {r : Root} {w : Owned} {ty : σ.Ty}
