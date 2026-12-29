@@ -101,14 +101,26 @@ def unlistedRead (runEnd : Machine Pt) (i : Nat) (r : Root) : List Bool := Id.ru
   let some e := runEnd.trace.toList.find? (fun e =>
     e.origin == [i] && e.kind == .access (readAt r)) | return []
   let .access a := e.kind | return []
-  let c := siteCodeOf (MemberProbe.codeOf (DerivedSites.mainWith [] []))
+  let c := siteCodeOf (MemberProbe.codeOf (DerivedSites.mainOf ["  let x = 0_u64;"]))
   let some x := c.calleeCtx? "main" | return []
   let f : Frame SourcePt := { point := { fn := "main", pos := [] }, act := ([i], 1), origin := [i] }
   let m : Machine SourcePt := { Machine.startAt f.point [] {} with members := runEnd.members }
   let absent := fun _ : SitePlace => (none : Option Place)
   return [accessCoveredTest c absent m [i] [i] (key i) none a,
     calleeAccessCovered c m [i] f none a,
-    operandToldTest x absent m (ownRootB [i]) [] [a]]
+    operandToldTest x absent m (ownRootB [i]) [0] [a]]
+
+/-- With no statement at the supplied position the reading supplies an
+unresolved write. Test hypothetical accesses, not writes in the trace. -/
+def broadOperand (r : Root) (kind : AccessKind) : Bool := Id.run do
+  let c := siteCodeOf (MemberProbe.codeOf (DerivedSites.mainOf []))
+  let some x := c.calleeCtx? "main" | return false
+  let m := Machine.startAt ({ fn := "main", pos := [] } : SourcePt) [] {}
+  return operandToldTest x (fun _ => none) m (ownRootB [0]) [] [part r kind]
+
+#guard broadOperand (.binding ([], 0) "h") .write
+#guard !broadOperand (.constant "k") .write
+#guard !broadOperand (.frozen firstObject) .consume
 
 #guard unlistedRead frozenMachine 0 (.constant "k") == [true, true, true]
 #guard unlistedRead frozenMachine 1 (.frozen firstObject) == [true, true, true]
