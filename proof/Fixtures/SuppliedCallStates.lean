@@ -61,6 +61,8 @@ structure Prog where
   declaredAs : List (String × String) := []
   /-- The parameters each source function writes through, as its row says. -/
   through : List (String × List String) := []
+  /-- Source reads through reference parameters, distinct from writes. -/
+  reads : List (String × List (String × RowRegion)) := []
   /-- Source writes limited to parts of a parameter. -/
   parts : List (String × List (String × RowRegion)) := []
   /-- Layout information for source operations such as reading a measure. -/
@@ -84,9 +86,11 @@ def Prog.rows (p : Prog) (keep : Cat → Bool) (name : String) : List (String ×
   match p.spec? name, host? name with
   | some app, _ => regions app keep
   | _, some fn => (fn.boundary.row.filter fun e => keep e.cat).map fun e => (e.root, { path := [] })
-  | _, _ => if keep .writes then
+  | _, _ =>
+    (if keep .reads then (p.reads.lookup name).getD [] else []) ++
+    (if keep .writes then
       ((p.through.lookup name).getD []).map (fun x => (x, { path := [] })) ++ (p.parts.lookup name).getD []
-    else []
+    else [])
 
 def Prog.input (p : Prog) : ChapterInput where
   inv := Inventory.of p.own

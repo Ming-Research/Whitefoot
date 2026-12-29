@@ -298,6 +298,7 @@ def argKept (b : Body U) (s : EntryStart) (x : String) (h : Held) : Bool :=
 def keptCheck (b : Body U) (s : EntryStart) : Bool :=
   b.params.all fun p => decide (p.2.2 = .own) || s.args.all fun a => a.1 != p.1 || argKept b s p.1 a.2
 
+omit [DecidableEq U] in
 theorem kept_of_check {b : Body U} {s : EntryStart} (check : keptCheck b s = true) : FrozenKept b s := by
   intro x t h param arg p reached o root
   rcases Bool.or_eq_true_iff.mp (List.all_eq_true.mp check (x, t, .ref) param) with own | here

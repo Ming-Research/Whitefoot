@@ -266,7 +266,7 @@ private def meetsAt (p : SuppliedCallStates.Prog) (l : Linked) (name : String)
 /-- Read the first point with the same type information and linked
 instances as the execution. No later source nodes are assumed. -/
 private def firstPoint (p : SuppliedCallStates.Prog) (l : Linked) (sig : Body Ty) :=
-  (l.src.fn? "main").map fun f =>
+  (l.src.fn? "main").any fun f =>
     let types : ReadBodies.BodyTypes Ty :=
       { binding := fun _ x => (p.tys.lookup x).bind ReadBodies.held
         place := fun _ q n => (p.placeTy (.node q.prod (q.kids.take (n + 1)))).bind ReadBodies.held
@@ -281,8 +281,8 @@ private def firstPoint (p : SuppliedCallStates.Prog) (l : Linked) (sig : Body Ty
       { prm := l.prm, src := l.src, tc := actual, types := fun _ => some types, sigs := ("main", sig) :: sigs }
     let pt := l.src.entryPt
     match ReadBodies.readPoint inp f types (pt.pos, pt.phase) {} with
-    | .ok m => toString m.done.length
-    | .error why => reprStr why
+    | .ok m => m.done.length == 1
+    | .error _ => false
 
 /-- Number source statement positions for the entry control only.
 The linked realization itself decides which points have no site. -/
@@ -373,7 +373,8 @@ private def inspectClose (direct : Bool) : Bool := Id.run do
   have formed : input.Formed := by
     unfold input
     split <;> exact formed_of_check (by decide +kernel)
-  unless frameChecks l p.env input formed direct do return false
+  let sig := if direct then givenBody else { givenBody with params := [] }
+  unless firstPoint p l sig && frameChecks l p.env input formed direct do return false
   let c := siteCodeOf ⟨l.src, l.prm⟩
   let layout := CalleeNames.layoutOf l
   let bare := traceFrom c p.env input
@@ -429,6 +430,7 @@ private def element (i : Nat) : EntryStart :=
 private def readSlot : SuppliedCallStates.Prog :=
   { what := "read one entry reference"
     text := FirstCaseCorners.textOf ["fn main(r: &u64) -> result: u64 reads(r) {", "  return r^;", "}"]
+    reads := [("main", [("r", { path := [] })])]
     tys := [("r", .ref (.one .u64))] }
 
 private def slotBody : Body Ty :=
@@ -561,8 +563,22 @@ private def pops : SuppliedCallStates.Prog :=
       "  let y = take_back(window: w);", "  return v^;", "}"]
     tys := [("v", .ref (.one .u64)), ("w", .ref (.one window)), ("x", .owned .u64), ("y", .owned .u64)]
     picks := List.replicate 2 ("take_back", [window, .u64], [])
+    reads := [("main", [("v", { path := [] })])]
     parts := [("main", [("w", { path := [], selection := .window "last" }),
                         ("w", { path := [], selection := .measure "len" })])] }
+
+private def writtenBoundary (contract : Contract) : Boundary Ty RelClause :=
+  shrink (contract.requires.map fun r => { requirement := true, stated := r })
+
+/-- For the signature returned by the fixture reader the two covers
+exclude every caller, even with the contract reads included. -/
+theorem no_written_call (b : Boundary Ty RelClause)
+    (read : (pops.linked.bind fun l => (pops.written l.src "main").map fun (_, c, _) =>
+      writtenBoundary c) = some b) (val : Valuation) (e : EntryCall Ty) :
+    ¬ e.Made b resolved val before (pair false).act := by
+  obtain ⟨l, _, h⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨⟨_, c, _⟩, _, rfl⟩ := Option.map_eq_some_iff.mp h
+  exact no_shrink_call _ val e
 
 private def popTrace (separate : Bool) := do
   let l ← pops.linked
@@ -573,11 +589,14 @@ private def popTrace (separate : Bool) := do
   let m ← ms.head?
   let last ← ms.getLast?
   let valid := fun (x : String) => refValid m.trace (.binding (pair separate).act x)
-  let state := { pops.input with rowPaths := fun fn x =>
-    if fn == "main" && x == "v" then [{ path := [] }] else pops.input.rowPaths fn x }
+  let state := pops.input
   let (ps, contract, _) ← pops.written l.src "main"
   let sig : EntrySig state.chapterSetting := { fn := "main", contract, ctx := {}, params := ps }
-  let boundary := shrink (contract.requires.map fun r => { requirement := true, stated := r })
+  let boundary := writtenBoundary contract
+  guard (firstPoint pops l pairBody && (sourceSites l.src).site l.src.entryPt == some ("main", 0))
+  guard (comparedCovers boundary == [(false, ⟨.refParam "v", []⟩),
+    (true, ⟨.refParam "w", [.part .last]⟩), (true, ⟨.refParam "w", [.measure "len"]⟩),
+    (false, ⟨.refParam "w", [.measure "len"]⟩)])
   guard (boundary.bodyParams == pairBody.params && resolved.sameRow boundary.row pairBody.row)
   let projected := machineOf m
   let st ← projected.strand? []
@@ -604,16 +623,11 @@ private def popTrace (separate : Bool) := do
 
 #guard pops.linked.any fun l => pops.refusals l (pops.sym l) ==
   ["a requirement at [0].0 call is not derived", "a requirement at [1].0 call is not derived"]
-#eval [(test false, { givenBody with params := [] }), (test true, givenBody), (pops, pairBody)].map fun (p,b) =>
-  p.linked.bind fun l => firstPoint p l b
-#eval pops.linked.bind fun l => (pops.written l.src "main").map fun (_, c, _) =>
-  let b := shrink (c.requires.map fun r => { requirement := true, stated := r })
-  comparedCovers b
-
 #print axioms frozen_rejected
 #print axioms no_creation_lists
 #print axioms stuck_entry
 #print axioms no_entry_call
+#print axioms no_written_call
 #guard popTrace false == some (true, 5, false,
   "a read of a place that does not exist, holds no value or does not admit it", true)
 #guard popTrace true == some (true, 6, true, "other", true)
