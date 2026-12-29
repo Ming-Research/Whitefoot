@@ -30,9 +30,13 @@ def hits (starter actor : Strand SourcePt) (cell actual : Place) : Bool :=
   cell.outsideCopies && cell.redirectBy actor.reach.redirect == actual &&
     starter.redirect.any fun entry => entry.1.covers cell
 
+def InheritedApart (m : Machine SourcePt) (st : Strand SourcePt) (s : StrandId) (p : Place) : Prop :=
+  ∀ z, m.strand? s = some z → ∀ q : Place, q.outsideCopies = true →
+    p = q.redirectBy z.reach.redirect → ∀ entry ∈ st.redirect, entry.1.covers q ≠ true
+
 theorem hits_excludes_apart {m : Machine SourcePt} {s : StrandId} {starter actor : Strand SourcePt}
     {cell actual : Place} (look : m.strand? s = some actor) (hit : hits starter actor cell actual = true) :
-    ¬ CallProof.InheritedApart m starter s actual := by
+    ¬ InheritedApart m starter s actual := by
   simp only [hits, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at hit
   obtain ⟨⟨plain, eq⟩, entry, mem, covers⟩ := hit
   exact fun apart => apart actor look cell plain eq.symm entry mem covers
@@ -229,8 +233,7 @@ def familyChecks : Bool :=
   let child : ActId := ([2], 0)
   let base := Place.binding ([], 0) "rows"
   let scalar : Cell := { cell := Place.binding ([], 0) "s", family := .mark .unit }
-  let rows : Cell := { cell := base, family := .mark .unit,
-    elements := some { steps := [none, some 3] } }
+  let rows : Cell := { cell := base, family := .mark .unit, elements := some { steps := [none, some 3] } }
   let copy := copyPlace child 1
   let part := base.below [2, 3]
   match familyReads [child] 0 [scalar, rows] with

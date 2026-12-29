@@ -32,7 +32,7 @@ theorem starterRedirect_at (reach : Reaches c env (Machine.start c) m)
   obtain ⟨look, _, _, ⟨fs, frames⟩, _⟩ := site
   have mem : g ∈ st.frames := by rw [frames]; exact List.mem_cons_self
   have exists_ : ∃ z : Strand SourcePt, m.strand? z.id = some z ∧ g ∈ z.frames := ⟨st, look, mem⟩
-  rw [starterRedirect, dif_pos exists_]
+  rw [starterRedirect, dite_eq_left exists_]
   obtain ⟨get, inside⟩ := exists_.choose_spec
   have id := (StrandOrigins.frameOwner reach get inside).unique
     (StrandOrigins.frameOwner reach look mem) ⟨_, get⟩ ⟨_, look⟩
