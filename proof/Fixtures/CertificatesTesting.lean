@@ -553,4 +553,30 @@ def impossibleAt (i j : Term) : Bool :=
 #guard !impossibleAt (v "other") (l64 0)
 #guard !impossibleAt (v "first") (l64 1)
 
+/- Only the second step survives. The first comparison is false in every
+frame, and the derivation here has no soundness premise for other steps. -/
+private def comparisons : List ProofUse :=
+  [.cmp .lt (l64 1) (l64 0), .cmp .lt (l64 0) (l64 1)]
+
+private def formedComparisons : List FormedStep :=
+  [.of 0 (rel .lt (l64 1) (l64 0)), .of 1 (rel .lt (l64 0) (l64 1))]
+
+private def surviving := formedComparisons.filter (fun s => s.index == 1)
+
+example (f : RelFrame cs) : Holds cs f (rel .lt (l64 0) (l64 1)) := by
+  have form : formSteps toyC sc comparisons = .ok formedComparisons := by rfl
+  have subset : ∀ s ∈ surviving, s ∈ formedComparisons :=
+    fun _ h => (List.mem_filter.mp h).1
+  let st : Toy := { derives := fun _ => true }
+  have derived : deriveSteps toyC st surviving = .ok [rel .lt (l64 0) (l64 1)] := by rfl
+  refine cert_steps_of_subset toyC sc st f form subset derived ?_ _ (List.mem_singleton_self _)
+  intro s hs
+  change s ∈ [FormedStep.of 1 (rel .lt (l64 0) (l64 1))] at hs
+  obtain rfl := List.mem_singleton.mp hs
+  exact ⟨fun _ _ _ h => by cases h, fun _ _ => by rfl, fun _ _ _ h => by cases h⟩
+
+example (f : RelFrame cs) : ¬ Holds cs f (rel .lt (l64 1) (l64 0)) := by
+  change ¬ (some false : Option Bool) = some true
+  decide
+
 end CertTesting
