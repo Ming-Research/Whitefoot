@@ -52,7 +52,17 @@ def point (n : Nat) (k : Nat) : Bool :=
       r.name == "r" && r.invalid.isNone && r.targets == [.path (B "y"), .path candidate] &&
         holderSelected cells (fun _ => k) m.store ([], 0) r
 
+def traceAt (n : Nat) :=
+  let m := (checkRun loop n).machine
+  ((rootFrame m).map fun (_, f) => (f.point, f.act), stepsAt m (· == (0, 2)),
+    descriptor m.store (Place.binding ([], 0) "xs"),
+    (m.store.root? (.binding ([], 0) "r")).bind Held.targets |>.map (·.map (·.path)),
+    m.store.root? (.binding ([], 0) "s") == some (.ref (Place.binding ([], 0) "y")))
+
+#eval expectEq "prefix" (checkRun loop 13).findings []
+#eval expectEq "steps" ((List.range 13).map traceAt) []
+#eval expectEq "targets" ((locationsAt loop 2 "r").map fun l =>
+  (l == .path (B "y"), l == .path candidate, l.syms.map toString)) []
 #eval expectEq "arrivals" (point 5 0, point 8 1) (true, true)
-#eval expectEq "prefix" (checkRun loop 9).findings []
 
 end NestedCaptures
