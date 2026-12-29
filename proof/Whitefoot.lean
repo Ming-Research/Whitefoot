@@ -2116,6 +2116,7 @@ import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
 import Whitefoot.DescribeProof.ReferentVersions.ParameterRoots
 import Whitefoot.DescribeProof.ReferentVersions.RunSupport
 import Whitefoot.DescribeProof.ReferentVersions.ArgumentCuts
+import Whitefoot.DescribeProof.ReferentVersions.ArgumentFields
 import Whitefoot.DescribeProof.ReferentVersions.RunCases
 import Whitefoot.DescribeProof.ReferentVersions.Validity
 import Whitefoot.DescribeProof.ReferentVersions.Uses
