@@ -77,6 +77,70 @@ theorem LandedOn.pendingOther (land : R.LandedOn ms ss n) (lt : i < n)
     have ne : t ≠ s := fun eq => different (source.trans (congrArg StepSource.strand eq.symm))
     exact (path.pendingEffects here source found due ne lookup).1
 
+private theorem quietOther (path : R.ArrivedOn ms ss i) {src : StepSource}
+    (step : stepAt R.code R.env (ms i) src = some (ms (i + 1)))
+    (quiet : ∀ t other, src ≠ .strand t → (ms i).strand? t = some other → other.mode = .run →
+      OtherStrands.Quiet (StrandLocal.Readable t other.holding) (ms i) (ms (i + 1))) :
+    OtherEffects (ms i) (ms (i + 1)) src := by
+  constructor
+  · intro t other different lookup running _
+    obtain ⟨events, trace, apart⟩ := (quiet t other different lookup running).events
+    refine ⟨events, trace, ?_⟩
+    intro e mem a owner q ts b kind x eq
+    apply (apart e mem).1.1 q ts b kind
+    rw [eq]
+    exact owner
+  · intro t other different _ lookup running _
+    exact OtherStrands.same_of_quiet path.path.reaches step (quiet t other different lookup running)
+
+/-- Only ordinary rows and waits on children still need a separate
+argument. Host production and resumption read the same selected prefix. -/
+theorem LandedOn.otherEffects (land : R.LandedOn ms ss n) (lt : i < n)
+    (rows : ∀ s st, ss i = .strand s → (ms i).strand? s = some st → st.pending = [] → ¬ st.atHost →
+      OtherEffects (ms i) (ms (i + 1)) (.strand s)) :
+    OtherEffects (ms i) (ms (i + 1)) (ss i) := by
+  have path := land.arrived.cut (Nat.le_of_lt lt)
+  have step := land.arrived.path.taken i lt
+  cases source : ss i with
+  | strand s =>
+    rw [source] at step
+    have byStrand : stepBy R.code R.env (ms i) s = some (ms (i + 1)) := step
+    obtain ⟨_, _, next⟩ := stepBy_next byStrand
+    obtain ⟨st, found, _⟩ := (stepStrand_next_shape next).2.1
+    by_cases pending : st.pending = []
+    · by_cases waiting : st.atHost
+      · obtain ⟨k, dest, writes, after, produced, mode⟩ := waiting
+        apply quietOther path step
+        intro t other different lookup _
+        exact path.resumeQuiet byStrand found pending mode (fun eq => different (by rw [eq])) lookup
+      · exact rows s st source found pending waiting
+    · rw [← source]
+      exact land.pendingOther lt source found pending
+  | host s =>
+    rw [source] at step
+    apply quietOther path step
+    intro t other _ lookup running
+    refine path.productionQuiet step ?_ lookup
+    intro eq
+    subst t
+    obtain ⟨st, _, _, _, _, _, _, found, _, mode, _⟩ := Strands.stepAt_host step
+    obtain rfl := Option.some.inj (lookup.symm.trans found)
+    cases running.symm.trans mode
+  | terminate =>
+    rw [source] at step
+    obtain ⟨status, _, _, _, _, _, store, trace⟩ := stepAt_terminate step
+    constructor
+    · intro t other _ lookup running busy
+      refine ⟨[{ strand := [], kind := .hostTermination status, origin := [], byHost := true }], ?_, ?_⟩
+      · rw [trace path.shape.2.1]
+        simp
+      · intro e mem a owner q ts b kind
+        rw [List.mem_singleton.mp mem] at kind
+        cases kind
+    · intro t other _ _ lookup running busy
+      rw [store]
+      exact StrandLocal.SameOn.refl _
+
 /-- A pending step uses the source facts already established at its
 strict predecessor, even if the destination has not run a row. -/
 theorem LandedOn.sinceEdge (land : R.LandedOn ms ss n) (lt : i < n)
@@ -93,9 +157,8 @@ theorem LandedOn.sinceEdge (land : R.LandedOn ms ss n) (lt : i < n)
 The list suffix fixes the turn, including when more than one source could
 have produced the same destination. -/
 theorem LandedOn.runsSince (land : R.LandedOn ms ss n)
-    (others : ∀ j, j < n →
-      (∀ t st, ss j = .strand t → (ms j).strand? t = some st → st.pending = []) →
-      OtherEffects (ms j) (ms (j + 1)) (ss j))
+    (others : ∀ j, j < n → ∀ t st, ss j = .strand t → (ms j).strand? t = some st →
+      st.pending = [] → ¬ st.atHost → OtherEffects (ms j) (ms (j + 1)) (.strand t))
     {x : Machine P} {later : List (Machine P)} {act : ActId} {s : StrandId} {st : Strand P}
     (found : x.strand? s = some st) (mode : st.mode = .run)
     {g : Frame P} {callers : List (Frame P)} (frames : st.frames = g :: callers) (own : g.act = act)
@@ -115,12 +178,7 @@ theorem LandedOn.runsSince (land : R.LandedOn ms ss n)
   | succ k =>
     rw [prior] at eq
     obtain ⟨rfl, rfl⟩ := List.cons.inj eq
-    refine ⟨ss k, land.sinceEdge (i := k) le ?_⟩
-    by_cases pending : ∃ t st, ss k = .strand t ∧ (ms k).strand? t = some st ∧ st.pending ≠ []
-    · obtain ⟨_, _, source, found, due⟩ := pending
-      exact land.pendingOther le source found due
-    · exact others k le fun t st source found => Classical.byContradiction fun due =>
-        pending ⟨t, st, source, found, due⟩
+    exact ⟨ss k, land.sinceEdge (i := k) le (land.otherEffects le (others k le))⟩
 
 #print axioms LandedOn.runsSince
 
