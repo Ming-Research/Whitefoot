@@ -69,7 +69,7 @@ def read (b : Built) (o : Outer) : Option BoundaryGraph := do
     let types ← l.types.mapM fun t => (ts.findIdx? (· == t)).map BNode.type
     let fns ← l.formals.mapM fun sig => (sigs.findIdx? (· == sig)).map fun i => BNode.callable (calls.length + i)
     return types ++ fns
-  let fs ← (calls ++ sigs.map fun types => { types }).zipIdx.mapM fun (l, i) => do
+  let fs ← (calls ++ sigs.map fun ts => { types := ts }).zipIdx.mapM fun (l, i) => do
     return (BNode.callable i, ← number l)
   let us ← children.zipIdx.mapM fun (l, i) => do
     return (BNode.type i, ← number l)
