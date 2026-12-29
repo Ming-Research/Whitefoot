@@ -3,6 +3,7 @@ import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 import Whitefoot.DescribeProof.EntriesProof
 import Whitefoot.DescribeProof.EntryGiven
 import Whitefoot.DescribeProof.OwnWriteApart
+import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.PassedRows
 import Whitefoot.DescribeProof.Returns.Compared
 import Whitefoot.DescribeProof.TakenFrom
@@ -505,6 +506,69 @@ theorem supplied_token (accepts : R.Accepts src) (reads : R.Reads src)
   exact ⟨tok.start, _, t, ⟨f, s, e, ck, c, tok, by rw [named]; exact Formed.found_fn reads hf,
     stands, placed, kids, callee, first, rfl, rfl⟩, by rw [named]; exact lookup, kind, binds⟩
 
+/-- The current chapter 9 control uses the written name for the entry
+lookup, even at a start. This is specific to this realization of the
+caller. A reading with distinct formal and actual lookups must use
+the refinement proof instead. No node is needed at the marked point. -/
+theorem realized_target (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    {pt entry : SourcePt} {act : ActId} {reach : StrandReach} {s store : Store}
+    {events : List RowEvent} {ctl : Control SourcePt} {args : List (String × Held)}
+    {fn name : String} {i : Nat} {f : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy} {site : CallSite}
+    (loc : (R.layout src).site pt = some (fn, i)) (found : (R.functions src).fn? fn = some f)
+    (code : f.body = some b) (call : (b.node i).callSite? = some site)
+    (ran : execRow reach (Code.rowAt (R.code src) pt act) s [] = .ok store events ctl)
+    (enters : Entering ctl entry args) (mark : (R.layout src).supplied entry = some name) :
+    site.callee = name := by
+  have node := (h.calls.realizes free).1 pt act fn i f b loc found code
+  have passed := enters.passes
+  unfold NodeRealized at node
+  dsimp only at node
+  split at node
+  · change Code.rowAt (R.code src) pt act = _ at node
+    rw [node] at ran
+    have bad : (RowResult.stuck whyNormalExit : RowResult SourcePt) = .ok store events ctl := ran
+    cases bad
+  split at node
+  · obtain ⟨_, _, takes⟩ := node
+    rw [takes_pass_none takes ran] at passed
+    cases passed
+  cases n : b.node i with
+  | tail =>
+    rw [n] at node
+    obtain ⟨_, _, _, eq, _⟩ := RowEnds.exec node ran
+    rw [eq] at passed
+    cases passed
+  | call site' _ =>
+    rw [n] at node call
+    have eq : site' = site := Option.some.inj call
+    subst site
+    cases lookup : (R.functions src).fn? site'.callee with
+    | none => rw [lookup] at node; exact False.elim node
+    | some callee =>
+      rw [lookup] at node
+      cases host : callee.host with
+      | true =>
+        simp only [host, ite_true] at node
+        rcases RowEnds.exec node ran with ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ <;>
+          rw [eq] at passed <;> cases passed
+      | false =>
+        simp only [host, Bool.false_eq_true, ite_false] at node
+        obtain ⟨e, bindings, atEntry, ends⟩ := RowEnds.exec node ran
+        have eq : e = entry := by
+          rcases ends with ⟨_, _, _, eq⟩ | ⟨_, _, _, _, eq, _⟩ <;>
+            rw [eq] at enters <;>
+            rcases enters with ⟨_, _, same⟩ | ⟨_, _, _, same⟩ <;> cases same <;> rfl
+        subst e
+        cases body : callee.body with
+        | none =>
+          exact Option.some.inj (((h.base.supplied.2 _ _ lookup body host).1 entry atEntry).symm.trans mark)
+        | some body' =>
+          have placed := h.calls.structural.2.1 _ _ _ entry lookup body atEntry
+          have absent := h.base.supplied.1 entry (by simp [mark])
+          cases absent.symm.trans placed
+  | _ => rw [n] at call; simp [NodeView.callSite?] at call
+
 /-- The caller compared the boundary at this occurrence. The entry marker
 identifies the declaration of the actual, even at a renamed formal. -/
 theorem supplied_comparison (h : DescribePremises w permits src env entryStart received)
@@ -531,9 +595,9 @@ theorem supplied_comparison (h : DescribePremises w permits src env entryStart r
         (R.params src).target fr.point.fn offset = some t ∧ t.name = name ∧ t.kind = .supplied entry ∧ t.Binds args) ∧
       boundaryOf (R.functions src) name = some actual ∧
       boundaryOf (R.functions src) site.callee = some formal ∧
-      SuppliedBinding path name site actual formal ∧
+      SuppliedBinding path name site actual formal ∧ site.callee = name ∧
       SuppliedRegions sig tyOf actual { R.nodeStates src fn i with resolve := resolve } ∧
-      ArgumentsApart (w.realization src) m fr fn i site formal args := by
+      ArgumentsApart (w.realization src) m fr fn i site actual args := by
   letI := R.bodyTypes src
   obtain ⟨offset, path, t, token, lookup, kind, binds⟩ := supplied_token h.accepts h.reads caller outside state ran enters
   obtain ⟨_, _, _, d, foundDecl, symbolic, agrees⟩ := h.declarations fr.point.fn offset t lookup
@@ -557,10 +621,13 @@ theorem supplied_comparison (h : DescribePremises w permits src env entryStart r
     rw [agrees.referents p hp]
   have plain : ∀ x ty mode, (x, ty, mode) ∈ sig.params → referentBinding x = none := fun x ty mode hp =>
     (agrees.plain x (by rw [← agrees.params.1]; exact List.mem_map.mpr ⟨_, hp, rfl⟩)).1
-  exact ⟨fn, i, site, actual, formal, path, tyOf, resolve, loc, named, agrees.formed, order, plain,
+  have direct := realized_target h free loc found code call ran enters mark
+  have same : formal = actual := by simpa only [SuppliedBinding, direct, ite_true] using binding
+  subst formal
+  exact ⟨fn, i, site, actual, actual, path, tyOf, resolve, loc, named, agrees.formed, order, plain,
     ⟨offset, t, token, lookup, rfl, kind, binds⟩,
-    selected, judged, binding, regions,
-    h.compared free m ordered sid strand fr fn i site formal store events ctl args running loc
+    selected, judged, binding, direct, regions,
+    h.compared free m ordered sid strand fr fn i site actual store events ctl args running loc
       ⟨f, body, found, code, call⟩ judged ran passed⟩
 
 /-- Evaluation moves whole bindings. A place that still holds a captured
@@ -734,9 +801,9 @@ theorem incoming (passes : RowsPassArguments) (covered : StepStaysCovered)
         (R.params src).target g.point.fn offset = some t ∧ t.name = name ∧ t.kind = .supplied f.point ∧ t.Binds args) ∧
       boundaryOf (R.functions src) name = some actual ∧
       boundaryOf (R.functions src) site.callee = some formal ∧
-      SuppliedBinding path name site actual formal ∧
+      SuppliedBinding path name site actual formal ∧ site.callee = name ∧
       SuppliedRegions sig tyOf actual { R.nodeStates src fn i with resolve := resolve } ∧
-      ArgumentsApart (w.realization src) made g fn i site formal args ∧
+      ArgumentsApart (w.realization src) made g fn i site actual args ∧
       Captures sig made.store params ∧
       comparisonParts (R.setting src) sig made.store params = comparisonParts (R.setting src) sig a1.store params ∧
       comparisonParts (R.setting src) sig a1.store params =
@@ -757,7 +824,7 @@ theorem incoming (passes : RowsPassArguments) (covered : StepStaysCovered)
     exact ⟨runs.reaches, live, found, pending, mode, frames⟩
   have outside := h.suppliedRead.1 f.point (by rw [mark]; rfl)
   obtain ⟨fn, i, site, actual, formal, path, tyOf, resolve, loc, named, valid, order, plain, token,
-    selected, compared, binding, regions, judged⟩ := supplied_comparison h free prior.inOrder run caller outside mark decl
+    selected, compared, binding, direct, regions, judged⟩ := supplied_comparison h free prior.inOrder run caller outside mark decl
       row.state row.given row.owed row.ran row.enters
   have gives := passes covered formed typed others rows R w permits src env entryStart received h free made earlier
     prior (so.before _ (List.suffix_refl _)) sid g strand row.ready row.found st before info inputs row.state row.owed
@@ -774,7 +841,7 @@ theorem incoming (passes : RowsPassArguments) (covered : StepStaysCovered)
   have acts := transfers_formed R src h.accepts h.reads _ _ _ (owed_transfer h.reads row.owed row.state)
   exact ⟨sid, g, strand, store, events, c, args, st, before, info, inputs, a1, values, v, params, fn, i, site, actual,
     formal, path, tyOf, resolve, row, call, gives, hv, cov, ordered, mem, loc, named, valid, order, token, selected, compared, binding,
-    regions, judged, supplied_stores h.reads so.execution arrives first (Others.read_ready lands ready) bound
+    direct, regions, judged, supplied_stores h.reads so.execution arrives first (Others.read_ready lands ready) bound
       signed order plain (owed_formed h.accepts row.owed row.state) rfl row.given acts whole row.taken.1
       gives hv cov ordered mem⟩
 
