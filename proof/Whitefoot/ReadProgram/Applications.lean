@@ -50,6 +50,7 @@ def Built.boundary? (b : Built) (c : Callable) : Option (Boundary Ty RelClause) 
 /-- A call of a function with no source body: the function it is written in,
 the offset of its callee in the source, and what it names. -/
 structure OuterCall where
+  site : Modules.Site
   caller : String
   offset : Nat
   called : (Prelude.Application × Prelude.Specialization) ⊕ Callable
@@ -96,12 +97,12 @@ def unitCalls (b : Built) (u : Piece) (tree : Option Tree) : List (OuterCall ⊕
         | some (.prelude "swap"), _ => none
         | some (.prelude n), some offset =>
           match applicationOf b.parts cx i pt c n with
-          | some a => some (.inl { caller := u.name, offset, called := .inl a })
+          | some a => some (.inl { site := c.site, caller := u.name, offset, called := .inl a })
           | none => unread .unreadApplication
         | some (.source m' _ d'), some offset =>
           if (Modules.definitionOf b.parts.raw (.decl m' d'.name)).isSome then none else
             match b.callables.filter fun h => h.inst.fn == .decl m' d'.name with
-            | [h] => some (.inl { caller := u.name, offset, called := .inr h })
+            | [h] => some (.inl { site := c.site, caller := u.name, offset, called := .inr h })
             | _ => unread .unreadApplication
         | some (.formal _), _ | some (.member ..), _ => unread .boundCall
         | some (.construct ..), _ | some (.op _), _ => none
