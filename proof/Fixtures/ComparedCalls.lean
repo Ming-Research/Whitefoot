@@ -471,7 +471,7 @@ def setting (rs : List RowRegion) : StateSetting :=
         let c ← wordIn w Layout.cap
         return around.slot h c z.toNat }
     rangeCells := some cells
-    typed := fun w t => if t = window then fitsWindow w else tTyped w t
+    typed := fun w (t : T) => if t = window then fitsWindow w else tTyped w t
     rowSlots := fun _ w s _ => slots w s }
 
 theorem next_slots (rs : List RowRegion) (idx : String → Option Int) :
@@ -486,7 +486,7 @@ theorem next_slots (rs : List RowRegion) (idx : String → Option Int) :
   simp only [slots, windowPart?, hn, hh, hc, Option.bind_eq_bind, Option.bind_some, Option.pure_def]
 
 theorem selects (rs : List RowRegion) : SRowSelection.SelectsAt (setting rs) window (.window "next") :=
-  ⟨cells, .next, rfl, by decide +kernel, rfl, rfl, rfl, next_slots rs⟩
+  ⟨cells, .next, rfl, rfl, rfl, rfl, rfl, next_slots rs⟩
 
 #guard fitsWindow full && slots full (.window "next") == some []
 #guard match filled with
