@@ -59,8 +59,12 @@ private theorem paths : DirectPaths caller (machine filled) frame "main" 0 (site
       · rcases mem with rfl | rfl | rfl <;> exact ⟨.inl rfl, trivial⟩
       · rcases mem with rfl | rfl | rfl <;> rfl
       · intro k
-        refine ⟨k, ?_⟩
-        rcases mem with rfl | rfl | rfl <;> cases k <;> rfl
+        cases k with
+        | zero => exact ⟨0, rfl⟩
+        | succ n =>
+          refine ⟨1, ?_⟩
+          rcases mem with rfl | rfl | rfl <;>
+            simp only [steps, ent, List.map_cons, List.map_nil, List.take_succ_cons, List.take_nil] <;> rfl
 
 /-- A one-entry check. No comparison of two places occurs here. -/
 private def follows (a : ComparedPart) (e : Entry) : Bool :=
@@ -69,7 +73,7 @@ private def follows (a : ComparedPart) (e : Entry) : Bool :=
   decide ((a.argument = "a" ∨ a.argument = "b") ∧ StepR.deref ∉ ts ∧ e.root = a.argument ∧
     (a.writes = true → (e.cat == .writes) = true ∧ a.support = false)) &&
     a.declared.any (fun d => writtenAs d e.steps) &&
-    (a.descriptor || (stepsHeld atCall.tc val (store filled) x ts &&
+    (a.descriptor || decide (a.support = true ∧ a.place = pl "w") || (stepsHeld atCall.tc val (store filled) x ts &&
       (walkFrom atCall.tc val (store filled) (some x) ts).any fun y => y.places.any (·.covers a.place)))
 
 private theorem any_some {α : Type} {o : Option α} {f : α → Bool} (h : o.any f = true) :
@@ -85,13 +89,17 @@ private theorem origin {a : ComparedPart} (h : row.any (follows a) = true) :
   obtain ⟨left, selected⟩ := Bool.and_eq_true_iff.mp ok
   obtain ⟨facts, spell⟩ := Bool.and_eq_true_iff.mp left
   obtain ⟨arg, nd, name, wr⟩ := of_decide_eq_true facts
-  obtain ⟨d, decl, matches⟩ := any_some spell
+  obtain ⟨d, decl, spelling⟩ := any_some spell
   refine ⟨.one (pl "w"), steps e.steps, e.cat == .writes, ⟨.refParam e.root, e.steps⟩,
     by rw [target, if_pos arg], nd,
     List.mem_append_left _ (List.mem_map.mpr ⟨e, mem, rfl⟩), by rw [name]; rfl, wr, ?_,
-    fun _ => ⟨d, e, decl, mem, name, matches, fun hw => (wr hw).1, by rw [name]⟩⟩
-  rcases Bool.or_eq_true_iff.mp selected with desc | hit
-  · exact .inl desc
+    fun _ => ⟨d, e, decl, mem, name, spelling, fun hw => (wr hw).1, by rw [name]⟩⟩
+  rcases Bool.or_eq_true_iff.mp selected with pre | hit
+  · rcases Bool.or_eq_true_iff.mp pre with desc | base
+    · exact .inl desc
+    obtain ⟨support, place⟩ := of_decide_eq_true base
+    rw [place]
+    exact .inr (.inl ⟨support, 0, rfl, rfl⟩)
   obtain ⟨held, walk⟩ := Bool.and_eq_true_iff.mp hit
   obtain ⟨y, found, inY⟩ := any_some walk
   exact .inr (.inr ⟨y, .inl ⟨held, found⟩, List.any_eq_true.mp inY⟩)
@@ -102,7 +110,7 @@ theorem direct_entry : comparedApart (setting reads) (signature reads) arrival.e
       (fun ps => ps.all fun a => row.any (follows a)) = true := by decide +kernel
   obtain ⟨ps, eq, each⟩ := any_some check
   have result : comparedApart (setting reads) (signature reads) (store filled) (roots reads) = true :=
-    direct_apart apart paths ⟨ps, eq, fun a ha => origin (List.all_eq_true.mp each a ha)⟩
+    direct_apart (σ := setting reads) (sig := signature reads) (params := roots reads) apart paths ⟨ps, eq, fun a ha => origin (List.all_eq_true.mp each a ha)⟩
   unfold comparedApart at result ⊢
   rw [← installed_comparison]
   exact result
