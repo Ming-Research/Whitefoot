@@ -337,6 +337,7 @@ import Whitefoot.ThirdCaseChecks
 import Whitefoot.ThirdCaseBodies
 import Whitefoot.ThirdCaseStatements
 import Whitefoot.Prelude.LinkedPoints
+import Whitefoot.Prelude.LinkedSites
 import Whitefoot.SecondCaseState
 import Whitefoot.StateAnswers
 import Whitefoot.StateAcceptance

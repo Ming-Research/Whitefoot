@@ -247,12 +247,8 @@ def siteStateParams (src : Source) (prm : RowParams := secondCaseParams) : Sourc
         (x, if mode == .owned then MT.owned t else .ref (RefKind.ofReferent t))
       let written := params.filterMap fun (x, _) =>
         if decl.effects.any fun (w, r, _) => w && r == x then some x else none
-      let extra := if decl.operation == some "shared_close" then
-          Prelude.closedInvariants (siteStateSetting src) resultTy else []
-      return { params := decl.contract.params, resultTy,
-               contract := { decl.contract with ensures := decl.contract.ensures ++ extra },
-               ctx := { params, written, consts := decl.consts, results := [(decl.contract.result, resultTy)],
-                        supplied := true, exchange := decl.operation == some "swap" } }
+      return Prelude.declaredAt (siteStateSetting src) decl.contract (decl.operation.getD n)
+        true params resultTy written decl.consts
     else if n == "std::process::exit_status" then
       (secondCaseDeclared src n).map fun d =>
         { params := d.params, contract := d.contract, resultTy := d.resultTy,

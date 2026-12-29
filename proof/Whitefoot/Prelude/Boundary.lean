@@ -93,10 +93,9 @@ private def contractAt (f : Function) (inv : Inventory) (ctx : List Bound)
 -- spec PRE-1 057a119e9051baa9
 /-- Convert a well-kinded application into the one callable boundary used
 at calls and in function-kind bindings. Result names enter contracts only. -/
-def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
+def Function.instantiateIn (f : Function) (sc : NameScope) (inv : Inventory) (ctx : List Bound)
     (types : List Ty) (consts : List CArg) : Option Specialization := do
   let h := f.header
-  let sc := f.scope
   let ps := expandParams sc h.generics
   let consts := consts.map (CArg.subst [])
   let xs := types.map XArg.ty ++ consts.map XArg.c
@@ -129,6 +128,24 @@ def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
   return { fn := { name := f.name, boundary, body := none }, consts,
            contract := block.contract (params.map (·.name)) result.name }
 
+def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
+    (types : List Ty) (consts : List CArg) : Option Specialization :=
+  f.instantiateIn f.scope inv ctx types consts
+
+/-- The selected host declaration in its interface scope. Selection of a
+host function (as opposed to a function with a source body) is L13's.
+The optional contract tree is from the same declaration as its record. -/
+def hostDeclaration (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
+    (m : Modules.ModId) (name : String) (contract : Option Tree := none) : Option Specialization := do
+  guard (m.pkg == p.stdRoot && p.isRegistered m)
+  let [d] := (p.view m.interfaceFile).decls.filter (fun d => d.name == name && d.kind == .func) | none
+  guard (d.isPublic && !d.body && !d.header.row.isEmpty)
+  let f : Function := { name := "::".intercalate ("std" :: m.path ++ [name]),
+                        header := d.header, contract, rangeNames := [] }
+  let sc := NameScope.of pr l3 p m m.interfaceFile d
+  let app ← f.instantiateIn sc (Inventory.ofProgram pr l3 p) [] [] []
+  return { app with fn := { app.fn with host := true } }
+
 def specializationOf (name : String) (types : List Ty) (consts : List CArg := [])
     (inv : Inventory := Inventory.of []) (ctx : List Bound := []) : Option Specialization :=
   (function? name).bind fun f => f.instantiate inv ctx types consts
@@ -153,6 +170,15 @@ def closedInvariants (σ : StateSetting) (resultTy : σ.Ty) : List Ensures :=
       { route := some { result := none, variant := "Some", binds := [{ field := "value", bound := held }] },
         body := (σ.carriedClause c).2.substMany [((σ.carriedClause c).1, Term.name held)] }
 
+/-- The common part of the state declaration, also used after the linker
+has projected the row and replaced the function name by an instance id. -/
+def declaredAt (σ : StateSetting) (contract : Contract) (name : String) (supplied : Bool)
+    (params : List (String × σ.Ty)) (resultTy : σ.Ty) (written consts : List String) : DeclaredFn σ :=
+  let given := if name == "shared_close" then closedInvariants σ resultTy else []
+  { params := contract.params, contract := { contract with ensures := contract.ensures ++ given }, resultTy,
+    ctx := { params, written, consts, results := [(contract.result, resultTy)], supplied,
+             exchange := name == "swap" } }
+
 /-- The declaration for L8's call transfer. Reconstruct reference kinds
 from L6's separate modes before mapping the types into the setting. A close
 of a shared object also gives what its state carries (`closedInvariants`). -/
@@ -166,11 +192,7 @@ def Specialization.declared (app : Specialization) (σ : StateSetting)
   let resultTy ← ty (.owned result)
   let written := b.refParams.filter fun x => b.row.any fun e => e.cat == .writes && e.root == x
   let consts := app.consts.flatMap fun a => (constTerm a).names
-  let given := if app.fn.name == "shared_close" then closedInvariants σ resultTy else []
-  let contract := { app.contract with ensures := app.contract.ensures ++ given }
-  return { params := contract.params, contract, resultTy,
-           ctx := { params, written, consts, results := [(app.contract.result, resultTy)], supplied := b.supplied,
-                    exchange := app.fn.name == "swap" } }
+  return declaredAt σ app.contract app.fn.name b.supplied params resultTy written consts
 
 /-- Project a supplied declaration in written order. The site uses both
 categories, the state transfer just the writes. A selector we cannot read

@@ -1,5 +1,6 @@
 import Whitefoot.Walk
 import Fixtures.CallForms
+import Fixtures.ReadPrograms
 import Whitefoot.Prelude.LinkedSites
 
 /-! # Overlap of calls with linked declarations [PAR-1] -/
@@ -28,11 +29,45 @@ def projections : Option Bool := do
 
 #guard projections == some true
 
+private def windowWrites (ctx : MemberCtx) (root : SRoot) (shape : String) : Bool :=
+  (ctx.accesses.filter (·.use.writes)).map (fun a => a.place.map (·.place)) ==
+    [some ⟨root, [.measure Layout.len]⟩, some ⟨root, [.part shape .next]⟩]
+
 /-- Keep a failed link distinct from a denied permission. -/
-def together (lines : List String) (picks : List CallForms.Pick) (fn : String) (i : Nat) : Option Bool := do
+def together (lines : List String) (picks : List CallForms.Pick) (fn : String) (i : Nat)
+    (same : Bool := false) : Option Bool := do
   let l ← CallForms.link (FirstCaseCorners.textOf lines) picks
   let f ← l.src.fn? fn
   guard (stmtAt f.body [i + 1]).isSome
+  let ctx := fun n => MemberCtx.of l.prm l.src f [] (.statement [i] [n])
+  let left := ctx i
+  let right := ctx (i + 1)
+  if fn == "put" then
+    guard (windowWrites left (.refParam "a") "Slots" && windowWrites right (.refParam "b") "Slots")
+    let [_, a, _] := left.accesses.map (·.place) | none
+    let [_, b, _] := right.accesses.map (·.place) | none
+    let p ← a
+    let q ← b
+    guard (rowSeparates l.src p q && p.widened.place.steps == [.part "Slots" .free] &&
+      !rowSeparates l.src p { q with place := ⟨.refParam "unlisted", []⟩ })
+  if fn == "main" then
+    let other := if same then binderName "a" [0] else binderName "b" [1]
+    guard (windowWrites left (.binding (binderName "a" [0])) "Slots" &&
+      windowWrites right (.binding other) "Slots")
+    let p ← left.accesses.head?.bind (·.place)
+    let q ← right.accesses.head?.bind (·.place)
+    guard ((siteSeparate (memberReads l.prm l.src) none p q == .proved) != same)
+  if fn == "sample" then
+    let clocks := fun (c : MemberCtx) => c.accesses.filterMap fun a => do
+      let p ← a.place
+      guard (a.use.writes && p.place == ⟨.refParam "c", []⟩)
+      return p
+    let [p] := clocks left | none
+    if same then
+      let [q] := clocks right | none
+      guard (siteSeparate (memberReads l.prm l.src) none p q == .unproved)
+    else guard (clocks right).isEmpty
+  guard (left.proved && right.proved)
   return (sitesOf l.prm l.src).any fun s =>
     s.fn == fn && s.form == .run && s.positions.contains [i] && s.positions.contains [i + 1]
 
@@ -48,14 +83,14 @@ def appendPair (other : String) : Option Bool :=
     "  let b = slots_new::<u8, 2>();",
     "  place_back(window: &a, value: 7_u8);",
     s!"  place_back(window: &{other}, value: 8_u8);",
-    CallForms.exits "0_u8"]) [make, make, put, put] "main" 2
+    CallForms.exits "0_u8"]) [make, make, put, put] "main" 2 (other == "a")
 
 /-- A clock reading writes the clock. Another reading of the same clock
 must follow it, but an independent binding need not. -/
 def clockPair (rhs : String) : Option Bool :=
   together (["fn sample(c: &std::time::Clock) -> result: unit writes(c) {",
     "  let a = std::time::now(clock: c);", s!"  let b = {rhs};",
-    "  return unit;", "}", ""] ++ CallForms.mainOf [CallForms.exits "0_u8"]) [] "sample" 0
+    "  return unit;", "}", ""] ++ CallForms.mainOf [CallForms.exits "0_u8"]) [] "sample" 0 (rhs != "0_u8")
 
 private def helper (lines : List String) : List String :=
   lines ++ ["  return unit;", "}", ""] ++ CallForms.mainOf [CallForms.exits "0_u8"]
@@ -85,6 +120,8 @@ def ringPair : Option Bool := do
   let l ← CallForms.link ringProgram.1 ringProgram.2
   let f ← l.src.fn? "main"
   guard (stmtAt f.body [3]).isSome
+  guard (windowWrites (MemberCtx.of l.prm l.src f [] (.statement [2] [2]))
+    (.binding (binderName "r" [0])) "Ring")
   return (sitesOf l.prm l.src).any fun s =>
     s.fn == f.name && s.form == .run && s.positions.contains [2] && s.positions.contains [3]
 
@@ -240,5 +277,48 @@ private def refused (lines : List String) (picks : List CallForms.Pick) (word : 
     "  requires w^.len < w^.cap;", "} {", "  place_back(window: w, value: move v);"]
     [("place_back", [Ty.prelude "Slots" [Ty.prelude "Shared" [.int 8 false]] [.lit 2],
       Ty.prelude "Shared" [.int 8 false]], [])] false == some true
+
+/-- The record reader supplies the actual signature and effect row.
+Exercise the same selection with no declaration and with no target. -/
+open Kernel.Modules.Fixtures.Forms in
+def clockRecord : Option Bool := do
+  let std := Modules.Reader.stdDir
+  let iface := libFile "time" "module.wfm"
+  let text := FirstCaseCorners.textOf (helper [
+    "fn sample(c: &std::time::Clock) -> result: unit writes(c) {",
+    "  let a = std::time::now(clock: c);", "  let b = 0_u8;"])
+  let files := [(mainFile, text), ((std, "modules.wfg"), "pkg::time: [];
+"),
+    (iface, "public opaque nocopy struct Clock {
+}
+
+public opaque struct Instant {
+  ticks: u64;
+}
+
+" ++
+      "public fn now(clock: &Clock) -> result: Instant writes(clock) doc "Reads the clock.";
+")]
+  let p := ReadRecords.readProgram (inputOf (.bundle [mainFile]) [[], std, std ++ ["time"]] files)
+  let app ← hostDeclaration { ownStorageOnHeap := fun _ => false, partStep := fun _ => [] }
+    { opNames := [] } p ⟨std, ["time"]⟩ "now"
+  let l ← CallForms.link text
+  let calls ← CallForms.namedCalls l.src false []
+  let calls := calls.map fun (key, name) => (key, match name with
+    | .host fn ends => CallName.host (if fn.name == app.fn.name then app.fn else fn) ends
+    | other => other)
+  let src := l.code.withDeclarations l.src calls fun n => if n == app.fn.name then some app.contract else none
+  let prm := linkedParams l.prm (L3.actualCells (Inventory.of []) L3.segmentsLengths) [] [] calls
+  let d ← src.linked.lookup "std::time::now"
+  let f ← src.fn? "sample"
+  let permits := fun params source => (sitesOf params source).any (·.fn == f.name)
+  let missing := { src with linked := src.linked.filter (·.1 != app.fn.name) }
+  let bad := { src with linked := [(app.fn.name, { d with effects := [] })] }
+  return d.params == [("clock", .ref, Ty.named (.host "std::time::Clock") [] [] [])] &&
+    d.results == [.named (.host "std::time::Instant") [] [] []] && !d.waits &&
+    d.effects == [(true, "clock", { path := [] })] && permits prm src &&
+    !permits prm missing && !permits { prm with target := fun _ _ => none } src && !permits prm bad
+
+#guard clockRecord == some true
 
 end SuppliedSites

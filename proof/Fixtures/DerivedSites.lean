@@ -607,7 +607,7 @@ def expected : List (String × Source × List Listed) := [
     six (partOfRun ++ ["  set q^[0_u64] = 1_u64;", "  set r^[0_u64] = 2_u64;"]), [([3], 2, .run)]),
   ("the same beside the run's name for it",
     six (partOfRun ++ ["  set q^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]), []),
-  ("a call of a function with no source body (#2166)", taking "host_one", [lets]),
+  ("a call without a linked declaration", taking "host_one", [lets]),
   ("a call of a function with one", taking "one", [lets, ([2], 2, .run)]),
   ("the binder's element, written by a call", putAt "i", [([1], 1, .loop)]),
   ("one element written by every call", putAt "0_u64", []),
@@ -707,7 +707,7 @@ def writesUnplaced (src : Source) (fn : String) (here : SPos) : Bool :=
   ((src.fn? fn).bind fun f => memberOf params src f [] (.statement here here)).any fun m =>
     m.1.accesses.any fun a => a.use == .write && a.place.isNone
 
--- A call of a function with no source body (#2166).
+-- An external call with no linked declaration still has an unresolved write.
 #guard writesUnplaced (taking "host_one") "main" [2]
 #guard !writesUnplaced (taking "one") "main" [2]
 

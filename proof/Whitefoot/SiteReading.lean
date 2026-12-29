@@ -13,8 +13,8 @@ those of every statement in it, each by the construct table [GRAM-13]: for each
 node, the own accesses of the one row its form selects, through the row's
 parallel-footprint column, so that a value read from a place is a read of that
 place, a `move` a write of the place it consumes, a binding's declaration a
-write of it, and a borrow and a literal no access; and, at a call of a function
-of the source, the callee's declared effect row with each entry's reference
+write of it, and a borrow and a literal no access; and, for a source or linked call, the
+callee's declared effect row with each entry's reference
 parameter replaced by the place its actual refers to [EFF-5]. Where that
 column says that the footprint is told elsewhere, a conditional's and a counted
 loop's is that of their parts, and every other such node is an unresolved
@@ -28,8 +28,8 @@ a symbol, whose meaning the place keeps beside it (`SiteOffset`): a literal, the
 value a binding holds where the statement that evaluates it begins, one that
 the formation of a reference declared outside the member captured, or one of the
 target a variable has at a loop's header. A place
-this file does not resolve, and an effect entry with a path below its parameter,
-give an access with no place, which overlaps every place [PAR-1], so what is
+this file does not resolve and an unread effect selector give an access
+with no place, which overlaps every place [PAR-1], so what is
 not read here is refused, never permitted.
 
 Where the reading is given bindings that a site's members may accumulate
@@ -414,6 +414,11 @@ def linkedAt? (n : Tree) : Option LinkedDecl := do
   let t ← instanceAt c.prm c.f.name n
   let d ← c.src.linked.lookup t.name
   guard (d.waits == t.waits && d.params.map (fun (x, mode, _) => (x, mode)) == t.params)
+  guard (d.params.length == (callArgs n.kids).length)
+  match t.kind with
+  | .host fn writes _ =>
+    guard (d.operation.isNone && fn == t.name && writes == (d.effects.filter Prod.fst).map (·.2.1))
+  | .supplied _ => guard d.operation.isSome
   return d
 
 /-- The descriptor word or part named by a supplied declaration. Retain
