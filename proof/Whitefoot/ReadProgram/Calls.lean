@@ -749,3 +749,26 @@ def tailAt (tc : TypeCells Ty) (fuel : Nat) (body : Body Ty) (st : AState Ty)
              if releaseDoesWork tc types t then some x else none }
 
 end Kernel.ReadProgram
+
+namespace Kernel.ReadProgram
+
+/-- Only the marker is absent from the record. A formal can resolve
+to the same instance but never qualifies as a direct self call [FN-10]. -/
+def RecordBody.transferShape (r : RecordBody) (i : Nat) (c : Modules.CallW) :
+    Option (Bool × Bool × Bool) := do
+  let stmt ← r.scope.d.stmts[i]?
+  let tree ← declarationNode r.built.parts.trees r.scope.f r.scope.d
+  let node ← tree.subtrees.find? fun n =>
+    n.prod == "call" && ReadRecords.nodeSpan r.scope.f n == c.site
+  let sole := match stmt.kind with
+    | .ret [.call x] => x.site == c.site
+    | _ => false
+  let direct ← match ← calleeOf r.scope (some i) c with
+    | .source .. => do
+      let parts := r.built.parts
+      let target ← ReadRecords.calledInstance parts.given.modules parts.typed r.caller.inst c.site
+      pure (target == r.caller.inst)
+    | _ => some false
+  return (hasLeaf node.kids "musttail", sole, direct)
+
+end Kernel.ReadProgram
