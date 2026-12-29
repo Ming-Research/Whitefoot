@@ -131,13 +131,9 @@ theorem FormalTracking.sub {σ : StateSetting} (t : FormalTracking) {a b : Arriv
   have lasts : Lasting t.known t.used (t.live b) b := fun _ d h => h.2 d
   exact fun r h => ⟨h.1, fun d => lasts.back back r d h⟩
 
-/-- What `MeasureSteps` takes at one turn, of every activation, where `track`
-gives the effect row of each. -/
-structure EdgeFacts (R : Reader) (src : SourceProgram) (track : ActId → FormalTracking) (m : Machine SourcePt)
+/-- Per-edge acts, selection and cut evidence, independent of the description proof. -/
+structure EdgeSupport (R : Reader) (src : SourceProgram) (track : ActId → FormalTracking) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
-  reads : InvariantReads R src m prior
-  joins : JoinsEnter R src m prior
-  iterates : IterationKeeps R src m prior
   acts : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ act, f.readAct = act → ∀ p a before st, R.stateAt src p = some st →
     ∀ acts mid out, ActsTaken (R.setting src) st acts a mid before out →
     ∀ q b after, FormsProof.Arriving (R.symbolic src) (R.derives src) p acts st mid out q b after →
@@ -181,6 +177,14 @@ structure EdgeFacts (R : Reader) (src : SourceProgram) (track : ActId → Formal
     R.Walked src s act (m :: prior) (SPt.of f.point) a inputs →
     Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs a (R.reading src m prior s f) →
     (track act).before a (R.reading src m prior s f)
+
+/-- What `MeasureSteps` takes at one turn, of every activation, where `track`
+gives the effect row of each. -/
+structure EdgeFacts (R : Reader) (src : SourceProgram) (track : ActId → FormalTracking) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop extends EdgeSupport R src track m prior where
+  reads : InvariantReads R src m prior
+  joins : JoinsEnter R src m prior
+  iterates : IterationKeeps R src m prior
 
 variable {x : MeasureHistory R src} {track : ActId → FormalTracking}
 

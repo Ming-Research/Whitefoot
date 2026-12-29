@@ -119,7 +119,7 @@ theorem alignedFrame
     (ex : Execution (R.started src start received) env (m :: xs))
     (arrived : (readerParts R src track frames separate incoming answers outgoing).Arrived m xs)
     (described : R.Described src env start (m :: xs))
-    (plain : ∀ n ∈ m :: xs, n.CallsOnly (R.code src))
+    (plain : ∀ n ∈ m :: xs, n.CallsOrLaunch (R.code src))
     {s : StrandId} {y : Strand SourcePt} {f : Frame SourcePt} {i j : Nat}
     (run : RunningFrame (R.started src start received) env m s y f)
     (point : node f.point = some (i, j)) (source : R.InSource src f.point)
@@ -127,13 +127,13 @@ theorem alignedFrame
     ∃ st u inputs, (reading R src).aligned node atNode m s f xs = some (i, j, st, R.reading src m xs s f) ∧
       R.Walked src s f.readAct (m :: xs) (SPt.of f.point) (R.reading src m xs s f) inputs ∧
       Measured st (R.reading src m xs s f) inputs u := by
-  have newest := Machine.asStatements_callsOnly (plain m List.mem_cons_self)
-  have before := asStatements_calls fun n hn => plain n (List.mem_cons_of_mem _ hn)
+  have newest := Machine.asStatements_callsOrLaunch (plain m List.mem_cons_self)
+  have before := asStatements_callsOrLaunch fun n hn => plain n (List.mem_cons_of_mem _ hn)
   have ready : Ready (m.asStatements (R.code src)) s f := by
     rw [newest]
     exact ClauseReads.ready_of_running run
   obtain ⟨st, u, inputs, lookup, walk, measured⟩ :=
-    measuredFrame arrived (asSource_calls plain described) ready source
+    measuredFrame arrived (asSource_callsOrLaunch plain described) ready source
   rw [newest, before] at walk measured
   exact ⟨st, u, inputs, alignedAt ex run point same lookup, walk, measured⟩
 
@@ -150,7 +150,7 @@ theorem readerAnswers (rules : MeasureRules R src) (sound : DerivesSound (R.sett
     (ex : Execution (R.started src start received) env (m :: xs))
     (arrived : (readerParts R src track frames separate incoming answers outgoing).Arrived m xs)
     (described : R.Described src env start (m :: xs))
-    (plain : ∀ n ∈ m :: xs, n.CallsOnly (R.code src))
+    (plain : ∀ n ∈ m :: xs, n.CallsOrLaunch (R.code src))
     (same : ∀ p i j, node p = some (i, j) → atNode i j = R.stateAt src (SPt.of p))
     (source : ∀ p i j, node p = some (i, j) → R.InSource src p)
     (origin : ∀ i j (q : Query T), q.isApart = false → pr i j q = true →

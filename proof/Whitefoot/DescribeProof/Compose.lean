@@ -418,24 +418,34 @@ theorem all_described (known : CodeKnown R src)
     · exact newest_described known so (pieces m (m0 :: rest) so)
     · exact before ms shorter
 
-/-- An execution satisfying `CallsOnly` throughout is read as it is. -/
-theorem asStatements_calls {c : SiteCode} {ms : List (Machine SourcePt)} (calls : ∀ n ∈ ms, n.CallsOnly c) :
+/-- An execution satisfying `CallsOrLaunch` throughout is read as it is. -/
+theorem asStatements_callsOrLaunch {c : SiteCode} {ms : List (Machine SourcePt)} (calls : ∀ n ∈ ms, n.CallsOrLaunch c) :
     ms.map (Machine.asStatements c) = ms :=
-  (List.map_congr_left fun n hn => Machine.asStatements_callsOnly (calls n hn)).trans (List.map_id _)
+  (List.map_congr_left fun n hn => Machine.asStatements_callsOrLaunch (calls n hn)).trans (List.map_id _)
 
-/-- What is described of an execution satisfying `CallsOnly` throughout is described of it
+/-- What is described of an execution satisfying `CallsOrLaunch` throughout is described of it
 as the source's statements have it. -/
-theorem asSource_calls {ms : List (Machine SourcePt)} (calls : ∀ n ∈ ms, n.CallsOnly (R.code src))
+theorem asSource_callsOrLaunch {ms : List (Machine SourcePt)} (calls : ∀ n ∈ ms, n.CallsOrLaunch (R.code src))
     (h : R.Described src env start ms) : R.DescribedAsSource src env start ms := by
   cases ms with
   | nil => exact True.intro
   | cons m prior =>
-    have newest := Machine.asStatements_callsOnly (calls m List.mem_cons_self)
-    have before := asStatements_calls fun n hn => calls n (List.mem_cons_of_mem _ hn)
+    have newest := Machine.asStatements_callsOrLaunch (calls m List.mem_cons_self)
+    have before := asStatements_callsOrLaunch fun n hn => calls n (List.mem_cons_of_mem _ hn)
     refine ⟨fun s f ready => ?_, h.2⟩
     rw [newest] at ready ⊢
     rw [before]
     exact h.1 s f ready
+
+theorem asStatements_calls {c : SiteCode} {ms : List (Machine SourcePt)} (calls : ∀ n ∈ ms, n.CallsOnly c) :
+    ms.map (Machine.asStatements c) = ms :=
+  asStatements_callsOrLaunch (fun n hn => (calls n hn).orLaunch)
+
+/-- What is described of an execution satisfying `CallsOnly` throughout is described of it
+as the source's statements have it. -/
+theorem asSource_calls {ms : List (Machine SourcePt)} (calls : ∀ n ∈ ms, n.CallsOnly (R.code src))
+    (h : R.Described src env start ms) : R.DescribedAsSource src env start ms :=
+  asSource_callsOrLaunch (fun n hn => (calls n hn).orLaunch) h
 
 /-- Every machine of an execution that takes no group's permission is described
 as the source's statements have it: by the pieces while `CallsOnly` holds,

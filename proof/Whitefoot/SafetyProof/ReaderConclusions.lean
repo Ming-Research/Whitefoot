@@ -28,7 +28,7 @@ theorem coverage : R.FactsHoldAt src env start := by
       readerMeasuredPrefixes (track := track) (frames := (B.parts track env more).frames)
         (separate := B.Separated env) (incoming := Incoming R src env start track)
         (answers := B.Answered env) (outgoing := (B.parts track env more).outgoing)
-        localSteps (rules.code sound) (fun _ _ h => asSource_calls h.plain h.described)
+        localSteps (rules.code sound) (fun _ _ h => asSource_callsOrLaunch h.plain h.described)
         run (order m List.mem_cons_self) x mem source
     exact ⟨st, lookup, v, measured.covered⟩
 
