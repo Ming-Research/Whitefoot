@@ -49,6 +49,8 @@ promises (`ClosedStatesHold`).
   parameters marked by the signature. `ranges` distinguishes range references.
 - `result`: a declaration of one result gives it the type `ty`, and `ty` has a
   field for each of several, in their order [FN-1].
+- `supplied`: a library or host call adds no automatic type postconditions
+  [REL-3]. Its two contexts must still agree on the requirements.
 - `entered`: a call of a library function enters it at the point the layout
   gives it, which is in no function of the source.
 - `rows`: the setting's row of the function writes through its reference
@@ -69,6 +71,7 @@ structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (t
   result : d.resultTy = ty ∧
     (d.ctx.results.map (·.2) = [ty] ∨ ∀ i r, d.ctx.results[i]? = some r → (R.setting src).field ty r.1 = some (i, r.2))
   types : d.ctx.params = sig.params.map fun (x, ty, _) => (x, ty)
+  supplied : d.ctx.supplied = true
   context : ∀ x, x ∈ invariantPositions (R.setting src).toRelSetting sig.ctx ↔
     x ∈ invariantPositions (R.setting src).toRelSetting d.ctx
   contract : d.contract =
