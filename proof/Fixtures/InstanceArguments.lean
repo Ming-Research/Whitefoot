@@ -3,14 +3,14 @@ import Whitefoot.FirstCase
 import Whitefoot.StateReading
 
 /-!
-# The arguments of a call and a start of a host function
+# Argument counts for a call and a start with a simulated host target
 
 `InstanceArgumentsWritten` asks that a call or a start of a library or host
-function writes one argument for each parameter [GRAM-8]. Here a host function
-of two parameters is called and then started. The condition holds where both
-write two arguments. It fails where either one writes one more or one less.
-Each program is shown to name the instance in both statements (`named`), so the
-condition does not hold for want of one.
+function writes one argument for each parameter [GRAM-8]. The fixture supplies the same
+two-parameter target at every position. It checks argument counts independently
+of host interface resolution. Each program checks that `instanceOf?` returns
+the simulated target for both statements (`named`). The condition holds when
+both write two arguments and fails when either writes one more or one less.
 -/
 
 namespace InstanceArguments
@@ -19,12 +19,12 @@ open Kernel
 
 /-! ## The programs -/
 
-/-- `std::process::launch`, a host function of two parameters. -/
+/-- A simulated host target. The name `std::process::launch` is invented for this fixture. -/
 def launch : CallTarget :=
   { name := "std::process::launch", params := [("a", .owned), ("b", .owned)], copy := true,
     kind := .host "std::process::launch" [] false }
 
-/-- The first case's parameters with that function. -/
+/-- Use the simulated target for every caller and offset. -/
 def params : RowParams :=
   { firstCaseParams with
     callee := fun src path =>
