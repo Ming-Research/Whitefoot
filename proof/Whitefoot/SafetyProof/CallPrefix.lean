@@ -91,6 +91,10 @@ structure CallsAt (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q)
     (val : Machine P → Frame P → Valuation) (ms : Nat → Machine P) (n : Nat) : Prop where
   arrival : CallArrival prog c r J R env e tc pr nodeOf val ms n
   paths : PathsKept prog c r env e ms n
+  writes : CheckedRoutes prog c r env e ms n →
+    ∀ {s st fr fn i f b site callee}, RunningFrame c env (ms n) s st fr →
+      AtNode prog r fr.point fn i f b → (b.node i).callSite? = some site →
+      boundaryOf prog site.callee = some callee → CallWrites r (ms n) fr fn i site callee
   selected : ArgumentsStillSelectAt c env prog r e ms n
   rows : RowsAt c env prog r (ms n)
   ordinary : AnswersHoldAt c env r (ms n)
@@ -181,6 +185,7 @@ theorem callsStep (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c 
   exact {
     arrival := A
     paths := paths
+    writes := fun checked => H.callWrites checked
     selected := H.passed
     rows := G.rowsAt H.passed ordered
     ordinary := answers
@@ -223,6 +228,7 @@ values the call passes are asked of the row that runs there
 (`ValueArgsRealizedAt`). -/
 theorem CallsAt.argumentsApart (h : CallsAt prog c r J R env e tc pr nodeOf val ms n)
     (B : CallBasis prog c r e tc pr vm nodeOf val)
+    (checked : CheckedRoutes prog c r env e ms n)
     (values : ValueArgsRealizedAt c env prog r (ms n)) (targets : CoverTargetsHeldAt c env prog r (ms n)) {s : StrandId}
     {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {site : CallSite}
     {callee : Boundary T K} {store : Store} {evs : List RowEvent} {ctl : Control P} {args : List (String × Held)}
@@ -233,6 +239,7 @@ theorem CallsAt.argumentsApart (h : CallsAt prog c r J R env e tc pr nodeOf val 
   argumentsApartAt B.laid.accepted values B.paths B.cells B.written h.ordinary
     (fun _ _ _ running => h.arrival.formed _ (running_mem running).1 _ (running_mem running).2) targets
     h.rows.apart h.rows.ranges run at_.site at_.fn at_.body call resolved ran passed
+    (h.writes checked run at_ call resolved)
 
 end CallProof
 end Kernel

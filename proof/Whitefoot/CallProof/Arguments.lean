@@ -99,13 +99,13 @@ theorem WriteStarts.cut (h : WriteStarts s act targets l) (pre : c.CutOf l) :
     | path a =>
       simp only [Loc.CutOf] at pre
       obtain ⟨root, steps⟩ := pre
-      unfold WriteStarts
+      simp only [WriteStarts]
       rw [root]
       exact OrdinaryWalk.take h steps
     | cover a t ss crossed =>
       simp only [Loc.CutOf] at pre
       obtain ⟨root, steps⟩ := pre
-      unfold WriteStarts
+      simp only [WriteStarts]
       rw [root]
       exact OrdinaryWalk.take h.1 steps
   | cover a t ss crossed =>
@@ -135,7 +135,7 @@ theorem OrdinaryRoots.clip {z : Sel} {t : T} {lo hi : Nat} (h : OrdinaryRoots z)
         exact nf
     · cases clip
   | elems b es =>
-    unfold Sel.rangeBelow at clip
+    simp only [Sel.rangeBelow] at clip
     split at clip
     · cases clip
     · obtain rfl := Option.some.inj clip
@@ -169,6 +169,7 @@ def CallWrites (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String
 variable [TypeSys T] [ContractReads K] {r : Realization T P} {m : Machine P} {fr : Frame P}
   {fn : String} {i : Nat} {site : CallSite} {callee : Boundary T K} {e : CallEffect}
 
+omit [DecidableEq T] in
 theorem CallWrites.of_mem (h : CallWrites r m fr fn i site callee)
     (mem : e ∈ callAccesses callee site.args ++ footprint callee site.args ++ keySetReads site)
     (w : e.access.write = true) (res : (r.states fn i).resolve e.access.path = some l) :
@@ -189,6 +190,216 @@ theorem CallWrites.at_selection (h : CallWrites r m fr fn i site callee)
   exact (h.of_mem mem w res).selected sel
 
 end Writes
+
+section Authority
+
+variable {T K C P : Type} [DecidableEq T] {s : Store} {act : ActId}
+  {targets : Nat × String → Option Sel} {l : Loc T}
+
+/-- No crossing on any resolved write. A descriptor measure can be a
+write, so this check does not require storageOnly. -/
+def writeRoute (l : Loc T) : Bool := !l.throughContent && !l.allSteps.contains .deref
+
+/-- An ordinary anchor without a hidden crossing has an ordinary mapped
+target. The test includes the base when there are no selected elements. -/
+def mappedOrdinary (targets : Nat × String → Option Sel) : Loc T → Bool
+  | .path _ => true
+  | .cover _ t _ _ => (targets t).all fun x =>
+      x.places.all (fun p => !p.root.isFrozen) && x.base?.all (fun b => !b.root.isFrozen)
+
+theorem starts_of_route (route : writeRoute l = true) (mapped : mappedOrdinary targets l = true)
+    (root : ∀ x, rootSel s act l.known.root = some x → OrdinaryRoots x) :
+    WriteStarts s act targets l := by
+  simp only [writeRoute, Bool.and_eq_true, Bool.not_eq_true'] at route
+  have nd : StepR.deref ∉ l.allSteps := fun mem => by
+    have := List.contains_iff_mem.mpr mem
+    exact Bool.eq_false_iff.mp route.2 this
+  have nc : StepR.content ∉ l.allSteps := by
+    intro mem
+    have yes : l.allSteps.any StepR.isContent = true := List.any_eq_true.mpr ⟨_, mem, rfl⟩
+    apply Bool.eq_false_iff.mp route.1
+    cases l with
+    | path => exact yes
+    | cover => exact Bool.or_eq_true_iff.mpr (.inr yes)
+  cases l with
+  | path p => exact ⟨root, nd, nc⟩
+  | cover a t ss flag =>
+    refine ⟨⟨root, fun h => nd (List.mem_append_left _ h), fun h => nc (List.mem_append_left _ h)⟩,
+      ?_, fun h => nd (List.mem_append_right _ h), fun h => nc (List.mem_append_right _ h)⟩
+    intro x hx
+    simp only [mappedOrdinary, hx, Option.all_some, Bool.and_eq_true] at mapped
+    constructor
+    · intro p hp
+      simpa using List.all_eq_true.mp mapped.1 p hp
+    · intro b hb
+      have base := mapped.2
+      simpa [show x.base? = some b from hb] using base
+
+def WrittenParameters (b : Boundary T K) (s : Store) (act : ActId) : Prop :=
+  ∀ e ∈ b.row, e.cat = .writes → ∀ x, rootSel s act (.refParam e.root) = some x → OrdinaryRoots x
+
+omit [DecidableEq T] in
+theorem contribution_root {prog : Prog T K} {self : Boundary T K} {b : BodyView T} {i : Nat}
+    {a : PathAccess} (eff : eff2Check prog self b = none) (bound : i < b.nodes.length)
+    (mem : a ∈ nodeContributes prog b i) (write : a.write = true)
+    (params : WrittenParameters self s act) :
+    ∀ x, rootSel s act a.path.root = some x → OrdinaryRoots x := by
+  intro x hx
+  cases root : a.path.root with
+  | binding y | constant y =>
+    rw [root] at hx
+    cases hx
+    exact one_root rfl
+  | state y =>
+    rw [root] at hx
+    obtain ⟨_, rfl⟩ := state_root hx
+    exact one_root rfl
+  | refParam y =>
+    obtain ⟨e, he, name, _, writes⟩ := stated_by_row eff bound mem root
+    rw [root, ← name] at hx
+    exact params e he (writes write) x hx
+
+variable [TypeSys T] [ContractReads K] {prog : Prog T K} {r : Realization T P}
+
+/-- Check full contributions, and each argument of a writing entry even
+when the caller's view cuts its contribution short. -/
+def callRoutes (view : OverlapAt T) (targets : Nat × String → Option Sel)
+    (site : CallSite) (callee : Boundary T K) : Bool :=
+  let check := fun (a : CodePath) => (view.resolve a).all fun l =>
+    writeRoute l && mappedOrdinary targets l
+  (callAccesses callee site.args).all (fun e => !e.access.write || check e.access.path) &&
+    callee.row.all fun e => e.cat != .writes ||
+      match callee.argument site.args e.root with
+      | some (.ref paths) => paths.all check
+      | _ => true
+
+theorem writes_of_routes {m : Machine P} {fr : Frame P} {fn : String} {i : Nat}
+    {f : Fn T K} {b : BodyView T} {site : CallSite} {callee : Boundary T K}
+    (accepted : Accepted prog r.states) (paths : PathsResolveByStep prog r)
+    (hf : prog.fn? fn = some f) (hb : f.body = some b)
+    (call : (b.node i).callSite? = some site) (resolved : boundaryOf prog site.callee = some callee)
+    (params : WrittenParameters f.boundary m.store fr.act)
+    (routes : callRoutes (r.states fn i) (r.targets m fr) site callee = true) :
+    CallWrites r m fr fn i site callee := by
+  intro e mem w l res
+  have checked := List.all_eq_true.mp (Bool.and_eq_true_iff.mp routes).1 e mem
+  simp only [w, Bool.not_true, Bool.false_or, res, Option.all_some, Bool.and_eq_true] at checked
+  refine ⟨(Bool.not_eq_true' _).mp (Bool.and_eq_true_iff.mp checked.1).1,
+    starts_of_route checked.1 checked.2 ?_⟩
+  rw [paths.rooted _ _ _ _ res]
+  exact contribution_root (accepted_row accepted hf hb) (call_bound call)
+    (call_contributes call resolved mem) w params
+
+
+omit [TypeSys T] [ContractReads K] in
+theorem argument_route {view : OverlapAt T} {site : CallSite} {callee : Boundary T K}
+    {e : Entry} {args : List CodePath} {a : CodePath}
+    (routes : callRoutes view targets site callee = true) (he : e ∈ callee.row)
+    (w : e.cat = .writes) (arg : callee.argument site.args e.root = some (.ref args))
+    (chosen : a ∈ args) (res : view.resolve a = some l) :
+    writeRoute l = true ∧ mappedOrdinary targets l = true := by
+  have checked := List.all_eq_true.mp (Bool.and_eq_true_iff.mp routes).2 e he
+  simp only [w, bne_self_eq_false, Bool.false_or, arg] at checked
+  have here := List.all_eq_true.mp checked a chosen
+  simpa [res] using here
+
+theorem entry_parameters {e : EntryCall T} {callee : Boundary T K} {o : OverlapAt T} {v : Valuation}
+    (made : e.Made callee o v s act) (routes : callRoutes e.state (fun _ => none) e.site callee = true) :
+    WrittenParameters callee s act := by
+  intro ent he w x hx
+  obtain ⟨⟨args, arg⟩, _, still⟩ := made.selects.2 _ _ _ _ (row_cover he) rfl hx
+  obtain ⟨l, z, res, _, _, sel, pre⟩ := still trivial
+  obtain ⟨route, mapped⟩ := argument_route routes he w arg (made.chosen _ _ arg) res
+  refine prefix_roots pre (WriteStarts.selected (starts_of_route route mapped ?_) sel)
+  rw [rootSel_recall, made.rooted _ _ res]
+  rcases made.owned ent.root with ⟨y, hy⟩ | ⟨_, _, no⟩
+  · rw [hy]
+    intro u hu
+    cases hu
+    exact one_root rfl
+  · exact (no ent he rfl w).elim
+
+variable [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {p : Nat} {e : EntryCall T}
+
+/-- The checked routes at the start and at the individual calls of
+the prefix. Neither condition compares a pair of arguments. -/
+structure CheckedRoutes (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
+    (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) : Prop where
+  entry : ∀ fn (f : Fn T K) (b : BodyView T), AtNode prog r (Code.entry c : P) fn b.entry f b →
+    callRoutes e.state (fun _ => none) e.site f.boundary = true
+  call : ∀ j, j ≤ p → ∀ s st g gn k gf gb site callee, RunningFrame c env (ms j) s st g →
+    AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
+    boundaryOf prog site.callee = some callee →
+    callRoutes (r.states gn k) (r.targets (ms j) g) site callee = true
+
+/-- Induct over the actual activation history. Recalling the caller
+changes no parameter root. A member copies the starter's referents. -/
+theorem Setting.writtenParameters (H : Setting prog c r env e ms p)
+    (checked : CheckedRoutes prog c r env e ms p) {q : Nat} {a : ActId} {fn : String}
+    (began : Began prog r c env ms q a fn) : q ≤ p → InUse c env ms p a →
+    ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (i : Nat) (f : Fn T K) (b : BodyView T),
+      RunningFrame c env (ms q) s st fr → fr.act = a → AtNode prog r fr.point fn i f b → i ∈ reachableVertices b →
+      WrittenParameters f.boundary (ms q).store a := by
+  induction began with
+  | @start n fn f b at₀ =>
+    intro path used s st fr i f' b' run same at' reached
+    obtain rfl := Option.some.inj (at₀.fn.symm.trans at'.fn)
+    obtain rfl := Option.some.inj (at₀.body.symm.trans at'.body)
+    have here : InUse c env ms p fr.act := same.symm ▸ used
+    have refs := (H.passed.called _ here n s st fr fn i f b path run rfl at').2.2 same
+    rw [same] at refs
+    intro ent he w x hx
+    exact entry_parameters (H.made fn f b at₀) (checked.entry fn f b at₀) ent he w x
+      (refs _ _ _ _ (row_cover he) rfl hx).1
+  | @call j n s₀ st₀ g act gn k gf gb site before begins at₀ reached₀ node after ih =>
+    intro path used s st fr i f b run same at' reached
+    subst same
+    have lt := Nat.lt_of_lt_of_le after path
+    have params := ih (Nat.le_of_lt lt) (InUse.before used begins lt) s₀ st₀ g k gf gb begins.running rfl at₀ reached₀
+    obtain ⟨_, ch, linked⟩ := H.linked begins at₀ reached₀ node after path used run at' reached
+    have resolved : boundaryOf prog site.callee = some f.boundary := by
+      unfold boundaryOf
+      rw [at'.fn]
+      rfl
+    have routes := checked.call j (Nat.le_of_lt lt) _ _ _ _ _ _ _ _ _ begins.running at₀ node resolved
+    intro ent he w x hx
+    obtain ⟨⟨args, arg⟩, _, still⟩ := linked.passed _ _ _ x (row_cover he) rfl (by rw [rootSel_recall]; exact hx)
+    obtain ⟨l, u, res, _, _, sel, pre⟩ := still (.inl ⟨ent, he, rfl⟩)
+    have chosen := linked.chosen _ _ arg
+    obtain ⟨route, mapped⟩ := argument_route routes he w arg chosen res
+    refine prefix_roots pre (WriteStarts.selected (starts_of_route route mapped ?_) sel)
+    rw [rootSel_recall, H.paths.rooted _ _ _ _ res]
+    obtain ⟨effect, mem, eq⟩ := row_access he arg chosen
+    have root := contribution_root (accepted_row H.laid.accepted at₀.fn at₀.body)
+      (call_bound node) (call_contributes node resolved mem) (by simp [eq, w]) params
+    rw [eq] at root
+    exact root
+  | @member j n s₀ st₀ g act gn k gf gb before begins at₀ reached₀ node after ih =>
+    intro path used s st fr i f b run same at' reached
+    subst same
+    obtain rfl := Option.some.inj (at₀.fn.symm.trans at'.fn)
+    obtain rfl := Option.some.inj (at₀.body.symm.trans at'.body)
+    have lt := Nat.lt_of_lt_of_le after path
+    have params := ih (Nat.le_of_lt lt) (InUse.before used begins lt) s₀ st₀ g k gf gb begins.running rfl at₀ reached₀
+    have refs := (H.passed.called _ used n s st fr gn i gf gb path run rfl at').2.1 j s₀ st₀ g k begins after at₀ node
+    intro ent he w x hx
+    exact params ent he w x (refs _ _ _ _ (row_cover he) rfl hx).1
+
+theorem Setting.callWrites (H : Setting prog c r env e ms p)
+    (checked : CheckedRoutes prog c r env e ms p)
+    {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
+    {site : CallSite} {callee : Boundary T K} (run : RunningFrame c env (ms p) s st fr)
+    (at_ : AtNode prog r fr.point fn i f b) (call : (b.node i).callSite? = some site)
+    (resolved : boundaryOf prog site.callee = some callee) : CallWrites r (ms p) fr fn i site callee := by
+  obtain ⟨began, f', b', found, reached⟩ := H.laid.began H.paths.selfTail H.run run at_.site
+  obtain rfl := Option.some.inj (at_.fn.symm.trans found.fn)
+  obtain rfl := Option.some.inj (at_.body.symm.trans found.body)
+  have used : InUse c env ms p fr.act := ⟨st, (running_mem run).1, fr, (running_mem run).2, .self⟩
+  exact writes_of_routes H.laid.accepted H.paths at_.fn at_.body call resolved
+    (H.writtenParameters checked began (Nat.le_refl _) used s st fr i f b run rfl at_ reached)
+    (checked.call p (Nat.le_refl _) _ _ _ _ _ _ _ _ _ run at_ call resolved)
+
+end Authority
 
 /-- The locations of a pair an accepted call compares, which the state's
 answers and the row's separate in one order or the other. -/

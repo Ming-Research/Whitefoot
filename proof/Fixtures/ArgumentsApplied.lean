@@ -602,6 +602,13 @@ example : ¬ WriteStarts start caller.act (fun _ => some (.elems target.run []))
   have nf := (h.2.1 (.elems target.run []) rfl).storage
   cases nf
 
+#guard !callRoutes view (fun _ => none) caller.site writer
+#guard callRoutes view (fun _ => none)
+  { caller.site with args := [.ref [loc "h" []]] } writer
+#guard !mappedOrdinary (fun _ => some (.elems target.run []))
+  (.cover ⟨.binding "h", []⟩ (0, "cursor") [] {} : Loc FTy)
+#guard !writeRoute (.cover ⟨.binding "h", []⟩ (0, "cursor") [] { content := true } : Loc FTy)
+
 #print axioms made_crossing
 
 end FrozenEntry
