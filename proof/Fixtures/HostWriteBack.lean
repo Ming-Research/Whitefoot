@@ -1,0 +1,186 @@
+import Fixtures.ReturnedWrites
+import Fixtures.SuppliedCallEnds
+
+/-!
+# Where an update writes the result a host call gives
+
+`HostCallsWriteBack` (`Whitefoot/EntryReturnStatements.lean`) says of an in-place
+update by a host function what `CallsWriteBack` says of one by a function with a
+body: the act after the call writes at the place the row located and its control
+carries (`WritesBackAt`), and the result has the type there (`Act.WritesTyped`).
+The programs here are run, and both are checked at the machine in which the
+host has written through the call's arguments and the result is still to be
+written (`HostWrote`). `ReturnedWrites.updateAt` decides the two.
+
+- `updating`: calls that do not wait, of a field and of a whole binding.
+- `field`, `element`, `reference`: a call that waits and writes beside its
+  target: another field, another element of the target's window, and another
+  field behind the reference the target is reached through.
+
+Each is refused where the control carries another place, and for that alone.
+-/
+
+namespace HostWriteBack
+
+open Kernel Fixture CallForms CallFormsTesting SuppliedCallStates ReturnedWrites
+
+private def u8 : Ty := .int 8 false
+private def pairOwn : List (String × Decl) := [("Pair", record [("low", u8), ("high", u8)])]
+private def pairDecl : List String := ["struct Pair {", "  low: u8;", "  high: u8;", "}", ""]
+
+/-- The host gives 7 and writes 50 through its reference. -/
+private def settled : Env := ends 0 57 [codeV 7] [.owned (codeV 50)]
+
+def field : Prog where
+  what := "a waiting update of a field"
+  text := FirstCaseCorners.textOf (pairDecl ++ mainOf ["  let pair = Pair(low: 3_u8, high: 4_u8);",
+    "  set pair.high = std::probe::settle(old: pair.high, into: &pair.low);",
+    "  let s = pair.low +wrap pair.high;", exits "s"] " waits")
+  env := settled
+  own := pairOwn
+  tys := [("pair", .owned (ownTy "Pair")), ("s", .owned u8)]
+
+def element : Prog where
+  what := "a waiting update of an element"
+  text := FirstCaseCorners.textOf (mainOf ["  let v = slots_new::<u8, 2>();", "  place_back(window: &v, value: 3_u8);",
+    "  place_back(window: &v, value: 4_u8);",
+    "  set v[0_u64] = std::probe::settle(old: v[0_u64], into: &v[1_u64]);",
+    "  let s = v[0_u64] +wrap v[1_u64];", exits "s"] " waits")
+  picks := [("slots_new", [u8], [.lit 2]), ("place_back", [slots2, u8], []), ("place_back", [slots2, u8], [])]
+  env := settled
+  tys := [("v", .owned slots2), ("s", .owned u8)]
+
+def reference : Prog where
+  what := "a waiting update through a reference"
+  text := FirstCaseCorners.textOf (pairDecl ++ mainOf ["  let pair = Pair(low: 3_u8, high: 4_u8);", "  let r = &pair;",
+    "  set r^.high = std::probe::settle(old: r^.high, into: &r^.low);",
+    "  let s = pair.low +wrap pair.high;", exits "s"] " waits")
+  env := settled
+  own := pairOwn
+  tys := [("pair", .owned (ownTy "Pair")), ("r", .ref (.one (ownTy "Pair"))), ("s", .owned u8)]
+
+def immediate : Prog := (forms.find? (·.what == "in-place updates by host functions")).getD { what := "", text := "" }
+
+/-- The updates by host functions of the run of a linked program, with the place
+of the control changed by `saved`. -/
+def updates (p : Prog) (saved : Place → Place := id) : List Update :=
+  p.linked.toList.flatMap fun l =>
+    let F := p.facts l (p.sym l)
+    let history : StatementInstances.HistoryOf p.setting := fun act place content (t : ValidityDigest) =>
+      (ArrivalMoments.eventsOf act place content).foldl ValidityDigest.step t
+    let ks := p.carried_ l F.sym (p.run l)
+    updatesIn F history ks
+      (fun m g => match rowOf l m [] g with
+        | some (.ok _ _ (.host _ _ _ q _ _)) => some q
+        | _ => none)
+      (fun act later => do
+        let made := (← ks[ks.length - later.length - 1]?).prev
+        let g ← StatementInstances.atPoint made
+        guard (g.act == act)
+        let some (.ok store events (.host ..)) := rowOf l made [] g | none
+        let size := (made.afterRow [] store events).trace.size
+        let call ← (SuppliedCallEnds.endsOf p l).find? fun c => c.kind.startsWith "host" && c.after.trace.size == size
+        let [atEnd] := call.ends | none
+        let .owned v := p.env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls | none
+        return ([v], atEnd)) saved
+
+private def held (pos : SPos) : Update := { pos, place := true, valid := true, typed := true, regions := true }
+
+/-- The place beside the target: the first field, or the element the host writes. -/
+private def low (q : Place) : Place := { q with path := [0] }
+
+#eval report "updates by a host function that waits" [field, element, reference]
+#eval StartedArguments.expect "updates by host functions that do not wait" (updates immediate) [held [2], held [3]]
+#eval StartedArguments.expect "a waiting update of a field" (updates field) [held [1]]
+#eval StartedArguments.expect "a waiting update of an element" (updates element) [held [3]]
+#eval StartedArguments.expect "a waiting update through a reference" (updates reference) [held [2]]
+
+-- The control carries another place, for the element the one the host writes:
+-- only the place is refused.
+#eval StartedArguments.expect "a result written beside the target"
+  ([updates immediate low, updates field low, updates element Appending.nextSlot, updates reference low].map fun us =>
+    us.map fun u => (u.place, u.valid, u.typed))
+  [[(false, true, true), (false, true, true)], [(false, true, true)], [(false, true, true)], [(false, true, true)]]
+
+/-! ## A host fills a range before it delivers its result -/
+
+private def filling (values : List Held) : Prog :=
+  { element with
+    what := "a waiting write through a range"
+    text := FirstCaseCorners.textOf (mainOf ["  let v = slots_new::<u8, 2>();",
+      "  place_back(window: &v, value: 3_u8);", "  place_back(window: &v, value: 4_u8);",
+      "  let s = std::probe::fill(dest: &v[0_u64..2_u64]);", exits "s"] " waits")
+    env := ends 0 7 [codeV 7] values }
+
+private def byte (n : Int) : Held := .owned (codeV n)
+
+/-- Check the selected order, the contents before and after delivery, and
+the result binding separately. A short answer leaves the second byte alone. -/
+private def rangeResult (values : List Held) : Option (Bool × List (Option Int) × List (Option Int) × Option Int) := do
+  let p := filling values
+  let l ← p.linked
+  let call ← (SuppliedCallEnds.endsOf p l).find? (·.kind == "host, waiting")
+  let [atEnd] := call.ends | none
+  let base := Place.binding ([], 0) (binderName "v" [0])
+  let cells := [base.below (Layout.slotPath 0), base.below (Layout.slotPath 1)]
+  let params : List (RootEntry p.setting.toRelSetting) :=
+    [⟨"dest", base.root, .range base.run cells [], MT.ref (.run false u8)⟩]
+  let targets ← hostTargets? p.setting params ["dest"]
+  let read := fun (store : Store) (q : Place) => match store.get? q with
+    | some (.owned (.int 8 false n)) => some n
+    | _ => none
+  return (targets.map Prod.fst == cells && hostWritesFit p.setting targets values,
+    cells.map (read atEnd.store), cells.map (read call.moment.store),
+    read call.moment.store (.binding ([], 0) (binderName "s" [3])))
+
+#eval StartedArguments.expect "a full range write" (rangeResult [byte 10, byte 11])
+  (some (true, [some 10, some 11], [some 10, some 11], some 7))
+#eval StartedArguments.expect "a short range write" (rangeResult [byte 10])
+  (some (true, [some 10, some 4], [some 10, some 4], some 7))
+#eval StartedArguments.expect "the second element has the wrong type" (rangeResult [byte 10, .owned .unit])
+  (some (false, [some 10, none], [some 10, none], some 7))
+
+/-! ## Postconditions of the host signatures in appendix B
+
+Eleven functions bound the next position on Ok. The same two bounds
+apply to the named result of directory_next without a route. The two
+other clauses bound the signed offset returned by local_offset_seconds.
+The range requirements of the byte transfers can read a reference. Only
+the postconditions have to survive a change of store. -/
+
+private def bounds (route : Option Route) : List Ensures :=
+  [⟨route, .rel (.cmp .le (.name "start") (.name "next"))⟩,
+   ⟨route, .rel (.cmp .le (.name "next") (.name "end"))⟩]
+
+private def nextRoute : Route :=
+  { result := none, variant := "Ok", binds := [{ field := "value", bound := "next" }] }
+
+private def offsetRoute : Route :=
+  { result := none, variant := "Some", binds := [{ field := "value", bound := "offset" }] }
+
+private def offsetBounds : List Ensures :=
+  [⟨some offsetRoute, .rel (.cmp .lt (.lit 64 true (-86400)) (.name "offset"))⟩,
+   ⟨some offsetRoute, .rel (.cmp .lt (.name "offset") (.lit 64 true 86400))⟩]
+
+private def stablePosts (es : List Ensures) : Bool :=
+  es.all fun e => (e.atResult "result").1.stable
+
+#guard stablePosts (bounds (some nextRoute))
+#guard stablePosts (bounds none)
+#guard stablePosts offsetBounds
+
+-- A synthetic clause with a dereference above a projection passes the
+-- selection check, but fails hostStable after the variant substitution.
+private def changed : Ensures :=
+  ⟨some offsetRoute, .rel (.bare (.deref (.field (.name "offset") "ref")))⟩
+
+#guard (changed.atResult "result").1.readUses.all (·.selection.isNone)
+#guard !stablePosts [changed]
+
+-- Use one setting with both kinds of call. The absence of a table
+-- operation leaves the host write row intact.
+#guard hostFns.all fun fn => ((placing 1).setting.rowOp fn.name).isNone
+#guard ((placing 1).setting.rowOp "place_back#1") == some "place_back"
+#guard !((placing 1).setting.rowWrites "std::time::now").isEmpty
+
+end HostWriteBack

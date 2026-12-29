@@ -588,4 +588,7 @@ import Fixtures.PrefixDescription
 import Fixtures.RootKeys
 import Fixtures.FormationCuts
 import Fixtures.SourceWaits
+import Fixtures.InPlaceExitTrace
+import Fixtures.HostWriteBack
+import Fixtures.ListCalls
 import Fixtures.SelectionCuts
