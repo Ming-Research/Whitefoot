@@ -90,11 +90,11 @@ theorem operation_read (H : Known w permits src env start received m prior) (rea
     ⟨[], by simpa using EntryRows.listed_transfer H.base.reads listed state⟩
   have given := H.for_reading (s := s) fn_ reading
     (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True)
-    ready (fun e => e) (fun stands => RowAt.valid stands)
+    ready (fun e => e) (fun stands => RowAt.valid stands) (fun no => absurd trivial no)
   have typed := call_typed H.base.reads mem reading kids inside
   rw [← operands.operands] at typed
   refine completed (site := R.SiteReached src) ran ?_
-  refine arguments_done rfl given (fun n => (operands_taken H.places H.forms H.entries given n).2)
+  refine arguments_done rfl given (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2)
     (made.parts fun _ _ _ h => h) typed (H.begin_walk state stands) edge argRow ?_
     fun b out own args done => ?_
   · refine arguments_present (fun walk => walk) dc.args ok ?_

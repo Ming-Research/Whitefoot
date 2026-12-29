@@ -58,7 +58,7 @@ private theorem taken_node (q : Path) {N R : PlaceSet} {o y z x : Owned}
   · exact absurd h apart
   have even : rs.length = xs.length := by
     have grow : R [] → xs.length ≤ rs.length := fun r =>
-      roomy [] hp t rs xs r (.nil _) (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?])
+      roomy [] hp t rs xs r (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?])
     rcases mix.header with ⟨_, e⟩ | ⟨_, e⟩
     · simp only [Owned.partCount] at e
       rcases room with h | ⟨r, h⟩
@@ -80,7 +80,7 @@ private theorem taken_node (q : Path) {N R : PlaceSet} {o y z x : Owned}
     by_cases beside : N [(some t, i)]
     · have eq : (rs.get? i).join = (xs.get? i).join := by
         by_cases below : i < rs.length
-        · have h := takes [i] (by rw [tagsTo_agg]; exact beside) (.one below) (.one (even ▸ below))
+        · have h := takes [i] (by rw [tagsTo_agg]; exact beside) (.one below) (.one _ i)
           rw [at_part, at_part] at h
           exact h
         · have none_ : ∀ ps : Parts, ps.length ≤ i → ps.get? i = none := by
@@ -119,8 +119,8 @@ private theorem taken_node (q : Path) {N R : PlaceSet} {o y z x : Owned}
             cases e2
             cases e3
             exact m
-        refine taken_node q (kids i u v ho hy) (kids' i u w ho hz) (takes.child hz hx)
-          (roomy.child hz hx) mixed fun p pre => ?_
+        refine taken_node q (kids i u v ho hy) (kids' i u w ho hz) (takes.child hz ((at_part _ _ xs i).trans hx))
+          (roomy.child hz ((at_part _ _ xs i).trans hx)) mixed fun p pre => ?_
         simpa only [hy, hx, Option.bind_some] using slot p pre
 termination_by structural q
 
