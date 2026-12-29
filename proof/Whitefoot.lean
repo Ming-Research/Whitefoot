@@ -1831,6 +1831,7 @@ import Whitefoot.DescribeProof.EntriesProof
 import Whitefoot.DescribeProof.InPlaceCalls
 import Whitefoot.DescribeProof.InPlaceReturns
 import Whitefoot.DescribeProof.HostOutcome
+import Whitefoot.DescribeProof.ListCallsFill
 import Whitefoot.DescribeProof.HostPassed
 import Whitefoot.StateProof.StoresAlike
 import Whitefoot.StateProof.ViewTargets
