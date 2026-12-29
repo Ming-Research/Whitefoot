@@ -461,4 +461,43 @@ private def exitsRelease : String := textOf [
     problem ((root.filter (rootEvent (.join [0]))).length == 1 && (root.filter consumes).length == 1)
       "the return does not join once and release once"
 
+/-- [WAIT-3, STOR-3] Either child can finish first. The other must still
+hold up the return with both scopes intact, even if it started outside
+the branch that returns. -/
+private def nestedStarts := mainOf
+  (before := ["fn idle() -> result: unit pure waits {", "  return unit;", "}", ""])
+  ["  spawn idle();", "  if 1_u8 == 1_u8 {",
+   "    let inner = shared_share::<u8>(shared: &cell);", "    spawn idle();",
+   "    return std::process::exit_status(code: 7_u8);", "  }",
+   "  return std::process::exit_status(code: 1_u8);"]
+
+#eval expectNone "both starts join before either scope releases its handle" <|
+  let outer := binderName "cell" [0]
+  let inner := binderName "inner" [2, 0, 0]
+  let ret := sp "main" [2, 0, 2] 14
+  let roots := [hiddenName "ret0" ret.pos, inner, outer].map fun x => (Place.binding ([], 0) x).root
+  match codedOf nestedStarts [("main", outer), ("main", inner)] with
+  | none => ["no program"]
+  | some c =>
+    [([0], [1]), ([1], [0])].flatMap fun (first, last) =>
+      let advance := fun s => stepUntil c.code s (fun _ => false) 100
+      let saved := stepUntil c.code [] (rootAt ret) 100 (Machine.start c.code)
+      let waiting := thenBy (thenBy saved (advance first)) (advance [])
+      let ms := thenBy (thenBy waiting (advance last)) (advance [])
+      let consume := fun x => rootEvent (.access { kind := .consume, place := Place.binding ([], 0) x })
+      let problems :=
+        problem (saved.getLast?.any (rootAt ret)) "no separate join after saving the result" ++
+        problem (waiting.getLast?.any fun m =>
+          (m.strand? first).any (·.completed) && (m.strand? last).any (!·.completed) &&
+          roots.all (fun r => (m.store.root? r).isSome) &&
+          (stepBy c.code {} m []).isNone) "one child left but the result or a handle is missing, or main can step" ++
+        problem (ms.getLast?.any fun m => m.ended.bind Fixture.statusOf == some 7 &&
+          let events := m.trace.toList
+          let order := [rootEvent (.join [0]), rootEvent (.join [1]), consume inner, consume outer,
+            rootEvent (.endOfLife ([], 0) false)]
+          eventsInOrder events order && order.all (fun p => (events.filter p).length == 1))
+          "wrong status, joins or handle lifetime" ++
+        (covers c c.sym ms).take 2
+      problems.map (s!"first child {reprStr first}: " ++ ·)
+
 end LeavingAtomic
