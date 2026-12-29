@@ -207,6 +207,14 @@ def armWrites (other : String) : Source :=
     "    Both(left: a, right: b) => {", "      set a^ = 1_u64;",
     s!"      set {other}^ = 2_u64;", "    }", "  }", "  return unit;", "}"]
 
+/-- The write in the effect row covers the payload below c. -/
+def payloadBeside (other : String) : Source :=
+  programOf ["enum Choice {", "  Empty();", "  Full(value: u64);", "}",
+    "fn paint(c: &Choice, spare: &u64) -> result: unit writes(c), writes(spare) {",
+    "  match c^ {", "    Full(value: v) => {", "      set v^ = 1_u64;",
+    s!"      set {other}^ = 2_u64;", "    }", "    Empty() => {", "      return unit;",
+    "    }", "  }", "  return unit;", "}"]
+
 def stateWrites (other : String) : Source :=
   programOf ["struct Pair {", "  left: u64;", "  right: u64;", "}",
     "fn paint(h: &Shared<Pair>) -> result: unit reads(h) waits {", "  atomic s = &h^ {",
@@ -673,6 +681,8 @@ def expected : List (String × Source × List Listed) := [
   ("one of its possible targets", pickedPayload "fallback", []),
   ("writes through sibling payload bindings", armWrites "b", [([0, 0, 0], 2, .run)]),
   ("writes through the same payload binding", armWrites "a", []),
+  ("a payload below one of two separated parameters", payloadBeside "spare", [([0, 0, 0], 2, .run)]),
+  ("two writes below the same parameter", payloadBeside "v", []),
   ("writes to distinct fields of an open state", stateWrites "right", [([0, 0, 0], 2, .run)]),
   ("writes to the same field of an open state", stateWrites "left", []),
   ("original state through a copy beside the new target", reboundState, [([0, 0, 2], 2, .run)]),
@@ -914,17 +924,18 @@ def payloadTargets : Bool := Id.run do
 
 /-- Compare the actual entering edge and the symbolic program with the
 declaration, including every state beside the mutable one. -/
-def opensAll (src : Source) (states : List (String × Ty)) : Bool := Id.run do
+def opensAll (src : Source) (states : List (String × Ty))
+    (pos : Nat := 0) (prm : RowParams := params) : Bool := Id.run do
   let some f := src.fn? "paint" | return false
-  let pt : SourcePt := { fn := "paint", pos := [0] }
-  let [e] := (fnEdges params (siteStateParams src params) src f).2.filter (·.src == pt) | return false
+  let pt : SourcePt := { fn := "paint", pos := [pos] }
+  let [e] := (fnEdges prm (siteStateParams src prm) src f).2.filter (·.src == pt) | return false
   let expected := states.map fun (x, _) =>
-    let b := binderName x [0, 0]
+    let b := binderName x [pos, 0]
     (referentName b, b)
-  let types := siteBindings src f params
-  return e.dst.pos == [0, 0, 0] && e.opens == expected && (siteSym params src f).opens pt == expected &&
+  let types := siteBindings src f prm
+  return e.dst.pos == [pos, 0, 0] && e.opens == expected && (siteSym prm src f).opens pt == expected &&
     states.all fun (x, t) =>
-      let b := binderName x [0, 0]
+      let b := binderName x [pos, 0]
       (types.lookup b).any (MT.same (.ref (.one t))) &&
         (e.acts.any fun
           | .form value root [] u none =>
@@ -945,6 +956,33 @@ def openBeside : Source :=
 #guard opensAll reboundState [("s", .int 64 false)]
 #guard opensAll openBeside [("s", .int 64 false), ("flag", .named (.host "std::time::CancelState") [] [] [])]
 #guard !opensAll openBeside [("s", .int 64 false)]
+
+/-- Read the state type from the declared input, independently of the
+object call. Check both the handle type and the edge it opens. -/
+def localPair (copies : List String) (handle : String) (readOnly : Bool) (second : String := "two") : Bool := Id.run do
+  let body := if readOnly then ["    let seen = s^.one;"]
+    else ["    set s^.one = 1_u64;", s!"    set s^.{second} = 2_u64;"]
+  let src := programOf (["struct Pair {", "  one: u64;", "  two: u64;", "}",
+    "fn paint(start: Pair) -> result: unit pure waits {",
+    "  let pair = shared_new::<Pair>(value: start);"] ++ copies ++
+    [s!"  atomic s = &{handle} \{"] ++ body ++ ["  }", "  return unit;", "}"])
+  let prm := { params with callee := firstCaseParams.callee, readOnlyTarget := firstCaseParams.readOnlyTarget }
+  let some f := src.fn? "paint" | return false
+  let tys := siteBindings src f prm
+  let some (.owned t) := tys.lookup "start" | return false
+  let kind := if readOnly then "SharedRead" else "Shared"
+  let idx := copies.length
+  let group := (sitesOf prm src).any fun site => site.first == [idx + 1, 0, 0] && site.count == 2 && site.form == .run
+  return (tys.lookup (binderName handle [idx])).any (MT.same (.owned (Ty.prelude kind [t]))) &&
+    opensAll src [("s", t)] (idx + 1) prm && group == (!readOnly && second == "two")
+
+def readPair := "  let view = shared_read::<Pair>(shared: &pair);"
+
+#guard localPair [] "pair" false
+#guard localPair [] "pair" false "one"
+#guard localPair ["  let other = shared_share::<Pair>(shared: &pair);"] "other" false
+#guard localPair [readPair] "view" true
+#guard localPair [readPair, "  let other = shared_read_share::<Pair>(shared: &view);"] "other" true
 
 /-- Both arms use the same spelling and omit a field. Their written order
 is the reverse of the declaration order, and the selected field differs. -/
