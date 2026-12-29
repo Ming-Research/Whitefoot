@@ -1786,6 +1786,7 @@ import Whitefoot.DescribeProof.EntryFrame
 import Whitefoot.DescribeProof.EntryGiven
 import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.DescribeProof.EntriesProof
+import Whitefoot.DescribeProof.SuppliedEntry
 import Whitefoot.DescribeProof.InPlaceCalls
 import Whitefoot.DescribeProof.InPlaceReturns
 import Whitefoot.StateProof.StoresAlike
