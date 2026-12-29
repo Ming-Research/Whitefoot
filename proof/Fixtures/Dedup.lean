@@ -1502,6 +1502,10 @@ def pairDeduped : Rows := pairTwice.put (0, 1) fun a =>
 #guard exitOf (run pairTwice) == some 2
 #guard exitOf (run pairDeduped) == some 2
 
+private def pairExit (m n : Machine Pt) : Bool :=
+  m.ended.isSome && n.ended.isSome && decide (m.ended = some (exitStatus (.owned (u8 2)))) &&
+    decide (SameObserved Renaming.refl m.trace n.trace m.ended n.ended)
+
 /-- Both executions reach the same observed exit, with no change of names. -/
 theorem pair_observed :
     let env : Env := {}
@@ -1512,10 +1516,11 @@ theorem pair_observed :
       m.ended = some (exitStatus (.owned (u8 2))) ∧
       SameObserved Renaming.refl m.trace n.trace m.ended n.ended := by
   intro env env'
-  refine ⟨nthRoot pairTwice env 5, nthRoot pairDeduped env' 4,
-    nthRoot_le _ _ (Nat.zero_le 5), final_of_ended ?_,
-    nthRoot_le _ _ (Nat.zero_le 4), final_of_ended ?_, ?_, ?_⟩
-  all_goals decide +kernel
+  have h : pairExit (nthRoot pairTwice env 5) (nthRoot pairDeduped env' 4) = true := by
+    decide +kernel
+  simp only [pairExit, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact ⟨_, _, nthRoot_le pairTwice env (Nat.zero_le 5), final_of_ended h.1.1.1,
+    nthRoot_le pairDeduped env' (Nat.zero_le 4), final_of_ended h.1.1.2, h.1.2, h.2⟩
 
 /-! ## (d) A row that computes with its activation's number -/
 
