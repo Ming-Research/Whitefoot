@@ -316,9 +316,10 @@ cut of its edge.
 - `counted`: where the next act forms a reference to a place, each subscript of the
   place is a `u64`.
 - `ready`: what the state has of its roots and its references' targets.
-- `tags`: the version of the referent the next act goes to has the store's tags above
-  the place.
-- `partTags`: so has that of the referent it goes to through a reference. -/
+- `tags`: when the next act forms a reference from a root, the version of the
+  referent has the store's tags above the place.
+- `partTags`: the same holds for a place reached through another reference
+  when forming a reference. -/
 structure FormationInputs : Prop where
   valid : ∀ {acc acts st a held}, InRow R src m prior s f acc acts st a held → ∀ v, held v →
     CoversUnder (R.setting src) st a v → ∀ act ∈ acts, ∀ r path, act.place? = some ⟨.root r, path⟩ →
@@ -338,13 +339,15 @@ structure FormationInputs : Prop where
   ready : ∀ {acts st a held}, OnEdge R src m prior s f acts st a held → ∀ v, held v →
     CoversUnder (R.setting src) st a v → FormationReady st a v
   tags : ∀ {act later st a held}, OnEdge R src m prior s f (act :: later) st a held → ∀ v, held v →
-    CoversUnder (R.setting src) st a v → ∀ r path, act.place? = some ⟨.root r, path⟩ →
-      tagsAlike (R.setting src) st v a r ((placeUnder (R.setting src) st v r path).map (.ref · [])) = true
+    CoversUnder (R.setting src) st a v → ∀ (at_ : PlaceAt) name ty, at_.forming name ty = some act →
+      ∀ r, act.place? = some ⟨.root r, at_.path⟩ →
+        tagsAlike (R.setting src) st v a r ((placeUnder (R.setting src) st v r at_.path).map (.ref · [])) = true
   partTags : ∀ {act later st a held}, OnEdge R src m prior s f (act :: later) st a held → ∀ v, held v →
-    CoversUnder (R.setting src) st a v → ∀ ref path, act.place? = some ⟨.through ref, path⟩ →
-      ∀ t ∈ st.targetsOf st.nodes.length ref, t.selected v (evalAll (R.setting src) v st) = true →
-        ∀ p, throughPlace (R.setting src) st v a.store ref t path = some p →
-          tagsAlike (R.setting src) st v a t.root (some (.ref p [])) = true
+    CoversUnder (R.setting src) st a v → ∀ (at_ : PlaceAt) name ty, at_.forming name ty = some act →
+      ∀ ref, act.place? = some ⟨.through ref, at_.path⟩ →
+        ∀ t ∈ st.targetsOf st.nodes.length ref, t.selected v (evalAll (R.setting src) v st) = true →
+          ∀ p, throughPlace (R.setting src) st v a.store ref t at_.path = some p →
+            tagsAlike (R.setting src) st v a t.root (some (.ref p [])) = true
 
 /-- The formation facts of every walk come from these inputs at its frame. -/
 theorem references_form_of
@@ -381,8 +384,9 @@ theorem references_form_of
     (fun r root known steps => ?_)
     (fun r root => inputs.filled final v holds covers act List.mem_cons_self r _ (goes r root))
     (fun ref root through => inputs.reached here v holds covers act List.mem_cons_self ref _ (passes ref root through))
-    (fun r root => inputs.tags here v holds covers r _ (goes r root))
-    (fun ref root through => inputs.partTags here v holds covers ref _ (passes ref root through)) there is_ has
+    (fun r root => inputs.tags here v holds covers at_ name ty forming r (goes r root))
+    (fun ref root through => inputs.partTags here v holds covers at_ name ty forming ref (passes ref root through))
+    there is_ has
   exact ledAlike.place (inputs.led here v holds covers) List.mem_cons_self (more := [])
     (by rw [List.append_nil]; exact goes r root) known steps
 
