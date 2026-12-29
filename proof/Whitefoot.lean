@@ -1672,6 +1672,10 @@ import Whitefoot.SafetyProof.Composition
 import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.SafetyProof.MemberEntry
+import Whitefoot.SafetyProof.MemberLaunch
+import Whitefoot.SafetyProof.LaunchResources
+import Whitefoot.SafetyProof.LaunchBatch
+import Whitefoot.SafetyProof.SourceBirth
 import Whitefoot.SafetyProof.Start
 import Whitefoot.SafetyProof.Contexts
 import Whitefoot.SafetyProof.LaunchOrder
