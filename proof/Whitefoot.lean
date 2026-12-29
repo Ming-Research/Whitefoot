@@ -2311,6 +2311,7 @@ import Whitefoot.DescribeProof.ReferentVersions.ArgumentFields
 import Whitefoot.DescribeProof.ReferentVersions.RunCases
 import Whitefoot.DescribeProof.ReferentVersions.Validity
 import Whitefoot.DescribeProof.ReferentVersions.Uses
+import Whitefoot.DescribeProof.ReferentVersions.UseSources
 import Whitefoot.DescribeProof.ReferentVersions.Ended
 import Whitefoot.DescribeProof.ReferentVersions.CallValidity
 import Whitefoot.DescribeProof.ReferentVersions.Occupied

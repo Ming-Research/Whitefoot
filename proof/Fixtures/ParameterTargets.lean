@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ReferentVersions.UseSources
 import Whitefoot.DescribeProof.ReferentVersions.SourceVersions
 import Whitefoot.DescribeProof.ReferentVersions.TrackedTargets
 import Fixtures.ReferentCombinations
@@ -12,5 +13,9 @@ open Kernel Kernel.ReferentVersions
 #print axioms OriginCases.trackedTargets
 #print axioms ReferentVersionsAt.targets
 #print axioms FixedUse.valid
+
+#print axioms fixed_direct
+#print axioms spare_selected
+#print axioms spare_leave
 
 end ParameterTargets
