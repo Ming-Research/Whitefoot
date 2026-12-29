@@ -82,7 +82,7 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   statements read on these bodies (#762), and `results` needs the releases
   of a call statement's results: the table's `expr_stmt` row gives them
   bindings and releases only where its parameters give the releases
-  (`RowParams.discarded`; #1872 for releases that do work).
+  (`RowParams.discarded`; #762 supplies the walks from the result types).
 - `quiet`: no value that passes between the program and the host holds a
   handle (`HostValuesHoldNoHandle`; #1225, from the declared types of the
   host functions, none of which holds one).
