@@ -234,6 +234,15 @@ private def cellCreation : Option Bool := do
 #guard cellCreation.isSome
 #guard cellCreation == some true
 
+/-- Changing the supplied mark as well as the requested kind cannot give a
+shared state the source provenance needed to open it. -/
+private def forgedShared : NodeMap PC Ty :=
+  { node := fun _ => none
+    supplied := fun | .enter 0 => some ⟨1, 0, true, some (.shared, Ty.prelude "DecisionState" [])⟩
+                    | _ => none }
+
+#guard (forgedShared.creationType [] (.enter 0) .shared).isNone
+
 /-- What the row a strand executes next returns in this machine. -/
 private def returns (c : LinkedCode Nat) (m : Machine PC) (s : StrandId) : Option (List Owned) := do
   let f ← (readyOf m).lookup s
