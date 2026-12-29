@@ -41,11 +41,11 @@ by
       rw [same, entry]
       exact rootAgreement_store (reads r mem other p atP) agree
     · rw [entry]
-      exact factsHold_of_agreement hw (fun n _ => by rw [same]) (fun _ _ h => h)
+      exact factsHold_of_agreement (v := w) (w := v) hw (fun n _ => by rw [same]) (fun _ _ h => h)
         (fun _ _ _ _ => rfl) constants prior.2.2.2.2
-  apply HeaderBinder.binder_at hl hw hw' added fresh val ver localRoot low high
+  refine HeaderBinder.binder_at (w := v) hl hw hw' added fresh val ver localRoot low high
     (by rw [same]; exact lv) (by rw [same]; exact uv) home get typed
-    (by omega) (fun _ => le_of_lt inside) kept
+    (by omega) (fun _ => Int.le_of_lt inside) kept ?_
   simp [noEntry]
 
 #print axioms independentBinder
