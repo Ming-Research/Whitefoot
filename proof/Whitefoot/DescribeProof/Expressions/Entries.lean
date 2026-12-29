@@ -156,7 +156,7 @@ the target has, known to the source or not, it is this version that has the numb
 structure EntriesFacts (st : State σ) (a : ArrivalAt σ) (v : SValuation) (ref : String) (m : Place)
     (es ks : List Place) : Prop where
   valid : referenceValid st a v ref = true
-  resolves : TemporaryResolves σ st v a.store ref
+  resolves : TemporarySelects σ st v a.store ref
   table : (ownedAt a.store m).any (EntriesWord.inMap ⟨m, es.length, ks⟩) = true
   source : ∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
     t.capture.isRun = true ∧ ∀ ver, st.rootVer t.root = some ver →
