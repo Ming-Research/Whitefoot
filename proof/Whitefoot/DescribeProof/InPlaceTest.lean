@@ -1,4 +1,6 @@
 import Whitefoot.DescribeProof.InPlaceWay
+import Whitefoot.DescribeProof.Forms.PlainTrees
+import Whitefoot.DescribeProof.Forms.Start
 
 /-!
 # Branching on an operation result (#2192)
@@ -197,5 +199,75 @@ theorem test_edges {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams
     refine ⟨acts, info, names.2, ?_⟩
     simp only [pt, target, stmtEdges, early0, kind, Option.getD_some, expr, decl, here, Bool.false_eq_true,
       ↓reduceIte, found, Nat.reduceBEq, List.append_nil, names.1]
+
+def testArm (fn : SourceFn) (pos : SPos) (stmt : Tree) (i : Nat) : Option Arrival :=
+  testTarget posInfo fn pos 0 [] stmt i (testEdge fn.body pos stmt (followingWith fn.body pos) i)
+
+/-- Select by the Boolean, even when both arms go to the same point. -/
+theorem chosen_test {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
+    {src : Source} {fn : SourceFn} {pt : SourcePt} {s0 cond : Tree}
+    {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {truth : Bool} {q : Arrival}
+    (phase : pt.phase = 0) (stands : stmtAt fn.body pt.pos = some s0)
+    (form : s0.stmt.prod = "if_stmt" ∨ (valueForm? s0.stmt).isSome = true)
+    (kind : testKind? s0.stmt = some "if_stmt")
+    (expr : ((valueForm? s0.stmt).getD s0.stmt).kids.find? (·.prod == "expr") = some cond)
+    (decl : declaredCall? prm sp src fn.name cond = some dc) (inside : dc.endsRow = false)
+    (some_ : stmtEdges prm sp src fn pt s0.stmt rd fuel ≠ [])
+    (target : (if truth then testArm fn pt.pos s0.stmt 0 else testArm fn pt.pos s0.stmt 1) = some q) :
+    ∃ e ∈ stmtEdges prm sp src fn pt s0.stmt rd fuel,
+      e.dst = { fn := pt.fn, pos := q.1.1, phase := q.1.2 } ∧ e.exit = none ∧
+      ∃ c, e.call = some c ∧ c.info.resultTy = dc.decl.resultTy ∧
+        ∃ site, c.after = [.branch c.info.result truth site] := by
+  obtain ⟨name, pos, ph, caller⟩ := pt
+  obtain rfl : ph = 0 := phase
+  obtain ⟨acts, info, ty, edges⟩ := test_edges kind expr decl inside some_
+  rw [edges]
+  cases truth with
+  | false =>
+    let c : SymCall σ := { info, after := [.branch info.result false s!"{pos}.{0} {"false"}"], applies := dc.applies }
+    obtain ⟨e, mem, dst, call, exit⟩ := test_edge (fn := fn) (pt := ⟨name, pos, 0, caller⟩) (k := 1)
+      (stmt := s0.stmt) (target := testEdge fn.body pos s0.stmt (followingWith fn.body pos) 1)
+      (acts := acts) (c := c) (Formed.own_stays stands _) (test_quiet stands form 1) target
+    exact ⟨e, List.mem_append.2 (.inr mem), dst, exit, c, call, ty, _, rfl⟩
+  | true =>
+    let c : SymCall σ := { info, after := [.branch info.result true s!"{pos}.{0} {"true"}"], applies := dc.applies }
+    obtain ⟨e, mem, dst, call, exit⟩ := test_edge (fn := fn) (pt := ⟨name, pos, 0, caller⟩) (k := 0)
+      (stmt := s0.stmt) (target := testEdge fn.body pos s0.stmt (followingWith fn.body pos) 0)
+      (acts := acts) (c := c) (Formed.own_stays stands _) (test_quiet stands form 0) target
+    exact ⟨e, List.mem_append.2 (.inl mem), dst, exit, c, call, ty, _, rfl⟩
+
+open _root_.Kernel.DescribeProof.Formed (liveEdges edge_live call_route)
+
+/-- The actual jump determines a live continuation, with its branch
+fact fixed before the arguments are interpreted. -/
+theorem live_test (accepts : R.Accepts src) (reads : R.Reads src)
+    {fn : SourceFn} {s0 cond : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
+    {dc : DeclaredCall (R.setting src)} {truth : Bool} {q : Arrival}
+    {st : State (R.setting src)} {inputs : SValuation → Prop}
+    (here : Here R src made earlier s g strand fn s0 st inputs)
+    (phase : g.point.phase = 0)
+    (edges : symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn g.point =
+      stmtEdges (R.params src) (R.stateParams src) (R.source src) fn g.point s0.stmt rd fuel)
+    (form : s0.stmt.prod = "if_stmt" ∨ (valueForm? s0.stmt).isSome = true)
+    (kind : testKind? s0.stmt = some "if_stmt")
+    (expr : ((valueForm? s0.stmt).getD s0.stmt).kids.find? (·.prod == "expr") = some cond)
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name cond = some dc)
+    (inside : dc.endsRow = false)
+    (target : (if truth then testArm fn g.point.pos s0.stmt 0 else testArm fn g.point.pos s0.stmt 1) = some q) :
+    ∃ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) fn,
+      e.src = g.point ∧ e.dst = { fn := g.point.fn, pos := q.1.1, phase := q.1.2 } ∧
+      ∃ c, e.call = some c ∧ c.info.resultTy = dc.decl.resultTy ∧
+        (∃ site, c.after = [.branch c.info.result truth site]) ∧
+        SymCode.into (R.symbolic src) e.callPoint =
+          .continuation (SPt.of g.point) e.acts c.info (walkLeaves e c.after).2 := by
+  have some_ := (here.listed accepts reads).1
+  rw [edges] at some_
+  obtain ⟨e, mem, dst, exit, c, call, ty, branch⟩ :=
+    chosen_test phase here.stands form kind expr decl inside some_ target
+  rw [← edges] at mem
+  obtain ⟨hf, source, live⟩ := edge_live accepts reads here.caller here.state here.fn_ mem exit
+  have into := (call_route accepts reads hf live call).1
+  rw [source] at into
+  exact ⟨e, live, source, dst, c, call, ty, branch, into⟩
 
 end Kernel.DescribeProof.InPlaceCalls
