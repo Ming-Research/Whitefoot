@@ -129,7 +129,7 @@ theorem unwritten_stay (laws : StateLaws σ) (hc : CoversUnder σ st a u) (hr : 
     exact .of_eq (keep.trans agree.1).symm
   | some d =>
     rw [hf] at agree keep
-    dsimp only at agree keep
+    dsimp only at agree keep ⊢
     obtain ⟨c, ty, H⟩ := Iterations.formalParts_of laws agree
     obtain ⟨cap, idx⟩ := formal_frame hc hr hm hf H
     have cap' : b.capture d = some c := by
