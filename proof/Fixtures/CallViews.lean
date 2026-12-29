@@ -306,6 +306,29 @@ not where its element changed or lies in another slot. -/
 def clause (z : Int) : ReadUse :=
   { scope := [], root := "a", term := .index (.deref (.name "a")) (.lit 64 false z), selection := some false }
 
+/-- The postcondition reads a[1]. Compare the window while the index
+is out of bounds, then check the old pair against the newly visible
+slot. In both cases a has a listed write. These are local comparisons,
+without a claim that the two versions arose in an execution. -/
+private def admittedSlot (through : String) (oldSlot : Int) : Bool × Bool :=
+  let st := body []
+  let st := { st with known := st.known.map fun (r, d) =>
+    (r, if r == "a^" then { d with postconditions := [clause 1] } else d) }
+  let a := entered []
+  let b := holding [] 0 [2, 3, 7]
+  let old := projV [1, 3, oldSlot]
+  let v : SValuation := { values [] with
+    base := fun x => if x == entryVerName "a^" then some old else (values []).base x }
+  let ws := places [] 0 "resize" through ++
+    (if through == "a" then [] else places [] 0 "put_first" "a")
+  (windowAlike (windows []) st a a ws "a^" (pl "w") old (projV [1, 3, 7]),
+    shownAlike (windows []) st v a b ws)
+
+#guard admittedSlot "a" 7 == (true, true)
+#guard admittedSlot "b" 7 == (true, true)
+#guard admittedSlot "a" 9 == (true, true)
+#guard admittedSlot "b" 9 == (true, true)
+
 def frame : RelFrame (windows [element]).toRelSetting :=
   entryFrame (windows [element]) (sig [element]) (entered [element])
 
