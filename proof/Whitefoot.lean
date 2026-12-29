@@ -697,6 +697,7 @@ import Whitefoot.OwnProofs.NamedTypes
 import Whitefoot.OwnProofs.NamedLocations
 import Whitefoot.OwnProofs.NamedAccess
 import Whitefoot.OwnProofs.NamedAnswers
+import Whitefoot.OwnProofs.NamedGrounds
 import Whitefoot.MemberReaders
 import Whitefoot.MergedStates
 import Whitefoot.SiteCells
