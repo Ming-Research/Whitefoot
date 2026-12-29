@@ -527,7 +527,7 @@ private def removalReads (p : SuppliedCallStates.Prog) : List String := Id.run d
   for p in [takingStates, takingWhole] do
     IO.println s!"{p.what}: {removalReads p}, failures={p.failures}"
 
-#eval SuppliedCallStates.report "linked window return" [takingWhole]
+#eval SuppliedCallStates.report "linked window return" [takingStates, takingWhole]
 
 local instance (p : SuppliedCallStates.Prog) : DecidableEq p.setting.Ty :=
   inferInstanceAs (DecidableEq MT)
@@ -679,7 +679,18 @@ private def growing : SuppliedCallStates.Prog :=
     typed := takingStates.typed
     env := SuppliedCallStates.ends 0 7 }
 
-#eval SuppliedCallStates.report "window growth" [growing]
+/-- Both callers forward the window. Neither row names its entire content. -/
+private def growingParts : SuppliedCallStates.Prog :=
+  let parts : List (String × RowRegion) :=
+    [("p", { path := [], selection := .measure "len" }),
+     ("p", { path := [], selection := .window "next" })]
+  { growing with
+    what := "place through two partial rows"
+    text := growing.text.replace "writes(p)" "writes(p.len), writes(p.next)"
+    through := []
+    parts := [("push", parts), ("grow", parts)] }
+
+#eval SuppliedCallStates.report "window growth" [growing, growingParts]
 
 #eval show IO Unit from do
   FirstCaseCorners.expectNone growing.what <|
