@@ -90,6 +90,32 @@ theorem fieldsRunFree_ofProgram {pr : Modules.Params} {l3 : L3Params} {p : Modul
     exact noReferenceStored sc _ ((reports m hm).declarations file view mem).typing x hx _
       (elabTy_at_site e x.site) _ hu b u (same_type _)
 
+/-- A struct has no variant in the inventory, just as in its record [GRAM-4]. -/
+theorem structsPlain_ofProgram {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
+    (source : SourceFormat p) :
+    ∀ id d, (Inventory.ofProgram pr l3 p).find? id = some d → d.kind = .struct → d.variants = [] := by
+  intro id d hd
+  obtain ⟨⟨key, decl⟩, found, rfl⟩ := Option.map_eq_some_iff.mp hd
+  have mem := List.mem_of_find?_eq_some found
+  unfold Inventory.ofProgram Inventory.ofNominals at mem
+  rcases List.mem_append.mp mem with fixed | own
+  · have check : (Prelude.decls ++ Host.decls).all
+        (fun q => !(decide (q.2.kind = .struct)) || q.2.variants.isEmpty) = true := by rfl
+    have valid := List.all_eq_true.mp check (key, decl) fixed
+    intro kind
+    simpa [kind, List.isEmpty_iff] using valid
+  obtain ⟨⟨m, file, view⟩, src, eq⟩ := List.mem_filterMap.mp own
+  dsimp only at eq
+  split at eq <;> cases eq
+  obtain ⟨_, written, kind⟩ := PartTypes.nominal_source.mp src
+  rcases kind with structKind | enumKind
+  · have parts := (Bool.and_eq_true_iff.mp (source.kinds file view (RootFields.record_of written).2)).2
+    simp only [SourceRecord.formParts, structKind, Bool.and_eq_true, List.isEmpty_iff] at parts
+    have none : view.variants = [] := parts.1.1.1.2
+    intro _
+    simp only [elaborate, none, List.map_nil]
+  · simp [elaborate, enumKind]
+
 variable {I : ChapterInput} {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
 
 private theorem arg_free (h : ownable (.named id ts cs fs) = true) {a : Ty} (ha : a ∈ ts) :
