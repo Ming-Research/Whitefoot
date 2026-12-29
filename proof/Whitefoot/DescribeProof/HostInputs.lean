@@ -377,24 +377,42 @@ theorem target_operands (agree : DeclarationAgrees R src t sig ty written d)
   obtain ⟨start, finish, pre, here, post, order, before, one, after⟩ := argument_at walk tree held
   exact each i n a h as y name tree evaluated start finish pre here post order before one after
 
+private theorem no_reference_inputs {hs : List Held}
+    (flags : hs.map (·.targets.isSome) = t.params.map (·.2 != .owned))
+    (plain : ¬ ∃ p ∈ t.params, p.2 ≠ .owned) : referenceInputs hs = [] := by
+  apply List.filter_eq_nil_iff.2
+  intro h mem ref
+  have present : true ∈ hs.map (·.targets.isSome) := List.mem_map.2 ⟨h, mem, ref⟩
+  rw [flags] at present
+  obtain ⟨p, hp, mode⟩ := List.mem_map.1 present
+  exact plain ⟨p, hp, by simpa using mode⟩
+
+/-- A host taking only owned values needs no reconstruction of its
+arguments from the individual atom walks. Both lists of references
+are empty by the declaration and the successful parameter check. -/
 theorem operands_of_references (agree : DeclarationAgrees R src t sig ty written d)
     (formed : sig.formed = true) {info : CallInfo (R.setting src)} {st : State (R.setting src)} {v : SValuation}
     {params : List (RootEntry (R.setting src).toRelSetting)} {bindings : List (String × Held)}
     {hs : List Held} {args : List Owned} (pass : passArgs t.params hs = .ok bindings)
     (ctx : info.ctx = d.ctx) (good : info.argumentsFormed st = true)
     (ret : ReturnArgs (R.setting src) st info v params) (owned : HostValuesAgree params args)
-    (control : ownedInputs hs = args) (refs : referenceInputs (operands st info v) = referenceInputs hs) :
+    (control : ownedInputs hs = args)
+    (refs : (∃ p ∈ t.params, p.2 ≠ .owned) → referenceInputs (operands st info v) = referenceInputs hs) :
     params.map (·.held) = hs := by
-  apply reassemble
-  · have listed := parameter_modes formed (by rw [ctx]; exact agree.types) good ret
-    have flags := congrArg (List.map fun p : String × (R.setting src).Ty × Bool => p.2.2) listed
+  have listed := parameter_modes formed (by rw [ctx]; exact agree.types) good ret
+  have flags := congrArg (List.map fun p : String × (R.setting src).Ty × Bool => p.2.2) listed
+  have modes : (params.map (·.held)).map (·.targets.isSome) = t.params.map (·.2 != .owned) := by
     rw [List.map_map] at flags ⊢
-    exact flags.trans (agree.modes.trans (passed_modes pass).2.symm)
+    exact flags.trans agree.modes
+  apply reassemble
+  · exact modes.trans (passed_modes pass).2.symm
   · unfold ownedInputs
     rw [List.filterMap_map]
     exact owned.trans control.symm
-  · rw [held_operands good ret]
-    exact refs
+  · by_cases someRef : ∃ p ∈ t.params, p.2 ≠ .owned
+    · rw [held_operands good ret]
+      exact refs someRef
+    · rw [no_reference_inputs modes someRef, no_reference_inputs (passed_modes pass).2 someRef]
 
 theorem passed_ranges (agree : DeclarationAgrees R src t sig ty written d)
     {params : List (RootEntry (R.setting src).toRelSetting)} {bindings : List (String × Held)}
@@ -433,6 +451,7 @@ theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start :
     {hs : List Held} {bindings : List (String × Held)} (pass : passArgs t.params hs = .ok bindings)
     (control : ownedInputs hs = args)
     (actual : ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      (∃ p ∈ t.params, p.2 ≠ .owned) →
       referenceInputs (operands (st.applyAll before) info v) = referenceInputs hs) :
     info.callee = t.name ∧ info.contract = d.contract ∧ info.ctx = d.ctx ∧ info.resultTy = ty ∧
     ∃ params targets, HostPassed (R.setting src) sig args writes params targets ∧
