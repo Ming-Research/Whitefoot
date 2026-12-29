@@ -19,12 +19,20 @@ structure Incoming (R : Reader) (src : SourceProgram) (env : Env) (start : Entry
   complete : RowsTake R src env start m xs → PiecesAt R src env start m xs
   edges : ViewedEdges R src track (Machine.asStatements (R.code src)) m xs
 
+theorem Incoming.original {m : Machine SourcePt} {xs : List (Machine SourcePt)}
+    (now : Incoming R src env start track m xs) : EdgeFacts R src track m xs := by
+  have edges := now.edges
+  unfold ViewedEdges at edges
+  rw [Machine.asStatements_callsOrLaunch (now.plain m List.mem_cons_self),
+    asStatements_callsOrLaunch (ms := xs) (fun u hu => now.plain u (List.mem_cons_of_mem _ hu))] at edges
+  exact edges
+
 def parts (env : Env) (more : SourceStage) : Parts SourcePt (R.setting src) :=
   readerParts R src track (FramesOn (w.realized src env start received)) (B.Separated env)
     (Incoming R src env start track) (B.Answered env)
     (fun m xs => (w.realized src env start received).RealizesAt m ∧
       (w.realized src env start received).SourceFacts m ∧
-      RowResults R src env start m xs ∧ PiecesAt R src env start m xs ∧ more m xs)
+      RowResults R src env start m xs ∧ PiecesAt R src env start m xs ∧ AtArguments R src m xs ∧ more m xs)
 
 variable {more : SourceStage}
 
@@ -61,6 +69,8 @@ structure ArrivalRules (B : ReaderCalls w src start received) (permits : HostPer
     (env : Env) (track : ActId → FormalTracking) : Prop where
   members : ∀ ms ss n, LandsOn w permits src env start received ms ss n →
     NoneTaken (ms n) → (ms n).CallsOrLaunch (R.code src)
+  arguments : ∀ m xs, Execution (R.started src start received) env (m :: xs) → NoneTaken m →
+    FramesOn (w.realized src env start received) m xs → B.Separated env m xs → ArgumentInputs w src m xs
   transfers : ∀ ms ss n, LandsOn w permits src env start received ms ss n →
     DescribedSoFar (R := R) src env start received (ms n) (prior ms n) →
     ¬ Race (ms n).trace → HandlesInOrder (ms n) → B.Separated env (ms n) (prior ms n) →
@@ -106,7 +116,9 @@ theorem describe (h : StaticPremises w permits src env start received)
     have sub : (u :: ys) <:+ prior ms n := ⟨_, eq.symm⟩
     obtain ⟨j, lt, rfl, rfl⟩ := SelectedPrefix.strictSuffix sub
     exact ((earlier _ _ sub).separate ms ss j (path.cut (Nat.le_of_lt lt)) rfl rfl).inputs.rows
-  have fields := transfer.partsAt (fun u ys sub => (earlier u ys sub).outgoing.2.2.1) localRows
+  have windows := windowsAtRow (R := R) (src := src) (xs := prior ms n) fun u ys sub =>
+    (earlier u ys sub).outgoing.2.2.2.2.1
+  have fields := transfer.partsAt windows (fun u ys sub => (earlier u ys sub).outgoing.2.2.1) localRows
   have here := selectedLocal land fields (arrival.effects ms ss n land covered so fields)
   have facts := programFacts h covered
   exact ⟨prefix_description facts so calls here _ (List.suffix_refl _), members,
@@ -169,13 +181,18 @@ theorem steps (h : StaticPremises w permits src env start received)
       lookup measured.input measured.covered, ⟨reads.sites.questions _ _ _ _ point lookup, rows⟩, header⟩
   outgoing := by
     intro m xs ex none_ past land count free order sep now arrived answers
+    have arguments := arrival.arguments m xs ex none_ land sep
+    have windows : AtArguments R src m xs := by
+      refine atArguments rules h ex none_ ?_ (Incoming.original track now) arguments
+      intro u v source reach taken rest ys history
+      exact Incoming.original track (past u v source reach taken rest ys history).incoming
     obtain ⟨row, facts, results, extra⟩ := outgoing m xs ex none_ past land count free order sep now arrived answers
     obtain ⟨ms, run, last, hist⟩ := indexed ex
     obtain ⟨ss, path⟩ := SelectedPrefix.select run
     letI := R.bodyTypes src
     have holds := (answers ms ss _ path last hist).proves
     rw [last] at holds
-    exact ⟨row, ⟨facts, holds⟩, results, now.complete results.rows, extra⟩
+    exact ⟨row, ⟨facts, holds⟩, results, now.complete results.rows, windows, extra⟩
 
 #print axioms describe
 #print axioms steps

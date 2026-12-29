@@ -1699,6 +1699,7 @@ import Whitefoot.SafetyProof.ReaderDescription
 import Whitefoot.SafetyProof.ReaderFrames
 import Whitefoot.SafetyProof.ReaderRace
 import Whitefoot.SafetyProof.ReaderSteps
+import Whitefoot.SafetyProof.ReaderWindows
 import Whitefoot.SafetyProof.States
 import Whitefoot.SafetyProof.Calls
 import Whitefoot.SafetyProof.Ownership
