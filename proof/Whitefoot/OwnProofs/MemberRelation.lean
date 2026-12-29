@@ -340,7 +340,36 @@ theorem Ordered.keepsHandles (h : Ordered R sizes last) (keep : RowsKeepHandles 
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
   obtain ⟨ctl, row, rfl⟩ := k.ran ran
   have both := keep u s st f fn j store evs ctl ⟨k.running, h.untaken p⟩ (k.node.symm.trans at_) row
-  rw [← carriedHandles_shape, control_shape, carriedHandles_shape, k.act]
+  have same : (control f.point (saved R.nodeOf f rest) ctl).carriedHandles = ctl.carriedHandles := by
+    rcases h.rows u p.reach p.finish (h.untaken p) s st f rest k.running k.frames with
+      ⟨_, _, _, _, _, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩
+    · rw [row] at ok
+      obtain ⟨_, read, _⟩ := checked_control ok
+      cases ctl with
+      | overlap ms cells next =>
+        cases ms with
+        | nil => rfl
+        | cons first more =>
+          obtain ⟨pt, args⟩ := first
+          simp only [MemberControl.read] at read
+          split at read
+          · rename_i launch
+            have chain := (Bool.and_eq_true_iff.mp launch).2
+            have refs := chain_arguments R.nodeOf chain
+            change [] = (((pt, args) :: more).flatMap fun e => e.2.map Prod.snd).flatMap Held.handleList ++ [] ++ []
+            rw [List.append_nil, List.append_nil]
+            apply Eq.symm
+            apply List.flatMap_eq_nil_iff.mpr
+            intro z hz
+            obtain ⟨e, mem, arg⟩ := List.mem_flatMap.mp hz
+            obtain ⟨a, ha, rfl⟩ := List.mem_map.mp arg
+            obtain ⟨y, ref⟩ := (MemberControl.bindings (refs e mem)).2 a ha
+            rw [ref]
+            rfl
+          · contradiction
+      | _ => rfl
+    · exact (ends_silent k.top ends).elim
+  rw [same, k.act]
   exact both
 
 theorem Ordered.keepsHandleTypes (h : Ordered R sizes last) (keep : RowsKeepHandleTypes R) :

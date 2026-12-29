@@ -214,7 +214,8 @@ def HandlesFaithfulFollows : Prop :=
 /-! ## What part L4's premises give of these -/
 
 /-- The handle permutation of a realized row implies the count bound for
-every control, including launches, up to the first taken permission. -/
+every control, including launches, through the first taken launch.
+#2118 owes the bound afterwards. -/
 def KeptRowsMakeNoHandle : Prop :=
   ∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m m₀ : Machine P) (st : Strand P)
     (f : Frame P) (callers : List (Frame P)) (fn j : Nat) (s' : Store) (evs : List RowEvent) (ctl : Control P),

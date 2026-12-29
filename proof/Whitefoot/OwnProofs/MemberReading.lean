@@ -78,8 +78,6 @@ variable {P Q Ty : Type} (ctl : Control P)
 
 theorem pendingDest_shape : ctl.shape.pendingDest = ctl.pendingDest := by cases ctl <;> rfl
 
-theorem carriedHandles_shape : ctl.shape.carriedHandles = ctl.carriedHandles := by cases ctl <;> rfl
-
 theorem exitReleases_shape : ctl.shape.exitReleases = ctl.exitReleases := by cases ctl <;> rfl
 
 theorem hostHandles_shape (env : Env) (o : StrandId) (cs : Counts) (s : Store) :
