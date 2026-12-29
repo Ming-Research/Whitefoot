@@ -51,17 +51,7 @@ theorem replay (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c env
   obtain ⟨sources, path⟩ := SelectedPrefix.select run
   apply callsOnSelected B path ordered
   intro n le _
-  have a := arrive n le
-  refine { a with passed := ?_, positions := ?_ }
-  · intro j eq s st g act gn k gf gb site callee begins _
-    exact a.passed j eq s st g act gn k gf gb site callee begins
-  · intro s st fr fn i f b running at_
-    obtain ⟨calls, members, entry⟩ := a.positions s st fr fn i f b running at_
-    refine ⟨?_, ?_, entry⟩
-    · rintro u t x g v gn k gf gb site ch w cv q y ts l us begins ⟨j, lt, hu, hv, _⟩
-      exact calls u t x g v gn k gf gb site ch w cv q y ts l us begins ⟨j, lt, hu, hv⟩
-    · rintro u t x g v k w cv y ts us begins ⟨j, lt, hu, hv, _⟩
-      exact members u t x g v k w cv y ts us begins ⟨j, lt, hu, hv⟩
+  exact selectArrival sources (arrive n le)
 
 end
 
@@ -427,9 +417,21 @@ example : CallProof.RowsAt code takeAll prog real (ms 2) ∧
     LaunchesJudgedTrulyAt code takeAll prog real judge launchReading (ms 2) :=
   ⟨(turns 2 (Nat.le_refl 2)).rows, (turns 2 (Nat.le_refl 2)).launches⟩
 
+/-- Even when the new turn takes the first permission, its arbitrary
+choice leaves the earlier calls provable from the old conclusions. -/
+theorem extendTurns (choice : Frame Pt → Valuation) :
+    ∃ v, (∀ j ≤ 2, v (ms j) = real.val (ms j)) ∧ v (ms 3) = choice ∧
+      ∀ j ≤ 2, CallProof.CallsAt prog code { real with val := v } judge launchReading takeAll entryCall
+        cells (answersOf prog real fnName) (nodesOf layout) v ms j := by
+  obtain ⟨sources, path⟩ := SelectedPrefix.select run_to
+  exact CallProof.callsAfterExtension basis (path.cut (k := 3) (by decide)) none_yet turns choice
+
 end ArgumentPathCases.SiblingsApplied
 
 #print axioms ArgumentPathCases.Applied.call_apart
 #print axioms ArgumentPathCases.SiblingsApplied.turns
 #print axioms Kernel.CallProof.callsOnPrefixes
 #print axioms Kernel.CallProof.callsOnSelected
+#print axioms Kernel.CallProof.SelectedCallArrival.replaceValues
+#print axioms Kernel.CallProof.callsWithValues
+#print axioms ArgumentPathCases.SiblingsApplied.extendTurns
