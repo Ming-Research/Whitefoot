@@ -116,7 +116,7 @@ private abbrev selected := Ty.option Ty.u8
 
 example : Paired (.owned arrayT) [.run .range, .place (.index "*")]
     [.range arrayT 0 1, .index slice 2] :=
-  .run (u := .owned slice) rfl rfl rfl
+  .run (σ := setting) (u := MT.owned slice) rfl rfl rfl
     ⟨slice, .owned Ty.u8, Ty.u8, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     (.index rfl rfl rfl rfl .nil)
 
@@ -125,19 +125,19 @@ private abbrev page := Ty.run false pageElement
 
 example : Paired (.owned pagedT) [.run .page, .place (.index "*")]
     [.page pagedT 0, .index page 1] :=
-  .run (u := .owned page) rfl rfl rfl
-    ⟨page, .owned pageElement, pageElement, rfl, rfl, rfl, rfl, rfl, rfl, by decide, rfl⟩
+  .run (σ := setting) (u := MT.owned page) rfl rfl rfl
+    ⟨page, .owned pageElement, pageElement, rfl, rfl, rfl, rfl, rfl, rfl, by decide +kernel, rfl⟩
     (.index rfl rfl rfl rfl .nil)
 
 example : Paired (.owned segmentsT) [.run .segment, .place (.index "*")]
     [.segment segmentsT 0, .index slice 1] :=
-  .run (u := .owned slice) rfl rfl rfl
+  .run (σ := setting) (u := MT.owned slice) rfl rfl rfl
     ⟨slice, .owned Ty.u8, Ty.u8, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     (.index rfl rfl rfl rfl .nil)
 
 example : Paired (.owned segmentsT) [.run .segAll, .place (.index "*")]
     [.segAll segmentsT, .index slice 1] :=
-  .run (u := .owned slice) rfl rfl rfl
+  .run (σ := setting) (u := MT.owned slice) rfl rfl rfl
     ⟨slice, .owned Ty.u8, Ty.u8, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     (.index rfl rfl rfl rfl .nil)
 
@@ -154,14 +154,16 @@ example : Paired (.owned table) (savedAt []).steps [.keys 0, .measure Layout.len
 example : HeaderPaths.Steps twoMaps cells MT.ownedTy? (.owned (ChapterSettingCases.ownTy "State"))
     (savedAt [.field "users"]).steps
     [.field 0, .keys (.header 2 "length" (.binding "s") [.field 0, .keys] 0), .measure Layout.len] :=
-  .field rfl (.entriesLength (u := .owned view) rfl
+  .field rfl (.entriesLength (σ := twoMaps) (u := MT.owned view) rfl
     ⟨view, .owned selected, selected, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl)
 
-example : ¬ Paired (.owned view) [.place (.field "len")] [.measure Layout.len] := by
+example {σ : StateSetting} {T : Type} (tc : TypeCells T) (own : σ.Ty → Option T) (ty : σ.Ty) :
+    ¬ HeaderPaths.Steps σ tc own ty [.place (.field "len")] [.measure Layout.len] := by
   intro h
   cases h
 
-example : ¬ Paired (.owned table) (savedAt []).steps [.keys 0, .measure Layout.cap] := by
+example {σ : StateSetting} {T : Type} (tc : TypeCells T) (own : σ.Ty → Option T) (ty : σ.Ty) :
+    ¬ HeaderPaths.Steps σ tc own ty [.run .entries, .place (.field "len")] [.keys 0, .measure Layout.cap] := by
   intro h
   cases h with
   | run _ _ _ _ tail => cases tail
