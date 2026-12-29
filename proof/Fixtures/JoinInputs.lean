@@ -111,12 +111,11 @@ def twoBreaks : String := program (pairDecl ++ fourDecl)
   (.ok (unfinished "beforeLoop" beforeLoop ++ unfinished "beforeCall" beforeCall ++ unfinished "oneName" oneName ++
     unfinished "twoBreaks" twoBreaks))
 
-/-! ## A limit of the model: one join under different conditions -/
+/-! ## One join under different conditions -/
 
 /-- A loop left by two `break`s after one join: the first stands in an arm with it, and
 the second after the conditional of that arm. The ways out have the join's record under
-different conditions, which `joinFormed` refuses and [STATE-4] does not. This is a limit
-of the model, which #2113 is to remove, and no rule of the language. -/
+different conditions. Each record applies only on the way that took it [STATE-4]. -/
 def nestedBreaks : String := program (pairDecl ++ fourDecl)
   ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let q = &s.left;", "  let z = four();", "  let y = four();",
    "  for (i in 0_u64..2_u64) {", "    if z == 4_u64 {", "      if y == 4_u64 {", "        set q = &s.right;",
@@ -124,8 +123,6 @@ def nestedBreaks : String := program (pairDecl ++ fourDecl)
    "    } else {", "      set q = &s.left;", "    }", "    if y == 5_u64 {", "      break;", "    }", "  }",
    "  let a = q^;", "  let e = a;"]
 
-#eval expectRun "the code of nestedBreaks"
-  (· == ["nestedBreaks: main at [5], phase 0: the transfer into it is not formed in the states before it"])
-  (.ok (unfinished "nestedBreaks" nestedBreaks))
+#eval expectRun "the code of nestedBreaks" (·.isEmpty) (.ok (unfinished "nestedBreaks" nestedBreaks))
 
 end JoinInputs

@@ -151,9 +151,8 @@ def exits (separate : Bool) : List Trial :=
 #eval report (exits true)
 
 /-- At a second join an input can have a fact under a condition added by
-the first join and another the same fact unconditionally. The name check
-in `joinFormed` then stops before `hasRootsOf`. Compare every incoming
-state with the computed join even in that case. -/
+the first join and another the same fact unconditionally. Check every
+incoming state's roots independently of formation. -/
 def rootsAtJoins {σ : StateSetting} (c : SrcCode σ) (derives : State σ → Obligation → Bool) : Bool :=
   let states := Kernel.statesOf c derives
   c.table.all fun (q, i) => match i with
@@ -163,7 +162,7 @@ def rootsAtJoins {σ : StateSetting} (c : SrcCode σ) (derives : State σ → Ob
 
 #eval show IO Unit from do
   let bad := (exits false).flatMap fun t =>
-    t.runFailures ++
+    t.runFailures ++ unfinished t.what t.text ++
       if (treeOf t.text).any (fun tree => rootsAtJoins (symOf tree) srcDerives) then []
       else [s!"{t.what}: missing input or root"]
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
