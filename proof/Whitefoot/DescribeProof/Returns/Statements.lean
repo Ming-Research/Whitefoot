@@ -137,6 +137,19 @@ def ResolveParts (st : State σ) (v : SValuation) (s : Store) (x : String × Row
 
 end
 
+/-- The original entry copy of a waiting call. Its machine follows
+the argument row in this execution. The selection survives through the
+returning row, even if the physical holder has been dropped. -/
+def OriginalRead (prior : List (Machine SourcePt)) (s : StrandId) (made : Machine SourcePt)
+    (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (finish : History)
+    (name : String) (v : Held) (i : Nat) : Prop :=
+  let a := (g.origin, (made.counts g.origin).acts)
+  let r := Root.binding a (entryName name)
+  ∃ first f, (first :: made :: earlier) <:+ prior ∧ Ready first s f ∧ f.act = a ∧
+    first.store.root? r = some v ∧
+    lastBind first.trace r = some (i, heldPlaces v, v.support) ∧
+    CallWrites.ContractSelection first.trace finish r (heldPlaces v) v.support
+
 /-- A call that ran a body and returned: the row that made it, the arrival
 its arguments were evaluated at, and the callee's frame `k` at its end. -/
 structure BodyReturn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) where
@@ -248,8 +261,7 @@ def Lengths (b : BodyReturn R src m prior) : Prop :=
           WaysKept.WalkOrigin b.state v t p el path →
           ownedAt b.a1.store p = some a → ownedAt a2.store p = some c → WaysKept.LiesAlong e.held (p.below r) →
           walkPath (R.setting src) (contentIndex (evalAll (R.setting src) v b.state)) a el path = some (r, tp) →
-          ∀ i, lastBind b.atEnd.trace (.binding b.k.act (entryName e.name)) =
-            some (i, heldPlaces e.held, e.held.support) →
+          ∀ i, OriginalRead prior b.s b.made b.earlier b.g b.atEnd.trace e.name e.held i →
           ∀ (u : Path) (storage : (R.setting src).Ty) (x y : Owned) (z : Int) (n : Nat),
             TypeLeads (R.setting src) (tagsIn a) el u storage → a.at? u = some x → c.at? u = some y →
             ((R.setting src).element storage).isSome = true → (R.setting src).slot storage x z = some n →

@@ -105,8 +105,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
             ownedAt a1.store p = some a → ownedAt a2.store p = some b → WaysKept.LiesAlong e.held (p.below r) →
             walkPath (R.setting src) (contentIndex (evalAll (R.setting src) v (st.applyAll before))) a el path =
               some (r, tp) →
-            ∀ i, lastBind atEnd.trace (.binding k.act (entryName e.name)) =
-              some (i, heldPlaces e.held, e.held.support) →
+            ∀ i, OriginalRead prior s made earlier g atEnd.trace e.name e.held i →
             ∀ (u : Path) (storage : (R.setting src).Ty) (c d : Owned) (z : Int) (n : Nat),
               TypeLeads (R.setting src) (tagsIn a) el u storage → a.at? u = some c → b.at? u = some d →
               ((R.setting src).element storage).isSome = true → (R.setting src).slot storage c z = some n →
@@ -266,7 +265,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   intro cl tag hc use mem
   refine selection (a := a1) (b := a2) (result := bodyResult info k.act rs) (value := packResults rs) rfl (initial v hv cov) ?_ hc mem (available cl tag hc use mem)
   intro e he read valid ty referent present r refs used t only target
-  obtain ⟨roots, _, machine, live, i, bound⟩ := places e he read
+  obtain ⟨roots, _, machine, _⟩ := places e he read
   have heads := heads_after restored.replayed away beforeVacant (kept under running) roots machine
   obtain ⟨number, slots⟩ := layout a2 restored v hv cov e he read valid ty referent present r refs used t only target
   cases entries : t.entriesLength with
@@ -274,7 +273,12 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   | false =>
   refine heads.target_from (fun p hp _ => present p hp) ?_ entries target
   intro p a b el tp path suffix origin here there along walked
-  exact WaysKept.slots_of_history h.laws live bound heads here there along
-    (slots p a b el tp path suffix origin here there along walked i bound)
+  obtain ⟨i, original⟩ := original_read h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
+    row at_.into at_.state ends e he read
+  have kept : WaysKept.Unconsumed atEnd.trace i e.held := by
+    obtain ⟨_, _, _, _, _, _, bound, selection⟩ := original
+    exact WaysKept.unconsumed_of_selection selection bound
+  exact WaysKept.slots_of_unconsumed h.laws kept heads here there along
+    (slots p a b el tp path suffix origin here there along walked i original)
 
 end Kernel.DescribeProof.Returns

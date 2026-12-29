@@ -16,6 +16,47 @@ namespace Kernel.DescribeProof.Returns
 
 open ClauseReads
 
+/-- The source comparison protects the entry selection across the actual
+suffix independently of the final holder and the return obligations. -/
+theorem original_read {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed} {m made : Machine SourcePt}
+    {prior earlier : List (Machine SourcePt)} {s : StrandId} {act : ActId} {g k : Frame SourcePt}
+    {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {entry resume : SourcePt} {passed : List (String × Held)} {dests : List Place}
+    {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {rs : List Owned} {atEnd : Machine SourcePt}
+    (h : DescribePremises w permits src env start received)
+    (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
+    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
+    (state : R.stateAt src (SPt.of g.point) = some st)
+    (ends : CalleeEnds R src prior s g.act earlier k rs atEnd) :
+    ∀ e ∈ parameters k.act info passed, info.readsThrough e.name →
+      ∃ i, OriginalRead prior s made earlier g atEnd.trace e.name e.held i := by
+  have shape := returnShape_of (continuation_formed code into state)
+  have plain : ∀ x ty z, (R.setting src).constant x = some (ty, z) → (R.setting src).referent ty = none :=
+    fun x ty z hz => (h.reads.constants x ty z hz).1
+  rintro e he ⟨cl, tag, hc, u, hu, name, sel⟩
+  obtain ⟨ty, param, refers⟩ := (ClauseRoots.stated_uses (return_rooted h.laws plain shape hc) u hu).2 sel
+  obtain ⟨rty, referent⟩ := Option.isSome_iff_exists.mp refers
+  have mem : (u.root, e.held) ∈ passed := by
+    rw [name]
+    exact (at_entry (info := info) (passed := passed) k.act).2 e he
+  have lands := h.lands free ex
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, ts, at_, caller, atNode, last, called, callee,
+    inBody, two, targets, _, read⟩ := read_compared lands code ex row into
+      (fun _ => CalleeNames.source_of_node h) state hc hu sel param referent mem
+  obtain ⟨first, f, sub, ready, act₁, bound, _, selection⟩ :=
+    passed_selection lands ex row ends at_ caller atNode last called callee inBody two targets read
+  have eq : heldPlaces e.held = ts := by
+    cases held : e.held <;> rw [held] at targets <;> cases targets <;> rfl
+  rw [name, ← eq] at selection
+  rw [name] at bound
+  obtain ⟨i, _, recorded, _⟩ := selection.recorded
+  exact ⟨i, first, f, sub, ready, act₁, bound, recorded, selection⟩
+
 theorem read_places {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed} {m made : Machine SourcePt}
     {prior earlier : List (Machine SourcePt)} {s : StrandId} {act : ActId} {g k : Frame SourcePt}
