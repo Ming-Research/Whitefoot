@@ -138,7 +138,7 @@ theorem selected_row_values {C P : Type} [Code C P] (d : RowWhole C P Ty)
   have pick (h : Holder Ty) (mem : h ∈ d.output.holders) (valid : h.invalid = none) :
       ∃ w, chosen h = some w ∧ RowSelected d.toRowRun h d.store d.events w ∧ tracks h w.loc := by
     refine ⟨_, ?_, (selected h mem valid).choose_spec⟩
-    exact dif_pos (And.intro mem valid)
+    exact dite_eq_left (And.intro mem valid)
   have compatible := CaptureFresh.compatible_of_reads fresh same
   obtain ⟨holders, retained⟩ := completed_transfer d edge landed
   let picked := edgePick d.output chosen
