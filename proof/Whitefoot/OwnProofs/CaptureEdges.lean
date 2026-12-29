@@ -27,6 +27,24 @@ inductive FrameValues (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : 
         ∃ w, chosen h = some w ∧ w.Known tc old act s rt b h)
       (values : next = CaptureFresh.renew j (edgePick incoming chosen) reads old)
 
+/-- On an ordinary join the incoming choices still describe the same
+locations in the delivered store. The frame can keep its whole valuation. -/
+theorem kept_at_join {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {b : Body Ty}
+    {j : Nat} {incoming dest : AState Ty} {s : Store} {rt : Root → Option Ty} {act : ActId}
+    {G : TargetMap} {val : Valuation} {tracks : Holder Ty → Loc Ty → Prop}
+    {edges : List (List (Holder Ty))}
+    (predecessor : incoming.holders ∈ edges) (holders : dest.holders = joinEdges edges)
+    (choices : RowBinding.Choices tracks tc val s rt act G incoming) :
+    FrameValues tc pr b j dest s rt act val val := by
+  have joined := choices_at_join (joined := dest) predecessor holders choices
+  refine .kept rfl ?_
+  intro h mem valid _
+  obtain ⟨loc, member, _, sel, ks, stored, typed⟩ := joined h mem valid
+  have targets : (sel.capture ks).targets = some sel.places := by cases sel <;> rfl
+  have base : (sel.capture ks).base = sel.base? := by cases sel <;> rfl
+  simp only [holderLocated, stored, targets, base]
+  exact List.any_eq_true.mpr ⟨loc, member, Bool.and_eq_true_iff.mpr ⟨typed.selection.holds, typed.known⟩⟩
+
 theorem FrameValues.carried {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {b : Body Ty}
     {j : Nat} {dest : AState Ty} {s : Store} {rt : Root → Option Ty} {act : ActId} {old next : Valuation}
     (settled : (analyzeBody tc pr b).pass.ins[j]? = some (some dest))
