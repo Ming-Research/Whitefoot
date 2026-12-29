@@ -173,8 +173,8 @@ theorem cellOf_param {q : ResolvedPlace} (root : q.place.root = .refParam r) : c
   rw [root]
   simp [one, through]
 
-theorem access_told (u u' : Use) (q : ResolvedPlace) (d d' : Bool) :
-    Told N r [{ c.bare.access p u q with defines := d }] [{ c.access p u' q with defines := d' }] := by
+theorem access_told (u u' : Use) (q : ResolvedPlace) (b b' : Bool) :
+    Told N r [{ c.bare.access p u q with content := b }] [{ c.access p u' q with content := b' }] := by
   intro a ha
   rw [List.mem_singleton.mp ha]
   refine ⟨fun none_ => absurd none_ (Option.some_ne_none _), fun w hw root => ?_⟩
@@ -187,7 +187,8 @@ theorem access_told (u u' : Use) (q : ResolvedPlace) (d d' : Bool) :
   unfold otherUse
   split <;> rfl
 
-theorem placeAccess_told (entry : Bool) (u : Use) (t : Tree) : Told N r (c.bare.placeAccess p entry u t) (c.placeAccess p entry u t) := by
+theorem placeAccess_told (entry : Bool) (u : Use) (t : Tree) (content : Bool := false) :
+    Told N r (c.bare.placeAccess p entry u t content) (c.placeAccess p entry u t content) := by
   unfold MemberCtx.placeAccess
   rw [bare_placesAt]
   refine Told.flatMap fun target _ => ?_
@@ -197,7 +198,7 @@ theorem placeAccess_told (entry : Bool) (u : Use) (t : Tree) : Told N r (c.bare.
     rcases List.mem_cons.mp ha with rfl | ha
     · rfl
     · rw [List.mem_singleton.mp ha]
-  | some q => exact access_told one through p u u q false false
+  | some q => exact access_told one through p u u q content content
 
 omit one through in
 theorem binding_off (l' : List (FootAccess SitePlace)) (u : Use) (n : String) (ty : Option MT) (d : Bool) :
@@ -295,11 +296,11 @@ theorem calleeRow_told (entry : Bool) (name : String) (args : List (String × Tr
           rw [List.mem_singleton.mp ha]
           exact ⟨fun none_ => absurd none_ (Option.some_ne_none _), fun _ _ _ => .inr ⟨_, List.mem_singleton.mpr rfl, rfl⟩⟩
         · rw [ite_eq_right pass]
-          exact access_told one through p _ _ q false false
+          exact access_told one through p _ _ q e.writes false
       · intro a ha
         rw [List.mem_singleton.mp ha]
         refine ⟨fun none_ => absurd none_ (Option.some_ne_none _), fun w hw root' => ?_⟩
-        rw [access_root c.bare p hw] at root'
+        rw [access_root c.bare p (u := if e.writes then .write else .read) (q := q) hw] at root'
         exact absurd root' root
 
 omit one through in
@@ -457,7 +458,7 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (entry : Bool) (t : Tree),
       rcases kids with _ | ⟨k, _ | ⟨t, rest⟩⟩
       · exact Told.unresolved
       · exact Told.unresolved
-      · refine Told.append (Told.append (Told.kindsAt fun u => placeAccess_told one through p _ _ _) ?_) ?_
+      · refine Told.append (Told.append (Told.kindsAt fun u => placeAccess_told one through p _ _ _ true) ?_) ?_
         · exact evaluated _ t fun k hk => .inr ⟨t, by simp, .inl hk⟩
         · exact visit entry rest fun k hk => .inl (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hk))
     rw [ite_eq_right set_, ite_eq_right set_]

@@ -48,7 +48,7 @@ def runs : List Program := [
   automatic (branched 0 1 (refTo "x" [0])) [([3], 2, .run)],
   automatic exchanged [([2], 2, .run), ([4], 2, .run), ([4, 0, 0], 2, .run), ([6], 2, .run)],
   { name := "the next launch uses the delivered alias", source := localDelivery,
-    watch := [("r", [3], refTo "y" [1]), ("v", [5], u64V 0)], among := [([5], 2, .run)] },
+    watch := [("r", [3], refTo "y" [1]), ("v", [5], u64V 2)], among := [([2], 3, .run), ([5], 2, .run)] },
   { name := "a new reference is read after a content write",
     source := mainOf [array "a" 3, "  let r = &a[0_u64];", "  set a[0_u64] = 7_u64;", "  let v = r^;"],
     watch := [("r", [1], refToElement [0] 0), ("v", [3], u64V 7)], among := [([1], 2, .run)] }]

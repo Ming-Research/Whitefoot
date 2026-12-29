@@ -317,10 +317,10 @@ def laterRead : Source :=
 /-- Only the branch's local t supplies the outer delivery. The inner
 initializer delivers an integer to n, and the earlier t is never read. -/
 def localDelivery : Source :=
-  mainOf (words ++ ["  let t = &x;", "  let r = if x == 0_u64 {",
+  mainOf ["  let x = 0_u64;", "  let y = 2_u64;", "  let t = &x;", "  let r = if x == 0_u64 {",
     "    let n = if y == 0_u64 {", "      give 3_u64;", "    } else {", "      give 4_u64;", "    }",
     "    let t = &y;", "    give t;", "  } else {", "    give &x;", "  }",
-    "  let k = 1_u64;", "  let v = r^;", "  let j = 2_u64;"])
+    "  let k = 1_u64;", "  let v = r^;", "  let j = 2_u64;"]
 
 #guard (localDelivery.fn? "main").any fun f =>
   let r := binderName "r" [3]
@@ -338,6 +338,11 @@ def transfers (src : Source) (i : Nat) : Bool :=
   "  let k = 4_u64;"])) 3
 #guard !transfers (mainOf (words ++ ["  let r = &x;", "  set r = &y;", "  set r = &x;"])) 3
 #guard !transfers (mainOf (words ++ ["  let r = &x;", "  set r = &y;", "  let q = r;"])) 3
+#guard !transfers (mainOf (words ++ ["  let r = &x;", "  set r = &y;", "  if x == 0_u64 {",
+  "    let q = &r^;", "    let k = 4_u64;", "  }"])) 3
+#guard !transfers (mainOf ["  let x = 0_u64;", array "a" 3, "  let r = &a[0_u64];",
+  "  set a = array_filled::<u64, 3>(value: 1_u64);", "  if x == 1_u64 {", "    set r = &x;",
+  "  }", "  let k = 4_u64;"]) 4
 #guard !transfers (mainOf (words ++ ["  let r = &x;", "  if x == 0_u64 {", "    let t = 3_u64;",
   "    set r = &t;", "  }", "  let k = 4_u64;"])) 3
 

@@ -61,6 +61,25 @@ theorem SourceSite.other_member {prm : RowParams} {src : Source} {s : SourceSite
   change (n == m || (!(ctx n).outputs.contains r && !(namedBases f (n.statementNodes f)).contains r)) = true at other
   simpa [ne, ctx] using other
 
+/-- A launch in a member reads only names occurring in that member.
+Together with `other_member`, this excludes a stale copy even when its
+first use would have been to supply an inner member's input. -/
+theorem usedRefs_under {f : SourceFn} {m : SoloMember} {ps : List SPos} {r : String}
+    (inside : ∀ q ∈ ps, m.region <+: q) (used : r ∈ usedRefs f ps) :
+    r ∈ namedBases f (m.statementNodes f) := by
+  cases ps with
+  | nil => cases used
+  | cons p ps =>
+    have names := List.mem_eraseDups.mp (List.mem_filter.mp used).1
+    obtain ⟨node, hn, found⟩ := List.mem_filterMap.mp names
+    obtain ⟨q, hq, part⟩ := List.mem_flatMap.mp hn
+    obtain ⟨a, ha, at_⟩ := List.mem_flatMap.mp part
+    obtain ⟨pos, below⟩ := List.mem_filter.mp ha
+    have pre : q <+: a := List.isPrefixOf_iff_prefix.mp below
+    have mem : a ∈ m.positions f :=
+      List.mem_filter.mpr ⟨pos, List.isPrefixOf_iff_prefix.mpr ((inside q hq).trans pre)⟩
+    exact List.mem_filterMap.mpr ⟨node, List.mem_flatMap.mpr ⟨a, mem, at_⟩, found⟩
+
 private theorem foldl_keeps {A B : Type} {K : B → Prop} {f : B → A → B} (step : ∀ b a, K b → K (f b a)) :
     ∀ (l : List A) (b : B), K b → K (l.foldl f b)
   | [], _, h => h
