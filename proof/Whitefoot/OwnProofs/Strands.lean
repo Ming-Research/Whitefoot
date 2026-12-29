@@ -9,7 +9,7 @@ The shape of every machine a realized run reaches, whatever strands it
 starts and joins and whatever atomic statements it runs (`StrandsShape`,
 `reached_strands`): every strand redirects nothing, reaches through no other
 strand's atomic statement and holds at most one object; each frame of a
-strand is at a point of a node, and a completed strand has none; a strand runs
+strand belongs to a function, and a completed strand has none; a strand runs
 rows, waits at a join node for the strands its join names, waits, holding no
 object, at an atomic statement's begin node until the statement takes effect
 (`AtomicWait`), or waits on the host at the point its call goes on at
@@ -180,7 +180,7 @@ structure StrandShape (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : NodeM
   redirect : x.redirect = []
   within : x.within = []
   holding : x.holding.Nodup
-  frames : AtNodes nodeOf x.frames
+  frames : AtFunctions nodeOf x.frames
   done : x.completed = true → x.frames = []
   mode : x.mode = .run ∨ (∃ g rest ids next, x.frames = g :: rest ∧ x.mode = .joining ids [] next ∧
     Joining tc prog nodeOf xs g ids next) ∨
@@ -358,7 +358,6 @@ theorem fst_eq {n p : P} {fn j k : Nat} (hn : nodeOf n = some (fn, k)) (hp : nod
     nodeOf.functionAt n = nodeOf.functionAt p := by
   unfold NodeMap.functionAt
   rw [hn, hp]
-  rfl
 
 omit [DecidableEq Ty] in
 theorem lastFn_cons_cons (nodeOf : NodeMap P Ty) (a b : Frame P) (rest : List (Frame P)) :
@@ -384,7 +383,7 @@ theorem ShapeL.stepHold {xs : List (Strand P)} {st st' : Strand P}
     (hwit : st'.within = st.within) (hhold : st'.holding.Nodup)
     (hcomp' : st'.completed = false) (hcomp : st.completed = false) (hr' : st'.result = st.result)
     (hlast : lastFn nodeOf st'.frames = lastFn nodeOf st.frames)
-    (frames : AtNodes nodeOf st'.frames)
+    (frames : AtFunctions nodeOf st'.frames)
     (mode : st'.mode = .run ∨ (∃ g rest ids next, st'.frames = g :: rest ∧ st'.mode = .joining ids [] next ∧
       Joining tc prog nodeOf xs g ids next) ∨
       (∃ g rest o h seen next, st'.frames = g :: rest ∧ st'.mode = .atomic o h seen next ∧ st'.holding = [] ∧
@@ -416,7 +415,7 @@ theorem ShapeL.step {xs : List (Strand P)} {st st' : Strand P}
     (hwit : st'.within = st.within) (hhold : st'.holding = st.holding)
     (hcomp' : st'.completed = false) (hcomp : st.completed = false) (hr' : st'.result = st.result)
     (hlast : lastFn nodeOf st'.frames = lastFn nodeOf st.frames)
-    (frames : AtNodes nodeOf st'.frames)
+    (frames : AtFunctions nodeOf st'.frames)
     (mode : st'.mode = .run ∨ (∃ g rest ids next, st'.frames = g :: rest ∧ st'.mode = .joining ids [] next ∧
       Joining tc prog nodeOf xs g ids next) ∨
       (∃ g rest o h seen next, st'.frames = g :: rest ∧ st'.mode = .atomic o h seen next ∧ st'.holding = [] ∧
@@ -1262,8 +1261,8 @@ theorem start_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat 
   · intro g hg
     simp only [List.mem_singleton] at hg
     subst hg
-    show (nodeOf (Code.entry c)).isSome = true
-    simp [hentry]
+    show (nodeOf.functionAt (Code.entry c)).isSome = true
+    simp [NodeMap.functionAt, hentry]
   · intro g hg i hi
     simp only [List.mem_singleton] at hg
     subst hg
@@ -1361,7 +1360,7 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
         have hrun : RunningFrame c env m s st f := ⟨hrm, hend, hs, hp, hmode, callers, hfr⟩
         obtain ⟨fn, j, hfn, hrz⟩ := realizes_at hreal hrun
         have hjn := joins_at hreal hrun
-        have atf : AtNodes nodeOf (f :: callers) := by rw [← hfr]; exact hshape.frames
+        have atf : AtFunctions nodeOf (f :: callers) := by rw [← hfr]; exact hshape.frames
         have kf : ∀ i ∈ f.children, ChildOf tc prog nodeOf m.strands f i :=
           hshape.children f (by rw [hfr]; exact List.mem_cons_self)
         have kc : ∀ g ∈ callers, ∀ i ∈ g.children, ChildOf tc prog nodeOf m.strands g i :=
@@ -1386,7 +1385,7 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
           have stays := controlMatches_stays hnd hcm
           -- the running frame re-pointed at `n`, in its own function
           have here : ∀ (n : P) (k : Nat), nodeOf n = some (fn, k) →
-              AtNodes nodeOf ({ f with point := n } :: callers) ∧
+              AtFunctions nodeOf ({ f with point := n } :: callers) ∧
               lastFn nodeOf ({ f with point := n } :: callers) = lastFn nodeOf st.frames ∧
               ∀ g ∈ { f with point := n } :: callers, ∀ i ∈ g.children,
                 ChildOf tc prog nodeOf m.strands g i := by
@@ -1394,8 +1393,8 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             refine ⟨?_, ?_, ?_⟩
             · intro g hg
               rcases List.mem_cons.mp hg with rfl | hg
-              · show (nodeOf n).isSome = true
-                simp [hn]
+              · show (nodeOf.functionAt n).isSome = true
+                simp [NodeMap.functionAt, hn]
               · exact atf g (List.mem_cons_of_mem _ hg)
             · rw [hfr]
               exact lastFn_head (fst_eq hn hfn)
@@ -1425,7 +1424,9 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             · exact (lastFn_cons_cons nodeOf _ _ _).trans a2
             · intro g hg
               rcases List.mem_cons.mp hg with rfl | hg
-              · exact hen
+              · obtain ⟨pair, point⟩ := Option.isSome_iff_exists.mp hen
+                show (nodeOf.functionAt entry).isSome = true
+                simp [NodeMap.functionAt, point]
               · exact a1 g hg
             · intro g hg i hi
               rcases List.mem_cons.mp hg with rfl | hg
@@ -1503,8 +1504,8 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
                 intro g hg
                 simp only [List.mem_singleton] at hg
                 subst hg
-                show (nodeOf entry).isSome = true
-                simp [hentry]
+                show (nodeOf.functionAt entry).isSome = true
+                simp [NodeMap.functionAt, hentry]
               · rw [hSfr]
                 intro g hg i hi
                 simp only [List.mem_singleton] at hg
@@ -1517,8 +1518,8 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
               exact lastFn_head (fst_eq hn hfn)
             · intro g hg
               rcases List.mem_cons.mp hg with rfl | hg
-              · show (nodeOf n).isSome = true
-                simp [hn]
+              · show (nodeOf.functionAt n).isSome = true
+                simp [NodeMap.functionAt, hn]
               · exact atf g (List.mem_cons_of_mem _ hg)
             · intro g hg i hi
               rcases List.mem_cons.mp hg with rfl | hg
@@ -1644,8 +1645,8 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
               exact lastFn_head (fst_eq stays hfn)
             · intro g hg
               rcases List.mem_cons.mp hg with rfl | hg
-              · show (nodeOf entry).isSome = true
-                simp [show nodeOf entry = some (fn, 0) from stays]
+              · show (nodeOf.functionAt entry).isSome = true
+                simp [NodeMap.functionAt, show nodeOf entry = some (fn, 0) from stays]
               · exact atf g (List.mem_cons_of_mem _ hg)
             · intro g hg i hi
               rcases List.mem_cons.mp hg with rfl | hg
@@ -1656,15 +1657,15 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
         joining_strands hend hs hcomp hexh hp hmode hfr hss
       obtain ⟨fn, j, b, node, hg, hb, hnd, ⟨k, hn, _⟩, _, _⟩ := hjoin
       unfold StrandsShape; rw [h2]
-      have atg : AtNodes nodeOf (g :: rest) := by rw [← hfr]; exact hshape.frames
+      have atg : AtFunctions nodeOf (g :: rest) := by rw [← hfr]; exact hshape.frames
       refine hsh'.step hst hmem hid hres hred hwit hhold hcp hcomp hrs ?_ ?_ (.inl hmd) ?_
       · rw [hfr', hfr]
         exact lastFn_head (fst_eq hn hg)
       · rw [hfr']
         intro g' hg'
         rcases List.mem_cons.mp hg' with rfl | hg'
-        · show (nodeOf next).isSome = true
-          simp [hn]
+        · show (nodeOf.functionAt next).isSome = true
+          simp [NodeMap.functionAt, hn]
         · exact atg g' (List.mem_cons_of_mem _ hg')
       · rw [hfr']
         intro g' hg' i hi
@@ -1675,7 +1676,7 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
     · obtain ⟨st', h2, hid, hres, hred, hwit, hcp, hrs, hcase⟩ :=
         atomic_strands hend hs hcomp hexh hp hmode hfr hss
       unfold StrandsShape; rw [h2]
-      have atg : AtNodes nodeOf (g :: rest) := by rw [← hfr]; exact hshape.frames
+      have atg : AtFunctions nodeOf (g :: rest) := by rw [← hfr]; exact hshape.frames
       rcases hcase with ⟨hh, hf', seen', hmd⟩ | ⟨hh, hmd, hf'⟩
       · refine hsh'.step hst hmem hid hres hred hwit hh hcp hcomp hrs (by rw [hf']) (by rw [hf']; exact hshape.frames)
           (.inr (.inr (.inl ⟨g, rest, o, hd, seen', next, by rw [hf', hfr], hmd, hh.trans hh0, hwait⟩))) ?_
@@ -1688,8 +1689,8 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
         · rw [hf']
           intro g' hg'
           rcases List.mem_cons.mp hg' with rfl | hg'
-          · show (nodeOf next).isSome = true
-            simp [hn]
+          · show (nodeOf.functionAt next).isSome = true
+            simp [NodeMap.functionAt, hn]
           · exact atg g' (List.mem_cons_of_mem _ hg')
         · rw [hf']
           intro g' hg' i hi
@@ -1734,7 +1735,7 @@ theorem reached_strands {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c 
 open Strands in
 /-- Every machine a realized run of a sequential program
 (`OwnProgram.sequential`) reaches has one strand, in the mode that runs rows
-or at a host call, each of whose frames is at a point of a node (`RunShape`):
+or at a host call, each of whose frames has a function (`RunShape`):
 the shape of its strands (`reached_strands`) gives one strand, and a strand
 waits otherwise only at a node whose last event joins or begins an atomic
 statement. -/

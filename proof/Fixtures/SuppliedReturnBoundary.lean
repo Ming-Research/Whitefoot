@@ -102,7 +102,11 @@ private def joined : Option Bool := do
   return call.kind == "joined" && last.strands.any fun st =>
     match st.frames, st.resultTo with
     | [f], some dest =>
-      identifies st.frames && dest == toPlace && (born.strand? st.id).any (fun child =>
+      identifies st.frames && (ms.all fun m =>
+        match m.strand? st.id with
+        | none => true
+        | some child => child.completed || identifies child.frames) &&
+      dest == toPlace && (born.strand? st.id).any (fun child =>
         identifies child.frames && child.resultTo == some dest && child.frames.any (fun h => h.point == entry && h.act == f.act) &&
           args.all fun (x, a) => born.store.root? (.binding f.act x) == some a) &&
       (ms.any fun m => (readyOf m).any fun (s, g) =>
