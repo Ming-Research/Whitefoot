@@ -149,6 +149,22 @@ theorem forming_empties {names : List (String × String)} (q : PlaceAt) (name : 
   · exact gives_some ⟨rfl, .inl rfl⟩
   · exact gives_map (gives_any _) fun _ _ => ⟨rfl, .inl rfl⟩
 
+/-- Selecting entries only consumes what the map and key set walks consume. -/
+theorem selecting_empties (rd : ActReads σ) (name : String) (m set e : Tree) {as bs : List (Act σ)}
+    (p q : PlaceAt) (left : EmptiesAll rd.names as) (right : EmptiesAll rd.names bs) :
+    Gives (selectingActs rd name m set e as p bs q) (EmptiesAll rd.names) := by
+  have leaves : ∀ {act : Act σ}, rooting act = false → leavesStore act = true → Empties rd.names act :=
+    fun one two => ⟨one, .inl two⟩
+  unfold selectingActs
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  refine gives_bind (forming_empties p _ _ none (names := rd.names)) fun _ map => ?_
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  refine gives_bind (forming_empties q _ _ none (names := rd.names)) fun _ set => ?_
+  refine gives_bind (gives_any _) fun _ _ => ?_
+  exact gives_some (((left.append (.one map)).append (right.append (.one set))).append
+    (.cons (leaves rfl rfl) (.one (leaves rfl rfl))))
+
 /-- What the acts of the walks within `fuel` take. -/
 structure WalksEmpty (rd : ActReads σ) (fuel : Nat) : Prop where
   atom : ∀ name a, Gives (atomActs rd name fuel a) fun x => EmptiesAll rd.names x.1
@@ -177,9 +193,13 @@ theorem operands_empty (rd : ActReads σ) : ∀ fuel, WalksEmpty rd fuel
         · exact gives_none
       · split
         · exact gives_map (ih.run _ _ _) fun _ h => h
-        · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
-          refine gives_bind (gives_any _) fun _ _ => ?_
-          exact gives_bind (forming_empties _ name _ _) fun _ h' => gives_some (h.append (.one h'))
+        · split
+          · refine gives_bind (ih.place _ _) fun ⟨_, p⟩ left => ?_
+            refine gives_bind (ih.place _ _) fun ⟨_, q⟩ right => ?_
+            exact gives_bind (selecting_empties _ _ _ _ _ _ _ left right) fun _ all => gives_some all
+          · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
+            refine gives_bind (gives_any _) fun _ _ => ?_
+            exact gives_bind (forming_empties _ name _ _) fun _ h' => gives_some (h.append (.one h'))
       · exact gives_none
       · rename_i o p _
         have both : Gives (placeActs rd name fuel p) fun x => EmptiesAll rd.names x.1 ∧
@@ -256,9 +276,11 @@ theorem operands_empty (rd : ActReads σ) : ∀ fuel, WalksEmpty rd fuel
         split
         · split
           · split
-            · rename_i one two
-              exact gives_some ((ih.atom _ _ _ one).append (ih.steps _ _ _ _ two))
             · exact gives_none
+            · split
+              · rename_i one two
+                exact gives_some ((ih.atom _ _ _ one).append (ih.steps _ _ _ _ two))
+              · exact gives_none
           · split
             · exact gives_none
             · exact gives_none

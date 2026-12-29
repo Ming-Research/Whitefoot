@@ -153,7 +153,7 @@ theorem wild_shape {step : SStep} (h : wildStep s = some step) (plain : ∀ i, s
 /-- The acts of a step and of those after it: an offset's come first. -/
 theorem steps_cons (gives : stepsActs rd name (fuel + 1) j (s :: rest) = some (acts, path)) :
     (∃ o ak more as i bs tail, s.kids = .leaf o :: .node "atom" ak :: more ∧ o.text = "[" ∧
-        hasNode more "range_tail" = false ∧
+        hasNode more "range_tail" = false ∧ rd.key s = none ∧
         atomActs rd s!"{name} offset {j}" fuel (.node "atom" ak) = some (as, i) ∧
         stepsActs rd name fuel (j + 1) rest = some (bs, tail) ∧ acts = as ++ bs ∧ path = .index i :: tail) ∨
       ∃ step tail, wildStep s = some step ∧ (∀ i, step ≠ .index i) ∧
@@ -166,11 +166,16 @@ theorem steps_cons (gives : stepsActs rd name (fuel + 1) j (s :: rest) = some (a
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at is
       obtain ⟨⟨bracket, atom⟩, plain⟩ := is
       obtain ⟨ak, rfl⟩ := RootTypes.node_of (eq_of_beq atom) (by decide)
-      split at gives
-      · next as i bs tail one two =>
-        cases gives
-        exact .inl ⟨o, ak, more, as, i, bs, tail, kids, eq_of_beq bracket, plain, one, two, rfl, rfl⟩
-      · cases gives
+      cases key : rd.key s with
+      | some _ => rw [key] at gives; cases gives
+      | none =>
+        rw [key] at gives
+        dsimp only at gives
+        split at gives
+        · next as i bs tail one two =>
+          cases gives
+          exact .inl ⟨o, ak, more, as, i, bs, tail, kids, eq_of_beq bracket, plain, key, one, two, rfl, rfl⟩
+        · cases gives
     · split at gives
       · cases gives
       · cases gives
@@ -194,13 +199,13 @@ def afterOffset (prm : RowParams) (source : Source) (act : ActId) (names : List 
   | _ => .outside "a subscript offset that is no u64"
 
 theorem withSteps_offset {o : Tok} {ak more : List Tree} (kids : s.kids = .leaf o :: .node "atom" ak :: more)
-    (plain : hasNode more "range_tail" = false) (base : KeyedPlace) (k : KeyedPlace → Row Q) :
+    (plain : hasNode more "range_tail" = false) (key : prm.key source s = none) (base : KeyedPlace) (k : KeyedPlace → Row Q) :
     withSteps prm source act names (fuel + 1) base (s :: rest) k =
       withAtom prm source act names fuel (.node "atom" ak) fun h =>
         afterOffset prm source act names fuel base s rest h k := by
   rw [withSteps, kids]
   dsimp only
-  rw [ite_eq_right (by rw [plain]; decide)] <;> rfl
+  rw [ite_eq_right (by rw [plain]; decide), key] <;> rfl
 
 /-- The row takes a field, or a payload field, where its parameters give the part. -/
 theorem withSteps_part {step : SStep} (wild : wildStep s = some step) (plain : ∀ i, step ≠ .index i)
@@ -338,13 +343,15 @@ theorem steps_taken (given : OperandPremises env start received m prior s f K fn
     | cons s rest =>
     have others : ∀ s ∈ rest, ∀ a ∈ s.kids, a.prod = "atom" → ((q, written (atomExpr a)) ∈ typedExprs fn ∧ RowOrigin R src f fn rd q written a) :=
       fun s hs => offsets s (List.mem_cons_of_mem _ hs)
-    rcases steps_cons gives with ⟨o, ak, more, as, i, bs, tail, kids, bracket, plain, one, two, rfl, rfl⟩ |
+    rcases steps_cons gives with ⟨o, ak, more, as, i, bs, tail, kids, bracket, plain, key, one, two, rfl, rfl⟩ |
         ⟨step, tail, wild, noOffset, more, rfl⟩
     · -- a subscript
+      obtain ⟨_, _, listedKey⟩ := given.reads
+      rw [reading_key listedKey] at key
       have walk : (withSteps (R.params src) (R.source src) f.readAct rd.names (fuel + 1) base (s :: rest) :
           (KeyedPlace → Row Q) → Row Q) = fun k => withAtom (R.params src) (R.source src) f.readAct rd.names fuel
             (.node "atom" ak) fun h => afterOffset (R.params src) (R.source src) f.readAct rd.names fuel base s rest h k :=
-        funext fun k => withSteps_offset kids plain base k
+        funext fun k => withSteps_offset kids plain key base k
       rw [walk] at stands ⊢
       have edge_ : K.Edge (as ++ (bs ++ later)) st b held := by rwa [← List.append_assoc]
       have rootless := Formed.atom_rootless one

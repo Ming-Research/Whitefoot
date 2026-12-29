@@ -405,7 +405,7 @@ theorem run_steps (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
           obtain ⟨m, _, _, _, last, _, key⟩ := entriesBorrow?_last chosen
           have last : (Tree.node "pbase" [.leaf x] :: above).getLast? = some m := last
           obtain ⟨init, cut⟩ := List.getLast?_eq_some_iff.1 last
-          refine absurd key (reads.places.sets f hf _ typed p rfl init m s rest ?_)
+          refine absurd key (reads.places.sets f hf _ typed p rfl init m s (next :: more) ?_)
           rw [hk, ← List.cons_append, cut, List.append_assoc] <;> rfl
       rw [sourcePlaceTy_plain single] at fixed
       unfold selectedTy at fixed

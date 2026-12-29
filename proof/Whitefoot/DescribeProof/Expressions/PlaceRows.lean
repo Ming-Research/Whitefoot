@@ -49,7 +49,7 @@ theorem steps_shapes {σ : StateSetting} {rd : ActReads σ} {name : String} : �
     unfold stepsActs at gives
     cases gives
   | _ :: _, _ + 1, _, _, _, gives, t, mem => by
-    rcases steps_cons gives with ⟨o, ak, more, as, i, bs, tail, kids, _, plain, _, two, _, _⟩ |
+    rcases steps_cons gives with ⟨o, ak, more, as, i, bs, tail, kids, _, plain, _, _, two, _, _⟩ |
         ⟨step, tail, wild, no, more, _⟩
     · rcases List.mem_cons.1 mem with rfl | mem
       · exact .inl ⟨o, ak, more, kids, plain⟩
@@ -259,17 +259,31 @@ theorem withSteps_append : ∀ (xs ys : List Tree) (fuel : Nat) (base : KeyedPla
     rw [less]
     show withSteps prm source act names (fuel + 1) base (s :: (xs ++ ys)) k = _
     rcases each s List.mem_cons_self with ⟨o, ak, more, kids, plain⟩ | ⟨step, wild, no⟩
-    · rw [withSteps_offset kids plain, withSteps_offset kids plain]
-      refine congrArg _ (funext fun h => ?_)
-      by_cases word : ∃ z, h = .owned (.int 64 false z)
-      · obtain ⟨z, rfl⟩ := word
-        unfold afterOffset
-        cases prm.subscript source s with
-        | none => rfl
-        | some sub =>
-          refine congrArg (withSlot sub base.place z.toNat) (funext fun q => ?_)
-          exact withSteps_append xs ys fuel _ k rest
-      · rw [afterOffset_other word, afterOffset_other word]
+    · cases key : prm.key source s with
+      | some kind =>
+        rw [withSteps, withSteps prm source act names (fuel + 1) base (s :: xs), kids]
+        simp only [plain, Bool.false_eq_true, ↓reduceIte, key]
+        cases kind with
+        | set => rfl
+        | bytes =>
+          refine congrArg (withAtom prm source act names fuel (.node "atom" ak)) (funext fun h => ?_)
+          cases h with
+          | owned _ | ref _ _ => rfl
+          | range _ ps _ =>
+            refine congrArg (Row.readKeyBytes ps) (funext fun _ => ?_)
+            exact withSteps_append xs ys fuel _ k rest
+      | none =>
+        rw [withSteps_offset kids plain key, withSteps_offset kids plain key]
+        refine congrArg _ (funext fun h => ?_)
+        by_cases word : ∃ z, h = .owned (.int 64 false z)
+        · obtain ⟨z, rfl⟩ := word
+          unfold afterOffset
+          cases prm.subscript source s with
+          | none => rfl
+          | some sub =>
+            refine congrArg (withSlot sub base.place z.toNat) (funext fun q => ?_)
+            exact withSteps_append xs ys fuel _ k rest
+        · rw [afterOffset_other word, afterOffset_other word]
     · obtain ⟨why, walk⟩ := withSteps_wild (Q := Q) (prm := prm) (source := source) (act := act) (names := names) wild no
       rw [walk, walk]
       cases prm.step source s with

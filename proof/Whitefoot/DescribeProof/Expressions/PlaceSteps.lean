@@ -93,7 +93,7 @@ theorem row_step {w : Owned} {ty : σ.Ty}
     | cons r rs =>
       rw [stepsSelect_cons unpaged] at selects
       obtain ⟨u, type, next⟩ := selects.2.2 plain (List.cons_ne_nil _ _) wild is
-      rw [leads] at type
+      rw [reachTy_of_path leads] at type
       cases type
       exact next
   cases step with
@@ -180,7 +180,7 @@ theorem row_step {w : Owned} {ty : σ.Ty}
     unfold StepSelects at here
     rw [kids] at here
     dsimp only at here
-    have here := here sub cell
+    have here := here.1 sub cell
     rw [plain] at here
     simp only [Bool.false_eq_true, ↓reduceIte] at here
     obtain ⟨n, h', c', long, stored, fixed, slots⟩ := here w typed
@@ -291,7 +291,7 @@ theorem step_leads (measured : ∀ s how, prm.measure src s = some how → prm.s
     unfold StepSelects at here
     rw [kids] at here
     dsimp only at here
-    have here := here sub cell
+    have here := here.1 sub cell
     rw [plain] at here
     simp only [Bool.false_eq_true, ↓reduceIte] at here
     obtain ⟨n, _, _, long, _, _, slots⟩ := here w typed
@@ -416,7 +416,7 @@ theorem StepsSelectedOn.tail {s : Tree} {rest on : List Tree} {ty el : σ.Ty} {i
   · rw [empty, StepsSelect]
     trivial
   · obtain ⟨u, reach, selects⟩ := selects.2.2 plain empty _ wild
-    simp only [pathTy, element, Option.bind_some] at reach
+    simp only [reachTy, pathTy, element, Option.bind_some, Option.or] at reach
     cases reach
     exact selects
 
@@ -475,7 +475,7 @@ theorem steps_measure {s : Tree} {o m : Tok} {how : MeasureRead} (kids : s.kids 
     | false =>
       rw [stepsSelect_cons paged] at selects
       obtain ⟨u', reach, next⟩ := selects.2.2 as_.1 (by simp) _ wild
-      rw [first] at reach
+      rw [reachTy_of_path first] at reach
       cases reach
       exact steps_measure kids measure rest next more leads
 

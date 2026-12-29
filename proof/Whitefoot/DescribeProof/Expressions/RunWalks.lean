@@ -363,7 +363,7 @@ theorem element_taken (given : OperandPremises env start received m prior s f K 
     unfold stepsActs at gives
     cases gives
   | succ fuel' =>
-  rcases steps_cons gives with ⟨o, ak, more, as, i, bs, tail, kids, _, plain, one, two, rfl, rfl⟩ |
+  rcases steps_cons gives with ⟨o, ak, more, as, i, bs, tail, kids, _, plain, _, one, two, rfl, rfl⟩ |
       ⟨step, tail, wild, noOffset, more, rfl⟩
   · have walk : (withElement (R.params src) (R.source src) f.readAct rd.names (fuel + 1) (.range base es keys)
         (t :: rest) : (KeyedPlace → Row Q) → Row Q) =
