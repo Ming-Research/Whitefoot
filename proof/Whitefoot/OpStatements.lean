@@ -5,8 +5,7 @@ import Whitefoot.Sparse
 # The statements of part L5
 
 What the operation table's model claims of itself, each a closed `Prop`
-listed in `theorems.txt` with part L5, which marks each statement proved or
-open. A statement with no proof here belongs to a file under `OpProof/`, of
+of part L5; `lake exe theorems` says which are proved. A statement with no proof here belongs to a file under `OpProof/`, of
 the item `research/investigations/spec-redesign/LEAN-L5.md` names with the
 statements that item may take as premises. The lemmas before the proofs
 compute which rows a family has (`Op.rows`), by evaluation.
@@ -214,13 +213,13 @@ def Layouts.HeadsFollowShapes (lay : Layouts) : Prop :=
   ∀ (t : Ty) (L : WindowLayout), lay t = some L → L.head.isSome = isRingTy t
 
 /-- Whether a layout reads back each window it stores into a content it reads:
-a window whose length is at most its capacity, whose head is below a positive
-capacity, and whose head is 0 where the layout has none, stored into a
+a window whose length is at most its capacity, whose head is zero or below
+the capacity, and whose head is 0 where the layout has none, stored into a
 well-formed content, is the window the new content holds [WIN-1]. The
 machine's layout does (`machine_readsBack`). -/
 def Layouts.ReadsBack (lay : Layouts) : Prop :=
   ∀ (t : Ty) (L : WindowLayout) (w w' : Owned) (v0 v : View), lay t = some L → L.view w = some v0 →
-    v.len ≤ v.cap → (v.cap = 0 ∨ v.head < v.cap) → (L.head = none → v.head = 0) →
+    v.len ≤ v.cap → (v.head = 0 ∨ v.head < v.cap) → (L.head = none → v.head = 0) →
       L.store w v = some w' → L.view w' = some v
 
 /-- The facts of a window row hold of the windows before and after an
@@ -256,6 +255,21 @@ def SubscriptInBoundsSelectsFilled : Prop :=
   ∀ (L : WindowLayout) (w : Owned) (v : View) (i : Nat), L.view w = some v → i < v.len →
     ∃ x, v.get? i = some x ∧ (v.slots[(v.head + i) % v.cap]?).join = some x
 
+/-- In every well-formed window the length and the head have the bounds their
+Measures cells state [TYPE-12, WIN-1]: each is at most the capacity, which at
+capacity zero makes the head zero. -/
+def WindowMeasuresBounded : Prop :=
+  ∀ (L : WindowLayout) (w : Owned) (v : View), L.view w = some v →
+    MeasureCell.Bounds (some v.cap) v.len v.len .lenExact ∧
+    MeasureCell.Bounds (some v.cap) v.len v.head .headBounded
+
+/-- Distinct offsets below the length of the entries a key set selects select
+the entries under distinct keys [TYPE-12, PRE-1]. Every key set the machine
+reads is valid (`KeySet.ofOwned`), so its keys are distinct. -/
+def EntryOffsetsInjective : Prop :=
+  ∀ (m : Place) (ks : Prelude.KeySet), ks.valid = true → ∀ (i j : Nat) (p : Place),
+    (Sel.entries m ks).places[i]? = some p → (Sel.entries m ks).places[j]? = some p → i = j
+
 /-- The measures a window's layout reads are its view's [OP-15]. -/
 def LayoutMeasuresAgree : Prop :=
   ∀ (L : WindowLayout) (w : Owned) (v : View), L.view w = some v →
@@ -272,8 +286,8 @@ def FreeEmptyReleasesNoElement : Prop :=
   ∀ (lay : Layouts) (tys : List Ty) (vs : List Owned) (res : WinResult),
     winFreeEmpty.eval lay tys vs = some res → res.released = []
 
--- spec OP-5 6613ebffcc03d600
-/-- Removing a test OP-5 finds redundant keeps the branch whose edge relation
+-- spec OP-5 0ac13e560b507a82
+/-- Removing a test OP-5 finds decided keeps the branch whose edge relation
 the basis decides [OP-5]. -/
 def DecidedTestRemovalKeepsFacts : Prop :=
   ∀ (c : Condition) (st : Modules.Stage) (site : String) (p : Payload) (keeps : Bool),

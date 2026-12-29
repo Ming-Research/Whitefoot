@@ -122,10 +122,178 @@ theorem slot_types {rt : Root → Option Ty} {b : Place} {es : List Place} {t e 
     simp only [Place.below, hr, Option.bind_some, route_append h, route, outer, el, beq_self_eq_true,
       ite_true, Bool.false_eq_true, ite_false]
 
+/-- No part of a type lies on the way from a value to one of its descriptor
+words, at the word or below it. -/
+theorem word_route {rt : Root → Option Ty} {z : Place} {t : Ty} {l ws : Path} (word : wordPath tc t ws = true)
+    (base : addressTy tc s rt z = some t) (pre : l <+: ws) (ne : l ≠ []) (m : Path) :
+    addressTy tc s rt (z.below (l ++ m)) = none := by
+  obtain ⟨i, rest, rfl, no, _⟩ := wordPath_head word
+  obtain ⟨j, l, rfl⟩ := List.exists_cons_of_ne_nil ne
+  obtain ⟨rfl, _⟩ := List.cons_prefix_cons.mp pre
+  unfold addressTy at base ⊢
+  cases hT : rt z.root with
+  | none => simp [hT] at base
+  | some T =>
+    simp only [hT, Option.bind_some] at base
+    show (rt z.root).bind (fun T => route tc s ⟨z.root, []⟩ T (z.path ++ (j :: l ++ m))) = none
+    rw [hT, Option.bind_some, route_append base, List.cons_append, no]
+
+/-- A descriptor word of an addressed place has no address type. -/
+theorem word_untyped {rt : Root → Option Ty} {z : Place} {t : Ty} {ws : Path} (word : wordPath tc t ws = true)
+    (base : addressTy tc s rt z = some t) : addressTy tc s rt (z.below ws) = none := by
+  have none := word_route word base (List.prefix_refl ws) (wordPath_ne word) []
+  rwa [List.append_nil] at none
+
+/-- A descriptor word is no part of a type. -/
+theorem wordPos_untyped {rt : Root → Option Ty} {q : Place} (word : wordPos tc s rt q = true) :
+    addressTy tc s rt q = none := by
+  obtain ⟨z, ws, t, rfl, path, base⟩ := wordPos_iff.mp word
+  exact word_untyped path base
+
+/-- The boundaries of a run of segments are part 4 of its storage. -/
+theorem bounds_index {t : Ty} {i : Nat} (part : tc.boundsPart t i = true) : i = Layout.bounds := by
+  simp only [TypeCells.boundsPart, Bool.and_eq_true, beq_iff_eq] at part
+  exact part.2
+
+/-- A part of a storage has no address type. -/
+theorem part_untyped {rt : Root → Option Ty} {q : Place} {t : Ty} (i : Nat) (base : storageAt tc s rt q = some t) :
+    addressTy tc s rt (q.below [i]) = none := by
+  obtain ⟨ta, np, e, el⟩ := storage_facts base
+  unfold addressTy at ta ⊢
+  cases hT : rt q.root with
+  | none => simp [hT] at ta
+  | some T =>
+    simp only [hT, Option.bind_some] at ta
+    show (rt q.root).bind (fun T => route tc s ⟨q.root, []⟩ T (q.path ++ [i])) = none
+    simp only [hT, Option.bind_some]
+    rw [route_append ta]
+    simp [route, el]
+
+/-- The boundaries of a run of segments have no address type. -/
+theorem bounds_untyped {rt : Root → Option Ty} {q : Place} {t : Ty} {i : Nat} (base : storageAt tc s rt q = some t)
+    (_ : tc.boundsPart t i = true) : addressTy tc s rt (q.below [i]) = none :=
+  part_untyped i base
+
+/-- A part of a storage that is no word of its own, its slots among them, is no
+descriptor word. -/
+theorem part_no_word {rt : Root → Option Ty} {q : Place} {t : Ty} {i : Nat} (base : storageAt tc s rt q = some t)
+    (past : Layout.slots ≤ i) : wordPos tc s rt (q.below [i]) = false := by
+  obtain ⟨ta, _, e, el⟩ := storage_facts base
+  refine Bool.eq_false_iff.mpr fun word => ?_
+  obtain ⟨z, ws, u, eq, path, tu⟩ := wordPos_iff.mp word
+  obtain ⟨plain, ⟨j, rfl, how⟩ | ⟨n, e', rfl, el', keyed, bound⟩⟩ := wordPath_shape path
+  · obtain ⟨rfl, rfl⟩ := below_one_inj eq
+    obtain rfl := Option.some.inj (ta.symm.trans tu)
+    rcases how with ⟨_, lt⟩ | ⟨no, _⟩
+    · exact absurd lt (Nat.not_lt.mpr past)
+    · rw [el] at no
+      cases no
+  · rw [below_two] at eq
+    obtain ⟨rfl, _⟩ := below_one_inj eq
+    have none := word_route (wordPath_length (n := n) plain el' keyed bound) tu (l := [Layout.lengths])
+      ⟨[n], rfl⟩ (by simp) []
+    rw [List.append_nil, ta] at none
+    cases none
+
+/-- The boundaries of a run of segments are no descriptor word. -/
+theorem bounds_no_word {rt : Root → Option Ty} {q : Place} {t : Ty} {i : Nat} (base : storageAt tc s rt q = some t)
+    (part : tc.boundsPart t i = true) : wordPos tc s rt (q.below [i]) = false :=
+  part_no_word base (by rw [bounds_index part]; decide)
+
+/-- What a checked measure step leads to has no address type. -/
+theorem measure_untyped [DecidableEq Ty] {rt : Root → Option Ty} {q : Place} {i : Nat}
+    (fits : parentFits tc s rt (.one q) (.measure i) = true) : addressTy tc s rt (q.below [i]) = none := by
+  obtain ⟨t, base, path | ⟨storage, part⟩⟩ := measure_word fits
+  · exact word_untyped path base
+  · exact bounds_untyped storage part
+
+/-- A part of a type is no descriptor word. -/
+theorem wordPos_typed {rt : Root → Option Ty} {q : Place} {t : Ty} (ty : addressTy tc s rt q = some t) :
+    wordPos tc s rt q = false := by
+  refine Bool.eq_false_iff.mpr fun word => ?_
+  rw [wordPos_untyped word] at ty
+  cases ty
+
+private theorem below_cut {z z' : Place} {l ws : Path} (eq : z.below l = z'.below ws) :
+    (∃ c, z' = z.below c ∧ l = c ++ ws) ∨ ∃ c, z = z'.below c ∧ ws = c ++ l := by
+  obtain ⟨r, p⟩ := z
+  obtain ⟨r', p'⟩ := z'
+  simp only [Place.below, Place.mk.injEq] at eq
+  obtain ⟨rfl, path⟩ := eq
+  rcases List.append_eq_append_iff.mp path with ⟨c, h1, h2⟩ | ⟨c, h1, h2⟩
+  · exact .inl ⟨c, by simp [Place.below, h1], h2⟩
+  · exact .inr ⟨c, by simp [Place.below, h1], h2⟩
+
+/-- A place on the way from an addressed place to one of its words, which is
+itself a word of an addressed place, is that word of that place. -/
+theorem word_unique {rt : Root → Option Ty} {z z' : Place} {t t' : Ty} {l ws ws' : Path}
+    (word : wordPath tc t ws = true) (base : addressTy tc s rt z = some t)
+    (word' : wordPath tc t' ws' = true) (base' : addressTy tc s rt z' = some t')
+    (pre : l <+: ws) (ne : l ≠ []) (eq : z.below l = z'.below ws') : z = z' ∧ l = ws ∧ ws' = ws := by
+  have same : z' = z ∧ l = ws' := by
+    rcases below_cut eq with ⟨c, rfl, rfl⟩ | ⟨c, rfl, rfl⟩
+    · by_cases empty : c = []
+      · subst empty
+        exact ⟨by simp [Place.below], rfl⟩
+      · have none := word_route word base ((List.prefix_append c ws').trans pre) empty []
+        rw [List.append_nil, base'] at none
+        cases none
+    · by_cases empty : c = []
+      · subst empty
+        exact ⟨by simp [Place.below], rfl⟩
+      · have none := word_route word' base' (List.prefix_append c l) empty []
+        rw [List.append_nil, base] at none
+        cases none
+  obtain ⟨rfl, rfl⟩ := same
+  obtain rfl := Option.some.inj (base.symm.trans base')
+  have whole := wordPath_prefix word' word pre
+  exact ⟨rfl, whole, whole⟩
+
+/-- A place a reference may select that covers a word covers the place the
+word belongs to, or is the word. -/
+theorem word_over {rt : Root → Option Ty} {a z : Place} {t : Ty} {ws : Path} (word : wordPath tc t ws = true)
+    (base : addressTy tc s rt z = some t) (placed : Placed tc s rt a) (cover : a.covers (z.below ws) = true) :
+    a.covers z = true ∨ a = z.below ws := by
+  obtain ⟨root, m, path⟩ := ov_covers_iff.mp cover
+  have eq : a.below m = z.below ws := by
+    obtain ⟨r, p⟩ := a
+    simp only [Place.below] at root path ⊢
+    rw [path, root]
+  rcases below_cut eq with ⟨c, rfl, _⟩ | ⟨l, rfl, rfl⟩
+  · exact .inl (ov_covers_below a c)
+  by_cases empty : l = []
+  · subst empty
+    exact .inl (by simp [Place.below, ov_covers_refl])
+  have pre := List.prefix_append l m
+  rcases placed with ⟨u, ty⟩ | isWord
+  · have none := word_route word base pre empty []
+    rw [List.append_nil, ty] at none
+    cases none
+  · obtain ⟨z', ws', t', same, word', base'⟩ := wordPos_iff.mp isWord
+    obtain ⟨_, eq, _⟩ := word_unique word base word' base' pre empty same
+    exact .inr (by rw [← eq])
+
+/-- A field of a value has an address of its type. -/
+theorem field_typed {rt : Root → Option Ty} {q : Place} {t : Ty} {v : Owned} {i : Nat}
+    (ty : addressTy tc s rt q = some t) (value : s.get? q = some (.owned v))
+    (plain : (tc.primitive t || tc.handle t) = false) (el : tc.elem t = none)
+    (part : (partTy tc t v i).isSome = true) : ∃ u, addressTy tc s rt (q.below [i]) = some u := by
+  obtain ⟨u, part⟩ := Option.isSome_iff_exists.mp part
+  refine ⟨u, ?_⟩
+  unfold addressTy at ty ⊢
+  cases hT : rt q.root with
+  | none => simp [hT] at ty
+  | some T =>
+    simp only [hT, Option.bind_some] at ty
+    show (rt q.root).bind (fun T => route tc s ⟨q.root, []⟩ T (q.path ++ [i])) = some u
+    have self : (⟨q.root, []⟩ : Place).below q.path = q := by cases q; simp [Place.below]
+    rw [hT, Option.bind_some, route_append ty, self]
+    simp [route, plain, el, value, part]
+
 /-- The one base lookup of the range check suffices to type all the
 ordered elements. The declaration must accept a range even for an
 empty list, when element membership says nothing. -/
-theorem range_types [DecidableEq Ty] {rt : Root → Option Ty} {b : Place} {es : List Place} {want : Ty}
+theorem range_types [DecidableEq Ty] {rt : Root → Option Ty} {b : RunBase} {es : List Place} {want : Ty}
     (h : selectionTyped tc s rt want (.elems b es) = true) :
     ∃ t e, storageAt tc s rt b = some t ∧ tc.elem t = some e ∧ tc.rangeElem? want = some e ∧
       es.Nodup ∧ ∀ p ∈ es, addressTy tc s rt p = some e := by
@@ -136,6 +304,137 @@ theorem range_types [DecidableEq Ty] {rt : Root → Option Ty} {b : Place} {es :
     obtain ⟨slots, unique⟩ := ov_range_ok h.2
     obtain ⟨_, _, e, he⟩ := storage_facts hb
     exact ⟨t, e, rfl, he, h.1.1.symm.trans he, unique, slot_types hb he slots⟩
+
+/-- A written step that selects one descriptor word is a measure. Every other
+step ends at a field or at a slot. -/
+theorem word_step [DecidableEq Ty] {rt : Root → Option Ty} {z : Sel} {a : StepR Ty} {q : Place}
+    (slots : SibsO (some z)) (step : freshStep tc val s rt z a = some (.one q))
+    (word : wordPos tc s rt q = true) : ∃ i, a = .measure i := by
+  unfold freshStep at step
+  split at step
+  case isFalse => cases step
+  rename_i parent
+  unfold formationStep at step
+  split at step
+  case isFalse => cases step
+  have clash {p : Place} {k : Nat} {t : Ty} (base : storageAt tc s rt p = some t)
+      (eq : q = p.below [Layout.slots, k]) : False := by
+    obtain ⟨_, _, e, el⟩ := storage_facts base
+    have ty := slot_types base el (es := [q]) (fun x mem => ⟨k, (List.mem_singleton.mp mem).trans eq⟩) q
+      List.mem_cons_self
+    rw [wordPos_untyped word] at ty
+    cases ty
+  have field {p : Place} {t : Ty} {v : Owned} {i : Nat} (ty : addressTy tc s rt p = some t)
+      (value : s.get? p = some (.owned v)) (plain : (!(tc.primitive t || tc.handle t)) = true)
+      (el : tc.elem t = none) (typed : fieldStepTyped tc t a = true) (same : partTy tc t v i = stepTy tc t a)
+      (eq : p.below [i] = q) : False := by
+    simp only [fieldStepTyped, Bool.and_eq_true] at typed
+    obtain ⟨u, there⟩ := field_typed ty value (by simpa using plain) el (by rw [same]; exact typed.1.2)
+    rw [eq, wordPos_untyped word] at there
+    cases there
+  cases z with
+  | one p =>
+    cases a with
+    | measure i => exact ⟨i, rfl⟩
+    | deref => simp [parentFits] at parent
+    | field i =>
+      obtain rfl : p.below [i] = q := by simpa [selStep] using step
+      simp only [parentFits] at parent
+      split at parent
+      case h_2 => cases parent
+      rename_i t v ty value
+      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, beq_iff_eq] at parent
+      obtain ⟨⟨⟨⟨plain, el⟩, typed⟩, same⟩, _⟩ := parent
+      exact (field ty value plain el typed same rfl).elim
+    | payload k i =>
+      obtain rfl : p.below [i] = q := by simpa [selStep] using step
+      simp only [parentFits] at parent
+      split at parent
+      case h_2 => cases parent
+      rename_i t v ty value
+      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, beq_iff_eq] at parent
+      obtain ⟨⟨⟨⟨plain, el⟩, typed⟩, same⟩, _⟩ := parent
+      exact (field ty value plain el typed same rfl).elim
+    | index t i =>
+      have base : storageAt tc s rt p = some t := by simpa [parentFits, slotBase, StepR.baseTy?] using parent
+      simp only [selStep] at step
+      obtain ⟨⟨_, h, c⟩, _, inner⟩ := Option.bind_eq_some_iff.mp step
+      obtain ⟨y, first, eq⟩ := Option.map_eq_some_iff.mp inner
+      obtain ⟨k, at'⟩ := ov_slotsOf_slotPlaces _ _ _ _ _ y (List.mem_of_mem_head? first)
+      exact (clash base ((Sel.one.inj eq).symm.trans at')).elim
+    | key i =>
+      have keyed : (storageAt tc s rt p).any tc.keyed = true := parent
+      obtain ⟨t, base⟩ : ∃ t, storageAt tc s rt p = some t := by
+        cases h : storageAt tc s rt p with
+        | none => simp [h] at keyed
+        | some t => exact ⟨t, rfl⟩
+      simp only [selStep] at step
+      split at step
+      · exact (clash base (Sel.one.inj (Option.some.inj step)).symm).elim
+      · cases step
+    | keys i =>
+      simp only [selStep, entriesAt] at step
+      split at step
+      · split at step
+        · cases step
+        · split at step <;> cases step
+      · cases step
+    | segment t i =>
+      simp only [selStep] at step
+      split at step
+      · obtain ⟨⟨_, _⟩, _, eq⟩ := Option.map_eq_some_iff.mp step
+        simp at eq
+      · cases step
+    | _ =>
+      simp only [selStep] at step
+      obtain ⟨⟨_, _, _⟩, _, eq⟩ := Option.map_eq_some_iff.mp step
+      simp at eq
+  | elems p es =>
+    cases a with
+    | index t i =>
+      have base : (storageAt tc s rt p).isSome = true := by
+        have fits : slotBase tc s rt (.elems p es) (.index t i) = true := parent
+        simp only [slotBase, StepR.baseTy?] at fits
+        cases h : storageAt tc s rt p with
+        | none => simp [h] at fits
+        | some _ => rfl
+      obtain ⟨u, base⟩ := Option.isSome_iff_exists.mp base
+      simp only [selStep] at step
+      obtain ⟨y, found, eq⟩ := Option.map_eq_some_iff.mp step
+      obtain ⟨k, at'⟩ := slots y (List.mem_of_getElem? found)
+      exact (clash base ((Sel.one.inj eq).symm.trans at')).elim
+    | measure i => exact ⟨i, rfl⟩
+    | range t lo hi =>
+      simp only [selStep] at step
+      split at step <;> cases step
+    | _ => simp [selStep] at step
+
+/-- A written step keeps the elements of a selection slots of its base. -/
+theorem fresh_slots [DecidableEq Ty] {rt : Root → Option Ty} {z y : Sel} {a : StepR Ty}
+    (slots : SibsO (some z)) (step : freshStep tc val s rt z a = some y) : SibsO (some y) := by
+  unfold freshStep at step
+  split at step
+  case isFalse => cases step
+  rename_i parent
+  have nd : a ≠ .deref := by
+    rintro rfl
+    cases z <;> simp [parentFits] at parent
+  unfold formationStep at step
+  split at step
+  case isFalse => cases step
+  cases z with
+  | one q =>
+    rcases ov_one_shape (tc := tc) (val := val) (st := s) q a nd with e | ⟨k, rest, e⟩ | ⟨_, es, e, slots⟩ <;>
+      rw [e] at step <;> cases step
+    · trivial
+    · exact slots
+  | elems b es =>
+    rcases ov_elems_shape (tc := tc) (val := val) (st := s) b es a nd with e | ⟨x, _, e⟩ | ⟨es', sub, e⟩ |
+        ⟨_, _, e⟩ <;>
+      rw [e] at step <;> cases step
+    · trivial
+    · exact fun x mem => slots x (sub.subset mem)
+    · trivial
 
 theorem fresh_fold [DecidableEq Ty] {rt : Root → Option Ty} (ss : List (StepR Ty))
     (start : Option Sel) {y : Sel}
@@ -525,6 +824,23 @@ theorem storageAt_put {p q : Place} {w : Option Held} {rt : Root → Option Ty}
     storageAt tc u rt q = storageAt tc s rt q := by
   unfold storageAt
   rw [addressTy_put put safe]
+
+/-- A write that covers a word only at the word itself does not reach its
+storage, so the word keeps its place. -/
+theorem wordPos_put {p q : Place} {w : Option Held} {rt : Root → Option Ty}
+    (put : s.put p w = some u) (safe : p.covers q = true → q.path.length ≤ p.path.length) :
+    wordPos tc u rt q = wordPos tc s rt q := by
+  unfold wordPos
+  refine own_any_congr fun n lt => ?_
+  rw [addressTy_put put]
+  intro cover
+  exfalso
+  have lt := List.mem_range.mp lt
+  obtain ⟨root, short⟩ := ov_covers_iff.mp cover
+  have bound := safe (ov_covers_iff.mpr ⟨root, short.trans (List.take_prefix n _)⟩)
+  have le := short.length_le
+  simp only [List.length_take] at le
+  omega
 
 section
 variable [DecidableEq Ty]
@@ -958,7 +1274,7 @@ private theorem encloses_at_prefix {ss p tail : List (StepR Ty)} {start : Option
 omit [DecidableEq Ty] in
 private theorem encloses_one {o : Option Sel} {q : Place} {w : RowSelection Ty}
     (hen : Joins.Encloses o w.targets w.held.base)
-    (strict : ∀ p ∈ ovPlaces o, q.covers p = true ∧ q.path.length < p.path.length)
+    (strict : ∀ p, ovCell o p → q.covers p = true ∧ q.path.length < p.path.length)
     (base : ∀ b es, o = some (.elems b es) → q.covers b = true) :
     (∀ p ∈ w.targets, q.covers p = true ∧ q.path.length < p.path.length) ∧
     (∀ b ∈ w.held.base, q.covers b = true) := by
@@ -974,14 +1290,16 @@ private theorem encloses_one {o : Option Sel} {q : Place} {w : RowSelection Ty}
   · exact base b es he
 
 omit [DecidableEq Ty] in
-private theorem encloses_slots {q : Place} {es : List Place} {w : RowSelection Ty}
+private theorem encloses_slots {q : RunBase} {es : List Place} {w : RowSelection Ty}
     (hen : Joins.Encloses (some (.elems q es)) w.targets w.held.base) (slots : SlotsOf q es) :
     (∀ p ∈ w.targets, q.covers p = true ∧ q.path.length < p.path.length) ∧
     (∀ b ∈ w.held.base, q.covers b = true) := by
   apply encloses_one hen
   · intro p hp
-    obtain ⟨k, rfl⟩ := slots p hp
-    exact ⟨ov_covers_below _ _, strict_below rfl (by simp)⟩
+    rcases ov_cell_elems.mp hp with mem | ⟨_, n, rfl⟩
+    · obtain ⟨k, rfl⟩ := slots p mem
+      exact ⟨ov_covers_below _ _, strict_below rfl (by simp)⟩
+    · exact ⟨ov_covers_below _ _, strict_below rfl (by simp)⟩
   · intro b es eq
     cases eq
     exact ov_covers_refl _
@@ -991,22 +1309,22 @@ private theorem encloses_after_step {q : Place} {a : StepR Ty} {w : RowSelection
     (held : w.held.targets = some w.targets) :
     (∀ p ∈ w.targets, q.covers p = true ∧ q.path.length < p.path.length) ∧
     (∀ b ∈ w.held.base, q.covers b = true) := by
-  rcases ov_one_shape (tc := tc) (val := val) (st := s) q a hd with h | ⟨k, rest, h⟩ | ⟨es, h, slots⟩
+  rcases ov_one_shape (tc := tc) (val := val) (st := s) q a hd with h | ⟨k, rest, h⟩ | ⟨_, es, h, slots⟩
   · rw [h] at hen
     cases x : w.held with
     | owned => simp [x, Held.targets] at held
     | ref p =>
       have ht : w.targets = [p] := by simpa [x, Held.targets, eq_comm] using held
       obtain ⟨_, hm, _⟩ := hen.1 p (by simp [ht])
-      exact (ov_mem_none hm).elim
+      exact (ov_cell_none hm).elim
     | range b es =>
       rcases hen.2 b (by simp [x, Held.base]) with ⟨_, hm, _⟩ | ⟨_, eq⟩
-      · exact (ov_mem_none hm).elim
+      · exact (ov_cell_none hm).elim
       · cases eq
   · rw [h] at hen
     apply encloses_one hen
     · intro p hp
-      have eq := ov_mem_one.mp hp
+      have eq := ov_cell_one.mp hp
       subst p
       exact ⟨ov_covers_below _ _, strict_below rfl (by simp)⟩
     · intro b es eq
@@ -1076,6 +1394,70 @@ theorem projected_encloses {start : Option Sel} {ss : List (StepR Ty)} {w : RowS
     w.targets w.held.base at after
   rw [base, ov_step_some] at after
   exact encloses_after_step (fun he => hd (he ▸ List.mem_of_getElem? step)) after held
+
+/-- What a step that selects slots of a storage at one place selects: nothing,
+or places among the slots. -/
+private theorem slot_shape (q : Place) (a : StepR Ty) (slot : a.isSlot = true) :
+    selStep tc val s (.one q) a = none ∨
+      (∃ k, selStep tc val s (.one q) a = some (.one (q.below [Layout.slots, k]))) ∨
+      ∃ (keyed : Bool) (es : List Place),
+        selStep tc val s (.one q) a = some (.elems ⟨q, keyed⟩ es) ∧ SlotsOf q es := by
+  have nd : a ≠ .deref := by
+    rintro rfl
+    cases slot
+  cases a with
+  | deref | field | payload | measure => cases slot
+  | key i =>
+    rcases ov_sel_key (tc := tc) (val := val) (st := s) q i with e | e
+    · exact .inl e
+    · exact .inr (.inl ⟨_, e⟩)
+  | index t i =>
+    cases hd : descriptor s q with
+    | none => exact .inl (ov_one_slot_none hd rfl (fun _ _ e => by cases e))
+    | some d =>
+      obtain ⟨n, hh, c⟩ := d
+      exact .inr (.inl ⟨_, ov_sel_index hd t i⟩)
+  | _ =>
+    rcases ov_one_shape (tc := tc) (val := val) (st := s) q _ nd with e | ⟨k, rest, e⟩ | e
+    · exact .inl e
+    · simp only [selStep, entriesAt] at e
+      repeat' split at e
+      all_goals first
+        | cases e
+        | (obtain ⟨⟨_, _⟩, _, eq⟩ := Option.map_eq_some_iff.mp e; simp at eq)
+        | simp at e
+    · exact .inr (.inr e)
+
+/-- A step into the slots of the storage at one place puts the selected
+targets among them, or, of entries a key set selects, among the map's lengths. -/
+theorem projected_slots {start : Option Sel} {ss : List (StepR Ty)} {w : RowSelection Ty}
+    {q : Place} {a : StepR Ty} {n : Nat} (hd : .deref ∉ ss)
+    (hen : Joins.Encloses (ss.foldl (ovStep tc val s) start) w.targets w.held.base)
+    (step : ss[n]? = some a) (slot : a.isSlot = true)
+    (base : (ss.take n).foldl (ovStep tc val s) start = some (.one q)) :
+    ∀ p ∈ w.targets, ∃ k, Layout.slots ≤ k ∧ (q.below [k]).covers p = true := by
+  have after := encloses_at_prefix (s := s) (tc := tc) (val := val) (start := start)
+    (show ss = ss.take (n + 1) ++ ss.drop (n + 1) from (List.take_append_drop _ _).symm) hd hen
+  rw [take_step step, rawFrom, List.foldl_append] at after
+  change Joins.Encloses (ovStep tc val s ((ss.take n).foldl (ovStep tc val s) start) a)
+    w.targets w.held.base at after
+  rw [base, ov_step_some] at after
+  intro p hp
+  obtain ⟨x, hx, covers⟩ := after.1 p hp
+  have among {i k : Nat} (part : Layout.slots ≤ i) (eq : x = q.below [i, k]) :
+      ∃ i, Layout.slots ≤ i ∧ (q.below [i]).covers p = true := by
+    rw [eq, below_two] at covers
+    exact ⟨i, part, ov_covers_trans (ov_covers_below _ _) covers⟩
+  rcases slot_shape (tc := tc) (val := val) (s := s) q a slot with e | ⟨k, e⟩ | ⟨_, es, e, slots⟩
+  · rw [e] at hx
+    exact (ov_cell_none hx).elim
+  · rw [e] at hx
+    exact among (Nat.le_refl _) (ov_cell_one.mp hx)
+  · rw [e] at hx
+    rcases ov_cell_elems.mp hx with mem | ⟨_, n, eq⟩
+    · obtain ⟨k, eq⟩ := slots x mem
+      exact among (Nat.le_refl _) eq
+    · exact among (by decide) eq
 
 private theorem observe_walk {rt : Root → Option Ty} {a : Access} {act : ActId} {w : RowSelection Ty}
     {strand origin : StrandId} {start : Option Sel} {ss : List (StepR Ty)}
@@ -1163,6 +1545,17 @@ private theorem slot_types_kept {rt : Root → Option Ty} {start : Option Sel}
   intro n step z hn hz
   rcases effect with rfl | ⟨v, put, wr⟩
   · rfl
+  have elems (q : RunBase) (es : List Place) (hz : rawFrom tc val s start (ss.take n) = some (.elems q es)) :
+      storageAt tc u rt q = storageAt tc s rt q := by
+    have hs := sibs_at_prefix (tc := tc) (val := val) wf startSibs (ss := ss.take n)
+    rw [hz] at hs
+    have hp := encloses_at_prefix (s := s) (tc := tc) (val := val)
+      (start := start) (show ss = ss.take n ++ ss.drop n from (List.take_append_drop _ _).symm)
+      hd hen
+    rw [hz] at hp
+    obtain ⟨ht, hb⟩ := encloses_slots hp hs
+    have hq := (protected_ancestor keep ht hb hold).2 wr
+    exact storageAt_put (tc := tc) (rt := rt) (q := q) put (by simp [hq])
   cases hty : step.baseTy? with
   | none =>
     cases z with
@@ -1173,24 +1566,17 @@ private theorem slot_types_kept {rt : Root → Option Ty} {start : Option Sel}
       | key _ => simp only [RowEdit.slotBase, kept rfl]
       | keys _ => simp only [RowEdit.slotBase, kept rfl]
       | _ => simp [RowEdit.slotBase, hty]
-    | elems q es => cases step <;> simp [RowEdit.slotBase, hty]
+    | elems q es =>
+      cases step with
+      | measure _ => simp only [RowEdit.slotBase, elems q es hz]
+      | _ => simp [RowEdit.slotBase, hty]
   | some t =>
     cases z with
     | one q =>
       have hq := safe q step ⟨ov_isSlot_of_baseTy hty, n, hn, hz⟩ wr
       have same := storageAt_put (tc := tc) (rt := rt) (q := q) put (by simp [hq])
       simp only [RowEdit.slotBase, hty, same]
-    | elems q es =>
-      have hs := sibs_at_prefix (tc := tc) (val := val) wf startSibs (ss := ss.take n)
-      rw [hz] at hs
-      have hp := encloses_at_prefix (s := s) (tc := tc) (val := val)
-        (start := start) (show ss = ss.take n ++ ss.drop n from (List.take_append_drop _ _).symm)
-        hd hen
-      rw [hz] at hp
-      obtain ⟨ht, hb⟩ := encloses_slots hp hs
-      have hq := (protected_ancestor keep ht hb hold).2 wr
-      have same := storageAt_put (tc := tc) (rt := rt) (q := q) put (by simp [hq])
-      simp only [RowEdit.slotBase, hty, same]
+    | elems q es => simp only [RowEdit.slotBase, hty, elems q es hz]
 
 private theorem walk_kept {rt : Root → Option Ty} {a : Access} {act : ActId} {w : RowSelection Ty}
     {strand origin : StrandId} {start : Option Sel} {ss : List (StepR Ty)}
@@ -1296,8 +1682,8 @@ private theorem held_qualified_kept {rt : Root → Option Ty} {b : Body Ty} {h :
     {w : RowSelection Ty} {a : Access} {strand origin : StrandId}
     (keep : keepsPathTests strand origin a w = true) (targets : w.held.targets = some w.targets)
     (effect : u = s ∨ ∃ v, s.put a.place v = some u ∧ a.kind ≠ .read)
-    (qualified : w.held.qualified tc s rt b h.name = true) :
-    w.held.qualified tc u rt b h.name = true := by
+    (qualified : w.held.qualified tc s rt b h = true) :
+    w.held.qualified tc u rt b h = true := by
   rcases effect with rfl | ⟨v, put, wr⟩
   · exact qualified
   obtain ⟨ht, hb⟩ := kept_positions keep wr
@@ -1306,11 +1692,13 @@ private theorem held_qualified_kept {rt : Root → Option Ty} {b : Body Ty} {h :
   | ref p =>
     have eq : w.targets = [p] := by simpa [x, Held.targets, eq_comm] using targets
     have tx := addressTy_put (tc := tc) (rt := rt) put (ht p (by simp [eq]))
+    have wx := wordPos_put (tc := tc) (rt := rt) put (ht p (by simp [eq]))
     cases hd : b.decl? h.name with
     | none => simp [x, Held.qualified, hd] at qualified
     | some decl =>
       obtain ⟨t, mode⟩ := decl
-      cases mode <;> simp [x, Held.qualified, Held.sel?, RowEdit.selectionTyped, hd, tx] at qualified ⊢ <;> exact qualified
+      cases mode <;> simp [x, Held.qualified, Held.sel?, RowEdit.selectionPlaced,
+        RowEdit.selectionTyped, hd, tx, wx] at qualified ⊢ <;> exact qualified
   | range p es =>
     have hp := hb p (by simp [x, Held.base])
     have tx := storageAt_put (tc := tc) (rt := rt) (q := p) put (by simp [hp])
@@ -1318,7 +1706,8 @@ private theorem held_qualified_kept {rt : Root → Option Ty} {b : Body Ty} {h :
     | none => simp [x, Held.qualified, hd] at qualified
     | some decl =>
       obtain ⟨t, mode⟩ := decl
-      cases mode <;> simp [x, Held.qualified, Held.sel?, RowEdit.selectionTyped, hd, tx] at qualified ⊢ <;> exact qualified
+      cases mode <;> simp [x, Held.qualified, Held.sel?, RowEdit.selectionPlaced,
+        RowEdit.selectionTyped, hd, tx] at qualified ⊢ <;> exact qualified
 
 omit [DecidableEq Ty] in
 private theorem words_of_known {act : ActId} {a : Access} {h : Holder Ty} {w : RowSelection Ty}
@@ -1428,10 +1817,10 @@ private theorem location_of_replay {act : ActId} {w : RowSelection Ty}
   | path p =>
     simp only [eq, Loc.known] at same
     simpa only [eq, locSelects, same] using selects
-  | cover p t steps =>
+  | cover p t steps crossed =>
     simp only [eq, Loc.known] at same
-    have covers : concretizesB tc val u act (.cover p t steps) =
-        concretizesB tc val s act (.cover p t steps) := by
+    have covers : concretizesB tc val u act (.cover p t steps crossed) =
+        concretizesB tc val s act (.cover p t steps crossed) := by
       funext q
       simp only [concretizesB, same]
     cases hb : w.held.base <;> simpa only [eq, hb, locSelects, covers, same] using selects
@@ -1500,8 +1889,8 @@ theorem rowEditKnown {P : Type} {reach : StrandReach} {row next : Row P} {a : Ac
 its steps are checked, its slot bases are typed, and it ends at what the
 reference holds. -/
 private theorem suffix_walk {rt : Root → Option Ty} {w : RowSelection Ty} {G : TargetMap}
-    {p : RPlace Ty} {id : Nat × String} {ss : List (StepR Ty)} {start : Sel}
-    (hold : w.held.targets = some w.targets) (hl : w.loc = .cover p id ss) (hm : G id = some start)
+    {p : RPlace Ty} {id : Nat × String} {ss : List (StepR Ty)} {crossed : Bool} {start : Sel}
+    (hold : w.held.targets = some w.targets) (hl : w.loc = .cover p id ss crossed) (hm : G id = some start)
     (old : w.loc.typedBelow tc val s rt G w.held = true) :
     start.wellFormed = true ∧ ∃ y, stepsFrom tc val s start ss = some y ∧
       Checks tc val s (some start) ss ∧ rawFrom tc val s (some start) ss = some y ∧
@@ -1526,7 +1915,7 @@ private theorem suffix_walk {rt : Root → Option Ty} {w : RowSelection Ty} {G :
     have pre : x.IsPrefix y := Sel.matchesCapture_prefix captured
     refine ⟨well, y, rfl, checks, raw, rd, tst, ?_⟩
     rw [raw, ← hp, ← hb]
-    refine ⟨fun q hq => ⟨q, pre.places_subset hq, ov_covers_refl _⟩, fun q hq => ?_⟩
+    refine ⟨fun q hq => ⟨q, .inl (pre.places_subset hq), ov_covers_refl _⟩, fun q hq => ?_⟩
     rw [pre.base_eq] at hq
     cases y with
     | one => cases hq
@@ -1535,10 +1924,11 @@ private theorem suffix_walk {rt : Root → Option Ty} {w : RowSelection Ty} {G :
 /-- A step of a cover's suffix taken from one place leaves every target
 strictly below that place, and a range's base at or below it. -/
 theorem suffix_encloses {rt : Root → Option Ty} {w : RowSelection Ty} {G : TargetMap}
-    {p : RPlace Ty} {id : Nat × String} {ss : List (StepR Ty)} {start : Sel} {q : Place} {a : StepR Ty} {n : Nat}
+    {p : RPlace Ty} {id : Nat × String} {ss : List (StepR Ty)} {crossed : Bool}
+    {start : Sel} {q : Place} {a : StepR Ty} {n : Nat}
     (hold : w.held.targets = some w.targets) (resolved : w.loc.suffixResolved)
     (old : w.loc.typedBelow tc val s rt G w.held = true)
-    (hl : w.loc = .cover p id ss) (hm : G id = some start) (step : ss[n]? = some a)
+    (hl : w.loc = .cover p id ss crossed) (hm : G id = some start) (step : ss[n]? = some a)
     (base : stepsFrom tc val s start (ss.take n) = some (.one q)) :
     (∀ p ∈ w.targets, q.covers p = true ∧ q.path.length < p.path.length) ∧
       ∀ b ∈ w.held.base, q.covers b = true := by
@@ -1561,10 +1951,10 @@ private theorem suffix_kept {rt : Root → Option Ty} {act : ActId} {w : RowSele
   | path p =>
     refine ⟨⟨root, ?_⟩, by simp [Loc.typedBelow, Loc.readsBelow]⟩
     intro q a step
-    rcases step with known | ⟨_, a', id, suf, start, n, eq, _⟩
+    rcases step with known | ⟨_, a', id, suf, _, start, n, eq, _⟩
     · exact obsKnown.2 _ _ known
     · simp [hl] at eq
-  | cover p id ss =>
+  | cover p id ss _ =>
     have hd : .deref ∉ ss := by simpa [hl, Loc.suffixResolved] using resolved
     cases hm : G id with
     | none => simp [hl, hm, Loc.typedBelow, Loc.readsBelow] at old
@@ -1584,7 +1974,7 @@ private theorem suffix_kept {rt : Root → Option Ty} {act : ActId} {w : RowSele
           apply checks i b z
           · simpa [List.getElem?_take, lt] using hi
           · simpa [List.take_take, Nat.min_eq_left (Nat.le_of_lt lt)] using hz
-        exact .inr ⟨slot, p, id, ss, start, n, hl, hm, hn, (raw_eq_steps tailChecks).symm.trans hq⟩
+        exact .inr ⟨slot, p, id, ss, _, start, n, hl, hm, hn, (raw_eq_steps tailChecks).symm.trans hq⟩
       obtain ⟨_, obs, typed, checksAfter, same⟩ := walk_kept law wf sibs tst hd checks hen
         hold keep effect root classified incl
       have routed : stepsFrom tc val u start ss = some y := by
@@ -1594,7 +1984,7 @@ private theorem suffix_kept {rt : Root → Option Ty} {act : ActId} {w : RowSele
         exact eq.trans raw
       refine ⟨⟨root, ?_⟩, ?_⟩
       · intro q a h
-        rcases h with known | ⟨slot, p', id', ss', start', n, hloc, hmap, hn, hq⟩
+        rcases h with known | ⟨slot, p', id', ss', _, start', n, hloc, hmap, hn, hq⟩
         · exact obsKnown.2 _ _ known
         · rw [hl] at hloc
           cases hloc
@@ -1777,7 +2167,7 @@ walks. No assumption about its survival at the end of the node is needed. -/
 theorem prefix_good {pre : List (Ev Ty)} (hp : pre <+: d.node.evs) :
     Joins.Good (fun _ => True) (d.captures pre).input := by
   obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
-  have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
+  have hj := (List.getElem?_eq_some_iff.mp d.atWhole).1
   have hi := Realized.ins_of_stateAt d.body d.state
   rw [(pass.atNode hj).before] at hi
   have good : Joins.Good (fun _ => True) d.input :=
@@ -1786,8 +2176,8 @@ theorem prefix_good {pre : List (Ev Ty)} (hp : pre <+: d.node.evs) :
   apply Joins.fold_inv (fun s : CaptureState Ty => Joins.Good (fun _ => True) s.input) good
   intro s hs e he
   have mem : e ∈ ((d.b.nodes[d.j]?).getD {}).evs := by
-    rw [d.atNode]
-    exact hp.subset he
+    rw [d.atWhole]
+    exact d.mem_whole (hp.subset he)
   exact hs.event d.context e (pass.formed.2 d.j hj e mem)
 
 theorem witness_resolved {pre : List (Ev Ty)} {h : Holder Ty} {l : Loc Ty}

@@ -1,4 +1,6 @@
-//! Read-only locations for the wait restoration prototype's analysis walk.
+//! Where a function's contexts start and are joined and where control leaves
+//! an atomic block, read from the analysis phase: the fact sources judge an
+//! atomic statement's carried invariants at the edges [REL-3, SHARE-2].
 
 use super::{Regions, RewriteFailure, contexts::Sites, statements};
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrNodeId, IrRegionId, IrRegionKind};

@@ -1,0 +1,53 @@
+enum Side {
+  One(foo: u64);
+  Two(left: u64);
+}
+
+struct Leaf {
+  side: Side;
+}
+
+struct Box1 {
+  leaf: Leaf;
+}
+
+struct Shelf {
+  leaf: Leaf;
+  box1: Box1;
+}
+
+fn probe(root: &Shelf, n: u64) -> result: u64 writes(root) {
+  match &root^.leaf.side {
+    One(foo: a) => {
+      if a^ == 0_u64 {
+        return 0_u64;
+      }
+    }
+    Two(left: b) => {
+      return 0_u64;
+    }
+  }
+  let x = &root^.leaf;
+  for (i in 0_u64..n) {
+    match &x^.side {
+      One(foo: c) => {
+        set c^ = 0_u64;
+      }
+      Two(left: d) => {
+      }
+    }
+    set x = &root^.box1.leaf;
+  }
+  match &root^.leaf.side {
+    One(foo: k) => {
+      return 10_u64 / k^;
+    }
+    Two(left: l) => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

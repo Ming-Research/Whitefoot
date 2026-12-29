@@ -422,7 +422,7 @@ impl<'a> SnapshotFacts<'a> {
                 projection: crate::IrPlaceStep::Measure { measure },
             } if matches!(self.function.value_type(*address), Some(IrType::Address(base)) if measure.type_constant(base.ty()).is_some()) =>
             {
-                // [STOR-7] this pointer names shared immutable target storage,
+                // [EXEC-1] this pointer names shared immutable target storage,
                 // not an allocation belonging to its source owner.
                 None
             }
@@ -431,7 +431,7 @@ impl<'a> SnapshotFacts<'a> {
             }
             // Entries are the referent of the parameter that names them.
             IrOperation::EntriesSlot { entries, .. } => self.root(index(*entries), visiting),
-            IrOperation::SliceFromRun { run } => self.root(index(*run), visiting),
+            IrOperation::SliceFromRun { run, .. } => self.root(index(*run), visiting),
             IrOperation::SliceFromBuffer { buffer } => self.root(index(*buffer), visiting),
             IrOperation::SliceRange { slice, .. } | IrOperation::SliceAddress { slice, .. } => {
                 self.root(index(*slice), visiting)
@@ -854,6 +854,7 @@ impl<'a> SnapshotFacts<'a> {
                     root.is_none_or(|root| self.roots[index(*result)] == Some(root))
                 }
                 IrOperation::Constant(_)
+                | IrOperation::UnusedReference
                 | IrOperation::ConstantAddress { .. }
                 | IrOperation::Integer { .. }
                 | IrOperation::Float { .. }
@@ -871,7 +872,6 @@ impl<'a> SnapshotFacts<'a> {
                 | IrOperation::ConstructStruct { .. }
                 | IrOperation::ConstructEnum { .. }
                 | IrOperation::ContainerMeasure { .. }
-                | IrOperation::EntriesOfHold { .. }
                 | IrOperation::EntriesSlot { .. }
                 | IrOperation::EntriesCount { .. }
                 | IrOperation::EntriesSet { .. }

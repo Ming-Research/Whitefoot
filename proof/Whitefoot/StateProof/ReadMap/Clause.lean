@@ -103,6 +103,7 @@ theorem uses_free (hV : ∀ x, pre.any (·.var == x) = false → x ∉ V) :
     ∀ (n whole : Term), Good V n → ∀ u ∈ Term.usesIn pre whole n,
       u.scope = pre ∧ u.root ∈ Frames.occ n ∧ u.root ∉ V
   | .lit .., _, _, u, hu => by simp [Term.usesIn] at hu
+  | .flt .., _, _, u, hu => by simp [Term.usesIn] at hu
   | .name x, whole, _, u, hu => by
     cases hx : pre.any (·.var == x) with
     | true => simp [Term.usesIn, hx] at hu
@@ -258,6 +259,7 @@ theorem bare_none {τ : RelSetting} (f : RelFrame τ) :
     ∀ t : Term, (∀ q tys args, t ≠ .row q tys args) → evalRel τ f (.bare t) = none
   | .row q tys args, h => absurd rfl (h q tys args)
   | .lit .., _ => by first | rfl | simp [evalRel]
+  | .flt .., _ => by first | rfl | simp [evalRel]
   | .name _, _ => by first | rfl | simp [evalRel]
   | .entry _, _ => by first | rfl | simp [evalRel]
   | .field .., _ => by first | rfl | simp [evalRel]
@@ -293,12 +295,22 @@ theorem tv_row {φ : String → Term} (hφ : Rename V φ) :
     · rw [hv]
       exact fun _ _ _ h => by cases h
   | .lit .., _, _ => fun _ _ _ h => by cases h
+  | .flt .., _, _ => fun _ _ _ h => by cases h
   | .field .., _, _ => fun _ _ _ h => by cases h
   | .payload .., _, _ => fun _ _ _ h => by cases h
   | .index .., _, _ => fun _ _ _ h => by cases h
   | .add .., _, _ => fun _ _ _ h => by cases h
   | .sub .., _, _ => fun _ _ _ h => by cases h
   | .mul .., _, _ => fun _ _ _ h => by cases h
+
+/-- A term is a row where its rewrite is. -/
+theorem tv_isRow {φ : String → Term} (hφ : Rename V φ) {n : Term} (hg : Good V n) :
+    n.isRow = (tv m bd φ n).isRow := by
+  by_cases hr : ∃ q tys args, n = .row q tys args
+  · obtain ⟨q, tys, args, rfl⟩ := hr
+    rfl
+  · have hr' : ∀ q tys args, n ≠ .row q tys args := fun q tys args h => hr ⟨q, tys, args, h⟩
+    rw [Term.isRow_of_ne hr', Term.isRow_of_ne (tv_row hφ n hg hr')]
 
 /-- A term as a relation, a domain atom where it is a row, has one truth
 value in the two frames. -/
@@ -388,11 +400,15 @@ theorem means_rel (hL : StateLaws σ) (hW : Walk av U F pre V V' ren used fb gb)
     try rfl
   | .isV t neg v, hs, hst, hocc, hu => by
     have ht := means_term hL hW hbd false hs hst hocc hu
+    obtain ⟨hg, he⟩ := good_term hW false hs hst
+    have hk : (t.normAt false).isRow =
+        (Term.toValues m bd ((mapT (img ren) t).normAt false)).isRow := by
+      rw [he]
+      exact tv_isRow hW.rename hg
     refine ⟨?_, ht.defined⟩
     rw [← evalRel_nf (fr F fb) (.isV t neg v) hs]
     show evalRel _ _ (.isV (t.normAt false) neg v) = evalRel _ _ (.isV _ neg v)
-    rw [evalRel_isV, evalRel_isV]
-    exact ht.means.variant neg v
+    exact evalRel_isV_sim neg v hk ht.means.type ht.means.value (ht.means.variant neg v)
   | .unchanged t, hs, hst, hocc, hu => by
     have hst' : ((Term.toValues m bd ((mapT (img ren) t).normAt false)).stable &&
         (Term.toValues m bd ((mapT (img ren) t).normAt true)).stable) = true := hst
@@ -452,14 +468,37 @@ section Range
 
 variable {av : List String} {F G : RelFrame σ.toRelSetting} {m : ReadMap}
 
-/-- A range clause and one whose binders are its own renamed and rewritten
-hold alike from each tuple the walk reaches, where their conclusions do at
-the last binder. -/
-theorem walk_map (hL : StateLaws σ) {c c2 : RangeClause} {renF : List (String × Term)} {bdF : List String}
+/-- What holds at each tuple of integers within the ranges of binders, whose
+ends have values. -/
+def eachTuple (τ : RelSetting) (P : RelFrame τ → Prop) : RelFrame τ → List Binder → Prop
+  | f, [] => P f
+  | f, b :: bs =>
+    ∃ lo hi, evalInt τ f b.lo = some lo ∧ evalInt τ f b.hi = some hi ∧
+      ∀ z, lo ≤ z → z < hi → eachTuple τ P (f.bind b.var z) bs
+
+theorem eachTuple_mono {τ : RelSetting} {P Q : RelFrame τ → Prop} (h : ∀ f, P f → Q f) :
+    ∀ (bs : List Binder) (f : RelFrame τ), eachTuple τ P f bs → eachTuple τ Q f bs
+  | [], f, hp => h f hp
+  | _ :: bs, _, ⟨lo, hi, h1, h2, h3⟩ =>
+    ⟨lo, hi, h1, h2, fun z h4 h5 => eachTuple_mono h bs _ (h3 z h4 h5)⟩
+
+theorem holdsFrom_each {τ : RelSetting} {c : RangeClause} : ∀ (bs : List Binder) (f : RelFrame τ),
+    holdsFrom τ c f bs ↔ eachTuple τ (fun g => ∀ r ∈ c.concl, concludes τ g c.guards r) f bs
+  | [], _ => Iff.rfl
+  | b :: bs, f => by
+    constructor
+    · rintro ⟨lo, hi, h1, h2, h3⟩
+      exact ⟨lo, hi, h1, h2, fun z h4 h5 => (holdsFrom_each bs (f.bind b.var z)).1 (h3 z h4 h5)⟩
+    · rintro ⟨lo, hi, h1, h2, h3⟩
+      exact ⟨lo, hi, h1, h2, fun z h4 h5 => (holdsFrom_each bs (f.bind b.var z)).2 (h3 z h4 h5)⟩
+
+/-- What holds at each tuple of a clause's binders and at each of its own
+binders renamed and rewritten is alike from each tuple the walk reaches, where
+it is at the last binder. -/
+theorem walk_map (hL : StateLaws σ) {c : RangeClause} {P Q : RelFrame σ.toRelSetting → Prop} {renF : List (String × Term)} {bdF : List String}
     (hleaf : ∀ (V V' used : List String) (fb gb : List (String × Int)),
       Walk av (usedOf av c) F c.binders V V' renF used fb gb → (∀ v, bdF.contains v = true ↔ v ∈ V') →
-      ((∀ r ∈ c.concl, concludes σ.toRelSetting (fr F fb) c.guards r) ↔
-        ∀ r ∈ c2.concl, concludes σ.toRelSetting (fr G gb) c2.guards r)) :
+      (P (fr F fb) ↔ Q (fr G gb))) :
     ∀ (bs pre : List Binder) (V V' : List String) (ren : List (String × Term)) (used : List String)
       (fb gb : List (String × Int)),
       c.binders = pre ++ bs → Walk av (usedOf av c) F pre V V' ren used fb gb → BindersShaped V bs →
@@ -467,8 +506,8 @@ theorem walk_map (hL : StateLaws σ) {c c2 : RangeClause} {renF : List (String �
       ((bindersToValues m V' (renameBinders av ren used bs).1).all fun b => b.lo.stable && b.hi.stable) = true →
       (renameBinders av ren used bs).2 = renF →
       (∀ v, bdF.contains v = true ↔ v ∈ V' ∨ v ∈ (renameBinders av ren used bs).1.map (·.var)) →
-      (holdsFrom σ.toRelSetting c (fr F fb) bs ↔
-        holdsFrom σ.toRelSetting c2 (fr G gb) (bindersToValues m V' (renameBinders av ren used bs).1))
+      (eachTuple σ.toRelSetting P (fr F fb) bs ↔
+        eachTuple σ.toRelSetting Q (fr G gb) (bindersToValues m V' (renameBinders av ren used bs).1))
   | [], pre, V, V', ren, used, fb, gb, hc, hW, _, _, _, hren, hbd => by
     have hren' : ren = renF := hren
     subst hren'
@@ -509,8 +548,8 @@ theorem walk_map (hL : StateLaws σ) {c c2 : RangeClause} {renF : List (String �
       (fun u h => hu' u (List.mem_append.2 (Or.inl (List.mem_append.2 (Or.inr h)))))
     have next : ∀ lo hi, evalInt σ.toRelSetting (fr F fb) b.lo = some lo →
         evalInt σ.toRelSetting (fr F fb) b.hi = some hi → ∀ z, lo ≤ z → z < hi →
-        (holdsFrom σ.toRelSetting c (fr F ((b.var, z) :: fb)) bs ↔
-          holdsFrom σ.toRelSetting c2 (fr G ((rv av used b, z) :: gb))
+        (eachTuple σ.toRelSetting P (fr F ((b.var, z) :: fb)) bs ↔
+          eachTuple σ.toRelSetting Q (fr G ((rv av used b, z) :: gb))
             (bindersToValues m (rv av used b :: V')
               (renameBinders av (rren ren b.var (rv av used b)) (rv av used b :: used) bs).1)) := by
       intro lo hi h1 h2 z h3 h4
@@ -529,10 +568,10 @@ theorem walk_map (hL : StateLaws σ) {c c2 : RangeClause} {renF : List (String �
         · exact Or.inr (Or.inr h)
     show (∃ lo hi, evalInt σ.toRelSetting (fr F fb) b.lo = some lo ∧
         evalInt σ.toRelSetting (fr F fb) b.hi = some hi ∧
-        ∀ z, lo ≤ z → z < hi → holdsFrom σ.toRelSetting c (fr F ((b.var, z) :: fb)) bs) ↔
+        ∀ z, lo ≤ z → z < hi → eachTuple σ.toRelSetting P (fr F ((b.var, z) :: fb)) bs) ↔
       ∃ lo hi, evalInt σ.toRelSetting (fr G gb) (Term.toValues m V' ((b.lo.substMany ren).normAt false)) = some lo ∧
         evalInt σ.toRelSetting (fr G gb) (Term.toValues m V' ((b.hi.substMany ren).normAt false)) = some hi ∧
-        ∀ z, lo ≤ z → z < hi → holdsFrom σ.toRelSetting c2 (fr G ((rv av used b, z) :: gb))
+        ∀ z, lo ≤ z → z < hi → eachTuple σ.toRelSetting Q (fr G ((rv av used b, z) :: gb))
           (bindersToValues m (rv av used b :: V')
             (renameBinders av (rren ren b.var (rv av used b)) (rv av used b :: used) bs).1)
     rw [← hlo, ← hhi]
@@ -545,6 +584,12 @@ theorem walk_map (hL : StateLaws σ) {c c2 : RangeClause} {renF : List (String �
 end Range
 
 /-! ## The two clauses -/
+
+/-- The rewrite of a guard or a conclusion of a range clause whose renaming
+avoids `av`. -/
+def rangeRel (m : ReadMap) (av : List String) (c : RangeClause) (g : Rel) : Rel :=
+  Rel.toValues m ((renameBinders av [] (usedOf av c) c.binders).1.map (·.var))
+    (mapR (img (renameBinders av [] (usedOf av c) c.binders).2) g)
 
 /-- The rewrite of a range clause whose renaming avoids `av`. -/
 def rangeValues (m : ReadMap) (av : List String) (c : RangeClause) : RangeClause :=
@@ -566,12 +611,15 @@ theorem toValues_range (m : ReadMap) (avoid : List String) (c : RangeClause) :
     rw [substR_eq_map]
   simp only [Stated.toValues, renameApart_eq, rangeValues, h]
 
-/-- A range clause of the form and its rewrite hold alike. -/
-theorem means_range (hL : StateLaws σ) {m : ReadMap} {av : List String} {F G : RelFrame σ.toRelSetting}
-    {c : RangeClause} (hF : F.bound = []) (hG : G.bound = []) (hs : StatedShaped (.range c))
-    (hst : (Stated.range (rangeValues m av c)).stable = true)
-    (hu : ∀ u ∈ (Stated.range c).readUses, UseIn av m F G u) :
-    Holds σ.toRelSetting F (.range c) ↔ Holds σ.toRelSetting G (.range (rangeValues m av c)) := by
+/-- What holds at each tuple of a range clause of the form and of its rewrite
+is alike where it is at frames in which the clause's relations are. -/
+theorem means_tuples (hL : StateLaws σ) {m : ReadMap} {av : List String} {F G : RelFrame σ.toRelSetting}
+    {c : RangeClause} {P Q : RelFrame σ.toRelSetting → Prop} (hF : F.bound = []) (hG : G.bound = [])
+    (hs : StatedShaped (.range c)) (hst : (Stated.range (rangeValues m av c)).stable = true)
+    (hu : ∀ u ∈ (Stated.range c).readUses, UseIn av m F G u)
+    (hleaf : ∀ f g : RelFrame σ.toRelSetting, (∀ r ∈ c.guards ++ c.concl, RelMeans f g r (rangeRel m av c r)) →
+      (P f ↔ Q g)) :
+    eachTuple σ.toRelSetting P F c.binders ↔ eachTuple σ.toRelSetting Q G (rangeValues m av c).binders := by
   obtain ⟨hsb, hsr⟩ := hs
   have hst' : ((rangeValues m av c).binders.all (fun b => b.lo.stable && b.hi.stable) &&
       (rangeValues m av c).guards.all Rel.stable && (rangeValues m av c).concl.all Rel.stable) = true := hst
@@ -579,38 +627,74 @@ theorem means_range (hL : StateLaws σ) {m : ReadMap} {av : List String} {F G : 
   obtain ⟨⟨hstb, hstg⟩, hstc⟩ := hst'
   have hu' : ∀ u ∈ binderUses [] c.binders ++ (c.guards ++ c.concl).flatMap (Rel.readUses c.binders),
       UseIn av m F G u := hu
-  have key := walk_map (av := av) (F := F) (G := G) (m := m) hL (c := c) (c2 := rangeValues m av c)
+  have key := walk_map (av := av) (F := F) (G := G) (m := m) hL (c := c) (P := P) (Q := Q)
     (renF := (renameBinders av [] (usedOf av c) c.binders).2)
     (bdF := (renameBinders av [] (usedOf av c) c.binders).1.map (·.var))
     (fun V V' used fb gb hW hbd => by
       have hW' := hW.congr (W := c.binders.map (·.var)) (fun x => (hW.vars x).symm)
-      let T : Rel → Rel := fun g =>
-        Rel.toValues m ((renameBinders av [] (usedOf av c) c.binders).1.map (·.var))
-          (mapR (img (renameBinders av [] (usedOf av c) c.binders).2) g)
-      have hr : ∀ g ∈ c.guards ++ c.concl, RelMeans (fr F fb) (fr G gb) g (T g) := by
-        intro g hg
-        have hT : (T g).stable = true := by
-          rcases List.mem_append.1 hg with h | h
-          · have hm : T g ∈ (rangeValues m av c).guards := List.mem_map.2 ⟨g, h, rfl⟩
-            exact List.all_eq_true.1 hstg _ hm
-          · have hm : T g ∈ (rangeValues m av c).concl := List.mem_map.2 ⟨g, h, rfl⟩
-            exact List.all_eq_true.1 hstc _ hm
-        exact means_rel hL hW' hbd g (hsr g hg) hT (fun y hy => used_guard hg hy)
-          (fun u h => hu' u (List.mem_append.2 (Or.inr (List.mem_flatMap.2 ⟨g, hg, h⟩))))
-      have hcon : ∀ r ∈ c.concl, (concludes σ.toRelSetting (fr F fb) c.guards r ↔
-          concludes σ.toRelSetting (fr G gb) (rangeValues m av c).guards (T r)) := fun r h =>
-        concludes_congr (T := T) (fun x hx => hr x (List.mem_append.2 (Or.inl hx)))
-          (hr r (List.mem_append.2 (Or.inr h)))
-      constructor
-      · intro h r' hr'
-        obtain ⟨r, hrm, rfl⟩ := List.mem_map.1 hr'
-        exact (hcon r hrm).1 (h r hrm)
-      · intro h r hrm
-        exact (hcon r hrm).2 (h _ (List.mem_map.2 ⟨r, hrm, rfl⟩)))
+      refine hleaf _ _ fun g hg => ?_
+      have hT : (rangeRel m av c g).stable = true := by
+        rcases List.mem_append.1 hg with h | h
+        · have hm : rangeRel m av c g ∈ (rangeValues m av c).guards := List.mem_map.2 ⟨g, h, rfl⟩
+          exact List.all_eq_true.1 hstg _ hm
+        · have hm : rangeRel m av c g ∈ (rangeValues m av c).concl := List.mem_map.2 ⟨g, h, rfl⟩
+          exact List.all_eq_true.1 hstc _ hm
+      exact means_rel hL hW' hbd g (hsr g hg) hT (fun y hy => used_guard hg hy)
+        (fun u h => hu' u (List.mem_append.2 (Or.inr (List.mem_flatMap.2 ⟨g, hg, h⟩)))))
     c.binders [] [] [] [] (usedOf av c) [] [] rfl (Walk.start hF) hsb
     (fun u h => hu' u (List.mem_append.2 (Or.inl h))) hstb rfl (fun v => by simp)
   rw [fr_self hF, fr_self hG] at key
   exact key
+
+/-- A range clause of the form and its rewrite hold alike. -/
+theorem means_range (hL : StateLaws σ) {m : ReadMap} {av : List String} {F G : RelFrame σ.toRelSetting}
+    {c : RangeClause} (hF : F.bound = []) (hG : G.bound = []) (hs : StatedShaped (.range c))
+    (hst : (Stated.range (rangeValues m av c)).stable = true)
+    (hu : ∀ u ∈ (Stated.range c).readUses, UseIn av m F G u) :
+    Holds σ.toRelSetting F (.range c) ↔ Holds σ.toRelSetting G (.range (rangeValues m av c)) := by
+  refine (holdsFrom_each c.binders F).trans (Iff.trans ?_ (holdsFrom_each (rangeValues m av c).binders G).symm)
+  refine means_tuples hL hF hG hs hst hu fun f g hr => ?_
+  have hcon : ∀ r ∈ c.concl, (concludes σ.toRelSetting f c.guards r ↔
+      concludes σ.toRelSetting g (rangeValues m av c).guards (rangeRel m av c r)) := fun r h =>
+    concludes_congr (T := rangeRel m av c) (fun x hx => hr x (List.mem_append.2 (Or.inl hx)))
+      (hr r (List.mem_append.2 (Or.inr h)))
+  constructor
+  · intro h r' hr'
+    obtain ⟨r, hrm, rfl⟩ := List.mem_map.1 hr'
+    exact (hcon r hrm).1 (h r hrm)
+  · intro h r hrm
+    exact (hcon r hrm).2 (h _ (List.mem_map.2 ⟨r, hrm, rfl⟩))
+
+/-- That a range clause's conclusions hold at each tuple its guards do,
+whether or not its reads are defined there. -/
+def Owed (τ : RelSetting) (f : RelFrame τ) (c : RangeClause) : Prop :=
+  eachTuple τ (fun g => ∀ r ∈ c.concl, (∀ x ∈ c.guards, evalRel τ g x = some true) → evalRel τ g r = some true) f
+    c.binders
+
+theorem Owed.holds {τ : RelSetting} {f : RelFrame τ} {c : RangeClause} (h : Owed τ f c) : Holds τ f (.range c) :=
+  (holdsFrom_each c.binders f).2 (eachTuple_mono (fun _ h r hr _ hg => h r hr hg) _ _ h)
+
+/-- What a range clause of the form owes and what its rewrite does hold alike. -/
+theorem means_owed (hL : StateLaws σ) {m : ReadMap} {av : List String} {F G : RelFrame σ.toRelSetting}
+    {c : RangeClause} (hF : F.bound = []) (hG : G.bound = []) (hs : StatedShaped (.range c))
+    (hst : (Stated.range (rangeValues m av c)).stable = true)
+    (hu : ∀ u ∈ (Stated.range c).readUses, UseIn av m F G u) :
+    Owed σ.toRelSetting F c ↔ Owed σ.toRelSetting G (rangeValues m av c) := by
+  refine means_tuples hL hF hG hs hst hu fun f g hr => ?_
+  have hg : (∀ x ∈ c.guards, evalRel σ.toRelSetting f x = some true) ↔
+      ∀ x ∈ (rangeValues m av c).guards, evalRel σ.toRelSetting g x = some true := by
+    constructor
+    · intro h x hx
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
+      exact (hr y (List.mem_append.2 (Or.inl hy))).1.symm.trans (h y hy)
+    · intro h x hx
+      exact (hr x (List.mem_append.2 (Or.inl hx))).1.trans (h _ (List.mem_map.2 ⟨x, hx, rfl⟩))
+  constructor
+  · intro h r' hr' hx
+    obtain ⟨r, hrm, rfl⟩ := List.mem_map.1 hr'
+    exact (hr r (List.mem_append.2 (Or.inr hrm))).1.symm.trans (h r hrm (hg.2 hx))
+  · intro h r hrm hx
+    exact (hr r (List.mem_append.2 (Or.inr hrm))).1.trans (h _ (List.mem_map.2 ⟨r, hrm, rfl⟩) (hg.1 hx))
 
 theorem mapR_name : ∀ R : Rel, mapR (img []) R = R := by
   have h : img [] = Term.name := funext fun y => img_none rfl

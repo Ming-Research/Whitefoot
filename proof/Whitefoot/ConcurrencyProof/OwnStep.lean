@@ -42,6 +42,11 @@ theorem begin_strands {m n : Machine P} {y : StrandId} {o : ObjId} (ok : beginSt
     | (cases ok; done)
     | (cases ok; rw [Machine.emit_strands] <;> rfl)
 
+theorem begins_strands {m n : Machine P} {y : StrandId} {os : List ObjId}
+    (ok : beginStatements m y os = .ok n) : n.strands = m.strands :=
+  beginStatements_keeps (R := fun u => u.strands = m.strands)
+    (fun _ kept one => (begin_strands one).trans kept) rfl ok
+
 theorem close_strands {m n : Machine P} {y : StrandId} {hs : List ObjId} {h d : Place} {ps : List Pending}
     (ok : Kernel.close m y hs h d = .ok (n, ps)) : n.strands = m.strands := by
   simp only [Kernel.close] at ok
@@ -71,7 +76,7 @@ theorem complete_strands {y : StrandId} (os : List ObjId) :
         rw [← ok.1, ih h2, endHandle_strands h1, Machine.emit_strands]
 
 theorem reduceCell_strands {m n : Machine P} {y : StrandId} {r : StrandReach} {acts : List ActId}
-    {i : Nat} {cl : Cell} (ok : reduceCell m y r acts i cl = .ok n) : n.strands = m.strands := by
+    {cl : CellPart} (ok : reduceCell m y r acts cl = .ok n) : n.strands = m.strands := by
   simp only [reduceCell] at ok
   repeat' split at ok
   all_goals first
@@ -79,20 +84,10 @@ theorem reduceCell_strands {m n : Machine P} {y : StrandId} {r : StrandReach} {a
     | (rw [lifecycleWrite_strands ok, Machine.emit_strands])
     | (cases ok; exact Machine.emit_strands _ _ _)
 
-theorem reduceCells_strands {y : StrandId} {r : StrandReach} {acts : List ActId} (cells : List Cell) :
-    ∀ {m n : Machine P} {i : Nat}, reduceCells m y r acts i cells = .ok n → n.strands = m.strands := by
-  induction cells with
-  | nil =>
-    intro m n i ok
-    simp only [reduceCells, Except.ok.injEq] at ok
-    rw [ok]
-  | cons cl cs ih =>
-    intro m n i ok
-    cases h1 : reduceCell m y r acts i cl with
-    | error e => simp [reduceCells, h1] at ok
-    | ok m1 =>
-      simp only [reduceCells, h1] at ok
-      rw [ih ok, reduceCell_strands h1]
+theorem reduceCells_strands {y : StrandId} {r : StrandReach} {acts : List ActId} (cells : List Cell)
+    {m n : Machine P} {i : Nat} (ok : reduceCells m y r acts i cells = .ok n) : n.strands = m.strands :=
+  reduceCells_keeps (R := fun n => n.strands = m.strands) ok (fun _ _ => Machine.emit_strands _ _ _)
+    (fun _ _ _ _ g first => (reduceCell_strands first).trans g)
 
 theorem joinResults_strands {y : StrandId} {r : StrandReach} (ids : List StrandId) :
     ∀ {m n : Machine P}, joinResults m y r ids = .ok n → n.strands = m.strands := by
@@ -260,15 +255,15 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
       split at ok
       · cases ok
       · cases ok
-        exact (h.keep ((h.rel.emit _ _).drop act) (Machine.emit_strands _ _ _)).set r hs hid
-          (.of_frames hsteps hfr)
-  row := fun h ok => h.keep ((frameWalk c env s).row h.rel ok)
+        exact (h.keep ((h.rel.emit _ _).drop act ⟨x, hs, .inl ⟨_, hp⟩⟩)
+          (Machine.emit_strands _ _ _)).set r hs hid (.of_frames hsteps hfr)
+  row := fun h ok src => h.keep ((frameWalk c env s).row h.rel ok src)
     (by rw [Machine.noteClaims_strands, Machine.emit_strands])
-  set := fun h hs hid _ fr _ adv _ => h.set (h.rel.set hs hid fr) hs hid adv
-  emit := fun h q => h.keep ((frameWalk c env s).emit h.rel q) (Machine.emit_strands _ _ _)
+  set := fun h hs hid _ fr _ adv _ _ => h.set (h.rel.set hs hid fr) hs hid adv
+  emit := fun h q still => h.keep ((frameWalk c env s).emit h.rel q still) (Machine.emit_strands _ _ _)
   ended := fun h => h.keep ((frameWalk c env s).ended h.rel) rfl
-  drop := fun h owed => h.keep ((frameWalk c env s).drop h.rel owed) rfl
-  write := fun h ok => h.keep ((frameWalk c env s).write h.rel ok) (lifecycleWrite_strands ok)
+  drop := fun h owed left => h.keep ((frameWalk c env s).drop h.rel owed left) rfl
+  write := fun h ok own => h.keep ((frameWalk c env s).write h.rel ok own) (lifecycleWrite_strands ok)
   counts := fun h ho ha hs hc => h.keep ((frameWalk c env s).counts h.rel ho ha hs hc) rfl
   call := fun h ho hx => h.keep ((frameWalk c env s).call h.rel ho hx)
     (by rw [setCounts_strands, Machine.emit_strands] <;> rfl)
@@ -283,19 +278,21 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
     rw [Machine.emit_strands, setCounts_strands] <;> rfl
   launch := fun h ho hx => Kept.launch ho hx _ _ _ _ _ _ _ h
   inOrder := fun h ho hx => h.keep ((frameWalk c env s).inOrder h.rel ho hx) (inOrderMembers_strands _ _ _ _ _)
-  create := fun h ho ok source => h.keep ((frameWalk c env s).create h.rel ho ok source)
+  create := fun h ho ok source own first => h.keep ((frameWalk c env s).create h.rel ho ok source own first)
     (by rw [setCounts_strands, create_strands ok])
-  share := fun h ok => h.keep ((frameWalk c env s).share h.rel ok) (share_strands ok)
-  close := fun h ok hs hid hp fr adv hm same =>
-    (h.keep (h.rel.close ok) (close_strands ok)).set ((frameWalk c env s).close h.rel ok hs hid hp fr adv hm same)
+  share := fun h ok own src => h.keep ((frameWalk c env s).share h.rel ok own src) (share_strands ok)
+  close := fun h ok hs hid hp fr adv hm same own reach take =>
+    (h.keep (h.rel.close ok) (close_strands ok)).set
+      ((frameWalk c env s).close h.rel ok hs hid hp fr adv hm same own reach take)
       hs hid adv
-  begin := fun h ok => h.keep ((frameWalk c env s).begin h.rel ok) (begin_strands ok)
-  complete := fun h ok hs hid hp fr adv hm same =>
+  begin := fun h ok src => h.keep ((frameWalk c env s).begin h.rel ok src) (begin_strands ok)
+  complete := fun h ok hs hid hp fr adv hm same take =>
     (h.keep (FrameStep.Rel.complete h.rel ok) (complete_strands _ ok)).set
-      ((frameWalk c env s).complete h.rel ok hs hid hp fr adv hm same) hs hid adv
-  reduce := fun h ok => h.keep ((frameWalk c env s).reduce h.rel ok) (reduceCells_strands _ ok)
-  results := fun h ok => h.keep ((frameWalk c env s).results h.rel ok) (joinResults_strands _ ok)
+      ((frameWalk c env s).complete h.rel ok hs hid hp fr adv hm same take) hs hid adv
+  reduce := fun h ok own => h.keep ((frameWalk c env s).reduce h.rel ok own) (reduceCells_strands _ ok)
+  results := fun h ok own => h.keep ((frameWalk c env s).results h.rel ok own) (joinResults_strands _ ok)
   commit := fun h => h.keep ((frameWalk c env s).commit h.rel) rfl
+  note := fun h => h.keep ((frameWalk c env s).note h.rel) rfl
 
 /-! ## The host's steps -/
 
@@ -345,7 +342,7 @@ theorem strandIds_nodup {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine
     (reach : Reaches c env (Machine.start c) m) : (m.strands.map (·.id)).Nodup := by
   have key := reaches_invariant (c := c) (env := env) (m₀ := Machine.start c)
     (fun m : Machine P => Inv m ∧ (m.strands.map (·.id)).Nodup)
-    ⟨inv_start c, by simp [Machine.start, List.nodup_cons]⟩
+    ⟨inv_start c, by simp [Machine.start, Machine.startAt, List.nodup_cons]⟩
     (fun m m' src _ h step => by
       cases src with
       | strand s =>

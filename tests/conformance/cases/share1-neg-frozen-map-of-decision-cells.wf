@@ -1,0 +1,7 @@
+fn seal(value: ConcurrentHashMap<DecisionCell>) -> result: Frozen<ConcurrentHashMap<DecisionCell>> pure {
+  return frozen_new::<ConcurrentHashMap<DecisionCell>>(value: move value);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

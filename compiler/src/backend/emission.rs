@@ -453,7 +453,7 @@ pub(crate) struct Entity {
     pub(crate) linkage: Linkage,
     pub(crate) global: bool,
     /// Immutable dependency-free data replicated privately in each using
-    /// fragment rather than promoted to cross-fragment linkage [STOR-7].
+    /// fragment rather than promoted to cross-fragment linkage [EXEC-1].
     pub(crate) fragment_local: bool,
     pub(crate) references: References,
 }
@@ -634,7 +634,7 @@ impl Module {
         });
     }
     /// Emit dependency-free immutable data with private storage in every
-    /// emitted fragment that uses it [STOR-7]. No address identity is promised.
+    /// emitted fragment that uses it [EXEC-1]. No address identity is promised.
     pub(crate) fn fragment_local_constant(
         &mut self,
         name: String,

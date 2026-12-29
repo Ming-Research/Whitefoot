@@ -18,7 +18,8 @@ use crate::semantic::kernel::state::values::{Node, ValueId};
 
 use super::invariants::walk;
 use super::{SPREAD, checked, each_invariant, formed, invariant_point, joined, over_values, the_join, values_of};
-use crate::semantic::kernel::relation::recording::{FormationRecord, Site};
+use crate::semantic::kernel::relation::Site;
+use crate::semantic::kernel::relation::recording::FormationRecord;
 use crate::semantic::kernel::state::recording::KeptForm;
 
 /// One deterministic stream of small numbers.
@@ -37,7 +38,7 @@ impl Stream {
 
 /// Whether `relation` holds where each value has the integer `value` gives
 /// it; `None` where it names a value `value` does not give, or a domain atom.
-fn holds(relation: &Relation<ValueId>, value: &impl Fn(ValueId) -> Option<i128>) -> Option<bool> {
+pub(super) fn holds(relation: &Relation<ValueId>, value: &impl Fn(ValueId) -> Option<i128>) -> Option<bool> {
     Some(match relation {
         Relation::True => true,
         Relation::False => false,
@@ -56,6 +57,7 @@ fn holds(relation: &Relation<ValueId>, value: &impl Fn(ValueId) -> Option<i128>)
             }
             any
         }
+        Relation::Xor(sides) => holds(&sides[0], value)? != holds(&sides[1], value)?,
         Relation::Atom(Atom::Compare(atom)) => {
             let mut sum = atom.constant().small()?;
             for (key, coefficient) in atom.terms() {
@@ -67,14 +69,14 @@ fn holds(relation: &Relation<ValueId>, value: &impl Fn(ValueId) -> Option<i128>)
                 CompareOp::Ne => sum != 0,
             }
         }
-        Relation::Atom(Atom::Domain(_)) => return None,
+        Relation::Atom(Atom::Domain(_) | Atom::Whole(_)) => return None,
     })
 }
 
 /// Whether a fact holds under the valuation; `None` as for [`holds`].
-fn fact_holds(fact: &Fact, value: &impl Fn(ValueId) -> Option<i128>) -> Option<bool> {
+pub(super) fn fact_holds(fact: &Fact, value: &impl Fn(ValueId) -> Option<i128>) -> Option<bool> {
     match fact {
-        Fact::Relation(relation) | Fact::Bound { relation, .. } => holds(relation, value),
+        Fact::Relation(relation) | Fact::Bound { relation } | Fact::Measured { relation } => holds(relation, value),
         Fact::Selection {
             value: of,
             selected: Selected::Integer(integer),
@@ -89,7 +91,7 @@ fn fact_holds(fact: &Fact, value: &impl Fn(ValueId) -> Option<i128>) -> Option<b
 
 /// Whether a carried form holds under the valuation; `None` where it names
 /// a value the valuation does not give.
-fn carried_holds(carried: &Carried, value: &impl Fn(ValueId) -> Option<i128>) -> Option<bool> {
+pub(super) fn carried_holds(carried: &Carried, value: &impl Fn(ValueId) -> Option<i128>) -> Option<bool> {
     let small = |number: &Num| match number {
         Num::Small(number) => Some(*number),
         Num::Big(_) => None,
@@ -433,8 +435,7 @@ impl Combination {
         }
     }
 
-    /// The relation the formation gives it: `bxor` is the disjunction of its
-    /// two ways to hold.
+    /// The relation the formation gives it.
     fn relation(&self, a: ValueId, b: ValueId) -> Relation<ValueId> {
         let not = |inner| Relation::Not(Box::new(inner));
         match self {
@@ -443,10 +444,7 @@ impl Combination {
             Self::Bor(left, right) => Relation::Or(vec![left.relation(a, b), right.relation(a, b)]),
             Self::Bxor(left, right) => {
                 let (left, right) = (left.relation(a, b), right.relation(a, b));
-                Relation::Or(vec![
-                    Relation::And(vec![left.clone(), not(right.clone())]),
-                    Relation::And(vec![not(left), right]),
-                ])
+                Relation::xor(left, right)
             }
             Self::Bnot(inner) => not(inner.relation(a, b)),
         }

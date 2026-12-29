@@ -2,9 +2,41 @@
 
 use super::RepairPair;
 
+/// A const argument is a bare decimal, whatever suffix its value would take
+/// elsewhere [CONST-1, GRAM-3]; its digits alone are the argument where the
+/// parameter's type holds the value.
+pub(super) const SUFFIXED_CONST_ARGUMENT: RepairPair = RepairPair {
+    name: "syntax-suffixed-const-argument.wf",
+    rejected: br#"fn capacity_of<const n: u64>() -> r: u64 pure {
+  return n;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let four = capacity_of::<4_u64>();
+  let same = four == 4_u64;
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+    rule: "GRAM-3",
+    sentences: &[
+        "\n  mechanical_fix: write a const argument's decimal digits without a type suffix, as `4` for `4_u64`, provided the value lies in the range of the parameter's type [CONST-1]\n",
+    ],
+    repaired: &[br#"fn capacity_of<const n: u64>() -> r: u64 pure {
+  return n;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let four = capacity_of::<4>();
+  let same = four == 4_u64;
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+};
+
 pub(super) const COMMON_SYNTAX: &[RepairPair] = &[
+    SUFFIXED_CONST_ARGUMENT,
     RepairPair {
-        // [FN-9] return a tracked place; the widening operations are
+        // [REL-3] return a tracked place; the widening operations are
         // preceding body lets, matching the contract definition chain.
         name: "syntax-nested-call-contract-define.wf",
         rejected: br#"fn widen(value: u8) -> result: u64 pure contract {
@@ -22,7 +54,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "GRAM-9",
         sentences: &[
-            "\n  mechanical_fix: if the inner operation is a non-consuming, pure, total form admitted by [FN-8], bind it with a fresh preceding `define` in this contract block and use that binder in the atom position; for example, split `define wide = cvt::<u32, u64>(cvt::<u8, u32>(value));` into `define inner = cvt::<u8, u32>(value); define wide = cvt::<u32, u64>(inner);` [GRAM-2, GRAM-9]\n",
+            "]: UnexpectedToken\n",
+            "\n  mechanical_fix: bind the inner operation with a preceding `define` of this contract block, an affine expression or a call of a total operation, and write its name in the atom position: split `define wide = cvt::<u32, u64>(cvt::<u8, u32>(value));` into `define inner = cvt::<u8, u32>(value); define wide = cvt::<u32, u64>(inner);` [REL-1, GRAM-9]\n",
         ],
         repaired: &[br#"fn widen(value: u8) -> result: u64 pure contract {
   define inner = cvt::<u8, u32>(value);
@@ -42,7 +75,7 @@ fn main() -> status: std::process::ExitStatus pure {
     RepairPair {
         // The outer call is an affine factor; its argument is atom-only, so
         // the inner `cvt ::` start reaches DIAG-1 row 2, not an earlier error.
-        // Hoisting it would lose the clause-local payload [TYPE-6, FN-9].
+        // Hoisting it would lose the clause-local payload [TYPE-6, REL-3].
         // Direct widening is an accepted control, not an emitted repair.
         name: "syntax-nested-call-routed-payload-no-hoist.wf",
         rejected: br#"fn wrapped(value: u8) -> result: Option<u8> pure contract {
@@ -478,7 +511,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "GRAM-4",
+        rule: "REL-1",
         sentences: &[
             "\n  mechanical_fix: name this loop-header relation as `invariant name: left <= right`, with a fresh lowercase name before the colon [GRAM-4]\n",
         ],
@@ -517,7 +550,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "GRAM-4",
         sentences: &[
-            "\n  mechanical_fix: write named field binders as `Variant(field: binder)` in declared field order, for example `Some(value: x)`; a final `..` covers omitted fields [GRAM-10]\n",
+            "\n  mechanical_fix: write named field binders as `Variant(field: binder)` in declared field order, for example `Some(value: x)`; a final `..` covers omitted fields [GRAM-8]\n",
         ],
         repaired: &[
             br#"fn value() -> result: u32 pure {
@@ -668,7 +701,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "GRAM-5",
         sentences: &[
-            "\n  mechanical_fix: write `band(a, b)` for boolean conjunction and `bor(a, b)` for boolean disjunction; both operations are eager, so bind computed operands first with `let` in a body, or with preceding `define` bindings in a contract definition initializer when [FN-8] admits those operations [OP-1, GRAM-5, GRAM-9]\n",
+            "]: UnexpectedToken\n",
+            "\n  mechanical_fix: there is no `&&`: over values write `band(a, b)`, whose operands are atoms, so bind a computed one first with `let`; over relations, in a contract, an invariant or a range clause, write `band(a, b)`, whose operands are relations, nested to any depth [OP-17, REL-1, GRAM-9]\n",
         ],
         repaired: &[br#"fn value() -> result: Bool pure {
   let a = True();
@@ -694,13 +728,13 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "GRAM-9",
+        rule: "REL-1",
         sentences: &[
-            "\n  mechanical_fix: if the operations are admitted by [FN-8], split this definition initializer into preceding definitions with fresh binders and pass each binder as the operand; each initializer has one operation over two atoms [GRAM-2, GRAM-6, GRAM-9]\n",
+            "]: UnexpectedToken\n",
+            "\n  mechanical_fix: a contract computes with exact `+`, `-` and `*` over the integers, whose values no type bounds, and with no other infix operation: write the exact operation here, and keep this one for the body [REL-1, REL-2]\n",
         ],
         repaired: &[br#"fn bounded(x: u32) -> result: u32 pure contract {
-  define subtotal = 0_u32 +wrap 1_u32;
-  define total = subtotal +wrap 2_u32;
+  define total = 0_u32 + 1_u32 + 2_u32;
   requires x <= total;
 } {
   return x;
@@ -730,9 +764,10 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "GRAM-5",
+        rule: "REL-1",
         sentences: &[
-            "\n  mechanical_fix: a range clause admits no call, so `band` is not available there; join Bool tests with commas, each a variant relation testing one Bool datum, as in `when nodes^[k] is True, flags^[k] is True:`, and the same commas join conclusions [RANGE-1, GRAM-5]\n",
+            "]: UnexpectedToken\n",
+            "\n  mechanical_fix: there is no `&&`: over values write `band(a, b)`, whose operands are atoms, so bind a computed one first with `let`; over relations, in a contract, an invariant or a range clause, write `band(a, b)`, whose operands are relations, nested to any depth [OP-17, REL-1, GRAM-9]\n",
         ],
         repaired: &[br#"struct Node {
   live: Bool;

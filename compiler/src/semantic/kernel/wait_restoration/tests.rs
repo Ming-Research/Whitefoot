@@ -336,7 +336,7 @@ fn a_queue_obligation_reaches_the_join_inside_the_starting_loop() {
 }
 
 #[test]
-fn a_scalar_field_supplies_the_initial_fact_missing_through_a_frozen_value() {
+fn a_frozen_value_supplies_the_initial_fact_as_a_scalar_field_does() {
     let source = include_str!("../../../../../tests/conformance/cases/share1-pos-frozen-read-in-guard.wf");
     let scalar = source.replace("root: Frozen<u8>;", "root: u8;")
         .replace("  let root = frozen_new::<u8>(value: 7_u8);\n", "")
@@ -344,9 +344,10 @@ fn a_scalar_field_supplies_the_initial_fact_missing_through_a_frozen_value() {
         .replace("value: move state", "value: state")
         .replace("registry^.root.inner", "registry^.root");
     let rewritten = crate::SourceInput::new("frozen_guard_rewrite.wf", scalar.as_bytes());
-    crate::check_under(&[rewritten], crate::CompilerLimits::default(), crate::RuleSet::Draft)
-        .expect("the scalar rewrite also passes the draft front end");
-    for (source, rejects) in [(source, true), (scalar.as_str(), false)] {
+    crate::check(&[rewritten], crate::CompilerLimits::default())
+        .expect("the scalar rewrite also passes the front end");
+    let other = source.replace("value: 7_u8", "value: 8_u8");
+    for (source, rejects) in [(source, false), (scalar.as_str(), false), (other.as_str(), true)] {
         let forms = forms(source, &[]);
         let assessment = assess_forms(forms);
         assert_eq!(assessment.annotations.len(), 1);
@@ -365,7 +366,22 @@ fn a_scalar_field_supplies_the_initial_fact_missing_through_a_frozen_value() {
 
 #[test]
 fn a_guard_on_one_target_does_not_declare_a_condition_on_another_target() {
-    let source = include_str!("../../../../../tests/conformance/cases/eff5-pos-contract-atomic-disjoint-fields.wf");
+    let source = "fn caller() -> result: unit pure waits {
+  let source = std::time::cancel_source();
+  let watch = std::time::cancel_watch(source: &source);
+  let stop = std::time::cancel_state(watch: &watch);
+  let initial = False();
+  let ready = shared_new::<Bool>(value: initial);
+  atomic work = &ready, state = &stop when work^ {
+    set work^ = state^.fired;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+";
     let forms = forms(source, &["caller"]);
     let [form] = forms.as_slice() else { panic!("one caller") };
     let sites = wait_sites(&form.form, &form.function).expect("the caller's wait sites");

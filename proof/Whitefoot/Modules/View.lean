@@ -146,7 +146,8 @@ def DeclKind.domain : DeclKind → Domain
 
 /-- A token of a written signature as MOD-15 compares it: a written path, a
 binder or local name (a parameter, a generic parameter, a contract-local
-binder or a contract definition), or any other token as written. -/
+binder or a contract definition), or any other token as written. A generic
+literal is its text through the `_` and then the type its suffix names. -/
 inductive STok where
   | path (p : Path)
   | binder (name : String)
@@ -269,8 +270,10 @@ structure FnSigW where
 (`kind` empty) with its bound as written, a TYPEID or a capability bound; a
 const parameter (`"const"`) with its written integer type; a function
 parameter (`"fn"`) with its signature, when the view holds it; or a group
-introduction (`"interface"`) with the interface's path and the binders it
-writes for the interface's header parameters, in order. -/
+introduction (`"interface"`) with the interface's path and the arguments it
+writes for the interface's header parameters: in `binders` those that are one
+name, one literal or one primitive type's keyword, in order, and in `others`
+every other argument at its position, which is no fresh binder [FN-3]. -/
 structure Generic where
   name : String
   kind : String := ""
@@ -282,6 +285,7 @@ structure Generic where
   declaration's and the record has no separate use for it. -/
   groupSite : Option Site := none
   binders : List String := []
+  others : List (Nat × TyW) := []
   /-- The complete written parameter, including its signature or group arguments. -/
   site : Option Site := none
   deriving Repr, BEq, DecidableEq, Inhabited
@@ -532,30 +536,25 @@ structure MemberView where
   site : Site
   deriving Repr, BEq, DecidableEq, Inhabited
 
-/-- A subscript's offset atom or a range step's bound, as written: a decimal
-literal or a name. -/
-inductive IndexW where
-  | lit (n : Nat)
-  | name (s : String)
-  deriving Repr, BEq, DecidableEq, Inhabited
-
+mutual
 /-- A step of a written place, `psuffix` [GRAM-5]: a field suffix (a field,
 a measure, a window part or the page selector, which the base's type tells
-apart), a payload step, a subscript, a range step, or the referent step `^`. -/
+apart), a payload step, a subscript with its offset atom, a range step with
+its two bounds, or the referent step `^`. -/
 inductive PStep where
   | field (name : String)
   | payload (variant field : String)
-  | index (i : IndexW)
-  | range (lo hi : IndexW)
+  | index (i : AtomW)
+  | range (lo hi : AtomW)
   | referent
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, Inhabited
 
 /-- A written place: its base name and its steps, in order. -/
 structure PlaceW where
   base : String
   steps : List PStep := []
   site : Site
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, Inhabited
 
 /-- An atom [GRAM-5]: a literal with its suffix (a written type, empty for
 the unit literal), a place read, a `move` of a place, or a borrow `&place`. -/
@@ -564,7 +563,64 @@ inductive AtomW where
   | read (p : PlaceW)
   | move (p : PlaceW)
   | borrow (p : PlaceW)
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, Inhabited
+end
+
+mutual
+/-- Equality of steps, places and atoms, constructor by constructor: Lean's
+`DecidableEq` deriving does not cover mutual types. -/
+def PStep.decEq : (a b : PStep) → Decidable (a = b)
+  | .field a, .field b => if h : a = b then isTrue (by rw [h]) else isFalse (by simp [h])
+  | .payload a c, .payload b d =>
+    if h : a = b ∧ c = d then isTrue (by rw [h.1, h.2]) else isFalse (by simpa using h)
+  | .index a, .index b =>
+    match AtomW.decEq a b with
+    | isTrue h => isTrue (by rw [h])
+    | isFalse h => isFalse (by simp [h])
+  | .range a c, .range b d =>
+    match AtomW.decEq a b, AtomW.decEq c d with
+    | isTrue h, isTrue k => isTrue (by rw [h, k])
+    | isFalse h, _ => isFalse (by simp [h])
+    | _, isFalse k => isFalse (by simp [k])
+  | .referent, .referent => isTrue rfl
+  | .field _, .payload .. | .field _, .index _ | .field _, .range .. | .field _, .referent
+  | .payload .., .field _ | .payload .., .index _ | .payload .., .range .. | .payload .., .referent
+  | .index _, .field _ | .index _, .payload .. | .index _, .range .. | .index _, .referent
+  | .range .., .field _ | .range .., .payload .. | .range .., .index _ | .range .., .referent
+  | .referent, .field _ | .referent, .payload .. | .referent, .index _ | .referent, .range .. => isFalse nofun
+
+def PStep.decEqList : (a b : List PStep) → Decidable (a = b)
+  | [], [] => isTrue rfl
+  | a :: as, b :: bs =>
+    match PStep.decEq a b, PStep.decEqList as bs with
+    | isTrue h, isTrue k => isTrue (by rw [h, k])
+    | isFalse h, _ => isFalse (by simp [h])
+    | _, isFalse k => isFalse (by simp [k])
+  | [], _ :: _ | _ :: _, [] => isFalse nofun
+
+def PlaceW.decEq : (a b : PlaceW) → Decidable (a = b)
+  | ⟨a, as, s⟩, ⟨b, bs, t⟩ =>
+    match PStep.decEqList as bs with
+    | isTrue k =>
+      if h : a = b ∧ s = t then isTrue (by rw [h.1, h.2, k])
+      else isFalse (by simp; intro x _ y; exact h ⟨x, y⟩)
+    | isFalse k => isFalse (by simp [k])
+
+def AtomW.decEq : (a b : AtomW) → Decidable (a = b)
+  | .lit a t s, .lit b u r =>
+    if h : a = b ∧ t = u ∧ s = r then isTrue (by rw [h.1, h.2.1, h.2.2]) else isFalse (by simpa using h)
+  | .read a, .read b | .move a, .move b | .borrow a, .borrow b =>
+    match PlaceW.decEq a b with
+    | isTrue h => isTrue (by rw [h])
+    | isFalse h => isFalse (by simp [h])
+  | .lit .., .read _ | .lit .., .move _ | .lit .., .borrow _ | .read _, .lit .. | .read _, .move _
+  | .read _, .borrow _ | .move _, .lit .. | .move _, .read _ | .move _, .borrow _ | .borrow _, .lit ..
+  | .borrow _, .read _ | .borrow _, .move _ => isFalse nofun
+end
+
+instance : DecidableEq PStep := PStep.decEq
+instance : DecidableEq PlaceW := PlaceW.decEq
+instance : DecidableEq AtomW := AtomW.decEq
 
 /-- A written call [GRAM-5]: its callee, the type arguments written bare
 after a type name (`Pair<u8>(...)`, `E<u8>::V(...)`), the member or variant
@@ -834,7 +890,10 @@ def DeclView.localDecls (d : DeclView) : List LocalName :=
     let fields (bs : List (String × String)) (sort : LocalSort) (inner : Nat) (site : Site) : List LocalName :=
       (numbered bs).map fun (k, (fld, b)) =>
         { name := b, domain := some .value, sort, pos := .stmt i s.scope inner,
-          field := some (fld, (bs.take k).map (·.2)), site }
+          field := match sort with
+            | .armBinder => some (fld, (bs.take k).map (·.2))
+            | _ => none,
+          site }
     let labelOf (l : Option String) (inner : Nat) : List LocalName :=
       match l with
       | some x => [{ name := x, domain := none, sort := .label, pos := .stmt i s.scope inner, site := s.site }]
@@ -902,14 +961,13 @@ structure RecordView where
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- The local declarations of the record's declarations that may shadow a
-name of the record's scope, each with its domain: every local name but a
-result binder, a result reservation that shadows nothing, and a label, which
-no domain of this part holds [TYPE-6]. -/
+name of the record's scope, each with its domain: every local name, a result
+binder included, but a label, which no domain of this part holds [TYPE-6]. -/
 def RecordView.locals (r : RecordView) : List (String × Domain) :=
   (r.items.filterMap fun
     | .decl d => some d
     | _ => none).flatMap fun d =>
-      d.localDecls.filterMap fun l => if l.sort == .result then none else l.domain.map (l.name, ·)
+      d.localDecls.filterMap fun l => l.domain.map (l.name, ·)
 
 /-- Which program the build checks: a source bundle, its records in order
 [PROG-2], or the module program whose graph record is in a directory

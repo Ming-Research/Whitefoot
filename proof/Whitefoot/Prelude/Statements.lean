@@ -25,13 +25,14 @@ def ConstructorEncoding : Prop :=
 theorem constructorEncoding : ConstructorEncoding :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩
 
-/-- Even the absent key is readable. A hole made by a machine consumption
-is distinct from that value. The sparse support counts handles with their
+/-- Even the absent key is readable, and so is every number of a map's
+lengths. A hole made by a machine consumption is distinct from that value. The sparse support counts handles with their
 multiplicities, including repeated handles of the same object. -/
 def EntryStorage : Prop :=
   (∀ k, Sparse.bytes (Sparse.index k) = k) ∧
-  (∀ i, Sparse.nil.get i = some (.agg false 0 .nil)) ∧
-  Sparse.unpack (some .nil) = none ∧
+  (∀ i, (Sparse.nil false).get i = some (.agg false 0 .nil)) ∧
+  (∀ i, (Sparse.nil true).get i = some (u64V i)) ∧
+  (∀ k i, Sparse.unpack k i (some .nil) = none) ∧
   (∀ (s : Sparse) i w v, s.set? i w = some v →
     ∃ s' : Sparse, v = .keyed s' ∧ ∀ j, s'.get j = if j = i then w else s.get j) ∧
   (∀ o (s : Sparse) i w, (s.put i w).handles.count o + Sparse.count o (s.find? i) =
@@ -42,7 +43,7 @@ def EntryStorage : Prop :=
       w'.at? q = w.at? q
 
 theorem entryStorage : EntryStorage :=
-  ⟨Sparse.bytes_index, fun _ => rfl, rfl, fun _ _ _ _ h => Sparse.set_spec h,
+  ⟨Sparse.bytes_index, fun _ => rfl, fun _ => rfl, fun _ _ => rfl, fun _ _ _ _ h => Sparse.set_spec h,
     Sparse.put_count, Owned.setAt_reads⟩
 
 /-- The path value which survives reference transfer and a loop header

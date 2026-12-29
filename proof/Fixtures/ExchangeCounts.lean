@@ -1,0 +1,109 @@
+import Fixtures.CleanupMachines
+
+/-!
+# Steps where objects have other handle counts, decided on scripts
+
+The exchange of two drained steps (`DrainedStepsExchange` and
+`DrainedStepsPass`, `Whitefoot/CleanupTransfers.lean`) rests on this, run at
+every machine cleaned from a state of a script. A step reads the count of an
+object in use only to end its handles: with any other count that is not zero
+and covers the ends the step makes, it is the same step, and it owes the
+object's end of life exactly where it leaves no handle
+(`StepsIgnoreHandleCounts`). This holds of shared objects too, and with fewer
+handles as with more.
+-/
+
+namespace Probe.ExchangeCounts
+
+open Kernel Probe Probe.Concurrency Probe.ConcurrencyCounterexamples Probe.ConcurrencyLemmas
+  Probe.CleanupTransfer Probe.DrainedSteps Probe.DrainedStepsMore Probe.CleanupMachines
+
+/-- `n` with `h` handles counted of object `o`. -/
+def withHandles (n : Machine Pt) (o : ObjId) (h : Nat) : Machine Pt :=
+  match n.obj? o with
+  | some ob => n.setObj o { ob with handles := h }
+  | none => n
+
+/-- How often the strands owe the end of object `o`'s life. -/
+def endsOwed (n : Machine Pt) (o : ObjId) : Nat :=
+  (n.strands.flatMap (·.pending)).countP fun
+    | .endOfLife o' _ => o' == o
+    | _ => false
+
+/-- A step from `n`, an object in use there, how many of its handles the step
+ends, and another count of them that is not zero. -/
+structure Recount where
+  source : StepSource
+  after : Machine Pt
+  object : ObjId
+  ends : Nat
+  count : Nat
+
+/-- Whether an object is live and has a handle. -/
+def inUse (ob : Obj) : Bool := ob.live && ob.handles != 0
+
+/-- The steps from `n` with each object `ok` admits and each count up to two
+more than it has. -/
+def recounts (ok : Obj → Bool) (c : Script) (u : Env) (n : Machine Pt) : List Recount :=
+  (stepsFrom c u n).flatMap fun (s, k) => (n.objects.filter fun (_, ob) => ok ob).flatMap
+    fun (o, ob) => (List.range (ob.handles + 2)).map fun h =>
+      ⟨s, k, o, (stepEvents n k).countP (·.kind == .handleEnd o), h + 1⟩
+
+/-- `n` without the ends of object `o`'s life owed. -/
+def withoutEnds (n : Machine Pt) (o : ObjId) : Machine Pt :=
+  { n with strands := n.strands.map fun st =>
+      { st with pending := st.pending.filter fun
+          | .endOfLife o' _ => o' != o
+          | _ => true } }
+
+/-- With the count `r` gives, the step is taken exactly where the count covers
+the ends, and is then the same but for the count and the end of life owed. -/
+def sameStepAt (c : Script) (u : Env) (n : Machine Pt) (r : Recount) : Bool :=
+  let o := r.object
+  match stepAt c u (withHandles n o r.count) r.source with
+  | some k =>
+    r.ends ≤ r.count && k.outstanding o + n.outstanding o == r.after.outstanding o + r.count &&
+      endsOwed k o == (if k.outstanding o == 0 then 1 else 0) &&
+      (withHandles k o (r.after.outstanding o)).objects == r.after.objects &&
+      alikeB (withoutEnds (withHandles k o (r.after.outstanding o)) o) (withoutEnds r.after o)
+  | none => r.count < r.ends
+
+/-- The machines cleaned from the states of `c` that have not ended. -/
+def cleanedStates (c : Script) (env : Env) : List (Machine Pt) := (liveStates c env).flatMap cleanedOf
+
+/-- `sameStepAt` for every step and count at the machines cleaned from the
+states of `c`. -/
+def countsIgnored (c : Script) (env : Env := takeAll) : Bool :=
+  let ns := cleanedStates c env
+  !ns.isEmpty && ns.all fun n => (recounts inUse c env.unordered n).all (sameStepAt c env.unordered n)
+
+/-- Some step of `c` ends handles of an object of kind `kind`, not its last,
+and with a smaller count ends the last. -/
+def becomesLast (kind : ObjKind) (c : Script) (env : Env := takeAll) : Bool :=
+  (cleanedStates c env).any fun n => (recounts inUse c env.unordered n).any fun r =>
+    (n.obj? r.object).any (·.kind == kind) && r.ends != 0 && r.count == r.ends &&
+      r.ends < n.outstanding r.object
+
+#guard countsIgnored flatRelease
+#guard countsIgnored nestedRelease
+#guard countsIgnored sharedFirst
+#guard countsIgnored sharesInside
+#guard countsIgnored twiceInside
+#guard countsIgnored cutInCleanup
+#guard countsIgnored closesSee
+#guard countsIgnored frozenLastHandle {}
+#guard countsIgnored closeDuringStatement {}
+#guard countsIgnored twoHandlesInOne {}
+#guard countsIgnored wordInFrozen {}
+#guard countsIgnored waitsForHost {}
+
+#guard becomesLast .frozen flatRelease
+#guard becomesLast .shared closesSee
+#guard becomesLast .shared closeDuringStatement {}
+
+-- Where a count may start from zero, the end of life owed stays owed of an
+-- object that has a handle.
+#guard !(cleanedStates flatRelease takeAll).all fun n =>
+  (recounts (·.live) flatRelease takeAll.unordered n).all (sameStepAt flatRelease takeAll.unordered n)
+
+end Probe.ExchangeCounts

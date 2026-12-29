@@ -1,0 +1,22 @@
+fn probe(stop: Bool, again: Bool) -> result: unit pure {
+  doc "The continue ends the scope of the body's local, so the reference set to it is invalid at the next header, whose range conclusion reads through it.";
+  let first = array_filled::<u64, 2>(value: 1_u64);
+  let r = &first;
+  let done = stop;
+  loop (
+    invariant forall kept(k in 0_u64..2_u64): 0_u64 <= r^[k]
+  ) {
+    if done {
+      break;
+    }
+    let other = array_filled::<u64, 2>(value: 2_u64);
+    set r = &other;
+    set done = again;
+    continue;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

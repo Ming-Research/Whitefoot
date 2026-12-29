@@ -3,16 +3,21 @@
 //! callee's declared row with the actual paths substituted [EFF-5]. Reaching
 //! a place also reads what selects it: the reference variable it is reached
 //! through [REF-1], the length a page takes its extent from [REF-4] and what
-//! a shared map's key names [OP-4], and naming a reference reads each key set
-//! it depends on [PAR-1, SHARE-2]. A loop's write set [STATE-5] and the
-//! overlap permission [PAR-1] read this one list.
+//! a shared map's key names [OP-4]; forming a reference to a segment or to
+//! `all` reads the length it captures [REF-4], and one through a subscript
+//! of a ring reads the place it names [REF-1]; naming a reference reads
+//! each key set it depends on [PAR-1, SHARE-2]. A loop's write set [STATE-5]
+//! and the overlap permission [PAR-1] read this one list.
 //! An access through a reference that may name several places is one access of
 //! all of them, a node of the state's graph of places.
 
+use super::sides::Through;
 use super::table::Subscripts;
 use super::targets::{Offset, Placed, Raw, RawPath, Target};
+use super::types::Named;
 use super::values::{Path, Step};
 use super::{Point, State, StateFailure};
+use crate::semantic::calls::Entries;
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrStep, IrValueId};
 use crate::semantic::model::{CheckedEffectStep, CheckedMeasure, CheckedType, IntegerType};
 use crate::semantic::place_graph::PlaceId;
@@ -61,11 +66,31 @@ pub(crate) struct Access {
     pub(crate) place: Accessed,
     /// The reference argument of a call whose row entry the access is.
     pub(crate) argument: Option<u32>,
+    /// Where the pages among the places are found.
+    pub(crate) through: Through,
+}
+
+/// Whether an access of `kind` is asked whether it reads a captured length.
+/// A loop's write set keeps no read, and a length may be a value of the very
+/// loop whose write set is being found.
+const fn captures(kind: AccessKind, subscripts: Subscripts) -> bool {
+    matches!((kind, subscripts), (AccessKind::Read, Subscripts::Classes))
 }
 
 impl State<'_> {
-    /// The accesses of the instruction at `point`, each subscript its value
-    /// class; none for an instruction outside the analysis phase.
+    /// Whether every path of `place` ends in a measure [TYPE-12].
+    pub(crate) fn in_measure(&self, place: &Accessed) -> bool {
+        let Accessed::Places { node, .. } = place else {
+            return false;
+        };
+        self.places
+            .arms(*node)
+            .into_iter()
+            .all(|arm| matches!(self.places.last(arm), Some((_, Step::Measure(_)))))
+    }
+
+    /// The accesses of the instruction at `point`, each subscript the
+    /// value it captures; none for an instruction outside the analysis phase.
     pub(crate) fn accesses(&mut self, point: Point) -> Result<Vec<Access>, StateFailure> {
         self.accesses_with(point, Subscripts::Classes)
     }
@@ -97,22 +122,24 @@ impl State<'_> {
                 self.place_accesses(AccessKind::Write, *place, point, subscripts, &written, &mut accesses)?;
             }
             IrAnalysisInstruction::Rebind { root, .. } | IrAnalysisInstruction::Hold { root, .. } => {
-                // An atomic statement on an entry of a shared map finds the
-                // entry by what its key names [SHARE-2].
-                if let IrAnalysisInstruction::Hold { key: Some(key), .. } = instruction {
-                    self.key_accesses(*key, subscripts, &mut accesses)?;
-                }
                 accesses.push(Access {
                     kind: AccessKind::Write,
                     place: self.accessed(*root, &[]),
                     argument: None,
+                    through: Through::Itself,
                 });
             }
             IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => self.call_accesses(call, subscripts, &mut accesses)?,
-            // Naming a referent reads and writes none of it [REF-1], only
-            // what selects it.
-            IrAnalysisInstruction::Borrow { place, .. } => {
-                self.selecting_accesses(*place, point, subscripts, &mut accesses)?;
+            // Forming a reference reads what selects its referent and the
+            // length a segment reference captures [REF-4], and the referent
+            // where a ring's `head` decides its slot [REF-1].
+            IrAnalysisInstruction::Borrow { place, reads_place, .. } => {
+                if *reads_place {
+                    self.place_accesses(AccessKind::Read, *place, point, subscripts, &[], &mut accesses)?;
+                } else {
+                    self.selecting_accesses(*place, point, subscripts, &mut accesses)?;
+                }
+                self.captured_length(*place, point, subscripts, &mut accesses)?;
             }
             // A compiler-derived release is no access of the construct table
             // [STOR-3, GRAM-13], and the other kinds compute from values the
@@ -168,25 +195,9 @@ impl State<'_> {
                     kind: AccessKind::Read,
                     place: self.accessed(ir_place.base, &[]),
                     argument: None,
+                    through: Through::Itself,
                 }),
-                IrStep::Page(_) => {
-                    let paged = match self.place_naming(place, point, position)? {
-                        Some(naming) => self.named_node(&naming, subscripts)?,
-                        None => None,
-                    };
-                    let Some(paged) = paged else {
-                        accesses.push(Access {
-                            kind: AccessKind::Read,
-                            place: Accessed::Unresolved {
-                                within: Some(self.reachable_roots(place)),
-                            },
-                            argument: None,
-                        });
-                        continue;
-                    };
-                    let length = self.below_node(paged, &[Raw::Measure(CheckedMeasure::Length)], subscripts)?;
-                    self.placed_accesses(AccessKind::Read, &length, None, accesses);
-                }
+                IrStep::Page(_) => self.length_read(place, point, position, subscripts, accesses)?,
                 IrStep::Index { offset, .. } if self.is_key(offset) => {
                     self.key_accesses(offset, subscripts, accesses)?;
                 }
@@ -202,10 +213,80 @@ impl State<'_> {
         Ok(())
     }
 
+    /// The length that forming a reference to the last run `place` selects
+    /// reads: `s[i].len` for `&s[i]`, and `s.len`, which every write that can
+    /// change the total covers, for `&s.all` [REF-4]. A direct access through
+    /// the same selection captures no length and reads none [OP-4]. A base the
+    /// state does not know may be a `Segments`, so its read is unresolved; a
+    /// subscript of a known run selects an element.
+    fn captured_length(
+        &mut self,
+        place: IrPlaceId,
+        point: Point,
+        subscripts: Subscripts,
+        accesses: &mut Vec<Access>,
+    ) -> Result<(), StateFailure> {
+        let form = self.form;
+        let steps = &form.analysis.places[place.index()].steps;
+        let measured = match steps.last() {
+            Some(IrStep::All) => steps.len() - 1,
+            Some(IrStep::Index { .. }) => {
+                let base = match self.place_naming(place, point, steps.len() - 1)? {
+                    Some(naming) => self.named_node(&naming, Subscripts::Unspecified)?.and_then(|base| base.node),
+                    None => None,
+                };
+                match base {
+                    Some((_, Named::Value(CheckedType::Segments { .. }))) => steps.len(),
+                    Some(_) => return Ok(()),
+                    None => {
+                        accesses.push(self.unresolved_read(place));
+                        return Ok(());
+                    }
+                }
+            }
+            _ => return Ok(()),
+        };
+        self.length_read(place, point, measured, subscripts, accesses)
+    }
+
+    /// The read of the length of what the first `keep` steps of `place` name.
+    fn length_read(
+        &mut self,
+        place: IrPlaceId,
+        point: Point,
+        keep: usize,
+        subscripts: Subscripts,
+        accesses: &mut Vec<Access>,
+    ) -> Result<(), StateFailure> {
+        let measured = match self.place_naming(place, point, keep)? {
+            Some(naming) => self.named_node(&naming, subscripts)?,
+            None => None,
+        };
+        let Some(measured) = measured else {
+            accesses.push(self.unresolved_read(place));
+            return Ok(());
+        };
+        let length = self.below_node(measured, &[Raw::Measure(CheckedMeasure::Length)], subscripts)?;
+        self.placed_accesses(AccessKind::Read, &length, (None, Through::Place(place, point)), accesses);
+        Ok(())
+    }
+
+    /// A read somewhere in what `place` may reach.
+    fn unresolved_read(&self, place: IrPlaceId) -> Access {
+        Access {
+            kind: AccessKind::Read,
+            place: Accessed::Unresolved {
+                within: Some(self.reachable_roots(place)),
+            },
+            argument: None,
+            through: Through::Itself,
+        }
+    }
+
     /// Whether the subscript `offset` is a key of a shared map or its key
     /// set: every other subscript is a `u64` offset [OP-4]. A key's value
     /// has the type of the bytes it names.
-    pub(super) fn is_key(&self, offset: IrValueId) -> bool {
+    pub(crate) fn is_key(&self, offset: IrValueId) -> bool {
         self.value_type(offset) != Some(CheckedType::Integer(IntegerType::U64))
     }
 
@@ -222,12 +303,13 @@ impl State<'_> {
         };
         match named {
             Some(named) => {
-                self.placed_accesses(AccessKind::Read, &named, None, accesses);
+                self.placed_accesses(AccessKind::Read, &named, (None, Through::Value(key)), accesses);
             }
             None => accesses.push(Access {
                 kind: AccessKind::Read,
                 place: Accessed::Unresolved { within: None },
                 argument: None,
+                through: Through::Itself,
             }),
         }
         Ok(())
@@ -262,6 +344,12 @@ impl State<'_> {
         accesses: &mut Vec<Access>,
     ) -> Result<(), StateFailure> {
         self.selecting_accesses(place, point, subscripts, accesses)?;
+        // The length a run reference captured where it was formed or passed in
+        // is a value of the reference, and reading it accesses no storage
+        // [REF-4, MSR-1, EFF-1].
+        if captures(kind, subscripts) && self.referent_measure_read(point, place)?.is_some() {
+            return Ok(());
+        }
         let Some(placed) = self.resolve_place(place, point, subscripts)? else {
             let mut within = self.reachable_roots(place);
             within.extend(reached.iter().copied());
@@ -271,32 +359,31 @@ impl State<'_> {
                 kind,
                 place: Accessed::Unresolved { within: Some(within) },
                 argument: None,
+                through: Through::Itself,
             });
             return Ok(());
         };
-        let named = self.placed_accesses(kind, &placed, None, accesses);
-        for root in reached {
-            if !named.contains(root) {
-                accesses.push(Access {
-                    kind,
-                    place: Accessed::Unresolved {
-                        within: Some(vec![*root]),
-                    },
-                    argument: None,
-                });
-            }
+        let named = self.placed_accesses(kind, &placed, (None, Through::Place(place, point)), accesses);
+        let unnamed = self.unnamed_roots(&named, reached);
+        if !unnamed.is_empty() {
+            accesses.push(Access {
+                kind,
+                place: Accessed::Unresolved { within: Some(unnamed) },
+                argument: None,
+                through: Through::Itself,
+            });
         }
         Ok(())
     }
 
     /// Adds the access of `kind` of the places `placed` holds, and the one of
     /// those with no path within their roots, of the call argument `argument`
-    /// where it is one; the roots they lie in.
+    /// where it is one, reached through `through`; the roots they lie in.
     fn placed_accesses(
         &self,
         kind: AccessKind,
         placed: &Placed,
-        argument: Option<u32>,
+        (argument, through): (Option<u32>, Through),
         accesses: &mut Vec<Access>,
     ) -> Vec<IrRootId> {
         let mut named = Vec::new();
@@ -309,6 +396,7 @@ impl State<'_> {
                     roots: named.clone(),
                 },
                 argument,
+                through,
             });
         }
         if !placed.unresolved.is_empty() {
@@ -319,6 +407,7 @@ impl State<'_> {
                     within: Some(placed.unresolved.clone()),
                 },
                 argument,
+                through,
             });
         }
         named
@@ -338,7 +427,7 @@ impl State<'_> {
         let callee = callees
             .get(call.callee.0 as usize)
             .ok_or_else(|| StateFailure(format!("callee {} has no row", call.callee.0)))?;
-        let known = call.formal_effects.is_none() && call.arguments.len() == callee.parameter_declarations.len();
+        let known = call.arguments.len() == callee.parameter_declarations.len();
         for (position, argument) in call.arguments.iter().enumerate() {
             let Some(reference) = &argument.reference else {
                 continue;
@@ -350,6 +439,7 @@ impl State<'_> {
                     within: Some(reference.roots.clone()),
                 },
                 argument: at,
+                through: Through::Itself,
             };
             if !known {
                 accesses.push(unknown(AccessKind::Read));
@@ -358,11 +448,10 @@ impl State<'_> {
                 }
                 continue;
             }
-            match &callee.parameter_reads {
-                Some(reads) => {
-                    let entries = reads.get(position).map_or(&[][..], Vec::as_slice);
+            match call.row(callee, position, Entries::Reads) {
+                Some(entries) => {
                     if !entries.is_empty() {
-                        self.row_accesses(AccessKind::Read, call, position, entries, subscripts, accesses)?;
+                        self.row_accesses(AccessKind::Read, call, position, &entries, subscripts, accesses)?;
                     }
                 }
                 None => accesses.push(unknown(AccessKind::Read)),
@@ -370,21 +459,32 @@ impl State<'_> {
             if !reference.written {
                 continue;
             }
-            let entries = callee.parameter_writes.get(position).map_or(&[][..], Vec::as_slice);
-            let reached = self.row_accesses(AccessKind::Write, call, position, entries, subscripts, accesses)?;
-            for root in &reference.roots {
-                if !reached.contains(root) {
-                    accesses.push(Access {
-                        kind: AccessKind::Write,
-                        place: Accessed::Unresolved {
-                            within: Some(vec![*root]),
-                        },
-                        argument: at,
-                    });
-                }
+            let entries = call.row(callee, position, Entries::Writes).unwrap_or_default();
+            let reached = self.row_accesses(AccessKind::Write, call, position, &entries, subscripts, accesses)?;
+            let unnamed = self.unnamed_roots(&reached, &reference.roots);
+            if !unnamed.is_empty() {
+                accesses.push(Access {
+                    place: Accessed::Unresolved { within: Some(unnamed) },
+                    ..unknown(AccessKind::Write)
+                });
             }
         }
         Ok(())
+    }
+
+    /// The roots of `possible`, those the function lists for an access, that
+    /// it may reach beside the roots `named` of its resolved places. The
+    /// value of a reference names every place it may name at the access, and
+    /// its variable names others only elsewhere; but the state of an atomic
+    /// target may be another target's too.
+    fn unnamed_roots(&self, named: &[IrRootId], possible: &[IrRootId]) -> Vec<IrRootId> {
+        let held = |root: &IrRootId| self.graph.held_states.contains(root);
+        let shared = named.iter().any(held);
+        possible
+            .iter()
+            .filter(|root| named.is_empty() || (shared && held(root) && !named.contains(root)))
+            .copied()
+            .collect()
     }
 
     /// The accesses of one kind a reference argument's row entries give, the
@@ -401,6 +501,12 @@ impl State<'_> {
         accesses: &mut Vec<Access>,
     ) -> Result<Vec<IrRootId>, StateFailure> {
         let argument = u32::try_from(position).ok();
+        let reached = (
+            argument,
+            call.arguments
+                .get(position)
+                .map_or(Through::Itself, |argument| Through::Value(argument.value)),
+        );
         let placed = match self.argument_naming(call, position)? {
             Some(naming) => self.named_node(&naming, subscripts)?,
             None => None,
@@ -415,11 +521,12 @@ impl State<'_> {
                 kind,
                 place: Accessed::Unresolved { within },
                 argument,
+                through: Through::Itself,
             });
             return Ok(Vec::new());
         };
         if entries.is_empty() {
-            return Ok(self.placed_accesses(kind, &placed, argument, accesses));
+            return Ok(self.placed_accesses(kind, &placed, reached, accesses));
         }
         let callees = self.callees;
         let callee = callees
@@ -437,12 +544,25 @@ impl State<'_> {
                 node: None,
                 unresolved: roots,
             };
-            return Ok(self.placed_accesses(kind, &unknown, argument, accesses));
+            return Ok(self.placed_accesses(kind, &unknown, reached, accesses));
+        };
+        let captured = match call.arguments.get(position) {
+            Some(argument) if captures(kind, subscripts) => {
+                self.reference_measure(argument.value, CheckedMeasure::Length)?.is_some()
+            }
+            _ => false,
         };
         let mut named = Vec::new();
         for below in &substituted {
             let entry = self.below_node(placed.clone(), below, subscripts)?;
-            named = self.placed_accesses(kind, &entry, argument, accesses);
+            // A run parameter's `len` is its argument's own [EFF-1, REF-4].
+            let mut none = Vec::new();
+            let accesses = if captured && matches!(below.as_slice(), [Raw::Measure(CheckedMeasure::Length)]) {
+                &mut none
+            } else {
+                &mut *accesses
+            };
+            named = self.placed_accesses(kind, &entry, reached, accesses);
         }
         Ok(named)
     }
@@ -489,10 +609,9 @@ impl State<'_> {
             .callees
             .get(call.callee.0 as usize)
             .ok_or_else(|| StateFailure(format!("callee {} has no row", call.callee.0)))?;
-        Ok(callee
-            .parameter_writes
-            .get(position)
-            .map_or(&[][..], Vec::as_slice)
+        Ok(call
+            .row(callee, position, Entries::Writes)
+            .unwrap_or_default()
             .iter()
             .map(|entry| substitute(call, &callee.parameter_declarations, entry))
             .collect())

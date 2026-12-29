@@ -1,0 +1,24 @@
+struct Sealed {
+  value: u64;
+  invariant small(it): it.value <= 30_u64;
+}
+
+fn turn<T>(part: &Slots<T, 4>, left: u64, right: u64) -> result: unit writes(part) contract {
+  requires left < part^.len;
+  requires right < part^.len;
+} {
+  swap(first: &part^[left], second: &part^[right]);
+  return unit;
+}
+
+fn use_it(w: &Slots<Sealed, 4>, left: u64, right: u64) -> result: unit writes(w) contract {
+  requires left < w^.len;
+  requires right < w^.len;
+} {
+  turn::<Sealed>(part: w, left: left, right: right);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

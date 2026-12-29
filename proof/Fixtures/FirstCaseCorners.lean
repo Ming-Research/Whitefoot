@@ -8,7 +8,7 @@ import Whitefoot.FirstCase
 `Fixtures/FirstCase.lean` checks the rows and views `Whitefoot/Rows.lean` and
 `Whitefoot/SourceViews.lean` derive on the first concurrent case and a few
 programs written for them. These checks run the same derivation on other
-source forms and compare it with what the draft specification states:
+source forms and compare it with what the specification states:
 
 - where [WAIT-3] puts the join of a binding statement's starting call when a
   later statement of its block holds a `break`, `continue`, delivery or
@@ -78,11 +78,16 @@ def inOrder (xs want : List SourcePt) : Bool :=
 /-- The first case's parameters, with releases at the scope ends of the
 handle bindings `handles` names, each a function and a binding: the stand-in
 for part L4's releases [STOR-3] that `firstCaseParams` gives the first case,
-for another program's handles of a `Shared` object. -/
+for another program's handles of a `Shared` object. What else the first case's
+parameters say of its bindings, that each is live and holds a `u64`, they do
+not say here: an assignment overwrites, and a result of a type the first case
+has not is consumed. -/
 def releasing (handles : List (String × String)) : RowParams :=
   { firstCaseParams with
+    displaced := fun _ _ _ => some .vacant
+    copyResult := Fixture.copyResult
     release := fun pt act gone =>
-      (gone.filter fun b => handles.contains (pt.fn, b)).map fun b => (Place.binding act b, Owned.handles) }
+      (gone.filter fun b => handles.contains (pt.fn, b)).map fun b => (Place.binding act b, firstCaseWalk) }
 
 /-- The code of a program's text under parameters. -/
 def codeFor (text : String) (prm : RowParams) : Option SourceCodeK :=
@@ -377,7 +382,11 @@ def checkCallScopeExit (label : String) (hasLaterStatement : Bool) (members : Li
   let reads := List.replicate (if hasLaterStatement then 2 else 1) (access .read item)
   let joins := if members == [true, true] then
     [rootEvent (.join [0]), rootEvent (.join [1])] else []
-  let cleanup := [rootEvent (.scopeEnd [item.root, cell.root]), access .consume cell,
+  -- An ordinary call receives the result its statement releases, whose binding
+  -- leaves scope before those of the block the call ends; a member receives none.
+  let received := if members.isEmpty && !hasLaterStatement then
+    [rootEvent (.scopeEnd [Root.binding ([], 0) (hiddenName "result0" [1, 0, 3])])] else []
+  let cleanup := received ++ [rootEvent (.scopeEnd [item.root, cell.root]), access .consume cell,
     rootEvent (.handleEnd obj), rootEvent (.endOfLife obj false)]
   problem (endsWith (some o) (if hasLaterStatement then 9 else 7)) s!"{label}: {shown (some o)}" ++
     problem (ranMembers == members) s!"{label}: unexpected overlap choices {reprStr ranMembers}" ++
@@ -390,8 +399,9 @@ def checkCallScopeExit (label : String) (hasLaterStatement : Bool) (members : Li
     problem (eventsInOrder (events.takeWhile (fun e => !scopeEnds outer e)) [access .read outer])
       s!"{label}: the outer binding must still be live after the block"
 
-/-- At the final call's return, the executing frame and the symbolic code
-reach the same cleanup point and take the same edge out of the block. -/
+/-- After the final call's return, the executing frame and the symbolic code
+release its result at the same point, reach the same cleanup point and take the
+same edge out of the block. -/
 private def checkCallScopeState (base : SourceCodeK) (tree : Tree) : List String :=
   let call := sp "main" [1, 0, 3]
   let expected := [binderName "item" [1, 0, 1], binderName "cell" [1, 0, 0]]
@@ -399,24 +409,28 @@ private def checkCallScopeState (base : SourceCodeK) (tree : Tree) : List String
   let mainArrivals := arrivals.filter fun a => a.frame.act == ([], 0)
   let afterCall := (mainArrivals.dropWhile fun a => a.frame.point != call).drop 1
   match base.source.fn? "main", afterCall with
-  | some mainFn, returned :: exited :: _ =>
+  | some mainFn, returned :: released :: exited :: _ =>
     let symbolic := Fixture.sourceParams base.source (Fixture.fnInfos tree base.source)
     let edges := symEdgesOf base.params symbolic base.source mainFn
     let leaves := fun (acts : List (Act Fixture.sourceStateSetting)) =>
       acts.filterMap fun
         | .leave b => some b
         | _ => none
-    problem (returned.how == .back && exited.how == .transfer && exited.frame.point == sp "main" [2])
-      "expected a return to cleanup followed by a transfer out of the block" ++
-      match edges call, edges returned.frame.point with
-      | [entry], [exit] =>
+    problem (returned.how == .back && returned.frame.point == sp "main" [1, 0, 3] discardPhase &&
+        released.how == .transfer && released.frame.point == sp "main" [1, 0, 3] 1 &&
+        exited.how == .transfer && exited.frame.point == sp "main" [2])
+      "expected a return to the release, a transfer to cleanup and one out of the block" ++
+      match edges call, edges returned.frame.point, edges released.frame.point with
+      | [entry], [release], [exit] =>
         problem (entry.dst == returned.frame.point && (leaves entry.acts).isEmpty &&
             entry.call.map (fun c => (leaves c.after).isEmpty) == some true)
-          "the symbolic call must reach the same cleanup point with all bindings still live" ++
+          "the symbolic call must reach the same release with all bindings still live" ++
+        problem (release.dst == released.frame.point && release.call.isNone && (leaves release.acts).isEmpty)
+          "the symbolic release must reach the same cleanup point with all bindings still live" ++
         problem (exit.dst == exited.frame.point && exit.call.isNone &&
             leaves exit.acts == expected)
           s!"the symbolic cleanup edge must leave each inner binding once, got {reprStr (leaves exit.acts)}"
-      | _, _ => ["expected one symbolic call edge and one symbolic cleanup edge"]
+      | _, _, _ => ["expected one symbolic call edge, one release edge and one cleanup edge"]
   | _, _ => ["expected the final call and its cleanup in the ordinary execution"]
 
 #eval expectNone "scope exit after adjacent calls" <|
@@ -427,10 +441,10 @@ private def checkCallScopeState (base : SourceCodeK) (tree : Tree) : List String
     | none => [s!"{shape}: the text derives no tree"]
     | some tree =>
       let base : SourceCodeK := ⟨readSource tree, prm⟩
-      let code := siteCodeOf base
+      let site : SourceSite := { fn := "main", first := [1, 0, 2], count := 2 }
+      let code : SiteCode := ⟨base, [site]⟩
       let check := fun label members => checkCallScopeExit (shape ++ ", " ++ label) hasLaterStatement members
-      problem (code.sites == [{ fn := "main", first := [1, 0, 2], count := 2 }])
-        s!"{shape}: expected one two-call site, got {reprStr code.sites}" ++
+      problem (sitePermitted prm base.source site) s!"{shape}: the site of the two calls is refused" ++
       check "ordinary source code" [] (Kernel.run base {} 100) ++
       check "site choice declined" [false, false] (Kernel.run code {} 100) ++
       check "site choice taken" [true, true] (Kernel.run code overlapTaken 100) ++
@@ -463,14 +477,18 @@ def callsBeforeLoopBackedge (hasLaterStatement : Bool) : String := textOf ([
   let second : ObjId := ([], 1)
   let scopeEnd := EvKind.scopeEnd [cell.root]
   let consume := EvKind.access { kind := .consume, place := cell }
+  -- Where the block's last statement is a call that received its result, that
+  -- result leaves scope before the first pass's owner.
+  let received := EvKind.scopeEnd [Root.binding ([], 0) (hiddenName "result0" [1, 0, 4])]
   let afterLoop := EvKind.access { kind := .write, place := Place.binding ([], 0) (binderName "after_loop" [2]) }
-  let expected := [EvKind.create first, scopeEnd, consume, .handleEnd first,
+  let expected := fun (before : List EvKind) => [EvKind.create first] ++ before ++ [scopeEnd, consume, .handleEnd first,
     .endOfLife first false, .create second, scopeEnd, consume, .handleEnd second, .endOfLife second false,
     afterLoop]
   let prm := releasing [("main", binder)]
-  let check := fun label members (o : Outcome SourcePt) =>
+  let check := fun label members (before : List EvKind) (o : Outcome SourcePt) =>
     let m := match o with
       | .ended _ m | .stopped _ m | .outOfFuel m => m
+    let expected := expected before
     let events := (m.trace.toList.filter fun e => e.strand == [] && expected.contains e.kind).map (·.kind)
     problem (endsWith (some o) 1) s!"{label}: {shown (some o)}" ++
       problem (m.members.map (fun (_, key) => key.taken) == members) s!"{label}: unexpected overlap choices" ++
@@ -481,13 +499,13 @@ def callsBeforeLoopBackedge (hasLaterStatement : Bool) : String := textOf ([
           s!"{(events.filter (· == .handleEnd second)).length} ends of the first and second handles")
   match codeFor (callsBeforeLoopBackedge false) prm, codeFor (callsBeforeLoopBackedge true) prm with
   | some base, some control =>
-    let code := siteCodeOf base
-    problem (code.sites == [{ fn := "main", first := [1, 0, 3], count := 2 }])
-      s!"expected one two-call site, got {reprStr code.sites}" ++
-    check "ordinary source code" [] (Kernel.run base {} 100) ++
-    check "site choice declined" [false, false] (Kernel.run code {} 100) ++
-    check "site choice taken" [true, true] (Kernel.run code overlapTaken 100) ++
-    check "assignment at the block tail" [] (Kernel.run control {} 100)
+    let site : SourceSite := { fn := "main", first := [1, 0, 3], count := 2 }
+    let code : SiteCode := ⟨base, [site]⟩
+    problem (sitePermitted prm base.source site) "the site of the two calls is refused" ++
+    check "ordinary source code" [] [received] (Kernel.run base {} 100) ++
+    check "site choice declined" [false, false] [] (Kernel.run code {} 100) ++
+    check "site choice taken" [true, true] [] (Kernel.run code overlapTaken 100) ++
+    check "assignment at the block tail" [] [] (Kernel.run control {} 100)
   | _, _ => ["the text derives no tree"]
 
 #eval expectNone "scope exit after a block-tail binding" <|
@@ -868,9 +886,9 @@ Both local handles must survive until then, including the one read by
   match codeFor src prm with
   | none => ["the text derives no tree"]
   | some base =>
-    let code := siteCodeOf base
-    problem (code.sites == [{ fn := "main", first := [0, 0, 3], count := 2 }])
-      s!"expected one two-call site, got {reprStr code.sites}" ++
+    let site : SourceSite := { fn := "main", first := [0, 0, 3], count := 2 }
+    let code : SiteCode := ⟨base, [site]⟩
+    problem (sitePermitted prm base.source site) "the site of the two calls is refused" ++
     check "ordinary source code" [] (Kernel.run base {} 100) ++
     check "site choice declined" [] (Kernel.run code {} 100) ++
     check "site choice taken" [rootEvent (.join [1]), rootEvent (.join [2])]
@@ -1204,6 +1222,42 @@ def atomicNaming (rhs : String) : String := textOf [
   "  return std::process::exit_status(code: seen);",
   "}"]
 
+/-- A program whose atomic statement names `cells` handles of one made object,
+its block reading the first `read` of its bindings. -/
+def atomicNamingSeveral (cells read : Nat) : String := textOf ([
+  "fn main() -> status: std::process::ExitStatus pure waits {",
+  "  let cell = shared_new::<u8>(value: 0_u8);",
+  "  let seen = 0_u8;",
+  "  atomic " ++ ", ".intercalate ((List.range cells).map fun i => s!"v{i} = &cell") ++ " {"] ++
+  (List.range read).map (fun i => s!"    set seen = v{i}^;") ++ [
+  "  }",
+  "  return std::process::exit_status(code: seen);",
+  "}"])
+
+/-- Typing that takes every handle but a statement's first for a read-only
+handle of a state that settles once. -/
+def besideSettled : SourceTyping :=
+  { viewTyping with
+    handle := fun _ _ i => if i == 0 then .shared else .sharedRead
+    settles := fun _ _ i => i != 0 }
+
+/-- The program of `atomicNaming "value^"` whose function does not wait [WAIT-1]. -/
+def atomicWithoutWaits : String := (atomicNaming "value^").replace " waits " " "
+
+/-- A program whose atomic statement's guard calls `is_set` on the state's
+value. -/
+def guardCalling : String := textOf [
+  "fn is_set(x: u8) -> result: Bool pure {",
+  "  return x != 0_u8;",
+  "}",
+  "fn main() -> status: std::process::ExitStatus pure waits {",
+  "  let cell = shared_new::<u8>(value: 1_u8);",
+  "  atomic value = &cell when is_set(x: value^) {",
+  "    set value^ = 2_u8;",
+  "  }",
+  "  return std::process::exit_status(code: 0_u8);",
+  "}"]
+
 /-- A starting call assigned by `set`, which is neither a whole statement nor
 a binding statement's right side [WAIT-3]. -/
 def spawnInSet : String := textOf (giveBackLines ++ [
@@ -1239,8 +1293,16 @@ def viewCases : List (String × String × SourceTyping × List String) := [
   ("share-neg-nested", shareNegNested, viewTyping, ["SHARE-2"]),
   ("share-neg-waiting-call-in-block", shareNegWaitingCallInBlock, viewTyping, ["SHARE-2"]),
   ("share-neg-guard-writes", shareNegGuardWrites, viewTyping, ["SHARE-2"]),
+  ("a guard that calls a function", guardCalling, viewTyping, []),
+  ("a guard that calls a function whose declared boundary reaches a one-word cell", guardCalling,
+    { viewTyping with reachesCell := (· == ["is_set"]) }, ["SHARE-2"]),
   ("an atomic block that names its binding", atomicNaming "value^", viewTyping, []),
   ("an atomic block that names no binding of its statement", atomicNaming "1_u8", viewTyping, ["SHARE-2"]),
+  ("an atomic statement naming an object beside two settled states", atomicNamingSeveral 3 3, besideSettled, []),
+  ("an atomic statement leaving a settled state's binding unnamed", atomicNamingSeveral 3 2, besideSettled,
+    ["SHARE-2"]),
+  ("an atomic statement naming two ordinary objects", atomicNamingSeveral 2 2, viewTyping, ["SHARE-2"]),
+  ("an atomic statement in a function that does not wait", atomicWithoutWaits, viewTyping, ["WAIT-1"]),
   ("a starting call assigned by set", spawnInSet, viewTyping, ["WAIT-3"]),
   ("a starting call delivered by give", spawnInGive, viewTyping, ["WAIT-3"])]
 

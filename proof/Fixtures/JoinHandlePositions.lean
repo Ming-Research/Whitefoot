@@ -25,8 +25,6 @@ namespace Probe.JoinHandleProof
 open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyCounterexamples
   Probe.MemberOrigins
 
-deriving instance DecidableEq for StrandReach
-
 /-! ## Comparing stores, counts and strands -/
 
 theorem root?_none {s : Store} {r : Root} (h : r ∉ s.roots.map (·.1)) : s.root? r = none := by
@@ -338,12 +336,25 @@ theorem mode_eq {a b : Mode Pt} (h : sameMode a b = true) : a = b := by
   · rw [mode_run ha, mode_run hb]
   · rw [mode_joining ha, mode_joining hb]
 
-/-- Two strands agree in every field, with nothing owed. -/
+/-- Two reaches agree, neither with a cell of an enclosing site. -/
+def sameReach (a b : StrandReach) : Bool :=
+  a.holding == b.holding && a.readOnly == b.readOnly && a.redirect.isEmpty && b.redirect.isEmpty
+
+theorem eq_of_sameReach {a b : StrandReach} (h : sameReach a b = true) : a = b := by
+  obtain ⟨holding, readOnly, redirect⟩ := a
+  obtain ⟨holding', readOnly', redirect'⟩ := b
+  simp only [sameReach, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h
+  obtain ⟨⟨⟨hh, hr⟩, hd⟩, hd'⟩ := h
+  subst hh hr hd hd'
+  rfl
+
+/-- Two strands agree in every field, with nothing owed and no cell of an
+enclosing site. -/
 def sameStrand (s t : Strand Pt) : Bool :=
   s.id == t.id && s.frames == t.frames && sameMode s.mode t.mode &&
     s.pending.isEmpty && t.pending.isEmpty && s.holding == t.holding && s.readOnly == t.readOnly &&
     s.completed == t.completed && s.member == t.member && s.starter == t.starter &&
-    s.redirect == t.redirect && s.within == t.within && s.withinReadOnly == t.withinReadOnly &&
+    s.redirect.isEmpty && t.redirect.isEmpty && s.within == t.within && s.withinReadOnly == t.withinReadOnly &&
     s.resultTo == t.resultTo && s.result == t.result && s.resultRelease.isNone &&
     t.resultRelease.isNone && s.steps == t.steps
 
@@ -354,15 +365,15 @@ theorem eq_of_sameStrand {s t : Strand Pt} (h : sameStrand s t = true) : s = t :
     redirect', within', withinReadOnly', resultTo', result', resultRelease', steps'⟩ := t
   simp only [sameStrand, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff,
     Option.isNone_iff_eq_none] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hid, hfr⟩, hm⟩, hp⟩, hp'⟩, hh⟩, hr⟩, hc⟩, hmem⟩, hs⟩, hred⟩,
-    hw⟩, hwr⟩, hrt⟩, hres⟩, hrr⟩, hrr'⟩, hst⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hid, hfr⟩, hm⟩, hp⟩, hp'⟩, hh⟩, hr⟩, hc⟩, hmem⟩, hs⟩, hred⟩,
+    hred'⟩, hw⟩, hwr⟩, hrt⟩, hres⟩, hrr⟩, hrr'⟩, hst⟩ := h
   have e := mode_eq hm
-  subst hid hfr e hp hp' hh hr hc hmem hs hred hw hwr hrt hres hrr hrr' hst
+  subst hid hfr e hp hp' hh hr hc hmem hs hred hred' hw hwr hrt hres hrr hrr' hst
   rfl
 
 /-- The fields `MemberControl` compares, both strands running with nothing owed. -/
 def controlB (st t : Strand Pt) : Bool :=
-  st.frames == t.frames && st.completed == t.completed && st.reach == t.reach &&
+  st.frames == t.frames && st.completed == t.completed && sameReach st.reach t.reach &&
     st.pending.isEmpty && t.pending.isEmpty && (st.mode matches .run) && (t.mode matches .run) &&
     st.id == t.id && st.member && t.member && st.resultTo.isNone && t.resultTo.isNone
 
@@ -371,7 +382,7 @@ theorem control_of {m n : Machine Pt} {st t : Strand Pt} (h : controlB st t = tr
   simp only [controlB, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff,
     Option.isNone_iff_eq_none] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hf, hc⟩, hr⟩, hs⟩, ht⟩, rs⟩, rt⟩, hid⟩, ms⟩, mt⟩, os⟩, ot⟩ := h
-  exact ⟨hf, hc, hr, by rw [hs, ht]; simp, by simp [ht], mode_run rs, mode_run rt, hid, ms, mt, os, ot⟩
+  exact ⟨hf, hc, eq_of_sameReach hr, by rw [hs, ht]; simp, by simp [ht], mode_run rs, mode_run rt, hid, ms, mt, os, ot⟩
 
 /-! ## The machines and strands of the example -/
 
@@ -641,7 +652,7 @@ theorem ready_join :
   wait := ready_waiting
   running := by decide +kernel
   ready := by decide +kernel
-  targets := fun cl hcl => by simp [site] at hcl
+  targets := fun _ used => absurd used (MemberSite.uses_none rfl)
 
 /-- The starter alone launches its child as a frame above its own, at the
 point after the site. -/
@@ -650,7 +661,7 @@ theorem launch : JoinLaunch site [childId] (mach outerS) soloLaunch where
   distinct := by decide
   stack := by
     refine ⟨launchAt, [childFrame], [], starter_frames, by rw [site_id]; exact launchAt_eq,
-      by decide +kernel, by decide +kernel, mode_run (by decide +kernel),
+      by decide +kernel, eq_of_sameReach (by decide +kernel), mode_run (by decide +kernel),
       List.isEmpty_iff.mp (by decide +kernel), by decide +kernel, rfl, ?_⟩
     intro j z entry args hz he
     rcases j with _ | j
@@ -664,7 +675,8 @@ theorem launch : JoinLaunch site [childId] (mach outerS) soloLaunch where
       refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
         by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
         ⟨childBorn, childBorn_eq, by decide +kernel, by decide +kernel, by decide +kernel,
-          by decide +kernel, List.isEmpty_iff.mp (by decide +kernel), by decide +kernel,
+          by decide +kernel, List.isEmpty_iff.mp (by decide +kernel),
+          (List.isEmpty_iff.mp (by decide +kernel)).trans (List.isEmpty_iff.mp (by decide +kernel)).symm,
           mode_run (by decide +kernel), by decide +kernel, by decide +kernel,
           by decide +kernel⟩, ?_⟩
       intro name _
@@ -681,19 +693,21 @@ theorem available : JoinAvailable prog takeEnv anyValue (mach readyS) starterId 
   pending := List.isEmpty_iff.mp (by decide +kernel)
   waiting := ready_mode
   frame := ⟨[], by decide +kernel⟩
-  reach := by decide +kernel
-  apart := by show List.Pairwise _ []; exact .nil
-  targets := fun cl hcl => by simp [site] at hcl
-  entries := fun cl hcl => by simp [site] at hcl
+  reach := eq_of_sameReach (by decide +kernel)
+  apart := fun _ _ used => absurd used (MemberSite.uses_none rfl)
+  targets := fun _ used => absurd used (MemberSite.uses_none rfl)
+  entries := fun _ used => absurd used (MemberSite.uses_none rfl)
+  joined := fun x mem => by simp [site, joinedParts] at mem
+  idle := fun x in_ => absurd in_ (by simp [site])
   children := by
     intro z hz
     simp only [List.mem_singleton] at hz
     subst hz
     exact ⟨childAt, childKey, childEnd, by decide +kernel, by decide +kernel,
-      by decide +kernel, child_position, fun i cl hcl => by simp [site] at hcl⟩
+      by decide +kernel, child_position, fun x hcl => by simp [site] at hcl⟩
 
 /-- The committed join is the reduction `memberJoinReduce` describes. -/
-theorem reduced : ∃ t, JoinReduced anyValue (mach readyS) starterId readyAt site [childId] (mach joinedS) t := by
+theorem reduced : ∃ t, JoinReduced prog takeEnv anyValue (mach readyS) starterId readyAt site [childId] (mach joinedS) t := by
   obtain ⟨raw, t, hraw, red⟩ :=
     memberJoinReduce Script Pt prog takeEnv anyValue (mach readyS) starterId readyAt site [childId] available
   have e : stepBy prog takeEnv (mach readyS) starterId = some (commit raw []) := by
@@ -710,16 +724,16 @@ theorem replay_input :
     JoinReplayInput prog takeEnv anyValue site [childId] soloLaunch childId (mach innerS).store
       childEnd soloLaunch launchAt [resumeFrame] where
   child := List.mem_singleton_self _
-  legal := ⟨Or.inl rfl, fun i cl hcl => by simp [site] at hcl⟩
+  legal := ⟨Or.inl rfl, fun x hcl => by simp [site] at hcl⟩
   isolated := child_alone
   complete := ⟨childEndAt, childEndAt_eq, by decide +kernel⟩
   earlier := .refl _
   running := ⟨by rw [site_id]; exact launchAt_eq, mode_run (by decide +kernel),
-    List.isEmpty_iff.mp (by decide +kernel), by decide +kernel, by decide +kernel⟩
+    List.isEmpty_iff.mp (by decide +kernel), by decide +kernel, eq_of_sameReach (by decide +kernel)⟩
   frame := ⟨by simp, childBorn, childFrame, childBorn_eq, by decide +kernel, by decide +kernel⟩
   counts := counts_of (by decide +kernel)
   arguments := ⟨by decide +kernel, fun name _ => bindings_of (by decide +kernel) name⟩
-  copies := fun i cl hcl => by simp [site] at hcl
+  copies := fun _ used => absurd used (MemberSite.uses_none rfl)
   places := fun i e a hi he hk _ _ _ => accesses_of (by decide +kernel) hi he hk
 
 theorem replayed :
@@ -735,8 +749,8 @@ theorem replayed :
   observed := fun _ _ hp _ _ _ _ =>
     PlaceFrame.agrees_observe (agree_except (x := (childId, 0)) (by decide +kernel) hp)
   counts := counts_split (by decide +kernel)
-  targets := fun i cl hcl => by simp [site] at hcl
-  present := fun i cl hcl => by simp [site] at hcl
+  targets := fun _ used => absurd used (MemberSite.uses_none rfl)
+  present := fun _ used => absurd used (MemberSite.uses_none rfl)
   other := by
     intro t _ p _ hp _
     refine ⟨fun _ => agree_except (by decide +kernel) hp, ?_⟩

@@ -20,7 +20,6 @@ structure SuccessfulEntry where
   r : DeclRef
   faithful : EncodingFaithful enc
   modules : ∃ sel u, ModulesPass pr l3 sel p u
-  inputs : ExternalResults pr l3 p
   view : ViewOf enc pr l3 p
   entry : Entry pr l3 p r
   success : EntrySuccess enc pr l3 p r
@@ -114,7 +113,7 @@ def RootInstanceChecks : Prop :=
     ∀ i, e.reaches i → ∀ t, e.rootAt i t → Concrete e.inv t → ∃ s, PlacementHolds e.inv t s
 
 def WrittenConstsEvaluate : Prop :=
-  ∀ pr l3 sel p u, ModulesPass pr l3 sel p u → ExternalResults pr l3 p → WrittenEvaluation pr l3 p
+  ∀ pr l3 sel p u, ModulesPass pr l3 sel p u → WrittenEvaluation pr l3 p
 
 def RootArgumentsLiteral : Prop :=
   ∀ e : SuccessfulEntry, RootChecks e → WrittenEvaluation e.pr e.l3 e.p → EntryLiterals e
@@ -137,10 +136,10 @@ def RootCycleTransfer : Prop :=
 theorem successfulRootsHold_of_parts (instances : RootInstanceChecks) (written : WrittenConstsEvaluate)
     (arguments : RootArgumentsLiteral) (values : RootValuesConcrete) (fields : RootFieldsConcrete)
     (cycles : RootCycleTransfer) : SuccessfulRootsHold := by
-  intro enc faithful pr l3 sel p u pass inputs view r entry success i reach t root
-  let e : SuccessfulEntry := ⟨enc, pr, l3, p, r, faithful, ⟨sel, u, pass⟩, inputs, view, entry, success⟩
+  intro enc faithful pr l3 sel p u pass view r entry success i reach t root
+  let e : SuccessfulEntry := ⟨enc, pr, l3, p, r, faithful, ⟨sel, u, pass⟩, view, entry, success⟩
   obtain ⟨checks, placed⟩ := instances e
-  have evals := written pr l3 sel p u pass inputs
+  have evals := written pr l3 sel p u pass
   have literals := arguments e checks evals
   have concrete := values e checks evals literals i reach t root
   have below := fields.2 e checks evals literals i reach t root concrete

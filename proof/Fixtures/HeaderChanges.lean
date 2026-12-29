@@ -86,14 +86,14 @@ def calling (callee : String) (path : SPath) : SymEdge rows :=
         contract := { params := ["formal"], result := "result", requires := [], ensures := [] } },
       after := [] } }
 
-#guard (calling "grows" [.field "left"]).changes default ==
+#guard ((calling "grows" [.field "left"]).changes default).map (·.2) ==
   [some ("r", { path := [.field "left", .field "inner"], word := some "cap" })]
-#guard (calling "fronts" [.field "inner"]).changes default ==
+#guard ((calling "fronts" [.field "inner"]).changes default).map (·.2) ==
   [some ("r", { path := [.field "inner"], word := some "len" }),
    some ("r", { path := [.field "inner"], word := some "head" }),
    some ("r", { path := [.field "inner", .index "*"] })]
 -- A function that is no table row changes all it writes, whatever its body calls.
-#guard (calling "rewrites" [.field "inner"]).changes default == [some ("r", { path := [.field "inner"] })]
+#guard ((calling "rewrites" [.field "inner"]).changes default).map (·.2) == [some ("r", { path := [.field "inner"] })]
 
 /-! ## The header version -/
 
@@ -194,6 +194,72 @@ theorem cells_window : MachineWindow cells (T.arr u64) :=
 example : ∀ w, cells.measurePath (T.arr u64) w "head" = some [Layout.head] := fun _ => rfl
 
 example : cells.field T.pair "inner" = some (0, T.arr u64) := rfl
+
+/-! ## A length one reference writes beside an element another reads
+
+A loop adds elements to a ring through `b`, while the state reads `a[i]` of the
+same ring. No change is listed of `a`'s referent, whose observation compares
+of the length only whether it admits `i`. A ring's start and capacity are
+compared whole. -/
+namespace GrownBeside
+
+def rings : StateSetting :=
+  { IndexSupport.layout with
+    toRelSetting := { IndexSupport.layout.toRelSetting with
+      slotsPath := fun _ => [Layout.slots]
+      slot := fun _ w z => do
+        let n ← natAt? w [Layout.len]
+        let c ← natAt? w [Layout.cap]
+        let h ← natAt? w [Layout.head]
+        guard (0 ≤ z ∧ z < Int.ofNat n)
+        return (h + z.toNat) % c }
+    layoutSupport := fun _ _ _ => [[Layout.cap], [Layout.head]]
+    rowPaths := fun _ x => if x == "a" then [{ path := [.index "i"] }] else []
+    rowWrites := fun _ => [("b", { path := [], selection := .measure "len" })] }
+
+def rows : EntrySig rings :=
+  { fn := "fill_up",
+    params := [("a", T.ref (T.arr u64), true), ("b", T.ref (T.arr u64), true), ("i", u64, false)],
+    ctx := { params := [("a", T.ref (T.arr u64)), ("b", T.ref (T.arr u64)), ("i", u64)] },
+    contract := { params := ["a", "b", "i"], result := "out", requires := [], ensures := [] } }
+
+def entering : State rings := entryRoots rings rows
+
+def growing : HeaderInfo :=
+  { name := "L", writes := [("b^", { path := [], word := some "len" }), ("b^", { path := [.index "*"] })] }
+
+/-- An arrival at the header whose ring holds `w`, the position being 0. -/
+def arrival (w : Owned) : ArrivalAt rings :=
+  { store := storeOf [("w", .owned w), ("a", .ref (pl "w")), ("b", .ref (pl "w")), ("i", o 0)],
+    entry := storeOf [("w", .owned (window [u 7] 4)), ("a", .ref (pl "w")), ("b", .ref (pl "w")), ("i", o 0)],
+    history := [], took := fun _ => none, place := fun r => some (pl (if r == "a^" || r == "b^" then "w" else r)) }
+
+/-- What `UnwrittenKept` asks of the referent of each reference: the earlier
+content with the changed places taken from the later one is observed as the
+later one. -/
+def unwrittenKept (w w' : Owned) : Bool :=
+  entering.roots.all fun (r, ver) => (entering.formal? r).all fun d =>
+    match (arrival w).capture d, entering.tyOf ver with
+    | some ref, some ty =>
+      let seen := observedEach entering d ((arrival w).inputs d) (arrival w).entry ty
+      let over := fun o o' => headerOverlay rings false o o' ty ((growing.writes.filter (·.1 == r)).map (·.2))
+      match captureContents (arrival w).store ref, captureContents (arrival w').store ref with
+      | some o, some o' => seen (some (over o o')) == seen (some o')
+      | _, _ => false
+    | _, _ => false
+
+#guard entering.WellFormed && ["a^", "b^"].all fun r => (entering.formal? r).isSome
+#guard unwrittenKept (window [u 7] 4) (window [u 7, u 8] 4) && unwrittenKept (window [u 7] 4) (window [u 7, u 8, u 9] 4)
+-- The element changed.
+#guard !unwrittenKept (window [u 7] 4) (window [u 9, u 8] 4)
+-- The element lies in another slot, the ring's start having changed.
+#guard !unwrittenKept (window [u 7] 4) (window [u 7, u 8] 4 1)
+-- The slot is the same, and the capacity is not.
+#guard !unwrittenKept (window [u 7] 4) (window [u 7, u 8] 8)
+-- The ring no longer holds the element.
+#guard !unwrittenKept (window [u 7] 4) (window [] 4)
+
+end GrownBeside
 
 end HeaderChanges
 

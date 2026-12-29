@@ -96,13 +96,25 @@ fn indexed_helper_calls_execute_private_blocks_and_preserve_sequential_values() 
     std::fs::remove_dir_all(sequential_directory).expect("remove sequential helper-call artifacts");
 }
 
+/// The conformance case with every update of the shared root under one
+/// operation: its helper's row writes the whole cells, so an update of a
+/// sibling field accumulates beside the call only with the call's operation
+/// [PAR-4].
+pub(crate) fn aliased_updates_of_one_operation() -> String {
+    let source = include_str!("../../../../tests/conformance/cases/par2-pos-indexed-aliased-updates.wf");
+    let changed = source
+        .replace("product *wrap 2_u64", "product +wrap 1_u64")
+        .replace("65553_u64", "34_u64");
+    assert_eq!(changed.matches("product +wrap 1_u64").count(), 2);
+    assert_eq!(changed.matches("34_u64").count(), 2);
+    changed
+}
+
 #[test]
 fn indexed_aliases_execute_one_private_storage_per_resolved_root() {
-    let source =
-        include_str!("../../../../tests/conformance/cases/par2-pos-indexed-aliased-updates.wf");
     let directory = test_directory();
     let executable = observed_executable(
-        source,
+        &aliased_updates_of_one_operation(),
         &["calls", "direct", "fields_reversed", "fields", "mixed"],
         &directory,
     );
@@ -131,6 +143,29 @@ fn indexed_aliases_execute_one_private_storage_per_resolved_root() {
         }
     }
     std::fs::remove_dir_all(directory).expect("remove alias observer artifacts");
+}
+
+/// [PAR-2] the loops of `par2-pos-indexed-helper-call` update an array through
+/// a helper that reads its length before each update: at four workers each is
+/// split into four leaves, and the program, which compares each result with the
+/// sequential one, exits 0 as it does unsplit.
+#[test]
+fn indexed_helpers_that_read_a_length_split_and_keep_the_sequential_values() {
+    let source = include_str!("../../../../tests/conformance/cases/par2-pos-indexed-helper-call.wf");
+    let directory = test_directory();
+    let executable = observed_executable(
+        source,
+        &["reduce", "composed", "nested_owner", "two_roots"],
+        &directory,
+    );
+    for (zero, leaves) in [(false, 4), (true, 1)] {
+        let report = run_observed(&executable, zero);
+        assert!(
+            report.contains(&format!("indexed loops={leaves},{leaves},{leaves},{leaves},")),
+            "zero={zero}: {report}"
+        );
+    }
+    std::fs::remove_dir_all(directory).expect("remove length-reading helper artifacts");
 }
 
 #[test]
@@ -1202,7 +1237,7 @@ fn indexed_marks_and_fields_execute_private_dense_slabs_and_nested_joins() {
 
 #[test]
 fn indexed_field_family_acquisition_failure_releases_earlier_sibling_slabs() {
-    let source = include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-fields.wf");
+    let source = include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-fields-test-undecided.wf");
     let module = emit_with_overlap(source);
     let directory = test_directory();
     assert_llvm_verifies(&module, &directory, "indexed_fields");

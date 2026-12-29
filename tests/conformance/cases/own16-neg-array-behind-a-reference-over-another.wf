@@ -1,0 +1,8 @@
+fn overwrite(b: &Array<u8>, c: &Array<u8>) -> result: unit reads(c), writes(b) {
+  set b^ = c^;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

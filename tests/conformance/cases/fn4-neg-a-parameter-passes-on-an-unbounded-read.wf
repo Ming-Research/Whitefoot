@@ -1,0 +1,15 @@
+fn inner<fn width(rows: &[Slots<u8, 8>], i: u64) -> result: u64 reads(rows) contract {
+  ensures result <= rows^[i].len;
+}>() -> result: unit pure {
+  return unit;
+}
+
+fn outer<fn width(rows: &[Slots<u8, 8>], i: u64) -> result: u64 reads(rows) contract {
+  ensures result <= rows^[i].len;
+}>() -> result: unit pure {
+  return inner::<fn width>();
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

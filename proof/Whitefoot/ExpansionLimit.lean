@@ -37,6 +37,7 @@ structure Application where
 def parameters (sc : NameScope) : List Argument :=
   (positions (header sc)).map fun x => .formal x.kind x.index
 
+-- spec FN-12 ce71e1645b4e3cde
 /-- The open applications of source declarations, each with its site. A
 function argument is an application where it is supplied, and a call through
 a function parameter is none. -/
@@ -54,6 +55,7 @@ def applications (ts : List Template) : List Application :=
 section Rule
 variable (es : List Application)
 
+-- spec FN-12 254420c0aba3caf3
 /-- The vector that a sequence of open applications, the last one first,
 carries from the declaration `g` at `start`. -/
 inductive Trace (g : DeclRef) (start : List Argument) :
@@ -75,6 +77,7 @@ open. One behind a closed application is on none. -/
 def Leads (g d : DeclRef) (e : Application) : Prop :=
   e ∈ es ∧ Walk (Step es) g e.src ∧ Walk (Step es) e.dst d
 
+-- spec FN-12 f908c9806678aba6
 /-- At each declaration `d`, the different vectors that arrive from `g` are
 at most `factor` times the different applications that lead there. -/
 def WithinLimit (g : DeclRef) (start : List Argument) : Prop :=
@@ -95,6 +98,7 @@ often at each level of `Pair<T, T>`. So the search keeps one table of the
 subterms its vectors hold. A row names its children by their numbers, and two
 terms are equal exactly when their numbers are. -/
 
+-- spec FN-12 cf9578c469055562
 /-- A term whose children are rows. An atom has no children. -/
 inductive Node where
   | atom (a : Argument)
@@ -421,4 +425,74 @@ def readsRefusal (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) : Optio
   let i := ModuleInput.read p m
   refusal (moduleTemplates pr l3 p m) (interfaceTemplates pr l3 i.program i.interfaces)
 
+/-- The declaration a refusal names: its interface record's where it has
+one, as a definition repeats that declaration [MOD-15]. -/
+def siteOf (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) (r : DeclRef) : Site :=
+  let i := ModuleInput.read p m
+  let ts := interfaceTemplates pr l3 i.program (m :: i.interfaces) ++ ownTemplates pr l3 p m
+  ((ts.find? fun t => decide (t.1 = r)).map (·.2.d.site)).getD default
+
+/-- The rejection of a refusal at `site`: the target, its allowance, and
+each vector's applications in order, each with its target and its site. -/
+def Report.rejection (site : Site) (r : Report) : Modules.Rejection :=
+  { rule := "FN-12", site
+    payload := r.target.text :: toString r.allowance :: r.routes.map fun route =>
+      " ".intercalate (route.2.map fun e => s!"{e.1.dst.text}@{e.2.start}")
+    repair := some "Close, share or move applications on the way until the vectors that arrive are at most 16 for each open application left." }
+
+-- spec FN-12 9e8a30a65bf60f16
+-- spec FN-12 e0b8df875128772b
+-- spec FN-12 8852b20e11dc1e35
+-- spec FN-12 99af4131359b8f8f
+-- spec FN-12 c85d289aa50d961c
+-- spec FN-12 5fdb41d7f9c3c2c1
+-- spec FN-12 af63f04c86020e88
+-- spec FN-12 eb892c30656f95f1
+-- spec FN-12 2bf64940ff137797
+-- spec FN-12 d9437a2e4d437d39
+-- spec FN-12 abb917d9e46f2eae
+-- spec FN-12 f345de2ac367640a
+-- spec FN-12 ce7d01f6a3482e37
+-- spec FN-12 21ab60044be41602
+-- spec FN-12 68d99403db02c20b
+/-- The limit as a judgment of `m`'s check. FN-6 comes first, so a module
+with a report of FN-6 has none here. Then come the interfaces `m` reads and
+`m`'s own verdict, before any instance is formed. -/
+def reports (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) : List Modules.Rejection :=
+  if (WrittenGraph.faults (WrittenGraph.build pr l3 (ModuleInput.read p m).program [m]) m).isEmpty then
+    match readsRefusal pr l3 p m with
+    | some r => [r.rejection (siteOf pr l3 p m r.origin)]
+    | none =>
+      match moduleRefusal pr l3 p m with
+      | some r => [r.rejection (siteOf pr l3 p m r.origin)]
+      | none => []
+  else []
+
+def judgment (pr : Params) (l3 : L3Params) : Modules.ModuleJudgment :=
+  { stage := .semantic, judge := reports pr l3 }
+
 end Kernel.L3.ExpansionLimit
+
+namespace Kernel
+
+-- spec TYPE-2 f143dae5badee8e4
+-- spec TYPE-7 f143dae5badee8e4
+-- spec SET-1 f143dae5badee8e4
+-- spec FN-2 f143dae5badee8e4
+-- spec TYPE-5 4b86965c732814da
+-- spec CONST-1 4b86965c732814da
+-- spec FN-3 4b86965c732814da
+-- spec FN-5 4122f013a2e4f148
+-- spec TYPE-6 22c69af72deda699
+-- spec TYPE-6 9510ed7f0645d39d
+/-- Chapter 6's module judgments, each at its stage of DIAG-4: TYPE-6's
+conditions 1 to 5 in the inventory stage; every failed lookup in the
+resolution stage; every other condition in the semantic stage, FN-12 as a
+judgment of its own. Each reads the module's own records as written and the
+interfaces it reaches (`ModuleInput.read`), not the view fields typing fills
+in [MOD-8]. -/
+def chapter6Judgments (pr : Modules.Params) (l3 : L3Params) : List Modules.ModuleJudgment :=
+  [L3.ModuleInput.judgment pr l3 .inventory, L3.ModuleInput.judgment pr l3 .resolution,
+   L3.ModuleInput.judgment pr l3 .semantic, L3.ExpansionLimit.judgment pr l3]
+
+end Kernel

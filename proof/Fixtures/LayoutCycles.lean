@@ -1,6 +1,6 @@
 import Fixtures.Chapter6Testing
 import Whitefoot.TypeProof.ModuleFields
-import Whitefoot.ModuleInputs
+import Whitefoot.ExpansionLimit
 
 /-! # TYPE-2 condition 4 and the module verdict (MOD-8)
 

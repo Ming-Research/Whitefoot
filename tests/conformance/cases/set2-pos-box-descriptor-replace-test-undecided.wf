@@ -1,0 +1,29 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "swap admits two owning cell descriptors: a Box<u64> is affine and holds no reference, so exchanging the two descriptors leaves both roots live, each the sole owner of the cell the other held, and the previous content is read back through the second binding.";
+  let first = box_new::<u64>(value: 1_u64);
+  let second = box_new::<u64>(value: 2_u64);
+  swap(first: &first, second: &second);
+  let old = second.inner;
+  let tested_1 = old == 1_u64;
+  let outcome_1 = seen_at_run(value: tested_1);
+  if outcome_1 {
+  } else {
+    return exit_status(code: 1_u8);
+  }
+  let current = first.inner;
+  let tested_2 = current == 2_u64;
+  let outcome_2 = seen_at_run(value: tested_2);
+  if outcome_2 {
+  } else {
+    return exit_status(code: 2_u8);
+  }
+  return exit_status(code: 0_u8);
+}

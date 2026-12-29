@@ -8,8 +8,9 @@ use crate::NodePath;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
 use crate::semantic::kernel::sources::audit::audit;
 use crate::semantic::kernel::sources::derivation::One;
-use crate::semantic::kernel::sources::obligations::{ObligationKey, RecordKind, path_text};
-use crate::semantic::kernel::sources::{CarriedAt, Goal, Sources};
+use crate::semantic::kernel::sources::obligations::{ObligationKey, OwnKind, RecordKind, path_text};
+use crate::semantic::kernel::sources::own::OwnSlot;
+use crate::semantic::kernel::sources::{CarriedAt, OwnGoal, Goal, Sources};
 use crate::semantic::kernel::state::values::Step;
 use crate::semantic::model::{CheckedExpression, CheckedStatement};
 
@@ -26,22 +27,21 @@ const TWO_EXITS: &str = "struct Held {\n  leaf: Leaf;\n}\n\nfn swap_out(cell: &H
 const BUILD: &str = "fn build(leaf: Leaf) -> made: Mid pure {\n  let made = Mid(pad: 1_u64, leaf: leaf);\n  return made;\n}\n";
 
 /// An atomic statement whose second target's state alone declares
-/// invariants, its block left by a return and at its end.
-const SETTLE: &str = "fn settle(first: Shared<u64>, capped: Shared<Capped>, early: Bool) -> r: u64 pure waits {\n  atomic a = &first, c = &capped {\n    set c^.a = 0_u64;\n    if early {\n      return 0_u64;\n    }\n    set a^ = 1_u64;\n  }\n  return 0_u64;\n}\n";
+/// invariants, beside a cancellation state, its block left by a return and at its end.
+const SETTLE: &str = "fn settle(stop: SharedRead<std::time::CancelState>, capped: Shared<Capped>, early: Bool) -> r: u64 pure waits {\n  atomic s = &stop, c = &capped {\n    set c^.a = 0_u64;\n    let left = bor(early, s^.fired);\n    if left {\n      return 0_u64;\n    }\n    set c^.b = 1_u64;\n  }\n  return 0_u64;\n}\n";
 
 /// A function that breaks a part's invariant, leaves by a propagation and,
 /// once it has mended the part, by a return.
 const MEND_PART: &str = "struct Held {\n  leaf: Leaf;\n}\n\nfn mend(cell: &Held, outcome: Result<u8, unit>) -> result: Result<u8, unit> writes(cell.leaf.v) {\n  set cell^.leaf.v = 99_u64;\n  let inner = propagate outcome;\n  set cell^.leaf.v = 0_u64;\n  return Ok<u8, unit>(value: inner);\n}\n";
 
-fn drafts(sources: &Sources) -> Vec<&CarriedAt> {
-    sources.draft_only.iter().filter_map(|goal| goal.carried.as_ref()).collect()
+fn carried_records(sources: &Sources) -> Vec<&CarriedAt> {
+    sources.own_goals().filter_map(|goal| goal.carried.as_ref()).collect()
 }
 
 /// The identities of the goals that are open.
 fn open(sources: &Sources) -> Vec<&CarriedAt> {
     sources
-        .draft_only
-        .iter()
+        .own_goals()
         .filter(|goal| goal.answer.outcome != Outcome::Proved)
         .filter_map(|goal| goal.carried.as_ref())
         .collect()
@@ -56,7 +56,7 @@ fn a_calls_carried_obligations_differ_by_parameter_path_and_ordinal() {
     let items = format!("{LEAVES}{PARTS}");
     with_sources_of(&items, "caller", &mut Scripted::all(Outcome::Proved), |kept, _, sources| {
         let node = path_text(&kept.form.analysis.nodes[call_of(kept, "need").2.site.index()]);
-        let found = drafts(sources)
+        let found = carried_records(sources)
             .into_iter()
             .map(|carried| {
                 assert_eq!((&carried.key.node, &carried.exit), (&node, &None), "the call's obligation");
@@ -115,7 +115,7 @@ fn a_segments_handed_on_whole_owes_its_elements_invariant() {
     let roles = |found: Vec<&CarriedAt>| found.iter().map(|carried| carried.key.role.clone()).collect::<Vec<_>>();
     with_sources_of(&items, "hand_on", &mut One::new(Shortcuts::On), |_, _, sources| {
         assert_eq!(sources.unformed, [], "every obligation has a goal");
-        assert_eq!(roles(drafts(sources)), [role]);
+        assert_eq!(roles(carried_records(sources)), [role]);
         assert_eq!(roles(open(sources)), Vec::<String>::new());
     });
     let mut undecided = Scripted::all(Outcome::Open { undecided: Vec::new() });
@@ -163,7 +163,7 @@ fn an_exits_carried_obligation_has_one_key_and_an_answer_for_each_return() {
         ..Scripted::all(Outcome::Proved)
     };
     let sources = form.sources(&mut state, &mut derivation).expect("the sources form");
-    let found = drafts(&sources);
+    let found = carried_records(&sources);
     assert_eq!(found.len(), 4, "{found:?}");
     let keys = |answers: &[&CarriedAt]| {
         answers
@@ -199,7 +199,7 @@ fn an_exits_carried_obligation_names_the_propagation_it_is_open_at() {
         };
         let propagation = leaves(|statement| matches!(statement, CheckedStatement::PropagateLet { .. }));
         let returned = leaves(|statement| matches!(statement, CheckedStatement::Return { .. }));
-        let found = drafts(sources);
+        let found = carried_records(sources);
         let node = path_text(&kept.function.parameters[0].node_path);
         for carried in &found {
             let key = &carried.key;
@@ -216,8 +216,8 @@ fn an_exits_carried_obligation_names_the_propagation_it_is_open_at() {
 }
 
 /// [DIAG-2, REL-3] a formation's obligations are the forming construct's: the
-/// record of the struct's own invariant has the empty path, and the goal of
-/// its part's, which no record owes, the part's.
+/// record of the struct's own invariant has the empty path, and the goals are
+/// that one, which answers the record, and its part's, which has no record.
 #[test]
 fn a_formations_carried_obligations_are_the_constructs() {
     let items = format!("{LEAVES}{BUILD}");
@@ -239,12 +239,12 @@ fn a_formations_carried_obligations_are_the_constructs() {
             .collect::<Vec<_>>();
         let node = path_text(construct);
         assert_eq!(recorded, [(node.clone(), "carried-formation:-".to_owned(), 0)]);
-        let drafted = drafts(sources)
+        let keys = carried_records(sources)
             .into_iter()
             .filter(|carried| carried.exit.is_none())
             .map(|carried| spelled(&carried.key))
             .collect::<Vec<_>>();
-        assert_eq!(drafted, [(node, "carried-formation:f1".to_owned(), 0)]);
+        assert_eq!(keys, [(node.clone(), "carried-formation:-".to_owned(), 0), (node, "carried-formation:f1".to_owned(), 0)]);
     });
 }
 
@@ -279,11 +279,49 @@ fn an_atomic_statements_carried_obligation_has_one_key_at_every_leaving_edge() {
     });
 }
 
-/// [DIAG-2, FN-9] a read a postcondition forms is owed at each return that
-/// selects the clause: one obligation of the function under one key, with a
-/// record for each return.
+/// [DIAG-2] the obligations of an atomic statement keep a derivation for each
+/// leaving edge, told apart by the statement that leaves there. The control
+/// drops one edge's answer, and the audit misses it.
 #[test]
-fn a_postconditions_read_has_one_key_and_a_record_for_each_return() {
+fn each_leaving_edge_of_an_atomic_statement_has_its_own_answer() {
+    let forms = forms_of(&format!("{LEAVES}{PARTS}\n{SETTLE}"), &["settle"]);
+    let form = kept(&forms, "settle");
+    let mut state = form.state().expect("the state forms");
+    let mut sources = form
+        .sources(&mut state, &mut Scripted::all(Outcome::Proved))
+        .expect("the sources form");
+    let sites = records_of(form, RecordKind::AtomicExit)
+        .into_iter()
+        .map(|record| Some(form.function.obligations[record as usize].site.clone()))
+        .collect::<Vec<_>>();
+    // The walk judges the edges in the order it reaches their blocks.
+    let sorted = |mut edges: Vec<Option<NodePath>>| {
+        edges.sort_by(|left, right| left.as_ref().map(NodePath::components).cmp(&right.as_ref().map(NodePath::components)));
+        edges
+    };
+    let exits = carried_records(&sources).into_iter().map(|carried| carried.exit.clone()).collect();
+    assert_eq!(sorted(exits), sorted(sites.clone()), "two invariants at each of two edges");
+    assert_ne!(sites[0], sites[2], "two edges");
+    let mut defects = |sources: &Sources| audit(&mut state, &form.function, sources).expect("the audit runs").defects;
+    assert_eq!(defects(&sources), Vec::<String>::new());
+    sources.own_answers[0] = OwnSlot::Missing;
+    let found = defects(&sources);
+    assert!(found.iter().any(|defect| defect.contains("no goal of its identity")), "{found:?}");
+}
+
+/// The answers to the checker's own records, to change.
+fn own_goals_mut(sources: &mut Sources) -> impl Iterator<Item = &mut OwnGoal> {
+    sources.own_answers.iter_mut().filter_map(|slot| match slot {
+        OwnSlot::Judged(own_goal) => Some(own_goal.as_mut()),
+        _ => None,
+    })
+}
+
+/// [DIAG-2, REL-6] a read a postcondition forms is owed at each return that
+/// selects the clause: one read of one clause, with a record for each
+/// return.
+#[test]
+fn a_postconditions_read_has_a_record_for_each_return() {
     let items = "fn width(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: u64 reads(rows) contract {\n  requires i < 4_u64;\n  ensures r <= rows^[i].len;\n} {\n  if rows^[i].len > 0_u64 {\n    return 1_u64;\n  }\n  return 0_u64;\n}\n";
     let forms = forms_of(items, &["width"]);
     let form = kept(&forms, "width");
@@ -291,17 +329,17 @@ fn a_postconditions_read_has_one_key_and_a_record_for_each_return() {
     let sources = form
         .sources(&mut state, &mut Scripted::all(Outcome::Proved))
         .expect("the sources form");
-    let owed = form
-        .function
-        .obligations
+    let owed = sources
+        .own
+        .records
         .iter()
-        .zip(&sources.keys)
-        .filter_map(|(record, key)| record.exit.as_ref().map(|exit| (key, exit)))
+        .filter(|record| record.kind == OwnKind::PostconditionReads)
+        .map(|record| (&record.key.clause, record.key.read, &record.site, record.key.point))
         .collect::<Vec<_>>();
-    let [(first, one), (second, other)] = owed.as_slice() else {
+    let [(clause, read, site, one), (again, second, same, other)] = owed.as_slice() else {
         panic!("the clause's subscript at each return: {owed:?}");
     };
-    assert_eq!(first, second, "one obligation");
+    assert_eq!((clause, read, site), (again, second, same), "one read of one clause");
     assert_ne!(one, other, "two returns");
     let defects = audit(&mut state, &form.function, &sources).expect("the audit runs").defects;
     assert_eq!(defects, Vec::<String>::new());
@@ -310,7 +348,7 @@ fn a_postconditions_read_has_one_key_and_a_record_for_each_return() {
 /// [DIAG-2] a record and a goal no record owes are spelled alike: the record
 /// of a struct's own invariant has the empty path.
 #[test]
-fn a_carried_records_key_is_spelled_as_a_draft_goals() {
+fn a_carried_records_key_is_spelled_as_a_goals() {
     let items = format!("{LEAVES}{NEED}");
     with_sources_of(&items, "caller", &mut Scripted::all(Outcome::Proved), |kept, _, sources| {
         let records = records_of(kept, RecordKind::CarriedRequirement);
@@ -319,7 +357,7 @@ fn a_carried_records_key_is_spelled_as_a_draft_goals() {
         };
         let key = &sources.keys[*record as usize];
         assert_eq!((key.role.as_str(), key.n), ("carried-requires:need:1:-", 0));
-        assert!(drafts(sources).iter().all(|carried| carried.key.node == key.node), "one call, one node");
+        assert!(carried_records(sources).iter().all(|carried| carried.key.node == key.node), "one call, one node");
     });
 }
 
@@ -348,18 +386,18 @@ fn the_audit_reports_a_key_two_obligations_share() {
     equal.obligations[second] = equal.obligations[first].clone();
     assert!(shared(found(&same, &equal)), "two equal records");
     let key = |sources: &Sources, index: usize| -> ObligationKey {
-        drafts(sources)[index].key.clone()
+        carried_records(sources)[index].key.clone()
     };
-    let drafted = |sources: &mut Sources| {
+    let first_key_twice = |sources: &mut Sources| {
         let first = key(sources, 0);
-        let goal = sources.draft_only.iter_mut().filter_map(|goal| goal.carried.as_mut()).nth(1);
+        let goal = own_goals_mut(sources).filter_map(|goal| goal.carried.as_mut()).nth(1);
         goal.expect("a second goal").key = first;
     };
-    assert!(shared(found(&drafted, &form.function)), "two goals no record owes");
+    assert!(shared(found(&first_key_twice, &form.function)), "two goals");
     let mixed = |sources: &mut Sources| {
         let record = sources.keys[first].clone();
-        let goal = sources.draft_only.iter_mut().find_map(|goal| goal.carried.as_mut());
+        let goal = own_goals_mut(sources).filter_map(|goal| goal.carried.as_mut()).last();
         goal.expect("a goal").key = record;
     };
-    assert!(shared(found(&mixed, &form.function)), "a record and a goal no record owes");
+    assert!(shared(found(&mixed, &form.function)), "a record's own goal and another");
 }

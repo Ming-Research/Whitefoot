@@ -23,7 +23,7 @@ const MARK: &str = "fn mark(flag: Bool) -> result: unit pure {\n  return unit;\n
 /// Runs `run` over the state of `probe` in `items`, its fact sources walked,
 /// with the argument of each call of `mark` and the call's point, in source
 /// order.
-fn at_marks(items: &str, run: impl FnOnce(&mut State<'_>, &[(Point, ValueId)])) {
+pub(super) fn at_marks(items: &str, run: impl FnOnce(&mut State<'_>, &[(Point, ValueId)])) {
     let (kept, _) = checked(&format!("{MARK}{items}"), "probe");
     let mut state = kept.state().expect("the state forms");
     walk(&kept, &mut state, Shortcuts::On);
@@ -47,7 +47,7 @@ fn marks(kept: &KeptForm, state: &mut State<'_>) -> Vec<(Point, ValueId)> {
 }
 
 /// `value` is `holds`, as a relation over its tag.
-fn is(state: &mut State<'_>, value: ValueId, holds: bool) -> Relation<ValueId> {
+pub(super) fn is(state: &mut State<'_>, value: ValueId, holds: bool) -> Relation<ValueId> {
     let tag = state.tag(value).expect("a truth value has a tag");
     let number = Sum::constant(Num::from(i128::from(truth_tag(holds))));
     compare(&Sum::term(tag), Written::Equal, &number)
@@ -100,6 +100,29 @@ fn a_truth_row_is_the_combination_of_its_operands() {
         "fn probe(x: u64) -> result: unit pure {\n  let a = x < 9_u64;\n  let flipped = bnot(a);\n  let same = bnot(flipped);\n  if x < 8_u64 {\n    mark(flag: flipped);\n    mark(flag: same);\n  } else {\n    mark(flag: same);\n  }\n  return unit;\n}\n",
         &[Some(false), Some(true), None],
     );
+}
+
+/// [DER-1] step 2: an exclusive or computed in one association is `True` where
+/// the one computed in the other is, by the parities alone: no case is tried,
+/// however many `Bool`s they combine.
+#[test]
+fn a_computed_exclusive_or_is_one_value_in_every_association() {
+    for count in [4, 8, 16, 32] {
+        let flags = (1..=count).map(|at| format!("flag{at}: Bool")).collect::<Vec<_>>().join(", ");
+        let forward = (2..=count).map(|at| format!("  let a{at} = bxor(a{}, flag{at});\n", at - 1)).collect::<String>();
+        let backward = (1..count).rev().map(|at| format!("  let b{at} = bxor(flag{at}, b{});\n", at + 1)).collect::<String>();
+        let items = format!(
+            "fn probe({flags}) -> result: unit pure {{\n  let a1 = flag1;\n{forward}  let b{count} = flag{count};\n{backward}  if a{count} {{\n    mark(flag: b1);\n  }}\n  return unit;\n}}\n"
+        );
+        at_marks(&items, |state, marks| {
+            let [(point, value)] = marks else {
+                panic!("one mark: {marks:?}");
+            };
+            let goal = is(state, *value, true);
+            let judged = judge_with(state, *point, &[], &goal, Shortcuts::Off).expect("judged");
+            assert_eq!((&judged.outcome, judged.work.trials), (&Outcome::Proved, 0), "{count} truth values");
+        });
+    }
 }
 
 #[test]

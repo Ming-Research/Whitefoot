@@ -3,12 +3,12 @@ import Whitefoot.RelReads
 /-!
 # The proofs of part L7
 
-Seven of the nine statements of `RelStatements.lean`: what a relation means
+Six of the nine statements of `RelStatements.lean`: what a relation means
 is fixed by the reads it forms, a defined read reaches a place the machine
 holds, constants fold exactly, the entry former's two spellings are one read,
-a range clause decided over its finite ranges is its meaning, a routed
-postcondition is owed only where its variant may be held, and a function
-formal's binding refines. The two substitution statements are proved apart.
+a range clause decided over its finite ranges is its meaning, and a routed
+postcondition is owed only where its variant may be held. The two substitution
+statements and `FormalBindingRefines` are in `RelSubstitution.lean`.
 The read lemmas they use are in `RelReads.lean`.
 -/
 
@@ -122,6 +122,9 @@ theorem rel_reads_agree_term {σ : RelSetting} (f g : RelFrame σ) (hty : ∀ x,
   | .lit b s z, a, _ =>
     ⟨by rw [rel_readAt_lit, rel_readAt_lit], fun _ => rfl,
       fun _ => by rw [rel_evalVal_entry_lit, rel_evalVal_entry_lit]⟩
+  | .flt b p, a, _ =>
+    ⟨by rw [rel_readAt_flt, rel_readAt_flt], fun _ => rfl,
+      fun _ => by rw [rel_evalVal_entry_flt, rel_evalVal_entry_flt]⟩
   | .name x, false, h => by
     have hx := h (.name x) (by simp [Term.normAt, Term.formedReads])
     exact ⟨hx.2, fun _ => hx.1, fun hf => by cases hf⟩
@@ -278,8 +281,10 @@ theorem rel_evalRel_agree {σ : RelSetting} (f g : RelFrame σ) (hty : ∀ x, f.
     have ht : f.tyOf = g.tyOf := funext hty
     simp only [evalRel, evalQuery, evalVals, ha, hb, ht]
   | .isV t neg v, h => by
-    have ht := (rel_reads_agree_term f g hty t false h).1
-    simp only [evalRel, ht]
+    have hs := rel_reads_agree_term f g hty t false h
+    have ht : f.tyOf = g.tyOf := funext hty
+    simp only [evalRel]
+    rw [variantOperand_congr rfl (by rw [ht]) (hs.2.1 rfl) hs.1]
   | .unchanged t, h => by
     have h' : RelAgree σ f g ((t.normAt false).formedReads ++ (t.normAt true).formedReads) := h
     have h1 := rel_reads_agree_term f g hty t false (RelAgree.left h')
@@ -494,6 +499,9 @@ theorem rel_readAt_store {σ : RelSetting} (f : RelFrame σ) :
   | .lit b s z, a, r, h => by
     rw [rel_readAt_lit] at h
     cases h
+  | .flt b p, a, r, h => by
+    rw [rel_readAt_flt] at h
+    cases h
   | .measure t m, a, r, h => by
     rw [rel_readAt_measure] at h
     cases h
@@ -630,15 +638,14 @@ theorem rel_snoc_last (q : Path) (i : Nat) :
     (q ++ [i]).getLast? = some i ∧ (q ++ [i]).dropLast = q := by
   simp
 
-/-- A place that holds a value in a store whose every root exists exists and
-holds a value. -/
-theorem rel_placeExists_of_get {s : Store} {p : Place} {v : Owned}
-    (hroot : ∀ r, (s.root? r).isSome = true → s.rootExists r = true)
+/-- A place that holds a value and whose root exists exists and holds a
+value. -/
+theorem rel_placeExists_of_root {s : Store} {p : Place} {v : Owned} (hre : s.rootExists p.root = true)
     (h : s.get? p = some (.owned v)) : s.placeExists p = true ∧ s.holds p = true := by
   obtain ⟨r, path⟩ := p
   obtain ⟨v0, h0, hv⟩ := rel_get?_owned h
   refine ⟨?_, by simp [Store.holds, h]⟩
-  have hre : s.rootExists r = true := hroot r (by simp [h0])
+  have hre : s.rootExists r = true := hre
   have hpre : ((List.range path.length).all fun n => s.holds ⟨r, path.take n⟩) = true := by
     rw [List.all_eq_true]
     intro n _
@@ -684,6 +691,14 @@ theorem rel_placeExists_of_get {s : Store} {p : Place} {v : Owned}
       | float w x => simp [Owned.at?] at hv2
       | unit => simp [Owned.at?] at hv2
       | handle o => simp [Owned.at?] at hv2
+
+/-- A place that holds a value in a store whose every root exists exists and
+holds a value. -/
+theorem rel_placeExists_of_get {s : Store} {p : Place} {v : Owned}
+    (hroot : ∀ r, (s.root? r).isSome = true → s.rootExists r = true)
+    (h : s.get? p = some (.owned v)) : s.placeExists p = true ∧ s.holds p = true := by
+  obtain ⟨v0, h0, _⟩ := rel_get?_owned h
+  exact rel_placeExists_of_root (hroot _ (by simp [h0])) h
 
 /-- REL-4 against the machine. -/
 theorem definedReadIsMachineRead : DefinedReadIsMachineRead := by
@@ -889,7 +904,7 @@ theorem routedOwedOnlyOnVariant : RoutedOwedOnlyOnVariant := by
   intro c ex variantOf i n s h
   exact rel_routed_go ex variantOf i n s c.ensures 0 (by simpa [owedAtExit] using h)
 
-/-! ## FormalBindingRefines -/
+/-! ## Terms compared as written -/
 
 mutual
 theorem rel_term_beq_eq : ∀ (a b : Term), Term.beq a b = true → a = b
@@ -898,6 +913,13 @@ theorem rel_term_beq_eq : ∀ (a b : Term), Term.beq a b = true → a = b
     | lit x2 y2 z2 =>
       simp only [Term.beq, Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
+      rfl
+    | _ => simp [Term.beq] at h
+  | .flt w1 b1, b, h => by
+    cases b with
+    | flt w2 b2 =>
+      simp only [Term.beq, Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨rfl, rfl⟩ := h
       rfl
     | _ => simp [Term.beq] at h
   | .name x, b, h => by
@@ -980,158 +1002,6 @@ theorem rel_terms_beq_eq : ∀ (a b : Terms), Terms.beq a b = true → a = b
     rw [rel_term_beq_eq t t' h.1, rel_terms_beq_eq r r' h.2]
 end
 
-theorem rel_dropEntry_of_hasEntry : ∀ (t : Term), t.hasEntry = false → t.dropEntry = t
-  | .entry _, h => by simp [Term.hasEntry] at h
-  | .field t fl, h => by
-    show Term.field t.dropEntry fl = Term.field t fl
-    rw [rel_dropEntry_of_hasEntry t h]
-  | .payload t v fl, h => by
-    show Term.payload t.dropEntry v fl = Term.payload t v fl
-    rw [rel_dropEntry_of_hasEntry t h]
-  | .deref t, h => by
-    show Term.deref t.dropEntry = Term.deref t
-    rw [rel_dropEntry_of_hasEntry t h]
-  | .index t i, h => by
-    show Term.index t.dropEntry i = Term.index t i
-    rw [rel_dropEntry_of_hasEntry t h]
-  | .measure t m, h => by
-    show Term.measure t.dropEntry m = Term.measure t m
-    rw [rel_dropEntry_of_hasEntry t h]
-  | .lit .., _ => rfl
-  | .name _, _ => rfl
-  | .row .., _ => rfl
-  | .add .., _ => rfl
-  | .sub .., _ => rfl
-  | .mul .., _ => rfl
-
-/-- A read with the entry former on its spine is the read with the former
-taken off and placed around it, up to the entry flag. -/
-theorem rel_readAt_dropEntry {σ : RelSetting} (f : RelFrame σ) :
-    ∀ (t : Term) (a : Bool), t.hasEntry = true →
-      readAt σ f a t = (readAt σ f true t.dropEntry).map (relFlag true)
-  | .entry t, a, _ => by
-    show readAt σ f a (.entry t) = (readAt σ f true t.dropEntry).map (relFlag true)
-    rw [rel_readAt_entry]
-    cases ht : t.hasEntry with
-    | false => rw [rel_dropEntry_of_hasEntry t ht]
-    | true => rw [rel_readAt_dropEntry f t true ht, rel_map_flag_flag]
-  | .field t fl, a, h => by
-    show readAt σ f a (.field t fl) = (readAt σ f true (.field t.dropEntry fl)).map (relFlag true)
-    rw [rel_readAt_field, rel_readAt_field, rel_readAt_dropEntry f t a h]
-    exact rel_bind_flag (rel_stepField_flagFree σ fl) _ _
-  | .payload t v fl, a, h => by
-    show readAt σ f a (.payload t v fl) =
-      (readAt σ f true (.payload t.dropEntry v fl)).map (relFlag true)
-    rw [rel_readAt_payload, rel_readAt_payload, rel_readAt_dropEntry f t a h]
-    exact rel_bind_flag (rel_stepPayload_flagFree σ v fl) _ _
-  | .deref t, a, h => by
-    show readAt σ f a (.deref t) = (readAt σ f true (.deref t.dropEntry)).map (relFlag true)
-    rw [rel_readAt_deref, rel_readAt_deref, rel_readAt_dropEntry f t a h]
-    exact rel_bind_deref_flag f a _
-  | .index t i, a, h => by
-    show readAt σ f a (.index t i) = (readAt σ f true (.index t.dropEntry i)).map (relFlag true)
-    cases hz : (evalVal σ f i).bind Val.asInt with
-    | none =>
-      simp [rel_readAt_index_none σ f hz]
-    | some z =>
-      rw [rel_readAt_index_some σ f hz, rel_readAt_index_some σ f hz, rel_readAt_dropEntry f t a h]
-      exact rel_bind_flag (rel_stepIndex_flagFree σ z) _ _
-  | .measure t m, a, _ => by
-    show readAt σ f a (.measure t m) = (readAt σ f true (.measure t.dropEntry m)).map (relFlag true)
-    simp [rel_readAt_measure]
-  | .name _, _, h => by simp [Term.hasEntry] at h
-  | .lit .., _, h => by simp [Term.hasEntry] at h
-  | .row .., _, h => by simp [Term.hasEntry] at h
-  | .add .., _, h => by simp [Term.hasEntry] at h
-  | .sub .., _, h => by simp [Term.hasEntry] at h
-  | .mul .., _, h => by simp [Term.hasEntry] at h
-
-/-- A read under the entry former is the same read with the former taken off
-its spine. -/
-theorem rel_evalVal_entry_dropEntry {σ : RelSetting} (f : RelFrame σ) :
-    ∀ (t : Term), t.hasEntry = true → evalVal σ f (.entry t) = evalVal σ f (.entry t.dropEntry)
-  | .entry t, _ => by
-    show evalVal σ f (.entry (.entry t)) = evalVal σ f (.entry t.dropEntry)
-    rw [rel_evalVal_entry_entry]
-    cases ht : t.hasEntry with
-    | false => rw [rel_dropEntry_of_hasEntry t ht]
-    | true => exact rel_evalVal_entry_dropEntry f t ht
-  | .field t fl, h => by
-    have hD : readAt σ f true (.field t fl) =
-        (readAt σ f true (.field t.dropEntry fl)).map (relFlag true) :=
-      rel_readAt_dropEntry f (.field t fl) true h
-    show evalVal σ f (.entry (.field t fl)) = evalVal σ f (.entry (.field t.dropEntry fl))
-    rw [rel_evalVal_entry_field, rel_evalVal_entry_field, hD, rel_relValueOf_flag]
-  | .payload t v fl, h => by
-    have hD : readAt σ f true (.payload t v fl) =
-        (readAt σ f true (.payload t.dropEntry v fl)).map (relFlag true) :=
-      rel_readAt_dropEntry f (.payload t v fl) true h
-    show evalVal σ f (.entry (.payload t v fl)) = evalVal σ f (.entry (.payload t.dropEntry v fl))
-    rw [rel_evalVal_entry_payload, rel_evalVal_entry_payload, hD, rel_relValueOf_flag]
-  | .deref t, h => by
-    have hD : readAt σ f true (.deref t) = (readAt σ f true (.deref t.dropEntry)).map (relFlag true) :=
-      rel_readAt_dropEntry f (.deref t) true h
-    show evalVal σ f (.entry (.deref t)) = evalVal σ f (.entry (.deref t.dropEntry))
-    rw [rel_evalVal_entry_deref, rel_evalVal_entry_deref, hD, rel_relValueOf_flag]
-  | .index t i, h => by
-    have hD : readAt σ f true (.index t i) =
-        (readAt σ f true (.index t.dropEntry i)).map (relFlag true) :=
-      rel_readAt_dropEntry f (.index t i) true h
-    show evalVal σ f (.entry (.index t i)) = evalVal σ f (.entry (.index t.dropEntry i))
-    rw [rel_evalVal_entry_index, rel_evalVal_entry_index, hD, rel_relValueOf_flag]
-  | .measure t m, h => by
-    have hD : readAt σ f true t = (readAt σ f true t.dropEntry).map (relFlag true) :=
-      rel_readAt_dropEntry f t true h
-    show evalVal σ f (.entry (.measure t m)) = evalVal σ f (.entry (.measure t.dropEntry m))
-    rw [rel_evalVal_entry_measure, rel_evalVal_entry_measure, hD, rel_relMeasureOf_flag]
-  | .name _, h => by simp [Term.hasEntry] at h
-  | .lit .., h => by simp [Term.hasEntry] at h
-  | .row .., h => by simp [Term.hasEntry] at h
-  | .add .., h => by simp [Term.hasEntry] at h
-  | .sub .., h => by simp [Term.hasEntry] at h
-  | .mul .., h => by simp [Term.hasEntry] at h
-
-/-- A read with the entry former on its spine has the value of the read with
-the former taken off and placed around it. -/
-theorem rel_evalVal_dropEntry {σ : RelSetting} (f : RelFrame σ) (t : Term) (h : t.hasEntry = true) :
-    evalVal σ f t = evalVal σ f (.entry t.dropEntry) := by
-  cases t with
-  | entry t =>
-    show evalVal σ f (.entry t) = evalVal σ f (.entry t.dropEntry)
-    cases ht : t.hasEntry with
-    | false => rw [rel_dropEntry_of_hasEntry t ht]
-    | true => exact rel_evalVal_entry_dropEntry f t ht
-  | field t fl =>
-    have hD : readAt σ f false (.field t fl) =
-        (readAt σ f true (.field t.dropEntry fl)).map (relFlag true) :=
-      rel_readAt_dropEntry f (.field t fl) false h
-    show evalVal σ f (.field t fl) = evalVal σ f (.entry (.field t.dropEntry fl))
-    rw [rel_evalVal_field, rel_evalVal_entry_field, hD, rel_relValueOf_flag]
-  | payload t v fl =>
-    have hD : readAt σ f false (.payload t v fl) =
-        (readAt σ f true (.payload t.dropEntry v fl)).map (relFlag true) :=
-      rel_readAt_dropEntry f (.payload t v fl) false h
-    show evalVal σ f (.payload t v fl) = evalVal σ f (.entry (.payload t.dropEntry v fl))
-    rw [rel_evalVal_payload, rel_evalVal_entry_payload, hD, rel_relValueOf_flag]
-  | deref t =>
-    have hD : readAt σ f false (.deref t) =
-        (readAt σ f true (.deref t.dropEntry)).map (relFlag true) :=
-      rel_readAt_dropEntry f (.deref t) false h
-    show evalVal σ f (.deref t) = evalVal σ f (.entry (.deref t.dropEntry))
-    rw [rel_evalVal_deref, rel_evalVal_entry_deref, hD, rel_relValueOf_flag]
-  | index t i =>
-    have hD : readAt σ f false (.index t i) =
-        (readAt σ f true (.index t.dropEntry i)).map (relFlag true) :=
-      rel_readAt_dropEntry f (.index t i) false h
-    show evalVal σ f (.index t i) = evalVal σ f (.entry (.index t.dropEntry i))
-    rw [rel_evalVal_index, rel_evalVal_entry_index, hD, rel_relValueOf_flag]
-  | measure t m =>
-    have hD : readAt σ f false t = (readAt σ f true t.dropEntry).map (relFlag true) :=
-      rel_readAt_dropEntry f t false h
-    show evalVal σ f (.measure t m) = evalVal σ f (.entry (.measure t.dropEntry m))
-    rw [rel_evalVal_measure, rel_evalVal_entry_measure, hD, rel_relMeasureOf_flag]
-  | _ => simp [Term.hasEntry] at h
-
 theorem rel_ofOwned_int {w : Owned} {z : Int} (h : Val.ofOwned w = .int z) : ∃ b s, w = .int b s z := by
   cases w with
   | int b s z' =>
@@ -1139,238 +1009,51 @@ theorem rel_ofOwned_int {w : Owned} {z : Int} (h : Val.ofOwned w = .int z) : ∃
     exact ⟨b, s, by rw [hz]⟩
   | _ => simp [Val.ofOwned] at h
 
-theorem rel_relValueOf_int {σ : RelSetting} {x : Option (ReadSoFar σ)} {z : Int}
-    (h : relValueOf x = some (.int z)) :
-    ∃ c ty e b s, x = some (c, ty, e) ∧ c.value? = some (.int b s z) := by
-  cases x with
-  | none => simp [relValueOf] at h
-  | some r =>
-    obtain ⟨c, ty, e⟩ := r
-    have h' : c.value?.map Val.ofOwned = some (.int z) := h
-    obtain ⟨w, hw, hw'⟩ := rel_map_some h'
-    obtain ⟨b, s, rfl⟩ := rel_ofOwned_int hw'
-    exact ⟨c, ty, e, b, s, rfl, hw⟩
+/-! ## The formation of a range clause -/
 
-/-- A read of a referent that ends in no measure has the value its read so
-far holds, at the point and under the entry former. -/
-theorem rel_evalVal_selects {σ : RelSetting} (f : RelFrame σ) :
-    ∀ (t : Term), t.selectsReferent = true → t.endsInMeasure = false →
-      evalVal σ f t = relValueOf (readAt σ f false t) ∧
-        evalVal σ f (.entry t) = relValueOf (readAt σ f true t)
-  | .deref t, _, _ => ⟨rel_evalVal_deref σ f t, rel_evalVal_entry_deref σ f t⟩
-  | .field t fl, _, _ => ⟨rel_evalVal_field σ f t fl, rel_evalVal_entry_field σ f t fl⟩
-  | .payload t v fl, _, _ => ⟨rel_evalVal_payload σ f t v fl, rel_evalVal_entry_payload σ f t v fl⟩
-  | .index t i, _, _ => ⟨rel_evalVal_index σ f t i, rel_evalVal_entry_index σ f t i⟩
-  | .entry t, h1, h2 => by
-    have ih := rel_evalVal_selects f t h1 h2
-    refine ⟨?_, ?_⟩
-    · rw [rel_readAt_entry, rel_relValueOf_flag]
-      exact ih.2
-    · rw [rel_evalVal_entry_entry, rel_readAt_entry, rel_relValueOf_flag]
-      exact ih.2
-  | .measure .., _, h2 => by simp [Term.endsInMeasure] at h2
-  | .name _, h1, _ => by simp [Term.selectsReferent] at h1
-  | .lit .., h1, _ => by simp [Term.selectsReferent] at h1
-  | .row .., h1, _ => by simp [Term.selectsReferent] at h1
-  | .add .., h1, _ => by simp [Term.selectsReferent] at h1
-  | .sub .., h1, _ => by simp [Term.selectsReferent] at h1
-  | .mul .., h1, _ => by simp [Term.selectsReferent] at h1
+section RangeFormation
 
-/-- A kept equality of a read and the same read under the entry former
-holds. -/
-theorem rel_kept_cmp {σ : RelSetting} {f : RelFrame σ} {keeps : Term → Bool}
-    (hkeep : KeepsUnwritten σ f keeps) {a b : Term}
-    (hX : ((a.hasEntry != b.hasEntry) && (a.dropEntry).beq (b.dropEntry) &&
-      keeps (if a.hasEntry then b else a)) = true) :
-    evalRel σ f (.cmp .eq a b) = some true := by
-  cases ha : a.hasEntry <;> cases hb : b.hasEntry <;> simp [ha, hb] at hX
-  · obtain ⟨hd, hk⟩ := hX
-    obtain ⟨z, hz1, hz2⟩ := hkeep a hk
-    have heq := rel_term_beq_eq _ _ hd
-    rw [rel_dropEntry_of_hasEntry a ha] at heq
-    have hbv := rel_evalVal_dropEntry f b hb
-    rw [← heq] at hbv
-    simp [evalRel, hz1, hbv, hz2, Cmp.eval]
-  · obtain ⟨hd, hk⟩ := hX
-    obtain ⟨z, hz1, hz2⟩ := hkeep b hk
-    have heq := rel_term_beq_eq _ _ hd
-    rw [rel_dropEntry_of_hasEntry b hb] at heq
-    have hav := rel_evalVal_dropEntry f a ha
-    rw [heq] at hav
-    simp [evalRel, hav, hz1, hz2, Cmp.eval]
+variable {σ : RelSetting} {ctx : PlaceCtx σ} {k : PlaceKind} {B : List String}
 
-/-- A kept `unchanged` of a read of a referent holds. -/
-theorem rel_kept_unchanged {σ : RelSetting} {f : RelFrame σ} {keeps : Term → Bool}
-    (hkeep : KeepsUnwritten σ f keeps) {t : Term} (hY : (t.selectsReferent && keeps t) = true) :
-    evalRel σ f (.unchanged t) = some true := by
-  simp only [Bool.and_eq_true] at hY
-  obtain ⟨z, hz1, hz2⟩ := hkeep t hY.2
-  cases hm : t.endsInMeasure with
-  | true => simp [evalRel, hm, evalInt, hz1, hz2, Val.asInt]
-  | false =>
-    obtain ⟨hv1, hv2⟩ := rel_evalVal_selects f t hY.1 hm
-    rw [hv1] at hz1
-    rw [hv2] at hz2
-    obtain ⟨c, ty, e, b, s, hr1, hc1⟩ := rel_relValueOf_int hz1
-    obtain ⟨c', ty', e', b', s', hr2, hc2⟩ := rel_relValueOf_int hz2
-    simp [evalRel, hm, hr1, hr2, hc1, hc2, Owned.same]
+/-- What a range clause's formation gives: its ranges' ends formed in order,
+and each guard and conclusion formed with every bound variable in scope. -/
+theorem rangeFailure_none {c : RangeClause} (h : rangeFailure σ ctx k B c = none) :
+    rangesFailure σ ctx k B c.binders = none ∧
+      ∀ g ∈ c.guards ++ c.concl, relFailure σ ctx k (c.binders.map (·.var) ++ B) g = none := by
+  simp only [rangeFailure] at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · cases hr : rangesFailure σ ctx k B c.binders with
+      | some e =>
+        rw [hr] at h
+        cases h
+      | none =>
+        rw [hr] at h
+        refine ⟨rfl, ?_⟩
+        cases hs : (c.guards ++ c.concl).findSome? (relFailure σ ctx k (c.binders.map (·.var) ++ B)) with
+        | some e =>
+          rw [hs] at h
+          cases h
+        | none => exact List.findSome?_eq_none_iff.1 hs
 
-/-- The binding's renaming of the actual's parameters to the formal's. -/
-def relRename (formal actual : Contract) : List (String × Term) :=
-  actual.params.zip (formal.params.map Term.name)
-
-/-- The same, with the actual's result binder named by the formal's. -/
-def relRenameExit (formal actual : Contract) : List (String × Term) :=
-  (actual.result, Term.name formal.result) :: relRename formal actual
-
-/-- The actual's postconditions as a binding reads them (`bindingOwed`). -/
-def relActualPosts (formal actual : Contract) : List (Stated × Option String) :=
-  actual.ensures.map fun e =>
-    let (s, v) := e.atResult actual.result
-    (s.substMany (relRenameExit formal actual), v)
-
-/-- The actual's unrouted postconditions. -/
-def relUnrouted (formal actual : Contract) : List Stated :=
-  (relActualPosts formal actual).filterMap fun (s, v) => if v.isNone then some s else none
-
-/-- The actual's postconditions routed to a variant. -/
-def relRouted (formal actual : Contract) (variant : String) : List Stated :=
-  (relActualPosts formal actual).filterMap fun (s, v) => if v == some variant then some s else none
-
-/-- Whether a postcondition of the formal is kept by the actual's row. -/
-def relFramed (formal : Contract) (keeps : Term → Bool) (e : Ensures) : Bool :=
-  match (e.atResult formal.result).1 with
-  | .rel (.cmp .eq a b) =>
-    (a.hasEntry != b.hasEntry) && (a.dropEntry).beq (b.dropEntry) &&
-      keeps (if a.hasEntry then b else a)
-  | .rel (.unchanged t) => t.selectsReferent && keeps t
-  | _ => false
-
-/-- What a binding owes for a postcondition of the formal that is not kept. -/
-def relPostObligation (formal actual : Contract) (e : Ensures) : Obligation :=
-  match e.atResult formal.result with
-  | (goal, none) => Obligation.entails (relUnrouted formal actual) goal
-  | (goal, some variant) =>
-    Obligation.entails
-      (.rel (.isV (.name formal.result) false variant) :: relUnrouted formal actual ++
-        relRouted formal actual variant) goal
-
-theorem rel_bindingOwed_eq (formal actual : Contract) (keeps : Term → Bool) :
-    bindingOwed formal actual keeps =
-      (actual.requires.map (·.substMany (relRename formal actual))).map
-          (Obligation.entails formal.requires ·) ++
-        (formal.ensures.filter (fun e => !relFramed formal keeps e)).map
-          (relPostObligation formal actual) := rfl
-
-theorem rel_mem_unrouted {formal actual : Contract} {p : Stated}
-    (h : p ∈ relUnrouted formal actual) : (p, none) ∈ relActualPosts formal actual := by
-  unfold relUnrouted at h
-  obtain ⟨⟨s, v⟩, hm, hs⟩ := List.mem_filterMap.1 h
-  cases v with
+/-- The first range of formed ranges has formed ends, and the rest are formed
+with its variable in scope. -/
+theorem rangesFailure_cons {b : Binder} {bs : List Binder}
+    (h : rangesFailure σ ctx k B (b :: bs) = none) :
+    termFailure σ ctx k B b.lo = none ∧ termFailure σ ctx k B b.hi = none ∧
+      rangesFailure σ ctx k (b.var :: B) bs = none := by
+  simp only [rangesFailure] at h
+  cases hl : termFailure σ ctx k B b.lo with
+  | some e => simp [hl] at h
   | none =>
-    simp at hs
-    subst hs
-    exact hm
-  | some w => simp at hs
+    cases hh : termFailure σ ctx k B b.hi with
+    | some e => simp [hl, hh] at h
+    | none =>
+      simp only [hl, hh] at h
+      exact ⟨rfl, rfl, h⟩
 
-theorem rel_mem_routed {formal actual : Contract} {variant : String} {p : Stated}
-    (h : p ∈ relRouted formal actual variant) : (p, some variant) ∈ relActualPosts formal actual := by
-  unfold relRouted at h
-  obtain ⟨⟨s, v⟩, hm, hs⟩ := List.mem_filterMap.1 h
-  by_cases hv : v = some variant
-  · subst hv
-    simp at hs
-    subst hs
-    exact hm
-  · simp [hv] at hs
-
-theorem rel_actualPosts_hold {σ : RelSetting} {f : RelFrame σ} {formal actual : Contract}
-    (hpost : ∀ e ∈ actual.ensures,
-      let (s, v) := e.atResult actual.result
-      ExitHolds σ f formal.result (s.substMany (relRenameExit formal actual), v)) :
-    ∀ pr ∈ relActualPosts formal actual, ExitHolds σ f formal.result pr := by
-  intro pr hpr
-  unfold relActualPosts at hpr
-  obtain ⟨e', he', rfl⟩ := List.mem_map.1 hpr
-  have h1 := hpost e' he'
-  revert h1
-  show (let (s, v) := e'.atResult actual.result
-      ExitHolds σ f formal.result (s.substMany (relRenameExit formal actual), v)) →
-    ExitHolds σ f formal.result
-      (let (s, v) := e'.atResult actual.result
-       (s.substMany (relRenameExit formal actual), v))
-  cases e'.atResult actual.result
-  intro h1
-  exact h1
-
-theorem rel_post_of_obligation {σ : RelSetting} {f : RelFrame σ} {formal actual : Contract}
-    {e : Ensures} (hAll : ∀ pr ∈ relActualPosts formal actual, ExitHolds σ f formal.result pr)
-    (h : ObligationHolds σ f (relPostObligation formal actual e)) :
-    ExitHolds σ f formal.result (e.atResult formal.result) := by
-  have hun : ∀ p ∈ relUnrouted formal actual, Holds σ f p :=
-    fun p hp => hAll _ (rel_mem_unrouted hp)
-  unfold relPostObligation at h
-  cases hat : e.atResult formal.result with
-  | mk goal v =>
-    rw [hat] at h
-    cases v with
-    | none => exact h hun
-    | some variant =>
-      intro hv
-      apply h
-      intro p hp
-      simp only [List.mem_cons, List.mem_append, or_assoc] at hp
-      rcases hp with rfl | hp | hp
-      · exact hv
-      · exact hun p hp
-      · exact hAll _ (rel_mem_routed hp) hv
-
-theorem rel_post_of_framed {σ : RelSetting} {f : RelFrame σ} {formal : Contract}
-    {keeps : Term → Bool} {e : Ensures} (hkeep : KeepsUnwritten σ f keeps)
-    (hfr : relFramed formal keeps e = true) :
-    ExitHolds σ f formal.result (e.atResult formal.result) := by
-  unfold relFramed at hfr
-  cases hat : e.atResult formal.result with
-  | mk s v =>
-    rw [hat] at hfr
-    have hs : Holds σ f s := by
-      cases s with
-      | range c => simp at hfr
-      | rel r =>
-        cases r with
-        | cmp op a b =>
-          cases op with
-          | eq => exact rel_kept_cmp hkeep hfr
-          | _ => simp at hfr
-        | unchanged t => exact rel_kept_unchanged hkeep hfr
-        | _ => simp at hfr
-    cases v with
-    | none => exact hs
-    | some _ => exact fun _ => hs
-
-/-- REL-6, third bullet. -/
-theorem formalBindingRefines : FormalBindingRefines := by
-  intro σ D st formal actual keeps f hD hder hm
-  have hold : ∀ o ∈ bindingOwed formal actual keeps, ObligationHolds σ f o :=
-    fun o ho => hD st o f (hder o ho) hm
-  rw [rel_bindingOwed_eq] at hold
-  show ((∀ r ∈ formal.requires, Holds σ f r) →
-      ∀ r ∈ actual.requires, Holds σ f (r.substMany (relRename formal actual))) ∧
-    ((∀ e ∈ actual.ensures,
-        let (s, v) := e.atResult actual.result
-        ExitHolds σ f formal.result (s.substMany (relRenameExit formal actual), v)) →
-      KeepsUnwritten σ f keeps →
-      ∀ e ∈ formal.ensures, ExitHolds σ f formal.result (e.atResult formal.result))
-  refine ⟨fun hreq r hr => ?_, fun hpost hkeep e he => ?_⟩
-  · have h1 := hold (Obligation.entails formal.requires (r.substMany (relRename formal actual)))
-      (List.mem_append.2 (Or.inl (List.mem_map.2 ⟨_, List.mem_map.2 ⟨r, hr, rfl⟩, rfl⟩)))
-    exact h1 hreq
-  · have hAll := rel_actualPosts_hold hpost
-    cases hfr : relFramed formal keeps e with
-    | false =>
-      have h1 := hold (relPostObligation formal actual e)
-        (List.mem_append.2 (Or.inr (List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, by simp [hfr]⟩, rfl⟩)))
-      exact rel_post_of_obligation hAll h1
-    | true => exact rel_post_of_framed hkeep hfr
+end RangeFormation
 
 end Kernel

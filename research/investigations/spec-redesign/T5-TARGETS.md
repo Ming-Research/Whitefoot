@@ -48,7 +48,7 @@ waits for a target or for the checker.
 
 | Conclusion section 6 kind | Class used here | Cases |
 | --- | --- | --- |
-| reject to accept: facts of a table row that the old table did not publish, or a stronger derivation | `new-case` for the cases new to this family; `derivation-stronger` for `op2-neg-runtime-division-product-domain` and `op2-neg-branch-runtime-quotient-images` if chapter 11 accepts them | section 4's ready and pending lines |
+| reject to accept: facts of a table row that the old table did not publish, or a stronger derivation | `new-case` for the cases new to this family | section 4's ready and pending lines |
 | accept to reject: a test that is now provable (kind 1, the redundancy rule) | `now-redundant` | `op5-pos-redundant-explicit-use-needed` |
 | accept to reject: over the ceiling N (kind 2) | none | there is no N (`research/investigations/derivation-ceiling/DESIGN.md`, "What the owner chose") |
 | accept to reject: the eight items left behind (kind 3, which must be zero) | none | no case of this family needs it; the five items that belong to the table (1, 2, 3, 4, 6) are accepted by the new rows (section 2) |
@@ -146,10 +146,10 @@ they rest on a reading of the draft in section 4.
 
 ## 4. Ledger lines the draft compiler does not reach
 
-A ready line is written as the ledger would hold it. It moves into
-`tests/conformance/next/ledger/t5.jsonl` when the block named in its last
-column merges, and the case moves with it: the new cases' sources are already
-in `tests/conformance/next/cases/`. The ledger test is not changed.
+The ready lines are in `tests/conformance/next/ready/t5.jsonl`
+(`spec/next/README.md`), each with what it waits for. A line moves into
+`tests/conformance/next/ledger/t5.jsonl` when the ledger test lists it as
+reached; the new cases' sources are already in `tests/conformance/next/cases/`. The ledger test is not changed.
 
 ### Ready lines
 
@@ -168,13 +168,29 @@ by the full derivation; conditions by the bounds alone), and [OP-17]'s row for
 the table-class lines. The first column names the block whose merge makes the
 draft compiler reach the line.
 
-```jsonl
-{"id": "op5-pos-redundant-explicit-use-needed", "target": {"kind": "reject", "rule": "OP-5"}, "rules": ["OP-5", "PRF-1", "OP-17"], "class": "now-redundant", "why": "The condition abc <= capabc needs three weighted premises, which AUTO's two-premise family did not reach and the one derivation does: the bounds alone decide it true (prototype run 47801360433, condition decided-true, reference decided-true), so OP-5 rejects it as decided, and deleting the test removes no fact a later obligation could use (OP-5 line 1252). Ground: the owner's 2026-12-06 rule (conditions by the bounds alone). Pair: op5-pos-redundant-explicit-use-needed-test-deleted."}
-```
-
 | Line | Block that moves it | Section 6 kind |
 | --- | --- | --- |
 | `op5-pos-redundant-explicit-use-needed` | C8 (redundancy), on C3's derivation | accept to reject: now redundant |
+
+### A bare float comparison in a contract
+
+REL-2 admits a float comparison's result in a relation only as the operand of
+a variant atom or as a side of a value equality, and the draft's rules refuse
+a bare one at REL-5. `op6-pos-nearest-rounding` and
+`op6-neg-float-range-without-integrality` have that target in `t5.jsonl`. Their
+forms with `is True` written, `op6-pos-nearest-rounding-is-true` and
+`op6-neg-float-range-without-integrality-is-true`, are ready lines in
+`ready/t5.jsonl`; each keeps its case's point and former verdict. The active
+grammar has no `is` in these clauses, so the draft front end reaches them at the
+switch (C13, #480).
+
+### A subscript inside the entry former
+
+MSR-3 reads a subscript inside `entry(...)` at the version its own spelling
+selects, so a result, which has no entry version, may be one. The active
+rules refuse the form, so the draft front end reaches it at the switch (C13,
+#480); the Lean model evaluates it in `Fixtures/RelationCorners.lean`.
+Its ready line is `msr3-pos-result-subscripts-an-entry-read`.
 
 The pairs `op17-pos-quotient-bound-from-a-later-guard` and
 `op17-pos-reinterpret-wraps-by-a-constant` are in the ledger with their controls
@@ -188,16 +204,13 @@ cases of [OP-5] (`op5-pos-redundant-no-origin`, `-call-unknown`, `-join-unknown`
 `-loop-carried-flag`, `-generic-instance`) are unchanged and keep the
 rule's accept coverage.
 
-### Pending lines (no target yet)
+### The four lines that had no target
 
-These cases have no entry in the ledger. A target is written when the named
-text exists; both candidate targets are given.
-
-| Case | Today | Candidate targets | Waits for |
-| --- | --- | --- | --- |
-| `op2-neg-runtime-division-product-domain`, `op2-neg-branch-runtime-quotient-images` | reject at OP-2 | accept, since the `/` row (unsigned) publishes that the value of `*` at (r, b) is at most a, which bounds `quotient * divisor` above before the multiplication, and a row's own result facts are not used for its domain (1173); the lower bound `0 <= q * d` needs a sign rule for a product that [OP-17] does not state; otherwise reject at [OP-17] as today | chapter 11's theory step (C3) |
-| `op5-pos-redundant-comparison-transport` | accept | the owner's bounds-alone rule leaves `m <= n` undecided (accept); the draft's [OP-5] text with [OP-17]'s one value per row at equal operands (1168) decides it true (reject, now-redundant; the pair is `op5-pos-redundant-same-value-test-deleted`) | chapter 11 states which question [OP-5] asks (the draft's 1251 is wider than `redundancy-basis`) |
-| `op5-pos-redundant-comparison-not-l0` | accept | reject; both rules fire, the redundant certificate [PRF-1] at the invariant `total` and the decided test [OP-5], and the case cites one | chapter 13's order of rejections |
+| Case | Target | Ground |
+| --- | --- | --- |
+| `op2-neg-runtime-division-product-domain`, `op2-neg-branch-runtime-quotient-images` | reject OP-17, `renumbered` | the Domain of `*` at two runtime operands is derived only from the four products of their intervals' endpoints [OP-17, OP-18], which exceed the type's range here; the `/` row's bound on the value of `*` at (r, b) is no interval of an operand |
+| `op5-pos-redundant-comparison-transport` | reject OP-5, `now-redundant` | the draft's [OP-5] asks the basis, and one row at equal operands gives one value [OP-17], so `m <= n` is decided true; the pair is `op5-pos-redundant-same-value-test-deleted` |
+| `op5-pos-redundant-comparison-not-l0` | removed, replaced by `prf1-neg-certificate-redundant-by-weighted-bounds` | it writes a retired step; the basis decides the invariant `total`, and the redundant certificate [PRF-1] is before the test |
 
 The disagreements between the prototype and the draft text, where the
 entries of this ledger follow the text: `op5-neg-redundant-origin-transport`

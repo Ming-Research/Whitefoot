@@ -444,13 +444,13 @@ theorem entryConstSuccess (e : EntryCase) (checks : ConstChecksAt e)
 end L3
 open L3
 
-/-- Apply written evaluation to this entry's program and external results. -/
+/-- Apply written evaluation to this entry's program. -/
 theorem entryConstChecks_of (sources : ConstApplicationSources) (verdicts : ModuleVerdictSources)
     (once : InventoryConditionsGiveOnce) (written : WrittenConstsEvaluate) :
     EntryConstChecks := by
-  intro e inputs
+  intro e
   obtain ⟨sel, u, passed⟩ := e.modules
   have applications := sources e.pr e.l3 sel e.p u passed
-  exact entryConstChecksAt verdicts once e applications (written e.pr e.l3 sel e.p u passed inputs)
+  exact entryConstChecksAt verdicts once e applications (written e.pr e.l3 sel e.p u passed)
 
 end Kernel

@@ -1,0 +1,15 @@
+fn probe() -> result: unit pure {
+  doc "The box is moved before the loop, so the header's range endpoint that reads its length uses a dead binding.";
+  let boxed = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
+  release::<Box<Array<u64>>>(value: move boxed);
+  loop (
+    invariant forall kept(k in 0_u64..boxed.inner.len): 0_u64 <= k
+  ) {
+    break;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

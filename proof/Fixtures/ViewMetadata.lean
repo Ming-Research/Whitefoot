@@ -34,8 +34,6 @@ private def byKind : L3Params :=
 
 #guard clean byName swapProgram bound
 #guard clean byKind swapProgram bound
-#guard externalResults fixtureParams byName swapProgram
-#guard externalResults fixtureParams byKind swapProgram
 
 private theorem swapFormat : SourceFormat swapProgram :=
   bundleFormat (items := swapItems) rfl (by decide +kernel)

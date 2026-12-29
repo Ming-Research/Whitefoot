@@ -6,15 +6,14 @@ use std::collections::{HashMap, HashSet};
 
 use super::Storages;
 use crate::lowering::builder::LoweringContext;
-use crate::semantic::permission::PermissionSite;
-use crate::semantic::{BindingId, CheckedExpression, CheckedFunction, CheckedStatement, FunctionPermissions};
+use crate::semantic::{BindingId, CheckedExpression, CheckedFunction, CheckedStatement, FunctionOverlap, Site};
 use crate::{IrFunction, IrOverlap, IrValueId, NodePath, OverlapLowering};
 
 /// What the groups of a function and of the chunks outlined from it are
 /// selected from, apart from each body's calls.
 pub(crate) struct Groups<'a> {
     overlap: OverlapLowering,
-    permissions: Option<&'a FunctionPermissions>,
+    permissions: Option<&'a FunctionOverlap>,
     /// The group candidates: the call occurrences whose call's block and
     /// value the selection reads. A permission site whose call is not one
     /// ends a group there.
@@ -33,7 +32,7 @@ impl<'a> Groups<'a> {
         checked: &'a CheckedFunction,
         storages: &'a Storages,
         overlap: OverlapLowering,
-        permissions: Option<&'a FunctionPermissions>,
+        permissions: Option<&'a FunctionOverlap>,
         awaited: &'a HashSet<NodePath>,
     ) -> Self {
         let mut recorded = HashSet::new();
@@ -95,10 +94,9 @@ impl<'a> Groups<'a> {
         let Some(permissions) = self.permissions else {
             return Vec::new();
         };
-        // The block and value of each recorded call, a guard function's call
-        // by the conditional call it stands for, found by the call
-        // instruction's source: an index for this one selection, since the
-        // active checker names a permission's sites by their source paths.
+        // The block and value of each recorded call, a guard function's call by the conditional
+        // call it stands for, found by the call instruction's source: an index for this one
+        // selection, since the checker names a permission's sites by their source paths.
         let call_results = function
             .sourced_calls()
             .into_iter()
@@ -107,7 +105,7 @@ impl<'a> Groups<'a> {
             .collect::<HashMap<_, _>>();
         let mut overlaps = Vec::new();
         let mut claimed = HashSet::new();
-        let finish = |members: &mut Vec<(IrValueId, &PermissionSite)>,
+        let finish = |members: &mut Vec<(IrValueId, &Site)>,
                       claimed: &mut HashSet<IrValueId>,
                       overlaps: &mut Vec<IrOverlap>| {
             let members = std::mem::take(members);
@@ -120,12 +118,11 @@ impl<'a> Groups<'a> {
         let runs = permissions
             .runs
             .iter()
-            .map(|run| run.sites.iter().collect::<Vec<_>>());
+            .map(|run| run.iter().collect::<Vec<_>>());
         let pairs = permissions
             .pairs
             .iter()
-            .filter(|pair| pair.verdict.is_eligible())
-            .map(|pair| vec![&pair.first, &pair.second]);
+            .map(|pair| pair.iter().collect::<Vec<_>>());
         for sites in runs.chain(pairs) {
             let mut members = Vec::new();
             let mut home = None;
@@ -160,7 +157,7 @@ impl<'a> Groups<'a> {
                     None
                 };
                 let conflict = members.iter().find_map(|(_, previous)| {
-                    let pair = permissions.storage_pairs.iter().find(|pair| {
+                    let pair = permissions.storage.iter().find(|pair| {
                         pair.first == previous.statement && pair.second == site.statement
                     });
                     match pair {

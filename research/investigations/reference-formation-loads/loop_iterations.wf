@@ -1,0 +1,52 @@
+struct Inner {
+  c: Box<u64>;
+  pad: Array<u64, 64>;
+}
+
+struct Holder {
+  b: Box<Inner>;
+}
+
+fn make(value: u64) -> result: Holder pure {
+  let leaf = box_new::<u64>(value: value);
+  let pad = array_filled::<u64, 64>(value: value);
+  let inner = Inner(c: move leaf, pad: pad);
+  let boxed = box_new::<Inner>(value: move inner);
+  return Holder(b: move boxed);
+}
+
+fn heavy(x: &u64, seed: u64) -> result: u64 pure {
+  if seed < 2_u64 {
+    return seed;
+  }
+  let less = seed -wrap 1_u64;
+  let least = seed -wrap 2_u64;
+  let left = heavy(x: x, seed: less);
+  let right = heavy(x: x, seed: least);
+  return left +wrap right;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let cells = slots_new::<Holder, 64>();
+  for (
+    i in 0_u64..64_u64,
+    invariant length: cells.len == i
+  ) {
+    let one = make(value: i);
+    place_back(window: &cells, value: move one);
+  }
+  let total = 0_u64;
+  for (i in 0_u64..64_u64) {
+    let fresh = make(value: i);
+    set cells[i] = move fresh;
+    let other = 63_u64 - i;
+    let one = heavy(x: &cells[other].b.inner.c.inner, seed: 18_u64);
+    let two = heavy(x: &cells[other].b.inner.c.inner, seed: 19_u64);
+    let both = one +wrap two;
+    set total = total +wrap both;
+  }
+  if total == 0_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

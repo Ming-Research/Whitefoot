@@ -35,23 +35,27 @@ fn integer_headers_and_coverage_fail_for_their_named_rules() {
         )
         .as_slice(),
     ] {
-        assert_rule_kind(source, SemanticRule::Gram12, |issue| {
+        assert_rule_kind(source, SemanticRule::Gram14, |issue| {
             matches!(issue, SemanticIssueKind::DuplicateIntegerMatchValue { .. })
         });
     }
     for source in [
         include_bytes!("../../../../tests/conformance/cases/gram12-neg-const-label-type.wf")
             .as_slice(),
-        include_bytes!("../../../../tests/conformance/cases/gram12-neg-literal-label-type.wf")
-            .as_slice(),
-        include_bytes!("../../../../tests/conformance/cases/gram12-neg-else-not-final.wf")
-            .as_slice(),
-        include_bytes!("../../../../tests/conformance/cases/gram12-neg-float-label.wf").as_slice(),
-        include_bytes!("../../../../tests/conformance/cases/gram12-neg-variant-label.wf")
-            .as_slice(),
-        include_bytes!("../../../../tests/conformance/cases/gram12-neg-else-only.wf").as_slice(),
+        include_bytes!("../../../../tests/conformance/cases/gram12-neg-literal-label-type.wf"),
+        include_bytes!("../../../../tests/conformance/cases/gram12-neg-float-label.wf"),
+        include_bytes!("../../../../tests/conformance/cases/gram12-neg-variant-label.wf"),
     ] {
         assert_rule_kind(source, SemanticRule::Gram12, |issue| {
+            matches!(issue, SemanticIssueKind::InvalidIntegerMatchArm { .. })
+        });
+    }
+    for source in [
+        include_bytes!("../../../../tests/conformance/cases/gram12-neg-else-not-final.wf")
+            .as_slice(),
+        include_bytes!("../../../../tests/conformance/cases/gram12-neg-else-only.wf"),
+    ] {
+        assert_rule_kind(source, SemanticRule::Gram14, |issue| {
             matches!(issue, SemanticIssueKind::InvalidIntegerMatchArm { .. })
         });
     }
@@ -86,7 +90,7 @@ fn identifier_arm_admits_named_consts_alone() {
             let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
                 panic!("non-const arm must fail lexical lookup: {outcome:?}");
             };
-            assert_eq!(issue.rule(), ResolutionRule::Gram12);
+            assert_eq!(issue.rule(), ResolutionRule::Type6);
         });
     }
 }
@@ -174,7 +178,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn non_t_generic_identity_in_an_affine_proof_rejects_for_its_open_type() {
+fn a_generic_identity_in_a_relation_is_its_integer() {
     let source = br#"fn check<N: Int>(value: u64) -> result: unit pure {
   invariant zero: value == 0_N;
   return unit;
@@ -184,8 +188,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Inv1, |issue| {
-        matches!(issue, SemanticIssueKind::InvalidInvariant { reason, .. }
-            if *reason == "an affine literal does not have a closed integer type")
-    });
+    // `0_N` is the integer zero whatever type `N` is.
+    let found = super::undischarged(source);
+    assert_eq!(found.atom, "value == 0_u64");
 }

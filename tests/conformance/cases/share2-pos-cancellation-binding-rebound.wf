@@ -1,0 +1,23 @@
+struct Ordered {
+  low: u64;
+  high: u64;
+  invariant ordered(pair): pair.low < pair.high;
+}
+
+fn raise(pair: Shared<Ordered>, near: std::time::CancelWatch, far: std::time::CancelWatch) -> stopped: Bool pure waits {
+  let near_state = std::time::cancel_state(watch: &near);
+  let far_state = std::time::cancel_state(watch: &far);
+  let stopped = False();
+  atomic p = &pair, stop = &near_state, other = &far_state {
+    set p^.low = 1_u64;
+    set p^.high = 2_u64;
+    let seen = stop^.fired;
+    set stop = other;
+    set stopped = bor(seen, stop^.fired);
+  }
+  return stopped;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -5,7 +5,8 @@
 use super::expand::Layout;
 use super::{RewriteFailure, RewriteStop, Storages, attach, expand, rewrite_checked, validated};
 use crate::lowering::tests::{NEUTRAL_MIDDLE, OVERLAP_MODES, byte_walk_source, with_checked};
-use crate::semantic::ProgramAnalysis;
+use crate::semantic::{ProgramAnalysis, counted};
+use crate::semantic::tests::shared_references::{field_steps, field_types};
 use crate::target::TargetLayout;
 use crate::{
     IrAnalysisInstruction, IrFunction, IrInstruction, IrPhase, IrProof, OverlapLowering,
@@ -132,6 +133,7 @@ fn attaching_erases_every_proof_instruction_and_nothing_else() {
                 IrProof::SourceProof(_) => "local invariant",
                 IrProof::Postcondition { .. } => "postcondition",
                 IrProof::Obligation { .. } => "obligation",
+                IrProof::Separation { .. } => "separation",
             }),
             _ => None,
         })
@@ -437,6 +439,138 @@ fn a_permitted_counted_loop_is_outlined_into_a_chunk_behind_a_placeholder() {
     }
 }
 
+/// A write and a read through one reference, and a `main` beside them.
+const CELLS: &str = "fn put(cell: &u64, value: u64) -> result: unit writes(cell) {
+  set cell^ = value;
+  return unit;
+}
+
+fn look(cell: &u64) -> result: u64 reads(cell) {
+  return cell^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+";
+
+/// Whether each borrow the chunks of `layout` form may be written through,
+/// in order, those of a chunk before those of the chunks in it.
+fn chunk_borrows(layout: &Layout) -> Vec<bool> {
+    let mut found = Vec::new();
+    for chunk in &layout.chunks {
+        let instructions = chunk.function.blocks.iter().flat_map(|block| &block.instructions);
+        found.extend(instructions.filter_map(|instruction| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Borrow { writable, .. }) => *writable,
+            _ => None,
+        }));
+        found.extend(chunk_borrows(&chunk.layout));
+    }
+    found
+}
+
+/// A reference joined at each level of a descent names twice as many places at each. Whether a
+/// split loop writes what it borrows through one is asked on the graph that holds them, so the step
+/// lists none of their paths, and what it compares grows with the levels: where the loop writes
+/// through the borrow, where it only reads through it and writes outside the descent, and where it
+/// writes beside it at the descent's end. The last stops at four levels.
+#[test]
+fn a_split_loop_lists_no_path_of_a_joined_reference() {
+    const WRITTEN: &str = "    put(cell: &q0^[i], value: i);\n";
+    const READ: &str = "    let from = &q0^[i];\n    let seen = look(cell: from);\n    put(cell: &whole^.side[i], value: seen);\n";
+    const BESIDE: &str = "    let from = &q0^.source[i];\n    let seen = look(cell: from);\n    put(cell: &q0^.target[i], value: seen);\n";
+    for (name, leaf, body, borrows, most) in [
+        ("written", "Array<u64, 4>", WRITTEN, &[true][..], 6),
+        ("read", "Array<u64, 4>", READ, &[false, true], 6),
+        ("beside", "Leaf", BESIDE, &[false, true], 4),
+    ] {
+        for levels in [1, 2, 4, 6].into_iter().filter(|levels| *levels <= most) {
+            let (types, steps) = (field_types(levels, leaf), field_steps(levels, "q"));
+            let source = format!(
+                "struct Leaf {{\n  source: Array<u64, 4>;\n  target: Array<u64, 4>;\n}}\n\n{types}struct Whole {{\n  tree: T{levels};\n  side: Array<u64, 4>;\n}}\n\nfn descents(whole: &Whole, n: u64) -> result: unit writes(whole) {{\n  let q{levels} = &whole^.tree;\n{steps}  for (i in 0_u64..4_u64) {{\n{body}  }}\n  return unit;\n}}\n\n{CELLS}"
+            );
+            let (_, layout, work) = expanded_counting(source.as_bytes(), "descents", OverlapLowering::On);
+            assert_eq!(chunk_borrows(&layout), borrows, "{name}, {levels} levels");
+            assert_eq!(
+                (work.handed_over, work.own),
+                (0, 0),
+                "{name}, {levels} levels: a path is listed"
+            );
+            assert!(
+                0 < work.pairs && work.pairs <= 32 * (levels + 1),
+                "{name}, {levels} levels: {work:?}"
+            );
+        }
+    }
+}
+
+/// Split loops that name an entry of a storage and write one by its own path:
+/// of two rows told apart by literal indices, of one row, of one array, and in
+/// a loop inside the loop. The function's row lets each named reference be
+/// written through, so only what the loop writes says it is not. Where both
+/// are one entry the loop does not read through the reference, for then it
+/// has no permission.
+const GRIDS: &str = "struct Grids {
+  source: Array<Array<u64, 4>, 2>;
+  target: Array<Array<u64, 4>, 2>;
+}
+
+fn other_row(grid: &Array<Array<u64, 4>, 2>) -> result: unit writes(grid) {
+  for (i in 0_u64..4_u64) {
+    let from = &grid^[0_u64][i];
+    let seen = look(cell: from);
+    put(cell: &grid^[1_u64][i], value: seen);
+  }
+  return unit;
+}
+
+fn same_row(grid: &Array<Array<u64, 4>, 2>) -> result: unit writes(grid) {
+  for (i in 0_u64..4_u64) {
+    let from = &grid^[1_u64][i];
+    put(cell: &grid^[1_u64][i], value: i);
+  }
+  return unit;
+}
+
+fn named(cells: &Array<u64, 4>) -> result: unit writes(cells) {
+  for (i in 0_u64..4_u64) {
+    let from = &cells^[i];
+    put(cell: &cells^[i], value: i);
+  }
+  return unit;
+}
+
+fn inside(grids: &Grids) -> result: unit writes(grids) {
+  for (i in 0_u64..2_u64) {
+    for (j in 0_u64..4_u64) {
+      let from = &grids^.source[i][j];
+      let seen = look(cell: from);
+      put(cell: &grids^.target[i][j], value: seen);
+    }
+  }
+  return unit;
+}
+
+";
+
+/// [PAR-2, REF-2] a chunk keeps a borrow writable exactly where the loop
+/// writes the entry it names, by whichever path, a call in a loop inside it
+/// included; one it only reads through is not.
+#[test]
+fn a_chunk_borrows_for_writing_only_what_its_loop_writes() {
+    let source = format!("{GRIDS}{CELLS}");
+    for (name, borrows) in [
+        ("other_row", [false, true]),
+        ("same_row", [true, true]),
+        ("named", [true, true]),
+        ("inside", [false, true]),
+    ] {
+        let (_, layout) = expanded_with(source.as_bytes(), name, OverlapLowering::On);
+        assert_eq!(layout.chunks.len(), 1, "{name}: the loop is split");
+        assert_eq!(chunk_borrows(&layout), borrows, "{name}");
+    }
+}
+
 /// A reduction over `count` parameters, of which every iteration reads one.
 fn fitting_reduction(count: usize) -> Vec<u8> {
     let parameters = (0..count)
@@ -648,7 +782,7 @@ fn indexed_families_updated_through_calls_are_rewritten() {
         &["reduce", "composed", "nested_owner", "two_roots"],
     );
     assert_rewritten(
-        include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-aliased-updates.wf"),
+        crate::backend::tests::indexed_reductions::aliased_updates_of_one_operation().as_bytes(),
         &["calls", "fields", "fields_reversed", "mixed"],
     );
     assert_rewritten(
@@ -1277,7 +1411,7 @@ fn borrows_below_a_root_are_rewritten() {
 
 /// A match on an enum whose arms all return, and one that continues, whose
 /// first arm binds a payload while its `..` covers a `Box` the match
-/// consumes [GRAM-10]; and a match on a field reached through a reference,
+/// consumes [GRAM-8]; and a match on a field reached through a reference,
 /// whose arm borrows its payload.
 const MATCHES: &[u8] = br#"enum Choice {
   Some(value: u64);
@@ -1940,6 +2074,12 @@ fn expanded_of(source: &[u8], name: &str) -> IrFunction {
 /// The expanded phase of the function named `name` in `source` under
 /// `overlap`, with the layout the step writes.
 fn expanded_with(source: &[u8], name: &str, overlap: OverlapLowering) -> (IrFunction, Layout) {
+    let (function, layout, _) = expanded_counting(source, name, overlap);
+    (function, layout)
+}
+
+/// [`expanded_with`], and the work of the step on sets of places.
+fn expanded_counting(source: &[u8], name: &str, overlap: OverlapLowering) -> (IrFunction, Layout, counted::Work) {
     with_checked(source, |checked| {
         let target = TargetLayout::host().expect("the host has a layout");
         let mut expanded = None;
@@ -1961,6 +2101,7 @@ fn expanded_with(source: &[u8], name: &str, overlap: OverlapLowering) -> (IrFunc
                 attach(&mut function).expect("attaches");
                 let storages = Storages::of(&function, checked_function);
                 let context = setup.context(index)?;
+                counted::take();
                 let layout = expand(
                     &mut function,
                     checked_function,
@@ -1970,7 +2111,7 @@ fn expanded_with(source: &[u8], name: &str, overlap: OverlapLowering) -> (IrFunc
                     setup.permissions(checked_function),
                 )
                 .expect("expands");
-                expanded = Some((function, layout));
+                expanded = Some((function, layout, counted::take()));
                 // The test reads this one function, so the program stops
                 // here, unfinished.
                 Err(crate::lowering::LoweringFailure::InvalidCheckedProgram)
@@ -2021,7 +2162,7 @@ fn a_guarded_atomic_statement_retries_its_acquisition_and_watches_its_object() {
     let acquire = block_of(&|step| matches!(step, IrAtomicStep::Take { first: true, .. }));
     assert!(
         matches!(steps[acquire].first(), Some(IrAtomicStep::Begin)),
-        "the acquisition begins the snapshot again before it takes: {:?}",
+        "the acquisition begins the statement again before it takes: {:?}",
         steps[acquire]
     );
     let watch = block_of(&|step| matches!(step, IrAtomicStep::Watch { .. }));
@@ -2044,7 +2185,7 @@ fn a_guarded_atomic_statement_retries_its_acquisition_and_watches_its_object() {
             steps[proceed].as_slice(),
             [IrAtomicStep::Release { watched: false, .. }, IrAtomicStep::End]
         ),
-        "the block runs, then releases its object and ends the snapshot: {:?}",
+        "the block runs, then releases its object and ends the statement: {:?}",
         steps[proceed]
     );
     assert!(!steps.iter().flatten().any(|step| matches!(step, IrAtomicStep::Flag { .. })));
@@ -2093,7 +2234,7 @@ fn an_atomic_block_takes_its_object_at_first_use_behind_a_taken_word() {
     }
     assert!(
         steps.iter().any(|steps| matches!(steps.as_slice(), [IrAtomicStep::End])),
-        "the snapshot ends where both paths meet"
+        "the statement ends where both paths meet"
     );
 }
 
@@ -2106,29 +2247,27 @@ fn atomic_statements_are_rewritten() {
 /// group taken through a record [SHARE-2], one with a guard; and a guard
 /// over two objects of different types, one compared by a field of its
 /// state, whose false guard watches both through a watch record.
-const GROUPS: &[u8] = br#"struct Flag {
-  fired: Bool;
-}
+const GROUPS: &[u8] = br#"alias CancelState = std::time::CancelState;
 
-fn exchange(first: Shared<u64>, second: Shared<u64>) -> result: unit pure waits {
-  atomic left = &first, right = &second {
-    let kept = left^;
-    set left^ = right^;
-    set right^ = kept;
+fn agreed(first: &SharedRead<CancelState>, second: &SharedRead<CancelState>) -> result: Bool reads(first), reads(second) waits {
+  let both = False();
+  atomic left = &first^, right = &second^ {
+    set both = band(left^.fired, right^.fired);
   }
-  return unit;
+  return both;
 }
 
-fn level(first: Shared<u64>, second: Shared<u64>) -> result: unit pure waits {
-  atomic left = &first, right = &second when left^ != right^ {
-    set left^ = right^;
+fn unlike(first: &SharedRead<CancelState>, second: &SharedRead<CancelState>) -> result: Bool reads(first), reads(second) waits {
+  let seen = False();
+  atomic left = &first^, right = &second^ when bxor(left^.fired, right^.fired) {
+    set seen = left^.fired;
   }
-  return unit;
+  return seen;
 }
 
-fn either(work: Shared<Bool>, stop: Shared<Flag>) -> result: unit pure waits {
+fn either(work: &Shared<Bool>, stop: &SharedRead<CancelState>) -> result: unit reads(work), reads(stop) waits {
   let off = False();
-  atomic item = &work, state = &stop when bor(item^, state^.fired) {
+  atomic item = &work^, state = &stop^ when bor(item^, state^.fired) {
     set item^ = off;
   }
   return unit;
@@ -2143,22 +2282,18 @@ fn tried(cell: &Shared<u8>, outcome: Result<u8, unit>) -> result: Result<u8, uni
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let first = shared_new::<u64>(value: 1_u64);
-  let second = shared_new::<u64>(value: 2_u64);
-  let one = shared_share::<u64>(shared: &first);
-  let two = shared_share::<u64>(shared: &second);
-  exchange(first: move one, second: move two);
-  let three = shared_share::<u64>(shared: &first);
-  let four = shared_share::<u64>(shared: &second);
-  level(first: move three, second: move four);
+  let first_source = std::time::cancel_source();
+  let first_watch = std::time::cancel_watch(source: &first_source);
+  let first = std::time::cancel_state(watch: &first_watch);
+  let second_source = std::time::cancel_source();
+  let second_watch = std::time::cancel_watch(source: &second_source);
+  let second = std::time::cancel_state(watch: &second_watch);
+  std::time::cancel_fire(source: &first_source);
+  agreed(first: &first, second: &second);
+  unlike(first: &first, second: &second);
   let yes = True();
   let work = shared_new::<Bool>(value: yes);
-  let no = False();
-  let flag = Flag(fired: no);
-  let stop = shared_new::<Flag>(value: flag);
-  let five = shared_share::<Bool>(shared: &work);
-  let six = shared_share::<Flag>(shared: &stop);
-  either(work: move five, stop: move six);
+  either(work: &work, stop: &second);
   return std::process::exit_status(code: 0_u8);
 }
 "#;
@@ -2166,15 +2301,15 @@ fn main() -> status: std::process::ExitStatus pure waits {
 #[test]
 fn groups_of_objects_and_their_watches_are_rewritten() {
     use crate::IrAtomicStep;
-    let steps = atomic_steps(&expanded_of(GROUPS, "exchange"));
+    let steps = atomic_steps(&expanded_of(GROUPS, "agreed"));
     let grouped = steps.iter().flatten().any(|step| {
         matches!(step, IrAtomicStep::Take { group, .. }
             if group.targets.len() == 2 && group.record.is_some())
     });
-    assert!(grouped, "exchange takes its two objects as one group: {steps:?}");
+    assert!(grouped, "agreed takes its two states as one group: {steps:?}");
     // Each false guard enters both objects in one watch record, gives up
     // what it holds, and parks.
-    for (name, groups) in [("level", 1), ("either", 2)] {
+    for (name, groups) in [("unlike", 1), ("either", 2)] {
         let steps = atomic_steps(&expanded_of(GROUPS, name));
         let steps = steps.iter().flatten().collect::<Vec<_>>();
         let begin = steps
@@ -2193,10 +2328,11 @@ fn groups_of_objects_and_their_watches_are_rewritten() {
             .count();
         assert_eq!((watched, released), (2, groups), "{name}: {steps:?}");
     }
-    assert_rewritten(GROUPS, &["exchange", "level", "either", "tried", "main"]);
+    assert_rewritten(GROUPS, &["agreed", "unlike", "either", "tried", "main"]);
 }
 
-const MAPS: &[u8] = br#"struct Meta {
+const MAPS: &[u8] = br#"struct Store {
+  slots: ConcurrentHashMap<u8>;
   count: u64;
 }
 
@@ -2217,18 +2353,19 @@ fn present(slots: &Entries<u8>) -> result: u64 reads(slots.len) {
   return slots^.len;
 }
 
-fn put(store: Shared<ConcurrentHashMap<u8>>, key: &[u8], byte: u8) -> result: unit reads(key) waits {
-  atomic slot = &store[key] {
-    set slot^ = Some<u8>(value: byte);
+fn put(store: &Shared<Store>, key: &[u8], byte: u8) -> result: unit reads(store), reads(key) waits {
+  atomic s = &store^ {
+    set s^.slots[key] = Some<u8>(value: byte);
   }
   return unit;
 }
 
-fn count(store: Shared<ConcurrentHashMap<u8>>, meta: Shared<Meta>, key: &[u8]) -> result: unit reads(key) waits {
-  atomic slot = &store[key], m = &meta {
+fn count(store: &Shared<Store>, key: &[u8]) -> result: unit reads(store), reads(key) waits {
+  atomic s = &store^ {
+    let slot = &s^.slots[key];
     match slot^ {
       Some(value: seen) => {
-        set m^.count = m^.count +wrap 1_u64;
+        set s^.count = s^.count +wrap 1_u64;
       }
       None() => {
       }
@@ -2238,54 +2375,46 @@ fn count(store: Shared<ConcurrentHashMap<u8>>, meta: Shared<Meta>, key: &[u8]) -
   return unit;
 }
 
-fn take(store: Shared<ConcurrentHashMap<u8>>, meta: Shared<Meta>, key: &[u8]) -> result: u8 reads(key) waits {
+fn take(store: &Shared<Store>, key: &[u8]) -> result: u8 reads(store), reads(key) waits {
   let byte = 0_u8;
-  atomic slot = &store[key], m = &meta when full(observed: slot) {
-    match slot^ {
+  atomic s = &store^ when full(observed: &s^.slots[key]) {
+    match s^.slots[key] {
       Some(value: seen) => {
         set byte = seen^;
       }
       None() => {
       }
     }
-    set m^.count = m^.count +wrap 1_u64;
+    set s^.count = s^.count +wrap 1_u64;
   }
   return byte;
 }
 
-fn both(store: Shared<ConcurrentHashMap<u8>>, first: &[u8], again: &[u8]) -> result: unit reads(first), reads(again) waits {
-  atomic one = &store[first], other = &store[again] {
-    set one^ = Some<u8>(value: 3_u8);
-    set other^ = Some<u8>(value: 9_u8);
+fn both(store: &Shared<Store>, first: &[u8], again: &[u8]) -> result: unit reads(store), reads(first), reads(again) waits {
+  atomic s = &store^ {
+    set s^.slots[first] = Some<u8>(value: 3_u8);
+    set s^.slots[again] = Some<u8>(value: 9_u8);
   }
   return unit;
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let store = shared_map_new::<u8>(capacity: 2_u64);
-  let zero = 0_u64;
-  let initial = Meta(count: zero);
-  let meta = shared_new::<Meta>(value: initial);
+  let slots = map_new::<u8>(capacity: 2_u64);
+  let initial = Store(slots: move slots, count: 0_u64);
+  let store = shared_new::<Store>(value: move initial);
   let first = &names[0_u64..1_u64];
   let again = &names[1_u64..2_u64];
-  let one = shared_share::<ConcurrentHashMap<u8>>(shared: &store);
-  put(store: move one, key: first, byte: 5_u8);
-  let two = shared_share::<ConcurrentHashMap<u8>>(shared: &store);
-  let three = shared_share::<Meta>(shared: &meta);
-  count(store: move two, meta: move three, key: first);
-  let four = shared_share::<ConcurrentHashMap<u8>>(shared: &store);
-  both(store: move four, first: first, again: again);
-  let five = shared_share::<ConcurrentHashMap<u8>>(shared: &store);
-  let six = shared_share::<Meta>(shared: &meta);
-  let byte = take(store: move five, meta: move six, key: first);
+  put(store: &store, key: first, byte: 5_u8);
+  count(store: &store, key: first);
+  both(store: &store, first: first, again: again);
+  let byte = take(store: &store, key: first);
   let keys = key_set_new(capacity: 1_u64);
   key_set_insert(keys: &keys, key: again);
-  let view = shared_read::<ConcurrentHashMap<u8>>(shared: &store);
   let counted = 0_u64;
   let sized = 0_u64;
-  atomic whole = &store, selected = &view[keys] {
-    set counted = map_count::<u8>(map: whole);
-    set sized = present(slots: selected);
+  atomic s = &store {
+    set counted = map_count::<u8>(map: &s^.slots);
+    set sized = present(slots: &s^.slots[keys]);
   }
   if counted != 2_u64 {
     return std::process::exit_status(code: 1_u8);
@@ -2308,29 +2437,22 @@ fn map_targets_are_rewritten() {
             .filter_map(|step| match step {
                 IrAtomicStep::Table { take, .. } => Some(match take {
                     IrTableTake::Entry { .. } => "entry",
-                    IrTableTake::Hold { whole: true, .. } => "whole",
-                    IrTableTake::Hold { key: Some(_), .. } => "key",
-                    IrTableTake::Hold { set: Some(_), .. } => "set",
-                    IrTableTake::Hold { .. } => "hold",
+                    IrTableTake::Hold { .. } => "whole",
                 }),
                 _ => None,
             })
             .collect::<Vec<_>>();
         tables.sort_unstable();
-        let entries = steps
-            .iter()
-            .filter(|step| matches!(step, IrAtomicStep::Entry { .. }))
-            .count();
-        (tables, entries)
+        tables
     };
-    // An entry alone is locked directly; two entries of one map are held
-    // as one group; each statement that reaches an entry's binding is given
-    // its address first.
-    assert_eq!(forms("put"), (vec!["entry"], 1));
-    assert_eq!(forms("count"), (vec!["entry"], 2));
-    assert_eq!(forms("take"), (vec!["entry"], 2));
-    assert_eq!(forms("both"), (vec!["key", "key"], 2));
-    assert_eq!(forms("main"), (vec!["set", "whole"], 0));
+    // The entry of one key is locked directly, beside the rest of the state
+    // where the statement reaches it; a map reached by two keys or by a key
+    // set is held whole.
+    assert_eq!(forms("put"), vec!["entry"]);
+    assert_eq!(forms("count"), vec!["entry"]);
+    assert_eq!(forms("take"), vec!["entry"]);
+    assert_eq!(forms("both"), vec!["whole"]);
+    assert_eq!(forms("main"), vec!["whole"]);
     assert_rewritten(MAPS, &["put", "count", "take", "both", "main"]);
     // A key formed by an expression of several instructions, evaluated
     // after the map's table is read.
@@ -2341,10 +2463,31 @@ const MARKS: &[u8] = include_bytes!("../../../../tests/programs/unit_set.wf");
 
 /// A guard that calls a helper over one object, which a writer's wake
 /// evaluates through a callback taking the state and a local; and one over
-/// two objects, which reads both and so gets no callback.
+/// an object and a cancellation state, which reads both and so gets no
+/// callback.
 const HELPER_GUARDS: &[u8] = include_bytes!("../../../../tests/programs/helper_guard_false_wakes.wf");
-const TWO_OBJECT_GUARD: &[u8] =
-    include_bytes!("../../../../tests/conformance/cases/share-pos-targets-guard-over-two-objects.wf");
+const TWO_OBJECT_GUARD: &[u8] = br#"fn fire(source: std::time::CancelSource) -> result: unit pure waits {
+  std::time::cancel_fire(source: &source);
+  return unit;
+}
+
+fn ready(count: &u64, fired: Bool) -> result: Bool reads(count) {
+  let some = count^ > 0_u64;
+  return band(some, fired);
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let source = std::time::cancel_source();
+  let watch = std::time::cancel_watch(source: &source);
+  let stop = std::time::cancel_state(watch: &watch);
+  let counter = shared_new::<u64>(value: 1_u64);
+  spawn fire(source: move source);
+  atomic count = &counter, state = &stop when ready(count: count, fired: state^.fired) {
+    set count^ = 0_u64;
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
 
 #[test]
 fn helper_guards_are_rewritten() {
@@ -2357,16 +2500,16 @@ fn helper_guards_are_rewritten() {
 
 /// A field of an element of one segment of a `Segments` run, read through a
 /// reference and written below a `Box`, each through the segment's range.
-const SEGMENTS: &[u8] = include_bytes!("../../../../tests/conformance/cases/eff1-pos-segments-indexed-field-row.wf");
+const SEGMENTS: &[u8] = include_bytes!("../../../../tests/conformance/cases/eff1-pos-segments-indexed-field-row-in-order.wf");
 
 /// Measures and elements of segments below a `Box` and through a
 /// reference: one measure the element's type fixes, which forms no segment.
 const SEGMENT_MEASURES: &[u8] =
-    include_bytes!("../../../../tests/conformance/cases/op4-pos-segment-place-measure-and-element.wf");
+    include_bytes!("../../../../tests/conformance/cases/op4-pos-segment-place-measure-and-element-test-undecided.wf");
 
 /// Entries a key-set target names: one written, and one matched by
 /// reference through the entries' binding.
-const ENTRIES: &[u8] = include_bytes!("../../../../tests/conformance/cases/eff1-pos-entries-indexed-payload-row.wf");
+const ENTRIES: &[u8] = include_bytes!("../../../../tests/conformance/cases/eff1-pos-entries-indexed-payload-row-one-object.wf");
 
 #[test]
 fn segment_and_entry_elements_are_rewritten() {
@@ -2404,9 +2547,9 @@ fn moves_out_of_a_box_are_rewritten() {
 /// Entries of a map a statement holds whole: matched, written and borrowed
 /// by key.
 const HELD_ENTRIES: [&[u8]; 3] = [
-    include_bytes!("../../../../tests/conformance/cases/share-pos-map-two-keys-one-entry.wf"),
-    include_bytes!("../../../../tests/conformance/cases/share-pos-map-count-after-writes.wf"),
-    include_bytes!("../../../../tests/conformance/cases/share-pos-map-clear.wf"),
+    include_bytes!("../../../../tests/conformance/cases/share-pos-map-two-keys-one-entry-one-object.wf"),
+    include_bytes!("../../../../tests/conformance/cases/share-pos-map-count-after-writes-one-object.wf"),
+    include_bytes!("../../../../tests/conformance/cases/share-pos-map-clear-one-object.wf"),
 ];
 
 #[test]
@@ -2514,26 +2657,34 @@ const LAZY_EXITS: &[u8] = br#"fn sink(value: Box<u64>) -> result: u64 pure {
   return 1_u64;
 }
 
-fn settle(small: &Shared<u8>, wide: &Shared<u64>, flag: Bool) -> result: u64 reads(small), reads(wide) waits {
+struct Pair {
+  small: u8;
+  wide: ConcurrentHashMap<u64>;
+}
+
+const name: Array<u8, 1> =[97_u8];
+
+fn settle(state: &Shared<Pair>, key: &[u8], flag: Bool) -> result: u64 reads(state), reads(key) waits {
   let kept = box_new::<u64>(value: 5_u64);
-  atomic s = &small^, w = &wide^ {
+  atomic s = &state^ {
     if flag {
-      set w^ = w^ +wrap 1_u64;
+      set s^.wide[key] = Some<u64>(value: 1_u64);
     }
-    if s^ == 0_u8 {
+    if s^.small == 0_u8 {
       return 2_u64;
     }
-    set s^ = 0_u8;
+    set s^.small = 0_u8;
   }
   let done = sink(value: move kept);
   return done;
 }
 
 fn main() -> status: std::process::ExitStatus pure waits {
-  let small = shared_new::<u8>(value: 0_u8);
-  let wide = shared_new::<u64>(value: 0_u64);
+  let wide = map_new::<u64>(capacity: 1_u64);
+  let initial = Pair(small: 0_u8, wide: move wide);
+  let state = shared_new::<Pair>(value: move initial);
   let yes = True();
-  let settled = settle(small: &small, wide: &wide, flag: yes);
+  let settled = settle(state: &state, key: &name[0_u64..1_u64], flag: yes);
   return std::process::exit_status(code: 0_u8);
 }
 "#;
@@ -2576,7 +2727,7 @@ fn a_continue_that_leaves_an_atomic_statement_is_rewritten() {
 /// whole map [SHARE-2], with the records numbered for them in statement
 /// order.
 const KEY_SET_ENTRIES: &[u8] =
-    include_bytes!("../../../../tests/conformance/cases/share-pos-map-whole-target-entries-over-set.wf");
+    include_bytes!("../../../../tests/conformance/cases/share-pos-map-whole-target-entries-over-set-one-object.wf");
 
 #[test]
 fn entries_of_a_key_set_in_a_held_map_are_rewritten() {
@@ -2653,7 +2804,7 @@ fn adjacent_split_loops_are_rewritten() {
     assert_eq!(chunks, 2, "both loops are split");
 }
 
-/// References to measure cells [MSR-1, MSR-2]: a runtime array's length, a
+/// References to measure cells [MSR-1, STATE-1]: a runtime array's length, a
 /// window's capacity and the length of a run in a `Box`.
 const MEASURE_CELLS: [&[u8]; 2] = [
     include_bytes!("../../../../tests/conformance/cases/ref1-pos-runtime-array-and-capacity-references.wf"),
@@ -2669,8 +2820,8 @@ fn references_to_measure_cells_are_rewritten() {
 /// Elements of one page of a paged run, read, written and borrowed, and
 /// places that go on below a page's element [TYPE-9, OP-4].
 const PAGES: [&[u8]; 2] = [
-    include_bytes!("../../../../tests/conformance/cases/op4-pos-paged-page-place.wf"),
-    include_bytes!("../../../../tests/conformance/cases/op4-pos-nested-run-places.wf"),
+    include_bytes!("../../../../tests/conformance/cases/op4-pos-paged-page-place-test-undecided.wf"),
+    include_bytes!("../../../../tests/conformance/cases/op4-pos-nested-run-places-test-deleted.wf"),
 ];
 
 #[test]
@@ -2682,7 +2833,7 @@ fn places_through_a_page_are_rewritten() {
 /// The entries of a key set borrowed through a map reference outside any
 /// atomic statement, with the records numbered for them in statement order
 /// [SHARE-2].
-const CALLEE_ENTRIES: &[u8] = include_bytes!("../../../../tests/conformance/cases/share-pos-map-callee-key-and-set.wf");
+const CALLEE_ENTRIES: &[u8] = include_bytes!("../../../../tests/conformance/cases/share-pos-map-callee-key-and-set-one-object.wf");
 
 #[test]
 fn entries_of_a_key_set_through_a_map_reference_are_rewritten() {
@@ -2692,7 +2843,7 @@ fn entries_of_a_key_set_through_a_map_reference_are_rewritten() {
 /// A split loop inside an atomic statement's block, and atomic statements
 /// after it: the chunk is a function of its own, whose records start again
 /// from the first [PAR-2, SHARE-2].
-const SPLIT_IN_ATOMIC: &[u8] = include_bytes!("../../../../tests/conformance/cases/share-pos-map-key-set-entries.wf");
+const SPLIT_IN_ATOMIC: &[u8] = include_bytes!("../../../../tests/conformance/cases/share-pos-map-key-set-entries-one-object.wf");
 
 #[test]
 fn a_split_loop_in_an_atomic_statement_is_rewritten() {
@@ -2776,7 +2927,7 @@ fn helpers_are_numbered_in_the_order_of_their_statements() {
 /// take are entered with no parameter for each binding, so the chunk still
 /// gets the function's read-only reference parameters as such.
 const READ_ONLY_PAST_A_TAKE: &[u8] =
-    include_bytes!("../../../../tests/conformance/cases/share-pos-map-entries-through-a-set-reference.wf");
+    include_bytes!("../../../../tests/conformance/cases/share-pos-map-entries-through-a-set-reference-one-object.wf");
 
 #[test]
 fn a_split_loop_past_a_take_keeps_read_only_reference_parameters() {

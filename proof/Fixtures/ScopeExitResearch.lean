@@ -31,7 +31,7 @@ def shares (tc : TypeCells T) (L : Lowered) (m : Machine Pt) (st : Strand Pt) : 
   st.frames.all fun f =>
     match nodeAt? tc L.prog L.pr f.point.1 f.point.2 with
     | some (c, a, _) =>
-      targetsShared tc Sym.own m.store (stackRootTy L.prog (fun p => some p) st.frames m.store)
+      targetsShared tc Sym.own m.store (stackRootTy L.prog { node := fun p => some p } st.frames m.store)
         c.body f.act (fun _ => none) a
     | none => false
 
@@ -58,8 +58,8 @@ def statics (tc : TypeCells T) (L : Lowered) : Bool :=
 def staticsBesideTyping (tc : TypeCells T) (L : Lowered) : Bool :=
   accepted tc L.pr L.prog && programFormed tc L.pr L.prog && programArgsApart tc L.pr L.prog &&
     tailArgsFromParams tc L.pr L.prog && rowsCover tc L.pr L.prog && writesFromRows L.prog &&
-    refArgsApart tc L.pr L.prog && namesFormed L.prog && measuresKept tc L.pr L.prog &&
-    entryTakesNothing L.prog && noReboundHolders tc L.pr L.prog &&
+    refArgsApart tc L.pr L.prog && namesFormed L.prog &&
+    entryHasNoParameter L.prog && noReboundHolders tc L.pr L.prog &&
     constantsHeld tc L.prog (Machine.start L : Machine Pt).store && L.insAgree
 
 /-- Check the rows independently of the static premises, using the same
@@ -67,11 +67,12 @@ analysis at each visit to a node across interleavings. -/
 def realized (tc : TypeCells T) (L : Lowered) : Bool :=
   let ins := L.prog.zipIdx.map fun (b, i) => (analyzeBody tc (L.pr i) b).pass.ins
   walk L env (fun m => envFree L m && m.record &&
-    realizedAt L tc L.prog L.pr (fun p => some p) Sym.own (fun fn _ => ins.getD fn []) m)
-    (fun _ _ => ()) (fun _ _ => true) 40 () (Machine.start L)
+    realizedAt L tc L.prog L.pr { node := fun p => some p } Sym.own (fun fn _ => ins.getD fn []) m)
+    (Created.next L tc L.prog { node := fun p => some p }) (fun a _ => a.ok) 40
+    (Created.start L tc L.prog { node := fun p => some p }) (Machine.start L)
 
-/-- Whether the row the root strand's first frame is about to run fails
-realization's check of the open state at the row's exit (`openStateFit`). -/
+/-- Whether the row the root strand's first frame is about to run fails the
+check of the open state at the row's exit (`openStateFit`). -/
 def stateUnfit (tc : TypeCells T) (L : Lowered) (m : Machine Pt) : Bool :=
   (m.strand? []).any fun st => st.frames.head?.any fun f =>
     match nodeAt? tc L.prog L.pr f.point.1 f.point.2,
@@ -85,7 +86,7 @@ def storeState (v : Owned) : Lowered := { prog := [
   { locals := [("h", "Shared", .own), ("x", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "x" (B "h") []] [2],
+      nd [.atomicBegin "x" (B "h") {}] [2],
       nd [.assign (via "x") (.leaf (lit v)), .scopeExit []] [3],
       nd [.atomicEnd "x"] [4],
       nd [.scopeExit [["x"]]] [5],
@@ -124,7 +125,7 @@ def storeResult (v : Owned) (ok : Bool) : Bool :=
 state is to a proper prefix of a held reference. All layout and release
 cells keep their fixture definitions. -/
 def statusCells : TypeCells T :=
-  { cells with state := fun t => if t == "Shared" then some "Status" else cells.state t }
+  { cells with object := fun t => if t == "Shared" then some (.shared, "Status") else cells.object t }
 
 def skippedEnd : Body T :=
   { locals := [("z", "Status", .ref)], nodes := [
@@ -132,12 +133,12 @@ def skippedEnd : Body T :=
       nd [.atomicEnd "z"] [2],
       nd [.scopeExit [["z"]]] [4],
       nd [] [] (some 1),
-      nd [.ret none none] []] }
+      nd [.ret [] none] []] }
 
 def writer (whole : Bool) : Body T :=
-  { params := [("c", "Shared", .own)], locals := [("w", "Status", .ref)], result := some "unit",
+  { params := [("c", "Shared", .own)], locals := [("w", "Status", .ref)], results := ["unit"],
     nodes := [
-      nd [.atomicBegin "w" (B "c") []] [1],
+      nd [.atomicBegin "w" (B "c") {}] [1],
       nd [if whole then .assign (via "w") (.leaf (lit (status 1)))
           else .assign (via "w" [.field 0]) (.leaf (lit (.int 8 false 1))), .scopeExit []] [2],
       nd [.atomicEnd "w"] [3],
@@ -150,9 +151,9 @@ def interference (whole : Bool) : Lowered := { prog := [
     nodes := [
       nd [.share "h" (.leaf (lit (status 0))) "Status"] [1],
       nd [.handle "g" (B "h")] [2],
-      nd [.atomicBegin "x" (B "h") []] [3],
+      nd [.atomicBegin "x" (B "h") {}] [3],
       nd [.formRef "r" (via "x" [.field 0])] [4],
-      nd [.call 2 [] [] none false] [5],
+      nd [.call 2 [] [] [] false] [5],
       nd [.start 1 [mv (B "g")] none] [6],
       nd [.join] [7],
       nd [.atomicEnd "x"] [8],
@@ -171,23 +172,34 @@ def beforeEnd (m : Machine Pt) : Bool :=
   (m.strand? []).any fun st => st.holding == [([], 0)] &&
     st.frames.head?.any fun f => f.point == (2, 1)
 
+/-- Whether the root strand's frames disagree with the machine while each other
+strand's agree. -/
+def callerDisagrees (L : Lowered) (m : Machine Pt) : Bool :=
+  m.record && m.ended.isNone && m.strands.all fun st => agrees statusCells L m st == (st.id != [])
+
+/-- The callee's end completes the caller's statement: the strand holds the
+object no more, and the caller's reference into the state ends with it
+[SHARE-2], which the caller's code still has as valid. So the caller's frame
+disagrees with the machine from this step on, before another strand writes the
+state. -/
 def endDropsHolding (L : Lowered) : Bool :=
   (atStep L (List.replicate 8 [])).any fun m =>
     beforeEnd m && source statusCells L m && (stepBy L env m []).any fun n =>
-      (n.strand? []).any fun st => st.holding.isEmpty && source statusCells L n &&
-        refValid n.trace parentRef
+      (n.strand? []).any fun st => st.holding.isEmpty && callerDisagrees L n &&
+        !refValid n.trace parentRef
 
+/-- The started call then writes the state, the whole of it or the field alone
+that the caller's reference is to. Neither write makes the caller's frame agree
+again. -/
 def otherStep (whole : Bool) : Bool :=
   let L := interference whole
   (atStep L (List.replicate 13 [] ++ [[0], [0]])).any fun m =>
-    source statusCells L m && exits L m [0] (1, 1) && refValid m.trace parentRef &&
+    callerDisagrees L m && exits L m [0] (1, 1) && !refValid m.trace parentRef &&
       ((m.strand? []).any fun st => st.holding.isEmpty) &&
       ((m.strand? [0]).any fun st => st.holding == [([], 0)]) &&
       (stepBy L env m [0]).any fun n =>
-        n.record && n.ended.isNone && n.store.root? (.state ([], 0)) == some (.owned (status 1)) &&
-          ((n.strand? [0]).any (agrees statusCells L n)) &&
-          ((n.strand? []).any fun st => agrees statusCells L n st == !whole) &&
-          refValid n.trace parentRef == !whole
+        callerDisagrees L n && n.store.root? (.state ([], 0)) == some (.owned (status 1)) &&
+          !refValid n.trace parentRef
 
 #guard skippedEnd.opensOnEntry[1]? == some none
 #guard skippedEnd.opensOnEntry[3]? == some (some none)
@@ -210,16 +222,16 @@ def outsideBlock (whole : Bool) (callee : Body T) : Lowered :=
           nd [.share "h" (.leaf (lit (status 0))) "Status"] [1],
           nd [.handle "g" (B "h")] [2],
           nd [.start 1 [mv (B "g")] none] [3],
-          nd [.atomicBegin "x" (B "h") []] [4],
+          nd [.atomicBegin "x" (B "h") {}] [4],
           nd [.assign (via "x" [.field 0]) (.leaf (lit (.int 8 false 2))), .scopeExit []] [5],
           nd [.formRef "r" (via "x" [.field 0])] [6],
-          nd [.call 2 [] [] none false] [7],
+          nd [.call 2 [] [] [] false] [7],
           nd [.atomicEnd "x"] [8],
           nd [.scopeExit [["x"]]] [9],
           nd [.join] [10],
           nd [.scopeExit [["r", "h", "g"]]] [11],
           nd [retStatus 0] []] },
-      { w with nodes := w.nodes.set 0 (nd [.atomicBegin "w" (B "c") [via "w" [.field 0]]] [1]) },
+      { w with nodes := w.nodes.set 0 (nd [.atomicBegin "w" (B "c") { guard := [via "w" [.field 0]] }] [1]) },
       callee], guards := [((1, "w"), nonzero)] }
 
 def untilPoint (L : Lowered) (pt : Pt) : Nat → Machine Pt → Option (Machine Pt)
@@ -233,27 +245,25 @@ def waitingCaller (whole : Bool) : Bool :=
   (untilPoint L (2, 1) 18 (Machine.start L)).any fun before =>
     beforeEnd before && source statusCells L before &&
     (steps L before [[], [0], [0]]).any fun m =>
-      source statusCells L m && exits L m [0] (1, 1) &&
+      callerDisagrees L m && exits L m [0] (1, 1) &&
       ((m.strand? []).any fun st =>
         st.holding.isEmpty && st.frames.map (·.point) == [(2, 2), (0, 7)]) &&
       (stepBy L env m [0]).any fun n =>
-        n.record && n.ended.isNone && refValid n.trace parentRef == !whole &&
-        ((n.strand? []).any fun st => agrees statusCells L n st == !whole) &&
-        ((n.strand? [0]).any (agrees statusCells L n))
+        callerDisagrees L n && !refValid n.trace parentRef
 
 #guard rejectedGraph (outsideBlock true skippedEnd)
 #guard waitingCaller true
 #guard rejectedGraph (outsideBlock false skippedEnd)
 #guard waitingCaller false
 
-/-- The end's row fails realization in its check of the state handed
-back, which has no case for an end where the forward pass leaves no
+/-- The end's row fails the check of the state handed
+back (`openStateFit`), which has no case for an end where the forward pass leaves no
 statement open. -/
 def endRefused (L : Lowered) : Bool :=
   let ins := L.prog.zipIdx.map fun (b, i) => (analyzeBody statusCells (L.pr i) b).pass.ins
   (untilPoint L (2, 1) 18 (Machine.start L)).any fun m =>
     beforeEnd m && source statusCells L m && stateUnfit statusCells L m &&
-      !realizedAt L statusCells L.prog L.pr (fun p => some p) Sym.own (fun fn _ => ins.getD fn []) m
+      !realizedAt L statusCells L.prog L.pr { node := fun p => some p } Sym.own (fun fn _ => ins.getD fn []) m
 
 #guard [interference true, interference false, outsideBlock true skippedEnd,
   outsideBlock false skippedEnd].all endRefused
@@ -277,10 +287,10 @@ def unreachable : Body T := { skippedEnd with nodes := skippedEnd.nodes.set 0 (n
 -- The begin alone also requires labels, even when the backedge itself
 -- carries the closed state and the only begin is elsewhere in the body.
 def beginOnly : Body T :=
-  { ordinary with nodes := ordinary.nodes.set 4 (nd [.atomicBegin "z" (B "h") []] []) }
+  { ordinary with nodes := ordinary.nodes.set 4 (nd [.atomicBegin "z" (B "h") {}] []) }
 
 def unlabelledSource : Body T :=
-  { nodes := [nd [] [2], nd [.atomicBegin "z" (B "h") []] [] (some 0), nd [] []] }
+  { nodes := [nd [] [2], nd [.atomicBegin "z" (B "h") {}] [] (some 0), nd [] []] }
 
 def noOutput : Body T := { nodes := [nd [.atomicEnd "z"] []] }
 
@@ -300,37 +310,37 @@ with an atomic event at its labelled source. -/
 /-- Leave the statement and return into its block, so its end runs again
 with none open. -/
 def reenter : Body T := { nodes := [
-  nd [.atomicBegin "z" (B "h") []] [1],
+  nd [.atomicBegin "z" (B "h") {}] [1],
   nd [] [2],
   nd [.atomicEnd "z"] [3],
   nd [] [] (some 1)] }
 
 /-- Return from the block of a second statement into the block of the first. -/
 def crossStatement : Body T := { nodes := [
-  nd [.atomicBegin "a" (B "h") []] [1],
+  nd [.atomicBegin "a" (B "h") {}] [1],
   nd [.atomicEnd "a"] [2],
-  nd [.atomicBegin "b" (B "h") []] [3],
+  nd [.atomicBegin "b" (B "h") {}] [3],
   nd [] [] (some 1)] }
 
 /-- Return to the entry with a statement open. -/
 def entryOpen : Body T := { nodes := [
   nd [] [1],
-  nd [.atomicBegin "z" (B "h") []] [2],
+  nd [.atomicBegin "z" (B "h") {}] [2],
   nd [] [] (some 0)] }
 
-def selfBegin : Body T := { nodes := [nd [] [1], nd [.atomicBegin "z" (B "h") []] [] (some 1)] }
+def selfBegin : Body T := { nodes := [nd [] [1], nd [.atomicBegin "z" (B "h") {}] [] (some 1)] }
 
-def selfEnd : Body T := { nodes := [nd [.atomicBegin "z" (B "h") []] [1], nd [.atomicEnd "z"] [] (some 1)] }
+def selfEnd : Body T := { nodes := [nd [.atomicBegin "z" (B "h") {}] [1], nd [.atomicEnd "z"] [] (some 1)] }
 
 /-- Two closed labels on one self loop after a completed statement. -/
 def closedSelfLoop : Body T := { nodes := [
-  nd [.atomicBegin "z" (B "h") []] [1],
+  nd [.atomicBegin "z" (B "h") {}] [1],
   nd [.atomicEnd "z"] [2],
   nd [] [] (some 2)] }
 
 /-- A loop inside the block: two equal open labels. -/
 def openLoop : Body T := { nodes := [
-  nd [.atomicBegin "z" (B "h") []] [1],
+  nd [.atomicBegin "z" (B "h") {}] [1],
   nd [] [2],
   nd [] [3] (some 1),
   nd [.atomicEnd "z"] []] }
@@ -385,10 +395,9 @@ def stackHoldingB (L : Lowered) (store : Store) : List (Frame Pt) → List ObjId
         | none => false
         | some none => stackHoldingB L store rest objects
         | some (some x) =>
-          match objects with
-          | [o] => store.root? (.binding f.act x) == some (.ref ⟨.state o, []⟩) &&
-              stackHoldingB L store rest []
-          | _ => false
+          let named := (b.statementBinders x).map (boundState store f.act)
+          named.all (·.any fun q => objects.any fun o => q == ⟨.state o, []⟩) &&
+            objects.all (fun o => named.contains (some ⟨.state o, []⟩)) && stackHoldingB L store rest []
       else stackHoldingB L store rest objects
 
 def stackHoldsAt (L : Lowered) (m : Machine Pt) : Bool :=

@@ -1,0 +1,20 @@
+fn probe(start: u64, end: u64, minus: Bool) -> r: u64 pure contract {
+  requires start <= end;
+} {
+  let body = start;
+  if body < end {
+  } else {
+    return 0_u64;
+  }
+  let rest = body +wrap 1_u64;
+  if rest == end {
+    return 0_u64;
+  }
+  let digits = rest +wrap 1_u64;
+  invariant fits: digits <= end;
+  return digits;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

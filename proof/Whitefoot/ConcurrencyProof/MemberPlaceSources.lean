@@ -186,6 +186,11 @@ private theorem storeChange (m : Machine P) (store : Store) (ended : List Root) 
   ⟨fun h _ _ => ⟨h.record, h.bounds, h.seen, h.fresh, h.members, h.keyed, h.flags, h.frames,
       h.pending, h.idle⟩, fun h => h, fun _ _ h => h, .refl m⟩
 
+private theorem noteAdvance (m : Machine P) (o : StrandId) (site : Nat) (pt : P) :
+    Advances s m (m.noteLaunch o site pt) :=
+  ⟨fun h _ _ => ⟨h.record, h.bounds, h.seen, h.fresh, h.members, h.keyed, h.flags, h.frames,
+      h.pending, h.idle⟩, fun h => h, fun _ _ h => h, .refl m⟩
+
 private theorem dropAdvance (x : Machine P) (acts : List ActId) :
     Advances s x (x.dropActivations acts) :=
   storeChange x _ _
@@ -396,6 +401,10 @@ private theorem beginAdvance {o : ObjId} (h : beginStatement m s o = .ok n) :
     · contradiction
   · contradiction
 
+private theorem beginsAdvance {os : List ObjId} (h : beginStatements m s os = .ok n) :
+    Advances s m n :=
+  beginStatements_keeps (R := fun u => Advances s m u) (fun _ kept one => kept.trans (beginAdvance one)) (.refl m) h
+
 private def Ends (m : Machine P) (qs : List Pending) : Prop :=
   ∀ q ∈ qs, ∃ o r, q = .endOfLife o r ∧ EmptyObject m o
 
@@ -538,8 +547,8 @@ private theorem lifeAdvance {o : ObjId} {r : Option Place} {qs : List Pending}
       cases h
       exact ⟨((a.trans (emit _ _)).trans (storeChange _ _ _)).trans (emit _ _), by simp⟩
 
-private theorem reduceAdvance {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (h : reduceCell m s r acts i cl = .ok n) : Advances s m n := by
+private theorem reduceAdvance {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (h : reduceCell m s r acts cl = .ok n) : Advances s m n := by
   unfold reduceCell at h
   dsimp only at h
   split at h
@@ -551,14 +560,8 @@ private theorem reduceAdvance {r : StrandReach} {acts : List ActId} {i : Nat} {c
     · cases h; exact emit _ _
 
 private theorem reducesAdvance {r : StrandReach} {acts : List ActId} {i : Nat} {cells : List Cell}
-    (h : reduceCells m s r acts i cells = .ok n) : Advances s m n := by
-  induction cells generalizing m i with
-  | nil => rw [reduceCells] at h; cases h; exact .refl _
-  | cons cl cells ih =>
-    rw [reduceCells] at h
-    split at h
-    · next v a => exact (reduceAdvance a).trans (ih h)
-    · contradiction
+    (h : reduceCells m s r acts i cells = .ok n) : Advances s m n :=
+  reduceCells_keeps (R := Advances s m) h (fun _ _ => emit _ _) (fun _ _ _ _ g first => g.trans (reduceAdvance first))
 
 private theorem resultsAdvance {r : StrandReach} {ids : List StrandId}
     (h : joinResults m s r ids = .ok n) : Advances s m n := by
@@ -986,10 +989,10 @@ private theorem controlInv {env : Env} {st : Strand P} {f : Frame P} {fs : List 
     have a : Advances st.id m m' := grow _ _ _ (Nat.le_refl _) (Nat.le_refl _)
     split at step
     · cases step
-      exact h.finish b l (a.trans (forkAdvance _ _ _ _ _ _ _ _)) _ rfl fl kept (by simp [empty])
+      exact h.finish b l ((a.trans (forkAdvance _ _ _ _ _ _ _ _)).trans (noteAdvance _ _ _ _)) _ rfl fl kept (by simp [empty])
     · cases step
       obtain ⟨g, j⟩ := inOrderAdvance (s := st.id) m' o c.sites 0 ms
-      exact h.finish b l ((a.trans g).trans (emit _ _)) _ rfl fl (StackOK.prepend (here next) j)
+      exact h.finish b l (((a.trans g).trans (emit _ _)).trans (noteAdvance _ _ _ _)) _ rfl fl (StackOK.prepend (here next) j)
         (by simp [empty])
   case create =>
     split at step <;> try contradiction
@@ -1010,7 +1013,8 @@ private theorem controlInv {env : Env} {st : Strand P} {f : Frame P} {fs : List 
   case scopeExit ends rel next =>
     split at step <;> try contradiction
     cases step
-    have a : Advances st.id m (if ends.isEmpty then m else m.emit st.id [.scopeEnd ends]) := by
+    have a : Advances st.id m (if (ends.map (Root.binding f.act)).isEmpty then m
+        else m.emit st.id [.scopeEnd (ends.map (Root.binding f.act))]) := by
       split
       · exact .refl _
       · exact emit _ _
@@ -1024,7 +1028,7 @@ private theorem controlInv {env : Env} {st : Strand P} {f : Frame P} {fs : List 
     split at step <;> try contradiction
     next v e =>
       cases step
-      exact h.finish b l (beginAdvance e) _ rfl fl kept (by simp [empty])
+      exact h.finish b l (beginsAdvance e) _ rfl fl kept (by simp [empty])
   case atomicEnd =>
     split at step <;> try contradiction
     next v pend e =>
@@ -1038,7 +1042,7 @@ private theorem controlInv {env : Env} {st : Strand P} {f : Frame P} {fs : List 
     · split at step
       · contradiction
       cases step
-      refine h.finish b l ((grow _ _ _ ?_ ?_).trans (emit _ _)) _ rfl fl kept (by simp [empty]) <;>
+      refine h.finish b l ((grow _ _ _ ?_ ?_).trans (emit _ _)) _ rfl fl (here _) (by simp [empty]) <;>
         exact Nat.le_refl _
     · split at step <;> try contradiction
       next u e =>
@@ -1271,22 +1275,24 @@ private theorem free (keys : List (StrandId × MemberKey)) :
 private theorem reachable (r : Reaches c env (Machine.start c) m) : Inv (basic []) m := by
   refine along r ?_ (.refl _) (fun _ src _ _ _ => free _ src)
   have root : ∀ t ∈ (Machine.start c : Machine P).strands,
-      t = { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } := by
-    simp [Machine.start]
+      t = { id := [], frames := [{ point := Code.entry c, act := (Code.entryStart c).act, origin := [] }] } := by
+    simp [Machine.start, Machine.startAt]
   refine ⟨rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro t ht
     rw [root t ht]
     exact boundRoot _
   · intro e he
-    simp [Machine.start] at he
+    rw [(Machine.start_event he).1]
+    exact ⟨boundRoot _, trivial⟩
   · intro x hx
-    simp [Machine.start] at hx
+    obtain ⟨_, _, _, _, _, lt⟩ := Machine.start_objects_mem (b := x.2) hx
+    exact lt
   · intro x hx
     simp [basic] at hx
   · intro x hx
-    simp [Machine.start] at hx
+    simp [Machine.start, Machine.startAt] at hx
   · intro t _ k hk
-    simp [Machine.start] at hk
+    simp [Machine.start, Machine.startAt] at hk
   · intro t ht
     rw [root t ht]
     exact .cons _ _ rfl (fun p hp => by simp at hp) .nil
@@ -1429,7 +1435,7 @@ private theorem savedInv {start : Machine P} {y : StrandId} {k : MemberKey} {st 
       subst i
       obtain ⟨p, w⟩ := x
       exact ⟨u, r, f, fs, store, evs, _, p, past, stepTaken, found, stack, run, empty,
-        row, loc p (List.mem_append_right _ (List.mem_map.mpr ⟨(p, w), hx, rfl⟩)),
+        row, loc p (List.mem_map.mpr ⟨(p, w), hx, rfl⟩),
         place, Or.inr ⟨rel, w, rest, Or.inl ⟨ends, next, rfl⟩, hx, by rw [place]; exact head,
           consume⟩⟩
     case tail entry args rel =>
@@ -2133,11 +2139,11 @@ private theorem controlOutput {st : Strand P} {f : Frame P} {fs : List (Frame P)
     split
     · exact quietOutput (ks := []) (by simp [Quiet, Clean]) (by apply runsInstalled; exact run)
         (fun _ _ _ => Iff.rfl) (by simp [Machine.setStrand, stamped])
-    · have a := emitting m st.id [.scopeEnd ends]
-      refine quietOutput (ks := [.scopeEnd ends]) (by simp [Quiet, Clean])
+    · have a := emitting m st.id [.scopeEnd (ends.map (Root.binding f.act))]
+      refine quietOutput (ks := [.scopeEnd (ends.map (Root.binding f.act))]) (by simp [Quiet, Clean])
         (by apply runsInstalled; exact run) ?_ a.trace
       intro _ i _
-      change _ ↔ i ∈ (m.emit st.id [.scopeEnd ends]).store.acts
+      change _ ↔ i ∈ (m.emit st.id [.scopeEnd (ends.map (Root.binding f.act))]).store.acts
       rw [a.acts]
   case host fn args waits dest writes next =>
     subst now
@@ -2171,7 +2177,8 @@ private theorem controlOutput {st : Strand P} {f : Frame P} {fs : List (Frame P)
         (fun _ h => by simp at h) (p := p) (by simp [Control.places]) e
         { st with frames := { f with point := pt } :: fs } rfl run
 
-private def Operands (r : StrandReach) (es : List RowEvent) : Prop :=
+/-- Each access is at a place the row names, reached through the redirects. -/
+def Operands (r : StrandReach) (es : List RowEvent) : Prop :=
   ∀ a ∈ RowEvent.accesses es, ∃ p : Place, a.place = p.redirectBy r.redirect
 
 private theorem addOperand {r : StrandReach} {es : List RowEvent} {a : Access}
@@ -2186,7 +2193,7 @@ private theorem addOperand {r : StrandReach} {es : List RowEvent} {a : Access}
   · obtain rfl := List.mem_singleton.mp new
     exact ⟨p, eq⟩
 
-private theorem rowOperands {r : StrandReach} {row : Row P} {store result : Store}
+theorem rowOperands {r : StrandReach} {row : Row P} {store result : Store}
     {es evs : List RowEvent} {ctl : Control P} (h : Operands r es)
     (exec : execRow r row store es = .ok result evs ctl) :
     result.acts = store.acts ∧ Operands r evs := by
@@ -2795,19 +2802,19 @@ private theorem nextSources {start next : Machine P} {k : MemberKey} {st t : Str
 
 variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
 
-private theorem sources {start : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
+/-- A step of the member's run alone changes no activation outside the member,
+and the views of the sites that enclose the member cover each of its accesses. -/
+theorem stepCovers {start next : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
     (facts : MemberFacts c env J V den T m) (hist : MemberHistory c env start m y k st)
-    (pos : MemberPosition c env m y k st start n) (bind : MemberBindingsAgree m n st) :
-    MemberSources c env V den start m n y := by
-  intro p needs
-  obtain ⟨t, lookup, _, need⟩ := needs
+    (pos : MemberPosition c env m y k st start n) (bind : MemberBindingsAgree m n st)
+    (step : stepBy c env.solo n y = some next) :
+    ∃ t, n.strand? y = some t ∧
+      (∀ i : ActId, ¬ y <+: i.1 → (i ∈ n.store.acts ↔ i ∈ next.store.acts)) ∧
+      ∀ e ∈ stepEvents n next, ∀ a, e.kind = .access a →
+        (∀ x ∈ start.members, x ∈ next.members) ∧ EnclosingCover V den next y a ∧
+        (MemberRowPlace c m n next t a ∨ MemberSavedPlace c env start m y t a) := by
+  obtain ⟨t, lookup, ctl, _⟩ := pos.control
   refine ⟨t, lookup, ?_⟩
-  rcases need with binding | ⟨next, step, access⟩
-  · exact Or.inl binding
-  refine Or.inr ⟨next, step, ?_⟩
-  obtain ⟨r, hr, ctl, _⟩ := pos.control
-  rw [lookup] at hr
-  cases hr
   have id := lookupId lookup
   subst y
   obtain ⟨b, occ, launched, starts⟩ := hist.launch
@@ -2829,11 +2836,26 @@ private theorem sources {start : Machine P} {y : StrandId} {k : MemberKey} {st :
   cases hx
   obtain ⟨acts, event⟩ := nextSources actual hist.current lookup ctl bind
     (fun f hf => (live f hf).1) inv ready (sound n pos.alone).2.1 step
+  refine ⟨acts, fun e he a kind => ?_⟩
+  obtain ⟨⟨i, hi, origin, program⟩, source⟩ := event e he a kind
+  have more := snoc pos.alone step
+  exact ⟨(soloInv init more).members, (sound next more).2.2.2 i e a hi origin kind program, source⟩
+
+private theorem sources {start : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
+    (facts : MemberFacts c env J V den T m) (hist : MemberHistory c env start m y k st)
+    (pos : MemberPosition c env m y k st start n) (bind : MemberBindingsAgree m n st) :
+    MemberSources c env V den start m n y := by
+  intro p needs
+  obtain ⟨t, lookup, _, need⟩ := needs
+  refine ⟨t, lookup, ?_⟩
+  rcases need with binding | ⟨next, step, access⟩
+  · exact Or.inl binding
+  refine Or.inr ⟨next, step, ?_⟩
+  obtain ⟨r, hr, acts, event⟩ := stepCovers facts hist pos bind step
+  rw [lookup] at hr
+  cases hr
   rcases access with ⟨e, he, a, kind, place⟩ | ⟨act, name, place, diff⟩
-  · obtain ⟨⟨i, hi, origin, program⟩, source⟩ := event e he a kind
-    have more := snoc pos.alone step
-    exact Or.inr ⟨e, he, a, kind, place, (soloInv init more).members,
-      (sound next more).2.2.2 i e a hi origin kind program, source⟩
+  · exact Or.inr ⟨e, he, a, kind, place, event e he a kind⟩
   · refine Or.inl ⟨act, name, place, ?_, diff⟩
     exact Classical.byContradiction (fun outside => diff (acts act outside))
 

@@ -109,6 +109,7 @@ impl FunctionEmitter<'_, '_> {
         result: IrValueId,
         run: IrValueId,
         element: IrElement,
+        measured: bool,
     ) -> Result<(), BackendFailure> {
         if !matches!(self.value_type(run), Some(IrType::Address(IrAddressed::Window { shape: IrWindowShape::Paged, element: actual, capacity: None })) if actual == element)
         {
@@ -116,6 +117,9 @@ impl FunctionEmitter<'_, '_> {
         }
         let run = self.value_name(run);
         let directory = self.paged_directory(&run)?;
+        if !measured {
+            return writeln!(self.output, "  {} = insertvalue {{ ptr, i64, i64 }} zeroinitializer, ptr {directory}, 0", self.value_name(result)).map_err(|_| BackendFailure::TextEmission);
+        }
         let length = self.next_temporary()?;
         let partial = self.next_temporary()?;
         writeln!(self.output, "  %{length} = load i64, ptr {run}{length_alias}\n  %{partial} = insertvalue {{ ptr, i64, i64 }} zeroinitializer, ptr {directory}, 0\n  {} = insertvalue {{ ptr, i64, i64 }} %{partial}, i64 %{length}, 2", self.value_name(result), length_alias=storage_alias::Role::PagedLen.attachment()).map_err(|_| BackendFailure::TextEmission)

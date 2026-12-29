@@ -1,0 +1,22 @@
+fn swap_out(part: &[u64], all: &Box<Segments<u64>>, other: Box<Segments<u64>>) -> at: u64 writes(all) contract {
+  requires 4_u64 <= part^.len;
+  ensures at < part^.len;
+} {
+  set all^ = move other;
+  return 3_u64;
+}
+
+fn outer(s: &Box<Segments<u64>>, other: Box<Segments<u64>>) -> v: u64 writes(s) contract {
+  requires 0_u64 < s^.inner.len;
+  requires 4_u64 <= s^.inner[0_u64].len;
+} {
+  let at = swap_out(part: &s^.inner[0_u64], all: s, other: move other);
+  if 0_u64 < s^.inner.len {
+    return s^.inner[0_u64][at];
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
