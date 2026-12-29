@@ -58,7 +58,7 @@ theorem passed_at_body : RowsPassArguments → EntryArgumentsApart →
   have nextSo := soFar_before so (sub.trans returns.before)
   have lastSo := soFar_before so returns.before
   have plain := Others.ready_plain (h.runsAt free (newest_reached madeSo.execution)) row.ready
-  have five := (InPlaceCalls.row_in_place lands covered so row (by intros _ _ bad; cases bad)
+  have five := (InPlaceCalls.row_at_call lands covered so row (by intros _ _ bad; cases bad)
     ⟨q, before, info, after, into⟩).1
   obtain ⟨declared, owed⟩ := InPlaceCalls.continuation_given h.accepts h.reads into five
   have enters : Entering (.call f.point passed dests resume) f.point passed := .inl ⟨_, _, rfl⟩
