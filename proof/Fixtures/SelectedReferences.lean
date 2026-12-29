@@ -19,7 +19,7 @@ forms it and ends it on one edge (`blockEnd`), and there the wider one is false.
 
 The runs with references to a run of slots are in `SelectedRuns.lean`. What
 `LiveReference` asks of the reference that an act takes a part of
-(`Act.parent?`) is not decided: a part of an ended one counts as live here.
+(`Act.divides`) is not decided: a part of an ended one counts as live here.
 -/
 
 namespace SelectedReferences
@@ -28,8 +28,10 @@ open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments
 
 /-- The references at an arrival of which the statement is false: the name,
 with whether a valid binding holds it (`true`) or none holds it at the edge's
-source (`false`). -/
-def unselected {σ : StateSetting} [DecidableEq σ.Ty] (source st : State σ) (a : ArrivalAt σ) (v : SValuation) :
+source (`false`). Only the comparison sees the substituted place, so
+liveness is judged on the actual history and reference. -/
+def unselected {σ : StateSetting} [DecidableEq σ.Ty] (source st : State σ) (a : ArrivalAt σ) (v : SValuation)
+    (seen : String → Held → Held := fun _ h => h) :
     List (String × Held × Bool) :=
   let memo := evalAll σ v st
   st.nodes.filterMap fun n => do
@@ -41,7 +43,7 @@ def unselected {σ : StateSetting} [DecidableEq σ.Ty] (source st : State σ) (a
     let valid := heldReferenceValid st a v ref
     guard (valid || !source.has ref)
     let selects := match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v memo) with
-      | [t] => targetAt σ st v a.store t h ty && decide (InputsKept st t.cond)
+      | [t] => targetAt σ st v a.store t (seen ref h) ty && decide (InputsKept st t.cond)
       | _ => false
     guard !selects
     return (ref, h, valid)
@@ -168,14 +170,21 @@ def Followed.edges (r : Followed) : Except String (List (Passed (tracedOf r.d)))
 /-- What fails along the run of a program's `main` in activation after
 activation: the edge, how many of its acts are taken, and the references, those
 the wider statement alone speaks of among them. A control has `seen` as `versions`
-has it. -/
-def failures (prm : RowParams) (text : String) (seen : Held → Held := fun h => h) : Except String (List Failure) := do
+has it. A separate control changes only the unbound reference through
+which the next act writes. -/
+def failures (prm : RowParams) (text : String) (seen : Held → Held := fun h => h)
+    (temporary : Held → Held := fun h => h) : Except String (List Failure) := do
   let r ← followRun prm text
   let edges ← r.edges
   return edges.flatMap fun e =>
     let steps := e.passed.zip e.acts
     e.passed.flatMap fun (n, now, b, w) =>
-      let values := (unselected e.source now b w).map fun ((ref, h, valid) : String × Held × Bool) =>
+      let atWrite := fun ref h =>
+        match e.acts[n]? with
+        | some (.through x ..) =>
+          if now.canon x == ref && (now.holdersOf ref).isEmpty && !e.source.has ref then temporary h else h
+        | _ => h
+      let values := (unselected e.source now b w atWrite).map fun ((ref, h, valid) : String × Held × Bool) =>
         let before := steps.take n
         let given := (before.find? fun ((_, was, _, _), act) =>
           !was.has ref && (was.perform act).has ref).any fun (_, act) => act.givesReference

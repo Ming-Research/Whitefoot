@@ -62,12 +62,12 @@ structure Prog where
   declaredAs : List (String × String) := []
   /-- The parameters each source function writes through, as its row says. -/
   through : List (String × List String) := []
+  /-- Source reads through reference parameters, distinct from writes. -/
+  reads : List (String × List (String × RowRegion)) := []
   /-- Source writes limited to parts of a parameter. -/
   parts : List (String × List (String × RowRegion)) := []
   /-- Layout information for source operations such as reading a measure. -/
   typed : RowParams → RowParams := id
-  /-- The parameters each source function's row reads whole. -/
-  reading : List (String × List String) := []
 
 def Prog.linked (p : Prog) : Option Linked :=
   link p.text p.picks p.handles p.env (typed := p.typed) (own := p.own)
@@ -88,9 +88,10 @@ def Prog.rows (p : Prog) (keep : Cat → Bool) (name : String) : List (String ×
   | some app, _ => regions app keep
   | _, some fn => (fn.boundary.row.filter fun e => keep e.cat).map fun e => (e.root, { path := [] })
   | _, _ =>
-    let whole := fun (xs : List (String × List String)) => ((xs.lookup name).getD []).map fun x => (x, ({ path := [] } : RowRegion))
-    (if keep .reads then whole p.reading else []) ++
-      (if keep .writes then whole p.through ++ (p.parts.lookup name).getD [] else [])
+    (if keep .reads then (p.reads.lookup name).getD [] else []) ++
+    (if keep .writes then
+      ((p.through.lookup name).getD []).map (fun x => (x, { path := [] })) ++ (p.parts.lookup name).getD []
+    else [])
 
 def Prog.input (p : Prog) : ChapterInput where
   inv := Inventory.of p.own
@@ -100,11 +101,7 @@ def Prog.input (p : Prog) : ChapterInput where
   rowWrites := p.rows (· == .writes)
   rowOp f := (p.spec? f).bind fun app =>
     if (StateCounter.CallValues.records.lookup app.fn.name).isSome then some app.fn.name else none
-  rowStored op os := do
-    guard (os.all fun o => ({ ChapterSettingCases.input with inv := Inventory.of p.own } : ChapterInput).typed o.2 o.1)
-    let (row, _) ← StateCounter.CallValues.records.lookup op
-    let r ← row.eval Layouts.machine (← os.mapM fun o => MT.ownedTy? o.1) (os.map (·.2))
-    some (r.windows, r.result)
+  constructed _ _ := none
   rowRefs f := ((p.spec? f).map fun app =>
     app.fn.boundary.params.zipIdx.filterMap fun (x, i) => if x.mode == .owned then none else some (x.name, i)).getD []
   component f := [f]
@@ -125,6 +122,7 @@ def Prog.tyOf (p : Prog) (ts : List String) : Option Ty :=
   let known : List (String × Ty) :=
     [("u8", u8), ("u64", u64), ("unit", .unit), ("Bool", Ty.bool), ("Box<u8>", boxed u8), ("Slots<u8,1>", slots1),
      ("Slots<u8,2>", slots2),
+     ("Slots<u64,2>", Ty.prelude "Slots" [u64] [.lit 2]),
      ("Slots<u64,4>", Ty.prelude "Slots" [u64] [.lit 4]), ("Shared<u8>", shared u8), ("Result<u8,u8>", Ty.prelude "Result" [u8, u8])] ++ p.own.map fun (n, _) => (n, ownTy n)
   (known.lookup (String.join ts)).orElse fun _ =>
     if ts.contains "::" then some (.named (.host (String.join ts)) [] [] []) else none

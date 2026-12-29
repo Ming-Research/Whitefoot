@@ -11,7 +11,7 @@ of the step that launches an overlap site, whose row realizes no node, and of th
 steps after it, of which chapter 7's evidence says nothing.
 
 `edge_leaves` gives it of the last step to a machine that landed, which chapter 7
-speaks of. For a step on or after a launch it is an input, and #1890 owns it.
+speaks of. For a step on or after a launch it is an input, and #2253 owns it.
 `EdgeLeaves.kept` and the field `objects` are what the description and the object
 states read of it, for both kinds of step.
 -/
@@ -29,7 +29,7 @@ open ReadyArrivalsProof Others StrandLocal
 - `objects`: the state of an object that no strand held. -/
 structure EdgeLeaves (m0 m : Machine SourcePt) : Prop where
   strands : ∀ s f st, Ready m s f → m.strand? s = m0.strand? s → m0.strand? s = some st →
-    SameOn (fun r => Readable s st.holding r ∨ Readable f.readAct.1 st.holding r) m0.store m.store ∧
+    SameOn (fun r => Readable id s st.holding r ∨ Readable id f.readAct.1 st.holding r) m0.store m.store ∧
       ∃ new : List Event, m.trace = m0.trace ++ new.toArray ∧ ∀ e ∈ new, Elsewhere f.readAct e
   objects : ∀ o, m0.obj? o ≠ none → (∀ y ∈ m0.strands, o ∉ y.holding) → Kernel.UnheldStates.Left o m0 m
 
@@ -58,7 +58,7 @@ theorem EdgeLeaves.kept (edge : EdgeLeaves m0 m)
     (placed : ∀ s f st, Ready m s f → m.strand? s = m0.strand? s → m0.strand? s = some st →
       ∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ x ∈ state.roots, ∀ p,
         (R.reading src m0 before s f).place x.1 = some p →
-          Readable s st.holding p.root ∨ Readable f.readAct.1 st.holding p.root)
+          Readable id s st.holding p.root ∨ Readable id f.readAct.1 st.holding p.root)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (same : m.strand? s = m0.strand? s) :
     ∃ Z : Root → Prop, SameOn Z m0.store m.store ∧ (∀ x, Z (.binding f.readAct x)) ∧
       (∃ new : List Event, m.trace = m0.trace ++ new.toArray ∧ ∀ e ∈ new, Elsewhere f.readAct e) ∧

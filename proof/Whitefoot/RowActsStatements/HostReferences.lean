@@ -23,7 +23,7 @@ def HostReferencesMatch : Prop :=
     ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
     DescribedSoFar (R := R) src env start received m prior → R.Described src env start (m :: prior) →
     ∀ (d : RowDone (Started SiteCode) SourcePt R.BodyTy),
-    d.R = w.realized src env start received → d.m = m →
+    d.R = (w.realized src env start received).run → d.m = m →
     ∀ fn actual waits dest writes next, d.ctl = .host fn actual waits dest writes next →
     ∀ last hs, d.node.evs.getLast? = some last →
     hostPassed d.context (d.R.val d.m d.f) d.store d.f.act last actual = some hs →

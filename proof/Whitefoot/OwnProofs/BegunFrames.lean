@@ -44,7 +44,7 @@ theorem Within.had {gs : List (Frame P)} (inside : Within gs st.frames) (mem : s
 /-- A strand executes the row at the entry of an activation next that the
 machine had not numbered, over frames of the list. -/
 def Entered (m : Machine P) (y : Strand P) (fs : List (Frame P)) : Prop :=
-  ∃ g rest, y.frames = g :: rest ∧ y.id = g.act.1 ∧ y.mode = .run ∧ y.pending = [] ∧ y.completed = false ∧
+  ∃ g rest, y.frames = g :: rest ∧ y.mode = .run ∧ y.pending = [] ∧ y.completed = false ∧
     ¬ FrameStep.Allocated m g.act ∧ Within rest fs
 
 /-- What the counts have numbered depends on the counts alone. -/
@@ -83,7 +83,7 @@ the frames of the strands. -/
 theorem control_frames {env : Env} {ctl : Control P} {accs : List Access} {eff e : List Effect}
     (noTail : ∀ entry args rel, ctl ≠ .tail entry args rel)
     (ok : (ctl.realizable || ctl.concurrent) = true) (stack : st.frames = f :: fs) (owes : st.pending = [])
-    (mode : st.mode = .run) (goes : st.completed = false) (origin : f.origin = st.id)
+    (mode : st.mode = .run) (goes : st.completed = false)
     (hc : applyControl env m st f fs ctl accs eff = .next n e) :
     ∀ y ∈ n.strands, y ∈ m.strands ∨ Within y.frames st.frames ∨ Entered m y st.frames := by
   have one : ∀ {X : Strand P}, n.strands = setL m.strands X →
@@ -113,7 +113,7 @@ theorem control_frames {env : Env} {ctl : Control P} {accs : List Access} {eff e
     · refine one eq (.inl fun x mem => ⟨x, ?_, rfl⟩)
       rw [stack, below]
       exact List.mem_cons_of_mem _ mem
-  case call => exact one (call_strands hc) (.inr ⟨_, _, rfl, origin.symm, mode, owes, goes, call_unnumbered _, head rfl⟩)
+  case call => exact one (call_strands hc) (.inr ⟨_, _, rfl, mode, owes, goes, call_unnumbered _, head rfl⟩)
   case tail => exact (noTail _ _ _ rfl).elim
   case start entry args dest p walk =>
     simp only [applyControl] at hc
@@ -125,7 +125,7 @@ theorem control_frames {env : Env} {ctl : Control P} {accs : List Access} {eff e
       rcases List.mem_append.mp old with old | born
       · exact .inl old
       · obtain rfl := List.mem_singleton.mp born
-        exact .inr (.inr ⟨_, _, rfl, rfl, rfl, rfl, rfl, start_unnumbered _, fun _ mem => by cases mem⟩)
+        exact .inr (.inr ⟨_, _, rfl, rfl, rfl, rfl, start_unnumbered _, fun _ mem => by cases mem⟩)
   case join => exact one (join_strands hc) (.inl (head rfl))
   case joinOne =>
     obtain ⟨_, _, _, _, _, eq⟩ := joinOne_strands hc
@@ -155,7 +155,7 @@ theorem control_frames {env : Env} {ctl : Control P} {accs : List Access} {eff e
       exact .inl mem
   all_goals simp [Control.realizable, Control.concurrent] at ok
 
-variable {Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {K : Machine P → Prop} {src : StepSource}
+variable {Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {K : Machine P → Prop} {src : StepSource}
 
 /-- After a step that runs no self-tail transfer, each frame of a strand is of
 an activation that had a frame, but for one the strand has just entered, which
@@ -163,11 +163,11 @@ the machine had not numbered. -/
 theorem step_frames (reach : R.ReachedWith K m)
     (noTail : ∀ {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent} {entry : P}
         {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))},
-      RunningFrame R.code R.env m s st f → st.completed = false →
+      R.Running m s st f → st.completed = false →
         R.result m st f ≠ .ok u es (.tail entry args rel))
     (step : stepAt R.code R.env m src = some n) :
     ∀ y ∈ n.strands, (∀ g ∈ y.frames, Had m g.act) ∨
-      ∃ g rest, y.frames = g :: rest ∧ y.id = g.act.1 ∧ y.mode = .run ∧ y.pending = [] ∧ y.completed = false ∧
+      ∃ g rest, y.frames = g :: rest ∧ y.mode = .run ∧ y.pending = [] ∧ y.completed = false ∧
         ¬ FrameStep.Allocated m g.act ∧ ∀ g' ∈ rest, Had m g'.act := by
   intro y mem
   rcases CallProof.step_moves step y mem with old | ⟨x, hx, moved⟩
@@ -185,28 +185,26 @@ theorem step_frames (reach : R.ReachedWith K m)
     cases stack : x.frames with
     | nil => simp [stack] at raw
     | cons f callers =>
-      have run : RunningFrame R.code R.env m s x f := ⟨reach.2.2.1, hend, found, owes, mode, callers, stack⟩
       cases res : execRow x.reach (Code.rowAt R.code f.point f.act) m.store [] with
       | stuck why => simp [stack, res] at raw
       | ok store es ctl =>
+        have run : R.Running m s x f :=
+          ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm room⟩, hend, found, owes, mode, callers, stack⟩
         simp only [stack, res] at raw
         obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
         rw [res] at hz
         obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz
         simp only [stepActs, Bool.and_eq_true] at acts
-        have aligned := rootAligned_ready reach hend hx
-        simp only [ExitHistory.Ready, mode] at aligned
-        have origin := (aligned f (by rw [stack]; exact List.mem_cons_self)).2.1
         have within : ∀ {gs : List (Frame P)}, Within gs (f :: callers) → ∀ g ∈ gs, Had m g.act :=
           fun inside => Within.had (st := x) (by rw [stack]; exact inside) hx
         rcases control_frames (m := m.afterRow x.id store es)
             (st := { x with steps := x.steps + 1, frames := f :: callers })
             (fun _ _ _ is => noTail run goes (by rw [← is]; exact res)) (controlMatches_realizable acts.2) rfl owes
-            mode goes origin raw y mem with old | inside | ⟨g, rest, eq, id, run', none_, goes', new, inside⟩
+            mode goes raw y mem with old | inside | ⟨g, rest, eq, run', none_, goes', new, inside⟩
         · rw [Machine.afterRow_strands] at old
           exact .inl fun g hg => ⟨y, old, g, hg, rfl⟩
         · exact .inl (within inside)
-        · exact .inr ⟨g, rest, eq, id, run', none_, goes',
+        · exact .inr ⟨g, rest, eq, run', none_, goes',
             fun h => new (allocated_counts (fun o => (Machine.afterRow_counts _ _ _ _ o).symm) h), within inside⟩
   · have none_ : ∀ a, ¬ CallProof.Opens m src x a := fun a h => opens ⟨a, h⟩
     left
@@ -217,7 +215,7 @@ theorem step_frames (reach : R.ReachedWith K m)
 /-- The row's control passes a call and a self-tail transfer places outside the
 activation it begins, and a start values. -/
 theorem row_arguments {s : StrandId} {u : Store} {es : List RowEvent} {ctl : Control P} (reach : R.ReachedWith K m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl) :
+    (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl) :
     StackOrder.Passed m.counts f.origin ctl := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
   have exec := res
@@ -231,7 +229,7 @@ theorem row_arguments {s : StrandId} {u : Store} {es : List RowEvent} {ctl : Con
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
       store := u, events := es, ctl, runs := reach.bare, running := run, point, body
       atNode := hn, state := Realized.stateAt_of body hi
-      out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res })
+      out := SeqRun.outAt_of (R := R) body (pass.atNode lt).after, result := res })
 
 /-- No binding of an activation a step begins holds a reference into it. -/
 theorem begun_outside {now : Prop} (reach : R.ReachedWith K m) (after : R.ReachedOver now K n)
@@ -270,10 +268,6 @@ theorem begun_outside {now : Prop} (reach : R.ReachedWith K m) (after : R.Reache
         cases targets
       · rw [← support]
         exact outside _ mem ts targets
-    · refine absurd ⟨?_, ?_⟩ new
-      · rw [eq]
-        exact StackOrder.counted reach mem here
-      · rw [eq, ← StackOrder.frameOrigin reach mem g here]
-        exact (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)).frames y mem g here
+    · exact (new (eq.symm ▸ reach.2.2.1.allocated mem here)).elim
 
 end Kernel.BegunFrames

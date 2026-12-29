@@ -178,7 +178,7 @@ def appending (what window target : String) (before : List String := []) (reads 
     picks := [("place_back", [slots2, u8], []), ("slots_new", [u8], [.lit 2]), ("place_back", [slots2, u8], [])]
     parts := [("push_and_bump", [("window", { path := [], selection := .measure "len" }),
       ("window", { path := [], selection := .window "next" })])]
-    reading := if reads then [("push_and_bump", ["window"])] else []
+    reads := if reads then [("push_and_bump", [("window", { path := [] })])] else []
     tys := [("v", .owned slots2), ("old", .owned u8), ("x", .owned u8), ("window", .ref (.one slots2)), ("r", .ref (.one slots2))] }
 
 def byBinding : Prog := appending "an update beside an append" "&v" "v"

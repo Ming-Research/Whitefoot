@@ -46,7 +46,7 @@ theorem takes_pass_none {copy : T → Bool} {reach : StrandReach} : ∀ {qs : Li
 
 /-- At a step whose row ends with a call or a start, the arguments passed are
 the ones the call of its node resolves to. -/
-theorem refArgs_passed [DecidableEq T] [Code C P] {c : C} {env : Env} {prog : Prog T K} {r : Realization T P}
+theorem refArgs_passed [DecidableEq T] [Code C P] [PointReading P] {c : C} {env : Env} {prog : Prog T K} {r : Realization T P}
     (real : RealizesCalls c env prog r) {m : Machine P} {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String}
     {i : Nat} {f : Fn T K} {b : BodyView T} {site : CallSite} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {args : List (String × Held)} (running : RunningFrame c env m s st fr) (at_ : r.site fr.point = some (fn, i))
@@ -92,7 +92,7 @@ theorem refArgs_passed [DecidableEq T] [Code C P] {c : C} {env : Env} {prog : Pr
 
 /-- What the callee's binding for a reference parameter's entry is given
 selects the places of a path the call names for the argument. -/
-theorem reference_passed [DecidableEq T] [Code C P] {c : C} {env : Env} {prog : Prog T K} {r : Realization T P}
+theorem reference_passed [DecidableEq T] [Code C P] [PointReading P] {c : C} {env : Env} {prog : Prog T K} {r : Realization T P}
     (real : RealizesCalls c env prog r) {m : Machine P} {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String}
     {i : Nat} {f : Fn T K} {b : BodyView T} {site : CallSite} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {args : List (String × Held)} (running : RunningFrame c env m s st fr) (at_ : r.site fr.point = some (fn, i))

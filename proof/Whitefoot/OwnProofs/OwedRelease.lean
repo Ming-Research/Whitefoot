@@ -20,7 +20,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-- A release leaves the frames of every strand as they were: the strand that
 acts keeps its stack and only its queue and step count change (new work from
 handle ends comes before the tail), and the other strands are as they were. -/
-theorem release_keeps_frames {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+theorem release_keeps_frames {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     {p : Place} {walk : Owned → List ObjId} {tail : List Pending}
     (hfrom : R.StepFrom m s st m') (hp : st.pending = Pending.release p walk :: tail) :
     ∀ t st', m'.strand? t = some st' → ∃ st0, m.strand? t = some st0 ∧ st'.frames = st0.frames := by

@@ -76,7 +76,7 @@ theorem arguments_follow (h : DescribePremises w permits src env entry received)
   obtain ⟨v, hv, cov, _⟩ := input.1
   have separate := arguments_separate h covered formed free so row at_ hv
   refine body_follows h.laws well call
-    (separate.beside h.laws well cov (CallWrites.arguments_rooted call)) given windows returned ?_ input cover
+    (separate.beside h.laws well cov (CallWrites.call_rooted call)) given windows returned ?_ input cover
   have within := acts.rootless.within
   refine more_follow h.laws (fun _ changes => writes_follow covered formed h.static out changes)
     at_.state wf all ⟨_, at_.traced, .inl rfl⟩ before [] (.nil _ _ _) (initial st at_.state) at_.taken

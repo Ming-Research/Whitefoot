@@ -353,13 +353,11 @@ theorem number_none {src : RangeSource} {base : Option Place} {parent capture : 
     · obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
       obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
       obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
-      obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
       obtain ⟨⟨q, el⟩, _, eq⟩ := List.exists_of_findSome?_eq_some eq
       dsimp only at eq
       rw [numberAtMap_none no ne] at eq
       cases eq
   · obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
-    obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
     obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
     obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.1 eq
     obtain ⟨⟨q, w', el⟩, _, eq⟩ := List.exists_of_findSome?_eq_some eq

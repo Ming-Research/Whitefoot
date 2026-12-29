@@ -115,9 +115,9 @@ the hosts' and its own declarations; no enum declares a variant twice, and no
 struct or variant a field [TYPE-6]; and a constant's name holds none of the
 characters the names of a state's symbols have. A row leaves in its windows what
 its record's effect row does not write (`RowKeeps`), and changes in them what
-its record lists (`RowChanges`): the setting takes `rowOp`, `rowStored`,
-`rowRefs` and the written entries as inputs, so this is owed where they are
-filled. -/
+its record lists (`RowChanges`). The setting computes the windows. The
+program supplies `rowOp`, `rowRefs` and the written entries. Agreement with
+the records gives both laws by `row_keeps` and `row_changes` in RowWindows. -/
 structure Lawful (I : ChapterInput) : Prop where
   program : L3.ProgramInventory I.inv
   variantNames : ∀ id d, I.inv.find? id = some d → (d.variants.map (·.name)).Nodup

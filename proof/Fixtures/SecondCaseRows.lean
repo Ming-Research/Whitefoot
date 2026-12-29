@@ -116,6 +116,7 @@ def rowNodes : RowNodes where
   nodeOf := { node := fun p => (nodes.find? (·.1 == p)).map (·.2) }
   answers := inBounds
   values := offsets
+  plain := "u64"
 
 -- The bodies meet what the relation asks of the program alone.
 #eval expectEq "the second case's bodies" (staticPremises secondCaseCells inBounds bodies) true

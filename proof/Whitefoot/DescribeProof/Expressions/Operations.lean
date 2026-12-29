@@ -277,7 +277,7 @@ theorem applyRow_type (laws : StateLaws σ) (wf : st.WellFormed = true) {name r 
     {ty : σ.Ty} (formed : (Act.row name r args ty).formedIn st = true) :
     (st.applyRow name r args ty).tyOf ((st.applyRow name r args ty).canon name) = some ty := by
   have fresh : st.fresh name = true := by
-    have parts : (st.fresh name && args.all st.readsVal && st.truthOperands r (args.map st.canon)) = true := formed
+    have parts : (st.fresh name && args.all st.readsVal && st.operandTypes r (args.map st.canon)) = true := formed
     simp only [Bool.and_eq_true] at parts
     exact parts.1.1
   have wf' : (st.applyRow name r args ty).WellFormed = true := (perform_wf transfersExtend laws wf formed).2
@@ -331,7 +331,7 @@ theorem row_ends {source : Source} {sp : SourceStateParams σ} {bound : List (St
         (prior := held) (h := .owned w) fun v ⟨u, before, covered, keeps⟩ _ => by
           obtain ⟨len, values, ts, given, typed⟩ := (stands u before covered).owned owned
           have typed := result ts ws w given typed applies
-          exact row_named laws wf formed a len (fun x y mem => content_of_inputs keeps (values x y mem).1) applies
+          exact row_named laws wf formed a len (fun x y mem => ⟨content_of_inputs keeps (values x y mem).1, (values x y mem).2⟩) applies
             (Bool.and_eq_true_iff.2 ⟨inTypeRange_of_typed laws typed, typed⟩)
       exact ⟨WalkEnd.gives a.store [] (Held.owned w), K.here a.store (Held.owned w), a, _, taken, rfl,
         K.left_kept stand (applyRow_roots _ _ _ _ _), fun v out _ => value v _ (holds v out).1 (holds v out).2⟩
@@ -565,8 +565,9 @@ theorem operation_taken (given : OperandPremises env start received m prior s f 
   obtain ⟨tree, top, listed⟩ := given.reads
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
   obtain ⟨t, is, node⟩ := (given.edge edge).next.given h.accepts h.reads h.laws given.fn_ listed typed gives
-  obtain ⟨operands, result, spelled, key, plain⟩ := applied_typed h.reads hf listed typed applied
-  obtain ⟨mv, held_, back, _, _⟩ := reading_written h.reads hf listed
+  have reading := reading_written h.reads hf listed
+  obtain ⟨operands, result, spelled, key, plain⟩ := applied_typed h.reads hf reading typed applied
+  obtain ⟨mv, held_, back, _, _⟩ := reading
   have values : ∀ n ∈ args, borrowedOutright (atomExpr n) = none := fun n hn =>
     outright_back h.reads hf held_ (by rw [← back]; exact (operands n hn).2) (by rw [← back]; exact plain n hn)
   obtain ⟨spelling, targs, ps, ty, rfl, walk, made, rfl, rfl, call⟩ :=

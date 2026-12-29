@@ -244,7 +244,7 @@ theorem instance_arguments (matchHost : HostReferencesMatch) (H : Known w permit
   | @host fn writes dest next kind =>
     intro v holds covers
     obtain ⟨params, ret, all⟩ := pass v holds covers
-    obtain ⟨host, places, _⟩ := agree.host _ _ _ kind
+    obtain ⟨host, _, places, _⟩ := agree.host _ _ _ kind
     obtain ⟨owned, selected⟩ := delivered ret all
     have written : hostPlaces t args writes =
         ((R.setting src).rowWrites info.callee).flatMap (fun a => selectedBy params a.1) := by
@@ -254,8 +254,8 @@ theorem instance_arguments (matchHost : HostReferencesMatch) (H : Known w permit
     obtain ⟨reach, agreed⟩ := H.runs.owned
     obtain ⟨live, other, there, _, pending, mode, callers, stack⟩ := ready
     obtain rfl : other = strand := Option.some.inj (there.symm.trans found)
-    have running : RunningFrame (w.realized src env start received).code env m s other f :=
-      ⟨H.reach, live, found, pending, mode, callers, stack⟩
+    have running : (w.realized src env start received).run.Running m s other f :=
+      ⟨⟨reach.2.2.1, rfl, Realized.run_calm⟩, live, found, pending, mode, callers, stack⟩
     have result : (w.realized src env start received).result m other f =
         .ok store events (.host fn (hostValues args) t.waits dest (hostPlaces t args writes) next) := ran
     obtain ⟨_, _, _, _, _, _, atRow⟩ := SharesKept.at_of reach running result
