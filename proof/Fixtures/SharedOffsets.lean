@@ -176,4 +176,25 @@ def savedReads : Option (List (List (Option Nat))) := do
 
 #guard savedReads == some [[some 0, some 4, some 0], [some 1, some 5, some 0]]
 
+/-- The first statement of a plain loop reads the reference on arrival.
+The second read ends the loop, so there is no later visit to supply it. -/
+def firstReads : Option (List (List (Option Nat))) := do
+  let src := mainOf ([array "c" 2, "  set c[1_u64] = 1_u64;"] ++ times 2 [
+    "    let r = &c[0_u64];", "    loop {", "      let x = r^;",
+    "      if x == 1_u64 {", "        break;", "      }",
+    "      set r = &c[1_u64];", "    }"])
+  let c : SiteCode := ⟨{ source := src, params }, [{ fn := "main", first := [2], form := .loop }]⟩
+  let (m, f) ← launched c
+  let start ← stepBy c env m []
+  let (y, _) ← start.members.find? fun x => x.2.taken && x.2.index == 1
+  let p ← ((c.launchView f.point).member 1).accesses.findSome? fun a =>
+    a.place.filter fun p => p.offsets.any fun o => p.localOffset o && !o.isRead
+  let L := ({} : Ledger).step params src m (.strand []) start
+  return innerReads c y p (flowOf params src f.point) 60 start L
+
+#eval show IO Unit from do
+  let reads := firstReads
+  unless reads == some [[some 0], [some 1]] do
+    throw <| IO.userError s!"plain loop first statement offsets {repr reads}"
+
 end SharedOffsets
