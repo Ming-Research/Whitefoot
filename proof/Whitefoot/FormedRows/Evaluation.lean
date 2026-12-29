@@ -55,7 +55,7 @@ structure Evaluation (K : Control P → Prop) (prm : RowParams) (src : Source) (
   run : ∀ {r n}, RunShape r n → 4 * n + 3 ≤ fuel →
     ∀ {k : Held → Row P}, (∀ v, RowEnds K Other (k v)) → RowEnds K Other (withRunOf prm src act scope fuel r k)
   range : ∀ {s ss}, StepShape s → hasNode s.kids "range_tail" = true → Steps ss →
-    4 * (Tree.tokensList (s :: ss)).length + 2 ≤ fuel →
+    4 * (Tree.tokensList (s :: ss)).length ≤ fuel →
     ∀ {v} {k : KeyedPlace → Row P}, (∀ q, RowEnds K Other (k q)) →
       RowEnds K Other (withRangeStep prm src act scope fuel v s ss k)
   element : ∀ {ss}, Steps ss → 4 * (Tree.tokensList ss).length + 2 ≤ fuel →
@@ -70,7 +70,7 @@ private theorem read_ends (ih : Evaluation K prm src act scope fuel) {p} (h : Pl
   have shape := h
   cases h with
   | base x ss steps =>
-    rw [withAtom]
+    simp only [withAtom, Tree.kids]
     cases read : measured? prm src (.node "place" (.node "pbase" [.leaf x] :: ss)) with
     | none => exact ih.place shape (by omega) fun q => .read _ _ hk
     | some pair =>
@@ -99,11 +99,10 @@ private theorem borrow_ends (ih : Evaluation K prm src act scope fuel) {p} (h : 
     (le : 4 * p.tokens.length + 3 ≤ fuel) {t : Tok} {k : Held → Row P} (hk : ∀ v, RowEnds K Other (k v)) :
     RowEnds K Other (withAtom prm src act scope (fuel + 1)
       (.node "atom" [.node "borrow_expr" [.leaf t, p]]) k) := by
-  rw [withAtom]
+  simp only [withAtom, Tree.kids]
   cases run : runBorrow? p with
   | some r => exact ih.run (h.run run) le hk
   | none =>
-    dsimp only
     split
     · rename_i b read
       obtain ⟨base, bound⟩ := h.measure read
@@ -116,7 +115,7 @@ private theorem borrow_ends (ih : Evaluation K prm src act scope fuel) {p} (h : 
 
 private theorem range_ends (ih : Evaluation K prm src act scope fuel) {s ss} (hs : StepShape s)
     (range : hasNode s.kids "range_tail" = true) (tail : Steps ss)
-    (le : 4 * (Tree.tokensList (s :: ss)).length + 2 ≤ fuel + 1)
+    (le : 4 * (Tree.tokensList (s :: ss)).length ≤ fuel + 1)
     {v} {k : KeyedPlace → Row P} (hk : ∀ q, RowEnds K Other (k q)) :
     RowEnds K Other (withRangeStep prm src act scope (fuel + 1) v s ss k) := by
   cases hs with
@@ -151,5 +150,119 @@ private theorem element_ends (ih : Evaluation K prm src act scope fuel) {ss} (st
       obtain ⟨_, rfl⟩ := lo.node
       exact .outside _ (by decide +kernel)
     | _ => exact .outside _ (by decide +kernel)
+
+private theorem slot_ends {sub : Subscript} {p : Place} {i : Nat} {k : Place → Row P}
+    (hk : ∀ q, RowEnds K Other (k q)) : RowEnds K Other (withSlot sub p i k) := by
+  simp only [withSlot]
+  repeat' first
+    | exact .outside _ (by decide +kernel)
+    | exact hk _
+    | (apply RowEnds.read; intro)
+    | split
+
+private theorem deref_ends (ih : Evaluation K prm src act scope fuel) {ss} (steps : Steps ss)
+    (le : 4 * (Tree.tokensList ss).length + 2 ≤ fuel) {p : KeyedPlace} {t : Tok}
+    {k : KeyedPlace → Row P} (hk : ∀ q, RowEnds K Other (k q)) :
+    RowEnds K Other (withSteps prm src act scope (fuel + 1) p (.node "psuffix" [.leaf t] :: ss) k) := by
+  simp only [withSteps, Tree.kids]
+  refine .read _ _ fun h => ?_
+  cases h with
+  | ref =>
+    split
+    · exact ih.steps steps (by omega) hk
+    · exact .outside _ (by decide +kernel)
+  | owned => exact .outside _ (by decide +kernel)
+  | range =>
+    cases ss with
+    | nil => exact .outside _ (by decide +kernel)
+    | cons s ss =>
+      split
+      · exact ih.range steps.head (by assumption) steps.tail (by omega) hk
+      · exact ih.element steps le hk
+
+private theorem steps_ends (ih : Evaluation K prm src act scope fuel) {ss} (steps : Steps ss)
+    (le : 4 * (Tree.tokensList ss).length + 1 ≤ fuel + 1) {p : KeyedPlace}
+    {k : KeyedPlace → Row P} (hk : ∀ q, RowEnds K Other (k q)) :
+    RowEnds K Other (withSteps prm src act scope (fuel + 1) p ss k) := by
+  cases ss with
+  | nil => exact hk p
+  | cons s ss =>
+    have tail := steps.tail
+    have positive := steps.head.positive
+    have rest : 4 * (Tree.tokensList ss).length + 2 ≤ fuel := by
+      rw [Tree.tokensList, List.length_append] at le
+      omega
+    cases steps.head with
+    | deref t => exact deref_ends ih tail rest hk
+    | field | payload =>
+      simp only [withSteps, Tree.kids]
+      split
+      · exact ih.steps tail (by omega) hk
+      · exact .outside _ (by decide +kernel)
+    | index l u a =>
+      obtain ⟨_, rfl⟩ := a.node
+      simp only [Tree.tokensList, Tree.tokens, List.length_append, List.length_cons, List.length_nil] at le
+      rw [withSteps]
+      apply ih.atom a (by simp only [Tree.tokens]; omega)
+      intro h
+      repeat' first
+        | exact .outside _ (by decide +kernel)
+        | exact slot_ends fun _ => ih.steps tail (by omega) hk
+        | split
+    | @range l dots u _ b lo hi =>
+      obtain ⟨a, rfl⟩ := lo.node
+      let step := Tree.node "psuffix" [.leaf l, .node "atom" a, .node "range_tail" [.leaf dots, b], .leaf u]
+      have bound : 4 * (Tree.tokensList (step :: ss)).length ≤ fuel := by
+        exact Nat.le_of_succ_le_succ le
+      rw [withSteps]
+      exact ih.range (.range l dots u lo hi) rfl tail bound hk
+
+theorem evaluation (K : Control P → Prop) (prm : RowParams) (src : Source) (act : ActId)
+    (scope : List (String × String)) (fuel : Nat) : Evaluation K prm src act scope fuel := by
+  induction fuel with
+  | zero => constructor <;> intros <;> omega
+  | succ fuel ih =>
+    refine ⟨?_, ?_, fun h le hk => steps_ends ih h le hk, ?_,
+      fun h range tail le hk => range_ends ih h range tail le hk,
+      fun h le hk => element_ends ih h le hk⟩
+    · intro a h le k hk
+      cases h with
+      | literal t ok =>
+        simp only [withAtom, Tree.kids]
+        split
+        · exact hk _
+        · exact .outside _ (ok _ (by assumption))
+      | read h =>
+        simp only [Tree.tokens, Tree.tokensList, List.append_nil] at le
+        exact read_ends ih h (by omega) hk
+      | move t h =>
+        simp only [Tree.tokens, Tree.tokensList, List.append_nil, List.length_cons] at le
+        rw [withAtom]
+        exact ih.place h (by omega) fun q => .consume q.place k hk
+      | borrow t h =>
+        simp only [Tree.tokens, Tree.tokensList, List.append_nil, List.length_cons] at le
+        exact borrow_ends ih h (by omega) hk
+    · intro p h le k hk
+      cases h with
+      | base x ss steps =>
+        simp only [Tree.tokens, Tree.tokensList, List.append_nil, List.length_cons] at le
+        simp only [withPlace, Tree.kids]
+        split
+        · exact ih.steps steps (by omega) hk
+        · exact .outside _ (out_of_scope _)
+    · intro r n h le k hk
+      rw [withRunOf]
+      have := h.base_lt
+      have := h.lo_lt
+      have := h.hi_lt
+      apply ih.place h.base (by omega)
+      intro q
+      have args : ∀ base, RowEnds K Other (withAtom prm src act scope fuel r.lo fun lo =>
+          withAtom prm src act scope fuel r.hi fun hi => withRun (prm.subscript src r.step) base lo hi k) :=
+        fun _ => ih.atom h.lower (by omega) fun _ => ih.atom h.upper (by omega) fun _ => run_ends hk
+      unfold withRunBase
+      split
+      · exact .read _ _ args
+      · exact args _
 
 end Kernel.FormedRows
