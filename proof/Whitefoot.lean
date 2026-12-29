@@ -1808,6 +1808,7 @@ import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.DescribeProof.EntriesProof
 import Whitefoot.DescribeProof.InPlaceCalls
 import Whitefoot.DescribeProof.InPlaceReturns
+import Whitefoot.DescribeProof.HostPassed
 import Whitefoot.StateProof.StoresAlike
 import Whitefoot.StateProof.ViewTargets
 import Whitefoot.DescribeProof.EntryArguments
