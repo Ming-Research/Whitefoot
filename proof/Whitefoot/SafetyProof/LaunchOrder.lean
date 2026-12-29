@@ -1,5 +1,5 @@
 import Whitefoot.SafetyProof.Contexts
-import Whitefoot.SafetyProof.PrefixInduction
+import Whitefoot.SafetyProof.RaceInputs
 import Whitefoot.ConcurrencyProof.LaunchAccesses
 import Whitefoot.LaunchPrefix
 import Whitefoot.SafetyProof.SequentialArrivals
@@ -65,23 +65,31 @@ structure SiteInputs (c : Started SiteCode) (env : Env) (J : Judges Q) (r : Laun
 
 def Ordered (m : Machine SourcePt) : Prop := ¬ Race m.trace ∧ HandlesInOrder m
 
+/-- Assemble the local inputs before using the destination count. The
+launch grounds come only from machines strictly before this edge's end. -/
+theorem SiteInputs.raceInputs (h : SiteInputs c env J r) {src : StepSource}
+    (reach : Reaches c env (Machine.start c) u) (edge : stepAt c env u src = some m)
+    (free : ¬ Race u.trace) (past : Before c env (AtLaunch c env J r) m)
+    (covered : CoveredIn (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m) :
+    JointInduction.RaceInputs c env J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m := by
+  have sound := launchesSeparateAt (m := m) (r := r) fun l => (past.atLaunch l).1
+  have positions := launchWordsApartAt (m := m) (r := r)
+    (fun l => (past.atLaunch l).1) (fun l => (past.atLaunch l).2)
+  have fits := siteCode_launchesFitAt h.formed h.views (launchDenotes r)
+    (h.cells u m src reach free edge) positions
+  have waits := h.waits u m src reach free edge
+  have rows := h.places u m src reach free edge
+  have tails := firstFramesMakeNoTail c env r.views u m src reach free edge
+  have copies := siteCode_copiesUnnamed (c := c) h.names h.plain h.places u m src reach free edge
+  exact ⟨sound, LaunchViews.permittedChoice_viewsAt h.choice (reach.tail edge), siteCode_startArgsAreValues c.code,
+    covered, positions, ⟨fits, waits⟩, rows, tails, copies⟩
+
 theorem SiteInputs.step (h : SiteInputs c env J r) {src : StepSource}
     (reach : Reaches c env (Machine.start c) u) (edge : stepAt c env u src = some m)
     (previous : Ordered u) (past : Before c env (AtLaunch c env J r) m)
     (covered : CoveredIn (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m)
     (counts : Before c env HandlesCountedIn m) (now : HandlesCountedIn m) : Ordered m := by
-  have sound := launchesSeparateAt (m := m) (r := r) fun l => (past.atLaunch l).1
-  have positions := launchWordsApartAt (m := m) (r := r)
-    (fun l => (past.atLaunch l).1) (fun l => (past.atLaunch l).2)
-  have fits := siteCode_launchesFitAt h.formed h.views (launchDenotes r)
-    (h.cells u m src reach previous.1 edge) positions
-  have waits := h.waits u m src reach previous.1 edge
-  have rows := h.places u m src reach previous.1 edge
-  have tails := firstFramesMakeNoTail c env r.views u m src reach previous.1 edge
-  have copies := siteCode_copiesUnnamed (c := c) h.names h.plain h.places u m src reach previous.1 edge
-  exact orderStep reach edge previous.1 previous.2 sound
-    (LaunchViews.permittedChoice_viewsAt h.choice (reach.tail edge)) (siteCode_startArgsAreValues c.code)
-    covered positions ⟨fits, waits⟩ rows tails copies counts now
+  exact (h.raceInputs reach edge previous.1 past covered).step reach edge previous.1 previous.2 counts now
 
 /-- The conclusion retained from an earlier history. -/
 structure Prior (c : Started SiteCode) (env : Env) (J : Judges Q) (r : LaunchReading SourcePt Q T)

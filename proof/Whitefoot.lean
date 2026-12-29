@@ -1669,6 +1669,7 @@ import Whitefoot.SafetyProof.MemberEntry
 import Whitefoot.SafetyProof.Start
 import Whitefoot.SafetyProof.Contexts
 import Whitefoot.SafetyProof.LaunchOrder
+import Whitefoot.SafetyProof.ReaderRace
 import Whitefoot.SafetyProof.States
 import Whitefoot.SafetyProof.Calls
 import Whitefoot.SafetyProof.Ownership
