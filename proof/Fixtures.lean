@@ -522,3 +522,4 @@ import Fixtures.RootKeys
 import Fixtures.FormationCuts
 import Fixtures.ActualPlaces
 import Fixtures.LocalRanges
+import Fixtures.ReadRegions
