@@ -97,7 +97,7 @@ theorem base_spared (W : WriterFacts J r (ms j) g members.length cells z l d)
   obtain ⟨sep, valid, pairs, backs⟩ := Ordinary.permittedPairs _ W.fits W.permits L.index R.index ne
   have pair := pairs u hu v hv
   have hw := vw writing
-  have ordinary := W.ordinary outside hv vc u.use
+  have ordinary := W.ordinary (D := launchDenotes r (ms j) g) outside hv vc (fun _ _ _ _ _ _ h => h) u.use
   rcases vc with unknown | ⟨b, t, vb, ht, cd⟩
   · simp [pairOk, un, vn, hw, ordinary, uq, unknown] at pair
   simp [pairOk, un, vn, hw, ordinary, uq, vb] at pair

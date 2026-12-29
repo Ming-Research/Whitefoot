@@ -297,33 +297,25 @@ private theorem waits_startless {c : MemberCtx} (quiet : c.waits = false) {p : S
       obtain ⟨ck, own, marked⟩ := starts_own (t := t) (.inr (by rw [found]; simp))
       exact (none_ ck own marked).elim
 
-/-- A member's view waits where the member does. -/
-theorem memberOf_waits {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
+/-- A member's view preserves its waiting and control checks. -/
+theorem memberOf_control {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
     {m : SoloMember} {cells : List String} {within : List (List SoloMember)} {v : Member SitePlace × Bool}
     (h : memberOf prm src f outer m cells within = some v) :
-    (MemberCtx.of prm src f outer m cells within).waits = v.1.mayWait := by
+    (MemberCtx.of prm src f outer m cells within).waits = v.1.mayWait ∧ m.leaves f = v.1.leaves := by
   unfold memberOf at h
   dsimp only at h
   repeat' split at h
   all_goals first
     | (cases h; done)
-    | (cases h; rfl)
+    | (cases h; exact ⟨rfl, rfl⟩)
 
-private theorem memberOf_leaves {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
-    {m : SoloMember} {cells : List String} {within : List (List SoloMember)} {v : Member SitePlace × Bool}
-    (h : memberOf prm src f outer m cells within = some v) : m.leaves f = v.1.leaves := by
-  unfold memberOf at h
-  dsimp only at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (cases h; rfl)
-
-private theorem permitted_member {prm : RowParams} {src : Source} {s : SourceSite}
+/-- The two control checks made for every member of a permitted site. -/
+theorem permitted_control {prm : RowParams} {src : Source} {s : SourceSite}
     (ok : sitePermitted prm src s = true) {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember}
     (hm : m ∈ s.solo) :
     (MemberCtx.of prm src f s.outer m
-      ((cellsOf prm src f s.outer s.serves s.solo).map (·.root)) s.inner).waits = false ∧ m.leaves f = false := by
+      ((cellsOf prm src f s.outer s.serves s.solo).map (·.root)) s.inner).waits = false ∧
+    m.leaves f = false := by
   unfold sitePermitted SourceSite.members membersOf at ok
   rw [fn] at ok
   dsimp only at ok
@@ -336,19 +328,16 @@ private theorem permitted_member {prm : RowParams} {src : Source} {s : SourceSit
     rw [views] at ok
     obtain ⟨v, hv, view⟩ := (mapM_some_each views).2 m hm
     have quiet := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).1 v hv
-    obtain ⟨wait, leave⟩ := Bool.and_eq_true_iff.mp quiet
-    exact ⟨(memberOf_waits view).trans (by simpa using wait),
-      (memberOf_leaves view).trans (by simpa using leave)⟩
+    obtain ⟨waits, leaves⟩ := memberOf_control view
+    exact ⟨waits.trans (by simpa using (Bool.and_eq_true_iff.mp quiet).1),
+      leaves.trans (by simpa using (Bool.and_eq_true_iff.mp quiet).2)⟩
 
-theorem membersStayInRegion_of_sitesOf (base : SourceCodeK) : MembersStayInRegion (siteCodeOf base) := by
-  intro s hs f fn m hm
-  exact (permitted_member (sitesOf_derived (show s ∈ sitesOf base.params base.source from hs)).1 fn hm).2
-
+/-- No member of a permitted site, as its views are read, waits. -/
 private theorem permitted_quiet {prm : RowParams} {src : Source} {s : SourceSite}
     (ok : sitePermitted prm src s = true) {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember}
     (hm : m ∈ s.solo) : (MemberCtx.of prm src f s.outer m
       ((cellsOf prm src f s.outer s.serves s.solo).map (·.root)) s.inner).waits = false :=
-  (permitted_member ok fn hm).1
+  (permitted_control ok fn hm).1
 
 /-- No statement of a member of a permitted site starts a context or is
 atomic. -/

@@ -154,7 +154,7 @@ theorem call (h : Checks c ty) {a : ActId} (role : p.caller = some (.call a)) :
           refine callRow_ends_at fun e ps values r entry resumed => ?_
           obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp resumed
           have why := entry_reason h.texts at' own
-            (DescribeProof.enters_call (entry := e) found (by rw [entryOf, entry]))
+            (DescribeProof.enters_call (entry := e) (args := values) found (by rw [entryOf, entry]))
           intro no
           refine ⟨(fun h => nomatch h), ?_, fun back => no ((call_flag role).2 back)⟩
           exact unmarked ⟨why.1, fun wait => no ((call_flag role).2

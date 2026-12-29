@@ -33,10 +33,10 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   `S5-PREMISES/2204.md` lists each with its owner and grounds, and those
   that no item owns yet.
 - `places`: rows name places of their frames (#1921).
-- `stay`, `tellsWaits` and `callsWait`: members have no early exit, their views
+- `tellsWaits` and `callsWait`: members' views
   retain the waiting flags by index, and calls obey WAIT-1 with terminating
   host instances declared waiting (#2169). Together with acceptance and
-  `RowPremises.texts` these give waiting coverage (#1922).
+  `RowPremises.texts` and the exit restriction from `permitted` these give waiting coverage (#1922).
 - `words`: the separate condition on reaching other members' one-word cells
   (see `S5-PREMISES/1922.md`).
 - `counted`: the count of handles on the store, which part L4 gives
@@ -45,6 +45,8 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   #762), no literal of the bodies holds a handle (#762) and the states'
   contents fit (`StateContentsFit`, #1953); #827 proves the liveness of held
   objects from that count.
+- `permitted`: the reader uses only sites with permission (#762), as
+  `sitesPermitted_of_sitesOf` proves for the derived sites.
 - `sites` and `views`: the reader's sites are of statements and counted loops
   of the source, none of which starts a context, and the view it gives of each
   has their members (#762). With them and `cells` the launches fit their views
@@ -89,11 +91,11 @@ structure ContextPremises : Prop where
         CallProof.MemberLocals (R.functions src) (R.started src start received) env
           (w.realization src) (w.launchReading src) ms p
   places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env
-  stay : MembersStayInRegion (R.code src)
   tellsWaits : ViewsTellWaits (R.code src) (R.views src)
   callsWait : CallsDeclareWaits (R.code src).base.params (R.code src).base.source = true
   words : WordCallsAreTold (R.started src start received) env (R.judges src) (R.views src)
   counted : HandlesAreCounted (P := SourcePt) (R.started src start received) env
+  permitted : SitesPermitted (R.code src)
   sites : SitesFormed (R.code src)
   views : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src)
   cells : CellsStandForThemselves (R.started src start received) env (R.views src) (launchDenotes (w.launchReading src))

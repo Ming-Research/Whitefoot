@@ -475,7 +475,7 @@ theorem launchView_tellsWaits (base : SourceCodeK) :
   subst g
   obtain ⟨x, pos, member⟩ := memberAtIndex mapped atIndex
   have same : v.member i = x.1 := SourceSite.view_index view (by rw [List.getElem?_map, pos]; rfl)
-  rw [read, same, ← memberOf_waits member]
+  rw [read, same, ← (memberOf_control member).1]
   exact waits
 
 /-- The views a source's derived sites are read by at their launches are of the

@@ -43,7 +43,7 @@ theorem host_reason {fn : HostFn} {ends : Bool} (calls : CallsDeclareWaits prm s
 back to this statement. Supplied entries are outside the source. -/
 theorem entry_reason {entry : SourcePt} {marked : Bool} (texts : ReaderTexts prm src)
     (at' : stmtAt f.body pos = some s) (own : Occurs s e)
-    (enters : Enters prm src f.name marked e entry) :
+    {args : List (String × Held)} (enters : Enters prm src f.name marked e entry args) :
     entry.caller = none ∧ entry.phase = 0 ∧
       (marked = true ∨ (src.fn? entry.fn).any (·.waits) = true → Reason prm src f pos) := by
   obtain ⟨ck, kids, mark, target⟩ := enters
@@ -51,7 +51,7 @@ theorem entry_reason {entry : SourcePt} {marked : Bool} (texts : ReaderTexts prm
   have spawn : hasLeaf ck0 "spawn" = marked := same.1.symm.trans mark
   have started : marked = true → Reason prm src f pos := fun h =>
     ⟨s, at', .inr ⟨_, mem, rfl, by simp [callWaits, Tree.kids, spawn, h]⟩⟩
-  rcases target with ⟨n, g, callee, found, rfl⟩ | ⟨_, t, _, inst, kind⟩
+  rcases target with ⟨n, g, callee, found, rfl⟩ | ⟨_, t, _, inst, kind, _⟩
   · obtain ⟨name, phase, caller, _⟩ := OwedRows.entry_shape (g := g) (e := (entryWith g).1) (ps := (entryWith g).2) rfl
     refine ⟨caller, phase, ?_⟩
     rintro (h | wait)
