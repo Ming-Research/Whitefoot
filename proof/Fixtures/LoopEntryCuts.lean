@@ -22,7 +22,10 @@ example : EveryRun fun R src s id fn _ known used history =>
 #print axioms AtFormals.unlisted_backedge
 #print axioms whole_overlay_cut
 #print axioms OverlayParts.of_bare
+#print axioms ValueAt.stored_whole
+#print axioms AtFormals.stored_whole
 #print axioms HeaderCuts.of_parts
+#print axioms HeaderCuts.of_bare
 
 open Kernel.StateProof
 

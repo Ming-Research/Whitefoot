@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ReferentVersions.StoredWhole
 import Whitefoot.DescribeProof.ReferentVersions.BackedgeCuts
 
 /-! # Whole declarations and proper parts at a partial overlay (#2263) -/
@@ -65,9 +66,11 @@ theorem HeaderCuts.of_parts (laws : StateLaws σ) (wf : entering.WellFormed = tr
     (wi : input.WellFormed = true) (formed : h.formedIn entering nexts = true)
     (kept : h.keptByNexts entering nexts = true) (edge : input = entering ∨ input ∈ nexts)
     (cover : CoversUnder σ input a v) (incoming : AtFormals input v (ValueAt σ row alive a.store))
-    (stored : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots → ∀ ty c,
+    (other : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots → ∀ ty c,
       input.tyOf (entryVerName r) = some ty → contentIn (evalAll σ v input) d.capture = some c →
-      Tracked row alive r d → ReferentThere σ a.store ty c)
+      Tracked row alive r d →
+      ¬ (∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter ∧ e.path.steps = []) →
+      ReferentThere σ a.store ty c)
     (listed : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
       (h.placesOf r).any ChangedPlace.whole = false → ∃ e ∈ row, e.cat = .writes ∧
         e.path.param = d.parameter ∧ (d.mode.isSome = true → e.path.steps = []))
@@ -78,19 +81,28 @@ theorem HeaderCuts.of_parts (laws : StateLaws σ) (wf : entering.WellFormed = tr
       contentValue (evalAll σ v entering) ev = some o → captureContents a.store (.ref base keys) = some x →
       ReferentThere σ a.store ty (.ref base keys) →
       OverlayParts row d ty (.ref base keys) a.store o x (h.placesOf r) (input ∈ nexts)) :
-    HeaderCuts row alive entering input h nexts a v where
-  stored := stored
-  partly := by
-    intro r d formal written part
+    HeaderCuts row alive entering input h nexts a v := by
+  have hp := headerParts_of laws formed
+  have known : input.known = entering.known := by
+    rcases edge with eq | next
+    · rw [eq]
+    exact hp.known _ next
+  have stored : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots → ∀ ty c,
+      input.tyOf (entryVerName r) = some ty → contentIn (evalAll σ v input) d.capture = some c →
+      Tracked row alive r d → ReferentThere σ a.store ty c := by
+    intro r d formal written ty c type cap tracked
+    by_cases whole : ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter ∧ e.path.steps = []
+    · exact incoming.stored_whole laws cover ((JoinCovered.formal_same wf wi known r).trans formal) type cap whole
+    exact other r d formal written ty c type cap tracked whole
+  refine ⟨stored, ?_, ?_⟩
+  · intro r d formal written part
     obtain ⟨e, mem, write, param, _⟩ := listed r d formal written part
     exact ⟨e, mem, write, param⟩
-  cuts := by
-    intro r d formal written part ev ty c o x root type cap old actual
+  · intro r d formal written part ev ty c o x root type cap old actual
     obtain ⟨e, mem, write, param, bare⟩ := listed r d formal written part
     by_cases projected : d.mode.isSome = true
     · exact .inl ⟨projected, e, mem, write, param, bare projected⟩
     · have mode := Bool.eq_false_iff.mpr projected
-      have hp := headerParts_of laws formed
       have shares : SharesRoots entering input := by
         rcases edge with eq | next
         · subst input
@@ -136,5 +148,26 @@ theorem HeaderCuts.of_parts (laws : StateLaws σ) (wf : entering.WellFormed = tr
       · exact named hit
       exact incoming.unlisted_backedge laws wf wi formed kept next cover formal written part root type
         cap old actual hb cat same path hit (plain hit)
+
+/-- If every overlaid formal is written and its writes all name the
+whole parameter, both incoming edges follow from the incoming versions.
+The header may still overlay only part of each object. -/
+theorem HeaderCuts.of_bare (laws : StateLaws σ) (wf : entering.WellFormed = true)
+    (wi : input.WellFormed = true) (formed : h.formedIn entering nexts = true)
+    (kept : h.keptByNexts entering nexts = true) (edge : input = entering ∨ input ∈ nexts)
+    (cover : CoversUnder σ input a v) (incoming : AtFormals input v (ValueAt σ row alive a.store))
+    (rows : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
+      (∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter) ∧
+      (∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter → e.path.steps = [])) :
+    HeaderCuts row alive entering input h nexts a v := by
+  refine HeaderCuts.of_parts laws wf wi formed kept edge cover incoming ?_ ?_ ?_
+  · intro r d formal written _ _ _ _ _ missing
+    obtain ⟨⟨e, mem, cat, param⟩, bare⟩ := rows r d formal written
+    exact False.elim (missing ⟨e, mem, cat, param, bare e mem cat param⟩)
+  · intro r d formal written _
+    obtain ⟨⟨e, mem, cat, param⟩, bare⟩ := rows r d formal written
+    exact ⟨e, mem, cat, param, fun _ => bare e mem cat param⟩
+  · intro r d formal written _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    exact OverlayParts.of_bare (rows r d formal written).1 (rows r d formal written).2
 
 end Kernel.ReferentVersions
