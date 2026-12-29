@@ -1,4 +1,4 @@
-import Whitefoot.SiteReading
+import Whitefoot.SiteJudges
 import Whitefoot.DescribeProof.Operations
 import Whitefoot.ObligationProblem.DerivesProof
 
@@ -13,6 +13,29 @@ namespace Kernel
 namespace MemberCtx
 
 variable {ctx : MemberCtx} {pos : SPos} {n : Tree}
+
+/-- Membership at the chosen index ties the verdict to this source context. -/
+theorem branches {ctx : MemberCtx} {table : List (Member SitePlace × Bool)}
+    {loops : List CertifiedAt} {i : Nat}
+    (atIndex : table[i]? = some (ctx.view, ctx.proved))
+    (proved : (judgesOf ctx.prm ctx.src table loops).obligations ctx.view = .proved) :
+    (SiteTypes.read ctx.src).ready ctx.f.name = true ∧
+      ((SiteTypes.read ctx.src).signatures.isEmpty = true ∧ ctx.owesNothing = true ∨
+       ctx.member.owesNothing ctx.prm ctx.src ctx.f
+         (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) = true) :=
+by
+  have yes : ctx.proved = true := by
+    cases e : ctx.proved with
+    | true => rfl
+    | false =>
+      have bad : ((table.filter fun x => !x.2).map (·.1)).contains ctx.view = true :=
+        List.contains_iff_mem.mpr (List.mem_map.mpr ⟨_, List.mem_filter.mpr
+          ⟨List.mem_of_getElem? atIndex, by simp [e]⟩, rfl⟩)
+      change (if ((table.filter fun x => !x.2).map (·.1)).contains ctx.view then
+        Derived.unproved else .proved) = .proved at proved
+      rw [if_pos bad] at proved
+      cases proved
+  simpa only [MemberCtx.proved, Bool.and_eq_true, Bool.or_eq_true] using yes
 
 theorem noSuffix (ok : ctx.owesNothing = true) (node : (pos, n) ∈ ctx.nodes) :
     n.prod ≠ "psuffix" := by
@@ -35,6 +58,16 @@ theorem totalInfix {op : Tree} {rest : List Tree} (ok : ctx.owesNothing = true)
     (node : (pos, Tree.node "infix_tail" (op :: rest)) ∈ ctx.nodes) :
     opRowTotal [] (String.join (op.tokens.map (·.text))) [] = true :=
   (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok _ node)).1).2
+
+/-- In the syntactic branch the reader passes no type arguments to the
+totality check. None of the partial families passes that check. -/
+theorem totalDomain {r : String} {o : Op} (op : OpFamily.ofSpelling? r = some (.op o))
+    (total : opRowTotal [] r [] = true) (ws : List Owned) : o.domainAt [] ws ≠ some false := by
+  unfold opRowTotal at total
+  rw [op] at total
+  have h : o.totalAt [] [] = true := total
+  apply domainAt_total
+  cases o <;> first | rfl | exact (Bool.false_ne_true (show false = true from h)).elim
 
 end MemberCtx
 
@@ -170,6 +203,52 @@ theorem runBound {a : ArrivalAt (siteStateSetting src)} {v : SValuation} {base :
       content offset past (madeName_of (by decide)) (madeName_of (by decide)) e ask
     simpa [Cmp.eval] using result
   · omega
+
+/-- A bound on a directly measured object uses the value of the measure
+in the very view in which the offset is asked. This covers strict index,
+page and segment bounds as well as inclusive upper endpoints. -/
+theorem measuredBound {σ : StateSetting} (laws : StateLaws σ) {s : State σ}
+    {fr : RelFrame σ.toRelSetting} {v : SValuation} {offset measure : Term}
+    {ty lenTy : σ.Ty} {z : Int} {n : Nat} {op : Cmp}
+    (model : FrameDescribed σ s fr v)
+    (index : TermHolds σ fr offset (.int 64 false z) ty)
+    (extent : TermHolds σ fr measure (.int 64 false n) lenTy)
+    (ask : askRel ObligationProblem.derives s (.cmp op offset measure) = []) :
+    op.eval z n = true :=
+  asked_cmp (ObligationProblem.derives_sound laws) model index extent ask
+
+/-- The interpretation of the caller supplies the observations of each
+logical argument. The view supplies the places of its formal referents.
+No membership in the runtime effect row is required of a contract read. -/
+theorem requirements {info : CallInfo (siteStateSetting src)}
+    (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
+    (call : (p, before, info) ∈ c.owedCalls)
+    (lookup : (statesOf c (siteDerivationFor src c)).lookup p = some st)
+    (laws : StateLaws (siteStateSetting src)) {a : ArrivalAt (siteStateSetting src)} {v : SValuation}
+    (wf : (st.applyAll before).WellFormed = true) (cover : CoversUnder _ (st.applyAll before) a v)
+    (fold : StoresFold a) (passed : ∀ x ∈ info.contract.params, ∀ y, info.passed x = some y →
+      ∃ h, OperandHolds _ (st.applyAll before) v y h) (root : String → Root) :
+    let s := st.applyAll before
+    let (view, args) := callArgView s info
+    ∃ bs, OperandView s view bs ∧
+      (∀ t x, (t, x) ∈ args.zip info.contract.params → ∀ y, info.passed x = some y →
+        ReadsValue view bs t (s.canon y)) ∧
+      ∀ o ∈ info.owed args,
+        let fr := viewFrame (siteStateSetting src) s view v a root bs
+        let u := viewValuation s view v
+        (∀ t ∈ o.rootReads, readHolds (siteStateSetting src).toRelSetting fr t = true) →
+        (∀ use ∈ o.readUses, use.available (siteStateSetting src) fr) →
+        (∀ use ∈ o.readUses, ∀ atEntry, use.selection = some atEntry → ∀ r ver,
+          view.names.lookup use.root = some r → view.rootVer r = some ver → view.readsTarget ver = true →
+          ∃ e ty, fr.lookup use.root = some e ∧ (siteStateSetting src).referent e.ty = some ty ∧
+            SelectedSource _ view u (if atEntry then fr.entry else fr.now) ver e.held ty) →
+        ObligationHolds (siteStateSetting src).toRelSetting fr o := by
+  obtain ⟨bs, view, reads, owed⟩ := required_holds laws (ObligationProblem.derives_sound laws)
+    wf cover fold info passed root (callAt ok here call lookup)
+  refine ⟨bs, view, reads, ?_⟩
+  intro o ho reached available targets
+  exact owed o ho (List.all_eq_true.mpr reached)
+    ⟨view.formals cover, fun use hu => ⟨available use hu, targets use hu⟩⟩
 
 end SoloMember
 end Kernel
