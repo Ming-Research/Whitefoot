@@ -74,7 +74,8 @@ theorem started_child {st : Strand P} {g : Frame P} {rest : List (Frame P)} {sto
   rw [Machine.afterRow_store, Machine.afterRow_counts] at stored
   obtain ⟨child, held⟩ := Option.isSome_iff_exists.1 present
   rw [ExitOthers.commit_strand?] at held
-  rcases StepShares.started_after (m := launch) (m' := m₂) strands (s := s) (ExitOthers.strand_id look) held with
+  have parent := ExitOthers.strand_id look
+  rcases StepShares.started_after (m := launch) (m' := m₂) strands (s := s) parent held with
     ⟨rfl, _⟩ | ⟨_, old⟩ | ⟨rfl, rfl⟩
   · rw [absent] at look
     cases look
@@ -112,7 +113,7 @@ theorem child_activation {R : Reader} {src : SourceProgram} {w : Witness R} {per
       (fun u l sub => by
         intro _ _ _ _ _ _ _ _ _ r
         have there := newest_reached (execution_suffix _ u l last.execution (sub.trans (List.suffix_cons _ _)))
-        exact source_never_tails (pr.runsAt free there) covered (last.before _ sub) r
+        exact EntryRows.source_never_tails (pr.runsAt free there) covered (last.before _ sub) r
           (row_source pr free there r id (by intro _ eq; cases eq)))
       last.execution ret.ready.1 under mem h top with first | ⟨u, made, earlier, s, f, sub, ready, began, eq, stays⟩
   · rw [first] at own
@@ -123,7 +124,7 @@ theorem child_activation {R : Reader} {src : SourceProgram} {w : Witness R} {per
   have same := (ExitHistory.frame_ids owned ready.1 (List.mem_of_find?_eq_some found) f
     (by rw [stack]; exact List.mem_cons_self)).trans (ExitOthers.strand_id found)
   obtain rfl : s = t := same.symm.trans ((congrArg Prod.fst eq).trans own)
-  have bottom : FrameReach.At n t 0 h.act := by
+  have bottom : FrameReach.At n s 0 h.act := by
     refine at_frames ret.running (above := []) (callers := []) alone fun _ => ?_
     obtain ⟨_, x, look, _, pending, _⟩ := ret.ready
     cases ret.running.symm.trans look
