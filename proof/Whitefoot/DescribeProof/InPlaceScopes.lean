@@ -69,7 +69,7 @@ theorem scopes_together {σ : StateSetting} {e : SymEdge σ} {first acts taken l
     rw [← right] at there
     obtain ⟨x, rfl⟩ := all act mem
     have off := (List.mem_filter.1 there).2
-    simp [Function.comp_def, passes] at off
+    simp [passes] at off
 
 theorem finish_scopes (laws : StateLaws (R.setting src)) (wf : S.WellFormed = true)
     {taken late : List (Act (R.setting src))} (together : taken = [] ∨ late = [])
@@ -99,5 +99,54 @@ theorem finish_scopes (laws : StateLaws (R.setting src)) (wf : S.WellFormed = tr
   · rw [eq]
     exact same
   · exact follow_on (later := []) chain acts (fun _ mem => by cases mem) formed versions
+
+/-- Append the scope ends assigned to the continuation. Every binding
+ending here is absent after the remaining leaves, including on a back edge. -/
+theorem finish_walk (laws : StateLaws (R.setting src))
+    {e : SymEdge (R.setting src)} {acts first taken late : List (Act (R.setting src))}
+    {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} {roots : List String}
+    (split : walkLeaves e acts = (late, first ++ taken))
+    (whole : taken ++ late = roots.map Act.leave)
+    (walk : ActsTaken (R.setting src) S first a b inputs out) (kept : a.sameBut b)
+    (wf : (S.applyAll first).WellFormed = true)
+    (formal : ∀ x ∈ roots, (S.applyAll first).formal? x = none)
+    (follow : ∀ v, out v → CoversUnder (R.setting src) (S.applyAll first) b v →
+      versionsFollow (R.setting src) (S.applyAll first) v b = true)
+    (moment : R.Moment src m prior s f t (roots.map (Root.binding f.readAct)))
+    (leaves : ∀ rest, List.Perm rest (roots.map Act.leave) → ∃ last,
+      LeavesIn f.readAct t.trace (roots.map (Root.binding f.readAct)) (S.applyAll first) rest b last)
+    (holds : Reader.holdsAt (S.applyAll first) t.store b = true)
+    (same : SameOn (ReadUnder ((S.applyAll first).applyAll (roots.map Act.leave)) b) b.store m.store)
+    (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = []) :
+    let T := (S.applyAll (walkLeaves e acts).2).readMeasures
+    ∃ last vs view gone, ActsTaken (R.setting src) S (walkLeaves e acts).2 a last inputs vs ∧
+      a.sameBut last ∧ R.Moment src m prior s f view gone ∧
+      TakenAt R src m prior s f T (walkLeaves e acts).1 last vs view gone ∧
+      ∀ U, R.stateAt src (SPt.of f.point) = some U →
+        ∀ x ∈ (T.applyAll (walkLeaves e acts).1).roots, Root.binding f.readAct x.1 ∈ gone →
+          ∃ ver, (x.1, ver) ∈ U.roots := by
+  have all : AllLeave (taken ++ late) := by
+    rw [whole]
+    intro act mem
+    obtain ⟨x, _, eq⟩ := List.mem_map.mp mem
+    exact ⟨x, eq.symm⟩
+  have together := scopes_together split (fun act mem => all act (List.mem_append_left _ mem))
+  rw [← whole] at leaves same
+  obtain ⟨last, vs, more, eq, landed⟩ := finish_scopes (prior := prior) laws wf together leaves holds same
+    (fun v hv cover => by rw [whole]; exact leaves_follow roots formal (follow v hv cover)) empty
+  rw [split]
+  dsimp only
+  rw [State.applyAll_append]
+  refine ⟨last, vs, _, _, walk.append more, ?_, moment, landed, ?_⟩
+  · rw [eq]
+    exact kept
+  intro U state x mem ended
+  have measures := readMeasures_kept ((S.applyAll first).applyAll taken)
+  have later : AllLeave late := fun act h => all act (List.mem_append_right _ h)
+  rw [(leaves_same later measures.roots measures.known).1, ← State.applyAll_append, whole,
+    ← State.applyAll_append] at mem
+  obtain ⟨name, hn, equal⟩ := List.mem_map.mp ended
+  exact absurd ((Root.binding.inj equal).2 ▸ hn) (left_roots mem).2
 
 end Kernel.DescribeProof.InPlaceCalls
