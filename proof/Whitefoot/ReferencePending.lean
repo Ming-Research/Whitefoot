@@ -1,0 +1,153 @@
+import Whitefoot.ReferenceWaiting
+
+/-! # The input retained by a waiting starter
+
+A delivery is indexed by the first activation, the machine's member key
+and the receiving activation. The old record belongs to the launch that
+created this delivery, even on a later visit to the same source site.
+-/
+
+namespace Kernel.ReferenceDelivery
+
+open FrameReach
+
+variable {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L : Ledger}
+  {src : StepSource} {a : ActId} {d : ReferenceDelivery} {u : StrandId} {r : String}
+  {input : Option LastBound}
+
+theorem Waiting.alive (wait : Waiting m a d u) (reach : Reaches c env (Machine.start c) m) :
+    a ∈ m.store.acts ∧ d.recipient ∈ m.store.acts := by
+  obtain ⟨x, look, active, position⟩ := wait
+  have ok := struct_reaches reach
+  have alive := ok.alive x (List.mem_of_find?_eq_some look)
+  refine ⟨alive a (List.mem_append_left _ active), ?_⟩
+  split at position
+  · obtain ⟨y, found, _, _, holds⟩ := position
+    exact ok.alive y (List.mem_of_find?_eq_some found) _ (List.mem_append_left _ holds)
+  · exact alive _ (List.mem_append_left _ position.both.2)
+
+/-- A return of another activation can change the old binding only by
+returning that name to this recipient. -/
+def Writes (c : SiteCode) (m : Machine SourcePt) (L : Ledger) (src : StepSource)
+    (b : ActId) (r : String) : Prop :=
+  ∃ f v d, rowFrame? m src = some f ∧ c.siteAt f.point = none ∧
+    f.point.caller = some (.member v) ∧ c.hasMember v = true ∧
+    f.point.phase = memberReturnPhase ∧ L.owed f.act = some d ∧
+    b = v.owner f.act r ∧ v.delivers f.act m.store r = true
+
+theorem Waiting.keeps (wait : Waiting m a d u) (reach : Reaches c env (Machine.start c) m)
+    (apart : ¬Writes c.code m L src d.recipient r) :
+    (L.step c.code m src n).refs d.recipient r = L.refs d.recipient r := by
+  have alive := (wait.alive reach).2
+  unfold Ledger.step Ledger.stepIn
+  split
+  · cases frame : rowFrame? m src with
+    | none => rfl
+    | some f =>
+      have other := (wait.not_running reach frame).symm
+      dsimp only
+      split
+      · exact ite_eq_left alive
+      · dsimp only
+        rw [ite_eq_left alive]
+        unfold Ledger.row
+        split
+        · split <;> simp [Ledger.leave, other]
+        · rename_i away
+          split
+          · rename_i v role
+            split
+            · rename_i returning
+              obtain ⟨valid, last⟩ := Bool.and_eq_true_iff.mp returning
+              split
+              · rename_i debt due
+                exact ite_eq_right fun h =>
+                  apart ⟨f, v, debt, frame, away, role, valid, eq_of_beq last, due, h.1, h.2⟩
+              · rfl
+            · simp [Ledger.ordinary, other]
+          · simp [Ledger.ordinary, other]
+  · rfl
+
+/-- An interval starting at an actual launch. A step of a different
+activation need not prove that the writer remains. A step of the writer
+that keeps its first frame can continue the interval, including a nested
+launch. The return itself ends it. -/
+inductive Pending (c : Started SiteCode) (env : Env) (r : String) :
+    Machine SourcePt → Ledger → ActId → ReferenceDelivery → StrandId → Option LastBound → Prop
+  | launch {m n L} {t : Strand SourcePt} {f : Frame SourcePt} {fs store evs es cells next}
+      {j : Nat} {e : SourcePt × Launch.Args} {site : SourceSite} {fn : SourceFn} {member : SoloMember}
+      {u : StrandId}
+      (past : Followed c env m L)
+      (run : Launch.Running c env m t f fs store evs (.overlap es cells next))
+      (step : stepBy c env m t.id = some n) (live : n.ended = none) (entry : es[j]? = some e)
+      (here : c.code.siteAt f.point = some site)
+      (found : c.code.base.source.fn? site.fn = some fn)
+      (source : site.solo[if site.form == .run then j else 0]? = some member)
+      (ready : site.form = .run → site.ready fn f.point = true)
+      (writes : r ∈ (FnReads.of c.code.base.params c.code.base.source fn).outputs member)
+      (position : Waiting n (f.origin ++ [(m.counts f.origin).started + j], 0)
+        ⟨⟨f.origin, (m.counts f.origin).sites, j, env.overlap f.origin (m.counts f.origin).sites⟩,
+          f.act, (FnReads.of c.code.base.params c.code.base.source fn).outputs member⟩ u) :
+      Pending c env r n (L.step c.code m (.strand t.id) n)
+        (f.origin ++ [(m.counts f.origin).started + j], 0)
+        ⟨⟨f.origin, (m.counts f.origin).sites, j, env.overlap f.origin (m.counts f.origin).sites⟩,
+          f.act, (FnReads.of c.code.base.params c.code.base.source fn).outputs member⟩ u
+        ((L.atLaunch c.code.base.params c.code.base.source f).refs f.act r)
+  | during {m n L a d u input src}
+      (before : Pending c env r m L a d u input)
+      (step : stepAt c env m src = some n) (live : n.ended = none)
+      (apart : ¬Writes c.code m L src d.recipient r)
+      (own : ∀ f, rowFrame? m src = some f → f.act = a →
+        (∀ v, f.point.caller = some (.member v) → f.point.phase ≠ memberReturnPhase) ∧
+        ∃ post, n.strand? u = some post ∧ a ∈ Stack post) :
+      Pending c env r n (L.step c.code m src n) a d u input
+
+theorem Pending.facts (h : Pending c env r m L a d u input) :
+    Followed c env m L ∧ Waiting m a d u ∧ L.owed a = some d ∧ r ∈ d.names ∧
+    L.refs d.recipient r = input := by
+  induction h with
+  | @launch m n L t f fs store evs es cells next j e site fn member u past run step live entry here found
+      source ready writes position =>
+    obtain ⟨due, _⟩ := Waiting.at_entry past run step live entry here found source writes
+    refine ⟨.step (s := .strand t.id) past step, position, due, writes, ?_⟩
+    have frame : rowFrame? m (.strand t.id) = some f := by
+      simp [rowFrame?, run.lookup, run.empty, run.mode, run.frames]
+    have alive : f.act ∈ m.store.acts := by
+      apply (struct_reaches past.reached).alive t (List.mem_of_find?_eq_some run.lookup)
+      apply List.mem_append_left
+      simp only [FrameReach.keys, run.frames, List.map_cons, FrameReach.key]
+      exact List.mem_cons_self
+    have name := List.find?_some here
+    simp only [Bool.and_eq_true, beq_iff_eq] at name
+    let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
+    have flow : flowOf c.code.base.params c.code.base.source f.point = some w := by
+      unfold flowOf
+      rw [← name.1.1, found]
+      rfl
+    have crosses : L.row c.code w f m.store = L.leave w f := by
+      apply Ledger.launched here
+      simpa only [w, RefFlow.of_reads, FnReads.of] using ready
+    simp only [Ledger.step, Ledger.stepIn, live, frame, flow, alive, ↓reduceIte, crosses, Ledger.atLaunch]
+  | @during m n L a d u input src _ step live apart own ih =>
+    obtain ⟨past, wait, due, name, old⟩ := ih
+    have reach := past.reached
+    refine ⟨.step past step, ?_, ?_, name, (wait.keeps reach apart).trans old⟩
+    · by_cases active : ∃ f, rowFrame? m src = some f ∧ f.act = a
+      · obtain ⟨f, frame, eq⟩ := active
+        obtain ⟨post, look, mem⟩ := (own f frame eq).2
+        exact wait.step reach step look mem
+      · exact wait.beside reach step live fun f frame eq => active ⟨f, frame, eq⟩
+    · apply Classical.byContradiction
+      intro lost
+      obtain ⟨f, v, frame, eq, _, role, _, last⟩ :=
+        Ledger.owed_until_return (c := c) due (wait.alive reach).1 lost
+      exact (own f frame eq).1 v role last
+
+theorem Pending.not_launching (h : Pending c env r m L a d u input)
+    {f : Frame SourcePt} (launch : LaunchingAt c env m f) : f.act ≠ d.recipient :=
+  h.facts.2.1.not_launching launch
+
+#print axioms Pending.facts
+#print axioms Pending.not_launching
+
+end Kernel.ReferenceDelivery
