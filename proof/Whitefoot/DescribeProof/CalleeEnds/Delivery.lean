@@ -151,7 +151,13 @@ theorem deliveries_add {es : List (SymEdge σ)} (h : Deliveries st prior s ex ty
   obtain ⟨original, inside, rfl⟩ := List.mem_map.1 mem
   have needed : Needed s original := by split at need <;> exact need
   obtain ⟨passed, delivered⟩ := h original inside needed
-  have more := delivered.append leaves
-  cases eq : original.call <;> rw [eq] at more <;> exact ⟨passed, more⟩
+  cases eq : original.call with
+  | none =>
+    change _ ∧ Delivers st prior ex ty (original.acts ++ leaves) original.call
+    rw [eq] at delivered ⊢
+    exact ⟨passed, delivered.append leaves⟩
+  | some c =>
+    rw [eq] at delivered
+    exact ⟨passed, delivered.append leaves⟩
 
 end Kernel.DescribeProof.CalleeEnds
