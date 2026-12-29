@@ -165,4 +165,39 @@ def markJoins (steps : List Turn) : List Bool :=
     let joins := markJoins marks
     unless joins == [true, true] do throw <| IO.userError s!"inner mark joins {reprStr joins}"
 
+/-- The same iteration writes its own copy twice at distinct statements. -/
+def repeated : Program :=
+  { name := "two contributions to one copy"
+    source := programOf (["fn main() -> result: u64 pure {", "  let s = 0_u64;"] ++
+      times 2 ["    set s = s +wrap i;", "    set s = s +wrap 1_u64;"] ++
+      ["  return s;", "}"])
+    watch := [("s", [0], u64V 3)]
+    among := [([1], 1, .loop)] }
+
+def bothStatements (c : SiteCode) (steps : List Turn) (z : StrandId) : Bool :=
+  let writes := steps.flatMap fun t => (stepAccesses t.pre t.post).filterMap fun (s, a) => do
+    guard (s == z && a.kind == .write && !a.place.outsideCopies)
+    let k ← t.pre.members.lookup z
+    let pt ← t.pre.ownRow? z z
+    let stands := fun q : SitePlace =>
+      if q.place.root == .binding (binderName "s" [0]) then
+        some (Place.binding ([], 0) (binderName "s" [0])) else none
+    let check := fun at_ => accessCoveredTest c stands t.pre z z k at_ a
+    return (a.place, pt, k.taken && check (some pt), check none)
+  match writes with
+  | [(p, first, ok, _), (q, second, again, missing)] =>
+    p == q && first != second && ok && again && !missing
+  | _ => false
+
+#eval show IO Unit from do
+  let errors := wrong repeated
+  unless errors.isEmpty do throw <| IO.userError (reprStr errors)
+  let c : Started SiteCode := ⟨repeated.code, {}, EntryStart.formed_empty⟩
+  for pick in picks do
+    let some steps := traceOf c pick fuel (Machine.start c) | throw <| IO.userError "repeated ran out of steps"
+    let some last := steps.getLast? | throw <| IO.userError "no repeated step"
+    let children := last.post.members.map Prod.fst
+    unless children.length == 2 && children.all (bothStatements c.code steps) do
+      throw <| IO.userError s!"missing current statement check {reprStr children}"
+
 end MemberProbe.InheritedCopies
