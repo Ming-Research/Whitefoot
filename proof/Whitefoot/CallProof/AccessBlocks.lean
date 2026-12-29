@@ -51,7 +51,7 @@ private theorem firstBlock (X : Cut c env last i e u v a) (kind : e.kind = .acce
       List.ne_nil_of_mem he, X.rest, .inl ⟨rfl, rfl, rfl⟩⟩
   | step x y z s step rest ih =>
     by_cases empty : stepEvents x y = []
-    · obtain ⟨r, t, b, silent, trace, reach, path, next, live, vis, suffix, pos⟩ := ih (start.tail step) X
+    · obtain ⟨r, t, b, silent, trace, reach, path, next, live, vis, suffix, pos⟩ := ih X (start.tail step)
       exact ⟨r, t, b, .cons (openOrdersAllowEveryStep _ _ c env _ _ _ step) empty silent,
         trace.trans (quiet_trace start step empty), reach, path, next, live, vis, suffix, pos⟩
     have live : s ≠ .terminate := by
@@ -88,7 +88,7 @@ private theorem commonSource (left : Reaches c env (Machine.start c) m)
   have ids := A.1.symm.trans B.1
   have host := A.2.symm.trans B.2
   cases a <;> cases b <;> simp_all only [StepSource.concerns, DeterminismSteps.ofHost,
-    ne_eq, not_true_eq_false, reduceCtorEq, StepSource.strand.injEq, StepSource.host.injEq]
+    ne_eq, not_true_eq_false, reduceCtorEq]
 
 private theorem sameTrace (px : p.trace.toList <+: last.trace.toList)
     (qy : q.trace.toList <+: last.trace.toList) (length : p.trace.size = q.trace.size) :
@@ -96,5 +96,59 @@ private theorem sameTrace (px : p.trace.toList <+: last.trace.toList)
   rcases List.prefix_or_prefix_of_prefix px qy with h | h
   · simpa using congrArg List.toArray (h.eq_of_length (by simpa using length))
   · simpa using congrArg List.toArray (h.eq_of_length (by simpa using length.symm)).symm
+
+
+/-- Only the reference cut needs to be known race-free. Its earlier
+prefixes justify every exchange until the block containing i. -/
+private theorem align (I : Inputs c env) (X : Cut c env last i e u v a)
+    (Y : Cut c env last i e w z b) (kind : e.kind = .access acc) (free : ¬ Race w.trace)
+    (left : Reaches c env (Machine.start c) m) (right : Reaches c env (Machine.start c) n)
+    (xs : Reaches c env m u) (ys : Reaches c env n w)
+    (same : m.trace = n.trace) (meet : Meet c env m n)
+    (fuel : Nat) (bound : i < m.trace.size + fuel) :
+    a = b ∧ u.trace = w.trace ∧ v.trace = z.trace ∧ Compared c env acc.place.root u w := by
+  induction fuel generalizing m n with
+  | zero =>
+    have le := (prefix_of_reaches left xs).length_le
+    simp only [Array.length_toList] at le
+    exact absurd (Nat.le_trans le X.fresh) (Nat.not_le_of_lt bound)
+  | succ fuel ih =>
+    obtain ⟨x, x', s, sx, tx, rx, xu, step, live, vis, post, pos⟩ := firstBlock X kind left xs
+    obtain ⟨y, y', t, sy, ty, ry, yw, next, active, nonempty, tail, loc⟩ := firstBlock Y kind right ys
+    have equal := tx.trans (same.trans ty.symm)
+    have fy : ¬ Race y.trace := fun h => free (race_of_prefix h (prefix_of_reaches ry yw))
+    have fx : ¬ Race x.trace := by rwa [equal]
+    have al := sx.advance I (reaches_unordered left) (reaches_unordered right) (by rwa [← tx]) meet
+    have pair := sy.advance I (reaches_unordered right) (reaches_unordered rx) (by rwa [← ty]) al.symm
+    obtain rfl := commonSource rx ry equal step next live active vis nonempty post tail
+    obtain ⟨blocks, _, reads, more⟩ := pair.symm.visible I (reaches_unordered rx)
+      (reaches_unordered ry) fx fy (openOrdersAllowEveryStep _ _ c env _ _ _ step)
+      (openOrdersAllowEveryStep _ _ c env _ _ _ next) live vis nonempty
+    have lengths := congrArg List.length blocks.1
+    simp only [List.length_map] at lengths
+    have dx := congrArg List.length (ReorderItems.trace_step rx step)
+    have dy := congrArg List.length (ReorderItems.trace_step ry next)
+    simp only [List.length_append, Array.length_toList] at dx dy
+    have sizes : x'.trace.size = y'.trace.size := by rw [dx, dy, equal, lengths]
+    have traces := sameTrace (prefix_of_reaches (rx.tail step) post)
+      (prefix_of_reaches (ry.tail next) tail) sizes
+    have inside := (Array.getElem?_eq_some_iff.mp X.seen).1
+    have inside' := (Array.getElem?_eq_some_iff.mp Y.seen).1
+    rcases pos with ⟨rfl, rfl, rfl⟩ | ⟨le, rest⟩ <;>
+      rcases loc with ⟨rfl, rfl, rfl⟩ | ⟨le', rest'⟩
+    · exact ⟨rfl, equal, traces, reads e (StrandTrace.mem_events X.fresh X.seen) _
+        (StepsPass.names_access kind rfl)⟩
+    · omega
+    · omega
+    · refine ih (rx.tail step) (ry.tail next) rest rest' traces (more (still rest X.step)) ?_
+      have positive := List.length_pos_iff.mpr vis
+      rw [tx] at dx
+      omega
+
+theorem Cut.alignWith (X : Cut c env last i e u v a) (I : Inputs c env)
+    (Y : Cut c env last i e w z b) (kind : e.kind = .access acc) (free : ¬ Race w.trace) :
+    a = b ∧ u.trace = w.trace ∧ v.trace = z.trace ∧ Compared c env acc.place.root u w :=
+  align I X Y kind free (.refl _) (.refl _) X.reach Y.reach rfl
+    ⟨_, _, .nil _, .nil _, .refl _⟩ (i + 1) (by omega)
 
 end Kernel.AccessComparison
