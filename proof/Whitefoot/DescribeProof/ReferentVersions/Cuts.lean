@@ -115,20 +115,19 @@ theorem under_entry {s : Store} {act : ActId} {e : RowEntry} {ty : σ.Ty} {h : H
 
 /-- Keep the particular write row in the witness, since another
 observation of the same parameter may lie outside its write entries. -/
-theorem attributed_region {step : Bool} {st : State σ} {a : ArrivalAt σ} {root old : String} {d : FormalReads}
-    {ty : σ.Ty} {h : Held} {p : Place} {s : Store} {act : ActId} {entries : List RowEntry}
+theorem attributed_selection {step : Bool} {st : State σ} {a : ArrivalAt σ} {root old : String} {d : FormalReads}
+    {ty : σ.Ty} {h : Held} {p : Place}
     (formal : st.formal? root = some d) (capture : a.capture d = some h)
     (version : st.rootVer root = some old) (type : st.tyOf old = some ty)
-    (rows : ∀ row ∈ d.writes, (!(step && row.measured)) = true → ∃ e ∈ entries, e.cat = .writes ∧
-      e.path.param = d.parameter ∧ s.root? (.binding act (entryName e.path.param)) = some h ∧
-      CutSelects σ ty h ((if step then row else row.reached).region (frozenIndex st a.entry (a.inputs d) d)) e.path)
     (attr : attributedWrite st a root p step = true) :
-    ∃ e ∈ entries, e.cat = .writes ∧ e.path.param = d.parameter ∧ UnderEntry s act e p := by
+    ∃ row ∈ d.writes, (!(step && row.measured)) = true ∧
+      ∃ part ∈ (if step then row else row.reached).parts σ
+        (fun x => frozenIndex st a.entry (a.inputs d) d (.name x)) ty (captureContents a.store h) (isRange h),
+        part.support = false ∧ ∃ z, physicalObservation h part = some z ∧ z.covers p = true := by
   unfold attributedWrite at attr
   simp only [formal, capture, version, Option.bind_some, type] at attr
   obtain ⟨row, listed, selected⟩ := List.any_eq_true.mp attr
   obtain ⟨ordinary, chose⟩ := Bool.and_eq_true_iff.mp selected
-  obtain ⟨e, member, writes, param, saved, cut⟩ := rows row listed ordinary
   let region := if step then row else row.reached
   let idx := fun x => frozenIndex st a.entry (a.inputs d) d (.name x)
   cases places : region.places σ idx ty h (captureContents a.store h) with
@@ -146,8 +145,23 @@ theorem attributed_region {step : Bool} {st : State σ} {a : ArrivalAt σ} {root
     obtain ⟨_, _, mapped⟩ := Option.bind_eq_some_iff.mp map
     obtain ⟨part, kept, physical⟩ := Extend.mapM_mem _ mapped z inList
     obtain ⟨mem, terminal⟩ := List.mem_filter.mp kept
-    exact ⟨e, member, writes, param, under_entry (idx := idx) (w := captureContents a.store h)
-      saved cut mem (by simpa using terminal) physical above⟩
+    exact ⟨row, listed, ordinary, part, mem, by simpa using terminal, z, physical, above⟩
+
+theorem attributed_region {step : Bool} {st : State σ} {a : ArrivalAt σ} {root old : String} {d : FormalReads}
+    {ty : σ.Ty} {h : Held} {p : Place} {s : Store} {act : ActId} {entries : List RowEntry}
+    (formal : st.formal? root = some d) (capture : a.capture d = some h)
+    (version : st.rootVer root = some old) (type : st.tyOf old = some ty)
+    (rows : ∀ row ∈ d.writes, (!(step && row.measured)) = true → ∃ e ∈ entries, e.cat = .writes ∧
+      e.path.param = d.parameter ∧ s.root? (.binding act (entryName e.path.param)) = some h ∧
+      CutSelects σ ty h ((if step then row else row.reached).region (frozenIndex st a.entry (a.inputs d) d)) e.path)
+    (attr : attributedWrite st a root p step = true) :
+    ∃ e ∈ entries, e.cat = .writes ∧ e.path.param = d.parameter ∧ UnderEntry s act e p := by
+  obtain ⟨row, listed, ordinary, part, mem, terminal, z, physical, above⟩ :=
+    attributed_selection formal capture version type attr
+  obtain ⟨e, member, writes, param, saved, cut⟩ := rows row listed ordinary
+  let idx := fun x => frozenIndex st a.entry (a.inputs d) d (.name x)
+  exact ⟨e, member, writes, param, under_entry (idx := idx) (w := captureContents a.store h)
+    saved cut mem terminal physical above⟩
 
 theorem attributed_under {st : State σ} {a : ArrivalAt σ} {root old : String} {d : FormalReads}
     {ty : σ.Ty} {h : Held} {p : Place} {s : Store} {act : ActId} {entries : List RowEntry}

@@ -133,6 +133,7 @@ theorem row_cut {eval : Term → Option Int} {row : RowRegion} {store : Store} {
     (goes : RegionReads.Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts)
     (held : captureTyped σ ty d.mode store p h = true) :
     ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
+      (e.path.place (Ty := T)).steps <+: ts ∧
       CutSelects σ ty h (row.region eval) e.path ∧ CutSelects σ ty h (row.reached.region eval) e.path := by
   unfold OverlapAt.sameRow at same
   have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp same).1 e he
@@ -152,12 +153,12 @@ theorem row_cut {eval : Term → Option Int} {row : RowRegion} {store : Store} {
   have rootEq : d.parameter = e.root := by
     change SRoot.refParam d.parameter = .refParam e.root at root
     exact SRoot.refParam.inj root
-  refine ⟨x, hx, eq_of_beq (cats.trans write), param.trans rootEq.symm, ?_⟩
-  suffices selected : CutSelects σ ty h (row.region eval) x.path from ⟨selected, selected.reached⟩
-  apply cut_of_prefix goes held
-  change x.path.steps.map (RowStep.toStepR (Ty := T)) <+: ts
-  rw [stepsEq]
-  exact List.take_prefix _ _
+  have pre : (x.path.place (Ty := T)).steps <+: ts := by
+    change x.path.steps.map (RowStep.toStepR (Ty := T)) <+: ts
+    rw [stepsEq]
+    exact List.take_prefix _ _
+  have selected := cut_of_prefix goes held pre
+  exact ⟨x, hx, eq_of_beq (cats.trans write), param.trans rootEq.symm, pre, selected, selected.reached⟩
 
 /-! ## The offsets do not matter
 
@@ -341,19 +342,40 @@ theorem constant_read : CoversRead own o (positionTerms σ d) (fun _ => some 0) 
 
 /-- The regions read from the function's declaration select the same entries,
 so the row of one node of the function serves all its states. -/
+theorem signature_route {row : RowRegion} {store : Store} {p : Place}
+    (same : o.sameRow own.row body.row = true) (listed : EntryListed σ tc own o d ty t)
+    (held : captureTyped σ ty d.mode store p h = true) (member : row ∈ d.writes) (eval : Term → Option Int) :
+    ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
+      CutSelects σ ty h (row.region eval) e.path ∧ CutSelects σ ty h (row.reached.region eval) e.path ∧
+      (d.mode = none → row.measured = false →
+        Seen σ tc (Shaped tc) (fun _ => some 0) (fun _ => 0) ty (row.region eval) (e.path.place (Ty := T)).steps ∧
+        ∃ ts, PathTyped tc t ts ∧ (e.path.place (Ty := T)).steps <+: ts ∧ ∀ i, StepR.measure i ∉ ts) := by
+  obtain ⟨c, hc, root, write, _, ts, resolved, goes, counted⟩ :=
+    listed.rows _ _ constant_read row (List.mem_append_right _ member)
+  have resolved : o.resolve ⟨.refParam c.root, c.steps⟩ = some (.path ⟨.refParam d.parameter, ts⟩) := by
+    rw [root]
+    exact resolved
+  obtain ⟨e, mem, cat, param, pre, direct, reached⟩ :=
+    row_cut (eval := fun _ => some 0) same hc (write member) resolved goes held
+  refine ⟨e, mem, cat, param, direct.offsets eval, reached.offsets eval, ?_⟩
+  intro mode plain
+  have whole := (counted member).2.1 plain
+  unfold Goes at goes
+  rw [mode] at goes
+  refine ⟨?_, ts, goes.2, pre, whole.2.1⟩
+  refine seen_alike (steps := e.path.steps) ?_ (region_alike row (fun _ => some 0) eval)
+  have eq : e.path.steps.map (RowStep.toStepR (Ty := T)) =
+      ts.take (e.path.place (Ty := T)).steps.length := List.prefix_iff_eq_take.mp pre
+  rw [eq]
+  exact TypedPath.seen_take goes.1 _
+
 theorem signature_entry {row : RowRegion} {store : Store} {p : Place}
     (same : o.sameRow own.row body.row = true) (listed : EntryListed σ tc own o d ty t)
     (held : captureTyped σ ty d.mode store p h = true) (member : row ∈ d.writes) (eval : Term → Option Int) :
     ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
       CutSelects σ ty h (row.region eval) e.path ∧ CutSelects σ ty h (row.reached.region eval) e.path := by
-  obtain ⟨c, hc, root, write, _, ts, resolved, goes, _⟩ :=
-    listed.rows _ _ constant_read row (List.mem_append_right _ member)
-  have resolved : o.resolve ⟨.refParam c.root, c.steps⟩ = some (.path ⟨.refParam d.parameter, ts⟩) := by
-    rw [root]
-    exact resolved
-  obtain ⟨e, mem, cat, param, direct, reached⟩ :=
-    row_cut (eval := fun _ => some 0) same hc (write member) resolved goes held
-  exact ⟨e, mem, cat, param, direct.offsets eval, reached.offsets eval⟩
+  obtain ⟨e, mem, cat, param, direct, reached, _⟩ := signature_route same listed held member eval
+  exact ⟨e, mem, cat, param, direct, reached⟩
 
 /-- Each written region of a state is under a written cut entry. No arrival
 or valuation occurs, so this also serves a transfer that is never taken. -/

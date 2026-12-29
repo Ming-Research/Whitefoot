@@ -134,4 +134,45 @@ theorem ActiveSteps.spares {suffix : List (StepR T)}
         rw [← List.singleton_append, ← below_twice] at off ⊢
         exact ih more child (fun _ _ _ h => fit _ _ _ (ov_covers_trans (ov_covers_below p _) h)) off
 
+open DescribeProof
+
+/-- Identify the cut of the actual write, retaining the successful
+payload checks and the type of the original parameter. For a range
+the selected entry itself identifies the captured element. -/
+theorem FnRow.edit_route {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed} {g : SourceFn} {body : Body R.BodyTy}
+    (row : FnRow R w src g body) (h : DescribePremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) {point : SPt} {st : State (R.setting src)}
+    {pre post : List (Act (R.setting src))}
+    (listed : (point, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
+    (name : point.fn = g.name) {a : ArrivalAt (R.setting src)} {act : ActId}
+    {r ver : String} {d : FormalReads} {ty : (R.setting src).Ty} {cap : Held} {base dest : Place}
+    (formal : (st.applyAll pre).formal? r = some d) (version : (st.applyAll pre).rootVer r = some ver)
+    (type : (st.applyAll pre).tyOf ver = some ty) (capture : a.capture d = some cap)
+    (held : captureTyped (R.setting src) ty d.mode a.entry base cap = true)
+    (saved : a.entry.root? (.binding act (entryName d.parameter)) = some cap)
+    (attr : attributedWrite (st.applyAll pre) a r dest true = true) :
+    ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧ UnderEntry a.entry act e dest ∧
+      ∃ t, (d.parameter, t, BindMode.ref) ∈ body.params ∧
+        ∀ p ks, cap = .ref p ks → ActiveSteps a.store p e.path.steps ∧
+          ∃ suffix, RegionReads.PathTyped (R.cells src) t ((e.path.place (Ty := R.BodyTy)).steps ++ suffix) := by
+  letI := R.bodyTypes src
+  obtain ⟨i, j, fn, b, n, o, node, code, view, same⟩ := row
+  obtain ⟨t, param, signature⟩ := listed_at_entry h hg listed name node code view formal version type
+  obtain ⟨region, member, plain, part, mem, terminal, z, physical, above⟩ :=
+    attributed_selection formal capture version type attr
+  let eval := frozenIndex (st.applyAll pre) a.entry (a.inputs d) d
+  let idx := fun x => eval (.name x)
+  obtain ⟨e, he, writes, root, cut, _, route⟩ := signature_route same signature held member eval
+  refine ⟨e, he, writes, root, under_entry (idx := idx) (w := captureContents a.store cap)
+    (by rw [root]; exact saved) cut mem terminal physical above, t, param, ?_⟩
+  rintro p ks rfl
+  have mode : d.mode = none := by
+    cases mode : d.mode with
+    | none => rfl
+    | some => simp [captureTyped, mode] at held
+  obtain ⟨seen, _, typed, ⟨tail, rfl⟩, noMeasure⟩ := route mode (by simpa using plain)
+  refine ⟨active_steps (steps := e.path.steps) (base := []) (idx := idx) seen ?_ mem terminal, tail, typed⟩
+  exact fun k hk => noMeasure k (List.mem_append_left _ hk)
+
 end Kernel.ReferentVersions
