@@ -114,3 +114,50 @@ example : ¬ Separate (fun q => ∃ x, D.listed x ∧ q = D.addr x) (D.addr (par
   exact Bool.noConfusion (show true = false from bad)
 
 end Probe.CopyChanges
+
+namespace Probe.CopyChanges
+open Kernel Kernel.Varied Probe.ElementCells Probe.VacantCell
+
+def copyRoot := (copyPlace (y, 0) 0).root
+
+def site : MemberSite Unit := {
+  before := {}, starter := {id := [], frames := []}, frame := {point := (), act := ([], 0), origin := []}
+  entries := [((), [])], cells := [cell], next := (), store := {}
+  start := { store := ({acts := [(y, 0)]} : Store).setRoot copyRoot cell.initialCopy } }
+
+theorem admits (s : Store)
+    (form : s = site.start.store ∨ ∃ init : Nat → Option Held, s = (List.range site.cells.length).foldl
+      (fun st i => st.setRoot (copyPlace (y, 0) i).root (init i)) site.start.store)
+    (v : Int) (typed : byte (u8 v)) (live : s.rootExists copyRoot = true)
+    (root : s.root? copyRoot = some (.owned (.keyed (.nil (.filled (.int 8 false v)))))) :
+    site.CopyStarts (fun _ => byte) y s := by
+  refine ⟨form, fun x hx => ?_⟩
+  obtain ⟨n, rfl⟩ := all_parts x hx
+  have parent : s.get? ⟨copyRoot, [n]⟩ = some (.owned (.agg false 1 (.full (u8 v) .nil))) := by
+    rw [CopyEntries.get_entry root]
+    simp only [Sparse.get, Sparse.find?, Sparse.unpack]
+    rfl
+  have read : s.get? ((part n).copy (y, 0)) = some (.owned (u8 v)) := by
+    change s.get? ⟨copyRoot, [n, 0]⟩ = _
+    rw [CopyEntries.get_payload root]
+    simp only [Sparse.get, Sparse.find?, Sparse.unpack]
+    rfl
+  dsimp only
+  rw [read]
+  refine ⟨typed, .inr ⟨_, rfl, typed⟩, .inr ⟨?_, ?_⟩⟩
+  · exact StorePut.slotExists (i := 0) live parent (by decide)
+  · change keyedRead (s.get? ⟨copyRoot, [n]⟩) = none
+    rw [parent]
+    rfl
+
+example : site.CopyStarts (fun _ => byte) y site.start.store :=
+  admits _ (.inl rfl) 0 ⟨0, by decide, rfl⟩ rfl rfl
+
+example (i : Bool) : site.CopyStarts (fun _ => byte) y (start i).store := by
+  refine admits _ (.inr ⟨fun _ => some (.owned (.keyed (.nil (.filled (.int 8 false (fill i)))))), rfl⟩)
+    (fill i) ?_ rfl rfl
+  cases i
+  · exact ⟨4, by decide, rfl⟩
+  · exact ⟨9, by decide, rfl⟩
+
+end Probe.CopyChanges

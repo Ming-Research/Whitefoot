@@ -1,4 +1,5 @@
 import Fixtures.CopyChanges
+import Whitefoot.ConcurrencyProof.PartActions
 
 /-! # Values saved across assignments and a scheduled member prefix -/
 
@@ -128,6 +129,8 @@ example : whole.family.Leaves VacantCell.byte none (some (.owned (u8 7))) none (
 #print axioms Kernel.Varied.Outside.select
 #print axioms Kernel.OrderedMember.installed
 #print axioms Kernel.MemberSite.CopyStarts.put
+#print axioms Kernel.Varied.RowChange.step
+#print axioms Kernel.Varied.RowChange.op
 #print axioms prefix_run
 
 end Probe.ScheduledPart
