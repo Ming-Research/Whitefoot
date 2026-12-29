@@ -42,8 +42,8 @@ theorem locations {fs : Frames} (stack : Stacked (Tracked c) fs) {f : Frame Sour
     rcases List.mem_cons.mp mem with rfl | mem
     · cases inside : f.point.inside with
       | none =>
-        exact ⟨⟨f, List.mem_cons_self, rfl, by rw [inside]; rfl⟩,
-          fun n => ⟨f, List.mem_cons_self, rfl, by rw [inside]; rfl, by rw [inside]; rfl⟩⟩
+        exact ⟨⟨f, List.mem_cons_self, rfl, by rw [inside]⟩,
+          fun n => ⟨f, List.mem_cons_self, rfl, by rw [inside], by rw [inside]⟩⟩
       | some w =>
         obtain ⟨x, hx, _, h⟩ := parent w inside
         obtain ⟨ns, seen⟩ := h.seen
@@ -190,8 +190,88 @@ theorem Located.apart (h : Located c m) {xs ys : Members} {own : ActId} {w : Mem
     fun p q eq => ne (h.unique (eq ▸ p) q)
   exact ⟨ne, sep a (e n), sep (b n) d, sep (b n) (e n)⟩
 
-#print axioms Located.apart
+theorem Located.parent (h : Located c m) {s : Strand SourcePt} (hs : s ∈ m.strands)
+    {f : Frame SourcePt} (hf : f ∈ s.frames) {w : MemberAt} (inside : f.point.inside = some w) :
+    ∃ g ∈ s.frames, g.point.callAct? = none ∧ Parent w g.point.inside g.act := by
+  obtain ⟨pre, post, split⟩ := List.append_of_mem hf
+  have tail : Stacked (Tracked c) (f :: post) := (h.stack s hs).suffix ⟨pre, split.symm⟩
+  obtain ⟨g, mem, rest⟩ := tail.1.2 w inside
+  exact ⟨g, by rw [split]; exact List.mem_append_right _ (List.mem_cons_of_mem _ mem), rest⟩
+
+/-- Targets of private inputs can be reference variables. The declaration
+frame fixes the name whether or not the variable currently holds a value. -/
+theorem Located.privateInput (h : Located c m) {s : Strand SourcePt} (hs : s ∈ m.strands)
+    {f : Frame SourcePt} (hf : f ∈ s.frames) {w : MemberAt} (inside : f.point.inside = some w)
+    {x : String × Held} (hx : x ∈ w.inputs) :
+    ∃ n a, x = ("%arg." ++ n, Held.ref (Place.binding a n)) ∧ AtHome s.frames w.base a n := by
+  obtain ⟨g, hg, _, p⟩ := h.parent hs hf inside
+  obtain ⟨ns, outer⟩ := p.outer
+  obtain ⟨n, _, eq⟩ := MemberInputs.input outer hx
+  exact ⟨n, _, eq, p.base.symm ▸ (locations (h.stack s hs) hg).2 n⟩
+
+theorem Located.running (h : Located c m) {s : Strand SourcePt} (hs : s ∈ m.strands)
+    {f : Frame SourcePt} {fs : Frames} (head : s.frames = f :: fs) {w : MemberAt}
+    (inside : f.point.inside = some w) :
+    ∃ xs ys, m.running = xs ++ (f.act, w) :: ys ∧ ∀ y ∈ xs ++ ys, w.ApartFrom f.act y := by
+  have mem : (f.act, w) ∈ m.running := List.mem_flatMap.mpr ⟨s, hs, by
+    rw [head, runningMembers, inside]
+    exact List.mem_cons_self⟩
+  obtain ⟨xs, ys, eq⟩ := List.append_of_mem mem
+  exact ⟨xs, ys, eq, h.apart eq⟩
+
+theorem Located.fixed (h : Located c m) {s : Strand SourcePt} (hs : s ∈ m.strands)
+    {f : Frame SourcePt} {fs : Frames} (head : s.frames = f :: fs)
+    (plain : f.point.inside = none) (n : String) :
+    viewNames m.running (.binding f.act n) = .binding f.act n := by
+  have here : Family m f.act f.act :=
+    ⟨s, hs, f, by rw [head]; exact List.mem_cons_self, rfl, by rw [plain]⟩
+  have free : ∀ x ∈ m.running, f.act ≠ x.2.base := by
+    intro x hx eq
+    obtain ⟨t, ht, mem⟩ := List.mem_flatMap.mp hx
+    obtain ⟨g, hg, _, inside⟩ := running_frame mem
+    obtain ⟨pre, post, split⟩ := List.append_of_mem hg
+    have tail : Stacked (Tracked c) (g :: post) := (h.stack t ht).suffix ⟨pre, split.symm⟩
+    have site : g.point.memberOf = some (x.2.fn, x.2.region, x.2.base) := by
+      cases role : g.point.caller with
+      | none => simp [SourcePt.inside, role] at inside
+      | some caller =>
+        cases caller <;> simp [SourcePt.inside, role] at inside <;>
+          simp [SourcePt.memberOf, SourcePt.callAct?, SourcePt.inside, role, inside]
+    obtain ⟨k, hk, act⟩ := linked_base (Tracked.links tail) site
+    have kt : k ∈ t.frames := by rw [split]; exact List.mem_append_right _ (List.mem_cons_of_mem _ hk)
+    have same := (h.inv.apart s hs t ht _ (owned_frame (f := f) (by rw [head]; exact List.mem_cons_self))).1
+      _ (owned_frame kt) (congrArg Prod.fst (eq.trans act.symm))
+    have st := SerialSites.nodup_inj h.inv.nd s hs t ht same
+    subst t
+    have nd := (List.nodup_append.mp (h.inv.once s hs)).1
+    rw [FrameReach.keys, head, List.map_cons, List.map_cons, List.nodup_cons] at nd
+    apply nd.1
+    have sub : post <:+ fs := by
+      cases pre with
+      | nil => rw [head] at split; cases split; exact List.suffix_refl _
+      | cons a pre =>
+        rw [head, List.cons_append] at split
+        exact ⟨pre ++ [g], by simp [(List.cons.inj split).2]⟩
+    exact List.mem_map.mpr ⟨FrameReach.key k, List.mem_map_of_mem (sub.subset hk), act.trans eq.symm⟩
+  suffices ∀ xs : Members, xs ⊆ m.running → viewNames xs (.binding f.act n) = .binding f.act n from
+    this _ (fun _ hx => hx)
+  intro xs
+  induction xs with
+  | nil => exact fun _ => rfl
+  | cons x xs ih =>
+    intro sub
+    have mem := sub List.mem_cons_self
+    have ne := free x mem
+    have other : f.act ≠ x.2.home x.1 n := fun eq => ne (h.unique (eq ▸ here : Family m f.act (x.2.home x.1 n))
+      ((h.family mem).2 n))
+    have keep : x.2.exchange x.1 (.binding f.act n) = .binding f.act n := by
+      simp [MemberAt.exchange, swapOwner, ne, other]
+    exact (congrArg (viewNames xs) keep).trans (ih fun _ hx => sub (List.mem_cons_of_mem _ hx))
+
 #print axioms located
 #print axioms Located.live
+#print axioms Located.apart
+#print axioms Located.privateInput
+#print axioms Located.fixed
 
 end Kernel.DescribeProof.MemberStacks
