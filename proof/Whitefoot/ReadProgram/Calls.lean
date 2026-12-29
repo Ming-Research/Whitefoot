@@ -1,4 +1,5 @@
 import Whitefoot.Judge
+import Whitefoot.Release
 import Whitefoot.StateAnswers
 import Whitefoot.ObligationProblem.Derives
 import Whitefoot.ReadProgram.Boundaries
@@ -715,5 +716,35 @@ def recordEdges (ss : List StmtW) : RecordTarget → Option (List RecordTarget)
     let s ← ss[i]?
     let .forLoop .. := s.kind | none
     return [.header i]
+
+end Kernel.ReadProgram
+
+namespace Kernel.ReadProgram
+
+/-- Use the state after argument evaluation, before the transfer's scope
+exits. A truncated traversal is safe only if it already covers all roots
+and is closed under owned parts. Otherwise the release remains unread. -/
+def tailAt (tc : TypeCells Ty) (fuel : Nat) (body : Body Ty) (st : AState Ty)
+    (soleReturn directSelf : Bool) : Option TailFacts := do
+  letI : DecidableEq Ty := Ty.decEq
+  let owners ← st.live.mapM fun x => do
+    let (t, .own) ← body.decl? x | none
+    return (x, t)
+  let roots := owners.map Prod.snd
+  let types := typeTraversal tc fuel roots []
+  guard (roots.all types.contains)
+  guard (types.all fun t => (ownedPartTypes tc t).all types.contains)
+  let liveRefs := st.holders.filterMap fun h =>
+    if h.invalid.isSome then none else
+      let paths := h.targets ++ h.dependencies.map (·.selector)
+      let names := paths.filterMap fun p =>
+        match p.known.root with
+        | .binding x => some x
+        | _ => none
+      some (h.name, names.eraseDups)
+  return { soleReturn, directSelf, liveRefs
+           liveOwned := owners.map fun (x, t) => (x, tc.drop t)
+           nonemptyRelease := owners.filterMap fun (x, t) =>
+             if releaseDoesWork tc types t then some x else none }
 
 end Kernel.ReadProgram
