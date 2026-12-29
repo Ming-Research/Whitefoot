@@ -1,3 +1,4 @@
+import Whitefoot.HeaderPaths
 import Fixtures.StateCounterexamples
 import Fixtures.Lowering
 import Whitefoot.StateAnswers
@@ -208,8 +209,10 @@ def selects (i k : Nat) :=
 #guard !answer published (.ne (Element.subscript (root := .state "cell")) (Element.subscript (root := .state "cell")))
 
 def formalView : Cx :=
-  { published with names := [], known := [(root, { parameter := "cell", capture := "entry", mode := none,
-    params := [], byValue := [], result := "", reads := [], writes := [], requirements := [], postconditions := [] })] }
+  let d : FormalReads :=
+    { parameter := "cell", capture := "entry", mode := none, params := [], byValue := [],
+      result := "", reads := [], writes := [], requirements := [], postconditions := [] }
+  { published with names := [], known := [(root, d)] }
 
 def indexOf (st : Cx) (r : SRoot) := identityIn (heads 0) st (Element.subscript (root := r))
 
@@ -261,6 +264,24 @@ def selects (a : ArrivalAt cx) (i : Nat) :=
   summaryAgreement cx seed info first a && summaryAgreement cx seed info second b &&
     selects a 0 && selects a 1 && selects b 1 && !selects b 0
 #guard (SStep.field "hi").hasTag (.field 0) && (SStep.field "hi").hasTag (.field 1)
+
+abbrev Paired := HeaderPaths.Steps cx OwnFixture.cells (fun _ => none)
+
+example : Paired T.pair [.place (.field "hi")] [.field 1] :=
+  .field rfl .nil
+
+example : ¬ Paired T.pair [.place (.field "hi")] [.field 0] := by
+  intro h
+  cases h with
+  | field eq _ => cases eq
+
+example : Paired T.insn [.place (.payload "Branch" "t")] [.payload 1 0] :=
+  .payload rfl rfl rfl .nil
+
+example : ¬ Paired T.insn [.place (.payload "Branch" "t")] [.payload 0 0] := by
+  intro h
+  cases h with
+  | payload vs tag _ _ => cases vs; cases tag
 
 end Fields
 
