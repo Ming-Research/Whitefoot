@@ -502,9 +502,9 @@ def tailRelease : Bool := Id.run do
   let I := (builtOf given constants).relationInput
   let box := Ty.prelude "Box" [Ty.u8]
   let body : Body Ty := { params := [("b", box, .own), ("i", Ty.u8, .own)] }
-  let st := (entryState body).bindRef "r" [.path ⟨.binding "b", []⟩]
+  let st : AState Ty := (entryState body).bindRef "r" [.path ⟨.binding "b", []⟩] {} false []
   let facts := tailAt I.cells 10 body st true true
-  let invalid := { st with holders := st.holders.map fun h => { h with invalid := some "write" } }
+  let invalid := { st with holders := st.holders.map fun (h : Holder Ty) => { h with invalid := some "write" } }
   let some live := facts | return false
   let some dead := tailAt I.cells 10 body invalid true true | return false
   let self : Boundary Ty RelClause :=
@@ -512,7 +512,7 @@ def tailRelease : Bool := Id.run do
       requires := [], ensures := [], supplied := false }
   let site : CallSite := { callee := "f", args := [] }
   return live.nonemptyRelease == ["b"] && live.liveRefs == [("r", ["b"])] &&
-    fn10Check self site live == some (.ownerRelease "b") &&
+    fn10Check self site live == some (Fn10Fail.ownerRelease "b") &&
     (fn10Check self site dead).isNone && (tailAt I.cells 0 body st true true).isNone
 
 #guard tailRelease

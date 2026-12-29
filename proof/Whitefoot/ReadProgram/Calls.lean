@@ -721,12 +721,13 @@ end Kernel.ReadProgram
 
 namespace Kernel.ReadProgram
 
+local instance : DecidableEq Ty := Ty.decEq
+
 /-- Use the state after argument evaluation, before the transfer's scope
 exits. A truncated traversal is safe only if it already covers all roots
 and is closed under owned parts. Otherwise the release remains unread. -/
 def tailAt (tc : TypeCells Ty) (fuel : Nat) (body : Body Ty) (st : AState Ty)
     (soleReturn directSelf : Bool) : Option TailFacts := do
-  letI : DecidableEq Ty := Ty.decEq
   let owners ← st.live.mapM fun x => do
     let (t, .own) ← body.decl? x | none
     return (x, t)
