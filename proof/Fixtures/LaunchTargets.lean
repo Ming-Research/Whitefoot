@@ -2,7 +2,7 @@ import Fixtures.RowsRealized
 import Whitefoot.Literal
 import Whitefoot.LaunchViewsProof
 import Fixtures.FormedReferences
-import Whitefoot.LaunchTargets
+import Whitefoot.LaunchKeys
 import Whitefoot.LaunchHistory
 
 /-! # Reading a saved target at a launch [REF-1]
@@ -161,8 +161,7 @@ example {c : Started SiteCode} {env : Env} {history : Machine SourcePt → Ledge
     {m : Machine SourcePt} {f : Frame SourcePt} (native : Machine SourcePt → Frame SourcePt → TargetMap)
     (facts : LaunchFactsHoldAt c.code.judges (siteReading c env history) m f) :
     LaunchFactsHoldAt c.code.judges
-      { siteReading c env history with targets := fun u g =>
-        LaunchTarget.shared (native u g) ((siteReading c env history).targets u g) } m f :=
+      (LaunchTarget.sharedReading native (siteReading c env history)) m f :=
   LaunchTarget.sharedFacts native facts
 
 example (p : SitePlace) (native site : TargetMap) (v : Valuation) (store : Store) (a : ActId)

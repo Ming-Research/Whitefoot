@@ -1594,6 +1594,7 @@ import Whitefoot.LaunchRows
 import Whitefoot.LaunchAnswers
 import Whitefoot.LaunchHistory
 import Whitefoot.LaunchTargets
+import Whitefoot.LaunchKeys
 import Whitefoot.LaunchPrefix
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyPremises.Common
