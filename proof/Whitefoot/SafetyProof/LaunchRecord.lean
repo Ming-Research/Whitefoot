@@ -32,7 +32,7 @@ theorem finalBinding (t : History) (s o : StrandId) (act : ActId)
       bindEvents act prior ++ .refBind (.binding act x) ts v.support :: bindEvents act rest := by
     simp [bindEvents, targets]
   rw [splitArgs, append_more, append_cons, unrelated, last_push]
-  · exact ⟨_, by simp⟩
+  · exact ⟨(appendEvents t s o (bindEvents act prior)).size, by simp⟩
   · intro y mem eq
     cases eq
     exact last mem
@@ -61,7 +61,6 @@ theorem batchUnrelated (m : Machine P) (s o : StrandId) (site : Nat) (cs : List 
     obtain ⟨pt, args⟩ := a
     obtain ⟨recOn, trace⟩ := nextRecord m s o site cs r k pt args on
     rw [startMembers_cons, ih _ _ recOn, trace, unrelated, last_push]
-    · rfl
     · exact fun x _ => other _ (Nat.le_refl _) x
     · intro d le
       rw [StrandOrigins.startNext_counts] at le
@@ -91,7 +90,7 @@ theorem batchLast (m : Machine P) (s o : StrandId) (site : Nat) (cs : List Cell)
         have diff : d ≠ (m.counts o).started := by omega
         simp [diff]
     | succ i =>
-      have h := ih _ _ recOn i entry
+      have h := ih _ (k+1) recOn i entry
       rw [StrandOrigins.startNext_counts, Nat.add_assoc, Nat.add_comm 1 i] at h
       exact h
 
