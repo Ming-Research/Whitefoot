@@ -14,7 +14,7 @@ followed in `WindowPlaces.lean`.
 
 namespace Kernel.StateProof
 
-open NamedPlaces CallWrites
+open NamedPlaces Kernel.StateProof.CallWrites
 
 variable {σ : StateSetting} {o x y : Owned} {q : Path}
 

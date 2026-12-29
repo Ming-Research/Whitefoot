@@ -13,7 +13,7 @@ call or of the store after it (`leadsBelow`), and those two are alike by the inv
 
 namespace Kernel.StateProof.NamedPlaces
 
-open HeaderPlaces CallWrites
+open HeaderPlaces Kernel.StateProof.CallWrites
 
 variable {σ : StateSetting}
 
@@ -151,7 +151,7 @@ theorem NamesHeld.window {m m' w' : Owned} {before after : Option Owned} {q : Pa
     exact ⟨m', eq, wild_kept _ ((agree _ now _ hb).trans tags) st named.along, st⟩
   · exact all c hc
 
-open CallWrites (stored_version window_full window_given window_path window_before content_placeOf placeOf_append)
+open Kernel.StateProof.CallWrites (stored_version window_full window_given window_path window_before content_placeOf placeOf_append)
 open Extend (ThroughInv CallFormed WF)
 open Writes (Same)
 

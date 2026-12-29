@@ -11,7 +11,7 @@ A write above the place ends the reference, and is left out by `beside`.
 
 namespace Kernel.StateProof
 
-open HeaderPlaces NamedPlaces CallWrites
+open HeaderPlaces NamedPlaces Kernel.StateProof.CallWrites
 
 variable {o y : Owned} {x : Option Owned} {q r : Path}
 
