@@ -673,12 +673,13 @@ private def splitAccess (test : String) : Source :=
   unless verdict == "left out" || verdict.startsWith "PAR-3:" do
     throw <| IO.userError s!"a certificate for a sum read by its members: {verdict}"
 
-/-- [OWN-7] Two independent row indices are transparent. The column can
-separate the writes even when both members visit both rows. -/
-def privateRow (column : String) (steps : List String := []) : Source :=
-  fill steps ["let r = &a^[0_u64];", "for (k in 0_u64..2_u64) {",
-    "  set r^[" ++ column ++ "] = i;", "  set r = &a^[1_u64];", "}"]
-    (range := "2_u64") (of := "&Array<Array<u64, 2>, 2>")
+/-- Both members use the same saved range. [OWN-7] admits the column
+comparison, and [PAR-3] can use the step multiplying the binder order. -/
+def sharedStride (steps : List String) (index : String) : Source :=
+  fill steps (["let o = words * i;", "if " ++ index ++ " < r^.len {",
+    "  set r^[" ++ index ++ "] = i;", "}"])
+    (first := outer.take 1 ++ ["  let r = &c[0_u64..4_u64];", "  for (k in 0_u64..2_u64) {"])
+    (last := ["    set r = &c[1_u64..5_u64];", "  }"]) (range := "2_u64")
 
 /-- [REF-1] At normal exit the lower iteration has shifted the range.
 Its copy writes c[1], as does the higher iteration's unshifted copy. -/
@@ -690,11 +691,11 @@ def copiedExit : Source :=
     (first := outer.take 1) (range := "2_u64")
 
 def expected : List (String × Source × List (String × Bool)) := [
-  ("different columns under private row indices", privateRow "i", [("holds", true)]),
-  ("the same column in both rows", privateRow "0_u64",
-    [("PAR-3: write a[r 0][0], write a[r 0][0]", false)]),
-  ("the basis separates columns despite private row indices",
-    privateRow "i" ["use (p + 1_u64 <= q);"], [("PRF-1", false)]),
+  ("a step separates writes through a shared header", sharedStride row "o", [("holds", true)]),
+  ("the shared header alone cannot separate products", sharedStride [] "o",
+    [("PAR-3: write c[r 0][r 1][o], write c[r 0][r 1][o]", false)]),
+  ("the basis separates binder indices through a shared header",
+    sharedStride row "i", [("PRF-1", false)]),
   ("copy after normal exit before resetting the holder", copiedExit,
     [("PAR-3: write c[r 0][r 1][i], write c[r 0][r 1][i]", false)]),
   ("an external write of an aggregate of integers", externalWrite "u64", [("holds", true)]),
