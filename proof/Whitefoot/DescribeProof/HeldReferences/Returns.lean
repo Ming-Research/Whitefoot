@@ -410,7 +410,8 @@ theorem returning_empty_tags {w : Witness R} {permits : HostPermits} {received :
     (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
-    {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms) :
+    {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    (calls : ∀ n ∈ ms, n.CallsOrLaunch (R.code src)) :
     ReturningEmptyTags R src ms := by
   intro s act p q a a1 args a2 ended pre info post S into state inputs _ taken
   dsimp only
@@ -424,7 +425,7 @@ theorem returning_empty_tags {w : Witness R} {permits : HostPermits} {received :
     cases known
   | none =>
     have holds := (ordinary_held cover mem formal binding).1.trans content
-    have heads := WaysKept.return_heads h covered formed free ex ended into state taken hv cover back
+    have heads := WaysKept.return_heads h covered formed free ex calls ended into state taken hv cover back
       mem binding holds valid still
     exact heads.support_tags base.toPlace List.mem_cons_self d above
 
@@ -433,13 +434,14 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     (ex : Execution (R.started src start received) env (m :: prior))
+    (calls : ∀ n ∈ m :: prior, n.CallsOrLaunch (R.code src))
     (ways : KeepsWays R src env start m prior)
     (plain : R.NoLengthReferences src) (types : P → TypesStep R src)
     (validity : ReturningValidity R src (m :: prior))
     : ReturnPoints R src (m :: prior) P := by
   have know := FormalsApart.runsKnown covered formed h.static
   have accepts := h.accepts
-  have resume := returning_empty_tags h covered formed free ex
+  have resume := returning_empty_tags h covered formed free ex calls
   intro s act p q a b a1 a2 inputs args out trace back ended ih T state w hw cw
   have laws := know.laws
   have actual := back
