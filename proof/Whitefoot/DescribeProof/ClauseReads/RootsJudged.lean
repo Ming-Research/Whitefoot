@@ -121,7 +121,10 @@ theorem stands_at_boundary (d : RowDone C P Ty) {pre : List (Ev Ty)} {s : Store}
   · have fit := sound.shaped.1
     rw [holes, state] at fit
     exact .inl ⟨own, owned_root fit own live⟩
-  · obtain ⟨w, chosen, _⟩ := sound.selected h (by rw [state]; exact mem) valid
+  · have gm : h ∈ (d.captures pre).input.holders := by rw [state]; exact mem
+    rcases sound.selected h gm valid with ⟨w, chosen, _⟩ | ⟨held, frozen, _⟩
+    · exact .inr ⟨ref, w.held, w.targets, chosen.root, chosen.places, chosen.valid⟩
+    obtain ⟨w, _, chosen⟩ := RowBoundary.frozen_holds cut gm valid frozen
     exact .inr ⟨ref, w.held, w.targets, chosen.root, chosen.places, chosen.valid⟩
 
 /-- The scopes a node ends are its last event, which makes no access: the row

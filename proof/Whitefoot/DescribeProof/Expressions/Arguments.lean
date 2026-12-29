@@ -329,7 +329,7 @@ theorem call_kinds {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R
     cases ref : h.targets.isSome with
     | false => rfl
     | true =>
-      rcases only x h inside ref with ⟨t, param⟩ | ⟨y, is⟩
+      rcases only x h inside ref with ⟨t, param⟩ | ⟨⟨y, _⟩, _, is⟩
       · have name : entryName x ∈ (boundArgs refs as).map (·.1) := by
           rw [bound]
           exact List.mem_append_right _ (List.mem_map.2 ⟨_, List.mem_filter.2 ⟨param, rfl⟩, rfl⟩)

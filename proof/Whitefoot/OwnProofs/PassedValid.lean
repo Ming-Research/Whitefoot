@@ -164,7 +164,7 @@ theorem spared_slots {c q : Place} (no : c.covers q = false) : RowKept.Protected
 /-- A step leaves each frozen value a stored handle names, and records no event
 there. -/
 theorem step_calm (here : R.Reached m) {src : StepSource} (step : stepAt R.code R.env m src = some n)
-    (next : R.Reached n) : HandlesKept m.store n.store ∧
+    (next : R.Edge m src n) : HandlesKept m.store n.store ∧
       ∃ new : List Event, n.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Handled m.store) e := by
   have run := allAgree_of_agreeing returnAgrees R m here
   cases src with
@@ -173,7 +173,7 @@ theorem step_calm (here : R.Reached m) {src : StepSource} (step : stepAt R.code 
     obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
     obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
     exact ⟨FrozenSteps.handles_by here run byStep,
-      FrozenFrames.step_events ⟨here, run.agree, found, byStep, run.share, run, next.edge here.2.2.1 step⟩⟩
+      FrozenFrames.step_events ⟨here, run.agree, found, byStep, run.share, run, next⟩⟩
   | host s =>
     exact ⟨FrozenSteps.handles_production here run step,
       FrozenFrames.production_events here run (ExitHistory.recording here) step⟩
@@ -205,7 +205,7 @@ theorem frozen_through {w : Ongoing R} {v : Held}
     have next : R.Reached m' := reach.earlier (start.tail step) (CallScope.reaches_of_above rest.above)
     have goes' : w.below = [] → m'.ended = none := fun empty => goes_before rest (goes empty)
     have one : DirectPath R.code R.env w.call.strand w.call.depth m m' := .step _ _ _ src step deep direct (.refl _)
-    obtain ⟨handles, new, grows, calm⟩ := step_calm here step next
+    obtain ⟨handles, new, grows, calm⟩ := step_calm here step (next.edge here.2.2.1 step)
     have handled : ∀ q ∈ v.named, q.root.isFrozen = true → Handled m.store q.root := by
       intro q hq inside
       cases eq : q.root with

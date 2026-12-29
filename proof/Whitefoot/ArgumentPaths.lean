@@ -303,7 +303,8 @@ def OverlapAt.OwnEntries (o : OverlapAt T) (self : Boundary T K) (x : String) (v
 entries of its row at one parameter (`OverlapAt.OwnEntries`), one of them a
 write: a place the first selects, or holds below the present length where it
 ends in a range past it, overlaps none of the other's and covers no storage a
-standing part of the other's path ends at. The function's own body is judged
+standing part of the other's path ends at, outside frozen storage [SHARE-1].
+The function's own body is judged
 against each entry alone [EFF-2], so nothing a node of it answers says this
 (`rowApart` speaks of two parameters). -/
 def OwnEntriesApart [DecidableEq T] (self : Boundary T K) (o : OverlapAt T) (val : Valuation) (now : Store)
@@ -312,8 +313,8 @@ def OwnEntriesApart [DecidableEq T] (self : Boundary T K) (o : OverlapAt T) (val
     ((⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val now act X ∨
       (⟨.refParam x, xs⟩ : RPlace T).StandsBelow o.tc val now act X) → ∀ p ∈ X.places,
     (∀ Y, ((⟨.refParam x, ys⟩ : RPlace T).Stands o.tc val now act Y ∨
-        (⟨.refParam x, ys⟩ : RPlace T).StandsBelow o.tc val now act Y) → ∀ q ∈ Y.places, p.overlaps q = false) ∧
-      ∀ k z, (⟨.refParam x, ys.take k⟩ : RPlace T).Stands o.tc val now act z → p.covers z.storage = false
+        (⟨.refParam x, ys⟩ : RPlace T).StandsBelow o.tc val now act Y) → ∀ q ∈ Y.places, p.clashes q = false) ∧
+      ∀ k z, (⟨.refParam x, ys.take k⟩ : RPlace T).Stands o.tc val now act z → p.strikes z.storage = false
 
 /-- Answers that `pr` gives and that are true of store `st`, those whether two
 places are apart left aside, from which OWN-7's judgment separates two

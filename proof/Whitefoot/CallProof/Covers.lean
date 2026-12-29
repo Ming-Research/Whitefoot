@@ -749,7 +749,8 @@ stands before the range is one selection, and the ends have the same values. -/
 theorem below_alike {many : Bool} {ss us : List (StepR T)} {t : T} {lo hi : Sym} {z y : Sel}
     (shapes : SameFrom many (ss ++ [.range t lo hi]) us) (vals : SamePositions v w (ss ++ [.range t lo hi]) us)
     (elems : many = true → ∃ b es, z = .elems b es) (nd : .deref ∉ ss)
-    (hz : z.RootsIn fun R => s.root? R = u.root? R) (h : stepsFrom tc v s z ss = some y) :
+    (hz : z.RootsIn fun R => s.root? R = u.root? R) (h : stepsFrom tc v s z ss = some y)
+    (closed : ClosedUnderHandles s fun R => s.root? R = u.root? R) :
     ∃ us' t' lo' hi', us = us' ++ [.range t' lo' hi'] ∧ us'.length = ss.length ∧ v lo = w lo' ∧ v hi = w hi' ∧
       (t = t' ∨ ∃ b es, y = .elems b es) ∧ y.RootsIn fun R => s.root? R = u.root? R := by
   unfold SamePositions at vals
@@ -789,7 +790,7 @@ theorem below_alike {many : Bool} {ss us : List (StepR T)} {t : T} {lo hi : Sym}
       have ne : a ≠ .deref := fun e => nd (e ▸ List.mem_cons_self)
       obtain ⟨us', t', lo', hi', eq, len, more⟩ := ih after vals.2
         (fun many => many_elems many (formation_sel formed)) (fun mem => nd (List.mem_cons_of_mem _ mem))
-        (step_roots hz ne (formation_sel formed)) rest
+        (step_roots hz ne (formation_sel formed) closed) rest
       exact ⟨b :: us', t', lo', hi', congrArg (b :: ·) eq, congrArg Nat.succ len, more⟩
 
 omit [DecidableEq T] [TypeSys T] in
@@ -837,7 +838,8 @@ omit [TypeSys T] in
 by steps of the same shapes and values in a store that agrees at its root. -/
 theorem standsBelow_alike {a b : ActId} {r r' : SRoot} {ts us : List (StepR T)} {x : Sel}
     (h : (⟨r, ts⟩ : RPlace T).StandsBelow tc v s a x) (shapes : SameShapes ts us) (vals : SamePositions v w ts us)
-    (root : ∀ z, rootSel s a r = some z → rootSel u b r' = some z ∧ z.RootsIn fun R => s.root? R = u.root? R) :
+    (root : ∀ z, rootSel s a r = some z → rootSel u b r' = some z ∧ z.RootsIn fun R => s.root? R = u.root? R)
+    (closed : ClosedUnderHandles s fun R => s.root? R = u.root? R) :
     ∃ x', (⟨r', us⟩ : RPlace T).StandsBelow tc w u b x' ∧ x.IsPrefix x' := by
   obtain ⟨front, t, lo, hi, z, eq, hz, cut⟩ := h
   have eq : ts = front ++ [.range t lo hi] := eq
@@ -845,11 +847,11 @@ theorem standsBelow_alike {a b : ActId} {r r' : SRoot} {ts us : List (StepR T)} 
   obtain ⟨nd, y, hy, steps⟩ := steps_of_stands hz
   obtain ⟨_, agree⟩ := root y hy
   obtain ⟨us', t', lo', hi', rfl, len, eLo, eHi, same, roots⟩ :=
-    below_alike (from_shapes shapes false) vals (fun no => by cases no) nd agree steps
+    below_alike (from_shapes shapes false) vals (fun no => by cases no) nd agree steps closed
   have front_ := shapes_take shapes front.length
   have vals_ := positions_take vals front.length
   rw [List.take_left, ← len, List.take_left] at front_ vals_
-  have there := stands_alike hz front_ vals_ root
+  have there := stands_alike hz front_ vals_ root closed
   obtain ⟨x', hx', sub⟩ := rangeBelow_alike same roots (Sel.IsPrefix.refl z) cut
   rw [eLo, eHi] at hx'
   exact ⟨x', ⟨us', t', lo', hi', z, rfl, there, hx'⟩, sub⟩
@@ -857,11 +859,12 @@ theorem standsBelow_alike {a b : ActId} {r r' : SRoot} {ts us : List (StepR T)} 
 omit [TypeSys T] in
 theorem present_alike {a b : ActId} {r r' : SRoot} {ts us : List (StepR T)} {x : Sel}
     (h : (⟨r, ts⟩ : RPlace T).Present tc v s a x) (shapes : SameShapes ts us) (vals : SamePositions v w ts us)
-    (root : ∀ z, rootSel s a r = some z → rootSel u b r' = some z ∧ z.RootsIn fun R => s.root? R = u.root? R) :
+    (root : ∀ z, rootSel s a r = some z → rootSel u b r' = some z ∧ z.RootsIn fun R => s.root? R = u.root? R)
+    (closed : ClosedUnderHandles s fun R => s.root? R = u.root? R) :
     ∃ x', (⟨r', us⟩ : RPlace T).Present tc w u b x' ∧ x.IsPrefix x' := by
   rcases h with h | h
-  · exact ⟨x, .inl (stands_alike h shapes vals root), .refl x⟩
-  obtain ⟨x', h', pre⟩ := standsBelow_alike h shapes vals root
+  · exact ⟨x, .inl (stands_alike h shapes vals root closed), .refl x⟩
+  obtain ⟨x', h', pre⟩ := standsBelow_alike h shapes vals root closed
   exact ⟨x', .inr h', pre⟩
 
 end
@@ -921,7 +924,7 @@ theorem covers_transfer {ok : String → Prop} {self : Boundary T K} {o o₀ : O
     exact ⟨us, ⟨c, hc, root, res'⟩, shapes, fun X hX => stands_alike hX shapes vals same closed,
       fun k X hX => stands_alike hX (shapes_take shapes k) (positions_take vals k) same closed, fun ts' reached =>
         let ⟨us', reached', shapes', vals'⟩ := shapes_reached shapes vals reached
-        ⟨us', reached', fun X hX => stands_alike hX shapes' vals' same closed,
+        ⟨us', reached', fun X hX => present_alike hX shapes' vals' same closed,
           fun k X hX => stands_alike hX (shapes_take shapes' k) (positions_take vals' k) same closed⟩⟩
   refine ⟨?_, ?_, ?_⟩
   · intro v' w x y xs ys xs' ys' cx cy rx ry ne kx ky write Y hY
@@ -929,8 +932,11 @@ theorem covers_transfer {ok : String → Prop} {self : Boundary T K} {o o₀ : O
     obtain ⟨vs, cy', _, _, _, goY⟩ := go cy
     obtain ⟨us', rx', goX, goZ⟩ := goX xs' rx
     obtain ⟨vs', ry', goY, _⟩ := goY ys' ry
-    obtain ⟨one, two⟩ := H.reached v' w x y us vs us' vs' cx' cy' rx' ry' ne kx ky write Y (goY Y hY)
-    exact ⟨fun X hX => one X (goX X hX), fun k Z hZ => two k Z (goZ k Z hZ)⟩
+    obtain ⟨Y', hY', py⟩ := goY Y hY
+    obtain ⟨one, two⟩ := H.reached v' w x y us vs us' vs' cx' cy' rx' ry' ne kx ky write Y' hY'
+    refine ⟨fun X hX => ?_, fun k Z hZ => prefix_clears py (.refl Z) (two k Z (goZ k Z hZ))⟩
+    obtain ⟨X', hX', px⟩ := goX X hX
+    exact prefix_apart px py (one X' hX')
   · intro v' w x y xs ys t p cx cy ne kx ky write last W nfW hW
     obtain ⟨xs', cx', shapes, goX, goZ, _⟩ := go cx
     obtain ⟨zs, cy', shapes', _, goY, _⟩ := go cy
@@ -1043,7 +1049,8 @@ theorem extend_append (l : Loc T) (as bs : List (StepR T)) : (l.extend as).exten
 
 omit [TypeSys T] in
 theorem shown_along {x : String} {ts us : List (StepR T)} {u u' : Sel} {l : Loc T} (cells : o.tc = og.tc)
-    (roots : u.RootsIn fun R => s.root? R = S.root? R) (shapes : SameFrom l.endsMany ts us)
+    (roots : u.RootsIn fun R => s.root? R = S.root? R) (closed : ClosedUnderHandles s fun R => s.root? R = S.root? R)
+    (shapes : SameFrom l.endsMany ts us)
     (vals : SamePositions v vg ts us) (nd : .deref ∉ us) (hu : rootSel s a (.refParam x) = some u)
     (held : l.heldAt og.tc vg S ga tg = true) (target : l.targetHeld og.tc vg S ga tg = true)
     (sel : l.select og.tc vg S ga tg = some u') (pre : u.IsPrefix u')
@@ -1067,7 +1074,7 @@ theorem shown_along {x : String} {ts us : List (StepR T)} {u u' : Sel} {l : Loc 
         cases u with
         | one => cases pre
         | elems b' es' => exact ⟨b', es', rfl⟩
-      obtain ⟨us', t', lo', hi', rfl, len, eLo, eHi, same, rootsz⟩ := below_alike shapes vals elems nd' roots steps
+      obtain ⟨us', t', lo', hi', rfl, len, eLo, eHi, same, rootsz⟩ := below_alike shapes vals elems nd' roots steps closed
       obtain ⟨X', hX', sub⟩ := rangeBelow_alike same rootsz pz cut
       rw [eLo, eHi, cells] at hX'
       rw [← len, List.take_left] at held' target' sel'
@@ -1100,7 +1107,8 @@ theorem Linked.goes {args : List CallArg} (L : Linked ok og vg S ga tg callee ar
   refine ⟨us, rfl, shapes, from_deref shapes nd, linked_along L.cells roots L.closed nd shapes vals hu held target sel pre,
     fun ts' reached => ?_⟩
   obtain ⟨us', reached', shapes', vals'⟩ := from_reached shapes vals reached
-  exact ⟨us', reached', linked_along L.cells roots L.closed (reached_deref reached nd) shapes' vals' hu held target sel pre⟩
+  exact ⟨us', reached', shown_along L.cells roots L.closed shapes' vals' (from_deref shapes' (reached_deref reached nd))
+    hu held target sel pre (linked_along L.cells roots L.closed (reached_deref reached nd) shapes' vals' hu held target sel pre)⟩
 
 /-- The effect of the call compared for a cover whose parameter has a
 referent: where the path compared resolves, it goes on from the argument's
@@ -1292,21 +1300,31 @@ theorem Linked.coversApart {self : Boundary T K} {E : Store} {site : CallSite}
     · obtain ⟨_, u, hu, _⟩ := steps_of_stands h
       exact ⟨u, hu⟩
   refine ⟨fun w w' x y xs ys xs' ys' cx cy rx ry ne kx ky write Y hY => ⟨fun X hX => ?_, fun k Z hZ => ?_⟩, ?_, ?_⟩
-  · obtain ⟨l, r, ⟨_, facts, _, judged⟩, ⟨_, _, l', X', _, el, hl, tl, sX, pX⟩, ⟨_, _, r', Y', _, er, hr, tr, sY, pY⟩⟩ :=
-      pair cx cy rx ry ne kx ky write (whole hX) (whole hY)
-    have el := el (Nat.le_refl _)
-    have er := er (Nat.le_refl _)
-    subst el
-    subst er
-    refine prefix_apart pX pY ?_
-    rcases judged with h | h
-    · exact ViewsProof.locationsApart facts h hl hr tl tr sX sY
-    · exact (ViewsProof.locationsApart facts h hr hl tr tl sY sX).swap
-  · obtain ⟨l, r, ⟨_, facts, rows, judged⟩, ⟨known, target, l', Z', cut, _, hl, tl, sZ, pZ⟩,
-      ⟨_, _, r', Y', _, er, hr, tr, sY, pY⟩⟩ := pair cx cy rx ry ne kx ky write hZ (whole hY)
-    have er := er (Nat.le_refl _)
-    subst er
-    exact prefix_clears pY pZ (ViewsProof.cutClears facts rows judged cut known target hl tl hr tr sZ sY)
+  · obtain ⟨_, hu⟩ := root hX
+    obtain ⟨_, hv⟩ := root hY
+    obtain ⟨l, r, ⟨_, facts, _, says, judged⟩, left, right⟩ := pair cx cy rx ry ne kx ky write hu hv
+    obtain ⟨X', hx, px⟩ := left.whole X hX
+    obtain ⟨Y', hy, py⟩ := right.whole Y hY
+    refine prefix_apart px py ?_
+    rcases hx with hx | hx
+    · rcases hy with hy | hy
+      · rcases judged with h | h
+        · exact ViewsProof.locationsApart facts h hx.held hy.held hx.target hy.target hx.select hy.select
+        · exact (ViewsProof.locationsApart facts h hy.held hx.held hy.target hx.target hy.select hx.select).swap
+      · exact ((below_selection facts.cells facts.held facts.answers says judged.symm hy).1 X' (.inl hx)).swap
+    · exact (below_selection facts.cells facts.held facts.answers says judged hx).1 Y' hy
+  · obtain ⟨_, _, hu, _⟩ := steps_of_stands hZ
+    obtain ⟨_, hv⟩ := root hY
+    obtain ⟨l, r, ⟨_, facts, rows, says, judged⟩, left, right⟩ := pair cx cy rx ry ne kx ky write hu hv
+    obtain ⟨c, Z', cut, hz, same⟩ := left.parts k Z hZ
+    obtain ⟨Y', hy, py⟩ := right.whole Y hY
+    unfold Sel.clears
+    rw [same]
+    refine prefix_clears py (Sel.IsPrefix.refl Z') ?_
+    rcases hy with hy | hy
+    · exact ViewsProof.cutClears facts rows judged cut left.known left.target hz.held hz.target hy.held hy.target
+        hz.select hy.select
+    · exact (below_selection facts.cells facts.held facts.answers says judged.symm hy).2 c Z' cut left.known left.target hz
   · intro w w' x y xs ys t p cx cy ne kx ky write last W nfW hW
     obtain ⟨_, uy, huy, _⟩ := steps_of_stands hW
     obtain ⟨e', r, _, we', fe', ie', start', arg', _, _, _, _, _, _, goY⟩ := L.lands ky cy huy

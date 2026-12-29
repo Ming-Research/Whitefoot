@@ -476,7 +476,7 @@ theorem around_below {l : Loc T} {x : Sel} (h : l.belowLength tc val st act targ
     obtain ⟨r, ss⟩ := q
     rcases Nat.lt_or_ge ss.length n with lt | le
     · refine ⟨x, .inr ⟨ss, t, lo, hi, z, ?_, ⟨stands.held, stands.select⟩, cut⟩,
-        encloses_self x⟩
+        (encloses_self (st := st) x).outside⟩
       show (ss ++ [StepR.range t lo hi]).take n = ss ++ [.range t lo hi]
       exact List.take_of_length_le (by simp only [List.length_append, List.length_cons, List.length_nil]; omega)
     · have one : (Loc.extend (.path ⟨r, ss⟩) [.range t low k]).known.take n = (⟨r, ss.take n⟩ : RPlace T) :=
@@ -636,9 +636,9 @@ theorem below_apart (cells : LawfulCells tc) (held : heldWellFormed st act = tru
     (judged : judgeLoc tc pr l r = .disjoint ∨ judgeLoc tc pr r l = .disjoint)
     (below : l.belowLength tc val st act targets = some x) (mem : p ∈ x.places) :
     (∀ y, (LocStands tc val st act targets r y ∨ r.belowLength tc val st act targets = some y) → ∀ q ∈ y.places,
-      p.overlaps q = false) ∧
+      p.clashes q = false) ∧
     ∀ c z, c.CutOf r → r.known.hasDeref = false → r.targetHeld tc val st act targets = true →
-      LocStands tc val st act targets c z → p.covers z.storage = false := by
+      LocStands tc val st act targets c z → p.strikes z.storage = false := by
   obtain ⟨apart, clear⟩ := below_selection cells held yes R judged below
   exact ⟨fun y hy => (apart y hy).beside.1 p mem,
     fun c z cut nd target hz => clears_places (clear c z cut nd target hz) p mem⟩

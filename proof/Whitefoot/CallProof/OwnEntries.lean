@@ -36,9 +36,9 @@ theorem locations_beside (cells : LawfulCells tc) (held : heldWellFormed st act 
     (judged : judgeLoc tc (noApart pr) l r = .disjoint ∨ judgeLoc tc (noApart pr) r l = .disjoint)
     (hx : LocStands tc val st act targets l x ∨ l.belowLength tc val st act targets = some x) (mem : p ∈ x.places) :
     (∀ y, (LocStands tc val st act targets r y ∨ r.belowLength tc val st act targets = some y) → ∀ q ∈ y.places,
-      p.overlaps q = false) ∧
+      p.clashes q = false) ∧
     ∀ c z, c.CutOf r → r.known.hasDeref = false → r.targetHeld tc val st act targets = true →
-      LocStands tc val st act targets c z → p.covers z.storage = false := by
+      LocStands tc val st act targets c z → p.strikes z.storage = false := by
   have yes' : ∀ q, q.isApart = false → noApart pr q = true → q.holds tc val entry act = true :=
     fun q no h => yes q no (Bool.and_eq_true_iff.mp h).2
   have silent : ∀ {p q : RPlace T}, noApart pr (.apart p q) = true ∨ noApart pr (.apart q p) = true → False :=
@@ -57,8 +57,7 @@ theorem locations_beside (cells : LawfulCells tc) (held : heldWellFormed st act 
           · exact (ViewsProof.locationsApart facts h hy.held hx.held hy.target hx.target hy.select hx.select).swap
         exact apart.beside.1 p mem q hq
       · have no := (below_apart cells held yes' says judged.symm hy hq).1 x (.inl hx) p mem
-        rw [Place.overlaps, Bool.or_comm]
-        exact no
+        exact ov_clear_flip no
     · exact clears_places (ViewsProof.cutClears facts clear judged.symm cut known target hz.held hz.target hx.held
         hx.target hz.select hx.select) p mem
   · exact below_apart cells held yes' says judged hx mem
@@ -124,7 +123,7 @@ theorem Linked.shown {args : List CallArg} (L : Linked ok og vg S ga tg callee a
   obtain rfl : l = l₀ := Option.some.inj (hl.symm.trans hl₀)
   obtain rfl : us = us₀ := extend_inj (eq.symm.trans eq₀)
   subst eq
-  exact ⟨shown_along L.cells roots shapes vals nd hu held target sel pre go, extend_root l us⟩
+  exact ⟨shown_along L.cells roots L.closed shapes vals nd hu held target sel pre go, extend_root l us⟩
 
 /-- The judgment of the call that began an activation keeps the entries of its
 row at one parameter apart in the store in question. -/
@@ -156,8 +155,8 @@ theorem Linked.ownEntries {self : Boundary T K} {E : Store} {site : CallSite}
       (SeparatedByTrue og.tc (og.withRow self).pr vg E ga l₁ l₂ ∨
         SeparatedByTrue og.tc (og.withRow self).pr vg E ga l₂ l₁) →
       (∀ Y, ((⟨.refParam x, ys⟩ : RPlace T).Stands o.tc v s a Y ∨
-          (⟨.refParam x, ys⟩ : RPlace T).StandsBelow o.tc v s a Y) → ∀ q ∈ Y.places, p.overlaps q = false) ∧
-        ∀ k z, (⟨.refParam x, ys.take k⟩ : RPlace T).Stands o.tc v s a z → p.covers z.storage = false := by
+          (⟨.refParam x, ys⟩ : RPlace T).StandsBelow o.tc v s a Y) → ∀ q ∈ Y.places, p.clashes q = false) ∧
+        ∀ k z, (⟨.refParam x, ys.take k⟩ : RPlace T).Stands o.tc v s a z → p.strikes z.storage = false := by
     intro l₁ l₂ h₁ h₂ sep
     obtain ⟨shown, r₁⟩ := one l₁ h₁
     obtain ⟨shown', r₂⟩ := two l₂ h₂
@@ -200,7 +199,8 @@ theorem own_transfer {self : Boundary T K} {o₀ : OverlapAt T} {v₀ : Valuatio
       ∃ us, o₀.resolve c = some (.path ⟨.refParam x, us⟩) ∧ SameShapes ts us ∧ SamePositions v v₀ ts us)
     (refs : ∀ w c x u, (w, c) ∈ comparedCovers self → c.root = .refParam x →
       rootSel s a (.refParam x) = some u →
-      rootSel s₀ a₀ (.refParam x) = some u ∧ u.RootsIn fun R => s.root? R = s₀.root? R) :
+      rootSel s₀ a₀ (.refParam x) = some u ∧ u.RootsIn fun R => s.root? R = s₀.root? R)
+    (closed : ClosedUnderHandles s fun R => s.root? R = s₀.root? R) :
     OwnEntriesApart self o v s a := by
   rintro x v' w' xs ys ⟨e, he, e', he', rfl, root', hv, hw, no, no', hxs, hys⟩ write X hX p hp
   have cover : (e'.cat == .writes, (⟨.refParam e.root, e'.steps⟩ : CodePath)) ∈ comparedCovers self := by
@@ -219,14 +219,14 @@ theorem own_transfer {self : Boundary T K} {o₀ : OverlapAt T} {v₀ : Valuatio
         (⟨.refParam e.root, us⟩ : RPlace T).StandsBelow o₀.tc v₀ s₀ a₀ Z') ∧ Z.places ⊆ Z'.places := by
     intro ts us shapes vals Z hZ
     rcases hZ with hZ | hZ
-    · exact ⟨Z, .inl (stands_alike hZ shapes vals root), fun _ h => h⟩
-    · obtain ⟨Z', hZ', sub⟩ := standsBelow_alike hZ shapes vals root
+    · exact ⟨Z, .inl (stands_alike hZ shapes vals root closed), fun _ h => h⟩
+    · obtain ⟨Z', hZ', sub⟩ := standsBelow_alike hZ shapes vals root closed
       exact ⟨Z', .inr hZ', sub.places_subset⟩
   obtain ⟨X', hX', sub⟩ := whole shapes vals X hX
   obtain ⟨others, parts⟩ :=
     H e.root v' w' xs' ys' ⟨e, he, e', he', rfl, root', hv, hw, no, no', hxs', hys'⟩ write X' hX' p (sub hp)
   refine ⟨fun Y hY q hq => ?_, fun k z hz =>
-    parts k z (stands_alike hz (shapes_take shapes' k) (positions_take vals' k) root)⟩
+    parts k z (stands_alike hz (shapes_take shapes' k) (positions_take vals' k) root closed)⟩
   obtain ⟨Y', hY', sub'⟩ := whole shapes' vals' Y hY
   exact others Y' hY' q (sub' hq)
 
@@ -260,7 +260,7 @@ theorem Setting.own {e : EntryCall T} (H : Setting prog c r env e ms p) {q : Nat
       (by rw [← made.cells]; exact H.cells _ _) kept.1 (fun w hw => .inl ⟨w, hw, rfl⟩) made.judged
       fun _ _ _ _ judged => ⟨(e.state.withRow (Boundary.outside : Boundary T K)).pr, fun q yes =>
         ⟨yes, fun no => made.answers q (own_answer no yes)⟩, judged⟩)
-      (H.paths.cells _ _ _ _) ?_ (same_referents referents)
+      (H.paths.cells _ _ _ _) ?_ (same_referents referents) recall_closed
     intro w cv x ts mem root res
     obtain ⟨us, res', shapes⟩ := covers_alike H.paths at₀.fn at₀.body reached (entry_reachable b) mem root res
     exact ⟨us, res', shapes,
@@ -288,7 +288,7 @@ theorem Setting.own {e : EntryCall T} (H : Setting prog c r env e ms p) {q : Nat
       begins.running rfl at₀ reached₀
     refine own_transfer I (H.paths.cells _ _ _ _) ?_
       (same_referents
-        ((H.passed.called _ used n s st fr gn i gf gb path run rfl at').2.1 j s₀ st₀ g k begins after at₀ node))
+        ((H.passed.called _ used n s st fr gn i gf gb path run rfl at').2.1 j s₀ st₀ g k begins after at₀ node)) recall_closed
     intro w cv x ts mem root res
     obtain ⟨us, res', shapes⟩ := covers_alike H.paths at₀.fn at₀.body reached reached₀ mem root res
     exact ⟨us, res', shapes, ((H.kept _ (H.run.reaches path (Nat.le_refl _))).1 s st fr gn i gf gb run at').2.1 _ s₀ st₀ g
@@ -306,8 +306,9 @@ theorem ownEntriesApart {e : EntryCall T} (H : Setting prog c r env e ms p) :
     exact ⟨st, List.mem_of_find?_eq_some here, fr, by rw [frames]; exact List.mem_cons_self, .self⟩
   exact own_transfer (H.own began (Nat.le_refl _) used s st fr i f b running rfl at_ reached) rfl
     (fun _ _ _ ts _ _ res => ⟨ts, res, rfl, rfl⟩)
-    fun _ _ _ _ _ _ hu => ⟨by rw [rootSel_recall]; exact hu,
-      fun _ _ => (recall_self _).symm, fun _ _ => (recall_self _).symm⟩
+    (fun _ _ _ _ _ _ hu => ⟨by rw [rootSel_recall]; exact hu,
+      fun _ _ => (recall_self _).symm, fun _ _ => (recall_self _).symm⟩)
+    (closed_of_frozen fun _ => (recall_self _).symm)
 
 end
 

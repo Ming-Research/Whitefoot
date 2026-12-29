@@ -204,7 +204,7 @@ theorem passes_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
       · obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hq
         exact based b (Option.mem_toList.1 hb) y (ov_covers_iff.1 cover).1 none_
       · have live : selectorBacked (store.get? q) = true := List.all_eq_true.1
-          (show (u.selectors.all fun q => selectorBacked (store.get? q)) = true from selectors) q hq
+          (show (u.selectors.all fun q => selectorBacked (store.get? q)) = true from (Bool.and_eq_true_iff.mp selectors).1) q hq
         rw [empty q cover] at live
         exact absurd (show false = true from live) Bool.false_ne_true
   refine PassedLive.passed_live h.laws wf formed evals

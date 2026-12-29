@@ -226,23 +226,31 @@ private def slotCtx : Ctx String :=
   slotCtx (.write (slot 1))
 
 private def arrives (s : Store) (g : Holder String) (v : Valuation) :=
-  HeaderLayouts aliases ["r"] { holders := [g] } v s slotTypes act
+  HeaderLayouts aliases slotBody ["r"] { holders := [g] } v s slotTypes act
 
 example : ¬ arrives sharedSlots rebound (fun _ => 1) := by
   intro h
-  have hit := (h rebound (by simp) rfl (by simp [rebound])).2 ⟨fun _ => 0, by decide⟩
-  change holderWithHandle aliases (fun _ => 1) sharedSlots slotTypes act rebound = true at hit
-  exact absurd hit (by decide)
+  have hit := (h rebound (by simp) rfl (by simp [rebound])).2.1 ⟨fun _ => 0, by decide +kernel⟩
+  change holderWithHandle aliases slotBody (fun _ => 1) sharedSlots slotTypes act rebound = true at hit
+  exact absurd hit (by decide +kernel)
 
-private theorem arrives_of_joint {s : Store} {g : Holder String} {v : Valuation}
-    (located : holderLocated aliases v s slotTypes act g = true)
-    (joint : holderWithHandle aliases v s slotTypes act g = true) : arrives s g v := by
+private theorem arrives_of_joint {s : Store} {v : Valuation} {p : Place}
+    (stored : s.root? (.binding act "r") = some (.ref (byte child) [p]))
+    (handle : (Loc.path (atHead.take 1)).standsAt aliases slotBody v s slotTypes act p = true)
+    (located : holderLocated aliases v s slotTypes act rebound = true)
+    (joint : holderWithHandle aliases slotBody v s slotTypes act rebound = true) :
+    arrives s rebound v := by
   intro x hx _ _
-  have eq : x = g := List.mem_singleton.mp hx
-  subst x
-  exact ⟨fun _ => located, fun _ => joint⟩
+  obtain rfl : x = rebound := List.mem_singleton.mp hx
+  refine ⟨fun _ => located, fun _ => joint, ?_⟩
+  intro held here q mem _ _
+  have eq : held = .ref (byte child) [p] := Option.some.inj (here.symm.trans stored)
+  subst held
+  obtain rfl : q = p := List.mem_singleton.mp mem
+  exact .inr ⟨.path (atHead.take 1), by decide +kernel, v, KeyVals.refl _, handle⟩
 
-example : arrives sharedSlots rebound (fun _ => 0) := arrives_of_joint (by decide) (by decide)
+example : arrives sharedSlots rebound (fun _ => 0) :=
+  arrives_of_joint (p := firstSlot) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
 private def retained : Holder String :=
   { rebound with targets := [.cover atHead (1, "r") [] { content := true }] }
@@ -250,13 +258,14 @@ private def hidden : Holder String :=
   { rebound with targets := [.cover (wholeOf "a") (1, "r") [] { content := true }] }
 private def reboundStore := sharedSlots.setRoot (.binding act "r") (some (.ref (byte child) [secondSlot]))
 
-example : arrives reboundStore rebound (fun _ => 1) := arrives_of_joint (by decide) (by decide)
+example : arrives reboundStore rebound (fun _ => 1) :=
+  arrives_of_joint (p := secondSlot) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
 #guard [rebound, retained].all fun g =>
-  holderWithHandle aliases (fun _ => 0) sharedSlots slotTypes act g &&
-    !holderWithHandle aliases (fun _ => 1) sharedSlots slotTypes act g &&
-    holderWithHandle aliases (fun _ => 1) reboundStore slotTypes act g
-#guard holderWithHandle aliases (fun _ => 1) sharedSlots slotTypes act hidden
+  holderWithHandle aliases slotBody (fun _ => 0) sharedSlots slotTypes act g &&
+    !holderWithHandle aliases slotBody (fun _ => 1) sharedSlots slotTypes act g &&
+    holderWithHandle aliases slotBody (fun _ => 1) reboundStore slotTypes act g
+#guard holderWithHandle aliases slotBody (fun _ => 1) sharedSlots slotTypes act hidden
 
 -- The key-set identity is independent of the frame's value at that
 -- symbol. The handle and the key set still have to agree on it.
@@ -282,7 +291,7 @@ private def keyHit (v : Valuation) (p : Place) :=
 
 example : FrozenKeyAt keyCells (fun _ => 1) keyStore slotTypes act (fun _ => none)
     [firstSlot, byte child] (byte child) keyLoc := by
-  refine ⟨fun i => if i.keyed then 0 else 1, ?_, by decide⟩
+  refine ⟨fun i => if i.keyed then 0 else 1, ?_, by decide +kernel⟩
   intro i hi
   simp [hi]
 
