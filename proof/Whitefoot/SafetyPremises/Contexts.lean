@@ -40,6 +40,8 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
   #762), no literal of the bodies holds a handle (#762) and the states'
   contents fit (`StateContentsFit`, #1953); #827 proves the liveness of held
   objects from that count.
+- `permitted`: the reader uses only sites with permission (#762), as
+  `sitesPermitted_of_sitesOf` proves for the derived sites.
 - `sites` and `views`: the reader's sites are of statements and counted loops
   of the source, none of which starts a context, and the view it gives of each
   has their members (#762). With them and `cells` the launches fit their views
@@ -86,6 +88,7 @@ structure ContextPremises : Prop where
   places : RowsNameTheirPlaces (P := SourcePt) (R.started src start received) env
   waits : WaitsAreInTheView (R.started src start received) env (R.judges src) (R.views src)
   counted : HandlesAreCounted (P := SourcePt) (R.started src start received) env
+  permitted : SitesPermitted (R.code src)
   sites : SitesFormed (R.code src)
   views : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src)
   cells : CellsStandForThemselves (R.started src start received) env (R.views src) (launchDenotes (w.launchReading src))
