@@ -41,3 +41,48 @@ def guaranteed (flag : Bool) : Bool :=
 #guard (call true).carriedPosts.isEmpty && guaranteed true
 
 end SuppliedInvariants
+
+/-! ## A close needs the scope of the carried clause
+
+This is a comparison of abstract readings. A state invariant cannot name
+the close's parameter in source. If a reading lets it do so, the generated
+postcondition can still form. The frame with no parameters leaves the
+field read undefined. In the caller's frame the read succeeds and the
+same conclusion is false. -/
+
+namespace SuppliedInvariants.Close
+
+open Kernel RelProbe StateProbe
+
+def model : StateSetting :=
+  { stSetting with
+    variants := fun t => if t == T.insn then some ["Some", "None"] else tVariants t
+    payloadField := fun t v f =>
+      if t == T.insn && v == "Some" && f == "value" then some (0, T.pair) else tPayloadField t v f
+    carriedClause := fun _ =>
+      ("w", .range (overI [] [.cmp .le (.field (n "p") "lo") (.field (n "w") "lo")])) }
+
+def clauses := Prelude.closedInvariants model T.insn
+
+def closeInfo : CallInfo model :=
+  { callee := "close", contract := { params := ["p"], result := "r", requires := [], ensures := clauses },
+    ctx := { params := [("p", T.pair)], results := [("r", T.insn)], supplied := true },
+    values := [("p", "arg")], result := "made", resultTy := T.insn, site := "close" }
+
+def frame (withParam : Bool) : RelFrame model.toRelSetting :=
+  let ps : List (RootEntry model.toRelSetting) :=
+    if withParam then [⟨"p", rootOf "p", .owned (pairV 5 6 0), T.pair⟩] else []
+  let somePair := Owned.agg false 0 (Parts.ofList [some (pairV 3 4 0)])
+  returnFrame model ps ⟨"r", rootOf "r", .owned somePair, T.insn⟩ {} {} ([] : List Root)
+
+def selected (b : Bool) : Bool :=
+  evalRel model.toRelSetting (frame b) (.isV (n "r") false "Some") == some true
+
+def holds (b : Bool) : Bool :=
+  clauses.all fun e => decideStated model.toRelSetting (frame b) (e.atResult "r").1
+
+#guard closeInfo.clausesFormed && clauses.length == 1
+#guard selected false && selected true
+#guard holds false && !holds true
+
+end SuppliedInvariants.Close
