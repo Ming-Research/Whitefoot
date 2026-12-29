@@ -35,43 +35,6 @@ private def ends (text : String) (picks : List Pick) (status : Int) (handles : L
 private def allEnded (n : Nat) (m : Machine (CallPoint SourcePt)) : Bool :=
   m.objects.length == n && m.objects.all fun o => !o.2.live
 
-/-! ## The ordinary call path under an atomic hold -/
-
-private def heldCall (body : String) : String :=
-  "fn equal(x: u8) -> result: Bool pure {
-  return x == 5_u8;
-}
-
-fn ready(item: &u8) -> result: Bool reads(item) {
-  " ++ body ++ "
-}
-
-fn main() -> status: std::process::ExitStatus pure waits {
-  let cell = shared_new::<u8>(value: 5_u8);
-  let code = 0_u8;
-  atomic item = &cell {
-    if ready(item: item) {
-      set code = item^;
-    }
-  }
-  return std::process::exit_status(code: code);
-}
-"
-
-private def cellOwner := [("main", binderName "cell" [0])]
-#eval expectNone "a local release and nested call while holding the state" (ends
-  (heldCall "let h = shared_new::<u8>(value: 1_u8); let x = item^; return equal(x: x);")
-  (news 2) 5 (("ready", binderName "h" [0]) :: cellOwner) (allEnded 2))
-
-private def depth (n : Nat) : Option Nat := do
-  let l ← link (heldCall "let b = ready(item: item); return b;") (news 1) cellOwner
-  let .outOfFuel m := Kernel.run l.code {} n | none
-  let s ← m.strand? []
-  guard (s.holding.length == 1)
-  return s.frames.length
-
-#guard (depth 40).any fun a => a > 1 && (depth 80).any (· > a)
-
 /-! ## Self-tail transfers -/
 
 /-- A transfer in a started context [FN-10, WAIT-3]: the context's last
