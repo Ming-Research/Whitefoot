@@ -8,6 +8,25 @@ variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Launch.Entries SourcePt}
   {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
 
+/-- A binding read uses the value at this cut, whether installed by
+the launch or replaced by an earlier instruction. -/
+theorem bindingRead {s : Store} {place : Place} {next : Held → Row SourcePt}
+    (x : String) (whereAt : child.reached place = Place.binding (y, 0) x)
+    (active : (y, 0) ∈ s.acts) {v : Held}
+    (got : s.get? (Place.binding (y, 0) x) = some v) :
+    ReadyAt child.reach s (.read place next) ∧ s.get? (child.reached place) = some v := by
+  have live := FirstAccess.binding_there active x
+  have read : s.get? (child.reached place) = some v := by
+    rw [whereAt]
+    exact got
+  have full : s.holds (child.reached place) = true := by rw [Store.holds, read]; rfl
+  have there : s.placeExists (child.reached place) = true := whereAt.symm ▸ live
+  refine ⟨⟨there, fun _ => full, ?_, fun no => (no rfl).elim, fun _ eq => (nomatch eq), trivial⟩, read⟩
+  intro _
+  change ({ kind := .read, place := child.reached place } : Access).admitted _ = true
+  rw [whereAt]
+  rfl
+
 /-- This is the last installed value, even if two arguments share a name. -/
 theorem installedRead (L : MemberLaunch code env ms p j st g es cs q y k)
     (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
@@ -25,17 +44,7 @@ theorem installedRead (L : MemberLaunch code env ms p j st g es cs q y k)
   have now := path.keeps (Q := fun u => (y, 0) ∈ u.acts) active fun move h => by
     rw [RowFormedStep.advance_acts move]
     exact h
-  have live := FirstAccess.binding_there now x
-  have read : s.get? (child.reached place) = some v := by
-    rw [whereAt]
-    exact same.trans got
-  have full : s.holds (child.reached place) = true := by rw [Store.holds, read]; rfl
-  have there : s.placeExists (child.reached place) = true := whereAt.symm ▸ live
-  refine ⟨⟨there, fun _ => full, ?_, fun no => (no rfl).elim, fun _ eq => (nomatch eq), trivial⟩, read⟩
-  intro _
-  change ({ kind := .read, place := child.reached place } : Access).admitted _ = true
-  rw [whereAt]
-  rfl
+  exact bindingRead x whereAt now (same.trans got)
 
 /-- The local judgments still needed at the indexed frame. The control
 condition is asked only at the actual finish cut. -/

@@ -28,11 +28,11 @@ theorem claimReady (change : Bool) :
       · unfold claimRow at move
         cases move with
         | claim ha _ got _ _ =>
-          subst_vars
+          subst ha
           have init : (born false).store.get? x = some (.owned (u8 0)) := by decide +kernel
           have eq := Option.some.inj (init.symm.trans got)
-          subst_vars
-          exact .inr (by simp)
+          rw [← eq]
+          exact .inr (if_pos rfl)
       · cases move
   rcases cuts with ⟨rfl, rfl⟩ | rfl
   · refine ⟨by decide +kernel, fun no => (no rfl).elim, fun eq => (nomatch eq),
@@ -42,7 +42,7 @@ theorem claimReady (change : Bool) :
     subst v
     change (born false).store.takesAt x (u8 9) = true
     decide +kernel
-  · trivial
+  · exact True.intro
 
 theorem claimProgress (change : Bool) :
     ∃ t evs ctl, RowPrefix {} (claimRow change) (born false).store (.finish ctl) t evs ∧
@@ -69,8 +69,9 @@ theorem soloCovers :
 
 theorem soloNeedsBoth :
     ¬ EnclosingCover (tables false true).view sites.denotes (aloneWrite true) child writeX ∧
-    ¬ EnclosingCover (tables true false).view sites.denotes (aloneWrite true) child writeX :=
-  twoViews.2
+    ¬ EnclosingCover (tables true false).view sites.denotes (aloneWrite true) child writeX := by
+  have same : (aloneWrite true).members = (written true).members := by decide +kernel
+  simpa only [EnclosingCover, AccessCovered, same] using twoViews.2
 
 /-- Control accesses remain in order even when a reference binding
 separates two writes to the same root. -/
@@ -148,7 +149,8 @@ theorem hostCuts :
   unfold runControl at ok
   have puts : SerialMemberCalls.Puts (born false).store
       [(x, .ref w), (x, .owned (u8 1)), (x, .owned (u8 9))] n.store :=
-    (SerialRowStore.control_wrote (k := (3, 1)) (rel := []) rfl (by decide +kernel) ok).puts
+    (SerialRowStore.control_wrote (m := born false) (ctl := supplyRow x)
+      (k := (3, 1)) (rel := []) rfl (by decide +kernel) ok).puts
   obtain ⟨u, v, pre, _, put, post⟩ := puts.atIndex (i := 1) (x := (x, .owned (u8 1))) rfl
   obtain ⟨_, _, first, rfl⟩ := pre
   obtain ⟨_, _, last, rfl⟩ := post
