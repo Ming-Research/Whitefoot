@@ -188,6 +188,24 @@ def conditional (other : String) : Source :=
   mainOf (words ++ ["  let z = if x == 1_u64 {", "    give 3_u64;", "  } else {", "    give 4_u64;", "  }",
     s!"  set {other} = 1_u64;"])
 
+/-- The second statement can conflict with the test, one delivery or the result. -/
+def selectedValue (other : String) : Source :=
+  programOf ["fn pick(x: u64, y: u64, spare: u64) -> result: u64 pure {",
+    "  let z = match x {", "    0_u64 => {", "      give y;", "    }",
+    "    else => {", "      give 4_u64;", "    }", "  }",
+    s!"  set {other} = 1_u64;", "  return z;", "}"]
+
+def armWrites (other : String) : Source :=
+  programOf ["enum Choice {", "  Both(left: u64, right: u64);", "}",
+    "fn paint(c: &Choice) -> result: unit writes(c) {", "  match c^ {",
+    "    Both(left: a, right: b) => {", "      set a^ = 1_u64;",
+    s!"      set {other}^ = 2_u64;", "    }", "  }", "  return unit;", "}"]
+
+def stateWrites (other : String) : Source :=
+  programOf ["struct Pair {", "  left: u64;", "  right: u64;", "}",
+    "fn paint(h: &Shared<Pair>) -> result: unit reads(h) waits {", "  atomic s = &h^ {",
+    "    set s^.left = 1_u64;", s!"    set s^.{other} = 2_u64;", "  }", "  return unit;", "}"]
+
 /-- `x` is assigned what `callee` returns, beside an assignment of `y`. -/
 def taking (callee : String) : Source :=
   programOf (["fn one() -> result: u64 pure {", "  return 1_u64;", "}", "fn main() -> result: u64 pure {"] ++
@@ -616,6 +634,14 @@ def expected : List (String × Source × List Listed) := [
   ("every assignment writes element zero after the call", resetTarget, []),
   ("a declaration by a conditional", conditional "y", [lets, ([2], 2, .run)]),
   ("the same beside an assignment of what the condition reads", conditional "x", [lets]),
+  ("a value match beside an independent write", selectedValue "spare", [([0], 2, .run)]),
+  ("write of the scrutinee", selectedValue "x", []),
+  ("write of a value read in one arm", selectedValue "y", []),
+  ("write of the delivered binding", selectedValue "z", []),
+  ("writes through sibling payload bindings", armWrites "b", [([0, 0, 0], 2, .run)]),
+  ("writes through the same payload binding", armWrites "a", []),
+  ("writes to distinct fields of an open state", stateWrites "right", [([0, 0, 0], 2, .run)]),
+  ("writes to the same field of an open state", stateWrites "left", []),
   ("the same without the reference", mainOf (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]),
     [([0], 3, .run)]),
   ("iterations that add to one binding", summing [] [add], [([1], 1, .loop)]),
