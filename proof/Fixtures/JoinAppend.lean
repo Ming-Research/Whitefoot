@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.Supplied
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallStates
 
@@ -56,8 +57,12 @@ private def inspect (direct : Bool) : Option Bool := do
   let x ← args.lookup "destination"
   let y ← args.lookup "source"
   guard (x.targets == some [a] && y.targets == some [b])
-  let expected := boundArgs target.referenceParams [("destination", x), ("source", y)]
-  guard (args == expected && args.length == 4 &&
+  let binds := target.bindsValues [.ref a, .ref b]
+  guard (binds args && args.length == 4 &&
+    !target.bindsValues [.ref b, .ref a] args && !binds (args.take 3) &&
+    !binds (args ++ [(entryName "source", y)]) &&
+    !binds (args.take 3 ++ [(entryName "source", x)]) &&
+    !binds (boundArgs ["to", "from"] [("to", x), ("from", y)]) &&
     args.all fun (n,h) => next.store.root? (.binding f.act n) == some h)
   let .ok out _ (.ret [.unit]) := execRow st.reach (Code.rowAt l.code f.point f.act) next.store [] | none
   let value := fun (s : Store) (q : Place) i => s.get? (q.below (Layout.slotPath i))
@@ -66,10 +71,18 @@ private def inspect (direct : Bool) : Option Bool := do
   guard (value out a 0 == some (.owned (codeV 5)) && value out a 1 == some (.owned (codeV 7)) &&
     length out a == some (.owned (.int 64 false 2)) && length out b == some (.owned (.int 64 false 0)))
   let callee := if direct then target.name else name
-  return layout.entry callee == some entry
+  let site : CallSite := { callee, args := [
+    .ref [⟨.binding (binderName "a" [0]), []⟩], .ref [⟨.binding (binderName "b" [1]), []⟩]] }
+  let actualSite := target.executionSite site
+  guard (actualSite.args == site.args && (actualSite == site) == direct)
+  guard ((layout.entry site.callee == some entry) == direct)
+  return layout.entry actualSite.callee == some entry && linkedAt entry == .enter 4 &&
+    linkedAt entry != .resume 4
 
 #guard inspect true == some true
 #guard (inspect false).isSome
 #guard inspect false == some true
+
+#print axioms Kernel.DescribeProof.Returns.Supplied.Run.references
 
 end JoinAppend

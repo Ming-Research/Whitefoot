@@ -1,3 +1,4 @@
+import Whitefoot.SourceRowsRealize
 import Whitefoot.DescribeProof.ClauseReads.PassedTyped
 import Whitefoot.DescribeProof.Returns.Statements
 import Whitefoot.OwnProofs.ExitTrace
@@ -279,6 +280,29 @@ theorem Run.selected (run : Run b env start received) :
   obtain ⟨rfl, rest⟩ := Prod.mk.inj (Option.some.inj (decl.symm.trans inst.declared))
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj rest
   exact ⟨offset, path, t, _, _, d, token, target, kind, name, binds, agrees, inst⟩
+
+/-- The binding and the operand reading must belong to the same token.
+Only the ordinary prefix is read as operands. The saved roots use the
+returning declaration's parameter names, including for a renamed call. -/
+theorem Run.references (run : Run b env start received) {site : CallSite} {places : CodePath → List Place}
+    (read : ∀ offset path (t : CallTarget),
+      EntryCalls.AtToken (R.params src) (R.source src) b.g.point offset path →
+      (R.params src).target b.g.point.fn offset = some t → t.kind = .supplied b.entry →
+      t.name = b.info.callee →
+      ∃ actual, (R.functions src).fn? t.name = some actual ∧ DescribesCall t actual site ∧
+        SelectsPaths places site ((b.passed.take t.params.length).map Prod.snd)) :
+    RefArgsRealized (R.functions src) places { site with callee := b.info.callee } b.passed := by
+  obtain ⟨offset, path, t, _, _, _, token, target, kind, name, binds, _⟩ := run.selected
+  obtain ⟨actual, known, call, selects⟩ := read offset path t token target kind name
+  obtain ⟨values, xs, pass, eq⟩ := binds
+  have vals : (b.passed.take t.params.length).map Prod.snd = values := by
+    rw [eq]
+    exact CallTarget.values_of_pass (t := t) pass
+  rw [vals] at selects
+  have bound : t.bindsValues values b.passed = true :=
+    CallTarget.bindsValues_iff.mpr ⟨xs, pass, eq⟩
+  rw [← name]
+  exact CallTarget.references known call selects bound
 
 theorem Run.named (run : Run b env start received) : run.sig.fn = b.info.callee := by
   obtain ⟨_, _, _, _, _, _, _, _, _, name, _, agrees, _⟩ := run.selected
