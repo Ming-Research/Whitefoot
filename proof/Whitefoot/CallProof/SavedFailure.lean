@@ -544,9 +544,88 @@ theorem savedFailureJoinRow (code : SourceCodeK) (pt : SourcePt) (act : ActId) (
     (noMove : partMove? pi.scope pi.stmt = none) :
     Code.rowAt code pt act = .finish (.join { pt with phase := 9 }) := by
   change sourceRowOf code.params code.source posInfo pt act = _
-  simp only [sourceRowOf, sourceRowWith, plain, fn, pos, listStage?, kind, String.reduceBEq, ↓reduceIte, noMove]
-  simp only [stmtRow, phase, kind, show ¬ leavePhase 0 ≤ 14 from by decide, starts, ↓reduceIte] <;> rfl
+  have stage : listStage? code.params code.source pt.fn pi.stmt pt.phase = none := by simp [listStage?, kind]
+  simp only [sourceRowOf, sourceRowWith, plain, fn, pos, stage, noMove]
+  simp only [stmtRow, phase, kind, show ¬ leavePhase 0 ≤ 14 from by decide, starts, ↓reduceIte] <;> simp [plain]
 
 #print axioms savedFailureJoinRow
+
+private theorem completesLog {objects : List ObjId} {jobs : List Pending}
+    (done : completeStatement m s objects = .ok (n, jobs)) :
+    JoinWrites.Log (fun p => p.overlaps q = false) m.trace n.trace ∧
+      n.strands = m.strands ∧ ∀ k ∈ jobs, ∃ o, k = .endOfLife o none := by
+  induction objects generalizing m n jobs with
+  | nil =>
+    simp only [completeStatement, Except.ok.injEq, Prod.mk.injEq] at done
+    obtain ⟨rfl, rfl⟩ := done
+    exact ⟨JoinWrites.Log.refl, rfl, by simp⟩
+  | cons o rest ih =>
+    simp only [completeStatement] at done
+    split at done
+    · contradiction
+    · rename_i u earlier ended
+      split at done
+      · contradiction
+      · rename_i v later tail
+        cases done
+        obtain ⟨log, strands, first⟩ := JoinWrites.endHandleLog (W := fun p => p.overlaps q = false) ended
+        obtain ⟨laterLog, laterStrands, added⟩ := ih tail
+        have begin := JoinWrites.Log.emit (W := fun p => p.overlaps q = false) (m := m) rfl s
+          [.atomicEnd o] (JoinWrites.quiet (by simp))
+        refine ⟨begin.trans (log.trans laterLog), laterStrands.trans (strands.trans (Machine.emit_strands _ _ _)),
+          fun k hk => ?_⟩
+        rcases List.mem_append.mp hk with h | h
+        · obtain ⟨o', recv, eq, receiver⟩ := first k h
+          exact ⟨o', (receiver rfl) ▸ eq⟩
+        · exact added k h
+
+/-- The atomic statement's completion touches no saved binding and queues
+only receiver-free ends of life. The forwarding frame and its redirect stay
+the same while the statement's holdings end. -/
+theorem savedFailureAtomicEnd {f : Frame P} {name : String} {next : P}
+    (root : q.root = .binding f.act name) (running : RunningFrame c env m s x f)
+    (step : stepAt c env m (.strand s) = some n)
+    (row : Code.rowAt c f.point f.act = .finish (.atomicEnd next)) :
+    LeavesResultAlone q m (.strand s) n ∧
+      ∃ y, n.strand? s = some y ∧ AtSink s y f next n ∧ y.redirect = x.redirect ∧
+        ∀ k ∈ y.pending, ∃ o, k = .endOfLife o none := by
+  obtain ⟨reach, _, here, empty, run, fs, frames⟩ := running
+  have eval : execRow x.reach (Code.rowAt c f.point f.act) m.store [] = .ok m.store [] (.atomicEnd next) := by
+    rw [row]
+    rfl
+  obtain ⟨raw, effects, control, done⟩ := ReplaySteps.rowNextOf step here empty run frames eval
+  simp only [applyControl] at control
+  split at control
+  · rename_i u jobs completion
+    obtain ⟨log, strands, added⟩ := completesLog (q := q) completion
+    cases control
+    let y : Strand P := { x with
+      steps := x.steps + 1
+      holding := []
+      readOnly := false
+      frames := { f with point := next } :: fs
+      pending := jobs ++ x.pending }
+    have sid := ReplaySteps.foundId here
+    have there : n.strand? s = some y := by
+      rw [done, ReplaySteps.commit_strand]
+      exact ReplaySteps.found here sid (by rw [Strands.setStrand_strands, strands, ReplaySteps.rowMachine_strands])
+    have frame : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
+    have frame' : { f with point := next } ∈ y.frames := List.mem_cons_self
+    have new := inFrame (f := { f with point := next }) frame'
+    have pending : ∀ k ∈ y.pending, ∃ o, k = .endOfLife o none := by
+      intro k hk
+      change k ∈ jobs ++ x.pending at hk
+      rw [empty, List.append_nil] at hk
+      exact added k hk
+    refine ⟨⟨?_, remainsLive root reach step here there (inFrame frame) new⟩,
+      y, there, ⟨y, there, run, rfl, by simp [y, frames], fun k hk => .inr (pending k hk)⟩, rfl, pending⟩
+    have trace : (ReplaySteps.rowMachine m x.id m.store []).trace = m.trace := by
+      simp only [ReplaySteps.rowMachine, PlaceFrame.trace_note, List.map_nil, Machine.emit_nil]
+    rw [trace] at log
+    rw [done]
+    exact logApart log
+  · contradiction
+
+#print axioms savedFailureAtomicEnd
 
 end Kernel.CallProof
