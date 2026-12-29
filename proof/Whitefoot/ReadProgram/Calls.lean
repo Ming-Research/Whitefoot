@@ -175,3 +175,92 @@ def resolvePath (I : ChapterInput) (rootTy : SRoot → Option Ty) (capture : Str
   return loc
 
 end Kernel.ReadProgram
+/-! ## Effects contributed by the statement itself [EFF-2] -/
+
+private def readsOf (ps : List CodePath) : List PathAccess :=
+  ps.map fun p => ⟨false, p⟩
+
+/-- The types along the newly written part of a borrow. A ring subscript
+reads the selected place even if the borrow goes on to select a field.
+A page selection reads its base's length. A segment captures its length
+only when the borrow ends there. -/
+private def formation (inv : Inventory) (base : CodePath) (t : Ty) (steps : List RStep) :
+    Option (List CodePath) := do
+  let mut ty := t
+  let mut path := base
+  let mut reads := []
+  let mut ring := false
+  let mut segment := false
+  for step in steps do
+    segment := false
+    match step with
+    | .index _ =>
+      match ty with
+      | .named (.prelude "Ring") .. => ring := true
+      | .named (.prelude "Segments") .. => segment := true
+      | _ => pure ()
+    | .page _ => reads := reads ++ [{ path with steps := path.steps ++ [.measure "len"] }]
+    | _ => pure ()
+    ty ← l3Step inv ty step
+    path := { path with steps := path.steps ++ [step] }
+  if ring then reads := reads ++ [path]
+  if segment then reads := reads ++ [{ path with steps := path.steps ++ [.measure "len"] }]
+  return reads
+
+/-- Passing a held reference repeats no selection its formation made. -/
+def PlaceScope.borrowReads (sc : PlaceScope) (p : PlaceW) : Option (List PathAccess) := do
+  let (t, mode, base) ← sc.binding p.base
+  let steps ← match mode, p.steps with
+    | .ref, .referent :: ss => some ss
+    | .ref, [] => some []
+    | .ref, _ => none
+    | .own, ss => some ss
+  let all := steps.getLast? == some (.field "all")
+  let below ← sc.steps t (if all then steps.dropLast else steps)
+  let ty ← below.foldlM (l3Step sc.inv) t
+  let captureAll := all && (rowOf sc.inv ty).subscript.contains .segmentOffset
+  let below ← if all && !captureAll then sc.steps t steps else some below
+  let paths ← base.paths.mapM fun root => do
+    let rs ← formation sc.inv root t below
+    if captureAll then return rs ++ [{ root with steps := root.steps ++ below ++ [.measure "len"] }]
+    return rs
+  return readsOf ((← sc.offsets steps) ++ paths.flatten)
+
+/-- At a generic instance OWN-16 can turn a written move into a copy. -/
+def PlaceScope.consumes (sc : PlaceScope) (tc : TypeCells Ty) (concrete : Bool) (p : PlaceW) : Option Bool := do
+  if !concrete then return true
+  let (t, m, _) ← sc.binding p.base
+  let steps ← sc.steps t (if m == .ref then p.steps.drop 1 else p.steps)
+  return !tc.copy (← steps.foldlM (l3Step sc.inv) t)
+
+private def PlaceScope.access (sc : PlaceScope) (p : PlaceW) (write : Bool) : Option (List PathAccess) := do
+  let places ← sc.read p
+  return readsOf places.offsets ++ places.paths.map fun q => ⟨write, q⟩
+
+/-- A boundary call contributes its row and by-value accesses separately
+in `exhibited`. Its reference formations are evaluated in the caller.
+Operations and constructors have no such boundary. -/
+def PlaceScope.contributions (sc : PlaceScope) (tc : TypeCells Ty) (concrete : Bool)
+    (hasBoundary : CallW → Bool) (s : Modules.StmtW) : Option (List PathAccess) := do
+  let mut out ← match s.kind with
+    | .assign p .. => sc.access p true
+    | .letDestr _ _ _ _ p moved => do
+      sc.access p (← if moved then sc.consumes tc concrete p else some false)
+    | _ => some []
+  for e in s.exprs do
+    let boundary := match e with
+      | .call c => hasBoundary c
+      | _ => false
+    for a in e.atoms do
+      match a with
+      | .lit .. => pure ()
+      | .borrow p => out := out ++ (← sc.borrowReads p)
+      | .read p | .move p =>
+        if !boundary then
+          let (_, m, _) ← sc.binding p.base
+          if m != .ref || !p.steps.isEmpty then
+            let write ← if a.isMove then sc.consumes tc concrete p else some false
+            out := out ++ (← sc.access p write)
+  return out
+
+end Kernel.ReadProgram
