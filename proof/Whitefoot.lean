@@ -1147,6 +1147,7 @@ import Whitefoot.Completion
 import Whitefoot.Naming
 import Whitefoot.Derivation
 import Whitefoot.DerivationStatements
+import Whitefoot.DerivationParts
 import Whitefoot.DerivationProof.Affine
 import Whitefoot.DerivationProof.Solve
 import Whitefoot.DerivationProof.FM
@@ -1157,6 +1158,7 @@ import Whitefoot.DerivationProof.Decide
 import Whitefoot.DerivationProof.Choice
 import Whitefoot.DerivationProof.Setwise
 import Whitefoot.DerivationProof.Compose
+import Whitefoot.DerivationProof.Parts
 import Whitefoot.DerivationProof.Evaluate
 import Whitefoot.ObligationProblem.TheoryProof
 import Whitefoot.ObligationProblem.LeafProof

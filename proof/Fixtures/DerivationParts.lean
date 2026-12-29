@@ -1,3 +1,4 @@
+import Whitefoot.DerivationParts
 import Fixtures.DerivationStatementChecks
 
 /-! # Parts of a completed DER-1 problem whose open pairs change -/
@@ -26,6 +27,12 @@ private def whole : Elab :=
   !(weak.refuted s) && !(part.ctx s).pairs.isEmpty && (whole.ctx s).pairs.isEmpty &&
     part.refuted s && whole.refuted s
 
+example : part.st.PartOf whole.st ∧ part.st.choices = [] := by
+  refine ⟨⟨List.Sublist.refl _, fun _ h => List.mem_cons_of_mem _ h,
+    fun _ h => h, fun _ h => h, fun _ h => h, ?_, fun _ h => h⟩, rfl⟩
+  intro d hd
+  exact ⟨d, hd, rfl⟩
+
 -- Here i is b[k], atom 4 is b[m], and atoms 5 and 6 are k and m.
 -- Only the open pair of reads of a makes the choice naming i near.
 private def joined : Choice := ⟨0, 7, 0, [], [[.le 1]]⟩
@@ -41,6 +48,22 @@ private def large : Elab :=
   (small.ctx s).near small.st.lits joined && !(large.ctx s).near large.st.lits joined &&
     small.refuted s
 
-#guard DerStatementCheck.orders.all fun s => large.refuted s
+#guard DerStatementCheck.orders.all fun s => !(large.refuted s)
+
+/-- Dropping the restriction on join choices loses agreement. -/
+theorem joins_change_refutation :
+    ¬ (∀ (s s' : Strategy) (q e : Elab), q.st.PartOf e.st →
+      q.refuted s = true → e.refuted s' = true) := by
+  intro h
+  have hp : small.st.PartOf large.st := by
+    refine ⟨List.Sublist.refl _, List.nil_subset _, fun _ m => m, fun _ m => m,
+      fun _ m => m, ?_, fun _ m => m⟩
+    intro d hd
+    exact ⟨d, hd, rfl⟩
+  have hs : small.refuted Strategy.canon = true := by decide +kernel
+  have hl : large.refuted Strategy.canon = false := by decide +kernel
+  have he := h Strategy.canon Strategy.canon small large hp hs
+  rw [hl] at he
+  cases he
 
 end DerPartCheck
