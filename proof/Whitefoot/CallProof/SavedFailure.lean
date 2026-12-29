@@ -802,4 +802,50 @@ theorem savedFailureThroughJoinAndScope {f : Frame P} {fs : List (Frame P)} {nam
 
 #print axioms savedFailureThroughJoinAndScope
 
+/-- When the post-join continuation takes the value directly, every step
+through the join and up to that row preserves the saved failure. -/
+theorem savedFailureThroughJoinToTake {f : Frame P} {fs : List (Frame P)} {name : String}
+    {ids : List StrandId} {sink : P} {waited last : Machine P}
+    {waitSources beforeTake : List StepSource} {place : Place} {v : Owned}
+    {T : Type} {copy : T → Bool} {ty : T}
+    (root : (x.reached place).root = .binding f.act name) (reach : Reaches c env (Machine.start c) m)
+    (here : m.strand? s = some x) (frames : x.frames = f :: fs) (empty : x.pending = [])
+    (mode : x.mode = .joining ids [] sink)
+    (children : ∀ i ∈ ids, ∃ child, m.strand? i = some child ∧ child.member = false ∧ child.resultTo = none)
+    (stored : m.store.get? (x.reached place) = some (.owned v))
+    (values : StartArgsAreValues c) (rows : ∀ u, Reaches c env (Machine.start c) u → RowsStayLocalIn c env u)
+    (wait : Confluence.Path (stepAt c env) m waitSources waited) (waitOther : ∀ src ∈ waitSources, src ≠ .strand s)
+    (join : stepAt c env waited (.strand s) = some n)
+    (path : Confluence.Path (stepAt c env) n beforeTake last)
+    (before : OnReturnPath c env n beforeTake last (BeforeReturnRow s))
+    (takes : TakesToReturn copy [(place, ty)] [] (Code.rowAt c sink f.act)) :
+    ResultUntouched c env m (waitSources ++ .strand s :: beforeTake) last (x.reached place) ∧
+      last.store.get? (x.reached place) = some (.owned v) ∧
+      ∀ y, last.strand? s = some y → y.pending = [] → ∀ after, stepAt c env last (.strand s) = some after →
+        (∃ store events, execRow y.reach (Code.rowAt c sink f.act) last.store [] = .ok store events (.ret [v])) ∧
+        CallerReceives x f v after := by
+  obtain ⟨waitAlone, _, finish⟩ := savedFailureAcrossJoin root reach here frames empty mode children values rows wait waitOther
+  obtain ⟨joinAlone, z, found, landed, run, same, pending⟩ := finish n join
+  have waitedReach := reach.trans (reaches_iff_path.mpr ⟨_, wait⟩)
+  have joinedReach := waitedReach.tail join
+  have afterJoin := (place_kept waitedReach join joinAlone).trans (keptValue reach stored wait waitAlone)
+  have atSink : AtSink s x f sink n := by
+    refine ⟨z, found, run, same, ?_, fun k hk => ?_⟩
+    · rw [landed, frames]
+      rfl
+    · rw [pending] at hk
+      cases hk
+  have releases : ∀ y, n.strand? s = some y → ∀ p walk, .release p walk ∈ y.pending →
+      p.overlaps (x.reached place) = false := by
+    intro y hy p walk mem
+    cases Option.some.inj (hy.symm.trans found)
+    rw [pending] at mem
+    cases mem
+  have tailAlone := resultUntouchedAtSink root joinedReach atSink releases values rows before
+  exact ⟨resultUntouchedAppend wait (.cons _ _ _ _ _ join path) waitAlone
+      ((untouchedCons join path).2 ⟨joinAlone, tailAlone⟩),
+    savedFailureReturnedAtSink root joinedReach atSink afterJoin takes releases values rows path before⟩
+
+#print axioms savedFailureThroughJoinToTake
+
 end Kernel.CallProof
