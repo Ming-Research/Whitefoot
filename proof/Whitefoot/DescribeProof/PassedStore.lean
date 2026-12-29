@@ -159,7 +159,7 @@ theorem passed_store {m : Machine SourcePt} (h : RunsAt w permits src env start 
   obtain ⟨boundary, p, of_g, hp, pname, inBody, own, _, written, table⟩ :=
     passed_parameter h.static body bind.distinct mem key (by rw [← point]; exact node) lookup entered param referent
   obtain ⟨targets, fit, kind, selectors, kept⟩ :=
-    passed_contents d rfl enter body inBody passed given.2.2.2.2.1
+    passed_contents d rfl enter body inBody passed given.2.2.2.2.1.1
   rw [name] at of_g
   have names : ReferenceNames.NamesAt (w.realized src env start received).run m.store f := by
     have held := FrameSteps.ready (ReferenceNames.nameTracking (w.realized src env start received).run) owned live

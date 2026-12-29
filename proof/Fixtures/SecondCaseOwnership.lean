@@ -133,7 +133,7 @@ private theorem callReached : Reaches secondCaseLowered {} start atCall := runTo
 
 private theorem parts : (lowered {}).run.Static ∧ (∀ m, (lowered {}).run.RealizesAt m) ∧
     ∀ m src n, (lowered {}).run.Carries m src n :=
-  SeqRun.realization_iff.mp (Realized.run_realizes (noMembers {}) (realizes {}))
+  (SeqRun.realization_iff (R := (lowered {}).run) (Realized.run_at.mpr (.refl _))).mp (Realized.run_realizes (noMembers {}) (realizes {}))
 
 private theorem arrivedAt {m : M} (reach : Reaches secondCaseLowered {} start m) : (lowered {}).run.Arrived m :=
   .of_past parts.1 (Realized.run_at.mpr reach) rfl (fun u _ => parts.2.1 u) fun u src v _ => parts.2.2 u src v

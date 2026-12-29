@@ -82,9 +82,9 @@ namespace SeqRun.EntryChecks
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
 
 theorem of_realizes {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
-    (h : R.RealizesOn on over)
+    (h : R.RealizesOn on over) (start : R.At (Machine.start R.code))
     (here : on (Machine.start R.code)) : R.EntryChecks :=
-  ⟨bodyChecks_of_realizes h, h.2.2.2.2.2.2.2.2.2.1, realized h, entryBody_of_realizes h here⟩
+  ⟨bodyChecks_of_realizes h, h.2.2.2.2.2.2.2.2.2.1, realized h, entryBody_of_realizes h start here⟩
 
 theorem agrees (real : R.EntryChecks) : R.AllAgree (Machine.start R.code) := by
   have point := real.point
@@ -167,12 +167,13 @@ theorem initial (real : R.EntryChecks) (here : R.At (Machine.start R.code)) : R.
 end SeqRun.EntryChecks
 
 /-- Full realization supplies the static checks, each source and each edge. -/
-theorem SeqRun.realization_iff {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} :
+theorem SeqRun.realization_iff {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
+    (start : R.At (Machine.start R.code)) :
     R.realizes ↔
       R.Static ∧ (∀ m, R.RealizesAt m) ∧ ∀ m src n, R.Carries m src n := by
   constructor
   · intro h
-    have entry := SeqRun.EntryChecks.of_realizes h trivial
+    have entry := SeqRun.EntryChecks.of_realizes h start trivial
     obtain ⟨_, _, apart, calls, tails, cover, writes, refs, _, _, ⟨_, results⟩, rows, ⟨walks, values⟩, edges, cells⟩ := h
     exact ⟨⟨entry, apart, calls, tails, cover, writes, refs, results, cells⟩,
       fun m => ⟨rows m trivial, walks m trivial, values m trivial⟩, fun m src n => edges m n src trivial⟩
@@ -180,9 +181,9 @@ theorem SeqRun.realization_iff {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : 
     exact checks.realizes (fun m _ => rows m) fun m src n _ => edges m src n
 
 theorem startAgrees : StartAgrees := fun _ _ _ _ _ _ reach =>
-  (SeqRun.EntryChecks.of_realizes reach.1 (Or.inr ⟨trivial, rfl⟩)).agrees
+  (SeqRun.EntryChecks.of_realizes reach.1 reach.2.2.1 (Or.inr ⟨trivial, rfl⟩)).agrees
 
 theorem startShares : StartShares := fun _ _ _ _ _ _ reach =>
-  (SeqRun.EntryChecks.of_realizes reach.1 (Or.inr ⟨trivial, rfl⟩)).shares
+  (SeqRun.EntryChecks.of_realizes reach.1 reach.2.2.1 (Or.inr ⟨trivial, rfl⟩)).shares
 
 end Kernel

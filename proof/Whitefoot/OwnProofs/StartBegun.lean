@@ -58,7 +58,7 @@ theorem start_checked (reach : R.Reached (Machine.start R.code : Machine P)) (bo
       (stackRootTy R.prog R.nodeOf [] (Machine.start R.code : Machine P).store) := by
   have real := reach.1
   have args := (realized real).args b body
-  have bound := bindings (SeqRun.EntryChecks.of_realizes real (Or.inr ⟨trivial, rfl⟩)) body
+  have bound := bindings (SeqRun.EntryChecks.of_realizes real reach.2.2.1 (Or.inr ⟨trivial, rfl⟩)) body
   have begun := start_begun reach body
   have values := args.values
   have apart := args.apart

@@ -412,7 +412,7 @@ example : beforeStart.strands.length = 1 ∧ beforeBegin.strands.length = 2 ∧
   decide +kernel
 
 private theorem fullParts : full.run.Static ∧ (∀ m, full.run.RealizesAt m) ∧ ∀ m src n, full.run.Carries m src n :=
-  SeqRun.realization_iff.mp (Realized.run_realizes (firstCase_memberFree firstCaseEnv) (firstCase_realizes firstCaseEnv))
+  (SeqRun.realization_iff (R := full.run) (Realized.run_at.mpr (.refl _))).mp (Realized.run_realizes (firstCase_memberFree firstCaseEnv) (firstCase_realizes firstCaseEnv))
 
 private theorem fullSource {m : Machine SourcePt} (reach : Reaches full.code full.env (Machine.start full.code) m) :
     full.run.Reached m :=

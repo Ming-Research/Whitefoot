@@ -1,7 +1,7 @@
 import Whitefoot.DescribeProof.CallPath
 import Whitefoot.DescribeProof.EntryRows
 import Whitefoot.DescribeProof.Others
-import Whitefoot.OwnProofs.PassedFits
+import Whitefoot.DescribeProof.Returns.EntryCopies
 
 /-!
 # The references a call passed, where its callee ends (part L8)
@@ -19,21 +19,6 @@ A frame ready to execute a row is read in its own activation
 -/
 
 namespace Kernel
-
-namespace CallWrites
-
-variable {C P Ty : Type} [Code C P] {m n : Machine P}
-
-theorem Direct.onRun (R : Realized C P Ty) (h : Direct R.code R.env m) : RunDirect R.run m :=
-  ⟨fun run => h.rows (Realized.run_running.mp run), h.drops⟩
-
-theorem DirectPath.onRun (R : Realized C P Ty) {s : StrandId} {d : Nat}
-    (path : DirectPath R.code R.env s d m n) : RunDirectPath R.run s d m n := by
-  induction path with
-  | refl => exact .refl _
-  | step _ _ _ src step deep direct _ ih => exact .step _ _ _ src step deep (direct.onRun R) ih
-
-end CallWrites
 
 namespace ClauseReads
 
@@ -170,7 +155,10 @@ theorem passed_to_end {m : Machine SourcePt} (h : LandsAt w permits src env star
         (callOffset e) i) :
     (∃ i, lastBind atEnd.trace (.binding k.act (entryName x)) = some (i, ts, v.support)) ∧
       refValid atEnd.trace (.binding k.act (entryName x)) = true ∧ v.counted ∧
-      CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts := by
+      CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts ∧
+      ∀ y, atEnd.strand? s = some y →
+          (∀ p ∈ ts ++ v.support.places, KeptRoot s y.holding k.act p.root) ∧
+          WaysKept.HeadsKept store atEnd.store v := by
   obtain ⟨under, n, later, below, callers, returns, after, frames, waits⟩ := ends.returns
   have runs₀ := h.earlier ex row.before
   have reach₀ := runs₀.reaches
@@ -184,7 +172,7 @@ theorem passed_to_end {m : Machine SourcePt} (h : LandsAt w permits src env star
   obtain ⟨owned₀, run₀⟩ := runs₀.owned
   have ownedₙ := (h.earlier ex returns.before).source
   have at₁ : UpTo (R.started src start received) env m n₁ := .of_path (reach₀.tail (s := .strand s) step)
-    ((CallScope.reaches_of_above (R := w.realized src env start received) path.above).trans
+    (path.reaches.trans
       (reaches_newest ex (returns.before.trans (List.suffix_cons m prior))))
   have from_ : (w.realized src env start received).run.StepFrom made s strand n₁ :=
     ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, (h.landed.upTo at₁).edge reach₀ (src := .strand s) step, step⟩
@@ -196,6 +184,7 @@ theorem passed_to_end {m : Machine SourcePt} (h : LandsAt w permits src env star
   have running := (Realized.run_running (R := w.realized src env start received)
     (m := n) (s := s) (st := under) (f := k)).mpr
     ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
+  have directPath := path
   have path := CallWrites.DirectPath.onRun (w.realized src env start received) path
   have began := CallWrites.callee_act from_ pending mode stack row.row point caller atNode last called path ownedₙ
     returns.running frames waits
@@ -206,8 +195,17 @@ theorem passed_to_end {m : Machine SourcePt} (h : LandsAt w permits src env star
     running resₙ began param given ht read
   have counted := h.counted n₁ at₁ ⟨r, []⟩ v
     ((Store.get?_root _ _).trans bound)
+  have runsₙ := h.earlier ex returns.before
+  have owned₁ : (w.realized src env start received).run.Reached n₁ := by
+    rcases UpTo.of_path (reach₀.tail (s := .strand s) step)
+        directPath.reaches with before | ⟨_, eq⟩
+    · exact (runsₙ.toLandsAt.before before).source
+    · exact eq ▸ runsₙ.source
   rw [began, Machine.afterRow_store]
-  exact ⟨kept.1, kept.2, counted, fits⟩
+  obtain ⟨_, begun, _⟩ := CallWrites.call_checked from_ owned₁ pending mode stack row.row point caller atNode last called
+    body
+  exact ⟨kept.1, kept.2, counted, fits, Returns.copy_heads begun directPath ownedₙ
+    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩ resₙ given ht kept.2⟩
 
 end ClauseReads
 end Kernel

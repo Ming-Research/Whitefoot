@@ -483,6 +483,7 @@ import Fixtures.RangesBelow
 import Fixtures.CallReach
 import Fixtures.SiblingArguments
 import Fixtures.RowCover
+import Fixtures.ReturnedStores
 import Fixtures.MemberReads
 import Fixtures.MemberBounds
 import Fixtures.MemberStores

@@ -18,8 +18,9 @@ valid where the callee ended (`passed_to_end`).
 chapter 7 has for them. Its callee has one name in the three views: of what
 chapter 7's event enters, of what chapter 9's node calls (`call_view`) and of
 what the symbolic code declares (`continuation_declared`), by `CalleesNamed`.
-That it is a function of the source follows from the row's own call and from
-the callee having no supplied declaration (`CalleeNames.source_of_undeclared`).
+That what the row's own call enters is a function of the source is a condition
+(`source`), which the callee having no supplied declaration gives
+(`CalleeNames.source_of_undeclared`).
 -/
 
 namespace Kernel
@@ -140,8 +141,8 @@ theorem call_sides (h : StaticPremises w permits src env start received) {made :
 /-- **A reference parameter that a return's clause reads through holds what the
 call passed, and is valid where the callee ended.** What it selects is of the
 type chapter 7 gives the referent's type, there and where the calling row
-ended. The callee has no supplied declaration; what a library function's
-return reads is `SuppliedReturnsReadThere`. -/
+ended. The call enters a function of the source (`source`); what a library
+function's return reads is `SuppliedReturnsReadThere`. -/
 theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
@@ -154,7 +155,9 @@ theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start 
     {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {st : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
-    (undeclared : R.declaration src info.callee = none)
+    (source : ∀ fa, w.nodeOf.node entry = some (fa, 0) →
+      EntryOf (R.params src) (R.source src) g.point.fn entry info.callee →
+        ∃ f ∈ (R.source src).fns, entry = entryOf f ∧ f.name = info.callee)
     (state : R.stateAt src (SPt.of g.point) = some st) {k : Frame SourcePt} {rs : List Owned}
     {atEnd : Machine SourcePt} (ends : CalleeEnds R src prior s g.act earlier k rs atEnd) {c : Stated}
     {tag : Option String} (hs : (c, tag) ∈ info.returnClauses) {u : ReadUse} (hu : u ∈ c.readUses)
@@ -163,7 +166,11 @@ theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start 
     (given : (u.root, v) ∈ passed) :
     refValid atEnd.trace (.binding k.act (entryName u.root)) = true ∧ v.counted ∧
       ∃ t ts, R.ownType src rty = some t ∧ v.targets = some ts ∧
-        CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts := by
+        CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts ∧
+        (∃ i, lastBind atEnd.trace (.binding k.act (entryName u.root)) = some (i, ts, v.support)) ∧
+        ∀ y, atEnd.strand? s = some y →
+          (∀ p ∈ ts ++ v.support.places, KeptRoot s y.holding k.act p.root) ∧
+          WaysKept.HeadsKept store atEnd.store v := by
   letI := R.bodyTypes src
   have refers : ((R.setting src).referent ty).isSome = true := by rw [referent]; rfl
   have plain : ∀ x ty k, (R.setting src).constant x = some (ty, k) → (R.setting src).referent ty = none :=
@@ -185,7 +192,7 @@ theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start 
   have viewed : w.views.name fa = calledName := CalleeNames.entry_name h.callees h.declarations enter enters
   obtain rfl : info.callee = calledName :=
     (h.callees.calls g.point fn j b node e fa ws at_ caller atNode last called q before info after into).trans viewed
-  obtain ⟨f, hf, begins, named⟩ := CalleeNames.source_of_undeclared h.declarations undeclared enters
+  obtain ⟨f, hf, begins, named⟩ := source fa enter enters
   have name : f.name = w.views.name fa := named.trans viewed.symm
   have point : entry.fn = f.name := by rw [begins]; exact (Formed.entry_point f).1
   have callee_name : info.callee = f.name := named.symm
@@ -237,7 +244,7 @@ theorem read_passed {m : Machine SourcePt} (h : LandsAt w permits src env start 
   have own : ((R.setting src).referent ty).bind (R.ownType src) = some p.type :=
     decls u.root ty p.type .ref rooted (StructuralRow.param_decl bound.distinct (List.mem_of_getElem? inBody))
   rw [referent] at own
-  exact ⟨done.2.1, done.2.2.1, p.type, ts, own, targets, done.2.2.2⟩
+  exact ⟨done.2.1, done.2.2.1, p.type, ts, own, targets, done.2.2.2.1, done.1, done.2.2.2.2⟩
 
 end ClauseReads
 end Kernel
