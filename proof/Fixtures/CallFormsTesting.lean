@@ -322,6 +322,37 @@ fn main() -> status: std::process::ExitStatus pure {
 #eval expectNone "a discarded call that takes a part" (ends partArgument
   [("shared_new", [u8], []), ("release", [sharedU8], [])] 4 (also := allEnded 1))
 
+/-- A call statement of a function the program writes, whose result owns a cell
+or a handle: the result has a slot of its own, which the statement's end
+releases [GRAM-13, STOR-3]. -/
+def writtenResult (type made : String) : String := "fn make() -> made: " ++ type ++ " pure {
+  return " ++ made ++ ";
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  make();
+  return std::process::exit_status(code: 4_u8);
+}
+"
+
+/-- The walk of each result a call statement drops. -/
+private def releasingResults (prm : RowParams) : RowParams :=
+  { prm with discarded := fun _ g => some (g.resultTypes.map fun _ => Owned.handles) }
+
+private def writtenBox := writtenResult "Box<u64>" "box_new::<u64>(value: 7_u64)"
+private def writtenHandle := writtenResult "Shared<u8>" "shared_new::<u8>(value: 7_u8)"
+
+#eval expectNone "a call statement drops a written function's box" <|
+  checkEnd writtenBox [("box_new", [.int 64 false], [])] 4 (typed := releasingResults)
+#eval expectNone "a call statement drops a written function's handle" <|
+  let env := answering [(([], 0), statusV 4)]
+  match (link writtenHandle (news 1) [] env (typed := releasingResults)).map fun l => Kernel.run l.code env 4000 with
+  | some (.ended h m) => problem (statusOf h == some 4 && allEnded 1 m) "the object outlives the statement"
+  | _ => ["the run does not end"]
+-- Parameters that give no release leave the result no place, and the callee's return stops.
+#guard (stops writtenBox [("box_new", [.int 64 false], [])]).contains whyResultReleaseWork
+#guard (stops writtenHandle (news 1)).contains whyResultReleaseWork
+
 /-! ## Host calls whose outcome the statement tests
 
 The programs below name functions no compiler links, or a boundary the
