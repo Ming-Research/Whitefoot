@@ -27,7 +27,7 @@ private theorem unchanged_member {r ver : String} {d : FormalReads}
   · exact root
   have hold := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp
     (List.all_eq_true.mp (Bool.and_eq_true_iff.mp kept).2 _ next)).1).1
-  have here := List.all_eq_true.mp hold (r, ver) root
+  have here := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hold).2 (r, ver) root
   have known : entering.known.any (·.1 == r) = true :=
     List.any_eq_true.mpr ⟨(r, d), known_of_formal formal, by simp⟩
   have outside : r ∉ h.overlayRoots := by
@@ -227,7 +227,7 @@ theorem observations_at_header {code : SrcCode σ} {derives : State σ → Oblig
     exact (formed_into formed state).1 p acts next st at_
   have wi := (Grows.acts laws (wf p st at_) valid).two
   have one := acts_once laws (Extend.wellFormed_iff.mp (wf p st at_)) valid (once p st at_)
-  obtain ⟨_, _, first⟩ := DescribeProof.Headers.runs_from_first covered laws sound headers formed into
+  obtain ⟨_, _, first, _⟩ := DescribeProof.Headers.runs_from_first covered laws sound headers formed into
     enter state front ok.1.1.2 run rfl w given
   obtain ⟨v, hv, raw, keeps, _, own⟩ := given
   refine observation_edges derives laws front wi one ok.1.1.2 ?_ ok.2.2 first.covers
