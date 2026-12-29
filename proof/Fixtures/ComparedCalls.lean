@@ -114,9 +114,13 @@ def site (x y : String) : CallSite :=
 
 def callee (row : EffRow) : Boundary FTy Clause := bnd [refP "a", refP "b", valP "i", valP "j"] row
 
+section Decided
+
+variable {α β : Type} [DecidableEq α] [TypeSys α] [ContractReads β]
+
 /-- Whether the compared effects of a call are apart in the store: the pairs
 `ArgumentsApart.apart` speaks of, or every pair where `every`. -/
-def pairsApart (every : Bool) (r : Realization FTy Nat) (m : Machine Nat) (s : CallSite) (b : Boundary FTy Clause) :
+def pairsApart (every : Bool) (r : Realization α Nat) (m : Machine Nat) (s : CallSite) (b : Boundary α β) :
     Bool :=
   (comparedPairs (callAccesses b s.args) (footprint b s.args) (keySetReads s)).all fun (x, y) =>
     !(x.access.write || y.access.write) ||
@@ -126,14 +130,12 @@ def pairsApart (every : Bool) (r : Realization FTy Nat) (m : Machine Nat) (s : C
 
 /-! ### The judgment of the store, decided -/
 
-section Decided
-
-variable {r : Realization FTy Nat} {m : Machine Nat} {s : CallSite} {b : Boundary FTy Clause}
+variable {r : Realization α Nat} {m : Machine Nat} {s : CallSite} {b : Boundary α β}
   {args : List (String × Held)}
 
 /-- No place `y` writes covers the storage a part of `x`'s path ends at, where
 both stand. -/
-def clear (r : Realization FTy Nat) (m : Machine Nat) (x y : CallEffect) : Bool :=
+def clear (r : Realization α Nat) (m : Machine Nat) (x y : CallEffect) : Bool :=
   !y.access.write || !r.standsAt m frame "main" 0 y.access.path ||
     (List.range (x.access.path.steps.length + 1)).all fun n =>
       !r.standsAt m frame "main" 0 (x.access.path.upTo n) ||
@@ -141,13 +143,13 @@ def clear (r : Realization FTy Nat) (m : Machine Nat) (x y : CallEffect) : Bool 
           (r.placesAt m frame "main" 0 y.access.path).all fun q => !q.covers z.storage
 
 /-- `ArgumentsApart.around`, decided. -/
-def aroundHolds (r : Realization FTy Nat) (m : Machine Nat) (s : CallSite) (b : Boundary FTy Clause) : Bool :=
+def aroundHolds (r : Realization α Nat) (m : Machine Nat) (s : CallSite) (b : Boundary α β) : Bool :=
   (comparedPairs (callAccesses b s.args) (footprint b s.args) (keySetReads s)).all fun x =>
     clear r m x.1 x.2 && clear r m x.2 x.1
 
 /-- What `x` has below the length, where its path ends in a range, is apart
 from what `y` selects and covers no storage a part of `y`'s path ends at. -/
-def belowApart (r : Realization FTy Nat) (m : Machine Nat) (x y : CallEffect) : Bool :=
+def belowApart (r : Realization α Nat) (m : Machine Nat) (x y : CallEffect) : Bool :=
   !(x.access.write || y.access.write) ||
     (r.belowAt m frame "main" 0 x.access.path).all fun X => X.places.all fun p =>
       (!r.standsAt m frame "main" 0 y.access.path || (r.selectedAt m frame "main" 0 y.access.path).all fun Y =>
@@ -158,16 +160,16 @@ def belowApart (r : Realization FTy Nat) (m : Machine Nat) (x y : CallEffect) : 
           (r.selectedAt m frame "main" 0 (y.access.path.upTo n)).all fun z => !p.covers z.storage
 
 /-- `ArgumentsApart.below`, decided. -/
-def belowHolds (r : Realization FTy Nat) (m : Machine Nat) (s : CallSite) (b : Boundary FTy Clause) : Bool :=
+def belowHolds (r : Realization α Nat) (m : Machine Nat) (s : CallSite) (b : Boundary α β) : Bool :=
   (comparedPairs (callAccesses b s.args) (footprint b s.args) (keySetReads s)).all fun x =>
     belowApart r m x.1 x.2 && belowApart r m x.2 x.1
 
-instance (val : Valuation) (v : String) (z : Int) (s : RStep) (t : StepR FTy) : Decidable (PositionIs val v z s t) := by
+instance (val : Valuation) (v : String) (z : Int) (s : RStep) (t : StepR α) : Decidable (PositionIs val v z s t) := by
   unfold PositionIs
   split <;> infer_instance
 
 /-- `ArgumentsApart.positions`, decided. -/
-def positionsHold (r : Realization FTy Nat) (m : Machine Nat) (s : CallSite) (b : Boundary FTy Clause)
+def positionsHold (r : Realization α Nat) (m : Machine Nat) (s : CallSite) (b : Boundary α β)
     (args : List (String × Held)) : Bool :=
   (List.range s.args.length).all fun k =>
     match (s.args[k]? : Option CallArg), ((args.map (·.2))[k]? : Option Held) with

@@ -1,6 +1,8 @@
 import Fixtures.SuppliedCallStates
 import Whitefoot.SuppliedConditions
 import Whitefoot.StateCallsAgree
+import Whitefoot.StateTypesProof
+import Fixtures.ComparedCalls
 
 /-!
 # What is refused of calls of library and host functions, and what they rest on (#2023)
@@ -271,6 +273,107 @@ private def appendEntry (source : String) : Option Bool := do
 
 #guard appendEntry "b" == some true
 #guard appendEntry "a" == some false
+
+section LinkedComparisons
+
+local instance : DecidableEq Ty := Ty.decEq
+local instance : TypeSys Ty := L3.typeSys (Inventory.of []) (fun _ _ _ => [])
+
+open ComparedCalls (frame pairsApart aroundHolds belowHolds positionsHold argumentsApart_of)
+open StateProof.ComparedCalls (chosen comparedApart_of_apart)
+
+/-- All fields of `CallViewsAgree` for these write-only rows. -/
+private def windowDeclaration (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause) : Bool :=
+  letI : DecidableEq p.setting.Ty := inferInstanceAs (DecidableEq MT)
+  decide (sig.params.map (·.1) = b.params.map (·.name)) &&
+    decide (∀ q ∈ sig.params, ∀ a ∈ b.params, q.1 = a.name → q.2.2 = (a.mode != .owned)) &&
+    decide (∀ q ∈ sig.params, ∀ a ∈ b.params, q.1 = a.name →
+      (if q.2.2 then p.setting.referent q.2.1 else some q.2.1) = some (MT.owned a.type)) &&
+    (p.rows (· == .reads) sig.fn).isEmpty && (b.rowEntries .reads).isEmpty &&
+    decide ((p.setting.rowWrites sig.fn).map (fun w => (w.1, w.2.rowTokens)) =
+      (b.rowEntries .writes).map fun e => (e.1, some e.2)) &&
+    b.regionsRead p.setting sig.fn &&
+    decide (∀ a ∈ b.params, a.mode ≠ .owned → ∀ path ∈ sig.contractPaths a.name, path ∈ b.contractPaths a.name)
+
+private theorem windowDeclaration_sound {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
+    (h : windowDeclaration p sig b = true) : CallViewsAgree sig.fn sig MT.owned b := by
+  simp only [windowDeclaration, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨names, modes⟩, types⟩, reads⟩, none_⟩, writes⟩, regions⟩, clauses⟩ := h
+  refine ⟨names, modes, types, fun x => ?_, writes, regions, clauses⟩
+  have empty : p.setting.rowPaths sig.fn x = [] := by
+    change ((p.rows (· == .reads) sig.fn).filterMap fun (r, w) => if r == x then some w else none) = []
+    rw [reads]
+    rfl
+  rw [empty, none_]
+  rfl
+
+private def callerView (p : Prog) : Realization Ty Nat where
+  site _ := some ("main", 0)
+  entry _ := none
+  states _ _ := {
+    tc := p.input.cells, opened := [], pr := fun _ => false
+    resolve := fun path => do
+      let steps ← path.steps.mapM fun s => match s with
+        | .measure "len" => some (StepR.measure Layout.len)
+        | .measure "cap" => some (.measure Layout.cap)
+        | .part w => some (.part slots1 w)
+        | _ => none
+      return .path ⟨path.root, steps⟩ }
+  val _ _ _ := 0
+  variantOf _ _ := none
+  okTag := 0
+  errTag := 1
+
+private def judged (r : Realization Ty Nat) (m : Machine Nat) (site : CallSite) (b : Boundary Ty RelClause)
+    (args : List (String × Held)) : Bool :=
+  pairsApart false r m site b && aroundHolds r m site b && belowHolds r m site b && positionsHold r m site b args
+
+private theorem entry_of_judgment {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
+    {m : Machine Nat} {site : CallSite} {args : List (String × Held)} {s : Store}
+    {roots : List (RootEntry p.setting.toRelSetting)}
+    (decl : windowDeclaration p sig b = true) (ok : judged (callerView p) m site b args = true)
+    (paths : (comparisonParts p.setting sig s roots).any (chosen (callerView p) m frame "main" 0 site b) = true) :
+    CallViewsAgree sig.fn sig MT.owned b ∧ comparedApart p.setting sig s roots = true :=
+  ⟨windowDeclaration_sound decl, comparedApart_of_apart (σ := p.setting) (sig := sig)
+    (argumentsApart_of (r := callerView p) (m := m) (s := site) (b := b) (args := args) ok) paths⟩
+
+private def refArg (x : String) (i : Nat) : CallArg := .ref [⟨.binding (binderName x [i]), []⟩]
+
+/-- Use the store of the very row calling this instance, and the
+bindings installed by it. The fixture valuation and targets are constant,
+so only the store and activation are needed from the caller. -/
+private def linkedComparison (p : Prog) (idx : Nat) (site : CallSite) : Option (Bool × Bool × Bool × Bool) := do
+  let l ← p.linked
+  let d ← p.declared l.src site.callee
+  let sig := d.sig site.callee
+  let b := (← p.spec? site.callee).fn.boundary
+  let ms := p.run l
+  let (before, args) ← ms.findSome? fun m => (readyOf m).findSome? fun (s, f) =>
+    match rowOf l m s f with
+    | some (.ok _ _ (.call pt args ..)) =>
+      if pointOf pt == suppliedPt idx && f.act == frame.act then some (m.store, args) else none
+    | _ => none
+  let (m, s, f) ← ms.findSome? fun m =>
+    ((readyOf m).find? fun (_, f) => f.point == suppliedPt idx).map fun (s, f) => (m, s, f)
+  let a := arrivalRead p.setting ValidityDigest.ofTrace referentBinding none s f m
+  let roots := (entryFrame p.setting sig a).roots
+  guard (roots.length == sig.params.length && roots.all fun e =>
+    args.contains (e.name, e.held) && (e.held.sel?.isNone ||
+      (args.contains (entryName e.name, e.held) && m.store.get? (.binding f.act (entryName e.name)) == some e.held)))
+  let input : Machine Nat := { store := before }
+  let parts ← comparisonParts p.setting sig a.entry roots
+  guard (parts.any (·.contractRead) && parts.any (·.writes))
+  return (windowDeclaration p sig b, judged (callerView p) input site b args,
+    chosen (callerView p) input frame "main" 0 site b parts, comparedApart p.setting sig a.entry roots)
+
+#guard linkedComparison (placing 1) 1
+  { callee := "place_back#1", args := [refArg "w" 0, .byValue false none [] "7"] } == some (true, true, true, true)
+#guard linkedComparison (appending "b") 2
+  { callee := "append#2", args := [refArg "a" 0, refArg "b" 1] } == some (true, true, true, true)
+#guard linkedComparison (appending "a") 2
+  { callee := "append#2", args := [refArg "a" 0, refArg "a" 0] } == some (true, false, true, false)
+
+end LinkedComparisons
 
 /-- Whether each run of a definition does what its table row says
 (`rowExecuted`), with its store at the return as `alter` gives it. -/
