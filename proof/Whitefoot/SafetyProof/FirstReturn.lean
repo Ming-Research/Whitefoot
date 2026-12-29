@@ -103,6 +103,26 @@ theorem Edge.returnWork
   · exact edge.emptyReturn lookup frames v old
   · exact fresh v hv old
 
+/-- An inherited copy can change the path, but its root is still a binding. -/
+theorem Edge.reachedBinding
+    (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
+    (lookup : b.strand? y = some child) {p : Place}
+    (root : ∃ a name, p.root = .binding a name) :
+    ∃ act name, (child.reached p).root = .binding act name := by
+  obtain ⟨a, name, binding⟩ := root
+  have copies := copy_origins (edge.reached.tail (s := .strand s) edge.step) child
+    (List.mem_of_find?_eq_some lookup)
+  unfold Strand.reached Place.redirectBy
+  rw [Strand.reach_redirect]
+  cases hit : child.redirect.find? (fun (c, _) => c.covers p) with
+  | none => exact ⟨a, name, binding⟩
+  | some pair =>
+    obtain ⟨cell, dst⟩ := pair
+    obtain ⟨z, i, _, eq, _⟩ := copies.owner _ (List.mem_of_find?_eq_some hit)
+    change dst = copyPlace (z.id, 0) i at eq
+    subst dst
+    exact ⟨(z.id, 0), copyName i, rfl⟩
+
 /-- A scope release from a binding still reaches a binding on a hit,
 including an inherited redirect. -/
 theorem Edge.releaseBinding
@@ -110,19 +130,8 @@ theorem Edge.releaseBinding
     (lookup : b.strand? y = some child) {p : Place}
     (root : ∃ a name, p.root = .binding a name) :
     ({kind := .consume, place := child.reached p} : Access).admitted child.writes = true := by
-  obtain ⟨a, name, binding⟩ := root
-  have copies := copy_origins (edge.reached.tail (s := .strand s) edge.step) child
-    (List.mem_of_find?_eq_some lookup)
-  unfold Strand.reached Place.redirectBy
-  rw [Strand.reach_redirect]
-  cases hit : child.redirect.find? (fun (c, _) => c.covers p) with
-  | none => simp [Access.admitted, binding]
-  | some pair =>
-    obtain ⟨cell, dst⟩ := pair
-    obtain ⟨z, i, _, eq, _⟩ := copies.owner _ (List.mem_of_find?_eq_some hit)
-    change dst = copyPlace (z.id, 0) i at eq
-    subst dst
-    rfl
+  obtain ⟨_, _, binding⟩ := edge.reachedBinding lookup root
+  simp [Access.admitted, binding]
 
 end Kernel.MemberEntry
 

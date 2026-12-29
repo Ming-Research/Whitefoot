@@ -245,12 +245,20 @@ theorem objectHome {code : Started SiteCode} {child : Strand SourcePt}
   rcases writes with ⟨o, next, rfl⟩ | ⟨kind, walk, value, next, rfl⟩ <;>
     exact MemberEntry.objectTarget path
 
-theorem wholeAfterRedirect {R : Reader} {src : SourceProgram} {start : EntryStart}
+/-- A machine-level family can select a payload even for an empty
+source path. This example makes no source acceptance claim. -/
+example :
+    let p := Place.binding ([], 0) "x"
+    let family : CellPlaces := { toPlace := p, elements := some { steps := [] } }
+    (p.redirectBy [(family, copyPlace ([0], 0) 0)]).path = [0, 0] := by
+  rfl
+
+theorem rootAfterRedirect {R : Reader} {src : SourceProgram} {start : EntryStart}
     {received : start.Formed} {env : Env} {m u b : Machine SourcePt} {s y : StrandId}
     {child : Strand SourcePt} {k : MemberKey}
     (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
     (lookup : b.strand? y = some child) (a : ActId) (x : String) :
-    ∃ act name, child.reached (Place.binding a x) = Place.binding act name :=
-  edge.reachedBinding lookup a x
+    ∃ act name, (child.reached (Place.binding a x)).root = .binding act name :=
+  edge.reachedBinding lookup ⟨a, x, rfl⟩
 
 end Probe.FirstLaunch

@@ -5,6 +5,11 @@ import Whitefoot.SafetyProof.SourceValues
 namespace Kernel.MemberEntry
 open CallProof
 
+/-- A family redirect may select a path inside a copy. Check the actual
+slot in the store used for the handle write. -/
+def ObjectSlot (t : Store) (p : Place) (o : ObjId) : Prop :=
+  t.placeExists p = true ∧ FitsWrite t p (.owned (.handle o))
+
 /-- Data at a completed cut. Host values and handle counts are obtained
 from the original execution, and waiting and tail controls are excluded
 by the source and the launch. -/
@@ -19,10 +24,9 @@ def ControlOperands (R : Reader) (src : SourceProgram) (b : Machine SourcePt)
       ({ kind := .consume, place := child.reached x.1 } : Access).admitted child.writes = true
   | .create kind _ value dest _ =>
     let o := (f.origin, (b.counts f.origin).creations)
-    Writable (t.setRoot (kind.root o) (some (.owned value))) child.writes
-      (child.reached dest) (.owned (.handle o))
+    ObjectSlot (t.setRoot (kind.root o) (some (.owned value))) (child.reached dest) o
   | .share o dest _ =>
-    Writable t child.writes (child.reached dest) (.owned (.handle o))
+    ObjectSlot t (child.reached dest) o
   | .host fn _ false dest ps _ =>
     ∃ sig ty written targets, R.declaration src fn = some (sig, ty, written) ∧
       hostTargets? (R.setting src) (R.hostArguments src f.point f.act t)
@@ -50,6 +54,21 @@ def CutOperands (R : Reader) (src : SourceProgram) (b : Machine SourcePt)
 variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
   {env : Env} {permits : HostPermits} {m u b : Machine SourcePt} {s y : StrandId} {k : MemberKey}
   {child : Strand SourcePt} {f : Frame SourcePt}
+
+private theorem Edge.handleWrite
+    (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
+    (lookup : b.strand? y = some child) {pt : SourcePt} {act : ActId} {dest : Place}
+    {t : Store} {o : ObjId}
+    (home : ∃ x, dest = Place.binding act x ∨ ∃ w : MemberAt,
+      pt.caller = some (.member w) ∧ dest = Place.binding (w.home act x) x)
+    (slot : ObjectSlot t (child.reached dest) o) :
+    Writable t child.writes (child.reached dest) (.owned (.handle o)) := by
+  have root : ∃ a x, dest.root = .binding a x := by
+    rcases home with ⟨x, rfl | ⟨w, _, rfl⟩⟩
+    · exact ⟨act, x, rfl⟩
+    · exact ⟨w.home act x, x, rfl⟩
+  obtain ⟨_, _, binding⟩ := edge.reachedBinding lookup root
+  exact ⟨slot.1, by simp [Access.admitted, binding], slot.2⟩
 
 private theorem Edge.frameInputs
     (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
@@ -105,7 +124,7 @@ private theorem Edge.frameInputs
     · exact h x mem root
   case create =>
     simp only [ControlReady, Machine.afterRow_counts, Machine.afterRow_store]
-    exact h
+    exact edge.handleWrite (pt := f.point) (act := f.act) lookup (objectTarget path) h
   case share =>
     obtain ⟨_, stored⟩ := shareSource path
     have id := strand?_id lookup
@@ -113,7 +132,7 @@ private theorem Edge.frameInputs
     · rw [id]
       exact edge.shareCount stored t events
     · rw [Machine.afterRow_store]
-      exact h
+      exact edge.handleWrite (pt := f.point) (act := f.act) lookup (objectTarget path) h
   case input => exact (edge.noInput checks tells lookup frames path).elim
   case host _ _ waits _ _ _ =>
     cases waits
@@ -199,7 +218,7 @@ theorem createBinding {kind : ObjKind} {walk : Owned → List ObjId} {value : Ow
     (x : String) (target : child.reached dest = Place.binding (y, 0) x) :
     CutOperands R src (ms (j+1)) child f t (.finish (.create kind walk value dest next)) := by
   simp only [CutOperands, ControlOperands, target]
-  apply bindingSlot
+  refine ⟨FirstAccess.binding_there ?_ x, rfl⟩
   rw [FrameStep.setRoot_acts]
   exact activeAt L batch path
 
@@ -211,7 +230,7 @@ theorem shareBinding {o : ObjId}
     (x : String) (target : child.reached dest = Place.binding (y, 0) x) :
     CutOperands R src (ms (j+1)) child f t (.finish (.share o dest next)) := by
   simp only [CutOperands, ControlOperands, target]
-  exact bindingSlot (activeAt L batch path) _ _ _
+  exact ⟨FirstAccess.binding_there (activeAt L batch path) x, rfl⟩
 
 /-- Both the result and each argument can be whole bindings. Repeated
 destinations are allowed, and each put preserves the activation used

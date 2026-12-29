@@ -5,48 +5,55 @@ import Whitefoot.OwnProofs.CutRow
 
 namespace Kernel.MemberEntry
 
+def ObjectTarget (pt : SourcePt) (act : ActId) : Control SourcePt → Prop
+  | .create _ _ _ dest _ | .share _ dest _ =>
+    ∃ x, dest = Place.binding act x ∨ ∃ w : MemberAt,
+      pt.caller = some (.member w) ∧ dest = Place.binding (w.home act x) x
+  | _ => True
+
 namespace ShareRead
 
-private def Needs (has : ObjId → Prop) : Control SourcePt → Prop
-  | .share o .. => has o
+private def Needs (home : String → ActId) (has : ObjId → Prop) : Control SourcePt → Prop
+  | .share o d _ => has o ∧ ∃ x, d = Place.binding (home x) x
+  | .create _ _ _ d _ => ∃ x, d = Place.binding (home x) x
   | _ => True
 
 /-- On a path to a share, operand evaluation may consume but cannot
 install the handle. The selecting read supplies the exact object. -/
-private inductive Before : Row SourcePt → Prop
-  | apart {row} : RowFinishes (Needs fun _ => False) row → Before row
-  | read (p : Place) (k : Held → Row SourcePt) : (∀ h, Before (k h)) → Before (.read p k)
+private inductive Before (home : String → ActId) : Row SourcePt → Prop
+  | apart {row} : RowFinishes (Needs home fun _ => False) row → Before home row
+  | read (p : Place) (k : Held → Row SourcePt) : (∀ h, Before home (k h)) → Before home (.read p k)
   | consume (p : Place) (k : Held → Row SourcePt) {mark : Bool} :
-      (∀ h, Before (k h)) → Before (.consume p k mark)
+      (∀ h, Before home (k h)) → Before home (.consume p k mark)
   | select (p : Place) (k : Held → Row SourcePt) :
-      (∀ h, RowFinishes (Needs fun o => h = .owned (.handle o)) (k h)) → Before (.read p k)
+      (∀ h, RowFinishes (Needs home fun o => h = .owned (.handle o)) (k h)) → Before home (.read p k)
 
-private theorem related : OperandRelation (fun row (_ : Row SourcePt) => Before row) where
+private theorem related (home : String → ActId) : OperandRelation (fun row (_ : Row SourcePt) => Before home row) where
   outside := fun why => .apart (.outside why)
   read := fun p k _ h => .read p k h
   consume := fun p k _ _ h => .consume p k h
 
-private theorem object (op : ObjectOp) (h : Held) (d : Place) (n : SourcePt) :
-    Before (op.apply h d n) := by
+private theorem object (op : ObjectOp) (h : Held) (act : ActId) (x : String) (n : SourcePt) :
+    Before (fun _ => act) (op.apply h (Place.binding act x) n) := by
   cases op <;> cases h <;> first
     | exact .apart (.outside _)
-    | exact .apart (.finish _ trivial)
+    | exact .apart (.finish _ ⟨x, rfl⟩)
     | (refine .select _ _ ?_
        intro v
        cases v with
-       | owned x => cases x <;> first | exact .outside _ | exact .finish _ rfl
+       | owned val => cases val <;> first | exact .outside _ | exact .finish _ ⟨rfl, x, rfl⟩
        | _ => exact .outside _)
 
 private theorem atom {prm : RowParams} {src : Source} {act : ActId} {scope : List (String × String)}
-    {fuel : Nat} {a : Tree} {op : ObjectOp} {d : Place} {n : SourcePt} :
-    Before (withAtom prm src act scope fuel a fun h => op.apply h d n) :=
-  (related.operands prm src act scope fuel).1 a _ (fun h => op.apply h d n) (fun h => object op h d n)
+    {fuel : Nat} {a : Tree} {op : ObjectOp} {x : String} {n : SourcePt} :
+    Before (fun _ => act) (withAtom prm src act scope fuel a fun h => op.apply h (Place.binding act x) n) :=
+  ((related fun _ => act).operands prm src act scope fuel).1 a _ (fun h => op.apply h (Place.binding act x) n) (fun h => object op h act x n)
 
-private abbrev Quiet := RowFinishes (Needs fun _ => False)
+private abbrev Quiet (act : ActId) := RowFinishes (Needs (fun _ => act) fun _ => False)
 
 private theorem hold (mk : SourcePt → List Passed → SourcePt) (prm : RowParams) (src : Source)
     (pt : SourcePt) (act : ActId) (pi : PosInfo) (m : PartMove) (second : Nat) :
-    Quiet (holdRow mk prm src pt act pi m second) := by
+    Quiet act (holdRow mk prm src pt act pi m second) := by
   unfold holdRow
   split
   · exact .outside _
@@ -60,8 +67,8 @@ private theorem hold (mk : SourcePt → List Passed → SourcePt) (prm : RowPara
 
 -- Follow operand evaluation only on the object branches. The other
 -- branches have no share control, regardless of what they write.
-private theorem branches {c : Prop} [Decidable c] {a b : Row SourcePt}
-    (yes : c → Before a) (no : ¬ c → Before b) : Before (if c then a else b) := by
+private theorem branches {home : String → ActId} {c : Prop} [Decidable c] {a b : Row SourcePt}
+    (yes : c → Before home a) (no : ¬ c → Before home b) : Before home (if c then a else b) := by
   split
   · exact yes ‹_›
   · exact no ‹_›
@@ -113,20 +120,20 @@ local macro "share_cases" : tactic => `(tactic|
 set_option maxHeartbeats 5000000 in
 private theorem statement (mk : SourcePt → List Passed → SourcePt) (prm : RowParams) (src : Source)
     (info : PosLookup) (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) :
-    Before (stmtRow mk prm src info pt act f pi) := by
+    Before (fun _ => act) (stmtRow mk prm src info pt act f pi) := by
   simp only [stmtRow, routeReturn, callRow, updateRow, takeUpdated]
   refine branches (fun _ => ?_) (fun _ => ?_)
   share_cases
 
 private theorem listed (mk : SourcePt → List Passed → SourcePt) (prm : RowParams) (src : Source)
     (pt : SourcePt) (act : ActId) (pi : PosInfo) (es : List Tree) (i : Nat) (second : Bool) :
-    Before (listRow mk prm src pt act pi es i second) := by
+    Before (fun _ => act) (listRow mk prm src pt act pi es i second) := by
   unfold listRow
   simp only [callRow]
   share_cases
 
 private theorem source (mk : SourcePt → List Passed → SourcePt) (prm : RowParams) (src : Source)
-    (info : PosLookup) (pt : SourcePt) (act : ActId) : Before (sourceRowWith mk prm src info pt act) := by
+    (info : PosLookup) (pt : SourcePt) (act : ActId) : Before (fun _ => act) (sourceRowWith mk prm src info pt act) := by
   unfold sourceRowWith
   repeat' first
     | exact .apart (.outside _)
@@ -137,7 +144,7 @@ private theorem source (mk : SourcePt → List Passed → SourcePt) (prm : RowPa
     | split
 
 private theorem plain (c : SiteCode) (pt : SourcePt) (act : ActId) :
-    Before (c.plainRow pt act) := by
+    Before (fun _ => act) (c.plainRow pt act) := by
   unfold SiteCode.plainRow
   repeat' first
     | exact source _ _ _ _ _ _
@@ -146,22 +153,36 @@ private theorem plain (c : SiteCode) (pt : SourcePt) (act : ActId) :
     | exact .apart (edge_finishes (fun _ => trivial) (fun _ _ _ _ => trivial))
     | split
 
-private theorem member (w : MemberAt) (act : ActId) {row : Row SourcePt} (h : Before row) :
-    Before (w.row act row) := by
+private theorem relocate (w : MemberAt) (act : ActId) {has : ObjId → Prop} (c : Control SourcePt)
+    (h : Needs (fun _ => act) has c) : Needs (w.home act) has (w.control act c) := by
+  cases c <;> try exact True.intro
+  case create =>
+    obtain ⟨x, rfl⟩ := h
+    exact ⟨x, by simp [MemberAt.place, Place.binding]⟩
+  case share =>
+    obtain ⟨seen, x, rfl⟩ := h
+    exact ⟨seen, x, by simp [MemberAt.place, Place.binding]⟩
+
+private theorem member (w : MemberAt) (act : ActId) {row : Row SourcePt}
+    (h : Before (fun _ => act) row) : Before (w.home act) (w.row act row) := by
   induction h with
   | read p k _ ih => exact .read _ _ ih
   | consume p k _ ih => exact .consume _ _ ih
-  | apart ends => exact .apart (w.row_finishes act (fun c hc => by cases c <;> exact hc) ends)
+  | apart ends => exact .apart (w.row_finishes act (relocate w act) ends)
   | select p k ends =>
-    exact .select _ _ fun h => w.row_finishes act (fun c hc => by cases c <;> exact hc) (ends h)
+    exact .select _ _ fun h => w.row_finishes act (relocate w act) (ends h)
+
+private abbrev Located (pt : SourcePt) (act : ActId) (row : Row SourcePt) : Prop :=
+  Before (fun _ => act) row ∨ ∃ w : MemberAt, pt.caller = some (.member w) ∧ Before (w.home act) row
 
 private theorem atPoint (c : SiteCode) (pt : SourcePt) (act : ActId) :
-    Before (Code.rowAt c pt act) := by
-  refine c.rowAt_cases pt act (K := Before) ?_ (source _ _ _ _ _ _)
-    (fun _ => plain _ _ _) (.apart (.finish _ trivial))
-    (fun w => .apart (w.handBack_finishes act trivial)) ?_
-    (fun w _ _ => member w act (plain _ _ _))
+    Located pt act (Code.rowAt c pt act) := by
+  refine c.rowAt_cases pt act (K := Located pt act) ?_ (.inl (source _ _ _ _ _ _))
+    (fun _ => .inl (plain _ _ _)) (.inl (.apart (.finish _ trivial)))
+    (fun w => .inl (.apart (w.handBack_finishes act trivial))) ?_
+    (fun w caller _ => .inr ⟨w, caller, member w act (plain _ _ _)⟩)
   · intro s _
+    left
     unfold siteRow
     dsimp only
     repeat' first
@@ -170,14 +191,37 @@ private theorem atPoint (c : SiteCode) (pt : SourcePt) (act : ActId) :
       | exact .apart (readRefs_finishes _ (fun _ => .finish _ trivial) _ _)
       | split
   intro caller _ _ _
+  left
   exact .apart (memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => trivial)
 
-private theorem stored {row : Row SourcePt} (shape : Before row) {r : StrandReach}
+private theorem targets {home : String → ActId} {row : Row SourcePt} (shape : Before home row)
+    {pt : SourcePt} {act : ActId}
+    (loc : ∀ x, home x = act ∨ ∃ w : MemberAt, pt.caller = some (.member w) ∧ home x = w.home act x) :
+    RowFinishes (ObjectTarget pt act) row := by
+  have lift : ∀ {has : ObjId → Prop} c, Needs home has c → ObjectTarget pt act c := by
+    intro has c h
+    have place : ∀ x, Place.binding (home x) x = Place.binding act x ∨
+        ∃ w : MemberAt, pt.caller = some (.member w) ∧
+          Place.binding (home x) x = Place.binding (w.home act x) x := by
+      intro x
+      rcases loc x with eq | ⟨w, caller, eq⟩
+      · exact .inl (by rw [eq])
+      · exact .inr ⟨w, caller, by rw [eq]⟩
+    cases c <;> try exact True.intro
+    case create => obtain ⟨x, rfl⟩ := h; exact ⟨x, place x⟩
+    case share => obtain ⟨_, x, rfl⟩ := h; exact ⟨x, place x⟩
+  induction shape with
+  | read p k _ ih => exact .read p k ih
+  | consume p k _ ih => exact .consume p k ih
+  | apart ends => exact ends.mono lift
+  | select p k ends => exact .read p k fun h => (ends h).mono lift
+
+private theorem stored {home : String → ActId} {row : Row SourcePt} (shape : Before home row) {r : StrandReach}
     {o : ObjId} {dest : Place} {next : SourcePt} {s t : Store} {acc events : List RowEvent}
     (ran : execRow r row s acc = .ok t events (.share o dest next)) :
     ∃ p, HandleLeaves.Leaf s o p := by
   induction shape generalizing s acc with
-  | apart quiet => exact False.elim (own_execRow_finishes r quiet ran)
+  | apart quiet => exact False.elim (own_execRow_finishes r quiet ran).1
   | read p k _ ih =>
     simp only [execRow] at ran
     split at ran
@@ -194,7 +238,7 @@ private theorem stored {row : Row SourcePt} (shape : Before row) {r : StrandReac
     simp only [execRow] at ran
     split at ran
     · rename_i h _ got
-      have value : h = .owned (.handle o) := own_execRow_finishes r (ends h) ran
+      have value : h = .owned (.handle o) := (own_execRow_finishes r (ends h) ran).1
       exact ⟨p.redirectBy r.redirect, got.trans (congrArg some value)⟩
     · cases ran
 
@@ -206,8 +250,22 @@ theorem shareSource {code : Started SiteCode} {r : StrandReach} {pt : SourcePt} 
     ∃ place, s.get? place = some (.owned (.handle o)) := by
   have ran : execRow r (Code.rowAt code.code pt act) s [] = .ok t events (.share o dest next) :=
     (CutRow.path_runs path).trans (by rw [execRow])
-  exact ShareRead.stored (ShareRead.atPoint code.code pt act) ran
+  rcases ShareRead.atPoint code.code pt act with shape | ⟨_, _, shape⟩ <;>
+    exact ShareRead.stored shape ran
+
+theorem objectTarget {code : Started SiteCode} {r : StrandReach} {pt : SourcePt} {act : ActId}
+    {s t : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (path : RowPrefix r (Code.rowAt code pt act) s (.finish ctl) t events) :
+    ObjectTarget pt act ctl := by
+  have ran : execRow r (Code.rowAt code.code pt act) s [] = .ok t events ctl :=
+    (CutRow.path_runs path).trans (by rw [execRow])
+  refine own_execRow_finishes (Q := ObjectTarget pt act) r ?_ ran
+  rcases ShareRead.atPoint code.code pt act with shape | ⟨w, caller, shape⟩
+  · exact ShareRead.targets shape (fun _ => .inl rfl)
+  · exact ShareRead.targets shape (fun _ => .inr ⟨w, caller, rfl⟩)
 
 end Kernel.MemberEntry
 
 #print axioms Kernel.MemberEntry.shareSource
+
+#print axioms Kernel.MemberEntry.objectTarget
