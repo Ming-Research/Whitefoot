@@ -54,12 +54,13 @@ structure RecordBody where
   fn : SourceFn
   scope : NameScope
   types : ReadBodies.BodyTypes Ty
+  position : String → String → Option SPos
 
 def recordBody (b : Built) (f : SourceFn) : Option RecordBody := do
   let caller ← b.callable? f.name
   let (m, file, d) ← Modules.definitionOf b.parts.raw caller.inst.fn
   let scope := NameScope.of b.parts.given.modules b.parts.given.types b.parts.raw m file d
-  return ⟨b, caller, f, scope, ← b.types f.name⟩
+  return ⟨b, caller, f, scope, ← b.types f.name, bindingPosition f⟩
 
 /-- The evaluated statement of a value initializer has its own record.
 An invariant is erased and has no statement in the record. -/
@@ -126,6 +127,35 @@ def Callable.parameter (c : Callable) (x : String) : Option (Ty × BindMode × A
   let (t, m) ← (c.params.lookup x).bind ReadBodies.held
   let root := if m == .own then SRoot.binding x else .refParam x
   return (t, m, { paths := [⟨root, []⟩] })
+
+/-- A whole integer constant became a literal in the expanded source, so
+it contributes no access. Resolve it in the record where it was written. -/
+def RecordBody.folded (r : RecordBody) (i : Nat) (x : String) : Option Ty := do
+  let stmt ← r.scope.d.stmts[i]?
+  let key ← match lookup r.scope (constNameUse x (some i) stmt.site) with
+    | .ok (.target (.decl d _) _) => some (ConstId.named d)
+    | .ok (.local l) => some (.parameter r.caller.inst l.name)
+    | _ => none
+  let c ← constantNamed r.built.constants (constantName key)
+  guard c.int?.isSome
+  return c.type
+
+/-- Local references take their targets from the flow at this point.
+An unknown target is not an empty set of accesses. -/
+def RecordBody.places (r : RecordBody) (pos : SPos) (i : Nat)
+    (targets : String → Option ActualPlaces) (value : AtomW → Option String) : PlaceScope :=
+  let names := scopeAt r.fn pos
+  { inv := r.built.inv, value
+    binding := fun x => do
+      match names.lookup x with
+      | none => return (← r.folded i x, .own, { paths := [] })
+      | some key =>
+        if key == x then return ← r.caller.parameter x
+        let (t, m) ← r.types.binding (← r.position x key) x
+        if m == .own then return (t, m, { paths := [⟨.binding key, []⟩] })
+        let actual ← targets key
+        guard (!actual.paths.isEmpty)
+        return (t, m, actual) }
 
 /-- The written steps below a binding, with the values of their positions.
 A page selector and its subscript name one step. Its count reads the length
@@ -217,6 +247,22 @@ def callAt (tc : TypeCells Ty) (concrete : Bool) (target : String) (callee : Bou
   let args ← (callee.params.zip c.args).mapM fun (formal, _, a) => argumentAt tc concrete read value formal a
   return { callee := target, args := args.map (·.1)
            selectors := (Modules.indexed args).flatMap fun (i, _, sets) => sets.map (i, ·) }
+
+/-- Read every boundary call in evaluation order, including each expression
+of a return. Only operations without a callable boundary are left out. -/
+def RecordBody.callsAt (r : RecordBody) (o : Outer) (prog : Prog Ty RelClause) (sc : PlaceScope)
+    (i : Nat) (stmt : Modules.StmtW) : Option (List (Modules.Site × CallSite)) := do
+  let mut calls := []
+  for c in stmt.calls do
+    match calleeOf r.scope (some i) c with
+    | some (.construct ..) | some (.op _) | some (.prelude "swap") => pure ()
+    | none => return ← none
+    | some _ =>
+      let target ← callTarget r.built o r.caller.inst c
+      let boundary ← boundaryOf prog target
+      let site ← callAt r.built.relationInput.cells (concreteInstance r.caller.inst) target boundary c sc.read sc.value
+      calls := calls ++ [(c.site, site)]
+  return calls
 
 /-! ## From the names in a substituted path to the locations of OWN-7 -/
 

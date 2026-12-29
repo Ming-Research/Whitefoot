@@ -169,10 +169,9 @@ type left out. `scope` holds each by its source name and its key, which names
 the position that declares it. -/
 def localTypes (cx : TCtx) (f : FileId) (d : DeclView) (fn : SourceFn) (scope : List (String × String)) :
     List (String × MT) :=
-  let positions := (statementsOf fn).flatMap fun (pos, s) =>
-    pos :: (List.range (blocksOf s).length).map fun k => pos ++ [k]
+  let position := bindingPosition fn
   scope.filterMap fun (x, key) => do
-    let pos ← if key == x then some [] else positions.find? (binderName x · == key)
+    let pos ← position x key
     let t ← cx.locals.lookup (← ReadBodies.localKey f d fn.body pos x)
     return (x, t.mt)
 

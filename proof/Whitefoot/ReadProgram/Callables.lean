@@ -20,6 +20,13 @@ the same way from its interface. One of the prelude has no declaration here.
 
 namespace Kernel.ReadProgram
 
+/-- A local's declaration key names the statement or the block that binds it.
+Parameters keep their own names and have the empty position. -/
+def bindingPosition (fn : SourceFn) : String → String → Option SPos :=
+  let positions := (statementsOf fn).flatMap fun (pos, s) =>
+    pos :: (List.range (blocksOf s).length).map fun k => pos ++ [k]
+  fun x key => if key == x then some [] else positions.find? (binderName x · == key)
+
 open Modules (DeclRef Inst Site FileId ModId DeclView STok)
 open ReadRecords (Unread)
 

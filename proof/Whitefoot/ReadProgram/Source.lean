@@ -456,11 +456,13 @@ def originOf (g : Given) (src : SourceProgram) (start stop : Nat) : Option (Opti
   let (k, from_, to) := (spreadOf src us).back start stop
   (us[k]?).map fun u => (u.inst, ⟨u.site.file, from_, to⟩)
 
+def concreteInstance (i : Inst) : Bool := !(i.tys.isEmpty && i.fns.isEmpty)
+
 /-- Whether a function of the source is an instance of a generic one. A
 judgment that chapter 6, 7 or 10 makes of the written body alone is not made
 of it again [OWN-16, OP-5, PRF-1]. -/
 def concreteOf (g : Given) (src : SourceProgram) (name : String) : Bool :=
   let b := partsOf g src
-  b.instances.any fun i => b.name i == name && !(i.tys.isEmpty && i.fns.isEmpty)
+  b.instances.any fun i => b.name i == name && concreteInstance i
 
 end Kernel.ReadProgram
