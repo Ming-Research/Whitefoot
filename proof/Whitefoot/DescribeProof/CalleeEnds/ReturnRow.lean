@@ -35,6 +35,25 @@ theorem deliveries_flat {α : Type} {l : List α} {g : α → List (SymEdge σ)}
   obtain ⟨x, hx, mem⟩ := List.mem_flatMap.1 he
   exact each x hx e mem
 
+/-- Leaving a scope can only append acts to the row that produces the result. -/
+theorem delivers_returning (stands : stmtAt f.body pt.pos = some s0)
+    (value : Option SymExit) (phases : List Nat) (release : Nat → List (Act σ))
+    {acts : List (Act σ)} (supply : Supplies st prior ex ty acts) :
+    let returned : List (Arrival × List (Act σ)) := phases.map fun p => (((pt.pos, p), []), release p)
+    Deliveries st prior s ex ty (if returned.isEmpty then
+      value.toList.map fun x => { src := pt, k := 0, dst := pt, passed := [], acts, call := none, exit := some x }
+    else returned.flatMap fun (q, rest) => mkEdge f pt [] 0 (some q) (acts ++ rest) none []) := by
+  intro returned
+  split
+  · apply deliveries_end
+    exact supply
+  · apply deliveries_flat
+    intro x hx
+    simp only [returned, List.mem_map] at hx
+    obtain ⟨p, _, rfl⟩ := hx
+    apply deliveries_mk stands
+    exact supply.append _
+
 theorem supplies_pack (kind : s.prod = "return_stmt") (many : ∀ t, s.kids.filter (·.prod == "expr") ≠ [t])
     (record : statementExit prm sp src f pt.pos s = some ex)
     (result : (sp.declared f.name).map (·.resultTy) = some ty)
@@ -60,18 +79,8 @@ theorem return_row (reads : StateReading src prm sp bound) (laws : StateLaws σ)
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
     exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values tag targets binders guard
-  have ret : ∀ acts, Supplies st prior ex ty acts → Deliveries st prior s ex ty (returning 0 acts) := by
-    intro acts supply
-    simp only [returning]
-    split
-    · apply deliveries_end
-      exact supply
-    · apply deliveries_flat
-      intro x hx
-      simp only [returned, List.mem_map] at hx
-      obtain ⟨p, _, rfl⟩ := hx
-      apply deliveries_mk stands
-      exact supply.append _
+  have ret : ∀ acts, Supplies st prior ex ty acts → Deliveries st prior s ex ty (returning 0 acts) :=
+    fun _ supply => delivers_returning stands exitValue _ _ supply
   have dispatch : (testKind? s).getD s.prod = "return_stmt" := by
     simp [testKind?, valueForm?, kind]
   have name : nm = exitName pt.pos := by
@@ -142,14 +151,67 @@ theorem return_row (reads : StateReading src prm sp bound) (laws : StateLaws σ)
       · exact deliveries_nil
   · next many =>
     split
-    · apply ret
+    · next parts _ =>
+      apply ret
       rw [name]
       intro rest a b out formed run
-      refine packed_exit kind (fun t eq => many t eq) record result laws wf formed run ?_
+      refine packed_exit kind (fun t eq => many t eq) record result laws wf formed run
+        (fs := (f.results.zip parts).map fun (r, _, v) => (.field r, v)) ?_
       apply List.mem_append_left
       apply List.mem_append_right
       simp only [resultTy, result, Option.toList_some, List.map_cons, List.map_nil]
       exact List.mem_cons_self
     · exact deliveries_nil
+
+set_option maxHeartbeats 1200000 in
+/-- Phase 17 packs the values accumulated by the separate list rows.
+Phase 1 already has the result of a call or object creation. -/
+theorem return_later (laws : StateLaws σ) (wf : WF st) (stands : stmtAt f.body pt.pos = some s0)
+    (kind : s.prod = "return_stmt")
+    (record : statementExit prm sp src f pt.pos s = some ex)
+    (result : (sp.declared f.name).map (·.resultTy) = some ty)
+    (phase : pt.phase = 1 ∨ pt.phase = 17)
+    (ready : pt.phase = 1 → ExitValue st prior ex ty)
+    (packed : pt.phase = 17 → 2 ≤ (s.kids.filter (·.prod == "expr")).length)
+    (rd : ActReads σ) (fuel : Nat) :
+    Deliveries st prior s ex ty (stmtEdges prm sp src f pt s rd fuel) := by
+  unfold stmtEdges
+  extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
+    armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
+    form i moved fields apart values tag targets binders guard
+  have ret : ∀ acts, Supplies st prior ex ty acts → Deliveries st prior s ex ty (returning 0 acts) :=
+    fun _ supply => delivers_returning stands exitValue _ _ supply
+  have dispatch : (testKind? s).getD s.prod = "return_stmt" := by
+    simp [testKind?, valueForm?, kind]
+  have small : ¬ leavePhase 0 ≤ pt.phase := by unfold leavePhase; omega
+  rw [ite_eq_right small, dispatch]
+  rcases phase with one | last
+  · rw [one]
+    dsimp only
+    split
+    all_goals first
+      | exact deliveries_nil
+      | (rename_i eq; exact absurd eq (by decide))
+      | (rename_i eq _; exact absurd eq (by decide))
+      | skip
+    apply ret
+    intro rest a b out formed run
+    exact ExitValue.kept laws wf formed run (ready one)
+  · have many : ∀ t, s.kids.filter (·.prod == "expr") ≠ [t] := by
+      intro t eq
+      have h := packed last
+      rw [eq] at h
+      exact absurd h (by simp)
+    rw [last]
+    dsimp only
+    split
+    all_goals first
+      | exact deliveries_nil
+      | (rename_i eq; exact absurd eq (by decide))
+      | (rename_i eq _; exact absurd eq (by decide))
+      | skip
+    apply ret
+    exact supplies_pack (pt := pt) kind many record result laws wf
 
 end Kernel.DescribeProof.CalleeEnds
