@@ -130,7 +130,8 @@ def exitLocals (pos : SPos) : List (String × T × BindMode) :=
   [(hiddenName "result" pos, "Status", .own), (hiddenName "ret0" pos, "Status", .own)]
 
 /-- The points of a call of `exit_status` at `pos` and of those nodes. -/
-def exitPoints (pos : SPos) (n : Nat) : List (SPos × Nat × Nat) := [(pos, 0, n), (pos, 1, n + 1), (pos, 9, n + 2), (pos, 4, n + 3)]
+def exitPoints (pos : SPos) (n : Nat) : List (SPos × Nat × Nat) :=
+  [(pos, 0, n), (pos, 1, n + 1), (pos, 14, n + 2), (pos, 9, n + 3), (pos, 4, n + 4)]
 
 /-! ## The two programs -/
 
@@ -219,7 +220,7 @@ def cancellationPoints : List (String × List (SPos × Nat × Nat)) := [
 
 def readyPoints : List (String × List (SPos × Nat × Nat)) := [
   ("main", inOrder [[0], [1], [2], [3], [4], [5], [6], [7], [8], [8, 0, 0]] ++ [([8], 7, 10), ([8], 8, 11), ([9], 0, 12)] ++
-    exitPoints [9, 0, 0] 13 ++ exitPoints [10] 17),
+    exitPoints [9, 0, 0] 13 ++ exitPoints [10] 18),
   ("supply", inOrder [[0], [1], [1, 0, 0]] ++ [([1], 7, 3), ([1], 8, 4), ([2], 0, 5), ([2], 4, 6)])] ++ cancellationPoints
 
 def answers (n : Int) : Env := answering [(([], 0), .agg false 0 (.full (byte n) .nil))]
@@ -288,7 +289,7 @@ def twiceBodies (head : AtomicHead T → AtomicHead T := id) (apart : Bool := fa
 
 def twicePoints : List (String × List (SPos × Nat × Nat)) := [
   ("main", inOrder [[0], [1], [2], [3], [4], [5], [6], [7], [7, 0, 0], [7, 0, 1]] ++
-    [([7], 7, 10), ([7], 8, 11), ([8], 0, 12)] ++ exitPoints [8, 0, 0] 13 ++ exitPoints [9] 17),
+    [([7], 7, 10), ([7], 8, 11), ([8], 0, 12)] ++ exitPoints [8, 0, 0] 13 ++ exitPoints [9] 18),
   ("fire", [([0], 0, 0), ([1], 0, 1), ([1], 4, 2)])] ++ cancellationPoints ++
   [("std::time::cancel_fire", [([0], 0, 0), ([0, 0, 0], 0, 1), ([0], 7, 2), ([0], 8, 3), ([1], 0, 4)])]
 
@@ -346,8 +347,8 @@ def stepsFailures (x : Option Program) (bodies : OwnProgram T) : List String :=
     | some S => (S.flatMap fun m => m.strands.flatMap fun st =>
         x.stepFailures bodies (fun fn _ => (ins[fn]?).getD []) m st).eraseDups
 
-#eval expectNone "readiness beside an unfired cancellation" (aloneFailures (readyBodies id true) ++ stepsFailures ready readyBodies)
-#eval expectNone "one cancellation named twice" (aloneFailures (twiceBodies id true) ++ stepsFailures twice twiceBodies)
+#eval expectNone "readiness beside an unfired cancellation" (aloneFailures (readyBodies id true) ++ stepsFailures ready (readyBodies id true))
+#eval expectNone "one cancellation named twice" (aloneFailures (twiceBodies id true) ++ stepsFailures twice (twiceBodies id true))
 
 /-- How many objects the root context holds inside its statement, over the
 machines gathered. -/
