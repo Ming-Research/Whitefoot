@@ -1710,6 +1710,7 @@ import Whitefoot.CalleeControl
 import Whitefoot.CalleeSteps
 import Whitefoot.CalleeExecution
 import Whitefoot.CalleeTrail
+import Whitefoot.CalleeWork
 import Whitefoot.CellStatements
 import Whitefoot.CalleeStatements
 import Whitefoot.SourceSiblings

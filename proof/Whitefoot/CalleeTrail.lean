@@ -153,7 +153,7 @@ theorem Account.strand (old : Account c E y a m t) (allow : E env)
     have prior := old.trail z Z look
     by_cases same : z = s
     · subst z
-      simp only [stillExecuting, true_or, ↓reduceIte]
+      simp only [stillExecuting, eq_self, true_or, ↓reduceIte]
       by_cases busy : Busy Z
       · rw [busy.noRow look]
         exact prior
@@ -168,7 +168,7 @@ theorem Account.strand (old : Account c E y a m t) (allow : E env)
   rcases all Z mem' with rfl | ⟨before, _⟩ | ⟨_, mode, empty, g, frames, _⟩
   · have eq := idZ.symm.trans (idX.trans (found_id look))
     subst z
-    simp only [stillExecuting, true_or, ↓reduceIte]
+    simp only [stillExecuting, eq_self, true_or, ↓reduceIte]
     have prior := old.trail s st look
     rcases turn with ⟨f, fs, store, evs, ctl, ran, row⟩ | ⟨late, busy⟩
     · exact .row prior ⟨env, allow, m, n, st, f, fs, store, evs, ctl, t s, old.shape,
