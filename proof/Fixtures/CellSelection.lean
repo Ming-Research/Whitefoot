@@ -43,7 +43,7 @@ theorem prefix_run {P : Type} (k : KeyedPlace → Row P) (s : Store) (ok : Known
   rfl
 
 def finalRow (old : Owned) (first last : KeyedPlace) : Row (Held × Held) :=
-  .write last.place (.owned (add old (u8 2))) (.finish (.goto (Held.ref first.place [], last.borrowed)))
+  .write last.place (.owned (add old (u8 2))) (.finish (.goto (first.borrowed, last.borrowed)))
 
 def getOld (first : KeyedPlace) : Row (Held × Held) :=
   .read first.place fun value => match value with
