@@ -18,11 +18,6 @@ structure EntryReads (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     ConstantsInStore (R.setting src).toRelSetting (entryFrame (R.setting src) sig a) →
     ∀ u ∈ entryUses (R.setting src) sig, u.available (R.setting src) (entryFrame (R.setting src) sig a)
 
-/-- A clause that a call's continuation adds reads through the reference the
-parameter named `x` holds, at the return or as it was at the call. -/
-def CallInfo.readsThrough {σ : StateSetting} (info : CallInfo σ) (x : String) : Prop :=
-  ∃ s tag, (s, tag) ∈ info.returnClauses ∧ ∃ u ∈ s.readUses, u.root = x ∧ u.selection.isSome = true
-
 /-- At a call's return what the clauses its continuation adds read is
 available, in the store of the machine in which the call ended (`CallEnds`) and
 the history of the one it goes on from (`Control.goesOnFrom`): the same but at
@@ -43,7 +38,7 @@ structure ReturnReadsOf (R : Reader) (src : SourceProgram) (of : String → Prop
     inputs args params result v,
     SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after →
     R.stateAt src (SPt.of g.point) = some st →
-    R.Traced src s act (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) inputs →
+    R.Traced src s act (made :: earlier) (SPt.of g.point) (R.reading src made earlier s g) inputs →
     of info.callee →
     ActsTaken (R.setting src) st before (R.reading src made earlier s g) a1 inputs args →
     ((∀ dest next, c ≠ .joinOne dest next) →

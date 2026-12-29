@@ -90,7 +90,7 @@ private theorem fields_walk {g : Ty → Owned → List ObjId}
     exact (ih t w h.1).append tail
 
 /-- Words hold no handle. -/
-private theorem words_handles : ∀ ps : Parts, ps.wordsOnly = true → ps.handles = []
+theorem words_handles : ∀ ps : Parts, ps.wordsOnly = true → ps.handles = []
   | .nil, _ => rfl
   | .full (.int ..) rest, h => by
     simp only [Parts.wordsOnly] at h
@@ -104,7 +104,7 @@ private theorem words_handles : ∀ ps : Parts, ps.wordsOnly = true → ps.handl
 
 /-- What follows a shaped storage's slots holds no handle: nothing, or a run
 of segments' boundaries. -/
-private theorem after_handles {t : Ty} {len cap : Int} :
+theorem after_handles {t : Ty} {len cap : Int} :
     ∀ rest : Parts, afterSlots tc t len cap rest = true → rest.handles = []
   | .nil, _ => rfl
   | .full (.agg _ _ bounds) .nil, h => by
