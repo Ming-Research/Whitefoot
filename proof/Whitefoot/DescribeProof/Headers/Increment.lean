@@ -162,7 +162,7 @@ theorem next_counter (covered : StepStaysCovered) {R : Reader} {src : SourceProg
   have made := header_state H into stateE stateQ
   have ok := (formed_into (acceptedCodeFormed R src H.accepts H.reads) stateQ).1 p acts next st state
   obtain ⟨sub, wfS⟩ := Identities.acts_ok H.laws acts st
-    (accepted_wellFormed R src H.accepts H.reads H.laws _ _ state) ok
+    (Kernel.DescribeProof.Formed.accepted_wellFormed R src H.accepts H.reads H.laws _ _ state) ok
   have nodes := visit_nodes H into stateQ (.inr (next_edge H.reads into next)) state
   rw [made] at nodes
   obtain ⟨u, earlierU, before, past, keeps⟩ := next_back covered H into next stateE state taken since admits now
