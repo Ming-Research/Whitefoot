@@ -321,4 +321,16 @@ example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
 
 #print axioms Kernel.Realized.ArrivedOn.productionQuiet
 
+/-- Resuming a waiting call also protects the observing strand. -/
+example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
+    {ms : Nat → Machine P} {ss : Nat → StepSource} {n : Nat}
+    (path : Q.ArrivedOn ms ss n) {s t : StrandId} {st other : Strand P} {u : Machine P}
+    (step : stepBy Q.code Q.env (ms n) s = some u)
+    (found : (ms n).strand? s = some st) (pending : st.pending = [])
+    {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
+    (mode : st.mode = .host k dest writes next produced)
+    (ne : t ≠ s) (lookup : (ms n).strand? t = some other) :
+    OtherStrands.Quiet (StrandLocal.Readable t other.holding) (ms n) u :=
+  OtherStrands.step_quiet path pending ne lookup
+
 end Kernel.ArrivalValues
