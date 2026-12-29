@@ -296,6 +296,12 @@ theorem transfers.writer (ok : w.transfers s = true) (member : m ∈ s.solo)
       exact ⟨entry, resume, rfl, rfl, List.all_eq_true.mp one.1 r (List.mem_append_right _ out),
         List.all_eq_true.mp one.2 r out⟩
 
+private theorem same_entry (named : w.names.contains r = false) (x y : FlowNode) :
+    w.at_ x r = w.at_ y r := by
+  unfold at_
+  rw [named]
+  rfl
+
 /-- A name with no writer, including a name outside the finite table,
 passes directly to the continuation. -/
 theorem transfers.unchanged (ok : w.transfers s = true) (after : w.resume s = some q)
@@ -306,7 +312,8 @@ theorem transfers.unchanged (ok : w.transfers s = true) (after : w.resume s = so
   | false =>
     unfold leaves
     rw [passed_other named]
-    simpa [at_, named] using here
+    rw [same_entry named q s.launchNode]
+    exact here
   | true =>
     simp only [transfers, after, Option.any_some, Bool.and_eq_true] at ok
     have one := List.all_eq_true.mp ok.2 r (List.mem_of_elem_eq_true named)
@@ -325,7 +332,8 @@ theorem exitsTo.at_edge (ok : w.exitsTo m q r = true) (closed : w.Closes)
   cases named : w.names.contains r with
   | false =>
     rw [binds_target]
-    simpa [at_, named] using closed.step_of_inputs input edge
+    rw [same_entry named q e]
+    exact closed.step_of_inputs input edge
   | true =>
     cases row : w.table.lookup n with
     | none =>
