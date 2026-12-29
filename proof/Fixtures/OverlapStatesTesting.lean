@@ -298,13 +298,15 @@ def inspect (source : String) (pos : SPos) (expected : List Int) : Except String
 any member and one after an iteration has returned. -/
 def emptyRanges : Except String Unit := do
   let empty := ["  for (i in 2_u64..1_u64) {", "    set a[i] = i;", "  }"]
+  -- Keep the three loops out of a surrounding run of statements.
   let some tree := DeclaredPlaces.treeOf (text [] ([DerivedSites.array "a" 3] ++ empty ++
-    DerivedSites.times 1 ["    set a[i] = i;"] ++ empty)) | throw "missing empty ranges"
+    ["  invariant first: 1_u64 == 1_u64;"] ++ DerivedSites.times 1 ["    set a[i] = i;"] ++
+    ["  invariant last: 1_u64 == 1_u64;"] ++ empty)) | throw "missing empty ranges"
   let S := subject tree
   let visits := S.run.visits
-  let issues := S.failures ++ S.projectionFailures ++ (loopAt "main" [2] [0]).check S.code visits
+  let issues := S.failures ++ S.projectionFailures ++ (loopAt "main" [3] [0]).check S.code visits
   unless issues.isEmpty do throw s!"empty ranges {issues}"
-  for p in [[1], [3]] do
+  for p in [[1], [5]] do
     let failures := (loopAt "main" p []).check S.code visits
     unless failures.isEmpty do throw s!"empty loop {failures}"
     let some exit := visits.find? (fun x => x.frame.point.pos == p && x.frame.point.phase == leavePhase 1) |
