@@ -456,3 +456,30 @@ def joinedRead (links : Bool) (choice : Nat) (inactive : Option Owned) : Bool :=
   joinedRead false choice inactive && joinedRead true choice inactive
 
 end ChapterSettingCases.Measured
+
+namespace ChapterSettingCases.PageImplications
+open Kernel ObligationProblem
+
+-- TYPE-12 gives both directions of emptiness. OP-13's physical page
+-- length supplies no exact page count to the derivation at length five.
+def counted (n : Int) := entered pagedT (.cmp .eq (measureOf "pages.len") (number n))
+#guard derived (counted 0) (.cmp .eq (measureOf "len") (number 0))
+#guard derived (counted 1) (.cmp .le (number 1) (measureOf "len"))
+#guard (counted 1).WellFormed && !derived (counted 1) (.cmp .eq (measureOf "len") (number 1))
+#guard !derived (entered pagedT (.cmp .eq (measureOf "len") (number 5)))
+  (.cmp .eq (measureOf "pages.len") (number 2))
+
+-- REL-4 requires the tag of this exact referent for its payload.
+def choiceInput := { input with inv := Inventory.of [
+  ("Choice", { kind := .enum, variants := [{ name := "Empty" },
+    { name := "Full", fields := [{ name := "items", ty := pagedT }] }] })] }
+def choices := entryRoots choiceInput.chapterSetting
+  { fn := "choices", params := ["p", "q"].map (fun x => (x, .ref (.one (ownTy "Choice")), true)),
+    ctx := {}, contract := { params := ["p", "q"], result := "result", requires := [], ensures := [] } }
+def tag (x : String) := Stated.rel (.isV (.deref (.name x)) false "Full")
+def items := Term.payload (.deref (.name "p")) "Full" "items"
+def bound := Stated.rel (.cmp .le (.measure items "pages.len") (.measure items "cap"))
+#guard choices.WellFormed && derivesHeld choices [tag "p"] bound
+#guard !derivesHeld choices [tag "q"] bound && !derivesHeld choices [] bound
+
+end ChapterSettingCases.PageImplications
