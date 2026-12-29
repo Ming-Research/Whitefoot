@@ -1860,6 +1860,7 @@ import Whitefoot.DescribeProof.WaysKept.Heads
 import Whitefoot.DescribeProof.WaysKept.MapNumbers
 import Whitefoot.DescribeProof.WaysKept.MapPaths
 import Whitefoot.DescribeProof.WaysKept.Paths
+import Whitefoot.DescribeProof.WaysKept.SelectedLength
 import Whitefoot.DescribeProof.WaysKept.Slots
 import Whitefoot.DescribeProof.WaysKept.Walks
 import Whitefoot.DescribeProof.Returns.Ancestors
