@@ -181,8 +181,11 @@ theorem savedFailureSourceAtomicEdge {Ty : Type} [DecidableEq Ty] (r : ReadBodie
       { fn := fn.name, pos := pt.pos, phase := 13 } act ends st straight
       (savedFailureLeavingRoots names _ _ _ _) mem
   have fixed : ({ fn := fn.name, pos := next.pos, phase := next.phase } : SourcePt) = next := by rw [target]
-  simp only [edge, Option.map_some, throughCompletion, bne_self_eq_false, Bool.false_and, ↓reduceIte,
-    List.nil_append, fixed]
+  have completes : throughCompletion fn.body pt.pos 13 ((next.pos, next.phase), []) =
+      ((next.pos, next.phase), []) := by
+    unfold throughCompletion
+    rw [if_neg (by simp)]
+  simp only [edge, Option.map_some, completes, List.nil_append, fixed]
   let chosen : Row SourcePt := match ends, rel with
     | [], [] => .finish (.goto next)
     | _, rs => .finish (.scopeExit ends rs next)
