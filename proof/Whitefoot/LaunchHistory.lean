@@ -137,7 +137,7 @@ private theorem stepHeader {L : Ledger} {m next : Machine SourcePt} {s : StepSou
       obtain ⟨b, fromLeft⟩ := inherited
       rcases leaveHeader fromLeft with old | fresh
       · exact .inl ⟨b, old⟩
-      · exact .inr ⟨f, w, row, atFrame, fresh⟩
+      · exact .inr ⟨f, w, rfl, atFrame, fresh⟩
 
 private theorem OnPrefix.savedBefore (h : OnPrefix c env ms src n history)
     {a : ActId} {key : String} {e : LastBound} (saved : (history (ms n)).headers a key = some e) :
@@ -176,10 +176,10 @@ theorem OnPrefix.headerOrigin (h : OnPrefix c env ms src n history)
     · rename_i w flow
       rcases leaveHeader entry with old | fresh
       · obtain ⟨i, lt, g, v, row, found, arrives⟩ := h.savedBefore old
-        exact ⟨i, lt.le, g, v, .inl ⟨lt, row⟩, found, arrives⟩
+        exact ⟨i, Nat.le_of_lt lt, g, v, .inl ⟨lt, row⟩, found, arrives⟩
       · exact ⟨n, Nat.le_refl _, f, w, .inr ⟨rfl, rfl⟩, flow, fresh⟩
     · obtain ⟨i, lt, g, v, row, found, arrives⟩ := h.savedBefore entry
-      exact ⟨i, lt.le, g, v, .inl ⟨lt, row⟩, found, arrives⟩
+      exact ⟨i, Nat.le_of_lt lt, g, v, .inl ⟨lt, row⟩, found, arrives⟩
   obtain ⟨i, le, g, w, row, flow, arrives⟩ := origin
   unfold RefFlow.arrives at arrives
   obtain ⟨⟨loop, rs⟩, header, found⟩ := Option.bind_eq_some_iff.mp arrives
