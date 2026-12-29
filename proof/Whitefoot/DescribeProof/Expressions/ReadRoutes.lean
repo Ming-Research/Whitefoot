@@ -964,7 +964,8 @@ theorem readTargets_chosen {st : State σ} (well : st.WellFormed = true) {v : SV
       rw [holds_append, holds, chosen.1]
       rfl
     unfold entered
-    refine Bool.and_eq_true.2 ⟨?_, ?_⟩
+    rw [Bool.and_eq_true]
+    constructor
     · rw [← hroutes]
       exact route_allows chooses origin _ all_
     dsimp only
