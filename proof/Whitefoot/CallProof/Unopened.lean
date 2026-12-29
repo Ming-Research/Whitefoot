@@ -40,7 +40,7 @@ excludes waiting by the callee. This suffices throughout the call, including
 the stores before individual accesses within a row. -/
 theorem unopened_of_begun {vm : ViewMap} {s : StrandId} {st : Strand P} {g : Frame P}
     {store : Store} {args : List (String × Held)}
-    (M : RowPremises prog R.code r R.env ms p) (agree : RunsAgree vm R.nodeOf r R.val)
+    (M : RowPremises prog R.code r R.env ms p) (agree : RunsAgree vm R.nodeOf.node r R.val)
     (waiting : WaitsDeclared R.prog prog vm) (opens : OpensOnlyWhereWaiting prog r)
     (starts : BeginsAt R.code R.env (ms j) s st g (ms (j + 1)) w.call.act) (lt : j < p)
     (begun : Begun w (ms (j + 1)) store args) (le : e ≤ p) :
@@ -59,7 +59,7 @@ theorem unopened_of_begun {vm : ViewMap} {s : StrandId} {st : Strand P} {g : Fra
   have shut : WaitingAbove.Above R waits h.point rest :=
     WaitingAbove.at_top (WaitingAbove.waitingTracking formed _) begun.reached ready stack
   have first := (M.laid.began M.paths.selfTail (M.run.before (show j + 1 ≤ p from lt)) ready
-    (agree.site _ _ _ point)).1
+    (agree.1 _ _ _ point)).1
   rw [is] at first
   refine DoesNotWait.unopened ?_ M opens le o
   intro t fn f bound began found

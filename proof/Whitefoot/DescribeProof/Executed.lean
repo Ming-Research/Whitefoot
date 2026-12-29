@@ -108,7 +108,7 @@ structure StaticPremises (w : Witness R) (permits : HostPermits) (src : SourcePr
     RegionReads.EntryRegionsListed (R.setting src) (R.cells src)
       ((R.source src).fns.filterMap fun g => ((R.stateParams src).entry g).map fun sig => (entryOf g, sig))
       w.nodeOf.node (R.bodies src) (R.functions src) (R.nodeStates src) w.views
-  runs : RunsAgree w.views w.nodeOf (w.realization src) w.ownVal
+  runs : RunsAgree w.views w.nodeOf.node (w.realization src) w.ownVal
   declarations : DeclarationsAgree R src
 
 variable {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
