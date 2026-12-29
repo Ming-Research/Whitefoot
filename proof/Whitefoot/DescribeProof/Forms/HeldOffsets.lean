@@ -297,6 +297,26 @@ private theorem offset_holder {ks : List Tree} (used : OffsetIn x (ks.drop 1))
   rintro ⟨_, _, _, kids, _⟩
   simp [isReferentStep, kids] at is
 
+/-- The selector of an entries borrow is a place, so a moved offset
+of the enclosing borrow occurs in the map prefix. -/
+private theorem offset_map {p m sel : Tree} (used : OffsetIn x (p.kids.drop 1))
+    (borrow : entriesBorrow? (prm.key src) p = some (m, sel)) : OffsetIn x (m.kids.drop 1) := by
+  unfold entriesBorrow? at borrow
+  obtain ⟨⟨_, _, _⟩, last, borrow⟩ := Option.bind_eq_some_iff.1 borrow
+  dsimp only at borrow
+  split at borrow
+  · cases borrow
+    unfold placedLast? at last
+    split at last
+    · rename_i step at_
+      split at last
+      · rename_i o ks c kids
+        cases last
+        exact (offset_last used at_).resolve_right (by simp [HeldOffset, kids, moveOf])
+      · cases last
+    · cases last
+  · cases borrow
+
 private theorem offset_entries {p b holder : Tree} (used : OffsetIn x (p.kids.drop 1))
     (measure : measured? prm src p = some (b, .entries)) (ref : referentHolder? b = some holder) :
     OffsetIn x (holder.kids.drop 1) := by
@@ -401,14 +421,19 @@ theorem spends_slot (straight : r.redirect = []) (there : scope.lookup x = some 
     · rename_i run takes
       exact spends_run_offset straight there used takes rest
     · split
-      · rename_i b measure
-        split
-        · rename_i holder ref
-          exact spends_place_offset straight there (offset_entries used measure ref) fun q =>
-            quiet_operands.read (l := fun _ => .outside "") q.place
-              (quiet_operands.entriesLength _ (fun _ _ => .outside "") fun _ _ => rest _)
-        · exact (stops_outside _).spends _
-      · exact spends_place_offset straight there used fun q => rest q.borrowed
+      · rename_i m sel borrow
+        refine spends_place_offset straight there (offset_map used borrow) fun q => ?_
+        exact (quiet_operands.operands prm src act scope fuel).2.1 sel _ (fun _ => .outside "") fun t =>
+          quiet_operands.mapEntries q t k (fun _ => .outside "") rest
+      · split
+        · rename_i b measure
+          split
+          · rename_i holder ref
+            exact spends_place_offset straight there (offset_entries used measure ref) fun q =>
+              quiet_operands.read (l := fun _ => .outside "") q.place
+                (quiet_operands.entriesLength _ (fun _ _ => .outside "") fun _ _ => rest _)
+          · exact (stops_outside _).spends _
+        · exact spends_place_offset straight there used fun q => rest q.borrowed
 
 theorem spends_slots (straight : r.redirect = []) (there : scope.lookup x = some y) :
     ∀ {ns : List Tree}, (∃ a ∈ ns, UsesSlot x a) → ∀ {k : List Held → Row P}, (∀ hs, Quiet r (k hs)) →

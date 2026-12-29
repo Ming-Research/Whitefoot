@@ -463,9 +463,9 @@ theorem declared_unmarked {ck : List Tree} (kids : e.kids = [.node "call" ck]) {
 /-- The original list element names a declared call even when the row
 uses temporary bindings for moved operands. -/
 theorem listed_declared {scope : List (String × String)} {s : Tree} {i : Nat} {second : Bool}
-    {entry : SourcePt} {dc : DeclaredCall σ}
+    {entry : SourcePt} {args : List (String × Held)} {dc : DeclaredCall σ}
     (listed : listedExpr scope (s.kids.filter (·.prod == "expr")) i second = some e)
-    (enters : Enters prm src caller false e entry)
+    (enters : Enters prm src caller false e entry args)
     (decl : declaredCall? prm sp src caller e = some dc) :
     ∃ x, (s.kids.filter (·.prod == "expr"))[i]? = some x ∧ (declaredCall? prm sp src caller x).isSome = true := by
   obtain ⟨ck, kids, spawn, resolved⟩ := enters

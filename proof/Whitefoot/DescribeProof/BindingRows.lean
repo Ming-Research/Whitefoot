@@ -92,7 +92,7 @@ theorem bound : BoundHere R act name := by
   intro m n s st f u es ctl reach step _ run res eq i ts support last mem o uses
   subst act
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
-  have exec := res
+  have exec : R.run.result m st f = .ok u es ctl := res
   unfold Realized.result at exec
   rw [exec] at hz
   obtain ⟨c, a, node, hat, _, _⟩ := stepRealizes_ok hz
