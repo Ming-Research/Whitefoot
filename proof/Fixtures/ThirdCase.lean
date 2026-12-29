@@ -77,8 +77,9 @@ def check (v : Change) : IO Unit := do
 
 local instance : DecidableEq Ty := Ty.decEq
 
+local instance : TypeSys Ty := L3.typeSys inv (fun _ _ _ => [])
+
 #eval show IO Unit from do
-  letI := L3.typeSys inv (fun _ _ _ => [])
   let some prog := functions | throw (IO.userError "missing chapter 9 view")
   for f in prog do
     IO.println s!"call view {f.name} {(fnCheck prog (fun _ => overlap) f).isNone}"
