@@ -23,6 +23,13 @@ theorem resume_one : ∀ q, some ({fn := f.name, pos := pos, phase := 1} : Sourc
   cases eq
   exact next_one
 
+theorem flow_if {c : Prop} [Decidable c] {a b : Row SourcePt} {next : SourcePt → Prop}
+    (yes : Flows src tail next a) (no : Flows src tail next b) :
+    Flows src tail next (if c then a else b) := by
+  split
+  · exact yes
+  · exact no
+
 macro "commonPhase " arrival:ident : tactic =>
   `(tactic| first
     | (with_reducible refine .outside _ ?_; decide +kernel)
@@ -46,7 +53,9 @@ theorem store_ends (formed : SourceFormed prm src) (kind : pi.stmt.prod = "set_s
   obtain ⟨t, left, path⟩ := assign.left
   obtain ⟨e, right, expr⟩ := assign.right
   simp only [stmtRow, kind, left, right]
-  repeat' first
+  refine flow_if (edge_ends arrival.test) ?_
+  split
+  all_goals repeat' first
     | commonPhase arrival
     | with_reducible exact assign.source (by assumption) arrival.resume
     | with_reducible exact assign.external formed (by assumption) arrival.resume
