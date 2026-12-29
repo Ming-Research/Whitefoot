@@ -216,18 +216,16 @@ private theorem distinct (b : Parts) (i : Modules.Inst) (op : WinOp) : b.name i 
     · exact other
   · exact other
 
-private theorem empty (I : ChapterInput) (o : Outer) (name : String)
+private theorem empty (I : ChapterInput) (name : String)
     (outside : ∀ op : WinOp, name ≠ op.spelling) (os : List (MT × Owned)) (ws : List Owned) (r : Owned)
-    (stored : operationGives I o name os = some (ws, r)) : ws = [] := by
-  unfold operationGives at stored
+    (stored : I.rowStored name os = some (ws, r)) : ws = [] := by
+  unfold ChapterInput.rowStored at stored
   obtain ⟨_, _, stored⟩ := Option.bind_eq_some_iff.mp stored
   split at stored
   · rename_i row h
     have test := List.find?_some h
     exact False.elim (outside row.op (beq_iff_eq.mp test).symm)
-  · obtain ⟨⟨_, _⟩, _, stored⟩ := Option.bind_eq_some_iff.mp stored
-    obtain ⟨_, _, stored⟩ := Option.bind_eq_some_iff.mp stored
-    obtain ⟨_, _, stored⟩ := Option.bind_eq_some_iff.mp stored
+  · obtain ⟨_, _, stored⟩ := Option.bind_eq_some_iff.mp stored
     cases stored
     rfl
 
@@ -270,7 +268,7 @@ theorem chapterInput_records (g : Given) (src : SourceProgram) (prm : RowParams)
   · obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp op
     subst name
     apply Or.inr
-    exact empty b.relationInput o a.id (by rw [idEq]; exact distinct b.parts i)
+    exact empty (chapterInput b o prm) a.id (by rw [idEq]; exact distinct b.parts i)
 
 theorem chapterInput_windows (g : Given) (src : SourceProgram) (prm : RowParams) :
     let b := builtOf g src

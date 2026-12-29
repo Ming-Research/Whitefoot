@@ -27,5 +27,6 @@ private def readPages := readEntry (Inventory.of []) [("p", .ref (.one pages))]
 #print axioms regionOf_code
 #print axioms RowEntry.spelling
 #print axioms readRow_regions
+#print axioms callableAt_regionsRead
 
 end Kernel.ReadProgram

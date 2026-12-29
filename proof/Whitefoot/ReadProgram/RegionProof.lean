@@ -251,4 +251,44 @@ theorem readRow_regions (b : Built) (o : Outer) (prm : RowParams) (fn : String)
   obtain ⟨_, h⟩ := fromList _ _ read he
   exact readEntry_formed h (names _ (complete.symm ▸ List.mem_map.mpr ⟨e, he, rfl⟩))
 
+private theorem traverse_row (read : WrittenEntry → Option RowEntry) (ws : List WrittenEntry)
+    (ok : (ws.map read).any (·.isNone) = false) :
+    ws.mapM read = some ((ws.map read).filterMap id) := by
+  induction ws with
+  | nil => rfl
+  | cons w ws ih =>
+    cases h : read w with
+    | none => simp [h] at ok
+    | some e =>
+      rw [List.map_cons, h, List.any_cons] at ok
+      rw [List.mapM_cons, h, ih ok]
+      simp [h]
+
+/-- The reader filters failed entries but records the failure. A clean
+declaration therefore supplies the whole original row, in order. -/
+theorem callableAt_regionsRead (b : Built) (o : Outer) (prm : RowParams) (fn : String)
+    (c : Callable) (bd : Boundary Ty RelClause) (found : b.callable? fn = some c)
+    (i : Modules.Inst) (m : Modules.ModId) (f : Modules.FileId) (d : Modules.DeclView)
+    (bodied : Bool) (tree : Option Tree)
+    (made : callableAt b.parts i m f d bodied tree = some c) (clean : c.unread = [])
+    (boundary : b.boundary? c = some bd) (names : ∀ e ∈ bd.row, EntryNames e) :
+    bd.regionsRead (chapterInput b o prm).chapterSetting fn = true := by
+  refine readRow_regions b o prm fn c bd found (writtenEntries d.header.row) ?_ ?_ names
+  · unfold callableAt at made
+    split at made
+    · cases made
+      apply traverse_row
+      apply Bool.eq_false_iff.mpr
+      intro bad
+      simp only [List.map_eq_nil_iff, List.append_eq_nil_iff, bad, ↓reduceIte] at clean
+      exact List.cons_ne_nil _ _ clean.1.2
+    · contradiction
+  · unfold Built.boundary? Callable.boundary at boundary
+    obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
+    obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
+    obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
+    obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
+    cases boundary
+    rfl
+
 end Kernel.ReadProgram
