@@ -149,31 +149,29 @@ theorem FixedUse.back (use : FixedUse (R := R) (src := src) st acts r d) (laws :
       exact live
     | cons act post ih =>
       intro eq c held before _ rest over given
-      cases over with
-      | cons _ _ _ _ e _ _ _ here after =>
-        have split : acts = (pre ++ [act]) ++ post := by rw [eq, List.append_assoc]; rfl
-        have state : st.applyAll (pre ++ [act]) = (st.applyAll pre).perform act := by
-          rw [State.applyAll_append]
-          rfl
-        obtain ⟨⟨w, from_⟩, _⟩ := unplaced_kept after given
-        have since := ih (pre ++ [act]) split e (FromAct (st.applyAll pre) act c e held)
-          (before.append (.cons _ _ _ _ _ _ _ _ here (.nil _ _ _))) ⟨w, from_⟩ rest
-          (by rw [state]; exact after) given
-        obtain ⟨u, batch, holds, cover, fresh, one, _⟩ := from_
-        have full := coversUnder_supply batch fresh cover
-        obtain ⟨formal, root, plain⟩ := use.roots pre (act :: post) eq
-        obtain ⟨_, next, _⟩ := use.roots (pre ++ [act]) post split
-        rw [state] at next
-        obtain ⟨ver, version⟩ := Option.isSome_iff_exists.1 (versions pre _ eq)
-        obtain ⟨z, h, binding, _⟩ := binding_at laws full formal version root plain
-        have same := (unplaced_kept before ⟨u, holds⟩).2.2 d.parameter fun x mem => away x (by
-          rw [eq]
-          exact List.mem_append_left _ mem)
-        obtain rfl := Option.some.inj (binding.place.symm.trans (same.trans place))
-        rw [eq, actsFormed_append, Bool.and_eq_true] at formed
-        have ready := (Bool.and_eq_true_iff.mp (show (act.formedIn (st.applyAll pre) &&
-          ((st.applyAll pre).perform act).actsFormed post) = true from formed.2)).1
-        exact binding.stepBack plain root (there pre _ eq) next ready
-          (fun writes => fills pre act post eq writes c e held before u batch holds fresh full one) one since
+      obtain ⟨e, mid, first, after⟩ := taken_split [act] (ys := post) over
+      have split : acts = (pre ++ [act]) ++ post := by rw [eq, List.append_assoc]; rfl
+      have state : st.applyAll (pre ++ [act]) = (st.applyAll pre).perform act := by
+        rw [State.applyAll_append]
+        rfl
+      obtain ⟨⟨w, from_⟩, _⟩ := unplaced_kept after given
+      have since := ih (pre ++ [act]) split e mid (before.append first) ⟨w, from_⟩ rest
+        (by rw [state]; exact after) given
+      obtain ⟨u, batch, holds, cover, fresh, one, _⟩ := from_one first w from_
+      have full := coversUnder_supply batch fresh cover
+      obtain ⟨formal, root, plain⟩ := use.roots pre (act :: post) eq
+      obtain ⟨_, next, _⟩ := use.roots (pre ++ [act]) post split
+      rw [state] at next
+      obtain ⟨ver, version⟩ := Option.isSome_iff_exists.1 (versions pre _ eq)
+      obtain ⟨z, h, binding, _⟩ := binding_at laws full formal version root plain
+      have same := (unplaced_kept before ⟨u, holds⟩).2.2 d.parameter fun x mem => away x (by
+        rw [eq]
+        exact List.mem_append_left _ mem)
+      obtain rfl := Option.some.inj (binding.place.symm.trans (same.trans place))
+      rw [eq, actsFormed_append, Bool.and_eq_true] at formed
+      have ready := (Bool.and_eq_true_iff.mp (show (act.formedIn (st.applyAll pre) &&
+        ((st.applyAll pre).perform act).actsFormed post) = true from formed.2)).1
+      exact binding.stepBack plain root (there pre _ eq) next ready
+        (fun writes => fills pre act post eq writes c e held before u batch holds fresh full one) one since
 
 end Kernel.ReferentVersions
