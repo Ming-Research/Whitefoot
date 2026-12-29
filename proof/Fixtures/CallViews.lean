@@ -215,6 +215,29 @@ refused beside them. -/
 #guard written [last] 0 "resize" [2, 3, 7] == [(slot 0, false, false)]
 #guard written [filled] 0 "resize" [2, 3, 7] == [(slot 0, false, false)]
 
+/-! Shortening the window changes which old slot `last` reads. The
+version and store already differ at the first slot. Compare the same
+physical writes with two labels for that slot. These lists test the
+observation predicate alone, without a call deriving either list. -/
+section
+
+private def shorterLast (writer : String) : Bool :=
+  let shown := [last, len]
+  let st := body shown
+  let v : SValuation := { values shown with
+    base := fun x => some (if x == entryVerName "i" then u 0 else projV [2, 3, 7]) }
+  let entry := (holding shown 0 [2, 3, 7]).store
+  let a := { holding shown 0 [2, 9, 7] with entry }
+  let b := { holding shown 0 [1, 9, 7] with entry }
+  let ws := [("a^", slot 0), (writer, slot 1)]
+  WriteGaps.coveredBy st a v && ws.all (ancestorsKept ws a.store b.store) &&
+    lookupsKept st a b ws && shownAlike (windows shown) st v a b ws
+
+#guard shorterLast "a^"
+#guard shorterLast "b^"
+
+end
+
 /-! No write of the function's own reaches a measure [TYPE-2], and the
 comparison of one still refuses the word. -/
 
