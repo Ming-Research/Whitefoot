@@ -21,6 +21,21 @@ example (L : MemberLaunch code env ms p j st g es cs q y k)
       (bindArgs {} (y, 0) ((es[k.index]'L.index).2 ++ Launch.copies cs)).root? (.binding (y, 0) x) := by
   exact MemberEntry.firstBinding L batch lookup top path x kept
 
+/-- A whole mark starts vacant. Even an intervening write to its root
+does not remove the member activation or require a read of that root. -/
+example (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : MemberEntry.SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames.head? = some f)
+    {dest : Place} {v : Owned} {next : Row SourcePt} {s : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store
+      (.write dest (.owned v) next) s events)
+    {i : Nat} {cell : Place} (mark : cs[i]? = some ⟨cell, .mark v, none⟩)
+    (hit : child.reached dest = copyPlace (y,0) i) :
+    (ms (j+1)).store.get? (child.reached dest) = none ∧
+    ({ kind := .write, place := child.reached dest } : Access).defined s child.reach.writeHolding = true ∧
+    s.takesAt (child.reached dest) v = true :=
+  MemberEntry.firstMark L batch lookup top path mark hit
+
 end Probe.MemberFirstRow
 
 namespace Probe.MemberFirstRow
