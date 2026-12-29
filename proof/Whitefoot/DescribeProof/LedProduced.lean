@@ -137,9 +137,10 @@ theorem supplied_value_typed (laws : StateLaws σ) (counts : CountsFit σ) {done
       rw [State.readsVal, State.isVal, found]
       exact read
     intro h kind content type
-    obtain ⟨n, mem, name⟩ := node_of_has (has_of_tyOf atX)
     have along := Identities.acts_ok laws rest t next formed.2.2
-    rw [canon, ← name, content_sub v next along.2 along.1 n mem, ← past n mem, name] at content
+    have priorValues : Earlier t w (t.applyAll rest) v :=
+      ⟨along.1, fun n mem => (past n mem).trans (content_sub v next along.2 along.1 n mem).symm⟩
+    rw [canon, ← priorValues.value (has_of_tyOf atX)] at content
     rw [canon, kept.nodes.tyOf ty atX] at type
     cases type
     cases old : s.has x with
