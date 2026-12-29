@@ -121,4 +121,52 @@ theorem after_target {env : Env} {entryStart : EntryStart} {strand : Strand Sour
     (transfers_formed R src accepts reads _ _ _ listed)
     (fun _ from_ _ => ResultDeclaration.result_value row.laws wf formed typed from_) stood rest
 
+/-- The target and the write share the ordinary assignment rules, including
+the release of a displaced value. Only the final edge remains. -/
+theorem after_assignment {env : Env} {entryStart : EntryStart} {strand : Strand SourcePt}
+    {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {rd : ActReads (R.setting src)}
+    {fuel : Nat} {written : Tree → Tree}
+    (row : AtRow R src env entryStart m prior s f st strand fn pt pi rd fuel written)
+    (accepts : R.Accepts src) (reads : R.Reads src)
+    (at_ : ArgumentsAt R src m prior s f start before info after st inputs a args)
+    (edge : EdgeFrom R src m prior s f (callContinuation (R.setting src) (st.applyAll before) info) b
+      (FromCall (st.applyAll before) info a b result.held args))
+    (places : b.place = a.place) (typed : ResultEntry (R.setting src) info result)
+    {p : Tree} {tag : String} (inside : Walked fn f.point.pos written p) (place : p.prod = "place")
+    (target : targetActs rd fuel tag info.result p = some after)
+    (spare : Spare R src m f strand)
+    {acc : List RowEvent} {Post : Store → List RowEvent → Control SourcePt → Prop}
+    (go : List (Place × (Owned → List ObjId)) → Row SourcePt) :
+    let S := callContinuation (R.setting src) (st.applyAll before) info
+    let out := FromCall (st.applyAll before) info a b result.held args
+    let old := (R.params src).displaced (R.source src) pt f.readAct
+    let walk := withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun q =>
+      assignmentRow old f.readAct q.place result.held go
+    (∀ r ∈ S.roots, r.1 ≠ displacedName) →
+    (∀ done act, done ++ [act] = after → act.WritesTyped (S.applyAll done)) →
+    Stood R src m s f S strand walk acc [] b →
+    (∀ d vs es, AlongFrom R src m prior s f S out (some b) after d vs →
+      ValidAs m s f.readAct es (S.applyAll after) d →
+      Does strand.reach Post True (go []) d.store es) →
+    (∀ release d vs t es, AlongFrom R src m prior s f S out (some b) after d vs →
+      RowLeaves m s f.readAct es t (S.applyAll after) d [] [displacedName]
+        (owedConsumes strand.reach [] [(Place.binding f.readAct displacedName, release)]) →
+      Does strand.reach Post True (go [(Place.binding f.readAct displacedName, release)]) t es) →
+    Does strand.reach Post True walk b.store acc := by
+  intro S out old walk unnamed fits stood vacant occupied
+  refine after_target (k := fun q => assignmentRow old f.readAct q.place result.held go)
+    row accepts reads at_ edge places typed inside place target stood ?_
+  intro q act done c held events along atWrite eq writes
+  have onEdge : FormsProof.OnEdge R src f S (done ++ [act]) := by
+    rw [eq]
+    exact ⟨[], by rw [List.append_nil]; exact after_listed at_⟩
+  refine does_assign (p := q.place) (h := result.held) row along onEdge (fits done act eq)
+    writes spare (by rw [eq]; exact Kernel.DescribeProof.Formed.target_rootless target) unnamed old go atWrite ?_ ?_
+  · intro d vs es more valid
+    rw [eq] at more valid
+    exact vacant d vs es more valid
+  · intro release d vs t es more left
+    rw [eq] at more left
+    exact occupied release d vs t es more left
+
 end Kernel.DescribeProof.InPlaceCalls

@@ -417,6 +417,47 @@ theorem unnamed_after {σ : StateSetting} {st : State σ} {acts : List (Act σ)}
   rw [← same]
   exact unnamed r' mem'
 
+/-- The target has been located. An assignment may need to save the
+old value before writing, regardless of where the new value came from. -/
+def assignmentRow (old : Option TargetValue) (act : ActId) (p : Place) (h : Held)
+    (go : List (Place × (Owned → List ObjId)) → Row SourcePt) : Row SourcePt :=
+  match old with
+  | none => .outside "whether an assignment's target holds a value waits for part L4"
+  | some .vacant => .write p h (go [])
+  | some (.held walk) =>
+    let tmp := Place.binding act displacedName
+    .read p fun o => .write tmp o (.write p h (go [(tmp, walk)]))
+
+theorem does_assign {origin : Option (ArrivalAt (R.setting src))} {base : State (R.setting src)}
+    (row : AtRow R src env entryStart m prior s f base strand fn pt pi rd fuel written)
+    {done : List (Act (R.setting src))} {act : Act (R.setting src)} {p : Place} {h : Held}
+    {Post : Store → List RowEvent → Control SourcePt → Prop}
+    (along : AlongFrom R src m prior s f st0 inputs origin done a held)
+    (onEdge : OnEdge R src f st0 (done ++ [act])) (typed : act.WritesTyped (st0.applyAll done))
+    (writes : a.store.placeExists p = true → ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
+      WrittenAt (st0.applyAll done) v a p (some h) act ∧ WriteStands (st0.applyAll done) v a act)
+    (spare : Spare R src m f strand) (rootless : Rootless (done ++ [act]))
+    (unnamed : ∀ r ∈ st0.roots, r.1 ≠ displacedName)
+    (old : Option TargetValue) (go : List (Place × (Owned → List ObjId)) → Row SourcePt)
+    (stood : Stood R src m s f st0 strand (assignmentRow old f.readAct p h go) acc done a)
+    (vacant : ∀ b out es, AlongFrom R src m prior s f st0 inputs origin (done ++ [act]) b out →
+      ValidAs m s f.readAct es (st0.applyAll (done ++ [act])) b →
+      Does strand.reach Post (RowSite R src origin) (go []) b.store es)
+    (occupied : ∀ walk b out t es, AlongFrom R src m prior s f st0 inputs origin (done ++ [act]) b out →
+      RowLeaves m s f.readAct es t (st0.applyAll (done ++ [act])) b [] [displacedName]
+        (owedConsumes strand.reach [] [(Place.binding f.readAct displacedName, walk)]) →
+      Does strand.reach Post (RowSite R src origin) (go [(Place.binding f.readAct displacedName, walk)]) t es) :
+    Does strand.reach Post (RowSite R src origin) (assignmentRow old f.readAct p h go) a.store acc := by
+  unfold assignmentRow at stood ⊢
+  revert stood
+  split <;> intro stood
+  · exact does_outside fun owner => absurd owner (by decide +kernel)
+  · exact does_write row.writes row.ready row.at_ row.plain along onEdge typed writes stood
+      fun b out es more next _ _ => vacant b out es more next.valid
+  · exact does_displaced row along onEdge typed writes spare
+      (unnamed_after (fun x mem => rootless x (List.mem_append_left _ mem)) unnamed)
+      (unnamed_after rootless unnamed) stood fun b out t es more left => occupied _ b out t es more (left _)
+
 theorem set_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
     (kind : pi.stmt.prod = "set_stmt") {p e : Tree} (target : pi.stmt.kids.find? (·.prod == "place") = some p)
     (within : Walked fn f.point.pos written p) (place : p.prod = "place") (expr : pi.stmt.kids.find? (·.prod == "expr") = some e)
@@ -498,24 +539,19 @@ theorem set_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
       have edge' : OnEdge R src f st0 (before ++ [act]) := by
         rw [eq]
         exact edge_
-      revert stood
-      split
-      · exact fun _ => does_outside fun owner => absurd owner (by decide +kernel)
-      · intro stood
-        refine does_write row.writes row.ready row.at_ row.plain along' edge' (fits _ _ _ _ _ gives writes formed_ _ _ eq) written stood
-          fun d last' acc along'' stood _ _ => ?_
-        have valid := stood.valid
+      have rootless' : DescribeProof.Formed.Rootless (before ++ [act]) := eq ▸ rootless
+      refine does_assign (p := q.place) (h := h) row along' edge' (fits _ _ _ _ _ gives writes formed_ _ _ eq)
+        written spare rootless' unnamed
+        ((R.params src).displaced (R.source src) ⟨name, pos, 0, caller⟩ f.readAct)
+        (fun rel => edge (fun q _ => q) (R.params src) posInfo fn f.readAct pos 0 [] (followingWith fn.body pos) rel)
+        stood ?_ ?_
+      · intro d last' acc along'' valid
         rw [eq] at along'' valid
         exact row.goes rootless.within (row.places along'' edge_ rootless) along'' valid
-      · intro stood
-        have rootless' : DescribeProof.Formed.Rootless (before ++ [act]) := eq ▸ rootless
-        refine does_displaced row along' edge' (fits _ _ _ _ _ gives writes formed_ _ _ eq) written spare
-          (unnamed_after (fun x mem => rootless' x (List.mem_append_left _ mem)) unnamed)
-          (unnamed_after rootless' unnamed) stood
-          fun d last' t acc along'' left => ?_
+      · intro walk d last' t acc along'' left
         rw [eq] at along'' left
         refine row.goesWith (fun x mem q ph n hn same => ?_) rootless.within (row.places along'' edge_ rootless) along''
-          (left _)
+          left
         rw [List.mem_singleton.1 mem] at same
         exact (row.bindings q ph n hn).2 (Root.binding.inj same).2.symm
 
