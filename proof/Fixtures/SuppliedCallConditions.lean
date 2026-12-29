@@ -1,5 +1,6 @@
 import Fixtures.SuppliedCallStates
 import Whitefoot.SuppliedConditions
+import Whitefoot.Prelude.Linked
 
 /-!
 # What is refused of calls of library and host functions, and what they rest on (#2023)
@@ -21,6 +22,21 @@ private def owned (xs : List String) (t : Ty) : List (String × MT) := xs.map (�
 def refusedFor (p : Prog) (why : String) : List String :=
   let found := p.refused
   if !found.isEmpty && found.all fun r => (r.splitOn why).length > 1 then [] else [s!"{p.what}: refused for {found}"]
+
+/-! ## The destination of a supplied control
+
+The same result name in the caller is a different place. These are
+controls for the row boundary, not additional linked definitions. -/
+
+private def inputTo (a : ActId) : Control Nat := .input (resultPlace a) 1
+
+private def releaseFrom (a : ActId) : Control Nat :=
+  .scopeExit ["x"] [(Place.binding a "x", fun _ => [])] 1
+
+example : ownedByNoKind (inputTo ([], 1)) := by trivial
+example : ¬ ownedByNoKind (inputTo ([], 0)) := by decide
+example : ownedByNoKind (releaseFrom ([], 1)) := by trivial
+example : ¬ ownedByNoKind (releaseFrom ([], 0)) := by decide
 
 /-! ## Requirements at the call -/
 
