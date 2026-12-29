@@ -18,7 +18,8 @@ theorem Issued.recorded (i : Issued c E y a s v X)
     v = some ⟨i.head.point, i.before, s⟩ := by
   have hit : i.before.beginning? y a s = some ⟨i.head.point, i.before, s⟩ :=
     beginning_iff.mpr ⟨_, i.headAt, own, rfl⟩
-  rw [i.updated, hit]
+  refine i.updated.trans ?_
+  rw [hit]
   rfl
 
 theorem Issued.self (i : Issued c E y a s v X)

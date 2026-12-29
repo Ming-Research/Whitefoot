@@ -163,8 +163,8 @@ theorem Trail.retiring (history : Trail c E y a s x v) (owed : x.pending ≠ [])
     refine ⟨X, i, path, actor, ?_, entry, args, rel, ctl, queue⟩
     intro same
     apply i.fresh
-    rw [same, (List.cons.inj frames).1]
-    exact fresh
+    exact fun al => fresh (show Allocated i.before f.act from
+      (same.trans (List.cons.inj frames).1) ▸ al)
 
 #print axioms Trail.retiring
 #print axioms Issued.scheduled
