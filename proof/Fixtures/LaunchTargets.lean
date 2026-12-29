@@ -75,11 +75,11 @@ def emptyAt (n : Nat) : Bool :=
   ([], 0) (targetName [0] "other")).isNone
 
 /-- Even the empty result of a slice needs the descriptor at its base. -/
-example (act : ActId) (v : Valuation) (s : Store) :
+example (act : ActId) (v : Valuation) (s : Store) (b : RunBase) :
     let p : RPlace String := ⟨.binding "a", [.range arrayCell (.at 0) (.at 1)]⟩
     let a := Place.binding act "a"
-    concretize siteCells v s act p = some (.elems a.run []) →
-    a.covers (Sel.elems a.run []).storage = true := by
+    concretize siteCells v s act p = some (.elems b []) →
+    a.covers b.toPlace = true := by
   intro p a selected
   exact LaunchTarget.storageAncestor (p := p) (n := 0) (q := a) (by rfl) selected rfl
 #guard launchOffset (empty 0) ([], 0) (.header [0] "r" (.binding "a") 1) !=
