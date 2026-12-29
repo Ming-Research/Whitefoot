@@ -10,7 +10,7 @@ open ReferentVersions
 
 namespace StateProof
 
-open Growing Extend CallWrites
+open Growing Extend _root_.Kernel.StateProof.CallWrites
 
 variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {v : SValuation}
   {row : List RowEntry} {alive : String → Prop} {info : CallInfo σ}
