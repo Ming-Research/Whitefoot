@@ -1,6 +1,7 @@
 import Whitefoot.TypingWalk
 import Whitefoot.RowPoints
 import Whitefoot.Front
+import Whitefoot.ContextParts
 
 /-!
 # Why no row is stuck on a type or on its form (parts L2 and L3)
@@ -16,7 +17,7 @@ run.
   a match or a forwarding construct dispatches on, whose value is then of the
   kind the walk gives.
 - `FormedRowsEnd` (#1927): in a source the grammar derives and chapter 4's
-  rules place, with every overlap site permitted, no row at a point the code
+  rules place, with every overlap site formed and permitted, no row at a point the code
   reaches is stuck for a reason of its form, whatever its reads give.
 
 `SourceTyped` and `SourceFormed` are what a program owes them. Both are read
@@ -237,11 +238,11 @@ theorem sitesPermitted_empty (base : SourceCodeK) : SitesPermitted ⟨base, []�
   fun _ h => absurd h List.not_mem_nil
 
 /-- GRAM rules: in a source the grammar derives and chapter 4 places
-(`SourceFormed`), with permitted sites [PAR-1, PAR-2], no row at a point
+(`SourceFormed`), with structurally formed and permitted sites [PAR-1, PAR-2], no row at a point
 the code leads to is stuck for a reason of its form (`FormedRowEnds`). -/
 def FormedRowsEnd : Prop :=
   ∀ (code : SiteCode) (pt : SourcePt) (act : ActId),
-    SourceFormed code.base.params code.base.source → SitesPermitted code →
+    SourceFormed code.base.params code.base.source → SitesFormed code → SitesPermitted code →
     Arrives code pt → FormedRowEnds code pt act
 
 end Kernel

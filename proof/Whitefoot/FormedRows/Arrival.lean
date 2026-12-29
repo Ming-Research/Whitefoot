@@ -27,7 +27,7 @@ private theorem outside_source (source : SourceFormed c.base.params c.base.sourc
     simp only [Valid, role] at valid
     rcases valid with ⟨name, missing⟩ | ⟨f, found, phase⟩
     · simp only [sourceRowOf, sourceRowWith, role, missing]
-      rw [if_pos name]
+      rw [ite_eq_left name]
       exact .outside _ (by decide +kernel)
     · have key := fn_named found
       have fn : c.base.source.fn? f.name = some f := by rw [key]; exact found
@@ -91,3 +91,28 @@ theorem at_point (source : SourceFormed c.base.params c.base.source)
   formed (row_safe source sites permitted (arriving source sites permitted arr) act).1
 
 end Kernel.FormedRows
+
+namespace Kernel
+
+/-- Every reached row and each guard it can begin exclude form stops for
+all answers to reads. Structural formation supplies the loop and run edges.
+Permission rules out returns in the statements of a relocated member. -/
+theorem formedRowsEnd : FormedRowsEnd :=
+  fun _ _ _ source sites permitted arr => FormedRows.at_point source sites permitted arr
+
+theorem sitesFormed_empty (base : SourceCodeK) : SitesFormed ⟨base, []⟩ :=
+  fun _ h => absurd h List.not_mem_nil
+
+theorem formedRowsEnd_empty (base : SourceCodeK) (pt : SourcePt) (act : ActId)
+    (source : SourceFormed base.params base.source) (arr : Arrives (SiteCode.mk base []) pt) :
+    FormedRowEnds ⟨base, []⟩ pt act :=
+  formedRowsEnd _ _ _ source (sitesFormed_empty base) (sitesPermitted_empty base) arr
+
+theorem formedRowsEnd_of_sitesOf (base : SourceCodeK) (pt : SourcePt) (act : ActId)
+    (source : SourceFormed base.params base.source) (arr : Arrives (siteCodeOf base) pt) :
+    FormedRowEnds (siteCodeOf base) pt act :=
+  formedRowsEnd _ _ _ source (sitesFormed_of_sitesOf base) (sitesPermitted_of_sitesOf base) arr
+
+#print axioms formedRowsEnd
+
+end Kernel
