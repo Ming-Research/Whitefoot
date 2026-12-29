@@ -469,3 +469,21 @@ example {c : Started SiteCode} {env : Env} {u m : Machine SourcePt} {s : StepSou
     (past : Before c env (AtLaunch c env c.code.judges (siteReading c env)) m)
     (counts : Before c env HandlesCountedIn m) (now : HandlesCountedIn m) : Ordered m :=
   h.step reach edge previous past (covered u m s reach previous.1 edge) counts now
+
+open Kernel Kernel.PrefixInduction in
+-- Where launches run in order, a reader needs the readings of `m` and of the
+-- machines before it, and the launch answers of those before it. Nothing is
+-- known here of a later machine, nor of a launch at `m` itself.
+example {R : Reader} {w : Witness R} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {D B : Type} [Code D B] {m : Machine SourcePt} {xs : List (Machine SourcePt)}
+    (h : SiteInputs (R.started src start received) env (R.judges src) (w.launchReading src))
+    (run : Execution (R.started src start received) env (m :: xs)) (none : NoneTaken m)
+    (past : Before (R.started src start received) env
+      (SequentialArrivals.Supplied D B (w.realized src env start received)) m)
+    (here : SequentialArrivals.Supplied D B (w.realized src env start received) m)
+    (launch : Before (R.started src start received) env
+      (AtLaunch (R.started src start received) env (R.judges src) (w.launchReading src)) m) : Ordered m :=
+  (readerInOrder h (fun z reach inOrder => past.inclusive here z ⟨reach, inOrder⟩)
+    (fun z _ ex inOrder _ =>
+      have ⟨_, path, eq, _⟩ := indexed ex
+      launch z m (.strand []) (eq ▸ path.started (Nat.le_refl _)) inOrder (.refl m)) run none).ordered
