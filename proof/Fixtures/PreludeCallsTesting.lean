@@ -1,6 +1,7 @@
 import Whitefoot.Prelude.Supplied
 import Whitefoot.Interface.Relations
 import Whitefoot.TypeProof.Storage
+import Whitefoot.Rows
 
 /-! # Supplied storage, key-set and scan calls against the specification's rules
 
@@ -288,5 +289,95 @@ private def accessesRoot (r : Option (Owned × Machine PC)) (x : String) : Bool 
 #guard !(writes (selectedBefore "clear") "w").contains []
 #guard !(writes (removed 1) "w").contains []
 #guard !(writes (appended 4) "s").contains []
+
+/-! ## The same take at two call depths [OP-10]
+
+The wrapper receives the caller's window. Check its local binding before
+the wrapper returns, since scope exit would also end that binding. -/
+
+private def replaceLast (wrapped : Bool) (xs : List Nat) : Option Bool := do
+  let w := here "w"
+  let slot := w.below (Layout.slotPath 0)
+  let tys := [slotsTy 2, u8]
+  let c ← LinkedCode.ofInstances (Inventory.of []) {} 0
+    [{ id := "take", name := "take_back", types := tys },
+     { id := "put", name := "place_back", types := tys }] fun ds i a =>
+    let atAct := Place.binding a
+    let arg : Actual PC := if wrapped then
+        ⟨.ref [⟨.binding "p", []⟩], fun k => .read (atAct "p") k⟩
+      else borrow "w"
+    match ds, i with
+    | _, 0 => .write w (.owned (window 2 0 (bytes xs))) <|
+        .write (here "first") (.ref slot) (.finish (.goto (.source (if wrapped then 1 else 3))))
+    | _, 1 => .finish (.call (.source 2) [("p", .ref w)] [here "result"] (.source 6))
+    | _, 2 => .write (atAct "local") (.ref slot) (.finish (.goto (.source 3)))
+    | [take, _], 3 => take.invoke [arg] (atAct "old") (.source 4)
+    | [_, put], 4 => put.invoke [arg, value (byte 7)] (atAct "result") (.source 5)
+    | _, 5 => returned (atAct "result")
+    | _, _ => returned (here "result")
+  let .outOfFuel mid := run c {} (if wrapped then 5 else 3) | none
+  let act : ActId := ([], if wrapped then 1 else 0)
+  guard (mid.store.get? (Place.binding act "old") == own (byte (xs.getLast?.getD 0)))
+  guard (mid.store.get? w == own (window 2 0 (bytes xs.dropLast)))
+  let holder := if wrapped then Place.binding act "local" else here "first"
+  guard (mid.store.get? holder == some (.ref slot) && !refValid mid.trace holder.root)
+  let .ended (.owned .unit) m := runFrom c {} 20 mid | none
+  guard (m.store.get? w == own (window 2 0 (bytes (xs.dropLast ++ [7]))))
+  guard (m.store.get? (here "first") == some (.ref slot))
+  return refValid m.trace (here "first").root
+
+#guard [false, true].all fun wrapped =>
+  [[1], [1, 2]].all fun xs => (replaceLast wrapped xs).isSome
+#guard replaceLast false [1] == some false && replaceLast false [1, 2] == some false
+#guard replaceLast true [1] == some true
+#guard replaceLast true [1, 2] == some true
+
+private def cells := L3.actualCells (Inventory.of []) (fun _ => none)
+
+private def splitEmpty : Option (Bool × Bool) := do
+  let w := here "w"
+  let empty := fun (i : Nat) (x : String) (next : Row PC) =>
+    withRun (some (cells.subscript (slotsTy 2))) (.ref w) (.owned (word i)) (.owned (word i))
+      fun r => .write (here x) r next
+  let (.unit, m) ← exec "split_off" [slotsTy 2, slotsTy 2]
+    [("w", window 2 0 (bytes [1, 2])), ("d", window 2 0 [])]
+    [borrow "w", value (word 1), borrow "d"] {} [] (empty 0 "lo" ∘ empty 2 "hi") | none
+  guard (m.store.get? w == own (window 2 0 [byte 1]) &&
+    m.store.get? (here "d") == own (window 2 0 [byte 2]))
+  for x in ["lo", "hi"] do
+    let some (.range b [] []) := m.store.get? (here x) | none
+    guard (b.toPlace == w)
+  return (refValid m.trace (here "lo").root, refValid m.trace (here "hi").root)
+
+#guard (splitEmpty.map Prod.fst) == some true
+#guard splitEmpty == some (true, false)
+
+-- Supply the facts at formation and at the successor separately. A split
+-- does not set the unconditional removal flag in the ownership view.
+local instance : DecidableEq Ty := Ty.decEq
+
+private def keepsAtCall (direct : Bool) (endpoint : Option Nat) : Option Bool := do
+  let t := slotsTy 2
+  let b : Body Ty := { params := [("w", t, .own)], nodes := [{ succ := [1] }, {}],
+                       rowCalls := if direct then [0] else [] }
+  let c : Ctx Ty := { tc := cells, body := b, node := 0, pr := fun j q => match q with
+    | .ltLen i _ => i == 0
+    | .leLen hi _ => hi == 0 || (j == 0 && hi == 2)
+    | .le i k => i == k
+    | _ => false }
+  let w : RPlace Ty := wholeOf "w"
+  let (s, errs) := match endpoint with
+    | none => formRef c (entryState b) "r" (w.extend [.index t 0])
+    | some i => formRange c (entryState b) "r" w (.at i) (.at i)
+  guard errs.isEmpty
+  let writes := [w.extend [.part t (if endpoint.isSome then .filled else .last)], w.extend [.measure Layout.len]]
+  let (out, rs) := callStep c s [.ref w]
+    (if !direct && endpoint.isNone then writes ++ [w.extend [.part t .next]] else writes) []
+  guard rs.isEmpty
+  let h ← out.holders.find? (·.name == "r")
+  return h.invalid.isNone
+
+#guard keepsAtCall true none == some false && keepsAtCall false none == some true
+#guard keepsAtCall false (some 0) == some true && keepsAtCall false (some 2) == some false
 
 end PreludeCallsTesting
