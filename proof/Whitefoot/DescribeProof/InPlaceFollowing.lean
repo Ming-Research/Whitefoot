@@ -126,6 +126,82 @@ theorem following_returns {w : Witness R} {permits : HostPermits} {env : Env}
   obtain rfl := Option.some.inj (here.state.symm.trans at_.state)
   refine operation_goes_on h covered formed free known parts so reads ready arrives row ?_ ?_ ?_
     closed hf live source dst called at_ initial given (take live at_ (by rw [own]; exact empty))
-  all_goals rcases next with rfl | ⟨_, _, rfl⟩ <;> intros <;> contradiction
+  all_goals rcases next with rfl | ⟨_, _, rfl⟩ <;> intros <;> exact fun eq => by cases eq
+
+theorem chosen_assignment {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
+    {src : Source} {fn : SourceFn} {pt : SourcePt} {stmt p e : Tree} {rd : ActReads σ}
+    {fuel : Nat} {dc : DeclaredCall σ} (phase : pt.phase = 0) (kind : stmt.prod = "set_stmt")
+    (target : stmt.kids.find? (·.prod == "place") = some p)
+    (expr : stmt.kids.find? (·.prod == "expr") = some e)
+    (decl : declaredCall? prm sp src fn.name e = some dc) (inside : dc.endsRow = false)
+    (nonempty : stmtEdges prm sp src fn pt stmt rd fuel ≠ []) :
+    ∃ ed ∈ stmtEdges prm sp src fn pt stmt rd fuel, ∃ c : SymCall σ, ed.call = some c ∧
+      ∃ nm resultName site tag after,
+        callInfoOf rd fuel dc nm resultName site = some (ed.acts, c.info) ∧
+        targetActs rd fuel tag c.info.result p = some after ∧
+        ed ∈ mkEdge fn pt [] 0 (followingWith fn.body pt.pos) ed.acts
+          (some { info := c.info, after, applies := dc.applies }) [] := by
+  obtain ⟨name, pos, ph, caller⟩ := pt
+  obtain rfl : ph = 0 := phase
+  obtain ⟨before, info, after, built, writes, edges⟩ := assignment_edges kind target expr decl inside nonempty
+  obtain ⟨ed, mem⟩ := List.exists_mem_of_ne_nil _ nonempty
+  refine ⟨ed, mem, ?_⟩
+  rw [edges] at mem
+  obtain ⟨gone, call, _⟩ := resumed_edge mem
+  have acts : ed.acts = before := by
+    obtain ⟨⟨⟨q, k⟩, passed⟩, _, eq⟩ := List.mem_map.mp mem
+    rw [← eq]
+  let nm := fun (tag : String) => s!"{pos}.{0} {tag}"
+  refine ⟨_, call, nm, nm "result", nm "call", nm "written", after, ?_, writes, ?_⟩
+  · rw [acts]
+    exact built
+  · rw [acts]
+    exact mem
+
+theorem assignment_returns {w : Witness R} {permits : HostPermits} {env : Env}
+    {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (reads : ReadsThere R src m prior)
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
+    {fn : SourceFn} {s0 : Tree} {st : State (R.setting src)} {inputs : SValuation → Prop}
+    (here : Here R src made earlier s g strand fn s0 st inputs)
+    (phase : g.point.phase = 0) (kind : s0.stmt.prod = "set_stmt")
+    {p e : Tree} (target : s0.stmt.kids.find? (·.prod == "place") = some p)
+    (expr : s0.stmt.kids.find? (·.prod == "expr") = some e)
+    {dc : DeclaredCall (R.setting src)}
+    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
+    (inside : dc.endsRow = false)
+    (moved : partMove? (scopeAt fn g.point.pos) s0.stmt = none)
+    (ordinary : ∀ q, ctl = .goto q → q.caller = none)
+    (kept : OthersKeep R src env made earlier)
+    (expressions : ExpressionsTake R src env start made earlier)
+    (writes : WritesTake R src env start made earlier) :
+    OperationReturns R src m prior s f made earlier g store events ctl := by
+  obtain ⟨⟨_, read⟩, _, shape⟩ := assignment_row here.caller here.fn_ here.stands phase moved kind target expr decl inside g.act
+  have edges := read.edges
+  rw [(read.whole phase).1] at edges
+  have nonempty := (here.listed h.accepts h.reads).1
+  rw [edges] at nonempty
+  obtain ⟨ed, mem, c, call, nm, resultName, site, tag, after, built, written, madeEdge⟩ :=
+    chosen_assignment phase kind target expr decl inside nonempty
+  rw [← edges] at mem
+  have next : FollowsAt ed.dst ctl := by
+    refine own_execRow_finishes strand.reach ?_ row.row
+    rw [(here.row row.row ordinary).resolve_right (by simp [phase]), shape]
+    exact assignment_finishes here.named phase madeEdge
+  have passed : propagated? s0.stmt = none := by
+    obtain ⟨ks, eq⟩ := RootTypes.node_of kind (by decide)
+    obtain ⟨_, _, _, _, _, kids⟩ := set_kids (grown_at h.reads here.mem here.stands _ _ eq)
+    rw [eq, kids]
+    rfl
+  refine following_returns h covered formed free known parts so reads ready arrives row here phase
+    (by simp [kind]) (by simp [kind]) passed moved mem call madeEdge next ?_
+  intro live domain a args at_ empty
+  exact receives_assignment h free known so.execution ready arrives row here kept live call at_ kind target expr
+    decl phase moved inside expressions writes ordinary built written madeEdge empty
 
 end Kernel.DescribeProof.InPlaceCalls
