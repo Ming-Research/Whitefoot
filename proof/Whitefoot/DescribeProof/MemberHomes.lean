@@ -1,4 +1,5 @@
 import Whitefoot.MemberInputs
+import Whitefoot.ConcurrencyProof.SerialApart
 
 /-!
 # Where a member's names live
@@ -92,11 +93,11 @@ theorem unique_frame (inv : FrameReach.Struct m) {s t : Strand SourcePt} (hs : s
     (ht : t ∈ m.strands) {f g : Frame SourcePt} (hf : f ∈ s.frames) (hg : g ∈ t.frames)
     (eq : f.act = g.act) : f = g := by
   have id := (inv.apart s hs t ht _ (owned_frame hf)).1 _ (owned_frame hg) (congrArg Prod.fst eq)
-  have same : s = t := List.inj_on_of_nodup_map inv.nd hs ht id
+  have same : s = t := SerialSites.nodup_inj inv.nd s hs t ht id
   subst t
   have nd := (List.nodup_append.mp (inv.once s hs)).1
   rw [FrameReach.keys, List.map_map] at nd
-  exact List.inj_on_of_nodup_map nd hf hg eq
+  exact SerialSites.nodup_inj nd f hf g hg eq
 
 def BasesApart (xs : Members) : Prop := xs.Pairwise fun x y => x.2.base ≠ y.2.base
 
@@ -132,6 +133,64 @@ theorem Located.live (h : Located c m) (r : Root) :
     exact h.inv.alive s hs _ (owned_frame hf)
   exact ⟨alive base, fun n => alive (homes n).base⟩
 
+theorem Located.distinct (h : Located c m) : BasesApart m.running := by
+  have go : ∀ ss : List (Strand SourcePt), ss ⊆ m.strands → (ss.map (·.id)).Nodup →
+      BasesApart (ss.flatMap fun s => runningMembers s.frames) := by
+    intro ss
+    induction ss with
+    | nil => exact fun _ _ => List.Pairwise.nil
+    | cons s ss ih =>
+      intro sub nd
+      obtain ⟨notin, tail⟩ := List.nodup_cons.mp nd
+      have hs := sub List.mem_cons_self
+      have sub' : ss ⊆ m.strands := fun _ ht => sub (List.mem_cons_of_mem _ ht)
+      rw [List.flatMap_cons]
+      refine List.pairwise_append.mpr ⟨stack_apart _, ih sub' tail, ?_⟩
+      intro x hx y hy same
+      obtain ⟨t, ht, hy⟩ := List.mem_flatMap.mp hy
+      obtain ⟨f, hf, a, _⟩ := (running_homes (h.stack s hs) hx).1
+      obtain ⟨g, hg, b, _⟩ := (running_homes (h.stack t (sub' ht)) hy).1
+      have eq := (h.inv.apart s hs t (sub' ht) _ (owned_frame hf)).1 _ (owned_frame hg)
+        (congrArg Prod.fst (a.trans (same.trans b.symm)))
+      exact notin (List.mem_map.mpr ⟨t, ht, eq.symm⟩)
+  exact go _ (fun _ e => e) h.inv.nd
+
+def Family (m : Machine SourcePt) (base a : ActId) : Prop :=
+  ∃ st ∈ m.strands, AtBase st.frames base a
+
+theorem Located.unique (h : Located c m) {a b d : ActId} (x : Family m a d) (y : Family m b d) : a = b := by
+  obtain ⟨s, hs, f, hf, fa, eq⟩ := x
+  obtain ⟨t, ht, g, hg, ga, eq'⟩ := y
+  have fg := unique_frame h.inv hs ht hf hg (fa.trans ga.symm)
+  subst g
+  exact eq.symm.trans eq'
+
+theorem Located.family (h : Located c m) {x : ActId × MemberAt} (hx : x ∈ m.running) :
+    Family m x.2.base x.2.base ∧ ∀ n, Family m x.2.base (x.2.home x.1 n) := by
+  obtain ⟨s, hs, mem⟩ := List.mem_flatMap.mp hx
+  obtain ⟨base, homes⟩ := running_homes (h.stack s hs) mem
+  exact ⟨⟨s, hs, base⟩, fun n => ⟨s, hs, (homes n).base⟩⟩
+
+theorem Located.apart (h : Located c m) {xs ys : Members} {own : ActId} {w : MemberAt}
+    (running : m.running = xs ++ (own, w) :: ys) :
+    ∀ y ∈ xs ++ ys, w.ApartFrom own y := by
+  have different := h.distinct
+  unfold BasesApart at different
+  rw [running, List.pairwise_append, List.pairwise_cons] at different
+  intro y hy n
+  have ne : w.base ≠ y.2.base := by
+    rcases List.mem_append.mp hy with l | r
+    · exact Ne.symm (different.2.2 y l _ List.mem_cons_self)
+    · exact different.2.1.1 y r
+  obtain ⟨a, b⟩ := h.family (x := (own, w)) (by rw [running]; simp)
+  obtain ⟨d, e⟩ := h.family (x := y) (by
+    rw [running]
+    exact List.mem_append.mpr ((List.mem_append.mp hy).imp_right (List.mem_cons_of_mem _)))
+  have sep : ∀ {i j}, Family m w.base i → Family m y.2.base j → i ≠ j :=
+    fun p q eq => ne (h.unique (eq ▸ p) q)
+  exact ⟨ne, sep a (e n), sep (b n) d, sep (b n) (e n)⟩
+
+#print axioms Located.apart
 #print axioms located
 #print axioms Located.live
 
