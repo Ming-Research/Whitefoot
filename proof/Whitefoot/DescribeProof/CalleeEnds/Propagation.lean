@@ -20,7 +20,7 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
 private theorem propagation_parent : ∀ p ∈ grammar,
     "propagate_let_rhs" ∈ DeliveryProof.refsE p.rhs → p.name = "let_stmt" := by decide +kernel
 
-private theorem propagation_kind {t rhs : Tree} (derived : Derived t)
+private theorem propagation_kind {t rhs : Tree} (derived : RootTypes.Derived t)
     (found : t.kids.find? (·.prod == "propagate_let_rhs") = some rhs) : t.prod = "let_stmt" := by
   cases t with
   | leaf _ => cases found
@@ -33,7 +33,7 @@ private theorem propagation_kind {t rhs : Tree} (derived : Derived t)
 /-- Recover the kind of the statement before a partial move. The grammar
 allows just one right hand side, so neither a tuple call nor a value test
 can take precedence over this propagation. -/
-theorem exit_kinds (derived : Derived s0.stmt) (back : Back s0 m s)
+theorem exit_kinds (derived : RootTypes.Derived s0.stmt) (back : Back s0 m s)
     (record : statementExit prm sp src f pt.pos s = some ex) :
     s.prod = "return_stmt" ∨
       (s.prod = "let_stmt" ∧ (testKind? s).getD s.prod = "let_stmt" ∧
@@ -68,6 +68,24 @@ theorem exit_kinds (derived : Derived s0.stmt) (back : Back s0 m s)
     · intro c
       rw [alone "call" (by decide) (by decide)]
       simp
+
+/-- The binding of a started call has an ordinary right hand side.
+It cannot be a return or a propagation. -/
+theorem exit_unspawned (kind : s.prod = "return_stmt" ∨ s.prod = "let_stmt" ∧ (propagated? s).isSome = true) :
+    spawnBinding? s = none := by
+  have bare : s.prod ≠ "stmt" := by
+    rcases kind with h | ⟨h, _⟩ <;> rw [h] <;> decide
+  unfold spawnBinding?
+  rw [stmt_same bare]
+  rcases kind with ret | ⟨bind, prop⟩
+  · simp [ret]
+  · simp only [bind, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+    split
+    · rename_i kids
+      unfold propagated? at prop
+      rw [kids] at prop
+      cases prop
+    · rfl
 
 theorem let_next (stands : stmtAt f.body pt.pos = some s0) (other : s.prod ≠ "return_stmt")
     {acts : List (Act σ)} {call : Option (SymCall σ)} :
@@ -159,10 +177,15 @@ theorem propagation_row (laws : StateLaws σ) (wf : WF st) (stands : stmtAt f.bo
       | skip
     cases found : apart with
     | some es =>
+      dsimp only
       simp only [apart] at found
       split at found
       · cases found
-        repeat' first | exact deliveries_nil | exact let_next stands other | split
+        split
+        · split
+          · exact let_next stands other
+          · exact deliveries_nil
+        · exact deliveries_nil
       · cases found
     | none =>
       dsimp only
