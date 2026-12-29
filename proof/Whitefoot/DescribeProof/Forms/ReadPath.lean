@@ -51,6 +51,22 @@ theorem different_visitors {a b} (ha : a ∈ fnReads prm sp src f) (hb : b ∈ f
   subst u
   exact apart (congrArg EdgeLayout.Occurrence.point (same_of_nodup_map (visit_keys sp f e) a va b vb same))
 
+theorem output_fixed {sig : EntrySig σ} (entry : sp.entry f = some sig) (p : SPt) :
+    let rs := fnReads prm sp src f
+    output rs (output rs p) = output rs p := by
+  intro rs
+  rcases output_origin rs p with eq | ⟨a, ha, point, b, hb, key, out⟩
+  · exact congrArg (output rs) eq
+  · obtain ⟨_, _, _, first, all⟩ := output_key entry ha
+    rw [out]
+    exact (all b hb key).trans (first.symm.trans (by rw [point]; exact out))
+
+theorem output_untagged (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    {p : SPt} (off : tagClass p.tag ≠ 3) : output (fnReads prm sp src f) p = p := by
+  rcases output_origin (fnReads prm sp src f) p with eq | ⟨a, ha, point, _⟩
+  · exact eq
+  exact absurd (point ▸ read_class ha : tagClass p.tag = 3) off
+
 theorem stage_key (reads : List (EdgeLayout.Occurrence σ)) {pos s}
     (formed : EdgeLayout.stage prm src f reads pos = some s) : s.key = pos := by
   unfold EdgeLayout.stage at formed
@@ -106,7 +122,8 @@ theorem choice_visitors {sig : EntrySig σ} (entry : sp.entry f = some sig)
           some ⟨a.key, [(r.point, .invariant (readInput rs r).1 (readInput rs r).2 r.inv r.site)], none⟩ := by
         unfold stage
         rw [group]
-        simp [representatives, readInput]
+        have singleton : [inputKey rs r].eraseDups = [inputKey rs r] := rfl
+        simp [representatives, singleton, readInput]
       have hs : (⟨a.key, [(r.point, .invariant (readInput rs r).1 (readInput rs r).2 r.inv r.site)], none⟩ : EdgeLayout.Stage σ) ∈
           fnStages prm sp src f := List.mem_filterMap.mpr ⟨a.key, List.mem_eraseDups.mpr
             (List.mem_map.mpr ⟨a, ha, rfl⟩), made⟩
