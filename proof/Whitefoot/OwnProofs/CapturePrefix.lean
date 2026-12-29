@@ -58,6 +58,8 @@ theorem valuation_restrict {ms : Nat → Machine P} {n k i : Nat} (run : RunTo c
   exact (valuation_at run (Nat.le_trans hi hk) values outside).trans
     (valuation_at initial hi values outside).symm
 
+section Waiting
+
 variable [PointReading P]
 
 /-- The machines themselves identify suspended callers, including the
@@ -127,6 +129,8 @@ theorem waiting_values {m m' : Machine P} {old renewed : ActId → Valuation} {s
     rw [same]
     exact waiting_below before stack older
   rw [nextValues_wait atPrior (waiting_below after stack' older'), same]
+
+end Waiting
 
 omit [Code C P] in
 /-- The two node correspondences are supplied by the program reading.
