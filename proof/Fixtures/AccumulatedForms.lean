@@ -267,6 +267,26 @@ def refused : List Refused := copiedRefCases ++ [
 def siteAt (src : Source) (fn : String) (first : SPos) (run : Bool) : Option SourceSite :=
   (sitesOf DerivedSites.params src).find? fun s => s.fn == fn && s.first == first && (s.form == .run) == run
 
+/-- The read and write of `s` straddle the write of `t`, so sharing either
+cell's origins with the other changes at least one answer [PAR-4]. -/
+private def twoCellCopies (before : Bool) : Source :=
+  let copy := "    let copiedT = t;"
+  let update := "    set t = t +wrap 1_u64;"
+  mainOf (["  let s = 10_u64;", "  let t = 1_u64;"] ++ times 2
+    (["    let copiedS = s;"] ++ (if before then [copy, update] else [update, copy]) ++
+      ["    set s = s +wrap 1_u64;"]))
+
+private def twoCellReads (before : Bool) : Option (Bool × Bool) := do
+  let src := twoCellCopies before
+  let f ← src.fn? "main"
+  let c := MemberCtx.of DerivedSites.params src f [] (.iteration [2]) [binderName "s" [0], binderName "t" [1]]
+  return (c.valueTaken 0 [2, 0, 0], c.valueTaken 1 [2, 0, if before then 1 else 2])
+
+#guard twoCellReads false == some (true, false)
+#guard twoCellReads true == some (true, true)
+#guard (siteAt (twoCellCopies false) "main" [2] false).isNone
+#guard (siteAt (twoCellCopies true) "main" [2] false).isSome
+
 /-- What is wrong with the site of an accepted program. -/
 def Accepted.problem (a : Accepted) : Option String :=
   match siteAt a.source "main" a.first false with

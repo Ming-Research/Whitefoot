@@ -79,15 +79,19 @@ def moduleInput (present : List (FileId × String) → List (FileId × String) :
 #guard (readProgram moduleInput).graphs.map (·.1) == [[], Reader.stdDir]
 #guard (readProgram moduleInput).records.length == 7
 
+private def bumpPrefix : String :=
+  "fn bump(p: &u32) -> old: u32 reads(p), writes(p) {\n  set p^ = 1_u32;\n  return "
+
 /-- A bundle whose `main.wf` is a function with `entry(p)` in its body, the
 program of the case `rel5-neg-an-entry-former-in-a-body`'s kind. -/
 def entryInBody : SourceProgram :=
   inputOf (.bundle [mainFile]) libraryDirs
-    ((mainFile, "fn bump(p: &u32) -> old: u32 reads(p), writes(p) {\n  set p^ = 1_u32;\n  return entry(p)^;\n}\n" ++
+    ((mainFile, bumpPrefix ++ "entry(p)^;\n}\n" ++
       "fn main() -> result: unit pure {\n  return unit;\n}\n") :: library)
 
 -- the specification rejects the form [REL-5], and the program stays unaccepted
-#guard (rejectedProgram entryInBody).map (·.1) == ["REL-5"]
+#guard rejectedProgram entryInBody ==
+  [("REL-5", ⟨mainFile, bumpPrefix.utf8ByteSize, (bumpPrefix ++ "entry(p)").utf8ByteSize⟩)]
 #guard (unreadProgram entryInBody).map (·.form) == [.entryPlace]
 #guard (rejectedProgram moduleInput).isEmpty
 
