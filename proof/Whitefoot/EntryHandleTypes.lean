@@ -217,8 +217,8 @@ derived walks. Nothing about those checks is added to StartFormed. -/
 theorem start_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table number valid decision)
     {meets : (Nat → T) → Prop}
     (formed : StartFormed tc entry (Code.entryStart (P := P) c) meets)
-    (source : ∀ ct ot, StartTyped tc entry (Code.entryStart c) ct ot → meets ot →
-      ∃ H, EntryCreationTypes (Code.entryStart c) nodes ot H ∧
+    (source : ∃ ct ot H, StartTyped tc entry (Code.entryStart c) ct ot ∧ meets ot ∧
+      EntryCreationTypes (Code.entryStart c) nodes ot H ∧
         EntryHandleTypes tc (Code.entryStart c) H ct ot entry ∧
         ∀ i x, (Code.entryStart c).objects[i]? = some x → x.kind = .frozen →
           FrozenTypeCases table number valid (ot i))
@@ -228,8 +228,7 @@ theorem start_lists (law : LawfulCells tc) (agree : HandleTypeAgreement tc table
     | .frozen => (x.walk x.value).Perm x.value.handles ∧
         (Machine.start c : Machine P).holdsShared (.owned x.value) = false
     | .word => x.value.handles = [] ∧ ∀ w : Owned, w.handles = [] → x.walk w = [] := by
-  obtain ⟨ct, ot, typed, ok⟩ := formed.typed
-  obtain ⟨H, types, held, checked⟩ := source ct ot typed ok
+  obtain ⟨_, _, _, typed, _, types, held, checked⟩ := source
   exact chosen_lists law agree formed.formed typed types held checked i x get
 
 end HandleOrigin

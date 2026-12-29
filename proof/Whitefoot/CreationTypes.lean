@@ -210,15 +210,14 @@ theorem creationsListHandles [DecidableEq T] (law : LawfulCells tc)
     (agree : HandleTypeAgreement tc table number valid decision)
     {meets : (Nat → T) → Prop} {entry : Option (Body T)}
     (formed : StartFormed tc entry (Code.entryStart (P := P) c) meets)
-    (source : ∀ ct ot, StartTyped tc entry (Code.entryStart c) ct ot → meets ot →
-      ∃ H, EntryCreationTypes (Code.entryStart c) nodes ot H ∧
+    (source : ∃ ct ot H, StartTyped tc entry (Code.entryStart c) ct ot ∧ meets ot ∧
+      EntryCreationTypes (Code.entryStart c) nodes ot H ∧
         EntryHandleTypes tc (Code.entryStart c) H ct ot entry ∧
         (∀ i x, (Code.entryStart c).objects[i]? = some x → x.kind = .frozen →
           FrozenTypeCases table number valid (ot i)) ∧ CreationHistory c env last track H)
     (rows : ActualCreationFacts c env last tc nodes prog track table number valid) :
     CreationsListHandles c env last := by
-  obtain ⟨ct, ot, typed, meets'⟩ := formed.typed
-  obtain ⟨initial, types, held, checked, history⟩ := source ct ot typed meets'
+  obtain ⟨_, _, _, typed, _, types, held, checked, history⟩ := source
   refine ⟨?_, HandleOrigin.chosen_lists law agree formed.formed typed types held checked⟩
   intro m st f fs u es k walk v dest next taken mem mode pending stack result
   have facts := rows m st f fs u es _ taken mem mode pending stack result
