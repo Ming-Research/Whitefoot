@@ -1,0 +1,103 @@
+import Whitefoot.DescribeProof.InPlaceWay
+import Whitefoot.DescribeProof.Forms.Narrowing
+
+/-!
+# Scope ends after an operation (#2192)
+
+The row records a moment before cleanup. Reading measures changes neither
+the roots held there nor the validity of their references. The continuation
+takes the scope ends itself or leaves them for the walk past a header.
+-/
+
+namespace Kernel.DescribeProof.InPlaceCalls
+
+open FormsProof Arrivals StrandLocal
+open _root_.Kernel.DescribeProof.Formed
+
+variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {S : State (R.setting src)} {b : ArrivalAt (R.setting src)}
+  {out : SValuation → Prop} {t : MomentView} {ends : List Root}
+
+theorem measured_at (laws : StateLaws (R.setting src)) (wf : S.WellFormed = true)
+    {late : List (Act (R.setting src))} (all : AllLeave late)
+    (leaves : ∀ rest, List.Perm rest late → ∃ last, LeavesIn f.readAct t.trace ends S rest b last)
+    (holds : Reader.holdsAt S t.store b = true)
+    (same : SameOn (ReadUnder (S.applyAll late) b) b.store m.store)
+    (versions : ∀ v, out v → CoversUnder (R.setting src) S b v →
+      versionsFollow (R.setting src) (S.applyAll late) v b = true)
+    (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = []) :
+    TakenAt R src m prior s f S.readMeasures late b out t ends := by
+  have kept := readMeasures_kept S
+  have more := StateProof.measuresCover laws wf
+  have narrow := narrows_same wf more.1 kept.roots kept.known
+  obtain ⟨roots, known⟩ := leaves_same all kept.roots kept.known
+  refine ⟨?_, holds_down narrow holds, ?_, ?_, ?_⟩
+  · intro rest perm
+    obtain ⟨last, chain⟩ := leaves rest perm
+    exact ⟨last, leavesIn_down chain narrow fun x mem _ => ⟨x.2, by rw [kept.roots]; exact mem⟩⟩
+  · unfold ReadUnder
+    rw [roots]
+    exact same
+  · intro v hv cover
+    refine follows_same (leaves_wellFormed all wf) (leaves_wellFormed all more.1) ?_ roots known
+      (fun _ _ => rfl) (versions v hv (covers_down laws wf cover)) (leaves_covers all cover)
+    rw [(leaves_state all S).1, (leaves_state all S.readMeasures).1]
+    exact more.2.1.1.1
+  · intro v hv cover
+    rw [empty]
+    rfl
+
+/-- Every leaving on an edge uses the same decision about passing a header. -/
+theorem scopes_together {σ : StateSetting} {e : SymEdge σ} {first acts taken late : List (Act σ)}
+    (split : walkLeaves e acts = (late, first ++ taken)) (all : AllLeave taken) :
+    taken = [] ∨ late = [] := by
+  unfold walkLeaves at split
+  rw [List.partition_eq_filter_filter] at split
+  obtain ⟨left, right⟩ := Prod.mk.inj split
+  cases passes : e.passed.isEmpty with
+  | true =>
+    right
+    rw [← left]
+    refine List.filter_eq_nil_iff.2 fun act _ => ?_
+    cases act <;> simp [passes]
+  | false =>
+    left
+    apply List.eq_nil_iff_forall_not_mem.2
+    intro act mem
+    have there := List.mem_append_right first mem
+    rw [← right] at there
+    obtain ⟨x, rfl⟩ := all act mem
+    have off := (List.mem_filter.1 there).2
+    simp [Function.comp_def, passes] at off
+
+theorem finish_scopes (laws : StateLaws (R.setting src)) (wf : S.WellFormed = true)
+    {taken late : List (Act (R.setting src))} (together : taken = [] ∨ late = [])
+    (leaves : ∀ rest, List.Perm rest (taken ++ late) → ∃ last, LeavesIn f.readAct t.trace ends S rest b last)
+    (holds : Reader.holdsAt S t.store b = true)
+    (same : SameOn (ReadUnder (S.applyAll (taken ++ late)) b) b.store m.store)
+    (versions : ∀ v, out v → CoversUnder (R.setting src) S b v →
+      versionsFollow (R.setting src) (S.applyAll (taken ++ late)) v b = true)
+    (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = []) :
+    ∃ last vs, ActsTaken (R.setting src) S taken b last out vs ∧
+      last = { b with history := last.history } ∧
+      TakenAt R src m prior s f (S.applyAll taken).readMeasures late last vs t ends := by
+  rcases together with rfl | rfl
+  · obtain ⟨_, chain⟩ := leaves late (.refl _)
+    exact ⟨b, out, .nil _ _ _, rfl, measured_at laws wf (leavesIn_all chain) leaves holds same versions empty⟩
+  rw [List.append_nil] at leaves same versions
+  obtain ⟨last, chain⟩ := leaves taken (.refl _)
+  obtain ⟨vs, acts⟩ := leaves_taken chain (.refl _) out
+  have formed := leaves_wellFormed (leavesIn_all chain) wf
+  have eq := leavesIn_same chain
+  refine ⟨last, vs, acts, eq, measured_at laws formed (fun _ mem => by cases mem) ?_
+    (leavesIn_holds chain holds) ?_ ?_ empty⟩
+  · intro rest perm
+    obtain rfl := perm.eq_nil
+    exact ⟨last, .nil _ _ (leavesIn_last chain)⟩
+  · rw [eq]
+    exact same
+  · exact follow_on (later := []) chain acts (fun _ mem => by cases mem) formed versions
+
+end Kernel.DescribeProof.InPlaceCalls
