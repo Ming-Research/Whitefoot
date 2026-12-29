@@ -152,11 +152,83 @@ theorem follow_parts [Code C P] {c : C} {env : Env} {s : StrandId}
   obtain ⟨m, out, _, runs, atJ, atBase, rel, progress⟩ :=
     follow (T := fun x k => R x k ∧ Progress D idx base start k) strands free
       (fun x k h => alike x k h.1)
-      (fun x k es h => ⟨commits x k es h.1, h.2⟩)
+      (fun x k es h => ⟨commits x k es h.1, ⟨h.2.shared, h.2.empty⟩⟩)
       (fun x x' k es path here h eq raw => by
         obtain ⟨k', steps, rel, moves⟩ := step x x' k es path here h.1 eq raw
         exact ⟨k', steps, rel, h.2.next laws moves⟩)
       (.refl _) ⟨begin, init⟩ (base := base) rfl (idx j) rfl run
   exact ⟨out, runs, atJ, atBase.symm ▸ rel, progress⟩
+
+/-- A member that returns in its first step. Its caller is outside the
+comparison even when a subsequent step of that caller would be stuck. -/
+theorem single [Code C P] {c : C} {env : Env} {s : StrandId} {inside : Machine P → Prop}
+    (laws : ∀ x, D.listed x → x.family.Lawful (D.values x))
+    (typed : ∀ x, D.listed x → ∀ j, x.family.Starts (D.values x) (D.read x start (idx j)))
+    (strands : ∀ x y : Machine P, y.strands = x.strands → inside x → inside y)
+    (here : inside (start base))
+    (common : ∀ i, start i = { start base with store := (start i).store })
+    (unguarded : ∀ st o hd seen next, (start base).strand? s = some st → st.mode ≠ .atomic o hd seen next)
+    {es : List Effect} (raw : ∀ i, stepStrand c env (start i) s = .next (n i) es)
+    (after : ∀ i, n i = { n base with store := (n i).store })
+    (done : ¬ inside (n base))
+    (moves : ∀ x, D.listed x → Change (D.values x) x.family (D.read x start) (D.read x n))
+    (j : J) (turn : stepInTurn env (start (idx j)) s es = true) :
+    (∀ i, stepBy c env (start i) s = some (commit (n i) es)) ∧ Progress D idx base start n := by
+  have steps (i : I) : stepBy c env (start i) s = some (commit (n i) es) := by
+    have allowed : stepInTurn env (start i) s es = true := by
+      rw [common (idx j)] at turn
+      rw [common i]
+      exact turn
+    simp only [stepBy, raw, allowed, ↓reduceIte]
+  have outside : ¬ inside (commit (n base) es) := fun h => done (strands _ _ rfl h)
+  have first : ∀ x, StepsAlone c env s inside (start base) x → inside x → x = start base := by
+    intro x path active
+    cases path with
+    | refl => rfl
+    | step _ mid _ _ taken rest =>
+      have eq := Option.some.inj (taken.symm.trans (steps base))
+      subst mid
+      cases rest with
+      | refl => exact absurd active outside
+      | step _ _ _ yes => exact absurd yes outside
+  let R := fun (x : Machine P) (k : I → Machine P) =>
+    (∀ i, k i = { x with store := (k i).store }) ∧
+    (inside x → ∀ i, (k i).store = (start i).store) ∧ (¬ inside x → ∀ i, (k i).store = (n i).store)
+  have run : StepsAlone c env s inside (start (idx j)) (commit (n (idx j)) es) :=
+    .step _ _ _ (strands _ _ (by rw [common (idx j)]) here) (steps _) (.refl _)
+  have free : ∀ x, StepsAlone c env s inside (start base) x → inside x →
+      (∀ why, stepStrand c env x s ≠ .stop (.stuck why)) ∧
+      ∀ st o hd seen next, x.strand? s = some st → st.mode ≠ .atomic o hd seen next := by
+    intro x path active
+    rw [first x path active]
+    exact ⟨fun why => by rw [raw]; contradiction, unguarded⟩
+  have keep : ∀ x k eff, R x k → R (commit x eff) fun i => commit (k i) eff := by
+    intro x k eff h
+    refine ⟨fun i => ?_, fun active => h.2.1 (strands _ _ rfl active),
+      fun inactive => h.2.2 (fun hx => inactive (strands _ _ rfl hx))⟩
+    have e := congrArg (fun m => commit m eff) (h.1 i)
+    exact e
+  obtain ⟨out, _, eq, rel, prog⟩ := follow_parts (R := R) laws typed strands free (fun _ _ h => h.1)
+    keep (fun x x' k effects path active h _ action => by
+      have same : k = start := by
+        funext i
+        exact (h.1 i).trans (by rw [first x path active, h.2.1 active i]; exact (common i).symm)
+      subst k
+      rw [first x path active, raw] at action
+      cases action
+      exact ⟨n, raw, ⟨after, fun active => absurd active done, fun _ _ => rfl⟩, moves⟩)
+    ⟨common, fun _ _ => rfl, fun off => absurd here off⟩ j run
+  have finished : ¬ inside (out base) := by
+    intro active
+    have other : inside (out (idx j)) := strands _ _ (by rw [rel.1 (idx j)]) active
+    rw [eq] at other
+    exact done (strands _ _ (by rw [after (idx j)]) other)
+  have reads (x : CellPart) : D.read x out = D.read x n := by
+    funext i
+    unfold PartsAt.read
+    rw [rel.2.2 finished i]
+  refine ⟨steps, ⟨fun x hx => ?_, fun x hx e op fam empty => ?_⟩⟩
+  · rw [← reads]; exact prog.shared x hx
+  · rw [← reads]; exact prog.empty x hx e op fam empty
 
 end Kernel.Varied
