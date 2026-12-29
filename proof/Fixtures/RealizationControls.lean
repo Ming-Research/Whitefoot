@@ -109,6 +109,7 @@ private def layout : NodeMap SourcePt String where
 private inductive Change where
   | unchanged | reversed | otherBody | otherCallee | wrongNext | ownFrame | valueReturned
   | duplicate | shadow | foreign
+  | secondReadsFirst | nextReadsFirst
   deriving DecidableEq
 
 private def changed (d : Change) (child : ActId) : Control SourcePt → Control SourcePt
@@ -116,6 +117,11 @@ private def changed (d : Change) (child : ActId) : Control SourcePt → Control 
     match d with
     | .reversed => .overlap ms.reverse cells next
     | .wrongNext => .overlap ms cells { next with pos := [3] }
+    | .nextReadsFirst => .overlap ms cells { next with caller := some (.call child) }
+    | .secondReadsFirst =>
+      match ms with
+      | [first, (p, args)] => .overlap [first, ({ p with caller := some (.call child) }, args)] cells next
+      | _ => .overlap ms cells next
     | _ =>
       match ms with
       | (p, (x, v) :: args) :: rest =>
@@ -160,6 +166,15 @@ private def sees (env : Env) (j : Nat) (ending : Bool) (d : Change) : Bool :=
 #guard [1, 2].all fun j => sees {} j false .unchanged && sees {} (j + 1) true .unchanged
 #guard sees {} 1 false .otherCallee
 #guard sees {} 2 true .valueReturned
+
+-- Keep the first call and every source position fixed. Neither the second
+-- call nor the continuation may read the first member's private bindings
+-- in place of the launching activation's [EXEC-2] [PAR-1].
+#guard [{}, overlapTaken].all fun env =>
+  anyWithin overlapCaseCode env (fun m =>
+    check .unchanged 0 false m == some true &&
+    check .secondReadsFirst 0 false m == some false &&
+    check .nextReadsFirst 0 false m == some false) 4 (Machine.start overlapCaseCode)
 
 /-- Check the whole launch and both call rows at the state with the two
 initialized locals. A member must pass the starter's slot to the callee.
