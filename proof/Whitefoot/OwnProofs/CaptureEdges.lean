@@ -282,7 +282,7 @@ theorem results {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
     (paths : Paths tracks R.tc val w (R.rootTy gs w) g.act G b a)
     (writes : Puts w ps t) (distinct : ps.Pairwise (fun p q => p.1.root ≠ q.1.root))
     (owned : ∀ p ∈ ps, ∃ v, p.2 = .owned v)
-    (takes : ∀ p ∈ ps, Takes R gs u p.1)
+    (takes : ∀ p ∈ ps, StepShares.Takes R gs u p.1)
     (same : ∀ p ∈ ps, w.root? p.1.root = u.root? p.1.root) :
     Paths tracks R.tc val t (R.rootTy gs t) g.act G b a := by
   have law : LawfulCells R.tc := by
@@ -299,7 +299,7 @@ theorem results {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
     obtain ⟨v, eq⟩ := owned _ List.mem_cons_self
     have eq : x = .owned v := eq
     rw [eq] at put
-    have ready : Takes R gs u d := takes _ List.mem_cons_self
+    have ready : StepShares.Takes R gs u d := takes _ List.mem_cons_self
     have root : w.root? d.root = u.root? d.root := same _ List.mem_cons_self
     have next := low_put reach order names low put fixed ready root
     refine ih next ?_ rest later (fun p hp => owned p (List.mem_cons_of_mem _ hp))
@@ -330,6 +330,135 @@ theorem results {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
       obtain ⟨z, set, _⟩ := RowShares.put_shape put
       rw [set, Store.root?_setRoot_other _ _ (Ne.symm (first p hp))]
       exact same p (List.mem_cons_of_mem _ hp)
+
+open StepShares SharesKept in
+/-- The returning row has finished. Drop the callee, then follow every
+saved result write for any one caller. Only the running machine supplies
+agreement and sharing. The caller can be deeper than the resume frame. -/
+theorem returned {C P : Type} [Code C P] {R : SeqRun C P Ty} {m m1 : Machine P}
+    {s : StrandId} {st : Strand P} {f g h : Frame P} {rest : List (Frame P)}
+    {store : Store} {evs : List RowEvent} {r : List Owned} {e : List Effect}
+    {i k : Nat}
+    (reach : R.Reached m) (history : R.AgreedRun m) (agreed : R.AllAgree m) (shares : R.AllShare m)
+    (run : R.Running m s st f) (hfr : st.frames = f :: g :: rest)
+    (hres : R.result m st f = .ok store evs (.ret r))
+    (step : applyControl R.env (m.afterRow s store evs)
+      { st with steps := st.steps + 1, frames := f :: g :: rest } f (g :: rest) (.ret r)
+      (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
+        .next m1 e)
+    (hh : h ∈ g :: rest) (point : R.nodeOf h.point = some (i, k))
+    (body : R.prog[i]? = some b) (state : R.stateAt i k = some a)
+    (paths : Paths tracks R.tc val store (R.rootTy st.frames store) h.act G b a) :
+    Paths tracks R.tc val (commit m1 e).store (R.rootTy (g :: rest) (commit m1 e).store) h.act G b a := by
+  have hp := run.2.2.2.1
+  have hm := run.2.2.2.2.1
+  have live := run.2.1
+  have hs := run.2.2.1
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
+  have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
+  have straight : st.redirect = [] := (exitStackOrigins C P Ty R m s st reach live hs).1
+  obtain ⟨low, names⟩ := ended_low reach history shares run hfr hres
+  obtain ⟨_, puts⟩ := return_store step straight
+  rw [Machine.afterRow_store] at puts
+  obtain ⟨u, dropEq⟩ : ∃ u, u = store.dropActivation f.act := ⟨_, rfl⟩
+  rw [← dropEq] at puts low names
+  have puts : Puts u (f.dests.zip (r.map Held.owned)) (commit m1 e).store := puts
+  have order := StackOrder.activationOrder reach mem
+  rw [hfr] at order
+  obtain ⟨first, order⟩ := List.pairwise_cons.mp order
+  have sub : ∀ h ∈ g :: rest, h ∈ st.frames := fun h hh => by rw [hfr]; exact List.mem_cons_of_mem _ hh
+  have other : ∀ q, (∀ x, q ≠ .binding f.act x) → u.root? q = store.root? q := fun q no => by
+    rw [dropEq]
+    exact RootKept.dropActivation_same store f.act no
+  have bindings : ∀ h ∈ g :: rest, ∀ n, u.root? (.binding h.act n) = store.root? (.binding h.act n) :=
+    fun h hh n => other _ fun x eq => by
+      have lt := (first h hh).2
+      rw [(Root.binding.inj eq).1] at lt
+      exact Nat.lt_irrefl _ lt
+  have agree : R.FrameAgreesAt m st.frames f [] [] ∧ R.SuspendedAgree m st.frames [] f (g :: rest) := by
+    have ha := agreed.2 live s st hs
+    rw [Strand.awaited_run hm, hp, hfr] at ha
+    rw [hfr]
+    exact ha
+  have waits := suspendedFramesAgree C P Ty R m s st f (g :: rest) store evs (.ret r) reach run hfr agree.1
+    agree.2 history hres
+  have pending := waits
+  simp only [SeqRun.SuspendedAgree] at pending
+  obtain ⟨_, _, pending, _⟩ := pending
+  have rowTypes : R.rootTy (g :: rest) u = R.rootTy (g :: rest) store := rootTy_same bindings
+  have takes : ∀ d ∈ f.dests, StepShares.Takes R (g :: rest) u d := by
+    intro d saved
+    obtain ⟨_, _, _, T, _, _, _, position⟩ := pending.ready d saved
+    rw [Machine.afterRow_store] at position
+    have far := StackOrder.destsBelow reach mem f top d saved
+    refine ⟨⟨T, ?_⟩, ?_, ?_⟩
+    · rw [rowTypes, CallFill.typed_root (other d.root fun x eq => Nat.lt_irrefl _ (far.2 _ x eq))]
+      exact (Bool.and_eq_true_iff.mp position).1
+    · intro h hh y held reads root
+      obtain ⟨i', k', c', x', point', body', state', reads⟩ := reads
+      obtain ⟨z, hz, valid, rfl⟩ := reads
+      obtain ⟨i2, k2, c2, x2, point2, body2, state2, clear⟩ :=
+        UpdateReturn.pending_clear (d := d) (g :: rest) [] f (by simpa using saved) waits h hh
+      have point2 : R.nodeOf h.point = some (i2, k2) := point2
+      rw [point'] at point2
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point2)
+      have body2 : R.prog[i']? = some c2 := body2
+      rw [body'] at body2
+      obtain rfl := Option.some.inj body2
+      have state2 : R.stateAt i' k' = some x2 := state2
+      rw [state'] at state2
+      obtain rfl := Option.some.inj state2
+      refine clear z hz valid held ?_
+      rw [Machine.afterRow_store, ← bindings h hh]
+      exact root
+    · intro h hh y held reads root key hk
+      obtain ⟨i', k', c', x', point', body', state', reads⟩ := reads
+      obtain ⟨ts, targets⟩ := StateLanding.targets_of_selector hk
+      obtain ⟨z, hz, valid, rfl⟩ := reads
+      have ne : h.act ≠ f.act := fun same => by
+        have lt := (first h hh).2
+        rw [same] at lt
+        exact Nat.lt_irrefl _ lt
+      rw [bindings h hh] at root
+      exact SavedKeys.callers_clear reach history live hs hfr h hh key
+        ⟨i', k', c', x', z, held, point', body', state', hz, valid,
+          SavedKeys.RefsFrom.row reach run hres ne _ held ts root targets, hk⟩ d saved
+  obtain ⟨fn, j, callerBody, node, input, out, at'⟩ := at_of reach run hres
+  obtain ⟨z0, q0, last⟩ := ret_last (c := ctxAt R.tc (R.pr fn) callerBody j) at'.control
+  have after := after_row reach history run hfr hres at' (at'.unbegun fun _ _ _ eq => by cases eq)
+  have noBegin : ∀ y p q, Ev.atomicBegin y p q ∉ node.evs := by
+    intro y p q begins
+    have only : node.evs = [Ev.atomicBegin y p q] :=
+      (contextOf reach history run hfr hres at').toRowRun.atomic_only begins
+    rw [only] at last
+    cases last
+  have typesTop : R.rootTy st.frames store = R.rootTy st.frames m.store :=
+    WaitingKept.types_kept reach run hres at'.point at'.body at'.atNode (fun _ h => h) fun _ _ _ => noBegin
+  have typesLow : R.rootTy (g :: rest) store = R.rootTy (g :: rest) m.store :=
+    WaitingKept.types_kept reach run hres at'.point at'.body at'.atNode sub fun _ _ _ => noBegin
+  have back (x : Holder Ty) (hx : x ∈ a.holders) (ok : x.invalid = none) (q : Root)
+      (hit : ExitHistory.RootPoints store h.act x.name q) : Named R m.store h q := by
+    obtain ⟨held, ts, root, targets, sel⟩ := hit
+    exact named_back live shares hs hfr after hh
+      ⟨x.name, held, ts, root, targets, sel, i, k, b, a, point, body, state, x, hx, ok, rfl⟩
+  have dropped : Paths tracks R.tc val u (R.rootTy (g :: rest) u) h.act G b a := by
+    refine paths.kept after.ranges (.of_same (bindings h hh)) ?_ ?_
+    · intro x hx ok q hit
+      have acc := (named_at reach live hs (sub h hh) (back x hx ok q hit)).1
+      refine other q ?_
+      intro y eq
+      subst q
+      exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (first h hh).2 (ExitFacts.accessible.le acc))
+    · intro x hx ok q hit _
+      rw [rowTypes, typesLow, typesTop]
+      exact shorter_types reach run hfr at'.point at'.body hh (back x hx ok q hit)
+  refine results reach (order.imp fun lt => lt.2) names hh point body state _ low dropped puts
+    (pairwise_zip _ _ pending.2.2) ?_ ?_ (fun _ _ => rfl)
+  · intro p hp'
+    obtain ⟨v, _, eq⟩ := List.mem_map.mp (List.of_mem_zip hp').2
+    exact ⟨v, eq.symm⟩
+  · intro p hp'
+    exact takes p.1 (List.of_mem_zip hp').1
 
 end Paths
 
