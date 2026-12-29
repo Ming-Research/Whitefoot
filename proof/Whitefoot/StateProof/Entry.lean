@@ -1972,7 +1972,7 @@ theorem paramTarget_at {sig : EntrySig σ} {T : State σ} {w : SValuation} {x ve
         rw [hcov, Bool.true_and]
         simp [State.rangeSource, RangeSource.versionPath, hproj, he']
       simp only [hplace, hrv, hiv, htyq, hproj, parentIn, hcont, hall, hmd, Bool.not_true, Bool.false_eq_true,
-        ↓reduceIte, Option.map_some, Option.getD_some, List.isEmpty_nil, Bool.true_or, Bool.and_true]
+        ↓reduceIte, Option.map_some, Option.getD_some, List.isEmpty_nil, Bool.and_true]
       simp [hnd, he, Capture.isRun, Capture.mode?, Capture.leadsTo]
 
 /-- The path of a reference parameter's reference reaches what its place
