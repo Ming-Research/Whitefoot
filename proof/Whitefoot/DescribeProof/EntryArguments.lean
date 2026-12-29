@@ -429,6 +429,79 @@ section Source
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
   {w : Witness R} {permits : HostPermits}
 
+open EntryRows
+
+/-- Recover the actual instance from the expression that ran. In particular,
+two bindings in one caller need not choose the same instance. -/
+theorem supplied_token (accepts : R.Accepts src) (reads : R.Reads src)
+    {p entry : SourcePt} (caller : p.caller = none) (outside : ¬ R.InSource src entry)
+    {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st)
+    {act : ActId} {reach : StrandReach} {store store' : Store} {events : List RowEvent}
+    {ctl : Control SourcePt} {args : List (String × Held)}
+    (ran : execRow reach (Code.rowAt (R.code src) p act) store [] = .ok store' events ctl)
+    (enters : Entering ctl entry args) :
+    ∃ offset path t, EntryCalls.AtToken (R.params src) (R.source src) p offset path ∧
+      (R.params src).target p.fn offset = some t ∧ t.kind = .supplied entry := by
+  have begins : ¬ BeginsNone 0 ctl := by
+    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact fun no => no
+  obtain ⟨f, hf, named, s, stands, fired⟩ :=
+    EntryCalls.row_fired accepts reads caller state (source_begins caller begins ran)
+  obtain ⟨_, e, entered, placed⟩ : ∃ marked e,
+      Enters (R.params src) (R.source src) f.name marked e entry ∧
+        EntryCalls.Placed (R.params src) (R.source src) f p s e := by
+    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩
+    · obtain ⟨e, h, pl⟩ := fired
+      exact ⟨false, e, h, pl⟩
+    · obtain ⟨e, h, pl⟩ := fired
+      exact ⟨true, e, h, .inl pl⟩
+  obtain ⟨ck, kids, -, ⟨_, g, -, found, eq⟩ | ⟨_, t, -, inst, kind⟩⟩ := entered
+  · exfalso
+    apply outside
+    show ((R.source src).fn? entry.fn).isSome = true
+    rw [eq, (Formed.entry_point g).1]
+    exact Option.isSome_iff_exists.2 ⟨g, Formed.found_fn reads (List.mem_of_find?_eq_some found)⟩
+  obtain ⟨tok, head, lookup⟩ := Option.bind_eq_some_iff.1 inst
+  obtain ⟨c, callee, first⟩ := Option.bind_eq_some_iff.1 head
+  exact ⟨tok.start, _, t, ⟨f, s, e, ck, c, tok, by rw [named]; exact Formed.found_fn reads hf,
+    stands, placed, kids, callee, first, rfl, rfl⟩, by rw [named]; exact lookup, kind⟩
+
+/-- The caller compared the boundary at this occurrence. The entry marker
+identifies the declaration of the actual, even at a renamed formal. -/
+theorem supplied_comparison (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    (ordered : NoneTaken m) {sid : StrandId} {strand : Strand SourcePt} {fr : Frame SourcePt}
+    (running : RunningFrame (R.started src entryStart received) env m sid strand fr)
+    (caller : fr.point.caller = none) {entry : SourcePt} (outside : ¬ R.InSource src entry)
+    {name : String} (mark : (R.layout src).supplied entry = some name)
+    {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
+    (decl : R.declaration src name = some (sig, ty, written))
+    {st : State (R.setting src)} (state : R.stateAt src (SPt.of fr.point) = some st)
+    {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (owed : (SPt.of fr.point, before, info) ∈ (R.symbolic src).owedCalls)
+    {store : Store} {events : List RowEvent} {ctl : Control SourcePt} {args : List (String × Held)}
+    (ran : execRow strand.reach (Code.rowAt (R.code src) fr.point fr.act) m.store [] = .ok store events ctl)
+    (enters : Entering ctl entry args) :
+    letI := R.bodyTypes src
+    ∃ fn i, ∃ site : CallSite, ∃ actual formal path tyOf resolve,
+      (R.layout src).site fr.point = some (fn, i) ∧ info.callee = name ∧
+      boundaryOf (R.functions src) name = some actual ∧
+      boundaryOf (R.functions src) site.callee = some formal ∧
+      SuppliedBinding path name site actual formal ∧
+      SuppliedRegions sig tyOf actual { R.nodeStates src fn i with resolve := resolve } ∧
+      ArgumentsApart (w.realization src) m fr fn i site formal args := by
+  letI := R.bodyTypes src
+  obtain ⟨offset, path, t, token, lookup, kind⟩ := supplied_token h.accepts h.reads caller outside state ran enters
+  obtain ⟨_, _, _, _, _, _, agrees⟩ := h.declarations fr.point.fn offset t lookup
+  obtain rfl : t.name = name := Option.some.inj ((agrees.entered entry kind).2.1.symm.trans mark)
+  obtain ⟨tyOf, -, read⟩ := h.suppliedRead
+  obtain ⟨fn, i, f, body, site, actual, formal, resolve, loc, found, code, call, named, selected, judged,
+    binding, regions⟩ := read fr.point offset path t token lookup entry kind sig ty written decl before info owed
+  have passed : ctl.passed = some args := by
+    rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> rfl
+  exact ⟨fn, i, site, actual, formal, path, tyOf, resolve, loc, named, selected, judged, binding, regions,
+    h.compared free m ordered sid strand fr fn i site formal store events ctl args running loc
+      ⟨f, body, found, code, call⟩ judged ran passed⟩
+
 /-! ## The entries of the function's row -/
 
 /-- A way of one step that comes to another point begins with a step. -/
