@@ -540,15 +540,14 @@ def selfTransfer : Case where
         ("high", "u64", .own)],
       results := ["u64"],
       nodes := [
-        nd [.branch (B "more")] [1, 6],
+        nd [.branch (B "more")] [1, 5],
         nd [.init "spare" (.leaf (lit (boxed (u 1))))] [2],
         nd [.init "empty" (.agg false 0 [lit (u 1)])] [3],
         nd [.formRef "observed" (B "empty")] [4],
         nd [.call 1 [.own (lit (bool false)), .own (mv (B "right")), .own (mv (B "left"))] [] [] true,
-          .scopeExit [["spare", "empty", "observed"], ["more", "left", "right"]]] [5],
-        nd [.transfer 1 3] [],
-        nd [.init "high" (.leaf (bare (at_ "left" [.field 0])))] [7],
-        nd [.scopeExit [["more", "left", "right"]]] [8],
+          .scopeExit [["spare", "empty", "observed"], ["more", "left", "right"]]] [],
+        nd [.init "high" (.leaf (bare (at_ "left" [.field 0])))] [6],
+        nd [.scopeExit [["more", "left", "right"]]] [7],
         nd [.ret [.leaf (bare (B "high"))] none] []] }] }
 
 /-- The guaranteed self transfer of `sum`, whose reference parameter `bytes`
@@ -575,12 +574,11 @@ def selfTransferRange : Case where
       { params := [("more", "bool", .own), ("bytes", "Range<u8>", .ref)],
         locals := [("first", "u8", .own)], results := ["u8"], row := [rowReads "bytes"],
         nodes := [
-          nd [.branch (B "more")] [1, 3],
+          nd [.branch (B "more")] [1, 2],
           nd [.call 1 [.own (lit (bool false)), .ref (via "bytes")] [] [] true,
-            .scopeExit [["more", "bytes"]]] [2],
-          nd [.transfer 1 2] [],
-          nd [.init "first" (.leaf (bare (via "bytes" [.index "Range<u8>" 0])))] [4],
-          nd [.scopeExit [["more", "bytes"]]] [5],
+            .scopeExit [["more", "bytes"]]] [],
+          nd [.init "first" (.leaf (bare (via "bytes" [.index "Range<u8>" 0])))] [3],
+          nd [.scopeExit [["more", "bytes"]]] [4],
           nd [.ret [.leaf (bare (B "first"))] none] []] }],
     facts := [(0, .le 0 4), (0, .leLen 4 (B "bytes"))] }
 
@@ -853,13 +851,12 @@ def exchangeTransfer : Case where
     { params := [("more", "bool", .own), ("src", "Pair", .ref), ("dst", "Pair", .ref)],
       locals := [("v", "u64", .own)], row := [rowWrites "src", rowWrites "dst"],
       nodes := [
-        nd [.branch (B "more")] [1, 5],
+        nd [.branch (B "more")] [1, 4],
         nd [.init "v" (.leaf (bare (via "src" [.field 0])))] [2],
         nd [.assign (via "dst" [.field 0]) (.leaf (bare (B "v"))), .scopeExit []] [3],
         nd [.call 1 [.own (lit (bool false)), .ref (via "dst"), .ref (via "src")] [via "dst", via "src"] [] true,
-          .scopeExit [["v"], ["more", "src", "dst"]]] [4],
-        nd [.transfer 1 3] [],
-        nd [.scopeExit [["more", "src", "dst"]]] [6],
+          .scopeExit [["v"], ["more", "src", "dst"]]] [],
+        nd [.scopeExit [["more", "src", "dst"]]] [5],
         nd [retUnit] []] }],
     facts := apartBoth 1 ⟨.refParam "src", []⟩ ⟨.refParam "dst", []⟩ }
 
@@ -981,12 +978,11 @@ def subRangeTransfer : Case where
           nd [retStatus 0] []] },
       { params := [("more", "bool", .own), ("bytes", "Range<u8>", .ref)], row := [rowWrites "bytes"],
         nodes := [
-          nd [.branch (B "more")] [1, 3],
+          nd [.branch (B "more")] [1, 2],
           nd [.call 1 [.own (lit (bool false)), .ref (via "bytes" [.range "Range<u8>" 1 2])]
-            [via "bytes" [.range "Range<u8>" 1 2]] [] true, .scopeExit [["more", "bytes"]]] [2],
-          nd [.transfer 1 2] [],
-          nd [.assign (via "bytes" [.index "Range<u8>" 0]) (.leaf (lit (.int 8 false 9))), .scopeExit []] [4],
-          nd [.scopeExit [["more", "bytes"]]] [5],
+            [via "bytes" [.range "Range<u8>" 1 2]] [] true, .scopeExit [["more", "bytes"]]] [],
+          nd [.assign (via "bytes" [.index "Range<u8>" 0]) (.leaf (lit (.int 8 false 9))), .scopeExit []] [3],
+          nd [.scopeExit [["more", "bytes"]]] [4],
           nd [retUnit] []] }],
     facts := [(0, .le 0 4), (0, .leLen 4 (B "bytes")), (1, .le 1 2), (1, .leLen 2 ⟨.refParam "bytes", []⟩)] }
 
@@ -1375,11 +1371,11 @@ def agreesAt (c : Case) (pt : Pt) (edit : ActId → Store → Store) : Bool :=
 #guard agreesAt arrayView (0, 3) fun _ s => s
 #guard !agreesAt arrayView (0, 3) fun act s => s.setRoot (.binding act "view") (some (.ref (Place.binding act "values")))
 
-/- Before the transfer of `selfTransfer`, the frame agrees; with the owned
-temporary `$arg1` rewritten to a `u64`, which `right: Box<u64>` does not take,
-it does not. -/
+/- In the activation the transfer of `selfTransfer` begins, the frame agrees;
+with `right`, which the transfer bound, rewritten to a `u64`, which its type
+`Box<u64>` does not take, it does not. -/
 #guard agreesAt selfTransfer (1, 5) fun _ s => s
-#guard !agreesAt selfTransfer (1, 5) fun act s => s.setRoot (.binding act "$arg1") (some (.owned (u 5)))
+#guard !agreesAt selfTransfer (1, 5) fun act s => s.setRoot (.binding act "right") (some (.owned (u 5)))
 
 /-- At the first step of `c`'s run at `pt`, whether the root frame agrees,
 after its row's events, with the analysis's state after its node, but at the
@@ -1397,15 +1393,13 @@ def afterRowAgreesAt (c : Case) (pt : Pt) : Bool :=
     | _, _ => false
   | _, _ => false
 
-/- The transfer of `selfTransfer` writes the parameters `left` and `right`,
-boxes, which the state after its node holds dead, since the analysis's
-transfer changes no state: after its row the frame does not agree with that
-state, so `RowEventsAgree` leaves a transfer's node out, and the step goes on
-with the entry's state. The scope exit before it agrees after its row. -/
-#guard !afterRowAgreesAt selfTransfer (1, 5)
+/- The self-tail call of `selfTransfer` moves `left` and `right` out and
+binds the values in the activation it begins, so after its row the replaced
+activation agrees with the state after its node, but at the places the
+transfer releases. -/
 #guard afterRowAgreesAt selfTransfer (1, 4)
 
-/- At the same point `spare`, which left scope at the node before, is dead:
+/- On the path that makes no transfer `spare` is dead:
 the frame still agrees with it rewritten to a `u64`, whose release does no
 work, and does not with it rewritten to a box, which only a live own-mode
 binding may own (`ownersLive`). -/
@@ -1457,12 +1451,12 @@ the elements of `main`'s `bytes` its argument `bytes[0..4]` selects, each a
 `u8` in an `Array<u8>`. With both rewritten to a reference to the whole of
 `main`'s `bytes`, the callee's frame does not agree: its entry target selects
 a place of type `Array<u8>`, no `Range<u8>` (`refsTyped`). -/
-#eval expectEq "selfTransferRange's frames after the transfer" (stackAt selfTransferRange (1, 3) id) []
+#eval expectEq "selfTransferRange's frames after the transfer" (stackAt selfTransferRange (1, 2) id) []
 #eval expectEq "selfTransferRange's frames with `bytes` and its entry target rewritten"
-  (stackAt selfTransferRange (1, 3) fun s =>
-    ["bytes", entryName "bytes"].foldl (fun s x => s.setRoot (.binding ([], 1) x)
+  (stackAt selfTransferRange (1, 2) fun s =>
+    ["bytes", entryName "bytes"].foldl (fun s x => s.setRoot (.binding ([], 2) x)
       (some (.ref (Place.binding ([], 0) "bytes")))) s)
-  [("FrameAgrees", "function 1 node 3")]
+  [("FrameAgrees", "function 1 node 2")]
 
 /- While the update's callee runs in `updateThroughParam`, `main`'s `o.0`
 holds no value, pending: the strand's frames agree, and still agree with a
@@ -1618,18 +1612,17 @@ parameter, whose type lacks drop, at its scope exit. -/
   | .access a => a.kind == .consume && a.place == Place.binding ([], 1) "value"
   | _ => false
 
-/-- The frees and the writes of `left` in the transferring activation, in
-the order of the self transfer's run. -/
+/-- The frees, and the end of the activation the self transfer replaces, in
+the order of the run. -/
 def transferMarks : List String :=
   (checkRun selfTransfer.low).machine.trace.toList.filterMap fun e =>
     match e.kind with
     | .free _ => some "free"
-    | .access a => if a.kind == .write && a.place == Place.binding ([], 1) "left" then some "write" else none
+    | .scopeEnd roots => if roots.contains (.binding ([], 1) "observed") then some "end" else none
     | _ => none
 
-/- The self transfer releases `spare` before it writes the parameters of
-the next iteration: the first free precedes the first write of `left` in the
-transferring activation. -/
-#guard (transferMarks.take 2 == ["free", "write"])
+/- The self transfer releases `spare` before the activation it replaces ends:
+the first free precedes that end. -/
+#guard (transferMarks.take 2 == ["free", "end"])
 
 end OwnFixture

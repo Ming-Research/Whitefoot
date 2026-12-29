@@ -417,6 +417,8 @@ start from the examples above:
 11. I/O without async — ordinary calls, and when they may overlap.
 12. A layout engine — the first large program.
 13. How this project is built with agents.
+14. [Why Whitefoot rejects conditions it can already
+    decide](docs/articles/redundant-conditions.md).
 
 The other articles are being written; each title becomes a link when its
 article is published.

@@ -71,26 +71,30 @@ def throughPlace : Cx := (base.perform (.form "p" "xs" [] runTy none)).perform
 
 def target (path : SPath) (capture : Capture) (choice : Option String := none) : RefTarget :=
   { cond := [], root := "xs", ver := "xs0", path, capture, choice }
-def summarized (t : RefTarget) (ty : T) : Cx := base.addNode "h" (.val (.summary [t])) ty
+def summarized (t : RefTarget) (ty : T) : Cx :=
+  (base.addNode "c" (.val .own) ty).addNode "h" (.val (.summary [{ t with choice := some "c" }])) ty
+/-- What the header saved: its choice holds the same reference. -/
+def keeps (st : Cx) (h : Held) : Bool := holds st "h" h [("c", h)]
+def drops (st : Cx) (h : Held) : Bool := refused st "h" h [("c", h)]
 
--- A saved reference to one place, at the path or below it.
-def saved : Cx := summarized (target [.index "two"] (.saved none)) (T.ref u64)
-#guard holds saved "h" (.ref (slot "xs" 2))
-#guard refused saved "h" (.ref (slot "xs" 3))
-#guard refused saved "h" (.ref (slot "ys" 2))
-#guard refused saved "h" (.ref (pl "xs"))
+-- A saved reference to one place, an element of the array.
+def saved : Cx := summarized (target [.index "two"] (.saved { root := "xs", steps := [.place (.index "*")] })) (T.ref u64)
+#guard keeps saved (.ref (slot "xs" 2))
+#guard drops saved (.ref (slot "xs" 3))
+#guard drops saved (.ref (slot "ys" 2))
+#guard drops saved (.ref (pl "xs"))
 
 -- A saved run: each element lies in the array of the path, at any offsets.
-def savedRun : Cx := summarized (target [] (.saved (some .contiguous))) runTy
-#guard holds savedRun "h" (run "xs" [0, 1]) && holds savedRun "h" (run "xs" [3, 4])
-#guard refused savedRun "h" (.range (pl "xs").run [slot "xs" 0, slot "ys" 1])
+def savedRun : Cx := summarized (target [] (.saved { root := "xs", steps := [.run .range], mode := some .contiguous })) runTy
+#guard keeps savedRun (run "xs" [0, 1]) && keeps savedRun (run "xs" [3, 4])
+#guard drops savedRun (.range (pl "xs").run [slot "xs" 0, slot "ys" 1])
 -- The array itself is no element of it.
-#guard refused savedRun "h" (.range (pl "xs").run [pl "xs"])
+#guard drops savedRun (.range (pl "xs").run [pl "xs"])
 
 -- A plain target names the place itself.
 def plain : Cx := summarized (target [.index "two"] .plain) (T.ref u64)
-#guard holds plain "h" (.ref (slot "xs" 2))
-#guard refused plain "h" (.ref (slot "xs" 3))
+#guard keeps plain (.ref (slot "xs" 2))
+#guard drops plain (.ref (slot "xs" 3))
 
 -- A holder whose use has ended selects no target, and keeps its value.
 def ended : Cx := (base.addNode "c" (.val .own) (T.ref u64)).addNode "h"

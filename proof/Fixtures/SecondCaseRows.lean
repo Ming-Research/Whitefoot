@@ -55,8 +55,9 @@ def bodies : OwnProgram String := [
     results := ["unit"],
     row := [⟨.writes, ⟨"values", []⟩⟩],
     nodes := [
-      cNode [.init lowerF (.leaf (.lit (cU64 0))), .init upperF (.leaf (cUse "count")), .init iF (.leaf (cUse lowerF))]
-        [1],
+      -- The loop reads its upper endpoint before it writes either capture.
+      cNode [.read (cWhole "count"), .init lowerF (.leaf (.lit (cU64 0))), .init upperF (.op "u64" []),
+        .init iF (.leaf (cUse lowerF))] [1],
       cNode [.read (cWhole iF), .branch (cWhole upperF)] [2, 5] none (some iF),
       cNode [.init vF (.op "u64" [cUse "base", cUse iF])] [3],
       cNode [.assign (cElem "values" iSymF) (.leaf (cUse vF)), scopes [vF]] [4],
@@ -115,6 +116,7 @@ def rowNodes : RowNodes where
   nodeOf := { node := fun p => (nodes.find? (·.1 == p)).map (·.2) }
   answers := inBounds
   values := offsets
+  plain := "u64"
 
 -- The bodies meet what the relation asks of the program alone.
 #eval expectEq "the second case's bodies" (staticPremises secondCaseCells inBounds bodies) true

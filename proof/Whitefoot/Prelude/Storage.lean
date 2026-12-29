@@ -13,7 +13,8 @@ namespace Kernel.Prelude
 
 variable {P : Type}
 
-private def emptyWindow (t : Ty) (capacity : Nat) : Option Owned :=
+/-- A window of type `t` with no element, of the given capacity [OP-13]. -/
+def emptyWindow (t : Ty) (capacity : Nat) : Option Owned :=
   (construct Layouts.machine t (.fullArray []) capacity []).map (·.result)
 
 def lengths : List Place → (List Nat → Row P) → Row P

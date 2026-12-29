@@ -178,13 +178,12 @@ def updates : List (Body T) := [ifWord [.update (via "p" [.payload 1 0]) 2 [] []
 def transfers : List (Body T) :=
   [{ params := [("more", "bool", .own), ("p", "Either", .ref)], row := otherRow,
      nodes := [
-       nd [.branch (B "more")] [1, 3],
+       nd [.branch (B "more")] [1, 2],
        nd [.call 1 [.own (lit (bool false)), .ref (via "p")] [via "p" [.payload 1 0]] [] true,
-         .scopeExit [["more", "p"]]] [2],
-       nd [.transfer 1 2] [],
-       nd [.test (via "p") 1] [4, 5],
-       nd [.assign (via "p" [.payload 1 0]) (.leaf (lit (u 9))), .scopeExit []] [5],
-       nd [.scopeExit [["more", "p"]]] [6],
+         .scopeExit [["more", "p"]]] [],
+       nd [.test (via "p") 1] [3, 4],
+       nd [.assign (via "p" [.payload 1 0]) (.leaf (lit (u 9))), .scopeExit []] [4],
+       nd [.scopeExit [["more", "p"]]] [5],
        nd [retUnit] []] }]
 
 def wordArgs : List (Arg T) := [.ref (B "e")]

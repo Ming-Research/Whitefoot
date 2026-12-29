@@ -115,6 +115,11 @@ theorem running_allocated {s : StrandId} {st : Strand P} {f : Frame P} (run : Ru
   obtain ⟨reach, _, look, _, _, rest, frames⟩ := run
   exact frame_allocated reach (List.mem_of_find?_eq_some look) (head_framed frames)
 
+theorem running_mem {s : StrandId} {st : Strand P} {fr : Frame P} (run : RunningFrame c env m s st fr) :
+    st ∈ m.strands ∧ fr ∈ st.frames := by
+  obtain ⟨_, _, look, _, _, rest, frames⟩ := run
+  exact ⟨List.mem_of_find?_eq_some look, by rw [frames]; exact List.mem_cons_self⟩
+
 theorem running_has {s : StrandId} {st : Strand P} {f : Frame P} (run : RunningFrame c env m s st f) :
     m.hasFrame f.act := by
   obtain ⟨_, _, look, _, _, rest, frames⟩ := run
@@ -381,7 +386,7 @@ theorem Setting.unnamed (H : Setting prog c r env e ms n) (states : ∀ q, q ≤
     (from_ : BegunFrom c env ms n act g.act) (spared : Spared prog r c env ms n w g.act) (le : t ≤ n)
     (run : RunningFrame c env (ms t) s st g) (at₀ : AtNode prog r g.point gn k gf gb) (bound : k < gb.nodes.length)
     (mem : a ∈ nodeContributes prog gb k) (write : a.write = true)
-    (opened : ∀ o, a.path.root = .state o → (r.states gn k).opened.contains o = true) :
+    (opened : ∀ o, a.path.root = .state o → (r.states gn k).openedNames.contains o = true) :
     ¬ (r.states gn k).ReachesStorage (r.val (ms t) g) ((ms t).store.recall (ms n).store g.act) g.act
       (r.targets (ms t) g) a.path w := by
   intro reaches

@@ -55,9 +55,9 @@ theorem referencesKinded_of {R : Realized C P T}
   simp only [none_, List.isEmpty_nil, Bool.not_true, Bool.false_or] at one
   simp only [strandPlain, frames, point, Option.bind_some, body] at one
   obtain ⟨plain, along⟩ := Bool.and_eq_true_iff.mp one
-  refine ⟨plainRefs_kinded plain, fun mode _ _ _ _ _ row u acc _ _ _ path _ x _ => ?_⟩
+  refine ⟨plainRefs_kinded plain, fun mode _ _ _ _ _ row u acc _ _ path _ => ?_⟩
   rw [mode] at along
-  exact plain_at along path x
+  exact plain_at along path
 
 end
 

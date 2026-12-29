@@ -67,11 +67,13 @@ def replacesPair (v : Owned) : Lowered :=
           nd [.ret [.leaf (lit (strct [u 3, u 4]))] none] []] }] }
 
 /-- A `Pair` that owns a heap object, which no value of a type with copy
-does. Its shape is the type's. -/
+does: its fields are the type's, and its node is an allocation the type has
+none of [STOR-3], so the value is not typed either. -/
 def heapPair : Owned := .agg true 0 (.full (u 1) (.full (u 2) .nil))
 
 #eval expectEq "an update that replaces a struct with copy" (judged (replacesPair (strct [u 1, u 2]))) (none, [])
-#eval expectEq "refused: the same over a value that owns an object" (missed (replacesPair heapPair)) ["realizes"]
+#eval expectEq "refused: the same over a value that owns an object" (missed (replacesPair heapPair))
+  ["callsTyped", "realizes"]
 
 /-- A function that returns a copy of its binding `out`, which holds `v`. -/
 def returnsCopy (v : Owned) : Lowered :=
@@ -88,7 +90,7 @@ def returnsCopy (v : Owned) : Lowered :=
 
 #eval expectEq "a returned copy" (judged (returnsCopy (strct [u 1, u 2]))) (none, [])
 #eval expectEq "refused: a returned copy of a value that owns an object" (missed (returnsCopy heapPair))
-  ["ReturnedCopiesOwnNothing"]
+  ["callsTyped", "realizes", "ReturnedCopiesOwnNothing"]
 
 /-- A call that binds its result again to a live binding of type `t`. -/
 def callsOver (t : T) (v : Owned) : Lowered :=

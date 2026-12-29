@@ -17,26 +17,27 @@ open Kernel DerivedSites MemberProbe
 open OuterReferencesTesting (sixth helped rowsOf partsOf besideElement)
 
 /-- The outer references of the sites that a machine's strands launch now, each
-with whether it holds its place. -/
-def held (c : SiteCode) (m : Machine SourcePt) : List (String × Bool) :=
+with whether it holds a place listed for it, by the ledger `L`. -/
+def held (c : SiteCode) (L : Ledger) (m : Machine SourcePt) : List (String × Bool) :=
   m.strands.flatMap fun st =>
     match st.frames.head? with
     | none => []
     | some f =>
       match execRow st.reach (Code.rowAt c f.point f.act) m.store [], c.siteAt f.point with
       | .ok _ _ (.overlap ..), some s =>
-        (c.outerReferences s).map fun (r, q) => (r, holdsFormed (launchStore m f) f.act r q)
+        (c.outerReferences s).map fun (r, q) =>
+          (r, holdsFormed (L.atLaunch c.base.params c.base.source f) (launchStore m f) f.act r q)
       | _, _ => []
 
 /-- What the launches of an execution with every site taken say of the outer
-references. -/
-def heldAlong (c : SiteCode) : Nat → Machine SourcePt → List (String × Bool)
-  | 0, _ => [("out of steps", false)]
-  | n + 1, m =>
-    held c m ++
-      match nextMachines c taking.unordered m with
-      | m' :: _ => heldAlong c n m'
-      | [] => []
+references, by the ledger its steps leave. -/
+def heldAlong (c : SiteCode) : Nat → Ledger → Machine SourcePt → List (String × Bool)
+  | 0, _, _ => [("out of steps", false)]
+  | n + 1, L, m =>
+    held c L m ++
+      match (stepSources m).findSome? fun s => (stepAt c taking.unordered m s).map (s, ·) with
+      | some (s, m') => heldAlong c n (L.step c.base.params c.base.source m s m') m'
+      | none => []
 
 /-- The programs, each with how many outer references its launches name at the
 least. -/
@@ -93,7 +94,7 @@ def control : Program × SourceSite :=
 #eval show IO Unit from do
   let problems := (programs.flatMap fun (p, _) => wrong p) ++
     (programs.filterMap fun (p, n) =>
-      let hs := heldAlong p.code fuel (Machine.start p.code)
+      let hs := heldAlong p.code fuel {} (Machine.start p.code)
       if n ≤ hs.length && hs.all (·.2) then none else some s!"{p.name}: {reprStr hs}") ++
     (if differs control.1 control.2 then [] else [s!"{control.1.name}: no schedule ends otherwise"])
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)

@@ -1,5 +1,5 @@
 import Whitefoot.ArgumentPaths
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 import Whitefoot.OwnProofs.StrandLocal
 import Whitefoot.ViewsProof.Overlap
 
@@ -16,7 +16,7 @@ the same values select the same from one selection in two stores that agree at i
 namespace Kernel
 namespace CallProof
 
-open Joins RowComparison RowTail StrandLocal
+open Joins RowComparison RowOperands StrandLocal
 
 variable {T : Type} [DecidableEq T] {tc : TypeCells T} {val v w : Valuation} {st s u : Store} {act : ActId}
 

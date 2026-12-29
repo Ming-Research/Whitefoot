@@ -48,7 +48,7 @@ theorem Ongoing.At.passed_old {w : Ongoing R} (at' : w.At m) (reach : R.Reached 
   have reachable := StackOrder.targetsAt reach root ht
   have outside : passedOutside f.act (.binding f.act (entryName x), v) = true :=
     List.all_eq_true.mp (StackOrder.passedOutsideAt reach f.act) _ (ov_root?_mem root)
-  simp only [passedOutside, ov_isEntryName, ht, bne_self_eq_false, Bool.true_or, Bool.not_true, Bool.false_or,
+  simp only [passedOutside, ov_isEntryName, ht, bne_self_eq_false, Bool.not_true, Bool.false_or,
     Option.getD_some, Bool.and_eq_true] at outside
   obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt reach _ v ts root ht
   have old : ∀ q : Place, ExitFacts.accessible f.act q.root → outsideAct f.act q = true →
@@ -92,11 +92,11 @@ theorem callee_act {callers others : List (Frame P)} {fn' j' : Nat} {store₀ : 
     (row : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
     (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
     (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
-    (called : e.callee = some (callee, writes)) (path : ReachesAbove R.code R.env s st₀.frames.length m₁ n)
+    (called : e.callee = some (callee, writes)) (path : DirectPath R.code R.env s st₀.frames.length m₁ n)
     (reach : R.Reached n) (found : n.strand? s = some under) (frames : under.frames = k :: below :: others)
     (waits : below.act = g₀.act) : k.act = (g₀.origin, (m₀.counts g₀.origin).acts) := by
   have run₀ := SharesKept.running_of made pending mode stack
-  have after : R.Reached m₁ := made.next_reached
+  have after := reach.earlier made.next_reached.2.2.1 (CallScope.reaches_of_above path.above)
   obtain ⟨_, _, _, at₁⟩ := calling_at run₀ point row caller node last called made.2.2.2.1 after stack
   obtain ⟨atEnd, _⟩ := at₁.steps after.2.2.1 path reach fun empty =>
     (List.cons_ne_nil _ _ empty).elim
@@ -117,7 +117,7 @@ theorem callee_act {callers others : List (Frame P)} {fn' j' : Nat} {store₀ : 
 /-- From the machine in which an activation begins to the end of its last row,
 the call is under way and each event spares the roots there before it. -/
 theorem Ongoing.At.through {w : Ongoing R} {store : Store} {evs : List RowEvent} {ctl : Control P} (at₁ : w.At m₁)
-    (after : R.Reached m₁) (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (after : R.Reached m₁) (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs ctl) :
     w.At n ∧ ∃ events : List Event, (n.afterRow w.call.strand store evs).trace = m₁.trace ++ events.toArray ∧
       ∀ e ∈ events, w.Spares e := by
@@ -153,8 +153,8 @@ binding is the one the activation began with, once its last row has run, where
 no place its written paths select lies strictly above what the reference
 selects, or at or above its range's base or a key set it depends on. -/
 theorem Begun.kept {w : Ongoing R} {before store : Store} {args : List (String × Held)} {evs : List RowEvent}
-    {ctl : Control P} (h : Begun w m₁ before args) (plain : ∀ node ∈ w.body.nodes, node.transfers = false)
-    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    {ctl : Control P} (h : Begun w m₁ before args)
+    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs ctl)
     {x : String} {v : Held} {ts : List Place} (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
     (targets : ∀ c, w.chosen c → ∀ q ∈ ts, machineRel.properPrefix c q = false)
@@ -166,7 +166,7 @@ theorem Begun.kept {w : Ongoing R} {before store : Store} {args : List (String �
   obtain ⟨_, _, run₁, act⟩ := h.running
   obtain ⟨roots, places⟩ := h.under.passed_old h.reached run₁ act (h.root passed) ht
   obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt h.reached _ v ts (h.root passed) ht
-  have through := Ongoing.valid_through (w := w) (.inr ⟨plain, x, rfl⟩) roots places targets support events bound
+  have through := Ongoing.valid_through (w := w) (.inr ⟨x, rfl⟩) roots places targets support events bound
     (h.valid _ v ts passed ht) spared
   rw [whole]
   exact ⟨⟨i, through.1⟩, through.2⟩
@@ -190,7 +190,7 @@ theorem call_entered {callers : List (Frame P)} {store₀ : Store} {evs₀ : Lis
 theorem call_begun {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store} {evs₀ : List RowEvent}
     {entry resume : P} {args : List (String × Held)} {dests : List Place} {b' b : Body Ty} {node' : Node Ty}
     {e : Ev Ty} {callee : Nat} {writes : List (RPlace Ty)}
-    (made : R.StepFrom m₀ s st₀ m₁) (pending : st₀.pending = []) (mode : st₀.mode = .run)
+    (made : R.StepFrom m₀ s st₀ m₁) (after : R.Reached m₁) (pending : st₀.pending = []) (mode : st₀.mode = .run)
     (stack : st₀.frames = g₀ :: callers)
     (row : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
     (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
@@ -199,7 +199,6 @@ theorem call_begun {callers : List (Frame P)} {fn' j' : Nat} {store₀ : Store} 
     ∃ pos : 0 < (m₀.counts g₀.origin).acts,
       Begun (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos) m₁ store₀ args := by
   have run₀ := SharesKept.running_of made pending mode stack
-  have after : R.Reached m₁ := made.next_reached
   obtain ⟨b₁, pos, body', at₁⟩ := calling_at run₀ point row caller node last called made.2.2.2.1 after stack
   obtain rfl := Option.some.inj (body.symm.trans body')
   obtain ⟨stored, y, g₁, run₁, act⟩ := call_entered made pending mode stack row
@@ -224,8 +223,7 @@ theorem passed_valid {callers : List (Frame P)} {fn' j' : Nat} {store₀ store :
     (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
     (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
     (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b)
-    (plain : ∀ node ∈ b.nodes, node.transfers = false)
-    (path : ReachesAbove R.code R.env s st₀.frames.length m₁ n) (reach : R.Reached n)
+    (path : DirectPath R.code R.env s st₀.frames.length m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n s st f) (res : R.result n st f = .ok store evs ctl)
     {x : String} {v : Held} {ts : List Place} (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
     (targets : ∀ c, CallScope.CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b c → ∀ q ∈ ts,
@@ -236,8 +234,9 @@ theorem passed_valid {callers : List (Frame P)} {fn' j' : Nat} {store₀ store :
         (.binding (g₀.origin, (m₀.counts g₀.origin).acts) (entryName x)) = some (i, ts, v.support)) ∧
       refValid (n.afterRow s store evs).trace
         (.binding (g₀.origin, (m₀.counts g₀.origin).acts) (entryName x)) = true := by
-  obtain ⟨pos, begun⟩ := call_begun made pending mode stack row point caller node last called body
-  exact begun.kept plain path reach run res passed ht targets support
+  have after := reach.earlier made.next_reached.2.2.1 (CallScope.reaches_of_above path.above)
+  obtain ⟨pos, begun⟩ := call_begun made after pending mode stack row point caller node last called body
+  exact begun.kept path reach run res passed ht targets support
 
 end CallWrites
 end Kernel

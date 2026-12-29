@@ -31,7 +31,7 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T
   {env : Env} {ms : Nat → Machine P} {n : Nat} {J : Judges Q} {R : RunReading P Q T}
 
 /-- The function a member of a taken run calls does not wait. -/
-theorem member_calls_calm (laid : Laid prog c r env)
+theorem member_calls_calm (laid : Laid prog c r)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn) (run : RunTo c env ms n)
     (launched : ∀ j st g members cells next, j < n → AtSite c (ms j) st g members cells next →
@@ -60,7 +60,7 @@ theorem member_calls_calm (laid : Laid prog c r env)
     obtain ⟨_, _, _, _, store, evs, ran⟩ := id launch.site
     obtain ⟨k, gf, gb, at₀, _⟩ := laid.overlaps there ⟨_, _, _, _, ran⟩
       (List.mem_map.mpr ⟨members[key.index]'launch.index, List.getElem_mem launch.index, rfl⟩)
-    obtain ⟨⟨xs', view', length, _⟩, _⟩ :=
+    obtain ⟨⟨xs', view', length⟩, _⟩ :=
       reads.viewed j' upto st'.id st' g' members cells next gn k gf gb running launch.site launch.choice at₀
     obtain rfl : xs = xs' := SiteView.run.inj (view.symm.trans view')
     have permits := launched j' st' g' members cells next upto launch.site launch.choice launch.begins.begins.step
@@ -68,9 +68,70 @@ theorem member_calls_calm (laid : Laid prog c r env)
     rw [run_calm permits two (by rw [length]; exact launch.index)] at may
     cases may
 
+/-- Every function that the run identifies as the function of `a` is
+declared not to wait. -/
+def DoesNotWait (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms : Nat → Machine P) (n : Nat)
+    (a : ActId) : Prop :=
+  ∀ {t : Nat} {fn : String} {f : Fn T K}, t ≤ n → Began prog r c env ms t a fn → prog.fn? fn = some f →
+    f.boundary.waits = false
+
+/-- A call propagates the declaration by WAIT-1, a direct tail transfer
+and a newly launched member keep the same function. -/
+private theorem calm_step (laid : Laid prog c r)
+    (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
+      facts.directSelf = true → site.callee = gn) (run : RunTo c env ms n)
+    {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {next : ActId}
+    (begins' : BeginsAt c env (ms j) s st g (ms (j + 1)) next) (lt : j < n)
+    (prior : DoesNotWait prog r c env ms n g.act) : DoesNotWait prog r c env ms n next := by
+  intro t fn f le began found
+  rcases began.how with first | ⟨_, _, st₁, _, gn, k, gf, gb, site, begins₁, at₀, reached, node, lt', rfl⟩ |
+      ⟨_, _, st₁, _, k, gf, gb, begins₁, at₀, reached, node, lt'⟩
+  · exact absurd first (begun_not_first run begins' lt)
+  · obtain ⟨rfl, rfl, rfl⟩ := begins_once run begins' lt begins₁ (Nat.lt_of_lt_of_le lt' le)
+    have calm := prior (Nat.le_of_lt lt)
+      (laid.began self (run.before (Nat.le_of_lt lt)) begins₁.running at₀.site).1 at₀.fn
+    have ok := (laid.node at₀.fn at₀.body reached).2
+    cases form : gb.node k with
+    | call site' x =>
+      rw [form] at ok node
+      obtain rfl : site' = site := Option.some.inj node
+      cases waits : f.boundary.waits with
+      | false => rfl
+      | true => exact absurd (call_waits ok found waits) (by rw [calm]; exact Bool.false_ne_true)
+    | tail site' facts =>
+      have direct : facts.directSelf = true := by
+        rw [form] at ok
+        cases d : facts.directSelf with
+        | true => rfl
+        | false =>
+          exfalso
+          simp [nodeCheck, fn10Check, d] at ok
+      have eq := self gn gf gb k site' facts at₀.fn at₀.body form direct
+      rw [form] at node
+      obtain rfl : site' = site := Option.some.inj node
+      rw [eq, at₀.fn] at found
+      obtain rfl := Option.some.inj found
+      exact calm
+    | _ =>
+      rw [form] at node
+      cases node
+  · obtain ⟨rfl, rfl, rfl⟩ := begins_once run begins' lt begins₁ (Nat.lt_of_lt_of_le lt' le)
+    exact prior (Nat.le_of_lt lt)
+      (laid.began self (run.before (Nat.le_of_lt lt)) begins₁.running at₀.site).1 found
+
+/-- No descendant of a nonwaiting activation waits. -/
+theorem calm_below (laid : Laid prog c r)
+    (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
+      facts.directSelf = true → site.callee = gn) (run : RunTo c env ms n)
+    {A a : ActId} (h : BegunFrom c env ms n A a) (initial : DoesNotWait prog r c env ms n A) :
+    DoesNotWait prog r c env ms n a := by
+  induction h with
+  | self => exact initial
+  | step _ begins lt ih => exact calm_step laid self run begins lt ih
+
 /-- No activation begun below a member of a taken run is of a function that
 waits. -/
-theorem callee_waits_not (laid : Laid prog c r env)
+theorem callee_waits_not (laid : Laid prog c r)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn) (run : RunTo c env ms n)
     (launched : ∀ j st g members cells next, j < n → AtSite c (ms j) st g members cells next →
@@ -84,48 +145,19 @@ theorem callee_waits_not (laid : Laid prog c r env)
   | self => exact fun no => absurd rfl no
   | @step j' s' st' g next before begins' lt ih =>
     intro _ t fn f le began found
-    rcases began.how with first | ⟨_, _, st₁, _, gn, k, gf, gb, site, begins₁, at₀, reached, node, lt', rfl⟩ |
-        ⟨_, _, st₁, _, k, gf, gb, begins₁, at₀, reached, node, lt'⟩
-    · exact absurd first (begun_not_first run begins' lt)
-    · obtain ⟨rfl, rfl, rfl⟩ := begins_once run begins' lt begins₁ (Nat.lt_of_lt_of_le lt' le)
-      by_cases own : g.act = (y, 0)
-      · exact member_calls_calm laid self run launched reads begins lt begins₁ own at₀ node found
-      · have calm := ih own (Nat.le_of_lt lt)
-          (laid.began self (run.before (Nat.le_of_lt lt)) begins₁.running at₀.site).1 at₀.fn
-        have ok := (laid.node at₀.fn at₀.body reached).2
-        cases form : gb.node k with
-        | call site' x =>
-          rw [form] at ok node
-          obtain rfl : site' = site := Option.some.inj node
-          cases waits : f.boundary.waits with
-          | false => rfl
-          | true => exact absurd (call_waits ok found waits) (by rw [calm]; exact Bool.false_ne_true)
-        | tail site' facts =>
-          have direct : facts.directSelf = true := by
-            rw [form] at ok
-            cases d : facts.directSelf with
-            | true => rfl
-            | false =>
-              exfalso
-              simp [nodeCheck, fn10Check, d] at ok
-          have eq := self gn gf gb k site' facts at₀.fn at₀.body form direct
-          rw [form] at node
-          obtain rfl : site' = site := Option.some.inj node
-          rw [eq, at₀.fn] at found
-          obtain rfl := Option.some.inj found
-          exact calm
-        | _ =>
-          rw [form] at node
-          cases node
-    · obtain ⟨rfl, rfl, rfl⟩ := begins_once run begins' lt begins₁ (Nat.lt_of_lt_of_le lt' le)
-      have own : g.act ≠ (y, 0) := fun own =>
-        reads.calls j j' s₀ s' st₀ st₁ g₀ g y key next fn k gf gb begins lt begins₁ own at₀ node
-      exact ih own (Nat.le_of_lt lt)
-        (laid.began self (run.before (Nat.le_of_lt lt)) begins₁.running at₀.site).1 found
+    by_cases own : g.act = (y, 0)
+    · rcases began.how with first | ⟨_, _, st₁, _, gn, k, gf, gb, site, begins₁, at₀, reached, node, lt', rfl⟩ |
+          ⟨_, _, st₁, _, k, gf, gb, begins₁, at₀, reached, node, lt'⟩
+      · exact absurd first (begun_not_first run begins' lt)
+      · obtain ⟨rfl, rfl, rfl⟩ := begins_once run begins' lt begins₁ (Nat.lt_of_lt_of_le lt' le)
+        exact member_calls_calm laid self run launched reads begins lt begins₁ own at₀ node found
+      · obtain ⟨rfl, rfl, rfl⟩ := begins_once run begins' lt begins₁ (Nat.lt_of_lt_of_le lt' le)
+        exact (reads.calls j j' s₀ s' st₀ st₁ g₀ g y key next fn k gf gb begins lt begins₁ own at₀ node).elim
+    · exact calm_step laid self run begins' lt (ih own) le began found
 
 /-- No activation begun below a member of a taken run runs a node at which its
 function has a state open. -/
-theorem calleesOpenNoState (laid : Laid prog c r env)
+theorem calleesOpenNoState (laid : Laid prog c r)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn) (run : RunTo c env ms n)
     (launched : ∀ j st g members cells next, j < n → AtSite c (ms j) st g members cells next →
@@ -135,7 +167,7 @@ theorem calleesOpenNoState (laid : Laid prog c r env)
   intro j t s₀ s st₀ st g fr y key fn i a begins le running from_ no site
   obtain ⟨began, f, b, at_, reached⟩ := laid.began self (run.before le) running site
   have calm := callee_waits_not laid self run launched reads begins from_ no le began at_.fn
-  cases opened : (r.states fn i).opened.contains a with
+  cases opened : (r.states fn i).openedNames.contains a with
   | false => rfl
   | true =>
     rw [reads.opens fn i f b a at_.fn at_.body reached opened] at calm
@@ -152,7 +184,7 @@ theorem opensWait_of_views [DecidableEq T] [TypeSys T] [ContractReads K] {tc : T
     (declared : ∀ k f, prog.fn? (vm.name k) = some f → waits k = f.boundary.waits) {k j : Nat} {b : Body T}
     {f : Fn T K} {a : String} (hb : bodies[k]? = some b) (hj : j < b.nodes.length)
     (hf : prog.fn? (vm.name k) = some f)
-    (opened : (states (vm.name k) (vm.node k j)).opened.contains a = true) : f.boundary.waits = true := by
+    (opened : (states (vm.name k) (vm.node k j)).openedNames.contains a = true) : f.boundary.waits = true := by
   have views := va.program
   unfold viewsAgree at views
   simp only [Bool.and_eq_true] at views
@@ -163,14 +195,14 @@ theorem opensWait_of_views [DecidableEq T] [TypeSys T] [ContractReads K] {tc : T
   try dsimp only at num
   rw [hv] at num
   have here := List.all_eq_true.mp (Bool.and_eq_true_iff.mp num).2 j (List.mem_range.mpr hj)
-  rw [of_decide_eq_true (Bool.and_eq_true_iff.mp here).2] at opened
+  rw [of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp here).2).1] at opened
   obtain ⟨node, hn, bound⟩ := List.mem_flatMap.mp (List.contains_iff_mem.mp opened)
-  obtain ⟨ev, he, eq⟩ := List.mem_filterMap.mp bound
+  obtain ⟨ev, he, eq⟩ := List.mem_flatMap.mp bound
   rw [← declared k g hg]
   refine formed.begin_waits hb hn he ?_
   cases ev <;> first
     | rfl
-    | cases eq
+    | simp [Ev.begun] at eq
 
 end CallProof
 end Kernel

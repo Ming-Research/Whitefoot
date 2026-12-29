@@ -1,6 +1,7 @@
 import Fixtures.InPlaceEnds
 import Fixtures.RowActsInstances
 import Fixtures.EntryReturnInstances
+import Fixtures.SelectedRuns
 
 /-!
 # The moment at which a call made in place has ended
@@ -32,6 +33,8 @@ open Kernel Fixture DeclaredPlaces StatementInstances
   `more` records after it.
 - `reads`: each root an act after the call reads, with whether its reference is
   valid after the evaluation, and after the whole row.
+- `referents`: for a read of a live reference, whether the selected target
+  and the value there agree, then the two checks with a wrong place and a wrong value.
 - `left`: how many acts after the call are not taken from the evaluation's end,
   on the way the row went.
 - `leaves`: the acts taken leave at each root what the activation goes on with. -/
@@ -41,6 +44,7 @@ structure Moment where
   first : Bool
   more : Nat
   reads : List (String × Bool × Bool)
+  referents : List (String × Bool × Bool × Bool)
   left : Option Nat
   leaves : Bool
   deriving BEq, Repr
@@ -72,10 +76,10 @@ result, with the type arguments it is written with. -/
 def evaluated (code : SourceCode) (sp : SourceStateParams σ) (m : Machine SourcePt) (strand : Strand SourcePt)
     (f : Frame SourcePt) : Option (Store × List RowEvent × Owned × List String) := do
   let fn ← code.source.fn? f.point.fn
-  let (stmt, scope, fuel) ← statementRead fn f.point
+  let (stmt, scope, fuel) ← statementRead code.params code.source fn f.point
   let e ← (rowExprs stmt).head?
-  let dc ← declaredCall? code.params sp code.source e
-  guard !dc.enters
+  let dc ← declaredCall? code.params sp code.source f.point.fn e
+  guard !dc.endsRow
   match execRow strand.reach (withExpr (Q := SourcePt) code.params code.source f.readAct scope fuel e
       fun h => .finish (.endExecution "" [] h)) m.store [] with
   | .ok store own (.endExecution _ _ (.owned r)) =>
@@ -102,6 +106,29 @@ def takenFar (later : SValuation) (st : State σ) (acts : List (Act σ)) (a : Ar
   (List.range (acts.length + 1)).findSome? fun left =>
     let first := acts.take (acts.length - left)
     (takeActs later st first a v).map fun x => (left, x.1, st.applyAll first)
+
+/-- Check `TypesReferentsOnEdge` at a subscript read after the operation.
+Use the prefix that has run, even where the fixture cannot take the write.
+The setting keeps no history, so check validity against the evaluation's trace. -/
+private def atReads (later : SValuation) (st : State σ) (acts : List (Act σ)) (a : ArrivalAt σ)
+    (v : SValuation) (history : Array Event) : List (String × Bool × Bool × Bool) :=
+  acts.zipIdx.filterMap fun (act, i) => do
+    let .read _ root _ := act | none
+    let (b, w) ← takeActs later st (acts.take i) a v
+    let now := st.applyAll (acts.take i)
+    guard (coversB now b w)
+    let ver ← now.rootVer root
+    guard (now.placesKnown ver)
+    let p ← b.place root
+    guard (Kernel.refValid history p.root)
+    let ty ← (now.tyOf ver).bind σ.referent
+    let memo := evalAll σ w now
+    let h ← contentIn memo ver
+    let .ref q _ := h | none
+    let [t] := (now.targetsOf now.nodes.length ver).filter (RefTarget.selected w memo) | none
+    let wrong ← b.store.put q (some (.owned .unit))
+    return (root, targetAt σ now w b.store t h ty && SelectedRuns.referentThereB σ b.store ty h,
+      targetAt σ now w b.store t (SelectedRuns.elsewhere h) ty, SelectedRuns.referentThereB σ wrong ty h)
 
 /-- Each call made in place along a run of `main`, by the point of its row.
 `change` changes the result the operation is taken to have given. -/
@@ -133,19 +160,22 @@ def seenOf (code : SourceCode) (sp : SourceStateParams σ) (F : FactsSpec σ) (c
     let roots := after.filterMap fun
       | .read _ root _ => some root
       | _ => none
-    let far := there.bind fun x =>
+    let continued := there.bind fun x =>
       let u := (renewed (st.applyAll before) x.2 (value k' f')).supply [(info.result, some (.owned r))]
       let next := callContinuation σ (st.applyAll before) info
-      if coversB next x.1 u then takenFar (value k' f') next after x.1 (placed u x.1) else none
+      if coversB next x.1 u then some (next, x.1, placed u x.1) else none
+    let far := continued.bind fun (next, a, u) => takenFar (value k' f') next after a u
     return ((f.point.fn, f.point.pos), {
       evaluated := there.any fun x => EntryReturnInstances.sameStore x.1.store store
-      given := there.any fun x => (argsOf (st.applyAll before) x.2 info).any fun ws =>
-        match code.params.operation info.callee targs ws with
-        | .ok w => sameHeld (some (.owned w)) (some (.owned r))
-        | _ => false
+      given := info.values.map (·.1) == info.ctx.params.map (·.1) &&
+        there.any fun x => (argsOf (st.applyAll before) x.2 info).any fun ws =>
+          match code.params.operation info.callee targs ws with
+          | .ok w => sameHeld (some (.owned w)) (some (.owned r))
+          | _ => false
       first := decide (RowEvent.accesses own = (RowEvent.accesses events).take (RowEvent.accesses own).length)
       more := events.length - own.length
       reads := roots.map fun root => (root, holder store (trace own) f.act root, holder store (trace events) f.act root)
+      referents := continued.toList.flatMap fun (next, a, u) => atReads (value k' f') next after a u (trace own)
       left := far.map (·.1)
       leaves := far.any fun (_, b, st) => st.roots.all fun z => (b.place z.1).all fun p =>
         sameHeld (b.store.get? p) (last.get? p) })
@@ -198,6 +228,8 @@ def expect {α : Type} [BEq α] [Repr α] (what : String) (got want : α) : IO U
 -- the leave of the payload at the end of its arm.
 #eval expect "an element" ((seen InPlaceEnds.element).map fun x => (x.1, x.2.evaluated && x.2.given && x.2.first, x.2.reads, x.2.left))
   [(("main", [3, 0, 0]), true, [(InPlaceEnds.payload 3, true, false)], some 2)]
+#eval expect "a payload used as the target subscript after a call"
+  ((seen InPlaceEnds.element).flatMap (·.2.referents)) [(InPlaceEnds.payload 3, true, false, false)]
 #eval expect "a target that reads nothing"
   ((seen InPlaceEnds.whole).map fun x => (x.1, x.2.evaluated && x.2.given && x.2.first, x.2.reads, x.2.left))
   [(("main", [2, 0, 0]), true, [], some 2)]
@@ -207,5 +239,24 @@ def expect {α : Type} [BEq α] [Repr α] (what : String) (got want : α) : IO U
 -- The row does nothing after the call, so the machine in which the call ended is
 -- the one after the row, which `EndReads` reads the result in.
 #eval expect "a returned call" ((seen (InPlaceResults.returned [])).map fun x => (x.1, x.2.agrees, x.2.more)) [(("total", [0]), true, 0)]
+
+-- The first call runs a body. Only the second stage evaluates an operation
+-- in place, and its edge must give the witness that same operation.
+private def listed : Option (List (String × Option String)) := do
+  let tree ← treeOf (program ("fn first(n: u64) -> r: u64 pure {\n  return n;\n}\n\n" ++
+    "fn both(n: u64) -> (x: u64, y: u64) pure {\n  return first(n: n), wrapped(a: n, b: 1_u64);\n}\n\n") [])
+  let src := readSource tree
+  let fn ← src.fn? "both"
+  let sp := InPlaceResults.reading tree
+  let prm := InPlaceResults.params
+  [0, afterListed 2 0].mapM fun phase => do
+    let pt : SourcePt := { fn := fn.name, pos := [0], phase }
+    let (stmt, _, _) ← statementRead prm src fn pt
+    let e ← (rowExprs stmt).head?
+    let dc ← declaredCall? prm sp src fn.name e
+    let [edge] := symEdgesOf prm sp src fn pt | none
+    return (dc.callee, (edge.arrive none).applied.map fun a => a.2.1)
+
+#guard listed == some [("first", none), ("+wrap", some "+wrap")]
 
 end InPlaceMoments

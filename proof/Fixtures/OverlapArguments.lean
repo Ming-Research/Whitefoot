@@ -151,7 +151,7 @@ def whileSpinning {C P : Type} [Code C P] (c : C) (env : Env) (schedule : List S
 #guard whileSpinning delayed overlapTaken [[], [], [], [], [0], [0], [0]] []
 #guard whileSpinning delayed overlapTaken [[], [], [], [], [0], [0], [0], [1]] [[1]]
 
--- The stand-in for the boundary judgment knows only scalar types. Force
+-- The stand-in for the boundary judgment does not read structs. Force
 -- the site to exercise a consumption of a type that lacks copy [OWN-16].
 def movingBase : SourceCodeK := {
   params := Fixture.params
@@ -229,6 +229,26 @@ def own := Place.binding child.act "local"
 #guard !rowSourcesB {} incoming strand child [read parameter]
     (.start () [("x", original)] none ())
 #guard !allowed incoming [read parameter, read (Place.binding ([], 0) "x")] original
+
+/-- A member that has a copy of the parameter writes it back as `h`. -/
+def handedBack (h : Held) : Bool :=
+  let copy := Place.binding child.act "p"
+  let s := { incoming with store := bindArgs incoming.store child.act [("p", h), ("%arg.p", .ref parameter)] }
+  rowSourcesB {} s strand child
+    (read copy :: RowEvent.ofWrite { kind := .write, place := parameter } parameter h) (.ret [])
+
+-- The parameter's activation can name `x`; it can name no binding of the
+-- member, nor one it holds no reference to.
+#guard handedBack original
+#guard !handedBack (.ref (Place.binding child.act "local"))
+#guard !handedBack unrelated
+#guard !handedBack (.ref (Place.binding ([], 0) "x") [own])
+#guard !handedBack (.range own.run [])
+
+-- The base and first element alone cannot authorize the second element.
+def visibleBase := Place.binding ([], 0) "x"
+#guard handedBack (.range visibleBase.run [visibleBase])
+#guard !handedBack (.range visibleBase.run [visibleBase, own])
 
 def base := Place.binding ([], 0) "array"
 def first : Place := { base with path := [0] }

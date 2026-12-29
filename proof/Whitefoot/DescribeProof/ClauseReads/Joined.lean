@@ -31,21 +31,22 @@ theorem joinOne_phase (c : SiteCode) (pt : SourcePt) (act : ActId) :
   let joins := fun (ph : Nat) (ctl : Control SourcePt) => match ctl with
     | .joinOne _ _ => ph = 5
     | _ => True
-  have source : ∀ q : SourcePt, RowFinishes (joins q.phase)
+  have source : ∀ (c : SiteCode) (q : SourcePt), RowFinishes (joins q.phase)
       (sourceRowOf c.base.params c.base.source posInfo q act) := by
-    intro q
+    intro c q
     refine (sourceRowWith_joins (fun q _ => q) c.base.params c.base.source posInfo q act).mono fun ctl h => ?_
     cases ctl with
     | joinOne _ _ =>
       obtain ⟨_, _, _, _, phase, _⟩ := h
       exact phase
     | _ => exact True.intro
-  have plain : ∀ q : SourcePt, RowFinishes (joins q.phase) (c.plainRow q act) := fun q =>
-    c.plainRow_finishes q act (source q) (fun _ => True.intro) fun _ _ _ _ => True.intro
+  have plain : ∀ (c : SiteCode) (q : SourcePt), RowFinishes (joins q.phase) (c.plainRow q act) := fun c q =>
+    c.plainRow_finishes q act (source c q) (fun _ => True.intro) fun _ _ _ _ => True.intro
   refine c.rowAt_cases pt act (K := RowFinishes (joins pt.phase)) (fun _ site => ?_)
-    (source pt) (fun _ => plain pt) (.finish _ True.intro)
+    (source c pt) (fun _ => plain c pt) (.finish _ True.intro)
+    (fun w => w.handBack_finishes act True.intro)
     (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
-    fun w _ _ => w.row_finishes act (fun ctl h => ?_) (plain { pt with caller := none })
+    fun w _ _ => w.row_finishes act (fun ctl h => ?_) (plain c.marking { pt with caller := none })
   · refine (RowReasons.siteRow_controls site act).mono fun ctl h => ?_
     rcases h with ⟨_, _, _, rfl⟩ | ⟨_, rfl, _⟩ <;> exact True.intro
   · cases ctl <;> exact h
@@ -70,8 +71,8 @@ private theorem none_mk {f : SourceFn} {pt : SourcePt} {established : List Strin
     exact h c0 rfl
 
 theorem startCall_refs {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {fuel : Nat}
-    {e : Tree} {launch : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
-    (h : startCall prm sp src rd fuel e launch result site = some (acts, info)) : info.refs = [] := by
+    {caller : String} {e : Tree} {launch : String → String} {result site : String} {acts : List (Act σ)} {info : CallInfo σ}
+    (h : startCall prm sp src caller rd fuel e launch result site = some (acts, info)) : info.refs = [] := by
   unfold startCall at h
   obtain ⟨⟨g, args⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨decl, _, h⟩ := Option.bind_eq_some_iff.1 h
@@ -91,14 +92,14 @@ private theorem stmtEdges_join (prm : RowParams) (sp : SourceStateParams σ) (sr
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values
   have hEdge : ∀ (k : Nat) q acts owns, PassNone (edge k q acts none owns) :=
     fun _ _ _ _ => none_mk fun _ h => by cases h
   have hJoin : ∀ (k : Nat) q acts (c : SymCall σ) owns, c.info.refs = [] → PassNone (edge k q acts (some c) owns) :=
     fun _ _ _ _ _ h => none_mk fun _ eq => by cases eq; exact h
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
-    startEdge edge apart site listed discarding
+    startEdge edge apart site listed discarding alone
   have early : ¬ leavePhase 0 ≤ pt.phase := by
     rw [phase]
     decide
@@ -449,6 +450,7 @@ theorem continuation_edge (reads : R.Reads src) {q p : SPt} {before after : List
 holds a value. -/
 theorem joined_passes_none (reads : R.Reads src) {q : SPt} {g : Frame SourcePt} {before after : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)}
+    (source : g.point.sourcePhase = g.point.phase)
     (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
     {r : StrandReach} {s store : Store} {prior events : List RowEvent} {dest : Place} {next : SourcePt}
     (row : execRow r (Code.rowAt (R.code src) g.point g.act) s prior = .ok store events (.joinOne dest next)) :
@@ -456,13 +458,15 @@ theorem joined_passes_none (reads : R.Reads src) {q : SPt} {g : Frame SourcePt} 
   have phase : g.point.phase = 5 := own_execRow_finishes r (joinOne_phase (R.code src) g.point g.act) row
   obtain ⟨f, _, e, c, here, called, rfl, at_⟩ := continuation_edge reads into
   have joined : (SPt.of g.point).phase = 5 := by
-    simp [SPt.of, memberReturnPhase, phase]
+    simp [SPt.of, memberReturnPhase, source, phase]
   have same : e.src.phase = 5 := by
-    have read : (if e.src.callAct?.isSome && e.src.phase == memberReturnPhase then 0 else e.src.phase) = 5 :=
-      (congrArg SPt.phase at_).trans joined
+    have read := (congrArg SPt.phase at_).trans joined
+    simp only [SPt.of, SourcePt.sourcePhase] at read
     split at read
-    · omega
-    · exact read
+    · contradiction
+    · split at read
+      · contradiction
+      · exact read
   exact symEdges_join _ _ _ f same e here c called
 
 end ClauseReads

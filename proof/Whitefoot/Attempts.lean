@@ -10,15 +10,13 @@ statements of part L4 on stuck reasons need the comparison for those rows
 too: each access a row attempts is its node's next, whether or not the store
 lets it happen. `RowsAttemptTheirNode` says so, beside `RealizesProgram`,
 and does not say that an attempted access is defined. A completed row that
-makes no claim and realizes its node meets it (`attempts_of_realized`), so it
+claims only words and realizes its node meets it (`attempts_of_realized`), so it
 adds nothing about the rows `RealizesProgram` already judges.
 
 The other premises here are read of what no row shows: whether an atomic
 statement's header is read-only as its handle is, and which place each read of
 its guard names (`HeadersMatchTheirStatements`); that a statement on a
-read-only handle writes nothing of its state (`readOnlyStatesKept`); that a
-transfer is reached only from a self-tail call (`transfersFollowTailCalls`);
-that the roots and subscripts of a program's places, a guard's included, name
+read-only handle writes nothing of its state (`readOnlyStatesKept`); that the roots and subscripts of a program's places, a guard's included, name
 bindings the state holds (`programPlacesNamed`); and that a result no binding
 receives owns nothing (`resultsReceived`).
 -/
@@ -43,6 +41,14 @@ def Row.attempt {P : Type} (r : StrandReach) : Row P → Attempt
   | .claim p _ _ => .access { kind := .write, place := p.redirectBy r.redirect, claim := true } none
   | .outside why => .outside why
   | .finish _ => .finish
+
+/-- What the word a claim is at holds after the claim, made in the store `now`
+[SHARE-3]: the value the claim writes, or the one it found where it writes
+none. `Row.attempt` cannot give it, since the claim computes it from the value
+it finds. -/
+def Row.claimed {P : Type} (r : StrandReach) (now : Store) : Row P → Option Held
+  | .claim p update _ => (now.get? (p.redirectBy r.redirect)).map fun old => (update old).getD old
+  | _ => none
 
 /-- Whether `check` holds at each point an execution of a row reaches, given
 the store and the records there: before each access it attempts, the one it is
@@ -110,10 +116,10 @@ def nodeWriteAt (kw : ReadWidths) (c : Ctx Ty) (before : Nat → Option Store) (
 
 /-- Whether a write of `v` leaves what `Written` says: a reference where the
 node's event writes one. `Written.leaves` leaves that to the checks on a
-completed row that compare the reference itself (`RefCheck`), which read the
-row's records to its end or its final store. -/
+completed row that compare the reference itself, which read the row's records
+to its end. -/
 def Written.stores (tc : TypeCells Ty) (v : Held) : Written Ty → Bool
-  | .reference _ => v.targets.isSome
+  | .reference => v.targets.isSome
   | w => w.leaves tc (some v)
 
 /-- Whether each reference recorded so far for a binding the node forms is
@@ -165,7 +171,9 @@ access is at a place one of the static access's locations selects
 value of the variant its event names (`variantsHeldTo`), as the branch that
 enters the arm tested: without it the fields the selection binds would hold
 values of another variant's, and a read of a part of one could be stuck. The
-access is no claim: no event of a node is one. An update's first
+access is a claim only where it is the event's access of a cell's word, and then
+exactly where the event claims (`accessMatches`), and leaves there what the
+event says a write leaves (`Row.claimed`) [SHARE-3]. An update's first
 argument is compared with the control's destination only once the row ends
 with a control, so here its own place stands for that. A reason the row gives
 itself is not one of chapter 7's.
@@ -187,9 +195,11 @@ def attemptRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : Nod
     | .finish => true
     | .outside why => stuckOwner why != some .ownership
     | .access a value =>
-      !a.claim && ((nodeAccesses (keyWidths val) c st0 node.evs)[accs.length]?).any fun sa =>
-        accessMatches c.tc val entry now act [a.place] a sa && accessHeld c val entry now (rt now) act acc a sa &&
-          value.all fun v =>
+      ((nodeAccesses (keyWidths val) c st0 node.evs)[accs.length]?).any fun sa =>
+        (!a.claim || sa.isWord) && accessMatches c.tc val entry now act [a.place] a sa && accessHeld c val entry now (rt now) act acc a sa &&
+          (value.all fun v =>
+            (nodeWriteAt (keyWidths val) c before accs 0 0 st0 node.evs accs.length).any (·.stores c.tc v)) &&
+          (row.claimed r now).all fun v =>
             (nodeWriteAt (keyWidths val) c before accs 0 0 st0 node.evs accs.length).any (·.stores c.tc v)
 
 end
@@ -288,23 +298,10 @@ theorem HeadersMatchTheirStatements.readOnly {R : Realized C P Ty} (h : HeadersM
 
 end
 
-/-! ## The form of a program's transfers, places, states and results -/
+/-! ## The form of a program's places, states and results -/
 
 section
 variable {Ty : Type}
-
-/-- Whether every edge to a node that transfers leaves a node that ends with a
-self-tail call and the scope exits after it (`tailCallEnds`), and no function
-begins at one: a transfer takes the arguments such a call captured [FN-10].
-`tailCallsTransfer` says that each such call is followed by its transfer, not
-the converse. -/
-def transfersFollowTailCalls (prog : OwnProgram Ty) : Bool :=
-  prog.all fun b =>
-    ((b.nodes[0]?).all fun node => !node.evs.any Ev.isTransfer) &&
-      b.nodes.all fun node =>
-        (node.succ ++ node.back.toList).all fun k =>
-          ((b.nodes[k]?).all fun n => !n.evs.any Ev.isTransfer) ||
-            (node.evs.any Ev.isTailCall && tailCallEnds node.evs)
 
 /-- The captured values an event's places are resolved with, those its guard
 reads included. -/
