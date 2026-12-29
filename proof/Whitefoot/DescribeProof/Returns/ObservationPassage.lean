@@ -1,0 +1,116 @@
+import Whitefoot.DescribeProof.Returns.ObservationAddress
+import Whitefoot.DescribeProof.Returns.ObservationEnd
+import Whitefoot.DescribeProof.Returns.ObservationTrace
+
+/-!
+# An auxiliary observation through a completed earlier call
+
+Use the activation's own fixed selections. The history identifies the
+entry machine, while the original valuation determines which writes
+to compare with that call's physical endpoint.
+-/
+
+namespace Kernel.ReferentVersions
+
+open DescribeProof ClauseReads StateProof
+
+/-- Evidence at the common entry of the two parameters. The address
+is derived once the frame supplies the saved binding's root type. -/
+structure SupportSite {T : Type} (tc : TypeCells T) (s : Store) (act : ActId)
+    (body : Body T) (base c : Place) (j : Nat) where
+  x : String
+  t : T
+  saved : ∃ ks, s.root? (.binding act (entryName x)) = some (.ref base ks)
+  param : (x, t, .ref) ∈ body.params
+  written : ∃ e ∈ body.row, e.path.param = x ∧ e.cat = .writes
+  fixed : ∀ y, base.root ≠ .constant y
+  same : c.root = base.root
+  address : ∀ rt, RowEdit.addressTy tc s rt base = some t → FitsBelow tc s rt base →
+    ∃ b u, RowEdit.addressTy tc s rt c = some b ∧ tc.elem b = some u
+  selected : ∃ e ∈ body.row, ∃ i, UnderEntry s act e (c.below [i]) ∧
+    ∃ f ∈ body.row, e.path.param ≠ f.path.param ∧ ∃ q, UnderEntry s act f q ∧ q.overlaps (c.below [j]) = true
+  slot : j ≠ Layout.slots
+  len : j ≠ Layout.len
+
+theorem support_address {R : Reader} {src : SourceProgram} {base : Place} {s : Store}
+    {e : RowEntry} {t : R.BodyTy} {part : ObservedPart} {value : Option Owned}
+    {pre : Path} {i : Nat}
+    (typed : ∃ ts, RegionReads.PathTyped (R.cells src) t ts ∧ (e.path.place (Ty := R.BodyTy)).steps <+: ts)
+    (support : MeasureSupportAt (R.setting src) part [] value e.path.steps)
+    (path : e.path.steps.map RowStep.part = pre ++ [i])
+    (shapes : ∀ q : Path, q <+: pre → shapeAt value q = (ownedAt s (base.below q)).map Owned.shape)
+    (rt : Root → Option R.BodyTy) (addr : RowEdit.addressTy (R.cells src) s rt base = some t)
+    (fit : FitsBelow (R.cells src) s rt base) :
+    ∃ b u, RowEdit.addressTy (R.cells src) s rt (base.below pre) = some b ∧ (R.cells src).elem b = some u := by
+  obtain ⟨_, route, tail, rfl⟩ := typed
+  have atBase : RowEdit.addressTy (R.cells src) s rt (base.below []) = some t := by
+    simpa [Place.below] using addr
+  obtain ⟨p, k, _, _, b, u, eq, _, _, _, _, atWindow, elem⟩ :=
+    support.window (suffix := tail) route (Writes.bind_at_nil _) fit atBase (by
+      intro q before ne
+      simp only [List.nil_append, path] at before ne
+      exact shapes q (List.prefix_of_prefix_length_le before (List.prefix_append _ _) (by
+        have lt := Nat.lt_of_le_of_ne before.length_le (fun eq => ne (before.eq_of_length eq))
+        simp only [List.length_append, List.length_singleton] at lt
+        omega)))
+  simp only [List.nil_append, path] at eq
+  obtain rfl := List.append_inj_left' eq rfl
+  exact ⟨b, u, atWindow, elem⟩
+
+variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
+  {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
+  {prior ms : List (Machine SourcePt)} {s : StrandId} {act : ActId} {g : SourceFn} {body : Body R.BodyTy}
+  {a a1 a2 : ArrivalAt (R.setting src)} {p q : SPt} {args : SValuation → Prop}
+
+theorem support_passage (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns) (name : p.fn = g.name)
+    (within : ms <:+ m :: prior) (ended : R.CallEnded src s act ms p q a a1 args a2)
+    {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {st : State (R.setting src)}
+    {v : SValuation} {params : List (RootEntry (R.setting src).toRelSetting)}
+    {result : RootEntry (R.setting src).toRelSetting}
+    (into : SymCode.into (R.symbolic src) q = .continuation p pre info post)
+    (state : R.stateAt src p = some st) (given : args v)
+    (cover : CoversUnder (R.setting src) (st.applyAll pre) a1 v)
+    (returned : CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result)
+    {base c : Place} {j : Nat}
+    (site : SupportSite (R.cells src) a.entry act body base c j)
+    (apart : ParameterWritesApart a.entry body act)
+    (outside : ∀ y, StateProof.CallWrites.WrittenAt (st.applyAll pre) info v a1.store y →
+      y.covers (c.below [j]) = true → (c.below [j]).covers y = true)
+    (kept : ownedAt a1.store (c.below [j]) = ownedAt a.store (c.below [j])) :
+    ownedAt a1.store (c.below [j]) = ownedAt a2.store (c.below [j]) := by
+  obtain ⟨now, prev, made, earlier, f, strand, store, events, ctl, atEnd, actual,
+    sub, call, rfl, rfl, ends, passed, leaves⟩ := ended
+  have history := sub.trans within
+  have tail : prev <:+ prior := List.suffix_of_suffix_length_le
+    ((List.suffix_cons _ _).trans history) (List.suffix_cons _ _) (by
+      have := history.length_le
+      simpa only [List.length_cons, Nat.succ_le_succ_iff] using this)
+  have lands := h.lands free so.execution
+  obtain ⟨ks, root⟩ := site.saved
+  obtain ⟨W, first, before, begins, saved, rfl, rfl, origin, _, _⟩ :=
+    origin_at_call lands covered so history call root
+  have atCall := call.before.trans tail
+  have same := origin.body_eq h covered free so atCall begins call.ready call.own hg name row
+  subst body
+  have runs := lands.earlier so.execution (begins.sub.trans atCall)
+  rw [saved] at site apart
+  obtain ⟨ks, held⟩ := site.saved
+  obtain ⟨e, mem, param, write⟩ := site.written
+  have binding := origin.written_address runs.source runs.owned.2.agree (CountRows.cells_lawful runs.source)
+    site.param mem param write held site.fixed
+  obtain ⟨b, u, addr, elem⟩ := site.address _ binding.1 binding.2
+  obtain ⟨read, hr, i, measured, other, ho, ne, y, foreign, hit⟩ := site.selected
+  have old : W.Old c.root := by rw [site.same]; exact origin.old
+  have window := SupportWindow.of_entries origin.chosen apart hr measured ho ne foreign hit old elem site.slot site.len
+  have formed := (call_transfer h.accepts h.reads into state).2.2
+  have change := (StateProof.CallWrites.returned_of (u := v) rfl rfl rfl returned).changed
+  exact support_end (lands.suffix so.execution history) (execution_suffix _ now prev so.execution history)
+    (fun k l seg => direct_before lands covered so k l (seg.trans tail))
+    (so.calls made ((atCall.trans (List.suffix_cons _ _)).subset List.mem_cons_self))
+    origin window (fun y => by rw [site.same]; exact site.fixed y) addr call ends leaves into state given cover
+    (Bool.and_eq_true_iff.mp formed).1 (passed pre info post st into state v given cover) change outside kept
+
+end Kernel.ReferentVersions
