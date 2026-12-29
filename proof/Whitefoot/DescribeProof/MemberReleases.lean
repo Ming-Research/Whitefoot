@@ -40,7 +40,7 @@ private theorem links (h : Located c m) {a b : ActId} (family : Family m b a) (n
     x.2.asBase x.1 (.binding a n) = .binding b n ∨
       (x.2.asBase x.1 (.binding a n) = .binding a n ∧ a ≠ x.1) := by
   obtain ⟨self, owner, home⟩ := h.historyFamily hx n
-  unfold MemberAt.asBase
+  simp only [MemberAt.asBase]
   split
   · rename_i eq
     left
@@ -116,6 +116,47 @@ theorem Located.release (h : Located c m) {s : Strand SourcePt} (hs : s ∈ m.st
   rw [slot]
   exact h.agree hs head n
 
+private def localRoot (a : ActId) : Root → Root
+  | .binding _ n => .binding a n
+  | _ => .binding a ""
+
+open RowsAlong in
+/-- Both lists supplied by the reader consist of places rooted in the
+current activation. Rename everything else into that activation and use
+the reader law at the same activation on both sides. -/
+theorem releaseRoot {prm : RowParams} (rd : ReaderFollows prm) {pt : SourcePt} {a : ActId}
+    {gone : List String} {rel : List (Place × (Owned → List ObjId))}
+    (origin : prm.release pt a gone = rel ∨ prm.remaining pt a gone = some rel)
+    {e : Place × (Owned → List ObjId)} (mem : e ∈ rel) :
+    ∃ n, e.1.root = .binding a n := by
+  have fixes : ∀ n, localRoot a (.binding a n) = .binding a n := fun _ => rfl
+  have eq : rel = releasesRenamed (localRoot a) rel := by
+    rcases origin with rfl | rest
+    · exact rd.release fixes pt gone
+    · have mapped := rd.remaining fixes pt gone
+      rw [rest] at mapped
+      exact Option.some.inj mapped
+  rw [eq] at mem
+  obtain ⟨d, _, rfl⟩ := List.mem_map.mp mem
+  change ∃ n, localRoot a d.1.root = .binding a n
+  cases d.1.root <;> exact ⟨_, rfl⟩
+
+theorem Located.memberRelease (h : Located c m) {s : Strand SourcePt} (hs : s ∈ m.strands)
+    {f : Frame SourcePt} {fs : Frames} (head : s.frames = f :: fs)
+    {w : MemberAt} (inside : f.point.inside = some w)
+    {ends : List String} {rel : List (Place × (Owned → List ObjId))}
+    (localPlaces : ∀ e ∈ rel, ∃ n, e.1.root = .binding f.act n)
+    {e : Place × (Owned → List ObjId)} (mem : e ∈ w.releases f.act ends rel) :
+    Kernel.release e.2 m.asSource s.id (e.1.renamed (viewNames m.running)) =
+      (Kernel.release e.2 m s.id e.1).map fun x =>
+        (x.1.named (viewNames m.running) (m.readEvent m.historyMembers), x.2) := by
+  obtain ⟨d, kept, rfl⟩ := List.mem_map.mp mem
+  obtain ⟨n, slot⟩ := localPlaces d (List.mem_filter.mp kept).1
+  apply h.release hs head _ (n := n)
+  simp [MemberAt.place, slot, inside, homeIn]
+
+#print axioms releaseRoot
+#print axioms Located.memberRelease
 #print axioms Located.history
 #print axioms Located.release
 

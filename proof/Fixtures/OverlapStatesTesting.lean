@@ -506,3 +506,27 @@ open Fixture OverlapStatesProbe
     throw (IO.userError s!"return and continuation {repr owners}, {repr resumed}")
 
 end OrderedSelection
+
+namespace OrderedSelection
+
+open Kernel
+
+/-- Looking only at the program being executed cannot establish the
+all-sources displacement law used by the row correspondence. -/
+private def otherSource (src : Source) (prm : RowParams) : RowParams :=
+  { prm with displaced := fun arg pt a =>
+      if arg.aliases.length = src.aliases.length then prm.displaced arg pt a
+      else if a.2 = 0 then none else some .vacant }
+
+example (src : Source) (prm : RowParams) :
+    (otherSource src prm).displaced src = prm.displaced src ∧
+    ¬ RowsAlong.ReaderFollows (otherSource src prm) := by
+  constructor
+  · funext pt a
+    simp [otherSource]
+  · intro follows
+    have eq := follows.displaced { src with aliases := ("", []) :: src.aliases }
+      default ([], 0) ([], 1)
+    simp [otherSource] at eq
+
+end OrderedSelection
