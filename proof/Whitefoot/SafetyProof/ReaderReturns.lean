@@ -44,8 +44,10 @@ structure Deliveries (R : Reader) (src : SourceProgram) (env : Env) (start : Ent
     (m : Machine SourcePt) (xs : List (Machine SourcePt)) : Prop where
   body : CallWriteApart R src env start m xs →
     ∀ s f, Ready m s f → Reader.Arrives (m :: xs) s f →
-    ∀ made earlier g strand store events entry given dests resume,
-      CallRow R src xs s f.readAct made earlier g strand store events (.call entry given dests resume) →
+    ∀ (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt)
+      (strand : Strand SourcePt) (store : Store) (events : List RowEvent)
+      (calleePt : SourcePt) (passed : List (String × Held)) (dests : List Place) (next : SourcePt),
+      CallRow R src xs s f.readAct made earlier g strand store events (.call calleePt passed dests next) →
       PassesCall (R.symbolic src) (SPt.of g.point) →
     ∀ fn t base vals, Here R src made earlier s g strand fn t base vals →
       FrameWindows R src made earlier s g →
@@ -53,10 +55,10 @@ structure Deliveries (R : Reader) (src : SourceProgram) (env : Env) (start : Ent
         SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after ∧
         ∀ st inputs a1 args, ArgumentsAt R src made earlier s g q before info after st inputs a1 args →
           ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
-            (.call entry given dests resume) a1 args →
+            (.call calleePt passed dests next) a1 args →
           (R.symbolic src).opens (PointReading.statement g.point) = [] →
         ∀ a2 params result atEnd h rs,
-          BodyKept R src (m :: xs) s made earlier g store events (.call entry given dests resume)
+          BodyKept R src (m :: xs) s made earlier g store events (.call calleePt passed dests next)
             (st.applyAll before) info a1 args a2 params result atEnd h rs →
           ResultGiven R src info a1 a2 params result →
           (∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
@@ -66,7 +68,8 @@ structure Deliveries (R : Reader) (src : SourceProgram) (env : Env) (start : Ent
   joined : CallWriteApart R src env start m xs →
     (∀ u ys, (u :: ys) <:+ xs → CallsTake R src env start u ys) →
     ∀ s f, Ready m s f → Reader.Arrives (m :: xs) s f →
-    ∀ made earlier g strand store events dest next,
+    ∀ (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt)
+      (strand : Strand SourcePt) (store : Store) (events : List RowEvent) (dest : Place) (next : SourcePt),
       CallRow R src xs s f.readAct made earlier g strand store events (.joinOne dest next) →
       PassesCall (R.symbolic src) (SPt.of g.point) →
     ∀ fn t base vals, Here R src made earlier s g strand fn t base vals →
@@ -93,16 +96,16 @@ theorem resume (land : LandsOn w permits src env start received ms ss n)
     (delivery : Deliveries R src env start (ms n) (prior ms n)) :
     ReturnGoesOn R src env start (ms n) (prior ms n) := by
   constructor
-  · intro s f ready arrives made earlier g strand store events entry given dests next row passes
+  · intro s f ready arrives made earlier g strand store events calleePt passed dests next row passes
     obtain ⟨fn, t, base, vals, here⟩ := hereAtCall land covered so row
     obtain ⟨q, before, info, after, into, finish⟩ := delivery.body writes s f ready arrives made earlier
-      g strand store events entry given dests next row passes fn t base vals here
-      (windows s _ made earlier g strand store events entry given dests next row)
+      g strand store events calleePt passed dests next row passes fn t base vals here
+      (windows s _ made earlier g strand store events calleePt passed dests next row)
     refine ⟨q, before, info, after, into, ?_⟩
     intro st inputs a1 args at_ argued a2 params result atEnd h rs kept
     have closed := ((calls made earlier row.before).calls (so.before _ row.before) s g strand row.ready
       row.running q before info after st inputs into at_.state at_.walked store events _ row.row rfl).1
-    have post := callee.body s f ready arrives made earlier g strand store events entry given dests next row
+    have post := callee.body s f ready arrives made earlier g strand store events calleePt passed dests next row
       q before info after st inputs a1 args at_ argued a2 params result atEnd h rs kept
     exact finish st inputs a1 args at_ argued closed a2 params result atEnd h rs kept post
       (return_arguments reads row at_ (fun _ => argued) kept.toStoreKept post)
