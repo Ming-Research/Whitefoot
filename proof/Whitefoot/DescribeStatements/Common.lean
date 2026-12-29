@@ -796,7 +796,10 @@ def SuppliedShare (src : SourceProgram) (m : Machine SourcePt) (s : StrandId)
   ∃ name sig result written x st store events value dest next,
     (R.layout src).entry name = some f.point ∧ (R.layout src).supplied f.point = some name ∧
     R.declaration src name = some (sig, result, written) ∧ sig.fn = name ∧
-    sig.params = [(x, ty, false)] ∧ R.ownType src ty = some own ∧
+    sig.params = [(x, ty, false)] ∧
+    (∀ c ∈ (R.setting src).carries ty,
+      (x, c, PlaceKind.requirement) ∈ invariantPositions (R.setting src).toRelSetting sig.ctx) ∧
+    R.ownType src ty = some own ∧
     m.strand? s = some st ∧ o = (f.origin, (m.counts f.origin).creations) ∧
     m.store.get? ((Place.binding f.act x).redirectBy st.reach.redirect) = some (.owned value) ∧
     execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =

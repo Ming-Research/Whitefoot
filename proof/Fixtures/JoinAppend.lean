@@ -114,7 +114,7 @@ private def inspect (direct : Bool) : Option Bool := do
     !binds (boundArgs ["to", "from"] [("to", x), ("from", y)]) &&
     args.all fun (n,h) => next.store.root? (.binding f.act n) == some h)
   let .ok out _ (.ret [.unit]) := execRow st.reach (Code.rowAt l.code f.point f.act) next.store [] | none
-  guard (waitingChecks p direct target.name g f next.store out)
+  guard (waitingChecks p direct target.name waiting f next.store out)
   let value := fun (s : Store) (q : Place) i => s.get? (q.below (Layout.slotPath i))
   let length := fun (s : Store) (q : Place) => s.get? (q.below [Layout.len])
   guard (value next.store a 0 == some (.owned (codeV 5)) && value next.store b 0 == some (.owned (codeV 7)))

@@ -278,6 +278,7 @@ structure PartsAt (R : Reader) (src : SourceProgram) (env : Env) (start : EntryS
   launch : ∀ s f, Ready m s f → Reader.AtLaunch f → SiteSteps.RunLaunch R src f
   steps : ∀ n later, (n :: later) <:+ prior → StepsTakeEdges R src env start n later
   expressions : ∀ n later, prior = n :: later → ExpressionsTake R src env start n later
+  library : ∀ n later, prior = n :: later → LibraryEntered R src env start n later
   suppliedBirths : ∀ n later, prior = n :: later →
     ObjectStates.SuppliedBirthsMeet R src env start received m n later
   localReturns : ReturnReadsOf R src (fun callee => R.declaration src callee = none) m prior
@@ -322,7 +323,8 @@ theorem local_of_prefix {w : Witness R} {permits : HostPermits} (facts : Program
   prepares := fun s f ready comes => SiteSteps.prepares h covered so ready comes (parts.launch s f ready comes.2)
   objects := by
     rintro n rest rfl
-    exact ObjectStates.objectStep h covered (parts.expressions n rest rfl) (parts.suppliedBirths n rest rfl) so
+    exact ObjectStates.objectStep h covered (parts.library n rest rfl) (parts.expressions n rest rfl)
+      (parts.suppliedBirths n rest rfl) so
   rows := .of_launchFree (b := R.started src start received) (sourceJudged h.accepts) h.contexts.sites h.rows.texts h.rows.once h.launchFree
   local_ := parts.local_
 
