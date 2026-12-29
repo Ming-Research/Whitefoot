@@ -1,5 +1,4 @@
-import Whitefoot.ReferencePrefixes
-import Whitefoot.ReferenceRecords
+import Whitefoot.ReferenceEdges
 
 /-! # From the ledger's actual names to the requests for storage
 
@@ -42,7 +41,7 @@ structure LocalInputs (c : Started SiteCode) (env : Env) (watch : Watch) : Prop 
     let after := L.step c.code m s n
     ∀ name, watch n after name →
       (∃ d, name.request c.code after = some d ∧
-        Change m.store n.store (needsOf c.code watch m L).binding d) ∧
+        RowChange c.code m n s L (needsOf c.code watch m L).binding d) ∧
       ∀ p ∈ name.bases, Words m.store n.store (needsOf c.code watch m L) p
   reference : ∀ {m L}, Followed c env m L → ∀ {f}, LaunchingAt c env m f →
     ∀ {s}, c.code.siteAt f.point = some s → ∀ x ∈ c.code.outerReferences s,
@@ -80,7 +79,7 @@ theorem LocalInputs.inputs (local_ : LocalInputs c env watch) :
     · rintro d ⟨name, seen, eq⟩
       obtain ⟨d', eq', change⟩ := (local_.edge history step name seen).1
       cases Option.some.inj (eq.symm.trans eq')
-      exact change
+      exact change.change
     · rintro p ⟨name, seen, mem⟩
       exact (local_.edge history step name seen).2 p mem
 

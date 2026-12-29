@@ -1,0 +1,89 @@
+import Whitefoot.ReferenceTransfers
+
+/-! # Which operation can supply a binding on this edge? -/
+
+namespace Kernel.ReferenceSelection
+
+def rebound (m n : M) (holder : Root) : Bool :=
+  (stepEvents m n).any fun e => match e.kind with
+    | .refBind root _ _ => root == holder
+    | _ => false
+
+/-- Recompute the whole formation from the executing node, including
+the old whole path of the source of a projection. Only the new offsets
+are read from this store by binds. The event rules out preparation,
+cleanup and other steps merely facing the same source position. -/
+def formation (c : SiteCode) (m n : M) (s : StepSource) (L : Ledger)
+    (act : ActId) (r : String) : Option (RPlace String) := do
+  let f ← rowFrame? m s
+  guard (f.act == act && n.ended.isNone && (c.siteAt f.point).isNone &&
+    rebound m n (.binding act r))
+  let w ← flowOf c.base.params c.base.source f.point
+  let node := w.nodeAt f.point
+  let (x, some _) ← (w.reads.stepAt w.names node).forms | none
+  guard (x == r)
+  let b := w.binds node m.store f (L.now w.reads f.act) r
+  let whole ← b.whole
+  guard (whole.current.isNone && ((L.step c m s n).refs act r).any fun e =>
+    e.target.formed == some node.1 && e.whole == some whole && e.values == b.values)
+  capture L act whole
+
+/-- The pre-step holder can change only on a member birth, a delivery
+or a new binding. For preservation even a change to the subscript's
+variable cannot justify re-evaluating the original expression. -/
+inductive RowChange (c : SiteCode) (m n : M) (s : StepSource) (L : Ledger)
+    (before : Request → Prop) : Request → Prop
+  | kept (old : Request) (home : String → ActId) (prior : before old)
+      (unbound : rebound m n old.holder = false)
+      (read : n.store.root? old.holder = m.store.root? old.holder)
+      (root : KeepsRoot m.store n.store old.home home old.path.root) :
+      RowChange c m n s L before ⟨old.holder, home, old.path, old.bases⟩
+  | argument (act : ActId) (r : String) (home : String → ActId)
+      (fresh : act ∉ m.store.acts) (live : act ∈ n.store.acts)
+      (call : firstAmong (n.members.drop m.members.length) act = false)
+      (arg : Argument n.store ⟨.binding act r, home, ⟨.refParam r, []⟩, []⟩) :
+      RowChange c m n s L before ⟨.binding act r, home, ⟨.refParam r, []⟩, []⟩
+  | copied (old : Request) (act : ActId) (r : String) (home : String → ActId)
+      (prior : before old) (fresh : act ∉ m.store.acts)
+      (child : firstAmong (n.members.drop m.members.length) act = true)
+      (source : (rowFrame? m s).any (fun f => old.holder == .binding (owner f r) r) = true)
+      (read : n.store.root? (.binding act r) = m.store.root? old.holder)
+      (root : KeepsRoot m.store n.store old.home home old.path.root) :
+      RowChange c m n s L before ⟨.binding act r, home, old.path, old.bases⟩
+  | returned (f : Frame SourcePt) (v : MemberAt) (r : String) (home dest : String → ActId)
+      (p : RPlace String) (ds : List Place)
+      (row : rowFrame? m s = some f) (role : f.point.caller = some (.member v))
+      (phase : f.point.phase = memberReturnPhase) (due : (L.owed f.act).isSome = true)
+      (writes : v.delivers f.act m.store r = true)
+      (prior : before ⟨.binding f.act r, home, p, ds⟩)
+      (read : n.store.root? (.binding (v.owner f.act r) r) = m.store.root? (.binding f.act r))
+      (root : KeepsRoot m.store n.store home dest p.root) :
+      RowChange c m n s L before ⟨.binding (v.owner f.act r) r, dest, p, ds⟩
+  | form (act : ActId) (r base : String) (home : String → ActId)
+      (ss : List (StepR String)) (h : Held) (ds : List Place)
+      (formed : formation c m n s L act r = some ⟨.binding base, ss⟩)
+      (ops : Operands m.store (.ref (Place.binding (home base) base)) ss h ds)
+      (written : n.store.root? (.binding act r) = some h) :
+      RowChange c m n s L before ⟨.binding act r, home, ⟨.binding base, ss⟩, ds⟩
+  | project (old : Request) (act : ActId) (r : String) (home : String → ActId)
+      (ss : List (StepR String)) (h result : Held) (ds : List Place)
+      (formed : formation c m n s L act r = some (old.path.extend ss))
+      (prior : before old) (read : m.store.root? old.holder = some h)
+      (ops : Operands m.store h ss result ds)
+      (written : n.store.root? (.binding act r) = some result)
+      (root : KeepsRoot m.store n.store old.home home old.path.root) :
+      RowChange c m n s L before ⟨.binding act r, home, old.path.extend ss, old.bases ++ ds⟩
+
+theorem RowChange.change {c : SiteCode} {m n : M} {s : StepSource} {L : Ledger}
+    {before : Request → Prop} {d : Request} (row : RowChange c m n s L before d) :
+    Change m.store n.store before d := by
+  cases row with
+  | kept old home prior _ read root => exact .transfer old _ home prior read root
+  | argument _ _ _ _ _ _ arg => exact .argument arg
+  | copied old _ _ home prior _ _ _ read root => exact .transfer old _ home prior read root
+  | returned _ _ _ _ _ _ _ _ _ _ _ _ prior read root => exact .transfer _ _ _ prior read root
+  | form _ _ _ _ _ _ _ _ ops written => exact .form _ _ _ _ _ _ ops written
+  | project old _ _ _ _ _ _ _ _ prior read ops written root =>
+    exact .project old _ _ _ _ _ _ prior read ops written root
+
+end Kernel.ReferenceSelection

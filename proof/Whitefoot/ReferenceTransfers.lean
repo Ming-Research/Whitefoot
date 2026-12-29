@@ -1,4 +1,5 @@
-import Whitefoot.ReferenceInputs
+import Whitefoot.ReferencePrefixes
+import Whitefoot.ReferenceRecords
 
 /-! # Moving the recorded selection to another activation -/
 
