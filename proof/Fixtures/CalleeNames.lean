@@ -259,4 +259,61 @@ theorem described_excludes_running_supplied {R : Reader} {w : Witness R} {permit
   ((placing 1).run l).any fun m => (readyOf m).any fun x =>
     (layoutOf l).supplied x.2.point == some "place_back#1"
 
+/-! ## What a waiting caller can still read (#2261) -/
+
+/-- Both lists of possible writes in `waitsHeld` (ordinary and structural)
+depend on the callee only through its declaration and saved references.
+Changing the window itself is allowed. -/
+theorem writes_of_saved {a : ActId} {s t : Store}
+    (saved : ∀ x, t.root? (.binding a (entryName x)) = s.root? (.binding a (entryName x)))
+    {T : Type} (b : Body T) : writeEntryPlaces t b a = writeEntryPlaces s b a := by
+  simp only [writeEntryPlaces, saved]
+
+-- The final row writes the caller's storage before the return control
+-- delivers its separate result. Both names of the parameter survive.
+#guard (placing 1).linked.any fun l =>
+  ((placing 1).run l).any fun m => m.strands.any fun st =>
+    match st.frames with
+    | [f, g] =>
+      let q := Place.binding g.act (binderName "w" [0])
+      let slot := q.below (Layout.slotPath 0)
+      let len := q.below [Layout.len]
+      f.point == suppliedPt 1 && f.dests.length == 1 && g.point.fn == "main" &&
+        match rowOf l m st.id f with
+        | some (.ok out es (.ret [.unit])) =>
+          ((RowEvent.accesses es).filter (·.writes)).map (·.place) == [slot, len] &&
+          m.store.get? len == some (.owned (.int 64 false 0)) &&
+          out.get? len == some (.owned (.int 64 false 1)) && out.get? slot == some (.owned (codeV 7)) &&
+          ["window", entryName "window"].all fun x =>
+            let p := Place.binding f.act x
+            (m.store.get? p).any fun h => h.targets == some [q] && out.get? p == some h
+        | _ => false
+    | _ => false
+
+/-- The private continuation already has a frame while end-of-life work
+is pending. Its name alone cannot tell that point from the call target. -/
+private def closePhases (p : Prog) : Option Bool := do
+  let l ← p.linked
+  let ms := p.run l
+  let name := "shared_close#1"
+  let lay := layoutOf l
+  let entry ← lay.entry name
+  let (s, f, dest) ← ms.findSome? fun m => m.strands.findSome? fun st =>
+    match st.frames, st.pending, st.resultTo with
+    | [f], [.endOfLife o (some r)], some d =>
+      if lay.supplied f.point == some name && r == resultPlace f.act &&
+          m.store.get? r == some (.owned (.agg false 0 .nil)) &&
+          m.store.get? ⟨.state o, []⟩ == some (.owned (codeV 5)) then some (st.id, f, d)
+      else none
+    | _, _, _ => none
+  let result := (Held.owned (codeV 5)).received
+  return !s.isEmpty && f.dests.isEmpty && entry != f.point && lay.supplied entry == some name &&
+    (ms.any fun m => (readyOf m).any fun (i, g) => i == s && g.act == f.act && g.point == entry) &&
+    (ms.any fun m => (readyOf m).any fun (i, g) =>
+      i == s && g.act == f.act && g.point == f.point && m.store.get? (resultPlace f.act) == some result) &&
+    (ms.any fun m => m.strands.any fun st => st.id == s && st.completed && st.result == some result) &&
+    ms.any fun m => m.store.get? dest == some result
+
+#guard (forms.find? (·.what == "a started close")).bind closePhases == some true
+
 end CalleeNames
