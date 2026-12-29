@@ -266,6 +266,71 @@ theorem resume {pr : Nat → Query Ty → Bool} {j : Nat} {reads : List (Nat × 
     (fun h mem valid _ => after.located h mem valid),
     fun _ _ m => CaptureFresh.formed comp (fun _ => none) val m, after⟩
 
+open StepShares SharesKept in
+/-- A returning activation writes results at distinct roots. Track the
+same witness through each write, using the caller's saved destinations
+and the types in the shorter stack. -/
+theorem results {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
+    {gs : List (Frame P)} {g : Frame P} {fn j : Nat} {u w : Store}
+    (reach : R.Reached m)
+    (order : gs.Pairwise fun f g => R.order.rank g.act < R.order.rank f.act)
+    (names : ∀ h ∈ gs, ∀ i k c, R.nodeOf h.point = some (i, k) → R.prog[i]? = some c →
+      ReferenceNames.Names u h.act c)
+    (hg : g ∈ gs) (point : R.nodeOf g.point = some (fn, j))
+    (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a)
+    (ps : List (Place × Held)) (low : Low R m gs u w)
+    (paths : Paths tracks R.tc val w (R.rootTy gs w) g.act G b a)
+    (writes : Puts w ps t) (distinct : ps.Pairwise (fun p q => p.1.root ≠ q.1.root))
+    (owned : ∀ p ∈ ps, ∃ v, p.2 = .owned v)
+    (takes : ∀ p ∈ ps, Takes R gs u p.1)
+    (same : ∀ p ∈ ps, w.root? p.1.root = u.root? p.1.root) :
+    Paths tracks R.tc val t (R.rootTy gs t) g.act G b a := by
+  have law : LawfulCells R.tc := by
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
+    exact law
+  induction ps generalizing w with
+  | nil =>
+    obtain rfl := writes
+    exact paths
+  | cons pair ps ih =>
+    obtain ⟨d, x⟩ := pair
+    obtain ⟨mid, fixed, put, rest⟩ := writes
+    obtain ⟨first, later⟩ := List.pairwise_cons.mp distinct
+    obtain ⟨v, eq⟩ := owned _ List.mem_cons_self
+    have eq : x = .owned v := eq
+    rw [eq] at put
+    have ready : Takes R gs u d := takes _ List.mem_cons_self
+    have root : w.root? d.root = u.root? d.root := same _ List.mem_cons_self
+    have next := low_put reach order names low put fixed ready root
+    refine ih next ?_ rest later (fun p hp => owned p (List.mem_cons_of_mem _ hp))
+      (fun p hp => takes p (List.mem_cons_of_mem _ hp)) ?_
+    · obtain ⟨T, typed⟩ := ready.typed
+      have atWrite : typedAt R.tc w (R.rootTy gs w) T d = true := by
+        rw [low.types, CallFill.typed_root root]
+        exact typed
+      rw [next.types.trans low.types.symm]
+      refine paths.put law low.ranges put fixed atWrite ?_ ?_
+      · intro h mem valid held stored
+        obtain ⟨sel, wit, _⟩ := paths.selected h mem valid
+        have eq := Option.some.inj (stored.symm.trans wit.1.1)
+        subst held
+        exact ready.clear g hg _ _
+          ⟨fn, j, b, a, point, body, state, h, mem, valid, rfl⟩
+          (low.refs g hg _ _ _ wit.1.1 wit.1.2.1)
+      · intro n held ts stored targets hit
+        obtain ⟨_, declared⟩ := typed_some fixed atWrite
+        rw [hit] at declared
+        have own := StackOrder.own_declared order hg declared point body
+        have now : ReferenceNames.Names w g.act b := by
+          rintro y q ⟨z, places, hz, placesEq, sel⟩
+          exact names g hg fn j b point body y q
+            ⟨z, places, low.refs g hg y z places hz placesEq, placesEq, sel⟩
+        exact own_free reach body own now n held ts stored targets rfl
+    · intro p hp
+      obtain ⟨z, set, _⟩ := RowShares.put_shape put
+      rw [set, Store.root?_setRoot_other _ _ (Ne.symm (first p hp))]
+      exact same p (List.mem_cons_of_mem _ hp)
+
 end Paths
 
 /-- Keep the path before shortening and its actual row history. A fixed

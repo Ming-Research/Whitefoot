@@ -137,7 +137,8 @@ theorem resumed {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {a : AState
     renew k (fun _ => (none : Option (Loc Ty))) reads old i = old i := by
   cases i with
   | «at» n => exact ordinary_kept ok ha comp (fun _ => none) old hg (fun clean => clean.targets l hl hi)
-  | header j y r path e => exact unchanged k (fun _ => (none : Option (Loc Ty))) old
+  | header j y r path e =>
+    exact unchanged k (fun _ => (none : Option (Loc Ty))) old
       (.header j y r path e) (fun _ _ hit => by cases hit)
 
 theorem preserves {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {a : AState Ty}
