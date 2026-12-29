@@ -52,8 +52,8 @@ theorem advance (h : DescribePremises w permits src env start received)
     (before : (v :: u :: l) <:+ (input.last :: input.later))
     (found : u.strand? b.s = some y) (later : v.strand? b.s = some z)
     (live : v.ended = none) (changed : z ≠ y) (active : Active b y) :
-    Active b z ∧ ∀ r, KeptRoot b.s b.under.holding b.k.act r → StrandLocal.Readable b.s z.holding r →
-      StrandLocal.Readable b.s y.holding r ∧ FrameStep.Edits (WritesUnder.Under input.Edited) r u.store v.store := by
+    Active b z ∧ ∀ r, KeptRoot b.s b.under.holding b.k.act r → StrandLocal.Readable id b.s z.holding r →
+      StrandLocal.Readable id b.s y.holding r ∧ FrameStep.Edits (WritesUnder.Under input.Edited) r u.store v.store := by
   have ex := (soFar_before so (before.trans input.returns.before)).execution
   have path := newest_reached ex
   obtain ⟨ownedV, _⟩ := (h.runsAt free path).owned

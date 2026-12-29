@@ -89,9 +89,9 @@ theorem pending_effect {P : Type} {m n : Machine P} {s : StrandId}
         apply StoreSame.endOfLife_same (u := u) ended
         intro d dest
         subst receiver
-        exact ⟨fun eq => free (show StrandLocal.Readable s y.holding (.state o) from eq ▸ kept.1),
-          fun eq => (show StrandLocal.Readable s y.holding (.frozen o) from eq ▸ kept.1),
-          fun eq => (show StrandLocal.Readable s y.holding (.word o) from eq ▸ kept.1),
+        exact ⟨fun eq => free (show StrandLocal.Readable id s y.holding (.state o) from eq ▸ kept.1),
+          fun eq => (show StrandLocal.Readable id s y.holding (.frozen o) from eq ▸ kept.1),
+          fun eq => (show StrandLocal.Readable id s y.holding (.word o) from eq ▸ kept.1),
           fun eq => head (eq ▸ kept)⟩
 
 end Kernel.DescribeProof.Returns

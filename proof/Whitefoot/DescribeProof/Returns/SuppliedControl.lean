@@ -140,8 +140,8 @@ theorem SuppliedInput.continuing {R : Reader} {src : SourceProgram} {m : Machine
     (ran : applyControl env (u.afterRow y.id store events)
       { y with steps := y.steps + 1 } f rest ctl accs eff = .next n e)
     (after : n.strand? b.s = some z) (kept : KeptRoot b.s b.under.holding b.k.act r)
-    (read : StrandLocal.Readable b.s z.holding r) :
-    StrandLocal.Readable b.s y.holding r ∧ FrameStep.Edits (WritesUnder.Under input.Edited) r u.store n.store := by
+    (read : StrandLocal.Readable id b.s z.holding r) :
+    StrandLocal.Readable id b.s y.holding r ∧ FrameStep.Edits (WritesUnder.Under input.Edited) r u.store n.store := by
   have reach := newest_reached (soFar_before so (before.trans input.returns.before)).execution
   obtain ⟨owned, _⟩ := (h.runsAt free reach).owned
   have found := running.2.2.1

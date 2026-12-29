@@ -34,7 +34,7 @@ theorem between (h : DescribePremises w permits src env start received)
   have walk : ∀ (l : List (Machine SourcePt)) (v : Machine SourcePt) (z : Strand SourcePt),
       (input.next :: b.made :: b.earlier) <:+ (v :: l) →
       (v :: l) <:+ (input.last :: input.later) → v.ended = none → v.strand? b.s = some z →
-      Active b z ∧ ∀ r, KeptRoot b.s b.under.holding b.k.act r → StrandLocal.Readable b.s z.holding r →
+      Active b z ∧ ∀ r, KeptRoot b.s b.under.holding b.k.act r → StrandLocal.Readable id b.s z.holding r →
       FrameStep.Edits (WritesUnder.Under input.Edited) r input.next.store v.store := by
     intro l
     induction l with
