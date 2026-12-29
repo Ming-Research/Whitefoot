@@ -31,7 +31,7 @@ theorem scope_at (sp : SourceStateParams σ) (f : SourceFn) (p : SPos)
     (base : Scope σ.toRelSetting) {sig : EntrySig σ} (found : sp.entry f = some sig) :
     let sc := (atPoint sp f p).scope base
     sc.requires = sig.contract.requires ∧ sc.headers = (enclosing p).flatMap (sp.headerInvariants f) := by
-  simp [scope, atPoint, found, List.flatMap_map, Function.comp_def]
+  simp [scope, atPoint, found, List.flatMap_map]
 
 /-- Index before filtering, as stateAtEntry and the header do. -/
 def ranges (l : LocalScope) : List (RangeClause × String) :=
