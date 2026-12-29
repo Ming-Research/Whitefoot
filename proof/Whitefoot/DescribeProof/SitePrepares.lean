@@ -310,8 +310,12 @@ theorem prepared {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
     · refine absurd there (left.2.2.2 n1 _ shorter (Nat.lt_succ_self _) _ ?_)
       have own : g.readAct = g.act := (SourcePt.reading_plain caller).1 g.act
       refine Eq.trans ?_ (own.symm.trans left.2.2.1)
-      show f.point.callAct?.getD g.act = g.act
-      simp only [SourcePt.callAct?, role, Option.getD_none]
+      have outside : f.point.inside = none := by
+        rw [point]
+        simp only [SourcePt.inside, caller]
+      show f.point.callAct?.getD ((f.point.inside.map (·.base)).getD g.act) = g.act
+      rw [outside]
+      simp only [SourcePt.callAct?, role, Option.map_none, Option.getD_none]
 
 /-- **That step keeps the activation's arrival.** -/
 theorem keeps_prepared {made m : Machine SourcePt} {earlier : List (Machine SourcePt)} (accepts : R.Accepts src)
@@ -335,19 +339,23 @@ theorem keeps_prepared {made m : Machine SourcePt} {earlier : List (Machine Sour
   have role : arr.frame.point.caller = some (.launch none refs g.point.inside) := by rw [point]
   have own : g.readAct = g.act := (SourcePt.reading_plain caller).1 g.act
   have own' : arr.frame.readAct = arr.frame.act := by
-    show arr.frame.point.callAct?.getD arr.frame.act = arr.frame.act
-    simp only [SourcePt.callAct?, role, Option.getD_none]
+    have outside : arr.frame.point.inside = none := by
+      rw [point]
+      simp only [SourcePt.inside, caller]
+    show arr.frame.point.callAct?.getD ((arr.frame.point.inside.map (·.base)).getD arr.frame.act) = arr.frame.act
+    rw [outside]
+    simp only [SourcePt.callAct?, role, Option.map_none, Option.getD_none]
   have same : g.readAct = arr.frame.readAct := own.trans (act.symm.trans own'.symm)
   have spt : SPt.of g.point = SPt.of arr.frame.point := by
     rw [point]
-    simp [SPt.of, SourcePt.callAct?, caller]
+    simp [SPt.of, SourcePt.callAct?, SourcePt.sourcePhase, caller]
   have reads0 : PointReading.statement g.point = g.point := (SourcePt.reading_plain caller).2.1
   have stays : PointReading.statement arr.frame.point = PointReading.statement g.point := by
     have whole : ∀ q : SourcePt, q.caller = none → ∀ refs inside,
         PointReading.statement { q with caller := some (.launch none refs inside) } = q := by
       intro ⟨_, _, _, _⟩ none_ _ _
       cases none_
-      simp [PointReading.statement, SourcePt.callAct?]
+      simp [PointReading.statement, SourcePt.callAct?, SourcePt.sourcePhase]
     rw [reads0, point]
     exact whole _ caller _ _
   -- The statement is a run's first member, so its first edge opens no state.
@@ -366,7 +374,8 @@ theorem keeps_prepared {made m : Machine SourcePt} {earlier : List (Machine Sour
     exact no
   obtain ⟨r, record⟩ := Option.isSome_iff_exists.mp (ready_recorded (R := R) (src := src) earlier' ready0)
   have last := newest_last earlier' ready0 record
-  obtain ⟨r', record', entry, took, opened⟩ := arrival_record ex mem (r := r) (by rw [← same]; exact record)
+  obtain ⟨r', record', entry, took, opened⟩ := arrival_record (strandIds_nodup reach) mem (r := r)
+    (by rw [← same]; exact record)
     (by rw [last]; exact stays) (by rw [last]; exact closed)
     (SiteEdges.joinOf_marked reads (by rw [role]; exact Option.some_ne_none _))
   obtain ⟨entry, place, took⟩ := reading_kept record record' same entry took opened

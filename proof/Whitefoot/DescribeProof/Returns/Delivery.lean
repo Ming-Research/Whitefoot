@@ -35,6 +35,7 @@ structure Delivery (R : Reader) (src : SourceProgram) (prior : List (Machine Sou
   inputs : SValuation → Prop
   a1 : ArrivalAt (R.setting src)
   row : CallRow R src prior s g.readAct made earlier g strand store events (.joinOne dest next)
+  calls : made.CallsOrLaunch (R.code src)
   at_ : ArgumentsAt R src made earlier s g q [] info after st inputs a1 inputs
   child : StrandId
   member : child ∈ g.children
@@ -103,7 +104,8 @@ theorem delivered_reads (d : Delivery R src prior) (reads : R.Reads src)
       u.available (R.setting src) (returnFrame (R.setting src) params result d.a1.store d.delivered.store
         (R.history src (ctl.goesOnFrom d.made d.atEnd).trace)) := by
   have saved := d.at_.started _ _ _ _ _ _ d.start d.reach
-  have none_ := joined_passes_none reads d.at_.into d.row.row
+  have phase := ready_sourcePhase d.calls d.row.ready
+  have none_ := joined_passes_none reads phase d.at_.into d.row.row
   have values : ∀ e ∈ params, (∃ w, e.held = .owned w) ∧ (e.name, e.held) ∈ d.passed := by
     intro e he
     rcases (args.2.2 e he).2 with ⟨x, w, look, held, content, _⟩ | ⟨r, _, look, _⟩
@@ -123,7 +125,7 @@ theorem delivered_reads (d : Delivery R src prior) (reads : R.Reads src)
     fun x ty k hk => (reads.constants x ty k hk).1
   refine ⟨d.marked.trans (congrArg some d.name), .joined _ _ _ _ _ _ _ _ d.member d.ends d.alone d.into entry,
     fun e he => (values e he).2, get?_put_self put, ?_⟩
-  exact joined_available reads laws plain d.at_.into d.row.row (continuation_formed code d.at_.into d.at_.state)
+  exact joined_available reads laws plain phase d.at_.into d.row.row (continuation_formed code d.at_.into d.at_.state)
     args ⟨rfl, rfl, d.value, rfl, typed⟩ stand
 
 end Kernel.DescribeProof.Returns.Supplied
