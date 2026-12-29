@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Returns.SuppliedTurn
+import Whitefoot.DescribeProof.Returns.SuppliedEffects
 import Whitefoot.DescribeProof.Others
 
 /-! # Replaying a supplied call across interleavings
@@ -111,7 +112,7 @@ theorem supplied_kept {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     (contexts : SuppliedContexts R src) (modes : CloseModes R src)
     (rows : SuppliedInput.RowsFromSupply R src)
     (slots : WindowSlotsFixed (R.setting src))
-    (shapes : SuppliedAt R src b.g.point b.entry →
+    (shapes : ∀ pt, (R.layout src).supplied pt = some b.info.callee →
       ∀ x r, (x, r) ∈ (R.setting src).rowWrites b.info.callee →
         SuppliedRegion ((R.setting src).rowOp b.info.callee) r) :
     b.SuppliedKept := by
@@ -121,6 +122,32 @@ theorem supplied_kept {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
   have well := (continuation_arguments h covered free so passes b.row b.at_ b.given).2.2.2.1
   exact ⟨⟨⟨sig, signed.signature⟩, apart⟩, input.Edited, fun _ edit => edit.1,
     fun _ edit => edit.2.1, input.kept h free so rows.controls,
-    input.listed h signed.entered.formed slots (shapes inst) well⟩
+    input.listed h signed.entered.formed slots (shapes _ input.run.first) well⟩
+
+/-- Projections of the static declarations (#2169), linked rows (#2301)
+and chapter setting used by the return proof. None depends on the
+execution prefix, the edit set or a choice of valuation. -/
+structure SuppliedWriteReading (R : Reader) (src : SourceProgram) : Prop where
+  contexts : SuppliedContexts R src
+  modes : CloseModes R src
+  rows : SuppliedInput.RowsFromSupply R src
+  slots : WindowSlotsFixed (R.setting src)
+  regions : ∀ pt name, (R.layout src).supplied pt = some name →
+    ∀ x r, (x, r) ∈ (R.setting src).rowWrites name → SuppliedRegion ((R.setting src).rowOp name) r
+
+/-- Apply the argument and reference proofs at the actual caller, and
+the separation proof at the successor found by the entry inversion. -/
+theorem supplied_kept_at_returns :
+    AtBodyReturns (fun {R src m prior} (b : BodyReturn R src m prior) =>
+      SuppliedWriteReading R src → b.SuppliedKept) := by
+  intro _ _ _ passes apart _ _ covered formed typed others rows ways references
+    R w permits src env start received h free m prior so b reading
+  have earlier := soFar_before so b.row.before
+  exact supplied_kept h covered free so b
+    (passes covered formed typed others rows R w permits src env start received h free _ _ earlier)
+    (references covered formed ways R w permits src env start received h free _ _ earlier)
+    (apart passes covered formed typed others rows ways references)
+    reading.contexts reading.modes reading.rows reading.slots
+    (fun pt => reading.regions pt b.info.callee)
 
 end Kernel.DescribeProof.Returns
