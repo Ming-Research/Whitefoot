@@ -69,7 +69,7 @@ theorem parameter_named (laws : StateLaws σ) (ha : EntryArrival σ sig a)
       exact sourced_place fun _ _ eq => by rw [plain] at eq; cases eq
     | range b es ks =>
       simp only [captureTyped, Bool.and_eq_true] at captured
-      obtain ⟨⟨⟨some_, _⟩, apart⟩, _⟩ := captured
+      obtain ⟨⟨⟨⟨some_, _⟩, apart⟩, _⟩, _⟩ := captured
       obtain ⟨m, hm⟩ := Option.isSome_iff_exists.1 some_
       have mode : (formalReads σ sig x).mode = some m := hm
       have run : (paramTarget σ sig x).capture = .formal m := by rw [paramTarget, mode]; rfl
