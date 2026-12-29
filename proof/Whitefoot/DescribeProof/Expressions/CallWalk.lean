@@ -61,7 +61,7 @@ theorem of_walks (places : PlacesStep) (forms : ReferencesForm) (entries : Entri
       ways R w permits src env start received h free m prior so,
       references covered formed ways R w permits src env start received h free m prior so,
       referents covered formed typed ways references R w permits src env start received h free m prior so,
-      led covered formed typed ways references R w permits src env start received h free m prior so,
+      led covered formed typed ways references referents known R w permits src env start received h free m prior so,
       keys R w permits src env start received h free m prior so,
       writes R w permits src env start received h free m prior so, places, forms, entries⟩
 
