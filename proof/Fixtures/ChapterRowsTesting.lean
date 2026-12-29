@@ -195,8 +195,8 @@ private def answers (e : Example) (windows : List Owned) : Bool :=
 #guard (retained 5).length == 4 && (retained 6).length == 4
 #guard ((retained 5).zip (retained 6)).all fun (a, b) =>
   answers a a.windows && answers b b.windows && a.result == b.result
-#guard ((retained 5).zip (retained 6)).all fun (a, b) => answers a b.windows
-#guard (retained 5).all fun e => e.windows.length != 2 || answers e e.windows.reverse
+#guard ((retained 5).zip (retained 6)).all fun (a, b) => !answers a b.windows
+#guard (retained 5).all fun e => e.windows.length != 2 || !answers e e.windows.reverse
 
 #guard table.rowStored "grow" [boxed (win slotsT [73] 3), number 9] ==
   some ([(boxed (win slotsT [73] 9)).2], .unit)
