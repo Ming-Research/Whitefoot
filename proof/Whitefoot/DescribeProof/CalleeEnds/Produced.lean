@@ -20,7 +20,7 @@ structure Produced (st : State σ) (a : ArrivalAt σ) (prior : SValuation → Pr
   node : valueTy st x = some ty
   typed : ∀ v, prior v → CoversUnder σ st a v → ValueTyped st v x
 
-theorem Produced.acts (laws : StateLaws σ) (wf : WF st) (formed : st.actsFormed acts = true)
+theorem Produced.kept (laws : StateLaws σ) (wf : WF st) (formed : st.actsFormed acts = true)
     (taken : ActsTaken σ st acts a b prior out) (made : Produced st a prior x ty) :
     Produced (st.applyAll acts) b out x ty := by
   induction taken with
@@ -52,7 +52,7 @@ theorem produced_call (laws : StateLaws σ) (wf : WF st) {info : CallInfo σ}
     Produced ((callContinuation σ st info).applyAll acts) b out info.result info.resultTy := by
   have next := (callContinuation_wf laws wf formed).2
   have node := callContinuation_value laws wf formed
-  refine Produced.acts laws next after taken ⟨node, ?_⟩
+  refine Produced.kept laws next after taken ⟨node, ?_⟩
   intro v from_ _ h t content type
   obtain ⟨_, _, w, held, fits⟩ := given
   have value := from_.2.1
@@ -108,7 +108,7 @@ theorem allocated_in (laws : StateLaws σ) (wf : WF st) (formed : st.actsFormed 
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     have next := perform_wf laws wf formed.1
     rcases List.mem_cons.1 mem with rfl | later
-    · exact Produced.acts laws next formed.2 tail (alloc.produced formed.1 next)
+    · exact Produced.kept laws next formed.2 tail (alloc.produced formed.1 next)
     · exact ih next formed.2 later
 
 end Kernel.DescribeProof.CalleeEnds
