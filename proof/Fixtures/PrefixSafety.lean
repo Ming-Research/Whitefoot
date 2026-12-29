@@ -31,7 +31,8 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {env : Env}
 open PrefixInduction
 
 -- The destination supplies locality, cells, waits and counts. Its own
--- launch judgments are unavailable until after this step.
+-- launch judgments are unavailable until after this step. Keep the
+-- waiting exclusion for progress even if this edge takes permission.
 example {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
     {J : Judges Q} {r : LaunchReading SourcePt Q T} {u m : Machine SourcePt} {src : StepSource}
     (choice : PermittedLaunches c env J r.views (Machine.start c))
@@ -41,7 +42,8 @@ example {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
     (past : Before c env (Prior c env J r) m)
     (cells : CellsStandIn c env r.views (launchDenotes r) m)
     (waits : WaitsInViewIn c J (viewsAt c r.views m) env m)
-    (rows : RowsStayLocalIn c env m) (now : HandlesCountedIn m) : Ordered m :=
+    (rows : RowsStayLocalIn c env m) (now : HandlesCountedIn m) :
+    Ordered m ∧ ∀ s, ¬ MemberWaits c m s :=
   orderedAtEdge choice formed views names plain reach edge past cells waits rows now
 
 -- Dispatch needs the operand of this strand alone, even when its row stops.
