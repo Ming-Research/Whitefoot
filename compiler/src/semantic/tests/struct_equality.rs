@@ -1,103 +1,41 @@
-//! ENT-2/3/4 struct equality's retained field goals and signed proofs.
+//! [STATE-1, DER-1] what a struct's, an enum's or an array's equality gives.
 
-use super::{assert_rule_at, with_semantics};
-use crate::SemanticOutcome;
-use crate::semantic::entailment::{FunctionEntailment, GoalSign};
-use crate::semantic::goal::{GoalExpression, GoalOperation};
+use super::assert_rule_at;
+use super::judged::accepted;
 
 const TYPES: &str = "struct FieldLeaf {\n  count: u8;\n  ready: Bool;\n}\n\nstruct FieldRoot {\n  first: FieldLeaf;\n  tail: u8;\n}\n\n";
 const MAIN: &str = "fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
-fn summary(source: &str, name: &str) -> FunctionEntailment {
-    with_semantics(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("{outcome:?}");
-        };
-        program
-            .data
-            .functions
-            .iter()
-            .find(|f| f.name == name)
-            .unwrap()
-            .entailment
-            .clone()
-    })
+
+/// The `else` arm holding `statements`, or none where there is none to hold.
+fn otherwise(statements: &str) -> String {
+    if statements.is_empty() { String::new() } else { format!(" else {{\n{statements}  }}") }
 }
 
 #[test]
-fn struct_fields_are_ordered_recursive_goals_with_only_integer_projections() {
+fn a_true_struct_equality_gives_each_field_and_a_disequality_none() {
+    let source = |condition: &str, origin: &str, equal: &str, unequal: &str| {
+        let otherwise = otherwise(unequal);
+        format!(
+            "{TYPES}fn need(x: u8, y: u8, p: Bool, q: Bool) -> result: unit pure contract {{\n  requires x == y;\n  requires p == q;\n}} {{\n  return unit;\n}}\n\nfn probe(a: &FieldRoot, b: &FieldRoot) -> result: unit reads(a), reads(b) {{\n{origin}  if {condition} {{\n{equal}  }}{otherwise}\n  return unit;\n}}\n\n{MAIN}"
+        )
+    };
+    let calls = "    need(x: a^.first.count, y: b^.first.count, p: a^.first.ready, q: b^.first.ready);\n    need(x: a^.tail, y: b^.tail, p: a^.first.ready, q: b^.first.ready);\n";
     for operator in ["==", "!="] {
-        for binding in [false, true] {
-            let condition = if binding {
-                "condition".to_owned()
-            } else {
-                format!("a^ {operator} b^")
-            };
-            let origin = if binding {
-                format!("  let condition = a^ {operator} b^;\n")
-            } else {
-                String::new()
-            };
-            let source = format!(
-                "{TYPES}fn probe(a: &FieldRoot, b: &FieldRoot) -> result: unit reads(a), reads(b) {{\n{origin}  if {condition} {{\n    return unit;\n  }}\n  return unit;\n}}\n\n{MAIN}"
+        let comparison = format!("a^ {operator} b^");
+        for (condition, origin) in [
+            (comparison.as_str(), String::new()),
+            ("condition", format!("  let condition = {comparison};\n")),
+        ] {
+            let on = |equal: bool| if equal == (operator == "==") { [calls, ""] } else { ["", calls] };
+            let [holds, fails] = on(true);
+            accepted(source(condition, &origin, holds, fails).as_bytes());
+            let [holds, fails] = on(false);
+            assert_rule_at(
+                source(condition, &origin, holds, fails).as_bytes(),
+                crate::SemanticRule::Rel6,
+                "need(x: a^.first.count, y: b^.first.count, p: a^.first.ready, q: b^.first.ready)",
             );
-            let result = summary(&source, "probe");
-            let positive = if operator == "==" {
-                GoalSign::Positive
-            } else {
-                GoalSign::Negative
-            };
-            for entry in result.boolean_decompositions.iter().filter(|entry| {
-                matches!(
-                    result.inventory.goals[entry.parent.0 as usize].expression,
-                    GoalExpression::Operation {
-                        row: GoalOperation::ValueEquality { .. },
-                        ..
-                    }
-                )
-            }) {
-                if entry.sign != positive {
-                    assert!(
-                        entry.members.is_empty(),
-                        "a disequality establishes no chosen field"
-                    );
-                    continue;
-                }
-                assert_eq!(
-                    entry.members.len(),
-                    4,
-                    "first, first.count, first.ready, tail"
-                );
-                let projected: Vec<_> = entry
-                    .members
-                    .iter()
-                    .map(|(goal, sign)| {
-                        assert_eq!(*sign, GoalSign::Positive);
-                        result.inventory.goals[goal.0 as usize].projection.is_some()
-                    })
-                    .collect();
-                assert_eq!(projected, [false, true, false, true]);
-            }
-            assert!(
-                result
-                    .boolean_decompositions
-                    .iter()
-                    .any(|entry| entry.sign == positive && entry.members.len() == 4)
-            );
-            if binding {
-                assert!(
-                    result
-                        .boolean_decompositions
-                        .iter()
-                        .any(|entry| entry.sign == positive
-                            && entry.members.len() == 4
-                            && matches!(
-                                result.inventory.goals[entry.parent.0 as usize].expression,
-                                GoalExpression::Datum(_)
-                            )),
-                    "the own-Bool origin decomposes as the direct condition does"
-                );
-            }
         }
     }
 }
@@ -111,14 +49,14 @@ fn signed_struct_reconstruction_uses_all_positive_or_any_negative_field() {
         let source = format!(
             "{TYPES}fn need(a: FieldRoot, b: FieldRoot) -> result: unit pure contract {{\n{requirement}\n}} {{\n  return unit;\n}}\n\nfn probe(a: FieldRoot, b: FieldRoot) -> result: unit pure {{\n  if a.first.count == b.first.count {{\n    if a.first.ready == b.first.ready {{\n      if a.tail == b.tail {{\n        need(a: a, b: b);\n      }}\n    }}\n  }}\n  return unit;\n}}\n\n{MAIN}"
         );
-        summary(&source, "probe");
+        accepted(source.as_bytes());
         let missing = source.replace(
             "      if a.tail == b.tail {\n        need(a: a, b: b);\n      }\n",
             "      need(a: a, b: b);\n",
         );
         assert_rule_at(
             missing.as_bytes(),
-            crate::SemanticRule::Fn8,
+            crate::SemanticRule::Rel6,
             "need(a: a, b: b)",
         );
     }
@@ -129,40 +67,24 @@ fn signed_struct_reconstruction_uses_all_positive_or_any_negative_field() {
         let source = format!(
             "{TYPES}fn need(a: FieldRoot, b: FieldRoot) -> result: unit pure contract {{\n{requirement}\n}} {{\n  return unit;\n}}\n\nfn probe(a: FieldRoot, b: FieldRoot) -> result: unit pure {{\n  if a.first.count != b.first.count {{\n    need(a: a, b: b);\n  }}\n  return unit;\n}}\n\n{MAIN}"
         );
-        summary(&source, "probe");
+        accepted(source.as_bytes());
     }
 }
 
 #[test]
-fn enum_and_array_equalities_remain_exact_roots() {
+fn an_enum_or_array_equality_gives_itself_on_its_true_edge_alone() {
     for ty in ["Option<u8>", "Array<u8, 2>"] {
         for operator in ["==", "!="] {
-            let source = format!(
-                "fn probe(a: {ty}, b: {ty}) -> result: unit pure {{\n  if a {operator} b {{\n    return unit;\n  }}\n  return unit;\n}}\n\n{MAIN}"
-            );
-            let result = summary(&source, "probe");
-            // ENT-3 retains either sign of enum/Array equality as an exact
-            // root with no children; only nonempty decompositions are recorded.
-            assert!(result.boolean_decompositions.is_empty());
-            let roots: Vec<_> = result
-                .inventory
-                .goals
-                .iter()
-                .filter(|goal| {
-                    matches!(
-                        goal.expression,
-                        GoalExpression::Operation {
-                            row: GoalOperation::ValueEquality { equal, .. },
-                            ..
-                        } if equal == (operator == "==")
-                    )
-                })
-                .collect();
-            assert!(!roots.is_empty(), "the exact equality root is retained");
-            assert!(
-                roots.iter().all(|goal| goal.projection.is_none()),
-                "enum/Array equality has no integer comparison projection"
-            );
+            let source = |equal: &str, unequal: &str| {
+                let otherwise = otherwise(unequal);
+                format!(
+                    "fn need(a: {ty}, b: {ty}) -> result: unit pure contract {{\n  requires a == b;\n}} {{\n  return unit;\n}}\n\nfn probe(a: {ty}, b: {ty}) -> result: unit pure {{\n  if a {operator} b {{\n{equal}  }}{otherwise}\n  return unit;\n}}\n\n{MAIN}"
+                )
+            };
+            let call = "    need(a: a, b: b);\n";
+            let [holds, fails] = if operator == "==" { [call, ""] } else { ["", call] };
+            accepted(source(holds, fails).as_bytes());
+            assert_rule_at(source(fails, holds).as_bytes(), crate::SemanticRule::Rel6, "need(a: a, b: b)");
         }
     }
 }
@@ -171,11 +93,5 @@ fn enum_and_array_equalities_remain_exact_roots() {
 fn struct_requirement_fields_supply_the_exact_operation_domain() {
     let source =
         include_str!("../../../../tests/conformance/cases/ent3-pos-struct-equality-fields.wf");
-    let result = summary(source, "increment");
-    assert!(
-        result
-            .boolean_decompositions
-            .iter()
-            .any(|entry| entry.members.len() == 2)
-    );
+    accepted(source.as_bytes());
 }

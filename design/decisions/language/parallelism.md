@@ -9,13 +9,13 @@ Overlap of statements or iterations is permitted only by checked ownership, effe
 - replaced: Staged-loop permission chosen by how an operation suspends or where it is implemented was on main; the owner changed it, because a call's declared effect row covers every place the callee may reach, and where an operation is implemented cannot permit overlap that row does not.
 
 ### decision accesses-are-judged-where-both-are-made
-The draft judges two accesses disjoint under the facts before the first member and each member's own facts and branch conditions up to its access, and none an earlier member establishes.
-- replaced: judging both accesses only in the state before the first member, in the draft, was on main; the overseer changed it for the owner, because loops that skip empty elements would have no accepted form and the language would be weaker than it is now.
+Two accesses are disjoint when derived so under the facts before the first member and each member's own facts and branch conditions up to its access, and none an earlier member establishes.
+- replaced: judging both accesses only in the state before the first member was on main; the overseer changed it for the owner, because loops that skip empty elements would have no accepted form and the language would be weaker than it is now.
 - rejected: an agent proposed using the branch conditions only for loops that carry `apart`; the overseer rejected it for the owner, because the same loop would be proved with `apart` and not run in parallel without it, two judgments of one thing.
 
 ### decision recorded-facts-are-promised-where-no-members-overlap
-The draft promises that a fact recorded at a point holds at every arrival there of an execution that overlaps no members, and says nothing of the facts in an execution that overlaps some.
-- replaced: the promise about every execution, in the draft, was on main; the owner changed it, because a member may arrive before an earlier one has written what its fact says, and this is the smallest change and adds no exception.
+A fact recorded at a point is promised to hold at every arrival there of an execution that overlaps no members, and nothing is said of the facts in an execution that overlaps some.
+- replaced: the promise about every execution was on main; the owner changed it, because a member may arrive before an earlier one has written what its fact says, and this is the smallest change and adds no exception.
 - rejected: an agent proposed keeping the promise for every execution and saying of an overlapped member that only the facts before the group and its own hold at its arrival; the owner rejected it, because it adds a special case to the rule and a second state, with its own proof, for members.
 
 ### decision nested-layers-share-no-earlier-fact
@@ -25,7 +25,7 @@ Overlapped layers that lie in one another rest on no fact an earlier member of a
 - replaced: Denying a loop whose invariant separates two overlapped statements of its body was on main; the owner changed it, because the outer loop would then not run in parallel, and the inner work would be handed out again in each of its iterations.
 
 ### decision a-reference-variable-is-a-root-in-overlap
-In the draft's overlap judgment a reference variable is a root of its own: rebinding it writes it, and every use of its name reads it.
+In the overlap judgment a reference variable is a root of its own: rebinding it writes it, and every use of its name reads it.
 - rejected: an agent proposed counting no access and adding a condition on two members that rebind and use one variable; the overseer rejected it for the owner, because it adds a second kind of conflict to judge, and a loop with `apart` would pass the check and not run in parallel.
 
 ### decision statements-read-their-references-key-sets

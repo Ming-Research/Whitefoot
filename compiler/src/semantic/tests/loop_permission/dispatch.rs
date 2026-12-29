@@ -36,7 +36,7 @@ fn main() -> status: std::process::ExitStatus pure {
     for source in [source, value_match.as_str()] {
         let table = permission_of(source.as_bytes());
         let judged = only_loop(&table, "update");
-        assert!(matches!(denial(judged, 2), LoopDenial::SharedWrite { .. }));
+        assert!(left_overlapping(judged));
         assert_eq!(judged.actualization, None);
 
         let same_element = source.replace("&flags^[0_u64]", "&flags^[i]");
@@ -73,6 +73,6 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let table = permission_of(source);
     let judged = only_loop(&table, "update");
-    assert!(matches!(denial(judged, 2), LoopDenial::SharedWrite { .. }));
+    assert!(left_overlapping(judged));
     assert_eq!(judged.actualization, None);
 }

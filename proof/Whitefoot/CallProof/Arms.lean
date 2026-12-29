@@ -29,7 +29,7 @@ theorem named_all {g : Label → Option Int} {lo hi i : Int} {ls : List Label}
   obtain ⟨rfl, _⟩ := names l i e
   exact mem
 
-variable {T P : Type} [TypeSys T] {r : Realization T P}
+variable {T P : Type} [DecidableEq T] [TypeSys T] {tc : TypeCells T} {r : Realization T P}
 
 /-- An arm that holds a label selects what the label names. -/
 theorem arm_selects {variant : Option String} {int : Option Int} {arms : List (List Label)} {l : Label}
@@ -39,10 +39,11 @@ theorem arm_selects {variant : Option String} {int : Option Int} {arms : List (L
   rw [Bool.or_false, List.any_eq_true]
   exact ⟨ls, hls, List.any_eq_true.mpr ⟨l, hl, h⟩⟩
 
+-- spec ERR-2 587a2adbc729761c
 /-- ERR-2: some arm of a match that passes the coverage judgment selects
 each value of its scrutinee's type. -/
-theorem arms_cover {t : T} {arms : List (List Label)} {hasElse : Bool} {v : Owned} (exact_ : TypeValuesExact r)
-    (ok : err2Check t arms hasElse = none) (value : TypeSys.values t v) :
+theorem arms_cover {t : T} {arms : List (List Label)} {hasElse : Bool} {v : Owned} (exact_ : TypeValuesExact tc r)
+    (ok : err2Check t arms hasElse = none) (value : fitsTy tc t v = true) :
     armSelects (r.variantOf t v) v.intValue arms hasElse = true := by
   cases hasElse with
   | true =>

@@ -2,9 +2,9 @@ import Whitefoot.CallStatements
 import Fixtures.Calls
 
 /-!
-# Tests of part L6 against chapter 9 of the draft
+# Tests of part L6 against chapter 9 of the specification
 
-Each `#guard` states what a sentence of `spec/next/kernel-spec.md` gives,
+Each `#guard` states what a sentence of `spec/kernel-spec.md` gives,
 named beside it, and the build fails where the model gives another answer.
 They test what `Fixtures/Calls.lean` leaves out: corners of EFF-1's canonical
 order and coverage, the call's pairs that one argument's window parts supply,
@@ -299,11 +299,11 @@ inductive SignedTy where
   deriving DecidableEq
 
 instance : TypeSys SignedTy where
-  values _ _ := True
   intRange _ := some (-128, 127)
   variants _ := none
   resultParts _ := none
   step _ _ := none
+  invariantReads _ _ _ := []
 
 /-- One arm for each value of `i8`. -/
 def allI8 : List (List Label) := (List.range 256).map fun (k : Nat) => [Label.int ((k : Int) - 128)]

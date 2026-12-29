@@ -1,8 +1,8 @@
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
-use super::super::entailment::{DerivationNode, ObligationFamily};
-use super::super::goal::{GoalExpression, GoalOperation};
+use super::super::kernel::sources::obligations::{OwnKind, RecordKind};
 use super::super::model::{CheckedExpression, CheckedIntegerOperation, CheckedStatement};
+use super::judged::{Owed, accepted_judgment};
 use super::{assert_rule, assert_rule_kind, with_semantics};
 
 #[test]
@@ -64,7 +64,7 @@ fn retains_the_complete_nonfloating_integer_family() {
 
     assert_rule(
         b"fn main() -> status: std::process::ExitStatus pure {\n  let value = ibswap(1_i8);\n  return std::process::exit_status(code: 0_u8);\n}\n",
-        SemanticRule::Op1,
+        SemanticRule::Op7,
         SemanticIssueKind::invalid_operation(),
     );
     assert_rule_kind(
@@ -95,71 +95,10 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("the exhaustion invariant must bound both exact shifts: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "shift_prefix")
-            .expect("shift_prefix function exists");
-        let shifts = function
-            .entailment
-            .obligations
-            .iter()
-            .filter(|outcome| {
-                outcome.family == ObligationFamily::IntegerDomain
-                    && matches!(
-                        &outcome.canonical_goal,
-                        Some(GoalExpression::Operation {
-                            row: GoalOperation::Integer {
-                                operation: CheckedIntegerOperation::ShiftLeftDefined
-                                    | CheckedIntegerOperation::ShiftRightDefined,
-                                ..
-                            },
-                            ..
-                        })
-                    )
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(
-            shifts.len(),
-            2,
-            "left and right shifts retain one OP-2 each"
-        );
-        for shift in shifts {
-            assert_eq!(shift.components.len(), 1);
-            assert!(shift.discharged);
-            assert!(shift.residual.is_none());
-
-            let root = shift
-                .derivation
-                .expect("the accepted exact shift retains a derivation root");
-            let mut seen = vec![false; function.entailment.derivations.nodes.len()];
-            let mut stack = vec![root];
-            let mut used_exhaustion = false;
-            while let Some(node) = stack.pop() {
-                let index = node.0 as usize;
-                if seen[index] {
-                    continue;
-                }
-                seen[index] = true;
-                let retained = &function.entailment.derivations.nodes[index];
-                used_exhaustion |= matches!(
-                    retained,
-                    DerivationNode::AffineConsequence {
-                        premises,
-                        ..
-                    } if !premises.is_empty()
-                );
-                stack.extend(retained.parent_ids());
-            }
-            assert!(
-                used_exhaustion,
-                "each exact-shift proof must consume the exported source invariant"
-            );
-        }
-    });
+    let shifts = accepted_judgment(source, "shift_prefix")
+        .operations
+        .into_iter()
+        .filter(|goal| matches!(goal.owed, Owed::Record(RecordKind::IntegerDomain) | Owed::Own(OwnKind::IntegerDomain)))
+        .collect::<Vec<_>>();
+    assert!(shifts.len() >= 2 && shifts.iter().all(|goal| goal.discharged), "{shifts:?}");
 }

@@ -2,6 +2,8 @@
 //! argument, each formal region and type parameter by the caller's [FN-2].
 
 use super::*;
+use crate::semantic::goal::{GoalDatum, GoalExpression, GoalOperation, GoalProjection};
+use crate::semantic::model::CheckedNumericType;
 
 impl Checker<'_, '_> {
     pub(super) fn instantiate_goal_expression(
@@ -53,9 +55,6 @@ impl Checker<'_, '_> {
                         GoalProjection::FormalSubscript { ordinal } => GoalProjection::Subscript(
                             self.goal_argument_offset(arguments.get(*ordinal as usize), None)?,
                         ),
-                        GoalProjection::FormalPage { ordinal } => GoalProjection::Page(
-                            self.goal_argument_offset(arguments.get(*ordinal as usize), None)?,
-                        ),
                         GoalProjection::FormalPlaceSubscript { ordinal, place, ty }
                         | GoalProjection::FormalPlacePage { ordinal, place, ty } => {
                             let ty =
@@ -85,12 +84,10 @@ impl Checker<'_, '_> {
                 declaration,
                 projections,
                 ty,
-                admission,
             }) => Ok(GoalExpression::Datum(GoalDatum::NamedConst {
                 declaration: *declaration,
                 projections: projections.clone(),
                 ty: self.instantiate_goal_type(check_context, *ty, signature, regions)?,
-                admission: admission.clone(),
             })),
             GoalExpression::Datum(GoalDatum::Literal(value)) => {
                 Ok(GoalExpression::Datum(GoalDatum::Literal(
@@ -135,7 +132,7 @@ impl Checker<'_, '_> {
 
     /// The offset one actual supplies to a formal-valued subscript [MSR-1].
     ///
-    /// [ENT-2] decides a place's identity by its proof path, so an
+    /// [STATE-1] decides a place's identity by its proof path, so an
     /// argument [`super::super::goal::actual_offset`] names supplies exactly that,
     /// and an argument it names no offset for supplies the unknown offset,
     /// which no admitted family separates -- the conservative reading in
@@ -240,59 +237,6 @@ impl Checker<'_, '_> {
                     regions,
                 )?,
             },
-            GoalOperation::Boolean(operation) => GoalOperation::Boolean(operation),
-            GoalOperation::ValueEquality {
-                equal,
-                operand_type,
-            } => GoalOperation::ValueEquality {
-                equal,
-                operand_type: self.instantiate_goal_type(
-                    check_context,
-                    operand_type,
-                    signature,
-                    regions,
-                )?,
-            },
-            GoalOperation::ArrayMeasure {
-                measure,
-                element,
-                length,
-            } => GoalOperation::ArrayMeasure {
-                measure,
-                element: self.instantiate_goal_element(
-                    check_context,
-                    element,
-                    signature,
-                    regions,
-                )?,
-                length: self.types.instantiate_goal_const(length, signature)?,
-            },
-            GoalOperation::ArrayIndex { element, length } => GoalOperation::ArrayIndex {
-                element: self.instantiate_goal_element(
-                    check_context,
-                    element,
-                    signature,
-                    regions,
-                )?,
-                length: self.types.instantiate_goal_const(length, signature)?,
-            },
-            GoalOperation::BufferMeasure { measure, element } => GoalOperation::BufferMeasure {
-                measure,
-                element: self.instantiate_goal_element(
-                    check_context,
-                    element,
-                    signature,
-                    regions,
-                )?,
-            },
-            GoalOperation::BufferIndex { element } => GoalOperation::BufferIndex {
-                element: self.instantiate_goal_element(
-                    check_context,
-                    element,
-                    signature,
-                    regions,
-                )?,
-            },
             GoalOperation::ContainerMeasure {
                 measure,
                 measured,
@@ -306,22 +250,6 @@ impl Checker<'_, '_> {
                         self.instantiate_goal_element(check_context, element, signature, regions)
                     })
                     .transpose()?,
-                constant: constant
-                    .map(|constant| self.types.instantiate_goal_const(constant, signature))
-                    .transpose()?,
-            },
-            GoalOperation::RunIndex {
-                measured,
-                element,
-                constant,
-            } => GoalOperation::RunIndex {
-                measured,
-                element: self.instantiate_goal_element(
-                    check_context,
-                    element,
-                    signature,
-                    regions,
-                )?,
                 constant: constant
                     .map(|constant| self.types.instantiate_goal_const(constant, signature))
                     .transpose()?,

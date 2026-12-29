@@ -117,7 +117,7 @@ theorem captured_formal {st : State σ} {u : SValuation} {a a' : ArrivalAt σ} {
       simp only [captureTyped, Bool.and_eq_true] at hheld
       refine ⟨fun b' es' ks' h => ?_, fun ref z q h => ?_, fun ref s x h => ?_, hafter⟩
       · cases h
-        exact hheld.1.2
+        exact hheld.1.1.2
       · unfold pathOf at h
         rw [hproj, Option.bind_some, F.capture] at h
         exact path_range (src := st.rangeSource r ref) hproj h
@@ -457,6 +457,13 @@ theorem typed_after {st : State σ} {a a' : ArrivalAt σ} {memo : List (String �
   rw [hin', e1] at h1
   exact List.all_eq_true.1 h1.2 part (mem_observed hidx hreg hp)
 
+/-- An entry that names the whole referent names no window part. -/
+theorem reached_whole {r : RowRegion} {ev : Term → Option Int} (h : r.reached.region ev = []) : r.reached = r := by
+  unfold RowRegion.reached at h ⊢
+  split at h
+  · simp [RowRegion.region] at h
+  · rfl
+
 /-- A referent the row writes whole holds a value of its type's range after
 the call: the declared write above it is of contents, since no measure is a
 whole value, and the function observes what it declares it writes. -/
@@ -489,11 +496,11 @@ theorem whole_range (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} 
       have ht1 : st.tyOf o1 = some ty := by
         rw [← hty1]
         exact F1.verTy
-      simp only [hf, hcap, hrv, Option.bind_some, ht1, hidx] at hat
+      simp only [hf, hcap, hrv, Option.bind_some, ht1, hidx, Bool.false_eq_true, ite_false] at hat
       obtain ⟨row, hrow, h1⟩ := List.any_eq_true.1 hat
       rw [Bool.and_eq_true] at h1
       have h2 := h1.2
-      cases hpl : row.places σ (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) ty (.ref q ks)
+      cases hpl : row.reached.places σ (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) ty (.ref q ks)
           (captureContents a.store (.ref q ks)) with
       | none =>
         rw [hpl] at h2
@@ -502,9 +509,9 @@ theorem whole_range (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} 
         rw [hpl] at h2
         obtain ⟨y, hy, hcov⟩ := List.any_eq_true.1
           (show ps.any (fun y => y.covers ⟨q.root, q.path ++ []⟩) = true from h2)
-        have hpl' : ((guard ((row.parts σ (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) ty
+        have hpl' : ((guard ((row.reached.parts σ (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) ty
             (captureContents a.store (.ref q ks)) false).all (fun part => part.typed && part.backed) = true) :
-              Option Unit).bind fun _ => ((row.parts σ (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) ty
+              Option Unit).bind fun _ => ((row.reached.parts σ (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) ty
             (captureContents a.store (.ref q ks)) false).filter fun part => !part.support).mapM
               (physicalObservation (.ref q ks))) = some ps := hpl
         obtain ⟨_, _, hmap⟩ := Option.bind_eq_some_iff.1 hpl'
@@ -515,9 +522,10 @@ theorem whole_range (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} 
         have hpath : part.path = [] := by
           rw [hy'] at hcov
           exact List.prefix_nil.1 ((List.prefix_append_right_inj q.path).1 (covers_iff.1 hcov).2)
-        have hwhole : row.region (frozenIndex st a.entry (evalAll σ u st) d) = [] :=
+        have hwhole : row.reached.region (frozenIndex st a.entry (evalAll σ u st) d) = [] :=
           terminal_whole laws (fun x => frozenIndex st a.entry (evalAll σ u st) d (.name x)) _ [] ty _ part hin
             (by simpa using hsup) hpath
+        rw [reached_whole hwhole] at hwhole
         have hreg : row.region (frozenIndex st a.entry (evalAll σ u st) d) ∈
             d.regions σ (frozenIndex st a.entry (evalAll σ u st) d) false := by
           unfold FormalReads.regions

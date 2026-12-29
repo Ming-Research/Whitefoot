@@ -841,7 +841,7 @@ fn compute_oracle_rejects_wrong_values_and_missing_worker_observations() {
 
 /// Two proved-disjoint range references over one storage write that
 /// storage's own slots [REF-4, OWN-7], and the callee's declared row carries
-/// the write back to the caller's array and window alike [EFF-5, CALL-3].
+/// the write back to the caller's array and window alike [EFF-5, STATE-3].
 #[test]
 fn range_references_over_one_storage_write_the_original_array_and_window() {
     let source = r#"struct Packet {
@@ -1199,7 +1199,7 @@ fn recursive_child_ranges_restore_parent_access() {
 
 /// A write through a range reference reaches the original local storage and
 /// the original field storage, whether the caller writes the element itself
-/// or a callee writes it through its declared row [REF-4, CALL-3, EFF-5].
+/// or a callee writes it through its declared row [REF-4, STATE-3, EFF-5].
 #[test]
 fn exclusive_range_references_write_original_local_and_field_storage() {
     let source = br#"struct Packet {
@@ -1707,7 +1707,7 @@ int main(int argc, char **argv) { return wf__floor_run(argc, argv); }
     std::fs::remove_dir_all(directory).expect("remove loop-carried reference oracle files");
 }
 
-/// [ENT-2, OP-4, OP-15] lowers the measure of a window selected directly
+/// [STATE-1, OP-4, OP-15] lowers the measure of a window selected directly
 /// through a range reference. The inner window contains one value, so the
 /// process observes the descriptor read rather than merely compiling an
 /// unused measure expression.
@@ -1733,7 +1733,7 @@ fn a_measured_range_element_has_its_observable_inner_length() {
     assert!(output.stderr.is_empty(), "{output:?}");
 }
 
-/// [REF-1, REF-4, ENT-2, OP-4, OP-15] a value-if may join range references
+/// [REF-1, REF-4, STATE-1, OP-4, OP-15] a value-if may join range references
 /// to different storage roots. The joined value keeps its pointer-and-count
 /// representation, and a nested measured element is addressed through the
 /// target selected at runtime. Calling both ways makes the driver observe
@@ -1787,7 +1787,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert!(output.stderr.is_empty(), "{output:?}");
 }
 
-/// One `&[u8]` consumer reads the three storage origins [STOR-1]: a `const`
+/// One `&[u8]` consumer reads the three storage origins [TYPE-12]: a `const`
 /// item's read-only static storage, a frame-resident constant-capacity window,
 /// and a runtime-capacity window inside its own cell. The range reference is
 /// the same kind over all three [REF-4], and only the cell is freed.
@@ -1863,7 +1863,7 @@ fn main() -> status: std::process::ExitStatus pure {
 fn an_out_of_bounds_range_reference_read_is_an_op4_compile_rejection() {
     // A range reference's one measure is `hi - lo` [REF-4], so the constant
     // offset is refutable at compile time and the program rejects with the
-    // residual [OP-4, ENT-6] - the same residual the window origin gives.
+    // residual [OP-4, DER-1] - the same residual the window origin gives.
     let source = br#"fn main() -> status: std::process::ExitStatus pure {
   let bytes = slots_new::<u8, 2>();
   place_back(window: &bytes, value: 0_u8);
@@ -1958,7 +1958,7 @@ fn a_range_reference_over_a_frame_resident_window_reaches_its_own_slots() {
         result_name(slots_gep)
     )));
     // Nothing is allocated or freed: a frame-resident window owns no heap
-    // storage and a reference owns none at all [STOR-1].
+    // storage and a reference owns none at all [TYPE-12].
     assert!(!main.contains("call void @wf__heap_give"));
 
     let output = compile_and_run(&llvm);

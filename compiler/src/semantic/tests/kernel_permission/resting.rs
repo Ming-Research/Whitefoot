@@ -4,21 +4,20 @@
 //! another, the two are taken together only where neither rests on what an
 //! iteration before one of them establishes.
 
-use super::{Apart, MAIN, assert_holds, assert_overlaps, certified_loop, function, judged, kind, report};
+use super::{MAIN, Apart, assert_holds, assert_overlaps, certified_loop, function, judged, kind, report};
 
-/// Each counted loop of `name` in source order: whether it is granted, and
-/// the function's report with the active checker's outcome. Some programs
-/// here the active checker rejects, so every inventory is read; none where it
-/// rejects one before the permissions are judged.
+/// Each counted loop of `name` in source order: whether it is granted, and the function's report
+/// with the checker's outcome. The checker rejects some programs here, so every inventory is read;
+/// none where it rejects one before the permissions are judged.
 fn loops(source: &str, name: &str) -> (Vec<bool>, String) {
     let (outcome, groups) = judged(&format!("{source}{MAIN}"));
     let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
     if functions.iter().all(|judged| judged.function != name) {
-        return (Vec::new(), format!("{name} is not judged; the active checker's outcome is {outcome}"));
+        return (Vec::new(), format!("{name} is not judged; the outcome is {outcome}"));
     }
     let (_, permissions) = function(&functions, name);
     let granted = permissions.loops.iter().map(|counted| kind(&counted.verdict) == "granted").collect();
-    (granted, format!("the active checker's outcome is {outcome}:\n{}", report(&functions, name)))
+    (granted, format!("the outcome is {outcome}:\n{}", report(&functions, name)))
 }
 
 /// The loops of `name` granted are those of `expected`.
@@ -537,8 +536,8 @@ fn a_construction_resting_on_the_header_invariant_is_not_granted() {
     assert_granted(CONSTRUCTED_ALONE, "built", &[true]);
 }
 
-/// [PAR-1, OP-11] the draft's exchange owes no invariant of its operands'
-/// types, so the active checker's records of them deny a loop nothing.
+/// [PAR-1, OP-11] the specification's exchange owes no invariant of its operands' types, so none
+/// denies a loop anything.
 #[test]
 fn an_exchange_of_values_with_invariants_leaves_the_loop_granted() {
     let source = replaced(
@@ -550,7 +549,7 @@ fn an_exchange_of_values_with_invariants_leaves_the_loop_granted() {
     assert_granted(&format!("{sealed}{source}"), "kept", &[true]);
 }
 
-/// [PAR-1, INV-1] an inner loop's invariant is an obligation of the iteration
+/// [PAR-1, REL-3] an inner loop's invariant is an obligation of the iteration
 /// around it. `behind` holds at the inner loop's next round because
 /// `k <= done`, which only the outer loop's `counted` gives; at or below `k`
 /// it holds in every iteration.
@@ -763,19 +762,18 @@ fn a_form_whose_domain_rests_on_a_range_header_invariant_separates_nothing() {
 
 /// A loop with the header invariant `own` and with `body` in it, in a function
 /// that makes `before` first. `Make::make` is a function-kind formal, whose
-/// requirement the walk cannot form [CALL-6].
+/// requirement a call of it owes [CALL-6].
 fn beside_formal(before: &str, own: &str, body: &str) -> String {
     format!(
         "interface Make {{\n  fn make(value: u64) -> result: u64 pure contract {{\n    requires value <= 1_u64;\n  }};\n}}\n\nfn same(value: u64) -> result: u64 pure contract {{\n  requires value <= 1_u64;\n}} {{\n  return value;\n}}\n\nbinding Same : Make {{\n  make = same;\n}}\n\nfn relay<interface Make>(limit: u64) -> result: u64 pure {{\n{before}  for (\n    i in 0_u64..2_u64,\n    invariant {own}\n  ) {{\n{body}  }}\n  return 0_u64;\n}}\n\nfn use_relay() -> result: u64 pure {{\n  return relay::<Same>(limit: 1_u64);\n}}\n"
     )
 }
 
-/// [PAR-1] what the walk cannot form outside a loop is no obligation of its
-/// body and only leaves the iteration with fewer facts, so the loop is
-/// permitted. An obligation of the body that the walk cannot form is not
-/// derived, so the loop is not; the loop inside, whose body owes nothing, is.
+/// [PAR-1, CALL-6] a call through a function parameter owes the formal's
+/// requirement as any call does its callee's: derived in the loop's body or
+/// before the loop, it denies no permission.
 #[test]
-fn what_cannot_be_formed_denies_only_where_the_body_owes_it() {
+fn a_call_through_a_function_parameter_denies_no_permission() {
     let single = "nonnegative: 0_u64 <= limit";
     let range = "forall nonnegative(q in 0_u64..limit): 0_u64 <= q";
     for own in [single, range] {
@@ -786,7 +784,7 @@ fn what_cannot_be_formed_denies_only_where_the_body_owes_it() {
             let within = format!("    for (\n      j in 0_u64..2_u64,\n      invariant {inner}\n    ) {{\n      let count = j;\n    }}\n");
             assert_granted(&beside_formal("", own, &within), "relay", &[true, true]);
             let owed = format!("    let made = Make::make(value: i);\n{within}");
-            assert_granted(&beside_formal("", own, &owed), "relay", &[false, true]);
+            assert_granted(&beside_formal("", own, &owed), "relay", &[true, true]);
         }
     }
 }

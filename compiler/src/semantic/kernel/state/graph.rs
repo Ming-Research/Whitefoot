@@ -48,9 +48,6 @@ pub(super) struct Graph {
     /// The binder's content at each counted loop's header, a value of its own
     /// there whether or not a backedge returns to the header [STATE-5].
     pub(super) binders: HashSet<IrValueId>,
-    /// The key or the key set an atomic statement selected each root it
-    /// holds by, for a target with one [SHARE-2].
-    pub(super) held_keys: HashMap<IrRootId, IrValueId>,
     /// The states atomic statements hold. Two targets of one statement may
     /// name one object, whose state is then two of these roots.
     pub(super) held_states: HashSet<IrRootId>,
@@ -208,7 +205,6 @@ impl Graph {
             bodies: vec![Vec::new(); count],
             content_roots: HashMap::new(),
             binders: HashSet::new(),
-            held_keys: HashMap::new(),
             held_states: HashSet::new(),
             previous: HashMap::new(),
             entry: Rc::default(),
@@ -356,11 +352,8 @@ impl Graph {
                 let IrInstruction::Analysis(analysis) = instruction else {
                     continue;
                 };
-                if let IrAnalysisInstruction::Hold { root, key, .. } = analysis {
+                if let IrAnalysisInstruction::Hold { root, .. } = analysis {
                     self.held_states.insert(*root);
-                    if let Some(key) = key {
-                        self.held_keys.insert(*root, *key);
-                    }
                 }
                 for write in analysis.new_contents() {
                     let entry = running.get_mut(write.root.index()).ok_or_else(|| {

@@ -8,7 +8,7 @@ import Whitefoot.FirstCaseState
 Programs beside those of `StatementStepsTesting.lean`: a result list, a
 propagation, a started call, an exchange, a const arm or a made object inside
 another form, at a changed subscript, through a reference or with a part moved
-out. What a run holds is read off the draft: a call gives its results by
+out. What a run holds is read off the specification: a call gives its results by
 position [FN-1], a failure returns through every scope it is in [ERR-3, STOR-3],
 a return joins what its activation started whether or not it started anything
 [WAIT-3], an exchange writes each place's old value into the other, its
@@ -35,7 +35,7 @@ private structure Trial where
 
 /-- The sources of the edges of a code, each edge taken away alone, that
 `incompleteFlow` does not name then. -/
-private def unnoticedOf {σ : StateSetting} (prm : RowParams) (src : Source) (c : SrcCode σ)
+def unnoticedOf {σ : StateSetting} (prm : RowParams) (src : Source) (c : SrcCode σ)
     (derives : State σ → Obligation → Bool) : List String :=
   let states := Kernel.statesOf c derives
   let edges := (c.arrivals.flatMap fun (key, es) => es.map fun e => (key.1, e.choice)).eraseDups

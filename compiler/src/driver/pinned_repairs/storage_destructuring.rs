@@ -34,7 +34,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/own1-neg-copy-destructuring-with-move.wf"
         ),
-        rule: "OWN-1",
+        rule: "OWN-16",
         sentences: &[
             "\n  binding: rebuilt\n",
             "\n  ty: ScanResult\n",

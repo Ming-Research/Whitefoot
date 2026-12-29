@@ -492,9 +492,12 @@ two reads in one statement may differ, and no fact about the flag carries from
 the guard into the block. The branch's `cancel-guard-*-flag-*` cases test that
 form and have no counterpart here.
 
-The Lean model judges the form in SHARE-2 and in the property table. Its
-execution model runs no statement of several objects, so such a statement stops
-at a reason `StuckOwners.lean` lists as not modeled (#1980).
+The Lean model judges the form in SHARE-2 and in the property table, and its
+execution model runs it ([LEAN-L12/1980.md](LEAN-L12/1980.md)). Two things
+remain. Chapter 7's relation does not admit a statement that names a state
+beside its target (#2125). A state that settles once, named beside the target
+through a handle that may write, stops the statement at a reason
+`StuckOwners.lean` lists as not modeled.
 
 ### Repairs of parts 2 and 3
 

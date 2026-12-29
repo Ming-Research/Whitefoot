@@ -1,6 +1,7 @@
 import Fixtures.RowActsInstances
 import Whitefoot.StateJudgments
 import Whitefoot.StateProof.Growing
+import Whitefoot.DescribeProof.Expressions.Constructions
 
 /-!
 # The conditions of an undefined operation or subscript
@@ -15,7 +16,8 @@ site without the condition the point fails would make the statement false:
   no frame the state describes has a root that holds the value, so a sound
   derivation may answer anything of a name bound to it;
 - the reference is to a run by what the state records (`PlainTarget`): the
-  judgment asks the length of the place it is recorded to refer to;
+  judgment asks the length of the place it is recorded to refer to. A run that
+  the state records as a place has no content there, so no such point is a site;
 - a row of the operation table is outside its Domain (`RowWithoutResult`):
   the judgment asks for the Domain, not for a result;
 - the last act before the site gives the base or the offset
@@ -248,7 +250,7 @@ def pre : List (Act fours) := [.lit "i" (u 3) u64]
 def act : Act fours := .readThrough "z" "ref" [.index "i"]
 
 #guard StatementInstances.coversB (st.applyAll pre) a v
-#guard offsetOf (st.applyAll pre) v act == some { run := false, typed := true, past := true }
+#guard (contentIn (evalAll fours v (st.applyAll pre)) "ref").isNone && offsetOf (st.applyAll pre) v act == none
 #guard lastGives pre act
 #guard subscriptsPass literals st pre act
 
@@ -284,6 +286,74 @@ def row : String := "+wrap"
   | _ => false
 #guard (judgeRowAct sp never st row ["a", "b"]).isEmpty
 
+/-- Even a missing result and the right types do not suffice. The
+operand contents force the one pair at which the Domain is true. -/
+theorem inside_domain : ¬ SiteUndefined cx st v (.row "c" row ["a", "b"] u64) := by
+  rintro (⟨_, _, _, _, ws, eq, len, holds, _, outside⟩ | ⟨_, _, _, _, _, interval, _⟩)
+  · cases eq
+    rcases ws with _ | ⟨x, _ | ⟨y, rest⟩⟩
+    · cases len
+    · cases len
+    have left : some (Held.owned (u 1)) = some (.owned x) :=
+      (holds "a" x List.mem_cons_self).1
+    have right : some (Held.owned (u 2)) = some (.owned y) :=
+      (holds "b" y (List.mem_cons_of_mem _ List.mem_cons_self)).1
+    have tail : rest = [] := by
+      cases rest with
+      | nil => rfl
+      | cons => cases len
+    subst rest
+    cases left
+    cases right
+    have bad := outside .addWrap [] (by decide +kernel) rfl
+    exact absurd bad (by decide +kernel)
+  · cases interval
+
 end RowWithoutResult
+
+namespace Expressions
+
+open RowWithoutResult Kernel.DescribeProof
+
+private def reads : ActReads cx :=
+  { names := [], litTy := fun _ => some u64, exprTy := fun _ => some u64 }
+
+private def sum := st.applyRow "c" "+" ["a", "b"] u64
+
+theorem table_sum : tableOperation "+" [] [u 1, u 2] = .ok (u 3) := rfl
+
+theorem addition (e : Tree) : StandsFor reads sum e "c" v (.owned (u 3)) := by
+  refine ⟨rfl, ?_⟩
+  intro t eq
+  cases eq
+  rfl
+
+theorem wrong_sum (e : Tree) : ¬ StandsFor reads sum e "c" v (.owned (u 4)) := by
+  intro named
+  have bad : some (Held.owned (u 3)) = some (.owned (u 4)) := named.1
+  cases bad
+
+/-- Unsigned subtraction of two from one stops after the two operands. -/
+theorem underflow : SiteUndefined cx st v (.row "c" "-" ["a", "b"] u64) := by
+  refine .inl ⟨"c", "-", ["a", "b"], u64, [u 1, u 2], rfl, rfl, ?_, rfl, ?_⟩
+  · intro x w mem
+    change (x, w) ∈ [("a", u 1), ("b", u 2)] at mem
+    rcases List.mem_cons.mp mem with eq | tail
+    · cases eq
+      exact ⟨rfl, u64, rfl, rfl⟩
+    · cases List.mem_singleton.mp tail
+      exact ⟨rfl, u64, rfl, rfl⟩
+  · exact table_undefined (row := "-") (targs := []) (why := domainFailureText "-")
+      (ws := [u 1, u 2]) rfl (by decide +kernel)
+
+/-- The arguments arrived in reverse field order. -/
+theorem fields (k : Held → Row SourcePt) :
+    constructed [some "b", some "a"] 0 ["a", "b"] [.owned (u 2), .owned (u 1)] k =
+      k (.owned (.agg false 0 (.full (u 1) (.full (u 2) .nil)))) := rfl
+
+theorem empty_variant (k : Held → Row SourcePt) :
+    constructed [] 1 [] [] k = k (.owned (.agg false 1 .nil)) := rfl
+
+end Expressions
 
 end OperationSites

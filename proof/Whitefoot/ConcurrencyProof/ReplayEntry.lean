@@ -71,8 +71,14 @@ theorem origin_reserved {src : StepSource} (inv : FrameStep.Inv a) (step : stepA
 
 theorem Entered.start (c : C) : Entered (Machine.start c : Machine P) where
   inv := FrameStep.inv_start c
-  blank := fun _ _ => by simp [Machine.counts, Machine.start]
-  walks := fun _ h => absurd (by simp [Machine.walk?, Machine.start]) h
+  blank := fun x h => by
+    rw [Machine.start_counts, ite_eq_right]
+    rintro rfl
+    exact h (FrameStep.reservedNil _)
+  walks := fun x h => by
+    obtain ⟨w, hw⟩ := Option.ne_none_iff_exists'.mp h
+    obtain ⟨i, _, rfl, _⟩ := Machine.start_walk_mem (EntryStart.mem_of_lookup hw)
+    exact FrameStep.reservedNil _
 
 theorem Entered.step {src : StepSource} (h : Entered a) (step : stepAt c env a src = some m) :
     Entered m := by
@@ -340,9 +346,15 @@ theorem memberReplayEntry : MemberReplayEntry := by
       exact g.input.counts o (List.isPrefixOf_iff_prefix.mp h)
     · rfl
   · exact
-      { copies := fun i cl hi => by
-          obtain ⟨present, same⟩ := g.input.copies i cl hi
-          exact ⟨present.trans (Segments.copyExists zVaried i).symm, StorePut.below_of same⟩
+      { copies := fun x hx => by
+          obtain ⟨present, same⟩ := g.input.copies x hx
+          have copied : varied.placeExists (x.copy (z, 0)) = true := by
+            rcases (g.input.legal.2 x hx.1).2.2 with one | here
+            · unfold CellPart.copy
+              rw [one]
+              simp [Store.placeExists, Store.rootExists, copyPlace, Place.binding, zVaried]
+            · exact here
+          exact ⟨present.trans copied.symm, StorePut.below_of same⟩
         ahead := fun i e a le he k hr away cmp => g.input.places i e a le he k hr away
           fun o fr present => absurd (objs o (by rw [fr] at cmp; exact cmp)).1 present
         untouched := fun _ _ _ _ _ => ⟨rfl, fun _ _ => rfl⟩

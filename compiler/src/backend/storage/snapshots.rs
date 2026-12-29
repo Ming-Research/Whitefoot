@@ -422,7 +422,7 @@ impl<'a> SnapshotFacts<'a> {
                 projection: crate::IrPlaceStep::Measure { measure },
             } if matches!(self.function.value_type(*address), Some(IrType::Address(base)) if measure.type_constant(base.ty()).is_some()) =>
             {
-                // [STOR-7] this pointer names shared immutable target storage,
+                // [EXEC-1] this pointer names shared immutable target storage,
                 // not an allocation belonging to its source owner.
                 None
             }
@@ -872,7 +872,6 @@ impl<'a> SnapshotFacts<'a> {
                 | IrOperation::ConstructStruct { .. }
                 | IrOperation::ConstructEnum { .. }
                 | IrOperation::ContainerMeasure { .. }
-                | IrOperation::EntriesOfHold { .. }
                 | IrOperation::EntriesSlot { .. }
                 | IrOperation::EntriesCount { .. }
                 | IrOperation::EntriesSet { .. }

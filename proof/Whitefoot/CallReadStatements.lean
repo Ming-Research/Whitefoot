@@ -7,7 +7,7 @@ import Whitefoot.OwnProofs.Interface
 An invariant at the end of a block may be judged after the events of a node that
 makes a call (`ReadAfter`). Chapter 7 judges its reads in the state those events
 leave, and the strand runs in the activation again only when the callee has
-returned. `CallsKeepReads` says that what the judgment admits still stands then.
+returned. On the described prefix up to that return, `CallsKeepReads` says that what the judgment admits still stands then.
 
 - `Usable`: what the analysis says of a binding a relation may read.
 - `Stands`: what a machine has of it.
@@ -55,16 +55,18 @@ at a primitive type, which moves no referent. So a proof needs of the callee's
 run that the writes under such an entry are at places of the type it names, and
 not only that they are at or below it. -/
 def CallsKeepReads : Prop :=
-  ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env),
-    DescribePremises w permits src env → RaceFreeRuns (R.code src) env →
+  StepStaysCovered →
+  ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed),
+    DescribePremises w permits src env start received → RaceFreeRuns (R.started src start received) env →
     ∀ (x n1 y : Machine SourcePt) (earlier before : List (Machine SourcePt)) (s : StrandId) (st : Strand SourcePt)
       (f : Frame SourcePt) (store : Store) (evs : List RowEvent) (entry : SourcePt) (args : List (String × Held))
       (dests : List Place) (resume : SourcePt),
-      Execution (R.code src) env (y :: before) → y.ended = none → (n1 :: x :: earlier) <:+ (y :: before) →
-      stepBy (R.code src) env x s = some n1 → Ready x s f → x.strand? s = some st →
-      (w.realized src env).result x st f = .ok store evs (.call entry args dests resume) → Acts y s f.act →
+      DescribedSoFar (R := R) src env start received y before → y.ended = none → (n1 :: x :: earlier) <:+ (y :: before) →
+      stepBy (R.started src start received) env x s = some n1 → Ready x s f → x.strand? s = some st →
+      (w.realized src env start received).result x st f = .ok store evs (.call entry args dests resume) → Acts y s f.act →
       (∀ n rest, (n :: rest) <:+ before → earlier.length < rest.length → ¬ Acts n s f.act) →
       ∀ i j b o z, w.nodeOf f.point = some (i, j) → (R.bodies src)[i]? = some b →
-        (w.realized src env).outAt i j = some o → Usable b o z → Stands y.store y.trace b f.act z
+        (w.realized src env start received).outAt i j = some o → Usable b o z → Stands y.store y.trace b f.act z
 
 end Kernel

@@ -17,7 +17,7 @@
 //! reaches, and becomes `hidden`: it is defined once in the link, and every
 //! user names it across the boundary. Dependency-free immutable constants
 //! marked for private replication instead appear in every using fragment;
-//! [STOR-7] gives them no observable address identity. Ordinary shared data
+//! [EXEC-1] gives them no observable address identity. Ordinary shared data
 //! follows the single-definition policy, as the
 //! [modular compilation design](../../../research/investigations/modular-compilation/DESIGN.md#llvm-fragments-and-optimization-regions)
 //! requires of constants, release helpers, clones, variants and thunks.
@@ -392,7 +392,7 @@ fn fragment(
     members: &[usize],
 ) -> Result<String, SplitFailure> {
     let mut inside = members.iter().copied().collect::<BTreeSet<_>>();
-    // [STOR-7] immutable dependency-free constants retain private linkage in
+    // [EXEC-1] immutable dependency-free constants retain private linkage in
     // each emitted module. They are never declarations to another fragment.
     for &member in members {
         inside.extend(

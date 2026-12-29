@@ -97,7 +97,7 @@ def refOperand : Program :=
 #guard Kernel.opRowType (Kernel.Inventory.ofProgram fixtureParams l3Fixture selfDelivery) []
   "imin" [] [Kernel.Ty.u8, Kernel.Ty.u8] == some Kernel.Ty.u8
 
--- TYPE-6 (spec/next/kernel-spec.md, the visibility table after line 994):
+-- TYPE-6 (spec/kernel-spec.md, the visibility table after line 994):
 -- a local binding is visible after the complete statement that declares
 -- it, so `v` is not visible in its own value initializer. The place
 -- base's failed lookup is TYPE-5's condition 2, with TYPE-6's payload.
