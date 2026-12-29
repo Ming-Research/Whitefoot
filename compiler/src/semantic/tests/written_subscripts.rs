@@ -63,11 +63,19 @@ fn a_payload_matched_through_all_is_available_through_another_formation() {
 fn probe(s: &Segments<Maybe>) -> result: u64 writes(s) {{
   let a = &s^.all;
   let b = &s^.all;
-  if a^.len == 0_u64 {{ return 0_u64; }}
-  if b^.len <= 1_u64 {{ return 0_u64; }}
+  if a^.len == 0_u64 {{
+    return 0_u64;
+  }}
+  if b^.len <= 1_u64 {{
+    return 0_u64;
+  }}
   match &a^[0_u64] {{
-    Held(..) => {{ {body} }}
-    Empty() => {{ return 0_u64; }}
+    Held(..) => {{
+      {body}
+    }}
+    Empty() => {{
+      return 0_u64;
+    }}
   }}
 }}
 {MAIN}"
@@ -79,7 +87,7 @@ fn probe(s: &Segments<Maybe>) -> result: u64 writes(s) {{
         (
             "replaced element",
             Rejected(Ref1),
-            source("set a^[0_u64] = Maybe::Empty(); return b^[0_u64].Held.value;"),
+            source("set a^[0_u64] = Maybe::Empty();\n      return b^[0_u64].Held.value;"),
         ),
     ]);
 }
