@@ -70,7 +70,7 @@ def judged (what text : String) (prm : RowParams := paramsFor []) : String :=
         let joined := Kernel.join _ j fork xs
         let eq := fun x => Rel.cmp .eq (.name "j") (.name x)
         let cover := fun r => (askRel srcDerives joined r).isEmpty
-        return s!"formed {joinFormed j fork xs}, equal bodies {shape}, roots {roots}, diff {diff.eraseDups}, cover {cover (eq "i")} {cover (eq "k")} {cover (.truth2 .bor (eq "i") (eq "k"))}, {guarded j xs}, reverse {guarded j xs.reverse}"
+        return s!"formed {joinFormed j fork xs}, equal bodies {shape}, roots {roots}, live {(liveInputs _ xs).length}/{xs.length}, diff {diff.eraseDups}, cover {cover (eq "i")} {cover (eq "k")} {cover (.truth2 .bor (eq "i") (eq "k"))}, {guarded j xs}, reverse {guarded j xs.reverse}"
       | _ => none
     s!"{what}: {repr (refusalsOf sp src c srcDerives)} missing calls {(missingCalls prm sp src c).length} unfinished {
       codeProblems prm src c srcDerives} call requirements {(callRejections c srcDerives).map (·.site)} acts {acts} joins {joins}"
@@ -202,8 +202,10 @@ def reading (p : Prog) : List String := Id.run do
     let (view, args) := callArgView st info
     let owed := (info.owed args).map fun o => (o.readUses.map ReadUse.root, p.derives view o)
     let (_, reads) := callReadMap p.setting st info
+    let direct := (info.owed ((info.contract.params.zip args).map fun (formal, arg) =>
+      if formal == "window" then .name "p" else arg)).map (p.derives view)
     return s!"{info.callee}: len {st.measureKnown r.1 [] "len"} cap {st.measureKnown r.1 [] "cap"} whole {st.versionRead r.1 []} owed {
-      repr owed} after {repr (reads.inputs.map fun i => (i.root, i.atEntry))}"
+      repr owed} direct {direct} after {repr (reads.inputs.map fun i => (i.root, i.atEntry))}"
 
 private def handed (two : Bool) : Prog :=
   windowed "O7181" (["slots_new", "place_back"] ++ (if two then ["place_back"] else []) ++ ["take_back"]) []
@@ -223,11 +225,18 @@ def probes : List String :=
   let pick := ["let j = i;", "if b == 0_u64 {", "  set j = k;", "}"]
   let sum := ["requires k == i + 1_u64", "requires v^[k] is Some"]
   let both := ["requires v^[i] is Some", "requires v^[k] is Some"]
-  [judged "6 direct" (run [] ["let t = &q^[0_u64..q^.len];"]) prm,
+  let cursor := include_str "../../tests/conformance/cases/ref4-pos-loop-cursor-length-kept-across-a-field-write.wf"
+  [judged "6 cursor, default" cursor,
+   judged "6 cursor, measured" cursor prm,
+   judged "6 cursor, fragment" cursor Fixture.measuring,
+   judged "6 direct" (run [] ["let t = &q^[0_u64..q^.len];", "let m = t^.len;"]) prm,
    judged "6 n" (run [] ["let n = q^.len;", "let t = &q^[0_u64..n];"]) prm,
    judged "6 passed" (forwarded "&q^[0_u64..q^.len]") prm,
    judged "6 bad" (run ["requires i > q^.len"] ["let t = &q^[0_u64..i];"]) prm,
    judged "7 identity" (variants ["requires v^[i] is Some"] ["let j = i;"]),
+   judged "7 joined later" (variants both (pick ++ ["let after = j;"])),
+   judged "7 joined later covered" ((variants both (pick ++ ["let after = j;"])).replace "pure contract" "reads(v) contract"),
+   judged "7 one joined later covered" ((variants ["requires v^[i] is Some"] (pick ++ ["let after = j;"])).replace "pure contract" "reads(v) contract"),
    judged "7 same" ((variants ["requires v^[i] is Some"] []).replace "v^[j]" "v^[i]"),
    judged "7 sum" (variants sum ["let j = i + 1_u64;"]),
    judged "7 sum covered" ((variants sum ["let j = i + 1_u64;"]).replace "pure contract" "reads(v) contract"),
@@ -239,8 +248,11 @@ def probes : List String :=
    judged "8" JoinInputs.nestedBreaks,
    judged "10 equal" (fnProgram "same(i: u64, b: u64) -> r: u64 pure" []
     (sameValue ++ ["invariant low: x <= i;", "invariant high: i <= x;", "return x;"])),
+   judged "10 joined later" (fnProgram "same(i: u64, b: u64) -> r: u64 pure" []
+    (sameValue ++ ["let after = x;", "invariant low: x <= i;", "invariant high: i <= x;", "return x;"])),
    judged "10 different roots" (spelled ["requires v^[i] <= 3_u64"] sameValue "x" "reads(v)")] ++
-    (JoinRootsTesting.exits false).map fun t => judged t.what t.text
+    (JoinRootsTesting.exits false).map (fun t => judged t.what t.text DeclaredPlaces.params) ++
+    windows.flatMap (fun p => (reading p).map (p.what ++ ·))
 
 open ChapterSettingCases in
 def trial (extra : Bool) : List Bool :=
