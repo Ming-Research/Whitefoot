@@ -1526,6 +1526,7 @@ import Whitefoot.ConcurrencyProof.StandingFrames
 import Whitefoot.ConcurrencyProof.WaitOrigins
 import Whitefoot.ConcurrencyProof.WaitFrames
 import Whitefoot.ConcurrencyProof.WaitCalls
+import Whitefoot.ConcurrencyProof.WaitEntries
 import Whitefoot.ConcurrencyProof.FlowRows
 import Whitefoot.ReferenceLedgerProof
 import Whitefoot.StatementCover

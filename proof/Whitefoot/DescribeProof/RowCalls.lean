@@ -105,13 +105,29 @@ def Transfers (prm : RowParams) (src : Source) (e : Tree) : Prop :=
   ∃ ck n, e.kids = [.node "call" ck] ∧ hasLeaf ck "musttail" = true ∧
     resolveCall prm src (.node "call" ck) = .function n
 
+/-- The instance supplying a host control, including the flag copied into
+a normal call and the termination bit of a call with no continuation. -/
+def HostRow (prm : RowParams) (src : Source) (caller : String) (e : Tree) (fn : HostFn)
+    (waits ends : Bool) : Prop :=
+  ∃ t ts writes, instanceOf? prm src caller none e = some (t, ts) ∧
+    t.kind = .host fn writes ends ∧ (ends = false → t.waits = waits)
+
+/-- Syntax that can return from the enclosing function before its normal
+continuation, including the failure edge of a propagating binding. -/
+def CanReturn (s : Tree) : Prop :=
+  s.prod = "return_stmt" ∨ s.prod = "let_stmt" ∧ (s.kids.find? (·.prod == "propagate_let_rhs")).isSome = true
+
 /-- A row's end that begins an activation or calls the host evaluates the call,
 the start or the transfer one of the statement's expressions is, and one that joins a
 started call is at the phase `ph` of a join. -/
 def Called (prm : RowParams) (src : Source) (caller : String) (ph : Nat) (s : Tree) : Control SourcePt → Prop
   | .call entry _ _ _ => ∃ e, RowCall s e ∧ Enters prm src caller false e entry
   | .start entry _ _ _ _ => ∃ e, RowStart s e ∧ Enters prm src caller true e entry
-  | .host fn .. => ∃ e, RowCall s e ∧ CallsHost prm src caller e fn
+  | .host fn _ waits .. => ∃ e, RowCall s e ∧ HostRow prm src caller e fn waits false
+  | .endExecution fn .. => ∃ e, RowCall s e ∧ HostRow prm src caller e fn true true
+  | .join .. => ph = 14 ∨ CanReturn s
+  | .atomicBegin .. => s.prod = "atomic_stmt"
+  | .close .. | .input .. | .overlap .. => False
   | .tail .. => s.prod = "return_stmt" ∧ ∃ e, RowCall s e ∧ Transfers prm src e
   | .joinOne .. => ph = 5
   | _ => True
@@ -171,6 +187,11 @@ theorem calls_host {t : CallTarget} {ts : List Tree} (h : instanceOf? prm src ca
     CallsHost prm src caller e fn := by
   obtain ⟨ck, n, kids, mark, callee, inst⟩ := instance_shape h
   exact ⟨ck, n, t, writes, ends, kids, mark, callee, inst, kind⟩
+
+theorem HostRow.calls {fn : HostFn} {waits ends : Bool} (h : HostRow prm src caller e fn waits ends) :
+    CallsHost prm src caller e fn := by
+  obtain ⟨_, _, _, found, kind, _⟩ := h
+  exact calls_host found kind
 
 theorem enters_startInstance {t : CallTarget} {ts : List Tree}
     (h : instanceOf? prm src caller (some "spawn") e = some (t, ts)) {entry : SourcePt}
@@ -255,12 +276,13 @@ theorem called_enterTarget {t : CallTarget} {ts : List Tree}
     cases kind : t.kind with
     | supplied entry => exact .finish _ ⟨e, at_, enters_instance found kind⟩
     | host fn writes ends =>
-      dsimp only
-      repeat' first
-        | exact .outside _
-        | exact .finish _ True.intro
-        | exact .finish _ ⟨e, at_, calls_host found kind⟩
-        | split
+      cases ends with
+      | false => exact .finish _ ⟨e, at_, t, ts, writes, found, kind, fun _ => rfl⟩
+      | true =>
+        simp only [↓reduceIte]
+        split
+        · exact .finish _ ⟨e, at_, t, ts, writes, found, kind, by simp⟩
+        · exact .outside _
 
 theorem called_targetRow {t : CallTarget} (at_ : RowCall s e)
     {ts : List Tree} (found : instanceOf? prm src caller none e = some (t, ts)) {dest : Place}
@@ -408,6 +430,12 @@ theorem stmtRow_called :
          | exact True.intro
          | (show pt.phase = 5
             assumption)
+         | (show pi.stmt.prod = "atomic_stmt"; assumption)
+         | (show pt.phase = 14 ∨ CanReturn pi.stmt
+            first
+              | exact .inl (by assumption)
+              | exact .inr (.inl (by assumption))
+              | exact .inr (.inr ⟨by assumption, Option.isSome_iff_exists.mpr ⟨_, by assumption⟩⟩))
          | exact called_started (.bound (by assumption) (by assumption) (by assumption) (by assumption)) (by assumption)
              (by first | assumption | rfl)
          | exact called_started (.alone (by assumption) (by assumption)) (by assumption)
@@ -481,9 +509,9 @@ theorem stmtRow_quiet (later : laterAt pi.stmt.prod pt.phase = true) :
     | dsimp only
     | split
 
-/-- The row that ends a part's owner begins no activation. -/
-theorem holdRow_quiet {m : PartMove} {second ph : Nat} :
-    RowFinishes (BeginsNone ph) (holdRow (fun q _ => q) prm src pt act pi m second) := by
+theorem holdRow_scope {m : PartMove} {second : Nat} {Q : Control SourcePt → Prop}
+    (scope : ∀ rest, Q (.scopeExit [] rest { pt with phase := second })) :
+    RowFinishes Q (holdRow (fun q _ => q) prm src pt act pi m second) := by
   unfold holdRow
   split
   · exact .outside _
@@ -491,11 +519,16 @@ theorem holdRow_quiet {m : PartMove} {second ph : Nat} :
     induction held with
     | nil =>
       simp only [holdAll]
-      exact .finish _ True.intro
+      exact .finish _ (scope _)
     | cons entry _ ih =>
       obtain ⟨x, a⟩ := entry
       simp only [holdAll]
       exact RowFinishes.of_withAtom fun v => .write _ v _ ih
+
+/-- The row that ends a part's owner begins no activation. -/
+theorem holdRow_quiet {m : PartMove} {second ph : Nat} :
+    RowFinishes (BeginsNone ph) (holdRow (fun q _ => q) prm src pt act pi m second) :=
+  holdRow_scope fun _ => True.intro
 
 /-! ## The rows of a result list -/
 
@@ -512,7 +545,9 @@ only by the call its expression is, and starts, joins and transfers nothing. -/
 def ListCalled (prm : RowParams) (src : Source) (caller : String) (scope : List (String × String)) (es : List Tree) (i : Nat)
     (second : Bool) : Control SourcePt → Prop
   | .call entry _ _ _ => ∃ e, listedExpr scope es i second = some e ∧ Enters prm src caller false e entry
-  | .host fn .. => ∃ e, listedExpr scope es i second = some e ∧ CallsHost prm src caller e fn
+  | .host fn _ waits .. => ∃ e, listedExpr scope es i second = some e ∧ HostRow prm src caller e fn waits false
+  | .endExecution fn .. => ∃ e, listedExpr scope es i second = some e ∧ HostRow prm src caller e fn true true
+  | .join .. | .atomicBegin .. | .close .. | .input .. | .overlap .. => False
   | .start .. | .joinOne .. | .tail .. => False
   | _ => True
 
@@ -547,12 +582,13 @@ theorem listRow_called {es : List Tree} {i : Nat} {second : Bool} :
           cases kind : t.kind with
           | supplied entry => exact .finish _ ⟨e', listed, enters_instance found kind⟩
           | host fn writes ends =>
-            dsimp only
-            repeat' first
-              | exact .outside _
-              | exact .finish _ True.intro
-              | exact .finish _ ⟨e', listed, calls_host found kind⟩
-              | split
+            cases ends with
+            | false => exact .finish _ ⟨e', listed, t, as, writes, found, kind, fun _ => rfl⟩
+            | true =>
+              simp only [↓reduceIte]
+              split
+              · exact .finish _ ⟨e', listed, t, as, writes, found, kind, by simp⟩
+              · exact .outside _
         · split
           · exact RowFinishes.of_withAtom fun h =>
               finishes_apply (fun _ _ _ => True.intro) fun _ => True.intro
@@ -566,8 +602,7 @@ theorem listRow_called {es : List Tree} {i : Nat} {second : Bool} :
       split
       · rename_i second_
         exact value _ _ _ (by simp only [listedExpr, there, Option.bind_some, whole, second_, ↓reduceIte])
-      · exact (holdRow_quiet (ph := 0)).mono fun c h => by
-          cases c <;> first | exact True.intro | exact h.elim | exact absurd (show (0 : Nat) = 5 from h) (by decide)
+      · exact holdRow_scope fun _ => True.intro
 
 end Rows
 
