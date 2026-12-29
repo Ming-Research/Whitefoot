@@ -620,8 +620,8 @@ def stage (prm : RowParams) (src : Source) (f : SourceFn) (reads : List (Occurre
 def events (reads : List (Occurrence σ)) (stages : List (Stage σ)) (edge : List (Occurrence σ)) :
     List EdgeEvent :=
   edge.flatMap fun r =>
-    let choice := do
-      let part ← stages.find? (·.pos == r.pos)
+    let choice : Option EdgeEvent := do
+      let part ← stages.find? (fun (s : Stage σ) => s.pos == r.pos)
       let (j, inputs) ← part.choice
       let i ← inputs.findIdx? (· == output reads r.input.1)
       return EdgeEvent.choose j i
