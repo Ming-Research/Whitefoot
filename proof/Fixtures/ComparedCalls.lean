@@ -934,6 +934,29 @@ def picksLength (b : Boundary FTy Clause) (name : String) : Bool :=
 #guard (comparedPairs (whole.substRow through.args) [] []).length == 1
 #guard (comparedPairs ((parts "destination" "source").substRow through.args) [] []).length == 6
 
+/-- The slot can be any populated source or free destination slot.
+The formal has no second effect for this argument. -/
+def slotWrite (p : Place) (i : Nat) : ComparedPart :=
+  { argument := "source", place := p.below [Layout.slots, i], writes := true,
+    declared := some { path := [], selection := .window "filled" } }
+
+def lengthWrite (p : Place) : ComparedPart :=
+  { argument := "source", place := p.below [Layout.len], writes := true,
+    declared := some { path := [], selection := .measure "len" } }
+
+theorem slot_length (p : Place) (i : Nat) :
+    (slotWrite p i).compatible (lengthWrite p) = true ∧
+    (lengthWrite p).compatible (slotWrite p i) = true ∧
+    { slotWrite p i with place := p, writes := false, support := true }.compatible (lengthWrite p) = true := by
+  have slot : Branch p [] Layout.slots [i] (slotWrite p i) := ov_covers_refl _
+  have len : Branch p [] Layout.len [] (lengthWrite p) := ov_covers_refl _
+  exact ⟨window_compatible slot len (by decide), window_compatible len slot (by decide),
+    window_compatible (u := Layout.slots) (xs := [i]) (by exact ⟨rfl, rfl⟩) len (by decide)⟩
+
+-- A redirected length write onto the slot cannot use the same reasoning.
+#guard !(slotWrite (pl "v") 0).compatible
+  { lengthWrite (pl "v") with place := (pl "v").below [Layout.slots, 0] }
+
 end BoundAppend
 
 end ComparedCalls
