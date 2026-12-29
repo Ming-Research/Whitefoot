@@ -64,6 +64,5 @@ theorem operation_exit (h : Here R src m prior s f strand fn s0 st inputs)
   · have plain : e.src.caller = none := by rw [source]; exact h.caller
     dsimp only [y]
     rw [SPt.of_plain plain]
-    rfl
 
 end Kernel.DescribeProof.InPlaceCalls
