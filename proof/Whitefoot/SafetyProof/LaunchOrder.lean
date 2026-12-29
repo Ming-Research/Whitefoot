@@ -65,7 +65,15 @@ structure SiteInputs (c : Started SiteCode) (env : Env) (J : Judges Q) (r : Laun
 
 def Ordered (m : Machine SourcePt) : Prop := ¬ Race m.trace ∧ HandlesInOrder m
 
-theorem SiteInputs.step (h : SiteInputs c env J r) {src : StepSource}
+/-- The destination is inspected for cells, waits and row locality. Only
+strict predecessors supply the judgments at launches. -/
+theorem orderFromLaunches {src : StepSource}
+    (choice : PermittedLaunches c env J r.views (Machine.start c))
+    (formed : SitesFormed c.code) (views : ViewsHaveTheirMembers c.code J r.views)
+    (names : ReaderNames c.code.base.params c.code.base.source) (plain : c.start.CallerPlain)
+    (cells : CellsStandIn c env r.views (launchDenotes r) m)
+    (waits : WaitsInViewIn c J (viewsAt c r.views m) env m)
+    (rows : RowsStayLocalIn c env m)
     (reach : Reaches c env (Machine.start c) u) (edge : stepAt c env u src = some m)
     (previous : Ordered u) (past : Before c env (AtLaunch c env J r) m)
     (covered : CoveredIn (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m)
@@ -73,15 +81,22 @@ theorem SiteInputs.step (h : SiteInputs c env J r) {src : StepSource}
   have sound := launchesSeparateAt (m := m) (r := r) fun l => (past.atLaunch l).1
   have positions := launchWordsApartAt (m := m) (r := r)
     (fun l => (past.atLaunch l).1) (fun l => (past.atLaunch l).2)
-  have fits := siteCode_launchesFitAt h.formed h.views (launchDenotes r)
-    (h.cells u m src reach previous.1 edge) positions
-  have waits := h.waits u m src reach previous.1 edge
-  have rows := h.places u m src reach previous.1 edge
+  have fits := siteCode_launchesFitAt formed views (launchDenotes r)
+    cells positions
   have tails := firstFramesMakeNoTail c env r.views u m src reach previous.1 edge
-  have copies := siteCode_copiesUnnamed (c := c) h.names h.plain h.places u m src reach previous.1 edge
+  have copies := siteCode_copiesUnnamedIn (c := c) names plain rows
   exact orderStep reach edge previous.1 previous.2 sound
-    (LaunchViews.permittedChoice_viewsAt h.choice (reach.tail edge)) (siteCode_startArgsAreValues c.code)
+    (LaunchViews.permittedChoice_viewsAt choice (reach.tail edge)) (siteCode_startArgsAreValues c.code)
     covered positions ⟨fits, waits⟩ rows tails copies counts now
+
+theorem SiteInputs.step (h : SiteInputs c env J r) {src : StepSource}
+    (reach : Reaches c env (Machine.start c) u) (edge : stepAt c env u src = some m)
+    (previous : Ordered u) (past : Before c env (AtLaunch c env J r) m)
+    (covered : CoveredIn (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m)
+    (counts : Before c env HandlesCountedIn m) (now : HandlesCountedIn m) : Ordered m := by
+  exact orderFromLaunches h.choice h.formed h.views h.names h.plain
+    (h.cells u m src reach previous.1 edge) (h.waits u m src reach previous.1 edge)
+    (h.places u m src reach previous.1 edge) reach edge previous past covered counts now
 
 /-- The conclusion retained from an earlier history. -/
 structure Prior (c : Started SiteCode) (env : Env) (J : Judges Q) (r : LaunchReading SourcePt Q T)
@@ -91,16 +106,32 @@ structure Prior (c : Started SiteCode) (env : Env) (J : Judges Q) (r : LaunchRea
   ordered : Ordered m
   launch : AtLaunch c env J r m
 
+/-- Order the incoming edge from an untaken prefix, without a premise on
+any other successor of a race-free machine. -/
+theorem orderedAtEdge {src : StepSource}
+    (choice : PermittedLaunches c env J r.views (Machine.start c))
+    (formed : SitesFormed c.code) (views : ViewsHaveTheirMembers c.code J r.views)
+    (names : ReaderNames c.code.base.params c.code.base.source) (plain : c.start.CallerPlain)
+    (reach : Reaches c env (Machine.start c) u) (edge : stepAt c env u src = some m)
+    (past : Before c env (Prior c env J r) m)
+    (cells : CellsStandIn c env r.views (launchDenotes r) m)
+    (waits : WaitsInViewIn c J (viewsAt c r.views m) env m)
+    (rows : RowsStayLocalIn c env m) (now : HandlesCountedIn m) : Ordered m := by
+  have old := past u m src reach edge (.refl _)
+  exact orderFromLaunches choice formed views names plain cells waits rows reach edge old.ordered
+    (fun _ _ _ a b d => (past _ _ _ a b d).launch)
+    (LaunchAccesses.coveredAfterNone reach edge old.none)
+    (fun _ _ _ a b d => (past _ _ _ a b d).counted) now
+
 /-- The last edge may itself take permission. Only the count at its
 destination has to be supplied in addition to the earlier results. -/
 theorem SiteInputs.advance (h : SiteInputs c env J r) {src : StepSource}
     (reach : Reaches c env (Machine.start c) u) (edge : stepAt c env u src = some m)
     (past : Before c env (Prior c env J r) m) (now : HandlesCountedIn m) : Ordered m := by
-  have old := past u m src reach edge (.refl _)
-  exact h.step reach edge old.ordered
-    (fun _ _ _ a b d => (past _ _ _ a b d).launch)
-    (LaunchAccesses.coveredAfterNone reach edge old.none)
-    (fun _ _ _ a b d => (past _ _ _ a b d).counted) now
+  have free := (past u m src reach edge (.refl _)).ordered.1
+  exact orderedAtEdge h.choice h.formed h.views h.names h.plain reach edge past
+    (h.cells u m src reach free edge) (h.waits u m src reach free edge)
+    (h.places u m src reach free edge) now
 
 /-- Use the exact incoming edge of the supplied history. -/
 theorem SiteInputs.arrival (h : SiteInputs c env J r) {xs : List (Machine SourcePt)}
