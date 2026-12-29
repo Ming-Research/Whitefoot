@@ -922,25 +922,31 @@ theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : 
       rcases hs with ⟨h1, _⟩ | ⟨_, _, he, _⟩ | ⟨_, _, _, _, parent, hpar, test⟩ | ⟨_, _, _, _, h1, _⟩
       · rw [hcap] at h1; cases h1
       · rw [hn] at he; cases he
-      · cases proj : t.projection with
+      · have covers := option_any_mono (g := fun x : Place => x.covers q) (fun x hx => (Bool.and_eq_true_iff.1
+          (show numberAt σ S t.projection.isSome t.path.isEmpty parent (pathTy σ baseTy t.path) (.ref q ks) q x = true from hx)).1) test
+        obtain ⟨q0, hk, hcov⟩ := knownAt_of (path := t.path) (memo' := evalAll σ v st) (fun _ _ => rfl) covers
+        have led := leadsTo_of hl hpar hk hcov
+        cases proj : t.projection with
         | none =>
-          have covers := option_any_mono (g := fun x : Place => x.covers q) (fun x hx => (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1
-            (show numberAt σ S t.projection.isSome t.path.isEmpty parent (pathTy σ baseTy t.path) (.ref q ks) q x = true from hx)).1).2) test
-          obtain ⟨q0, hk, hcov⟩ := knownAt_of (path := t.path) (memo' := evalAll σ v st) (fun _ _ => rfl) covers
-          have lead := leadsTo_of hl hpar hk hcov (fun c hc => by rw [proj] at hc; cases hc)
+          have lead := led (fun c hc => by rw [proj] at hc; cases hc)
           simpa [proj] using lead
         | some c =>
           rw [proj] at test hpar
           change contentIn (evalAll σ v st) c = some parent at hpar
           obtain ⟨x, found, check⟩ := (Option.any_eq_true _ _).1 test
-          have empty := List.isEmpty_iff.1 (show t.path.isEmpty = true from
-            (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 check).1).1)
-          rw [empty] at found check
-          have eq : p = x := Option.some.inj found
-          subst x
-          obtain ⟨w, hw, _⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 check).2
-          change EntriesWord.saved σ (some p) (some parent) (some baseTy) (.ref q ks) = some w at hw
-          simp [hpar, hw]
+          cases emp : t.path.isEmpty with
+          | true =>
+            have empty := List.isEmpty_iff.1 emp
+            rw [empty] at found check
+            have eq : p = x := Option.some.inj found
+            subst x
+            obtain ⟨w, hw, _⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 check).2
+            change EntriesWord.saved σ (some p) (some parent) (some baseTy) (.ref q ks) = some w at hw
+            simp [hpar, hw]
+          | false =>
+            rw [emp] at check
+            have lead := led (fun _ _ => Held.holds_range (numberAt_inside check))
+            simpa [proj] using lead
       · rw [hcap] at h1; cases h1
     | false =>
       simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]

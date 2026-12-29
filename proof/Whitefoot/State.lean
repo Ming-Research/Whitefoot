@@ -922,8 +922,8 @@ map is a place of the root's version a write may name, so `HeaderLoc.names` leav
 both out. -/
 def RefTarget.placed (t : RefTarget) (σ : StateSetting) (l : HeaderLoc) (base : Option Place) (parent : Option Held)
     (ty : Option σ.Ty) (w : Option Owned) (at_ : Option σ.Ty) (p : Place) : Bool :=
-  let keys := (parent.map Held.selectors).getD []
   if t.entriesLength then
+    let keys := (parent.map Held.selectors).getD []
     let src : RangeSource := ⟨t.root, "", t.projection, []⟩
     l.root == t.root && l.entriesLength && t.path.shape == l.path.shape &&
       (at_.any fun a => σ.sameTy a (σ.int 64 false)) &&
@@ -936,7 +936,7 @@ def RefTarget.placed (t : RefTarget) (σ : StateSetting) (l : HeaderLoc) (base :
        | _, _, _, _ => false) ||
       (t.lengths && l.root == t.root && l.cover && l.mode.isNone && l.suffix.isEmpty && t.path.shape == l.path.shape &&
         (at_.any fun a => σ.sameTy a (σ.int 64 false)) &&
-        (src.numberUnder σ base parent (some (.ref p keys)) at_ ty w [] t.path).isSome)
+        (src.numberUnder σ base parent (some (.ref p [])) at_ ty w [] t.path).isSome)
 
 /-- The places a reference holds: its own, or the elements of its run. -/
 def heldPlaces : Held → List Place
@@ -1011,7 +1011,7 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
     es.all fun p => (t.leadsTo σ idx base parent (tyOf t.ver) p && t.inSlot σ idx base parent (tyOf t.ver) p) &&
       t.placed σ l base parent (tyOf t.ver) (contentValue memo t.ver) (referent.bind σ.element) p
   | .saved l, .ref p ks =>
-    (if t.entriesLength && t.projection.isSome then
+    (if t.entriesLength && (t.path.isEmpty && t.projection.isSome) then
       t.projection.isSome == parent.isSome &&
         (EntriesWord.saved σ base parent (tyOf t.ver) (.ref p ks)).isSome
     else t.leadsTo σ idx base parent (tyOf t.ver) p) &&

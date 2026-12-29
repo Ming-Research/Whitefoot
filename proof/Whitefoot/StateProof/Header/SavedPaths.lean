@@ -515,7 +515,7 @@ variable {tyOf tyOf' : String → Option σ.Ty} {ty : σ.Ty} {t t' : RefTarget} 
 /-- A reference to one place refers at or below the place its target's path
 names. -/
 theorem sourceAt_below (hpar : ParentAt proj p parent) (hin : parentIn memo proj p = some parent) {q : Place}
-    {ks : List Place} (owned : t.entriesLength = true → proj = none)
+    {ks : List Place} (owned : t.entriesLength = true → proj = none ∨ t.path ≠ [])
     (h : SourceAt memo tyOf S proj p baseTy ty t (.ref q ks)) : PlaceBelow memo S proj p baseTy t q := by
   have same_parent : ∀ {g}, parentIn memo proj p = some g → g = parent := fun h1 =>
     Option.some.inj (h1.symm.trans hin)
@@ -534,14 +534,28 @@ theorem sourceAt_below (hpar : ParentAt proj p parent) (hin : parentIn memo proj
     · exact Or.inr ⟨he, h2⟩
   · exact h2
   · have covers := option_any_mono (g := fun x : Place => x.covers q) (fun x hx => (Bool.and_eq_true_iff.1
-      (Bool.and_eq_true_iff.1 (show numberAt σ S _ _ _ _ (.ref q ks) q x = true from hx)).1).2) h2
+      (show numberAt σ S _ _ _ _ (.ref q ks) q x = true from hx)).1) h2
     obtain ⟨q0, hk, hcov⟩ := knownAt_of (memo' := memo) (fun _ _ => rfl) covers
     have eq := same_parent h1
     rw [eq] at hk
     have within : p.covers q = true := covers_trans (known_covers hpar hk) hcov
     refine ⟨_, hin, ⟨q0, hk, hcov⟩, fun r => ?_⟩
-    rw [owned hn]
-    simp [RangeSource.versionPath, within, guard]
+    rcases hpar with ⟨none_, _⟩ | ⟨c, b, es, ks', some_, run, _⟩
+    · rw [none_]
+      simp [RangeSource.versionPath, within, guard]
+    · have steps : t.path.isEmpty = false := by
+        rcases owned hn with none_ | steps
+        · rw [some_] at none_
+          cases none_
+        · exact Bool.eq_false_iff.2 fun h => steps (List.isEmpty_iff.1 h)
+      obtain ⟨x, _, check⟩ := (Option.any_eq_true _ _).1 h2
+      rw [some_, steps, eq, run] at check
+      have inside : (es.any fun e => e.covers q) = true := numberAt_inside check
+      obtain ⟨e, mem, below⟩ := List.any_eq_true.1 inside
+      rw [some_, run]
+      cases found : es.find? fun e => e.covers q with
+      | none => exact absurd below (List.find?_eq_none.1 found e mem)
+      | some e' => simp [RangeSource.versionPath, found]
   · rcases h4 with ⟨b, es, ks', rfl, hrun, _⟩ | ⟨q', ks', rfl, g, h5, ⟨q0, h6, h7⟩, h8⟩
     · obtain ⟨_, _, g, h5, ⟨q0, h6, h7⟩, _, h8⟩ := hrun
       rcases selected_covers h3 with ⟨_, _, he, _⟩ | ⟨_, _, _, e, he, hm, hc⟩
@@ -561,7 +575,8 @@ theorem sourceAt_saved (hl : StateLaws σ) (hpar : ParentAt proj p parent) (hin 
     (same : SamePath (contentIndex memo') (contentIndex memo) t'.path P1)
     {l : HeaderLoc} (saves : t'.capture = .saved l) (mode : l.mode = t.capture.mode?) (root : t'.root = t.root)
     (marked : t.entriesLength = true →
-      (t'.entriesLength = true ∧ t.capture ≠ .plain ∧ P2 = []) ∨ (t'.entriesLength = false ∧ proj = none))
+      (t'.entriesLength = true ∧ t.capture ≠ .plain ∧ P2 = []) ∨
+        (t'.entriesLength = false ∧ (proj = none ∨ t.path ≠ [])))
     (unmarked : t.entriesLength = false → t'.entriesLength = false)
     (h : SourceAt memo tyOf S proj p baseTy ty t g) : SourceAt memo' tyOf' S proj p baseTy ty t' g := by
   have parents : ∀ {x}, parentIn memo proj p = some x → x = parent := fun h1 => Option.some.inj (h1.symm.trans hin)
@@ -597,7 +612,7 @@ theorem sourceAt_saved (hl : StateLaws σ) (hpar : ParentAt proj p parent) (hin 
       cases num : t.entriesLength with
       | false => exact unmarked num
       | true => exact Bool.eq_false_iff.2 fun h1 => exact_ ⟨num, h1⟩
-    have owned : t.entriesLength = true → proj = none := fun num => by
+    have owned : t.entriesLength = true → proj = none ∨ t.path ≠ [] := fun num => by
       rcases marked num with h1 | h1
       · rw [ordinary] at h1; cases h1.1
       · exact h1.2

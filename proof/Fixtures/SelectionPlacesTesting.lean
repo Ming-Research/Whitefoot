@@ -428,26 +428,30 @@ private def counted (borrow : String) : List String := [s!"let before = &{borrow
   (inner.map fun (names, wrap, borrow, _) => (borrow, judged names (wrap (measured borrow) ++ ["return 9_u64;"])))
   (inner.map fun (_, _, borrow, _) => (borrow, "2", []))
 
+private def round (first next : List String) : List String :=
+  first ++ ["let seen = 0_u64;", "for @each (k in 0_u64..2_u64) {", "  set seen = length^;"] ++ next.map ("  " ++ ·) ++
+    ["}", "return seen;"]
+private def taken (borrow : String) : List String := [s!"let before = &{borrow};", "let length = &before^.len;"]
+private def again (borrow : String) : List String := [s!"let fresh = &{borrow};", "set length = &fresh^.len;"]
+
 /-- Lengths a header saves, of maps that lie below the elements of a parameter: by two positions,
-with a branch, of entries, by two fields of the element, and the parameter's own length beside
-one of a map below its entry. The first round reads the first length, the second the other. -/
+in an entry, and by two fields of an element. The first round reads the first length, the second the other. -/
 private def savedInner : List (List String × List String × String) :=
-  let round := fun (first : List String) (next : List String) =>
-    first ++ ["let seen = 0_u64;", "for @each (k in 0_u64..2_u64) {", "  set seen = length^;"] ++ next.map ("  " ++ ·) ++
-      ["}", "return seen;"]
-  let taken := fun borrow => [s!"let before = &{borrow};", "let length = &before^.len;"]
-  let again := fun borrow => [s!"let fresh = &{borrow};", "set length = &fresh^.len;"]
   [(["tables", "first", "second", "i", "j"], round (taken "tables^[i][first^]") (again "tables^[j][second^]"), "1"),
    (["tables", "first", "second", "i", "j"], round (taken "tables^[i][second^]") (again "tables^[j][first^]"), "2"),
    (["grid", "first", "second"],
       within "grid^[0_u64]" "table" (round (taken "table^[first^]") (again "table^[second^]")) ++ ["return 9_u64;"], "1"),
    (["states", "first", "second", "i", "j"],
-      round (taken "states^[i].users[first^]") (again "states^[j].other[second^]"), "1"),
-   (["grid", "first"], round ["let length = &grid^.len;"]
-      (within "grid^[0_u64]" "table" (again "table^[first^]")), "2")]
+      round (taken "states^[i].users[first^]") (again "states^[j].other[second^]"), "1")]
 
 #eval OwnFixture.expectEq "saved lengths of what entries and runs hold"
   (savedInner.map fun (names, body, _) => judged names body) (savedInner.map fun (_, _, n) => (n, []))
+
+-- A saved name that may be the length of a parameter itself or one of a map below its entries has no
+-- location the header can give: that parameter's version does not hold its own length. It is refused.
+#eval OwnFixture.expectEq "a parameter's own length saved beside one below it"
+  ([[], within "grid^[0_u64]" "table" (again "table^[first^]")].map fun next =>
+    (lacks ["grid", "first"] (round ["let length = &grid^.len;"] next)).isEmpty) [true, false]
 
 /-- The programs above with another number in `length` from its binding on: the state tells it. -/
 private def otherLength (borrow : String) (names : List String) (wrap : List String → List String) : Bool :=
