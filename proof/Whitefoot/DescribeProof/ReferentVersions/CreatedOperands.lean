@@ -71,10 +71,12 @@ theorem ChosenOperand.made (laws : StateLaws σ) (wf : WF S) {act : Act σ}
     (ok : ∀ x ∈ ts, TargetOk S x) {tg : RefTarget}
     (one : ts.filter (RefTarget.selected u (evalAll σ u S)) = [tg])
     (target : ∀ h, tg.given σ u (evalAll σ u S) S.tyOf name = some h → OperandTarget S u tg h) :
+    (S.perform act).has name = true ∧
     ChosenOperand (S.perform act) w name := by
   obtain ⟨q, wt⟩ := perform_quiet laws wf act formed quiet
   have isVal : (S.perform act).isVal name = true :=
     isVal_iff.2 ⟨_, _, node?_of_mem (wf_parts wt.wellFormed).1 node, rfl⟩
+  refine ⟨has_of_isVal isVal, ?_⟩
   intro h content
   have given := given_of_node wf.wellFormed wt.wellFormed q.adds.nodes node (output.2 name isVal).symm ok one content
   have okt := ok tg (List.mem_filter.mp (by rw [one]; exact List.mem_cons_self : tg ∈ ts.filter _)).1
@@ -90,6 +92,7 @@ theorem ChosenOperand.form (laws : StateLaws σ) (wf : WF S) {extent : Option Te
     (formed : (Act.form name root path t extent : Act σ).formedIn S = true)
     (cover : CoversUnder σ S a u) (output : ActOutput S (.form name root path t extent) u w)
     (took : w.took = u.took) (place : w.place = u.place) :
+    (S.perform (.form name root path t extent)).has name = true ∧
     ChosenOperand (S.perform (.form name root path t extent)) w name := by
   have tests := formed
   simp only [Act.formedIn, Bool.and_eq_true] at tests
@@ -204,6 +207,7 @@ theorem ChosenOperand.formRange (laws : StateLaws σ) (wf : WF S) {sel : Capture
     (output : ActOutput S (.formRange name len root path t sel e) u w)
     (took : w.took = u.took) (place : w.place = u.place)
     (plain : PlainParameters S) :
+    (S.perform (.formRange name len root path t sel e)).has name = true ∧
     ChosenOperand (S.perform (.formRange name len root path t sel e)) w name := by
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed'
@@ -235,7 +239,10 @@ theorem ChosenOperand.slice (laws : StateLaws σ) (wf : WF S) {mode : RangeMode}
     (formed : (Act.slice name len ref mode lo hi t e : Act σ).formedIn S = true)
     (cover : CoversUnder σ S a u) (taken : ActTaken σ S u a b (.slice name len ref mode lo hi t e))
     (output : ActOutput S (.slice name len ref mode lo hi t e) u w)
-    (took : w.took = u.took) (place : w.place = u.place) (parent : OperandAt S u (S.canon ref)) :
+    (took : w.took = u.took) (place : w.place = u.place) (parent : S.readsVal ref = true →
+      S.placesKnown ref = true → ((S.tyOf (S.canon ref)).bind σ.referent).isSome = true →
+      OperandAt S u (S.canon ref)) :
+    (S.perform (.slice name len ref mode lo hi t e)).has name = true ∧
     ChosenOperand (S.perform (.slice name len ref mode lo hi t e)) w name := by
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed'
@@ -284,6 +291,19 @@ theorem ChosenOperand.slice (laws : StateLaws σ) (wf : WF S) {mode : RangeMode}
       selected_alike (u := u) (w := u) wf.wellFormed wf.wellFormed wt.wellFormed (fun _ h => h) q.adds.nodes
         (fun _ _ => rfl) rfl (ok x hx), filter_changed changed, empty] at given
     cases given
+  have parent := parent isRef known (by
+    cases list : S.targetsOf S.nodes.length ref with
+    | nil => rw [list] at some_; cases some_
+    | cons x rest =>
+      have mem : x ∈ S.targetsOf S.nodes.length ref := by rw [list]; exact List.mem_cons_self
+      have ok := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp each x mem)).1
+      unfold State.sliceFormed at ok
+      split at ok
+      · rw [sameTy_some laws (Bool.and_eq_true_iff.mp ok).2, Option.bind_some, refers]
+        rfl
+      · obtain ⟨_, eq, _⟩ := (Option.any_eq_true _ _).mp ok
+        rw [eq]
+        rfl)
   obtain ⟨tg, mem, one, old⟩ := parent.source wf isRef content live
   obtain ⟨ver, hr⟩ := Option.isSome_iff_exists.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp each tg mem)).2
   have isSlice : S.sliceTarget (S.canon ref) mode (S.canon lo) (S.canon hi) tg = some { tg with
@@ -346,7 +366,10 @@ theorem ChosenOperand.refPart (laws : StateLaws σ) (wf : WF S)
     (formed : (Act.refPart name ref path t : Act σ).formedIn S = true)
     (cover : CoversUnder σ S a u) (taken : ActTaken σ S u a b (.refPart name ref path t))
     (output : ActOutput S (.refPart name ref path t) u w)
-    (took : w.took = u.took) (place : w.place = u.place) (parent : OperandAt S u (S.canon ref)) :
+    (took : w.took = u.took) (place : w.place = u.place) (parent : S.readsVal ref = true →
+      S.placesKnown ref = true → ((S.tyOf (S.canon ref)).bind σ.referent).isSome = true →
+      OperandAt S u (S.canon ref)) :
+    (S.perform (.refPart name ref path t)).has name = true ∧
     ChosenOperand (S.perform (.refPart name ref path t)) w name := by
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed'
@@ -357,11 +380,24 @@ theorem ChosenOperand.refPart (laws : StateLaws σ) (wf : WF S)
       (S.partTarget (S.canon ref) (path.canonical S.canon)))) t).nodes
     rw [addValue_new_nodes _ _ _ _ (fresh_name fresh).new]
     exact List.mem_cons_self
-  obtain ⟨_, nodes, _, _, _, selected, _, selectors, _⟩ := id taken
+  obtain ⟨_, nodes, _, _, _, selected, found, selectors, _⟩ := id taken
   obtain ⟨new, present⟩ := Option.isSome_iff_exists.mp (nodes _ node (fresh_name fresh).new).1
   change contentIn (evalAll σ u (S.perform (.refPart name ref path t))) name = some new at present
   rw [present, Option.map_some] at selectors
   obtain ⟨g, content, _⟩ := Option.map_eq_some_iff.mp selectors.symm
+  have parent := parent isRef known (by
+    unfold throughReadPlace at found
+    rcases orElse_cases found with eq | eq
+    · obtain ⟨_, _, _, _, typed, refers, _⟩ := through_parts eq
+      rw [typed, Option.bind_some, refers]
+      rfl
+    · dsimp only at eq
+      obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp eq
+      obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp eq
+      obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp eq
+      obtain ⟨_, typed, _⟩ := Option.bind_eq_some_iff.mp eq
+      rw [typed]
+      rfl)
   obtain ⟨tg, mem, one, old⟩ := parent.source wf isRef content (by rw [selected]; simp)
   have formedOne := List.all_eq_true.mp each tg mem
   rw [Bool.and_eq_true] at formedOne
