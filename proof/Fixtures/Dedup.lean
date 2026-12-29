@@ -1497,10 +1497,6 @@ def pairDeduped : Rows := pairTwice.put (0, 1) fun a =>
   copyRow [v a "x", v a "y"] [v a "y", v a "x"] (0, 2)
 
 #guard exitOf (run pairTwice) == some 2
-#eval exitOf (run pairDeduped)
-#guard exitOf (run (pairTwice.put (0, 1) fun a =>
-  .read (v a "x") fun x => .read (v a "y") fun y =>
-    .write (v a "y") x (.write (v a "x") y (.finish (.goto (0, 2))))) ) == some 2
 #guard exitOf (run pairDeduped) == some 2
 
 /-! ## (d) A row that computes with its activation's number -/
