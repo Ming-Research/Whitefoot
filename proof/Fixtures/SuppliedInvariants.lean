@@ -84,9 +84,9 @@ def holds (b : Bool) : Bool :=
   clauses.all fun e => decideStated model.toRelSetting (frame b) (e.atResult "r").1
 
 -- The same payload type with its ordinary invariant needs only its binder.
-def scoped : StateSetting := { model with carriedClause := tCarried }
+def scopedModel : StateSetting := { model with carriedClause := tCarried }
 
-#guard (carriedUnformed scoped T.pair).isEmpty
+#guard (carriedUnformed scopedModel T.pair).isEmpty
 #guard !(carriedUnformed model T.pair).isEmpty
 #guard closeInfo.clausesFormed && clauses.length == 1
 #guard selected false && selected true
