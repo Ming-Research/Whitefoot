@@ -144,6 +144,6 @@ private def selectionChecks : Bool :=
   CallWrites.selectionSurvives holder [state] ⟨none, []⟩ ⟨[1], .atomicEnd obj, [1], false⟩
 
 #guard selectionChecks
-#print axioms Kernel.CallWrites.Begun.selection
+#print axioms Kernel.CallWrites.ReadyArgs.selection
 
 end OwnTail

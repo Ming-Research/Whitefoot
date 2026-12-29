@@ -175,6 +175,27 @@ theorem Begun.root {w : Ongoing R} {before : Store} {args : List (String × Held
   rw [h.stored]
   exact bindArgs_lookup _ _ _ h.distinct mem
 
+/-- Evidence at the first running frame. Cleanup can remove the preceding
+activation and change unrelated roots between binding and readiness. -/
+structure ReadyArgs (w : Ongoing R) (m₁ : Machine P) (before : Store) (args : List (String × Held)) : Prop where
+  under : w.At m₁
+  first : w.first.val = w.call.act.2
+  reached : R.Reached m₁
+  running : ∃ (y : Strand P) (g : Frame P), RunningFrame R.code R.env m₁ w.call.strand y g ∧ g.act = w.call.act
+  root : ∀ {x v}, (x, v) ∈ args → m₁.store.root? (.binding w.call.act x) = some v
+  valid : ∀ x v ts, (x, v) ∈ args → v.targets = some ts → refValid m₁.trace (.binding w.call.act x) = true
+  selected : ∀ {x v ts}, (x, v) ∈ args → v.targets = some ts → ∀ p ∈ ts, w.Old p.root →
+    m₁.store.root? p.root = before.root? p.root
+
+theorem Begun.ready {w : Ongoing R} {before : Store} {args : List (String × Held)}
+    (h : Begun w m₁ before args) : ReadyArgs w m₁ before args := by
+  refine ⟨h.under, h.first, h.reached, h.running, fun mem => h.root mem, h.valid, ?_⟩
+  intro x v ts mem targets p hp old
+  rw [h.stored]
+  refine bindArgs_other _ _ _ _ fun z eq => ?_
+  rw [eq] at old
+  exact Ongoing.young (w := w) (a := w.call.act) (x := z) (Nat.le_refl _) old
+
 /-- The binding event is in the entry history. The suffix is exactly
 the trace added since that history, including the last row. -/
 structure ContractSelection (entry finish : History) (r : Root) (ts : List Place)
@@ -186,8 +207,8 @@ structure ContractSelection (entry finish : History) (r : Root) (ts : List Place
 
 /-- A contract keeps the original selection even when the physical holder
 has been dropped. The last frame may bind the same name to another place. -/
-theorem Begun.selection {w : Ongoing R} {before store : Store} {args : List (String × Held)}
-    {evs : List RowEvent} {ctl : Control P} (h : Begun w m₁ before args)
+theorem ReadyArgs.selection {w : Ongoing R} {before store : Store} {args : List (String × Held)}
+    {evs : List RowEvent} {ctl : Control P} (h : ReadyArgs w m₁ before args)
     (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs ctl)
     {x : String} {v : Held} {ts : List Place} (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
@@ -214,6 +235,28 @@ theorem Begun.selection {w : Ongoing R} {before store : Store} {args : List (Str
 binding is the one the activation began with, once its last row has run, where
 no place its written paths select lies strictly above what the reference
 selects, or at or above its range's base or a key set it depends on. -/
+theorem ReadyArgs.kept {w : Ongoing R} {before store : Store} {args : List (String × Held)} {evs : List RowEvent}
+    {ctl : Control P} (h : ReadyArgs w m₁ before args)
+    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs ctl)
+    (ours : f.act = w.call.act)
+    {x : String} {v : Held} {ts : List Place} (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
+    (targets : ∀ c, w.chosen c → ∀ q ∈ ts, machineRel.properPrefix c q = false)
+    (support : ∀ c, w.chosen c → ∀ q ∈ v.support.places, c.covers q = false) :
+    (∃ i, lastBind (n.afterRow w.call.strand store evs).trace (.binding w.call.act (entryName x)) =
+        some (i, ts, v.support)) ∧
+      refValid (n.afterRow w.call.strand store evs).trace (.binding w.call.act (entryName x)) = true := by
+  obtain ⟨_, events, whole, spared⟩ := h.under.through_same h.reached path reach run res ours
+  obtain ⟨_, _, run₁, act⟩ := h.running
+  obtain ⟨roots, places⟩ := h.under.passed_old h.first h.reached run₁ act (h.root passed) ht
+  obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt h.reached _ v ts (h.root passed) ht
+  have through := Ongoing.valid_through (w := w) (.inr ⟨x, rfl⟩) roots places targets support events bound
+    (h.valid _ v ts passed ht) spared
+  rw [whole]
+  exact ⟨⟨i, through.1⟩, through.2⟩
+
+/-- Ordinary calls can also use the direct path before identifying the
+running activation. -/
 theorem Begun.kept {w : Ongoing R} {before store : Store} {args : List (String × Held)} {evs : List RowEvent}
     {ctl : Control P} (h : Begun w m₁ before args)
     (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)

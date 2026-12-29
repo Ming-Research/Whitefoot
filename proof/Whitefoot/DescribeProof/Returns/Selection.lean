@@ -177,7 +177,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
   have lastRun : RunningFrame (R.started src start received) env n s under lastFrame :=
     ⟨newest_reached (soFar_before so returns.before).execution, alive, returns.running, noPending, mode', tailFrames⟩
   obtain ⟨endStore, endEvents, ran, _⟩ := returns.row
-  obtain ⟨offset, point⟩ := begun.point path.above lastOwned lastRun ran lastAct
+  obtain ⟨offset, point⟩ := begun.ready.point path.above lastOwned lastRun ran lastAct
   refine ⟨gives, declared, comparison.1, ⟨_, _, h.runs.1 lastFrame.point fa offset point⟩,
     comparison.2.1, ?_, bound.distinct,
     ⟨under, n, later, next, y, f, returns, segment.starts, step, firstRun, rfl, lastAct, bound, fresh, path⟩,

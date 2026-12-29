@@ -265,8 +265,8 @@ theorem occupied_of {tc : TypeCells Ty} {store : Store} {rt : Root → Option Ty
     exact EntriesTyped.occupied (all q hq).fits
 
 /-- The frame of the activation's last row is at a point of its body. -/
-theorem Begun.point {w : Ongoing R} {before store : Store} {args : List (String × Held)} {evs : List RowEvent}
-    {ctl : Control P} (h : Begun w m₁ before args) (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n)
+theorem ReadyArgs.point {w : Ongoing R} {before store : Store} {args : List (String × Held)} {evs : List RowEvent}
+    {ctl : Control P} (h : ReadyArgs w m₁ before args) (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n)
     (reach : R.Reached n) (run : RunningFrame R.code R.env n w.call.strand st f)
     (res : R.result n st f = .ok store evs ctl) (ours : f.act = w.call.act) :
     ∃ j, R.nodeOf f.point = some (w.call.fn, j) := by
@@ -280,8 +280,8 @@ theorem Begun.point {w : Ongoing R} {before store : Store} {args : List (String 
 
 /-- At the original depth, the running frame is the last replacement
 of this call. The number can equal the original one. -/
-theorem Begun.current {w : Ongoing R} {before : Store} {args : List (String × Held)}
-    (h : Begun w m₁ before args) (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n)
+theorem ReadyArgs.current {w : Ongoing R} {before : Store} {args : List (String × Held)}
+    (h : ReadyArgs w m₁ before args) (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n)
     (reach : R.Reached n) (run : RunningFrame R.code R.env n w.call.strand st f)
     (depth : st.frames.length = w.below.length + 1) :
     ∃ k le, (w.atNumber k le).At n ∧ f.act = (w.atNumber k le).call.act := by
@@ -298,19 +298,15 @@ theorem Begun.current {w : Ongoing R} {before : Store} {args : List (String × H
 /-- What the activation does to a root there before it: from the store it begins
 over to the one its last row leaves, writes under the places the call's
 written paths select. A place none of them lies strictly above keeps a value. -/
-theorem Begun.edits_above {w : Ongoing R} {before store : Store} {args : List (String × Held)}
-    {evs : List RowEvent} {ctl : Control P} (h : Begun w m₁ before args)
+theorem ReadyArgs.edits_above {w : Ongoing R} {before store : Store} {args : List (String × Held)}
+    {evs : List RowEvent} {ctl : Control P} (h : ReadyArgs w m₁ before args)
     (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs ctl) (empty : ctl.pendingDest = [])
-    (current : ∃ k le, (w.atNumber k le).At n ∧ f.act = (w.atNumber k le).call.act) {q : Place} (older : w.Old q.root) (there : before.holds q = true) :
+    (current : ∃ k le, (w.atNumber k le).At n ∧ f.act = (w.atNumber k le).call.act) {q : Place} (older : w.Old q.root) (there : before.holds q = true)
+    (same : m₁.store.root? q.root = before.root? q.root) :
     FrameStep.Edits (WritesUnder.Under w.chosen) q.root before store ∧
       (Spared w.chosen q → store.holds q = true) := by
   obtain ⟨k, le, atEnd, ours⟩ := current
-  have same : m₁.store.root? q.root = before.root? q.root := by
-    rw [h.stored]
-    refine bindArgs_other _ _ _ _ fun z eq => ?_
-    rw [eq] at older
-    exact Ongoing.young (w := w) (a := w.call.act) (x := z) (Nat.le_refl _) older
   have present : m₁.store.holds q = true := by
     unfold Store.holds at there ⊢
     rw [FrameStep.get?_of_root same]
@@ -341,13 +337,18 @@ theorem Begun.edits {w : Ongoing R} {before store : Store} {args : List (String 
     FrameStep.Edits (WritesUnder.Under w.chosen) q.root before store ∧
       (Spared w.chosen q → store.holds q = true) := by
   obtain ⟨atEnd, _⟩ := h.under.through h.reached path reach run res
-  exact h.edits_above path.above reach run res rfl ⟨_, Nat.le_refl _, atEnd, ours⟩ older there
+  have same : m₁.store.root? q.root = before.root? q.root := by
+    rw [h.stored]
+    refine bindArgs_other _ _ _ _ fun z eq => ?_
+    rw [eq] at older
+    exact Ongoing.young (w := w) (a := w.call.act) (x := z) (Nat.le_refl _) older
+  exact h.ready.edits_above path.above reach run res rfl ⟨_, Nat.le_refl _, atEnd, ours⟩ older there same
 
 /-- Reconstruct the original reference from the original write selection.
 Only the written parameters need a separate typing proof at the end of
 the suffix. No binding of the initial frame is needed there. -/
-theorem Begun.fits_of_written {w : Ongoing R} {before store : Store} {args : List (String × Held)} {rt : Root → Option Ty}
-    {evs : List RowEvent} {ctl : Control P} (h : Begun w m₁ before args) (checked : Checked w before args rt)
+theorem ReadyArgs.fits_of_written {w : Ongoing R} {before store : Store} {args : List (String × Held)} {rt : Root → Option Ty}
+    {evs : List RowEvent} {ctl : Control P} (h : ReadyArgs w m₁ before args) (checked : Checked w before args rt)
     (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs ctl) (empty : ctl.pendingDest = [])
     (current : ∃ k le, (w.atNumber k le).At n ∧ f.act = (w.atNumber k le).call.act) {x : String} {t : Ty} {v : Held} {ts : List Place}
@@ -367,12 +368,9 @@ theorem Begun.fits_of_written {w : Ongoing R} {before store : Store} {args : Lis
   refine ⟨value.fits ranged, ?_⟩
   obtain ⟨old, _⟩ := h.under.passed_old h.first h.reached run₁ act₁ (h.root passed) ht
   -- Each target of the passed reference, by its root.
-  have consts : ConstantsKept.ConstsSame before store := by
-    have first : ConstantsKept.ConstsSame before m₁.store := by
-      rw [h.stored]
-      exact ConstantsKept.bindArgs_consts _ _ _
-    refine (first.trans (reaches_kept (CallScope.reaches_of_above path)
-      (reaches_keeps_constants h.reached.2.2.1).2).consts).trans ?_
+  have consts : ConstantsKept.ConstsSame m₁.store store := by
+    refine (reaches_kept (CallScope.reaches_of_above path)
+      (reaches_keeps_constants h.reached.2.2.1).2).consts.trans ?_
     unfold Realized.result at res
     exact ConstantsKept.execRow_consts _ _ res
   have law : LawfulCells R.tc := CountRows.cells_lawful reach
@@ -380,9 +378,10 @@ theorem Begun.fits_of_written {w : Ongoing R} {before store : Store} {args : Lis
       (typedAt R.tc before rt T q = true ∨ wordTyped R.tc before rt T q = true) →
       holdsFitExcept R.tc store T q [] = true := by
     intro q hq T fit kind
+    have same := h.selected passed ht q hq (old q hq)
     by_cases constant : ∃ c, q.root = .constant c
     · obtain ⟨c, eq⟩ := constant
-      exact FitEdit.fit_of_same (FrameStep.get?_of_root (by rw [eq]; exact consts c)) fit
+      exact FitEdit.fit_of_same (FrameStep.get?_of_root (by rw [eq] at same ⊢; exact (consts c).trans same)) fit
     have fixed : ∀ c, q.root ≠ .constant c := fun c eq => constant ⟨c, eq⟩
     have older := old q hq
     have present : before.holds q = true := by
@@ -392,7 +391,7 @@ theorem Begun.fits_of_written {w : Ongoing R} {before store : Store} {args : Lis
       rfl
     have spared : Spared w.chosen q :=
       fun c hc => protected_of_proper (targets c hc q hq)
-    obtain ⟨whole', stays⟩ := h.edits_above path reach run res empty current older present
+    obtain ⟨whole', stays⟩ := h.edits_above path reach run res empty current older present same
     have holds := stays spared
     have holes : Holes R.tc rt w.chosen q.root
         (written m₁.store w.body w.call.act q.root) before store := by
@@ -445,8 +444,8 @@ theorem Begun.fits_of_written {w : Ongoing R} {before store : Store} {args : Lis
 
 /-- **What a reference an activation was passed selects is of its parameter's
 type**, as the activation begins and once its last row has run. -/
-theorem Begun.segment_fits {w : Ongoing R} {before store : Store} {args : List (String × Held)} {rt : Root → Option Ty}
-    {evs : List RowEvent} {ctl : Control P} (h : Begun w m₁ before args) (checked : Checked w before args rt)
+theorem ReadyArgs.segment_fits {w : Ongoing R} {before store : Store} {args : List (String × Held)} {rt : Root → Option Ty}
+    {evs : List RowEvent} {ctl : Control P} (h : ReadyArgs w m₁ before args) (checked : Checked w before args rt)
     (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs ctl) (empty : ctl.pendingDest = [])
     (ours : f.act = w.call.act) {x : String} {t : Ty} {v : Held} {ts : List Place}
@@ -484,14 +483,14 @@ theorem Begun.fits {w : Ongoing R} {before store : Store} {args : List (String �
     (param : (x, t, BindMode.ref) ∈ w.body.params) (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
     (targets : ∀ c, w.chosen c → ∀ q ∈ ts, machineRel.properPrefix c q = false) :
     selFitsExcept R.tc before [] t v.sel? = true ∧ selFitsExcept R.tc store [] t v.sel? = true := by
-  exact h.segment_fits checked path.above reach run res rfl ours param passed ht targets
+  exact h.ready.segment_fits checked path.above reach run res rfl ours param passed ht targets
 
 /-- **What a reference parameter was passed is valid when the activation
 returns**, and a place it names holds a value as the activation begins and at
 its return, where no written place is above what the reference needs. -/
-theorem Begun.returned {w : Ongoing R} {before store : Store} {args : List (String × Held)} {rt : Root → Option Ty}
-    {evs : List RowEvent} {out : List Owned} (h : Begun w m₁ before args) (checked : Checked w before args rt)
-    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+theorem ReadyArgs.returned {w : Ongoing R} {before store : Store} {args : List (String × Held)} {rt : Root → Option Ty}
+    {evs : List RowEvent} {out : List Owned} (h : ReadyArgs w m₁ before args) (checked : Checked w before args rt)
+    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = w.call.act) {x : String} {t : Ty} {v : Held} (param : (x, t, BindMode.ref) ∈ w.body.params)
     (held : m₁.store.root? (.binding w.call.act x) = some v)
@@ -505,8 +504,8 @@ theorem Begun.returned {w : Ongoing R} {before store : Store} {args : List (Stri
   have clear := apart u ts two ht
   refine ⟨?_, fun q ks eq => ?_⟩
   · rw [ours]
-    exact (h.kept path reach run res two ht (fun c hc => (clear c hc).1) fun c hc => (clear c hc).2).2
-  obtain ⟨first, last⟩ := h.fits checked path reach run res ours param two ht fun c hc => (clear c hc).1
+    exact (h.kept path reach run res ours two ht (fun c hc => (clear c hc).1) fun c hc => (clear c hc).2).2
+  obtain ⟨first, last⟩ := h.segment_fits checked path reach run res rfl ours param two ht fun c hc => (clear c hc).1
   obtain ⟨y₁, g₁, run₁, act₁⟩ := h.running
   have older := (h.under.passed_old h.first h.reached run₁ act₁ (h.root two) ht).1
   subst eq
@@ -514,19 +513,15 @@ theorem Begun.returned {w : Ongoing R} {before store : Store} {args : List (Stri
   simp only [Held.sel?, selFitsExcept] at first last
   obtain ⟨a, there⟩ := EntriesTyped.occupied first
   obtain ⟨b, after⟩ := EntriesTyped.occupied last
-  have same : m₁.store.root? q.root = before.root? q.root := by
-    rw [h.stored]
-    refine bindArgs_other _ _ _ _ fun z eq => ?_
-    have old := older q (List.mem_singleton_self q)
-    rw [eq] at old
-    exact Ongoing.young (w := w) (a := w.call.act) (x := z) (Nat.le_refl _) old
+  have same := h.selected two (show (Held.ref q ks).targets = some [q] by rfl) q
+    (List.mem_singleton_self q) (older q (List.mem_singleton_self q))
   rw [FrameStep.get?_of_root same, there, after]
   exact ⟨rfl, rfl⟩
 
 /-- A parameter that holds a reference as the activation begins is a reference
 parameter. -/
-theorem Begun.reference {w : Ongoing R} {before : Store} {args : List (String × Held)} {rt : Root → Option Ty}
-    (h : Begun w m₁ before args) (checked : Checked w before args rt) {x : String} {t : Ty} {mode : BindMode}
+theorem ReadyArgs.reference {w : Ongoing R} {before : Store} {args : List (String × Held)} {rt : Root → Option Ty}
+    (h : ReadyArgs w m₁ before args) (checked : Checked w before args rt) {x : String} {t : Ty} {mode : BindMode}
     (param : (x, t, mode) ∈ w.body.params) {v : Held} (held : m₁.store.root? (.binding w.call.act x) = some v)
     (refers : ∀ a, v ≠ .owned a) : mode = .ref := by
   cases mode with

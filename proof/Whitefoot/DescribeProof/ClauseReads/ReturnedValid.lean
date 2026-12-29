@@ -17,7 +17,7 @@ EFF-5's comparison at a call (`call_sides`), and what the implementation
 establishes at the start (`DescribePremises.entryReads`). So chapter 7 gives
 that the reference is valid when the activation returned and that its place
 holds a value, as the activation began and at its return
-(`CallWrites.Begun.returned`), and the store of an activation's entry is that of
+(`CallWrites.ReadyArgs.returned`), and the store of an activation's entry is that of
 the machine it began in (`entry_begins`).
 
 `returnedReferencesValid` is `ReturnedReferencesValid`.
@@ -78,10 +78,10 @@ exits read through, from how it began and what its maker checked. -/
 private theorem returned_of (h : StaticPremises w permits src env start received)
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     {W : CallWrites.Ongoing (w.realized src env start received)} {n₁ n : Machine SourcePt} {before store : Store}
-    {args : List (String × Held)} {rt : Root → Option R.BodyTy} (begun : CallWrites.Begun W n₁ before args)
+    {args : List (String × Held)} {rt : Root → Option R.BodyTy} (begun : CallWrites.ReadyArgs W n₁ before args)
     (checked : CallWrites.Checked W before args rt) {under : Strand SourcePt} {k : Frame SourcePt}
     {evs : List RowEvent} {rs : List Owned}
-    (path : CallWrites.DirectPath (w.realized src env start received).code (w.realized src env start received).env W.call.strand
+    (path : ReachesAbove (w.realized src env start received).code (w.realized src env start received).env W.call.strand
       W.call.depth n₁ n) (reach : (w.realized src env start received).Reached n)
     (running : RunningFrame (w.realized src env start received).code (w.realized src env start received).env n
       W.call.strand under k)
@@ -102,7 +102,7 @@ private theorem returned_of (h : StaticPremises w permits src env start received
   letI := R.bodyTypes src
   -- The function the activation runs, in the three views.
   have body : (R.bodies src)[W.call.fn]? = some W.body := begun.under.body
-  obtain ⟨j, point⟩ := begun.point path.above reach running res ours
+  obtain ⟨j, point⟩ := begun.point path reach running res ours
   have fname : f.name = w.views.name W.call.fn := (h.callees.functions k.point W.call.fn j point).source f hf name
   obtain ⟨boundary, of_name, params, _⟩ := ViewsProof.body_view h.ownership.views.agree body
   have of_f : boundaryOf (R.functions src) f.name = some boundary := by
@@ -189,7 +189,7 @@ theorem returned_valid {m : Machine SourcePt} (h : LandsAt w permits src env sta
     rw [depth] at path
     have reach₀ := ownedₙ.earlier (.refl _) reach
     obtain ⟨b, body, _⟩ := reach₀.2.2.2.2.2
-    exact returned_of h.static code (CallWrites.start_begun reach₀ body) (CallWrites.start_checked reach₀ body) path ownedₙ
+    exact returned_of h.static code (CallWrites.start_begun reach₀ body).ready (CallWrites.start_checked reach₀ body) path.above ownedₙ
       running res act hf name entered owed ht through param apart
       (fun boundary of_name _ p _ _ rd hrd eq u ts given targets place chosen =>
         h.entryReads b body boundary of_name rd hrd u ts (by rw [eq]; exact given) targets place chosen)
@@ -202,7 +202,7 @@ theorem returned_valid {m : Machine SourcePt} (h : LandsAt w permits src env sta
     obtain ⟨pos, begun, checked, clear⟩ :=
       CallWrites.call_checked from_ (ownedₙ.earlier from_.next_reached.2.2.1 (CallScope.reaches_of_above path.above))
         pending₀ mode₀ stack row point caller atNode last called body
-    refine returned_of h.static code begun checked path ownedₙ running res act hf name entered owed ht through param apart
+    refine returned_of h.static code begun.ready checked path.above ownedₙ running res act hf name entered owed ht through param apart
       (fun boundary' of' i' p' hi mode' rd hrd eq u ts given targets => ?_) root refers
     obtain rfl := Option.some.inj (of_name.symm.trans of')
     obtain ⟨i, position, read⟩ := compared i' p' hi mode' rd hrd eq
