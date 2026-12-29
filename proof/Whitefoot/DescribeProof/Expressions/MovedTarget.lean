@@ -111,7 +111,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- After a row took the target of an in-place update, each access it attempts
 is a read or takes a value, at a place apart from the target. -/
-theorem marked_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
+theorem marked_apart (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) {acc : Access} {value : Option Held}
     (starts : d.row.attempt d.st.reach = .access acc value) {a : Access} (mem : a ∈ RowEvent.accesses d.events)

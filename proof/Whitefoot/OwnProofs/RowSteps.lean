@@ -949,7 +949,7 @@ theorem RowWhole.out (d : RowWhole C P Ty) : d.R.outAt d.fn d.j = some d.output 
   have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
   have eqi := Option.some.inj (Option.some.inj
     ((pass.atNode hj).before.symm.trans (Realized.ins_of_stateAt d.body d.state)))
-  have left := Realized.outAt_of (R := d.R) d.body (pass.atNode hj).after
+  have left := SeqRun.outAt_of (R := d.R) d.body (pass.atNode hj).after
   rw [left, d.output_after]
   simp only [Joins.output, eqi, d.atNode, Option.getD_some]
   exact congrArg some (Joins.passEvents_fst _ _ _)
@@ -1032,7 +1032,7 @@ private theorem StepRow.output_after :
   have hj := (List.getElem?_eq_some_iff.mp s.atNode).1
   have eqi := Option.some.inj (Option.some.inj
     ((pass.atNode hj).before.symm.trans (Realized.ins_of_stateAt s.body s.state)))
-  have eqo := Option.some.inj (s.out.symm.trans (Realized.outAt_of (R := s.R) s.body (pass.atNode hj).after))
+  have eqo := Option.some.inj (s.out.symm.trans (SeqRun.outAt_of (R := s.R) s.body (pass.atNode hj).after))
   have eq : s.output = (passEvents (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j) s.input s.node.evs).1 := by
     simpa only [Joins.output, eqi, s.atNode, Option.getD_some] using eqo
   exact eq.trans (Joins.passEvents_fst _ _ _)
@@ -1280,7 +1280,7 @@ end
 it takes, some of them still to prove. In particular, no invariant of all reached machines
 is assumed: the running frame's map of its target identities is a
 hypothesis of the statement, as are both invariants at the machines before
-the row, and `Realized.StepFrom` supplies them. The typed
+the row, and `SeqRun.StepFrom` supplies them. The typed
 position of each valid holder at the row's end is `RowSelected`'s, and the
 shape of what it selects `RowHeldFit`'s. -/
 theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTargetsFit)

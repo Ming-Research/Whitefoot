@@ -46,13 +46,12 @@ theorem oneRun {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine
 /-- The established ownership interface can consume the rows and
 transports on just the steps that were taken. -/
 theorem onRun {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
-    {ms : Nat → Machine P} {n : Nat} (static : R.Static)
-    (rows : ∀ i, i < n → R.RealizesAt (ms i))
+    {ms : Nat → Machine P} {n : Nat} (static : R.run.Static)
+    (rows : ∀ i, i < n → R.run.RealizesAt (ms i))
     (edges : ∀ i, i < n → ∀ src, stepAt R.code R.env (ms i) src = some (ms (i + 1)) →
-      R.Carries (ms i) src (ms (i + 1))) :
-    RealizesOn (fun m => ∃ i < n, m = ms i)
-      (fun u s v => ∃ i < n, u = ms i ∧ v = ms (i + 1) ∧ stepAt R.code R.env u s = some v)
-      R.code R.env R.tc R.pr R.prog R.nodeOf R.val := by
+      R.run.Carries (ms i) src (ms (i + 1))) :
+    R.run.RealizesOn (fun m => ∃ i < n, m = ms i)
+      (fun u s v => ∃ i < n, u = ms i ∧ v = ms (i + 1) ∧ stepAt R.code R.env u s = some v) := by
   apply static.realizes
   · rintro _ ⟨i, hi, rfl⟩
     exact rows i hi

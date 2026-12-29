@@ -228,7 +228,7 @@ theorem called_logs (h : DescribePremises w permits src env start received)
         (row.last n1 (made :: earlier) (sub1.trans before) (Nat.lt_succ_self _) g row.own)
     · have away : ¬ strand.atHost := ready_away row.ready found
       exact absurd ((record_kept reached found mine
-        (not_supplied (R := w.realized src env start received) found away step) step
+        (not_supplied (R := (w.realized src env start received).run) found away step) step
         running).trans found) stays
 
 /-- The edge whose acts evaluate the arguments of a call made at the point of a
@@ -290,7 +290,7 @@ theorem moved_called (h : DescribePremises w permits src env start received)
   have took := (sourceRow_take plain (by rw [named]; exact found_fn h.reads hf) named stands
     (CallEdges.symEdges_later stands (List.ne_nil_of_mem here)) takes.1 takes.2).taken ran calls
   have straight : strand.reach.redirect = [] := by
-    have none_ : strand.redirect = [] := ((reached_strands (h.runsAt free reach).owned.1.1 reach).2.2 strand
+    have none_ : strand.redirect = [] := ((reached_strands (h.runsAt free reach).owned.1.1 (h.runsAt free reach).owned.1.2.2.1).2.2 strand
       (List.mem_of_find?_eq_some running)).redirect
     unfold Strand.reach
     split <;> exact none_
@@ -324,7 +324,7 @@ theorem moved_in_place (h : DescribePremises w permits src env start received)
   have took := Takes.walk (W := withExpr (Q := SourcePt) (R.params src) (R.source src) g.readAct scope fuel x) takes
     walk
   have straight : strand.reach.redirect = [] := by
-    have none_ : strand.redirect = [] := ((reached_strands (h.runsAt free reach).owned.1.1 reach).2.2 strand
+    have none_ : strand.redirect = [] := ((reached_strands (h.runsAt free reach).owned.1.1 (h.runsAt free reach).owned.1.2.2.1).2.2 strand
       (List.mem_of_find?_eq_some running)).redirect
     unfold Strand.reach
     split <;> exact none_
@@ -394,7 +394,7 @@ theorem call_recorded (h : DescribePremises w permits src env start received)
     {s : StrandId} {act : ActId} {p q : SPt} {a a1 a2 : ArrivalAt (R.setting src)} {args : SValuation → Prop}
     (ended : R.CallEnded src s act ms p q a a1 args a2) {pre post : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p pre info post) :
-    ∃ made last : Machine SourcePt, (w.realized src env start received).Reached made ∧ a.store = made.store ∧
+    ∃ made last : Machine SourcePt, (w.realized src env start received).run.Reached made ∧ a.store = made.store ∧
       a.history = R.history src made.trace ∧ a2.history = R.history src last.trace ∧
         Recorded pre act a made last := by
   obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, within, row, rfl, rfl, ends, _,
@@ -455,7 +455,7 @@ theorem call_recorded (h : DescribePremises w permits src env start received)
   | inPlace _ callee targs done own r noCall noJoin here _ is _ =>
     rw [InPlaceCalls.goes_on noJoin]
     subst is
-    refine ⟨afterRow_grows record, FrameSteps.row_unbound (R := w.realized src env start received) (u := done) reached s
+    refine ⟨afterRow_grows record, FrameSteps.row_unbound (R := (w.realized src env start received).run) (u := done) reached s
       (in_place_unbound here) act, fun r ver p mem at_ => ?_⟩
     obtain ⟨held, there⟩ := moved_in_place h free reach row.ready here into mem (placed at_)
     exact row_logged record (List.prefix_refl _) there
