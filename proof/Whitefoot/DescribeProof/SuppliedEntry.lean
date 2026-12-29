@@ -182,7 +182,7 @@ theorem replacement_node {m n : Machine SourcePt} {s : StrandId} {g : Frame Sour
     (installed : Replaced (R.started src entryStart received) m n s g ps) :
     ∃ i, w.nodeOf g.point = some (i, 0) := by
   cases installed with
-  | @tail _ _ _ _ _ _ entry args rel row _ _ =>
+  | @tail _ _ _ _ _ entry args rel row _ _ =>
     obtain ⟨_, _, _, real⟩ := row.realized runs
     have enters : Entering (.tail entry args rel) entry args := .inr (.inr ⟨rel, rfl⟩)
     obtain ⟨i, node, _⟩ := entering_names enters real

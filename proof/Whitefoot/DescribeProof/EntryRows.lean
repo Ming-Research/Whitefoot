@@ -339,6 +339,48 @@ theorem row_bound {w : Witness R} {permits : HostPermits} {made : Machine Source
       h.source row.ran new x,
     valid (PlaceFrame.reached h.reaches).1⟩
 
+private theorem replacement_bound {w : Witness R} {permits : HostPermits} {made installed : Machine SourcePt}
+    {s : StrandId} {g : Frame SourcePt} {ps : List Pending}
+    (runs : RunsAt w permits src env entryStart received made)
+    (replacement : Replaced (R.started src entryStart received) made installed s g ps) :
+    ∃ st f callers store events args rel,
+      RanRow (R.started src entryStart received) made s st f callers store events (.tail g.point args rel) ∧
+      g.dests = f.dests ∧ ¬ FrameStep.Allocated made g.act ∧ Bound installed store g.act args := by
+  have fresh := EntryRecords.transfer_fresh replacement
+  cases replacement with
+  | @tail _ _ _ _ _ entry args rel row stored valid =>
+    obtain ⟨_, _, _, real⟩ := row.realized runs
+    have enters : Entering (.tail entry args rel) entry args := .inr (.inr ⟨rel, rfl⟩)
+    have distinct := entering_distinct runs.source.1.2.2.2.2.2.2.2.2.1 enters real
+    have bounds := (PlaceFrame.reached runs.reaches).2.2
+    have bound := row_bound runs row distinct (fun mem => Nat.lt_irrefl _ (bounds.number _ mem)) stored valid
+    exact ⟨_, _, _, _, _, _, _, row, rfl, fresh, bound⟩
+
+/-- Recover the actual argument row and its immediate binding store from
+the path to first readiness. The suffix includes the installation step so
+that intervening turns cannot change which argument evaluation is used.
+Only the installation store is claimed to be exactly the bound store. -/
+theorem clearing_bound {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {y : Strand SourcePt} {g : Frame SourcePt}
+    (path : Clearing (R.started src entryStart received) env g m prior y)
+    (h : LandsAt w permits src env entryStart received m)
+    (ex : Execution (R.started src entryStart received) env (m :: prior)) :
+    ∃ made earlier installed st f callers store events args rel,
+      (installed :: made :: earlier) <:+ (m :: prior) ∧ (made :: earlier) <:+ prior ∧
+      RanRow (R.started src entryStart received) made y.id st f callers store events (.tail g.point args rel) ∧
+      g.dests = f.dests ∧ ¬ FrameStep.Allocated made g.act ∧ Bound installed store g.act args := by
+  induction path with
+  | installed _ _ _ replacement =>
+    have runs := h.earlier ex (List.suffix_refl _)
+    obtain ⟨_, _, _, _, _, _, _, facts⟩ := replacement_bound runs replacement
+    exact ⟨_, _, _, _, _, _, _, _, _, _, List.suffix_refl _, List.suffix_refl _, facts⟩
+  | more _ _ _ _ same _ ih =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, sub, before, ran, dests, fresh, bound⟩ :=
+      ih (h.earlier ex (List.suffix_refl _)).toLandsAt (execution_tail ex).2
+    rw [same]
+    exact ⟨_, _, _, _, _, _, _, _, _, _, sub.trans (List.suffix_cons _ _),
+      before.trans (List.suffix_cons _ _), ran, dests, fresh, bound⟩
+
 /-- At a described machine, a strand that executes a row next has a traced
 arrival and a state of the symbolic code at its point. -/
 theorem ready_state {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env entryStart received)
