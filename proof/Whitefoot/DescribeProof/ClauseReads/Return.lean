@@ -78,14 +78,14 @@ theorem constants_after (reads : R.Reads src) {env : Env} {start : EntryStart} {
 in the machine in which the callee's body ended (`PassedThere`): the reference
 the callee was passed is still valid, and what it names holds what its type
 says, in the store before the call and in the one after it. The predicate selects the callees under consideration. -/
-def PassedAtReturn (R : Reader) (src : SourceProgram) (of : String → Prop) (prior : List (Machine SourcePt)) :
+def PassedAtReturn (R : Reader) (src : SourceProgram) (of : SourcePt → String → Prop) (prior : List (Machine SourcePt)) :
     Prop :=
   ∀ s act made earlier g strand store events entry passed dests resume,
     CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume) →
     ∀ q before after (info : CallInfo (R.setting src)) st (a1 a2 : ArrivalAt (R.setting src))
     inputs args params v,
     SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after →
-    of info.callee →
+    of entry info.callee →
     R.stateAt src (SPt.of g.point) = some st →
     R.Traced src s act (made :: earlier) (SPt.of g.point) (R.reading src made earlier s g) inputs →
     ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
@@ -115,7 +115,8 @@ theorem returnReads_of_passed (reads : R.Reads src) (laws : StateLaws (R.setting
     (code : CodeFormed (R.setting src) (R.symbolic src) (R.derives src)) {env : Env} {start : EntryStart}
     {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior)) {of : String → Prop}
-    (hosts : HostReadsValues R src of prior) (there : PassedAtReturn R src of prior) :
+    (hosts : HostReadsValues R src of prior) {body : SourcePt → String → Prop}
+    (there : PassedAtReturn R src body prior) (select : ∀ entry fn, of fn → body entry fn) :
     ReturnReadsOf R src of m prior := by
   refine ⟨?_⟩
   intro s act made earlier g strand store events c row q before after info st a1 a2 inputs args params result v into
@@ -152,7 +153,7 @@ theorem returnReads_of_passed (reads : R.Reads src) (laws : StateLaws (R.setting
     refine return_available laws plain shape passed.1 passed.2.1 named ⟨w, held⟩ stand
       (fun e he none_ => (parameter_held formed passed he).1 none_) ?_
     exact there s act made earlier g strand store events entry given_ dests resume row q before after info st a1 a2
-      inputs args params v into source state traced (given fun _ _ h => by cases h) hv covers passed h rs atEnd callee
+      inputs args params v into (select entry _ source) state traced (given fun _ _ h => by cases h) hv covers passed h rs atEnd callee
       atEntry history same
 
 end ClauseReads

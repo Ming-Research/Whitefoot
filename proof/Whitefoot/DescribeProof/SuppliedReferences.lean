@@ -146,6 +146,47 @@ theorem kept_since (h : DescribePremises w permits src env start received)
           preserves_of_apart (apart e he) (show act.1 = s from own) roots
         exact ⟨⟨i, last'⟩, valid'⟩
 
+/-- Validity at both histories and the type of the final contents, for a
+reference of the particular activation the call entered. -/
+theorem kept_at_return (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {n m₀ atEnd : Machine SourcePt} {later before prior : List (Machine SourcePt)}
+    {s : StrandId} {st : Strand SourcePt} {k f₀ : Frame SourcePt} {rs : List Owned}
+    {store₀ : Store} {args : List (String × Held)} {x : String} {v : Held} {ts : List Place}
+    {sig : EntrySig (R.setting src)} {xty : (R.setting src).Ty}
+    (ex : Execution (R.started src start received) env (n :: later))
+    (returns : FrameReturns R src prior s st n later k rs atEnd)
+    (run : RunningFrom (R.code src) env (R.startOf src start) n s st k)
+    (same : k.act = f₀.act) (own₀ : f₀.act.1 = s) (within : (m₀ :: before) <:+ (n :: later))
+    (stays : ∀ u l, (m₀ :: before) <:+ (u :: l) → (u :: l) <:+ (n :: later) →
+      ∃ y ∈ u.strands, ∃ j ∈ y.frames, j.act = f₀.act)
+    (bindings : EntryRows.Bound m₀ store₀ f₀.act args)
+    (given : (x, v) ∈ args) (copy : (entryName x, v) ∈ args) (targets : v.targets = some ts)
+    (keeps : ParameterKept R src env start sig m₀ s f₀.act x xty v) :
+    (R.setting src).refValid (R.history src n.trace) (.binding k.act x) = true ∧
+    (R.setting src).refValid (R.history src atEnd.trace) (.binding k.act (entryName x)) = true ∧
+    ∀ rty q, (R.setting src).referent xty = some rty →
+      captureTyped (R.setting src) rty (sig.ranges.lookup x) m₀.store q v = true →
+      captureTyped (R.setting src) rty (sig.ranges.lookup x) atEnd.store q v = true := by
+  have ex₀ := execution_suffix _ m₀ before ex within
+  obtain ⟨reached₀, _⟩ := (h.runsAt free (newest_reached ex₀)).owned
+  have bound : ∀ y, (y, v) ∈ args → m₀.store.root? (.binding f₀.act y) = some v := fun y mem => by
+    rw [bindings.stored]
+    exact bindArgs_lookup _ _ _ bindings.distinct mem
+  have recorded : ∀ y, y = x ∨ y = entryName x → (∃ i, lastBind m₀.trace (.binding f₀.act y) = some (i, ts, v.support)) ∧
+      refValid m₀.trace (.binding f₀.act y) = true := by
+    intro y hy
+    have mem : (y, v) ∈ args := by rcases hy with rfl | rfl <;> assumption
+    obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt reached₀ _ _ _ (bound y mem) targets
+    exact ⟨⟨i, last⟩, bindings.valid y v ts mem targets⟩
+  obtain ⟨since, all⟩ := kept_since h free ex own₀ (StackOrder.targetsAt reached₀ (bound x given) targets)
+    keeps.kept recorded stays later n within (List.suffix_refl _) returns.ready.1
+  obtain ⟨store, events, row, rfl⟩ := returns.row
+  rw [same]
+  have end_ := keeps.atEnd n st k store events rs since run same row
+  exact ⟨(h.validity _ _).1.trans (all x (.inl rfl)).2,
+    (h.validity _ _).1.trans (end_.1.2 (all _ (.inr rfl)).2), end_.2⟩
+
 end DescribeProof.SuppliedReferences
 
 open DescribeProof DescribeProof.SuppliedReferences in
@@ -178,23 +219,12 @@ theorem suppliedReferencesValid :
   obtain rfl : s₀ = s := by rw [← own₀, ← own, same]
   -- its entry bound the reference
   obtain ⟨v, ts, given, copy, targets⟩ := entered.references x xty param
-  have bound : ∀ y, (y, v) ∈ args → m₀.store.root? (.binding f₀.act y) = some v := fun y mem => by
-    rw [entered.bound.stored]
-    exact bindArgs_lookup _ _ _ entered.bound.distinct mem
-  have recorded : ∀ y, y = x ∨ y = entryName x → (∃ i, lastBind m₀.trace (.binding f₀.act y) = some (i, ts, v.support)) ∧
-      refValid m₀.trace (.binding f₀.act y) = true := by
-    intro y hy
-    have mem : (y, v) ∈ args := by rcases hy with rfl | rfl <;> assumption
-    obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt reached₀ _ _ _ (bound y mem) targets
-    exact ⟨⟨i, last⟩, entered.bound.valid y v ts mem targets⟩
-  have keeps := h.keeps m₀ _ st₀ f₀ _ _ _ _
+  refine (kept_at_return (sig := sig) (xty := xty) h free so'.execution returns run same own₀ entered.within entered.stays entered.bound
+    given copy targets ?_).imp_right And.left
+  exact h.keeps m₀ _ st₀ f₀ _ _ _ _
     ⟨entered.run.began, entered.run.entry, entered.run.first, .refl _, entered.run.began, rfl, entered.run.first,
-      entered.run.declared, entered.run.meets⟩ q p acts info after into callee x xty v param reads (bound x given)
-  obtain ⟨since, all⟩ := kept_since h free so'.execution own₀ (StackOrder.targetsAt reached₀ (bound x given) targets)
-    keeps.kept recorded entered.stays later n entered.within (List.suffix_refl _) live
-  obtain ⟨store, events, row, rfl⟩ := returns.row
-  rw [same]
-  refine ⟨(h.validity _ _).1.trans (all x (.inl rfl)).2, (h.validity _ _).1.trans ?_⟩
-  exact (keeps.atEnd n st k store events rs since run same row).1.2 (all _ (.inr rfl)).2
+      entered.run.declared, entered.run.meets⟩ q p acts info after into callee x xty v param reads (by
+        rw [entered.bound.stored]
+        exact bindArgs_lookup _ _ _ entered.bound.distinct given)
 
 end Kernel
