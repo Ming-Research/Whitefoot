@@ -77,10 +77,13 @@ theorem selected : execRow {} (select getOld) base [] = result base 7 ∧
   rw [left, right]
   let acc := (xs.map fun x => RowEvent.access { kind := .read, place := x.1 } none) ++
     [.access { kind := .read, place := element } none]
+  unfold getOld
+  simp only [execRow]
   change execRow {} (select (finalRow (u8 5) found)) base acc = _ ∧
     execRow {} (select (finalRow (u8 9) found)) varied acc = _
   rw [(h.select apart known (prefix_run (finalRow (u8 5) found)) acc).1,
     (h.select apart known (prefix_run (finalRow (u8 9) found)) acc).2]
+  simp only [finalRow, execRow]
   exact ⟨rfl, rfl⟩
 
 example : ¬ Known {} xs (base.setRoot offset.root (some (.owned (u8 0)))) := by

@@ -20,7 +20,7 @@ theorem law : Family.Lawful byte (.op (u8 0) add) := by
     change add (add (u8 i) (u8 j)) (u8 k) = add (u8 i) (add (u8 j) (u8 k))
     simp only [sum, Nat.mod_add_mod, Nat.add_mod_mod, Nat.add_assoc]
   · rintro _ _ ⟨i, _, rfl⟩ ⟨j, _, rfl⟩
-    exact (sum i j).trans (by rw [Nat.add_comm, sum])
+    exact (sum i j).trans ((by rw [Nat.add_comm] : u8 ((i + j) % 256 : Nat) = u8 ((j + i) % 256 : Nat)).trans (sum j i).symm)
   · rintro _ ⟨i, hi, rfl⟩
     exact (sum 0 i).trans (by rw [Nat.zero_add, Nat.mod_eq_of_lt hi])
 
@@ -47,10 +47,52 @@ def init : Option Bool → Machine Pt
   | some b => { launch with store := (launch.store.put middle.cell
       (some (.owned (u8 (if b then 9 else 4))))).getD launch.store }
 
+def target := below h [0]
+def readEvent (p : Place) : RowEvent := .access {kind := .read, place := p} none
+def events := [readEvent (v act "h"), readEvent (v act "k"), readEvent (v act "x"),
+  readEvent target, RowEvent.access {kind := .write, place := target} none]
+def written (i : Option Bool) :=
+  ((init i).store.put target (some (.owned (u8 6)))).getD (init i).store
+
+theorem row (i : Option Bool) :
+    execRow {} (Code.rowAt script (1, 0) act) (init i).store [] =
+      .ok (written i) events (.ret []) := by
+  change execRow {} (through act "h" fun p => index (v act "k") fun k =>
+    .read (v act "x") fun x => match x with
+    | .owned x => ElementCells.change (below p [k]) (add · x) done
+    | _ => .outside "not a value") (init i).store [] = _
+  have read (p : Place) (x : Held) (live : ({kind := .read, place := p} : Access).defined (init i).store [] = true)
+      (val : (init i).store.get? p = some x) (k : Held → Row Pt) (acc : List RowEvent) :
+      execRow {} (.read p k) (init i).store acc =
+      execRow {} (k x) (init i).store (acc ++ [readEvent p]) := by
+    rw [execRow]
+    have redir : p.redirectBy ({} : StrandReach).redirect = p := rfl
+    simp only [redir, live, val, readEvent]
+  have hr := read (v act "h") (.ref h []) (by rcases i with _ | (_ | _) <;> rfl)
+    (by rcases i with _ | (_ | _) <;> rfl)
+  have kr := read (v act "k") (.owned (u8 0)) (by rcases i with _ | (_ | _) <;> rfl)
+    (by rcases i with _ | (_ | _) <;> rfl)
+  have xr := read (v act "x") (.owned (u8 1)) (by rcases i with _ | (_ | _) <;> rfl)
+    (by rcases i with _ | (_ | _) <;> rfl)
+  have old := read (below h [(0 : Int).toNat]) (.owned (u8 5)) (by rcases i with _ | (_ | _) <;> rfl)
+    (by rcases i with _ | (_ | _) <;> rfl)
+  simp only [through, hr, index, kr, u8, xr, ElementCells.change, old, done]
+  rw [execRow]
+  rcases i with _ | (_ | _) <;> rfl
+
+def moved (i : Option Bool) := (({ init i with store := written i } : Machine Pt).emit []
+  (events.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses events)
+
 def out (i : Option Bool) : Machine Pt :=
-  match stepStrand script env (init i) [] with
-  | .next m _ => m
-  | _ => init i
+  (((moved i).emit [] (activationEnd (moved i) act)).dropActivation act).setStrand
+    {member with steps := 1, frames := [caller]}
+
+theorem raw_step (i : Option Bool) : stepStrand script env (init i) [] = .next (out i) [] := by
+  have go : stepStrand script env (init i) [] = rowStep script env (init i) {member with steps := 1} := by
+    rcases i with _ | (_ | _) <;> rfl
+  rw [go]
+  simp only [rowStep, member, Strand.reach, List.isEmpty, ↓reduceIte, row]
+  rcases i with _ | (_ | _) <;> rfl
 
 example : launch.store.placeExists middle.cell = true ∧ launch.store.get? middle.cell = none :=
   ⟨rfl, rfl⟩
@@ -74,8 +116,7 @@ theorem compared : Progress (orderedAt middle byte) some none init out := by
     cases j
     · exact ⟨4, by decide, rfl⟩
     · exact ⟨9, by decide, rfl⟩
-  have raw : ∀ i, stepStrand script env (init i) [] = .next (out i) [] := by
-    rintro (_ | (_ | _)) <;> rfl
+  have raw : ∀ i, stepStrand script env (init i) [] = .next (out i) [] := raw_step
   have same : ∀ i, out i = { out none with store := (out i).store } := by
     rintro (_ | (_ | _)) <;> rfl
   have moves : ∀ x, (orderedAt middle byte).listed x →
