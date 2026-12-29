@@ -27,6 +27,12 @@ for a step generating q, including its full prefix and any page tag. -/
 def directBound (e : Ev T) (q : Query T) : Bool :=
   (writtenOperands e).any fun p => !(boundedIn (fun r => decide (r ≠ q)) p)
 
+/-- A written prefix by itself gives an entry bound only before writes. -/
+def beforeWrites (tc : TypeCells T) (pr : Nat → Query T → Bool) (b : Body T) (j : Nat)
+    (before : List (Ev T)) : Bool :=
+  before.isEmpty || ((analyzeBody tc pr b).pass.ins[j]?.join).any fun entry =>
+    (passEvents (ctxAt tc pr b j) entry before).1.boundWrites.isEmpty
+
 /-- Another sufficient witness is an actual use by the ownership judgment.
 Fix the entering state and the preceding events before withdrawing the
 single answer. In particular indexAtFormationRejection resolves the step's
@@ -46,7 +52,7 @@ def generated (tc : TypeCells T) (pr : Nat → Query T → Bool) (b : Body T) (j
     (q : Query T) : Bool :=
   b.nodes[j]?.any fun node =>
     node.evs.zipIdx.any fun (e, k) =>
-      directBound e q ||
+      (directBound e q && beforeWrites tc pr b j (node.evs.take k)) ||
         (match q with
         | .ltPageCount tag i _ => k != 0 && (writtenOperands e).any fun p =>
             p.steps.contains (.page tag i)

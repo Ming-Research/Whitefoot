@@ -37,12 +37,20 @@ def writesOnly : Body String :=
 
 def yes : Nat → Query String → Bool := fun _ _ => true
 
-def pageAt (b : Body String) (p : RPlace String) :=
+abbrev pageAt (b : Body String) (p : RPlace String) :=
   generated cells yes b 0 (.ltPageCount "small" 0 p) = true
 
 example : pageAt body base := by decide +kernel
 example : ¬ pageAt body other := by decide +kernel
 example : ¬ pageAt writesOnly base := by decide +kernel
+
+-- After the exchange the page of xs is bounded by the entry value of ys.
+def swapped : Body String :=
+  { params := [("xs", "small", .own), ("ys", "small", .own)], locals := [("r", "range", .ref)],
+    nodes := [{ evs := [.swap base other, .formRef "r" page], succ := [], back := none, counted := none }] }
+
+example : pageAt swapped other := by decide +kernel
+example : ¬ pageAt swapped base := by decide +kernel
 
 theorem wrongTag : generated cells yes body 0 (question "large") = false := by decide +kernel
 
