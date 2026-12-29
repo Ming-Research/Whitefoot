@@ -2498,7 +2498,7 @@ theorem CheckedCall.argumentPlaced {G : TargetMap}
   have atNow : argPlaced d.R.tc now (d.R.rootTy d.st.frames now) cb name t z = true := by
     refine Bool.or_eq_true_iff.mpr (.inr ?_)
     cases written : cb.writesParam name with
-    | false => exact Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨by simp, placed⟩))
+    | false => exact Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨by simp [written], placed⟩))
     | true =>
       refine Bool.or_eq_true_iff.mpr (.inl ?_)
       cases z with

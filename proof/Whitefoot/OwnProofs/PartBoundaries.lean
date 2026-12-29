@@ -154,7 +154,7 @@ private theorem compared : rowCompared d.context d.R.prog d.R.nodeOf d.st.frames
   have same : ∀ i, i ≤ (nodeAccesses d.widths d.context d.input pre).length →
       snap d i = h.start.storeBefore d.st.reach d.f.point d.m.store i :=
     fun i le => (h.kept.same i le).symm
-  have sources := here.1.1.2
+  have sources := here.1.1.1.2
   rw [h.split, h.count] at sources
   have formations := (sources_of pre ⟨d.input, 0, 0, []⟩ h.goes same (by
     simp only [Nat.zero_add]
@@ -164,12 +164,23 @@ private theorem compared : rowCompared d.context d.R.prog d.R.nodeOf d.st.frames
   unfold rowCompared
   simp only [Bool.and_eq_true]
   refine ⟨⟨⟨?_, ?_⟩, formations⟩, ?_⟩
-  · refine held_of d.events [] _ fun p a v q eq sa static => ?_
-    obtain ⟨sa', u, static', store, _, held⟩ := h.access eq
-    rw [static] at static'
-    cases static'
-    rw [List.nil_append, store]
-    exact held
+  · refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
+    · refine held_of d.events [] _ fun p a v q eq sa static => ?_
+      obtain ⟨sa', u, static', store, _, held⟩ := h.access eq
+      rw [static] at static'
+      cases static'
+      rw [List.nil_append, store]
+      exact held
+    · have completed := here.1.2
+      rw [h.split] at completed
+      refine completedCrossings_prefix (Nat.le_refl _) ?_ (fun _ _ => rfl)
+        (fun n lt => (same n (by rw [← h.count]; exact Nat.le_of_lt lt)).symm) completed
+      intro n lt
+      rw [h.count] at lt
+      unfold nodeAccesses
+      rw [nodeAccessesFrom_append, List.take_append_of_le_length (Nat.le_of_lt lt),
+        List.getElem?_append_left lt]
+      exact ⟨rfl, rfl⟩
   · refine match_of _ _ _ h.count fun i a sa made_ static => ?_
     obtain ⟨row, s, acc, a', added, next, t, rest, path, move, count, eq⟩ :=
       cut_at h.path (List.getElem?_eq_some_iff.mp made_).1
@@ -209,7 +220,7 @@ private theorem recorded {changed : Root → List Place → RefSupport → Bool}
   have here := d.here
   unfold attemptRealizes at here
   simp only [Bool.and_eq_true] at here
-  have sources := here.1.1.2
+  have sources := here.1.1.1.2
   rw [h.split, h.count] at sources
   have same : ∀ i, i ≤ (nodeAccesses d.widths d.context d.input pre).length →
       snap d i = h.start.storeBefore d.st.reach d.f.point d.m.store i :=

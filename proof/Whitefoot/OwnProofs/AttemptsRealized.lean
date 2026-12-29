@@ -866,8 +866,12 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
     simp only [RowEvent.accesses, List.filterMap_append] at written
     exact variantsHeldTo_of node.evs 0 0 a written
   simp only [attemptRealizes, first, second, third, Bool.true_and]
+  have completed := (Bool.and_eq_true_iff.mp held).2
   cases next : row.attempt st.reach with
-  | finish => rfl
+  | finish =>
+    rw [split, RowEvent.accesses_append] at completed
+    exact Bool.and_eq_true_iff.mpr ⟨completedCrossings_prefix (by simp) (fun _ _ => ⟨rfl, rfl⟩)
+      (fun _ lt => (List.getElem?_append_left lt).symm) (fun _ _ => rfl) completed, rfl⟩
   | outside why =>
     cases row <;> simp [Row.attempt] at next
     simp [execRow] at run'
@@ -882,14 +886,15 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
         RowEvent.accesses acc ++ x :: RowEvent.accesses (bound ++ tail) := by
       rw [parts]
       simp only [RowEvent.accesses, List.filterMap_append, List.filterMap_cons]
-    rw [accesses] at matched
+    rw [accesses] at matched completed
+    refine Bool.and_eq_true_iff.mpr ⟨completedCrossings_attempt here completed, ?_⟩
     obtain ⟨sa, index, same⟩ := accessesMatch_at _ _ _ _ _ matched
     have marked : x.claim = true → sa.isWord = true :=
       marked (RowEvent.accesses acc).length x sa
         (by rw [accesses, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]; rfl) index
     unfold accessesHeld at held
     rw [parts] at held
-    have place := accessesHeld_at acc [] _ held index
+    have place := accessesHeld_at acc [] _ (Bool.and_eq_true_iff.mp held).1 index
     rw [List.nil_append] at place
     rw [here, Option.any_some] at same place
     have kind : x.kind = sa.kind := (matched_kind same).1

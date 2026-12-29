@@ -162,7 +162,7 @@ theorem RowAccess.positions {d : RowRun C P Ty} (x : RowAccess d) :
   simp only [accessHeld, hp] at held
   split at held
   · rename_i sel he
-    obtain ⟨⟨mem, typed⟩, _⟩ := (Bool.and_eq_true_iff.mp held).imp_left Bool.and_eq_true_iff.mp
+    obtain ⟨mem, typed⟩ := heldAddressParts held
     have resolved := RowEdit.fresh_resolves he
     exact ⟨sel, resolved, List.contains_iff_mem.mp mem, he, typed⟩
   · cases held

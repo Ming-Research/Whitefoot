@@ -136,7 +136,7 @@ theorem guardReadsCovered : GuardReadsCovered := by
     (by simp [nodeAt?, body, input, atNode, ctxAt])
   obtain ⟨_, acc, ok⟩ := attempt_checked _ [] header.2 attempts
   simp only [guardRealizes] at ok
-  obtain ⟨w, index, ok⟩ := any_witness ok
+  obtain ⟨w, index, ok⟩ := any_witness (Bool.and_eq_true_iff.mp ok).2
   have matched := (Bool.and_eq_true_iff.mp ok).1
   have member := List.mem_of_getElem? index
   simp only [guardReads, only] at member

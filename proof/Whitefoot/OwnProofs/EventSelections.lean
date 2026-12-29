@@ -366,7 +366,7 @@ theorem access_address {p : RPlace Ty} (nonread : acc.kind ≠ .read) (nf : acc.
     RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = some t := by
   simp only [accessHeld] at held
   split at held
-  · have typed := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).2
+  · have typed := (heldAddressParts held).2
     rw [RowEdit.editTyped_root (RowEdit.writtenTy_of nf)] at typed
     unfold RowEdit.editTyped at typed
     rw [ite_eq_right (by simp [nonread])] at typed
@@ -392,8 +392,8 @@ theorem access_chosen (I : Inside d pre post e) {G : TargetMap}
   simp only [accessHeld] at held
   split at held
   · rename_i x fresh
-    have within : acc.place ∈ x.places := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1
-    obtain ⟨T, top⟩ := (RowShape.edit_placed (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).2 nm ty).rooted
+    have within : acc.place ∈ x.places := List.contains_iff_mem.mp (heldAddressParts held).1
+    obtain ⟨T, top⟩ := (RowShape.edit_placed (heldAddressParts held).2 nm ty).rooted
     have types := types_since (d := d) (gone := []) (by simp) fun R _ => same R
     exact ⟨x, (reaches_of_fresh I same named.root valid fresh).chosen entry valid within
       (Option.isSome_iff_exists.mpr ⟨T, by rw [RowEdit.writtenTy_of nf] at top; rwa [← types]⟩), within⟩
@@ -414,7 +414,7 @@ theorem access_side (I : Inside d pre post e) {p : RPlace Ty}
   split at held
   · rename_i x fresh
     exact (fresh_side I root valid refs fresh
-      (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1)).2
+      (List.contains_iff_mem.mp (heldAddressParts held).1)).2
   · cases held
 
 /-- What the judgment answers of two locations holds of what they select, under

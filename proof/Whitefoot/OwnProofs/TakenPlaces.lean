@@ -147,7 +147,7 @@ theorem consume_address {p : RPlace Ty} (nf : acc.place.root.isFrozen = false) (
     RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = some t := by
   simp only [accessHeld] at held
   split at held
-  · have typed := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).2
+  · have typed := (heldAddressParts held).2
     rw [RowEdit.editTyped_root (RowEdit.writtenTy_of nf)] at typed
     unfold RowEdit.editTyped at typed
     rw [ite_eq_right (by simp [kind])] at typed
@@ -375,7 +375,7 @@ theorem word_beside {b : RPlace Ty} (root : (∃ x, b.root = .binding x) ∨ ∃
   split at held
   case h_2 => cases held
   rename_i sel fresh
-  have mem := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1
+  have mem := List.contains_iff_mem.mp (heldAddressParts held).1
   -- both places are of no frozen value, where the types are the declared ones
   obtain ⟨rt, agree, fresh⟩ : ∃ rt : Root → Option Ty,
       (∀ r, r.isFrozen = false → rt r = d.R.rootTy d.st.frames d.store r) ∧

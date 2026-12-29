@@ -2050,7 +2050,7 @@ private theorem slot_written_resolved {c : Ctx Ty} {p : RPlace Ty} {t : Ty}
     List.any_eq_true.mpr ⟨.part t .last, by simp [full, RPlace.extend], rfl⟩
   have all : (List.range full.steps.length).all (slotStepTyped c.tc c.body full) = true := by
     have checked : stepsTyped c.tc c.body full = true := typed
-    simp only [stepsTyped, slot, Bool.not_true, Bool.false_or, Bool.and_eq_true] at checked
+    simp only [stepsTyped, slot, Bool.true_or, Bool.not_true, Bool.false_or, Bool.and_eq_true] at checked
     exact checked.2
   have atDeref (i : Nat) (hi : p.steps[i]? = some .deref) :
       i = 0 ∧ ∃ x, p.root = .binding x ∧ c.body.isRef x = true := by

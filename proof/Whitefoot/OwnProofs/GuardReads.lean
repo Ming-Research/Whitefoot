@@ -470,7 +470,7 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
     live hs hp hm words others hf point (by simp [nodeAt?, body, input, atNode, ctxAt])
   refine ⟨_, header.2, fun q k acc ok => ?_⟩
   simp only [guardRealizes] at ok
-  obtain ⟨sa, index, ok⟩ := any_witness ok
+  obtain ⟨sa, index, ok⟩ := any_witness (Bool.and_eq_true_iff.mp ok).2
   obtain ⟨matched, held⟩ := Bool.and_eq_true_iff.mp ok
   have member := List.mem_of_getElem? index
   simp only [guardReads, only, Ev.guardAccesses] at member

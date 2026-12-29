@@ -427,7 +427,7 @@ theorem variants : variantsHeldTo d.widths d.context (rowStoreBefore d.R.code d.
   have h := d.here
   unfold attemptRealizes at h
   simp only [Bool.and_eq_true] at h
-  exact h.1.2
+  exact h.1.1.2
 
 theorem consts : ConstantsKept.ConstsSame d.m.store d.store :=
   d.path.keeps (Q := ConstantsKept.ConstsSame d.m.store) (ConstantsKept.ConstsSame.refl _) fun move h => h.trans (RowFormedStep.advance_consts move)

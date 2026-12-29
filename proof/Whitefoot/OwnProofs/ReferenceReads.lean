@@ -34,7 +34,7 @@ theorem word_not_binding {b : RPlace Ty} {w : Nat} (at_ : acc.place = Place.bind
   simp only [accessHeld, placed] at held
   split at held
   · rename_i sel fresh
-    have mem := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1
+    have mem := List.contains_iff_mem.mp (heldAddressParts held).1
     rcases RowKept.fresh_measure (root := b.root) (ys := b.steps) fresh with ⟨q, _, rfl⟩ | ⟨q, len, rfl⟩
     · have here : acc.place = q.below [w] := List.mem_singleton.mp mem
       have path := congrArg Place.path (at_.symm.trans here)

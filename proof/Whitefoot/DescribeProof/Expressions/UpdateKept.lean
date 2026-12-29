@@ -152,7 +152,7 @@ theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targ
   split at held
   case h_2 => cases held
   rename_i y fresh
-  have hT : a.place ∈ y.places := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1
+  have hT : a.place ∈ y.places := List.contains_iff_mem.mp (heldAddressParts held).1
   have reach : Reaches I p y := reaches_of_fresh (I.recut path) same namedp.root validp fresh
   obtain ⟨G, shared⟩ := I.S.row.shared
   have entry : targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G

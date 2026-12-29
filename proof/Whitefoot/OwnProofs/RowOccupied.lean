@@ -191,7 +191,7 @@ theorem formed_root_typed {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {e : Ev
         have steps := (Bool.and_eq_true_iff.mp typed).1
         have slot : (base.extend [.range tb lo hi]).steps.any StepR.isSlot = true := by
           simp [RPlace.extend, StepR.isSlot]
-        simp only [stepsTyped, slot, Bool.not_true, Bool.false_or, Bool.and_eq_true] at steps
+        simp only [stepsTyped, slot, Bool.true_or, Bool.not_true, Bool.false_or, Bool.and_eq_true] at steps
         exact ⟨_, rfl, steps.1⟩
       · contradiction
     · cases place

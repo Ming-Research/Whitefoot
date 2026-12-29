@@ -250,9 +250,9 @@ theorem resolved {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.cont
         acc.place.root.isFrozen = true ∨ Stands d left acc.place := by
     intro byte
     have named : acc.kind ≠ .read ∨ (∃ p, sa.place = some p) ∨ ∃ x, sa.locs = [bindingLoc x] := by
-      rcases resolve_reads mem byte with ⟨x, locs, _⟩ | ⟨_, _, _, eq, _⟩
+      rcases resolve_reads mem byte with ⟨x, locs, _⟩ | ⟨_, _, _, eq, _⟩ | ⟨_, eq, _⟩
       · exact .inr (.inr ⟨x, locs⟩)
-      · exact .inr (.inl ⟨_, by rw [eq]; rfl⟩)
+      all_goals exact .inr (.inl ⟨_, by rw [eq]; rfl⟩)
     rcases access_stored (c := d.context) matched held (OffWord.resolve sa mem) named with len | inside | ⟨l, hl, stores⟩
     · exact .inl len
     · exact .inr (.inl inside)
@@ -269,7 +269,7 @@ theorem resolved {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.cont
       (U.valid k (.inr ref)) sel within (byte k (.elems base es) ref fresh within same)
       (U.key_placed ref (same ▸ hl)) (under l hl) conc)
     (roots_exist d) U.parts U.named.direct U.named.root
-    (fun ls m w eq _ => beside (by rintro ⟨_, _, _, h⟩; rw [eq] at h; cases h)) mem matched held
+    beside mem matched held
   exact ⟨there, read_admitted I.path₁ I.S I.B U.carries.refs U.valid there.1
     (kind.trans (resolveAccesses_read mem))⟩
 

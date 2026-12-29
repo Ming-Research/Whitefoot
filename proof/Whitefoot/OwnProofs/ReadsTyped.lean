@@ -439,7 +439,7 @@ theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C 
     refine test_answers (accs := guardReads (keyWidths (R.val m f)) (ctxAt R.tc (R.pr fn) b j) a node)
       (fun q k acc ok => ?_) _ [] header.2
     simp only [guardRealizes] at ok
-    obtain ⟨sa, index, ok⟩ := any_witness ok
+    obtain ⟨sa, index, ok⟩ := any_witness (Bool.and_eq_true_iff.mp ok).2
     obtain ⟨matched, held⟩ := Bool.and_eq_true_iff.mp ok
     refine ⟨sa, index, fun w => ?_, fun v defined got => ?_⟩
     · have kind := (matched_kind matched).1

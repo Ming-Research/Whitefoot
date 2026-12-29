@@ -694,7 +694,7 @@ theorem part_window {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty} {t : Ty} (
     simp [RPlace.extend, StepR.isSlot]
   unfold stepsTyped at typed
   rw [slot] at typed
-  simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true] at typed
+  simp only [Bool.true_or, Bool.not_true, Bool.false_or, Bool.and_eq_true] at typed
   have h := List.all_eq_true.mp typed.2 p.steps.length (List.mem_range.mpr (by simp [RPlace.extend]))
   have take : (p.extend [.part t .last]).take p.steps.length = p := by
     simp [RPlace.take, RPlace.extend]

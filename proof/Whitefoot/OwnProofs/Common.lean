@@ -24,6 +24,13 @@ is `ConstantsKept.lean`'s.
 
 namespace Kernel
 
+/-- The selected address and its edit typing in the placed branch of
+`accessHeld`, independent of the crossing and storage checks. -/
+theorem heldAddressParts {member typed crossing stored : Bool}
+    (h : (member && typed && crossing && stored) = true) :
+    member = true ∧ typed = true :=
+  Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
+
 variable {kw : ReadWidths}
 
 /-- The nested walk runs at the moved field's position. Its members and

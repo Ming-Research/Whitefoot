@@ -166,12 +166,12 @@ inductive First (c : Ctx Ty) (a : AState Ty) : SAccess Ty → Prop
   | live {x : String} {key : Option (Subject Ty)} (h : x ∈ a.live) : First c a ⟨.read, [bindingLoc x], false, none, key⟩
   /-- An access of a place that goes through no reference variable. One that is
   no read takes no step into a frozen value. -/
-  | at_ {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {p : RPlace Ty} (nw : kind ≠ .write)
+  | at_ {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {p : RPlace Ty} {subject : Option (Subject Ty)} (nw : kind ≠ .write)
       (through : holderOf c p = none) (parts : namesPart p = false)
       (owner : .deref ∉ p.steps → ∀ x, ownRoot c p = some x → x ∈ a.live)
       (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x ∧ kind = .read)
       (stays : .deref ∉ p.steps → kind ≠ .read → .content ∉ p.steps) :
-      First c a ⟨kind, locs, mark, some p, none⟩
+      First c a ⟨kind, locs, mark, some p, subject⟩
 
 /-- What the first access of a place's resolution needs of the place. -/
 structure Fit (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : Prop where
@@ -281,7 +281,7 @@ theorem resolve_first (fit : Fit c a p) (h : (resolveAccesses kw c a p).head? = 
           intro slot ls w
           exact word_first through fit.parts
             (fun x hx => fit.ready.2 x hx (by intro e; rw [e] at ms; cases ms))
-            (fit.direct ⟨s, ms, slot⟩ through) fit.root ls n w
+            (fit.direct ⟨s, ms, .inl slot⟩ through) fit.root ls n w
         have words : s.isSlot = true → ∀ (q : Prop) [Decidable q] (ls : List (Loc Ty)) (u v : Nat),
             sa ∈ (if q then [wordRead ls (p.take n) u, wordRead ls (p.take n) v] else []) → First c a sa := by
           intro slot q _ ls u v hsa
@@ -290,6 +290,18 @@ theorem resolve_first (fit : Fit c a p) (h : (resolveAccesses kw c a p).head? = 
             rcases hsa with rfl | rfl <;> exact word slot _ _
           · cases hsa
         cases s with
+        | content =>
+          simp only [hs, List.mem_singleton] at inside
+          rw [inside]
+          refine .at_ (by simp) (prefix_holder through n) (prefix_parts fit.parts n) ?_
+            (fit.root.imp_right fun ⟨x, hx⟩ => ⟨x, hx, rfl⟩) (fun _ no => absurd rfl no)
+          intro plain x hx
+          have direct := fit.direct ⟨_, ms, .inr rfl⟩ through
+          apply fit.ready.2 x _ (by intro e; rw [e] at ms; cases ms)
+          simp only [ownRoot, show (p.take n).root = p.root from rfl,
+            show (p.take n).steps.contains .deref = false by simpa using plain,
+            show p.steps.contains .deref = false by simpa using direct] at hx ⊢
+          exact hx
         | index t i =>
           simp only [hs, List.mem_append] at inside
           rcases inside with h | h
@@ -1095,19 +1107,19 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
         have eq : sel = .one (Place.binding d.f.act x) := by
           simpa [RowEdit.fresh, resolvePlaceWith, wholeOf, rootSel, eq_comm] using fresh
         subst eq
-        exact List.mem_singleton.mp (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1)
+        exact List.mem_singleton.mp (List.contains_iff_mem.mp (heldAddressParts held).1)
       · cases held
     | @held x _ valid =>
       refine bound (at_binding matched rfl) (fun _ => ?_)
       obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp (ready.held x valid)
       simp [Store.holds, Store.get?, Place.binding, root]
     | live alive => exact bound (at_binding matched rfl) (fun _ => live_holds alive)
-    | @at_ kind' locs mark p nw through parts owner root stays =>
+    | @at_ kind' locs mark p _ nw through parts owner root stays =>
       have nw' : acc.kind ≠ .write := by rw [kind]; exact nw
       simp only [accessHeld] at held
       split at held
       · rename_i sel fresh
-        have held := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1
+        have held := heldAddressParts held
         have inside : acc.place ∈ sel.places := List.contains_iff_mem.mp held.1
         rcases root with ⟨x, hx⟩ | ⟨x, hx, rd⟩
         · -- only a read goes into a frozen value

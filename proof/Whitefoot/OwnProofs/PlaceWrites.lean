@@ -236,7 +236,7 @@ theorem address (kept : RowEditEvents.Kept d.context (d.after pre) p) {mark : Bo
   have held := T.held
   simp only [accessHeld] at held
   split at held
-  · have typed := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).2
+  · have typed := (heldAddressParts held).2
     have write : acc.kind = .write := kind
     rw [RowEdit.editTyped_root (RowEdit.writtenTy_of nf)] at typed
     unfold RowEdit.editTyped at typed

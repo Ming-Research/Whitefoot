@@ -341,14 +341,20 @@ variable {Ty : Type} [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty} {st : AStat
 def Captured (c : Ctx Ty) (p : RPlace Ty) (x : String) : Prop :=
   ∃ s ∈ p.steps, ∃ i ∈ s.syms, ∃ y, c.body.syms.find? (·.1 == i) = some y ∧ y.2 = x
 
+/-- A handle read identifies its operand, crossing index and the precise
+prefix used for this occurrence. -/
+def HandleRead (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) (sa : SAccess Ty) : Prop :=
+  ∃ m, sa = ⟨.read, resolve st (p.take m), false, some (p.take m), some (.crossing p m)⟩ ∧
+    p.steps[m]? = some .content ∧ holderOf c (p.take m) = holderOf c p
+
 omit [DecidableEq Ty] in
 /-- A read of a resolution is of a whole binding, or of a word of the storage
-the place before one of its slot steps is, or of a key's byte. -/
+the place before one of its slot steps is, of a key's byte or of a frozen handle. -/
 theorem resolve_kinds (mem : sa ∈ resolveAccesses kw c st p) :
     (∃ x, sa.locs = [bindingLoc x] ∧ sa.place = none ∧
         (holderOf c p = some x ∨ Captured c p x ∨ p.root = .state x)) ∨
       (∃ m w e, sa = wordRead (resolve st (p.take m)) (p.take m) w ∧ p.steps[m]? = some e ∧ e.isSlot = true ∧
-        holderOf c ((p.take m).extend [.measure w]) = holderOf c p) ∨ KeyByte sa ∧ sa.place = none := by
+        holderOf c ((p.take m).extend [.measure w]) = holderOf c p) ∨ (KeyByte sa ∧ sa.place = none) ∨ HandleRead c st p sa := by
   unfold resolveAccesses at mem
   rcases written : writtenSteps c p with ⟨d, below⟩
   have cut : d = (writtenSteps c p).1 := by rw [written]
@@ -391,6 +397,9 @@ theorem resolve_kinds (mem : sa ∈ resolveAccesses kw c st p) :
           rcases h with h | h <;> exact word slot _ h
         · cases h
       cases e with
+      | content =>
+        simp only [hs, List.mem_singleton] at inside
+        exact .inr (.inr (.inr ⟨d + n, inside, by rw [cut, written_at, written]; exact hs, handle_holder cut n⟩))
       | index t i =>
         simp only [hs, List.mem_append] at inside
         rcases inside with h | h
@@ -429,33 +438,34 @@ theorem resolve_kinds (mem : sa ∈ resolveAccesses kw c st p) :
           rcases inside with h | h
           · exact .inl ⟨y.2, by rw [h], by rw [h], .inr (.inl ⟨_, ms, i, by simp [StepR.syms], y, found, rfl⟩)⟩
           · obtain ⟨m, _, eq⟩ := List.mem_map.mp h
-            exact .inr (.inr ⟨⟨_, _, m, by rw [← eq]⟩, by rw [← eq]⟩)
+            exact .inr (.inr (.inl ⟨⟨_, _, m, by rw [← eq]⟩, by rw [← eq]⟩))
       | part t w =>
         simp only [hs, List.mem_cons, List.not_mem_nil, or_false] at inside
         rcases inside with h | h | h <;> exact .inr (.inl (word rfl _ h))
       | _ => simp [hs] at inside
 
 omit [DecidableEq Ty] in
-/-- A read but of a key's byte is one of the first two. -/
+/-- Classify a resolution read after excluding key bytes. -/
 theorem resolve_reads (mem : sa ∈ resolveAccesses kw c st p) (byte : ¬ KeyByte sa) :
     (∃ x, sa.locs = [bindingLoc x] ∧ sa.place = none ∧
         (holderOf c p = some x ∨ Captured c p x ∨ p.root = .state x)) ∨
-      ∃ m w e, sa = wordRead (resolve st (p.take m)) (p.take m) w ∧ p.steps[m]? = some e ∧ e.isSlot = true ∧
-        holderOf c ((p.take m).extend [.measure w]) = holderOf c p :=
-  (resolve_kinds mem).imp_right fun h => h.resolve_right fun key => byte key.1
+      (∃ m w e, sa = wordRead (resolve st (p.take m)) (p.take m) w ∧ p.steps[m]? = some e ∧ e.isSlot = true ∧
+        holderOf c ((p.take m).extend [.measure w]) = holderOf c p) ∨ HandleRead c st p sa :=
+  (resolve_kinds mem).imp_right fun h => h.imp_right fun k => k.resolve_left fun key => byte key.1
 
 omit [DecidableEq Ty] in
 /-- Such a read is of a whole binding, or at the locations of a place with the
 root and the reference variable of the one resolved. -/
 theorem resolve_locs (mem : sa ∈ resolveAccesses kw c st p) (byte : ¬ KeyByte sa) :
     (∃ x, sa.locs = [bindingLoc x] ∧ (holderOf c p = some x ∨ Captured c p x ∨ p.root = .state x)) ∨
-      (∃ e ∈ p.steps, e.isSlot = true) ∧
+      (∃ e ∈ p.steps, e.isSlot = true ∨ e = .content) ∧
         ∃ q : RPlace Ty, q.root = p.root ∧ holderOf c q = holderOf c p ∧ sa.locs = resolve st q := by
-  rcases resolve_reads mem byte with ⟨x, locs, _, why⟩ | ⟨m, w, e, eq, at_, slot, through⟩
+  rcases resolve_reads mem byte with ⟨x, locs, _, why⟩ | ⟨m, w, e, eq, at_, slot, through⟩ | ⟨m, rfl, index, through⟩
   · exact .inl ⟨x, locs, why⟩
-  · refine .inr ⟨⟨e, List.mem_of_getElem? at_, slot⟩, (p.take m).extend [.measure w], rfl, through, ?_⟩
+  · refine .inr ⟨⟨e, List.mem_of_getElem? at_, .inl slot⟩, (p.take m).extend [.measure w], rfl, through, ?_⟩
     rw [eq]
     exact StateLanding.resolve_extend_step st _ (by simp)
+  · exact .inr ⟨⟨_, List.mem_of_getElem? index, .inr rfl⟩, p.take m, rfl, through, rfl⟩
 
 /-- What is asked of a location an access is matched with: a binding it is
 rooted at is not one of `gone`, and a statement's state is named by an atomic

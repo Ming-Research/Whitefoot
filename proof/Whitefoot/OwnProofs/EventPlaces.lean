@@ -57,7 +57,7 @@ wherever it has a referent step, and so does a word of it. -/
 theorem named_word (named : Named c a b) (typed : stepsTyped c.tc c.body (b.extend [.part t .last]) = true) :
     Named c a (b.extend [.measure w]) := by
   refine ⟨fun _ through mem => ?_, named.root, fun s hs i hi => ?_, fun i hi => named.keyed i ?_⟩
-  · have direct := no_deref typed ⟨.part t .last, by simp [RPlace.extend], rfl⟩
+  · have direct := no_deref typed ⟨.part t .last, by simp [RPlace.extend], .inl rfl⟩
       ((FirstEvent.holder_extend _ _ _ (by simp)).trans
         ((FirstEvent.holder_extend _ _ _ (by simp)).symm.trans through))
     refine direct (List.mem_append_left _ ((List.mem_append.mp mem).resolve_right ?_))

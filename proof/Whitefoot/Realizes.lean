@@ -1034,10 +1034,10 @@ def slotStepTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) (n : Nat) : 
     | .content => (stepTy tc t s).isSome && !base.formsRange
   | _, _ => false
 
-/-- Slot paths have a typed root and every prefix leads to the type
-used by its next step. Other places need no slot judgment. -/
+/-- A slot or frozen content step needs a typed path to its base,
+including the position of the leading reference step. -/
 def stepsTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
-  !p.steps.any StepR.isSlot ||
+  !(p.steps.any StepR.isSlot || p.steps.contains .content) ||
     (slotRootTyped b p && (List.range p.steps.length).all (slotStepTyped tc b p))
 
 /-- A measure named by a call names a descriptor word of its base
@@ -3044,31 +3044,46 @@ def crossingResult (c : Ctx Ty) (p : RPlace Ty) (i : Nat) (result : Option Held)
       | .elems .. => false
     | _ => false
 
-/-- Compare earlier successful reads with their own pre-stores. The next
-attempt, if present, contributes a selection, never a read result. -/
+/-- The last placed read before a dependent access. A key or symbol read
+may intervene. The index belongs to the original access list. -/
+def previousPlaced (prior : List (SAccess Ty)) : Option (SAccess Ty × Nat) :=
+  prior.zipIdx.reverse.find? fun a => a.1.place.isSome || a.1.kind != .read
+
+/-- Associate the dependency at this cut with the handle already read.
+Only the steps through this crossing are needed, even on a nested path. -/
+def crossingUse (c : Ctx Ty) (val : Valuation) (entry : Store) (act : ActId)
+    (prior : List (SAccess Ty)) (next : Option (SAccess Ty)) (now : Option Store)
+    (result : Nat → Option Held) : Bool :=
+  match next.bind (·.place) with
+  | none => true
+  | some q =>
+    match previousPlaced prior with
+    | some (⟨_, _, _, _, some (.crossing p i)⟩, k) =>
+      if q.take (i + 1) == p.take (i + 1) then
+        now.any fun s =>
+          let st := formationStore entry s act p.root
+          (resolvePlaceWith (selStep c.tc val s) c.body st act [] (p.take (i + 1))).any fun z =>
+            crossingResult c p i (result k) (some z)
+      else true
+    | _ => true
+
+/-- A cut checks only strictly earlier results. The current read has
+a result to check separately only when it has succeeded. -/
+def crossingAt (c : Ctx Ty) (val : Valuation) (entry : Store)
+    (before : Nat → Option Store) (act : ActId) (accs : List Access)
+    (ss : List (SAccess Ty)) (n : Nat) (now : Option Store) : Bool :=
+  crossingUse c val entry act (ss.take n) ss[n]? now
+    (fun k => if k < n then foundAt before accs k else none)
+
 def completedCrossings (c : Ctx Ty) (val : Valuation) (entry : Store)
     (before : Nat → Option Store) (act : ActId) (accs : List Access)
     (ss : List (SAccess Ty)) (attempt : Option Store) : Bool :=
-  (List.range accs.length).all fun n =>
-    match ss[n]?.bind (·.subject) with
-    | some (.crossing p i) =>
-      let result := foundAt before accs n
-      -- A symbol or key read may intervene before the first dependent
-      -- place. Do not look past the cut or inspect a later read result.
-      let limit := accs.length + (if attempt.isSome then 1 else 0)
-      let intervening := ((ss.drop (n + 1)).take (limit - (n + 1))).takeWhile fun a =>
-        a.kind == .read && a.place.isNone
-      let next := n + 1 + intervening.length
-      let useAt := if next < accs.length then before next else if next == accs.length then attempt else none
-      match useAt, ss[next]?.bind (·.place) with
-      | some now, some q =>
-        if q.take (i + 1) == p.take (i + 1) then
-          let st := formationStore entry now act p.root
-          (resolvePlaceWith (selStep c.tc val now) c.body st act [] (p.take (i + 1))).any fun z =>
-            crossingResult c p i result (some z)
-        else crossingResult c p i result none
-      | _, _ => crossingResult c p i result none
-    | _ => true
+  ((List.range accs.length).all fun n =>
+    crossingAt c val entry before act accs ss n (before n) &&
+      match ss[n]?.bind (·.subject) with
+      | some (.crossing p i) => crossingResult c p i (foundAt before accs n) none
+      | _ => true) &&
+    attempt.all fun now => crossingAt c val entry before act accs ss accs.length (some now)
 
 /-- Whether an access a step makes after the records `prior` of its row is
 at the written place of the static access it realizes, resolved as the step

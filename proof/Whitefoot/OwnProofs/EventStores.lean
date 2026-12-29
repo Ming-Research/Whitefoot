@@ -334,7 +334,7 @@ theorem consumed_address {c : Ctx Ty} {val : Valuation} {entry : Store} {act : A
   simp only [accessHeld] at held
   split at held
   · rename_i x fresh
-    obtain ⟨⟨inside, typed⟩, _⟩ := (Bool.and_eq_true_iff.mp held).imp Bool.and_eq_true_iff.mp id
+    obtain ⟨inside, typed⟩ := heldAddressParts held
     unfold RowEdit.editTyped at typed
     rw [ite_eq_right (by simp [kind])] at typed
     split at typed
@@ -788,7 +788,7 @@ theorem place_value (En : d.Entered) (H : Holds d a s prior) (U : Judges d.conte
   split at parts
   case h_2 => cases parts
   rename_i x fresh
-  obtain ⟨⟨inside, typed⟩, _⟩ := (Bool.and_eq_true_iff.mp parts).imp Bool.and_eq_true_iff.mp id
+  obtain ⟨inside, typed⟩ := heldAddressParts parts
   have mem := List.contains_iff_mem.mp inside
   rcases named_place fresh mem typed ty nb with ⟨len, word⟩ | written
   · rw [show t = d.tc.word from word]
@@ -1196,7 +1196,7 @@ theorem place_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.contex
       split at held
       case h_2 => cases held
       rename_i sel fresh
-      obtain ⟨⟨inside, typed⟩, _⟩ := (Bool.and_eq_true_iff.mp held).imp Bool.and_eq_true_iff.mp id
+      obtain ⟨inside, typed⟩ := heldAddressParts held
       have here : y.place.root = .binding d.f.act x := by
         unfold RowEdit.fresh at fresh
         rw [RowBinding.direct_resolution (p := ⟨.binding x, []⟩) (by simp)] at fresh
@@ -1248,7 +1248,7 @@ theorem named_by (U : Judges d.context a b gone p) {sa : SAccess Ty} (names : Na
     · rw [no] at place
       cases place
     · obtain rfl : (p.take m).extend [.measure w] = q := Option.some.inj place
-      exact ⟨U.named.direct ⟨e, List.mem_of_getElem? index, slot⟩, rfl, through, .inr ⟨w, by simp [RPlace.extend]⟩,
+      exact ⟨U.named.direct ⟨e, List.mem_of_getElem? index, .inl slot⟩, rfl, through, .inr ⟨w, by simp [RPlace.extend]⟩,
         StateLanding.resolve_extend_step _ _ (by simp)⟩
     · rw [no] at place
       cases place

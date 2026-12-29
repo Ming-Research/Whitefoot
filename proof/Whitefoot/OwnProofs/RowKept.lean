@@ -1779,7 +1779,7 @@ theorem classify (x : RowAccess d.toRowRun) (matched : x.Matched)
     simp only [accessHeld, hp] at hheld
     split at hheld
     · rename_i sel hsel
-      obtain ⟨⟨mem, typed⟩, _⟩ := (Bool.and_eq_true_iff.mp hheld).imp_left Bool.and_eq_true_iff.mp
+      obtain ⟨mem, typed⟩ := heldAddressParts hheld
       simp only [RowEdit.editTyped, nread, Bool.false_eq_true, ↓reduceIte] at typed
       split at typed
       · rename_i i hlast

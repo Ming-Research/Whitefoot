@@ -319,7 +319,7 @@ theorem found_clean {s : Store} (clean : Clean d s) {a : Access} {sa : SAccess T
     dsimp only at held
     split at held
     · rename_i sel fresh
-      obtain ⟨mem, edit⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1
+      obtain ⟨mem, edit⟩ := heldAddressParts held
       obtain ⟨⟨r, path⟩, eq⟩ : ∃ q, a.place = q := ⟨_, rfl⟩
       rw [eq] at mem get
       cases path with
@@ -750,7 +750,7 @@ theorem kept_at (split : d.node.evs = pre ++ e :: post) (goes : ∀ x ∈ pre, x
   · have h := (d.cut path).here
     unfold attemptRealizes at h
     simp only [Bool.and_eq_true] at h
-    exact h.1.1.1
+    exact h.1.1.1.1
   · intro p a v q eq sa static
     have small : (RowEvent.accesses p).length < (RowEvent.accesses acc).length := by
       rw [eq, RowEvent.accesses_append, List.length_append]

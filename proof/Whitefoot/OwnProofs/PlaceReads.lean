@@ -33,6 +33,19 @@ section Static
 variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {p : RPlace Ty}
 
 omit [DecidableEq Ty] in
+theorem prefix_holder (h : holderOf c p = none) (n : Nat) : holderOf c (p.take n) = none := by
+  rcases p with ⟨r, steps⟩
+  cases r <;> cases steps <;> cases n <;> first
+    | rfl
+    | (rename_i s rest n; cases s <;> first | rfl | exact h)
+
+omit [DecidableEq Ty] in
+theorem prefix_parts (parts : namesPart p = false) (n : Nat) : namesPart (p.take n) = false := by
+  unfold namesPart at parts ⊢
+  simp only [List.any_eq_false] at parts ⊢
+  exact fun s hs => parts s (List.mem_of_mem_take hs)
+
+omit [DecidableEq Ty] in
 /-- A place cut from one that goes through no reference variable, with a word
 step after it, goes through none. -/
 theorem word_holder (h : holderOf c p = none) (n w : Nat) :
@@ -101,6 +114,21 @@ theorem cut_holder {d : Nat} (cut : d = (writtenSteps c p).1) (n w : Nat) :
     simp [holderOf, RPlace.take, RPlace.extend, ref]
 
 omit [DecidableEq Ty] in
+/-- Cutting before a written crossing keeps the leading reference step. -/
+theorem handle_holder {d : Nat} (cut : d = (writtenSteps c p).1) (n : Nat) :
+    holderOf c (p.take (d + n)) = holderOf c p := by
+  have eq := cut_holder cut n Layout.len
+  rw [FirstEvent.holder_extend _ _ _ (by simp)] at eq
+  exact eq
+
+omit [DecidableEq Ty] in
+theorem handle_start {d : Nat} (cut : d = (writtenSteps c p).1) (st : Store) (act : ActId)
+    (refs : List (String × Option Sel)) (n : Nat) :
+    RowOperands.startSel c st act refs (p.take (d + n)) = RowOperands.startSel c st act refs p := by
+  unfold RowOperands.startSel
+  rw [handle_holder cut n] <;> rfl
+
+omit [DecidableEq Ty] in
 /-- The resolution of such a base starts where the place's does. -/
 theorem cut_start {d : Nat} (cut : d = (writtenSteps c p).1) (st : Store) (act : ActId)
     (refs : List (String × Option Sel)) (n w : Nat) :
@@ -124,16 +152,22 @@ theorem key_below {k : String} (through : holderOf c (keyPlace k) = some k) :
   rw [through]
   rfl
 
-/-- A path that selects slots has a referent step only through a reference
+/-- A path that selects slots or crosses a handle has a referent step only through a reference
 variable. -/
 abbrev DirectSlots (c : Ctx Ty) (p : RPlace Ty) : Prop :=
-  (∃ s ∈ p.steps, s.isSlot = true) → holderOf c p = none → .deref ∉ p.steps
+  (∃ s ∈ p.steps, s.isSlot = true ∨ s = .content) → holderOf c p = none → .deref ∉ p.steps
 
 /-- A typed slot path has a referent step only at its start, through a
 reference variable. -/
 theorem no_deref (typed : stepsTyped c.tc c.body p = true) : DirectSlots c p := by
   intro slot through mem
-  obtain ⟨_, steps⟩ := slot_path_typed typed (List.any_eq_true.mpr slot)
+  have needed : (p.steps.any StepR.isSlot || p.steps.contains .content) = true := by
+    obtain ⟨s, mem, slot | rfl⟩ := slot
+    · exact Bool.or_eq_true_iff.mpr (.inl (List.any_eq_true.mpr ⟨s, mem, slot⟩))
+    · simp [mem]
+  simp only [stepsTyped, needed, Bool.not_true, Bool.false_or, Bool.and_eq_true,
+    List.all_eq_true, List.mem_range] at typed
+  have steps := typed.2
   obtain ⟨n, lt, at_⟩ := List.getElem_of_mem mem
   have here := steps n lt
   have get : p.steps[n]? = some .deref := by rw [List.getElem?_eq_getElem lt, at_]
@@ -1019,8 +1053,7 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : ReadWidths} {val : Valuati
       sa.locs = resolve a (keyPlace k) → s.placeExists acc.place = true ∧ s.holds acc.place = true)
     (roots : RootsExist s) (parts : namesPart p = false) (direct : DirectSlots c p)
     (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
-    (beside : ∀ ls m w, sa = wordRead ls (p.take m) w → (∃ e, p.steps[m]? = some e ∧ e.isSlot = true) →
-      ∀ g ∈ gone, g.covers acc.place = false)
+    (beside : ¬ KeyByte sa → ∀ g ∈ gone, g.covers acc.place = false)
     (mem : sa ∈ resolveAccesses kw c a p) (matched : accessMatches c.tc val entry s act dests acc sa = true)
     (held : accessHeld c val entry s rt act prior acc sa = true) :
     There c s act (boundSoFar act prior) p acc.place := by
@@ -1062,19 +1095,19 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : ReadWidths} {val : Valuati
           There c s act (boundSoFar act prior) p acc.place := by
         intro slot ls w eq
         have ground := ground (keyless (by rw [eq]; rfl))
-        have beside := beside ls (d + n) w eq ⟨e, by rw [cut, written_at, written]; exact hs, slot⟩
+        have beside := beside (keyless (by rw [eq]; rfl))
         rw [eq] at held
         simp only [accessHeld, wordRead] at held
         split at held
         · rename_i sel fresh
-          obtain ⟨within, edit⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1
+          obtain ⟨within, edit⟩ := heldAddressParts held
           have found := place_there law rfl (K := OwnOrigin c s act (boundSoFar act prior) p) beside rfl
             (cut_parts parts _ w) (fun z start _ => ?_) (fun inside => .inr (.inr (.inr inside)))
             (fun _ => content_good law ground.contents ⟨_, rfl⟩) (fun _ _ get => RowFormedStep.value_exists roots get) fresh
             (List.contains_iff_mem.mp within) edit
           · exact ⟨found.1.origin, found.2.1, found.2.2.1⟩
           rw [cut_start cut] at start
-          exact start_good law ground ⟨_, rfl⟩ (direct ⟨e, ms, slot⟩) root start
+          exact start_good law ground ⟨_, rfl⟩ (direct ⟨e, ms, .inl slot⟩) root start
         · cases held
       have words : e.isSlot = true → ∀ (q : Prop) [Decidable q] (ls : List (Loc Ty)) (u v : Nat),
           sa ∈ (if q then [wordRead ls (p.take (d + n)) u, wordRead ls (p.take (d + n)) v] else []) →
@@ -1085,6 +1118,27 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : ReadWidths} {val : Valuati
           rcases h with h | h <;> exact word slot _ _ h
         · cases h
       cases e with
+      | content =>
+        simp only [hs, List.mem_singleton] at inside
+        have plain : ¬ KeyByte sa := by
+          rintro ⟨_, _, _, eq⟩
+          rw [inside] at eq
+          cases eq
+        have ground := ground plain
+        rw [inside] at held
+        simp only [accessHeld] at held
+        split at held
+        · rename_i sel fresh
+          obtain ⟨within, edit⟩ := heldAddressParts held
+          have found := place_there law rfl (K := OwnOrigin c s act (boundSoFar act prior) p)
+            (beside plain) rfl (prefix_parts parts _) (fun z start _ => ?_)
+            (fun frozen => .inr (.inr (.inr frozen)))
+            (fun _ => content_good law ground.contents ⟨_, rfl⟩) (fun _ _ get => RowFormedStep.value_exists roots get)
+            fresh (List.contains_iff_mem.mp within) edit
+          · exact ⟨found.1.origin, found.2.1, found.2.2.1⟩
+          rw [handle_start cut] at start
+          exact start_good law ground ⟨_, rfl⟩ (direct ⟨_, ms, .inr rfl⟩) root start
+        · cases held
       | index t i =>
         simp only [hs, List.mem_append] at inside
         rcases inside with h | h
@@ -1154,7 +1208,7 @@ theorem place_itself (law : LawfulCells c.tc) {val : Valuation} {entry : Store} 
   simp only [accessHeld] at held
   split at held
   · rename_i sel fresh
-    obtain ⟨within, typed⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1
+    obtain ⟨within, typed⟩ := heldAddressParts held
     have found := place_there law rfl (K := OwnOrigin c s act (boundSoFar act prior) p) beside rfl parts
       (fun z start plain => ?_) (fun inside => .inr (.inr (.inr inside)))
       (fun _ => content_good law ground.contents ⟨_, rfl⟩) (fun _ _ get => RowFormedStep.value_exists roots get) fresh

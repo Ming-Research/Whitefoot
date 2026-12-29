@@ -87,7 +87,7 @@ theorem last_itself (I : Inside d pre post e) (U : Usable I (d.after pre) [] [] 
   case h_2 => cases held
   rename_i sel fresh
   obtain ⟨q, n, first, base, ⟨k, at_⟩, parent, bound, shape, one⟩ :=
-    last_base fresh (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1)
+    last_base fresh (List.contains_iff_mem.mp (heldAddressParts held).1)
   have direct := RowOperands.fresh_noDeref first
   -- no typed place holds the length of selected entries
   have typed : ∀ {rt : Root → Option Ty} {Z : Place} {U : Ty}, RowEdit.addressTy d.R.tc d.store rt Z = some U →
@@ -196,7 +196,7 @@ theorem length_goes (eq : accs d pre (.pop b x) =
   case h_2 => cases held₂
   rename_i sel₂ fresh₂
   obtain ⟨q, n, first₂, _, ⟨k, taken⟩, _, bound, _, _⟩ :=
-    last_base fresh₂ (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held₂).1).1)
+    last_base fresh₂ (List.contains_iff_mem.mp (heldAddressParts held₂).1)
   have reach₂ : Reaches I b (.one q) := reaches_of_fresh (I.recut path₂) same named.root valid first₂
   -- where the length is
   have held := T.held
@@ -208,7 +208,7 @@ theorem length_goes (eq : accs d pre (.pop b x) =
   have nf : acc.place.root.isFrozen = false := I.unfrozen T.matched (by simp) (I.under mem)
   have agree : ∀ r, r.isFrozen = false →
       d.written (b.extend [.measure Layout.len]) r = d.R.rootTy d.st.frames d.store r := fun _ nf => RowEdit.writtenTy_of nf
-  rcases word_base fresh (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1) with
+  rcases word_base fresh (List.contains_iff_mem.mp (heldAddressParts held).1) with
     ⟨q₁, first, at_, _⟩ | ⟨_, base, es, first, at_⟩
   rotate_left
   · -- the element taken was in one window, not in a range

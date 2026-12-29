@@ -18,6 +18,73 @@ of the invariant, the shape of what a holder selects among them
 
 namespace Kernel
 
+section
+variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {val : Valuation} {entry : Store}
+  {act : ActId} {before later : Nat → Option Store} {xs ys : List Access}
+  {ss ts : List (SAccess Ty)} {stop : Option Store}
+
+/-- A cut depends only on the previous results and the current address. -/
+theorem crossingAt_of_prefix {n : Nat} {now : Option Store}
+    (prior : ss.take n = ts.take n) (next : ss[n]? = ts[n]?)
+    (same : ∀ i, i < n → foundAt before xs i = foundAt later ys i)
+    (h : crossingAt c val entry later act ys ts n now = true) :
+    crossingAt c val entry before act xs ss n now = true := by
+  have eq : (fun i => if i < n then foundAt before xs i else none) =
+      (fun i => if i < n then foundAt later ys i else none) := by
+    funext i
+    split
+    · exact same i ‹_›
+    · rfl
+  unfold crossingAt
+  rw [prior, next, eq]
+  exact h
+
+/-- Restrict completed checks to the successful accesses of a shorter row.
+The shorter row need not have an access after its cut. -/
+theorem completedCrossings_prefix (size : xs.length ≤ ys.length)
+    (static : ∀ n, n < xs.length → ss.take n = ts.take n ∧ ss[n]? = ts[n]?)
+    (made : ∀ n, n < xs.length → xs[n]? = ys[n]?)
+    (stores : ∀ n, n < xs.length → before n = later n)
+    (h : completedCrossings c val entry later act ys ts stop = true) :
+    completedCrossings c val entry before act xs ss none = true := by
+  have results : ∀ i, i < xs.length → foundAt before xs i = foundAt later ys i := by
+    intro i lt
+    unfold foundAt
+    rw [made i lt, stores i lt]
+  refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr ?_, rfl⟩
+  intro n mem
+  have lt := List.mem_range.mp mem
+  obtain ⟨prior, next⟩ := static n lt
+  have checks := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).1 n
+    (List.mem_range.mpr (Nat.lt_of_lt_of_le lt size))
+  obtain ⟨useNow, result⟩ := Bool.and_eq_true_iff.mp checks
+  refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
+  · rw [stores n lt]
+    exact crossingAt_of_prefix prior next (fun i hi => results i (Nat.lt_trans hi lt)) useNow
+  · rw [next, results n lt]
+    exact result
+
+/-- At a next attempt on a successful run the actual store is the store
+before that access. The attempt uses none of its result. -/
+theorem completedCrossings_attempt {a : Access} {s : Store}
+    (here : before xs.length = some s)
+    (h : completedCrossings c val entry before act (xs ++ a :: ys) ss none = true) :
+    completedCrossings c val entry before act xs ss (some s) = true := by
+  have made : ∀ i, i < xs.length → xs[i]? = (xs ++ a :: ys)[i]? :=
+    fun _ lt => (List.getElem?_append_left lt).symm
+  have prefixChecks := completedCrossings_prefix (ss := ss) (by simp) (fun _ _ => ⟨rfl, rfl⟩)
+    made (fun _ _ => rfl) h
+  have step := List.all_eq_true.mp (Bool.and_eq_true_iff.mp h).1 xs.length (by simp)
+  have useNow := (Bool.and_eq_true_iff.mp step).1
+  rw [here] at useNow
+  refine Bool.and_eq_true_iff.mpr ⟨(Bool.and_eq_true_iff.mp prefixChecks).1, ?_⟩
+  refine crossingAt_of_prefix rfl rfl ?_ useNow
+  intro i lt
+  unfold foundAt
+  rw [made i lt]
+
+end
+
 variable {kw : ReadWidths}
 
 /-- The bindings an event writes a reference to: the reference variables it
@@ -1240,7 +1307,7 @@ theorem RowAccess.matched {d : RowRun C P Ty} (x : RowAccess d) : x.Matched := b
   rw [hacc] at hm
   obtain ⟨sa, hi, hs⟩ := accessesMatch_at _ _ _ _ _ hm
   rw [hrecs] at hheld
-  have hh := accessesHeld_at x.prior [] _ hheld hi
+  have hh := accessesHeld_at x.prior [] _ (Bool.and_eq_true_iff.mp hheld).1 hi
   rw [List.nil_append] at hh
   have hb := x.path.storeBefore (point := d.f.point)
   rw [hb, Option.any_some] at hs hh

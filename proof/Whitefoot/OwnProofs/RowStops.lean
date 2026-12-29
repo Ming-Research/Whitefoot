@@ -164,7 +164,7 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
           split at step
           · rename_i why' bad
             cases step
-            exact Test.not_stuck (fun why acc own => by simpa [guardRealizes] using own) _ _ _ header.2 reads _ bad owned
+            exact Test.not_stuck (fun why acc own => by simp only [guardRealizes, Bool.and_eq_true] at own; simpa using own.2) _ _ _ header.2 reads _ bad owned
           · cases step
           · split at step <;> cases step
     · obtain ⟨_, _, _, _, _, _, _, hm⟩ := waits

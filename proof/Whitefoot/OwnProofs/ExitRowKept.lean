@@ -29,7 +29,7 @@ theorem placed_root {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.acc
   simp only [accessHeld, hp] at hheld
   split at hheld
   · rename_i sel hsel
-    obtain ⟨⟨mem, typed⟩, _⟩ := (Bool.and_eq_true_iff.mp hheld).imp_left Bool.and_eq_true_iff.mp
+    obtain ⟨mem, typed⟩ := heldAddressParts hheld
     have nread : (x.access.kind == .read) = false :=
       Bool.eq_false_iff.mpr fun e => nr (beq_iff_eq.mp e)
     simp only [RowEdit.editTyped, nread, Bool.false_eq_true, ↓reduceIte] at typed
