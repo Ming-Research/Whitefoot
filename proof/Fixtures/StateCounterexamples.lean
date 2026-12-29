@@ -2249,14 +2249,14 @@ end VacatedRoot
 
 /-! ## HeaderCoversEveryIteration: a root that holds a reference and is written below
 
-`typedHeld` holds of a reference at every type with neither a range nor
-variants, so a state may cover an arrival at which a root of a struct type
-holds a reference. The loop writes `x.hi`. The entering state covers the
+`typedHeld` held of a reference at every type with neither a range nor
+variants, so a state could cover an arrival at which a root of a struct type
+holds a reference. The loop writes `x.hi`. The entering state covered the
 arrival on entering the loop. A header version's content was an overlay of
 owned values only, so it was no content or an owned one whatever own value
-the valuation gave it, while the store holds the reference. A reference has
-no part for a changed place to name, so the version now holds the entering
-content, and every valuation covers the arrival. -/
+the valuation gave it, while the store holds the reference. A reference is now a
+content of reference types alone, so neither state covers the arrival. A struct
+there is covered. -/
 
 namespace StoredReference
 
@@ -2269,8 +2269,13 @@ def v (own : Option Held) : SValuation :=
   val a [] (("z", held) :: own.toList.map fun w => ("L x", w))
 
 #guard entering.WellFormed && h.formedIn entering [entering]
-#guard covers entering a (v none)
-#guard [some held, none, some (.owned (pairV 1 2 3))].all fun own => covers hdr a (v own)
+#guard !typedHeld cx held T.pair
+#guard !covers entering a (v none)
+#guard [some held, none, some (.owned (pairV 1 2 3))].all fun own => !covers hdr a (v own)
+
+/-- The arrival with a struct at `x`. -/
+def aPair : ArrivalAt cx := arriveCx [("x", .owned (pairV 4 5 6)), ("y", .owned (pairV 1 2 3))]
+#guard covers entering aPair (val aPair [] [("z", .owned (pairV 4 5 6))])
 
 end StoredReference
 
@@ -3106,7 +3111,16 @@ now reads the least value in both cases. -/
 
 namespace UntakenOwn
 
-open UntakenValue (cxI CxI sigI)
+open UntakenValue (cxI CxI)
+
+/-- `UntakenValue`'s parameters with `x` of the type `u8`, that of `m`, which the
+comparison `m < x` takes [OP-17]. -/
+def sigI : EntrySig cxI :=
+  { fn := "f", params := ([("x", u8, false), ("s", T.insn, false)] : List (String × T × Bool)),
+    contract := { params := ["x", "s"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+/-- The content of `x`, 9. -/
+def nine : Owned := .int 8 false 9
 
 def base : CxI := (stateAtEntry cxI sigI).applyAll [.read "vx" "x" []]
 def onBranch : CxI := base.applyAll [.own "m" u8]
@@ -3116,13 +3130,14 @@ def joined : CxI := join cxI "J" fork [compared, fork]
 
 /-- An arrival that took the second input of both joins, `x` at 9. -/
 def a : ArrivalAt cxI :=
-  { store := storeOf [("x", o 9), ("s", .owned (jump 4))], entry := storeOf [("x", o 9), ("s", .owned (jump 4))],
+  { store := storeOf [("x", .owned nine), ("s", .owned (jump 4))],
+    entry := storeOf [("x", .owned nine), ("s", .owned (jump 4))],
     history := ([] : List Root), place := fun r => some (pl r),
     took := fun j => if j == "K" || j == "J" then some 1 else none }
 
 /-- The valuation that gives `m` the content `h`. -/
 def vWith (h : Held) : SValuation :=
-  { base := fun x => [("entry x", u 9), ("entry s", jump 4)].lookup x,
+  { base := fun x => [("entry x", nine), ("entry s", jump 4)].lookup x,
     own := fun x => if x == "m" then some h else none, took := a.took, place := a.place }
 def probsO (st : CxI) (h : Held) : List String := (checkCovers cxI st a (vWith h) (fun _ => "")).problems
 
@@ -5723,7 +5738,11 @@ private theorem frame_kept (r : Bool) : (a r).sameBut (left r) := by
 
 example (r : Bool) : ActTaken stSetting (before r) (v r) (a r) (left r) act := by
   refine ⟨{ cond := [], root := "q^", ver := "entry q^", path := [] }, slot 1, some (o 9),
-    ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_, ?_, ?resolves⟩
+    ?_, rfl, ?_, ?_, ?_, ?_, put_second r, frame_kept r, ?_, ?_, ?_, ?_, ?resolves, ?leaves⟩
+  case leaves =>
+    intro g eq
+    obtain rfl := Option.some.inj eq
+    exact ⟨u64, by cases r <;> rfl, by decide +kernel⟩
   case resolves =>
     intro none_ h t ty content type referent
     cases r <;> first

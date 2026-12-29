@@ -527,6 +527,23 @@ theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (
     rw [acts, given]
     exact ⟨_, dc, one⟩
 
+/-- A join does not repeat the argument acts. At other calls the
+argument acts neither place a root nor end its scope. -/
+theorem before_rootless (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after) :
+    Rootless before := by
+  by_cases five : p.phase = 5
+  · obtain ⟨_, _, e, he, at_, acts, _⟩ := continuation_edge reads into
+    obtain ⟨here, _, caller⟩ := edge_from he
+    rw [SPt.of_plain caller] at at_
+    obtain ⟨_, stands⟩ := edge_stands here
+    rw [at_] at five
+    rw [acts, (EntryCalls.symEdges_joined stands five e here).2]
+    exact rootless_nil
+  · obtain ⟨_, _, _, _, _, given⟩ := continuation_by reads into five
+    have h : CallEdges.Given (R.stateParams src) before info := ⟨_, _, _, _, _, given⟩
+    exact h.evaluated.1.operands.rootless
+
 /-- What a call is given at its continuation is its callee's declaration's, and
 the call owes its callee's requirements, but at the join of a started call. -/
 theorem continuation_given (accepts : R.Accepts src) (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}

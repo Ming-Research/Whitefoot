@@ -38,7 +38,7 @@ def resolves (st : State σ) (v : SValuation) (s : Store) (ref : String) : Bool 
     | some h, some ty, some t => targetAt σ st v s t h ty && decide (InputsKept st t.cond)
     | _, _, _ => false
 
-theorem resolves_sound {s : Store} (h : resolves st v s ref = true) : TemporaryResolves σ st v s ref := by
+theorem resolves_sound {s : Store} (h : resolves st v s ref = true) : TemporarySelects σ st v s ref := by
   intro none_ x t ty held type refers
   unfold resolves at h
   have both : (st.tyOf (st.canon ref)).bind σ.referent = some ty := by
