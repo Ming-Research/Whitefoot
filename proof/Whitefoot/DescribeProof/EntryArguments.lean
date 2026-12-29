@@ -756,7 +756,7 @@ theorem reference_operands (accepts : R.Accepts src) (reads : R.Reads src)
   refine ⟨⟨dests, resume, rfl⟩, ?_⟩
   intro x ver p mem at_
   obtain ⟨_, _, moves⟩ := byCall.2.2.1 x ⟨ver, mem⟩
-  obtain ⟨_, inScope⟩ := moves.1.2.2
+  obtain ⟨_, inScope⟩ := moves.1.2.2.1
   have plain := (own _ (StateProof.mem_of_lookup _ inScope)).1
   have eq : p = Place.binding g.readAct x := Option.some.inj (at_.symm.trans (FormsProof.reading_place plain))
   rw [eq]
