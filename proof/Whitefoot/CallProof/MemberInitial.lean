@@ -126,6 +126,10 @@ theorem RowPremises.initial_walk (R : RowPremises prog c r env ms p)
     obtain ⟨v, hv, below⟩ := route.captured held target hu
     change rootSel _ _ anchor.root = _ at hv
     rw [known] at hv
-    exact below _ (init v (same.trans hv)).2
+    refine roots_imp (below _ (init v (same.trans hv)).2) ?_
+    intro R imp
+    cases R with
+    | frozen o => exact frozen o
+    | _ => exact imp rfl
 
 end Kernel.CallProof

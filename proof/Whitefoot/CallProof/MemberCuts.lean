@@ -32,11 +32,12 @@ private theorem word_cut {ss ws : List (StepR T)} (mem : ws ∈ positionSteps tc
 
 /-- A descriptor read can turn off at the anchor of a captured
 target, or below the target. Both walks have the original selection
-under every storage they visit, even for an empty range. -/
+under every storage they visit when it is ordinary, even for an empty range. -/
 theorem Route.storage (route : Route tc whole l)
     (held : whole.duringCall.heldAt tc val S act tg = true)
     (target : whole.duringCall.targetHeld tc val S act tg = true)
     (selected : whole.duringCall.select tc val S act tg = some actual)
+    (nf : actual.inFrozen = false)
     (at_ : (walkSteps l)[i]? = some step)
     (cut : ((walkSteps l).take i).foldl (ovStep tc val S) (walkBase S act tg l) = some (.one w)) :
     w.covers actual.storage = true := by
@@ -45,12 +46,12 @@ theorem Route.storage (route : Route tc whole l)
     intro n here
     have enc : Encloses ((whole.duringCall.known.steps.take n).foldl (ovStep tc val S)
       (rootSel S act whole.duringCall.known.root)) actual.places actual.base? :=
-      (ViewsProof.cut_of_held held target selected n).facts.2.1
+      (ViewsProof.cut_of_held held target selected n).facts.2.1.outside
     rw [here] at enc
     have under := ViewsProof.storage_covers enc
     cases actual with
-    | one z => exact under.1 z (List.mem_singleton.mpr rfl)
-    | elems b es => exact under.2 b rfl
+    | one z => exact under.1 z (List.mem_singleton.mpr rfl) nf
+    | elems b es => exact under.2 b rfl nf
   cases whole with
   | path path =>
     apply known i
@@ -69,7 +70,7 @@ theorem Route.storage (route : Route tc whole l)
     have below := cut_storage (val := val) (S := S) (start := tg t) (sel := actual)
       (tc := tc) (i := i) (w := w) plain
     rcases route with rfl | mem
-    · exact below cut selected
+    · exact below cut selected nf
     rcases List.mem_append.mp mem with front | back
     · obtain ⟨ws, word, rfl⟩ := List.mem_map.mp front
       have eq := (word_cut (i := i) (step := step) word at_).1
@@ -78,7 +79,7 @@ theorem Route.storage (route : Route tc whole l)
     · obtain ⟨ws, word, rfl⟩ := List.mem_map.mp back
       obtain ⟨eq, wide⟩ := word_cut (i := i) (step := step) word at_
       rw [walkSteps, eq.trans wide] at cut
-      exact below cut selected
+      exact below cut selected nf
 
 theorem ListedSelection.base {view : LaunchReading SourcePt Q T} {m : Machine SourcePt}
     {g : Frame SourcePt} {k : Nat} {u : FootAccess Q} {q : Q} {loc : Loc T} {v : Valuation} {sel : Sel}
@@ -89,11 +90,12 @@ theorem ListedSelection.base {view : LaunchReading SourcePt Q T} {m : Machine So
     (target : whole.duringCall.targetHeld tc val S act tg = true)
     (selected : whole.duringCall.select tc val S act tg = some actual)
     (before : whole.duringCall.select tc val m.store g.act tg = some actual)
+    (nf : actual.inFrozen = false)
     (at_ : (walkSteps l)[i]? = some step)
     (cut : ((walkSteps l).take i).foldl (ovStep tc val S) (walkBase S act tg l) = some (.one w)) :
     ListedBase view m g k w := by
   refine ⟨u, H.mem, H.external, q, loc, v, sel, H.resolved, H.named, H.value, H.stands, H.selected, ?_⟩
   rw [(same.path actual before).1]
-  exact route.storage held target selected at_ cut
+  exact route.storage held target selected nf at_ cut
 
 end Kernel.CallProof

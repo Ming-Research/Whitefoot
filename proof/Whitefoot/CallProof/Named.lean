@@ -62,7 +62,7 @@ theorem one_holds (w : Place) : (Sel.one w).holds w = true :=
 theorem Inside.outsideFrozen {x : Sel} {w : Place} (h : Inside x w) : x.inFrozen = false :=
   (ov_frozen_covers h.storage).trans h.ordinary
 
-theorem Inside.under {x y : Sel} {w : Place} (h : Inside y w) (enc : Encloses (some y) x.places x.base?) :
+theorem Inside.under {x y : Sel} {w : Place} (h : Inside y w) (enc : Encloses (some y) x.places x.base?)
     (sx : SibsO (some x)) (nf : x.inFrozen = false) : Inside x w := by
   have place : ∀ q, Under (some y) q → w.covers q = true ∧ q ≠ w := by
     rintro q ⟨p, hp, cov⟩

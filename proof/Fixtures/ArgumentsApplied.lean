@@ -518,7 +518,7 @@ def start : Store :=
       (target.root, num 7)] }
 
 #guard operand.throughContent
-#guard rootSel start activation (.refParam "p") == some (.one target)
+example : rootSel start activation (.refParam "p") = some (.one target) := rfl
 
 theorem made_crossing : caller.Made writer view caller.val start activation := by
   constructor
@@ -539,13 +539,13 @@ theorem made_crossing : caller.Made writer view caller.val start activation := b
     rw [covers] at mem
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
     obtain rfl : "p" = x := SRoot.refParam.inj root
-    have picked : rootSel start activation (.refParam "p") = some (.one target) := by decide +kernel
+    have picked : rootSel start activation (.refParam "p") = some (.one target) := rfl
     obtain rfl := Option.some.inj (sel.symm.trans picked)
     refine ⟨⟨[actual], rfl⟩, ⟨?_, fun b hb => by cases hb⟩, fun _ => ?_⟩
     · intro p hp
       rw [List.mem_singleton.mp hp]
       exact ⟨rfl, rfl⟩
-    · exact ⟨operand, .one target, rfl, by decide +kernel, rfl, by decide +kernel, .refl _⟩
+    · exact ⟨operand, .one target, rfl, by decide +kernel, rfl, rfl, .refl _⟩
   · exact fun _ => .inl ⟨"h", rfl⟩
   · rfl
   · intro y l res

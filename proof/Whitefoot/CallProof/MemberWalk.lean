@@ -146,7 +146,7 @@ theorem captured {a : RPlace T} {key : Nat × String} {ss : List (StepR T)} {m :
     (route : Route tc l (.cover a key ss m)) {v : Valuation} {S : Store} {act : ActId}
     {tg : Nat × String → Option Sel} (held : l.heldAt tc v S act tg = true)
     (target : l.targetHeld tc v S act tg = true) {u : Sel} (hu : tg key = some u) :
-    ∃ z, rootSel S act a.root = some z ∧ ∀ ok : Root → Prop, z.RootsIn ok → u.RootsIn ok := by
+    ∃ z, rootSel S act a.root = some z ∧ ∀ ok : Root → Prop, z.RootsIn ok → u.RootsIn (fun R => R.isFrozen = false → ok R) := by
   rcases route with rfl | mem
   · exact target_roots held target hu
   cases l with
@@ -292,6 +292,10 @@ theorem RowPremises.member_select (R : RowPremises prog c r env ms p)
       (deref_during (fun h => plain (List.mem_append_right _ h))) (fun _ => recall_other rfl) ?_
     intro u hu
     obtain ⟨v, hv, below⟩ := route.captured held target hu
-    exact below _ (roots v hv)
+    refine roots_imp (below _ (roots v hv)) ?_
+    intro R imp
+    cases R with
+    | frozen o => exact recall_other rfl
+    | _ => exact imp rfl
 
 end Kernel.CallProof
