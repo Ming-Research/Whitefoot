@@ -1,4 +1,5 @@
 import Whitefoot.SafetyProof.MemberOldValue
+import Whitefoot.SafetyProof.MemberOperands
 import Fixtures.AccumulatedForms
 
 namespace Probe.MemberOldValue
@@ -37,5 +38,39 @@ private def throughTemporary (body : List String) : Option Bool := do
   unless throughTemporary [update] == some false do throw <| IO.userError "lost old value"
   unless throughTemporary ["    let x = a[t];", update] == some true do throw <| IO.userError "index"
   unless throughTemporary ["    let d = t - 1_u64;", update] == some true do throw <| IO.userError "subtraction"
+
+end Probe.MemberOldValue
+
+namespace Probe.MemberOldValue
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+/-- The first matching copy is the cell of the statement's read. A
+loop uses its single static view for every dynamic member number. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {dest : Place} {next : Held → Row SourcePt} {s : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store (.read dest next) s events)
+    (kept : ∀ a ∈ RowEvent.accesses events, a.writes = true → a.place.overlaps (child.reached dest) = false)
+    {i : Nat} {identity : Owned} {combine : Owned → Owned → Owned}
+    (cell : cs[i]? = some ⟨dest,.op identity combine,none⟩)
+    (hit : (newCopies cs (y,0)).find? (fun (c, _) => c.covers dest) =
+      some ((dest : CellPlaces),copyPlace (y,0) i))
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (derived : site ∈ sitesOf code.code.base.params code.code.base.source)
+    {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {m : SoloMember} (member : site.solo[if site.form == .run then k.index else 0]? = some m)
+    {read : FootAccess SitePlace} {old : Bool}
+    (told : read ∈ code.code.tells (site.ctx code.code.base.params code.code.base.source fn m) f.point)
+    (kind : read.use = .cellRead i old) :
+    s.get? (child.reached dest) = some (.owned identity) ∧
+    ({kind := .read, place := child.reached dest} : Access).admitted child.reach.holding = true ∧
+    old = true ∧ ∀ pos ∈ m.positions fn, ∀ t,
+      (site.ctx code.code.base.params code.code.base.source fn m).stmt? pos = some t →
+      (site.ctx code.code.base.params code.code.base.source fn m).misuses pos t i = false :=
+  firstOld L batch lookup top path kept cell hit atSite derived found member told kind
 
 end Probe.MemberOldValue
