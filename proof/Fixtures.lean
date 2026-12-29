@@ -156,6 +156,7 @@ import Fixtures.PageReferenceTesting
 import Fixtures.Derivation
 import Fixtures.DerivationTesting
 import Fixtures.DerivationStatementChecks
+import Fixtures.DerivationParts
 import Fixtures.DerivationOrderTesting
 import Fixtures.Select
 import Fixtures.GraphReader
@@ -398,8 +399,10 @@ import Fixtures.CallFormsTesting
 import Fixtures.SuppliedCallConditions
 import Fixtures.SuppliedCallEnds
 import Fixtures.SuppliedCallStates
+import Fixtures.ThirdCase
 import Fixtures.SuppliedCallTesting
 import Fixtures.CalleeNames
+import Fixtures.SuppliedReturnBoundary
 import Fixtures.DescribeCounterexamples
 import Fixtures.ReturnEndCounterexamples
 import Fixtures.JoinRecords
@@ -529,6 +532,7 @@ import Fixtures.KeptWays
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
+import Fixtures.MeasureJoin
 import Fixtures.ReferentVersions
 import Fixtures.ReferentCombinations
 import Fixtures.ParameterReads
