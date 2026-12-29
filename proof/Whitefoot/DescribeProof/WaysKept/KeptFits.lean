@@ -25,7 +25,7 @@ open RowKept (Protected)
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
 /-- A place at which one of the events writes. -/
-def Wrote (events : List Event) (p : Place) : Prop := ∃ v, WrittenAt events p v
+def Wrote (events : List Event) (p : Place) : Prop := ∃ v, FrameStep.WrittenAt events p v
 
 /-- No place the events write is strictly above one they pass. -/
 theorem passed_spared {events : List Event} {q : Place} (passes : ∀ e ∈ events, CallWrites.Passes e q) :

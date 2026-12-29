@@ -27,7 +27,7 @@ writes no root the caller names.
 namespace Kernel.WaysKept
 
 open CallWrites StepHeads
-open FrameStep (Edits WrittenAt)
+open FrameStep (Edits)
 open RowKept (SameHead)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' n : Machine P}
@@ -174,7 +174,7 @@ private theorem WordHeld.after (h : WordHeld w p i T m) (reach : R.Reached m) (b
     WordHeld w p i T m' ∧ SameHead (m.store.get? (p.below [i])) (m'.store.get? (p.below [i])) := by
   have stands := (moves _ old h.stands).1
   have edits := rel.edits p.root fun act name eq => ⟨h.stands act name eq, stands act name eq⟩
-  have away : ∀ q v, WrittenAt (stepEvents m m') q v → q.covers p ≠ true := by
+  have away : ∀ q v, FrameStep.WrittenAt (stepEvents m m') q v → q.covers p ≠ true := by
     rintro q v ⟨e, he, x, kind, writes, rfl, _⟩ over
     exact clean ⟨e, he, x, kind, writes, over⟩
   have types := below_types (m' := m') h.during reach binders fun r old off there =>
