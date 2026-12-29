@@ -374,3 +374,44 @@ draws per model, 4,480 and 3,658 take longer (32.0% and 26.1%) and
 only measures the cost of transferring work with a short queue.
 It does not measure the speed of a changed build or establish that
 a second allocation is independent of the first.
+
+## Complete comparison protocol
+
+Run four independent formal checks in order A, B, B, A. Let each end
+before starting the next. A uses the ordinary matrix. B changes only
+the allocation of a part whose first machine identifies itself as an
+EPYC 7763 before preparation. Give that part to one successor, whatever
+its CPU. Charge the original absolute deadline to both jobs. Include
+checks that transfer no work and those that get another 7763.
+
+Use `ae584c9e35103b8f7a2ba667954f3504a296366c` in all four checks.
+Freeze the source and configuration identities, timing input, chosen
+starting state and indexed target and estimate arrays before comparing
+placements. Use one exact formal restore if it is available consistently.
+Otherwise plan all four cold with identical timing data. Reject a different
+checkout, a changed plan, a missing required input, a mixed start or
+an unexpected restore. Record the actual keys and digests on all eight
+producers and at the join. Record failures, stops and incomplete checks
+separately. Never substitute a later successful retry for a failed run.
+
+Report each job's model, creation, queue, start, end and build command
+seconds. Use the time from release of the parts at scope completion to
+the last required producer's completion as the slowest logical part
+time. Include the handoff, both queues and uploads. Report maximum
+build command seconds separately. Elapsed spans first job creation
+through Test results. Occupied sums all allocated job intervals, including
+the short first jobs and cache cleanup, excluding queues and skipped
+jobs. Record peak simultaneous part runners. Keep the mapping from
+logical indices to producer names, products, stages and diagnostic XML
+with the results. Verify the complete join and all five checks.
+
+Compare runs 1 and 2, then 4 and 3, subtracting B from A. For both
+slowest logical part and elapsed time require two positive savings and
+a median saving greater than the absolute difference of the savings.
+Require median occupied time in B no greater than in A. Report the raw
+pairs and ranges. Examine common-module sums on each corresponding
+part, actual first placements, queues and the final job for changes
+large enough to explain the difference without the handoff. A result
+within that uncertainty is inconclusive. Four runs can inform the
+choice for this workload, without determining the general distribution
+of runner allocations. No full comparison has been made in this record yet.
