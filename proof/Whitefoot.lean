@@ -738,6 +738,8 @@ import Whitefoot.ConcurrencyProof.BesideObjects
 import Whitefoot.ConcurrencyProof.OutsideHandles
 import Whitefoot.ConcurrencyProof.HandlesFaithful
 import Whitefoot.ConcurrencyProof.HandleBridges
+import Whitefoot.ConcurrencyProof.HandleRows
+import Whitefoot.ConcurrencyProof.HandleDelivery
 import Whitefoot.ConcurrencyProof.StarterPlaces
 import Whitefoot.ConcurrencyProof.SourceMembers
 import Whitefoot.ConcurrencyProof.VariedStore
@@ -1578,6 +1580,11 @@ import Whitefoot.RegionReads
 import Whitefoot.EntryRegions
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
+import Whitefoot.SourceCellHandles
+import Whitefoot.EntryHandleTypes
+import Whitefoot.CreationTypes
+import Whitefoot.RetainedHandles
+import Whitefoot.LiveRootTypes
 import Whitefoot.ConcurrencyProof.StandingFrames
 import Whitefoot.ConcurrencyProof.FlowRows
 import Whitefoot.ReferenceLedgerProof

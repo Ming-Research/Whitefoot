@@ -268,6 +268,9 @@ import Fixtures.ConcurrencyLemmas
 import Fixtures.CleanupTransfer
 import Fixtures.StatementsOnSeveralTesting
 import Fixtures.HandlePremises
+import Fixtures.HandleOrigins
+import Fixtures.CreationTypes
+import Fixtures.EntryTypingChoice
 import Fixtures.DrainedSteps
 import Fixtures.DrainedStepsForms
 import Fixtures.DrainedStepsMore
