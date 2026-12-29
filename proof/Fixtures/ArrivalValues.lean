@@ -2,6 +2,7 @@ import Fixtures.Examples
 import Fixtures.HeaderIdentities
 import Whitefoot.ArrivalValues
 import Whitefoot.OwnProofs.CaptureTransport
+import Whitefoot.QueryReads
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.WalkClosure
 
@@ -208,6 +209,29 @@ example (v : Valuation) : KeyVals v (changeKeys v) := by
 
 open HeaderIdentity in
 #guard answer (head true) (.le 5 5)
+
+namespace Endpoint
+
+open HeaderIdentity StateCounter
+
+/-- The upper endpoint of the re-slice is read at the first event.
+The same derived comparison needs that binding even when both sides agree. -/
+def goal : Stated := .rel (.cmp .le (.name "hi") (.name "hi"))
+
+#guard match (Query.le 5 5 : Query String).toObligation body 3 (head true) with
+  | some (.entails [] (.rel (.cmp .le (.name "hi") (.name "hi")))) => true
+  | _ => false
+
+def atPoint (present : Bool) :=
+  (arriveCx (if present then [("hi", .owned (.int 64 false 1))] else [])).frameOf (head true)
+
+#guard frameReads cx (atPoint true) ((head true).readsFor [goal])
+#guard !frameReads cx (atPoint false) (Obligation.entails [] goal).rootReads
+
+example : frameReads cx (atPoint true) (Obligation.entails [] goal).rootReads = true :=
+  goalReads (head true) goal (by decide +kernel)
+
+end Endpoint
 
 open HeaderIdentity in
 #guard (Query.le Element.subscript Element.subscript : Query String).toObligation body 3 Element.head |>.isNone
