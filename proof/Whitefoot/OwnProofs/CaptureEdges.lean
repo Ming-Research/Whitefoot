@@ -92,6 +92,39 @@ theorem FrameValues.carried {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool}
     rw [values]
     exact renew_after_edge shape settled compatible holders retained choices
 
+/-- Choose once from the surviving formation histories of the completed
+row. The next row's ordinary reads and every rebound path's positions
+must agree with the very assignment used for both edge judgments. -/
+theorem selected_row_values {C P : Type} [Code C P] (d : RowWhole C P Ty)
+    {j : Nat} {dest : AState Ty} {reads : List (Nat × Nat)}
+    {tracks : Holder Ty → Loc Ty → Prop}
+    (edge : j ∈ d.node.succ ∨ d.node.back = some j)
+    (landed : d.R.stateAt d.fn j = some dest)
+    (shape : CaptureFresh.sourceShape d.b = true)
+    (fresh : ∀ n v, (n, v) ∈ reads → CaptureFresh.freshAt d.b j n = true)
+    (same : ∀ n v w, (n, v) ∈ reads → (n, w) ∈ reads → v = w)
+    (selected : ∀ h ∈ d.output.holders, h.invalid = none →
+      ∃ w, RowSelected d.toRowRun h d.store d.events w ∧ tracks h w.loc) :
+    let old := d.R.val d.m d.f
+    let rt := d.R.rootTy d.st.frames d.store
+    let rb := reboundAt d.b j
+    ∃ next, FrameValues d.R.tc (d.R.pr d.fn) d.b j dest d.store rt d.f.act old next ∧
+      CapturesCarried d.R.tc rb dest old next d.store d.f.act ∧
+      HeaderLayouts d.R.tc rb dest next d.store rt d.f.act ∧
+      (∀ n v, (n, v) ∈ reads → next (.at n) = v) ∧
+      ∀ x ∈ dest.holders, x.invalid = none → x.name ∈ rb →
+        ∃ h ∈ d.output.holders, h.name = x.name ∧
+          ∃ w, RowSelected d.toRowRun h d.store d.events w ∧ tracks h w.loc ∧
+            Joins.HeaderAgree next old j x.name w.loc.known.root [] w.loc.known.steps ∧
+            ∃ u ∈ x.targets, u.known.root = w.loc.known.root ∧
+              u.known.steps <+: (w.loc.known.atHeader j x.name).steps ∧
+              locHolds d.R.tc next d.store d.f.act u w.targets w.held.base = true ∧
+              u.knownTyped d.R.tc next d.store rt d.f.act = true := by
+  obtain ⟨next, frame, operands, paths⟩ := renew_selected_row d edge landed shape
+    (CaptureFresh.compatible_of_reads fresh same) selected
+  obtain ⟨carried, layouts⟩ := frame.carried (Realized.ins_of_stateAt d.body landed)
+  exact ⟨next, frame, carried, layouts, operands, paths⟩
+
 /-- Entry choices for the existing activation that runs or newly waits at
 the destination of this edge. The destination's row has no role here. -/
 def FrameLandings {C P : Type} [Code C P] [PointReading P] (c : C) (env : Env)
