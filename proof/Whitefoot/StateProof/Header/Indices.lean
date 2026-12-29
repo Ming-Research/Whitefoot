@@ -44,19 +44,19 @@ theorem Steps.spine {ty ss ps} (h : Steps σ tc own ty ss ps) (key : String) :
     refine ⟨.field i :: qs, ⟨tail, by rw [List.cons_append, ht]⟩, .field he paired, ?_⟩
     intro all
     rw [List.all_cons] at all
-    rw [full (Bool.and_eq_true.1 all).2]
+    rw [full (Bool.and_eq_true_iff.mp all).2]
   | @payload ty u v f vs k i ss ps hv hk he _ ih =>
     obtain ⟨qs, ⟨tail, ht⟩, paired, full⟩ := ih (key ++ SStep.key (.payload v f))
     refine ⟨.payload k i :: qs, ⟨tail, by rw [List.cons_append, ht]⟩, .payload hv hk he paired, ?_⟩
     intro all
     rw [List.all_cons] at all
-    rw [full (Bool.and_eq_true.1 all).2]
+    rw [full (Bool.and_eq_true_iff.mp all).2]
   | @index ty u b i x ss ps hb hu he hs _ ih =>
     obtain ⟨qs, ⟨tail, ht⟩, paired, full⟩ := ih (key ++ "[]")
     refine ⟨.index b i :: qs, ⟨tail, by rw [List.cons_append, ht]⟩, .index hb hu he hs paired, ?_⟩
     intro all
     rw [List.all_cons] at all
-    rw [full (Bool.and_eq_true.1 all).2]
+    rw [full (Bool.and_eq_true_iff.mp all).2]
 
 /-- Position of a subscript, counted from the root through all enclosing fields. -/
 structure Hit (path : SPath) (tags : List StepTag) (x : String) : Prop where
@@ -101,7 +101,7 @@ theorem Spine.pairs {ty ss ps} (h : Spine σ tc own ty ss ps) (j : Nat) (r : Str
     change e ∈ (Sym.header j r root (pre ++ [.index]) 0, x) ::
       ((headerSteps j r root (pre ++ [.index]) ps).flatMap StepR.syms).zip ss.subscripts at he
     rcases List.mem_cons.1 he with rfl | he
-    · exact ⟨[.index], rfl, rfl, Nat.succ_le_succ (Nat.zero_le _), rfl⟩
+    · exact ⟨[.index], rfl, by simp [SStep.hasTag], Nat.succ_le_succ (Nat.zero_le _), by simp⟩
     · exact tail.skip (s := .index x) rfl e he
 
 private theorem onlySome {α : Type} {xs : List α} {f : α → Option String} {d : α} {x : String}
@@ -137,13 +137,13 @@ theorem lookup [DecidableEq T] (read : Reading tc own b pr j heads E I h input)
     if loc.known.root.isRootOf S e.root then (h.target (headerBases E h) g.name e).identity tags 0 else none
   have yes : value d = some x := by
     have root : loc.known.root.isRootOf S d.root = true := m.root
-    simp only [value, root, ite_true, RefTarget.identity, HeaderInfo.target, hit.kinds, hit.last,
-      decide_eq_true hit.fits, Bool.and_self]
+    simp only [value, root, ite_true, RefTarget.identity, HeaderInfo.target, hit.kinds, hit.last]
+    exact ite_eq_left (Bool.and_eq_true_iff.mpr ⟨rfl, decide_eq_true hit.fits⟩)
   have no : ∀ e ∈ ls, e ≠ d → value e = none := by
     intro e he ne
     have off : ¬ loc.known.root.isRootOf S e.root = true :=
       fun eq => ne (one_location A.ok hr he hd (read.distinct ls _ hr e he d hd _ eq m.root))
-    exact if_neg off
+    exact ite_eq_right off
   have one := onlySome (A.locations_nodup hr) hd yes no
   have listed : x ∈ h.indices :=
     List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨_, hr, List.mem_flatMap.2 ⟨_, hd, hx⟩⟩)
@@ -165,6 +165,44 @@ theorem lookup [DecidableEq T] (read : Reading tc own b pr j heads E I h input)
     | _ => none) = _
   rw [one]
   change (if S.isVal x then some x else none) = _
-  rw [if_pos isVal]
+  rw [ite_eq_left isVal]
+
+/-- The recorded steps are a prefix of the ownership location. Every
+symbol of that prefix has a partner. Plain targets use the whole path. -/
+theorem alignment [DecidableEq T] (read : Reading tc own b pr j heads E I h input)
+    (A : Arrived E I h nexts a0 a v0 v w) (mem : g ∈ input.holders) (req : required (reboundAt b j) g = true)
+    (hr : (g.name, ls) ∈ h.summaries) (hd : d ∈ ls)
+    (m : Matches tc own (headerSummaries E h) j g.name d loc) :
+    let S := headerSummaries E h
+    let path := h.indexPath g.name d.root d.path
+    ∃ ty ps, S.versionType d.root [] = some ty ∧ ps <+: loc.known.steps ∧
+      Spine σ tc own ty path ps ∧ (d.plain = true → ps = loc.known.steps) ∧
+      (ps.flatMap StepR.syms).length = path.subscripts.length ∧
+      ∀ e ∈ (ps.flatMap StepR.syms).zip path.subscripts, identityIn heads S e.1 = some e.2 := by
+  obtain ⟨ty, ht, steps⟩ := m.typed
+  obtain ⟨ps, pref, paired, full⟩ := steps.spine (nameBase h g.name d.root)
+  rw [front_path, ← indexPath_named] at paired
+  have named : headerSteps j g.name loc.known.root [] ps = ps := by
+    obtain ⟨tail, eq⟩ := pref
+    have fix := m.named
+    rw [← eq] at fix
+    suffices ∀ (xs ys : List (StepR T)) (pre : List StepTag),
+        headerSteps j g.name loc.known.root pre (xs ++ ys) = xs ++ ys →
+        headerSteps j g.name loc.known.root pre xs = xs from this ps tail [] fix
+    intro xs
+    induction xs with
+    | nil => exact fun _ _ _ => rfl
+    | cons u us ih =>
+      intro ys pre e
+      rw [List.cons_append, headerSteps, List.cons.injEq] at e
+      rw [headerSteps, e.1, ih ys _ e.2]
+  have pairs := paired.pairs j g.name loc.known.root []
+  unfold Pairs at pairs
+  rw [named] at pairs
+  refine ⟨ty, ps, ht, pref, paired, fun plain => full (Bool.and_eq_true_iff.mp plain).2, pairs.1, ?_⟩
+  intro e he
+  obtain ⟨tags, eq, hit⟩ := pairs.2 e he
+  rw [eq, List.nil_append]
+  exact lookup read A mem req hr hd m hit (List.of_mem_zip he).2
 
 end Kernel.HeaderPaths
