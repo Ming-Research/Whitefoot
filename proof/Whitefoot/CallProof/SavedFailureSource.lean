@@ -183,11 +183,13 @@ theorem savedFailureSourceAtomicEdge {Ty : Type} [DecidableEq Ty] (r : ReadBodie
   have fixed : ({ fn := fn.name, pos := next.pos, phase := next.phase } : SourcePt) = next := by rw [target]
   simp only [edge, Option.map_some, throughCompletion, bne_self_eq_false, Bool.false_and, ↓reduceIte,
     List.nil_append, fixed]
-  change (match ends, rel with
+  let chosen : Row SourcePt := match ends, rel with
     | [], [] => .finish (.goto next)
-    | _, rs => .finish (.scopeExit ends rs next)) = .finish (.goto next) ∨
-    ∃ es rs, _ = .finish (.scopeExit es rs next) ∧ ∀ p walk, (p, walk) ∈ rs →
+    | _, rs => .finish (.scopeExit ends rs next)
+  change chosen = .finish (.goto next) ∨
+    ∃ es rs, chosen = .finish (.scopeExit es rs next) ∧ ∀ p walk, (p, walk) ∈ rs →
       (st.reached p).overlaps (st.reached (.binding act (hiddenName "ret0" pt.pos))) = false
+  unfold chosen
   split
   · exact Or.inl rfl
   · exact Or.inr ⟨ends, rel, rfl, separated⟩
