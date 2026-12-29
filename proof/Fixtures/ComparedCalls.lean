@@ -629,11 +629,13 @@ theorem indexListed :
     obtain rfl : r = { path := [.index "i"] } := List.mem_singleton.mp mem
     have pos := positions false ⟨.refParam "a", [.index "i"]⟩
       ⟨.refParam "a", [.index FTy.record (symIx "i")]⟩ List.mem_cons_self rfl
-      0 (.index "i") (.index FTy.record (symIx "i")) "i" (symIx "i") rfl rfl (.index "i" FTy.record (symIx "i")) (.name "i") List.mem_cons_self rfl
+      0 (.index "i") (.index FTy.record (symIx "i")) "i" (symIx "i") rfl rfl
+      (.index "i" FTy.record (symIx "i")) (.name "i") List.mem_cons_self rfl
     refine ⟨ent .reads "a" [.index "i"], List.mem_cons_self, rfl, (fun h => nomatch h),
       rfl, [.index FTy.record (symIx "i")], rfl, ?_, fun h => nomatch h⟩
     have eq := pos.2.2 "i" rfl
-    change Seen (setting reads) atCall.tc (Shaped atCall.tc) (fun x => eval (.name x)) val window [((eval (.name "i")).map ObservationStep.index).getD .missing]
+    change Seen (setting reads) atCall.tc (Shaped atCall.tc) (fun x => eval (.name x)) val window
+      [((eval (.name "i")).map ObservationStep.index).getD .missing]
       [.index FTy.record (symIx "i")] ∧ _
     rw [eq]
     exact ⟨.index rfl (fun _ e => Int.ofNat_inj.mp e) (alike reads) (.cut _ _),
