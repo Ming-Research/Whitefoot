@@ -157,6 +157,8 @@ int main(void) {
         == __atomic_load_n(wf_bridge_linux_adapter.submission_tail, __ATOMIC_ACQUIRE));
     CHECK(wf_driver_root.timer_count == 1u);
     CHECK(wf_driver_root.timers[0] == &owner.timer);
+    owner.timer.timer_at = 0u;
+    wf_completion_record *timer = owner.timer.record;
     wf_test_guard_phase("reserve and claim the submitting driver's whole role");
     CHECK(wf_driver_reassign(&wf_driver_root, atomic_load(&wf_driver_root.service_token)));
     wf_spin_lock(&wf_executor_lock);
@@ -167,7 +169,8 @@ int main(void) {
     wf_driver_acquire_reserved(&wf_driver_root);
     CHECK(wf_bridge_linux_current() == &wf_bridge_linux_adapter);
     CHECK(wf_driver_service == &wf_driver_root && !atomic_load(&wf_drivers_moving));
-    CHECK(wf_driver_expire_wait(&wf_driver_root, &owner.timer, WF_HANDOFF_TAU_NS + 2u, 0));
+    CHECK(wf_bridge_record_state(timer) == WF_COMPLETION_DONE);
+    CHECK(!wf_driver_root.timer_count && atomic_load(&wf_driver_root.host_waits) == 1u);
     CHECK(wf_run_take(&wf_driver_root) == &owner.timer);
     CHECK(wf_run_take(&wf_driver_root) == NULL);
     CHECK(wf_driver_root.parked == reader && !atomic_load(&resumed));

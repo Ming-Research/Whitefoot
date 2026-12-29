@@ -5408,6 +5408,9 @@ static void wf_driver_acquire_reserved(wf_driver *driver) {
     atomic_fetch_add_explicit(&wf_drivers_changes, 1u, memory_order_seq_cst);
     atomic_fetch_sub_explicit(&wf_drivers_moving, 1u, memory_order_seq_cst);
     wf_quiescence_unlock();
+    /* A ready queue can keep the replacement from taking the idle poll.
+     * Service due work before another run can hand the role over again. */
+    wf_driver_reap(driver);
 }
 
 /* A displaced launcher is also reusable, but only that physical thread may
