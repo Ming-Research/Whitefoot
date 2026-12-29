@@ -116,3 +116,29 @@ theorem hostAtBirth (base : R.TrustedBase permits src env start)
   edge.hostAt base lookup frames path declared selected places slots
 
 end Probe.FirstLaunch
+
+namespace Probe.FirstLaunch
+open Kernel Kernel.MemberEntry Kernel.CallProof
+
+theorem sourceStep {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {permits : HostPermits} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
+    (w : Witness R) (accepted : R.Accepts src) (base : R.TrustedBase permits src env start)
+    (names : ReaderNames (R.code src).base.params (R.code src).base.source)
+    (past : PrefixInduction.Before (R.started src start received) env (fun u => ¬ Race u.trace ∧ Prior u) m)
+    (birth : MemberStart (R.started src start received) env m y k b)
+    (checks : WaitPoints.Checks (R.code src) (R.typing src))
+    (tells : ViewsTellWaits (R.code src) (R.views src))
+    (formed : SitesFormed (R.code src))
+    (members : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src))
+    (proved : (R.judges src).obligations
+      ((viewsAt (R.started src start received) (R.views src) m k.origin k.site).member k.index) = .proved)
+    (inputs : FirstInputs w src start received env m b y k) :
+    ∃ n child f, b.strand? y = some child ∧ child.frames = [f] ∧
+      stepBy (R.started src start received) env.solo b y = some n ∧
+      ∀ i e a, b.trace.size ≤ i → n.trace[i]? = some e → e.kind = .access a →
+        e.strand = y ∧ e.origin = y ∧ Occurrence (R.started src start received) env b n child f i a := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, child, f, n, look, frames, _, _, done⟩ :=
+    sourceFirst w accepted base names past birth checks tells formed members proved inputs
+  exact ⟨n, child, f, look, frames, done.committed, done.occurrences⟩
+
+end Probe.FirstLaunch
