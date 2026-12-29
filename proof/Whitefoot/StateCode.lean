@@ -533,7 +533,7 @@ def runPartOf {Ty : Type} (tc : TypeCells Ty) (s : Store) (ty : Option Ty) (mode
     let some (.owned (.int _ _ l)) := get lo | none
     let some (.owned (.int _ _ h)) := get hi | none
     guard (0 ≤ l ∧ l ≤ h ∧ h ≤ Int.ofNat es.length)
-    return .range b ((es.drop l.toNat).take (h.toNat - l.toNat)) ks
+    return .range (b.advance l.toNat) ((es.drop l.toNat).take (h.toNat - l.toNat)) ks
   | .ref p ks =>
     let some (.range b es _) := selectionAt tc s p (← ty) get (.interval mode lo hi none) | none
     return .range b es ks
@@ -1347,7 +1347,20 @@ def comparisonParts (σ : StateSetting) (sig : EntrySig σ) (store : Store)
 
 /-- Whether this observation covers a supplied definition's access [SCOPE-3]. -/
 def ComparedPart.permitsAccess (p : ComparedPart) (write : Bool) (q : Place) : Bool :=
-  (!write || p.writes) && p.place.covers q
+  match p.declared with
+  | none => false
+  | some row =>
+    if p.support || p.contractRead then false
+    else if p.descriptor then
+      -- layoutSupport includes comparison dependencies beyond the words
+      -- used by the selection. Only the word itself can be read.
+      !write && p.place == q && q.path.getLast?.any fun w =>
+        match row.selection with
+        | .window _ => w == Layout.head || w == Layout.cap
+        | .segment _ => w == Layout.bounds
+        | .all | .measure "len" => w == Layout.cap
+        | _ => false
+    else (!write || p.writes) && p.place.covers q
 
 def ComparedPart.separated : List ComparedPart → Bool
   | [] => true

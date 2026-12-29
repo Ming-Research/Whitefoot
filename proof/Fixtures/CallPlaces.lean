@@ -181,7 +181,7 @@ endpoints it reads at this step. -/
 def fillRow (a : ActId) : Row Pt :=
   .read (v a (entryName "buf")) fun hb =>
     match hb with
-    | .range ⟨_, false⟩ es _ =>
+    | .range ⟨_, some _⟩ es _ =>
       .read (v a "lo") fun hl => .read (v a "hi") fun hh =>
         .finish (.host "fill" [] false (v a "r") ((es.drop (natOf hl)).take (natOf hh - natOf hl)) (0, 2))
     | _ => .outside "buf holds no range reference"

@@ -526,7 +526,7 @@ theorem valid_push {t : History} {e : Event} {r : Root} {i : Nat} {ts : List Pla
     | some ev => cases ev <;> rfl
 
 def support (g : Root → Root) (b : RefSupport) : RefSupport :=
-  ⟨b.base.map fun x => ⟨x.toPlace.renamed g, x.keyed⟩, b.selectors.map (Place.renamed g)⟩
+  ⟨b.base.map fun x => ⟨x.toPlace.renamed g, x.start⟩, b.selectors.map (Place.renamed g)⟩
 
 theorem support_places (b : RefSupport) : (support g b).places = b.places.map (Place.renamed g) := by
   obtain ⟨base, ks⟩ := b

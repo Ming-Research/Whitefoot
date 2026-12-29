@@ -346,8 +346,10 @@ private def slotOnly (xs : List Nat) : Option (Bool × Bool × Bool) := do
   let c ← LinkedCode.ofInstances (Inventory.of []) {} 0 [] fun _ i _ =>
     match i with
     | 0 => .write w (.owned old) <| .write (here "first") (.ref first) (.finish (.goto (.source 1)))
-    | 1 => shortenWindow w old short (.finish (.goto (.source 2)))
-    | _ => extendWindow w short final none (.finish (.ret [.unit]))
+    | 1 => .consume (w.below (Layout.slotPath xs.dropLast.length)) fun _ =>
+        .write (w.below [Layout.len]) (.owned (word xs.dropLast.length)) (.finish (.goto (.source 2)))
+    | _ => .write (w.below (Layout.slotPath xs.dropLast.length)) (.owned (byte 7)) <|
+        .write (w.below [Layout.len]) (.owned (word xs.length)) (.finish (.ret [.unit]))
   let .outOfFuel mid := run c {} 2 | none
   let .ended (.owned .unit) m := runFrom c {} 3 mid | none
   guard (mid.store.get? w == own short && mid.store.placeExists first && m.store.get? w == own final)

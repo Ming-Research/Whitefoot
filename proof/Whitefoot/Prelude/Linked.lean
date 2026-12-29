@@ -128,68 +128,14 @@ private theorem lengths_ends (ps : List Place) (k : List Nat → Row P) (h : ∀
     row_ends
     exact ih _ fun _ => h _
 
-private theorem operands_ends (hs : List Held) (k : List Owned → List (Place × Owned) → Row P)
-    (h : ∀ vs ws, Fine ctl (k vs ws)) : Fine ctl (operands hs k) := by
-  induction hs generalizing k with
-  | nil => exact h [] []
+private theorem fetchSlots_ends (ps : List (Place × Bool)) (k : List Owned → Row P)
+    (h : ∀ vs, Fine ctl (k vs)) : Fine ctl (fetchSlots ps k) := by
+  induction ps generalizing k with
+  | nil => exact h []
   | cons x xs ih =>
-    cases x with
-    | owned v =>
-      unfold operands
-      exact ih _ fun _ _ => h _ _
-    | ref p ks =>
-      unfold operands
-      refine .read _ _ fun _ => ?_
-      split
-      · exact ih _ fun _ _ => h _ _
-      · row_ends
-    | range =>
-      unfold operands
-      row_ends
-
-private theorem extendWindow_ends (q : Place) (a b : Owned) (i : Option Nat) (next : Row P)
-    (h : Fine ctl next) : Fine ctl (extendWindow q a b i next) := by
-  unfold extendWindow
-  split
-  · refine foldr_ends (fun _ rest hr => ?_) (.write _ _ _ h) _
-    dsimp only
-    split
-    · exact .write _ _ _ hr
-    · row_ends
-  · row_ends
-
-private theorem shortenWindow_ends (q : Place) (a b : Owned) (next : Row P)
-    (h : Fine ctl next) : Fine ctl (shortenWindow q a b next) := by
-  unfold shortenWindow
-  split
-  · exact foldr_ends (fun _ _ hr => .consume _ _ fun _ => hr) (.write _ _ _ h) _
-  · row_ends
-
-private theorem writeWindows_ends (op : WinOp) (at_ : Option Nat) (ws : List (Place × Owned)) :
-    ∀ (i : Nat) (vs : List Owned) (next : Row P), Fine ctl next →
-      Fine ctl (writeWindows op at_ i ws vs next) := by
-  induction ws with
-  | nil =>
-    intro i vs next h
-    cases vs with
-    | nil => simpa only [writeWindows] using h
-    | cons =>
-      unfold writeWindows
-      row_ends
-  | cons w ws ih =>
-    intro i vs next h
-    cases vs with
-    | nil =>
-      unfold writeWindows
-      row_ends
-    | cons v vs =>
-      unfold writeWindows
-      dsimp only
-      split
-      · exact .write _ _ _ (ih _ _ _ h)
-      · split
-        · exact shortenWindow_ends _ _ _ _ (ih _ _ _ h)
-        · exact extendWindow_ends _ _ _ _ _ (ih _ _ _ h)
+    obtain ⟨q, take⟩ := x
+    cases take <;> simp only [fetchSlots, Bool.false_eq_true, ↓reduceIte] <;> row_ends
+    all_goals exact ih _ fun _ => h _
 
 private theorem natArg_ends (v : Held) (k : Nat → Row P) (h : ∀ n, Fine ctl (k n)) : Fine ctl (natArg v k) := by
   unfold natArg
@@ -325,16 +271,19 @@ private theorem clearExit_ends (hc : cont) (a : ActId) (walk : Owned → List Ob
 private theorem window_ends (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty) (a : ActId) (args : List Held)
     (hc : (row.op == .clear) = true → cont) : Fine (Ends next cont) (window tc row tys a args next) := by
   unfold window
-  refine operands_ends _ _ fun vs ws => ?_
+  refine lengths_ends _ _ fun words => ?_
   split
   · row_ends
-  · refine writeWindows_ends _ _ _ _ _ _ ?_
+  · refine fetchSlots_ends _ _ fun vs => ?_
     split
-    next clear =>
+    · row_ends
+    · refine foldr_ends (fun _ _ h => .write _ _ _ h) ?_ _
       split
-      · exact clearExit_ends (hc clear) _ _ _
-      · row_ends
-    · exact ret_ends _
+      next clear =>
+        split
+        · exact clearExit_ends (hc clear) _ _ _
+        · row_ends
+      · exact ret_ends _
 
 private theorem freeEmpty_ends (hc : cont) (tc : TypeCells Ty) (t : Ty) (a : ActId) (x : String) :
     Fine (Ends next cont) (freeEmpty tc t a x next) := by
