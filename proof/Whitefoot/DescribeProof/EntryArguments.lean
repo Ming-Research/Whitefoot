@@ -443,20 +443,20 @@ theorem supplied_token (accepts : R.Accepts src) (reads : R.Reads src)
     (ran : execRow reach (Code.rowAt (R.code src) p act) store [] = .ok store' events ctl)
     (enters : Entering ctl entry args) :
     ∃ offset path t, EntryCalls.AtToken (R.params src) (R.source src) p offset path ∧
-      (R.params src).target p.fn offset = some t ∧ t.kind = .supplied entry := by
+      (R.params src).target p.fn offset = some t ∧ t.kind = .supplied entry ∧ t.Binds args := by
   have begins : ¬ BeginsNone 0 ctl := by
     rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> exact fun no => no
   obtain ⟨f, hf, named, s, stands, fired⟩ :=
     EntryCalls.row_fired accepts reads caller state (source_begins caller begins ran)
   obtain ⟨_, e, entered, placed⟩ : ∃ marked e,
-      Enters (R.params src) (R.source src) f.name marked e entry ∧
+      Enters (R.params src) (R.source src) f.name marked e entry args ∧
         EntryCalls.Placed (R.params src) (R.source src) f p s e := by
     rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩
     · obtain ⟨e, h, pl⟩ := fired
       exact ⟨false, e, h, pl⟩
     · obtain ⟨e, h, pl⟩ := fired
       exact ⟨true, e, h, .inl pl⟩
-  obtain ⟨ck, kids, -, ⟨_, g, -, found, eq⟩ | ⟨_, t, -, inst, kind⟩⟩ := entered
+  obtain ⟨ck, kids, -, ⟨_, g, -, found, eq⟩ | ⟨_, t, -, inst, kind, binds⟩⟩ := entered
   · exfalso
     apply outside
     show ((R.source src).fn? entry.fn).isSome = true
@@ -465,7 +465,7 @@ theorem supplied_token (accepts : R.Accepts src) (reads : R.Reads src)
   obtain ⟨tok, head, lookup⟩ := Option.bind_eq_some_iff.1 inst
   obtain ⟨c, callee, first⟩ := Option.bind_eq_some_iff.1 head
   exact ⟨tok.start, _, t, ⟨f, s, e, ck, c, tok, by rw [named]; exact Formed.found_fn reads hf,
-    stands, placed, kids, callee, first, rfl, rfl⟩, by rw [named]; exact lookup, kind⟩
+    stands, placed, kids, callee, first, rfl, rfl⟩, by rw [named]; exact lookup, kind, binds⟩
 
 /-- The caller compared the boundary at this occurrence. The entry marker
 identifies the declaration of the actual, even at a renamed formal. -/
@@ -479,6 +479,7 @@ theorem supplied_comparison (h : DescribePremises w permits src env entryStart r
     (decl : R.declaration src name = some (sig, ty, written))
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of fr.point) = some st)
     {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (given : CallEdges.Given (R.stateParams src) before info)
     (owed : (SPt.of fr.point, before, info) ∈ (R.symbolic src).owedCalls)
     {store : Store} {events : List RowEvent} {ctl : Control SourcePt} {args : List (String × Held)}
     (ran : execRow strand.reach (Code.rowAt (R.code src) fr.point fr.act) m.store [] = .ok store events ctl)
@@ -486,21 +487,41 @@ theorem supplied_comparison (h : DescribePremises w permits src env entryStart r
     letI := R.bodyTypes src
     ∃ fn i, ∃ site : CallSite, ∃ actual formal path tyOf resolve,
       (R.layout src).site fr.point = some (fn, i) ∧ info.callee = name ∧
+      sig.formed = true ∧ info.sig.params = sig.params ∧
+      (∀ x ty mode, (x, ty, mode) ∈ sig.params → referentBinding x = none) ∧
+      (∃ offset t, EntryCalls.AtToken (R.params src) (R.source src) fr.point offset path ∧
+        (R.params src).target fr.point.fn offset = some t ∧ t.name = name ∧ t.kind = .supplied entry ∧ t.Binds args) ∧
       boundaryOf (R.functions src) name = some actual ∧
       boundaryOf (R.functions src) site.callee = some formal ∧
       SuppliedBinding path name site actual formal ∧
       SuppliedRegions sig tyOf actual { R.nodeStates src fn i with resolve := resolve } ∧
       ArgumentsApart (w.realization src) m fr fn i site formal args := by
   letI := R.bodyTypes src
-  obtain ⟨offset, path, t, token, lookup, kind⟩ := supplied_token h.accepts h.reads caller outside state ran enters
-  obtain ⟨_, _, _, _, _, _, agrees⟩ := h.declarations fr.point.fn offset t lookup
+  obtain ⟨offset, path, t, token, lookup, kind, binds⟩ := supplied_token h.accepts h.reads caller outside state ran enters
+  obtain ⟨_, _, _, d, foundDecl, symbolic, agrees⟩ := h.declarations fr.point.fn offset t lookup
   obtain rfl : t.name = name := Option.some.inj ((agrees.entered entry kind).2.1.symm.trans mark)
+  rw [decl] at foundDecl
+  cases foundDecl
   obtain ⟨tyOf, -, read⟩ := h.suppliedRead
   obtain ⟨fn, i, f, body, site, actual, formal, resolve, loc, found, code, call, named, selected, judged,
     binding, regions⟩ := read fr.point offset path t token lookup entry kind sig ty written decl before info owed
   have passed : ctl.passed = some args := by
     rcases enters with ⟨_, _, rfl⟩ | ⟨_, _, _, rfl⟩ <;> rfl
-  exact ⟨fn, i, site, actual, formal, path, tyOf, resolve, loc, named, selected, judged, binding, regions,
+  obtain ⟨_, declared, -, ctx, -⟩ := given.contract
+  rw [named, symbolic] at declared
+  cases declared
+  have order : info.sig.params = sig.params := by
+    show (info.ctx.params.map fun (x, ty) => (x, ty, ((R.setting src).referent ty).isSome)) = sig.params
+    rw [ctx, agrees.types, List.map_map]
+    conv => rhs; rw [← List.map_id sig.params]
+    refine List.map_congr_left fun p hp => ?_
+    show (p.1, p.2.1, ((R.setting src).referent p.2.1).isSome) = p
+    rw [agrees.referents p hp]
+  have plain : ∀ x ty mode, (x, ty, mode) ∈ sig.params → referentBinding x = none := fun x ty mode hp =>
+    (agrees.plain x (by rw [← agrees.params.1]; exact List.mem_map.mpr ⟨_, hp, rfl⟩)).1
+  exact ⟨fn, i, site, actual, formal, path, tyOf, resolve, loc, named, agrees.formed, order, plain,
+    ⟨offset, t, token, lookup, rfl, kind, binds⟩,
+    selected, judged, binding, regions,
     h.compared free m ordered sid strand fr fn i site formal store events ctl args running loc
       ⟨f, body, found, code, call⟩ judged ran passed⟩
 
@@ -514,7 +535,7 @@ theorem supplied_stores (reads : R.Reads src)
     (first : R.lastPoint src (made :: earlier) s f = none) (read : f.readAct = f.act)
     {store : Store} {args : List (String × Held)} (bound : EntryRows.Bound m store f.act args)
     {sig : EntrySig (R.setting src)} {info : CallInfo (R.setting src)}
-    (signed : R.SignatureOf src f.point info.callee sig) (entered : EntryFrame.Entered sig info)
+    (signed : R.SignatureOf src f.point info.callee sig) (order : info.sig.params = sig.params)
     (plain : ∀ x ty mode, (x, ty, mode) ∈ sig.params → referentBinding x = none)
     {st : State (R.setting src)} {before : List (Act (R.setting src))}
     {a a1 : ArrivalAt (R.setting src)} {inputs values : SValuation → Prop}
@@ -556,13 +577,16 @@ theorem supplied_stores (reads : R.Reads src)
   obtain ⟨same, places⟩ := first_places ex arrives first
   refine ⟨Returns.comparison_same sig (fun e he => (kept e he).1) constants, ?_⟩
   apply Returns.comparison_installed same
-  · rw [← entered.same]
+  · rw [← order]
     simp only [CallInfo.sig, ← ordered.1, List.map_map, Function.comp_def]
   · intro e he
-    obtain ⟨mode, listed⟩ := entered.listed ordered he
+    have listed : (e.name, e.ty, ((R.setting src).referent e.ty).isSome) ∈ sig.params := by
+      rw [← order]
+      simp only [CallInfo.sig, ← ordered.1, List.map_map, Function.comp_def]
+      exact List.mem_map.mpr ⟨e, he, rfl⟩
     refine ⟨Place.binding f.act e.name, ?_, ?_⟩
     · rw [places, read]
-      exact parameter_place (plain e.name e.ty mode listed)
+      exact parameter_place (plain e.name e.ty _ listed)
     · change m.store.get? _ = _
       rw [bound.stored]
       exact bindArgs_lookup store f.act args bound.distinct (mem e he)

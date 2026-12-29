@@ -51,6 +51,8 @@ promises (`ClosedStatesHold`).
   field for each of several, in their order [FN-1].
 - `entered`: a call of a library function enters it at the point the layout
   gives it, which is in no function of the source.
+- `formed`, `plain`: the parameter list is well formed and its names
+  are distinct from the generated bindings, including the saved copies.
 - `rows`: the setting's row of the function writes through its reference
   parameters.
 - `host`: the row calls the host by the instance's name, and writes what the
@@ -61,6 +63,8 @@ promises (`ClosedStatesHold`).
   reference [PRE-2], since the machine binds no parameter of a host call. -/
 structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (ty : (R.setting src).Ty)
     (written : List (R.setting src).Ty) (d : DeclaredFn (R.setting src)) : Prop where
+  formed : sig.formed = true
+  plain : ∀ x ∈ t.params.map (·.1), referentBinding x = none ∧ declaredInBody x = false ∧ isEntryName x = false
   name : sig.fn = t.name
   params : sig.params.map (·.1) = t.params.map (·.1) ∧ d.params = t.params.map (·.1)
   modes : sig.params.map (·.2.2) = t.params.map (·.2 != .owned)
