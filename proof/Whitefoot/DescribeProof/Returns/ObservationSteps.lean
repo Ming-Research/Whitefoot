@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.CallBegins
 import Whitefoot.DescribeProof.Returns.ObservationInterval
 
 /-!
@@ -29,7 +30,7 @@ private theorem SupportWindow.contents {x : StrandId} {new : List Event}
     (addr : RowEdit.addressTy R.tc m.store (R.rootTy w.below m.store) c = some b)
     (fixed : ∀ y, c.root ≠ .constant y)
     (there : Standing c.root m.store) (stands : Standing c.root n.store)
-    (rel : Rel x m n) (grows : n.trace = m.trace ++ new.toArray)
+    (rel : FrameStep.Rel x m n) (grows : n.trace = m.trace ++ new.toArray)
     (all : ∀ e ∈ new, w.Leaves m n e) :
     ownedAt n.store (c.below [j]) = ownedAt m.store (c.below [j]) := by
   have edits := rel.edits c.root fun a y eq => ⟨there a y eq, stands a y eq⟩
@@ -47,6 +48,31 @@ of open states in the lower frames. -/
 def BindersOutside (w : Ongoing R) : Prop :=
   ∀ k ∈ w.below, ∀ fk jk bk, R.nodeOf k.point = some (fk, jk) → R.prog[fk]? = some bk →
     ∀ x ∈ bk.atomicBinders, w.Old (.binding k.act x) ∧ ∀ q, w.chosen q → q.root ≠ .binding k.act x
+
+theorem binders_at_entry {st : Strand P} {f : Frame P} (during : w.At m)
+    (reach : R.Reached m) (run : RunningFrame R.code R.env m w.call.strand st f)
+    (here : f.act = w.call.act)
+    (chosen : ∀ q, w.chosen q → q ∈ writeEntryPlaces m.store w.body w.call.act) :
+    BindersOutside w := by
+  obtain ⟨callers, stack⟩ := run.2.2.2.2.2
+  obtain ⟨above, g, shape, act, point, _⟩ := during.parts run.2.2.1
+  have order := WaitingWrites.order_of reach run.2.1 run.2.2.1
+  rw [stack] at shape order
+  obtain ⟨_, _, _, only⟩ := front_order shape order.acts
+  obtain ⟨rfl, rfl⟩ := only (here.trans act.symm)
+  obtain ⟨_, rfl⟩ := List.cons.inj shape
+  have all := (allAgree_of_agreeing returnAgrees R m reach).agree.2 run.2.1 _ _ run.2.2.1
+  rw [Strand.awaited_run run.2.2.2.2.1, run.2.2.2.1, stack] at all
+  obtain ⟨j, node⟩ := point
+  intro k hk fk jk bk at' body x binder
+  constructor
+  · show k.act.1 = w.call.act.1 ∧ k.act.2 < w.call.act.2
+    rw [← here]
+    exact (List.pairwise_cons.mp order.acts).1 k hk
+  · intro q hq
+    have write : WaitingWrites.Writes R m id f q :=
+      ⟨_, _, _, node, during.body, by rw [here]; exact chosen q hq⟩
+    exact CallKeeps.writes_binder reach all.2 order.tail write hk at' body binder
 
 private theorem below_types (during : w.At m) (binders : BindersOutside w)
     (start : Reaches R.code R.env (Machine.start R.code) m)
@@ -109,5 +135,25 @@ theorem SupportWindow.steps (h : SupportWindow w c j b) (during : w.At m)
     | terminate =>
       obtain ⟨_, _, _, _, _, _, store, _⟩ := stepAt_terminate step
       rw [store]
+
+/-- Start at the running frame whose own row supplied the choices.
+Neither a valid holder of the descriptor nor a separate assumption
+about writes to the waiting stack is required. -/
+theorem SupportWindow.from_entry {st : Strand P} {f : Frame P}
+    (h : SupportWindow w c j b) (during : w.At m)
+    (run : RunningFrame R.code R.env m w.call.strand st f) (here : f.act = w.call.act)
+    (chosen : ∀ q, w.chosen q → q ∈ writeEntryPlaces m.store w.body w.call.act)
+    (fixed : ∀ y, c.root ≠ .constant y)
+    (path : DirectPath R.code R.env w.call.strand w.call.depth m n) (reach : R.Reached n)
+    (goes : w.below = [] → n.ended = none)
+    (addr : RowEdit.addressTy R.tc m.store (R.rootTy w.below m.store) c = some b) :
+    RowEdit.addressTy R.tc n.store (R.rootTy w.below n.store) c = some b ∧
+      ownedAt n.store (c.below [j]) = ownedAt m.store (c.below [j]) := by
+  have entry := reach.earlier run.1 (CallScope.reaches_of_above path.above)
+  obtain ⟨above, g, shape, _⟩ := during.parts run.2.2.1
+  have low : w.below <:+ st.frames := by rw [shape]; exact ⟨above ++ [g], by simp⟩
+  obtain ⟨_, root⟩ := RowHeldFit.root_typed addr
+  exact h.steps during fixed (binders_at_entry during entry run here chosen) run.1 path reach goes
+    (CallKeeps.typed_standing entry run.2.2.1 low root) addr
 
 end Kernel.ReferentVersions
