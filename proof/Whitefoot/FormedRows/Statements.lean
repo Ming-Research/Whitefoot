@@ -60,7 +60,7 @@ theorem Within.full {n : Tree} (h : Within (fuel / 2) n) : Within fuel n := by
   have := h.enough
   exact ⟨h.toChecked, by omega⟩
 
-private theorem refill_first {ks : List Tree} {e x : Tree} (found : ks.find? (·.prod == "expr") = some e)
+theorem refill_first {ks : List Tree} {e x : Tree} (found : ks.find? (·.prod == "expr") = some e)
     (name : x.prod = "expr") :
     (refill (·.prod == "expr") ks [x]).find? (·.prod == "expr") = some x := by
   induction ks with

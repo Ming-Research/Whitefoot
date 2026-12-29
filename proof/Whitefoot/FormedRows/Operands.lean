@@ -40,7 +40,7 @@ theorem Checked.child {q r : String} {ks js : List Tree} (h : Checked (.node q k
     (mem : Tree.node r js ∈ ks) (live : active q = true := by decide)
     (name : r ∉ ["", "stmt", "if_stmt", "value_if"] := by decide) : Checked (.node r js) :=
   h.kid live mem (fun eq => name (List.mem_cons.mpr (.inl eq)))
-    (fun hx => name (List.mem_cons_of_mem _ hx))
+    (.inl (fun hx => name (List.mem_cons_of_mem _ hx)))
 
 private theorem atom_shape {ks : List Tree} (h : Checked (.node "atom" ks))
     (place : ∀ p, Checked (.node "place" p) → (Tree.node "place" p).size < (Tree.node "atom" ks).size →

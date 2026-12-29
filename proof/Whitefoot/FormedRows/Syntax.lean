@@ -255,7 +255,7 @@ theorem Checked.here {n : Tree} (h : Checked n) (live : active n.prod = true) : 
 
 theorem Checked.kid {n k : Tree} (h : Checked n) (live : active n.prod = true)
     (mem : k ∈ n.kids) (name : k.prod ≠ "")
-    (plain : k.prod ∉ ["stmt", "if_stmt", "value_if"]) : Checked k := by
+    (plain : k.prod ∉ ["stmt", "if_stmt", "value_if"] ∨ n.prod = "let_stmt" ∧ k.prod ≠ "stmt") : Checked k := by
   obtain ⟨fuel, le, all⟩ := h.checked
   have lt := ReadRecords.kid_size mem
   cases fuel with
@@ -268,11 +268,15 @@ theorem Checked.kid {n k : Tree} (h : Checked n) (live : active n.prod = true)
     | leaf => cases mem
     | node q kids =>
       simp only [active, Tree.prod, Bool.not_eq_true'] at live
-      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at plain
       simp only [ownNodes, Bool.true_and, live, Bool.false_eq_true, ↓reduceIte]
       apply List.mem_cons_of_mem
       refine List.mem_flatMap.mpr ⟨k, mem, ?_⟩
-      simpa [plain.1, plain.2.1, plain.2.2] using hx
+      rcases plain with plain | ⟨binding, other⟩
+      · simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at plain
+        simpa [plain.1, plain.2.1, plain.2.2] using hx
+      · change q = "let_stmt" at binding
+        subst q
+        simpa [other] using hx
 
 theorem Checked.literal {t : Tok} (h : Checked (.node "atom" [.leaf t])) {why : String}
     (err : literalValue t = .error why) : stuckOwner why ≠ some .form := by

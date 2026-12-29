@@ -33,7 +33,7 @@ private theorem plain_leaf (t : Tok) : PlainBinder (.leaf t) := by
   change "" ∉ "place" :: "call" :: letRights
   decide
 
-theorem binding {ks : List Tree} (h : Good (.node "let_stmt" ks)) : Binding (.node "let_stmt" ks) := by
+theorem binding {ks : List Tree} (h : ReadRecords.Good (.node "let_stmt" ks)) : Binding (.node "let_stmt" ks) := by
   have shape := h.rhs (q := "let_stmt") rfl (e := .seq [k "let", .alt [
     .seq [.term .ident, k "=", .alt [r "ordinary_let_rhs", r "propagate_let_rhs", r "value_match", r "value_if"]],
     .seq [k "(", .term .ident, .plus (.seq [k ",", .term .ident]), k ")", k "=", r "call", k ";"],
@@ -86,5 +86,74 @@ theorem binding {ks : List Tree} (h : Good (.node "let_stmt" ks)) : Binding (.no
     · obtain ⟨_, path, rfl, _, _⟩ := inv_ref tree
       exact .destruct l (.node "type_path" path) pre ps semi
         (by change "type_path" ∉ "place" :: "call" :: letRights; decide) (fun _ => rfl) kept
+
+end Kernel.FormedRows
+
+namespace Kernel.FormedRows
+
+open ReadRecords
+
+inductive BindingReady (fuel : Nat) (s : Tree) : Prop
+  | ordinary {rhs} : formOf s = none → valueForm? s = none →
+      s.kids.find? (·.prod == "ordinary_let_rhs") = some rhs → Selected fuel rhs → BindingReady fuel s
+  | propagate {rhs} : formOf s = none → valueForm? s = none →
+      s.kids.find? (·.prod == "ordinary_let_rhs") = none →
+      s.kids.find? (·.prod == "propagate_let_rhs") = some rhs → Selected fuel rhs → BindingReady fuel s
+  | value {rhs} : formOf s = none → valueForm? s = some rhs → Selected fuel rhs → BindingReady fuel s
+  | tuple {ck} : formOf s = some ("let_stmt", "tuple") →
+      s.kids.find? (·.prod == "call") = some (.node "call" ck) → CallShape fuel ck → BindingReady fuel s
+  | destruct {p} : formOf s = some ("let_stmt", "destructure") →
+      s.kids.find? (·.prod == "place") = some p → Path fuel p → BindingReady fuel s
+
+variable {pi : PosInfo} {l x eq : Tok} {p : String} {ks : List Tree}
+
+private theorem simple_ready {fuel : Nat} (ne : x.text ≠ "(") (lower : x.shape = .lower)
+    (kind : p ∈ letRights) (sel : Selected fuel (.node p ks)) :
+    BindingReady fuel (.node "let_stmt" [.leaf l, .leaf x, .leaf eq, .node p ks]) := by
+  have mode : formOf (.node "let_stmt" [.leaf l, .leaf x, .leaf eq, .node p ks]) = none := by
+    simp [formOf, ne, lower]
+  simp only [letRights, List.mem_cons, List.not_mem_nil, or_false] at kind
+  rcases kind with rfl | rfl | rfl | rfl
+  · exact .ordinary mode rfl rfl sel
+  · exact .propagate mode rfl rfl rfl sel
+  · exact .value mode rfl sel
+  · exact .value mode rfl sel
+
+theorem simple_after (stmt : pi.stmt = .node "let_stmt" [.leaf l, .leaf x, .leaf eq, .node p ks])
+    (h : Within (pi.fuel / 2) pi.stmt) (ne : x.text ≠ "(") (lower : x.shape = .lower)
+    (kind : p ∈ letRights) :
+    (∀ e ∈ rowExprs pi.stmt, Original pi.fuel e) ∧ BindingReady pi.fuel (effective pi) := by
+  rw [stmt] at h
+  have rhs : Within (pi.fuel / 2) (.node p ks) := by
+    have mem : Tree.node p ks ∈ (Tree.node "let_stmt" [.leaf l, .leaf x, .leaf eq, .node p ks]).kids := by
+      simp [Tree.kids]
+    have names : p ≠ "" ∧ p ≠ "stmt" := by
+      simp only [letRights, List.mem_cons, List.not_mem_nil, or_false] at kind
+      rcases kind with rfl | rfl | rfl | rfl <;> decide
+    have le := token_bound mem
+    have bound := h.enough
+    exact ⟨h.toChecked.kid rfl mem names.1 (.inr ⟨rfl, names.2⟩), by omega⟩
+  have get : ∃ e, ks.find? (·.prod == "expr") = some e ∧ Original pi.fuel e := by
+    simp only [letRights, List.mem_cons, List.not_mem_nil, or_false] at kind
+    rcases kind with rfl | rfl | rfl | rfl <;> exact rhs.selected rfl (by decide +kernel)
+  obtain ⟨e, found, orig⟩ := get
+  have one : rowExprs pi.stmt = [e] := by
+    rw [stmt]
+    simp only [letRights, List.mem_cons, List.not_mem_nil, or_false] at kind
+    rcases kind with rfl | rfl | rfl | rfl <;>
+      change (ks.find? (·.prod == "expr")).toList = [e] <;> rw [found] <;> rfl
+  refine ⟨by rw [one]; simpa using orig, ?_⟩
+  unfold effective
+  cases move : partMove? pi.scope pi.stmt with
+  | none => rw [stmt]; exact simple_ready ne lower kind ⟨e, found, orig.1⟩
+  | some m =>
+    obtain ⟨ops, args, len, same⟩ := single_move one orig move
+    have ready := orig.1.replace args len
+    have sel : Selected pi.fuel (.node p (refill (·.prod == "expr") ks [withOperands e ops])) :=
+      ⟨_, refill_first found ready.prod, ready⟩
+    simp only [Option.map_some, Option.getD_some, same, stmt]
+    simp only [letRights, List.mem_cons, List.not_mem_nil, or_false] at kind
+    rcases kind with rfl | rfl | rfl | rfl <;>
+      exact simple_ready (l := l) (eq := eq) ne lower (by decide) sel
 
 end Kernel.FormedRows
