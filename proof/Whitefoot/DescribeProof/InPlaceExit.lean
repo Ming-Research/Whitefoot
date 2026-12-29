@@ -80,15 +80,16 @@ theorem direct_arguments {w : Witness R} {permits : HostPermits} {env : Env}
     (h : Here R src m prior s f strand fn s0 st inputs)
     {store : Store} {events : List RowEvent} {rs : List Owned}
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs))
-    {q : SPt} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
-    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of f.point) before info []) :
+    {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of f.point) before info after) :
     ∃ a1 : ArrivalAt (R.setting src), ∃ args own r targs params result,
       let a2 := { a1 with history := R.history src (m.afterRow s a1.store own).trace }
-      ArgumentsAt R src m prior s f q before info [] st inputs a1 args ∧
+      ArgumentsAt R src m prior s f q before info after st inputs a1 args ∧
       CalledInPlace R src m s f info.callee targs a1.store own r ∧
       EdgeFrom R src m prior s f (callContinuation (R.setting src) (st.applyAll before) info) a2
         (FromCall (st.applyAll before) info a1 a2 (.owned r) args) ∧
       ResultGiven R src info a1 a2 params result ∧ result.held = .owned r ∧
+      (∃ d, (R.stateParams src).declared info.callee = some d ∧ (R.setting src).typed r d.resultTy = true) ∧
       ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
         CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result ∧
         ReturnArgs (R.setting src) (st.applyAll before) info v params := by
@@ -106,9 +107,9 @@ theorem direct_arguments {w : Witness R} {permits : HostPermits} {env : Env}
     have le := sub.length_le
     simp only [List.length_cons] at le
     omega
-  obtain ⟨_, a1, args, given⟩ := walks.calls.calls described s f strand h.ready h.at_ q before info []
+  obtain ⟨_, a1, args, given⟩ := walks.calls.calls described s f strand h.ready h.at_ q before info after
     st inputs into h.state h.traced store events (.ret rs) row rfl
-  have at_ : ArgumentsAt R src m prior s f q before info [] st inputs a1 args :=
+  have at_ : ArgumentsAt R src m prior s f q before info after st inputs a1 args :=
     ⟨into, h.state, h.traced, given.1, given.2.1, given.2.2.1, given.2.2.2.1, h.started⟩
   obtain ⟨own, r, targs, ws, op, valid, ran, each⟩ := given.2.2.2.2.2
   obtain ⟨listed, owed⟩ := continuation_given pr.accepts pr.reads into five
@@ -117,8 +118,12 @@ theorem direct_arguments {w : Witness R} {permits : HostPermits} {env : Env}
       (fun _ _ _ _ eq => nomatch eq) (fun _ _ eq => nomatch eq)
       at_ listed owed op ran each
   refine ⟨a1, args, own, r, targs, params, result, at_, op,
-    .called q before [] info st inputs args a1 targs own r into h.state
-      ⟨_, h.traced, .inl rfl⟩ at_.taken op valid refs, post, held, ?_⟩
+    .called q before after info st inputs args a1 targs own r into h.state
+      ⟨_, h.traced, .inl rfl⟩ at_.taken op valid refs, post, held, ?_, ?_⟩
+  · obtain ⟨d, decl, _, _, ty⟩ := listed.contract
+    obtain ⟨value, isValue, typed⟩ := post.typed.2.2
+    cases held.symm.trans isValue
+    exact ⟨d, decl, ty ▸ typed⟩
   intro v hv cov
   have passed := kept.given v hv cov
   refine ⟨kept.call v hv cov ?_, passed⟩
@@ -129,6 +134,34 @@ theorem direct_arguments {w : Witness R} {permits : HostPermits} {env : Env}
   refine ClauseReads.return_available_values pr.laws (fun x ty k hk => (pr.reads.constants x ty k hk).1)
     (ClauseReads.returnShape_of good) good passed post.typed stand ?_
   cases kept.ended <;> assumption
+
+/-- Obtain the operation's typed value before choosing an exit edge.
+In particular a propagation can use this value to determine its tag. -/
+theorem return_operation {w : Witness R} {permits : HostPermits} {env : Env}
+    {start : EntryStart} {received : start.Formed} (pr : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (described : R.Described src env start (m :: prior)) (walks : ExpressionsTake R src env start m prior)
+    (h : Here R src m prior s f strand fn s0 st inputs)
+    (call : PassesCall (R.symbolic src) (SPt.of f.point))
+    {store : Store} {events : List RowEvent} {rs : List Owned}
+    (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs)) :
+    ∃ stmt scope fuel expr dc targs u own r,
+      statementRead (R.params src) (R.source src) fn f.point = some (stmt, scope, fuel) ∧
+      (rowExprs stmt).head? = some expr ∧
+      declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name expr = some dc ∧
+      dc.endsRow = false ∧ CalledInPlace R src m s f dc.callee targs u own r ∧
+      (R.setting src).typed r dc.decl.resultTy = true := by
+  obtain ⟨q, before, info, after, into⟩ := call
+  obtain ⟨a1, _, own, r, targs, _, _, _, op, _, _, _, ⟨d, declared, typed⟩, _⟩ :=
+    direct_arguments pr covered formed ex described walks h row into
+  have actual := op
+  obtain ⟨_, _, stmt, scope, fuel, expr, _, _, named, read, item, ⟨dc, decl, inside, same, _⟩, _⟩ := actual
+  cases h.fn_.symm.trans named
+  rw [h.named] at decl
+  rw [← same] at declared op
+  cases declared.symm.trans (CallEdges.declared_of decl)
+  exact ⟨stmt, scope, fuel, expr, dc, targs, a1.store, own, r, read, item, decl, inside, op, typed⟩
 
 /-- The operation and the remaining acts share a row. The continuation
 receives the prefix history, while the exit reads the whole row. -/
@@ -220,7 +253,7 @@ theorem single_ends {w : Witness R} {permits : HostPermits} {env : Env}
       u = store ∧ own = events ∧ rs = [r]) :
     R.EndsAt src m prior s f rs (m.afterRow s store events) := by
   have into := (operation_exit h pr.accepts pr.reads mem leaves called).1
-  obtain ⟨a1, args, own, r, targs, params, result, at_, op, _, post, held, returned⟩ :=
+  obtain ⟨a1, args, own, r, targs, params, result, at_, op, _, post, held, _, returned⟩ :=
     direct_arguments pr covered formed ex described walks h row into
   obtain ⟨eqStore, eqEvents, eqResult⟩ := same _ _ _ _ _ op
   subst store events rs
