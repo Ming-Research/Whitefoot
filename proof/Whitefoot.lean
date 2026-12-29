@@ -2324,6 +2324,7 @@ import Whitefoot.DescribeProof.CalleeEnds.Statements
 import Whitefoot.DescribeProof.CalleeEnds.TraceSteps
 import Whitefoot.DescribeProof.CalleeEnds.Incoming
 import Whitefoot.DescribeProof.CalleeEnds.Following
+import Whitefoot.DescribeProof.CalleeEnds.FinalStep
 import Whitefoot.DescribeProof.CalleeEnds.ReturnTypes
 import Whitefoot.DescribeProof.CalleeEnds.Routes
 import Whitefoot.DescribeProof.CalleeEnds.Single

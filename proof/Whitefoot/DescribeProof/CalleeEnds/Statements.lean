@@ -21,7 +21,7 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
 theorem test_away (stands : stmtAt f.body pt.pos = some s0) (prod : s.prod = s0.stmt.prod)
     {edge : SymEdge σ} {k : Nat}
     (mem : edge ∈ mkEdge f pt [] 0 (testEdge f.body pt.pos s (followingWith f.body pt.pos) k) [] none [])
-    (same : edge.dst.pos = pt.pos) (need : Needed s edge) : False := by
+    (same : edge.exit = none → edge.dst.pos = pt.pos) (need : Needed s edge) : False := by
   unfold mkEdge at mem
   obtain ⟨a, ha, rfl⟩ := List.mem_map.1 mem
   obtain ⟨b, found, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 ha)
@@ -35,6 +35,7 @@ theorem test_away (stands : stmtAt f.body pt.pos = some s0) (prod : s.prod = s0.
     rcases target with h | ⟨i, h⟩
     · exact resume_between _ _ _ _ _ b h
     · exact resume_between _ _ _ _ _ b h
+  specialize same rfl
   change b.1.1 = pt.pos at same
   rcases need with h | h | ⟨kind, one⟩
   · cases h
@@ -54,7 +55,7 @@ theorem other_row (stands : stmtAt f.body pt.pos = some s0) (prod : s.prod = s0.
     (done_ : ¬ Finishing pt.phase)
     (rd : ActReads σ) (fuel : Nat) {e : SymEdge σ}
     (mem : e ∈ stmtEdges prm sp src f pt s rd fuel)
-    (same : e.dst.pos = pt.pos) (need : Needed s e) : False := by
+    (same : e.exit = none → e.dst.pos = pt.pos) (need : Needed s e) : False := by
   unfold stmtEdges at mem
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
@@ -85,7 +86,7 @@ theorem statement_delivery (reads : StateReading src prm sp bound) (laws : State
     (result : (sp.declared f.name).map (·.resultTy) = some ty)
     (packed : pt.phase = 17 → 2 ≤ (s0.stmt.kids.filter (·.prod == "expr")).length)
     (fuel : Nat) {e : SymEdge σ} (mem : e ∈ stmtEdges prm sp src f pt s rd fuel)
-    (same : e.dst.pos = pt.pos) (need : Needed s e) :
+    (same : e.exit = none → e.dst.pos = pt.pos) (need : Needed s e) :
     e.passed = [] ∧ ((Finishing pt.phase ∨ (s.prod = "return_stmt" ∧ pt.phase = 1) → ExitValue st prior ex ty) →
       Delivers st prior ex ty e.acts e.call) := by
   have kinds := exit_kinds (pt := pt) (stmt_derived reads hf stands).self back record
@@ -149,7 +150,7 @@ theorem row_delivery (reads : StateReading src prm sp bound) (laws : StateLaws �
     (result : (sp.declared f.name).map (·.resultTy) = some ty)
     (packed : pt.phase = 17 → 2 ≤ (s0.stmt.kids.filter (·.prod == "expr")).length)
     {e : SymEdge σ} (mem : e ∈ symEdgesOf prm sp src f pt)
-    (same : e.dst.pos = pt.pos) (need : Needed (RootTypes.rowStmt f pt.pos s0) e) :
+    (same : e.exit = none → e.dst.pos = pt.pos) (need : Needed (RootTypes.rowStmt f pt.pos s0) e) :
     e.passed = [] ∧ ((Finishing pt.phase ∨ (s0.stmt.prod = "return_stmt" ∧ pt.phase = 1) → ExitValue st prior ex ty) →
       Delivers st prior ex ty e.acts e.call) := by
   unfold symEdgesOf at mem
@@ -190,7 +191,7 @@ theorem row_delivery (reads : StateReading src prm sp bound) (laws : StateLaws �
           have H := held_read reads hf map here hm (reached.parts out m hm)
           obtain ⟨original, inside, rfl⟩ := List.mem_map.1 mem
           have needed : Needed m.stmt original := by split at need <;> exact need
-          have pos : original.dst.pos = pt.pos := by split at same <;> exact same
+          have pos : original.exit = none → original.dst.pos = pt.pos := by split at same <;> exact same
           obtain ⟨passed, deliver⟩ := statement_delivery (prior := prior) (pt := { pt with phase := 0 })
             (rd := heldReads m pt.pos (scopeReads prm sp src f pt.pos)) reads laws counts hf map here stands back
             (fun _ => ⟨second_walks H, second_rooted reads hf map here wf typed hm H⟩) wf record result

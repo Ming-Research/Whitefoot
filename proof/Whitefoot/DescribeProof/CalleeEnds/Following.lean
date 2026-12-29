@@ -45,7 +45,7 @@ theorem supply_input (accepts : R.Accepts src) (reads : R.Reads src) (laws : Sta
   obtain ⟨_, fn, caller, _⟩ := Formed.edge_at _ _ _ _ (Formed.live_edge he).1
   obtain ⟨base, atBase⟩ := reached_state accepts reads hf (pt := e.src) (List.contains_iff_mem.1 (List.mem_filter.1 he).2)
   have give := fun (v : SValuation → Prop) =>
-    edge_delivery (prior := v) accepts reads laws hf (.inl he) atBase stands record result same need
+    edge_delivery (prior := v) accepts reads laws hf (.inl he) atBase stands record result (fun _ => same) need
   cases called : e.call with
   | none =>
     rw [chainOf_none _ _ _ called, (give prior).1] at pair

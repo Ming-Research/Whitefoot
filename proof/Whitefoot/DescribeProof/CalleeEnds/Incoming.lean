@@ -145,7 +145,7 @@ theorem edge_delivery {R : Reader} {program : SourceProgram}
     (record : FormsProof.statementExit (R.params program) (R.stateParams program) (R.source program) f e.src.pos
       (RootTypes.rowStmt f e.src.pos s) = some ex)
     (result : ((R.stateParams program).declared f.name).map (·.resultTy) = some ty)
-    (same : e.dst.pos = e.src.pos) (need : Needed (RootTypes.rowStmt f e.src.pos s) e) :
+    (same : e.exit = none → e.dst.pos = e.src.pos) (need : Needed (RootTypes.rowStmt f e.src.pos s) e) :
     e.passed = [] ∧ ((FinishingAt s e.src.phase → ExitValue st prior ex ty) →
       Delivers st prior ex ty e.acts e.call) := by
   have live : e.src ∈ reachable (entryOf f) (fnEdges (R.params program) (R.stateParams program)
