@@ -104,11 +104,25 @@ def readSimple (w : Where) (n : Tree) : Got (Option StmtKind) :=
 
 /-! ## Proofs -/
 
+/-- Entry formers outside relations judged by the relation reader. The
+`pbase` spans the former, before any suffix of its place. -/
+def entrySites (f : Modules.FileId) : Nat → Tree → List Modules.Site
+  | 0, _ => []
+  | fuel + 1, n =>
+    if ["invariant_stmt", "header_invariant"].contains n.prod then []
+    else
+      let here := if n.prod == "pbase" && writes n "entry" then [nodeSpan f n] else []
+      here ++ n.kids.flatMap (entrySites f fuel)
+
+def entryReports (w : Where) (n : Tree) : Met :=
+  { unread := (entrySites w.file (steps n) n).map fun site => { site, form := .entryPlace } }
+
 /-- The paths a proof form writes. The proof itself is read from the parse
 tree by the judgments of chapters 8 and 10, and the record keeps the uses its
 names make [MOD-5]: an invariant's and those of its certificate's steps. -/
 def readProof (w : Where) (n : Tree) : Met :=
-  if n.prod == "apart_clause" || n.prod == "proof_use" then readUses { w with role := .certificateStep } n
+  if n.prod == "apart_clause" then readUses { w with role := .certificateStep } n ++ entryReports w n
+  else if n.prod == "proof_use" then readUses { w with role := .certificateStep } n
   else if n.prod == "invariant_stmt" then
     Met.join (n.kids.map fun k =>
       readUses { w with role := if k.prod == "proof_use" then .certificateStep else .invariant } k)
@@ -119,19 +133,6 @@ def headerProofs (w : Where) (n : Tree) : Met :=
   Met.join ((n.kids.filter fun k => ["header_invariant", "apart_clause"].contains k.prod).map (readProof w))
 
 /-! ## Statements with blocks -/
-
-/-- Entry formers outside relations in a tree whose statements the view cannot
-represent. The `pbase` spans the former, before any suffix of its place. -/
-def entrySites (f : Modules.FileId) : Nat → Tree → List Modules.Site
-  | 0, _ => []
-  | fuel + 1, n =>
-    if ["invariant_stmt", "header_invariant", "apart_clause"].contains n.prod then []
-    else
-      let here := if n.prod == "pbase" && writes n "entry" then [nodeSpan f n] else []
-      here ++ n.kids.flatMap (entrySites f fuel)
-
-def entryReports (w : Where) (n : Tree) : Met :=
-  { unread := (entrySites w.file (steps n) n).map fun site => { site, form := .entryPlace } }
 
 /-- The statements a conditional writes before its `else` and after it. -/
 def branches (n : Tree) : List Tree × List Tree :=

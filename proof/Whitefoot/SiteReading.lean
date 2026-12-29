@@ -92,9 +92,19 @@ def SitePlace.storage (p : SitePlace) : TargetPlace × String := (p.toTargetPlac
 /-- A binding as a place, of a type that holds no shared handle. -/
 def SitePlace.binding (r : String) : SitePlace := { place := ⟨.binding r, []⟩ }
 
-/-- The possible last writes before each reachable statement. The entry
-value has no write in the member. -/
-abbrev WriteOrigins := List (SPos × List (Option SPos))
+/-- The last write and the outermost loop containing it that has since
+entered another iteration. The entry value has no write in the member. -/
+abbrev WriteOrigin := Option (SPos × Option SPos)
+
+/-- The possible origins before each reachable statement or loop update. -/
+abbrev WriteOrigins := List ((SPos × Nat) × List WriteOrigin)
+
+structure WriteAnalysis where
+  origins : WriteOrigins
+  takes : List (SPos × Nat)
+  /-- Points that can reach a write taking the current value before it is
+  overwritten. -/
+  takenLater : List (SPos × Nat)
 
 /-- What the reading of a member's accesses takes besides its function's: the
 member, those it lies in, the outermost first, and what each reference variable
@@ -116,7 +126,7 @@ structure MemberCtx extends FnReads where
   through : Bool := false
   kept : List String := []
   held : List (Option HeldStates) := []
-  origins : List (Thunk WriteOrigins) := []
+  writes : List (Thunk WriteAnalysis) := []
 
 /-- The members the statement at a position lies in, the outermost first: the
 longest of the paths granted inside the member that lead to it, and the member's
@@ -718,41 +728,97 @@ def temporaries : List String :=
 
 /-! ## Which writes left the value of a cell -/
 
+/-- What the temporaries hold of cell `i` before the statement at a position;
+none where that is not known. -/
+def stateAt (i : Nat) (p : SPos) : Option HeldState := ((c.held[i]?).bind id).bind (·.lookup p)
+
+/-- Whether the statement at a position writes cell `i` with a row's result over
+the value the cell holds there. -/
+def takesOld (i : Nat) (p : SPos) : Bool :=
+  (c.stateAt i p).any fun σ =>
+    (c.stmt? p).any fun n =>
+      n.prod == "set_stmt" && (c.assigned? p n).any fun (r, e) =>
+        c.isCell r == some i && (constant? c.prm c.src e).isNone &&
+          match c.valueAt i σ p e with
+          | some (.result _) => true
+          | _ => false
+
+/-- A counted loop's update can leave the loop or enter a new iteration.
+Keep that point separate from the header's initial test. Ordinary loops go
+directly back to their first body statement. -/
+def originEdges (point : SPos × Nat) : List ((SPos × Nat) × Option SPos) :=
+  let (p, phase) := point
+  let body := c.f.body
+  let edge := fun (t : Option (SPos × Nat)) (nextIteration : Option SPos) => do
+    let dest ← t
+    let some q ← c.reaches t | none
+    let _ ← q
+    let loop := nextIteration.orElse fun _ =>
+      (enclosing dest.1).find? fun q =>
+        q.isPrefixOf p && q != p && (c.stmt? q).any (·.prod == "loop_stmt") &&
+          enter body q 0 == t
+    return (dest, loop)
+  if phase == 3 then
+    [edge (enter body p 0) (some p), edge (following body p) none].filterMap id
+  else (c.goesTo p).filterMap fun t => edge t none
+
 /-- The writes of cell `i` that may have written the value it holds before each
-statement of the member that control reaches, `none` for the value the member
-finds there. Each pass adds to a statement what the statements before it on an
-edge leave, stopping at a pass that adds nothing. Each position can acquire
-the entry value and at most one origin for each statement. -/
-def lastWrites (i : Nat) : WriteOrigins :=
+point of the member that control reaches. Entering another iteration marks
+writes from an earlier iteration of that loop, while leaving a loop keeps the
+origin as it was at its update. Each pass adds the origins arriving along the
+edges, stopping at a pass that adds nothing. -/
+def writeAnalysis (i : Nat) : WriteAnalysis :=
   let positions := c.member.positions c.f
-  let edges := positions.map fun p =>
-    (p, c.writesCell i p, ((c.goesTo p).filterMap c.reaches).filterMap id)
+  let points := positions.flatMap fun p =>
+    if (c.stmt? p).any (·.prod == "for_stmt") then [(p, 0), (p, 3)] else [(p, 0)]
+  let edges := points.map fun point =>
+    (point, point.2 == 0 && c.writesCell i point.1, c.originEdges point)
+  let cross := fun (loop : SPos) (origin : WriteOrigin) =>
+    match origin with
+    | some (p, previous) =>
+      if loop.isPrefixOf p && !previous.any (·.isPrefixOf loop) then some (p, some loop)
+      else origin
+    | none => none
   let step := fun (states : WriteOrigins) =>
     edges.foldl (init := states) fun states (p, written, targets) =>
       match states.lookup p with
       | none => states
       | some here =>
-        let out := if written then [some p] else here
-        targets.foldl (init := states) fun states q =>
+        let out := if written then [some (p.1, none)] else here
+        targets.foldl (init := states) fun states (q, nextIteration) =>
           let old := (states.lookup q).getD []
-          let added := out.filter fun w => !old.contains w
+          let arrivals := match nextIteration with
+            | some loop => (out.map (cross loop)).eraseDups
+            | none => out
+          let added := arrivals.filter fun w => !old.contains w
           if added.isEmpty then states else (q, old ++ added) :: states.filter (·.1 != q)
   let rec close : Nat → WriteOrigins → WriteOrigins
     | 0, states => states
     | fuel + 1, states =>
       let next := step states
       if next == states then states else close fuel next
-  let start : WriteOrigins := match c.reaches c.entry with
-    | some (some q) => [(q, [none])]
-    | _ => []
-  close (positions.length * (positions.length + 1) + 1) start
+  let start : WriteOrigins := match c.entry, c.reaches c.entry with
+    | some point, some (some _) => [(point, [none])]
+    | _, _ => []
+  let takes := points.filter fun (p, phase) => phase == 0 && c.takesOld i p
+  let rec takenFrom : Nat → List (SPos × Nat) → List (SPos × Nat)
+    | 0, found => found
+    | fuel + 1, found =>
+      let next := edges.foldr (init := found) fun (p, written, targets) acc =>
+        if !written && !acc.contains p && targets.any (fun (q, _) => acc.contains q) then p :: acc else acc
+      if next == found then found else takenFrom fuel next
+  -- Each write has one fresh origin and at most one for each enclosing loop.
+  { origins := close (points.length * (positions.length * (positions.length + 1) + 1) + 1) start
+    takes
+    takenLater := takenFrom points.length takes }
 
 /-- The reading with these cells, their temporaries and possible last writes
 shared by every query about the same cell. -/
 def withCells (cells : List String) : MemberCtx :=
-  let c := { c with cells, kept := if cells.isEmpty then [] else c.temporaries, held := [], origins := [] }
+  let c := { c with cells, kept := if cells.isEmpty then [] else c.temporaries, held := [], writes := [] }
   let indices := List.range cells.length
-  { c with held := indices.map c.heldOf, origins := indices.map fun i => .mk fun _ => c.lastWrites i }
+  let c := { c with held := indices.map c.heldOf }
+  { c with writes := indices.map fun i => .mk fun _ => c.writeAnalysis i }
 
 /-- The reading of a member of a site, whose members may accumulate the
 bindings `cells`. -/
@@ -768,10 +834,6 @@ def body (prm : RowParams) (src : Source) (f : SourceFn) (x : String) : MemberCt
   let c := MemberCtx.of prm src f [] (.statement [] [])
   withCells { c with through := true } [x]
 
-/-- What the temporaries hold of cell `i` before the statement at a position;
-none where that is not known. -/
-def stateAt (i : Nat) (p : SPos) : Option HeldState := ((c.held[i]?).bind id).bind (·.lookup p)
-
 /-! ## The view of a member -/
 
 /-- What a statement does with the value of a cell [PAR-4]: `how` it
@@ -786,28 +848,16 @@ structure Accumulation where
   accumulating write of it takes [PAR-4]. -/
   taken : Bool := true
 
-/-- Whether the statement at a position writes cell `i` with a row's result over
-the value the cell holds there. -/
-def takesOld (i : Nat) (p : SPos) : Bool :=
-  (c.stateAt i p).any fun σ =>
-    (c.stmt? p).any fun n =>
-      n.prod == "set_stmt" && (c.assigned? p n).any fun (r, e) =>
-        c.isCell r == some i && (constant? c.prm c.src e).isNone &&
-          match c.valueAt i σ p e with
-          | some (.result _) => true
-          | _ => false
-
 /-- Whether the value cell `i` holds before the statement at a position is an old
-value an accumulating write of the member takes: every write that may have left
-it may have left the value that write takes, so that where branches meet, the
-value of each branch is one the write after them takes. A write that stores a
-constant takes none. -/
+value an accumulating write of the member takes. A later write can take the
+current value across a loop edge. Across branches, compare the possible origins
+with those at one accumulating write, including their loop iterations. -/
 def valueTaken (i : Nat) (p : SPos) : Bool :=
-  (c.origins[i]?).any fun origins =>
-    let writes := origins.get
-    (writes.lookup p).any fun here =>
-      writes.any fun (q, there) =>
-        c.takesOld i q && here.all there.contains
+  (c.writes[i]?).any fun analysis =>
+    let a := analysis.get
+    (a.origins.lookup (p, 0)).any fun here =>
+      a.takenLater.contains (p, 0) ||
+        a.takes.any fun q => (a.origins.lookup q).any fun there => here.all there.contains
 
 /-- What a statement that gives a whole place a value does with cell `i`:
 accumulates it, by a row or a constant, or takes its value into a temporary. -/

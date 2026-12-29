@@ -402,15 +402,23 @@ theorem readSimple_ok {w : Where} {n : Tree} (h : Good n) (hq : n.prod ∈ simpl
 
 /-! ## Proofs -/
 
+private theorem entryReports_ok (w : Where) (n : Tree) : Fine w.file (entryReports w n) := by
+  refine ⟨by simp [entryReports], by simp [entryReports], ?_⟩
+  intro u h
+  obtain ⟨_, _, rfl⟩ := List.mem_map.mp h
+  trivial
+
 theorem readProof_ok {w : Where} {n : Tree} (h : Good n) : Fine w.file (readProof w n) := by
   unfold readProof
   split
-  · exact readUses_ok (w := { w with role := .certificateStep }) (.inr h)
+  · exact (readUses_ok (w := { w with role := .certificateStep }) (.inr h)).append (entryReports_ok w n)
   · split
-    · refine fine_join fun m hm => ?_
-      obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hm
-      exact readUses_ok (w := { w with role := if k.prod == "proof_use" then .certificateStep else .invariant }) (h.below hk)
-    · exact readUses_ok (w := { w with role := .invariant }) (.inr h)
+    · exact readUses_ok (w := { w with role := .certificateStep }) (.inr h)
+    · split
+      · refine fine_join fun m hm => ?_
+        obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hm
+        exact readUses_ok (w := { w with role := if k.prod == "proof_use" then .certificateStep else .invariant }) (h.below hk)
+      · exact readUses_ok (w := { w with role := .invariant }) (.inr h)
 
 theorem headerProofs_ok {w : Where} {n : Tree} (h : Good n) : Fine w.file (headerProofs w n) := by
   unfold headerProofs
@@ -498,12 +506,6 @@ theorem branches_ok {n k : Tree} (h : Good n) (hk : k ∈ (branches n).1 ∨ k �
     · obtain ⟨m, e⟩ := List.mem_filter.mp hk
       exact ⟨List.mem_of_mem_drop m, by simpa using e⟩
   exact ⟨h.kid this.1 (by rw [this.2]; decide), this.2, kid_size this.1⟩
-
-private theorem entryReports_ok (w : Where) (n : Tree) : Fine w.file (entryReports w n) := by
-  refine ⟨by simp [entryReports], by simp [entryReports], ?_⟩
-  intro u h
-  obtain ⟨_, _, rfl⟩ := List.mem_map.mp h
-  trivial
 
 theorem blocks_ok : ∀ fuel : Nat,
     (∀ (w : Where) (scope : List Nat) (k : Nat) (ns : List Tree),
