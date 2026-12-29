@@ -37,8 +37,9 @@ private def runLoop (call : Bool) (ks ls : Prelude.KeySet) : Option (List Bool) 
   let pick := fun (set : Prelude.KeySet) key => (Sel.entries m set).capture [outer key]
   let es := pick ks "first"
   let more := pick ls "second"
-  let start : EntryStart := { args := [("es", es), ("more", more)],
-    caller := [("table", .emptyMap 0), ("first", ks.owned), ("second", ls.owned)] }
+  let start : EntryStart :=
+    { args := [("es", es), ("more", more)]
+      caller := [("table", .emptyMap 0), ("first", ks.owned), ("second", ls.owned)] }
   let ms := FirstCaseProbe.picked code {} 60 (Machine.startAt (Code.entry code) [] start)
   let main ← code.source.fn? "main"
   let seen := ms.filterMap fun machine => do
@@ -99,6 +100,28 @@ private def holes : Option (List (Bool × Bool × Bool)) := do
 #guard holes == some [(true, true, true), (true, true, false), (false, false, false),
   (true, true, true), (true, true, true), (true, false, false)]
 
+section Moves
+open OwnCounter OwnFixture
+
+/-- Source ownership consumes the owner of the moved field before
+the next statement can bind a reference below that owner. -/
+private def movedOwner (moveFirst : Bool) (field : Nat) : Lowered :=
+  { prog := [{
+      locals := [("o", "Outer", .own), ("i", "Inner", .own),
+        ("r", if field == 0 then "Inner" else "u64", .ref)]
+      nodes := [
+        nd ([.init "o" (.leaf (lit (strct [strct [u 1], u 2])))] ++
+          (if moveFirst then [.init "i" (.leaf (mv (at_ "o" [.field 0])))] else []) ++ [.scopeExit []]) [1],
+        nd [.formRef "r" (at_ "o" [.field field])] [2],
+        nd [.scopeExit [if moveFirst then ["r", "i"] else ["r", "o"]]] [3],
+        nd [retStatus 0] []] }] }
+
+#eval expectEq "reference after moving a field"
+  ([false, true].flatMap fun moved => [0, 1].map fun field => rejectionsOf (movedOwner moved field))
+  [[], [], ["OWN-17 at node 1"], ["OWN-17 at node 1"]]
+
+end Moves
+
 section Windows
 open StateCounter RelProbe StateProbe StateCounter.CallValues
 
@@ -110,14 +133,23 @@ private def transfer : Option (List Bool) := do
   let ([x, y], out) ← rowGives "append" [(list, dst), (list, src)] | none
   let ([z], placed) ← rowGives "place_back" [(list, y), (u64, u 9)] | none
   let ([w], read) ← rowGives "take_back" [(list, z)] | none
+  let different := slots [9] 2
+  let snapshot := fun (q : Owned) =>
+    let a := CallPremisesTesting.arrival "append" [dst, src]
+    let st := CallPremisesTesting.entered "append" []
+    let v := CallPremisesTesting.valued "append" [dst, q] [dst, q] [x, y] out
+    contentValue (evalAll CallPremisesTesting.formals v st) (entryVerName "q^") ==
+      captureContents a.entry (.ref (pl "ys"))
   return [ReferentVersionsTesting.alike "append" [] [dst, src] [x, y] out,
     x == slots [4, 7] 3 && y == slots [] 2,
     ReferentVersionsTesting.alike "place_back" [9] [y] [z] placed,
     ReferentVersionsTesting.alike "take_back" [] [z] [w] read,
     z == slots [9] 2 && read == u 9 && w == y,
-    !(CallPremisesTesting.judged "append" [] [dst, src] [dst, src] [slots [4, 9] 3, y]).premises]
+    !(CallPremisesTesting.judged "append" [] [dst, src] [dst, src] [slots [4, 9] 3, y]).premises,
+    snapshot src && !snapshot different,
+    ReferentVersionsTesting.leaves "append" [] [dst, different] [dst, src] [x, y] == [false, true]]
 
-#eval OwnFixture.expectEq "transfer then reuse a slot" transfer (some (List.replicate 6 true))
+#eval OwnFixture.expectEq "transfer then reuse a slot" transfer (some (List.replicate 8 true))
 
 end Windows
 end SelectionCuts
