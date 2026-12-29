@@ -228,17 +228,35 @@ theorem root_good {q : Place} (whole : q.path = [])
     exact absurd (List.append_eq_nil_iff.mp whole).2 (wordPath_ne path)
 
 omit [DecidableEq Ty] in
-/-- A place that exists and fits what a reference selects it as is sound: no
-place is both a part of a type and a descriptor word. -/
+/-- What is sound but at some places is sound but at more. -/
+theorem Sound.mono {gone more : List Place} {q : Place} (sub : ∀ g ∈ gone, g ∈ more) (good : Sound tc s rt gone q) :
+    Sound tc s rt more q := by
+  intro rooted off
+  obtain ⟨full, good⟩ := good rooted fun g hg => off g (sub g hg)
+  exact ⟨full, fun u hu => ⟨(good.part u hu).1, holdsFit_mono sub (good.part u hu).2⟩,
+    fun word => ⟨(good.word word).1, holdsFit_mono sub (good.word word).2⟩, good.occ⟩
+
+omit [DecidableEq Ty] in
+/-- A place that exists and fits what a reference selects it as, but at the
+places `gone`, is sound but there: no place is both a part of a type and a
+descriptor word. -/
 theorem good_of_placed {q : Place} {v : Ty} (placed : RowFormedStep.PlaceAt tc s rt v q)
-    (there : s.placeExists q = true) (fit : holdsFitExcept tc s v q [] = true) : Sound tc s rt [] q := by
+    (there : s.placeExists q = true) {gone : List Place} (fit : holdsFitExcept tc s v q gone = true) :
+    Sound tc s rt gone q := by
   have apart : ∀ u, RowEdit.addressTy tc s rt q = some u → RowEdit.wordPos tc s rt q = true → False := by
     intro u ty word
     have no := RowHeldFit.word_covers_none word ty
     rw [ov_covers_refl] at no
     cases no
-  have full := holds_of_holdsFitExcept_nil fit
-  refine fun _ _ => ⟨full, fun u hu => ?_, fun word => ?_, .inl full⟩
+  intro _ off
+  have free : (exemptUnder q gone).contains [] = false := by
+    refine Bool.eq_false_iff.mpr fun hole => ?_
+    obtain ⟨g, mem, above⟩ := RowHeldFit.covers_of_exempt hole
+    rw [off g mem] at above
+    cases above
+  obtain ⟨w, get, _⟩ := holdsFit_get fit free
+  have full : s.holds q = true := by simp [Store.holds, get]
+  refine ⟨full, fun u hu => ?_, fun word => ?_, .inl full⟩
   · rcases placed with ty | ⟨_, word⟩
     · obtain rfl := Option.some.inj (ty.symm.trans hu)
       exact ⟨there, fit⟩
@@ -249,35 +267,33 @@ theorem good_of_placed {q : Place} {v : Ty} (placed : RowFormedStep.PlaceAt tc s
       exact ⟨there, fit⟩
 
 omit [DecidableEq Ty] in
-/-- Emptying a place `W` that has a type leaves a place that is not under it
-sound but at `W`. -/
+/-- Emptying a place `W` that has a type, a whole root or a part that is
+there, leaves a place that is not under it as sound as it was but at `W`. -/
 theorem Sound.after {u : Store} {W q : Place} {U : Ty} (put : s.put W none = some u)
-    (typed : RowEdit.addressTy tc s rt W = some U) (occ : ∃ w, s.get? W = some (.owned w))
-    (good : Sound tc s rt [] q) : Sound tc u rt [W] q := by
-  intro rooted off
-  have off : W.covers q = false := off W (List.mem_singleton_self W)
-  obtain ⟨full, good⟩ := good rooted (by simp)
+    (typed : RowEdit.addressTy tc s rt W = some U) (occ : W.path = [] ∨ ∃ w, s.get? W = some (.owned w))
+    {gone : List Place} (good : Sound tc s rt gone q) : Sound tc u rt (W :: gone) q := by
+  intro rooted all
+  have off : W.covers q = false := all W List.mem_cons_self
+  obtain ⟨full, good⟩ := good rooted fun g hg => all g (List.mem_cons_of_mem _ hg)
   have edit : RowKept.Edit s u W := .inr ⟨none, put⟩
   have safe : W.covers q = true → q.path.length ≤ W.path.length := fun h => by rw [off] at h; cases h
-  have free : (exemptUnder q [W]).contains [] = false := by
-    cases h : (exemptUnder q [W]).contains [] with
-    | false => rfl
-    | true =>
-      obtain ⟨z, hz, cover⟩ := RowHeldFit.covers_of_exempt h
-      rw [List.mem_singleton.mp hz, off] at cover
-      cases cover
   have kept : ∀ v, (RowEdit.addressTy tc s rt q = some v ∨ RowEdit.wordPos tc s rt q = true) →
-      s.placeExists q = true ∧ holdsFitExcept tc s v q [] = true →
-      u.placeExists q = true ∧ holdsFitExcept tc u v q [W] = true := by
+      s.placeExists q = true ∧ holdsFitExcept tc s v q gone = true →
+      u.placeExists q = true ∧ holdsFitExcept tc u v q (W :: gone) = true := by
     rintro v here ⟨there, fit⟩
     refine ⟨edit.existsAt (RowKept.protect safe) there, ?_⟩
-    have fit : holdsFitExcept tc s v q [W] = true := holdsFit_mono (by simp) fit
+    have fit : holdsFitExcept tc s v q (W :: gone) = true :=
+      holdsFit_mono (fun _ hd => List.mem_cons_of_mem _ hd) fit
     cases above : q.covers W with
     | false =>
       exact FitEdit.fit_of_same (StateProof.get?_put_apart put (by simp [Place.overlaps, off, above])) fit
     | true =>
       rcases here with ty | word
-      · exact FitEdit.fit_edit edit (ov_covers_refl W) above off ty typed occ fit
+      · refine FitEdit.fit_edit edit (ov_covers_refl W) above List.mem_cons_self all ty typed (occ.resolve_left ?_) fit
+        intro whole
+        obtain ⟨root, _⟩ := ov_covers_iff.mp above
+        rw [ov_covers_iff.mpr ⟨root.symm, by rw [whole]; exact List.nil_prefix⟩] at off
+        cases off
       · rw [RowHeldFit.word_covers_none word typed] at above
         cases above
   have holds : u.holds q = true :=
