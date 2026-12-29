@@ -145,8 +145,10 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     intro y l there g' now eq
     rw [Others.read_ready (h.lands free (soFar_before so there).execution) now,
       Others.read_ready (h.runsAt free reach).toLandsAt row.ready, eq]
-  obtain ⟨next, step, path, segment⟩ := callee_segment so.execution (ClauseReads.direct_before (h.lands free so.execution) covered so)
-    row returns afterRow frames waits same
+  obtain ⟨next, step, _, segment⟩ := callee_segment so.execution row returns afterRow frames waits same
+  have direct := ClauseReads.direct_before (h.lands free so.execution) covered so
+  have path := segment.directPath (soFar_before so returns.before).execution
+    fun k l sub => direct k l (sub.trans ((List.suffix_cons _ _).trans returns.before))
   have firstSo := soFar_before so (segment.starts.trans returns.before)
   have ex := firstSo.execution
   have apart := entries R w permits src env start received h free next (made :: earlier) firstSo

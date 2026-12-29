@@ -547,6 +547,7 @@ private theorem Tracked.after (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ 
     have edits := rel.edits z.root fun act name eq =>
       ⟨there act name eq, (moves _ (fixed.roots z named).1 there).1 act name eq⟩
     rw [events] at edits
+    change Formed R.tc m'.store (R.rootTy w.below m'.store) z
     rw [types]
     refine formed.edits edits ?_
     rintro p u ⟨e, he, a, kind, writes, rfl, _⟩
@@ -680,7 +681,8 @@ theorem Tracked.steps (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
       obtain ⟨j, hj, after⟩ := t.step fixed₁ ⟨here, run.agree, found, byStep, run.share, run, next.edge here.2.2.1 byStep⟩ deep
         fun empty => goes_before rest (goes empty)
       exact ih (start.tail step) reach goes j (Nat.le_trans le hj) after
-    | host s => exact ih (start.tail step) reach goes k le
+    | host s =>
+      exact ih (start.tail step) reach goes k le
         (t.produce fixed₁ here (allAgree_of_agreeing returnAgrees R m here) step)
     | terminate =>
       obtain ⟨j, hj, now⟩ := t.during.forward here (next.edge here.2.2.1 step) step deep

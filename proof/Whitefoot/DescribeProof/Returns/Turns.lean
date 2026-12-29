@@ -71,7 +71,9 @@ theorem call_turns {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
     stepBy (R.started src start received) env made s = some (ms (earlier.length + 1)) ∧
     CallWrites.DirectPath (R.started src start received) env s strand.frames.length (ms (earlier.length + 1)) n ∧
     ∀ i, earlier.length + 1 < i → i ≤ later.length → FrameReach.Deep (ms i) s strand.frames.length := by
-  obtain ⟨first, step, path, segment⟩ := callee_segment ex direct row returns after frames caller kept
+  obtain ⟨first, step, _, segment⟩ := callee_segment ex row returns after frames caller kept
+  have path := segment.directPath (execution_suffix _ n later ex (returns.before.trans (List.suffix_cons _ _)))
+    fun k l sub => direct k l (sub.trans ((List.suffix_cons _ _).trans returns.before))
   have last : later.length < prior.length := returns.before.length_le
   have sub := returns.before.trans (List.suffix_cons m prior)
   have next : turn m prior (earlier.length + 1) = first := turn_eq (segment.starts.trans sub)
