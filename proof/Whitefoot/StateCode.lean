@@ -1987,6 +1987,27 @@ arrival there as it was: `untouchedB`, and every named constant. -/
 def Untouched (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Prop :=
   untouchedB σ st v a a' = true ∧ ConstantsKept σ.toRelSetting a.store a'.store
 
+/-- A call's return, from the point that makes the call to its continuation:
+what `SymRun.continuation` asks beside the run at the call. The arguments are
+evaluated at `a1`, under the valuations `args`, and `a2` is the arrival the call
+leaves, before the acts that take its result. -/
+inductive SymReturn {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] (c : C) (derives : State σ → Obligation → Bool) :
+    P → ArrivalAt σ → (SValuation → Prop) → ArrivalAt σ → (SValuation → Prop) → ArrivalAt σ →
+      P → ArrivalAt σ → (SValuation → Prop) → Prop
+  | mk (q p : P) (before after : List (Act σ)) (info : CallInfo σ) (st : State σ) (a a1 a2 a' : ArrivalAt σ)
+      (prior args out : SValuation → Prop) (params : List (RootEntry σ.toRelSetting))
+      (result : RootEntry σ.toRelSetting) :
+      SymCode.into c q = .continuation p before info after → stateAt c derives p = some st →
+      ActsTaken σ st before a a1 prior args →
+      (∀ v, args v → CoversUnder σ (st.applyAll before) a1 v →
+        CallReturned σ (st.applyAll before) info v a1 a2 params result ∧
+        ReturnArgs σ (st.applyAll before) info v params) → ResultEntry σ info result →
+      PostconditionsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
+      InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
+      ActsTaken σ (callContinuation σ (st.applyAll before) info) after a2 a'
+        (FromCall (st.applyAll before) info a1 a2 result.held args) out →
+      SymReturn c derives p a prior a1 args a2 q a' out
+
 /-- The arrivals of a symbolic code's points, as its edges and the acts on
 them carry an arrival from one point to the next: the entry of a function;
 a step's edge; a join's input `i`, which records that the join took it; the
@@ -2056,18 +2077,9 @@ inductive SymRun {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : 
       (∀ v, out v → CoversUnder σ (st.applyAll acts) a' v →
         ReadSources σ (nextBatchState (st.applyAll acts) h) v a' (h.stated.flatMap Stated.readUses)) →
       SymRun σ c derives q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out)
-  | continuation (q p : P) (before after : List (Act σ)) (info : CallInfo σ) (st : State σ)
-      (a a1 a2 a' : ArrivalAt σ) (prior args out : SValuation → Prop)
-      (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting) :
-      SymCode.into c q = .continuation p before info after → stateAt c derives p = some st →
-      SymRun σ c derives p a prior → ActsTaken σ st before a a1 prior args →
-      (∀ v, args v → CoversUnder σ (st.applyAll before) a1 v →
-        CallReturned σ (st.applyAll before) info v a1 a2 params result ∧
-        ReturnArgs σ (st.applyAll before) info v params) → ResultEntry σ info result →
-      PostconditionsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
-      InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
-      ActsTaken σ (callContinuation σ (st.applyAll before) info) after a2 a'
-        (FromCall (st.applyAll before) info a1 a2 result.held args) out → SymRun σ c derives q a' out
+  | continuation (q p : P) (a a1 a2 a' : ArrivalAt σ) (prior args out : SValuation → Prop) :
+      SymRun σ c derives p a prior → SymReturn c derives p a prior a1 args a2 q a' out →
+      SymRun σ c derives q a' out
   | invariant (q p : P) (acts : List (Act σ)) (inv : LocalInvariant) (site : String) (st : State σ)
       (a a' : ArrivalAt σ) (prior out : SValuation → Prop) :
       SymCode.into c q = .invariant p acts inv site → stateAt c derives p = some st →

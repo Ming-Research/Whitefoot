@@ -63,27 +63,6 @@ inductive SymStep (c : C) (derives : State σ → Obligation → Bool) :
       ActsTaken σ st acts a a' prior out →
       SymStep c derives p a prior q a' (FromInput (st.applyAll acts) a' out)
 
-/-- A call's return, from the point that makes the call to its continuation:
-what `SymRun.continuation` asks beside the run at the call. The arguments are
-evaluated at `a1`, under the valuations `args`, and `a2` is the arrival the call
-leaves, before the acts that take its result. -/
-inductive SymReturn (c : C) (derives : State σ → Obligation → Bool) :
-    P → ArrivalAt σ → (SValuation → Prop) → ArrivalAt σ → (SValuation → Prop) → ArrivalAt σ →
-      P → ArrivalAt σ → (SValuation → Prop) → Prop
-  | mk (q p : P) (before after : List (Act σ)) (info : CallInfo σ) (st : State σ) (a a1 a2 a' : ArrivalAt σ)
-      (prior args out : SValuation → Prop) (params : List (RootEntry σ.toRelSetting))
-      (result : RootEntry σ.toRelSetting) :
-      SymCode.into c q = .continuation p before info after → stateAt c derives p = some st →
-      ActsTaken σ st before a a1 prior args →
-      (∀ v, args v → CoversUnder σ (st.applyAll before) a1 v →
-        CallReturned σ (st.applyAll before) info v a1 a2 params result ∧
-        ReturnArgs σ (st.applyAll before) info v params) → ResultEntry σ info result →
-      PostconditionsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
-      InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
-      ActsTaken σ (callContinuation σ (st.applyAll before) info) after a2 a'
-        (FromCall (st.applyAll before) info a1 a2 result.held args) out →
-      SymReturn c derives p a prior a1 args a2 q a' out
-
 /-- The transfers from one point to another, none or several, `passes` holding
 of each point after the first and the arrival there. -/
 inductive SymChain (c : C) (derives : State σ → Obligation → Bool) (passes : P → ArrivalAt σ → Prop) :
