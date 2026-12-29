@@ -31,7 +31,7 @@ private theorem absent {m : Machine P} (h : Inv m) {p : Place} {a : ActId} {x : 
 
 /-- A binding in an older activation either belongs to the store at both
 ends or is absent at both. An activation number is never reused. -/
-theorem alive_or_absent (begun : Begun w first before args)
+theorem alive_or_absent (begun : CallWrites.Begun w first before args)
     (path : DirectPath R.code R.env w.call.strand w.call.depth first n)
     (reach : R.Reached n) (run : RunningFrame R.code R.env n w.call.strand st f)
     (ran : R.result n st f = .ok store evs ctl)
@@ -69,7 +69,7 @@ theorem alive_or_absent (begun : Begun w first before args)
 
 /-- A passed reference has an entry copy even when no return clause
 reads it. The copy need only exist at entry to locate the older root. -/
-theorem passed_roots (begun : Begun w first before args)
+theorem passed_roots (begun : CallWrites.Begun w first before args)
     {rt : Root → Option Ty} (checked : Checked w before args rt)
     (path : DirectPath R.code R.env w.call.strand w.call.depth first n)
     (reach : R.Reached n) (live : n.ended = none) (found : n.strand? w.call.strand = some st)
@@ -106,7 +106,7 @@ theorem passed_roots (begun : Begun w first before args)
 
 /-- An entry copy's targets and support are at roots the caller can
 read. Their paths keep their heads, with a strict bound only for targets. -/
-theorem copy_heads (begun : Begun w first before args)
+theorem copy_heads (begun : CallWrites.Begun w first before args)
     (path : DirectPath R.code R.env w.call.strand w.call.depth first n)
     (reach : R.Reached n) (run : RunningFrame R.code R.env n w.call.strand st f)
     (ran : R.result n st f = .ok store evs ctl)

@@ -244,7 +244,7 @@ theorem instance_arguments (matchHost : HostReferencesMatch) (H : Known w permit
   | @host fn writes dest next kind =>
     intro v holds covers
     obtain ⟨params, ret, all⟩ := pass v holds covers
-    obtain ⟨host, places, _⟩ := agree.host _ _ _ kind
+    obtain ⟨host, _, places, _⟩ := agree.host _ _ _ kind
     obtain ⟨owned, selected⟩ := delivered ret all
     have written : hostPlaces t args writes =
         ((R.setting src).rowWrites info.callee).flatMap (fun a => selectedBy params a.1) := by
