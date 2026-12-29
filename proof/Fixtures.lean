@@ -99,6 +99,7 @@ import Fixtures.CellControls
 import Fixtures.StatementCover
 import Fixtures.CellComparison
 import Fixtures.CellSiblings
+import Fixtures.CellSelection
 import Fixtures.VacantCell
 import Fixtures.SiteStates
 import Fixtures.DerivedSites

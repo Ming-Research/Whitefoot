@@ -201,7 +201,10 @@ theorem single [Code C P] {c : C} {env : Env} {s : StrandId} {inside : Machine P
       ∀ st o hd seen next, x.strand? s = some st → st.mode ≠ .atomic o hd seen next := by
     intro x path active
     rw [first x path active]
-    exact ⟨fun why => by rw [raw]; intro eq; cases eq, unguarded⟩
+    refine ⟨?_, unguarded⟩
+    intro why eq
+    rw [raw] at eq
+    cases eq
   have keep : ∀ x k eff, R x k → R (commit x eff) fun i => commit (k i) eff := by
     intro x k eff h
     refine ⟨fun i => ?_, fun active => h.2.1 (strands (commit x eff) x rfl active),
