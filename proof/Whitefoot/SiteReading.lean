@@ -751,8 +751,7 @@ def originEdges (point : SPos × Nat) : List ((SPos × Nat) × Option SPos) :=
   let body := c.f.body
   let edge := fun (t : Option (SPos × Nat)) (nextIteration : Option SPos) => do
     let dest ← t
-    let some q ← c.reaches t | none
-    let _ ← q
+    let some _ ← c.reaches t | none
     let loop := nextIteration.orElse fun _ =>
       (enclosing dest.1).find? fun q =>
         q.isPrefixOf p && q != p && (c.stmt? q).any (·.prod == "loop_stmt") &&
@@ -776,7 +775,7 @@ def writeAnalysis (i : Nat) : WriteAnalysis :=
   let cross := fun (loop : SPos) (origin : WriteOrigin) =>
     match origin with
     | some (p, previous) =>
-      if loop.isPrefixOf p && !previous.any (·.isPrefixOf loop) then some (p, some loop)
+      if loop.isPrefixOf p && !previous.any (fun prior : SPos => prior.isPrefixOf loop) then some (p, some loop)
       else origin
     | none => none
   let step := fun (states : WriteOrigins) =>
