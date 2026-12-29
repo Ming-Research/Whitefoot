@@ -234,7 +234,7 @@ def startTypes : BodyTypes String where
   measure _ _ := none
 
 def startInputs : Option (Inputs String) := (FirstCaseProbe.sourceOf FirstCaseProbe.twoStarts).map fun src => {
-  prm := firstCaseParams, src, tc := firstCaseCells
+  prm := firstCaseParams.withResultTypes firstCaseCells (fun _ g => some g.resultTypes), src, tc := firstCaseCells
   types := fun _ => some startTypes
   sigs := [("main", { results := ["std::process::ExitStatus"] }),
     ("give_back", { params := [("x", "u8", .own)], results := ["u8"] })] }
