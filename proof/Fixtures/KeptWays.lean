@@ -80,6 +80,13 @@ def ring : String × Ty × Owned := ("w", ringT 4, held 4 2 [10, 20, 30])
 #guard kept ⟨"insert_at", [ringT 4, u8T], [ring], [borrow "w", value (word 1), value (b 9)]⟩ == some (true, 3, 3)
 #guard kept ⟨"split_off", [ringT 4, slotsT 4], [ring, ("d", slotsT 4, held 4 0 [7])],
   [borrow "w", value (word 1), borrow "d"]⟩ == some (true, 4, 2)
+-- The wrapped ring loses offsets 1 and 2. Offset 0 remains live.
+#guard refs ⟨"split_off", [ringT 4, slotsT 4], [ring, ("d", slotsT 4, held 4 0 [7])],
+  [borrow "w", value (word 1), borrow "d"]⟩ ==
+    some [(false, true), (true, false), (true, false), (false, true)]
+-- The two surviving physical slots of take_back still have invalid references.
+#guard refs ⟨"take_back", [ringT 4, u8T], [ring], [borrow "w"]⟩ ==
+  some [(true, true), (true, true), (true, false)]
 #guard kept ⟨"append", [slotsT 4, ringT 4], [("d", slotsT 4, held 4 0 [7]), ring], [borrow "d", borrow "w"]⟩ ==
   some (true, 4, 1)
 #guard kept ⟨"take_back", [ringT 4, u8T], [ring], [borrow "w"]⟩ == some (true, 3, 0)

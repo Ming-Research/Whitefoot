@@ -58,20 +58,24 @@ theorem HeadsKept.above (heads : HeadsKept s t h) {p : Place} {r : Path} {a b : 
 
 /-- For a nonempty walk the initial value and each intermediate value
 are strict ancestors. Only the final place may itself have been written. -/
-theorem HeadsKept.target_from (heads : HeadsKept s t h) {st : State σ} {v : SValuation} {tg : RefTarget} {ty : σ.Ty}
+theorem HeadsKept.paths (heads : HeadsKept s t h) {st : State σ} {v : SValuation} {tg : RefTarget}
     (present : ∀ q ∈ heldPlaces h, (ownedAt s q).isSome = true → (ownedAt t q).isSome = true)
     (slots : ∀ (p : Place) (a b : Owned) (el tp : σ.Ty) (path : SPath) (r : Path),
       WalkOrigin st v tg p el path → ownedAt s p = some a → ownedAt t p = some b → LiesAlong h (p.below r) →
-      walkPath σ (contentIndex (evalAll σ v st)) a el path = some (r, tp) → SlotsAbove σ el a b r)
-    (ordinary : tg.entriesLength = false)
-    (at_ : targetAt σ st v s tg h ty = true) : targetAt σ st v t tg h ty = true := by
+      walkPath σ (contentIndex (evalAll σ v st)) a el path = some (r, tp) → SlotsAbove σ el a b r) :
+    (∀ (ty' : σ.Ty) (g : Held) (path : SPath) (q : Place),
+      SelectionSource st v tg ty' g path → selectedPlace σ s (contentIndex (evalAll σ v st)) ty' g path = some q →
+      LiesAlong h q → selectedPlace σ t (contentIndex (evalAll σ v st)) ty' g path = some q) ∧
+    ∀ q, LiesAlong h q → (ownedAt s q).isSome = true → (ownedAt t q).isSome = true := by
   have holds : ∀ q, LiesAlong h q → (ownedAt s q).isSome = true → (ownedAt t q).isSome = true := by
     intro q along old
     by_cases mem : q ∈ heldPlaces h
     · exact present q mem old
     have eq := congrArg Option.isSome (head_eq (heads.along along (ov_covers_refl q) (.inl mem)))
     simpa only [Option.isSome_map, old] using eq
-  refine target_moves_from (fun baseTy parent full _ source found along => selected_same_from found ?_) holds ordinary at_
+  refine ⟨?_, holds⟩
+  intro baseTy parent full _ source found along
+  refine selected_same_from found ?_
   intro p el tp tail a r start here walk eq nonempty
   subst eq
   have diff : p ≠ p.below r := by
@@ -87,5 +91,15 @@ theorem HeadsKept.target_from (heads : HeadsKept s t h) {st : State σ} {v : SVa
   unfold Place.below at full
   rw [ownedAt_suffix, ownedAt_suffix, here, there, Option.bind_some, Option.bind_some] at full
   exact full old
+
+theorem HeadsKept.target_from (heads : HeadsKept s t h) {st : State σ} {v : SValuation} {tg : RefTarget} {ty : σ.Ty}
+    (present : ∀ q ∈ heldPlaces h, (ownedAt s q).isSome = true → (ownedAt t q).isSome = true)
+    (slots : ∀ (p : Place) (a b : Owned) (el tp : σ.Ty) (path : SPath) (r : Path),
+      WalkOrigin st v tg p el path → ownedAt s p = some a → ownedAt t p = some b → LiesAlong h (p.below r) →
+      walkPath σ (contentIndex (evalAll σ v st)) a el path = some (r, tp) → SlotsAbove σ el a b r)
+    (ordinary : tg.entriesLength = false)
+    (at_ : targetAt σ st v s tg h ty = true) : targetAt σ st v t tg h ty = true := by
+  obtain ⟨selected, owned⟩ := heads.paths present slots
+  exact target_moves_from selected owned ordinary at_
 
 end Kernel.WaysKept

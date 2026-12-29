@@ -131,7 +131,7 @@ theorem listed_fit {w : Witness R} {permits : HostPermits} {env : Env} {start : 
     (restored : b.Restores D a2) (hv : b.args v) (cov : CoversUnder (R.setting src) b.state b.a1 v)
     {x : String} {d : Place} (mem : (x, d) ∈ callPlaces (R.setting src) b.state b.info v b.a1.store)
     (root : KeptRoot b.s b.under.holding b.k.act d.root) :
-    ∃ (p : Place) t a c, p.covers d = true ∧ b.a1.store.get? p = some (.owned a) ∧
+    ∃ p : Place, ∃ t a c, p.covers d = true ∧ b.a1.store.get? p = some (.owned a) ∧
       a2.store.get? p = some (.owned c) ∧ fitsTy (R.cells src) t a = true ∧ fitsTy (R.cells src) t c = true := by
   obtain ⟨_, arg, _, ts, _, targets, fit, p, hp, over⟩ := listed_argument h covered free so passes hv cov mem
   have before := fit.atCall
@@ -182,7 +182,7 @@ theorem fixed_table {s t : Store} {q : Place} {Ty : Type} (tc : TypeCells Ty)
     (old : s.get? q = some (.owned (.keyed (.nil (.map true)))))
     (same : RowKept.SameHead (s.get? q) (t.get? q))
     (changed : ∀ i, s.get? (q.below [i]) ≠ t.get? (q.below [i]) →
-      ∃ (p : Place) u a c, p.covers (q.below [i]) = true ∧ s.get? p = some (.owned a) ∧
+      ∃ p : Place, ∃ u a c, p.covers (q.below [i]) = true ∧ s.get? p = some (.owned a) ∧
         t.get? p = some (.owned c) ∧ fitsTy tc u a = true ∧ fitsTy tc u c = true) :
     t.get? q = some (.owned (.keyed (.nil (.map true)))) := by
   obtain ⟨m, now, numbers⟩ := table_head old same
@@ -245,7 +245,7 @@ theorem restored_tables {w : Witness R} {permits : HostPermits} {env : Env} {sta
   have root : KeptRoot b.s b.under.holding b.k.act q.root :=
     (read_places h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
       (ClauseReads.direct_before (h.lands free so.execution) covered so)
-      b.row b.at_.into b.at_.state b.ends b.running e he read).1 _ (List.mem_append_left _ mem)
+      b.row b.at_.into b.at_.state b.ends b.running e he read).1 (q.below [word.count]) (List.mem_append_left _ mem)
   suffices now : a2.store.get? q = some (.owned (.keyed (.nil (.map true)))) by
     unfold ownedAt
     rw [now]
@@ -264,5 +264,29 @@ theorem restored_tables {w : Witness R} {permits : HostPermits} {env : Env} {sta
     generalize a2.store.get? (q.below [i]) = z at head diff
     cases head
     exact absurd rfl diff
+
+
+/-- With the slot lookups established, one comparison serves both ordinary
+references and references to a map selection's length. -/
+theorem restored_target {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart}
+    {received : start.Formed} (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (passes : RowPassesArguments R src env start b.made b.earlier)
+    (restored : b.Restores D a2) (hv : b.args v) (cov : CoversUnder (R.setting src) b.state b.a1 v)
+    {e : RootEntry (R.setting src).toRelSetting} (he : e ∈ b.params) (read : b.info.readsThrough e.name)
+    (heads : WaysKept.HeadsKept b.a1.store a2.store e.held)
+    (present : ∀ p ∈ heldPlaces e.held, (ownedAt a2.store p).isSome = true)
+    {tg : RefTarget} {ty : (R.setting src).Ty}
+    (slots : ∀ (p : Place) (a c : Owned) (el tp : (R.setting src).Ty) (path : SPath) (r : Path),
+      WaysKept.WalkOrigin b.state v tg p el path → ownedAt b.a1.store p = some a → ownedAt a2.store p = some c →
+      WaysKept.LiesAlong e.held (p.below r) →
+      walkPath (R.setting src) (contentIndex (evalAll (R.setting src) v b.state)) a el path = some (r, tp) →
+      WaysKept.SlotsAbove (R.setting src) el a c r)
+    (target : targetAt (R.setting src) b.state v b.a1.store tg e.held ty = true) :
+    targetAt (R.setting src) b.state v a2.store tg e.held ty = true := by
+  have tables := restored_tables h covered free so passes restored hv cov he read heads
+  obtain ⟨selected, owned⟩ := heads.paths (fun p hp _ => present p hp) slots
+  exact WaysKept.target_moves_with_tables h.laws heads tables selected owned target
 
 end Kernel.DescribeProof.Returns
