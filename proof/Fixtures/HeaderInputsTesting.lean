@@ -95,7 +95,7 @@ private def keeps (a b : Cond) : Bool :=
   let right := (⟨"J", 1⟩ : Took) :: b
   joinFormed "J" {} xs &&
     st.joins == [([], "J", [0, 1]), ([], "outer", [0, 1]), (left, "inner", [0, 1]), (right, "inner", [0, 1])] &&
-    st.facts.map (·.cond) == [left, right] && joinFormed "K" {} [st, st]
+    st.facts.map (·.cond) == [left, right] && joinFormed "later" {} [st, st]
 
 #guard keeps [] nested
 #guard keeps nested []

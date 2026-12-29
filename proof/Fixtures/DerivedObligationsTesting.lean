@@ -240,6 +240,27 @@ def both : State cfg :=
 #guard derived both (.rel (.isV (n "b") false "True"))
 #guard !derived both (.rel (.isV (n "b") false "False"))
 
+/-- Two exits passed the comparison x < 5, the third bypassed it.
+Restrict the choice to each input in turn without changing the facts. -/
+private def conditionalTruth (reverse : Bool) (input : Nat) : Bool :=
+  let st := base [.rel (le (n "x") (lit 3))]
+  let namesX := fun (f : Fact) => f.source == .type && f.stated.names.contains "x5"
+  let guarded := (if reverse then [1, 0] else [0, 1]).flatMap fun i =>
+    (st.facts.filter namesX).map fun f => { f with cond := [⟨"pick", i⟩] }
+  let st := { st with facts := guarded ++ st.facts.filter (!namesX ·), joins := [([], "pick", [input])] }
+  let goal := Stated.rel (.isV (n "x5") false "True")
+  let E := ObligationProblem.envOf st [] [] st.facts [] false goal
+  guarded.length == 2 && !E.valued [] "x5" && (st.node? "x5").any E.opens &&
+    !ObligationProblem.derivesValues st [] [] (.rel (.isV (n "x5") false "False")) &&
+    (ObligationProblem.derivesValues st [] [] goal == (input != 2))
+
+#guard conditionalTruth false 0
+#guard conditionalTruth false 1
+#guard conditionalTruth false 2
+#guard conditionalTruth true 0
+#guard conditionalTruth true 1
+#guard conditionalTruth true 2
+
 def not_ : State cfg :=
   (base [.rel (ge (n "x") (lit 6))]).applyAll [.row "v" "bnot" ["x5"] T.bool, .declare "b" "b" "v" "b0"]
 #guard derived not_ (.rel (.isV (n "b") false "True"))

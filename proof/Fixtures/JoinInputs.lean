@@ -125,4 +125,29 @@ def nestedBreaks : String := program (pairDecl ++ fourDecl)
 
 #eval expectRun "the code of nestedBreaks" (·.isEmpty) (.ok (unfinished "nestedBreaks" nestedBreaks))
 
+/-- At the read after the loop, compare the selected field with the value
+the machine reads. Removing the inner choice from the opposite target
+must admit that target at this very arrival. -/
+private def fieldRead (text field other : String) (expected : Int) : Except String Bool := do
+  let run ← followRun DeclaredPlaces.params text
+  let some k := run.carries.find? (fun k => (atPoint k.prev).any fun f =>
+    f.point.fn == "main" && f.point.pos == [5] && f.point.phase == 0) | .error "no loop exit"
+  let some f := atPoint k.prev | .error "no frame"
+  let st ← run.stateOf f
+  let some ver := st.rootVer (binderName "q" [1]) | .error "no q"
+  let v := run.value k f
+  let memo := evalAll (tracedOf run.d) v st
+  let targets := st.targetsOf st.nodes.length ver
+  let selected := st.selectedReadTargets ver v memo
+  let right := fun (t : RefTarget) => t.root == binderName "s" [0] && t.path == [.field field]
+  let wrong := targets.any fun t =>
+    t.root == binderName "s" [0] && t.path == [.field other] && !t.selected v memo &&
+      t.cond.any fun w => ({ t with cond := t.cond.erase w } : RefTarget).selected v memo
+  return selected.length == 1 && selected.all right && wrong &&
+    (versions st (run.read k f) v).contains (binderName "q" [1], ver, true) && endHolds text "e" [6] expected
+
+#eval expectRun "right after both joins" id (fieldRead nestedBreaks "right" "left" 2)
+#eval expectRun "left after both joins" id
+  (fieldRead (nestedBreaks.replace "if y == 4_u64" "if y == 3_u64") "left" "right" 1)
+
 end JoinInputs
