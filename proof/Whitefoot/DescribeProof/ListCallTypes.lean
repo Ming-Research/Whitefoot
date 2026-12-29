@@ -16,6 +16,19 @@ open FormsProof RootTypes
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
   {caller : String} {e : Tree} {dc : DeclaredCall σ}
 
+/-- A call in a typed source expression has its declaration's result
+type, including when resolution chose an external instance. -/
+theorem declared_expr_type {bound : List (String × Owned)} (reads : StateReading src prm sp bound)
+    {f : SourceFn} (hf : f ∈ src.fns) {pos : SPos} (mem : (pos, e) ∈ typedExprs f)
+    (prod : e.prod = "expr") (decl : declaredCall? prm sp src f.name e = some dc) :
+    sp.exprTy f pos e = some dc.decl.resultTy := by
+  obtain ⟨ck, kids, called⟩ := declared_decl decl
+  obtain ⟨ks, rfl⟩ := node_of prod (by decide)
+  rw [show ks = [.node "call" ck] from kids] at mem ⊢
+  obtain ⟨_, _, map⟩ := RootTypes.map_read reads hf
+  obtain ⟨_, eq, typed⟩ := map.expr mem (fixed_call pos called)
+  exact typed.trans eq.symm
+
 /-- The source's type at the return, before any operands were held. -/
 theorem item_type {bound : List (String × Owned)} (reads : StateReading src prm sp bound)
     {f : SourceFn} (hf : f ∈ src.fns) {pos : SPos} (here : pos ∈ fnPositions f)
@@ -32,12 +45,7 @@ theorem item_type {bound : List (String × Owned)} (reads : StateReading src prm
   refine ⟨row_written root (by simpa only [rowExprs, ret] using inside), ?_⟩
   have own := (Own.self (t := s0.stmt) (by rw [ret]; decide)).kid root kid (by rw [prod]; decide)
   have mem := own_expr reads hf here stands (by rw [ret]; decide) (by rw [ret]; decide) own prod
-  obtain ⟨ck, kids, called⟩ := declared_decl decl
-  obtain ⟨ks, rfl⟩ := node_of prod (by decide)
-  rw [show ks = [.node "call" ck] from kids] at mem ⊢
-  obtain ⟨_, _, map⟩ := RootTypes.map_read reads hf
-  obtain ⟨_, eq, typed⟩ := map.expr mem (fixed_call pos called)
-  exact typed.trans eq.symm
+  exact declared_expr_type reads hf mem prod decl
 
 private theorem same_decl (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
     (caller : String) (ck ops : List Tree) :
