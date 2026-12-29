@@ -1242,6 +1242,15 @@ import Whitefoot.ObligationProblem.Derives
 import Whitefoot.ObligationProblem.HeldProof
 import Whitefoot.ObligationProblem.DerivesProof
 import Whitefoot.HeaderIdentities
+import Whitefoot.HeaderPaths
+import Whitefoot.StateProof.Header.Targets
+import Whitefoot.StateProof.Header.Indices
+import Whitefoot.StateProof.Header.Walk
+import Whitefoot.StateProof.Header.Slots
+import Whitefoot.StateProof.Header.Descriptor
+import Whitefoot.StateProof.Header.Physical
+import Whitefoot.StateProof.Header.Roots
+import Whitefoot.StateProof.Header.Correspondence
 import Whitefoot.StateProof.Identities
 import Whitefoot.StateProof.HeaderAnswers
 import Whitefoot.StateProof.Measures
@@ -1663,6 +1672,10 @@ import Whitefoot.SafetyProof.Composition
 import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.SafetyProof.MemberEntry
+import Whitefoot.SafetyProof.MemberLaunch
+import Whitefoot.SafetyProof.LaunchResources
+import Whitefoot.SafetyProof.LaunchBatch
+import Whitefoot.SafetyProof.SourceBirth
 import Whitefoot.SafetyProof.Start
 import Whitefoot.SafetyProof.Contexts
 import Whitefoot.SafetyProof.LaunchOrder
@@ -2083,6 +2096,12 @@ import Whitefoot.DescribeProof.SiteRows
 import Whitefoot.DescribeProof.StrandStacks
 import Whitefoot.DescribeProof.SiteFrames
 import Whitefoot.DescribeProof.MemberFrames
+import Whitefoot.DescribeProof.LoopRows
+import Whitefoot.DescribeProof.LoopLaunch
+import Whitefoot.DescribeProof.LoopSteps
+import Whitefoot.DescribeProof.LoopIdentity
+import Whitefoot.DescribeProof.LoopControl
+import Whitefoot.DescribeProof.LoopHeader
 import Whitefoot.DescribeProof.FirstReads
 import Whitefoot.DescribeProof.SiteEdges
 import Whitefoot.DescribeProof.StatementOpens
@@ -2228,6 +2247,7 @@ import Whitefoot.DescribeProof.Expressions.CallWalk
 import Whitefoot.DescribeProof.Expressions.Composition
 import Whitefoot.DescribeProof.Expressions.AtomShapes
 import Whitefoot.DescribeProof.Expressions.BindingKeys
+import Whitefoot.DescribeProof.Expressions.SelectedEntries
 import Whitefoot.DescribeProof.Expressions.Borrows
 import Whitefoot.DescribeProof.Expressions.Formation
 import Whitefoot.DescribeProof.Expressions.Constructions

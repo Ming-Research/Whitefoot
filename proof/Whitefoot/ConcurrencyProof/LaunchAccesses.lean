@@ -558,7 +558,7 @@ private theorem freshAtLaunch (starts : b.Starts z k) :
 
 /-- Accesses before the launch and in the launch step itself have origins
 already reserved before the children were allocated. -/
-private theorem noAccessAtLaunch (launch : b.Occurs c env m) (starts : b.Starts z k)
+theorem noAccessAtLaunch (launch : b.Occurs c env m) (starts : b.Starts z k)
     {i : Nat} {e : Event} {a : Access} (found : b.start.trace[i]? = some e) (kind : e.kind = .access a)
     (below : z <+: e.origin) : False := by
   have fresh := freshAtLaunch starts

@@ -437,6 +437,7 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
   | formal _ => cases hsel
   | saved _ => cases hsel
   | element _ _ => cases hsel
+  | entries _ _ => cases hsel
 
 /-- Elements a selector captured fit a target of that capture, whose path leads
 to the place the selector applies to. A part of another run needs no path. -/
@@ -498,6 +499,7 @@ theorem fits_of_run {t : RefTarget} {v : SValuation} {memo : List (String × Opt
   | formal _ => rfl
   | saved _ => rw [hcap] at hrun; exact hrun.elim
   | element _ _ => rfl
+  | entries _ _ => rw [hcap] at hrun; exact hrun.elim
 
 /-! ### The formation of a run -/
 
@@ -637,6 +639,7 @@ theorem canonical_parent {c : Capture} {f : String → String} (h : (c.canonical
     | none => rfl
     | some _ => cases h
   | element _ _ => cases h
+  | entries _ _ => cases h
   | _ => rfl
 
 /-- The run a formation captures lies where its target says [REF-4]. A run of a
@@ -776,6 +779,50 @@ theorem sliceAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {a : A
       exact decide_eq_true ⟨rfl, h1, h2, h4⟩
   · cases h
 
+/-- What the evidence for selected entries says: both references hold one place,
+the set there has some keys, and the reference holds the entries of the map at
+those keys, in their order [PRE-1]. -/
+theorem mapEntriesAt_parts {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name map set : String} {ty : σ.Ty}
+    {extent : Term} (h : mapEntriesAt σ st v a name map set ty extent = true) :
+    ∃ target p ms q ss keys, σ.referent ty = some target ∧
+      contentIn (evalAll σ v st) (st.canon map) = some (.ref p ms) ∧
+      contentIn (evalAll σ v st) (st.canon set) = some (.ref q ss) ∧
+      (ownedAt a.store q).bind Prelude.KeySet.ofOwned = some keys ∧
+      referenceValid st a v map = true ∧ referenceValid st a v set = true ∧
+      captureTyped σ target (some .run) a.store p
+        (.range p.keyedBase (keys.keys.map p.entry) (ms ++ ss ++ [q])) = true ∧
+      v.own name = some (.range p.keyedBase (keys.keys.map p.entry) (ms ++ ss ++ [q])) ∧
+      evalInt σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) extent =
+        some (Int.ofNat keys.keys.length) := by
+  unfold mapEntriesAt at h
+  dsimp only at h
+  split at h
+  · next target p ms q ss ht hm hs =>
+    obtain ⟨keys, hk, h⟩ := (Option.any_eq_true _ _).1 h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    exact ⟨target, p, ms, q, ss, keys, ht, hm, hs, hk, h.1.1.1.1, h.1.1.1.2, h.1.1.2, sameHeld_eq h.1.2, h.2⟩
+  · cases h
+
+/-- The entries a formation selects are those its target says. -/
+theorem mapEntriesAt_fits {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name map set : String} {ty : σ.Ty}
+    {extent : Term} (h : mapEntriesAt σ st v a name map set ty extent = true) :
+    ∃ g, v.own name = some g ∧ ∀ t : RefTarget, t.capture = .entries (st.canon map) (st.canon set) →
+      t.fits σ v (evalAll σ v st) st.tyOf g = true := by
+  obtain ⟨_, p, _, _, _, keys, _, hm, hs, _, _, _, _, own, _⟩ := mapEntriesAt_parts h
+  refine ⟨_, own, fun t ht => ?_⟩
+  unfold RefTarget.fits
+  rw [ht]
+  dsimp only
+  rw [hm, hs]
+  dsimp only
+  refine Bool.and_eq_true_iff.2 ⟨decide_eq_true ⟨rfl, rfl⟩, List.all_eq_true.2 fun x hx => ?_⟩
+  obtain ⟨k, _, rfl⟩ := List.mem_map.1 hx
+  have last : (p.entry k).path.getLast? = some (Sparse.index k) := by
+    show (p.path ++ [Layout.slots, Sparse.index k]).getLast? = _
+    simp
+  rw [last, Option.any_some]
+  exact beq_iff_eq.2 rfl
+
 /-! ### A saved reference -/
 
 /-- A place the elements of a range capture have an offset for lies at or below
@@ -878,25 +925,31 @@ theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : 
       rcases hs with ⟨h1, _⟩ | ⟨_, _, he, _⟩ | ⟨_, _, _, _, parent, hpar, test⟩ | ⟨_, _, _, _, h1, _⟩
       · rw [hcap] at h1; cases h1
       · rw [hn] at he; cases he
-      · cases proj : t.projection with
+      · have covers := option_any_mono (g := fun x : Place => x.covers q) (fun x hx => (Bool.and_eq_true_iff.1
+          (show numberAt σ S t.projection.isSome t.path.isEmpty parent (pathTy σ baseTy t.path) (.ref q ks) q x = true from hx)).1) test
+        obtain ⟨q0, hk, hcov⟩ := knownAt_of (path := t.path) (memo' := evalAll σ v st) (fun _ _ => rfl) covers
+        have led := leadsTo_of hl hpar hk hcov
+        cases proj : t.projection with
         | none =>
-          have covers := option_any_mono (g := fun x : Place => x.covers q) (fun x hx => (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1
-            (show numberAt σ S t.projection.isSome t.path.isEmpty parent (pathTy σ baseTy t.path) (.ref q ks) q x = true from hx)).1).2) test
-          obtain ⟨q0, hk, hcov⟩ := knownAt_of (path := t.path) (memo' := evalAll σ v st) (fun _ _ => rfl) covers
-          have lead := leadsTo_of hl hpar hk hcov (fun c hc => by rw [proj] at hc; cases hc)
+          have lead := led (fun c hc => by rw [proj] at hc; cases hc)
           simpa [proj] using lead
         | some c =>
           rw [proj] at test hpar
           change contentIn (evalAll σ v st) c = some parent at hpar
           obtain ⟨x, found, check⟩ := (Option.any_eq_true _ _).1 test
-          have empty := List.isEmpty_iff.1 (show t.path.isEmpty = true from
-            (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 check).1).1)
-          rw [empty] at found check
-          have eq : p = x := Option.some.inj found
-          subst x
-          obtain ⟨w, hw, _⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 check).2
-          change EntriesWord.saved σ (some p) (some parent) (some baseTy) (.ref q ks) = some w at hw
-          simp [hpar, hw]
+          cases emp : t.path.isEmpty with
+          | true =>
+            have empty := List.isEmpty_iff.1 emp
+            rw [empty] at found check
+            have eq : p = x := Option.some.inj found
+            subst x
+            obtain ⟨w, hw, _⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 check).2
+            change EntriesWord.saved σ (some p) (some parent) (some baseTy) (.ref q ks) = some w at hw
+            simp [hpar, hw]
+          | false =>
+            rw [emp] at check
+            have lead := led (fun _ _ => Held.holds_range (numberAt_inside check))
+            simpa [proj] using lead
       · rw [hcap] at h1; cases h1
     | false =>
       simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
