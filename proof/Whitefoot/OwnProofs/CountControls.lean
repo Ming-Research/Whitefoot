@@ -11,7 +11,7 @@ from the store for its control (`CountRows.row_moves`) are where the control
 puts them. A creation's are in the new state, a call's and a start's in the
 new activation's bindings, and a return's in the places it writes, in the
 strand's result for its join, in the binding the strand's own release takes
-them from, or in the status of the execution the entry's return ends.
+them from, or in the ordered results of the entry.
 -/
 
 namespace Kernel

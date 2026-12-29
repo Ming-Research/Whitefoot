@@ -250,7 +250,7 @@ def endsHolding : Script := ⟨[
     fun _ => .finish (.endExecution "exit_now" [u8 0] (status 0)) ] ]⟩
 
 /-- The handles given and ended of the first object, where the execution ended
-with a handle-free status, and whether the host ended it. -/
+with handle-free results, and whether the host ended it. -/
 def handlesAtEnd (c : Script) : Option (Nat × Nat × Bool) :=
   match run c three with
   | .ended [(.owned v)] m =>

@@ -10,7 +10,8 @@ joins what it started before it returns, and so does each strand
 (`StrandJoins.rest_done`). So no strand owes a step, holds an object or has a
 result to be joined, and no activation left in the store owns anything
 but the storage the entry's caller lent
-(`settled`). With a status that holds no handle, the handles left are those
+(`settled`). `terminalBalance` also counts every handle in the entry results.
+When those results hold no handles, the handles left are those
 the caller's storage and the states and values of objects hold, and a state still
 there belongs to an object with a handle left, since the end of its life would
 be owed otherwise.
@@ -346,7 +347,7 @@ theorem StatesOlder.acyclic {s : Store} (h : StatesOlder s) (o : ObjId) :
       exact Nat.lt_trans ih (h k _ v root _ mem)
   exact fun path => Nat.lt_irrefl _ (less path)
 
-/-- When the entry of a sequential program returns with a handle-free results,
+/-- When the entry of a sequential program returns with handle-free results,
 a handle is left only of an object the caller's storage leads to, where the
 state of each object that existed before the entry held handles of earlier
 ones only. A created object's state holds nothing else, since it is given its
@@ -367,8 +368,8 @@ theorem fromCaller_of_sequential
     (Terminal.statesOlder hseq hRun rows bare given (Realized.reached_of_premises hm)).acyclic done status noHost o
 
 /-- Where moreover the entry's caller lent no storage, every handle of a
-sequential program has ended when its entry returns with a handle-free
-status. -/
+sequential program has ended when its entry returns with handle-free
+results. -/
 theorem allHandlesEnded_of_sequential
     (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)

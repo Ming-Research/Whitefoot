@@ -735,7 +735,7 @@ def Realized.OwnersReleasedAtRows {C P Ty : Type} [Code C P] [DecidableEq Ty]
 allocation an owned value holds is ended or freed once.
 
 - No handle is ended twice, and when the execution has ended by the root
-  context's return, its status holding no handle, every handle has been ended
+  context's return, its results holding no handles, every handle has been ended
   exactly once but those the entry's caller holds in the storage it lent and
   those the states and values of objects hold, whose objects
   have a handle left (`HandlesEndedOrKept`): beside the caller's storage, a
@@ -743,7 +743,8 @@ allocation an owned value holds is ended or freed once.
   is the one way a handle is left. An execution the host terminates or a host
   call ends ends with its handles as they are [HOST-2, EXEC-5], so the clause
   speaks of neither (`EndsByHost`); `Report.releasedOnce`
-  (`Fixtures/Lowering.lean`) reads the clause with the same condition.
+  (`Fixtures/Lowering.lean`) checks the balance on ordinary returns,
+  counting any returned handles as well.
 - Every free of allocations is a release's: it comes just after, and by the
   strand of, a consumption of the place whose value owned them. A consumption
   leaves that place holding no value, so no allocation is freed twice.

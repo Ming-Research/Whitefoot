@@ -6,8 +6,8 @@ import Whitefoot.OwnProofs.CountHost
 A return to a caller writes the result where the caller waits for it, and
 those places own nothing (`caller`). The last return of a started strand
 leaves the result for its join, or in the binding the strand's own release
-takes it from (`last`); the entry's return leaves it in the status of the
-execution, whose strands take no further step (`root`). Each return finds the
+takes it from (`last`). The entry leaves all results in the final machine,
+whose strands take no further step (`root`). Each return finds the
 bindings of its activation without handles, so dropping them loses none.
 -/
 

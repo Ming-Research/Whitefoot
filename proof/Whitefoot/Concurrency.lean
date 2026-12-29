@@ -807,7 +807,7 @@ def Machine.joinsLater {P : Type} (m : Machine P) (s : StrandId) : Bool :=
   m.strands.any fun x => x.mode.joins s || x.frames.any fun f => f.children.contains s
 
 /-- The machine holds the handles of `o` in its store, in unjoined results
-and in the status a context delivers. Each unfinished atomic statement on
+and in all results a context delivers. Each unfinished atomic statement on
 `o` also holds one [EXEC-2]. A host termination supplies an external status
 [HOST-2] and leaves all these holders in place. -/
 def handlesHeld {P : Type} (m : Machine P) (o : ObjId) : Nat :=

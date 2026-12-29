@@ -1,6 +1,7 @@
 import Fixtures.OwnershipCounterexamples
 import Fixtures.ViewsAgree
 import Whitefoot.Attempts
+import Whitefoot.OwnProofs.HandlesAtEnd
 
 /-!
 # A function with several results
@@ -13,8 +14,8 @@ binding. The second callee gives an owner, which its binding releases once.
 
 Each program altered in one way is refused by the clause of `callsTyped` on
 that event (`evTyped`) and by no other premise. The programs
-after those are refused by what a start, an update, a statement that receives
-nothing and the entry ask of a function's results.
+after those test the restrictions on starts, updates and discarded results.
+The entry returns all its results in order, including any handles they own.
 -/
 
 namespace SeveralResults
@@ -169,6 +170,7 @@ def pairEntry (second : Nat) (first : Nat := 0) : Lowered where
 
 #guard OwnCounter.premisesHold (pairEntry 1) && OwnCounter.premisesHold (pairEntry 2)
 #guard (checkRun (pairEntry 1)).machine.ended != (checkRun (pairEntry 2)).machine.ended
+#guard (observable (checkRun (pairEntry 1)).machine).2 != (observable (checkRun (pairEntry 2)).machine).2
 #guard [1, 2].all fun n =>
   (checkRun (pairEntry n)).machine.ended == some [.owned (status 0), .owned (status n)]
 #guard (checkRun (pairEntry 0 1)).machine.ended == some [.owned (status 1), .owned (status 0)]
@@ -188,8 +190,10 @@ def handleEntry (both : Bool) : Lowered where
 #guard [false, true].all fun both =>
   let r := checkRun (handleEntry both)
   let o : ObjId := ([], 0)
-  r.machine.ended.isSome && handlesGiven r.machine.trace o == (if both then 2 else 1) &&
-    handlesEnded r.machine.trace o == 0
+  let count := if both then 2 else 1
+  r.machine.ended.isSome && handlesGiven r.machine.trace o == count && handlesEnded r.machine.trace o == 0 &&
+    r.machine.outstanding o == count && handlesHeld r.machine o == count &&
+    (returnedHandles r.machine.ended).count o == count
 #guard (checkRun (handleEntry false)).releasedOnce
 #guard (checkRun (handleEntry true)).releasedOnce
 #guard [false, true].all fun both =>
@@ -210,5 +214,7 @@ def handleEntry (both : Bool) : Lowered where
     let e := EvKind.handleEnd ([], 0)
     r.releasedOnce && (append [e]).releasedOnce && !(append [e, e]).releasedOnce &&
       !(append [.free 0]).releasedOnce
+
+#print axioms Kernel.terminalBalance
 
 end SeveralResults

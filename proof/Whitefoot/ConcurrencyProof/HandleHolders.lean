@@ -229,7 +229,7 @@ theorem Kept.strands (h : Kept o a b) (ca : Countable a) :
       cases this
     omega
 
-/-- The handles in the status a context delivered. -/
+/-- The handles in all results a context delivered. -/
 def ofStatus (m : Machine P) (o : ObjId) : Nat :=
   if m.endedByHost then 0 else (returnedHandles m.ended).count o
 
