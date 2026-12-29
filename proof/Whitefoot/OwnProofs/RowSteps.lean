@@ -102,6 +102,49 @@ theorem execRow_frozen {r : StrandReach} {start : Row P} {initial final : Store}
   execRow_induction r start initial final events ctl ok (fun s _ => s.frozenRoots = initial.frozenRoots) rfl
     fun _ move _ same => (RowEdit.advance_frozen move).trans same
 
+/-- Cutting a row replaces its continuation with a finish. That execution
+cannot edit frozen storage, even if the original continuation gets stuck. -/
+theorem rowStoreBefore_frozen {C : Type} [Code C P] {c : C} {m : Machine P} {st : Strand P}
+    {f : Frame P} {n : Nat} {u : Store} (cut : rowStoreBefore c m st f n = some u) :
+    u.frozenRoots = m.store.frozenRoots := by
+  unfold rowStoreBefore at cut
+  split at cut
+  · cases cut
+    rfl
+  split at cut
+  · rename_i ok
+    cases cut
+    exact execRow_frozen ok
+  · cases cut
+
+/-- Transfer a property of object identities and content types from row
+entry to every type found at a cut. The only additional entry sources are
+the states of typed shared handles. Nested handles are read at entry too. -/
+theorem PrefixHandleOrigins.transfer {C Ty : Type} [Code C P] [DecidableEq Ty]
+    {R : Realized C P Ty} {m : Machine P} (origins : PrefixHandleOrigins R m)
+    {s : StrandId} {st : Strand P} {f : Frame P} (run : RunningFrame R.code R.env m s st f)
+    {n : Nat} {u : Store} (cut : rowStoreBefore R.code m st f n = some u)
+    (A : ObjId → Ty → Prop)
+    (entry : ∀ p o t, RowEdit.handleHead R.tc m.store (R.rootTy st.frames m.store) p = some (o, t) → A o t)
+    (opened : ∀ i a, (i, ObjKind.shared, a) ∈ storedHandles R.tc (R.rootTy st.frames m.store) m.store →
+      ∀ (q : Place) (o : ObjId) (t : Ty), q.root = .state i →
+        RowEdit.handleHead R.tc m.store (fun r => if r = .state i then some a else none) q = some (o, t) → A o t)
+    (nested : ∀ x t, A x t → ∀ v, m.store.root? (.frozen x) = some (.owned v) →
+      ∀ l y e w, v.at? l = some (.handle y) → typeAtPath R.tc t v l = some e →
+        R.tc.frozenType e = some w → A y w)
+    {hs : List Place} {o : ObjId} {t : Ty}
+    (found : RowEdit.reachTy R.tc u (R.rootTy st.frames u) hs (.frozen o) = some t) : A o t := by
+  refine RowEdit.reachTy_induction A ?_ ?_ found
+  · intro q _ x a w get addr ty
+    have head : RowEdit.handleHead R.tc u (R.rootTy st.frames u) q = some (x, w) := by
+      simp [RowEdit.handleHead, get, addr, ty]
+    rcases origins s st f run n u cut q x w head with ⟨p, h⟩ | ⟨i, b, root, _, _, named, h⟩
+    · exact entry p x w h
+    · exact opened i b named q x w root h
+  · intro x a prior v root
+    rw [RowEdit.frozen_root (rowStoreBefore_frozen cut)] at root
+    exact nested x a prior v root
+
 /-- A binding adds a trace record without consuming a static access. -/
 theorem RowAdvance.one_access {r : StrandReach} {row next : Row P} {s t : Store}
     {a : Access} {added : List RowEvent} (h : RowAdvance r row s a added next t) :

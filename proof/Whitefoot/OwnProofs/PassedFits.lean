@@ -334,6 +334,7 @@ theorem Begun.edits {w : Ongoing R} {before store : Store} {args : List (String 
   exact ⟨((FrameStep.Edits.same .refl same).trans edits).trans edits',
     fun spared => stay' q rfl spared (stay q rfl spared (.inl present))⟩
 
+omit [Code C P] in
 /-- The call compared every selector of the argument against each written entry. -/
 theorem Checked.selectors {w : Ongoing R} {before : Store} {args : List (String × Held)} {rt : Root → Option Ty}
     (h : Checked w before args rt) {x : String} {t : Ty} {v : Held}

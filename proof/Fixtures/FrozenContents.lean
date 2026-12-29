@@ -286,4 +286,47 @@ example : FrozenKeyAt keyCells (fun _ => 1) keyStore slotTypes act (fun _ => non
   intro i hi
   simp [hi]
 
+/-! ## Successful cuts of rows that stop
+
+The first row invents an object. The others move the existing handle, with
+the destination either keeping its type or naming a different content type.
+All three stop *after* writing the destination. -/
+
+private def cutFrame : Frame Pt := { point := (0, 0), act, origin := [] }
+private def cutStrand : Strand Pt := { id := [], frames := [cutFrame] }
+
+private def stopped (moveHandle : Bool) (destTy : String) : OwnFixture.Lowered :=
+  { prog := [{ locals := [("src", "Frozen<u8>", .own), ("dst", destTy, .own)] }]
+    patch := [((0, 0), fun _ =>
+      let write : Held → Row Pt := fun h => Row.write (v act "dst") h (.outside "after write")
+      if moveHandle then .consume (v act "src") write else write (.owned (.handle other)))] }
+
+private def cutMachine (L : OwnFixture.Lowered) : Machine Pt :=
+  { Machine.start L with
+    strands := [cutStrand]
+    store := { acts := [act], roots := [(.binding act "src", .owned (.handle child)), (.frozen child, .owned (u8 7))] } }
+
+private def checkedStop (L : OwnFixture.Lowered) (n : Nat) (o : ObjId) (t : String) : Bool :=
+  let m := cutMachine L
+  let row := L.rowAt cutFrame.point act
+  match execRow cutStrand.reach row m.store [], rowStoreBefore L m cutStrand cutFrame n with
+  | .stuck "after write", some u =>
+    let rt := stackRootTy L.prog { node := some } cutStrand.frames u
+    RowEdit.handleHead cells u rt (v act "dst") == some (o, t) &&
+      (rowStoreBefore L m cutStrand cutFrame (n + 1)).isNone &&
+      (if o == other then (u.root? (.frozen o)).isNone else (u.get? (v act "src")).isNone)
+  | _, _ => false
+
+private def rejectsOrigin (L : OwnFixture.Lowered) : Bool :=
+  let m := cutMachine L
+  let result := execRow cutStrand.reach (L.rowAt cutFrame.point act) m.store []
+  (OwnFixture.premiseFindings cells {} L [] m cutStrand cutFrame "cut" result).contains ("RowsKeepHandleTypes", "cut")
+
+#guard checkedStop (stopped false "Frozen<u8>") 1 other "u8"
+#guard checkedStop (stopped true "Frozen<u8>") 2 child "u8"
+#guard checkedStop (stopped true "Frozen<ByteLink>") 2 child "ByteLink"
+#guard !rejectsOrigin (stopped true "Frozen<u8>")
+#guard rejectsOrigin (stopped false "Frozen<u8>")
+#guard rejectsOrigin (stopped true "Frozen<ByteLink>")
+
 end Probe.FrozenContents

@@ -189,6 +189,7 @@ theorem ranges (wf : rangesWellFormed m.store = true) : rangesWellFormed m'.stor
   · rfl
   · exact List.all_eq_true.mp (L.midRanges wf) z (List.mem_filter.mp hz).1
 
+omit [Code C P] in
 /-- The write changes no frozen value. -/
 theorem midFrozen (q : ObjId) : mid.root? (.frozen q) = m'.store.root? (.frozen q) := by
   rw [L.set]

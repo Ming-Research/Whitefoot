@@ -483,12 +483,12 @@ theorem call_begins (h : R.StepFrom m s st m') (reach' : R.Reached m') (hp : st.
         cases eq
     constructor
     · intro at'
-      obtain ⟨T, type, _⟩ := RowHeldFit.typed_parts nc typed
+      obtain ⟨T, type, _⟩ := RowHeldFit.typed_parts nc (RowEdit.typedAt_some nc (pending_unfrozen position) typed) typed
       rw [at'] at type
       simp [Realized.rootTy, stackRootTy, again, body, declared] at type
     · have nf : d.root.isFrozen = false := D.pendingUnfrozen (show d ∈ D.ctl.pendingDest from hd)
       have address : RowEdit.addressTy R.tc store (R.rootTy st.frames store) d = some t :=
-        (RowOperands.addressTy_congr (view _ (off _ foot)).symm (types _).symm).trans (CallFill.address_of_typed nc typed)
+        (RowOperands.addressTy_congr (view _ (off _ foot)).symm (types _).symm).trans (CallFill.address_of_typed nc (RowEdit.typedAt_some nc nf typed) typed)
       obtain ⟨above, base⟩ := spared d t nf address (clear d hd).1
       rintro q (hq | ⟨y', hy, rfl⟩)
       · rw [targets] at hq

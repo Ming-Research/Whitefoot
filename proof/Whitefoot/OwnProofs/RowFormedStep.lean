@@ -585,13 +585,21 @@ theorem Grounded.step {d : RowContext C P Ty} {s : Store} {q : Place} {a : StepR
     rcases child parent shape sel hy part inside with ⟨_, _, _, rfl, _⟩ | ⟨_, _, _, rfl, _⟩ | ⟨_, _, rfl, _⟩ <;> rfl
   rw [root] at rooted
   obtain ⟨K, out, again, good⟩ := start rooted
-  refine ⟨K, fun h => out (by unfold outsideAct at h ⊢; rw [← root]; exact h), by rw [root]; exact again, ?_⟩
-  exact (next (RowEditAccess.lawful d) (F := fun x => x.root = q.root) (fun _ _ h => h) (R := True)
+  refine ⟨K, fun h => out (by unfold outsideAct at h ⊢; rw [← root]; exact h), by rw [root]; exact again, ?_, ?_⟩
+  · exact (next (RowEditAccess.lawful d) (F := fun x => x.root = q.root) (fun _ _ h => h) (R := True)
     (fun _ eq => by
       obtain ⟨_, ty⟩ := rooted
       rw [← eq] at ty
       cases ty) (fun _ => again)
     (fun _ => ⟨trivial, good.1⟩) parent bound shape sel part y hy root).2
+  · intro empty
+    rcases child parent shape sel hy part inside with
+      ⟨_, _, _, rfl, _⟩ | ⟨ws, _, _, rfl, _, word⟩ | ⟨_, _, rfl, _⟩
+    · simp [Place.below] at empty
+    · rcases word with word | ⟨i, rfl, _⟩
+      · exact (RowEdit.wordPath_ne word (List.append_eq_nil_iff.mp empty).2).elim
+      · simp [Place.below] at empty
+    · simp [Place.below] at empty
 
 /-- A formation's written steps start, at the boundary before its event, from
 grounded places, by one of the four starts. -/

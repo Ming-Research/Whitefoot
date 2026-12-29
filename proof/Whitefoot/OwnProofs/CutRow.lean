@@ -220,7 +220,7 @@ section Cuts
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowPart C P Ty)
 
 /-- A root a type is known of, an object's state, or a frozen object's value. -/
-def OwnRoot (r : Root) : Prop := (∃ (k : ObjKind) o, r = k.root o) ∨ ∃ u t, d.R.rootTy d.st.frames u r = some t
+def OwnRoot (r : Root) : Prop := (∃ (k : ObjKind) (o : ObjId), r = k.root o) ∨ ∃ u t, d.R.rootTy d.st.frames u r = some t
 
 /-- No such root holds a reference. -/
 def Clean (s : Store) : Prop := ∀ r, OwnRoot d r → ∀ v, s.root? r = some v → v.targets = none

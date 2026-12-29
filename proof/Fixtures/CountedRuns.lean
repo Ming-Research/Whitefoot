@@ -343,7 +343,13 @@ example : ¬ creation.RealizesAt afterCreation := by
 /-- The creation's row and history, all the count of the next machine reads. -/
 private theorem creationEvidence : CountSteps.SourceEvidence creation (Machine.start firstCaseCode) ∧
     RowsKeepHandleTypesAt creation (Machine.start firstCaseCode) :=
-  evidence_of_rows creationSource (entryChecks 1).initial fun s st f run => by
+  evidence_of_rows creationSource (entryChecks 1).initial
+    (prefixOrigins_of_no_handles fun t => by
+      change firstCaseCells.frozenType t = none
+      simp only [TypeCells.frozenType, firstCaseCells]
+      by_cases h : (t == "Shared<u64>") = true
+      · simp [h]
+      · by_cases k : (t == "Shared<u8>") = true <;> simp [h, k]) fun s st f run => by
     obtain ⟨rfl, rfl⟩ := runningAtStart run
     decide +kernel
 

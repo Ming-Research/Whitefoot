@@ -89,6 +89,8 @@ theorem RowPremises.initial_walk (R : RowPremises prog c r env ms p)
   have plain := route.plain (R.parts fn f b i a whole at_.fn at_.body named res).1
   have live : (ms (j + 1)).hasFrame fr.act := first.symm ▸ L.begins.begins.begun
   have same := referent_congr (R.same_entry qp L.begins.lt (running_has run) live x)
+  have frozen : ∀ o, (ms (j + 1)).store.root? (.frozen o) = (ms j).store.root? (.frozen o) :=
+    fun _ => (L.initial (fun _ _ eq => by cases eq)).symm
   have init : ∀ u, rootSel (ms (j + 1)).store fr.act (.refParam x) = some u →
       rootSel (ms j).store g.act (.refParam x) = some u ∧
       u.RootsIn (fun w => (ms (j + 1)).store.root? w = (ms j).store.root? w) := by
@@ -114,12 +116,12 @@ theorem RowPremises.initial_walk (R : RowPremises prog c r env ms p)
       rw [(init u hu).1, ← hu]
       exact (walk_roots_same (ss := steps) (start := rootSel (ms (j + 1)).store fr.act (.refParam x))
         (tc := (r.states fn i).tc) (val := r.val (ms q) fr) (S := (ms (j + 1)).store) (E := (ms j).store)
-        (deref_during plain) (fun v hv => (init v hv).2)).symm.trans selected
+        (deref_during plain) frozen (fun v hv => (init v hv).2)).symm.trans selected
   | cover anchor key suffix m =>
     change anchor.root = _ at known
     refine (walk_roots_same (ss := stepsDuringCall suffix) (start := r.targets (ms q) fr key)
       (tc := (r.states fn i).tc) (val := r.val (ms q) fr) (S := (ms (j + 1)).store) (E := (ms j).store)
-      (deref_during (fun h => plain (List.mem_append_right _ h))) ?_).symm.trans selected
+      (deref_during (fun h => plain (List.mem_append_right _ h))) frozen ?_).symm.trans selected
     intro u hu
     obtain ⟨v, hv, below⟩ := route.captured held target hu
     change rootSel _ _ anchor.root = _ at hv

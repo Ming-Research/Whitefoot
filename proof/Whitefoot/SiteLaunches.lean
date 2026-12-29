@@ -256,6 +256,14 @@ noncomputable def siteReading (c : Started SiteCode) (env : Env) : LaunchReading
   targets m₀ f t := headerTarget (launchLedger c env m₀ f) (launchStore m₀ f) f.act t.2
   store := launchStore
   place pt act p := p.renamed (swapOwner act (homeIn pt.inside act))
+  frozen pt act x := by
+    change (swapOwner act (homeIn pt.inside act) x.root).isFrozen = x.root.isFrozen
+    cases x.root with
+    | binding a n =>
+      obtain ⟨_, eq⟩ := (swapOwner_rootMap act (homeIn pt.inside act)).binding a n
+      rw [eq]
+      rfl
+    | _ => rfl
   keeps pt act _ _ h := Place.renamed_overlaps (swapOwner_twice act (homeIn pt.inside act)) h
   covers _ _ _ _ h := Place.renamed_covers h
 

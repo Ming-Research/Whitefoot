@@ -319,6 +319,8 @@ theorem dest_apart (d : RowDone C P Ty) {entry resume : P} {bindings : List (Str
       rw [FrameStep.get?_of_root?_none none_] at there
       cases there
   obtain rfl : e = .update p g actual ws' := Option.some.inj (last.symm.trans here)
+  change some (g, ws') = some (fa, ws) at callee
+  obtain rfl : g = fa := (Prod.mk.inj (Option.some.inj callee)).1
   exact (target_apart d ctl last body fresh param passed ht alone gone).1
 
 variable {R : Realized C P Ty} {m₀ m₁ n : Machine P} {s : StrandId} {st st₀ : Strand P} {f g₀ : Frame P}

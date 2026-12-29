@@ -299,7 +299,7 @@ private theorem evidenceAt {u : M} (reach : Reaches secondCaseLowered {} start u
     CountSteps.SourceEvidence (lowered {}) u ∧ RowsKeepHandleTypesAt (lowered {}) u := by
   have source := reachedAt reach
   refine evidence_of_exits (walks := exitNode) (look := lookUp) lookUp_eq source
-    (allAgree_of_agreeing returnAgrees _ _ source) exitWalks fun s st f run => ?_
+    (allAgree_of_agreeing returnAgrees _ _ source) (prefixOrigins_of_no_handles fun _ => rfl) exitWalks fun s st f run => ?_
   have tested := walk_reaches rowsWalked (live_empty reach run.2.1)
   exact runningAll_at ((Bool.or_eq_true_iff.mp tested).resolve_left fun late =>
     Nat.not_le_of_lt less (Nat.le_of_ble_eq_true late)) run

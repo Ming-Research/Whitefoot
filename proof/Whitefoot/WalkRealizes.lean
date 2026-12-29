@@ -715,6 +715,7 @@ theorem frozen_of_walk {node : Machine P → Bool} {carry : α → Machine P →
     rw [run.2.1] at ended
     cases ended
 
+omit [DecidableEq Ty] in
 /-- Where no type is a one-word cell's handle type, no handle names a cell. -/
 theorem wordsThere_of_wordless (wordless : ∀ t, tc.namesWord t = false) (m : Machine P) :
     WordsThere tc prog nodeOf m := by

@@ -172,7 +172,7 @@ theorem facts {env : Env} {m : M} (reach : Reaches secondCaseLowered env start m
   · exact (frameFactsB_spec ins_eq point (row_ok run).2.2.1).2.1
   · rw [(no_statements reach live mem).2.2] at capture
     cases capture
-  · exact (frameFactsB_spec ins_eq point (row_ok run).2.2).2.2
+  · exact (frameFactsB_spec ins_eq point (row_ok run).2.2.1).2.2
 
 private theorem no_apart {fn j : Nat} {p q : RPlace String}
     (h : secondCasePr fn j (.apart p q) = true) : False := by

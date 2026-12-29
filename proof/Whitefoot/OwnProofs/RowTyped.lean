@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.CallFill
 import Whitefoot.OwnProofs.EventHandles
 
 /-!
@@ -18,6 +19,77 @@ namespace Kernel
 namespace HandleTypes
 
 open RowShape
+
+/-! ## Frozen handles at a cut -/
+
+section Origins
+variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+  {o : ObjId} {t : Ty}
+
+/-- The enumeration descends into occupied parts only. A successful
+physical address and a handle there suffice, including in a partial move. -/
+theorem head_in_root {q : Place} (head : RowEdit.handleHead tc s rt q = some (o, t)) :
+    (∃ h, s.root? q.root = some h) ∧ (o, ObjKind.frozen, t) ∈ rootHandles tc rt s q.root := by
+  unfold RowEdit.handleHead at head
+  split at head
+  · rename_i x u get typed
+    obtain ⟨hx, hu⟩ := Prod.mk.inj (Option.some.inj head)
+    subst o t
+    obtain ⟨e, addr, frozen⟩ := Option.bind_eq_some_iff.mp typed
+    obtain ⟨T, root, walk⟩ := address_held addr get
+    obtain ⟨kind, handle⟩ := frozenType_object frozen
+    have atRoot : HeldAt tc s ⟨q.root, []⟩ T x (.frozen, u) :=
+      ⟨q.path, e, by simpa [Place.below] using get, walk, handle, kind⟩
+    obtain ⟨v, here⟩ := heldAt_owned atRoot
+    have value : s.root? q.root = some (.owned v) := here
+    refine ⟨⟨_, value⟩, ?_⟩
+    rw [rootHandles, value, root]
+    exact (heldAt_value here).mp atRoot
+  · cases head
+
+/-- Recover the actual address of an enumerated frozen handle. -/
+theorem head_of_stored (listed : (o, ObjKind.frozen, t) ∈ storedHandles tc rt s) :
+    ∃ p, RowEdit.handleHead tc s rt p = some (o, t) := by
+  obtain ⟨⟨r, _⟩, _, mem⟩ := List.mem_flatMap.mp listed
+  change (o, ObjKind.frozen, t) ∈ rootHandles tc rt s r at mem
+  unfold rootHandles at mem
+  split at mem
+  · rename_i h T here top
+    cases h with
+    | owned v =>
+      have get : s.get? ⟨r, []⟩ = some (.owned v) := here
+      obtain ⟨l, e, found, walk, handle, kind⟩ :=
+        (heldAt_value (tc := tc) (ty := T) (o := o) (u := (.frozen, t)) get).mpr mem
+      have addr : RowEdit.addressTy tc s rt (Place.below ⟨r, []⟩ l) = some e := by
+        simpa [RowEdit.addressTy, Place.below, top] using CallFill.walk_route l walk
+      exact ⟨Place.below ⟨r, []⟩ l, by simp [RowEdit.handleHead, found, addr, TypeCells.frozenType, kind, handle]⟩
+    | _ => cases mem
+  · cases mem
+
+/-- Checking the actual roots at each successful cut discharges the
+prefix clause independently of the control the row ultimately returns. -/
+theorem origins_of_roots {C P : Type} [Code C P] {R : Realized C P Ty} {m : Machine P}
+    (checks : ∀ s st f, RunningFrame R.code R.env m s st f →
+      ∀ n u, rowStoreBefore R.code m st f n = some u →
+        (u.roots.all fun x => rootKeepsTypes R.tc (R.rootTy st.frames m.store)
+          (R.rootTy st.frames u) m.store u x.1) = true) : PrefixHandleOrigins R m := by
+  intro s st f run n u cut q x T head
+  obtain ⟨⟨_, here⟩, mem⟩ := head_in_root head
+  have ok := List.all_eq_true.mp (checks s st f run n u cut) _ (ov_root?_mem here)
+  change rootKeepsTypes R.tc (R.rootTy st.frames m.store) (R.rootTy st.frames u) m.store u q.root = true at ok
+  unfold rootKeepsTypes at ok
+  rcases Bool.or_eq_true_iff.mp ok with listed | state
+  · exact .inl (head_of_stored (List.contains_iff_mem.mp (List.all_eq_true.mp listed _ mem)))
+  obtain ⟨same, named⟩ := Bool.and_eq_true_iff.mp state
+  have eq := eq_of_beq same
+  split at named
+  · rename_i i a root ty
+    refine .inr ⟨i, a, root, root ▸ eq, root ▸ ty, List.contains_iff_mem.mp named, ?_⟩
+    refine (RowEdit.handleHead_root eq ?_).symm.trans head
+    simpa [root] using ty
+  · cases named
+
+end Origins
 
 /-! ## The checks of a node, at one event -/
 

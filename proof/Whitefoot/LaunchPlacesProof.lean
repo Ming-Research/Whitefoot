@@ -202,8 +202,10 @@ theorem LaunchGroundsAt.separation {r : LaunchReading P Q T} {m₀ : Machine P} 
     · exact ⟨none, h⟩
     · exact ⟨some rels, lower, cl, b, view, steps, h⟩
   obtain ⟨ask, asked⟩ := asked
-  refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp ?_ (r.keeps _ _ _ _ over)
-  exact (F.selected_apart ⟨ne, lp, lq, asked, el, el'⟩ hv hv' sl sl' ex ey).1 x px y qy
+  have clear := (F.selected_apart ⟨ne, lp, lq, asked, el, el'⟩ hv hv' sl sl' ex ey).1 x px y qy
+  refine Bool.eq_false_iff.mpr fun over => Bool.eq_false_iff.mp clear ?_
+  simp only [Place.clashes, r.frozen, Bool.and_eq_true] at over ⊢
+  exact ⟨r.keeps _ _ _ _ over.1, over.2⟩
 
 theorem LaunchGroundsAt.positions {r : LaunchReading P Q T} {m₀ : Machine P} {f : Frame P}
     (F : LaunchGroundsAt J r m₀ f) (spared : WritesSpareWordsAt r m₀ f) :

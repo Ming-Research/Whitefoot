@@ -661,7 +661,7 @@ theorem reached_back {o : OverlapAt T} {act : ActId} {targets : Nat × String �
     show (stepsDuringCall s).foldl (ovStep o.tc val E) (rootSel E act l.known.root) = some y'
     rw [alike.root]
     exact hy'
-  have cover : ∀ {k : RPlace T} {t : Nat × String} {s : List (StepR T)} {m : Bool}, l₀ = .cover k t s m →
+  have cover : ∀ {k : RPlace T} {t : Nat × String} {s : List (StepR T)} {m : PathCrossings}, l₀ = .cover k t s m →
       StepsAlike o.tc val E S Tch (targets t) s →
       ∃ y', l₀.duringCall.select o.tc val E act targets = some y' ∧ ∃ z ∈ y'.accessed write, z.covers d = true := by
     rintro k t s m rfl h

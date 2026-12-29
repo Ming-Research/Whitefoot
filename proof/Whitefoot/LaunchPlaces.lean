@@ -92,6 +92,7 @@ structure LaunchReading (P Q T : Type) where
   targets : Machine P → Frame P → Nat × String → Option Sel
   store : Machine P → Frame P → Store
   place : P → ActId → Place → Place
+  frozen : ∀ pt act x, (place pt act x).root.isFrozen = x.root.isFrozen
   keeps : ∀ pt act x y, (place pt act x).overlaps (place pt act y) = true → x.overlaps y = true
   covers : ∀ pt act x y, x.covers y = true → (place pt act x).covers (place pt act y) = true
 
@@ -112,6 +113,7 @@ def LaunchReading.ofLaunch (views : P → SiteView Q) (states : P → OverlapAt 
   targets := targets
   store m _ := m.store
   place _ _ x := x
+  frozen _ _ _ := rfl
   keeps _ _ _ _ h := h
   covers _ _ _ _ h := h
 

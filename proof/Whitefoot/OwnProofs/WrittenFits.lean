@@ -114,7 +114,7 @@ theorem written_above {callers : List (Frame P)} {fn' j' : Nat} {store₀ store 
   · have kept := (begun.frozen path reach run res passed ht (checked.selectors param passed)).1 q
       (List.mem_append_left _ (List.mem_append_left _ (by rw [ht]; exact hq))) frozen
     have same : store.root? z.root = store₀.root? z.root := by
-      rw [(ov_covers_iff.mp above).1, kept, begun.stored]
+      rw [← (ov_covers_iff.mp above).1, kept, begun.stored]
       refine bindArgs_other _ _ _ _ fun y eq => ?_
       rw [eq] at frozen
       cases frozen

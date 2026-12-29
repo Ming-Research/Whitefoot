@@ -363,7 +363,7 @@ theorem bound_access {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Hol
 /-- An access that is no read leaves the binding of a reference that survives it
 unbound by it. -/
 theorem binding_kept {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
-    (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
+    (_survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (ref : d.b.isRef h.name = true) (read : x.access.kind ≠ .read) :
     x.access.place.root ≠ .binding d.f.act h.name := by
   obtain ⟨pre, e, sa, atEvent⟩ := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).1

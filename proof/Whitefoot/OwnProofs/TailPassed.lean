@@ -717,7 +717,7 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
     have atNow' : argPlaced d.R.tc u (d.R.rootTy d.st.frames u) d.b x t y = true := by
       refine Bool.or_eq_true_iff.mpr (.inr ?_)
       cases written : d.b.writesParam x with
-      | false => exact Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨by simp [written], placed⟩))
+      | false => exact Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨by simp, placed⟩))
       | true =>
         refine Bool.or_eq_true_iff.mpr (.inl ?_)
         cases y with

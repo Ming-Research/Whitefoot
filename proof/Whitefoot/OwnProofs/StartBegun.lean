@@ -74,7 +74,9 @@ theorem start_checked (reach : R.Reached (Machine.start R.code : Machine P)) (bo
     obtain ⟨_, _, _, _, _, _, _, held⟩ := agrees.1
     simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at held
     exact held.1.2.2.2
-  refine ⟨bound, ?_, apart, values, ?_⟩
+  have keys := args.keys
+  rw [store] at keys
+  refine ⟨bound, ?_, apart, values, keys, ?_⟩
   · rintro ⟨x, v⟩ arg r
     have one := List.all_eq_true.mp ranges _ (EntryStart.mem_of_lookup (begun.root arg))
     cases v with
