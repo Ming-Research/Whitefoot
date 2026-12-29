@@ -63,7 +63,8 @@ variable (c : MemberCtx) (p : SPos)
 gives of a resolved place, a write of a cell that a call makes among them. -/
 structure Holds (K : FootAccess SitePlace → Prop) : Prop where
   plain : ∀ a, a.use.cell? = none → K a
-  access : ∀ (p : SPos) (u : Use) (q : ResolvedPlace) (d : Bool), u.cell? = none → K { c.access p u q with defines := d }
+  access : ∀ (p : SPos) (u : Use) (q : ResolvedPlace) (d content : Bool),
+    u.cell? = none → K { c.access p u q with defines := d, content }
   call : ∀ (p : SPos) (u : Use) (q : ResolvedPlace) (i : Nat) (g x : String), u.cell? = none → c.cellOf q = some i →
     K { c.access p u q with use := .callWrite i g x }
 
@@ -80,12 +81,12 @@ theorem kindsAt (h : Holds c K) {ks : Option (List AccessKind)} {give : AccessKi
   · exact flatMap fun k _ => each k
   · exact unresolved h
 
-theorem placeAccess (h : Holds c K) (entry : Bool) (k : AccessKind) (t : Tree) :
-    EachAccess K (c.placeAccess p entry (Kernel.footUse k) t) := by
+theorem placeAccess (h : Holds c K) (entry : Bool) (k : AccessKind) (t : Tree) (content : Bool) :
+    EachAccess K (c.placeAccess p entry (Kernel.footUse k) t content) := by
   unfold MemberCtx.placeAccess
   refine flatMap fun q _ => ?_
   split
-  · exact one (h.access p (Kernel.footUse k) _ false (footUse k))
+  · exact one (h.access p (Kernel.footUse k) _ false content (footUse k))
   · exact append (one (h.plain _ (footUse k))) (one (h.plain _ rfl))
 
 theorem throughRead (h : Holds c K) (t : Tree) : EachAccess K (c.throughRead p t) := by
@@ -93,7 +94,7 @@ theorem throughRead (h : Holds c K) (t : Tree) : EachAccess K (c.throughRead p t
   split
   · split
     · split
-      · exact one (h.access p .read _ false rfl)
+      · exact one (h.access p .read _ false false rfl)
       · exact one (h.plain _ rfl)
     · exact nil
   · exact nil
@@ -103,7 +104,7 @@ theorem borrowAccess (h : Holds c K) (entry : Bool) (t : Tree) : EachAccess K (c
   refine flatMap fun q _ => ?_
   split
   · split
-    · exact one (h.access p .read _ false rfl)
+    · exact one (h.access p .read _ false false rfl)
     · exact nil
   · exact one (h.plain _ rfl)
 
@@ -122,8 +123,8 @@ theorem calleeRow (h : Holds c K) (entry : Bool) (name : String) (args : List (S
       · rename_i i of
         split
         · exact h.call p _ q i _ _ use of
-        · exact h.access p _ q false use
-      · exact h.access p _ q false use
+        · exact h.access p _ q false false use
+      · exact h.access p _ q false e.writes use
 
 theorem dependencyReads (h : Holds c K) (entry : Bool) (g : SourceFn) (args : List (String × Tree)) :
     EachAccess K (c.dependencyReads p entry g args) :=
@@ -134,7 +135,7 @@ theorem declares (h : Holds c K) (k : AccessKind) : EachAccess K (c.declares p k
   split
   · exact unplaced h k
   · refine map fun r => ?_
-    exact h.access p (Kernel.footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } _ (footUse k)
+    exact h.access p (Kernel.footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } _ false (footUse k)
 
 theorem treeAccesses (h : Holds c K) : ∀ (fuel : Nat) (entry : Bool) (t : Tree), EachAccess K (c.treeAccesses p fuel entry t)
   | 0, _, t => by
@@ -157,7 +158,7 @@ theorem treeAccesses (h : Holds c K) : ∀ (fuel : Nat) (entry : Bool) (t : Tree
       | with_reducible exact unresolved h
       | with_reducible exact visit _ _
       | with_reducible exact unplaced h _
-      | with_reducible exact placeAccess p h _ _ _
+      | with_reducible exact placeAccess p h _ _ _ _
       | with_reducible exact throughRead p h _
       | with_reducible exact borrowAccess p h _ _
       | with_reducible exact calleeRow p h _ _ _
@@ -231,7 +232,7 @@ theorem access (bindings : c.through = false) {u : Use} (plain : u.cell? = none)
 
 theorem holds (bindings : c.through = false) : EachAccess.Holds c (CellTold c.cells) where
   plain := fun _ h => of_none h
-  access := fun p _ q _ plain => access c p bindings plain q
+  access := fun p _ q _ _ plain => access c p bindings plain q
   call := fun p u q i _ _ _ of j hj => by
     cases hj
     exact access_place c p bindings of u

@@ -44,14 +44,14 @@ def boundAt (x : String) (i : Nat) : Option SitePlace := some (.binding (binderN
 /-- The views of the case's two calls, each with whether the stand-in
 proves its obligations: a write of `left`, and a write of `right`. -/
 def caseViews : List (List (FootAccess SitePlace) × Bool) :=
-  [([{ use := .write, place := boundAt "left" 0 }], true),
-   ([{ use := .write, place := boundAt "right" 1 }], true)]
+  [([{ use := .write, content := true, place := boundAt "left" 0 }], true),
+   ([{ use := .write, content := true, place := boundAt "right" 1 }], true)]
 
 /-- The views of the second control's two calls: a write of `right`; and a
 write of `left` with a read of `right`, its value argument. -/
 def operandReadViews : List (List (FootAccess SitePlace) × Bool) :=
-  [([{ use := .write, place := boundAt "right" 1 }], true),
-   ([{ use := .write, place := boundAt "left" 0 }, { use := .read, place := boundAt "right" 1 }], true)]
+  [([{ use := .write, content := true, place := boundAt "right" 1 }], true),
+   ([{ use := .write, content := true, place := boundAt "left" 0 }, { use := .read, place := boundAt "right" 1 }], true)]
 
 /-- The accesses of members' views, each by the place it names alone. -/
 def named (ms : List (Member SitePlace × Bool)) : List (List (FootAccess SitePlace) × Bool) :=
