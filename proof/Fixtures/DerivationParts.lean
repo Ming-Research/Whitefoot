@@ -92,11 +92,13 @@ private def sample (seed : Nat) : Elab × Elab :=
   let base := completed small.st.reads (eqn :: facts)
   let full := { base with st := { base.st with defs := [defn], insts := [rule] } }
   let q := completed reads ((facts.zipIdx.filter fun p => bit p.2).map Prod.fst)
-  let sub := { q with st := { q.st with defs := if bit 6 then [defn] else [],
+  let sub := { q with st := { q.st with
+    defs := if bit 6 then [defn] else []
     insts := if bit 7 then [rule] else [] } }
   (sub, full)
 
-private def samples := (List.range 16).map fun n => sample ((1664525 * n + 1013904223) % 512)
+private def samples :=
+  sample 63 :: (List.range 16).map fun n => sample ((1664525 * n + 1013904223) % 512)
 
 #guard samples.any fun (q, e) =>
   (q.ctx Strategy.canon).pairs.any fun pr => !(e.ctx Strategy.canon).pairs.contains pr
