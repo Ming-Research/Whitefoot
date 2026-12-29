@@ -134,4 +134,37 @@ theorem row [Code C P] {c : C} {y : StrandId} {events : List RowEvent}
   exact all i
 
 end PartSteps
+
+/-- The copies of distinct parts are separate even if both use the same
+sparse root. This quantifies over all possible keys, not a sample. -/
+theorem copies_separate {cells : List Cell} {x z : CellPart} (y : StrandId)
+    (hx : x.In cells) (hz : z.In cells) (ne : x ≠ z) :
+    (x.copy (y, 0)).overlaps (z.copy (y, 0)) = false := by
+  cases eq : (x.copy (y, 0)).overlaps (z.copy (y, 0)) with
+  | false => rfl
+  | true =>
+    rcases Bool.or_eq_true_iff.mp eq with a | a
+    · exact absurd (Segments.copyPart_same hx hz a (ov_covers_refl _)) ne
+    · exact absurd (Segments.copyPart_same hx hz (ov_covers_refl _) a) ne
+
+theorem Progress.copyWrite {cells : List Cell} {y : StrandId} {T : CellPart → Owned → Prop}
+    {x : CellPart} {J : Type} {idx : J → I} {start before after : I → Machine P}
+    (prev : Progress (copiesAt cells y T) idx b start before)
+    (laws : ∀ z : CellPart, z.In cells → z.family.Lawful (T z)) (hx : x.In cells)
+    {w : I → Option Held} (put : ∀ i, (before i).store.put (x.copy (y, 0)) (w i) = some (after i).store)
+    (update : Change (T x) x.family (fun i => (before i).store.get? (x.copy (y, 0))) w) :
+    Progress (copiesAt cells y T) idx b start after := by
+  apply prev.next laws
+  intro z hz
+  by_cases same : x = z
+  · subst z
+    have eq : (copiesAt cells y T).read x after = w :=
+      funext fun i => StateProof.get?_put_self (put i)
+    rw [eq]
+    exact update
+  · have eq : (copiesAt cells y T).read z after = (copiesAt cells y T).read z before :=
+      funext fun i => StateProof.get?_put_apart (put i) (copies_separate y hx hz same)
+    rw [eq]
+    exact .same
+
 end Kernel.Varied
