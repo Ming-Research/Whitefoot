@@ -27,8 +27,9 @@ theorem replay {ms : Nat → M} {n : Nat} (run : RunTo secondCaseLowered inputs 
   intro seq i taken _ ih
   cases i with
   | zero =>
-    rw [taken.1]
-    exact ⟨128, enumerated, visit_current.1⟩
+    rw [taken.1, prior, snapshot]
+    have initial : firstMoment.current = start := visit_current.1
+    exact ⟨128, enumerated, initial⟩
   | succ i =>
     obtain ⟨s, step⟩ := taken.2 i (Nat.lt_succ_self i)
     have past : RunTo secondCaseLowered inputs seq i :=
