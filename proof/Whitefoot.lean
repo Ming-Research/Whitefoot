@@ -1233,6 +1233,7 @@ import Whitefoot.StateProof.Header.Indices
 import Whitefoot.StateProof.Header.Walk
 import Whitefoot.StateProof.Header.Slots
 import Whitefoot.StateProof.Header.Physical
+import Whitefoot.StateProof.Header.Roots
 import Whitefoot.StateProof.Identities
 import Whitefoot.StateProof.HeaderAnswers
 import Whitefoot.StateProof.Measures
