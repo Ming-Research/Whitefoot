@@ -45,54 +45,6 @@ def matchNode (b : Built) (sc : NameScope) (i : Nat) (t : Ty) (arms : List Modul
   let labels ← labeled.mapM (armLabel b sc i)
   return .matchOn t (labels.map fun l => [l]) other
 
-/-- The record of one body and the types of its expressions at this instance.
-Positions are in the expanded body. Record indices are local to the original
-declaration and do not number control-flow vertices. -/
-structure RecordBody where
-  built : Built
-  caller : Callable
-  fn : SourceFn
-  scope : NameScope
-  types : ReadBodies.BodyTypes Ty
-
-def recordBody (b : Built) (f : SourceFn) : Option RecordBody := do
-  let caller ← b.callable? f.name
-  let (m, file, d) ← Modules.definitionOf b.parts.raw caller.inst.fn
-  let scope := NameScope.of b.parts.given.modules b.parts.given.types b.parts.raw m file d
-  return ⟨b, caller, f, scope, ← b.types f.name⟩
-
-/-- The evaluated statement of a value initializer has its own record.
-An invariant is erased and has no statement in the record. -/
-def RecordBody.statement (r : RecordBody) (pos : SPos) : Option (Nat × Modules.StmtW) := do
-  let s ← stmtAt r.fn.body pos
-  let site ← r.built.siteOf (ReadBodies.evaluatedNode s)
-  (Modules.indexed r.scope.d.stmts).find? fun (_, st) => st.site == site
-
-def writtenMode : Ty × BindMode → PassMode × Ty
-  | (t, .own) => (.owned, t)
-  | (t@(.run ..), .ref) => (.rangeRef, t)
-  | (t, .ref) => (.ref, t)
-
-/-- What remains after the expression calls of a statement. The record
-selects the judgment. The expression nodes are keys for chapter 7's type
-reading, including the pre-unwrapping type at a forwarding statement. -/
-def RecordBody.finishNode (r : RecordBody) (pos : SPos) (s : Tree) (i : Nat) (stmt : Modules.StmtW) :
-    Option (NodeView Ty) := do
-  let typed := fun e => (r.types.expr pos e).map writtenMode
-  match stmt.kind with
-  | .ret es =>
-    let keys := rowExprs s.stmt
-    guard (keys.length == es.length)
-    return .ret (← keys.mapM typed)
-  | .letProp .. =>
-    let [e] := rowExprs s.stmt | none
-    let (mode, t) ← typed e
-    return .propagate mode t
-  | .matchS _ arms => matchNode r.built r.scope i (← matchedType r.types pos s) arms
-  | _ => return .other
-
-/-! ## Calls -/
-
 def callTarget (b : Built) (o : Outer) (caller : Inst) (call : CallW) : Option String :=
   let fn := b.parts.name caller
   match o.calls.find? fun c => c.caller == fn && c.site == call.site with

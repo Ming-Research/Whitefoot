@@ -143,14 +143,14 @@ def matchEffects (n : String) : Option (Option Err2Fail) := do
 
 /-- A return uses the written expressions in order, even if the declared
 results disagree. Forwarding takes its operand type before unwrapping. -/
-def exitsOf (src : SourceProgram) : Option (List String) := do
+def exitsOf (src : SourceProgram) : Option (List String) :=
   let b := builtOf given src
   letI : DecidableEq Ty := Ty.decEq
   letI := b.typeSys
-  let mut out := []
-  for f in b.source.fns do
+  (b.source.fns.mapM fun f => do
     let r ← recordBody b f
     let boundary ← b.boundary? r.caller
+    let mut out : List String := []
     for (pos, s) in statementsOf f do
       let (i, stmt) ← r.statement pos
       match ← r.finishNode pos s i stmt with
@@ -161,7 +161,7 @@ def exitsOf (src : SourceProgram) : Option (List String) := do
       | .matchOn t arms other =>
         out := out ++ [if (err2Check t arms other).isNone then "match" else "ERR-2"]
       | _ => pure ()
-  return out
+    return out).map List.flatten
 
 def pairedReturn (values : String) := bundle
   ("fn main() -> (a: u8, b: u64) pure {\n  return " ++ values ++ ";\n}\n")
