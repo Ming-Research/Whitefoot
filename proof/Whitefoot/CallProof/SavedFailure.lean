@@ -570,13 +570,14 @@ private theorem completesLog {objects : List ObjId} {jobs : List Pending}
         cases done
         obtain ⟨log, strands, first⟩ := JoinWrites.endHandleLog (W := fun p => p.overlaps q = false) ended
         obtain ⟨laterLog, laterStrands, added⟩ := ih tail
-        have begin := JoinWrites.Log.emit (W := fun p => p.overlaps q = false) (m := m) rfl s
+        have completion := JoinWrites.Log.emit (W := fun p => p.overlaps q = false) (m := m) rfl s
           [.atomicEnd o] (JoinWrites.quiet (by simp))
-        refine ⟨begin.trans (log.trans laterLog), laterStrands.trans (strands.trans (Machine.emit_strands _ _ _)),
+        refine ⟨completion.trans (log.trans laterLog), laterStrands.trans (strands.trans (Machine.emit_strands _ _ _)),
           fun k hk => ?_⟩
         rcases List.mem_append.mp hk with h | h
         · obtain ⟨o', recv, eq, receiver⟩ := first k h
-          exact ⟨o', (receiver rfl) ▸ eq⟩
+          rw [receiver rfl] at eq
+          exact ⟨o', eq⟩
         · exact added k h
 
 /-- The atomic statement's completion touches no saved binding and queues
