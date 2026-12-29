@@ -314,7 +314,10 @@ def altered (x : String) (act : ActId) (s : Store) : Store :=
 
 /-- What is seen of the join of a started call that a binding takes.
 
-- `kept`: the store and the history of `StoreKept`, by `callB`.
+- `kept`: the direct `CallReturned` check, including every clause read.
+- `stored`: the implication in `StoreKept.call`.
+- `onlyResultMissing`: a clause reads the missing declared result and all
+  other reads succeed, including at least one argument read.
 - `child`, `alone`, `into`, `returned`: what `JoinKept` adds: the strand waited
   for is a child of the caller's frame, it returned from its only frame, its
   result goes to the join's destination, and the result is what it returned.
@@ -338,9 +341,11 @@ structure Joined where
   named : Bool
   argued : Bool
   declared : Bool
+  stored : Bool
+  onlyResultMissing : Bool
   deriving BEq, Repr
 
-def Joined.all : Joined := ⟨true, true, true, true, true, true, true, true, true, true, true⟩
+def Joined.all : Joined := ⟨true, true, true, true, true, true, true, true, true, true, true, true, false⟩
 
 /-- The joins of a run's first strand, each result as `value` changes it,
 `rename` its name, and `retype`, which gives it the type `Bool`. -/
@@ -387,8 +392,16 @@ def joins (text : String) (value : Owned → Owned := id) (rename : String → S
       let result : RootEntry σ.toRelSetting :=
         { name := rename info.contract.result, root := .binding g.act info.contract.result,
           held := .owned (value (packResults rs)), ty := if retype then σ.truth else info.resultTy }
+      let frame := returnFrame σ params result a.store a.store a.history
+      let uses := info.returnClauses.flatMap fun c => c.1.readUses
+      let others := uses.filter fun u => u.root != info.contract.result
       return {
-        kept := callB st info v a a params result
+        kept := EntryReturnInstances.returnedB st info v a a params result
+        stored := callB st info v a a params result
+        onlyResultMissing := (uses.any fun u => u.root == info.contract.result && u.selection.isNone) &&
+          !readHolds σ.toRelSetting frame (.name info.contract.result) &&
+          (others.any fun u => params.any fun p => p.name == u.root) &&
+          EntryReturnInstances.namesRead (σ := σ) frame others
         child := g.children.contains t
         alone := under.frames.length == 1
         into := under.resultTo == some dest
@@ -409,9 +422,11 @@ def joins (text : String) (value : Owned → Owned := id) (rename : String → S
 -- Another value than the one returned: `StoreKept` does not tell it, and `JoinKept` does.
 #eval StartedArguments.expect "the join of `assigned`, another result"
   (joins StartedArguments.assigned (value := fun _ => .int 8 false 9)) [{ Joined.all with returned := false }]
--- Another type of the result, and another name, which leaves the clause that reads the result nothing to read.
+-- Renaming the result makes only `out` unreadable in `out == x`. The premise
+-- of `StoreKept.call` fails, while `JoinKept.named` rejects the new name.
 #eval StartedArguments.expect "the join of `assigned`, a result of another name"
-  (joins StartedArguments.assigned (rename := (· ++ "_"))) [{ Joined.all with declared := false }]
+  (joins StartedArguments.assigned (rename := (· ++ "_")))
+  [{ Joined.all with kept := false, onlyResultMissing := true, declared := false }]
 #eval StartedArguments.expect "the join of `assigned`, a result of another type"
   (joins StartedArguments.assigned (retype := true)) [{ Joined.all with declared := false }]
 
