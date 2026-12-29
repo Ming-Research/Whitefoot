@@ -72,6 +72,22 @@ theorem shareCount (edge : Edge code env J views m u b s y k)
     ∃ ob, (b.afterRow y t events).obj? o = some ob ∧ ob.handles ≠ 0 :=
   edge.shareCount held t events
 
+/-- The write of a whole mark needs no prior content in the copy. -/
+theorem markWrite {dest : Place} {v : Owned} {next : Row SourcePt} {t : Store}
+    (defined : ({kind := .write, place := child.reached dest} : Access).defined t child.writes = true)
+    (fits : t.takesAt (child.reached dest) v = true) :
+    ReadyAt child.reach t (.write dest (.owned v) next) :=
+  ReadyAt.write defined fits
+
+theorem consumeAt (edge : Edge code env J views m u b s y k)
+    {place : Place} {next : Held → Row SourcePt} {mark : Bool} {t : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) b.store (.consume place next mark) t events)
+    {h : Held} (value : t.get? (child.reached place) = some h)
+    (allowed : ({kind := .consume, place := child.reached place, updateTarget := mark} : Access).admitted
+      child.writes = true) :
+    ReadyAt child.reach t (.consume place next mark) :=
+  edge.consumeAt path value allowed
+
 end Probe.FirstLaunch
 
 #print axioms Kernel.MemberEntry.Edge.firstAt
