@@ -305,4 +305,18 @@ example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
 
 #print axioms Kernel.Realized.ArrivedOn.waitingPlaces
 
+/-- The host writes for another strand. Only the prefix up to the
+waiting machine is supplied, with no row at that machine. -/
+example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
+    {ms : Nat → Machine P} {ss : Nat → StepSource} {n : Nat}
+    (path : Q.ArrivedOn ms ss n) {s t : StrandId} {other : Strand P} {u : Machine P}
+    (step : stepAt Q.code Q.env (ms n) (.host s) = some u)
+    (ne : t ≠ s) (lookup : (ms n).strand? t = some other) :
+    StrandLocal.SameOn (StrandLocal.Readable t other.holding) (ms n).store u.store ∧
+    ∃ new : List Event, u.trace = (ms n).trace ++ new.toArray ∧
+      ∀ e ∈ new, StrandLocal.EvApart (StrandLocal.Readable t other.holding) e := by
+  have quiet := OtherStrands.production_quiet path path.shape.2.1 step ne lookup
+  obtain ⟨new, eq, apart⟩ := quiet.events
+  exact ⟨OtherStrands.same_of_quiet path.path.reaches step quiet, new, eq, fun e he => (apart e he).1⟩
+
 end Kernel.ArrivalValues
