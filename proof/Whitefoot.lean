@@ -1811,6 +1811,7 @@ import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.DescribeProof.EntriesProof
 import Whitefoot.DescribeProof.InPlaceCalls
 import Whitefoot.DescribeProof.InPlaceReturns
+import Whitefoot.DescribeProof.InPlaceSteps
 import Whitefoot.DescribeProof.HostOutcome
 import Whitefoot.DescribeProof.ListCallTypes
 import Whitefoot.DescribeProof.ListCallsFill
