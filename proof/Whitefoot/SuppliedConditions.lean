@@ -1,3 +1,4 @@
+import Whitefoot.DescribeStatements.Began
 import Whitefoot.SafetyPremises
 import Whitefoot.Prelude.Boundary
 
@@ -16,7 +17,7 @@ between the two, and none is part of the trusted base:
   written postconditions hold with the arguments its row passed.
 - `TableRowsFollowed` (#1872): a library function that is a row of the operation
   table does what the row's cells say.
-- `ClosesHandBackState` (#1872): a close of the last handle gives the value the
+- `ClosesHandBackState` (#2303): a close of the last handle gives the value the
   object's state held while no strand held the object.
 - `SuppliedKeepsParameters` (#1872): a library function leaves the references it
   was passed as they were, and values of their types behind them.
@@ -187,19 +188,37 @@ def closedState? (σ : RelSetting) (ty : σ.Ty) (v : Owned) : Option Owned :=
   | some vs, some tag, some (i, _) => if indexIn "Some" vs == some tag then v.at? [i] else none
   | _, _, _ => none
 
-/-- A close that hands back a state gives the value the object's state held:
-that of the object its handle names, in a machine between its entry and its
-return in which no strand holds the object. The invariants such a value
-satisfies are the object's (`Reader.ObjectStatesHold`), and nothing the
-definition promises. #1872 proves it of the definition it links. -/
-def ClosesHandBackState : Prop :=
+/-- The two obligations of a close concern the same execution. Its lists run
+newest first. The entry is the machine reached by the actual call or start,
+and the final row returns the variant that carries the state [STATE-2]. -/
+def CloseReturns (received : start.Formed)
+    (P : List (RootEntry (R.setting src).toRelSetting) → List (Machine SourcePt) → List (Machine SourcePt) →
+      Owned → (R.setting src).Ty → (R.setting src).Ty → Prop) : Prop :=
   ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written, R.Closes src fn →
     SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written →
-    ∀ store evs rs w, execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs (.ret rs) →
-      closedState? (R.setting src).toRelSetting ty (packResults rs) = some w →
-      ∃ e ∈ R.enteredWith src sig m₀ s₀ f₀, ∃ o n, e.held = .owned (.handle o) ∧
-        Reaches (R.code src) env m₀ n ∧ Reaches (R.code src) env n m ∧ (∀ y ∈ n.strands, o ∉ y.holding) ∧
-          n.store.get? { root := .state o, path := [] } = some (.owned w)
+    ∀ made earlier later, DescribeProof.Began (R.started src start received) made m₀ s₀ f₀ →
+      Execution (R.started src start received) env (m :: later) → (m₀ :: made :: earlier) <:+ (m :: later) →
+    ∀ store evs rs, execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs (.ret rs) →
+    ∀ vs tag i state, (R.setting src).variants ty = some vs → (packResults rs).tag? = some tag →
+      indexIn "Some" vs = some tag → (R.setting src).payloadField ty "Some" "value" = some (i, state) →
+      P (R.enteredWith src sig m₀ s₀ f₀) (m₀ :: made :: earlier) (m :: later) (packResults rs) ty state
+
+/-- The state of the object named by an argument, while unheld during
+this close, is exactly the value handed back. -/
+structure HandedBack (σ : RelSetting) (args : List (RootEntry σ)) (first last : List (Machine SourcePt))
+    (result : Owned) (ty : σ.Ty) (o : ObjId) (n : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop where
+  handle : ∃ e ∈ args, e.held = .owned (.handle o)
+  since : first <:+ (n :: prior)
+  untilReturn : (n :: prior) <:+ last
+  free : ∀ y ∈ n.strands, o ∉ y.holding
+  value : ∃ v, closedState? σ ty result = some v ∧ n.store.get? { root := .state o, path := [] } = some (.owned v)
+
+/-- Every selected Some route gives a handback, including the existence of
+its payload. The invariant follows separately from ObjectStatesHold. #2303
+proves this of the definition it links. -/
+def ClosesHandBackState (received : start.Formed) : Prop :=
+  CloseReturns R src env start received fun args first last result ty _ =>
+    ∃ o n prior, HandedBack (R.setting src).toRelSetting args first last result ty o n prior
 
 /-- A clause that a call's continuation adds reads through the reference the
 parameter named `x` holds, at the return or as it was at the call. -/

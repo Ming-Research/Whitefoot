@@ -600,9 +600,8 @@ satisfies the invariants its type carries, as the caller's contract has them
 (`Prelude.closedInvariants`). No definition promises them. The value is the
 one the object's state held while no strand held it
 (`DescribePremises.closes`), and such a state satisfies the invariants of the
-type the object was made with (`ObjectStatesKept`). That the result's payload
-has that type is owed here too: no statement gives it yet of a handle that came
-from another function. -/
+type the object was made with (`ObjectStatesKept`). `DescribePremises.closeTypes` identifies that type
+with the type of the result's payload at the same handback. -/
 def ClosedStateHolds (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (_ : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s under n later h rs atEnd, FrameReturns R src prior s under n later h rs atEnd →

@@ -11,6 +11,31 @@ namespace Kernel
 
 variable {R : Reader}
 
+namespace DescribeProof.GuardedStates
+
+/-- The execution to `m` made or brought the object as one whose state has chapter 7's
+type `t`. -/
+abbrev Typed (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
+    (m : Machine SourcePt) (o : ObjId) (t : R.BodyTy) : Prop :=
+  CreatedAs (R.started src start received) env (R.bodies src) w.nodeOf m o t
+
+/-- The object is recorded at `n`, where it has the one type `own`. -/
+structure OneType (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
+    (n : Machine SourcePt) (o : ObjId) (own : R.BodyTy) : Prop where
+  there : n.obj? o ≠ none
+  typed : Typed w src env start received n o own
+  one : ∀ t, Typed w src env start received n o t → t = own
+
+end DescribeProof.GuardedStates
+
+/-- At the handback, the type carried by Some.value is the object's one
+recorded state type. #2303 owes this correspondence for the actual close. -/
+def CloseHandleTyped (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) : Prop :=
+  CloseReturns R src env start received fun args first last result ty state =>
+    ∀ o n prior, HandedBack (R.setting src).toRelSetting args first last result ty o n prior →
+      ∃ own, DescribeProof.GuardedStates.OneType w src env start received n o own ∧ R.ownType src state = some own
+
 /-- The typing of the objects brought at entry agrees with the witness
 on every object present at entry, and the values meet that typing. -/
 def StartedStatesMeet {σ : StateSetting} {T : Type} (ownType : σ.Ty → Option T) (history : σ.History)
@@ -146,11 +171,11 @@ chapter 7's, `fitsTy` (#2087). `entryReads` is EFF-5's comparison of the
 entry's own arguments (`EntryReadsApart`), which no call in the program makes.
 It has the limit the calls have (#2018).
 
-The last six are of the functions with no source body
+The last seven are of the functions with no source body
 (`SuppliedConditions.lean`): `declarations` and `hostArguments`, that a caller's
 state and the trusted base agree on the declaration, and on the postconditions and the places written with
-the arguments passed (#2169); `tableRows`, `closes`, `keeps` and `guards`, what a library function does
-beyond its declaration (#1872).
+the arguments passed (#2169); `tableRows`, `keeps` and `guards`, what a library function does
+beyond its declaration (#1872), and `closes` and `closeTypes`, the state a close hands back and its type (#2303).
 
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The
@@ -234,7 +259,8 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   declarations : DeclarationsAgree R src
   hostArguments : HostArgumentsAgree R src env start
   tableRows : TableRowsFollowed R src env start
-  closes : ClosesHandBackState R src env start
+  closes : ClosesHandBackState R src env start received
+  closeTypes : CloseHandleTyped w src env start received
   keeps : SuppliedKeepsParameters R src env start
   guards : SuppliedGuardsDefined R src env start
 

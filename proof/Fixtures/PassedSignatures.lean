@@ -72,6 +72,9 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
       cases (only.points f.point).symm.trans run.first
     closes := by
       intro _ _ _ f _ _ _ _ _ _ _ _ _ run
+      cases (only.points f.point).symm.trans run.first
+    closeTypes := by
+      intro _ _ _ f _ _ _ _ _ _ _ _ _ run
       cases (only.points f.point).symm.trans run.first }
 
 -- The former public statement, retained for the conditional counterexample.
