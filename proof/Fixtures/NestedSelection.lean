@@ -111,7 +111,7 @@ theorem nested :
     all_goals rfl
   have there := arrive (i := 5) inMember (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) array decoded
-  obtain ⟨history, available⟩ := there.facts
+  obtain ⟨history, available, _⟩ := there.facts
   have launch : LaunchingAt subject env (machine 6) f :=
     ⟨history.reached, by unfold Race; decide +kernel, siteOf found⟩
   have use := required_of_request seen decoded flow target

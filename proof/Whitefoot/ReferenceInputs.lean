@@ -68,11 +68,22 @@ inductive Checked (c : Started SiteCode) (env : Env) : M → Ledger → Needs �
       (rows : ∀ name, watch n (L.step c.code m s n) name → RowInputs c.code m n s L before name) :
       Checked c env n (L.step c.code m s n) (needsOf c.code watch n (L.step c.code m s n))
 
+/-- Each edge updates validity separately from the selection witness.
+The digest is reconstructed from that edge's events, even when all
+bindings of interest have become invalid. -/
+def ValidAfter (c : Started SiteCode) (env : Env) (m : M) : Prop :=
+  m = Machine.start c ∨ ∃ u s, Reaches c env (Machine.start c) u ∧ stepAt c env u s = some m ∧
+    ∀ r, ((stepEvents u m).foldl ValidityDigest.step (ValidityDigest.ofTrace u.trace)).valid r =
+      refValid m.trace r
+
 theorem Checked.facts {c : Started SiteCode} {env : Env} {m : M} {L : Ledger} {needs : Needs}
-    (checked : Checked c env m L needs) : Followed c env m L ∧ Available m.store needs := by
+    (checked : Checked c env m L needs) :
+    Followed c env m L ∧ Available m.store needs ∧ ValidAfter c env m := by
   induction checked with
-  | start entry => exact ⟨.start, entry.available⟩
-  | step _ run _ rows ih => exact ⟨.step ih.1 run, ih.2.step (edgeOfRows rows)⟩
+  | start entry => exact ⟨.start, entry.available, .inl rfl⟩
+  | step _ run _ rows ih =>
+    exact ⟨.step ih.1 run, ih.2.1.step (edgeOfRows rows),
+      .inr ⟨_, _, ih.1.reached, run, validityStep ih.1.reached run⟩⟩
 
 /-- A launch only needs the names and bases in use there. Waiting
 copies can be tracked under their own frames and with their own records. -/
@@ -92,9 +103,8 @@ structure LocalInputs (c : Started SiteCode) (env : Env) (watch : Watch) : Prop 
 
 variable {c : Started SiteCode} {env : Env} {m : M} {L : Ledger} {watch : Watch}
 
-theorem LocalInputs.inputs (local_ : LocalInputs c env watch) :
-    Inputs c env (needsOf c.code watch) where
-  start := by
+theorem LocalInputs.initial (local_ : LocalInputs c env watch) :
+    Initial (Machine.start c).store (needsOf c.code watch (Machine.start c) {}) := by
     constructor
     · rintro d ⟨name, seen, eq⟩
       obtain ⟨d', eq', arg⟩ := local_.entry name seen
@@ -108,14 +118,11 @@ theorem LocalInputs.inputs (local_ : LocalInputs c env watch) :
       rw [← bases] at mem
       cases arg
       cases mem
-  step := by
-    intro m n L s history step
-    exact edgeOfRows (local_.edge history step)
 
 theorem LocalInputs.checked (local_ : LocalInputs c env watch) (history : Followed c env m L) :
     Checked c env m L (needsOf c.code watch m L) := by
   induction history with
-  | start => exact .start local_.inputs.start
+  | start => exact .start local_.initial
   | step past run ih => exact .step ih run watch (local_.edge past run)
 
 theorem LocalInputs.decoded (local_ : LocalInputs c env watch) (history : Followed c env m L)
@@ -147,9 +154,46 @@ theorem LocalInputs.uses (local_ : LocalInputs c env watch) : Uses c env (needsO
     obtain ⟨d, decoded⟩ := local_.decoded history _ seen
     exact required_of_request seen decoded flow actual
 
+theorem launchSelection (inputs : LocalInputs c env watch)
+    (listed : Listed c env) (history : Followed c env m L)
+    {f : Frame SourcePt} (launch : LaunchingAt c env m f) {s : SourceSite}
+    (site : c.code.siteAt f.point = some s) {x : String × List (Option ResolvedPlace)}
+    (mem : x ∈ c.code.outerReferences s) (known : none ∉ x.2)
+    {h : Held} {ps : List Place} (read : (launchStore m f).root? (.binding f.act x.1) = some h)
+    (targets : h.targets = some ps) (present : Present (launchStore m f) ps) :
+    ∃ w q, flowOf c.code.base.params c.code.base.source f.point = some w ∧ some q ∈ x.2 ∧
+      ((L.atLaunch c.code.base.params c.code.base.source f).now w.reads f.act x.1).target.place =
+        some q.toTargetPlace ∧
+      Selected (L.atLaunch c.code.base.params c.code.base.source f) (launchStore m f) f.act x.1 q h ps := by
+  obtain ⟨w, flow, choices⟩ := listed history launch site x mem
+  obtain ⟨q, member, actual⟩ := choices.resolve_left known
+  have use := inputs.uses.known history launch site x mem known read targets present flow actual.symm
+  obtain ⟨value, slots, evidence⟩ := (inputs.checked history).facts.2.1.select (q := q) use
+  have eq := Option.some.inj (read.symm.trans evidence.binding)
+  subst value
+  have same := Option.some.inj (targets.symm.trans evidence.targets)
+  subst slots
+  exact ⟨w, q, flow, member, actual.symm, evidence⟩
+
+theorem siteReferencesFormed (inputs : LocalInputs c env watch)
+    (listed : Listed c env) : SiteReferencesFormed c env := by
+  intro m f launch s site x mem
+  have history := ledgerAt_followed launch.reached
+  obtain ⟨h, y, read, held⟩ := inputs.uses.reference history launch site x mem
+  have binding := launchLookup (m := m) (f := f) read
+  have targets := (held.renamed (names f)).targets
+  refine formed binding targets ?_
+  intro known present
+  obtain ⟨_, q, _, member, _, evidence⟩ :=
+    launchSelection inputs listed history launch site mem known binding targets present
+  exact ⟨q, member, evidence⟩
+
+#print axioms siteReferencesFormed
+#print axioms launchSelection
+
 theorem LocalInputs.formed (local_ : LocalInputs c env watch) (listed : Listed c env) :
     SiteReferencesFormed c env :=
-  siteReferencesFormed local_.inputs listed local_.uses
+  siteReferencesFormed local_ listed
 
 /-- Only listing can be taken from the last running prefix. The storage
 induction still processes the ending edge, including its row writes. -/

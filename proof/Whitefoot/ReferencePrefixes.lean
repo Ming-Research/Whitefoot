@@ -65,19 +65,6 @@ theorem validityStep {s : StepSource} (reach : Reaches c env (Machine.start c) m
   rw [StepCounts.stepEvents_append eq.symm, ← (ValidityDigest.answers n.trace r).1]
   simp only [ValidityDigest.ofTrace, ← eq, List.foldl_append]
 
-/-- No facts of a future machine enter a step. The dependency on the
-ledger keeps distinct histories of the same machine separate. -/
-structure Inputs (c : Started SiteCode) (env : Env) (needs : M → Ledger → Needs) : Prop where
-  start : Initial (Machine.start c).store (needs (Machine.start c) {})
-  step : ∀ {m n L s}, Followed c env m L → stepAt c env m s = some n →
-    Edge m.store n.store (needs m L) (needs n (L.step c.code m s n))
-
-theorem along {needs : M → Ledger → Needs} (inputs : Inputs c env needs) (history : Followed c env m L) :
-    Available m.store (needs m L) := by
-  induction history with
-  | start => exact inputs.start.available
-  | step earlier step ih => exact ih.step (inputs.step earlier step)
-
 /-- The launch uses the candidate of the actual binding, with the offsets
 of this history. A descriptor may be absent if a selected place is gone.
 A reference which has ended but whose places still exist must still match. -/
@@ -116,42 +103,5 @@ structure Uses (c : Started SiteCode) (env : Env) (needs : M → Ledger → Need
     ∀ {w}, flowOf c.code.base.params c.code.base.source f.point = some w →
     ∀ {q}, ((L.atLaunch c.code.base.params c.code.base.source f).now w.reads f.act x.1).target.place = some q →
     Required (L.atLaunch c.code.base.params c.code.base.source f) f x.1 q (needs m L)
-
-theorem launchSelection {needs : M → Ledger → Needs} (inputs : Inputs c env needs)
-    (listed : Listed c env) (uses : Uses c env needs) (history : Followed c env m L)
-    {f : Frame SourcePt} (launch : LaunchingAt c env m f) {s : SourceSite}
-    (site : c.code.siteAt f.point = some s) {x : String × List (Option ResolvedPlace)}
-    (mem : x ∈ c.code.outerReferences s) (known : none ∉ x.2)
-    {h : Held} {ps : List Place} (read : (launchStore m f).root? (.binding f.act x.1) = some h)
-    (targets : h.targets = some ps) (present : Present (launchStore m f) ps) :
-    ∃ w q, flowOf c.code.base.params c.code.base.source f.point = some w ∧ some q ∈ x.2 ∧
-      ((L.atLaunch c.code.base.params c.code.base.source f).now w.reads f.act x.1).target.place =
-        some q.toTargetPlace ∧
-      Selected (L.atLaunch c.code.base.params c.code.base.source f) (launchStore m f) f.act x.1 q h ps := by
-  obtain ⟨w, flow, choices⟩ := listed history launch site x mem
-  obtain ⟨q, member, actual⟩ := choices.resolve_left known
-  have use := uses.known history launch site x mem known read targets present flow actual.symm
-  obtain ⟨value, slots, evidence⟩ := (along inputs history).select (q := q) use
-  have eq := Option.some.inj (read.symm.trans evidence.binding)
-  subst value
-  have same := Option.some.inj (targets.symm.trans evidence.targets)
-  subst slots
-  exact ⟨w, q, flow, member, actual.symm, evidence⟩
-
-theorem siteReferencesFormed {needs : M → Ledger → Needs} (inputs : Inputs c env needs)
-    (listed : Listed c env) (uses : Uses c env needs) : SiteReferencesFormed c env := by
-  intro m f launch s site x mem
-  have history := ledgerAt_followed launch.reached
-  obtain ⟨h, y, read, held⟩ := uses.reference history launch site x mem
-  have binding := launchLookup (m := m) (f := f) read
-  have targets := (held.renamed (names f)).targets
-  refine formed binding targets ?_
-  intro known present
-  obtain ⟨_, q, _, member, _, evidence⟩ :=
-    launchSelection inputs listed uses history launch site mem known binding targets present
-  exact ⟨q, member, evidence⟩
-
-#print axioms siteReferencesFormed
-#print axioms launchSelection
 
 end Kernel.ReferenceSelection
