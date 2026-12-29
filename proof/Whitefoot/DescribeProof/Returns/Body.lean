@@ -264,6 +264,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
            written := fun v hv cov => (taken v hv cov).taken
            ends := ends
            returned := rfl
+           named := ⟨rfl, rfl⟩
            kept := kept }
   intro v hv cov available
   have checked : callCompared (R.setting src) (st.applyAll before) info v a1.store
