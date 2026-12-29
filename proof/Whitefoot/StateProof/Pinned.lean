@@ -265,7 +265,7 @@ end Reads
 /-- The acts whose evidence reads nothing of a valuation but what `Alike` keeps:
 all but the ones that take a constant's content or a run from it. -/
 def Act.readsNodes : Act σ → Bool
-  | .constant .. | .formRange .. | .slice .. => false
+  | .constant .. | .entries .. | .formRange .. | .slice .. => false
   | _ => true
 
 /-- An act taken under one valuation is taken under another that agrees with it
@@ -282,7 +282,7 @@ theorem Alike.taken {st : State σ} {v w : SValuation} {act : Act σ} {a b : Arr
     rw [← next.same]
     exact nodes n mem new
   cases act with
-  | constant | formRange | slice => exact absurd reads Bool.false_ne_true
+  | constant | entries | formRange | slice => exact absurd reads Bool.false_ne_true
   | write root place wk ver =>
     obtain ⟨p, c, valid, at_, gives, put, same, attributed, apart, typed, after, leads, leaves⟩ := taken
     exact ⟨p, c, valid, (h.placeUnder _ _).symm.trans at_, h.same ▸ gives, put, same, attributed, apart, typed, after,

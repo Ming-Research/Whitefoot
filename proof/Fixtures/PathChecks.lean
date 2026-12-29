@@ -100,7 +100,7 @@ theorem takeAct_base {history : HistoryOf σ} {later : SValuation} {st : State �
         exact ⟨rfl, rfl, rfl⟩
       · cases h
     · cases h
-  | constant => simp [takeAct] at h
+  | constant | entries => simp [takeAct] at h
   | _ =>
     simp only [takeAct] at h
     split at h

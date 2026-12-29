@@ -325,6 +325,74 @@ theorem ChosenOperand.slice (laws : StateLaws σ) (wf : WF S) {mode : RangeMode}
   rw [content]
   exact ((old.fields d formal ordinary).2 base ty atBase type).1
 
+theorem ChosenOperand.entries (laws : StateLaws σ) (wf : WF S) {set : String}
+    (formed : (Act.entries name len ref set t e : Act σ).formedIn S = true)
+    (cover : CoversUnder σ S a u) (taken : ActTaken σ S u a b (.entries name len ref set t e))
+    (output : ActOutput S (.entries name len ref set t e) u w)
+    (took : w.took = u.took) (place : w.place = u.place) (parent : S.readsVal ref = true →
+      S.placesKnown ref = true → ((S.tyOf (S.canon ref)).bind σ.referent).isSome = true →
+      OperandAt S u (S.canon ref)) :
+    (S.perform (.entries name len ref set t e)).has name = true ∧
+    ChosenOperand (S.perform (.entries name len ref set t e)) w name := by
+  have formed' := formed
+  simp only [Act.formedIn, Bool.and_eq_true] at formed'
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨fresh, _⟩, ne⟩, isRef⟩, isSet⟩, _⟩, _⟩, known⟩, _, types⟩, each⟩ := formed'
+  have selects := taken.2.2
+  obtain ⟨g, content⟩ : ∃ g, contentIn (evalAll σ u S) (S.canon ref) = some g := by
+    cases content : contentIn (evalAll σ u S) (S.canon ref) with
+    | none =>
+      unfold mapEntriesAt at selects
+      dsimp only at selects
+      rw [content] at selects
+      split at selects <;> cases selects
+    | some g => exact ⟨g, rfl⟩
+  have changed : ∀ x ∈ S.targetsOf S.nodes.length ref, ∀ y,
+      S.entriesTarget (S.canon ref) (S.canon set) x = some y →
+      y.selected u (evalAll σ u S) = x.selected u (evalAll σ u S) := by
+    intro x _ y e
+    unfold State.entriesTarget at e
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 e
+    rfl
+  have node : (S.perform (.entries name len ref set t e)).node? name = some ⟨name, .val (.ref
+      ((S.targetsOf S.nodes.length ref).filterMap (S.entriesTarget (S.canon ref) (S.canon set)))), t⟩ :=
+    DescribeProof.RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
+  have live : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected u (evalAll σ u S)) ≠ [] := by
+    intro empty
+    have member := (node?_mem node).1
+    obtain ⟨q, wt⟩ := perform_quiet laws wf _ formed (by rfl)
+    obtain ⟨value, present⟩ := Option.isSome_iff_exists.mp (taken.2.1 _ member (fresh_name fresh).new).1
+    have given := val_content wt.wellFormed member rfl present
+    unfold nodeContent at given
+    dsimp only at given
+    have ok := entriesTarget_ok wf isRef isSet
+    rw [← List.head?_filter, List.filter_congr fun x hx =>
+      selected_alike (u := u) (w := u) wf.wellFormed wf.wellFormed wt.wellFormed (fun _ h => h) q.adds.nodes
+        (fun _ _ => rfl) rfl (ok x hx), filter_changed changed, empty] at given
+    cases given
+  unfold State.entriesFormed at types
+  obtain ⟨_, _, types⟩ := (Option.any_eq_true ..).1 types
+  obtain ⟨_, found, _⟩ := (Option.any_eq_true ..).1 (Bool.and_eq_true_iff.1 types).2
+  have parent := parent isRef known (Option.isSome_iff_exists.2 ⟨_, found⟩)
+  obtain ⟨tg, mem, one, old⟩ := parent.source wf isRef content live
+  obtain ⟨ver, hr⟩ := Option.isSome_iff_exists.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp each tg mem)).2
+  have isEntries : S.entriesTarget (S.canon ref) (S.canon set) tg = some { tg with
+      ver, capture := .entries (S.canon ref) (S.canon set), projection := none } := by
+    unfold State.entriesTarget
+    rw [hr]
+    rfl
+  refine made laws wf formed rfl output took place (node?_mem node).1 (entriesTarget_ok wf isRef isSet)
+    (tg := { tg with
+      ver, capture := .entries (S.canon ref) (S.canon set), projection := none }) ?_
+    fun h value => OperandTarget.of_given laws cover hr (fun _ => nofun) value ?_
+  · rw [filter_changed changed, one, List.filterMap_cons_some isEntries]
+    rfl
+  intro d formal ordinary
+  refine ⟨rfl, ?_⟩
+  intro base ty atBase type x cap
+  cases Option.some.inj cap
+  rw [content]
+  exact ((old.fields d formal ordinary).2 base ty atBase type).1
+
 theorem OperandTarget.part {tg part : RefTarget} {h g : Held}
     (old : OperandTarget S u tg g) (laws : StateLaws σ) (cover : CoversUnder σ S a u)
     (content : contentIn (evalAll σ u S) ref = some g) (isPart : S.partTarget ref path tg = some part)
