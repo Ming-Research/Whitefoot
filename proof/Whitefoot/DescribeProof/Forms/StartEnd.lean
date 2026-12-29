@@ -94,7 +94,7 @@ theorem valid_started {r : Root} : ∀ (new : List Event) (t : History), (∀ x 
 start next, and none into one. -/
 theorem started_unnamed (h : Q.run.Reached m) (run : RunningFrame Q.code Q.env m s st f) {ctl : Control P}
     (res : Q.result m st f = .ok store evs ctl) {r : Root} {v : Held} {ts : List Place} (look : store.root? r = some v)
-    (targets : v.targets = some ts) : ExitFacts.rootsOf ts v.support (RowControl.Elsewhere (childOf m f)) := by
+    (targets : v.targets = some ts) : ExitFacts.rootsOf ts v.support (RowControl.Elsewhere .machine (childOf m f)) := by
   have mem := ov_root?_mem look
   obtain ⟨b, x, rfl, within⟩ := StackOrder.refsAfterRow h (Realized.run_running.mpr run) res mem targets
   have exec := res
@@ -146,7 +146,7 @@ theorem started_taken {w : Witness R} {permits : HostPermits}
     exact OwnStep.fresh_child (FrameStep.inv_reaches reach (FrameStep.inv_start (R.started src entryStart received)))
       f.origin strand
       (List.mem_of_find?_eq_some at_)
-  refine ⟨object_taken (Z := RowControl.Elsewhere (childOf m f)) (fun r mem => ?_) along places ?_ (fun _ => trivial)
+  refine ⟨object_taken (Z := RowControl.Elsewhere .machine (childOf m f)) (fun r mem => ?_) along places ?_ (fun _ => trivial)
     (fun r _ p there => ?_) (fun r v ts look targets => started_unnamed hfrom.1 run row look targets)
     ⟨_, callers, _, found, run.2.2.2.2.1, owes_none run.2.2.2.1, rfl⟩, new, trace, fun e mem _ _ _ kind => ?_⟩
   · rw [valid r mem, trace]
