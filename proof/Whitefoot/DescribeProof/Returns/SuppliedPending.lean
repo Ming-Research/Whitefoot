@@ -14,13 +14,6 @@ namespace Kernel.DescribeProof.Returns
 
 open Strands
 
-/-- Neither the release nor delivery to a receiver can use a kept root. -/
-def PrivatePending (s : StrandId) (held : List ObjId) (a : ActId) : Pending → Prop
-  | .release p _ => ¬ KeptRoot s held a p.root
-  | .endOfLife _ (some d) => ¬ KeptRoot s held a d.root
-  | .endOfLife _ none => True
-  | .drop _ => False
-
 private theorem unheld_root {s : StrandId} {held : List ObjId} {a : ActId} {o : ObjId}
     (free : o ∉ held) (kind : ObjKind) : ¬ KeptRoot s held a (kind.root o) := by
   intro kept
