@@ -57,12 +57,13 @@ structure Reached (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (
 theorem returned_of {caller : String} (h : Taking s → Returned prm sp src caller s pos st) :
     Returned prm sp src caller s pos st :=
   ⟨fun kind e he => (h (.inl ⟨kind, .inl ⟨e, he⟩⟩)).outcome kind e he, fun kind => (h (.inr kind)).scrutinee kind,
-    fun kind tuple => (h (.inl ⟨kind, .inr tuple⟩)).listed kind tuple⟩
+    fun kind tuple => (h (.inl ⟨kind, .inr tuple⟩)).listed kind tuple,
+    fun kind tuple => (h (.inl ⟨kind, .inr tuple⟩)).named kind tuple⟩
 
 theorem Returned.keeps {caller : String} {T : State σ} (h : Returned prm sp src caller s pos st) (k : Keeps st T) :
     Returned prm sp src caller s pos T := by
   refine ⟨fun kind e he => ?_, fun kind => ?_, fun kind tuple dc called t way =>
-    k.value (h.listed kind tuple dc called t way)⟩
+    k.value (h.listed kind tuple dc called t way), h.named⟩
   · obtain ⟨dc, called, enters, val⟩ := h.outcome kind e he
     exact ⟨dc, called, enters, k.value val⟩
   · obtain ⟨c, dc, found, called, val⟩ := h.scrutinee kind
@@ -430,16 +431,14 @@ theorem binder_scope (hs : stmtAt f.body pos = some s0) (bare : s0.stmt.stmt = s
   rw [binds]
   exact List.mem_cons_self
 
-/-- So is its capture of the lower endpoint. -/
-theorem lower_scope (hs : stmtAt f.body pos = some s0) (is : s0.stmt.prod = "for_stmt") :
-    hiddenName "lower" pos ∈ scopeOfPoint f pos 2 := by
+/-- So are its captures of the endpoints. -/
+theorem capture_scope (hs : stmtAt f.body pos = some s0) (is : s0.stmt.prod = "for_stmt") {r : String}
+    (capture : r ∈ countedCaptures pos) : r ∈ scopeOfPoint f pos 2 := by
   unfold scopeOfPoint
   rw [hs]
   dsimp only
   rw [is, ite_eq_left (by decide)]
-  refine List.mem_append_left _ (List.mem_append_right _ ?_)
-  unfold countedCaptures
-  exact List.mem_cons_of_mem _ List.mem_cons_self
+  exact List.mem_append_left _ (List.mem_append_right _ capture)
 
 /-- What an edge that binds a counted loop's binder does: once the endpoints
 are evaluated it captures them, and gives the binder the lower one. -/
@@ -447,7 +446,7 @@ def Binds (x root : String) (q : SPos) (e : SymEdge σ) : Prop :=
   e.call = none ∧ e.passed = [.header q] ∧ ∃ pre l u v1 v2 ver rest,
     e.acts = (pre ++ [Act.declare "#lower" (hiddenName "lower" q) l v1,
       .declare "#upper" (hiddenName "upper" q) u v2, .declare x root l ver]) ++ leaving rest ∧
-    root ∉ rest ∧ hiddenName "lower" q ∉ rest
+    root ∉ rest ∧ hiddenName "lower" q ∉ rest ∧ hiddenName "upper" q ∉ rest
 
 set_option maxHeartbeats 1000000 in
 theorem stmtEdges_binds {rd : ActReads σ} {fuel : Nat} (hs : stmtAt f.body pt.pos = some s0) (bare : s0.stmt.stmt = s0.stmt)
@@ -466,7 +465,8 @@ theorem stmtEdges_binds {rd : ActReads σ} {fuel : Nat} (hs : stmtAt f.body pt.p
     intro pre l u v1 v2 ver owns e he
     obtain ⟨_, _, passed, call, acts⟩ := mk_at hs he
     exact ⟨call, passed, pre, l, u, v1, v2, ver, _, acts, header_stays hs (binder_scope hs bare is one),
-      header_stays hs (lower_scope hs is)⟩
+      header_stays hs (capture_scope hs is (List.mem_cons_of_mem _ List.mem_cons_self)),
+      header_stays hs (capture_scope hs is List.mem_cons_self)⟩
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed

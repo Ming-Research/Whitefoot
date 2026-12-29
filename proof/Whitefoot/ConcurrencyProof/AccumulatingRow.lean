@@ -1,14 +1,16 @@
 import Whitefoot.ConcurrencyProof.CellRows
 import Whitefoot.CellStatements
 
-/-! # The row of a statement that accumulates a cell
+/-! # The row of a statement that takes or accumulates a cell's value
 
-The first row of an assignment that `cellWrite?` reads as an accumulation of its
-target: of one by an operation, the old value and the operand in the order they
-are written in, the operation, and the end of an assignment over a held value
-(`accumulating_row`); of a mark, the write of the marked value alone
-(`marking_row`). A member runs the same row with its names moved to the
-activations they belong to (`row_accRow`).
+The first row of an assignment to a whole binding (`set_row`) and of a `let`
+(`let_row`), and that of their right side: one operation over what a whole
+binding holds and an operand evaluates both in the order they are written in
+(`operation_row`), a copy reads the one binding (`copy_row`), and a constant
+reads nothing (`constant_some`). So the statement that accumulates a cell by an
+operation has the row of an assignment over a held value (`accumulating_row`), and
+the one that marks it writes the marked value (`marking_row`). A member runs the
+same row with its names moved to the activations they belong to (`row_accRow`).
 
 An assignment that no statement follows has no end to go to. Its row never
 finishes (`Dead`), so a step that is taken is not one of it.
@@ -182,14 +184,6 @@ theorem wholeSet_some {s : Tree} {x : String} {e : Tree} (h : wholeSet? s = some
     · simpa [Tree.kids, Tree.prod, List.find?_cons] using found
   · cases h
 
-theorem wholeName_some {a : Tree} {x : String} (h : wholeName? a = some x) :
-    ∃ t : Tok, t.text = x ∧ a = .node "atom" [.node "place" [.node "pbase" [.leaf t]]] := by
-  unfold wholeName? at h
-  split at h
-  · cases h
-    exact ⟨_, rfl, rfl⟩
-  · cases h
-
 /-- The place that is a whole binding. -/
 theorem withPlace_whole {t : Tok} {r : String} (n : Nat) (found : scope.lookup t.text = some r) (k : KeyedPlace → Row Q) :
     withPlace prm src act scope (n + 2) (.node "place" [.node "pbase" [.leaf t]]) k = k { place := Place.binding act r } := by
@@ -197,11 +191,13 @@ theorem withPlace_whole {t : Tok} {r : String} (n : Nat) (found : scope.lookup t
   simp only [Tree.kids, found]
   rw [withSteps]
 
+/-- The atom that names a whole binding `t`. -/
+def named (t : Tok) : Tree := .node "atom" [.node "place" [.node "pbase" [.leaf t]]]
+
 /-- The atom that reads a whole binding. -/
-theorem withAtom_whole {a : Tree} {x r : String} (n : Nat) (h : wholeName? a = some x)
-    (found : scope.lookup x = some r) (k : Held → Row Q) :
-    withAtom prm src act scope (n + 3) a k = .read (.binding act r) k := by
-  obtain ⟨t, rfl, rfl⟩ := wholeName_some h
+theorem withAtom_named {t : Tok} {r : String} (n : Nat) (found : scope.lookup t.text = some r) (k : Held → Row Q) :
+    withAtom prm src act scope (n + 3) (named t) k = .read (.binding act r) k := by
+  unfold named
   rw [withAtom]
   simp only [Tree.kids]
   exact withPlace_whole n found (fun q => .read q.place k)
@@ -353,64 +349,82 @@ theorem set_row {pt : SourcePt} {f : SourceFn} {pi : PosInfo} {x r : String} {e 
   | none => rfl
   | some holds => cases holds <;> rfl
 
-/-- The first row of a statement that accumulates its target by an operation. -/
-theorem accumulating_row {pt : SourcePt} {f : SourceFn} {pi : PosInfo} {x r : String} {e atom : Tree} {n : Nat} {o : Op}
-    {t t' : CellTy} (set_ : wholeSet? pi.stmt = some (x, e)) (first : pt.phase = 0)
-    (found : pi.scope.lookup x = some r) (fuel : pi.fuel = n + 3)
-    (write : cellWrite? prm src t x e = some (.op o t', some atom)) :
-    ∃ left row, OpFamily.ofSpelling? row = some (.op o) ∧ t' = t ∧
-      stmtRow mk prm src info pt act f pi =
-        accRow left (prm.operation row []) (.binding act r) (withAtom prm src act pi.scope pi.fuel atom back)
-          (assignedRow prm src info mk pt act f pi r) := by
-  unfold cellWrite? at write
-  split at write
-  · cases write
-  · obtain ⟨⟨row, a, b⟩, binary, write⟩ := Option.bind_eq_some_iff.mp write
-    dsimp only at write
-    split at write
-    · rename_i spelled
-      obtain ⟨call, object, instance_, runs⟩ :=
-        binaryRow_some (Q := Q) (act := act) (scope := pi.scope) (caller := pt.fn) binary
-      have whole := set_row (mk := mk) (info := info) (act := act) (f := f) set_ first found (n := n + 1) fuel call
-        object instance_
-      rw [whole, runs]
-      split at write
-      · rename_i old
-        cases write
-        refine ⟨true, row, spelled, rfl, ?_⟩
-        refine (?_ : _ = Row.read (.binding act r) fun o => graft (operated true (prm.operation row [])
-          (assignedRow prm src info mk pt act f pi r) o) (withAtom prm src act pi.scope pi.fuel _ back))
-        rw [fuel]
-        exact (withAtom_whole n (beq_iff_eq.mp old) found _).trans
-          (congrArg _ (funext fun o => withAtom_graft _ _ _))
-      · split at write
-        · rename_i old
-          cases write
-          refine ⟨false, row, spelled, rfl, ?_⟩
-          refine (withAtom_graft _ _ _).trans (congrArg (fun k => graft k _) (funext fun h => ?_))
-          rw [fuel]
-          exact withAtom_whole n (beq_iff_eq.mp old) found _
-        · cases write
-    · cases write
+/-- The first row of a `let` of one binding whose right side enters no function
+and makes no object: it writes the value to the binding. -/
+theorem let_row {pt : SourcePt} {f : SourceFn} {pi : PosInfo} {a x b d : Tok} {e : Tree}
+    (shape : pi.stmt = .node "let_stmt" [.leaf a, .leaf x, .leaf b, .node "ordinary_let_rhs" [e, .leaf d]])
+    (expr : e.prod = "expr") (value : valueForm? pi.stmt = none) (first : pt.phase = 0)
+    (tuple : ∀ r, formOf pi.stmt ≠ some (r, "tuple")) (parts : ∀ r, formOf pi.stmt ≠ some (r, "destructure"))
+    (call : callOf prm src e = none) (spawn : spawnOf prm src e = none) (object : objectOf prm src e = none)
+    (instance_ : instanceOf? prm src pt.fn none e = none)
+    (started : instanceOf? prm src pt.fn (some "spawn") e = none) :
+    stmtRow mk prm src info pt act f pi =
+      withExpr prm src act pi.scope pi.fuel e fun h =>
+        .write (.binding act (binderName x.text pt.pos)) h (edge mk prm info f act pt.pos pt.phase [] pi.next []) := by
+  have prod : pi.stmt.prod = "let_stmt" := by rw [shape]; rfl
+  have kids : pi.stmt.kids = [.leaf a, .leaf x, .leaf b, .node "ordinary_let_rhs" [e, .leaf d]] := by rw [shape]; rfl
+  have rhs : [Tree.leaf a, .leaf x, .leaf b, .node "ordinary_let_rhs" [e, .leaf d]].find?
+      (·.prod == "ordinary_let_rhs") = some (.node "ordinary_let_rhs" [e, .leaf d]) := by simp [Tree.prod]
+  have right : [e, Tree.leaf d].find? (·.prod == "expr") = some e := by simp [expr]
+  have right' : (Tree.node "ordinary_let_rhs" [e, .leaf d]).kids = [e, .leaf d] := rfl
+  simp only [stmtRow, first, prod, value, beq_self_eq_true, ↓reduceIte, show ¬ leavePhase 0 ≤ 0 from by decide,
+    show ((0 : Nat) == 1) = false from rfl, Bool.false_eq_true]
+  simp only [kids, rhs, right', right, call, spawn, object, instance_, started]
+
+/-- One operation over what a whole binding holds and an operand, in either
+order. -/
+theorem operation_row {caller : String} {e operand : Tree} {t : Tok} {r row : String} {left : Bool} {n : Nat}
+    (binary : binaryRow? prm src e =
+      some (row, if left then named t else operand, if left then operand else named t))
+    (found : scope.lookup t.text = some r) :
+    callOf prm src e = none ∧ objectOf prm src e = none ∧ instanceOf? prm src caller none e = none ∧
+      ∀ k : Held → Row Q, withExpr prm src act scope (n + 3) e k =
+        accRow left (prm.operation row []) (.binding act r) (withAtom prm src act scope (n + 3) operand back) k := by
+  obtain ⟨call, object, instance_, runs⟩ :=
+    binaryRow_some (Q := Q) (act := act) (scope := scope) (caller := caller) binary
+  refine ⟨call, object, instance_, fun k => ?_⟩
+  rw [runs]
+  cases left with
+  | true =>
+    refine (?_ : _ = Row.read (.binding act r) fun o => graft (operated true (prm.operation row []) k o)
+      (withAtom prm src act scope (n + 3) operand back))
+    exact (withAtom_named n found _).trans (congrArg _ (funext fun o => withAtom_graft _ _ _))
+  | false =>
+    refine (withAtom_graft _ _ _).trans (congrArg (fun k => graft k _) (funext fun h => ?_))
+    exact withAtom_named n found _
+
+/-- The copy of what a whole binding holds. -/
+theorem copy_row {caller p : String} {t : Tok} {r : String} {n : Nat} (found : scope.lookup t.text = some r) :
+    callOf prm src (.node p [named t]) = none ∧ objectOf prm src (.node p [named t]) = none ∧
+      instanceOf? prm src caller none (.node p [named t]) = none ∧
+      ∀ k : Held → Row Q, withExpr prm src act scope (n + 3) (.node p [named t]) k = .read (.binding act r) k :=
+  ⟨rfl, rfl, rfl, fun k => withAtom_named n found k⟩
+
+/-- The first row of a statement that gives its target the value of an operation
+over what a whole binding holds: the target itself, or a temporary that holds the
+target's present value. -/
+theorem accumulating_row {pt : SourcePt} {f : SourceFn} {pi : PosInfo} {x r o row : String} {e operand : Tree}
+    {t : Tok} {left : Bool} {n : Nat} (set_ : wholeSet? pi.stmt = some (x, e)) (first : pt.phase = 0)
+    (target : pi.scope.lookup x = some r) (fuel : pi.fuel = n + 3)
+    (binary : binaryRow? prm src e = some (row, if left then named t else operand, if left then operand else named t))
+    (found : pi.scope.lookup t.text = some o) :
+    stmtRow mk prm src info pt act f pi =
+      accRow left (prm.operation row []) (.binding act o) (withAtom prm src act pi.scope pi.fuel operand back)
+        (assignedRow prm src info mk pt act f pi r) := by
+  obtain ⟨call, object, instance_, runs⟩ :=
+    operation_row (Q := Q) (act := act) (caller := pt.fn) (n := n) binary found
+  rw [set_row (n := n + 1) set_ first target fuel call object instance_, fuel]
+  exact runs _
 
 /-- The first row of a statement that marks its target. -/
 theorem marking_row {pt : SourcePt} {f : SourceFn} {pi : PosInfo} {x r : String} {e : Tree} {n : Nat} {v : Owned}
-    {t : CellTy} {more : Option Tree} (set_ : wholeSet? pi.stmt = some (x, e)) (first : pt.phase = 0)
-    (found : pi.scope.lookup x = some r) (fuel : pi.fuel = n + 3)
-    (write : cellWrite? prm src t x e = some (.mark v, more)) :
+    (set_ : wholeSet? pi.stmt = some (x, e)) (first : pt.phase = 0) (found : pi.scope.lookup x = some r)
+    (fuel : pi.fuel = n + 3) (constant : constant? prm src e = some v) :
     stmtRow mk prm src info pt act f pi = assignedRow prm src info mk pt act f pi r (.owned v) := by
-  unfold cellWrite? at write
-  split at write
-  · rename_i constant
-    cases write
-    obtain ⟨call, object, instance_, runs⟩ :=
-      constant_some (Q := Q) (act := act) (scope := pi.scope) (caller := pt.fn) constant
-    rw [set_row (n := n + 1) set_ first found fuel call object instance_, fuel]
-    exact runs _ _
-  · obtain ⟨⟨row, a, b⟩, _, write⟩ := Option.bind_eq_some_iff.mp write
-    dsimp only at write
-    repeat' split at write
-    all_goals cases write
+  obtain ⟨call, object, instance_, runs⟩ :=
+    constant_some (Q := Q) (act := act) (scope := pi.scope) (caller := pt.fn) constant
+  rw [set_row (n := n + 1) set_ first found fuel call object instance_, fuel]
+  exact runs _ _
 
 end Source
 

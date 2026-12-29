@@ -27,7 +27,7 @@ theorem DescribeProof.prefix_roots_exist (h : DescribePremises w permits src env
     (ready : Ready m s f) (found : m.strand? s = some strand)
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row u acc) :
     ∀ r, (u.root? r).isSome = true → u.rootExists r = true := by
-  obtain ⟨good, run⟩ := DescribeProof.row_runs h free reach ready found
+  obtain ⟨good, run⟩ := DescribeProof.row_runs (h.runsAt free reach) ready found
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
   have live : RootsExist u := EventCut.roots_exist
     (RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state path)

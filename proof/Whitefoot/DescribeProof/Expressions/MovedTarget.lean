@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+import Whitefoot.DescribeProof.Expressions.BorrowStores
 import Whitefoot.DescribeProof.Expressions.HolderReads
 import Whitefoot.DescribeProof.Expressions.TakenApart
 import Whitefoot.OwnProofs.CopiedTarget
@@ -90,13 +91,18 @@ theorem marked_update (mem : s ∈ evAccesses kw c st k e) (kind : s.kind = .con
       rcases List.mem_append.mp mem with mem | mem
       · exact resolved _ mem
       · exact other _ _ _ _ (List.mem_singleton.mp mem)
-    | close x y => exact (other _ _ _ _ (List.mem_singleton.mp mem)).elim
+    | close _ _ =>
+      exfalso
+      exact other _ _ _ _ (List.mem_singleton.mp mem)
     | atomicBegin x h guard =>
       exfalso
       rcases List.mem_append.mp mem with mem | mem
-      · exact resolved _ mem
-      · simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-        rcases mem with eq | eq <;> exact other _ _ _ _ eq
+      · obtain ⟨_, _, mem⟩ := List.mem_flatMap.mp mem
+        rcases List.mem_append.mp mem with mem | mem
+        · exact resolved _ mem
+        · exact other _ _ _ _ (List.mem_singleton.mp mem)
+      · obtain ⟨_, _, eq⟩ := List.mem_map.mp mem
+        exact other _ _ _ _ eq.symm
     | _ => first | (simp [Ev.endsStep] at goes; done) | (simp [evAccesses] at mem; done)
 
 end Marks
@@ -111,8 +117,8 @@ theorem marked_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements
     (starts : d.row.attempt d.st.reach = .access acc value) {a : Access} (mem : a ∈ RowEvent.accesses d.events)
     (kind : a.kind = .consume) (mark : a.updateTarget = true) :
     a.place.overlaps acc.place = false ∧ acc.kind ≠ .write := by
-  obtain ⟨plain, sa, index, matched, held, stores⟩ := d.next starts
-  have T : Tries d acc value sa := ⟨starts, plain, matched, held, stores⟩
+  obtain ⟨sa, marked, index, matched, held, stores, _⟩ := d.next starts
+  have T : Tries d acc value sa := ⟨starts, marked, matched, held, stores⟩
   -- the node's access that the take realizes
   obtain ⟨i, made⟩ := List.getElem?_of_mem mem
   have lt : i < d.made := (List.getElem?_eq_some_iff.mp made).1
@@ -122,7 +128,7 @@ theorem marked_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements
     have same := (CutRow.access_made move eq).1
     rw [size, made] at same
     obtain rfl := Option.some.inj same
-    obtain ⟨_, sb, index, _, _, kinds, marks, _⟩ := CutRow.access_at d path₂ move
+    obtain ⟨sb, _, index, _, _, kinds, marks, _⟩ := CutRow.access_at d path₂ move
     rw [size] at index
     exact ⟨sb, index, kinds ▸ kind, marks ▸ mark⟩
   obtain ⟨pre, e, post, left, right, split, inside, count⟩ :=
@@ -174,7 +180,7 @@ theorem marked_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements
         rw [rest]
         simp
       obtain ⟨y, _, mem⟩ := List.mem_flatMap.mp mem
-      have write : sa.kind = .write := (RowOwners.match_loc matched).1.symm.trans write
+      have write : sa.kind = .write := (matched_kind matched).1.symm.trans write
       have takes_ := (operand_takes mem (by rw [write]; simp)).1
       rw [write] at takes_
       cases takes_
@@ -199,19 +205,21 @@ private theorem not_above_consumed {s t : Store} {p q : Place} (put : s.put p no
   rw [same, Store.holds, StateProof.get?_put_self put] at held
   cases held
 
-/-- Taking a value cannot create a place for a reference passed later. -/
+/-- Taking a value cannot create a place. -/
 theorem before_consume {s t : Store} {p q : Place} (put : s.put p none = some t)
     (exists_ : t.placeExists q = true) : s.placeExists q = true :=
   (PlaceFrame.put_exists_of_not_above put (not_above_consumed put exists_)).symm.trans exists_
 
 /-- The row's store `u` is empty at the target. The other store `t` agrees
-off it and includes every place still present in `u`, even an empty one. -/
+off it and includes every place still present in `u`, even an empty one, and
+every place a reference can still be formed to there. -/
 structure SameOff (q : Place) (t u : Store) : Prop where
   empty : u.get? q = none
   holds : ∀ z, q.overlaps z = false → t.get? z = u.get? z
   acts : t.acts = u.acts
   shape : ∀ z, q.covers z ≠ true → (t.get? z).map Held.shape = (u.get? z).map Held.shape
   places : ∀ z, u.placeExists z = true → t.placeExists z = true
+  borrowed : PlacesRemain u t
 
 /-- What a store holds above a part taken, before and after. -/
 theorem put_above {s t : Store} {r : Root} {pre : Path} {i : Nat} {rest : Path}
@@ -275,6 +283,7 @@ theorem SameOff.put {q p : Place} {s t s' t' : Store} (same : SameOff q s t) (ap
   places := fun z there => by
     rw [PlaceFrame.put_exists_of_not_above hs (not_above_consumed ht there)]
     exact same.places z (before_consume ht there)
+  borrowed := same.borrowed.takeBoth ht hs
 
 /-- The take of a place leaves a store the same off it. -/
 theorem SameOff.of_put {q : Place} {s s' : Store} (h : s.put q none = some s') : SameOff q s s' where
@@ -283,6 +292,7 @@ theorem SameOff.of_put {q : Place} {s s' : Store} (h : s.put q none = some s') :
   acts := (PlaceFrame.put_acts h).symm
   shape := fun _ off => (PlaceFrame.put_held h off).symm
   places := fun _ => before_consume h
+  borrowed := (PlacesRemain.refl s).take h
 
 /-- An access a row makes from one of the stores, apart from `q`, is defined in
 the other. -/
@@ -380,16 +390,15 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- A row of an accepted program that took an update's target touches nothing at,
 above or under it after. -/
-theorem takes_apart (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (ready : Ready m s f)
+theorem takes_apart (h : RunsAt w permits src env start received m)
+    (tries : AttemptsMatch w src env start received) (ready : Ready m s f)
     (found : m.strand? s = some strand) (q : Place) :
     ApartFrom strand.reach (Code.rowAt (R.code src) f.point f.act) m.store q := by
   rintro row u acc a value path ⟨b, mem, kind, mark, rfl⟩ starts
-  obtain ⟨good, run⟩ := row_runs h free reach ready found
+  obtain ⟨good, run⟩ := row_runs h ready found
   obtain ⟨fn, j, b', node, input, point, body, atNode, state⟩ := RowPart.node_of good run
-  exact EventCut.marked_apart (RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state path)
-    (h.ownership.headers free) h.ownership.named h.ownership.states starts mem kind mark
+  exact EventCut.marked_apart (RowPart.ofPrefix good tries.attempts run point body atNode state path)
+    tries.headers h.ownership.named h.ownership.states starts mem kind mark
 
 end Rows
 

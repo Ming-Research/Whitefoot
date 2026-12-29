@@ -659,7 +659,7 @@ theorem waiting_off {m : Machine P} (reach : R.Reached m) (run : R.AgreedRun m) 
     (Q := fun m x => ∀ k dest writes next produced, x.mode = .host k dest writes next produced →
       ∀ p ∈ dest :: writes, ∀ g ∈ x.frames, ∀ q, Key R m.store g q → p.covers q = false) ?_ ?_ ?_ reach run x hx
     ⟨_, _, _, _, _, mode⟩ k dest writes next produced mode
-  · intro m m₁ s st f callers store evs name args dest writes next here now after step made k' dest' writes' next' p' eq
+  · intro m m₁ s st f callers store evs name args dest writes next here now after step made _ k' dest' writes' next' p' eq
     have same : (Mode.host (m.counts f.origin).hostCalls dest writes next none : Mode P) =
         .host k' dest' writes' next' p' := eq
     cases same
@@ -1171,7 +1171,7 @@ theorem joining_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
     exact held.head rfl fun _ key => key.moved (f' := { g with point := next }) rfl hn1 hb hn2
 
 /-- A guard and the effect of an atomic statement write nothing. -/
-theorem atomic_keys (reach : R.Reached m) (old : KeysHeld R m) {o : ObjId} {hd : Atomic}
+theorem atomic_keys (_ : R.Reached m) (old : KeysHeld R m) {o : ObjId} {hd : Atomic}
     {seen : List (Held × Nat)} {next : P} {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
     (hc : st.completed = false) (hx : m.exhausted R.env = false) (hp : st.pending = [])
     (hm : st.mode = .atomic o hd seen next) (hfr : st.frames = g :: rest)
@@ -1179,7 +1179,7 @@ theorem atomic_keys (reach : R.Reached m) (old : KeysHeld R m) {o : ObjId} {hd :
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have store : m₂.store = m.store := StackOrder.atomic_store hend hs hc hx hp hm h
   obtain ⟨st', hstr, hid, _, hcase⟩ :=
-    atomic_out hend hs hc hx hp hm hfr ((reached_strands reach.1 reach.2.2.1).held_alone hs hm) h
+    atomic_out hend hs hc hx hp hm hfr h
   refine still_keys (st := st) old mem hstr hid (by rw [store]; exact .refl)
     (fun _ _ _ _ _ _ => .of_eq store) fun held => ?_
   rcases hcase with ⟨_, hfr', _⟩ | ⟨_, _, hfr', _⟩
@@ -1383,7 +1383,8 @@ theorem RowContext.formedPlacesPresent {C P Ty : Type} [Code C P] [DecidableEq T
     (entry_keys d (EntryKeys.entryKeySetsHeld d) cut)
     (B.fits (EntryKeys.entryKeySetsHeld d) events cut) B.occupied x (by omega) (by omega)
 
-/-- The places a formation selects exist, and fit outside the activation. -/
+/-- A reference can be formed to each place a formation selects, and these
+places fit outside the activation. -/
 theorem rowFormedPlacesPresent : RowFormedPlacesPresent := by
   intro C P Ty _ _ d x
   exact d.toRowContext.formedPlacesPresent (RowShape.endShaped d) x

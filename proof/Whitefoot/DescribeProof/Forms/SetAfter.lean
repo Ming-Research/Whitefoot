@@ -76,10 +76,10 @@ theorem past_target (row : AtRow R src env entryStart m prior s f st0 strand fn 
       · exact rest h' act (done ++ as) b out acc s1 along' past (List.append_assoc _ _ _)
           (target_written row found writes edge walked value is)
 
-variable (R src f st0) in
-/-- What each act on an edge of the point writes has the type of its place
-[TYPE-5]. -/
-def WritesFit : Prop := ∀ done act, OnEdge R src f st0 (done ++ [act]) → act.WritesTyped (st0.applyAll done)
+/-- What the acts of the target write has the type of its place [TYPE-5]. -/
+def TargetFits {σ : StateSetting} (st : State σ) (rd : ActReads σ) (fuel : Nat) (pos : SPos) (p : Tree) : Prop :=
+  ∀ tag ws, targetActs rd fuel tag s!"{pos}.0 {"result"}" p = some ws → st.actsFormed ws = true →
+    ∀ before act, before ++ [act] = ws → act.WritesTyped (st.applyAll before)
 
 /-- An assignment whose value a call returned. -/
 theorem set_after_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 1, caller⟩ pi rd fuel written)
@@ -87,7 +87,7 @@ theorem set_after_takes (row : AtRow R src env entryStart m prior s f st0 strand
     (within : Walked fn f.point.pos written p) (place : p.prod = "place")
     (update : updateOf (R.params src) (R.source src) pi.stmt = none)
     (updated : targetUpdateOf? (R.params src) (R.source src) name pi.stmt = none) (spare : Spare R src m f strand)
-    (unnamed : ∀ r ∈ st0.roots, r.1 ≠ displacedName) (fits : WritesFit R src f st0)
+    (unnamed : ∀ r ∈ st0.roots, r.1 ≠ displacedName) (fits : TargetFits st0 rd fuel pos p)
     (free : SlotFree R src m f strand (hiddenName "result" pos))
     (owned : ∀ h, a.store.get? (Place.binding f.readAct (hiddenName "result" pos)) = some h → h.targets = none)
     (unslotted : ∀ r ∈ st0.roots, r.1 ≠ hiddenName "result" pos)
@@ -114,6 +114,9 @@ theorem set_after_takes (row : AtRow R src env entryStart m prior s f st0 strand
     have edge_ : OnEdge R src f st0 ws :=
       onEdge_of_made (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_)
         rootless.plain
+    have formed : st0.actsFormed ws = true := by
+      obtain ⟨after, there⟩ := edge_
+      exact row.formed _ _ there
     have ends : ∀ {d : ArrivalAt (R.setting src)} {last : SValuation → Prop} {t : Store} {acc : List RowEvent}
         {first : List (Place × (Owned → List ObjId))} {aside : List String},
         Along R src m prior s f st0 inputs ws d last →
@@ -164,11 +167,11 @@ theorem set_after_takes (row : AtRow R src env entryStart m prior s f st0 strand
     split
     · exact fun _ => does_outside fun owner => absurd owner (by decide +kernel)
     · intro past
-      refine past_write row along edge' (fits _ _ edge') written past fun d last' acc s2 along past => ?_
+      refine past_write row along edge' (fits _ ws writes formed before act eq) written past fun d last' acc s2 along past => ?_
       rw [eq] at along past
       exact ends along (past.leaves free.reserved (unslotted_after rootless unslotted)) fun _ mem => nomatch mem
     · intro past
-      refine past_displaced row along edge' (fits _ _ edge') written spare
+      refine past_displaced row along edge' (fits _ ws writes formed before act eq) written spare
         (unnamed_after (fun y mem => rootless' y (List.mem_append_left _ mem)) unnamed)
         (unnamed_after rootless' unnamed) free.reserved (unslotted_after rootless' unslotted) past
         fun d last' t acc along left => ?_

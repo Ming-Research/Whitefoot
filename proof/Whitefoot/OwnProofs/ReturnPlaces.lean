@@ -196,8 +196,8 @@ theorem call_apart (d : RowDone C P Ty) {entry resume : P} {args : List (String 
       good.resolve_root (p := p) (fun z eq =>
         (RowOperands.place_not_state d.toRowRun (Ev.mem_of_getLast? last) (by simp [Ev.places]) z eq).elim) hl y
         ((Joins.known_root l).symm.trans known)
-    have noBegin : ∀ (p : RPlace Ty) (g : List (RPlace Ty)), Ev.atomicBegin y p g ∉ d.node.evs := by
-      intro p' g mem
+    have noBegin : ∀ (z : String) (p : RPlace Ty) (g : AtomicHead Ty), Ev.atomicBegin z p g ∉ d.node.evs := by
+      intro z p' g mem
       rw [d.toRowRun.atomic_only mem] at last
       cases last
     exact away.1.statement y binder o' ks (WriteSource.binder_start d.toRowRun binder noBegin d.finalBoundary bound)
@@ -421,7 +421,7 @@ theorem waiting_clear {m : Machine P} (reach : R.Reached m) (run : R.AgreedRun m
   refine OtherRoots.waiting
     (Q := fun _ x => ∀ k dest writes next produced, x.mode = .host k dest writes next produced →
       Clear R (dest :: writes) x.frames) ?_ ?_ ?_ reach run x hx ⟨_, _, _, _, _, mode⟩ k dest writes next produced mode
-  · intro m m₁ s st f callers store evs name args dest writes next here now _ _ made k' dest' writes' next' p' eq
+  · intro m m₁ s st f callers store evs name args dest writes next here now _ _ made _ k' dest' writes' next' p' eq
     have same : (Mode.host (m.counts f.origin).hostCalls dest writes next none : Mode P) =
         .host k' dest' writes' next' p' := eq
     cases same
@@ -740,8 +740,8 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
         (by rw [frames]; exact vacant_head (f := g) (f' := { g with point := next }) rfl own)
     · have store := StackOrder.atomic_store hend hs hcomp hexh hp hmode hss
       have own := mine fun _ _ _ _ _ _ => .of_eq store
-      obtain ⟨st', strands, id, _, cases_⟩ := atomic_out hend hs hcomp hexh hp hmode hfr
-        ((reached_strands reach.1 reach.2.2.1).held_alone hs hmode) hss
+      obtain ⟨st', strands, id, _, cases_⟩ :=
+        atomic_out hend hs hcomp hexh hp hmode hfr hss
       refine still strands id (fun _ _ _ _ _ _ => .of_eq store) ?_
       rcases cases_ with ⟨_, frames, _⟩ | ⟨_, _, frames, _⟩
       · rw [frames]

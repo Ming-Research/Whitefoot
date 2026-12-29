@@ -12,11 +12,11 @@ import Whitefoot.OwnProofs.StepSharesWaits
 /-!
 # From the row of an atomic statement to the end of its wait (part L8, #2021)
 
-The row that begins an atomic statement writes the statement's binding, and
-nothing else (`begin_keeps`); while the strand waits, its own steps read the guard
+The row that begins an atomic statement writes only the statement's bindings
+(`begin_keeps`). While the strand waits, its own steps read the guard
 and write nothing, and no other source writes what the strand reads
 (`waiting_since`). So from the machine of the row to a later one at which the strand
-still waits, what the strand can read changes at that binding alone, and no
+still waits, what the strand can read changes only at those bindings, and no
 reference is put into another binding of its activations (`begun`).
 
 The binding comes to exist by the edge the row leaves by, so it is no root of the
@@ -46,7 +46,7 @@ variable {σ : StateSetting}
 /-- An act that places no root but an atomic statement's, and lets none leave, keeps
 each root there is. -/
 theorem perform_keeps (hl : StateLaws σ) {st : State σ} (w : WF st) {act : Act σ} (hf : act.formedIn st = true)
-    (only : rooting act = false ∨ ∃ root ver ty site, act = .atomic root ver ty site) {r : String}
+    (only : AtomicPoints.BeforeBinding act) {r : String}
     (has : (st.rootTyOf r).isSome = true) : ((st.perform act).rootTyOf r).isSome = true := by
   cases hq : act.quiet with
   | true =>
@@ -69,13 +69,20 @@ theorem perform_keeps (hl : StateLaws σ) {st : State σ} (w : WF st) {act : Act
       · split
         · rfl
         · exact has
-    | declare x root v ver => rcases only with no | ⟨_, _, _, _, no⟩ <;> cases no
-    | leave root => rcases only with no | ⟨_, _, _, _, no⟩ <;> cases no
-    | constant name k => rcases only with no | ⟨_, _, _, _, no⟩ <;> cases no
+    | declare x root v ver =>
+      simp only [Act.formedIn, Bool.and_eq_true] at hf
+      obtain ⟨ty, typed⟩ := StateProof.tyOf_of_has (StateProof.has_of_isVal hf.2)
+      change ((st.declare x root v ver).rootTyOf r).isSome = true
+      rw [RootTypes.rootTyOf_declare w (fresh_name hf.1.1).new hf.2 r]
+      split
+      · rw [typed]; rfl
+      · exact has
+    | leave root => rcases only with no | ⟨_, _, _, _, no⟩ | ⟨_, _, _, _, no⟩ <;> cases no
+    | constant name k => rcases only with no | ⟨_, _, _, _, no⟩ | ⟨_, _, _, _, no⟩ <;> cases no
     | _ => simp [Act.quiet] at hq
 
 theorem acts_keep (hl : StateLaws σ) {r : String} : ∀ {acts : List (Act σ)} {st : State σ}, WF st →
-    st.actsFormed acts = true → (∀ act ∈ acts, rooting act = false ∨ ∃ root ver ty site, act = .atomic root ver ty site) →
+    st.actsFormed acts = true → (∀ act ∈ acts, AtomicPoints.BeforeBinding act) →
       (st.rootTyOf r).isSome = true → ((st.applyAll acts).rootTyOf r).isSome = true
   | [], _, _, _, _, has => has
   | act :: acts, st, w, hf, only, has => by
@@ -90,7 +97,7 @@ theorem binding_fresh {R : Reader} {src : SourceProgram} (accepts : R.Accepts sr
     {st : State (R.setting src)} (state : R.stateAt src (SPt.of p) = some st) {fn : SourceFn}
     (hf : fn ∈ (R.source src).fns) (named : p.fn = fn.name) {s0 : Tree} (stands : stmtAt fn.body p.pos = some s0)
     (kind : s0.stmt.prod = "atomic_stmt") {x : String} {target : Tree}
-    (targets : atomicTargets s0.stmt = [(x, target)]) : st.rootVer (binderName x (p.pos ++ [0])) = none := by
+    (targets : (x, target) ∈ atomicTargets s0.stmt) : st.rootVer (binderName x (p.pos ++ [0])) = none := by
   obtain ⟨g, hg, gnamed, _, _, e, he, esrc⟩ := Formed.point_edge accepts reads caller state
   obtain rfl : g = fn := Formed.same_of_nodup_map reads.functionKeys g hg fn hf (gnamed.symm.trans named)
   have member : e ∈ (Formed.fnPoints g).flatMap (symEdgesOf (R.params src) (R.stateParams src) (R.source src) g) := by
@@ -109,8 +116,9 @@ theorem binding_fresh {R : Reader} {src : SourceProgram} (accepts : R.Accepts sr
   rw [esrc, state] at mem
   obtain ⟨after, eq⟩ := begins.1 (pre ++ [.declare x (binderName x (p.pos ++ [0])) v ver]) more (by rw [acts]; simp)
     (Formed.plain_append (fun a mem => by
-      rcases roots a mem with h | ⟨_, _, _, _, rfl⟩
+      rcases roots a mem with h | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩
       · cases a <;> first | rfl | cases h
+      · rfl
       · rfl) (Formed.plain_cons rfl Formed.plain_nil))
   have formed := transfers_formed R src accepts reads _ _ _ mem
   rw [eq, actsFormed_append, Bool.and_eq_true] at formed
@@ -139,57 +147,15 @@ open AtomicPoints (AtomicAt ending_strands)
 
 section Row
 
-/-- Such a row makes the write it ends by. -/
-theorem binds_writes {P : Type} {Q : Place → Held → Control P → Prop} {r : StrandReach} (plain : r.redirect = [])
-    {row : Row P} (h : Binds Q row) : ∀ {s : Store} {acc : List RowEvent} {s' : Store} {evs : List RowEvent}
-      {ctl : Control P}, execRow r row s acc = .ok s' evs ctl →
-      (∀ o hd n, ctl = .atomicBegin o hd n → hd.beside = []) →
-      ∃ p v, Q p v ctl ∧ ∃ a ∈ RowEvent.accesses evs, a.kind ≠ .read ∧ a.place = p := by
-  induction h with
-  | read p k _ ih =>
-    intro s acc s' evs ctl ran
-    simp only [execRow] at ran
-    split at ran
-    · exact ih _ ran
-    · cases ran
-  | consume p k _ ih =>
-    intro s acc s' evs ctl ran
-    simp only [execRow] at ran
-    split at ran
-    · exact ih _ ran
-    · cases ran
-  | several writes o hd n many =>
-    intro s acc s' evs ctl ran alone
-    have ends : RowFinishes (fun c => c = .atomicBegin o hd n) (writeAll writes (.finish (.atomicBegin o hd n))) :=
-      .of_writeAll (.finish _ rfl)
-    exact absurd (alone o hd n (own_execRow_finishes r ends ran)) many
-  | write p v c q =>
-    intro s acc s' evs ctl ran _
-    simp only [execRow] at ran
-    split at ran
-    · cases ran
-      refine ⟨p, v, q, { kind := .write, place := p.redirectBy r.redirect }, ?_, (fun no => by cases no), ?_⟩
-      · rw [RowEvent.accesses_append]
-        refine List.mem_append_right _ ?_
-        unfold RowEvent.ofWrite
-        split <;> simp [RowEvent.accesses]
-      · show p.redirectBy r.redirect = p
-        rw [plain]
-        rfl
-    · cases ran
-  | outside why =>
-    intro s acc s' evs ctl ran
-    cases ran
-
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {o : ObjId}
   {hd : Atomic} {n : P}
 
-/-- Each access of the row that begins an atomic statement reads, but for the write
-of the statement's binding. -/
+/-- Each access of the row that begins an atomic statement reads, except for writes
+to the statement's bindings. -/
 theorem begin_writes (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs (.atomicBegin o hd n)) :
-    ∃ x, ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → a.place = Place.binding f.act x := by
+    ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → a.kind = .write := by
   have reach := hfrom.1
   have run := SharesKept.running_of hfrom hp hm hfr
   obtain ⟨fn, j, b, node, a, out, at'⟩ := SharesKept.at_of reach run hres
@@ -205,26 +171,22 @@ theorem begin_writes (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm :
   have only := StepShares.single_of at'.formed last rfl
   let d : RowDone C P Ty := SharesKept.contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at'
   have only : d.node.evs = [.atomicBegin x p guard] := only
-  refine ⟨x, fun a mem nonread => ?_⟩
+  intro a mem nonread
   obtain ⟨y, rfl⟩ := SelectionKept.access_of d.toRowRun (show a ∈ RowEvent.accesses d.toRowRun.events from mem)
-  exact (RowShares.begin_write d.toRowContext only y nonread).1
+  obtain ⟨_, _, _, _, _, record⟩ := (RowShares.begin_write d.toRowContext only y nonread).1
+  exact (y.advance.binding_write record).1
 
-/-- The row that begins an atomic statement keeps the store at every root but the
-binding it writes, and binds a reference at no other. -/
+/-- The row that begins an atomic statement keeps the store at every root except the
+bindings it writes, and binds a reference at no other. -/
 theorem begin_keeps (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
-    (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs (.atomicBegin o hd n)) {y : String}
-    (written : ∃ a ∈ RowEvent.accesses evs, a.kind ≠ .read ∧ a.place = Place.binding f.act y) :
-    SameOn (fun r => r ≠ .binding f.act y) m.store store ∧
-      ∀ q ts b, RowEvent.refBind q ts b ∈ evs → q = .binding f.act y := by
-  obtain ⟨x, only⟩ := begin_writes hfrom hp hm hfr hres
-  obtain ⟨a, mem, nonread, place⟩ := written
-  have same : x = y := by
-    have eq := congrArg Place.root ((only a mem nonread).symm.trans place)
-    exact (Root.binding.inj eq).2
-  subst same
+    (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs (.atomicBegin o hd n))
+    {bound : Root → Prop} (written : ∀ a ∈ RowEvent.accesses evs, a.kind = .write → bound a.place.root) :
+    SameOn (fun r => ¬ bound r) m.store store ∧
+      ∀ q ts b, RowEvent.refBind q ts b ∈ evs → bound q := by
+  have only := begin_writes hfrom hp hm hfr hres
   have res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs (.atomicBegin o hd n) := hres
-  obtain ⟨kept, apart⟩ := ExitSeparate.row_apart (Z := fun r => r ≠ .binding f.act x) res fun a mem nonread no =>
-    no (by rw [only a mem nonread]; rfl)
+  obtain ⟨kept, apart⟩ := ExitSeparate.row_apart (Z := fun r => ¬ bound r) res fun a mem nonread no =>
+    no (written a mem (only a mem nonread))
   exact ⟨kept, fun q ts b mem => Classical.not_not.1 (apart _ mem)⟩
 
 omit [DecidableEq Ty] in
@@ -283,12 +245,11 @@ variable {C Ty : Type} [Code C SourcePt] [DecidableEq Ty] {R : Realized C Source
 /-- From the machine `x`, at which a strand waits at an atomic statement, to a later
 one before which it came to no row: what it can read is the same, and no reference
 was put into a binding of an activation of its. -/
-theorem waiting_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
-    {x : Machine SourcePt} {later : List (Machine SourcePt)} (found0 : x.strand? s = some st) (going0 : st.completed = false)
+theorem waiting_since {x : Machine SourcePt} {later : List (Machine SourcePt)} (found0 : x.strand? s = some st) (going0 : st.completed = false)
     (pend : st.pending = []) {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : SourcePt}
     (mode : st.mode = .atomic o hd seen next) {g : Frame SourcePt} {callers : List (Frame SourcePt)}
     (frames : st.frames = g :: callers) :
-    ∀ (before : List (Machine SourcePt)) (y : Machine SourcePt), Execution R.code R.env (y :: before) →
+    ∀ (before : List (Machine SourcePt)) (y : Machine SourcePt), Execution R.code R.env (y :: before) → R.Landed y →
       (x :: later) <:+ (y :: before) →
       (∀ n rest, (n :: rest) <:+ before → later.length ≤ rest.length → ∀ k, ¬ Ready n s k) →
       (∃ st', y.strand? s = some st' ∧ st'.completed = false ∧ st'.pending = [] ∧
@@ -305,22 +266,23 @@ theorem waiting_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code)
   intro before
   induction before with
   | nil =>
-    intro y _ sub _
+    intro y _ _ sub _
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · injection eq with same _
       rw [← same]
       exact here
     · exact absurd (List.suffix_nil.mp shorter) (List.cons_ne_nil _ _)
   | cons y0 before ih =>
-    intro y ex sub none_
+    intro y ex lands sub none_
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · injection eq with same _
       rw [← same]
       exact here
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
+    obtain ⟨lands0, owned, agreed, after⟩ := lands.back (newest_reached earlier) step
     have live0 := running_of_stepAt step
     obtain ⟨⟨st1, found, going, pend1, which⟩, same, new, trace, quiet⟩ :=
-      ih y0 earlier shorter fun n rest sub' => none_ n rest (sub'.trans (List.suffix_cons _ _))
+      ih y0 earlier lands0 shorter fun n rest sub' => none_ n rest (sub'.trans (List.suffix_cons _ _))
     have far : later.length ≤ before.length := by
       have := shorter.length_le
       simp only [List.length_cons] at this
@@ -329,8 +291,6 @@ theorem waiting_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code)
     rotate_left
     · exact absurd ⟨live0, st1, found, going, pend1, run, _, stack⟩
         (none_ y0 before (List.suffix_refl _) far { g with point := next })
-    obtain ⟨owned, run⟩ := good y0 (newest_reached earlier)
-    have after := (good y (newest_reached ex)).1
     have added : ∀ more : List Event, y.trace = y0.trace ++ more.toArray →
         (∀ e ∈ more, ∀ a : ActId, a.1 = s → Elsewhere a e) →
           ∃ new : List Event, y.trace = x.trace ++ new.toArray ∧ ∀ e ∈ new, ∀ a : ActId, a.1 = s → Elsewhere a e := by
@@ -343,10 +303,9 @@ theorem waiting_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code)
     · subst mine
       obtain ⟨N, es, raw, rfl⟩ := ConsumeKeeps.stepBy_commit step
       obtain ⟨_, _, room⟩ := stepStrand_next_shape raw
-      have alone := (reached_strands owned.1 owned.2.2.1).held_alone found mode1
       obtain ⟨X, strands, id_, _, _, _, open_, _, which⟩ :=
-        Strands.atomic_strands live0 found going room pend1 mode1 frames1 alone raw
-      obtain ⟨X', strands', id', pend', _⟩ := Hold.atomic_out live0 found going room pend1 mode1 frames1 alone raw
+        Strands.atomic_strands live0 found going room pend1 mode1 frames1 raw
+      obtain ⟨X', strands', id', pend', _⟩ := Hold.atomic_out live0 found going room pend1 mode1 frames1 raw
       have there : (commit N es).strand? s = some X := by
         show Strands.strandAt N.strands s = some X
         rw [strands]
@@ -372,9 +331,9 @@ theorem waiting_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code)
         rw [frames1]
         exact List.cons_ne_nil _ _
       have supplied := not_supplied (R := R) found away step
-      have kept := source_keeps owned run after step mine supplied found busy
+      have kept := source_keeps owned agreed after step mine supplied found busy
       rw [holds] at kept
-      obtain ⟨more, trace', quiet'⟩ := source_elsewhere owned run after step mine found busy
+      obtain ⟨more, trace', quiet'⟩ := source_elsewhere owned agreed after step mine found busy
       refine ⟨⟨st1, ?_, going, pend1, .inl ⟨holds, frames1, seen1, mode1⟩⟩, same.trans kept, added more trace' quiet'⟩
       by_cases live : y.ended = none
       · exact (record_kept owned found mine supplied step live).trans found
@@ -390,12 +349,14 @@ section Begun
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
 
+def BoundAt (f : Frame SourcePt) (t : Tree) (r : Root) : Prop :=
+  ∃ z ∈ atomicTargets t.stmt, r = .binding f.act (binderName z.1 (f.point.pos ++ [0]))
+
 /-- From the machine at which a strand executed the row of an atomic statement next to
 one at which it waits there since: what the strand can read without the object is the
 same but for the statement's binding, and no reference was put into another binding of
 an activation of its. -/
-theorem begun {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
-    (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+theorem begun {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env entryStart received m) {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src entryStart received) env (m :: prior)) {made : Machine SourcePt}
     {earlier : List (Machine SourcePt)} (sub : (made :: earlier) <:+ prior) {s : StrandId} {f : Frame SourcePt}
     (ready : Ready made s f) {st : Strand SourcePt} {callers : List (Frame SourcePt)} (look : m.strand? s = some st)
@@ -409,14 +370,11 @@ theorem begun {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
       Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act)
     (first : ∀ x store evs ctl, execRow x (Code.rowAt (R.code src) f.point f.act) made.store [] = .ok store evs ctl →
       ∀ o hd n, ctl = .atomicBegin o hd n → f.point.phase = 0 ∧ AtomicAt fn.body f.point.pos) :
-    ∃ x z target, made.strand? s = some x ∧ x.holding = [] ∧ x.frames = f :: callers ∧ x.mode = .run ∧ x.pending = [] ∧
-      f.point.phase = 0 ∧ t.stmt.prod = "atomic_stmt" ∧ atomicTargets t.stmt = [(z, target)] ∧
-      SameOn (fun r => Readable s [] r ∧ r ≠ .binding f.act (binderName z (f.point.pos ++ [0]))) made.store m.store ∧
+    ∃ x, made.strand? s = some x ∧ x.holding = [] ∧ x.frames = f :: callers ∧ x.mode = .run ∧ x.pending = [] ∧
+      f.point.phase = 0 ∧ t.stmt.prod = "atomic_stmt" ∧
+      SameOn (fun r => Readable s [] r ∧ ¬ BoundAt f t r) made.store m.store ∧
       ∃ new : List Event, m.trace = made.trace ++ new.toArray ∧ ∀ e ∈ new, ∀ q ts b, e.kind = .refBind q ts b →
-        ∀ a : ActId, a.1 = s → ∀ y, q = .binding a y → q = .binding f.act (binderName z (f.point.pos ++ [0])) := by
-  have good : ∀ n, Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) n →
-      (w.realized src env entryStart received).Reached n ∧ (w.realized src env entryStart received).AgreedRun n :=
-    fun n reach => owned_reached h free reach
+        ∀ a : ActId, a.1 = s → ∀ y, q = .binding a y → BoundAt f t q := by
   -- The row that began the wait is the one the strand executed at `made`.
   obtain ⟨made', earlier', x, f', callers', store, evs, sub', ready', running, ran, eq, _, idle'⟩ :=
     FormsProof.waited prior m ex st seen look mode
@@ -435,8 +393,7 @@ theorem begun {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
     simp only [List.length_cons] at this ⊢
     omega)
   have reach := newest_reached (execution_suffix (m :: prior) made' earlier' ex (sub.trans (List.suffix_cons _ _)))
-  have reach1 := newest_reached (execution_suffix (m :: prior) n1 (made' :: earlier') ex sub1)
-  obtain ⟨owned, run⟩ := good made' reach
+  obtain ⟨owned, run⟩ := (h.earlier ex sub).owned
   obtain rfl : from_ = .strand s := by
     apply Classical.byContradiction
     intro other
@@ -469,27 +426,29 @@ theorem begun {w : Witness R} {permits : HostPermits} (h : DescribePremises w pe
     have none_ : x.redirect = [] := ((reached_strands owned.1 owned.2.2.1).2.2 x (List.mem_of_find?_eq_some running)).redirect
     unfold Strand.reach
     split <;> exact none_
-  obtain ⟨z, target, targets, written⟩ : ∃ z target, atomicTargets t.stmt = [(z, target)] ∧
-      ∃ a ∈ RowEvent.accesses evs, a.kind ≠ .read ∧ a.place = Place.binding f.act (binderName z (f.point.pos ++ [0])) := by
+  have written : ∀ a ∈ RowEvent.accesses evs, a.kind = .write → BoundAt f t a.place.root := by
     have row' : execRow x.reach (Code.rowAt (R.code src) f.point f.act) made'.store [] =
       .ok store evs (.atomicBegin o hd next) := row
-    have alone := ran_alone (R := w.realized src env entryStart received) ready running row' step (good n1 reach1).1
     rw [source _ _ _ _ _ _ row'] at row'
-    obtain ⟨_, _, ⟨z, target, targets, rfl, _⟩, written⟩ :=
-      binds_writes plain (atomicRow_binds found caller stands kind phase) row' alone
-    exact ⟨z, target, targets, written⟩
+    obtain ⟨_, ⟨_, _, _, _, _, named⟩, writes, _⟩ :=
+      binds_ran plain (atomicRow_binds found caller stands kind phase) row'
+    intro a mem hw
+    rcases writes a mem hw with no | ⟨v, hv⟩
+    · cases no
+    obtain ⟨z, hz, eq⟩ := (named _ hv).1
+    exact ⟨z, hz, congrArg Place.root eq⟩
   have hfrom : (w.realized src env entryStart received).StepFrom made' s x n1 :=
-    ⟨owned, run.agree, running, step, run.share, run, (good n1 reach1).1.2.2.2.2⟩
+    ⟨owned, run.agree, running, step, run.share, run, (h.suffix ex sub1).edge reach step⟩
   obtain ⟨kept, binds⟩ := begin_keeps hfrom ran.owes ran.mode ran.frames row written
   obtain ⟨holds, ⟨st1, found1, holds1⟩, new, trace, refs⟩ :=
     begins_added (ExitHistory.recording owned) ready running row step
   obtain ⟨stored, st1', callers1, found1', going1, pend1, mode1, frames1⟩ := begins_after ready running row step
   obtain rfl := Option.some.inj (found1.symm.trans found1')
-  obtain ⟨_, since, more, trace', quiet⟩ := waiting_since (R := w.realized src env entryStart received) good found1 going1
-    pend1 mode1 frames1 prior m ex sub1 fun n rest sub' longer k =>
+  obtain ⟨_, since, more, trace', quiet⟩ := waiting_since (R := w.realized src env entryStart received) found1 going1
+    pend1 mode1 frames1 prior m ex h.landed sub1 fun n rest sub' longer k =>
       idle n rest (sub'.trans (List.suffix_cons _ _)) (by simp only [List.length_cons] at longer; omega) k
   rw [holds1] at since
-  refine ⟨x, z, target, running, holds, ran.frames, ran.mode, ran.owes, phase, kind, targets,
+  refine ⟨x, running, holds, ran.frames, ran.mode, ran.owes, phase, kind,
     ⟨fun r hr => (since.root r hr.1).trans (by rw [stored]; exact kept.root r hr.2),
       fun a n hr => (since.act a n hr.1).trans (by rw [stored]; exact kept.act a n hr.2)⟩,
     new ++ more, ?_, fun e mem q ts b bind a own y at_ => ?_⟩

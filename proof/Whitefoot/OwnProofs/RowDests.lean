@@ -215,7 +215,7 @@ private theorem target_origin (d : RowDone C P Ty) {row : List RowEntry} {q : Pl
     have binder : y ∈ d.b.atomicBinders := state y ((Joins.known_root l).symm.trans root)
     obtain ⟨ks, bound⟩ := bound
     refine .statement y binder o proot ⟨ks, WriteSource.binder_start d.toRowRun binder ?_ d.finalBoundary bound⟩
-    intro z g begins
+    intro _ z g begins
     have only := d.toRowRun.atomic_only begins
     rw [only] at last
     simp at last

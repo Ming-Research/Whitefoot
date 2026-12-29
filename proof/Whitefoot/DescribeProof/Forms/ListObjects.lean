@@ -149,7 +149,7 @@ theorem slot_separate (premises : DescribePremises w permits src env start recei
       rw [targets]
       exact List.mem_append_left _ hq
     · exact List.mem_append_right _ hq
-  · have un := row_unreferred premises plain row reserved (s := s) (act := f.act)
+  · have un := row_unreferred premises.static plain row reserved (s := s) (act := f.act)
     rwa [afterRow_events] at un
   · obtain ⟨r', mem', eq⟩ := rootless_roots rootless st0 r mem
     rw [← eq, places] at at_
@@ -174,7 +174,8 @@ theorem handle_taken (premises : DescribePremises w permits src env start receiv
     (valid : ValidAs m s f.readAct events (st0.applyAll acts) a) :
     ObjectTaken R src m prior s f st0 inputs m1 next (acts ++ [.own x ty]) a
       (FromKnown (st0.applyAll acts) (.own x ty) a a held x (.owned (.handle o))) ∧ EndsQuiet m m1 s events := by
-  have plain := machine_plain premises free reach
+  have plain := machine_plain premises.static
+      (fun u source before step => premises.contexts.places u m source before (free u before) step) reach
   unfold HandleRow at row
   dsimp only at row
   rw [here.own] at row content

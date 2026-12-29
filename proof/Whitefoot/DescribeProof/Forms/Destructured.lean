@@ -266,10 +266,10 @@ theorem destructure_takes (row : AtRow R src env entryStart m prior s f st0 stra
     (binds : ∀ tag fields,
       (R.params src).callee (R.source src) (namedType fuel pi.stmt.kids) = .construction tag fields →
       fieldsBound pi.stmt.kids ≠ [] → (∀ x ∈ fieldsBound pi.stmt.kids, x.1 ∈ fields) ∧
-        ∃ t, rd.exprTy (placeExpr p) = some t ∧ StructRead (R.setting src) t tag fields)
+        ∃ t, PlaceNamed R src f st0 rd fuel p (firstName pos "value") t ∧ StructRead (R.setting src) t tag fields)
     (plain : hasLeaf pi.stmt.kids "move" = true → ∀ acts q root,
-      placeActs rd (firstName pos "value") fuel p = some (acts, q) → q.root = some root →
-        (st0.applyAll acts).formal? root = none)
+      placeActs rd (firstName pos "value") fuel p = some (acts, q) → OnEdge R src f st0 acts →
+        q.through = none → q.root = some root → (st0.applyAll acts).formal? root = none)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   rcases apart_edges (prm := R.params src) (sp := R.stateParams src) (src := R.source src) (fn := fn) (name := name)
@@ -356,7 +356,7 @@ theorem destructure_takes (row : AtRow R src env entryStart m prior s f st0 stra
     rw [readsAre]
     exact edgeE
   refine does_parts row.atReads reads found got whole (xs := zs.map part) (fun y mem => ?_) (fun some_ => ?_) ended
-    (fun moved root atRoot => plain moved acts q root gives atRoot) edgeP stood' ?_
+    (fun moved direct root atRoot => plain moved acts q root gives edgeV.before direct atRoot) edgeP stood' ?_
   · obtain ⟨z, inside, eq⟩ := List.mem_map.1 mem
     rw [← eq, isPart]
     exact (each z inside).1
@@ -365,8 +365,9 @@ theorem destructure_takes (row : AtRow R src env entryStart m prior s f st0 stra
       intro nil
       rw [List.map_eq_nil_iff.1 nil] at some_
       exact some_ rfl
-    obtain ⟨_, t, typed, struct⟩ := binds tag fields type bound
-    refine ⟨t, typed, fun y mem => ?_⟩
+    obtain ⟨_, t, named, struct⟩ := binds tag fields type bound
+    refine ⟨t, readAs_of whole (by simp only [State.actsFormed, formedV, Bool.and_true])
+      (named fuel acts q value (Nat.le_refl _) gives whole edgeV), fun y mem => ?_⟩
     obtain ⟨z, inside, eq⟩ := List.mem_map.1 mem
     obtain ⟨i, at_⟩ := index z inside
     rw [← eq, isPart]

@@ -222,7 +222,7 @@ private def uses (owner other : String) (path : List (StepR T)) (e : Ev T) (r : 
 #guard uses "es" "es2" [.field 0] (.selectRef (via "r") 0 [("s", 0)])
 #guard uses "flag" "flag2" [.field 0] (.branch (via "r"))
 #guard uses "hs" "hs2" [.field 1] (.handle "h" (via "r"))
-#guard uses "hs" "hs2" [.field 1] (.atomicBegin "st" (via "r") [])
-#guard uses "hs" "hs2" [.field 1] (.atomicBegin "st" (at_ "hs" [.field 1]) [via "r"])
+#guard uses "hs" "hs2" [.field 1] (.atomicBegin "st" (via "r") {})
+#guard uses "hs" "hs2" [.field 1] (.atomicBegin "st" (at_ "hs" [.field 1]) { guard := [via "r"] })
 
 end ReferenceTable

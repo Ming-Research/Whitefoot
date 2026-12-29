@@ -1,0 +1,13 @@
+fn once() -> r: u8 pure {
+  doc "Takes the value it placed.";
+  let w = slots_new::<u8, 1>();
+  place_back(window: &w, value: 7_u8);
+  let x = take_back(window: &w);
+  invariant same: x == 7_u8;
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "Ends with success.";
+  return std::process::exit_status(code: 0_u8);
+}

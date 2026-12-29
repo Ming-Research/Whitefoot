@@ -124,7 +124,7 @@ theorem hold_keeps (premises : DescribePremises w permits program env start rece
     st1.goesOn = some { f with point := { f.point with phase := 20 + 2 * i + 1 } } ∧
       Earlier f.readAct i m.store (m1.store.emptied st1.owedPlaces) := by
   have jumps : PlainJump R program m f strand :=
-    fun _ _ _ jump => here.ordinary premises free reach
+    fun _ _ _ jump => here.ordinary_step premises free reach
       ((stepBy_started (R.started program start received) env m s).trans step) jump
   have phase := (stage_phase stageAt).2
   unfold leavePhase at phase
@@ -151,8 +151,9 @@ theorem hold_keeps (premises : DescribePremises w permits program env start rece
   | none => rw [remains] at run; cases run
   | some left =>
     rw [remains] at run
-    obtain ⟨rfl, same⟩ := holds_slots held clean.scope straight (machine_plain premises free reach).store run
-    have recording := ExitHistory.recording (Others.owned_reached premises free reach).1
+    obtain ⟨rfl, same⟩ := holds_slots held clean.scope straight (machine_plain premises.static
+      (fun u source before step => premises.contexts.places u m source before (free u before) step) reach).store run
+    have recording := ExitHistory.recording (premises.runsAt free reach).owned.1
     obtain ⟨st, callers, at_, mode, frames, pending, store, _⟩ := exit_step recording here.ready here.at_ ran step
     obtain rfl := Option.some.inj (found.symm.trans at_)
     refine ⟨by unfold Strand.goesOn; rw [mode, frames]; rfl, ?_⟩

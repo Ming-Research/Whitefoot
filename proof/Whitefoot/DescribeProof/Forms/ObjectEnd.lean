@@ -36,9 +36,8 @@ theorem step_from {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     {strand : Strand SourcePt} (at_ : m.strand? s = some strand)
     (step : stepBy (R.started src entryStart received) env m s = some m1) :
     (w.realized src env entryStart received).StepFrom m s strand m1 := by
-  obtain ⟨reached, run⟩ := Others.owned_reached h free reach
-  have next := (Others.owned_reached h free (Reaches.tail (s := StepSource.strand s) reach step)).1
-  exact ⟨reached, run.agree, at_, step, run.share, run, next.2.2.2.2⟩
+  exact DescribeProof.RootsLive.step_from
+    (h.runsAt free (Reaches.tail (s := StepSource.strand s) reach step)).landed reach at_ step
 
 /-- A ready strand's frame runs. -/
 theorem ready_running
@@ -265,7 +264,7 @@ theorem created_taken {k : ObjKind} {w : Witness R} {permits : HostPermits}
   have unnamed : ∀ r v ts, a.store.root? r = some v → v.targets = some ts →
       ExitFacts.rootsOf ts v.support (· ≠ k.root (f.origin, (m.counts f.origin).creations)) :=
     fun _ _ _ there targets => StackOrder.unmade_after (k := k) hfrom.1 (made_absent (f := f) hfrom) run row
-      (fun _ _ e => nomatch e) there targets
+      (fun _ _ _ e => nomatch e) there targets
   obtain ⟨a1, out, along1, same, history, stored⟩ := arrives_created writes ready at_ along edge formed reads (typed _)
     valid refs unnamed binding place put trace
   have apart := object_apart k within (others.apart s f strand callers _ at_ frames (Hold.unheld hfrom.1 at_ f.origin) st0

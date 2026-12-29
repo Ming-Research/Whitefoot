@@ -36,4 +36,17 @@ example : ¬ (Held.ref slot).Plain := by
 #guard passed (.range localPlace.run [slot]) == []
 #guard passed (.range localPlace.run [localPlace] [slot]) == []
 
+-- A later key alone can disqualify a reference. The other bindings
+-- still pass in order, including a range with no elements [REF-4].
+private def mixed (key : Place) : List (String × Held) :=
+  [("first", .ref localPlace), ("middle", .ref localPlace [localPlace, key]),
+   ("last", .range localPlace.run [])]
+
+private def launchRefs (rs : List (String × Held)) :=
+  ({ fn := "main", pos := [0], caller := some (.launch none rs none) } : SourcePt).refs
+
+#guard launchRefs (mixed localPlace) == mixed localPlace
+#guard launchRefs (mixed (Place.binding ([], 0) "%outcome@1")) ==
+  [("first", Held.ref localPlace), ("last", Held.range localPlace.run [])]
+
 end Probe.LaunchReferences

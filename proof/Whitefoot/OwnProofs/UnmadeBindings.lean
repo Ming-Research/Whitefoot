@@ -9,7 +9,7 @@ too, of a root that no longer holds its reference as well. A step binds what its
 row records or what the row's control passes to the activation it begins
 (`FrameSteps.step_binds`), and neither names an object without a record
 (`StackOrder.unnamedRecords`, `StackOrder.unnamedArgs`). A row that begins an
-atomic statement binds the state of its object, which has a record.
+atomic statement binds the states of its objects, which have records.
 -/
 
 namespace Kernel
@@ -29,7 +29,7 @@ variable {k : ObjKind}
 /-- A row that begins no atomic statement on it leaves the object unbound. -/
 private theorem row_unbound (reach : R.ReachedWith K m) (absent : ∀ n, K n → n.obj? o = none)
     (before : Unbound k o m.trace) {s : StrandId} (run : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok t evs ctl) (other : ∀ hd n, ctl ≠ .atomicBegin o hd n) :
+    (res : R.result m st f = .ok t evs ctl) (other : ∀ o' hd n, ctl = .atomicBegin o' hd n → o ∉ hd.held o') :
     Unbound k o (m.afterRow s t evs).trace := by
   intro r i ts b last
   have recorded := last
@@ -41,13 +41,13 @@ private theorem row_unbound (reach : R.ReachedWith K m) (absent : ∀ n, K n →
     | refBind r' ts' b' =>
       simp only [RowEvent.toEvKind, EvKind.refBind.injEq] at eq
       obtain ⟨rfl, rfl, rfl⟩ := eq
-      rcases unnamedRecords (k := k) reach absent run res other mem with apart | ⟨o', hd, n, begins, state⟩
+      rcases unnamedRecords (k := k) reach absent run res other mem with apart | ⟨o', hd, n, begins, i, held, state⟩
       · exact apart
       · obtain ⟨j, _, logged, _⟩ := recordedAfter reach run res _ _ _ state rfl
         have same := Option.some.inj (last.symm.trans logged)
         obtain ⟨targets, support⟩ := Prod.mk.inj (Prod.mk.inj same).2
         rw [targets, support]
-        have apart : o' ≠ o := fun same => other hd n (by rw [begins, same])
+        have apart : i ≠ o := fun same => other o' hd n begins (same ▸ held)
         refine ⟨?_, fun q hq => by simp [RefSupport.places, Held.support, Held.base, Held.selectors] at hq⟩
         intro q hq
         rw [List.mem_singleton.mp hq]
@@ -87,7 +87,8 @@ theorem unmade_last (h : R.Reached m) (absent : m.obj? o = none) {r : Root} {i :
     · obtain rfl := Option.some.inj step
       rcases FrameSteps.step_binds (n := z) reach hs last with old | ⟨st, f, u, es, ctl, run, res, begun, new⟩
       · exact before r i ts b old
-      · have other : ∀ hd n, ctl ≠ .atomicBegin o hd n := fun hd n eq => begun o hd n eq reach.known
+      · have other : ∀ o' hd n, ctl = .atomicBegin o' hd n → o ∉ hd.held o' :=
+          fun o' hd n eq held => begun o' hd n eq o held reach.known
         rcases new with row | ⟨args, begins, v, mem, targets, rfl⟩
         · exact row_unbound reach none_ before run res other r i ts b row
         · exact unnamedArgs reach none_ run res begins mem targets
@@ -98,7 +99,7 @@ theorem unmade_last (h : R.Reached m) (absent : m.obj? o = none) {r : Root} {i :
 /-- Nor does one of the trace after a row that begins no atomic statement on it. -/
 theorem unmade_last_after (h : R.Reached m) (absent : m.obj? o = none) {s : StrandId}
     (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok t evs ctl)
-    (other : ∀ hd n, ctl ≠ .atomicBegin o hd n) {r : Root} {i : Nat} {ts : List Place} {b : RefSupport}
+    (other : ∀ o' hd n, ctl = .atomicBegin o' hd n → o ∉ hd.held o') {r : Root} {i : Nat} {ts : List Place} {b : RefSupport}
     (last : lastBind (m.afterRow s t evs).trace r = some (i, ts, b)) :
     ExitFacts.rootsOf ts b (· ≠ k.root o) :=
   row_unbound (passed_absent h absent) (fun _ eq => eq)

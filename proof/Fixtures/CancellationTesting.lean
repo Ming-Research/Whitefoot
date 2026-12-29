@@ -48,7 +48,7 @@ def cancelState := further "CancelWatch" "SharedRead<CancelState>" "SharedRead<C
 def cancelFire (param : T := "CancelSource") : Body T :=
   { params := [("source", param, .ref)], locals := [("v", "CancelState", .ref)], row := [rowReads "source"],
     nodes := [
-      nd [.atomicBegin "v" (held "source") []] [1],
+      nd [.atomicBegin "v" (held "source") {}] [1],
       nd [.assign (via "v" [.field 0]) (.leaf (lit (bool true))), .scopeExit []] [2],
       nd [.atomicEnd "v"] [3],
       nd [.scopeExit [["v"]]] [4],
@@ -96,7 +96,7 @@ def waits (fires : Bool := true) (closeWatch := close "CancelWatch") : Lowered :
           nd [.call 6 [.own (mv (B "source"))] [] [] false] [4],
           nd [.start 8 [mv (B "other")] none] [5],
           nd [.call 4 [.ref (B "watch")] [] ["view"] false] [6],
-          nd [.atomicBegin "s" (B "view") [via "s" [.field 0]]] [7],
+          nd [.atomicBegin "s" (B "view") { guard := [via "s" [.field 0]] }] [7],
           nd [.atomicEnd "s"] [8],
           nd [.scopeExit [["s"]]] [9],
           nd [.join] [10],
@@ -117,7 +117,7 @@ def never (fired : Bool) : Lowered :=
           nd [.call 8 [] [] ["watch"] false] [1],
           nd [.call 4 [.ref (B "watch")] [] ["view"] false] [2],
           nd [.call 7 [.own (mv (B "watch"))] [] [] false] [3],
-          nd [.atomicBegin "s" (B "view") [via "s" [.field 0]]] [4],
+          nd [.atomicBegin "s" (B "view") { guard := [via "s" [.field 0]] }] [4],
           nd [.atomicEnd "s"] [5],
           nd [.scopeExit [["s"]]] [6],
           nd [.scopeExit [["view"]]] [7],

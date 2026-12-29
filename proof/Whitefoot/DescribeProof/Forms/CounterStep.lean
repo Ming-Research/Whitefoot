@@ -179,8 +179,9 @@ theorem for_next_takes (row : AtRow R src env entryStart m prior s f st0 strand 
     (plain : st0.formal? (binderName x (pos ++ [0])) = none)
     (type : ∀ ty, (R.stateParams src).litTy (.int 64 false 1) = some ty → ∀ ver,
       st0.rootVer (binderName x (pos ++ [0])) = some ver → st0.tyOf ver = some ty)
-    (counts : ∀ i, a.store.get? (Place.binding f.readAct (binderName x (pos ++ [0]))) =
-      some (.owned (.int 64 false i)) → IntTy.u64.mem i = true)
+    (counts : ∀ i ver, st0.rootVer (binderName x (pos ++ [0])) = some ver →
+      a.store.get? (Place.binding f.readAct (binderName x (pos ++ [0]))) = some (.owned (.int 64 false i)) →
+        IntTy.u64.mem i = true)
     (spare : Spare R src m f strand) (unnamed : ∀ r ∈ st0.roots, r.1 ≠ displacedName)
     (defined : ¬ R.SiteReached src)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 3, none⟩ pi acc a held) :
@@ -250,11 +251,11 @@ theorem for_next_takes (row : AtRow R src env entryStart m prior s f st0 strand 
     · exact fun _ => does_outside fun owner => absurd owner (by decide +kernel)
     rename_i i
     intro stood
-    have low := counts i got
     obtain ⟨_, ver, at_ver⟩ := read_version (st := st0) (name := n1) (root := root) (by
       have parts := formed2.1
       simp only [State.actsFormed, Bool.and_eq_true] at parts
       exact parts.1)
+    have low := counts i ver at_ver got
     have fits : (R.setting src).typed (.int 64 false i) ty = true := by
       obtain ⟨v, _, covers⟩ := begun.along.admits
       rw [← begun.along.begins] at covers

@@ -1,4 +1,5 @@
 import Whitefoot.LaunchPlacesProof
+import Whitefoot.RootNames
 import Whitefoot.ReferenceLedger
 
 /-!
@@ -45,67 +46,10 @@ store names (`withSteps_element`).
 
 namespace Kernel
 
-/-! ## The store as a member's frame names it -/
-
-/-- Exchange activation `act` with `owner n` in each binding named `n`. -/
-def swapOwner (act : ActId) (owner : String → ActId) : Root → Root
-  | .binding a n =>
-    if a = act then .binding (owner n) n else if a = owner n then .binding act n else .binding a n
-  | r => r
-
-theorem swapOwner_twice (act : ActId) (owner : String → ActId) (r : Root) :
-    swapOwner act owner (swapOwner act owner r) = r := by
-  cases r with
-  | binding a n =>
-    by_cases h : a = act
-    · subst h
-      by_cases e : owner n = a <;> simp [swapOwner, e]
-    · by_cases e : a = owner n
-      · subst e
-        simp [swapOwner, h]
-      · simp [swapOwner, h, e]
-  | _ => rfl
-
-/-- A place under a root's other name. -/
-def Place.renamed (g : Root → Root) (p : Place) : Place := { p with root := g p.root }
-
-/-- What a root holds, each place it names under its root's other name. -/
-def Held.renamed (g : Root → Root) : Held → Held
-  | .owned v => .owned v
-  | .ref p ks => .ref (p.renamed g) (ks.map (·.renamed g))
-  | .range b es ks => .range ⟨b.toPlace.renamed g, b.keyed⟩ (es.map (·.renamed g)) (ks.map (·.renamed g))
-
-/-- A store with its roots under other names. -/
-def Store.renamed (g : Root → Root) (s : Store) : Store :=
-  { s with roots := s.roots.map fun x => (g x.1, x.2.renamed g) }
-
-theorem Place.renamed_overlaps {g : Root → Root} (inverse : ∀ r, g (g r) = r) {x y : Place}
-    (h : (x.renamed g).overlaps (y.renamed g) = true) : x.overlaps y = true := by
-  have same : ∀ {a b : Place}, (a.renamed g).covers (b.renamed g) = true → a.covers b = true := by
-    intro a b h
-    simp only [Place.covers, Place.renamed, Bool.and_eq_true, beq_iff_eq] at h ⊢
-    exact ⟨by rw [← inverse b.root, h.1, inverse], h.2⟩
-  simp only [Place.overlaps, Bool.or_eq_true] at h ⊢
-  exact h.imp same same
-
-theorem Place.renamed_covers {g : Root → Root} {x y : Place} (h : x.covers y = true) :
-    (x.renamed g).covers (y.renamed g) = true := by
-  simp only [Place.covers, Place.renamed, Bool.and_eq_true, beq_iff_eq] at h ⊢
-  exact ⟨by rw [h.1], h.2⟩
-
-/-- The activation that holds the binding `n`, as a frame of activation `act`
-names it: that of the member it stands in, for one declared outside, or for the
-reference a parameter declared outside was given (`entryName`), but its own for
-a reference variable the member was given the value of. -/
-def ownerOf (inside : Option MemberAt) (act : ActId) (n : String) : ActId :=
-  match inside with
-  | none => act
-  | some w => if w.given.contains n then act else ((w.outer.find? fun e => e.1 == n || entryName e.1 == n).map (·.2)).getD act
-
 /-- The launching machine's store with its roots named as the launching frame
 names them. -/
 def launchStore (m : Machine SourcePt) (f : Frame SourcePt) : Store :=
-  m.store.renamed (swapOwner f.act (ownerOf f.point.inside f.act))
+  m.store.renamed (swapOwner f.act (homeIn f.point.inside f.act))
 
 /-! ## The values of a member's offsets -/
 
@@ -311,8 +255,8 @@ noncomputable def siteReading (c : Started SiteCode) (env : Env) : LaunchReading
   joined _ _ := joinSides
   targets m₀ f t := headerTarget (launchLedger c env m₀ f) (launchStore m₀ f) f.act t.2
   store := launchStore
-  place pt act p := p.renamed (swapOwner act (ownerOf pt.inside act))
-  keeps pt act _ _ h := Place.renamed_overlaps (swapOwner_twice act (ownerOf pt.inside act)) h
+  place pt act p := p.renamed (swapOwner act (homeIn pt.inside act))
+  keeps pt act _ _ h := Place.renamed_overlaps (swapOwner_twice act (homeIn pt.inside act)) h
   covers _ _ _ _ h := Place.renamed_covers h
 
 theorem siteCells_lawful : LawfulCells siteCells := by
@@ -404,14 +348,17 @@ makes its access (`pairMerged`), which the runs of the symbolic code describe
 the two runs stands where its access is made (`SiteValue`). The second is what
 those states say of values that [STATE-3] makes one; `SiteValue.same` proves it
 of an offset the launch itself gives. -/
-def SiteAnswersHold (c : Started SiteCode) (env : Env) : Prop :=
-  ∀ m₀ f, LaunchingAt c env m₀ f → ∀ p q ask l l' v v',
+def SiteAnswersHoldAt (c : Started SiteCode) (env : Env) (m₀ : Machine SourcePt) (f : Frame SourcePt) : Prop :=
+  ∀ p q ask l l' v v',
     (siteReading c env).Compared c.code.judges m₀ f p q ask l l' v v' →
       (∀ x : Query String, x.isApart = false →
         siteAnswers (memberReads c.code.base.params c.code.base.source) ask p q x = true →
           (siteReading c env).Holds m₀ f (joinSides v v') x) ∧
       (∀ i j, (c.code.same p q)[j]? = some (some i) → v (.at i) = v' (.at j)) ∧
       siteNever (memberReads c.code.base.params c.code.base.source) ask p q = false
+
+def SiteAnswersHold (c : Started SiteCode) (env : Env) : Prop :=
+  ∀ m₀ f, LaunchingAt c env m₀ f → SiteAnswersHoldAt c env m₀ f
 
 /-- An offset that two places both have, where neither member reads it, has one
 number for two members of one launch. -/
@@ -426,9 +373,9 @@ function's row names, one by a write (`rowSeparates`), are apart where they
 stand. Every caller proved it of the paths [EFF-5, OWN-7]. `RowApartHoldsAt`
 says it at every running frame of every machine, the launching one among them,
 for the values of one frame; here the two members have values of their own.
-#1967 proves it from there. -/
-def SiteParametersApart (c : Started SiteCode) (env : Env) : Prop :=
-  ∀ m₀ f, LaunchingAt c env m₀ f → ∀ p q ask l l' v v',
+The comparison at the field prefixes suffices (LaunchRows.lean). -/
+def SiteParametersApartAt (c : Started SiteCode) (env : Env) (m₀ : Machine SourcePt) (f : Frame SourcePt) : Prop :=
+  ∀ p q ask l l' v v',
     (siteReading c env).Compared c.code.judges m₀ f p q ask l l' v v' →
       rowSeparates c.code.base.source p q = true →
       (siteReading c env).Stands m₀ f v l.duringCall → (siteReading c env).Stands m₀ f v' l'.duringCall →
@@ -436,22 +383,31 @@ def SiteParametersApart (c : Started SiteCode) (env : Env) : Prop :=
         (l'.mapSyms (siteSide (c.code.same p q) true))
       (siteReading c env).Holds m₀ f (joinSides v v') (.apart ps.1 ps.2)
 
+def SiteParametersApart (c : Started SiteCode) (env : Env) : Prop :=
+  ∀ m₀ f, LaunchingAt c env m₀ f → SiteParametersApartAt c env m₀ f
+
 /-- The references a launching frame names are well formed (#814). -/
 def SiteReferencesHold (c : Started SiteCode) (env : Env) : Prop :=
   ∀ m₀ f, LaunchingAt c env m₀ f → heldWellFormed ((siteReading c env).store m₀ f) f.act = true
+
+theorem siteCode_launchFactsAt {c : Started SiteCode} {env : Env} {m₀ : Machine SourcePt} {f : Frame SourcePt}
+    (answers : SiteAnswersHoldAt c env m₀ f) (parameters : SiteParametersApartAt c env m₀ f)
+    (references : heldWellFormed (launchStore m₀ f) f.act = true) :
+    LaunchFactsHoldAt c.code.judges (siteReading c env) m₀ f := by
+  refine ⟨siteCells_lawful, fun p q ask l l' v v' compared =>
+      ⟨fun s _ => joinSides_first _ v v' s,
+        fun s _ => joinSides_second (answers p q ask l l' v v' compared).2.1 s⟩,
+    fun p q ask l l' v v' compared => (answers p q ask l l' v v' compared).1,
+    fun p q ask l l' v v' compared => (answers p q ask l l' v v' compared).2.2, ?_,
+    references⟩
+  intro p q ask l l' v v' compared _ _ answered stands stands'
+  exact parameters p q ask l l' v v' compared answered.answer stands stands'
 
 theorem siteCode_launchFacts {c : Started SiteCode} {env : Env} (answers : SiteAnswersHold c env)
     (parameters : SiteParametersApart c env) (references : SiteReferencesHold c env) :
     LaunchFactsHold c env c.code.judges (siteReading c env) := by
   intro m₀ f launching
-  refine ⟨siteCells_lawful, fun p q ask l l' v v' compared =>
-      ⟨fun s _ => joinSides_first _ v v' s,
-        fun s _ => joinSides_second (answers m₀ f launching p q ask l l' v v' compared).2.1 s⟩,
-    fun p q ask l l' v v' compared => (answers m₀ f launching p q ask l l' v v' compared).1,
-    fun p q ask l l' v v' compared => (answers m₀ f launching p q ask l l' v v' compared).2.2, ?_,
-    references m₀ f launching⟩
-  intro p q ask l l' v v' compared _ _ answered stands stands'
-  exact parameters m₀ f launching p q ask l l' v v' compared answered.answer stands stands'
+  exact siteCode_launchFactsAt (answers m₀ f launching) (parameters m₀ f launching) (references m₀ f launching)
 
 /-- What the judges of a source's sites separate at a launch is apart, for a
 run, a counted loop and one with a certificate, where the derivation's answers

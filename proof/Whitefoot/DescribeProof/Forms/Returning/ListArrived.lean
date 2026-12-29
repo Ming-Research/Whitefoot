@@ -31,8 +31,8 @@ private theorem entering_phase (h : DescribePremises w permits src env start rec
     {entry : SourcePt} (source : R.InSource src entry)
     (enters : (∃ args dests resume, ctl = .call entry args dests resume) ∨
       ∃ args dest next walk, ctl = .start entry args dest next walk) : entry.phase = 0 := by
-  have caller := Others.ready_plain h free (newest_reached ex) row.ready
-  obtain ⟨_, st0, _, state⟩ := EntryRows.ready_state h covered described row.ready
+  have caller := Others.ready_plain (h.runsAt free (newest_reached ex)) row.ready
+  obtain ⟨_, st0, _, state⟩ := EntryRows.ready_state h.static covered described row.ready
     (SiteCode.has_of_ran h.contexts.sites caller row.ran)
   have zero : ∀ {name}, EntryOf (R.params src) (R.source src) g.point.fn entry name → entry.phase = 0 := by
     rintro name (⟨k, _, at_, _⟩ | ⟨offset, t, there, kind, _⟩)
@@ -67,8 +67,8 @@ theorem first_phase (h : DescribePremises w permits src env start received)
   | cons made earlier =>
     have ex := (execution_tail so.execution).2
     have described : R.Described src env start (made :: earlier) := so.before _ (List.suffix_refl _)
-    have began := first_began h free so.execution ready
-      (fun n later sub => EntryRows.never_tails h covered free (execution_suffix _ n later ex sub)
+    have began := first_began (h.lands free so.execution) so.execution ready
+      (fun n later sub => EntryRows.never_tails ((h.lands free so.execution).earlier so.execution sub) covered
         (so.before _ sub)) first
     cases began with
     | call row _ _ => exact entering_phase h covered free ex described row source (.inl ⟨_, _, _, rfl⟩)
@@ -94,13 +94,14 @@ private theorem header_row {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree
     have row : (R.code src).rowAt g.point g.act = (R.code src).plainRow g.point g.act := by
       simp only [SiteCode.rowAt, site, here.caller]
     have leave : (g.point.phase == runLeavePhase) = false := by rw [phase]; rfl
+    have resume : (g.point.phase == loopLaunchPhase) = false := by rw [phase]; rfl
     cases header : (g.point.phase == 2 && (R.code src).isLoop g.point.fn g.point.pos) with
     | false =>
       right
       rw [row]
       show (R.code src).plainRow g.point g.act =
         sourceRowOf (R.code src).base.params (R.code src).base.source posInfo g.point g.act
-      simp only [SiteCode.plainRow, found, header, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      simp only [SiteCode.plainRow, found, header, leave, resume, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
     | true =>
       left
       obtain ⟨z, mem, is⟩ := List.any_eq_true.1 (Bool.and_eq_true_iff.1 header).2
@@ -151,7 +152,7 @@ theorem arrival_stage (h : DescribePremises w permits src env start received)
         f.point = { g.point with phase := afterListed es.length i } ∧ ∃ v,
           Chosen (partMove? (scopeAt fn g.point.pos) (.node "return_stmt" [e])) second e v ∧
             Delivers (R.params src) (R.source src) g.point g.act v i f.point ctl) := by
-  have caller := Others.ready_plain h free (newest_reached so.execution) ready
+  have caller := Others.ready_plain (h.runsAt free (newest_reached so.execution)) ready
   have source : R.InSource src f.point := by
     show ((R.source src).fn? f.point.fn).isSome = true
     rw [fn_]
@@ -163,12 +164,12 @@ theorem arrival_stage (h : DescribePremises w permits src env start received)
   | some p =>
     obtain ⟨made, earlier, g, left, _⟩ := last_left so.execution last
     obtain ⟨_, strand, store, events, ctl, _, _, _, running, row, goes⟩ :=
-      next_point h free so.execution ready arrives left
+      next_point (h.lands free so.execution) so.execution ready arrives left
     have soMade := soFar_before so left.1
     have sourceG := SiteCode.has_of_ran h.contexts.sites
-      (Others.ready_plain h free (newest_reached soMade.execution) left.2.1) row
+      (Others.ready_plain (h.runsAt free (newest_reached soMade.execution)) left.2.1) row
     obtain ⟨strand', fnG, s0, st0, inputs, here⟩ :=
-      here_of h covered free soMade (so.before _ left.1) left.2.1 sourceG
+      here_of (h.runsAt free (newest_reached soMade.execution)) covered (so.before _ left.1) left.2.1 sourceG
     obtain rfl : strand' = strand := Option.some.inj (here.at_.symm.trans running)
     have called : CallRow R src prior s f.readAct made earlier g strand' store events ctl :=
       ⟨left.1, left.2.1, left.2.2.1, left.2.2.2, running, row⟩

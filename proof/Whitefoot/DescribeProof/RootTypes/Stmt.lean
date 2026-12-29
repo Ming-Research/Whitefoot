@@ -36,6 +36,8 @@ structure Returned (prm : RowParams) (sp : SourceStateParams σ) (src : Source) 
   listed : (testKind? s).getD s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true → ∀ dc,
     ((s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src caller (.node "expr" [c])) = some dc →
     ∀ t, dc.way = .target t → valueTy st (takenName pos) = some dc.decl.resultTy
+  named : (testKind? s).getD s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true →
+    ((s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src caller (.node "expr" [c])).isSome = true
 
 /-- What the row of a statement's tree `s` works from, at a state with the
 types `W` allows: `B` gives the types of the names it reads where it evaluates

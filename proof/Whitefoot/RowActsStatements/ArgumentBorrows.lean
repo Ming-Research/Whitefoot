@@ -115,7 +115,7 @@ def HeldPrefixBorrows {P : Type} (r : StrandReach) (prm : RowParams) (src : Sour
   ∀ before x a rest p keys u acc, held = before ++ (x, a) :: rest → borrowedOutright (atomExpr a) ≠ none →
     RowPrefix r start initial (.write (Place.binding act (binderName x pos)) (.ref p keys)
       (holdAll prm src act names fuel pos rest next)) u acc →
-    u.placeExists p = true
+    u.borrowedThere p = true
 
 /-- Each earlier direct borrow gives a place in the store of its own
 cut, with no completion required of the argument list (#2231). The first row

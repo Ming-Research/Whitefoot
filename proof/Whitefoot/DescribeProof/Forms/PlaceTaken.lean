@@ -198,9 +198,9 @@ theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 s
       ∃ last, ActsTaken (R.setting src) (st0.applyAll (done ++ [value])) mid b b first last)
     {xs : List (PartTaken (R.setting src))}
     (each : ∀ y ∈ xs, q.partRead y.name y.step = some y.act)
-    (type : xs ≠ [] → ∃ t, rd.exprTy (placeExpr p) = some t ∧ ∀ y ∈ xs, StepsTo (R.setting src) t v y.step y.index)
+    (type : xs ≠ [] → ∃ t, q.ReadAs (st0.applyAll done) t ∧ ∀ y ∈ xs, StepsTo (R.setting src) t v y.step y.index)
     {moved : Bool} {ends : List (Act (R.setting src))} (ended : EndsWhole moved q ends)
-    (plain : moved = true → ∀ root, q.root = some root → (st0.applyAll done).formal? root = none)
+    (plain : moved = true → q.through = none → ∀ root, q.root = some root → (st0.applyAll done).formal? root = none)
     (edge : OnEdge R src f st0 (done ++ value :: (mid ++ xs.map PartTaken.act) ++ ends)) {k : Held → Row SourcePt}
     {Post : Store → List RowEvent → Control SourcePt → Prop}
     (stood : Stood R src m s f st0 strand (taking moved place.place k) acc done b)
@@ -308,16 +308,16 @@ theorem does_parts_between (row : AtReads R src env entryStart m prior s f st0 s
   · have known : ((st0.applyAll done).rootVer root).isSome = true := by
       simp only [State.actsFormed, Bool.and_eq_true] at formedR
       exact (reading_inUse whole formedR.1 []).1.1 direct root atRoot
-    have plain0 := plain rfl root atRoot
+    have plain0 := plain rfl direct root atRoot
     obtain ⟨_, w0, holds0, covers0⟩ := acts_covered row.laws found.along.taken row.wellFormed
       (by
         obtain ⟨after, mem⟩ := edgeR.before
         exact row.formed _ after mem) found.along.admits
     have at_ : b.place root = some place.place := by
-      have is := ((found.is w0 holds0 covers0).1 root atRoot).1
+      have is := (((found.is w0 holds0 covers0).at_root atRoot).1 root atRoot).1
       rw [empty] at is
       exact whole_at covers0 plain0 is
-    have own := ((found.is w0 holds0 covers0).1 root atRoot).2 direct
+    have own := (((found.is w0 holds0 covers0).at_root atRoot).1 root atRoot).2 direct
     refine does_consumed row along1 edge own (fun w _ covers => whole_place covers ?_ ?_ at_) stood1
       fun h c out acc' got' along2 taken2 stood2 same => ?_
     · rw [quiet.formal?]
@@ -348,9 +348,9 @@ theorem does_parts (row : AtReads R src env entryStart m prior s f st0 strand fn
     {v : Owned} (got : b.store.get? place.place = some (.owned v)) {name : String} {value : Act (R.setting src)}
     (whole : q.reading name = some value) {xs : List (PartTaken (R.setting src))}
     (each : ∀ y ∈ xs, q.partRead y.name y.step = some y.act)
-    (type : xs ≠ [] → ∃ t, rd.exprTy (placeExpr p) = some t ∧ ∀ y ∈ xs, StepsTo (R.setting src) t v y.step y.index)
+    (type : xs ≠ [] → ∃ t, q.ReadAs (st0.applyAll done) t ∧ ∀ y ∈ xs, StepsTo (R.setting src) t v y.step y.index)
     {moved : Bool} {ends : List (Act (R.setting src))} (ended : EndsWhole moved q ends)
-    (plain : moved = true → ∀ root, q.root = some root → (st0.applyAll done).formal? root = none)
+    (plain : moved = true → q.through = none → ∀ root, q.root = some root → (st0.applyAll done).formal? root = none)
     (edge : OnEdge R src f st0 (done ++ value :: xs.map PartTaken.act ++ ends)) {k : Held → Row SourcePt}
     {Post : Store → List RowEvent → Control SourcePt → Prop}
     (stood : Stood R src m s f st0 strand (taking moved place.place k) acc done b)

@@ -197,7 +197,7 @@ theorem openAfter_stays : ∀ (evs : List (Ev Ty)) {x : String} {out : Option St
     subst keep
     exact openAfter_stays es (fun y hy => ok y (List.mem_cons_of_mem _ hy)) h2
 
-theorem begin_open {o out : Option String} {x : String} {p : RPlace Ty} {g : List (RPlace Ty)}
+theorem begin_open {o out : Option String} {x : String} {p : RPlace Ty} {g : AtomicHead Ty}
     (h : [Ev.atomicBegin x p g].foldlM (fun o e => Ev.openAfter o e) o = some out) :
     o = none ∧ out = some x := by
   cases o with
@@ -240,20 +240,20 @@ theorem label_binder (b : Body Ty) : ∀ n k, k < n → ∀ {x : String},
             rcases openAfter_from ni.evs oi hv with same | ⟨p, g, mem⟩
             · subst same
               exact label_binder b n i (by have := preds_lt hi; omega) hli
-            · exact List.mem_flatMap.mpr ⟨ni, List.mem_of_getElem? hni, List.mem_filterMap.mpr ⟨_, mem, rfl⟩⟩
+            · exact Body.mem_atomicBinders.mpr
+                ⟨ni, List.mem_of_getElem? hni, _, mem, Ev.target_begun x p g⟩
     · have none : b.opensOnEntry[k]? = none :=
         List.getElem?_eq_none_iff.mpr (by rw [opens_length]; exact hk)
       simp [labelAt, none] at h
 
 theorem atomic_of_binder {b : Body Ty} {x : String} (h : x ∈ b.atomicBinders) : b.hasAtomic = true := by
-  obtain ⟨node, hn, hx⟩ := List.mem_flatMap.mp h
-  obtain ⟨e, he, hb⟩ := List.mem_filterMap.mp hx
+  obtain ⟨node, hn, e, he, hx⟩ := Body.mem_atomicBinders.mp h
+  obtain ⟨_, _, _, _, rfl, _⟩ := Ev.begin_of_begun hx
   unfold Body.hasAtomic
   rw [List.any_eq_true]
   refine ⟨node, hn, ?_⟩
   rw [List.any_eq_true]
-  refine ⟨e, he, ?_⟩
-  cases e <;> simp_all
+  exact ⟨_, he, rfl⟩
 
 /-- A labelled node's events leave a statement open or closed. -/
 theorem closed_out {b : Body Ty} (closed : b.atomicsClosed = true) {j : Nat} {node : Node Ty}
@@ -348,7 +348,7 @@ strand and reached through a target of the holder, or a key set it depends
 on, rooted at the statement's binding. -/
 abbrev Src (d : RowRun C P Ty) (ts : List (Loc Ty)) (ds : List (SelectionDep Ty)) (o : ObjId) : Prop :=
   entryRecords d.m.trace d.f.act d.b o ∨
-    ∃ x, labelAt d.b d.j = some (some x) ∧ o ∈ d.st.holding ∧
+    ∃ x, isOpen d.b d.j x ∧ bindsHeld d.m.trace d.st.holding d.f.act x o ∧
       (Joins.Has (fun l => l.root = .state x) ts ∨ Joins.HasSet (fun l => l.root = .state x) ds)
 
 theorem src_mono (d : RowRun C P Ty) {ts ts' : List (Loc Ty)} {ds ds' : List (SelectionDep Ty)}
@@ -452,15 +452,19 @@ theorem running_label (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers :
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn)
   rw [d.body] at hb
   cases hb
-  rcases c with ⟨hA, _⟩ | ⟨_, hl, _⟩ | ⟨x, o, _, hl, _⟩
+  rcases c with ⟨hA, _⟩ | ⟨_, hl, _⟩ | ⟨x, _, hl, _⟩
   · rw [atomic] at hA
     cases hA
   · exact ⟨none, hl⟩
   · exact ⟨some x, hl⟩
 
-theorem begin_binder (d : RowWhole C P Ty) {x : String} {p : RPlace Ty} {g : List (RPlace Ty)}
+theorem begun_binder (d : RowWhole C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) {x : String} (hx : x ∈ e.begun) :
+    x ∈ d.b.atomicBinders :=
+  Body.mem_atomicBinders.mpr ⟨d.node, List.mem_of_getElem? d.atNode, e, he, hx⟩
+
+theorem begin_binder (d : RowWhole C P Ty) {x : String} {p : RPlace Ty} {g : AtomicHead Ty}
     (he : Ev.atomicBegin x p g ∈ d.node.evs) : x ∈ d.b.atomicBinders :=
-  List.mem_flatMap.mpr ⟨d.node, List.mem_of_getElem? d.atNode, List.mem_filterMap.mpr ⟨_, he, rfl⟩⟩
+  begun_binder d he (Ev.target_begun x p g)
 
 /-- A statement's binding is bound by no source of the body. -/
 theorem binder_unbound (d : RowWhole C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) {x : String}
@@ -489,6 +493,26 @@ theorem label_step (d : RowWhole C P Ty) {k : Nat} (edge : k ∈ d.node.succ ∨
   subst stays
   exact label_next closed edges atomic d.atNode edge hl ho
 
+/-- The same of each binding of the open statement. -/
+theorem open_step (d : RowWhole C P Ty) {k : Nat} (edge : k ∈ d.node.succ ∨ d.node.back = some k)
+    {x : String} (hx : isOpen d.b d.j x)
+    (nb : ∀ y p gs, Ev.atomicBegin y p gs ∉ d.node.evs) (ne : ∀ y, Ev.atomicEnd y ∉ d.node.evs) :
+    isOpen d.b k x :=
+  have ⟨t, hl, mem⟩ := hx
+  ⟨t, label_step d edge hl nb ne, mem⟩
+
+omit [DecidableEq Ty] in
+/-- A binding of an open statement is one of the body's. -/
+theorem open_binder {b : Body Ty} {j : Nat} {x : String} (h : isOpen b j x) : x ∈ b.atomicBinders :=
+  have ⟨_, hl, mem⟩ := h
+  Body.statementBinders_atomic (label_binder b (j + 1) j (Nat.lt_succ_self _) hl) mem
+
+omit [DecidableEq Ty] in
+/-- A node with no begin begins no statement with any binding. -/
+theorem none_begun {evs : List (Ev Ty)} (nb : ∀ y p gs, Ev.atomicBegin y p gs ∉ evs) (x : String) :
+    ∀ e ∈ evs, x ∉ e.begun :=
+  fun _ he => Ev.not_begun (fun y p gs eq => nb y p gs (eq ▸ he)) x
+
 end Row
 
 /-! ## The entry targets' records across a row that does not transfer -/
@@ -515,14 +539,14 @@ theorem last_append (r : Root) (s a : StrandId) :
     all_goals rfl
 
 /-- A statement's binding is no machine name. -/
-theorem binder_user (d : RowWhole C P Ty) {y : String} {q : RPlace Ty} {g : List (RPlace Ty)}
-    (he : Ev.atomicBegin y q g ∈ d.node.evs) : machineName y = false := by
+theorem binder_user (d : RowWhole C P Ty) {y : String} {e : Ev Ty} (he : e ∈ d.node.evs) (hy : y ∈ e.begun) :
+    machineName y = false := by
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
   have body := List.all_eq_true.mp names d.b (List.mem_of_getElem? d.body)
   have named := (Bool.and_eq_true_iff.mp body).2
   have src : y ∈ d.b.nodes.flatMap (·.evs.flatMap Ev.names) :=
     List.mem_flatMap.mpr ⟨d.node, List.mem_of_getElem? d.atNode,
-      List.mem_flatMap.mpr ⟨_, he, by simp [Ev.names]⟩⟩
+      List.mem_flatMap.mpr ⟨_, he, Ev.begun_names hy⟩⟩
   simpa using List.all_eq_true.mp named y (List.mem_append.mpr (.inr src))
 
 /-- A holder of the state on entry to the node is a declared reference
@@ -546,11 +570,50 @@ theorem no_entry_bind (d : RowWhole C P Ty) (x : String) (ts : List Place) (base
     have written := d.source_binding_written hb
     rw [← nameEq, Creation.entry_machine] at written
     contradiction
-  · obtain ⟨y, q, g, last, eq⟩ := atomicBindMatches_root other
+  · obtain ⟨y, e, last, begun, eq⟩ := atomicBindMatches_root other
     have nameEq := (Root.binding.inj eq).2
-    have user := binder_user d (Ev.mem_of_getLast? last)
+    have user := binder_user d (Ev.mem_of_getLast? last) begun
     rw [← nameEq, Creation.entry_machine] at user
     contradiction
+
+/-- An ordinary row records no binding of a statement's binding that its node
+does not begin. -/
+theorem no_binder_bind (d : RowWhole C P Ty) {x : String} (hx : x ∈ d.b.atomicBinders)
+    (nb : ∀ e ∈ d.node.evs, x ∉ e.begun) (ts : List Place) (base : RefSupport) :
+    RowEvent.refBind (.binding d.f.act x) ts base ∉ d.events := by
+  intro mem
+  have h := (stepLeaves_parts d.stepChecks.2).refBindsMatch
+  simp only [refBindsMatch, Bool.and_eq_true] at h
+  rcases matchRefRecords_origin h.2 mem with ⟨b, hb, eq, _⟩ | other
+  · have nameEq := (Root.binding.inj eq).2
+    have written : b.name ∈ d.node.evs.flatMap Ev.boundRefs := by
+      rw [← nodeCaptures_names d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input]
+      exact List.mem_map_of_mem (f := RefCapture.name) hb
+    rw [← nameEq] at written
+    obtain ⟨e, he, bound⟩ := List.mem_flatMap.mp written
+    exact binder_unbound d he hx bound
+  · obtain ⟨y, e, last, begun, eq⟩ := atomicBindMatches_root other
+    obtain rfl := (Root.binding.inj eq).2
+    exact nb e (Ev.mem_of_getLast? last) begun
+
+/-- A binding of the open statement names the same held object after a row
+that does not begin it. -/
+theorem binds_kept (d : RowWhole C P Ty) {x : String} (hx : x ∈ d.b.atomicBinders)
+    (nb : ∀ e ∈ d.node.evs, x ∉ e.begun) {held : List ObjId} {o : ObjId}
+    (h : bindsHeld d.m.trace held d.f.act x o) : bindsHeld (after d) held d.f.act x o := by
+  obtain ⟨mem, k, support, last⟩ := h
+  refine ⟨mem, k, support, ?_⟩
+  show lastBind (d.m.afterRow d.strand d.store d.events).trace _ = _
+  rw [RowKept.trace_after _ (ExitHistory.recording d.reached), last_append]
+  · exact last
+  · intro ts' b' mem
+    obtain ⟨ev, hev, he⟩ := List.mem_map.mp mem
+    cases ev with
+    | access a v => cases he
+    | refBind r ts'' b'' =>
+      simp only [RowEvent.toEvKind, EvKind.refBind.injEq] at he
+      obtain ⟨rfl, rfl, rfl⟩ := he
+      exact no_binder_bind d hx nb _ _ hev
 
 /-- An entry target's last record is the same after an ordinary row. -/
 theorem entry_kept (d : RowWhole C P Ty) {o : ObjId} (h : entryRecords d.m.trace d.f.act d.b o) :
@@ -722,17 +785,8 @@ theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
 
 omit [DecidableEq Ty] in
 theorem refWrites_mem {e : Ev Ty} {x : String} (h : x ∈ refWrites e) :
-    x ∈ e.boundRefs ∨ ∃ p gs, e = .atomicBegin x p gs := by
-  unfold refWrites at h
-  rcases List.mem_append.mp h with hb | ha
-  · exact .inl hb
-  · right
-    cases e
-    case atomicBegin y p gs =>
-      simp at ha
-      subst ha
-      exact ⟨p, gs, rfl⟩
-    all_goals simp at ha
+    x ∈ e.boundRefs ∨ x ∈ e.begun :=
+  List.mem_append.mp h
 
 omit [DecidableEq Ty] in
 theorem found_valid {hs : List (Holder Ty)} {r : String}
@@ -1452,9 +1506,10 @@ theorem unbound_input (d : RowRun C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
   have free : g'.name ∉ pre.flatMap refWrites := by
     intro mem
     obtain ⟨e0, he0, hw⟩ := List.mem_flatMap.mp mem
-    rcases refWrites_mem hw with bound | ⟨p0, gs0, rfl⟩
+    rcases refWrites_mem hw with bound | begun
     · exact lookup_bound d (List.mem_flatMap.mpr ⟨e0, he0, bound⟩) (by rw [gname]; exact look)
-    · have only := d.atomic_only (show Ev.atomicBegin g'.name p0 gs0 ∈ d.node.evs by
+    · obtain ⟨x0, p0, gs0, _, rfl, _⟩ := Ev.begin_of_begun begun
+      have only := d.atomic_only (show Ev.atomicBegin x0 p0 gs0 ∈ d.node.evs by
         rw [he]; exact List.mem_append_left _ he0)
       rw [only] at emem
       rw [List.mem_singleton.mp emem] at hx
@@ -1661,9 +1716,10 @@ theorem kept_step (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev T
   · have freeW : g.name ∉ [e].flatMap refWrites := by
       intro mem
       simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil] at mem
-      rcases refWrites_mem mem with bound | ⟨p0, gs0, rfl⟩
+      rcases refWrites_mem mem with bound | begun
       · exact free bound
-      · have only := d.atomic_only emem
+      · obtain ⟨x0, p0, gs0, _, rfl, _⟩ := Ev.begin_of_begun begun
+        have only := d.atomic_only emem
         have empty : pre = [] := by
           cases pre with
           | nil => rfl
@@ -1696,7 +1752,7 @@ targets lie in at the cut, an origin through its own targets. The node may go
 on after the cut. -/
 theorem boundary_src (d : RowRun C P Ty) (tin : TrackedIn d) {g : Holder Ty}
     (hg : g ∈ (d.captures d.node.evs).input.holders) (valid : g.invalid = none) (user : machineName g.name = false)
-    (notBinder : ∀ p gs, Ev.atomicBegin g.name p gs ∉ d.node.evs) {o : ObjId}
+    (notBinder : ∀ e ∈ d.node.evs, g.name ∉ e.begun) {o : ObjId}
     (here : holdsState d.store d.f.act g.name o) : Src d g.targets [] o := by
   obtain ⟨held, ts, get, ht, sl⟩ := here
   by_cases bound : g.name ∈ d.node.evs.flatMap Ev.boundRefs
@@ -1728,9 +1784,9 @@ theorem boundary_src (d : RowRun C P Ty) (tin : TrackedIn d) {g : Holder Ty}
   · have free : g.name ∉ d.node.evs.flatMap refWrites := by
       intro mem
       obtain ⟨e0, he0, hw⟩ := List.mem_flatMap.mp mem
-      rcases refWrites_mem hw with b0 | ⟨p0, gs0, rfl⟩
+      rcases refWrites_mem hw with b0 | begun
       · exact bound (List.mem_flatMap.mpr ⟨e0, he0, b0⟩)
-      · exact notBinder p0 gs0 he0
+      · exact notBinder e0 he0 begun
     have prev : g ∈ d.input.holders := EntryHolder.earlier_of_unbound d.context d.node.evs free valid
       (by rw [← (d.capturePositions d.node.evs).2.2.1]; exact hg)
     have before := ExitHistory.inherited_held d (a := d.f.act) (name := g.name) (fun _ => ⟨free, user⟩)
@@ -1781,7 +1837,7 @@ targets. -/
 theorem store_src (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre post : List (Ev Ty)}
     (he : d.node.evs = pre ++ post) (quiet : ∀ y ∈ post, refWrites y = [])
     {g : Holder Ty} (hg : g ∈ (d.captures pre).input.holders) (valid : g.invalid = none)
-    (user : machineName g.name = false) (notBinder : ∀ p gs, Ev.atomicBegin g.name p gs ∉ d.node.evs)
+    (user : machineName g.name = false) (notBinder : ∀ e ∈ d.node.evs, g.name ∉ e.begun)
     {o : ObjId} :
     (selectsState d.store d.f.act g.name o → Src d.toRowRun g.targets g.dependencies o) ∧
       (holdsState d.store d.f.act g.name o → Src d.toRowRun g.targets [] o) := by
@@ -1813,7 +1869,7 @@ theorem store_src (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre post :
   · have free : g.name ∉ d.node.evs.flatMap refWrites := by
       intro mem
       obtain ⟨e0, he0, hw⟩ := List.mem_flatMap.mp mem
-      rcases refWrites_mem hw with b0 | ⟨p0, gs0, rfl⟩
+      rcases refWrites_mem hw with b0 | begun
       · rw [he] at he0
         rcases List.mem_append.mp he0 with inPre | inPost
         · exact bound (List.mem_flatMap.mpr ⟨e0, inPre, b0⟩)
@@ -1821,7 +1877,7 @@ theorem store_src (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre post :
           unfold refWrites at q
           rw [(List.append_eq_nil_iff.mp q).1] at b0
           cases b0
-      · exact notBinder p0 gs0 he0
+      · exact notBinder e0 he0 begun
     have freePre : g.name ∉ pre.flatMap refWrites := by
       intro mem
       apply free
@@ -1979,17 +2035,17 @@ structure OutKept (d : RowWhole C P Ty) (trace : History) (held : List ObjId) (l
     Prop where
   holders : ∀ h ∈ d.output.holders, h.invalid = none → ∀ o, selectsState d.store d.f.act h.name o →
     entryRecords trace d.f.act d.b o ∨
-      ∃ x, lab x ∧ o ∈ held ∧ (Joins.Has (fun l => l.root = .state x) h.targets ∨
+      ∃ x, lab x ∧ bindsHeld trace held d.f.act x o ∧ (Joins.Has (fun l => l.root = .state x) h.targets ∨
         Joins.HasSet (fun l => l.root = .state x) h.dependencies)
   binders : ∀ x ∈ d.b.atomicBinders, ∀ h ∈ d.output.holders, h.name = x → h.invalid = none →
     lab x ∧ Joins.Has (fun l => l.root = .state x) h.targets
   targets : ∀ h ∈ d.output.holders, h.invalid = none → ∀ o, selectsTarget d.store trace d.f.act h.name o →
     entryRecords trace d.f.act d.b o ∨
-      ∃ x, lab x ∧ o ∈ held ∧ Joins.Has (fun l => l.root = .state x) h.targets
+      ∃ x, lab x ∧ bindsHeld trace held d.f.act x o ∧ Joins.Has (fun l => l.root = .state x) h.targets
 
 theorem OutKept.land (d : RowWhole C P Ty) {trace : History} {held : List ObjId} {lab : String → Prop}
     (h : OutKept d trace held lab) {k : Nat} (edge : k ∈ d.node.succ ∨ d.node.back = some k)
-    (lk : ∀ x, lab x → labelAt d.b k = some (some x)) {a : AState Ty}
+    (lk : ∀ x, lab x → isOpen d.b k x) {a : AState Ty}
     (ha : d.R.stateAt d.fn k = some a) : trackedAt d.store trace held d.f.act d.b k a := by
   obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
   have out := d.out
@@ -2015,7 +2071,7 @@ theorem OutKept.land (d : RowWhole C P Ty) {trace : History} {held : List ObjId}
 
 theorem OutKept.frame (d : RowWhole C P Ty) {trace : History} {held : List ObjId} {lab : String → Prop}
     (h : OutKept d trace held lab)
-    (lk : ∀ k, (k ∈ d.node.succ ∨ d.node.back = some k) → ∀ x, lab x → labelAt d.b k = some (some x))
+    (lk : ∀ k, (k ∈ d.node.succ ∨ d.node.back = some k) → ∀ x, lab x → isOpen d.b k x)
     (n : P) (next : (match d.R.nodeOf n with
       | some (g, k) => g == d.fn && (d.node.succ.contains k || d.node.back == some k)
       | none => false) = true) :
@@ -2113,13 +2169,16 @@ theorem named_src (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre post :
   have user : machineName g.name = false := by
     rw [gname]
     exact RowOperands.decl_not_machine d.toRowRun decl
-  have notBinder : ∀ q gs, Ev.atomicBegin g.name q gs ∉ d.node.evs := by
-    intro q gs mem
+  have notBinder : ∀ e0 ∈ d.node.evs, g.name ∉ e0.begun := by
+    intro e0 mem begun
+    obtain ⟨x0, q, gs, _, rfl, _⟩ := Ev.begin_of_begun begun
     have only := alone d mem rfl
     rw [only] at emem
     have none := quiet e List.mem_cons_self
     rw [List.mem_singleton.mp emem] at none
-    simp [refWrites, Ev.boundRefs] at none
+    have bad : g.name ∈ refWrites (Ev.atomicBegin x0 q gs) := List.mem_append_right _ begun
+    rw [none] at bad
+    cases bad
   have src := store_src d tin he quiet (List.mem_of_find?_eq_some hf) gvalid user notBinder (o := o)
   rw [gname] at src
   exact ⟨g, hf, src⟩
@@ -2133,9 +2192,9 @@ theorem named_origin (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre pos
     {o : ObjId} (sst : selectsState d.store d.f.act r o) :
     stateOrigin d.st.holding (after d) d.f.act d.b d.j o := by
   obtain ⟨_, _, src, _⟩ := named_src d tin he quiet hh valid o
-  rcases src sst with en | ⟨x, hl, ho, _⟩
+  rcases src sst with en | ⟨_, ⟨t, hl, _⟩, ⟨ho, _⟩, _⟩
   · exact Or.inr (entry_kept d en)
-  · exact Or.inl ⟨x, hl, ho⟩
+  · exact Or.inl ⟨t, hl, ho⟩
 
 /-- A place an event names, resolved in the store the row leaves by steps
 that select what `selStep` does, selects only states with an origin, when no
@@ -2168,16 +2227,16 @@ theorem place_targets (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre po
       ((d.captures pre).input.holders.find? (·.name == r)).any (·.invalid.isNone)) = true)
     {sel : Sel} (res : resolvePlaceWith step d.b d.store d.f.act [] p = some sel)
     {o : ObjId} (u : SelUses sel o) :
-    entryRecords (after d) d.f.act d.b o ∨ ∃ x, labelAt d.b d.j = some (some x) ∧
+    entryRecords (after d) d.f.act d.b o ∨ ∃ x, isOpen d.b d.j x ∧ bindsHeld d.m.trace d.st.holding d.f.act x o ∧
       Joins.Has (fun l => l.root = .state x) (resolve (d.captures pre).input p) := by
   have emem : e ∈ d.node.evs := by rw [he]; exact List.mem_append_right _ List.mem_cons_self
   rcases RowOperands.resolved_with (c := d.context) as nd res u with ⟨r, s', hh, look, _⟩ | ⟨r, hh, _, sst⟩ |
       ⟨z, _, _, sst⟩ | ⟨z, _, root, _⟩
   · simp [List.lookup] at look
   · obtain ⟨g, hf, _, src⟩ := named_src d tin he quiet hh valid o
-    rcases src_through d.toRowRun hh hf (src sst) with en | ⟨x, hl, _, has | ⟨_, hd, _⟩⟩
+    rcases src_through d.toRowRun hh hf (src sst) with en | ⟨x, hl, ho, has | ⟨_, hd, _⟩⟩
     · exact Or.inl (entry_kept d en)
-    · exact Or.inr ⟨x, hl, has⟩
+    · exact Or.inr ⟨x, hl, ho, has⟩
     · cases hd
   · exact Or.inl (entry_logged d sst.uses)
   · exact absurd root (RowOperands.place_not_state d.toRowRun emem hp z)
@@ -2425,39 +2484,39 @@ theorem origins_here (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) (held : 
   obtain ⟨g, hg, valid, s⟩ := sel
   have points := ExitHistory.inherited d (a := d.f.act) (name := g.name)
     (fun _ => ⟨free g hg valid, input_user d hg⟩) (.state o) s
-  rcases tin.1 g hg valid o points with en | ⟨x, hl, ho, _⟩
+  rcases tin.1 g hg valid o points with en | ⟨_, ⟨t, hl, _⟩, ⟨ho, _⟩, _⟩
   · exact Or.inr (entry_kept d en)
-  · exact Or.inl ⟨x, hl, keep x o hl ho⟩
+  · exact Or.inl ⟨t, hl, keep t o hl ho⟩
 
 /-- What a node that neither begins nor ends a statement leaves. -/
 theorem plain_kept (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun)
     (nb : ∀ y p gs, Ev.atomicBegin y p gs ∉ d.node.evs) (_ne : ∀ y, Ev.atomicEnd y ∉ d.node.evs) :
-    OutKept d (after d) d.st.holding (fun x => labelAt d.b d.j = some (some x)) := by
+    OutKept d (after d) d.st.holding (fun x => isOpen d.b d.j x) := by
   have outEq : d.output = (d.captures d.node.evs).input := by
     rw [(d.capturePositions d.node.evs).2.2.1, d.output_after]
   refine ⟨?_, ?_, ?_⟩
   · intro h hm valid o sel
     have hg : h ∈ (d.captures d.node.evs).input.holders := by rw [← outEq]; exact hm
     rcases (store_src d tin (List.append_nil _).symm (fun _ hy => by cases hy) hg valid
-        (d.output_user hm) (nb h.name)).1 sel with en | found
+        (d.output_user hm) (none_begun nb h.name)).1 sel with en | ⟨x, hl, ho, has⟩
     · exact Or.inl (entry_kept d en)
-    · exact Or.inr found
+    · exact Or.inr ⟨x, hl, binds_kept d (open_binder hl) (none_begun nb x) ho, has⟩
   · intro x hx h hm name valid
     have free : h.name ∉ d.node.evs.flatMap refWrites := by
       intro mem
       obtain ⟨e, he, hw⟩ := List.mem_flatMap.mp mem
-      rcases refWrites_mem hw with bound | ⟨p, gs, eq⟩
+      rcases refWrites_mem hw with bound | begun
       · exact binder_unbound d he hx (name ▸ bound)
-      · exact nb h.name p gs (eq ▸ he)
+      · exact none_begun nb h.name e he begun
     have hin : h ∈ d.input.holders :=
       EntryHolder.earlier_of_unbound d.context d.node.evs free valid (by rw [← d.output_after]; exact hm)
     exact tin.2.1 x hx h hin name valid
   · intro h hm valid o sel
     have hg : h ∈ (d.captures d.node.evs).input.holders := by rw [← outEq]; exact hm
     rcases (store_src d tin (List.append_nil _).symm (fun _ hy => by cases hy) hg valid
-        (d.output_user hm) (nb h.name)).2 (held_after d sel) with en | ⟨x, hl, ho, has | ⟨_, hd, _⟩⟩
+        (d.output_user hm) (none_begun nb h.name)).2 (held_after d sel) with en | ⟨x, hl, ho, has | ⟨_, hd, _⟩⟩
     · exact Or.inl (entry_kept d en)
-    · exact Or.inr ⟨x, hl, ho, has⟩
+    · exact Or.inr ⟨x, hl, binds_kept d (open_binder hl) (none_begun nb x) ho, has⟩
     · cases hd
 
 /-- A node that neither begins nor ends a statement keeps the origins at
@@ -2465,7 +2524,7 @@ each next point of its control. -/
 theorem plain_landing (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun)
     (nb : ∀ y p gs, Ev.atomicBegin y p gs ∉ d.node.evs) (ne : ∀ y, Ev.atomicEnd y ∉ d.node.evs) :
     originLanding d.R d.store (after d) d.st.holding d.f d.b d.j d.input d.ctl := by
-  have follow := OutKept.frame d (plain_kept d tin nb ne) (fun k edge x hl => label_step d edge hl nb ne)
+  have follow := OutKept.frame d (plain_kept d tin nb ne) (fun k edge x hl => open_step d edge hl nb ne)
   have waits : ∀ {e : Ev Ty}, d.node.evs.getLast? = some e → refWrites e = [] →
       e.standsAlone = true →
       originsAt d.store (after d) d.st.holding d.f.act d.b d.j d.input := by
@@ -2572,11 +2631,26 @@ theorem alone_labels (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : 
   rw [only] at h
   exact h
 
-/-- A statement's begin: the holder of its binding selects the state the
-control names, which the strand holds at the next point. -/
+/-- The bindings a begin names hold the states of the objects its control
+holds, in the store its row leaves. -/
+theorem begun_names (d : RowWhole C P Ty) {x : String} {q : RPlace Ty} {gs : AtomicHead Ty}
+    (last : d.node.evs.getLast? = some (Ev.atomicBegin x q gs)) {o : ObjId} {h : Atomic} {n : P}
+    (ctl : d.ctl = .atomicBegin o h n) :
+    NamesAll d.store d.f.act x (Ev.atomicBegin x q gs).begun (h.held o) := by
+  have acts := d.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have control := acts.2
+  rw [ctl] at control
+  obtain ⟨x', q', gs', last', named⟩ := begin_ctl control
+  rw [last] at last'
+  cases last'
+  exact named
+
+/-- A statement's begin: the holder of each binding it names selects the state
+of the object the binding names, which the strand holds at the next point. -/
 theorem begin_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : List (Frame P)}
     (frames : d.st.frames = d.f :: callers) (tin : TrackedIn d.toRowRun) {x : String} {q : RPlace Ty}
-    {gs : List (RPlace Ty)} (mem : Ev.atomicBegin x q gs ∈ d.node.evs) :
+    {gs : AtomicHead Ty} (mem : Ev.atomicBegin x q gs ∈ d.node.evs) :
     originLanding d.R d.store (after d) d.st.holding d.f d.b d.j d.input d.ctl := by
   have only := alone d mem rfl
   have hx := begin_binder d mem
@@ -2587,13 +2661,23 @@ theorem begin_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers :
     rw [hl] at h
     simp at h
   have hlast : d.node.evs.getLast? = some (Ev.atomicBegin x q gs) := by rw [only]; rfl
-  have writes : d.node.evs.flatMap refWrites = [x] := by rw [only]; rfl
-  have outEq : d.output = d.input.bindRef x [.path ⟨.state x, []⟩] := by
+  have writes : d.node.evs.flatMap refWrites = (Ev.atomicBegin x q gs).begun := by
+    rw [only]
+    simp [refWrites, Ev.boundRefs, Ev.begun]
+  have nd := Body.binders_nodup (by
+    have form := d.reached.1.2.1
+    simp only [programFormed, Bool.and_eq_true] at form
+    exact List.all_eq_true.mp form.2.2.1 d.b (List.mem_of_getElem? d.body))
+  have opens : ∀ y ∈ (Ev.atomicBegin x q gs).begun, y ∈ d.b.statementBinders x :=
+    fun y hy => (Body.statementBinders_begun nd (List.mem_of_getElem? d.atNode) mem).mpr hy
+  have shut : ∀ y, ¬ isOpen d.b d.j y := fun y ⟨t, h, _⟩ => notOpen t h
+  have outEq : d.output = d.input.bindStates (gs.named x q) := by
     rw [d.output_after, only]
     rfl
-  have inputName : ∀ g ∈ d.input.holders, g.invalid = none → g.name ≠ x := by
-    intro g hg valid eq
-    exact notOpen x (tin.2.1 x hx g hg eq valid).1
+  have inputName : ∀ g ∈ d.input.holders, g.invalid = none →
+      g.name ∉ (Ev.atomicBegin x q gs).begun := by
+    intro g hg valid begun
+    exact shut _ (tin.2.1 _ (begun_binder d mem begun) g hg rfl valid).1
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have control := acts.2
@@ -2604,36 +2688,38 @@ theorem begin_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers :
   simp only [hnd, Option.map_some, Option.getD_some] at control
   cases ctl : d.ctl <;> rw [ctl] at control
   case atomicBegin o h n =>
+    have named := begun_names d hlast ctl
     simp only [hlast, Bool.and_eq_true, beq_iff_eq] at control
-    obtain ⟨_, ⟨bound, _⟩, follows⟩ := control
-    have kept : OutKept d (after d) [o] (fun y => y = x) := by
+    obtain ⟨_, _, follows⟩ := control
+    have kept : OutKept d (after d) (h.held o) (fun y => y ∈ (Ev.atomicBegin x q gs).begun) := by
       have origin : ∀ g ∈ d.output.holders, g.invalid = none → ∀ o', selectsState d.store d.f.act g.name o' →
           entryRecords (after d) d.f.act d.b o' ∨
-            ∃ y, y = x ∧ o' ∈ [o] ∧ Joins.Has (fun l => l.root = .state y) g.targets := by
+            ∃ y, y ∈ (Ev.atomicBegin x q gs).begun ∧ bindsHeld (after d) (h.held o) d.f.act y o' ∧ Joins.Has (fun l => l.root = .state y) g.targets := by
         intro g hm valid o' sel
         rw [outEq] at hm
-        simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton,
-          bne_iff_ne, ne_eq] at hm
-        rcases hm with ⟨hin, hne⟩ | rfl
+        rcases AState.mem_bindStates.mp hm with ⟨hin, _⟩ | ⟨⟨y, q'⟩, hy, rfl⟩
         · have free : g.name ∉ d.node.evs.flatMap refWrites := by
             rw [writes]
-            simpa using hne
+            exact inputName g hin valid
           have points := ExitHistory.inherited d (a := d.f.act) (name := g.name)
             (fun _ => ⟨free, input_user d hin⟩) (.state o') sel
           rcases tin.1 g hin valid o' points with en | ⟨y, hy, _, _⟩
           · exact Or.inl (entry_kept d en)
-          · exact absurd hy (notOpen y)
-        · obtain ⟨held, ts, get, ht, sl⟩ := sel
-          have get' : d.store.root? (.binding d.f.act x) = some held := get
+          · exact absurd hy (shut y)
+        · have begun : y ∈ (Ev.atomicBegin x q gs).begun := List.mem_map.mpr ⟨_, hy, rfl⟩
+          obtain ⟨i, hi, bound⟩ := named.each y begun
+          obtain ⟨held, ts, get, ht, sl⟩ := sel
+          have get' : d.store.root? (.binding d.f.act y) = some held := get
           rw [bound] at get'
           cases get'
           simp only [Held.targets, Option.some.injEq] at ht
           subst ht
           rcases sl with (⟨p, hp, root⟩ | ⟨p, hb, _⟩) | ⟨p, hp, _⟩
           · rw [List.mem_singleton.mp hp] at root
-            have e : o = o' := by simpa using root
+            have e : i = o' := by simpa using root
             subst e
-            exact Or.inr ⟨x, rfl, List.mem_singleton_self _, _, List.mem_singleton_self _, rfl⟩
+            obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.ran _ _ _ bound rfl
+            exact Or.inr ⟨y, begun, ⟨hi, k, _, last⟩, _, List.mem_singleton_self _, rfl⟩
           · simp [Held.support, Held.base] at hb
           · simp [Held.support, Held.selectors] at hp
       refine ⟨?_, ?_, fun g hm valid o' sel => origin g hm valid o' sel.1⟩
@@ -2643,17 +2729,15 @@ theorem begin_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers :
         · exact Or.inr ⟨y, hy, ho', .inl has⟩
       · intro y hy g hm name valid
         rw [outEq] at hm
-        simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton,
-          bne_iff_ne, ne_eq] at hm
-        rcases hm with ⟨hin, _⟩ | rfl
-        · exact absurd (tin.2.1 y hy g hin name valid).1 (notOpen y)
-        · subst name
-          exact ⟨rfl, _, List.mem_singleton_self _, rfl⟩
-    refine ⟨OutKept.frame d kept (fun k edge y hy => by rw [hy]; exact next k edge) n follows, ?_⟩
+        rcases AState.mem_bindStates.mp hm with ⟨hin, _⟩ | ⟨⟨z, q'⟩, hz, rfl⟩
+        · exact absurd (tin.2.1 y hy g hin name valid).1 (shut y)
+        · obtain rfl : z = y := name
+          exact ⟨List.mem_map.mpr ⟨_, hz, rfl⟩, _, List.mem_singleton_self _, rfl⟩
+    refine ⟨OutKept.frame d kept (fun k edge y hy => ⟨x, next k edge, opens y hy⟩) n follows, ?_⟩
     apply origins_here d tin [] (fun y _ h _ => absurd h (notOpen y))
-    intro g hg valid
-    rw [writes]
-    simpa using inputName g hg valid
+    · intro g hg valid
+      rw [writes]
+      exact inputName g hg valid
   case create kind _ _ _ _ => cases kind <;> simp [hlast] at control
   case tail => simp [only] at control
   all_goals simp [hlast, Ev.goesOn, Ev.endsStep] at control
@@ -2677,19 +2761,21 @@ theorem end_kept (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : List
     rw [d.output_after, only]
     rfl
   have missed : ∀ g ∈ d.output.holders, g.invalid = none →
-      g ∈ d.input.holders ∧ ¬ Joins.Has (fun l => l.root = .state x) g.targets ∧
-        ¬ Joins.HasSet (fun l => l.root = .state x) g.dependencies := by
+      g ∈ d.input.holders ∧ ∀ y ∈ d.b.statementBinders x, ¬ Joins.Has (fun l => l.root = .state y) g.targets ∧
+        ¬ Joins.HasSet (fun l => l.root = .state y) g.dependencies := by
     intro g hm valid
     rw [outEq] at hm
     obtain ⟨hin, no⟩ := LiveTargets.mem_invalidate hm valid
     have nod := invalidate_deps hm valid
-    refine ⟨hin, ?_, ?_⟩
+    refine ⟨hin, fun y hy => ⟨?_, ?_⟩⟩
     · rintro ⟨l, hl', root⟩
       have hit := no l hl'
-      simp [invalidates, root] at hit
+      simp only [invalidates, List.any_eq_false] at hit
+      exact hit y hy (by simp [root])
     · rintro ⟨dd, hd, root⟩
       have hit := nod dd hd
-      simp [invalidates, root] at hit
+      simp only [invalidates, List.any_eq_false] at hit
+      exact hit y hy (by simp [root])
   have origin : ∀ g ∈ d.output.holders, g.invalid = none → ∀ o, selectsState d.store d.f.act g.name o →
       entryRecords (after d) d.f.act d.b o := by
     intro g hm valid o sel
@@ -2697,21 +2783,21 @@ theorem end_kept (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : List
     have free : g.name ∉ d.node.evs.flatMap refWrites := by rw [writes]; simp
     have points := ExitHistory.inherited d (a := d.f.act) (name := g.name)
       (fun _ => ⟨free, input_user d hin⟩) (.state o) sel
-    rcases tin.1 g hin valid o points with en | ⟨y, hy, _, has⟩
+    rcases tin.1 g hin valid o points with en | ⟨y, ⟨t, lab, hy⟩, _, has⟩
     · exact entry_kept d en
-    · rw [hl] at hy
-      cases hy
+    · rw [hl] at lab
+      cases lab
       rcases has with has | has
-      · exact absurd has miss.1
-      · exact absurd has miss.2
+      · exact absurd has (miss y hy).1
+      · exact absurd has (miss y hy).2
   refine ⟨fun g hm valid o sel => Or.inl (origin g hm valid o sel), ?_,
     fun g hm valid o sel => Or.inl (origin g hm valid o sel.1)⟩
   intro y hy g hm name valid
   obtain ⟨hin, miss⟩ := missed g hm valid
-  obtain ⟨lab, has⟩ := tin.2.1 y hy g hin name valid
+  obtain ⟨⟨t, lab, hy'⟩, has⟩ := tin.2.1 y hy g hin name valid
   rw [hl] at lab
   cases lab
-  exact absurd has miss.1
+  exact absurd has (miss y hy').1
 
 /-- A statement's end keeps the origins at the next point of its control. -/
 theorem end_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : List (Frame P)}

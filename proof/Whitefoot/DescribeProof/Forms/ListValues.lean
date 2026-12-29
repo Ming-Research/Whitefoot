@@ -37,10 +37,7 @@ private theorem atom_named (rd : ActReads σ) (name : String) : ∀ (fuel : Nat)
       · exact gives_map (gives_any _) fun _ _ => rfl
       · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
         refine gives_bind (gives_any _) fun _ _ => ?_
-        dsimp only
-        split
-        · exact gives_bind (gives_any _) fun _ _ => gives_some rfl
-        · exact gives_bind (gives_any _) fun _ _ => gives_some rfl
+        exact gives_bind (gives_any _) fun _ _ => gives_some rfl
     · exact gives_none
     · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
       dsimp only
@@ -92,7 +89,8 @@ private theorem expr_named {prm : RowParams} {sp : SourceStateParams σ} {src : 
 
 end Named
 
-private theorem no_call {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ}
+/-- An expression that evaluates calls no function of the source. -/
+theorem no_call {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ}
     {truth : σ.Ty} {fuel : Nat} {tag : String} {e : Tree} {r : List (Act σ) × String}
     (gives : exprActs prm sp src rd truth fuel tag e = some r) : callOf prm src e = none := by
   unfold callOf
@@ -372,7 +370,7 @@ theorem value_filled
     WritesValue R program env m s f strand i es.length ((R.stateParams program).exprTy fn f.point.pos e) := by
   intro t events ctl ran m1 st1 step found
   have jumps : PlainJump R program m f strand :=
-    fun _ _ _ jump => here.ordinary premises free reach
+    fun _ _ _ jump => here.ordinary_step premises free reach
       ((stepBy_started (R.started program start received) env m s).trans step) jump
   let base := actReads (R.params program) (R.stateParams program) (R.source program) fn f.point
   have form : ValueRow base f.point.pos s0.stmt e second s0.stmt base id e [] := .direct plain

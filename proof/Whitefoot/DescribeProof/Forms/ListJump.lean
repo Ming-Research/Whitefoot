@@ -54,8 +54,9 @@ theorem jump_finished (premises : DescribePremises w permits src env start recei
     (unplaced rootless r)
   have closed := Opening.closed_rootless rootless
   have own := end_places here others premises.laws closed formed places
-  have logged := row_logged premises free reach here.ready here.at_ row
-  have plain := machine_plain premises free reach
+  have logged := row_logged (premises.runsAt free reach) here.ready here.at_ row
+  have plain := machine_plain premises.static
+      (fun u source before step => premises.contexts.places u m source before (free u before) step) reach
   have beside : Beside f.readAct (aside ++ []) a.store t := by
     rw [List.append_nil]
     exact left.beside
@@ -71,7 +72,7 @@ theorem jump_finished (premises : DescribePremises w permits src env start recei
       refine end_holds left own (fun _ _ mem => by cases mem) ?_
       intro p v there _ q sel x mem
       have hidden : ¬ OpenName x := ((left.apart x mem).resolve_left fun h => by cases h.2).1
-      exact away_unreferred logged (row_unreferred premises plain row hidden) there q sel
+      exact away_unreferred logged (row_unreferred premises.static plain row hidden) there q sel
     · rw [trace]
       have valid := end_valid (t' := t) (ends := []) left fun x mem => absurd (mem_ended.1 mem).1 List.not_mem_nil
       rwa [List.append_nil] at valid
@@ -88,8 +89,8 @@ theorem jump_finished (premises : DescribePremises w permits src env start recei
     here.fn_ member noCall noExit noState here.started (fun _ mem => (rootless.within.leaves mem).elim)
     ?_ dst near (by rw [store]; exact slots) found on
   · intro _
-    have recording := ExitHistory.recording (Others.owned_reached premises free reach).1
-    have whole := end_whole here premises free reach others closed formed places row left
+    have recording := ExitHistory.recording (premises.runsAt free reach).owned.1
+    have whole := end_whole here (premises.runsAt free reach) others closed formed places row left
     have last := end_refs (t' := t) recording logged left (fun _ mem => by cases mem) whole
     rw [trace]
     rwa [List.append_nil] at last
@@ -234,12 +235,13 @@ theorem value_takes {es : List Tree} {e stmt value : Tree} {second : Bool} {x ta
     have stood := Stood.start (m := m) (prior := prior) (s := s) (f := f) (st0 := st0) (strand := strand)
       premises.validity
     rw [steps] at stood ⊢
-    refine does_binding (binding_rows premises free reach here.ready here.at_ here.reach_plain)
+    refine does_binding (binding_rows (premises.runsAt free reach) (premises.tries free) here.ready here.at_ here.reach_plain)
       (.inr ⟨_, rfl, fun _ => rfl⟩) stood.path fun present => ?_
     refine does_expr_typed row.expressions row.ready row.at_ row.fn_ row.reads inside gives here.along onEdge stood
       present fun h b out acc along _ after says => ?_
     rw [List.nil_append] at along after says
-    refine write_slot (f := f) (a := b) (strand := strand) (i := i) (machine_plain premises free reach)
+    refine write_slot (f := f) (a := b) (strand := strand) (i := i) (machine_plain premises.static
+      (fun u source before step => premises.contexts.places u m source before (free u before) step) reach)
       (SiteCode.rowAt_plain premises.contexts.names f.point f.act) here.reach_plain after.path after.valid ?_
       fun u more put left => does_finish ⟨rfl, b, out, h, along, put, left, says⟩
     intro r mem

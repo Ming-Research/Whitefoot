@@ -61,11 +61,11 @@ def earlierBorrow (element remove : Bool) : Option (Bool × String) := do
   let both : Row SourcePt := withArgs Fixture.params src act rd.names 60 [(x, first), (y, second)]
     fun _ => .outside "finished"
   let .stuck why := execRow {} both store [] | none
-  return (mid.placeExists target, why)
+  return (mid.borrowedThere target, why)
 
--- A binding exists throughout its activation, even when empty.
+-- A whole binding can be borrowed only while it holds a value.
 #guard earlierBorrow false false == some (true, Subscripts.past)
-#guard earlierBorrow false true == some (true, Subscripts.past)
+#guard earlierBorrow false true == some (false, Subscripts.past)
 -- Its element needs the aggregate.
 #guard earlierBorrow true false == some (true, Subscripts.past)
 #guard earlierBorrow true true == some (false, Subscripts.past)
@@ -114,5 +114,33 @@ def walkCut (empty : Bool) : Option (String × String) := do
 
 #guard walkCut true == some ("continuation", "returned")
 #guard walkCut false == some (Subscripts.past, Subscripts.past)
+
+/-- Neither host control retains an unwritten reference. These are
+isolated row runs, without a claim about reachable stores. -/
+def hostBorrow (ends remove : Bool) : Option (Bool × Bool) := do
+  let (src, rd, s, q) ← reading false "f(a: &c[0_u64], b: 0_u64);"
+  let (_, a, _) ← third 5 false q
+  let call ← s.stmt.own.find? (·.prod == "call")
+  let t : CallTarget := {
+    name := "f"
+    copy := true
+    kind := .host "f" [] ends
+    params := [("a", .ref), ("b", .owned)] }
+  let prm := { Fixture.params with callee := fun _ _ => .external "f", target := fun _ _ => some t }
+  let (target, actual) ← instanceOf? prm src "pick" none (.node "expr" [call])
+  let p := Place.binding act (← rd.names.lookup "c")
+  let store := if remove then a.store.setRoot p.root none else a.store
+  let row := targetRow (fun p _ => p) prm src act rd.names 60 target actual (.binding act "result") (some default)
+  let .ok out _ control := execRow {} row store [] | none
+  let present := out.borrowedThere (p.below (Layout.slotPath 0))
+  match control with
+  | .host "f" [_] _ _ [] _ => return (present, false)
+  | .endExecution "f" [_] _ (some _) => return (present, true)
+  | _ => none
+
+#guard hostBorrow false false == some (true, false)
+#guard hostBorrow false true == some (false, false)
+#guard hostBorrow true false == some (true, true)
+#guard hostBorrow true true == some (false, true)
 
 end ArgumentStops

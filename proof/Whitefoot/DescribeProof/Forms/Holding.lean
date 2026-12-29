@@ -255,7 +255,7 @@ def HeldBorrows (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (f : F
     RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (.write (Place.binding f.readAct (binderName x pos)) (.ref p keys)
         (holdAll (R.params src) (R.source src) f.readAct names fuel pos rest next)) u acc →
-    u.placeExists p = true ∨ ∀ Post Site, Does strand.reach Post Site
+    u.borrowedThere p = true ∨ ∀ Post Site, Does strand.reach Post Site
       (.write (Place.binding f.readAct (binderName x pos)) (.ref p keys)
         (holdAll (R.params src) (R.source src) f.readAct names fuel pos rest next)) u acc
 
@@ -281,7 +281,7 @@ theorem held_borrows {w : Witness R} {permits : HostPermits} (borrows : Argument
       pi.scope = names ∧ pi.fuel = fuel ∧ move.held = ops)
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (holdAll (R.params src) (R.source src) f.readAct names fuel f.point.pos ops next) m.store [])
-    (ends : RowEnds (fun ctl => ∀ (Ty : Type) (n : Node Ty), ctl.waitingBinder n = none) RowFine next) :
+    (ends : RowEnds (fun ctl => ∀ (Ty : Type) (n : Node Ty), ctl.waitingBinder n = []) RowFine next) :
     HeldBorrows R src m f strand names fuel f.point.pos ops next := by
   intro before x a rest p keys u acc split direct cut
   have same := (CutRow.path_runs path).symm.trans (CutRow.path_runs cut)
@@ -289,7 +289,7 @@ theorem held_borrows {w : Witness R} {permits : HostPermits} (borrows : Argument
       (holdAll (R.params src) (R.source src) f.readAct names fuel f.point.pos rest next)) u acc with
   | ok store events ctl =>
     have ordinary := (holdAll_ends ends ops).exec (same.trans ran)
-    exact .inl (bound_in_completed h free (newest_reached so.execution) ready found plain cut ran
+    exact .inl (bound_in_completed (h.runsAt free (newest_reached so.execution)) (h.tries free) ready found plain cut ran
       fun {Ty} n => ordinary Ty n).present
   | stuck why =>
     by_cases owner : stuckOwner why = some .operations

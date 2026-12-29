@@ -152,12 +152,14 @@ theorem target_written (row : AtRow R src env entryStart m prior s f st0 strand 
     (walked : ActsTaken (R.setting src) (st0.applyAll done) as a b held out) {h : Held}
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
       contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h ∧
-        ValueTyped (st0.applyAll done) w v) {place : Place}
-    (is : ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll (done ++ as)) b w → b.store.placeExists place = true →
-      q.InUse (st0.applyAll (done ++ as)) [act] → q.Is (st0.applyAll (done ++ as)) b w place)
-    (there : b.store.placeExists place = true) (w : SValuation) (holds : out w)
+        ValueTyped (st0.applyAll done) w v) {place : KeyedPlace}
+    (is : ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll (done ++ as)) b w →
+      b.store.placeExists place.place = true → q.InUse (st0.applyAll (done ++ as)) [act] →
+        q.Reads (st0.applyAll (done ++ as)) b w place)
+    (there : b.store.placeExists place.place = true) (w : SValuation) (holds : out w)
     (covers : CoversUnder (R.setting src) (st0.applyAll (done ++ as)) b w) :
-    WrittenAt (st0.applyAll (done ++ as)) w b place (some h) act ∧ WriteStands (st0.applyAll (done ++ as)) w b act := by
+    WrittenAt (st0.applyAll (done ++ as)) w b place.place (some h) act ∧
+      WriteStands (st0.applyAll (done ++ as)) w b act := by
   have formed : st0.actsFormed (done ++ as) = true := by
     obtain ⟨after, mem⟩ := edge.before
     exact row.formed _ after mem
@@ -167,7 +169,7 @@ theorem target_written (row : AtRow R src env entryStart m prior s f st0 strand 
     have all := row.formed _ after mem
     rw [actsFormed_append, Bool.and_eq_true] at all
     simpa only [State.actsFormed, Bool.and_true] using all.2
-  refine writing_written writes (is w holds covers there (writing_inUse writes used)) ?_
+  refine writing_written writes ((is w holds covers there (writing_inUse writes used)).written writes used) ?_
   rw [State.applyAll_append] at covers ⊢
   exact valued_kept row.laws walked (acts_wellFormed row.laws row.wellFormed formed.1) formed.2
     (place_rootless found) value w holds covers
@@ -220,7 +222,8 @@ def AssignsTyped (rd : ActReads (R.setting src)) (fuel : Nat) (p e : Tree) : Pro
     ∀ before act, before ++ [act] = acts ++ ws → act.WritesTyped (st0.applyAll before)
 
 /-- Saving the old value changes just the temporary's root. The actual
-reference record at the next write excludes that root from the target. -/
+reference record at the next write excludes that root from the target, so the
+target is there, and its root holds an owned value, before the old value is saved. -/
 theorem replace_borrow (bindings : BindingRows R src m f strand) (plain : strand.reach.redirect = [])
     (spare : Spare R src m f strand) {x : String} {p : Place} {keys : List Place}
     {next : Row SourcePt} {t : Store} {es : List RowEvent}
@@ -229,7 +232,7 @@ theorem replace_borrow (bindings : BindingRows R src m f strand) (plain : strand
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
       (.read (Place.binding f.readAct x) fun o => .write (Place.binding f.readAct displacedName) o
         (.write (Place.binding f.readAct x) (.ref p keys) next)) t es) :
-    t.placeExists p = true ∨ Does strand.reach Post Site
+    t.borrowedThere p = true ∨ Does strand.reach Post Site
       (.read (Place.binding f.readAct x) fun o => .write (Place.binding f.readAct displacedName) o
         (.write (Place.binding f.readAct x) (.ref p keys) next)) t es := by
   let dst := Place.binding f.readAct x
@@ -263,8 +266,14 @@ theorem replace_borrow (bindings : BindingRows R src m f strand) (plain : strand
           rw [plain] at records put
           have away : p.root ≠ old.root := records dst.root [p] value.support
             (List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self)) p (.inl List.mem_cons_self)
-          exact (PlaceFrame.put_exists_of_not_above (q := p) put
-            (fun covers => (away (ov_covers_iff.mp covers).1).elim)).symm.trans bound.present
+          obtain ⟨there, held⟩ := Bool.and_eq_true_iff.mp bound.present
+          have same : u.root? p.root = t.root? p.root := by
+            obtain ⟨_, eq, _⟩ := FrameStep.put_root put
+            rw [eq]
+            exact Store.root?_setRoot_other t _ away
+          refine Bool.and_eq_true_iff.mpr ⟨(PlaceFrame.put_exists_of_not_above (q := p) put
+            (fun covers => (away (ov_covers_iff.mp covers).1).elim)).symm.trans there, ?_⟩
+          exact (PlaceFrame.owns_of_root same).symm.trans held
       · right
         change Does strand.reach Post Site read t es
         unfold Does
@@ -589,7 +598,7 @@ theorem condition_takes {P : SourcePt}
     (row.places along edge_ (expr_rootless gives)) along stood.valid fun v holds covers => (value v holds covers).1
 
 theorem if_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
-    (kind : pi.stmt.prod = "if_stmt") {c : Tree} (expr : pi.stmt.kids.find? (·.prod == "expr") = some c)
+    (kind : pi.stmt.prod = "if_stmt" ∨ pi.stmt.prod = "value_if") {c : Tree} (expr : pi.stmt.kids.find? (·.prod == "expr") = some c)
     (inside : (f.point.pos, written c) ∈ typedExprs fn) (call : callOf (R.params src) (R.source src) c = none)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) name c = none)
     (object : objectOf (R.params src) (R.source src) c = none)
@@ -599,8 +608,10 @@ theorem if_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have here : fn.name = name := row.named.symm
-  have form : valueForm? pi.stmt = none := by simp [valueForm?, kind]
-  have test : testKind? pi.stmt = some "if_stmt" := by simp [testKind?, form, kind]
+  have form : valueForm? pi.stmt = none := by
+    rcases kind with kind | kind <;> simp [valueForm?, kind]
+  have test : testKind? pi.stmt = some "if_stmt" := by
+    rcases kind with kind | kind <;> simp [testKind?, form, kind]
   have next : pi.next = followingWith fn.body pos := row.next
   cases gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
       s!"{pos}.{0} {"condition"}" c with
@@ -616,8 +627,10 @@ theorem if_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨
       (yes := s!"{pos}.{0} {"true"}") (no := s!"{pos}.{0} {"false"}") stays quiet ?_ ?_ typed begun
     · simp only [stmtEdges, early0, test, form, expr, here, declared, gives, Option.getD_none, Option.getD_some,
         Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte]
-    · simp only [stmtRow, early0, kind, expr, call, object, library, next, row.scope, row.fuels, BEq.rfl,
-        Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte] <;> rfl
+    · rcases kind with kind | kind
+      all_goals
+        simp only [stmtRow, early0, kind, expr, call, object, library, next, row.scope, row.fuels, BEq.rfl,
+          Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte] <;> rfl
 
 /-- A binding whose initializer is a conditional. -/
 theorem value_if_takes

@@ -119,7 +119,7 @@ node, whose records are `prior`; `trace` is the trace then.
 - `constants`: the constants are of their types.
 - `live`: each live binding holds a value of its type.
 - `entries`, `opened`: so does each place a reached reference parameter was
-  passed, and the state of the statement open on entry, each at a place of
+  passed, and each state the statement open on entry names, each at a place of
   that type.
 - `held`: each reference variable the analysis holds valid holds what one of
   its locations selects, of its declared type (`selectedIn`), by live key sets.
@@ -136,7 +136,7 @@ structure BoundaryFacts (d : RowSite P T) (pre : List (Ev T)) (s : Store) (trace
   live : liveFit d.tc s d.b d.f.act [] (d.after pre) = true
   entries : ∀ l ∈ rowHoles d.entry d.b d.f.act [], ∃ t, holdsFitExcept d.tc s t l [] = true ∧
     placeTyped d.tc s (d.types s) t l = true
-  opened : ∀ l ∈ (d.b.openState d.j d.entry d.f.act).toList, ∃ t o, l = ⟨.state o, []⟩ ∧
+  opened : ∀ l ∈ d.b.openState d.j d.entry d.f.act, ∃ t o, l = ⟨.state o, []⟩ ∧
     d.types s l.root = some t ∧ holdsFitExcept d.tc s t l [] = true
   held : ∀ h ∈ (d.after pre).holders, h.invalid = none → ∃ w : RowSelection T,
     selectedIn d.tc d.val s trace (d.types s) d.b d.f.act (rowEntryTargets d.entry d.b d.f.act d.j) h w = true ∧
@@ -151,11 +151,19 @@ structure BoundaryFacts (d : RowSite P T) (pre : List (Ev T)) (s : Store) (trace
       (boundSoFar d.f.act prior).lookup x = none ∨ (boundSoFar d.f.act prior).lookup x = some (some sel)
   refs : RefsKinded d.tc d.b d.runs s d.f.act
 
+/-- Whether the reference variable `y` names, as the row starts, the state of
+one of the objects `holding`, which holds a value of the type `y` declares. -/
+def RowSite.NamesState (d : RowSite P T) (holding : List ObjId) (y : String) : Prop :=
+  ∃ o ∈ holding, ∃ t, d.entry.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ []) ∧
+    d.b.decl? y = some (t, .ref) ∧ d.types d.entry (.state o) = some t ∧
+      holdsFitExcept d.tc d.entry t ⟨.state o, []⟩ [] = true
+
 /-- An access a row makes in the store `u` after the records `prior` is the
 node's access `sa`: at a place one of its locations selects, its written place
-as resolved then. -/
+as resolved then. Only an access of a
+cell's word is a claim [SHARE-3]. -/
 def Makes (d : RowSite P T) (u : Store) (prior : List RowEvent) (a : Access) (sa : SAccess T) : Prop :=
-  a.claim = false ∧ accessMatches d.tc d.val d.entry u d.f.act [a.place] a sa = true ∧
+  (a.claim = true → sa.isWord = true) ∧ accessMatches d.tc d.val d.entry u d.f.act [a.place] a sa = true ∧
     accessHeld d.context d.val d.entry u (d.types u) d.f.act prior a sa = true
 
 /-- From the row `row` in the store `s` after the records `prior`, a row has
@@ -174,7 +182,7 @@ end
 event makes gives a value of the kind chapter 7's view gives its place, where
 the store holds before the event what the analysis says there, whatever the
 event has read and consumed since; and so does each read of a guard, in the
-store its statement's binding names the object's state in [SHARE-2]. -/
+store its statement's bindings name the states of its objects in [SHARE-2]. -/
 def EventReadsTyped : Prop :=
   ∀ (P T : Type) [DecidableEq T] (d : RowSite P T), d.Entered →
     (d.Judged →
@@ -185,12 +193,11 @@ def EventReadsTyped : Prop :=
         evAccesses (keyWidths d.val) d.context (d.after pre) pre.length e = left ++ sa :: right → sa.kind ≠ .write →
         EventMoves d r row s prior left row' u acc → Makes d u acc a sa → a.defined u holding = true →
         u.get? a.place = some h → Kind.admitsAt d.tc (accessKind d.context d.runs sa) h) ∧
-    ∀ (x : String) (p : RPlace T) (guard : List (RPlace T)) (t : T) (o : ObjId) (sa : SAccess T) (q : Place) (h : Held),
-      d.node.evs = [.atomicBegin x p guard] → d.entry.root? (.binding d.f.act x) = some (.ref ⟨.state o, []⟩ []) →
-      d.b.decl? x = some (t, .ref) → d.types d.entry (.state o) = some t →
-      holdsFitExcept d.tc d.entry t ⟨.state o, []⟩ [] = true → RefsKinded d.tc d.b d.runs d.entry d.f.act →
+    ∀ (x : String) (p : RPlace T) (guard : AtomicHead T) (holding : List ObjId) (sa : SAccess T) (q : Place) (h : Held),
+      d.node.evs = [.atomicBegin x p guard] → (∀ y ∈ (Ev.atomicBegin x p guard).begun, d.NamesState holding y) →
+      RefsKinded d.tc d.b d.runs d.entry d.f.act →
       sa ∈ guardReads (keyWidths d.val) d.context d.input d.node → Makes d d.entry [] { kind := .read, place := q } sa →
-      ({ kind := .read, place := q } : Access).defined d.entry [o] = true → d.entry.get? q = some h →
+      ({ kind := .read, place := q } : Access).defined d.entry holding = true → d.entry.get? q = some h →
       Kind.admitsAt d.tc (accessKind d.context d.runs sa) h
 
 section
@@ -267,14 +274,14 @@ def argsKinded (prog : OwnProgram T) (runs : Nat → String → Option Bool) (fn
 
 /-- Whether an event of a body of `fn` gives each reference variable it binds,
 and each reference parameter it passes an argument to, a run exactly where the
-table says so. A payload binder and an atomic statement's binding hold one
-place, and an update's target is its callee's first parameter. -/
+table says so. A payload binder and each binding of an atomic statement hold
+one place, and an update's target is its callee's first parameter. -/
 def Ev.referencesFormed (prog : OwnProgram T) (runs : Nat → String → Option Bool) (fn : Nat) : Ev T → Bool
   | .formRef r p => placeRun (runs fn) p == runs fn r
   | .formRange r .. => runs fn r == some false
   | .formEntries r .. => runs fn r == some true
   | .selectRef _ _ binders => binders.all fun x => runs fn x.1 == none
-  | .atomicBegin x .. => runs fn x == none
+  | .atomicBegin x h g => (Ev.atomicBegin x h g).begun.all fun y => runs fn y == none
   | .call g args .. => argsKinded prog runs fn g args 0
   | .update _ g args _ => argsKinded prog runs fn g args 1
   | _ => true

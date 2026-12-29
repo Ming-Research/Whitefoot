@@ -105,12 +105,12 @@ ends in a control that writes nothing more. Before it the row writes only to
 other roots than `X`, and references only to machine names. -/
 def ClosesOff (row : Row P) : Prop := ∀ u acc t events c, execRow r row u acc = .ok t events c →
   ∃ q v ctl u' more, RowPrefix r row u (.write q v (.finish ctl)) u' more ∧
-    (∀ {Ty : Type} (n : Node Ty), ctl.waitingBinder n = none) ∧ ctl.pendingDest = [] ∧ ∀ ev ∈ more, KeepsOff X ev
+    (∀ {Ty : Type} (n : Node Ty), ctl.waitingBinder n = []) ∧ ctl.pendingDest = [] ∧ ∀ ev ∈ more, KeepsOff X ev
 
 /-- What a row does after its last write. -/
 def LeavesRow (next : Row P) : Prop :=
   (∃ why, next = .outside why) ∨ ∃ ctl, next = .finish ctl ∧
-    (∀ {Ty : Type} (n : Node Ty), ctl.waitingBinder n = none) ∧ ctl.pendingDest = []
+    (∀ {Ty : Type} (n : Node Ty), ctl.waitingBinder n = []) ∧ ctl.pendingDest = []
 
 theorem leaves_edge {prm : RowParams} {fn : SourceFn} {act : ActId} {pos : SPos} {phase : Nat}
     {established : List String} {target : Option Arrival} {first : List (Place × (Owned → List ObjId))}
@@ -269,7 +269,7 @@ theorem spent_expression (h : DescribePremises w permits src env start received)
       spends_expression plain there used noExchange quiet fun ak kids => absurd ⟨ak, kids⟩ single
     rw [row] at ran
     obtain ⟨pre, z, more, rfl, silent⟩ := spends _ _ _ _ _ ran
-    exact unselected_emit (ExitHistory.recording (row_runs h free reach ready found).1) rfl rfl rfl silent
+    exact unselected_emit (ExitHistory.recording (row_runs (h.runsAt free reach) ready found).1) rfl rfl rfl silent
 
 end Spent
 

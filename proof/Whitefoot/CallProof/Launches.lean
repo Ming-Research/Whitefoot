@@ -29,6 +29,7 @@ structure MemberLaunch (c : C) (env : Env) (ms : Nat → Machine P) (n j : Nat) 
   choice : env.overlap g.origin ((ms j).counts g.origin).sites = true
   origin : key.origin = g.origin
   count : key.site = ((ms j).counts g.origin).sites
+  child : Lineage.Present (ms (j + 1)) y
   index : key.index < members.length
   id : y = g.origin ++ [((ms j).counts g.origin).started + key.index]
 
@@ -45,8 +46,8 @@ theorem prepared_members (m : Machine P) (s o : StrandId) (store : Store) (evs :
   exact (Machine.members_of_kept ((noteClaims_kept _ _).trans (emit_kept _ _ _))).trans rfl
 
 /-- Each member of a taken run was begun by the step that launched the run. -/
-theorem member_launched (run : RunTo c env ms n) {y : StrandId} {key : MemberKey} (mem : (y, key) ∈ (ms n).members)
-    (taken : key.taken = true) :
+theorem member_launched_of_choice (run : RunTo c env ms n) {y : StrandId} {key : MemberKey} (mem : (y, key) ∈ (ms n).members)
+    (taken : key.taken = true ∨ env.overlap key.origin key.site = true) :
     ∃ j st g members cells next, MemberLaunch c env ms n j st g members cells next y key := by
   induction n with
   | zero =>
@@ -95,8 +96,8 @@ theorem member_launched (run : RunTo c env ms n) {y : StrandId} {key : MemberKey
       have ok := Launch.reachedValid reach
       have child := left.childAt ok (ok.strands _ (List.mem_of_find?_eq_some here)).1
         (List.getElem?_eq_getElem lt)
-      refine ⟨n, st, g, members, cells, next, ⟨Nat.lt_succ_self n, ⟨?_, step', ?_, ?_⟩, mem, taken⟩, site, choice,
-        by rw [key_], by rw [key_], by rw [key_]; exact lt, by rw [key_]; exact id_⟩
+      refine ⟨n, st, g, members, cells, next, ⟨Nat.lt_succ_self n, ⟨?_, step', ?_, ?_⟩, mem, by rw [key_]⟩, site, choice,
+        by rw [key_], by rw [key_], by rw [id_]; exact ⟨_, child⟩, by rw [key_]; exact lt, by rw [key_]; exact id_⟩
       · exact ⟨reach, live, here, pend, mode, callers, frames⟩
       · intro z hz h hh e
         have al := frame_allocated reach hz (mem_framed.mpr ⟨h, hh, e⟩)
@@ -112,7 +113,13 @@ theorem member_launched (run : RunTo c env ms n) {y : StrandId} {key : MemberKey
       · exact before old
       obtain ⟨i, _, _, key_⟩ := listed false new
       rw [key_] at taken
-      cases taken
+      exact (taken.elim Bool.false_ne_true choice).elim
+
+/-- Each member of a taken run was begun by the step that launched the run. -/
+theorem member_launched (run : RunTo c env ms n) {y : StrandId} {key : MemberKey} (mem : (y, key) ∈ (ms n).members)
+    (taken : key.taken = true) :
+    ∃ j st g members cells next, MemberLaunch c env ms n j st g members cells next y key :=
+  member_launched_of_choice run mem (.inl taken)
 
 /-- The number of sites an origin has reached does not fall. -/
 theorem sites_rise {m m' : Machine P} (path : Reaches c env m m') (o : StrandId) :

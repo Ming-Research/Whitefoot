@@ -107,16 +107,9 @@ def rowKeyRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
     | _ => true
   | _ => true
 
-/-- Whether an expression takes the value of no borrow of a place, and borrows no
-length of selected entries. -/
+/-- Whether an expression takes the value of no borrow of a place. -/
 def borrowsPlain (prm : RowParams) (src : Source) (e : Tree) : Bool :=
-  (valueOperands prm src e).all (fun a => (borrowedOutright (atomExpr a)).isNone) &&
-    match borrowedOutright e with
-    | none => true
-    | some p =>
-      match measured? prm src p with
-      | some (_, .entries) => false
-      | _ => true
+  (valueOperands prm src e).all fun a => (borrowedOutright (atomExpr a)).isNone
 
 /-- Whether no expression of the function's returns borrows a place. -/
 def returnsOwned (f : SourceFn) : Bool :=
@@ -132,6 +125,27 @@ def nullaryRead (prm : RowParams) (src : Source) (e : Tree) : Bool :=
     | _ => true
   | _ => true
 
+/-- Whether a source moves each part of a binding as an operand, out of no
+element. -/
+def partsDirect (src : Source) : Bool :=
+  src.fns.all fun f => (fnPositions f).all fun pos =>
+    match stmtAt f.body pos with
+    | some s0 => (rowExprs s0.stmt).all fun e => ((operandsOf e).drop (updateOperands s0.stmt)).all directPart
+    | none => true
+
+theorem partsDirect_iff {src : Source} : PartsMovedDirectly src ↔ partsDirect src = true := by
+  constructor
+  · intro direct
+    refine List.all_eq_true.mpr fun f hf => List.all_eq_true.mpr fun pos here => ?_
+    cases stands : stmtAt f.body pos with
+    | none => rfl
+    | some s0 =>
+      exact List.all_eq_true.mpr fun e he => List.all_eq_true.mpr fun a ha => direct f hf pos here s0 stands e he a ha
+  · intro all f hf pos here s0 stands e he a ha
+    have at_ := List.all_eq_true.mp (List.all_eq_true.mp all f hf) pos here
+    rw [stands] at at_
+    exact List.all_eq_true.mp (List.all_eq_true.mp at_ e he) a ha
+
 /-- What the kernel decides of a source that writes no invariant and no
 separation certificate, and its reading. -/
 structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop where
@@ -144,6 +158,7 @@ structure ReadingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams 
   borrows : (src.fns.all fun f => (typedExprs f).all fun p => borrowsPlain prm src p.2) = true
   returned : src.fns.all returnsOwned = true
   nullary : (src.fns.all fun f => (typedExprs f).all fun p => nullaryRead prm src p.2) = true
+  parts : partsDirect src = true
   copied : src.fns.all referencesCopied = true
   noHeader : (src.fns.all fun f => (statementsOf f).all fun x =>
     (x.2.stmt.kids.filter (·.prod == "header_invariant")).isEmpty) = true
@@ -161,12 +176,21 @@ private theorem noInstances {src : Source} {prm : RowParams}
   rw [empty] at found
   cases found
 
+omit [DecidableEq σ.Ty] in
+private theorem noInstanceResults {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    (empty : ∀ caller offset, prm.target caller offset = none) : InstanceResultsRead src prm sp := by
+  intro f _ x _ t as d inst
+  obtain ⟨offset, found⟩ := instanceOf?_target inst
+  rw [empty] at found
+  cases found
+
 /-- What the kernel decides, and what holds of a reading at every state,
 value and type, make a reading that is true of a source without invariants and
 separation certificates. -/
 theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} (facts : ReadingFacts (readSource tree) prm sp)
     (instances : InstanceArgumentsWritten (readSource tree) prm)
+    (instanceResults : InstanceResultsRead (readSource tree) prm sp)
     (parses : ∃ (kind : RecordKind) (bs : Bytes) (toks : List Tok), judgeRecord kind bs = .derived tree toks)
     (table : ∀ (row : String) (targs : List String) (ws : List Owned) (o : Op),
       OpFamily.ofSpelling? row = some (.op o) → prm.operation row targs ws = tableOperation row targs ws)
@@ -202,6 +226,8 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     (locals : ∀ f pos, sp.localInvariant f pos = none) (separations : ∀ f pos, sp.separation f pos = none)
     (constants : ∀ x, σ.constant x = none)
     (counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true)
+    (words : ∀ z : Int, σ.typed (.int 64 false z) (σ.int 64 false) = true → inRange 64 false z = true)
+    (step : sp.litTy (.int 64 false 1) = some (σ.int 64 false))
     (integers : ∀ (bits : Nat) (signed : Bool) (z : Int) (ty : σ.Ty), σ.typed (.int bits signed z) ty = true →
       ty = σ.int bits signed)
     (unmeasured : ∀ (bits : Nat) (signed : Bool) (m : String) (w : Owned),
@@ -210,6 +236,8 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
   table := table
   operation := operation
   instanceArguments := instances
+  instanceResults := instanceResults
+  parts := partsDirect_iff.2 facts.parts
   rowKeys := by
     intro f hf p hp ck row kids target
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.rowKeys f hf) p hp
@@ -221,16 +249,10 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     rw [target] at h
     exact eq_of_beq h
   borrows := by
-    intro f hf x hx
+    intro f hf x hx a ha
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.borrows f hf) x hx
     unfold borrowsPlain at h
-    rw [Bool.and_eq_true, List.all_eq_true] at h
-    refine ⟨fun a ha => Option.isNone_iff_eq_none.1 (h.1 a ha), fun p borrowed b is => ?_⟩
-    have refused := h.2
-    rw [borrowed] at refused
-    dsimp only at refused
-    rw [is] at refused
-    cases refused
+    exact Option.isNone_iff_eq_none.1 (List.all_eq_true.1 h a ha)
   returned := by
     intro f hf x hx kind e he
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.returned f hf) x hx
@@ -298,6 +320,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
       rw [List.isEmpty_iff.mp h]
       rfl
     exact ⟨fun d hd => by rw [none d hd]; rfl, fun _ => carries⟩
+  carriers := fun t bare => absurd (carries t) bare
   headers := by
     unfold HeadersRead
     intro f hf x hx
@@ -323,6 +346,8 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     rw [constants x] at h
     exact absurd h (by simp)
   counts := counts
+  words := words
+  step := step
   integers := integers
   unmeasured := unmeasured
   parameters := by
@@ -403,6 +428,11 @@ theorem mtTyped_u64 {z : Int} (h : inRange 64 false z = true) :
   simp [inRange] at h
   simp [mtTyped, MT.range]
   omega
+
+/-- A value of the type is one of `u64`. -/
+theorem mtTyped_inRange {z : Int} (h : mtTyped (.int 64 false z) (.owned (.int 64 false)) = true) :
+    inRange 64 false z = true :=
+  (inRange_iff IntTy.u64 z).2 (mtTyped_word.1 h)
 
 /-- An integer is a value of its own type alone. -/
 theorem mtTyped_integer {bits : Nat} {signed : Bool} {z : Int} {t : MT}
@@ -639,6 +669,7 @@ theorem firstCaseReadingFacts :
   borrows := by decide +kernel
   returned := by decide +kernel
   nullary := by decide +kernel
+  parts := by decide +kernel
   copied := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
@@ -682,9 +713,9 @@ private theorem firstCase_released : ∀ f ∈ firstCaseSource.fns, ∀ (pt : So
 theorem firstCaseReading (bound : List (String × Owned)) :
     StateReading firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) bound := by
   refine StateReading.of_facts (tree := firstCaseTree) firstCaseReadingFacts
-    (noInstances (fun _ _ => rfl)) ?_ firstCase_table (fun _ _ => rfl)
+    (noInstances (fun _ _ => rfl)) (noInstanceResults (fun _ _ => rfl)) ?_ firstCase_table (fun _ _ => rfl)
     (fun path row hc _ => firstCase_total path row hc) ?_ ?_ firstCase_lengths ?_ ?_ firstCaseTypes_read firstCasePlaces_read firstCaseRows_read firstCase_released ?_ ?_
-    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
+    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64) (fun _ => mtTyped_inRange) rfl
     (fun _ _ _ _ => mtTyped_integer) (fun _ _ _ _ => rfl)
   · obtain ⟨toks, h⟩ := firstCaseParses
     exact ⟨_, _, toks, h⟩
@@ -757,6 +788,7 @@ theorem secondCaseReadingFacts :
   borrows := by decide +kernel
   returned := by decide +kernel
   nullary := by decide +kernel
+  parts := by decide +kernel
   copied := by decide +kernel
   noHeader := by decide +kernel
   noLocal := by decide +kernel
@@ -822,10 +854,10 @@ private theorem secondCase_released : ∀ f ∈ secondCaseSource.fns, ∀ (pt : 
 theorem secondCaseReadingTrue (bound : List (String × Owned)) :
     StateReading secondCaseSource secondCaseParams (secondCaseStateParams secondCaseSource) bound := by
   refine StateReading.of_facts (tree := secondCaseTree) secondCaseReadingFacts
-    (noInstances (fun _ _ => rfl)) ?_ secondCase_table
+    (noInstances (fun _ _ => rfl)) (noInstanceResults (fun _ _ => rfl)) ?_ secondCase_table
     (fun _ _ => rfl) (fun path row hc _ => secondCase_total path row hc) ?_ ?_
     secondCase_lengths ?_ ?_ secondCaseTypes_read secondCasePlaces_read secondCaseRows_read secondCase_released ?_ ?_
-    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
+    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64) (fun _ => mtTyped_inRange) rfl
     (fun _ _ _ _ => secondCaseTyped_integer) (fun _ _ _ _ => secondCase_unmeasured)
   · obtain ⟨toks, h⟩ := secondCaseParses
     exact ⟨_, _, toks, h⟩

@@ -9,9 +9,10 @@ namespace Kernel
 /-! ## Evaluation (#2200, #2182, #2154) -/
 
 /-- Only a direct borrow of a single place needs its target at the end
-of this walk. A stopped walk or a borrow of a run needs no such evidence. -/
+of this walk: the place exists, and a whole root holds an owned value,
+complete or not. A stopped walk or a borrow of a run needs no such evidence. -/
 def BorrowAtEnd (e : Tree) (fin : WalkEnd Held) : Prop :=
-  borrowedOutright e ≠ none → ∀ t events p keys, fin = .gives t events (.ref p keys) → t.placeExists p = true
+  borrowedOutright e ≠ none → ∀ t events p keys, fin = .gives t events (.ref p keys) → t.borrowedThere p = true
 
 /-- The value clause separately, so the proof of a call can use it before
 all the clauses of `ExpressionsTake` have been assembled. -/
@@ -39,7 +40,7 @@ def GuardsTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
   m.ended = none →
     ∀ s f strand callers o header seen next, m.strand? s = some strand → strand.pending = [] →
     strand.mode = .atomic o header seen next → strand.frames = f :: callers →
-    m.strands.any (fun y => y.id != strand.id && y.holding.contains o) = false →
+    (header.held o).any (fun i => m.strands.any fun y => y.id != strand.id && y.holding.contains i) = false →
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
     ∀ tree rd fuel q w,
       (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
@@ -48,7 +49,7 @@ def GuardsTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     ∀ st a held, InRow R src m prior s f [] acts st a held →
     TypedAfter rd st acts g x ∧
     ((∀ r, a.store.root? r = m.store.root? r) → (∀ i, i ∈ a.store.acts ↔ i ∈ m.store.acts) →
-      ∀ fin : WalkEnd Held, TestWalks [o] a.store
+      ∀ fin : WalkEnd Held, TestWalks (header.held o) a.store
           (withExpr (R.params src) (R.source src) f.readAct rd.names fuel g) fin →
         WalkTaken st acts a held (fun _ _ => True) (fun _ v h => StandsFor rd (st.applyAll acts) g x v h) [] fin)
 
@@ -69,7 +70,7 @@ def HandlesTake (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
         (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) fin →
       WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct [] events st a (st.applyAll acts) a1)
         (fun a1 v place => a1.store.placeExists place.place = true → at_.InUse (st.applyAll acts) later →
-          at_.Is (st.applyAll acts) a1 v place.place) at_.paths fin
+          at_.Reads (st.applyAll acts) a1 v place) at_.paths fin
 
 /-- Each walk takes its acts. A walk of a strand's row is one the row came to
 stand before, with the records `acc` (`RowPrefix`), and the complete values the
@@ -89,18 +90,19 @@ site.
   consumer of a direct borrow for the target's existence (`BorrowAtEnd`).
 - `places`: a place, found where the store has one there and the edge still
   uses it (`PlaceAt.InUse`), `later` being acts of the edge after the walk's.
+  It is the storage its acts name or, read only, the length of selected
+  entries (`PlaceAt.Reads`).
   It is walked with the fuel of the reading or less, as the place inside an
   atom is: the row of a statement that moves a part takes such a place.
-- `guards`: the guard of an atomic statement, tested under the object it
-  takes, in the store the acts before it leave. They begin at the machine that
-  tests it, whose row has bound the statement's reference already: the act
-  that binds it can put there what is there, and it is asked that it did, so
-  that the two stores hold the same at every root, though not as one list
-  (`Fixtures/RowActsInstances.lean`). What chapter 7 says of a guard's reads is
-  said of the machine's store, while no other strand holds the object
-  (`HeadersMatchTheirStatements`), as where a statement is tested
-  (`atomicStep`). The execution has not ended there, as chapter 7 asks too.
-  The test is not part of a row, so its records are none.
+- `guards`: `atomicStep` evaluates the guard over all required objects
+  (`header.held o`) only when no other strand holds any of them [SHARE-2].
+  Even with the target free, the strand waits if another strand holds a
+  cancellation object named beside it. The row has already bound each
+  handle's reference. The preceding acts must leave a store that agrees
+  with the machine's at every root and on which activations are present
+  (`Fixtures/RowActsInstances.lean`). This lets the walk use chapter 7's
+  facts about guard reads in the live machine (`HeadersMatchTheirStatements`).
+  The test takes place outside the row and has no row records.
 - `handles`: the place of an atomic statement's handle, found again for a
   strand that waits at the statement, from an arrival with no record of a row
   (`InRow`). The edge into the block finds it before it binds the statement's
@@ -123,7 +125,7 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (start 
         (withPlace (R.params src) (R.source src) f.readAct rd.names n p) fin →
       WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll acts) a1)
         (fun a1 v place => a1.store.placeExists place.place = true → at_.InUse (st.applyAll acts) later →
-          at_.Is (st.applyAll acts) a1 v place.place) at_.paths fin
+          at_.Reads (st.applyAll acts) a1 v place) at_.paths fin
   guards : GuardsTake R src env start m prior
   handles : HandlesTake R src env start m prior
   calls : CallsTake R src env start m prior
@@ -162,13 +164,38 @@ theorem ledAlike.place {σ : StateSetting} {st : State σ} {v : SValuation} {a :
   rw [Nat.sub_add_cancel long, List.take_left] at one
   exact eq_of_beq one
 
+/-- What the version of a parameter's referent `r` is to have for a path below it to be
+followed there: the parameter is valid at the arrival, and the version has a content.
+For a range, `ReadBase` types each element that is present. -/
+def ReferentHeld (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (r : String) : Prop :=
+  formalValid st a r = true ∧ ∃ ver ty V, st.rootVer r = some ver ∧ st.tyOf ver = some ty ∧
+    contentValue (evalAll σ v st) ver = some V ∧ ReadBase σ ty (some V) (st.projectionOf r).isSome
+
+/-- Each parameter's referent that the acts `later` go below is held (`ReferentHeld`). -/
+def ReferentsHeld (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (later : List (Act σ)) : Prop :=
+  ∀ act ∈ later, ∀ r path, act.place? = some ⟨.root r, path⟩ → path ≠ [] → (st.formal? r).isSome = true →
+    ReferentHeld σ st v a r
+
+/-- Selecting a captured slot needs only the count. Continuing below it
+needs its element in the current version. #2199 supplies this at the cut
+where the offset has a value and selects a captured element. -/
+def ProjectedElementsHeld (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
+    (later : List (Act σ)) : Prop :=
+  ∀ act ∈ later, ∀ r i rest, act.place? = some ⟨.root r, .index i :: rest⟩ → rest ≠ [] →
+    ∀ d, st.formal? r = some d → d.mode.isSome = true → formalValid st a r = true →
+    ∀ b es ks, a.capture d = some (.range b es ks) →
+    ∀ z p, contentIndex (evalAll σ v st) (st.canon i) = some z → 0 ≤ z → es[z.toNat]? = some p →
+    ∀ ver w, st.rootVer r = some ver → contentValue (evalAll σ v st) ver = some w →
+      (w.at? [z.toNat]).isSome = true
+
 /-- Along an edge of an activation, from the state before it and after some of its
 acts, the acts still to come are led below a parameter's referent as the store leads
-them (`ledAlike`). A program that is accepted has the bound of each subscript there
-derived, and a derivation says nothing of a referent that the contract does not name:
-where the bound is a requirement, the row need not read the referent [EFF-2], and what
-keeps the version's length and tags is that the call was apart from what the contract
-reads [EFF-5]. -/
+them (`ledAlike`). The version conditions come from #2199. The actual row prefix at the
+read gives existence of populated roots (#2122), even after an atomic entry. A
+program that is accepted has the bound of each subscript there derived, and a derivation
+says nothing of a referent that the contract does not name: where the bound is a
+requirement, the row need not read the referent [EFF-2], and what keeps the version's
+length and tags is that the call was apart from what the contract reads [EFF-5]. -/
 def LeadsAlike (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop :=
   ∀ s act p (a : ArrivalAt (R.setting src)) inputs, R.Standing src m prior s act p a inputs →
@@ -176,12 +203,17 @@ def LeadsAlike (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart) (m 
       R.stateAt src p = some st → acts = pre ++ post →
     ∀ a1 out, ActsTaken (R.setting src) st pre a a1 inputs out →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+      ReferentsHeld (R.setting src) (st.applyAll pre) v a1 post →
+      ProjectedElementsHeld (R.setting src) (st.applyAll pre) v a1 post →
+      (∀ r, (a1.store.root? r).isSome = true → a1.store.rootExists r = true) →
       ledAlike (R.setting src) (st.applyAll pre) v a1 post = true
 
-/-- #2191. -/
+/-- #2191. It takes from `ReferentsTyped` that the store holds a value of the referent's
+type where a parameter leads, and from `ReferentsKnown` that a parameter whose referent
+an act names has there what it was passed. -/
 def ReferentsLedAlike : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    EveryDescribed LeadsAlike
+    ReferentsTyped → ReferentsKnown → EveryDescribed LeadsAlike
 
 /-! ## The key sets of a reference whose root the source knows -/
 
@@ -226,7 +258,7 @@ one slot in the version and in the store (`ReferentsLedAlike`). A reference form
 one whose root the source knows has the key sets of that one (`KeepsRootKeys`). -/
 def ExpressionsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    ReferentsTyped → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
+    ReferentsTyped → ReferentsKnown → ReferentsLedAlike → EveryDescribed KeepsRootKeys → EveryDescribed WritesTake →
       OthersAndAtomic → EveryDescribed ExpressionsTake
 
 end Kernel

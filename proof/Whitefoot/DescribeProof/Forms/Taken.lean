@@ -24,6 +24,16 @@ namespace FormsProof
 
 open DescribeProof
 
+/-- A place reached through no reference is the storage its paths lead to: the
+number of selected entries has no root. -/
+theorem _root_.Kernel.PlaceAt.Reads.at_root {σ : StateSetting} {q : PlaceAt} {st : State σ} {a : ArrivalAt σ}
+    {v : SValuation} {p : KeyedPlace} (reads : q.Reads st a v p) {r : String} (root : q.root = some r) :
+    q.Is st a v p.place := by
+  rcases reads with is | ⟨_, _, _, none_, _⟩
+  · exact is
+  · rw [root] at none_
+    cases none_
+
 /-! ## Acts after acts -/
 
 section Acts
@@ -43,6 +53,22 @@ theorem taken_split {st : State σ} (xs : List (Act σ)) {ys : List (Act σ)} {a
     | known _ _ _ _ a' _ _ y h _ value here rest =>
       obtain ⟨b, mid, one, two⟩ := ih rest
       exact ⟨b, mid, .known st x xs a a' b prior y h mid value here one, two⟩
+
+/-- The first act apart from the others. The run past it admits only valuations
+that the act leads to, whether or not it knows the content of a value the act made. -/
+theorem taken_cons {st : State σ} {act : Act σ} {acts : List (Act σ)} {a c : ArrivalAt σ}
+    {prior out : SValuation → Prop} (h : ActsTaken σ st (act :: acts) a c prior out) :
+    ∃ b mid, (∀ w, mid w → FromAct st act a b prior w) ∧ ActsTaken σ (st.perform act) acts b c mid out := by
+  cases h with
+  | cons _ _ _ _ _ _ _ _ _ rest => exact ⟨_, _, fun _ from_ => from_, rest⟩
+  | known _ _ _ _ _ _ _ _ _ _ _ _ rest => exact ⟨_, _, fun _ from_ => from_.1, rest⟩
+
+/-- What an act leads to from fewer valuations it leads to from more. -/
+theorem fromAct_mono {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior prior' : SValuation → Prop}
+    (more : ∀ v, prior v → prior' v) {w : SValuation} (h : FromAct st act a b prior w) :
+    FromAct st act a b prior' w := by
+  obtain ⟨v, batch, holds, rest⟩ := h
+  exact ⟨v, batch, more v holds, rest⟩
 
 /-- One act, taken under every valuation admitted so far. -/
 theorem taken_one {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior : SValuation → Prop}
@@ -382,7 +408,7 @@ def RowBorrowPresent (R : Reader) (src : SourceProgram) (strand : Strand SourceP
     (rd : ActReads (R.setting src)) (fuel : Nat) (e : Tree) (t : Store) : Prop :=
   borrowedOutright e ≠ none → ∀ u events p keys, Walks (Q := SourcePt) strand.reach t
     (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) (.gives u events (.ref p keys)) →
-      u.placeExists p = true
+      u.borrowedThere p = true
 
 /-- An expression of the statement, evaluated: its acts are taken, and the name
 they give its value stands for it, a value of the expression's type. -/
@@ -444,7 +470,7 @@ theorem does_place_near (expressions : ExpressionsTake R src env entryStart m pr
         (withPlace (R.params src) (R.source src) f.readAct rd.names near p) (.gives b.store events h)) →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
         b.store.placeExists h.place = true → q.InUse (st0.applyAll (done ++ acts)) later →
-          q.Is (st0.applyAll (done ++ acts)) b v h.place) →
+          q.Reads (st0.applyAll (done ++ acts)) b v h) →
       Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
     Does strand.reach Post (R.SiteReached src) (withPlace (R.params src) (R.source src) f.readAct rd.names near p k)
       a.store acc := by
@@ -518,7 +544,7 @@ theorem does_place (expressions : ExpressionsTake R src env entryStart m prior) 
       Stood R src m s f st0 strand (k h) acc (done ++ acts) b →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
         b.store.placeExists h.place = true → q.InUse (st0.applyAll (done ++ acts)) later →
-          q.Is (st0.applyAll (done ++ acts)) b v h.place) →
+          q.Reads (st0.applyAll (done ++ acts)) b v h) →
       Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
     Does strand.reach Post (R.SiteReached src) (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k)
       a.store acc :=

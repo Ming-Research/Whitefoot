@@ -210,7 +210,7 @@ private theorem ordinary_ends (H : AtomicStackHolds) {callers : List (Frame P)}
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn)
     rw [d.body] at hb
     cases hb
-    rcases c with ⟨plain, _⟩ | ⟨_, shut, _⟩ | ⟨_, _, _, _, _, _, below⟩
+    rcases c with ⟨plain, _⟩ | ⟨_, shut, _⟩ | ⟨_, _, _, _, below⟩
     · rw [atomic] at plain
       cases plain
     · have both : some (some x) = some none := label.symm.trans shut
@@ -459,7 +459,7 @@ def heldTracking {K : Machine P → Prop} (H : AtomicStackHolds) (R : Realized C
       | exact ⟨kept, kept⟩
       | exact True.intro
       | exact False.elim lands
-  call {m s st f callers u es entry n args dests N} reach run stack res input _ _ passed := by
+  call {m s st f callers u es entry n args dests N} reach run stack res input _ _ passed _ := by
     intro o named
     have origin := (row_leaves H reach run stack res).calls entry args dests n rfl o (by
       rcases named with ⟨x, k, ts, base, last, sel⟩ | saved
@@ -486,7 +486,7 @@ def heldTracking {K : Machine P → Prop} (H : AtomicStackHolds) (R : Realized C
     · exact absurd mem List.not_mem_nil
 
 /-- Every frame of a strand names only states the strand holds. -/
-theorem named_held (H : AtomicStackHolds) {K : Machine P → Prop} (reach : R.ReachedWith K m) (live : m.ended = none)
+theorem named_held {now : Prop} (H : AtomicStackHolds) {K : Machine P → Prop} (reach : R.ReachedOver now K m) (live : m.ended = none)
     (hs : m.strand? s = some st) : ∀ g ∈ st.frames, ∀ o, Names m.trace g o → o ∈ st.holding := by
   intro g hg o named
   have ready := FrameSteps.ready (heldTracking H R) reach live (List.mem_of_find?_eq_some hs)
@@ -598,7 +598,7 @@ private theorem uses_held {ts : List Place} {support : RefSupport} {holding : Li
 /-- Block L4 (#1625): each running or waiting frame uses only its strand's
 held states, from what each strand's holding is accounted for by. -/
 theorem stateRootsHeld_of_holding : AtomicStackHolds → StateRootsHeld := by
-  intro H C P Ty _ _ R _ m s st reach live hs f hf
+  intro H C P Ty _ _ R _ _ m s st reach live hs f hf
   have named := named_held H reach live hs f hf
   refine ⟨?_, ?_⟩
   · intro d hd
@@ -634,7 +634,7 @@ theorem output_states_held {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowW
       (by rw [frames]; exact List.mem_cons_self) o
       ((row_leaves H d.reached d.running frames d.ran).names o (.inl ⟨x, k, ts, support, last, sel⟩))
   refine ⟨fun h hh valid held ts get ht => uses_held fun o sel => ?_, fun x t _ _ held ts get ht => ?_⟩
-  · rcases out.holders h hh valid o ⟨held, ts, get, ht, sel⟩ with entry | ⟨_, _, here, _⟩
+  · rcases out.holders h hh valid o ⟨held, ts, get, ht, sel⟩ with entry | ⟨_, _, ⟨here, _⟩, _⟩
     · exact named o entry
     · exact here
   · obtain ⟨k, _, last, _⟩ := recordedAfter d.reached d.running d.ran _ held ts get ht

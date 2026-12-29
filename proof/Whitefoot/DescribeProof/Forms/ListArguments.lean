@@ -36,7 +36,7 @@ theorem argument_refs (premises : DescribePremises w permits src env start recei
     (along : Along R src m prior s f st0 inputs acts a out) (formed : st0.actsFormed acts = true)
     (eating : Eating acts) :
     RefsLast (st0.applyAll acts) f.readAct (m.emit s (events.map RowEvent.toEvKind)).trace a := by
-  have logged := row_logged premises free reach here.ready here.at_ ran
+  have logged := row_logged (premises.runsAt free reach) here.ready here.at_ ran
   have from_ := acts_comes premises.laws along.taken here.wellFormed formed along.admits eating
   intro r mem p at_ held there refers
   obtain ⟨⟨r', mem', same⟩, placed, got, _⟩ := from_ r mem p at_ held there refers
@@ -102,13 +102,32 @@ theorem object_argument (premises : DescribePremises w permits src env start rec
   · cases op with
     | create kind walk => exact .inr (does_outside fun owner => absurd owner (object_apart (by simp)))
     | share =>
-      by_cases placed : t.placeExists q = true
-      · exact .inl placed
-      refine .inr ?_
-      show Does _ _ _ (Row.read q _) _ _
       have same : q.redirectBy strand.reach.redirect = q := by
         rw [here.reach_plain]
         rfl
+      by_cases placed : t.placeExists q = true
+      · by_cases whole : q.path = [] → t.ownsValue q = true
+        · exact .inl ((PlaceFrame.borrowed_iff t q).mpr ⟨placed, whole⟩)
+        -- A share asks for a handle, so a root with no owned value gives none.
+        refine .inr ?_
+        have unowned := (Classical.not_imp.1 whole).2
+        show Does _ _ _ (Row.read q _) _ _
+        rcases walks_read (P := SourcePt) strand.reach t q with ⟨y, got, walk⟩ | ⟨why, owner, walk⟩
+        · rw [same] at got
+          refine does_walk
+            (fin := .gives t [.access { kind := .read, place := q.redirectBy strand.reach.redirect } none] y) walk
+            (fun t' events z eq => ?_) fun why eq => nomatch eq
+          cases eq
+          cases y with
+          | owned v => exact absurd (by simp [Store.ownsValue, got]) unowned
+          | ref _ _ => exact does_outside fun owner => absurd owner (object_apart (by simp))
+          | range _ _ _ => exact does_outside fun owner => absurd owner (object_apart (by simp))
+        · refine does_walk (fin := .stops why) walk (fun _ _ _ eq => nomatch eq) fun why' eq owner' => ?_
+          cases eq
+          rw [owner] at owner'
+          cases owner'
+      refine .inr ?_
+      show Does _ _ _ (Row.read q _) _ _
       unfold Does
       simp only [execRow, Access.defined, same, placed, Bool.false_and]
       exact ⟨fun _ _ _ eq => (nomatch eq), fun why eq owner => by

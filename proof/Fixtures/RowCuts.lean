@@ -68,6 +68,19 @@ def ofStep (x : Both) (j : Nat := 0) (write : Bool := false) (row : Option EffRo
     (accs[n]?).bind fun a => (rowStoreBefore x.low m st f n).bind fun now =>
       if a.writes == write then some (now, a.place) else none) row
 
+/-- The guard's reads before filtering out the states the statement opens. -/
+private def guardReads (o : ObjId) (h : Atomic) (store : Store) : Option (List Access) := do
+  let .ok (_, reads) := evalTest (h.held o) (h.test []) store [] | none
+  return reads
+
+-- Naming the cancellation twice holds it once and keeps both reads.
+#guard
+  let stop : ObjId := ([], 1)
+  let fired : Place := ⟨.state stop, [0]⟩
+  let store : Store := { roots := [(.state stop, .owned (strct [bool true]))] }
+  let header : Atomic := { beside := [stop, stop], test := fun _ => guardTest [fired, fired] (fun _ => true) }
+  (guardReads ([], 0) header store).map (fun reads => reads.map (·.place)) == some [fired, fired]
+
 /-- The counts of the reads of the guard of the atomic statement `f1`'s node `j`
 begins, which the machine evaluates in the store of the statement's point. -/
 def ofGuard (x : Both) (j : Nat := 0) (row : Option EffRow := none) : Option Tally := do
@@ -79,7 +92,7 @@ def ofGuard (x : Both) (j : Nat := 0) (row : Option EffRow := none) : Option Tal
   guard (g.act == f.act)
   let .atomic o h [] _ := st.mode | none
   guard h.words.isEmpty
-  let .ok (_, reads) := evalTest [o] (h.test []) waits.store [] | none
+  let reads ← guardReads o h waits.store
   let now := waits.store
   countIn x { m with store := now } f j false (reads.map fun a => (now, a.place)) row
 

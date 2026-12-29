@@ -117,7 +117,8 @@ theorem bound_source (d : RowDone C P Ty) (x : RowAccess d.toRowRun) {r : Root} 
       r = .binding d.f.act name ∧ x.sourceAt pre e i name ts support ∧
       ∃ g ∈ (d.captures (pre ++ [e])).input.holders, g.name = name ∧ g.invalid = none := by
   rcases d.toRowRun.source_records.2 x _ _ _ record with atomic | ⟨pre, e, post, i, name, split, slot, eq, source⟩
-  · obtain ⟨_, _, _, last, _⟩ := atomicBindMatches_root atomic
+  · obtain ⟨_, _, last, begun, _⟩ := atomicBindMatches_root atomic
+    obtain ⟨_, _, _, _, rfl, _⟩ := Ev.begin_of_begun begun
     exact (noBegin _ (Ev.mem_of_getLast? last) _ _ _ rfl).elim
   · refine ⟨pre, e, post, i, name, split, slot, eq, source, ?_⟩
     have state : (d.captures (pre ++ [e])).input = (evStep d.context (d.captures pre).input e).1 :=
@@ -412,23 +413,23 @@ theorem spent_by_write {env : Env} {start : EntryStart} {received : start.Formed
     {y : String} {q : Place} {v : Held} {ctl c : Control SourcePt} {u store : Store} {acc events : List RowEvent}
     (path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (.write q v (.finish ctl)) u acc)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
-    (ordinary : ∀ {Ty : Type} (n : Node Ty), ctl.waitingBinder n = none) (holes : ctl.pendingDest = [])
+    (ordinary : ∀ {Ty : Type} (n : Node Ty), ctl.waitingBinder n = []) (holes : ctl.pendingDest = [])
     {pre more : List RowEvent} {a : Access} {z : Option Held} (split : acc = pre ++ RowEvent.access a z :: more)
     (taken : a.kind = .consume) (unmarked : a.updateTarget = false)
     (whole : a.place = ⟨.binding f.readAct y, []⟩)
     (away : ∀ b z, RowEvent.access b z ∈ acc → b.kind = .write → b.place.root ≠ .binding f.readAct y)
     (aside : ∀ ev ∈ more, KeepsOff (.binding f.readAct y) ev) :
     Unselected (m.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct y) := by
-  rw [Others.read_ready h free reach ready] at whole away aside ⊢
+  rw [Others.read_ready (h.runsAt free reach).toLandsAt ready] at whole away aside ⊢
   letI := R.bodyTypes src
-  obtain ⟨owned, run⟩ := row_runs h free reach ready found
+  obtain ⟨owned, run⟩ := row_runs (h.runsAt free reach) ready found
   obtain ⟨callers, stack⟩ := run.2.2.2.2.2
   let b : Access := { kind := .write, place := q }
   obtain ⟨t, change, put⟩ : ∃ t, RowAdvance strand.reach (.write q v (.finish ctl)) u b (RowEvent.ofWrite b q v)
       (.finish ctl) t ∧ u.put q (some v) = some t := by
     obtain ⟨added, after, t, step⟩ : ∃ added after t, RowAdvance strand.reach (.write q v (.finish ctl)) u
         { kind := .write, place := q.redirectBy strand.reach.redirect } added after t :=
-      row_goes h free reach ready found path
+      row_goes (h.runsAt free reach) (h.tries free) ready found path
     cases step with
     | write _ hd hp =>
       rw [plain] at hd hp
@@ -442,13 +443,14 @@ theorem spent_by_write {env : Env} {start : EntryStart} {received : start.Formed
   have result : (w.realized src env start received).result m strand f =
       .ok t (acc ++ RowEvent.ofWrite b q v) ctl := ran
   obtain ⟨fn, j, body, node, input, out, at_⟩ := SharesKept.at_of owned run result
-  let d := SharesKept.contextOf owned (Others.owned_reached h free reach).2 run stack result at_
+  let d := SharesKept.contextOf owned (h.runsAt free reach).owned.2 run stack result at_
   have noBegin : ∀ e ∈ d.node.evs, ∀ n p guard, e ≠ .atomicBegin n p guard := by
     rintro e mem n p guard rfl
     have only := d.toRowRun.atomic_only mem
-    obtain ⟨_, waits, _⟩ := Kernel.atomic_control (node := node) at_.control only
+    obtain ⟨_, waits, _⟩ := (RowBegins.control_waits (node := node) at_.control only).2 n
+      (List.mem_map.mpr ⟨(n, p), List.mem_append_right _ List.mem_cons_self, rfl⟩)
     rw [ordinary] at waits
-    cases waits
+    exact False.elim (List.not_mem_nil waits)
   exact spent_done d noBegin holes path change put rfl split taken unmarked whole away aside
 
 end Spent

@@ -290,7 +290,7 @@ def tailInStatement (ended : Bool) : Lowered :=
         nodes := [
           nd [.branch (B "more")] [1, if ended then 6 else 4],
           nd [.share "h" (.leaf (lit (u 0))) "u64"] [2],
-          nd [.atomicBegin "w" (B "h") []] [3]] ++
+          nd [.atomicBegin "w" (B "h") {}] [3]] ++
           (if ended then [
             nd [.atomicEnd "w"] [4],
             nd [.scopeExit [["w"]]] [5],

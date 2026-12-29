@@ -201,7 +201,7 @@ theorem does_ahead_atom (row : AtReads R src env entryStart m prior s f st0 stra
       (withAtom (R.params src) (R.source src) f.readAct rd.names fuel (.node "atom" ak) k) acc done a taken s0)
     (present : borrowedOutright (atomExpr (.node "atom" ak)) ≠ none → ∀ p keys u acc,
       RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store (k (.ref p keys)) u acc →
-        u.placeExists p = true ∨ Does strand.reach Post (R.SiteReached src) (k (.ref p keys)) u acc)
+        u.borrowedThere p = true ∨ Does strand.reach Post (R.SiteReached src) (k (.ref p keys)) u acc)
     (rest : ∀ h b out s1 acc, Along R src m prior s f st0 inputs (done ++ acts) b out →
       Ahead R src m s f st0 strand (k h) acc (done ++ acts) b taken s1 → (∀ r, b.place r = a.place r) →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
@@ -279,7 +279,7 @@ def PlacesAt (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : 
         (withPlace (R.params src) (R.source src) f.readAct rd.names n p) fin →
       WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll acts) a1)
         (fun a1 v place => a1.store.placeExists place.place = true → at_.InUse (st.applyAll acts) later →
-          at_.Is (st.applyAll acts) a1 v place.place) at_.paths fin
+          at_.Reads (st.applyAll acts) a1 v place) at_.paths fin
 
 theorem AtReads.placesAt (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {n : Nat}
     (le : n ≤ fuel) : PlacesAt R src m prior s f strand fn rd written n :=
@@ -302,7 +302,7 @@ theorem does_ahead_place (row : AtReads R src env entryStart m prior s f st0 str
       Ahead R src m s f st0 strand (k h) acc (done ++ acts) b taken s1 → (∀ r, b.place r = a.place r) →
       (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b v →
         b.store.placeExists h.place = true → q.InUse (st0.applyAll (done ++ acts)) later →
-          q.Is (st0.applyAll (done ++ acts)) b v h.place) →
+          q.Reads (st0.applyAll (done ++ acts)) b v h) →
       Does strand.reach Post (R.SiteReached src) (k h) s1 acc) :
     Does strand.reach Post (R.SiteReached src)
       (withPlace (R.params src) (R.source src) f.readAct rd.names n p k) s0 acc := by
@@ -600,7 +600,7 @@ theorem does_ahead_moved (row : AtReads R src env entryStart m prior s f st0 str
           exact there.1.1
         have placedAt : ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll (done ++ acts)) b w →
             placeUnder (R.setting src) (st0.applyAll (done ++ acts)) w root q.path = some h :=
-          fun w holds covers => ((is w holds covers there used).1 root atRoot).1
+          fun w holds covers => (((is w holds covers there used).at_root atRoot).1 root atRoot).1
         obtain ⟨⟨u, rfl⟩, r, mem, named, at_⟩ := part_owned covers plain steps (placedAt v holds covers) got
         have taken_ := taken_one (σ := R.setting src) (st := st0.applyAll (done ++ acts))
           (act := .read name' root q.path) (a := b) (b := b) (prior := out) fun w holds covers =>
