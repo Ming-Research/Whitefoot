@@ -82,4 +82,44 @@ theorem inferredInterval {σ : StateSetting} {s : State σ} {a : ArrivalAt σ} {
     (read : basisInterval s x t = some I) : I.mem z = true :=
   basisInterval_mem laws wf cover fold value held typed read
 
+theorem selectedProduct {r : String} {args : List String} {raw : Occurrence}
+    {a : ArrivalAt (siteStateSetting src)} {v : SValuation} {t : IntTy} {x y : Int}
+    (laws : StateLaws (siteStateSetting src)) (queries : QueriesRead (siteStateSetting src).toRelSetting MT.ownedTy?)
+    (wf : st.WellFormed = true) (cover : CoversUnder _ st a v) (fold : StoresFold a)
+    (read : readOccurrence MT.ownedTy? st r args = some raw) (mul : raw.op = .mul)
+    (reading : (siteStateParams src prm).rowReading st r args =
+      some (.occurrence (Inventory.of []) [] (withIntervals st args raw)))
+    (nodes : ∀ u ∈ args, st.isVal (st.canon u) = true)
+    (len : args.length = [t.val x, t.val y].length)
+    (held : ∀ u w, (u, w) ∈ args.zip [t.val x, t.val y] → OperandHolds _ st v u (.owned w))
+    (hx : t.mem x = true) (hy : t.mem y = true)
+    (judged : judgeRowAct (siteStateParams src prm) ObligationProblem.derives st r args = []) :
+    Op.apply .mul raw.targs [t.val x, t.val y] = some (t.val (x * y)) := by
+  have safe := siteOccurrence_domain laws queries wf cover fold read reading nodes len held judged
+  rw [mul, Op.domainAt_single rows_mul] at safe
+  have prod : t.mem (x * y) = true := by
+    cases h : t.mem (x * y) with
+    | true => rfl
+    | false =>
+      apply False.elim
+      apply safe
+      change (int2? [t.val x, t.val y]).map (fun d => d.1.mem (d.2.1 * d.2.2)) = some false
+      rw [int2?_val hx hy, Option.map_some]
+      exact congrArg some h
+  exact apply_mul _ hx hy prod
+
+theorem runIndex {a : ArrivalAt (siteStateSetting src)} {v : SValuation} {base : PathBase}
+    {es : List Place} {i : String} {z : Int} {r : State (siteStateSetting src) × Term}
+    (laws : StateLaws (siteStateSetting src))
+    (lengths : ∀ (n : Nat) (k : Int) (ty : (siteStateSetting src).Ty),
+      (siteStateSetting src).typed (.int 64 false k) ty = true → (n : Int) ≤ k →
+        typedHeld (siteStateSetting src) (.owned (.int 64 false n)) ((siteStateSetting src).int 64 false) = true)
+    (wf : st.WellFormed = true) (cover : CoversUnder _ st a v) (fold : StoresFold a)
+    (starts : st.startsInRun base = true) (elements : runElements st (evalAll _ v st) base = some es)
+    (offset : OperandHolds _ st v i (.owned (.int 64 false z))) (len : st.lengthAt ⟨base, []⟩ = some r)
+    (ask : askRel ObligationProblem.derives (r.1.bindOperand "the offset" "the offset's version" i).1
+      (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" i).2 r.2) = []) :
+    z < es.length :=
+  SoloMember.runBound laws lengths wf cover fold starts elements offset len ask
+
 end Probe.MemberJudgments
