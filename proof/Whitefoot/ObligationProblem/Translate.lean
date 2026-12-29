@@ -340,6 +340,12 @@ def nameNeed (E : Env σ) (C : Ctx) (x : String) (ty : σ.Ty) (typed : Bool) : T
   if typed || (defaultHeld σ ty).isSome || C.read.contains x || !C.needs then .ok []
   else (E.exAt x).map fun a => [exists_ a]
 
+/-- The observation's presence and the matched measure's presence
+coincide on a checked base with no frame default. -/
+def Env.checkedSource (E : Env σ) (m : String) : Term → Option String
+  | .name x => if E.st.scalarBase x m = x then none else some x
+  | _ => none
+
 /-- What a measure of a part needs to have a value. -/
 def measureNeed (E : Env σ) (C : Ctx) (t : Term) (r : Res σ) (v : Nat) (p : List Der.Step) (ty : σ.Ty) (m : String) :
     Tr σ (Option (List Lit)) :=
@@ -347,9 +353,7 @@ def measureNeed (E : Env σ) (C : Ctx) (t : Term) (r : Res σ) (v : Nat) (p : Li
   else if r.typed then .ok (if σ.hasMeasure ty m then r.need else none)
   -- A checked base exists only when the two observations have this
   -- measure. Its own existence is still required.
-  else if (match t with
-    | .name x => decide (E.st.scalarBase x m ≠ x)
-    | _ => false) then .ok r.need
+  else if (E.checkedSource m t).isSome then .ok r.need
   else (E.endAt C v p (.measured m)).map fun b => r.need.map (· ++ [isOne b])
 
 /-- A term no part of which has another translation, as one atom; a term
@@ -613,7 +617,9 @@ def madeTr (E : Env σ) (C : Ctx) : MadeAs → Term → Tr σ (List Lit)
       let x ← madeTr E C .value t
       if r.typed then return x
       else do
-        let b ← E.endAt C v p (.measured m)
+        let b ← match E.checkedSource m t with
+          | some y => E.exAt y
+          | none => E.endAt C v p (.measured m)
         return x ++ [isOne b]
     | .num _ => return []
   | _, .lit .. | _, .flt .. | _, .entry _ | _, .deref _ | _, .row .. | _, .add .. | _, .sub .. | _, .mul .. => .ok []

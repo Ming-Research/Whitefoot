@@ -635,7 +635,9 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
       obtain ⟨a, u, t', b, rfl, _, hv, ht, ha, hu⟩ :=
         Growing.checkedMeasure_agrees B.wf (v := v) mem hc
       cases hw
-      refine ⟨b, ha, fun o ho => ⟨u, t', fun q => ?_, hu⟩⟩
+      refine ⟨fun a he => ?_, b, ha, fun o ho => ⟨u, t', fun q => ?_, hu⟩⟩
+      · rw [B.ex_val U.toBelow he, Growing.contentValue_of hc]
+        rfl
       rw [← B.origin_mem U.toBelow _ _ o ho q]
       exact B.mem_named hv ht q
   bound := U.bound

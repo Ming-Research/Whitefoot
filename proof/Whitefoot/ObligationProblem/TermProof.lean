@@ -342,7 +342,7 @@ structure Reading (E : Env σ) (C : Ctx) (f : RelFrame σ.toRelSetting) (I : Int
   read : ∀ {v p a}, E.readAt C v p = .ok a → I.val a = I.mem v (p.map (Der.Step.val I.val))
   selected : ∀ {x m c ty e w}, E.st.scalarBase x m ≠ x →
     readAt σ.toRelSetting f false (.name x) = some (c, ty, e) → c.value? = some w →
-    ∃ z, σ.measure ty m w = some z ∧ ∀ o, E.nameVer (.node (E.st.scalarBase x m)) = .ok o →
+    (∀ a, E.exAt x = .ok a → I.val a = 1) ∧ ∃ z, σ.measure ty m w = some z ∧ ∀ o, E.nameVer (.node (E.st.scalarBase x m)) = .ok o →
     ∃ u t, Sub σ E.labels I o.1 (o.2.map (Der.Step.val I.val)) u t ∧ σ.measure t m u = some z
   bound : ∀ x, f.bound.lookup x = (C.bound.lookup x).map I.val
   term : ∀ {t a}, E.key (.term t) = .ok a → (t.names.any fun x => (C.bound.lookup x).isSome) = false →
@@ -388,6 +388,15 @@ theorem Reading.measure (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a :
   rw [ha, leaf_end n (by simp only [partStep, hl])]
   simp only [endLeaf, hl]
 
+theorem checkedSource_some {t : Term} {x m : String} (h : E.checkedSource m t = some x) :
+    t = .name x ∧ E.st.scalarBase x m ≠ x := by
+  unfold Env.checkedSource at h
+  split at h
+  · split at h
+    · cases h
+    · next ne => cases h; exact ⟨rfl, ne⟩
+  · cases h
+
 theorem Reading.measureAt (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a : Der.Atom}
     {m : String} {t : Term} {c : Cursor} {ty : σ.Ty} {e : Bool} {w : Owned} {z : Int}
     (h : E.measureAt C t v p m = .ok a) (hr : readAt σ.toRelSetting f false t = some (c, ty, e))
@@ -399,7 +408,7 @@ theorem Reading.measureAt (R : Reading E C f I) {v : Nat} {p : List Der.Step} {a
     · rw [R.measure h hs, hz]; rfl
     · next ne =>
       obtain ⟨o, ho, ha⟩ := bind_ok h
-      obtain ⟨z', hz', atVersion⟩ := R.selected ne hr hw
+      obtain ⟨_, z', hz', atVersion⟩ := R.selected ne hr hw
       rw [hz] at hz'
       cases hz'
       obtain ⟨u, t', sub, eq⟩ := atVersion o ho
@@ -992,10 +1001,10 @@ theorem measure_den (laws : StateLaws σ) (R : Reading E C f I) {t : Term} {m : 
         · next checked =>
           cases hneed
           obtain ⟨c, e, w, h1, h2, _⟩ := A.need hn ds hds hh
-          split at checked
-          · obtain ⟨z, hz, _⟩ := R.selected (of_decide_eq_true checked) h1 h2
-            exact ⟨z, by rw [hm c e w h1 h2, hz]; rfl⟩
-          · cases checked
+          obtain ⟨x, hx⟩ := Option.isSome_iff_exists.1 checked
+          obtain ⟨rfl, ne⟩ := checkedSource_some hx
+          obtain ⟨_, z, hz, _⟩ := R.selected ne h1 h2
+          exact ⟨z, by rw [hm c e w h1 h2, hz]; rfl⟩
         · obtain ⟨b, hb, rfl⟩ := map_ok hneed
           obtain ⟨ds', h1, rfl⟩ := Option.map_eq_some_iff.1 hds
           obtain ⟨c, e, w, h2, h3, _⟩ := A.need hn ds' h1 fun d hd => hh d (List.mem_append_left _ hd)
@@ -1539,8 +1548,13 @@ theorem madeTr_holds (laws : StateLaws σ) (R : Reading E C f I) :
           intro l hl
           rcases List.mem_append.1 hl with hl | hl
           · exact base l hl
-          · rw [List.mem_singleton.1 hl, holds_isOne, R.measured hb (hw w h2).1, h3]
-            rfl
+          · rw [List.mem_singleton.1 hl, holds_isOne]
+            split at hb
+            · next y hy =>
+              obtain ⟨rfl, ne⟩ := checkedSource_some hy
+              exact (R.selected ne hrd h2).1 b hb
+            · rw [R.measured hb (hw w h2).1, h3]
+              rfl
   | .lit .., _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl
   | .flt .., _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl
   | .entry _, _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl
