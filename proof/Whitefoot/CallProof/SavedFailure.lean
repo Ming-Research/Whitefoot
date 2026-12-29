@@ -3,6 +3,7 @@ import Whitefoot.ConcurrencyProof.HandleTurns
 import Whitefoot.ConcurrencyProof.HostTermination
 import Whitefoot.ConcurrencyProof.StepsPass
 import Whitefoot.OwnProofs.ConsumeKeeps
+import Whitefoot.Walk
 
 namespace Kernel.CallProof
 
@@ -429,8 +430,9 @@ theorem savedFailureJoinEntry {f : Frame P} {store : Store} {events : List RowEv
     mode := .joining f.children [] next
     frames := { f with children := [] } :: fs }
   have strands : raw.strands = Strands.setL m.strands y := by
-    simpa [applyControl, Strands.setStrand_strands, ReplaySteps.rowMachine_strands] using
-      (congrArg (fun z : StrandStep P => match z with | .next k _ => k.strands | _ => []) control).symm
+    change StrandStep.next ((ReplaySteps.rowMachine m x.id store events).setStrand y) _ = .next raw effects at control
+    cases control
+    rw [Strands.setStrand_strands, ReplaySteps.rowMachine_strands]
   have sid := ReplaySteps.foundId here
   have found : n.strand? s = some y := by
     rw [done, ReplaySteps.commit_strand]
@@ -476,14 +478,15 @@ theorem savedFailureScopeExit {f : Frame P} {name : String} {ends : List String}
     fun _ hk => List.mem_map.mp hk
   have frame : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
   have frame' : { f with point := sink } ∈ y.frames := List.mem_cons_self
-  refine ⟨⟨?_, remainsLive root reach step here there (inFrame frame) (inFrame frame')⟩, ?_, ?_⟩
+  have live := inFrame (f := { f with point := sink }) frame'
+  refine ⟨⟨?_, remainsLive root reach step here there (inFrame frame) live⟩, ?_, ?_⟩
   · apply logApart
     simp only [applyControl] at control
     split at control
     · cases control
       rw [done]
       have trace : (ReplaySteps.rowMachine m x.id m.store []).trace = m.trace := by
-        simp [ReplaySteps.rowMachine, Machine.emit, PlaceFrame.trace_note]
+        simp only [ReplaySteps.rowMachine, PlaceFrame.trace_note, List.map_nil, Machine.emit_nil]
       change JoinWrites.Log (fun p => p.overlaps q = false) m.trace
         (if (ends.map (Root.binding f.act)).isEmpty then ReplaySteps.rowMachine m x.id m.store []
          else (ReplaySteps.rowMachine m x.id m.store []).emit x.id [.scopeEnd (ends.map (Root.binding f.act))]).trace
@@ -527,13 +530,23 @@ theorem savedFailureValueAfterJoin {f : Frame P} {fs : List (Frame P)} {name : S
         y.mode = .run ∧ y.reach = x.reach ∧ y.pending = [] := by
   obtain ⟨untouched, _, finish⟩ := savedFailureAcrossJoin root reach here frames empty mode children values rows path other
   obtain ⟨alone, y, found, landed, run, same, pending⟩ := finish after join
-  have reached : Reaches c env (Machine.start c) n := by
-    induction path with
-    | nil => exact reach
-    | cons _ u _ _ _ step _ ih => exact ih (reach.tail step)
+  have reached := reach.trans (reaches_iff_path.mpr ⟨sources, path⟩)
   exact ⟨(place_kept reached join alone).trans (keptValue reach stored path untouched),
     y, found, landed, run, same, pending⟩
 
 #print axioms savedFailureValueAfterJoin
+
+/-- The ordinary source row at the separated join has no operand or access
+before it begins the wait. -/
+theorem savedFailureJoinRow (code : SourceCodeK) (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo)
+    (plain : pt.caller = none) (fn : code.source.fn? pt.fn = some f) (pos : posInfo f pt.pos = some pi)
+    (phase : pt.phase = 14) (kind : pi.stmt.prod = "let_stmt") (starts : startsWhole f.body = true)
+    (noMove : partMove? pi.scope pi.stmt = none) :
+    Code.rowAt code pt act = .finish (.join { pt with phase := 9 }) := by
+  change sourceRowOf code.params code.source posInfo pt act = _
+  simp only [sourceRowOf, sourceRowWith, plain, fn, pos, listStage?, kind, reduceBEq, ↓reduceIte, noMove]
+  simp only [stmtRow, phase, kind, show ¬ leavePhase 0 ≤ 14 from by decide, starts, ↓reduceIte]
+
+#print axioms savedFailureJoinRow
 
 end Kernel.CallProof
