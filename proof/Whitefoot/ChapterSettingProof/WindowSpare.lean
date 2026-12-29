@@ -24,6 +24,7 @@ theorem written_slot {k : Nat} {ks : List Nat} {el : σ.Ty}
     Bool.and_eq_true, List.all_cons, List.all_flatMap, List.all_eq_true] at h
   have step := h.2.2 k hk
   simp [pathsApart] at step
+  exact Bool.false_ne_true (step.2.symm.trans (List.isPrefixOf_iff_prefix.mpr (List.prefix_refl _)))
 
 theorem written_filled {I : ChapterInput} {t : Ty} {s : WinShape} {v : View} {z : Int} {k : Nat}
     (cells : WindowCells I t s) (view : (WindowLayout.machine s.isRing).view a = some v)
@@ -45,7 +46,7 @@ theorem written_filled {I : ChapterInput} {t : Ty} {s : WinShape} {v : View} {z 
       some ((offsets 0 l).map ((I.cells.subscript t).slot d c)) := by
     simp [rowSlots, he, cells.noRun, hd, hc, rowOffsets, hl, cells.window, le,
       show windowPart? "filled" = some .filled by decide +kernel, partOffsets]
-  refine written_slot (σ := I.chapterSetting) mem he ks (List.mem_map.mpr ⟨z.toNat, ?_, ?_⟩) spare
+  refine written_slot (σ := I.chapterSetting) (ty := .owned t) (a := a) (el := el) (k := k) mem he ks (List.mem_map.mpr ⟨z.toNat, ?_, ?_⟩) spare
   · have less := Nat.lt_of_lt_of_le high (window_len cells.window hn hl)
     simpa [offsets] using less
   · rcases sel with ⟨plain, rfl⟩ | ⟨_, c', d', hc', hd', _, eq⟩
@@ -61,7 +62,7 @@ theorem shell_kept {i : Nat} {o : Option Owned} (notMap : ∀ m, a ≠ .keyed m)
   | keyed m => exact absurd rfl (notMap m)
   | agg hp tag ps =>
     obtain ⟨_, hs, rfl⟩ := setAt_one_agg set
-    exact ⟨rfl, rfl, (set?_length hs).symm⟩
+    exact ⟨rfl, rfl, set?_length hs⟩
   | _ => cases set
 
 
@@ -99,7 +100,7 @@ theorem partial_window {I : ChapterInput} {t : Ty} {s : WinShape} {op : WinOp} {
   have head : s.isRing = true → a.at? [Layout.head] = some (u64V next.head) := by
     intro ring
     rw [ring] at view
-    exact view_head view words
+    exact view_head (v := v) view words
   obtain ⟨mid, hp, tag, ps, old, size, h₁, h₂⟩ := boundary_steps view store words.stored head rfl
   have same : ∀ i, i ≠ Layout.len → i ≠ Layout.slots → a.at? [i] = b.at? [i] := by
     intro i nl ns
@@ -143,6 +144,8 @@ theorem partial_window {I : ChapterInput} {t : Ty} {s : WinShape} {op : WinOp} {
     obtain ⟨m', hm', rfl⟩ := Option.map_eq_some_iff.mp
       (show (I.measureNat (.owned t) "len" b).map Int.ofNat = some n' from hn')
     change (I.slot (.owned t) a z).isSome = true ∧ (I.slot (.owned t) b z).isSome = true
+    change z < (m : Int) at high
+    change z < (m' : Int) at high'
     rw [before.below z m hm low (by omega), after.below z m' hm' low (by omega)]
     exact ⟨rfl, rfl⟩
 

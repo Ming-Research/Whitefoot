@@ -2087,6 +2087,7 @@ import Whitefoot.ChapterSettingProof.Stored
 import Whitefoot.ChapterSettingProof.WindowOverlay
 import Whitefoot.ChapterSettingProof.WindowLayout
 import Whitefoot.ChapterSettingProof.WindowSpare
+import Whitefoot.ChapterSettingProof.WindowOperands
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.WholeCaseSettings
 import Whitefoot.ReadRecords.Core
