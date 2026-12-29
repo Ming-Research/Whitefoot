@@ -657,7 +657,8 @@ theorem incoming (passes : RowsPassArguments) (covered : StepStaysCovered)
     (refs : ¬ ∀ x ty, (x, ty, true) ∉ sig.params) :
     letI := R.bodyTypes src
     let arrival := R.reading src m (made :: earlier) s f
-    ∃ sid g strand store events c args st before info inputs a1 values v params fn i site actual formal path tyOf resolve,
+    ∃ sid g strand store events c args st before info inputs a1 values v params fn i,
+    ∃ site : CallSite, ∃ actual formal path tyOf resolve,
       EntryRows.PassedTo R src made earlier sid g strand store events c f.point args st before info inputs a1 values ∧
       (∃ dests resume, c = .call f.point args dests resume) ∧
       ArgumentsPassed R src st before info (R.reading src made earlier sid g) inputs store f.point args a1 values ∧
@@ -668,6 +669,8 @@ theorem incoming (passes : RowsPassArguments) (covered : StepStaysCovered)
       sig.formed = true ∧ info.sig.params = sig.params ∧
       (∃ offset t, EntryCalls.AtToken (R.params src) (R.source src) g.point offset path ∧
         (R.params src).target g.point.fn offset = some t ∧ t.name = name ∧ t.kind = .supplied f.point ∧ t.Binds args) ∧
+      boundaryOf (R.functions src) name = some actual ∧
+      boundaryOf (R.functions src) site.callee = some formal ∧
       SuppliedBinding path name site actual formal ∧
       SuppliedRegions sig tyOf actual { R.nodeStates src fn i with resolve := resolve } ∧
       ArgumentsApart (w.realization src) made g fn i site formal args ∧
@@ -690,7 +693,7 @@ theorem incoming (passes : RowsPassArguments) (covered : StepStaysCovered)
     exact ⟨runs.reaches, live, found, pending, mode, frames⟩
   have outside := h.suppliedRead.1 f.point (by rw [mark]; rfl)
   obtain ⟨fn, i, site, actual, formal, path, tyOf, resolve, loc, named, valid, order, plain, token,
-    -, -, binding, regions, judged⟩ := supplied_comparison h free prior.inOrder run caller outside mark decl
+    selected, compared, binding, regions, judged⟩ := supplied_comparison h free prior.inOrder run caller outside mark decl
       row.state row.given row.owed row.ran row.enters
   have gives := passes covered formed typed others rows R w permits src env entryStart received h free made earlier
     prior (so.before _ (List.suffix_refl _)) sid g strand row.ready row.found st before info inputs row.state row.owed
@@ -706,7 +709,7 @@ theorem incoming (passes : RowsPassArguments) (covered : StepStaysCovered)
     exact .inr ⟨ty, written, entry, mark, decl⟩
   have acts := transfers_formed R src h.accepts h.reads _ _ _ (owed_transfer h.reads row.owed row.state)
   exact ⟨sid, g, strand, store, events, c, args, st, before, info, inputs, a1, values, v, params, fn, i, site, actual,
-    formal, path, tyOf, resolve, row, call, gives, hv, cov, ordered, mem, loc, named, valid, order, token, binding,
+    formal, path, tyOf, resolve, row, call, gives, hv, cov, ordered, mem, loc, named, valid, order, token, selected, compared, binding,
     regions, judged, supplied_stores h.reads so.execution arrives first (Others.read_ready lands ready) bound
       signed order plain rfl row.given acts whole row.taken.1 gives hv cov ordered mem⟩
 
