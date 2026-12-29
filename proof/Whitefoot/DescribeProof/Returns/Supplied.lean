@@ -195,6 +195,9 @@ structure Run (b : BodyReturn R src m prior) (env : Env) (start : EntryStart) (r
   interval : CallInterval R src env start received b.s b.made b.earlier b.strand b.store b.entry b.passed
     last earlier b.k next top first
   returns : FrameReturns R src prior b.s strand last earlier b.k b.rs b.atEnd
+  sig : EntrySig (R.setting src)
+  instanceRun : ∃ result written, SuppliedRuns (R := R) src env start next b.s top first last b.s strand b.k
+    b.info.callee sig result written
   logged : ExitHistory.Logged next.store next.trace
 
 def writes (b : BodyReturn R src m prior) (x : String) : Prop :=
@@ -220,18 +223,18 @@ structure Capture (run : Run b env start received) (x : String) (v : Held) (ty :
     FrameStep.Edits (WritesUnder.Under selected) p.root b.store b.atEnd.store
   protectedParts : ∀ p ∈ heldPlaces v, WritesUnder.Spared selected p
   apart : ¬ writes b x → ∀ c, selected c → ∀ p ∈ heldPlaces v, c.overlaps p = false
-  mode : Option RangeMode
+  formal : ∃ pty, (x, pty, true) ∈ run.sig.params ∧ (R.setting src).referent pty = some ty
   base : Place
-  initial : captureTyped (R.setting src) ty mode run.next.store base v = true
+  initial : captureTyped (R.setting src) ty (run.sig.ranges.lookup x) run.next.store base v = true
   typed : ∀ store es, execRow run.strand.reach (Code.rowAt (R.code src) b.k.point b.k.act)
       run.last.store [] = .ok store es (.ret b.rs) →
     run.next.store.root? (.binding b.k.act x) = some v → writes b x →
-    captureTyped (R.setting src) ty mode run.next.store base v = true →
-    captureTyped (R.setting src) ty mode store base v = true
+    captureTyped (R.setting src) ty (run.sig.ranges.lookup x) run.next.store base v = true →
+    captureTyped (R.setting src) ty (run.sig.ranges.lookup x) store base v = true
 
 variable {run : Run b env start received} {x : String} {ty : (R.setting src).Ty}
 
-theorem Capture.bound (c : Capture run x v ty) :
+theorem Run.bound (run : Run b env start received) :
     EntryRows.Bound run.next b.store b.k.act b.passed :=
   run.interval.act.symm ▸ run.interval.bound
 
@@ -240,8 +243,8 @@ of the values in two different slots is needed. -/
 theorem Capture.pair (c : Capture run x v ty) :
     (entryName x, v) ∈ b.passed ∧ v.targets = some (heldPlaces v) := by
   obtain ⟨u, here, saved, ref⟩ := entry_pair c.names c.copies c.param
-  have eq : u = v := Option.some.inj ((bindArgs_lookup b.store b.k.act _ c.bound.distinct here).symm.trans
-    (bindArgs_lookup _ _ _ c.bound.distinct c.arg))
+  have eq : u = v := Option.some.inj ((bindArgs_lookup b.store b.k.act _ run.bound.distinct here).symm.trans
+    (bindArgs_lookup _ _ _ run.bound.distinct c.arg))
   subst u
   refine ⟨saved, ?_⟩
   cases v <;> first | rfl | cases ref
@@ -249,10 +252,10 @@ theorem Capture.pair (c : Capture run x v ty) :
 theorem Capture.fit (c : Capture run x v ty) (h : StaticPremises w permits src env start received) :
     v.counted ∧ CallWrites.FitsAcross (R.cells src) b.store b.atEnd.store b.dests c.t v (heldPlaces v) := by
   have held : run.next.store.root? (.binding b.k.act x) = some v := by
-    rw [c.bound.stored]
-    exact bindArgs_lookup _ _ _ c.bound.distinct c.arg
+    rw [run.bound.stored]
+    exact bindArgs_lookup _ _ _ run.bound.distinct c.arg
   refine ⟨c.counted _ held, across h c.own c.pair.2 c.whole c.fits c.clear
-    (fun p hp => c.edits p (List.mem_append_left _ hp)) (mode := c.mode) (q := c.base) ?_ c.apart⟩
+    (fun p hp => c.edits p (List.mem_append_left _ hp)) (mode := run.sig.ranges.lookup x) (q := c.base) ?_ c.apart⟩
   intro wrote
   obtain ⟨store, es, row, end_⟩ := run.returns.row
   rw [end_, Machine.afterRow_store]
@@ -290,9 +293,9 @@ theorem read_passed (h : StaticPremises w permits src env start received)
   have ok := checks read
   obtain ⟨_, before_, safe⟩ := ok.events x run.last.trace (.inl ⟨rfl, rfl⟩)
   obtain ⟨_, after_, saved⟩ := ok.events (entryName x) b.atEnd.trace (.inr ⟨rfl, rfl⟩)
-  obtain ⟨valid, last⟩ := binding c.bound run.logged c.pair.1 c.pair.2 after_ saved
+  obtain ⟨valid, last⟩ := binding run.bound run.logged c.pair.1 c.pair.2 after_ saved
   obtain ⟨counted, fit⟩ := c.fit h
-  refine ⟨(binding c.bound run.logged c.arg c.pair.2 before_ safe).1, valid, counted, fit, last, ?_,
+  refine ⟨(binding run.bound run.logged c.arg c.pair.2 before_ safe).1, valid, counted, fit, last, ?_,
     heads c.edits c.protectedParts ok.support⟩
   intro p hp
   refine ⟨ok.readable p hp, fun y eq => run.interval.fresh ?_⟩

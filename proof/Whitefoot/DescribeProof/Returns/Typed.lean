@@ -5,6 +5,7 @@ import Whitefoot.DescribeProof.Returns.Covering
 import Whitefoot.DescribeProof.Returns.TypedStore
 import Whitefoot.DescribeProof.Returns.Written
 import Whitefoot.DescribeProof.Returns.WrittenArguments
+import Whitefoot.DescribeProof.Returns.Supplied
 import Whitefoot.StateProof.Follows
 
 /-!
@@ -52,12 +53,12 @@ theorem named_typed {σ : StateSetting} {s : Store} {ty : σ.Ty} {c : Held} (the
 
 /-- What a reference selects is there in a store that holds at its places what one does
 in which it fits its type. -/
-theorem fits_there (h : DescribePremises w permits src env start received) {s s' : Store}
+theorem fits_there (h : StaticPremises w permits src env start received) {s s' : Store}
     {rty : (R.setting src).Ty} {t : R.BodyTy} {v : Held} (own : R.ownType src rty = some t)
     (same : ∀ p ∈ heldPlaces v, s'.get? p = s.get? p) (fit : selFitsExcept (R.cells src) s [] t v.sel? = true)
     (whole : ∃ r : Root, rangeHeldOk (r, v) = true) (counted : v.counted) :
     ReferentThere (R.setting src) s' rty v := by
-  rcases ClauseReads.named_there h.static own same fit whole counted with
+  rcases ClauseReads.named_there h own same fit whole counted with
     ⟨p, ks, u, rfl, at_, typed⟩ | ⟨b, es, ks, rfl, nodup, under, held, _⟩
   · exact ⟨u, at_, typedHeld_of_typed h.laws typed⟩
   · exact ⟨_, rfl, nodup, under, held⟩
@@ -70,26 +71,19 @@ variable {m made : Machine SourcePt} {prior earlier : List (Machine SourcePt)} {
 
 /-- What an argument the callee's row writes through selects is a part of its type in the
 caller's store before the call and after it. -/
-theorem passed_part (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (so : DescribedSoFar (R := R) src env start received m prior)
-    (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry passed dests resume))
-    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
-    (state : R.stateAt src (SPt.of g.point) = some st)
+theorem part_of_fit (h : StaticPremises w permits src env start received)
+    {v : Held} {rty : (R.setting src).Ty}
     (stores : ArgumentStoresAgree a1.store store events (.call entry passed dests resume))
-    (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
     (kept : StrandLocal.SameOn (KeptRoot s under.holding k.act) atEnd.store
       (a2.store.emptied ((Control.call entry passed dests resume).vacated store)))
-    {x : String} {region : RowRegion} (writes : (x, region) ∈ (R.setting src).rowWrites info.callee)
-    {ty rty : (R.setting src).Ty} (param : (x, ty) ∈ info.ctx.params) (referent : (R.setting src).referent ty = some rty)
-    {v : Held} (given : (x, v) ∈ passed)
+    (fit : v.counted ∧ ∃ t ts, R.ownType src rty = some t ∧ v.targets = some ts ∧
+      CallWrites.FitsAcross (R.cells src) store atEnd.store dests t v ts ∧
+      ∀ p ∈ ts, ∀ z : Place, z.covers p = true → p.covers z = false →
+        (atEnd.store.get? z).map Held.shape = (store.get? z).map Held.shape)
     (roots : ∀ p ∈ heldPlaces v, KeptRoot s under.holding k.act p.root ∧
       ∀ d ∈ dests, store.get? d = none → d.overlaps p = false) :
     ReferentThere (R.setting src) a1.store rty v ∧ ∀ y ∈ v.typedPlaces rty, Part a1.store a2.store y := by
-  letI := R.bodyTypes src
-  obtain ⟨counted, t, ts, own, targets, fits, shapes⟩ :=
-    written_passed h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
-      (ClauseReads.direct_before (h.lands free so.execution) covered so) row into state ends writes param referent given
+  obtain ⟨counted, t, ts, own, targets, fits, shapes⟩ := fit
   have places : heldPlaces v = ts := by
     cases v with
     | owned _ => cases targets
@@ -130,6 +124,39 @@ theorem passed_part (h : DescribePremises w permits src env start received) (cov
     rw [shape_emptied, none_] at eq
     exact eq
   exact start_.trans (run.symm.trans end_.symm)
+
+/-- The supplied case uses the same caller restoration as the source case. -/
+theorem Supplied.passed_part (h : StaticPremises w permits src env start received)
+    {b : BodyReturn R src m prior} {run : Supplied.Run b env start received}
+    {x : String} {v : Held} {ty : (R.setting src).Ty} (c : Supplied.Capture run x v ty)
+    {region : RowRegion} (writes : (x, region) ∈ (R.setting src).rowWrites b.info.callee)
+    (restored : b.Restores D a2)
+    (roots : ∀ p ∈ heldPlaces v, KeptRoot b.s b.under.holding b.k.act p.root) :
+    ReferentThere (R.setting src) b.a1.store ty v ∧ ∀ y ∈ v.typedPlaces ty, Part b.a1.store a2.store y := by
+  exact part_of_fit (under := b.under) (k := b.k) (s := b.s) (a1 := b.a1) (a2 := a2) h
+    b.given.2.2.2.2.1 (restored.kept b.under b.running) (Supplied.written_passed h c writes)
+    fun p hp => ⟨roots p hp, fun d hd gone => c.clear d hd gone p hp⟩
+
+theorem passed_part (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry passed dests resume))
+    (into : SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after)
+    (state : R.stateAt src (SPt.of g.point) = some st)
+    (stores : ArgumentStoresAgree a1.store store events (.call entry passed dests resume))
+    (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
+    (kept : StrandLocal.SameOn (KeptRoot s under.holding k.act) atEnd.store
+      (a2.store.emptied ((Control.call entry passed dests resume).vacated store)))
+    {x : String} {region : RowRegion} (writes : (x, region) ∈ (R.setting src).rowWrites info.callee)
+    {ty rty : (R.setting src).Ty} (param : (x, ty) ∈ info.ctx.params) (referent : (R.setting src).referent ty = some rty)
+    {v : Held} (given : (x, v) ∈ passed)
+    (roots : ∀ p ∈ heldPlaces v, KeptRoot s under.holding k.act p.root ∧
+      ∀ d ∈ dests, store.get? d = none → d.overlaps p = false) :
+    ReferentThere (R.setting src) a1.store rty v ∧ ∀ y ∈ v.typedPlaces rty, Part a1.store a2.store y := by
+  exact part_of_fit (under := under) (k := k) (s := s) (a1 := a1) (a2 := a2) h.static stores kept
+    (written_passed h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
+      (ClauseReads.direct_before (h.lands free so.execution) covered so) row into state ends writes param referent given)
+    roots
 
 /-- The acts that evaluate a call's arguments are formed in the state they start from. -/
 theorem arguments_formed (h : DescribePremises w permits src env start received)
