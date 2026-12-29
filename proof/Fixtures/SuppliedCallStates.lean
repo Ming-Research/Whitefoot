@@ -96,11 +96,7 @@ def Prog.input (p : Prog) : ChapterInput where
   rowWrites := p.rows (· == .writes)
   rowOp f := (p.spec? f).bind fun app =>
     if (StateCounter.CallValues.records.lookup app.fn.name).isSome then some app.fn.name else none
-  rowStored op os := do
-    guard (os.all fun o => ({ ChapterSettingCases.input with inv := Inventory.of p.own } : ChapterInput).typed o.2 o.1)
-    let (row, _) ← StateCounter.CallValues.records.lookup op
-    let r ← row.eval Layouts.machine (← os.mapM fun o => MT.ownedTy? o.1) (os.map (·.2))
-    some (r.windows, r.result)
+  constructed _ _ := none
   rowRefs f := ((p.spec? f).map fun app =>
     app.fn.boundary.params.zipIdx.filterMap fun (x, i) => if x.mode == .owned then none else some (x.name, i)).getD []
   component f := [f]
