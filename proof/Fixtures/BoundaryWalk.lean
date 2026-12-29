@@ -49,6 +49,26 @@ fn observe<interface Visit>() -> result: unit pure {
   return unit;
 }
 
+struct Task<fn work() -> result: unit pure> {
+  tag: u64;
+}
+
+fn invoke<fn see(c: &DecisionCell) -> result: unit pure>() -> result: unit pure {
+  return unit;
+}
+
+fn count<fn get() -> result: u64 pure>() -> result: unit pure {
+  return unit;
+}
+
+fn plain_task(t: &Task<fn count::<fn zero>>) -> result: unit pure {
+  return unit;
+}
+
+fn cell_task(t: &Task<fn invoke::<fn ignore>>) -> result: unit pure {
+  return unit;
+}
+
 fn main() -> result: unit pure {
   observe::<Observer>();
   return unit;
@@ -60,7 +80,8 @@ fn main() -> result: unit pure {
   let o := outerOf b
   let some g := BoundaryGraph.read b o | throw <| IO.userError "missing indirect graph"
   let j := g.judges (judgesOfTable (rowInputs b o (selectedOf b)) b.source [])
-  for (name, want) in [("counter", false), ("factory", true), ("observe", true)] do
+  for (name, want) in [("counter", false), ("factory", true), ("observe", true),
+      ("plain_task", false), ("cell_task", true)] do
     let some c := b.callables.find? (fun c => match c.inst.fn with
       | .decl _ n => n == name
       | _ => false) | throw <| IO.userError s!"missing indirect callable {name}"
