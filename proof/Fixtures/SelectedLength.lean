@@ -1,12 +1,15 @@
 import Fixtures.MapMeasures
 import Fixtures.ChapterSetting
 import Fixtures.NumberChecks
+import Whitefoot.DescribeProof.WaysKept.SelectedLength
 
 /-! Selection and borrowing in the opening of the entries length loop [PRE-1, MSR-1]. -/
 
 namespace SelectedLength
 
 open Kernel
+
+#print axioms Kernel.WaysKept.target_moves_with_tables
 
 namespace Numbers
 
@@ -171,15 +174,15 @@ private def ownedUses (σ : StateSetting) (root : σ.Ty) (ref one : σ.Ty) (num 
     | [t] =>
       let read : Act σ := .readThrough "count" x []
       let after := st.perform read
+      let length := { t with entriesLength := true }
       check (contentIn (evalAll σ v st) x == some word) (x ++ " content") ++
       check (targetAt σ st v s t word num) (x ++ " target") ++
-      check ((changedStore value map).any fun next =>
-        targetAt σ st v next { t with entriesLength := true } word num) (x ++ " changed entry") ++
+      check (targetAt σ st v s length word num && (changedStore value map).any fun next =>
+        targetAt σ st v next length word num) (x ++ " changed entry") ++
       check ((value.setAt (map.below [Layout.lengths]).path
         (some (.keyed (.cell 3 .nil (.nil true))))).any fun broken =>
           broken.at? q.path == some (.int 64 false ks.keys.length) &&
-          !targetAt σ st v { s with roots := [(m.root, .owned broken)] } { t with entriesLength := true }
-            word num) (x ++ " damaged table") ++
+          !targetAt σ st v { s with roots := [(m.root, .owned broken)] } length word num) (x ++ " damaged table") ++
       check (throughReadPlace σ st v s x t [] == some q) (x ++ " address") ++
       check (throughPlace σ st v s x t []).isNone (x ++ " write") ++
       check (read.formedIn st && contentIn (evalAll σ v after) (after.canon "count") ==
