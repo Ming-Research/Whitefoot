@@ -1,5 +1,6 @@
 import Whitefoot.CallProof.Covers
 import Whitefoot.CallStatements
+import Whitefoot.FairEnd
 import Fixtures.Calls
 
 /-!
@@ -19,6 +20,8 @@ machine as code `c` and as the code `c'` that deduplicates one of its calls.
   [EXEC-7], and the deduplicated code ends otherwise.
 - (d) A row that returns the number of its activation, which no program's row
   does: the reason `PureLicenceSound` takes `RowsFollowRenaming`.
+- A pair returned into exchanged destinations. The two executions agree
+  through the exit call, including its argument and the status.
 
 The `#guard`s check the conclusion of `PureLicenceSound` on (a) and (b)
 (`SameObserved` under `Inputs.rename`), and that it fails where a condition
@@ -1498,6 +1501,21 @@ def pairDeduped : Rows := pairTwice.put (0, 1) fun a =>
 
 #guard exitOf (run pairTwice) == some 2
 #guard exitOf (run pairDeduped) == some 2
+
+/-- Both executions reach the same observed exit, with no change of names. -/
+theorem pair_observed :
+    let env : Env := {}
+    let env' : Env := { env with inputs := env.inputs.rename Renaming.refl }
+    ∃ m n : Machine Pt,
+      Reaches pairTwice env (Machine.start pairTwice) m ∧ Final pairTwice env m ∧
+      Reaches pairDeduped env' (Machine.start pairDeduped) n ∧ Final pairDeduped env' n ∧
+      m.ended = some (exitStatus (.owned (u8 2))) ∧
+      SameObserved Renaming.refl m.trace n.trace m.ended n.ended := by
+  intro env env'
+  refine ⟨nthRoot pairTwice env 5, nthRoot pairDeduped env' 4,
+    nthRoot_le _ _ (Nat.zero_le 5), final_of_ended ?_,
+    nthRoot_le _ _ (Nat.zero_le 4), final_of_ended ?_, ?_, ?_⟩
+  all_goals decide +kernel
 
 /-! ## (d) A row that computes with its activation's number -/
 
