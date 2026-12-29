@@ -1,4 +1,6 @@
 import Whitefoot.Judge
+import Whitefoot.StateAnswers
+import Whitefoot.ObligationProblem.Derives
 import Whitefoot.ReadProgram.Boundaries
 import Whitefoot.ReadRecords.Values
 
@@ -460,7 +462,31 @@ def targets (env : TargetReading) (st : AState Ty) (key : String) : Option Actua
   let selectors ← (dependenciesOf st p).mapM fun d => env.path d.selector
   return { paths, selectors }
 
+/-- The parameter roots in a row are entry roots even at an occurrence
+after a rebinding. Current selections have already been substituted in
+the actuals. Only withRow adds separation between roots. -/
+def overlap (env : TargetReading) (body : Body Ty) (raw : Query Ty → Bool) : OverlapAt Ty where
+  tc := env.input.cells
+  pr q := !q.isApart && raw q
+  resolve := env.resolve
+  opened := body.atomicBinders.filterMap fun x => (body.decl? x).map fun d => (x, d.1)
+
 end TargetReading
+
+/-- The symbolic answers at the ownership numbering, before using the row.
+A missing symbolic state supplies no fact. -/
+def stateAnswers (I : ChapterInput) (heads : Nat → Nat → Option String) (bodies : OwnProgram Ty)
+    (states : Nat → Nat → Option (State I.chapterSetting)) : Nat → Nat → Query Ty → Bool :=
+  prOfStates ObligationProblem.derives heads bodies states
+
+/-- Resolve boundary covers without asking for any holder computed by
+the analysis. The node's position parameters denote their entry values. -/
+def boundaryFacts (b : Built) (I : ChapterInput) (self : Boundary Ty RelClause) (body : Body Ty)
+    (positions : List (String × Sym)) (raw : Nat → Query Ty → Bool) : ReferenceFacts :=
+  letI : DecidableEq Ty := Ty.decEq
+  letI := b.typeSys
+  let env := TargetReading.ofState I body {} positions []
+  referenceFacts I.cells (fun j => ((env.overlap body (raw j)).withRow self).pr) body
 
 /-! ## Effects contributed by the statement itself [EFF-2] -/
 
