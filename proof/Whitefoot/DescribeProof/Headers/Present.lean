@@ -159,6 +159,7 @@ theorem atomic_roots {root ver site : String} {ty : σ.Ty} (new : st.has ver = f
     grown.nodes.subset ?_⟩
   exact List.mem_of_find?_eq_some (addNode_node?_self st ver _ ty new)
 
+open StateProof.ValueActs (constantFormed_spec constRoot_spec) in
 /-- The read of a constant gives a root at most the constant's own version. -/
 theorem constant_roots (laws : StateLaws σ) (wf : WF st) {name k : String}
     (formed : (Act.constant name k : Act σ).formedIn st = true) {r o : String}
