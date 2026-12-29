@@ -401,26 +401,8 @@ def siteRowFaults {src : Source} (sp : SourceStateParams (siteStateSetting src))
 
 /-- Add the table facts to the state the ordinary act produced. A repetition
 may have narrower intervals even when the name is an alias. -/
-def siteAct {src : Source} (st : SiteState src) (act : Act (siteStateSetting src)) : SiteState src := Id.run do
-  let next := st.perform act
-  let .row name r args _ := act | return next
-  let some occ := readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args | return next
-  let some (row, ty) := occ.op.select? (Inventory.of []) [] occ.targs occ.tys | return next
-  if !occ.op.isChecked && !(ty matches .int ..) then return next
-  if !occ.op.totalAt [] occ.targs && !(siteRowFaults (siteStateParams src) rowDerives st r args).isEmpty then
-    return st.perform (.own name (.owned ty))
-  if basisContradictory (siteStateSetting src) st then return next
-  let occ := allIntervals st args occ
-  let v := next.canon name
-  let terms := args.map st.termOf
-  let given := (row.stepFacts occ.op occ.ctx).flatMap (resultClauses v terms [] false)
-  let mut out := next
-  for ((s, route), i) in given.zipIdx do
-    if !out.facts.any (fun f => f.plain && route.isNone && f.stated.same s) then
-      out := out.addFact s!"{name}:result{i}" [] s .row route
-  if ["/", "*", "ishl"].contains (rowKeyParts r).1 then
-    out := out.addFact s!"{name}:application" [] (.rel (rEq (.name v) (resultApplication r terms))) .row
-  return out
+def siteAct {src : Source} (st : SiteState src) (act : Act (siteStateSetting src)) : SiteState src :=
+  st.perform act
 
 def siteActs {src : Source} (st : SiteState src) (acts : List (Act (siteStateSetting src))) : SiteState src :=
   acts.foldl siteAct st
