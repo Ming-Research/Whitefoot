@@ -296,6 +296,50 @@ private def entryChecks (p : Prog) (fn : String) (full ended : Bool) : Option (B
 #guard (entryChecks placingVariable "place_back#1" false true).any fun r => !r.1
 #guard entryChecks (metered "spawn " true) "shared_close#1" false false == some (true, true, true)
 
+/-- Check the five fields of PreservesRef on the actual event. -/
+private def eventFits (r : Root) (ts : List Place) (base : RefSupport) (e : Event) : Bool :=
+  match e.kind with
+  | .refBind q .. => decide (q ≠ r)
+  | .scopeEnd rs => rs.all fun x => decide (x ≠ r) && (ts ++ base.places).all fun q => decide (q.root ≠ x)
+  | .atomicEnd o => (ts ++ base.places).all fun q => decide (q.root ≠ .state o)
+  | .access a =>
+    (if a.kind ≠ .read then
+      (ts.all fun q => decide (machineRel.properPrefix a.place q = false)) &&
+      base.places.all fun q => decide (a.place.covers q = false)
+    else true) &&
+    (if a.kind = .consume ∧ a.updateTarget = false then ts.all fun q => decide (a.place.covers q = false)
+     else true)
+  | _ => true
+
+private theorem eventFits_sound {r : Root} {ts : List Place} {base : RefSupport} {e : Event}
+    (ok : eventFits r ts base e = true) : CallWrites.PreservesRef r ts base e := by
+  constructor
+  · intro q us b kind
+    simpa [eventFits, kind] using ok
+  · intro rs kind
+    simpa only [eventFits, kind, List.all_eq_true, Bool.and_eq_true, decide_eq_true_eq] using ok
+  · intro o kind
+    simpa only [eventFits, kind, List.all_eq_true, decide_eq_true_eq] using ok
+  · intro a kind writes
+    simp only [eventFits, kind, Bool.and_eq_true] at ok
+    simpa only [if_pos writes, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] using ok.1
+  · intro a kind takes mark
+    simp only [eventFits, kind, Bool.and_eq_true] at ok
+    simpa only [if_pos (And.intro takes mark), List.all_eq_true, decide_eq_true_eq] using ok.2
+
+private def eventsFit (t t' : History) (r : Root) (h : Held) : Bool :=
+  let added := t'.toList.drop t.size
+  decide (t' = t ++ added.toArray) && added.all (eventFits r (h.targets.getD []) h.support)
+
+theorem eventsFit_sound {t t' : History} {r : Root} {h : Held} (ok : eventsFit t t' r h = true) :
+    ParameterEvents t t' r h := by
+  unfold eventsFit at ok
+  obtain ⟨trace, all⟩ := Bool.and_eq_true.mp ok
+  refine ⟨t'.toList.drop t.size, of_decide_eq_true trace, ?_⟩
+  intro ts targets e he
+  rw [targets] at all
+  exact eventFits_sound (List.all_eq_true.mp all e he)
+
 /-- Compare each intermediate binding with the entry binding. The altered
 run executes a write of another reference in the definition's activation. -/
 private def keptReference (p : Prog) (i : Nat) (fn x : String) (rebind : Bool) : Option Bool := do
@@ -319,8 +363,16 @@ private def keptReference (p : Prog) (i : Nat) (fn x : String) (rebind : Bool) :
     let st ← m.strand? s
     let row : Row SourcePt := .write (.binding f.act x) (.ref (.binding f.act "value")) (.finish (.goto f.point))
     let .ok changed evs _ := execRow st.reach row m.store [] | none
-    return kept (m.afterRow s changed evs).trace r
+    let changedTrace := (m.afterRow s changed evs).trace
+    guard ((changedTrace.toList.drop m.trace.size).any fun e => match e.kind with
+      | .refBind root .. => root == r && !eventFits r [q] h.support e
+      | _ => false)
+    guard (!eventsFit m.trace changedTrace r h)
+    return kept changedTrace r
   let inside := ms.filter fun a => a.strands.any fun st => st.frames.any fun g => g.act == f.act
+  guard ((inside.zip inside.tail).all fun (a, b) =>
+    eventsFit a.trace b.trace r h && eventsFit a.trace b.trace saved h)
+  guard (eventsFit n.trace last.trace saved h)
   let frame := returnFrame p.setting (enteredWith p l m f fn)
     ⟨d.contract.result, .binding f.act d.contract.result, .owned (packResults rs), d.resultTy⟩
     m.store store (ValidityDigest.ofTrace last.trace)
