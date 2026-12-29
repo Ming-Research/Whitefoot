@@ -75,7 +75,7 @@ theorem test_returns {w : Witness R} {permits : HostPermits} {env : Env}
     rw [(SourcePt.reading_plain here.caller).2.1]
     apply Opening.opens_away h.reads here.mem here.named
     intro atomic _
-    simp only [prodAt, here.stands, Option.map_some, Option.some.injEq] at atomic
+    simp only [Formed.prodAt, here.stands, Option.map_some, Option.some.injEq] at atomic
     rcases ordinary with eq | eq <;> simp [eq] at atomic
   have landed : Landed fn g.point e := by
     rw [Landed, dst]
