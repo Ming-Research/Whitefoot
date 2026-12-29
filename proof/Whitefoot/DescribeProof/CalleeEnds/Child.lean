@@ -140,7 +140,7 @@ theorem child_activation {R : Reader} {src : SourceProgram} {w : Witness R} {per
   | @call sid st g callers store events entry resume args dests row stored valid =>
     obtain ⟨⟨_, step⟩, older⟩ := execution_tail ex
     have reached := newest_reached older
-    have ownStep := own_step reached row.ready step ready.1 (by
+    have ownStep := FrameLevels.own_step reached row.ready step ready.1 (by
       intro unchanged
       rw [unchanged] at found
       refine BegunFrames.call_unnumbered g.origin ((FrameReach.struct_reaches reached).allocated
