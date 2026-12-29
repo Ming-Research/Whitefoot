@@ -156,6 +156,67 @@ theorem distinct_rep (chains : List (EdgeChain σ)) {c : EdgeChain σ} (h : c �
     exact ⟨b, List.mem_filterMap.mpr ⟨chainKey c,
       List.mem_eraseDups.mpr (List.mem_map.mpr ⟨c, h, rfl⟩), found⟩, beq_iff_eq.mp (List.find?_some (p := fun t => chainKey t == chainKey c) found)⟩
 
+/-- The terminal choice is looked up by the point after sharing reads.
+An edge need not itself be the representative of that point. -/
+theorem terminal_slot (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) (headed : headerOf e.passed = none) :
+    let reads := fnReads prm sp src f
+    let p := EdgeLayout.output reads (chainOf f (sp.localInvariant f) e).2.2.1.1
+    let ins := (fnDistinct prm sp src f).filter fun c => c.1.dst == e.dst && c.2.2.2.isNone
+    ∃ n b, ins.findIdx? (fun c => c.2.2.1.1 == p) = some n ∧ ins[n]? = some b ∧ b.2.2.1.1 = p := by
+  intro reads p ins
+  let c := chainOf f (sp.localInvariant f) e
+  have mem : EdgeLayout.finish reads c ∈ (fnChains prm sp src f).map (EdgeLayout.finish reads) :=
+    List.mem_map.mpr ⟨c, List.mem_map.mpr ⟨e, he, rfl⟩, rfl⟩
+  obtain ⟨b, hb, key⟩ := distinct_rep _ mem
+  have dst : b.1.dst = e.dst :=
+    (show b.1.dst = c.1.dst from congrArg Prod.fst key).trans
+      (congrArg SymEdge.dst (chainOf_edge f (sp.localInvariant f) e))
+  have point : b.2.2.1.1 = p := congrArg Prod.snd key
+  obtain ⟨u, hu, eu, shape⟩ := distinct_origin prm sp src f hb
+  have same : u.dst = e.dst := (congrArg SymEdge.dst eu.symm).trans dst
+  have loop : headerOf u.passed = entryLoop f.body u.dst.pos u.dst.phase := (live_arrives prm sp src f u hu).1.1
+  have target : headerOf e.passed = entryLoop f.body e.dst.pos e.dst.phase := (live_arrives prm sp src f e he).1.1
+  rw [same, ← target, headed] at loop
+  have hdr := (chain_facts f (sp.localInvariant f) u).2.2.1
+  rw [loop, Option.map_eq_none_iff] at hdr
+  have none' : b.2.2.2 = none := by rw [shape]; exact hdr
+  have among : b ∈ ins := List.mem_filter.mpr ⟨hb, by simp [dst, none']⟩
+  cases hit : ins.findIdx? (fun c => c.2.2.1.1 == p) with
+  | none =>
+    have miss := List.findIdx?_eq_none_iff.mp hit b among
+    simp [point] at miss
+  | some n =>
+    obtain ⟨lt, at', _⟩ := List.findIdx?_eq_some_iff_getElem.mp hit
+    exact ⟨n, ins[n], rfl, List.getElem?_eq_getElem lt, beq_iff_eq.mp at'⟩
+
+/-- Every retained back input uses the output of one original walk,
+with precisely that walk's pending acts. -/
+theorem back_origin (reads : List (EdgeLayout.Occurrence σ)) :
+    ∀ seen xs x, x ∈ EdgeLayout.backInputs reads seen xs →
+      ∃ y ∈ xs, x = (EdgeLayout.output reads y.1, y.2)
+  | _, [], _, h => by cases h
+  | seen, (p, acts) :: rest, x, h => by
+    have later : ∀ seen', x ∈ EdgeLayout.backInputs reads seen' rest →
+        ∃ y ∈ (p, acts) :: rest, x = (EdgeLayout.output reads y.1, y.2) := by
+      intro seen' hx
+      obtain ⟨y, hy, eq⟩ := back_origin reads seen' rest x hx
+      exact ⟨y, List.mem_cons_of_mem _ hy, eq⟩
+    rw [EdgeLayout.backInputs] at h
+    cases prev : EdgeLayout.previousRead reads p with
+    | none =>
+      rw [prev] at h
+      rcases List.mem_cons.mp h with rfl | h
+      · exact ⟨_, List.mem_cons_self, by simp [EdgeLayout.output, prev]⟩
+      · exact later _ h
+    | some q =>
+      rw [prev] at h
+      split at h
+      · exact later _ h
+      · rcases List.mem_cons.mp h with rfl | h
+        · exact ⟨_, List.mem_cons_self, by simp [EdgeLayout.output, prev]⟩
+        · exact later _ h
+
 /-- Within a function, each join's inputs come from different points. -/
 theorem fn_inputs (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (settled : List (SPt × HeaderInfo)) {sig : EntrySig σ} (entry : sp.entry f = some sig) :

@@ -1219,6 +1219,53 @@ theorem raw_slot (f : SourceFn) (inv : SPos → Option LocalInvariant) (e : SymE
       exact .inl ⟨_, _, _, rfl⟩
     · exact .inr h
 
+/-- Assignment preserves calls. Every other edge slot belongs to a read
+stage, which may introduce its own join. -/
+theorem edge_row {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
+    {sig : EntrySig σ} (entry : sp.entry f = some sig) {x : SPt × Into σ SPt}
+    (mem : x ∈ fnPointsOnEdges prm sp src f) :
+    (∃ e ∈ liveEdges prm sp src f, x ∈ (chainOf f (sp.localInvariant f) e).2.1 ∧
+      ∃ before info after, x.2 = .continuation (SPt.of e.src) before info after) ∨
+    (∃ p acts inv site, x.2 = .invariant p acts inv site) ∨
+    (∃ j fork inputs, x.2 = .join j fork inputs) := by
+  obtain ⟨slot, hs, assigned⟩ := List.mem_filterMap.mp mem
+  obtain ⟨c, hc, hs⟩ := List.mem_flatMap.mp hs
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hc
+  rcases raw_slot f (sp.localInvariant f) e slot hs with dep | ⟨p, acts, inv, site, kind⟩
+  · obtain ⟨before, info, after, kind⟩ := dep
+    simp only [assign, kind, Option.some.injEq] at assigned
+    subst x
+    exact .inl ⟨e, he, hs, before, info, after, kind⟩
+  · simp only [assign, kind, Option.map_eq_some_iff] at assigned
+    obtain ⟨i, found, rfl⟩ := assigned
+    obtain ⟨s, hs, member⟩ := List.mem_flatMap.mp (mem_of_lookup _ _ _ found)
+    obtain ⟨pos, _, formed⟩ := List.mem_filterMap.mp hs
+    have nd := (occurrence_keys (sp.localInvariant f) (fnChains prm sp src f)).nodup
+      ((read_keys _).nodup (fn_tables prm sp src f [] entry).1)
+    obtain ⟨r, _, _, ⟨u, as', shape⟩ | ⟨b, _, _, _, j, fork, inputs, shape⟩⟩ :=
+      stage_shape prm src f (fnReads prm sp src f) nd formed
+    · rw [shape] at member
+      rw [List.mem_singleton.mp member]
+      exact .inr (.inl ⟨_, _, _, _, rfl⟩)
+    · rw [shape] at member
+      rcases List.mem_cons.mp member with eq | eq
+      · rw [eq]
+        exact .inr (.inr ⟨_, _, _, rfl⟩)
+      · rw [List.mem_singleton.mp eq]
+        exact .inr (.inl ⟨_, _, _, _, rfl⟩)
+
+theorem continuation_origin {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
+    {sig : EntrySig σ} (entry : sp.entry f = some sig) {x : SPt × Into σ SPt}
+    (mem : x ∈ fnPointsOnEdges prm sp src f) {p before info after}
+    (is : x.2 = .continuation p before info after) :
+    ∃ e ∈ liveEdges prm sp src f, x ∈ (chainOf f (sp.localInvariant f) e).2.1 := by
+  rcases edge_row entry mem with ⟨e, he, h, _⟩ | ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩
+  · exact ⟨e, he, h⟩
+  · rw [is] at eq
+    cases eq
+  · rw [is] at eq
+    cases eq
+
 /-- Either a walk ends at its start, or its first local read takes that
 point as input. In particular this applies just after a header. -/
 theorem first_input (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt) (label : String) :

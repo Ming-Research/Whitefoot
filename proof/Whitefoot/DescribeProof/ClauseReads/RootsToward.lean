@@ -265,15 +265,15 @@ theorem headerPart_whole {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm
 
 /-- The acts a point no header's walk ends at takes, each with its point, are the
 last of the walks of the edges that arrive there. -/
-theorem joined_last {t : SourcePt} {r} (h : joinedOf prm src f (fnChains prm sp src f) t = some r) :
+theorem joined_last {t : SourcePt} {r} (h : joinedOf prm src f (fnDistinct prm sp src f) t = some r) :
     ∀ d ∈ takes r.1.2, ∃ e ∈ liveEdges prm sp src f, e.dst = t ∧ headerOf e.passed = none ∧
-      d = (chainOf f (sp.localInvariant f) e).2.2.1 := by
-  have each : ∀ c ∈ (fnChains prm sp src f).filter (fun (e, _, _, hdr) => e.dst == t && hdr.isNone),
+      d = (EdgeLayout.finish (fnReads prm sp src f) (chainOf f (sp.localInvariant f) e)).2.2.1 := by
+  have each : ∀ c ∈ (fnDistinct prm sp src f).filter (fun (e, _, _, hdr) => e.dst == t && hdr.isNone),
       ∃ e ∈ liveEdges prm sp src f, e.dst = t ∧ headerOf e.passed = none ∧
-        c.2.2.1 = (chainOf f (sp.localInvariant f) e).2.2.1 := by
+        c.2.2.1 = (EdgeLayout.finish (fnReads prm sp src f) (chainOf f (sp.localInvariant f) e)).2.2.1 := by
     intro c hc
     obtain ⟨hc, arrives⟩ := List.mem_filter.1 hc
-    obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
+    obtain ⟨e, he, _, rfl⟩ := distinct_origin prm sp src f hc
     have arrives : ((chainOf f (sp.localInvariant f) e).1.dst == t &&
       (chainOf f (sp.localInvariant f) e).2.2.2.isNone) = true := arrives
     have arrives := Bool.and_eq_true_iff.1 arrives
@@ -329,9 +329,9 @@ theorem taken_incoming {i : Into σ SPt} {x : SPt} {acts : List (Act σ)} (h : (
 
 /-- The inputs of a point no header's walk ends at are the last points of the
 walks of the edges that arrive there. -/
-theorem joined_whole {t : SourcePt} {r} (h : joinedOf prm src f (fnChains prm sp src f) t = some r) :
+theorem joined_whole {t : SourcePt} {r} (h : joinedOf prm src f (fnDistinct prm sp src f) t = some r) :
     ∀ d ∈ r.1.2.incoming, ∃ e ∈ liveEdges prm sp src f, e.dst = t ∧ headerOf e.passed = none ∧
-      d = (chainOf f (sp.localInvariant f) e).2.2.1.1 := by
+      d = EdgeLayout.output (fnReads prm sp src f) (chainOf f (sp.localInvariant f) e).2.2.1.1 := by
   intro d hd
   obtain ⟨acts, taken⟩ := incoming_taken hd
   obtain ⟨e, he, dst, headed, last⟩ := joined_last h _ taken
@@ -745,7 +745,8 @@ theorem step_toward (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source s
     obtain ⟨part, hp, eq⟩ := List.mem_map.1 mem
     obtain ⟨q, _, found⟩ := List.mem_filterMap.1 hp
     obtain ⟨_, _, _, _, _, _, at', _⟩ := headerPart_whole found
-    rw [eq] at at'
+    have key : part.2.1.1 = y := congrArg Prod.fst eq
+    rw [key] at at'
     rw [show y = headerPt g q from at']
 
 /-- A step's way from a point that goes on to `d` ends there. -/

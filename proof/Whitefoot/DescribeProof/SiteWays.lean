@@ -179,7 +179,7 @@ theorem joined_cases (chains : List (EdgeChain σ)) {q : SourcePt} {r} (h : join
 
 /-- A point an edge arrives at past no header is among the function's. -/
 theorem joined_mem {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) (headed : headerOf e.passed = none)
-    (ne : e.dst ≠ entryOf f) {r} (is : joinedOf prm src f (fnChains prm sp src f) e.dst = some r) :
+    (ne : e.dst ≠ entryOf f) {r} (is : joinedOf prm src f (fnDistinct prm sp src f) e.dst = some r) :
     r ∈ fnJoined prm sp src f := by
   have hdr := (chain_facts f (sp.localInvariant f) e).2.2.1
   obtain ⟨vs, last, passes, chain⟩ : ∃ vs last hdr, chainOf f (sp.localInvariant f) e = (e, vs, last, hdr) :=
@@ -240,7 +240,7 @@ header. -/
 theorem join_named (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns) {d : SourcePt} {j : String}
     (named : d.fn = f.name) (h : (d, j) ∈ (R.symbolic src).joins) :
     ∃ r es, joinedOf (R.params src) (R.source src) f
-        (fnChains (R.params src) (R.stateParams src) (R.source src) f) d = some r ∧ r.2.2 = some (d, j, es) ∧
+        (fnDistinct (R.params src) (R.stateParams src) (R.source src) f) d = some r ∧ r.2.2 = some (d, j, es) ∧
       ∃ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f, e.dst = d ∧
         headerOf e.passed = none := by
   have joins : (R.symbolic src).joins = (R.source src).fns.flatMap fun f => (partOf R src f).joins := by
@@ -271,7 +271,7 @@ theorem preds_named (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source s
     (he : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f) (dst : e.dst = d)
     (headed : headerOf e.passed = none) (h : (d, ps) ∈ (R.symbolic src).predecessors) :
     ∃ r, joinedOf (R.params src) (R.source src) f
-      (fnChains (R.params src) (R.stateParams src) (R.source src) f) d = some r ∧ r.2.1 = (d, ps) := by
+      (fnDistinct (R.params src) (R.stateParams src) (R.source src) f) d = some r ∧ r.2.1 = (d, ps) := by
   have preds : (R.symbolic src).predecessors = (R.source src).fns.flatMap fun f => (partOf R src f).preds := by
     change ((R.source src).fns.map (partOf R src)).flatMap (·.preds) = _
     rw [List.flatMap_map]
@@ -308,7 +308,7 @@ theorem preds_named (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source s
 there. -/
 theorem join_absent (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns) {d : SourcePt}
     (named : d.fn = f.name) {r} (is : joinedOf (R.params src) (R.source src) f
-      (fnChains (R.params src) (R.stateParams src) (R.source src) f) d = some r) (alone : r.2.2 = none) :
+      (fnDistinct (R.params src) (R.stateParams src) (R.source src) f) d = some r) (alone : r.2.2 = none) :
     (R.symbolic src).joinOf d = none := by
   refine SiteEdges.lookup_absent d _ fun x hx same => ?_
   obtain ⟨x, j⟩ := x
@@ -325,7 +325,7 @@ lists as the point's predecessors the sources of the join's inputs, each once. -
 theorem join_listed (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns) {e : SymEdge (R.setting src)}
     (he : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f) (headed : headerOf e.passed = none) {r}
     (is : joinedOf (R.params src) (R.source src) f
-      (fnChains (R.params src) (R.stateParams src) (R.source src) f) e.dst = some r) {j : String}
+      (fnDistinct (R.params src) (R.stateParams src) (R.source src) f) e.dst = some r) {j : String}
     {es : List (SymEdge (R.setting src))} (named : r.2.2 = some (e.dst, j, es)) :
     (R.symbolic src).joinOf e.dst = some j ∧ (R.symbolic src).preds e.dst = r.2.1.2 ∧
       ((R.symbolic src).preds e.dst).Nodup := by
@@ -410,7 +410,7 @@ theorem edge_joined (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source s
     (headed : headerOf e.passed = none) (_notFirst : e.dst ≠ entryOf f) {sig : EntrySig (R.setting src)}
     (_entry : (R.stateParams src).entry f = some sig) {r}
     (is : joinedOf (R.params src) (R.source src) f
-      (fnChains (R.params src) (R.stateParams src) (R.source src) f) e.dst = some r) :
+      (fnDistinct (R.params src) (R.stateParams src) (R.source src) f) e.dst = some r) :
     (r.1.2 = .step (chainOf f ((R.stateParams src).localInvariant f) e).2.2.1.1
         (chainOf f ((R.stateParams src).localInvariant f) e).2.2.1.2 ∧ (R.symbolic src).joinOf e.dst = none) ∨
       ∃ (j : String) (fk : SPt) (inputs : List (SPt × List (Act (R.setting src)))) (i : Nat),
