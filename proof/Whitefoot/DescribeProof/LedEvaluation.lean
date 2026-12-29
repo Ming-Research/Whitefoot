@@ -159,6 +159,8 @@ theorem steps_sources (ih : Evaluated f rd fuel) (name : String) (j : Nat) (ss :
     split
     · split
       · split
+        · exact gives_none
+        split
         · next one two => exact gives_some ((ih.atom _ _ _ one).append (ih.steps _ _ _ _ two))
         · exact gives_none
       · split
@@ -166,6 +168,21 @@ theorem steps_sources (ih : Evaluated f rd fuel) (name : String) (j : Nat) (ss :
         · exact gives_none
         · exact gives_map (ih.steps _ _ _) fun _ h => h
     · exact gives_none
+
+/-- A selection goes below a root only in the references it forms to its map and its
+key set, each of the place it was evaluated from. -/
+theorem forming_sources (src : EvaluationSources f rd) {p : Tree} {q : PlaceAt} {stem name : String} {ty : σ.Ty}
+    {act : Act σ} (made : placeActs rd stem fuel p = some (as, q)) (form : q.forming name ty = some act)
+    (before : PathSources f as) : PathSources f (as ++ [act]) := by
+  unfold PlaceAt.forming at form
+  split at form
+  · next r hr =>
+    cases form
+    apply before.snoc
+    intro _ _ e; cases e
+    exact src.direct made (PlaceAt.formationRoot_known hr)
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 form
+    exact before.snoc (by intro _ _ e; cases e)
 
 theorem atom_sources (src : EvaluationSources f rd) (ih : Evaluated f rd fuel) (name : String) (a : Tree) :
     Gives (atomActs rd name (fuel + 1) a) fun x => PathSources f x.1 := by
@@ -179,6 +196,23 @@ theorem atom_sources (src : EvaluationSources f rd) (ih : Evaluated f rd fuel) (
   · split at h
     · obtain ⟨⟨_, _⟩, made, rfl⟩ := Option.map_eq_some_iff.1 h
       exact (ih.run _ _ _ _ made).1
+    split at h
+    · obtain ⟨⟨as, p⟩, first, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨⟨bs, q⟩, second, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨acts, made, h⟩ := Option.bind_eq_some_iff.1 h
+      cases h
+      unfold selectingActs at made
+      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨_, formMap, made⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨_, formSet, made⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+      cases made
+      apply ((forming_sources src first formMap (ih.place _ _ _ first).1).append
+        (forming_sources src second formSet (ih.place _ _ _ second).1)).append
+      exact PathSources.append (as := [_]) (bs := [_])
+        (.short (by intro _ _ e; cases e)) (.short (by intro _ _ e; cases e))
     · obtain ⟨⟨_, q⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
       unfold PlaceAt.forming at h

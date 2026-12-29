@@ -54,7 +54,8 @@ theorem formed_argument (laws : StateLaws σ) {st : State σ} (w : WF st)
     (is : (∃ root path ty, act = .form name root path ty none) ∨
       (∃ len root path ty sel e, act = .formRange name len root path ty sel e) ∨
       (∃ ref path ty, act = .refPart name ref path ty) ∨
-      ∃ len ref mode lo hi ty e, act = .slice name len ref mode lo hi ty e) :
+      (∃ len ref mode lo hi ty e, act = .slice name len ref mode lo hi ty e) ∨
+      ∃ len map set ty e, act = .entries name len map set ty e) :
     ArgumentSource st (before ++ act :: since) a v name h := by
   obtain ⟨first, tail⟩ := formed_append formed
   obtain ⟨one, later⟩ := formed_cons tail
