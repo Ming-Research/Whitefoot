@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.FirstShare
 import Whitefoot.SafetyProof.FirstReturn
 import Whitefoot.SafetyProof.SourceValues
 
@@ -21,7 +22,6 @@ def ControlOperands (R : Reader) (src : SourceProgram) (b : Machine SourcePt)
     Writable (t.setRoot (kind.root o) (some (.owned value))) child.writes
       (child.reached dest) (.owned (.handle o))
   | .share o dest _ =>
-    (∃ place, b.store.get? place = some (.owned (.handle o))) ∧
     Writable t child.writes (child.reached dest) (.owned (.handle o))
   | .host fn _ false dest ps _ =>
     ∃ sig ty written targets, R.declaration src fn = some (sig, ty, written) ∧
@@ -107,13 +107,13 @@ private theorem Edge.frameInputs
     simp only [ControlReady, Machine.afterRow_counts, Machine.afterRow_store]
     exact h
   case share =>
-    obtain ⟨⟨_, stored⟩, write⟩ := h
+    obtain ⟨_, stored⟩ := shareSource path
     have id := strand?_id lookup
     refine ⟨?_, ?_⟩
     · rw [id]
       exact edge.shareCount stored t events
     · rw [Machine.afterRow_store]
-      exact write
+      exact h
   case input => exact (edge.noInput checks tells lookup frames path).elim
   case host _ _ waits _ _ _ =>
     cases waits
@@ -203,16 +203,14 @@ theorem createBinding {kind : ObjKind} {walk : Owned → List ObjId} {value : Ow
   rw [FrameStep.setRoot_acts]
   exact activeAt L batch path
 
-theorem shareBinding {o : ObjId} {place : Place}
+theorem shareBinding {o : ObjId}
     (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
     (batch : SourceBatch (R.started src start received) (ms j) (ms (j+1)) st g es cs q)
     (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
       (ms (j+1)).store (.finish (.share o dest next)) t events)
-    (stored : (ms (j+1)).store.get? place = some (.owned (.handle o)))
     (x : String) (target : child.reached dest = Place.binding (y, 0) x) :
     CutOperands R src (ms (j+1)) child f t (.finish (.share o dest next)) := by
-  refine ⟨⟨place, stored⟩, ?_⟩
-  rw [target]
+  simp only [CutOperands, ControlOperands, target]
   exact bindingSlot (activeAt L batch path) _ _ _
 
 /-- Both the result and each argument can be whole bindings. Repeated
