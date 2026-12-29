@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.ReferentVersions.UseBindings
+import Whitefoot.DescribeProof.ReferentVersions.UseEvents
 import Whitefoot.DescribeProof.ReferentVersions.SourceVersions
 import Whitefoot.DescribeProof.ReferentVersions.TrackedTargets
 import Fixtures.ReferentCombinations
@@ -20,5 +21,9 @@ open Kernel Kernel.ReferentVersions
 
 #print axioms FixedUse.prefix_binding
 #print axioms FixedUse.spare_declaration
+
+#print axioms BindingAt.away
+#print axioms FixedUse.events
+#print axioms uses_of_events
 
 end ParameterTargets

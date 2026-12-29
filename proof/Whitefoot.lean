@@ -2313,6 +2313,7 @@ import Whitefoot.DescribeProof.ReferentVersions.Validity
 import Whitefoot.DescribeProof.ReferentVersions.Uses
 import Whitefoot.DescribeProof.ReferentVersions.UseSources
 import Whitefoot.DescribeProof.ReferentVersions.UseBindings
+import Whitefoot.DescribeProof.ReferentVersions.UseEvents
 import Whitefoot.DescribeProof.ReferentVersions.Ended
 import Whitefoot.DescribeProof.ReferentVersions.CallValidity
 import Whitefoot.DescribeProof.ReferentVersions.Occupied
