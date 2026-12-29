@@ -497,12 +497,13 @@ def dispatched : String := program folderDecl ["  let k = 0_u64;", "  let r = &k
   "    Issued(serial: n, seat: w) => {", "      let x = n^;", "    }", "  }", "  let e = r^;"]
 
 /-- A call given a part of each of two owners, of which the second holds an
-array with a slot that has no value (`sparing`). A reference refers into each
-owner beside the part, and `q` to a binding that stays. -/
+array with a slot that has no value (`sparing`). `r` refers into the first
+part taken, `a` and `d` to the remaining fields, and `q` to a binding that stays. -/
 def twoParted : String := program (purseDecl ++ stockDecl ++
     "fn joined(old: Token, other: Shelf) -> made: u64 pure {\n  return old.number;\n}\n\n")
-  ["  let s = make_purse(first: 6_u64);", "  let b = make_stock(first: 2_u64);", "  let k = 1_u64;", "  let r = &s.count;",
-   "  let d = &b.count;", "  let q = &k;", "  let a = &s.count;", "  let t = joined(old: move s.token, other: move b.shelf);", "  let e = q^;"]
+  ["  let s = make_purse(first: 6_u64);", "  let b = make_stock(first: 2_u64);", "  let k = 1_u64;", "  let r = &s.token.number;",
+   "  let d = &b.count;", "  let q = &k;", "  let a = &s.count;",
+   "  let t = joined(old: move s.token, other: move b.shelf);", "  let e = q^;"]
 
 /-- An in-place update that is given another part of the target's owner. `r`
 refers to that part, and `n` into the target, which the update writes. -/
