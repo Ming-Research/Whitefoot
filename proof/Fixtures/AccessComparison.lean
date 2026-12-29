@@ -91,7 +91,7 @@ def schedules : Option Bool := do
   let mid ← run a [1]
   let last ← run mid [1]
   return stepEvents x middle == [] && stepEvents middle y == [] &&
-    decide (x.store = y.store) && x.trace == y.trace && a.trace == b.trace &&
+    decide (x.store ≠ y.store) && x.trace == y.trace && a.trace == b.trace &&
     twoWrites x a && twoWrites y b && same last b
 
 #guard schedules == some true
