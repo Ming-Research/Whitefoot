@@ -25,9 +25,11 @@ theorem Backed.mono (h : Backed c M j) (sub : M ⊆ N) : Backed c N j := by
   | mem h => exact .mem (sub h)
   | eq h => exact .eq (Always.mono h sub)
   | le h => exact .le (Always.mono h sub)
-  | forced h hs => exact .forced (Always.mono h sub)
+  | forced h hs =>
+    exact .forced (Always.mono h sub)
       (hs.imp (fun a => Always.mono a sub) (fun a => Always.mono a sub))
-  | twin h hg hs => exact .twin (Always.mono h sub) (sub hg)
+  | twin h hg hs =>
+    exact .twin (Always.mono h sub) (sub hg)
       (hs.imp (fun a => Always.mono a sub) (fun a => Always.mono a sub))
 
 theorem Backed.follows (h : Backed c M j) : j ∈ M ∨ Follows c M j := by
@@ -159,7 +161,7 @@ theorem closed_case {pr : Read × Read} (hp : pr ∈ readPairs c.reads)
     have hz : s.apply e = 0 := by
       apply Classical.byContradiction
       intro hn
-      have hm := mem_pairDiffs.mpr (sol := s) ⟨he, hn⟩
+      have hm := (mem_pairDiffs (sol := s)).mpr ⟨he, hn⟩
       rw [List.isEmpty_iff.mp h] at hm
       cases hm
     apply Backed.eq
