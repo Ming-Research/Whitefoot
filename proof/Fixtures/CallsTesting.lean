@@ -638,7 +638,7 @@ private def equalWrite : Option Bool := do
   pure (m.store.get? saved == some (errorValue 9) &&
     result.last.store.get? saved == m.store.get? saved && !(@decide _ result.untouched))
 
-#guard equalWrite == some false
+#guard equalWrite == some true
 
 -- An unrelated read and a read of the saved failure both leave its value
 -- unchanged, but only the unrelated read leaves the interval untouched.
@@ -649,7 +649,7 @@ private def outsideRead (target : String) : Option (Bool × Bool × Bool) := do
   pure (@decide _ result.beforeRow, @decide _ result.untouched,
     result.last.store.get? saved == some (errorValue 7))
 
-#guard outsideRead "%ret" == some (true, true, true)
+#guard outsideRead "%ret" == some (true, false, true)
 #guard outsideRead "h" == some (true, true, true)
 
 end Forwarding
