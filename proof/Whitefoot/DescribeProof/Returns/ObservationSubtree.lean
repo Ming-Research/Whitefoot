@@ -1,3 +1,5 @@
+import Whitefoot.OwnProofs.WaitingKept
+import Whitefoot.StateProof.CallSpared
 import Whitefoot.DescribeProof.Returns.ObservationCalls
 import Whitefoot.StateProof.Header.Observed
 
@@ -109,8 +111,57 @@ theorem earlier_subtree {R : Reader} {src : SourceProgram} {from_ atEnd : Machin
   intro y write below
   obtain ⟨r, mem⟩ := listed y write
   have eq : b.store.get? y = atEnd.store.get? y := leaves.2 pre info post st into state v given cover (r, y) mem
-  rw [ownedAt_eq, ownedAt_eq, eq, ← ownedAt_eq, ← ownedAt_eq]
+  have value : ownedAt b.store y = ownedAt atEnd.store y := by unfold ownedAt; rw [eq]
+  rw [value]
   obtain ⟨tail, rfl⟩ := covers_split below
   rw [ownedAt_suffix, ownedAt_suffix, kept]
+
+section Edits
+
+open StoreEdits
+
+variable {T : Type} {tc : TypeCells T} {rt : Root → Option T} {c p : Place} {b u : T} {j : Nat}
+
+/-- Ordinary typed destinations can only descend into the slots. -/
+theorem typed_spares_support (addr : RowEdit.addressTy tc s rt c = some b) (elem : tc.elem b = some u)
+    (slot : j ≠ Layout.slots) (off : p.covers c = false)
+    {v : T} (dest : RowEdit.addressTy tc s rt p = some v) : p.overlaps (c.below [j]) = false := by
+  rcases TypedPath.under_window addr dest elem off with apart | ⟨i, tail, rfl⟩
+  · exact ov_apart_of_covers apart (ov_covers_refl p) (ov_covers_below c _)
+  exact Bool.eq_false_iff.mpr fun hit => slot (UnderRow.heads_meet hit).symm
+
+/-- Compare the two addresses in the same intermediate store of the
+chain. A backed length write cannot be the auxiliary word. -/
+theorem support_chain [DecidableEq T] {k : Limits} (chain : Chain k tc rt s t)
+    (kept : k.kept (c.below [j])) (addr : RowEdit.addressTy tc s rt c = some b)
+    (elem : tc.elem b = some u) (slot : j ≠ Layout.slots) (len : j ≠ Layout.len) :
+    RowEdit.addressTy tc t rt c = some b ∧ ownedAt t (c.below [j]) = ownedAt s (c.below [j]) := by
+  induction chain with
+  | refl => exact ⟨addr, rfl⟩
+  | @step mid last dest _ step ih =>
+    have off := not_covers (step.protect _ kept) (ov_covers_below c [j]) below_lt
+    have miss : dest.overlaps (c.below [j]) = false := by
+      rcases step.form with root | ⟨_, typed⟩ | ⟨base, ty, eq, storage, _⟩
+      · apply ov_overlaps_false
+        intro same
+        have cover := ov_covers_iff.mpr (p := dest) (q := c) ⟨same.symm, by rw [root]; exact List.nil_prefix⟩
+        rw [off] at cover
+        cases cover
+      · exact typed_spares_support ih.1 elem slot off typed
+      · unfold RowEdit.storageAt at storage
+        obtain ⟨v, atBase, found⟩ := Option.bind_eq_some_iff.mp storage
+        split at found
+        · cases found
+        obtain ⟨_, has, _⟩ := Option.map_eq_some_iff.mp found
+        rw [eq]
+        exact Bool.eq_false_iff.mpr fun hit =>
+          len (UnderRow.words_meet ih.1 elem atBase has slot (by decide) hit).2.symm
+    refine ⟨(step.part kept).trans ih.1, Eq.trans ?_ ih.2⟩
+    rcases step.edit with rfl | ⟨value, put⟩
+    · rfl
+    · unfold ownedAt
+      rw [FrameStep.get?_put_apart put miss]
+
+end Edits
 
 end Kernel.ReferentVersions
