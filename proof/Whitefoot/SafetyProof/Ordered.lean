@@ -2,6 +2,7 @@ import Whitefoot.SafetyProof.History
 import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.Composition
 import Whitefoot.OwnProofs.MemberConclusions
+import Whitefoot.OwnProofs.MemberRelation
 import Whitefoot.MemberSteps
 import Whitefoot.DescribeProof.Prefix
 import Whitefoot.DescribeProof.StartsPrecede
@@ -117,6 +118,7 @@ def AnswersAt (store : Store) (m : Event) : Prop :=
 available on continuations after the member has returned. -/
 structure Answers (read : Event → Store) (m : Event) : Prop where
   plain : i.OwnReads m → i.RawAnswers d m
+  changed : i.OwnReads m → read m ≠ m.store → i.AnswersAt d (read m) m
   member : ¬ i.OwnReads m → i.AnswersAt d (read m) m
 
 abbrev AtTurn (ms : Nat → Event) (n : Nat) :=
@@ -253,16 +255,103 @@ abbrev Past (read : Event → Store) (m : Event) :=
   Before i.code i.env (Histories i.code i.env (fun u ys =>
     i.Done d read u ys ∧ Prior i.code i.env (R.judges i.src) (i.view d) u)) m
 
-abbrev Simulation (m : Event) :=
-  SequentialArrivals.Supplied (InOrder.Program (Started SiteCode)) (InOrder.Point SourcePt) (i.real d) m
+section Entry
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- In particular, the safety of writing through an argument with
+respect to selector keys needs evidence separate from StartFormed. -/
+structure ReceivedArgs (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (b : Body Ty) (act : ActId)
+    (args : List (String × Held)) : Prop where
+  names : args.map Prod.fst = b.boundNames
+  copies : entriesPaired b args = true
+  selections : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ v, (x, v) ∈ args →
+    ∃ z, v.sel? = some z ∧ argPlaced tc s rt b x t z = true
+  values : ArgumentValues tc s rt b args
+  apart : rowsApartHeld s b act = true
+  keys : entryKeysApart s b act
+  constants : ∀ q ∈ writeEntryPlaces s b act, ∀ x, q.root ≠ .constant x
+
+structure Received {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty)
+    (nodeOf : NodeMap P Ty) : Prop where
+  typed : ∀ x t, nodeOf.caller x = some t → ∃ v, (x, v) ∈ (Code.entryStart c).caller
+  caller : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → ∃ t, nodeOf.caller x = some t ∧ fitsTy tc t v = true
+  named : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → machineName x = false
+  objects : ∀ i x, (Code.entryStart c).objects[i]? = some x →
+    x.kind = .shared ∧ ∃ t, nodeOf.object i = some t ∧ fitsTy tc t x.value = true ∧ x.walk = releaseWalk tc t
+  heldByCaller : ∀ x t v, nodeOf.caller x = some t → (x, v) ∈ (Code.entryStart c).caller →
+    ∀ o u, (o, u) ∈ typedHandles tc t v → u.1 = .shared ∧ StartedAs c nodeOf o u.2
+  heldByObjects : ∀ i t x, nodeOf.object i = some t → (Code.entryStart c).objects[i]? = some x →
+    ∀ o u, (o, u) ∈ typedHandles tc t x.value → u.1 = .shared ∧ StartedAs c nodeOf o u.2
+  heldByArgs : ∀ o u, (o, u) ∈ handlesPassed tc prog 0 (Code.entryStart c).args → u.1 = .shared ∧ StartedAs c nodeOf o u.2
+  args : ∀ b, prog[0]? = some b → ReceivedArgs tc (Machine.start c).store
+    (stackRootTy prog nodeOf [] (Machine.start c).store) b (Code.entryStart c).act (Code.entryStart c).args
+
+theorem Received.realized {C P : Type} [Code C P] {c : C} {tc : TypeCells Ty} {prog : OwnProgram Ty}
+    {nodeOf : NodeMap P Ty} (e : Received c tc prog nodeOf) : EntryRealized c tc prog nodeOf := by
+  refine ⟨e.typed, e.caller, e.named, e.objects, e.heldByCaller, e.heldByObjects, e.heldByArgs, ?_⟩
+  intro b found
+  have a := e.args b found
+  exact ⟨a.names, a.copies, a.selections, a.values, a.apart, a.keys, a.constants⟩
+
+end Entry
+
+/-- The very same entry supplies the count induction and the chapter
+package. In particular the node map fixes both initial type tables. -/
+structure Initial : Prop where
+  program : programFormed (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true
+  names : namesFormed (R.bodies i.src) = true
+  entry : d.nodes (Code.entry i.code) = some (0, 0)
+  received : Received i.code (R.cells i.src) (R.bodies i.src) d.nodes
+  cells : LawfulCells (R.cells i.src)
+  first : ∃ b, (R.bodies i.src)[0]? = some b ∧ 0 < b.nodes.length
+
+open InOrder.Numbering
+
+theorem Initial.checks {i : Input R} {d : Reading R} (h : i.Initial d)
+    (sizes : Extra) (last : Event) : (InOrder.inOrder (i.real d) sizes last).EntryChecks :=
+  ⟨⟨i.accepts.ownership, h.program, h.names⟩, h.entry,
+    InOrder.entry_read (R := i.real d) h.received.realized, h.first⟩
+
+/-- A reading follows exactly these machines in reverse chronological
+order. Each incoming edge uses the same step source for the clock and
+the simulation. -/
+inductive Follows (i : Input R) (sizes : Extra) (taken : Event → StepSource → Event → Prop) :
+    Event → Path → Prop where
+  | start : Follows i sizes taken (Machine.start i.code) []
+  | next {m u xs src} : Follows i sizes taken u xs → InOrder.Timed i.code i.env sizes u src m →
+      taken u src m → Follows i sizes taken m (u :: xs)
+
+theorem Follows.chain {i : Input R} {sizes taken m xs} (h : i.Follows sizes taken m xs) :
+    SequentialArrivals.Chain taken (Machine.start i.code) m := by
+  induction h with
+  | start => exact .refl _
+  | next _ _ edge ih => exact ih.tail edge
+
+/-- Fix the run and projection by the witness. Only the numbering
+and the step evidence for the supplied history remain to be produced. -/
+def Simulation (m : Event) (xs : Path) : Prop :=
+  ∃ (sizes : Extra) (V : SequentialArrivals.Reading (i.real d) (InOrder.inOrder (i.real d) sizes m)),
+    V.view = InOrder.project (ofExtra sizes) d.nodes ∧
+    V.Goes = (InOrder.inOrder (i.real d) sizes m).Goes ∧
+    i.Follows sizes V.Taken m xs ∧ V.Lawful m ∧ V.KnownTo m
+
+theorem Simulation.stands {i : Input R} {d : Reading R} {m xs}
+    (sim : i.Simulation d m xs) (entry : i.Initial d) : HandlesCountedIn m ∧ m.statementsLive := by
+  obtain ⟨sizes, V, _, _, path, law, known⟩ := sim
+  have here := SequentialArrivals.Reading.Stands.along law known path.chain
+    (.initial law (entry.checks sizes m) entry.cells) (.refl m)
+  exact ⟨here.counted law, here.live⟩
 
 structure Local (read : Event → Store) : Prop where
+  initial : i.Initial d
+  changed : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.OwnReads m →
+    read m ≠ m.store → i.Coverage m xs → i.SelectedReads m xs → i.AnswersAt d (read m) m
   laws : StateLaws (R.setting i.src)
   sound : DerivesSound (R.setting i.src) (R.derives i.src)
   reads : R.Reads i.src
   validity : ReadsTrace (R.setting i.src) (R.history i.src)
   types : TypesMatch (R.stateParams i.src) (R.cells i.src) (R.ownType i.src)
-  simulate : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d read m → i.Simulation d m
+  simulate : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d read m → i.Simulation d m xs
   incoming : ∀ m xs, i.Past d read m → m.statementsLive → HandlesCountedIn m → Ordered m →
     i.Plain m xs → DescribedSoFar (R := R) i.src i.env i.start i.base.entry.2.formed m xs →
     DescribeProof.LocalAt R i.src i.env i.start i.base.entry.2.formed m xs
@@ -292,11 +381,9 @@ theorem Local.rules (h : i.Local d read) (basis : i.Basis d) (covered : StepStay
     (formed : SitesFormed (R.code i.src)) :
     OrderedRules i.code i.env (R.judges i.src) (i.view d) (i.Done d read) := by
   letI := R.bodyTypes i.src
-  refine ⟨fun m xs ex none past => (h.simulate m xs ex none past).counted, ?_, h.launch⟩
+  refine ⟨fun m xs ex none past => ((h.simulate m xs ex none past).stands h.initial).1, ?_, h.launch⟩
   intro m xs ex none past count order
-  obtain ⟨S, V, law, checks, cells, known⟩ := h.simulate m xs ex none past
-  have live := (SequentialArrivals.Reading.Stands.along law known law.history
-    (.initial law checks cells) (.refl m)).live
+  have live := ((h.simulate m xs ex none past).stands h.initial).2
   have earlier := DescribeProof.earlier_history (X := i.Done d read) ex
     (fun u v src reach edge path ys run => (past u v src reach edge path ys run).1)
   have before : ∀ ms, ms <:+ xs → R.DescribedAsSource i.src i.env i.start ms := by
@@ -373,6 +460,7 @@ theorem Local.rules (h : i.Local d read) (basis : i.Basis d) (covered : StepStay
       intro s st f fn j running point v keys q yes
       rw [own m ⟨running.1, .refl _⟩ s st f running]
       exact proved s st f fn j running point v keys q yes
+    · exact fun own diff => h.changed m xs ex none own diff cov (i.selectedReads m xs)
     intro own
     obtain ⟨ms, run, last, history⟩ := indexed ex
     subst m

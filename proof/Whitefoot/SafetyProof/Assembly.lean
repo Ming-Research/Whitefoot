@@ -83,53 +83,9 @@ theorem atMachine (basis : i.Basis d) (h : i.Local d i.sourceStore) (covered : S
 
 variable (i d)
 
-section Entry
-variable {Ty : Type} [DecidableEq Ty]
-
-/-- In particular, the safety of writing through an argument with
-respect to selector keys needs evidence separate from StartFormed. -/
-structure ReceivedArgs (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (b : Body Ty) (act : ActId)
-    (args : List (String × Held)) : Prop where
-  names : args.map Prod.fst = b.boundNames
-  copies : entriesPaired b args = true
-  selections : ∀ x t, (x, t, BindMode.ref) ∈ b.params → ∀ v, (x, v) ∈ args →
-    ∃ z, v.sel? = some z ∧ argPlaced tc s rt b x t z = true
-  values : ArgumentValues tc s rt b args
-  apart : rowsApartHeld s b act = true
-  keys : entryKeysApart s b act
-  constants : ∀ q ∈ writeEntryPlaces s b act, ∀ x, q.root ≠ .constant x
-
-structure Received {C P : Type} [Code C P] (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty)
-    (nodeOf : NodeMap P Ty) : Prop where
-  typed : ∀ x t, nodeOf.caller x = some t → ∃ v, (x, v) ∈ (Code.entryStart c).caller
-  caller : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → ∃ t, nodeOf.caller x = some t ∧ fitsTy tc t v = true
-  named : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → machineName x = false
-  objects : ∀ i x, (Code.entryStart c).objects[i]? = some x →
-    x.kind = .shared ∧ ∃ t, nodeOf.object i = some t ∧ fitsTy tc t x.value = true ∧ x.walk = releaseWalk tc t
-  heldByCaller : ∀ x t v, nodeOf.caller x = some t → (x, v) ∈ (Code.entryStart c).caller →
-    ∀ o u, (o, u) ∈ typedHandles tc t v → u.1 = .shared ∧ StartedAs c nodeOf o u.2
-  heldByObjects : ∀ i t x, nodeOf.object i = some t → (Code.entryStart c).objects[i]? = some x →
-    ∀ o u, (o, u) ∈ typedHandles tc t x.value → u.1 = .shared ∧ StartedAs c nodeOf o u.2
-  heldByArgs : ∀ o u, (o, u) ∈ handlesPassed tc prog 0 (Code.entryStart c).args → u.1 = .shared ∧ StartedAs c nodeOf o u.2
-  args : ∀ b, prog[0]? = some b → ReceivedArgs tc (Machine.start c).store
-    (stackRootTy prog nodeOf [] (Machine.start c).store) b (Code.entryStart c).act (Code.entryStart c).args
-
-theorem Received.realized {C P : Type} [Code C P] {c : C} {tc : TypeCells Ty} {prog : OwnProgram Ty}
-    {nodeOf : NodeMap P Ty} (e : Received c tc prog nodeOf) : EntryRealized c tc prog nodeOf := by
-  refine ⟨e.typed, e.caller, e.named, e.objects, e.heldByCaller, e.heldByObjects, e.heldByArgs, ?_⟩
-  intro b found
-  have a := e.args b found
-  exact ⟨a.names, a.copies, a.selections, a.values, a.apart, a.keys, a.constants⟩
-
-end Entry
-
 /-- The rest of realization. The running rows come from the history. -/
 structure Formation : Prop where
-  program : programFormed (R.cells i.src) (R.answers i.src) (R.bodies i.src) = true
-  names : namesFormed (R.bodies i.src) = true
-  entry : d.nodes (Code.entry i.code) = some (0, 0)
   activation : ∀ a, PointReading.act (Code.entry (P := SourcePt) i.code) a = a
-  received : Received i.code (R.cells i.src) (R.bodies i.src) d.nodes
   returns : entryReturnsOne (R.bodies i.src) = true
   cuts : RaceFreeRuns i.code i.env →
     CutEntriesApart i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src) d.nodes d.ownVal
@@ -139,7 +95,6 @@ structure Formation : Prop where
     HostValuesFit i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src) d.nodes d.ownVal
   captures : RaceFreeRuns i.code i.env →
     CapturesKept i.code i.env (R.cells i.src) (R.answers i.src) (R.bodies i.src) d.nodes d.ownVal
-  cells : LawfulCells (R.cells i.src)
 
 structure Effects : Prop where
   afterOverlap : RaceFreeRuns i.code i.env →
@@ -249,8 +204,8 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d ra
   refine {
     ownership := {
       views := s.views
-      realizes := fun free => ⟨f.program, f.names, ⟨f.entry, f.activation⟩, ⟨f.received.realized, f.returns⟩,
-        rows, f.cuts free, ⟨f.creations free, f.host free⟩, f.captures free, f.cells⟩
+      realizes := fun free => ⟨h.initial.program, h.initial.names, ⟨h.initial.entry, f.activation⟩, ⟨h.initial.received.realized, f.returns⟩,
+        rows, f.cuts free, ⟨f.creations free, f.host free⟩, f.captures free, h.initial.cells⟩
       holds := fun _ => answers
       afterOverlap := a.afterOverlap
       counted := a.counted

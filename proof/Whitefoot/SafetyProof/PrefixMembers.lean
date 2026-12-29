@@ -1,6 +1,7 @@
 import Whitefoot.SafetyProof.Ordered
 import Whitefoot.OwnProofs.NamedAnswers
 import Whitefoot.OwnProofs.NamedBindings
+import Whitefoot.OwnProofs.NamedFrame
 
 /-! # Ordered answers and the locations of member accesses -/
 
@@ -71,25 +72,39 @@ theorem Done.answersIn {m xs} (done : i.Done d i.sourceStore m xs)
     exact changed own same
   exact done.answers.member own
 
+/-- A changed store requires a member somewhere in the stack. This
+does not assume that the frame is currently a running top. -/
+theorem changedMember (i : Input R) {m : Event} (diff : i.sourceStore m ≠ m.store) :
+    ∃ st ∈ m.strands, ∃ f ∈ st.frames, f.point.inside ≠ none := by
+  apply Classical.byContradiction
+  intro absent
+  have plain : ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.point.inside = none := by
+    intro st hs f hf
+    exact Classical.byContradiction fun h => absent ⟨st, hs, f, hf, h⟩
+  apply diff
+  unfold sourceStore Machine.asStatements
+  split
+  · rfl
+  · exact congrArg Machine.store (Machine.asSource_plain plain)
+
 open InOrder InOrder.Numbering
 
 theorem orderedAnswers {sizes : Extra} {last : Event}
     (ordered : InOrder.Ordered (i.real d) sizes last)
     (past : i.Past d i.sourceStore last) {xs} (done : i.Done d i.sourceStore last xs)
-    (changed : ∀ u, UpTo i.code i.env last u → NoneTaken u → i.OwnReads u →
-      i.sourceStore u ≠ u.store → i.AnswersAt d (i.sourceStore u) u)
     {m s st f fn j} (running : (inOrder (i.real d) sizes last).Running m s st f)
     (node : (inOrder (i.real d) sizes last).nodeOf f.point = some (fn, j)) :
-    ∃ u, m = project (ofExtra sizes) d.nodes u ∧ Passed (i.real d) sizes last u ∧ NoneTaken u ∧
+    ∃ u, m = InOrder.project (ofExtra sizes) d.nodes u ∧
+      InOrder.Passed (i.real d) sizes last u ∧ NoneTaken u ∧
       ∀ v, KeyVals ((inOrder (i.real d) sizes last).val m f) v → ∀ q, R.answers i.src fn j q = true →
         q.answerHolds (R.cells i.src) v (i.sourceStore u) f.act = true := by
   refine ordered.answersIn i.sourceStore ?_ running node
-  intro u through limit
-  have atU := changed u through limit
+  intro u through _
   rcases through with ⟨reach, b, src, edge, rest⟩ | ⟨_, rfl⟩
   · obtain ⟨ys, run⟩ := ReadyArrivalsProof.execution_of_reaches reach
-    exact (past u b src reach edge rest ys run).1.answersIn atU
-  · exact done.answersIn atU
+    have previous := (past u b src reach edge rest ys run).1
+    exact previous.answersIn previous.answers.changed
+  · exact done.answersIn done.answers.changed
 
 #print axioms orderedAnswers
 #print axioms Done.memberAnswerAt
