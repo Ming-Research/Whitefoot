@@ -103,6 +103,100 @@ theorem FrameValues.carried {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool}
     rw [values]
     exact renew_after_edge shape settled compatible holders retained choices
 
+/-- A selection for each valid holder, with its own provenance. The
+witness includes the mapped suffix, so it can cross suspended edits
+and then supply the choices of the next row. -/
+structure Paths (tracks : Holder Ty → Loc Ty → Prop) (tc : TypeCells Ty) (val : Valuation)
+    (s : Store) (rt : Root → Option Ty) (act : ActId) (G : TargetMap) (b : Body Ty) (a : AState Ty) : Prop where
+  good : Joins.Good (fun _ => True) a
+  selected : ∀ h ∈ a.holders, h.invalid = none →
+    ∃ w : RowSelection Ty, w.Witness tc val act G s rt b h ∧ tracks h w.loc
+
+namespace Paths
+
+variable {tracks : Holder Ty → Loc Ty → Prop} {tc : TypeCells Ty} {val : Valuation}
+    {s t : Store} {rt rt' : Root → Option Ty} {act : ActId} {G : TargetMap} {b : Body Ty} {a : AState Ty}
+
+theorem choices (paths : Paths tracks tc val s rt act G b a) :
+    RowBinding.Choices tracks tc val s rt act G a :=
+  projection_choices paths.good paths.selected
+
+/-- The protected targets and range base are facts about the value in
+the binding. Transfer that protection to the tracked witness, without
+equating its path with the one in the waiting proof. -/
+theorem waiting {k : StoreEdits.Limits} {tr tr' : History} {L L' : List Place}
+    (paths : Paths tracks tc val s rt act G b a)
+    (edits : WaitingKept.Carries k tc val rt rt s t tr tr' b act a L L') :
+    Paths tracks tc val t rt act G b a := by
+  refine ⟨paths.good, ?_⟩
+  intro h mem valid
+  obtain ⟨w, wit, origin⟩ := paths.selected h mem valid
+  obtain ⟨other, known, targets, base⟩ := edits.known h mem valid
+  have held := Option.some.inj (wit.1.1.symm.trans known.1)
+  have positions := Option.some.inj
+    (wit.1.2.1.symm.trans ((congrArg Held.targets held).trans known.2.1))
+  have facts := paths.good.holders.paths h mem w.loc wit.1.2.2.1
+  refine ⟨w, edits.chain.witness edits.law (fun bad => facts.known _ bad rfl) facts.suffix
+    (WaitingKept.still_read (fun x ref => edits.still x (edits.ref_dead ref)) edits.named
+      facts.known wit.1) ?_ ?_ wit, origin⟩
+  · rw [positions]
+    exact fun q hq => (targets q hq).1
+  · rw [held]
+    exact base
+
+/-- Moving to a different stack or installing a new activation preserves
+the selected path when the reference bindings and selected roots agree. -/
+theorem kept (paths : Paths tracks tc val s rt act G b a)
+    (wf : rangesWellFormed s = true) (refs : SharesKept.RefsKept s t act)
+    (same : ∀ h ∈ a.holders, h.invalid = none → ∀ r, ExitHistory.RootPoints s act h.name r →
+      t.root? r = s.root? r)
+    (types : ∀ h ∈ a.holders, h.invalid = none → ∀ r, ExitHistory.RootPoints s act h.name r →
+      (∃ T, rt r = some T) → rt' r = rt r) :
+    Paths tracks tc val t rt' act G b a := by
+  refine ⟨paths.good, ?_⟩
+  intro h mem valid
+  obtain ⟨w, wit, origin⟩ := paths.selected h mem valid
+  have facts := paths.good.holders.paths h mem w.loc wit.1.2.2.1
+  obtain ⟨_, _, _, sel, typed⟩ := qualified_placed wit.1.2.2.2.2.1
+  have points (q : Place) (hq : q ∈ w.targets ∨ w.held.basePlace = some q) :
+      ExitHistory.Selects w.targets w.held.base q.root := by
+    rcases hq with target | base
+    · exact .inl ⟨q, target, rfl⟩
+    · obtain ⟨r, hr, eq⟩ := Option.map_eq_some_iff.mp base
+      exact .inr ⟨r, hr, congrArg Place.root eq⟩
+  have named (q : Place) (hq : q ∈ w.targets ∨ w.held.basePlace = some q) :
+      ExitHistory.RootPoints s act h.name q.root :=
+    ⟨w.held, w.targets, wit.1.1, wit.1.2.1, .inl (points q hq)⟩
+  exact ⟨w, SharesKept.witness_kept wit facts.known facts.suffix wf refs
+    (fun q hq => same h mem valid _ (named q hq))
+    (fun q hq => types h mem valid _ (named q hq)
+      (SharesKept.selects_typed wit.1.2.1 sel typed (points q hq))), origin⟩
+
+theorem put {q : Place} {x : Option Held} {T : Ty} (paths : Paths tracks tc val s rt act G b a)
+    (law : LawfulCells tc) (wf : rangesWellFormed s = true) (write : s.put q x = some t)
+    (fixed : ∀ c, q.root ≠ .constant c) (typed : typedAt tc s rt T q = true)
+    (clear : ∀ h ∈ a.holders, h.invalid = none → ∀ v, s.root? (.binding act h.name) = some v →
+      v.selectsInside q = false)
+    (free : ∀ n v ts, s.root? (.binding act n) = some v → v.targets = some ts → q.root ≠ .binding act n) :
+    Paths tracks tc val t rt act G b a := by
+  refine ⟨paths.good, ?_⟩
+  intro h mem valid
+  obtain ⟨w, wit, origin⟩ := paths.selected h mem valid
+  have facts := paths.good.holders.paths h mem w.loc wit.1.2.2.1
+  exact ⟨w, SharesKept.witness_put law wit facts.known facts.suffix wf write fixed typed
+    (clear h mem valid _ wit.1.1) free, origin⟩
+
+theorem unchanged {pr : Nat → Query Ty → Bool} {j : Nat}
+    (paths : Paths tracks tc val s rt act G b a) :
+    FrameValues tc pr b j a s rt act val val := by
+  refine .kept rfl ?_
+  intro h mem valid _
+  obtain ⟨w, ⟨⟨stored, targets, member, holds, _, typed⟩, _⟩, _⟩ := paths.selected h mem valid
+  simp only [holderLocated, stored, targets]
+  exact List.any_eq_true.mpr ⟨w.loc, member, Bool.and_eq_true_iff.mpr ⟨holds, typed⟩⟩
+
+end Paths
+
 /-- Keep the path before shortening and its actual row history. A fixed
 holder uses its old positions. A rebound holder uses the new identities
 at those positions, including positions lost from the known prefix. -/
@@ -168,8 +262,8 @@ theorem selected_row_values {C P : Type} [Code C P] (d : RowDone C P Ty)
       CapturesCarried d.R.tc rb dest old next d.store d.f.act ∧
       HeaderLayouts d.R.tc rb dest next d.store rt d.f.act ∧
       (∀ n v, (n, v) ∈ reads → next (.at n) = v) ∧
-      RowBinding.Choices (Arrived d j G entry next) d.R.tc next d.store rt d.f.act
-        (TargetIdentities.renew j d.store d.f.act G) dest := by
+      Paths (Arrived d j G entry next) d.R.tc next d.store rt d.f.act
+        (TargetIdentities.renew j d.store d.f.act G) d.b dest := by
   classical
   have selected := row_selections d choices
   let chosen := fun (h : Holder Ty) =>
@@ -199,7 +293,7 @@ theorem selected_row_values {C P : Type} [Code C P] (d : RowDone C P Ty)
   rw [(pass.atNode idx).before] at state
   have good : Joins.Good (fun _ => True) dest :=
     Option.some.inj (Option.some.inj state) ▸ (pass.goodAt idx).1
-  apply projection_choices (b := d.b) good
+  refine ⟨good, ?_⟩
   intro x mem valid
   obtain ⟨_, belongs, name, before, keep⟩ := retained x mem valid
   obtain ⟨h, hm, rfl⟩ := List.mem_map.mp belongs
@@ -249,6 +343,7 @@ section Continuation
 
 variable {C P : Type} [Code C P]
 
+omit [DecidableEq Ty] in
 private theorem continuation_edge {nodeOf : NodeMap P Ty} {fn : Nat} {node : Node Ty}
     {ctl : Control P} {n : P} (edge : Strands.ControlEdge nodeOf fn node ctl)
     (goes : n ∈ ctl.continuations) : Strands.EdgeTo nodeOf fn node n := by
@@ -278,8 +373,8 @@ theorem continuation_values {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
             CapturesCarried R.tc (reboundAt b k) dest (R.val m f) next store f.act ∧
             HeaderLayouts R.tc (reboundAt b k) dest next store rt f.act ∧
             (∀ i v, (i, v) ∈ reads → next (.at i) = v) ∧
-            RowBinding.Choices (Arrived d k G entry next) R.tc next store rt f.act
-              (TargetIdentities.renew k store f.act G) dest := by
+            Paths (Arrived d k G entry next) R.tc next store rt f.act
+              (TargetIdentities.renew k store f.act G) b dest := by
   obtain ⟨fn, j, b, node, a, out, site⟩ := SharesKept.at_of reach run res
   let d := SharesKept.contextOf reach prior run stack res site
   obtain ⟨k, dest, point, edge, state, _⟩ :=
