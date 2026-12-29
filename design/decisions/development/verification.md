@@ -351,7 +351,7 @@ A formal Lean check estimated at 300 s or more builds on eight machines; a last 
 - rejected: an agent proposed cancelling the other parts only on a Lean rejection; the architect rejected it for the owner, because the job running checked code would need write access to cancel the run (data: `research/investigations/test-economy/lean-split-build.md`).
 
 ### decision formal-lean-parts-group-shared-imports
-With half or more timings known, formal builds try ten caps to group shared imports, taking only eight nonempty parts with a lower peak and no more total estimated work.
+With at least half the rebuilt library modules timed, formal splits try up to ten caps to group shared imports, accepting eight nonempty parts only with a lower peak and no more total estimated work.
 - replaced: Balancing only by resulting load and moving single targets was on main; the architect changed it for the owner, because grouping targets can avoid building their imports on several machines (data: `research/investigations/test-economy/lean-formal-load.md`).
 - rejected: an agent proposed tuning only target order and single moves; the architect rejected it for the owner, because moving one target can leave its dependencies on both machines, and the replay showed a gain for grouping (data: `research/investigations/test-economy/lean-formal-load.md`).
 

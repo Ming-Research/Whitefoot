@@ -1619,6 +1619,12 @@ $want
 $estimates" ] || fail "formal split with $known timings and seed $seed: $got"
         done
     done
+    # Aa alone now determines the peak. No placement can improve it.
+    sed 's/^100000 Aa.lean$/3000000 Aa.lean/' times > proof/whitefoot-times
+    GITHUB_OUTPUT=$PWD/control perl "$sources" split '' 8 300 > log
+    rm -f split output
+    KIND=check RUNNER_TEMP=$PWD GITHUB_OUTPUT=$PWD/output KEY='' bash -e "$work/proof-divide.sh" > log
+    cmp control split || fail 'formal split moved an indivisible peak'
 )
 
 # The workflow's own step: a waiting work's check before its turn, which the

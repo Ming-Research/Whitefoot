@@ -348,3 +348,94 @@ the gains. For each total require mean candidate minus control at most
 half the absolute difference between those two deltas. Report both
 values and any regressions. Unresolved uncertainty or failure to improve
 rules out the redistribution, independently of the deadline fix.
+
+## Paired rebuild on December 29, 2026
+
+[Run 52532861017](https://github.com/Ming-Research/Whitefoot/actions/runs/52532861017)
+at `16946ec062` ran the protocol above. The temporary workflow in that
+commit contains the commands. The input artifact was 18148959015.
+Eight four-processor hosts used Lean 4.35.0 and the same frozen timings.
+Both arms started cold. Each reset removed .lake. No trial build was
+saved to the formal cache. Each row gives command seconds followed by
+the number of common modules and the two sums of their plain Built
+seconds (exclude suffixed products). C denotes split, P formal-split.
+
+| Part | CPU | C | P | Common | C sum | P sum |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 0 | 9V74 | 2748.97 | 2395.01 | 1635 | 7487.571 | 7394.675 |
+| 1 | 6975P-C | 2111.73 | 1995.39 | 1633 | 5748.926 | 6051.231 |
+| 2 | 8573C | 2799.71 | 2521.15 | 1553 | 6957.196 | 6982.341 |
+| 3 | 7763 | 3301.32 | 3017.55 | 1683 | 9108.910 | 8879.292 |
+| 4 | 6975P-C | 2162.22 | 1837.60 | 1336 | 5029.585 | 4995.561 |
+| 5 | 8370C | 3139.33 | 2677.39 | 1073 | 5693.055 | 5647.057 |
+| 6 | 9V74 | 2535.55 | 2111.41 | 945 | 4104.646 | 4181.094 |
+| 7 | 9V74 | 2842.16 | 1091.42 | 574 | 2735.358 | 2674.935 |
+
+All sixteen commands exited 0. Part 3 sets both maxima. D = 283.77 s
+exceeds U = 83.24 s. Both maxima exceed the former 50-minute cutoff
+even before preparation. The reduction in peak time holds here even
+though the range across parts grew. In particular, part 7 now has far
+less work. Host mix and which part gets that host still matter.
+
+The two final jobs found all eight uploads each and reported 2,930
+finished modules and 11 left. Coverage, build with warnings fatal,
+theorems, runs and syntax all exited 0 twice. The results job checked
+the .olean hashes against the expected source paths in each part,
+including repeated modules, and found identical products across both
+unions. Stage CSVs were present and the trial XML had zero errors.
+The control reported runs at 37.0 s against 35 and syntax at 12.5 s
+against 10. Candidate syntax took 10.3 s against 10. These stages
+execute unchanged commands after the same products on different
+hosts. Treat the spread as runner variation for this comparison.
+No stage budget changed.
+
+[Job intervals and cache checks 52554763721](https://github.com/Ming-Research/Whitefoot/actions/runs/52554763721)
+at `035618631f` read the paired run's job records. From first creation
+13:40:25 UTC to last completion 15:38:37 the actual paired trial took
+7,092 s, occupying 41,011 job seconds. The longest paired job took
+6,403 s of its 150 minutes. The two joins ran in parallel. The trial
+fit the fast workflow's outer 170 minutes. That run of the cache checks
+also exercised a failed and restored build with Lake and verified that
+the formal results XML reports errors for both missing required jobs.
+
+### Reconstructing separate workflows
+
+These are estimates from measured job steps. Seconds by part include
+shared setup (job setup, checkout, Prepare, checkout cleanup and job
+completion), then Build, Pack and Upload in each arm. GitHub rounds
+steps to whole seconds. Build includes its stage reporting.
+
+| Part | Shared | C build/pack/upload | P build/pack/upload |
+| --- | ---: | --- | --- |
+| 0 | 29 | 2749/8/13 | 2395/7/14 |
+| 1 | 27 | 2112/7/16 | 1996/7/15 |
+| 2 | 29 | 2801/9/9 | 2521/9/6 |
+| 3 | 27 | 3302/11/11 | 3019/10/10 |
+| 4 | 27 | 2163/8/14 | 1838/6/13 |
+| 5 | 22 | 3140/10/13 | 2679/7/9 |
+| 6 | 30 | 2537/8/12 | 2111/6/8 |
+| 7 | 32 | 2842/9/9 | 1092/3/4 |
+
+Exclude trial resets (41 s), hash checks (33 s), part input downloads
+(11 s), evidence uploads (11 s) and the other arm. Charge 47 s for
+planning less the 5 s comparison and 1 s input upload, plus each
+division's own 1.74 or 2.26 s. Charge the final jobs less the trial
+input download, 549 and 458 s. Their joins took 226 and 183 s and
+final checks 292 and 244 s, including build commands of 223.73 and
+176.25 s. Charge each the same 17 s results job, including trial
+checkout and comparison that cannot be separated from collection
+at this resolution. The independent cache test is outside both totals.
+These approximations omit sub-step gaps in the parts and use the
+trial's checkout and collection costs as proxies.
+
+Summing with the longest part gives 3,959.74 versus 3,584.26 s
+without queues. Use the same observed plan wait (3 s), part waits
+(4 s on parts 0 and 4, 3 elsewhere), larger join wait (67 s, versus
+51 s) and results wait (3 s) for both, giving 4,035.74 versus
+3,660.26 s. Summing all jobs without waits gives 22,644.74 versus
+18,526.26 occupied seconds. Even charging both the slower final job
+removes only 91 s from each improvement. The final hosts differed,
+so that 91 s cannot be assigned to placement alone. Both totals fell
+and the command gain passed the sensitivity test. Retain the placement
+without a repeat. This is one cold checkout. The six-run lot and warm
+starts remain simulations.
