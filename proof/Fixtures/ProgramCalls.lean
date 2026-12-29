@@ -1,3 +1,4 @@
+import Fixtures.ChapterSetting
 import Whitefoot.TypeProof.Storage
 import Fixtures.ProgramCallables
 import Whitefoot.ReadProgram.Calls
@@ -22,6 +23,28 @@ def entryTargets (src : SourceProgram) : Option (List String) := do
 #guard entryTargets constants == some [ReadRecords.instanceName fThree]
 #guard (entryTargets supplies).any fun ns =>
   ns.length == 5 && ns.eraseDups.length == 5 && ns.all fun n => (suppliedIn supplies).any (·.1 == n)
+
+/-- The constructor is identified by instance, the window row by spelling.
+The first two calls construct empty windows with capacity four. The next
+two append at their respective element types. A front insertion needs a
+ring even when its operands individually have their declared types. -/
+def storageCalls : Bool := Id.run do
+  let b := builtOf given supplies
+  let o := outerOf b
+  let I := chapterInput b o (rowInputs b o (selectedOf b))
+  let some [a, b', x, y, _] := entryTargets supplies | return false
+  let empty := ChapterSettingCases.storage 0 4 0 [none, none, none, none]
+  let puts (width : Nat) (n : Int) (fn : String) :=
+    let v := Owned.int width false n
+    let t := Ty.prelude "Slots" [.int width false] [.lit 4]
+    let os := [(MT.owned t, empty), (.owned (.int width false), v)]
+    let full := ChapterSettingCases.storage 1 4 0 [some v, none, none, none]
+    I.rowOp fn == some "place_back" && I.rowStored "place_back" os == some ([full], Owned.unit) &&
+      (I.rowStored "place_front" os).isNone
+  return [a, b'].all (fun id => I.rowOp id == some id && I.rowStored id [] == some ([], empty)) &&
+    puts 8 1 x && puts 64 2 y
+
+#guard storageCalls
 
 /-- The same call reads one field and writes the other, or reads and writes
 the same field. The parameter names and caller's fields are deliberately
