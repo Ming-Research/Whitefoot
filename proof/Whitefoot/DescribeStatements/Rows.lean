@@ -15,23 +15,29 @@ variable {R : Reader}
 /-! ## Piece 2: a row and the acts of its edge -/
 
 /-- Whether a row that ends so evaluated the arguments of the call at its
-point. The join of a started call evaluates none: the start did. The row that
-begins an overlap site evaluates none either: its point is the first member's
-statement, and that call's arguments are evaluated at the member's entry, whose
-row is the statement's own (`SiteCode.member_row`). -/
-def Control.evaluatesArguments {P : Type} : Control P → Bool
+point. The join of a started call evaluates none: the start did. A site may read
+outer references and then launch its members in a separate row. Both rows
+leave the evaluation of arguments to the members (`SiteCode.member_row`). -/
+def Control.evaluatesArguments : Control SourcePt → Bool
   | .joinOne _ _ | .overlap _ _ _ => false
+  | .goto next =>
+    match next.caller with
+    | some (.launch ..) => false
+    | _ => true
   | _ => true
 
-/-- A call into a body can leave its destination empty [OP-12].
-The values beside it, the shapes above it and the active bindings remain. -/
+/-- A start finishes in the argument store. A call into a body can take
+its destination [OP-12], preserving the shape above it and the active
+activations. A declared operation can be followed by further
+evaluation in this row, including consumptions [EXEC-3]. -/
 def ArgumentStoresAgree (t store : Store) (events : List RowEvent) (c : Control SourcePt) : Prop :=
   match c with
-  | .call _ _ dests _ =>
-      BodyStoresAgree t store dests
+  | .start .. => t = store
   | .host _ _ _ dest _ _ => ∀ q : Place, (store.get? dest = none → dest.overlaps q = false) →
       t.get? q = store.get? q
-  | _ => ∀ q : Place, (∀ x ∈ RowEvent.accesses events, x.kind = .write → x.place.overlaps q = false) →
+  | .call _ _ dests _ =>
+      BodyStoresAgree t store dests
+  | _ => ∀ q : Place, (∀ x ∈ RowEvent.accesses events, x.writes = true → x.place.overlaps q = false) →
       t.get? q = store.get? q
 
 /-- What the evaluation of a call's arguments gives, of a row at a point that
@@ -41,10 +47,10 @@ binding of the activation and no store its entry, so every root keeps its
 place, and they pass no join, so the arrival keeps what the joins took.
 
 `store`, `events` and `c` are what the row of the frame `f` ended with in the
-machine `m`. The store after the acts, `a1`'s, is that one but where the row
-wrote a result after them, which only a call made in place does. A row that
-enters a body or calls the host writes nothing, and the two differ only at a destination it left
-empty: an in-place update takes its target's value, which the acts read, and
+machine `m`. A start keeps the whole store after the acts. An operation
+run in place keeps it off the row's writes, which include consumptions
+while evaluating the assignment target. A call into a body or to the host agrees with it
+away from destinations left empty: an in-place update takes its target's value, which the acts read, and
 leaves it to the return or the host to put one there [OP-12]. So they agree at the target
 of `x = f(&x)`. Where the row enters a body or starts a call, its activation's
 arguments are the values. A host call passes the owned arguments. A returning

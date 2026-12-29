@@ -172,7 +172,8 @@ example {s : State σ} {v : SValuation} {a : ArrivalAt σ} {out : SValuation →
     ∃ w, FromInput s a out w ∧ KeepsInputs s v w ∧
       CoversUnder σ (s.localInvariant derive inv site) a w ∧
       MeasuresTyped σ (s.localInvariant derive inv site) w :=
-  StateProof.invariant_measures laws sound wf apart available held fold input cov typed bases
+  StateProof.invariant_measures laws sound wf apart available held fold input cov typed
+    (fun _ _ _ _ _ _ _ => bases.selected _)
 
 example {s : State σ} {v : SValuation} {a b : ArrivalAt σ} {out : SValuation → Prop}
     (laws : StateLaws σ) (wf : s.WellFormed = true) (input : out v)

@@ -164,13 +164,15 @@ theorem argument_scope (reads : R.Reads src) {pt : SourcePt} (plain : pt.caller 
   have own := FormsProof.params_own reads hf
   refine ⟨f, hf, named, ?_⟩
   rcases CallEdges.symEdges_sited stands here (.inl (by rw [called]; exact Option.some_ne_none _)) with
-    ⟨joins, _⟩ | ⟨_, _, _, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
+    ⟨joins, _⟩ | ⟨_, _, _, _, _, ⟨place, measure⟩, ⟨_, names, _⟩, x, sited, _, callEq, actsEq⟩ | ⟨_, _, _, stage⟩
   · exact absurd joins five
   · rw [called] at callEq
     obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
-    rcases sited.1 c' called' with ⟨joins, _⟩ | ⟨_, dc, _, one⟩
+    rcases sited.1 c' called' with joins | ⟨_, dc, making, read⟩
     · cases joins
-    · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at one
+    · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at read
+      have one := read.given measure making
+      rw [place, names.names] at one
       rw [acts, given]
       exact ⟨_, dc, EntryCalls.rowNames_own own _ _, one⟩
   · obtain ⟨_, dc, _, _, one⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called

@@ -127,30 +127,6 @@ theorem historyKept_same {st : State σ} {a a' : ArrivalAt σ} (h : a'.history =
 
 variable [DecidableEq σ.Ty]
 
-/-- `TakesSlots`, decided: the last number of an element's path is its slot. -/
-def takesSlotsB (base ref : Option σ.Ty) (run : Option Held) : Bool :=
-  match base, (ref.bind σ.referent).bind σ.element, run with
-  | some ty, some el, some (.range b es _) =>
-    decide (σ.element ty = some el) &&
-      es.all fun e => decide (e = b.below (σ.toRelSetting.slotPath ty (e.path.getLast?.getD 0)))
-  | _, _, _ => false
-
-theorem takesSlotsB_sound {base ref : Option σ.Ty} {run : Option Held} (h : takesSlotsB base ref run = true) :
-    TakesSlots σ base ref run := by
-  cases base with
-  | none => cases h
-  | some ty =>
-    cases hr : (ref.bind σ.referent).bind σ.element with
-    | none => simp only [takesSlotsB, hr, Bool.false_eq_true] at h
-    | some el =>
-      match run, h with
-      | some (.range b es ks), h =>
-        simp only [takesSlotsB, hr, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
-        exact ⟨ty, el, b, es, ks, rfl, h.1, hr, rfl, fun e he => ⟨_, h.2 e he⟩⟩
-      | none, h => simp only [takesSlotsB, hr, Bool.false_eq_true] at h
-      | some (.owned _), h => simp only [takesSlotsB, hr, Bool.false_eq_true] at h
-      | some (.ref _ _), h => simp only [takesSlotsB, hr, Bool.false_eq_true] at h
-
 /-- `TypeLeads`, decided, for paths of at most `n` steps. -/
 def leadsB (σ : StateSetting) [DecidableEq σ.Ty] : Nat → (Path → Option Nat) → σ.Ty → Path → σ.Ty → Bool
   | 0, _, ty, q, el => q.isEmpty && decide (ty = el)
@@ -373,11 +349,6 @@ theorem countedB_sound {st : State σ} {v : SValuation} {path : SPath} (holds : 
   · next z eq => exact ⟨z, eq, one⟩
   · cases one
 
-/-- Whether a value is a reference to a run. -/
-def isRun : Option Held → Bool
-  | some (.range ..) => true
-  | _ => false
-
 /-- The history after an act, by the place it changes or that of the root it
 takes out of scope, and what it puts there. -/
 abbrev HistoryOf (σ : StateSetting) := Act σ → Option Place → Option Held → σ.History → σ.History
@@ -386,6 +357,41 @@ abbrev HistoryOf (σ : StateSetting) := Act σ → Option Place → Option Held 
 abbrev changed (history : HistoryOf σ) (a : ArrivalAt σ) (act : Act σ) (p : Place) (h : Option Held) (s : Store) :
     ArrivalAt σ :=
   { a with store := s, history := history act (some p) h a.history }
+
+/-- A physical slot path ends in its index. Check the whole path from the
+base, including the layout's prefix, using that index as the witness. -/
+def slotsB (σ : StateSetting) [DecidableEq σ.Ty] (base : Option σ.Ty) (ty : σ.Ty) (run : Option Held) : Bool :=
+  match base, run with
+  | some t, some (.range b es _) =>
+    (σ.element t).any fun el => decide ((σ.referent ty).bind σ.element = some el) &&
+      es.all fun p => decide (p = b.below (σ.toRelSetting.slotPath t (p.path.getLast?.getD 0)))
+  | _, _ => false
+
+theorem slotsB_sound {base : Option σ.Ty} {ty : σ.Ty} {run : Option Held}
+    (h : slotsB σ base ty run = true) : TakesSlots σ base (some ty) run := by
+  unfold slotsB at h
+  split at h
+  · rename_i t b es ks
+    cases he : σ.element t with
+    | none => simp [he] at h
+    | some el =>
+      simp only [he, Option.any_some, Bool.and_eq_true, decide_eq_true_eq] at h
+      refine ⟨t, el, b, es, ks, rfl, he, h.1, rfl, fun p hp => ?_⟩
+      exact ⟨p.path.getLast?.getD 0, of_decide_eq_true (List.all_eq_true.mp h.2 p hp)⟩
+  · cases h
+
+/-- A subrange keeps the parent's physical slots, which need not be
+paths of the formal version. Only an actual range discharges this case. -/
+def hasRange : Option Held → Bool
+  | some (.range ..) => true
+  | _ => false
+
+theorem hasRange_sound {x : Option Held} (h : hasRange x = true) :
+    ∃ b es ks, x = some (.range b es ks) := by
+  unfold hasRange at h
+  split at h
+  · exact ⟨_, _, _, rfl⟩
+  · cases h
 
 /-- The arrival after an act, where `ActTaken` holds of it. An atomic entry
 places its state where `later` does and leaves the store as it is, so the
@@ -494,19 +500,27 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
         !(st.facts.all (·.id != fact.id)) ||
           decideStated σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) fact.stated
     then some a else none
-  | .constant .. => none
   | .formRange name len root path ty sel e =>
     if newNodesB st v (.formRange name len root path ty sel e) &&
       rangeAt σ st v a name root path ty sel (st.canonTerm e) &&
-      ((sel.canonical st.canon).parent?.any (fun r => isRun (contentIn (evalAll σ v st) r)) ||
-        takesSlotsB (st.versionType root path) (some ty) (v.own name)) && countedB st v path
-    then some a else none
+      (hasRange ((sel.canonical st.canon).parent?.bind (contentIn (evalAll σ v st))) ||
+        slotsB σ (st.versionType root path) ty (v.own name)) && countedB st v path then some a else none
   | .slice name len ref mode lo hi ty e =>
     if newNodesB st v (.slice name len ref mode lo hi ty e) &&
       sliceAt σ st v a name ref mode lo hi ty (st.canonTerm e) &&
-      (isRun (contentIn (evalAll σ v st) (st.canon ref)) ||
-        takesSlotsB ((st.tyOf (st.canon ref)).bind σ.referent) (some ty) (v.own name))
-    then some a else none
+      (hasRange (contentIn (evalAll σ v st) (st.canon ref)) ||
+        slotsB σ ((st.tyOf (st.canon ref)).bind σ.referent) ty (v.own name)) then some a else none
+  | .measureThrough name ref path m =>
+    let next := st.perform (.measureThrough name ref path m)
+    match st.selectedReadTargets ref v (evalAll σ v st) with
+    | [_] =>
+      if newNodesB st v (.measureThrough name ref path m) && referenceValid st a v ref &&
+        (contentIn (evalAll σ v next) (next.canon name)).isSome then some a else none
+    | _ => none
+  | .lengthOf name ref =>
+    let next := st.perform (.lengthOf name ref)
+    if newNodesB st v (.lengthOf name ref) && referenceValid st a v ref &&
+      (contentIn (evalAll σ v next) (next.canon name)).isSome then some a else none
   | .measureAt name root path m =>
     if newNodesB st v (.measureAt name root path m) && formalValid st a root &&
       (st.versionRead root path || st.measureKnown root path m ||
@@ -514,19 +528,7 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
       (contentIn (evalAll σ v (st.perform (.measureAt name root path m)))
         ((st.perform (.measureAt name root path m)).canon name)).isSome
     then some a else none
-  | .measureThrough name ref path m =>
-    match st.selectedReadTargets ref v (evalAll σ v st) with
-    | [_] =>
-      if newNodesB st v (.measureThrough name ref path m) && referenceValid st a v ref &&
-        (contentIn (evalAll σ v (st.perform (.measureThrough name ref path m)))
-          ((st.perform (.measureThrough name ref path m)).canon name)).isSome
-      then some a else none
-    | _ => none
-  | .lengthOf name ref =>
-    if newNodesB st v (.lengthOf name ref) && referenceValid st a v ref &&
-      (contentIn (evalAll σ v (st.perform (.lengthOf name ref)))
-        ((st.perform (.lengthOf name ref)).canon name)).isSome
-    then some a else none
+  | .constant .. => none
   | .lit n x t => if newNodesB st v (.lit n x t) then some a else none
   | .row n r xs t => if newNodesB st v (.row n r xs t) then some a else none
   | .construct n k fs t => if newNodesB st v (.construct n k fs t) then some a else none
@@ -672,35 +674,49 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
       simp only [new, Bool.not_true, Bool.false_or] at d
       exact decideStated_holds d
     · cases h
-  | constant => simp [takeAct] at h
   | formRange name len root path ty sel e =>
     simp only [takeAct] at h
     split at h
-    · rename_i c
+    · rename_i ok
       cases h
-      simp only [Bool.and_eq_true] at c
-      refine ⟨rfl, newNodesB_sound c.1.1.1, c.1.1.2, fun one => ?_, countedB_sound c.2⟩
-      rcases Bool.or_eq_true_iff.1 c.1.2 with run | slots
-      · obtain ⟨r, parent, run⟩ := any_some run
-        unfold isRun at run
-        split at run
-        · next b es ks held => exact absurd held (one r b es ks parent)
-        · cases run
-      · exact takesSlotsB_sound slots
+      simp only [Bool.and_eq_true, Bool.or_eq_true] at ok
+      refine ⟨rfl, newNodesB_sound ok.1.1.1, ok.1.1.2, fun noRun => ?_, countedB_sound ok.2⟩
+      rcases ok.1.2 with parent | slots
+      · obtain ⟨b, es, ks, hb⟩ := hasRange_sound parent
+        obtain ⟨r, hr, held⟩ := Option.bind_eq_some_iff.mp hb
+        exact (noRun r b es ks hr held).elim
+      · exact slotsB_sound slots
     · cases h
   | slice name len ref mode lo hi ty e =>
     simp only [takeAct] at h
     split at h
-    · rename_i c
+    · rename_i ok
       cases h
-      simp only [Bool.and_eq_true, Bool.or_eq_true] at c
-      refine ⟨rfl, newNodesB_sound c.1.1, c.1.2, fun one => ?_⟩
-      rcases c.2 with run | slots
-      · unfold isRun at run
-        split at run
-        · next b es ks held => exact absurd held (one b es ks)
-        · cases run
-      · exact takesSlotsB_sound slots
+      simp only [Bool.and_eq_true, Bool.or_eq_true] at ok
+      refine ⟨rfl, newNodesB_sound ok.1.1, ok.1.2, fun noRun => ?_⟩
+      rcases ok.2 with parent | slots
+      · obtain ⟨b, es, ks, hb⟩ := hasRange_sound parent
+        exact (noRun b es ks hb).elim
+      · exact slotsB_sound slots
+    · cases h
+  | measureThrough name ref path m =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i t selected
+      split at h
+      · rename_i e
+        cases h
+        simp only [Bool.and_eq_true] at e
+        exact ⟨rfl, newNodesB_sound e.1.1, e.1.2, ⟨t, selected⟩, e.2⟩
+      · cases h
+    · cases h
+  | lengthOf name ref =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i e
+      cases h
+      simp only [Bool.and_eq_true] at e
+      exact ⟨rfl, newNodesB_sound e.1.1, e.1.2, e.2⟩
     · cases h
   | measureAt name root path m =>
     simp only [takeAct] at h
@@ -710,25 +726,7 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none)
       simp only [Bool.and_eq_true] at c
       exact ⟨rfl, newNodesB_sound c.1.1.1, c.1.1.2, c.1.2, c.2⟩
     · cases h
-  | measureThrough name ref path m =>
-    simp only [takeAct] at h
-    split at h
-    · rename_i t ht
-      split at h
-      · rename_i c
-        cases h
-        simp only [Bool.and_eq_true] at c
-        exact ⟨rfl, newNodesB_sound c.1.1, c.1.2, ⟨t, ht⟩, c.2⟩
-      · cases h
-    · cases h
-  | lengthOf name ref =>
-    simp only [takeAct] at h
-    split at h
-    · rename_i c
-      cases h
-      simp only [Bool.and_eq_true] at c
-      exact ⟨rfl, newNodesB_sound c.1.1, c.1.2, c.2⟩
-    · cases h
+  | constant => simp [takeAct] at h
   | leave root =>
     simp only [takeAct] at h
     split at h
