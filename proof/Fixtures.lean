@@ -576,6 +576,7 @@ import Fixtures.ReferentVersions
 import Fixtures.InactivePayload
 import Fixtures.LoopEntryCuts
 import Fixtures.ReferentCombinations
+import Fixtures.ParameterTargets
 import Fixtures.ParameterReads
 import Fixtures.ReturnBinding
 import Fixtures.ReferentWritesTesting

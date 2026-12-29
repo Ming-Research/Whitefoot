@@ -5,7 +5,12 @@ import Whitefoot.DescribeProof.ReferentVersions.LoopEntries
 
 namespace LoopEntryCuts
 
-open Kernel.ReferentVersions
+open Kernel Kernel.ReferentVersions
+
+example : EveryRun fun R src s id fn _ known used history =>
+    R.NoLengthReferences src → R.NoEntrySelections src →
+    LoopEntryPassed R src s id fn known used history :=
+  loopsPassTheirEntry_of
 
 #print axioms PassedEntry.enter
 #print axioms PassedEntry.extend
