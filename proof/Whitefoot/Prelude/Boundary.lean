@@ -155,7 +155,7 @@ def hostDeclaration (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
     let [item] := tree.kids.filter (fun i => (ReadRecords.readItem m.interfaceFile i).1 == .decl d) | none
     let node ← item.kids.find? (·.prod == "fn_decl")
     let block ← node.kids.find? (·.prod == "contract_block")
-    return some block
+    pure (some block)
   let f : Function := { name := "::".intercalate ("std" :: m.path ++ [name]),
                         header := d.header, contract, rangeNames := [] }
   let sc := NameScope.of pr l3 p m m.interfaceFile d
