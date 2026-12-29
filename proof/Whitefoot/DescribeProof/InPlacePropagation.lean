@@ -205,7 +205,7 @@ theorem propagating_source {s0 : Tree} (caller : pt.caller = none) (named : src.
   obtain ⟨name, pos, ph, site⟩ := pt
   obtain rfl : ph = 0 := phase
   rw [propagating_row (pi := pi) (by rw [stmt, kind]) (by rw [stmt, form]) (by rw [stmt, noValue])
-    (stmt.trans kids : pi.stmt = k :: .leaf x :: rest) ordinary right expr call object library, stmt, scope, fuels, next]
+    ((congrArg Tree.kids stmt).trans kids) ordinary right expr call object library, stmt, scope, fuels, next]
 
 /-- A success can only write the payload and continue. A ret therefore
 comes from the failure continuation, with no deferred cleanup. -/
