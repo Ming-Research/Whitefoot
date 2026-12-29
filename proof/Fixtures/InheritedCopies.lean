@@ -266,3 +266,22 @@ example (S : Store) (o : ObjId)
 #print axioms Kernel.CallProof.MemberInputs.copy_step
 
 end MemberProbe.InheritedCopies
+
+namespace MemberProbe.InheritedCopies
+open Kernel Kernel.CallProof
+
+/-- A covering entry on another tracking of the same machine cannot
+supply a missing statement on this one. -/
+example {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
+    {view : LaunchReading SourcePt Q T} {start now : Machine SourcePt}
+    {g : Frame SourcePt} {y s : StrandId} {k : MemberKey} {a : Access}
+    {current : ExecutingStatements}
+    (tracked : ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none) now current)
+    (external : ¬ OwnRoot y (now.standsFor a.place).root)
+    (missing : current.next y now s = none) :
+    ¬ OriginalAt c env view start now g y s k a := by
+  intro covered
+  obtain ⟨_, _, _, point, _⟩ := (covered.resolve_left external).2 current tracked
+  cases missing.symm.trans point
+
+end MemberProbe.InheritedCopies
