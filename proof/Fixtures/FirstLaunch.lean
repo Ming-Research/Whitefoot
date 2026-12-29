@@ -20,6 +20,14 @@ theorem readInstalled (L : MemberLaunch code env ms p j st g es cs q y k)
     ReadyAt child.reach s (.read place next) ∧ s.get? (child.reached place) = some v :=
   installedRead L batch path x whereAt same got
 
+/-- A later cut can instead obtain its value from the last overlapping write. -/
+theorem readChanged {s : Store} {place : Place} {next : Held → Row SourcePt}
+    (x : String) (whereAt : child.reached place = Place.binding (y, 0) x)
+    (active : (y, 0) ∈ s.acts) {v : Held}
+    (got : s.get? (Place.binding (y, 0) x) = some v) :
+    ReadyAt child.reach s (.read place next) ∧ s.get? (child.reached place) = some v :=
+  bindingRead x whereAt active got
+
 end Probe.FirstLaunch
 
 #print axioms Kernel.MemberEntry.Edge.firstAt
