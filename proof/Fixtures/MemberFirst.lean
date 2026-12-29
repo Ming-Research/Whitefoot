@@ -1,3 +1,5 @@
+import Whitefoot.ConcurrencyProof.SerialRowStore
+import Whitefoot.CallProof.AccessCauses
 import Fixtures.MemberEntry
 import Fixtures.AppendOrder
 import Whitefoot.SafetyProof.MemberFirst
@@ -39,5 +41,24 @@ theorem soloCovers :
   · exact (innerPrefixes.2 _ nestedWrite.2.2.2.1).atMember.cover
       ((aloneWrite true).trace.size - 1) { strand := child, origin := child, kind := .access writeX }
       writeX (by decide +kernel) (by exact ⟨[], by simp⟩) rfl (by decide +kernel)
+
+/-- Control accesses remain in order even when a reference binding
+separates two writes to the same root. -/
+theorem orderedControl {m n : M} {st : Strand Pt} {f : Frame Pt} {ctl : Control Pt}
+    {accs : List Access} {eff es : List Effect} {next : Pt} {rel : List (Place × (Owned → List ObjId))}
+    (goes : SerialRowShared.goesOn ctl = some (next, rel)) (hr : m.record = true)
+    (ok : applyControl takeAll.solo m st f [] ctl accs eff = .next n es) :
+    ∃ ks, StepUses.Lists m n ks ∧ ks.filterMap CallProof.access? =
+      (SerialRowStore.writes takeAll.solo st.reached f.origin (m.counts f.origin) ctl).map
+        (fun x => SerialMemberCalls.writeAt x.1) :=
+  MemberEntry.controlOrder goes hr ok
+
+theorem claimEvents (change : Bool) :
+    (match execRow {} (claimRow change) (born false).store [] with
+    | .ok t events (.goto (3, 1)) =>
+      decide (t.get? x = some (.owned (u8 (if change then 9 else 0)))) &&
+      decide (RowEvent.accesses events = [{ kind := .write, place := x, claim := true }])
+    | _ => false) = true := by
+  cases change <;> decide +kernel
 
 end Probe.MemberEntryCase

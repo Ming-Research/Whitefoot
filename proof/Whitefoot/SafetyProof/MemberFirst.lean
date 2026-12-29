@@ -44,7 +44,8 @@ theorem FitsWrite.put {s : Store} {p : Place} {h : Held}
     exact fit
   | ref | range =>
     change p.path = [] at fit
-    exact ⟨_, by simp only [Store.put, fit]⟩
+    simp only [Store.put, fit]
+    exact ⟨_, rfl⟩
 
 /-- Conditions at the next instruction, in the store left by its prefix.
 Only a claim needs the old value at a write. -/
