@@ -1612,6 +1612,7 @@ import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.SafetyProof.StatePath
 import Whitefoot.SafetyProof.JointInduction
+import Whitefoot.SafetyProof.ReaderAnswers
 import Whitefoot.SafetyProof.PinnedEdges
 import Whitefoot.SafetyProof.ReaderPath
 import Whitefoot.SafetyProof.WalkPath
