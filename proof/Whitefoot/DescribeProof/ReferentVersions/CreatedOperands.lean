@@ -10,7 +10,7 @@ change before the call. -/
 namespace Kernel.ReferentVersions
 
 open StateProof StateProof.Extend StateProof.Growing StateProof.ValueActs ClauseReads
-  DescribeProof.HeldReferences ReferencesSelect
+  DescribeProof.HeldReferences DescribeProof.ReferencesSelect
 
 variable {σ : StateSetting} {S : State σ} {u w : SValuation} {a b : ArrivalAt σ}
   {name root ref len lo hi : String} {path : SPath} {t : σ.Ty} {e : Term}
@@ -133,7 +133,7 @@ theorem ChosenOperand.formRange (laws : StateLaws σ) (wf : WF S) {sel : Capture
     show (S.formRange name len root path t sel (S.canonTerm e)).node? name = _
     unfold State.formRange
     rw [hr]
-    exact RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
+    exact DescribeProof.RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
   refine made laws wf formed rfl output took place (node?_mem node).1 (fun x hx => ?_)
     (tg := ⟨[], root, ver, path.canonical S.canon, sel.canonical S.canon, S.projectionOf root, none, false, false⟩)
     rfl fun h value => OperandTarget.of_given laws cover hr ?_ value ?_
@@ -214,9 +214,10 @@ theorem ChosenOperand.slice (laws : StateLaws σ) (wf : WF S) {mode : RangeMode}
     rfl
   have node : (S.perform (.slice name len ref mode lo hi t e)).node? name = some ⟨name, .val (.ref
       ((S.targetsOf S.nodes.length ref).filterMap (S.sliceTarget (S.canon ref) mode (S.canon lo) (S.canon hi)))), t⟩ :=
-    RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
+    DescribeProof.RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
   refine made laws wf formed rfl output took place (node?_mem node).1 (sliceTarget_ok wf isRef isLo isHi)
-    (tg := { tg with ver, capture := .interval mode (S.canon lo) (S.canon hi) (some (S.canon ref)),
+    (tg := { tg with
+      ver, capture := .interval mode (S.canon lo) (S.canon hi) (some (S.canon ref)),
       projection := S.projectionOf tg.root }) ?_
     fun h value => OperandTarget.of_given laws cover hr (fun _ => nofun) value ?_
   · rw [filter_changed changed, one, List.filterMap_cons_some isSlice]
