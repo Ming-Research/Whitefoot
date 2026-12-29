@@ -275,9 +275,10 @@ private theorem joinApart {f : Frame P} {fs : List (Frame P)} {name : String} {i
   cases Option.some.inj (hz.symm.trans here)
   have strands := ReplaySteps.joining_strands hend here active room empty mode taken
   let y := ({ x with steps := x.steps + 1, mode := .run } : Strand P).goto next
+  have sid := ReplaySteps.foundId here
   have there : n.strand? s = some y := by
     rw [ReplaySteps.commitOf step taken, ReplaySteps.commit_strand]
-    exact ReplaySteps.found here (by rw [StepWalk.goto_id]; exact ReplaySteps.foundId here) strands
+    exact ReplaySteps.found here (by rw [StepWalk.goto_id]; exact sid) strands
   have atNext : y.frames = { f with point := next } :: fs := by simp [y, Strand.goto, frames]
   have nextMem : f.act ∈ heldOf y.frames y.pending :=
     inFrame (f := { f with point := next }) (by rw [atNext]; exact List.mem_cons_self)
@@ -319,5 +320,93 @@ private theorem joinApart {f : Frame P} {fs : List (Frame P)} {name : String} {i
   · simp [y, Strand.goto, frames]
   · simp [y, Strand.goto, frames, Strand.reach]
   · simp [y, Strand.goto, frames, empty]
+
+private def WholeChildren (m : Machine P) (ids : List StrandId) : Prop :=
+  ∀ i ∈ ids, ∃ child, m.strand? i = some child ∧ child.member = false ∧ child.resultTo = none
+
+private theorem WholeChildren.kept {ids : List StrandId} {src : StepSource}
+    (children : WholeChildren m ids) (reach : Reaches c env (Machine.start c) m)
+    (step : stepAt c env m src = some n) : WholeChildren n ids := by
+  intro i hi
+  obtain ⟨child, here, member, noResult⟩ := children i hi
+  by_cases stop : src = .terminate
+  · subst stop
+    exact ⟨child, (StrandOrigins.strand?_same (HandleSteps.terminated step).1 i).trans here, member, noResult⟩
+  obtain ⟨child', there, same, _⟩ := (MemberBeside.keepsStep reach step stop).records i child here
+  have kept := StepKeeps.resultKept reach step here
+  rw [there, here] at kept
+  exact ⟨child', there, same.member.trans member, (Option.some.inj kept).trans noResult⟩
+
+private theorem waitingStep {f : Frame P} {name : String} {ids : List StrandId} {next : P} {src : StepSource}
+    (root : q.root = .binding f.act name) (reach : Reaches c env (Machine.start c) m)
+    (step : stepAt c env m src = some n) (other : src ≠ .strand s) (here : m.strand? s = some x)
+    (frame : f ∈ x.frames) (mode : x.mode = .joining ids [] next) (children : WholeChildren m ids)
+    (values : StartArgsAreValues c) (rows : RowsStayLocalIn c env m) (rows' : RowsStayLocalIn c env n) :
+    LeavesResultAlone q m src n ∧ n.strand? s = some x ∧ WholeChildren n ids := by
+  have kept := children.kept reach step
+  by_cases stop : src = .terminate
+  · subst stop
+    exact ⟨terminationApart reach step,
+      (StrandOrigins.strand?_same (HandleSteps.terminated step).1 s).trans here, kept⟩
+  have ne : src.concerns ≠ s := by
+    intro eq
+    cases src with
+    | strand t => exact other (congrArg StepSource.strand eq)
+    | host t =>
+      change t = s at eq
+      subst t
+      obtain ⟨z, _, _, _, _, _, _, _, look, _, _, _, _, _, _, _, _, host⟩ := StepQueue.host_shape step
+      obtain rfl := Option.some.inj (here.symm.trans look)
+      rw [mode] at host
+      cases host
+    | terminate => exact stop rfl
+  have noMembers (i : StrandId) (w : Strand P) (found : m.strand? i = some w) (member : w.member = true) :
+      x.mode.joins i = false := by
+    rw [mode]
+    apply Bool.eq_false_iff.mpr
+    intro joined
+    obtain ⟨child, look, nonmember, _⟩ := children i (List.contains_iff_mem.mp joined)
+    cases Option.some.inj (found.symm.trans look)
+    exact Bool.noConfusion (member.symm.trans nonmember)
+  exact ⟨otherAccessesApart root reach step stop ne here frame noMembers values rows rows',
+    StepAfter.sameRecord reach step here ne.symm, kept⟩
+
+/-- All steps before the forwarding strand completes its whole-statement
+join leave its saved binding alone. If the join step occurs, it does too. -/
+theorem savedFailureAcrossJoin {f : Frame P} {fs : List (Frame P)} {name : String} {ids : List StrandId} {next : P}
+    {sources : List StepSource} (root : q.root = .binding f.act name)
+    (reach : Reaches c env (Machine.start c) m) (here : m.strand? s = some x)
+    (frames : x.frames = f :: fs) (empty : x.pending = []) (mode : x.mode = .joining ids [] next)
+    (children : ∀ i ∈ ids, ∃ child, m.strand? i = some child ∧ child.member = false ∧ child.resultTo = none)
+    (values : StartArgsAreValues c) (rows : ∀ u, Reaches c env (Machine.start c) u → RowsStayLocalIn c env u)
+    (path : Confluence.Path (stepAt c env) m sources n) (other : ∀ src ∈ sources, src ≠ .strand s) :
+    ResultUntouched c env m sources n q ∧ n.strand? s = some x ∧
+      ∀ after, stepAt c env n (.strand s) = some after → LeavesResultAlone q n (.strand s) after ∧
+        ∃ y, after.strand? s = some y ∧ y.frames = { f with point := next } :: fs ∧
+          y.mode = .run ∧ y.reach = x.reach ∧ y.pending = [] := by
+  have frame : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
+  let inv := fun u => Reaches c env (Machine.start c) u ∧ u.strand? s = some x ∧ WholeChildren u ids
+  have before : OnReturnPath c env m sources n (fun _ src _ => src ≠ .strand s) := by
+    intro pre src post _ _ eq _ _ _
+    exact other src (eq ▸ List.mem_append_right pre List.mem_cons_self)
+  have advance {u u' : Machine P} {src : StepSource} (h : inv u)
+      (step : stepAt c env u src = some u') (other' : src ≠ .strand s) :=
+    waitingStep root h.1 step other' h.2.1 frame mode h.2.2 values (rows u h.1) (rows u' (h.1.tail step))
+  have persists {u : Machine P} {prefix : List StepSource}
+      (p : Confluence.Path (stepAt c env) m prefix u)
+      (excludes : OnReturnPath c env m prefix u (fun _ src _ => src ≠ .strand s)) : inv u :=
+    along (Inv := inv) (fun _ _ _ h step other' => ⟨h.1.tail step, (advance h step other').2⟩)
+      p excludes ⟨reach, here, children⟩
+  have h := persists path before
+  refine ⟨?_, h.2.1, fun after step => ?_⟩
+  · intro pre src post u u' eq past step future
+    subst eq
+    exact (advance (persists past (on_prefix before step future)) step (other src (List.mem_append_right _ List.mem_cons_self))).1
+  · apply joinApart root h.1 step h.2.1 frames empty mode
+    intro i hi
+    obtain ⟨child, look, _, none_⟩ := h.2.2 i hi
+    rw [look, Option.map_some, none_]
+
+#print axioms savedFailureAcrossJoin
 
 end Kernel.CallProof
