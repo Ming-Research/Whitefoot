@@ -71,8 +71,8 @@ theorem descendant_present {c : Held} (K : Captured st u a b r c) (R : Returned 
       have h := above z mem
       rw [← eq] at h
       exact Bool.false_ne_true (h.symm.trans (placeOf_mono base base (List.prefix_refl _)))
-    obtain ⟨_, _, _, _, _, after, _⟩ := R.own r z mem p (placeOf_mono base atZ List.nil_prefix) ne above
-    exact ⟨_, after⟩
+    rcases R.own r z mem p (placeOf_mono base atZ List.nil_prefix) ne above with
+      ⟨_, _, _, _, _, after, _⟩ | ⟨_, _, _, after, _⟩ <;> exact ⟨_, after⟩
 
 /-- The list of writes rules out a whole-root path unless a table row
 gives the selected window. -/

@@ -58,14 +58,14 @@ theorem overlay_at_cut {N R : PlaceSet} (change : DiffersAt N R old input)
       · simp only [Owned.partCount] at eq
         rcases growth with same | ⟨grows, le⟩
         · omega
-        · have := room [] hp t rs xs grows (.nil _) (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?])
+        · have := room [] hp t rs xs grows (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?])
           omega
       · exact eq.symm
     congr 1
     refine parts_ext rs xs even fun i => ?_
     by_cases named : N [(some t, i)]
     · by_cases lt : i < rs.length
-      · have eq := takes [i] (by rw [tagsTo_agg]; exact named) (.one lt) (.one (even ▸ lt))
+      · have eq := takes [i] (by rw [tagsTo_agg]; exact named) (.one lt) (.one _ i)
         rw [at_part, at_part] at eq
         exact eq
       · have absent : ∀ ps : Parts, ps.length ≤ i → ps.get? i = none := by
@@ -83,7 +83,8 @@ theorem overlay_at_cut {N R : PlaceSet} (change : DiffersAt N R old input)
         (show (rs.get? i).join ≠ none from fun h => by rw [(other i named).2 h] at ho; cases ho)
       rw [hz, hx]
       apply congrArg some
-      refine ih i o x ho hx (sub i o z ho hz) (takes.child hz hx) (room.child hz hx) ?_
+      have atX : (Owned.agg hp t xs).at? [i] = some x := by rwa [at_part]
+      refine ih i o x ho hx (sub i o z ho hz) (takes.child hz atX) (room.child hz atX) ?_
       have step := mix.step i
       rw [at_part, at_part, at_part, ho, hx, hz] at step
       rcases step with eq | eq | ⟨_, _, _, a, b, c, m⟩
