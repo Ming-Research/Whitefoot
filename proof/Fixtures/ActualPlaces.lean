@@ -63,6 +63,51 @@ def args : List CallArg :=
   [.ref [loc "cell"], .byValue true (some (loc "box" [.field "data"])) [loc "i"] "v",
     .byValue false (some (loc "copy")) [] "w", .byValue false none [loc "i"] "k"]
 
+-- The evaluation record, the state list and the argument list above are
+-- written independently. The two reads of i come from different operands.
+private def evaluatedAt : Nat → Option Operand
+  | 1 => some ⟨"x", true, some ("box", [.field "data"]), [("i", [])]⟩
+  | 2 => some ⟨"y", false, some ("copy", []), []⟩
+  | 3 => some ⟨"z", false, none, [("i", [])]⟩
+  | _ => none
+
+private def accesses : List ValueAccess :=
+  [⟨"x", "box", [.field "data"], true⟩, ⟨"x", "i", [], false⟩,
+   ⟨"y", "copy", [], false⟩, ⟨"z", "i", [], false⟩]
+
+private def mark (xs : List ValueAccess) : CallInfo (setting none) :=
+  { callee := "mark", refs := [("p", "&cell")], values := [("x", "v"), ("y", "w"), ("z", "k")],
+    valueAccesses := xs, result := "r", resultTy := RelProbe.u64, site := "call",
+    contract := { params := ["p", "x", "y", "z"], result := "r", requires := [], ensures := [] } }
+
+private def sourceCode (p : SourcePlace) := loc p.1 (p.2.map SStep.code)
+
+private theorem complete : Evaluated ops (mark accesses) args sourceCode evaluatedAt where
+  atArg
+    | 0 => by intro m p os v; exact nofun
+    | 1 => ⟨rfl, "v", rfl⟩
+    | 2 => ⟨rfl, "w", rfl⟩
+    | 3 => ⟨rfl, "k", rfl⟩
+    | _ + 4 => by intro m p os v; exact nofun
+  listed := rfl
+
+example : (mark accesses).valueAccesses.map (valueEffect ops sourceCode) = byValueEffects args :=
+  valueAccesses_eq complete
+
+private theorem wrongCount (xs : List ValueAccess) (bad : xs.length ≠ accesses.length) :
+    ¬ Evaluated ops (mark xs) args sourceCode evaluatedAt := by
+  intro h
+  exact bad (congrArg List.length (h.listed.trans complete.listed.symm))
+
+example : ¬ Evaluated ops (mark accesses.tail) args sourceCode evaluatedAt :=
+  wrongCount _ (by decide)
+
+example : ¬ Evaluated ops (mark (accesses.eraseIdx 1)) args sourceCode evaluatedAt :=
+  wrongCount _ (by decide)
+
+example : ¬ Evaluated ops (mark (accesses ++ accesses.drop 3)) args sourceCode evaluatedAt :=
+  wrongCount _ (by decide)
+
 def locate (_ : Nat) (p : CodePath) : Option (Located String) :=
   match p.root with
   | .binding "cell" => some { place := "cell", cell := some 0, forwarded := true }
