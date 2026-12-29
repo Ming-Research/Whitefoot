@@ -24,15 +24,13 @@ theorem compared_cut (rows : rowsAgree bodies prog states vm = true) (alone : Ro
     {fn j : Nat} {b : Body T} {node : Node T} (hb : bodies[fn]? = some b) (hn : b.nodes[j]? = some node)
     {f : Fn T K} (hf : prog.fn? (vm.name fn) = some f)
     {x : String} {ps ts : List (StepR T)} {c c' : CodePath} {flag : Bool}
-    {σ : StateSetting} {d : FormalReads} {idx : String → Option Int} {val : Valuation} {ty : σ.Ty} {t : T}
-    {obs : ObservationPath} {store : Store} {p : Place} {h : Held}
+    {d : FormalReads}
     (ne : x ≠ d.parameter) (hc : (true, c) ∈ comparedCovers f.boundary)
     (hc' : (flag, c') ∈ comparedCovers f.boundary)
     (hr : (states (vm.name fn) (vm.node fn j)).resolve c = some (.path ⟨.refParam x, ps⟩))
     (hr' : (states (vm.name fn) (vm.node fn j)).resolve c' = some (.path ⟨.refParam d.parameter, ts⟩))
-    (nd : .deref ∉ ps) (nd' : .deref ∉ ts)
-    (goes : RegionReads.Goes σ tc d idx val ty t obs ts) (held : captureTyped σ ty d.mode store p h = true) :
-    ∃ e ∈ b.row, e.path.param = d.parameter ∧ CutSelects σ ty h obs e.path := by
+    (nd : .deref ∉ ps) (nd' : .deref ∉ ts) :
+    ∃ e ∈ b.row, e.path.param = d.parameter ∧ (e.path.place (Ty := T)).steps <+: ts := by
   obtain ⟨listed, name⟩ := fn_name hf
   have says := rowApart_of ne hc hc' hr hr' nd nd'
   have row := alone f listed (vm.node fn j) ⟨.refParam x, ps⟩ ⟨.refParam d.parameter, ts⟩
@@ -40,12 +38,12 @@ theorem compared_cut (rows : rowsAgree bodies prog states vm = true) (alone : Ro
   rw [name] at row
   have over : ∀ {write : Bool}, (f.boundary.rowCovers.any fun (w, c) =>
       (!write || w) && (states (vm.name fn) (vm.node fn j)).covers c ⟨.refParam d.parameter, ts⟩) = true →
-      ∃ e ∈ b.row, e.path.param = d.parameter ∧ CutSelects σ ty h obs e.path := by
+      ∃ e ∈ b.row, e.path.param = d.parameter ∧ (e.path.place (Ty := T)).steps <+: ts := by
     intro write under
     obtain ⟨e, he, _, covers⟩ := row_covers (self := f.boundary) (write := write) under
     obtain ⟨root, y, hy, param, _, steps⟩ := entry_over rows hb hn hf he covers
     have eq : d.parameter = e.root := SRoot.refParam.inj root
-    exact ⟨y, hy, param.trans eq.symm, cut_of_prefix goes held steps⟩
+    exact ⟨y, hy, param.trans eq.symm, steps⟩
   unfold coversApart at row
   dsimp only at row
   obtain ⟨_, pair⟩ := Bool.and_eq_true_iff.mp row
@@ -115,12 +113,15 @@ theorem ordinary_entry_cut (rows : rowsAgree bodies prog states vm = true) (alon
     (listed : RegionReads.EntryListed σ tc f.boundary (states (vm.name fn) (vm.node fn j)) d ty t)
     (held : captureTyped σ ty d.mode store p (.ref base ks) = true)
     (read : obs ∈ d.regions σ eval false) :
-    ∃ e ∈ b.row, e.path.param = d.parameter ∧ CutAt σ ty obs e.path.steps := by
+    ∃ e ∈ b.row, e.path.param = d.parameter ∧
+      RegionReads.Seen σ tc (RegionReads.Shaped tc) (fun _ => some 0) (fun _ => 0) ty obs
+        (e.path.place (Ty := T)).steps ∧
+      ∃ ts, RegionReads.PathTyped tc t ts ∧ (e.path.place (Ty := T)).steps <+: ts := by
   have plain : d.mode = none := by
     cases mode : d.mode with
     | none => rfl
     | some => simp [captureTyped, mode] at held
-  obtain ⟨o, mem, back⟩ := entry_cut_for_region (ty := ty) read (fun _ => some 0)
+  obtain ⟨o, mem, back⟩ := entry_cut_for_region (ty := ty) (tc := tc) (idx := fun _ => some 0) (val := fun _ => 0) read (fun _ => some 0)
   have path : ∃ flag path ts, (flag, path) ∈ comparedCovers f.boundary ∧
       (states (vm.name fn) (vm.node fn j)).resolve path = some (.path ⟨.refParam d.parameter, ts⟩) ∧
       RegionReads.Goes σ tc d (fun _ => some 0) (fun _ => 0) ty t o ts := by
@@ -139,8 +140,13 @@ theorem ordinary_entry_cut (rows : rowsAgree bodies prog states vm = true) (alon
     unfold RegionReads.Goes at goes
     rw [plain] at goes
     exact fun hm => Bool.false_ne_true (RegionReads.PathTyped.plain goes.2 _ hm)
-  obtain ⟨e, he, param, cut⟩ := compared_cut rows alone hb hn hf ne hc member hr res nd noDeref goes held
-  exact ⟨e, he, param, back _ cut⟩
+  obtain ⟨e, he, param, cut⟩ := compared_cut (d := d) rows alone hb hn hf ne hc member hr res nd noDeref
+  unfold RegionReads.Goes at goes
+  rw [plain] at goes
+  refine ⟨e, he, param, back e.path.steps ?_, ts, goes.2, cut⟩
+  change RegionReads.Seen _ _ _ _ _ _ _ (e.path.place (Ty := T)).steps
+  rw [List.prefix_iff_eq_take.mp cut]
+  exact StateProof.TypedPath.seen_take goes.1 _
 
 /-- Any write in the other parameter's declaration suffices. In particular
 the current call need not write that parameter or reveal where its write went. -/
@@ -162,6 +168,7 @@ theorem observation_cut (rows : rowsAgree bodies prog states vm = true) (alone :
   obtain ⟨c', ps, hc', res', goes'⟩ := G.listed.written _ val G.read row write
   have nd : .deref ∉ ps := fun hm => Bool.false_ne_true ((goes_from goes' G.sel G.mode G.elem G.keyed).2.plain _ hm)
   have nd' : .deref ∉ ts := fun hm => Bool.false_ne_true ((goes_from goes F.sel F.mode F.elem F.keyed).2.plain _ hm)
-  exact .inr (compared_cut rows alone hb hn hf ne hc' hc res' res nd nd' goes held)
+  obtain ⟨e, he, param, pre⟩ := compared_cut (d := d) rows alone hb hn hf ne hc' hc res' res nd nd'
+  exact .inr ⟨e, he, param, cut_of_prefix goes held pre⟩
 
 end Kernel.DescribeProof.Returns

@@ -61,7 +61,7 @@ theorem listed_at_entry (h : DescribePremises w permits src env start received)
     (formal : (st.applyAll pre).formal? r = some d) (root : (st.applyAll pre).rootVer r = some ver)
     (type : (st.applyAll pre).tyOf ver = some ty) :
     letI := R.bodyTypes src
-    ∃ t, RegionReads.EntryListed (R.setting src) (R.cells src) fn.boundary o d ty t := by
+    ∃ t, (d.parameter, t, BindMode.ref) ∈ body.params ∧ RegionReads.EntryListed (R.setting src) (R.cells src) fn.boundary o d ty t := by
   letI := R.bodyTypes src
   obtain ⟨wf, known⟩ := known_along h hg listed name
   have mem := formal
@@ -88,10 +88,10 @@ theorem listed_at_entry (h : DescribePremises w permits src env start received)
   have two : rootTy x = some u := two
   obtain rfl : t = xty := Option.some.inj ((one.symm.trans two).trans given.symm)
   obtain rfl : ty = rty := Option.some.inj (refers.symm.trans referent)
-  obtain ⟨_, _, region'⟩ := h.entries (entryOf g) sig
+  obtain ⟨_, member, region'⟩ := h.entries (entryOf g) sig
     (List.mem_filterMap.2 ⟨g, hg, by simp only [entry, Option.map_some]⟩) i j node body fn b n o code view
     x t ty param referent (h.ends p st pre post listed r _ formal)
-  exact ⟨_, region'⟩
+  exact ⟨_, member, region'⟩
 
 /-- Each written region of a state of the function is under an entry of the
 row checked at the function's entry. The type a state has for a referent is
@@ -103,7 +103,7 @@ theorem FnRow.selected (row : FnRow R w src g body) (h : DescribePremises w perm
   letI := R.bodyTypes src
   obtain ⟨i, j, fn, b, n, o, node, code, view, same⟩ := row
   intro r d ver ty formal root type region member _ _ _ held eval
-  obtain ⟨_, region'⟩ := listed_at_entry h hg listed name node code view formal root type
+  obtain ⟨_, _, region'⟩ := listed_at_entry h hg listed name node code view formal root type
   exact signature_entry same region' held member eval
 
 end Function

@@ -19,6 +19,15 @@ variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermi
   (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
   (so : DescribedSoFar (R := R) src env start received m prior)
 
+/-- Declaration evidence retained at the actual observation. -/
+def DeclaredObservation (R : Reader) (src : SourceProgram) (body : Body R.BodyTy)
+    (d : FormalReads) (ty : (R.setting src).Ty) (obs : ObservationPath) (e : RowEntry) : Prop :=
+  e ∈ body.row ∧ e.path.param = d.parameter ∧
+    ∃ t, (d.parameter, t, BindMode.ref) ∈ body.params ∧
+      RegionReads.Seen (R.setting src) (R.cells src) (RegionReads.Shaped (R.cells src))
+        (fun _ => some 0) (fun _ => 0) ty obs (e.path.place (Ty := R.BodyTy)).steps ∧
+      ∃ ts, RegionReads.PathTyped (R.cells src) t ts ∧ (e.path.place (Ty := R.BodyTy)).steps <+: ts
+
 include h covered free so in
 theorem observation_entry {g : SourceFn} {body : Body R.BodyTy}
     (hg : g ∈ (R.source src).fns) (name : (SPt.of b.g.point).fn = g.name) (row : FnRow R w src g body)
@@ -30,7 +39,7 @@ theorem observation_entry {g : SourceFn} {body : Body R.BodyTy}
     (other : ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param ≠ d.parameter)
     {obs : ObservationPath} {eval : Term → Option Int}
     (read : obs ∈ d.regions (R.setting src) eval false) :
-    ∃ e ∈ body.row, e.path.param = d.parameter ∧ CutAt (R.setting src) ty obs e.path.steps := by
+    ∃ e, DeclaredObservation R src body d ty obs e := by
   letI := R.bodyTypes src
   have earlier := soFar_before so b.row.before
   have know := FormalsApart.runsKnown covered acceptedCodeFormed h.static
@@ -42,14 +51,15 @@ theorem observation_entry {g : SourceFn} {body : Body R.BodyTy}
   subst body'
   have full : (SPt.of b.g.point, some b.st, b.before ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
     simpa using (call_formed h.accepts h.reads b.at_.into b.at_.state).2
-  obtain ⟨t, listed⟩ := listed_at_entry h hg full name node K.code K.view formal root type
+  obtain ⟨t, param, listed⟩ := listed_at_entry h hg full name node K.code K.view formal root type
   obtain ⟨atFn, _, _, atState⟩ := ViewsProof.viewAt_some K.view
   obtain ⟨e, mem, cat, ne⟩ := other
   obtain ⟨c, ps, member, res, nd⟩ := declared_writer (own := fn.boundary) same
     (h.summaries fn (ViewsProof.fn_name atFn).1) mem cat
   rw [atState] at listed res
-  exact ordinary_entry_cut (ViewsProof.clauses h.ownership.views.agree.program).rows
+  obtain ⟨entry, member, same, seen, typed⟩ := ordinary_entry_cut (ViewsProof.clauses h.ownership.views.agree.program).rows
     h.ownership.views.rows K.code ha atFn ne member res nd listed held read
+  exact ⟨entry, member, same, t, param, seen, typed⟩
 
 include h covered free so in
 /-- Every ordinary observation is compared in the two old contents,
@@ -69,11 +79,12 @@ theorem ordinary_observation {g : SourceFn} {body : Body R.BodyTy}
     (seen : part ∈ observed b.state d (evalAll (R.setting src) v b.state) b.a1.entry ty w') :
     StateProof.CallWrites.Alike (contentValue (evalAll (R.setting src) v b.state) ver)
       (ownedAt b.a1.store base) part ∨
-    ∃ e ∈ body.row, e.path.param = d.parameter ∧ MeasureSupportAt (R.setting src) e.path.below part := by
+    ∃ o e, DeclaredObservation R src body d ty o e ∧
+      MeasureSupportAt (R.setting src) part [] w' e.path.steps := by
   unfold observed observedEach at seen
   obtain ⟨_, listed, found⟩ := List.mem_flatten.mp seen
   obtain ⟨o, read, rfl⟩ := List.mem_map.mp listed
-  obtain ⟨e, he, param, cut⟩ := b.observation_entry h covered free so hg name row formal
+  obtain ⟨e, decl⟩ := b.observation_entry h covered free so hg name row formal
     ((b.observation_roots h).1.listed_ver mem) parts.verTy parts.held other read
   have plain : d.mode.isSome = false := by
     have held := parts.held
@@ -81,8 +92,9 @@ theorem ordinary_observation {g : SourceFn} {body : Body R.BodyTy}
     | none => rfl
     | some => simp [captureTyped, mode] at held
   rw [plain] at found
-  by_cases extra : MeasureSupportAt (R.setting src) e.path.below part
-  · exact .inr ⟨e, he, param, extra⟩
+  obtain ⟨he, param, _, _, cut, _⟩ := decl
+  by_cases extra : MeasureSupportAt (R.setting src) part [] w' e.path.steps
+  · exact .inr ⟨o, e, decl, extra⟩
   exact .inl (agree.at_cut tracked he param cut found (fun dep => (extra dep).elim))
 
 end Kernel.DescribeProof.Returns.BodyReturn

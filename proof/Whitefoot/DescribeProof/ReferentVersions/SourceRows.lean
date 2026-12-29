@@ -18,7 +18,7 @@ variable {σ : StateSetting} {T K : Type} {tc : TypeCells T} {ty : σ.Ty}
   {idx : String → Option Int} {val : Valuation} {obs : ObservationPath}
   {steps : List RowStep} {path : RowPath} {h : Held}
 
-private theorem seen_static (seen : Seen σ tc (Shaped tc) idx val ty obs
+theorem seen_static (seen : Seen σ tc (Shaped tc) idx val ty obs
     (steps.map (RowStep.toStepR (Ty := T)))) : CutAt σ ty obs steps := by
   induction steps generalizing ty obs with
   | nil => exact .stop
@@ -269,12 +269,50 @@ private theorem use_alike (σ : StateSetting) (d : FormalReads) (req : Bool)
   · simp only [ite_eq_right keep]
     exact .refl _
 
+/-- Offset changes leave the field names and payload tags of a static path intact. -/
+private theorem seen_alike {o o' : ObservationPath}
+    (seen : Seen σ tc (Shaped tc) idx val ty o (steps.map (RowStep.toStepR (Ty := T))))
+    (alike : AlikeRegions o o') :
+    Seen σ tc (Shaped tc) idx val ty o' (steps.map (RowStep.toStepR (Ty := T))) := by
+  induction steps generalizing ty o o' with
+  | nil => exact .cut _ _
+  | cons step tail ih =>
+    cases step with
+    | field i =>
+      change Seen _ _ _ _ _ _ _ (.field i :: _) at seen
+      cases seen with
+      | field part rest =>
+        cases alike with
+        | same _ more => exact .field part (ih rest more)
+        | offsets bad => exact absurd bad Bool.false_ne_true
+    | payload tag i =>
+      change Seen _ _ _ _ _ _ _ (.payload tag i :: _) at seen
+      cases seen with
+      | payload vs tag part rest =>
+        cases alike with
+        | same _ more => exact .payload vs tag part (ih rest more)
+        | offsets bad => exact absurd bad Bool.false_ne_true
+    | measure m =>
+      cases tail with
+      | cons =>
+        simp only [List.map_cons, RowStep.toStepR] at seen
+        cases seen
+      | nil =>
+        change Seen _ _ _ _ _ _ _ [.measure m] at seen
+        cases seen with
+        | measure word words =>
+          cases alike with
+          | same => exact .measure word words
+          | offsets bad => exact absurd bad Bool.false_ne_true
+
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- Recover a declaration region for a current observation at any frozen
-valuation. Only its static cut is transported back to the actual call. -/
+valuation. Transport the static observation, including payload tags, to the call. -/
 theorem entry_cut_for_region {eval : Term → Option Int} (mem : obs ∈ d.regions σ eval false)
     (atEntry : Term → Option Int) :
-    ∃ o ∈ entryRegions σ d atEntry, ∀ steps, CutAt σ ty o steps → CutAt σ ty obs steps := by
+    ∃ o ∈ entryRegions σ d atEntry, ∀ steps : List RowStep,
+      Seen σ tc (Shaped tc) idx val ty o (steps.map RowStep.toStepR) →
+      Seen σ tc (Shaped tc) idx val ty obs (steps.map RowStep.toStepR) := by
   have clause : ∀ req u, u ∈ (if req = true then d.requirements else d.postconditions) →
       ReadUse.region σ d req atEntry u ∈ (clausesOf d).regions σ atEntry true := by
     intro req u hu
@@ -286,11 +324,11 @@ theorem entry_cut_for_region {eval : Term → Option Int} (mem : obs ∈ d.regio
   simp only [List.mem_append, List.mem_map, List.mem_filter] at mem
   rcases mem with ((⟨row, hr, rfl⟩ | ⟨u, ⟨hu, _⟩, rfl⟩) | ⟨u, ⟨hu, _⟩, rfl⟩)
   · exact ⟨_, List.mem_append_left _ (List.mem_map.mpr ⟨row, hr, rfl⟩),
-      fun _ cut => cut_alike cut (region_alike row atEntry eval)⟩
+      fun _ cut => seen_alike cut (region_alike row atEntry eval)⟩
   · exact ⟨_, List.mem_append_right _ (clause true u hu),
-      fun _ cut => cut_alike cut (use_alike σ d true atEntry eval u)⟩
+      fun _ cut => seen_alike cut (use_alike σ d true atEntry eval u)⟩
   · exact ⟨_, List.mem_append_right _ (clause false u hu),
-      fun _ cut => cut_alike cut (use_alike σ d false atEntry eval u)⟩
+      fun _ cut => seen_alike cut (use_alike σ d false atEntry eval u)⟩
 
 omit [DecidableEq T] in
 theorem constant_read : CoversRead own o (positionTerms σ d) (fun _ => some 0) (fun _ => 0) := by
