@@ -120,7 +120,6 @@ impl Checker<'_, '_> {
         self.types
             .reject_unbounded_expansion(check_context, items)?;
         self.declare_nominals_for_postconditions(check_context, items)?;
-        self.collect_constants_for_postconditions(check_context, items)?;
         self.collect_function_templates_for_postconditions(check_context, items)?;
         self.collect_concrete_function_signatures_for_postconditions(check_context)
     }
