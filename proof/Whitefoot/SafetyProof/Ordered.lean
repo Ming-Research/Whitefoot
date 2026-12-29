@@ -334,7 +334,7 @@ theorem Follows.chain {i : Input R} {sizes taken m xs} (h : i.Follows sizes take
 open InOrder in
 theorem projectionReads (sizes : Extra) (m : Event) :
     SequentialArrivals.Reads (strand Point.own (stack d.nodes) (ofExtra sizes).number) m
-      (project (ofExtra sizes) d.nodes m) := by
+      (InOrder.project (ofExtra sizes) d.nodes m) := by
   refine ⟨rfl, rfl, rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, ?_, ?_⟩
   · intro x o
     change (mode Point.own x.mode).begun o = x.mode.begun o
