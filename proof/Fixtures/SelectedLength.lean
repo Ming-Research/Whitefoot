@@ -206,7 +206,8 @@ private def loopCode (observes : Bool) : FnCode (ctx observes) :=
 on the backedge. Derive the summary, then compare the inputs separately. -/
 private def mixed : Option (Bool × Bool × Bool × Bool × Bool) := do
   let σ : StateSetting := { setting with rowPaths := fun _ _ => [{ path := [] }] }
-  let sig : EntrySig σ := { fn := "read_two", params := [("es", .ref (.one (Ty.prelude "Entries" [Ty.u64])), true)],
+  let sig : EntrySig σ := {
+    fn := "read_two", params := [("es", .ref (.one (Ty.prelude "Entries" [Ty.u64])), true)],
     ranges := [("es", .run)], contract := { params := ["es"], result := "result", requires := [], ensures := [] }, ctx := {} }
   let start : SPt := { fn := "read_two", pos := [0] }
   let point : SPt := { fn := "read_two", pos := [2] }
@@ -216,9 +217,11 @@ private def mixed : Option (Bool × Bool × Bool × Bool × Bool) := do
   let back : List (Act σ) := [.read "next base" "es" [], .lit "zero" (.int 64 false 0) (.owned Ty.u64),
     .refPart "v" "next base" [.index "zero", .payload "Some" "value"] (.ref (.one Ty.u64)),
     .write "r" [] (.value "v") "next r"]
-  let code : FnCode σ := { table := [(start, .entry sig), (point, .header start enter info)],
+  let code : FnCode σ := {
+    table := [(start, .entry sig), (point, .header start enter info)],
     nexts := [(point, [(point, back)])],
-    headers := [(point, { info, holders := ["r"], scope := ["es", "r"],
+    headers := [(point, {
+      info, holders := ["r"], scope := ["es", "r"],
       written := [.known "r" { path := [] }], anywhere := [] })] }
   let hs ← code.settle 6
   let h ← hs.lookup point
