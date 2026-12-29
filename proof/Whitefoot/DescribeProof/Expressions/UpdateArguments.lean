@@ -268,7 +268,7 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
     (found : m.strand? s = some strand) {param : String} {place : Tree} {moves : Bool}
     {others : List (String × Tree)} (at_ : At R src f.point fn tree rd fuel written)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {a : Tree} {dc : DeclaredCall (R.setting src)} (args : dc.args = (param, a) :: others)

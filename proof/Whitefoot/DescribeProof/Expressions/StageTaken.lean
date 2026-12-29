@@ -43,7 +43,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (H : Known w permits 
     (found : m.strand? s = some strand) (mem : fn ∈ (R.source src).fns)
     (call : StageCall R src f.point fn rd fuel written e dc before info)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
     (evaluates : c.evaluatesArguments = true) :

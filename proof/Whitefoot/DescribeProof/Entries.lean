@@ -217,7 +217,7 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
         intro evaluates start before info after into
         have taken := (calls made earlier sub).calls described s g strand ready0 running start before info after
         obtain ⟨st, state⟩ : ∃ st, R.stateAt src (SPt.of g.point) = some st := states _ _ _ (traced_run walked.traced)
-        obtain ⟨closed, a1, args, given⟩ := taken st inputs into state walked.traced store_ events c row evaluates
+        obtain ⟨closed, a1, args, given⟩ := taken st inputs into state walked store_ events c row evaluates
         rw [here] at closed
         exact ⟨closed, st, a1, args, ⟨into, state, walked, given.1, given.2.1, given.2.2.1, given.2.2.2.1, started⟩, given⟩
       -- The part that speaks of the row's control.

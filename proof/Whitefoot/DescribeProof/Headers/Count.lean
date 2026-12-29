@@ -124,9 +124,10 @@ theorem CountStep.increment {src : Source} {prm : RowParams} {sp : SourceStatePa
   change contentIn (evalAll σ v S) sum = some result at has
   rw [node_result wf v row, evalNode_val (sv := .row "+" [x, y]) rfl] at has
   have raw := filter_some_eq has
-  change (([x, y].mapM (contentValue (evalAll σ v S))).bind (σ.apply "+")).map Held.owned = some result at raw
+  change (([x, y].mapM (operandValue σ (evalAll σ v S) S.tyOf)).bind (σ.apply "+")).map Held.owned = some result at raw
   obtain ⟨out, computed, rfl⟩ := Option.map_eq_some_iff.1 raw
   obtain ⟨ws, operands, applied⟩ := Option.bind_eq_some_iff.1 computed
+  have operands := (operandValues_some _ _ operands).1
   obtain ⟨t, i, j, rfl, rfl⟩ := added reading applied
   obtain ⟨a, rest, eq, left, more⟩ := DomainAtom.mapM_cons_some operands
   cases eq

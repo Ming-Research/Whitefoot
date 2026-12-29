@@ -185,7 +185,7 @@ def FrameStands (env : Env) (m : M) (xs : List M) (s : StrandId) (d : Nat) (p : 
     (prior : SValuation → Prop) : Prop :=
   ∃ strand f, RunningFrame secondCaseLowered env m s strand f ∧ returns f.point = false ∧ f.act = (s, d) ∧
     f.point.1 = d ∧ secondCasePointOf f.point = some p ∧ arrivalOf m xs s f = some a ∧
-      ∃ inside, StatePath secondCaseSym secondCaseDerives (rowOf d) (s, d) inside p a prior
+      ∃ inside, StatePath secondCaseSym secondCaseDerives (rowOf d) (s, d) (fun _ => False) inside p a prior
 
 /-- What the program says at each stage. No row compares two arguments, so the
 separation of arguments asks nothing. -/
@@ -194,6 +194,7 @@ def parts (env : Env) : Parts Pt secondCaseStateSetting where
   derive := secondCaseDerives
   row _ d := rowOf d
   act s d := (s, d)
+  alive _ _ _ _ := False
   stands := FrameStands env
   frames m _ := m.members = [] ∧ m.objects = [] ∧ (m.ended = none → Quiet m)
   separate _ _ := True

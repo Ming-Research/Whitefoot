@@ -291,10 +291,10 @@ variable {c : SrcCode σ} {derive : State σ → Obligation → Bool} {row : Lis
   {inside : List (Visit σ)} {p : SPt} {a b : ArrivalAt σ} {prior : SValuation → Prop} {st : State σ} {v : SValuation}
 
 theorem othersB_sound (constants : ∀ x, σ.constant x = none) (rules : CodeRules c derive)
-    (path : StatePath c derive row id inside p a prior) (state : stateAt c derive p = some st)
+    (path : StatePath c derive row id (fun _ => False) inside p a prior) (state : stateAt c derive p = some st)
     (pinned : Pinned st a prior v) (separate : Separate st a) (entry : b.entry = a.entry) (place : b.place = a.place)
     (took : b.took = a.took) (h : othersB st v a b = true) :
-    StatePath c derive row id inside p b prior ∧ Pinned st b prior v ∧ Separate st b := by
+    StatePath c derive row id (fun _ => False) inside p b prior ∧ Pinned st b prior v ∧ Separate st b := by
   obtain ⟨params, kept⟩ := Bool.and_eq_true_iff.1 h
   have wf := rules.wellFormed p st state
   have same : Untouched σ st v a b := ⟨kept, fun x _ _ known => by

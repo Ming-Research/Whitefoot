@@ -37,7 +37,7 @@ theorem SameBase.trans {a b d : ArrivalAt σ} (h : SameBase a b) (h' : SameBase 
 structure Reached (c : SrcCode σ) (derive : State σ → Obligation → Bool) (row : List RowEntry) (id : ActId)
     (base : ArrivalAt σ) (z : Stand σ) (inside : List (Visit σ)) (prior : SValuation → Prop) (st : State σ) :
     Prop where
-  path : StatePath c derive row id inside z.point z.arrival prior
+  path : StatePath c derive row id (fun _ => False) inside z.point z.arrival prior
   state : stateAt c derive z.point = some st
   pinned : Pinned st z.arrival prior z.value
   separate : Separate st z.arrival
@@ -277,7 +277,7 @@ variable {α : Type} {history : HistoryOf σ} {later : SValuation} {c : SrcCode 
 /-- What a state keeps of the loops a path to it is inside. -/
 theorem inside_nodes {row : List RowEntry} {inside : List (Visit σ)} {p : SPt} {a : ArrivalAt σ}
     {prior : SValuation → Prop} {st : State σ} (rules : CodeRules c derive)
-    (path : StatePath c derive row id inside p a prior) (state : stateAt c derive p = some st) :
+    (path : StatePath c derive row id (fun _ => False) inside p a prior) (state : stateAt c derive p = some st) :
     ∀ V ∈ inside, (∀ n ∈ V.enter.nodes, n ∈ st.nodes) ∧ V.enter.WellFormed = true := by
   obtain ⟨s, _, record⟩ := path.record rules
   obtain rfl := Option.some.inj (state.symm.trans record.lookup)
@@ -285,7 +285,7 @@ theorem inside_nodes {row : List RowEntry} {inside : List (Visit σ)} {p : SPt} 
 
 theorem some_covers {row : List RowEntry} {inside : List (Visit σ)} {p : SPt} {a : ArrivalAt σ}
     {prior : SValuation → Prop} {st : State σ} (rules : CodeRules c derive)
-    (path : StatePath c derive row id inside p a prior) (state : stateAt c derive p = some st) :
+    (path : StatePath c derive row id (fun _ => False) inside p a prior) (state : stateAt c derive p = some st) :
     ∃ v, prior v ∧ CoversUnder σ st a v := by
   obtain ⟨s, v, lookup, given, cover, _⟩ := path.covered rules
   obtain rfl := Option.some.inj (state.symm.trans lookup)
@@ -319,7 +319,7 @@ omit [DecidableEq σ.Ty] in
 private theorem header_stands (rules : CodeRules c derive) {t enter input : State σ} {h : HeaderInfo}
     {a : ArrivalAt σ} {v : SValuation}
     {out : SValuation → Prop} {e : SPt} {eacts : List (Act σ)} {est : State σ}
-    (path : StatePath c derive body.row id [⟨q, a, FromHeader enter input h a out, enter, h⟩] q a
+    (path : StatePath c derive body.row id (fun _ => False) [⟨q, a, FromHeader enter input h a out, enter, h⟩] q a
       (FromHeader enter input h a out)) (atQ : stateAt c derive q = some t)
     (into : SymCode.into c q = .header e eacts h) (atE : stateAt c derive e = some est)
     (from_ : enter = est.applyAll eacts) (wfIn : input.WellFormed = true)

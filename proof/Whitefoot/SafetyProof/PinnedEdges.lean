@@ -382,12 +382,13 @@ theorem Alike.arguments {info : CallInfo σ} {params : List (RootEntry σ.toRelS
 
 end Evidence
 
-theorem Alike.headerCuts {row : List RowEntry} {enter input : State σ} {h : HeaderInfo} {nexts : List (State σ)}
+theorem Alike.headerCuts {alive : String → Prop} {row : List RowEntry} {enter input : State σ} {h : HeaderInfo} {nexts : List (State σ)}
     {a : ArrivalAt σ} {v w : SValuation} (one : Alike enter v w) (two : Alike input v w)
-    (cuts : HeaderCuts row enter input h nexts a w) : HeaderCuts row enter input h nexts a v where
+    (cuts : HeaderCuts row alive enter input h nexts a w) : HeaderCuts row alive enter input h nexts a v where
   stored := by
     rw [two.same]
     exact cuts.stored
+  partly := cuts.partly
   cuts := by
     rw [one.same]
     exact cuts.cuts
@@ -410,12 +411,12 @@ theorem no_summaries {enter input : State σ} {h : HeaderInfo} (none_ : h.summar
   simp only [none_, List.all_nil]
 
 /-- A state with no formal's referent asks nothing of a call's return. -/
-theorem no_formal_cuts {row : List RowEntry} {st : State σ} {info : CallInfo σ} {v : SValuation} {a b : ArrivalAt σ}
-    (none_ : ∀ r, st.formal? r = none) : ReturnCuts row st info v a b where
+theorem no_formal_cuts {alive : String → Prop} {row : List RowEntry} {st : State σ} {info : CallInfo σ} {v : SValuation} {a b : ArrivalAt σ}
+    (none_ : ∀ r, st.formal? r = none) : ReturnCuts row alive st info v a b where
   apart := fun r _ _ formal => by
     rw [none_ r] at formal
     cases formal
-  changed := fun r _ _ _ _ formal => by
+  changed := fun r _ _ _ _ _ formal => by
     rw [none_ r] at formal
     cases formal
   window := fun _ _ t _ _ _ formal => by

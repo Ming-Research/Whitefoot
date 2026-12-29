@@ -51,6 +51,7 @@ structure Parts (P : Type) (σ : StateSetting) where
   /-- The effect row and the number of a running activation. -/
   row : StrandId → Nat → List RowEntry
   act : StrandId → Nat → ActId
+  alive : StrandId → Nat → ArrivalAt σ → String → Prop
   /-- The arrival at a symbolic point of a running activation, named by its
   strand and its depth, with the condition on its valuation. -/
   stands : Machine P → List (Machine P) → StrandId → Nat → SPt → ArrivalAt σ → (SValuation → Prop) → Prop
@@ -72,8 +73,8 @@ variable {σ : StateSetting} (D : Parts P σ)
 covered at one valuation, which types what the plain facts there measure. -/
 def Parts.Arrived (m : Machine P) (xs : List (Machine P)) : Prop :=
   ∀ s d p a prior, D.stands m xs s d p a prior → ∃ inside t v,
-    StatePath D.code D.derive (D.row s d) (D.act s d) inside p a prior ∧
-      StateProof.ArrivalRecord D.code D.derive (D.row s d) inside p a prior t v
+    StatePath D.code D.derive (D.row s d) (D.act s d) (D.alive s d a) inside p a prior ∧
+      StateProof.ArrivalRecord D.code D.derive (D.row s d) (D.alive s d a) inside p a prior t v
 
 /-- The invariant, in the order in which it is proved. -/
 structure Joint (m : Machine P) (xs : List (Machine P)) : Prop where
@@ -107,7 +108,7 @@ structure JointSteps (c : C) (env : Env) : Prop where
   path : ∀ m xs, Execution c env (m :: xs) → NoneTaken m → Past D c env m → D.frames m xs →
     HandlesCountedIn m → ¬ Race m.trace → HandlesInOrder m → D.separate m xs → D.incoming m xs →
     ∀ s d p a prior, D.stands m xs s d p a prior →
-      ∃ inside, StatePath D.code D.derive (D.row s d) (D.act s d) inside p a prior
+      ∃ inside, StatePath D.code D.derive (D.row s d) (D.act s d) (D.alive s d a) inside p a prior
   answers : ∀ m xs, Execution c env (m :: xs) → NoneTaken m → Past D c env m → D.frames m xs →
     HandlesCountedIn m → ¬ Race m.trace → HandlesInOrder m → D.separate m xs → D.incoming m xs →
     D.Arrived m xs → D.answers m xs

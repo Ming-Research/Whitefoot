@@ -121,7 +121,7 @@ def headerCutsB (row : List RowEntry) (enter input : State σ) (h : HeaderInfo) 
 
 theorem headerCutsB_sound {row : List RowEntry} {enter input : State σ} {h : HeaderInfo} {nexts : List (State σ)}
     {a : ArrivalAt σ} {v : SValuation} (ok : headerCutsB row enter input h a v = true) :
-    HeaderCuts row enter input h nexts a v := by
+    HeaderCuts row (fun _ => False) enter input h nexts a v := by
   have each (r : String) (d : FormalReads) (formal : enter.formal? r = some d) (listed : r ∈ h.overlayRoots) :
       ((row.any fun e => decide (e.cat = .writes) && (decide (e.path.param = d.parameter) && e.path.steps.isEmpty)) &&
         (row.all fun e => !decide (e.cat = .writes) || (!decide (e.path.param = d.parameter) ||
@@ -143,7 +143,7 @@ theorem headerCutsB_sound {row : List RowEntry} {enter input : State σ} {h : He
     rw [List.contains_iff_mem.2 listed, Bool.not_true, Bool.false_or] at one
     exact one
   constructor
-  · intro r d formal listed ty x type content
+  · intro r d formal listed ty x type content _
     have one := each r d formal listed
     simp only [Bool.and_eq_true] at one
     have held := one.1.2
@@ -153,6 +153,12 @@ theorem headerCutsB_sound {row : List RowEntry} {enter input : State σ} {h : He
       obtain ⟨w, at_, typed⟩ := any_some held
       exact ⟨w, at_, typed⟩
     | _ => cases held
+  · intro r d formal listed _
+    have one := each r d formal listed
+    simp only [Bool.and_eq_true] at one
+    obtain ⟨e, he, ok⟩ := List.any_eq_true.1 one.1.1.1
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at ok
+    exact ⟨e, he, ok.1, ok.2.1⟩
   · intro r d formal listed _ ver ty x o w root type content _ now
     have one := each r d formal listed
     simp only [Bool.and_eq_true] at one
@@ -170,7 +176,6 @@ theorem headerCutsB_sound {row : List RowEntry} {enter input : State σ} {h : He
         unfold RowPath.below
         rw [none_]
         rfl
-      intro _
       refine .inr ⟨fun _ _ => ⟨[], ⟨⟨e, he, cat, name, p.below [], (below e steps).symm, rfl⟩, fun _ =>
         ⟨unmapped_nil o, w, ?_, held⟩⟩, List.nil_prefix⟩, fun _ f hf cat' name' cut z path => ?_⟩
       · change (ownedAt a.store p).bind _ = _
@@ -198,7 +203,7 @@ private theorem none_available {T : State σ} {a : ArrivalAt σ} {h : HeaderInfo
 theorem enteredB_sound {row : List RowEntry} {derive : State σ → Obligation → Bool} {enter : State σ} {h : HeaderInfo}
     {nexts : List (State σ)} {a : ArrivalAt σ} {v : SValuation} {out : SValuation → Prop}
     (wf : enter.WellFormed = true) (pinned : Pinned enter a out v) (ok : enteredB row enter h a v = true) :
-    LoopEntered row derive enter h nexts a out := by
+    LoopEntered row (fun _ => False) derive enter h nexts a out := by
   simp only [enteredB, Bool.and_eq_true, List.isEmpty_iff] at ok
   obtain ⟨⟨⟨⟨no, plain⟩, binder⟩, ends⟩, cuts⟩ := ok
   have none_ : h.stated = [] := by
@@ -212,7 +217,10 @@ theorem enteredB_sound {row : List RowEntry} {derive : State σ → Obligation �
   · rw [none_]
     exact fun _ _ _ _ mem => (List.not_mem_nil mem).elim
   · have alike := pinned.alike wf given cover
-    exact alike.headerCuts alike (headerCutsB_sound cuts)
+    refine ⟨alike.headerCuts alike (headerCutsB_sound cuts), ?_⟩
+    intro u mem
+    rw [none_, List.flatMap_nil] at mem
+    cases mem
 
 /-- What it reads on the edge that ends an iteration, and what the iteration
 kept of the visit before. -/
@@ -228,7 +236,7 @@ theorem repeatedB_sound (constants : ∀ x, σ.constant x = none) {row : List Ro
     (wf : input.WellFormed = true) (within : ∀ n ∈ enter.nodes, n ∈ input.nodes) (pinned : Pinned input a out v)
     (place : a.place = prev.place) (entry : a.entry = prev.entry) (took : a.took = prev.took)
     (ok : repeatedB row enter input h prev a v = true) :
-    LoopRepeated row derive enter input h nexts prev a out := by
+    LoopRepeated row (fun _ => False) derive enter input h nexts prev a out := by
   simp only [repeatedB, Bool.and_eq_true, List.isEmpty_iff] at ok
   obtain ⟨⟨⟨⟨⟨⟨⟨no, plain⟩, binder⟩, kept⟩, next⟩, own⟩, ends⟩, cuts⟩ := ok
   have none_ : h.stated = [] := by
@@ -248,6 +256,9 @@ theorem repeatedB_sound (constants : ∀ x, σ.constant x = none) {row : List Ro
   · rw [none_]
     exact fun _ _ _ _ mem => (List.not_mem_nil mem).elim
   · have alike := pinned.alike wf given cover
-    exact (alike.down wfE wf within).headerCuts alike (headerCutsB_sound cuts)
+    refine ⟨(alike.down wfE wf within).headerCuts alike (headerCutsB_sound cuts), ?_⟩
+    intro u mem
+    rw [none_, List.flatMap_nil] at mem
+    cases mem
 
 end PathInstances

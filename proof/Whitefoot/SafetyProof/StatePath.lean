@@ -48,8 +48,13 @@ state still has every node that the state which entered the loop had. -/
 def StaysInside (inside kept : List (Visit σ)) (t : State σ) : Prop :=
   ∀ V ∈ kept, V ∈ inside ∧ ∀ n ∈ V.enter.nodes, n ∈ t.nodes
 
+def HeaderTracks (row : List RowEntry) (alive : String → Prop) (derive : State σ → Obligation → Bool)
+    (enter : State σ) (h : HeaderInfo) : Prop :=
+  let t := headerValues σ derive enter h
+  ClauseSelections t (HeaderInvariants.clauseNames h) (h.stated.flatMap Stated.readUses) (TracksSelection row alive t)
+
 /-- What the store and the clauses give on entering a loop. -/
-structure LoopEntered (row : List RowEntry) (derive : State σ → Obligation → Bool) (enter : State σ)
+structure LoopEntered (row : List RowEntry) (alive : String → Prop) (derive : State σ → Obligation → Bool) (enter : State σ)
     (h : HeaderInfo) (nexts : List (State σ)) (a : ArrivalAt σ) (out : SValuation → Prop) : Prop where
   binder : BinderHolds σ h enter a false
   summary : ∀ u, out u → CoversUnder σ enter a u → SummaryInputs σ enter enter h u a
@@ -58,11 +63,12 @@ structure LoopEntered (row : List RowEntry) (derive : State σ → Obligation �
   sources : ∀ u, out u → CoversUnder σ enter a u →
     ReadSources σ (baseBatchState enter h) u a (h.stated.flatMap Stated.readUses)
   available : ReadsAvailable σ (headerValues σ derive enter h) a h.stated (FromHeader enter enter h a out)
-  cuts : ∀ u, out u → CoversUnder σ enter a u → HeaderCuts row enter enter h nexts a u
+  cuts : ∀ u, out u → CoversUnder σ enter a u → HeaderCuts row alive enter enter h nexts a u ∧
+    HeaderTracks row alive derive enter h
 
 /-- What a further iteration, whose last state is `s`, keeps of the arrival
 `prev` at the header before it. -/
-structure LoopRepeated (row : List RowEntry) (derive : State σ → Obligation → Bool) (enter s : State σ)
+structure LoopRepeated (row : List RowEntry) (alive : String → Prop) (derive : State σ → Obligation → Bool) (enter s : State σ)
     (h : HeaderInfo) (nexts : List (State σ)) (prev a : ArrivalAt σ) (out : SValuation → Prop) : Prop where
   unchanged : UnwrittenKept σ enter h prev a
   binder : BinderHolds σ h enter a true
@@ -74,19 +80,24 @@ structure LoopRepeated (row : List RowEntry) (derive : State σ → Obligation �
   sources : ∀ u, out u → CoversUnder σ s a u →
     ReadSources σ (nextBatchState s h) u a (h.stated.flatMap Stated.readUses)
   available : ReadsAvailable σ (headerValues σ derive enter h) a h.stated (FromHeader enter s h a out)
-  cuts : ∀ u, out u → CoversUnder σ s a u → HeaderCuts row enter s h nexts a u
+  cuts : ∀ u, out u → CoversUnder σ s a u → HeaderCuts row alive enter s h nexts a u ∧
+    HeaderTracks row alive derive enter h
 
 /-- The edges an activation took to an arrival at a point, with the loops it
 is inside there. An edge may leave loops. Only a header's edge adds one, and a
 back edge replaces the visit it starts from. -/
 inductive StatePath (c : SrcCode σ) (derive : State σ → Obligation → Bool) (row : List RowEntry) (id : ActId) :
-    List (Visit σ) → SPt → ArrivalAt σ → (SValuation → Prop) → Prop
-  | entry (p : SPt) (sig : EntrySig σ) (a : ArrivalAt σ) (t : State σ) :
+    (String → Prop) → List (Visit σ) → SPt → ArrivalAt σ → (SValuation → Prop) → Prop
+  | fewer {more alive : String → Prop} {inside : List (Visit σ)} {p : SPt} {a : ArrivalAt σ}
+      {prior : SValuation → Prop} :
+      StatePath c derive row id more inside p a prior → (∀ r, alive r → more r) →
+      StatePath c derive row id alive inside p a prior
+  | entry {alive : String → Prop} (p : SPt) (sig : EntrySig σ) (a : ArrivalAt σ) (t : State σ) :
       SymCode.into c p = .entry sig → stateAt c derive p = some t → EntryArrival σ sig a →
-      StatePath c derive row id [] p a (fun _ => True)
-  | acts (inside kept : List (Visit σ)) (p q : SPt) (a mid b : ArrivalAt σ) (prior out after : SValuation → Prop)
+      StatePath c derive row id alive [] p a (fun _ => True)
+  | acts {alive : String → Prop} (inside kept : List (Visit σ)) (p q : SPt) (a mid b : ArrivalAt σ) (prior out after : SValuation → Prop)
       (acts : List (Act σ)) (s t : State σ) :
-      StatePath c derive row id inside p a prior → stateAt c derive p = some s → stateAt c derive q = some t →
+      StatePath c derive row id alive inside p a prior → stateAt c derive p = some s → stateAt c derive q = some t →
       ActsTaken σ s acts a mid prior out → ActsSupport row id s acts a prior →
       (SymCode.into c q = .step p acts ∧ b = mid ∧ after = out ∨
         ∃ j fork inputs i, SymCode.into c q = .join j fork inputs ∧ inputs[i]? = some (p, acts) ∧
@@ -94,82 +105,86 @@ inductive StatePath (c : SrcCode σ) (derive : State σ → Obligation → Bool)
           after = fun z => ∃ y, out y ∧ CoversUnder σ (s.applyAll acts) mid y ∧
             z = y.atJoin (s.applyAll acts) mid j i) →
       StaysInside inside kept t →
-      StatePath c derive row id kept q b after
-  | invariant (inside kept : List (Visit σ)) (p q : SPt) (a mid : ArrivalAt σ) (prior out : SValuation → Prop)
+      StatePath c derive row id alive kept q b after
+  | invariant {alive : String → Prop} (inside kept : List (Visit σ)) (p q : SPt) (a mid : ArrivalAt σ) (prior out : SValuation → Prop)
       (acts : List (Act σ)) (s t : State σ) (inv : LocalInvariant) (site : String) :
-      StatePath c derive row id inside p a prior → stateAt c derive p = some s → stateAt c derive q = some t →
+      StatePath c derive row id alive inside p a prior → stateAt c derive p = some s → stateAt c derive q = some t →
       ActsTaken σ s acts a mid prior out → ActsSupport row id s acts a prior →
       SymCode.into c q = .invariant p acts inv site →
       (s.applyAll acts).bindingsApart (Stated.rel inv.rel).names = true →
       ReadsAvailable σ (s.applyAll acts) mid [.rel inv.rel] out →
       ReadsHeld σ (s.applyAll acts) mid ((s.applyAll acts).readsFor [.rel inv.rel]) →
+      ClauseSelections (s.applyAll acts) (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses
+        (TracksSelection row alive (s.applyAll acts)) →
       StaysInside inside kept t →
-      StatePath c derive row id kept q mid (FromInput (s.applyAll acts) mid out)
-  | enters (inside kept : List (Visit σ)) (p q : SPt) (a mid : ArrivalAt σ) (prior out : SValuation → Prop)
+      StatePath c derive row id alive kept q mid (FromInput (s.applyAll acts) mid out)
+  | enters {alive : String → Prop} (inside kept : List (Visit σ)) (p q : SPt) (a mid : ArrivalAt σ) (prior out : SValuation → Prop)
       (acts : List (Act σ)) (s t : State σ) (h : HeaderInfo) :
-      StatePath c derive row id inside p a prior → stateAt c derive p = some s → stateAt c derive q = some t →
+      StatePath c derive row id alive inside p a prior → stateAt c derive p = some s → stateAt c derive q = some t →
       ActsTaken σ s acts a mid prior out → ActsSupport row id s acts a prior →
       SymCode.into c q = .header p acts h →
-      LoopEntered row derive (s.applyAll acts) h (headerInputs c derive q) mid out →
+      LoopEntered row alive derive (s.applyAll acts) h (headerInputs c derive q) mid out →
       StaysInside inside kept t →
-      StatePath c derive row id
+      StatePath c derive row id alive
         (⟨q, mid, FromHeader (s.applyAll acts) (s.applyAll acts) h mid out, s.applyAll acts, h⟩ :: kept)
         q mid (FromHeader (s.applyAll acts) (s.applyAll acts) h mid out)
-  | repeats (inside kept : List (Visit σ)) (p q e : SPt) (a mid prev : ArrivalAt σ)
+  | repeats {alive : String → Prop} (inside kept : List (Visit σ)) (p q e : SPt) (a mid prev : ArrivalAt σ)
       (prior out last : SValuation → Prop) (acts eacts : List (Act σ)) (s t est : State σ) (h : HeaderInfo) :
-      StatePath c derive row id inside p a prior → ⟨q, prev, last, est.applyAll eacts, h⟩ ∈ inside →
+      StatePath c derive row id alive inside p a prior → ⟨q, prev, last, est.applyAll eacts, h⟩ ∈ inside →
       stateAt c derive p = some s → stateAt c derive q = some t → stateAt c derive e = some est →
       ActsTaken σ s acts a mid prior out → ActsSupport row id s acts a prior →
       SymCode.into c q = .header e eacts h → (p, acts) ∈ SymCode.nextInputs c q →
-      LoopRepeated row derive (est.applyAll eacts) (s.applyAll acts) h (headerInputs c derive q) prev mid out →
+      LoopRepeated row alive derive (est.applyAll eacts) (s.applyAll acts) h (headerInputs c derive q) prev mid out →
       StaysInside inside kept t → StaysInside inside kept (est.applyAll eacts) →
-      StatePath c derive row id
+      StatePath c derive row id alive
         (⟨q, mid, FromHeader (est.applyAll eacts) (s.applyAll acts) h mid out, est.applyAll eacts, h⟩ :: kept)
         q mid (FromHeader (est.applyAll eacts) (s.applyAll acts) h mid out)
-  | returned (inside kept : List (Visit σ)) (p q : SPt) (a a1 a2 b : ArrivalAt σ)
+  | returned {alive : String → Prop} (inside kept : List (Visit σ)) (p q : SPt) (a a1 a2 b : ArrivalAt σ)
       (prior args out : SValuation → Prop) (s t : State σ) :
-      StatePath c derive row id inside p a prior → stateAt c derive p = some s → stateAt c derive q = some t →
+      StatePath c derive row id alive inside p a prior → stateAt c derive p = some s → stateAt c derive q = some t →
       SymReturn c derive p a prior a1 args a2 q b out →
       (∀ before info after, SymCode.into c q = .continuation p before info after →
         ActsSupport row id s before a prior ∧
         ∀ u params result, args u → CoversUnder σ (s.applyAll before) a1 u →
           CallReturned σ (s.applyAll before) info u a1 a2 params result →
-          ReturnCuts row (s.applyAll before) info u a1 a2 ∧
+          ReturnCuts row alive (s.applyAll before) info u a1 a2 ∧
           ActsSupport row id (callContinuation σ (s.applyAll before) info) after a2
             (FromCall (s.applyAll before) info a1 a2 result.held args)) →
       StaysInside inside kept t →
-      StatePath c derive row id kept q b out
-  | others (inside : List (Visit σ)) (p : SPt) (a b : ArrivalAt σ) (prior : SValuation → Prop) :
-      StatePath c derive row id inside p a prior →
+      StatePath c derive row id alive kept q b out
+  | others {alive : String → Prop} (inside : List (Visit σ)) (p : SPt) (a b : ArrivalAt σ) (prior : SValuation → Prop) :
+      StatePath c derive row id alive inside p a prior →
       b.entry = a.entry → b.place = a.place → b.took = a.took →
       (∀ s, stateAt c derive p = some s → ∀ v, prior v → CoversUnder σ s a v → Untouched σ s v a b) →
-      StatePath c derive row id inside p b prior
+      StatePath c derive row id alive inside p b prior
+
+variable {alive : String → Prop}
 
 /-- What a loop the path is inside gives at a later arrival, whose state is `s`
 and whose valuation is `v`: the raw header of the last visit at the valuation
 it had, and that `v` still gives the nodes the loop was entered with the same
 values. -/
-def Visit.Held (c : SrcCode σ) (derive : State σ → Obligation → Bool) (row : List RowEntry) (V : Visit σ)
+def Visit.Held (c : SrcCode σ) (derive : State σ → Obligation → Bool) (row : List RowEntry) (alive : String → Prop) (V : Visit σ)
     (s : State σ) (v : SValuation) : Prop :=
   (∀ n ∈ V.enter.nodes, n ∈ s.nodes) ∧ V.enter.WellFormed = true ∧
     ∃ w first initial, MeasuredHeader derive V.enter V.info (headerInputs c derive V.point) V.arrival V.last w ∧
-      HeaderStart row V.enter w first initial ∧ KeepsInputs V.enter w v
+      HeaderStart row alive V.enter w first initial ∧ KeepsInputs V.enter w v
 
 /-- What the fold keeps of the last arrival, all at one valuation. -/
-structure ArrivalRecord (c : SrcCode σ) (derive : State σ → Obligation → Bool) (row : List RowEntry)
+structure ArrivalRecord (c : SrcCode σ) (derive : State σ → Obligation → Bool) (row : List RowEntry) (alive : String → Prop)
     (inside : List (Visit σ)) (p : SPt) (a : ArrivalAt σ) (prior : SValuation → Prop) (s : State σ)
     (v : SValuation) : Prop where
   lookup : stateAt c derive p = some s
   measured : Measured s a prior v
-  values : AtFormals s v (ValueAt σ row a.store)
-  visits : ∀ V ∈ inside, V.Held c derive row s v
+  values : AtFormals s v (ValueAt σ row alive a.store)
+  visits : ∀ V ∈ inside, V.Held c derive row alive s v
 
 /-- The visits of the loops an edge stays inside carry over it, where the edge
 keeps the values of the nodes before it. -/
 theorem visits_move {c : SrcCode σ} {derive : State σ → Obligation → Bool} {row : List RowEntry}
     {inside kept : List (Visit σ)} {s t : State σ} {v w : SValuation} (wf : s.WellFormed = true)
-    (held : ∀ V ∈ inside, V.Held c derive row s v) (stay : StaysInside inside kept t) (keep : KeepsInputs s v w) :
-    ∀ V ∈ kept, V.Held c derive row t w := by
+    (held : ∀ V ∈ inside, V.Held c derive row alive s v) (stay : StaysInside inside kept t) (keep : KeepsInputs s v w) :
+    ∀ V ∈ kept, V.Held c derive row alive t w := by
   intro V mem
   obtain ⟨old, sub⟩ := stay V mem
   obtain ⟨nodes, enter, x, first, initial, raw, start, same⟩ := held V old
@@ -223,11 +238,11 @@ theorem join (rules : CodeRules c derive) (m : Measured s a prior v) {j : String
     {inputs : List (SPt × List (Act σ))} {i : Nat}
     (edge : SymCode.into c q = .join j fork inputs) (selected : inputs[i]? = some (p, acts))
     (atP : stateAt c derive p = some s) (atQ : stateAt c derive q = some t)
-    (taken : ActsTaken σ s acts a b prior out) (values : AtFormals s v (ValueAt σ row a.store))
+    (taken : ActsTaken σ s acts a b prior out) (values : AtFormals s v (ValueAt σ row alive a.store))
     (support : ActsSupport row id s acts a prior) :
     let st := s.applyAll acts
     let done := fun z => ∃ y, out y ∧ CoversUnder σ st b y ∧ z = y.atJoin st b j i
-    ∃ w, Measured t (joinArrival b j i) done w ∧ AtFormals t w (ValueAt σ row b.store) ∧ KeepsInputs s v w := by
+    ∃ w, Measured t (joinArrival b j i) done w ∧ AtFormals t w (ValueAt σ row alive b.store) ∧ KeepsInputs s v w := by
   have formed := rules.intoFormed atQ
   obtain ⟨raw, made, closed⟩ : ∃ raw, transferRule σ derive (stateAt c derive) (SymCode.into c q) = some raw ∧
       raw.readMeasures = t := Option.map_eq_some_iff.1 (FormsProof.state_made rules.formed.1 atQ)
@@ -272,12 +287,13 @@ theorem header (rules : CodeRules c derive) {h : HeaderInfo} (edge : SymCode.int
     (hist : LoopInput (est.applyAll eacts) h (headerInputs c derive q) s b v) (input : out v)
     (available : ReadsAvailable σ (headerValues σ derive (est.applyAll eacts) h) b h.stated
       (FromHeader (est.applyAll eacts) s h b out))
-    {first : ArrivalAt σ} {initial : SValuation} (start : HeaderStart row (est.applyAll eacts) v first initial)
-    (incoming : AtFormals s v (ValueAt σ row b.store))
-    (cuts : HeaderCuts row (est.applyAll eacts) s h (headerInputs c derive q) b v)
-    {inside kept : List (Visit σ)} (held : ∀ V ∈ inside, V.Held c derive row (est.applyAll eacts) v)
+    {first : ArrivalAt σ} {initial : SValuation} (start : HeaderStart row alive (est.applyAll eacts) v first initial)
+    (incoming : AtFormals s v (ValueAt σ row alive b.store))
+    (cuts : HeaderCuts row alive (est.applyAll eacts) s h (headerInputs c derive q) b v ∧
+      HeaderTracks row alive derive (est.applyAll eacts) h)
+    {inside kept : List (Visit σ)} (held : ∀ V ∈ inside, V.Held c derive row alive (est.applyAll eacts) v)
     (stay : StaysInside inside kept t) :
-    ∃ r z, ArrivalRecord c derive row (⟨q, b, FromHeader (est.applyAll eacts) s h b out, est.applyAll eacts, h⟩ ::
+    ∃ r z, ArrivalRecord c derive row alive (⟨q, b, FromHeader (est.applyAll eacts) s h b out, est.applyAll eacts, h⟩ ::
       kept) q b (FromHeader (est.applyAll eacts) s h b out) r z := by
   have ok := rules.intoFormed atQ
   rw [edge] at ok
@@ -289,7 +305,7 @@ theorem header (rules : CodeRules c derive) {h : HeaderInfo} (edge : SymCode.int
     exact rules.actsWell atX ((FormsProof.formed_into rules.formed atQ).1 point xs mem x atX)
   obtain ⟨z, raw, saved, keep, values⟩ := hist.withValues rules.laws rules.sound
     (wellFormed_iff.mp (rules.actsWell atE ok.1.1.1)) every ok.1.1.2 ok.1.2 (rules.headers q e eacts h est edge atE)
-    input available ok.2.2 start incoming cuts
+    input available ok.2.2 start incoming cuts.1 cuts.2
   obtain ⟨lookup, point⟩ := rules.finish atQ (by simp only [edge, transferRule, atE, Option.map_some]) raw.raw
   have same := Option.some.inj (atQ.symm.trans lookup)
   have wf := rules.actsWell atE ok.1.1.1
@@ -306,12 +322,30 @@ end CodeRules
 variable {c : SrcCode σ} {derive : State σ → Obligation → Bool} {row : List RowEntry} {id : ActId}
   {inside : List (Visit σ)} {p : SPt} {a : ArrivalAt σ} {prior : SValuation → Prop}
 
+/-- Ending a reference changes the formal evidence needed at later edges.
+The earlier raw measurement and its valuation stay attached to the visit. -/
+theorem restrictHeaderStart {more : String → Prop} {st : State σ} {v u : SValuation}
+    (start : HeaderStart row more st v a u) (sub : ∀ r, alive r → more r) :
+    HeaderStart row alive st v a u :=
+  ⟨start.cover, start.keeps, start.values.fewer sub⟩
+
+theorem ArrivalRecord.fewer {more : String → Prop} {s : State σ} {v : SValuation}
+    (h : ArrivalRecord c derive row more inside p a prior s v) (sub : ∀ r, alive r → more r) :
+    ArrivalRecord c derive row alive inside p a prior s v := by
+  refine ⟨h.lookup, h.measured, h.values.fewer sub, ?_⟩
+  intro V mem
+  obtain ⟨nodes, wf, w, first, initial, raw, start, keeps⟩ := h.visits V mem
+  exact ⟨nodes, wf, w, first, initial, raw, restrictHeaderStart start sub, keeps⟩
+
 /-- Every arrival a path reaches is covered under one valuation that types
 the measures of the state there, and at which each loop the path is inside
 keeps what its next iteration needs. -/
-theorem StatePath.record (rules : CodeRules c derive) (path : StatePath c derive row id inside p a prior) :
-    ∃ s v, ArrivalRecord c derive row inside p a prior s v := by
+theorem StatePath.record (rules : CodeRules c derive) (path : StatePath c derive row id alive inside p a prior) :
+    ∃ s v, ArrivalRecord c derive row alive inside p a prior s v := by
   induction path with
+  | fewer _ sub ih =>
+    obtain ⟨s, v, h⟩ := ih
+    exact ⟨s, v, h.fewer sub⟩
   | entry p sig a t into atP arr =>
     have m := Measured.entry rules.laws arr
     obtain ⟨lookup, point⟩ := rules.finish atP (by rw [into]; rfl) m
@@ -334,7 +368,7 @@ theorem StatePath.record (rules : CodeRules c derive) (path : StatePath c derive
     · obtain ⟨w, point, values, keep⟩ := rules.join h.measured into input atP atQ taken h.values support
       exact ⟨_, w, atQ, point, values, visits_move wf h.visits stay keep⟩
   | invariant inside kept p q a mid prior out acts s t inv site _ atP atQ taken support into apart available held
-      stay ih =>
+      tracked stay ih =>
     obtain ⟨s', v, h⟩ := ih
     obtain rfl := Option.some.inj (h.lookup.symm.trans atP)
     have wf := h.measured.wf.wellFormed
@@ -345,7 +379,7 @@ theorem StatePath.record (rules : CodeRules c derive) (path : StatePath c derive
     obtain ⟨u, m, trace, carry⟩ := h.measured.afterActs rules.laws rules.cells taken ok.1.1 shape
     have values := carry h.values support
     obtain ⟨w, raw, keep⟩ := m.invariant rules.laws site rules.sound apart available held
-      (raw_bases rules.laws m.covered values).1
+      (fun u hu b y sel hy len => selected_of_tracked rules.laws m.covered values (tracked u hu b y sel hy len))
     obtain ⟨lookup, point⟩ := rules.finish atQ (by simp only [into, transferRule, atP, Option.map_some]) raw
     have same := Option.some.inj (atQ.symm.trans lookup)
     obtain ⟨sub, mid⟩ := Identities.acts_ok rules.laws acts _ wf ok.1.1
@@ -421,7 +455,7 @@ theorem StatePath.record (rules : CodeRules c derive) (path : StatePath c derive
 
 /-- Coverage and typed measures under one valuation, where no later edge is
 taken from the arrival. -/
-theorem StatePath.covered (rules : CodeRules c derive) (path : StatePath c derive row id inside p a prior) :
+theorem StatePath.covered (rules : CodeRules c derive) (path : StatePath c derive row id alive inside p a prior) :
     ∃ s v, stateAt c derive p = some s ∧ prior v ∧ CoversUnder σ s a v ∧ MeasuresTyped σ s v := by
   obtain ⟨s, v, h⟩ := path.record rules
   exact ⟨s, v, h.lookup, h.measured.input, h.measured.covered, h.measured.typed⟩

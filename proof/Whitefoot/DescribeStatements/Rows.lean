@@ -116,7 +116,7 @@ structure CallsTake (R : Reader) (src : SourceProgram) (env : Env) (start : Entr
     ∀ q before info after st inputs,
       SymCode.into (R.symbolic src) q = .continuation (SPt.of f.point) before info after →
       R.stateAt src (SPt.of f.point) = some st →
-      R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs →
+      R.Walked src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs →
     ∀ store events c,
       execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c →
       c.evaluatesArguments = true →
@@ -126,7 +126,7 @@ structure CallsTake (R : Reader) (src : SourceProgram) (env : Env) (start : Entr
     ∀ before info st inputs,
       (SPt.of f.point, before, info) ∈ (R.symbolic src).starts →
       R.stateAt src (SPt.of f.point) = some st →
-      R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs →
+      R.Walked src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs →
     ∀ store events entry args dest next rel,
       execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
         .ok store events (.start entry args dest next rel) →
