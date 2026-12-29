@@ -405,7 +405,7 @@ theorem first_entered (h : DescribePremises w permits src env start received) (c
     refine ⟨g, List.mem_of_find?_eq_some found, ?_, fun i j body node code x t param => ?_⟩
     · show (R.source src).entryPt = entryOf g
       simp only [Source.entryPt, found]
-    · have reach := (Others.owned_reached h free (newest_reached so.execution)).1
+    · have reach := (h.runsAt free (newest_reached so.execution)).source
       have point := reach.1.2.2.2.2.2.2.2.2.2.1
       have same : (i, j) = (0, 0) := Option.some.inj (node.symm.trans point)
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
@@ -418,9 +418,10 @@ theorem first_entered (h : DescribePremises w permits src env start received) (c
   | cons made earlier =>
     have ex := (execution_tail so.execution).2
     have reach := newest_reached ex
+    have runs := h.runsAt free reach
     have described : R.Described src env start (made :: earlier) := so.before _ (List.suffix_refl _)
-    have began := first_began h free so.execution ready (fun n later sub =>
-      EntryRows.never_tails h covered free (execution_suffix _ n later ex sub) (so.before _ sub)) first
+    have began := first_began (h.lands free so.execution) so.execution ready (fun n later sub =>
+      EntryRows.never_tails ((h.lands free so.execution).earlier so.execution sub) covered (so.before _ sub)) first
     have bounds := (PlaceFrame.reached reach).2.2
     have finish : ∀ {k : StrandId} {st0 : Strand SourcePt} {c0 : Frame SourcePt} {callers : List (Frame SourcePt)}
         {store : Store} {events : List RowEvent} {c : Control SourcePt} {entry : SourcePt} {args : List (String × Held)},
@@ -440,7 +441,7 @@ theorem first_entered (h : DescribePremises w permits src env start received) (c
           rw [same, none_] at some_
           cases some_
       refine ⟨g, hg, same.trans at_, fun i j body node code x t param => ?_⟩
-      obtain ⟨_, _, _, real⟩ := row.realized h free reach
+      obtain ⟨_, _, _, real⟩ := row.realized runs
       obtain ⟨v, one, two⟩ := EntryArguments.entering_copies (i := i) (k := j) enters real
         (by rw [← same]; exact node) code param
       refine ⟨v, ?_, ?_⟩ <;> rw [bound.stored]
@@ -450,18 +451,18 @@ theorem first_entered (h : DescribePremises w permits src env start received) (c
         {store : Store} {events : List RowEvent} {c : Control SourcePt}
         (row : RanRow (R.started src start received) made k st0 c0 callers store events c)
         (enters : ¬ BeginsNone 0 c) =>
-      have caller := Others.ready_plain h free reach row.ready
-      have ⟨_, _, _, state⟩ := EntryRows.ready_state h covered described row.ready
+      have caller := Others.ready_plain runs row.ready
+      have ⟨_, _, _, state⟩ := EntryRows.ready_state h.static covered described row.ready
         (SiteCode.has_of_ran h.contexts.sites caller row.ran)
       EntryCalls.row_begins h.accepts h.reads caller state (EntryRows.source_begins (ph := 0) caller enters row.ran)
     cases began with
     | call row stored valid =>
-      have bound := EntryRows.row_bound h free reach row (.inl ⟨_, _, rfl⟩)
+      have bound := EntryRows.row_bound runs row (.inl ⟨_, _, rfl⟩)
         (fun mem => Nat.lt_irrefl _ (bounds.number _ mem)) stored valid
       obtain ⟨name, at_, _⟩ := begins row (by exact fun no => no)
       exact finish row (.inl ⟨_, _, rfl⟩) ⟨name, at_⟩ rfl bound
     | start row stored valid =>
-      have bound := EntryRows.row_bound h free reach row (.inr ⟨_, _, _, rfl⟩)
+      have bound := EntryRows.row_bound runs row (.inr ⟨_, _, _, rfl⟩)
         (fun mem => Nat.lt_irrefl _ (bounds.child _ _ mem)) stored valid
       obtain ⟨name, at_, _⟩ := begins row (by exact fun no => no)
       exact finish row (.inr ⟨_, _, _, rfl⟩) ⟨name, at_⟩ rfl bound
@@ -484,7 +485,8 @@ theorem began_row (h : DescribePremises w permits src env start received) (cover
       exact so
     · exact soFar_before so sub
   have reach := newest_reached so0.execution
-  have plain := Others.ready_plain h free reach began.ready
+  have runs := h.runsAt free reach
+  have plain := Others.ready_plain runs began.ready
   have at_ : f.point.fn = g.name := by
     have same := began.fn
     rw [SPt.of_plain plain] at same
@@ -497,8 +499,8 @@ theorem began_row (h : DescribePremises w permits src env start received) (cover
   obtain rfl : g' = g := Formed.function_same h.reads hg' hg (by
     rw [← at_, point]
     exact (Formed.entry_point g').1.symm)
-  have own : f.act = act := (Others.read_ready h free reach began.ready).symm.trans began.act_
-  obtain ⟨i, j, body, fn, b, n, o, K⟩ := OwnWriteApart.nodeRow_of h free so0.execution so0.inOrder began.ready
+  have own : f.act = act := (Others.read_ready runs.toLandsAt began.ready).symm.trans began.act_
+  obtain ⟨i, j, body, fn, b, n, o, K⟩ := OwnWriteApart.nodeRow_of runs (h.rowsApart free so0.inOrder) began.ready
   refine ⟨point, own, reach, i, j, body, fn, b, n, o, K, fun r d found => ?_⟩
   obtain ⟨sig, entry, _⟩ := h.reads.entry g' hg
   have formed := EntryRows.entry_formed h.accepts h.reads hg entry

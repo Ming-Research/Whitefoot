@@ -128,27 +128,28 @@ private theorem test_end {W : (Held → Row Bool) → Row Bool} {objects : List 
     rw [← eq]
     exact taken
 
-theorem guards_taken (places : PlacesStep) (forms : ReferencesForm)
+theorem guards_taken (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
-    (fixed : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic)
+    (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
+    (others : OthersAndAtomic)
     (positions : ∀ (R : Reader) src, R.Reads src → GuardPositions (R.source src)) :
     EveryDescribed GuardsTake := by
   intro R w permits src env start received h free m prior so live s f strand callers o header seen next found idle mode
     frames alone fn fn_ tree rd fuel q written reads g test inside name acts x gives st a held row
   refine ⟨row.1.typed h.accepts h.reads h.laws fn_ reads inside gives, ?_⟩
   intro roots active fin walk
-  have reach := newest_reached so.execution
-  have site := waiting_site h free reach found mode frames
+  have runs := h.runsAt free (newest_reached so.execution)
+  have site := waiting_site runs.toLandsAt found mode frames
   obtain ⟨stmt, here, kind, guard, listed, same⟩ := at_guard (positions R src h.reads) site fn_ reads test inside
   have mem := List.mem_of_find?_eq_some fn_
   have plain := guard_not_borrowed h.reads.types h.laws mem here kind guard listed
   have silent := SourceGuards.guard_of_accepted h.accepts.contexts mem here kind
   have noSwap := (SourceGuards.guardWritesOf_nil silent guard).2
-  obtain ⟨_, check, good, checked⟩ := guard_checked h free reach live found idle mode frames alone
+  obtain ⟨_, check, good, checked⟩ := guard_checked runs (h.tries free) live found idle mode frames alone
   rw [same] at checked
   let K := guardWalking (R := R) (src := src) (s := s) (prior := prior) (E := True) check good
-  have given := at_reading (s := s) (f := f) covered formed typed ways selects refs fixed led keys others h free so
+  have given := at_reading (s := s) (f := f) covered formed typed ways selects refs known led keys others h free so
     K fn_ reads (.inr ⟨live, strand, callers, o, header, seen, next, found, idle, mode, frames⟩)
     (fun edge => edge) (fun stands => ⟨[], GuardAt.valid stands⟩)
   have stands : GuardAt R src m s f (header.held o) check
@@ -158,7 +159,7 @@ theorem guards_taken (places : PlacesStep) (forms : ReferencesForm)
     rw [List.append_nil]
     exact ⟨row.1, row.2.2⟩
   obtain ⟨actual, ran, taken⟩ := expression_taken (k := guardResult) (fuel := fuel) (later := []) (acc := []) given
-    (fun n => (operands_taken places forms given n).2) inside gives edge (given.namesPlaced row) stands
+    (fun n => (operands_taken places forms entries given n).2) inside gives edge (given.namesPlaced row) stands
     (fun borrow => (borrow plain).elim) (fun ck kids exchange => (noSwap ck kids exchange).elim)
   exact test_end (fin := actual) ran walk taken
 

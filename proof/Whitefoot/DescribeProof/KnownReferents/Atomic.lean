@@ -40,24 +40,39 @@ theorem atomic_index : ∀ {l : List String} {i : Nat}, l.Nodup → l[i]? = some
     rw [List.idxOf_cons, beq_eq_false_iff_ne.2 ne, ite_eq_right Bool.false_ne_true,
       atomic_index (List.nodup_cons.1 nd).2 h]
 
+/-- The names of an atomic statement's bindings are in the order of its targets. -/
+private theorem target_names (is : s.stmt.prod = "atomic_stmt") : bindsIn s 0 = (atomicTargets s.stmt).map (·.1) := by
+  unfold bindsIn
+  dsimp only
+  rw [is]
+  rfl
+
+/-- An atomic statement's bindings have names of their own. -/
+theorem atomic_names (keys : (bindingRoots f).Nodup) (hs : stmtAt f.body q = some s)
+    (is : s.stmt.prod = "atomic_stmt") :
+    ((atomicTargets s.stmt).map fun t => binderName t.1 (q ++ [0])).Nodup := by
+  have blocks : 0 < (blocksOf s).length := by simp [blocksOf, valueForm?, formBlocks, is]
+  unfold bindingRoots at keys
+  have here := local_keys (List.nodup_append.1 keys).2.1 (mem_bodyPositions hs)
+  simp only [hs] at here
+  have nd := local_keys (List.nodup_append.1 (List.nodup_append.1 here).1).2.1 (List.mem_range.2 blocks)
+  change ((bindsIn s 0).map fun x => binderName x (q ++ [0])).Nodup at nd
+  rw [target_names is, List.map_map] at nd
+  exact nd
+
 theorem atomic_version (keys : (bindingRoots f).Nodup) (hs : stmtAt f.body q = some s)
     (is : s.stmt.prod = "atomic_stmt") {y : Tree × String × String} {i : Nat}
     (mem : (y, i) ∈ (((atomicTargets s.stmt).map (·.2)).zip (atomicBindings s.stmt q)).zipIdx) :
     AtStmt f y.2.2 q ∧ Version f y.2.2 (atomicTag q i "binding") := by
   have blocks : 0 < (blocksOf s).length := by simp [blocksOf, valueForm?, formBlocks, is]
   have binding := RootTypes.bound_target (zipped_mem mem)
-  have names : bindsIn s 0 = (atomicTargets s.stmt).map (·.1) := by
-    unfold bindsIn
-    dsimp only
-    rw [is]
-    rfl
+  have names := target_names is
   have site : AtStmt f y.2.2 q :=
     ⟨s, y.2.1, hs, .inr ⟨0, blocks, by rw [names]; exact List.mem_map.2 ⟨_, binding.1, rfl⟩, binding.2⟩⟩
   refine ⟨site, .inr ⟨q, s, site, hs, ?_⟩⟩
-  unfold bindingRoots at keys
-  have here := local_keys (List.nodup_append.1 keys).2.1 (mem_bodyPositions hs)
-  simp only [hs] at here
-  have nd := local_keys (List.nodup_append.1 (List.nodup_append.1 here).1).2.1 (List.mem_range.2 blocks)
+  have nd : ((bindsIn s 0).map (binderName · (q ++ [0]))).Nodup := by
+    rw [names, List.map_map]
+    exact atomic_names keys hs is
   have got : ((bindsIn s 0).map (binderName · (q ++ [0])))[i]? = some y.2.2 := by
     have pair := List.mk_mem_zipIdx_iff_getElem?.1 mem
     have projected := congrArg (Option.map (fun a : Tree × String × String => a.2.2)) pair

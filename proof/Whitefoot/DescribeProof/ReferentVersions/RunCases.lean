@@ -230,7 +230,7 @@ theorem versions_from_cuts (h : DescribePremises w permits src env start receive
       RunCuts R src s id g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior)) :
     ReferentVersionsHeld R src env start m prior ∧ ReferentContentsHeld R src env start m prior := by
   have each := origin_cases h covered free so filled cuts
-  have know := runsKnown covered acceptedCodeFormed h
+  have know := runsKnown covered acceptedCodeFormed h.static
   exact ⟨versions_from_origins know h.accepts each env start, contents_from_origins know h.accepts each env start⟩
 
 end Cases

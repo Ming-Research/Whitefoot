@@ -198,7 +198,7 @@ theorem traced_start (h : DescribePremises w permits src env start received) (co
     (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) :
     ∃ body, FnRow R w src g body ∧ ∀ st, R.stateAt src p = some st → RowStart (knownOf R src g) body act st a := by
   letI := R.bodyTypes src
-  have know := runsKnown covered acceptedCodeFormed h
+  have know := runsKnown covered acceptedCodeFormed h.static
   obtain ⟨⟨m0, prior0, f, e, began⟩, _⟩ := traced_places know h.accepts so.execution trace within
   obtain ⟨point, own, reach, i, j, body, fn, b, n, o, K, _⟩ := began_row h covered free so began hg name
   obtain ⟨apart, same⟩ := frame_rows h free reach began.ready K
@@ -207,8 +207,8 @@ theorem traced_start (h : DescribePremises w permits src env start received) (co
     · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
       exact so
     · exact soFar_before so sub
-  have outside := EntryRecords.reading_outside h free (EntryRows.noTransfer_before h covered free so0) so0.execution
-    began.ready
+  have outside := EntryRecords.reading_outside (h.lands free so0.execution)
+    (EntryRows.noTransfer_before (h.lands free so0.execution) covered so0) so0.execution began.ready
   rw [began.read, began.act_, ← began.entry] at outside
   rw [own, ← began.entry] at apart
   have node : w.nodeOf.node (entryOf g) = some (i, j) := by

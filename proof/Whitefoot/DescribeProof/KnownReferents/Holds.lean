@@ -174,6 +174,9 @@ theorem Good.whole (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) {r 
 
 /-! ## The acts -/
 
+/-- The stem used to name each version of a through-write. -/
+def WrittenStem (ver : String) : Prop := ∃ pre : String, ver = pre ++ "written"
+
 /-- An act that gives no binding whose referent the source fixes a version, forms
 no reference to one, and lets neither a parameter nor a parameter's referent leave.
 A write that names a root writes a binding, never what a parameter refers to, which
@@ -183,7 +186,7 @@ def Calm (F : Fixes) : Act σ → Prop
   | .constant .. => False
   | .form _ root .. | .formRange _ _ root .. | .declare _ root .. => ¬ F.Whole root
   | .write root _ wk _ => ¬ F.Whole root ∧ (∀ y, root ≠ referentName y) ∧ wk ≠ .effect
-  | .through _ _ wk _ => ∃ x, wk = .value x
+  | .through _ _ wk ver => WrittenStem ver ∧ ∃ x, wk = .value x
   | .atomic root .. => ¬ F.Whole root ∧ ∀ e ∈ F.known, e.1 ≠ root
   | .leave root => ¬ F.passed root ∧ (∀ e ∈ F.known, e.1 ≠ root) ∧ ∀ e ∈ F.known, e.2.parameter ≠ root
   | _ => True

@@ -30,7 +30,7 @@ theorem calm_names {a : Act σ} (h : KnownReferents.Calm F a) : NamesWrite a := 
   cases a with
   | write root path wk ver => exact (show _ ∧ _ ∧ _ from h).2
   | through ref path wk ver =>
-    obtain ⟨x, rfl⟩ := show ∃ x, wk = .value x from h
+    obtain ⟨x, rfl⟩ := (show _ ∧ ∃ x, wk = .value x from h).2
     exact fun eq => by cases eq
   | _ => exact trivial
 

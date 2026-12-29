@@ -11,6 +11,19 @@ the validity of each reference must come from the waiting frame.
 
 namespace Kernel.DescribeProof
 
+/-- The static holder comes from the begin event. Its current trace
+validity comes from the frame at the wait. -/
+theorem holder_trace {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
+    {store : Store} {trace : History} {rootTy : Root → Option Ty} {b : Body Ty}
+    {act : ActId} {a : AState Ty} {y : String}
+    (agree : frameAgrees tc val store trace rootTy b act [] [] a = true)
+    (valid : FirstEvent.Valid a.holders y) : Kernel.refValid trace (.binding act y) = true := by
+  obtain ⟨z, found, good⟩ := valid
+  have name : z.name = y := by simpa using List.find?_some found
+  rw [← name]
+  obtain ⟨_, _, _, _, _, _, now, _⟩ := holder_of_frameAgrees agree (List.mem_of_find?_eq_some found) good
+  exact now
+
 open PlaceReads in
 /-- Resolving any named handle at the waiting node cannot read a
 reference whose binding has ended. This uses the entry state of the
@@ -29,7 +42,7 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Real
       ∀ y v, acc.place = Place.binding f.act y → m.store.get? acc.place = some v →
         v.targets = none ∨ Kernel.refValid m.trace (.binding f.act y) = true := by
   obtain ⟨fn, j, b, node, a, _, x, target, guard, _, point, body, atNode, state, only, agree, _⟩ :=
-    GuardReads.waiting_frame reach live hs hp hm hf
+    GuardReads.waiting_frame reach (allAgree_of_agreeing returnAgrees R m reach) live hs hp hm hf
   refine ⟨fn, j, b, node, a, x, target, guard, point, body, atNode, state, only, ?_⟩
   rintro ⟨binder, p⟩ handle
   intro kw sa resolving acc dests matched held y v at_ get
@@ -99,11 +112,7 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Real
         | range => simp [exemptUnder] at fit
       · obtain ⟨z, found, ok⟩ := any_witness valid
         exact ⟨z, found, Option.isNone_iff_eq_none.mp ok⟩
-    obtain ⟨z, found, good⟩ := valid
-    have name : z.name = y := by simpa using List.find?_some found
-    rw [← name]
-    obtain ⟨_, _, _, _, _, _, now, _⟩ := holder_of_frameAgrees agree (List.mem_of_find?_eq_some found) good
-    exact now
+    exact holder_trace agree valid
 
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
@@ -213,22 +222,23 @@ def HandlesRead (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     HandleReads m f.readAct a.store (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p
       fun _ => .outside "end of handle resolution")
 
-theorem handles_of_reads (places : PlacesStep) (forms : ReferencesForm)
+theorem handles_of_reads (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
-    (fixed : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic)
+    (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
+    (others : OthersAndAtomic)
     (checked : EveryDescribed HandlesRead) : EveryDescribed HandlesTake := by
   intro R w permits src env start received h free m prior so live s f strand callers o header seen next found idle mode
     frames fn fn_ tree rd fuel q written reads x p member walked name acts at_ gives later st a held row fin walk
-  have good := (Others.owned_reached h free (newest_reached so.execution)).1
+  have good := (h.runsAt free (newest_reached so.execution)).source
   have plain := Hold.reach_redirect_nil strand (exitStackOrigins _ _ _ _ _ _ _ good live found).1
   let K := handleWalking (R := R) (src := src) (m := m) (s := s) (f := f) (prior := prior) plain
-  have given := at_reading (s := s) (f := f) covered formed typed ways selects refs fixed led keys others h free so
+  have given := at_reading (s := s) (f := f) covered formed typed ways selects refs known led keys others h free so
     K fn_ reads (.inr ⟨live, strand, callers, o, header, seen, next, found, idle, mode, frames⟩)
     (fun edge => edge) (fun stands => ⟨_, HandleAt.valid stands⟩)
   have safe := checked R w permits src env start received h free m prior so live s f strand callers o header seen next
     found idle mode frames fn fn_ tree rd fuel q written reads x p member walked name acts at_ gives later st a held row
-  have result := (operands_taken places forms given fuel).1.places fuel (Nat.le_refl _) p (target_place member)
+  have result := (operands_taken places forms entries given fuel).1.places fuel (Nat.le_refl _) p (target_place member)
     walked fuel name acts at_ gives later st a held [] (fun _ => .outside "end of handle resolution")
     ⟨row.1, row.2.2⟩ (given.namesPlaced row) ⟨safe, (fun _ mem => by cases mem), row.2.1⟩
   obtain ⟨actual, ran, taken⟩ := result.taken

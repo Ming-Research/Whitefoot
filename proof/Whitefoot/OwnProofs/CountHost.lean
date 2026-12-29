@@ -483,7 +483,7 @@ theorem ended {name : String} {args : List Owned} {status : Held} {dest : Option
 
 /-- What a strand that waits for the host has it write holds no handle, nor
 does the place its outcome goes to, nor what the host gives it. -/
-theorem waiting_bare (premise : HostValuesHoldNoHandle R) {m : Machine P} (reach : R.Reached m)
+theorem waiting_bare {m : Machine P} (premise : ∀ u, PassesThrough R.code R.env m u → HostValuesHoldNoHandleAt R u) (reach : R.Reached m)
     (run : R.AgreedRun m) {x : Strand P} (hx : x ∈ m.strands) {k : Nat} {dest : Place} {writes : List Place} {next : P}
     {produced : Option Held} (mode : x.mode = .host k dest writes next produced) :
     (R.env.inputs.hostOutcome x.origin k).handleList = [] ∧
@@ -494,10 +494,10 @@ theorem waiting_bare (premise : HostValuesHoldNoHandle R) {m : Machine P} (reach
       (∀ v ∈ R.env.inputs.hostWrites x.origin k, v.handleList = []) ∧
       ∀ q ∈ dest :: writes, ∀ o, heldCount o (m.store.get? q) = 0) ?_ ?_ ?_ reach run x hx ⟨_, _, _, _, _, mode⟩
     k dest writes next produced mode
-  · intro m m₁ s st f callers store evs name args dest writes next here agreed _ step made k d ws n p mode
+  · intro m m₁ s st f callers store evs name args dest writes next here agreed _ step made path k d ws n p mode
     cases (show (Mode.host (m.counts f.origin).hostCalls dest writes next none : Mode P) = .host k d ws n p from mode)
     have res : R.result m st f = .ok store evs (.host name args true dest writes next) := made.row
-    obtain ⟨_, outcome, written, held⟩ := host_bare (premise m s st f store evs _ made.running res)
+    obtain ⟨_, outcome, written, held⟩ := host_bare (premise m ⟨here.2.2.1, path⟩ s st f store evs _ made.running res)
     refine ⟨outcome, written, fun q hq o => ?_⟩
     have stored : m₁.store = store := OtherRoots.made_store made step
     rw [stored]
@@ -531,7 +531,8 @@ theorem host_mine (reach : R.Reached m) {x : Strand P} (hx : x ∈ m.strands) {k
 
 /-- The host's production of an outcome keeps the count of handles, and their
 types where the machine it leaves has a list. -/
-theorem production (premise : HostValuesHoldNoHandle R) (reach : R.Reached m) (run : R.AgreedRun m)
+theorem production (premise : ∀ u, PassesThrough R.code R.env m u → HostValuesHoldNoHandleAt R u)
+    (reach : R.Reached m) (run : R.AgreedRun m)
     (count : Count R (fun _ => 0) m hist) (typed : ∀ H, hist' = some H → HandleTypes.Passed R H m m')
     (step : stepAt R.code R.env m (.host s) = some m') : Count R (fun _ => 0) m' hist' := by
   obtain ⟨st, k, dest, writes, next, live, _, mem, sid, open_, mode, strands⟩ := HostCalls.produced_strands step
@@ -578,7 +579,8 @@ theorem production (premise : HostValuesHoldNoHandle R) (reach : R.Reached m) (r
 
 /-- A strand's resume with the outcome of its host call keeps the count of
 handles. -/
-theorem resume (premise : HostValuesHoldNoHandle R) (reach : R.Reached m) (run : R.AgreedRun m)
+theorem resume (premise : ∀ u, PassesThrough R.code R.env m u → HostValuesHoldNoHandleAt R u)
+    (reach : R.Reached m) (run : R.AgreedRun m)
     (count : Count R (fun _ => 0) m hist) (live : m.ended = none) (found : m.strand? st.id = some st)
     (open_ : st.completed = false) (more : m.exhausted R.env = false) (idle : st.pending = []) {k : Nat} {dest : Place}
     {writes : List Place} {produced : Option Held} {g : Frame P} {rest : List (Frame P)}

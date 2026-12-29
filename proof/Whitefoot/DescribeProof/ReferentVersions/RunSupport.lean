@@ -136,7 +136,7 @@ theorem listed_back (h : DescribePremises w permits src env start received) (cov
     (taken : ActsTaken (R.setting src) st pre a b inputs out) (some_ : ∃ v, out v) :
     Back (knownOf R src g) (UsedIn R src g.name) a b := by
   intro r d uses found live
-  have know := runsKnown covered acceptedCodeFormed h
+  have know := runsKnown covered acceptedCodeFormed h.static
   have formed := transfers_formed R src h.accepts h.reads _ _ _ listed
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
   have formal : ∀ before after, pre = before ++ after → (st.applyAll before).formal? r = some d := by
@@ -172,7 +172,7 @@ theorem unended_iff {ms : List (Machine SourcePt)} (trace : R.Traced src s act m
     (within : ms <:+ m :: prior) (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) {b : ArrivalAt (R.setting src)}
     (place : b.place = a.place) {r : String} {d : FormalReads} (found : (knownOf R src g).lookup r = some d) :
     Unended b d ↔ (R.setting src).refValid b.history (.binding act d.parameter) = true := by
-  have at_ := (traced_places (runsKnown covered acceptedCodeFormed h) h.accepts so.execution trace within).2 g hg name
+  have at_ := (traced_places (runsKnown covered acceptedCodeFormed h.static) h.accepts so.execution trace within).2 g hg name
     (r, d) (StateProof.mem_of_lookup _ found)
   unfold Unended
   rw [place, at_]
@@ -186,7 +186,7 @@ theorem settled_back {ms : List (Machine SourcePt)} (trace : R.Traced src s act 
     (place : b.place = a.place) (valid : R.ValidFrom src act p a b) :
     Back (knownOf R src g) (UsedIn R src g.name) a b := by
   intro r d _ found live
-  have know := runsKnown covered acceptedCodeFormed h
+  have know := runsKnown covered acceptedCodeFormed h.static
   obtain ⟨st, _, state, _⟩ := know.covered _ _ _ (traced_run trace)
   obtain ⟨wf, known⟩ := known_state h.accepts h.reads h.laws state hg name
   obtain ⟨⟨ver, root⟩, _⟩ := parameter_roots h.accepts h.reads h.laws state r d (by
@@ -279,7 +279,7 @@ theorem called_back {f : Frame SourcePt} (hg : g ∈ (R.source src).fns) (name :
       rcases moved with same | ⟨_, _, _, _, _, settles, _⟩
       · rw [same]
       · exact settles.2.1
-    have here := (traced_places (runsKnown covered acceptedCodeFormed h) h.accepts so.execution trace
+    have here := (traced_places (runsKnown covered acceptedCodeFormed h.static) h.accepts so.execution trace
       (List.suffix_refl _)).2 g hg name (r, d) (StateProof.mem_of_lookup _ found)
     obtain ⟨S0, _, begins⟩ := standing_start h covered free so ⟨a0, trace, moved⟩ hg name
     have RS := begins S state

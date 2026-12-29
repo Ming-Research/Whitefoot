@@ -29,11 +29,11 @@ theorem reading_calm (q : PlaceAt) (name : String) : Gives (q.reading (σ := σ)
   · exact gives_some trivial
   · exact gives_map (gives_any _) fun _ _ => trivial
 
-theorem writing_calm {q : PlaceAt} (out : PathOutput F false q) (v ver : String) :
+theorem writing_calm {q : PlaceAt} (out : PathOutput F false q) (v ver : String) (stem : WrittenStem ver) :
     Gives (q.writing (σ := σ) v ver) (Calm F) := by
   unfold PlaceAt.writing
   split
-  · exact gives_some ⟨_, rfl⟩
+  · exact gives_some ⟨stem, _, rfl⟩
   · next bare =>
     intro a h
     obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.1 h
@@ -61,10 +61,10 @@ theorem atom_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : St
     · next run hr => exact gives_map (ih.run _ _ _ (path.of_run hr)) fun _ h => h.1
     · refine gives_bind (ih.place _ _ path) fun ⟨as, q⟩ h => ?_
       refine gives_bind (gives_any _) fun _ _ => ?_
-      dsimp only
+      unfold PlaceAt.forming
       split
       · next r hr =>
-        exact gives_bind (Q := Calm F) (gives_some (h.2.root rfl r hr)) fun _ c =>
+        exact gives_bind (Q := Calm F) (gives_some (h.2.root rfl r (PlaceAt.formationRoot_known hr))) fun _ c =>
           gives_some (h.1.append (walks_one c))
       · exact gives_bind (Q := Calm F) (gives_map (gives_any _) fun _ _ => trivial) fun _ c =>
           gives_some (h.1.append (walks_one c))

@@ -119,7 +119,7 @@ that waits at an atomic statement. -/
 theorem evaluatingParametersValid : EveryDescribed EvaluatingParametersValid := by
   intro R w permits src env start received h free m prior so
   have filled := written covered acceptedCodeFormed roots ways selects refs
-  exact parameters_from_origins (runsKnown covered acceptedCodeFormed h) h.accepts h.validity
+  exact parameters_from_origins (runsKnown covered acceptedCodeFormed h.static) h.accepts h.validity
     (origin_cases h covered free so filled
       (run_cuts covered roots ways selects refs entries headers calls ended h free so))
     (uses covered acceptedCodeFormed roots ways selects refs R w permits src env start received h free

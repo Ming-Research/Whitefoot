@@ -31,13 +31,14 @@ theorem frame_rows (h : DescribePremises w permits src env start received)
   have running : RunningFrame (R.started src start received) env m s st f :=
     ⟨reach, live, found, pend, mode, rest, frames⟩
   obtain ⟨i', j', body', a, _, point, code, state, inBody⟩ :=
-    stateAt_running (R := w.realized src env start received) (codeRealizes h.accepts h.ownership free) running
+    stateAt_running (R := w.realized src env start received) (h.runsAt free reach).source.1 running
+      (fun _ => .inr ⟨trivial, rfl⟩)
   have atNode : w.nodeOf f.point = some (i', j') := point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (node.node.symm.trans atNode))
   have atBody : (R.bodies src)[i]? = some body' := code
   obtain rfl := Option.some.inj (node.code.symm.trans atBody)
   constructor
-  · exact .of_frame (SharesKept.agrees_top (Others.owned_reached h free reach).2.agree running frames point code state).1
+  · exact .of_frame (SharesKept.agrees_top (h.runsAt free reach).owned.2.agree running frames point code state).1
   · obtain ⟨atFn, _, rfl, rfl⟩ := ViewsProof.viewAt_some node.view
     have here := ViewsProof.functionsAll_at (ViewsProof.clauses h.ownership.views.agree.program).rows node.code atFn
     exact List.all_eq_true.mp here j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp inBody).1)

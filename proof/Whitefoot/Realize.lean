@@ -430,8 +430,8 @@ of the name the argument has in the caller's paths [EFF-2, FN-1]: at a running
 frame of a reachable machine whose row ends with one, a path of the node whose
 last position is that name resolves to a step whose symbol stands for the
 integer (`PositionIs`). -/
-def ValueArgsRealized [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
+def ValueArgsRealizedAt [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
     (b : BodyView T) (site : CallSite) (store : Store) (evs : List RowEvent) (ctl : Control P)
     (args : List (String × Held)),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
@@ -442,6 +442,9 @@ def ValueArgsRealized [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Real
       (args.map (·.2))[k]? = some (.owned (.int bits signed z)) →
       ∀ (a : CodePath) (q : RStep) (l : Loc T) (t : StepR T), a.steps.getLast? = some q →
         (r.states fn i).resolve a = some l → l.last? = some t → PositionIs (r.val m fr) v z q t
+
+def ValueArgsRealized [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) : Prop :=
+  ∀ m, ValueArgsRealizedAt c env prog r m
 
 /-- A call's arguments as the call site resolves them [REF-1, FN-1]: the
 bindings it makes begin with one value for each argument, in order; each
@@ -488,13 +491,24 @@ under the frame's places (`Realization.placesAt`). It is read at each step,
 as part L4's `stepRealizes` is, so a host call in a loop whose range
 endpoints change writes each iteration's places, and a range names the places
 its endpoints select there. -/
-def DestinationsRealized [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K)
-    (r : Realization T P) : Prop :=
-  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
+def DestinationsRealizedAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) (m : Machine P) : Prop :=
+  ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
     (b : BodyView T) (store : Store) (evs : List RowEvent) (ctl : Control P),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
     f.body = some b → execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
     CallControlRealized prog (r.placesAt m fr fn i) fr.act (b.node i) (b.contributes i) ctl
+
+def DestinationsRealized [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) : Prop :=
+  ∀ m, DestinationsRealizedAt c env prog r m
+
+/-- Static placement and control for every activation, independent of the
+history in which the row runs. -/
+def CallNodesRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) : Prop :=
+  ∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
+    r.site pt = some (fn, i) → prog.fn? fn = some f → f.body = some b →
+    NodeRealized c prog r f b pt act i
 
 -- spec WAIT-1 0b523a8cf6344faa
 /-- Code `c` realizes program `prog`'s calls under layout `r` in executions
@@ -521,9 +535,7 @@ failure continuation. So a member ends at a point placed at no node
 (`Realization.memberEnd`), whose row `MembersRealized` gives. -/
 def RealizesCalls [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) :
     Prop :=
-  (∀ (pt : P) (act : ActId) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
-    r.site pt = some (fn, i) → prog.fn? fn = some f → f.body = some b →
-    NodeRealized c prog r f b pt act i) ∧
+  CallNodesRealized c prog r ∧
   DestinationsRealized c env prog r ∧ ValueArgsRealized c env prog r
 
 theorem RowEnds.weaken {ctl ctl' : Control P → Prop} {out : String → Prop} {row : Row P}
