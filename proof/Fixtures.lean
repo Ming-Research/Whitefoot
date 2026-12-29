@@ -561,6 +561,7 @@ import Fixtures.MeasureJoin
 import Fixtures.ReferentVersions
 import Fixtures.ReferentCombinations
 import Fixtures.ParameterReads
+import Fixtures.ReturnBinding
 import Fixtures.ReferentWritesTesting
 import Fixtures.ReferentVersionsTesting
 import Fixtures.VersionCutsTesting
