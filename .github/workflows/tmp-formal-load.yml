@@ -89,6 +89,7 @@ jobs:
               observed={m:st.median(b[m]/f for b,f in zip(built,factor) if m in b) for m in set.union(*(set(b) for b in built))}
               line('RUN',run,sha,start,tim,'hits',restore.count(start),'wall,busy',wall,busy,'pre/post',min(pre),max(pre),min(post),max(post))
               line('HOST',*host,'common',len(common),vec(shared),'sec',vec(actual),'est',vec(prior),'limit',vec(limits))
+              line('MANIFEST',next((s.split('batch manifest ')[1][:225] for s in scope.splitlines() if re.search(r'batch manifest [a-f0-9]+: works',s)), '-'))
               line('META',get(r'batch manifest ([0-9a-f]+): works',scope)[:12] if 'batch manifest ' in scope and re.search('batch manifest [a-f0-9]+: works',scope) else '-', 'stop',re.findall('== STOP [^\n]+',log[parts[-1]])[:1])
               line('REFERENCE',run, 'stage total',round(sum(actual)),'hosts',(max(shared)/min(shared)), 'clock',min(stamp(j['created_at']) for j in jobs.values()),max(stamp(j['completed_at']) for j in jobs.values()))
               return locals()
@@ -120,16 +121,16 @@ jobs:
                   return [union(piece) for piece in plan]
               base=masks(old)
               real=masks(data['target'])
-              def pack(cap):
+              def pack(cap,spread):
                   bins=[0]*8
                   loads=[0]*8
-                  for num,leaf in enumerate(leaves):
+                  for leaf in leaves:
                       c=mask(leaf)
                       possible=[]
                       for i,b in enumerate(bins):
                           added=cost(c&~b)
-                          if loads[i]+added<=cap and (not b or len(leaves)-num>bins.count(0)):
-                              possible.append((added,-loads[i],i))
+                          if loads[i]+added<=cap:
+                              possible.append((added,loads[i] if spread else -loads[i],i))
                           if not b: break
                       if not possible: return None
                       inc,_,i=min(possible)
@@ -138,18 +139,16 @@ jobs:
                   return bins if all(bins) else None
               lo=cost(mask(leaves[0]))
               hi=max(map(cost,base))
-              best=base
               total=sum(map(cost,base))
-              def accepted(cap):
-                  b=pack(cap)
-                  if b and max(map(cost,b))<max(map(cost,base)) and sum(map(cost,b))<=total: return b
-              for k in range(10):
-                  proposal=accepted(lo+(hi-lo)*k//10)
-                  if proposal:
-                      best=proposal
-                      break
-              line('cap',k,'loads',vec(cost(b)/4000 for b in best),'initial',round(total/4000),'new',round(sum(map(cost,best))/4000))
-              hi=max(map(cost,best))
+              def choice(spread):
+                  if 2*len(set(order)-training.keys())>len(order): return base
+                  for k in range(10):
+                      b=pack(lo+(hi-lo)*k//10,spread)
+                      if b and max(map(cost,b))<hi and sum(map(cost,b))<=total: return b
+                  return base
+              best=choice(False)
+              spread=choice(True)
+              line('loads',vec(cost(b)/4000 for b in best),'spread',vec(cost(b)/4000 for b in spread),'initial',round(total/4000),'new',round(sum(map(cost,best))/4000))
               factor,actual,observed=data['factor'],data['actual'],data['observed']
               obs={m:observed.get(m,weights[i]/1000) for i,m in enumerate(order)}
               @functools.cache
@@ -160,14 +159,14 @@ jobs:
                   return max(sum(obs[m] for m in mods)/4,max(map(chain,mods)))
               end=data['end']
               diff=[len({m for m in order if bit[m]&b}^set(built)) for b,built in zip(real,data['built'])]
-              line('GRAPH',len(order),len(leaves),'unknown',len(set(order)-training.keys()),'unseen',len(set(order)-observed.keys()),'diff',vec(diff),'exact',real==base,'min/max',round(cost(mask(leaves[0]))/4000),round(max(map(cost,base))/4000),round(hi/4000),'chain',round(max(map(chain,order))))
+              line('GRAPH',len(order),len(leaves),'unknown',len(set(order)-training.keys()),'unseen',len(set(order)-observed.keys()),'diff',vec(diff),'exact',real==base,'min/max',round(cost(mask(leaves[0]))/4000),round(max(map(cost,base))/4000),round(max(map(cost,best))/4000),'chain',round(max(map(chain,order))))
               line('OBS','total',vec(sum(b.values()) for b in data['built']),'common fraction',round(sum(data['shared'])/sum(sum(b.values()) for b in data['built']),3),'predicted',vec(score(b)*f for b,f in zip(real,factor)))
               cross=set.intersection(*(set(b) for b in data['built']))
               line('CAL','implied',vec(a/f for a,f in zip(actual,factor)),'cpuFactors',vec(f*100 for f in factor),'missing weight',round(sum(obs[m] for m in order if m not in observed)),'largest estimate seconds',max(data['prior']),'common modulesOnly',vec(sum(float(v)/(1000 if u=='ms' else 1) for name,v,u in re.findall(r'\] Built ([^ :]+) \(([0-9.]+)(ms|s)\)',data['log'][j]) if module(name) in cross) for j in data['parts']))
               rng=random.Random(2334)
               orders=[list(range(8))]+[rng.sample(range(8),8) for _ in range(200)]
               line('EQUAL',vec(max(map(score,plan)) for plan in [real,base,best]))
-              for label,plan in [('logged',real),('old',base),('pack',best)]:
+              for label,plan in [('logged',real),('old',base),('pack',best),('spread',spread)]:
                   assert functools.reduce(int.__or__,plan)==union(leaves)
                   scores=list(map(score,plan))
                   out=[]
@@ -187,6 +186,12 @@ jobs:
                   import traceback
                   traceback.print_exc()
                   errors.append(run)
+          retry=zipfile.ZipFile(io.BytesIO(api(52520142959,'logs')))
+          for n in retry.namelist():
+              if '/' not in n and ('Choose whether' in n or 'Lean model' in n):
+                  for s in retry.read(n).decode('utf-8-sig','replace').splitlines():
+                      if re.search('batch manifest [a-f0-9]+: works|Cache restored from key: proof-lake-v2|== END proof-build|One machine builds it all',s):
+                          line('RETRY',s[:265])
           assert not errors,errors
           PY
           perl .github/run-check.pl replay python3 "$RUNNER_TEMP/replay.py"
