@@ -173,7 +173,7 @@ theorem begin_writes (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm :
   have only : d.node.evs = [.atomicBegin x p guard] := only
   intro a mem nonread
   obtain ⟨y, rfl⟩ := SelectionKept.access_of d.toRowRun (show a ∈ RowEvent.accesses d.toRowRun.events from mem)
-  obtain ⟨_, _, _, _, _, record⟩ := (RowShares.begin_write d.toRowContext only y nonread).1
+  obtain ⟨_, _, _, _, _, record⟩ := (RowShares.begin_write d.toRowContext.toInput only y nonread).1
   exact (y.advance.binding_write record).1
 
 /-- The row that begins an atomic statement keeps the store at every root except the

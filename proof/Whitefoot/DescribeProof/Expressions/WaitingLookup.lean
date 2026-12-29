@@ -255,7 +255,7 @@ theorem resolution_done {D Ty : Type} [Code D SourcePt] [DecidableEq Ty]
   have begun : ∀ b ∈ binders, b ∈ (Ev.atomicBegin n p guard).begun := by
     intro b hb
     obtain ⟨x, eq⟩ := SelectionKept.access_of d.toRowRun (made b hb)
-    obtain ⟨⟨y, hy, dest, _⟩, _⟩ := RowShares.begin_write d.toRowContext only x
+    obtain ⟨⟨y, hy, dest, _⟩, _⟩ := RowShares.begin_write d.toRowContext.toInput only x
       (by rw [eq]; exact fun h => by cases h)
     rw [eq] at dest
     rw [show b = y from (Root.binding.inj (congrArg Place.root dest)).2]

@@ -1707,7 +1707,7 @@ example {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
     (valid : h.invalid = none)
     (selected : (s.root? (.binding d.f.act h.name)).bind Held.sel? = some y) :
     (∃ i < Layout.slots, y = .one (k.window.below [i])) ∨ RowComparison.NoProper (.one k.window) y :=
-  RowPop.window_noProper k events boundary shared member survives valid selected
+  RowPop.window_noProper (d := d.toInput) k events boundary shared member survives valid selected
 
 /-! ## A take through a ring [OP-10]
 

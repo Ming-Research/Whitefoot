@@ -437,14 +437,14 @@ private theorem through_last (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.
       simp only [frameAgrees, fitsIn, Bool.and_eq_true] at agrees
       have empty : boundaryHoles d [] = [] := by
         unfold boundaryHoles
-        exact if_pos (show 0 < d.node.evs.length by omega)
+        exact ite_eq_left (show 0 < d.node.evs.length by omega)
       unfold BoundaryShaped
       rw [empty, (d.capturePositions []).2.2.1]
       exact ⟨agrees.1.1.1.1, agrees.1.1.1.2, initial⟩
     · intro p a tail u v es fs le split before after shape selected occupied
       have strict := Nat.lt_of_le_of_lt le lt
       have next : InnerBoundary d (p ++ [a]) :=
-        ⟨by unfold boundaryHoles; exact if_pos strict, Nat.lt_of_lt_of_le strict d.within.length_le⟩
+        ⟨by unfold boundaryHoles; exact ite_eq_left strict, Nat.lt_of_lt_of_le strict d.within.length_le⟩
       exact Here.step ⟨split, before, RowFormedStep.before_at split before quiet shape, selected, occupied⟩ next after
   have H : Here d pre e [] s prior :=
     ⟨last, cut, RowFormedStep.before_at last cut quiet sound.shaped, sound.fits keys last cut, sound.occupied⟩
@@ -498,5 +498,7 @@ theorem openFit {R : SeqRun C P Ty} {m : Machine P} (arrival : R.Arrival m)
     (bindings_alike plain past types rows bare _ _ _ _ _ d.running d.point)
   rintro u ⟨hu, v, src, step, rest⟩
   exact (past u v src hu step rest).reached
+
+#print axioms openFit
 
 end Kernel.OpenStateRow
