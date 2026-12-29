@@ -41,7 +41,7 @@ theorem FnRow.unique {other : Body R.BodyTy} (one : FnRow R w src g body) (two :
   exact Option.some.inj (code'.symm.trans code)
 
 /-- What a state on the way through a list of acts knows of the parameters. -/
-theorem known_along (h : DescribePremises w permits src env start received) (hg : g ∈ (R.source src).fns)
+theorem known_along_static (h : StaticPremises w permits src env start received) (hg : g ∈ (R.source src).fns)
     {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name) :
     Extend.WF (st.applyAll pre) ∧ (st.applyAll pre).known = knownOf R src g := by
@@ -50,17 +50,23 @@ theorem known_along (h : DescribePremises w permits src env start received) (hg 
     (KnownReferents.source_walks R src h.accepts h.reads h.laws) hg p st (pre ++ post) pre post listed name rfl
   exact ⟨wf, good.known⟩
 
+theorem known_along (h : DescribePremises w permits src env start received) (hg : g ∈ (R.source src).fns)
+    {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name) :
+    Extend.WF (st.applyAll pre) ∧ (st.applyAll pre).known = knownOf R src g :=
+  known_along_static h.static hg listed name
+
 /-- Each written region of a state of the function is under an entry of the
 row checked at the function's entry. The type a state has for a referent is
 the one the declaration gives, since the source fixes it. -/
-theorem FnRow.selected (row : FnRow R w src g body) (h : DescribePremises w permits src env start received)
+theorem FnRow.selected_static (row : FnRow R w src g body) (h : StaticPremises w permits src env start received)
     (hg : g ∈ (R.source src).fns) {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name) :
     RowsSelected (R.setting src) (st.applyAll pre) body.row := by
   letI := R.bodyTypes src
   obtain ⟨i, j, fn, b, n, o, node, code, view, same⟩ := row
   intro r d ver ty formal root type region member _ _ _ held eval
-  obtain ⟨wf, known⟩ := known_along h hg listed name
+  obtain ⟨wf, known⟩ := known_along_static h hg listed name
   have mem := formal
   rw [KnownReferents.formal_known wf, known] at mem
   have mem := StateProof.mem_of_lookup _ mem
@@ -89,6 +95,12 @@ theorem FnRow.selected (row : FnRow R w src g body) (h : DescribePremises w perm
     (List.mem_filterMap.2 ⟨g, hg, by simp only [entry, Option.map_some]⟩) i j node body fn b n o code view
     x t ty param referent (h.ends p st pre post listed r _ formal)
   exact signature_entry same region' held member eval
+
+theorem FnRow.selected (row : FnRow R w src g body) (h : DescribePremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name) :
+    RowsSelected (R.setting src) (st.applyAll pre) body.row :=
+  row.selected_static h.static hg listed name
 
 end Function
 
