@@ -39,17 +39,18 @@ theorem Realized.Arrival.orderStep (h : R.Arrival u) (past : CountSteps.Evidence
     positions sites localRows tails names past.counts next.counted⟩
 
 /-- The same step where launches run in order, from the counts of the readings
-that stand in for the frames of `R`. -/
+that stand in for the frames of `R`, one for the machine reached and one for
+each of its strict predecessors. -/
 theorem SequentialArrivals.orderStep {D B : Type} [Code D B]
-    (supplied : ∀ w, Reaches R.code R.env (Machine.start R.code) w → NoneTaken w → Supplied D B R w)
+    (past : R.Before (Supplied D B R) m) (here : Supplied D B R m)
     (reach : Reaches R.code R.env (Machine.start R.code) u) (step : stepAt R.code R.env u src = some m)
-    (inOrder : NoneTaken m) (free : ¬ Race u.trace) (order : HandlesInOrder u)
+    (free : ¬ Race u.trace) (order : HandlesInOrder u)
     (sound : SeparationSound J V den) (choice : PermittedChoice J V R.env) (values : StartArgsAreValues R.code)
     (covered : CoveredIn V den m) (positions : PositionReadsApart J V den)
     (sites : SitesFaithfulIn R.code J V den R.env m) (localRows : RowsStayLocalIn R.code R.env m)
     (tails : FirstFrameTailsIn R.code V R.env m) (names : CopiesUnnamedIn R.code R.env m) :
     ¬ Race m.trace ∧ HandlesInOrder m :=
-  have both := counts supplied (reach.tail step) inOrder
+  have both := counts past here
   PrefixInduction.orderStep reach step free order sound choice values covered positions sites localRows tails names
     both.1 both.2
 
