@@ -99,3 +99,26 @@ example {c : MemberCtx} {i : Nat} {p q : SPos} {states : HeldStates} {σ : HeldS
   spoiledAtNext checked atP written temp other go arrive
 
 end Probe.MemberOldValue
+
+namespace Probe.MemberOldValue
+open Kernel Kernel.MemberEntry
+
+/-- A temporary reading a cell must be justified at that very position,
+including the loop of each possible origin when comparing two statements. -/
+example {prm : RowParams} {src : Source} {s : SourceSite} (site : s ∈ sitesOf prm src)
+    {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember} (member : m ∈ s.solo)
+    {i : Nat} (listed : i < (s.cells prm src).length)
+    {p : SPos} (here : p ∈ m.positions f) {t e : Tree} {x : String}
+    (stmt : (s.ctx prm src f m).stmt? p = some t)
+    (save : (s.ctx prm src f m).assigned? p t = some (.binding x,e))
+    (other : (s.ctx prm src f m).isCell (.binding x) ≠ some i)
+    {a : FootAccess SitePlace} (read : a ∈ (s.ctx prm src f m).plainAccesses p t)
+    (kind : a.use = .cellRead i false) :
+    ∃ analysis origins, (s.ctx prm src f m).writes[i]? = some analysis ∧
+      analysis.get.origins.lookup (p,0) = some origins ∧
+      ((p,0) ∈ analysis.get.takenLater ∨
+        ∃ q ∈ analysis.get.takes, ∃ there, analysis.get.origins.lookup q = some there ∧
+          ∀ origin ∈ origins, origin ∈ there) :=
+  temporaryOrigins here stmt save other read kind (sitesOf_accumulates site fn member listed)
+
+end Probe.MemberOldValue
