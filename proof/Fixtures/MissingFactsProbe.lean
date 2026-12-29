@@ -6,9 +6,8 @@ import Fixtures.JoinRootsTesting
 /-!
 # What the model refuses of programs the specification accepts (#2113)
 
-A probe: it prints what the states judge of each reported program, so that the
-causes are known before the model changes. It always fails, to have its lines
-in the log, and is replaced by the checks of each change.
+The diagnostic groups separate formation, rejected obligations and missing
+content. The take checks compare the result with the last and earlier elements.
 -/
 
 namespace MissingFactsProbe
@@ -168,8 +167,11 @@ def taken : List String := [false, true].map fun two =>
   let pos := [if two then 4 else 3]
   s!"O7181 two {two}: seven {derivesAt (handed two) pos "x" 7} five {derivesAt (handed two) pos "x" 5} failures {(handed two).failures}"
 
-#eval show IO Unit from
-  throw (IO.userError ("probe\n" ++ "\n".intercalate (fragment ++ joins ++
-    windows.flatMap (fun p => [s!"{p.what}: {p.failures}", s!"  {reading p}"]) ++ taken)))
+#eval show IO Unit from do
+  for two in [false, true] do
+    let p := handed two
+    let pos := [if two then 4 else 3]
+    unless p.failures.isEmpty && derivesAt p pos "x" 7 && !derivesAt p pos "x" 5 do
+      throw (IO.userError ("take_back must give the last element: " ++ reprStr taken))
 
 end MissingFactsProbe
