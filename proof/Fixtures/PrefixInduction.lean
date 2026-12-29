@@ -28,7 +28,7 @@ theorem replay {ms : Nat → M} {n : Nat} (run : RunTo secondCaseLowered inputs 
   cases i with
   | zero =>
     rw [taken.1]
-    exact ⟨128, enumerated, rfl⟩
+    exact ⟨128, enumerated, visit_current.1⟩
   | succ i =>
     obtain ⟨s, step⟩ := taken.2 i (Nat.lt_succ_self i)
     have past : RunTo secondCaseLowered inputs seq i :=
@@ -37,7 +37,7 @@ theorem replay {ms : Nat → M} {n : Nat} (run : RunTo secondCaseLowered inputs 
     obtain ⟨fuel, ok, _⟩ := ih _ _ s reach step (.refl _) seq i past rfl
     cases fuel with
     | zero => rw [walk_zero] at ok; cases ok
-    | succ fuel => exact ⟨fuel, walk_step ok step, rfl⟩
+    | succ fuel => exact ⟨fuel, walk_step ok step, visit_current.1⟩
 
 theorem second {m : M} {xs : List M} (ex : Execution secondCaseLowered inputs (m :: xs)) (none : NoneTaken m) :
     follows m xs := by
