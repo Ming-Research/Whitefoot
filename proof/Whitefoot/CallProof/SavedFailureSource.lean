@@ -1014,6 +1014,85 @@ theorem startedSavedFailureAtomicExecution {Ty Q : Type} [DecidableEq Ty]
 
 #print axioms startedSavedFailureAtomicExecution
 
+/-- A non-atomic saving row can enter the whole join itself. Use the
+actual children and the subsequent execution to find the phase-9 row,
+including when the join or later releases are still pending. -/
+theorem startedSavedFailureJoinExecution {Ty Q : Type} [DecidableEq Ty]
+    (r : ReadBodies Ty) (cells : TypeCells Ty) (prm : RowParams) (src : Source)
+    {c : Started SiteCode} (base : c.code.base = ⟨src, r.params cells prm⟩)
+    {env : Env} {m saved last : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
+    {fn : SourceFn} {pi : PosInfo} {v : Owned} {mid out : Store} {events added : List RowEvent}
+    {a : Access} {sources : List StepSource}
+    {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
+    {nodeOf : NodeMap SourcePt Ty} {val : Machine SourcePt → Frame SourcePt → Valuation}
+    (facts : ∀ u, Reaches c env (Machine.start c) u → MemberFacts c env J V den T u)
+    (realized : RowsRealizeAt c env cells pr prog nodeOf val m)
+    (rows : ∀ u, Reaches c env (Machine.start c) u → RowsStayLocalIn c env u)
+    (readerNames : ReaderNames c.code.base.params c.code.base.source) (caller : c.start.CallerPlain)
+    (names : FnNames fn) (context : st.member = false) (plain : f.point.caller = none)
+    (found : src.fn? f.point.fn = some fn) (pos : posInfo fn f.point.pos = some pi) (kind : pi.stmt.prod = "let_stmt")
+    (noMove : partMove? pi.scope pi.stmt = none) (one : fn.results.length = 1) (ty : Ty)
+    (copies : (r.params cells prm).copyResult fn 0 = some (cells.copy ty)) :
+    let q := Place.binding f.act (hiddenName "ret0" f.point.pos)
+    let ctl := Control.join { f.point with phase := 9 }
+    RunningFrame c env m s st f → stepAt c env m (.strand s) = some saved →
+    RowPrefix st.reach (Code.rowAt c f.point f.act) m.store (.write q (.owned v) (.finish ctl)) mid events →
+    RowAdvance st.reach (.write q (.owned v) (.finish ctl)) mid a added (.finish ctl) out →
+    Confluence.Path (stepAt c env) saved sources last →
+    (∀ root h, m.store.root? root = some h → ∀ p ∈ h.places, p.overlaps q = false) ∧
+    (∀ i ∈ f.children, ∃ child, saved.strand? i = some child ∧ child.member = false ∧ child.resultTo = none) ∧
+    ((ResultUntouched c env saved sources last q ∧ last.store.get? q = some (.owned v)) ∨
+      ∃ pre post ready after sink y host, sources = pre ++ .strand s :: post ∧
+        Confluence.Path (stepAt c env) saved pre ready ∧ ResultUntouched c env saved pre ready q ∧
+        stepAt c env ready (.strand s) = some after ∧ Confluence.Path (stepAt c env) after post last ∧
+        ready.strand? s = some y ∧
+        (∃ store evs, execRow y.reach (Code.rowAt c sink f.act) ready.store [] = .ok store evs (.ret [v])) ∧
+        CallerReceives host f v after) := by
+  intro q ctl run save cut write path
+  have state := (SerialJoins.preserves (facts m run.1) run.2.1).state ⟨run.1, .refl _⟩
+  have straight := ((state.get run.2.2.1).within context).2
+  have refs := (savedFailureSourceReferences readerNames caller run.1 (rows m run.1) f.act f.point.pos).1
+  obtain ⟨_, _, _, _, unbound, _⟩ := realized s st f run
+  have children := SerialChildren.contexts (facts m run.1) run.2.1 s st run.2.2.1 f (by
+    obtain ⟨rest, frames⟩ := run.2.2.2.2.2
+    rw [frames]
+    exact List.mem_cons_self)
+  have evaluation : execRow st.reach (Code.rowAt c f.point f.act) m.store [] =
+      .ok out (events ++ added) ctl := (runsAtCut cut).trans (write.runs events)
+  obtain ⟨waiting, there, frames, mode, _, empty, childRecords⟩ :=
+    savedFailureJoinEntry run save evaluation unbound children
+  have stored := savedFailureWritten run save cut write (.inr (.inr ⟨_, rfl⟩))
+  rw [Strand.reached_nil straight] at stored
+  have savedReach := run.1.tail save
+  have root : q.root = .binding f.act (hiddenName "ret0" f.point.pos) := rfl
+  refine ⟨refs, childRecords, ?_⟩
+  rcases savedFailureUntilJoinReturnRow (x := waiting) (f := { f with children := [] })
+      root savedReach there frames empty mode childRecords stored (startedForwardingStartArgsAreValues c) rows path with
+    kept | ⟨pre, post, ready, after, host, labels, prior, kept, held, running, step, later⟩
+  · exact .inl kept
+  · have past : Reaches c env m ready :=
+      ((Reaches.refl m).tail save).trans (reaches_iff_path.mpr ⟨pre, prior⟩)
+    obtain ⟨x, here, same⟩ := HandleOrder.member_kept run.1 past s st run.2.2.1
+    have member : host.member = false :=
+      (congrArg Strand.member (Option.some.inj (running.2.2.1.symm.trans here))).trans (same.trans context)
+    have atReady := (SerialJoins.preserves (facts ready running.1) running.2.1).state ⟨running.1, .refl _⟩
+    have hostStraight := ((atReady.get running.2.2.1).within member).2
+    have returns := startedSavedFailureReturn r cells prm src base (f := { f with children := [], point := { f.point with phase := 9 } })
+      ty names hostStraight plain found pos kind noMove rfl one copies running step
+      (by rwa [Strand.reached_nil hostStraight]) rows later
+    rw [Strand.reached_nil hostStraight] at returns
+    rcases returns with
+      ⟨untouched, held'⟩ | ⟨pre', post', takeReady, returned, sink, y, localLabels, localPath, untouched, take, rest,
+        foundY, eval, receives⟩
+    · rw [labels]
+      exact .inl ⟨resultUntouchedAppend prior (.cons _ _ _ _ _ step later) kept untouched, held'⟩
+    · exact .inr ⟨pre ++ pre', post', takeReady, returned, sink, y, host,
+        by simp [labels, localLabels, List.append_assoc], prior.append localPath,
+        resultUntouchedAppend prior localPath kept untouched, take, rest, foundY, eval, receives⟩
+
+#print axioms startedSavedFailureJoinExecution
+
 /-- Follow the actual edge out of the atomic statement when its function
 does not start a whole context. Its continuation is phase 9, and the prefix
 may stop during the edge's cleanup without taking the phase-9 row. -/
