@@ -287,4 +287,20 @@ theorem scopeFromBodies {Ty : Type} [DecidableEq Ty]
   MemberEntry.scopeRoots (MemberEntry.bodyReleases (prm := code.code.base.params)
     bodies tc release remaining) path
 
+/-- A first return cannot carry a source function's results. If its
+store changed, the row was handing back the member's references. -/
+theorem firstReturn {code : Started SiteCode} {Q : Type} {J : Judges Q}
+    {env : Env} {views : SourcePt → SiteView Q} {ty : SourceTyping}
+    {m u b : Machine SourcePt} {s y : StrandId} {k : MemberKey}
+    {child : Strand SourcePt} {f : Frame SourcePt}
+    (edge : Edge code env J views m u b s y k)
+    (checks : WaitPoints.Checks code.code ty) (tells : ViewsTellWaits code.code views)
+    (lookup : b.strand? y = some child) (frames : child.frames = [f])
+    {vs : List Owned} {t : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) b.store
+      (.finish (.ret vs)) t events) :
+    vs = [] ∧ (t = b.store ∨ ∃ w : MemberAt, f.point.caller = some (.member w) ∧
+      Code.rowAt code f.point f.act = w.handBack f.act) :=
+  edge.returnShape checks tells lookup frames path
+
 end Probe.FirstLaunch
