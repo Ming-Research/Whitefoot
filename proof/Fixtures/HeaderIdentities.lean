@@ -307,3 +307,94 @@ def tested : Cx :=
 #guard !ObligationProblem.derives entering (.defined .headerInvariant 0 (deref "absent"))
 
 end HeaderIdentity
+
+namespace HeaderIdentity
+open Kernel RelProbe StateProbe StateCounter
+
+/-! ## The index above a saved tail stays paired on return. -/
+namespace Opened
+
+def savedLoc : HeaderLoc := { root, steps := [.place (.index "*")], cover := true }
+def savedInfo := { info with summaries := [("r", [savedLoc])] }
+
+#guard
+  let first := publish seed (visit 0) (val (visit 0) [("state0", data)])
+  let second := savedInfo.atArrival seed back (visit 1) first (savedInfo.indexValues back first)
+  let st := headerSummaries seed savedInfo
+  let i := Element.subscript (root := .state "cell")
+  let t := savedInfo.target (headerBases seed savedInfo) "r" savedLoc
+  t.capture == .saved savedLoc && t.path.subscripts.length == 1 &&
+    summaryAgreement cx seed savedInfo second (visit 1) &&
+    identityVal (heads 0) st second (fun _ => 9) i == 1 &&
+    identityVal (heads 0) st second (fun _ => 9) i != identityVal (heads 0) published first (fun _ => 9) i &&
+    contentIn (evalAll cx second st) (savedInfo.choiceName "r" root) == (visit 1).store.get? (pl "r")
+
+end Opened
+
+-- Keep the actual field in the name even though both steps pass the field tag.
+def fieldIndex (f : String) :=
+  (Element.loop.indexPath "r" "xs" [.field f, .index "*"]).subscripts
+
+#guard (fieldIndex "lo").length == 1 && fieldIndex "lo" != fieldIndex "hi"
+
+#guard
+  let a := Fields.visit "x" 0
+  let b := Fields.visit "y" 1
+  let first := Fields.info.withSummaries Fields.seed a (val a [])
+  let second := Fields.info.withSummaries Fields.back b first
+  let old := Fields.info.choiceName "r" "x"
+  let new := Fields.info.choiceName "r" "y"
+  let wrong := second.supply [(old, b.store.get? (pl "r")), (new, none)]
+  first.own old == a.store.get? (pl "r") && second.own new == b.store.get? (pl "r") &&
+    (second.own old).isNone && !summaryAgreement cx Fields.seed Fields.info wrong b
+
+/-! ## A ring and a captured range give different orders. -/
+def layoutCheck : Bool :=
+  let p := pl "xs"
+  let s := storeOf [("xs", .owned (OwnFixture.storage 2 2 1 [some (u 2), some (u 3)]))]
+  let atSlot := fun i => p.below [Layout.slots, i]
+  let ring := StepR.index "Ring<u64>" 0
+  let array := StepR.index "Array<u64>" 0
+  let elems := Sel.elems p.run [atSlot 1, atSlot 0]
+  let atIndex := fun i => formationStep OwnFixture.cells (fun _ => i) s
+  let typed := fun step => RowEdit.slotBase OwnFixture.cells s (fun _ => some "Ring<u64>") (.one p) step
+  atIndex 1 (.one p) ring == some (.one (atSlot 0)) &&
+    atIndex 1 (.one p) array != some (.one (atSlot 0)) && typed ring && !typed array &&
+    (atIndex 2 (.one p) ring).isNone && atIndex 0 elems array == some (.one (atSlot 1)) &&
+    (atIndex 2 elems array).isNone
+
+#guard layoutCheck
+
+-- A vacant final field still has a place. It cannot supply a further part.
+#guard
+  let pair := Owned.agg false 0 (Parts.ofList [some (u 1), none])
+  let s := storeOf [("x", .owned pair)]
+  let atPath := selectedPlace cx s (fun _ => none) T.pair (.ref (pl "x"))
+  atPath [.field "hi"] == some ((pl "x").below [1]) && (atPath [.field "hi", .field "lo"]).isNone
+
+/-! ## A path through an inner backedge contributes to the outer summary.
+The inner continuation is numbered after the outer one (#2283). -/
+namespace Outer
+open OwnFixture (nd B at_)
+
+def nested : Body String :=
+  { locals := [("xs", "Array<u64>", .own), ("y", "u64", .own), ("r", "u64", .ref),
+      ("i", "u64", .own), ("more", "bool", .own)]
+    syms := [(7, "i")]
+    nodes := [
+      nd [.init "xs" (.leaf (OwnFixture.lit (.fullArray [u 2, u 3]))),
+          .init "y" (.leaf (OwnFixture.lit (u 4))), .init "i" (.leaf (OwnFixture.lit (u 0))),
+          .init "more" (.leaf (OwnFixture.lit (.int 1 false 1))), .formRef "r" (B "y")] [1],
+      nd [] [2], nd [.branch (B "more")] [3, 4], nd [.scopeExit []] [] (some 1),
+      nd [.formRef "r" (at_ "xs" [.index "Array<u64>" 7])] [5], nd [.scopeExit []] [] (some 2)] }
+
+def outerPath := (at_ "xs" [.index "Array<u64>" 7]).atHeader 1 "r"
+
+#guard
+  let pass := analyzeBody OwnFixture.cells (fun _ _ => true) nested
+  pass.converged && ((pass.pass.ins[1]?).bind id).any fun a =>
+    a.holders.any fun g => g.name == "r" && HeaderPaths.required (reboundAt nested 1) g &&
+      g.targets.contains (.path outerPath) && g.targets.contains (.path (B "y"))
+
+end Outer
+end HeaderIdentity

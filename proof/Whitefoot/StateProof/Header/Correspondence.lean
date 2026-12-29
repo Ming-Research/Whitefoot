@@ -44,10 +44,14 @@ theorem recorded_prefix {d : HeaderLoc} {r : String} {t : RefTarget}
 /-- The placement and storage facts are local to the actual plain choice.
 For a saved path the state retains the reference itself. -/
 def LocalFacts (tc : TypeCells T) (own : σ.Ty → Option T) (rt : Root → Option T)
-    (S : State σ) (a : ArrivalAt σ) (w : SValuation) (act : ActId) (g : Holder T) : Prop :=
-  ∀ loc ∈ g.targets, ∀ (t : RefTarget) x ty, t.capture = .plain → loc.known.root.isRootOf S t.root = true →
-    a.store.get? (Place.binding act g.name) = some x → targetAt σ S w a.store t x ty = true →
-    Placed S a w act t.root loc.known.root ∧ FitsRoot tc own rt S a w act loc.known.root t
+    (E : State σ) (h : HeaderInfo) (j : Nat) (a : ArrivalAt σ) (w : SValuation)
+    (act : ActId) (g : Holder T) : Prop :=
+  let S := headerSummaries E h
+  ∀ ls, (g.name, ls) ∈ h.summaries → ∀ d ∈ ls, d.plain = true →
+    ∀ loc ∈ g.targets, Matches tc own S j g.name d loc →
+      let t := h.target (headerBases E h) g.name d
+      (S.targetsOf S.nodes.length (h.summaryName g.name)).filter (RefTarget.selected w (evalAll σ w S)) = [t] →
+      Placed S a w act t.root loc.known.root ∧ FitsRoot tc own rt S a w act loc.known.root t
 
 /-- The state valuation w selects the target. The particular valuation
 w₀ additionally records the incoming offsets, even above a saved tail. -/
@@ -58,7 +62,7 @@ def Corresponds (tc : TypeCells T) (own : σ.Ty → Option T) (rt : Root → Opt
   ∀ g ∈ input.holders, required (reboundAt b j) g = true →
     a.place g.name = some (Place.binding act g.name) →
     σ.refValid a.history (Place.binding act g.name).root = true →
-    LocalFacts tc own rt S a w act g →
+    LocalFacts tc own rt E h j a w act g →
     ∃ ls d t x ty loc, (g.name, ls) ∈ h.summaries ∧ d ∈ ls ∧
       incomingTargets I v g.name = [t] ∧ d.describes t = true ∧ d.root = t.root ∧
       loc ∈ g.targets ∧ Matches tc own S j g.name d loc ∧
@@ -95,7 +99,7 @@ theorem correspondence (read : Reading tc own b pr j heads E I h input) (slots :
   intro plain
   let u := h.target (headerBases E h) g.name d
   have cap : u.capture = .plain := by simp [u, HeaderInfo.target, plain]
-  obtain ⟨placed, fit⟩ := facts loc member u x ty cap m.root stored hat
+  obtain ⟨placed, fit⟩ := facts ls hr d hl plain loc member m pick
   obtain ⟨base, ps, ht, _, sp, full, _, names⟩ := paired
   rw [full plain] at sp names
   have exactPath := m.form
