@@ -21,6 +21,7 @@ import Fixtures.FirstCaseStates
 import Whitefoot.RootPlaces
 import Whitefoot.OverlapCase
 import Whitefoot.SecondCase
+import Whitefoot.ThirdCase
 import Whitefoot.DescribeStatements
 import RunChecks.Chapter9
 import RunChecks.Ownership
@@ -2314,6 +2315,15 @@ def main : IO UInt32 := do
       s!"the state monitor ran {monitored} cases, not the {runCases + acceptCases} run and accept cases run"
   problems := problems ++
     (recordProblems (← IO.FS.readFile "monitor-totals.txt") records).toArray
+  let heapFile := "../tests/programs/heap_run.wf"
+  let heapBytes := (← IO.FS.readBinFile heapFile).toList.map (·.toNat)
+  if heapBytes != thirdCaseBytes then
+    problems := problems.push s!"{heapFile}: bytes differ from thirdCaseBytes"
+  match judgeRecord .source heapBytes with
+  | .derived tree _ =>
+    unless Tree.same tree thirdCaseTree do
+      problems := problems.push s!"{heapFile}: derived tree differs from thirdCaseTree"
+  | _ => problems := problems.push s!"{heapFile}: the syntactic stages reject it"
   -- The first concurrent case (`Whitefoot/FirstCase.lean`): the file's bytes
   -- are the statement's literal bytes, the tree the syntactic stages derive
   -- from them its literal tree, and its code ends with status 0.
