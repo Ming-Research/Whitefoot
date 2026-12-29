@@ -59,7 +59,7 @@ theorem FrameRules.extend (rules : FrameRules Q) {ms : Nat → Machine P} {ss : 
   rcases Nat.lt_or_eq_of_le le with earlier | rfl
   · exact old.arrivals j (Nat.le_of_lt_succ earlier)
   have here := old.arrivals i (Nat.le_refl _)
-  have entry := rules.entries (ms (i + 1))
+  have entry : Q.EntryNodes (ms (i + 1)) := rules.entries (ms (i + 1))
   by_cases host : ss i = .terminate
   · exact here.terminate rules.checks row facts edge entry taken host
   obtain ⟨inv, live⟩ := here.nextLive taken
@@ -102,7 +102,7 @@ theorem readerLanding (h : StaticPremises w permits src env start received)
     (frames : FramesOn (w.realized src env start received) (ms n) (prior ms n)) :
     LandsOn w permits src env start received ms ss n :=
   ⟨h, frames ms ss n path rfl rfl, fun u _ => plain u,
-    fun i le => ranges _ (path.cut le).reaches⟩
+    fun _ le => ranges _ (path.cut le).reaches⟩
 
 #print axioms framesFromPast
 #print axioms readerLanding
