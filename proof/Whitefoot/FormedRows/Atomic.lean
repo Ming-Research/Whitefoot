@@ -49,7 +49,7 @@ private theorem guard_expr {ks : List Tree} (h : Within fuel (.node "atomic_stmt
     obtain ⟨es, _, rfl, done⟩ := seq_ref more
     cases inv_seqNil done
     have text : (t.text == "when") = true := sat
-    simp [test, Tree.isLeafOf, text] at found
+    simp [Tree.isLeafOf, text] at found
     subst g
     exact (h.child (r := "expr") (js := es) (List.mem_append_right _ (by simp))).expression
 
