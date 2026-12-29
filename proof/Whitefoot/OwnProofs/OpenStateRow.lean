@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.OpenStateShaped
+import Whitefoot.OwnProofs.RowBoundary
 import Whitefoot.OwnProofs.RowControl
 import Whitefoot.OwnProofs.CallAccess
 
@@ -365,7 +366,7 @@ theorem call_fit (d : RowRun C P Ty) (quiet : d.node.beginsAtomic = false)
     · rw [← same]
       exact before
     · have yes : taken := ⟨p, f, args, writes, eq, consumed⟩
-      have only : holes = [x.access.place] := by simp only [holes, if_pos yes, pending]
+      have only : holes = [x.access.place] := by simp only [holes, ite_eq_left yes, pending]
       rw [only] at before ⊢
       exact take_fit d take (by rw [accessRootTypes d quiet x]; exact root) before
     · obtain ⟨y, binding⟩ := argument_root d last member take
@@ -373,8 +374,79 @@ theorem call_fit (d : RowRun C P Ty) (quiet : d.node.beginsAtomic = false)
         (fun _ => by rw [binding]; intro eq; cases eq))) before
   by_cases yes : taken
   · obtain ⟨p, f, args, writes, eq, consumed⟩ := id yes
-    exact .inr ⟨p, f, args, writes, by simp [last, eq], consumed, by simpa only [holes, if_pos yes] using final⟩
-  · exact .inl (by simpa only [holes, if_neg yes] using final)
+    exact .inr ⟨p, f, args, writes, by simp [last, eq], consumed, by simpa only [holes, ite_eq_left yes] using final⟩
+  · exact .inl (by simpa only [holes, ite_eq_right yes] using final)
+
+/-- For the remaining events, a non-read access is a binding write,
+a decision word, or a move from an own-mode operand. None changes a
+statement state, even when an earlier event of the node did. -/
+theorem other_final (d : RowRun C P Ty) {pre : List (Ev Ty)} {e : Ev Ty}
+    (last : d.node.evs = pre ++ [e])
+    (na : ∀ p src, e ≠ .assign p src) (nu : ∀ p f args ws, e ≠ .update p f args ws)
+    (ns : ∀ p q, e ≠ .swap p q) (np : ∀ b x, e ≠ .pop b x)
+    {s : Store} {prior : List RowEvent} (cut : d.boundary pre s prior) (o : ObjId) :
+    d.store.root? (.state o) = s.root? (.state o) := by
+  have clean := event_not_rejected d.runs.1.1 d.nodeAtRow pre e _ (d.whole_split last)
+  rw [← (d.capturePositions pre).2.2.1] at clean
+  have good := RowEdit.prefix_good (d := d) cut.1
+  have count := (d.position_of_boundary _ _ _ cut).2.1
+  obtain ⟨_, n, _, path, _⟩ := cut
+  obtain ⟨_, _, _, done, _⟩ := d.finalBoundary
+  have le := RowShares.accesses_le d pre [e]
+  rw [← last, (d.capturePositions d.node.evs).2.1, ← d.access_count, count] at le
+  refine RowBoundary.segment d (Q := fun u _ => u.root? (.state o) = s.root? (.state o))
+    path rfl done ?_ le (Nat.le_refl _)
+  intro x lo _ before
+  refine (RowOperands.advance_root x.advance _ ?_).trans before
+  intro nr state
+  obtain ⟨pre', e', sa, pos⟩ := x.positions.1
+  have matched := (x.positions.2 _ _ _ pos).2.1
+  have nonread : sa.kind ≠ .read := fun rd => nr ((matched_kind matched).1.trans rd)
+  have index := RowAccess.static_at pos
+  rw [n] at lo
+  rw [last, (d.capturePositions pre).2.2.2, nodeAccessesFrom, nodeAccessesFrom,
+    List.append_nil, List.getElem?_append_right lo, (d.capturePositions pre).1] at index
+  have mem := List.mem_of_getElem? index
+  cases place : sa.place with
+  | none =>
+    have off : x.access.atWord = false := Access.off_word fun _ eq => by rw [state] at eq; cases eq
+    obtain ⟨_, l, hl, concrete⟩ := RowOwners.match_loc matched (matched_off matched off)
+    obtain ⟨y, rfl⟩ := RowKept.bound_event d.context _ pre.length e sa mem place nonread l hl
+    rw [RowOperands.bindingLoc_place concrete] at state
+    cases state
+  | some p =>
+    have moved := RowShares.moved_event d.context _ pre.length e na nu ns np sa mem nonread p place
+    have ok := Occupancy.moved_operands_ok d.context _ good.liveNodup e clean p moved
+    rcases RowOperands.consume_none ok with ⟨y, owner⟩ | ⟨z, root⟩
+    · have locs := RowShares.placed_other d.context _ pre.length e na np sa mem nonread p place
+      obtain ⟨binding, _, plain⟩ := RowOperands.ownRoot_some owner
+      rw [RowShape.path_root matched (locs.trans (RowEditEvents.resolve_own owner)) binding plain] at state
+      cases state
+    · exact RowOperands.place_not_state d (by rw [last]; simp : e ∈ d.node.evs)
+        (RowKeyEdits.operand_place moved) z root
+
+/-- Only assignment, swap and pop need the boundary's source and
+selection proofs to type a final replacement. -/
+def Replaces (e : Ev Ty) : Prop :=
+  (∃ p src, e = .assign p src) ∨ (∃ p q, e = .swap p q) ∨ ∃ p x, e = .pop p x
+
+theorem final_event (d : RowRun C P Ty) (quiet : d.node.beginsAtomic = false)
+    {pre : List (Ev Ty)} {e : Ev Ty} (last : d.node.evs = pre ++ [e])
+    {s : Store} {prior : List RowEvent} (cut : d.boundary pre s prior)
+    {t : Ty} {o : ObjId} (root : d.R.rootTy d.st.frames d.m.store (.state o) = some t)
+    (whole : holdsFitExcept d.R.tc s t ⟨.state o, []⟩ [] = true)
+    (replace : Replaces e → holdsFitExcept d.R.tc d.store t ⟨.state o, []⟩ [] = true) :
+    Leaves d t o := by
+  by_cases edit : Replaces e
+  · exact .inl (replace edit)
+  by_cases update : ∃ p f args ws, e = .update p f args ws
+  · obtain ⟨p, f, args, ws, rfl⟩ := update
+    exact call_fit d quiet last (fn := f) (ws := ws) rfl cut root whole
+  have same := other_final d last (fun p src eq => edit (.inl ⟨p, src, eq⟩))
+    (fun p f args ws eq => update ⟨p, f, args, ws, eq⟩)
+    (fun p q eq => edit (.inr (.inl ⟨p, q, eq⟩)))
+    (fun p x eq => edit (.inr (.inr ⟨p, x, eq⟩))) cut o
+  exact .inl (FitEdit.fit_of_same (RowOperands.get_congr same) whole)
 
 /-- No begin can occur in a node with an open statement. -/
 private theorem noBegin (d : RowWhole C P Ty) {x : String} (opened : d.b.openBinder d.j = some x) :
@@ -394,13 +466,10 @@ private theorem noBegin (d : RowWhole C P Ty) {x : String} (opened : d.b.openBin
 and handback use entry fit directly. -/
 theorem assemble (d : RowWhole C P Ty) (fit : d.R.OpenFit d.m)
     (types : StatementBindings.BindersTyped d.R d.m)
-    (edited : d.node.beginsAtomic = false → ∀ x t o, x ∈ d.b.openBinders d.j →
-      d.b.decl? x = some (t, .ref) →
-      boundState d.m.store d.f.act x = some ⟨.state o, []⟩ →
-      d.R.rootTy d.st.frames d.m.store (.state o) = some t →
-      holdsFitExcept d.R.tc d.m.store t ⟨.state o, []⟩ [] = true →
-      (∃ a : RowAccess d.toRowRun, a.access.kind ≠ .read ∧ a.access.place.root = .state o) →
-      Leaves d.toRowRun t o) :
+    (boundaries : d.node.beginsAtomic = false → ∀ pre e s prior,
+      d.node.evs = pre ++ [e] → d.boundary pre s prior →
+      RowShape.WholeBoundary d.toRowRun pre s ∧
+      (Replaces e → RowShape.WholeBoundary d.toRowRun (pre ++ [e]) d.store)) :
     openStateFit d.context d.m.store d.store d.f.act d.node d.ctl = true := by
   by_cases ends : ∃ n, d.ctl = .atomicEnd n
   · obtain ⟨n, eq⟩ := ends
@@ -420,7 +489,17 @@ theorem assemble (d : RowWhole C P Ty) (fit : d.R.OpenFit d.m)
     have after : Leaves d.toRowRun t o := by
       by_cases changed : ∃ a : RowAccess d.toRowRun,
           a.access.kind ≠ .read ∧ a.access.place.root = .state o
-      · exact edited (noBegin d opened) y t o mem decl bound (rootType d types mem decl bound) whole changed
+      · have quiet := noBegin d opened
+        rcases List.eq_nil_or_concat d.node.evs with empty | ⟨pre, e, last⟩
+        · obtain ⟨a, _⟩ := changed
+          have lt := RowFormedStep.access_index d.toRowRun a
+          rw [d.access_count, empty] at lt
+          exact False.elim (Nat.not_lt_zero _ lt)
+        rw [List.concat_eq_append] at last
+        obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨[e], last.symm⟩
+        obtain ⟨before, replace⟩ := boundaries quiet pre e s prior last cut
+        exact final_event d.toRowRun quiet last cut (rootType d types mem decl bound)
+          (before.2.2 y t _ mem decl bound) (fun h => (replace h).2.2 y t _ mem decl bound)
       · have same := unchanged d.toRowRun o (fun a wr eq => changed ⟨a, wr, eq⟩)
         exact .inl (FitEdit.fit_of_same (RowOperands.get_congr same) whole)
     rcases after with full | ⟨p, fn, args, ws, last, consumes, except⟩
