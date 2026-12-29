@@ -270,8 +270,9 @@ theorem host_wrote {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
         · exact shorter
       have wrote : e.store = hostWritten b.store
           ((writes.map strand.reached).zip (env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls)) := by
+        have made_store := produced_store made_
         rw [eq]
-        exact produced_store made_
+        exact made_store
       refine ⟨e, ?_⟩
       simp only [HostWrote, ↓reduceIte]
       exact ⟨b, l, st, n, inside, Nat.lt_of_succ_le size, there, mode, origin, made_, eq, wrote⟩
