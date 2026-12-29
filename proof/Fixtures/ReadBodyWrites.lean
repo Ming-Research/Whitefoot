@@ -1,5 +1,5 @@
 import Fixtures.ReadBodies
-import Whitefoot.ReadBodies.Life
+import Whitefoot.ReadBodies.Releases
 
 /-!
 # Writes over dead places, and liveness without the derivation (SET-1, OWN-17)
@@ -73,11 +73,31 @@ def liveAtReturn (answer : Bool) : List String × Option Bool × Option Bool :=
         let (fn, j) ← r.nodeAt "f" ([3], 0)
         let b ← r.prog[fn]?
         return (b, j)
-      ((checkOwnership inp.tc (fun _ _ _ => answer) r.prog).map (·.rule),
+      ((checkOwnership inp.tc (fun _ _ _ => answer) r.prog).map (·.rule) ++
+        (if !answer || programFormed inp.tc (fun _ _ _ => answer) r.prog then [] else ["unformed"]),
         at_.bind fun (b, j) => (((analyzeBody inp.tc (fun _ _ => answer) b).pass.ins[j]?).bind id).map (·.live.contains "s"),
         at_.bind fun (b, j) => (((lifeOf b).ins[j]?).bind id).map (·.live.contains "s"))
 
 #eval expectEq "liveness with the answer that the elements are apart" (liveAtReturn true) ([], some false, some false)
 #eval expectEq "liveness without it" ((liveAtReturn false).2) (some true, some false)
+
+/-- The actual release parameter on every scope exit of f. The owned
+arguments s and t have been consumed. Only j and i remain at return. -/
+def releaseEdges : Option (List (SPos × Nat × List String)) := do
+  let inp ← inputsOf apartElements
+  let r ← (readBodies inp).toOption
+  let b ← (r.parts.lookup "f").bind id
+  let prm := r.params inp.tc inp.prm
+  let act : ActId := ([], 0)
+  return b.points.flatMap fun ((pos, phase), j) =>
+    ((b.body.nodes[j]?).elim [] (·.evs)).filterMap fun
+      | .scopeExit scopes =>
+        let rs := prm.release { fn := "f", pos, phase } act scopes.flatten
+        some (pos, phase, rs.map fun (p, _) => match p.root with
+          | .binding _ x => x
+          | _ => "not a binding")
+      | _ => none
+
+#eval expectEq "releases after the update" releaseEdges (some [([1], 0, []), ([3], 0, ["j", "i"])])
 
 end Kernel.ReadBodies.Fixtures

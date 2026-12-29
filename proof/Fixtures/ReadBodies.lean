@@ -85,7 +85,7 @@ def firstDifferences : List String :=
         match (r.prog[fn']?).bind (·.nodes[j']?), (firstCaseBodies[fn]?).bind (·.nodes[j]?) with
         | some a, some b =>
           let edges := b.succ ++ b.back.toList
-          if fn' == fn && a.evs.map valueWritten == b.evs && a.counted == b.counted &&
+          if fn' == fn && a.evs == b.evs && a.reads == b.reads && a.counted == b.counted &&
               (a.succ ++ a.back.toList).map some == edges.map to && a.back.isSome == b.back.isSome then []
           else [s!"{pt.fn} {pt.pos} {pt.phase}: {reprStr a}"]
         | _, _ => ["a node outside its body"]
@@ -326,6 +326,7 @@ def capacityRead (ty : String) (viaRef : Bool) : Bool := Id.run do
   let place := if viaRef then "s^.cap" else "s.cap"
   let some inp := inputsOf ("fn f(s: " ++ arg ++ ") -> result: u64 " ++ effect ++ " { return " ++ place ++ "; }") | return false
   let .ok r := readBodies inp | return false
+  if !programFormed inp.tc (fun _ _ _ => true) r.prog then return false
   return r.prog.any fun b => b.nodes.any fun n => n.evs.any fun ev =>
     match ev with
     | .ret [.leaf (.use p .bare)] _ | .init _ (.leaf (.use p .bare)) =>

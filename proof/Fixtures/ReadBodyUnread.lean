@@ -75,7 +75,8 @@ def guardText : String := "\n".intercalate (
 def guardInputs : Option (Inputs String) := (FirstCaseProbe.sourceOf guardText).map fun src =>
   { firstInputs with src, sigs := firstInputs.sigs ++ [("is_set", { params := [("index", "u64", .own)], results := ["bool"] })] }
 
-#eval expectEq "a call in a guard" ((guardInputs.elim [] (listed guardText)).map (·.1)) ["guardCall"]
+#eval expectEq "a call in a guard" (guardInputs.elim [] (listed guardText))
+  [("guardCall", "atomic value = &cell when is_set(index: value^) {\n    set value^ = 2_u64;\n  }")]
 
 /-! ## A function without a signature -/
 

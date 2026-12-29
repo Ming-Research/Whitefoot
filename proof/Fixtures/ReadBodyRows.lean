@@ -90,6 +90,14 @@ def secondText : String := "\n".intercalate (secondCaseLines.filter fun l => !l.
 
 def programs : List (String × String) := [
   ("the second case", secondText),
+  ("a truth application", withMain "fn negate(x: Bool) -> result: Bool pure { return bnot(x); }"
+    "let a = 1_u64 < 2_u64; let b = negate(x: a);"),
+  ("an in-place update", withMain ("fn same(x: u64) -> result: u64 pure { return x; } " ++
+      "fn update(x: u64) -> result: u64 pure { set x = same(x: x); return x; }")
+    "let a = update(x: 5_u64);"),
+  ("a call in a result list", withMain ("fn same(x: u64) -> result: u64 pure { return x; } " ++
+      "fn pair(n: u64) -> (x: u64, y: u64) pure { return same(x: n), n; }")
+    "let (a, b) = pair(n: 3_u64);"),
   ("arithmetic", withMain "fn f(a: u64, b: u64) -> result: u64 pure { let c = a +wrap b; return c; }"
     "let x = f(a: 1_u64, b: 2_u64);"),
   ("conditionals", withMain ("fn f(a: u64) -> result: u64 pure { if a < 1_u64 { return 1_u64; } " ++
@@ -260,21 +268,21 @@ def countedText : Option (Inputs Ty) := (programs.lookup "a counted loop").bind 
 
 /-- Whether the run of a program differs from its bodies with every event
 changed. -/
-def differs (what : String) (change : Ev Ty → List (Ev Ty)) : Bool :=
+def differences (what : String) (change : Ev Ty → List (Ev Ty)) : List String :=
   match (programs.lookup what).bind fun t => inputsFrom (headText ++ t) with
-  | none => false
+  | none => ["unread"]
   | some inp => match readBodies inp with
-    | .error _ => false
+    | .error _ => ["unread"]
     | .ok r =>
       let prog := r.prog.map fun b => { b with nodes := b.nodes.map fun n => { n with evs := n.evs.flatMap change } }
-      !(runDifferences (.int 64 false) inp { r with prog }).isEmpty
+      runDifferences (.int 64 false) inp { r with prog }
 
-#guard !differs "arithmetic" fun e => [e]
+#guard (differences "arithmetic" fun e => [e]).isEmpty
 -- the arguments of a call in the other order
-#guard differs "a call of two bindings" fun
+#eval expectNone "swapped arguments" <| differences "a call of two bindings" fun
   | .call f args ws dests t => [.call f args.reverse ws dests t]
   | e => [e]
 -- a scope exit left out
-#guard differs "conditionals" fun e => if e.isScopeExit then [] else [e]
+#eval expectNone "dropped exit" <| differences "conditionals" fun e => if e.isScopeExit then [] else [e]
 
 end Kernel.ReadBodies.Fixtures
