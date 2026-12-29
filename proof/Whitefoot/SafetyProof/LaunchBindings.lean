@@ -48,13 +48,13 @@ private theorem startValid (m : Machine P) (s o : StrandId) (site : Nat) (cs : L
   let e : Event := { strand := s, kind := .start child, origin := n.originOf s }
   unfold startNext
   rw [DescribeProof.emit_after _ (show n.record = true from on)]
-  apply bindEvents_valid _ _ _ _ _ on
+  apply bindEvents_valid ({ n with trace := n.trace.push e } : Machine P) s (child, 0) args root on
   refine old.imp_left ?_
   intro valid
   obtain ⟨i, ts, base, bound⟩ : ∃ i ts base, lastBind m.trace root = some (i, ts, base) := by
     cases h : lastBind m.trace root with
     | none => simp [refValid, refValidWith, h] at valid
-    | some a => exact ⟨a.1, a.2.1, a.2.2, h⟩
+    | some a => exact ⟨a.1, a.2.1, a.2.2, rfl⟩
   obtain ⟨same, quiet, calm⟩ := ConsumeKeeps.inert_step (R := root) (t := m.trace) (e := e)
     (show ConsumeKeeps.InertKind e.kind from trivial)
   exact Creation.valid_push bound valid e same (fun _ h => by rw [quiet] at h; cases h) (calm ts base)
@@ -75,7 +75,7 @@ theorem batchValid (m : Machine P) (s o : StrandId) (site : Nat) (cs : List Cell
     let n := startNext m s o site cs r k pt args
     have recOn : n.record = true := by
       unfold n startNext
-      rw [Machine.emit, if_pos (show (startBase m s o site cs r k pt args).record = true from on)]
+      rw [Machine.emit, ite_eq_left (show (startBase m s o site cs r k pt args).record = true from on)]
       exact on
     obtain ⟨keep, later⟩ := ih n (k+1) recOn
     refine ⟨fun root hv => keep _ (startValid m s o site cs r k pt args on root (.inl hv)), ?_⟩
@@ -138,6 +138,7 @@ theorem directRemoval (c : Ctx Ty) (a : AState Ty) (x : RPlace Ty) (w : Ty)
     h ∉ (endWindowRefs c a x w (callKeeps c a .removes)).holders := by
   intro mem
   have keep := (windowSurvival c a x w _ h ok mem).2 xl atWindow t target inside
-  simp [callKeeps, direct] at keep
+  simp [callKeeps] at keep
+  exact keep.1.1 (by simpa using direct)
 
 end Kernel.MemberEntry

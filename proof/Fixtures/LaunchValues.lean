@@ -14,7 +14,9 @@ example {P : Type} (m : Machine P) (s o : StrandId) (r : StrandReach)
     refValid (startMembers m s o 3 [] r 7
       [(pt, [("r", Held.range base [])]), (pt, [("r", Held.ref p)])]).1.trace
       (.binding (o ++ [(m.counts o).started], 0) "r") = true := by
-  exact batchArgument m s o 3 [] r 7 _ recOn 0 _ rfl "r" (.range base []) [] (by simp) rfl
+  exact batchArgument m s o 3 [] r 7
+    [(pt, [("r", Held.range base [])]), (pt, [("r", Held.ref p)])] recOn 0
+    (pt, [("r", Held.range base [])]) rfl "r" (.range base []) [] (by simp) rfl
 
 example {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (a : AState Ty) (w : Ty)
     (x : RPlace Ty) (xl t : Loc Ty) (h : Holder Ty)
@@ -51,3 +53,42 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
   launchValues w accepts trusted run L past
 
 end Probe.LaunchValues
+
+namespace Probe.MemberEntryCase
+open Kernel Probe.Concurrency
+
+private def deniedAt (o : StrandId) : Views Path' :=
+  fun origin n => if origin == o then .run (outerView true true) else sites.view origin n
+
+example : (deniedAt [] b 0).permits judge = true ∧
+    ¬ PermittedChoice judge (deniedAt []) takeAll := by
+  refine ⟨by decide +kernel, fun allowed => ?_⟩
+  exact (show (deniedAt [] [] 0).permits judge ≠ true by decide +kernel) (allowed [] 0 rfl)
+
+example : (deniedAt b [] 0).permits judge = true ∧
+    ¬ PermittedChoice judge (deniedAt b) takeAll := by
+  refine ⟨by decide +kernel, fun allowed => ?_⟩
+  exact (show (deniedAt b b 0).permits judge ≠ true by decide +kernel) (allowed b 0 rfl)
+
+private def holder : Root := .binding ([], 0) "selection"
+private def copied : Root := .binding ([1], 0) "selection"
+private def emptySelection := Held.range w.run []
+private def bindEmpty (r : Root) : Event :=
+  { strand := [], origin := [], kind := .refBind r [] emptySelection.support }
+private def wholeWrite : Event :=
+  { strand := [], origin := [], kind := .access { kind := .write, place := w } }
+
+example : refValid #[bindEmpty holder] holder = true ∧
+    refValid #[bindEmpty holder, wholeWrite] holder = false ∧
+    refValid #[bindEmpty holder, wholeWrite, bindEmpty copied] copied = true ∧
+    refValid #[bindEmpty holder, wholeWrite, bindEmpty copied] holder = false ∧
+    refValid #[bindEmpty holder, wholeWrite, bindEmpty holder] holder = true ∧
+    refValid #[{ strand := [], origin := [], kind := .refBind holder [w] (Held.ref w).support },
+      wholeWrite] holder = true ∧
+    emptySelection.support.endedBy (.other (fun _ => true)) = false := by decide +kernel
+
+example : (2 : Int) + (2 : Nat) = 4 ∧ (2 : Int) + (2 : Nat) ≠ 2 ∧
+    ¬ 3 < ((5 : Int) - 2).toNat ∧ ((2 : Int) - 2).toNat = 0 ∧
+    ((1 : Int) - 2).toNat = 0 := by decide
+
+end Probe.MemberEntryCase

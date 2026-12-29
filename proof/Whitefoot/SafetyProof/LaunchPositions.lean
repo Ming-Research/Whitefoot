@@ -105,4 +105,55 @@ theorem installedIteration (L : MemberLaunch code env ms p j st g es cs q y k)
   obtain ⟨index, args⟩ := iterationAt fn info loop saved row k.index L.index
   exact ⟨installedLast L [] _ _ _ args distinct plain, indexedBounds _ _ _ low high index⟩
 
+theorem runAt (L : MemberLaunch code env ms p j st g es cs q y k)
+    {s : SourceSite} (site : code.code.siteAt g.point = some s) (form : s.form = .run) :
+    ∃ f pos, code.code.base.source.fn? s.fn = some f ∧ s.positions[k.index]? = some pos ∧
+      siteMember code.code.base.params code.code.base.source s f g.point.inside g.act
+        g.point.refs pos = .ok (es[k.index]'L.index) := by
+  obtain ⟨s', atSite, ⟨f, fn, made⟩, _, _⟩ := sourceLaunchRow L
+  obtain rfl := Option.some.inj (atSite.symm.trans site)
+  rw [form] at made
+  obtain ⟨pos, atPos, member⟩ := mappedAt (xs := s'.positions)
+    (f := siteMember code.code.base.params code.code.base.source s' f g.point.inside g.act g.point.refs)
+    made k.index L.index
+  exact ⟨f, pos, fn, atPos, member⟩
+
+theorem homes (w : MemberAt) (act : ActId) (x : String) :
+    (w.keeps x = true → homeIn (some w) act x = act) ∧
+    (w.keeps x = false → homeIn (some w) act x = (w.seen.lookup x).getD act) ∧
+    (∀ a, (x,a) ∈ w.outer → ("%arg." ++ x, Held.ref (Place.binding a x)) ∈ w.inputs) := by
+  refine ⟨fun h => by simp [homeIn, MemberAt.home, h],
+    fun h => by simp [homeIn, MemberAt.home, h], fun a mem => ?_⟩
+  exact List.mem_map_of_mem (f := fun t : String × ActId =>
+    ("%arg." ++ t.1, Held.ref (Place.binding t.2 t.1))) mem
+
+def newCopies (cs : List Cell) (a : ActId) : List (CellPlaces × Place) :=
+  ((List.range cs.length).zip cs).map fun (i, cl) => (cl.places, copyPlace a i)
+
+theorem childRights (s o : StrandId) (cells : List Cell) (r : StrandReach)
+    (d : Nat) (e : SourcePt × List (String × Held)) :
+    let child := Launch.childStrand s o cells r d e
+    child.reach.holding = r.holding ∧ child.writes = r.writeHolding ∧
+      (r.readOnly = true → child.writes = []) := by
+  refine ⟨rfl, rfl, fun ro => ?_⟩
+  change r.writeHolding = []
+  simp [StrandReach.writeHolding, ro]
+
+theorem childLookup (s o : StrandId) (cells : List Cell) (r : StrandReach)
+    (d : Nat) (e : SourcePt × List (String × Held)) (place : Place) :
+    (Launch.childStrand s o cells r d e).reached place =
+      match (newCopies cells (o ++ [d], 0)).find? (fun (c, _) => c.covers place) with
+      | some (c, dst) => ⟨dst.root, dst.path ++ (c.below place).getD []⟩
+      | none => place.redirectBy r.redirect := by
+  change place.redirectBy (newCopies cells (o ++ [d], 0) ++ r.redirect) = _
+  unfold Place.redirectBy
+  rw [List.find?_append]
+  cases (newCopies cells (o ++ [d], 0)).find? (fun (c, _) => c.covers place) <;> rfl
+
+#print axioms installedIteration
+#print axioms runAt
+#print axioms childLookup
+#print axioms batchValid
+#print axioms directRemoval
+
 end Kernel.MemberEntry
