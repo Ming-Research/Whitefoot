@@ -132,8 +132,10 @@ def isPlain : StepR String → Bool
   | .index t _ => (siteRangeKind t).isSome
   | _ => false
 
-/-- Whether a step selects a field, an element or a range of an array or run. -/
+/-- A resolved payload stays below its row cover like a field. This does
+not separate different variants of the same enum [OWN-7, EFF-5]. -/
 def isKept : StepR String → Bool
+  | .payload .. => true
   | .range t _ _ => (siteRangeKind t).isSome
   | s => isPlain s
 

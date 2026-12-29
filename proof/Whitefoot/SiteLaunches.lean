@@ -418,7 +418,7 @@ theorem kept_duringCall : ∀ ss : List (StepR String), ss.all isKept = true →
     show s :: stepsDuringCall (t :: ss) = s :: t :: ss
     rw [kept_duringCall (t :: ss) rest]
 
-/-- A place of field, element and range steps is during a call what it is before. -/
+/-- A place of field, payload, element and range steps is during a call what it is before. -/
 theorem SitePlace.loc_duringCall {p : SitePlace} (h : p.current = none ∧ p.place.steps.all isKept = true) :
     p.loc.duringCall = p.loc := by
   unfold SitePlace.loc
@@ -591,7 +591,7 @@ private theorem selStep_kept {v : Valuation} {st st' : Store} {s : StepR String}
   cases x with
   | one q =>
     cases s with
-    | field i => exact Option.some.inj (one.symm.trans two)
+    | field _ | payload .. => exact Option.some.inj (one.symm.trans two)
     | index t i =>
       simp only [selStep, Option.bind_eq_some_iff] at one two
       obtain ⟨⟨n, h, c⟩, _, here⟩ := one
@@ -605,7 +605,7 @@ private theorem selStep_kept {v : Valuation} {st st' : Store} {s : StepR String}
     | _ => exact absurd kept (by simp [isKept, isPlain])
   | elems b es =>
     cases s with
-    | field i => simp [selStep] at one
+    | field _ | payload .. => simp [selStep] at one
     | index t i => exact Option.some.inj (one.symm.trans two)
     | range t lo hi => exact Option.some.inj (one.symm.trans two)
     | _ => exact absurd kept (by simp [isKept, isPlain])
