@@ -65,6 +65,41 @@ theorem evaluating_append {names : List String} {init rest : List (Act σ)} {las
     List.singleton_append, List.dropWhile_cons, hl]
   simp
 
+/-- Each subscript of an act's place is judged at its own offset, including
+one below other subscripts. -/
+theorem subscript_at {c : SrcCode σ} {derives : State σ → Obligation → Bool}
+    (h : subscriptRejections c derives = []) {p : SPt} {st : State σ} {pre post : List (Act σ)}
+    {act : Act σ} (transfer : (p, some st, pre ++ act :: post) ∈ c.transfers derives)
+    {base : PathBase} {i : String} {front tl : SPath} (place : act.place? = some ⟨base, front ++ .index i :: tl⟩) :
+    ∃ r, (st.applyAll (evaluating ((⟨base, front ++ .index i :: tl⟩ : ActPath).namesTo (front.length + 1)) pre)).lengthAt
+        ⟨base, front⟩ = some r ∧
+      askRel derives (r.1.bindOperand "the offset" "the offset's version" i).1
+        (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" i).2 r.2) = [] := by
+  unfold subscriptRejections at h
+  have h1 := List.flatMap_eq_nil_iff.1 h _ transfer
+  dsimp only at h1
+  have at_ : (act, pre.length) ∈ (pre ++ act :: post).zipIdx := by
+    rw [List.mem_zipIdx_iff_getElem?]
+    simp
+  have h2 := refusedAt_nil (List.flatMap_eq_nil_iff.1 h1 _ at_)
+  dsimp only at h2
+  rw [place, List.take_left] at h2
+  have h3 : judgeSubscripts derives st pre ⟨base, front ++ .index i :: tl⟩ = [] := by
+    simpa only [Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil] using h2
+  unfold judgeSubscripts at h3
+  have atStep : (SStep.index i, front.length) ∈ (front ++ .index i :: tl).zipIdx := by
+    rw [List.mem_zipIdx_iff_getElem?]
+    simp
+  have h4 := List.flatMap_eq_nil_iff.1 h3 _ atStep
+  dsimp only at h4
+  rw [List.take_left] at h4
+  cases hr : (st.applyAll (evaluating ((⟨base, front ++ .index i :: tl⟩ : ActPath).namesTo (front.length + 1)) pre)).lengthAt
+      ⟨base, front⟩ with
+  | none => rw [hr] at h4; cases h4
+  | some r =>
+    rw [hr] at h4
+    exact ⟨r, rfl, h4⟩
+
 /-- The bound of a subscript of a run a transfer's act steps through is asked
 after the last act that gives its base or its offset. -/
 theorem subscript_judged {c : SrcCode σ} {derives : State σ → Obligation → Bool}
@@ -76,31 +111,10 @@ theorem subscript_judged {c : SrcCode σ} {derives : State σ → Obligation →
     ∃ r, (st.applyAll (init ++ [last])).lengthAt ⟨base, []⟩ = some r ∧
       askRel derives (r.1.bindOperand "the offset" "the offset's version" i).1
         (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" i).2 r.2) = [] := by
-  unfold subscriptRejections at h
-  have h1 := List.flatMap_eq_nil_iff.1 h _ transfer
-  dsimp only at h1
-  have at_ : (act, (init ++ [last] ++ rest).length) ∈ (init ++ [last] ++ rest ++ act :: post).zipIdx := by
-    rw [List.mem_zipIdx_iff_getElem?]
-    simp
-  have h2 := refusedAt_nil (List.flatMap_eq_nil_iff.1 h1 _ at_)
-  dsimp only at h2
-  rw [place, List.take_left] at h2
-  have h3 : judgeSubscripts derives st (init ++ [last] ++ rest) ⟨base, .index i :: tl⟩ = [] := by
-    simpa only [Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil] using h2
-  unfold judgeSubscripts at h3
-  have h4 := List.flatMap_eq_nil_iff.1 h3 (.index i, 0) (by simp [List.zipIdx_cons])
-  dsimp only at h4
-  rw [show 0 + 1 = 1 from rfl, evaluating_append hl hr] at h4
-  change (match (st.applyAll (init ++ [last])).lengthAt ⟨base, []⟩ with
-    | some (view, len) =>
-      let (view, offset) := view.bindOperand "the offset" "the offset's version" i
-      askRel derives view (rLt offset len)
-    | none => [.unread s!"the length a subscript by {i} selects in"]) = [] at h4
-  cases hr : (st.applyAll (init ++ [last])).lengthAt ⟨base, []⟩ with
-  | none => rw [hr] at h4; cases h4
-  | some r =>
-    rw [hr] at h4
-    exact ⟨r, rfl, h4⟩
+  obtain ⟨r, len, asked⟩ := subscript_at (base := base) (front := []) (i := i) (tl := tl) h transfer place
+  refine ⟨r, ?_, asked⟩
+  rw [← evaluating_append hl hr]
+  exact len
 
 /-- A run whose endpoints are not refused has its lower endpoint at most its
 upper one, and where it is taken of a run, its upper one at most the length of
