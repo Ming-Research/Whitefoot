@@ -1,6 +1,8 @@
 import Whitefoot.DescribeProof.Returns.SuppliedComparison
 import Whitefoot.DescribeProof.Returns.SuppliedRegions
 import Whitefoot.DescribeProof.ClauseReads.Return
+import Whitefoot.DescribeProof.Returns.Restore
+import Whitefoot.OwnProofs.ConstantsKept
 
 /-! # Listing edits of a supplied call independently of the valuation -/
 
@@ -21,6 +23,71 @@ def Edited (input : SuppliedInput b env start sig) (d : Place) : Prop :=
         b.info.callee sig input.result input.written ∧
       execRow st.reach (Code.rowAt (R.code src) f.point f.act) n.store [] = .ok store events ctl ∧
       ∃ a ∈ RowEvent.accesses events, a.writes = true ∧ a.place = d
+
+/-- Binding the callee's parameters changes no kept root. Start the
+replay with the caller's vacant result destinations already cleared. -/
+theorem at_entry (input : SuppliedInput b env start sig) :
+    CallProof.KeptOutside (KeptRoot b.s b.under.holding b.k.act) input.Edited
+      (b.a1.store.emptied (b.control.vacated b.store)) input.next.store := by
+  have agree := b.given.2.2.2.2.1
+  have same := after_arguments (s := b.s) (held := b.under.holding) (act := b.k.act)
+    (entry := b.entry) (resume := b.resume) (args := b.passed) (dests := b.dests)
+    (a := b.a1.store) (t := b.store)
+    (fun q free => agree.2.2 q fun d hd gone => Bool.eq_false_iff.mp (free d hd gone))
+    (fun x => by rw [agree.2.1])
+  intro root kept
+  have stored := input.bound.stored
+  rw [input.same] at stored
+  rw [stored]
+  exact .same .refl (same.root root kept).symm
+
+/-- A row of this activation extends the replay by its actual accesses.
+Constants need no edit even when the row accesses them. -/
+theorem row_edits {received : start.Formed}
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (input : SuppliedInput b env start sig)
+    {n : Machine SourcePt} {later : List (Machine SourcePt)}
+    {st : Strand SourcePt} {f : Frame SourcePt} {store : Store}
+    {events : List RowEvent} {ctl : Control SourcePt}
+    (since : (input.next :: b.made :: b.earlier) <:+ (n :: later))
+    (before : (n :: later) <:+ prior)
+    (run : SuppliedRuns (R := R) src env start input.next b.s input.strand input.first n b.s st f
+      b.info.callee sig input.result input.written)
+    (row : execRow st.reach (Code.rowAt (R.code src) f.point f.act) n.store [] = .ok store events ctl) :
+    CallProof.KeptOutside (KeptRoot b.s b.under.holding b.k.act) input.Edited n.store store := by
+  have reach := newest_reached (soFar_before so before).execution
+  have inv := FrameStep.inv_reaches reach (FrameStep.inv_start (R.started src start received))
+  intro root kept
+  by_cases mutable : ∀ x, root ≠ .constant x
+  · apply ((FrameStep.execRow_frame _ _ _ _ _ _ row inv.bound).2.2 root).within
+    intro p v change eq
+    obtain ⟨a, value, mem, writes, place, _⟩ := change
+    refine ⟨p, ⟨eq.symm ▸ kept, eq.symm ▸ mutable, n, later, st, f, store, events, ctl,
+      since, before, run, row, a, ?_, writes, place⟩, ov_covers_refl p⟩
+    exact List.mem_filterMap.2 ⟨.access a value, mem, rfl⟩
+  · obtain ⟨x, eq⟩ := Classical.not_forall.mp mutable
+    have same : root = .constant x := Classical.byContradiction eq
+    subst root
+    exact .same .refl (ConstantsKept.execRow_consts _ _ row x)
+
+/-- Stop before the machine installs the results in the caller. -/
+theorem through_return {received : start.Formed}
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (input : SuppliedInput b env start sig)
+    {n : Machine SourcePt} {later : List (Machine SourcePt)} {st : Strand SourcePt}
+    (since : (input.next :: b.made :: b.earlier) <:+ (n :: later))
+    (run : SuppliedRuns (R := R) src env start input.next b.s input.strand input.first n b.s st b.k
+      b.info.callee sig input.result input.written)
+    (ret : FrameReturns R src prior b.s st n later b.k b.rs b.atEnd)
+    (between : CallProof.KeptOutside (KeptRoot b.s b.under.holding b.k.act) input.Edited
+      input.next.store n.store) :
+    CallProof.KeptOutside (KeptRoot b.s b.under.holding b.k.act) input.Edited
+      (b.a1.store.emptied (b.control.vacated b.store)) b.atEnd.store := by
+  obtain ⟨store, events, row, finish⟩ := ret.row
+  rw [finish, Machine.afterRow_store]
+  intro root kept
+  exact ((input.at_entry root kept).trans (between root kept)).trans
+    (input.row_edits so since ret.before run row root kept)
 
 /-- Every such edit is below the caller's written places, for each
 valuation in which the writes resolve. -/
