@@ -81,4 +81,18 @@ def memberRow (makeHandle : Bool) : Option Bool := do
 #guard memberRow false == some true
 #guard memberRow true == some false
 
+/-- Count occurrences, including a handle below a field. A reference to
+the original binding contributes nothing. -/
+private def nested : Held := .owned (.agg false 0 (Parts.ofList [some (.handle ([], 0))]))
+
+private def handoff (a b : Held) : Control Pt :=
+  .overlap [((1, 0), [("r", .ref (v ([], 0) "x")), ("a", a)]), ((2, 0), [("b", b)])] [] (0, 1)
+
+#guard (handoff nested (.owned (.handle ([], 0)))).carriedHandles == [([], 0), ([], 0)]
+#guard (handoff (.ref (v ([], 0) "a")) (.ref (v ([], 0) "b"))).carriedHandles == []
+#guard (Control.tail (0, 0) [("a", nested)] [] : Control Pt).carriedHandles == [([], 0)]
+
+/-- A row with one handle before and after cannot also hand out a copy. -/
+#guard !(([([], 0)] ++ (handoff nested (.owned .unit)).carriedHandles).count ([], 0) ≤ 1)
+
 end Probe.HandleOrigins
