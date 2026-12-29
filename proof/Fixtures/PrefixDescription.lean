@@ -157,9 +157,10 @@ included, comes from the same evidence and the description of its source. -/
 example {w : Witness R} {permits : HostPermits} {m0 : Machine SourcePt} {before : List (Machine SourcePt)}
     (h : LandsAt w permits src env start received m) (covered : StepStaysCovered)
     (expressions : ExpressionsTake R src env start m0 before)
+    (supplied : ObjectStates.SuppliedBirthsMeet R src env start received m m0 before)
     (so : DescribedSoFar (R := R) src env start received m (m0 :: before)) :
     ObjectPrefix.ObjectStep R src env m m0 before ∧ EdgeLeaves m0 m :=
-  ⟨ObjectStates.objectStep h covered expressions so, edge_leaves h so.execution⟩
+  ⟨ObjectStates.objectStep h covered expressions supplied so, edge_leaves h so.execution⟩
 
 /-- What a row passes the function it enters, from the steps that led to its machine
 and its own row's execution. -/

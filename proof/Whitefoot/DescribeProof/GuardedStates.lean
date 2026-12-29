@@ -171,6 +171,23 @@ theorem bound_unique {store : Store} {act : ActId} {root : String} {i j : ObjId}
   cases a.symm.trans b
   rfl
 
+/-- Every wait of an execution on an object opens it at the object's one type. -/
+theorem waits_as {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
+    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {o : ObjId} {own : R.BodyTy}
+    (sub : (made :: earlier) <:+ (m :: prior)) (one : OneType w src env start received made o own) :
+    WaitsAs R src (m :: prior) o own := by
+  rintro n rest t g st0 acts root ver u site within ⟨_, _, _, _, _, _, look, _, mode, frames, _⟩ bound edge atomic
+  have so1 : DescribedSoFar (R := R) src env start received n rest := by
+    rcases List.suffix_cons_iff.1 within with same | shorter
+    · cases same
+      exact so
+    · exact soFar_before so shorter
+  obtain ⟨i, _, _, _, _, named, sub', one', mapped⟩ := begun_type (h.suffix so.execution within) covered so1 look mode frames edge atomic
+  obtain rfl := bound_unique named bound
+  obtain rfl := OneType.same so.execution sub (sub'.trans ((List.suffix_cons _ _).trans within)) one one'
+  exact mapped
+
 /-- A shared object recorded at `m` was brought or made at a type mapped to its
 creation type. Earlier descriptions alone say so. -/
 theorem recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
@@ -232,16 +249,6 @@ theorem recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
       obtain rfl := Option.some.inj (look.symm.trans look')
       exact ⟨live, st, look, going, owes, mode, callers, frames⟩
     have ran := h.earlier so.execution before
-    obtain ⟨strand, fn, s0, st0, inputs, H⟩ := here_of ran covered (so.before _ before) ready
-      (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain ran ready) row)
-    obtain ⟨acts, x, ty1, listed, typed⟩ := ObjectRows.created_listed H h.accepts h.reads h.laws row
-    have realized := Realized.realizesAt_of (R := w.realized src env start received) ran.source.1
-      (m := n) (.inr ⟨trivial, rfl⟩)
-    obtain ⟨_, _, source, _⟩ := realized.rows s st f run
-    have creates := creates_at ran.source
-    obtain ⟨g, j, b, node, y, from_, t, point, body, at_, last, _⟩ 
-      := creates s st f store es .shared walk v d next run row (Option.ne_none_iff_exists'.mpr ⟨_, source⟩)
-    have type1 := h.created f.point acts x st0 g j b node listed H.state point body at_ ty1 y from_ t typed last
     have path : Reaches (R.started src start received) env n' made := by
       rcases Nat.lt_or_ge later.length earlier.length with lt | le
       · exact reaches_between earlier made (execution_suffix _ made earlier so.execution sub)
@@ -251,6 +258,24 @@ theorem recorded {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} 
           (List.suffix_of_suffix_length_le sub sub' (by simp only [List.length_cons]; omega))) (inv made earlier sub)
             one.there)
     have eq : o = (f.origin, (n.counts f.origin).creations) := by assumption
+    by_cases source : w.nodeOf.node f.point = none
+    · have realized := Realized.realizesAt_of (R := w.realized src env start received) ran.source.1
+        (m := n) (.inr ⟨trivial, rfl⟩)
+      obtain ⟨t, lookup, _⟩ := realized.walks s st f store es .shared walk v d next run row
+      obtain ⟨first, created⟩ := h.creationSites.supplied n s st f store es walk v d next run source row t lookup
+      rw [← eq] at created
+      obtain rfl := one.one t (.inr ⟨n, n', s, st, f, store, es, .shared, walk, v, d, next,
+        run, row, lookup, eq, step, path⟩)
+      exact .supplied first _ ⟨n, n', later, s, f, within,
+        (stepBy_started (R.started src start received) env n s).symm.trans step, ready, absent, here, created⟩
+        (waits_as h covered so sub one) type
+    obtain ⟨strand, fn, s0, st0, inputs, H⟩ := here_of ran covered (so.before _ before) ready
+      (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain ran ready) row)
+    obtain ⟨acts, x, ty1, listed, typed⟩ := ObjectRows.created_listed H h.accepts h.reads h.laws row
+    have creates := creates_at ran.source
+    obtain ⟨g, j, b, node, y, from_, t, point, body, at_, last, _⟩
+      := creates s st f store es .shared walk v d next run row source
+    have type1 := h.created f.point acts x st0 g j b node listed H.state point body at_ ty1 y from_ t typed last
     obtain rfl := one.one t (.inr ⟨n, n', s, st, f, store, es, .shared, walk, v, d, next, run, row,
       NodeMap.creationType_of_share point body at_ last .shared, eq, step, path⟩)
     refine .made f.point acts x st0 ty1 t
@@ -281,23 +306,6 @@ theorem handed_back {w : Witness R} {permits : HostPermits} {m m' : Machine Sour
   obtain ⟨s, _, _, _, _, _, _, ty, ready, E⟩ := ended_state h covered so described step mem held unheld
   obtain ⟨n, rest, g, st0, acts, ver, site, sub, wait, bound, edge, atomic⟩ := E.waited (h.from_ (newest_reached so.execution) step) covered so ready
   exact ⟨n, rest, s, g, st0, acts, _, ver, ty, site, sub, wait, bound, edge, atomic, E.met⟩
-
-/-- Every wait of an execution on an object opens it at the object's one type. -/
-theorem waits_as {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m)
-    (covered : StepStaysCovered) {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env start received m prior)
-    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {o : ObjId} {own : R.BodyTy}
-    (sub : (made :: earlier) <:+ (m :: prior)) (one : OneType w src env start received made o own) :
-    WaitsAs R src (m :: prior) o own := by
-  rintro n rest t g st0 acts root ver u site within ⟨_, _, _, _, _, _, look, _, mode, frames, _⟩ bound edge atomic
-  have so1 : DescribedSoFar (R := R) src env start received n rest := by
-    rcases List.suffix_cons_iff.1 within with same | shorter
-    · cases same
-      exact so
-    · exact soFar_before so shorter
-  obtain ⟨i, _, _, _, _, named, sub', one', mapped⟩ := begun_type (h.suffix so.execution within) covered so1 look mode frames edge atomic
-  obtain rfl := bound_unique named bound
-  obtain rfl := OneType.same so.execution sub (sub'.trans ((List.suffix_cons _ _).trans within)) one one'
-  exact mapped
 
 /-- Every object a strand of a reached machine holds or waits for lives. -/
 theorem all_live {w : Witness R} {permits : HostPermits} :

@@ -841,12 +841,28 @@ def WaitedAs (src : SourceProgram) (start : EntryStart) (ms : List (Machine Sour
     ∀ st0 acts, (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
       OpenedAs (R.ownType src) acts (objectTy i) (BoundObject m.store f.act ([], i))
 
+/-- Each statement that waited for the object in `ms` opens its state at a type
+the map gives `own`. -/
+def ShareWaits (src : SourceProgram) (ms : List (Machine SourcePt)) (o : ObjId) (own : R.BodyTy) : Prop :=
+  ∀ (n : Machine SourcePt) (rest : List (Machine SourcePt)) (s : StrandId) (g : Frame SourcePt)
+    (st0 : State (R.setting src)) (acts : List (Act (R.setting src))) (root ver : String) (u : (R.setting src).Ty)
+    (site : String), (n :: rest) <:+ ms → Reader.WaitsOn n s g o → Reader.BoundObject n.store g.act o root →
+      (SPt.of g.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      Act.atomic root ver u site ∈ acts → R.ownType src u = some own
+
+/-- A supplied creation on this prefix, including its successful step. -/
+def SuppliedMade (src : SourceProgram) (env : Env) (ms : List (Machine SourcePt))
+    (o : ObjId) (ty : (R.setting src).Ty) (own : R.BodyTy) : Prop :=
+  ∃ n n' earlier s f, (n' :: n :: earlier) <:+ ms ∧ stepBy (R.code src) env n s = some n' ∧
+    Ready n s f ∧ n.obj? o = none ∧ n'.obj? o ≠ none ∧ R.SuppliedShare src n s f o ty own
+
 /-- Each shared object no strand holds has a state of its type that satisfies
 the invariants the type carries (`StateMeets`), at every type of the setting
 that the reader's map gives the one type of chapter 7.
 
 - `made`: of an object the execution made, the type is that of the value it
   was made with, in the state of the row that made it.
+- `supplied`: the constructor parameter sets the type at the recorded step.
 - `brought`: of an object the execution started with, it is the type a typing
   of the start gives it, under which each state met its invariants at the
   start. Two typings of the start can differ on an object, and an atomic
@@ -854,7 +870,7 @@ that the reader's map gives the one type of chapter 7.
   statement that waited so far agrees with (`WaitedAs`). The guarantee covers
   every type mapped to that object's entry type.
 
-Neither names a premise or a machine after `ms`, so an induction on the
+No case names a premise or a machine after `ms`, so an induction on the
 execution can carry them. -/
 structure ObjectStatesHold (src : SourceProgram) (env : Env) (start : EntryStart)
     (ms : List (Machine SourcePt)) : Prop where
@@ -869,6 +885,8 @@ structure ObjectStatesHold (src : SourceProgram) (env : Env) (start : EntryStart
       (R.startOf src start).store start objectTy →
     ∀ (i : Nat) (x : StartObject) (ty : (R.setting src).Ty), start.objects[i]? = some x → x.kind = .shared →
       R.ownType src ty = some (objectTy i) → R.StateMeets src m ([], i) ty
+  supplied : ∀ m ∈ ms.head?, ∀ o ty own, R.SuppliedMade src env ms o ty own →
+    R.ShareWaits src ms o own → ∀ u, R.ownType src u = some own → R.StateMeets src m o u
 
 /-! #### What a started call was given -/
 
