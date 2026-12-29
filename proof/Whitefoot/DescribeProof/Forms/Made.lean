@@ -30,12 +30,12 @@ open DescribeProof OtherSteps StateProof Growing StrandLocal
 
 section Machine
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {Q : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {Q : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
 
 /-- The step of a creation leaves the store of its row with the handle of the new
 object at the event's binding, but for the object's own state, and its trace. -/
-theorem create_leaves {k : ObjKind} (hfrom : Q.run.StepFrom m s st m') (run : RunningFrame Q.code Q.env m s st f)
+theorem create_leaves {k : ObjKind} (hfrom : Q.StepFrom m s st m') (run : Q.Running m s st f)
     (hfr : st.frames = f :: callers) {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P}
     (hres : Q.result m st f = .ok store evs (.create k w v d n)) :
     ∃ name after, d = Place.binding f.act name ∧
@@ -44,8 +44,8 @@ theorem create_leaves {k : ObjKind} (hfrom : Q.run.StepFrom m s st m') (run : Ru
       m'.trace = Creation.createdTrace (m.afterRow s store evs).trace s ((m.afterRow s store evs).originOf s) k
         (f.origin, (m.counts f.origin).creations) d ∧
       m'.strand? s = some { st with steps := st.steps + 1, frames := { f with point := n } :: callers } := by
-  have step := WaitingCreate.step_of hfrom (Realized.run_running.mpr run) hfr hres
-  obtain ⟨name, _, _, _, rfl, _⟩ := WaitingCreate.destination hfrom.1 (Realized.run_running.mpr run) hres
+  have step := WaitingCreate.step_of hfrom run hfr hres
+  obtain ⟨name, _, _, _, rfl, _⟩ := WaitingCreate.destination hfrom.1 run hres
   have stored := step.stored
   rw [Place.binding, Store.put_root] at stored
   refine ⟨name, _, rfl, Store.put_root _ _ _, ?_, step.trace, step.strand⟩
@@ -58,7 +58,7 @@ theorem create_leaves {k : ObjKind} (hfrom : Q.run.StepFrom m s st m') (run : Ru
 
 /-- The step of a share leaves the store of its row with a further handle of the
 object at the event's binding, and its trace. -/
-theorem share_leaves (hfrom : Q.run.StepFrom m s st m') (run : RunningFrame Q.code Q.env m s st f)
+theorem share_leaves (hfrom : Q.StepFrom m s st m') (run : Q.Running m s st f)
     (hfr : st.frames = f :: callers) {o : ObjId} {d : Place} {n : P}
     (hres : Q.result m st f = .ok store evs (.share o d n)) :
     store.put d (some (.owned (.handle o))) = some m'.store ∧
@@ -68,7 +68,7 @@ theorem share_leaves (hfrom : Q.run.StepFrom m s st m') (run : RunningFrame Q.co
       m'.strand? s = some { st with steps := st.steps + 1, frames := { f with point := n } :: callers } := by
   obtain rfl : st.id = s := ExitOthers.strand_id hfrom.2.2.1
   have straight : st.redirect = [] :=
-    (exitStackOrigins C P Ty Q.run m st.id st hfrom.1 run.2.1 hfrom.2.2.1).1
+    (exitStackOrigins C P Ty Q m st.id st hfrom.1 run.2.1 hfrom.2.2.1).1
   obtain ⟨m2, e, control, eq⟩ := rowStep_of_stepFrom hfrom run.2.2.2.1 run.2.2.2.2.1 hfr hres
   have still : ({ st with steps := st.steps + 1, frames := f :: callers } : Strand P).reached d = d :=
     Strand.reached_nil straight d
@@ -89,7 +89,7 @@ theorem share_leaves (hfrom : Q.run.StepFrom m s st m') (run : RunningFrame Q.co
     exact traced
 
 /-- The object a creation makes has no record yet. -/
-theorem made_absent (hfrom : Q.run.StepFrom m s st m') : m.obj? (f.origin, (m.counts f.origin).creations) = none := by
+theorem made_absent (hfrom : Q.StepFrom m s st m') : m.obj? (f.origin, (m.counts f.origin).creations) = none := by
   cases found : m.obj? (f.origin, (m.counts f.origin).creations) with
   | none => rfl
   | some ob =>
@@ -97,7 +97,7 @@ theorem made_absent (hfrom : Q.run.StepFrom m s st m') : m.obj? (f.origin, (m.co
     obtain ⟨⟨q, ob'⟩, hq, _⟩ := Option.map_eq_some_iff.mp found
     have same : q = (f.origin, (m.counts f.origin).creations) := by simpa using List.find?_some hq
     subst same
-    have wf := reachableWellFormed C P Q.code Q.env m (Realized.run_at.mp hfrom.1.2.2.1)
+    have wf := hfrom.1.2.2.1.wellFormed
     exact Nat.lt_irrefl _ (wf.2.2.2.2.1 _ ob' (List.mem_of_find?_eq_some hq))
 
 end Machine
