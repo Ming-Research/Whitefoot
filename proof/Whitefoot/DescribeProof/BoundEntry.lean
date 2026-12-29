@@ -163,7 +163,7 @@ theorem bound_installed {σ : StateSetting} {sig : EntrySig σ} {tyOf : T → σ
       m.store.get? ⟨.constant x, []⟩ = arrival.store.get? ⟨.constant x, []⟩) :
     comparedApart σ sig arrival.entry (entryFrame σ sig arrival).roots = true := by
   obtain ⟨parts, eq, origins⟩ := supplied_parts (σ := σ) (sig := sig) (params := params) (rt := rt)
-    laws lawful formed regions positions captures operands
+    (StateProof.EntryApart.argumentsTyped_of_laws laws) lawful formed regions positions captures operands
   unfold comparedApart
   rw [← Returns.comparison_installed same order placed held constants, eq]
   show ComparedPart.separated (parts ++ []) = true

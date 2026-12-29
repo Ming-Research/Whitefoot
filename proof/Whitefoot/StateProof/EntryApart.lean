@@ -381,9 +381,28 @@ theorem guard_all {parts : List ObservedPart} {g : ObservedPart → Option β} (
 
 end Lists
 
+/-- Only the typing guards of the observations at this call are needed.
+A finite layout can check these locally. The general proof uses the state laws. -/
+def ArgumentsTyped (sig : EntrySig σ) (params : List (RootEntry σ.toRelSetting))
+    (own : Boundary T K) (o : OverlapAt T) (rt : Root → Option T) (val : Valuation)
+    (s : Store) (targets : String → Option Sel) : Prop :=
+  ∀ r d, (r, d) ∈ (entryRoots σ sig).known →
+    ∀ e ty t u x, params.find? (fun y => y.name == d.parameter) = some e → σ.referent e.ty = some ty →
+      ArgumentAt σ o.tc rt val own o s targets (entryIndex σ sig s params d) d ty t u e.held x →
+      (∀ row ∈ d.rows, ∀ y ∈ shown σ (entryIndex σ sig s params d) s ty e.held
+        (row.region (entryIndex σ sig s params d)), y.typed = true) ∧
+      (∀ region ∈ (clausesOf d).regions σ (entryIndex σ sig s params d) true,
+        ∀ y ∈ shown σ (entryIndex σ sig s params d) s ty e.held region, y.typed = true)
+
+theorem argumentsTyped_of_laws {sig : EntrySig σ} {params : List (RootEntry σ.toRelSetting)}
+    (laws : StateLaws σ) : ArgumentsTyped sig params own o rt val s targets := by
+  intro _ _ _ _ _ _ _ _ _ _ E
+  exact ⟨fun _ hr => row_shown laws E hr, fun _ hr => clause_shown laws E hr⟩
+
 /-- Evaluate all row and clause observations using just the parameter
 targets. This precedes the choice of a caller or callee comparison. -/
-theorem argument_parts (laws : StateLaws σ) (lawful : LawfulCells o.tc) {sig : EntrySig σ} {params : List (RootEntry σ.toRelSetting)}
+theorem argument_parts {sig : EntrySig σ} {params : List (RootEntry σ.toRelSetting)}
+    (typed : ArgumentsTyped sig params own o rt val s targets) (lawful : LawfulCells o.tc)
     (each : ∀ r d, (r, d) ∈ (entryRoots σ sig).known →
       ∃ e ty t u x, params.find? (fun y => y.name == d.parameter) = some e ∧ σ.referent e.ty = some ty ∧
         ArgumentAt σ o.tc rt val own o s targets (entryIndex σ sig s params d) d ty t u e.held x) :
@@ -391,6 +410,7 @@ theorem argument_parts (laws : StateLaws σ) (lawful : LawfulCells o.tc) {sig : 
       ∀ p ∈ parts, ArgumentOrigin own o val s targets p := by
   refine flatten_all (F := _) fun ⟨r, d⟩ mem => ?_
   obtain ⟨e, ty, t, u, x, found, referent, E⟩ := each r d mem
+  obtain ⟨rows, clauses⟩ := typed r d mem e ty t u x found referent E
   simp only [found, referent, Option.bind_eq_bind, Option.bind_some]
   have turn : ∀ {r : ObservationPath} {y : ObservedPart}, y ∈ observePath σ (fun n => frozenIndex (entryRoots σ sig) s
       (params.map fun e => (entryVerName e.name, some e.held)) d (.name n)) r [] ty (captureContents s e.held)
@@ -403,7 +423,7 @@ theorem argument_parts (laws : StateLaws σ) (lawful : LawfulCells o.tc) {sig : 
     cases e.held <;> exact id
   refine both_all (fun row hr => ?_) fun region hr => ?_
   · refine guard_all (fun y hy => ?_) fun y hy c hc => ?_
-    · exact row_shown laws E hr y (turn hy)
+    · exact rows row hr y (turn hy)
     · have hy := turn hy
       obtain ⟨z, hz, rfl⟩ := Option.map_eq_some_iff.1 hc
       obtain ⟨en, hen, hroot, hcat, written, ts, res, goes, -⟩ := E.listed.rows _ _ E.read row hr
@@ -417,10 +437,10 @@ theorem argument_parts (laws : StateLaws σ) (lawful : LawfulCells o.tc) {sig : 
         show (y.support && !y.descriptor) = false
         rw [sup]
         rfl
-      · exact placed y hy (row_shown laws E hr y hy) z hz
+      · exact placed y hy (rows row hr y hy) z hz
       · exact hcat (List.contains_iff_mem.1 (Bool.and_eq_true_iff.1 hw).1)
   · refine guard_all (fun y hy => ?_) fun y hy c hc => ?_
-    · exact clause_shown laws E hr y (turn hy)
+    · exact clauses region hr y (turn hy)
     · have hy := turn hy
       obtain ⟨z, hz, rfl⟩ := Option.map_eq_some_iff.1 hc
       rcases E.listed.contracts _ _ E.read region hr with ⟨ranged, m, rest, rfl⟩ | ⟨v, c, ts, mem', res, goes⟩
@@ -442,7 +462,7 @@ theorem argument_parts (laws : StateLaws σ) (lawful : LawfulCells o.tc) {sig : 
       · obtain ⟨nd, placed⟩ := region_placed lawful E goes
         refine ⟨x, ts, v, c, E.root, nd, mem', res, fun hw => ?_, ?_, fun hc => ?_⟩
         · exact absurd (show (false && !y.support) = true from hw) Bool.false_ne_true
-        · exact placed y hy (clause_shown laws E hr y hy) z hz
+        · exact placed y hy (clauses region hr y hy) z hz
         · exact absurd (show true = false from hc) (Bool.false_ne_true ∘ Eq.symm)
 
 /-- The states' comparison at a function's entry accepts, where chapter 9 holds the entries
@@ -453,7 +473,7 @@ theorem comparedApart_entry (laws : StateLaws σ) (lawful : LawfulCells o.tc)
     (each : ∀ r d, (r, d) ∈ (entryRoots σ sig).known →
       ∃ e ty t u x, params.find? (fun y => y.name == d.parameter) = some e ∧ σ.referent e.ty = some ty ∧
         EntryAt σ o.tc rt val own o s act (entryIndex σ sig s params d) d ty t u e.held x) : comparedApart σ sig s params = true := by
-  obtain ⟨parts, e, origins⟩ := argument_parts laws lawful each
+  obtain ⟨parts, e, origins⟩ := argument_parts (argumentsTyped_of_laws laws) lawful each
   unfold comparedApart
   rw [e]
   show ComparedPart.separated (parts ++ []) = true

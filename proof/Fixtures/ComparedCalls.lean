@@ -502,6 +502,7 @@ theorem selects (rs : List RowRegion) : SRowSelection.SelectsAt (setting rs) win
 def atCall : OverlapAt FTy :=
   { answers true with
     tc := { callCells with
+      primitive := fun t => decide (t = .u64)
       elem := fun t => if t = .record then some .u64 else none
       window := fun t => decide (t = .record)
       subscript := fun _ => around }
@@ -623,8 +624,8 @@ theorem alike (rs : List RowRegion) :
     exact (Option.some.inj hit).symm
   segment := by intro h; cases h
 
-private def aReads := formalReads (setting reads) (signature reads) "a"
-private def bReads := formalReads (setting reads) (signature reads) "b"
+def aReads := formalReads (setting reads) (signature reads) "a"
+def bReads := formalReads (setting reads) (signature reads) "b"
 
 theorem indexListed :
     EntryListed (setting reads) atCall.tc (callee row) atCall aReads window FTy.record where
@@ -688,7 +689,7 @@ theorem writesListed :
       exact ⟨rfl, trivial⟩
   ranges := by intro h; cases h
 
-private theorem reference_param (x : String) (ty : T)
+theorem reference_param (x : String) (ty : T)
     (mem : (x, ty, true) ∈ [("a", T.ref window, true), ("b", T.ref window, true),
       ("i", u64, false), ("j", u64, false)]) :
     (x = "a" ∧ ty = T.ref window) ∨ (x = "b" ∧ ty = T.ref window) := by

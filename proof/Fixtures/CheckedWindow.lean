@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.Subscripts
 import Fixtures.ComparedCalls
 import Whitefoot.DescribeProof.EntryArguments
 
@@ -66,56 +67,159 @@ private theorem paths : DirectPaths caller (machine filled) frame "main" 0 (site
           rcases mem with rfl | rfl | rfl <;>
             simp only [steps, ent, List.map_cons, List.map_nil, List.take_succ_cons, List.take_nil] <;> rfl
 
-/-- A one-entry check. No comparison of two places occurs here. -/
-private def follows (a : ComparedPart) (e : Entry) : Bool :=
-  let ts := steps e.steps
-  let x := Sel.one (pl "w")
-  decide ((a.argument = "a" ∨ a.argument = "b") ∧ StepR.deref ∉ ts ∧ e.root = a.argument ∧
-    (a.writes = true → (e.cat == .writes) = true ∧ a.support = false)) &&
-    a.declared.any (fun d => writtenAs d e.steps) &&
-    (a.descriptor || decide (a.support = true ∧ a.place = pl "w") || (stepsHeld atCall.tc val (store filled) x ts &&
-      (walkFrom atCall.tc val (store filled) (some x) ts).any fun y => y.places.any (·.covers a.place)))
+open RegionReads StateProof.EntryApart
 
-private theorem any_some {α : Type} {o : Option α} {f : α → Bool} (h : o.any f = true) :
-    ∃ x, o = some x ∧ f x = true := by
-  cases o with
-  | none => cases h
-  | some x => exact ⟨x, rfl, h⟩
+private theorem lawful : LawfulCells atCall.tc := by
+  refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, fun _ h => nomatch h,
+    fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
+  · intro _ _ h c n le i k hi hk eq
+    exact slotMapInjective (some h) c n (by omega) le i k hi hk eq
+  · intro _ _ h c
+    exact ⟨fun i hi => Nat.mod_lt (h + i) (by omega),
+      fun i k hi hk => slotMapInjective (some h) c c (by omega) (Nat.le_refl _) i k hi hk⟩
 
-private theorem origin {a : ComparedPart} (h : row.any (follows a) = true) :
-    StateProof.EntryApart.ArgumentOrigin (callee row) atCall val (machine filled).store target a := by
-  obtain ⟨e, mem, ok⟩ := List.any_eq_true.mp h
-  unfold follows at ok
-  obtain ⟨left, selected⟩ := Bool.and_eq_true_iff.mp ok
-  obtain ⟨facts, spell⟩ := Bool.and_eq_true_iff.mp left
-  obtain ⟨arg, nd, name, wr⟩ := of_decide_eq_true facts
-  obtain ⟨d, decl, spelling⟩ := any_some spell
-  refine ⟨.one (pl "w"), steps e.steps, e.cat == .writes, ⟨.refParam e.root, e.steps⟩,
-    by rw [target, ite_eq_left arg], nd,
-    List.mem_append_left _ (List.mem_map.mpr ⟨e, mem, rfl⟩), by rw [name]; rfl, wr, ?_,
-    fun _ => ⟨d, e, decl, mem, name, spelling, fun hw => (wr hw).1, by rw [name]⟩⟩
-  rcases Bool.or_eq_true_iff.mp selected with pre | hit
-  · rcases Bool.or_eq_true_iff.mp pre with desc | base
-    · exact .inl desc
-    obtain ⟨support, place⟩ := of_decide_eq_true base
-    rw [place]
-    exact .inr (.inl ⟨support, 0, rfl, rfl⟩)
-  obtain ⟨held, walk⟩ := Bool.and_eq_true_iff.mp hit
-  obtain ⟨y, found, inY⟩ := any_some walk
-  exact .inr (.inr ⟨y, .inl ⟨held, found⟩, List.any_eq_true.mp inY⟩)
+private theorem formed : (signature reads).formed = true := by decide +kernel
 
-private theorem observations :
-    ∃ ps, comparisonParts (setting reads) (signature reads) (machine filled).store (roots reads) = some ps ∧
-      ∀ a ∈ ps, StateProof.EntryApart.ArgumentOrigin (callee row) atCall val (machine filled).store target a := by
-  have check : (comparisonParts (setting reads) (signature reads) (machine filled).store (roots reads)).any
-      (fun ps => ps.all fun a => row.any (follows a)) = true := by decide +kernel
-  obtain ⟨ps, eq, each⟩ := any_some check
-  exact ⟨ps, eq, fun a ha => origin (List.all_eq_true.mp each a ha)⟩
+private theorem known_cases {r : String} {d : FormalReads}
+    (h : (r, d) ∈ (entryRoots (setting reads) (signature reads)).known) :
+    d = aReads ∨ d = bReads := by
+  obtain ⟨x, ty, _, mem, _, rfl⟩ := known_param formed h
+  rcases reference_param x ty mem with ⟨rfl, _⟩ | ⟨rfl, _⟩
+  · exact .inl rfl
+  · exact .inr rfl
+
+private theorem positions : EntryPositionsRead (setting reads) (callee row) atCall val
+    (signature reads) (roots reads) (store filled) where
+  positions := by
+    intro r d h w c p mem res i step t n s hs ht pair e he _
+    rcases known_cases h with rfl | rfl
+    · obtain rfl : e = Term.name "i" := List.mem_singleton.mp he
+      change (w, c) ∈ [(false, ⟨.refParam "a", [.index "i"]⟩),
+        (true, ⟨.refParam "b", [.part .next]⟩), (true, ⟨.refParam "b", [.measure "len"]⟩)] at mem
+      change some (Loc.path ⟨c.root, steps c.steps⟩) = some (.path p) at res
+      cases res
+      simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
+      rcases mem with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
+        cases i <;> simp [steps] at hs ht <;> subst step <;> subst t <;> cases pair
+      refine ⟨fun _ => rfl, fun k hk => ?_, fun _ _ => rfl⟩
+      exact Int.ofNat_inj.mp (Option.some.inj (show some ((val (symIx "i") : Nat) : Int) = some (k : Int) from hk))
+    · cases he
+  counted := by
+    intro r d h a ha n hn
+    rcases known_cases h with rfl | rfl
+    · obtain rfl : a = { path := [.index "i"] } := List.mem_singleton.mp ha
+      obtain rfl : n = "i" := List.mem_singleton.mp hn
+      exact ⟨0, rfl⟩
+    · change a ∈ [({ path := [], selection := .window "next" } : RowRegion),
+        { path := [], selection := .measure "len" }] at ha
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+      rcases ha with rfl | rfl <;> cases hn
+  known := by
+    intro r d h _ mem
+    rcases known_cases h with rfl | rfl <;> cases mem
+
+private def refEntry (x : String) : RootEntry (setting reads).toRelSetting :=
+  { name := x, root := rootOf x, held := .ref (pl "w"), ty := T.ref window }
+
+private theorem captures : Captures (signature reads) (store filled) (roots reads) := by
+  intro x ty mem t ref
+  rcases reference_param x ty mem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+    change some window = some t at ref <;> cases ref
+  · exact ⟨refEntry "a", .one (pl "w"), pl "w", rfl, rfl, by decide +kernel, rfl⟩
+  · exact ⟨refEntry "b", .one (pl "w"), pl "w", rfl, rfl, by decide +kernel, rfl⟩
+
+private def rt (_ : Root) := some FTy.record
+
+private theorem fits : ∀ z ∈ (Sel.one (pl "w")).places, ∀ c b v, z.covers c = true →
+    RowEdit.addressTy atCall.tc (store filled) rt c = some b → ownedAt (store filled) c = some v →
+    ∃ n, fitsF atCall.tc n b v [] = true := by
+  intro z hz
+  obtain rfl : z = pl "w" := List.mem_singleton.mp hz
+  rintro ⟨root, path⟩ b v cov addr got
+  obtain rfl : root = rootOf "w" := (ov_covers_iff.mp cov).1
+  cases path with
+  | nil =>
+    change some FTy.record = some b at addr
+    cases addr
+    cases got
+    exact ⟨4, by decide +kernel⟩
+  | cons i rest =>
+    cases rest with
+    | nil => cases addr
+    | cons j tail =>
+      change (if i == Layout.slots then RowEdit.route atCall.tc (store filled)
+        ((pl "w").below [i, j]) .u64 tail else none) = some b at addr
+      split at addr
+      · rename_i eq
+        obtain rfl := eq_of_beq eq
+        cases tail with
+        | cons => cases addr
+        | nil =>
+          change some FTy.u64 = some b at addr
+          cases addr
+          cases j with
+          | zero => cases got
+          | succ j =>
+            cases j with
+            | zero => cases got; exact ⟨1, by decide +kernel⟩
+            | succ j => cases j <;> cases got
+      · cases addr
+
+private theorem operands : OperandTypes (signature reads) typeOf (callee row) atCall rt
+    (store filled) (roots reads) := by
+  intro x ty mem p hp name e y q found _ _ sel
+  change p ∈ [refP "a", refP "b", valP "i", valP "j"] at hp
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases reference_param x ty mem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+  · change some (refEntry "a") = some e at found
+    cases found
+    change some (Sel.one (pl "w")) = some y at sel
+    cases sel
+    rcases hp with rfl | rfl | rfl | rfl <;> simp [refP, valP] at name
+    exact ⟨.record, rfl, fun _ _ _ h => nomatch h, fits,
+      fun _ hz => by cases List.mem_singleton.mp hz; exact .inl rfl⟩
+  · change some (refEntry "b") = some e at found
+    cases found
+    change some (Sel.one (pl "w")) = some y at sel
+    cases sel
+    rcases hp with rfl | rfl | rfl | rfl <;> simp [refP, valP] at name
+    exact ⟨.record, rfl, fun _ _ _ h => nomatch h, fits,
+      fun _ hz => by cases List.mem_singleton.mp hz; exact .inl rfl⟩
+
+private theorem typed : ArgumentsTyped (signature reads) (roots reads) (callee row) atCall rt val
+    (store filled) (targetOf (σ := setting reads) (roots reads)) := by
+  intro r d h e ty _ _ _ found ref _
+  rcases known_cases h with rfl | rfl
+  · change some (refEntry "a") = some e at found
+    cases found
+    change some window = some ty at ref
+    cases ref
+    decide +kernel
+  · change some (refEntry "b") = some e at found
+    cases found
+    change some window = some ty at ref
+    cases ref
+    decide +kernel
+
+private theorem targets : targetOf (σ := setting reads) (roots reads) = target := by
+  funext x
+  by_cases ha : x = "a"
+  · subst x; rfl
+  by_cases hb : x = "b"
+  · subst x; rfl
+  by_cases hi : x = "i"
+  · subst x; rfl
+  by_cases hj : x = "j"
+  · subst x; rfl
+  simp [targetOf, roots, passed, target, Ne.symm ha, Ne.symm hb, ha, hb, Ne.symm hi, Ne.symm hj, List.find?_cons]
 
 private theorem at_caller :
-    comparedApart (setting reads) (signature reads) (machine filled).store (roots reads) = true :=
-  direct_apart (σ := setting reads) (sig := signature reads) (params := roots reads)
-    (m := machine filled) apart paths observations
+    comparedApart (setting reads) (signature reads) (machine filled).store (roots reads) = true := by
+  have parts := supplied_parts (σ := setting reads) (sig := signature reads) (params := roots reads)
+    (rt := rt) typed lawful formed listed positions captures operands
+  rw [targets] at parts
+  exact direct_apart (σ := setting reads) (sig := signature reads) (params := roots reads)
+    (m := machine filled) apart paths parts
 
 theorem direct_entry : comparedApart (setting reads) (signature reads) arrival.entry
     (entryFrame (setting reads) (signature reads) arrival).roots = true := by

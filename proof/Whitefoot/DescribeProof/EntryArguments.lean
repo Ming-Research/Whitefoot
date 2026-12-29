@@ -210,14 +210,15 @@ typed operands and the valuation of the positions in those regions.
 No state or program point of the supplied body occurs here. -/
 theorem supplied_parts {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     {tyOf : T → σ.Ty} {actual : Boundary T K} {o : OverlapAt T} {val : Valuation}
-    {rt : Root → Option T} (laws : StateLaws σ) (lawful : LawfulCells o.tc)
+    {rt : Root → Option T} (typed : ArgumentsTyped sig params actual o rt val s (targetOf (σ := σ) params))
+    (lawful : LawfulCells o.tc)
     (formed : sig.formed = true) (regions : SuppliedRegions sig tyOf actual o)
     (positions : EntryPositionsRead σ actual o val sig params s)
     (captures : Captures sig s params)
     (operands : OperandTypes sig tyOf actual o rt s params) :
     ∃ parts, comparisonParts σ sig s params = some parts ∧
       ∀ a ∈ parts, EntryApart.ArgumentOrigin actual o val s (targetOf (σ := σ) params) a := by
-  apply argument_parts (rt := rt) laws lawful
+  apply argument_parts (rt := rt) typed lawful
   intro r d known
   obtain ⟨x, ty, _, mem, _, rfl⟩ := known_param formed known
   obtain ⟨t, ⟨p, hp, name, rfl⟩, ref, listed⟩ := regions.listed x ty mem
@@ -439,7 +440,8 @@ theorem direct_installed {passed : List (String × Held)} {tyOf : T → σ.Ty}
     (installed : comparisonParts σ sig evaluated params =
       comparisonParts σ sig arrival.entry (entryFrame σ sig arrival).roots) :
     comparedApart σ sig arrival.entry (entryFrame σ sig arrival).roots = true := by
-  have parts := supplied_parts (σ := σ) (sig := sig) (params := params) (rt := rt) laws lawful formed regions positions captures operands
+  have parts := supplied_parts (σ := σ) (sig := sig) (params := params) (rt := rt)
+    (argumentsTyped_of_laws laws) lawful formed regions positions captures operands
   have result := direct_apart (σ := σ) (sig := sig) (params := params) judged paths parts
   unfold comparedApart at result ⊢
   rw [← installed, ← moves]
