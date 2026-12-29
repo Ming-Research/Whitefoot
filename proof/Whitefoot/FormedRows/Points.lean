@@ -23,7 +23,6 @@ theorem Valid.inside (h : Valid c pt) : SameFunction pt.fn pt.inside := by
   unfold SourcePt.inside
   split
   · rename_i role
-   
     rw [role] at h
     intro v eq
     cases eq
