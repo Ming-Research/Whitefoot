@@ -121,7 +121,7 @@ theorem produced_row (laws : StateLaws σ) (counts : CountsFit σ) (wf : WF st)
   obtain ⟨ws, values, gives⟩ := Option.bind_eq_some_iff.1 applied
   obtain ⟨ts, types, valid⟩ := Inputs.values laws counts wf formed taken held
     (fun n hn => (content_sub u before.wellFormed after.wellFormed found.kept n hn).trans (keeps n hn).symm)
-    inputs (List.all_eq_true.1 ready.1.2) values
+    inputs (List.all_eq_true.1 ready.1.2) (operandValues_some _ _ values).1
   have fits := result ts ws w types valid gives
   exact Bool.and_eq_true_iff.2 ⟨inTypeRange_of_typed laws fits, fits⟩
 
