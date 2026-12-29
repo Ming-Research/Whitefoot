@@ -250,7 +250,7 @@ theorem pending_of_suspended {x : Machine P} {frames : List (Frame P)} :
       R.SuspendedAgree x frames holes top callers →
       ∀ (younger : List (Frame P)) (above g : Frame P) (rest : List (Frame P)),
         top :: callers = younger ++ above :: g :: rest → ∀ q ∈ above.dests,
-        ∃ fa ja b t, R.nodeOf above.point = some (fa, ja) ∧ R.prog[fa]? = some b ∧ t ∈ b.results ∧
+        ∃ fa b t, R.nodeOf.functionAt above.point = some fa ∧ R.prog[fa]? = some b ∧ t ∈ b.results ∧
           pendingPosition R.tc x.store (R.rootTy (g :: rest) x.store) t q = true
   | [], _, _, _, younger, above, g, rest, eq, _, _ => by
     have len := congrArg List.length eq
@@ -351,8 +351,8 @@ theorem row_root (reach : R.Reached m) (run : R.AgreedRun m)
   have suffix : (g' :: rest) <:+ st.frames := ⟨top ++ [k], by
     rw [stack, whole, List.append_assoc]
     rfl⟩
-  obtain ⟨_, _, _, _, _, _, _, startAt⟩ := pending_of_suspended callers [] f waiting top k g' rest whole q hq
-  obtain ⟨_, _, _, u, _, _, _, endAt⟩ := pending_of_suspended (R := R.valuedAt m) callers _ f after top k g'
+  obtain ⟨_, _, _, _, _, _, startAt⟩ := pending_of_suspended callers [] f waiting top k g' rest whole q hq
+  obtain ⟨_, _, u, _, _, _, endAt⟩ := pending_of_suspended (R := R.valuedAt m) callers _ f after top k g'
     rest whole q hq
   rw [Machine.afterRow_store] at endAt
   have typedStart := (Bool.and_eq_true_iff.mp startAt).1
@@ -690,11 +690,15 @@ theorem return_root {m' : Machine P} {g : Frame P} {rest : List (Frame P)} {r : 
       run res
     simp only [Realized.SuspendedAgree] at after
     obtain ⟨_, ready, distinct⟩ := after.2.2.1
-    obtain ⟨fa, ja, ba, _, point, body, result₀, _⟩ := ready 0 d (by rw [hd]; rfl)
+    obtain ⟨fa, ba, _, point, body, result₀, _⟩ := ready 0 d (by rw [hd]; rfl)
     have declared : ba.results ≠ [] := fun none_ => by
       rw [none_] at result₀
       cases result₀
-    obtain ⟨_, value⟩ := from_.returnValues S.hpend0 S.hmode stack res point body declared
+    have point : R.nodeOf.functionAt f.point = some fa := point
+    have same := point
+    simp only [NodeMap.functionAt, S.rf.point] at same
+    obtain rfl := Option.some.inj same
+    obtain ⟨_, value⟩ := from_.returnValues S.hpend0 S.hmode stack res S.rf.point body declared
     have low : ∀ z ∈ g :: rest, z ∈ st.frames := fun z hz => by
       rw [stack]
       exact List.mem_cons_of_mem _ hz
@@ -711,9 +715,9 @@ theorem return_root {m' : Machine P} {g : Frame P} {rest : List (Frame P)} {r : 
     refine writes_fill (rt := R.rootTy (g :: rest) u) plain type f.dests r wrote (length some_) distinct (fun w hw => ?_) ?_
     · obtain ⟨i, hi⟩ := List.getElem?_of_mem hw
       obtain ⟨hd', hv⟩ := List.getElem?_zip_eq_some.mp hi
-      obtain ⟨fa', ja', ba', t', point', body', result, position⟩ := ready i w.1 hd'
-      have point' : R.nodeOf f.point = some (fa', ja') := point'
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
+      obtain ⟨fa', ba', t', point', body', result, position⟩ := ready i w.1 hd'
+      have point' : R.nodeOf.functionAt f.point = some fa' := point'
+      obtain rfl := Option.some.inj (point.symm.trans point')
       obtain rfl := Option.some.inj (body.symm.trans body')
       rw [Machine.afterRow_store] at position
       have position : pendingPosition R.tc u (R.rootTy (g :: rest) u) t' w.1 = true := position

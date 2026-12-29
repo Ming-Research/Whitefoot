@@ -258,7 +258,7 @@ theorem saved_typed {above g : Frame P} {rest : List (Frame P)} (suf : (above ::
     {p : Place} (hp : p ∈ above.dests) :
     ∃ t, typedAt d.R.tc d.m.store (d.R.rootTy (g :: rest) d.m.store) t p = true := by
   obtain ⟨younger, eq⟩ := suf
-  obtain ⟨_, _, _, t, _, _, _, position⟩ := OpenStates.pending_of_suspended callers [] d.f below younger above g rest
+  obtain ⟨_, _, t, _, _, _, position⟩ := OpenStates.pending_of_suspended callers [] d.f below younger above g rest
     eq.symm p hp
   exact ⟨t, (Bool.and_eq_true_iff.mp position).1⟩
 

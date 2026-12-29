@@ -299,11 +299,12 @@ theorem Taken.received {g : Frame P} {rest : List (Frame P)} {v : Owned} {t₁ :
   obtain ⟨agrees, waiting⟩ := OpenStates.running_agrees T.run T.running T.row.hfr
   have after := suspendedFramesAgree C P Ty R m st.id st f (g :: rest) u evs _ T.reach T.running T.row.hfr agrees
     waiting T.run T.res
-  obtain ⟨fa, ja, b₀, t₀, point, body, result, ready⟩ :=
+  obtain ⟨fa, b₀, t₀, point, body, result, ready⟩ :=
     OpenStates.pending_of_suspended (g :: rest) _ f after [] f g rest rfl d mem
-  have point : R.nodeOf f.point = some (fa, ja) := point
+  have point : R.nodeOf.functionAt f.point = some fa := point
   have body : R.prog[fa]? = some b₀ := body
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (T.row.rf.point.symm.trans point))
+  simp only [NodeMap.functionAt, T.row.rf.point] at point
+  obtain rfl := Option.some.inj point
   obtain rfl := Option.some.inj (T.row.rf.body.symm.trans body)
   have typed := (Bool.and_eq_true_iff.mp ready).1
   rw [one] at result
@@ -787,7 +788,7 @@ theorem root (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
   have few : r.length ≤ 1 := by
     have takes : entryReturnsOne R.prog = true := T.reach.1.2.2.2.2.2.2.2.2.2.2.1.2
     have one : b.results.length ≤ 1 := by simpa [entryReturnsOne, T.row.rf.body] using takes
-    rcases return_length T.reach T.running T.res (by rw [T.row.rf.point]; rfl) T.row.rf.body with len | ⟨_, len⟩ <;> omega
+    rcases return_length T.reach T.running T.res (by simp [NodeMap.functionAt, T.row.rf.point]) T.row.rf.body with len | ⟨_, len⟩ <;> omega
   have eq := ret_root hss outer
   have store : m₂.store = M1.store := by rw [eq, Machine.emit_store]
   have strands : m₂.strands = M1.strands := by rw [eq, Machine.emit_strands]

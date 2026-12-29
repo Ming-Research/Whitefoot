@@ -74,8 +74,8 @@ theorem BelowView.pendingHeld {x y : Machine P} {n : Nat} (view : BelowView n x.
   refine ⟨⟨fn, j, b, a, hn, hb, hu, fun w hw hvalid q hq => ?_⟩, fun i d hd => ?_, distinct⟩
   · rw [view.root _ (show RootBelow n (.binding g.act w.name) from hs g List.mem_cons_self)] at hq
     exact apart w hw hvalid q hq
-  · obtain ⟨fa, ja, b', t, h1, h2, h3, h4⟩ := typed i d hd
-    exact ⟨fa, ja, b', t, h1, h2, h3, (view.pendingPosition_frames (R := R) (List.cons_ne_nil _ _) hs d t).trans h4⟩
+  · obtain ⟨fa, b', t, h1, h2, h3, h4⟩ := typed i d hd
+    exact ⟨fa, b', t, h1, h2, h3, (view.pendingPosition_frames (R := R) (List.cons_ne_nil _ _) hs d t).trans h4⟩
 
 omit [Code C P] in
 /-- A changed point on the frame above a waiting stack preserves its
@@ -92,7 +92,7 @@ theorem BelowView.suspended {x y : Machine P} {n : Nat}
     (writes : ∀ b : Body Ty, writeEntryPlaces y.store b above.act = writeEntryPlaces x.store b above.act)
     (hs : ∀ z ∈ fs, z.act.2 < n)
     (hact : next.act = above.act) (hd : next.dests = above.dests)
-    (hfn : (R.nodeOf next.point).map Prod.fst = (R.nodeOf above.point).map Prod.fst)
+    (hfn : R.nodeOf.functionAt next.point = R.nodeOf.functionAt above.point)
     (old : (R.valuedAt m).SuspendedAgree x before (extra ++ holes) above fs) :
     (R.valuedAt m).SuspendedAgree y after holes next fs := by
   induction fs generalizing above next holes with
@@ -101,17 +101,12 @@ theorem BelowView.suspended {x y : Machine P} {n : Nat}
     rw [Realized.SuspendedAgree] at old ⊢
     rw [hd]
     rw [List.append_assoc] at old
-    obtain ⟨⟨fn, j, b, a, hn, hb, hu, hf⟩, ⟨fg, k, fa, ja, hg, hab, hwait⟩,
+    obtain ⟨⟨fn, j, b, a, hn, hb, hu, hf⟩, ⟨fg, k, fa, hg, hab, hwait⟩,
       ⟨⟨fn', j', b', a', hn', hb', hu', apart⟩, typed, distinct⟩, tail⟩ := old
     have hz := hs z List.mem_cons_self
     refine ⟨⟨fn, j, b, a, hn, hb, hu, ?_⟩, ?_, ⟨⟨fn', j', b', a', hn', hb', hu', ?_⟩, ?_, by rw [hd]; exact distinct⟩, ?_⟩
     · exact view.frame hz hr ht hk outside hv hw hf
-    · change R.nodeOf above.point = some (fa, ja) at hab
-      rw [hab, Option.map_some] at hfn
-      obtain ⟨⟨fa', ja'⟩, hn', eq⟩ := Option.map_eq_some_iff.mp hfn
-      change fa' = fa at eq
-      subst fa'
-      refine ⟨fg, k, fa, ja', hg, hn', ?_⟩
+    · refine ⟨fg, k, fa, hg, hfn.trans hab, ?_⟩
       rw [hact, hd]
       exact view.waits hz writes hwait
     · intro w hw hvalid q hq
@@ -121,13 +116,8 @@ theorem BelowView.suspended {x y : Machine P} {n : Nat}
       exact c.2
     · intro i d hdm
       rw [hd] at hdm
-      obtain ⟨fa2, ja2, b2, t2, h1, h2, h3, h4⟩ := typed i d hdm
-      change R.nodeOf above.point = some (fa2, ja2) at h1
-      rw [h1, Option.map_some] at hfn
-      obtain ⟨⟨fa', ja'⟩, hn2, eq⟩ := Option.map_eq_some_iff.mp hfn
-      change fa' = fa2 at eq
-      subst fa'
-      refine ⟨fa2, ja', b2, t2, hn2, h2, h3, ?_⟩
+      obtain ⟨fa2, b2, t2, h1, h2, h3, h4⟩ := typed i d hdm
+      refine ⟨fa2, b2, t2, hfn.trans h1, h2, h3, ?_⟩
       exact (view.pendingPosition_frames (R := R) (frames := z :: zs) (List.cons_ne_nil _ _) hs d t2).trans h4
     · exact ih (view.writes hz) (fun w hw => hs w (List.mem_cons_of_mem _ hw)) rfl rfl rfl tail
 
@@ -535,16 +525,15 @@ theorem Realized.StepFrom.callBelow {entry resume : P} {args : List (String × H
     apply view.frame hfa href ht keys (BelowView.noChange _) hv ranges
     rw [hrow]
     exact hag
-  · refine ⟨fn, k, fa, 0, hk, hen, ?_⟩
+  · refine ⟨fn, k, fa, hk, (by change R.nodeOf.functionAt entry = some fa; simp [NodeMap.functionAt, hen]), ?_⟩
     rw [hst]
     exact waits
   · exact pending
   · refine view.suspended (R := R) href keys ht hv ranges (above := f) (BelowView.noChange _)
       (view.writes hfa) hfs rfl rfl ?_
       (h.waitingAfterRow hw hp hm hs hr)
-    change (R.nodeOf resume).map Prod.fst = (R.nodeOf f.point).map Prod.fst
-    rw [hk, hfn]
-    rfl
+    change R.nodeOf.functionAt resume = R.nodeOf.functionAt f.point
+    simp [NodeMap.functionAt, hk, hfn]
 
 
 omit [Code C P] [DecidableEq Ty] in

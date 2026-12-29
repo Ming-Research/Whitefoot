@@ -379,21 +379,7 @@ frame above's function, activation and saved destinations (`waitsHeld`). -/
 theorem waitsHeldAt_point {R : Realized C P Ty} {m : Machine P} {g f : Frame P} {n : P} {fn j k : Nat}
     (hj : R.nodeOf f.point = some (fn, j)) (hk : R.nodeOf n = some (fn, k)) :
     R.WaitsHeldAt m g { f with point := n } ↔ R.WaitsHeldAt m g f := by
-  unfold Realized.WaitsHeldAt
-  constructor
-  · rintro ⟨fg, r, fa, ja, h1, h2, h3⟩
-    have h2' : R.nodeOf n = some (fa, ja) := h2
-    rw [hk] at h2'
-    have hfa : fn = fa := (Prod.mk.inj (Option.some.inj h2')).1
-    refine ⟨fg, r, fn, j, h1, hj, ?_⟩
-    rw [hfa]
-    exact h3
-  · rintro ⟨fg, r, fa, ja, h1, h2, h3⟩
-    rw [hj] at h2
-    have hfa : fn = fa := (Prod.mk.inj (Option.some.inj h2)).1
-    refine ⟨fg, r, fn, k, h1, hk, ?_⟩
-    rw [hfa]
-    exact h3
+  simp only [Realized.WaitsHeldAt, NodeMap.functionAt, hj, hk]
 
 omit [Code C P] in
 /-- A waiting frame keeps the places the frame above it writes alike when
@@ -403,17 +389,7 @@ theorem pendingHeld_point {R : Realized C P Ty} {m : Machine P} {g f : Frame P} 
     {holes : List Place} {n : P} {fn j k : Nat}
     (hj : R.nodeOf f.point = some (fn, j)) (hk : R.nodeOf n = some (fn, k)) :
     R.PendingHeld m g rest holes { f with point := n } ↔ R.PendingHeld m g rest holes f := by
-  unfold Realized.PendingHeld
-  refine and_congr Iff.rfl (and_congr ⟨fun h i d hd => ?_, fun h i d hd => ?_⟩ Iff.rfl)
-  · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h i d hd
-    have h1' : R.nodeOf n = some (fa, ja) := h1
-    rw [hk] at h1'
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1')
-    exact ⟨fn, j, b, t, hj, h2, h3, h4⟩
-  · obtain ⟨fa, ja, b, t, h1, h2, h3, h4⟩ := h i d hd
-    rw [hj] at h1
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1)
-    exact ⟨fn, k, b, t, hk, h2, h3, h4⟩
+  simp only [Realized.PendingHeld, NodeMap.functionAt, hj, hk]
 
 omit [Code C P] in
 /-- The frames that wait agree alike when the running frame above them moves

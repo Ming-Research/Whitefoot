@@ -932,7 +932,7 @@ places saved in `above.dests`; what it may write at a structural path is also
 covered by `g`'s structural entries and preserves `g`'s valid references
 (`waitsHeld`). -/
 def WaitsHeldAt (R : Realized C P Ty) (m : Machine P) (g above : Frame P) : Prop :=
-  ∃ fn r fa ja, R.nodeOf g.point = some (fn, r) ∧ R.nodeOf above.point = some (fa, ja) ∧
+  ∃ fn r fa, R.nodeOf g.point = some (fn, r) ∧ R.nodeOf.functionAt above.point = some fa ∧
     waitsHeld R.tc R.prog R.pr m.store fn r g.act fa above.act above.dests = true
 
 /-- Frame `g` of `m`, with the frames `rest` below it, waits below frames
@@ -949,7 +949,7 @@ def PendingHeld (R : Realized C P Ty) (m : Machine P) (g : Frame P) (rest : List
   (∃ fn j b a, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
     ∀ z ∈ a.holders, z.invalid = none → ∀ x, m.store.root? (.binding g.act z.name) = some x →
       holes.all (fun d => !x.selectsInside d) = true) ∧
-  (∀ (i : Nat) d, above.dests[i]? = some d → ∃ fa ja b t, R.nodeOf above.point = some (fa, ja) ∧
+  (∀ (i : Nat) d, above.dests[i]? = some d → ∃ fa b t, R.nodeOf.functionAt above.point = some fa ∧
       R.prog[fa]? = some b ∧ b.results[i]? = some t ∧
         pendingPosition R.tc m.store (R.rootTy (g :: rest) m.store) t d = true) ∧
   above.dests.Pairwise fun p q => p.root ≠ q.root
@@ -959,12 +959,12 @@ omit [Code C P] in
 function's results. -/
 theorem PendingHeld.ready {R : Realized C P Ty} {m : Machine P} {g above : Frame P} {rest : List (Frame P)}
     {holes : List Place} (h : R.PendingHeld m g rest holes above) : ∀ q ∈ above.dests,
-      ∃ fa ja b t, R.nodeOf above.point = some (fa, ja) ∧ R.prog[fa]? = some b ∧ t ∈ b.results ∧
+      ∃ fa b t, R.nodeOf.functionAt above.point = some fa ∧ R.prog[fa]? = some b ∧ t ∈ b.results ∧
         pendingPosition R.tc m.store (R.rootTy (g :: rest) m.store) t q = true := by
   intro q hq
   obtain ⟨i, hi⟩ := List.getElem?_of_mem hq
-  obtain ⟨fa, ja, b, t, point, body, result, position⟩ := h.2.1 i q hi
-  exact ⟨fa, ja, b, t, point, body, List.mem_of_getElem? result, position⟩
+  obtain ⟨fa, b, t, point, body, result, position⟩ := h.2.1 i q hi
+  exact ⟨fa, b, t, point, body, List.mem_of_getElem? result, position⟩
 
 /-- The frames of the stack `frames` below `above` wait on calls and agree,
 each but at the places `holes` the frames above it write on their return, and
