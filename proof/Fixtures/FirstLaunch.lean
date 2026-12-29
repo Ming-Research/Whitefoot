@@ -42,6 +42,16 @@ theorem noWaitingHost {Q : Type} {J : Judges Q} {views : SourcePt → SiteView Q
     waits = false :=
   edge.noWait checks tells formed members lookup frames path
 
+theorem firstControl {Q : Type} {J : Judges Q} {views : SourcePt → SiteView Q}
+    {m u b : Machine SourcePt} {s : StrandId}
+    (edge : Edge code env J views m u b s y k)
+    (formed : SitesFormed code.code)
+    (lookup : b.strand? y = some child) (frames : child.frames = [f])
+    {ctl : Control SourcePt} {t : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) b.store (.finish ctl) t events) :
+    ctl.isTail = false ∧ ∀ next, ctl ≠ .atomicEnd next :=
+  edge.firstControl formed lookup frames path
+
 end Probe.FirstLaunch
 
 #print axioms Kernel.MemberEntry.Edge.firstAt
