@@ -1,4 +1,4 @@
-import Whitefoot.SafetyProof.MemberLaunch
+import Whitefoot.SafetyProof.SourceBirth
 import Fixtures.MemberEntry
 
 namespace Probe.MemberEntryCase
