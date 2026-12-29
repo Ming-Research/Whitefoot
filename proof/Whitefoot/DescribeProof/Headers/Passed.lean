@@ -26,8 +26,7 @@ variable {σ : StateSetting} {r : String} {pj : Option String} {cs : List Change
 
 theorem nodes_kept (wf : WF T) (sub : ∀ n ∈ st.nodes, n ∈ T.nodes) : NodesKept st T := by
   intro x n found
-  have name : n.name = x := beq_iff_eq.1 (List.find?_some found)
-  rw [← name]
+  rw [← ValueActs.name_of_node? found]
   exact node?_of_mem wf.nodup (sub n (List.mem_of_find?_eq_some found))
 
 theorem grown_good (wf : WF st) (wfT : WF T) (hold : st.has old = true) (sub : ∀ n ∈ st.nodes, n ∈ T.nodes)
@@ -80,7 +79,8 @@ theorem take_version {j : String} {fork : State σ} {inputs : List (State σ)} {
 theorem join_good (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
     (formed : joinFormed j fork inputs = true) (wfs : ∀ s ∈ inputs, s.WellFormed = true) {i : Nat}
     (input : inputs[i]? = some st) (took : b.took j = some i)
-    (chooses : ∀ w, w.took = b.took → w.choosesIn (join σ j fork inputs).readMeasures) (hold : st.has old = true)
+    (chooses : ∀ w : SValuation, w.took = b.took → w.choosesIn (join σ j fork inputs).readMeasures)
+    (hold : st.has old = true)
     (back : ∀ w, after w → w.took = b.took → w.place = b.place →
       ∃ v, before v ∧ v.took = a.took ∧ v.place = a.place ∧ KeepsInputs st v w)
     (good : Good r pj cs old plain st a before) :
