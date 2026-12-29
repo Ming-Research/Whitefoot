@@ -153,12 +153,12 @@ private theorem Spares.of_access {e : Event} {a : Access} (kind : e.kind = .acce
 
 /-- A place the call's strand has a host call at `m` name, for its outcome or for
 a value the host gives: the running row makes the call, or the strand waits on
-it. -/
+it. After production only the outcome remains to be written. -/
 def HostNames (w : Ongoing R) (m : Machine P) (q : Place) : Prop :=
   ∃ st, m.strand? w.call.strand = some st ∧
     ((∃ f callers store evs name args waits d ws next, st.pending = [] ∧ st.mode = .run ∧ st.frames = f :: callers ∧
       R.result m st f = .ok store evs (.host name args waits d ws next) ∧ q ∈ d :: ws) ∨
-      ∃ k d ws p v, st.mode = .host k d ws p v ∧ q ∈ d :: ws)
+      ∃ k d ws p v, st.mode = .host k d ws p v ∧ q ∈ d :: ws ∧ (v = none ∨ q = d))
 
 /-- The call's strand waits on the host for a value that it writes at the
 place. -/
@@ -1305,9 +1305,14 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
         cases out
         exact (HostCalls.host_pairs (at' := st.reached) vals).1
     obtain ⟨new, after, all⟩ :=
-      (OtherStrands.Quiet.Adds.resumed (Z := w.Kept) (writes := writes) recording shape.redirect plain wrote).events
-    exact ⟨new, by rw [eq]; exact after, fun e he => .only (all e he) (at'.hosts found host) fun q hq =>
-      ⟨st, found, .inr ⟨_, _, _, _, _, host, hq⟩⟩⟩
+      (OtherStrands.Quiet.Adds.resumed (Z := w.Kept) (writes := []) recording shape.redirect plain wrote).events
+    refine ⟨new, by rw [eq]; exact after, fun e he => .only (all e he) ?_ ?_⟩
+    · intro q hq
+      obtain rfl := List.mem_singleton.mp hq
+      exact at'.hosts found host _ List.mem_cons_self
+    · intro q hq
+      obtain rfl := List.mem_singleton.mp hq
+      exact ⟨st, found, .inr ⟨_, _, _, _, _, host, List.mem_cons_self, .inr rfl⟩⟩
 
 /-! ## From the call to its return -/
 
@@ -1400,7 +1405,7 @@ theorem Ongoing.At.production (at' : w.At m) (reach : R.Reached m)
       obtain ⟨new, after, all⟩ := (OtherStrands.Quiet.Adds.produced (Z := w.Kept) (dest := dest') recording straight
         (HostCalls.host_pairs vals).2 made).events
       exact ⟨new, after, fun e he => .only (all e he) (at'.hosts found mode') fun q hq =>
-        ⟨st, found, .inr ⟨_, _, _, _, _, mode', hq⟩⟩⟩
+        ⟨st, found, .inr ⟨_, _, _, _, _, mode', hq, .inl rfl⟩⟩⟩
     · obtain ⟨new, grows, apart⟩ := (OtherStrands.production_quiet reach recording step same there).events
       refine ⟨new, grows, fun e he => .of_apart ?_⟩
       obtain ⟨binds, changes, ends, completes⟩ := (apart e he).1

@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.HostWaits
 import Whitefoot.DescribeProof.Returns.ObservationWindow
 import Whitefoot.OwnProofs.HostSites
 import Whitefoot.OwnProofs.ReturnPlaces
@@ -71,6 +72,7 @@ theorem SupportWindow.row (d : RowDone C P T) {w : Ongoing d.R} (h : SupportWind
     (addr : RowEdit.addressTy d.R.tc d.m.store (d.R.rootTy w.below d.m.store) c = some b) :
     RowEdit.addressTy d.R.tc d.store (d.R.rootTy w.below d.store) c = some b ∧
       ownedAt d.store (c.below [j]) = ownedAt d.m.store (c.below [j]) ∧
+      RowEdit.addressTy d.R.tc d.store (RowKept.startTy d.toRowContext) c = some b ∧
       ∀ a ∈ RowEvent.accesses d.events, a.kind ≠ .read → a.place.overlaps (c.below [j]) = false := by
   have found : d.m.strand? w.call.strand = some d.st := by rw [← strand]; exact d.running.2.2.1
   obtain ⟨above, g, shape, act, point, _⟩ := during.parts found
@@ -104,7 +106,7 @@ theorem SupportWindow.row (d : RowDone C P T) {w : Ongoing d.R} (h : SupportWind
   obtain ⟨_, elem⟩ := h.elem
   obtain ⟨next, kept, accesses⟩ := support_row d outside off full elem h.slot h.len
   rw [UpdateReturn.row_types stack later]
-  refine ⟨(RowOperands.addressTy_congr rfl types).trans next, kept, ?_⟩
+  refine ⟨(RowOperands.addressTy_congr rfl types).trans next, kept, next, ?_⟩
   intro a mem
   obtain ⟨x, rfl⟩ := SelectionKept.access_of d.toRowRun mem
   exact accesses x
@@ -139,7 +141,7 @@ theorem SupportWindow.control {m n : Machine P} {e : Event} {a : Access}
       ⟨reach.2.2.1, live, found, pending, mode, callers, stack⟩
     obtain ⟨fn, j', body, node, i, out, here⟩ := SharesKept.at_of reach run res
     let d : RowDone C P T := SharesKept.contextOf reach history run stack res here
-    have miss := (SupportWindow.row d h during rfl stack addr).2.2 a access write
+    have miss := (SupportWindow.row d h during rfl stack addr).2.2.2 a access write
     exact (Bool.false_ne_true (miss.symm.trans hit)).elim
   · rw [kind] at made
     cases made
@@ -210,6 +212,18 @@ private theorem pairs_spare {rt : Root → Option T} {tc : TypeCells T} {x : Str
     · cases ok
 
 omit [Code C P] in
+private theorem ready_place {F : HostWrites.Frames P T} {dest : Place} {writes : List Place}
+    {gives : List Held} {outcome : Held}
+    (ready : HostSites.Ready R F s dest writes gives outcome) (mem : p ∈ dest :: writes) :
+    ∃ ty, HostWrites.Lands R F s p ty := by
+  obtain ⟨_, _, _, _, last, ps, targets, _, each, _⟩ := ready.last
+  rcases List.mem_cons.mp mem with rfl | mem
+  · exact ⟨_, last⟩
+  rw [targets] at mem
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp mem
+  exact ⟨_, each y hy⟩
+
+omit [Code C P] in
 /-- The host names its targets together. Its readiness evidence
 gives an address for each in that common store. -/
 theorem SupportWindow.host (h : SupportWindow w c j b)
@@ -222,23 +236,80 @@ theorem SupportWindow.host (h : SupportWindow w c j b)
     (ok : writePairs m x hs xs = .ok n) :
     RowEdit.addressTy R.tc n.store (R.rootTy F.all m.store) c = some b ∧
       ownedAt n.store (c.below [j]) = ownedAt m.store (c.below [j]) := by
-  obtain ⟨_, _, _, _, last, ps, targets, _, each, _⟩ := ready.last
-  have lands : ∀ q ∈ dest :: writes, ∃ ty, HostWrites.Lands R F m.store q ty := by
-    intro q mem
-    rcases List.mem_cons.mp mem with rfl | mem
-    · exact ⟨_, last⟩
-    rw [targets] at mem
-    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp mem
-    exact ⟨_, each y hy⟩
-  obtain ⟨_, elem⟩ := h.elem
   have miss : ∀ y ∈ xs, y.1.overlaps (c.below [j]) = false := by
     intro y hy
-    obtain ⟨_, place⟩ := lands _ (names y hy)
+    obtain ⟨_, place⟩ := ready_place ready (names y hy)
     exact typed_spares_support addr elem h.slot (h.spared (allowed _ (names y hy)))
       (CallFill.address_of_typed place.fixed (Bool.and_eq_true_iff.mp place.position).1)
   have clear : ∀ y ∈ xs, y.1.covers c = false := fun y hy => h.spared (allowed _ (names y hy))
   refine ⟨pairs_spare xs ok clear addr, ?_⟩
   unfold ownedAt
   rw [ReturnPlaces.writePairs_get xs ok miss]
+
+/-- Compare a host destination at row exit for an immediate call, or
+in the waiting store for production and resumption. -/
+theorem SupportWindow.host_apart {m : Machine P}
+    (h : SupportWindow w c j b) (during : w.At m) (reach : R.Reached m)
+    (live : m.ended = none) (history : R.AgreedRun m)
+    (addr : RowEdit.addressTy R.tc m.store (R.rootTy w.below m.store) c = some b)
+    (off : p.covers c = false) (host : w.HostNames m p) :
+    p.overlaps (c.below [j]) = false := by
+  obtain ⟨_, elem⟩ := h.elem
+  obtain ⟨st, found, called | waiting⟩ := host
+  · obtain ⟨f, callers, store, evs, name, args, waits, dest, ws, next, pending, mode, stack, res, hp⟩ := called
+    have run : RunningFrame R.code R.env m w.call.strand st f :=
+      ⟨reach.2.2.1, live, found, pending, mode, callers, stack⟩
+    obtain ⟨fn, j', body, node, i, out, here⟩ := SharesKept.at_of reach run res
+    let d : RowDone C P T := SharesKept.contextOf reach history run stack res here
+    obtain ⟨call⟩ := HostPlaces.host_call d (name := name) (args := args) (waits := waits)
+      (dest := dest) (writes := ws) (n := next) rfl
+    have below := (SharesKept.agrees_top history.agree run stack here.point here.body here.state).2
+    have window := (SupportWindow.row d h during rfl stack addr).2.2.1
+    rw [← HostSites.all_types stack call] at window
+    rcases List.mem_cons.mp hp with rfl | hp
+    · obtain ⟨_, _, place⟩ := HostSites.lands_dest stack below call
+      exact typed_spares_support window elem h.slot off
+        (CallFill.address_of_typed place.fixed (Bool.and_eq_true_iff.mp place.position).1)
+    · rw [call.written] at hp
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hp
+      obtain ⟨_, _, _, _, _, address⟩ := call.address hy
+      change RowEdit.addressTy R.tc store (R.rootTy st.frames store) y.1 = _ at address
+      rw [stack] at address
+      exact typed_spares_support window elem h.slot off address
+  · obtain ⟨k, dest, ws, next, v, mode, hp, stage⟩ := waiting
+    have mem := List.mem_of_find?_eq_some found
+    obtain ⟨f, callers, body, state, stands, _⟩ := HostSites.stands_waiting reach history live mem mode
+    obtain ⟨last, ready⟩ := HostSites.awaits_waiting reach history mem mode f callers body state stands
+    have lands : ∃ ty, HostWrites.Lands R (HostSites.framesAt R m st f callers body state) m.store p ty := by
+      rcases stage with fresh | rfl
+      · exact ready_place (ready fresh) hp
+      obtain ⟨_, _, _, _, place⟩ := last
+      exact ⟨_, place⟩
+    obtain ⟨_, place⟩ := lands
+    obtain ⟨above, g, shape, _⟩ := during.parts found
+    have low : w.below <:+ st.frames := by rw [shape]; exact ⟨above ++ [g], by simp⟩
+    obtain ⟨_, root⟩ := RowHeldFit.root_typed addr
+    have full := WaitingKept.root_suffix reach mem low root
+    rw [stands.frames] at full
+    have window : RowEdit.addressTy R.tc m.store (R.rootTy (f :: callers) m.store) c = some b :=
+      (RowOperands.addressTy_congr rfl (full.trans root.symm)).trans addr
+    exact typed_spares_support window elem h.slot off
+      (CallFill.address_of_typed place.fixed (Bool.and_eq_true_iff.mp place.position).1)
+
+/-- Every non-read event of a step above the activation misses the
+entire support subtree. -/
+theorem SupportWindow.event {m n : Machine P} {e : Event} {a : Access}
+    (h : SupportWindow w c j b) (during : w.At m) (reach : R.Reached m)
+    (live : m.ended = none) (history : R.AgreedRun m)
+    (addr : RowEdit.addressTy R.tc m.store (R.rootTy w.below m.store) c = some b)
+    (fixed : ∀ x, c.root ≠ .constant x)
+    (leaves : w.Leaves m n e) (kind : e.kind = .access a) (write : a.kind ≠ .read) :
+    a.place.overlaps (c.below [j]) = false := by
+  refine Bool.eq_false_iff.mpr fun hit => ?_
+  have host := h.control during reach live history addr fixed leaves kind write hit
+  have off := h.spared (p := a.place) fun old => by
+    obtain ⟨q, selected, over, _⟩ := leaves.spares.changes a kind write old
+    exact ⟨q, selected, over⟩
+  exact Bool.false_ne_true ((h.host_apart during reach live history addr off host).symm.trans hit)
 
 end Kernel.ReferentVersions
