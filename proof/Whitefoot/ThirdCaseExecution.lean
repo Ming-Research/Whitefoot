@@ -52,16 +52,16 @@ def replies (m : M) : List (String × List Owned × Nat × Held × List Held) :=
     | .hostNow fn args k v ws _ => some (fn, args, k, v, ws)
     | _ => none
 
-def atPoint (m : M) (fn : String) (pos : SPos) : Bool :=
-  (top m).any fun f => f.point == .source { fn, pos }
+def atPoint (m : M) (fn : String) (pos : SPos) (phase := 0) : Bool :=
+  (top m).any fun f => f.point == .source { fn, pos, phase }
 
 /-- On a complete run, count the one increase of live allocations, observe
 the very same cell across the move and locate the one free on a return.
 Machines here are in chronological order. -/
-def ownership (ms : List M) : Bool :=
+def ownership (ms : List M) (movePos : SPos := [3]) : Bool :=
   let pairs := ms.zip (ms.drop 1)
   let made := pairs.filter fun (a, b) => allocations a < allocations b
-  let moved := pairs.filter fun (a, b) => atPoint a "main" [3] && atPoint b "total" [0]
+  let moved := pairs.filter fun (a, b) => atPoint a "main" movePos && atPoint b "total" [0]
   let released := pairs.filter fun (a, b) => frees a != frees b
   match made, moved, released, ms.getLast? with
   | [(a, b)], [(p, q)], [(r, s)], some last =>
@@ -72,7 +72,7 @@ def ownership (ms : List M) : Bool :=
       | some (.owned v) => v.allocations == 1 && (q.store.get? place).isNone &&
           (top q).any fun g => q.store.get? (Place.binding g.act "run") == some (.owned v)
       | _ => false) &&
-    atPoint r "total" [7] && allocations r == 1 && allocations s == 0 &&
+    atPoint r "total" [7] 4 && allocations r == 1 && allocations s == 0 &&
     frees last == [1] && allocations last == 0
   | _, _, _, _ => false
 

@@ -40,7 +40,7 @@ def mainBody (late : Bool) : Body Ty where
     { evs := (if late then [.read ⟨.binding built, [.field 0, .index slots 0]⟩] else []) ++
         [.call 4 [.own (useName sumName)] [] [status] false], succ := [10] },
     { evs := [.scopeExit [[built, sumName]]], succ := [11] },
-    { evs := [.ret [.leaf (useName status)] none] }]
+    { evs := [.ret [.leaf (.use (whole status) .move)] none] }]
 
 def bytesRead := ["a", "b", "c", "d"]
 def byteName (i : Nat) := binderName ((bytesRead ++ ["ab", "cd", "all"]).getD i "") [i]
@@ -113,6 +113,9 @@ def overlap : OverlapAt Ty :=
     resolve := fun p => match p.steps with
       | [] => some (.path ⟨p.root, []⟩)
       | [.field "inner"] => some (.path ⟨p.root, [.field 0]⟩)
+      | [.field "inner", .part k] => some (.path ⟨p.root, [.field 0, .part slots k]⟩)
+      | [.field "inner", .measure "len"] => some (.path ⟨p.root, [.field 0, .measure Layout.len]⟩)
+      | [.field "inner", .measure "cap"] => some (.path ⟨p.root, [.field 0, .measure Layout.cap]⟩)
       | _ => none }
 
 end HeapCase

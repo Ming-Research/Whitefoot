@@ -46,7 +46,7 @@ def params (releaseRun : Bool) : RowParams where
       [(Place.binding act "run", releaseWalk cells box)]
     else []
   displaced _ _ _ := some (.held (releaseWalk cells Ty.u64))
-  copyResult g i := if i < g.results.length then some true else none
+  copyResult g i := if i < g.results.length then some (g.name == "total") else none
   step _ s := match s.kids with
     | [.leaf _, .leaf f] => if f.text == "inner" then some 0 else none
     | _ => none

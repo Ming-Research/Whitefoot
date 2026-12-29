@@ -1,4 +1,4 @@
-import Whitefoot.ThirdCaseBodies
+import Whitefoot.ThirdCaseStatements
 import Fixtures.FirstCaseCorners
 
 /-! Controls for the heap program's acceptance and execution. -/
@@ -59,32 +59,68 @@ def check (v : Change) : IO Unit := do
     | [([], .stuck why)] => some why
     | _ => none
   let pts := (arrivals l ms.reverse).map (·.1)
-  let q := (top m).map fun f => LinkedPoints.pointOf f.point
-  if v == .original then
-    for x in ms do
-      let some f := top x | continue
-      let pt := LinkedPoints.pointOf f.point
-      let roots := x.store.roots.filterMap fun (r, h) => match r, h with
-        | .binding _ b, .owned w => if w.allocations != 0 then some b else none
-        | _, _ => none
-      IO.println s!"owner {pt.fn} {pt.pos} {pt.phase} {roots} {frees x}"
-  IO.println s!"heap {repr v}: {complete l c} {ps} {failed} {fs} {hs} {ls} {bs} {room} {len} {ownership ms} {frees m} {stopped} {q.map (·.fn)} {q.map (·.pos)} {pts.length}"
-  unless complete l c && ps.length == 4 && hs == [true] && ls == [true] &&
-      bs.all id && room == [true] && len == [true] && failed.isEmpty && fs.isEmpty &&
-      ownership ms && m.ended == some (.owned (exitStatusValue 12)) &&
-      replies m == [(exitFn.name, [.int 8 false 12], 0, .owned (exitStatusValue 12), [])] do
-    throw (IO.userError s!"heap positive control failed for {repr v}")
+  let expectedCalls := match v with
+    | .longer | .smaller => ["place_back#1"]
+    | .shorter => ["total"]
+    | .noHeader => ["place_back#1", "total"]
+    | _ => []
+  let expectedFaults : List (String × SPos × String) := match v with
+    | .shorter | .noHeader => [("main", [1], "local")]
+    | .noRequirement => (List.range 4).map fun i => ("total", [i], "bound")
+    | .late => [("main", [4], "bound")]
+    | _ => []
+  unless complete l c && ps == ["box_slots_new#0", "place_back#1", "total", exitFn.name] &&
+      ps.all (fun name => (declared src name).isSome) && hs == [true] &&
+      ls == (if v == .noLocal then [] else [v != .shorter && v != .noHeader]) &&
+      bs == List.replicate 4 (v != .noRequirement) &&
+      room == [!expectedCalls.contains "place_back#1"] &&
+      len == [v != .noRequirement && !expectedCalls.contains "total"] &&
+      failed == expectedCalls && fs == expectedFaults do
+    throw (IO.userError s!"{repr v}: wrong obligations {failed} {fs} {hs} {ls} {bs} {room} {len}")
+  let readFailure := "a read of a place that does not exist, holds no value or does not admit it"
+  let stopOK := match v with
+    | .longer | .smaller => (top m).any (·.point == .enter 1) &&
+        stopped == some "window operation outside its domain"
+    | .shorter => atPoint m "total" [3] && stopped == some readFailure
+    | .late => atPoint m "main" [4] && stopped == some readFailure && frees m == [1]
+    | .noRelease => atPoint m "total" [7] 4 && allocations m == 1 && (frees m).isEmpty &&
+        stopped == some "a return while a binding of the activation holds a value whose release does work"
+    | _ => false
+  if [.longer, .smaller, .shorter, .late, .noRelease].contains v then
+    unless stopOK && m.ended.isNone && (replies m).isEmpty do
+      throw (IO.userError s!"{repr v}: wrong stop {stopped} at {(top m).map (fun f => (LinkedPoints.pointOf f.point).phase)}")
+  else
+    let movedAt := if v == .noLocal then [2] else [3]
+    unless ownership ms movedAt && m.ended == some (.owned (exitStatusValue n)) && !m.endedByHost &&
+        replies m == [(exitFn.name, [.int 8 false n], 0, .owned (exitStatusValue n), [])] do
+      throw (IO.userError s!"{repr v}: wrong ownership {ownership ms movedAt}, status or host call")
+    unless pts.any (fun p => p.fn == "main" && p.pos == [0]) &&
+        pts.contains (suppliedPt 0) && (pts.filter (· == suppliedPt 1)).length == 4 &&
+        pts.any (fun p => p.fn == "total" && p.pos == [7]) &&
+        pts.any (fun p => p.fn == "main" && p.pos == [movedAt.headD 0 + 1]) &&
+        pts.all (fun p => !src.has p || (stateAt c derives (SPt.of p)).isSome) do
+      throw (IO.userError s!"{repr v}: missing arrival or state {pts.map (fun p => (p.fn, p.pos, p.phase))}")
 
 local instance : DecidableEq Ty := Ty.decEq
-
 local instance : TypeSys Ty := L3.typeSys inv (fun _ _ _ => [])
 
 #eval show IO Unit from do
   let some prog := HeapCase.functions | throw (IO.userError "missing chapter 9 view")
   for f in prog do
-    IO.println s!"call view {f.name} {(fnCheck prog (fun _ => overlap) f).isNone}"
-  for late in [false, true] do
-    IO.println s!"own view {late} {accepted cells answers (bodies late)} {repr (checkOwnership cells answers (bodies late))}"
+    match fnCheck prog (fun _ => overlap) f with
+    | none => pure ()
+    | some (.eff5 i e) => IO.println s!"{f.name} EFF-5 {i} {repr e}"
+    | some (.eff2 _) => IO.println s!"{f.name} EFF-2"
+    | some (.fn11 _) => IO.println s!"{f.name} FN-11"
+    | some _ => IO.println s!"other failure at {f.name}"
+  match verdict 64 (fun xs => xs.head?.map (·.2)) with
+  | .accept => IO.println "heap modules accepted"
+  | .reject r => IO.println s!"heap module {r.rule} {r.payload}"
+  | .input why => IO.println s!"heap input {why}"
+  | .unfinished => IO.println "heap module walk unfinished"
+  unless accepted cells answers (bodies false) &&
+      (checkOwnership cells answers (bodies true)).map (fun r => (r.rule, r.node)) == [("OWN-17", 9)] do
+    throw (IO.userError s!"ownership: {repr (checkOwnership cells answers (bodies false))} {repr (checkOwnership cells answers (bodies true))}")
   let mut failed := false
   for v in [Change.original, .longer, .smaller, .shorter, .noHeader, .noLocal, .noRequirement, .late, .four, .noRelease] do
     try check v catch err =>
