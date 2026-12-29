@@ -167,9 +167,9 @@ the descriptor or its descendants without authorizing a machine edit there. -/
 theorem support_row {C P : Type} [Code C P] [DecidableEq T] (d : RowDone C P T)
     (outside : RowEdits.Outside d c.root)
     (off : ∀ y, RowEdits.Entry d y → (∀ n, y.root ≠ .constant n) → y.covers c = false)
-    (addr : RowEdit.addressTy d.R.tc d.m.store (startTy d.toRowContext) c = some b)
+    (addr : RowEdit.addressTy d.R.tc d.m.store (RowKept.startTy d.toRowContext) c = some b)
     (elem : d.R.tc.elem b = some u) (slot : j ≠ Layout.slots) (len : j ≠ Layout.len) :
-    RowEdit.addressTy d.R.tc d.store (startTy d.toRowContext) c = some b ∧
+    RowEdit.addressTy d.R.tc d.store (RowKept.startTy d.toRowContext) c = some b ∧
       ownedAt d.store (c.below [j]) = ownedAt d.m.store (c.below [j]) := by
   refine support_chain (WaitingKept.chain d) ⟨outside, .inl ?_⟩ addr elem slot len
   intro y entry nc
