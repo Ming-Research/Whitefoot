@@ -295,6 +295,7 @@ import Fixtures.PremiseForms
 import Fixtures.MemberSteps
 import Fixtures.ReplayQueues
 import Fixtures.MemberOrigins
+import Fixtures.AccessComparison
 import Fixtures.RaceParts
 import Fixtures.RacePartCases
 import Fixtures.NestingLevels
