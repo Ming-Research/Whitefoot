@@ -2936,12 +2936,11 @@ mod tests {
         }
     }
 
-    /// [REF-4, OWN-7] one formation of `s.all` is one step wherever its
-    /// reference is used, so the steps below it still tell two places apart.
-    /// Another formation, a range and a segment stay unseparated from it, and
-    /// a term spells the run without its formation.
+    /// [REF-4, OWN-7] Two formations of `s.all` select the same run, so the
+    /// steps below them can separate elements. A segment or an ordinary
+    /// range does not share that coordinate system.
     #[test]
-    fn one_formation_of_all_is_one_step() {
+    fn separate_formations_of_all_select_the_same_run() {
         let node = |index| NodeId::from_index(index).expect("a small node");
         let formed = |carrier, suffix| {
             PlaceStep::Range(
@@ -2957,7 +2956,13 @@ mod tests {
         assert!(!places_overlap(&DENIED, &last, &length));
         assert!(places_overlap(&DENIED, &last, &window));
         assert!(!places_overlap(&DENIED, &at(one, 0), &at(one, 1)));
-        assert!(places_overlap(&DENIED, &at(one, 0), &at(other, 1)));
+        assert!(places_overlap(&DENIED, &at(one, 0), &at(other, 0)));
+        let ordinary = PlaceStep::Range(CapturedRange {
+            start: opaque(5),
+            end: opaque(6),
+            all: false,
+        });
+        assert!(places_overlap(&DENIED, &at(one, 0), &at(ordinary, 1)));
         assert!(places_overlap(
             &DENIED,
             &at(one, 0),
@@ -2965,6 +2970,8 @@ mod tests {
         ));
         assert_eq!(at(one, 0).term_identity(), at(other, 0).term_identity());
         assert!(!window.is_exact_path());
+        assert!(!places_overlap(&DENIED, &at(one, 0), &at(other, 1)));
+        assert!(window.same_storage_while(&at(other, 0), false));
     }
 
     /// [REF-1, STATE-1] after its binding is written, an index a path captured
