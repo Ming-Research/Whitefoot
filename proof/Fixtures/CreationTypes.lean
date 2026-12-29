@@ -60,7 +60,9 @@ private theorem listed : EntryCreationTypes mixed nodes ot (initial .frozen .wor
       · exact ⟨2, inside, rfl, rfl, rfl, rfl⟩
     · rintro ⟨i, x, get, rfl, rfl, rfl⟩
       match i with
-      | 0 | 1 | 2 => cases get; decide +kernel
+      | 0 => cases get; exact .head _
+      | 1 => cases get; exact .tail _ (.head _)
+      | 2 => cases get; exact .tail _ (.tail _ (.head _))
       | _ + 3 => cases get
 
 private theorem suppliedTypes : EntryHandleTypes actual mixed (initial .frozen .word) ct ot (some {}) where
@@ -70,9 +72,9 @@ private theorem suppliedTypes : EntryHandleTypes actual mixed (initial .frozen .
     simp only [mixed, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
     rcases mem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
       obtain rfl := List.mem_singleton.mp has
-    · exact ⟨(.frozen, .u64), by decide +kernel⟩
-    · exact ⟨(.word, decision), by decide +kernel⟩
-    · exact ⟨(.shared, .u64), by decide +kernel⟩
+    · exact ⟨(.frozen, .u64), .head _, .head _⟩
+    · exact ⟨(.word, decision), .head _, .tail _ (.head _)⟩
+    · exact ⟨(.shared, .u64), .head _, .tail _ (.tail _ (.head _))⟩
   objects := by
     intro i x get o has
     match i with
@@ -85,14 +87,42 @@ private theorem first : CreationTypesAt (Machine.start program : Machine Pt) (in
 example : ¬ EntryCreationTypes mixed nodes ot (initial .shared .word) := by
   intro h
   have mem := (h.listed ([], 0) .frozen .u64).mpr ⟨0, frozen, rfl, rfl, rfl, rfl⟩
-  exact (by decide +kernel : (([], 0), ObjKind.frozen, Ty.u64) ∉ initial .shared .word) mem
+  simp [initial] at mem
 
 example : ¬ EntryCreationTypes mixed nodes ot (initial .frozen .shared) := by
   intro h
   have mem := (h.listed ([], 1) .word decision).mpr ⟨1, cell, rfl, rfl, rfl, rfl⟩
-  exact (by decide +kernel : (([], 1), ObjKind.word, decision) ∉ initial .frozen .shared) mem
+  simp [initial] at mem
 
-#guard creationsListAt program (Machine.start program)
+/- The finite checker conservatively rejects every word at entry. Check
+the actual universal walk obligation, including ill-typed bare values. -/
+example (i : Nat) (x : StartObject) (get : mixed.objects[i]? = some x) :
+    match x.kind with
+    | .shared => True
+    | .frozen => (x.walk x.value).Perm x.value.handles ∧
+        (Machine.start program : Machine Pt).holdsShared (.owned x.value) = false
+    | .word => x.value.handles = [] ∧ ∀ w : Owned, w.handles = [] → x.walk w = [] := by
+  match i with
+  | 0 => cases get; exact ⟨.refl _, rfl⟩
+  | 1 => cases get; exact ⟨rfl, fun _ h => ReleaseWalks.releaseWalk_bare h⟩
+  | 2 => cases get; trivial
+  | _ + 3 => cases get
+
+private theorem sharedObject : HandleObjects actual shared := by
+  intro u path _
+  cases path with
+  | refl => exact ⟨(.shared, .u64), rfl⟩
+  | step plain _ _ => cases plain
+
+example : (actual.state (ct "s")).isSome = true := by
+  have good : HandleTypes.GoodHeld actual (initial .frozen .word) shared (.owned (.handle ([], 2))) := by
+    intro o a mem
+    change (o, a) ∈ [(([], 2), ObjKind.shared, Ty.u64)] at mem
+    exact .tail _ (.tail _ mem)
+  exact first.shared (u := shared) (l := []) (o := ([], 2)) sharedObject good rfl rfl rfl
+    (first.kinds _ _ .u64 (.tail _ (.tail _ (.head _))))
+
+
 #guard (stepAt program {} (Machine.start program) (.strand [])).isSome
 
 example {m : Machine Pt} (step : stepAt program {} (Machine.start program) (.strand []) = some m) :
