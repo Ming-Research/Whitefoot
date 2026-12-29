@@ -97,8 +97,8 @@ theorem held_sound {l : LocalScope} {st : State σ} {f : RelFrame σ.toRelSettin
       cases got
       exact formedRangeInstanceSound _ f ctx .localInvariant actual vals
         (by decide) formed ints distinct (eq_of_beq count) values holds
-  · cases got
     · cases got
+  · cases got
 
 end LocalScope
 end Kernel

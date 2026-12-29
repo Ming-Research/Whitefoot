@@ -1,4 +1,5 @@
 import Fixtures.SiteStates
+import Fixtures.States
 import Whitefoot.LocalRanges
 
 /-! # Lexical requirements at local certificate steps -/
@@ -59,5 +60,24 @@ def unsaved (src : Source) (limit : Int) : String :=
   let src := program "small" [] []
   let got := [unsaved src 2, unsaved src 0]
   unless got == ["derived", "PRF-1"] do throw <| IO.userError s!"unsaved: {got}"
+
+/-- The source variable now names one. The entry fact still reads zero. -/
+def saved (x : String) : RangeClause :=
+  { name := "before", binders := [{ var := "k", lo := .lit 64 false 0, hi := .lit 64 false 1 }],
+    guards := [], concl := [.cmp .eq (.name x) (.name "k")] }
+
+def point : LocalScope := ⟨[.rel falsumRel, .range (saved "x")], []⟩
+
+def written : State StateProbe.stSetting :=
+  let st : State StateProbe.stSetting := {}
+  let st := st.applyAll [.lit "old" (.int 64 false 0) RelProbe.u64,
+    .lit "new" (.int 64 false 1) RelProbe.u64, .declare "x" "x" "new" "x1"]
+  st.addRead "entry requirement 1" [] (.range (saved "old")) .entry
+
+def captured (l : LocalScope) : Option (List String) :=
+  (l.held (l.bindReads written) (saved "x") [.lit 64 false 0]).map Stated.names
+
+#guard captured point == some [heldName "old"]
+#guard captured { point with loops := [([0], [.range (saved "x")])] } == none
 
 end LocalRanges
