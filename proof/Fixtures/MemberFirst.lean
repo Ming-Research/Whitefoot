@@ -1,8 +1,6 @@
-import Whitefoot.ConcurrencyProof.SerialRowStore
-import Whitefoot.CallProof.AccessCauses
 import Fixtures.MemberEntry
 import Fixtures.AppendOrder
-import Whitefoot.SafetyProof.MemberFirst
+import Whitefoot.SafetyProof.MemberControlOrder
 
 namespace Probe.MemberEntryCase
 open Kernel Probe.Concurrency Probe.JoinHandleProof
