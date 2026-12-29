@@ -13,9 +13,9 @@ open DescribeProof FormsProof
 
 /-- `SharingFormsReachEdges` holds. -/
 theorem sharingFormsReachEdges : SharingFormsReachEdges := by
-  intro guarded covered formed typed ways references referents alike keys writes expressions others R w permits
+  intro guarded covered formed typed ways references referents knownRefs alike keys writes expressions others R w permits
     src env entryStart received premises free m prior so
-  have expressions := expressions covered formed typed ways references referents alike keys writes others R w permits
+  have expressions := expressions covered formed typed ways references referents knownRefs alike keys writes others R w permits
     src env entryStart received premises free m prior so
   have writes := writes R w permits src env entryStart received premises free m prior so
   have guarded := guarded covered formed others R w permits src env entryStart received premises free m prior so

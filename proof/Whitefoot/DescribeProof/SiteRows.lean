@@ -17,10 +17,9 @@ member's call it makes the call or returns.
 It holds of every execution of a code whose sites are of calls alone
 (`SourceRows.of_calls`), whatever its bodies are. Of a code with any other site
 it holds because a row that begins a site realizes no node (`plainPoints`), so
-no site is launched at all (`SourceRows.of_real`). A member that is no call runs
-its rows in an activation of its own, and what is said of an arrival there is
-#2117's. Once a body has a node for a member that is no call (#2143), the second
-ground no longer holds.
+no site is launched at all (`SourceRows.of_real`). Once a body has a node for a
+site (#2143) the second ground is gone: `MemberFrames.lean` says of every member
+what stands below it, and `EveryViewed` what is said of the arrivals there.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
@@ -112,7 +111,7 @@ structure SourceRows (b : Started SiteCode) (env : Env) : Prop where
     execRow st.reach (Code.rowAt b f.point f.act) m.store [] = .ok store events ctl →
       (ctl.Settled (fun q => q.callAct? = none) ∧ ctl.Straight) ∨
         ∃ ms cells next s g last target, ctl = .overlap ms cells next ∧ b.code.siteAt f.point = some s ∧
-          Launch b.code f.act ms next s g last target
+          f.point.inside = none ∧ Launch b.code f.act ms next s g last target
   member : ∀ {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {store : Store}
       {events : List RowEvent} {ctl : Control SourcePt} {caller : ActId}, RunningFrame b env m s st f →
     f.point.callAct? = some caller →
@@ -132,7 +131,7 @@ structure SourceRowsTo (b : Started SiteCode) (env : Env) (last : Machine Source
     execRow st.reach (Code.rowAt b f.point f.act) m.store [] = .ok store events ctl →
       (ctl.Settled (fun q => q.callAct? = none) ∧ ctl.Straight) ∨
         ∃ ms cells next s g last target, ctl = .overlap ms cells next ∧ b.code.siteAt f.point = some s ∧
-          Launch b.code f.act ms next s g last target
+          f.point.inside = none ∧ Launch b.code f.act ms next s g last target
   member : ∀ {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {store : Store}
       {events : List RowEvent} {ctl : Control SourcePt} {caller : ActId}, StepTaken b env last m s →
     RunningFrame b env m s st f → f.point.callAct? = some caller →
@@ -270,7 +269,7 @@ private theorem bare_row (calls : CallRuns c) (accepts : sourceRejections c.base
     (bare : Bare c pt) (run : execRow r (Code.rowAt c pt act) before [] = .ok after events ctl) :
     (ctl.Settled (Bare c) ∧ ctl.Straight) ∨
       ∃ ms cells next s g last target, ctl = .overlap ms cells next ∧ c.siteAt pt = some s ∧
-        Launch c act ms next s g last target := by
+        pt.inside = none ∧ Launch c act ms next s g last target := by
   cases site : c.siteAt pt with
   | none =>
     have plain : pt.caller = none := by
@@ -297,13 +296,13 @@ private theorem bare_row (calls : CallRuns c) (accepts : sourceRejections c.base
     rw [row] at run
     rcases own_execRow_finishes r (siteRow_controls site act) run with ⟨ms, cells, next, rfl⟩ | ⟨refs, rfl, there⟩
     · obtain ⟨g, last, target, launch⟩ := launch_of calls formed site outside run
-      exact .inr ⟨ms, cells, next, s, g, last, target, rfl, rfl, launch⟩
+      exact .inr ⟨ms, cells, next, s, g, last, target, rfl, rfl, outside, launch⟩
     · refine .inl ⟨?_, True.intro⟩
       rw [outside] at there ⊢
       exact .inr ⟨_, refs, rfl, there⟩
 
 /-- A member's row makes its statement's call or returns. -/
-private theorem call_row (accepts : sourceRejections c.base.params c.base.source ty = [])
+theorem call_row (accepts : sourceRejections c.base.params c.base.source ty = [])
     (texts : ReaderTexts c.base.params c.base.source)
     (once : ty.SettlesAsRows c.base.params c.base.source) {pt : SourcePt} {caller act : ActId} {r : StrandReach}
     {before after : Store} {events : List RowEvent} {ctl : Control SourcePt} (good : c.Good pt)
@@ -339,7 +338,7 @@ private theorem rows_run (calls : CallRuns b.code) (accepts : sourceRejections b
     f.point f.act good).exec row) ?_
   rcases point with bare | ⟨a, role⟩
   · rcases bare_row calls accepts formed texts once good bare row with
-      ⟨settled, _⟩ | ⟨ms, cells, next, s, g, last, target, rfl, _, launch⟩
+      ⟨settled, _⟩ | ⟨ms, cells, next, s, g, last, target, rfl, _, _, launch⟩
     · exact settled_mono (fun _ => .inl) settled
     · refine ⟨fun e he => .inr ?_, .inl (.inl ?_)⟩
       · have there : e.1 ∈ ms.map Prod.fst := List.mem_map.mpr ⟨e, he, rfl⟩

@@ -31,7 +31,7 @@ private theorem no_pending_write {m : Machine SourcePt} {z : Strand SourcePt}
     (reach : Reaches c env (Machine.start c) m) (look : m.strand? s = some z)
     (why : Cause c m z n a) (kind : a.kind = .write) : z.pending = [] := by
   cases why with
-  | row ran _ | control ran _ => exact ran.owes
+  | row ran _ | control ran _ _ => exact ran.owes
   | late late =>
     cases late with
     | release | emptied | copied | word => cases kind

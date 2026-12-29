@@ -566,7 +566,7 @@ theorem held_at_end (laws : StateLaws σ) {st : State σ} (w : WF st) {before si
   -- what the binding's place holds there
   have after_ := taken_from rest ⟨v, holds⟩
   obtain ⟨u0, batch, _, covers0, fresh, took⟩ := one_covered read after_
-  obtain ⟨rfl, _, _, valid, _, some_⟩ := took
+  obtain ⟨rfl, _, _, valid, _, some_, _⟩ := took
   obtain ⟨h', content'⟩ := Option.isSome_iff_exists.1 some_
   have quiet := (perform_quiet laws wb _ one rfl).1
   have there_ : c.store.get? q = some h' := by

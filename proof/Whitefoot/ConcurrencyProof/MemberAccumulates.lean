@@ -24,18 +24,18 @@ open Operand
 
 /-! ## Names of a member's own -/
 
-theorem place_own (w : MemberAt) (own : ActId) {n : String} (inner : w.isOuter n = false) :
+theorem place_own (w : MemberAt) (own : ActId) {n : String} (home : w.home own n = own) :
     w.place own (.binding own n) = .binding own n := by
-  have out : w.outer.lookup n = none := by simpa [MemberAt.isOuter] using inner
-  simp [MemberAt.place, Place.binding, MemberAt.home, MemberAt.owner, out]
+  simp [MemberAt.place, Place.binding, home]
 
-theorem releases_own (w : MemberAt) (own : ActId) {n : String} (inner : w.isOuter n = false) (ends : List String)
+theorem releases_own (w : MemberAt) (own : ActId) {n : String} (inner : w.isOuter n = false)
+    (home : w.home own n = own) (ends : List String)
     (walk : Owned → List ObjId) (more : List (Place × (Owned → List ObjId))) :
     w.releases own ends ((.binding own n, walk) :: more) = (.binding own n, walk) :: w.releases own ends more := by
   have mine : w.leftToStarter own ends (.binding own n) = false := by
     simp [MemberAt.leftToStarter, Place.binding, inner]
   unfold MemberAt.releases
-  rw [List.filter_cons_of_pos (by rw [mine]; rfl), List.map_cons, place_own w own inner]
+  rw [List.filter_cons_of_pos (by rw [mine]; rfl), List.map_cons, place_own w own home]
 
 /-! ## Which statements mark a cell -/
 
@@ -113,7 +113,8 @@ theorem member_row {c : SiteCode} {w : MemberAt} {pt : SourcePt} {f : SourceFn} 
     have fn_ : c.marking.base.source.fn? fn = some f := fn_
     unfold SiteCode.plainRow
     simp only [fn_]
-    exact (ite_eq_right (by simp)).trans ((ite_eq_right (by simp [runLeavePhase])).trans base)
+    exact (ite_eq_right (by simp)).trans ((ite_eq_right (by simp [loopLaunchPhase])).trans
+      ((ite_eq_right (by simp [runLeavePhase])).trans base))
   show c.rowAt _ act = _
   simp only [SiteCode.rowAt, site, member, ↓reduceIte, show ((0 : Nat) == memberReturnPhase) = false from rfl,
     Bool.false_eq_true, plain]
@@ -159,14 +160,16 @@ theorem operand (h : SetPoint c w pt f pi x e) (atom : Tree) :
 a whole binding `o` holds and an operand: the binding itself, or a temporary that
 holds the binding's present value. The value the source's row displaces is kept in
 the member's own temporary, whose release the row leaves owed first. That the
-target holds a value is part L4's to say (`held`). -/
+target holds a value is part L4's to say (`held`). The temporary belongs to
+the member (`home`) and the starter does not release it (`old`). The latter
+alone does not determine its home for names outside the current scope. -/
 theorem accumulates (h : SetPoint c w pt f pi x e) (target : pi.scope.lookup x = some r) {o row : String}
     {atom : Tree} {t : Tok} {left : Bool}
     (binary : binaryRow? c.base.params c.base.source e =
       some (row, if left then named t else atom, if left then atom else named t))
     (found : pi.scope.lookup t.text = some o)
     (held : c.base.params.displaced c.base.source { pt with caller := none } act ≠ some .vacant)
-    (old : w.isOuter displacedName = false) :
+    (old : w.isOuter displacedName = false) (home : w.home act displacedName = act) :
     Dead (Code.rowAt c pt act : Row SourcePt) ∨ ∃ walk ends rel q,
       c.base.params.displaced c.base.source { pt with caller := none } act = some (.held walk) ∧
       (Code.rowAt c pt act : Row SourcePt) = accRow left (c.base.params.operation row [])
@@ -214,9 +217,9 @@ theorem accumulates (h : SetPoint c w pt f pi x e) (target : pi.scope.lookup x =
           dsimp only
           rw [eq]
           rfl
-        rw [last, row_displace w act v (by intro _ _ _ no; cases no), place_own w act old]
+        rw [last, row_displace w act v (by intro _ _ _ no; cases no), place_own w act home]
         show displace _ _ _ (.scopeExit _ (w.releases act ends _) _) _ = _
-        rw [releases_own w act old]
+        rw [releases_own w act old home]
 
 /-- The row at which a member marks a binding: it writes the binding, and reads
 and releases nothing. -/

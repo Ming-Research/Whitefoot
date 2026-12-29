@@ -5,8 +5,10 @@ import Whitefoot.RowWalks
 import Whitefoot.SourceRootTypes
 import Whitefoot.ViewsProof.Targets
 import Whitefoot.LedPlaces
+import Whitefoot.MemberView
 import Whitefoot.EntryRegions
 import Whitefoot.WriteActs
+import Whitefoot.PartReadsListed
 
 /-!
 # The shared readings of symbolic execution (part L8)
@@ -513,12 +515,18 @@ structure CallRow (R : Reader) (src : SourceProgram) (prior : List (Machine Sour
 its last row was executed at the machine `n`, with `later` before it. `atEnd` is
 the machine after that row's events (`Machine.afterRow`): what the row itself
 did is in it, as of a row that returns what a call it makes in place gives, and
-the end of the activation's bindings, which its control makes next, is not. -/
+the end of the activation's bindings, which its control makes next, is not.
+
+`last` says that the row was executed at `n`: at no later machine before the
+newest is the frame about to execute it. Other strands may step while it is, and
+a row that reads a one-word cell can then return another value [SHARE-3]
+(`Fixtures/PreludeCalls.lean`). -/
 structure FrameReturns (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
     (under : Strand SourcePt) (n : Machine SourcePt) (later : List (Machine SourcePt)) (h : Frame SourcePt)
     (rs : List Owned) (atEnd : Machine SourcePt) : Prop where
   before : (n :: later) <:+ prior
   ready : Ready n s h
+  last : ∀ n' later', (n' :: later') <:+ prior → later.length < later'.length → ¬ Ready n' s h
   running : n.strand? s = some under
   row : ∃ store events,
     execRow under.reach (Code.rowAt (R.code src) h.point h.act) n.store [] = .ok store events (.ret rs) ∧
@@ -904,23 +912,24 @@ def StartedHold (src : SourceProgram) (ms : List (Machine SourcePt)) (s : Strand
   ∀ n later g args acts info, R.StartRow src ms s f.readAct n later g args acts info →
     InReach ms s f.readAct later (SPt.of g.point) → R.ArgumentsKept src (SPt.of f.point) inputs info args
 
+/-- Strand `s`, which executes the row of frame `f` next in the newest machine,
+is at the arrival of a symbolic run that reads the execution, whose versions
+follow the store, whose hidden slots hold what the run names, and which keeps
+the arguments of the calls the activation started (`StartedHold`). -/
+def StrandDescribed (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
+    (f : Frame SourcePt) : Prop :=
+  ∃ inputs, R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+    VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+    R.SlotsHold src f (R.reading src m prior s f) inputs ∧
+    R.StartedHold src (m :: prior) s f inputs
+
 /-- What the induction carries at an execution's newest machine: each strand
-that executes a row of the source next is at the arrival of a symbolic run that reads the
-execution, whose versions follow the store, whose hidden slots hold what the
-run names, and which keeps the arguments of the calls the activation started
-(`StartedHold`), and the unheld objects' states satisfy their invariants. A
-frame in a definition the build supplies is at no point of the symbolic code, so
-nothing is said of it (`InSource`); its caller's frame waits below it, and is
-described again once it returned. -/
+that executes a row of the source next is described (`StrandDescribed`), and the unheld
+objects' states satisfy their invariants. -/
 def Described (src : SourceProgram) (env : Env) (start : EntryStart) : List (Machine SourcePt) → Prop
   | [] => True
   | m :: prior =>
-    (∀ s f, Ready m s f → R.InSource src f.point → ∃ inputs,
-      R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
-      VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
-      R.SlotsHold src f (R.reading src m prior s f) inputs ∧
-      R.StartedHold src (m :: prior) s f inputs) ∧
-    R.ObjectStatesHold src env start (m :: prior)
+    (∀ s f, Ready m s f → R.InSource src f.point → R.StrandDescribed src m prior s f) ∧ R.ObjectStatesHold src env start (m :: prior)
 
 /-- The execution so far is described at every machine of it. -/
 def DescribedBefore (src : SourceProgram) (env : Env) (start : EntryStart) (prior : List (Machine SourcePt)) : Prop :=

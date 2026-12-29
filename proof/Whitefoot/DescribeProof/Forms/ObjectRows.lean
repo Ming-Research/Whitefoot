@@ -192,7 +192,7 @@ theorem slot_apart {w : Witness R} {permits : HostPermits}
       rw [targets]
       exact List.mem_append_left _ mem
     · exact List.mem_append_right _ mem
-  · have un := row_unreferred h plain row reserved (s := s) (act := f.act)
+  · have un := row_unreferred h.static plain row reserved (s := s) (act := f.act)
     rwa [afterRow_events] at un
   · obtain ⟨r', mem', same⟩ := rootless_roots rootless st0 r mem
     exact apart r' mem' (same.trans (places r mem p at_ _ is))

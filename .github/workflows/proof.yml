@@ -82,6 +82,7 @@ on:
       - proof/**
       - tests/conformance/**
       - tests/programs/bound_context_block_end.wf
+      - tests/programs/heap_run.wf
       - .github/workflows/proof.yml
       - .github/proof-check.sh
       - .github/proof-sources.pl
@@ -96,6 +97,7 @@ on:
       - proof/**
       - tests/conformance/**
       - tests/programs/bound_context_block_end.wf
+      - tests/programs/heap_run.wf
       - .github/workflows/proof.yml
       - .github/proof-check.sh
       - .github/proof-sources.pl
@@ -206,6 +208,7 @@ jobs:
           fi
           if git diff-tree -r --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md proof tests/conformance \
               tests/programs/bound_context_block_end.wf \
+              tests/programs/heap_run.wf \
               .github/workflows/proof.yml .github/proof-check.sh \
               .github/proof-sources.pl .github/proof-join.sh .github/proof-cache.pl .github/proof-cache-modules.lean \
               .github/test-proof-cache.sh; then
@@ -371,6 +374,8 @@ jobs:
         id: stages
         if: ${{ !cancelled() && inputs.call }}
         env:
+          # A job run-check.pl stopped a stage of says so in the results.
+          WHITEFOOT_STAGES_STOPS: ${{ job.status != 'success' && '1' || '' }}
           PART: ${{ matrix.part }}
         run: |
           python3 -B .github/junit.py stages --command proof --job "Lean part ($PART)" --unit="part-$PART" \
@@ -572,6 +577,8 @@ jobs:
         id: stages
         if: ${{ !cancelled() && inputs.call }}
         env:
+          # A job run-check.pl stopped a stage of says so in the results.
+          WHITEFOOT_STAGES_STOPS: ${{ job.status != 'success' && '1' || '' }}
           UNIT: proof
         run: |
           python3 -B .github/junit.py stages --command proof --job "Lean model and proofs" --unit="$UNIT" \

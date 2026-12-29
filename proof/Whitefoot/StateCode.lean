@@ -418,6 +418,11 @@ def NewNodesTaken (σ : StateSetting) (st : State σ) (v : SValuation) (act : Ac
     (contentIn (evalAll σ v (st.perform act)) n.name).isSome = true ∧
     ∀ h, contentIn (evalAll σ v (st.perform act)) n.name = some h → typedHeld σ h n.ty = true
 
+/-- What the name `x` stands for has a content of its node's type, where it has
+one. -/
+def ValueTyped {σ : StateSetting} (st : State σ) (v : SValuation) (x : String) : Prop :=
+  ∀ h t, contentIn (evalAll σ v st) (st.canon x) = some h → st.tyOf (st.canon x) = some t → typedHeld σ h t = true
+
 /-- The erased expressions retained by STATE-1 can still read constants
 in the store. This includes absence for a folded integer with no place. -/
 def ConstantsKept (τ : RelSetting) (s t : Store) : Prop :=
@@ -723,6 +728,13 @@ def formalValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (root : S
   (st.formal? root).all fun d =>
     (a.place d.parameter).any fun p => σ.refValid a.history p.root
 
+/-- What a read starts from: a value of the type, or the elements of a range,
+each a value of the element type or none. -/
+def ReadBase (σ : StateSetting) (ty : σ.Ty) (w : Option Owned) (projected : Bool) : Prop :=
+  if projected then
+    ∃ el a, σ.element ty = some el ∧ w = some a ∧ ∀ i x, a.at? [i] = some x → σ.typed x el = true
+  else ∀ a, w = some a → σ.typed a ty = true
+
 /-- Where a root's place holds a reference, whether its binding is valid at
 this arrival [REF-2]. A read of the root copies that reference. Without this the
 copy of one that has ended counts as valid where it is bound again. -/
@@ -934,8 +946,8 @@ references valid before it are valid after it (`historyKept`); a root's
 leaving scope ends the references into it (`historyLeft`) and changes nothing
 else; every other act changes nothing; each node
 an act makes has a content, a value of its type, the step's row being
-defined there; and the value a read names has a content, an older value it
-names again among them, the read being made there, of a root whose binding is
+defined there; and the value a read names has a content of its type, an older
+value it names again among them, the read being made there, of a root whose binding is
 valid where it holds a reference (`holderValid`). -/
 def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Act σ → Prop
   | .write root place w ver =>
@@ -983,7 +995,8 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       formalValid st a root = true ∧ holderValid a root = true ∧
       (st.versionRead root path || independentRead σ st v a name root path) = true ∧
       (contentIn (evalAll σ v (st.perform (.read name root path)))
-        ((st.perform (.read name root path)).canon name)).isSome = true
+        ((st.perform (.read name root path)).canon name)).isSome = true ∧
+      ValueTyped (st.perform (.read name root path)) v name
   | .readThrough name ref path =>
     let next := st.readThrough name ref path
     a' = a ∧ NewNodesTaken σ st v (.readThrough name ref path) ∧ referenceValid st a v ref = true ∧
@@ -992,7 +1005,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       ∃ t p h, ((st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
         ∃ c, v.holds c = true ∧ st.selectedReadTargets ref v (evalAll σ v st) = [{ t with cond := c }]) ∧
         throughReadPlace σ st v a.store ref t path = some p ∧ a.store.get? p = some h ∧
-        contentIn (evalAll σ v next) (next.canon name) = some h
+        contentIn (evalAll σ v next) (next.canon name) = some h ∧ ValueTyped next v name
   | .measureAt name root path m =>
     let next := st.perform (.measureAt name root path m)
     a' = a ∧ NewNodesTaken σ st v (.measureAt name root path m) ∧ formalValid st a root = true ∧
@@ -1419,7 +1432,8 @@ def callCompared (σ : StateSetting) (st : State σ) (info : CallInfo σ) (v : S
       ({ argument := e.argument, place := p, writes := e.consumes } : ComparedPart)
   places.any fun ps => comparedApart σ sig s params ps
 
-/-- A write below an aggregate leaves its shape alone. The frame
+/-- A write below an aggregate preserves its shape, and one below a sparse
+parent preserves its entry default. The frame
 on disjoint places alone would allow a tag change with every field
 unchanged. L4 supplies this for each proper prefix of the written place `w`
 that no other place written through its root covers. A value under a written
@@ -1432,6 +1446,7 @@ def ancestorsKept (written : List (String × Place)) (s t : Store) (w : String �
     (written.any fun x => x.1 == w.1 && x.2.covers p) || match s.get? p, t.get? p with
     | some (.owned (.agg h tag ps)), some (.owned (.agg k tag' qs)) =>
       h == k && tag == tag' && ps.length == qs.length
+    | some (.owned (.keyed m)), some (.owned (.keyed n)) => decide (n.numbers = m.numbers)
     | _, _ => false
 
 /-- The places a call's row writes, each with the root written, resolved in
@@ -2246,6 +2261,10 @@ structure StateLaws (σ : StateSetting) : Prop where
   each slot an offset selects [TYPE-12] (L3). -/
   part_present : ∀ (ty el : σ.Ty) (a : Owned) (s : ObservationStep) (p : Path),
     σ.typed a ty = true → s.part σ a ty = some (p, el) → (a.at? p).isSome = true
+  /-- A part a step reaches in a value of a type is a part of an aggregate: of
+  the value itself, or of the storage that holds its slots [TYPE-12] (L3). -/
+  part_inside : ∀ (ty el : σ.Ty) (a : Owned) (s : ObservationStep) (p : Path),
+    σ.typed a ty = true → s.part σ a ty = some (p, el) → a.partAt p = true
   /-- What a value of a type holds in a slot is one of the type's elements, whether
   or not an offset selects the slot: a row's selector may name one that none does,
   as `next` of a window [TYPE-12, WIN-2] (L3). -/
@@ -2301,6 +2320,10 @@ structure StateLaws (σ : StateSetting) : Prop where
     part ≠ "next" ∧ part ≠ "free" ∧ (part = "last" → z = n - 1)
   row_keeps : RowKeeps σ
   row_changes : RowChanges σ
+  /-- A measure or extent retained by the value filter fits the unsigned
+  word that holds it [MSR-1, TYPE-12] (L3). -/
+  count_range : ∀ z : Int, inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true →
+    inRange 64 false z = true
   /-- A value of a type has each measure of the type, a value of the
   measure's type [MSR-1, TYPE-12] (L3). -/
   measure_present : ∀ (ty : σ.Ty) (m : String) (a : Owned), σ.typed a ty = true → σ.hasMeasure ty m = true →

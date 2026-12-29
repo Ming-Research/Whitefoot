@@ -123,9 +123,9 @@ theorem header_inputs {derives : State σ → Obligation → Bool} {h : HeaderIn
              let m := (t.valuesFor (clauseNames h) (fun _ => none) (some (h.stated.flatMap Stated.readUses))).2
              CoversUnder σ t a mid ∧ FromHeader st s h a prior mid ∧ KeepsHeaderValues σ st h u mid ∧
                KeepsInputs t mid w ∧ w = mid.supply (m.batch σ (pointFrame σ t mid a)) ∧
-               (SingleBases t mid → ∀ use ∈ h.stated.flatMap Stated.readUses, ∀ b y,
+               (∀ use ∈ h.stated.flatMap Stated.readUses, ∀ b y,
                  use.selection = some b → use.mapped m = some y → m.length use.root = none →
-                 ∃ x ty, Holds1 (header σ derives st h) w y x ty ∧ typedHeld σ (.owned x) ty = true) := by
+                 SelectedBases t mid use.root → ∃ x ty, Holds1 (header σ derives st h) w y x ty ∧ typedHeld σ (.owned x) ty = true) := by
   obtain ⟨u, summaries, kept, fromSummary, roots⟩ :=
     headerSummaries_covered headerExtends headerIterationsKept headerSummariesAgree arrived
   obtain ⟨mid, values, same⟩ := headerBinderCovered σ derives st h nexts s a v u sound arrived kept summaries

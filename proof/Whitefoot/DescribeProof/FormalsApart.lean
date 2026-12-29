@@ -75,7 +75,7 @@ theorem own_apart {act : ActId} {r : String} {q : Place} (outside : outsideAct a
   rw [eq] at outside
   simp at outside
 
-theorem Separate.along {S T : State σ} {a b : ArrivalAt σ} (h : Separate S a) (from_ : RootsFrom S T)
+theorem Separate.within {S T : State σ} {a b : ArrivalAt σ} (h : Separate S a) (from_ : RootsWithin S T)
     (place : b.place = a.place) : Separate T b := by
   have off : ∀ r, Off S a r → Off T b r := by
     intro r apart p hp x has known q hq
@@ -90,6 +90,9 @@ theorem Separate.along {S T : State σ} {a b : ArrivalAt σ} (h : Separate S a) 
   rcases from_.roots r has with old | ⟨own, _⟩
   · exact h.roots r old (by rw [← from_.known]; exact unknown)
   · exact h.values r own
+
+theorem Separate.along {S T : State σ} {a b : ArrivalAt σ} (h : Separate S a) (from_ : RootsFrom S T)
+    (place : b.place = a.place) : Separate T b := h.within from_.toRootsWithin place
 
 /-- A state that differs in one root, which it observes no referent at, keeps
 the roots apart where that root's place is apart from the referents. -/
@@ -175,7 +178,7 @@ theorem act_apart (laws : StateLaws σ) {st : State σ} {act : Act σ} {a b : Ar
     · exact .inr (.inl ⟨u, (List.mem_filter.1 old).1⟩)
   | atomic root ver ty site =>
     obtain ⟨p, ⟨place, apart, _⟩, _⟩ := taken
-    obtain ⟨hknown, hroots⟩ := atomic_from st root ver ty site
+    obtain ⟨hknown, hroots, _⟩ := atomic_from st root ver ty site
     exact h.placed (root := root) (fun r ne => by rw [hknown]; exact StateProof.lookup_filter_ne root r ne _)
       (by rw [hknown]; exact lookup_off _ fun e mem => by simpa using (List.mem_filter.1 mem).2) hroots
       (fun r ne => others r fun e => ne (Option.some.inj (show some root = some r from e)).symm)
@@ -240,7 +243,7 @@ theorem formed_nexts (formed : CodeFormed σ c derives) {q : SPt} {T : State σ}
 /-- The state on entering a loop has no root that a next iteration's has not,
 and observes the same referents. -/
 theorem entering_from {h : HeaderInfo} {E N : State σ} {nexts : List (State σ)} (formed : h.formedIn E nexts = true)
-    (mem : N ∈ nexts) : RootsFrom N E := by
+    (mem : N ∈ nexts) : RootsWithin N E := by
   have ok := HeaderSummary.headerFormed_of formed
   refine ⟨(JoinStages.sameFormals_eq (ok.formals N mem)).symm, fun r ⟨u, hm⟩ => ?_⟩
   obtain ⟨_, _, _, found, _⟩ := ok.incoming N mem r u hm
@@ -324,14 +327,14 @@ theorem step_apart (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     obtain ⟨entry, separate⟩ := acts_apart laws taken (wf _ _ at_) (back _ _ next st at_) ⟨u, hu⟩
     have enters := (Identities.acts_ok laws eacts est (wf _ _ entering) formedIn.1.1.1).2
     have entered := headerWF (est.applyAll eacts) info _ enters formedIn.1.1.2
-    have again : RootsFrom (st.applyAll acts) (est.applyAll eacts) :=
+    have again : RootsWithin (st.applyAll acts) (est.applyAll eacts) :=
       entering_from formedIn.1.1.2 (List.mem_filterMap.2 ⟨(p, acts), next, by
         show (stateAt c derives p).map (·.applyAll acts) = _
         rw [at_]
         rfl⟩)
-    exact ⟨entry, fun h => (separate (h st at_)).along
-      ((again.trans (header_from laws derives enters formedIn.1.1.2 counter)).trans
-        (measures_from laws entered.2.2.2.2.2)) rfl⟩
+    exact ⟨entry, fun h => (separate (h st at_)).within
+      (again.trans ((header_from laws derives enters formedIn.1.1.2 counter).trans
+        (measures_from laws entered.2.2.2.2.2)).toRootsWithin) rfl⟩
   | invariant _ _ acts inv site st _ _ _ out into at_ taken =>
     rw [into] at made formedIn
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
