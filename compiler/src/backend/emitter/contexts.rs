@@ -42,23 +42,6 @@ pub(super) fn bound_group(start: IrValueId) -> String {
     format!("%wf.ctx.group.{}", start.index())
 }
 
-/// Every bound start of a function, in block order.
-pub(super) fn bound_starts(function: &IrFunction) -> Vec<IrValueId> {
-    function
-        .blocks()
-        .iter()
-        .flat_map(|block| block.instructions())
-        .filter_map(|instruction| match instruction {
-            IrInstruction::Define {
-                result,
-                operation: IrOperation::ContextStartBound { .. },
-                ..
-            } => Some(*result),
-            _ => None,
-        })
-        .collect()
-}
-
 /// Whether a function starts or joins contexts, and so keeps a group.
 pub(super) fn keeps_context_group(function: &IrFunction) -> bool {
     function.blocks().iter().any(|block| {
@@ -76,12 +59,15 @@ pub(super) fn keeps_context_group(function: &IrFunction) -> bool {
 
 /// The entry-block lines that reserve the activation's group and one group
 /// per bound start.
-pub(super) fn context_group_prelude(function: &IrFunction) -> String {
+pub(super) fn context_group_prelude(
+    function: &IrFunction,
+    bound_starts: &[(IrValueId, u32)],
+) -> String {
     let mut prelude = String::new();
     if keeps_context_group(function) {
         prelude.push_str(&format!("  {GROUP} = alloca [2 x i64], align 8\n"));
     }
-    for start in bound_starts(function) {
+    for &(start, _) in bound_starts {
         prelude.push_str(&format!(
             "  {} = alloca [2 x i64], align 8\n",
             bound_group(start)
@@ -92,12 +78,15 @@ pub(super) fn context_group_prelude(function: &IrFunction) -> String {
 
 /// The groups' zeroing, which the frame's making emits once the frame exists,
 /// so the zeroed words are the frame's own.
-pub(super) fn context_group_initialization(function: &IrFunction) -> String {
+pub(super) fn context_group_initialization(
+    function: &IrFunction,
+    bound_starts: &[(IrValueId, u32)],
+) -> String {
     let mut initialization = String::new();
     if keeps_context_group(function) {
         initialization.push_str(&format!("  store [2 x i64] zeroinitializer, ptr {GROUP}\n"));
     }
-    for start in bound_starts(function) {
+    for &(start, _) in bound_starts {
         initialization.push_str(&format!(
             "  store [2 x i64] zeroinitializer, ptr {}\n",
             bound_group(start)
@@ -232,18 +221,10 @@ impl FunctionEmitter<'_, '_> {
         start: IrValueId,
     ) -> Result<(), BackendFailure> {
         let wrapper = self
-            .function
-            .blocks()
+            .frame
+            .bound_starts
             .iter()
-            .flat_map(|block| block.instructions())
-            .find_map(|instruction| match instruction {
-                IrInstruction::Define {
-                    result,
-                    operation: IrOperation::ContextStartBound { function, .. },
-                    ..
-                } if *result == start => Some(*function),
-                _ => None,
-            })
+            .find_map(|&(id, wrapper)| (id == start).then_some(wrapper))
             .ok_or(BackendFailure::InvalidIr)?;
         let target = self
             .program
