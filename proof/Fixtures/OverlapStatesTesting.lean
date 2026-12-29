@@ -348,11 +348,24 @@ def inspect (source : String) (pos : SPos) (expected : List Int) : Except String
     let some node := b.nodes[j]? | throw "no index node"
     let some event := node.evs.head? | throw "missing event"
     let some p := event.places.find? (·.steps.length == 2) | throw "missing index"
-    let [.deref, .index _ i] := p.steps | throw "wrong index path"
+    let [.deref, .index ty i] := p.steps | throw "wrong index path"
     let some x := b.syms.lookup i | throw "no offset name"
     let some (.owned (.int 64 false n)) := m.store.get? (Place.binding f.act x) | throw "missing i"
     let q := Query.ltLen i { p with steps := [.deref] }
     let val : Valuation := fun _ => n.toNat
+    let .binding name := p.root | throw "expected the local holder"
+    let holder := w.place f.act (Place.binding f.act name)
+    let some actual := (selStep inp.tc val m.store (.one holder) .deref).bind
+        (fun u => selStep inp.tc val m.store u (.index ty i)) | throw "actual path"
+    let some viewed := concretize inp.tc val (m.asStatements S.code).store f.readAct p | throw "source path"
+    unless (viewed.capture []).same ((actual.capture []).renamed (viewNames m.running)) do
+      throw "selected different storage"
+    let .ok _ es _ := execRow st.reach (Code.rowAt S.code f.point f.act) m.store [] | throw "no row"
+    let .one target := actual | throw "expected element"
+    let writes := match event with | .assign .. => true | _ => false
+    unless (RowEvent.accesses es).any (fun a =>
+        a.place == target && a.kind == (if writes then .write else .read)) do
+      throw "selection missing from actual accesses"
     let raw := q.holds inp.tc val m.store f.readAct
     let own := q.holds inp.tc val m.store f.act
     let viewed := q.holds inp.tc val (m.asStatements S.code).store f.readAct
@@ -496,8 +509,6 @@ theorem word (seen : NamedAs g ok s t) (p : Place) (i : Nat) :
   | none => rfl
   | some h => cases h <;> rfl
 
-variable [DecidableEq T]
-
 theorem index (seen : NamedAs g ok s t) (tc : TypeCells T) (v : Valuation)
     (u : Sel) (ty : T) (i : Sym) :
     selStep tc v t (renamed g u) (.index ty i) =
@@ -513,7 +524,7 @@ theorem index (seen : NamedAs g ok s t) (tc : TypeCells T) (v : Valuation)
     simp only [renamed, selStep, List.getElem?_map]
     cases es[v i]? <;> rfl
 
-theorem indexed (seen : NamedAs g ok s t) (tc : TypeCells T) (v : Valuation)
+theorem indexed [DecidableEq T] (seen : NamedAs g ok s t) (tc : TypeCells T) (v : Valuation)
     (a : ActId) (x : String) (ty : T) (i : Sym) (q : Place)
     (name : q.renamed g = Place.binding a x) {actual : Sel}
     (hit : (selStep tc v s (.one q) .deref).bind
@@ -539,5 +550,50 @@ theorem indexed (seen : NamedAs g ok s t) (tc : TypeCells T) (v : Valuation)
 #print axioms prefixes
 #print axioms home
 #print axioms indexed
+
+open Fixture OverlapStatesProbe
+
+#eval show IO Unit from do
+  let source := text [] ["  let x = 1_u64;", "  let y = x;", "  if x == 1_u64 {",
+    "    let r = &x;", "    set r = &y;", "    let k = 3_u64;", "    set r^ = k;", "  }",
+    "  let z = 5_u64;"]
+  let some tree := DeclaredPlaces.treeOf source | throw (IO.userError "no rebinding tree")
+  let S := subject tree (some [{ fn := "main", first := [2], count := 2 },
+    { fn := "main", first := [2, 0, 1], count := 2 }])
+  let r := binderName "r" [2, 0, 0]
+  let x := Place.binding ([], 0) (binderName "x" [0])
+  let y := Place.binding ([], 0) (binderName "y" [1])
+  let ms := inOrder S.code
+  let mut owners := []
+  let mut resumed := []
+  for m in ms do
+    let some st := m.strand? [] | continue
+    let f :: _ := st.frames | continue
+    let some w := f.point.inside | continue
+    if w.region == [2, 0, 1] && f.point.phase == memberReturnPhase then
+      let dest := w.owner f.act r
+      let .ok after es (.ret []) := execRow st.reach (Code.rowAt S.code f.point f.act) m.store [] |
+        throw (IO.userError "no return")
+      unless dest != f.act && dest != f.readAct &&
+          sameHeld (m.store.root? (.binding dest r)) (some (.ref x)) &&
+          sameHeld (after.root? (.binding dest r)) (some (.ref y)) &&
+          es.any (fun e => match e with
+            | .refBind root ts _ => root == .binding dest r && ts == [y]
+            | _ => false) do throw (IO.userError "wrong binding at return")
+      owners := owners ++ [dest]
+    if f.point.pos == [2, 0, 3] && f.point.phase == 0 then
+      let g := viewNames m.running
+      let holder := w.place f.act (Place.binding f.act r)
+      let .ok _ es _ := execRow st.reach (Code.rowAt S.code f.point f.act) m.store [] |
+        throw (IO.userError "no resumed row")
+      unless holder == Place.binding f.act r && holder.renamed g == Place.binding f.readAct r &&
+          sameHeld (m.store.get? holder) (some (.ref y)) &&
+          sameHeld ((m.asStatements S.code).store.get? (holder.renamed g)) (some (.ref (y.renamed g))) &&
+          (RowEvent.accesses es).any (fun a => a.kind == .write && a.place == y) &&
+          !(RowEvent.accesses es).any (fun a => a.kind == .write && a.place == x) do
+        throw (IO.userError "wrong target in continuation")
+      resumed := resumed ++ [f.act]
+  unless owners.length == 1 && owners == resumed && noneTaken ms && (ms.getLast?.bind (·.ended)).isSome do
+    throw (IO.userError s!"return and continuation {repr owners}, {repr resumed}")
 
 end OrderedSelectionProbe
