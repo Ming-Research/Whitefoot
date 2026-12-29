@@ -12,10 +12,10 @@ fn a_loop_forming_and_filling_its_own_segment_keeps_its_permission() {
     permitted(source.as_bytes(), "each_its_own");
 }
 
-/// [OWN-7, REF-4, PAR-1, PAR-2] one formation of `s.all` is one run, so its
-/// elements at two positions are apart and so are two disjoint ranges
-/// of it. Nothing tells it from a segment or from another formation, and a
-/// range that starts elsewhere in each round shares elements with the next.
+/// [OWN-7, REF-4, PAR-1, PAR-2] Distinct positions and disjoint ranges
+/// of `s.all` separate even across formations. A segment can overlap the
+/// run, and `two_formations` reads position zero in every iteration while
+/// the first iteration writes it.
 /// A histogram over the run accumulates each cell [PAR-4]; the split has no
 /// private copy of such a run, so it lowers in order.
 #[test]

@@ -30,11 +30,11 @@ theorem selectingAt {R : Reader} {src : SourceProgram} {env : Env} {start : Entr
     Selecting st (R.reading src m prior s f) u := by
   have sel := (select s f.readAct _ _ inputs standing st acts [] acts transfer state rfl _ inputs
     (.nil _ _ _) u admitted cover).2.1
-  intro r ver p h ty rty hv formal hp valid hg ht ref reads known
+  intro r ver p h ty rty hv formal hp valid hg ht ref _ known
   obtain ⟨q, hq, content, _⟩ := StateProof.HeaderBinder.plain_agrees cover formal hv
   cases Option.some.inj (hq.symm.trans hp)
   exact (sel r ver _ h ty rty (StateProof.mem_of_lookup _ hv) hp valid
-    (content.symm.trans hg) ht ref known reads).1
+    (content.symm.trans hg) ht ref known).1
 
 theorem frame_eq (cover : CoversUnder σ st a u) : a.frameOf st = pointFrame σ st u a := by
   simp only [ArrivalAt.frameOf, pointFrame, ArrivalAt.rootEntry_eq_pointEntry cover]
