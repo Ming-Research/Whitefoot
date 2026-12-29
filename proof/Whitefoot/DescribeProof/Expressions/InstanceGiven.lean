@@ -393,7 +393,8 @@ theorem instance_updated (borrows : HostArgumentBorrowsPresent) (H : Known w per
     obtain ⟨eq, _, passed⟩ := (finish_target (R := R) (src := src) u.target q resume args t acc).ok ended
     exact ⟨eq.symm, passed⟩
   have ends := update_evaluated (Q := TargetPassed u.target) H ready found at_ state stands listed args read names
-    isPlace node (fun n hn => typed n (List.mem_cons_of_mem _ (by rw [← values]; exact hn)))
+    isPlace node ((origins a List.mem_cons_self).kid (updated_kid updated))
+    (fun n hn => typed n (List.mem_cons_of_mem _ (by rw [← values]; exact hn)))
     (fun n hn => origins n (List.mem_cons_of_mem _ (by rw [← values]; exact hn))) row ran
     (fun q y args t acc v ended => done ended)
     (fun q y args t acc v ended off took => finish_agrees ended off took)

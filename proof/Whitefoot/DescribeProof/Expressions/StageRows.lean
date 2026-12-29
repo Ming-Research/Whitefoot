@@ -173,7 +173,8 @@ theorem stage_origin {p : SourcePt} {f : SourceFn} {s0 e : Tree} {es : List Tree
   obtain ⟨e0, there, item⟩ := Option.bind_eq_some_iff.mp listed
   have kind := (RootTypes.stage_return stage).1
   have mem := List.mem_of_getElem? there
-  rw [RootTypes.stage_exprs stage] at mem
+  have list : es = s0.stmt.kids.filter (·.prod == "expr") := RootTypes.stage_exprs stage
+  rw [list] at mem
   obtain ⟨child, prod⟩ := List.mem_filter.mp mem
   have typed := returned_typed reads hf stands kind child (eq_of_beq prod)
   let rd := scopeReads (R.params src) (R.stateParams src) (R.source src) f p.pos
@@ -281,9 +282,10 @@ theorem stage_call (reads : R.Reads src) {p : SourcePt} (caller : p.caller = non
     ⟨named, found, (RootTypes.stage_return stage).2.1, ⟨tree, tuple, source⟩, typed, declared,
       (each ed (edges ed he)).2 c called, ?_,
       SiteEdges.opens_none reads found fun x hx => (each x (edges x hx)).1⟩⟩
-  rcases branch with ⟨moved, rfl, rfl⟩ | ⟨m, moved, rfl, rfl, rfl⟩ <;>
-    change partMove? (scopeAt f p.pos) (.node "return_stmt" [e0]) = _ at moved
-  · refine ⟨pi, es, i, second, .node "return_stmt" [e0], { p with phase := afterListed es.length i }, info,
+  rcases branch with ⟨moved, rfl, same⟩ | ⟨m, moved, rfl, rfl, rfl⟩
+  · subst e
+    change partMove? (scopeAt f p.pos) (.node "return_stmt" [e0]) = none at moved
+    refine ⟨pi, es, i, second, .node "return_stmt" [e0], { p with phase := afterListed es.length i }, info,
       stage', by rw [sc]; exact listed, ?_, ?_, fun act => ⟨whole act, row act⟩⟩
     · unfold statementRead
       simp only [info, Option.bind_eq_bind, Option.bind_some, stage', there, Option.map_some, Option.pure_def, sc,
@@ -294,7 +296,8 @@ theorem stage_call (reads : R.Reads src) {p : SourcePt} (caller : p.caller = non
       rw [SourceStarts.return_rows rfl]
       show ([e0].filter (·.prod == "expr")).head? = some e0
       simp [is0]
-  · refine ⟨pi, es, i, true, m.stmt, { p with phase := afterListed es.length i }, info, stage',
+  · change partMove? (scopeAt f p.pos) (.node "return_stmt" [e0]) = some m at moved
+    refine ⟨pi, es, i, true, m.stmt, { p with phase := afterListed es.length i }, info, stage',
       by rw [sc]; exact listed, ?_, ?_, fun act => ⟨whole act, row act⟩⟩
     · unfold statementRead
       simp only [info, Option.bind_eq_bind, Option.bind_some, stage', there, Option.map_some, Option.pure_def, sc,

@@ -128,7 +128,7 @@ theorem measure_selects (given : OperandPremises env start received m prior s f 
       · rw [through] at none_
         cases none_
       · obtain ⟨rootTy, _, known, _, selects⟩ := edge1.root_selects prem.accepts prem.reads prem.laws given.fn_ listed
-          (.inl typedPlace) kids' scope
+          (.inl typedPlace) cut.walked.2 kids' scope
         have held_ := steps_as _ _ _ _ _ walk
         have first := (reached_held word held_).1
         have start_ : baseTy (R.setting src) rootTy r true = some base :=

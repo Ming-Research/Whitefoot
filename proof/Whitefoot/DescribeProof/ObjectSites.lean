@@ -365,7 +365,9 @@ theorem argued_second (caller : p.caller = none) (stage : listStage? prm src f.n
   have source := HeldOrigin.ordinary (prm := prm) (src := src) (pt := p) stands moves at_ kids
   refine ⟨?_, ⟨m.stmt, held_reading caller stands mem, source.argument (by
     rw [operandsOf, kids]
-    exact args.symm ▸ (show a ∈ [a] from List.mem_cons_self))⟩, atom, typed⟩
+    change a ∈ (callArgs ck).map (·.2)
+    rw [args]
+    exact List.mem_cons_self)⟩, atom, typed⟩
   · have later : (p.phase == 0) = false := by rw [eleven]; rfl
     have second : (p.phase == afterPartMove) = true := beq_iff_eq.2 eleven
     unfold symEdgesOf
@@ -415,7 +417,9 @@ theorem argued_taken (caller : p.caller = none) (stage : listStage? prm src f.na
   have source := HeldOrigin.staged caller stands stage there moved one
   refine ⟨?_, ⟨m.stmt, held_reading caller stands mem, source.argument (by
     rw [operandsOf, kids]
-    exact args.symm ▸ (show a ∈ [a] from List.mem_cons_self))⟩, atom, typed⟩
+    change a ∈ (callArgs ck).map (·.2)
+    rw [args]
+    exact List.mem_cons_self)⟩, atom, typed⟩
   unfold symEdgesOf
   simp only [stands, stage]
   exact listEdges_second (rd := scopeReads prm sp src f p.pos) there moved object

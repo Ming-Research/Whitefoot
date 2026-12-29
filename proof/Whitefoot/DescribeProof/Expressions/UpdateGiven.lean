@@ -40,12 +40,6 @@ theorem updated_given (H : Known w permits src env start received m prior) (read
   obtain ⟨_, _, _, placed, _⟩ := update_read read
   obtain ⟨place, source⟩ := target_typed H.base.reads at_ kind update expr kids is updated
     (typed a (sub a List.mem_cons_self)) placed
-  have first : u.place ∈ a.kids := by
-    unfold updatedPlace? at updated
-    split at updated
-    · next eq => rw [eq, ← (Prod.mk.inj (Option.some.inj updated)).1]; simp
-    · next eq => rw [eq, ← (Prod.mk.inj (Option.some.inj updated)).1]; simp
-    · cases updated
   have same : dc.callee = u.fn.name ∧ dc.args = (u.param, a) :: u.rest := by
     unfold declaredCall? at declared
     rw [is] at declared
@@ -59,7 +53,7 @@ theorem updated_given (H : Known w permits src env start received m prior) (read
     (name := fn.name) (pos := f.point.pos) (caller := none) (act := f.readAct) (f := fn) kind update
   rw [eq, sc] at row
   have ends := update_evaluated (Q := Entered u.fn) H ready found at_ state stands listed same.2 read names place source
-    ((origins a (sub a List.mem_cons_self)).kid first)
+    ((origins a (sub a List.mem_cons_self)).kid (updated_kid updated))
     (fun n hn => typed n (sub n (List.mem_cons_of_mem _ hn)))
     (fun n hn => origins n (sub n (List.mem_cons_of_mem _ hn))) (row.trans updateRow_enters) ran
     (fun q y args t acc v ended => by
