@@ -284,7 +284,8 @@ open StateProof.ComparedCalls (chosen comparedApart_of_apart)
 
 /-- All fields of `CallViewsAgree` for these write-only rows. -/
 private def windowDeclaration (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause) : Bool :=
-  decide (sig.params.map (·.1) = b.params.map (·.name)) &&
+  decide (∀ a ∈ b.params, (a.mode == .rangeRef) = (sig.ranges.lookup a.name).isSome) &&
+    decide (sig.params.map (·.1) = b.params.map (·.name)) &&
     decide (∀ q ∈ sig.params, ∀ a ∈ b.params, q.1 = a.name → q.2.2 = (a.mode != .owned)) &&
     decide (∀ q ∈ sig.params, ∀ a ∈ b.params, q.1 = a.name →
       (if q.2.2 then p.setting.referent q.2.1 else some q.2.1 : Option MT) = some (MT.owned a.type)) &&
@@ -295,10 +296,12 @@ private def windowDeclaration (p : Prog) (sig : EntrySig p.setting) (b : Boundar
     decide (∀ a ∈ b.params, a.mode ≠ .owned → ∀ path ∈ sig.contractPaths a.name, path ∈ b.contractPaths a.name)
 
 private theorem windowDeclaration_sound {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
-    (h : windowDeclaration p sig b = true) : CallViewsAgree sig.fn sig MT.owned b := by
+    (h : windowDeclaration p sig b = true) :
+    CallViewsAgree sig.fn sig MT.owned b ∧
+      ∀ a ∈ b.params, (a.mode == .rangeRef) = (sig.ranges.lookup a.name).isSome := by
   simp only [windowDeclaration, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨names, modes⟩, types⟩, reads⟩, none_⟩, writes⟩, regions⟩, clauses⟩ := h
-  refine ⟨names, modes, types, fun x => ?_, writes, regions, clauses⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨ranges, names⟩, modes⟩, types⟩, reads⟩, none_⟩, writes⟩, regions⟩, clauses⟩ := h
+  refine ⟨⟨names, modes, types, fun x => ?_, writes, regions, clauses⟩, ranges⟩
   have empty : p.setting.rowPaths sig.fn x = [] := by
     change ((p.rows (· == .reads) sig.fn).filterMap fun (r, w) => if r == x then some w else none) = []
     rw [reads]
@@ -333,7 +336,7 @@ private theorem entry_of_judgment {p : Prog} {sig : EntrySig p.setting} {b : Bou
     (decl : windowDeclaration p sig b = true) (ok : judged (callerView p) m site b args = true)
     (paths : (comparisonParts p.setting sig s roots).any (chosen (callerView p) m frame "main" 0 site b) = true) :
     CallViewsAgree sig.fn sig MT.owned b ∧ comparedApart p.setting sig s roots = true :=
-  ⟨windowDeclaration_sound decl, comparedApart_of_apart (σ := p.setting) (sig := sig)
+  ⟨(windowDeclaration_sound decl).1, comparedApart_of_apart (σ := p.setting) (sig := sig)
     (argumentsApart_of (r := callerView p) (m := m) (s := site) (b := b) (args := args) ok) paths⟩
 
 private def refArg (x : String) (i : Nat) : CallArg := .ref [⟨.binding (binderName x [i]), []⟩]

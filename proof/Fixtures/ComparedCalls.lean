@@ -696,11 +696,19 @@ private theorem reference_param (x : String) (ty : T)
 
 theorem listed : SuppliedRegions (signature reads) typeOf (callee row) atCall where
   views := sameDeclaration
+  ranges := by decide +kernel
   listed := by
     intro x ty mem
     rcases reference_param x ty mem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
     · exact ⟨FTy.record, ⟨refP "a", List.mem_cons_self, rfl, rfl⟩, rfl, indexListed⟩
     · exact ⟨FTy.record, ⟨refP "b", List.mem_cons_of_mem _ List.mem_cons_self, rfl, rfl⟩, rfl, writesListed⟩
+
+/-- Misreading an ordinary reference as a range would drop its length
+from the contract footprint even with identical names and types. -/
+theorem wrong_range_mode : ¬ SuppliedRegions (signature reads) typeOf
+    { callee row with params := [{ refP "a" with mode := .rangeRef }, refP "b", valP "i", valP "j"] } atCall := by
+  intro h
+  exact absurd (h.ranges { refP "a" with mode := .rangeRef } List.mem_cons_self) (by decide +kernel)
 
 theorem length_not_listed : ¬ SuppliedRegions (signature lengthRead) typeOf (callee row) atCall := by
   intro bad
