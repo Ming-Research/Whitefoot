@@ -1663,6 +1663,8 @@ import Whitefoot.SafetyProof.Composition
 import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.SafetyProof.MemberEntry
+import Whitefoot.SafetyProof.MemberJudgments
+import Whitefoot.SafetyProof.MemberIntervals
 import Whitefoot.SafetyProof.Start
 import Whitefoot.SafetyProof.Contexts
 import Whitefoot.SafetyProof.LaunchOrder
@@ -2414,5 +2416,3 @@ file only imports its modules; each module's header says what it holds.
 `Whitefoot/coverage.txt` lists what each part covers, and `lake exe theorems`
 says which statements are proved.
 -/
-import Whitefoot.SafetyProof.MemberJudgments
-import Whitefoot.SafetyProof.MemberIntervals
