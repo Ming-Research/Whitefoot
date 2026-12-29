@@ -185,7 +185,7 @@ theorem nested :
     rw [← sw]
     exact swapOwner_twice _ _ _
   have slots := selected.targets
-  simp [Held.renamed, Held.targets, Place.renamed, slot, base, Place.binding, Place.below, parent] at slots
+  simp [Held.renamed, Held.targets, Place.renamed, slot, base, Place.binding, Place.below] at slots
   refine ⟨f, qs, q, (Held.ref slot).renamed (names f), there.history, launch, site, act, array, holder, ⟨k, member, taken⟩, valid,
     mem, listed, both.1, ?_⟩
   rw [← slots] at selected
