@@ -65,13 +65,14 @@ no written invariant, only the two captured bounds and the counted binder.
 The hand-written return holds the evaluated status of the literal 0_u8. -/
 def firstExpected (fn j : Nat) (b : Node String) : Node String :=
   if fn == 0 && j == 2 then
-    { b with reads := b.reads ++ [FirstCaseBody.upper, FirstCaseBody.lower, FirstCaseBody.index].map
-        fun x => { place := FirstCaseBody.whole x } }
+    let names := [FirstCaseBody.upper, FirstCaseBody.lower, FirstCaseBody.index]
+    { b with reads := b.reads ++ names.map fun x => { place := FirstCaseBody.whole x } }
   else if fn == 0 && j == 12 then
-    { b with evs := b.evs.map fun e =>
+    let evs := b.evs.map fun e =>
         if e == .init FirstCaseBody.status (.leaf (.lit (exitStatusValue 0))) then
           .init FirstCaseBody.status (.op "std::process::ExitStatus" [.lit (.int 8 false 0)])
-        else e }
+        else e
+    { b with evs }
   else b
 
 /-- Compare all fields, renumbering the edges through the point maps. -/
