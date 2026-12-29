@@ -312,6 +312,13 @@ private def copyInsideInnerLoop (hi : Nat) (before : Bool) : Source :=
 #guard (siteAt (copyInsideInnerLoop 6 false) "main" [1] false).isNone
 #guard (siteAt (copyInsideInnerLoop 6 true) "main" [1] false).isSome
 
+private def rereadsInNextIteration (late : Bool) : Source :=
+  calling [] (["    for (j in 0_u64..2_u64) {", "      let old = s;",
+    "      set s = old +wrap 1_u64;"] ++ (if late then ["      let t = s;"] else []) ++ ["    }"])
+
+#guard (siteAt (rereadsInNextIteration true) "main" [1] false).isNone
+#guard (siteAt (rereadsInNextIteration false) "main" [1] false).isSome
+
 /-- What is wrong with the site of an accepted program. -/
 def Accepted.problem (a : Accepted) : Option String :=
   match siteAt a.source "main" a.first false with

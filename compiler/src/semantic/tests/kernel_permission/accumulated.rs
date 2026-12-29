@@ -271,8 +271,20 @@ fn an_unused_read_is_admitted_only_as_the_value_a_write_takes() {
     ];
     let marking = "fn marking() -> result: u64 pure {\n  let pair = Pair(left: 1_u64, right: 2_u64);\n  for (i in 0_u64..4_u64) {\n    let done = wipe(p: &pair);\n  }\n  return pair.left;\n}\n";
     let functions = cases.map(|(name, body, _)| scalar(name, body)).join("");
-    let source = format!("{pair}{functions}{marking}");
+    let nested = |name: &str, late: &str| {
+        scalar(name, &format!("    for (j in 0_u64..2_u64) {{\n      let old = s;\n      set s = old +wrap 1_u64;\n{late}    }}\n"))
+    };
+    let nested_source = nested("reread", "      let t = s;\n") + &nested("read_only_before", "");
+    let source = format!("{pair}{functions}{marking}{nested_source}");
     let functions = concrete(&source);
+    for (name, expected) in [("reread", false), ("read_only_before", true)] {
+        assert_eq!(
+            kind(&function(&functions, name).1.loops[0].verdict) == "granted",
+            expected,
+            "{}",
+            report(&functions, name),
+        );
+    }
     let wrong = cases
         .iter()
         .map(|(name, _, expected)| (*name, *expected))
