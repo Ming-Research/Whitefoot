@@ -60,7 +60,7 @@ theorem RowDone.tailAgree (d : RowDone C P Ty) {pre post : List (Ev Ty)} {fn : N
   obtain ⟨n, count⟩ := Nat.exists_eq_add_of_le le
   exact RowOperands.agree_chain d.toRowContext.toInput events total (Nat.le_refl _)
     (d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1 n d.store (Nat.le_of_eq count.symm)
-    (by rw [← count]; exact RowPrefixReferencesProof.final_snapshot d.toRowContext)
+    (by rw [← count]; exact RowPrefixReferencesProof.final_snapshot d.toRowContext.toInput)
 
 /-- Each value a self-tail transfer passes has its key sets live after the
 row, where each valid reference's were at every boundary of it. -/

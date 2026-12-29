@@ -411,13 +411,13 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The storage words of a grounded place are words. -/
 theorem grounded_words (d : RowContext C P Ty) {s : Store} {q : Place} {t : Ty} {n h c : Nat}
-    (start : RowFormedStep.Grounded d s q) (base : RowEdit.storageAt d.R.tc s (d.R.rootTy d.st.frames s) q = some t)
+    (start : RowFormedStep.Grounded d.toInput s q) (base : RowEdit.storageAt d.R.tc s (d.R.rootTy d.st.frames s) q = some t)
     (desc : descriptor s q = some (n, h, c)) : n < 2 ^ 64 ∧ c < 2 ^ 64 := by
   have ta := (RowEdit.storage_facts base).1
   obtain ⟨K, _, again, good, _⟩ := start (RowHeldFit.root_typed ta)
   obtain ⟨there, fit⟩ := good.part t ta
   obtain ⟨L, _, no, fit⟩ := FormedFit.clear again rfl there good.occ ta fit
-  exact desc_small (RowEditAccess.lawful d) fit no base desc
+  exact desc_small (RowEditAccess.lawful d.toInput) fit no base desc
 
 /-- Each declared reference variable holds in a store of a row a run exactly
 where the table says so, of as many elements as a word counts. -/
@@ -465,7 +465,7 @@ theorem formed_base {c : Ctx Ty} {e : Ev Ty} {x : String} {p : RPlace Ty} (place
 
 /-- What a formation of a row gives the variable it binds is as the table
 says, where the reference variables held so at the boundary before it. -/
-theorem formed_ok (d : RowContext C P Ty) (last : EndShaped d)
+theorem formed_ok (d : RowContext C P Ty) (last : EndShaped d.toInput)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : Nat → String → Option Bool}
     (checked : Checked d runs) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}
     (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior) (before : Kinds d runs s) {name : String}
@@ -581,7 +581,7 @@ theorem formed_ok (d : RowContext C P Ty) (last : EndShaped d)
         split at step
         · exact entries_small holds step
         · cases step
-    · exact fold_small (G := RowFormedStep.Grounded d s)
+    · exact fold_small (G := RowFormedStep.Grounded d.toInput s)
         (fun parent bound shape sel no => RowFormedStep.Grounded.step parent bound shape sel no)
         (grounded_words d) _ x fold part (fun k mem => some_ ⟨k, mem⟩) (fun z hz => .inl (grounded z hz)) start.2.2
 
@@ -607,7 +607,7 @@ theorem begun_ok (d : RowContext C P Ty) {runs : Nat → String → Option Bool}
 
 /-- Every store a row passes holds its reference variables as the table says,
 where the store it starts from does. -/
-theorem snapshots (d : RowContext C P Ty) (last : EndShaped d)
+theorem snapshots (d : RowContext C P Ty) (last : EndShaped d.toInput)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : Nat → String → Option Bool}
     (checked : Checked d runs) (start : Kinds d runs d.m.store) :
     ∀ (k : Nat) (s : Store), k ≤ (RowEvent.accesses d.events).length → d.snapshot k = some s → Kinds d runs s := by
@@ -663,7 +663,7 @@ theorem snapshots (d : RowContext C P Ty) (last : EndShaped d)
       exact formed_ok d last named checked split cut0 before bound place capture1 fresh
 
 /-- So does the store a row ends in. -/
-theorem final (d : RowContext C P Ty) (last : EndShaped d)
+theorem final (d : RowContext C P Ty) (last : EndShaped d.toInput)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : Nat → String → Option Bool}
     (checked : Checked d runs) (start : Kinds d runs d.m.store) : Kinds d runs d.store := by
   have pos := d.toRowRun.position_of_boundary _ _ _ d.toRowRun.finalBoundary

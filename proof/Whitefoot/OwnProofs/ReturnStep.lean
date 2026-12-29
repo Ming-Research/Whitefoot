@@ -62,7 +62,7 @@ theorem return_quiet (d : RowDone C P Ty) {results : List Owned} (ctl : d.ctl = 
 
 /-- The callers give a root they name the type the whole stack gave it. -/
 private theorem same_type (h : Here d callers above g rest fn r b a) {x : Root} (foot : Foot d.R (g :: rest) x) :
-    d.R.rootTy callers d.store x = startTy d.toRowContext x := by
+    d.R.rootTy callers d.store x = startTy d.toRowContext.toInput x := by
   rw [row_types h.stack fun _ hx => hx]
   exact callers_type h.stack (h.outside foot)
 
@@ -75,12 +75,12 @@ private def unedited : StoreEdits.Limits where
 /-- A caller that agrees with the store the row left under the types of the
 whole stack agrees with it under those of the callers. -/
 private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet : d.node.beginsAtomic = false)
-    (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a = true)
+    (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a = true)
     (nd : (d.store.roots.map (·.1)).Nodup) {tr : History}
     (old : frameAgrees d.R.tc (d.R.val d.m g) d.store tr (d.R.rootTy d.st.frames d.store) b g.act L [] a = true) :
     frameAgrees d.R.tc (d.R.val d.m g) d.store tr (d.R.rootTy callers d.store) b g.act L [] a = true := by
   rw [RowShares.boundary_types d.toRowContext.toInput quiet d.finalBoundary] at old
-  have carries : WaitingKept.Carries unedited d.R.tc (d.R.val d.m g) (startTy d.toRowContext) (d.R.rootTy callers d.store) d.store d.store
+  have carries : WaitingKept.Carries unedited d.R.tc (d.R.val d.m g) (startTy d.toRowContext.toInput) (d.R.rootTy callers d.store) d.store d.store
       tr tr b g.act a L L :=
     { law := RowEdits.lawful d.toRowWhole
       chain := .refl
@@ -288,8 +288,8 @@ include stack before point body state in
 /-- What a frame of the callers is and rests on where the row starts. -/
 theorem caller_at {k : Frame P} {b : Body Ty} {a : AState Ty} (here : (callerFrames d g fs bg ag).At d.R k b a) :
     ∃ above rest fn r, (above :: k :: rest) <:+ (d.f :: g :: fs) ∧ Here d (g :: fs) above k rest fn r b a ∧
-      (∃ G, targetsShared d.R.tc (d.R.val d.m k) d.m.store (startTy d.toRowContext) b k.act G a = true) ∧
-      ∃ L, frameAgrees d.R.tc (d.R.val d.m k) d.m.store d.m.trace (startTy d.toRowContext) b k.act L [] a = true := by
+      (∃ G, targetsShared d.R.tc (d.R.val d.m k) d.m.store (startTy d.toRowContext.toInput) b k.act G a = true) ∧
+      ∃ L, frameAgrees d.R.tc (d.R.val d.m k) d.m.store d.m.trace (startTy d.toRowContext.toInput) b k.act L [] a = true := by
   obtain ⟨mem, fn, r, point', body', state'⟩ : k ∈ g :: fs ∧ ∃ fn r, d.R.nodeOf k.point = some (fn, r) ∧
       d.R.prog[fn]? = some b ∧ d.R.stateAt fn r = some a := by
     rcases here with ⟨rfl, rfl, rfl⟩ | ⟨mem, fn, r, point', body', state'⟩
@@ -373,7 +373,7 @@ theorem ended_lands {q : Place} (hq : q ∈ d.f.dests) {t : Ty}
   obtain ⟨_, _, _, _, here, _, L, agree⟩ := callers_here stack before first
   obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node here point body state
   have parts : ∀ {h : Frame P} {b : Body Ty} {a : AState Ty} {L : List Place},
-      frameAgrees d.R.tc (d.R.val d.m h) d.m.store d.m.trace (startTy d.toRowContext) b h.act L [] a = true →
+      frameAgrees d.R.tc (d.R.val d.m h) d.m.store d.m.trace (startTy d.toRowContext.toInput) b h.act L [] a = true →
       rowsApartHeld d.m.store b h.act = true ∧ heldWellFormed d.m.store h.act = true := by
     intro h b a L agree
     unfold frameAgrees at agree

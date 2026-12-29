@@ -1383,14 +1383,14 @@ theorem keysOnArrival (reach : R.ReachedWith (fun _ => True) m) (live : m.statem
       exact carry hs ht prev
 
 theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) : KeysHeld R m := by
-  apply keysOnArrival reach.bare reach.statementsLive _ run
+  refine keysOnArrival reach.bare reach.statementsLive ?_ run
   rintro u ⟨hu, v, src, step, rest⟩
   exact reach.passed hu step rest
 
 /-- On entry to a row the key sets each reference parameter was passed with are
 held [PRE-1]. The row keeps them (`RowShape.entry_keys_kept`), so they are held
 at each of its boundaries, which `RowFormedStep` asks. -/
-theorem entryKeySetsHeld (d : RowContext C P Ty) : EntryKeySetsHeld d d.m.store := by
+theorem entryKeySetsHeld (d : RowContext C P Ty) : EntryKeySetsHeld d.toInput d.m.store := by
   have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
   obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
   exact entry_sets d.toInput ((keysHeld d.reached d.history d.st mem).live d.f (by rw [stack]; exact List.mem_cons_self))
@@ -1434,7 +1434,7 @@ theorem rowBindingOccupied : RowBindingOccupied :=
 /-- A prefix ending at an event boundary also supplies existence. Its end
 can be an inner boundary, even when the rest of the row stops. -/
 theorem RowContext.formedPlacesPresent {C P Ty : Type} [Code C P] [DecidableEq Ty]
-    (d : RowContext C P Ty) (last : EndShaped d) (x : RowAccess d.toRowRun) :
+    (d : RowContext C P Ty) (last : EndShaped d.toInput) (x : RowAccess d.toRowRun) :
     FormedPlacesPresentAt d x := by
   obtain ⟨pre, e, sa, post, left, right, events, inside, count⟩ := x.positions.1
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨e :: post, events.symm⟩

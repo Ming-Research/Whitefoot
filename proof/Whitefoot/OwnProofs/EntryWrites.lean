@@ -108,21 +108,21 @@ theorem target_entry (S : CutRow.Standing d pre) {l z : Place} (hole : l ∈ row
       unfold heldTargets
       rw [saved]
       exact target)
-  have placed : placeTyped d.R.tc d.m.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true :=
+  have placed : placeTyped d.R.tc d.m.store (RowKept.startTy S.row.toInput) t ⟨r, q ++ [i]⟩ = true :=
     start.elim placeTyped_of_typed fun word => placeTyped_of_word word.2
   -- the row keeps it, and keeps the map a map
   obtain ⟨types, words, back⟩ :
-      (typedAt d.R.tc d.m.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true →
-        typedAt d.R.tc d.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true) ∧
-      (wordTyped d.R.tc d.m.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true →
-        wordTyped d.R.tc d.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true) ∧
+      (typedAt d.R.tc d.m.store (RowKept.startTy S.row.toInput) t ⟨r, q ++ [i]⟩ = true →
+        typedAt d.R.tc d.store (RowKept.startTy S.row.toInput) t ⟨r, q ++ [i]⟩ = true) ∧
+      (wordTyped d.R.tc d.m.store (RowKept.startTy S.row.toInput) t ⟨r, q ++ [i]⟩ = true →
+        wordTyped d.R.tc d.store (RowKept.startTy S.row.toInput) t ⟨r, q ++ [i]⟩ = true) ∧
       ((∃ x, d.store.get? ⟨r, q⟩ = some (.owned (.keyed x)) ∧ x.numbers = m.numbers) →
         ∃ x, d.m.store.get? ⟨r, q⟩ = some (.owned (.keyed x)) ∧ x.numbers = m.numbers) := by
     refine S.row.toRowRun.boundary_invariant (Q := fun w =>
-      (typedAt d.R.tc d.m.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true →
-        typedAt d.R.tc w (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true) ∧
-      (wordTyped d.R.tc d.m.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true →
-        wordTyped d.R.tc w (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true) ∧
+      (typedAt d.R.tc d.m.store (RowKept.startTy S.row.toInput) t ⟨r, q ++ [i]⟩ = true →
+        typedAt d.R.tc w (RowKept.startTy S.row.toInput) t ⟨r, q ++ [i]⟩ = true) ∧
+      (wordTyped d.R.tc d.m.store (RowKept.startTy S.row.toInput) t ⟨r, q ++ [i]⟩ = true →
+        wordTyped d.R.tc w (RowKept.startTy S.row.toInput) t ⟨r, q ++ [i]⟩ = true) ∧
       ((∃ x, w.get? ⟨r, q⟩ = some (.owned (.keyed x)) ∧ x.numbers = m.numbers) →
         ∃ x, d.m.store.get? ⟨r, q⟩ = some (.owned (.keyed x)) ∧ x.numbers = m.numbers)) ⟨id, id, id⟩ (fun a before => ?_) S.row.finalBoundary
     rcases RowKept.edit_of_advance a.advance with eq | ⟨wr, edit, nc⟩
@@ -137,9 +137,9 @@ theorem target_entry (S : CutRow.Standing d pre) {l z : Place} (hole : l ∈ row
       cases head with
       | same => exact ⟨x, rfl, num⟩
       | keyed kept => exact ⟨_, rfl, kept.symm.trans num⟩
-  have rooted : d.R.rootTy d.st.frames d.store = RowKept.startTy S.row :=
+  have rooted : d.R.rootTy d.st.frames d.store = RowKept.startTy S.row.toInput :=
     (RowFormedStep.before_none S.no_holes S.row.finalBoundary S.begins_nothing S.sound.shaped).types
-  have typed : typedAt d.R.tc d.m.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true ∧ t = u := by
+  have typed : typedAt d.R.tc d.m.store (RowKept.startTy S.row.toInput) t ⟨r, q ++ [i]⟩ = true ∧ t = u := by
     rcases start with typed | ⟨_, word⟩
     · have now : typedAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) t ⟨r, q ++ [i]⟩ = true := by
         rw [rooted]

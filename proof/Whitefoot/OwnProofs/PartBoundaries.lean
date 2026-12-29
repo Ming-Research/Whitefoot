@@ -241,8 +241,8 @@ theorem begins_nothing : ({ d.node with evs := pre } : Node Ty).beginsAtomic = f
 include h in
 /-- The row that stands for the cut is sound at its end: the induction over a
 row's events (`RowBoundary.boundary_sound`) speaks of it. -/
-theorem sound : RowBoundary.BoundarySound h.row pre d.store d.events := by
-  have last : EndShaped h.row := by
+theorem sound : RowBoundary.BoundarySound h.row.toInput pre d.store d.events := by
+  have last : EndShaped h.row.toInput := by
     refine .inl ⟨by simp [boundaryHoles, Control.pendingDest], ?_⟩
     change pre.length < d.node.evs.length
     rw [h.split, List.length_append, List.length_cons]
@@ -254,7 +254,7 @@ theorem sound : RowBoundary.BoundarySound h.row pre d.store d.events := by
 cut's. -/
 theorem state : (h.row.captures pre).input = d.after pre := (h.row.capturePositions pre).2.2.1
 
-theorem no_holes : boundaryHoles h.row pre = [] := by simp [boundaryHoles, Control.pendingDest]
+theorem no_holes : boundaryHoles h.row.toInput pre = [] := by simp [boundaryHoles, Control.pendingDest]
 
 include h in
 /-- The entry bindings pass places outside the activation. -/

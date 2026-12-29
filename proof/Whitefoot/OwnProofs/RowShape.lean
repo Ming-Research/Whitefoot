@@ -1057,13 +1057,13 @@ theorem start_cut (cut : d.boundary [] s prior) : s = d.m.store ∧ prior = [] :
 /-- After the node's last event the row's end is shaped but at the pending
 destination. -/
 theorem shaped_end (d : RowDone C P Ty) {s : Store} {prior : List RowEvent}
-    (cut : d.boundary d.node.evs s prior) : BoundaryShaped d.toRowContext d.node.evs s := by
+    (cut : d.boundary d.node.evs s prior) : BoundaryShaped d.toRowContext.toInput d.node.evs s := by
   have last : d.snapshot (d.captures d.node.evs).accesses = some d.store :=
     (d.toRowRun.position_of_boundary _ _ _ d.finalBoundary).2.2.2.1
   have here : d.snapshot (d.captures d.node.evs).accesses = some s :=
     (d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1
   obtain rfl : s = d.store := Option.some.inj (here.symm.trans last)
-  have holes : boundaryHoles d.toRowContext d.node.evs = d.ctl.pendingDest := by simp [boundaryHoles]
+  have holes : boundaryHoles d.toRowContext.toInput d.node.evs = d.ctl.pendingDest := by simp [boundaryHoles]
   unfold BoundaryShaped
   rw [holes]
   refine ⟨?_, rowEntryTargetsFit C P Ty d, fun x t q hb hd ho => ?_⟩
@@ -1076,7 +1076,7 @@ theorem shaped_end (d : RowDone C P Ty) {s : Store} {prior : List RowEvent}
     exact fit
 
 /-- The end of a completed row is shaped. -/
-theorem endShaped (d : RowDone C P Ty) : EndShaped d.toRowContext := .inr fun _ _ cut => shaped_end d cut
+theorem endShaped (d : RowDone C P Ty) : EndShaped d.toRowContext.toInput := .inr fun _ _ cut => shaped_end d cut
 
 end Row
 
@@ -1090,7 +1090,7 @@ theorem rowShapeStart_of_openState (opened : OpenStateShapedOnEntry) : RowShapeS
   have live := agrees.1.1.1.1
   have entries := agrees.1.1.1.2
   have input : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
-  have shape (holes : boundaryHoles d [] = []) : BoundaryShaped d [] d.m.store := by
+  have shape (holes : boundaryHoles d.toInput [] = []) : BoundaryShaped d.toInput [] d.m.store := by
     unfold BoundaryShaped
     rw [holes, input]
     exact ⟨live, entries, opened C P Ty d⟩
@@ -1106,7 +1106,7 @@ theorem rowShapeStart_of_openState (opened : OpenStateShapedOnEntry) : RowShapeS
 /-- An event keeps the boundary shaped. -/
 theorem rowShapeStep : RowShapeStep := by
   intro C P Ty _ _ d pre e post s s' prior prior' last split cut cut' shaped selected occupied
-  have step (next : InnerBoundary d (pre ++ [e])) : BoundaryShaped d (pre ++ [e]) s' :=
+  have step (next : InnerBoundary d.toInput (pre ++ [e])) : BoundaryShaped d.toInput (pre ++ [e]) s' :=
     Here.step (d := d.toInput) ⟨split, cut, RowFormedStep.before_at (d := d.toInput) split cut (no_begin next) shaped, selected, occupied⟩ next cut'
   cases post with
   | nil =>

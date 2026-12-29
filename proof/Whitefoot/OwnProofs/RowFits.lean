@@ -38,7 +38,7 @@ theorem constant_value (d : RowWhole C P Ty) {c : String} (root : z.root = .cons
 started, and a value of it but at the pending destinations. -/
 theorem entry_end (d : RowDone C P Ty) (hx : x ∈ rowHoles d.m.store d.b d.f.act []) :
     ∃ t, holdsFitExcept d.R.tc d.store t x d.ctl.pendingDest = true ∧
-      placeTyped d.R.tc d.store (startTy d.toRowContext) t x = true := by
+      placeTyped d.R.tc d.store (startTy d.toRowContext.toInput) t x = true := by
   obtain ⟨t, fit, typed⟩ := entry_target d rowEntriesTyped hx
   obtain ⟨_, _, v, _, row, saved, hz⟩ := EntryOccupancy.entry_parts d.toRowContext.toInput hx
   refine ⟨t, fit, ?_⟩
@@ -48,7 +48,7 @@ theorem entry_end (d : RowDone C P Ty) (hx : x ∈ rowHoles d.m.store d.b d.f.ac
 /-- An entry target counted as a filled slot when the row starts is one when
 it ends. -/
 theorem entry_filled (d : RowDone C P Ty) (hx : x ∈ rowHoles d.m.store d.b d.f.act []) :
-    slotFilled d.R.tc d.store (startTy d.toRowContext) x = slotFilled d.R.tc d.m.store (startTy d.toRowContext) x := by
+    slotFilled d.R.tc d.store (startTy d.toRowContext.toInput) x = slotFilled d.R.tc d.m.store (startTy d.toRowContext.toInput) x := by
   rw [← EntryOccupancy.occupancy_kept d.toRowContext.toInput d.finalBoundary hx]
   obtain ⟨_, _, v, _, row, saved, hz⟩ := EntryOccupancy.entry_parts d.toRowContext.toInput hx
   have root := EntriesTyped.rootTy_kept d.toRowContext.toInput d.finalBoundary row saved hz
@@ -67,9 +67,9 @@ private theorem no_slots {tc : TypeCells Ty} {s : Store} {rt : Root → Option T
 each of which has a typed position when the row ends, holds one then but at
 `L` and the places the row's control writes. -/
 theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ rowHoles d.m.store d.b d.f.act [])
-    (kept : k.kept z) (typed : typedAt d.R.tc d.m.store (startTy d.toRowContext) U z = true)
+    (kept : k.kept z) (typed : typedAt d.R.tc d.m.store (startTy d.toRowContext.toInput) U z = true)
     (fit : holdsFitExcept d.R.tc d.m.store U z L = true)
-    (holes : ∀ q ∈ L, ∃ t, typedAt d.R.tc d.store (startTy d.toRowContext) t q = true) :
+    (holes : ∀ q ∈ L, ∃ t, typedAt d.R.tc d.store (startTy d.toRowContext.toInput) t q = true) :
     holdsFitExcept d.R.tc d.store U z (d.ctl.pendingDest ++ L) = true := by
   have law := lawful d.toRowWhole
   by_cases exempt : (exemptUnder z (d.ctl.pendingDest ++ L)).contains [] = true
@@ -171,7 +171,7 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
 /-- A kept descriptor word that held an integer but at the holes `L` holds one
 when the row ends but at `L` and the places the row's control writes. -/
 theorem kept_word (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ rowHoles d.m.store d.b d.f.act [])
-    (kept : k.kept z) (word : wordTyped d.R.tc d.m.store (startTy d.toRowContext) U z = true)
+    (kept : k.kept z) (word : wordTyped d.R.tc d.m.store (startTy d.toRowContext.toInput) U z = true)
     (fit : holdsFitExcept d.R.tc d.m.store U z L = true) :
     holdsFitExcept d.R.tc d.store U z (d.ctl.pendingDest ++ L) = true := by
   have law := lawful d.toRowWhole
@@ -202,7 +202,7 @@ theorem kept_word (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ ro
     have shorter : c.path.length < (c.below ws).path.length := by
       rw [eq]
       exact below_lt
-    have addressC : RowEdit.addressTy d.R.tc d.store (startTy d.toRowContext) c = some T :=
+    have addressC : RowEdit.addressTy d.R.tc d.store (startTy d.toRowContext.toInput) c = some T :=
       (chain.part (i := i) (l := rest) (by rw [← eq]; exact kept)).trans start
     refine holdsFit_mono (L := d.ctl.pendingDest) (fun h mem => List.mem_append_left _ mem) ?_
     rcases RowEdit.word_over path addressC (placed_position ncE typedE) cover with over | rfl

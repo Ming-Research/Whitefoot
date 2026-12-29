@@ -226,7 +226,7 @@ theorem close_access (d : RowDone C P Ty) {x y : String} {pre : List (Ev Ty)}
   obtain ⟨a, at_⟩ := d.toRowRun.access_at (d.captures pre).accesses (by rw [count]; exact Nat.lt_succ_self _)
   have ev : a.atEvent pre (.close x y) (RowShape.bindWrite x) := ⟨[], [], [], split, rfl, at_⟩
   refine ⟨a, at_, RowShape.bind_place (d := d.toRowContext.toInput) ev rfl, ?_⟩
-  have final := RowPrefixReferencesProof.final_snapshot d.toRowContext
+  have final := RowPrefixReferencesProof.final_snapshot d.toRowContext.toInput
   rw [count, ← at_, a.snapshot_after] at final
   exact Option.some.inj final
 
@@ -299,7 +299,7 @@ theorem handle_left (d : RowDone C P Ty) {x y : String} (last : d.node.evs.getLa
     split at fit
     · rename_i v get
       have get : u.root? (.binding d.f.act y) = some (.owned v) := get
-      have law := RowEditAccess.lawful d.toRowContext
+      have law := RowEditAccess.lawful d.toRowContext.toInput
       have data : d.R.tc.primitive th = false := by
         cases prim : d.R.tc.primitive th with
         | false => rfl
@@ -423,7 +423,7 @@ theorem close_clears {m' : Machine P} {f : Frame P} {callers : List (Frame P)} {
     (StepShares.output_paths d at'.output w hw sel.loc wit.1.2.2.1).1 after.ranges rooted outside
   have root := kept _ _ root
   rw [← name] at root
-  refine ⟨?_, SharesKept.surviving_missed (c := ctxAt R.tc (R.pr fn) b j) (RowEditAccess.lawful d.toRowContext) decl written good holder.2 shared.2.2
+  refine ⟨?_, SharesKept.surviving_missed (c := ctxAt R.tc (R.pr fn) b j) (RowEditAccess.lawful d.toRowContext.toInput) decl written good holder.2 shared.2.2
     after.ranges rooted outside root⟩
   rw [Option.some.inj (root.symm.trans wit.1.1)]
   exact clear

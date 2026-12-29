@@ -109,7 +109,7 @@ the live bindings' and the reached entry targets' fits (`fitsIn`), and
 (`RowShape.rowShapeStart_of_openState`). `rowShapeStart` proves it. -/
 def RowShapeStart : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (s : Store) (prior : List RowEvent),
-    EndShaped d → d.boundary [] s prior → BoundaryShaped d [] s
+    EndShaped d.toInput → d.boundary [] s prior → BoundaryShaped d.toInput [] s
 
 /-- On entry to a row each state of the statement open there has the shape of
 the type its binding declares, every part filled [SHARE-2, WIN-1]. The
@@ -133,9 +133,9 @@ no vacant slot by the boundary's occupancy (`BoundaryOccupied`)
 def RowShapeStep : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (s s' : Store) (prior prior' : List RowEvent),
-    EndShaped d → d.node.evs = pre ++ e :: post → d.boundary pre s prior → d.boundary (pre ++ [e]) s' prior' →
-    BoundaryShaped d pre s → BoundarySelected d pre s prior → RowOccupied.BoundaryOccupied d pre s →
-    BoundaryShaped d (pre ++ [e]) s'
+    EndShaped d.toInput → d.node.evs = pre ++ e :: post → d.boundary pre s prior → d.boundary (pre ++ [e]) s' prior' →
+    BoundaryShaped d.toInput pre s → BoundarySelected d.toInput pre s prior → RowOccupied.BoundaryOccupied d.toInput pre s →
+    BoundaryShaped d.toInput (pre ++ [e]) s'
 
 /-- Where the boundary before an event is shaped, its valid references
 selected and occupied and the parameters' key sets held, `RowFormedPlacesPresent`'s conclusion holds at each access of the
@@ -147,8 +147,8 @@ def RowFormedStep : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (s : Store) (prior : List RowEvent),
     d.node.evs = pre ++ e :: post → d.boundary pre s prior →
-    BoundaryShaped d pre s → EntryKeySetsHeld d s → BoundarySelected d pre s prior →
-    RowOccupied.BoundaryOccupied d pre s →
+    BoundaryShaped d.toInput pre s → EntryKeySetsHeld d.toInput s → BoundarySelected d.toInput pre s prior →
+    RowOccupied.BoundaryOccupied d.toInput pre s →
     ∀ x : RowAccess d.toRowRun,
       (d.captures pre).accesses ≤ (RowEvent.accesses x.prior).length →
       (RowEvent.accesses x.prior).length < (d.captures (pre ++ [e])).accesses →

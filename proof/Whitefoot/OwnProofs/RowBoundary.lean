@@ -499,7 +499,8 @@ theorem BoundarySound.fits (keys : EntryKeySetsHeld d d.m.store) (B : BoundarySo
 prefix needs no shape hypothesis for the last event. -/
 theorem sound_through (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.m.store) (limit : Nat)
     (start : ∀ s prior, d.boundary [] s prior → BoundaryShaped d [] s)
-    (advance : ∀ pre e post s u prior later, (pre ++ [e] : List (Ev Ty)).length ≤ limit →
+    (advance : ∀ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (s u : Store) (prior later : List RowEvent),
+      (pre ++ [e]).length ≤ limit →
       d.node.evs = pre ++ e :: post → d.boundary pre s prior → d.boundary (pre ++ [e]) u later →
       BoundaryShaped d pre s → BoundarySelected d pre s prior → RowOccupied.BoundaryOccupied d pre s →
       BoundaryShaped d (pre ++ [e]) u) :
@@ -519,7 +520,8 @@ theorem sound_through (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.m.store
   obtain ⟨⟨post, whole⟩, _⟩ := id cut
   have split : d.node.evs = pre0 ++ e :: post := by rw [← whole]; simp
   obtain ⟨s0, prior0, cut0⟩ := d.toRowRun.boundary_exists pre0 ⟨e :: post, split.symm⟩
-  have B0 := ih pre0.length (by rw [← len]; simp) pre0 s0 prior0 rfl cut0 (by rw [← len] at leLimit; simp at leLimit; omega)
+  have shorter0 : pre0.length < n := by rw [← len]; simp
+  have B0 := ih pre0.length shorter0 pre0 s0 prior0 rfl cut0 (Nat.le_trans shorter0.le leLimit)
   have c0 : (d.captures pre0).accesses = (RowEvent.accesses prior0).length :=
     (d.toRowRun.position_of_boundary _ _ _ cut0).2.1
   have c1 : (d.captures (pre0 ++ [e])).accesses = (RowEvent.accesses prior).length :=
@@ -539,7 +541,7 @@ theorem sound_through (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.m.store
       have c2 : (d.captures pre').accesses = (RowEvent.accesses prior').length :=
         (d.toRowRun.position_of_boundary _ _ _ cut').2.1
       omega
-    exact ⟨(ih _ shorter pre' s' prior' rfl cut' (by omega)).occupied, entryInnerFilled d cut'⟩
+    exact ⟨(ih _ shorter pre' s' prior' rfl cut' (Nat.le_trans shorter.le leLimit)).occupied, entryInnerFilled d cut'⟩
   refine ⟨advance pre0 e post s0 s prior0 prior (by rw [len]; exact leLimit) split cut0 cut B0.shaped fits0
     B0.occupied, fun h mem valid => ?_⟩
   have total : (RowEvent.accesses prior).length ≤ (RowEvent.accesses d.events).length := by
@@ -569,9 +571,9 @@ theorem sound_through (d : RowInput C P Ty) (keys : EntryKeySetsHeld d d.m.store
 /-- Every event boundary of the row is sound, by induction over the node's
 events, whether the row completed or was cut before its node ended
 (`EndShaped`). -/
-theorem boundary_sound (d : RowContext C P Ty) (keys : EntryKeySetsHeld d d.m.store) (last : EndShaped d) :
+theorem boundary_sound (d : RowContext C P Ty) (keys : EntryKeySetsHeld d.toInput d.m.store) (last : EndShaped d.toInput) :
     ∀ n (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent), pre.length = n → d.boundary pre s prior →
-      BoundarySound d pre s prior := by
+      BoundarySound d.toInput pre s prior := by
   intro n pre s prior len cut
   exact sound_through d.toInput keys n (fun u es => rowShapeStart C P Ty d u es last)
     (fun p e post u v es fs _ => RowShape.rowShapeStep C P Ty d p e post u v es fs last)

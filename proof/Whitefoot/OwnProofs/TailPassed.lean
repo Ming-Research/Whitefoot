@@ -327,7 +327,7 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
   have mem : Ev.call d.fn eargs ws dest true ∈ d.node.evs := by rw [events]; simp
   have total := RowOperands.tail_total d.toRowContext.toInput events exits
   have start := (d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1
-  have final := RowPrefixReferencesProof.final_snapshot d.toRowContext
+  have final := RowPrefixReferencesProof.final_snapshot d.toRowContext.toInput
   have sources : argumentSources d.context (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames) d.f.act
       d.snapshot (d.captures pre) (d.captures pre).accesses (paramTys d.R.prog d.fn) eargs = true :=
     d.event_source_checks events
