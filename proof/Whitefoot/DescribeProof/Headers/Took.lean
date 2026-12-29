@@ -368,6 +368,7 @@ theorem Seen.slot (seen : Seen R src l p) (reads : R.Reads src) (hg : g ∈ (R.s
     exact sub.nodup (nodup_erased _ _ (Nat.le_refl _))
   · rw [List.getElem?_map, at', Option.map_some, same]
 
+set_option maxHeartbeats 800000 in
 theorem Past.visit (reads : R.Reads src) (hg : g ∈ (R.source src).fns)
     {e} (he : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) g)
     (left : l = some e.src) {a} (visit : a ∈ visits (R.stateParams src) g e) :
@@ -388,10 +389,15 @@ theorem Past.visit (reads : R.Reads src) (hg : g ∈ (R.source src).fns)
     omega
   have ha := visit_mem he visit
   obtain ⟨_, _, ⟨row, log⟩ | ⟨p, j, fk, ins, n, join, at', row, reps, log⟩⟩ := read_path_full entry ha
-  · exact ⟨t, path.read (tagged _ row) (rows_into reads hg row), by rw [log]; rfl⟩
-  · have middle := path.read (tagged _ row) (rows_into reads hg row)
-    obtain ⟨x, before, i, acts, earlier, seen, slot, took⟩ :=
-      middle.join (tagged _ join) (rows_into reads hg join)
+  · have into := rows_into reads hg row
+    dsimp only [readInput] at into
+    have earlier := path.read (tagged _ row) into
+    exact ⟨t, earlier, by rw [log]; rfl⟩
+  · have into := rows_into reads hg row
+    have pick := rows_into reads hg join
+    dsimp only at into pick
+    have middle := path.read (tagged _ row) into
+    obtain ⟨x, before, i, acts, earlier, seen, slot, took⟩ := middle.join (tagged _ join) pick
     rw [reps] at slot at'
     obtain ⟨chosen, pair⟩ := seen.slot reads hg he left visit slot
     have seen' : Seen R src l (readInput rs a).1 := by rw [← pair]; exact seen
@@ -461,33 +467,36 @@ theorem Past.edge (reads : R.Reads src) (hg : g ∈ (R.source src).fns)
 /-- Entry and header invariants do not select inputs. -/
 theorem Past.passChainBack (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt) (label : String)
     (tag : ∀ n : Nat, s!"{label} invariant {n}" ≠ "") :
-    ∀ passed j pts (x : SPt × List (Act (R.setting src))),
-      (∀ y ∈ (passChain f inv base label x passed j pts).1, SymCode.into (R.symbolic src) y.1 = y.2) →
-      Past R src l init (passChain f inv base label x passed j pts).2.1.1 t → Past R src l init x.1 t := by
+    ∀ passed j pts (p : SPt),
+      (∀ y ∈ (passChain (σ := R.setting src) f inv base label (p, []) passed j pts).1,
+        SymCode.into (R.symbolic src) y.1 = y.2) →
+      Past R src l init (passChain f inv base label (p, []) passed j pts).2.1.1 t → Past R src l init p t := by
   intro passed
   induction passed with
   | nil => exact fun _ _ _ _ => id
   | cons a rest ih =>
-    intro j pts x
+    intro j pts p
     cases a with
     | header => exact fun _ => id
     | invariant pos =>
-      rw [passChain]
       cases hit : inv pos with
-      | none => exact ih _ _ _
+      | none =>
+        simp only [passChain, hit]
+        exact ih _ _ _
       | some i =>
-        intro whole path
         let v : SPt := { base with tag := s!"{label} invariant {j}" }
-        let pair := x.2.partition fun
-          | .leave r => (rootsBefore f pos).contains r
-          | _ => false
-        let row := (v, Into.invariant x.1 pair.2 i s!"invariant {pos}")
+        let row := (v, Into.invariant (σ := R.setting src) p [] i s!"invariant {pos}")
         let points := pts ++ [row]
-        obtain ⟨_, list, _⟩ := passChain_facts f inv base label rest (v, pair.1) (j+1) points
+        have step : passChain f inv base label (p, []) (.invariant pos :: rest) j pts =
+            passChain f inv base label (v, []) rest (j+1) points := by
+          rw [passChain]
+          simp only [hit] <;> rfl
+        rw [step]
+        intro whole path
+        obtain ⟨_, list, _⟩ := passChain_facts f inv base label rest (v, []) (j+1) points
         have into := whole row (by
-          change row ∈ (passChain f inv base label (v, pair.1) rest (j+1) points).1
           rw [list]; exact List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self))
-        exact (ih (j+1) points (v, pair.1) whole path).read (tag j) into
+        exact (ih (j+1) points v whole path).read (tag j) into
 
 def Recorded (R : Reader) (src : SourceProgram) (l : Option SourcePt) (d : SourcePt) (init t : Taken) :=
   (l = none ∧ t = init) ∨ ∃ u log, l = some u ∧
@@ -549,11 +558,12 @@ theorem Ended.header (reads : R.Reads src) (hg : g ∈ (R.source src).fns) {d : 
   have past := (path.step last).1
   have reached := Past.passChainBack (R := R) (src := src) g ((R.stateParams src).localInvariant g)
     (headerPt g q) "header" (fun n empty => by
+      change s!"header invariant {n}" = "" at empty
       have four := tagClass_headerInvariant n
-      rw [empty, tagClass_empty] at four; cases four) rest 0 [] (headerPt g q, [])
+      rw [empty, tagClass_empty] at four; cases four) rest 0 [] (headerPt g q)
       (fun x hx => whole x (List.mem_append_left _ (List.mem_cons_of_mem _ hx))) past
-  dsimp only at into reached
-  obtain ⟨p, a, prev, seen, hop⟩ := reached.unroll (by decide)
+  dsimp only at into
+  obtain ⟨p, a, prev, seen, hop⟩ := reached.unroll (show "header" ≠ "" by decide)
     (by rw [into]; intro _ h; cases h) (by rw [into]; intro _ _ _ _ h; cases h)
   cases hop with
   | step eq | join eq _ | read eq => rw [into] at eq; cases eq
@@ -681,8 +691,9 @@ theorem Ended.recorded (reads : R.Reads src) {d : SourcePt} (plain : d.caller = 
       whole _ (List.mem_append_left _ List.mem_cons_self)
     have past := Past.passChainBack (R := R) (src := src) g ((R.stateParams src).localInvariant g) base "entry"
       (fun n empty => by
+        change s!"entry invariant {n}" = "" at empty
         have one := tagClass_entryInvariant n
-        rw [empty, tagClass_empty] at one; cases one) (entryWith g).2 0 [] (base, [])
+        rw [empty, tagClass_empty] at one; cases one) (entryWith g).2 0 [] base
       (fun x hx => whole x (List.mem_append_left _ (List.mem_cons_of_mem _ hx))) (path.step atEnd).1
     refine .inl ⟨?_, past.beginning (.inr (.inl ⟨sig, startAt⟩))⟩
     change Past R src l init base t at past
@@ -692,7 +703,7 @@ theorem Ended.recorded (reads : R.Reads src) {d : SourcePt} (plain : d.caller = 
       | none => rfl
       | some u =>
         rcases h with empty | ⟨_, _, _, eq⟩
-        · exact absurd empty (show base.tag ≠ "" by decide)
+        · exact absurd empty (show "entry" ≠ "" by decide)
         · rw [startAt] at eq; cases eq
     | more _ _ hop _ =>
       cases hop with

@@ -618,7 +618,7 @@ theorem legs_way (laws : StateLaws (R.setting src))
       fun basis => ⟨q, _, after, step, valid, .inr ⟨tagged, rest.way⟩, fun x h loops given T' state' w from_ => ?_⟩⟩
     · unfold TookThere at changed there ⊢
       rw [List.foldl_append]
-      have initial : c'.took = a.took := congrArg ArrivalAt.took (leavesIn_same leftNow)
+      have initial : c'.took = a.took := by rw [leavesIn_same leftNow]
       rw [initial] at changed
       rw [← changed]
       exact there

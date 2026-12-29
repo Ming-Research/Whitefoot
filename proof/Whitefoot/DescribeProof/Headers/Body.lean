@@ -440,30 +440,13 @@ theorem body_next {sig : EntrySig σ} (entry : sp.entry f = some sig) {q : SPos}
 theorem header_point {sig : EntrySig σ} (entry : sp.entry f = some sig) {y e : SPt} {acts : List (Act σ)}
     {h : HeaderInfo} (mem : (y, .header e acts h) ∈ (buildFn prm sp src f settled).table) :
     ∃ q, y = headerPt f q ∧ (prodAt f.body q = some "loop_stmt" ∨ prodAt f.body q = some "for_stmt") := by
-  rcases table_cases entry mem with ⟨_, eq⟩ | mem | ⟨_, _, _, eq⟩ | ⟨e, he, mem⟩ | ⟨q, part, _, found, mem⟩ |
-    ⟨t, r, found, eq⟩ | ⟨e, _, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩
-  · cases eq
-  · obtain ⟨_, _, _, _, eq⟩ := passChain_kinds (σ := σ) f (sp.localInvariant f) _ _ _ _ _ mem
-    cases eq
-  · cases eq
-  · rcases edge_row entry edge with ⟨_, _, _, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩ <;> cases eq
-  · refine ⟨q, ?_, part_kind found⟩
-    obtain ⟨_, _, _, _, _, shape, _⟩ := headerPart_whole found
-    rw [shape] at mem
-    rcases List.mem_append.1 mem with mem | mem
-    · rcases List.mem_cons.1 mem with same | mem
-      · exact congrArg Prod.fst same
-      · obtain ⟨_, _, _, _, eq⟩ := passChain_kinds (σ := σ) f (sp.localInvariant f) (headerPt f q) "header" _ _ _ mem
-        cases eq
-    · cases List.mem_singleton.1 mem
-  · rcases joined_form found with ⟨_, _, is⟩ | ⟨_, _, _, is⟩ <;> rw [eq] at is <;> cases is
-  · cases eq
-  · cases eq
+  obtain ⟨q, _, _, found, point, _⟩ := header_part entry mem
+  exact ⟨q, point, part_kind found⟩
 
 /-- An entry is at no statement's position. -/
 theorem entry_position {sig s : EntrySig σ} (entry : sp.entry f = some sig) {y : SPt}
     (mem : (y, .entry s) ∈ (buildFn prm sp src f settled).table) : y.pos = [] := by
-  rcases table_cases entry mem with ⟨rfl, _⟩ | mem | ⟨_, _, _, eq⟩ | ⟨e, he, mem⟩ | ⟨q, part, _, found, mem⟩ |
+  rcases table_cases entry mem with ⟨rfl, _⟩ | mem | ⟨_, _, _, eq⟩ | edge | ⟨q, part, _, found, mem⟩ |
     ⟨t, r, found, eq⟩ | ⟨e, _, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩
   · rfl
   · obtain ⟨_, _, _, _, eq⟩ := passChain_kinds (σ := σ) f (sp.localInvariant f) _ _ _ _ _ mem
@@ -535,9 +518,12 @@ theorem body_edge (reads : R.Reads src) {q e : SPt} {eacts : List (Act (R.settin
       obtain ⟨sig, entry, _⟩ := reads.entry g hg
       rw [table] at mem
       have same := function_same reads hg hf (named.symm.trans within.1.1)
-      subst same
+      subst g
       obtain ⟨acts, taken⟩ := incoming_taken inc
-      exact (body_taken entry kind (within.2 f hf rfl) mem taken).imp_right (inBody_of_part reads hf rfl)
+      have inside := within.2 f hf rfl
+      rcases body_taken entry kind inside mem taken with atHeader | part
+      · exact .inl atHeader
+      · exact .inr (inBody_of_part reads hf rfl part)
   · obtain ⟨ins, mem, taken⟩ := next_listed next
     rw [symbolic_nexts] at mem
     obtain ⟨g, hg, mem⟩ := List.mem_flatMap.1 mem
