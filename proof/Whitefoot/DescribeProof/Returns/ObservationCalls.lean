@@ -18,15 +18,14 @@ variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuatio
   {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
   {root : String} {d : FormalReads} {h : Held} {old new : Option Held}
 
-private theorem returned_shape (returned : CallReturned σ st info v a b params result)
+theorem returned_shape_of
     (capture : Captured st v a b root h)
     (writes : Became (PathAt st info v a.store root) (PathAt st info v a.store root)
       (rootContent st b root) new old)
     {y : Path} (same : shapeAt (ownedOf old) y = shapeAt (captureContents a.store h) y)
-    (off : ∀ z, placeOf h y = some z → ∀ p, OtherAt st info v a.store root p → p.covers z = false) :
+    (kept : (∀ q, PathAt st info v a.store root q → ¬ q <+: y) →
+      shapeAt (captureContents a.store h) y = shapeAt (captureContents b.store h) y) :
     shapeAt (ownedOf new) y = shapeAt (captureContents b.store h) y := by
-  have kept := fun (noneAbove : ∀ q, PathAt st info v a.store root q → ¬ q <+: y) =>
-    ((ownPaths_of capture).shape (returned_of (u := v) rfl rfl rfl returned).changed noneAbove off).symm
   rcases writes with ⟨none_, rfl⟩ | ⟨_, rfl⟩ | ⟨w, x, m, rfl, input, rfl, mixed, layout⟩
   · exact same.trans (kept fun q hq => absurd hq (none_ q))
   · rw [capture.after]
@@ -59,7 +58,9 @@ theorem ObservationAgreement.returned {α : Type} {body : Body α} {id : ActId}
   obtain ⟨value, shapes⟩ := before tracked e safe name
   refine ⟨value.returned returned capture apart writes, ?_⟩
   rintro base ks rfl y pre ne
-  refine returned_shape returned capture writes (y := y) (shapes base ks rfl y pre ne) ?_
+  refine returned_shape_of capture writes (y := y) (shapes base ks rfl y pre ne) ?_
+  intro noneAbove
+  refine ((ownPaths_of capture).shape (returned_of (u := v) rfl rfl rfl returned).changed noneAbove ?_).symm
   intro z place p other
   have path : CutPath e (.ref base ks) e.path.below (base.below e.path.below) := ⟨rfl, rfl⟩
   have miss := apart _ _ path p other

@@ -82,6 +82,28 @@ theorem listed_origin (laws : StateLaws σ) (well : st.WellFormed = true)
     have other := separate.named t.root target ((Iterations.formal?_known well t.root).symm.trans dest)
     exact ne (other.trans ((congrArg referentName (param.symm.trans same.symm)).trans key.symm))
 
+theorem other_at_apart_of (laws : StateLaws σ) (well : st.WellFormed = true)
+    (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
+    (returned : CallReturned σ st info v a b params result)
+    {P : String → FormalReads → σ.Ty → Held → Option Owned → Prop} (before : AtFormals st v P)
+    (separate : Separate st a)
+    (savedAt : ∀ r d, st.formal? r = some d →
+      saved.root? (.binding act (entryName d.parameter)) = a.capture d)
+    (reached : ReachedRows st a body)
+    {r : String} {d : FormalReads} {h : Held} (formal : st.formal? r = some d) (cap : a.capture d = some h)
+    {e : RowEntry} (name : e.path.param = d.parameter)
+    {q : Path} {z p : Place} (cut : CutPath e h q z) (other : OtherAt st info v a.store r p)
+    (clear : ∀ f ∈ body.row, f.cat = .writes → e.path.param ≠ f.path.param →
+      UnderEntry saved act f p → UnderEntry saved act e z → p.overlaps z = false) :
+    p.overlaps z = false := by
+  obtain ⟨w, listed, t, ps, chosen, places, ne, member⟩ := other
+  obtain ⟨slot, inside, above⟩ := cut.held
+  rcases listed_origin laws well formed cover returned before separate savedAt reached formal cap inside
+      listed chosen places member with off | ⟨f, hf, cat, below, distinct⟩
+  · exact ov_apart_of_covers off (ov_covers_refl p) above
+  have different : e.path.param ≠ f.path.param := by rw [name]; exact distinct ne
+  exact clear f hf cat different below (cut.under (by rw [name, savedAt _ _ formal, cap]))
+
 theorem other_at_apart (laws : StateLaws σ) (well : st.WellFormed = true)
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
     (returned : CallReturned σ st info v a b params result)
@@ -94,13 +116,7 @@ theorem other_at_apart (laws : StateLaws σ) (well : st.WellFormed = true)
     {e : RowEntry} (mem : ProtectedCut body.row e) (name : e.path.param = d.parameter)
     {q : Path} {z p : Place} (cut : CutPath e h q z) (other : OtherAt st info v a.store r p) :
     p.overlaps z = false := by
-  obtain ⟨w, listed, t, ps, chosen, places, ne, member⟩ := other
-  obtain ⟨slot, inside, above⟩ := cut.held
-  rcases listed_origin laws well formed cover returned before separate savedAt reached formal cap inside
-      listed chosen places member with off | ⟨f, hf, cat, below, distinct⟩
-  · exact ov_apart_of_covers off (ov_covers_refl p) above
-  have different : e.path.param ≠ f.path.param := by rw [name]; exact distinct ne
-  exact apart f hf cat e (mem f hf cat different) different p z below
-    (cut.under (by rw [name, savedAt _ _ formal, cap]))
+  exact other_at_apart_of laws well formed cover returned before separate savedAt reached formal cap name cut other
+    fun f hf cat different => apart f hf cat e (mem f hf cat different) different p z
 
 end Kernel.ReferentVersions

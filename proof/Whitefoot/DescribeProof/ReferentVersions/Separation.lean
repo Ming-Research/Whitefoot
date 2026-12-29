@@ -66,16 +66,17 @@ empty path, without changing the function's row. -/
 def ProtectedCut (row : List RowEntry) (e : RowEntry) : Prop :=
   ∀ f ∈ row, f.cat = .writes → e.path.param ≠ f.path.param → e ∈ row
 
-theorem Edit.separated {wk : WriteKind} {c : Option Held}
+theorem Edit.separated_of {wk : WriteKind} {c : Option Held}
     (edit : Edit st T a b u wk root p c)
     (laws : StateLaws σ) (well : st.WellFormed = true) (rooted : st.formalsRooted = true)
     (cover : CoversUnder σ st a v) (keeps : KeepsInputs st v u)
     (separate : Separate st a) (rows : CutRows st a saved body act)
-    (apart : ParameterWritesApart saved body act)
     (ne : r ≠ root) (formal : st.formal? r = some d) (ver : st.rootVer r = some old)
     (cap : contentIn (evalAll σ u st) d.capture = some h)
-    {e : RowEntry} (mem : ProtectedCut body.row e) (name : e.path.param = d.parameter)
-    {q : Path} {z : Place} (cut : CutPath e h q z) : p.overlaps z = false := by
+    {e : RowEntry} (name : e.path.param = d.parameter)
+    {q : Path} {z : Place} (cut : CutPath e h q z)
+    (clear : ∀ f ∈ body.row, f.cat = .writes → e.path.param ≠ f.path.param →
+      UnderEntry saved act f p → UnderEntry saved act e z → p.overlaps z = false) : p.overlaps z = false := by
   rw [FollowsProof.evalAll_kept (Extend.wellFormed_iff.mp well) keeps] at cap
   have held := captured laws cover formal ver (parameter_root rooted formal ver) cap
   obtain ⟨o, t, base, path, W⟩ := edit.wrote
@@ -105,8 +106,20 @@ theorem Edit.separated {wk : WriteKind} {c : Option Held}
       have key := separate.named r d ((Iterations.formal?_known well r).symm.trans formal)
       have other := separate.named root target ((Iterations.formal?_known well root).symm.trans dest)
       exact ne (key.trans ((congrArg referentName (name.symm.trans (same.trans param))).trans other.symm))
-    exact apart f hf cat e (mem f hf cat different) different p z under
-      (cut.under (by rw [name, rows.entry _ _ formal, held]))
+    exact clear f hf cat different under (cut.under (by rw [name, rows.entry _ _ formal, held]))
+
+theorem Edit.separated {wk : WriteKind} {c : Option Held}
+    (edit : Edit st T a b u wk root p c)
+    (laws : StateLaws σ) (well : st.WellFormed = true) (rooted : st.formalsRooted = true)
+    (cover : CoversUnder σ st a v) (keeps : KeepsInputs st v u)
+    (separate : Separate st a) (rows : CutRows st a saved body act)
+    (apart : ParameterWritesApart saved body act)
+    (ne : r ≠ root) (formal : st.formal? r = some d) (ver : st.rootVer r = some old)
+    (cap : contentIn (evalAll σ u st) d.capture = some h)
+    {e : RowEntry} (mem : ProtectedCut body.row e) (name : e.path.param = d.parameter)
+    {q : Path} {z : Place} (cut : CutPath e h q z) : p.overlaps z = false := by
+  exact edit.separated_of laws well rooted cover keeps separate rows ne formal ver cap name cut
+    fun f hf cat different => apart f hf cat e (mem f hf cat different) different p z
 
 /-- A local write need not give a value. In particular consuming a
 binding has no typing obligation for a referent. -/
