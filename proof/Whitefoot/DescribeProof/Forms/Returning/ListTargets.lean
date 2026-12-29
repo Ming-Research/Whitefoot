@@ -242,8 +242,8 @@ theorem stmtRow_avoids (fn : src.fn? p.fn = some f) (at' : stmtAt f.body p.pos =
   have begins : ∀ {o hd entry}, enterWith f.body p.pos 0 = some entry → Avoids f p
       (.atomicBegin o hd { fn := p.fn, pos := entry.1.1, phase := entry.1.2 }) :=
     fun h => avoids_one rfl (walk h)
-  clear edge_ tests here walk
-  simp only [stmtRow]
+  clear edge_ tests here
+  simp only [stmtRow, routeReturn]
   refine RowFinishes.of_ite (fun _ => jumpTest) (fun _ => ?_)
   -- Each goal is a row, whose head says which of the facts above can close it.
   repeat' first
