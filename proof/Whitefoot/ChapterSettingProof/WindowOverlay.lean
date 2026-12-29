@@ -51,7 +51,7 @@ theorem boundary_overlay {σ : StateSetting} {t : σ.Ty} (layout : MachineWindow
     headerOverlay σ false a b t cs = b := by
   have l := (at_other h₂ (j := Layout.len) (by decide)).trans (at_set h₁)
   have s := at_set h₂
-  have size : ps.length = (Parts.ofList xs).length := by rw [ofList_length, len]
+  have size : ps.length = (Parts.ofList xs).length := by rw [StateProof.ofList_length, len]
   obtain ⟨u, hu, hb⟩ := setAt_comm (by decide) h₁ h₂
   have ls : overlayPlace σ false a b t lengthChange = mid := by
     unfold lengthChange

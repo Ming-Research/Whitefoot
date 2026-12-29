@@ -48,7 +48,10 @@ theorem stored_some {ws : List Owned} {r : Owned}
       (row.admits ts).isSome = true ∧ I.selectableWindows row ts = true ∧
       row.eval Layouts.machine ts (os.map (·.2)) = some out ∧ out.windows = ws ∧ out.result = r := by
   cases typed : os.all (fun x => I.typed x.2 x.1) with
-  | false => simp [rowStored, typed, guard] at h
+  | false =>
+    unfold rowStored at h
+    rw [typed] at h
+    cases h
   | true =>
     refine ⟨rfl, ?_⟩
     cases types : os.mapM (fun x => MT.ownedTy? x.1) with

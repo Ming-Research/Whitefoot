@@ -2085,6 +2085,7 @@ import Whitefoot.ChapterSettingProof.TableRows
 import Whitefoot.ChapterSettingProof.Rows
 import Whitefoot.ChapterSettingProof.Stored
 import Whitefoot.ChapterSettingProof.WindowOverlay
+import Whitefoot.ChapterSettingProof.WindowLayout
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.WholeCaseSettings
 import Whitefoot.ReadRecords.Core
