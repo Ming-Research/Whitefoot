@@ -21,7 +21,7 @@ theorem choose_ends {s : Tree} {k : Nat} {established : List String} {q : Arriva
       (.finish (.goto { fn := f.name, pos := q.1.1, phase := q.1.2 })) :=
   .finish _ ⟨rfl, rfl, arrival.test.choose kind q found⟩
 
-macro "branchRows " formed:ident " with " expr:ident " at " arrival:ident " under " other:ident : tactic =>
+local macro "branchRows " formed:ident " with " expr:ident " at " arrival:ident " using " other:ident : tactic =>
   `(tactic| (refine flow_if (edge_ends (Arrivals.test $arrival)) ?_
              splitStatement
              all_goals repeat' first
@@ -46,7 +46,7 @@ theorem branch_ends (formed : SourceFormed prm src)
   simp only [List.mem_cons, List.not_mem_nil, or_false] at kind
   rcases kind with kind | kind | kind <;>
     simp only [StatementFlows, stmtRow, kind, right] <;>
-    branchRows formed with expr at arrival under other
+    branchRows formed with expr at arrival using other
 
 set_option maxHeartbeats 4000000 in
 theorem counted_ends (kind : pi.stmt.prod = "for_stmt")
