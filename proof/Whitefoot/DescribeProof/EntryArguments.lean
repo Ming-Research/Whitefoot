@@ -299,6 +299,126 @@ theorem selection_of_path {a : ComparedPart} {e : CallEffect}
       rw [Realization.belowAt, resolve, Option.bind_some, ← extend_append]
       exact below_of ⟨held, target, sel⟩ hx
 
+variable {K : Type} [TypeSys T] [ContractReads K] {actual : Boundary T K} {site : CallSite}
+  {ch : String → CodePath} {targets : String → Option Sel}
+
+/-- Resolution of the parameter-relative paths after substitution at
+one call. The starts of the paths are the operands evaluated there. -/
+structure DirectPaths (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String) (i : Nat)
+    (site : CallSite) (actual : Boundary T K) (o : OverlapAt T) (v : Valuation)
+    (ch : String → CodePath) (targets : String → Option Sel) : Prop where
+  cells : o.tc = (r.states fn i).tc
+  chosenArg : ∀ x paths, actual.argument site.args x = some (.ref paths) → ch x ∈ paths
+  operand : ∀ x u, targets x = some u → ∃ paths l y, actual.argument site.args x = some (.ref paths) ∧
+    (r.states fn i).resolve (ch x) = some l ∧
+    LocStands (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) l y ∧ u.IsPrefix y
+  rooted : ∀ c x ts, o.resolve c = some (.path ⟨.refParam x, ts⟩) → c.root = .refParam x
+  suffix : ∀ w c q x ts l, ComparedAs actual site.args ch w c q → c.root = .refParam x →
+    o.resolve c = some (.path ⟨.refParam x, ts⟩) → (r.states fn i).resolve (ch x) = some l →
+    ∃ us, SameFrom l.endsMany ts us ∧ SamePositions v (r.val m fr) ts us ∧
+      (r.states fn i).resolve q = some (l.extend us) ∧
+      ∀ k, ∃ n, (r.states fn i).resolve (q.upTo n) = some (l.extend (us.take k))
+
+/-- A contract observation can also be listed by a row cover. For a
+row observation retain the declaration for the same-argument test. -/
+private structure DirectEffect (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String) (i : Nat)
+    (site : CallSite) (actual : Boundary T K) (a : ComparedPart) (e : CallEffect) : Prop where
+  arg : actual.params.findIdx? (·.name == a.argument) = some e.arg
+  member : e ∈ callAccesses actual site.args ∨ e ∈ footprint actual site.args
+  row : a.contractRead = false → e ∈ callAccesses actual site.args ∧
+    ∃ d ss, a.declared = some d ∧ e.declared = some ss ∧ writtenAs d ss = true
+  selected : Selection r m fr fn i a e
+
+private theorem direct_effect (paths : DirectPaths r m fr fn i site actual o v ch targets)
+    {a : ComparedPart} (origin : EntryApart.ArgumentOrigin actual o v m.store targets a)
+    (ordinary : a.descriptor = false) : ∃ e, DirectEffect r m fr fn i site actual a e := by
+  obtain ⟨x, ss, w, c, hx, nd, mem, res, wr, lies, row⟩ := origin
+  obtain ⟨ps, loc, y, arg, hl, held, pre⟩ := paths.operand a.argument x hx
+  have root := paths.rooted c a.argument ss res
+  have lies := lies.resolve_left (by simp [ordinary])
+  cases clause : a.contractRead with
+  | true =>
+    obtain ⟨q, sub⟩ := (cover_compared mem).2 site.args ch
+    obtain ⟨e, eq, write, ordinal, member⟩ := compared_effect sub root arg paths.chosenArg
+    obtain ⟨us, shapes, vals, resolved, cuts⟩ := paths.suffix _ _ _ _ _ _ sub root res hl
+    rw [← eq] at resolved cuts
+    exact ⟨e, ordinal, member.imp_right And.right, (fun h => nomatch clause.symm.trans h),
+      selection_of_path paths.cells held pre nd shapes vals resolved cuts
+        (fun h => ⟨(wr h).2, write.trans (wr h).1⟩) lies⟩
+  | false =>
+    obtain ⟨d, en, declared, listed, name, spelling, writes, rfl⟩ := row clause
+    have passed := paths.chosenArg _ _ arg
+    have sub := ComparedAs.row (callee := actual) (args := site.args) (ch := ch) en listed
+    obtain ⟨us, shapes, vals, resolved, cuts⟩ := paths.suffix _ _ _ _ _ _ sub root res hl
+    unfold Boundary.argument at arg
+    obtain ⟨j, found, given⟩ := Option.bind_eq_some_iff.mp arg
+    let e : CallEffect := ⟨j, ⟨en.cat == .writes, { ch en.root with
+      steps := (ch en.root).steps ++ en.steps.map (substStep actual site.args) }⟩, some en.steps⟩
+    have member : e ∈ callAccesses actual site.args := by
+      unfold callAccesses Boundary.substRow
+      refine List.mem_append_left _ (List.mem_flatMap.mpr ⟨en, listed, ?_⟩)
+      simp only [name, found, given]
+      refine List.mem_map.mpr ⟨_, passed, ?_⟩
+      simp only [e, name]
+    exact ⟨e, found, .inl member, fun _ => ⟨member, d, en.steps, declared, rfl, spelling⟩,
+      selection_of_path paths.cells held pre nd shapes vals resolved cuts (fun h => ⟨(wr h).2, writes h⟩) lies⟩
+
+/-- Compare the actual observations from the caller's judgment without
+requiring an overlap state at the entry of the supplied definition. -/
+theorem direct_apart {passed : List (String × Held)}
+    (judged : ArgumentsApart r m fr fn i site actual passed)
+    (paths : DirectPaths r m fr fn i site actual o v ch targets)
+    (parts : ∃ ps, comparisonParts σ sig m.store params = some ps ∧
+      ∀ a ∈ ps, EntryApart.ArgumentOrigin actual o v m.store targets a) :
+    comparedApart σ sig m.store params = true := by
+  obtain ⟨ps, eq, origins⟩ := parts
+  unfold comparedApart
+  rw [eq]
+  show ComparedPart.separated (ps ++ []) = true
+  rw [List.append_nil]
+  apply separated_of
+  intro a ha b hb
+  unfold ComparedPart.compatible
+  split
+  · rfl
+  rename_i writes
+  split
+  · rfl
+  rename_i words
+  split
+  · rfl
+  rename_i same
+  have wr : a.writes = true ∨ b.writes = true := by
+    cases wa : a.writes with
+    | true => exact .inl rfl
+    | false =>
+      cases wb : b.writes with
+      | true => exact .inr rfl
+      | false => rw [wa, wb] at writes; exact absurd rfl writes
+  have plain : a.descriptor = false ∧ b.descriptor = false := by simpa using words
+  obtain ⟨e, ea⟩ := direct_effect paths (origins a ha) plain.1
+  obtain ⟨f, fb⟩ := direct_effect paths (origins b hb) plain.2
+  refine selected_apart judged ea.selected fb.selected ?_ wr
+  by_cases eqArg : a.argument = b.argument
+  · simp [eqArg] at same
+    obtain ⟨he, d, p, hd, hp, wp⟩ := ea.row same.1.1
+    obtain ⟨hf, d', q, hd', hq, wq⟩ := fb.row same.1.2
+    have no := same.2
+    rw [hd, hd'] at no
+    exact own_compared he hf (.inr ⟨p, q, hp, hq, written_agree wp wq no⟩)
+  · have diff : e.arg ≠ f.arg := by
+      intro sameIndex
+      have found := ea.arg
+      rw [sameIndex] at found
+      exact eqArg (index_name found fb.arg)
+    rcases ea.member with he | he <;> rcases fb.member with hf | hf
+    · exact own_compared he hf (.inl diff)
+    · exact .inr (feet_compared hf he diff)
+    · exact .inl (feet_compared he hf diff.symm)
+    · rcases wr with wa | wb
+      · exact absurd (ea.selected.writes wa).2 (by rw [footprint_reads he]; simp)
+      · exact absurd (fb.selected.writes wb).2 (by rw [footprint_reads hf]; simp)
+
 end Paths
 
 end Supplied
