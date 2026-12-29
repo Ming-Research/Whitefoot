@@ -6,8 +6,8 @@ import Whitefoot.OwnProofs.TargetIdentities
 /-! # Reading a saved target at a launch [REF-1]
 
 Compare the actual binding on arrival with the ledger's reconstruction.
-The two successful walks need only agree on the root and captured offsets.
-The existence of the second walk is a separate obligation. -/
+The second walk needs the same root and captured offsets, and the shapes
+of the storage it visits. -/
 
 namespace FormedReferences.LaunchTargets
 
@@ -47,6 +47,60 @@ theorem back (f : Frame SourcePt) (x : Sel) :
     cases b
     simp only [named, LaunchFrame.twice, List.map_map, Function.comp_def, List.map_id']
 
+private theorem step {v : Valuation} {before after : Store} {x y : Sel} {a : StepR String}
+    (kept : isKept a = true) (shape : x.stepShaped siteCells v after a = true)
+    (first : selStep siteCells v before x a = some y) :
+    selStep siteCells v after x a = some y := by
+  cases x with
+  | elems =>
+    cases a <;> first | exact first | exact absurd kept (by simp [isKept, isPlain])
+  | one p =>
+    cases a with
+    | field => exact first
+    | index | range =>
+      cases old : descriptor before p with
+      | none => simp [selStep, old] at first
+      | some d =>
+        cases now : descriptor after p with
+        | none => simp [Sel.stepShaped, Sel.lenShaped, now] at shape
+        | some d' =>
+          rw [selStep, old] at first
+          rw [selStep, now]
+          exact first
+    | _ => exact absurd kept (by simp [isKept, isPlain])
+
+theorem replay {v : Valuation} {before after : Store} {act : ActId} {p : RPlace String}
+    (kept : p.steps.all isKept = true)
+    (roots : rootSel before act p.root = rootSel after act p.root)
+    (shape : shapedAlong siteCells v after act p = true) {x : Sel}
+    (first : concretize siteCells v before act p = some x) :
+    concretize siteCells v after act p = some x := by
+  have walk : ∀ n ≤ p.steps.length, ∀ z,
+      concretize siteCells v before act (p.take n) = some z →
+      concretize siteCells v after act (p.take n) = some z := by
+    intro n
+    induction n with
+    | zero => simp [concretize, RPlace.take, roots]
+    | succ n ih =>
+      intro le z endAt
+      have lt : n < p.steps.length := le
+      have at_ := List.getElem?_eq_getElem lt
+      have next (s : Store) : concretize siteCells v s act (p.take (n + 1)) =
+          (concretize siteCells v s act (p.take n)).bind fun u => selStep siteCells v s u p.steps[n] := by
+        simp only [concretize, RPlace.take, List.take_add_one, at_, Option.toList_some, List.foldl_append]
+        rfl
+      rw [next] at endAt ⊢
+      obtain ⟨u, prev, got⟩ := Option.bind_eq_some_iff.mp endAt
+      have there := ih (Nat.le_of_lt lt) u prev
+      have ok := List.all_eq_true.mp shape n (List.mem_range.mpr lt)
+      rw [at_] at ok
+      simp only [there, Option.all_some] at ok
+      rw [there, Option.bind_some]
+      exact step (List.all_eq_true.mp kept _ (List.getElem_mem lt)) ok got
+  have full : p.take p.steps.length = p := by simp [RPlace.take]
+  rw [← full] at first ⊢
+  exact walk _ (Nat.le_refl _) _ first
+
 theorem reread {L : Ledger} {act : ActId} {loop : SPos} {r : String} {e : LastBound}
     {q : TargetPlace} {v : Valuation} {before after : Store} {base x : Sel}
     (entry : L.headers act (targetName loop r) = some e) (path : e.whole = some q)
@@ -56,14 +110,13 @@ theorem reread {L : Ledger} {act : ActId} {loop : SPos} {r : String} {e : LastBo
     (root' : rootSel after act q.place.root = some base)
     (held : (before.root? (.binding act r)).bind Held.sel? = some x)
     (first : concretize siteCells v before act q.place = some x)
-    (exists_ : ∃ y, concretize siteCells v after act q.place = some y)
+    (shape : shapedAlong siteCells v after act q.place = true)
     (k : Nat) (G : TargetMap) :
     headerTarget L after act (targetName loop r) =
       TargetIdentities.renew k before act G (k, r) := by
-  obtain ⟨y, last⟩ := exists_
-  have eq := concretize_kept kept root root' first last
+  have last := replay kept (root.trans root'.symm) shape first
   simp only [headerTarget, entry, Option.bind_some, path, numbers, last,
-    TargetIdentities.renew, ite_true, held, eq]
+    TargetIdentities.renew, ite_true, held]
 
 /-- Equal empty selections need not give equal captured endpoints. -/
 def empty (n : Nat) : Ledger :=
