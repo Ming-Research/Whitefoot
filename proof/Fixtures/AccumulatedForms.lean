@@ -298,17 +298,19 @@ private def nestedCopy (before : Bool) (after : List String := []) : Source :=
 #guard (siteAt (nestedCopy true) "main" [1] false).isSome
 #guard (siteAt (nestedCopy false ["    set s = s +wrap 1_u64;"]) "main" [1] false).isSome
 
-/-- The inner loop has only one iteration. Its update cannot take the read
-to an accumulating write in a second iteration. -/
-private def oneInnerIteration (before : Bool) : Source :=
+/-- The inner loop's next iteration cannot justify a read of its last write
+whose value reaches no write. -/
+private def copyInsideInnerLoop (hi : Nat) (before : Bool) : Source :=
   let copy := ["      let t = s;"]
   mainOf ("  let s = 0_u64;" :: times 2 (
-    ["    for (j in 4_u64..5_u64) {"] ++
+    [s!"    for (j in 4_u64..{hi}_u64) \{"] ++
     (if before then copy else []) ++ ["      set s = s +wrap 1_u64;"] ++
     (if before then [] else copy) ++ ["    }"]))
 
-#guard (siteAt (oneInnerIteration false) "main" [1] false).isNone
-#guard (siteAt (oneInnerIteration true) "main" [1] false).isSome
+#guard (siteAt (copyInsideInnerLoop 5 false) "main" [1] false).isNone
+#guard (siteAt (copyInsideInnerLoop 5 true) "main" [1] false).isSome
+#guard (siteAt (copyInsideInnerLoop 6 false) "main" [1] false).isNone
+#guard (siteAt (copyInsideInnerLoop 6 true) "main" [1] false).isSome
 
 /-- What is wrong with the site of an accepted program. -/
 def Accepted.problem (a : Accepted) : Option String :=
