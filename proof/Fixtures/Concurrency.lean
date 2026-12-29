@@ -500,7 +500,7 @@ def inOrderFinalsMatched (c : C) (env : Env) : Bool :=
 
 /-- The observables of each final [EXEC-7]: the way it ends and its
 history. -/
-def observablesOf (c : C) (env : Env) : List (Option String × List String) :=
+def observablesOf (c : C) (env : Env) : List (Option (List String) × List String) :=
   ((finals c env).map fun s => (s.ended, s.history)).eraseDups
 
 #guard inOrderFinalsMatched localWrite takeAll
