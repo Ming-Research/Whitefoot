@@ -15,6 +15,10 @@ theorem go_ok {c : Script} {env : Env} {s : StrandId} {m : M}
   | none => rw [e] at h; cases h
   | some _ => rfl
 
+theorem rootStep {c : Script} {env : Env} {m : M}
+    (h : (stepBy c env m []).isSome = true) :
+    stepAt c env m (.strand []) = some (go c env [] m) := go_ok (s := []) h
+
 def before (i : Bool) := go (program i) takeAll [] (Machine.start (program i))
 def born (i : Bool) := go (program i) takeAll [] (before i)
 def innerBirth := go (program true) takeAll b (born true)
@@ -22,7 +26,7 @@ def written (i : Bool) := if i then go (program true) takeAll child innerBirth
   else go (program false) takeAll b (born false)
 
 theorem reached (i : Bool) : Reaches (program i) takeAll (Machine.start (program i)) (before i) :=
-  .step _ (before i) _ (.strand []) (go_ok (by cases i <;> decide +kernel)) (.refl _)
+  .step _ (before i) _ (.strand []) (rootStep (by cases i <;> decide +kernel)) (.refl _)
 
 theorem launch (i : Bool) : stepBy (program i) takeAll (before i) [] = some (born i) := by
   exact go_ok (by cases i <;> decide +kernel)

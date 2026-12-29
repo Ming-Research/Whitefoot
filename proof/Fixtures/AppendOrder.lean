@@ -12,10 +12,10 @@ theorem orderedEntry :
     afterA.originOf [] = b ∧ afterA.store.get? len = some (.owned (OwnFixture.u 1)) ∧
     afterA.store.get? w = some (.owned (OwnFixture.storage 1 1 0 [some item])) := by
   refine ⟨?_, by decide +kernel⟩
-  exact .step _ (ordered (Machine.start (program false))) _ (.strand []) (go_ok (by decide +kernel))
-    (.step _ serialLaunch _ (.strand []) (go_ok (by decide +kernel))
-      (.step _ (ordered serialLaunch) _ (.strand []) (go_ok (by decide +kernel))
-        (.step _ afterA _ (.strand []) (go_ok (by decide +kernel)) (.refl _))))
+  exact .step _ (ordered (Machine.start (program false))) _ (.strand []) (rootStep (by decide +kernel))
+    (.step _ serialLaunch _ (.strand []) (rootStep (by decide +kernel))
+      (.step _ (ordered serialLaunch) _ (.strand []) (rootStep (by decide +kernel))
+        (.step _ afterA _ (.strand []) (rootStep (by decide +kernel)) (.refl _))))
 
 theorem wroteEarly : Wrote (written false) b b ∧ Wrote (aloneWrite false) b b := by
   unfold Wrote
