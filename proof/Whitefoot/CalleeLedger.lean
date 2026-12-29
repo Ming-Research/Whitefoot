@@ -43,9 +43,10 @@ theorem Future.back (later : Future ms n) (k : Known m) (h : stepAt c env m src 
   refine ⟨fun d hd => later.includes d (rel.members d hd), ?_⟩
   rintro ⟨x,key⟩ mem used
   have present := later.earlier _ mem (reservedGrow used fun t => (rel.grow t).2)
-  by_contra absent
+  by_cases absent : (x,key) ∈ m.members
+  · exact absent
   obtain ⟨_, f, _, _, _, _, _, _, _, rfl, _, _⟩ := WaitOrigins.fresh h present absent
-  exact Nat.not_lt_of_ge (Nat.le_add_right _ _) (used f.origin _ (List.prefix_refl _))
+  exact (Nat.not_lt_of_ge (Nat.le_add_right _ _) (used f.origin _ (List.prefix_refl _))).elim
 
 theorem Future.refl (m : Machine SourcePt) : Future m.members m :=
   ⟨fun _ h => h, fun _ h _ => h⟩
