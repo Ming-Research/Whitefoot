@@ -138,20 +138,19 @@ theorem observation_edges (derives : State σ → Obligation → Bool)
         (contentValue (evalAll σ v input) prev).isSome := by
       rcases edge with eq | next
       · subst input
-        obtain rfl := Option.some.inj (prevRoot.symm.trans first)
-        rw [← entered]
+        rw [Option.some.inj (prevRoot.symm.trans first), ← entered]
         cases old : contentValue (evalAll σ w T) ev with
         | none =>
-          unfold contentValue
-          rw [header_entering made.wf w node' partial_ (.inl old)]
-          exact congrArg Option.isSome old
+          exact congrArg Option.isSome ((Writes.contentValue_eq _ _).trans
+            ((congrArg ownedOf (header_entering made.wf w node' partial_ (.inl old))).trans
+              ((Writes.contentValue_eq _ _).symm.trans old)))
         | some o =>
           cases actual : captureContents a.store c with
           | none =>
             rw [actual, Option.map_none] at read
-            unfold contentValue
-            rw [header_entering made.wf w node' partial_ (.inr (by simp [read]))]
-            exact congrArg Option.isSome old
+            exact congrArg Option.isSome ((Writes.contentValue_eq _ _).trans
+              ((congrArg ownedOf (header_entering made.wf w node' partial_ (.inr (by simp [read])))).trans
+                ((Writes.contentValue_eq _ _).symm.trans old)))
           | some x =>
             rw [actual, Option.map_some] at read
             rw [contentValue_of (header_over made.wf w node' partial_ old
@@ -180,7 +179,7 @@ theorem observation_edges (derives : State σ → Obligation → Bool)
           rw [header_entering made.wf w node' partial_ (.inr (by simp [read]))]
           rcases edge with eq | next
           · subst input
-            obtain rfl := Option.some.inj (prevRoot.symm.trans first)
+            rw [Option.some.inj (prevRoot.symm.trans first)] at finish
             change ObservationAgreement row a.store r d c (contentValue (evalAll σ w T) ev)
             rw [entered, finish]
             exact before
@@ -194,5 +193,46 @@ theorem observation_edges (derives : State σ → Obligation → Bool)
             ((tyOf_cases hE made.wf made.enters (.inl has)).trans typed) read), projection_mode formalE]
           exact ObservationAgreement.header laws hE wi formed kept edge entry link cover formalE part first
             prevRoot typed oldCap (entered.symm.trans old) finish actual before
+
+
+/-- Use the actual incoming valuation chosen by the header. Only a
+back edge must recover an earlier passage through the entering edge. -/
+theorem observations_at_header {code : SrcCode σ} {derives : State σ → Obligation → Bool}
+    (laws : StateLaws σ) (formed : CodeFormed σ code derives)
+    (wf : ∀ p st, stateAt code derives p = some st → st.WellFormed = true)
+    (once : ∀ p st, stateAt code derives p = some st → OneEach st)
+    {p q e : SPt} {acts eacts : List (Act σ)} {st est T : State σ} {out : SValuation → Prop}
+    (state : stateAt code derives q = some T) (into : SymCode.into code q = .header e eacts h)
+    (at_ : stateAt code derives p = some st) (enter : stateAt code derives e = some est)
+    (edge : (e, eacts) = (p, acts) ∨ (p, acts) ∈ SymCode.nextInputs code q)
+    (incoming : ∀ v, out v → CoversUnder σ (st.applyAll acts) a v →
+      AtFormals (st.applyAll acts) v (Observations row a))
+    (link : (p, acts) ∈ SymCode.nextInputs code q → ∀ v, out v → CoversUnder σ (st.applyAll acts) a v →
+      ∃ prior initial, CoversUnder σ (est.applyAll eacts) prior initial ∧ KeepsInputs (est.applyAll eacts) initial v)
+    (given : FromHeader (est.applyAll eacts) (st.applyAll acts) h a out w)
+    (after : CoversUnder σ (header σ derives (est.applyAll eacts) h).readMeasures a w) :
+    AtFormals (header σ derives (est.applyAll eacts) h).readMeasures w (Observations row a) := by
+  obtain ⟨v, hv, raw, keeps, _, own⟩ := given
+  obtain ⟨nexts, among, ok⟩ := formed_nexts formed state
+  rw [into] at ok
+  simp only [Into.formedIn, enter, Option.map_some, Option.getD_some, Bool.and_eq_true] at ok
+  have front := (Grows.acts laws (wf e est enter) ok.1.1.1).two
+  have valid : st.actsFormed acts = true := by
+    rcases edge with eq | next
+    · cases eq
+      cases enter.symm.trans at_
+      exact ok.1.1.1
+    exact (formed_into formed state).1 p acts next st at_
+  have wi := (Grows.acts laws (wf p st at_) valid).two
+  have one := acts_once laws (Extend.wellFormed_iff.mp (wf p st at_)) valid (once p st at_)
+  have history := incoming v hv raw
+  rcases edge with eq | next
+  · cases eq
+    cases enter.symm.trans at_
+    exact observation_edges derives laws front wi one ok.1.1.2 (.inl rfl) ok.2.2 raw
+      (fun _ _ => rfl) raw history keeps own after
+  obtain ⟨_, _, entry, carried⟩ := link next v hv raw
+  exact observation_edges derives laws front wi one ok.1.1.2 (.inr (among _ _ _ next at_)) ok.2.2
+    entry carried raw history keeps own after
 
 end Kernel.ReferentVersions
