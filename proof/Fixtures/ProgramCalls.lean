@@ -171,4 +171,28 @@ def pairedReturn (values : String) := bundle
 #guard (exitsOf (failing "False()")).any fun seen =>
   seen.length == 7 && seen.count "return" == 5 && seen.contains "match" && seen.contains "propagate"
 
+/-- Two calls in one return. The local has storage, the folded constant
+does not. The generic call below names a const parameter spelled just
+like that local. -/
+def passingNames := bundle
+  "const k: u64 = 3_u64;\n\nfn keep(x: u64) -> result: u64 pure {\n  return x;\n}\n\nfn read_n<const n: u64>() -> result: u64 pure {\n  return keep(x: n);\n}\n\nfn main() -> (a: u64, b: u64) pure {\n  let n = read_n::<4>();\n  return keep(x: n), keep(x: k);\n}\n"
+
+def valuePaths (entry : Bool) : Option (List (Option CodePath)) := do
+  let b := builtOf given passingNames
+  let o := outerOf b
+  let prog := functionsOf b o (fun _ => none)
+  let f ← b.source.fns.find? fun f =>
+    if entry then f.name == "main" else (b.callable? f.name).any fun c => !c.inst.tys.isEmpty
+  let r ← recordBody b f
+  let pos := [if entry then 1 else 0]
+  let (i, stmt) ← r.statement pos
+  let sc := r.places pos i (fun _ => none) (fun a => some (toString a.site.start))
+  let calls ← r.callsAt o prog sc i stmt
+  calls.mapM fun (_, c) => do
+    let [.byValue false p [] _] := c.args | none
+    return p
+
+#guard valuePaths true == some [some ⟨.binding (binderName "n" [0]), []⟩, none]
+#guard valuePaths false == some [none]
+
 end Kernel.ReadProgram.Fixtures
