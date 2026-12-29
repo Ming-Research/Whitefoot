@@ -61,9 +61,10 @@ private def running (c : SiteCode) (m : Reached c) :
 
 local instance : DecidableEq Ty := Ty.decEq
 
-def inspect : Except String Unit := do
-  let some (_, source, _) := referencePrograms.find? (·.1 == "through an iteration's copy") |
-    throw "missing program"
+/-- Compare the selected binding, referent and indexed element, even
+when two candidate places would give the same length. -/
+private def inspectAt (source : String) (pos : SPos) (expected : List Int)
+    (assignment : Bool) : Except String Unit := do
   let some tree := DeclaredPlaces.treeOf source | throw "missing tree"
   let S := subject tree
   let some inp := ReadBodies.Fixtures.inputsFrom (Modules.Fixtures.Forms.headText ++
@@ -76,17 +77,30 @@ def inspect : Except String Unit := do
     let some frame := running S.code u | continue
     let m := u.val
     let f := frame.val
-    if f.point.pos != [2, 0, 1] || f.point.phase != 0 then continue
+    if f.point.pos != pos || f.point.phase != 0 then continue
     let some w := f.point.inside | throw "no member"
+    unless w.region == pos.dropLast && S.code.iteration w do throw "wrong iteration"
     let some (fn, j) := S.code.nodeOf bodies f.point | throw "no node"
     let some b := bodies.prog[fn]? | throw "no function"
-    let some node := b.nodes[j]? | throw "no assignment node"
-    let some (.assign p _) := node.evs.head? | throw "first event is not an assignment"
-    let [.deref, .index _ i] := p.steps | throw "wrong assignment path"
+    let some node := b.nodes[j]? | throw "no index node"
+    let some event := node.evs.head? | throw "missing event"
+    let p : RPlace Ty ← if assignment then do
+      let .assign p _ := event | throw "first event is not an assignment"
+      pure p
+    else do
+      let some p := event.places.find? (·.steps.length == 2) | throw "missing index"
+      pure p
+    let [.deref, .index _ i] := p.steps | throw "wrong index path"
     let some x := b.syms.lookup i | throw "no offset name"
     let some (.owned (.int 64 false n)) := m.store.get? (Place.binding f.act x) | throw "missing i"
     let q := Query.ltLen i { p with steps := [.deref] }
     let val : Valuation := fun _ => n.toNat
+    for path in [{ p with steps := [] }, { p with steps := [.deref] }, p] do
+      let some (.one actual) := concretize inp.tc val m.store f.act path | throw "missing member selection"
+      let some (.one selected) := concretize inp.tc val (m.asStatements S.code).store f.readAct path |
+        throw "missing source selection"
+      unless actual.renamed (viewNames m.running) == selected do
+        throw s!"selection mismatch at offset {n}"
     let raw := q.holds inp.tc val m.store f.readAct
     let own := q.holds inp.tc val m.store f.act
     let viewed := q.holds inp.tc val (m.asStatements S.code).store f.readAct
@@ -97,8 +111,16 @@ def inspect : Except String Unit := do
     unless w.base == f.readAct && f.act != f.readAct && !i.keyed && answer && !raw && own && viewed do
       throw s!"iteration {n}, derived {answer}, raw {raw}, own {own}, viewed {viewed}"
     seen := seen ++ [n]
-  unless seen == [0, 1, 2] && noneTaken ms && (ms.getLast?.bind (·.ended)).isSome do
+  unless seen == expected && noneTaken ms && (ms.getLast?.bind (·.ended)).isSome do
     throw s!"incomplete run, found {seen}"
+
+def inspect : Except String Unit := do
+  let some (_, source, _) := referencePrograms.find? (·.1 == "through an iteration's copy") |
+    throw "missing program"
+  inspectAt source [2, 0, 1] [0, 1, 2] true
+  let nested := text [] [DerivedSites.array "a" 2, "  let r = &a;", "  for (i in 0_u64..2_u64) {",
+    "    let q = r;", "    for (j in 0_u64..2_u64) {", "      let x = q^[j];", "    }", "  }"]
+  inspectAt nested [2, 0, 1, 0, 0] [0, 1, 0, 1] false
 
 #eval show IO Unit from do
   if let .error why := inspect then throw (IO.userError why)
