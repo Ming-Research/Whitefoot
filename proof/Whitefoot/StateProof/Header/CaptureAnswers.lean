@@ -1,5 +1,6 @@
 import Whitefoot.QuerySites
 import Whitefoot.OwnProofs.Common
+import Whitefoot.StateProof.Header.SavedPaths
 
 /-! # Header comparisons at the shared arrival valuation -/
 
@@ -9,6 +10,75 @@ variable {T : Type} [DecidableEq T] {σ : StateSetting}
 variable {tc : TypeCells T} {prog : OwnProgram T} {heads : Nat → Nat → Option String}
 variable {pr : Nat → Nat → Query T → Bool} {fn j : Nat} {st : State σ} {a : ArrivalAt σ}
 variable {u : SValuation} {act : ActId} {val : Valuation}
+
+open StateProof.SavedPaths
+
+private theorem same_subscript {here incoming : String → Option Int} {p q : SPath}
+    (path : SamePath here incoming p q) :
+    ∀ {i x y}, p.subscripts[i]? = some x → q.subscripts[i]? = some y → here x = incoming y := by
+  induction path with
+  | nil => simp [SPath.subscripts]
+  | field _ _ ih => exact ih
+  | payload _ _ _ ih => exact ih
+  | @index x y p q same _ ih =>
+    intro i name other left right
+    cases i with
+    | zero =>
+      have eqLeft : x = name := Option.some.inj left
+      have eqRight : y = other := Option.some.inj right
+      simpa only [eqLeft, eqRight] using same
+    | succ i => exact ih (i := i) left right
+
+/-- Read a published subscript from the corresponding incoming position.
+The path correspondence checks the fields and variants on the prefix
+as well as the equality of its recorded integer indices. -/
+theorem recorded_index_reading {I : State σ} {entry : SValuation} {p q : SPath}
+    (path : SamePath (contentIndex (evalAll σ u st)) (contentIndex (evalAll σ entry I)) p q)
+    {i : Nat} {sym : Sym} {published original : String} {z : Int}
+    (atHeader : p.subscripts[i]? = some published) (atEntry : q.subscripts[i]? = some original)
+    (recorded : contentIndex (evalAll σ entry I) original = some z) (nonneg : 0 ≤ z)
+    (captured : val sym = z.toNat) :
+    ∃ k, contentIndex (evalAll σ u st) published = some k ∧ 0 ≤ k ∧ val sym = k.toNat :=
+  ⟨z, (same_subscript path atHeader atEntry).trans recorded, nonneg, captured⟩
+
+/-- The value node reading a saved range's length counts the elements of
+the selected range, even when its two formation endpoints are absent
+from the state. -/
+theorem saved_extent_reading {n : SNode σ} {ref : String} {base : RunBase} {es keys : List Place}
+    (wf : st.WellFormed = true) (node : n ∈ st.nodes) (extent : n.kind = .val (.extent ref))
+    (held : contentIn (evalAll σ u st) ref = some (.range base es keys))
+    (read : (contentIn (evalAll σ u st) n.name).isSome = true) :
+    contentIndex (evalAll σ u st) n.name = some (Int.ofNat es.length) := by
+  obtain ⟨x, actual⟩ := Option.isSome_iff_exists.mp read
+  have eval := StateProof.Growing.val_content wf node extent actual
+  have computed : some (.owned (.int 64 false (Int.ofNat es.length))) = some x := by
+    simpa [nodeContent, extent, held, derefStep] using eval
+  rw [← Option.some.inj computed] at actual
+  simp [contentIndex, contentValue, actual]
+
+/-- The guarded extent of the chosen target has the direct extent's
+integer at this arrival. -/
+theorem guarded_extent_reading {n : SNode σ} {ts : List RefTarget} {extent : String} {z : Int}
+    (wf : st.WellFormed = true) (node : n ∈ st.nodes) (guarded : n.kind = .val (.guarded ts (some extent)))
+    (selected : activeChoice u (evalAll σ u st) ts = true)
+    (present : (contentIn (evalAll σ u st) n.name).isSome = true)
+    (size : contentIndex (evalAll σ u st) extent = some z) :
+    contentIndex (evalAll σ u st) n.name = some z := by
+  obtain ⟨x, actual⟩ := Option.isSome_iff_exists.mp present
+  have eval := StateProof.Growing.val_content wf node guarded actual
+  have same : contentIn (evalAll σ u st) extent = some x := by
+    simpa [nodeContent, guarded, selected] using eval
+  unfold contentIndex contentValue at size ⊢
+  rwa [actual, ← same]
+
+omit [DecidableEq T] in
+/-- The code's selected elements and the state's extent give the same
+length when both describe that very range. -/
+theorem selected_range_length {p : RPlace T} {x : String} {base : RunBase} {es : List Place}
+    (selected : concretize tc val a.store act p = some (.elems base es))
+    (read : contentIndex (evalAll σ u st) x = some (Int.ofNat es.length)) :
+    ∃ z, contentIndex (evalAll σ u st) x = some z ∧ 0 ≤ z ∧ lenOf tc val a.store act p = some z.toNat :=
+  ⟨Int.ofNat es.length, read, by omega, by simp [lenOf, selected]⟩
 
 omit [DecidableEq T] in
 private theorem plain_value {b : Body T} {i : Sym} {x : String}
