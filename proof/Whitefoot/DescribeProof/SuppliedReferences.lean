@@ -185,7 +185,7 @@ theorem kept_at_return (h : DescribePremises w permits src env start received)
   rw [same]
   have end_ := keeps.atEnd n st k store events rs since run same row
   exact ⟨(h.validity _ _).1.trans (all x (.inl rfl)).2,
-    (h.validity _ _).1.trans (end_.1.2 (all _ (.inr rfl)).2), end_.2⟩
+    (h.validity _ _).1.trans (end_.1.2 (all _ (.inr rfl)).2), by rw [Machine.afterRow_store]; exact end_.2⟩
 
 end DescribeProof.SuppliedReferences
 
