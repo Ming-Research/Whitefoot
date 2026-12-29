@@ -24,14 +24,14 @@ private theorem loopPhase {fn : SourceFn} {pos : SPos} {pi : PosInfo} {a : Arriv
       List.dropLast_concat, here, Option.map_some, prod, ↓reduceIte] at into
     cases key : firstRunnable (ss.drop 0) 0 <;>
       simp only [key] at into <;> split at into <;> cases into <;>
-      exact ⟨by intro h; cases h, by intro h; cases h⟩
+      simp [InitialPhase]
 
 private theorem nextPhase (w : MemberAt) (pt : SourcePt) (h : InitialPhase pt.phase) :
     InitialPhase (w.next pt).phase := by
   unfold MemberAt.next
   split
   · split <;> exact h
-  · exact show InitialPhase 10 from by unfold InitialPhase; decide
+  · exact show InitialPhase memberReturnPhase from by unfold InitialPhase; decide
 
 variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   {j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Launch.Entries SourcePt}
