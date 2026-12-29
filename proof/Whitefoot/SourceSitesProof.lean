@@ -32,7 +32,7 @@ theorem siteSeparate_binding {src : Source} (R : SoloReader src) (ask : Option (
     intro shared answers
     unfold separatedBy SitePlace.loc
     rw [hp.1, hp.2, hq.1, hq.2]
-    show (judge siteCells answers ⟨.binding r, []⟩ ⟨.binding r, []⟩ == .disjoint) = false
+    show ((judge siteCells answers ⟨.binding r, []⟩ ⟨.binding r, []⟩ == .disjoint) && _) = false
     rw [judge_self]
     rfl
   have never : ∀ states holds, neverBoth src p q states holds = false := by

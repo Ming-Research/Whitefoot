@@ -189,7 +189,10 @@ theorem access_told (u u' : Use) (q : ResolvedPlace) (d d' : Bool) :
 
 theorem placeAccess_told (entry : Bool) (u : Use) (t : Tree) : Told N r (c.bare.placeAccess p entry u t) (c.placeAccess p entry u t) := by
   unfold MemberCtx.placeAccess
-  rw [bare_placesAt]
+  have length : c.bare.capturedLength p t = c.capturedLength p t := rfl
+  rw [bare_placesAt, length]
+  split
+  · exact Told.nil
   refine Told.flatMap fun target _ => ?_
   cases target with
   | none =>
