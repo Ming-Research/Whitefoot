@@ -123,6 +123,87 @@ theorem Edge.reachedBinding
     subst dst
     exact ⟨(z.id, 0), copyName i, rfl⟩
 
+/-- Every joining record came from a source launch or a join with no
+cells. This also covers records retained while the children run. -/
+private theorem singleCells {code : Started SiteCode} {m : Machine SourcePt}
+    (reach : Reaches code env (Machine.start code) m) :
+    ∀ id st, m.strand? id = some st → ∀ ids cells next, st.mode = .joining ids cells next →
+      ∀ cl ∈ cells, cl.elements = none := by
+  refine reaches_invariant (fun a => ∀ id st, a.strand? id = some st →
+    ∀ ids cells next, st.mode = .joining ids cells next → ∀ cl ∈ cells, cl.elements = none)
+    ?_ ?_ reach
+  · intro id st look ids cells next mode
+    rw [(SerialJoins.start_strand look).1] at mode
+    cases mode
+  intro a d src past ih step id st look ids cells next mode cl mem
+  rcases SerialJoins.records past step look with same | ⟨x, rfl, here, _, entered⟩ |
+      ⟨_, _, _, never⟩ | ⟨run, _⟩
+  · exact ih id st same ids cells next mode cl mem
+  · rcases entered ids cells next mode with ⟨_, kept⟩ |
+      ⟨run, idle, _, _, frame, fs, t, evs, ctl, frames, row, how⟩
+    · exact ih _ x here ids cells next (kept.symm.trans mode) cl mem
+    rcases how with ⟨rfl, _⟩ | ⟨entries, rfl, _⟩
+    · cases mem
+    have site : AtSite code.code a x frame entries cells next :=
+      ⟨Lineage.lookupSelf here, idle, run, ⟨fs, frames⟩, t, evs, row⟩
+    exact (SiteCode.binding_cell site mem).2
+  · exact (never ids cells next mode).elim
+  · cases run.symm.trans mode
+
+private theorem singleRedirects {code : Started SiteCode} {m : Machine SourcePt}
+    (reach : Reaches code env (Machine.start code) m) :
+    ∀ z ∈ m.strands, ∀ e ∈ z.redirect, e.1.elements = none := by
+  refine reaches_invariant (fun a => ∀ z ∈ a.strands, ∀ e ∈ z.redirect, e.1.elements = none)
+    ?_ ?_ reach
+  · intro z hz
+    cases List.mem_singleton.mp hz
+    simp [Machine.start]
+  intro a d src past ih step z hz e he
+  rcases HeldLive.stepRecords step with ⟨x, X, get, _, now, fol, all⟩ | same
+  · have prior := ih x (List.mem_of_find?_eq_some get)
+    rcases all z hz with was | rfl | born
+    · exact ih z was e he
+    · rw [fol.same.redirect] at he
+      exact prior e he
+    rcases born.layer with empty | ⟨ids, cells, next, mode, shape⟩
+    · simp [empty] at he
+    rw [ReplayPlaces.redirectOf, fol.same.redirect] at shape
+    rw [shape] at he
+    rcases List.mem_append.mp he with fresh | old
+    · obtain ⟨i, hi, rfl⟩ := (JoinProtection.inLayer (z := z.id) (cells := cells)).mp fresh
+      exact singleCells (past.tail step) _ X now ids cells next mode _ (List.getElem_mem hi)
+    · exact prior e old
+  · rw [same] at hz
+    exact ih z hz e he
+
+/-- Unlike a general machine redirect, a source redirect never adds a
+family payload path to a whole binding. -/
+theorem Edge.wholeBinding
+    (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
+    (lookup : b.strand? y = some child) (a : ActId) (x : String) :
+    ∃ act name, child.reached (Place.binding a x) = Place.binding act name := by
+  have reach := edge.reached.tail (s := .strand s) edge.step
+  have mem := List.mem_of_find?_eq_some lookup
+  unfold Strand.reached Place.redirectBy
+  rw [Strand.reach_redirect]
+  cases hit : child.redirect.find? (fun (c, _) => c.covers (Place.binding a x)) with
+  | none => exact ⟨a, x, rfl⟩
+  | some pair =>
+    obtain ⟨cell, dst⟩ := pair
+    have here := List.mem_of_find?_eq_some hit
+    have one : cell.elements = none := singleRedirects reach child mem _ here
+    obtain ⟨z, i, _, eq, _⟩ := (copy_origins reach child mem).owner _ here
+    change dst = copyPlace (z.id, 0) i at eq
+    subst dst
+    refine ⟨(z.id, 0), copyName i, ?_⟩
+    have suffix : (cell.below (Place.binding a x)).getD [] = [] := by
+      unfold CellPlaces.below
+      split <;> simp [one, Place.binding]
+    change Place.mk (Root.binding (z.id, 0) (copyName i))
+      ([] ++ (cell.below (Place.binding a x)).getD []) = _
+    exact congrArg (fun path => Place.mk (.binding (z.id, 0) (copyName i)) path)
+      ((List.nil_append _).trans suffix)
+
 /-- A scope release from a binding still reaches a binding on a hit,
 including an inherited redirect. -/
 theorem Edge.releaseBinding
@@ -139,3 +220,5 @@ end Kernel.MemberEntry
 #print axioms Kernel.MemberEntry.Edge.releaseBinding
 
 #print axioms Kernel.MemberEntry.Edge.emptyReturn
+
+#print axioms Kernel.MemberEntry.Edge.wholeBinding

@@ -5,10 +5,10 @@ import Whitefoot.SafetyProof.SourceValues
 namespace Kernel.MemberEntry
 open CallProof
 
-/-- A family redirect may select a path inside a copy. Check the actual
-slot in the store used for the handle write. -/
-def ObjectSlot (t : Store) (p : Place) (o : ObjId) : Prop :=
-  t.placeExists p = true ∧ FitsWrite t p (.owned (.handle o))
+/-- Only an external activation needs a liveness argument. An actual
+source launch redirects a whole binding to another whole binding. -/
+def ExternalLive (t : Store) (child : Strand SourcePt) (dest : Place) : Prop :=
+  ∀ a name, child.reached dest = Place.binding a name → a ≠ (child.id, 0) → a ∈ t.acts
 
 /-- Data at a completed cut. Host values and handle counts are obtained
 from the original execution, and waiting and tail controls are excluded
@@ -22,11 +22,7 @@ def ControlOperands (R : Reader) (src : SourceProgram) (b : Machine SourcePt)
   | .scopeExit _ rel _ =>
     ∀ x ∈ rel, (¬ ∃ a name, x.1.root = .binding a name) →
       ({ kind := .consume, place := child.reached x.1 } : Access).admitted child.writes = true
-  | .create kind _ value dest _ =>
-    let o := (f.origin, (b.counts f.origin).creations)
-    ObjectSlot (t.setRoot (kind.root o) (some (.owned value))) (child.reached dest) o
-  | .share o dest _ =>
-    ObjectSlot t (child.reached dest) o
+  | .create _ _ _ dest _ | .share _ dest _ => ExternalLive t child dest
   | .host fn _ false dest ps _ =>
     ∃ sig ty written targets, R.declaration src fn = some (sig, ty, written) ∧
       hostTargets? (R.setting src) (R.hostArguments src f.point f.act t)
@@ -61,14 +57,30 @@ private theorem Edge.handleWrite
     {t : Store} {o : ObjId}
     (home : ∃ x, dest = Place.binding act x ∨ ∃ w : MemberAt,
       pt.caller = some (.member w) ∧ dest = Place.binding (w.home act x) x)
-    (slot : ObjectSlot t (child.reached dest) o) :
+    (live : ExternalLive t child dest) (own : (child.id, 0) ∈ t.acts) :
     Writable t child.writes (child.reached dest) (.owned (.handle o)) := by
-  have root : ∃ a x, dest.root = .binding a x := by
+  have whole : ∃ a x, child.reached dest = Place.binding a x := by
     rcases home with ⟨x, rfl | ⟨w, _, rfl⟩⟩
-    · exact ⟨act, x, rfl⟩
-    · exact ⟨w.home act x, x, rfl⟩
-  obtain ⟨_, _, binding⟩ := edge.reachedBinding lookup root
-  exact ⟨slot.1, by simp [Access.admitted, binding], slot.2⟩
+    · exact edge.wholeBinding lookup act x
+    · exact edge.wholeBinding lookup (w.home act x) x
+  obtain ⟨a, x, eq⟩ := whole
+  have active : a ∈ t.acts := by
+    by_cases here : a = (child.id, 0)
+    · exact here.symm ▸ own
+    · exact live a x eq here
+  rw [eq]
+  exact ⟨FirstAccess.binding_there active x, rfl, rfl⟩
+
+private theorem Edge.activeChild
+    (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
+    (lookup : b.strand? y = some child) {row : Row SourcePt} {t : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
+      b.store row t events) : (child.id, 0) ∈ t.acts := by
+  obtain ⟨ms,p,j,run,last,lt,cut,post⟩ := edge.history
+  obtain ⟨_,_,_,_,_,_,_,L,batch⟩ := edge.indexed ms p j run last lt cut post
+  rw [strand?_id lookup]
+  rw [← post] at path
+  exact activeAt L batch path
 
 private theorem Edge.frameInputs
     (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
@@ -124,7 +136,12 @@ private theorem Edge.frameInputs
     · exact h x mem root
   case create =>
     simp only [ControlReady, Machine.afterRow_counts, Machine.afterRow_store]
-    exact edge.handleWrite (pt := f.point) (act := f.act) lookup (objectTarget path) h
+    apply edge.handleWrite (pt := f.point) (act := f.act) lookup (objectTarget path)
+    · intro a x eq other
+      rw [FrameStep.setRoot_acts]
+      exact h a x eq other
+    · rw [FrameStep.setRoot_acts]
+      exact edge.activeChild lookup path
   case share =>
     obtain ⟨_, stored⟩ := shareSource path
     have id := strand?_id lookup
@@ -133,6 +150,7 @@ private theorem Edge.frameInputs
       exact edge.shareCount stored t events
     · rw [Machine.afterRow_store]
       exact edge.handleWrite (pt := f.point) (act := f.act) lookup (objectTarget path) h
+        (edge.activeChild lookup path)
   case input => exact (edge.noInput checks tells lookup frames path).elim
   case host _ _ waits _ _ _ =>
     cases waits
@@ -217,9 +235,10 @@ theorem createBinding {kind : ObjKind} {walk : Owned → List ObjId} {value : Ow
       (ms (j+1)).store (.finish (.create kind walk value dest next)) t events)
     (x : String) (target : child.reached dest = Place.binding (y, 0) x) :
     CutOperands R src (ms (j+1)) child f t (.finish (.create kind walk value dest next)) := by
-  simp only [CutOperands, ControlOperands, target]
-  refine ⟨FirstAccess.binding_there ?_ x, rfl⟩
-  rw [FrameStep.setRoot_acts]
+  intro a name eq _
+  rw [target] at eq
+  have root : Root.binding (y, 0) x = Root.binding a name := congrArg Place.root eq
+  cases root
   exact activeAt L batch path
 
 theorem shareBinding {o : ObjId}
@@ -229,8 +248,11 @@ theorem shareBinding {o : ObjId}
       (ms (j+1)).store (.finish (.share o dest next)) t events)
     (x : String) (target : child.reached dest = Place.binding (y, 0) x) :
     CutOperands R src (ms (j+1)) child f t (.finish (.share o dest next)) := by
-  simp only [CutOperands, ControlOperands, target]
-  exact ⟨FirstAccess.binding_there (activeAt L batch path) x, rfl⟩
+  intro a name eq _
+  rw [target] at eq
+  have root : Root.binding (y, 0) x = Root.binding a name := congrArg Place.root eq
+  cases root
+  exact activeAt L batch path
 
 /-- Both the result and each argument can be whole bindings. Repeated
 destinations are allowed, and each put preserves the activation used
