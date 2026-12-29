@@ -405,12 +405,22 @@ theorem sourceCallEnds_call (r : Realization FTy Pt) (g : Fn FTy Clause) (site :
     sourceCallEnds r g site (.call e args dests resume) :=
   ⟨e, args, he, Or.inl ⟨hs, dests, resume, rfl, hd⟩⟩
 
+private theorem ends_reads {ctl : Control Pt → Prop} {out : String → Prop}
+    (ps : List Place) (k : List Held → Row Pt) (h : ∀ vs, RowEnds ctl out (k vs)) :
+    RowEnds ctl out (readResults ps k) := by
+  induction ps generalizing k with
+  | nil => exact h []
+  | cons p ps ih => exact .read _ _ fun v => ih _ fun vs => h (v :: vs)
+
 /-- A copy calls nothing and goes on at `next`. -/
 theorem rowEnds_copyRow {ctl : Control Pt → Prop} {out : String → Prop} (next : Pt)
-    (h : ctl (.goto next)) : ∀ src dst : List Place, RowEnds ctl out (copyRow src dst next)
-  | _ :: ss, _ :: ds => RowEnds.read _ _ fun _ => RowEnds.write _ _ _ (rowEnds_copyRow next h ss ds)
-  | [], _ => RowEnds.finish _ h
-  | _ :: _, [] => RowEnds.finish _ h
+    (h : ctl (.goto next)) (src dst : List Place) : RowEnds ctl out (copyRow src dst next) := by
+  unfold copyRow
+  apply ends_reads
+  intro vs
+  induction dst.zip vs with
+  | nil => exact .finish _ h
+  | cons w ws ih => exact .write _ _ _ ih
 
 theorem callEnd_call (e : Pt) (args : List (String × Held)) (ds : List Place) (n : Pt) :
     callEnd (.call e args ds n) = some ⟨args.map (·.2), ds, n⟩ := rfl
