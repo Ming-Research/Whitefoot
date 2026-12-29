@@ -283,4 +283,35 @@ private def innermostOnly (m : Machine SourcePt) : Machine SourcePt :=
       S.differs.isEmpty do
     throw (IO.userError s!"nested reference history: {repr seen}, {repr S.differs}")
 
+-- [REF-2] A move ends the latest binding. Losing that binding also
+-- gives false, so remove just the consumption and require validity again.
+-- As in movedNested the sites are explicit and the stale use never runs.
+#eval show IO Unit from do
+  let source := text [] ["  if 0_u64 == 0_u64 {", DerivedSites.array "a" 3, DerivedSites.array "b" 3,
+    "    let r = &a;", "    set r = &b;", "    let c = move b;", "    if 0_u64 == 0_u64 {",
+    "      let x = 1_u64;", "      if 0_u64 == 1_u64 {", "        let y = r^[0_u64];", "      }",
+    "    }", "    let k = 2_u64;", "  }", "  let z = 5_u64;"]
+  let some tree := DeclaredPlaces.treeOf source | throw (IO.userError "missing moved rebind tree")
+  let S := subject tree (some [at_ [0], at_ [0,0,5], at_ [0,0,5,0,0]])
+  let ms := inOrder S.code
+  let n := binderName "r" [0,0,2]
+  let seen := ms.filterMap fun m => do
+    let st ← m.strand? []
+    let f :: _ := st.frames | none
+    let w ← f.point.inside
+    guard (f.point.phase == 0 && w.region.length == 5 && w.given.contains n)
+    let outer ← st.frames.find? fun g => g.point.inside.any fun u => u.region == [0]
+    let (j, _, _) ← lastBind m.trace (.binding outer.act n)
+    let r := Root.binding w.base n
+    let b := Place.binding w.base (binderName "b" [0,0,1])
+    let h := (m.asStatements S.code).trace
+    let kept := h.filter fun e => match invEvOf (fun _ => none) e with
+      | some (.consume p) => p != b
+      | _ => true
+    return (w.region, (lastBind h r).any (fun t => t.1 == j && t.2.1 == [b]),
+      refValid h r, h.size == kept.size + 1 && refValid kept r)
+  unless whole S.code && noneTaken ms &&
+      seen == [([0,0,5,0,0], true, false, true), ([0,0,5,0,1], true, false, true)] do
+    throw (IO.userError s!"moved rebind through nested copies: {repr seen}")
+
 end OverlapStatesTesting
