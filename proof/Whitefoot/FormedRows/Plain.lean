@@ -62,7 +62,15 @@ theorem plain_ends (formed : SourceFormed c.base.params c.base.source)
           decide
       · exact .outside _ (by decide +kernel)
   · split
-    · exact RowEnds.weaken (fun _ h => Or.inl h) (edge_ends following_ok)
-    · exact RowEnds.weaken (fun _ h => Or.inl h) (source_ends formed fn phase allowed)
+    · unfold loopEndRow
+      split
+      · exact .outside _ (by decide +kernel)
+      · refine .read _ _ fun _ => ?_
+        split
+        · exact .write _ _ _ (.finish _ (Or.inl ⟨rfl, rfl, Phase.low⟩))
+        · exact .outside _ (by decide +kernel)
+    · split
+      · exact RowEnds.weaken (fun _ h => Or.inl h) (edge_ends following_ok)
+      · exact RowEnds.weaken (fun _ h => Or.inl h) (source_ends formed fn phase allowed)
 
 end Kernel.FormedRows

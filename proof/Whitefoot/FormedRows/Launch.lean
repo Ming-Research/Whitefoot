@@ -4,7 +4,7 @@ import Whitefoot.RowReasons
 /-! # The points reached by a launch
 
 The starter goes on at the statement continuation of the last member
-or at the exit of the loop. Each member starts in its own region.
+or at the row that restores the loop binder. Each member starts in its own region.
 -/
 
 namespace Kernel.FormedRows
@@ -79,15 +79,11 @@ theorem site_ends (sites : SitesFormed c) (site : c.siteAt pt = some s) (valid :
     | run => exact (run kind).elim
     | loop | certified =>
       simp only [kind] at sound
-      obtain ⟨pi, info, stmt, _⟩ := sound
-      have leave : Phase c.base.params c.base.source f s.first (leavePhase 1) := by
-        apply Phase.leaving
-        rw [prod_info info, stmt]
-        decide
+      obtain ⟨pi, info, _, _⟩ := sound
       simp only [siteRow, fn, kind, info]
       split
       · rename_i entered _
-        refine .finish _ (Step.launch ?_ (Valid.back fn same rfl leave))
+        refine .finish _ (Step.launch ?_ (Valid.back fn same rfl Phase.low))
         intro e he
         obtain ⟨_, _, rfl⟩ := List.mem_map.mp he
         exact Valid.next fn rfl rfl (enter_ok (p := s.first) (k := 0) _ entered)
