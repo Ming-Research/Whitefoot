@@ -8,6 +8,7 @@ import Whitefoot.PremiseFormsProof
 namespace RowPlaces.Frozen
 
 open Kernel Kernel.FrozenBorrow OwnFixture.EntryStartTesting
+open Kernel.RowPlaces (Uses)
 
 def zero : ObjId := ([], 0)
 def callerLink (name : String) : Link := ⟨.binding ([], 0) name, zero⟩
@@ -53,11 +54,7 @@ theorem entryLive : Kernel.RowPlaces.Live initial [param] frozenValue :=
   entryChecked.live ⟨storedHandlesLive_of_storedHandlesLiveB (by decide +kernel),
     handlesCounted_of_handlesCountedAt (by decide +kernel)⟩
 
-end RowPlaces.Frozen
-
-namespace RowPlaces.Frozen
-
-open Kernel Kernel.FrozenBorrow OwnFixture.EntryStartTesting
+/-! ## Two possible formations from one entry store -/
 
 def two : EntryStart :=
   { loan with caller := [("f", .handle zero), ("g", .handle zero)]
@@ -95,6 +92,46 @@ theorem distinctHolders :
   intro w hw
   obtain rfl := List.mem_singleton.mp hw
   rfl
+
+/-- Release either occurrence from the same entry store. In both
+machines the object still has one counted handle. -/
+def pairStart : Machine Nat := Machine.startAt 0 [] two
+
+def removes (x : String) := Kernel.release Owned.handles pairStart [] (callerLink x).place
+
+def afterF := ((removes "f").toOption.get (by decide +kernel)).1
+def afterG := ((removes "g").toOption.get (by decide +kernel)).1
+
+theorem eitherRelease :
+    removes "f" = .ok (afterF, []) ∧ removes "g" = .ok (afterG, []) ∧
+    Resources afterF ∧ Resources afterG ∧
+    ¬ Retained (viaCaller "f") afterF.store afterF.trace ∧
+    Retained (viaCaller "g") afterF.store afterF.trace ∧
+    Retained (viaCaller "f") afterG.store afterG.trace ∧
+    ¬ Retained (viaCaller "g") afterG.store afterG.trace := by
+  refine ⟨rfl, rfl, ⟨storedHandlesLive_of_storedHandlesLiveB (by decide +kernel),
+    handlesCounted_of_handlesCountedAt (by decide +kernel)⟩,
+    ⟨storedHandlesLive_of_storedHandlesLiveB (by decide +kernel),
+    handlesCounted_of_handlesCountedAt (by decide +kernel)⟩,
+    fun h => ?_, ⟨Nat.zero_le _, ?_, ?_⟩, ⟨Nat.zero_le _, ?_, ?_⟩, fun h => ?_⟩
+  · have bad : (none : Option Held) = some (.owned (.handle zero)) :=
+      h.lookup (callerLink "f") List.mem_cons_self
+    cases bad
+  · intro l hl
+    obtain rfl := List.mem_singleton.mp hl
+    exact List.all_eq_true.mp (by decide +kernel)
+  · intro l hl
+    obtain rfl := List.mem_singleton.mp hl
+    rfl
+  · intro l hl
+    obtain rfl := List.mem_singleton.mp hl
+    exact List.all_eq_true.mp (by decide +kernel)
+  · intro l hl
+    obtain rfl := List.mem_singleton.mp hl
+    rfl
+  · have bad : (none : Option Held) = some (.owned (.handle zero)) :=
+      h.lookup (callerLink "g") List.mem_cons_self
+    cases bad
 
 theorem noRestoration :
     ¬ Intact (viaCaller "f").links [replace "f"] ∧
@@ -134,6 +171,11 @@ def rr : Read := ⟨[.access g none], probeStore, param.place, param, lent.value
 def vr : Read := { useValue with prior := [.access g none, .access param none], store := probeStore }
 def oldLoan := viaCaller "f"
 
+def evaluated (op : Operand) : Evaluation :=
+  ⟨vr, match op with
+       | .byHandle => .direct gr
+       | .byRef => .borrowed rr oldLoan 0⟩
+
 theorem probeUse : Occurs probe vr := by
   refine ⟨⟨_, .step (.step .entry (.read (a := g) (v := gr.result) rfl ?_ ?_))
     (.read (a := param) (v := rr.result) rfl ?_ ?_)⟩, rfl, ?_, rfl⟩ <;> rfl
@@ -147,7 +189,7 @@ theorem oldAccepts :
   exact ⟨.selected (readG.occurs.earlier readG.earlier) (localTo_of_localB (by decide +kernel))
     readG.lookup List.mem_cons_self (.inl ⟨loan.act, "g", rfl⟩), rfl⟩
 
-theorem directG : Checked probe ⟨vr, .direct gr⟩ zero := by
+theorem directG : Checked probe (evaluated .byHandle) zero := by
   refine ⟨probeUse, .direct readG (localTo_of_localB (by decide +kernel))
     (.inl ⟨loan.act, "g", rfl⟩) rfl ?_ rfl ?_⟩
   · intro l hl e he
@@ -159,11 +201,6 @@ theorem directG : Checked probe ⟨vr, .direct gr⟩ zero := by
     change some ({kind := .frozen, handles := 1} : Obj) = some ob at get
     cases get
     rfl
-
-def evaluated (op : Operand) : Evaluation :=
-  ⟨vr, match op with
-       | .byHandle => .direct gr
-       | .byRef => .borrowed rr oldLoan 0⟩
 
 theorem refUse : Occurs (probeFor .byRef) vr := by
   refine ⟨⟨_, .step (.step .entry (.read (a := g) (v := gr.result) rfl ?_ ?_))
@@ -185,20 +222,26 @@ theorem unrestricted : ∃ route, Checked (probeFor .byRef) ⟨vr, route⟩ zero
   | direct _ local_ root kept intact target kind =>
     exact ⟨.direct gr, refUse, .direct first local_ root kept intact target kind⟩
 
-end RowPlaces.Frozen
-
-namespace RowPlaces.Frozen
-
-open Kernel Kernel.FrozenBorrow OwnFixture.EntryStartTesting
-open Kernel.RowPlaces (Uses)
+/-! ## A pre-read and the first row of the member it supplies -/
 
 def preRead : Held := lent.value
 
-theorem starterRead : Occurs context reference ∧ initial.store.get? param.place = some preRead :=
-  ⟨⟨⟨_, .entry⟩, rfl, rfl, rfl⟩, rfl⟩
+def preRow : Row SourcePt :=
+  .read param.place fun v => .finish (.overlap [(frame.point, [("r", v)])] [] frame.point)
+
+theorem starterRead :
+    execRow strand.reach preRow initial.store [] =
+      .ok initial.store [.access param none] (.overlap [(frame.point, [("r", preRead)])] [] frame.point) := by
+  have step : RowAdvance strand.reach preRow initial.store param [.access param none]
+      (.finish (.overlap [(frame.point, [("r", preRead)])] [] frame.point)) initial.store :=
+    .read (v := preRead) rfl rfl rfl
+  rw [step.runs, execRow]
+  rfl
+
+def afterRead := initial.afterRow [] initial.store [.access param none]
 
 def born : Machine SourcePt :=
-  (startMembers initial [] [] 0 [] strand.reach 0 [(frame.point, [("r", preRead)])]).1
+  (startMembers afterRead [] [] 0 [] strand.reach 0 [(frame.point, [("r", preRead)])]).1
 def childFrame : Frame SourcePt := { frame with act := ([0], 0), origin := [0] }
 def child : Strand SourcePt := { id := [0], frames := [childFrame], member := true }
 def incoming : Access := { kind := .read, place := .binding childFrame.act "r" }
@@ -209,7 +252,7 @@ def childContext : Context SourcePt :=
     | _ => .outside "expected a reference"⟩
 def incomingRead : Read := ⟨[], born.store, incoming.place, incoming, preRead⟩
 def childUse : Read := { useValue with prior := [.access incoming none], store := born.store }
-def childEval : Evaluation := ⟨childUse, .borrowed incomingRead lent 4⟩
+def childEval : Evaluation := ⟨childUse, .borrowed incomingRead lent 5⟩
 def childOps : Operands := ⟨fun n => if n == 1 then some childEval else none, fun _ => none⟩
 def childEvents : List RowEvent := [.access incoming none, .access value none]
 
@@ -316,12 +359,6 @@ theorem requireRead :
     exact first.selects loc (.inl ⟨loan.act, "g", rfl⟩)
   · cases h zero rfl with
     | selected mem | frozen _ mem => cases mem
-
-end RowPlaces.Frozen
-
-namespace RowPlaces.Frozen
-
-open Kernel Kernel.FrozenBorrow OwnFixture.EntryStartTesting
 
 /- The entry may receive either a reference through both handles or
 a reference to the inner handle, which it then reads itself. -/
@@ -443,6 +480,7 @@ end RowPlaces.Frozen
 
 namespace RowPlaces.Frozen
 open Kernel Kernel.FrozenBorrow OwnFixture.EntryStartTesting
+open Kernel.RowPlaces (Uses)
 
 /-- An intervening write to the other holder has no effect on this
 formation. Both the concrete edit and its event belong to the premise. -/
