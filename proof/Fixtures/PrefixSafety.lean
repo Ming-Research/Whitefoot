@@ -1,6 +1,6 @@
 import Fixtures.TrustedStarts
 import Whitefoot.CallProof.Progress
-import Whitefoot.StateProof.MeasuredArrival
+import Whitefoot.SafetyProof.MeasuredPrefixes
 import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.RaceInputs
 import Whitefoot.SafetyProof.LaunchOrder
