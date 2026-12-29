@@ -1,3 +1,5 @@
+import Whitefoot.ConcurrencyProof.HandleCounts
+import Whitefoot.OwnProofs.OwedDelivery
 import Whitefoot.OwnProofs.SuppliedWaiting
 import Whitefoot.OwnProofs.CountSteps
 import Whitefoot.OwnProofs.StepSharesWaits
@@ -87,6 +89,98 @@ theorem take {r : StrandReach} {store out : Store} {es : List RowEvent} {ctl : C
       exact ⟨rfl, StateProof.get?_put_self put⟩
 
 variable {env : Env} {f g : Frame P} {as : List Access} {eff e : List Effect} {d : Place}
+
+private theorem installedObj (m : Machine P) (st : Strand P) (o : ObjId) :
+    (m.setStrand st).obj? o = m.obj? o := rfl
+
+private theorem installedStore (m : Machine P) (st : Strand P) :
+    (m.setStrand st).store = m.store := rfl
+
+/-- The close control consumes the private argument and advances the
+frame. Only the final handle leaves work at the new point. -/
+theorem closeControl {ob : Obj} {x : String} {next : P} {rest : List (Frame P)}
+    {tc : TypeCells Ty} {ty : Ty}
+    (found : m.strand? st.id = some st) (quiet : st.pending = [])
+    (arg : st.reached (Place.binding f.act x) = Place.binding f.act x)
+    (dst : st.reached (resultPlace f.act) = resultPlace f.act)
+    (apart : resultName ≠ x)
+    (handle : m.store.get? (Place.binding f.act x) = some (.owned (.handle o)))
+    (empty : m.store.get? (resultPlace f.act) = some (.owned (.agg false 0 .nil)))
+    (obj : m.obj? o = some ob) (kind : ob.kind = .shared) (live : ob.live = true)
+    (value : m.store.get? ⟨.state o, []⟩ = some (.owned v)) (typed : fitsTy tc ty v = true)
+    (step : applyControl env m st f rest (.close (Place.binding f.act x) (resultPlace f.act) next)
+      as eff = .next n e) :
+    let y := { st with frames := { f with point := next } :: rest,
+      pending := if ob.handles = 1 then [.endOfLife o (some (resultPlace f.act))] else [] }
+    n.strand? st.id = some y ∧ n.store.get? (Place.binding f.act x) = none ∧
+    n.store.get? (resultPlace f.act) = some (.owned (.agg false 0 .nil)) ∧
+    ob.handles ≠ 0 ∧ n.obj? o = some (HandleCounts.less ob) ∧
+    (ob.handles = 1 → receiverFit tc ty n y = true) := by
+  simp only [applyControl, arg, dst, handle] at step
+  cases done : Kernel.close m st.id st.writes (Place.binding f.act x) (resultPlace f.act) with
+  | error why => simp [done] at step
+  | ok pair =>
+    obtain ⟨u, ps⟩ := pair
+    simp only [done, quiet, List.append_nil] at step
+    cases step
+    simp only [Kernel.close] at done
+    split at done
+    · rename_i key t _ _ got put
+      rw [handle] at got
+      cases got
+      simp only [Place.binding, Store.put_root] at put
+      cases put
+      have base := done
+      obtain ⟨ob', lookup, pos⟩ := HandleCounts.endHandle_pos base
+      rw [HeldLive.obj?_emit] at lookup
+      change m.obj? o = some ob' at lookup
+      obtain rfl := Option.some.inj (lookup.symm.trans obj)
+      rw [HandleCounts.endHandle_shape (by rw [HeldLive.obj?_emit]; exact obj) pos] at done
+      cases done
+      simp only [HandleCounts.lifeOf, kind, beq_self_eq_true, ↓reduceIte]
+      refine ⟨FrameStep.strand?_setStrand_self _ rfl ?_, ?_, ?_, pos, ?_, ?_⟩
+      · simp only [Machine.strand?, Machine.emit_strands, Machine.setObj]
+        exact found
+      · simp only [installedStore, Machine.emit_store, Machine.setObj]
+        exact Store.root?_setRoot_self _ _ _
+      · simp only [installedStore, Machine.emit_store, Machine.setObj]
+        exact (Store.root?_setRoot_other _ _ (show Root.binding f.act resultName ≠
+          Root.binding f.act x by simp [apart])).trans empty
+      · rw [installedObj, HeldLive.obj?_emit, HeldLive.obj?_setObj_self]
+      · intro one
+        have state : (m.store.setRoot (.binding f.act x) none).get? ⟨.state o, []⟩ =
+            some (.owned v) := (Store.root?_setRoot_other _ _ (by simp)).trans value
+        have kept : (m.store.setRoot (.binding f.act x) none).get? (resultPlace f.act) =
+            some (.owned (.agg false 0 .nil)) :=
+          (Store.root?_setRoot_other _ _ (show Root.binding f.act resultName ≠
+            Root.binding f.act x by simp [apart])).trans empty
+        simp only [receiverFit, one, ↓reduceIte, installedStore, installedObj, HeldLive.obj?_emit,
+          HeldLive.obj?_setObj_self, Machine.emit_store]
+        simpa [Machine.setObj, kept, HandleCounts.less, kind, live, one, holdsFitExcept,
+          exemptUnder, state, fitsTyExcept, fitsTy] using typed
+    · cases done
+    · cases done
+
+/-- A pending handoff supplies the entire result shape to the consuming
+continuation, including the tag and the state payload. -/
+theorem pendingTake [DecidableEq Ty] {tc : TypeCells Ty} {tx ty : Ty} {fs : List (Frame P)}
+    {out : Store} {events : List RowEvent} {ctl : Control P}
+    (frames : st.frames = f :: fs) (queue : st.pending = [.endOfLife o (some (resultPlace f.act))])
+    (fit : receiverFit tc ty m st = true)
+    (value : m.store.get? ⟨.state o, []⟩ = some (.owned v))
+    (step : pendingStep m { st with steps := st.steps + 1, pending := [] }
+      (.endOfLife o (some (resultPlace f.act))) = .next n e)
+    (result : closeResult tc tx ty = true)
+    (straight : (resultPlace f.act).redirectBy st.reach.redirect = resultPlace f.act)
+    (ran : execRow st.reach (takeResult f.act) n.store [] = .ok out events ctl) :
+    n.store.get? (resultPlace f.act) = some (.owned (Delivery.some_ v)) ∧
+    fitsTy tc tx (Delivery.some_ v) = true ∧ ctl = .ret [Delivery.some_ v] ∧
+    out.get? (resultPlace f.act) = none := by
+  obtain ⟨_, shape, _, got⟩ := pending frames queue fit value step
+  have typed : fitsTy tc ty v = true := by
+    simp only [holdsFitExcept, value, exemptUnder, List.filterMap_nil] at shape
+    exact shape
+  exact ⟨got, Delivery.some_fits result typed, take straight (v := Delivery.some_ v) got ran⟩
 
 /-- A normal return writes its one result after dropping the activation. -/
 theorem returned {rest : List (Frame P)} (to : f.dests = [d])
