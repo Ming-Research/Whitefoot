@@ -1473,6 +1473,7 @@ import Whitefoot.FormedRows.Flow
 import Whitefoot.FormedRows.Listed
 import Whitefoot.FormedRows.Phases
 import Whitefoot.FormedRows.Actions
+import Whitefoot.FormedRows.Statements
 import Whitefoot.OwnProofs.AttemptsRealized
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.OwnProofs.PlaceReads

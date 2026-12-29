@@ -71,14 +71,16 @@ theorem Expression.through {e p : Tree} (h : Expression fuel e) (found : scrutin
       omega
     | read place =>
       have shape := place
-      cases place
-      simp only [scrutineeThrough?, Tree.kids] at found
+      obtain ⟨x, ss, steps⟩ := place
+      change (if (Tree.node "place" (.node "pbase" [.leaf x] :: ss)).prod == "place" &&
+          ss.any isReferentStep then some (Tree.node "place" (.node "pbase" [.leaf x] :: ss)) else none) = some p at found
       split at found
       · cases found
         refine ⟨shape, ?_⟩
         simp only [Tree.tokens, Tree.tokensList, List.append_nil] at le ⊢
         omega
       · cases found
+  | infixOp _ a _ => obtain ⟨_, rfl⟩ := a.shape.node; cases found
   | _ => cases found
 
 variable {f : SourceFn} {p : SPos} {ph : Nat} {pi : PosInfo} {t : Tree}
