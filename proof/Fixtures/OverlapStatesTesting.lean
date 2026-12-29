@@ -329,12 +329,18 @@ local instance : DecidableEq Ty := Ty.decEq
 At the index event, compare the original store with the store the source sees.
 The offset is the only symbol in this question. Its value is fixed even under
 a change of the key identities. -/
-def inspect (source : String) (pos : SPos) (expected : List Int) : Except String Unit := do
+def inspectWith (source : String) (pos : SPos) (expected : List Int) (typed : Bool) : Except String Unit := do
   let some tree := DeclaredPlaces.treeOf source | throw "missing tree"
   let S := subject tree
   let some inp := ReadBodies.Fixtures.inputsFrom (Modules.Fixtures.Forms.headText ++
     source.replace "std::process::" "") | throw "missing typed inputs"
   let .ok bodies := ReadBodies.readLaunched inp S.code.sites | throw "missing body"
+  -- The state fixture assumes a vacant target. Retain its four-access
+  -- assignment and separately execute the body's displacement decision.
+  let S := if typed then
+      { S with code := { S.code with base := { S.code.base with params :=
+        { S.code.base.params with displaced := (bodies.params inp.tc inp.prm).displaced } } } }
+    else S
   let ms := inOrder S.code
   let mut seen := []
   for m in ms do
@@ -363,7 +369,7 @@ def inspect (source : String) (pos : SPos) (expected : List Int) : Except String
     let .ok _ es _ := execRow st.reach (Code.rowAt S.code f.point f.act) m.store [] | throw "no row"
     let .one target := actual | throw "expected element"
     let writes := match event with | .assign .. => true | _ => false
-    let k := if writes then 3 else 2
+    let k := if writes then (if typed then 5 else 3) else 2
     let acc := RowEvent.accesses es
     let some a := acc[k]? | throw s!"missing access {k} of {acc.length}"
     unless a.place == target && a.kind == (if writes then .write else .read) do
@@ -372,18 +378,25 @@ def inspect (source : String) (pos : SPos) (expected : List Int) : Except String
       (fun a k => if (a, k) == (fn, j) then S.state (SPt.of f.point) else none)
     let some (c, input, nd) := nodeAt? inp.tc bodies.prog pr fn j | throw "missing node input"
     let static := nodeAccesses (keyWidths val) c input nd.evs
-    let some sa := static[k]? | throw s!"missing static access {k} of {static.length}"
-    let .ok now prior _ := execRow st.reach (Row.beforeAccess f.point k
-        (Code.rowAt S.code f.point f.act)) m.store [] | throw "missing access prefix"
     let g := viewNames m.running
     let nodes : NodeMap SourcePt Ty := { node := S.code.nodeOf bodies }
     let start := (m.asStatements S.code).store
-    let current := now.renamed g
-    let types := stackRootTy bodies.prog nodes (readFrames nodes st.frames) current
-    let covered := accessMatches inp.tc val start current f.readAct [] (a.renamed g) sa
-    let held := accessHeld c val start current types f.readAct (prior.map (RowEvent.renamed g)) (a.renamed g) sa
-    unless (RowEvent.accesses prior).length == k && covered && held do
-      throw s!"access {k} at {n}, covered {covered}, held {held}, static count {static.length}"
+    if writes && !typed then
+      unless acc.length == 4 && static.length == 6 do throw "unexpected displacement control"
+    else
+      unless acc.length == static.length do throw s!"counts {acc.length} and {static.length}"
+    for l in [:acc.length] do
+      let some sa := static[l]? | throw "missing static access"
+      let some actualAccess := acc[l]? | throw "missing physical access"
+      let .ok now prior _ := execRow st.reach (Row.beforeAccess f.point l
+          (Code.rowAt S.code f.point f.act)) m.store [] | throw "missing access prefix"
+      let current := now.renamed g
+      let types := stackRootTy bodies.prog nodes (readFrames nodes st.frames) current
+      let covered := accessMatches inp.tc val start current f.readAct [] (actualAccess.renamed g) sa
+      let held := accessHeld c val start current types f.readAct (prior.map (RowEvent.renamed g)) (actualAccess.renamed g) sa
+      let vacant := writes && !typed && l == k
+      unless (RowEvent.accesses prior).length == l && covered == !vacant && held do
+        throw s!"typed {typed}, access {l} at {n}, covered {covered}, held {held}, static count {static.length}"
     let wrong : Valuation := fun _ => if n == 0 then 1 else 0
     let some shifted := concretize inp.tc wrong (m.asStatements S.code).store f.readAct p | throw "wrong index missing"
     if (shifted.capture []).same ((actual.capture []).renamed (viewNames m.running)) then
@@ -399,6 +412,10 @@ def inspect (source : String) (pos : SPos) (expected : List Int) : Except String
     seen := seen ++ [n]
   unless seen == expected && noneTaken ms && (ms.getLast?.bind (·.ended)).isSome do
     throw s!"incomplete run, found {seen}"
+
+def inspect (source : String) (pos : SPos) (expected : List Int) : Except String Unit := do
+  inspectWith source pos expected false
+  inspectWith source pos expected true
 
 /-- The two empty ranges have the same exit, one before this run has had
 any member and one after an iteration has returned. -/
