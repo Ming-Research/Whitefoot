@@ -69,6 +69,43 @@ theorem EdgedOn.of_whole (h : StrandCount.Edged Q (ms n))
     h.2.1.2 _ st f fn k ⟨p, ⟨s, run⟩, node⟩, fun s st f fn k run node =>
     h.2.2.2 _ p st f fn k ⟨p, ⟨s, run⟩, node⟩⟩
 
+/-- A scope exit queues its releases in order. A self-tail transfer then
+drops the activation, after releasing every owner it still contains. -/
+theorem ArrivedOn.releaseQueue (h : Q.ArrivedOn ms ss (n + 1))
+    {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat}
+    {store : Store} {evs : List RowEvent} {ctl : Control P} {rel : List (Place × (Owned → List ObjId))}
+    (run : RunningFrame Q.code Q.env (ms n) s st f) (point : Q.nodeOf f.point = some (fn, j))
+    (result : Q.result (ms n) st f = .ok store evs ctl) (exit : ctl.exitReleases = some rel)
+    (exits : ExitsWalkTheirTypeAt Q (ms n)) (own : f.act.1 = s)
+    (roots : ∀ pw ∈ rel, ∃ x, pw.1.root = .binding f.act x) :
+    let pending := rel.map fun (q, w) => Pending.release q w
+    StrandCount.Ready (Q.EdgedOn ms (n + 1)) s store pending ∧
+    ∀ entry args, ctl = .tail entry args rel →
+      StrandCount.Ready (Q.EdgedOn ms (n + 1)) s store (pending ++ [.drop f.act]) := by
+  have row := RunningAt.of_row h.checks (h.rows n (Nat.lt_succ_self n)) run point
+  obtain ⟨_, a, node, atNode⟩ := row.node
+  obtain ⟨b, body, state, index, _⟩ := nodeAt?_some atNode
+  have walk := exits s st f fn j b node a store evs ctl rel run point body index
+    (stateAt_of body state) result exit
+  have bindings : ∀ pw ∈ rel, ∃ act x, pw.1.root = .binding act x ∧ act.1 = s := by
+    intro pw mem
+    obtain ⟨x, eq⟩ := roots pw mem
+    exact ⟨_, x, eq, own⟩
+  have checked : Q.EdgedOn ms (n + 1) → (∀ pw ∈ rel, store.holds pw.1 = true) ∧
+      rel.Pairwise fun x y => x.1.covers y.1 = false := by
+    intro edge
+    have here := edge.rows n (Nat.lt_succ_self n)
+    exact ⟨row.occupied here.frames (here.moves s st f fn j run point) result exit,
+      row.ordered edge.formed result exit⟩
+  refine ⟨CountRows.ready_exit bindings checked (fun k q w hk => (walk k q w hk).2), ?_⟩
+  intro entry args tail
+  refine CountRows.ready_tail own bindings checked (fun k q w hk => (walk k q w hk).2) ?_
+  intro edge x v root owns
+  have named := (edge.rows n (Nat.lt_succ_self n)).owners s st f fn j run point store evs ctl result
+  cases v with
+  | owned v => exact named.2.2 entry args rel tail x v root owns
+  | _ => cases owns
+
 /-- The last edge is the return itself. A row on a different incoming
 history cannot discharge this condition. -/
 def ReturnedOn (Q : Realized C P T) (ms : Nat → Machine P) (ss : Nat → StepSource) (n : Nat) : Prop :=

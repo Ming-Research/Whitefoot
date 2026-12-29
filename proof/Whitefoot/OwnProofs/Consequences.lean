@@ -145,14 +145,29 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-! ## The running frame agrees -/
 
+/-- The row and static checks used at a single running frame. -/
+def Realized.RunningAt (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame P) (fn j : Nat) : Prop :=
+  RealizesOn (· = m) (fun _ _ _ => False) R.code R.env R.tc R.pr R.prog R.nodeOf R.val ∧
+  (∃ s, RunningFrame R.code R.env m s st f) ∧ R.nodeOf f.point = some (fn, j)
+
+theorem Realized.RunningAt.of_runs {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
+    {fn j : Nat} (hr : R.runs m st f fn j) : R.RunningAt m st f fn j :=
+  ⟨hr.1.1.mono (fun _ eq => .inr ⟨trivial, eq⟩) (fun _ _ _ h => False.elim h), hr.2⟩
+
+theorem Realized.RunningAt.of_row {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
+    {fn j : Nat} {s : StrandId} (checks : R.Static) (row : R.RealizesAt m)
+    (run : RunningFrame R.code R.env m s st f) (point : R.nodeOf f.point = some (fn, j)) :
+    R.RunningAt m st f fn j :=
+  ⟨checks.realizes (by rintro _ rfl; exact row) (fun _ _ _ h => False.elim h), ⟨s, run⟩, point⟩
+
 /-- At a running frame of a realized run, the frame agrees with the analysis's
 state on entry to its node, with no place exempt. -/
-theorem frameAgrees_running (hF : FramesAgree) {R : Realized C P Ty} {m : Machine P} {st : Strand P}
-    {f : Frame P} {fn j : Nat} (hr : R.runs m st f fn j) {b : Body Ty} {a : AState Ty}
+theorem Realized.RunningAt.agrees {R : Realized C P Ty} {m : Machine P} {st : Strand P}
+    {f : Frame P} {fn j : Nat} (hr : R.RunningAt m st f fn j) (frames : R.AllAgree m) {b : Body Ty} {a : AState Ty}
     (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a) :
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
-  obtain ⟨hp, ⟨s, hrun⟩, hnode⟩ := hr
-  obtain ⟨_, hstacks⟩ := hF C P Ty R m hp
+  obtain ⟨_, ⟨s, hrun⟩, hnode⟩ := hr
+  obtain ⟨_, hstacks⟩ := frames
   obtain ⟨_, hend, hs, hpend, hmode, rest, hfr⟩ := hrun
   have hstack := hstacks hend s st hs
   rw [Strand.awaited_run hmode, hpend, hfr] at hstack
@@ -167,6 +182,12 @@ theorem frameAgrees_running (hF : FramesAgree) {R : Realized C P Ty} {m : Machin
   simp only [Option.some.injEq] at hb' ha'
   subst hb' ha'
   exact hag
+
+theorem frameAgrees_running (hF : FramesAgree) {R : Realized C P Ty} {m : Machine P} {st : Strand P}
+    {f : Frame P} {fn j : Nat} (hr : R.runs m st f fn j) {b : Body Ty} {a : AState Ty}
+    (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a) :
+    frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true :=
+  (Realized.RunningAt.of_runs hr).agrees (hF C P Ty R m hr.1) hb ha
 
 /-- A reference variable the static judgment holds valid on entry to a node
 is a holder of the analysis's state there with no invalidating event. -/
@@ -244,11 +265,11 @@ theorem realizes_of_runs {R : Realized C P Ty} {m : Machine P} {st : Strand P} {
 /-- A running frame's step is judged against its node: the node's context,
 the analysis's state on entry to it and the node itself (`nodeAt?`), since a
 step at a node `nodeAt?` does not give realizes nothing. -/
-theorem nodeAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P} {fn j : Nat}
-    (hr : R.runs m st f fn j) : ∃ c st0 node, nodeAt? R.tc R.prog R.pr fn j = some (c, st0, node) := by
-  have hreal := realizes_of_runs hr
+theorem Realized.RunningAt.node {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P} {fn j : Nat}
+    (hr : R.RunningAt m st f fn j) : ∃ c st0 node, nodeAt? R.tc R.prog R.pr fn j = some (c, st0, node) := by
+  have hreal := hr.1
   obtain ⟨_, ⟨s, hrun⟩, hnode⟩ := hr
-  obtain ⟨fn', j', hn', hrz⟩ := realizes_at hreal hrun
+  obtain ⟨fn', j', hn', hrz⟩ := realizes_at hreal hrun (fun _ => rfl)
   rw [hnode] at hn'
   simp only [Option.some.injEq, Prod.mk.injEq] at hn'
   obtain ⟨rfl, rfl⟩ := hn'
@@ -259,17 +280,29 @@ theorem nodeAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f 
     obtain ⟨c, st0, node⟩ := x
     exact ⟨c, st0, node, rfl⟩
 
+theorem nodeAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P} {fn j : Nat}
+    (hr : R.runs m st f fn j) : ∃ c st0 node, nodeAt? R.tc R.prog R.pr fn j = some (c, st0, node) :=
+  (Realized.RunningAt.of_runs hr).node
+
 /-- Apply the node acceptance theorem to any occurrence in a running
 frame, in particular the first event or the final formation. -/
-theorem running_event_not_rejected {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
-    {fn j : Nat} (hr : R.runs m st f fn j) {b : Body Ty} {node : Node Ty} {a : AState Ty}
+theorem Realized.RunningAt.accepted {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
+    {fn j : Nat} (hr : R.RunningAt m st f fn j) {b : Body Ty} {node : Node Ty} {a : AState Ty}
     (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (he : node.evs = pre ++ (e :: post)) :
     let c := ctxAt R.tc (R.pr fn) b j
     (evStep c (pre.foldl (fun s x => (evStep c s x).1) a) e).2 = [] := by
   have hat : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, a, node) := by
     simp [nodeAt?, hb, Realized.ins_of_stateAt hb ha, hn, ctxAt]
-  exact event_not_rejected (realizes_of_runs hr).1 hat pre e post he
+  exact event_not_rejected (hr.1).1 hat pre e post he
+
+theorem running_event_not_rejected {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
+    {fn j : Nat} (hr : R.runs m st f fn j) {b : Body Ty} {node : Node Ty} {a : AState Ty}
+    (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
+    (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (he : node.evs = pre ++ (e :: post)) :
+    let c := ctxAt R.tc (R.pr fn) b j
+    (evStep c (pre.foldl (fun s x => (evStep c s x).1) a) e).2 = [] :=
+  (Realized.RunningAt.of_runs hr).accepted hb hn ha pre e post he
 
 /-- The program premise supplies step typing for all the operands
 of the event, even when its row gets stuck. -/
@@ -419,8 +452,8 @@ theorem releasesMatch_at {tc : TypeCells Ty} {val : Valuation} {store : Store} {
 /-- Each concrete release corresponds to the static location and type
 at the same index. Selection is in the store left by the row. Only the
 walk equality requires that the selected place hold an owned value. -/
-theorem releaseAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
-    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ctl : Control P}
+theorem Realized.RunningAt.release {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
+    {fn j : Nat} (hr : R.RunningAt m st f fn j) {store : Store} {evs : List RowEvent} {ctl : Control P}
     {rel : List (Place × (Owned → List ObjId))} (hres : R.result m st f = .ok store evs ctl)
     (hc : ctl.exitReleases = some rel) {b : Body Ty} {node : Node Ty}
     {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a) :
@@ -429,9 +462,9 @@ theorem releaseAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} 
         concretizesB R.tc (R.val m f) store f.act l q = true ∧
         ∀ v, store.get? q = some (.owned v) → w v = releaseWalk R.tc t v := by
   intro k q w hk
-  have hreal := realizes_of_runs hr
+  have hreal := hr.1
   obtain ⟨_, ⟨s, hrun⟩, hnode⟩ := hr
-  obtain ⟨fn', j', hfj, hrz⟩ := realizes_at hreal hrun
+  obtain ⟨fn', j', hfj, hrz⟩ := realizes_at hreal hrun (fun _ => rfl)
   rw [hnode] at hfj
   simp only [Option.some.injEq, Prod.mk.injEq] at hfj
   obtain ⟨rfl, rfl⟩ := hfj
@@ -460,6 +493,17 @@ theorem releaseAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} 
   subst hcq
   exact ⟨l, t, hl, hsel, hw⟩
 
+theorem releaseAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
+    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ctl : Control P}
+    {rel : List (Place × (Owned → List ObjId))} (hres : R.result m st f = .ok store evs ctl)
+    (hc : ctl.exitReleases = some rel) {b : Body Ty} {node : Node Ty}
+    {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a) :
+    ∀ (k : Nat) (q : Place) (w : Owned → List ObjId), rel[k]? = some (q, w) →
+      ∃ l t, (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1[k]? = some (l, t) ∧
+        concretizesB R.tc (R.val m f) store f.act l q = true ∧
+        ∀ v, store.get? q = some (.owned v) → w v = releaseWalk R.tc t v :=
+  (Realized.RunningAt.of_runs hr).release hres hc hb hn ha
+
 /-- STOR-3, line 6, on an edge: each release a realized scope exit or self-tail transfer carries
 walks the value it releases by the derived walk of the type of the node's
 release at its index, the second conjunct of `ReleaseWalkOrder`. -/
@@ -480,11 +524,13 @@ theorem releaseWalkOrder_edges {R : Realized C P Ty} {m : Machine P} {st : Stran
 /-- OWN-1 and OWN-17: every binding the judgment holds live on entry to a
 node is an own-mode binding of the body (`nodeFormed`), which the frame
 invariant fits to its type, so it holds a value. -/
-theorem consumedNotReused_of_framesAgree (hF : FramesAgree) : ConsumedNotReused := by
-  intro C P Ty _ _ R m st f fn j hr a x ha hx
-  obtain ⟨c, st0, node, hat⟩ := nodeAt_running hr
+theorem Realized.RunningAt.held {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
+    {fn j : Nat} (hr : R.RunningAt m st f fn j) (frames : R.AllAgree m)
+    (a : AState Ty) (x : String) (ha : R.stateAt fn j = some a) (hx : x ∈ a.live) :
+    m.store.holds (Place.binding f.act x) = true := by
+  obtain ⟨c, st0, node, hat⟩ := hr.node
   have hformed := nodeFormed_of_programFormed (by
-    have h := realizes_of_runs hr
+    have h := hr.1
     unfold RealizesOn at h
     exact h.2.1) hat
   obtain ⟨b, hb, hs, _, rfl⟩ := nodeAt?_some hat
@@ -502,12 +548,16 @@ theorem consumedNotReused_of_framesAgree (hF : FramesAgree) : ConsumedNotReused 
     obtain ⟨t, md⟩ := d
     simp [hd] at hown
     subst hown
-    have hag := frameAgrees_running hF hr hb ha
+    have hag := hr.agrees frames hb ha
     unfold frameAgrees fitsIn liveFit at hag
     simp only [Bool.and_eq_true, List.all_eq_true] at hag
     have hfit := hag.1.1.1.1 x hx
     simp only [hd] at hfit
     exact holds_of_holdsFitExcept_nil hfit
+
+theorem consumedNotReused_of_framesAgree (hF : FramesAgree) : ConsumedNotReused := by
+  intro C P Ty _ _ R m st f fn j hr
+  exact (Realized.RunningAt.of_runs hr).held (hF C P Ty R m hr.1)
 
 /-- REF-2, line 3: every place a reference the judgment holds valid selects
 exists, by the frame invariant's clause on valid references. -/
