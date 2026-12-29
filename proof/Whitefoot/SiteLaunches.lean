@@ -13,10 +13,10 @@ evaluates it begins (`OffsetsSeen`), by the time the run stands where it makes
 the access (`standsAt`), so an offset an iteration computes has
 the value that iteration gives it, and not one the launch would. An offset that
 the formation of an outer reference captured has the value it had at that
-formation, and one of a target a loop's header gave a variable the value it had
-at the last arrival there: both are what an execution to the launching machine
-leaves (`Ledger`, `launchOffset`), whatever the store holds since. A current
-target is what the variable referred to at that arrival (`headerTarget`).
+formation. A header outside the member gives its last selection at launch
+(`launchOffset`, `headerTarget`). A header within the member gives its
+offsets at the last arrival in the solo run. A private unknown tail is
+covered by its known prefix in the launch store.
 
 A site inside a member of another is launched by a frame whose activation holds
 none of the bindings declared outside that member. A place names a binding by
@@ -141,13 +141,12 @@ structure MemberStarts (m₀ : Machine SourcePt) (f : Frame SourcePt) (k : Nat) 
   member : ∃ key : MemberKey, (y, key) ∈ start.members ∧ (y, key) ∉ m₀.members ∧ key.taken = true ∧ key.index = k
 
 /-- Whether strand `y` stands, in a member's own statements, at the beginning of
-the statement at `here` of function `fn`. A frame above a callee's is no part of
-the member's own statements. -/
+the statement at `here` of function `fn`. Pending work can already have
+the next position on the stack before its row is ready to run. -/
 def standsAt (y : StrandId) (fn : String) (here : SPos) (u : Machine SourcePt) : Bool :=
-  match u.strand? y with
-  | some st => st.frames.all (·.point.caller.isSome) && st.frames.head?.any fun g =>
-      g.point.fn == fn && g.point.pos == here && g.point.phase == 0
-  | none => false
+  (rowFrame? u (.strand y)).any fun g =>
+    g.point.fn == fn && g.point.pos == here && g.point.phase == 0 &&
+      (u.strand? y).any fun st => st.frames.all (·.point.caller.isSome)
 
 /-- The value of an offset of a place of function `fn` that strand `y` reads at
 a machine: a literal's own, or, where the strand's member stands at the
@@ -171,26 +170,37 @@ def seenAt (y : StrandId) (fn : String) (os : List SiteOffset) (u : Machine Sour
     List (Option Nat) :=
   os.zipIdx.map fun (o, i) => (offsetAt y fn u o).or (seen[i]?.join)
 
-/-- Strand `y`, run alone from a machine, reaches another, and `seen` is what it
-read last of each offset on the way [PAR-1, PAR-2]. -/
-inductive OffsetsSeen (y : StrandId) (fn : String) (os : List SiteOffset) (start : Machine SourcePt) :
-    Machine SourcePt → List (Option Nat) → Prop
-  | start : OffsetsSeen y fn os start start (seenAt y fn os start [])
-  | step {u u' : Machine SourcePt} {seen : List (Option Nat)} :
-      OffsetsSeen y fn os start u seen → stepBy c env.solo u y = some u' →
-      OffsetsSeen y fn os start u' (seenAt y fn os u' seen)
+/-- Follow the member's own header arrivals on the very same solo prefix
+as its statement reads. The launch hands the new activation its references. -/
+inductive OffsetsSeen (y : StrandId) (fn : String) (os : List SiteOffset) (start : Machine SourcePt)
+    (initial : Ledger) : Machine SourcePt → List (Option Nat) → Ledger → Prop
+  | start : OffsetsSeen y fn os start initial start (seenAt y fn os start []) initial
+  | step {u u' : Machine SourcePt} {seen : List (Option Nat)} {L : Ledger} :
+      OffsetsSeen y fn os start initial u seen L → stepBy c env.solo u y = some u' →
+      OffsetsSeen y fn os start initial u' (seenAt y fn os u' seen)
+        (L.step c.code.base.params c.code.base.source u (.strand y) u')
+
+/-- A plain loop's first statement passes the header itself. Include this
+arrival before the row binds anything, just as at a launch. The trace
+continues from the original ledger, advancing once for each actual step. -/
+def memberOffset (prm : RowParams) (src : Source) (u : Machine SourcePt) (L : Ledger)
+    (y : StrandId) (seen : List (Option Nat)) (i : Nat) (o : SiteOffset) : Option Nat :=
+  if o.isRead then seen[i]?.join else do
+    let g ← rowFrame? u (.strand y)
+    launchOffset (L.atLaunch prm src g) (y, 0) o
 
 /-- The values the symbols of a place may have for member `k` of the site
 launched at `m₀`, where its own run makes the access: the run stands at the
-access's statement, an offset the member reads has the value it read last, since
-a loop inside the member reads it again in its next iteration, and any other has
-that of the launch (`launchOffset`). -/
+access's statement. Only values already fixed at launch use its ledger. -/
 def SiteValue (m₀ : Machine SourcePt) (f : Frame SourcePt) (k : Nat) (q : SitePlace) (v : Valuation) : Prop :=
-  (∀ i o, q.offsets[i]? = some o → o.isRead = false →
+  (∀ i o, q.offsets[i]? = some o → q.localOffset o = false →
     launchOffset (launchLedger c env m₀ f) f.act o = some (v (.at i))) ∧
   ∃ y start u seen, MemberStarts c env m₀ f k y start ∧
-    OffsetsSeen c env y q.fn q.offsets start u seen ∧ standsAt y q.fn q.here u = true ∧
-    ∀ i o, q.offsets[i]? = some o → o.isRead = true → seen[i]? = some (some (v (.at i)))
+    ∃ L, OffsetsSeen c env y q.fn q.offsets start
+      ((ledgerAt c env m₀).step c.code.base.params c.code.base.source m₀ (.strand f.act.1) start) u seen L ∧
+      standsAt y q.fn q.here u = true ∧
+      ∀ i o, q.offsets[i]? = some o → q.localOffset o = true →
+        memberOffset c.code.base.params c.code.base.source u L y seen i o = some (v (.at i))
 
 end Values
 
@@ -295,7 +305,7 @@ theorem siteCode_separatesAsOwn7 (c : Started SiteCode) (env : Env) :
   · rename_i apart
     rcases Bool.or_eq_true_iff.mp apart with apart | never
     · unfold separatedBy at apart
-      exact .inr (beq_iff_eq.mp apart)
+      exact .inr (beq_iff_eq.mp (Bool.and_eq_true_iff.mp apart).1)
     · exact .inl never
   · cases says
 
@@ -322,6 +332,30 @@ theorem kept_duringCall : ∀ ss : List (StepR String), ss.all isKept = true →
       exact (Bool.and_eq_true_iff.mp h).2
     show s :: stepsDuringCall (t :: ss) = s :: t :: ss
     rw [kept_duringCall (t :: ss) rest]
+
+/-- For a private current target, following its relative suffix stays
+under the prefix the view selects. The target can differ in each run.
+The enclosure premise is the cover check of `Loc.targetHeld` [REF-1]. -/
+theorem SitePlace.privateSelection {p : SitePlace} {t : CurrentTarget} {v : Valuation}
+    {st : Store} {act : ActId} {targets : Nat × String → Option Sel} {base result : Sel}
+    (current : p.current = some t) (inside : p.localHeader t.loop = true)
+    (kept : p.place.steps.all isKept = true)
+    (bound : locSelects siteCells v st act (.cover p.place (0, targetName t.loop t.holder) [] false)
+      base.places base.base? = true)
+    (resolved : StepR.deref ∉ t.steps) (walk : stepsFrom siteCells v st base t.steps = some result)
+    {x : Place} (selected : x ∈ result.places) :
+    ∃ s, p.loc.duringCall.select siteCells v st act targets = some s ∧
+      ∃ y ∈ s.reach, y.covers x = true := by
+  have under := RowComparison.encloses_steps resolved walk (Joins.cover_iff.mp bound)
+  have reaches := (under.1 x selected).reach
+  have eq : p.loc.duringCall = .path p.place := by
+    simp [SitePlace.loc, current, inside, Loc.duringCall, RPlace.duringCall, kept_duringCall _ kept]
+  rw [eq]
+  cases h : concretize siteCells v st act p.place with
+  | none => rw [h] at reaches; simp [ovReach] at reaches
+  | some s =>
+    rw [h] at reaches
+    exact ⟨s, h, reaches⟩
 
 /-- A place of field, element and range steps is during a call what it is before. -/
 theorem SitePlace.loc_duringCall {p : SitePlace} (h : p.current = none ∧ p.place.steps.all isKept = true) :
@@ -373,8 +407,8 @@ number for two members of one launch. -/
 theorem SiteValue.same {c : Started SiteCode} {env : Env} {m₀ : Machine SourcePt} {f : Frame SourcePt} {k k' : Nat}
     {p q : SitePlace} {v v' : Valuation} (first : SiteValue c env m₀ f k p v) (second : SiteValue c env m₀ f k' q v')
     {i j : Nat} {o : SiteOffset} (left : p.offsets[i]? = some o) (right : q.offsets[j]? = some o)
-    (given : o.isRead = false) : v (.at i) = v' (.at j) :=
-  Option.some.inj ((first.1 i o left given).symm.trans (second.1 j o right given))
+    (given : p.localOffset o = false ∧ q.localOffset o = false) : v (.at i) = v' (.at j) :=
+  Option.some.inj ((first.1 i o left given.1).symm.trans (second.1 j o right given.2))
 
 /-- Two places of a launched site below two reference parameters whose paths the
 function's row names, one by a write (`rowSeparates`), are apart where they
@@ -555,14 +589,15 @@ the value it reads of the offset: the element an access reaches is the one the
 view names where the offset has that value (`OffsetsSeen`). -/
 theorem withSteps_element {Q : Type} {prm : RowParams} {src : Source} {act : ActId} {scope : List (String × String)}
     {fuel : Nat} {b : KeyedPlace} {s a : Tree} {o e : Tok} {rest : List Tree} {k : KeyedPlace → Row Q}
-    (form : s.kids = [.leaf o, a, .leaf e]) (cell : prm.subscript src s = some directSubscript) :
+    (form : s.kids = [.leaf o, a, .leaf e]) (integer : prm.key src s = none)
+    (cell : prm.subscript src s = some directSubscript) :
     withSteps prm src act scope (fuel + 1) b (s :: rest) k =
       withAtom prm src act scope fuel a fun h =>
         match h with
         | .owned (.int 64 false i) =>
           withSteps prm src act scope fuel (b.below (Layout.slotPath i.toNat)) rest k
         | _ => .outside "a subscript offset that is no u64" := by
-  simp only [withSteps, form, cell]
+  simp only [withSteps, form, integer, cell]
   rfl
 
 -- The axioms the theorems depend on, printed where they are built.

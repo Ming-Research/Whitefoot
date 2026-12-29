@@ -136,7 +136,7 @@ theorem Here.occupied_near (H : Here d pre e post s prior) {a : AState Ty}
   obtain ⟨_, _, _, operand⟩ := x.positions.2 _ _ _ ev
   obtain ⟨sel, _, mem, fresh, _⟩ := operand p hp
   obtain ⟨T0, hT0⟩ := root_typed ty
-  have nf : x.access.place.root.isFrozen = false := Realized.unfrozen_of_type hT0
+  have nf : x.access.place.root.isFrozen = false := SeqRun.unfrozen_of_type hT0
   have fresh := H.fresh_closed refs (restricts.back ready) fresh mem nf
   have nl : RowEdit.lengthPlace d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = false := by
     refine Bool.eq_false_iff.mpr fun len => ?_

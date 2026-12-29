@@ -5,6 +5,10 @@ import Whitefoot.CallProof.MemberWalk
 
 namespace Kernel.CallProof
 
+attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
+attribute [local reducible] Frame.readAct
+
 open Joins RowComparison
 
 variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]

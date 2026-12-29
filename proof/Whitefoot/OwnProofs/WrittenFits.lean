@@ -21,7 +21,7 @@ theorem not_proper {c q : Place} (h : Protected c q) : machineRel.properPrefix c
   exact h c (ov_covers_iff.mpr ⟨yes.1.1.symm, yes.2⟩) yes.1.2 (ov_covers_refl c)
 
 variable {C P Ty : Type} [DecidableEq Ty] [Code C P]
-variable {R : Realized C P Ty} {m₀ m₁ n : Machine P} {s : StrandId} {st st₀ : Strand P} {f g₀ : Frame P}
+variable {R : SeqRun C P Ty} {m₀ m₁ n : Machine P} {s : StrandId} {st st₀ : Strand P} {f g₀ : Frame P}
 
 /-- The places of a reference passed for a parameter the callee's row writes
 hold values of the parameter's type when the call begins and when its last row
@@ -35,8 +35,8 @@ theorem written_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store :
     (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
     (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
     (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b)
-    (path : DirectPath R.code R.env s st₀.frames.length m₁ n) (reach : R.Reached n)
-    (run : RunningFrame R.code R.env n s st f) (res : R.result n st f = .ok store evs (.ret out))
+    (path : RunDirectPath R s st₀.frames.length m₁ n) (reach : R.Reached n)
+    (run : R.Running n s st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = (g₀.origin, (m₀.counts g₀.origin).acts))
     {x : String} {t : Ty} {v : Held} {ts : List Place}
     (param : (x, t, BindMode.ref) ∈ b.params) (passed : (entryName x, v) ∈ args)
@@ -60,8 +60,8 @@ theorem written_held {callers : List (Frame P)} {fn' j' : Nat} {store₀ store :
     (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
     (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
     (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b)
-    (path : DirectPath R.code R.env s st₀.frames.length m₁ n) (reach : R.Reached n)
-    (run : RunningFrame R.code R.env n s st f) (res : R.result n st f = .ok store evs (.ret out))
+    (path : RunDirectPath R s st₀.frames.length m₁ n) (reach : R.Reached n)
+    (run : R.Running n s st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = (g₀.origin, (m₀.counts g₀.origin).acts))
     {x : String} {t : Ty} {v : Held} {ts : List Place}
     (param : (x, t, BindMode.ref) ∈ b.params) (passed : (entryName x, v) ∈ args)
@@ -90,8 +90,8 @@ theorem written_above {callers : List (Frame P)} {fn' j' : Nat} {store₀ store 
     (point : R.nodeOf g₀.point = some (fn', j')) (caller : R.prog[fn']? = some b')
     (node : b'.nodes[j']? = some node') (last : node'.evs.getLast? = some e)
     (called : e.callee = some (callee, writes)) (body : R.prog[callee]? = some b)
-    (path : DirectPath R.code R.env s st₀.frames.length m₁ n) (reach : R.Reached n)
-    (run : RunningFrame R.code R.env n s st f) (res : R.result n st f = .ok store evs (.ret out))
+    (path : RunDirectPath R s st₀.frames.length m₁ n) (reach : R.Reached n)
+    (run : R.Running n s st f) (res : R.result n st f = .ok store evs (.ret out))
     (ours : f.act = (g₀.origin, (m₀.counts g₀.origin).acts))
     {x : String} {t : Ty} {v : Held} {ts : List Place}
     (param : (x, t, BindMode.ref) ∈ b.params) (passed : (entryName x, v) ∈ args)

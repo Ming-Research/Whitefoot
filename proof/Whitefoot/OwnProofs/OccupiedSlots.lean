@@ -828,7 +828,7 @@ open OccupiedSlots in
 /-- Every successful selection of an in-bounds subscript in a first
 event holds a value, including through a reference [WIN-1]. -/
 theorem noHoleObserved_of_framesAgree (frames : FramesAgree) (ready : FirstEventReady) :
-    NoHoleObserved := by
+    SeqRun.NoHoleObserved := by
   intro C P Ty _ _ R m st f fn j hr b node hb hn ev hev p hp base u i eq bounds variants ht parts sel hs q hq
   have last : p.steps.getLast? = some (.index u i) := by
     rw [eq]
@@ -848,7 +848,7 @@ theorem noHoleObserved_of_framesAgree (frames : FramesAgree) (ready : FirstEvent
   obtain ⟨prem, ⟨s, run⟩, point⟩ := hr
   obtain ⟨real, proves, reached, _, _, constants, _⟩ := prem
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := real
-  obtain ⟨k, le, fit, nderef⟩ := start frame (constantsHeld_reached constants reached)
+  obtain ⟨k, le, fit, nderef⟩ := start frame (reached.constantsHeld constants)
     (List.mem_of_getElem? hb) place root nonempty typed
   have all := follow law (proves m (Or.inr ⟨trivial, rfl⟩) s st f fn j run point _ (KeyVals.refl _)) last bounds variants parts typed
     fit nderef (p.steps.length - k) (by omega)

@@ -329,7 +329,7 @@ def rowReadAt (R : Realized C P T) (at_ : Nat × Nat) (s : StrandId) (n N : Nat)
 
 /-- `RowRead` holds where the test does. -/
 theorem row_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : StrandId} {n N : Nat} {κ : Kind T}
-    {taken : Bool} (reached : R.Reached m)
+    {taken : Bool} (reached : R.run.Reached m)
     (named : programPlacesNamed R.tc R.pr R.prog = true) (ok : rowReadAt R at_ s n N κ taken m = true) :
     ∃ d : RowSite P T, d.entry = m.store ∧ (d.fn, d.j) = at_ ∧ RowRead d κ taken := by
   unfold rowReadAt at ok
@@ -360,8 +360,12 @@ theorem row_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : St
   simp only [Bool.and_eq_true] at ok
   obtain ⟨⟨⟨⟨point, ends⟩, plain⟩, took⟩, ok⟩ := ok
   have point : R.nodeOf f.point = some at_ := of_decide_eq_true point
-  have running : RunningFrame R.code R.env m s st f := ⟨reached.2.2.1, live, look, none_, run, fs, frames⟩
+  have running : R.run.Running m s st f :=
+    Realized.run_running.mpr ⟨Realized.run_at.mp reached.2.2.1, live, look, none_, run, fs, frames⟩
   obtain ⟨fn, j, b, node', input, point', body, atNode, state⟩ := RowPart.node_of reached running
+  change R.nodeOf f.point = some (fn, j) at point'
+  change R.prog[fn]? = some b at body
+  change R.stateAt fn j = some input at state
   rw [point] at point'
   obtain rfl := Option.some.inj point'
   have there : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, input, node') := by
@@ -391,9 +395,9 @@ theorem row_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : St
   obtain ⟨path, count⟩ := cutAt_path cutHere
   obtain ⟨callers, top⟩ := running.2.2.2.2.2
   let d : RowPart C P T := {
-    R, m, strand := s, st, f, fn, j, b, node := node', input, row := row', store := u, events := acc, reached, running,
+    R := R.run, m, strand := s, st, f, fn, j, b, node := node', input, row := row', store := u, events := acc, reached, running,
     point, body, atNode, state, path
-    attempts := attempts_of_realized R reached running point there exec fun _ _ _ at_ _ claim => by
+    attempts := attempts_of_realized R.run reached running point there exec fun _ _ _ at_ _ claim => by
       obtain ⟨y, mem, eq⟩ := List.mem_filterMap.mp (List.mem_of_getElem? at_)
       cases y with
       | access z v =>
@@ -401,10 +405,10 @@ theorem row_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : St
         rw [claimless _ _ mem] at claim
         cases claim
       | refBind => cases eq
-    agrees := (SharesKept.agrees_top (allAgree_of_agreeing returnAgrees R m reached).agree running top point body
+    agrees := (SharesKept.agrees_top (allAgree_of_agreeing returnAgrees R.run m reached).agree running top point body
       state).1
-    shared := Realized.shares_of_running (allAgree_of_agreeing returnAgrees R m reached).share running point body state
-    history := allAgree_of_agreeing returnAgrees R m reached }
+    shared := SeqRun.shares_of_running (allAgree_of_agreeing returnAgrees R.run m reached).share running point body state
+    history := allAgree_of_agreeing returnAgrees R.run m reached }
   have made : d.made = n := count
   cases starts : row'.attempt st.reach with
   | finish => rw [starts] at ok; cases ok
@@ -485,7 +489,7 @@ def guardReadAt (R : Realized C P T) (at_ : Nat × Nat) (s : StrandId) (n : Nat)
 
 /-- `GuardRead` holds where the test does. -/
 theorem guard_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : StrandId} {n : Nat} {κ : Kind T}
-    (reached : R.Reached m)
+    (reached : R.run.Reached m)
     (named : programPlacesNamed R.tc R.pr R.prog = true) (ok : guardReadAt R at_ s n κ m = true) :
     ∃ d : RowSite P T, d.entry = m.store ∧ (d.fn, d.j) = at_ ∧ GuardRead d κ := by
   unfold guardReadAt at ok
@@ -523,7 +527,10 @@ theorem guard_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : 
   obtain ⟨⟨point, plain⟩, ok⟩ := ok
   have point : R.nodeOf f.point = some at_ := of_decide_eq_true point
   obtain ⟨fn, j, b, node', a, G, x, p, guard, _, point', body, atNode, state, only, agree, shared, bound⟩ :=
-    GuardReads.waiting_at reached live look none_ mode words others frames
+    GuardReads.waiting_at reached live Realized.run_calm look none_ mode words others frames
+  change R.nodeOf f.point = some (fn, j) at point'
+  change R.prog[fn]? = some b at body
+  change R.stateAt fn j = some a at state
   rw [point] at point'
   obtain rfl := Option.some.inj point'
   have there : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, a, node') := by
@@ -550,7 +557,7 @@ theorem guard_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : 
       point := point
       body := body
       atNode := there
-      constants := constantsHeld_reached reached.2.2.2.1 reached.2.2.1
+      constants := reached.2.2.1.constantsHeld reached.2.2.2.1
       agrees := agree
       shared := ⟨G, shared⟩ },
     x, p, guard, h.held o, sa, q, v, only, bound, plainRefs_kinded plain, List.mem_of_getElem? index,

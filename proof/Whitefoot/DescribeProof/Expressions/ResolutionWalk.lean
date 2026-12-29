@@ -50,7 +50,7 @@ theorem prefix_open {Q : Type} {r : StrandReach} {start row : Row Q} {s u : Stor
 
 /-- The references a prefix of reads finds in whole bindings are valid at
 the entry of the node, for any of the statement's handles. -/
-theorem resolution_prefix (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
+theorem resolution_prefix (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     {n : String} {p : RPlace Ty} {guard : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n p guard])
@@ -111,7 +111,7 @@ theorem resolution_again {r : StrandReach} {start row : Row SourcePt} {s u : Sto
 the same records for this handle, after those of the handles before it.
 Recover validity at the waiting frame from the holder at each cut of the
 entry row. -/
-theorem resolution_walk {D : Type} [Code D SourcePt] (d : RowPart D SourcePt Ty) (headers : HeadersMatchTheirStatements d.R)
+theorem resolution_walk {D : Type} [Code D SourcePt] (d : RowPart D SourcePt Ty) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     {n : String} {p : RPlace Ty} {guard : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n p guard])

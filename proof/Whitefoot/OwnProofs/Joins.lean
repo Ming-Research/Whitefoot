@@ -2853,7 +2853,7 @@ end Joins
 still has a witness in the valid destination holder. Rebinding at a
 loop header gives captured indices fresh symbols. -/
 def EdgeKeepsSelectors : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (fn j k : Nat) (b : Body Ty)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (fn j k : Nat) (b : Body Ty)
     (node : Node Ty) (o a : AState Ty) (x : Holder Ty),
     accepted R.tc R.pr R.prog = true → programFormed R.tc R.pr R.prog = true → R.prog[fn]? = some b →
     b.nodes[j]? = some node → (k ∈ node.succ ∨ node.back = some k) → R.outAt fn j = some o →

@@ -19,6 +19,10 @@ for the statements of `RowCover.lean`.
 -/
 
 namespace Kernel
+attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
+attribute [local reducible] Frame.readAct
+
 namespace CallProof
 
 open Joins RowComparison StrandLocal
@@ -149,7 +153,7 @@ theorem RowPremises.base_cause (R : RowPremises prog c r env ms p)
       obtain ⟨b, act', named⟩ := held.owed _ (by rw [owes]; exact List.mem_cons_self)
       obtain rfl : x = b := Option.some.inj (act.symm.trans act')
       exact (R.own_earlier tp no named passed).elim
-    | copied b i _ owes mode => exact (passed.1 ⟨b, i, rfl⟩).elim
+    | copied b i _ owes mode _ _ => exact (passed.1 ⟨b, i, rfl⟩).elim
     | reduced owes mode mem here _ =>
       -- The reduction supplies a row entry in the store at the join.
       obtain ⟨f, rest, frames, is⟩ := actor_frame owes act

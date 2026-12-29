@@ -1008,14 +1008,14 @@ end Quiet
 /-! ## The row -/
 
 section
-variable {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
+variable {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P}
   {s t : StrandId} {st other : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
   {evs : List RowEvent} {ctl : Control P}
 
 /-- A row keeps every range reference well formed, those a self-tail transfer passes too, and
 moves no object's state away whole: it takes values from bindings of its
 activation and from slots of a window. -/
-theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)
+theorem row_keeps (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
     (frames : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) :
     rangesWellFormed store = true ∧
       (∀ entry args dests n, ctl = .call entry args dests n →
@@ -1047,8 +1047,8 @@ theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.en
   let d : RowDone C P Ty := StepRowContext.done
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs, ctl
       reached := reach, running := run, point, body, atNode, state
-      out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res
-      agrees, shared := Realized.shares_of_running share run point body state, history }
+      out := SeqRun.outAt_of (R := R) body (pass.atNode lt).after, result := res
+      agrees, shared := SeqRun.shares_of_running share run point body state, history }
   have ranges : rangesWellFormed store = true :=
     ExitOthers.rangesWellFormed_of_frameAgrees
       (rowEventsAgreeShared C P Ty R m s st f fn j b node a _ store evs ctl reach run point body atNode
@@ -1075,7 +1075,7 @@ theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.en
       simp [Place.below] at path
 
 /-- The control of a realized row is one the machine has a step for. -/
-theorem row_realizable (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem row_realizable (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok store evs ctl) : (ctl.realizable || ctl.concurrent) = true := by
   obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
   unfold Realized.result at res
@@ -1101,7 +1101,7 @@ theorem share_own {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeM
 
 /-- A row's records and the store it leaves are quiet where the row leaves the
 activations `Z` names and its records are apart from the roots it names. -/
-theorem row_apart (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)
+theorem row_apart (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
     (frames : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) {Z : Root → Prop}
     (acts : ∀ b x, Z (.binding b x) → (b ∈ store.acts ↔ b ∈ m.store.acts)) (records : ∀ ev ∈ evs, ExitSeparate.RowApart Z ev) :
     Quiet Z m (m.afterRow st.id store evs) := by
@@ -1196,7 +1196,7 @@ its row and the control after it are (`row`), a completed statement's strand and
 states are none of them (`completes`), nor the bindings a join ends or writes
 (`joins`), nor the place of a host's outcome (`resumes`). -/
 theorem step_apart (hfrom : R.StepFrom m s st m') (pending : st.pending = []) {Z : Root → Prop}
-    (row : ∀ f callers store evs ctl, RunningFrame R.code R.env m s st f → st.frames = f :: callers →
+    (row : ∀ f callers store evs ctl, R.Running m s st f → st.frames = f :: callers →
       R.result m st f = .ok store evs ctl →
       Quiet Z m (m.afterRow st.id store evs) ∧ Quiet.Unread Z (m.afterRow st.id store evs) f callers ctl)
     (completes : (∀ b x, b.1 = s → ¬ Z (.binding b x)) ∧ ∀ o ∈ st.holding, ¬ Z (.state o))
@@ -1221,7 +1221,7 @@ theorem step_apart (hfrom : R.StepFrom m s st m') (pending : st.pending = []) {Z
     cases frames : st.frames with
     | nil => simp [frames] at step
     | cons f callers =>
-      have run : RunningFrame R.code R.env m s st f :=
+      have run : R.Running m s st f :=
         ⟨reach.2.2.1, live, found, pending, mode, callers, frames⟩
       cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
       | stuck why => simp [frames, res] at step

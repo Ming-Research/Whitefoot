@@ -527,7 +527,7 @@ theorem filled_constant (d : RowContext C P Ty) {q : Place} {c : String} (root :
     simp [RowEdit.storageAt, RowEdit.addressTy, proot, hu]
   | some u =>
     refine filled_of_fit (z := ⟨.constant c, []⟩) (U := u) (L := []) ?_
-      (constantsHeld_fit (constantsHeld_reached d.reached.2.2.2.1 d.reached.2.2.1) hu) (by simp)
+      (constantsHeld_fit (d.reached.2.2.1.constantsHeld d.reached.2.2.2.1) hu) (by simp)
       (ov_covers_iff.mpr ⟨root, List.nil_prefix⟩) ?_ occ
     · simp [RowEdit.addressTy, hu, RowEdit.route]
     · intro eq
@@ -541,7 +541,7 @@ theorem filled_frozen (d : RowContext C P Ty) {s : Store} {q : Place} (frozen : 
   · exact filled _ _
   apply slotFilled_none
   cases hp : p.root with
-  | frozen o => simp [RowEdit.storageAt, RowEdit.addressTy, hp, Realized.rootTy, stackRootTy]
+  | frozen o => simp [RowEdit.storageAt, RowEdit.addressTy, hp, SeqRun.rootTy, stackRootTy]
   | _ =>
     have frozen : p.root.isFrozen = true := frozen
     rw [hp] at frozen

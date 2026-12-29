@@ -1,6 +1,6 @@
 import Fixtures.RowActsInstances
 import Whitefoot.OwnProofs.Consequences
-import Whitefoot.OwnProofs.CountedRuns
+import Whitefoot.OwnProofs.MemberConclusions
 import Whitefoot.SafetyProof
 import Whitefoot.SecondCaseBodies
 
@@ -223,23 +223,22 @@ def refusedWith (done : List (Act nested) → List (Act nested)) : Option Nat :=
 /-! ## Validity from chapter 7's judgment
 
 The frame invariant is proved, so what the judgment holds valid on entry to a
-node is valid at the machine that runs the node's row. -/
-
-theorem framesAgree : FramesAgree := framesAgree_of_agreeing returnAgrees
+node is valid at the machine that runs the node's row, up to the first taken
+launch. -/
 
 theorem valid_of_static {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env}
     {start : EntryStart} {received : start.Formed} (accepts : R.Accepts src)
     (h : OwnershipPremises w src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {fn j : Nat}
-    (run : RunningFrame (R.started src start received) env m s st f) (node : w.nodeOf f.point = some (fn, j))
+    (run : OrderedFrame (R.started src start received) env m s st f) (node : w.nodeOf f.point = some (fn, j))
     {an : Analysis R.BodyTy} (here : (w.realized src env start received).analysis fn = some an) {r : String}
-    (valid : staticValid an j r = true) : refValid m.trace (.binding f.act r) = true :=
-  staticValidityIsRefValid_of_framesAgree framesAgree (Started SiteCode) SourcePt R.BodyTy
+    (valid : staticValid an j r = true) : refValid m.trace (.binding f.readAct r) = true :=
+  staticValidityIsRefValid (Started SiteCode) SourcePt R.BodyTy
     (w.realized src env start received) m st f fn j
     ⟨premises_of_realizes (R := w.realized src env start received) (codeRealizes accepts h free) (h.holds free) h.constants
       (h.handles free) (h.quiet free) (h.walks free) (h.starts free) h.waits (h.contents free) (h.frozen free)
-      (h.types free) h.literals m run.1 (free m run.1), ⟨s, run⟩, node⟩ an r here valid
+      (h.types free) h.literals m ⟨run.1.1, run.2⟩ (free m run.1.1), ⟨s, run.1⟩, node⟩ an r here valid
 
 /-! ## The roots an edge reads, against chapter 7's state at its node -/
 

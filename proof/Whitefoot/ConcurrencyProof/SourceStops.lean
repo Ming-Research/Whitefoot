@@ -380,11 +380,13 @@ private theorem produced {s : StrandId} (h : produceStep env m s = some n) (hm :
 that led there are. Nothing is asked of a row it would run next. -/
 theorem settled_of_past (entry : G (Code.entry c)) (reach : Reaches c env (Machine.start c) m)
     (rows : ∀ u, StrictlyBefore c env m u → RowsSettledAt c env G u) : m.SettledIn G := by
-  refine reaches_invariant_past (c := c) (env := env) (on := RowsSettledAt c env G) (Machine.SettledIn G) ?_ ?_ reach rows
-  · intro st hst
+  refine reaches_invariant (fun u => Reaches c env u m → u.SettledIn G) ?_ ?_ reach (.refl _)
+  · intro _ st hst
     obtain rfl := List.mem_singleton.mp hst
     exact ⟨cons entry (fun _ mem => by cases mem), True.intro⟩
-  intro m n src reached here _ hm step
+  intro m n src reached earlier step rest
+  have hm := earlier (.step _ _ _ src step rest)
+  have here := rows m ⟨reached, n, src, step, rest⟩
   cases src with
   | terminate =>
     simp only [stepAt, terminateStep] at step
@@ -403,7 +405,7 @@ theorem settled_of_past (entry : G (Code.entry c)) (reach : Reaches c env (Machi
     simp only [stepBy, next] at step
     split at step
     · cases step
-      exact keep (own (here reached) reached next hm) rfl
+      exact keep (own here reached next hm) rfl
     · cases step
 
 /-- Every strand of a reached machine is settled, where the rows its strands

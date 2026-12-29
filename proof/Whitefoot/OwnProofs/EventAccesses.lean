@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.EntryWrites
+import Whitefoot.OwnProofs.RunStops
 import Whitefoot.OwnProofs.EventPlaces
 
 /-!
@@ -31,7 +32,7 @@ abbrev accs (d : RowPart C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) : List (SAcces
 /-- What the proofs on the accesses of an event `e` read of the row: the
 premises of the statement, and the row's cut at the boundary before `e`. -/
 structure Inside (d : RowPart C P Ty) (pre post : List (Ev Ty)) (e : Ev Ty) where
-  headers : HeadersMatchTheirStatements d.R
+  headers : d.R.HeadersMatchTheirStatements
   named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true
   states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true
   split : d.node.evs = pre ++ e :: post
@@ -468,10 +469,10 @@ theorem word_goes {acc : Access} {value : Option Held} {kind : AccessKind} {h : 
   obtain ⟨t, address, names⟩ := any_witness typed
   have types : d.R.rootTy d.st.frames d.store = d.R.rootTy d.st.frames d.m.store := by
     funext r
-    cases r <;> simp only [Realized.rootTy, stackRootTy, roots]
+    cases r <;> simp only [SeqRun.rootTy, stackRootTy, roots]
   rw [types, RowOperands.addressTy_congr (roots q.root) rfl] at address
   rw [RowOperands.get_congr (roots q.root)] at get
-  have there := d.reached.known.words d.running.2.1 d.st (List.mem_of_find?_eq_some d.running.2.2.1) q o t get address
+  have there := d.reached.known.words d.running.1.2.2 d.running.2.1 d.st (List.mem_of_find?_eq_some d.running.2.2.1) q o t get address
     names
   rw [← roots] at there
   obtain ⟨v, here⟩ := Option.isSome_iff_exists.mp there

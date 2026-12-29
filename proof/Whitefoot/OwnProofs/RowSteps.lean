@@ -193,18 +193,18 @@ theorem PrefixHandleOrigins.transfer {C Ty : Type} [Code C P] [DecidableEq Ty]
     {s : StrandId} {st : Strand P} {f : Frame P} (run : RunningFrame R.code R.env m s st f)
     {n : Nat} {u : Store} (cut : rowStoreBefore R.code m st f n = some u)
     (A : ObjId → Ty → Prop)
-    (entry : ∀ p o t, RowEdit.handleHead R.tc m.store (R.rootTy st.frames m.store) p = some (o, t) → A o t)
-    (opened : ∀ i a, (i, ObjKind.shared, a) ∈ storedHandles R.tc (R.rootTy st.frames m.store) m.store →
+    (entry : ∀ p o t, RowEdit.handleHead R.tc m.store (stackRootTy R.prog R.nodeOf st.frames m.store) p = some (o, t) → A o t)
+    (opened : ∀ i a, (i, ObjKind.shared, a) ∈ storedHandles R.tc (stackRootTy R.prog R.nodeOf st.frames m.store) m.store →
       ∀ (q : Place) (o : ObjId) (t : Ty), q.root = .state i →
         RowEdit.handleHead R.tc m.store (fun r => if r = .state i then some a else none) q = some (o, t) → A o t)
     (nested : ∀ x t, A x t → ∀ v, m.store.root? (.frozen x) = some (.owned v) →
       ∀ l y e w, v.at? l = some (.handle y) → typeAtPath R.tc t v l = some e →
         R.tc.frozenType e = some w → A y w)
     {hs : List Place} {o : ObjId} {t : Ty}
-    (found : RowEdit.reachTy R.tc u (R.rootTy st.frames u) hs (.frozen o) = some t) : A o t := by
+    (found : RowEdit.reachTy R.tc u (stackRootTy R.prog R.nodeOf st.frames u) hs (.frozen o) = some t) : A o t := by
   refine RowEdit.reachTy_induction A ?_ ?_ found
   · intro q _ x a w get addr ty
-    have head : RowEdit.handleHead R.tc u (R.rootTy st.frames u) q = some (x, w) := by
+    have head : RowEdit.handleHead R.tc u (stackRootTy R.prog R.nodeOf st.frames u) q = some (x, w) := by
       simp [RowEdit.handleHead, get, addr, ty]
     rcases origins s st f run n u cut q x w head with ⟨p, h⟩ | ⟨i, b, root, _, _, named, h⟩
     · exact entry p x w h
@@ -1059,7 +1059,7 @@ theorem RowWhole.out (d : RowWhole C P Ty) : d.R.outAt d.fn d.j = some d.output 
   have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
   have eqi := Option.some.inj (Option.some.inj
     ((pass.atNode hj).before.symm.trans (Realized.ins_of_stateAt d.body d.state)))
-  have left := Realized.outAt_of (R := d.R) d.body (pass.atNode hj).after
+  have left := SeqRun.outAt_of (R := d.R) d.body (pass.atNode hj).after
   rw [left, d.output_after]
   simp only [Joins.output, eqi, d.atNode, Option.getD_some]
   exact congrArg some (Joins.passEvents_fst _ _ _)
@@ -1142,7 +1142,7 @@ private theorem StepRow.output_after :
   have hj := (List.getElem?_eq_some_iff.mp s.atNode).1
   have eqi := Option.some.inj (Option.some.inj
     ((pass.atNode hj).before.symm.trans (Realized.ins_of_stateAt s.body s.state)))
-  have eqo := Option.some.inj (s.out.symm.trans (Realized.outAt_of (R := s.R) s.body (pass.atNode hj).after))
+  have eqo := Option.some.inj (s.out.symm.trans (SeqRun.outAt_of (R := s.R) s.body (pass.atNode hj).after))
   have eq : s.output = (passEvents (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j) s.input s.node.evs).1 := by
     simpa only [Joins.output, eqi, s.atNode, Option.getD_some] using eqo
   exact eq.trans (Joins.passEvents_fst _ _ _)
@@ -1408,7 +1408,7 @@ end
 it takes, some of them still to prove. In particular, no invariant of all reached machines
 is assumed: the running frame's map of its target identities is a
 hypothesis of the statement, as are both invariants at the machines before
-the row, and `Realized.StepFrom` supplies them. The typed
+the row, and `SeqRun.StepFrom` supplies them. The typed
 position of each valid holder at the row's end is `RowHolds`'s, and the
 shape of what it selects `RowHeldFit`'s. -/
 theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTargetsFit)

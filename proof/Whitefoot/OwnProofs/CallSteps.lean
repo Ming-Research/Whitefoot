@@ -19,7 +19,7 @@ open StructuralRow (param_decl split_last single_not_range)
 variable {C P Ty : Type}
 
 section
-variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
+variable [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f g : Frame P} {fs : List (Frame P)}
   {store : Store} {evs : List RowEvent}
 
@@ -28,7 +28,7 @@ variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
 /-- The analysis's state after a node of a reached run's function keeps
 every location of a reference variable resolved, and none is the state an
 atomic statement opened under the name of an own-mode binding. -/
-private theorem Realized.ReachedOver.goodOut {now : Prop} {fn j : Nat} {b : Body Ty} {node : Node Ty} {o : AState Ty}
+private theorem SeqRun.ReachedOver.goodOut {now : Prop} {fn j : Nat} {b : Body Ty} {node : Node Ty} {o : AState Ty}
     {name : String} {t : Ty}
     {K : Machine P → Prop} (h : R.ReachedOver now K m) (hb : R.prog[fn]? = some b) (decl : b.decl? name = some (t, .own))
     (hn : b.nodes[j]? = some node) (ho : R.outAt fn j = some o) :
@@ -37,7 +37,7 @@ private theorem Realized.ReachedOver.goodOut {now : Prop} {fn j : Nat} {b : Body
   have hj := (List.getElem?_eq_some_iff.mp hn).1
   obtain ⟨_, pass⟩ := Joins.final_pass_for (allow := (· ≠ SRoot.state name)) real.1 real.2.1 hb
     (fun _ e => by cases e) (Creation.formation_roots_own real.2.2.2.1 hb decl)
-  have out := Realized.outAt_of (R := R) hb (pass.atNode hj).after
+  have out := SeqRun.outAt_of (R := R) hb (pass.atNode hj).after
   rw [ho] at out
   rw [Option.some.inj out]
   exact (pass.goodAt hj).2
@@ -45,7 +45,7 @@ private theorem Realized.ReachedOver.goodOut {now : Prop} {fn j : Nat} {b : Body
 /-- Every destination of an ordinary call is a declared binding of the call,
 of the type of the callee's result at its place [FN-1, FN-3]. Discarded results
 have no destination. -/
-private theorem Realized.StepFrom.callResultTyped {fn j fa : Nat} {b cb : Body Ty}
+private theorem SeqRun.StepFrom.callResultTyped {fn j fa : Nat} {b cb : Body Ty}
     {node : Node Ty} {a : AState Ty} {actuals : List (Arg Ty)} {writes : List (RPlace Ty)}
     {names : List String} {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (h : R.StepFrom m s st m') (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
@@ -63,7 +63,7 @@ private theorem Realized.StepFrom.callResultTyped {fn j fa : Nat} {b cb : Body T
   exact ⟨y, t, List.mem_of_getElem? hy, rfl, decl, result⟩
 
 /-- The destinations of a call are its distinct bindings. -/
-private theorem Realized.StepFrom.callResultDistinct {fn j fa : Nat} {b cb : Body Ty}
+private theorem SeqRun.StepFrom.callResultDistinct {fn j fa : Nat} {b cb : Body Ty}
     {node : Node Ty} {a : AState Ty} {actuals : List (Arg Ty)} {writes : List (RPlace Ty)}
     {names : List String} {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (h : R.StepFrom m s st m') (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
@@ -111,7 +111,7 @@ theorem RowDone.qualifiedAfter (d : RowDone C P Ty) :
   have atJ := pass.atNode (List.getElem?_eq_some_iff.mp d.atNode).1
   have eq := Option.some.inj (Option.some.inj
     (atJ.before.symm.trans (Realized.ins_of_stateAt d.body d.state)))
-  have out := Option.some.inj (d.out.symm.trans (Realized.outAt_of (R := d.R) d.body atJ.after))
+  have out := Option.some.inj (d.out.symm.trans (SeqRun.outAt_of (R := d.R) d.body atJ.after))
   have final : d.output = (d.captures d.node.evs).input := by
     rw [out, (d.toRowRun.capturePositions d.node.evs).2.2.1]
     simp only [Joins.output, eq, d.atNode, Option.getD_some, Joins.passEvents_fst, RowRun.context]
@@ -178,15 +178,15 @@ theorem RowDone.updateClear (d : RowDone C P Ty)
   intro z hz hv x found
   cases prim : d.R.tc.primitive t with
   | true =>
-    exact (d.qualifiedAfter z hz hv x found).elim (frozen_clear (Realized.unfrozen_of_address addr))
+    exact (d.qualifiedAfter z hz hv x found).elim (frozen_clear (SeqRun.unfrozen_of_address addr))
       (RowEditAccess.primitive_clear addr prim)
   | false =>
     rw [out] at hz
     obtain ⟨live, passed⟩ := survivesUpdate ok hz hv
     obtain ⟨G, s, prior, _, cut, good, shared, facts, roots⟩ := d.sharedBeforeLast last
     obtain ⟨l, hl, left, mem, chosen⟩ := CallAccess.selectedTarget (d := d.toRowContext)
-      (split_last last) cut good shared (updateReady ok) pending (Realized.unfrozen_of_address addr) selected matched
-    have nf := Realized.unfrozen_of_address addr
+      (split_last last) cut good shared (updateReady ok) pending (SeqRun.unfrozen_of_address addr) selected matched
+    have nf := SeqRun.unfrozen_of_address addr
     obtain ⟨right, held, located⟩ := RowComparison.holder good shared live hv
     have test : RowComparison.NoProper (.one dest) right := by
       cases side : right.inFrozen with
@@ -213,7 +213,7 @@ theorem RowDone.updateClear (d : RowDone C P Ty)
 strictly inside a result binding. For a primitive the physical route
 rules this out. For any other result the call's write of the whole
 binding invalidates proper descendants. -/
-private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty}
+private theorem SeqRun.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty}
     {node : Node Ty} {o u : AState Ty} {names : List String} {name : String} {t : Ty} {actuals : List (Arg Ty)}
     {writes : List (RPlace Ty)} {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (h : R.StepFrom m s st m')
@@ -239,7 +239,7 @@ private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty
   cases np : R.tc.primitive t
   case true =>
     have root : R.rootTy st.frames store (.binding f.act name) = some t := by
-      simp [Realized.rootTy, stackRootTy, hs, point, hb, decl]
+      simp [SeqRun.rootTy, stackRootTy, hs, point, hb, decl]
     refine (qualified np y0 hy0 vy x hx0).elim (frozen_clear rfl) (RowEditAccess.primitive_clear ?_ np)
     simp [RowEdit.addressTy, Place.binding, root, RowEdit.route]
   obtain ⟨x', ts, hx', ht, locs, _, _, _⟩ := holder_of_frameAgrees hag hy0 vy
@@ -288,7 +288,7 @@ private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty
 /-- The new waiting link for an ordinary call. At the resume node the
 binding still has its declared type, even before its first value arrives.
 Both obligations quantify over the destinations saved by this call. -/
-private theorem Realized.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
+private theorem SeqRun.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
     {node : Node Ty} {a o u : AState Ty} {name : List String} {actuals : List (Arg Ty)}
     {writes : List (RPlace Ty)} {entry resume : P} {args : List (String × Held)}
     {dests : List Place}
@@ -317,21 +317,21 @@ private theorem Realized.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
     obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hg'
     rw [Holder.atHeader_name] at name'
     rw [Holder.atHeader_invalid] at hv
-    have lt : f.act.2 < act.2 := (h.rowBound hp hm hs hr).2 f (by rw [hs]; exact List.mem_cons_self)
+    have lt : R.order.rank f.act < R.order.rank act := (h.rowBound hp hm hs hr).2 f (by rw [hs]; exact List.mem_cons_self)
     have lookup : store.root? (.binding f.act g.name) = some x := by
       rw [name', ← hx, (h.callControl hp hm hs hr).2.1]
-      exact ((BelowView.bind store act args).root (.binding f.act z.name) lt).symm
+      exact ((BelowView.bind (rank := R.order.rank) store act args).root (.binding f.act z.name) lt).symm
     simp only [clear g hg hv x lookup d hd, Bool.not_false]
   · intro i d hd
     obtain ⟨y, t, _, rfl, decl, result⟩ := site i d hd
     refine ⟨fa, 0, cb, t, hen, hcb, result, ?_⟩
-    simp [pendingPosition, slotFilled, lastPart, typedAt, typeUnder, Place.binding, Realized.rootTy,
+    simp [pendingPosition, slotFilled, lastPart, typedAt, typeUnder, Place.binding, SeqRun.rootTy,
       stackRootTy, hk, hb, decl, ov_covers_refl, Root.isFrozen]
 
 /-- The saved position is checked in the calling store. Binding
 arguments changes only the fresh activation, and a resume point
 has the same declarations as the calling point. -/
-private theorem Realized.StepFrom.pendingUpdate {fn j k fa : Nat} {b cb : Body Ty}
+private theorem SeqRun.StepFrom.pendingUpdate {fn j k fa : Nat} {b cb : Body Ty}
     {o u : AState Ty} {entry resume : P} {args : List (String × Held)} {dest : Place} {t : Ty}
     (h : R.StepFrom m s st m')
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
@@ -349,9 +349,9 @@ private theorem Realized.StepFrom.pendingUpdate {fn j k fa : Nat} {b cb : Body T
     R.PendingHeld m' { f with point := resume } fs [dest]
       { point := entry, act, dests := [dest], origin := f.origin } := by
   intro row act
-  have view : BelowView act.2 store m'.store := by
+  have view : BelowView R.order.rank (R.order.rank act) store m'.store := by
     rw [(h.callControl hp hm hs hr).2.1]
-    exact BelowView.bind store act args
+    exact BelowView.bind (rank := R.order.rank) store act args
   have older := (h.rowBound hp hm hs hr).2
   rw [hs] at older position
   refine ⟨⟨fn, k, b, u, hk, hb, hu, ?_⟩, ?_, List.pairwise_singleton _ _⟩
@@ -376,7 +376,7 @@ private theorem Realized.StepFrom.pendingUpdate {fn j k fa : Nat} {b cb : Body T
     change pendingPosition R.tc m'.store
       (stackRootTy R.prog R.nodeOf ({ f with point := resume } :: fs) m'.store) t dest = true
     rw [stackRootTy_point (prog := R.prog) point hk]
-    exact (view.pendingPosition_frames (R := R) (List.cons_ne_nil _ _) older dest t).trans position
+    exact (view.pendingPosition_frames (R := R) (List.cons_ne_nil _ _) R.order.first older dest t).trans position
 
 omit [Code C P] [DecidableEq Ty] in
 /-- An event that pushes a frame is an ordinary call or an update. -/
@@ -487,7 +487,7 @@ private theorem RowDone.updateValues (ctx : RowDone C P Ty)
     rcases read.first with ⟨_, put, addrB⟩ | ⟨_, rfl⟩
     · exact Bool.and_eq_true_iff.mpr ⟨EntriesTyped.typed_of_address addrB ⟨_, read.read⟩,
         Bool.and_eq_true_iff.mpr ⟨slotB, Bool.and_eq_true_iff.mpr ⟨CallFill.last_of_get read.read,
-          by simp [Realized.unfrozen_of_address addrB]⟩⟩⟩
+          by simp [SeqRun.unfrozen_of_address addrB]⟩⟩⟩
     · exact posT
   have sameT : ∀ r, (∀ y, r ≠ .binding ctx.f.act y) → ctx.store.root? r = mid.root? r :=
     fun r hr => call.writtenRoot (d := ctx) he hc snapshot r (fun y _ _ => hr y)
@@ -553,7 +553,7 @@ callee's row writes strictly above what it selects or at or above a key set it
 was selected by, and no place that waits for the result has it selected
 inside. A join at the resume node may leave such a reference invalid, so
 `waitsHeld` and `PendingHeld` say it of fewer. -/
-def CallSpares (R : Realized C P Ty) (store : Store) (act fresh : ActId) (args : List (String × Held))
+def CallSpares (R : SeqRun C P Ty) (store : Store) (act fresh : ActId) (args : List (String × Held))
     (cb : Body Ty) (dests : List Place) (o : AState Ty) : Prop :=
   ∀ z ∈ o.holders, z.invalid = none → ∀ w, store.root? (.binding act z.name) = some w →
     (∀ q ∈ writeEntryPlaces (bindArgs store fresh args) (cb.structuralRow R.tc) fresh,
@@ -565,7 +565,7 @@ spares what the caller holds valid (`CallSpares`). The
 passed holders' selections come from `RowBoundarySelected` at the
 boundary before the call's event. What the call passes has its parameters'
 types. -/
-private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
+private theorem SeqRun.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
     (others : OtherStrandsAgree) (selected : RowBoundarySelected)
     (h : R.StepFrom m s st m')
     {entry resume : P} {args : List (String × Held)} {dests : List Place}
@@ -633,7 +633,7 @@ holds valid (`CallSpares`). The first operand's take or
 read and its old value come from the update's access record, the passed
 holders' selections from `RowBoundarySelected` at the boundary before the
 update's event. What the call passes has its parameters' types. -/
-private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
+private theorem SeqRun.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
     (others : OtherStrandsAgree) (selected : RowBoundarySelected)
     (h : R.StepFrom m s st m')
     {entry resume : P} {args : List (String × Held)} {dests : List Place}
@@ -698,10 +698,10 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
 end
 
 /-- Block F, part 3, at a call: the node's last
-event is an ordinary call (`Realized.StepFrom.ordinaryCall`) or an atomic
-update (`Realized.StepFrom.updateCall`). -/
+event is an ordinary call (`SeqRun.StepFrom.ordinaryCall`) or an atomic
+update (`SeqRun.StepFrom.updateCall`). -/
 private theorem callEntry_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
-    (selected : RowBoundarySelected) [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
+    (selected : RowBoundarySelected) [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P}
     {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
     {entry : P} {args : List (String × Held)} {dests : List Place} {resume : P}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: callers)
@@ -725,7 +725,7 @@ private theorem callEntry_of_obligations (row : RowEventsAgreeShared) (others : 
 /-- Block F, part 3: the invariant holds after a call. -/
 theorem callEntryAgrees_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (selected : RowBoundarySelected)
-    [Code C P] [DecidableEq Ty] (R : Realized C P Ty) :
+    [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) :
     ∀ (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
       (store : Store) (evs : List RowEvent) (entry : P) (args : List (String × Held)) (dests : List Place)
       (resume : P),
@@ -738,7 +738,7 @@ theorem callEntryAgrees_of_obligations (row : RowEventsAgreeShared) (others : Ot
 /-- The frame of a call agrees with the state `o` after the calling node, and
 the call spares what `o` holds valid. -/
 theorem callSpares_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
-    (selected : RowBoundarySelected) [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
+    (selected : RowBoundarySelected) [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P}
     {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
     {entry : P} {args : List (String × Held)} {dests : List Place} {resume : P}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: callers)
@@ -756,7 +756,7 @@ theorem callSpares_of_obligations (row : RowEventsAgreeShared) (others : OtherSt
 each reference selects places of the type its parameter states, which hold
 values of that type. -/
 theorem callValues_of_obligations (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
-    (selected : RowBoundarySelected) [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
+    (selected : RowBoundarySelected) [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P}
     {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
     {entry : P} {args : List (String × Held)} {dests : List Place} {resume : P}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: callers)

@@ -30,7 +30,7 @@ The fact is an instance of the induction over a run in `FrameSteps.lean`, so
 it holds of the frames of every strand. -/
 
 section
-variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m N : Machine P} {s : StrandId}
+variable [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m N : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {u v : Store} {t t' : History} {es : List RowEvent}
 
 /-- The row that called a frame saves the frame's destinations and the point
@@ -38,12 +38,12 @@ where the frame below it waits. Each reference an entry binding of that
 caller holds is as `entries` says, from the store where that row started. A
 strand's first frame saves nothing, and of what its function may write
 through a reference `first` holds. -/
-private def CalledBy (R : Realized C P Ty) (entries : Store → ActId → Prop) (first : Prop) (fn : Option Nat)
+private def CalledBy (R : SeqRun C P Ty) (entries : Store → ActId → Prop) (first : Prop) (fn : Option Nat)
     (dests : List Place) : List (Frame P) → Prop
   | [] => dests = [] ∧ first
   | g :: _ =>
     ∃ m s st f store evs entry args,
-      R.Reached m ∧ RunningFrame R.code R.env m s st f ∧ f.act = g.act ∧
+      R.Reached m ∧ R.Running m s st f ∧ f.act = g.act ∧
       R.result m st f = .ok store evs (.call entry args dests g.point) ∧
       (R.nodeOf entry).map Prod.fst = fn ∧ entries m.store g.act
 
@@ -103,8 +103,8 @@ private theorem writeEntry_held {b : Body Ty} {a : ActId} {q : Place} (hq : q �
 
 /-- The place lies in a binding of the entry's caller, and `a` is an
 activation of the root context. -/
-def Lent (R : Realized C P Ty) (a : ActId) (q : Place) : Prop :=
-  a.1 = [] ∧ ∃ x, q.root = .binding ([], 0) x ∧ CallerAct R ([], 0)
+def Lent (R : SeqRun C P Ty) (a : ActId) (q : Place) : Prop :=
+  R.order.home a.1 = [] ∧ ∃ x, q.root = .binding ([], 0) x ∧ CallerAct R ([], 0)
 
 /-- Binding `n` of activation `a` holds a reference, and `w` is the one its
 last record names. -/
@@ -139,11 +139,11 @@ private theorem lastRef_of (logged : ExitHistory.Logged u t) {a : ActId} {n : St
 
 /-- Each place the row of function `fn` may write in activation `a` is one of
 the entry's caller. -/
-private def WritesLent (R : Realized C P Ty) (u : Store) (a : ActId) (fn : Option Nat) : Prop :=
+private def WritesLent (R : SeqRun C P Ty) (u : Store) (a : ActId) (fn : Option Nat) : Prop :=
   ∀ i b, fn = some i → R.prog[i]? = some b → ∀ q ∈ writeEntryPlaces u b a, Lent R a q
 
 /-- The same, read from the records of the references. -/
-private def WritesRecorded (R : Realized C P Ty) (u : Store) (t : History) (a : ActId) (fn : Option Nat) : Prop :=
+private def WritesRecorded (R : SeqRun C P Ty) (u : Store) (t : History) (a : ActId) (fn : Option Nat) : Prop :=
   ∀ i b, fn = some i → R.prog[i]? = some b → ∀ e ∈ b.row, e.cat = .writes →
     ∀ w, LastRef u t a (entryName e.path.param) w → ∀ q ∈ heldRowPlaces e.path (some w), Lent R a q
 
@@ -170,7 +170,7 @@ private theorem WritesLent.recorded (logged : ExitHistory.Logged u t) {a : ActId
 
 /-- What the calls of a run keep of a frame in activation `a`, of function
 `fn`, over the frames `rest`. -/
-private def Saved (R : Realized C P Ty) (u : Store) (t : History) (a : ActId) (fn : Option Nat)
+private def Saved (R : SeqRun C P Ty) (u : Store) (t : History) (a : ActId) (fn : Option Nat)
     (dests : List Place) (rest : List (Frame P)) : Prop :=
   CalledBy R (EntriesRecorded u t) (WritesRecorded R u t a fn) fn dests rest
 
@@ -196,7 +196,7 @@ private theorem EntriesRecorded.held (logged : ExitHistory.Logged u t) {s : Stor
   exact hw'
 
 /-- A row goes on in its function. -/
-private theorem row_stays {ctl : Control P} (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+private theorem row_stays {ctl : Control P} (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) :
     ∃ fn j, ∃ node : Node Ty, R.nodeOf f.point = some (fn, j) ∧ Strands.ControlStays R.nodeOf fn node ctl := by
   obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
@@ -251,7 +251,7 @@ private theorem called_lands {h : List ObjId} {callers : List (Frame P)} {ctl : 
 /-- A call leaves the caller's entry bindings with the references its row
 started with. -/
 private theorem call_entries_recorded {entry n : P} {args : List (String × Held)} {dests : List Place}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es (.call entry args dests n)) (after : R.ReachedOver False R.SourceFacts N)
     (store : N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args) :
     EntriesRecorded N.store N.trace m.store f.act := by
@@ -262,7 +262,7 @@ private theorem call_entries_recorded {entry n : P} {args : List (String × Held
   obtain ⟨_, rfl, rfl⟩ := last'
   have ne : f.act ≠ (f.origin, (m.counts f.origin).acts) := by
     intro eq
-    have lt := (StateRuns.top_frame reach run).2.2
+    have lt := (StateRuns.top_frame reach run).2.1
     rw [eq] at lt
     exact Nat.lt_irrefl _ lt
   refine ⟨w, ?_, ht, rfl⟩
@@ -271,7 +271,7 @@ private theorem call_entries_recorded {entry n : P} {args : List (String × Held
 
 /-- The function a start names takes only values [WAIT-2]. -/
 private theorem start_values {entry n : P} {args : List (String × Held)} {dest : Option Place}
-    {walk : Option (Owned → List ObjId)} (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {walk : Option (Owned → List ObjId)} (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es (.start entry args dest n walk)) :
     ∀ i b, (R.nodeOf entry).map Prod.fst = some i → R.prog[i]? = some b →
       ∀ x ty, (x, ty, BindMode.ref) ∉ b.params := by
@@ -322,7 +322,7 @@ private theorem start_lent {now : Prop} {K : Machine P → Prop} (reach : R.Reac
       rw [root] at admits
       obtain ⟨rfl, mem⟩ : a = ([], 0) ∧
           y ∈ (Code.entryStart (P := P) R.code).caller.map (fun z : String × Owned => z.1) := admits
-      refine ⟨EntryStart.act_fst _, y, root, rfl, fun none_ => ?_⟩
+      refine ⟨(congrArg R.order.home (EntryStart.act_fst _)).trans reach.2.2.1.root, y, root, rfl, fun none_ => ?_⟩
       rw [none_] at mem
       simp at mem
     | constant c => exact ((real.args b body).constants _ hq c root).elim
@@ -341,7 +341,7 @@ private theorem start_lent {now : Prop} {K : Machine P → Prop} (reach : R.Reac
 
 /-- A row writes, through the references its frame is left with, no more than
 it might before (`row_narrow`). -/
-private theorem row_lent {ctl : Control P} (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+private theorem row_lent {ctl : Control P} (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl)
     (h : WritesLent R m.store f.act ((R.nodeOf f.point).map Prod.fst)) :
     WritesLent R u f.act ((R.nodeOf f.point).map Prod.fst) := by
@@ -359,7 +359,7 @@ private theorem row_lent {ctl : Control P} (reach : R.Reached m) (run : RunningF
 /-- The activation a self-tail transfer begins may write, through what it is
 passed, no more than the one it replaces (`CallScope.Within.tail`). -/
 private theorem tail_lent {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es (.tail entry args rel))
     (h : WritesLent R m.store f.act ((R.nodeOf f.point).map Prod.fst)) :
     WritesLent R (bindArgs u (f.origin, (m.counts f.origin).acts) args) (f.origin, (m.counts f.origin).acts)
@@ -382,14 +382,17 @@ private theorem tail_lent {entry : P} {args : List (String × Held)} {rel : List
       node := node, input := input, output := _, store := u, events := es, ctl := .tail entry args rel
       runs := reach.bare, running := run, point := point, body := hb, atNode := hnd
       state := Realized.stateAt_of hb hi
-      out := Realized.outAt_of (R := R) hb (pass.atNode (List.getElem?_eq_some_iff.mp hnd).1).after
+      out := SeqRun.outAt_of (R := R) hb (pass.atNode (List.getElem?_eq_some_iff.mp hnd).1).after
       result := res }) rfl before (f.origin, (m.counts f.origin).acts)
   obtain ⟨e, he, hw, v, root, mem⟩ := writeEntry_iff.mp hq
   obtain ⟨p, ⟨id, x, at_, lent⟩, cover⟩ := passed e he hw v root q mem
-  exact ⟨(StateRuns.top_frame reach run).1.symm.trans id, x, (ov_covers_iff.mp cover).1.trans at_, lent⟩
+  obtain ⟨rest, frames⟩ := run.2.2.2.2.2
+  have same := StackOrder.frameOrigin reach (List.mem_of_find?_eq_some run.2.2.1) f
+    (by rw [frames]; exact List.mem_cons_self)
+  exact ⟨same.trans id, x, (ov_covers_iff.mp cover).1.trans at_, lent⟩
 
 /-- The saved call as a fact of the induction over a run. -/
-private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R R.SourceFacts where
+private def callTracking (R : SeqRun C P Ty) : FrameSteps.Tracking R R.SourceFacts where
   At u t _ g rest := Saved R u t g.act ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Wait u t _ g rest := Saved R u t g.act ((R.nodeOf g.point).map Prod.fst) g.dests rest
   Closed _ := True
@@ -397,6 +400,11 @@ private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R R.SourceF
   keepWait hk k := Saved.keep k (hk _ List.mem_cons_self) fun x hx => hk x (List.mem_cons_of_mem _ hx)
   children _ k := k
   childrenWait _ k := k
+  move {u t _ g rest _ _} p _ at_ here k := by
+    have k : Saved R u t g.act ((R.nodeOf g.point).map Prod.fst) g.dests rest := k
+    show Saved R u t g.act ((R.nodeOf p).map Prod.fst) g.dests rest
+    rw [here, ← at_]
+    exact k
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
   initial reach := ⟨rfl, (start_lent reach).recorded (ExitHistory.recordedAt reach)⟩
@@ -407,7 +415,7 @@ private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R R.SourceF
     · have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some run.2.2.1)
       rw [stack] at order
       have lt := ((List.pairwise_cons.mp order).1 g hg).2
-      exact fun eq => Nat.ne_of_lt lt (congrArg Prod.snd eq)
+      exact fun eq => Nat.ne_of_lt lt (congrArg R.order.rank eq)
     · exact (row_lent reach run res (old.lent (ExitHistory.recordedAt reach))).recorded
         (ExitHistory.recordedAfter reach run res)
   call := @fun m s st f _ u es entry _ args _ _ reach run _ res _ after store _ _ => by
@@ -433,7 +441,7 @@ private def callTracking (R : Realized C P Ty) : FrameSteps.Tracking R R.SourceF
 
 /-- The saved call of each frame, with the caller's entry references read in
 the store `now`, and what a first frame may write there. -/
-private def Calls (R : Realized C P Ty) (now : Store) : List (Frame P) → Prop
+private def Calls (R : SeqRun C P Ty) (now : Store) : List (Frame P) → Prop
   | [] => True
   | f :: fs => CalledBy R (fun s a => CallScope.EntriesFrom s now a)
         (WritesLent R now f.act ((R.nodeOf f.point).map Prod.fst)) ((R.nodeOf f.point).map Prod.fst) f.dests fs ∧
@@ -478,21 +486,21 @@ private theorem reached_calls (h : R.Reached m) (live : m.ended = none) (mem : s
     simp only [mode] at ready
     exact calls_running logged ready.2
 
-/-- The frames of a strand, each newer than every caller, with the call that
+/-- The frames of a strand, each of a greater rank than every caller, with the call that
 began it: its destinations and the point where its caller waits come from one
 execution of the caller's row, and each reference an entry binding of the
 caller holds in `now` was there when that row started. What the function of
 its first frame may write through a reference lies in the storage of the
 entry's caller. -/
-def StackBelow (R : Realized C P Ty) (now : Store) : Nat → List (Frame P) → Prop
+def StackBelow (R : SeqRun C P Ty) (now : Store) : Nat → List (Frame P) → Prop
   | _, [] => True
-  | n, f :: fs => f.origin = f.act.1 ∧ f.act.2 < n ∧
+  | n, f :: fs => R.order.home f.origin = R.order.home f.act.1 ∧ R.order.rank f.act < n ∧
     CalledBy R (fun s a => CallScope.EntriesFrom s now a)
       (WritesLent R now f.act ((R.nodeOf f.point).map Prod.fst)) ((R.nodeOf f.point).map Prod.fst) f.dests fs ∧
-    StackBelow R now f.act.2 fs
+    StackBelow R now (R.order.rank f.act) fs
 
 theorem StackBelow.lt {now : Store} {n : Nat} {fs : List (Frame P)} (h : StackBelow R now n fs) :
-    ∀ f ∈ fs, f.act.2 < n := by
+    ∀ f ∈ fs, R.order.rank f.act < n := by
   induction fs generalizing n with
   | nil => simp
   | cons g gs ih =>
@@ -503,8 +511,9 @@ theorem StackBelow.lt {now : Store} {n : Nat} {fs : List (Frame P)} (h : StackBe
     · exact Nat.lt_trans (ih h.2.2.2 f hf) h.2.1
 
 private theorem stackBelow {now : Store} {fs : List (Frame P)} : ∀ {n : Nat},
-    fs.Pairwise (fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) → (∀ g ∈ fs, g.origin = g.act.1) →
-    (∀ g ∈ fs, g.act.2 < n) → Calls R now fs → StackBelow R now n fs := by
+    fs.Pairwise (fun f g => R.order.home g.act.1 = R.order.home f.act.1 ∧ R.order.rank g.act < R.order.rank f.act) →
+    (∀ g ∈ fs, R.order.home g.origin = R.order.home g.act.1) →
+    (∀ g ∈ fs, R.order.rank g.act < n) → Calls R now fs → StackBelow R now n fs := by
   induction fs with
   | nil => exact fun _ _ _ _ => True.intro
   | cons f fs ih =>
@@ -516,18 +525,23 @@ private theorem stackBelow {now : Store} {fs : List (Frame P)} : ∀ {n : Nat},
 
 /-- Each strand of a machine a realized run reaches keeps the calls that began
 its frames, in every program. -/
-theorem Realized.ReachedWith.stack (h : R.ReachedWith R.SourceFacts m) (live : m.ended = none) (hs : m.strand? s = some st) :
-    StackBelow R m.store (m.counts st.id).acts st.frames := by
+theorem SeqRun.ReachedWith.stack (h : R.ReachedWith R.SourceFacts m) (live : m.ended = none) (hs : m.strand? s = some st) :
+    StackBelow R m.store ((st.frames.head?.map fun f => R.order.rank f.act).getD 0 + 1) st.frames := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  refine stackBelow (StackOrder.activationOrder h mem) (StackOrder.frameOrigin h mem) (fun g hg => ?_)
-    (reached_calls h live mem)
-  rw [← ExitHistory.frame_ids h live mem g hg]
-  exact StackOrder.counted h mem hg
+  have order := StackOrder.activationOrder h mem
+  refine stackBelow order (StackOrder.frameOrigin h mem) (fun g hg => ?_) (reached_calls h live mem)
+  cases frames : st.frames with
+  | nil => simp [frames] at hg
+  | cons f fs =>
+    rw [frames] at hg order
+    rcases List.mem_cons.mp hg with rfl | hg
+    · exact Nat.lt_succ_self _
+    · exact Nat.lt_succ_of_lt ((List.pairwise_cons.mp order).1 g hg).2
 
 end
 
 section
-variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
 /-- A strand's first frame returns to no place, and each place its row may
 write lies in the storage of the entry's caller. -/
@@ -576,7 +590,7 @@ private theorem writesExcludedRoot (bad : Root → Prop)
         obtain ⟨q', hq', cq⟩ := List.any_eq_true.mp hv.1.1
         rw [StackBelow] at stack
         rw [(ov_covers_iff.mp cq).1] at root
-        exact ih (holes ++ above.dests) g above.act.2 tail stack.2.2.2 fn r bg gpoint gb q' hq' root
+        exact ih (holes ++ above.dests) g (R.order.rank above.act) tail stack.2.2.2 fn r bg gpoint gb q' hq' root
       · cases allows
 
 /-- No frame of a reached stack writes a place rooted at a named constant

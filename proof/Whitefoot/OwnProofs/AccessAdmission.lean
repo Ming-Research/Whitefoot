@@ -2,6 +2,7 @@ import Whitefoot.OwnProofs.CallHistory
 import Whitefoot.OwnProofs.EventCut
 import Whitefoot.OwnProofs.WritableStates
 import Whitefoot.OwnProofs.WrittenUnfrozen
+import Whitefoot.OwnProofs.RunStops
 
 /-!
 # The strand may make the accesses of an event (part L4)
@@ -194,14 +195,14 @@ theorem read_admitted {p : RPlace Ty} (valid : ∀ x, Through d.context p x → 
         | cons => rfl
       simp only [Strand.reach, some_, Bool.false_eq_true, ↓reduceIte]
       exact List.contains_iff_mem.mpr held
-    | word => rw [← root, at_] at ty; simp [Realized.rootTy, stackRootTy] at ty
-    | frozen => rw [← root, at_] at ty; simp [Realized.rootTy, stackRootTy] at ty
+    | word => rw [← root, at_] at ty; simp [SeqRun.rootTy, stackRootTy] at ty
+    | frozen => rw [← root, at_] at ty; simp [SeqRun.rootTy, stackRootTy] at ty
 
 /-- The strand may write or consume a place `p` reaches, where the row covers
 the location matched for a write and `readOnlyStatesKept` accepts the
 locations of `p`. -/
 theorem write_admitted (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
-    (headers : HeadersMatchTheirStatements d.R) {p : RPlace Ty}
+    (headers : d.R.HeadersMatchTheirStatements) {p : RPlace Ty}
     (valid : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x) {a : Access}
     (origin : OwnOrigin d.context d.store d.f.act (boundSoFar d.f.act d.events) p a.place.root)
     (kept : ∀ l ∈ resolve (d.after pre) p, ∀ x, l.root = .state x → d.b.readsOnly d.R.tc x = false)
@@ -232,7 +233,7 @@ theorem write_admitted (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
       · rw [← root, at_] at inside
         cases inside
       rw [← root, at_] at ty
-      simp [Realized.rootTy, stackRootTy] at ty
+      simp [SeqRun.rootTy, stackRootTy] at ty
     · rw [at_] at inside
       cases inside
   | frozen =>

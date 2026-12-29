@@ -22,7 +22,7 @@ namespace FrozenFrames
 
 open StrandLocal SharesKept OtherStrands
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s t : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s t : StrandId}
   {st y : Strand P} {f g : Frame P} {callers : List (Frame P)}
 
 /-! ## What the frames name is held -/
@@ -174,7 +174,7 @@ theorem step_kept (hfrom : R.StepFrom m s st m') :
 
 /-- A handle a row's store holds is one the store before it held, so its object
 lives. -/
-theorem row_lives (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) {store : Store}
+theorem row_lives (reach : R.Reached m) (run : R.Running m s st f) {store : Store}
     {evs : List RowEvent} {ctl : Control P} (res : R.result m st f = .ok store evs ctl) {p : Place} {x : ObjId}
     (held : HandleIn store p x) : FrozenSteps.Lives m x := by
   obtain ⟨v, get, has⟩ := held
@@ -188,7 +188,7 @@ theorem row_lives (reach : R.Reached m) (run : RunningFrame R.code R.env m s st 
   exact reach.known.handles run.2.1 e he x (by simpa using has)
 
 /-- The object of a frozen value an argument names after a row lives. -/
-theorem row_argument (reach : R.Reached m) (agreed : R.AgreedRun m) (run : RunningFrame R.code R.env m s st f)
+theorem row_argument (reach : R.Reached m) (agreed : R.AgreedRun m) (run : R.Running m s st f)
     {store : Store} {evs : List RowEvent} {ctl : Control P} (res : R.result m st f = .ok store evs ctl)
     (hg : g ∈ st.frames) {name : String} {e : Held} (root : store.root? (.binding g.act (entryName name)) = some e)
     {q : Place} (hq : q ∈ e.named) (inside : q.root.isFrozen = true) :
@@ -205,7 +205,7 @@ theorem row_argument (reach : R.Reached m) (agreed : R.AgreedRun m) (run : Runni
 
 /-- The control after a row keeps what the frames of its strand name of frozen
 values in the store the row left. -/
-theorem control_kept (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)
+theorem control_kept (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
     (hfr : st.frames = f :: callers) {store : Store} {evs : List RowEvent} {ctl : Control P}
     (res : R.result m st f = .ok store evs ctl) (hg : g ∈ st.frames) :
     FrozenBindings.FrozenKept store m'.store g.act := by
@@ -237,7 +237,7 @@ private theorem unfrozen_not {u : Store} {r : Root} (nf : r.isFrozen = false) : 
 
 /-- A row records no event at a frozen value a handle names, nor does the
 control after it. -/
-theorem row_events (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)
+theorem row_events (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
     (frames : st.frames = f :: callers) {store : Store} {evs : List RowEvent} {ctl : Control P}
     (res : R.result m st f = .ok store evs ctl) :
     Quiet (Handled m.store) m (m.afterRow st.id store evs) ∧
@@ -392,7 +392,7 @@ theorem still_named (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended 
 
 /-- The same where the store keeps what the strand reads. -/
 theorem still_of (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = none) (found : m.strand? t = some y)
-    (same : ∀ r, Readable t y.holding r → m'.store.root? r = m.store.root? r) (handles : HandlesKept m.store m'.store)
+    (same : ∀ r, Readable R.order.home t y.holding r → m'.store.root? r = m.store.root? r) (handles : HandlesKept m.store m'.store)
     (events : ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Handled m.store) e) :
     StrandLocal.FrozenStill R (R.val m) m m' y.frames := by
   have ids : ∀ g ∈ y.frames, g.act.1 = t := fun g hg =>
@@ -403,7 +403,7 @@ theorem still_of (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended = n
 
 /-- The same of a step of any strand. -/
 theorem still_step (hfrom : R.StepFrom m s st m') (found : m.strand? t = some y)
-    (same : ∀ r, Readable t y.holding r → m'.store.root? r = m.store.root? r) :
+    (same : ∀ r, Readable R.order.home t y.holding r → m'.store.root? r = m.store.root? r) :
     StrandLocal.FrozenStill R (R.val m) m m' y.frames := by
   obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit hfrom.2.2.2.1
   exact still_of hfrom.1 hfrom.2.2.2.2.2.1 (stepStrand_next_shape next).1 found same

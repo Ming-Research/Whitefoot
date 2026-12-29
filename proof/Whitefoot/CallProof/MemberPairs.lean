@@ -1,4 +1,5 @@
 import Whitefoot.CallProof.MemberRedirect
+import Whitefoot.CallProof.PhysicalLaunch
 import Whitefoot.ConcurrencyProof.LaunchAccesses
 import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
 import Whitefoot.ConcurrencyProof.MemberRestrict
@@ -22,8 +23,8 @@ theorem listed_apart (run : RunTo c env ms p)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (R : MemberLaunch c env ms p j st g members cells next z l)
     (ne : k.index ≠ l.index)
-    (prospect : ListedAt r.views (launchDenotes r) (ms p) (ms j) g y k a)
-    (actual : ListedAt r.views (launchDenotes r) (ms p) (ms j) g z l d)
+    (prospect : ListedAt r.views (physical c r.views (launchDenotes r)) (ms p) (ms j) g y k a)
+    (actual : ListedAt r.views (physical c r.views (launchDenotes r)) (ms p) (ms j) g z l d)
     (writing : d.writes = true) : a.place.overlaps d.place = false := by
   by_cases root : a.place.root = d.place.root
   case neg => exact ov_overlaps_of_root root
@@ -46,14 +47,21 @@ theorem listed_apart (run : RunTo c env ms p)
   have nf : d.place.root.isFrozen = false := by
     have writable := actual.notImmutable notRight writing
     cases h : d.place.root <;> first | rfl | simp [h, Root.immutableB] at writable
-  have ordinary := W.ordinary notRight hv vc u.use
+  have ordinary := W.ordinary (D := physical c r.views (launchDenotes r) (ms j) g) notRight hv vc
+    (fun i hi use q x place selected => Physical.cell (v := r.views g.point)
+      (count := cellCount c g.point) (r := starterRedirect (ms j) g)
+      (by rw [cellCount_at L.site]; exact hi) hv place use selected) u.use
   rcases uc with ua | ⟨q, x, ua, hx, ca⟩ | ⟨_, q, x, ua, hx, ca, _⟩ <;>
     rcases vc with vb | ⟨b, t, vb, ht, cd⟩ <;>
     simp [pairOk, un, vn, hw, ordinary, ua, vb] at pair
-  · exact ov_unfrozen_right nf (ov_clear_covers (apart_of_proved grounds.separation (o := k.origin) (n := k.site)
-      valid ne hx ht pair (proved_of_pairOk un vn (by rw [hw, Bool.or_true]) ordinary ua vb back)) ca cd)
-  · exact ov_apart_of_covers (word_of_proved (grounds.positions spared) (o := k.origin) (n := k.site)
+  · obtain ⟨_, hx, ix⟩ := hx
+    obtain ⟨_, ht, it⟩ := ht
+    exact ov_unfrozen_right nf (ov_clear_covers (ix.apart it (apart_of_proved grounds.separation (o := k.origin) (n := k.site)
+      valid ne hx ht pair (proved_of_pairOk un vn (by rw [hw, Bool.or_true]) ordinary ua vb back))) ca cd)
+  · obtain ⟨_, hx, ix⟩ := hx
+    obtain ⟨_, ht, it⟩ := ht
+    exact ov_apart_of_covers (ix.apart it (word_of_proved (grounds.positions spared) (o := k.origin) (n := k.site)
       valid ne hx ht ⟨v, hv, vn, vb, hw⟩ pair
-      (proved_of_pairOk un vn (by rw [hw, Bool.or_true]) ordinary ua vb back)) ca cd
+      (proved_of_pairOk un vn (by rw [hw, Bool.or_true]) ordinary ua vb back))) ca cd
 
 end Kernel.CallProof

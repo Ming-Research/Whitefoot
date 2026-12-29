@@ -1,4 +1,4 @@
-import Whitefoot.Attempts
+import Whitefoot.OwnProofs.RunStops
 import Whitefoot.OwnProofs.AttemptsRealized
 import Whitefoot.OwnProofs.ReturnStep
 import Whitefoot.OwnProofs.RowFormedStep
@@ -225,7 +225,7 @@ analysis's state on entry to its node, and the store, the records and the
 rest of the row at the cut. `attempts` is of the whole row, completed or
 stuck. -/
 structure RowPart (C P Ty : Type) [Code C P] [DecidableEq Ty] where
-  R : Realized C P Ty
+  R : SeqRun C P Ty
   m : Machine P
   strand : StrandId
   st : Strand P
@@ -239,7 +239,7 @@ structure RowPart (C P Ty : Type) [Code C P] [DecidableEq Ty] where
   store : Store
   events : List RowEvent
   reached : R.Reached m
-  running : RunningFrame R.code R.env m strand st f
+  running : R.Running m strand st f
   point : R.nodeOf f.point = some (fn, j)
   body : R.prog[fn]? = some b
   atNode : b.nodes[j]? = some node
@@ -296,11 +296,11 @@ def ofRun (d : RowDone C P Ty) (marked : ∀ (i : Nat) x sa, (RowEvent.accesses 
   shared := d.shared
   history := d.history
 
-variable {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat}
+variable {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat}
   {b : Body Ty} {node : Node Ty} {input : AState Ty} {row : Row P} {u : Store} {acc : List RowEvent}
 
 /-- A running frame is at a node the analysis reached. -/
-theorem node_of (reached : R.Reached m) (run : RunningFrame R.code R.env m s st f) :
+theorem node_of (reached : R.Reached m) (run : R.Running m s st f) :
     ∃ fn j b node input, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
       R.stateAt fn j = some input := by
   obtain ⟨fn, j, point, real⟩ := realizes_at reached.1 run
@@ -315,7 +315,7 @@ theorem node_of (reached : R.Reached m) (run : RunningFrame R.code R.env m s st 
 
 /-- A cut of a row that attempts what its node does, whether or not it
 completes. -/
-def ofPrefix (reached : R.Reached m) (attempt : RowsAttemptTheirNode R) (run : RunningFrame R.code R.env m s st f)
+def ofPrefix (reached : R.Reached m) (attempt : R.RowsAttemptTheirNode) (run : R.Running m s st f)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
     (state : R.stateAt fn j = some input)
     (path : RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row u acc) : RowPart C P Ty where
@@ -344,7 +344,7 @@ def ofPrefix (reached : R.Reached m) (attempt : RowsAttemptTheirNode R) (run : R
   agrees := by
     obtain ⟨callers, frames⟩ := run.2.2.2.2.2
     exact (SharesKept.agrees_top (allAgree_of_agreeing returnAgrees R m reached).agree run frames point body state).1
-  shared := Realized.shares_of_running (allAgree_of_agreeing returnAgrees R m reached).share run point body state
+  shared := SeqRun.shares_of_running (allAgree_of_agreeing returnAgrees R m reached).share run point body state
   history := allAgree_of_agreeing returnAgrees R m reached
 
 /-- The context the node's events are judged in. -/
@@ -435,7 +435,7 @@ theorem consts : ConstantsKept.ConstsSame d.m.store d.store :=
 /-- A constant has its type's shape at the cut. -/
 theorem constant_fit {x : String} {t : Ty} (ty : d.R.rootTy d.st.frames d.store (.constant x) = some t) :
     holdsFitExcept d.R.tc d.store t ⟨.constant x, []⟩ [] = true :=
-  constantsHeld_fit (constantsHeld_same d.consts (constantsHeld_reached d.reached.2.2.2.1 d.reached.2.2.1)) ty
+  constantsHeld_fit (constantsHeld_same d.consts (d.reached.2.2.1.constantsHeld d.reached.2.2.2.1)) ty
 
 theorem acts : d.store.acts = d.m.store.acts :=
   d.path.keeps (Q := fun s => s.acts = d.m.store.acts) rfl fun move h => (RowFormedStep.advance_acts move).trans h
@@ -541,7 +541,7 @@ state only under a header that says so, which `HeadersMatchTheirStatements`
 ties to the statement's handle. -/
 def LaterAccessesDefined : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowPart C P Ty) (pre post : List (Ev Ty)) (e : Ev Ty),
-    HeadersMatchTheirStatements d.R →
+    d.R.HeadersMatchTheirStatements →
     programPlacesNamed d.R.tc d.R.pr d.R.prog = true →
     readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true → d.BoundariesHold →
     d.node.evs = pre ++ e :: post → (nodeAccesses d.widths d.context d.input pre).length < d.made →
@@ -551,11 +551,12 @@ def LaterAccessesDefined : Prop :=
 each of its reads is of a place that exists, holds a value and admits it, and
 none is of a one-word cell. -/
 def GuardReadsDefined : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (o : ObjId) (h : Atomic) (seen : List (Held × Nat))
     (next : P),
-    R.Reached m → HeadersMatchTheirStatements R →
-    programPlacesNamed R.tc R.pr R.prog = true → m.ended = none → m.strand? s = some st → st.pending = [] →
+    R.Reached m → R.HeadersMatchTheirStatements →
+    programPlacesNamed R.tc R.pr R.prog = true → m.ended = none → R.Calm m →
+    m.strand? s = some st → st.pending = [] →
     st.mode = .atomic o h seen next → h.words[seen.length]? = none →
     (h.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) = false →
     st.frames = f :: callers → (h.test (seen.map (·.1))).ReadsDefined (h.held o) m.store

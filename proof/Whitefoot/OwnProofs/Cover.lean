@@ -731,15 +731,15 @@ end
 
 /-- The step realizes the accesses of this node, whose locations have
 already passed the program's row check. It needs no frame invariant. -/
-theorem stepWriteCover {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+theorem stepWriteCover {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} {b : Body Ty}
     {store : Store} {evs : List RowEvent} {ctl : Control P}
     {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
-    (hreal : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
-    (hrun : RunningFrame R.code R.env m s st f) (hnode : R.nodeOf f.point = some (fn, j))
+    (hreal : R.RealizesOn on over)
+    (hrun : R.Running m s st f) (hnode : R.nodeOf f.point = some (fn, j))
     (hb : R.prog[fn]? = some b) (hres : R.result m st f = .ok store evs ctl)
     {a : Access} (ha : a ∈ RowEvent.accesses evs) (hw : a.writes = true) (ho : OutsideActivation f.act a.place)
-    (here : Reaches R.code R.env (Machine.start R.code) m → on m := by realized_here) :
+    (here : R.At m → on m := by realized_here) :
     ∃ e ∈ b.row, e.cat = .writes ∧
       ∃ q ∈ heldRowPlaces e.path (m.store.root? (.binding f.act (entryName e.path.param))),
         q.covers a.place = true := by
@@ -765,7 +765,7 @@ theorem writesUnderRow : WritesUnderRow := by
   obtain ⟨e, he, hcat, q, hq, hqa⟩ := stepWriteCover hr.1 hrun hn hb hres ha hw ho
   exact ⟨e, he, hcat, q, hq, hqa⟩
 
-theorem effectCover : EffectCover := by
+theorem SeqRun.effectCover : SeqRun.EffectCover := by
   intro C P Ty _ _ R m st f fn j b hr hb store evs ctl hres a ha hw ho
   obtain ⟨hp, ⟨s, hrun⟩, hn⟩ := hr
   obtain ⟨e, he, hcat, q, hq, hqa⟩ := stepWriteCover hp.1 hrun hn hb hres ha hw ho

@@ -309,7 +309,7 @@ theorem Reaches.chosen {I : Inside d pre post e} {G : TargetMap}
     exact h
   have nf : W.root.isFrozen = false := by
     obtain ⟨T, top⟩ := Option.isSome_iff_exists.mp typed
-    exact Realized.unfrozen_of_type top
+    exact SeqRun.unfrozen_of_type top
   have started : (RowOperands.anchor z).root.isFrozen = false := Bool.eq_false_iff.mpr fun inside => by
     have inside := (walk_side sibs plain walk hW).mpr (.inr inside)
     rw [nf] at inside

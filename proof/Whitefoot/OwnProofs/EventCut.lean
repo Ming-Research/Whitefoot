@@ -561,7 +561,7 @@ theorem roots_since {gone : List String} {N : Nat} {row₁ : Row P} {s₁ : Stor
 
 /-- A root that holds something at the cut exists. -/
 theorem roots_exist (d : RowPart C P Ty) : RootsExist d.store :=
-  d.path.keeps (Q := RootsExist) (PlaceFrame.reached d.reached.2.2.1).2.1 fun move => RowFormedStep.advance_roots move
+  d.path.keeps (Q := RootsExist) d.reached.2.2.1.placed.2.1 fun move => RowFormedStep.advance_roots move
 
 /-- An atomic statement's binding is a reference variable. -/
 theorem binder_isRef {tc : TypeCells Ty} {prog : OwnProgram Ty} (calls : callsTyped tc prog = true) {fn : Nat}
@@ -689,12 +689,12 @@ theorem holder_way (S : CutRow.Standing d pre) (B : d.Boundary pre) {u : Store}
   obtain ⟨there, ⟨inside, _⟩ | ⟨v, at_, fit | ⟨out, free, off, fit⟩⟩⟩ := S.holder_fit B mem valid stored targets hq
   · -- a place of a frozen value has no declared type
     refine .inl fun ⟨T, ty⟩ => ?_
-    rw [Realized.unfrozen_of_type ty] at inside
+    rw [SeqRun.unfrozen_of_type ty] at inside
     cases inside
   · exact .inl (good_of_placed at_ there fit)
   have nf : q.root.isFrozen = false := by
     obtain ⟨T, ty⟩ := at_.rooted
-    exact Realized.unfrozen_of_type ty
+    exact SeqRun.unfrozen_of_type ty
   obtain ⟨r, hr, cover⟩ := storedStart (RowOwners.plain_of_under under) stores
   have qr : q.root = r.root := (ov_covers_iff.mp above).1.symm.trans (ov_covers_iff.mp cover).1
   cases kroot : l.known.root with
@@ -793,7 +793,7 @@ theorem type_of_decl (d : RowPart C P Ty) (u : Store) {x : String} {t : Ty} (dec
     d.R.rootTy d.st.frames u (.binding d.f.act x) = some t := by
   obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
   rw [stack]
-  simp [Realized.rootTy, stackRootTy, d.point, d.body, decl]
+  simp [SeqRun.rootTy, stackRootTy, d.point, d.body, decl]
 
 omit [DecidableEq Ty] in
 /-- A location whose root reaches a place at or above one of a binding of the
@@ -923,7 +923,7 @@ theorem selected_there (path₁ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.
   have qualified := qualified.resolve_right fun all => by
     obtain ⟨T, ty⟩ := at_.rooted
     have inside := all W within
-    rw [Realized.unfrozen_of_type ty] at inside
+    rw [SeqRun.unfrozen_of_type ty] at inside
     cases inside
   -- the type of the elements
   obtain ⟨t', z, decl', chosen, elems⟩ := qualified_placed qualified
@@ -1020,7 +1020,7 @@ theorem ground_of
   · exact ⟨there x, held x (RowOperands.holder_some through).1 (O.restricts.valid x (ready.1 x through))⟩
   · rcases locs.resolve_left (Bool.eq_false_iff.mp nl) with inside | ⟨l, placed, write, under, stores⟩
     · refine .inl fun ⟨T, ty⟩ => ?_
-      rw [(ov_covers_iff.mp above).1, Realized.unfrozen_of_type ty] at inside
+      rw [(ov_covers_iff.mp above).1, SeqRun.unfrozen_of_type ty] at inside
       cases inside
     obtain ⟨g, mem, valid, name, w, root, sel, _⟩ := holder_at path₁ B (refs x (RowOperands.holder_some through).1)
       (O.restricts.valid x (ready.1 x through)) hz
@@ -1060,7 +1060,7 @@ theorem ground_of
     obtain ⟨there, ⟨_, full⟩ | ⟨v, at_, _⟩⟩ := S.holder_fit B mem valid root (RowFormedStep.held_parts sel).1 hq
     · exact frozen_kept path₁ inside there full
     · obtain ⟨T, ty⟩ := at_.rooted
-      rw [Realized.unfrozen_of_type ty] at inside
+      rw [SeqRun.unfrozen_of_type ty] at inside
       cases inside
 
 /-- The same where the store holds all it held at the roots but `left`, but at

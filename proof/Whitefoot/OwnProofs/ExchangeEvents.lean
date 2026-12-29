@@ -314,7 +314,7 @@ theorem second_goes (I : Inside d pre post (.swap p q))
       rw [targets] at parts
       have mem : z ∈ z₀.places := Option.some.inj parts ▸ hz
       refine way above onway (not_above sibs below (exchange_chosen I hX hY) hP hQ mem
-        (Realized.unfrozen_of_address address₂) outside fun b es eq bad => ?_)
+        (SeqRun.unfrozen_of_address address₂) outside fun b es eq bad => ?_)
       -- the row of slots of a storage has no type, and the first place has one
       rcases held_storage I (validq x through) root' (eq ▸ sel) with inside | ⟨_, storage⟩
       · rw [bad] at nf₂

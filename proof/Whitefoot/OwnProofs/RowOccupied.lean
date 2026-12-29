@@ -288,7 +288,7 @@ theorem formed_filled (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
   cases nf : q.root.isFrozen with
   | true =>
     exact SlotFilled.of_physical fun u typed => by
-      rw [Realized.unfrozen_of_address typed] at nf
+      rw [SeqRun.unfrozen_of_address typed] at nf
       cases nf
   | false =>
   have closed := (RowBinding.boundary_fresh cut (fun _ => d.toRowRun.typesIn_of) (fun n hn => by

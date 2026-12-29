@@ -105,7 +105,7 @@ theorem Here.held (H : Here d pre e post s prior) :
 
 theorem Here.typed (H : Here d pre e post s prior) : evTyped d.R.tc d.R.prog d.fn d.b e = true := by
   have typed := d.reached.1
-  unfold RealizesOn at typed
+  unfold SeqRun.RealizesOn at typed
   exact (callsTyped_at typed.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole H.mem)).1
 
 theorem Here.ok (H : Here d pre e post s prior) : RowOwners.EvOk d.context d.R.prog d.fn e :=
@@ -838,7 +838,7 @@ theorem Here.decide {h : RPlace Ty} {claim : Bool} (H : Here d pre (.decide h cl
     · exact .inr hn
   · obtain ⟨t, typed⟩ := whole_root whole
     rw [← eq, place] at typed
-    simp [RowKept.startTy, Realized.rootTy, stackRootTy] at typed
+    simp [RowKept.startTy, SeqRun.rootTy, stackRootTy] at typed
 
 theorem args_keep (c : Ctx Ty) : ∀ (args : List (Arg Ty)) (a : AState Ty) (rs : List OwnRejection) {y : String},
     y ∈ a.live → y ∈ (RowEditEvents.argsFrom c args a rs).1.live ∨

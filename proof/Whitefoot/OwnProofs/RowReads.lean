@@ -722,7 +722,7 @@ theorem Here.cover_near (H : Here d pre e post s prior) {a : AState Ty}
       ∀ q i, p.steps.getLast? = some (.measure i) → x.access.place = q.below [i] →
         Z.covers q = true ∨ Z ∈ rowHoles d.m.store d.b d.f.act [] := by
   obtain ⟨_, _, _, operand⟩ := x.positions.2 _ _ _ ev
-  have nf : x.access.place.root.isFrozen = false := Realized.unfrozen_of_type root
+  have nf : x.access.place.root.isFrozen = false := SeqRun.unfrozen_of_type root
   obtain ⟨l, hl, stored⟩ := source_stored ev hp nf nl
   obtain ⟨_, _, _, _, _, rowsCovered, _⟩ := d.reached.1
   have mem : sa ∈ nodeAccesses d.widths d.context d.input d.node.evs := List.mem_of_getElem? (x.static_at ev)

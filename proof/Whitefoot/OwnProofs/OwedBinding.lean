@@ -55,7 +55,7 @@ theorem root_owned_of_put {s t : Store} {p : Place} (h : s.put p none = some t) 
 
 /-- The release of a part of a binding, which the machine does, finds an owned
 value at the root: it holds no reference. -/
-theorem noRef_of_part {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+theorem noRef_of_part {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     {p : Place} {walk : Owned → List ObjId} {tail : List Pending}
     (hfrom : R.StepFrom m s st m') (hp : st.pending = Pending.release p walk :: tail)
     (hne : p.path ≠ []) : ConsumeKeeps.NoRef p.root m.store := by
@@ -75,7 +75,7 @@ no reference. The release of a whole binding is defined for a reference too, and
 `ExitFacts.bindingRelease` says nothing of the value the binding holds. A release
 of a part needs no such statement (`OwedBinding.noRef_of_part`). -/
 def WholeBindingReleaseHoldsNoRef : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (p : Place) (walk : Owned → List ObjId)
     (tail : List Pending),
     R.Reached m → m.ended = none → m.strand? s = some st → st.pending = Pending.release p walk :: tail →
@@ -85,7 +85,7 @@ def WholeBindingReleaseHoldsNoRef : Prop :=
 /-- A binding of a replaced activation a strand owes a release of holds no
 reference [FN-10]. -/
 def ReplacedReleaseHoldsNoRef : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (p : Place) (walk : Owned → List ObjId) (tail : List Pending),
     R.Reached m → m.ended = none → m.strand? s = some st → st.pending = Pending.release p walk :: tail →
     ExitFacts.replacedRelease R st.frames s p tail → ConsumeKeeps.NoRef p.root m.store
@@ -95,7 +95,7 @@ the strand owes after a scope exit or a self-tail transfer, keeps the
 invariant. -/
 def OwedBindingStepAgrees : Prop :=
   ExitStackOrigins → WholeBindingReleaseHoldsNoRef →
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (p : Place) (walk : Owned → List ObjId)
     (tail : List Pending),
     R.StepFrom m s st m' → st.pending = Pending.release p walk :: tail → st.frames = f :: callers →
@@ -103,7 +103,7 @@ def OwedBindingStepAgrees : Prop :=
 
 /-- A step that releases a binding of the running frame keeps the invariant. -/
 theorem owedRunningStepAgrees (hO : ExitStackOrigins) (hN : WholeBindingReleaseHoldsNoRef) {C P Ty : Type}
-    [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {p : Place} {walk : Owned → List ObjId} {tail : List Pending}
     (hfrom : R.StepFrom m s st m') (hp : st.pending = Pending.release p walk :: tail)
     (hfr : st.frames = f :: callers) (hbr : ExitFacts.bindingRelease R m.store f p tail) : R.AllAgree m' := by
@@ -122,7 +122,7 @@ theorem owedRunningStepAgrees (hO : ExitStackOrigins) (hN : WholeBindingReleaseH
 replaced keeps the invariant: no frame reads one (`rootUnheld_replaced`)
 [FN-10]. -/
 theorem owedReplacedStepAgrees (hO : ExitStackOrigins) (hN : ReplacedReleaseHoldsNoRef) {C P Ty : Type}
-    [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     {p : Place} {walk : Owned → List ObjId} {tail : List Pending} (hfrom : R.StepFrom m s st m')
     (hp : st.pending = Pending.release p walk :: tail) (hrep : ExitFacts.replacedRelease R st.frames s p tail) :
     R.AllAgree m' := by

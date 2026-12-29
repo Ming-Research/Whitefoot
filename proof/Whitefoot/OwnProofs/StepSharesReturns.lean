@@ -10,7 +10,7 @@ A return drops the running activation and writes its results, if places
 receive them, where the caller's call saved them. No reference of a frame that
 waits names a root of the dropped activation (`ended_low`), and none selects
 something strictly inside a place a result goes to: the frames that wait keep the
-places saved for results ready (`Realized.PendingHeld`), and
+places saved for results ready (`SeqRun.PendingHeld`), and
 `suspendedFramesAgree` carries that over the callee's last row. The stack is
 one frame shorter, and a root the frames below name has the same type without
 that frame: a binding of it is no root they name, and where it holds the state
@@ -168,7 +168,7 @@ theorem return_store {env : Env} {m1 m2 : Machine P} {st : Strand P} {f g : Fram
 
 /-! ## What the callers of a returning frame name -/
 
-variable {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
   {ctl : Control P}
 
@@ -203,7 +203,7 @@ theorem stack_at {K : Machine P → Prop} {T : FrameSteps.Tracking R K} {u : Sto
 /-- While the running frame holds a reference in the binding of a statement,
 the frames below it name no state: none has a statement open, and a frame
 names a state only from its own open statement or from one open below it. -/
-theorem callers_stateless (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem callers_stateless (reach : R.Reached m) (run : R.Running m s st f)
     (stack : st.frames = f :: callers) {fn j : Nat} {b : Body Ty} (point : R.nodeOf f.point = some (fn, j))
     (body : R.prog[fn]? = some b) {y : String} (hy : y ∈ b.atomicBinders) {r : Root}
     (sel : ExitHistory.RootPoints m.store f.act y r) {g : Frame P} (hg : g ∈ callers) {o : ObjId} :
@@ -228,7 +228,7 @@ theorem callers_stateless (reach : R.Reached m) (run : RunningFrame R.code R.env
 
 /-- A root a caller names has the type in the callers' stack that it has with
 the running frame above, at the machine of the step. -/
-theorem shorter_types (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem shorter_types (reach : R.Reached m) (run : R.Running m s st f)
     (stack : st.frames = f :: callers) {fn j : Nat} {b : Body Ty} (point : R.nodeOf f.point = some (fn, j))
     (body : R.prog[fn]? = some b) {g : Frame P} (hg : g ∈ callers) {r : Root} (named : Named R m.store g r) :
     R.rootTy callers m.store r = R.rootTy st.frames m.store r := by
@@ -242,17 +242,17 @@ theorem shorter_types (reach : R.Reached m) (run : RunningFrame R.code R.env m s
   | binding a x =>
     have ne : (f.act == a) = false := by
       refine beq_false_of_ne fun eq => ?_
-      have le : a.2 ≤ g.act.2 := acc.2
+      have le : R.order.rank a ≤ R.order.rank g.act := ExitFacts.accessible.le acc
       rw [← eq] at le
       exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le lower le)
-    simp only [Realized.rootTy, stackRootTy, List.find?_cons, ne]
+    simp only [SeqRun.rootTy, stackRootTy, List.find?_cons, ne]
   | state o =>
     have no : (b.atomicBinders.find? fun x => m.store.root? (.binding f.act x) == some (.ref ⟨.state o, []⟩)) =
         none := by
       refine List.find?_eq_none.mpr fun y hy is => ?_
       exact callers_stateless reach run stack point body hy
         ⟨_, _, beq_iff_eq.mp is, rfl, .inl (.inl ⟨_, List.mem_singleton_self _, rfl⟩)⟩ hg named
-    simp only [Realized.rootTy, stackRootTy, List.findSome?_cons, point, Option.bind_some, body, no,
+    simp only [SeqRun.rootTy, stackRootTy, List.findSome?_cons, point, Option.bind_some, body, no,
       Option.bind_none]
   | _ => rfl
 
@@ -266,7 +266,7 @@ theorem typed_some {tc : TypeCells Ty} {rt : Root → Option Ty} {u : Store} {T 
 
 /-- What the frames `gs` below a returning one keep in store `w`, between the
 writes of its results, from the store `u` the end of its activation left. -/
-structure Low (R : Realized C P Ty) (m : Machine P) (gs : List (Frame P)) (u w : Store) : Prop where
+structure Low (R : SeqRun C P Ty) (m : Machine P) (gs : List (Frame P)) (u w : Store) : Prop where
   ranges : rangesWellFormed w = true
   types : R.rootTy gs w = R.rootTy gs u
   refs : ∀ h ∈ gs, ∀ y held ts, w.root? (.binding h.act y) = some held → held.targets = some ts →
@@ -276,7 +276,7 @@ structure Low (R : Realized C P Ty) (m : Machine P) (gs : List (Frame P)) (u w :
 /-- The place `d` may take a result in store `u`: it has a type and lies in no
 frozen value, no reference a frame of `gs` reads selects something strictly
 inside it, and it covers no key set such a reference depends on. -/
-structure Takes (R : Realized C P Ty) (gs : List (Frame P)) (u : Store) (d : Place) : Prop where
+structure Takes (R : SeqRun C P Ty) (gs : List (Frame P)) (u : Store) (d : Place) : Prop where
   typed : ∃ T, typedAt R.tc u (R.rootTy gs u) T d = true
   unfrozen : d.root.isFrozen = false
   clear : ∀ h ∈ gs, ∀ y held, Reads R h y → u.root? (.binding h.act y) = some held → held.selectsInside d = false
@@ -285,7 +285,7 @@ structure Takes (R : Realized C P Ty) (gs : List (Frame P)) (u : Store) (d : Pla
 
 section Writes
 variable {gs : List (Frame P)} {u w w' : Store} (reach : R.Reached m)
-  (order : gs.Pairwise fun f g => g.act.2 < f.act.2)
+  (order : gs.Pairwise fun f g => R.order.rank g.act < R.order.rank f.act)
   (names : ∀ h ∈ gs, ∀ i k c, R.nodeOf h.point = some (i, k) → R.prog[i]? = some c →
     ReferenceNames.Names u h.act c)
 include reach order names
@@ -372,7 +372,7 @@ end Writes
 /-- A row that returns leaves the frames below it, once its activation has
 ended, all they keep. -/
 theorem ended_low (reach : R.Reached m) (history : R.AgreedRun m) (shares : R.AllShare m)
-    (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers) {r : List Owned}
+    (run : R.Running m s st f) (hfr : st.frames = f :: callers) {r : List Owned}
     (hres : R.result m st f = .ok store evs (.ret r)) :
     Low R m callers (store.dropActivation f.act) (store.dropActivation f.act) ∧
       ∀ h ∈ callers, ∀ i k c, R.nodeOf h.point = some (i, k) → R.prog[i]? = some c →
@@ -398,13 +398,13 @@ theorem ended_low (reach : R.Reached m) (history : R.AgreedRun m) (shares : R.Al
   have other : ∀ q, (∀ x, q ≠ .binding f.act x) → u.root? q = store.root? q := fun q no => by
     rw [dropEq]
     exact RootKept.dropActivation_same store f.act no
-  have below : ∀ h ∈ callers, ∀ q, ExitFacts.accessible h.act q → ∀ x, q ≠ .binding f.act x := by
+  have below : ∀ h ∈ callers, ∀ q, ExitFacts.accessible R.order h.act q → ∀ x, q ≠ .binding f.act x := by
     intro h hh q acc x eq
     subst eq
-    have le : f.act.2 ≤ h.act.2 := acc.2
+    have le : R.order.rank f.act ≤ R.order.rank h.act := ExitFacts.accessible.le acc
     exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (first h hh).2 le)
   have bindings : ∀ h ∈ callers, ∀ n, u.root? (.binding h.act n) = store.root? (.binding h.act n) :=
-    fun h hh n => other _ (below h hh _ ⟨rfl, Nat.le_refl _⟩)
+    fun h hh n => other _ (below h hh _ ExitFacts.accessible.self)
   have typesTop : R.rootTy st.frames store = R.rootTy st.frames m.store :=
     WaitingKept.types_kept reach run hres at'.point at'.body at'.atNode (fun _ h => h) fun _ _ _ => noBegin
   have typesLow : R.rootTy callers store = R.rootTy callers m.store :=
@@ -446,13 +446,14 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
   have sid : st.id = s := ExitOthers.strand_id hs
   have straight : st.redirect = [] := (exitStackOrigins C P Ty R m s st reach live hs).1
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
-  have fid : f.act.1 = s := (ExitHistory.frame_ids reach live mem f top).trans sid
+  have fid : R.order.home f.act.1 = s := (ExitHistory.frame_ids reach live mem f top).trans sid
   obtain ⟨low, names⟩ := ended_low reach hfrom.2.2.2.2.2.1 shares run hfr hres
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
-  have away : ∀ t (o : Strand P), t ≠ s → ∀ q, StrandLocal.Readable t o.holding q → ∀ x, q ≠ .binding f.act x := by
+  have away : ∀ t (o : Strand P), t ≠ s → ∀ q, StrandLocal.Readable R.order.home t o.holding q → ∀ x, q ≠
+    .binding f.act x := by
     intro t o ne q reads x eq
     subst eq
-    have mine : f.act.1 = t := reads
+    have mine : R.order.home f.act.1 = t := reads
     exact ne (mine.symm.trans fid)
   cases callers with
   | nil =>
@@ -499,7 +500,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
     have waits := suspendedFramesAgree C P Ty R m s st f (g :: rest) store evs (.ret r) reach run hfr agree.1
       agree.2 hfrom.2.2.2.2.2.1 hres
     have pending := waits
-    simp only [Realized.SuspendedAgree] at pending
+    simp only [SeqRun.SuspendedAgree] at pending
     obtain ⟨_, _, pending, _⟩ := pending
     have rowTypes : R.rootTy (g :: rest) u = R.rootTy (g :: rest) store := rootTy_same bindings
     have takes : ∀ d ∈ f.dests, Takes R (g :: rest) u d := by
@@ -508,7 +509,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
       rw [Machine.afterRow_store] at position
       have far := StackOrder.destsBelow reach mem f top d saved
       refine ⟨⟨T, ?_⟩, pending_unfrozen position, ?_, ?_⟩
-      · rw [rowTypes, CallFill.typed_root (other d.root far.2)]
+      · rw [rowTypes, CallFill.typed_root (other d.root fun x eq => Nat.lt_irrefl _ (far.2 _ x eq))]
         exact (Bool.and_eq_true_iff.mp position).1
       · intro h hh y held reads root
         obtain ⟨i', k', c', x', point', body', state', reads⟩ := reads
@@ -556,7 +557,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
       rw [← eq] at acc held
       cases q with
       | binding a x =>
-        have mine : a.1 = t := reads
+        have mine : R.order.home a.1 = t := reads
         exact ne (mine.symm.trans (acc.1.trans fid))
       | state i =>
         obtain ⟨_, _, apart⟩ := atomicStackHolds C P Ty R m s st reach live hs
@@ -569,8 +570,8 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
       have keep := final.keeps h hh
       rcases List.mem_cons.mp hh with eq | hr
       · rw [eq] at keep ⊢
-        have carry := (capturesKept_step m (commit m1 e) s hfrom.carries s s st X g g reach.2.2.1 hfrom.2.2.2.1 hs
-          (sub g List.mem_cons_self) own rfl).1 rest stack
+        have carry := ((capturesKept_step m (commit m1 e) s hfrom.carries s s st X g g reach.2.2.1 hfrom.goes hs
+          (sub g List.mem_cons_self) own rfl).1 rest stack).resolve_left fun stays => hfrom.goes_on stays.1
         rw [stack] at carry
         exact keep.land reach final.ranges (.inl carry)
       · have waiting := waiting_lands hfrom hfr own stack hh hr final.ranges (by rw [stack]; exact keep)

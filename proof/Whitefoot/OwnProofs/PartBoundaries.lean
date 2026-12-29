@@ -36,7 +36,7 @@ theorem types_since {gone : List String} {s u : Store} (plain : ∀ y ∈ gone, 
   funext r
   cases r <;> try rfl
   case state o =>
-    unfold Realized.rootTy stackRootTy
+    unfold SeqRun.rootTy stackRootTy
     apply RowOperands.findSome_congr
     intro g hg
     cases hb : (d.R.nodeOf g.point).bind (fun (fn, _) => d.R.prog[fn]?) with
@@ -497,7 +497,7 @@ theorem holder_fit (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pr
   have above := RowHeldFit.ancestors there
   have law : LawfulCells d.R.tc := by
     have all := d.reached.1
-    unfold RealizesOn at all
+    unfold SeqRun.RealizesOn at all
     exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   have value : ∀ {t : Ty} {p : Place}, holdsFitExcept d.R.tc d.store t p [] = true → d.store.holds p = true :=
     fun fit => RowHeldFit.holds_of_fit fit rfl
@@ -519,7 +519,7 @@ theorem holder_fit (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pr
           holdsFitExcept d.R.tc d.store v q (rowEntryTargets d.m.store d.b d.f.act d.j) = true) :=
     fun ⟨v, here, fit⟩ => ⟨v, here, .inl fit⟩
   obtain ⟨T, hT⟩ := placed.rooted
-  have unfrozen : q.root.isFrozen = false := Realized.unfrozen_of_type hT
+  have unfrozen : q.root.isFrozen = false := SeqRun.unfrozen_of_type hT
   cases out : outsideAct d.f.act q with
   | false =>
     obtain ⟨x, hroot⟩ : ∃ x, q.root = .binding d.f.act x := by

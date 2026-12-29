@@ -487,7 +487,7 @@ theorem Consumed.beside {I : Inside d pre post e} {u : Store} {K : List Place} (
         · exact ih earlier
     exact typed J.taken hT
   obtain ⟨_, ty⟩ := Option.isSome_iff_exists.mp top
-  have nf := Realized.unfrozen_of_type ty
+  have nf := SeqRun.unfrozen_of_type ty
   obtain ⟨⟨l, hl, sl⟩, _⟩ := from_.chosen entry (I.judged.argument_place hq).2.2.1 inside top
   obtain ⟨⟨r, hr, sr⟩, _⟩ := reach.chosen entry (I.judged.argument_place hp).2.2.1 hW
     (by rw [(ov_covers_iff.mp over).1]; exact top)
@@ -651,10 +651,10 @@ private theorem frozen_step {q r : Place} {a : StepR Ty} {y : Sel}
   have outside : q.root.isFrozen = false ∧ r.root = q.root := by
     rcases FormedFit.child parent shape step mem no cross with
       ⟨_, _, _, rfl, addr, _⟩ | ⟨_, _, _, rfl, addr, _⟩ | ⟨_, _, rfl, storage, _⟩
-    · exact ⟨Realized.unfrozen_of_address addr, rfl⟩
-    · exact ⟨Realized.unfrozen_of_address addr, rfl⟩
+    · exact ⟨SeqRun.unfrozen_of_address addr, rfl⟩
+    · exact ⟨SeqRun.unfrozen_of_address addr, rfl⟩
     · obtain ⟨_, addr, _⟩ := Option.bind_eq_some_iff.mp storage
-      exact ⟨Realized.unfrozen_of_address addr, rfl⟩
+      exact ⟨SeqRun.unfrozen_of_address addr, rfl⟩
   rw [outside.2, outside.1] at inside
   cases inside
 
@@ -670,7 +670,7 @@ private theorem Begins.frozen {I : Inside d pre post e} {p : RPlace Ty} {z : Sel
       I.S.holder_fit I.B (List.mem_of_find?_eq_some found) ok root (RowFormedStep.held_parts sel).1 hq
     · exact frozen_kept I.path₁ inside there full
     obtain ⟨_, ty⟩ := at_.rooted
-    rw [Realized.unfrozen_of_type ty] at inside
+    rw [SeqRun.unfrozen_of_type ty] at inside
     cases inside
   · obtain rfl := List.mem_singleton.mp hq
     rcases hR with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> cases inside
@@ -880,7 +880,7 @@ theorem argument_typed (d : RowPart C P Ty) (mem : e ∈ d.node.evs) {args : Lis
 
 /-- The place of a borrow that is its node's argument exists and holds
 an owned value, in the store in which the row resolves it. -/
-theorem follows_present (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
+theorem follows_present (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) {left : Nat} {W : Place}
     (follows : borrowFollows d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
@@ -924,7 +924,7 @@ theorem follows_present (d : RowPart C P Ty) (headers : HeadersMatchTheirStateme
 
 /-- The place of a borrow that the node forms for the binding that holds it
 exists and holds an owned value, in the store in which the row resolves it. -/
-theorem held_present (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
+theorem held_present (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) {x : String} {W : Place}
     (follows : heldFollows d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act

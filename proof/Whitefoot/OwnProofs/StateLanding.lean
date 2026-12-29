@@ -2975,7 +2975,7 @@ theorem stateOriginsLanding : StateOriginsLanding := by
     { R, m, strand := s, st, f, fn, j, b, node, input := a', output := _
       store, events := evs, ctl, runs := reach.bare, running := run, point, body
       atNode := hn, state := Realized.stateAt_of body hi
-      out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
+      out := SeqRun.outAt_of (R := R) body (pass.atNode lt).after, result := res }
   exact row_landing d hasl frames tin
 
 end Kernel

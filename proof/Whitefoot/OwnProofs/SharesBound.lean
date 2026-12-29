@@ -150,7 +150,7 @@ theorem surviving_missed (law : LawfulCells c.tc) {a : AState Ty} {x : String} {
 end Survives
 
 section Step
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {callers : List (Frame P)}
 
 omit [Code C P] [DecidableEq Ty] in
@@ -160,7 +160,7 @@ theorem rootTy_top {f' : Frame P} (act : f'.act = f.act) {fn j k : Nat}
     (point : R.nodeOf f.point = some (fn, j)) (next : R.nodeOf f'.point = some (fn, k)) :
     R.rootTy (f' :: callers) = R.rootTy (f :: callers) := by
   funext u r
-  simp only [Realized.rootTy]
+  simp only [SeqRun.rootTy]
   cases r with
   | binding a x =>
     unfold stackRootTy
@@ -193,7 +193,8 @@ theorem moved_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
   intro g mem
   rw [stack] at mem
   rcases List.mem_cons.mp mem with rfl | hg
-  · refine edge_lands (G := G) hfrom.1 hfrom.carries hfrom.2.2.2.1 hfrom.2.2.1 own hfr (.inl ⟨callers, stack⟩) act body atNode left next edge
+  · refine edge_lands (G := G) hfrom.1 hfrom.carries hfrom.goes hfrom.goes_on hfrom.2.2.1 own hfr
+      (.inl ⟨callers, stack⟩) act body atNode left next edge
       wf (fun a state y hy valid kept => ?_) apart
     rw [types]
     exact top y hy valid ⟨a, state, kept⟩
@@ -233,7 +234,7 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
       HolderShared R.tc (R.val m f) u (R.rootTy st.frames u) b f.act G y)
     (apart : entryKeysApart u b f.act)
     (keeps : ∀ g ∈ callers, Keeps R (R.val m g) u st.frames g)
-    (below : ∀ g ∈ callers, ∀ r, Named R u g r → ExitFacts.accessible g.act r)
+    (below : ∀ g ∈ callers, ∀ r, Named R u g r → ExitFacts.accessible R.order g.act r)
     (outside : passedRefsOutside u f.act = true) (names : ReferenceNames.Names u f.act b) {v : Owned}
     (put : u.put (Place.binding f.act x) (some (.owned v)) = some m'.store) :
     rangesWellFormed m'.store = true ∧ ∀ g ∈ X.frames, Keeps R (R.val m' g) m'.store X.frames g := by
@@ -244,7 +245,8 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hfrom.2.2.1
   have order := StackOrder.activationOrder reach mem
   rw [hfr] at order
-  have older : ∀ g ∈ callers, g.act.2 < f.act.2 := fun g hg => ((List.pairwise_cons.mp order).1 g hg).2
+  have older : ∀ g ∈ callers, R.order.rank g.act < R.order.rank f.act := fun g hg =>
+    ((List.pairwise_cons.mp order).1 g hg).2
   have user : machineName x = false := Creation.declared_name reach.1.2.2.2.2.2.2.2.2.1 body decl
   have free := own_free reach body decl names
   have set := put
@@ -275,7 +277,7 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
     cases ref
   have typed : R.rootTy st.frames u (.binding f.act x) = some T := by
     rw [hfr]
-    simp [Realized.rootTy, stackRootTy, point, body, decl]
+    simp [SeqRun.rootTy, stackRootTy, point, body, decl]
   have place : typedAt R.tc u (R.rootTy st.frames u) T (Place.binding f.act x) = true := by
     simp [typedAt, Place.binding, typed, typeUnder, Place.covers]
   have plain : ∀ y : Held, some (Held.owned v) = some y → y.targets = none := fun y eq => by
@@ -299,14 +301,14 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
       (paths y hy valid w.loc hw.1.2.2.1).1 wf typed outside
     rw [Option.some.inj (root.symm.trans hw.1.1)]
     exact clear
-  · have other : ∀ r, ExitFacts.accessible g.act r → r ≠ .binding f.act x := by
+  · have other : ∀ r, ExitFacts.accessible R.order g.act r → r ≠ .binding f.act x := by
       intro r reached eq
       subst eq
-      exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (older g hg) reached.2)
-    have same : ∀ r, ExitFacts.accessible g.act r → m'.store.root? r = u.root? r := fun r reached => by
+      exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (older g hg) (ExitFacts.accessible.le reached))
+    have same : ∀ r, ExitFacts.accessible R.order g.act r → m'.store.root? r = u.root? r := fun r reached => by
       rw [set]
       exact Store.root?_setRoot_other _ _ (other r reached)
-    exact Keeps.kept reach wf (.of_same fun n => same _ ⟨rfl, Nat.le_refl _⟩) (.of_all fun x => same (.frozen x) True.intro)
+    exact Keeps.kept reach wf (.of_same fun n => same _ ExitFacts.accessible.self) (.of_all fun x => same (.frozen x) True.intro)
       (fun r _ named => same r (below g hg r named)) (fun r _ _ => congrFun types r) (keeps g hg)
 
 end Step

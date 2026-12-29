@@ -356,7 +356,7 @@ theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x 
       have nf := w.unfrozen (Access.not_read wr)
       rw [same, hr] at nf
       cases nf
-    | word o => simp [placeTyped, wordTyped, typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
+    | word o => simp [placeTyped, wordTyped, typedAt, hr, RowKept.startTy, SeqRun.rootTy, stackRootTy] at typed
   · exact protect_apart same
 
 /-- What an edit of no proper ancestor of an entry target keeps holds in the

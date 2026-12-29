@@ -100,8 +100,8 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- At a machine whose strand is ready at the node a read is listed at, judged
 in the state on entry, the binding stands. -/
-theorem stands_ready {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
-    (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f) {fn j : Nat} {b : Body Ty} {a : AState Ty}
+theorem stands_ready {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    (run : R.AgreedRun m) (running : R.Running m s st f) {fn j : Nat} {b : Body Ty} {a : AState Ty}
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a)
     {x : String} (usable : Usable b a x) : Stands m.store m.trace b f.act x := by
   obtain ⟨callers, stack⟩ := running.2.2.2.2.2

@@ -1,5 +1,4 @@
-import Whitefoot.OwnStatements
-import Whitefoot.Determinism
+import Whitefoot.OwnProofs.Runs
 import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.StaticAccesses
 
@@ -406,26 +405,6 @@ theorem Reaches.trans [Code C P] {c : C} {env : Env} {a b d : Machine P} (first 
   induction first with
   | refl => exact rest
   | step x y z src step _ ih => exact .step x y d src step (ih rest)
-
-/-- An invariant whose step reads only the rows of the machines passed. Each
-source is before the machine reached, so realization there suffices. -/
-theorem reaches_invariant_past {C P : Type} [Code C P] {c : C} {env : Env} {on : Machine P → Prop}
-    (Q : Machine P → Prop) {m : Machine P} (h0 : Q (Machine.start c))
-    (hstep : ∀ m₁ m₂ src, Reaches c env (Machine.start c) m₁ →
-      (Reaches c env (Machine.start c) m₁ → on m₁) → (∀ u, StrictlyBefore c env m₁ u → on u) →
-      Q m₁ → stepAt c env m₁ src = some m₂ → Q m₂)
-    (h : Reaches c env (Machine.start c) m) (past : ∀ u, StrictlyBefore c env m u → on u) : Q m := by
-  have key : ∀ {m₁ m₂ : Machine P}, Reaches c env m₁ m₂ → Reaches c env (Machine.start c) m₁ →
-      (∀ u, StrictlyBefore c env m₂ u → on u) → Q m₁ → Q m₂ := by
-    intro m₁ m₂ path
-    induction path with
-    | refl => exact fun _ _ holds => holds
-    | step a b d src step rest ih =>
-      intro reach past holds
-      refine ih (reach.tail step) past (hstep a b src reach (fun _ => past a ⟨reach, b, src, step, rest⟩) ?_ holds step)
-      rintro u ⟨start, v, src', first, path⟩
-      exact past u ⟨start, v, src', first, path.trans (.step a b d src step rest)⟩
-  exact key h (.refl _) past h0
 
 /-- A run ends where it starts or in a last step. -/
 theorem Reaches.last [Code C P] {c : C} {env : Env} {a m : Machine P} (path : Reaches c env a m) :
@@ -872,33 +851,87 @@ theorem stepRealizes_realizable {P : Type} {tc : TypeCells Ty} {val : Valuation}
       rw [hce] at this
       cases this
 
+/-- The step clause of `RealizesProgram` at a running frame that is at a node, with
+the row as the activation the frame is read in sees it. -/
+theorem RealizesProgram.running {C P : Type} [Code C P] [PointReading P] {c : C} {env : Env} {tc : TypeCells Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
+    {val : Machine P → Frame P → Valuation} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat}
+    (hreal : RealizesProgram c env tc pr prog nodeOf val) (hrun : OrderedFrame c env m s st f)
+    (point : nodeOf f.point = some (fn, j)) :
+    ∃ at_ seen, nodeAt? tc prog pr fn j = some at_ ∧
+      (∃ started, seenResult at_.1.body fn nodeOf f (st.frames.drop 1) started at_.2.2
+        (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = some seen) ∧
+      stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.readAct (rowStoreBefore c m st f)
+        (readFrames nodeOf st.frames) seen = true := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rows, _⟩ := hreal
+  obtain ⟨rest, frames⟩ := hrun.1.2.2.2.2.2
+  rcases ((rows m trivial).1 hrun.2 s st f rest hrun.1 frames).2 with ⟨fn', j', at', ok, _⟩ | ⟨below, tail, _, ends⟩
+  · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at'))
+    unfold frameRealizes frameRealizesAt at ok
+    obtain ⟨at_, found, ok⟩ := (Option.any_eq_true _ _).mp ok
+    obtain ⟨seen, saw, acts⟩ := (Option.any_eq_true _ _).mp ok
+    refine ⟨at_, seen, found, ⟨_, by rw [frames]; exact saw⟩, ?_⟩
+    unfold stepRealizes
+    rw [found, frames]
+    exact acts
+  · unfold MemberControl.ends at ends
+    split at ends
+    · simp only [MemberControl.resumes, Bool.and_eq_true, Option.isNone_iff_eq_none] at ends
+      rw [point] at ends
+      exact nomatch ends.1.1.1
+    · cases ends
+
+omit [DecidableEq Ty] in
+/-- What a completed row's control reads as keeps its store and events. -/
+theorem seenResult_ok {P : Type} [PointReading P] {b : Body Ty} {fn started : Nat} {nodeOf : NodeMap P Ty} {f : Frame P}
+    {rest : List (Frame P)} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    {seen : RowResult P} (saw : seenResult b fn nodeOf f rest started node (.ok store evs ctl) = some seen) :
+    ∃ ctl', MemberControl.read b fn nodeOf f rest started node ctl = some ctl' ∧ seen = .ok store evs ctl' := by
+  obtain ⟨ctl', read, eq⟩ := Option.map_eq_some_iff.mp saw
+  exact ⟨ctl', read, eq.symm⟩
+
 /-- The step clause of `RealizesOn` at a running frame. -/
 theorem realizes_at {C P : Type} [Code C P] {on : Machine P → Prop}
-    {over : Machine P → StepSource → Machine P → Prop} {c : C} {env : Env} {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
-    {val : Machine P → Frame P → Valuation} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
-    (hreal : RealizesOn on over c env tc pr prog nodeOf val) (hrun : RunningFrame c env m s st f)
-    (here : Reaches c env (Machine.start c) m → on m := by realized_here) :
-    ∃ fn j, nodeOf f.point = some (fn, j) ∧
-      stepRealizes tc (val m f) prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f) st.frames
-        (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
-  unfold RealizesOn at hreal
+    {over : Machine P → StepSource → Machine P → Prop} {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    (hreal : R.RealizesOn on over) (hrun : R.Running m s st f)
+    (here : R.At m → on m := by realized_here) :
+    ∃ fn j, R.nodeOf f.point = some (fn, j) ∧
+      stepRealizes R.tc (R.val m f) R.prog R.nodeOf R.pr fn j m.store f.act (rowStoreBefore R.code m st f) st.frames
+        (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true := by
+  unfold SeqRun.RealizesOn at hreal
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
-  obtain ⟨fn, j, hn, hz, _⟩ := hsteps m (here hrun.1) s st f hrun
+  obtain ⟨fn, j, hn, hz, _⟩ := hsteps m (here hrun.1.1) s st f hrun
   exact ⟨fn, j, hn, hz⟩
+
+/-- A strand that owes nothing and runs has its top frame at a node of the
+program, whether a row runs there or not. -/
+theorem running_node {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
+    {st : Strand P} {f : Frame P} {rest : List (Frame P)} {over : Machine P → StepSource → Machine P → Prop}
+    (hreal : R.RealizesOn (R.UpTo m) over) (here : R.At m) (live : m.ended = none) (found : m.strand? s = some st)
+    (pending : st.pending = []) (mode : st.mode = .run) (frames : st.frames = f :: rest) :
+    ∃ fn j b, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ j < b.nodes.length := by
+  cases idle : R.idle f.point with
+  | true => exact here.idles.node f.point idle
+  | false =>
+    obtain ⟨_, passed, running⟩ := here.running live found pending mode frames idle
+    obtain ⟨fn, j, point, step⟩ := realizes_at hreal running (fun _ => passed)
+    unfold stepRealizes stepRealizesAt at step
+    split at step
+    · cases step
+    · rename_i c a node hat
+      obtain ⟨b, body, _, atNode, _⟩ := nodeAt?_some hat
+      exact ⟨fn, j, b, point, body, (List.getElem?_eq_some_iff.mp atNode).1⟩
 
 /-- A step of a running frame that joins every strand the frame started joins
 none a binding statement started (`joinsTakeUnboundStarts`). -/
 theorem joins_at {C P : Type} [Code C P] {on : Machine P → Prop}
-    {over : Machine P → StepSource → Machine P → Prop} {c : C} {env : Env} {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
-    {val : Machine P → Frame P → Valuation} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
-    (hreal : RealizesOn on over c env tc pr prog nodeOf val) (hrun : RunningFrame c env m s st f)
-    (here : Reaches c env (Machine.start c) m → on m := by realized_here) :
-    joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true := by
-  unfold RealizesOn at hreal
+    {over : Machine P → StepSource → Machine P → Prop} {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    (hreal : R.RealizesOn on over) (hrun : R.Running m s st f)
+    (here : R.At m → on m := by realized_here) :
+    joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true := by
+  unfold SeqRun.RealizesOn at hreal
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hsteps, _⟩ := hreal
-  obtain ⟨_, _, _, _, hj, _⟩ := hsteps m (here hrun.1) s st f hrun
+  obtain ⟨_, _, _, _, hj, _⟩ := hsteps m (here hrun.1.1) s st f hrun
   exact hj
 
 /-! ## The shape of the machines of a realized run -/
@@ -1183,7 +1216,7 @@ theorem stepAt_terminate {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Mac
 
 /-- The analysis's state on entry to node `j` of function `fn`, read from its
 pass. -/
-theorem Realized.stateAt_of {C P : Type} [Code C P] {R : Realized C P Ty} {fn j : Nat} {b : Body Ty}
+theorem Realized.stateAt_of {C P : Type} [Code C P] {R : SeqRun C P Ty} {fn j : Nat} {b : Body Ty}
     {a : AState Ty} (hb : R.prog[fn]? = some b)
     (ha : (analyzeBody R.tc (R.pr fn) b).pass.ins[j]? = some (some a)) : R.stateAt fn j = some a := by
   simp [Realized.stateAt, Realized.analysis, hb, ha]
@@ -1361,34 +1394,31 @@ theorem nodeCaptures_names (c : Ctx Ty) (val : Valuation) (act : ActId)
 /-- The conjunct of `RealizesOn` that carries the captured symbols the
 frames' valid references name across a step (`CapturesKeptOn`). -/
 theorem capturesKept_of_realizes {C P : Type} [Code C P] {on : Machine P → Prop}
-    {over : Machine P → StepSource → Machine P → Prop} {c : C} {env : Env} {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
-    {val : Machine P → Frame P → Valuation} (h : RealizesOn on over c env tc pr prog nodeOf val)
+    {over : Machine P → StepSource → Machine P → Prop} {R : SeqRun C P Ty} (h : R.RealizesOn on over)
     {m m' : Machine P} {src : StepSource} (cross : over m src m') :
-    CapturesKeptOn c env tc pr prog nodeOf val m m' src := by
-  unfold RealizesOn at h
+    R.capturesKeptOn m m' src := by
+  unfold SeqRun.RealizesOn at h
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hk, _⟩ := h
   exact hk m m' src cross
 
 /-- Transport on the selected strand edge. -/
-theorem capturesKept_step {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
-    {val : Machine P → Frame P → Valuation}
-    (m m' : Machine P) (s : StrandId) (h : CapturesKeptOn c env tc pr prog nodeOf val m m' (.strand s))
+theorem capturesKept_step {C P : Type} [Code C P] {R : SeqRun C P Ty}
+    (m m' : Machine P) (s : StrandId) (h : R.capturesKeptOn m m' (.strand s))
     (t t' : StrandId) (st st' : Strand P) (g g' : Frame P)
-    (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some m')
+    (reach : R.At m) (step : R.Goes m (.strand s) m')
     (hst : m.strand? t = some st) (hg : g ∈ st.frames) (hst' : m'.strand? t' = some st') (act : g'.act = g.act) :
-    (∀ rest, st'.frames = g' :: rest → ∀ fn j b a, nodeOf g'.point = some (fn, j) → prog[fn]? = some b →
-      (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a) →
-      CapturesCarried tc (reboundAt b j) a (val m g) (val m' g') m'.store g'.act ∧
-      HeaderLayouts tc b (reboundAt b j) a (val m' g') m'.store (stackRootTy prog nodeOf st'.frames m'.store) g'.act) ∧
+    (∀ rest, st'.frames = g' :: rest → (R.Stays m m' (.strand s) t st ∧ R.val m' g' = R.val m g) ∨
+      ∀ fn j b a, R.nodeOf g'.point = some (fn, j) → R.prog[fn]? = some b →
+      (analyzeBody R.tc (R.pr fn) b).pass.ins[j]? = some (some a) →
+      CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g') m'.store g'.act ∧
+      HeaderLayouts R.tc b (reboundAt b j) a (R.val m' g') m'.store (stackRootTy R.prog R.nodeOf st'.frames m'.store) g'.act) ∧
     (∀ rest g0 rest', st.frames = g :: rest → st'.frames = g0 :: rest' → g' ∈ rest' →
-      ∀ fn j b a, nodeOf g'.point = some (fn, j) → prog[fn]? = some b →
-      (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a) →
-      CapturesCarried tc (reboundAt b j) a (val m g) (val m' g') m'.store g'.act ∧
-      HeaderLayouts tc b (reboundAt b j) a (val m' g') m'.store (stackRootTy prog nodeOf st'.frames m'.store) g'.act) ∧
+      ∀ fn j b a, R.nodeOf g'.point = some (fn, j) → R.prog[fn]? = some b →
+      (analyzeBody R.tc (R.pr fn) b).pass.ins[j]? = some (some a) →
+      CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g') m'.store g'.act ∧
+      HeaderLayouts R.tc b (reboundAt b j) a (R.val m' g') m'.store (stackRootTy R.prog R.nodeOf st'.frames m'.store) g'.act) ∧
     (∀ g0 rest g1 rest', st.frames = g0 :: rest → g ∈ rest → st'.frames = g1 :: rest' → g' ∈ rest' →
-      val m' g' = val m g) :=
+      R.val m' g' = R.val m g) :=
   h t t' st st' g g' reach (fun e => by cases e) step hst hg hst' act
 
 /-! ## Valuations that agree on the symbols read -/

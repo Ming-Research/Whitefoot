@@ -1,8 +1,14 @@
+import Whitefoot.ViewsProof.Written
 import Whitefoot.CallProof.MemberChildren
 
 /-! # Operand selections in the member's own row [EFF-2, EXEC-3] -/
 
 namespace Kernel.CallProof
+
+attribute [local instance] PointReading.own
+attribute [-instance] instPointReadingSourcePt
+set_option allowUnsafeReducibility true
+attribute [local reducible] Frame.readAct
 
 open Joins RowComparison StrandLocal
 
@@ -94,6 +100,65 @@ theorem RowPremises.operand (R : RowPremises prog c r env ms p)
     | true => exact absurd (h.under hit) fresh
 
 
+/-- A page may have grown since capture. Map selections still expose
+the same lengths, including for an empty selection. -/
+theorem captured_access {cap walk : Sel} (pre : cap.IsPrefix walk) (w : Bool) :
+    cap.accessed w ⊆ walk.accessed w := by
+  cases w with
+  | true => exact pre.places_subset
+  | false =>
+    have sub := pre.places_subset
+    cases cap <;> cases walk <;> simp only [Sel.IsPrefix] at pre
+    · exact sub
+    · obtain ⟨rfl, _, _⟩ := pre
+      simp only [Sel.accessed, Sel.reach]
+      split
+      · intro d mem
+        exact List.mem_append.mpr ((List.mem_append.mp mem).imp_left (fun h => sub h))
+      · exact sub
+
+omit [TypeSys T] in
+/-- A saved target and the walk at the actual event determine the
+selection, including the base retained by a captured page. -/
+theorem select_capture {tc : TypeCells T} {val : Valuation} {S : Store} {act : ActId}
+    {G : TargetMap} {l : Loc T} {cap : Sel} (match_ : l.selectsUnder tc val S act G cap) :
+    ∃ walk, l.select tc val S act G = some walk ∧ cap.IsPrefix walk := by
+  cases l with
+  | path path =>
+    have sel := (Bool.and_eq_true_iff.mp match_.2.1).1
+    unfold locSelects at sel
+    cases h : concretize tc val S act path with
+    | none => simp [h] at sel
+    | some walk =>
+      refine ⟨walk, h, Sel.matchesCapture_prefix (steps := path.steps) ?_⟩
+      simpa [h] using sel
+  | cover anchor key suffix measured =>
+    obtain ⟨_, start, saved, _, walk, steps, captured⟩ := match_.2.2
+    refine ⟨walk, ?_, Sel.matchesCapture_prefix captured⟩
+    rw [Loc.select, saved]
+    exact fold_steps steps
+
+/-- The ownership reading (#2118) identifies the operand at this event
+and the map used to read it. The node correspondence supplies the
+static access and its cuts. No arrival facts are used. -/
+def OperandMatch (prog : Prog T K) (c : Started SiteCode) (r : Realization T SourcePt)
+    (m : Machine SourcePt) (z : Strand SourcePt) (fr : Frame SourcePt)
+    (fn : String) (i : Nat) (b : BodyView T) (n : Nat) (a : Access) : Prop :=
+  ∀ store evs ctl, execRow z.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
+    (RowEvent.accesses evs)[n]? = some a →
+    ∀ S, rowStoreBefore c m z fr n = some S →
+    PassedIn (r.states fn i).openedNames S fr.act a.place → ¬ CopyRoot a.place.root →
+    (∃ X ∈ nodeContributes prog b i, (∃ y, X.path.root = .refParam y) ∧
+      (a.writes = true → X.write = true) ∧ anchorSteps X.path.steps ≠ X.path.steps) →
+    let o := r.states fn i
+    (∀ X ∈ nodeContributes prog b i, ∀ arg, X.path.root = .refParam arg → o.stepwise X.path = true) ∧
+    ∃ (l : Loc T) (cap : Sel), o.sameAccess (nodeContributes prog b i) a.writes true l = true ∧
+      let now := formationStore m.store S fr.act l.known.root
+      concretizesB o.tc (r.val m fr) now fr.act l a.place = true ∧
+      (a.writes = true → l.stored o.tc (r.val m fr) now fr.act a.place = true) ∧
+      l.selectsUnder o.tc (r.val m fr) now fr.act (r.targets m fr) cap ∧
+      ∃ d ∈ cap.accessed a.writes, d.covers a.place = true
+
 /-- Only a row event at this index can require the target behind a
 summary. A result named by the control does not supply such an event. -/
 def SummaryOperand (prog : Prog T K) (c : Started SiteCode) (r : Realization T SourcePt)
@@ -102,9 +167,25 @@ def SummaryOperand (prog : Prog T K) (c : Started SiteCode) (r : Realization T S
   ∀ store evs ctl, execRow z.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
     (RowEvent.accesses evs)[n]? = some a →
     ∀ S, rowStoreBefore c m z fr n = some S →
+      PassedIn (r.states fn i).openedNames S fr.act a.place → ¬ CopyRoot a.place.root →
       (∃ X ∈ nodeContributes prog b i, (∃ y, X.path.root = .refParam y) ∧
         (a.writes = true → X.write = true) ∧ anchorSteps X.path.steps ≠ X.path.steps) →
       ∃ X, OperandAt prog r m fr S fn i b a.writes a.place X
+
+omit [TypeSys T] [ContractReads K] in
+theorem OperandMatch.summary {m : Machine SourcePt}
+    (match_ : OperandMatch prog c r m z fr fn i b n a) :
+    SummaryOperand prog c r m z fr fn i b n a := by
+  intro store evs ctl ran access S now passed plain summary
+  obtain ⟨steps, l, cap, same, selected, stored, held, d, mem, cover⟩ :=
+    match_ store evs ctl ran access S now passed plain summary
+  obtain ⟨X, contrib, mode, arg, root, member, cuts⟩ :=
+    ViewsProof.contributed_location (r := r) (fn := fn) (i := i) (m := m) (fr := fr) (now := S)
+      rfl same steps selected stored passed
+  obtain ⟨walk, sel, pre⟩ := select_capture held
+  refine ⟨X, contrib, ⟨arg, root⟩, mode, cuts, d, List.mem_flatMap.mpr ⟨l, member, ?_⟩, cover⟩
+  rw [show l.root = l.known.root by cases l <;> rfl, show fr.readAct = fr.act from rfl, sel]
+  exact captured_access pre _ mem
 
 /-- The initial frame has no destinations of its own. Its row uses
 the store just before the operand, and its control uses the store
@@ -139,9 +220,10 @@ theorem RowPremises.first_operand (R : RowPremises prog c r env ms p)
     obtain ⟨less, _⟩ := List.getElem?_eq_some_iff.mp here
     obtain ⟨now, hnow⟩ := prefix_store (point := fr.point) ran.row less
     have hnow : rowStoreBefore c (ms t) z fr n = some now := hnow
+    have pin := passed_in passed (Nat.le_refl t) hy hh .self at_.site (.inr ⟨n, hnow⟩)
     have reaches := R.rows t lt s z fr fn i f b _ _ _ n a now run at_ ran.row here hnow
-      (passed_in passed (Nat.le_refl t) hy hh .self at_.site (.inr ⟨n, hnow⟩)) passed.1
-    obtain ⟨X, op⟩ := operand_of_anchor reaches (summary _ _ _ ran.row here now hnow)
+      pin passed.1
+    obtain ⟨X, op⟩ := operand_of_anchor reaches (summary _ _ _ ran.row here now hnow pin passed.1)
     exact R.operand (a := a) passed.unfrozen lt run at_ (.inr ⟨s, z, fr, run, mine,
       (List.getElem?_eq_some_iff.mp made.listed).1, hnow⟩) reaches.1 op untouched
   | control ran made _ =>
@@ -174,7 +256,7 @@ theorem RowPremises.first_operand (R : RowPremises prog c r env ms p)
     | release owes' => exact absurd (owes'.symm.trans owes) (List.cons_ne_nil _ _)
     | emptied owes' => exact absurd (owes'.symm.trans owes) (List.cons_ne_nil _ _)
     | given owes' => exact absurd (owes'.symm.trans owes) (List.cons_ne_nil _ _)
-    | copied _ _ _ _ mode' => cases mode'.symm.trans mode
+    | copied _ _ _ _ mode' _ _ => cases mode'.symm.trans mode
     | reduced _ mode' => cases mode'.symm.trans mode
     | joined _ mode' => cases mode'.symm.trans mode
     | word _ mode' => cases mode'.symm.trans mode

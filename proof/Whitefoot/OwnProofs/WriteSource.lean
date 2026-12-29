@@ -289,7 +289,7 @@ theorem write_structural (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (non
     unfold RowEdit.addressTy at address
     obtain ⟨_, ty, _⟩ := Option.bind_eq_some_iff.mp address
     rw [root] at ty
-    simp [Realized.rootTy, stackRootTy] at ty
+    simp [SeqRun.rootTy, stackRootTy] at ty
   obtain ⟨l, loc, here⟩ := List.any_eq_true.mp (matched_storage matched (matched_off matched off))
   obtain ⟨here, more⟩ := Bool.and_eq_true_iff.mp here
   have stored := (Bool.and_eq_true_iff.mp more).2

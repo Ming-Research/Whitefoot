@@ -457,7 +457,7 @@ frame below the callee's and selects its written paths in the store its
 calling row left, under the values of the symbols there, whichever edge the
 caller resumes along [OWN-9, EFF-5]. -/
 example : CallAliasing =
-    (∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m₀ m₁ m : Machine P)
+    (∀ (C P Ty : Type) [Code C P] [PointReading P] [DecidableEq Ty] (R : Realized C P Ty) (m₀ m₁ m : Machine P)
       (s : StrandId) (st₀ st : Strand P) (g₀ f : Frame P) (fn' j' fn j : Nat) (store₀ : Store)
       (evs₀ : List RowEvent) (entry resume : P) (args : List (String × Held)) (dests : List Place)
       (b' : Body Ty) (node' : Node Ty) (e : Ev Ty) (callee : Nat) (writes : List (RPlace Ty)),
@@ -466,10 +466,12 @@ example : CallAliasing =
       R.prog[fn']? = some b' → b'.nodes[j']? = some node' → node'.evs.getLast? = some e →
       e.callee = some (callee, writes) →
       stepBy R.code R.env m₀ s = some m₁ → ReachesAbove R.code R.env s st₀.frames.length m₁ m →
-      R.runs m st f fn j → RunningFrame R.code R.env m s st f → st.frames.length = st₀.frames.length + 1 →
+      R.runs m st f fn j → RunningFrame R.code R.env m s st f →
+      (∃ (above : List (Frame P)) (h : Frame P) (below : List (Frame P)), st.frames = above ++ h :: below ∧
+      below.length = st₀.frames.length ∧ h.act = f.readAct) →
       ∀ (store : Store) (evs : List RowEvent) (ctl : Control P), R.result m st f = .ok store evs ctl →
-        ∀ a ∈ RowEvent.accesses evs, a.writes = true → OutsideActivation f.act a.place →
-          ∃ w ∈ writes, ∃ q ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act w, q.covers a.place = true) := by
+        ∀ a ∈ RowEvent.accesses evs, a.writes = true → OutsideActivation f.readAct a.place →
+          ∃ w ∈ writes, ∃ q ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.readAct w, q.covers a.place = true) := by
   rfl
 
 /-- The true branch binds r to x, the other to y. The call passes r. -/
@@ -1831,34 +1833,36 @@ object leads back to itself through the states left, and in every sequential
 program (`OwnProgram.sequential`). Where it lent some, a handle left is of an
 object that storage leads to. -/
 
-example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
-    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+example (hWF : SeqRun.MachinesWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (m : Machine P)
-    (hm : R.premises m) (hr : RowsKeepHandles R)
-    (hh : HostValuesHoldNoHandle R) (he : ExitsWalkTheirType R) (hs : StartsWalkTheirType R)
-    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : ReturnedCopiesOwnNothing R) :
+    (hm : R.premises m) (hr : R.RowsKeepHandles)
+    (hh : R.HostValuesHoldNoHandle) (he : R.ExitsWalkTheirType) (hs : R.StartsWalkTheirType)
+    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : R.ReturnedCopiesOwnNothing) (hd : R.MembersEnded) :
     HandlesEndedOrKept (Code.entryStart (P := P) R.code) m :=
-  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr hh he hs hg hc).2.1
+  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr hh he hs hg hc hd).2.1
 
-example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
-    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+example (hWF : SeqRun.MachinesWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (m : Machine P)
-    (hm : R.premises m) (hr : RowsKeepHandles R)
-    (hh : HostValuesHoldNoHandle R) (he : ExitsWalkTheirType R) (hs : StartsWalkTheirType R)
-    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : ReturnedCopiesOwnNothing R)
+    (hm : R.premises m) (hr : R.RowsKeepHandles)
+    (hh : R.HostValuesHoldNoHandle) (he : R.ExitsWalkTheirType) (hs : R.StartsWalkTheirType)
+    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : R.ReturnedCopiesOwnNothing) (hd : R.MembersEnded)
     (lent : (Code.entryStart (P := P) R.code).caller = [])
     (acyclic : ∀ o, ¬ Relation.TransGen (HeldByState m.store) o o) : AllHandlesEnded m :=
-  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr hh he hs hg hc).2.1.allEnded
+  (releasedExactlyOnce_of_obligations hWF hRow hEdge R hRun m hm hr hh he hs hg hc hd).2.1.allEnded
     (EntryStart.callerHandles_nil lent _) acyclic
 
-example (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
-    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+example (hWF : SeqRun.MachinesWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
+    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (hb : ∀ pt, R.idle pt = false)
     (hRun : ∀ m, R.Reached m → R.AgreedRun m) (hseq : R.prog.sequential = true)
     (start : Code.entryStart (P := P) R.code = {}) (m : Machine P)
-    (hm : R.premises m) (hr : RowsKeepHandles R)
-    (hh : HostValuesHoldNoHandle R) (he : ExitsWalkTheirType R) (hs : StartsWalkTheirType R)
-    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : ReturnedCopiesOwnNothing R) : AllHandlesEnded m :=
-  allHandlesEnded_of_sequential hWF hRow hEdge R hRun hseq (by rw [start]; simp) (by rw [start]) m hm hr hh he hs hg hc
+    (hm : R.premises m) (hr : R.RowsKeepHandles)
+    (hh : R.HostValuesHoldNoHandle) (he : R.ExitsWalkTheirType) (hs : R.StartsWalkTheirType)
+    (hg : programReleasesOwners R.tc R.pr R.prog = true) (hc : R.ReturnedCopiesOwnNothing) (hd : R.MembersEnded) :
+    AllHandlesEnded m :=
+  allHandlesEnded_of_sequential hWF hRow hEdge R hb hRun hseq (by rw [start]; simp) (by rw [start]) m hm hr hh he hs hg
+    hc hd
 
 /-- info: 'Kernel.releasedExactlyOnce_of_obligations' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

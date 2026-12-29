@@ -24,7 +24,7 @@ namespace FrozenSteps
 open ExitFacts Strands ControlSame OpenStates
 open StoreSame (Spares)
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m₂ : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m₂ : Machine P} {s : StrandId}
   {st y : Strand P} {f g : Frame P} {callers : List (Frame P)} {e : List Effect} {o : ObjId}
 
 /-! ## The places that are written in no frozen value -/
@@ -42,7 +42,7 @@ theorem named_unfrozen {d : RowDone C P Ty} {dest : Place} {writes : List Place}
 
 theorem call_unfrozen {store : Store} {evs : List RowEvent} {name : String} {args : List Owned} {waits : Bool}
     {dest : Place} {writes : List Place} {n : P} (reach : R.Reached m) (run : R.AgreedRun m)
-    (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (running : R.Running m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok store evs (.host name args waits dest writes n)) :
     ∀ q ∈ dest :: writes, q.root.isFrozen = false :=
   HostPlaces.with_call (Q := fun _ _ _ _ _ => ∀ q ∈ dest :: writes, q.root.isFrozen = false)
@@ -70,7 +70,7 @@ theorem waiting_unfrozen (reach : R.Reached m) (run : R.AgreedRun m) (hy : y ∈
 
 /-- The places a frame above the first of its strand returns to are in no
 frozen value. -/
-theorem dests_unfrozen (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
+theorem dests_unfrozen (run : R.AgreedRun m) (running : R.Running m s st f)
     (stack : st.frames = f :: g :: callers) : ∀ q ∈ f.dests, q.root.isFrozen = false := by
   intro q hq
   obtain ⟨_, _, _, _, _, _, _, position⟩ :=
@@ -117,7 +117,7 @@ theorem recorded (path : Reaches R.code R.env (Machine.start R.code) m) {v : Hel
 /-- A row and the control after it leave the frozen value of an object there
 is. -/
 theorem control_frozen {env : Env} (reach : R.Reached m) (run : R.AgreedRun m) (known : ∃ ob, m.obj? o = some ob)
-    (running : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers) {store : Store}
+    (running : R.Running m s st f) (hfr : st.frames = f :: callers) {store : Store}
     {evs : List RowEvent} {ctl : Control P} (res : R.result m st f = .ok store evs ctl) {M : Machine P}
     {accs : List Access} {eff : List Effect} (counts : ∀ o, M.counts o = m.counts o) (red : st.redirect = [])
     (hss : applyControl env M { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl accs eff =
@@ -174,7 +174,7 @@ theorem control_frozen {env : Env} (reach : R.Reached m) (run : R.AgreedRun m) (
 
 /-- The control after a row leaves each frozen value there is. -/
 theorem control_values {env : Env} (reach : R.Reached m) (run : R.AgreedRun m)
-    (running : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers) {store : Store}
+    (running : R.Running m s st f) (hfr : st.frames = f :: callers) {store : Store}
     {evs : List RowEvent} {ctl : Control P} (res : R.result m st f = .ok store evs ctl) {M : Machine P}
     {accs : List Access} {eff : List Effect} (counts : ∀ o, M.counts o = m.counts o) (red : st.redirect = [])
     (stored : M.store = store)
@@ -263,7 +263,7 @@ theorem step_frozen (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStran
       cases hfr : st.frames with
       | nil => simp [hfr] at hss
       | cons f callers =>
-        have running : RunningFrame R.code R.env m s st f :=
+        have running : R.Running m s st f :=
           ⟨reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss

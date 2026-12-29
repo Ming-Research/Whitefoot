@@ -34,7 +34,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The locations of the state on entry to a node have no referent step in
 their known paths or below their targets. -/
-theorem state_paths {now : Prop} {K : Machine P → Prop} {R : Realized C P Ty} {m : Machine P} {fn j : Nat} {b : Body Ty} {a : AState Ty}
+theorem state_paths {now : Prop} {K : Machine P → Prop} {R : SeqRun C P Ty} {m : Machine P} {fn j : Nat} {b : Body Ty} {a : AState Ty}
     (reach : R.ReachedOver now K m) (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a) :
     ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l ∧ l.suffixResolved := by
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
@@ -606,23 +606,23 @@ end Witness
 /-! ## One frame -/
 
 section Frames
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {v : Valuation} {u w : Store} {frames frames' : List (Frame P)} {f g : Frame P}
 
 /-- `Realized.AllShare` of frame `g` alone, under the valuation `v`, in the
 store `u` and of the stack `frames`. -/
-def Keeps (R : Realized C P Ty) (v : Valuation) (u : Store) (frames : List (Frame P)) (g : Frame P) : Prop :=
+def Keeps (R : SeqRun C P Ty) (v : Valuation) (u : Store) (frames : List (Frame P)) (g : Frame P) : Prop :=
   ∃ fn j b a G, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
     frameShared R.tc v u (R.rootTy frames u) b g.act G a
 
 /-- The names of the references the state on entry to a frame's node reads. -/
-def Reads (R : Realized C P Ty) (g : Frame P) (x : String) : Prop :=
+def Reads (R : SeqRun C P Ty) (g : Frame P) (x : String) : Prop :=
   ∃ fn j b a, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
     ∃ z ∈ a.holders, z.invalid = none ∧ x = z.name
 
 /-- The roots what those references hold in `u` lies in, the key sets they
 depend on included. -/
-def Named (R : Realized C P Ty) (u : Store) (g : Frame P) (r : Root) : Prop :=
+def Named (R : SeqRun C P Ty) (u : Store) (g : Frame P) (r : Root) : Prop :=
   ∃ x held ts, u.root? (.binding g.act x) = some held ∧ held.targets = some ts ∧
     (ExitHistory.Selects ts held.base r ∨ ∃ q ∈ held.selectors, q.root = r) ∧ Reads R g x
 
@@ -649,7 +649,7 @@ theorem rootTy_same (same : ∀ g ∈ frames, ∀ n, w.root? (.binding g.act n) 
   funext r
   cases r <;> try rfl
   case state o =>
-    simp only [Realized.rootTy, stackRootTy]
+    simp only [SeqRun.rootTy, stackRootTy]
     refine Kernel.findSome?_congr_mem fun g mem => ?_
     simp only [same g mem]
 
@@ -673,7 +673,7 @@ theorem Keeps.kept {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver 
 
 /-- Where a location of each valid reference of frame `g` into a frozen value,
 which store `s` holds, leads it to the same places in store `u`. -/
-def FrozenLands (R : Realized C P Ty) (v : Valuation) (s u : Store) (g : Frame P) : Prop :=
+def FrozenLands (R : SeqRun C P Ty) (v : Valuation) (s u : Store) (g : Frame P) : Prop :=
   ∀ fn j b a, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b → R.stateAt fn j = some a →
     ∀ h ∈ a.holders, h.invalid = none → ∀ held, s.root? (.binding g.act h.name) = some held →
       held.intoFrozen = true →

@@ -25,9 +25,15 @@ machines that reach the turn, on the given sequence or not, so what is asked of
 them speaks of a machine alone (`CallFacts`). Nothing is asked of the turn's own
 row or of a later machine. A turn at which no permission was taken may be about
 to take the first one. What holds after that is #2118's.
+
+Each turn's facts are of frames read in their own activations
+(`PointReading.own`), as the paths, the rows and the call judgments are.
 -/
 
 namespace Kernel
+attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
+attribute [local reducible] Frame.readAct
 namespace CallProof
 
 open PrefixInduction ReadyArrivalsProof
@@ -191,7 +197,7 @@ theorem callsStep (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c 
     ordinary := answers
     proves := everyAnswer H B.unkeyed ordered B.alike A.answers
     judged := callsJudgedTruly answers
-    launches := launchesJudgedTruly answers }
+    launches := launchesJudgedTruly answers fun _ _ _ _ _ _ _ _ => rfl }
 
 /-- The earlier turns of the sequence, and the machines before its end, from
 the conclusions about every sequence that ends before it. -/

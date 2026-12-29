@@ -1090,12 +1090,12 @@ def Ev.boundRefs : Ev Ty → List String
   | .selectRef _ _ bs => bs.map (·.1)
   | _ => []
 
-/-- One round of `continuing`: the nodes from the head `h` to the last
-backedge source `last` that are in `acc` or have an edge, a successor or a
-backedge of an inner loop, into a node of `acc`. -/
-def continuingStep (b : Body Ty) (h last : Nat) (acc : List Nat) : List Nat :=
+/-- One round of `continuing`: nodes at or after the head that are in
+`acc` or have an edge into it. An inner backedge may follow the last
+`continue` to the outer loop and still lead to it. -/
+def continuingStep (b : Body Ty) (h : Nat) (acc : List Nat) : List Nat :=
   (List.range b.nodes.length).filter fun j =>
-    decide (h ≤ j) && decide (j ≤ last) &&
+    decide (h ≤ j) &&
       (acc.contains j ||
         match b.nodes[j]? with
         | some nd => nd.succ.any acc.contains || (nd.back.map acc.contains).getD false
@@ -1107,7 +1107,7 @@ body paths. Each round adds the nodes with an edge into one found, and there
 are no more rounds than nodes. -/
 def continuing (b : Body Ty) (h : Nat) : List Nat :=
   (List.range b.nodes.length).foldl
-    (fun acc _ => continuingStep b h ((backPreds b h).foldl max h) acc) (backPreds b h)
+    (fun acc _ => continuingStep b h acc) (backPreds b h)
 
 -- spec REF-1 186c25fe6f793740
 /-- The reference variables a structurally continuing body path of the loop
