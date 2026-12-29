@@ -308,7 +308,7 @@ theorem input {dest : Place} {n : P} (T : Taken R m st f callers u evs (.input d
         rw [T.row.hM1]
         exact dest_empty T.reach T.run T.running T.row.hfr T.res List.mem_cons_self))).trans (.setCounts _ _ _)).trans
           (.setStrand _ _)) strands (fun q => ?_) back
-    simp [Control.carriedHandles]
+    simp [Control.carriedHandles, Control.handles, Control.passes]
   · cases hss
 
 /-- A host call in its own row: one that waits leaves its strand waiting, and
