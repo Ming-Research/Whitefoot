@@ -121,7 +121,7 @@ theorem targetHeld_extend {tc : TypeCells T} {val : Valuation} {st : Store} {act
 /-- At a running frame's call, each path EFF-5 compares has its summary's
 target (`Loc.targetHeld`), the part of `Realization.standsAt` that speaks of
 targets. -/
-theorem comparedTargetsHeld [TypeSys T] [ContractReads K] {C P : Type} [Code C P] {c : C} {env : Env}
+theorem comparedTargetsHeld [TypeSys T] [ContractReads K] {C P : Type} [Code C P] [PointReading P] {c : C} {env : Env}
     {prog : Prog T K}
     {r : Realization T P} {m : Machine P} (held : CoverTargetsHeldAt c env prog r m)
     (paths : PathsResolveByStep prog r) {s : StrandId} {st : Strand P}
@@ -130,7 +130,7 @@ theorem comparedTargetsHeld [TypeSys T] [ContractReads K] {C P : Type} [Code C P
     (hb : f.body = some b) (h : (b.node i).callSite? = some site) (written : callee.NamesNoSummary) {x : CallEffect}
     (hx : x ∈ callAccesses callee site.args ++ footprint callee site.args ++ keySetReads site) {l : Loc T}
     (hl : (r.states fn i).resolve x.access.path = some l) :
-    l.targetHeld (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) = true := by
+    l.targetHeld (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr) = true := by
   obtain ⟨a, ha, ss, known, eq⟩ := compared_path h written hx
   rw [eq] at hl
   obtain ⟨l', ts, named, rfl, _⟩ := paths.appended fn i a ss l known hl

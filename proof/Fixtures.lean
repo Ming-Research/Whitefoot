@@ -241,6 +241,11 @@ import Fixtures.CancellationTesting
 import Fixtures.CancellationSourceTesting
 import Fixtures.RowsAgainstRealization
 import Fixtures.RealizationControls
+import Fixtures.InOrderRuns
+import Fixtures.MembersRealize
+import Fixtures.ParallelCaseRealizes
+import Fixtures.LaunchedRuns
+import Fixtures.ParallelCaseViews
 import Fixtures.SecondCaseRows
 import Fixtures.OwnershipAtomicRealizes
 import Fixtures.StatesBeside
@@ -322,6 +327,7 @@ import Fixtures.AppendOrder
 import Fixtures.AppendNested
 import Fixtures.SoloPrefixes
 import Fixtures.MemberEntry
+import Fixtures.MemberLaunch
 import Fixtures.JoinOrderParts
 import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples

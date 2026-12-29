@@ -82,9 +82,8 @@ theorem held_open (running : m.ended = none) :
 section
 variable [Code C P] {c : C} {env : Env} {src : StepSource}
 
-theorem kinds_step (path : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
-    (kind : KindIs u o k) : KindIs v o k := by
-  have g := (OtherStep.Inv.step (OtherStep.Inv.path path (OtherStep.Inv.start c)) step).life o
+theorem kinds_kept (inv : OtherStep.Inv u) (step : stepAt c env u src = some v) (kind : KindIs u o k) : KindIs v o k := by
+  have g := (OtherStep.Inv.step inv step).life o
   obtain ⟨ob, found, eq⟩ := kind
   rw [found] at g
   cases look : v.obj? o with
@@ -95,6 +94,10 @@ theorem kinds_step (path : Reaches c env (Machine.start c) u) (step : stepAt c e
     rw [look] at g
     simp only [OtherStep.Progress] at g
     exact ⟨b, look, g.1.trans eq⟩
+
+theorem kinds_step (path : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
+    (kind : KindIs u o k) : KindIs v o k :=
+  kinds_kept (OtherStep.Inv.path path (OtherStep.Inv.start c)) step kind
 
 /-- A strand holds, or has begun a statement on, only a shared object. -/
 theorem held_shared (rows : RowsStayLocalIn c env m) :

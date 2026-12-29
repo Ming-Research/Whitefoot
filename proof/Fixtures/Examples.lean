@@ -1,3 +1,4 @@
+import Whitefoot.PointReading
 import Whitefoot.Statements
 
 /-!
@@ -18,6 +19,8 @@ namespace Probe
 open Kernel
 
 abbrev Pt := Nat × Nat
+
+instance : PointReading Pt := {}
 
 /-- Code whose functions are lists of probe rows; function 0 is the entry. -/
 structure Script where
