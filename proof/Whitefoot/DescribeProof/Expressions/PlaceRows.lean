@@ -261,7 +261,8 @@ theorem withSteps_append : ∀ (xs ys : List Tree) (fuel : Nat) (base : KeyedPla
     rcases each s List.mem_cons_self with ⟨o, ak, more, kids, plain⟩ | ⟨step, wild, no⟩
     · cases key : prm.key source s with
       | some kind =>
-        rw [withSteps, withSteps prm source act names (fuel + 1) base (s :: xs), kids]
+        conv => lhs; rw [withSteps, kids]
+        conv => rhs; rw [withSteps, kids]
         simp only [plain, Bool.false_eq_true, ↓reduceIte, key]
         cases kind with
         | set => rfl

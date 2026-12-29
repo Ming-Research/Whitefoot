@@ -206,8 +206,10 @@ private def projectedEntry : Bool := Id.run do
 theorem entries_listed : signature.ListsRuns := by
   intro x t ty mem _ refers ordinary
   change (x, t, true) ∈ [("es", entriesTy, true), ("fs", entriesTy, true)] at mem
-  simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
-  have same : t = entriesTy := mem.elim (fun h => h.2.1) (fun h => h.2.1)
+  have same : t = entriesTy := by
+    rcases List.mem_cons.mp mem with first | second
+    · exact congrArg (fun a => a.2.1) first
+    · exact congrArg (fun a => a.2.1) (List.mem_singleton.mp second)
   subst t
   have view : some (MT.owned (Ty.prelude "Entries" [Ty.u8])) = some ty := refers
   cases view
