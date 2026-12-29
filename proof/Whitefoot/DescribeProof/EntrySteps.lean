@@ -341,7 +341,7 @@ theorem own_frames
         · refine .inr ⟨_, _, rfl, active, hm, .inr ?_, fun g hg =>
             ⟨x, List.mem_of_find?_eq_some look, rfl, hp, g, by rw [frames]; exact List.mem_cons_of_mem _ hg, rfl⟩⟩
           simp only [hp, List.nil_append]
-          exact .tail row stored valid
+          exact Replaced.tail (st := x) row stored valid
         · exact .inl ⟨y, old, .refl y, .refl y⟩
       | start entry args dest next walk =>
         obtain ⟨stored, hs⟩ := start_grown raw

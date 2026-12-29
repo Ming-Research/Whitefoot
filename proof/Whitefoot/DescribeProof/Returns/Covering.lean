@@ -94,11 +94,10 @@ theorem facts_at_call {made : Machine SourcePt} {earlier : List (Machine SourceP
       ∃ i j body fn b n o rt, RowFacts R w permits src env entryStart received made earlier s g i j body fn b n o rt := by
   have soMade := soFar_before so row.before
   have runs := h.runsAt free (newest_reached soMade.execution)
-  have noTail := EntryRows.noTransfer_before (h.lands free soMade.execution) covered soMade
   obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of runs (h.rowsApart free soMade.inOrder) row.ready
   obtain ⟨rt, reaches⟩ := reach frames R w permits src env entryStart received h free made earlier soMade s g row.ready
     i j node.node body fn b n o node.code node.view
-  exact ⟨EntryRecords.reading_outside runs.toLandsAt noTail soMade.execution row.ready,
+  exact ⟨EntryRecords.reading_outside runs.toLandsAt soMade.execution row.ready,
     ⟨st, R.reading src made earlier s g, before, [], inputs,
       by simpa using (call_formed h.accepts h.reads atArgs.into atArgs.state).2, rfl,
       .point st inputs atArgs.state ⟨_, atArgs.traced, .inl rfl⟩, atArgs.taken⟩,

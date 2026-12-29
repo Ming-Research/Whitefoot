@@ -6,14 +6,10 @@ import Whitefoot.OwnProofs.BegunFrames
 /-!
 # The entry store of an activation holds no reference into it (part L8)
 
-The record of an activation keeps the store of its first arrival
-(`entry_kept`), which is the machine's at the step that begins it: no row of
-the run ends in a self-tail transfer (`NoTransfer`), after which the strand
-first makes the releases of the activation replaced. No binding
-of the activation holds a reference into the activation there
-(`BegunFrames.begun_outside`), so the places its reference parameters refer to
-are in none of its own bindings. `frames_recorded` says so of each activation
-that has a frame.
+An arrival record keeps the store of the first ready row. For a replacement
+frame the machine binds the arguments earlier, before it clears the outgoing
+activation. Those steps and steps of other strands leave the last binding
+events of the new activation unchanged.
 -/
 
 namespace Kernel
@@ -152,96 +148,151 @@ theorem admitted_outside {start : EntryStart} {q : Place} (admits : start.admits
     rfl
   | _ => rfl
 
-/-- Each activation that has a frame in a running machine has a record, whose
-entry store holds no reference of its bindings into itself. -/
-theorem frames_recorded {w : Witness R} {permits : HostPermits} :
-    ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt), LandsAt w permits src env start received m → NoTransfer R src start received prior →
-      Execution (R.started src start received) env (m :: prior) → m.ended = none → ∀ y ∈ m.strands, ∀ g ∈ y.frames,
-        ∃ r, recordOf R src (m :: prior) g.act.1 g.act = some r ∧ OutsideRefs r.entry g.act
-  | [], m, h, _, ex, _, y, hy, g, hg => by
-    have begun : m = Machine.start (R.started src start received) := ex
-    have reach := newest_reached ex
-    have shape : y.id = [] ∧ y.frames = [g] ∧ y.completed = false ∧ y.pending = [] ∧ y.mode = .run ∧ g.act = start.act ∧
-        m.ended = none := by
-      subst begun
-      obtain rfl := List.mem_singleton.mp hy
-      obtain rfl := List.mem_singleton.mp hg
-      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    obtain ⟨id, frames, goes, owes, mode, act, live⟩ := shape
-    have ready : Ready m y.id g := ready_of_mem (strandIds_nodup reach) hy live goes owes mode frames
-    obtain ⟨r, record⟩ := Option.isSome_iff_exists.mp (ready_recorded (R := R) (src := src) ex ready)
+private theorem last_elsewhere {a : ActId} (x : String) :
+    ∀ (es : List Event) (t : History), (∀ e ∈ es, Elsewhere a e) →
+      lastBind (t ++ es.toArray) (.binding a x) = lastBind t (.binding a x)
+  | [], t, _ => by simp
+  | e :: es, t, apart => by
+    rw [ConsumeKeeps.append_cons_toArray,
+      last_elsewhere x es (t.push e) (fun v hv => apart v (List.mem_cons_of_mem _ hv))]
+    rw [Creation.last_push]
+    cases kind : e.kind <;> try rfl
+    have other := apart e List.mem_cons_self _ _ _ kind x
+    simp [other]
+
+private theorem direct_fresh {C P : Type} [Code C P] {c : C} {m n : Machine P}
+    {s : StrandId} {g : Frame P} (row : Began c m n s g) : ¬ FrameStep.Allocated m g.act := by
+  cases row
+  · exact BegunFrames.call_unnumbered _
+  · exact BegunFrames.start_unnumbered _
+
+private theorem transfer_fresh {C P : Type} [Code C P] {c : C} {m n : Machine P}
+    {s : StrandId} {g : Frame P} {ps : List Pending} (row : Replaced c m n s g ps) :
+    ¬ FrameStep.Allocated m g.act := by
+  cases row
+  exact BegunFrames.call_unnumbered _
+
+private theorem clearing_top {C : Type} [Code C SourcePt] {c : C} {g : Frame SourcePt} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {y : Strand SourcePt} (path : Clearing c env g m prior y) :
+    y ∈ m.strands ∧ ∃ below, y.frames = g :: below := by
+  induction path with
+  | installed _ mem top _ => exact ⟨mem, _, top⟩
+  | more _ _ _ mem _ frames ih => exact ⟨mem, by rw [frames]; exact ih.2⟩
+
+/-- The last binding of each reference at first readiness still comes from
+the transfer, even when another strand ran during the releases. -/
+private theorem clearing_outside {w : Witness R} {permits : HostPermits} {g : Frame SourcePt}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {y : Strand SourcePt}
+    (path : Clearing (R.started src start received) env g m prior y)
+    (h : LandsAt w permits src env start received m)
+    (ex : Execution (R.started src start received) env (m :: prior)) (live : m.ended = none)
+    {x : String} {i : Nat} {ts : List Place} {base : RefSupport}
+    (last : lastBind m.trace (.binding g.act x) = some (i, ts, base)) :
+    ts.all (outsideAct g.act) = true ∧ base.places.all (outsideAct g.act) = true := by
+  induction path with
+  | installed step _ _ row =>
+    have runs := h.earlier ex (List.suffix_refl _)
+    exact BegunFrames.begun_outside_trace runs.source.bare step live (transfer_fresh row) last
+  | @more m n prior st y from_ path due step _ _ _ ih =>
+    have earlier := (execution_tail ex).2
+    have live0 := running_of_stepAt step
+    refine ih (h.earlier ex (List.suffix_refl _)).toLandsAt earlier live0 ?_
+    obtain ⟨mem, below, top⟩ := clearing_top path
+    have reach := newest_reached earlier
+    have found := strand?_of_nodup (strandIds_nodup reach) mem
+    obtain ⟨_, owned, run, next⟩ := h.landed.back reach step
+    have quiet : ∃ es : List Event, n.trace = m.trace ++ es.toArray ∧ ∀ e ∈ es, Elsewhere g.act e := by
+      by_cases own : from_ = .strand st.id
+      · subst from_
+        obtain ⟨es, trace, silent⟩ := owed_unbinding owned found due step
+        exact ⟨es, trace, fun e he => elsewhere_of_unbinding (silent e he)⟩
+      · obtain ⟨es, trace, apart⟩ := source_elsewhere owned run next step own found
+          (by rw [top]; exact List.cons_ne_nil _ _)
+        have id_ := ExitHistory.frame_ids owned live0 mem g (by rw [top]; exact List.mem_cons_self)
+        exact ⟨es, trace, fun e he => apart e he g.act id_⟩
+    obtain ⟨es, trace, apart⟩ := quiet
+    rwa [trace, last_elsewhere x es m.trace apart] at last
+
+/-- Only ready frames need a record. Induct on the records themselves so
+a frame still clearing its predecessor need not yet have one. -/
+theorem record_outside {w : Witness R} {permits : HostPermits} {s : StrandId} {a : ActId} :
+    ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt), LandsAt w permits src env start received m →
+      Execution (R.started src start received) env (m :: prior) → ∀ r,
+      recordOf R src (m :: prior) s a = some r → OutsideRefs r.entry a
+  | [], m, h, ex, r, record => by
     have entry := entry_start ex record
-    rw [read_ready h ready, id] at record
-    refine ⟨r, by rw [act] at record ⊢; exact record, fun x v ts get refs => ?_⟩
-    rw [entry, begun] at get
-    rw [act]
-    have outside : ∀ q : Place, q ∈ ts ∨ q ∈ v.support.places → outsideAct start.act q = true := fun q mem =>
-      admitted_outside (Machine.start_admits (EntryStart.mem_of_lookup get) refs mem)
-    exact ⟨List.all_eq_true.mpr fun q mem => outside q (.inl mem), List.all_eq_true.mpr fun q mem => outside q (.inr mem)⟩
-  | m0 :: before, m, h, noTail, ex, live, y, hy, g, hg => by
-    obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
-    have reach := newest_reached ex
-    have runs0 := h.earlier ex (List.suffix_refl _)
-    have owned0 := runs0.source.bare
-    have old : ∀ a : ActId, BegunFrames.Had m0 a →
-        ∃ r, recordOf R src (m :: m0 :: before) a.1 a = some r ∧ OutsideRefs r.entry a := by
-      rintro _ ⟨x, hx, g0, hg0, rfl⟩
-      obtain ⟨r, record, outside⟩ := frames_recorded before m0 runs0.toLandsAt
-        (fun n later sub => noTail n later (sub.trans (List.suffix_cons _ _))) earlier (running_of_stepAt step)
-        x hx g0 hg0
-      obtain ⟨r', record', entry⟩ := entry_kept ex record
-      exact ⟨r', record', by rw [entry]; exact outside⟩
-    have stays : ∀ {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {u : Store} {es : List RowEvent}
-        {entry : SourcePt} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))},
-        RunningFrame (w.realized src env start received).code (w.realized src env start received).env m0 s st f →
-        st.completed = false →
-        (w.realized src env start received).result m0 st f ≠ .ok u es (.tail entry args rel) := by
-      intro s st f u es entry args rel run goes res
-      obtain ⟨_, live0, found, owes, mode, rest, frames⟩ := run
-      have row : RanRow (R.started src start received) m0 s st f rest u es (.tail entry args rel) :=
-        { ready := ⟨live0, st, found, goes, owes, mode, rest, frames⟩, found, frames, ran := res }
-      exact noTail m0 before (List.suffix_refl _) row
-    rcases BegunFrames.step_frames owned0 stays step y hy with all | ⟨g', rest, eq, id, mode, owes, goes, new, inside⟩
-    · exact old _ (all g hg)
-    · rw [eq] at hg
-      rcases List.mem_cons.mp hg with here | later
-      · rw [here]
-        have ready : Ready m y.id g' := ready_of_mem (strandIds_nodup reach) hy live goes owes mode eq
-        have read := read_ready h ready
-        have none_ : recordOf R src (m0 :: before) y.id g'.readAct = none := by
-          cases record : recordOf R src (m0 :: before) y.id g'.readAct with
-          | none => rfl
-          | some r =>
-            have numbered := recorded_numbered runs0.toLandsAt earlier record
-            rw [read] at numbered
-            exact absurd numbered new
-        obtain ⟨r, record, entry⟩ := entry_first ex none_ ready
-        rw [read, id] at record
-        refine ⟨r, record, fun x v ts get refs => ?_⟩
-        rw [entry] at get
-        exact BegunFrames.begun_outside owned0 h.landed.arrived step live new get refs
-      · exact old _ (inside g later)
+    have begun : m = Machine.start (R.started src start received) := ex
+    have record' : (recordsAt (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens
+        [m]).bind (·.get (s, a)) = some r := record
+    obtain ⟨n, earlier, f, ⟨sub, ready, same, _⟩, _, _⟩ := left_from [] m ex s a r record'
+    rcases List.suffix_cons_iff.mp sub with eq | empty
+    · cases eq
+      rw [← same, read_ready h ready, entry]
+      obtain ⟨_, st, found, _, _, _, rest, frames⟩ := ready
+      have mem := List.mem_of_find?_eq_some found
+      rw [begun] at mem ⊢
+      have here : f ∈ st.frames := by rw [frames]; exact List.mem_cons_self
+      obtain rfl := List.mem_singleton.mp mem
+      obtain rfl := List.mem_singleton.mp here
+      intro x v ts get refs
+      have outside : ∀ q : Place, q ∈ ts ∨ q ∈ v.support.places → outsideAct start.act q = true := fun q mem =>
+        admitted_outside (Machine.start_admits (EntryStart.mem_of_lookup get) refs mem)
+      exact ⟨List.all_eq_true.mpr fun q mem => outside q (.inl mem),
+        List.all_eq_true.mpr fun q mem => outside q (.inr mem)⟩
+    · exact absurd (List.suffix_nil.mp empty) (List.cons_ne_nil _ _)
+  | m0 :: before, m, h, ex, r, record => by
+    have runs := h.earlier ex (List.suffix_refl _)
+    cases prev : recordOf R src (m0 :: before) s a with
+    | some old =>
+      obtain ⟨r', kept, entry⟩ := entry_kept ex prev
+      rw [record] at kept
+      cases kept
+      rw [entry]
+      exact record_outside before m0 runs.toLandsAt (execution_tail ex).2 old prev
+    | none =>
+      have arrived : ∃ a' ∈ stepArrivals m0 m, (s, a) = (a'.strand, a'.frame.readAct) := by
+        apply Classical.byContradiction
+        intro absent
+        obtain ⟨u, records⟩ := recordsOf_some (R := R) (src := src) m0 before
+        unfold recordOf at prev record
+        rw [records, Option.bind_some] at prev
+        rw [recordsOf_cons, records, Option.map_some, Option.bind_some,
+          into_get_other _ u fun v hv e => absent ⟨v, hv, e⟩, prev] at record
+        cases record
+      obtain ⟨v, hv, eq⟩ := arrived
+      injection eq with es ea
+      subst es ea
+      obtain ⟨live, st, mem, id_, hc, hp, mode, rest, frames⟩ := mem_stepArrivals hv
+      have ready : Ready m v.strand v.frame := by
+        rw [← id_]
+        exact ready_of_mem (strandIds_nodup (newest_reached ex)) mem live hc hp mode frames
+      obtain ⟨_, now, entry⟩ := entry_first ex prev ready
+      rw [record] at now
+      cases now
+      have first : R.lastPoint src (m0 :: before) v.strand v.frame = none := by
+        change (recordOf R src (m0 :: before) v.strand v.frame.readAct).map (·.last) = none
+        rw [prev]
+        rfl
+      rw [entry, read_ready h ready]
+      intro x val ts get refs
+      rcases first_origin h ex ready first with direct | ⟨_, _, path⟩
+      · obtain ⟨from_, step⟩ := (execution_tail ex).1
+        exact BegunFrames.begun_outside runs.source.bare h.landed.arrived step live (direct_fresh direct) get refs
+      · obtain ⟨_, _, last, _⟩ := ExitHistory.recordedAt h.landed.arrived _ _ _ get refs
+        exact clearing_outside path h ex live last
 
 /-- The reading of a frame that executes a row next has an entry store that
 holds no reference of the activation's bindings into itself. -/
 theorem reading_outside {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (h : LandsAt w permits src env start received m) {prior : List (Machine SourcePt)}
-    (noTail : NoTransfer R src start received prior) (ex : Execution (R.started src start received) env (m :: prior))
+    (ex : Execution (R.started src start received) env (m :: prior))
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
     OutsideRefs (R.reading src m prior s f).entry f.readAct := by
-  have read := read_ready h ready
-  have owned := h.landed.arrived
-  obtain ⟨live, st, found, _, _, _, rest, frames⟩ := ready
-  have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
-  have here : f ∈ st.frames := by
-    rw [frames]
-    exact List.mem_cons_self
-  obtain ⟨r, record, outside⟩ := frames_recorded prior m h noTail ex live st mem f here
-  have own : f.act.1 = s := (ExitHistory.frame_ids owned live mem f here).trans (ExitOthers.strand_id found)
-  rw [own, ← read] at record
+  obtain ⟨r, record⟩ := Option.isSome_iff_exists.mp (ready_recorded (R := R) (src := src) ex ready)
+  have outside := record_outside prior m h ex r record
   unfold recordOf at record
   unfold Reader.reading arrivalRead recordKey
   dsimp only
-  rw [record, read]
+  rw [record]
   exact outside
 
 end DescribeProof.EntryRecords
