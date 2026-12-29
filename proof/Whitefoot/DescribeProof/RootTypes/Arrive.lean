@@ -76,7 +76,7 @@ theorem resume_between (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : 
             split at h'
             · exact climbed _ _ (fun a' found => ih _ _ _ a' found) h'
             · cases h'
-              exact ⟨⟨show 1 < 8 by decide, by decide⟩, fun _ => prod⟩
+              exact ⟨⟨show 1 < 8 by decide, show (1 : Nat) ≠ 4 by decide⟩, fun _ => prod⟩
           · cases h'
             exact between_lit 3 (by decide) (by decide) (by decide)
           · cases h'
