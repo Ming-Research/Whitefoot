@@ -3,10 +3,10 @@
 Measured on 2026-12-21 on GitHub-hosted runners. The questions, the rejection
 criteria (the closure's fixed before any run) and the method are in the
 [README](README.md), section "The shortcut on the downstream programs (item
-#790)". The instrument is the ignored test
-`driver::tests::shortcut_study::shortcut_study_over_downstream` and the manual
-workflow `.github/workflows/downstream-compare.yml`, which runs it on one
-program.
+#790)". The instrument at the commits below was the ignored test
+`driver::tests::shortcut_study::shortcut_study_over_downstream`, run by
+`.github/workflows/tmp-shortcut-{firn,halo,snowghost}.yml`. The later manual
+workflow `.github/workflows/downstream-compare.yml` is at `2137ff44ed`.
 
 Two runs of the study's three programs are cited. Run B is complete and gives
 every answer; run A gives a second measurement of the seconds.

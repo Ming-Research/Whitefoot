@@ -57,9 +57,9 @@ CLAIMS = (
 # The limits the page must state, each as the topic cell of a Not claimed row
 # and the rule whose text it quotes.
 NOT_CLAIMED = {
-    "Freedom from race conditions in general": "CAP-1",
+    "Freedom from race conditions in general": "SAFE-3",
     "Termination": "EFF-3",
-    "Freedom from deadlock": "WAIT-2",
+    "Freedom from deadlock": "EXEC-8",
     "Resource availability": "SCOPE-3",
     "Freedom from undefined behavior if the trusted base is wrong": "SCOPE-3",
 }
@@ -380,11 +380,13 @@ the bound i < len.
 
 [OWN-1] Every value has exactly one owner.
 
-[CAP-1] The data-race guarantee does not exclude general race conditions.
+[CAP-1] The kernel defines no capability category.
+
+[SAFE-3] No execution has a race, which does not exclude general race conditions.
 
 [EFF-3] The spelling pure does not promise termination.
 
-[WAIT-2] A deadlocked execution takes no further step.
+[EXEC-8] A deadlocked execution takes no further step.
 """
 
 MANIFEST_FIXTURE = "\n".join([
@@ -624,7 +626,7 @@ class ClaimTests(unittest.TestCase):
     def test_missing_limit(self):
         page = page_fixture()
         page = "\n".join(line for line in page.splitlines() if not line.startswith("| Freedom from deadlock"))
-        self.assertOne(self.findings(page=page), "no row 'Freedom from deadlock' citing WAIT-2")
+        self.assertOne(self.findings(page=page), "no row 'Freedom from deadlock' citing EXEC-8")
 
     def test_limit_cites_another_rule(self):
         page = page_fixture().replace("“does not promise termination” | `EFF-3`", "“does not promise termination” | `CAP-1`")

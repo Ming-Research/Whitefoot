@@ -66,7 +66,7 @@ impl FunctionEmitter<'_, '_> {
             )
             .map_err(|_| BackendFailure::TextEmission);
         };
-        // [OP-8] A float type has one NaN, whatever bits the arithmetic that
+        // [OP-17] A float type has one NaN, whatever bits the arithmetic that
         // made it left, so its encoding is chosen here, where bits are read.
         // The select is on the integer: a float select or a canonicalizing
         // float operation could be simplified back to the operand.

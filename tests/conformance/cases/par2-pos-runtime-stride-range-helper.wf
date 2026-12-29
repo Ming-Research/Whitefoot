@@ -16,7 +16,12 @@ fn rows(width: u64) -> result: Box<Array<u64>> pure contract {
   doc "Three adjacent runtime-width rows are filled through range references whose endpoints are proved inside the allocation.";
   let cells = 3_u64 * width;
   let values = box_array_filled::<u64>(count: cells, value: 0_u64);
-  for (i in 0_u64..3_u64) {
+  for (
+    i in 0_u64..3_u64,
+    apart(a, b) {
+      use width times (a + 1_u64 <= b);
+    }
+  ) {
     let start = i * width;
     let end = start + width;
     invariant bounded: end <= cells {

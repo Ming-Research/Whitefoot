@@ -1,0 +1,168 @@
+import Whitefoot.CallProof.MemberInherited
+
+/-! # Reading one call layer of a mixed launch [PAR-1, EFF-2] -/
+
+namespace Kernel.CallProof
+
+open Joins RowComparison StrandLocal
+
+variable {T K Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+  {prog : Prog T K} {c : Started SiteCode} {env : Env} {r : Realization T SourcePt}
+  {J : Judges Q} {view : LaunchReading SourcePt Q T}
+  {ms : Nat → Machine SourcePt} {p t n j : Nat} {st : Strand SourcePt} {g : Frame SourcePt}
+  {members : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt}
+  {y s : StrandId} {k : MemberKey} {a : Access} {x : ActId}
+
+omit [TypeSys T] [ContractReads K] in
+/-- An external machine copy must have been reached through a named
+place and the first matching cell of this strand. This also applies
+to a pending consumption, which has no current source operand. -/
+theorem MemberEndpoint.copy_source (end_ : MemberEndpoint c env J view (ms p))
+    (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
+    (jt : j < t) (lt : t < p) (ys : y <+: s) (made : MadeAt ms t n s x a)
+    (outside : ¬ OwnRoot y a.place.root) (copy : CopyRoot a.place.root) :
+    ∃ (z : Strand SourcePt) (q : Place) (cl : CellPlaces) (dest : Place), (ms t).strand? s = some z ∧ q.outsideCopies = true ∧
+      a.place = q.redirectBy z.reach.redirect ∧
+      z.reach.redirect.find? (fun entry => entry.1.covers q) = some (cl, dest) ∧
+      cl.covers q = true ∧ a.place.root = dest.root ∧ (cl, dest) ∈ st.redirect := by
+  obtain ⟨act, i, root⟩ := copy
+  obtain ⟨z, look, _⟩ := made.actor
+  obtain ⟨b, occurs, starts, first, _⟩ := L.occurs run L.begins.lt (Nat.le_refl _)
+  have le := Nat.le_of_lt lt
+  have reach := run.started le
+  have rest := run.reaches le (Nat.le_refl _)
+  have path : Reaches c env b.start (ms t) := by rw [first]; exact run.reaches jt le
+  obtain ⟨sites, names, permitted⟩ := end_
+  have kept := LaunchAccesses.keptThrough sites permitted names occurs starts path rest
+  have record := kept.records s z look ys
+  obtain ⟨src, step⟩ := run.2 t lt
+  obtain ⟨same, live, _⟩ := cause reach step made.listed
+  have step' := by_strand step same live look (by
+    rcases record.good.mode with running | ⟨ids, cs, pc, joining, _⟩
+    · change z.mode = .run at running
+      rw [running]
+      exact id
+    · change z.mode = .joining ids cs pc at joining
+      rw [joining]
+      exact id)
+  have fits : JoinWrites.Fits LaunchAccesses.Never y z.reach a.place := by
+    cases pending : z.pending with
+    | nil =>
+      obtain ⟨e, mem, kind, _⟩ := made_event made
+      exact ((LaunchAccesses.rowNews sites permitted names occurs starts reach step'
+        (run.reaches lt (Nat.le_refl _)) kept look ys pending).2 e mem a kind).2
+    | cons due tail =>
+      have news := LaunchAccesses.owedNews (Ordinary.originalCell names occurs) reach step' look pending record
+      obtain ⟨idx, e, event, kind, strand⟩ := turn_of_made made
+      have owner := (StrandTrace.logged (reach.tail step)).homes idx e event.seen
+        (fun _ h => by rw [kind] at h; cases h)
+      have under : y <+: e.strand := by rw [strand]; exact ys
+      rcases news.events idx e a event.fresh event.seen kind (ov_prefix_trans under owner.under) with
+        ⟨_, fits, _⟩ | flag
+      · exact fits
+      · have clean := Ordinary.notCleanup event.seen kind (by rw [root]; trivial)
+          (fun _ state => by rw [root] at state; cases state)
+        cases clean.symm.trans flag
+  rcases fits with ⟨q, plain, eq⟩ | own | never
+  · refine ⟨z, q, ?_⟩
+    have original := eq
+    unfold Place.redirectBy at eq
+    cases found : z.reach.redirect.find? (fun entry => entry.1.covers q) with
+    | some pair =>
+      obtain ⟨cl, dest⟩ := pair
+      rw [found] at eq
+      have covered := List.find?_some found
+      have sameRoot := congrArg Place.root eq
+      have destRoot : a.place.root = dest.root := sameRoot
+      have sid := Lineage.foundId look
+      have inherited := L.inherited_redirect run jt le z (by rw [sid]; exact look)
+        (by rw [sid]; exact ys) (cl, dest)
+        (by rw [← ReplayPlaces.redirectOf]; exact List.mem_of_find?_eq_some found)
+        (by change ¬ OwnRoot y dest.root; rw [← destRoot]; exact outside)
+      exact ⟨cl, dest, look, plain, original, rfl, covered, destRoot, inherited⟩
+    | none =>
+      rw [found] at eq
+      change a.place = q at eq
+      have startsWith : (copyName i).startsWith copyPrefix = true := by
+        rw [copyName, String.startsWith_string_iff, String.toList_append]
+        exact ⟨_, rfl⟩
+      rw [← eq, Place.outsideCopies, root] at plain
+      simp [startsWith] at plain
+  · exact absurd own outside
+  · exact False.elim never
+
+/-- Local data for the initial call and its descendants. A launch may
+also have assignment members. No condition here is imposed on them. -/
+structure CallFrameFacts (prog : Prog T K) (c : Started SiteCode) (env : Env)
+    (r : Realization T SourcePt) (view : LaunchReading SourcePt Q T)
+    (ms : Nat → Machine SourcePt) (p j t n : Nat) (g : Frame SourcePt) (y : StrandId)
+    (index : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop where
+  calls : CallNodes prog c env r ms p y
+  frames : FrameContributions prog c env r view ms p j g y index t x a
+  keeps : ∀ u, u ≤ t → ∀ act, BegunFrom c env ms p (y, 0) act → InUse c env ms u act →
+    ActivationKeepsArguments c env prog r ms u act
+  readings : ∀ q u s' z fr fn i f b, j < q → q ≤ u → u ≤ t → RunningFrame c env (ms q) s' z fr →
+    fr.act = (y, 0) → AtNode prog r fr.point fn i f b →
+    NodeReadings prog r view ms j q u g fr index fn i b (if q = u then a.writes else false) a.place
+  join : JoinReduces (ms t) s a.place → x ≠ (y, 0)
+  summary : ∀ z fr fn i f b, RunningFrame c env (ms t) s z fr → fr.act = (y, 0) →
+    AtNode prog r fr.point fn i f b → SummaryOperand prog c r (ms t) z fr fn i b n a
+
+/-- Separation at the starter, on the named side of redirection.
+Only inherited targets matter. Cells added in this call or below it
+have private copies at this layer. -/
+def InheritedApart (m : Machine SourcePt) (st : Strand SourcePt) (s : StrandId) (p : Place) : Prop :=
+  ∀ z, m.strand? s = some z → ∀ q : Place, q.outsideCopies = true →
+    p = q.redirectBy z.reach.redirect → ∀ entry ∈ st.redirect, entry.1.covers q ≠ true
+
+/-- Intermediate obligations for an external mutable access at one
+call layer. The same access can be private to an enclosing iteration. -/
+def CallLocal (prog : Prog T K) (c : Started SiteCode) (env : Env)
+    (r : Realization T SourcePt) (view : LaunchReading SourcePt Q T)
+    (ms : Nat → Machine SourcePt) (p : Nat) : Prop :=
+  ∀ t n s x a, t < p → MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
+    EarlierWrites prog c r env ms p t n (Layers c env view ms p) →
+    a.place.root.immutableB = false →
+    ∀ j st g members cells next y k, ∀ L : MemberLaunch c env ms p j st g members cells next y k,
+      j < t → ¬ Race (ms j).trace → y <+: s → SourceMember c.code g members k.index L.index true →
+      FreshIn ms j t n y a → OuterReads c env view ms p t y a → ¬ OwnRoot y a.place.root →
+      InheritedApart (ms t) st s a.place ∧
+      (∀ o, a.place.root = .state o → ¬ OpenedUnder c env r ms p (y, 0) t o) ∧
+      CallFrameFacts prog c env r view ms p j t n g y k.index s x a
+
+/-- A mutable holder read can be reconstructed without tracing any
+frozen handle. A reference to a state that the starter opened must
+still be passed, as distinct from a state opened below this member. -/
+theorem MemberInputs.mutable_step (I : MemberInputs c env r J view ms p)
+    (R : RowPremises prog c r env ms p) {before last} (cut : TraceCut (ms p) before last)
+    (end_ : MemberEndpoint c env J view (ms p))
+    (tails : FirstFrameTailsIn c (viewsAt c view.views (ms p)) env (ms p))
+    (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
+    (history : EarlierWrites prog c r env ms p t n (Layers c env view ms p))
+    (mutable : a.place.root.immutableB = false)
+    (inputs : CallLocal prog c env r view ms p) :
+    CallStepAt prog c env r view ms p t n s x a := by
+  intro j st g members cells next y k L jt free ys form fresh outer
+  by_cases own : OwnRoot y a.place.root
+  · exact ⟨⟨a, ov_covers_refl _, .inl own⟩, fun _ => .inl own⟩
+  obtain ⟨apart, closed, frame⟩ := inputs t n s x a lt made named history mutable
+    _ _ _ _ _ _ _ _ L jt free ys form fresh outer own
+  rcases end_.classify R L jt lt made named ys with listed | passed | copy | ⟨o, root, opened⟩ |
+      ⟨o, root, _⟩
+  · exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
+  · exact I.passed_step R cut end_ tails lt made named history L jt ys fresh outer passed free
+      frame.calls frame.frames frame.keeps frame.readings frame.join
+      (fun z o h seen pc look mode => (end_.no_guard R.run L jt (Nat.le_of_lt lt) ys
+        z o h seen pc look mode).elim) frame.summary
+  · obtain ⟨z, q, cl, dest, look, plain, eq, _, hit, _, inherited⟩ :=
+      end_.copy_source R.run L jt lt ys made own copy
+    exact (apart z look q plain eq (cl, dest) inherited hit).elim
+  · exact absurd opened (closed o root)
+  · rw [root] at mutable
+    cases mutable
+
+#print axioms MemberEndpoint.copy_source
+#print axioms MemberInputs.read_before
+#print axioms MemberInputs.mutable_step
+
+end Kernel.CallProof

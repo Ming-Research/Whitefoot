@@ -50,7 +50,8 @@ fn main(inputs: std::process::Inputs) -> status: ExitStatus pure waits {
     place_back(window: &workspace, value: 0_u64);
   }
   let taken = workspace.len;
-  if taken == 8_u64 {
+  let taken_probe = opaque_u64(value: taken);
+  if taken_probe == 8_u64 {
   } else {
     return exit_status(code: 2_u8);
   }
@@ -85,12 +86,14 @@ fn main(inputs: std::process::Inputs) -> status: ExitStatus pure waits {
   set report[2_u64] = cvt::<u64, u8>(spare);
   set scratch^[0_u64] = 99_u64;
   let front = scratch^[0_u64];
-  if front == 99_u64 {
+  let front_probe = opaque_u64(value: front);
+  if front_probe == 99_u64 {
   } else {
     return exit_status(code: 7_u8);
   }
   let after = workspace.len;
-  if after == 12_u64 {
+  let after_probe = opaque_u64(value: after);
+  if after_probe == 12_u64 {
   } else {
     return exit_status(code: 9_u8);
   }
@@ -112,4 +115,8 @@ fn main(inputs: std::process::Inputs) -> status: ExitStatus pure waits {
     }
   }
   return exit_status(code: 0_u8);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }

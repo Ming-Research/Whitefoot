@@ -7,12 +7,12 @@
 //! `&[T]` or a `&Run<T>` names or a segment or page subscript selects. Two
 //! readers judge a subscripted place: the container read (a map entry, a
 //! window, array or entries element, and a field below one of these) and the
-//! run element's own judgment. Each kind below is one source, judged under
-//! both rule sets, since the rule reads no rule set. The same referent read
+//! run element's own judgment. Each kind below is one source.
+//! The same referent read
 //! outside a match is judged by its position's own rule, as a place through
 //! `^` with no subscript is.
 
-use crate::{CompilationFailure, CompilerLimits, RuleSet, SourceInput};
+use crate::{CompilationFailure, CompilerLimits, SourceInput};
 
 /// The element types the sources share: an enum with an affine payload, and a
 /// struct whose field `len` is spelled as a measure member [MSR-1, TYPE-10].
@@ -334,18 +334,17 @@ fn bump(store: &Shared<ConcurrentHashMap<Box<u64>>>) -> result: u64 reads(store)
     ),
 ];
 
-fn judge(source: &str, rule_set: RuleSet) -> Result<(), CompilationFailure> {
-    crate::check_under(
+fn judge(source: &str) -> Result<(), CompilationFailure> {
+    crate::check(
         &[SourceInput::new("inspected.wf", source.as_bytes())],
         CompilerLimits::default(),
-        rule_set,
     )
 }
 
-/// The verdict `source` meets under `rule_set`: `accepted`, or the cited rule
+/// The verdict `source` meets: `accepted`, or the cited rule
 /// with the bytes it cites and the rejection's summary.
-fn verdict(source: &str, rule_set: RuleSet) -> String {
-    let Err(failure) = judge(source, rule_set) else {
+fn verdict(source: &str) -> String {
+    let Err(failure) = judge(source) else {
         return "accepted".to_owned();
     };
     let cited = failure.source_coordinate().map_or("", |coordinate| {
@@ -360,30 +359,27 @@ fn verdict(source: &str, rule_set: RuleSet) -> String {
 }
 
 /// [OWN-13] every kind of subscripted storage is matched through `^` in place:
-/// the element stays where it is and the payload binder names it, under both
-/// rule sets. The test lists every kind's verdict before it fails, so a run
+/// the element stays where it is and the payload binder names it. The test lists every kind's verdict before it fails, so a run
 /// on a commit without the rule's reading says which kinds it refused.
 #[test]
 fn a_match_through_a_reference_reads_every_kind_of_subscripted_element_in_place() {
     let mut verdicts = Vec::new();
     for (kind, function) in KINDS {
         let source = format!("{DECLARATIONS}\n{function}{MAIN}");
-        for rule_set in [RuleSet::Active, RuleSet::Draft] {
-            verdicts.push((kind, rule_set, verdict(&source, rule_set)));
-        }
+        verdicts.push((kind, verdict(&source)));
     }
     let refused = verdicts
         .iter()
-        .filter(|(_, _, verdict)| verdict != "accepted")
+        .filter(|(_, verdict)| verdict != "accepted")
         .count();
     let listed = verdicts
         .iter()
-        .map(|(kind, rule_set, verdict)| format!("{kind} under {rule_set:?}: {verdict}"))
+        .map(|(kind, verdict)| format!("{kind}: {verdict}"))
         .collect::<Vec<_>>()
         .join("\n");
     assert_eq!(
         refused, 0,
-        "each kind is matched in place under both rule sets:\n{listed}"
+        "each kind is matched in place:\n{listed}"
     );
 }
 
@@ -480,7 +476,7 @@ fn a_subscripted_referent_outside_a_match_meets_its_positions_own_rule() {
     let mut listed = Vec::new();
     for (position, function, rule, cited) in POSITIONS {
         let source = format!("{DECLARATIONS}\n{function}{MAIN}");
-        let verdict = verdict(&source, RuleSet::Active);
+        let verdict = verdict(&source);
         if !verdict.starts_with(&format!("{rule} at `{cited}`:")) {
             wrong += 1;
         }
@@ -518,41 +514,18 @@ const names: Array<u8, 1> =[97_u8];
 /// reference is used after it died.
 type Misuse = (&'static str, &'static str, &'static str, &'static str);
 
-/// Judges each misuse under `rule_set` and returns the lines of every one
-/// whose rejection does not cite `rule` at bytes starting with `cited`.
-fn misjudged(misuses: &[Misuse], rule_set: RuleSet) -> (usize, String) {
+/// Judges each misuse and requires that its rejection cite the rule at text
+/// that holds what it names.
+fn assert_each_misuse_cites_its_rule(misuses: &[Misuse]) {
     let mut wrong = 0;
     let mut listed = Vec::new();
     for (what, function, rule, cited) in misuses {
         let source = format!("{DECLARATIONS}\n{TALLY}\n{function}{MAIN}");
-        let verdict = verdict(&source, rule_set);
+        let verdict = verdict(&source);
         if !verdict.starts_with(&format!("{rule} at ")) || !verdict.contains(cited) {
             wrong += 1;
         }
-        listed.push(format!(
-            "{what} under {rule_set:?} (expected {rule} with `{cited}`): {verdict}"
-        ));
-    }
-    (wrong, listed.join("\n"))
-}
-
-/// Judges each misuse under both rule sets; a key-set target is judged under
-/// the active rules alone, since the draft's [SHARE-2] refuses the target
-/// itself before its block is read.
-fn assert_each_misuse_cites_its_rule(misuses: &[Misuse]) {
-    let mut wrong = 0;
-    let mut listed = Vec::new();
-    for rule_set in [RuleSet::Active, RuleSet::Draft] {
-        let judged = misuses
-            .iter()
-            .filter(|(_, function, _, _)| {
-                rule_set == RuleSet::Active || !function.contains("^[keys]")
-            })
-            .copied()
-            .collect::<Vec<_>>();
-        let (count, lines) = misjudged(&judged, rule_set);
-        wrong += count;
-        listed.push(lines);
+        listed.push(format!("{what} (expected {rule} with `{cited}`): {verdict}"));
     }
     assert_eq!(
         wrong,
@@ -663,15 +636,11 @@ fn a_write_through_a_matched_payload_needs_a_row_that_writes_the_element() {
     ));
     for (kind, function, expected) in &sources {
         let source = format!("{DECLARATIONS}\n{TALLY}\n{function}{MAIN}");
-        for rule_set in [RuleSet::Active, RuleSet::Draft] {
-            let verdict = verdict(&source, rule_set);
-            if !verdict.starts_with(expected) {
-                wrong += 1;
-            }
-            listed.push(format!(
-                "{kind} under {rule_set:?} (expected {expected}..): {verdict}"
-            ));
+        let verdict = verdict(&source);
+        if !verdict.starts_with(expected) {
+            wrong += 1;
         }
+        listed.push(format!("{kind} (expected {expected}..): {verdict}"));
     }
     assert_eq!(
         wrong,
@@ -977,8 +946,7 @@ fn a_payload_reference_into_a_subscripted_element_dies_with_the_element() {
 /// [OWN-1] a consuming use of a place reached through a reference is refused
 /// at that place, and [OWN-13] makes the payload binder a reference, so the
 /// stored value is never taken out through it, moved or bare. The last row is
-/// the control with no subscript, which cites OWN-1 at `kept^` before and
-/// after the change.
+/// the control with no subscript.
 #[test]
 fn a_payload_matched_through_a_reference_is_never_taken_out() {
     let misuses: [Misuse; 4] = [
@@ -1019,7 +987,7 @@ fn a_payload_matched_through_a_reference_is_never_taken_out() {
   return 1000_u64;
 }
 ",
-            "OWN-1",
+            "OWN-16",
             "at `kept^`",
         ),
         (
@@ -1110,12 +1078,13 @@ fn a_payload_matched_through_a_read_only_binding_is_read_only() {
             "at `kept",
         ),
         (
-            "an element of a key-set target's entries written",
+            "an entry reached through a key set written",
             "fn entries_written(store: &SharedRead<ConcurrentHashMap<Box<u64>>>) -> result: u64 reads(store) waits {
   let keys = key_set_new(capacity: 1_u64);
   key_set_insert(keys: &keys, key: &names[0_u64..1_u64]);
   let seen = 0_u64;
-  atomic entries = &store^[keys] {
+  atomic t = &store^ {
+    let entries = &t^[keys];
     if 0_u64 < entries^.len {
       match entries^[0_u64] {
         Some(value: kept) => {

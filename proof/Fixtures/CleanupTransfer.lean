@@ -181,8 +181,8 @@ def hostArgs (m : Machine Pt) : List (List String) :=
     | .hostNow _ args _ _ _ _ => some (args.map renderOwned)
     | _ => none
 
-/-- The first close gave the state and the second did not. -/
-def firstOnly : List (List String) := [[renderOwned (u8 7), renderOwned (u8 0)]]
+/-- The first close gave the state, as `Some` of it, and the second did not. -/
+def firstOnly : List (List String) := [[renderOwned (.agg false 1 (.full (u8 7) .nil)), renderOwned (u8 0)]]
 
 -- Taken, the host sees the first object's state and not the second's. No
 -- execution that overlaps nothing shows that, whatever its orders: the first

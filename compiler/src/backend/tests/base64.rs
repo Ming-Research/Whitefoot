@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn base64_has_typed_results_and_no_host_allocation() {
     let llvm = compile(include_bytes!(
-        "../../../../tests/conformance/cases/x-base64-rfc-vectors-run.wf"
+        "../../../../tests/conformance/cases/x-base64-rfc-vectors-exact-product-run.wf"
     ));
     let encode = emitted_function(&llvm, "encode");
     let body = emitted_body(&llvm, "encode");

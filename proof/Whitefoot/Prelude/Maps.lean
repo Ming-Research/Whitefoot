@@ -17,7 +17,7 @@ private def modulus : Nat := 2 ^ 64
 /-- Read the finite support of a map, in logical slot order. A consumed
 entry or a partially moved payload cannot be scanned as if absent. -/
 def mapKeys : Owned → Option (List MapKey)
-  | .agg true 0 (.full .unit (.full (.int 64 false _) (.full .unit (.full (.keyed s) .nil)))) =>
+  | .agg true 0 (.full .unit (.full (.int 64 false _) (.full .unit (.full (.keyed s) (.full (.keyed _) .nil))))) =>
     (s.cells 0).mapM fun (i, ps) =>
       match ps with
       | .full _ .nil => some (Sparse.bytes i)

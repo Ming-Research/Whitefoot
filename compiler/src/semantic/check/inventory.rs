@@ -8,9 +8,9 @@ use std::collections::HashSet;
 
 use super::generics::{GenericArgument, GenericSubstitution};
 use super::{
-    CheckContext, CheckStop, CheckedFunctionInventory, CheckedNominalKind, CheckedShared,
-    CheckedType, Checker, FunctionId, FunctionSignature, NominalId, TypeContext,
+    CheckContext, CheckStop, CheckedFunctionInventory, CheckedNominalKind, CheckedType, Checker, FunctionId, FunctionSignature, NominalId, TypeContext,
 };
+use crate::semantic::model::CheckedShared;
 use crate::SemanticCompilerFailure;
 
 #[derive(Clone, Default)]
