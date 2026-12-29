@@ -220,7 +220,7 @@ theorem typed_bindings_kept {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e
 
 /-- The judgment's answers for the accesses of an event of the row's node. Those of an end take
 that write a place of its window are left to `RowPopShares`. -/
-theorem event_answers {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty}
+private theorem event_answers_run {d : RowRun C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty}
     (events : d.node.evs = pre ++ e :: post) :
     ∃ evs, RowEditEvents.Survives d.context (d.captures pre).input e evs ∧
       ∀ sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e,
@@ -231,12 +231,20 @@ theorem event_answers {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev 
     rw [← (d.capturePositions pre).2.2.1] at ok
     exact ok
   exact RowEditEvents.cert_event d.context (d.captures pre).input pre.length e
-    (RowEditEvents.ev_facts d events) clean
+    (RowEditEvents.ev_facts_run d events) clean
+
+theorem event_answers {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty}
+    (events : d.node.evs = pre ++ e :: post) :
+    ∃ evs, RowEditEvents.Survives d.context (d.captures pre).input e evs ∧
+      ∀ sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e,
+        (∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none) →
+          ∀ l' ∈ sa.locs, RowEditEvents.AnswersIn d.context e sa l' evs :=
+  event_answers_run (d := d.toRowRun) events
 
 /-- The place an access that writes or consumes is at, where the judgment answers for it: a typed
 address, or a whole binding the event writes. -/
-theorem answered_place {d : RowContext C P Ty} {pre : List (Ev Ty)} {e : Ev Ty}
-    {x : RowAccess d.toRowRun} {sa : SAccess Ty} {evs : List (InvEv (Loc Ty) String)}
+private theorem answered_place_run {d : RowRun C P Ty} {pre : List (Ev Ty)} {e : Ev Ty}
+    {x : RowAccess d} {sa : SAccess Ty} {evs : List (InvEv (Loc Ty) String)}
     (atEvent : x.atEvent pre e sa)
     (cert : ∀ l' ∈ sa.locs, RowEditEvents.AnswersIn d.context e sa l' evs)
     (nr : x.access.kind ≠ .read) (plain : sa.isWord = false) :
@@ -263,9 +271,18 @@ theorem answered_place {d : RowContext C P Ty} {pre : List (Ev Ty)} {e : Ev Ty}
     obtain ⟨t, _, ad⟩ := RowEditClass.typed_address typed nr nm
     exact ⟨t, ad⟩
 
+theorem answered_place {d : RowContext C P Ty} {pre : List (Ev Ty)} {e : Ev Ty}
+    {x : RowAccess d.toRowRun} {sa : SAccess Ty} {evs : List (InvEv (Loc Ty) String)}
+    (atEvent : x.atEvent pre e sa)
+    (cert : ∀ l' ∈ sa.locs, RowEditEvents.AnswersIn d.context e sa l' evs)
+    (nr : x.access.kind ≠ .read) (plain : sa.isWord = false) :
+    (∃ t, RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = some t) ∨
+      ∃ y0, x.access.place = Place.binding d.f.act y0 ∧ RowEditEvents.BindingWrite d.b e y0 :=
+  answered_place_run atEvent cert nr plain
+
 /-- An access of storage that writes or consumes is at a typed address, at a whole binding its event
 writes, or at one of the two places of its window an end take edits. -/
-theorem access_place {d : RowContext C P Ty} (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read)
+theorem access_place_run {d : RowRun C P Ty} (x : RowAccess d) (nr : x.access.kind ≠ .read)
     (off : x.access.atWord = false) :
     (∃ e ∈ d.node.evs,
       (∃ t, RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = some t) ∨
@@ -277,9 +294,9 @@ theorem access_place {d : RowContext C P Ty} (x : RowAccess d.toRowRun) (nr : x.
   by_cases take : (∃ p dest, e = .pop p dest) ∧ sa.kind ≠ .read ∧ sa.place ≠ none
   · obtain ⟨⟨p, dest, rfl⟩, nonread, place⟩ := take
     exact .inr ⟨pre, p, dest, post, sa, events, atEvent, nonread, place⟩
-  · obtain ⟨evs, _, ans⟩ := event_answers events
+  · obtain ⟨evs, _, ans⟩ := event_answers_run (d := d) events
     have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by simp [inside]
-    refine .inl ⟨e, by rw [events]; simp, answered_place atEvent (ans sa mem fun p dest pop => ?_) nr
+    refine .inl ⟨e, by rw [events]; simp, answered_place_run atEvent (ans sa mem fun p dest pop => ?_) nr
       (matched_off (x.positions.2 _ _ _ atEvent).2.1 off)⟩
     by_cases read : sa.kind = .read
     · exact .inl read
@@ -287,20 +304,34 @@ theorem access_place {d : RowContext C P Ty} (x : RowAccess d.toRowRun) (nr : x.
       · exact .inr place
       · exact (take ⟨⟨p, dest, pop⟩, read, place⟩).elim
 
+theorem access_place {d : RowContext C P Ty} (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read)
+    (off : x.access.atWord = false) :
+    (∃ e ∈ d.node.evs,
+      (∃ t, RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access.place = some t) ∨
+        ∃ y0, x.access.place = Place.binding d.f.act y0 ∧ RowEditEvents.BindingWrite d.b e y0) ∨
+      ∃ pre p dest post sa, d.node.evs = pre ++ .pop p dest :: post ∧ x.atEvent pre (.pop p dest) sa ∧
+        sa.kind ≠ .read ∧ sa.place ≠ none :=
+  access_place_run x nr off
+
 /-- A whole binding an event other than a begin writes is no atomic binder of its body. -/
-theorem binding_write_apart {d : RowContext C P Ty} {e : Ev Ty} (mem : e ∈ d.node.evs)
+theorem binding_write_apart_run {d : RowRun C P Ty} {e : Ev Ty} (mem : e ∈ d.node.evs)
     (notBegin : ∀ y p guard, e ≠ .atomicBegin y p guard) {y0 : String}
     (write : RowEditEvents.BindingWrite d.b e y0) : ∀ x ∈ d.b.atomicBinders, y0 ≠ x := by
   intro x hx eq
   subst x
-  obtain ⟨_, ref⟩ := RowEditEvents.atomic_ref d.toRowRun hx
+  obtain ⟨_, ref⟩ := RowEditEvents.atomic_ref d hx
   rcases write with bound | begun | ⟨t, hd⟩ | ⟨hd, _⟩
-  · exact RowBinding.binder_not_atomic (d := d) mem bound hx
+  · exact RowBinding.binder_not_atomic_run (row := d) mem bound hx
   · exact Ev.not_begun notBegin y0 begun
   · rw [ref] at hd
     cases hd
   · rw [ref] at hd
     cases hd
+
+theorem binding_write_apart {d : RowContext C P Ty} {e : Ev Ty} (mem : e ∈ d.node.evs)
+    (notBegin : ∀ y p guard, e ≠ .atomicBegin y p guard) {y0 : String}
+    (write : RowEditEvents.BindingWrite d.b e y0) : ∀ x ∈ d.b.atomicBinders, y0 ≠ x :=
+  binding_write_apart_run (d := d.toRowRun) mem notBegin write
 
 /-- A whole binding an event other than a begin writes is no parameter's entry
 binding. -/

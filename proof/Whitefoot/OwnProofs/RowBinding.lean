@@ -1333,15 +1333,19 @@ private theorem binding_user_name {e : Ev Ty} {name : String} (ev : e ∈ d.node
   simpa using List.all_eq_true.mp (Bool.and_eq_true_iff.mp body).2 name (List.mem_append.mpr (.inr h))
 
 /-- The program's atomic binders are distinct from the references bound by any event. -/
-theorem binder_not_atomic {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
-    (member : name ∈ e.boundRefs) : name ∉ d.b.atomicBinders := by
-  have form := d.reached.1.2.1
+theorem binder_not_atomic_run {row : RowRun C P Ty} {e : Ev Ty} {name : String} (ev : e ∈ row.node.evs)
+    (member : name ∈ e.boundRefs) : name ∉ row.b.atomicBinders := by
+  have form := row.reached.1.2.1
   simp only [programFormed, Bool.and_eq_true] at form
-  have shape := List.all_eq_true.mp form.2.2.1 d.b (List.mem_of_getElem? d.body)
+  have shape := List.all_eq_true.mp form.2.2.1 row.b (List.mem_of_getElem? row.body)
   simp only [Body.atomicsFormed, Bool.and_eq_true] at shape
-  have node := List.all_eq_true.mp shape.1.1.2 d.whole (List.mem_of_getElem? d.atWhole)
-  have check := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp node e (d.mem_whole ev))).2
+  have node := List.all_eq_true.mp shape.1.1.2 row.whole (List.mem_of_getElem? row.atWhole)
+  have check := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp node e (row.mem_whole ev))).2
   simpa using List.all_eq_true.mp check name member
+
+theorem binder_not_atomic {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
+    (member : name ∈ e.boundRefs) : name ∉ d.b.atomicBinders :=
+  binder_not_atomic_run (row := d.toRowRun) ev member
 
 /-- A root at an object's state is at the binding of an atomic statement of
 the body. -/

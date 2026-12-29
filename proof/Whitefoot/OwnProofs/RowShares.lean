@@ -292,22 +292,30 @@ theorem roots_kept (d : RowRun C P Ty) {x : RowAccess d} (nr : x.access.kind ≠
 /-- An access that is not a read, at a typed address or at a whole binding an
 event other than a begin writes, keeps the stack's root types: its place is no
 binder of an atomic statement. -/
-theorem placed_roots {d : RowContext C P Ty} {x : RowAccess d.toRowRun} (nr : x.access.kind ≠ .read)
+private theorem placed_roots_run {d : RowRun C P Ty} {x : RowAccess d} (nr : x.access.kind ≠ .read)
     {e : Ev Ty} (mem : e ∈ d.node.evs) (notBegin : ∀ y p guard, e ≠ .atomicBegin y p guard)
     (place : (∃ t, RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before)
         x.access.place = some t) ∨
       ∃ y0, x.access.place = Place.binding d.f.act y0 ∧ RowEditEvents.BindingWrite d.b e y0) :
     d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before := by
-  apply roots_kept d.toRowRun nr
+  apply roots_kept d nr
   rcases place with ⟨t, typed⟩ | ⟨y0, place, write⟩
-  · exact typed_apart d.toRowRun typed
+  · exact typed_apart d typed
   · intro _ g hg b hb n hn eq
     rw [place] at eq
     have same : Root.binding d.f.act y0 = Root.binding g.act n := eq
     obtain ⟨act, name⟩ := Root.binding.inj same
-    obtain rfl := frames_unique d.toRowRun d.f (frame_mem d.toRowRun) g hg act
-    obtain rfl := frame_body_eq d.toRowRun hb
-    exact RowEditAccess.binding_write_apart mem notBegin write n hn name
+    obtain rfl := frames_unique d d.f (frame_mem d) g hg act
+    obtain rfl := frame_body_eq d hb
+    exact RowEditAccess.binding_write_apart_run (d := d) mem notBegin write n hn name
+
+theorem placed_roots {d : RowContext C P Ty} {x : RowAccess d.toRowRun} (nr : x.access.kind ≠ .read)
+    {e : Ev Ty} (mem : e ∈ d.node.evs) (notBegin : ∀ y p guard, e ≠ .atomicBegin y p guard)
+    (place : (∃ t, RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before)
+        x.access.place = some t) ∨
+      ∃ y0, x.access.place = Place.binding d.f.act y0 ∧ RowEditEvents.BindingWrite d.b e y0) :
+    d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before :=
+  placed_roots_run nr mem notBegin place
 
 /-- A write or a consumption of a whole untyped root that no reference is read
 from keeps every selection whose known path takes no referent step: each place
@@ -348,12 +356,16 @@ theorem word_untyped (d : RowContext C P Ty) (s : Store) {a : Access} (word : a.
   simp [SeqRun.rootTy, stackRootTy]
 
 /-- An access of a cell's word keeps the stack's root types. -/
-theorem word_roots {d : RowContext C P Ty} {x : RowAccess d.toRowRun} (nr : x.access.kind ≠ .read)
+private theorem word_roots_run {d : RowRun C P Ty} {x : RowAccess d} (nr : x.access.kind ≠ .read)
     (word : x.access.atWord = true) : d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before :=
-  roots_kept d.toRowRun nr fun _ _ _ _ _ _ _ eq => by
+  roots_kept d nr fun _ _ _ _ _ _ _ eq => by
     obtain ⟨o, place⟩ := Access.word_of word
     rw [place] at eq
     cases eq
+
+theorem word_roots {d : RowContext C P Ty} {x : RowAccess d.toRowRun} (nr : x.access.kind ≠ .read)
+    (word : x.access.atWord = true) : d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before :=
+  word_roots_run nr word
 
 /-- An access of a cell's word is at no binding of an activation, so it writes
 none that a reference is read from. -/
@@ -392,14 +404,14 @@ theorem edit_roots {d : RowContext C P Ty} (k : RowEditAccess.Case d) (nr : k.x.
 
 /-- The root types `RowPopShares` asks of an end take's slot consumption, at
 a typed address, and of its length write, below the window. -/
-theorem pop_roots {d : RowContext C P Ty} {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String}
+private theorem pop_roots_run {d : RowRun C P Ty} {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String}
     {s : Store} {prior : List RowEvent}
     (events : d.node.evs = pre ++ .pop p dest :: post) (boundary : d.boundary pre s prior)
-    {x : RowAccess d.toRowRun} {sa : SAccess Ty} (atEvent : x.atEvent pre (.pop p dest) sa)
+    {x : RowAccess d} {sa : SAccess Ty} (atEvent : x.atEvent pre (.pop p dest) sa)
     (nonread : sa.kind ≠ .read) (place : sa.place ≠ none) :
     d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before ∧
       ∀ n ∈ d.b.atomicBinders, x.access.place ≠ Place.binding d.f.act n := by
-  obtain ⟨k⟩ := d.toRowRun.take_accesses pre p dest post events s prior boundary
+  obtain ⟨k⟩ := d.take_accesses pre p dest post events s prior boundary
   rcases k.accesses x sa atEvent nonread place with take | shorten
   · obtain ⟨before, access⟩ := RowPop.matching_access (take.trans k.takeIndex.symm)
     obtain ⟨_, _, _, _, typed⟩ := k.takeOperand (p.extend [.part k.windowTy .last]) rfl
@@ -407,33 +419,50 @@ theorem pop_roots {d : RowContext C P Ty} {pre post : List (Ev Ty)} {p : RPlace 
       (by rw [k.takeKind]; decide) (by intro write; rw [k.takeKind] at write; cases write)
     rw [← before, ← access] at typed
     have nr : x.access.kind ≠ .read := by rw [access, k.takeKind]; decide
-    refine ⟨roots_kept d.toRowRun nr (typed_apart d.toRowRun typed), ?_⟩
+    refine ⟨roots_kept d nr (typed_apart d typed), ?_⟩
     intro n hn eq
-    exact typed_apart d.toRowRun typed ((congrArg Place.path eq).trans rfl) d.f (frame_mem d.toRowRun) d.b
-      (frame_body d.toRowRun) n hn ((congrArg Place.root eq).trans rfl)
+    exact typed_apart d typed ((congrArg Place.path eq).trans rfl) d.f (frame_mem d) d.b
+      (frame_body d) n hn ((congrArg Place.root eq).trans rfl)
   · obtain ⟨_, access⟩ := RowPop.matching_access (shorten.trans k.shortenIndex.symm)
     have eq := (congrArg Access.place access).trans k.shortenPlace
     have nonempty : x.access.place.path ≠ [] := by rw [eq]; simp [Place.below]
     have nr : x.access.kind ≠ .read := by rw [access, k.shortenKind]; decide
-    refine ⟨roots_kept d.toRowRun nr (fun empty => absurd empty nonempty), ?_⟩
+    refine ⟨roots_kept d nr (fun empty => absurd empty nonempty), ?_⟩
     intro n _ hit
     exact nonempty ((congrArg Place.path hit).trans rfl)
+
+/-- An end take's two edits have the same root types and touch no statement binder. -/
+theorem pop_roots {d : RowContext C P Ty} {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String}
+    {s : Store} {prior : List RowEvent}
+    (events : d.node.evs = pre ++ .pop p dest :: post) (boundary : d.boundary pre s prior)
+    {x : RowAccess d.toRowRun} {sa : SAccess Ty} (atEvent : x.atEvent pre (.pop p dest) sa)
+    (nonread : sa.kind ≠ .read) (place : sa.place ≠ none) :
+    d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before ∧
+      ∀ n ∈ d.b.atomicBinders, x.access.place ≠ Place.binding d.f.act n :=
+  pop_roots_run events boundary atEvent nonread place
+
+/-- An access of a row whose node begins no atomic statement keeps the root
+types, using the row's recorded accesses and their types. -/
+theorem access_types_run (d : RowRun C P Ty) (noBegin : d.node.beginsAtomic = false)
+    (x : RowAccess d) : d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before := by
+  by_cases read : x.access.kind = .read
+  · rw [x.advance.read_store read]
+  by_cases word : x.access.atWord = true
+  · exact word_roots_run read word
+  rcases RowEditAccess.access_place_run x read (Bool.eq_false_iff.mpr word) with
+    ⟨e, mem, place⟩ | ⟨pre', p, dest, post, sa, events, at', nonread, place⟩
+  · refine placed_roots_run read mem (fun y p guard he => ?_) place
+    have no := List.any_eq_false.mp noBegin e mem
+    rw [he] at no
+    exact no rfl
+  · obtain ⟨u, prior', boundary⟩ := d.boundary_exists pre' ⟨_, events.symm⟩
+    exact (pop_roots_run events boundary at' nonread place).1
 
 /-- An access of a row whose node begins no atomic statement keeps the root
 types. -/
 theorem access_types (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false)
-    (x : RowAccess d.toRowRun) : d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before := by
-  by_cases read : x.access.kind = .read
-  · rw [x.advance.read_store read]
-  by_cases word : x.access.atWord = true
-  · exact word_roots read word
-  rcases RowEditAccess.access_place x read (Bool.eq_false_iff.mpr word) with ⟨e, mem, place⟩ | ⟨pre', p, dest, post, sa, events, at', nonread, place⟩
-  · refine placed_roots read mem (fun y p guard he => ?_) place
-    have no := List.any_eq_false.mp noBegin e mem
-    rw [he] at no
-    exact no rfl
-  · obtain ⟨u, prior', boundary⟩ := d.toRowRun.boundary_exists pre' ⟨_, events.symm⟩
-    exact (pop_roots events boundary at' nonread place).1
+    (x : RowAccess d.toRowRun) : d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before :=
+  access_types_run d.toRowRun noBegin x
 
 /-- A row whose node begins no atomic statement has at each event boundary the
 root types it started with. -/

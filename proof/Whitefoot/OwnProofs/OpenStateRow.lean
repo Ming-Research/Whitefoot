@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.OpenStateShaped
+import Whitefoot.OwnProofs.RowControl
 
 /-!
 # Shared state at the boundary of a realized row
@@ -49,6 +50,51 @@ theorem bindingTypes {R : SeqRun C P Ty} {m : Machine P} (here : R.At m)
   · exact StatementBindings.typed_start
   · have reached := past u ⟨earlier, m, src, step, .refl _⟩
     exact StatementBindings.typed_step reached (StatementBindings.bindersTyped_reached reached) step
+
+/-- The stack lookup for an open state agrees with the saved declaration,
+even when an earlier binding in the search names the same object. -/
+theorem rootType (d : RowWhole C P Ty) (types : StatementBindings.BindersTyped d.R d.m)
+    {x : String} {t : Ty} {o : ObjId} (hx : x ∈ d.b.openBinders d.j)
+    (decl : d.b.decl? x = some (t, .ref))
+    (bound : boundState d.m.store d.f.act x = some ⟨.state o, []⟩) :
+    d.R.rootTy d.st.frames d.m.store (.state o) = some t := by
+  obtain ⟨y, label, member⟩ := OpenStateRootTyped.label_of_opened hx
+  have binder := Body.statementBinders_atomic
+    (BinderSet.label_binder d.j (Pr.label_lt label) y label) member
+  obtain ⟨_, _, saved⟩ := OpenStateRootTyped.boundState_eq bound
+  have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
+  have head := RowShares.frame_mem d.toRowRun
+  have named : StatementBindings.BinderNames d.R d.m o (some (t, .ref)) :=
+    ⟨d.f, d.b, x, ⟨d.st, mem, head, d.fn, d.j, d.point, d.body, binder⟩, ⟨[], saved⟩, decl⟩
+  cases lookup : d.R.rootTy d.st.frames d.m.store (.state o) with
+  | some u =>
+    have found := WaitingKept.named_binder (R := d.R) mem (fun _ h => h) lookup
+    exact congrArg some (Prod.mk.inj (Option.some.inj (types.agree o _ _ found named))).1
+  | none =>
+    exfalso
+    simp only [SeqRun.rootTy, stackRootTy] at lookup
+    have gives := List.findSome?_eq_none_iff.mp lookup d.f head
+    simp only [d.point, d.body, Option.bind_some] at gives
+    cases found : d.b.atomicBinders.find?
+        (fun name => d.m.store.root? (.binding d.f.act name) == some (.ref ⟨.state o, []⟩)) with
+    | none =>
+      have off := List.find?_eq_none.mp found x binder
+      simp [saved] at off
+    | some z =>
+      have savedZ : d.m.store.root? (.binding d.f.act z) = some (.ref ⟨.state o, []⟩) := by
+        simpa using List.find?_some found
+      have namedZ : StatementBindings.BinderNames d.R d.m o (d.b.decl? z) :=
+        ⟨d.f, d.b, z, ⟨d.st, mem, head, d.fn, d.j, d.point, d.body, List.mem_of_find?_eq_some found⟩,
+          ⟨[], savedZ⟩, rfl⟩
+      simp [found, types.agree o _ _ namedZ named] at gives
+
+/-- The address checks at an access use the same root types as the row
+entry while a statement is open. -/
+theorem accessRootTypes (d : RowRun C P Ty) (noBegin : d.node.beginsAtomic = false)
+    (x : RowAccess d) : d.R.rootTy d.st.frames x.before = d.R.rootTy d.st.frames d.m.store :=
+  d.prefix_invariant (Q := fun u => d.R.rootTy d.st.frames u = d.R.rootTy d.st.frames d.m.store) rfl
+    (fun y old => (RowShares.access_types_run d noBegin y).trans old) _
+    (Nat.le_of_lt (RowFormedStep.access_index d x)) x.path rfl
 
 /-- An actual handback has a statement open on entry. -/
 private theorem handback_label (d : RowWhole C P Ty) {next : P} (ends : d.ctl = .atomicEnd next) :
