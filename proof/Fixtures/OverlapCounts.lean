@@ -1,6 +1,7 @@
 import Fixtures.RaceParts
 import Fixtures.DerivedSites
 import Fixtures.OwnershipCases
+import Fixtures.OverlapCase
 
 /-!
 # Counts and event order across a taken launch
@@ -121,6 +122,32 @@ def faults : Bool := Id.run do
         b.kind == .access { kind := .read, place := target } && conflict t i j && !hb t i j))
 
 #guard faults
+
+-- The missing cell disagrees with the very same permitted view.
+#guard (views.view [] 0).permits (pathJudges (identities := ["add"]))
+
+/-! A separate permission control. The sources differ only in the second
+destination. Check the same acceptance fragment as OverlapCaseAccepted,
+then run only the sites derived from the source under each choice. -/
+def permissionCase (bytes : Bytes) (tree : Tree) : Option (Bool × Bool × Bool) := do
+  let .derived parsed _ := judgeRecord .source bytes | none
+  guard (parsed == tree && (giveFailures tree).isEmpty)
+  let src := readSource tree
+  guard (sourceRejections overlapCaseParams src firstCaseTyping).isEmpty
+  let (same, granted) ← OverlapCaseProbe.writePair src
+  let c := siteCodeOf { source := src, params := overlapCaseParams }
+  let calls := c.sites.any fun s => s.fn == "main" && s.first == [2] && s.count == 2
+  for take in [false, true] do
+    let env : Env := { overlap := fun _ _ => take }
+    let .ended _ m := runFrom c env 40 (Machine.start c) | none
+    guard (!races m.trace && m.members.any (·.2.taken) == take)
+    guard (m.store.get? overlapCaseLeft == some (.owned (.int 64 false (if same then 5 else 3))))
+    guard (m.store.get? overlapCaseRight == some (.owned (.int 64 false (if same then 0 else 5))))
+  return (same, granted, calls)
+
+#guard permissionCase overlapCaseBytes overlapCaseTree == some (false, true, true)
+#guard permissionCase sameBindingBytes (.node "program" (CTree.toTreeList sameBindingItems)) ==
+  some (true, true, true)
 
 def localChecks (c : Script) (env : Env) (s : Step Pt) : Bool :=
   sitesAtChoice env (pathJudges (identities := ["add"])) views c s.before &&
