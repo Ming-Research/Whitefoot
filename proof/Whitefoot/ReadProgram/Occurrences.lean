@@ -106,7 +106,8 @@ def positionFacts (r : RecordBody) (part : ReadBodies.ReadBody Ty)
     (self : Boundary Ty RelClause) {σ : StateSetting} (state : SPos → Nat → Option (State σ))
     (pos : SPos) (phase : Nat) : PositionFacts := Id.run do
   let base := part.captures.length
-  let mut positions := (Modules.indexed self.valueParams).map fun (i, x) => (x, Sym.at (base + i))
+  let defaults := (Modules.indexed self.valueParams).map fun (i, x) => (x, Sym.at (base + i))
+  let mut positions : List (String × Sym) := []
   let mut captures : List (Modules.Site × Sym) := []
   let mut terms : List (Sym × Term) := []
   let here := state pos phase
@@ -128,8 +129,12 @@ def positionFacts (r : RecordBody) (part : ReadBodies.ReadBody Ty)
             if let .name x := t then
               if self.valueParams.contains x && st.names.lookup x == some x &&
                   st.rootVer x == some (entryVerName x) then
-                positions := positions ++ [(x, k)]
-  return ⟨positions, captures, terms⟩
+                positions := (x, k) :: positions
+  -- A spelling must resolve back to a single capture. Other occurrences
+  -- retain their own fresh names, including captures saved in holders.
+  let unique := (positions ++ defaults).foldl (init := ([] : List (String × Sym))) fun acc pair =>
+    if (acc.lookup pair.1).isSome then acc else acc ++ [pair]
+  return ⟨unique, captures, terms⟩
 
 private def captureObligation (I : ChapterInput) (part : ReadBodies.ReadBody Ty)
     (j : Nat) (st : State I.chapterSetting) (facts : PositionFacts) (q : Query Ty) : Option Obligation :=
