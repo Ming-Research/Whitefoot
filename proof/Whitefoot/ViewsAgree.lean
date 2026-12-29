@@ -303,7 +303,7 @@ def Ev.readPlaces (e : Ev T) : List (RPlace T) :=
     | .use p _ => some p
     | .lit _ => none) ++
     match e with
-    | .read p | .branch p | .test p _ | .handle _ p | .update p .. => [p]
+    | .read p | .branch p | .test p _ | .handle _ p | .decide p _ | .update p .. => [p]
     | .atomicBegin x p g => (g.named x p).map (·.2)
     | .formEntries _ _ keys _ => [keys]
     | _ => []

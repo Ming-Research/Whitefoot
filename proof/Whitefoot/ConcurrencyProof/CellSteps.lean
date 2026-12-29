@@ -19,6 +19,8 @@ over part L1's machine for #2186, which proves of a derived site what
 namespace Kernel
 namespace Varied
 
+variable {mask : Root → Bool}
+
 open MoreHandles FrameStep
 
 variable {C P : Type} {V : Root → Bool} {ks ls : List (Root × Held)} {m m' n : Machine P} {s : StrandId}
@@ -63,16 +65,16 @@ theorem rowStep_stuck [Code C P] {c : C} {env : Env} {m : Machine P} {st : Stran
 
 /-- A row that ends in a transfer, run alike from two stores, makes one step
 from both machines, whose stores then differ where the row's do. -/
-theorem transferAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) {W : Root → Bool}
+theorem transferAlike [Code C P] {c : C} {env : Env} (h : Vary mask V ks ls m n) {W : Root → Bool}
     (raw : stepStrand c env m s = .next m' es) {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     (found : m.strand? s = some st) (run : st.mode = .run) (idle : st.pending = []) (frames : st.frames = f :: fs)
     {s₁ t₁ : Store} {evs : List RowEvent} {ctl : Control P} (goes : Transfers ctl)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s₁ evs ctl)
     (row' : execRow st.reach (Code.rowAt c f.point f.act) n.store [] = .ok t₁ evs ctl)
-    (same : s₁.without W = t₁.without W) :
+    (same : s₁.without W = t₁.without W) (ordered : order mask t₁ = order mask s₁) :
     (∃ q, m'.strand? s = some { st with
       steps := st.steps + 1, frames := { f with point := q } :: fs, pending := owes st ctl }) ∧
-    ∃ n', stepStrand c env n s = .next n' es ∧ Vary W (goneRoots W s₁) (goneRoots W t₁) m' n' := by
+    ∃ n', stepStrand c env n s = .next n' es ∧ Vary mask W (goneRoots W s₁) (goneRoots W t₁) m' n' := by
   obtain ⟨running, ⟨st', found', active⟩, room⟩ := stepStrand_next_shape raw
   cases found.symm.trans found'
   have hid : st.id = s := StepWalk.found_id found
@@ -83,14 +85,14 @@ theorem transferAlike [Code C P] {c : C} {env : Env} (h : Vary V ks ls m n) {W :
     obtain ⟨_, rfl, _⟩ := h.out
     exact room
   have foundN := (h.strand s).trans found
-  have base : Vary W (goneRoots W s₁) (goneRoots W t₁)
+  have base : Vary mask W (goneRoots W s₁) (goneRoots W t₁)
       ((({ m with store := s₁ } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
         (RowEvent.accesses evs))
       ((({ n with store := t₁ } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
         (RowEvent.accesses evs)) := by
     refine Vary.claims (Vary.emit ?_ _ _) _
     obtain ⟨t, rfl, _⟩ := h.out
-    exact .of (t := t₁) rfl (alikeOf same)
+    exact .of (t := t₁) rfl (alikeOf same ordered)
   have here : stepStrand c env m s = rowStep c env m { st with steps := st.steps + 1 } := by
     simp only [stepStrand, running, found, active, room, idle, run, Bool.false_eq_true, ↓reduceIte]
   have next : stepStrand c env n s = rowStep c env n { st with steps := st.steps + 1 } := by
@@ -141,13 +143,13 @@ def Plain (w : Owned → List ObjId) (v : Owned) : Prop := v.allocations = 0 ∧
 /-- The release of the temporary that holds each run's own old value: the same
 step from both machines, which leaves the temporary empty in both. -/
 theorem emptiesAlike [Code C P] {c : C} {env : Env} {own : ActId} {y : String}
-    (h : Vary (withOld V (.binding own y)) ks ls m n) (apart : V (.binding own y) = false)
+    (h : Vary mask (withOld V (.binding own y)) ks ls m n) (apart : V (.binding own y) = false)
     (raw : stepStrand c env m s = .next m' es) {st : Strand P} {w : Owned → List ObjId} {rest : List Pending}
     (found : m.strand? s = some st) (owed : st.pending = .release (.binding own y) w :: rest) {u u' : Owned}
     (here : m.store.root? (.binding own y) = some (.owned u))
     (here' : n.store.root? (.binding own y) = some (.owned u')) (plain : Plain w u) (plain' : Plain w u') :
     m'.strand? s = some { st with steps := st.steps + 1, pending := rest } ∧
-    ∃ n', stepStrand c env n s = .next n' es ∧ Vary V (goneRoots V m.store) (goneRoots V n.store) m' n' := by
+    ∃ n', stepStrand c env n s = .next n' es ∧ Vary mask V (goneRoots V m.store) (goneRoots V n.store) m' n' := by
   obtain ⟨running, ⟨st', found', active⟩, room⟩ := stepStrand_next_shape raw
   cases found.symm.trans found'
   have hid : st.id = s := StepWalk.found_id found
@@ -180,7 +182,8 @@ theorem emptiesAlike [Code C P] {c : C} {env : Env} {own : ActId} {y : String}
     exact found
   · refine (Vary.emit ?_ _ _).setStrand _
     obtain ⟨t, rfl, al⟩ := h.out
-    refine .of (t := t.setRoot (.binding own y) none) rfl ⟨?_, goneRoots_setRoot apart _, goneRoots_setRoot apart _⟩
+    refine .of (t := t.setRoot (.binding own y) none) rfl ⟨?_, goneRoots_setRoot apart _, goneRoots_setRoot apart _,
+      by simp only [order_setRoot, al.ordered]⟩
     have only : ∀ k : Store, (k.setRoot (.binding own y) none).without V = k.without (withOld V (.binding own y)) := by
       intro k
       refine congrArg (fun l => ({ k with roots := l } : Store)) ?_

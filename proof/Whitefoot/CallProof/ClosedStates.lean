@@ -31,7 +31,7 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T
   {env : Env} {ms : Nat → Machine P} {n : Nat} {J : Judges Q} {R : RunReading P Q T}
 
 /-- The function a member of a taken run calls does not wait. -/
-theorem member_calls_calm (laid : Laid prog c r env)
+theorem member_calls_calm (laid : Laid prog c r)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn) (run : RunTo c env ms n)
     (launched : ∀ j st g members cells next, j < n → AtSite c (ms j) st g members cells next →
@@ -70,7 +70,7 @@ theorem member_calls_calm (laid : Laid prog c r env)
 
 /-- No activation begun below a member of a taken run is of a function that
 waits. -/
-theorem callee_waits_not (laid : Laid prog c r env)
+theorem callee_waits_not (laid : Laid prog c r)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn) (run : RunTo c env ms n)
     (launched : ∀ j st g members cells next, j < n → AtSite c (ms j) st g members cells next →
@@ -125,7 +125,7 @@ theorem callee_waits_not (laid : Laid prog c r env)
 
 /-- No activation begun below a member of a taken run runs a node at which its
 function has a state open. -/
-theorem calleesOpenNoState (laid : Laid prog c r env)
+theorem calleesOpenNoState (laid : Laid prog c r)
     (self : ∀ gn g gb k site facts, prog.fn? gn = some g → g.body = some gb → gb.node k = .tail site facts →
       facts.directSelf = true → site.callee = gn) (run : RunTo c env ms n)
     (launched : ∀ j st g members cells next, j < n → AtSite c (ms j) st g members cells next →

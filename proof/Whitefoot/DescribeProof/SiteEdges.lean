@@ -324,10 +324,10 @@ theorem opens_call {R : Reader} {src : SourceProgram} (reads : R.Reads src) {s :
       · exact release_closed phase member.kind e he
     exact some_ (by simp [opens_closed closed])
 
-/-- No join is at a point of a member read in the activation that reached its
-site. -/
-theorem joinOf_member {R : Reader} {src : SourceProgram} (reads : R.Reads src) {pt : SourcePt}
-    (member : pt.callAct?.isSome = true) : (R.symbolic src).joinOf pt = none := by
+/-- No join is at a point with a caller: a member's, or one a site is launched
+from. -/
+theorem joinOf_marked {R : Reader} {src : SourceProgram} (reads : R.Reads src) {pt : SourcePt}
+    (marked : pt.caller ≠ none) : (R.symbolic src).joinOf pt = none := by
   have joins : (R.symbolic src).joins = (R.source src).fns.flatMap fun f => (partOf R src f).joins := by
     change ((R.source src).fns.map (partOf R src)).flatMap (·.joins) = _
     rw [List.flatMap_map]
@@ -366,9 +366,15 @@ theorem joinOf_member {R : Reader} {src : SourceProgram} (reads : R.Reads src) {
       exact (live_arrives _ _ _ g e he).2.2.1
     · cases goes
   have same : y.1 = pt := same
-  rw [← same, at_] at member
-  simp only [SourcePt.callAct?, target] at member
-  cases member
+  exact marked (by rw [← same, at_]; exact target)
+
+/-- No join is at a point of a member read in the activation that reached its
+site. -/
+theorem joinOf_member {R : Reader} {src : SourceProgram} (reads : R.Reads src) {pt : SourcePt}
+    (member : pt.callAct?.isSome = true) : (R.symbolic src).joinOf pt = none :=
+  joinOf_marked reads fun no => by
+    simp only [SourcePt.callAct?, no] at member
+    cases member
 
 end SiteEdges
 end DescribeProof

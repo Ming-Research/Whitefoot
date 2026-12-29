@@ -413,7 +413,7 @@ end Emptied
 /-- A row cut after an event consumed a place itself, before which it only
 read, and the access that consumed it. -/
 theorem emptied_at (I : Inside d pre post e) {A B : List (SAccess Ty)} {locs : List (Loc Ty)} {mark : Bool} {p : RPlace Ty}
-    {key : Option KeyRead} (eq : accs d pre e = A ++ ⟨.consume, locs, mark, some p, key⟩ :: B)
+    {key : Option (Subject Ty)} (eq : accs d pre e = A ++ ⟨.consume, locs, mark, some p, key⟩ :: B)
     (reads : ∀ s ∈ A, s.kind = .read) (lt : (nodeAccesses d.widths d.context d.input pre).length + A.length < d.made)
     {gone : List String} (plain : ∀ y ∈ gone, d.b.isRef y = false)
     (since : ∀ i s, (nodeAccesses d.widths d.context d.input pre).length + A.length < i → i < d.made →
@@ -433,7 +433,7 @@ theorem emptied_at (I : Inside d pre post e) {A B : List (SAccess Ty)} {locs : L
         ⟨.consume, locs, mark, some p, key⟩ = true ∧ Nonempty (Emptied I gone a.place) := by
   obtain ⟨row₂, s₂, acc₂, a, added, next, t, _, path₂, move, size, made⟩ := CutRow.cut_at d.path lt
   have made := (CutRow.access_made move made).1
-  obtain ⟨_, sb, index, matched, held, kind, _⟩ := CutRow.access_at d path₂ move
+  obtain ⟨sb, _, index, matched, held, kind, _⟩ := CutRow.access_at d path₂ move
   have here : (accs d pre e)[A.length]? = some ⟨.consume, locs, mark, some p, key⟩ := by
     rw [eq, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
     rfl
