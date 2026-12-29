@@ -4,8 +4,8 @@ import Whitefoot.ReadRecords.GraphsProof
 /-! # Declared boundaries at a parallel call (PAR-1, TYPE-12)
 
 The callable nodes include the instantiated signatures of function parameters
-and interface members. Only their parameter and result types matter here, so
-identical lists of those types share a node. A missing signature or type leaves
+and interface members. Each signature keeps its concrete function argument
+so a walk can follow that argument's own bindings. A missing signature or type leaves
 the graph unread. No edge comes from an implementation body.
 -/
 
@@ -18,17 +18,21 @@ structure BoundaryGraph where
 
 namespace BoundaryGraph
 
+private abbrev Formal := List Ty × FnTy
+
 private structure Links where
   types : List Ty
-  formals : List (List Ty) := []
+  formals : List Formal := []
 
 private def formalTypes (sc : NameScope) (ts : List Ty) (cs : List CArg) (fs : List FnTy) :
-    Option (List (List Ty)) := do
+    Option (List Formal) := do
   let n := (fnBinders sc).length
   guard (n == fs.length)
   (List.range n).mapM fun k => do
     let sig ← fnFormalSignature sc k []
-    (sig.types.1 ++ sig.types.2).mapM fun t => (t.subst ts cs fs).referent?
+    let types ← (sig.types.1 ++ sig.types.2).mapM fun t => (t.subst ts cs fs).referent?
+    let actual ← fs[k]?
+    return (types, actual)
 
 private def callable (b : Built) (c : Callable) : Option Links := do
   let (m, f, d) ← declarationOf b.parts.raw c.inst.fn
@@ -52,26 +56,50 @@ private def below (b : Built) (t : Ty) : Option Links := do
   | .param _ => none
   | _ => return { types := parts }
 
-private def targets (l : Links) := l.types ++ l.formals.flatten
+private def binding (b : Built) (a : Formal) : Option Links := do
+  let .fn r ts cs fs := a.2 | none
+  if fs.isEmpty then return { types := a.1 }
+  let (m, f, d) ← declarationOf b.parts.raw r
+  let sc := NameScope.of b.parts.given.modules b.parts.given.types b.parts.raw m f d
+  return { types := a.1, formals := ← formalTypes sc ts cs fs }
 
-/-- Number the declared callables first, then formal signatures. The type
-worklist visits an applied type once, including recursive nominal types. -/
+private abbrev Key := Sum Ty Formal
+
+private def targets (l : Links) : List Key :=
+  l.types.map Sum.inl ++ l.formals.map Sum.inr
+
+/-- A type can bind a function and a bound function can mention that type.
+Visit each concrete key once in the finite instance inventory (FN-6). -/
+private def walk (b : Built) (seen : List (Key × Links)) (pending : List Key) :
+    Option (List (Key × Links)) :=
+  match pending.dropWhile (fun k => seen.any (·.1 == k)) with
+  | [] => some seen
+  | k :: rest => do
+    let l ← match k with
+      | .inl t => below b t
+      | .inr a => binding b a
+    walk b ((k, l) :: seen) (targets l ++ rest)
+partial_fixpoint
+
+/-- Number the declared callables first, then the bound signatures. -/
 def read (b : Built) (o : Outer) : Option BoundaryGraph := do
   let source ← b.callables.mapM (callable b)
   let supplied := o.apps.map fun (_, s) =>
     let bd := s.fn.boundary
     ({ types := bd.params.map (·.type) ++ bd.results } : Links)
   let calls := source ++ supplied
-  let ts ← Carrying.reached (fun t => ((below b t).map targets).getD []) [] (calls.flatMap targets)
-  let children ← ts.mapM (below b)
-  let sigs := ((calls ++ children).flatMap (·.formals)).eraseDups
+  let nodes ← walk b [] (calls.flatMap targets)
+  let types := nodes.filterMap fun (k, l) => k.getLeft?.map (·, l)
+  let bindings := nodes.filterMap fun (k, l) => k.getRight?.map (·, l)
+  let ts := types.map Prod.fst
+  let sigs := bindings.map Prod.fst
   let number := fun (l : Links) => do
     let types ← l.types.mapM fun t => (ts.findIdx? (· == t)).map BNode.type
     let fns ← l.formals.mapM fun sig => (sigs.findIdx? (· == sig)).map fun i => BNode.callable (calls.length + i)
     return types ++ fns
-  let fs ← (calls ++ sigs.map fun ts => ({ types := ts } : Links)).zipIdx.mapM fun (l, i) => do
+  let fs ← (calls ++ bindings.map Prod.snd).zipIdx.mapM fun (l, i) => do
     return (BNode.callable i, ← number l)
-  let us ← children.zipIdx.mapM fun (l, i) => do
+  let us ← (types.map Prod.snd).zipIdx.mapM fun (l, i) => do
     return (BNode.type i, ← number l)
   return { names := b.callables.map (·.name) ++ o.apps.map (·.1.id), edges := fs ++ us,
            words := ts.map fun t => (rowOf b.inv t).shared == .oneWordCell }
