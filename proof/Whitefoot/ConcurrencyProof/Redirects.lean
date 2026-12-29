@@ -1,3 +1,4 @@
+import Std.Data.String.ToNat
 import Whitefoot.Concurrency
 import Whitefoot.OwnProofs.Overlap
 
@@ -155,5 +156,25 @@ theorem original {q : Place} {r : List (CellPlaces × Place)} (ok : Redirects r)
       obtain ⟨l', atQ⟩ := Option.isSome_iff_exists.mp tq
       rw [atP, atQ] at sub
       exact CellPlaces.below_covers atP atQ sub
+
+/-- For an external destination no member in the added prefix can
+have supplied the first match. In particular no cell of this launch
+covers the original, including a cell shadowing an older redirect. -/
+theorem Inherits.external {z : StrandId} {cells : List Cell}
+    {outer inner : List (CellPlaces × Place)} (h : Inherits z cells outer inner)
+    (outside : ¬ OwnRoot z (p.redirectBy inner).root) :
+    p.redirectBy inner = p.redirectBy outer ∧ ∀ cl ∈ cells, cl.places.covers p ≠ true := by
+  obtain ⟨front, rfl, maps, roots⟩ := h
+  unfold Place.redirectBy at outside ⊢
+  rw [List.find?_append] at outside ⊢
+  cases hit : front.find? (fun (x, _) => x.covers p) with
+  | none =>
+    refine ⟨rfl, ?_⟩
+    intro cl mem
+    obtain ⟨dest, here⟩ := maps cl mem
+    exact List.find?_eq_none.mp hit (cl.places, dest) here
+  | some entry =>
+    rw [hit] at outside
+    exact absurd (roots entry (List.mem_of_find?_eq_some hit)) outside
 
 end Kernel.JoinProtection
