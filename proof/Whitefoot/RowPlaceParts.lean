@@ -87,13 +87,13 @@ def OnRows (endpt : Machine SourcePt)
 /-- The test sees the objects the statement would hold. The test may
 evaluate even if the strand takes no step from this machine. -/
 def OnTests (endpt : Machine SourcePt)
-    (check : Machine SourcePt → Strand SourcePt → Frame SourcePt → List Access → Prop → Prop) : Prop :=
+    (check : Machine SourcePt → Strand SourcePt → Frame SourcePt → List ObjId → List Access → Prop → Prop) : Prop :=
   ∀ (u : Machine SourcePt) (s : Strand SourcePt) (g : Frame SourcePt) callers o
       (h : Atomic) (seen : List (Held × Nat)) next b reads,
     PassesThrough c env endpt u → s ∈ u.strands → s.mode = .atomic o h seen next →
     s.frames = g :: callers → seen.length = h.words.length →
     evalTest (h.held o) (h.test (seen.map (·.1))) u.store [] = .ok (b, reads) →
-    check u { s with holding := h.held o } g reads (StepTaken c env endpt u s.id)
+    check u s g (h.held o) reads (StepTaken c env endpt u s.id)
 
 /-- Independent facts, with no frozen read witness. -/
 structure AtEndpoint (endpt : Machine SourcePt) : Prop where
@@ -102,15 +102,15 @@ structure AtEndpoint (endpt : Machine SourcePt) : Prop where
     Reaches c env (Machine.start c) u → stepAt c env u (.host s.id) = some v →
     Reaches c env v endpt → u.strand? s.id = some s → s.mode = .host k dest writes next none →
     env.inputs.hostValues s.origin k writes = true
-  tests : OnTests c env endpt fun u s g reads taken =>
-    (taken → Uses reads [] (Live u) ∧ Uses reads [] (WordRead u s g)) ∧
+  tests : OnTests c env endpt fun u s g held reads taken =>
+    (taken → Uses reads [] (Live u) ∧ Uses reads [] (WordRead u { s with holding := held } g)) ∧
     ∀ r ∈ reads, LocalTo [u.store] g.act s.reach.redirect r.place
 
 /-- The part refuted by the frozen loan in Fixtures.RowPlaces. -/
 structure Remaining (endpt : Machine SourcePt) : Prop where
   rows : OnRows c env endpt fun u s g es ctl =>
     Uses (RowEvent.accesses es) ctl.guardWords (FrozenRead u s g)
-  tests : OnTests c env endpt fun u s g reads taken => taken → Uses reads [] (FrozenRead u s g)
+  tests : OnTests c env endpt fun u s g held reads taken => taken → Uses reads [] (FrozenRead u { s with holding := held } g)
 
 theorem endpoint_facts (endpt : Machine SourcePt) (h : RowsStayLocalIn c env endpt) :
     AtEndpoint c env endpt := by
@@ -131,7 +131,8 @@ theorem endpoint_iff (endpt : Machine SourcePt) (parts : AtEndpoint c env endpt)
     · intro u s g callers store es ctl t mem run pending frames eq
       exact ((row_iff ..).mp (h.1 u s g callers store es ctl t mem run pending frames eq)).2
     · intro u s g callers o hd seen next b reads path mem mode frames len eq t
-      exact ((uses_iff ..).mp (h.2.2.2 u s g callers o hd seen next b reads path mem mode frames len eq t)).2.2
+      have test := h.2.2.2 u s g callers o hd seen next b reads path mem mode frames len eq
+      exact ((uses_iff ..).mp (test.1 t)).2.2
   · intro rest
     refine ⟨?_, parts.production, ?_, ?_⟩
     · intro u s g callers store es ctl t mem run pending frames eq
