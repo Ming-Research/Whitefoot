@@ -201,8 +201,9 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
       rw [lastAct]
       exact source_compared (fn := fn) (strand := strand) (g := g) (events := events)
         (c := .call entry passed dests resume) (inputs := inputs) h free ex apart bound
-        ⟨row.ready, row.running, row.row, mem, .inl ⟨dests, resume, by rw [atEntry]⟩,
-          at_.state, at_.traced, owed, declared, callee, given, well, folds, someValue⟩
+        ⟨⟨row.ready, row.running, row.row, .inl ⟨dests, resume, by rw [atEntry]⟩,
+          .inl ⟨fn, mem, rfl, callee.symm⟩, at_.state, at_.traced, owed, declared, given, well, folds, someValue⟩,
+          mem, callee⟩
         (by rw [← atEntry]; exact gives) ready arrives first atEntry
     obtain ⟨sig, ty, written, d, decl, found, agrees⟩ := h.declarations _ _ _ there
     obtain ⟨layout, first, missing⟩ := agrees.entered entry kind
