@@ -20,6 +20,12 @@ namespace Kernel
 
 open RowKept (Edit SameHead)
 
+theorem RowKept.SameHead.symm {x y : Option Held} (h : SameHead x y) : SameHead y x := by
+  cases h with
+  | same => exact .same _
+  | agg len => exact .agg len.symm
+  | keyed eq => exact .keyed eq.symm
+
 theorem RowKept.SameHead.trans {x y z : Option Held} (h : SameHead x y) (k : SameHead y z) : SameHead x z := by
   cases h with
   | same => exact k
@@ -199,17 +205,11 @@ theorem Path.valid (path : Path m n) {r : Root} {i : Nat} {ts : List Place} {bas
     (lt : q.path.length < z.path.length) : SameHead (m.store.get? q) (n.store.get? q) :=
   path.above live (spared_since valid last old mem) above lt
 
-/-- A write at the base of a range or a selecting set itself ends the
-reference, even when the range has no elements [REF-2]. -/
-theorem Path.support (path : Path m n) {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
+theorem spared_support {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
     (valid : refValid n.trace r = true) (last : lastBind n.trace r = some (i, ts, base)) (old : i < m.trace.size)
-    {z : Place} (mem : z ∈ base.places) (live : Alive m n z) {q : Place} (above : q.covers z = true) :
-    SameHead (m.store.get? q) (n.store.get? q) := by
-  have root := (ov_covers_iff.mp above).1
-  rcases path.heads q (fun act name eq => live act name (root.trans eq)) with
-    same | ⟨e, he, x, kind, writes, covers⟩
-  · exact same
-  have over := ov_covers_trans covers above
+    {z : Place} (mem : z ∈ base.places) {e : Event} (he : e ∈ stepEvents m n)
+    {x : Access} (kind : e.kind = .access x) (writes : x.writes = true) (over : x.place.covers z = true) :
+    False := by
   obtain ⟨j, at_⟩ := List.getElem?_of_mem he
   unfold stepEvents at at_
   rw [List.getElem?_drop, Array.getElem?_toList] at at_
@@ -233,6 +233,25 @@ theorem Path.support (path : Path m n) {r : Root} {i : Nat} {ts : List Place} {b
       · exact List.any_eq_true.mpr ⟨z, mem, over⟩
   obtain ⟨ev, is, hit⟩ := ends
   simp [at_, is, hit] at here
+
+/-- A write at the base of a range or a selecting set itself ends the
+reference, even when the range has no elements [REF-2]. -/
+theorem Path.support (path : Path m n) {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
+    (valid : refValid n.trace r = true) (last : lastBind n.trace r = some (i, ts, base)) (old : i < m.trace.size)
+    {z : Place} (mem : z ∈ base.places) (live : Alive m n z) {q : Place} (above : q.covers z = true) :
+    SameHead (m.store.get? q) (n.store.get? q) := by
+  have root := (ov_covers_iff.mp above).1
+  rcases path.heads q (fun act name eq => live act name (root.trans eq)) with
+    same | ⟨e, he, x, kind, writes, covers⟩
+  · exact same
+  exact (spared_support valid last old mem he kind writes (ov_covers_trans covers above)).elim
+
+/-- The tag of the value at a place is part of its head. -/
+theorem head_tag {s t : Store} {q : Place} (h : SameHead (s.get? q) (t.get? q)) : tagAt t q = tagAt s q := by
+  unfold tagAt ownedAt
+  generalize s.get? q = x at h ⊢
+  generalize t.get? q = y at h ⊢
+  cases h <;> rfl
 
 end StepHeads
 end Kernel
