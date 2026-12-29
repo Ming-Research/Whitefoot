@@ -112,7 +112,8 @@ private theorem advance (laws : Assignment c views good flag) (reach : Reaches c
     unfold viewsAt
     rw [origin, num, recorded, ← idx]
     exact law.indexed es cs q rfl i e pos w
-  case ret | endExecution => trivial
+  case ret => trivial
+  case endExecution => trivial
   all_goals exact here _ on
 
 theorem standing (laws : Assignment c views good flag) (reach : Reaches c env (Machine.start c) m) :
@@ -154,7 +155,7 @@ theorem standing (laws : Assignment c views good flag) (reach : Reaches c env (M
       exact ended (eq.trans live)
     · exact kept
 
-theorem covers (laws : Assignment c views good flag) (reach : Reaches c env (Machine.start c) m) :
+theorem covers (laws : Assignment c views good flag) :
     WaitingRowsIn c (viewsAt c views m) env m := by
   intro u st f fs t evs ctl y k path mem run _ frames ran waits member pre
   have on := standing laws path.1 st mem f (by rw [Strand.facing, run, frames]; exact List.mem_cons_self)
@@ -164,6 +165,6 @@ theorem covers (laws : Assignment c views good flag) (reach : Reaches c env (Mac
   exact on.2 (law.waits waits) y k member (by rw [org]; exact pre)
 
 theorem membersWaitAsTold (laws : Assignment c views good flag) : MembersWaitAsTold c env views :=
-  fun _ _ _ before _ step => covers laws (before.tail step)
+  fun _ _ _ _ _ _ => covers laws
 
 end Kernel.WaitFrames
