@@ -1,4 +1,4 @@
-import Whitefoot.SafetyProof.SourceBirth
+import Whitefoot.SafetyProof.MemberFirstRow
 
 namespace Probe.MemberFirstRow
 open Kernel Kernel.CallProof
