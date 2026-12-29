@@ -211,30 +211,51 @@ theorem savedFailureReturnScope {fn : SourceFn} (names : FnNames fn)
       | cases taken
   · exact savedNameReserved pos (SourceNames.pointScope_plain names pos phase _ (List.mem_filter.mp inScope).1)
 
-/-- The exit from phase 13 establishes no binding. The outgoing roots come
-from the source scope and therefore exclude the reserved result name. -/
-theorem savedFailureLeavingRoots {fn : SourceFn} (names : FnNames fn)
-    (pos toPos : SPos) (phase toPhase : Nat) :
-    hiddenName "ret0" pos ∉ leavingRootsBy posInfo fn pos phase toPos toPhase [] := by
+private theorem savedFailureLeavingRootsApart {fn : SourceFn} (names : FnNames fn)
+    (pos toPos : SPos) (phase toPhase : Nat) {established : List String}
+    (absent : hiddenName "ret0" pos ∉ established) :
+    hiddenName "ret0" pos ∉ leavingRootsBy posInfo fn pos phase toPos toPhase established := by
   intro mem
-  apply savedNameReserved pos
-  have here := SourceNames.pointScope_plain names pos phase
   unfold leavingRootsBy at mem
   dsimp only at mem
   have out := (List.mem_filter.mp mem).1
   split at out
-  · cases out
-  · simp only [List.nil_append] at out
-    repeat' split at out
-    all_goals first
-      | exact here _ out
-      | exact here _ (List.mem_of_mem_drop out)
-      | (rcases List.mem_append.mp out with inner | outer
-         · exact here _ ((List.takeWhile_sublist _).subset inner)
-         · rcases List.mem_cons.mp outer with eq | outer
-           · rw [eq]
-             exact binder_open (SourceNames.enclosingInit_plain names (by assumption)) _
-           · exact here _ (List.mem_of_mem_drop outer))
+  · exact absent out
+  · rcases List.mem_append.mp out with added | prior
+    · exact absent added
+    · apply savedNameReserved pos
+      have here := SourceNames.pointScope_plain names pos phase
+      repeat' split at prior
+      all_goals first
+        | exact here _ prior
+        | exact here _ (List.mem_of_mem_drop prior)
+        | (rcases List.mem_append.mp prior with inner | outer
+           · exact here _ ((List.takeWhile_sublist _).subset inner)
+           · rcases List.mem_cons.mp outer with eq | outer
+             · rw [eq]
+               exact binder_open (SourceNames.enclosingInit_plain names (by assumption)) _
+             · exact here _ (List.mem_of_mem_drop outer))
+
+/-- The exit from phase 13 establishes no binding. The outgoing roots come
+from the source scope and therefore exclude the reserved result name. -/
+theorem savedFailureLeavingRoots {fn : SourceFn} (names : FnNames fn)
+    (pos toPos : SPos) (phase toPhase : Nat) :
+    hiddenName "ret0" pos ∉ leavingRootsBy posInfo fn pos phase toPos toPhase [] :=
+  savedFailureLeavingRootsApart names pos toPos phase toPhase List.not_mem_nil
+
+/-- A forwarding save takes its edge to atomic completion with either
+no newly established root or the operand temporary. -/
+theorem savedFailureSaveEdgeRoots {fn : SourceFn} (names : FnNames fn)
+    (prm : RowParams) (src : Source) (pt : SourcePt) (pi : PosInfo) :
+    hiddenName "ret0" pt.pos ∉ leavingRootsBy posInfo fn pt.pos pt.phase pt.pos 12
+      (if pt.phase == 1 then takenNames prm src pt.fn pi.stmt pt.pos else []) := by
+  apply savedFailureLeavingRootsApart names
+  intro mem
+  unfold takenNames at mem
+  repeat' split at mem
+  all_goals first
+    | exact savedNameDiffersFromResult pt.pos (List.mem_singleton.mp mem)
+    | cases mem
 
 private theorem releaseName {Ty : Type} [DecidableEq Ty] {b : Body Ty} {st : AState Ty}
     {scopes : List (List String)} {x : String} {t : Ty} (mem : (x, t) ∈ edgeReleases b st scopes) :
@@ -277,6 +298,44 @@ theorem savedFailureSourceReleases {Ty : Type} [DecidableEq Ty] (r : ReadBodies 
   intro same
   have eqName : name = hiddenName "ret0" pt.pos := (Root.binding.inj same).2
   exact saved (eqName ▸ edgeName r pt gone (releaseName selected))
+
+/-- A saving edge to phase 12 that queues the generated releases leaves
+the forwarding value in its reached binding through that initial cleanup. -/
+theorem savedFailureSourceAtomicSave {Ty : Type} [DecidableEq Ty]
+    (r : ReadBodies Ty) (cells : TypeCells Ty) (prm : RowParams) (src : Source)
+    {env : Env} {m n last : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
+    {fn : SourceFn} (names : FnNames fn) (pi : PosInfo) (straight : st.redirect = [])
+    {v : Owned} {mid out : Store} {events added : List RowEvent} {a : Access} {sources : List StepSource} :
+    let code : SourceCodeK := ⟨src, r.params cells prm⟩
+    let pt := f.point
+    let place := Place.binding f.act (hiddenName "ret0" pt.pos)
+    let next : SourcePt := { fn := fn.name, pos := pt.pos, phase := 12 }
+    let ends := leavingRootsBy posInfo fn pt.pos pt.phase pt.pos 12
+      (if pt.phase == 1 then takenNames code.params src pt.fn pi.stmt pt.pos else [])
+    let ctl := Control.scopeExit ends (code.params.release { fn := fn.name, pos := pt.pos, phase := pt.phase } f.act ends) next
+    RunningFrame code env m s st f → stepAt code env m (.strand s) = some n →
+    RowPrefix st.reach (Code.rowAt code pt f.act) m.store (.write place (.owned v) (.finish ctl)) mid events →
+    RowAdvance st.reach (.write place (.owned v) (.finish ctl)) mid a added (.finish ctl) out →
+    StartArgsAreValues code →
+    (∀ u, Reaches code env (Machine.start code) u → RowsStayLocalIn code env u) →
+    Confluence.Path (stepAt code env) n sources last →
+    OnReturnPath code env n sources last (BeforeReturnRow s) →
+    ResultUntouched code env n sources last (st.reached place) ∧
+      last.store.get? (st.reached place) = some (.owned v) ∧ AtSink s st f next last := by
+  intro code pt place next ends ctl run step cut write values rows path before
+  have root : (st.reached place).root = .binding f.act (hiddenName "ret0" pt.pos) := by
+    rw [Strand.reached_nil straight]
+    rfl
+  have apart : ∀ p walk, (p, walk) ∈ code.params.release
+      { fn := fn.name, pos := pt.pos, phase := pt.phase } f.act ends →
+      (st.reached p).overlaps (st.reached place) = false :=
+    fun _ _ mem => savedFailureSourceReleases r cells prm
+      { fn := fn.name, pos := pt.pos, phase := pt.phase } f.act ends st straight
+      (savedFailureSaveEdgeRoots names code.params src pt pi) mem
+  obtain ⟨alone, held, there, _⟩ := savedFailureSaveAndExit run step place rfl root cut write apart values rows path before
+  exact ⟨alone, held, there⟩
+
+#print axioms savedFailureSourceAtomicSave
 
 /-- Applying the generated phase-14 row initiates a result-less whole join.
 The unbound condition is the existing `RowsRealizeAt` join conjunct. -/
@@ -418,6 +477,7 @@ theorem savedFailureSourceTake {T : Type} {copy : T → Bool} {ty : T}
 #print axioms savedFailureSourceReferences
 #print axioms savedFailureReturnScope
 #print axioms savedFailureLeavingRoots
+#print axioms savedFailureSaveEdgeRoots
 #print axioms savedFailureSourceJoinEntry
 #print axioms savedFailureSourceAtomicEnd
 #print axioms savedFailureSourceAtomicEdge
