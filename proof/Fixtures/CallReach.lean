@@ -266,4 +266,51 @@ example {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {m :
   · exact (h s f ready arrived made earlier g strand store events c row q before info after st inputs a1 args
       atArgs v hv cover).2
 
+/-! ## An append beside a position supplied by another parameter [WIN-2] -/
+
+namespace Growth
+
+open ViewsFixture (bnd refP valP par)
+open Probe.Calls (ent)
+
+def act : ActId := ([], 0)
+
+def shared : Store := { roots := [(.binding act (entryName "x"), .ref w []),
+  (.binding act (entryName "y"), .ref w []), (w.root, .owned (window 2 4))] }
+
+def boundary (part : WinPart) :=
+  bnd [refP "x" "Slots<u64>", refP "y" "Slots<u64>", valP "i" "u64"]
+    [ent .reads "x" [.index "i"], ent .writes "y" [.measure "len"], ent .writes "y" [.part part]]
+
+def point : OverlapAt T where
+  tc := cells
+  pr := fun _ => false
+  opened := []
+  resolve := fun p => (ArgumentRuns.readSteps "Slots<u64>" p.steps).map fun ss => .path ⟨p.root, ss⟩
+
+def atIndex (i : Nat) : Valuation := fun _ => i
+
+def index : StepR T := .index "Slots<u64>" (.at 100)
+
+example : index.beforeGrowth (atIndex 1) 2 = true := by decide +kernel
+example : index.beforeGrowth (atIndex 2) 2 = false := by decide +kernel
+example : (StepR.range (T := T) "Slots<u64>" 0 1).beforeGrowth bounds 2 = false := by decide +kernel
+example : (StepR.range (T := T) "Slots<u64>" 1 1).beforeGrowth bounds 2 = true := by decide +kernel
+example : (StepR.range (T := T) "Slots<u64>" 0 1).beforeGrowth bounds 3 = true := by decide +kernel
+
+/-- Both prefixes stand. Requiring the full index to stand would miss this pair. -/
+theorem at_length (part : WinPart) (growth : part = .next ∨ part = .free) :
+    ¬ RowWindowsApartOn (boundary part) point (atIndex 2) shared act := by
+  intro h
+  have bad := h false "x" "y" [] [] index [] "Slots<u64>" part w 2 0 4
+    ⟨par "x" [.index "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
+    ⟨par "y" [.part part], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
+    (by decide) growth ⟨rfl, rfl⟩ ⟨rfl, rfl⟩ rfl
+  cases bad
+
+example (after : CallWritesApartAfter) (frames : FramesAgree) (reach : ParametersReachStorage)
+    (windows : WindowComparisonsAtCalls) : OfEntries CallWriteApartAfter :=
+  after frames reach windows
+
+end Growth
 end CallReach
