@@ -310,6 +310,7 @@ theorem reader {R : Reader} {w : Witness R} {permits : HostPermits} {src : Sourc
 #print axioms Kernel.SeqRun.releaseStopsExcluded
 #print axioms Kernel.ArrivalValues.reader
 #print axioms Kernel.Witness.jointOn
+#print axioms Kernel.Witness.extendJoint
 #print axioms Kernel.Realized.InputsOn.otherEffects
 #print axioms Kernel.Realized.InputsOn.extendValues
 

@@ -390,9 +390,9 @@ theorem SelectedCallArrival.replaceValues
         ⟨node.site,node.fn,node.body⟩ call callee before compared root here there tail
       rw [← same n (Nat.le_refl _), ← eq] at pos
       exact pos
-    · rintro u t x g z k w cv y ts us begins ⟨j,lt,rfl,rfl,src⟩ node call pair root here there
+    · rintro u t x g z k w cv y ts us begins ⟨j,lt,rfl,rfl,src⟩ node call pair here there
       have pos := members _ t x g _ k w cv y ts us begins ⟨j,lt,rfl,rfl,src⟩
-        ⟨node.site,node.fn,node.body⟩ call pair root here there
+        ⟨node.site,node.fn,node.body⟩ call pair here there
       rw [← same n (Nat.le_refl _), ← same j (Nat.le_of_lt lt)] at pos
       exact pos
     · intro first w cv x ts us pair here there

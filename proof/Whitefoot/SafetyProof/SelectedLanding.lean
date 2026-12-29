@@ -640,4 +640,32 @@ theorem Witness.jointOn {R : Reader} (w : Witness R) {src : SourceProgram} {env 
     callsOnSelected basis own.path ordered fun j le => provide j le (arrivals j le)
   exact fun j le => ⟨arrivals j le, judgments j le⟩
 
+/-- Keep both halves of the completed prefix when choosing the next
+valuation. No call provider is needed again for a completed turn. -/
+theorem Witness.extendJoint {R : Reader} (w : Witness R) {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed} {ms : Nat → Machine SourcePt} {ss : Nat → StepSource}
+    {n : Nat} (v : Machine SourcePt → Frame SourcePt → Valuation)
+    (own : ((w.withValues v).realized src env start received).InputsOn ms ss n)
+    (next : SelectedPrefix (R.started src start received) env ms ss (n+1))
+    (choice : Frame SourcePt → Valuation) (ordered : NoneTaken (ms n))
+    (e : EntryCall R.BodyTy) (reading : RunReading SourcePt R.OverlapPlace R.BodyTy) :
+    letI := R.bodyTypes src
+    let c := R.started src start received
+    let calls := fun u => CallsAt (R.functions src) c ((w.withValues u).realization src) (R.judges src)
+      reading env e (R.cells src) (R.answers src) w.nodeOf.node u ms
+    CallBasis (R.functions src) c ((w.withValues v).realization src) e (R.cells src)
+      (R.answers src) w.views w.nodeOf.node v →
+    (∀ j ≤ n, calls v j) →
+    ∃ u, (∀ j ≤ n, u (ms j) = v (ms j)) ∧ u (ms (n+1)) = choice ∧
+      ((w.withValues u).realized src env start received).InputsOn ms ss n ∧
+      ∀ j ≤ n, (((w.withValues u).realized src env start received).selected ms ss j).Arrival (ms j) ∧
+        calls u j := by
+  letI := R.bodyTypes src
+  intro c calls basis old
+  obtain ⟨u, same, fresh, kept⟩ := own.extendValues next choice
+  have replay : ∀ j ≤ n, calls u j :=
+    callsWithValues (v := u) basis own.path ordered old same
+  exact ⟨u, same, fresh, kept, fun j le =>
+    ⟨(kept.cut le).arrival (Nat.le_refl j), replay j le⟩⟩
+
 end Kernel
