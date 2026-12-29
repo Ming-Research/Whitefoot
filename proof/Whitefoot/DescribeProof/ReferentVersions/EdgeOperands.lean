@@ -33,7 +33,7 @@ private theorem formal_unplaced (wf : WF S) (formed : act.formedIn S = true)
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     exact no formed.1.1.1.2
 
-theorem ReadyOperands.act (laws : StateLaws σ) (wf : WF S)
+theorem ReadyOperands.advance (laws : StateLaws σ) (wf : WF S)
     (formed : act.formedIn S = true) (edge : S.edgeAct act = true)
     (kept : ActKept S made act) (known : (S.perform act).known = S.known)
     (from_ : FromAct S act a b prior w) (took : w.took = b.took) (place : w.place = b.place) :
@@ -124,7 +124,7 @@ theorem edge_operands (laws : StateLaws σ) (taken : ActsTaken σ S acts a b pri
       · rw [eq, same]
         exact ⟨took, place⟩
     obtain ⟨v, input, cover, step, advance⟩ :=
-      ReadyOperands.act laws wf head edge first after from_ same.1 same.2
+      ReadyOperands.advance laws wf head edge first after from_ same.1 same.2
     refine ⟨v, input, .inl cover, fun x old => move x (step x old), ?_⟩
     intro was
     obtain ⟨now, makes⟩ := advance was
