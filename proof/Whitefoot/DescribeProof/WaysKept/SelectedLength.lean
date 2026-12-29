@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.WaysKept.MapNumbers
+import Whitefoot.StateProof.Header.Binder
 
 /-! # A reference to the number of selected entries in two stores (#2316) -/
 
@@ -19,7 +20,7 @@ theorem target_moves_with_tables {st : State σ} {v : SValuation} {s t : Store} 
   | false => exact target_moves_from selected owned length at_
   | true =>
   cases h with
-  | owned _ => simp [targetAt] at at_
+  | owned _ => rw [StateProof.HeaderBinder.targetAt_owned] at at_; cases at_
   | range b es ks =>
     have eq : ∀ S, targetAt σ st v S r (.range b es ks) ty =
         targetAt σ st v S { r with entriesLength := false } (.range b es ks) ty := by
@@ -28,8 +29,8 @@ theorem target_moves_with_tables {st : State σ} {v : SValuation} {s t : Store} 
     rw [eq] at at_ ⊢
     refine target_moves_from (fun u g path q source => selected u g path q ?_) owned rfl at_
     cases source with
-    | root => exact .root _ _ _ _ ‹_› ‹_› ‹_› ‹_› ‹_›
-    | element => exact .element _ _ _ _ ‹_› ‹_› ‹_›
+    | root p ver u par a b c d e => exact .root p ver u par a b c d e
+    | element x below u par a b c => exact .element x below u par a b c
   | ref q ks =>
   cases hp : v.place r.root with
   | none => simp [targetAt, hp] at at_
@@ -65,8 +66,11 @@ theorem target_moves_with_tables {st : State σ} {v : SValuation} {s t : Store} 
       rw [ite_eq_right e]
       exact selected _ _ _ _ origin find (.inl ⟨q, List.mem_cons_self, cover⟩)
   by_cases plain : r.capture = .plain
-  · simp only [targetAt, hp, hr, hv, hty, hb, plain] at at_ ⊢
-    simp [Bool.and_eq_true] at at_ ⊢
+  · have eq : ∀ S, targetAt σ st v S r (.ref q ks) ty = ((pathTy σ baseTy r.path).any (σ.sameTy ty) &&
+        selectedPlace σ S (contentIndex memo) baseTy parent r.path == some q) := by
+      intro S
+      simp [targetAt, hp, hr, hv, hty, hb, plain, memo]
+    rw [eq, Bool.and_eq_true, beq_iff_eq] at at_ ⊢
     exact ⟨at_.1, selected _ _ _ _ origin at_.2 (.inl ⟨q, List.mem_cons_self, ov_covers_refl _⟩)⟩
   cases saved : r.capture.isSaved with
   | true =>
