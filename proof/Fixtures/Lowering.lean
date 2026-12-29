@@ -1901,11 +1901,12 @@ def Report.rowStatements (r : Report) : List Finding :=
       "RowBindingOccupied", "RowFormedPlacesPresent", "RowInvalidationSound", "RowSelectionKept",
       "RowBoundarySelected"].contains k
 
-/-- `HandlesEndedOrKept`'s two conclusions over the objects `objs`, for an
-entry that started with `start`, including handles returned to the build. -/
+/-- Check the terminal balance for registered objects and every identity
+in the results, even if no creation registered it. Count each occurrence. -/
 def endedOrKept (t : Array Event) (s : Store) (objs : List ObjId) (start : EntryStart := {})
     (results : List ObjId := []) : Bool :=
-  objs.all (fun o => handlesGiven t o == handlesEnded t o + (stateHandles s).count o +
+  let extra := (results.filter fun o => !objs.contains o).eraseDups
+  (objs ++ extra).all (fun o => handlesGiven t o == handlesEnded t o + (stateHandles s).count o +
       (start.callerHandles s).count o + results.count o) &&
     s.roots.all fun (r, v) =>
       match r.object? with
