@@ -672,6 +672,31 @@ theorem resultUntouchedAppend {sources : List StepSource}
     obtain ⟨alone, tail⟩ := (untouchedCons step rest).1 early
     exact (untouchedCons step (rest.append path)).2 ⟨alone, ih path tail last⟩
 
+/-- Complete the forwarding atomic statement and follow any prefix of its
+cleanup, stopping before executing the continuation's row. -/
+theorem savedFailureAfterAtomicEnd {f : Frame P} {name : String} {next : P}
+    {u : Machine P} {sources : List StepSource} {v : Owned}
+    (root : q.root = .binding f.act name) (running : RunningFrame c env m s x f)
+    (step : stepAt c env m (.strand s) = some n)
+    (row : Code.rowAt c f.point f.act = .finish (.atomicEnd next))
+    (stored : m.store.get? q = some (.owned v))
+    (values : StartArgsAreValues c)
+    (rows : ∀ a, Reaches c env (Machine.start c) a → RowsStayLocalIn c env a)
+    (path : Confluence.Path (stepAt c env) n sources u)
+    (before : OnReturnPath c env n sources u (BeforeReturnRow s)) :
+    ResultUntouched c env m (.strand s :: sources) u q ∧ u.store.get? q = some (.owned v) := by
+  obtain ⟨alone, y, there, atNext, _, jobs⟩ := savedFailureAtomicEnd root running step row
+  have reach := running.1.tail step
+  have apart := resultUntouchedAtSink root reach atNext (fun z hz p walk mem => by
+    have same := Option.some.inj (hz.symm.trans there)
+    subst z
+    obtain ⟨_, eq⟩ := jobs _ mem
+    cases eq) values rows before
+  exact ⟨(untouchedCons step path).2 ⟨alone, apart⟩,
+    keptValue reach ((place_kept running.1 step alone).trans stored) path apart⟩
+
+#print axioms savedFailureAfterAtomicEnd
+
 /-- After a return queues its releases, the exit step and cleanup leave the
 failure alone and the eventual sink row returns the saved value. -/
 theorem savedFailureAfterScope {f : Frame P} {name : String} {ends : List String} {sink : P}

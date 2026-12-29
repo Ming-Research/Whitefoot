@@ -65,6 +65,19 @@ theorem savedFailureSourceJoinEntry {code : SourceCodeK} {env : Env} {m n : Mach
   rw [row]
   rfl
 
+/-- The generated row at phase 12 completes the atomic statement before
+the failure can proceed to the return edge. -/
+theorem savedFailureSourceAtomicEnd (code : SourceCodeK) (pt : SourcePt) (act : ActId)
+    (fn : SourceFn) (pi : PosInfo)
+    (plain : pt.caller = none) (found : code.source.fn? pt.fn = some fn)
+    (pos : posInfo fn pt.pos = some pi) (kind : pi.stmt.prod = "let_stmt")
+    (noMove : partMove? pi.scope pi.stmt = none) (phase : pt.phase = 12) :
+    Code.rowAt code pt act = .finish (.atomicEnd { pt with phase := 13 }) := by
+  change sourceRowOf code.params code.source posInfo pt act = _
+  have stage : listStage? code.params code.source pt.fn pi.stmt pt.phase = none := by simp [listStage?, kind]
+  simp only [sourceRowOf, sourceRowWith, plain, found, pos, stage, noMove]
+  simp only [stmtRow, phase, kind, show ¬ leavePhase 0 ≤ 12 from by decide, ↓reduceIte]
+
 /-- The forwarding activation's generated sink takes precisely its hidden
 result binding, with the copy flag supplied by the result's type. -/
 theorem savedFailureSourceTake {T : Type} {copy : T → Bool} {ty : T}
@@ -80,16 +93,17 @@ theorem savedFailureSourceTake {T : Type} {copy : T → Bool} {ty : T}
   let done : Held → Row SourcePt := fun h => match ownedAll [h] with
     | some vs => .finish (.ret vs)
     | none => .outside whyReturnRef
+  have name : (toString "ret" ++ Nat.repr 0) = "ret0" := by decide
   have row : Code.rowAt code pt act = takeOne saved (some (copy ty)) done := by
     change sourceRowOf code.params code.source posInfo pt act = _
     have stage : listStage? code.params code.source pt.fn pi.stmt pt.phase = none := by simp [listStage?, kind]
     simp only [sourceRowOf, sourceRowWith, plain, found, pos, stage, noMove]
     rcases phase with four | ⟨nine, empty⟩
     · simp only [stmtRow, four, kind, one, show ¬ leavePhase 0 ≤ 4 from by decide, ↓reduceIte]
-      simpa [takeHeld, copies, saved, done]
+      simp only [takeHeld, copies, name, saved, done]
     · rw [nine] at empty
       simp only [stmtRow, nine, kind, one, show ¬ leavePhase 0 ≤ 9 from by decide, empty, ↓reduceIte]
-      simpa [takeHeld, copies, saved, done]
+      simp only [takeHeld, copies, name, saved, done]
   refine ⟨done, ?_, ?_⟩
   · rw [row]
     cases h : copy ty
@@ -103,6 +117,7 @@ theorem savedFailureSourceTake {T : Type} {copy : T → Bool} {ty : T}
 
 #print axioms savedFailureSourceReleases
 #print axioms savedFailureSourceJoinEntry
+#print axioms savedFailureSourceAtomicEnd
 #print axioms savedFailureSourceTake
 
 end Kernel.CallProof
