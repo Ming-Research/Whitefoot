@@ -1,0 +1,31 @@
+fn read_before_replacing(s: &Segments<Box<u64>>, i: u64, j: u64) -> result: u64 writes(s) {
+  doc "REF-2: The content below the second formation of s.all is read before the box is replaced through the first.";
+  let first = &s^.all;
+  let second = &s^.all;
+  if first^.len <= i {
+    return 0_u64;
+  }
+  if second^.len <= j {
+    return 0_u64;
+  }
+  let kept = &second^[j].inner;
+  let seen = kept^;
+  set first^[i] = box_new::<u64>(value: 5_u64);
+  return seen;
+}
+
+fn form_again_after_replacing(w: &Box<Segments<Box<u64>>>, fresh: Box<Segments<Box<u64>>>) -> result: u64 writes(w) {
+  doc "REF-2: Only the formation of all after the segments are replaced whole is used after it.";
+  let first = &w^.inner.all;
+  let before = first^.len;
+  set w^ = move fresh;
+  let second = &w^.inner.all;
+  if second^.len == 0_u64 {
+    return before;
+  }
+  return second^[0_u64].inner;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

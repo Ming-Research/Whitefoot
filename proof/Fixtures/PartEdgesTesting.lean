@@ -7,7 +7,7 @@ Programs beside those of `PartEdges.lean`, each where two of these forms meet,
 or where one meets a loop, a parameter or a changed subscript. Each run is
 compared with its symbolic code at every step, and each point's transfer is
 checked to be formed in the states before it and to go on (`codeProblems`).
-What a run holds is read off the draft: a reference keeps the subscript it was
+What a run holds is read off the specification: a reference keeps the subscript it was
 formed at and a join keeps every path [REF-1], a write changes the place it
 reaches alone [STATE-3], a call writes what its row names through each argument
 [CALL-6, EFF-5], a delivery binds the nearest value initializer [GIVE-1], and a

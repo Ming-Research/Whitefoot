@@ -69,18 +69,25 @@ def mappedTyped (st t : State σ) (m : ReadMap) (us : List ReadUse) : List Strin
     | none => (m.name u.root).filter fun y => (t.tyOf y).any fun ty => (σ.referent ty).isNone
     | some _ => if (m.length u.root).isNone && !st.selectsFormal u.root then u.mapped m else none).eraseDups
 
-/-- Whether a clause, under premises, is derived in a state: the state is
-formed, no read is of a name in scope that a constant has too, each read of the
-clauses has a value there, and the one derivation derives the clause over those
-values. -/
-def derivesStated (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
-  let us := (ps ++ [g]).flatMap Stated.readUses
+/-- The names a map gives to referents, each of which holds an owned value
+where its read is available: a reference that is no range leads to one. -/
+def mappedMade (m : ReadMap) (us : List ReadUse) : List String :=
+  (us.filterMap fun u =>
+    if u.selection.isSome && (m.length u.root).isNone then u.mapped m else none).eraseDups
+
+/-- Whether a clause, under clauses that hold with their reads defined and
+premises, is derived in a state: the state is formed, no read is of a name in
+scope that a constant has too, each read of the clauses has a value there, and
+the one derivation derives the clause over those values. -/
+def derivesStated (st : State σ) (hs ps : List Stated) (g : Stated) : Bool :=
+  let us := (hs ++ ps ++ [g]).flatMap Stated.readUses
   let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
   st.WellFormed && us.all (fun u => (st.names.lookup u.root).isNone || (σ.constant u.root).isNone) &&
-    (ps ++ [g]).all statedShapedB &&
-    match ps.mapM (Stated.checkedValues σ m · []), g.checkedValues σ m [] with
-    | some ps', some g' => derivesValues t (mappedTyped st t m us) ps' g'
-    | _, _ => false
+    (hs ++ ps ++ [g]).all statedShapedB &&
+    match hs.mapM (Stated.checkedValues σ m · []), ps.mapM (Stated.checkedValues σ m · []),
+        g.checkedValues σ m [] with
+    | some hs', some ps', some g' => derivesValues t (mappedTyped st t m us) ps' g' hs' (mappedMade m us)
+    | _, _, _ => false
 
 /-- Whether a read is the whole of a range the state resolves a reference to.
 A range is no value, so no comparison states that one is defined: the
@@ -99,35 +106,61 @@ def rangeReferent (st : State σ) (t : Term) : Bool :=
 The version of a parameter's referent agrees with the store at the parts the
 function's clauses read and at no other [STATE-6], so the state does not say
 that it holds a whole value of its type. The frame an obligation is asked in
-does: a valid reference to one place leads to a value of its type there. So a
-read below it has a value where its subscripts lie inside the lengths. -/
+does: a valid reference to one place leads to a value of its type there, and
+each element of a range one leads to a value of the element type. So a read
+below it has a value where its subscripts lie inside the lengths and each
+variant it names is the one held. -/
 
 /-- The type of the referent of a reference that leads to one place in a
-parameter's referent, where some read of the clauses goes through it. -/
-def plainReferent (st : State σ) (us : List ReadUse) (x : String) (a : Bool) : Option σ.Ty :=
+parameter's referent, or where `run` to a range of elements there, where some
+read of the clauses goes through it. -/
+def heldReferent (run : Bool) (st : State σ) (us : List ReadUse) (x : String) (a : Bool) : Option σ.Ty :=
   if st.selectsFormal x && us.any (fun u => u.root == x && u.selection == some a) then
     match (st.names.lookup x).bind st.rootVer with
     | some ver =>
-      if st.readsTarget ver && (st.targetsOf st.nodes.length ver).all (fun t => !t.capture.isRun) then
+      if st.readsTarget ver && (st.targetsOf st.nodes.length ver).all (fun t => t.capture.isRun == run) then
         (st.tyOf ver).bind σ.referent
       else none
     | none => none
   else none
 
-/-- Whether a read is one the clauses make, or measures what such a reference
-leads to. -/
-def sourced (st : State σ) (us : List ReadUse) (u : ReadUse) : Bool :=
-  u.scope.isEmpty && (us.any u.same ||
-    match u.term, u.selection with
-    | .measure _ _, some a => (plainReferent st us u.root a).isSome
-    | _, _ => false)
+/-- Whether a read of a range begins at an element of it or at its length. A
+range has neither fields nor payloads. -/
+def entersRun : Term → Bool
+  | .field t _ | .payload t _ _ =>
+    match t with
+    | .deref _ => false
+    | _ => entersRun t
+  | .index t _ | .measure t _ => entersRun t
+  | _ => true
 
-/-- What a term that has a value of a type states of it. Of a value that holds
-a variant it states nothing. -/
+/-- Whether a read is one the clauses make, or goes through such a reference:
+the value that leads to has its type, and so has each part a read of it
+reaches. -/
+def sourced (st : State σ) (us : List ReadUse) (u : ReadUse) : Bool :=
+  us.any u.same ||
+    match u.selection with
+    | some a => (heldReferent false st us u.root a).isSome ||
+        (entersRun u.term && (heldReferent true st us u.root a).isSome)
+    | none => false
+
+/-- A relation at the tuples of some binders at which guards hold: a relation
+alone where there are neither. -/
+def inScope (bs : List Binder) (gs : List Rel) (r : Rel) : Stated :=
+  if bs.isEmpty && gs.isEmpty then .rel r else .range { name := "", binders := bs, guards := gs, concl := [r] }
+
+/-- Relations that hold there with their reads defined, as clauses. -/
+def knownAt (bs : List Binder) (gs : List Rel) (rs : List Rel) : List Stated :=
+  if bs.isEmpty && gs.isEmpty then rs.map .rel
+  else if rs.isEmpty then [] else [.range { name := "", binders := bs, guards := gs, concl := rs }]
+
+/-- What a term that has a value of a type states of it: its range, or that it
+holds one of its variants. -/
 def heldRels (σ : StateSetting) (ty : σ.Ty) (t : Term) : List Rel :=
   match σ.range ty, σ.variants ty with
   | some (lo, hi), _ => [.cmp .le (.lit 64 true lo) t, .cmp .le t (.lit 64 true hi)]
-  | none, some _ => []
+  | none, some (v :: vs) => [vs.foldl (fun r w => .truth2 .bor r (.isV t false w)) (.isV t false v)]
+  | none, some [] => []
   | none, none => [.paired t t]
 
 /-- A name no source name spells. -/
@@ -140,55 +173,127 @@ def lenBelow (σ : StateSetting) (ty : σ.Ty) (t : Term) : List Rel × Term :=
   | some l => ([], l)
   | none => ([.paired (.measure t "len") (.measure t "len")], .measure t "len")
 
-/-- The type of a read below such a referent that has a value. `ask` says
-whether a relation is derived, from others that hold. -/
-def heldType (st : State σ) (us : List ReadUse) (ask : List Rel → Rel → Bool) : Term → Option σ.Ty
+/-- The type of a range a term reads the elements of. -/
+def runType (st : State σ) (us : List ReadUse) (bs : List Binder) : Term → Option σ.Ty
+  | .deref (.name x) => if bs.any (·.var == x) then none else heldReferent true st us x false
+  | .deref (.entry (.name x)) => if bs.any (·.var == x) then none else heldReferent true st us x true
+  | _ => none
+
+/-- Whether an index is shown to lie below a length, given with what is known
+of it, at the tuples of some binders at which guards hold. -/
+def insideLen (ask : List Stated → Stated → Bool) (bs : List Binder) (gs ks : List Rel) (len : List Rel × Term)
+    (i : Term) : Bool :=
+  ask (knownAt bs gs ks) (inScope bs gs (.cmp .le (.lit 64 false 0) i)) &&
+    ask (knownAt bs gs (len.1 ++ ks)) (inScope bs gs (.cmp .lt i len.2))
+
+/-- The type of a read below such a referent that has a value at the tuples of
+some binders at which guards hold. `ask` says whether a clause is derived, from
+others that hold with their reads defined. A bound variable has no referent. -/
+def heldType (st : State σ) (us : List ReadUse) (ask : List Stated → Stated → Bool) (bs : List Binder)
+    (gs : List Rel) : Term → Option σ.Ty
   | .deref t =>
     match t with
-    | .name x => plainReferent st us x false
-    | .entry (.name x) => plainReferent st us x true
+    | .name x => if bs.any (·.var == x) then none else heldReferent false st us x false
+    | .entry (.name x) => if bs.any (·.var == x) then none else heldReferent false st us x true
     | _ => none
-  | .field t f => (heldType st us ask t).bind fun ty => (σ.field ty f).map (·.2)
+  | .field t f => (heldType st us ask bs gs t).bind fun ty => (σ.field ty f).map (·.2)
+  | .payload t vn f =>
+    (heldType st us ask bs gs t).bind fun ty =>
+      if ask (knownAt bs gs (heldRels σ ty t)) (inScope bs gs (.isV t false vn)) then (σ.payloadField ty vn f).map (·.2) else none
   | .index t i =>
-    (heldType st us ask t).bind fun ty => (σ.element ty).bind fun el =>
-      let ks := ((heldType st us ask i).map fun e => heldRels σ e i).getD []
-      let len := lenBelow σ ty t
-      if ask ks (.cmp .le (.lit 64 false 0) i) && ask (len.1 ++ ks) (.cmp .lt i len.2) then some el else none
+    let ks := ((heldType st us ask bs gs i).map fun e => heldRels σ e i).getD []
+    match runType st us bs t with
+    | some ty => (σ.element ty).bind fun el =>
+      let len := Term.measure t "len"
+      if insideLen ask bs gs ks ([.paired len len], len) i then some el else none
+    | none => (heldType st us ask bs gs t).bind fun ty => (σ.element ty).bind fun el =>
+      if σ.selectsElement ty && insideLen ask bs gs ks (lenBelow σ ty t) i then some el else none
   | _ => none
 
 /-- Whether such a read, or a measure of one, has a value. -/
-def heldValue (st : State σ) (us : List ReadUse) (ask : List Rel → Rel → Bool) (t : Term) : Bool :=
-  (heldType st us ask t).isSome ||
+def heldValue (st : State σ) (us : List ReadUse) (ask : List Stated → Stated → Bool) (bs : List Binder)
+    (gs : List Rel) (t : Term) : Bool :=
+  (heldType st us ask bs gs t).isSome ||
     match t with
-    | .measure u m => (heldType st us ask u).any fun ty => σ.hasMeasure ty m
+    | .measure u m => (heldType st us ask bs gs u).any fun ty => σ.hasMeasure ty m
     | _ => false
 
 /-- What is known of such a read. -/
-def heldFacts (st : State σ) (us : List ReadUse) (ask : List Rel → Rel → Bool) (t : Term) : List Rel :=
-  match heldType st us ask t with
+def heldFacts (st : State σ) (us : List ReadUse) (ask : List Stated → Stated → Bool) (bs : List Binder)
+    (gs : List Rel) (t : Term) : List Rel :=
+  match heldType st us ask bs gs t with
   | some ty => heldRels σ ty t
-  | none => if heldValue st us ask t then [.paired t t] else []
+  | none => if heldValue st us ask bs gs t then [.paired t t] else []
 
-/-- Whether a clause is derived from premises and relations that hold, where
-each read of the relations and of the clause is sourced. -/
-def derivesFrom (st : State σ) (us : List ReadUse) (ps : List Stated) (ks : List Rel) (g : Stated) : Bool :=
-  (ks.flatMap (Rel.readUses [])).all (sourced st us) && derivesStated st (ks.map Stated.rel ++ ps) g
+/-- Whether a clause is derived from premises and clauses that hold with their
+reads defined, where each read of those and of the clause is sourced. -/
+def derivesFrom (st : State σ) (us : List ReadUse) (ps hs : List Stated) (g : Stated) : Bool :=
+  (hs.flatMap Stated.readUses).all (sourced st us) && derivesStated st hs ps g
 
-/-- `derivesFrom` of a relation of its own. -/
-def asks (st : State σ) (us : List ReadUse) (ps : List Stated) (ks : List Rel) (r : Rel) : Bool :=
-  (r.readUses []).all (sourced st us) && derivesFrom st us ps ks (.rel r)
+/-- `derivesFrom` of a clause of its own. -/
+def asks (st : State σ) (us : List ReadUse) (ps hs : List Stated) (s : Stated) : Bool :=
+  s.readUses.all (sourced st us) && derivesFrom st us ps hs s
 
-/-- The terms read outside a binder, each once. -/
-def distinctTerms (us : List ReadUse) : List Term :=
-  us.foldl (fun ts u => if u.scope.isEmpty && !ts.any (·.beq u.term) then ts ++ [u.term] else ts) []
+/-- Each of some terms once. -/
+def distinctTerms (ts : List Term) : List Term :=
+  ts.foldl (fun ts t => if ts.any (·.beq t) then ts else ts ++ [t]) []
+
+/-- The values a term reads a variant's field of. -/
+def variantValues : Term → List Term
+  | .payload t _ _ => variantValues t ++ [t]
+  | .field t _ | .index t _ | .measure t _ => variantValues t
+  | _ => []
+
+/-- What is known of the terms of some reads at the tuples of some binders at
+which guards hold, in one clause: an instance takes a value for each binder from
+the clause's own reads, so a clause for each term would have none for a binder
+that another term selects [DER-1]. A read of a variant's field needs that the
+value holding it is present, which the bounds of that value's tag say
+(`partMade`), so what is known of that value is stated with it. -/
+def heldOf (st : State σ) (us : List ReadUse) (ask : List Stated → Stated → Bool) (bs : List Binder)
+    (gs : List Rel) (reads : List ReadUse) : List Stated :=
+  let ts := distinctTerms (reads.map (·.term))
+  let vs := (ts.filter fun t => !(variantValues t).isEmpty && heldValue st us ask bs gs t).flatMap variantValues
+  knownAt bs gs ((distinctTerms (ts ++ vs)).flatMap (heldFacts st us ask bs gs))
+
+/-- That a binder's range has integers for its ends wherever the variables
+before it lie in theirs: each end compared with itself. -/
+def endsOwed (pre : List Binder) (b : Binder) : Stated :=
+  .range { name := "", binders := pre, guards := [], concl := [.cmp .le b.lo b.lo, .cmp .le b.hi b.hi] }
+
+/-- What is known, beside `hs`, of the reads a clause makes under its binders:
+of each binder's ends under the binders before it, of the guards under them
+all, and of the conclusions where the guards hold. It goes on below a binder
+whose range is shown to have a value. -/
+def heldUnder (st : State σ) (us : List ReadUse) (ask : List Stated → List Stated → Stated → Bool)
+    (c : RangeClause) : List Stated → List Binder → List Binder → List Stated
+  | hs, pre, [] =>
+    let hs := hs ++ heldOf st us (ask hs) pre [] (c.guards.flatMap (Rel.readUses pre))
+    hs ++ heldOf st us (ask hs) pre c.guards (c.concl.flatMap (Rel.readUses pre))
+  | hs, pre, b :: rest =>
+    let hs := hs ++ heldOf st us (ask hs) pre [] (b.lo.readUses pre ++ b.hi.readUses pre)
+    if ask hs [] (endsOwed pre b) then heldUnder st us ask c hs (pre ++ [b]) rest else hs
+
+/-- The reads a clause makes under binders their terms do not name. -/
+def closedUses (s : Stated) : List ReadUse :=
+  s.readUses.filter fun u => !u.term.names.any fun x => u.scope.any (·.var == x)
+
+/-- The same of a clause that may have no binders. What is known of a read that
+names no binder is stated outside them all: as a clause over a binder that no
+read of it selects, it would have no instance [DER-1]. -/
+def heldIn (st : State σ) (us : List ReadUse) (ask : List Stated → List Stated → Stated → Bool) (hs : List Stated) :
+    Stated → List Stated
+  | .rel r => hs ++ heldOf st us (ask hs) [] [] (r.readUses [])
+  | .range c => heldUnder st us ask c (hs ++ heldOf st us (ask hs) [] [] (closedUses (.range c))) [] c.binders
 
 /-- Whether a clause is derived from premises, with what is known of its reads
 through a reference parameter. -/
 def derivesHeld (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
-  derivesStated st ps g ||
+  derivesStated st [] ps g ||
     let us := (ps ++ [g]).flatMap Stated.readUses
-    let ks := (distinctTerms us).flatMap (heldFacts st us (asks st us ps))
-    !ks.isEmpty && derivesFrom st us ps ks g
+    us.any (fun u => u.selection.any fun a => (heldReferent false st us u.root a).isSome ||
+        (heldReferent true st us u.root a).isSome) &&
+      derivesFrom st us ps ((ps ++ [g]).foldl (heldIn st us fun hs ks => asks st us ps (hs ++ ks)) []) g
 
 /-- The one derivation of an obligation in a state. A read is defined where it
 has a value, which the comparison of it with itself asks, or which the
@@ -198,9 +303,9 @@ def derives (st : State σ) : Obligation → Bool
   | .holds _ _ s _ | .routed _ _ s => derivesHeld st [] s
   | .entails ps g => derivesHeld st ps g
   | .defined _ _ t =>
-    !t.hasStep || rangeReferent st t || derivesStated st [] (.rel (.paired t t)) ||
-      heldValue st (t.readUses []) (asks st (t.readUses []) []) t
+    !t.hasStep || rangeReferent st t || derivesStated st [] [] (.rel (.paired t t)) ||
+      heldValue st (t.readUses []) (asks st (t.readUses []) []) [] [] t
   | .scopedDefined _ _ bs t =>
-    derivesStated st [] (.range { name := "", binders := bs, guards := [], concl := [.paired t t] })
+    derivesHeld st [] (.range { name := "", binders := bs, guards := [], concl := [.paired t t] })
 
 end Kernel.ObligationProblem

@@ -1,0 +1,8 @@
+fn zero() -> result: u64 pure {
+  let nothing = 0_Missing;
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

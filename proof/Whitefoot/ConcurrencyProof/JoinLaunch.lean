@@ -90,17 +90,17 @@ private theorem foldSame (t v : Store) (a : ActId) (name : String) (args : Args)
     · have ne : Root.binding a name ≠ .binding a arg.1 := by simp [e]
       rw [Store.root?_setRoot_other _ _ ne, Store.root?_setRoot_other _ _ ne, prior]
 
-/-- The bindings of a member's copies: an operation's starts at its identity,
-a mark's holds nothing and has none. -/
+/-- The bindings of a member's copies: each starts as `Cell.initialCopy` says,
+and one that starts holding nothing has none. -/
 def copies (cells : List Cell) : Args :=
   ((List.range cells.length).zip cells).filterMap fun (i, cl) =>
-    cl.family.initialCopy.map fun h => (copyName i, h)
+    cl.initialCopy.map fun h => (copyName i, h)
 
 /-- Each copy has a reserved name. -/
 theorem copyNames (cells : List Cell) (arg : String × Held) (h : arg ∈ copies cells) :
     arg.1.startsWith copyPrefix = true := by
   obtain ⟨⟨i, cl⟩, _, e⟩ := List.mem_filterMap.mp h
-  change cl.family.initialCopy.map (fun v => (copyName i, v)) = some arg at e
+  change cl.initialCopy.map (fun v => (copyName i, v)) = some arg at e
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp e
   change (copyPrefix ++ toString i).startsWith copyPrefix = true
   rw [String.startsWith_string_iff, String.toList_append]
@@ -115,7 +115,7 @@ theorem bindAbsent (t : Store) (a : ActId) (name : String) (args : Args)
 private theorem copyIndex (cells : List Cell) (arg : String × Held) (h : arg ∈ copies cells) :
     ∃ i, i < cells.length ∧ arg.1 = copyName i := by
   obtain ⟨⟨i, cl⟩, mem, e⟩ := List.mem_filterMap.mp h
-  change cl.family.initialCopy.map (fun v => (copyName i, v)) = some arg at e
+  change cl.initialCopy.map (fun v => (copyName i, v)) = some arg at e
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp e
   exact ⟨i, List.mem_range.mp (List.of_mem_zip mem).1, rfl⟩
 
@@ -307,7 +307,7 @@ def childStrand (s o : StrandId) (cells : List Cell) (r : StrandReach)
   let z := o ++ [d]
   { id := z, frames := [childFrame o d e], member := true, starter := s,
     redirect := (((List.range cells.length).zip cells).map fun (i, cl) =>
-      (cl.cell, copyPlace (z, 0) i)) ++ r.redirect,
+      (cl.places, copyPlace (z, 0) i)) ++ r.redirect,
     within := r.holding, withinReadOnly := r.readOnly }
 
 private theorem started (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell)
@@ -522,7 +522,7 @@ private theorem rowStorage {t : Strand P} {f : Frame P} {env : Env} {evs : List 
     · simpa [Access.admitted, root] using read
     · unfold StrandReach.writeHolding at write
       split at write <;> simp [Access.admitted, root] at write
-      exact write
+      exact List.mem_of_mem_take write
   | frozen w =>
     simp only [HandleSource, root] at source
     exact ⟨f, frame, selected source.1⟩
@@ -579,12 +579,9 @@ structure Valid (m : Machine P) : Prop where
 theorem initial [Code C P] (c : C) : Valid (Machine.start c) := by
   refine ⟨rfl, ?_, ?_, ?_⟩
   · intro r h mem
-    obtain ⟨x, _, eq⟩ := List.mem_map.mp mem
-    cases eq
-    rfl
+    exact Machine.start_rootExists mem
   · intro a h
-    cases List.mem_singleton.mp h
-    exact .inl rfl
+    exact .inl (Machine.start_acts h).1
   · intro t h
     cases List.mem_singleton.mp h
     refine ⟨.inl rfl, ?_⟩
@@ -620,6 +617,10 @@ private theorem Valid.set (h : Valid m) (t : Strand P) (good : Thread m t) :
   split
   · exact good
   · exact h.strands v hv
+
+private theorem Valid.noteLaunch (h : Valid m) (o : StrandId) (site : Nat) (pt : P) :
+    Valid (m.noteLaunch o site pt) :=
+  ⟨h.record, h.roots, h.acts, h.strands⟩
 
 private theorem Valid.commit (h : Valid m) (eff : List Effect) : Valid (commit m eff) :=
   ⟨h.record, h.roots, h.acts, h.strands⟩
@@ -744,8 +745,9 @@ private theorem shared (h : Keeps m n) {hs : List ObjId} {x : ObjId} {p : Place}
   split at ok <;> try contradiction
   exact ((h.obj _ _).emit _ _).write ok
 
-private theorem beginAtomic (h : Keeps m n) {x : ObjId}
-    (ok : beginStatement n s x = .ok u) : Keeps m u := by
+private theorem beginAtomic (h : Keeps m n) {xs : List ObjId}
+    (ok : beginStatements n s xs = .ok u) : Keeps m u := by
+  refine beginStatements_keeps (R := fun v => Keeps m v) (fun _ h ok => ?_) h ok
   unfold beginStatement at ok
   repeat' split at ok
   all_goals first | contradiction | (cases ok; exact (h.obj _ _).emit _ _)
@@ -831,21 +833,15 @@ private theorem life (h : Keeps m n) {x : ObjId} {dest : Option Place}
 
 private theorem reduce (h : Keeps m n) {r : StrandReach} {acts : List ActId} {i : Nat}
     {cells : List Cell} (ok : reduceCells n s r acts i cells = .ok u) : Keeps m u := by
-  induction cells generalizing n i with
-  | nil => cases ok; exact h
-  | cons cl cells ih =>
-    rw [reduceCells] at ok
-    split at ok <;> try contradiction
-    rename_i v first
-    refine ih ?_ ok
-    simp only [reduceCell] at first
-    split at first
-    · split at first <;> try contradiction
-      split at first <;> try contradiction
-      exact (h.emit _ _).write first
-    · split at first
-      · exact (h.emit _ _).write first
-      · cases first; exact h.emit _ _
+  refine reduceCells_keeps (R := Keeps m) ok (fun _ _ => h.emit _ _) (fun a b x _ h first => ?_)
+  simp only [reduceCell] at first
+  split at first
+  · split at first <;> try contradiction
+    split at first <;> try contradiction
+    exact (h.emit _ _).write first
+  · split at first
+    · exact (h.emit _ _).write first
+    · cases first; exact h.emit _ _
 
 private theorem results (h : Keeps m n) {r : StrandReach} {ids : List StrandId}
     (ok : joinResults n s r ids = .ok u) : Keeps m u := by
@@ -1074,7 +1070,7 @@ private theorem overlap {entries : Entries P} {cells : List Cell} {next : P}
     cases step
     obtain ⟨batch, strands, _⟩ := started v t.id o site cells t.reach 0 entries
     have valid := batch.childThreads inc.valid strands
-    refine ⟨valid.set _ ((ht.later inc.up).later batch.up), ?_, ?_,
+    refine ⟨(valid.noteLaunch _ _ _).set _ ((ht.later inc.up).later batch.up), ?_, ?_,
       fun _ _ => batch.ended, fun no => by rw [choice] at no; contradiction⟩
     · intro p hp
       change p ∈ (startMembers v t.id o site cells t.reach 0 entries).1.members
@@ -1110,7 +1106,7 @@ private theorem overlap {entries : Entries P} {cells : List Cell} {next : P}
     have members : (out.1.emit t.id ks).members =
         m.members ++ records o site false (v.counts o).started 0 entries.length :=
       noted.members.trans batch.members
-    refine ⟨noted.valid.set _ (Thread.later (t := {t with frames := out.2 ++ {f with point := next} :: fs})
+    refine ⟨(noted.valid.noteLaunch _ _ _).set _ (Thread.later (t := {t with frames := out.2 ++ {f with point := next} :: fs})
       ⟨up _ ht.1, stack⟩ noted.up), ?_, ?_, fun _ _ => noted.live.trans batch.ended, ?_⟩
     · intro p hp
       change p ∈ (out.1.emit t.id ks).members
@@ -1146,7 +1142,7 @@ private theorem control (ok : Valid m) (ht : Thread m t) (frames : t.frames = f 
   cases ctl with
   | ret => exact returned ok ht.1 rest step
   | overlap => exact overlap ok ht head rest step
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at step
     split at step
     · contradiction
@@ -1236,7 +1232,7 @@ private theorem control (ok : Valid m) (ht : Thread m t) (frames : t.frames = f 
     all_goals first
       | contradiction
       | (cases step
-         refine Keeps.control (Keeps.set ((h.count _ _ ?_).emit _ _) _ ht)
+         refine Keeps.control (Keeps.set ((h.count _ _ ?_).emit _ _) _ (here next))
          exact Nat.le_refl _)
       | (cases step
          refine Keeps.control
@@ -1275,7 +1271,7 @@ private theorem atomic {i : ObjId} {header : Atomic} {seen : List (Held × Nat)}
     split at step <;> try contradiction
     · cases step
       exact (h.emit _ _).set _ (Thread.goto (t := {t with
-        mode := .run, holding := [i], readOnly := header.readOnly}) ht next)
+        mode := .run, holding := header.held i, readOnly := header.readOnly}) ht next)
     · split at step <;> try contradiction
       cases step
       exact h.set _ ht
@@ -1908,15 +1904,16 @@ private theorem takenStep (choice : env.overlap f.origin (m.counts f.origin).sit
     let out := startMembers (incrementSite m f.origin) t.id f.origin (m.counts f.origin).sites cells
       t.reach 0 es
     applyControl env m t f fs (.overlap es cells next) accs eff =
-      .next (out.1.setStrand { t with mode := .joining out.2 cells next }) eff := by
+      .next ((out.1.noteLaunch f.origin (m.counts f.origin).sites f.point).setStrand
+        { t with mode := .joining out.2 cells next }) eff := by
   simp only [applyControl, choice, ↓reduceIte, incrementSite] <;> rfl
 
 /-- The choice in order: one frame per entry above the continuation. -/
 private theorem orderedStep (choice : env.overlap f.origin (m.counts f.origin).sites = false) :
     let out := inOrderMembers (incrementSite m f.origin) f.origin (m.counts f.origin).sites 0 es
     ∃ ks, applyControl env m t f fs (.overlap es cells next) accs eff =
-      .next ((out.1.emit t.id ks).setStrand { t with frames := out.2 ++ { f with point := next } :: fs })
-        eff := by
+      .next (((out.1.emit t.id ks).noteLaunch f.origin (m.counts f.origin).sites f.point).setStrand
+        { t with frames := out.2 ++ { f with point := next } :: fs }) eff := by
   simp only [applyControl, choice, Bool.false_eq_true, ↓reduceIte, incrementSite]
   exact ⟨_, rfl⟩
 
@@ -1973,7 +1970,7 @@ theorem takenExact
   have taken : env.overlap f.origin ((m.afterRow t.id store evs).counts f.origin).sites = true := by
     rw [Machine.afterRow_counts]
     exact choice
-  have eq : n = commit (out.1.setStrand parent) (effects evs) :=
+  have eq : n = commit ((out.1.noteLaunch f.origin site f.point).setStrand parent) (effects evs) :=
     run.result step (takenStep (t := tick t) (f := f) (fs := fs) (es := es) taken)
   subst eq
   have siteEq : site = (m.counts f.origin).sites :=
@@ -2315,9 +2312,9 @@ theorem childRecord (wait : MemberWaiting c env m y key st b ids n)
     {z : StrandId} (hz : z ∈ ids) {child : Strand P} (look : b.start.strand? z = some child) :
     child.mode = .run ∧ child.pending = [] ∧ child.member = true ∧ child.completed = false ∧
       child.holding = [] ∧ child.within = b.starter.reach.holding ∧
-      ∃ A : List (Place × Place), child.redirect = A ++ b.starter.reach.redirect ∧
+      ∃ A : List (CellPlaces × Place), child.redirect = A ++ b.starter.reach.redirect ∧
         (∀ e ∈ A, ∃ i, e.2 = copyPlace (z, 0) i) ∧
-        ∀ cl ∈ b.cells, ∃ i, (cl.cell, copyPlace (z, 0) i) ∈ A := by
+        ∀ cl ∈ b.cells, ∃ i, (cl.places, copyPlace (z, 0) i) ∈ A := by
   obtain ⟨reached, lookup, mode, empty, ⟨fs, frames⟩, ⟨events, row⟩, choice, step, suffix⟩ :=
     wait.launch
   obtain ⟨_, _, raw⟩ := stepBy_next step
@@ -2348,6 +2345,83 @@ theorem childRecord (wait : MemberWaiting c env m y key st b ids n)
     refine ⟨i, List.mem_map.mpr ⟨(i, b.cells[i]), ?_, rfl⟩⟩
     apply List.mem_iff_getElem.mpr
     exact ⟨i, by simp [hi], by simp⟩
+
+/-! ## What the launch puts at a copy -/
+
+private theorem foldLookup (t : Store) (a : ActId) (args : Args) (name : String) (h : Held)
+    (mem : (name, h) ∈ args) (one : ∀ arg ∈ args, arg.1 = name → arg = (name, h)) :
+    (args.foldl (writeArg a) t).root? (.binding a name) = some h := by
+  induction args generalizing t with
+  | nil => cases mem
+  | cons arg args ih =>
+    rw [List.foldl_cons]
+    by_cases later : (name, h) ∈ args
+    · exact ih _ later fun x hx => one x (List.mem_cons_of_mem _ hx)
+    · have here := (List.mem_cons.mp mem).resolve_right later
+      subst here
+      rw [foldOther _ a _ args fun x hx eq =>
+        later (one x (List.mem_cons_of_mem _ hx) (Root.binding.inj eq).2.symm ▸ hx)]
+      exact Store.root?_setRoot_self _ _ _
+
+private theorem copyName_inj {i j : Nat} (h : copyName i = copyName j) : i = j :=
+  Nat.repr_inj.mp ((String.append_right_inj copyPrefix).mp h)
+
+private theorem copyCell {cells : List Cell} {arg : String × Held} (h : arg ∈ copies cells) :
+    ∃ i cl, cells[i]? = some cl ∧ cl.initialCopy = some arg.2 ∧ arg.1 = copyName i := by
+  obtain ⟨⟨i, cl⟩, mem, e⟩ := List.mem_filterMap.mp h
+  change cl.initialCopy.map (fun v => (copyName i, v)) = some arg at e
+  obtain ⟨v, hv, rfl⟩ := Option.map_eq_some_iff.mp e
+  obtain ⟨k, hk, eq⟩ := List.mem_iff_getElem.mp mem
+  have bound : k < cells.length := by simpa using hk
+  rw [List.getElem_zip, List.getElem_range] at eq
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+  exact ⟨k, _, List.getElem?_eq_getElem bound, hv, rfl⟩
+
+/-- A launch starts each member's copy of a cell as `Cell.initialCopy` says. -/
+theorem startedCopy (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell)
+    (r : StrandReach) (k : Nat) (es : Entries P) {j i : Nat} {e : P × Args} {cl : Cell}
+    (he : es[j]? = some e) (plain : ∀ arg ∈ e.2, arg.1.startsWith copyPrefix = false)
+    (empty : ∀ name, m.store.root? (.binding (o ++ [(m.counts o).started + j], 0) name) = none)
+    (hi : cells[i]? = some cl) :
+    (startMembers m s o site cells r k es).1.store.root?
+      (copyPlace (o ++ [(m.counts o).started + j], 0) i).root = cl.initialCopy := by
+  refine ((started m s o site cells r k es).1.args j e he (copyName i) (empty _)).trans ?_
+  have reserved : (copyName i).startsWith copyPrefix = true := by
+    rw [copyName, String.startsWith_string_iff, String.toList_append]
+    exact ⟨_, rfl⟩
+  have names : ∀ arg ∈ e.2 ++ copies cells, arg.1 = copyName i → cl.initialCopy = some arg.2 := by
+    intro arg mem same
+    rcases List.mem_append.mp mem with mem | mem
+    · have no := plain arg mem
+      rw [same, reserved] at no
+      cases no
+    · obtain ⟨i', cl', at', init, name⟩ := copyCell mem
+      obtain rfl := copyName_inj (name.symm.trans same)
+      rw [hi] at at'
+      obtain rfl := Option.some.inj at'
+      exact init
+  change (List.foldl (writeArg _) (({} : Store).beginActivation _) (e.2 ++ copies cells)).root? _ = _
+  cases init : cl.initialCopy with
+  | none =>
+    refine (foldOther _ _ _ _ fun arg mem eq => ?_).trans rfl
+    have h := names arg mem (Root.binding.inj eq).2.symm
+    rw [init] at h
+    cases h
+  | some h =>
+    refine foldLookup _ _ _ _ _ (List.mem_append_right _ ?_) fun arg mem same => ?_
+    · refine List.mem_filterMap.mpr ⟨(i, cl), ?_, ?_⟩
+      · have bound := (List.getElem?_eq_some_iff.mp hi).1
+        have value := (List.getElem?_eq_some_iff.mp hi).2
+        refine List.mem_iff_getElem.mpr ⟨i, by simpa using bound, ?_⟩
+        rw [List.getElem_zip, List.getElem_range, value]
+      · change cl.initialCopy.map _ = _
+        rw [init]
+        rfl
+    · have value := names arg mem same
+      rw [init] at value
+      obtain ⟨name, held⟩ := arg
+      obtain rfl := Option.some.inj value
+      exact congrArg (·, _) same
 
 end Launch
 

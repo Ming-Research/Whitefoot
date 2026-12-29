@@ -1,6 +1,5 @@
-//! What an atomic statement does with the parts of its state, which the
-//! lowering locks apart under the draft's rules [SHARE-3]: the places it may
-//! write, the keys that name one entry throughout it, and whether its
+//! What an atomic statement does with the parts of its state, which the lowering locks apart
+//! [SHARE-3]: the places it may write, the keys that name one entry throughout it, and whether its
 //! checking uses a fact about a part its code need not reach.
 use super::super::super::super::model::{
     BindingId, CheckedLoopId, CheckedMode, CheckedNominalKind, CheckedShared,
@@ -112,22 +111,13 @@ impl Checker<'_, '_> {
                 });
             }
         }
-        let ranged = match target.state {
-            CheckedType::Nominal(nominal) => self
-                .types
-                .range_type_invariants
-                .get(&nominal)
-                .is_some_and(|clauses| !clauses.is_empty()),
-            _ => false,
-        };
         let mut maps = Vec::new();
         self.state_maps(target.state, &mut String::new(), &mut maps)?;
         Ok(CheckedStateParts {
             maps,
             writes: found,
             keys,
-            invariants: !target.invariants.is_empty()
-                || ranged
+            invariants: self.carries_invariants(target.state)
                 || states_invariants(statements, &self.body.range_facts.loops),
         })
     }
@@ -207,8 +197,8 @@ fn written_below(places: &Places, target: BindingId) -> Vec<CheckedStateWrite> {
 }
 
 /// Whether a statement among `statements`, nested blocks included, states an
-/// invariant: one alone [INV-1], or one of a loop, affine or over a range,
-/// which `loops` keeps by the loop's identity [RANGE-2].
+/// invariant: one alone, or one of a loop's header, of which `loops` keeps
+/// those without obligation records by the loop's identity.
 fn states_invariants(
     statements: &[CheckedStatement],
     loops: &BTreeMap<CheckedLoopId, CheckedRangeLoop>,
@@ -228,7 +218,7 @@ fn states_invariants(
             ..
         } => {
             !invariants.is_empty()
-                || loops.get(id).is_some_and(|range| !range.invariants.is_empty())
+                || loops.get(id).is_some_and(|stated| !stated.invariants.is_empty())
                 || states_invariants(body, loops)
         }
         CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {

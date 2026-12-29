@@ -1,6 +1,6 @@
 //! The cell [TYPE-9]: `Box<T>` is the prelude's opaque struct
 //! `opaque struct Box<T> { inner: T; }`, whose one field `inner` is its
-//! content, stored in exactly one heap object the `Box` value owns [STOR-1].
+//! content, stored in exactly one heap object the `Box` value owns [TYPE-12].
 //!
 //! v0.60 retired the store apparatus this module was written against. There
 //! is one heap [STOR-8], so a cell carries no store brand and no region, its
@@ -291,7 +291,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         // PROV-6 precedes WIN-3 under DIAG-1 at this same consumed place:
         // a residual linear value has no derived release, even under Box.
-        SemanticRule::Prov6,
+        SemanticRule::Prov7,
         |kind| matches!(kind, SemanticIssueKind::LinearValuePartiallyConsumed { .. }),
     );
 }
@@ -321,7 +321,7 @@ fn main() -> status: std::process::ExitStatus pure {
 /// for a linear old value, which has no release, and [OWN-1] for a dead root,
 /// which [SET-1] never revives.
 ///
-/// v0.59's first half asserted [STOR-1]'s `AffineSetTarget`, which refused an
+/// v0.59's first half asserted [TYPE-12]'s `AffineSetTarget`, which refused an
 /// affine final selected type outright and pointed at `replace`. [WIN-3]
 /// supersedes it: assigning over an owned place releases the old value when
 /// it is affine and is refused only when it is linear.
@@ -343,7 +343,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        SemanticRule::Win3,
+        SemanticRule::Win4,
         SemanticIssueKind::LinearAssignmentTarget {
             target_type: "Token".to_owned(),
             mechanical_fix: "take the linear value out and consume it before writing this place",
@@ -361,7 +361,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        SemanticRule::Own1,
+        SemanticRule::Own17,
         SemanticIssueKind::UseAfterMove {
             mechanical_fix: "introduce a new `let` binding before reuse",
         },
@@ -369,9 +369,9 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 // Retired with its subject: `region_bearing_cell_content_rejects_under_stor5_at_both_stores`
-// asserted [STOR-5]'s refusal of region-bearing cell content at the general
+// asserted [TYPE-8]'s refusal of region-bearing cell content at the general
 // store and at the bump extent. Regions, arenas, providers and views are
-// retired with no successor, and [STOR-5]'s surviving half — storage is
+// retired with no successor, and [TYPE-8]'s surviving half — storage is
 // reference-free — is closed by [TYPE-8] in the grammar, which admits no
 // reference kind in a `Box` content or type-argument position at all, so no
 // source program reaches the judgment.

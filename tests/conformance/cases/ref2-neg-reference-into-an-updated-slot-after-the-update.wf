@@ -1,0 +1,20 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+const later: Array<u8, 2> =[7_u8, 8_u8];
+
+fn renew(old: Box<Array<u8, 2>>, seen: &Box<Array<u8, 2>>) -> result: Box<Array<u8, 2>> pure {
+  return box_new::<Array<u8, 2>>(value: later);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let v = slots_new::<Box<Array<u8, 2>>, 2>();
+  let first = box_new::<Array<u8, 2>>(value: names);
+  place_back(window: &v, value: move first);
+  let second = box_new::<Array<u8, 2>>(value: names);
+  place_back(window: &v, value: move second);
+  let other = box_new::<Array<u8, 2>>(value: names);
+  let low = &v[0_u64].inner;
+  set v[0_u64] = renew(old: move v[0_u64], seen: &other);
+  let got = low^[0_u64];
+  return std::process::exit_status(code: 0_u8);
+}

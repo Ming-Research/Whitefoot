@@ -1,0 +1,13 @@
+fn probe(rows: &[Slots<u8, 8>], i: u64) -> r: u64 pure contract {
+  define at = i * 2_u64;
+  requires i < rows^.len;
+  requires forall small(k in 0_u64..rows^.len) when k <= at: rows^[k].len <= 3_u64;
+} {
+  doc "The range fact covers the elements up to the value of i * 2_u64, and i is among them.";
+  invariant within: rows^[i].len <= 3_u64;
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

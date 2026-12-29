@@ -78,7 +78,6 @@ pub fn fixed_terminal(spelling: &str) -> Pred {
         ("fn", "Fn"),
         ("->", "ThinArrow"),
         ("requires", "Requires"),
-        ("held", "Held"),
         ("ensures", "Ensures"),
         ("contract", "Contract"),
         ("define", "Define"),
@@ -118,7 +117,7 @@ pub fn fixed_terminal(spelling: &str) -> Pred {
         ("atomic", "Atomic"),
         ("apart", "Apart"),
         ("forall", "Forall"),
-        // v0.142 [GRAM-5, RANGE-1]: the negated variant relation.
+        // v0.142 [GRAM-5, REL-1]: the negated variant relation.
         ("not", "Not"),
         ("unchanged", "Unchanged"),
         ("match", "Match"),
@@ -191,6 +190,11 @@ pub fn fixed_terminal(spelling: &str) -> Pred {
         ("pkg", "Pkg"),
         // v0.72 [MOD-10]: the standard library qualifier.
         ("std", "Std"),
+        // The truth rows [REL-1].
+        ("band", "Band"),
+        ("bor", "Bor"),
+        ("bxor", "Bxor"),
+        ("bnot", "Bnot"),
     ];
     if spelling == "[0-9]+" {
         return Pred::Digits;
@@ -265,34 +269,17 @@ impl Grammar {
         grammar
     }
 
-    /// Assigns decision slots: historical slots first, then new ones in node
-    /// order.
-    pub fn assign_decisions(&mut self, historical: &[usize]) {
-        let mut order: Vec<usize> = historical
-            .iter()
-            .copied()
-            .filter(|id| {
-                self.nodes.get(*id).is_some_and(|node| {
-                    matches!(
-                        node.kind,
-                        Kind::Choice | Kind::Optional | Kind::RepeatZero | Kind::RepeatOne
-                    )
-                })
-            })
-            .collect();
-        for (id, node) in self.nodes.iter().enumerate() {
+    /// Assigns decision slots in node order.
+    pub fn assign_decisions(&mut self) {
+        for (id, node) in self.nodes.iter_mut().enumerate() {
             if matches!(
                 node.kind,
                 Kind::Choice | Kind::Optional | Kind::RepeatZero | Kind::RepeatOne
-            ) && !order.contains(&id)
-            {
-                order.push(id);
+            ) {
+                node.decision = Some(self.decision_order.len());
+                self.decision_order.push(id);
             }
         }
-        for (slot, id) in order.iter().enumerate() {
-            self.nodes[*id].decision = Some(slot);
-        }
-        self.decision_order = order;
     }
 
     fn push(&mut self) -> usize {
@@ -325,7 +312,8 @@ impl Grammar {
                         .get(name)
                         .unwrap_or_else(|| panic!("unknown production reference {name}"));
                     // GRAM-9 owns these atom-only occurrences. `expr` and
-                    // `affine_factor` admit a call as another alternative.
+                    // `affine_factor` admit a call as another alternative, as
+                    // `range_binder` does through its `affine_expr` ends.
                     let atom_only = name == "atom"
                         && matches!(
                             owner,
@@ -336,6 +324,7 @@ impl Grammar {
                                 | "range_tail"
                                 | "for_binding"
                                 | "range_binder"
+                                | "truth_apply"
                         );
                     (Kind::Production(target), Vec::new(), atom_only)
                 }
