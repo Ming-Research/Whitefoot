@@ -31,7 +31,7 @@ theorem inMap_iff {a : Owned} : w.inMap a = true ↔
       rfl
     unfold EntriesWord.inMap
     rw [eq]
-    simpa only [beq_iff_eq] using hit
+    exact beq_iff_eq.mpr hit
 
 theorem held_inj {u : EntriesWord} (eq : w.held = u.held) : w = u := by
   obtain ⟨m, n, ks⟩ := w
