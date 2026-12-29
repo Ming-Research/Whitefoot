@@ -52,3 +52,35 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
   exact ⟨(read _ _ _ .entry (by simp [RowEvent.accesses]) _).mpr rfl, read⟩
 
 end Probe.MemberOperands
+
+namespace Probe.MemberOperands
+open Kernel Kernel.MemberEntry Kernel.CallProof
+
+variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+  {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+  {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+  (L : MemberLaunch code env ms p j st g es cs q y k)
+  (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+  (lookup : (ms (j+1)).strand? y = some child)
+  {row : Row SourcePt} {s : Store} {events : List RowEvent}
+  (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store row s events)
+  (dest : Place)
+  (kept : ∀ a ∈ RowEvent.accesses events, a.writes = true → a.place.overlaps (child.reached dest) = false)
+
+include L batch lookup path kept in
+example {c : CellPlaces} {dst : Place}
+    (hit : (newCopies cs (y,0)).find? (fun (cell, _) => cell.covers dest) = some (c,dst)) :
+    ∃ i cl, cs[i]? = some cl ∧ c = cl.places ∧ dst = copyPlace (y,0) i ∧
+      (child.reached dest).root = dst.root ∧
+      (∀ n, (child.reached dest).root = (copyPlace (y,0) n).root → n = i) ∧
+      s.get? (child.reached dest) = StorePut.descend cl.family.initialCopy ((c.below dest).getD []) :=
+  firstHit L batch lookup path dest kept hit
+
+include L lookup path kept in
+example (miss : (newCopies cs (y,0)).find? (fun (cell, _) => cell.covers dest) = none)
+    (live : (ms j).store.rootExists (st.reached dest).root = true) :
+    child.reached dest = st.reached dest ∧
+    s.get? (child.reached dest) = (ms j).store.get? (st.reached dest) :=
+  firstMiss L lookup path dest kept miss live
+
+end Probe.MemberOperands
