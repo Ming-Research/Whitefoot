@@ -153,9 +153,9 @@ theorem not_local : ¬ RowsNameTheirPlaces (P := SourcePt) program {} := by
   | ok s es ctl =>
     have taken : StepTaken program {} next initial strand.id := ⟨.refl _, next, step, .refl _⟩
     have row := rows.1 initial strand frame [] s es ctl taken List.mem_cons_self rfl rfl rfl eq
-    have prefix : (RowEvent.accesses es).take 2 = [param, value] := eq_of_beq first
+    have reads : (RowEvent.accesses es).take 2 = [param, value] := eq_of_beq first
     have split := List.take_append_drop 2 (RowEvent.accesses es)
-    rw [prefix] at split
+    rw [reads] at split
     have source := row.2.2.1.1 [param] value ((RowEvent.accesses es).drop 2) split.symm
     exact missing (o := ([], 0)) (show SelectsHandle initial.store strand frame (ReadIn [param]) ([], 0) ∧
       initial.liveRoot ([], 0) frozenValue.root = true from source).1
