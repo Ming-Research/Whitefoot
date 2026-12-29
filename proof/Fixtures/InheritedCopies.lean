@@ -105,7 +105,8 @@ def observed (p : Program) : Except String (List (List Inherited)) := do
       unless paired a b do throw (reprStr samples)
       unless a.iteration != b.iteration && a.actor != b.actor do throw "expected two iteration calls"
       let first := a.writeAt a.actual
-      if conflict #[first, b.writeAt a.actual] 0 1 then throw "iteration writes conflict"
+      if conflict #[first, b.writeAt b.actual] 0 1 then throw "distinct copies conflict"
+      unless conflict #[first, b.writeAt a.actual] 0 1 do throw "missed sibling writes to one copy"
     return samples.map Sample.seen
 
 /-- Each of the two iterations makes one such write. -/
