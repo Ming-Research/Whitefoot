@@ -1,5 +1,7 @@
 import Fixtures.OverlapStates
 import Whitefoot.MemberSteps
+import Whitefoot.DescribeProof.ObjectPrefix
+import Whitefoot.DescribeProof.MemberFrames
 
 /-!
 # More programs with overlap sites, executed in order
@@ -320,7 +322,54 @@ def withEnclosing (m : Machine SourcePt) : Machine SourcePt :=
   let fixed := { S with view := withEnclosing }
   unless whole S.code && noneTaken ms && seen.length == 2 && fixed.differs.isEmpty do
     throw (IO.userError s!"incomplete: {repr seen}, sites {repr (S.code.sites.map (·.first))}, {repr fixed.differs}")
-  unless S.differs.isEmpty do
+  unless seen == [([0,0,2,0,0], true, false, false, true), ([0,0,2,0,1], true, false, false, true)] &&
+      S.differs.length == 2 && S.differs.all (fun d => d.what == "valid" && d.name == n) do
     throw (IO.userError s!"deep copies: {repr seen}, {repr S.differs}")
+  let some moved := DeclaredPlaces.treeOf movedNested | throw (IO.userError "no moved tree")
+  let N := subject moved (some [{ fn := "main", first := [3], count := 2 },
+    { fn := "main", first := [3, 0, 0], count := 2 }])
+  let results := (inOrder N.code).filterMap fun m => do
+    let f :: _ ← (m.strand? []).map (·.frames) | none
+    let w ← f.point.inside
+    guard (f.point.phase == 0 && w.region.length == 3)
+    return refValid (withEnclosing m).trace (.binding w.base (binderName "r" [1]))
+  unless results == [false, false] do throw (IO.userError s!"moved: {repr results}")
+
+theorem inputHome {w child : MemberAt} {a : ActId} {ns : List String}
+    (outer : child.outer = outerNames (some w) a ns) {arg : String × Held} (mem : arg ∈ child.inputs)
+    {n : String} (target : Root.binding a n ∈ arg.2.rootsNamed) : w.home a n = a := by
+  unfold MemberAt.inputs at mem
+  rw [outer, outerNames] at mem
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
+  obtain ⟨y, _, rfl⟩ := List.mem_map.mp hx
+  have eq : Root.binding a n = Root.binding (w.home a y) y := List.mem_singleton.mp target
+  obtain ⟨same, rfl⟩ := Root.binding.inj eq
+  exact same.symm
+
+theorem unaffected {t u : History} {r q : Root} {j k : Nat} {ts us : List Place}
+    {b c : RefSupport} {e d : Event} (left : lastBind t r = some (j, ts, b))
+    (right : lastBind u q = some (k, us, c)) (old : refValid t r = refValid u q)
+    (lt : lastBind (t.push e) r = lastBind t r) (rt : lastBind (u.push d) q = lastBind u q)
+    (kept : MemberValid.survives r ts b e = MemberValid.survives q us c d) :
+    refValid (t.push e) r = refValid (u.push d) q := by
+  rw [MemberValid.valid_push left lt, MemberValid.valid_push right rt, kept, old]
+
+open DescribeProof
+
+theorem viewedObjects {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (types : TypesMatch (R.stateParams src) (R.cells src) (R.ownType src))
+    (so : ViewedSoFar (R := R) src env start received m prior)
+    (step : ∀ n rest, prior = n :: rest → ObjectPrefix.ObjectStep R src env m n rest) :
+    R.ObjectStatesHold src env start (m :: prior) :=
+  ObjectPrefix.objects_prefix types so.execution (fun n rest eq => by
+    subst eq
+    exact (so.before _ (List.suffix_refl _)).2) step
+
+theorem nextEdge {c : SiteCode} (formed : SitesFormed c) {s : SourceSite} (hs : s ∈ c.sites)
+    (form : s.form = .run) {before after : List SPos} {p q : SPos}
+    (positions : s.positions = before ++ p :: q :: after) {g : SourceFn} (fn : c.base.source.fn? s.fn = some g) :
+    following g.body p = some (q, 0) :=
+  run_leads formed hs form positions fn
 
 end MemberEventProbe
