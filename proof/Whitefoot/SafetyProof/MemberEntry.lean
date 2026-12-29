@@ -2,6 +2,7 @@ import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.ConcurrencyProof.MemberPrefixInduction
 import Whitefoot.ConcurrencyProof.MemberTransfer
 import Whitefoot.ConcurrencyProof.MemberBirths
+import Whitefoot.ConcurrencyProof.ReplayControl
 
 /-! # A local induction from a taken launch (#2326)
 
@@ -104,6 +105,54 @@ structure At (c : C) (env : Env) (V : Views Q) (den : Denotes Q)
   names : CopyNamesApart c n y
   cover : ∀ (i : Nat) (e : Event) (a : Access), n.trace[i]? = some e → y <+: e.origin →
     e.kind = .access a → n.objectReleaseAt i = false → EnclosingCover V den n y a
+
+/-- The exact first definedness obligation. A successful execRow premise
+would miss failure before the first access. This also includes failure
+of the control after the row. -/
+theorem first (e : Entry start y k) (env : Env) (c : C) (running : start.ended = none) :
+    (∀ why, stepStrand c env.solo start y ≠ .stop (.stuck why)) ↔
+    ∀ st, start.strand? y = some st →
+      ∀ why, rowStep c env.solo start { st with steps := st.steps + 1 } ≠ .stop (.stuck why) := by
+  obtain ⟨st, _, lookup, _, done, run, idle, _⟩ := e.ready
+  have next : stepStrand c env.solo start y =
+      rowStep c env.solo start { st with steps := st.steps + 1 } := by
+    simp [stepStrand, running, lookup, done, ReplayControl.soloRoom, idle, run]
+  rw [next]
+  constructor
+  · intro h t eq
+    have same := Option.some.inj (eq.symm.trans lookup)
+    subst t
+    exact h
+  · intro h
+    exact h st lookup
+
+/-- The semantic part of a launch, separated from its machine frame.
+For source code V and den are viewsAt and denotesAt of the prefix under
+consideration. The source proof must use Reader.Accepts and the entry,
+host, supplied code and permitted choices of Reader.TrustedBase. It must
+transport only facts valid under every enclosing PAR-1 permission.
+
+K describes the actual predecessor, including the starter's active
+frames, the store its references select, inherited view readings and
+object counts. No answer at the destination is a field of K required by
+this theorem. The missing implication is 'transfer' for such a K.
+Without it even the first row above need not be defined. -/
+theorem fromPast (K : Machine P → Prop) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (past : PrefixInduction.Before c env (fun u => ¬ Race u.trace ∧ K u) m)
+    (birth : MemberStart c env m y k start)
+    (transfer : ∀ u s, Reaches c env (Machine.start c) u → ¬ Race u.trace → K u →
+      stepBy c env u s = some start → (y, k) ∉ u.members → Entry start y k →
+      u.taken < m.taken →
+      StoredHandlesLive start ∧ HandlesCountedIn start ∧
+      (J.obligations ((V k.origin k.site).member k.index) = .proved → At c env V den y start)) :
+    (∃ st, start.strand? y = some st ∧ MemberResources start st) ∧
+    StoredHandlesLive start ∧ HandlesCountedIn start ∧
+    (J.obligations ((V k.origin k.site).member k.index) = .proved → At c env V den y start) := by
+  have e := entry birth
+  apply enter past birth
+  intro u s reach known step fresh _ _ lt
+  have h := transfer u s reach known.1 known.2 step fresh e lt
+  exact ⟨entryResources e h.1, h⟩
 
 /-- Keep the obligation guard off handle accounting. Actual resources
 belong to the outer induction, not to a run with the other strands idle. -/

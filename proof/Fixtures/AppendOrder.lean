@@ -36,4 +36,22 @@ theorem early :
     .step _ (aloneWrite false) _ trivial (go_ok (by decide +kernel)) (.refl _),
     wroteEarly, by decide +kernel⟩
 
+/-- Execute the additional length read on each store, independently of
+the permission check. This is a row probe, not an overlapping execution
+of a denied pair. The read is before the same write through B's binding. -/
+def readThenPut (m : M) (expected : Nat) : Bool :=
+  let row : Row Pt := .read len fun h =>
+    if h = .owned (OwnFixture.u expected) then put (b, 0) else .outside "unexpected length"
+  match execRow {} row m.store [] with
+  | .ok store evs _ =>
+    decide (store.get? x = some (.owned (u8 9))) &&
+    decide (RowEvent.accesses evs = [{ kind := .read, place := len },
+      { kind := .read, place := v (b, 0) "r" }, writeX])
+  | .stuck _ => false
+
+theorem conflictingRead :
+    readThenPut (born false) 0 = true ∧ readThenPut afterA 1 = true ∧
+    w.overlaps len = true ∧ w.overlaps x = false ∧
+    judge.runPermits (outerView true true) = false := by decide +kernel
+
 end Probe.MemberEntryCase
