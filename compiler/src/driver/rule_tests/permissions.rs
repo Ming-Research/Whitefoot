@@ -446,6 +446,7 @@ fn member_results_bound_reads_and_separate_them_from_writes() {
     for expr in [
         "i / 2_u64", "n / d", "i % 2_u64", "ishr(i, 1_u32)", "i +wrap 1_u64",
         "i *wrap 2_u64", "i -sat 2_u64", "imin(i, 3_u64)", "iand(i, 3_u64)", "i +checked 1_u64",
+        "imulhi(i, 2_u64)", "reinterpret::<i64, u64>(3_i64)", "cvt::<u32, u64>(3_u32)", "cvt.checked::<i64, u64>(3_i64)",
     ] {
         for high in [false, true] {
             let w = if high { "i + 16_u64" } else { "i" };
@@ -475,4 +476,45 @@ fn member_results_bound_reads_and_separate_them_from_writes() {
             }
         }
     }
+}
+
+/// [OP-17, PAR-2] The controls in Fixtures.MemberClauses fail an ordinary
+/// obligation too, so the sequential program itself must be refused.
+#[test]
+fn member_result_guards_and_row_operands() {
+    let check = |args: &str, req: &str, body: &str, valid: bool| {
+        let source = format!(
+            "fn limit(x: i64, y: i64) -> result: unit pure contract {{ requires x <= y; }} {{ return unit; }}\n\
+             fn bounded(x: u64, y: u64) -> result: unit pure contract {{ requires x <= y; }} {{ return unit; }}\n\
+             fn probe({args}) -> result: unit pure contract {{ requires {req}; }} {{\n  for (i in 0_u64..8_u64) {{\n    {body}\n  }}\n  return unit;\n}}\n"
+        );
+        let result = judge(&format!("{source}{MAIN}"));
+        assert_eq!(result.is_ok(), valid, "{source}{result:?}");
+        if valid {
+            let record = judged(&source, "probe");
+            let loops = &record.permissions.as_ref().unwrap().loops;
+            assert_eq!(loops.len(), 1);
+            assert!(matches!(loops[0].verdict, Verdict::Granted), "{source}{}", report(&record));
+        }
+    };
+    for same in [true, false] {
+        let low = if same { "0_i64" } else { "-1_i64" };
+        check("a: i64, d: i64", "1_i64 <= d", &format!("let q = a / d; if a >= {low} {{ limit(x: q, y: a); }}"), same);
+        let d = if same { 3 } else { 2 };
+        check("a: u64", "a < 1000_u64",
+            &format!("let r = a % 3_u64; let q = a / {d}_u64; let v = q * 3_u64; let sum = v + r; bounded(x: sum, y: a);"), same);
+        let shift = if same { "s" } else { "t" };
+        for product in ["q * p", "p * q"] {
+            check("a: u64, s: u32, t: u32", "a <= 1000_u64; requires s <= 20_u32; requires t <= 20_u32",
+                &format!("let p = ishl(1_u64, {shift}); let q = ishr(a, s); let product = {product}; bounded(x: product, y: a);"), same);
+        }
+    }
+    for arm in 0..3 {
+        let at = |k| if arm == k { "let y = x + 1_u64;" } else { "" };
+        check("x: u64", "1_u64 <= x",
+            &format!("let z = x +checked 1_u64; match z {{ Ok(value: k) => {{ {} }} Err(error: err) => {{ {} }} }} {}", at(0), at(1), at(2)), arm == 0);
+    }
+    check("d: u64", "d <= 1_u64", "let q = i / d;", false);
+    check("n: u64, d: u64", "1_u64 <= d; requires d <= 16_u64; requires n < 5_u64 * d",
+        "let q = n / d; let a = array_filled::<u64, 4>(value: 0_u64); let x = a[q];", false);
 }

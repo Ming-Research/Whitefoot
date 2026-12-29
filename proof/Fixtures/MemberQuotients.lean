@@ -1,4 +1,4 @@
-import Fixtures.MemberResults
+import Fixtures.MemberResultCases
 
 /-! The rows which publish a quotient family, directly or through another row. -/
 
