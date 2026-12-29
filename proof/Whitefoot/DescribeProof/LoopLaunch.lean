@@ -43,7 +43,7 @@ theorem choice (site : AtSite b (ms j) st g es cells next)
   apply Bool.eq_false_iff.mpr
   intro taken
   obtain ⟨_, batch, _, all, _⟩ := (Launch.takenExact run taken step).batch
-  have pos : 0 < es.length := List.length_pos_of_ne_nil nonempty
+  have pos : 0 < es.length := List.length_pos_iff.mpr nonempty
   have first := Launch.recordAt g.origin ((ms j).counts g.origin).sites true
     ((Launch.prepare (ms j) st.id g.origin t evs).counts g.origin).started 0 es.length 0 pos
   have no := ordered _ (by rw [all, batch.members]; exact List.mem_append_right _ (List.mem_of_getElem? first))
@@ -124,7 +124,8 @@ def entries : Entries := (List.range d.size).map d.item
 theorem length : d.entries.length = d.size := by simp [entries]
 
 theorem atIndex {k : Nat} (lt : k < d.size) : d.entries[k]? = some (d.item k) := by
-  simp [entries, List.getElem?_eq_getElem lt, lt]
+  rw [entries, List.getElem?_map, List.getElem?_range lt]
+  rfl
 
 def child (o : StrandId) (start k : Nat) : Frame SourcePt := Launch.childFrame o (start+k) (d.item k)
 
@@ -181,8 +182,7 @@ structure Installed (d : Range) (m u : Machine SourcePt) (st : Strand SourcePt)
     (g : Frame SourcePt) (next : SourcePt) (fs : List (Frame SourcePt)) : Prop where
   launch : Launch.Installed m u g.origin false d.entries [] m.store
   frames : st.frames = g :: fs
-  left : u.strand? st.id = some { Launch.tick st with frames :=
-    d.stack g.origin (m.counts g.origin).started ++ { g with point := next } :: fs }
+  left : u.strand? st.id = some { Launch.tick st with frames := d.stack g.origin (m.counts g.origin).started ++ { g with point := next } :: fs }
 
 theorem install (run : RunTo b env ms n) (ordered : NoneTaken (ms n)) (lt : j < n)
     (site : AtSite b (ms j) st g d.entries cells next)
@@ -191,7 +191,7 @@ theorem install (run : RunTo b env ms n) (ordered : NoneTaken (ms n)) (lt : j < 
     ∃ fs, Installed d (ms j) (ms (j+1)) st g next fs := by
   have nonempty : d.entries ≠ [] := by
     have pos : 0 < d.size := by unfold Range.size; omega
-    exact List.ne_nil_of_length_pos (by rw [d.length]; exact pos)
+    exact List.length_pos_iff.mp (by rw [d.length]; exact pos)
   have select := choice site step (earlier run ordered lt) nonempty
   obtain ⟨fs, t, evs, running_⟩ := running site step
   have exec := running_.row
