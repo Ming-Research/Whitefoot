@@ -720,6 +720,34 @@ private def forwarded (append : Bool) : SuppliedCallStates.Prog :=
     unless (if append then !calls.isEmpty else !subs.isEmpty) do
       throw (IO.userError s!"{q.what}: missing refusal")
 
+/-! ## What a measure observation establishes -/
+
+open ChapterSettingCases (storage full window slotsT)
+
+/-- Compare a version with the store through a length-only row and through
+a whole read. The extra occupied slot is outside the filled prefix. -/
+private def observedWindow (w : Owned) (whole : Bool) : Bool :=
+  let d : FormalReads :=
+    { parameter := "p", capture := "&p", mode := none, params := ["p"], byValue := [], result := "out"
+      reads := [{ path := [], selection := if whole then .whole else .measure "len" }]
+      writes := [], requirements := [], postconditions := [] }
+  let st : State ChapterSettingCases.σ :=
+    { nodes := [⟨"now", .ver .base, .owned slotsT⟩, ⟨entryVerName "p^", .ver .base, .owned slotsT⟩]
+      roots := [("p^", "now")], known := [("p^", d)] }
+  let p := Place.binding ([], 0) "w"
+  let s : Store := { acts := [([], 0)], roots := [(p.root, .owned window)] }
+  let memo : List (String × Option Held) :=
+    [("now", some (.owned w)), (entryVerName "p^", some (.owned window)),
+      ("&p", some (.ref p [])), (entryVerName "p", some (.ref p []))]
+  st.measureKnown "p^" [] "len" && !st.versionRead "p^" [] || whole
+    |> fun known => known && formalAgreement st d memo s s "p^" "now" p
+
+private def extraSlot := storage 2 4 0 (full [5, 6, 7] ++ [none])
+
+#guard observedWindow window true
+#guard observedWindow extraSlot false && !observedWindow extraSlot true && !ChapterSettingCases.typed slotsT extraSlot
+#guard !observedWindow (storage 1 4 0 (full [5] ++ [none, none, none])) false
+
 /-! ## Instances that fail
 
 Each is an arrival of `oneArm 1` where one thing is taken away. -/
