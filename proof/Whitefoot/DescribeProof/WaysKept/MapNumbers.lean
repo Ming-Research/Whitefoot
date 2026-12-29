@@ -29,7 +29,8 @@ theorem saved_at (found : EntriesWord.saved σ (some p) parent ty h = some w) :
       cases Option.some.inj found
       have both := Bool.and_eq_true_iff.1 (of_guard_some same)
       refine ⟨eq_of_beq both.1, eq_of_beq both.2, ?_⟩
-      rintro _ rfl
+      intro a' eq
+      cases Option.some.inj eq
       cases a with
       | range b es keys => exact ⟨b, es, keys, rfl⟩
       | _ => simp [EntriesWord.ofView, Option.bind_eq_some_iff] at view
@@ -57,34 +58,30 @@ private theorem candidate {a : Option Owned}
   cases a with
   | none => simp [RangeSource.numberAtMap] at found
   | some x =>
-  unfold RangeSource.numberAtMap at found ⊢
-  simp only [Option.bind_some] at found ⊢
-  obtain ⟨ok, guard1, rest⟩ := Option.bind_eq_some_iff.mp found
-  obtain ⟨z, word, rest⟩ := Option.bind_eq_some_iff.mp rest
-  obtain ⟨_, check, eq⟩ := Option.bind_eq_some_iff.mp rest
-  cases Option.some.inj eq
-  refine ⟨?_, ?_, x, rfl, of_guard_some check, ?_⟩
-  · split at word
-    · obtain ⟨_, _, saved⟩ := Option.bind_eq_some_iff.mp word
-      exact (saved_at saved).1
-    · obtain ⟨_, _, word⟩ := Option.bind_eq_some_iff.mp word
-      obtain ⟨_, guard2, word⟩ := Option.bind_eq_some_iff.mp word
-      obtain ⟨_, _, word⟩ := Option.bind_eq_some_iff.mp word
-      cases Option.some.inj word
-      exact (Option.some.inj (eq_of_beq (of_guard_some guard2))).symm
-  · split <;> rename_i cond
-    · rw [if_pos cond] at word
-      obtain ⟨_, _, saved⟩ := Option.bind_eq_some_iff.mp word
-      exact (saved_at saved).2.1
-    · rw [if_neg cond] at word
-      obtain ⟨_, view, word⟩ := Option.bind_eq_some_iff.mp word
-      obtain ⟨_, _, word⟩ := Option.bind_eq_some_iff.mp word
-      obtain ⟨_, _, word⟩ := Option.bind_eq_some_iff.mp word
-      cases Option.some.inj word
-      exact view
-  · intro y yes
-    exact Option.bind_eq_some_iff.mpr ⟨ok, guard1, Option.bind_eq_some_iff.mpr
-      ⟨_, word, Option.bind_eq_some_iff.mpr ⟨(), by simp [yes], rfl⟩⟩⟩
+  cases empty : path.isEmpty with
+  | true =>
+    cases saved : EntriesWord.saved σ (some p) none (some root) cap with
+    | none => simp [RangeSource.numberAtMap, empty, saved] at found
+    | some z =>
+      obtain ⟨map, held, _⟩ := saved_at saved
+      simp [RangeSource.numberAtMap, empty, saved, Option.bind_eq_some_iff] at found
+      have eq : z = w := by grind
+      subst z
+      refine ⟨map, by simp [empty, held], x, rfl, by grind, ?_⟩
+      intro y good
+      simp [RangeSource.numberAtMap, empty, saved, good, Option.bind_eq_some_iff]
+      grind
+  | false =>
+    cases view : EntriesWord.ofView σ u cap path with
+    | none => simp [RangeSource.numberAtMap, empty, view] at found
+    | some z =>
+      simp [RangeSource.numberAtMap, empty, view, Option.bind_eq_some_iff] at found
+      have eq : z = w := by grind
+      subst z
+      refine ⟨by grind, by simp [empty, view], x, rfl, by grind, ?_⟩
+      intro y good
+      simp [RangeSource.numberAtMap, empty, view, good, Option.bind_eq_some_iff]
+      grind
 
 private theorem unique {p' : Place} {root' : σ.Ty} {a b : Option Owned} {z : EntriesWord}
     (first : src.numberAtMap σ (some p) none (some cap) ty (some root) a path = some w)
@@ -93,8 +90,8 @@ private theorem unique {p' : Place} {root' : σ.Ty} {a b : Option Owned} {z : En
   have one := (candidate first).2.1
   have two := (candidate other).2.1
   split at one
-  · next e => rw [if_pos e] at two; exact held_inj (two.trans one.symm)
-  · next e => rw [if_neg e] at two; exact Option.some.inj (two.symm.trans one)
+  · next e => rw [ite_eq_left e] at two; exact held_inj (two.trans one.symm)
+  · next e => rw [ite_eq_right e] at two; exact Option.some.inj (two.symm.trans one)
 
 /-- Direct and wildcard hits also occur in the recursive search. -/
 private theorem witness (laws : StateLaws σ) {a : Owned}
@@ -162,5 +159,87 @@ theorem owned_number (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : T
         exact unique hit ok
     rw [same]
     rfl
+
+private def holds (s : Store) (h : Held) (w : EntriesWord) : Bool :=
+  w.held == h && (ownedAt s w.map).any w.inMap
+
+private theorem stored (tables : TablesKept s t h) (ok : holds s h w = true) : holds t h w = true := by
+  obtain ⟨same, old⟩ := Bool.and_eq_true_iff.mp ok
+  obtain ⟨x, here, valid⟩ := (Option.any_eq_true _ _).mp old
+  have fixed := tables w (eq_of_beq same) x here valid
+  unfold Place.below at fixed
+  rw [ownedAt_suffix] at fixed
+  obtain ⟨y, there, table⟩ := Option.bind_eq_some_iff.mp fixed
+  exact Bool.and_eq_true_iff.mpr ⟨same, (Option.any_eq_true _ _).mpr ⟨y, there, inMap_iff.mpr table⟩⟩
+
+/-- The physical test also identifies a projected parent as a range. -/
+theorem physical (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : TablesKept s t h)
+    {projected empty : Bool} {par : Held} {q : Place}
+    (ok : numberAt σ s projected empty par ty h q p = true) :
+    p.covers q = true ∧ (projected = true → ∃ b es ks, par = .range b es ks) ∧
+      numberAt σ t projected empty par ty h q p = true := by
+  unfold numberAt at ok ⊢
+  simp only [Bool.and_eq_true] at ok ⊢
+  obtain ⟨⟨shape, above⟩, ok⟩ := ok
+  refine ⟨above, ?_, ⟨shape, above⟩, ?_⟩
+  · rintro rfl
+    obtain ⟨_, saved, _⟩ := (Option.any_eq_true _ _).mp ok
+    exact (saved_at saved).2.2 par rfl
+  cases projected with
+  | true =>
+    obtain ⟨u, saved, good⟩ := (Option.any_eq_true _ _).mp ok
+    exact (Option.any_eq_true _ _).mpr ⟨u, saved, stored tables good⟩
+  | false =>
+    rcases Bool.or_eq_true_iff.mp ok with direct | below
+    · obtain ⟨u, saved, good⟩ := (Option.any_eq_true _ _).mp direct
+      exact Bool.or_eq_true_iff.mpr (.inl ((Option.any_eq_true _ _).mpr ⟨u, saved, stored tables good⟩))
+    refine Bool.or_eq_true_iff.mpr (.inr ?_)
+    cases ty with
+    | none => cases below
+    | some base =>
+    cases here : ownedAt s p with
+    | none => simp [here] at below
+    | some a =>
+    rw [here] at below
+    obtain ⟨⟨r, x, el⟩, mem, hit⟩ := List.any_eq_true.mp below
+    obtain ⟨u, saved, good⟩ := (Option.any_eq_true _ _).mp hit
+    have map := (saved_at saved).1
+    have atMap : ownedAt s u.map = some x := by
+      rw [map, owned_below here]
+      exact (valuesBelow_tags mem).1
+    obtain ⟨same, valid⟩ := Bool.and_eq_true_iff.mp good
+    rw [atMap] at valid
+    obtain ⟨b, y, there, listed, _, _⟩ :=
+      member laws heads tables (eq_of_beq same) map here mem valid
+    rw [there]
+    exact List.any_eq_true.mpr ⟨(r, y, el), listed, (Option.any_eq_true _ _).mpr
+      ⟨u, saved, stored tables good⟩⟩
+
+/-- A projected capture has one part per place even when a place is vacant. -/
+private theorem projected_number {par : Held} {es : List Place} :
+    src.numberUnder σ (some p) (some par) (some cap) ty (some root) (some (projectRange s es)) path pre =
+    src.numberUnder σ (some p) (some par) (some cap) ty (some root) (some (projectRange t es)) path pre := by
+  cases ty <;> cases path <;>
+    simp [RangeSource.numberUnder, RangeSource.numberFor, RangeSource.numberAtMap, projectRange_count]
+
+theorem recompute (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : TablesKept s t h)
+    {par : Held} {memo : List (String × Option Held)}
+    (parentAt : parentIn memo src.projection p = some par)
+    (range : src.projection.isSome = true → ∃ b es ks, par = .range b es ks)
+    (held : w.held = h)
+    (found : src.number σ (some p) (src.projection.bind (contentIn memo)) (some cap) ty (some root)
+      (src.stored (some p) (some par) s) path pre = some w) :
+    src.number σ (some p) (src.projection.bind (contentIn memo)) (some cap) ty (some root)
+      (src.stored (some p) (some par) t) path pre = some w := by
+  cases proj : src.projection with
+  | none =>
+    simp only [RangeSource.number, RangeSource.stored, proj, Option.bind_none, Option.bind_some] at found ⊢
+    exact owned_number laws heads tables held found
+  | some name =>
+    obtain ⟨b, es, ks, rfl⟩ := range (by simp [proj])
+    simp only [parentIn, proj] at parentAt
+    simp only [RangeSource.number, RangeSource.stored, proj, Option.bind_some, parentAt, captureContents] at found ⊢
+    rw [projected_number (t := s)]
+    exact found
 
 end Kernel.WaysKept.MapPaths
