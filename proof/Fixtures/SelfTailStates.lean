@@ -100,8 +100,9 @@ private def terminalWrite : Bool := Id.run do
   let [(ref, _)] := callWrites (sourceStateSettingOf d) info here.canon | return false
   let atCall := fun (x : ExitPoint (sourceStateSettingOf d)) => SPt.of x.arrive.src == p
   let [x] := c.exits.filter atCall | return false
-  let stripped := { c with exits := c.exits.map fun e =>
-    if atCall e then { e with arrive := { e.arrive with writes := [] } } else e }
+  let strip := fun (e : ExitPoint (sourceStateSettingOf d)) =>
+    if atCall e then { e with arrive := { e.arrive with writes := [] } } else e
+  let stripped := { c with exits := c.exits.map strip }
   return x.arrive.result == some info.result &&
     x.arrive.writes.any (fun (v, r) => v == info.writeName 0 && here.canon r == ref) &&
     (unformedCalls c states).isEmpty && unformedCalls stripped states == [(p, "fill")]
@@ -125,8 +126,8 @@ private def turn (lastArg : String) : String := textOf (
 
 #eval expectNone "return through the exchanged reference" (CallForms.checkEnd (turn "a") [] 7)
 
-private def exchangeTrace (omit : Bool) : Bool := Id.run do
-  let some l := CallForms.link (turn (if omit then "b" else "a")) | return false
+private def exchangeTrace (omitFirst : Bool) : Bool := Id.run do
+  let some l := CallForms.link (turn (if omitFirst then "b" else "a")) | return false
   let ms := picked l.code (CallForms.answering []) 100 (Machine.start l.code)
   let x := Place.binding ([], 0) (binderName "x" [0])
   let y := Place.binding ([], 0) (binderName "y" [1])
@@ -146,7 +147,7 @@ private def exchangeTrace (omit : Bool) : Bool := Id.run do
       match st.frames with
       | [f, caller] =>
         f.act == ([], 2) && caller.act == ([], 0) && st.pending.isEmpty &&
-          selects m new y && selects m other (if omit then y else x) &&
+          selects m new y && selects m other (if omitFirst then y else x) &&
           !refValid m.trace old && (m.store.root? old).isNone &&
           m.store.get? x == some (.owned (CallForms.codeV 3)) &&
           m.store.get? y == some (.owned (CallForms.codeV 7)) &&
