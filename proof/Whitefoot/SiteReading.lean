@@ -407,8 +407,8 @@ def declares (p : SPos) (k : AccessKind) : List (FootAccess SitePlace) :=
 
 /-- Borrowing the scrutinee alone does not read its tag. Dispatch does. -/
 def dispatchTag (p : SPos) (entry : Bool) (kids : List Tree) : List (FootAccess SitePlace) :=
-  match (kids.find? (·.prod == "expr")).map (·.kids) with
-  | some [.node "atom" [.node "borrow_expr" [_, t]]] => c.placeAccess p entry .read t
+  match (kids.find? (·.prod == "expr")).map Tree.kids with
+  | some [Tree.node "atom" [Tree.node "borrow_expr" [_, t]]] => c.placeAccess p entry .read t
   | _ => []
 
 /-- Each arm writes only its own scoped bindings. -/
