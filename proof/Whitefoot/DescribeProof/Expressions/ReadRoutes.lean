@@ -305,8 +305,8 @@ def entered (st : State σ) (routes : State.RouteTable) : String × RefTarget �
 
 theorem readTargets_eq (st : State σ) (ref : String) :
     st.readTargets ref = ((st.nodes.foldr (originStep st) ([], [])).1.lookup (st.canon ref)).bind fun selected =>
-      let sel : RefSelection := { root := selected.source,
-        joins := ((st.nodes.foldr (originStep st) ([], [])).2.foldl reachStep ([selected.source], [])).2.reverse }
+      let sel : RefSelection :=
+        { root := selected.source, joins := ((st.nodes.foldr (originStep st) ([], [])).2.foldl reachStep ([selected.source], [])).2.reverse }
       let ts := selected.conditions.flatMap (storedTargets st)
       some (sel, ts.filter (entered st (st.routeTable sel ts))) := rfl
 
@@ -606,7 +606,8 @@ theorem Entries.step (well : st.WellFormed = true) {n : SNode σ} {l : List (SNo
           obtain ⟨k, has, atK⟩ := kept e mem (by rw [List.isEmpty_iff.1 empty]; rfl)
           rw [show e.2.1 = j by simpa using same, took] at atK
           cases atK
-          exact Bool.or_eq_true.2 (.inr (List.any_eq_true.2 ⟨e, listed, List.contains_iff_mem.2 has⟩))
+          rw [Bool.or_eq_true]
+          exact .inr (List.any_eq_true.2 ⟨e, listed, List.contains_iff_mem.2 has⟩)
       dsimp only
       rw [keeps, own y read, found]
       rfl
@@ -700,7 +701,8 @@ private theorem avoids_exclusions {st : State σ} {v : SValuation}
   obtain ⟨⟨g, j, ins⟩, listed, hc⟩ := List.mem_flatMap.1 hc
   obtain ⟨w, hw, rfl⟩ := List.mem_map.1 hc
   have pair : (w.join == j && !ins.contains w.input) = true := (List.mem_filter.1 hw).2
-  obtain ⟨same, missing⟩ := Bool.and_eq_true.1 pair
+  rw [Bool.and_eq_true] at pair
+  obtain ⟨same, missing⟩ := pair
   have guardHeld : v.holds g = true := holds_iff.2 fun u hu =>
     holds_iff.1 held u (List.mem_cons_of_mem _ hu)
   obtain ⟨i, hi, took⟩ := chooses _ listed guardHeld
@@ -737,7 +739,8 @@ private theorem reached_keep {v : SValuation} {table : State.RouteTable} {x : St
     rw [found]
     refine ⟨cs.filter (fun c => ds.any fun d => d.all c.contains && c.all d.contains), by simp, ?_⟩
     exact fun c hc => safe c (List.mem_filter.1 hc).1
-  · exact ⟨cs, by simp [List.lookup_cons, same, found], safe⟩
+  · have ne : (x == y) = false := by simpa using same
+    exact ⟨cs, by rw [List.lookup_cons, ne]; exact found, safe⟩
 
 private theorem reached_add {v : SValuation} {ds : List Cond} (safe : Avoids v ds)
     (table : State.RouteTable) (x : String) : ReachedBy v (State.addRoute table x ds) x := by
@@ -755,9 +758,10 @@ private theorem reached_add {v : SValuation} {ds : List Cond} (safe : Avoids v d
     refine ⟨old.filter (fun c => ds.any fun d => d.all c.contains && c.all d.contains), by simp, ?_⟩
     intro c hc held
     obtain ⟨d, hd, both⟩ := List.any_eq_true.1 (List.mem_filter.1 hc).2
+    rw [Bool.and_eq_true] at both
     apply safe d hd
     exact holds_iff.2 fun w hw => holds_iff.1 held w
-      (List.contains_iff_mem.1 (List.all_eq_true.1 (Bool.and_eq_true.1 both).1 w hw))
+      (List.contains_iff_mem.1 (List.all_eq_true.1 both.1 w hw))
 
 private def sendRoute (j : String) (cs : List Cond) (t : State.RouteTable) (edge : Nat × String) :=
   State.addRoute t edge.2 (State.specializeRoute ⟨j, edge.1⟩ cs)
@@ -777,13 +781,14 @@ private theorem send_taken {v : SValuation} {j : String} {i : Nat} {cs : List Co
     rw [List.lookup_cons] at h
     cases eq : i == k with
     | true =>
-      rw [eq, ite_eq_left rfl] at h
-      cases h
+      rw [eq] at h
+      have zy : z = y := Option.some.inj h
+      subst y
       have same : i = k := by simpa using eq
       subst k
       exact send_keep j cs es _ (reached_add (avoids_edge (w := ⟨j, i⟩) safe took) t z)
     | false =>
-      rw [eq, ite_eq_right Bool.false_ne_true] at h
+      rw [eq] at h
       exact send_taken safe took es _ h
 
 private theorem route_follow {v : SValuation} {o : String} :
@@ -822,7 +827,7 @@ private theorem route_allows {st : State σ} {v : SValuation} {s : RefSelection}
     unfold State.routeTable
     refine route_follow s.joins _ s.root ?_ origin
     unfold ReachedBy
-    rw [List.lookup_cons, beq_self_eq_true, ite_eq_left rfl]
+    rw [List.lookup_cons, beq_self_eq_true]
     exact ⟨_, rfl, avoids_exclusions chooses _⟩
   obtain ⟨cs, found, safe⟩ := reached
   unfold State.routeAllows
