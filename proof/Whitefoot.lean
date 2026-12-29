@@ -1895,6 +1895,7 @@ import Whitefoot.DescribeProof.Forms.Returning.ListRows
 import Whitefoot.DescribeProof.Forms.Returning.SecondApart
 import Whitefoot.DescribeProof.Forms.Returning.SecondCalls
 import Whitefoot.DescribeProof.Forms.Returning.SecondEdges
+import Whitefoot.DescribeProof.Forms.Returning.SecondGroup
 import Whitefoot.DescribeProof.Forms.Returning.SecondKinds
 import Whitefoot.DescribeProof.Forms.Returning.SecondMatch
 import Whitefoot.DescribeProof.Forms.Returning.SecondRow
