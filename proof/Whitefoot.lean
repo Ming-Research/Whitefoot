@@ -1523,6 +1523,7 @@ import Whitefoot.EntryRegions
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
 import Whitefoot.ConcurrencyProof.StandingFrames
+import Whitefoot.ConcurrencyProof.WaitOrigins
 import Whitefoot.ConcurrencyProof.FlowRows
 import Whitefoot.ReferenceLedgerProof
 import Whitefoot.StatementCover
@@ -2075,4 +2076,3 @@ file only imports its modules; each module's header says what it holds.
 `Whitefoot/coverage.txt` lists what each part covers, and `lake exe theorems`
 says which statements are proved.
 -/
-import Whitefoot.ConcurrencyProof.WaitOrigins
