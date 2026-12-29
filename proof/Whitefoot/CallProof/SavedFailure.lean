@@ -179,10 +179,11 @@ theorem returnPathOrFirst {holds : Machine P → StepSource → Machine P → Pr
       cases Option.some.inj (first.symm.trans step)
       exact ok
     | cons lead pre =>
-      obtain ⟨rfl, eq⟩ := List.cons.inj eq
-      obtain ⟨middle, first', prefix⟩ := before.uncons
+      obtain ⟨same, eq⟩ := List.cons.inj eq
+      subst lead
+      obtain ⟨middle, first', prior⟩ := before.uncons
       cases Option.some.inj (first.symm.trans first')
-      exact rest pre src post u v eq prefix step after
+      exact rest pre src post u v eq prior step after
   induction path with
   | nil a =>
     left
@@ -190,10 +191,10 @@ theorem returnPathOrFirst {holds : Machine P → StepSource → Machine P → Pr
     cases pre <;> cases eq
   | cons a b d src tail first rest ih =>
     by_cases ok : holds a src b
-    · rcases ih with all | ⟨pre, next, post, u, v, eq, prefix, all, step, fails, suffix⟩
+    · rcases ih with all | ⟨pre, next, post, u, v, eq, prior, all, step, fails, suffix⟩
       · exact .inl (extend first ok all)
       · exact .inr ⟨src :: pre, next, post, u, v, congrArg (List.cons src) eq,
-          .cons a b u src pre first prefix, extend first ok all, step, fails, suffix⟩
+          .cons a b u src pre first prior, extend first ok all, step, fails, suffix⟩
     · exact .inr ⟨[], src, tail, a, b, rfl, .nil a, by
           intro pre label post u v eq
           cases pre <;> cases eq, first, ok, rest⟩
@@ -636,6 +637,42 @@ theorem savedFailureAtContinuation {f : Frame P} {name : String} {next : P} {v :
   exact (along (Inv := fun u => Reaches c env (Machine.start c) u ∧ AtSink s x f next u)
     (fun _ _ _ h step early => ⟨h.1.tail step, (sink_step h.1 h.2 step early).2⟩)
     path before ⟨reach, atNext⟩).2
+
+/-- Cut an arbitrary execution before the first ordinary row at this
+continuation. If that row has yet to run, the entire prefix is isolated. -/
+theorem savedFailureUntilNextRow {f : Frame P} {name : String} {next : P} {v : Owned}
+    {sources : List StepSource} (root : q.root = .binding f.act name)
+    (reach : Reaches c env (Machine.start c) m) (atNext : AtSink s x f next m)
+    (stored : m.store.get? q = some (.owned v))
+    (releases : ∀ y, m.strand? s = some y → ∀ p walk, .release p walk ∈ y.pending → p.overlaps q = false)
+    (values : StartArgsAreValues c)
+    (rows : ∀ u, Reaches c env (Machine.start c) u → RowsStayLocalIn c env u)
+    (path : Confluence.Path (stepAt c env) m sources n) :
+    (ResultUntouched c env m sources n q ∧ n.store.get? q = some (.owned v) ∧ AtSink s x f next n) ∨
+      ∃ pre post u w y, sources = pre ++ .strand s :: post ∧
+        Confluence.Path (stepAt c env) m pre u ∧ ResultUntouched c env m pre u q ∧
+        u.store.get? q = some (.owned v) ∧ AtSink s x f next u ∧ u.strand? s = some y ∧ y.pending = [] ∧
+        stepAt c env u (.strand s) = some w ∧ Confluence.Path (stepAt c env) w post n := by
+  rcases returnPathOrFirst (holds := BeforeReturnRow s) path with
+    all | ⟨pre, src, post, u, w, splitAt, prior, all, step, fails, after⟩
+  · exact .inl (savedFailureAtContinuation root reach atNext stored releases values rows path all)
+  · have own : src = .strand s := by
+      by_contra other
+      exact fails (fun h => (other h).elim)
+    subst src
+    obtain ⟨kept, held, nextAt⟩ := savedFailureAtContinuation root reach atNext stored releases values rows prior all
+    obtain ⟨y, here, _, _, _, _⟩ := nextAt
+    have empty : y.pending = [] := by
+      cases h : y.pending with
+      | nil => rfl
+      | cons job rest =>
+        exfalso
+        apply fails
+        intro _
+        simp [here, h]
+    exact .inr ⟨pre, post, u, w, y, splitAt, prior, kept, held, nextAt, here, empty, step, after⟩
+
+#print axioms savedFailureUntilNextRow
 
 /-- A failure saved before a whole-statement join is still its original
 value when the join continues at its return row. -/
