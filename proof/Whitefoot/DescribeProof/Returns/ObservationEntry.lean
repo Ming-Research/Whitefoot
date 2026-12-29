@@ -51,9 +51,9 @@ theorem observation_entry {g : SourceFn} {body : Body R.BodyTy}
   exact ordinary_entry_cut (ViewsProof.clauses h.ownership.views.agree.program).rows
     h.ownership.views.rows K.code ha atFn ne member res nd listed held read
 
+include h covered free so in
 /-- Every ordinary observation is compared in the two old contents,
 except for auxiliary words reached beside a measure cut. -/
-include h covered free so in
 theorem ordinary_observation {g : SourceFn} {body : Body R.BodyTy}
     (hg : g ∈ (R.source src).fns) (name : (SPt.of b.g.point).fn = g.name) (row : FnRow R w src g body)
     {v : SValuation} {r ver : String} {d : FormalReads} {ty : (R.setting src).Ty}
