@@ -714,6 +714,7 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
   have discard : Fits R z st.reach (discardedResultPlace f.act) := by
     refine .inr (.inl ⟨ownAct, .inl ?_⟩)
     change (!("%spawn-result".startsWith copyPrefix)) = true
+    rw [Bool.not_eq_true', Bool.eq_false_iff, String.startsWith_string_iff]
     decide
   cases ctl
   case goto next =>
