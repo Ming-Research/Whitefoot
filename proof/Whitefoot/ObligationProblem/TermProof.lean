@@ -1543,17 +1543,22 @@ theorem madeTr_holds (laws : StateLaws σ) (R : Reading E C f I) :
         split at h
         · cases pure_ok h
           exact base
-        · obtain ⟨b, hb, h⟩ := bind_ok h
-          cases pure_ok h
-          intro l hl
-          rcases List.mem_append.1 hl with hl | hl
-          · exact base l hl
-          · rw [List.mem_singleton.1 hl, holds_isOne]
-            split at hb
-            · next y hy =>
+        · split at h
+          · next y hy =>
+            obtain ⟨b, hb, h⟩ := bind_ok h
+            cases pure_ok h
+            intro l hl
+            rcases List.mem_append.1 hl with hl | hl
+            · exact base l hl
+            · rw [List.mem_singleton.1 hl, holds_isOne]
               obtain ⟨rfl, ne⟩ := checkedSource_some hy
               exact (R.selected ne hrd h2).1 b hb
-            · rw [R.measured hb (hw w h2).1, h3]
+          · obtain ⟨b, hb, h⟩ := bind_ok h
+            cases pure_ok h
+            intro l hl
+            rcases List.mem_append.1 hl with hl | hl
+            · exact base l hl
+            · rw [List.mem_singleton.1 hl, holds_isOne, R.measured hb (hw w h2).1, h3]
               rfl
   | .lit .., _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl
   | .flt .., _, _, h, _, _, _ => by unfold madeTr at h; cases h; intro l hl; cases hl
