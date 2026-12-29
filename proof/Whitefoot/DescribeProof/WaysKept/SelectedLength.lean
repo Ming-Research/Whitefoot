@@ -29,8 +29,8 @@ theorem target_moves_with_tables {st : State σ} {v : SValuation} {s t : Store} 
     rw [eq] at at_ ⊢
     refine target_moves_from (fun u g path q source => selected u g path q ?_) owned rfl at_
     cases source with
-    | root p ver u par a b c d e => exact .root p ver u par a b c d e
-    | element x below u par a b c => exact .element x below u par a b c
+    | root _ _ _ _ a b c d e => exact .root _ _ _ _ a b c d e
+    | element _ _ _ _ a b c => exact .element _ _ _ _ a b c
   | ref q ks =>
   cases hp : v.place r.root with
   | none => simp [targetAt, hp] at at_
