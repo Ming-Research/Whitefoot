@@ -99,10 +99,11 @@ private theorem set_back (h : Checked pi.stmt) (is : pi.stmt.prod = "set_stmt") 
       · obtain ⟨own, atom⟩ := operands_own R S a ha
         exact own_operand R own atom
       · rw [is] at bad
-        exact (by decide : "set_stmt" ≠ "let_stmt") bad
+        exact False.elim ((by decide : "set_stmt" ≠ "let_stmt") bad)
     have atoms : HeldAtoms m.held := fun x hx => ⟨(held x hx).1, (held x hx).2.1⟩
     rw [← plain] at d moves is
-    exact ⟨m, second_back (s0 := pi.stmt) (root_of d) atoms moves (by intro bad; rw [is] at bad; exact (by decide : "set_stmt" ≠ "let_stmt") bad),
+    exact ⟨m, second_back (s0 := pi.stmt) (root_of d) atoms moves
+      (fun bad => False.elim ((by decide : "set_stmt" ≠ "let_stmt") (is.symm.trans bad))),
       same_target (s0 := pi.stmt) (root_of d) moves⟩
 
 
