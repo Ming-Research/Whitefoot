@@ -11,7 +11,7 @@ namespace ReferenceDelivery
 
 open FrameReach
 
-abbrev Stack (st : Strand SourcePt) := (keys st).map Prod.fst
+abbrev Stack (st : Strand SourcePt) := (FrameReach.keys st).map Prod.fst
 
 /-- There may be siblings between the writer and the recipient. -/
 inductive Above (a b : ActId) : List ActId → Prop
@@ -96,7 +96,7 @@ theorem Waiting.of_birth {f : Frame SourcePt} {fs : List (Frame SourcePt)}
     refine ⟨{ Launch.tick st with mode := .joining ids cells next }, parent, empty,
       List.contains_iff_mem.mpr (List.mem_of_getElem? atIndex), ?_⟩
     change d.recipient ∈ Stack st
-    unfold Stack keys
+    unfold Stack FrameReach.keys
     rw [receiver, frames]
     exact List.mem_cons_self
   · rename_i choice
@@ -104,10 +104,34 @@ theorem Waiting.of_birth {f : Frame SourcePt} {fs : List (Frame SourcePt)}
     obtain ⟨pre, rest, eq⟩ := List.append_of_mem (List.mem_of_getElem? atIndex)
     have above : Above (f.origin ++ [k], 0) d.recipient
         (Stack { Launch.tick st with frames := group ++ { f with point := next } :: fs }) := by
-      simp only [Stack, keys, eq, List.map_append, List.map_cons, List.append_assoc,
-        List.cons_append, key, Launch.childFrame, receiver]
+      simp only [Stack, FrameReach.keys, eq, List.map_append, List.map_cons, List.append_assoc,
+        List.cons_append, FrameReach.key, Launch.childFrame, receiver]
       exact (Above.here (List.mem_append_right _ List.mem_cons_self)).push _
     exact ⟨_, _, parent, above.both.1, by rw [ite_eq_right choice]; exact above⟩
+
+/-- Identify the outstanding delivery and its blocker from the same launch. -/
+theorem Waiting.at_entry {L : Ledger} {t : Strand SourcePt} {f : Frame SourcePt}
+    {fs : List (Frame SourcePt)} {store : Store} {evs : List RowEvent}
+    {es : Launch.Entries SourcePt} {cells : List Cell} {next : SourcePt}
+    {j : Nat} {e : SourcePt × Launch.Args} (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs (.overlap es cells next))
+    (step : stepBy c env m t.id = some n) (live : n.ended = none) (entry : es[j]? = some e)
+    {site : SourceSite} (here : c.code.siteAt f.point = some site)
+    {fn : SourceFn} (found : c.code.base.source.fn? site.fn = some fn)
+    {member : SoloMember} (source : site.solo[if site.form == .run then j else 0]? = some member)
+    {r : String} (writes : r ∈ (FnReads.of c.code.base.params c.code.base.source fn).outputs member) :
+    let a : ActId := (f.origin ++ [(m.counts f.origin).started + j], 0)
+    let taken := env.overlap f.origin (m.counts f.origin).sites
+    let d : ReferenceDelivery := ⟨⟨f.origin, (m.counts f.origin).sites, j, taken⟩, f.act,
+      (FnReads.of c.code.base.params c.code.base.source fn).outputs member⟩
+    (L.step c.code m (.strand t.id) n).owed a = some d ∧ ∃ u, Waiting n a d u := by
+  obtain ⟨position, _, _, _, due⟩ := Ledger.atLaunchEntry past run step live entry here found source
+  dsimp only
+  constructor
+  · rw [due, ite_eq_right]
+    intro empty
+    simp [List.isEmpty_iff.mp empty] at writes
+  · exact Waiting.of_birth position run.frames run.empty rfl
 
 /-- Stepping another strand, calling, or running an inner group cannot
 free the recipient while the writer's frame is still present. -/
@@ -135,7 +159,7 @@ theorem Waiting.step (h : Waiting m a d u) (reach : Reaches c env (Machine.start
     exact ⟨parent, kept, empty, by rw [sameId]; exact joins, has⟩
   | false =>
     simp only [choice, Bool.false_eq_true, ↓reduceIte] at held
-    rcases record reach step get with same | ⟨_, _, _, _, found, move⟩
+    rcases FrameReach.record reach step get with same | ⟨_, _, _, _, found, move⟩
     · cases Option.some.inj (look.symm.trans same)
       exact held
     · cases Option.some.inj (look.symm.trans found)
@@ -165,8 +189,8 @@ theorem Waiting.not_running (h : Waiting m a d u) (reach : Reaches c env (Machin
       | cons g fs =>
         simp only [frames, List.head?_cons, Option.some.injEq] at running
         subst g
-        have stack : Stack x = d.recipient :: (fs.map key).map Prod.fst := by
-          simp only [Stack, keys, frames, List.map_cons, key, same]
+        have stack : Stack x = d.recipient :: (fs.map FrameReach.key).map Prod.fst := by
+          simp only [Stack, FrameReach.keys, frames, List.map_cons, FrameReach.key, same]
         have mem := List.mem_of_find?_eq_some found
         have first : d.recipient ∈ Stack x := by rw [stack]; exact List.mem_cons_self
         split at held
@@ -181,9 +205,17 @@ theorem Waiting.not_running (h : Waiting m a d u) (reach : Reaches c env (Machin
           exact (List.nodup_cons.mp nd).1 held.lower
     · cases running
 
+/-- The exclusion applies to an observed launch even on a terminal machine. -/
+theorem Waiting.not_launching (h : Waiting m a d u) {f : Frame SourcePt}
+    (launch : LaunchingAt c env m f) : f.act ≠ d.recipient := by
+  obtain ⟨t, _, _, _, found, empty, mode, ⟨fs, frames⟩, _⟩ := launch.site
+  exact h.not_running launch.reached (src := .strand t.id)
+    (by simp [rowFrame?, found, empty, mode, frames])
+
 end ReferenceDelivery
 
 #print axioms ReferenceDelivery.Waiting.of_birth
+#print axioms ReferenceDelivery.Waiting.at_entry
 #print axioms ReferenceDelivery.Waiting.step
 #print axioms ReferenceDelivery.Waiting.not_running
 
