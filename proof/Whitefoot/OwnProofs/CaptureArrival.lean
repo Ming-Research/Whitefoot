@@ -1,6 +1,6 @@
 import Whitefoot.OwnProofs.CaptureRenewal
 import Whitefoot.OwnProofs.RowBinding
-import Whitefoot.OwnProofs.RowBoundary
+import Whitefoot.OwnProofs.EntryKeySets
 import Whitefoot.OwnProofs.RowLastBinding
 import Whitefoot.OwnProofs.CallEntry
 
@@ -246,6 +246,103 @@ theorem formed_choice_at_boundary {C P : Type} [Code C P] (d : RowContext C P Ty
     (RowAccess.sourceAt_parts source).2.2 pick roots witness.1
   exact ⟨p, sel, l, written, origin, pick,
     selection_at_boundary d (RowPrefix.step x.path x.advance) cut mem valid records free formed⟩
+
+section Event
+
+variable {C P : Type} [Code C P]
+
+/-- The last write in this event determines the origin. All its ordinary
+binders project from the same choices at the preceding cut. -/
+inductive EventOrigin (d : RowDone C P Ty) (pre : List (Ev Ty)) (e : Ev Ty)
+    (prior : Holder Ty → Loc Ty → Prop) (h : Holder Ty) : Loc Ty → Prop where
+  | kept {l} : h ∈ (d.captures pre).input.holders → prior h l → EventOrigin d pre e prior h l
+  | atomic : h.name ∈ e.begun → EventOrigin d pre e prior h (.path ⟨.state h.name, []⟩)
+  | formed {l p i ts support} (x : RowAccess d.toRowRun) :
+      e.boundRefs[i]? = some h.name → x.sourceAt pre e i h.name ts support →
+      e.formedPlace d.context h.name = some p →
+      RowBinding.FromPath prior d.context (d.captures pre).input p l →
+      EventOrigin d pre e prior h l
+
+theorem event_selections (d : RowDone C P Ty)
+    {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {past later : List RowEvent}
+    {tracks : Holder Ty → Loc Ty → Prop} {G : TargetMap}
+    (split : d.node.evs = pre ++ e :: post)
+    (cut : d.boundary pre s past) (after : d.boundary (pre ++ [e]) u later)
+    (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
+      (d.captures pre).input = true)
+    (choices : RowBinding.Choices tracks d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s)
+      d.f.act G (d.captures pre).input)
+    (start : ∀ h ∈ (d.captures pre).input.holders, h.invalid = none →
+      ∃ w, RowSelected d.toRowRun h s past w ∧ tracks h w.loc) :
+    ∀ h ∈ (d.captures (pre ++ [e])).input.holders, h.invalid = none →
+      ∃ w, RowSelected d.toRowRun h u later w ∧ EventOrigin d pre e tracks h w.loc := by
+  intro h mem valid
+  have c0 := (d.toRowRun.position_of_boundary _ _ _ cut).2.1
+  have c1 := (d.toRowRun.position_of_boundary _ _ _ after).2.1
+  have mono := RowShares.accesses_le d.toRowRun pre [e]
+  have total := RowShares.accesses_le d.toRowRun (pre ++ [e]) post
+  rw [show (pre ++ [e]) ++ post = d.node.evs by simp [split], (d.capturePositions d.node.evs).2.1,
+    ← d.toRowRun.access_count] at total
+  obtain ⟨_, _, _, path, _⟩ := id cut
+  obtain ⟨_, _, _, path', _⟩ := id after
+  suffices carries : ∀ tail, later = later ++ tail → ¬ BindsRoot (.binding d.f.act h.name) tail →
+      ∃ w, RowSelected d.toRowRun h u later w ∧ EventOrigin d pre e tracks h w.loc from
+    carries [] (List.append_nil _).symm (by simp [BindsRoot])
+  refine RowBoundary.segment d.toRowRun
+    (Q := fun _ es => ∀ tail, later = es ++ tail → ¬ BindsRoot (.binding d.f.act h.name) tail →
+      ∃ w, RowSelected d.toRowRun h u later w ∧ EventOrigin d pre e tracks h w.loc)
+    path ?_ path' ?_ (by omega) (by omega)
+  · intro tail records free
+    have before := RowBoundary.holder_before d.toRowContext split cut after mem valid records free
+    obtain ⟨w, selected, history⟩ := start h before valid
+    exact ⟨w, selection_at_boundary d.toRowContext path after mem valid records free selected,
+      .kept before history⟩
+  intro x lo hi earlier tail records free
+  by_cases binds : BindsRoot (.binding d.f.act h.name) x.added
+  · obtain ⟨ts, support, record⟩ := id binds
+    rcases d.toRowRun.source_records.2 x _ ts support record with
+      atomic | ⟨pre', e', post', i, name, split', slot, root, source⟩
+    · obtain ⟨_, _, last, begun, root⟩ := atomicBindMatches_root atomic
+      obtain rfl := (Root.binding.inj root).2
+      obtain ⟨n, q, g, _, rfl, _⟩ := Ev.begin_of_begun begun
+      have only := d.toRowRun.atomic_only (Ev.mem_of_getLast? last)
+      have single : pre ++ e :: post = [.atomicBegin n q g] := split.symm.trans only
+      cases pre with
+      | cons a rest => simp at single
+      | nil =>
+        obtain ⟨rfl, rfl⟩ := List.cons.inj single
+        have survives : x.SurvivesTo h := ⟨_, u, later, after, mem, valid, tail, records, free⟩
+        obtain ⟨w, sel⟩ := rowLastBinding C P Ty d x h x.matched survives binds
+        have targets : h.targets = [.path ⟨.state h.name, []⟩] := by
+          rw [(d.capturePositions ([] ++ [Ev.atomicBegin n q g])).2.2.1] at mem
+          exact (RowBegins.begin_holder d.context d.input n q g).1 h mem begun
+        have loc := sel.member
+        rw [targets] at loc
+        refine ⟨w, selection_at_boundary d.toRowContext (RowPrefix.step x.path x.advance)
+          after mem valid records free sel, ?_⟩
+        rw [List.mem_singleton.mp loc]
+        exact .atomic begun
+    · have eq : h.name = name := by simpa using root
+      subst name
+      obtain ⟨lower, index, _⟩ := RowAccess.sourceAt_parts source
+      have within := (List.getElem?_eq_some_iff.mp slot).1
+      obtain ⟨samePre, sameEvent⟩ := RowFormedStep.event_unique d.toRowRun split split'
+        (n := (RowEvent.accesses x.prior).length) (by omega) (by omega) (by omega) (by omega)
+      subst pre'
+      subst e'
+      have member := mem
+      rw [RowShares.input_append] at member
+      obtain ⟨p, sel, l, written, origin, _, selected⟩ :=
+        formed_choice_at_boundary d.toRowContext x split cut after shared choices member slot source
+          (rowFormedPlacesPresent C P Ty d x) after mem valid records free
+      exact ⟨_, selected, .formed x slot source written origin⟩
+  · apply earlier (x.added ++ tail) (records.trans (List.append_assoc _ _ _))
+    rintro ⟨ts, support, record⟩
+    rcases List.mem_append.mp record with here | later'
+    · exact binds ⟨ts, support, here⟩
+    · exact free ⟨ts, support, later'⟩
+
+end Event
 
 theorem converted_member {incoming : Holder Ty} {loc : Loc Ty} {name : String}
     {rb : List String} (k : Nat) (member : loc ∈ incoming.targets)
