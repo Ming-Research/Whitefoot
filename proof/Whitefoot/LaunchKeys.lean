@@ -237,7 +237,7 @@ noncomputable def install {R : Reader} (w : Witness R)
   { withHeaders w src start received env history with
     atLaunch := sourceAs places types (R.started src start received) env history }
 
-private theorem sourceFacts {Q T : Type} (places : Q = SitePlace) (types : T = String)
+private theorem sourceFacts {Q T : Type} [dec : DecidableEq T] (places : Q = SitePlace) (types : T = String)
     (native : Machine SourcePt → Frame SourcePt → TargetMap)
     (view : SourcePt → SiteView Q) (judge : Judges Q)
     (views : HEq view c.code.launchView) (judges : HEq judge c.code.judges)
@@ -246,11 +246,15 @@ private theorem sourceFacts {Q T : Type} (places : Q = SitePlace) (types : T = S
       { sourceAs places types c env history with
         views := view
         targets := fun u g => shared (native u g) ((siteReading c env history).targets u g) } m f := by
+  let canonical : DecidableEq String := inferInstance
+  have transported := sharedFacts native facts
   subst Q T
+  have same : dec = canonical := Subsingleton.elim _ _
+  subst dec
   have hv := eq_of_heq views
   have hj := eq_of_heq judges
   subst view judge
-  exact sharedFacts native facts
+  exact transported
 
 theorem witnessFacts {R : Reader} (w : Witness R)
     (src : SourceProgram) (start : EntryStart) (received : start.Formed)
