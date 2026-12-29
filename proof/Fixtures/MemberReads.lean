@@ -1,6 +1,7 @@
 import Fixtures.ArgumentRuns
 import Fixtures.MemberProbe
 import Whitefoot.CalleeCover
+import Whitefoot.CalleeStatements
 import Fixtures.ConcurrencyPremises
 import Whitefoot.PremiseFormsProof
 import Whitefoot.ConcurrencyProof.Separation
@@ -171,6 +172,39 @@ def broadOperand (r : Root) (kind : AccessKind) : Bool := Id.run do
 #guard checks 0 0 (part (.frozen ([0], 0)) .write) == [true, true, true, true]
 #guard checks 0 1 (part (.frozen ([1], 0)) .read) == [false, true, true, true]
 
+/-- Without launch provenance an arbitrary "cell" could be this
+constant. Its read is covered without any current statement or destination. -/
+example (x : MemberCtx) :
+    let p : Place := ⟨.constant "k", []⟩
+    let pt : SourcePt := { fn := "put", pos := [0] }
+    let m := Machine.startAt pt [] {}
+    let f : Frame SourcePt := { point := pt, act := ([0], 1), origin := [0] }
+    let den := testReading (fun _ => none)
+    CellsApart x (den [] 0) 0 [p] ∧
+    StatementAccessCovered contexts den m [0] [0] (key 0) none (readAt p.root) ∧
+    CalleeAccessCovered contexts m [0] f none (readAt p.root) ∧
+    ¬ contexts.AccumulationTarget p := by
+  refine ⟨?_, accessCovered_of_test rfl, calleeAccessCovered_of_test rfl, ?_⟩
+  · constructor
+    · intro _ _ _ _ _ _ _ impossible
+      cases impossible
+    · intro _ _ _ _ _ _ _ impossible
+      cases impossible
+    · intro _ _ _ _ _ impossible
+      cases impossible
+  · intro target
+    have impossible := target.mutable_root
+    cases impossible
+
+#print axioms StatementAccessCovered.read
+#print axioms OperandTold.read
+#print axioms CalleeAccessCovered.read
+#print axioms accessCovered_of_test
+#print axioms statementCovers_of_test
+#print axioms operandCovers_of_test
+#print axioms calleeCovers_of_test
+#print axioms calleeOperandCovers_of_test
+#print axioms SiteCode.AccumulationTarget.mutable_root
 #print axioms Root.immutableB_iff
 #print axioms AccessCovered.notImmutable
 #print axioms AccessCovered.listed

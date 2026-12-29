@@ -7,7 +7,7 @@ import Whitefoot.ContextParts
 A view lists the accesses of all of a member's statements (`MemberCtx.accesses`),
 and so does not say which statement makes an access the machine makes.
 `StatementsCovered` does: each access a member's step makes is of storage of the
-member's own, or is covered by one that the reading tells of the statement being
+member's own, an external immutable read, or covered by one that the reading tells of the statement being
 executed (`SiteCode.tells`), as `FootAccess.Covers` compares the two. An access
 of a member's copy of a cell counts as one of the cell (`Machine.asCell`), so the statement is the same whether the
 site's permission is taken or not. What the reading tells of a cell is told of
@@ -26,7 +26,7 @@ member already stands at the point the member goes on from, so the machine alone
 does not name it.
 
 `StatementsCovered` is no theorem: it is the part of `MemberAccessesCovered` and
-of `ObligationsSound` that #2185 has as its task for a member that is a call, and
+of `ObligationsSound` that #2345 has as its task for a member that is a call, and
 #2144 for the others. `statementCovers_of_test` proves one step's cover from an
 evaluated test.
 -/
@@ -177,21 +177,42 @@ def Machine.standsFor {P : Type} (m : Machine P) (p : Place) : Place :=
 /-- An access as one of the place it is of (`Machine.standsFor`). -/
 def Machine.asCell {P : Type} (m : Machine P) (a : Access) : Access := { a with place := m.standsFor a.place }
 
-/-- Each access that the step of strand `s` from `m` to `m'` makes for member
-`y`, which executes the statement at `pt`, is of storage of `y`'s own, or of
-storage no member of the site owns, and then one told of the statement covers it
-(`FootAccess.Covers`). One told of a cell covers it only in a step that can
-touch a cell, or where it is a write that a called function makes. -/
+/-- After ownership has been checked, an immutable root admits only
+reads [EXEC-2]. A listing can justify an access only at another root. -/
+def ExternalAccess (root : Root) (a : Access) (listed : Prop) : Prop :=
+  if root.immutableB then a.writes = false else listed
+
+theorem ExternalAccess.read {r : Root} {a : Access} {p : Prop} (h : ExternalAccess r a p)
+    (imm : r.immutableB = true) : a.writes = false := by
+  simpa [ExternalAccess, imm] using h
+
+theorem ExternalAccess.listed {r : Root} {a : Access} {p : Prop} (h : ExternalAccess r a p)
+    (writable : r.immutableB = false) : p := by
+  simpa [ExternalAccess, writable] using h
+
+/-- The current statement must account for an external mutable access.
+Even an immutable read must be outside the other members' storage. -/
+def StatementAccessCovered (c : SiteCode) (den : Denotes SitePlace) (m : Machine SourcePt) (y s : StrandId)
+    (k : MemberKey) (pt : Option SourcePt) (a : Access) : Prop :=
+  OwnRoot y (m.standsFor a.place).root ∨
+    (∀ (y' : StrandId) (k' : MemberKey), (y', k') ∈ m.members → k'.origin = k.origin → k'.site = k.site →
+      ¬ OwnRoot y' (m.standsFor a.place).root) ∧
+    ExternalAccess (m.standsFor a.place).root a (
+      ∃ x q, c.ctxOf? m y = some x ∧ pt = some q ∧ ∃ u ∈ c.tells x q,
+        (u.use.cell? = none ∨ u.use.byCall = true ∨ m.atStatement y s = true ∧ c.touches x.f q = true) ∧
+        u.Covers (den k.origin k.site) k.index (m.asCell a))
+
+theorem StatementAccessCovered.read {c den m y s k pt a}
+    (h : StatementAccessCovered c den m y s k pt a) (outside : ¬ OwnRoot y (m.standsFor a.place).root)
+    (imm : (m.standsFor a.place).root.immutableB = true) : a.writes = false :=
+  (h.resolve_left outside).2.read imm
+
+/-- The statement accounts for every program access made for this member. -/
 def StatementCovers (c : SiteCode) (den : Denotes SitePlace) (m m' : Machine SourcePt) (y s : StrandId)
     (k : MemberKey) (pt : Option SourcePt) : Prop :=
   ∀ (i : Nat) (e : Event) (a : Access), m.trace.size ≤ i → m'.trace[i]? = some e → e.kind = .access a →
     m'.objectReleaseAt i = false → y <+: e.origin →
-    OwnRoot y (m.standsFor a.place).root ∨
-      (∀ (y' : StrandId) (k' : MemberKey), (y', k') ∈ m.members → k'.origin = k.origin → k'.site = k.site →
-        ¬ OwnRoot y' (m.standsFor a.place).root) ∧
-      ∃ x q, c.ctxOf? m y = some x ∧ pt = some q ∧ ∃ u ∈ c.tells x q,
-        (u.use.cell? = none ∨ u.use.byCall = true ∨ m.atStatement y s = true ∧ c.touches x.f q = true) ∧
-        u.Covers (den k.origin k.site) k.index (m.asCell a)
+    StatementAccessCovered c den m y s k pt a
 
 /-- The row of an operand, which goes to the value it evaluates to, as a member
 runs it: each binding in the activation it belongs to (`MemberAt.row`). -/
@@ -212,16 +233,22 @@ def SiteCode.operandRow (c : SiteCode) (q : SourcePt) (act : ActId) (pi : PosInf
   | _ => row
 
 /-- Whether the accesses `accs` are each of storage of `y`'s own, where a copy
-counts as its cell, or covered by an access told of the statement at a position
+counts as its cell, an external immutable read, or covered by an access told of the statement at a position
 and of no cell. -/
 def OperandTold (x : MemberCtx) (R : PlaceReading SitePlace) (i : Nat) (m : Machine SourcePt) (own : Root → Prop)
     (p : SPos) (accs : List Access) : Prop :=
   ∀ a ∈ accs, own (m.standsFor a.place).root ∨
-    ∃ u ∈ x.statementAccesses p, u.use.cell? = none ∧ u.Covers R i (m.asCell a)
+    ExternalAccess (m.standsFor a.place).root a
+      (∃ u ∈ x.statementAccesses p, u.use.cell? = none ∧ u.Covers R i (m.asCell a))
+
+theorem OperandTold.read {x R i m own p accs a} (h : OperandTold x R i m own p accs)
+    (mem : a ∈ accs) (outside : ¬ own (m.standsFor a.place).root)
+    (imm : (m.standsFor a.place).root.immutableB = true) : a.writes = false :=
+  ((h a mem).resolve_left outside).read imm
 
 /-- Where strand `s` runs the row of a statement that accumulates a cell by an
 operation next, or keeps a result over its value, each access that evaluates the
-operand beside the cell's value is of storage of `y`'s own or told of no cell. -/
+operand beside the cell's value is of storage of `y`'s own, an external immutable read or told of no cell. -/
 def OperandCovers (c : SiteCode) (den : Denotes SitePlace) (m : Machine SourcePt) (y s : StrandId)
     (k : MemberKey) : Prop :=
   ∀ (q : SourcePt) (x : MemberCtx) (t atom : Tree) (st : Strand SourcePt) (f : Frame SourcePt)
@@ -233,12 +260,12 @@ def OperandCovers (c : SiteCode) (den : Denotes SitePlace) (m : Machine SourcePt
 
 /-- Each access of a member's step, and each that evaluates an operand of an
 accumulating statement, is one the reading tells of the statement
-being executed, or of storage the member owns. `run` says it of an execution,
+being executed, or of storage the member owns, or an external immutable read. `run` says it of an execution,
 whose environment decides which sites are taken, so of members overlapped and in
 order alike; `alone` of a member that runs alone from its launch, as
 `ObligationsSound` runs it, and of each member it lies in.
 
-Owners: #2185 for a member that is a call, #2144 for the others. -/
+Owners: #2345 for a member that is a call, #2144 for the others. -/
 structure StatementsCovered (c : Started SiteCode) (env : Env)
     (den : Machine SourcePt → Frame SourcePt → PlaceReading SitePlace) : Prop where
   run : ∀ (y : StrandId) (k : MemberKey) (m m' : Machine SourcePt) (now : ExecutingStatements) (s : StrandId),
@@ -269,6 +296,7 @@ def accessCoveredTest (c : SiteCode) (stands : SitePlace → Option Place) (m : 
   let p := m.standsFor a.place
   ownRootB y p.root ||
     (m.members.all fun (y', k') => !(k'.origin == k.origin && k'.site == k.site) || !ownRootB y' p.root) &&
+      if p.root.immutableB then !a.writes else
       match c.ctxOf? m y, pt with
       | some x, some q => (c.tells x q).any fun u =>
           (u.use.cell?.isNone || u.use.byCall || m.atStatement y s && c.touches x.f q) && !u.own &&
@@ -281,7 +309,9 @@ def accessCoveredTest (c : SiteCode) (stands : SitePlace → Option Place) (m : 
 /-- Whether the accesses are as `OperandTold` asks. -/
 def operandToldTest (x : MemberCtx) (stands : SitePlace → Option Place) (m : Machine SourcePt) (own : Root → Bool)
     (p : SPos) (accs : List Access) : Bool :=
-  accs.all fun a => own (m.standsFor a.place).root || (x.statementAccesses p).any fun u =>
+  accs.all fun a => own (m.standsFor a.place).root ||
+    if (m.standsFor a.place).root.immutableB then !a.writes else
+    (x.statementAccesses p).any fun u =>
     u.use.cell?.isNone && !u.own && (!a.writes || u.use.writes) &&
       match u.place with
       | none => true
@@ -326,13 +356,10 @@ theorem mem_memberStepAccesses {m m' : Machine SourcePt} {y : StrandId} {i : Nat
   have within : y.isPrefixOf origin = true := List.isPrefixOf_iff_prefix.mpr inside
   simp [same, there, within, program]
 
-/-- A step whose test passes is covered, where the places stand as the test
-reads them. -/
-theorem statementCovers_of_test {c : SiteCode} {stands : SitePlace → Option Place} {m m' : Machine SourcePt}
-    {y s : StrandId} {k : MemberKey} {pt : Option SourcePt} (h : statementCoversTest c stands m m' y s k pt = true) :
-    StatementCovers c (testReading stands) m m' y s k pt := by
-  intro i e a from_ there kind program inside
-  have ok := List.all_eq_true.mp h a (mem_memberStepAccesses from_ there kind program inside)
+theorem accessCovered_of_test {c : SiteCode} {stands : SitePlace → Option Place} {m : Machine SourcePt}
+    {y s : StrandId} {k : MemberKey} {pt : Option SourcePt} {a : Access}
+    (ok : accessCoveredTest c stands m y s k pt a = true) :
+    StatementAccessCovered c (testReading stands) m y s k pt a := by
   unfold accessCoveredTest at ok
   simp only [Bool.or_eq_true, Bool.and_eq_true] at ok
   rcases ok with own | ⟨others, told⟩
@@ -341,7 +368,13 @@ theorem statementCovers_of_test {c : SiteCode} {stands : SitePlace → Option Pl
     · intro y' k' member origin site
       have := List.all_eq_true.mp others (y', k') member
       simpa [origin, site, OwnRoot] using this
-    · cases pt with
+    · unfold ExternalAccess
+      split
+      · rename_i imm
+        simpa [imm] using told
+      rename_i writable
+      rw [if_neg writable] at told
+      cases pt with
       | none => cases ctx : c.ctxOf? m y <;> simp [ctx] at told
       | some q =>
         cases ctx : c.ctxOf? m y with
@@ -369,6 +402,14 @@ theorem statementCovers_of_test {c : SiteCode} {stands : SitePlace → Option Pl
               obtain ⟨z, stands_, covers⟩ := (Option.any_eq_true _ _).mp place
               exact .inr (.inl ⟨r, z, rfl, stands_, covers⟩)
 
+/-- A step whose test passes is covered, where the places stand as the test
+reads them. -/
+theorem statementCovers_of_test {c : SiteCode} {stands : SitePlace → Option Place} {m m' : Machine SourcePt}
+    {y s : StrandId} {k : MemberKey} {pt : Option SourcePt} (h : statementCoversTest c stands m m' y s k pt = true) :
+    StatementCovers c (testReading stands) m m' y s k pt := by
+  intro i e a from_ there kind program inside
+  exact accessCovered_of_test (List.all_eq_true.mp h a (mem_memberStepAccesses from_ there kind program inside))
+
 theorem operandTold_of_test {x : MemberCtx} {stands : SitePlace → Option Place} {m : Machine SourcePt}
     {own : Root → Bool} {p : SPos} {accs : List Access} {R : PlaceReading SitePlace} {i : Nat}
     (reads : ∀ q z, stands q = some z → R i q z) (h : operandToldTest x stands m own p accs = true) :
@@ -378,9 +419,16 @@ theorem operandTold_of_test {x : MemberCtx} {stands : SitePlace → Option Place
   simp only [Bool.or_eq_true] at one
   rcases one with mine | told
   · exact .inl mine
-  · obtain ⟨u, among, fits⟩ := List.any_eq_true.mp told
+  · right
+    unfold ExternalAccess
+    split
+    · rename_i imm
+      simpa [imm] using told
+    rename_i writable
+    rw [if_neg writable] at told
+    obtain ⟨u, among, fits⟩ := List.any_eq_true.mp told
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at fits
-    refine .inr ⟨u, among, Option.isNone_iff_eq_none.mp fits.1.1.1, fits.1.1.2, fun writes => ?_, ?_⟩
+    refine ⟨u, among, Option.isNone_iff_eq_none.mp fits.1.1.1, fits.1.1.2, fun writes => ?_, ?_⟩
     · rcases (Bool.or_eq_true _ _).mp fits.1.2 with no | yes
       · have writes : a.writes = true := writes
         rw [writes] at no
