@@ -155,4 +155,13 @@ def entryOf (n : Nat) : Lowered where
 #guard OwnCounter.premisesHold (entryOf 1) && entryReturnsOne (entryOf 1).prog
 #guard OwnCounter.premisesHold (entryOf 2) && !entryReturnsOne (entryOf 2).prog
 
+/-- Two entries differing only in the second value delivered to the build. -/
+def pairEntry (second : Nat) : Lowered where
+  prog := [{ results := ["Status", "Status"],
+    nodes := [nd [.ret [.leaf (lit (status 0)), .leaf (lit (status second))] none] []] }]
+
+#guard OwnCounter.premisesHold (pairEntry 1) && OwnCounter.premisesHold (pairEntry 2)
+#guard (checkRun (pairEntry 1)).machine.ended.isSome && (checkRun (pairEntry 2)).machine.ended.isSome
+#guard (checkRun (pairEntry 1)).machine.ended != (checkRun (pairEntry 2)).machine.ended
+
 end SeveralResults
