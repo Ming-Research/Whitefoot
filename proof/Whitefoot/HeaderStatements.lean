@@ -173,11 +173,9 @@ def IterationKeeps (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
             CoversUnder (R.setting src) (header (R.setting src) (R.derives src) (est.applyAll eacts) h) previous u ∧
             KeepsInputs (est.applyAll eacts) u v
 
-/-- #2265. #2183 proved its parts along the stretch since the last arrival at the
-header (`Reader.Since`), but for `NextBinder` and for what holds a value
-(`DescribeProof/Headers/Back.lean`, `Records.lean` and `Further.lean`). Which
-contents a value has is no part of it: the check of the header's list gives that
-(`StateProof/Header/Kept.lean`). -/
+/-- What the stretch since the last visit keeps. Proved in
+`DescribeProof/Headers/Iterations.lean` (#2183, #2265). The header's list of
+writes accounts for the contents in `StateProof/Header/Kept.lean`. -/
 def LoopsGoOn : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → HeaderPartsFollow →
     EveryDescribed fun R src _ _ m prior => IterationKeeps R src m prior

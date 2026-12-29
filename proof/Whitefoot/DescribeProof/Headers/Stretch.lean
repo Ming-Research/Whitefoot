@@ -24,7 +24,9 @@ theorem Visible.of_subset {E T : State σ} {a b : ArrivalAt σ} (visible : Visib
   intro d formal
   obtain ⟨no, some_⟩ := visible d (PointValues.formal_of_known wf (sub _ (Growing.known_of_formal formal)))
   refine ⟨no, ?_⟩
-  simpa only [FormalReads.regions, List.append_eq_nil_iff, List.map_eq_nil_iff] using some_
+  intro empty
+  apply some_
+  simpa only [FormalReads.regions, List.append_eq_nil_iff, List.map_eq_nil_iff] using empty
 
 theorem acts_know (laws : StateLaws σ) : ∀ {acts : List (Act σ)} {st : State σ}, Extend.WF st →
     st.actsFormed acts = true → ∀ x ∈ (st.applyAll acts).known, x ∈ st.known

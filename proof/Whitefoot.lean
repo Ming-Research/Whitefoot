@@ -1720,6 +1720,8 @@ import Whitefoot.DescribeProof.Headers.Returned
 import Whitefoot.DescribeProof.Headers.Count
 import Whitefoot.DescribeProof.Headers.Bound
 import Whitefoot.DescribeProof.Headers.Increment
+import Whitefoot.DescribeProof.Headers.Iterations
+import Whitefoot.DescribeProof.Headers.Unwritten
 import Whitefoot.DescribeProof.Headers.Placing
 import Whitefoot.DescribeProof.Headers.Present
 import Whitefoot.DescribeProof.Headers.Records
