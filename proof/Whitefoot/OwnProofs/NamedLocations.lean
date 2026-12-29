@@ -21,7 +21,8 @@ theorem holdsPlace (inj : ∀ a b, g a = g b → a = b) (z : Sel) (q : Place) :
   | elems b es =>
     have neq : (q.renamed g != (b.below [Layout.lengths]).renamed g) =
         (q != b.below [Layout.lengths]) := by
-      simp only [bne_iff_ne, Bool.eq_iff_iff]
+      apply Bool.eq_iff_iff.mpr
+      rw [bne_iff_ne, bne_iff_ne]
       exact not_congr ⟨place_inj inj, congrArg (Place.renamed g)⟩
     simp only [renamed, show (b.toPlace.renamed g).below [Layout.lengths] =
       (b.below [Layout.lengths]).renamed g from rfl, Place.covers_renamed inj, neq]
@@ -32,16 +33,14 @@ theorem lengths (seen : NamedAs g ok s t) (inj : ∀ a b, g a = g b → a = b)
   induction steps generalizing z with
   | nil => rfl
   | cons a rest ih =>
-    rw [takesLength, takesLength]
-    have next : (z.map (renamed g)).bind (fun x => selStep tc v t x a) =
-        (z.bind (fun x => selStep tc v s x a)).map (renamed g) := by
-      cases z with
-      | none => rfl
-      | some x => exact step seen inj tc v x a
-    rw [next, ih]
     cases z with
-    | none => rfl
-    | some x => cases x <;> cases a <;> rfl
+    | none => exact ih none
+    | some x =>
+      have next := ih (selStep tc v s x a)
+      rw [← step seen inj tc v x a] at next
+      cases x <;> cases a <;>
+        simp only [takesLength, Option.map_some, renamed, Option.bind_some, Bool.false_or, Bool.true_or] <;>
+        exact next
 
 variable (seen : NamedAs g ok s t) (names : RootMap g) (inj : ∀ a b, g a = g b → a = b)
   (eq : ∀ n, g (.binding (locate n) n) = .binding base n)

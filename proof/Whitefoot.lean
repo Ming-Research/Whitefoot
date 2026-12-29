@@ -693,6 +693,7 @@ import Whitefoot.OwnProofs.NamedPrefixes
 import Whitefoot.OwnProofs.NamedBindings
 import Whitefoot.OwnProofs.NamedTypes
 import Whitefoot.OwnProofs.NamedLocations
+import Whitefoot.OwnProofs.NamedAccess
 import Whitefoot.MemberReaders
 import Whitefoot.MergedStates
 import Whitefoot.SiteCells

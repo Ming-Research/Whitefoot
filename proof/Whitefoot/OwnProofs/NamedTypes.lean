@@ -121,7 +121,7 @@ theorem edit (seen : NamedAs g ok s t) (c : Ctx Ty) (a : Access) (p : RPlace Ty)
 /-- Read the source declaration at the image of each inspected root.
 The caller equates this type with the physical declaration at that root
 when applying parent or edit. -/
-theorem fresh (start : NamedAs g ok entry source) (seen : NamedAs g ok s t)
+theorem fresh {entry source : Store} (start : NamedAs g ok entry source) (seen : NamedAs g ok s t)
     (names : RootMap g) (inj : ∀ a b, g a = g b → a = b)
     {locate : String → ActId} {base : ActId}
     (eq : ∀ n, g (.binding (locate n) n) = .binding base n)
