@@ -34,6 +34,47 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g : Frame SourcePt}
   {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
 
+/-- When the row finishes by jumping with no releases, the arrival already
+has the whole store. Reading measures preserves its roots and versions. -/
+theorem direct_result (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {next : SourcePt} (row : CallRow R src prior s f.readAct made earlier g strand store events (.goto next))
+    (caller : next.caller = g.point.caller)
+    {S : State (R.setting src)} {b : ArrivalAt (R.setting src)} {out : SValuation → Prop}
+    (wf : S.WellFormed = true) (saved : store = b.store)
+    (valid : ValidAs made s g.readAct events S b)
+    (follow : ∀ v, out v → CoversUnder (R.setting src) S b v → versionsFollow (R.setting src) S v b = true)
+    (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = []) :
+    R.Moment src m prior s f m.view [] ∧ TakenResult R src m prior s f S.readMeasures [] b out := by
+  obtain ⟨_, stored, trace, moment⟩ := ListCalls.goto_arrival h free ex ready arrives row caller
+  have kept := readMeasures_kept S
+  have same := stored.trans saved
+  refine ⟨moment, ?_, ?_, ?_, ?_, ?_⟩
+  · intro rest perm
+    obtain rfl := perm.eq_nil
+    refine ⟨b, .nil _ _ (leaves_first ?_ fun _ mem => absurd (mem_ended.mp mem).1 List.not_mem_nil)⟩
+    intro r mem
+    rw [kept.roots] at mem
+    change _ = refValid m.trace _
+    rw [trace, afterRow_events, ← row.own]
+    exact valid r mem
+  · change Reader.holdsAt _ m.store _ = true
+    rw [same]
+    exact holds_of_same (Z := fun _ => True) ⟨fun _ _ => rfl, fun _ _ _ => Iff.rfl⟩
+      fun _ _ _ _ _ => ⟨trivial, fun _ _ _ _ _ => trivial⟩
+  · rw [same]
+    exact ⟨fun _ _ => rfl, fun _ _ _ => Iff.rfl⟩
+  · intro v hv cover
+    have more := StateProof.measuresCover h.laws wf
+    exact follows_same wf more.1 more.2.1.1.1 kept.roots kept.known (fun _ _ => rfl)
+      (follow v hv (covers_down h.laws wf cover)) cover
+  · intro v hv cover
+    rw [empty]
+    rfl
+
 /-- Once the actual edge has been selected, every evaluation of its arguments
 uses the same operation result for the store guarantee and the subsequent acts. -/
 theorem operation_goes_on (h : DescribePremises w permits src env start received)
