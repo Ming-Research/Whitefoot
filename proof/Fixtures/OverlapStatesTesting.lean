@@ -255,7 +255,10 @@ open Kernel Fixture OverlapStatesProbe
 
 local instance : DecidableEq Ty := Ty.decEq
 
--- Read the offset and its base from the event that uses them.
+/-- The fixture's body reader uses short aliases for the exit type and function.
+At the index event, compare the original store with the store the source sees.
+The offset is the only symbol in this question. Its value is fixed even under
+a change of the key identities. -/
 def inspect (source : String) (pos : SPos) (expected : List Int) : Except String Unit := do
   let some tree := DeclaredPlaces.treeOf source | throw "missing tree"
   let S := subject tree
@@ -272,7 +275,7 @@ def inspect (source : String) (pos : SPos) (expected : List Int) : Except String
     unless w.region == pos.dropLast && S.code.iteration w do throw s!"wrong member {w.region}"
     let some (fn, j) := S.code.nodeOf bodies f.point | throw "no node"
     let some b := bodies.prog[fn]? | throw "no function"
-    let some node := b.nodes[j]? | throw "no assignment node"
+    let some node := b.nodes[j]? | throw "no index node"
     let some event := node.evs.head? | throw "missing event"
     let some p := event.places.find? (·.steps.length == 2) | throw "missing index"
     let [.deref, .index _ i] := p.steps | throw "wrong index path"
@@ -291,7 +294,28 @@ def inspect (source : String) (pos : SPos) (expected : List Int) : Except String
   unless seen == expected && noneTaken ms && (ms.getLast?.bind (·.ended)).isSome do
     throw s!"incomplete run, found {seen}"
 
+/-- The two empty ranges have the same exit, one before this run has had
+any member and one after an iteration has returned. -/
+def emptyRanges : Except String Unit := do
+  let empty := ["  for (i in 2_u64..1_u64) {", "    set a[i] = i;", "  }"]
+  let some tree := DeclaredPlaces.treeOf (text [] ([DerivedSites.array "a" 3] ++ empty ++
+    DerivedSites.times 1 ["    set a[i] = i;"] ++ empty)) | throw "missing empty ranges"
+  let S := subject tree
+  let visits := S.run.visits
+  let issues := S.failures ++ S.projectionFailures ++ (loopAt "main" [2] [0]).check S.code visits
+  unless issues.isEmpty do throw s!"empty ranges {issues}"
+  for p in [[1], [3]] do
+    let failures := (loopAt "main" p []).check S.code visits
+    unless failures.isEmpty do throw s!"empty loop {failures}"
+    let some exit := visits.find? (fun x => x.frame.point.pos == p && x.frame.point.phase == leavePhase 1) |
+      throw "no exit"
+    let name := binderName "i" (p ++ [0])
+    let some (.owned (.int 64 false 2)) := exit.raw.store.get? (Place.binding exit.frame.readAct name) |
+      throw "empty loop lost its lower bound"
+    unless exit.raw.members.isEmpty == (p == [1]) do throw "wrong preceding members"
+
 #eval show IO Unit from do
+  if let .error why := emptyRanges then throw (IO.userError why)
   let some (_, source, _) := referencePrograms.find? (·.1 == "through an iteration's copy") |
     throw (IO.userError "missing program")
   if let .error why := inspect source [2, 0, 1] [0, 1, 2] then throw (IO.userError why)
