@@ -102,8 +102,10 @@ theorem passed_at_return {m : Machine SourcePt} (h : LandsAt w permits src env s
   have mem : (u.root, e.held) ∈ passed := by
     rw [← name, ← name', ← held]
     exact passed' e' he'
-  obtain ⟨valid, counted, t, ts, own, targets, fits⟩ :=
-    read_passed h code ex direct row into undeclared state ends hs hu (by rw [sel]; rfl) param referent mem
+  obtain ⟨valid, counted, t, ts, own, targets, fits, _⟩ :=
+    read_passed h code ex direct row into
+      (fun _ _ => DescribeProof.CalleeNames.source_of_undeclared h.declarations undeclared) state ends hs hu (by rw [sel]; rfl)
+      param referent mem
   have places : heldPlaces e.held = ts := by
     cases eq : e.held with
     | owned u => exact absurd eq (reference u)
