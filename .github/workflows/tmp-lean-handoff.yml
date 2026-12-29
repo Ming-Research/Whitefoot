@@ -6,7 +6,7 @@ permissions:
   contents: read
   actions: read
 env:
-  MODE: good
+  MODE: bad
 jobs:
   p0:
     name: Lean part (0)
@@ -30,7 +30,7 @@ jobs:
           echo "job=$n logical=$part actual=$cpu"
           # Controlled inputs include an unknown and a second slow assignment.
           case $part in
-            0|1|2|3) model=7763 ;;
+            0|1|2|3|5) model=7763 ;;
             4) model=unknown ;;
             *) model=9V45 ;;
           esac
@@ -42,6 +42,8 @@ jobs:
           echo "part=$part" >> "$GITHUB_OUTPUT"
           echo "number=$n" >> "$GITHUB_OUTPUT"
           if [[ $MODE == bad && $n == 0 ]]; then exit 17; fi
+          # Let Actions stop this successor at its job limit, before checkout.
+          if [[ $MODE == bad && $n == 13 ]]; then sleep 130; exit 18; fi
           if [[ $model == 7763 && $n -lt 8 ]]; then
             echo 'handoff=true' >> "$GITHUB_OUTPUT"
           else
@@ -159,7 +161,7 @@ jobs:
   p11:
     name: Lean part (11)
     needs: p3
-    if: needs.p3.outputs.handoff == 'true' && github.event_name == 'push'
+    if: needs.p3.outputs.handoff == 'true' && github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs: *out
@@ -177,7 +179,7 @@ jobs:
     needs: p5
     if: needs.p5.outputs.handoff == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 1
     outputs: *out
     steps: *commands
   p14:
@@ -223,7 +225,11 @@ jobs:
           spans = []
           pairs = []
           for n,j in sorted(jobs.items()):
-              assert j['conclusion']==needs[f'p{n}']['result']
+              if n==13:
+                  print('timeout status',j['conclusion'],needs['p13']['result'])
+                  assert j['conclusion'] in ('failure','timed_out','cancelled') and needs['p13']['result'] in ('failure','cancelled')
+              else:
+                  assert j['conclusion']==needs[f'p{n}']['result']
               if j['conclusion']=='skipped':
                   continue
               c,a,b = map(stamp,[j['created_at'],j['started_at'],j['completed_at']])
@@ -233,7 +239,8 @@ jobs:
                   f=jobs[n-8]
                   start,stop=map(stamp,[f['started_at'],f['completed_at']])
                   assert a>=stop
-                  assert needs[f'p{n}']['outputs']['deadline']==needs[f'p{n-8}']['outputs']['deadline']
+                  if n!=13:
+                      assert needs[f'p{n}']['outputs']['deadline']==needs[f'p{n-8}']['outputs']['deadline']
                   pairs.append([stop-start,c-stop,a-c])
           peak=max(sum(l<=t<h for l,h in spans) for t,_ in spans)
           print('peak',peak,'first,gap,queue',pairs)
@@ -258,7 +265,7 @@ jobs:
               if actual['outputs'].get('rejected')=='true':
                   files=get(f'stages-proof-part-{k}',j)
                   data=files[f'{name}/{name}.xml']
-                  assert b'type mismatch' in data and ET.fromstring(data).find('.//error') is not None
+                  assert b'type mismatch' in data and ET.fromstring(data).find('.//error').get('type')=='recurs'
                   print('diagnostic',name,'logical',k)
                   return 'rejected'
               if actual['result']!='success': return actual['result']
@@ -272,7 +279,7 @@ jobs:
           print('logical results',result)
           if os.environ['MODE']=='bad':
               assert os.environ['REJECT']=='true'
-              assert result==['first','rejected','failure','skipped','product','ok','ok','ok']
+              assert result==['first','rejected','failure','skipped','product',needs['p13']['result'],'ok','ok']
               print('expected failures accounted for, verdict failure')
               raise SystemExit(1)
           assert result==['ok']*8 and len(pairs)==4 and os.environ['REJECT']=='false'
