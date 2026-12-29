@@ -225,6 +225,33 @@ private def test (direct : Bool) : SuppliedCallStates.Prog :=
     picks := if direct then closePicks.drop 1 else closePicks
     tys := [("h", .owned (shared byte)), ("r", .owned (optional byte)), ("n", .owned byte), ("v", .owned byte)] }
 
+private def givenBody : Body Ty := { params := [("h", shared byte, .own)] }
+
+example (h : (test true).setting.History) (store : Store) :
+    StartFormed actual (some givenBody) given
+      (StatesMeet (σ := (test true).setting) MT.ownedTy? h store given) := by
+  refine startFormed_meets_of_check (callerTy := fun _ => .unit) (objectTy := fun _ => byte)
+    (by decide +kernel) ?_ ?_
+  · intro i x get
+    cases i with
+    | zero => cases get; rfl
+    | succ => cases get
+  intro i x get _ ty eq
+  cases i with
+  | succ => cases get
+  | zero =>
+    cases get
+    change MT.ownedTy? ty = some byte at eq
+    cases ty with
+    | owned t =>
+      change some t = some byte at eq
+      cases eq
+      refine ⟨by decide +kernel, ?_⟩
+      intro c mem
+      change c ∈ [] at mem
+      cases mem
+    | ref | unread => cases eq
+
 private def meetsAt (p : SuppliedCallStates.Prog) (l : Linked) (name : String)
     (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) : Bool :=
   ((p.declared l.src name).any fun d =>
@@ -234,9 +261,68 @@ private def meetsAt (p : SuppliedCallStates.Prog) (l : Linked) (name : String)
     let args := d.ctx.params.filterMap fun (x, _) => (m.store.get? (.binding f.act x)).map (x, ·)
     SafetyControls.meetsChecked sig args a)
 
-/-- Inspect each ready row of the child on the linked code. Local
+/-- Number source statement positions for the entry control only.
+The linked realization itself decides which points have no site. -/
+private def sourceSites (src : Source) : Realization Ty SourcePt where
+  site q := do
+    let f ← src.fn? q.fn
+    let (_, i) ← (bodyPositions f.body).zipIdx.find? fun x => x.1 == q.pos
+    return (q.fn, i)
+  entry n := (src.fn? n).map entryOf
+  states _ _ := { tc := actual, pr := fun _ => false, resolve := fun _ => none, opened := [] }
+  val _ _ _ := 0
+  variantOf _ _ := none
+  okTag := 0
+  errTag := 1
+
+private abbrev LP := CallPoint SourcePt
+private abbrev LC := Started (LinkedCode SourcePt)
+
+private def Conflict (c : LC) (env : Env) (r : Realization Ty LP) : Prop :=
+  ∀ (vm : ViewMap) (nodes : NodeMap LP Ty) val pr bodies,
+    RunsAgree vm nodes.node r val → ¬ RealizesRest c env actual pr bodies nodes val
+
+/-- Keep a proof with every observed site-less running point. The frame
+and the reachability proof both belong to the unprojected linked run. -/
+private def conflictAt (c : LC) (env : Env) (r : Realization Ty LP)
+    (m : { m : Machine LP // Reaches c env (Machine.start c) m }) (s : StrandId) :
+    Option { pt : LP // r.site pt = none ∧ Conflict c env r } := do
+  if ended : m.val.ended = none then
+    match get : m.val.strand? s with
+    | none => none
+    | some st =>
+      match pending : st.pending, mode : st.mode, frames : st.frames with
+      | [], .run, f :: rest =>
+        if missing : r.site f.point = none then
+          have running : RunningFrame c env m.val s st f :=
+            ⟨m.property, ended, get, pending, mode, rest, frames⟩
+          some ⟨f.point, missing, by
+            intro vm nodes val pr bodies agree real
+            obtain ⟨_, _, _, _, steps, _⟩ := real
+            obtain ⟨i, j, node, _⟩ := steps _ _ _ _ running
+            have site := agree.1 _ i j node
+            rw [missing] at site
+            cases site⟩
+        else none
+      | _, _, _ => none
+  else none
+
+private def frameChecks (l : Linked) (env : Env) (input : EntryStart) (formed : input.Formed)
+    (direct : Bool) : Bool :=
+  let c : LC := ⟨l.code, input, formed⟩
+  let r := l.code.realization (sourceSites l.src) fun _ _ _ => 0
+  let m : Machine LP := Machine.start c
+  let ms := walk c env m 64 ⟨m, .refl _⟩
+  let hits := ms.flatMap fun u => (readyOf u.val).filterMap fun (s, _) =>
+    (conflictAt c env r u s).bind fun pt => r.supplied pt.val
+  (readyOf m).any (fun (s,f) => s.isEmpty && f.point == Code.entry c &&
+    r.site f.point == some ("main", 0) && (conflictAt c env r ⟨m, .refl _⟩ s).isNone) &&
+    hits.head? == some (if direct then "shared_close#0" else "shared_new#0") &&
+    hits.contains (if direct then "shared_close#0" else "shared_close#1")
+
+/-- Inspect each ready row of the definition on the linked code. Local
 bindings cannot be PassedIn, and a close continues in the same instance. -/
-private def closeRows (l : Linked) (ms : List (Machine SourcePt)) (child : StrandId)
+private def definitionRows (l : Linked) (ms : List (Machine SourcePt)) (child : StrandId)
     (act : ActId) (fn : String) : Bool :=
   let layout := CalleeNames.layoutOf l
   ms.all fun m => (readyOf m).all fun (s,f) =>
@@ -248,7 +334,9 @@ private def closeRows (l : Linked) (ms : List (Machine SourcePt)) (child : Stran
         | .binding owner _ => owner == act
         | _ => false) &&
       match ctl with
-      | .close _ _ next => layout.supplied (LinkedPoints.pointOf next) == some fn
+      | .create .shared release v dest next => fn == "shared_new#0" && v == codeV 5 &&
+        (release v).isEmpty && dest == resultPlace act && layout.supplied (LinkedPoints.pointOf next) == some fn
+      | .close _ _ next => fn != "shared_new#0" && layout.supplied (LinkedPoints.pointOf next) == some fn
       | .ret rs => rs.length == 1
       | _ => false
     | _ => false
@@ -259,11 +347,24 @@ private def inspectClose (direct : Bool) : Bool := Id.run do
   let p := test direct
   let some l := p.linked | return false
   let input := if direct then given else {}
+  have formed : input.Formed := by
+    unfold input
+    split <;> exact formed_of_check (by decide +kernel)
+  unless frameChecks l p.env input formed direct do return false
   let c := siteCodeOf ⟨l.src, l.prm⟩
   let layout := CalleeNames.layoutOf l
   let bare := traceFrom c p.env input
   unless bare.head?.any (sourceEntry p l input) do return false
   let linked := (traceFrom l.code p.env input).map machineOf
+  if !direct then
+    let [((start,parent,creator), (_,_,[result]))] := SuppliedCallConditions.definitionRuns l linked 0
+      | return false
+    let some d := p.declared l.src "shared_new#0" | return false
+    unless parent.isEmpty && layout.entry "shared_new#0" == some creator.point &&
+        meetsAt p l "shared_new#0" start parent creator &&
+        definitionRows l linked parent creator.act "shared_new#0" &&
+        typedHeld p.setting (.owned result) d.resultTy && d.contract.ensures.isEmpty &&
+        result == Owned.handle ([], 0) do return false
   let i := if direct then 0 else 1
   let fn := s!"shared_close#{i}"
   let expected := if direct then fn else "shared_new#0"
@@ -285,7 +386,7 @@ private def inspectClose (direct : Bool) : Bool := Id.run do
     !st.pending.isEmpty && m.store.get? (resultPlace frame.act) == some (.owned (.agg false 0 .nil))
   let delivered := linked.any fun m =>
     m.store.get? (.binding input.act (binderName "r" [i])) == some (.owned v)
-  return !child.isEmpty && closeRows l linked child frame.act fn && layout.entry fn == some frame.point && layout.supplied frame.point == some fn &&
+  return !child.isEmpty && definitionRows l linked child frame.act fn && layout.entry fn == some frame.point && layout.supplied frame.point == some fn &&
     layout.site frame.point == none && !l.src.has frame.point && l.src.has l.src.entryPt &&
     meetsAt p l fn entry child frame && typedHeld p.setting (.owned v) d.resultTy &&
     d.contract.ensures.isEmpty && closedState? p.setting.toRelSetting d.resultTy v == some (codeV 5) &&
@@ -302,18 +403,32 @@ private def element (i : Nat) : EntryStart :=
       [some (OwnFixture.u 1), some (OwnFixture.u 2), some (OwnFixture.u 3), none])]
     args := passes "r" (slotOf i) }
 
-private def selected (i : Nat) : Bool :=
-  startSelects actual (element i) (fun _ => sized "Slots" 4) (fun _ => .unit)
-    { params := [("r", .u64, .ref)] } "r" .u64 (.ref (slotOf i))
+private def readSlot : SuppliedCallStates.Prog :=
+  { what := "read one entry reference"
+    text := FirstCaseCorners.textOf ["fn main(r: &u64) -> result: u64 reads(r) {", "  return r^;", "}"]
+    tys := [("r", .ref (.one .u64))] }
 
-#guard [2,3,4].all fun i => formedCheck (element i)
-#guard [2,3,4].all selected
+private def slotBody : Body Ty :=
+  { params := [("r", .u64, .ref)], results := [.u64], row := [⟨.reads, ⟨"r", []⟩⟩] }
 
-private def captured (i : Nat) : Bool :=
-  captureTyped (test false).setting (.owned .u64) none { roots := (element i).roots }
-    (slotOf i) (.ref (slotOf i))
+private def slotEntry (i : Nat) := do
+  let l ← readSlot.linked
+  let input := element i
+  let c := siteCodeOf ⟨l.src, l.prm⟩
+  let m := startWith c input
+  let (ps, contract, _) ← readSlot.written l.src "main"
+  let sig : EntrySig readSlot.setting := { fn := "main", params := ps, contract, ctx := {} }
+  let st ← m.strand? []
+  let f ← st.frames.head?
+  let a := arrivalRead readSlot.setting ValidityDigest.ofTrace referentBinding none [] f m
+  let q ← a.place (referentName "r")
+  let v ← m.store.get? (.binding f.act "r")
+  let typed := startCheck actual slotBody input (fun _ => sized "Slots" 4) (fun _ => .unit)
+  return (typed, q == slotOf i, captureTyped readSlot.setting (.owned .u64) none a.entry q v,
+    SafetyControls.meetsChecked sig input.args a)
 
-#guard [2,3,4].map captured == [true, false, false]
+#guard slotEntry 2 == some (true, true, true, true)
+#guard [3,4].all fun i => slotEntry i == some (true, true, false, false)
 
 open ArgumentPathCases Probe Probe.Calls in
 example : ¬ Entry.call.Made
@@ -341,16 +456,23 @@ private def pair (separate : Bool) : EntryStart :=
   { caller := [("a", two)] ++ (if separate then [("b", OwnFixture.u 7)] else [])
     args := [("v", v), ("w", w), (entryName "v", v), (entryName "w", w)] }
 
-private def typedPair (separate : Bool) : Bool :=
-  let input := pair separate
-  let b : Body Ty := { params := [("v", .u64, .ref), ("w", window, .ref)],
-                        row := [⟨.reads, ⟨"v", []⟩⟩, ⟨.writes, ⟨"w", []⟩⟩] }
-  let caller := fun (x : String) => if x == "a" then window else Ty.u64
-  formedCheck input && input.caller.all (fun (x,v) => startValue actual [] (fun _ => .unit) (caller x) v) &&
-    b.params.all fun (x,t,_) => (input.args.lookup x).any fun h =>
-      startSelects actual input caller (fun _ => .unit) b x t h
+private def pairBody : Body Ty :=
+  { params := [("v", .u64, .ref), ("w", window, .ref)]
+    results := [.u64]
+    row := [⟨.reads, ⟨"v", []⟩⟩, ⟨.writes, ⟨"w", []⟩⟩, ⟨.writes, ⟨"w", [.measure Layout.len]⟩⟩] }
 
-#guard typedPair false && typedPair true
+private def pairTy (x : String) := if x == "a" then window else Ty.u64
+
+theorem pairStart (separate : Bool) (σ : StateSetting) (own : σ.Ty → Option Ty)
+    (h : σ.History) (store : Store) :
+    StartFormed actual (some pairBody) (pair separate)
+      (StatesMeet (σ := σ) own h store (pair separate)) := by
+  refine startFormed_meets_of_check (callerTy := pairTy) (objectTy := fun _ => .unit)
+    (by cases separate <;> decide +kernel) ?_ ?_
+  · intro i x get
+    cases get
+  · intro i x get
+    cases get
 
 private def before : Store := { roots := (pair false).roots, acts := (pair false).acts }
 
@@ -385,10 +507,10 @@ theorem no_entry_call {K : Type} [TypeSys Ty] [ContractReads K]
   exact no_call cells read write _ e (made "main" f body atMain)
 
 open Probe.Calls in
-private def shrink : Boundary Ty RelClause :=
+private def shrink (requires : List RelClause) : Boundary Ty RelClause :=
   ⟨[⟨"v", .ref, .u64⟩, ⟨"w", .ref, window⟩], [.u64],
     [ent .reads "v" [], ent .writes "w" [.part .last], ent .writes "w" [.measure "len"]],
-    false, [], [], false⟩
+    false, requires, [], false⟩
 
 private def resolved : OverlapAt Ty :=
   { tc := actual, opened := [], pr := fun _ => false
@@ -400,10 +522,13 @@ private def resolved : OverlapAt Ty :=
 
 local instance : TypeSys Ty := L3.typeSys (Inventory.of []) fun _ _ _ => []
 
-example (val : Valuation) (e : EntryCall Ty) :
-    ¬ e.Made shrink resolved val before (pair false).act :=
-  no_call (b := shrink) (o := resolved) rfl ⟨⟨.refParam "v", []⟩, by decide +kernel, rfl, rfl⟩
-    ⟨⟨.refParam "w", [.part .last]⟩, by decide +kernel, rfl, rfl⟩ val e
+#guard resolved.sameRow (shrink []).row pairBody.row
+
+theorem no_shrink_call (requires : List RelClause) (val : Valuation) (e : EntryCall Ty) :
+    ¬ e.Made (shrink requires) resolved val before (pair false).act :=
+  no_call (b := shrink requires) (o := resolved) rfl
+    ⟨⟨.refParam "v", []⟩, List.mem_append_left _ (by decide +kernel), rfl, rfl⟩
+    ⟨⟨.refParam "w", [.part .last]⟩, List.mem_append_left _ (by decide +kernel), rfl, rfl⟩ val e
 
 private def pops : SuppliedCallStates.Prog :=
   { what := "two removals before a read"
@@ -411,6 +536,7 @@ private def pops : SuppliedCallStates.Prog :=
       "fn main(v: &u64, w: &Slots<u64, 2>) -> result: u64 reads(v), writes(w.last), writes(w.len) contract {",
       "  requires w^.len == 2_u64;", "} {", "  let x = take_back(window: w);",
       "  let y = take_back(window: w);", "  return v^;", "}"]
+    tys := [("v", .ref (.one .u64)), ("w", .ref (.one window)), ("x", .owned .u64), ("y", .owned .u64)]
     picks := List.replicate 2 ("take_back", [window, .u64], [])
     parts := [("main", [("w", { path := [], selection := .window "last" }),
                         ("w", { path := [], selection := .measure "len" })])] }
@@ -426,13 +552,10 @@ private def popTrace (separate : Bool) := do
   let valid := fun (x : String) => refValid m.trace (.binding (pair separate).act x)
   let state := { pops.input with rowPaths := fun fn x =>
     if fn == "main" && x == "v" then [{ path := [] }] else pops.input.rowPaths fn x }
-  let decl ← l.src.decls.find? fun (d : Tree) => d.prod == "fn_decl" && (readFn d).name == "main"
-  let raw ← writtenContract decl
-  let contract := raw.measures state.chapterSetting.toRelSetting
-    [("v", .ref (.one .u64)), ("w", .ref (.one window))] (some (.owned .u64))
-  let sig : EntrySig state.chapterSetting :=
-    { fn := "main", contract, ctx := {}
-      params := [("v", .ref (.one .u64), true), ("w", .ref (.one window), true)] }
+  let (ps, contract, _) ← pops.written l.src "main"
+  let sig : EntrySig state.chapterSetting := { fn := "main", contract, ctx := {}, params := ps }
+  let boundary := shrink (contract.requires.map fun r => { requirement := true, stated := r })
+  guard (boundary.bodyParams == pairBody.params && resolved.sameRow boundary.row pairBody.row)
   let projected := machineOf m
   let st ← projected.strand? []
   let frame ← st.frames.head?
@@ -455,6 +578,11 @@ private def popTrace (separate : Bool) := do
 
 #guard [nullary, test false, test true].all fun p =>
   p.linked.any fun l => (p.refusals l (p.sym l)).isEmpty
+
+#eval pops.linked.map fun l => pops.refusals l (pops.sym l)
+#eval pops.linked.bind fun l => (pops.written l.src "main").map fun (_, c, _) =>
+  let b := shrink (c.requires.map fun r => { requirement := true, stated := r })
+  comparedCovers b
 
 #print axioms frozen_rejected
 #print axioms no_creation_lists
