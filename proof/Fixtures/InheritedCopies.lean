@@ -1,0 +1,301 @@
+import Fixtures.MemberCopies
+import Whitefoot.StatementCover
+
+/-! # A call that accumulates an outer cell beside another call [PAR-1, PAR-4]
+
+Each iteration adds to `s` through `add` and writes its element through `put`.
+[PAR-4] permits the loop, reading the body of `add`. The two calls access disjoint
+places, so [PAR-1] permits them too, and `s` is no cell of theirs. With both sites
+taken, `add` writes the copy of the iteration that launched it, through the
+redirection that iteration has. No entry of the inner launch names the copy. The
+entry of `add` covers the access once it is read as one of the cell. -/
+
+namespace MemberProbe.InheritedCopies
+
+open Kernel DerivedSites CopyCases
+
+def addFn : List String :=
+  ["fn add(p: &u64, v: u64) -> result: unit writes(p) {", "  set p^ = p^ +wrap v;", "  return unit;", "}"]
+
+def nested : Program :=
+  { name := "a call that adds to an outer sum beside a call that writes an element"
+    source := programOf (addFn ++ putFn ++ ["fn main() -> result: u64 pure {", array "a" 2,
+      "  let s = 10_u64;"] ++ times 2 ["    add(p: &s, v: i);", "    put(s: &a[i], v: i);"] ++
+      ["  return s;", "}"])
+    watch := [("a", [0], cells [0, 1]), ("s", [1], u64V 11)]
+    among := [([2], 1, .loop), ([2, 0, 0], 2, .run)] }
+
+/-- Check the actor's redirection and the starter's entry at the same access. -/
+def hits (starter actor : Strand SourcePt) (cell actual : Place) : Bool :=
+  cell.outsideCopies && cell.redirectBy actor.reach.redirect == actual &&
+    starter.redirect.any fun entry => entry.1.covers cell
+
+def InheritedApart (m : Machine SourcePt) (st : Strand SourcePt) (s : StrandId) (p : Place) : Prop :=
+  ∀ z, m.strand? s = some z → ∀ q : Place, q.outsideCopies = true →
+    p = q.redirectBy z.reach.redirect → ∀ entry ∈ st.redirect, entry.1.covers q ≠ true
+
+theorem hits_excludes_apart {m : Machine SourcePt} {s : StrandId} {starter actor : Strand SourcePt}
+    {cell actual : Place} (look : m.strand? s = some actor) (hit : hits starter actor cell actual = true) :
+    ¬ InheritedApart m starter s actual := by
+  simp only [hits, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at hit
+  obtain ⟨⟨plain, eq⟩, entry, mem, covers⟩ := hit
+  exact fun apart => apart actor look cell plain eq.symm entry mem covers
+
+/-- A write of a taken whole-call member that lands in a copy the member does
+not own: whether the redirection of the starter has the cell the write names,
+whether the launch lists the place of the copy, whether it lists the cell, and
+whether it lists the cell for the other member. -/
+structure Inherited where
+  starterHasCell : Bool
+  listsCopy : Bool
+  listsCell : Bool
+  otherListsCell : Bool
+  deriving Repr, BEq
+
+structure Sample where
+  seen : Inherited
+  cell : Place
+  iteration : StrandId
+  actor : StrandId
+  origin : StrandId
+  access : Access
+  viaStarter : Place
+  deriving Repr
+
+def Sample.actual (a : Sample) : Place := a.access.place
+
+def Sample.writeAt (a : Sample) (dest : Place) : Event :=
+  { strand := a.actor, origin := a.origin, kind := .access { a.access with place := dest } }
+
+def inherited (c : Started SiteCode) (steps : List Turn) (m : Machine SourcePt) : List Sample :=
+  steps.flatMap fun t => (stepEvents t.pre t.post).flatMap fun e =>
+    m.members.filterMap fun (y, k) => do
+      let .access a := e.kind | none
+      let s := e.strand
+      guard (a.kind == .write && k.taken && y.isPrefixOf s && isCall c.code m k == some true)
+      guard (!a.place.outsideCopies && !ownRootB y a.place.root)
+      let (launch, g) ← starts steps y k
+      let starter ← launch.pre.strand? launch.who
+      let actor ← t.pre.strand? s
+      let cell := t.pre.standsFor a.place
+      let other ← m.members.find? fun (_, l) => l.origin == k.origin && l.site == k.site && l.index != k.index
+      let lists := fun y k a => checkedWrite c taking.unordered m launch.pre launch.post g y k a
+      let seen : Inherited :=
+        { starterHasCell := hits starter actor cell a.place
+          listsCopy := lists y k a
+          listsCell := lists y k (t.pre.asCell a)
+          otherListsCell := lists other.1 other.2 (t.pre.asCell a) }
+      return ⟨seen, cell, launch.who, s, e.origin, a, cell.redirectBy starter.reach.redirect⟩
+
+/-- Matching just the original would also accept exchanging the two copies. -/
+def paired (a b : Sample) : Bool :=
+  a.cell == b.cell && a.viaStarter == a.actual && b.viaStarter == b.actual &&
+    !a.actual.overlaps b.actual && a.actual.overlaps a.viaStarter && b.actual.overlaps b.viaStarter &&
+    a.viaStarter != b.actual && b.viaStarter != a.actual
+
+/-- The writes of `inherited` on each schedule. -/
+def observed (p : Program) : Except String (List (List Inherited)) := do
+  unless (wrong p).isEmpty do throw (reprStr (wrong p))
+  let c : Started SiteCode := ⟨p.code, {}, EntryStart.formed_empty⟩
+  picks.mapM fun pick => do
+    let some steps := traceOf c pick fuel (Machine.start c) | throw "out of steps"
+    let some last := steps.getLast? | throw "no step"
+    let samples := inherited c steps last.post
+    if let [a, b] := samples then
+      unless paired a b do throw (reprStr samples)
+      unless a.iteration != b.iteration && a.actor != b.actor do throw "expected two iteration calls"
+      let first := a.writeAt a.actual
+      if conflict #[first, b.writeAt b.actual] 0 1 then throw "distinct copies conflict"
+      unless conflict #[first, b.writeAt a.actual] 0 1 do throw "missed sibling writes to one copy"
+    return samples.map Sample.seen
+
+/-- Each of the two iterations makes one such write. -/
+def expected : List (List Inherited) :=
+  picks.map fun _ => List.replicate 2 { starterHasCell := true, listsCopy := false, listsCell := true, otherListsCell := false }
+
+#eval show IO Unit from do
+  match observed nested with
+  | .error e => throw <| IO.userError e
+  | .ok found => unless found == expected do throw <| IO.userError (reprStr found)
+
+-- The control writes an array element beside a mark of the outer cell.
+#eval show IO Unit from do
+  match observed mixed with
+  | .error e => throw <| IO.userError e
+  | .ok found => unless found == (picks.map fun _ => []) do throw <| IO.userError (reprStr found)
+
+/-! ## A cell local to the call, and the two sides of a join -/
+
+def localSum : Program :=
+  { name := "two calls each combining a local sum"
+    source := programOf (["fn work(p: &u64) -> result: unit writes(p) {", "  let s = 0_u64;"] ++
+      times 2 ["    set s = s +wrap i;"] ++
+      ["  set p^ = s;", "  return unit;", "}", "fn main() -> result: u64 pure {",
+       "  let x = 0_u64;", "  let y = 0_u64;", "  work(p: &x);", "  work(p: &y);", "  return x;", "}"])
+    watch := [("x", [0], u64V 1), ("y", [1], u64V 1)]
+    among := [([2], 2, .run), ([1], 1, .loop)] }
+
+/-- The iteration owns its copy. Only the surrounding call owns the
+original. With the statement removed, only that call still covers it. -/
+def localWrites (c : SiteCode) (steps : List Turn) : List Bool :=
+  steps.flatMap fun t => (stepAccesses t.pre t.post).filterMap fun (z, a) => do
+    guard (a.kind == .write && !a.place.outsideCopies)
+    let k ← t.pre.members.lookup z
+    let y := k.origin
+    let outer ← t.pre.members.lookup y
+    let p := t.pre.standsFor a.place
+    let stands := fun q : SitePlace =>
+      if q.place.root == .binding (binderName "s" [0]) then some p else none
+    let check := fun w key => accessCoveredTest c stands t.pre w z key
+    return k.taken && outer.taken && isCall c t.pre outer == some true &&
+      ownRootB z a.place.root && !ownRootB z p.root && ownRootB y p.root &&
+      check y outer none a && !check z k none a && check z k (t.pre.ownRow? z z) a
+
+/-- At each inner mark join, read both child copies directly and
+write the starter's own copy. They all stand for the same binding. -/
+def markJoins (steps : List Turn) : List Bool :=
+  steps.filterMap fun t => do
+    let st ← t.pre.strand? t.who
+    let .joining ids [cl] _ := st.mode | none
+    guard (!t.who.isEmpty && st.pending.isEmpty)
+    let target := cl.cell.redirectBy st.reach.redirect
+    let events := stepAccesses t.pre t.post
+    let reads := events.filterMap fun (s, a) =>
+      if s == t.who && a.kind == .read then some a.place else none
+    let writesHere := events.filterMap fun (s, a) =>
+      if s == t.who && a.kind == .write then some a.place else none
+    let copies := ids.map fun z => (cl.part 0).copy (z, 0)
+    return ids.length == 2 && cl.cell == Place.binding ([], 0) (binderName "s" [1]) &&
+      target == copyPlace (t.who, 0) 0 && t.pre.standsFor target == cl.cell &&
+      reads == copies && !reads.contains target && writesHere == [target] &&
+      copies.all fun p => t.pre.standsFor p == cl.cell
+
+#eval show IO Unit from do
+  let errors := wrong localSum
+  unless errors.isEmpty do throw <| IO.userError (reprStr errors)
+  for pick in picks do
+    let work : Started SiteCode := ⟨localSum.code, {}, EntryStart.formed_empty⟩
+    let some sum := traceOf work pick fuel (Machine.start work) | throw <| IO.userError "local sum ran out of steps"
+    let checks := localWrites localSum.code sum
+    unless checks == List.replicate 4 true do throw <| IO.userError s!"local sum layers {reprStr checks}"
+    let c : Started SiteCode := ⟨mixed.code, {}, EntryStart.formed_empty⟩
+    let some marks := traceOf c pick fuel (Machine.start c) | throw <| IO.userError "mark joins ran out of steps"
+    let some last := marks.getLast? | throw <| IO.userError "missing mixed launch"
+    let calls := last.post.members.filterMap fun (y, k) => do
+      guard (k.taken && isCall c.code last.post k == some true)
+      let (_, g) ← starts marks y k
+      let member := (c.code.launchView g.point).member k.index
+      return !member.mayWait && ({ member with mayWait := true } : Member SitePlace).barred c.code.judges
+    unless calls == [true, true] do throw <| IO.userError "mixed calls must exclude waiting"
+    let joins := markJoins marks
+    unless joins == [true, true] do throw <| IO.userError s!"inner mark joins {reprStr joins}"
+
+/-- The same iteration writes its own copy twice at distinct statements. -/
+def repeated : Program :=
+  { name := "two contributions to one copy"
+    source := programOf (["fn main() -> result: u64 pure {", "  let s = 0_u64;"] ++
+      times 2 ["    set s = s +wrap i;", "    set s = s +wrap 1_u64;"] ++
+      ["  return s;", "}"])
+    watch := [("s", [0], u64V 3)]
+    -- Taking the inner run would allocate two different copies.
+    sites := some [{ fn := "main", first := [1], form := .loop }] }
+
+def bothStatements (c : SiteCode) (steps : List Turn) (z : StrandId) : Bool :=
+  let writes := steps.flatMap fun t => (stepAccesses t.pre t.post).filterMap fun (s, a) => do
+    guard (s == z && a.kind == .write && !a.place.outsideCopies)
+    let k ← t.pre.members.lookup z
+    let pt ← t.pre.ownRow? z z
+    let stands := fun q : SitePlace =>
+      if q.place.root == .binding (binderName "s" [0]) then
+        some (Place.binding ([], 0) (binderName "s" [0])) else none
+    let check := fun at_ => accessCoveredTest c stands t.pre z z k at_ a
+    return (a.place, pt, k.taken && check (some pt), check none)
+  match writes with
+  | [(p, first, ok, _), (q, second, again, missing)] =>
+    p == q && first != second && ok && again && !missing
+  | _ => false
+
+#eval show IO Unit from do
+  let errors := wrong repeated
+  unless errors.isEmpty do throw <| IO.userError (reprStr errors)
+  let c : Started SiteCode := ⟨repeated.code, {}, EntryStart.formed_empty⟩
+  for pick in picks do
+    let some steps := traceOf c pick fuel (Machine.start c) | throw <| IO.userError "repeated ran out of steps"
+    let some last := steps.getLast? | throw <| IO.userError "no repeated step"
+    let children := last.post.members.map Prod.fst
+    unless children.length == 2 && children.all (bothStatements c.code steps) do
+      throw <| IO.userError s!"missing current statement check {reprStr children}"
+
+/-- Both children pass the anchor check. The capture chooses the
+second child and the suffix its first field. -/
+def targetChecks : Bool :=
+  let act : ActId := ([], 0)
+  let root := Place.binding act "pair"
+  let anchor : RPlace String := ⟨.binding "pair", []⟩
+  let atField := fun i => Loc.cover anchor (0, "cursor") [.field i] false
+  let target : TargetMap := fun key =>
+    if key == (0, "cursor") then some (.one (root.below [1])) else none
+  let first := root.below [0, 0]
+  let second := root.below [1, 0]
+  let prefixOnly := concretizesB siteCells (fun _ => 0) {} act (atField 0)
+  let selects := fun (l : Loc String) p =>
+    (l.select siteCells (fun _ => 0) {} act target).any fun x => (x.accessed true).contains p
+  prefixOnly first && prefixOnly second && selects (atField 0) second &&
+    !selects (atField 0) first && !selects (atField 1) second &&
+    selects (.path ⟨.binding "pair", [.field 1, .field 0]⟩) second
+
+#guard targetChecks
+#print axioms Kernel.CallProof.OperandMatch.summary
+#print axioms Kernel.CallProof.MemberInputs.opened_initial
+
+/-- The family follows a scalar, so its whole read and the part below
+it must use copy one. The element key precedes the field in the source. -/
+def familyChecks : Bool :=
+  let child : ActId := ([2], 0)
+  let base := Place.binding ([], 0) "rows"
+  let scalar : Cell := { cell := Place.binding ([], 0) "s", family := .mark .unit }
+  let rows : Cell := { cell := base, family := .mark .unit, elements := some { steps := [none, some 3] } }
+  let copy := copyPlace child 1
+  let part := base.below [2, 3]
+  match familyReads [child] 0 [scalar, rows] with
+  | [.access a] =>
+    a.place == copy && a.place != copyPlace child 0 && a.place != copyPlace ([1], 0) 1 &&
+    rows.places.above [] == base && rows.places.above [2, 0] == part &&
+    rows.places.above [1, 0] != part && rows.places.below part == some [2, 0]
+  | _ => false
+
+#guard familyChecks
+#print axioms Kernel.CallProof.JoinedCopy.original
+
+/-- A reference to the starter's state is still not an opening by
+the child. Counting its parameter as a binder would change the answer. -/
+example (S : Store) (o : ObjId)
+    (starter : S.root? (.binding ([], 0) "state") = some (.ref ⟨.state o, []⟩))
+    (passed : S.root? (.binding ([0], 1) "arg") = some (.ref ⟨.state o, []⟩)) :
+    OpensState ["state"] S ([], 0) o ∧ ¬ OpensState [] S ([0], 1) o ∧
+    OpensState ["arg"] S ([0], 1) o :=
+  ⟨⟨"state", by simp, [], starter⟩, by simp [OpensState], ⟨"arg", by simp, [], passed⟩⟩
+
+#print axioms Kernel.CallProof.MemberEndpoint.copy_origin
+#print axioms Kernel.CallProof.MemberInputs.copy_step
+
+end MemberProbe.InheritedCopies
+
+namespace MemberProbe.InheritedCopies
+open Kernel Kernel.CallProof
+
+/-- A covering entry on another tracking of the same machine cannot
+supply a missing statement on this one. -/
+example {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
+    {view : LaunchReading SourcePt Q T} {start now : Machine SourcePt}
+    {g : Frame SourcePt} {y s : StrandId} {k : MemberKey} {a : Access}
+    {current : ExecutingStatements}
+    (tracked : ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none) now current)
+    (external : ¬ OwnRoot y (now.standsFor a.place).root)
+    (missing : current.next y now s = none) :
+    ¬ OriginalAt c env view start now g y s k a := by
+  intro covered
+  obtain ⟨_, _, _, point, _⟩ := (covered.resolve_left external).2 current tracked
+  cases missing.symm.trans point
+
+end MemberProbe.InheritedCopies

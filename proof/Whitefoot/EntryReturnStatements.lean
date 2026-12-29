@@ -573,8 +573,25 @@ def ReturnedReferencesValid : Prop := BeforeReads ReturnedReferenceValid
 
 /-! ## The returns of library and host functions (#2176) -/
 
+/-- Where a library function returned, each reference parameter that a clause
+of a call's return reads through is valid, in the two histories the reads are
+made in. The trusted base reads the postconditions at the parameter's own
+binding, before the last row (`SuppliedMeets`); the caller reads them at the
+binding that keeps what was passed (`ParametersAtEntry`), after it. A
+parameter no clause reads through is left out: what the function writes
+through another may end it, since EFF-5 compares only what the row and the
+contract name. -/
+def SuppliedReferencesValid (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s under n later h rs atEnd, FrameReturns R src prior s under n later h rs atEnd →
+    ∀ fn sig ty written, (R.layout src).supplied h.point = some fn → R.declaration src fn = some (sig, ty, written) →
+    ∀ q p before info after, SymCode.into (R.symbolic src) q = .continuation p before info after → info.callee = fn →
+    ∀ x xty, (x, xty, true) ∈ sig.params → info.readsThrough x →
+      (R.setting src).refValid (R.history src n.trace) (.binding h.act x) = true ∧
+        (R.setting src).refValid (R.history src atEnd.trace) (.binding h.act (entryName x)) = true
+
 /-- What the clauses of the return of a library or a host function read is
-there. No run of the caller's symbolic code goes through such a callee, so this
+there, and the references they read through are valid at a library function's
+own bindings (`SuppliedReferencesValid`). No run of the caller's symbolic code goes through such a callee, so this
 does not follow as `ReturnsReadThere` does. A library function's parameters
 stay bound while it runs, and EFF-5 holds what the other arguments write apart
 from them; the machine binds none of a host function, whose postconditions read
@@ -582,7 +599,8 @@ through none (`DeclarationAgrees.host`). -/
 def SuppliedReturnsReadThere : Prop :=
   RowsPassArguments → EntryArgumentsApart → SuppliedEntriesMeet →
     BeforeReads fun R src _ _ m prior =>
-      ReturnReadsOf R src (fun callee => (R.declaration src callee).isSome = true) m prior
+      ReturnReadsOf R src (fun callee => (R.declaration src callee).isSome = true) m prior ∧
+        SuppliedReferencesValid R src prior
 
 /-- Where a close of a shared object returned, called in the caller's strand
 or started and joined later (`FrameReturns`), the state its result hands back
@@ -590,9 +608,8 @@ satisfies the invariants its type carries, as the caller's contract has them
 (`Prelude.closedInvariants`). No definition promises them. The value is the
 one the object's state held while no strand held it
 (`DescribePremises.closes`), and such a state satisfies the invariants of the
-type the object was made with (`ObjectStatesKept`). That the result's payload
-has that type is owed here too: no statement gives it yet of a handle that came
-from another function. -/
+type the object was made with (`ObjectStatesKept`). `DescribePremises.closeTypes` identifies that type
+with the type of the result's payload at the same handback. -/
 def ClosedStateHolds (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (_ : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s under n later h rs atEnd, FrameReturns R src prior s under n later h rs atEnd →
@@ -671,9 +688,9 @@ structure ReturnGivesGuarantees (R : Reader) (src : SourceProgram) (_ : Env) (_ 
 /-- What a call of the host is. The activation goes on from one of the call's
 continuations, by an arrival after the call that is `StoreKept`: what the host
 wrote is apart from what another root reads, and lies where the call's row says.
-The outcome meets the postconditions (`HostMeets.outcomes`,
-`HostArgumentsAgree`). The writes also need the types of the individual
-targets (`HostGives`), including each selected element of a range. A call that ends the execution goes on
+The outcome meets the postconditions, and each value written is of the type of
+the place it goes to, each selected element of a range included
+(`hostGives_of_base`). A call that ends the execution goes on
 nowhere, so nothing is said of it here. -/
 def HostCallDescribed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=

@@ -442,19 +442,45 @@ theorem EntryStart.callerHandles_nil {start : EntryStart} (none_ : start.caller 
   rw [none_]
   split <;> simp
 
-/-- The handles of objects the values a step's control carries out of its
-row are or hold: a call's, a self-tail transfer's and a starting call's arguments, a return's values,
-a creation's value, and the arguments of a host call and of a host call that
-ends the execution. -/
-def Control.carriedHandles {P : Type} : Control P → List ObjId
-  | .call _ args _ _ => args.flatMap fun a => a.2.handleList
-  | .tail _ args _ => args.flatMap fun a => a.2.handleList
-  | .start _ args _ _ _ => args.flatMap fun a => a.2.handleList
-  | .ret rs => rs.flatMap Owned.handles
-  | .create _ _ v _ _ => v.handles
-  | .host _ args _ _ _ _ => args.flatMap Owned.handles
-  | .endExecution _ args _ _ => args.flatMap Owned.handles
-  | _ => []
+/-- The handles the values a control carries out of its row are or hold,
+counted as `handlesHeld` counts the store: what it passes on
+(`Control.passes`), the arguments of a tail transfer and of a site's members
+among them, and the value a creation moves into its object. -/
+def Control.handles {P : Type} (ctl : Control P) : List ObjId :=
+  ctl.passes.flatMap Held.handleList ++
+    match ctl with
+    | .create _ _ v _ _ => v.handles
+    | _ => []
+
+/-- The handles carried out of the store include the arguments handed to
+the host, which do not pass to another frame of the program. -/
+def Control.carriedHandles {P : Type} (ctl : Control P) : List ObjId :=
+  ctl.handles ++ match ctl with
+    | .host _ args _ _ _ _ | .endExecution _ args _ _ => args.flatMap Owned.handles
+    | _ => []
+
+theorem Control.carried_call {P : Type} (entry : P) (args : List (String × Held))
+    (dests : List Place) (resume : P) :
+    (Control.call entry args dests resume : Control P).carriedHandles = args.flatMap (fun a => a.2.handleList) := by
+  simp only [Control.carriedHandles, Control.handles, Control.passes, List.flatMap_map,
+    List.append_nil]
+
+theorem Control.carried_tail {P : Type} (entry : P) (args : List (String × Held))
+    (rel : List (Place × (Owned → List ObjId))) :
+    (Control.tail entry args rel : Control P).carriedHandles = args.flatMap (fun a => a.2.handleList) := by
+  simp only [Control.carriedHandles, Control.handles, Control.passes, List.flatMap_map,
+    List.append_nil]
+
+theorem Control.carried_start {P : Type} (entry : P) (args : List (String × Held))
+    (dest : Option Place) (next : P) (walk : Option (Owned → List ObjId)) :
+    (Control.start entry args dest next walk : Control P).carriedHandles = args.flatMap (fun a => a.2.handleList) := by
+  simp only [Control.carriedHandles, Control.handles, Control.passes, List.flatMap_map,
+    List.append_nil]
+
+theorem Control.carried_ret {P : Type} (results : List Owned) :
+    (Control.ret results : Control P).carriedHandles = results.flatMap Owned.handles := by
+  simp only [Control.carriedHandles, Control.handles, Control.passes, List.flatMap_map,
+    List.append_nil, Held.handleList]
 
 /-- The handles of objects in the values a step's control passes to the host
 or takes from it, at origin `o` whose counts are `cs` and over the store the
