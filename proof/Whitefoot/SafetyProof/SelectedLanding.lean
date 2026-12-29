@@ -223,10 +223,12 @@ def HostOrigin (Q : Realized C P T) (ms : Nat → Machine P) (ss : Nat → StepS
     x = HostCalls.waiting st f callers ((ms j).counts f.origin).hostCalls d ws next result ∧
     (result = none ∨ result = some (Q.env.inputs.hostOutcome x.origin ((ms j).counts f.origin).hostCalls))
 
+omit [DecidableEq T] in
 theorem HostOrigin.later {x : Strand P} (h : Q.HostOrigin ms ss n x) : Q.HostOrigin ms ss (n + 1) x := by
   obtain ⟨j, lt, rest⟩ := h
   exact ⟨j, Nat.lt_succ_of_lt lt, rest⟩
 
+omit [DecidableEq T] in
 theorem HostOrigin.idle {x : Strand P} (h : Q.HostOrigin ms ss n x) : x.pending = [] := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, made, rfl, _⟩ := h
   exact made.running.2.2.2.1
