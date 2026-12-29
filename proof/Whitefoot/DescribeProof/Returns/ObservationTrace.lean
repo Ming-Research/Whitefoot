@@ -60,7 +60,6 @@ theorem traced_observations (h : DescribePremises w permits src env start receiv
   | entry ms p sig a into arrival at_ begins =>
     intro _ _ st state v _ cover
     have made := state_made know.formed.1 state
-    dsimp only at made
     rw [into] at made
     simp only [transfer, transferRule, Option.map_some, Option.some.injEq] at made
     subst st
@@ -68,8 +67,9 @@ theorem traced_observations (h : DescribePremises w permits src env start receiv
   | along ms p q a b inputs after earlier step run ih =>
     intro sub name T dest v given cover
     have before := (ReferencesSelect.step_fn know.reads step).trans name
-    obtain ⟨_, other, begins⟩ := traced_start h covered free so earlier sub hg before
-    obtain rfl := row.unique other
+    obtain ⟨foundBody, other, begins⟩ := traced_start h covered free so earlier sub hg before
+    have sameBody := row.unique other
+    subst foundBody
     obtain ⟨st, acts, mid, out, state, taken, goes⟩ := decompose_step step
     have acted := observations_prefix (rest := []) h row (begins st state) hg before
       (by rw [List.append_nil]; exact goes_listed h.reads state goes) taken (ih sub before st state)
@@ -84,10 +84,11 @@ theorem traced_observations (h : DescribePremises w permits src env start receiv
   | returned ms p q a b inputs after a1 args a2 earlier back ended ih =>
     intro sub name T state w given cover
     have before := (ReferencesSelect.return_fn know.reads back).trans name
-    obtain ⟨_, other, begins⟩ := traced_start h covered free so earlier sub hg before
-    obtain rfl := row.unique other
+    obtain ⟨foundBody, other, begins⟩ := traced_start h covered free so earlier sub hg before
+    have sameBody := row.unique other
+    subst foundBody
     obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.mp (state_made know.formed.1 state)
-    obtain ⟨_, _, formed⟩ := formed_nexts know.formed state
+    obtain ⟨_, _, formed⟩ := FormsProof.formed_nexts know.formed state
     subst eq
     cases back with
     | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ taken ret entry posts invs rest =>
