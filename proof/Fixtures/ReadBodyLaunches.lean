@@ -339,13 +339,22 @@ private def callCopies (param : Bool) : Except String Unit := do
         (.ok m.store es (.overlap privateOnly cells next))
       unless !ok && control && nd.evs.isEmpty do throw s!"launch {ok}, control {control}"
       begun := true
-    | _ =>
-      unless ok do throw s!"earlier row {pt.fn} {pt.pos} {pt.phase}"
-      if c.bodyPoint pt == some (site.first, runReadPoint) && pt.fn == site.fn then prepared := true
+    | .ok after [.access a none] (.goto q) =>
+      if c.bodyPoint pt == some (site.first, runReadPoint) && pt.fn == site.fn then
+        let [arg] := q.refs | throw "missing saved reference"
+        let control := frameRealizes inp.tc (fun _ => 0) r.prog nodes inRange fn j m.store
+          (rowStoreBefore c m st f) f rest (m.counts f.origin).started (.ok after [] (.goto q))
+        unless !ok && control && nd.evs.isEmpty && a.kind == .read && a.place == Place.binding f.act arg.1 &&
+            sameHeld (m.store.get? a.place) (some arg.2) do throw s!"preparation {ok}, control {control}"
+        prepared := true
+      else unless ok do throw s!"earlier read {pt.fn} {pt.pos} {pt.phase}"
+    | _ => unless ok do throw s!"earlier row {pt.fn} {pt.pos} {pt.phase}"
   unless begun && callsSeen == site.positions && (ms.getLast?.bind (·.ended)).isSome do throw "unfinished"
 
 #eval show IO Unit from do
-  for param in [false, true] do
-    if let .error why := callCopies param then throw (IO.userError s!"parameter {param}: {why}")
+  let errors := [false, true].filterMap fun param => match callCopies param with
+    | .ok _ => none
+    | .error why => some s!"parameter {param}: {why}"
+  unless errors.isEmpty do throw (IO.userError (String.intercalate ", " errors))
 
 end Kernel.ReadBodies.Fixtures
