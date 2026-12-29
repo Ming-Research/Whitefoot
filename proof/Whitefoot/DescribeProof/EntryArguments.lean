@@ -512,7 +512,7 @@ theorem supplied_stores (reads : R.Reads src)
     (ex : Execution (R.started src entryStart received) env (m :: made :: earlier))
     {s : StrandId} {f : Frame SourcePt} (arrives : Reader.Arrives (m :: made :: earlier) s f)
     (first : R.lastPoint src (made :: earlier) s f = none) (read : f.readAct = f.act)
-    {store : Store} {args : List (String × Held)} (bound : Bound m store f.act args)
+    {store : Store} {args : List (String × Held)} (bound : EntryRows.Bound m store f.act args)
     {sig : EntrySig (R.setting src)} {info : CallInfo (R.setting src)}
     (signed : R.SignatureOf src f.point info.callee sig) (entered : EntryFrame.Entered sig info)
     (plain : ∀ x ty mode, (x, ty, mode) ∈ sig.params → referentBinding x = none)
