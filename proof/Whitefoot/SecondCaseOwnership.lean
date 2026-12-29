@@ -13,9 +13,10 @@ namespace Kernel
 
 /-- Use the same prefix for coverage, local derivation and translation. -/
 theorem provesHoldsOfCover : ProvesHoldsOfCover := by
-  intro C P T _ _ _ σ r c env tc prog derives heads stAt nodeOf val pr fromState covered sound agree values headers
+  intro C P T _ _ _ _ σ r c env tc prog derives heads stAt nodeOf val pr fromState covered sound agree values headers
   intro m s strand f fn j running point v keys q yes
-  obtain ⟨⟨prior, ex⟩, all⟩ := covered m s strand f running
+  apply Query.answer_of_holds
+  obtain ⟨⟨prior, ex⟩, all⟩ := covered m s strand f running (Option.isSome_iff_exists.2 ⟨_, point⟩)
   have cov := all prior ex
   cases ha : r.aligned nodeOf stAt m s f prior with
   | none => rw [ha] at cov; exact False.elim cov
@@ -24,6 +25,7 @@ theorem provesHoldsOfCover : ProvesHoldsOfCover := by
     rw [ha] at cov
     have he := ha
     unfold ArrivalReading.aligned at he
+    have point : nodeOf f.point = some (fn, j) := point
     rw [point] at he
     cases hs : stAt fn j with
     | none => simp [hs] at he
@@ -37,27 +39,15 @@ theorem provesHoldsOfCover : ProvesHoldsOfCover := by
           simp [hs, hw, hr] at he
           obtain ⟨hk, hi, hst, ha'⟩ := he
           subst k i st a
-          have hd := fromState fn j q yes
-          unfold prOfStates at hd
-          rw [hs] at hd
-          cases hb : prog[fn]? with
-          | none => simp [hb] at hd
-          | some b =>
-            cases ho : q.toObligation b j state with
-            | none =>
-              cases hq : q.toValues (heads fn) b j state with
-              | none => simp [hb, ho, hq] at hd
-              | some clause =>
-                simp only [hb, ho, hq] at hd
-                obtain ⟨u, hu, hh⟩ :=
-                  headers m s strand f running prior ex fn j state arrival ha b q clause hb yes ho hq
-                exact hh (values m s strand f running prior ex fn j state arrival ha b q clause hb yes ho hq hd u hu)
-                  v keys
-            | some o =>
-              simp only [hb, ho] at hd
-              exact agree m s strand f running prior ex fn j state arrival ha b q o hb yes ho
-                (sound m s strand f running prior ex fn j state arrival ha b q o hb yes ho hd
-                  (ArrivalAt.models_of_covers cov)) v keys
+          obtain ⟨b, hb, branch⟩ := prOfStates_yes hs (fromState fn j q yes)
+          rcases branch with ⟨o, ho, hd⟩ | ⟨ho, clause, hq, hd⟩
+          · exact agree m s strand f running prior ex fn j state arrival ha b q o hb yes ho
+              (sound m s strand f running prior ex fn j state arrival ha b q o hb yes ho hd
+                (ArrivalAt.models_of_covers cov)) v keys
+          · obtain ⟨u, hu, hh⟩ :=
+              headers m s strand f running prior ex fn j state arrival ha b q clause hb yes ho hq
+            exact hh (values m s strand f running prior ex fn j state arrival ha b q clause hb yes ho hq hd u hu)
+              v keys
 
 /-- The node filter only restricts the answers of the state derivation. -/
 theorem secondCase_fromState (fn j : Nat) (q : Query String) (yes : secondCasePr fn j q = true) :
@@ -98,7 +88,7 @@ private theorem selection_at {fn j : Nat} {b : Body String} {nd : Node String}
 answers. The selection checks hold for this program independently of the
 other conjuncts of its acceptance judgment. -/
 theorem secondCaseOwnership : SecondCaseOwnership := by
-  intro C P _ _ c env nodeOf val _accepted holes live refs bridge real covered sound agree
+  intro C P _ _ _ c env nodeOf val _accepted holes live refs bridge real covered sound agree
   intro m s st f fn j reach passed record clean running point
   have answers := bridge C P String secondCaseStateSetting secondCaseReading c env secondCaseCells
     secondCaseProg secondCaseDerives noHeads secondCaseStateAt nodeOf val secondCasePr
@@ -106,7 +96,7 @@ theorem secondCaseOwnership : SecondCaseOwnership := by
       (localValuesSound_noHeads _ _ _ _ _ _ _) (headersAgree_noHeads _ _ _ _ _ _ _ _ _)
   let R := secondCaseRealized c env nodeOf val
   have runs : R.runs m st f fn j :=
-    ⟨⟨real, answers, reach, record, clean, rfl, passed⟩, ⟨s, running⟩, point⟩
+    ⟨.of_realizes real answers reach record clean rfl passed, ⟨s, running⟩, point⟩
   refine ⟨?_, live C P String R m st f fn j runs, refs C P String R m st f fn j runs⟩
   intro b nd hb hn e he p hp base t i hi
   obtain ⟨bound, variants, typed, parts⟩ := selection_at hb hn he hp

@@ -35,13 +35,18 @@ def statusOf : Held → Option Int
   | _ => none
 
 /-- The provisional operation rows: the host function `exit_status` and the
-prelude function `array_filled`, the model's stand-in
-(`arrayFilledRow`, `Whitefoot/ArrayRows.lean`); every operation of the table is part L5's
+prelude function `array_filled`, of integers the model's stand-in
+(`arrayFilledRow`, `Whitefoot/ArrayRows.lean`) and of a struct or an array that
+many copies of it, whose type the name of its element type does not check; every operation of the table is part L5's
 (`tableOperation`). -/
 def operation (row : String) (targs : List String) (xs : List Owned) : Except String Owned :=
   match row, targs, xs with
   | "std::process::exit_status", [], [.int 8 false c] => .ok (statusV c)
   | "array_filled", [t, n], [.int bits signed v] => arrayFilledRow [t, n] [.int bits signed v]
+  | "array_filled", [_, n], [.agg heap tag ps] =>
+    match (arrayCount n).val with
+    | some count => .ok (Prelude.arrayFilled count (.agg heap tag ps))
+    | none => .error "array_filled's type arguments are outside the provisional rows"
   | _, _, _ => tableOperation row targs xs
 
 /-- Whether a name spells a value row of the operation table. -/

@@ -210,7 +210,7 @@ impl ScopeBuild {
                         body,
                     )?;
                 }
-                // [TYPE-11] one scope per type invariant holds its name and
+                // [REL-3] one scope per type invariant holds its name and
                 // its binder, so two structs may name their invariants alike
                 // and no binder is visible outside its relation.
                 Production::TypeInvariant => {
@@ -222,7 +222,7 @@ impl ScopeBuild {
                     build.declaration_scopes[node_id.index()] = Some(scope);
                     child_scopes.fill(scope);
                 }
-                // [RANGE-1] a range clause's bound variables live in a scope
+                // [REL-1] a range clause's bound variables live in a scope
                 // of their own, while its name is declared where the body it
                 // governs can cite it: a contract clause's name in the
                 // function's signature scope, the parent of both the contract
@@ -248,7 +248,7 @@ impl ScopeBuild {
                     build.declaration_scopes[node_id.index()] = Some(named);
                     child_scopes.fill(clause);
                 }
-                // [RANGE-5] the two certificate iterations are visible only to
+                // [PAR-3] the two certificate iterations are visible only to
                 // the certificate's own `use` steps.
                 Production::ApartClause => {
                     let apart = build.push_scope(

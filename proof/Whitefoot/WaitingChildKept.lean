@@ -251,13 +251,14 @@ private theorem relay_walks (src : Source) : relayParams.Walks src firstCaseWalk
     exact firstCaseWalk_of (types x (List.mem_of_find?_eq_some found))
   remaining := (firstCase_walks src).remaining
   resultRelease := (firstCase_walks src).resultRelease
+  target := (firstCase_walks src).target
   displaced := (firstCase_walks src).displaced
   discarded := (firstCase_walks src).discarded
   handleWalk := (firstCase_walks src).handleWalk
 
 theorem relay_codeFixed :
     CodeFixed relayCode (atomicHeaderAt relayParams relaySource) firstCaseWalk :=
-  codeFixed_of_rows (sourceRowsFixed relayCode (relay_walks _))
+  codeFixed_of_rows (sourceRowsFixed relayCode (relay_walks _)) (fun _ h => absurd h List.not_mem_nil)
 
 /-- Every step of the relay case's root context keeps the context it started
 while that context waits at `consume`'s guard above `relay`'s frame, and its

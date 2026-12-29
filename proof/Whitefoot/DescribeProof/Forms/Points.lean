@@ -17,7 +17,7 @@ variable {R : Reader} {src : SourceProgram}
 /-- The code has a transfer from the edge's point that begins as the edge's
 acts do. -/
 def Coded (R : Reader) (src : SourceProgram) (e : SymEdge (R.setting src)) : Prop :=
-  ∃ acts, Begins e acts ∧
+  ∃ acts, Begins e acts ∧ Listed (R.symbolic src).table (R.symbolic src).nexts (SPt.of e.src, acts) ∧
     (SPt.of e.src, R.stateAt src (SPt.of e.src), acts) ∈ (R.symbolic src).transfers (R.derives src)
 
 theorem part_nexts (R : Reader) (src : SourceProgram) (f : SourceFn) : ∃ settled,
@@ -78,7 +78,8 @@ theorem edge_coded (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
   suffices ∃ acts, Begins e acts ∧ Listed (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).table
       (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).nexts (SPt.of e.src, acts) by
     obtain ⟨acts, begins, listed⟩ := this
-    refine ⟨acts, begins, listed_transfer (R.symbolic src) (R.derives src) ?_⟩
+    suffices found : Listed (R.symbolic src).table (R.symbolic src).nexts (SPt.of e.src, acts) from
+      ⟨acts, begins, found, listed_transfer (R.symbolic src) (R.derives src) found⟩
     rw [← table, ← nexts] at listed
     rcases listed with ⟨t, ht, taken⟩ | ⟨n, hn, taken⟩
     · exact .inl ⟨t, by rw [symbolic_table]; exact List.mem_flatMap.2 ⟨f, hf, ht⟩, taken⟩
@@ -121,9 +122,9 @@ theorem point_coded (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceF
       exact ⟨(List.mem_filter.1 mem).1, live⟩
   obtain ⟨mem, live⟩ := at0
   obtain ⟨pt, hpt, he0⟩ := List.mem_flatMap.1 mem
-  have own : e0.src = pt := ((symEdges_fine _ _ _).2 e0 he0).1
+  have own : e0.src = pt := ((symEdges_fine _ _ _).2.1 e0 he0).1
   intro e he
-  have src' : e.src = e0.src := ((symEdges_fine _ _ _).2 e he).1
+  have src' : e.src = e0.src := ((symEdges_fine _ _ _).2.1 e he).1
   have all : e ∈ (fnPoints f).flatMap (symEdgesOf (R.params src) (R.stateParams src) (R.source src) f) :=
     List.mem_flatMap.2 ⟨pt, hpt, own ▸ he⟩
   refine edge_coded accepts reads hf ?_

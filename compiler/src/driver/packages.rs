@@ -13,7 +13,7 @@ use crate::graph::{
     form_package_graph, graph_bindings, registered_paths,
 };
 use crate::{
-    CanonicalSyntaxUnit, DiscoveryFailure, GRAPH_FILE_NAME, ModuleGraph, Package,
+    CanonicalSyntaxUnit, DiscoveryFailure, GRAPH_FILE_NAME, ModuleGraph, Package, 
     discover_module_sources, read_graph_record,
 };
 
@@ -344,7 +344,8 @@ fn assign_labels(packages: &mut [LoadedPackage]) {
 }
 
 /// Reads one graph record through the syntax stages and its bindings'
-/// forms [MOD-1, MOD-11].
+/// forms [MOD-1, MOD-11], its rejections citing `rules`.
+#[allow(clippy::too_many_arguments)]
 fn load(
     root: PathBuf,
     identity: PathBuf,
@@ -402,7 +403,8 @@ fn identity_of(path: &Path) -> Result<PathBuf, DiscoveryFailure> {
     })
 }
 
-/// A graph rejection at its record [MOD-1, MOD-11].
+/// A graph rejection at its record [MOD-1, MOD-11], citing the rules the
+/// record was read under.
 fn rejection(bundle: &SourceBundle, issue: &GraphIssue) -> CompilationFailure {
     CompilationFailure::at_source(
         CompilationStage::ModuleGraph,
@@ -507,6 +509,37 @@ mod formatting_tests {
         assert_eq!(formatted.stage(), resource.stage());
         assert_eq!(formatted.kind(), resource.kind());
         assert_eq!(formatted.rule_id(), None);
+    }
+
+    /// [MOD-9, FORM-8] a rejected graph record cites the rule set's own rule
+    /// at the site that rule names, in the program's graph and in a bound
+    /// package's alike.
+    #[test]
+    fn a_rejected_graph_record_cites_the_rule_it_breaks() {
+        let directory = Directory::new("graph-citations");
+        let graph_path = directory.0.join("modules.wfg");
+        let bound: &[u8] = b"package lib = \"bound\";\n\npkg: [];\n";
+        let twice: &[u8] = b"pkg: [];\n\nentry main = pkg::main;\n\nentry main = pkg::main;\n";
+        let unregistered: &[u8] = b"pkg: [];\n\nentry main = pkg::a::main;\n";
+        let control: &[u8] = b"pkg: [];\x01\n";
+        for (program, package, expected) in [
+            (twice, None, "5:1: error[MOD-9]"),
+            (unregistered, None, "3:1: error[MOD-9]"),
+            (control, None, "1:9: error[FORM-8]"),
+            (bound, Some(twice), "5:1: error[MOD-9]"),
+            (bound, Some(control), "1:9: error[FORM-8]"),
+        ] {
+            directory.write("modules.wfg", program);
+            if let Some(package) = package {
+                directory.write("bound/modules.wfg", package);
+            }
+            let formed = form_module_program_graph(&graph_path, CompilerLimits::default());
+            let Err(ModuleProgramFailure::Compilation(failure)) = formed else {
+                panic!("the graph record is rejected: {formed:?}");
+            };
+            let text = failure.to_string();
+            assert!(text.contains(&format!("modules.wfg:{expected}")), "{expected}: {text}");
+        }
     }
 
     #[test]

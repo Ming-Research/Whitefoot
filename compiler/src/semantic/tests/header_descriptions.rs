@@ -2,25 +2,24 @@
 //! random programs of nested loops, branches and references rebound to places,
 //! to each other and to projections of each other.
 //!
-//! Two references that are not the compiler judge each program. One runs it:
-//! its branches and counts are drawn at random, and it says which place each
-//! write reached. The other reads REF-1 of the draft as written, with listed
-//! places: at a header each root has one path shape, or the longest common
-//! prefix by step kinds with unknown steps below it. The header tests of
-//! `kernel_state` and the ledger's cases hold programs chosen by hand; none
-//! compares a whole nest of loops with either reference.
+//! Two references that are not the compiler judge each program. One runs it: its branches and
+//! counts are drawn at random, and it says which place each write reached. The other reads REF-1 of
+//! the specification as written, with listed places: at a header each root has one path shape, or
+//! the longest common prefix by step kinds with unknown steps below it. The header tests of
+//! `kernel_state` and the conformance cases hold programs chosen by hand; none compares a whole
+//! nest of loops with either reference.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use super::with_semantics_under;
+use super::with_semantics;
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrRootKey, IrStep};
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
 use crate::semantic::kernel::state::values::Step as StateStep;
 use crate::semantic::kernel::state::Point;
 use crate::semantic::model::{BindingId, CheckedStatement, CheckedValue};
-use crate::{RuleSet, SemanticIssueKind, SemanticOutcome, SemanticRule};
+use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
 const MAIN: &str = "fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
@@ -316,8 +315,8 @@ fn described(places: &BTreeSet<Place>) -> BTreeSet<Place> {
         .collect()
 }
 
-/// What the active REF-1 makes of `given` at a header that `entering` enters:
-/// a root keeps every shape that enters while no other joins them.
+/// What a header that describes a root by each location on its own, and not by
+/// one [REF-1], makes of `given` where `entering` enters: a root keeps every shape that enters while no other joins them.
 fn described_apart(entering: &BTreeSet<Place>, given: &BTreeSet<Place>) -> BTreeSet<Place> {
     let shapes = |places: &BTreeSet<Place>, root: usize| {
         let of_root = places.iter().filter(|(at, _)| *at == root);
@@ -355,8 +354,8 @@ fn rebound(statements: &[Stmt], found: &mut BTreeSet<usize>) {
 /// What REF-1 says each write may reach.
 #[derive(Default)]
 struct Rule {
-    /// Read the active rule and not the draft's.
-    active: bool,
+    /// Describe each location at a header on its own, more precisely than REF-1 says.
+    apart: bool,
     writes: BTreeMap<usize, BTreeSet<Place>>,
     /// Headers with a root that several shapes enter.
     parted: BTreeSet<usize>,
@@ -390,9 +389,9 @@ impl Rule {
                     let mut carried = BTreeSet::new();
                     rebound(body, &mut carried);
                     let entering = names.clone();
-                    let active = self.active;
+                    let apart = self.apart;
                     let at_header = |given: &Names, holder: usize| {
-                        if active {
+                        if apart {
                             described_apart(&entering[holder], &given[holder])
                         } else {
                             described(&given[holder])
@@ -430,9 +429,9 @@ impl Rule {
         }
     }
 
-    fn of(program: &Program, active: bool) -> Self {
+    fn of(program: &Program, apart: bool) -> Self {
         let mut rule = Self {
-            active,
+            apart,
             ..Self::default()
         };
         let mut names = program.start.iter().map(|place| BTreeSet::from([place.clone()])).collect();
@@ -466,8 +465,8 @@ fn reached(program: &Program, seed: u64) -> BTreeSet<(usize, Place)> {
     reached
 }
 
-/// The writes of a function whose writes are [`Form::Aliased`], in source
-/// order, each with the places the new checker gives it.
+/// The writes of a function whose writes are [`Form::Aliased`], in source order, each with the
+/// places the checker gives it.
 fn checked_writes(kept: &KeptForm) -> Vec<BTreeSet<Place>> {
     let body = kept.function.body.as_ref().expect("a body");
     let last_reference = body[..HOLDERS.len()]
@@ -525,10 +524,10 @@ fn checked_writes(kept: &KeptForm) -> Vec<BTreeSet<Place>> {
     found.into_values().collect()
 }
 
-/// [REF-1] in the new checker each write names the places the draft's rule
-/// gives it, by their step kinds, and no run reaches another.
+/// [REF-1] in the checker each write names the places the specification's rule gives it, by their
+/// step kinds, and no run reaches another.
 #[test]
-fn each_write_of_random_loops_names_the_places_the_drafts_rule_gives() {
+fn each_write_of_random_loops_names_the_places_the_specifications_rule_gives() {
     let (mut compared, mut parted, mut covers) = (0, 0, 0);
     for batch in 0..8_u64 {
         let programs = (0..8).map(|at| program(8 * batch + at)).collect::<Vec<_>>();
@@ -536,7 +535,7 @@ fn each_write_of_random_loops_names_the_places_the_drafts_rule_gives() {
         let functions = names.iter().zip(&programs).map(|(name, program)| function(name, program, Form::Aliased, None));
         let source = format!("{}{}{MAIN}", types("u64"), functions.collect::<String>());
         let recording = Recording::keeping(&names.iter().map(String::as_str).collect::<Vec<_>>());
-        with_semantics_under(source.as_bytes(), RuleSet::Active, |outcome| {
+        with_semantics(source.as_bytes(), |outcome| {
             assert!(matches!(outcome, SemanticOutcome::Complete(_)), "{source}\n{outcome:?}");
         });
         let (_, forms) = recording.finish();
@@ -584,21 +583,20 @@ fn without_writes(statements: &[Stmt], start: &[Place]) -> Vec<Stmt> {
         .collect()
 }
 
-/// [REF-1, REF-2] under the draft's rules the structural checker refuses the
-/// read of a reference kept across random loops exactly where a write may,
-/// by the rule, replace the box it names a part of, and accepts no program
-/// some run of which replaces that box. In half the programs the one write
-/// stands last. In the others a write in a loop may also end one of the
-/// rebound references, which is then what is refused.
+/// [REF-1, REF-2] the structural checker refuses the read of a reference kept across random loops
+/// exactly where a write may, by the rule, replace the box it names a part of, and accepts no
+/// program some run of which replaces that box. In half the programs the one write stands last. In
+/// the others a write in a loop may also end one of the rebound references, which is then what is
+/// refused.
 ///
 /// As many programs are checked of each kind: a run replaces the box, only
-/// the rule says a write may, none may, and only the draft's rule and not the
-/// active one says so. The last kind is accepted under the active rules.
+/// the rule says a write may, none may, and the rule says so only because a
+/// header takes one place for the several a root is entered on.
 #[test]
-fn a_reference_kept_across_random_loops_ends_where_the_drafts_rule_says() {
+fn a_reference_kept_across_random_loops_ends_where_the_specifications_rule_says() {
     const EACH: usize = 12;
-    let judged = |source: &str, rule_set| {
-        with_semantics_under(source.as_bytes(), rule_set, |outcome| match &outcome {
+    let judged = |source: &str| {
+        with_semantics(source.as_bytes(), |outcome| match &outcome {
             SemanticOutcome::Complete(_) => None,
             SemanticOutcome::SourceIssue { issue, .. } => {
                 assert_eq!(issue.rule(), SemanticRule::Ref2, "{source}\n{outcome:?}");
@@ -630,14 +628,14 @@ fn a_reference_kept_across_random_loops_ends_where_the_drafts_rule_says() {
         };
         maker.random.below(2);
         let kept = maker.place(false);
-        let ends = |active| Rule::of(&program, active).writes.values().flatten().any(|named| may_be(named, &kept));
-        let draft = ends(false);
-        let kind = if draft && written_last && !ends(true) {
+        let ends = |apart| Rule::of(&program, apart).writes.values().flatten().any(|named| may_be(named, &kept));
+        let ends_kept = ends(false);
+        let kind = if ends_kept && written_last && !ends(true) {
             3
         } else if reached(&program, seed).iter().any(|(_, place)| *place == kept) {
-            assert!(draft, "the rule misses a run's write: {program:?}, {kept:?}");
+            assert!(ends_kept, "the rule misses a run's write: {program:?}, {kept:?}");
             0
-        } else if draft {
+        } else if ends_kept {
             1
         } else {
             2
@@ -647,22 +645,19 @@ fn a_reference_kept_across_random_loops_ends_where_the_drafts_rule_says() {
         }
         kinds[kind] += 1;
         let source = format!("{}{}{MAIN}", types("Box<u64>"), function("f", &program, Form::Direct, Some(&kept)));
-        match judged(&source, RuleSet::Draft).as_deref() {
+        match judged(&source).as_deref() {
             None => {
-                assert!(!draft, "accepted, though a write may end `kept`:\n{source}");
+                assert!(!ends_kept, "accepted, though a write may end `kept`:\n{source}");
                 accepted += 1;
             }
             Some("kept") => {
-                assert!(draft, "refused, though no write may end `kept`:\n{source}");
+                assert!(ends_kept, "refused, though no write may end `kept`:\n{source}");
                 refused += 1;
             }
             Some(other) => {
                 assert!(!written_last, "nothing ends {other}:\n{source}");
                 others += 1;
             }
-        }
-        if kind == 3 {
-            assert_eq!(judged(&source, RuleSet::Active), None, "the active rules keep each entering shape:\n{source}");
         }
     }
     eprintln!("{refused} refused, {accepted} accepted, {others} where another reference ends");
@@ -683,7 +678,7 @@ fn key_sets_are_followed_by_root_and_through_an_inner_loop() {
     };
     for (body, ends) in [(two_roots.to_owned(), false), (nested("c"), true), (nested("a"), false)] {
         let source = format!("const names: Array<u8, 2> =[97_u8, 98_u8];\n\nstruct Keys {{\n  a: KeySet;\n  b: KeySet;\n  c: KeySet;\n}}\n\nfn count(m: &ConcurrentHashMap<u8>, {body}  key_set_insert(keys: &keys^.c, key: &names[0_u64..1_u64]);\n  return chosen^.len;\n}}\n\n{MAIN}");
-        with_semantics_under(source.as_bytes(), RuleSet::Draft, |outcome| match &outcome {
+        with_semantics(source.as_bytes(), |outcome| match &outcome {
             SemanticOutcome::Complete(_) => assert!(!ends, "{source}"),
             SemanticOutcome::SourceIssue { issue, .. } => {
                 assert!(ends, "{source}\n{outcome:?}");

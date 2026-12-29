@@ -37,6 +37,8 @@ the work-branch and merge boundary.
 - [Decision workflow investigation](investigations/decision-workflow/DESIGN.md):
   external practices, the constitutional reassessment and index migration,
   and the evidence still needed to assess the selected workflow.
+- [Forms the draft's rules cannot judge yet](investigations/draft-form-coverage/README.md):
+  contract and constant forms that stop at the active checker under the draft's rules.
 - [Merge conflicts between concurrent works](investigations/merge-conflicts/README.md):
   which files conflict when main is merged into a work, and which layouts avoid it.
 - [Places and progress](investigations/places-and-progress/DESIGN.md)
@@ -241,6 +243,9 @@ the work-branch and merge boundary.
   downstream programs, the run that shows it can fail there, and the time
   building and validating the form add to a downstream check, against a
   criterion fixed before timing.
+- [Function parameters and three rare forms in the new checker](investigations/formal-contracts/README.md):
+  which functions it decides once it reads a parameter's contract, and what
+  long equalities need.
 - [One relation formation for the five sites](investigations/relation-formation/README.md):
   the shared formation of the draft's REL-1 compared with the active checker's over the
   conformance corpus, the relations each refuses, the three compiler limits,

@@ -69,7 +69,7 @@ theorem valueUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
     (faith : RowsStayLocalIn c env n) (own : u.sourceCleans src = false) (he : e ∈ stepEvents u n)
     (kind : e.kind = .access a) (root : a.place.root = .frozen o ∨ a.place.root = .word o) :
     ValueUse u n src o a := by
-  obtain ⟨j, low, hj⟩ := MemberObjects.index he
+  obtain ⟨j, low, hj⟩ := HandleOrder.step_index he
   have uses : e.kind.usesObject o = true := by rw [kind]; exact HandleOrder.access_uses root
   obtain ⟨s, x, before, rfl, look, here, seen, _, _⟩ := HandleOrder.origin reach step low hj uses
   have id : x.id = s := StepWalk.found_id look
@@ -129,12 +129,13 @@ theorem valueUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
     have links := HandleOrder.links_of sources
     have k := HandleOrder.test_kind _ tested (fun _ h => absurd h List.not_mem_nil) a
       (by rw [split]; exact List.mem_append_right _ List.mem_cons_self)
-    refine .selected (y := { x with holding := [o'] }) (f := f) look (fun i h => .inr ?_)
+    refine .selected (y := { x with holding := h.held o' }) (f := f) look (fun i held => .inr ?_)
       (source := ReadIn prior) ?_ (reads sn)
       (fun q t' h r => links q t' (by unfold ReadIn at h ⊢; rw [split]; exact List.mem_append_left _ h) r) ?_
       (fun r => by simp [Access.shared, r, k]) (fun _ => by simp [Access.writes, k])
-    · have eq : i = o' := by simpa [Strand.reach] using h
-      simp [mode, Mode.begun, eq]
+    · have held : i ∈ h.held o' := by simpa [Strand.reach, Atomic.held] using held
+      rw [mode]
+      exact List.contains_iff_mem.mpr held
     · rcases root with r | r <;>
         · simp only [HandleSource, r] at both
           exact both.1

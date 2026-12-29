@@ -34,8 +34,8 @@ for your program may offer others.
 
 ## Text and layout
 
-Rules: FORM-1, FORM-2, FORM-3, FORM-4, FORM-5, FORM-7, GIVE-1, GRAM-1,
-GRAM-2, GRAM-3, GRAM-4, GRAM-5, GRAM-6, GRAM-8, GRAM-9, GRAM-10, GRAM-11.
+Rules: FORM-1, FORM-2, FORM-3, FORM-4, FORM-5, FORM-7, FORM-8, GIVE-1,
+GRAM-1, GRAM-2, GRAM-3, GRAM-4, GRAM-5, GRAM-6, GRAM-8, GRAM-9, REL-1.
 
 These rejections come before any proof. FORM-1 gives every construct exactly
 one spelling and one layout, and the grammar is deterministic, so the checker
@@ -74,8 +74,8 @@ fn main() -> status: std::process::ExitStatus pure {
 
 ## Names and modules
 
-Rules: MOD-1, MOD-2, MOD-3, MOD-4, MOD-5, MOD-6, MOD-7, MOD-8, MOD-9,
-MOD-10, MOD-11, TYPE-6.
+Rules: MOD-1, MOD-3, MOD-4, MOD-5, MOD-6, MOD-7, MOD-8, MOD-9, MOD-10,
+MOD-11, MOD-12, MOD-13, MOD-14, MOD-15, MOD-16, PROG-4, TYPE-6.
 
 A name resolves only in the module its prefix names, and only to a
 declaration that module makes accessible. MOD-5 is that lookup; MOD-6 keeps a
@@ -129,8 +129,8 @@ fn main() -> status: std::process::ExitStatus pure {
 
 ## Types, construction and generics
 
-Rules: CONST-1, CONST-2, FN-1, FN-2, FN-3, FN-4, FN-5, FN-6, FN-10, SNAP-1,
-STOR-5, STOR-8, TYPE-2, TYPE-5, TYPE-9, TYPE-10.
+Rules: CONST-1, CONST-2, FN-1, FN-2, FN-3, FN-4, FN-5, FN-6, FN-10, FN-11,
+FN-12, GIVE-2, MOD-17, PROG-5, TYPE-2, TYPE-5, TYPE-9, TYPE-10.
 
 A type fixes where a value of it may live and how it is built. TYPE-9 gives
 each storage shape its homes: a shape whose capacity is chosen at run time
@@ -169,7 +169,7 @@ A `Box` around the runtime-capacity shape is the other home the rule admits.
 
 ## Operations and modes
 
-Rules: OP-1, OP-5, OP-10, OP-11, OP-12.
+Rules: OP-5, OP-7, OP-10, OP-11, OP-12.
 
 Every computation names one operation from the operation table, with its
 mode, and nothing is overloaded. A rejection here says the operation, the
@@ -178,10 +178,10 @@ behavior, such as an unstated rounding or overflow, is ever chosen for you.
 
 The change: write an operation and mode that the table has for those types.
 
-The example is OP-1. `cvt.wrap` converts between integer types; it has no
+The example is OP-7. `cvt.wrap` converts between integer types; it has no
 float source.
 
-```whitefoot reject OP-1 file=operation.wf
+```whitefoot reject OP-7 file=operation.wf
 fn main() -> status: std::process::ExitStatus pure {
   let code = cvt.wrap::<f64, u8>(1.0_f64);
   return std::process::exit_status(code: 0_u8);
@@ -189,7 +189,7 @@ fn main() -> status: std::process::ExitStatus pure {
 ```
 
 ```whitefoot-output
-operation.wf:2:14: error[OP-1]: InvalidOperation
+operation.wf:2:14: error[OP-7]: InvalidOperation
   source:   let code = cvt.wrap::<f64, u8>(1.0_f64);
   marker:              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   operation: cvt.wrap
@@ -215,14 +215,14 @@ fn main() -> status: std::process::ExitStatus pure {
 
 ## Goals an operation poses
 
-Rules: ENT-2, MSR-1, MSR-3, OP-2, OP-4, OP-6, OP-14.
+Rules: MSR-1, OP-4, OP-14, OP-17.
 
 Some operations are partial: a subscript needs `i < len`, an exact `+` needs
 a sum that fits, a bare conversion needs a value in range. Each carries a goal
 the compiler must prove from the facts that reach it, and an unproved goal
 rejects the program, so no accepted program checks at run time or traps
 there. [Safety claims](../safety-claims.md) lists OP-4 under memory
-corruption and OP-2 and OP-6 under silent overflow.
+corruption and OP-17 under silent overflow.
 
 The change: guard the operation with a condition that states the goal, so the
 operation runs only where the goal holds. Other routes close the same goal,
@@ -242,12 +242,12 @@ fn main() -> status: std::process::ExitStatus pure {
 ```
 
 ```whitefoot-output
-bounds.wf:2:12: error[OP-4]: UndischargedBoundsObligation
+bounds.wf:2:12: error[OP-4]: UnprovedObligation
   source:   return b^[i];
   marker:            ^^^
-  residual: i < b^.len
+  obligation: i < b^.len
   disposition: Unproved
-  mechanical_fix: add `requires i < b^.len;` to the `contract` of `get`, which each caller then establishes; or guard the access with `if i < b^.len` where skipping it is the intended behavior, adding to the effect row any read that condition makes which the row does not yet declare
+  mechanical_fix: add `requires i < b^.len;` to the function, so that each caller establishes it; or guard `b^[i]` with `if i < b^.len { ... }`, so that it is reached only where `i < b^.len` holds
 ```
 
 The repaired program reads the element only where the condition holds:
@@ -267,8 +267,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 ## Contracts, invariants and proofs
 
-Rules: CALL-4, CALL-6, FN-8, FN-9, HOLD-1, INV-1, PRF-1, RANGE-1, RANGE-3,
-RANGE-4, RANGE-5, TYPE-11.
+Rules: CALL-6, INV-2, PAR-3, PRF-1, PRF-2, REL-5, REL-6.
 
 A function states what its callers must establish (`requires`) and what it
 guarantees (`ensures`); a loop states what stays true across its iterations
@@ -280,10 +279,10 @@ steps name the facts that imply it.
 
 The change: state the missing fact at the place the checker reads it.
 
-The example is FN-8. The callee requires `x < 10_u64` and the caller says
+The example is REL-6. The callee requires `x < 10_u64` and the caller says
 nothing about `y`.
 
-```whitefoot reject FN-8 file=contract.wf
+```whitefoot reject REL-6 file=contract.wf
 fn small(x: u64) -> result: u64 pure contract {
   requires x < 10_u64;
 } {
@@ -302,14 +301,15 @@ fn main() -> status: std::process::ExitStatus pure {
 ```
 
 ```whitefoot-output
-contract.wf:8:11: error[FN-8]: UndischargedCallRequirement
+contract.wf:8:11: error[REL-6]: UndischargedRelation
   source:   let r = small(x: y);
   marker:           ^^^^^^^^^^^
-  concrete_callee: small
-  requires_clause: contract.wf:2:3 "requires x < 10_u64;"
-  instantiated_goal: y < 10_u64
+  place: Requirement
+  clause: contract.wf:2:3 "requires x < 10_u64;"
+  instance: y <= 9_u64
+  atom: y <= 9_u64
   disposition: Unproved
-  mechanical_fix: add `requires y < 10_u64;` to the `contract` of `caller`, which each caller then establishes; or guard the call with `if y < 10_u64` where skipping it is the intended behavior
+  mechanical_fix: add `requires y <= 9_u64;` to the function, so that each caller establishes it; or guard `small(x: y)` with `if y <= 9_u64 { ... }`, so that it is reached only where `y <= 9_u64` holds
 ```
 
 The repaired program has the caller require the same fact, so each of its
@@ -337,22 +337,22 @@ fn main() -> status: std::process::ExitStatus pure {
 
 ## Ownership, liveness and windows
 
-Rules: LIV-1, OWN-1, OWN-11, PROV-6, WIN-3.
+Rules: LIV-1, OWN-1, OWN-11, OWN-16, OWN-17, PROV-6, PROV-7, WIN-3, WIN-4.
 
 Every value has one owner, and a value that cannot be copied is given away
 only by an explicit `move`, after which its binding is dead and cannot be
 read. Liveness is joined at every branch, which is what lets each release run
-unconditionally. [Safety claims](../safety-claims.md) lists OWN-1 and LIV-1
+unconditionally. [Safety claims](../safety-claims.md) lists OWN-17 and LIV-1
 under memory corruption and under uninitialized reads, and WIN-3 and OWN-11
 under uninitialized reads.
 
 The change: write `move` at the one place a value leaves its owner, and use
 the value nowhere after that.
 
-The example is OWN-1. `Parcel` is `nocopy`, so returning `p` gives it away
+The example is OWN-16. `Parcel` is `nocopy`, so returning `p` gives it away
 without saying so.
 
-```whitefoot reject OWN-1 file=ownership.wf
+```whitefoot reject OWN-16 file=ownership.wf
 nocopy struct Parcel {
   value: u8;
 }
@@ -363,7 +363,7 @@ fn pass(p: Parcel) -> result: Parcel pure {
 ```
 
 ```whitefoot-output
-ownership.wf:6:10: error[OWN-1]: BareAffineUse
+ownership.wf:6:10: error[OWN-16]: BareAffineUse
   source:   return p;
   marker:          ^
   binding: p
@@ -429,7 +429,7 @@ Rules: EFF-1, EFF-2, SET-1.
 A function declares in its effect row which places it reads and writes, and a
 caller's proofs rely on that row. A `set` whose target the row does not
 declare as written is rejected, and a body that does more than its row says
-is rejected by EFF-2. The row is how a caller learns which of its facts a
+is rejected at EFF-2. The row is how a caller learns which of its facts a
 call can change.
 
 The change: declare in the row the write the body makes.
@@ -583,7 +583,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 ## Errors and matches
 
-Rules: ERR-2, ERR-3, GRAM-12.
+Rules: ERR-2, ERR-3, GRAM-12, GRAM-14.
 
 A recoverable failure is an ordinary `Result` or `Option` value, and a `match`
 over an enum must name every variant exactly once. A missing arm is a

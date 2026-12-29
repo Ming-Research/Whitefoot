@@ -1,0 +1,62 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+nocopy struct Ticket {
+  value: u8;
+}
+
+struct Halves {
+  kept: Ticket;
+  seen: u8;
+}
+
+fn low(x: u8) -> r: u8 pure {
+  return x;
+}
+
+fn renew(r: &u8) -> done: u8 writes(r) {
+  set r^ = 5_u8;
+  return 1_u8;
+}
+
+fn look(r: &u8) -> v: u8 reads(r) {
+  return r^;
+}
+
+fn call_first(b: u8) -> (first: u8, second: u8) pure {
+  doc "The call's result is result ordinal 0 and the read is ordinal 1.";
+  return low(x: 2_u8), b;
+}
+
+fn read_first() -> (before: u8, renewed: u8) pure {
+  doc "x is read before the call that writes it.";
+  let x = 3_u8;
+  return x, renew(r: &x);
+}
+
+fn part_last() -> (seen: u8, kept: Ticket) pure {
+  doc "The call reads a field of x before the move of the other field ends x.";
+  let ticket = Ticket(value: 1_u8);
+  let x = Halves(kept: move ticket, seen: 4_u8);
+  return look(r: &x.seen), move x.kept;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "Each of the six results is a digit of one number in base 3, modulo 256: 2, 3, 3, 1, 4 and 1 give 64, and a swap of two results or a read after the write gives another status.";
+  let (a, b) = call_first(b: 3_u8);
+  let (c, d) = read_first();
+  let (e, ticket) = part_last();
+  let Ticket(value: f) = move ticket;
+  let n = a;
+  set n = n *wrap 3_u8;
+  set n = n +wrap b;
+  set n = n *wrap 3_u8;
+  set n = n +wrap c;
+  set n = n *wrap 3_u8;
+  set n = n +wrap d;
+  set n = n *wrap 3_u8;
+  set n = n +wrap e;
+  set n = n *wrap 3_u8;
+  set n = n +wrap f;
+  return exit_status(code: n);
+}

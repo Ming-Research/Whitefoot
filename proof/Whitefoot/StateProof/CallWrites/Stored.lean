@@ -23,34 +23,6 @@ variable {σ : StateSetting}
 
 /-! ## A version and the store after the call -/
 
-theorem alike_of_partAlike {A B : Option Owned} {part : ObservedPart} (h : partAlike A B part = true) :
-    Alike A B part := by
-  unfold partAlike at h
-  rw [Bool.and_eq_true] at h
-  obtain ⟨h1, h2⟩ := h
-  have hv : part.prefixOnly = false → (A.bind fun x => x.at? part.path) = B.bind fun x => x.at? part.path := by
-    intro hp
-    rw [hp] at h2
-    exact of_decide_eq_true h2
-  refine ⟨fun y hy => ?_, hv⟩
-  by_cases he : y = part.path
-  · rw [he]
-    cases hp : part.prefixOnly with
-    | true =>
-      rw [hp] at h2
-      exact beq_iff_eq.1 h2
-    | false =>
-      unfold Kernel.shapeAt
-      rw [hv hp]
-  · have hlt : y.length < part.path.length := by
-      rcases Nat.lt_or_ge y.length part.path.length with h3 | h3
-      · exact h3
-      · exact absurd (hy.eq_of_length (Nat.le_antisymm hy.length_le h3)) he
-    have h3 : (Kernel.shapeAt A (part.path.take y.length) == Kernel.shapeAt B (part.path.take y.length)) = true :=
-      List.all_eq_true.1 h1 y.length (List.mem_range.2 hlt)
-    rw [← List.prefix_iff_eq_take.1 hy] at h3
-    exact beq_iff_eq.1 h3
-
 /-- What the store holds of a formal's referent after the call, `p`, and what
 a version of its root holds, `m`, where `c` is the formal's capture and `ty`
 its referent's type: a range has the range's length in both, any other
@@ -191,9 +163,6 @@ theorem putPart_reads {w m m' : Owned} {q : Path} (h : w.putPart q m = some m') 
     rw [rel_at?_append, h1]
     rfl
 
-theorem Alike.symm {A B : Option Owned} {part : ObservedPart} (h : Alike A B part) : Alike B A part :=
-  ⟨fun y hy => (h.1 y hy).symm, fun hp => (h.2 hp).symm⟩
-
 /-- A shape gives the range of a type, whichever value has it. -/
 theorem range_of_shape {x y : Owned} (hs : x.shape = y.shape) (h : x.shape.isSome = true) (ty : σ.Ty) :
     inTypeRange σ (.owned x) ty = inTypeRange σ (.owned y) ty := by
@@ -268,7 +237,7 @@ theorem holds_put {st : State σ} {a a' : ArrivalAt σ} {u : SValuation} {r o : 
         exact g2
       · rw [← inRange_tag ty (r5 hq).2]
         exact g1
-    · obtain ⟨a1, a2⟩ := A.parts part hpart y hy
+    · obtain ⟨a1, a2, a3⟩ := A.parts part hpart y hy
       have hw := List.all_eq_true.1 hal part hpart
       rw [physical_placeOf, hy, Option.all_some] at hw
       have hstrict : ∀ x : Path, x <+: q → x ≠ q → shapeAt (some p) x = shapeAt (some m) x →
@@ -286,29 +255,33 @@ theorem holds_put {st : State σ} {a a' : ArrivalAt σ} {u : SValuation} {r o : 
           rw [hyt]
           exact List.drop_left
         rw [ite_eq_left hcov, hdrop] at hw
-        obtain ⟨b1, b2⟩ := alike_of_partAlike hw
+        obtain ⟨b1, b2, b3⟩ := alike_of_partAlike hw
         have hat : ∀ x : Path, p.at? (q ++ x) = w.at? x := by
           intro x
           rw [rel_at?_append, hpq]
           rfl
-        refine ⟨fun x hx => ?_, fun hp => ?_⟩
+        have hpt : p.at? part.path = w.at? t := by rw [← ht, hat]
+        have hmt : m'.at? part.path = w'.at? t := by rw [← ht, r1]
+        refine ⟨fun x hx hn => ?_, fun hl hp => ?_, fun k b hl => ?_⟩
         · by_cases h5 : q <+: x
           · obtain ⟨x', hx'⟩ := h5
             have hx2 : x' <+: t := by
               rw [← hx', ← ht] at hx
               exact (List.prefix_append_right_inj q).1 hx
-            have h6 := b1 x' hx2
+            have h6 := b1 x' hx2 fun hl he => hn hl (by rw [← hx', ← ht]; exact congrArg (q ++ ·) he)
             rw [shapeAt_some, shapeAt_some] at h6
             rw [← hx', shapeAt_some, shapeAt_some, hat, r1, h6]
           · have h6 : x <+: q := by
               rcases List.prefix_or_prefix_of_prefix hx (⟨t, ht⟩ : q <+: part.path) with h | h
               · exact h
               · exact absurd h h5
-            exact hstrict x h6 (fun he => h5 (he ▸ List.prefix_refl _)) (a1 x hx)
-        · have h6 := b2 hp
-          show p.at? part.path = m'.at? part.path
-          rw [← ht, hat, r1]
-          exact h6.symm
+            exact hstrict x h6 (fun he => h5 (he ▸ List.prefix_refl _)) (a1 x hx hn)
+        · show p.at? part.path = m'.at? part.path
+          rw [hpt, hmt]
+          exact (b2 hl hp).symm
+        · show lengthAdmits (p.at? part.path) k = lengthAdmits (m'.at? part.path) k
+          rw [hpt, hmt]
+          exact (b3 k b hl).symm
       · have hncov : z.covers y = false := by
           cases h : z.covers y with
           | false => rfl
@@ -318,22 +291,38 @@ theorem holds_put {st : State σ} {a a' : ArrivalAt σ} {u : SValuation} {r o : 
         by_cases h5 : part.path <+: q
         · have hcov : y.covers z = true := placeOf_mono hy hz h5
           have hne : ∀ x : Path, x <+: part.path → x ≠ q := fun x hx he => h4 (he ▸ hx)
-          refine ⟨fun x hx => hstrict x (hx.trans h5) (hne x hx) (a1 x hx), fun hp => ?_⟩
+          refine ⟨fun x hx hn => hstrict x (hx.trans h5) (hne x hx) (a1 x hx hn), fun hl hp => ?_, fun k _ _ => ?_⟩
+          case refine_2 =>
+            obtain ⟨t, ht⟩ := h5
+            have ht0 : t ≠ [] := by
+              intro he
+              rw [he, List.append_nil] at ht
+              exact h4 (ht ▸ List.prefix_refl _)
+            have h6 : m'.at? q = some w' := by
+              have h := r1 []
+              rw [List.append_nil, Writes.at_nil] at h
+              exact h
+            rw [← ht] at hpq h6
+            show lengthAdmits (p.at? part.path) k = lengthAdmits (m'.at? part.path) k
+            rw [admits_above hpq ht0, admits_above h6 ht0]
           rw [hcov, hp] at hw'
           have hww : w' = w := by simpa using hw'
           obtain ⟨t, ht⟩ := h5
-          have h6 : p.at? part.path = m.at? part.path := a2 hp
+          have h6 : p.at? part.path = m.at? part.path := a2 hl hp
           have h7 : m.at? q = some w' := by
             rw [hww, ← hpq, ← ht, rel_at?_append, rel_at?_append, h6]
           exact absurd h7 hsame
-        · refine ⟨fun x hx => ?_, fun hp => ?_⟩
+        · refine ⟨fun x hx hn => ?_, fun hl hp => ?_, fun k b hl => ?_⟩
           · by_cases h6 : x <+: q
-            · exact hstrict x h6 (fun he => h4 (he ▸ hx)) (a1 x hx)
+            · exact hstrict x h6 (fun he => h4 (he ▸ hx)) (a1 x hx hn)
             · have h7 : ¬ q <+: x := fun h => h4 (h.trans hx)
-              rw [a1 x hx, shapeAt_some, shapeAt_some, r3 x h7 h6]
+              rw [a1 x hx hn, shapeAt_some, shapeAt_some, r3 x h7 h6]
           · show p.at? part.path = m'.at? part.path
             rw [r3 _ h4 h5]
-            exact a2 hp
+            exact a2 hl hp
+          · show lengthAdmits (p.at? part.path) k = lengthAdmits (m'.at? part.path) k
+            rw [r3 _ h4 h5]
+            exact a3 k b hl
 
 end CallWrites
 end StateProof
