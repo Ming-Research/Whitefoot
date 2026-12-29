@@ -10,7 +10,10 @@ namespace NestedCaptures
 
 open Kernel OwnFixture OwnCounter
 
-def body : Body T :=
+def body (early : Bool) : Body T :=
+  let jump := nd [.scopeExit [["s"]]] [] (some 1)
+  let bind := nd [.formRef "r" (at_ "xs" [.index "Array<u64>" 7])] [if early then 5 else 4]
+  let back := nd [.assign (B "i") (.leaf (lit (u 1))), .scopeExit []] [] (some 2)
   { locals := [("xs", "Array<u64>", .own), ("y", "u64", .own), ("i", "u64", .own),
       ("again", "bool", .own), ("r", "u64", .ref), ("s", "u64", .ref)]
     syms := [(7, "i")]
@@ -19,19 +22,19 @@ def body : Body T :=
           .init "i" (.leaf (lit (u 0))), .init "again" (.leaf (lit (bool false))),
           .formRef "r" (B "y")] [1],
       nd [.formRef "s" (via "r")] [2],
-      nd [.branch (B "again")] [3, 4],
-      nd [.scopeExit [["s"]]] [] (some 1),
-      nd [.formRef "r" (at_ "xs" [.index "Array<u64>" 7])] [5],
-      nd [.assign (B "i") (.leaf (lit (u 1))), .scopeExit []] [] (some 2)] }
+      nd [.branch (B "again")] (if early then [3, 4] else [5, 3])] ++
+      if early then [jump, bind, back] else [bind, back, jump] }
 
-def loop : Lowered := { prog := [body], nodeFacts := [((0, 4), .ltLen 7 (B "xs"))] }
+def lower (early : Bool) : Lowered :=
+  { prog := [body early], nodeFacts := [((0, if early then 4 else 3), .ltLen 7 (B "xs"))] }
+def loop := lower true
 def sym : Sym := .header 2 "r" (.binding "xs") [.index] 0
 def candidate := at_ "xs" [.index "Array<u64>" sym]
 
-#eval expectEq "rebindings" (reboundAt body 1, reboundAt body 2) (["s"], ["r"])
+#eval expectEq "rebindings" (reboundAt (body true) 1, reboundAt (body true) 2) (["s"], ["r"])
 #eval expectEq "ownership" (rejectionsOf loop, premisesMissed loop) ([], [])
 #guard programPremisesHold loop
-#guard (analyzeBody cells (loop.pr 0) body).converged
+#guard (analyzeBody cells (loop.pr 0) (body true)).converged
 
 def keeps (j : Nat) : Bool := Id.run do
   let some (a, rb) := entryAt cells loop 0 j | return false
@@ -52,17 +55,51 @@ def point (n : Nat) (k : Nat) : Bool :=
       r.name == "r" && r.invalid.isNone && r.targets == [.path (B "y"), .path candidate] &&
         holderSelected cells (fun _ => k) m.store ([], 0) r
 
-def traceAt (n : Nat) :=
-  let m := (checkRun loop n).machine
-  ((rootFrame m).map fun (_, f) => (f.point, f.act), stepsAt m (· == (0, 2)),
-    descriptor m.store (Place.binding ([], 0) "xs"),
-    (m.store.root? (.binding ([], 0) "r")).bind Held.targets |>.map (·.map (·.path)),
-    m.store.root? (.binding ([], 0) "s") == some (.ref (Place.binding ([], 0) "y")))
+#eval expectEq "arrivals" (point 6 0, point 10 1) (true, true)
+#eval expectEq "edges" ([6, 7, 8, 9, 10].map fun n =>
+  (rootFrame (checkRun loop n).machine).map fun (_, f) => (f.act, f.point))
+  ([2, 4, 5, 2, 2].map fun j => some (([], 0), (0, j)))
+#eval expectEq "prefix" (checkRun loop 11).findings
+  [("CapturesKept", "function 0 node 2: symbol header(2, r, 1, 0)")]
+#guard "r" ∈ reboundAt (body false) 1
+#guard programPremisesHold (lower false)
+#eval expectEq "same branch with its arms numbered the other way" (checkRun (lower false) 11).findings []
 
-#eval expectEq "prefix" (checkRun loop 13).findings []
-#eval expectEq "steps" ((List.range 13).map traceAt) []
-#eval expectEq "targets" ((locationsAt loop 2 "r").map fun l =>
-  (l == .path (B "y"), l == .path candidate, l.syms.map toString)) []
-#eval expectEq "arrivals" (point 5 0, point 8 1) (true, true)
+def xs := Place.binding oneAct "xs"
+def slot (k : Nat) := xs.below [Layout.slots, k]
+
+/-- The array's slot forces the index independently of the fixture's
+choice of valuation. -/
+theorem forces {a : AState T} {rb : List String} {v w : Valuation} {s : Store}
+    {r : Holder T} {k : Nat} (mem : r ∈ a.holders) (ok : r.invalid = none)
+    (name : r.name = "r") (rebound : "r" ∈ rb) (paths : r.targets = [.path (B "y"), .path candidate])
+    (held : s.root? (.binding oneAct "r") = some (.ref (slot k)))
+    (desc : descriptor s xs = some (2, 0, 2))
+    (possible : holderSelected cells (fun _ => k) s oneAct r = true)
+    (edge : CapturesCarried cells rb a v w s oneAct) : w sym = k := by
+  have sel := (edge r mem ok).1 (name ▸ rebound) ⟨_, possible⟩
+  simp only [holderSelected, name, held, Held.targets, Held.base, paths] at sel
+  obtain ⟨l, hl, hit⟩ := List.any_eq_true.mp sel
+  have yes := (Bool.and_eq_true_iff.mp hit).1
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
+  rcases hl with rfl | rfl
+  · have no : locSelects cells w s oneAct (.path (B "y")) [slot k] none = false := by rfl
+    rw [no] at yes
+    contradiction
+  · have walk : concretize cells w s oneAct candidate = some (.one (slot (w sym))) := by
+      change selStep cells w s (.one xs) (.index "Array<u64>" sym) = _
+      rw [selStep, desc]
+      rfl
+    simp only [locSelects, walk, Sel.matchesCapture, Option.isNone_none, Bool.and_true,
+      beq_iff_eq, List.cons.injEq, and_true] at yes
+    have eq := congrArg Place.path yes
+    change [Layout.slots, k] = [Layout.slots, w sym] at eq
+    exact (List.cons.inj (List.cons.inj eq).2).1.symm
+
+theorem stays {a : AState T} {rb : List String} {v w : Valuation} {s : Store}
+    {g : Holder T} (mem : g ∈ a.holders) (ok : g.invalid = none) (fixed : g.name ∉ rb)
+    {l : Loc T} (path : l ∈ g.targets) (usesSym : sym ∈ l.syms)
+    (edge : CapturesCarried cells rb a v w s oneAct) : w sym = v sym :=
+  ((edge g mem ok).2 fixed).1 l path sym usesSym
 
 end NestedCaptures
