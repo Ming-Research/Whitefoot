@@ -65,10 +65,48 @@ def programs : List (String × String × String × Found) :=
 #eval expectNone "an ordinary call in the place of a self-tail call" <|
   programs.flatMap fun (what, clause, next, expected) => differs what (walk false clause next) expected
 
--- Today no edge makes the marked call, whatever the program: it is missing, and
--- the return it stands in does not go on.
 #eval expectNone "a self-tail call" <|
-  programs.flatMap fun (what, clause, next, _) => differs what (walk true clause next) { missing := 1, stops := 1 }
+  programs.flatMap fun (what, clause, next, expected) => differs what (walk true clause next) expected
+
+/-! ## A returned referent [CALL-6, MSR-3, STATE-3] -/
+
+private def fillDecl (marked : Bool) : String := textOf
+  ["fn fill(n: u64, p: &u8) -> r: u8 writes(p) contract {", "  ensures p^ == 7_u8;", "} {",
+   "  if n == 0_u64 {", "    set p^ = 7_u8;", "    return 0_u8;", "  }",
+   s!"  return {if marked then "musttail " else ""}fill(n: 0_u64, p: p);", "}", ""]
+
+private def fill (marked : Bool) : String := DeclaredPlaces.program (fillDecl marked) []
+
+#eval expectNone "fill changes the caller's 3 to 7" <|
+  CallForms.checkEnd (fillDecl true ++ textOf (CallForms.mainOf
+    ["  let x = 3_u8;", "  let r = fill(n: 1_u64, p: &x);", CallForms.exits "x"])) [] 7
+
+#eval expectNone "the returned content of p" <|
+  differs "ordinary fill" (fill false) {} ++ differs "marked fill" (fill true) {}
+
+/-- Check the substituted write independently of formation, which needs
+no arrival record at all for a call with an empty write list. Remove only
+the terminal record and check that formation then identifies this call. -/
+private def terminalWrite : Bool := Id.run do
+  let some tree := DeclaredPlaces.treeOf (fill true) | return false
+  let src := readSource tree
+  let d := typeDeclsOf tree
+  let sp := sourceParams src (fnInfos tree src d) d
+  let c := Kernel.srcCode (paramsFor []) sp src
+  let states := statesOf c srcDerives
+  let [(p, before, info)] := c.continuations.filter (fun e => e.2.2.callee == "fill") | return false
+  let some st := states.lookup p | return false
+  let here := st.applyAll before
+  let [(ref, _)] := callWrites (sourceStateSettingOf d) info here.canon | return false
+  let atCall := fun (x : ExitPoint (sourceStateSettingOf d)) => SPt.of x.arrive.src == p
+  let [x] := c.exits.filter atCall | return false
+  let stripped := { c with exits := c.exits.map fun e =>
+    if atCall e then { e with arrive := { e.arrive with writes := [] } } else e }
+  return x.arrive.result == some info.result &&
+    x.arrive.writes.any (fun (v, r) => v == info.writeName 0 && here.canon r == ref) &&
+    (unformedCalls c states).isEmpty && unformedCalls stripped states == [(p, "fill")]
+
+#guard terminalWrite
 
 /-! ## Which reference the waiting caller passed [FN-10, MSR-3]
 
@@ -78,22 +116,23 @@ nor the validity of the first binding identifies a live copy of the
 caller's argument at the return.
 -/
 
-private def exchanged : String := textOf (
+private def turn (lastArg : String) : String := textOf (
   ["fn turn(n: u64, a: &u8, b: &u8) -> r: u8 reads(a), reads(b) contract {",
    "  ensures a^ <= 255_u8;", "} {", "  if n == 0_u64 {", "    return a^;", "  }",
-   "  let next = n - 1_u64;", "  return musttail turn(n: next, a: b, b: a);", "}", ""] ++
+   "  let next = n - 1_u64;", s!"  return musttail turn(n: next, a: b, b: {lastArg});", "}", ""] ++
   CallForms.mainOf ["  let x = 3_u8;", "  let y = 7_u8;", "  let r = turn(n: 1_u64, a: &x, b: &y);",
     CallForms.exits "r"])
 
-#eval expectNone "return through the exchanged reference" (CallForms.checkEnd exchanged [] 7)
+#eval expectNone "return through the exchanged reference" (CallForms.checkEnd (turn "a") [] 7)
 
-private def exchangeTrace : Bool := Id.run do
-  let some l := CallForms.link exchanged | return false
+private def exchangeTrace (omit : Bool) : Bool := Id.run do
+  let some l := CallForms.link (turn (if omit then "b" else "a")) | return false
   let ms := picked l.code (CallForms.answering []) 100 (Machine.start l.code)
   let x := Place.binding ([], 0) (binderName "x" [0])
   let y := Place.binding ([], 0) (binderName "y" [1])
   let old := Root.binding ([], 1) (entryName "a")
   let new := Root.binding ([], 2) (entryName "a")
+  let other := Root.binding ([], 2) (entryName "b")
   let selects := fun (m : Machine (Kernel.Prelude.CallPoint SourcePt)) (r : Root) (p : Place) =>
     m.store.root? r == some (.ref p) && (lastBind m.trace r).any (fun b => b.2.1 == [p]) &&
       refValid m.trace r
@@ -107,7 +146,8 @@ private def exchangeTrace : Bool := Id.run do
       match st.frames with
       | [f, caller] =>
         f.act == ([], 2) && caller.act == ([], 0) && st.pending.isEmpty &&
-          selects m new y && !refValid m.trace old && (m.store.root? old).isNone &&
+          selects m new y && selects m other (if omit then y else x) &&
+          !refValid m.trace old && (m.store.root? old).isNone &&
           m.store.get? x == some (.owned (CallForms.codeV 3)) &&
           m.store.get? y == some (.owned (CallForms.codeV 7)) &&
           match execRow st.reach (Code.rowAt l.code f.point f.act) m.store [] with
@@ -116,6 +156,7 @@ private def exchangeTrace : Bool := Id.run do
       | _ => false
     | none => false
 
-#guard exchangeTrace
+#guard exchangeTrace false
+#guard exchangeTrace true
 
 end SelfTailStates
