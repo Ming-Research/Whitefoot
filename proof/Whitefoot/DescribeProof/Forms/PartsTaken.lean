@@ -637,7 +637,7 @@ theorem no_pop {mid : List (Ev Ty)} {b : RPlace Ty} {x : String} (I : Inside d p
 
 /-- No read or consumption of a row that writes whole bindings overlaps a part
 of a binding that the row took before. -/
-theorem parts_apart (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
+theorem parts_apart (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     (whole : ∀ w v, RowEvent.access w v ∈ d.events → w.kind = .write → w.place.path = [])
@@ -719,8 +719,8 @@ theorem operands_apart_row (h : DescribePremises w permits src env entryStart re
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
   obtain ⟨value, starts, _⟩ := move.attempted
   exact EventCut.parts_apart
-    (RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state path)
-    (h.ownership.headers free) h.ownership.named h.ownership.states (whole row u acc path) starts
+    (RowPart.ofPrefix good (h.tries free).attempts run point body atNode state path)
+    (h.tries free).headers h.ownership.named h.ownership.states (whole row u acc path) starts
     reads made kind part
 
 /-! ## A row that writes whole bindings -/

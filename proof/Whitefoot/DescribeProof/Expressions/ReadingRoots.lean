@@ -30,7 +30,7 @@ theorem DescribeProof.prefix_roots_exist (h : DescribePremises w permits src env
   obtain ⟨good, run⟩ := DescribeProof.row_runs (h.runsAt free reach) ready found
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
   have live : RootsExist u := EventCut.roots_exist
-    (RowPart.ofPrefix good (h.ownership.attempts free) run point body atNode state path)
+    (RowPart.ofPrefix good (h.tries free).attempts run point body atNode state path)
   intro r some_
   obtain ⟨v, get⟩ := Option.isSome_iff_exists.1 some_
   exact live r v (StrandLocal.mem_of_root? get)
