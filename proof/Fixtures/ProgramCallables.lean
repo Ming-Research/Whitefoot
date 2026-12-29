@@ -1,5 +1,6 @@
 import Fixtures.ProgramSource
 import Whitefoot.ReadProgram.Boundaries
+import Whitefoot.SuppliedConditions
 
 /-!
 # The boundaries of a program's functions
@@ -131,5 +132,43 @@ def supplies : SourceProgram := modules
   let b := builtOf given contracts
   let own : MT → Option b.relationInput.chapterSetting.Ty := some
   (declarationOf? b (outerOf b) b.relationInput.chapterSetting own "main").isNone
+
+end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+/-- The signature trusted at entry and the declaration seen by the caller
+share a context. Only the latter gets the routed invariant of Meter. -/
+private def closeCounts (bounded : Bool) : Option (Nat × Nat × Nat × Nat) := do
+  let inv := if bounded then "  invariant small(m): m.inner <= 9_u8;\n" else ""
+  let src := bundle ("struct Meter {\n  inner: u8;\n" ++ inv ++
+    "}\n\nfn main() -> result: unit pure waits {\n  let made = Meter(inner: 5_u8);\n" ++
+    "  let h = shared_new::<Meter>(value: made);\n  let r = shared_close::<Meter>(shared: move h);\n  return unit;\n}\n")
+  let b := builtOf given src
+  let o := outerOf b
+  let prm := rowInputs b o (selectedOf b)
+  let I := chapterInput b o prm
+  let (a, s) ← o.apps.find? (·.1.name == "shared_close")
+  let target ← o.calls.findSome? fun c =>
+    (prm.target c.caller c.offset).filter fun t => t.name == a.id
+  guard target.closes
+  let (sig, ty, writes) ← declarationOf? b o I.chapterSetting some a.id
+  let d ← (stateParams b o prm I).declared a.id
+  guard (writes.isEmpty && sig.fn == target.name && sig.ctx.supplied && d.ctx.supplied)
+  let names := fun (ps : List (String × MT)) => ps.map fun (x, t) => (x, MT.text t)
+  guard (names sig.ctx.params == names d.ctx.params && names sig.ctx.results == names d.ctx.results)
+  guard (sig.ctx.written == d.ctx.written && sig.ctx.consts == d.ctx.consts && MT.text ty == MT.text d.resultTy)
+  let extra := Prelude.closedInvariants I.chapterSetting ty
+  let promised := sig.contract.promising (if target.closes then extra else [])
+  guard (d.contract.ensures.all fun e => match e.route, e.body with
+    | some r, .rel (.cmp .le (.field (.name x) "inner") (.lit 8 false 9)) =>
+      r.variant == "Some" && r.binds.any fun p => p.field == "value" && p.bound == x
+    | _, _ => false)
+  guard s.contract.ensures.isEmpty
+  return (extra.length, sig.contract.ensures.length, d.contract.ensures.length, promised.ensures.length)
+
+#guard closeCounts false == some (0, 0, 0, 0)
+#guard closeCounts true == some (1, 0, 1, 1)
+#eval closeCounts true
 
 end Kernel.ReadProgram.Fixtures
