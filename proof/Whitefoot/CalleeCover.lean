@@ -26,7 +26,7 @@ the activation has no storage yet and an element the callee appends does not
 exist. So a call that changes what a subscript of its own arguments reads still
 stands for the places it passed.
 
-`CalleeStatementsCovered` is no theorem: #2345 has it as its task.
+`CalleeStatementsCovered` remains open for #2345 using #2347.
 `calleeCovers_of_test` proves one step's cover from an evaluated test.
 -/
 
@@ -113,17 +113,16 @@ def Begun.reading (b : Begun) (y : StrandId) (a : ActId) : PlaceReading SitePlac
 
 /-! ## The premise -/
 
-/-- An access of the step strand `s` takes from `m`, made while activation `f`
-stands and executes the statement `now`, is of storage of the activation or of one
-it began, an external immutable read, of a mutable place its results go to, or covered by one told of the
-statement (`FootAccess.Covers`). -/
+/-- Outside the activation and those it began, an immutable access must
+be a read. A mutable access must lie in a result destination or be
+covered by the statement the activation is executing. -/
 def CalleeAccessCovered (c : SiteCode) (m : Machine SourcePt) (y : StrandId) (f : Frame SourcePt)
     (now : Option Begun) (a : Access) : Prop :=
   f.act.holds (m.standsFor a.place).root = true ∨
     ExternalAccess (m.standsFor a.place).root a (
-    (∃ d ∈ f.dests, (m.standsFor d).covers (m.standsFor a.place) = true) ∨
-      ∃ b x, now = some b ∧ c.calleeCtx? b.point.fn = some x ∧
-        ∃ u ∈ c.tells x b.point, u.Covers (b.reading y f.act) 0 (m.asCell a))
+      (∃ d ∈ f.dests, (m.standsFor d).covers (m.standsFor a.place) = true) ∨
+        ∃ b x, now = some b ∧ c.calleeCtx? b.point.fn = some x ∧
+          ∃ u ∈ c.tells x b.point, u.Covers (b.reading y f.act) 0 (m.asCell a))
 
 theorem CalleeAccessCovered.read {c m y f now a} (h : CalleeAccessCovered c m y f now a)
     (outside : f.act.holds (m.standsFor a.place).root = false)
@@ -139,7 +138,7 @@ def CalleeCovers (c : SiteCode) (m m' : Machine SourcePt) (y : StrandId) (f : Fr
 /-- Where strand `s` runs next the row of a statement of activation `f` that
 accumulates what the reference parameter `r` leads to, or keeps a result over it,
 each access that evaluates the operand beside that value is of storage of the
-activation or told of the statement and not of that referent. -/
+activation, an external immutable read or told of the statement and not of that referent. -/
 def CalleeOperandCovers (c : SiteCode) (m : Machine SourcePt) (y s : StrandId) (f : Frame SourcePt) : Prop :=
   ∀ (q : SourcePt) (g : SourceFn) (r : String) (t atom : Tree) (st : Strand SourcePt) (h : Frame SourcePt)
       (fs : List (Frame SourcePt)) (pi : PosInfo) (s' : Store) (evs : List RowEvent) (ctl : Control Held),
@@ -157,13 +156,12 @@ call or through another function, and strand `s` runs under it. -/
 def Machine.CalledBy (m : Machine SourcePt) (y s : StrandId) (f : Frame SourcePt) : Prop :=
   f ∈ m.memberLine y s ∧ f.act ≠ (y, 0) ∧ f.point.inside = none
 
-/-- Each access of a step made under a function a member called, and each that
-evaluates an operand of a statement of it that accumulates, is one the reading
-tells of the statement that function is executing, or of storage of its own.
+/-- The step and its accumulation operands meet `CalleeCovers` and
+`CalleeOperandCovers` for each function called under the member.
 `run` says it of members overlapped and in order, `alone` of a member that runs
 alone from its launch and of each member it lies in, as `StatementsCovered` does.
 
-Owner: #2345. -/
+Owner: #2345 using #2347. -/
 structure CalleeStatementsCovered (c : Started SiteCode) (env : Env) : Prop where
   run : ∀ (y : StrandId) (k : MemberKey) (m m' : Machine SourcePt) (s : StrandId) (f : Frame SourcePt)
       (now : StrandId → Option Begun),
@@ -234,7 +232,7 @@ theorem calleeAccessCovered_of_test {c : SiteCode} {m : Machine SourcePt} {y : S
   · rename_i imm
     simpa [imm] using ext
   rename_i writable
-  rw [if_neg writable] at ext
+  rw [ite_eq_right writable] at ext
   rcases (Bool.or_eq_true _ _).mp ext with dest | told
   · exact .inl (List.any_eq_true.mp dest)
   · obtain ⟨b, begun, told⟩ := (Option.any_eq_true _ _).mp told

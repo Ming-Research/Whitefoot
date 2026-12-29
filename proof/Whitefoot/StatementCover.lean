@@ -233,8 +233,8 @@ def SiteCode.operandRow (c : SiteCode) (q : SourcePt) (act : ActId) (pi : PosInf
   | _ => row
 
 /-- Whether the accesses `accs` are each of storage of `y`'s own, where a copy
-counts as its cell, an external immutable read, or covered by an access told of the statement at a position
-and of no cell. -/
+counts as its cell, an external immutable read, or covered by a non-cell
+entry of the statement at this position. -/
 def OperandTold (x : MemberCtx) (R : PlaceReading SitePlace) (i : Nat) (m : Machine SourcePt) (own : Root → Prop)
     (p : SPos) (accs : List Access) : Prop :=
   ∀ a ∈ accs, own (m.standsFor a.place).root ∨
@@ -245,6 +245,12 @@ theorem OperandTold.read {x R i m own p accs a} (h : OperandTold x R i m own p a
     (mem : a ∈ accs) (outside : ¬ own (m.standsFor a.place).root)
     (imm : (m.standsFor a.place).root.immutableB = true) : a.writes = false :=
   ((h a mem).resolve_left outside).read imm
+
+theorem OperandTold.listed {x R i m own p accs a} (h : OperandTold x R i m own p accs)
+    (mem : a ∈ accs) (outside : ¬ own (m.standsFor a.place).root)
+    (writable : (m.standsFor a.place).root.immutableB = false) :
+    ∃ u ∈ x.statementAccesses p, u.use.cell? = none ∧ u.Covers R i (m.asCell a) :=
+  ((h a mem).resolve_left outside).listed writable
 
 /-- Where strand `s` runs the row of a statement that accumulates a cell by an
 operation next, or keeps a result over its value, each access that evaluates the
@@ -289,8 +295,8 @@ gives, and is found through no word. -/
 def testReading (stands : SitePlace → Option Place) : Denotes SitePlace := fun _ _ =>
   { place := fun _ q x => stands q = some x, words := fun _ _ _ => False, found := fun _ _ _ _ => False }
 
-/-- Whether an access is of the member's own storage or told of the statement at
-a point, where a place of the view stands for the place `stands` gives. -/
+/-- Check one access against the statement, using `stands` for each
+listed place. Immutable reads need no listing. -/
 def accessCoveredTest (c : SiteCode) (stands : SitePlace → Option Place) (m : Machine SourcePt) (y s : StrandId)
     (k : MemberKey) (pt : Option SourcePt) (a : Access) : Bool :=
   let p := m.standsFor a.place
@@ -373,7 +379,7 @@ theorem accessCovered_of_test {c : SiteCode} {stands : SitePlace → Option Plac
       · rename_i imm
         simpa [imm] using told
       rename_i writable
-      rw [if_neg writable] at told
+      rw [ite_eq_right writable] at told
       cases pt with
       | none => cases ctx : c.ctxOf? m y <;> simp [ctx] at told
       | some q =>
@@ -425,7 +431,7 @@ theorem operandTold_of_test {x : MemberCtx} {stands : SitePlace → Option Place
     · rename_i imm
       simpa [imm] using told
     rename_i writable
-    rw [if_neg writable] at told
+    rw [ite_eq_right writable] at told
     obtain ⟨u, among, fits⟩ := List.any_eq_true.mp told
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at fits
     refine ⟨u, among, Option.isNone_iff_eq_none.mp fits.1.1.1, fits.1.1.2, fun writes => ?_, ?_⟩

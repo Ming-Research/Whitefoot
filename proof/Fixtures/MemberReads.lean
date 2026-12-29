@@ -190,7 +190,7 @@ example (x : MemberCtx) :
       cases impossible
     · intro _ _ _ _ _ _ _ impossible
       cases impossible
-    · intro _ _ _ _ _ impossible
+    · intro _ _ _ _ _ _ impossible
       cases impossible
   · intro target
     have impossible := target.mutable_root
