@@ -2182,6 +2182,34 @@ grep -q '^proof check failed in: proof-build-part (exit 1)$' "$work/part-failed.
 WHITEFOOT_PROOF_DEADLINE=$(($(date +%s) + 299)) BUDGET_TABLE=$work/part-budgets WHITEFOOT_PROOF_TARGETS='+H' WHITEFOOT_PROOF_ESTIMATE=1 run_model part-late
 [ ! -s "$FAKE_LAKE_LOG" ] || fail 'a part began its build after the time the deadline leaves it'
 grep -q '^proof check did not run: proof-build-part$' "$work/part-late.txt" || fail 'a part with no time left did not say so'
+# Replay 53 s of preparation from the formal part's first step. The
+# observed estimate and slow CPU cell allow ceil(245 * 1798.619 / 100)
+# plus 300 seconds. A larger build must still stop before uploads.
+workflow=$(dirname "$script")/workflows/proof.yml
+sed -n '/^  part:$/,/^  proof:$/s/^        run: \(echo "WHITEFOOT_PROOF_DEADLINE=.*\)$/\1/p' "$workflow" > "$work/set-deadline.sh"
+GITHUB_ENV=$work/deadline-env bash -e "$work/set-deadline.sh"
+deadline=$(sed -n 's/^WHITEFOOT_PROOF_DEADLINE=//p' "$work/deadline-env")
+sed 's/^proof-build-part 50 50 50$/proof-build-part 245 245 245/' "$work/part-budgets" > "$work/slow-part"
+for estimate in 1768.619 3000; do
+    WHITEFOOT_PROOF_DEADLINE=$((deadline - 53)) BUDGET_TABLE=$work/slow-part WHITEFOOT_PROOF_TARGETS='+H' \
+        WHITEFOOT_PROOF_ESTIMATE=$estimate run_model "formal-$estimate"
+    limit=$(limit_of "$work/formal-$estimate.txt" proof-build-part)
+    if [ "$estimate" = 1768.619 ]; then
+        [ "$limit" = 4707 ] || fail "formal part allowed $limit s of the nominal 4707 s"
+    else
+        within "$limit" $((90 * 60 - 53)) || fail "formal build cutoff after preparation gave $limit s"
+    fi
+done
+job_minutes() {
+    sed -n "/^  $1:$/,/^  [a-z]/s/^    timeout-minutes: //p" "$workflow"
+}
+[ "$(job_minutes part)" = 100 ] || fail 'formal part must leave ten minutes for shutdown and upload'
+serial=$(( $(job_minutes scope) + $(job_minutes part) + $(job_minutes proof) + $(job_minutes results) ))
+wait_limit() {
+    sed -n "/^\[ci.$1\]$/,/^\[/s/^too_long = \"\([0-9]*\)m\"/\1/p" "$(dirname "$script")/../wf-agents.toml"
+}
+[ "$(wait_limit fast)" = 170 ] && [ "$(wait_limit full)" = 215 ] && [ "$serial" -le 205 ] \
+    || fail "workflow waits do not leave room for the $serial minute formal path"
 cd "$work/checkout"
 
 # The memory limit of each stage. Where the host can give it (Linux with
