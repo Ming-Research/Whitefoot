@@ -217,7 +217,7 @@ theorem traced_start (h : DescribePremises w permits src env start received) (co
   have know := runsKnown covered acceptedCodeFormed h.static
   obtain ⟨⟨m0, prior0, f, e, began⟩, _⟩ := traced_places know h.accepts so.execution trace within
   obtain ⟨point, own, reach, i, j, body, fn, b, n, o, K, _⟩ := began_row h covered free so began hg name
-  obtain ⟨apart, same⟩ := frame_rows h free reach began.ready K
+  obtain ⟨_, apart, same⟩ := frame_rows h free reach began.ready K
   have so0 : DescribedSoFar (R := R) src env start received m0 prior0 := by
     rcases List.suffix_cons_iff.1 began.sub with eq | sub
     · obtain ⟨rfl, rfl⟩ := List.cons.inj eq

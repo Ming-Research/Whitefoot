@@ -86,7 +86,7 @@ theorem declared_writer {own : Boundary T K} {o : OverlapAt T} {row : List RowEn
   | none => simp [OverlapAt.stepwise, res] at steps
   | some l =>
     obtain ⟨root, nd, take⟩ := stepwise_at steps res
-    have full := take c.steps.length (by rw [all_anchored c.steps (plain.1 e he)])
+    have full := take c.steps.length (by rw [all_anchored c.steps (plain.1 e he)]; exact Nat.le_refl _)
     rw [List.take_length] at full
     have eq : l = .path (l.known.take c.steps.length) := Option.some.inj (res.symm.trans full)
     cases l with
