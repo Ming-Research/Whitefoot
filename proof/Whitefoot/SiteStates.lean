@@ -415,7 +415,7 @@ def siteTransfer {src : Source} (derives : SiteState src → Obligation → Bool
     | .header p acts h => (apply p acts).map fun st => header _ derives st h
     | .continuation p before info after =>
       (apply p before).map fun st => siteActs (callContinuation _ st info) after
-    | .invariant p acts inv site => (apply p acts).map fun st => State.localInvariant st derives inv site
+    | .invariant p acts inv site => (apply p acts).map fun st => State.localInvariant derives st inv site
   out.map State.readMeasures
 
 def siteStatesOf {src : Source} (c : SrcCode (siteStateSetting src)) (derives : SiteState src → Obligation → Bool) :
