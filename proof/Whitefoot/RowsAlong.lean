@@ -114,6 +114,41 @@ theorem slot_along (sub : Subscript) (p : Place) (i : Nat) {k l : Place → Row 
       | split
   · exact hk ⟨p.root, _⟩
 
+theorem keyBytes_along (ps : List Place) {k l : Prelude.MapKey → Row P}
+    (hk : ∀ key, Along f C (k key) (l key)) :
+    Along f C (Row.readKeyBytes ps k) (Row.readKeyBytes (ps.map (Place.renamed f)) l) := by
+  induction ps generalizing k l with
+  | nil => exact hk []
+  | cons p ps ih =>
+    simp only [List.map_cons, Row.readKeyBytes]
+    refine .read p fun v _ => ?_
+    cases v with
+    | owned v =>
+      simp only [Held.renamed]
+      split
+      · rename_i b _
+        exact ih fun rest => hk (b :: rest)
+      · exact .outside _
+    | _ => exact .outside _
+
+theorem mapEntries_along (m s : KeyedPlace) {k l : Held → Row P}
+    (hk : ∀ h, Along f C (k h) (l (h.renamed f))) :
+    Along f C (Row.mapEntries m.borrowed s.borrowed k)
+      (Row.mapEntries (m.renamed f).borrowed (s.renamed f).borrowed l) := by
+  simp only [KeyedPlace.borrowed, Row.mapEntries, Row.readKeySet]
+  refine .read s.place fun v _ => ?_
+  cases v with
+  | owned v =>
+    simp only [Held.renamed]
+    split
+    · rename_i keys _
+      have h := hk ((Sel.entries m.place keys).capture (m.keys ++ s.keys ++ [s.place]))
+      simp only [Sel.entries, Sel.capture, Held.renamed, List.map_map, List.map_append,
+        List.map_cons, List.map_nil] at h
+      exact h
+    · exact .outside _
+  | _ => exact .outside _
+
 section Operands
 
 variable {act act' : ActId} (names : ∀ n, f (.binding act n) = .binding act' n)
@@ -155,10 +190,12 @@ theorem operands_along (prm : RowParams) (src : Source) (scope : List (String ×
         | none =>
           dsimp only
           split
+          · exact place _ _ _ fun m => place _ _ _ fun s => mapEntries_along m s hk
           · split
-            · exact place _ _ _ fun q => .read q.place fun h _ => entries_along (fun m ks => hk (.ref m ks)) h
-            · exact .outside _
-          · exact place _ _ _ fun q => hk q.borrowed
+            · split
+              · exact place _ _ _ fun q => .read q.place fun h _ => entries_along (fun m ks => hk (.ref m ks)) h
+              · exact .outside _
+            · exact place _ _ _ fun q => hk q.borrowed
         | some r => exact runOf _ _ _ hk
       · repeat' first
           | exact .outside _
@@ -211,16 +248,24 @@ theorem operands_along (prm : RowParams) (src : Source) (scope : List (String ×
               · exact element (.range b es ks) _ _ _ hk
         · split
           · exact range p.borrowed _ _ _ _ hk
-          · refine atom _ _ _ fun v => ?_
-            cases v with
-            | ref _ _ => exact .outside _
-            | range _ _ _ => exact .outside _
-            | owned v =>
-              simp only [Held.renamed]
-              repeat' first
-                | exact .outside _
-                | exact slot_along _ p.place _ fun q => steps ⟨q, p.keys⟩ _ _ _ hk
-                | split
+          · split
+            · refine atom _ _ _ fun v => ?_
+              cases v with
+              | ref _ _ => exact .outside _
+              | range _ _ _ => exact .outside _
+              | owned v =>
+                simp only [Held.renamed]
+                repeat' first
+                  | exact .outside _
+                  | exact slot_along _ p.place _ fun q => steps ⟨q, p.keys⟩ _ _ _ hk
+                  | split
+            · refine atom _ _ _ fun v => ?_
+              cases v with
+              | range _ ps _ =>
+                exact keyBytes_along ps fun key =>
+                  steps { p with place := p.place.entry key } _ _ _ hk
+              | _ => exact .outside _
+            · exact .outside _
         · exact .outside _
     · intro r k l hk
       rw [withRunOf, withRunOf]

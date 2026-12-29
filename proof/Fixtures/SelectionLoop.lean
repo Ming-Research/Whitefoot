@@ -1,0 +1,583 @@
+import Fixtures.CallForms
+import Fixtures.ChapterSetting
+import Fixtures.DeclaredPlaces
+import Fixtures.MapMeasures
+import Fixtures.StatePlacesTesting
+import Whitefoot.Safety
+
+/-!
+# A loop that selects a map's entries by a rebound key set [PRE-1, MSR-1, REF-1, REF-2]
+
+The first program is `walk` of the conformance case, as its file writes it. Its
+two rounds each select entries, read the length borrowed before the round, and
+borrow the length of the new selection. The run of the rows is compared with the
+symbolic code of the same source, header and all, at every arrival. The answers
+are worked out by hand from the draft: a reference keeps the place it was formed
+with, so both rounds read the length of the first selection, and the length
+borrowed in the second round is that of the other set.
+
+`walk` runs as the entry function of its source, its arguments references to a
+caller's map and key sets. The smaller programs change one thing each. The case's
+`main` runs from its start as far as the rows take it.
+-/
+
+namespace SelectionLoop
+
+open Kernel Fixture DeclaredPlaces
+
+private def path : System.FilePath :=
+  "../tests/conformance/cases/share2-pos-entries-length-reference-across-loop-rounds-one-object.wf"
+
+/-! ## The types the source writes -/
+
+private def mapT : Ty := Ty.prelude "ConcurrentHashMap" [Ty.u8]
+private def keysT : Ty := Ty.prelude "KeySet"
+private def viewT : Ty := Ty.prelude "Entries" [Ty.u8]
+private def entryT : Ty := Ty.option Ty.u8
+private def sharedT : Ty := Ty.prelude "Shared" [mapT]
+private def exitT : Ty := .named (.host "std::process::ExitStatus") [] [] []
+private def stateT : Ty := ChapterSettingCases.ownTy "State"
+private def bytesT : MT := .ref (.run false Ty.u8)
+private def one (t : Ty) : MT := .ref (.one t)
+
+/-- The types of the names and expressions of `walk`, and of the small programs, by
+their text. -/
+private def walkTypes : List (String × MT) :=
+  [("m", one mapT), ("&m^", one mapT), ("m^", .owned mapT), ("spare", .owned keysT), ("movespare", .owned keysT)] ++
+  ["first", "second", "chosen"].flatMap (fun x => [(x, one keysT), ("&" ++ x ++ "^", one keysT), (x ++ "^", .owned keysT)]) ++
+  ["m^[first^]", "m^[second^]", "m^[chosen^]", "s^.users[first^]", "s^.other[second^]", "es^"].map (·, .owned viewT) ++
+  ["before", "fresh", "es", "more", "picked", "&m^[first^]", "&m^[second^]", "&m^[chosen^]"].map (·, one viewT) ++
+  ["&s^.users[first^]", "&s^.other[second^]"].map (·, one viewT) ++
+  ["length", "word", "&before^.len", "&fresh^.len", "&es^.len"].map (·, one Ty.u64) ++
+  ["length^", "word^", "before^.len", "fresh^.len", "es^.len", "seen", "extra", "third", "i", "#lower", "#upper", "0_u64",
+    "1_u64", "2_u64", "5_u64", "size(es:before)", "fetch(word:length)", "total(run:bytes)",
+    "size(es:picked)", "fill(es:picked)", "fill(es:es)"].map (·, .owned Ty.u64) ++
+  ["slot", "&before^[0_u64]", "&es^[0_u64]", "&more^[0_u64]"].map (·, one entryT) ++
+  ["slot^", "held", "before^[0_u64]", "es^[0_u64]", "None<u8>()"].map (·, .owned entryT) ++
+  [("run", bytesT), ("bytes", bytesT), ("s", one stateT), ("s^", .owned stateT)] ++
+  ["s^.users", "s^.other"].flatMap fun x => [(x, .owned mapT), ("&" ++ x, one mapT)]
+
+/-- Those of the case's `main`. -/
+private def mainTypes : List (String × MT) :=
+  [("store_map", .owned mapT), ("movestore_map", .owned mapT), ("map_new::<u8>(capacity:2_u64)", .owned mapT),
+   ("store", .owned sharedT), ("&store", one sharedT),
+   ("shared_new::<ConcurrentHashMap<u8>>(value:movestore_map)", .owned sharedT),
+   ("keys", .owned keysT), ("other", .owned keysT), ("&keys", one keysT), ("&other", one keysT),
+   ("key_set_new(capacity:1_u64)", .owned keysT), ("names", .owned (Ty.prelude "Array" [Ty.u8] [.lit 2])),
+   ("t", one mapT), ("t^", .owned mapT), ("length", .owned Ty.u64), ("length==2_u64", .owned Ty.bool),
+   ("walk(m:t,first:&keys,second:&other)", .owned Ty.u64), ("std::process::exit_status(code:seen)", .owned exitT)] ++
+  ["seen", "0_u8", "7_u8", "9_u8"].map (·, .owned Ty.u8) ++
+  ["0_u64", "1_u64", "2_u64"].map (·, .owned Ty.u64) ++
+  ["Some<u8>(value:7_u8)", "Some<u8>(value:9_u8)"].map (·, .owned entryT) ++
+  ["&names[0_u64..1_u64]", "&names[1_u64..2_u64]"].flatMap fun k =>
+    [(k, .ref (.run false Ty.u8)), ("t^[" ++ k ++ "]", .owned entryT), ("key_set_insert(keys:&keys,key:" ++ k ++ ")", .owned Ty.u64),
+     ("key_set_insert(keys:&other,key:" ++ k ++ ")", .owned Ty.u64)]
+
+private def textOf (t : Tree) : String := String.join (t.tokens.map (·.text))
+
+/-- A function's types: those of the case's `main`, which alone has no parameters, or `walk`'s. -/
+private def typesOf (f : SourceFn) : List (String × MT) := if f.params.isEmpty then mainTypes else walkTypes
+
+private def bindingTy (f : SourceFn) (b : String) : Option MT := (typesOf f).lookup (b.takeWhile (· != '@')).toString
+
+/-! ## The readings -/
+
+/-- How the reader answers at a subscript of a map: a `KeySet` place selects by
+the set and a borrow of a byte run by the bytes. A literal subscript selects an
+entry of a selection by its offset. -/
+private def keyOf (_ : Source) (s : Tree) : Option KeyOffset :=
+  match s.kids with
+  | [_, .node "atom" [.node "place" _], _] => some .set
+  | [_, .node "atom" [.node "borrow_expr" _], _] => some .bytes
+  | _ => none
+
+private def selecting (prm : RowParams) : RowParams :=
+  { prm with
+    subscript := fun src s => if (keyOf src s).isSome then none else prm.subscript src s
+    key := keyOf, measure := fun _ s => if textOf s == ".len" then some .entries else none
+    step := fun src s => match textOf s with
+      | ".users" => some 0
+      | ".other" => some 1
+      | _ => prm.step src s }
+
+private def rows : RowParams := selecting { Fixture.params with callee := CallForms.callee }
+
+/-- Each effect row reads its parameters' referents whole, and `fill` writes its own.
+`State` has two maps. -/
+private def input : ChapterInput :=
+  { ChapterSettingCases.input with
+    inv := Inventory.of [("State", { fields := [{ name := "users", ty := mapT }, { name := "other", ty := mapT }] })]
+    rowPaths := fun _ _ => [{ path := [] }]
+    rowWrites := fun f => if f == "fill" then [("es", { path := [] })] else [] }
+
+private def σ : StateSetting := input.chapterSetting
+
+private def plain (params : List String) : Contract := { params, result := "result", requires := [], ensures := [] }
+
+private def declared : String → Option (DeclaredFn σ)
+  | "map_new" => some ⟨["capacity"], plain ["capacity"], .owned mapT, {}⟩
+  | "shared_new" => some ⟨["value"], plain ["value"], .owned sharedT, {}⟩
+  | "key_set_new" => some ⟨["capacity"], plain ["capacity"], .owned keysT, {}⟩
+  | "key_set_insert" => some ⟨["keys", "key"], plain ["keys", "key"], .owned Ty.u64, {}⟩
+  | "std::process::exit_status" => some ⟨["code"], plain ["code"], .owned exitT, {}⟩
+  | "walk" => some ⟨["m", "first", "second"], plain ["m", "first", "second"], .owned Ty.u64, {}⟩
+  | "main" => some ⟨[], plain [], .owned exitT, {}⟩
+  | "size" | "fill" => some ⟨["es"], plain ["es"], .owned Ty.u64, { params := [("es", one viewT)] }⟩
+  | "fetch" => some ⟨["word"], plain ["word"], .owned Ty.u64, { params := [("word", one Ty.u64)] }⟩
+  | "total" => some ⟨["run"], plain ["run"], .owned Ty.u64, { params := [("run", bytesT)] }⟩
+  | _ => none
+
+private def isRef : MT → Bool
+  | .ref _ => true
+  | _ => false
+
+/-- The kind of range a reference parameter of the type names, if any [PRE-1, REF-4]. -/
+private def rangeOf (t : MT) : Option RangeMode :=
+  if t.same (one viewT) then some .run else if t.same bytesT then some .contiguous else none
+
+private def reading : SourceStateParams σ where
+  entry f := (f.params.mapM fun x => (bindingTy f x).map fun t => (x, t, isRef t)).map fun params =>
+    { fn := f.name, params, contract := plain f.params, ctx := {}
+      ranges := params.filterMap fun (x, t, _) => (rangeOf t).map (x, ·) }
+  declared := declared
+  litTy
+    | .int b s _ => some (.owned (.int b s))
+    | .unit => some (.owned .unit)
+    | _ => none
+  exprTy f _ e := (typesOf f).lookup (textOf e)
+  refOf
+    | .owned t => some (one t)
+    | _ => none
+  stateOf t := if t.same (.owned sharedT) then some (.owned mapT) else none
+  headerInvariants _ _ := []
+  localInvariant _ _ := none
+  separation _ _ := none
+  rowReading st r args := (readOccurrence MT.ownedTy? st r args).map (.occurrence (Inventory.of []) [])
+
+/-- The function of a source as its entry function. -/
+private def alone (src : Source) (name : String) : Option Source :=
+  (src.fn? name).map fun f => { src with fns := [{ f with name := "main" }] }
+
+private def spec (src : Source) : FactsSpec σ :=
+  { src, sym := Kernel.srcCode rows reading src, derives := ObligationProblem.derives, hist := ValidityDigest.ofTrace,
+    referent := referentBinding }
+
+/-! ## The start -/
+
+private def lent (x : String) : Place := .binding ([], 0) x
+private def table := lent "table"
+
+/-- The caller holds two empty maps, a set `first` of two keys or of the keys given and a
+set of one, a `State` of two empty maps, and two bytes. `spare` is a set it gives away,
+`es` the entries of `first` in one map and `more` those of the other set in the other. -/
+private def start (f : SourceFn) (first : Prelude.KeySet) : EntryStart :=
+  { caller := [("table", .emptyMap 0), ("far", .emptyMap 0), ("two", first.owned), ("single", MapMeasures.oneKey.owned),
+      ("state", .agg false 0 (Parts.ofList [some (.emptyMap 0), some (.emptyMap 0)])),
+      ("raw", ChapterSettingCases.storage 2 2 0 (ChapterSettingCases.full [97, 98]))],
+    args := ([("m", Held.ref table), ("first", .ref (lent "two")), ("second", .ref (lent "single")),
+      ("es", (Sel.entries table first).capture [lent "two"]),
+      ("more", (Sel.entries (lent "far") MapMeasures.oneKey).capture [lent "single"]), ("spare", .owned MapMeasures.oneKey.owned), ("s", .ref (lent "state")),
+      ("bytes", .range (lent "raw").run ([0, 1].map fun i => (lent "raw").below [Layout.slots, i]) [])]).filter
+        fun x => f.params.contains x.1 }
+
+private def runOf (src : Source) (first : Prelude.KeySet := MapMeasures.twoKeys) : List (Machine SourcePt) :=
+  match src.fn? "main" with
+  | some f => FirstCaseProbe.picked ({ source := src, params := rows } : SourceCode) {} 900
+      (startWith ({ source := src, params := rows } : SourceCode) (start f first))
+  | none => []
+
+private def root (x : String) (pos : SPos) : Root := .binding ([], 1) (binderName x pos)
+
+/-- The point the root context is about to run. -/
+private def at_ (m : Machine SourcePt) : Option SourcePt := ((m.strand? []).bind (·.frames.head?)).map (·.point)
+
+private def ending (ms : List (Machine SourcePt)) : Option Held := ms.getLast?.bind (·.ended)
+
+/-- The length of a selection of `n` entries of the map by the set at `keys`. -/
+private def lengthOf (n : Nat) (keys : String) : Held := .ref (table.below [Layout.lengths, n]) [lent keys]
+
+/-- A value as a message shows it: a number, or a reference's places and key sets. -/
+private def shown : Option Held → String
+  | none => "nothing"
+  | some (.owned (.int _ _ n)) => toString n
+  | some h => s!"{reprStr (h.targets.getD [])} by {reprStr h.selectors}"
+
+/-! ## The case's `walk` -/
+
+/-- `seen` and `length` where a round has read the old length and is to borrow
+the new one, in the order of the rounds, and then at the return. -/
+private def readings (ms : List (Machine SourcePt)) : List (String × String) :=
+  [[4, 0, 2], [5]].flatMap fun pos => (ms.filter fun m => !m.ended.isSome && (at_ m).any fun p => p.pos == pos && p.phase == 0).map fun m =>
+    (shown (m.store.root? (root "seen" [3])), shown (m.store.root? (root "length" [2])))
+
+private def expected : List (String × String) :=
+  [lengthOf 2 "two", lengthOf 2 "two", lengthOf 1 "single"].map fun h => ("2", shown (some h))
+
+/-- The run with another reference in `length` where the loop has ended, which the
+symbolic code must refuse: the exit status alone does not see it. -/
+private def mistaken (h : Held) (ms : List (Machine SourcePt)) : List (Machine SourcePt) :=
+  ms.map fun m =>
+    if (at_ m).any (·.pos == [5]) then { m with store := m.store.setRoot (root "length" [2]) (some h) } else m
+
+/-- The expressions and bindings of a function whose types the source fixes and
+the reading does not give. -/
+private def untyped (src : Source) (f : SourceFn) : List String :=
+  let wrong := fun (x : Option MT × Option MT) => match x with
+    | (some a, some b) => !a.same b
+    | _ => true
+  let exprs := (typedExprs f).filterMap fun (pos, e) => do
+    let t ← fixedType rows reading src (bindingTy f) (fun _ => none) f pos e
+    guard (wrong (t, reading.exprTy f pos e))
+    return textOf e
+  let binds := (statementsOf f).flatMap fun (pos, s) => (introduced rows reading src f pos s).filterMap fun (b, t) =>
+    if wrong (t, bindingTy f b) then some b else none
+  let all := typeEquations rows reading src f (bindingTy f) fun _ => none
+  exprs ++ binds ++ if exprs.isEmpty && binds.isEmpty && all.any wrong then ["another equation"] else []
+
+/-! ## What the premises ask of a key
+
+`PlacesRead` and `TypesRead` have clauses of a map's bracket alone. The theorems that
+take them speak of this program only if its reading meets those too. -/
+
+/-- `KeyOperand` of an offset `a` of the kind `k`. -/
+private def operandOk (sp : SourceStateParams σ) (f : SourceFn) (pos : SPos) (a : Tree) (k : KeyOffset) : Bool :=
+  (operandTy sp f pos a).any fun t =>
+    match k with
+    | .set => σ.rangeCells.any fun tc => tc.keySet t
+    | .bytes => ((σ.referent t).bind σ.element).any fun u => σ.sameTy u (σ.int 8 false)
+
+/-- `EntriesTyped` of a borrow of the type `ty`. -/
+private def entriesOk (sp : SourceStateParams σ) (f : SourceFn) (pos : SPos) (m set : Tree) (ty : σ.Ty) : Bool :=
+  let found : Option Bool := do
+    let tc ← σ.rangeCells
+    let map ← (sp.exprTy f pos (borrowOf m)).bind σ.referent
+    let keys ← (sp.exprTy f pos (borrowOf set)).bind σ.referent
+    let own ← sp.exprTy f pos (placeExpr set)
+    let el ← tc.elem map
+    let selected ← (σ.referent ty).bind tc.entryView
+    return σ.sameTy own keys && tc.keySet keys && tc.keyed map && σ.sameTy selected el
+  found.getD false
+
+/-- The keyed brackets of a function's places, and the borrows by a key set. -/
+private def keyedParts (prm : RowParams) (src : Source) (f : SourceFn) : List String × List String :=
+  (((typedExprs f).flatMap fun (_, e) => match e.kids with
+      | [.node "atom" [p]] => (p.kids.filter fun s => (prm.key src s).isSome).map textOf
+      | _ => []).eraseDups,
+    ((typedExprs f).filterMap fun (_, e) =>
+      ((borrowedOutright e).bind (entriesBorrow? (prm.key src))).map fun _ => textOf e).eraseDups)
+
+/-- What fails of these clauses in a function: of `PlacesRead`, `places` at each step
+(`StepSelects`, with `KeySelects`), `keys` and `sets`, and of `TypesRead`, `entries`. -/
+private def keyProblems (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) : List String :=
+  (typedExprs f).flatMap fun (pos, e) =>
+    let place := match e.kids with
+      | [.node "atom" [p]] =>
+        let selects := match placeBase? f pos p with
+          | some (b, held, steps) => match Kernel.baseTy σ (bindingTy f) b held with
+            | some t => StatePlacesTesting.stepsProblems prm src σ (fun _ => []) t steps
+            | none => [s!"no type of {b}"]
+          | none => []
+        selects ++ p.kids.zipIdx.flatMap fun (s, i) => match prm.key src s, s.kids with
+          | some k, .leaf _ :: a :: _ =>
+            (if operandOk sp f pos a k then [] else [s!"offset {textOf s}"]) ++
+              if k == .set && i + 1 != p.kids.length then [s!"a step after {textOf s}"] else []
+          | _, _ => []
+      | _ => []
+    let entries := match (borrowedOutright e).bind (entriesBorrow? (prm.key src)), sp.exprTy f pos e with
+      | some (m, set), some ty => if entriesOk sp f pos m set ty then [] else [s!"entries {textOf e}"]
+      | _, _ => []
+    place ++ entries
+
+/-! ## The case's `main` -/
+
+private def picks : List CallForms.Pick :=
+  [("map_new", [Ty.u8], []), ("shared_new", [mapT], []), ("key_set_new", [], []), ("key_set_insert", [], []),
+   ("key_set_insert", [], []), ("key_set_new", [], []), ("key_set_insert", [], [])]
+
+/-- How the run of the whole program ends, or where and why it first stops. `store` is the
+position of the statement that binds the shared object's handle. -/
+private def mainRun (text : String) (store : SPos) : List String :=
+  match CallForms.link text picks [("main", binderName "store" store)] (typed := selecting) with
+  | none => ["the program does not link"]
+  | some l =>
+    match Kernel.run l.code (CallForms.answering [(([], 0), statusV 7)]) 4000 with
+    | .ended h m => [if CallForms.wrongStatus m.trace.toList then "the host is passed another status"
+        else s!"ended with {reprStr (statusOf h)}"]
+    | .outOfFuel _ => ["out of fuel"]
+    | .stopped stops m => stops.map fun (s, why) =>
+        let place := match ((m.strand? s).bind (·.frames.head?)).map (·.point) with
+          | some (.source p) => s!"{p.fn} at {p.pos}"
+          | _ => "inside a supplied function"
+        match why with
+        | .stuck text => s!"{place}: {text}"
+        | other => s!"{place}: {reprStr other}"
+
+/-- Whether the state has acts that evaluate the place of each write under a byte key,
+and that read it, where the reader classifies brackets by `key`. -/
+private def keyedActs (key : Source → Tree → Option KeyOffset) (src : Source) : List (Bool × Bool) := Id.run do
+  let some f := src.fn? "main" | return []
+  let rd : ActReads σ := { names := [("t", "t"), ("names", "names")], litTy := reading.litTy
+                           exprTy := reading.exprTy f [], key := key src }
+  return (typedExprs f).filterMap fun (_, e) =>
+    match e.kids with
+    | [.node "atom" [p]] =>
+      if (textOf p).startsWith "t^[" then
+        some ((placeActs rd "x" 60 p).isSome, (atomActs rd "x" 60 (.node "atom" [p])).isSome)
+      else none
+    | _ => none
+
+/-- The case, its `walk` alone, and its text. -/
+private def loaded : IO (Source × Source × String) := do
+  let text ← IO.FS.readFile path
+  let some tree := treeOf text | throw (IO.userError "the case does not parse")
+  let src := readSource tree
+  let some walk := alone src "walk" | throw (IO.userError "no walk")
+  return (src, walk, text)
+
+#eval show IO Unit from do
+  let (src, _, _) ← loaded
+  OwnFixture.expectEq "the types of the case" (src.fns.map fun f => (f.name, untyped src f)) [("walk", []), ("main", [])]
+
+#eval show IO Unit from do
+  let (src, _, _) ← loaded
+  OwnFixture.expectEq "the keyed brackets of the case and the borrows by a key set" (src.fns.map (keyedParts rows src))
+    [(["[first^]", "[chosen^]"], ["&m^[first^]", "&m^[chosen^]"]),
+      (["[&names[0_u64..1_u64]]", "[&names[1_u64..2_u64]]"], [])]
+  OwnFixture.expectEq "what the premises ask of a key" (src.fns.map (keyProblems rows reading src)) [[], []]
+
+/-- Whether a problem is found in a function of the case under another reading. -/
+private def finds (src : Source) (name problem : String) (prm : RowParams) (sp : SourceStateParams σ := reading) : Bool :=
+  (src.fn? name).any fun f => (keyProblems prm sp src f).contains problem
+
+/-- The reading with the type `t` for the expressions of this text. -/
+private def retyped (text : String) (t : MT) : SourceStateParams σ :=
+  { reading with exprTy := fun f pos e => if textOf e == text then some t else reading.exprTy f pos e }
+
+private def calls (k : KeyOffset) : RowParams := { rows with key := fun src s => (keyOf src s).map fun _ => k }
+
+#eval show IO Unit from do
+  let (src, _, _) ← loaded
+  OwnFixture.expectEq "readings that do not meet what the premises ask of a key"
+    [finds src "walk" "offset [chosen^]" (calls .bytes),
+     finds src "main" "offset [&names[0_u64..1_u64]]" (calls .set),
+     finds src "walk" "key [chosen^]" { rows with subscript := Fixture.params.subscript },
+     finds src "main" "key [&names[0_u64..1_u64]]" { rows with subscript := Fixture.params.subscript },
+     finds src "walk" "entries &m^[chosen^]" rows (retyped "&m^[chosen^]" (one Ty.u64)),
+     finds src "walk" "entries &m^[chosen^]" rows (retyped "&m^" (one keysT)),
+     finds src "walk" "entries &m^[chosen^]" rows (retyped "&chosen^" (one mapT))] (List.replicate 7 true)
+
+#eval show IO Unit from do
+  let (_, walk, _) ← loaded
+  let ms := runOf walk
+  OwnFixture.expectEq "the two rounds and the end, and the result" (readings ms, shown (ending ms)) (expected, "2")
+
+#eval show IO Unit from do
+  let (_, walk, _) ← loaded
+  let ms := runOf walk
+  let F := spec walk
+  let code : SourceCode := { source := walk, params := rows }
+  let wrong := [lengthOf 2 "single", lengthOf 1 "two", lengthOf 2 "two"].map fun h =>
+    (coverProblems code F (mistaken h ms)).isEmpty
+  OwnFixture.expectEq "the code of walk, the states along the run, and another last length"
+    (codeProblems rows walk F.sym F.derives, coverProblems code F ms, wrong) ([], [], [false, false, false])
+
+#eval show IO Unit from do
+  let (src, _, _) ← loaded
+  OwnFixture.expectEq "acts of a byte key" (keyedActs keyOf src) [(false, false), (false, false)]
+  -- The same places with no key in their brackets have acts, so the key is what leaves them out.
+  OwnFixture.expectEq "acts of the same places without a key" (keyedActs (fun _ _ => none) src) [(true, true), (true, true)]
+
+#eval show IO Unit from do
+  let (_, _, text) ← loaded
+  OwnFixture.expectEq "the run of main" (mainRun text [1]) ["main at [3]: the name names is not in scope"]
+  -- The rows do not read a named constant yet. With its bytes in a binding of `main` the rest is run.
+  let head := "fn main() -> status: std::process::ExitStatus pure waits {\n"
+  let bound := (text.replace "const names: Array<u8, 2> =[97_u8, 98_u8];\n" "").replace head
+    (head ++ "  let names = array_filled::<u8, 2>(value: 97_u8);\n  set names[1_u64] = 98_u8;\n")
+  OwnFixture.expectEq "the run of main with the bytes in a binding" (mainRun bound [3]) ["ended with some 7"]
+
+/-! ## What ends a selection -/
+
+private def programOf (params row : String) (body : List String) : String :=
+  s!"fn main({params}) -> result: u64 {row} \{\n" ++ "\n".intercalate body ++ "\n}\n"
+
+private def program : List String → String :=
+  programOf "m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet, spare: KeySet" "writes(m), writes(first), writes(second)"
+
+private def opened : List String :=
+  ["  let chosen = first;", "  let before = &m^[chosen^];", "  let length = &before^.len;"]
+
+/-- What a program's run shows of the two references: whether each is valid where
+the function returns, and what fails of the states along the run and of its code. -/
+private def outcome (body : List String) : Option ((Bool × Bool) × List String × List String) := do
+  let src := readSource (← treeOf (program body))
+  let ms := runOf src
+  let _ ← ending ms
+  let m ← (ms.filter fun m => !m.ended.isSome).getLast?
+  let valid := fun (x : String) (i : Nat) => (ValidityDigest.ofTrace m.trace).valid (root x [i])
+  let F := spec src
+  return ((valid "before" 1, valid "length" 2), coverProblems { source := src, params := rows } F ms,
+    codeProblems rows src F.sym F.derives)
+
+private def ends (change : List String) := outcome (opened ++ change ++ ["  return 0_u64;"])
+
+#eval OwnFixture.expectEq "binding the set's name again" (ends ["  set chosen = second;"]) (some ((true, true), [], []))
+#eval OwnFixture.expectEq "writing another set" (ends ["  set second^ = move spare;"]) (some ((true, true), [], []))
+#eval OwnFixture.expectEq "writing the selecting set" (ends ["  set first^ = move spare;"]) (some ((false, false), [], []))
+
+#eval OwnFixture.expectEq "a step after a key set"
+  ((treeOf (program ["  let held = m^[first^][0_u64];", "  return 0_u64;"])).map fun tree =>
+    let src := readSource tree
+    src.fns.map fun f => (keyProblems rows reading src f).contains "a step after [first^]") (some [true])
+
+/-! ## One entry of a selection -/
+
+/-- What fails of a program's run and of its code. -/
+private def problemsOf (text : String) : Option (List String × List String) := do
+  let src := readSource (← treeOf text)
+  let ms := runOf src
+  let F := spec src
+  return ((if (ending ms).isSome then [] else ["the run does not end"]) ++
+    coverProblems { source := src, params := rows } F ms, codeProblems rows src F.sym F.derives)
+
+/-- What the code of a program lacks. -/
+private def refusal (text : String) : List String :=
+  match treeOf text with
+  | none => ["no program"]
+  | some tree =>
+    let src := readSource tree
+    let F := spec src
+    codeProblems rows src F.sym F.derives
+
+/-- Whether the code lacks the transfer that follows the statement before `pos`. -/
+private def refusedBefore (pos : SPos) (text : String) : Bool :=
+  (refusal text).contains s!"main at {pos}, phase 0: the transfer into it is not formed in the states before it"
+
+/-- A statement that reads, writes or refers to the first entry of the selection `x`. -/
+private def uses (x : String) : List String :=
+  [s!"  let held = {x}^[0_u64];", s!"  set {x}^[0_u64] = None<u8>();", s!"  let slot = &{x}^[0_u64];"]
+
+private def given (body : List String) : String :=
+  programOf "es: &Entries<u8>, more: &Entries<u8>" "writes(es), writes(more)" (body ++ ["  return 0_u64;"])
+
+-- The write is no change of what the two references name [REF-2].
+#eval OwnFixture.expectEq "the references after a write of an entry"
+  ((outcome (opened ++ ["  let slot = &before^[0_u64];", "  set slot^ = None<u8>();", "  return 0_u64;"])).map (·.1))
+  (some (true, true))
+-- The state has a place for an entry of a parameter's selection, and none for one of a map's.
+#eval OwnFixture.expectEq "an entry of a parameter" ((uses "es").map fun s => problemsOf (given [s]))
+  (List.replicate 3 (some ([], [])))
+#eval OwnFixture.expectEq "an entry selected of a map"
+  ((uses "before").map fun s => refusedBefore [4] (program (opened ++ [s, "  return 0_u64;"]))) [true, true, true]
+
+/-! A loop's header saves the reference to an entry of one of two selections. -/
+
+private def entryLoop (body : List String) : String :=
+  given (["  let slot = &es^[0_u64];", "  for @each (i in 0_u64..2_u64) {"] ++ body ++ ["  }"])
+
+#eval OwnFixture.expectEq "an entry read and rebound"
+  (problemsOf (entryLoop ["    let held = slot^;", "    set slot = &more^[0_u64];"])) (some ([], []))
+#eval OwnFixture.expectEq "an entry written through and rebound"
+  (problemsOf (entryLoop ["    set slot^ = None<u8>();", "    set slot = &more^[0_u64];"])) (some ([], []))
+-- An entry is no `u64`, so its reference cannot become one to a length.
+#eval OwnFixture.expectEq "an entry's reference bound to a length"
+  (refusedBefore [1, 0, 1] (entryLoop ["    set slot = &es^.len;", "    let held = slot^;"])) true
+
+/-! ## A length that a loop's header saves -/
+
+private def lengthLoop (write : List String) : String :=
+  program (["  let before = &m^[first^];", "  let length = &before^.len;", "  for @each (i in 0_u64..2_u64) {",
+    "    let fresh = &m^[second^];"] ++ write ++ ["    set length = &fresh^.len;", "  }", "  return 0_u64;"])
+
+#eval OwnFixture.expectEq "a length rebound" (problemsOf (lengthLoop [])) (some ([], []))
+#eval OwnFixture.expectEq "a length written through" (refusedBefore [2, 0, 2] (lengthLoop ["    set length^ = 5_u64;"])) true
+
+/-! The maps are two fields of one state, so the header describes `length` by the
+prefix they share, which is no single shape [REF-1]. -/
+
+private def twoMaps (write : List String) : String :=
+  programOf "s: &State, first: &KeySet, second: &KeySet" "writes(s), reads(first), reads(second)"
+    (["  let before = &s^.users[first^];", "  let length = &before^.len;", "  let seen = 0_u64;",
+      "  for @each (i in 0_u64..2_u64) {", "    let fresh = &s^.other[second^];", "    set seen = length^;"] ++ write ++
+      ["    set length = &fresh^.len;", "  }", "  return seen;"])
+
+#eval OwnFixture.expectEq "lengths of two maps of one state" (problemsOf (twoMaps [])) (some ([], []))
+#eval OwnFixture.expectEq "one of them written through"
+  (refusedBefore [3, 0, 3] (twoMaps ["    set length^ = 5_u64;"])) true
+
+/-! ## Selected entries as an argument
+
+`size` takes a selection, `fetch` an ordinary reference and `total` a run that no key
+set selects. -/
+
+private def helpers : String :=
+  "fn size(es: &Entries<u8>) -> result: u64 reads(es.len) {\n  return es^.len;\n}\n\n" ++
+  "fn fetch(word: &u64) -> result: u64 reads(word) {\n  return word^;\n}\n\n" ++
+  "fn total(run: &[u8]) -> result: u64 pure {\n  return 1_u64;\n}\n\n" ++
+  "fn fill(es: &Entries<u8>) -> result: u64 writes(es) {\n  return 1_u64;\n}\n\n"
+
+private def calling : String :=
+  helpers ++ programOf "m: &ConcurrentHashMap<u8>, first: &KeySet, bytes: &[u8]" "reads(m), reads(first), reads(bytes)"
+    ["  let before = &m^[first^];", "  let length = &before^.len;", "  let extra = fetch(word: length);",
+     "  let third = total(run: bytes);", "  let seen = size(es: before);", "  return seen;"]
+
+/-- The values the bindings named `x` of the callees have along the run. -/
+private def received (ms : List (Machine SourcePt)) (x : String) : List Held :=
+  (ms.flatMap fun m => m.store.roots.filterMap fun
+    | (.binding a y, h) => if y == x && a != ([], 1) then some h else none
+    | _ => none).eraseDups
+
+private def arguments (first : Prelude.KeySet) : Option (List Bool × String × List String) := do
+  let src := readSource (← treeOf calling)
+  let ms := runOf src first
+  let selected := (Sel.entries table first).capture [lent "two"]
+  return ([received ms "es" == [selected], received ms "word" == [lengthOf first.keys.length "two"],
+      received ms "run" == [.range (lent "raw").run ([0, 1].map fun i => (lent "raw").below [Layout.slots, i]) []]],
+    shown (ending ms), coverProblems { source := src, params := rows } (spec src) ms)
+
+#eval OwnFixture.expectEq "a selection, a word and a run as arguments"
+  ([{}, MapMeasures.oneKey, MapMeasures.twoKeys].map arguments)
+  (["0", "1", "2"].map fun n => some ([true, true, true], n, []))
+#eval OwnFixture.expectEq "the code of the calls" (refusal calling) []
+
+/-! A callee may read a selection of a map. It may not write one, whether passed on directly or
+saved by a header, since the state has no place for its entries. -/
+
+private def direct (callee : String) : String :=
+  helpers ++ programOf "m: &ConcurrentHashMap<u8>, first: &KeySet" "writes(m), reads(first)"
+    ["  let picked = &m^[first^];", s!"  let third = {callee}(es: picked);", "  return 0_u64;"]
+
+#eval OwnFixture.expectEq "a selection read by a callee" (refusal (direct "size")) []
+#eval OwnFixture.expectEq "a selection written by a callee" (refusal (direct "fill")).isEmpty false
+
+private def passing (callee : String) : String :=
+  helpers ++ programOf "m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet" "writes(m), reads(first), reads(second)"
+    ["  let picked = &m^[first^];", "  for @each (i in 0_u64..2_u64) {", s!"    let third = {callee}(es: picked);",
+     "    set picked = &m^[second^];", "  }", "  return 0_u64;"]
+
+#eval OwnFixture.expectEq "a saved selection read by a callee" (refusal (passing "size")) []
+#eval OwnFixture.expectEq "a saved selection written by a callee" (refusal (passing "fill")).isEmpty false
+#eval OwnFixture.expectEq "a parameter's selection written by a callee"
+  (refusal (helpers ++ given ["  let third = fill(es: es);"])) []
+
+/-- What each parameter's declaration, the entry signature and the type tables say of a
+range: by the rows and by the state, with the element type the state and part L4 give. -/
+private def declaredRanges : Option (List (List String × Bool × Bool)) := do
+  let src := readSource (← treeOf helpers)
+  return src.decls.map fun d =>
+    let f := readFn d
+    let written := writtenRanges d
+    let signed := (reading.entry f).map (·.ranges)
+    (f.rangeParams, written.map (·.1) == f.rangeParams, signed.any fun ranges => decide (ranges = written))
+
+#eval OwnFixture.expectEq "the ranges the declarations write" declaredRanges
+  (some [(["es"], true, true), ([], true, true), (["run"], true, true), (["es"], true, true)])
+
+private def elementIs (t u : MT) : Bool := (σ.element t).any fun e => MT.same e u
+
+#guard elementIs (.owned viewT) (.owned entryT) && input.cells.rangeElem? viewT == some entryT &&
+  input.cells.elem viewT == some entryT && input.cells.entryView viewT == some entryT
+#guard (σ.element (.owned Ty.u64)).isNone && (input.cells.rangeElem? Ty.u64).isNone
+#guard elementIs (.owned (.run false Ty.u8)) (.owned Ty.u8)
+
+end SelectionLoop
