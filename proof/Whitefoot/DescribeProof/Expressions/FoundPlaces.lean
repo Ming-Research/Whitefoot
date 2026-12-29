@@ -335,7 +335,7 @@ theorem root_read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
 theorem refReadAt_target {st : State σ} {ty : σ.Ty} {ref origin : String} {suffix : SPath} {target : RefTarget}
     {r : RefRead} {m : Option String} (h : st.refReadAt ty ref suffix origin target m = some r) :
     r.origin = origin ∧ r.target = target := by
-  unfold State.refReadAt at h
+  unfold State.refReadAt State.refReadVersion at h
   obtain ⟨version, _, h⟩ := Option.bind_eq_some_iff.1 h
   split at h
   · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h

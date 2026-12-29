@@ -276,7 +276,7 @@ structure RefReadOk (st : State σ) (ty : σ.Ty) (r : RefRead) : Prop where
 theorem refReadAt_ok (hl : StateLaws σ) {st : State σ} (w : WF st) {ty : σ.Ty} {ref origin : String} {suffix : SPath}
     {target : RefTarget} {r : RefRead} {m : Option String} (hok : TargetOk st target) (href : st.has (st.canon ref) = true)
     (he : st.refReadAt ty ref suffix origin target m = some r) : RefReadOk st ty r := by
-  unfold State.refReadAt at he
+  unfold State.refReadAt State.refReadVersion at he
   obtain ⟨version, _, e2⟩ := Option.bind_eq_some_iff.1 he
   split at e2
   · obtain ⟨_, _, e2⟩ := Option.bind_eq_some_iff.1 e2

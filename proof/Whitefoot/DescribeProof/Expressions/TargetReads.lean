@@ -383,7 +383,7 @@ theorem target_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
   have holds := versionOf_of_agreement laws agrees
   have fixed : ∀ y ∈ t.path.subscripts, st.canon y = y ∧ st.node? y = st.node? y := fun y inside =>
     ⟨canon_of_has well (operands y (List.mem_append_left _ inside)), rfl⟩
-  dsimp only [State.refReadAt] at read
+  dsimp only [State.refReadAt, State.refReadVersion] at read
   obtain ⟨ver', is_, read⟩ := Option.bind_eq_some_iff.1 read
   rw [at_] at is_
   cases is_

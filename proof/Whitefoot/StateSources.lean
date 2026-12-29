@@ -1395,9 +1395,8 @@ of a run parameter's root holds the run's own elements, so a path of one place
 in it begins with an element's offset too. Where the
 read is only of the measure `m` of one place, it is enough that the version
 is known for that measure. -/
-def refReadAt (st : State σ) (ty : σ.Ty) (ref : String) (suffix : SPath) (origin : String) (target : RefTarget)
+def refReadVersion (st : State σ) (version : String) (ty : σ.Ty) (ref : String) (suffix : SPath) (origin : String) (target : RefTarget)
     (m : Option String := none) : Option RefRead := do
-  let version ← st.rootVer target.root
   if target.capture == .plain then
     guard (target.projection.isNone || startsAtOffset (target.path ++ suffix))
     let path := target.path ++ suffix
@@ -1413,6 +1412,12 @@ def refReadAt (st : State σ) (ty : σ.Ty) (ref : String) (suffix : SPath) (orig
         (suffix.isEmpty && m.isNone && target.projection.isSome && target.path.isEmpty &&
           st.measureKnown target.root target.path "len" && target.entriesLength)))
     return { target, version, path, origin, source := some (st.rangeSource target.root (target.capture.source ref)) }
+
+/-- An ordinary read uses the version at the current point. -/
+def refReadAt (st : State σ) (ty : σ.Ty) (ref : String) (suffix : SPath) (origin : String) (target : RefTarget)
+    (m : Option String := none) : Option RefRead := do
+  let version ← st.rootVer target.root
+  st.refReadVersion version ty ref suffix origin target m
 
 /-- Resolve a path through the reference as it is now, then pair
 each target with the version its root holds at the read, whose whole value
@@ -1454,6 +1459,44 @@ def refReadValue (selection : RefSelection) (reads : List RefRead) : SVal :=
       .read r.version r.path
     else .refRead reads selection
   | _ => .refRead reads selection
+
+/-- Resolve a contract measure at its store, including a call's saved
+pre-write versions. Every possible target must describe the read. The
+capture's own length is handled separately by the range map. -/
+def measureSource (st : State σ) (versions : String → Option String)
+    (ref : String) (suffix : SPath) (m : String) : Option (σ.Ty × SVal) := do
+  let suffix := suffix.canonical st.canon
+  let ty ← (st.tyOf (st.canon ref)).bind σ.referent >>= fun ty => pathTy σ ty suffix
+  guard (σ.hasMeasure ty m)
+  let (selection, targets) ← st.readTargets ref
+  guard (!targets.isEmpty)
+  let reads ← targets.mapM fun (origin, target) => do
+    let version ← versions target.root
+    st.refReadVersion version ty ref suffix origin target (some m)
+  return (ty, refReadValue selection reads)
+
+/-- A private operand of a contract read. Reusing an identical definition
+does not make its base available to source expressions or add type facts. -/
+def privateOperand (st : State σ) (hint : String) (sv : SVal) (ty : σ.Ty) : State σ × String :=
+  match st.nodes.find? fun n => decide (n.kind = .val sv) && σ.sameTy ty n.ty with
+  | some n => (st, n.name)
+  | none =>
+    let name := st.unused hint
+    (st.addNode name (.val sv) ty, name)
+
+/-- The actual observation and the selected version stay separate.
+Only the checked base is used for this particular measure. -/
+def checkedBase (st : State σ) (versions : String → Option String)
+    (ref actual : String) (suffix : SPath) (m : String) : Option (State σ × String) := do
+  let (ty, sv) ← st.measureSource versions ref suffix m
+  let path := suffix.canonical st.canon
+  let base ← st.tyOf actual
+  let part ← pathTy σ base path
+  guard (σ.sameTy ty part)
+  let (st, x) := if path.isEmpty then (st, actual)
+    else st.privateOperand ("part of " ++ actual) (.read actual path) ty
+  let (st, y) := st.privateOperand ("selected for " ++ actual) sv ty
+  return st.privateOperand ("checked " ++ m ++ " of " ++ actual) (.checkedMeasure x y m) ty
 
 /-- The value the measure `m` along `path` below what the reference value
 `ref` names is read of, named `name`: that of a read through the reference,

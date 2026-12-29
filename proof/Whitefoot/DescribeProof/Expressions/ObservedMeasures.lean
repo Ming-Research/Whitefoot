@@ -443,6 +443,37 @@ def VersionTyped (st : State σ) (v : SValuation) (root : String) : Prop :=
   ∀ ver ty, st.rootVer root = some ver → st.tyOf ver = some ty →
     ReadBase σ ty (contentValue (evalAll σ v st) ver) (st.projectionOf root).isSome
 
+/-- Agreement at the observed number needs no typing premise for the
+whole version. The observation may describe only the measure. -/
+theorem measure_number_at {st : State σ} (well : st.WellFormed = true) {v : SValuation}
+    {entry S : Store} {root ver m : String} {p q : Place} {ks : List Place} {path : SPath} {base ty : σ.Ty} {u : Owned}
+    {z : Int} (holds : VersionOf st (evalAll σ v st) entry S root ver p false) (typed : st.tyOf ver = some base)
+    (plain : st.projectionOf root = none)
+    (known : st.measureKnown root path m = true) (fixed : ∀ y ∈ path.subscripts, st.canon y = y)
+    (selected : selectedPlace σ S (contentIndex (evalAll σ v st)) base (.ref p ks) path = some q)
+    (owned : ownedAt S q = some u) (pathType : pathTy σ base path = some ty) (value : σ.measure ty m u = some z) :
+    ∃ V r x, contentValue (evalAll σ v st) ver = some V ∧
+      walkPath σ (contentIndex (evalAll σ v st)) V base path = some (r, ty) ∧ V.at? r = some x ∧
+      σ.measure ty m x = some z := by
+  obtain ⟨W, r, ty', stored, _, walk, part⟩ := selected_ref selected owned
+  have is_ : ty' = ty := Option.some.inj ((Writes.walk_type walk).symm.trans pathType)
+  subst is_
+  rcases version_below holds typed plain with whole | ⟨_, d, formal, alike⟩
+  · exact ⟨W, r, u, whole.trans stored, walk, part, value⟩
+  · obtain ⟨o, listed, along⟩ := measureKnown_along (matchIndex_agrees st st entry (evalAll σ v st) d) formal known
+    obtain ⟨same, each⟩ := alike _ listed
+    rw [stored] at same each
+    have index : ∀ y ∈ path.subscripts,
+        contentIndex (evalAll σ v st) y = matchIndex st (evalAll σ v st) y := by
+      intro y inside
+      obtain ⟨k, is_⟩ := walk_indexed _ W base _ walk y inside
+      rw [is_, matchIndex_of_content well (fixed y inside) rfl is_]
+    rw [walkPath_congr W base _ index] at walk
+    obtain ⟨V, x, there, walkV, partV, same⟩ := measure_walk along same each walk part value
+    refine ⟨V, r, x, there, ?_, partV, same⟩
+    rw [walkPath_congr V base _ index]
+    exact walkV
+
 /-- `version_at` for a place whose measure alone the state knows: the version has at the
 place a value of the place's type with the measure of what the store has there. -/
 theorem measure_version_at (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {v : SValuation}
@@ -455,27 +486,8 @@ theorem measure_version_at (laws : StateLaws σ) {st : State σ} (well : st.Well
     ∃ V r x, contentValue (evalAll σ v st) ver = some V ∧
       walkPath σ (contentIndex (evalAll σ v st)) V base path = some (r, ty) ∧ V.at? r = some x ∧ σ.typed x ty = true ∧
       σ.measure ty m x = some z := by
-  obtain ⟨W, r, ty', stored, _, walk, part⟩ := selected_ref selected owned
-  have is_ : ty' = ty := Option.some.inj ((Writes.walk_type walk).symm.trans pathType)
-  subst is_
-  obtain ⟨V, x, there, walkV, partV, same⟩ : ∃ V x, contentValue (evalAll σ v st) ver = some V ∧
-      walkPath σ (contentIndex (evalAll σ v st)) V base path = some (r, ty') ∧ V.at? r = some x ∧
-      σ.measure ty' m x = some z := by
-    rcases version_below holds typed plain with whole | ⟨_, d, formal, alike⟩
-    · exact ⟨W, u, whole.trans stored, walk, part, value⟩
-    · obtain ⟨o, listed, along⟩ := measureKnown_along (matchIndex_agrees st st entry (evalAll σ v st) d) formal known
-      obtain ⟨same, each⟩ := alike _ listed
-      rw [stored] at same each
-      have index : ∀ y ∈ path.subscripts,
-          contentIndex (evalAll σ v st) y = matchIndex st (evalAll σ v st) y := by
-        intro y inside
-        obtain ⟨k, is_⟩ := walk_indexed _ W base _ walk y inside
-        rw [is_, matchIndex_of_content well (fixed y inside) rfl is_]
-      rw [walkPath_congr W base _ index] at walk
-      obtain ⟨V, x, there, walkV, partV, same⟩ := measure_walk along same each walk part value
-      refine ⟨V, x, there, ?_, partV, same⟩
-      rw [walkPath_congr V base _ index]
-      exact walkV
+  obtain ⟨V, r, x, there, walkV, partV, same⟩ :=
+    measure_number_at well holds typed plain known fixed selected owned pathType value
   exact ⟨V, r, x, there, walkV, partV, laws.parts _ _ _ _ _ _ _ (based V there) walkV partV, same⟩
 
 /-- `version_slot` for a place whose measure alone the state knows, below an element of a

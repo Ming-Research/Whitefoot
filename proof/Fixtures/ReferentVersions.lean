@@ -815,6 +815,51 @@ private def extraSlot := storage 2 4 0 (full [5, 6, 7] ++ [none])
 #guard observedWindow extraSlot false && !observedWindow extraSlot true && !ChapterSettingCases.typed slotsT extraSlot
 #guard !observedWindow (storage 1 4 0 (full [5] ++ [none, none, none])) false
 
+/-- At a join only the selected version has content. The two branches
+give different lengths. The second version also differs from the actual
+window in a part a length read cannot observe. -/
+private def joinedWindows (both : Bool) : State ChapterSettingCases.σ :=
+  let desc := fun (x : String) (known : Bool) =>
+    (x, ({ parameter := x, capture := "&" ++ x, mode := none, params := ["a", "b"],
+          byValue := [], result := "out", reads := if known then [{ path := [], selection := .measure "len" }] else [],
+          writes := [], requirements := [], postconditions := [] } : FormalReads))
+  let ref := fun (x : String) =>
+    SVal.ref [{ cond := [], root := x, ver := x ++ "0", path := [] }]
+  { nodes := [⟨"observation", .val .own, .owned slotsT⟩,
+              ⟨"arg", .val (.read "joined" []), .ref (.one slotsT)⟩,
+              ⟨"joined", .ver (.joined "j" ["left", "right"]), .ref (.one slotsT)⟩,
+              ⟨"left", .ver (.value "&a"), .ref (.one slotsT)⟩,
+              ⟨"right", .ver (.value "&b"), .ref (.one slotsT)⟩,
+              ⟨"&a", .val (ref "a"), .ref (.one slotsT)⟩, ⟨"&b", .val (ref "b"), .ref (.one slotsT)⟩,
+              ⟨"a0", .ver .base, .owned slotsT⟩, ⟨"b0", .ver .base, .owned slotsT⟩]
+    roots := [("a", "a0"), ("b", "b0")], known := [desc "a" true, desc "b" both]
+    joins := [([], "j", [0, 1])] }
+
+private def checkJoined : Bool := Id.run do
+  let st := joinedWindows true
+  let missing := joinedWindows false
+  if (missing.checkedBase missing.rootVer "arg" "observation" [] "len").isSome ||
+      (st.checkedBase st.rootVer "arg" "observation" [] "cap").isSome ||
+      (st.refReads "arg" []).isSome then return false
+  let some (t, x) := st.checkedBase st.rootVer "arg" "observation" [] "len" | return false
+  let some (t', y) := t.checkedBase t.rootVer "arg" "observation" [] "len" | return false
+  if x != y || t.nodes.length != t'.nodes.length then return false
+  let short := storage 1 4 0 (full [5] ++ [none, none, none])
+  return [false, true].all fun right =>
+    let v : SValuation :=
+      { took := fun j => if j == "j" then some (if right then 1 else 0) else none
+        place := fun r => some (.binding ([], 0) r)
+        base := fun n => if n == (if right then "b0" else "a0") then some (if right then extraSlot else short) else none
+        own := fun _ => none }
+    let read := fun w =>
+      contentValue (evalAll ChapterSettingCases.σ (v.supply [("observation", some (.owned w))]) t) x
+    decide (read (if right then window else short) = some (if right then window else short)) &&
+      (read (if right then short else window)).isNone
+
+#guard checkJoined
+#print axioms Kernel.StateProof.Growing.checkedMeasure_keeps
+#print axioms Kernel.StateProof.Growing.checkedMeasure_agrees
+
 /-! ## Instances that fail
 
 Each is an arrival of `oneArm 1` where one thing is taken away. -/
