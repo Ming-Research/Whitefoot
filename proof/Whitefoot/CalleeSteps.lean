@@ -6,13 +6,13 @@ namespace Kernel.CalleeRows
 
 open FrameStep StepWalk ReadyArrivalsProof DescribeProof.MemberStacks
 
-variable {c : Started SiteCode} {ty : SourceTyping} {env : Env} {m n : Machine SourcePt}
+variable {ms : Ledger} {c : Started SiteCode} {ty : SourceTyping} {env : Env} {m n : Machine SourcePt}
   {x t : Strand SourcePt} {p : Option (Frame SourcePt)} {s : StrandId} {e : List Effect}
 
-private theorem Moving.resume (mv : Moving c m x p) {q : SourcePt}
+private theorem Moving.resume (mv : Moving ms c m x p) {q : SourcePt}
     (same : n.strands = m.strands) (back : Onward c x.frames q)
     (id : t.id = x.id) (member : t.member = x.member) (starter : t.starter = x.starter)
-    (frames : t.frames = x.frames) (run : t.mode = .run) : Aligned c (n.setStrand (t.goto q)) := by
+    (frames : t.frames = x.frames) (run : t.mode = .run) : Aligned ms c (n.setStrand (t.goto q)) := by
   have mode : ∀ xs, t.mode.Onward (Onward c xs) := fun xs => by rw [run]; trivial
   have stack := mv.fits.1
   unfold Strand.goto
@@ -23,9 +23,9 @@ private theorem Moving.resume (mv : Moving c m x p) {q : SourcePt}
     exact mv.set same id member starter ⟨stack.onward rfl rfl back.1 (back.2 _ _ head), mode _⟩
   · exact mv.set same id member starter ⟨frames.symm ▸ stack, mode _⟩
 
-private theorem Moving.pending (mv : Moving c m x p) {a : Pending} {rest : List Pending}
+private theorem Moving.pending (mv : Moving ms c m x p) {a : Pending} {rest : List Pending}
     (h : pendingStep m { x with steps := x.steps + 1, pending := rest } a = .next n e) :
-    Aligned c n := by
+    Aligned ms c n := by
   cases a <;> simp only [pendingStep] at h <;> split at h
   all_goals first
     | (cases h; done)
@@ -33,11 +33,13 @@ private theorem Moving.pending (mv : Moving c m x p) {a : Pending} {rest : List 
     | (cases h; exact mv.set (endOfLife_strands (by assumption)) rfl rfl rfl mv.fits)
     | (cases h; exact mv.set (Machine.emit_strands _ _ _) rfl rfl rfl mv.fits)
 
-theorem Aligned.strand (ok : Aligned c m) (i : Inputs c ty)
-    (h : stepStrand c env m s = .next n e) : Aligned c n := by
+theorem Aligned.strand (ok : Aligned ms c m) (i : Inputs c ty)
+    (known : Known m) (future : Future ms n)
+    (grow : ∀ o, (m.counts o).started ≤ (n.counts o).started)
+    (h : stepStrand c env m s = .next n e) : Aligned ms c n := by
   obtain ⟨live, ⟨st, hs, active⟩, room⟩ := stepStrand_next_shape h
   obtain ⟨parent, wait, fit⟩ := ok s st hs
-  have move : Free m st → Moving c m st parent :=
+  have move : Free m st → Moving ms c m st parent :=
     fun free => ⟨ok, by rw [found_id hs]; exact hs, free, active, wait, fit⟩
   have onward := fit.2
   simp only [stepStrand, live, hs] at h
@@ -59,9 +61,11 @@ theorem Aligned.strand (ok : Aligned c m) (i : Inputs c ty)
         rw [frames] at stack
         split at h
         · cases h
-        · rename_i row
+        · rename_i store events ctl row
           obtain ⟨settled, roles⟩ := i.rows (f := f) stack.1 row
-          refine (move (free_run m run)).control ?_ run owes frames h settled roles
+          refine (move (free_run m run)).control ?_ run owes frames h known future grow
+            (FrameSample.afterRow_counts m st.id store events f.origin)
+            (FrameSample.afterRow_members m st.id store events) settled roles
           rw [Machine.noteClaims_strands, Machine.emit_strands]
     · rename_i ids cells next eq
       have mode : st.mode = .joining ids cells next := eq
@@ -106,8 +110,8 @@ theorem Aligned.strand (ok : Aligned c m) (i : Inputs c ty)
         | (cases h; exact mv.resume (Machine.emit_strands _ _ _) onward rfl rfl rfl rfl rfl)
         | (cases h; exact mv.set rfl rfl rfl rfl ⟨fit.1, onward⟩)
 
-private theorem Aligned.produced (ok : Aligned c m) (h : produceStep env m s = some n) :
-    Aligned c n := by
+private theorem Aligned.produced (ok : Aligned ms c m) (h : produceStep env m s = some n) :
+    Aligned ms c n := by
   unfold produceStep at h
   split at h
   · cases h
@@ -134,8 +138,10 @@ private theorem Aligned.produced (ok : Aligned c m) (h : produceStep env m s = s
       · cases h
     · cases h
 
-theorem Aligned.step (ok : Aligned c m) (i : Inputs c ty) {src : StepSource}
-    (step : stepAt c env m src = some n) : Aligned c n := by
+theorem Aligned.step (ok : Aligned ms c m) (i : Inputs c ty) {src : StepSource}
+    (known : Known m) (future : Future ms n)
+    (step : stepAt c env m src = some n) : Aligned ms c n := by
+  have rel := stepAt_rel known.inv step
   cases src with
   | terminate =>
     simp only [stepAt, terminateStep] at step
@@ -154,10 +160,10 @@ theorem Aligned.step (ok : Aligned c m) (i : Inputs c ty) {src : StepSource}
     simp only [stepBy, next] at step
     split at step
     · cases step
-      exact (ok.strand i next).keep rfl
+      exact (ok.strand i known future.committed (fun o => (rel.grow o).2) next).keep rfl
     · cases step
 
-theorem Inputs.start (i : Inputs c ty) : Aligned c (Machine.start c) := by
+theorem Inputs.start (i : Inputs c ty) (future : Future ms (Machine.start c)) : Aligned ms c (Machine.start c) := by
   have settle := siteCode_rowsSettle (c := c) i.accepts i.formed
     (sitesFollow_of_formed i.formed) i.texts i.once
   intro s st hs
@@ -170,15 +176,29 @@ theorem Inputs.start (i : Inputs c ty) : Aligned c (Machine.start c) := by
     · exact settle.entry
     · exact memberOf_plain c.code.entry_caller
 
-theorem Aligned.follow (ok : Aligned c m) (i : Inputs c ty)
+    · rintro ⟨_, key, hk⟩
+      have bad := future.earlier ([], key) hk (reservedNil _)
+      cases bad
+
+def Ready (ms : Ledger) (c : Started SiteCode) (m : Machine SourcePt) : Prop :=
+  Known m ∧ (Future ms m → Aligned ms c m)
+
+theorem Ready.step (ok : Ready ms c m) (i : Inputs c ty) {src : StepSource}
+    (step : stepAt c env m src = some n) : Ready ms c n :=
+  ⟨ok.1.step step, fun future => (ok.2 (future.back ok.1 step)).step i ok.1 future step⟩
+
+theorem Inputs.ready (i : Inputs c ty) : Ready ms c (Machine.start c) :=
+  ⟨Known.initial c, i.start⟩
+
+theorem Ready.follow (ok : Ready ms c m) (i : Inputs c ty)
     {row : Machine SourcePt → StrandId → Option Begun} {who : StrandId → Prop}
-    {initial now : Table} (path : FollowedRuns c env row who m initial n now) : Aligned c n := by
+    {initial now : Table} (path : FollowedRuns c env row who m initial n now) : Ready ms c n := by
   induction path with
   | refl => exact ok
   | host _ _ _ step ih => exact ih.step i step
   | step s _ _ step ih => exact ih.step (src := .strand s) (env := env) i step
 
-#print axioms Inputs.start
-#print axioms Aligned.follow
+#print axioms Inputs.ready
+#print axioms Ready.follow
 
 end Kernel.CalleeRows

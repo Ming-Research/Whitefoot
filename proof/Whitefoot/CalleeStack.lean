@@ -1,4 +1,4 @@
-import Whitefoot.CalleeRoles
+import Whitefoot.CalleeLedger
 import Whitefoot.ConcurrencyProof.JoinLaunch
 
 /-! # The frames from a running strand through its waiting starters
@@ -13,7 +13,7 @@ open DescribeProof.MemberStacks FrameStep StrandOrigins
 
 abbrev Frames := List (Frame SourcePt)
 
-variable {c : Started SiteCode} {f g h : Frame SourcePt} {fs gs : Frames}
+variable {ms : Ledger} {c : Started SiteCode} {f g h : Frame SourcePt} {fs gs : Frames}
   {m n : Machine SourcePt} {st t : Strand SourcePt} {p : Option (Frame SourcePt)}
   {s y : StrandId} {q : SourcePt}
 
@@ -100,23 +100,24 @@ def Waiting (m : Machine SourcePt) (st : Strand SourcePt) (p : Option (Frame Sou
       m.strand? st.starter = some parent ∧ parent.completed = false ∧ parent.pending = [] ∧
       parent.frames = h :: rest ∧ p = some h ∧ parent.mode = .joining ids cells next ∧ st.id ∈ ids
 
-def Stack (c : Started SiteCode) (p : Option (Frame SourcePt)) (xs : Frames) : Prop :=
-  ∀ tail : Frames, (tail = [] ∨ ∃ h rest, tail = h :: rest ∧ p = some h) →
+structure Stack (ms : Ledger) (c : Started SiteCode) (p : Option (Frame SourcePt)) (xs : Frames) : Prop where
+  extend : ∀ tail : Frames, (tail = [] ∨ ∃ h rest, tail = h :: rest ∧ p = some h) →
     Chain c tail → Chain c (xs ++ tail)
+  tags : ∀ g ∈ xs, Tagged ms g
 
 def Onward (c : Started SiteCode) (xs : Frames) (q : SourcePt) : Prop :=
   c.code.Good q ∧ ∀ h rest, xs = h :: rest → q.memberOf = h.point.memberOf
 
-def Fits (c : Started SiteCode) (p : Option (Frame SourcePt)) (st : Strand SourcePt) : Prop :=
-  Stack c p st.frames ∧ st.mode.Onward (Onward c st.frames)
+def Fits (ms : Ledger) (c : Started SiteCode) (p : Option (Frame SourcePt)) (st : Strand SourcePt) : Prop :=
+  Stack ms c p st.frames ∧ st.mode.Onward (Onward c st.frames)
 
-def Aligned (c : Started SiteCode) (m : Machine SourcePt) : Prop :=
-  ∀ s st, m.strand? s = some st → ∃ p, Waiting m st p ∧ Fits c p st
+def Aligned (ms : Ledger) (c : Started SiteCode) (m : Machine SourcePt) : Prop :=
+  ∀ s st, m.strand? s = some st → ∃ p, Waiting m st p ∧ Fits ms c p st
 
-theorem Stack.chain (ok : Stack c p fs) : Chain c fs := by
-  simpa using ok [] (.inl rfl) True.intro
+theorem Stack.chain (ok : Stack ms c p fs) : Chain c fs := by
+  simpa using ok.extend [] (.inl rfl) True.intro
 
-theorem Aligned.line (ok : Aligned c m) (fuel : Nat) (look : m.strand? s = some st)
+theorem Aligned.line (ok : Aligned ms c m) (fuel : Nat) (look : m.strand? s = some st)
     (live : st.completed = false) : Chain c (m.frameLine fuel s) := by
   induction fuel generalizing s st with
   | zero => exact True.intro
@@ -126,7 +127,7 @@ theorem Aligned.line (ok : Aligned c m) (fuel : Nat) (look : m.strand? s = some 
     split
     · rename_i member
       obtain ⟨_, parent, h, rest, _, _, _, found, active, _, frames, eq, _⟩ := waits member live
-      refine stack _ ?_ (ih found active)
+      refine stack.extend _ ?_ (ih found active)
       cases k with
       | zero => exact .inl rfl
       | succ k =>

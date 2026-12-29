@@ -6,7 +6,7 @@ namespace Kernel.CalleeRows
 
 open FrameStep StrandOrigins DescribeProof.MemberStacks
 
-variable {c : Started SiteCode} {m n : Machine SourcePt} {x t : Strand SourcePt}
+variable {ms : Ledger} {c : Started SiteCode} {m n : Machine SourcePt} {x t : Strand SourcePt}
   {p : Option (Frame SourcePt)} {f : Frame SourcePt} {fs : Frames} {s : StrandId}
 
 theorem found_id (look : m.strand? s = some x) : x.id = s :=
@@ -15,7 +15,7 @@ theorem found_id (look : m.strand? s = some x) : x.id = s :=
     have eq := List.find?_some found
     simpa using eq
 
-theorem Aligned.keep (ok : Aligned c m) (same : n.strands = m.strands) : Aligned c n := by
+theorem Aligned.keep (ok : Aligned ms c m) (same : n.strands = m.strands) : Aligned ms c n := by
   unfold Aligned Waiting Machine.strand? at *
   rw [same]
   exact ok
@@ -34,13 +34,13 @@ theorem append_lookup {more : List (Strand SourcePt)} (same : n.strands = m.stra
   simp only [Machine.strand?, same, List.find?_append, show m.strands.find? (·.id == s) = some x from look]
   rfl
 
-theorem Aligned.install {more : List (Strand SourcePt)} (ok : Aligned c m) (look : m.strand? x.id = some x)
+theorem Aligned.install {more : List (Strand SourcePt)} (ok : Aligned ms c m) (look : m.strand? x.id = some x)
     (free : Free m x) (live : t.completed = false → x.completed = false) (wait : Waiting m x p)
     (same : n.strands = m.strands ++ more)
     (id : t.id = x.id) (member : t.member = x.member) (starter : t.starter = x.starter)
-    (fits : Fits c p t)
-    (born : ∀ z ∈ more, z.id ≠ t.id → ∃ q, Waiting (n.setStrand t) z q ∧ Fits c q z) :
-    Aligned c (n.setStrand t) := by
+    (fits : Fits ms c p t)
+    (born : ∀ z ∈ more, z.id ≠ t.id → ∃ q, Waiting (n.setStrand t) z q ∧ Fits ms c q z) :
+    Aligned ms c (n.setStrand t) := by
   have here := strand?_setStrand_self n id (append_lookup same look)
   intro i z found
   by_cases self : i = t.id
@@ -77,50 +77,77 @@ theorem Aligned.install {more : List (Strand SourcePt)} (ok : Aligned c m) (look
     exact ⟨ne, par, h, rest, ids, cells, next,
       (strand?_setStrand_other n apart).trans (append_lookup same atParent), alive, empty, frames, head, joins, child⟩
 
-structure Moving (c : Started SiteCode) (m : Machine SourcePt) (x : Strand SourcePt)
+structure Moving (ms : Ledger) (c : Started SiteCode) (m : Machine SourcePt) (x : Strand SourcePt)
     (p : Option (Frame SourcePt)) : Prop where
-  ok : Aligned c m
+  ok : Aligned ms c m
   look : m.strand? x.id = some x
   free : Free m x
   live : x.completed = false
   wait : Waiting m x p
-  fits : Fits c p x
+  fits : Fits ms c p x
 
-theorem Moving.set (mv : Moving c m x p) (same : n.strands = m.strands)
-    (id : t.id = x.id) (member : t.member = x.member) (starter : t.starter = x.starter) (fits : Fits c p t) :
-    Aligned c (n.setStrand t) :=
+theorem Moving.set (mv : Moving ms c m x p) (same : n.strands = m.strands)
+    (id : t.id = x.id) (member : t.member = x.member) (starter : t.starter = x.starter) (fits : Fits ms c p t) :
+    Aligned ms c (n.setStrand t) :=
   mv.ok.install (more := []) mv.look mv.free (fun _ => mv.live) mv.wait (by simpa using same)
     id member starter fits (by simp)
 
-theorem Stack.onward (stack : Stack c p (f :: fs)) {g : Frame SourcePt}
+theorem Stack.rest (stack : Stack ms c p (f :: fs)) : Stack ms c p fs :=
+  ⟨fun l before ch => (stack.extend l before ch).rest,
+    fun g hg => stack.tags g (List.mem_cons_of_mem _ hg)⟩
+
+theorem Stack.onward (stack : Stack ms c p (f :: fs)) {g : Frame SourcePt}
     (act : g.act = f.act) (origin : g.origin = f.origin)
     (good : c.code.Good g.point) (same : g.point.memberOf = f.point.memberOf) :
-    Stack c p (g :: fs) :=
-  fun l before ch => (stack l before ch).resume good act origin same
+    Stack ms c p (g :: fs) := by
+  refine ⟨fun l before ch => (stack.extend l before ch).resume good act origin same,
+    List.forall_mem_cons.mpr ⟨?_, stack.rest.tags⟩⟩
+  simpa only [Tagged, FirstOf, same, act] using stack.tags f List.mem_cons_self
 
-theorem Stack.top (stack : Stack c p (f :: fs)) {g : Frame SourcePt}
-    (good : c.code.Good g.point) (plain : g.point.memberOf = none) (origin : g.origin = f.origin) :
-    Stack c p (g :: f :: fs) := by
+theorem Stack.top (stack : Stack ms c p (f :: fs)) {g : Frame SourcePt}
+    (good : c.code.Good g.point) (plain : g.point.memberOf = none) (origin : g.origin = f.origin)
+    (new : ¬ FirstOf ms g) : Stack ms c p (g :: f :: fs) := by
+  refine ⟨?_, List.forall_mem_cons.mpr ⟨Tagged.body plain new, stack.tags⟩⟩
   intro l before ch
-  have old := stack l before ch
+  have old := stack.extend l before ch
   exact fresh good plain (by rw [origin]; exact old.below) old
 
-theorem Stack.single (good : c.code.Good f.point) (plain : f.point.memberOf = none) :
-    Stack c none [f] := by
+theorem Stack.single (good : c.code.Good f.point) (plain : f.point.memberOf = none)
+    (new : ¬ FirstOf ms f) : Stack ms c none [f] := by
+  refine ⟨?_, fun g hg => (List.mem_singleton.mp hg).symm ▸ Tagged.body plain new⟩
   intro l before ch
   rcases before with rfl | ⟨_, _, _, eq⟩
   · exact fresh good plain (by simp [BelowOrigin]) ch
   · cases eq
 
-theorem Stack.children (stack : Stack c p (f :: fs)) (es : Launch.Entries SourcePt) (d : Nat)
-    (roles : ∀ e ∈ es, c.code.Good e.1 ∧ Wraps f.readAct e.1) :
-    Stack c p (ReplayEffects.orderedFrames f.origin d es ++ f :: fs) := by
-  intro l before ch
-  rw [List.append_assoc]
-  exact (ordered (stack l before ch) _ rfl es roles d).1
+def Listed (ms : Ledger) (o : StrandId) (base len : Nat) : Prop :=
+  ∀ j, base ≤ j → j < base + len → ∃ k, (o ++ [j], k) ∈ ms
+
+theorem Listed.next {o : StrandId} {d len : Nat} (ls : Listed ms o d (len+1)) :
+    Listed ms o (d+1) len := fun j lo hi => ls j (by omega) (by omega)
+
+theorem Stack.children (stack : Stack ms c p (f :: fs)) (es : Launch.Entries SourcePt) (d : Nat)
+    (roles : ∀ e ∈ es, c.code.Good e.1 ∧ Wraps f.readAct e.1)
+    (ls : Listed ms f.origin d es.length) :
+    Stack ms c p (ReplayEffects.orderedFrames f.origin d es ++ f :: fs) := by
+  refine ⟨?_, ?_⟩
+  · intro l before ch
+    rw [List.append_assoc]
+    exact (ordered (stack.extend l before ch) _ rfl es roles d).1
+  induction es generalizing d with
+  | nil => exact stack.tags
+  | cons e es ih =>
+    obtain ⟨q,args⟩ := e
+    rw [List.length_cons] at ls
+    simp only [ReplayEffects.orderedFrames, List.cons_append]
+    refine List.forall_mem_cons.mpr ⟨?_, ih (d+1) (fun e he => roles e (List.mem_cons_of_mem _ he)) ls.next⟩
+    apply Tagged.member (a := f.readAct)
+    · exact (roles (q,args) List.mem_cons_self).2
+    · exact ⟨rfl, ls d (Nat.le_refl _) (by omega)⟩
 
 theorem Stack.child (good : c.code.Good f.point) {g : Frame SourcePt} (role : Wraps g.readAct f.point)
-    (pre : g.origin <+: f.origin) : Stack c (some g) [f] := by
+    (pre : g.origin <+: f.origin) (first : FirstOf ms f) : Stack ms c (some g) [f] := by
+  refine ⟨?_, fun v hv => (List.mem_singleton.mp hv).symm ▸ Tagged.member role first⟩
   intro l before ch
   rcases before with rfl | ⟨h, rest, rfl, eq⟩
   · exact ⟨good, by simp [BelowOrigin], by simp, ch⟩

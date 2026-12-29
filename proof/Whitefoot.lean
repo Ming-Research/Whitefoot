@@ -1651,6 +1651,7 @@ import Whitefoot.CalleeCover
 import Whitefoot.CalleeRows
 import Whitefoot.CalleeHistory
 import Whitefoot.CalleeRoles
+import Whitefoot.CalleeLedger
 import Whitefoot.CalleeStack
 import Whitefoot.CalleeInstall
 import Whitefoot.CalleeControl
