@@ -60,7 +60,7 @@ private theorem subtree_equal (change : Changed W s t) (n : Nat)
       obtain ⟨root, pre⟩ := ov_covers_iff.mp hit
       have back : z.path <+: y.path :=
         (List.prefix_or_prefix_of_prefix (ov_covers_iff.mp (ov_covers_below z [i])).2 pre).resolve_right
-          (fun prefix => Bool.false_ne_true ((off y hy).symm.trans (ov_covers_iff.mpr ⟨root, prefix⟩)))
+          (fun initial => Bool.false_ne_true ((off y hy).symm.trans (ov_covers_iff.mpr ⟨root, initial⟩)))
       have diff : z.path ≠ y.path := fun eq => Bool.false_ne_true
         ((off y hy).symm.trans (ov_covers_iff.mpr ⟨root, by rw [eq]; exact List.prefix_refl _⟩))
       have lt := Nat.lt_of_le_of_ne back.length_le (fun h => diff (back.eq_of_length h))
@@ -92,12 +92,12 @@ theorem earlier_subtree {R : Reader} {src : SourceProgram} {from_ atEnd : Machin
     (into : SymCode.into (R.symbolic src) q = .continuation p pre info post)
     (state : R.stateAt src p = some st) (given : args v)
     (cover : CoversUnder (R.setting src) (st.applyAll pre) a v)
-    (change : Changed (WrittenAt (st.applyAll pre) info v a.store) a.store b.store)
-    (outside : ∀ y, WrittenAt (st.applyAll pre) info v a.store y → y.covers z = true → z.covers y = true)
+    (change : Changed (StateProof.CallWrites.WrittenAt (st.applyAll pre) info v a.store) a.store b.store)
+    (outside : ∀ y, StateProof.CallWrites.WrittenAt (st.applyAll pre) info v a.store y → y.covers z = true → z.covers y = true)
     (kept : ownedAt a.store z = ownedAt atEnd.store z) :
     ownedAt a.store z = ownedAt b.store z := by
   obtain ⟨n, bound⟩ := depth_bound (callPlaces (R.setting src) (st.applyAll pre) info v a.store)
-  have listed : ∀ y, WrittenAt (st.applyAll pre) info v a.store y →
+  have listed : ∀ y, StateProof.CallWrites.WrittenAt (st.applyAll pre) info v a.store y →
       ∃ r, (r, y) ∈ callPlaces (R.setting src) (st.applyAll pre) info v a.store := by
     rintro y ⟨e, he, target, ps, one, places, mem⟩
     exact ⟨target.root, mem_callPlaces.mpr ⟨e, he, target, by rw [one]; exact List.mem_cons_self, rfl,
