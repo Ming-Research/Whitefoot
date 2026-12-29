@@ -234,6 +234,30 @@ example (L : Ledger) (a : ActId) (r : String) (pos : SPos) :
     LaunchFrame.observed L a [some 5] 0 (.lit 3) = some 3 :=
   ⟨rfl, rfl, rfl⟩
 
+/-- Missing state evidence cannot prove either a relational answer
+or a claim that the two accesses are never both made. -/
+example {src : Source} {R : SoloReader src} {p q : SitePlace} {ask : Option (List Stated)}
+    (absent : pairMerged R ask.isSome p q = none) (x : Query String) (rel : x.isApart = false) :
+    siteAnswers R ask p q x = false ∧ siteNever R ask p q = false :=
+  LaunchFrame.missingMerge absent x rel
+
+example {L : Ledger} {a : ActId} {p : SitePlace} {v : Valuation} {i : Nat}
+    {seen : List (Option Nat)} {r : String} {pos : SPos}
+    (required : p.offsets[i]? = some (.value r pos)) (missing : seen[i]?.join = none) :
+    ¬ LaunchFrame.Complete L a p seen v := by
+  intro read
+  have got : seen[i]?.join = some (v (.at i)) := read i _ required
+  rw [missing] at got
+  cases got
+
+example {src : Source} {p q : SitePlace} {s : SitePair} (found : sitePairOf src p q = some s)
+    (outer : p.path.take p.depth = q.path.take q.depth) (held : p.withheld = q.withheld) :
+    s.key false = p.key ∧ s.key true = q.key :=
+  LaunchFrame.actualKeys found outer held
+
+example : true ∉ ordersOf (some []) ∧ true ∈ ordersOf none ∧ false ∈ ordersOf none := by
+  decide
+
 private def memberFrame : Frame SourcePt :=
   let outer : ActId := ([], 0)
   let member : MemberAt := ⟨"main", [1], outer, [], [], [("a", outer)], []⟩
