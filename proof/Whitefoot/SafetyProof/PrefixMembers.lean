@@ -1,0 +1,99 @@
+import Whitefoot.SafetyProof.Ordered
+import Whitefoot.OwnProofs.NamedAnswers
+import Whitefoot.OwnProofs.NamedBindings
+
+/-! # Ordered answers and the locations of member accesses -/
+
+namespace Kernel.SafetyAssembly.Input
+
+open PrefixInduction MemberSelections
+
+variable {R : Reader} {i : Input R} {d : Reading R}
+
+theorem Done.memberAnswerAt {ms : Nat → Event} {n s st f k j v q}
+    (done : i.Done d i.sourceStore (ms n) (prior ms n))
+    (run : RunTo i.code i.env ms n) (other : ¬ i.OwnReads (ms n))
+    (frame : RunningFrame i.code i.env (ms n) s st f) (node : d.nodes f.point = some (k, j))
+    (keys : KeyVals (d.ownVal (ms n) f) v) (yes : R.answers i.src k j q = true) :
+    q.answerHolds (R.cells i.src) v (i.sourceStore (ms n)) f.readAct = true :=
+  InOrder.answerAt (tc := R.cells i.src) (val := d.ownVal) (pr := R.answers i.src)
+    (nodes := d.nodes) (source := i.sourceStore (ms n)) (done.forMember run other).1 frame node keys yes
+
+/-- The row-entry selection follows the home of each name. A reference
+parameter may use its saved entry binding instead of the member's own root. -/
+theorem memberSelection (i : Input R) {m : Event} {f : Frame SourcePt}
+    {xs ys : List (ActId × MemberAt)} {w : MemberAt}
+    (running : m.running = xs ++ (f.act, w) :: ys)
+    (apart : ∀ y ∈ xs ++ ys, w.ApartFrom f.act y) (base : f.readAct = w.base)
+    (sites : (R.code i.src).sites.isEmpty = false)
+    (live : ∀ r, m.store.rootExists (viewNames m.running r) = m.store.rootExists r)
+    {v : Valuation} {p : RPlace R.BodyTy} {actual : Sel}
+    (hit : concretize (R.cells i.src) v m.store (rootAct (w.home f.act) w.base p.root) p = some actual) :
+    i.SelectionAt m f v p actual := by
+  have seen := Store.named (ok := fun _ => True) (viewNames_injective _) live (fun _ _ _ => trivial)
+  unfold SelectionAt sourceStore Machine.asStatements
+  rw [base, sites]
+  exact MemberSelections.selectionAt seen (viewNames_rootMap _) (viewNames_injective _)
+    (memberRoots running apart) hit
+
+/-- Use the actual row prefix, including unsuccessful attempts. The
+access count fixes the intermediate store for every initial part of p. -/
+theorem memberAccess (i : Input R) {m : Event} {f : Frame SourcePt}
+    {xs ys : List (ActId × MemberAt)} {w : MemberAt}
+    (running : m.running = xs ++ (f.act, w) :: ys)
+    (apart : ∀ y ∈ xs ++ ys, w.ApartFrom f.act y) (base : f.readAct = w.base)
+    {ok D C reach u}
+    (pair : NamedRows (viewNames m.running) ok D C reach m.store (i.sourceStore m)
+      (Code.rowAt i.code f.point f.act) u)
+    {row now es a value} (pre : RowPrefix reach (Code.rowAt i.code f.point f.act) m.store row now es)
+    (next : row.attempt reach = .access a value) (v : Valuation) (p : RPlace R.BodyTy) :
+    let g := viewNames m.running
+    ∃ src viewed, RowPrefix reach u (i.sourceStore m) src viewed (es.map (RowEvent.renamed g)) ∧
+      u.storeBefore reach f.point (i.sourceStore m) (RowEvent.accesses es).length = some viewed ∧
+      src.attempt reach = .access (a.renamed g) (value.map (Held.renamed g)) ∧
+      src.claimed reach viewed = (row.claimed reach now).map (Held.renamed g) ∧
+      ∀ n actual, concretize (R.cells i.src) v now (rootAct (w.home f.act) f.readAct p.root)
+          (p.take n) = some actual →
+        ∃ selected, concretize (R.cells i.src) v viewed f.readAct (p.take n) = some selected ∧
+          selected.capture [] = (actual.capture []).renamed g := by
+  rw [base]
+  exact pair.selectionBefore (memberRoots running apart) pre next f.point (R.cells i.src) v p
+
+/-- Activation equality alone cannot justify replacing a store. Isolate
+the remaining case where a frame reads its own activation during a rename. -/
+theorem Done.answersIn {m xs} (done : i.Done d i.sourceStore m xs)
+    (changed : i.OwnReads m → i.sourceStore m ≠ m.store → i.AnswersAt d (i.sourceStore m) m) :
+    AnswersIn i.code i.env (R.cells i.src) (R.answers i.src) d.nodes d.ownVal m (i.sourceStore m) := by
+  by_cases own : i.OwnReads m
+  · by_cases same : i.sourceStore m = m.store
+    · rw [same]
+      exact done.answers.plain own
+    exact changed own same
+  exact done.answers.member own
+
+open InOrder InOrder.Numbering
+
+theorem orderedAnswers {sizes : Extra} {last : Event}
+    (ordered : InOrder.Ordered (i.real d) sizes last)
+    (past : i.Past d i.sourceStore last) {xs} (done : i.Done d i.sourceStore last xs)
+    (changed : ∀ u, UpTo i.code i.env last u → NoneTaken u → i.OwnReads u →
+      i.sourceStore u ≠ u.store → i.AnswersAt d (i.sourceStore u) u)
+    {m s st f fn j} (running : (inOrder (i.real d) sizes last).Running m s st f)
+    (node : (inOrder (i.real d) sizes last).nodeOf f.point = some (fn, j)) :
+    ∃ u, m = project (ofExtra sizes) d.nodes u ∧ Passed (i.real d) sizes last u ∧ NoneTaken u ∧
+      ∀ v, KeyVals ((inOrder (i.real d) sizes last).val m f) v → ∀ q, R.answers i.src fn j q = true →
+        q.answerHolds (R.cells i.src) v (i.sourceStore u) f.act = true := by
+  refine ordered.answersIn i.sourceStore ?_ running node
+  intro u through limit
+  have atU := changed u through limit
+  rcases through with ⟨reach, b, src, edge, rest⟩ | ⟨_, rfl⟩
+  · obtain ⟨ys, run⟩ := ReadyArrivalsProof.execution_of_reaches reach
+    exact (past u b src reach edge rest ys run).1.answersIn atU
+  · exact done.answersIn atU
+
+#print axioms orderedAnswers
+#print axioms Done.memberAnswerAt
+#print axioms memberSelection
+#print axioms memberAccess
+
+end Kernel.SafetyAssembly.Input

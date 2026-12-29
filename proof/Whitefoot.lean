@@ -1731,6 +1731,7 @@ import Whitefoot.SafetyProof
 import Whitefoot.SafetyProof.RaceInputs
 import Whitefoot.SafetyProof.History
 import Whitefoot.SafetyProof.Ordered
+import Whitefoot.SafetyProof.PrefixMembers
 import Whitefoot.SafetyProof.Assembly
 import Whitefoot.SafetyProof.Composition
 import Whitefoot.SafetyProof.CallPrefix

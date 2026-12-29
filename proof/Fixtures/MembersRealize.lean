@@ -4,6 +4,7 @@ import Fixtures.OwnershipAtomicRealizes
 import Whitefoot.OwnProofs.MemberRows
 import Whitefoot.WalkTests
 import Whitefoot.SafetyProof.Assembly
+import Whitefoot.SafetyProof.PrefixMembers
 
 /-!
 # Parallel groups whose members run in order realize their programs
@@ -513,6 +514,12 @@ example {R : Reader} {i : SafetyAssembly.Input R} {d : SafetyAssembly.Reading R}
   exact ⟨now, finished.order.1, waits⟩
 
 #print axioms SafetyAssembly.Input.atHistory
+example {R : Reader} {i : SafetyAssembly.Input R} {d : SafetyAssembly.Reading R}
+    {m xs} (done : i.Done d i.sourceStore m xs) :
+    i.AnswersAt d (i.sourceStore m) m :=
+  done.answersIn done.answers.changed
+
+#print axioms SafetyAssembly.Input.Simulation.stands
 #check SafetyAssembly.Input.SelectionAt
 #print axioms SafetyAssembly.Input.Done.forMember
 #check SafetyAssembly.Input.atMachine
