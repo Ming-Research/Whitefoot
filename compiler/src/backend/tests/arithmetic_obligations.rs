@@ -1,4 +1,4 @@
-//! Emission of exact arithmetic [OP-2, ENT-6]: an accepted site has a proof of
+//! Emission of exact arithmetic [OP-17, DER-1]: an accepted site has a proof of
 //! its integer domain and compiles to the plain exact operation with no
 //! overflow branch. The shipped emission and the forced-on entry must agree
 //! exactly.
@@ -56,10 +56,10 @@ fn overflow_call_count(module: &str) -> usize {
 /// The `add` carries `nuw`, and the `+wrap` beside it carries nothing.
 /// [DIAG-2]: "every fact the checker has proved may be supplied to the
 /// backend, as target attributes, instruction flags, metadata, or
-/// assumptions: ... and a discharged integer-domain obligation [OP-2], the
+/// assumptions: ... and a discharged integer-domain obligation [OP-17], the
 /// last being what licenses a no-wrap flag on an exact operation", bounded by
 /// the same sentence's "only a fact the checker has actually discharged may be
-/// supplied, never one a writer states". `+` is [OP-2]'s exact family and
+/// supplied, never one a writer states". `+` is [OP-17]'s exact family and
 /// carries that obligation; `+wrap` is total and carries none, so there is
 /// nothing to supply at the second site. The flag is a statement about the
 /// same one instruction, not a second branch.

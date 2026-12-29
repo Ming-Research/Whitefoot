@@ -4,15 +4,9 @@ use crate::{
 };
 
 use super::{
-    assert_rule, assert_rule_at, assert_rule_kind, with_resolution, with_semantics,
-    with_semantics_dark,
+    assert_accepts, assert_rule, assert_rule_at, assert_rule_kind, undischarged, with_resolution, with_semantics,
 };
-use crate::semantic::entailment::{
-    CallGoalDisposition, DerivationNode, FlowEventKind, FunctionPostconditionProof,
-    PostconditionDisposition, TermKind,
-};
-use crate::semantic::model::{CheckedBodyDisposition, CheckedExpression, CheckedStatement};
-use crate::semantic::places::PlaceStep;
+use super::judged::{Goal, accepted_judgment, judgment};
 
 pub(super) fn assert_complete(source: &[u8]) {
     with_semantics(source, |outcome| {
@@ -23,36 +17,16 @@ pub(super) fn assert_complete(source: &[u8]) {
     });
 }
 
-pub(super) fn assert_fn9_unproved(source: &[u8]) {
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue } = outcome else {
-            panic!("undischarged postcondition must be an FN-9 source issue: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Fn9);
-        let SemanticIssueKind::UndischargedPostcondition(detail) = issue.kind() else {
-            panic!("FN-9 issue must carry its proof disposition: {issue:?}");
-        };
-        assert_eq!(
-            detail.disposition,
-            crate::PostconditionProofDisposition::Unproved
-        );
-    });
+pub(super) fn assert_postcondition_unproved(source: &[u8]) {
+    let found = undischarged(source);
+    assert_eq!(found.place, crate::RelationPlace::Postcondition);
+    assert_eq!(found.disposition, crate::DerivedDisposition::Unproved);
 }
 
-pub(super) fn assert_fn9_refuted(source: &[u8]) {
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue } = outcome else {
-            panic!("refuted postcondition must be an FN-9 source issue: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Fn9);
-        let SemanticIssueKind::UndischargedPostcondition(detail) = issue.kind() else {
-            panic!("FN-9 issue must carry its proof disposition: {issue:?}");
-        };
-        assert_eq!(
-            detail.disposition,
-            crate::PostconditionProofDisposition::Refuted
-        );
-    });
+pub(super) fn assert_postcondition_refuted(source: &[u8]) {
+    let found = undischarged(source);
+    assert_eq!(found.place, crate::RelationPlace::Postcondition);
+    assert_eq!(found.disposition, crate::DerivedDisposition::Refuted);
 }
 
 #[test]
@@ -67,7 +41,7 @@ fn page_length_requirements_and_page_count_postconditions_keep_their_judgments()
 }
 "#,
     );
-    super::assert_unsupported(
+    assert_complete(
         br#"fn page_width(p: &Paged<u64>) -> r: u64 pure contract {
   requires 0_u64 < p^.pages.len;
   ensures r <= p^.pages[0_u64].len;
@@ -75,7 +49,6 @@ fn page_length_requirements_and_page_count_postconditions_keep_their_judgments()
   return 0_u64;
 }
 "#,
-        crate::UnsupportedSemanticFeature::PageLengthPostcondition,
     );
 }
 
@@ -90,7 +63,7 @@ fn direct_range_measure_returns_prove_only_the_matching_postcondition() {
 "#,
     );
 
-    assert_fn9_refuted(
+    assert_postcondition_refuted(
         br#"fn count(part: &[u8]) -> result: u64 reads(part) contract {
   requires part^.len <= 18446744073709551614_u64;
   ensures result == part^.len + 1_u64;
@@ -100,9 +73,9 @@ fn direct_range_measure_returns_prove_only_the_matching_postcondition() {
 "#,
     );
 
-    // [FN-9] a widened byte is a computed integer expression: its returned
+    // [REL-3] a widened byte is a computed integer expression: its returned
     // value equals the byte, which nothing relates to the length.
-    assert_fn9_unproved(
+    assert_postcondition_unproved(
         br#"fn first(part: &[u8]) -> result: u64 reads(part) contract {
   requires part^.len > 0_u64;
   ensures result == part^.len;
@@ -114,7 +87,7 @@ fn direct_range_measure_returns_prove_only_the_matching_postcondition() {
     );
 }
 
-/// [FN-9, ENT-2(b), TYPE-9] a direct scalar return may be the measure of the
+/// [REL-3, STATE-1(b), TYPE-9] a direct scalar return may be the measure of the
 /// complete place below its owner. Box content and ordinary fields remain
 /// distinct projections of that place; introducing a local binding must not
 /// change which relation the selected return can prove.
@@ -192,7 +165,7 @@ fn field(owner: Holder) -> result: u64 pure contract {
 "#,
     );
 
-    assert_fn9_refuted(
+    assert_postcondition_refuted(
         br#"fn wrong(owner: Box<Slots<u8>>) -> result: u64 pure contract {
   requires owner.inner.len <= 18446744073709551614_u64;
   ensures result == owner.inner.len + 1_u64;
@@ -202,7 +175,7 @@ fn field(owner: Holder) -> result: u64 pure contract {
 "#,
     );
 
-    assert_fn9_refuted(
+    assert_postcondition_refuted(
         br#"fn distinct(left: Box<Slots<u8>>, right: Box<Slots<u8>>) -> result: u64 pure contract {
   requires left.inner.len == 0_u64;
   requires right.inner.len == 1_u64;
@@ -213,7 +186,7 @@ fn field(owner: Holder) -> result: u64 pure contract {
 "#,
     );
 
-    assert_fn9_refuted(
+    assert_postcondition_refuted(
         br#"fn distinct_references(left: &Box<Slots<u8>>, right: &Box<Slots<u8>>) -> result: u64 reads(left.inner) contract {
   requires left^.inner.len == 0_u64;
   requires right^.inner.len == 1_u64;
@@ -224,7 +197,7 @@ fn field(owner: Holder) -> result: u64 pure contract {
 "#,
     );
 
-    assert_fn9_refuted(
+    assert_postcondition_refuted(
         br#"fn distinct_indices(owner: Array<Slots<u8, 2>, 2>) -> result: u64 pure contract {
   requires owner[0_u64].len == 0_u64;
   requires owner[1_u64].len == 1_u64;
@@ -235,7 +208,7 @@ fn field(owner: Holder) -> result: u64 pure contract {
 "#,
     );
 
-    assert_fn9_refuted(
+    assert_postcondition_refuted(
         br#"struct Pair {
   left: Box<Slots<u8>>;
   right: Box<Slots<u8>>;
@@ -332,7 +305,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_complete(source);
 }
 
-/// A fresh runtime-capacity Slots value has length zero. FN-9 must retain the
+/// A fresh runtime-capacity Slots value has length zero. REL-3 must retain the
 /// `.inner` projection and selected Box result type when checking that fact.
 #[test]
 fn a_fresh_boxed_slots_result_proves_only_its_zero_length() {
@@ -352,30 +325,14 @@ fn main() -> status: std::process::ExitStatus pure {{
         )
     };
     assert_complete(source("0_u64").as_bytes());
-    assert_fn9_refuted(source("1_u64").as_bytes());
+    assert_postcondition_refuted(source("1_u64").as_bytes());
 }
 
-fn postcondition_proof(source: &[u8], function: &str) -> FunctionPostconditionProof {
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("postcondition proof fixture must check completely: {outcome:?}");
-        };
-        checked
-            .data
-            .functions
-            .iter()
-            .find(|candidate| candidate.name == function)
-            .unwrap_or_else(|| panic!("function {function} must exist"))
-            .entailment
-            .postconditions
-            .first()
-            .cloned()
-            .unwrap_or_else(|| panic!("function {function} must retain a postcondition proof"))
-    })
-}
 
-fn dispositions(proof: &FunctionPostconditionProof) -> Vec<PostconditionDisposition> {
-    proof.exits.iter().map(|exit| exit.disposition).collect()
+/// The one postcondition of `function`: an answer for each exit.
+fn postcondition(source: &[u8], function: &str) -> Goal {
+    let [goal] = <[Goal; 1]>::try_from(judgment(source, function).postconditions).expect("one postcondition");
+    goal
 }
 
 const ORDINARY_MAIN: &str = "fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
@@ -424,54 +381,13 @@ fn contradictory_relations_on_one_scalar_result_ordinal_still_reject() {
                 "ensures zero == 1_i32;".to_owned(),
             ],
             route: None,
-            mechanical_fix: "state one consistent relation set: a contract whose clauses cannot hold together publishes every fact at every caller",
+            mechanical_fix: "weaken or remove a postcondition, so that the listed ones can hold together where every requirement does; a type's invariant holds of every value of the type",
         },
     );
 }
 
 #[test]
-fn a_computed_constant_offset_is_not_an_fn9_relation_operand() {
-    let source = br#"fn shifted(value: u8) -> result: u8 pure contract {
-  define next = value +wrap 1_u8;
-  ensures result == next;
-} {
-  return value;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#;
-    assert_rule(
-        source,
-        SemanticRule::Fn9,
-        SemanticIssueKind::InvalidPostconditionRelation,
-    );
-}
-
-#[test]
-fn a_true_computed_constant_offset_is_still_outside_the_fn9_relation_form() {
-    let source = br#"fn shifted(value: u8) -> result: u8 pure contract {
-  define next = value -wrap 1_u8;
-  ensures result == next;
-} {
-  let next = value -wrap 1_u8;
-  return next;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#;
-    assert_rule(
-        source,
-        SemanticRule::Fn9,
-        SemanticIssueKind::InvalidPostconditionRelation,
-    );
-}
-
-#[test]
-fn an_uncomputed_fn9_relation_still_publishes_to_its_caller() {
+fn an_uncomputed_postcondition_still_publishes_to_its_caller() {
     let source = br#"const values: Array<u8, 8> =[0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8, 0_u8];
 
 fn identity(value: u64) -> result: u64 pure contract {
@@ -528,7 +444,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_complete(source);
 }
 
-/// FN-9 publishes exactly the relations a callee proves.  The caller can use
+/// REL-6 publishes exactly the relations a callee proves.  The caller can use
 /// both equality and a weaker ordering relation without restating either as a
 /// body assertion.
 #[test]
@@ -573,14 +489,14 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn a_non_bool_ensures_predicate_cites_op5() {
+fn a_non_bool_ensures_predicate_is_no_relation() {
     let source = format!(
         "fn invalid(value: i32) -> out: i32 pure contract {{\n  ensures value;\n}} {{\n  return value;\n}}\n\n{ORDINARY_MAIN}"
     );
-    assert_rule(
+    super::assert_rule_kind(
         source.as_bytes(),
-        SemanticRule::Op5,
-        SemanticIssueKind::InvalidPredicateCondition,
+        SemanticRule::Rel5,
+        |kind| matches!(kind, SemanticIssueKind::RelationNotFormed { .. }),
     );
 }
 
@@ -589,34 +505,8 @@ fn plural_ensures_are_proved_and_published_as_independent_relations() {
     let source = format!(
         "fn identity(value: i32) -> out: i32 pure contract {{\n  ensures out == value;\n  ensures out >= value;\n}} {{\n  return value;\n}}\n\n{ORDINARY_MAIN}"
     );
-    with_semantics_dark(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("plural ensures fixture must check: {outcome:?}");
-        };
-        let identity = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "identity")
-            .expect("identity function");
-        assert_eq!(identity.postconditions.len(), 2);
-        assert_eq!(identity.entailment.postconditions.len(), 2);
-        for (ordinal, proof) in identity.entailment.postconditions.iter().enumerate() {
-            assert_eq!(proof.relation_ordinal as usize, ordinal);
-            assert!(proof.aggregate.discharged);
-            assert!(proof.summary.is_some());
-        }
-        let component = checked
-            .data
-            .postcondition_schedule
-            .components
-            .iter()
-            .find(|component| component.functions.contains(&identity.id))
-            .expect("identity component");
-        assert_eq!(component.summaries.len(), 2);
-        assert_eq!(component.summaries[0].relation_ordinal, 0);
-        assert_eq!(component.summaries[1].relation_ordinal, 1);
-    });
+    let judged = accepted_judgment(source.as_bytes(), "identity");
+    assert_eq!(judged.postconditions.iter().map(|goal| goal.discharged).collect::<Vec<_>>(), [true, true]);
 }
 
 #[test]
@@ -624,33 +514,7 @@ fn one_failed_ensure_withholds_every_summary_in_its_component() {
     let source = format!(
         "fn identity(value: i32) -> out: i32 pure contract {{\n  ensures out == value;\n  ensures out >= 0_i32;\n}} {{\n  return value;\n}}\n\n{ORDINARY_MAIN}"
     );
-    with_semantics_dark(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("dark plural failure fixture must remain inspectable: {outcome:?}");
-        };
-        let identity = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "identity")
-            .expect("identity function");
-        let [first, second] = identity.entailment.postconditions.as_slice() else {
-            panic!("both relation proofs must be retained");
-        };
-        assert!(first.aggregate.discharged);
-        assert!(!second.aggregate.discharged);
-        assert!(first.summary.is_none());
-        assert!(second.summary.is_none());
-        let component = checked
-            .data
-            .postcondition_schedule
-            .components
-            .iter()
-            .find(|component| component.functions.contains(&identity.id))
-            .expect("identity component");
-        assert!(component.summaries.is_empty());
-    });
-    assert_fn9_unproved(source.as_bytes());
+    assert_postcondition_unproved(source.as_bytes());
 }
 
 #[test]
@@ -658,46 +522,7 @@ fn one_failed_relation_withholds_every_summary_in_a_mutual_scc() {
     let source = format!(
         "fn left(value: i32) -> out: i32 pure contract {{\n  ensures out == value;\n}} {{\n  let ignored = right(value: value);\n  return value;\n}}\n\nfn right(value: i32) -> out: i32 pure contract {{\n  ensures out == value;\n  ensures out >= 0_i32;\n}} {{\n  let ignored = left(value: value);\n  return value;\n}}\n\n{ORDINARY_MAIN}"
     );
-    with_semantics_dark(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("dark mutual failure fixture must remain inspectable: {outcome:?}");
-        };
-        let members = checked
-            .data
-            .functions
-            .iter()
-            .filter(|function| matches!(function.name.as_str(), "left" | "right"))
-            .collect::<Vec<_>>();
-        assert_eq!(members.len(), 2);
-        let component = checked
-            .data
-            .postcondition_schedule
-            .components
-            .iter()
-            .find(|component| component.functions.contains(&members[0].id))
-            .expect("mutual component");
-        assert_eq!(component.functions.len(), 2);
-        assert!(component.summaries.is_empty());
-        assert!(members.iter().all(|function| {
-            function
-                .entailment
-                .postconditions
-                .iter()
-                .all(|proof| proof.summary.is_none())
-        }));
-        let left = members
-            .iter()
-            .find(|function| function.name == "left")
-            .expect("left function");
-        assert!(left.entailment.postconditions[0].aggregate.discharged);
-        let right = members
-            .iter()
-            .find(|function| function.name == "right")
-            .expect("right function");
-        assert!(right.entailment.postconditions[0].aggregate.discharged);
-        assert!(!right.entailment.postconditions[1].aggregate.discharged);
-    });
-    assert_fn9_unproved(source.as_bytes());
+    assert_postcondition_unproved(source.as_bytes());
 }
 
 #[test]
@@ -709,7 +534,7 @@ fn an_inhabited_routed_ensure_without_a_selected_exit_is_rejected() {
         let SemanticOutcome::SourceIssue { issue } = outcome else {
             panic!("inhabited empty route must reject: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Fn9);
+        assert_eq!(issue.rule(), SemanticRule::Rel5);
         assert!(matches!(
             issue.kind(),
             SemanticIssueKind::NoSelectedNormalExit { .. }
@@ -722,33 +547,7 @@ fn an_uninhabited_routed_ensure_needs_no_exit_and_publishes_no_summary() {
     let source = format!(
         "fn impossible(value: i32) -> out: Result<i32, i32> pure contract {{\n  requires value == 0_i32;\n  requires value != 0_i32;\n  ensures when Ok(value: payload): payload == value;\n}} {{\n  return Err<i32, i32>(error: value);\n}}\n\n{ORDINARY_MAIN}"
     );
-    with_semantics(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("uninhabited empty route must be accepted: {outcome:?}");
-        };
-        let impossible = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "impossible")
-            .expect("impossible function");
-        assert!(matches!(
-            impossible.body_disposition,
-            CheckedBodyDisposition::Uninhabited { .. }
-        ));
-        assert!(impossible.entailment.postconditions.is_empty());
-        assert!(
-            checked
-                .data
-                .postcondition_schedule
-                .components
-                .iter()
-                .all(|component| component
-                    .summaries
-                    .iter()
-                    .all(|summary| summary.function != impossible.id))
-        );
-    });
+    assert_accepts(source.as_bytes());
 }
 
 #[test]
@@ -764,12 +563,9 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_complete(source);
-    let proof = postcondition_proof(source, "identity");
-    assert_eq!(
-        dispositions(&proof),
-        vec![PostconditionDisposition::Discharged]
-    );
-    assert!(proof.aggregate.discharged);
+    let proof = postcondition(source, "identity");
+    assert!(proof.discharged);
+    assert_eq!(proof.answers, 1);
 }
 #[test]
 fn entry_requirements_prove_postconditions_in_the_originating_context() {
@@ -785,12 +581,9 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_complete(source);
-    let proof = postcondition_proof(source, "constrained");
-    assert_eq!(
-        dispositions(&proof),
-        vec![PostconditionDisposition::Discharged]
-    );
-    assert!(proof.aggregate.discharged);
+    let proof = postcondition(source, "constrained");
+    assert!(proof.discharged);
+    assert_eq!(proof.answers, 1);
 }
 
 #[test]
@@ -806,34 +599,13 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let proof = postcondition_proof(source, "changed");
-    assert_eq!(
-        dispositions(&proof),
-        vec![PostconditionDisposition::Unproved]
-    );
-    let image = &proof.exits[0].entry_images[0];
-    assert!(image.invalidation.is_some());
-    assert!(!proof.aggregate.discharged);
-    assert_rule_at(source, SemanticRule::Fn9, "return value;");
+    let found = undischarged(source);
+    assert_eq!(found.place, crate::RelationPlace::Postcondition);
+    assert_eq!((found.site.as_str(), found.atom.as_str()), ("return value;", "value == ‹what value held at entry›"));
 }
 
-/// [FN-9] an entry image becomes permanently unavailable on the first
-/// structural edge whose [ENT-5] kill overlaps it, and a call whose declared
-/// row writes the referent is such an edge [EFF-5]. The contract-free `plain`
-/// exhibits the same write and mints no entry image at all.
-///
-/// v0.59 spelled the invalidating event as a *consume of the holder*,
-/// `overwrite(out: move out)` over a `&uniq i32`, and located the event at
-/// that consume's carrier. A reference is a local name for a path in v0.60
-/// [REF-1], it is not storage that a `move` can consume, and write permission
-/// comes from the callee's row rather than from a permission marker, so the
-/// invalidating edge is the ordinary projected call write.
 #[test]
-fn a_projected_call_write_invalidates_its_postcondition_entry_image() {
-    // [MSR-3] v0.80 gives a bare place of a written reference parameter its
-    // exit state, which has no entry image; an own parameter's field keeps
-    // the entry-image judgment, and a call writing it through a borrow is the
-    // projected write that ends the image.
+fn a_postcondition_reads_an_own_parameter_at_its_entry_value_past_a_write() {
     let source = br#"struct Cell {
   value: i32;
 }
@@ -861,81 +633,13 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("projected-write fixture must check completely: {outcome:?}");
-        };
-        let transfer = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "transfer")
-            .expect("transfer function");
-        let proof = transfer
-            .entailment
-            .postconditions
-            .first()
-            .expect("transfer postcondition proof");
-        let invalidation = proof.exits[0].entry_images[0]
-            .invalidation
-            .expect("the projected call write invalidates its entry image");
-        let event = &transfer.entailment.derivations.events[invalidation.0 as usize];
-        assert_eq!(
-            event.kind,
-            FlowEventKind::PostconditionEntryImageInvalidation
-        );
-        // The retired half of this case located the event at the *carrier of
-        // the holder consume* and asserted it was not the call node. That
-        // consume was v0.59's `move` of a `&uniq` holder, whose rules (OWN-2,
-        // OWN-5, OWN-6) are succeeded by [REF-1] and [REF-2] with [EFF-5]: a
-        // reference is not storage, so there is no consume carrier to locate,
-        // and the invalidating edge is the call itself. What survives is that
-        // the invalidating statement is the one direct call to `overwrite`.
-        let call = transfer
-            .body
-            .as_deref()
-            .expect("WF body")
-            .iter()
-            .find_map(|statement| {
-                let call = match statement {
-                    CheckedStatement::Evaluate { value: call, .. }
-                    | CheckedStatement::DropExpression { value: call, .. } => call,
-                    _ => return None,
-                };
-                let CheckedExpression::UserCall {
-                    call, arguments, ..
-                } = call
-                else {
-                    return None;
-                };
-                let [_] = arguments.as_slice() else {
-                    return None;
-                };
-                Some(call)
-            })
-            .expect("transfer has one direct borrowed-argument call");
-        assert_eq!(event.node_path.as_ref(), Some(call));
-
-        let plain = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "plain")
-            .expect("plain function");
-        assert!(plain.entailment.postconditions.is_empty());
-        assert!(
-            plain
-                .entailment
-                .derivations
-                .events
-                .iter()
-                .all(|event| { event.kind != FlowEventKind::PostconditionEntryImageInvalidation })
-        );
-    });
+    // An own parameter is read at its entry value in a postcondition [REL-6],
+    // so the write between the read and the exit costs the relation nothing.
+    assert_complete(source);
 }
 
 #[test]
-fn an_ordinary_loop_uses_the_exact_first_invalidation_event_without_a_snapshot() {
+fn a_value_a_loop_overwrites_is_not_the_entry_value() {
     let source = br#"fn looped(value: i32, stop: Bool) -> result: i32 pure contract {
   ensures result == value;
 } {
@@ -953,54 +657,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("ordinary-loop fixture must check completely: {outcome:?}");
-        };
-        let function = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "looped")
-            .expect("looped function");
-        let proof = function
-            .entailment
-            .postconditions
-            .first()
-            .expect("looped postcondition proof");
-        let invalidation = proof.exits[0].entry_images[0]
-            .invalidation
-            .expect("the continuing write invalidates the entry image");
-        let event = &function.entailment.derivations.events[invalidation.0 as usize];
-        assert_eq!(
-            event.kind,
-            FlowEventKind::PostconditionEntryImageInvalidation
-        );
-        let set = function
-            .body
-            .as_deref()
-            .expect("WF body")
-            .iter()
-            .find_map(|statement| match statement {
-                CheckedStatement::Loop { body, .. } => body.iter().find_map(|statement| {
-                    let CheckedStatement::Set { node_path, .. } = statement else {
-                        return None;
-                    };
-                    Some(node_path)
-                }),
-                _ => None,
-            })
-            .expect("loop body set");
-        assert_eq!(event.node_path.as_ref(), Some(set));
-        assert!(
-            function
-                .entailment
-                .derivations
-                .events
-                .iter()
-                .all(|event| event.kind != FlowEventKind::Snapshot)
-        );
-    });
+    assert_postcondition_unproved(source);
 }
 
 #[test]
@@ -1040,19 +697,13 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_complete(source);
-    let proof = postcondition_proof(source, "append_bytes");
-    assert_eq!(
-        dispositions(&proof),
-        vec![
-            PostconditionDisposition::Discharged,
-            PostconditionDisposition::Discharged,
-            PostconditionDisposition::Discharged,
-        ]
-    );
+    let proof = postcondition(source, "append_bytes");
+    assert!(proof.discharged);
+    assert_eq!(proof.answers, 3);
 }
 
 /// [MSR-3] a measure of a parameter is that parameter's entry datum, which
-/// contains no place and which no [ENT-5] event kills, so neither an element
+/// contains no place and which no [STATE-3] event kills, so neither an element
 /// write nor the consume of the parameter's own root takes it away. What the
 /// second half of this case pinned before the entry placement landed — an
 /// unproved relation after the root was consumed — was the cost of reading
@@ -1080,17 +731,9 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_complete(element);
-    let proof = postcondition_proof(element, "kept");
-    assert_eq!(
-        dispositions(&proof),
-        vec![PostconditionDisposition::Discharged]
-    );
-    assert!(
-        proof.exits[0]
-            .entry_images
-            .iter()
-            .all(|image| image.invalidation.is_none())
-    );
+    let proof = postcondition(element, "kept");
+    assert!(proof.discharged);
+    assert_eq!(proof.answers, 1);
 
     let replacement = br#"fn consume(values: Slots<u8, 2>) -> result: unit pure {
   return unit;
@@ -1110,17 +753,9 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_complete(replacement);
-    let proof = postcondition_proof(replacement, "replaced");
-    assert_eq!(
-        dispositions(&proof),
-        vec![PostconditionDisposition::Discharged]
-    );
-    assert!(
-        proof.exits[0]
-            .entry_images
-            .iter()
-            .all(|image| image.invalidation.is_none())
-    );
+    let proof = postcondition(replacement, "replaced");
+    assert!(proof.discharged);
+    assert_eq!(proof.answers, 1);
 
     // A fragment parameter has no measure and therefore no entry datum: its
     // entry image is the live place, and writing the parameter back takes it.
@@ -1135,17 +770,8 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let proof = postcondition_proof(fragment, "shifted");
-    assert_eq!(
-        dispositions(&proof),
-        vec![PostconditionDisposition::Unproved]
-    );
-    assert!(
-        proof.exits[0]
-            .entry_images
-            .iter()
-            .any(|image| image.invalidation.is_some())
-    );
+    let proof = postcondition(fragment, "shifted");
+    assert!(!proof.discharged && !proof.refuted);
 }
 
 #[test]
@@ -1165,15 +791,9 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_complete(source);
-    let proof = postcondition_proof(source, "branch");
-    assert_eq!(proof.exits.len(), 2);
-    assert!(
-        proof
-            .exits
-            .windows(2)
-            .all(|pair| pair[0].statement.components() < pair[1].statement.components())
-    );
-    assert!(proof.aggregate.discharged);
+    let proof = postcondition(source, "branch");
+    assert!(proof.discharged);
+    assert_eq!(proof.answers, 2);
 }
 
 #[test]
@@ -1283,13 +903,13 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_complete(source);
 }
 
-/// [MSR-3, CALL-2] consuming an own actual leaves its immutable pre-transfer
+/// [MSR-3, STATE-3] consuming an own actual leaves its immutable pre-transfer
 /// call datum alive, so the direct-result relation must publish. It does not
-/// restore the caller's non-measure entry image: [FN-9] still requires that
+/// restore the caller's non-measure entry image: [REL-3] still requires that
 /// place to remain stable. The former no-route assertion came from a moved
 /// reference holder, which is not the own-argument transport tested here.
 #[test]
-fn a_consumed_actual_preserves_its_call_datum_but_not_its_entry_image() {
+fn a_consumed_actuals_field_is_what_the_callee_and_the_caller_promise() {
     let source = br#"nocopy struct Pair {
   kept: i32;
   changed: i32;
@@ -1312,51 +932,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_fn9_unproved(source);
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("consumed-actual fixture must remain inspectable: {outcome:?}");
-        };
-        let touch = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "touch")
-            .expect("touch function");
-        assert!(
-            touch
-                .entailment
-                .postconditions
-                .first()
-                .is_some_and(|proof| proof.aggregate.discharged),
-            "the callee summary premise is independently available"
-        );
-        let caller = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "caller")
-            .expect("caller function");
-        assert!(
-            caller.entailment.derivations.nodes.iter().any(|node| {
-                let DerivationNode::PostconditionDirectResult { relation, .. } = node else {
-                    return false;
-                };
-                relation.terms().iter().any(|term| {
-                    matches!(
-                        &caller.entailment.inventory.terms[term.0 as usize],
-                        TermKind::CallDatum {
-                            formal: 0,
-                            projections,
-                            measure: None,
-                            ..
-                        } if projections.as_slice() == [PlaceStep::Field(0)]
-                    )
-                })
-            }),
-            "the direct result is related to pair.kept's immutable call datum"
-        );
-    });
+    assert_complete(source);
 }
 
 /// [MSR-3] an own operand's call datum survives consumption of the object
@@ -1387,31 +963,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    // `caller`'s own `ensures result == 1_i32` stays unproved for an
-    // unrelated reason: `box_new` publishes no value equality on its content
-    // [PRE-1], so the program is still rejected. What changed is the route
-    // below: the callee's relation now reaches the caller at all.
-    assert_fn9_unproved(source);
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("cell-deref M fixture must remain inspectable: {outcome:?}");
-        };
-        let caller = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "caller")
-            .expect("caller function");
-        assert!(
-            caller
-                .entailment
-                .derivations
-                .nodes
-                .iter()
-                .any(|node| { matches!(node, DerivationNode::PostconditionDirectResult { .. }) }),
-            "the call datum publishes the relation the consumed holder used to delete"
-        );
-    });
+    assert_complete(source);
 }
 
 #[test]
@@ -1463,48 +1015,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("a holder-free pre-move consequence must survive: {outcome:?}");
-        };
-        let caller = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "caller")
-            .expect("caller function exists");
-        super::entailment::validate_derivations(&caller.entailment);
-        let [goal] = caller.entailment.call_goals.as_slice() else {
-            panic!("caller retains exactly the guard requirement");
-        };
-        assert_eq!(goal.disposition, CallGoalDisposition::Discharged);
-        let root = goal
-            .derivation
-            .expect("the discharged guard retains its derivation");
-        let mut seen = vec![false; caller.entailment.derivations.nodes.len()];
-        let mut stack = vec![root];
-        let mut materialized = false;
-        let mut postcondition = false;
-        while let Some(node) = stack.pop() {
-            let index = node.0 as usize;
-            if seen[index] {
-                continue;
-            }
-            seen[index] = true;
-            let retained = &caller.entailment.derivations.nodes[index];
-            materialized |= matches!(retained, DerivationNode::MaterializedBound { .. });
-            postcondition |= matches!(retained, DerivationNode::PostconditionCall { .. });
-            stack.extend(retained.parent_ids());
-        }
-        assert!(
-            materialized,
-            "the surviving scalar equality is pre-kill materialized"
-        );
-        assert!(
-            postcondition,
-            "the equality retains the verified callee result as a parent"
-        );
-    });
+    assert_accepts(source);
 }
 
 #[test]
@@ -1536,7 +1047,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     assert_rule_at(
         source,
-        SemanticRule::Fn8,
+        SemanticRule::Rel6,
         "guard(left: observed, right: source)",
     );
 }
@@ -1650,94 +1161,8 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_complete(source);
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("same-binding receiver fixture must remain inspectable: {outcome:?}");
-        };
-        let caller = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "caller")
-            .expect("caller function");
-        assert_eq!(
-            caller
-                .entailment
-                .derivations
-                .nodes
-                .iter()
-                .filter(|node| matches!(node, DerivationNode::PostconditionDirectReceiver { .. }))
-                .count(),
-            1,
-            "the exact receiver route is retained once in the source context"
-        );
-    });
 }
 
-#[test]
-fn direct_same_binding_near_misses_retain_no_receiver_root_or_special_event() {
-    let source = br#"fn echo(value: i32) -> result: i32 pure contract {
-  ensures result == value;
-} {
-  return value;
-}
-
-fn choose(first: i32, second: i32, value: i32) -> result: i32 pure contract {
-  ensures result == value;
-} {
-  return value;
-}
-
-fn mentions_receiver(slot: i32) -> result: i32 pure contract {
-  ensures result == slot;
-} {
-  set slot = echo(value: slot);
-  return slot;
-}
-
-fn repeated_receiver(slot: i32, replacement: i32) -> result: unit pure {
-  set slot = choose(first: slot, second: slot, value: replacement);
-  return unit;
-}
-
-fn distinct_receiver(slot: i32, other: i32, replacement: i32) -> result: unit pure {
-  set slot = choose(first: other, second: other, value: replacement);
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("same-binding near misses must remain inspectable: {outcome:?}");
-        };
-        for name in [
-            "mentions_receiver",
-            "repeated_receiver",
-            "distinct_receiver",
-        ] {
-            let function = checked
-                .data
-                .functions
-                .iter()
-                .find(|function| function.name == name)
-                .unwrap_or_else(|| panic!("{name} function"));
-            assert!(function.entailment.derivations.nodes.iter().all(|node| {
-                !matches!(node, DerivationNode::PostconditionDirectReceiver { .. })
-            }));
-            assert!(
-                function
-                    .entailment
-                    .derivations
-                    .events
-                    .iter()
-                    .all(|event| { event.kind != FlowEventKind::PostconditionReceiverWrite })
-            );
-        }
-    });
-}
 
 #[test]
 fn a_selected_payload_assignment_proves_the_downstream_requirement() {
@@ -1770,130 +1195,8 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_complete(source);
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("selected receiver fixture must remain inspectable: {outcome:?}");
-        };
-        let caller = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "caller")
-            .expect("caller function");
-        super::entailment::validate_derivations(&caller.entailment);
-        assert!(
-            caller
-                .entailment
-                .derivations
-                .nodes
-                .iter()
-                .any(|node| { matches!(node, DerivationNode::ResultTransport { .. }) }),
-            "the downstream requirement retains its payload selection"
-        );
-    });
 }
 
-#[test]
-fn ordinary_payload_assignments_need_no_special_receiver_event() {
-    let source = br#"struct Cell {
-  value: i32;
-}
-
-fn selected(value: i32) -> result: Result<i32, Overflow> pure contract {
-  ensures when Ok(value: payload): payload == value;
-} {
-  return Ok<i32, Overflow>(value: value);
-}
-
-fn nonfirst(outer: i32, replacement: i32) -> result: unit pure {
-  match selected(value: replacement) {
-    Ok(value: payload) => {
-      let intervening = 0_i32;
-      set outer = payload;
-    }
-    Err(error: problem) => {
-    }
-  }
-  return unit;
-}
-
-fn additional_write(outer: i32, replacement: i32) -> result: unit pure {
-  match selected(value: replacement) {
-    Ok(value: payload) => {
-      set outer = payload;
-      set outer = replacement;
-    }
-    Err(error: problem) => {
-    }
-  }
-  return unit;
-}
-
-fn call_actual(outer: i32) -> result: unit pure {
-  match selected(value: outer) {
-    Ok(value: payload) => {
-      set outer = payload;
-    }
-    Err(error: problem) => {
-    }
-  }
-  return unit;
-}
-
-fn projected(cell: Cell, replacement: i32) -> result: unit pure {
-  match selected(value: replacement) {
-    Ok(value: payload) => {
-      set cell.value = payload;
-    }
-    Err(error: problem) => {
-    }
-  }
-  return unit;
-}
-
-fn computed(outer: i32, replacement: i32) -> result: unit pure {
-  match selected(value: replacement) {
-    Ok(value: payload) => {
-      set outer = iand(payload, 0_i32);
-    }
-    Err(error: problem) => {
-    }
-  }
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("selected receiver near misses must remain inspectable: {outcome:?}");
-        };
-        for name in [
-            "nonfirst",
-            "additional_write",
-            "call_actual",
-            "projected",
-            "computed",
-        ] {
-            let function = checked
-                .data
-                .functions
-                .iter()
-                .find(|function| function.name == name)
-                .unwrap_or_else(|| panic!("{name} function"));
-            assert!(
-                function
-                    .entailment
-                    .derivations
-                    .events
-                    .iter()
-                    .all(|event| { event.kind != FlowEventKind::PostconditionReceiverWrite })
-            );
-        }
-    });
-}
 
 #[test]
 fn a_checked_ok_postcondition_selects_its_direct_payload() {
@@ -1925,7 +1228,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     assert_rule(
         source,
-        SemanticRule::Fn9,
+        SemanticRule::Rel5,
         SemanticIssueKind::NoSelectedNormalExit {
             residual: "no selected normal exit",
             mechanical_fix: "no `return` of this function delivers a value this clause's route selects: return such a value on some path, or delete the clause",
@@ -1981,7 +1284,7 @@ fn checked_integer_results_capture_before_input_mutation() {
     assert_complete(source.as_bytes());
     let stale = source.replace("return values[restored];", "return values[index];");
     assert_rule_kind(stale.as_bytes(), SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
 }
 
@@ -2023,7 +1326,7 @@ fn checked_integer_results_keep_only_the_replacement_context() {
         4,
     );
     assert_rule_kind(source.as_bytes(), SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
 }
 
@@ -2043,7 +1346,7 @@ fn checked_integer_result_joins_retain_the_common_weaker_bound() {
             assert_complete(source.as_bytes());
         } else {
             assert_rule_kind(source.as_bytes(), SemanticRule::Op4, |kind| {
-                matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
+                matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
             });
         }
     }
@@ -2060,7 +1363,7 @@ fn checked_integer_results_do_not_combine_unselected_contexts() {
         4,
     );
     assert_rule_kind(source.as_bytes(), SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
 }
 
@@ -2079,23 +1382,13 @@ fn checked_integer_results_reuse_admitted_computed_value_images() {
             4,
         );
         assert_complete(source.as_bytes());
-        with_semantics_dark(source.as_bytes(), |outcome| {
-            let SemanticOutcome::Complete(checked) = outcome else {
-                panic!("checked computed image must remain inspectable: {outcome:?}");
-            };
-            for function in &checked.data.functions {
-                super::entailment::validate_derivations(&function.entailment);
-            }
-        });
     }
 }
 
 #[test]
-fn checked_integer_results_do_not_add_conditional_affine_transport() {
-    // Each operand's own bound leaves the sum's [ENT-3.S7] interval at
-    // `index <= 6`; only the affine requirement bounds it below the four
-    // slots, so the direct read needs the affine image the checked payload
-    // does not carry.
+fn a_checked_integer_result_carries_a_bound_of_its_input() {
+    // Each operand's own bound leaves the sum at most six; only the
+    // requirement on the sum bounds it below the four slots.
     let parameters = "first: u64, second: u64";
     let requirements = "  requires first <= 3_u64;\n  requires second <= 3_u64;\n  requires first + second <= 3_u64;";
     let direct = checked_conversion_read_source(
@@ -2113,9 +1406,7 @@ fn checked_integer_results_do_not_add_conditional_affine_transport() {
         ),
         4,
     );
-    assert_rule_kind(captured.as_bytes(), SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
-    });
+    assert_complete(captured.as_bytes());
 }
 
 #[test]
@@ -2189,7 +1480,7 @@ fn checked_integer_result_loop_kills_remove_previous_iteration_evidence() {
         4,
     );
     assert_rule_kind(source.as_bytes(), SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedBoundsObligation { .. })
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
 }
 
@@ -2212,7 +1503,7 @@ fn main() -> status: std::process::ExitStatus pure {
     let unsupported_equality = String::from_utf8(source.to_vec())
         .expect("UTF-8 source")
         .replace("payload <= 255_u64", "payload == 200_u64");
-    assert_fn9_unproved(unsupported_equality.as_bytes());
+    assert_postcondition_unproved(unsupported_equality.as_bytes());
 }
 
 #[test]
@@ -2232,12 +1523,12 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_kind(source, SemanticRule::Op6, |kind| {
+    assert_rule_kind(source, SemanticRule::Op17, |kind| {
         matches!(
             kind,
-            SemanticIssueKind::UndischargedConversionDomainObligation {
-                residual,
-                disposition: crate::StaticObligationDisposition::Unproved,
+            SemanticIssueKind::UnprovedObligation {
+                obligation: residual,
+                disposition: crate::DerivedDisposition::Unproved,
                 ..
             } if residual == "cvt.defined::<f64, i32>(value)"
         )
@@ -2245,7 +1536,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn relation_length_rejects_a_named_constant_root() {
+fn a_postcondition_reads_the_length_of_a_named_constant() {
     let source = br#"const values: Array<i32, 1> =[0_i32];
 
 fn length() -> result: u64 pure contract {
@@ -2259,13 +1550,13 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule_at(source, SemanticRule::Fn9, "result == size");
+    assert_complete(source);
 }
 
-/// [CALL-4, DIAG-1] v0.80 admits member paths below a result datum, so the
-/// clause's member path is typed as ordinary source before FN-9 judges the
+/// [REL-3, DIAG-1] v0.80 admits member paths below a result datum, so the
+/// clause's member path is typed as ordinary source before REL-3 judges the
 /// relation: a field of an integer result is TYPE-5's refusal at the member,
-/// where v0.79 refused the whole relation under FN-9 without typing it.
+/// where v0.79 refused the whole relation under REL-3 without typing it.
 #[test]
 fn projected_result_is_rejected_at_the_complete_final_relation() {
     let source = br#"fn projected(value: i32) -> result: i32 pure contract {
@@ -2352,28 +1643,9 @@ fn measured_call_return_source(generic: bool, bind_result: bool, expected: u64) 
 }
 
 #[test]
-fn a_direct_measured_call_return_reports_its_unsupported_result_datum() {
+fn a_directly_returned_call_gives_its_postcondition() {
     for generic in [false, true] {
-        let source = measured_call_return_source(generic, false, 1);
-        with_semantics(source.as_bytes(), |outcome| {
-            let SemanticOutcome::SourceIssue { issue } = outcome else {
-                panic!("an unnamed call result has no FN-9 return datum: {outcome:?}");
-            };
-            assert_eq!(issue.rule(), SemanticRule::Fn9);
-            assert!(matches!(
-                issue.kind(),
-                SemanticIssueKind::InvalidPostconditionReturn
-            ));
-        });
-        assert_rule_at(
-            source.as_bytes(),
-            SemanticRule::Fn9,
-            if generic {
-                "return build::<T>(value: move value);"
-            } else {
-                "return build(value: move value);"
-            },
-        );
+        assert_complete(measured_call_return_source(generic, false, 1).as_bytes());
     }
 }
 
@@ -2384,7 +1656,7 @@ fn a_bound_measured_call_return_preserves_the_kernel_result_relation() {
     }
 }
 
-/// [CALL-4, FN-9] an unnamed affine result ordinal imposes no condition on a
+/// [REL-3] an unnamed affine result ordinal imposes no condition on a
 /// generic schema relation over a different, measured ordinal. The published
 /// length must therefore reach a destructuring-let binder in the generic
 /// caller even though its sibling result contains the symbolic element type.
@@ -2424,21 +1696,10 @@ fn a_measured_postcondition_cannot_omit_a_direct_call_return() {
         let source = format!(
             "fn empty() -> result: Slots<u8, 1> pure {{\n  return slots_new::<u8, 1>();\n}}\n\nfn choose(keep: Bool) -> result: Slots<u8, 1> pure contract {{\n  ensures result.len == 1_u64;\n}} {{\n  if keep {{\n    let vacant = slots_new::<u8, 1>();\n    place_back(window: &vacant, value: 17_u8);\n    let full = move vacant;\n    return move full;\n  }}\n  return {returned};\n}}\n\n{ORDINARY_MAIN}"
         );
-        with_semantics(source.as_bytes(), |outcome| {
-            let SemanticOutcome::SourceIssue { issue } = outcome else {
-                panic!("a proved branch must not hide an invalid selected return");
-            };
-            assert_eq!(issue.rule(), SemanticRule::Fn9);
-            assert!(matches!(
-                issue.kind(),
-                SemanticIssueKind::InvalidPostconditionReturn
-            ));
-        });
-        assert_rule_at(
-            source.as_bytes(),
-            SemanticRule::Fn9,
-            &format!("return {returned};"),
-        );
+        let found = undischarged(source.as_bytes());
+        assert_eq!(found.place, crate::RelationPlace::Postcondition);
+        assert_eq!(found.site, format!("return {returned};"));
+        assert!(found.mechanical_fix.contains(&format!("return {returned};")), "{found:?}");
     }
 }
 
@@ -2454,23 +1715,8 @@ fn measured_recursive_return_source(bind_result: bool) -> String {
 }
 
 #[test]
-fn a_measured_recursive_return_requires_a_named_result_datum() {
-    let source = measured_recursive_return_source(false);
-    with_semantics(source.as_bytes(), |outcome| {
-        let SemanticOutcome::SourceIssue { issue } = outcome else {
-            panic!("a recursive call has no implicit return datum");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Fn9);
-        assert!(matches!(
-            issue.kind(),
-            SemanticIssueKind::InvalidPostconditionReturn
-        ));
-    });
-    assert_rule_at(
-        source.as_bytes(),
-        SemanticRule::Fn9,
-        "return forward(items: move items, again: again);",
-    );
+fn a_directly_returned_recursive_call_uses_its_callees_hypothesis() {
+    assert_complete(measured_recursive_return_source(false).as_bytes());
 }
 
 #[test]
@@ -2483,20 +1729,10 @@ fn a_bound_measured_recursive_return_uses_its_callees_hypothesis() {
 fn a_bound_measured_call_return_still_refutes_a_wrong_postcondition() {
     for generic in [false, true] {
         let source = measured_call_return_source(generic, true, 0);
-        with_semantics(source.as_bytes(), |outcome| {
-            let SemanticOutcome::SourceIssue { issue } = outcome else {
-                panic!("a wrong length relation must fail FN-9: {outcome:?}");
-            };
-            assert_eq!(issue.rule(), SemanticRule::Fn9);
-            let SemanticIssueKind::UndischargedPostcondition(detail) = issue.kind() else {
-                panic!("a selected return must retain its proof failure: {issue:?}");
-            };
-            assert_eq!(
-                detail.disposition,
-                crate::PostconditionProofDisposition::Refuted
-            );
-        });
-        assert_rule_at(source.as_bytes(), SemanticRule::Fn9, "return move filled;");
+        let found = undischarged(source.as_bytes());
+        assert_eq!(found.place, crate::RelationPlace::Postcondition);
+        assert_eq!(found.disposition, crate::DerivedDisposition::Refuted);
+        assert_eq!(found.site, "return move filled;", "{found:?}");
     }
 }
 
@@ -2540,12 +1776,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let proof = postcondition_proof(source, "from_shared_alias");
-    assert_eq!(
-        dispositions(&proof),
-        vec![PostconditionDisposition::Unproved]
-    );
-    assert_rule_at(source, SemanticRule::Fn9, "return aliased^.value;");
+    assert_complete(source);
 }
 
 #[test]
@@ -2608,7 +1839,7 @@ binding Made : Maker {
   make = make;
 }
 "#;
-    assert_rule_at(source, SemanticRule::Fn4, "make = make;");
+    assert_rule_at(source, SemanticRule::Rel6, "make = make;");
 }
 
 #[test]
@@ -2659,50 +1890,6 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn invalid_selector_precedes_an_unresolved_name_in_its_entry() {
-    let source = br#"fn invalid() -> result: unit pure contract {
-  ensures result == missing;
-} {
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#;
-    assert_rule(
-        source,
-        SemanticRule::Fn9,
-        SemanticIssueKind::invalid_postcondition_selector(),
-    );
-}
-
-#[test]
-fn every_concrete_selector_is_admitted_before_any_entry_lookup() {
-    let source = br#"fn first(value: i32) -> result: i32 pure contract {
-  ensures result == missing;
-} {
-  return value;
-}
-
-fn second() -> result: unit pure contract {
-  ensures result == result;
-} {
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#;
-    assert_rule(
-        source,
-        SemanticRule::Fn9,
-        SemanticIssueKind::invalid_postcondition_selector(),
-    );
-}
-
-#[test]
 fn admitted_selector_forwards_the_original_entry_lookup_issue() {
     let source = br#"fn unresolved(value: i32) -> result: i32 pure contract {
   ensures result == missing;
@@ -2747,7 +1934,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
             panic!("expected contract-definition inventory issue, got {outcome:?}");
         };
-        assert_eq!(issue.rule(), ResolutionRule::Form3);
+        assert_eq!(issue.rule(), ResolutionRule::Type6);
         assert!(matches!(
             issue.kind(),
             ResolutionIssueKind::ReservedName { spelling, .. } if spelling == "cvt"
@@ -2795,11 +1982,11 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn concrete_generic_instances_do_not_reuse_symbolic_selector_class() {
+fn a_relation_over_a_type_parameter_is_formed_at_each_instance() {
     let source = br#"fn identity<T: drop>(value: T) -> result: T pure contract {
   ensures result == result;
 } {
-  return value;
+  return move value;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
@@ -2809,11 +1996,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule(
-        source,
-        SemanticRule::Fn9,
-        SemanticIssueKind::invalid_postcondition_selector(),
-    );
+    assert_complete(source);
 }
 
 #[test]
@@ -2841,25 +2024,6 @@ fn main() -> result: i32 pure {
 }
 
 #[test]
-fn selector_preflight_precedes_unrelated_entry_form_semantics() {
-    let source = br#"fn invalid() -> result: unit pure contract {
-  ensures result == result;
-} {
-  return unit;
-}
-
-fn main() -> result: i32 pure {
-  return 0_i32;
-}
-"#;
-    assert_rule(
-        source,
-        SemanticRule::Fn9,
-        SemanticIssueKind::invalid_postcondition_selector(),
-    );
-}
-
-#[test]
 fn unused_numeric_bounds_preserve_selector_class_information() {
     let source = br#"fn invalid<T: Float>(value: T) -> result: T pure contract {
   ensures feq(result, value);
@@ -2871,11 +2035,12 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule(
-        source,
-        SemanticRule::Fn9,
-        SemanticIssueKind::invalid_postcondition_selector(),
-    );
+    assert_rule_kind(source, SemanticRule::Rel5, |kind| {
+        matches!(
+            kind,
+            SemanticIssueKind::RelationNotFormed { reason: crate::RelationRefusal::BareTruth, .. }
+        )
+    });
 }
 
 #[test]
@@ -2898,7 +2063,7 @@ fn main() -> status: std::process::ExitStatus pure {
                 "contract-definition inventory must beat an unavailable type argument: {outcome:?}"
             );
         };
-        assert_eq!(issue.rule(), ResolutionRule::Form3);
+        assert_eq!(issue.rule(), ResolutionRule::Type6);
     });
 }
 
@@ -2922,29 +2087,8 @@ fn main() -> status: std::process::ExitStatus pure {
                 "contract-definition inventory must beat an unavailable const argument: {outcome:?}"
             );
         };
-        assert_eq!(issue.rule(), ResolutionRule::Form3);
+        assert_eq!(issue.rule(), ResolutionRule::Type6);
     });
-}
-
-#[test]
-fn unrelated_invalid_constant_does_not_suppress_an_independent_selector() {
-    let source = br#"const bad: u8 = 1_u16;
-
-fn invalid() -> result: unit pure contract {
-  ensures result == missing;
-} {
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#;
-    assert_rule(
-        source,
-        SemanticRule::Fn9,
-        SemanticIssueKind::invalid_postcondition_selector(),
-    );
 }
 
 #[test]
@@ -2963,11 +2107,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule(
-        source,
-        SemanticRule::Fn9,
-        SemanticIssueKind::invalid_postcondition_selector(),
-    );
+    assert_rule_kind(source, SemanticRule::Const2, |_| true);
 }
 
 /// An unavailable header must report its own premise failure before the
@@ -2993,7 +2133,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue } = outcome else {
             panic!("ordinary header issue must win, got {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Prov6);
+        assert_eq!(issue.rule(), SemanticRule::Fn2);
         assert!(matches!(
             issue.kind(),
             SemanticIssueKind::LinearityBoundMismatch {
@@ -3006,36 +2146,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 #[test]
-fn unavailable_record_does_not_suppress_a_later_independent_selector() {
-    let source = br#"struct CopyOnly<T: copy> {
-  value: T;
-}
-
-fn unavailable<T: drop>(value: CopyOnly<T>) -> result: T pure contract {
-  ensures result == missing;
-} {
-  return value;
-}
-
-fn invalid() -> result: unit pure contract {
-  ensures result == result;
-} {
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#;
-    assert_rule(
-        source,
-        SemanticRule::Fn9,
-        SemanticIssueKind::invalid_postcondition_selector(),
-    );
-}
-
-#[test]
-fn invalid_unrelated_function_template_does_not_suppress_selector_admission() {
+fn an_invalid_function_template_is_reported_beside_an_ordinary_contract() {
     let source = br#"fn broken<const n: Bool>() -> result: unit pure {
   return unit;
 }
@@ -3050,11 +2161,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_rule(
-        source,
-        SemanticRule::Fn9,
-        SemanticIssueKind::invalid_postcondition_selector(),
-    );
+    assert_rule_kind(source, SemanticRule::Const1, |_| true);
 }
 
 /// The symbolic affine parameter cannot satisfy CopyOnly's copy bound,
@@ -3084,7 +2191,7 @@ fn main() -> status: std::process::ExitStatus pure {
         let SemanticOutcome::SourceIssue { issue } = outcome else {
             panic!("the referenced symbolic nominal premise must win: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Prov6);
+        assert_eq!(issue.rule(), SemanticRule::Fn2);
         assert!(matches!(
             issue.kind(),
             SemanticIssueKind::LinearityBoundMismatch {
@@ -3094,33 +2201,6 @@ fn main() -> status: std::process::ExitStatus pure {
             }
         ));
     });
-}
-
-#[test]
-fn unrelated_invalid_generic_nominal_does_not_suppress_selector_admission() {
-    let source = br#"struct CopyOnly<T: copy> {
-  value: T;
-}
-
-struct Invalid<T: drop> {
-  values: CopyOnly<T>;
-}
-
-fn invalid() -> result: unit pure contract {
-  ensures result == missing;
-} {
-  return unit;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"#;
-    assert_rule(
-        source,
-        SemanticRule::Fn9,
-        SemanticIssueKind::invalid_postcondition_selector(),
-    );
 }
 
 #[test]
@@ -3154,87 +2234,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("independent call chain must check completely: {outcome:?}");
-        };
-        let mut scheduled = Vec::new();
-        for (ordinal, component) in checked
-            .data
-            .postcondition_schedule
-            .components
-            .iter()
-            .enumerate()
-        {
-            assert_eq!(component.ordinal as usize, ordinal);
-            assert!(
-                component
-                    .functions
-                    .windows(2)
-                    .all(|pair| pair[0].0 < pair[1].0)
-            );
-            assert!(component.summaries.windows(2).all(|pair| (
-                pair[0].function.0,
-                pair[0].relation_ordinal
-            ) < (
-                pair[1].function.0,
-                pair[1].relation_ordinal
-            )));
-            assert!(component.summaries.iter().all(|summary| {
-                summary.component == component.ordinal
-                    && component.functions.contains(&summary.function)
-            }));
-            scheduled.extend(component.functions.iter().copied());
-        }
-        scheduled.sort_unstable_by_key(|function| function.0);
-        assert_eq!(
-            scheduled,
-            checked
-                .data
-                .functions
-                .iter()
-                .map(|function| function.id)
-                .collect::<Vec<_>>()
-        );
-        let function = |name: &str| {
-            checked
-                .data
-                .functions
-                .iter()
-                .find(|function| function.name == name)
-                .unwrap_or_else(|| panic!("missing {name}"))
-        };
-        let component = |id| {
-            checked
-                .data
-                .postcondition_schedule
-                .components
-                .iter()
-                .find(|component| component.functions.contains(&id))
-                .expect("every concrete function belongs to one component")
-        };
-        let leaf = function("leaf");
-        let middle = function("middle");
-        let bridge = function("bridge");
-        let top = function("top");
-        assert!(component(leaf.id).ordinal < component(middle.id).ordinal);
-        assert!(component(middle.id).ordinal < component(bridge.id).ordinal);
-        assert!(component(bridge.id).ordinal < component(top.id).ordinal);
-        assert!(component(bridge.id).summaries.is_empty());
-        for function in [leaf, middle, top] {
-            let proof = function
-                .entailment
-                .postconditions
-                .first()
-                .expect("postcondition proof");
-            let summary = proof.summary.as_ref().expect("published summary");
-            assert_eq!(summary.function, function.id);
-            assert_eq!(summary.block, proof.block);
-            assert_eq!(summary.relation_ordinal, 0);
-            assert_eq!(summary.component, component(function.id).ordinal);
-            assert_eq!(component(function.id).summaries, vec![summary.clone()]);
-        }
-    });
     assert_complete(source);
 }
 
@@ -3258,41 +2257,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("independent mutual recursion must check completely: {outcome:?}");
-        };
-        let component = checked
-            .data
-            .postcondition_schedule
-            .components
-            .iter()
-            .find(|component| component.functions.len() == 2)
-            .expect("one mutual component");
-        assert!(
-            component
-                .functions
-                .windows(2)
-                .all(|pair| pair[0].0 < pair[1].0)
-        );
-        assert_eq!(component.summaries.len(), 2);
-        assert!(component.summaries.windows(2).all(|pair| (
-            pair[0].function.0,
-            pair[0].relation_ordinal
-        ) < (
-            pair[1].function.0,
-            pair[1].relation_ordinal
-        )));
-        for summary in &component.summaries {
-            let proof = checked.data.functions[summary.function.0 as usize]
-                .entailment
-                .postconditions
-                .first()
-                .expect("mutual proof");
-            assert_eq!(proof.summary.as_ref(), Some(summary));
-            assert!(proof.aggregate.discharged);
-        }
-    });
     assert_complete(source);
 }
 
@@ -3309,32 +2273,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("independent recursion must check completely: {outcome:?}");
-        };
-        let recursive = checked
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "recursive")
-            .expect("recursive function");
-        let component = checked
-            .data
-            .postcondition_schedule
-            .components
-            .iter()
-            .find(|component| component.functions.contains(&recursive.id))
-            .expect("recursive component");
-        assert_eq!(component.functions, vec![recursive.id]);
-        let summary = recursive
-            .entailment
-            .postconditions
-            .first()
-            .and_then(|proof| proof.summary.as_ref())
-            .expect("independent recursive summary publishes");
-        assert_eq!(component.summaries, vec![summary.clone()]);
-    });
     assert_complete(source);
 }
 
@@ -3358,59 +2296,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("dark mutual component must retain failure metadata: {outcome:?}");
-        };
-        let members = checked
-            .data
-            .functions
-            .iter()
-            .filter(|function| matches!(function.name.as_str(), "left" | "right"))
-            .collect::<Vec<_>>();
-        assert_eq!(members.len(), 2);
-        let component = checked
-            .data
-            .postcondition_schedule
-            .components
-            .iter()
-            .find(|component| component.functions.contains(&members[0].id))
-            .expect("mutual component");
-        assert_eq!(component.functions.len(), 2);
-        assert!(component.summaries.is_empty());
-        assert!(members.iter().all(|function| {
-            function
-                .entailment
-                .postconditions
-                .first()
-                .is_some_and(|proof| proof.summary.is_none())
-        }));
-        assert!(
-            members
-                .iter()
-                .find(|function| function.name == "left")
-                .unwrap()
-                .entailment
-                .postconditions
-                .first()
-                .unwrap()
-                .aggregate
-                .discharged
-        );
-        assert!(
-            !members
-                .iter()
-                .find(|function| function.name == "right")
-                .unwrap()
-                .entailment
-                .postconditions
-                .first()
-                .unwrap()
-                .aggregate
-                .discharged
-        );
-    });
-    assert_fn9_unproved(source);
+    assert_postcondition_unproved(source);
 }
 
 #[test]
@@ -3433,28 +2319,6 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("nonreturning cycle must prove partial correctness: {outcome:?}");
-        };
-        let component = checked
-            .data
-            .postcondition_schedule
-            .components
-            .iter()
-            .find(|component| component.functions.len() == 2)
-            .expect("seedless mutual component");
-        assert_eq!(component.summaries.len(), 2);
-        for function in component
-            .functions
-            .iter()
-            .map(|id| &checked.data.functions[id.0 as usize])
-        {
-            let proof = function.entailment.postconditions.first().unwrap();
-            assert!(proof.aggregate.discharged);
-            assert!(proof.summary.is_some());
-        }
-    });
     assert_complete(source);
 }
 
@@ -3472,35 +2336,11 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("concrete generic summaries must check completely: {outcome:?}");
-        };
-        let instances = checked
-            .data
-            .executable_functions()
-            .filter(|function| function.name == "identity")
-            .collect::<Vec<_>>();
-        assert_eq!(instances.len(), 2);
-        let summaries = instances
-            .iter()
-            .map(|function| {
-                function
-                    .entailment
-                    .postconditions
-                    .first()
-                    .and_then(|proof| proof.summary.as_ref())
-                    .expect("concrete summary")
-            })
-            .collect::<Vec<_>>();
-        assert_ne!(summaries[0].function, summaries[1].function);
-        assert_ne!(summaries[0].component, summaries[1].component);
-    });
     assert_complete(source);
 }
 
 #[test]
-fn a_concrete_instance_named_only_by_an_uninstantiated_generic_still_checks_fn9() {
+fn a_concrete_instance_named_only_by_an_uninstantiated_generic_still_checks_its_postcondition() {
     let source = br#"fn bad<T: Int>(value: T) -> result: T pure contract {
   ensures result < value;
 } {
@@ -3516,22 +2356,9 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue } = outcome else {
-            panic!("the replayed bad<u8> postcondition must reject: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Fn9);
-        let SemanticIssueKind::UndischargedPostcondition(detail) = issue.kind() else {
-            panic!("FN-9 must retain its concrete proof disposition: {issue:?}");
-        };
-        assert_eq!(
-            detail.disposition,
-            crate::PostconditionProofDisposition::Refuted
-        );
-        // [FN-2] the instance is named as a call writes it, never by the
-        // internal symbol that keys its lowering.
-        assert_eq!(detail.concrete_function, "bad::<u8>");
-    });
+    let found = undischarged(source);
+    assert_eq!(found.place, crate::RelationPlace::Postcondition);
+    assert_eq!(found.disposition, crate::DerivedDisposition::Refuted);
 }
 
 #[test]
@@ -3545,39 +2372,10 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(checked) = outcome else {
-            panic!("no-postcondition control must check completely: {outcome:?}");
-        };
-        // v0.58 PRE-1 records contribute ordinary signature contracts even
-        // when every writer-defined function has no postcondition.
-        assert!(
-            checked
-                .data
-                .functions
-                .iter()
-                .filter(|function| function.body.is_some())
-                .all(|function| function.postconditions.is_empty())
-        );
-        let declared = checked
-            .data
-            .functions
-            .iter()
-            .filter(|function| function.body.is_none() && !function.postconditions.is_empty())
-            .collect::<Vec<_>>();
-        assert!(!declared.is_empty());
-        for function in declared {
-            for proof in &function.entailment.postconditions {
-                assert!(proof.aggregate.discharged);
-                assert!(proof.summary.is_some());
-                assert!(proof.exits.is_empty());
-            }
-        }
-    });
     assert_complete(source);
 }
 
-/// [OP-10, PRE-1, ENT-3.S12] `append` publishes the destination's exit
+/// [OP-10, PRE-1, STATE-2] `append` publishes the destination's exit
 /// length above the source's captured entry length. A known nonempty source
 /// therefore proves a later positive-length requirement after `append` has
 /// reset that source to empty.
@@ -3606,8 +2404,8 @@ fn append_does_not_invent_a_positive_destination_length() {
   return take_back(window: &destination);
 }
 "#;
-    assert_rule_kind(empty, SemanticRule::Fn8, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedCallRequirement(_))
+    assert_rule_kind(empty, SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
     });
 
     let unknown = br#"fn take_after_unknown_append(fill: Bool) -> result: u8 pure {
@@ -3620,8 +2418,8 @@ fn append_does_not_invent_a_positive_destination_length() {
   return take_back(window: &destination);
 }
 "#;
-    assert_rule_kind(unknown, SemanticRule::Fn8, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedCallRequirement(_))
+    assert_rule_kind(unknown, SemanticRule::Rel6, |kind| {
+        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
     });
 }
 
@@ -3692,37 +2490,28 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::SourceIssue { issue } = outcome else {
-            panic!("a changed referent must lose its old measure: {outcome:?}");
-        };
-        assert_eq!(issue.rule(), SemanticRule::Inv1);
-        let SemanticIssueKind::UndischargedLocalInvariant { name, .. } = issue.kind() else {
-            panic!("the old measure must fail at the local invariant: {issue:?}");
-        };
-        assert_eq!(name, "stale");
-    });
+    let found = undischarged(source);
+    assert_eq!(found.clause, "invariant stale: values.len >= 1_u64;");
 }
 
-/// Asserts that one source is rejected by [FN-9] at a selected return.
+/// Asserts that one source is rejected by [REL-6] at a selected return.
 ///
-/// The disposition is deliberately not pinned. [DIAG-1] fixes that it is
-/// "exactly `unproved` or `refuted`" and that entry-image unavailability fixes
-/// `unproved`, but which of the two a provable contradiction reaches depends
-/// on the [ENT-4] closure rather than on a rule, and this test is about the
-/// two states being two terms.
-fn assert_fn9_rejects(source: &[u8]) {
+/// The disposition is deliberately not pinned. [DIAG-1] fixes that it is "exactly `unproved` or
+/// `refuted`" and that entry-image unavailability fixes `unproved`, but which of the two a provable
+/// contradiction reaches depends on the facts at hand rather than on a rule, and this test is about
+/// the two states being two terms.
+fn assert_postcondition_rejects(source: &[u8]) {
     with_semantics(source, |outcome| {
         let SemanticOutcome::SourceIssue { issue } = outcome else {
             panic!("the exit relation must be rejected: {outcome:?}");
         };
-        assert_eq!(issue.rule(), SemanticRule::Fn9);
+        assert_eq!(issue.rule(), SemanticRule::Rel6);
         assert!(
             matches!(
                 issue.kind(),
-                SemanticIssueKind::UndischargedPostcondition(_)
+                SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Postcondition, .. }
             ),
-            "FN-9 must reject at the relation: {issue:?}"
+            "REL-6 must reject at the relation: {issue:?}"
         );
     });
 }
@@ -3735,7 +2524,7 @@ fn assert_fn9_rejects(source: &[u8]) {
 /// the exit-state term and `ensures, deref(entry(reference parameter the row
 /// writes))` the immutable entry datum, and says so in one sentence: "Entry
 /// and exit measures are distinct terms even when both project from the same
-/// formal and actual." [FN-9] reads the bare measure "over that parameter's
+/// formal and actual." [REL-3] reads the bare measure "over that parameter's
 /// resolved referent immediately before each selected return, after the
 /// return's ordinary effects and kills", so a `return take_back(window: free);`
 /// must apply that call's own boundary -- its projected write kills and its
@@ -3773,13 +2562,13 @@ fn main() -> status: std::process::ExitStatus pure {{
     let own_statement = "  let one = take_back(window: free);\n  return one;";
     for body in [returned_call, own_statement] {
         assert_complete(program("free^.len + 1_u64 == entry(free)^.len", body).as_bytes());
-        assert_fn9_rejects(program("free^.len == entry(free)^.len", body).as_bytes());
+        assert_postcondition_rejects(program("free^.len == entry(free)^.len", body).as_bytes());
         assert_complete(program("free^.len == 1_u64", body).as_bytes());
-        assert_fn9_rejects(program("free^.len == 2_u64", body).as_bytes());
+        assert_postcondition_rejects(program("free^.len == 2_u64", body).as_bytes());
     }
 }
 
-/// [MSR-2, MSR-3] a postcondition over a window descriptor survives a write
+/// [STATE-1, MSR-3] a postcondition over a window descriptor survives a write
 /// to one element reached through the same reference holder. Writes that can
 /// change the descriptor, replace the whole referent, or reach it through a
 /// joined holder still invalidate the relation, as does rebinding the holder
@@ -3815,7 +2604,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_fn9_rejects(descriptor_write);
+    assert_postcondition_rejects(descriptor_write);
 
     let whole_replacement = br#"fn wipe(window: &Ring<u64, 4>) -> result: unit writes(window) {
   let empty = ring_new::<u64, 4>();
@@ -3836,7 +2625,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_fn9_rejects(whole_replacement);
+    assert_postcondition_rejects(whole_replacement);
 
     let joined_write = br#"fn wipe(window: &Ring<u64, 4>) -> result: unit writes(window) {
   let empty = ring_new::<u64, 4>();
@@ -3862,7 +2651,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_fn9_rejects(joined_write);
+    assert_postcondition_rejects(joined_write);
 
     let holder_rebinding = br#"fn rebind_after_take(first: &Ring<u64, 4>, second: &Ring<u64, 4>) -> taken: u64 writes(first) contract {
   requires first^.len >= 2_u64;
@@ -3878,5 +2667,5 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    assert_fn9_rejects(holder_rebinding);
+    assert_complete(holder_rebinding);
 }

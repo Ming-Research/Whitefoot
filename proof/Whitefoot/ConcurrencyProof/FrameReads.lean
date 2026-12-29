@@ -256,11 +256,7 @@ theorem writeAlike {m n m' : Machine P} {s : StrandId} {hs : List ObjId} {p : Pl
   exact ⟨t, u, rfl, by simp only [lifecycleWrite, d', put']; rfl, put_acts put, put_acts put',
     fun q hq => hq.put put put' (defined_exists d) (defined_exists d')⟩
 
-theorem emit_nil (m : Machine P) (s : StrandId) : m.emit s [] = m := by
-  unfold Machine.emit Machine.noteBindings
-  cases m
-  dsimp only
-  split <;> simp
+theorem emit_nil (m : Machine P) (s : StrandId) : m.emit s [] = m := Machine.emit_nil m s
 
 /-- Events appended to a machine whose store an operation changed after it
 appended others. -/
@@ -807,8 +803,8 @@ theorem obj?_set {o : ObjId} {b : Obj} (h : m.obj? o = some b) (v : Obj) : (m.se
     show some (upd x).2 = some v
     simp only [upd, hx, ↓reduceIte]
 
-theorem reads_quiet (acts : List ActId) (i : Nat) :
-    ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i }, k.touchesObject = false := by
+theorem reads_quiet (acts : List ActId) (x : CellPart) :
+    ∀ k ∈ acts.map fun a => EvKind.access { kind := .read, place := x.copy a }, k.touchesObject = false := by
   intro k hk
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
   rfl
@@ -1146,8 +1142,8 @@ theorem life (h : Told s a m) {o : ObjId} {r : Option Place} {ps : List Pending}
       cases ok
       exact base.stores t y ((put_acts hput).trans (setRoot_acts _ _ _)) (by simp [EvKind.touchesObject])
 
-theorem reduceOne (h : Told s a m) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell m y r acts i cl = .ok n) : Told s a n := by
+theorem reduceOne (h : Told s a m) {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell m y r acts cl = .ok n) : Told s a n := by
   simp only [reduceCell] at ok
   split at ok
   · split at ok <;> try contradiction
@@ -1161,15 +1157,13 @@ theorem reduceOne (h : Told s a m) {r : StrandReach} {acts : List ActId} {i : Na
     · cases ok
       exact h.emit y (reads_quiet _ _)
 
-theorem reduceAll {r : StrandReach} {acts : List ActId} :
-    ∀ {cells : List Cell} {m n : Machine P} {i : Nat}, Told s a m → reduceCells m y r acts i cells = .ok n →
-      Told s a n
-  | [], _, _, _, h, ok => by cases ok; exact h
-  | cl :: cs, m, n, i, h, ok => by
-    rw [reduceCells] at ok
-    split at ok <;> try contradiction
-    rename_i _ first
-    exact reduceAll (h.reduceOne first) ok
+theorem reduceAll {r : StrandReach} {acts : List ActId} {cells : List Cell} {m n : Machine P} {i : Nat}
+    (h : Told s a m) (ok : reduceCells m y r acts i cells = .ok n) : Told s a n :=
+  reduceCells_keeps (R := Told s a) ok
+    (fun ks reads => h.emit y fun k hk => by
+      obtain ⟨_, _, _, rfl⟩ := reads k hk
+      rfl)
+    (fun _ _ _ _ g first => g.reduceOne first)
 
 theorem results {r : StrandReach} :
     ∀ {ids : List StrandId} {m n : Machine P}, Told s a m → joinResults m y r ids = .ok n → Told s a n

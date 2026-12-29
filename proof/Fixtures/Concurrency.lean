@@ -34,7 +34,8 @@ partial def renderOwned : Owned → String
   | .keyed entries => "keys[" ++ renderEntries entries ++ "]"
 
 partial def renderEntries : Sparse → String
-  | .nil numbers => if numbers then "numbers" else ""
+  | .nil (.map numbers) => if numbers then "numbers" else ""
+  | .nil (.filled w) => "else " ++ renderParts w.parts
   | .cell gap ps rest => s!"{gap}({renderParts ps})" ++ renderEntries rest
 
 /-- An aggregate's parts written out. -/
@@ -154,7 +155,7 @@ def pathJudges (separated : List (Path' × Path') := []) (identities : List Stri
     separateWith := fun _ => sep, steps := fun _ => holdingSteps,
     basis := fun p q => !(p.isPrefixOf q || q.isPrefixOf p),
     identity := fun _ row => identities.contains row,
-    body := fun _ => [], callees := [], next := fun _ => [], oneWord := fun _ => false, nodes := [],
+    body := fun _ _ => [], callees := [], next := fun _ => [], oneWord := fun _ => false, nodes := [],
     holdsHandle := fun _ => false }
 
 /-- A write of a path. -/
@@ -171,19 +172,36 @@ passes the referent on to `mark`. -/
 def markingJudges (reached : Bool) (second : String := "k") : Judges Path' :=
   { (pathJudges) with
     body := fun
-      | "mark" => [.measureRead reached, .oldRead true, .mark "k" true]
-      | "forward" => [.call "mark"]
-      | "both" => [.mark second true, .call "mark"]
-      | _ => [.other],
-    callees := ["mark", "forward", "both"] }
+      | "mark", "p" => [.measureRead reached, .oldRead true, .mark "k" true]
+      | "forward", "p" => [.call "mark" "p"]
+      | "both", "p" => [.mark second true, .call "mark" "p"]
+      | "swapped", "p" => [.call "swapped" "q"]
+      | "swapped", "q" => [.mark "k" true]
+      | "empty", "p" => []
+      | "alsoEmpty", "p" => [.call "empty" "p", .mark "k" true]
+      | "alsoCycle", "p" => [.mark "k" true, .call "alsoCycle" "p"]
+      | "missing", "p" => [.mark "k" true, .call "absent" "p"]
+      | "absent", "p" => [.mark "k" true]
+      | "cycle", "p" => [.call "cycle" "p"]
+      | _, _ => [.other],
+    callees := [("mark", "p"), ("forward", "p"), ("both", "p"), ("swapped", "p"), ("swapped", "q"), ("cycle", "p"),
+      ("empty", "p"), ("alsoEmpty", "p"), ("alsoCycle", "p"), ("missing", "p")] }
 
 /-- An iteration that passes the one cell to `callee`. -/
 def callsOn (callee : String) : Member Path' :=
-  { accesses := [{ use := .cellRead 0 true, place := some ["C"] }, { use := .callWrite 0 callee, place := some ["C"] }] }
+  { accesses := [{ use := .cellRead 0 true, place := some ["C"] }, { use := .callWrite 0 callee "p", place := some ["C"] }] }
 
 #guard (markingJudges false).loopPermits (callsOn "mark")
 #guard (markingJudges false).loopPermits (callsOn "forward")
 #guard (markingJudges false).loopPermits (callsOn "both")
+-- A function that passes one reference on to itself as its other parameter
+-- comes back to no parameter; one that passes it on as the same one does.
+#guard (markingJudges false).loopPermits (callsOn "swapped")
+#guard !(markingJudges false).loopPermits (callsOn "cycle")
+#guard !(markingJudges false).loopPermits (callsOn "empty")
+#guard (markingJudges false).loopPermits (callsOn "alsoEmpty")
+#guard !(markingJudges false).loopPermits (callsOn "alsoCycle")
+#guard !(markingJudges false).loopPermits (callsOn "missing")
 -- A write that may change the measure read, and two marks of one cell.
 #guard !(markingJudges true).loopPermits (callsOn "mark")
 #guard !(markingJudges true).loopPermits (callsOn "forward")
@@ -880,7 +898,7 @@ def closeInStatement : Script := ⟨[[
   fun a => .finish (.create .shared Owned.handles (u8 7) (v a "t") (0, 2)),
   fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o {} (0, 3))),
   fun a => .read (v a "s") (handleOf fun o => .finish (.close (v a "t") ⟨.state o, [0]⟩ (0, 4))),
-  fun a => .read (v a "s") (handleOf fun o => .read ⟨.state o, [0]⟩ fun x =>
+  fun a => .read (v a "s") (handleOf fun o => .read ⟨.state o, [0, 0]⟩ fun x =>
     .write (v a "seen") x (.finish (.atomicEnd (0, 5)))),
   fun a => exitWith (v a "seen")
 ]]⟩

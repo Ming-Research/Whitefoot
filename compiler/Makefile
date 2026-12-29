@@ -115,8 +115,6 @@ COMPLETION_RUNTIME_SOURCES := \
 	$(COMPLETION_DIR)/bridge.c \
 	$(COMPLETION_DIR)/stop_signals.c \
 	$(COMPLETION_DIR)/linux_io_uring.c \
-	$(COMPLETION_DIR)/fork_capsule.c \
-	$(COMPLETION_DIR)/snapshot_export.c \
 	src/backend/keyed_table.c
 # ordinary_values.c's map reserve release calls the keyed tables' unit.
 COMPLETION_SOURCES := $(COMPLETION_RUNTIME_SOURCES) \
@@ -289,7 +287,7 @@ $(COMPLETION_TMP)/$(1): $(patsubst src/backend/%.ll,$(COMPLETION_TMP)/objects/$(
 	$$(CC) $(3) $$^ -o "$$@"
 $(COMPLETION_TMP)/objects/$(1)/%.o: src/backend/%.c $(COMPLETION_HEADERS) Makefile $(COMPLETION_CONFIG)
 	@mkdir -p "$$(dir $$@)"
-	$$(CC) $(3) $$(if $$(filter %/fork_capsule.c %/snapshot_export.c,$$<),-fno-builtin -fno-stack-protector -fno-sanitize=all,) -c "$$<" -o "$$@"
+	$$(CC) $(3) -c "$$<" -o "$$@"
 $(COMPLETION_TMP)/objects/$(1)/%_ir.o: src/backend/%.ll Makefile $(COMPLETION_CONFIG)
 	@mkdir -p "$$(dir $$@)"
 	$$(LLVM_CC) $(filter-out -std=c11 -pthread -D%,$(3)) -Wno-override-module -Wno-unused-command-line-argument -x ir -c "$$<" -o "$$@"
@@ -307,42 +305,6 @@ COMPLETION_NATIVE_SOURCES := $(SCHED_SOURCES) $(COMPLETION_DIR)/runtime.c \
     $(COMPLETION_DIR)/native_adapter_probe.c
 $(eval $(call completion-image,linux-native-probe,$(COMPLETION_NATIVE_SOURCES),$(COMPLETION_BASE_CFLAGS)))
 
-# The first fork witness is a fixed native encoder, not a WF callback. Include
-# the actual compute core in the test to hold a real lane wait mutex, as the
-# scheduler probes do; do not also link a second core. Keep child code free of
-# compiler-inserted libc calls and stack-canary TLS. No sanitizer runtime is
-# admitted to the post-fork closure. Each hook image protects a named control.
-ifeq ($(shell uname -s),Linux)
-FORK_CAPSULE_SOURCES := $(SCHED_DIR)/entry.c $(SCHED_DIR)/prim_host.c \
-    $(COMPLETION_DIR)/runtime.c $(COMPLETION_DIR)/wait_host.c \
-    $(COMPLETION_DIR)/linux_io_uring.c $(COMPLETION_DIR)/fork_capsule.c \
-    $(COMPLETION_DIR)/fork_capsule_test.c
-FORK_CAPSULE_CFLAGS := $(COMPLETION_BASE_CFLAGS) -fno-builtin -fno-stack-protector
-FORK_CAPSULE_IMAGES := fork-capsule fork-capsule-no-advice fork-capsule-close-loop fork-capsule-advice-failure
-$(eval $(call completion-image,fork-capsule,$(FORK_CAPSULE_SOURCES),$(FORK_CAPSULE_CFLAGS)))
-$(eval $(call completion-image,fork-capsule-no-advice,$(FORK_CAPSULE_SOURCES),$(FORK_CAPSULE_CFLAGS) -DWF_LINUX_IO_URING_TEST_SKIP_DONTFORK))
-$(eval $(call completion-image,fork-capsule-close-loop,$(FORK_CAPSULE_SOURCES),$(FORK_CAPSULE_CFLAGS) -DWF_FORK_CAPSULE_TEST_NO_CLOSE_RANGE))
-$(eval $(call completion-image,fork-capsule-advice-failure,$(FORK_CAPSULE_SOURCES),$(FORK_CAPSULE_CFLAGS) -DWF_LINUX_IO_URING_MADVISE=wf_fork_test_madvise))
-$(foreach image,$(FORK_CAPSULE_IMAGES),$(COMPLETION_TMP)/objects/$(image)/completion/fork_capsule_test.o): $(SCHED_DIR)/core.c
-# The source-export collector uses the already-built ordinary runtime objects;
-# only its independent wire-format oracle is an additional translation unit.
-SNAPSHOT_EXPORT_TEST_OBJECTS := \
-	$(patsubst src/backend/%.c,$(COMPLETION_TMP)/objects/bridge-default-probe/%.o,$(COMPLETION_RUNTIME_SOURCES)) \
-	$(COMPLETION_TMP)/objects/bridge-default-probe/completion/snapshot_export_test.o
-$(COMPLETION_TMP)/snapshot-export: $(SNAPSHOT_EXPORT_TEST_OBJECTS)
-	$(CC) $(COMPLETION_BASE_CFLAGS) $^ -o "$@"
-SNAPSHOT_IMAGES := $(FORK_CAPSULE_IMAGES) snapshot-export
-completion-fork-capsule-test: $(addprefix $(COMPLETION_TMP)/,$(SNAPSHOT_IMAGES))
-	@set -e; for image in $(SNAPSHOT_IMAGES); do \
-		echo "== $$image =="; \
-		status=0; $(NO_CORE_DUMPS) "$(COMPLETION_TMP)/$$image" || status=$$?; \
-		if [ $$status -eq 77 ] && [ "$(REQUIRE_NATIVE)" != 1 ]; then \
-			echo "fork capsule: unavailable (not qualification evidence)"; \
-		else test $$status -eq 0 || exit $$status; fi; \
-	done
-else
-completion-fork-capsule-test:
-endif
 
 $(eval $(call completion-image,harness,$(COMPLETION_SOURCES),$(COMPLETION_HARNESS_CFLAGS)))
 $(eval $(call completion-image,bridge-default-probe,$(COMPLETION_DEFAULT_ROUTE_SOURCES),$(COMPLETION_BASE_CFLAGS)))
@@ -353,7 +315,7 @@ $(eval $(call completion-image,core-read-probe-sanitize,$(COMPLETION_CORE_READ_S
 $(eval $(call completion-image,harness-tsan,$(COMPLETION_SOURCES),$(COMPLETION_TSAN_FLAGS) $(COMPLETION_DEFINES) $(COMPLETION_HARNESS_DEFINES)))
 $(eval $(call completion-image,bridge-default-probe-tsan,$(COMPLETION_DEFAULT_ROUTE_SOURCES),$(COMPLETION_TSAN_FLAGS)))
 
-completion-test: $(COMPLETION_TMP)/harness completion-core-read-test completion-default-route-test sched-smoke sched-deque-test sched-policy-test floor-test concurrent-map-test shared-object-test shared-take-witness decision-cell-test cancel-test driver-service-test driver-service-native-test driver-count-test completion-native-test completion-fork-capsule-test
+completion-test: $(COMPLETION_TMP)/harness completion-core-read-test completion-default-route-test sched-smoke sched-deque-test sched-policy-test floor-test concurrent-map-test shared-object-test shared-take-witness decision-cell-test cancel-test driver-service-test driver-service-native-test driver-count-test completion-native-test
 	@mkdir -p "$(COMPLETION_TMP)"
 	$(NO_CORE_DUMPS) $(NATIVE_REQUIREMENT) WF_IO_HELPERS=1 "$(COMPLETION_TMP)/harness" "$(COMPLETION_TMP)" all
 	$(NO_CORE_DUMPS) $(NATIVE_REQUIREMENT) WF_IO_HELPERS=0 "$(COMPLETION_TMP)/harness" "$(COMPLETION_TMP)" bridge
@@ -793,27 +755,34 @@ $(eval $(call driver-service-native-image,driver-service-native-tsan,bridge-defa
 # diagnostic. A watchdog, unavailable ring or sanitizer error is not evidence
 # that omitting replacement progress trips the terminal-publication assertion.
 define driver-service-native-run
-	$(NO_CORE_DUMPS) status=0; env -u WF_IO_NO_NATIVE_RING $(NATIVE_REQUIREMENT) WF_IO_HELPERS=0 $(2) "$(COMPLETION_TMP)/$(1)" || status=$$?; \
+	$(NO_CORE_DUMPS) status=0; env -u WF_IO_NO_NATIVE_RING $(NATIVE_REQUIREMENT) WF_IO_HELPERS=0 $(2) "$(COMPLETION_TMP)/$(1)" $(3) || status=$$?; \
 		if [ $$status -eq 77 ] && [ "$(REQUIRE_NATIVE)" != 1 ] && [ "$${WF_REQUIRE_LINUX_IO_URING:-0}" != 1 ]; then \
 			echo "driver service io_uring: unavailable on this host (not native evidence)"; \
 		else exit $$status; fi
 endef
-.PHONY: driver-service-native-test driver-service-native-sanitize driver-service-native-tsan
-driver-service-native-test: $(COMPLETION_TMP)/driver-service-native-test $(COMPLETION_TMP)/driver-service-native-no-reap
-	@$(call driver-service-native-run,driver-service-native-test,)
-	@$(NO_CORE_DUMPS) status=0; env -u WF_IO_NO_NATIVE_RING $(NATIVE_REQUIREMENT) WF_IO_HELPERS=0 \
-		"$(COMPLETION_TMP)/driver-service-native-no-reap" > "$(COMPLETION_TMP)/driver-service-native-no-reap.out" 2> "$(COMPLETION_TMP)/driver-service-native-no-reap.err" || status=$$?; \
+define driver-service-native-control
+	$(NO_CORE_DUMPS) status=0; env -u WF_IO_NO_NATIVE_RING $(NATIVE_REQUIREMENT) WF_IO_HELPERS=0 \
+		"$(COMPLETION_TMP)/driver-service-native-no-reap" $(1) > "$(COMPLETION_TMP)/driver-service-native-no-reap.out" 2> "$(COMPLETION_TMP)/driver-service-native-no-reap.err" || status=$$?; \
 		if [ $$status -eq 77 ] && [ "$(REQUIRE_NATIVE)" != 1 ] && [ "$${WF_REQUIRE_LINUX_IO_URING:-0}" != 1 ]; then \
 			cat "$(COMPLETION_TMP)/driver-service-native-no-reap.err"; \
 		else \
 			cat "$(COMPLETION_TMP)/driver-service-native-no-reap.err"; \
 			test $$status = 1 && test ! -s "$(COMPLETION_TMP)/driver-service-native-no-reap.out" && \
-			grep -Ex 'driver-service-native-test:[0-9]+: wf_bridge_record_state\(record\) == WF_COMPLETION_DONE' "$(COMPLETION_TMP)/driver-service-native-no-reap.err" > /dev/null; \
+			grep -Ex 'driver-service-native-test:[0-9]+: $(2)' "$(COMPLETION_TMP)/driver-service-native-no-reap.err" > /dev/null; \
 		fi
+endef
+.PHONY: driver-service-native-test driver-service-native-sanitize driver-service-native-tsan
+driver-service-native-test: $(COMPLETION_TMP)/driver-service-native-test $(COMPLETION_TMP)/driver-service-native-no-reap
+	@$(call driver-service-native-run,driver-service-native-test,)
+	@$(call driver-service-native-run,driver-service-native-test,,ready-at-takeover)
+	@$(call driver-service-native-control,,wf_bridge_record_state\(record\) == WF_COMPLETION_DONE)
+	@$(call driver-service-native-control,ready-at-takeover,takeover_state == WF_COMPLETION_DONE)
 driver-service-native-sanitize: $(COMPLETION_TMP)/driver-service-native-sanitize
 	@$(call driver-service-native-run,driver-service-native-sanitize,ASAN_OPTIONS=detect_leaks=0)
+	@$(call driver-service-native-run,driver-service-native-sanitize,ASAN_OPTIONS=detect_leaks=0,ready-at-takeover)
 driver-service-native-tsan: $(COMPLETION_TMP)/driver-service-native-tsan
 	@$(call driver-service-native-run,driver-service-native-tsan,TSAN_OPTIONS=halt_on_error=1)
+	@$(call driver-service-native-run,driver-service-native-tsan,TSAN_OPTIONS=halt_on_error=1,ready-at-takeover)
 driver-service-sanitize: driver-service-native-sanitize
 driver-service-tsan: driver-service-native-tsan
 
@@ -876,8 +845,7 @@ COMPLETION_TEST_IMAGES = $(COMPLETION_TMP)/harness $(COMPLETION_TMP)/core-read-p
 	$(COMPLETION_TMP)/driver-service-native-test $(COMPLETION_TMP)/driver-service-native-no-reap \
 	$(if $(filter Linux,$(shell uname -s)),$(COMPLETION_TMP)/driver-count-test) \
 	$(if $(filter Linux,$(shell uname -s)),$(COMPLETION_TMP)/cpu-affinity-probe) \
-	$(if $(filter Linux,$(shell uname -s)),$(COMPLETION_TMP)/linux-native-probe) \
-	$(addprefix $(COMPLETION_TMP)/,$(FORK_CAPSULE_IMAGES))
+	$(if $(filter Linux,$(shell uname -s)),$(COMPLETION_TMP)/linux-native-probe)
 completion-test-images: $(COMPLETION_TEST_IMAGES)
 
 # Manual calibration, never a correctness or automatic performance input.
@@ -1128,7 +1096,7 @@ completion-windows-wine:
 # Their dated evidence and reproduction revision remain in the investigation.
 .PHONY: concurrent-map-test-sanitized concurrent-map-test-tsan
 .PHONY: check _check static _static build test-build test-build-unit test-build-corpus format lint test _test test-unit test-corpus \
-	docs completion-test completion-test-images completion-native-test completion-fork-capsule-test concurrent-map-test shared-object-test decision-cell-test \
+	docs completion-test completion-test-images completion-native-test concurrent-map-test shared-object-test decision-cell-test \
 	completion-core-read-test \
 	completion-tsan \
 	completion-sanitize \

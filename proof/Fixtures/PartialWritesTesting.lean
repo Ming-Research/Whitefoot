@@ -48,11 +48,11 @@ private structure Loop where
 private def Loop.text (l : Loop) : String :=
   program decls (l.before ++ [s!"  for (i in {l.bounds}) \{"] ++ l.body ++ ["  }", s!"  let e = {l.read};", "  let g = e;"])
 
-/-- What the header of a loop of a function lists. -/
+/-- What the header of a loop of a function lists but the loop's counter. -/
 private def listed (text fn : String) (q : SPos) : Option (List (String × List String)) :=
   (treeOf text).bind fun tree =>
     match SymCode.into (symOf tree) { fn, pos := q, tag := "header" } with
-    | .header _ _ h => some (h.writes.map fun (r, p) => (r, placeText p))
+    | .header _ _ h => some ((h.writes.filter fun w => h.counted.map (·.root) != some w.1).map fun (r, p) => (r, placeText p))
     | _ => none
 
 private def sameLists (got : Option (List (String × List String))) (want : List (String × List String)) : Bool :=
@@ -109,12 +109,12 @@ private def runs : List Loop := [
     body := ["    if flag(slot: &part^[0_u64]) {", "      let z = 0_u64;", "    }"], count := 2, lists := inV, read := "v[1_u64]" },
   { what := "run written by a call whose result is stored", before := [ones, last, "  let k = 0_u64;"]
     body := ["    set k = mark(part: part);"], count := 3, lists := (binderName "k" [2], []) :: inV, read := "v[1_u64]" },
-  -- The code does not know which of two runs this is, so any root may change.
+  -- The states know both runs a branch or a rebinding leaves, so the elements they are of are listed and no other root.
   { what := "one of two runs", before := [ones, "  let k = 3_u64;", "  let part = if k == 3_u64 {", "    give &v[1_u64..3_u64];", "  } else {",
       "    give &v[0_u64..2_u64];", "  }"], body := ["    mark(part: part);"], count := 3
-    lists := [(binderName "v" [0], []), (binderName "k" [1], [])], read := "v[1_u64]" },
+    lists := inV, read := "v[1_u64]" },
   { what := "copy of a run bound again", before := [ones, "  let part = &v[0_u64..2_u64];", "  set part = &v[1_u64..3_u64];", "  let q = part;"]
-    body := ["    mark(part: q);"], count := 4, lists := [(binderName "v" [0], [])], read := "v[1_u64]" }]
+    body := ["    mark(part: q);"], count := 4, lists := inV, read := "v[1_u64]" }]
 
 /-! ## Fields and payloads above a run -/
 

@@ -79,7 +79,7 @@ section ends
 variable {ctl : Control P → Prop} {prm : RowParams} {src : Source} {act : ActId}
   {scope : List (String × String)} {fuel : Nat}
 
-private theorem runBaseEnds {held : Bool} {p : Place} {k : Held → Row P} (hk : ∀ h, Fine ctl (k h)) :
+private theorem runBaseEnds {held : Bool} {p : KeyedPlace} {k : Held → Row P} (hk : ∀ h, Fine ctl (k h)) :
     Fine ctl (withRunBase held p k) := by
   cases held with
   | true => exact .read _ _ hk
@@ -103,16 +103,41 @@ private theorem entriesEnds {k : Place → List Place → Row P} (hk : ∀ q ks,
   simp only [withEntriesLength]
   split <;> first | exact hk _ _ | exact .outside _ (by unfold L6Stuck; decide)
 
+private theorem keyBytesEnds {ps : List Place} {k : Prelude.MapKey → Row P} (hk : ∀ key, Fine ctl (k key)) :
+    Fine ctl (Row.readKeyBytes ps k) := by
+  induction ps generalizing k with
+  | nil => exact hk []
+  | cons p ps ih =>
+    refine .read _ _ fun h => ?_
+    cases h with
+    | owned v =>
+      dsimp only
+      cases Prelude.KeySet.byte (some v) with
+      | some b => exact ih fun key => hk (b :: key)
+      | none => exact .outside _ (by unfold L6Stuck; decide)
+    | ref | range => exact .outside _ (by unfold L6Stuck; decide)
+
+private theorem mapEntriesEnds {p q : KeyedPlace} {k : Held → Row P} (hk : ∀ h, Fine ctl (k h)) :
+    Fine ctl (Row.mapEntries p.borrowed q.borrowed k) := by
+  refine .read _ _ fun h => ?_
+  cases h with
+  | owned v =>
+    dsimp only
+    cases Prelude.KeySet.ofOwned v with
+    | some keys => exact hk _
+    | none => exact .outside _ (by unfold L6Stuck; decide)
+  | ref | range => exact .outside _ (by unfold L6Stuck; decide)
+
 private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : Source) (act : ActId)
     (scope : List (String × String)) (fuel : Nat) :
     (∀ n (k : Held → Row P), (∀ h, Fine ctl (k h)) → Fine ctl (withAtom prm src act scope fuel n k)) ∧
-    (∀ n (k : Place → Row P), (∀ q, Fine ctl (k q)) → Fine ctl (withPlace prm src act scope fuel n k)) ∧
-    (∀ p ss (k : Place → Row P), (∀ q, Fine ctl (k q)) →
+    (∀ n (k : KeyedPlace → Row P), (∀ q, Fine ctl (k q)) → Fine ctl (withPlace prm src act scope fuel n k)) ∧
+    (∀ p ss (k : KeyedPlace → Row P), (∀ q, Fine ctl (k q)) →
       Fine ctl (withSteps prm src act scope fuel p ss k)) ∧
     (∀ r (k : Held → Row P), (∀ h, Fine ctl (k h)) → Fine ctl (withRunOf prm src act scope fuel r k)) ∧
-    (∀ h s ss (k : Place → Row P), (∀ q, Fine ctl (k q)) →
+    (∀ h s ss (k : KeyedPlace → Row P), (∀ q, Fine ctl (k q)) →
       Fine ctl (withRangeStep prm src act scope fuel h s ss k)) ∧
-    (∀ h ss (k : Place → Row P), (∀ q, Fine ctl (k q)) →
+    (∀ h ss (k : KeyedPlace → Row P), (∀ q, Fine ctl (k q)) →
       Fine ctl (withElement prm src act scope fuel h ss k)) := by
   induction fuel with
   | zero =>
@@ -128,16 +153,20 @@ private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : 
       · split
         · exact hk _
         · exact .outside _ (literalValue_error ‹_›)
-      · exact place _ _ fun q => .consume q _ hk
+      · exact place _ _ fun q => .consume q.place _ hk
       · rename_i p _
         cases runBorrow? p with
         | none =>
           dsimp only
-          split
-          · split
-            · exact place _ _ fun _ => .read _ _ (entriesEnds fun q ks => hk (.ref q ks))
-            · exact .outside _ (by unfold L6Stuck; decide)
-          · exact place _ _ fun q => hk (.ref q)
+          cases entriesBorrow? (prm.key src) p with
+          | some ends => exact place _ _ fun q => place _ _ fun s => mapEntriesEnds hk
+          | none =>
+            dsimp only
+            split
+            · split
+              · exact place _ _ fun _ => .read _ _ (entriesEnds fun q ks => hk (.ref q ks))
+              · exact .outside _ (by unfold L6Stuck; decide)
+            · exact place _ _ fun q => hk q.borrowed
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact .outside _ (by unfold L6Stuck; decide)
@@ -166,6 +195,7 @@ private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : 
           | exact element _ _ _ hk
           | exact .outside _ (by unfold L6Stuck; decide)
           | refine RowEnds.read _ _ fun _ => ?_
+          | refine keyBytesEnds fun _ => ?_
           | refine atom _ _ fun _ => ?_
           | split
     · intro r k hk
@@ -216,8 +246,8 @@ private theorem takenEnds {place : Tree} {moves : Bool} {enter : Place → Held 
   unfold takeUpdated
   refine (operandEnds ctl prm src act scope fuel).2.1 _ _ fun q => ?_
   split
-  · exact .consume _ _ (h q)
-  · exact .read _ _ (h q)
+  · exact .consume _ _ (h q.place)
+  · exact .read _ _ (h q.place)
 
 end ends
 
@@ -349,10 +379,10 @@ private theorem update_gives {u : TargetUpdate} {k : Place × List Held → Row 
     cases u.moves with
     | true =>
       simp only [↓reduceIte]
-      exact (hands k).consume q true (rest q)
+      exact (hands k).consume q.place true (rest q.place)
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]
-      exact (hands k).read q (rest q)
+      exact (hands k).read q.place (rest q.place)
   obtain ⟨⟨q, hs⟩, s₁, acc₁, gave, went⟩ := both reach s acc s' evs c hx
   exact ⟨q, hs, s₁, acc₁, ⟨s₁, acc₁, gave⟩, went⟩
 
@@ -366,7 +396,7 @@ private theorem passArgs_ok : ∀ (ps : List (String × PassMode)) (hs : List He
     passArgs ps hs = .ok args →
       args.map (·.1) = ps.map (·.1) ∧ args.map (·.2) = hs ∧
         ∀ (k : Nat) (x : String) (m : PassMode) (h : Held), ps[k]? = some (x, m) → hs[k]? = some h →
-          h.targets.isSome = true → m ≠ .owned
+          h.targets.isSome = true → m ≠ .owned ∧ h.base.isSome = (m == .rangeRef)
   | [], [], args, h => by
     simp [passArgs] at h
     subst h
@@ -379,22 +409,30 @@ private theorem passArgs_ok : ∀ (ps : List (String × PassMode)) (hs : List He
     · cases h
     · rename_i args' rest
       obtain ⟨names, values, modes⟩ := passArgs_ok ps hs args' rest
-      have later : (m = .owned → v.targets.isSome = false) →
+      have later : (v.targets.isSome = true → m ≠ .owned ∧ v.base.isSome = (m == .rangeRef)) →
           ∀ (k : Nat) (y : String) (m' : PassMode) (w : Held), ((x, m) :: ps)[k]? = some (y, m') →
-            (v :: hs)[k]? = some w → w.targets.isSome = true → m' ≠ .owned := by
-        intro first k y m' w hk hw ht owned
+            (v :: hs)[k]? = some w → w.targets.isSome = true → m' ≠ .owned ∧ w.base.isSome = (m' == .rangeRef) := by
+        intro first k y m' w hk hw ht
         cases k with
         | zero =>
           simp only [List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at hk hw
-          rw [← hw, first (hk.2.trans owned)] at ht
-          cases ht
+          rw [← hw, ← hk.2]
+          exact first (hw.symm ▸ ht)
         | succ k =>
           simp only [List.getElem?_cons_succ] at hk hw
-          exact modes k y m' w hk hw ht owned
+          exact modes k y m' w hk hw ht
       split at h <;> cases h
-      · exact ⟨by simp [names], by simp [values], later fun _ => rfl⟩
-      · exact ⟨by simp [names], by simp [values], later fun e => by cases e⟩
-      · exact ⟨by simp [names], by simp [values], later fun e => by cases e⟩
+      · exact ⟨by simp [names], by simp [values], later fun ht => by cases ht⟩
+      · exact ⟨by simp [names], by simp [values], later fun _ => ⟨by decide, rfl⟩⟩
+      · exact ⟨by simp [names], by simp [values], later fun _ => ⟨by decide, rfl⟩⟩
+
+/-- The executed target's mode at the argument's position, including
+the leading old value when the construct row performs an update. -/
+theorem passArgs_mode {ps : List (String × PassMode)} {hs : List Held} {args : List (String × Held)}
+    (pass : passArgs ps hs = .ok args) {k : Nat} {x : String} {m : PassMode} {v : Held}
+    (param : ps[k]? = some (x, m)) (actual : hs[k]? = some v) (ref : v.targets.isSome = true) :
+    v.base.isSome = (m == .rangeRef) :=
+  ((passArgs_ok ps hs args pass).2.2 k x m v param actual ref).2
 
 /-- What a call binds (`boundArgs`) holds the reference arguments its site
 resolves, each at its parameter and once more at the parameter's entry
@@ -448,7 +486,7 @@ private theorem passed_refArgs {prog : Prog T K} {places : CodePath → List Pla
     rfl
   show p.name ∈ (ps.filter (·.2 != .owned)).map (·.1)
   exact List.mem_map.mpr ⟨(p.name, p.mode),
-    List.mem_filter.mpr ⟨List.mem_of_getElem? param, bne_iff_ne.mpr (modes k _ _ h param at_ ht)⟩, rfl⟩
+    List.mem_filter.mpr ⟨List.mem_of_getElem? param, bne_iff_ne.mpr (modes k _ _ h param at_ ht).1⟩, rfl⟩
 
 /-- The binding of a parameter holds the argument at its ordinal. -/
 private theorem passed_lookup (rest : List (String × Held)) (x : String) :
@@ -571,10 +609,12 @@ theorem targetUpdateRow_supplied {u : TargetUpdate} {entry : SourcePt} (kind : u
       (targetUpdateRow mk prm src act scope fuel u (some next)) :=
   takenEnds fun _ _ => atomsEnds fun _ => enterTarget_supplied kind enters plain one
 
-/-- A starting call of a supplied function starts a context at the callee; a
-whole statement's start carries the release its result types derive. -/
+/-- A starting call of a supplied function starts a context at the callee: one
+with a destination is of a callee with one result, and a whole statement's
+start carries the release its result types derive. -/
 theorem startTargetRow_supplied {entry : SourcePt} {dest : Option Place} (kind : t.kind = .supplied entry)
     (enters : r.entry site.callee = some (mk entry [])) (starts : site.starts = true)
+    (one : dest.isSome = true → callee.boundary.results.length = 1)
     (release : t.release = resultListWalk (r.states site.callee 0).tc callee.boundary.results) :
     RowEnds (sourceCallEnds r callee site) (fun why => ¬ L6Stuck why)
       (startTargetRow mk prm src act scope fuel t as dest (some next)) := by
@@ -584,7 +624,7 @@ theorem startTargetRow_supplied {entry : SourcePt} {dest : Option Place} (kind :
   split
   · exact .outside _ (by unfold L6Stuck; decide)
   · simp only [kind]
-    exact .finish _ ⟨mk entry [], args, enters, Or.inr ⟨starts, dest, next, _, rfl, by rw [release]⟩⟩
+    exact .finish _ ⟨mk entry [], args, enters, Or.inr ⟨starts, dest, next, _, rfl, one, by rw [release]⟩⟩
 
 /-- A host call ends in a call of the host function its callee is, or in the
 end of the execution by one. -/
@@ -675,10 +715,11 @@ theorem startTargetRow_realizes {entry : SourcePt} {dest : Option Place}
     (inside : i ≠ b.normalExit) (before : i ≠ b.returnSink) (node : b.node i = .call site n)
     (known : prog.fn? site.callee = some callee) (host : callee.host = false) (kind : t.kind = .supplied entry)
     (enters : r.entry site.callee = some (mk entry [])) (starts : site.starts = true)
+    (one : dest.isSome = true → callee.boundary.results.length = 1)
     (release : t.release = resultListWalk (r.states site.callee 0).tc callee.boundary.results) :
     NodeRealized c prog r f b pt act i :=
   nodeRealized_sourceCall inside before node known host
-    (by rw [row]; exact startTargetRow_supplied kind enters starts release)
+    (by rw [row]; exact startTargetRow_supplied kind enters starts one release)
 
 /-- The host call's row meets the call case of `NodeRealized`. -/
 theorem targetRow_realizes_host {fn : HostFn} {writes : List String} {ends : Bool}

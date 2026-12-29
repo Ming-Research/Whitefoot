@@ -165,7 +165,7 @@ theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x) (m
             cases fs with
             | nil => exact .inr (.inr ⟨f, store, evs, _, frames, hm, hp, row, rfl⟩)
             | cons g gs =>
-              refine quiet _ _ (ReplaySteps.tail_strands raw) here hid ?_
+              refine quiet _ _ (Strands.tail_strands raw) here hid ?_
               rw [frames]
               rfl
           | start entry args dest p walk =>

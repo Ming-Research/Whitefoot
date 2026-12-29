@@ -19,13 +19,13 @@ use crate::{
 use super::super::super::model::{
     CheckedBooleanOperation, CheckedConversionMode, CheckedExpression, CheckedFloatOperation,
     CheckedIntegerArgument, CheckedIntegerArgumentSource, CheckedIntegerErrorClass,
-    CheckedIntegerOperation, CheckedMeasure, CheckedMode, CheckedNumericType, CheckedType,
+    CheckedIntegerOperation, CheckedMode, CheckedNumericType, CheckedType,
 };
 use super::super::{
     CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, PreludeType, TypedExpression,
 };
 
-/// [OP-1] the conversion mode a named conversion call spells.
+/// [OP-7] the conversion mode a named conversion call spells.
 pub(in crate::semantic::check) fn conversion_mode(spelling: &str) -> Option<CheckedConversionMode> {
     Some(match spelling {
         "cvt" => CheckedConversionMode::Exact,
@@ -37,12 +37,12 @@ pub(in crate::semantic::check) fn conversion_mode(spelling: &str) -> Option<Chec
     })
 }
 
-/// [OP-1] the float row a named call spells.
+/// [OP-7] the float row a named call spells.
 pub(in crate::semantic) fn named_float_operation(spelling: &str) -> Option<CheckedFloatOperation> {
     floating::float_operation(spelling)
 }
 
-/// [OP-1] the integer row a named call spells; the infix spellings are
+/// [OP-7] the integer row a named call spells; the infix spellings are
 /// `DeclarationInventory::infix_operation`'s.
 pub(in crate::semantic::check) fn named_integer_operation(
     spelling: &str,
@@ -157,7 +157,7 @@ impl<'unit> Checker<'_, 'unit> {
             return self
                 .check_boolean_operation(context, node, operation, &atoms, bindings, loop_depth);
         }
-        // [OP-1] v0.60's table carries no reader, view, or acquiring row: a
+        // [OP-17] v0.60's table carries no reader, view, or acquiring row: a
         // measure is a place form [OP-15], a range reference is a
         // `borrow_expr` [REF-4], and every construction is a [PRE-1] function
         // [OP-13], so those twelve spellings are ordinary identifiers and
@@ -185,7 +185,7 @@ impl<'unit> Checker<'_, 'unit> {
             .is_some()
         {
             return self.types.declarations.issue_node(
-                self.types.declarations.cited(SemanticRule::Gram11, SemanticRule::Gram8),
+                SemanticRule::Gram8,
                 node,
                 SemanticIssueKind::InvalidNamedArguments {
                     callee: spelling.to_owned(),
@@ -203,11 +203,11 @@ impl<'unit> Checker<'_, 'unit> {
         self.check_integer_operation_row(context, node, operation, &atoms, bindings, loop_depth)
     }
 
-    /// [OP-1] one integer row over its operand atoms, whichever spelling
+    /// [OP-7] one integer row over its operand atoms, whichever spelling
     /// selected it.
     ///
     /// The named call and the infix form share this judgment exactly, so the
-    /// two spellings of one operation cannot drift apart: [OP-2]'s
+    /// two spellings of one operation cannot drift apart: [OP-17]'s
     /// operand-derived selection, proof obligation identity, and checked-error
     /// result are decided here once.
     pub(in crate::semantic::check) fn check_integer_operation_row(
@@ -222,18 +222,18 @@ impl<'unit> Checker<'_, 'unit> {
         let operand_count = operation.operand_count();
         if atoms.len() != operand_count {
             return self.types.declarations.issue_node(
-                self.types.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
+                SemanticRule::Op7,
                 node,
                 SemanticIssueKind::invalid_operation(),
             );
         }
         self.types
-            .preflight_value_equality(context, node, operation, atoms, bindings)?;
+            .preflight_value_equality(context, operation, atoms, bindings)?;
         let mut operands = Vec::with_capacity(operand_count);
         for atom in atoms.iter().copied() {
             // An `infix_tail` operand is always an `atom`; a `clause_expr`
             // operand may also be a `call`, which is how a measure term
-            // reaches a contract clause [MSR-5].
+            // reaches a contract clause [REL-2].
             let checked = self.check_written_operand(
                 context,
                 atom,
@@ -254,7 +254,7 @@ impl<'unit> Checker<'_, 'unit> {
     /// The written type pair of the conversion and reinterpretation rows.
     ///
     /// [DIAG-1] selects the cited rule by the callee's class rather than by
-    /// the kind of argument problem: a table operation cites what [OP-2]
+    /// the kind of argument problem: a table operation cites what [OP-17]
     /// selects and never FN-2, which belongs to a user-generic call. [TYPE-5]
     /// is what mandates these arguments, so their absence is its violation —
     /// the same reading [`Checker::retained_operation_type_argument`] already
@@ -276,7 +276,7 @@ impl<'unit> Checker<'_, 'unit> {
             .argument_list(node)?
             .ok_or_else(|| {
                 self.types.declarations.issue_value(
-                    self.types.declarations.cited(SemanticRule::Type5, SemanticRule::Op7),
+                    SemanticRule::Op7,
                     node,
                     SemanticIssueKind::invalid_operation(),
                 )
@@ -288,7 +288,7 @@ impl<'unit> Checker<'_, 'unit> {
             .children_with(targs, Production::Targ)?;
         let [source, destination] = arguments.as_slice() else {
             return self.types.declarations.issue_node(
-                self.types.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
+                SemanticRule::Op7,
                 node,
                 SemanticIssueKind::invalid_operation(),
             );
@@ -302,7 +302,7 @@ impl<'unit> Checker<'_, 'unit> {
                 .first_child_with(argument, Production::Type)?
                 .ok_or_else(|| {
                     self.types.declarations.issue_value(
-                        self.types.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
+                        SemanticRule::Op7,
                         node,
                         SemanticIssueKind::invalid_operation(),
                     )
@@ -321,7 +321,7 @@ impl<'unit> Checker<'_, 'unit> {
             }
             let Some(ty) = CheckedNumericType::from_type(ty) else {
                 return self.types.declarations.issue_node(
-                    self.types.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
+                    SemanticRule::Op7,
                     node,
                     SemanticIssueKind::invalid_operation(),
                 );
@@ -333,7 +333,7 @@ impl<'unit> Checker<'_, 'unit> {
             .map_err(|_| SemanticCompilerFailure::InvalidCanonicalTree.into())
     }
 
-    /// [OP-1] one Boolean row over its operand atoms.
+    /// [OP-17] one Boolean row over its operand atoms.
     pub(in crate::semantic::check) fn check_boolean_operation(
         &mut self,
         context: FunctionContext<'_, '_>,
@@ -373,7 +373,7 @@ impl<'unit> Checker<'_, 'unit> {
             .argument_list(node)?
             .ok_or_else(|| {
                 self.types.declarations.issue_value(
-                    self.types.declarations.cited(SemanticRule::Type5, SemanticRule::Op7),
+                    SemanticRule::Op7,
                     node,
                     SemanticIssueKind::invalid_operation(),
                 )
@@ -385,7 +385,7 @@ impl<'unit> Checker<'_, 'unit> {
             .children_with(targs, Production::Targ)?;
         if targs.len() != 1 {
             return self.types.declarations.issue_node(
-                self.types.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
+                SemanticRule::Op7,
                 node,
                 SemanticIssueKind::invalid_operation(),
             );
@@ -397,7 +397,7 @@ impl<'unit> Checker<'_, 'unit> {
             .first_child_with(targs[0], Production::Type)?
             .ok_or_else(|| {
                 self.types.declarations.issue_value(
-                    self.types.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
+                    SemanticRule::Op7,
                     node,
                     SemanticIssueKind::invalid_operation(),
                 )
@@ -421,38 +421,24 @@ impl<'unit> Checker<'_, 'unit> {
     }
 }
 
-/// The [MSR-1] measure one operation spelling names, if it names one.
-///
-/// The four spellings are one operation family over one place [OP-1]; this is
-/// the selection of the row within it and the only place a spelling reaches a
-/// measure.
-pub(in crate::semantic::check) const fn measure_former(spelling: &str) -> Option<CheckedMeasure> {
-    match spelling.as_bytes() {
-        b"len_of" => Some(CheckedMeasure::Length),
-        b"cap_of" => Some(CheckedMeasure::Capacity),
-        b"head_of" => Some(CheckedMeasure::Head),
-        _ => None,
-    }
-}
-
 impl<'unit> DeclarationInventory<'unit> {
     /// [TYPE-5] every table operation outside the closed retained-argument
     /// class carries no written type argument, because its operands supply
-    /// the selected type. [OP-2] a written one is a hard error citing OP-1.
+    /// the selected type. [OP-17] a written one is a hard error citing OP-17.
     pub(in crate::semantic::check) fn reject_written_operation_type_argument(
         &self,
         node: NodeId,
     ) -> Result<(), CheckStop> {
         if self.tree.argument_list(node)?.is_some() {
             return self.issue_node(
-                self.cited(SemanticRule::Op1, SemanticRule::Op7),
+                SemanticRule::Op7,
                 node,
                 SemanticIssueKind::invalid_operation(),
             );
         }
         Ok(())
     }
-    /// The [GRAM-11] half of the old type-argument reader: a table operation
+    /// The [GRAM-8] half of the old type-argument reader: a table operation
     /// takes positional atom operands, never named arguments.
     pub(in crate::semantic::check) fn reject_named_operation_arguments(
         &self,
@@ -465,7 +451,7 @@ impl<'unit> DeclarationInventory<'unit> {
             .is_some()
         {
             return self.issue_node(
-                self.cited(SemanticRule::Gram11, SemanticRule::Gram8),
+                SemanticRule::Gram8,
                 node,
                 SemanticIssueKind::InvalidNamedArguments {
                     callee: spelling.to_owned(),
@@ -485,7 +471,7 @@ impl<'unit> DeclarationInventory<'unit> {
                 return Ok(Vec::new());
             }
             return self.issue_node(
-                self.cited(SemanticRule::Op1, SemanticRule::Op7),
+                SemanticRule::Op7,
                 node,
                 SemanticIssueKind::invalid_operation(),
             );
@@ -520,7 +506,7 @@ impl<'unit> DeclarationInventory<'unit> {
             None => return Ok(()),
         };
         self.issue_node(
-            self.cited(SemanticRule::Op1, SemanticRule::Op7),
+            SemanticRule::Op7,
             at,
             SemanticIssueKind::invalid_operation(),
         )
@@ -577,9 +563,9 @@ impl TypeContext<'_> {
 }
 
 impl<'unit> TypeContext<'unit> {
-    /// The same [OP-1] row judgment over operands the caller has already
+    /// The same [OP-17] row judgment over operands the caller has already
     /// checked. A `clause_expr` side is an `affine_expr` whose operands are
-    /// not all `atom` nodes [MSR-5], so the row's typing is stated once here
+    /// not all `atom` nodes [REL-2], so the row's typing is stated once here
     /// and reached from both the written-atom and the affine paths.
     pub(in crate::semantic::check) fn check_integer_operation_operands(
         &mut self,
@@ -591,7 +577,7 @@ impl<'unit> TypeContext<'unit> {
         let operand_count = operation.operand_count();
         if operands.len() != operand_count {
             return self.declarations.issue_node(
-                self.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
+                SemanticRule::Op7,
                 node,
                 SemanticIssueKind::invalid_operation(),
             );
@@ -600,7 +586,7 @@ impl<'unit> TypeContext<'unit> {
             operation,
             CheckedIntegerOperation::Equal | CheckedIntegerOperation::NotEqual
         ) {
-            self.check_equality_operand_types(context, node, &operands)?;
+            self.check_equality_operand_types(context, &operands)?;
             let operand_type = operands[0].1.expression.ty();
             if !matches!(
                 operand_type,
@@ -641,7 +627,7 @@ impl<'unit> TypeContext<'unit> {
                     )
             })
             .map(|(_, operand)| operand.expression.ty());
-        // [OP-2] the selected type is derived from the operands: the first
+        // [OP-17] the selected type is derived from the operands: the first
         // operand's exact type is it, and every later operand must be
         // exactly the row's argument type for that selection — which for the
         // two-operand arithmetic and comparison rows is the selected type
@@ -735,8 +721,8 @@ impl<'unit> TypeContext<'unit> {
                             _ => SemanticIssueKind::invalid_operation(),
                         };
                         return self.declarations.issue_node(
-                            self.declarations.cited(SemanticRule::Op1, SemanticRule::Op7),
-                            node,
+                            SemanticRule::Op7,
+                            atom,
                             kind,
                         );
                     }

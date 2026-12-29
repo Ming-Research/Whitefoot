@@ -52,7 +52,7 @@ theorem rowOf_all {P : TypeRow → Bool} (all : (table ++ hostTable).all P = tru
 
 /-- Whether a Parts cell gives a type elements. -/
 def PartsCell.hasElements : PartsCell → Bool
-  | .elementsOwned | .elementsReached => true
+  | .elementsOwned | .elementsReached | .entriesReached => true
   | _ => false
 
 /-- Whether a Parts cell gives a type fields, its content or payload fields. -/
@@ -82,6 +82,13 @@ theorem payload_no_handle {inv : Inventory} {t : Ty} (h : (rowOf inv t).parts = 
   rw [h] at all
   simpa [L3.rowHandle] using all
 
+theorem parts_no_handle {inv : Inventory} {t : Ty}
+    (h : ((rowOf inv t).parts.hasFields || (rowOf inv t).parts.hasElements) = true) : L3.rowHandle inv t = false := by
+  have all := rowOf_all (P := fun r => !(r.parts.hasFields || r.parts.hasElements) || !(r.release == .handle))
+    (by decide +kernel) inv t
+  simp only [h, Bool.not_true, Bool.false_or] at all
+  simpa [L3.rowHandle] using all
+
 /-- Two types are compared exactly. -/
 theorem MT.same_iff (a b : MT) : a.same b = true ↔ a = b := by
   cases a with
@@ -101,13 +108,19 @@ variable {I : ChapterInput}
 /-- What the program's records owe the laws: its inventory is the prelude's,
 the hosts' and its own declarations; no enum declares a variant twice, and no
 struct or variant a field [TYPE-6]; and a constant's name holds none of the
-characters the names of a state's symbols have. -/
+characters the names of a state's symbols have. A row leaves in its windows what
+its record's effect row does not write (`RowKeeps`), and changes in them what
+its record lists (`RowChanges`). The setting computes the windows. The
+program supplies `rowOp`, `rowRefs` and the written entries. Agreement with
+the records gives both laws by `row_keeps` and `row_changes` in RowWindows. -/
 structure Lawful (I : ChapterInput) : Prop where
   program : L3.ProgramInventory I.inv
   variantNames : ∀ id d, I.inv.find? id = some d → (d.variants.map (·.name)).Nodup
   fieldNames : ∀ id d, I.inv.find? id = some d →
     (d.fields.map (·.name)).Nodup ∧ ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup
   constNames : ∀ x, (I.consts x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']
+  rowKeeps : RowKeeps I.chapterSetting
+  rowChanges : RowChanges I.chapterSetting
 
 /-! ## Which types have which parts -/
 
@@ -118,11 +131,9 @@ theorem partMode_some {t : Ty} {m : MT} (h : partMode t = some m) : m = .owned t
 
 theorem element_spec {t : Ty} {el : MT} (h : I.element (.owned t) = some el) :
     (rowOf I.inv t).parts.hasElements = true ∧ ∃ e, I.cells.elem t = some e ∧ partMode e = some el := by
-  have h' : (if ((rowOf I.inv t).parts == .entriesOwned ||
-      (if (rowOf I.inv t).parts == .entriesReached then L3.slotType I.inv t else none).isSome) = true
+  have h' : (if ((rowOf I.inv t).parts == .entriesOwned) = true
       then none else (L3.slotType I.inv t).bind partMode) = some el := h
-  by_cases no : ((rowOf I.inv t).parts == .entriesOwned ||
-      (if (rowOf I.inv t).parts == .entriesReached then L3.slotType I.inv t else none).isSome) = true
+  by_cases no : ((rowOf I.inv t).parts == .entriesOwned) = true
   · rw [ite_eq_left no] at h'
     cases h'
   · rw [ite_eq_right no] at h'
@@ -135,7 +146,7 @@ theorem element_spec {t : Ty} {el : MT} (h : I.element (.owned t) = some el) :
     | elementsOwned => rfl
     | elementsReached => rfl
     | entriesOwned => simp at no
-    | entriesReached => simp [he] at no
+    | entriesReached => rfl
     | _ =>
       exfalso
       cases t with
@@ -220,8 +231,84 @@ theorem same_ty (a b : MT) (h : I.chapterSetting.sameTy a b = true) : a = b := (
 
 theorem same_ty_refl (a : MT) : I.chapterSetting.sameTy a a = true := (MT.same_iff a a).2 rfl
 
+theorem referent_no_value (ty u : MT) (w : Owned) (h : I.chapterSetting.referent ty = some u) :
+    I.chapterSetting.typed w ty = false := by
+  cases ty with
+  | owned _ => cases h
+  | _ => rfl
+
 theorem int_no_referent (b : Nat) (s : Bool) :
     I.chapterSetting.referent (I.chapterSetting.int b s) = none := rfl
+
+theorem referent_not_reference (ty u : MT) (h : I.chapterSetting.referent ty = some u) :
+    I.chapterSetting.referent u = none := by
+  cases ty with
+  | ref k => cases k <;> (cases h; rfl)
+  | owned _ => cases h
+  | unread _ => cases h
+
+theorem part_plain (ty el : MT) (part : (∃ f i, I.chapterSetting.field ty f = some (i, el)) ∨
+    (∃ vn f i, I.chapterSetting.payloadField ty vn f = some (i, el)) ∨ I.chapterSetting.element ty = some el) :
+    I.chapterSetting.referent el = none := by
+  suffices is : ∃ t, partMode t = some el by
+    obtain ⟨t, is⟩ := is
+    rw [(partMode_some is).1]
+    rfl
+  cases ty with
+  | owned t =>
+    rcases part with ⟨f, i, h⟩ | ⟨vn, f, i, h⟩ | h
+    · obtain ⟨_, _, _, h⟩ := field_spec h
+      obtain ⟨u, _, h⟩ := Option.bind_eq_some_iff.1 h
+      exact ⟨u, h⟩
+    · obtain ⟨_, _, _, _, _, _, _, h⟩ := payload_spec h
+      obtain ⟨u, _, h⟩ := Option.bind_eq_some_iff.1 h
+      exact ⟨u, h⟩
+    · obtain ⟨_, e, _, h⟩ := element_spec h
+      exact ⟨e, h⟩
+  | ref _ | unread _ =>
+    rcases part with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ | h <;> cases h
+
+theorem int_no_element (b : Nat) (s : Bool) : I.chapterSetting.element (I.chapterSetting.int b s) = none := by
+  have none_ : I.cells.elem (.int b s) = none := by
+    show L3.slotType I.inv (.int b s) = none
+    unfold L3.slotType elementType
+    generalize (rowOf I.inv (.int b s)).parts = parts
+    cases parts <;> rfl
+  show (if _ then none else (I.cells.elem (.int b s)).bind partMode) = none
+  rw [none_]
+  split <;> rfl
+
+theorem int_no_field (b : Nat) (s : Bool) (f : String) :
+    I.chapterSetting.field (I.chapterSetting.int b s) f = none := by
+  show (if (rowOf I.inv (.int b s)).parts == .payloadFieldsOwned then none else none) = none
+  split <;> rfl
+
+theorem entries_no_field (ty el : MT) (f : String) (h : I.chapterSetting.entryElement ty = some el) :
+    I.chapterSetting.field ty f = none := by
+  cases ty with
+  | owned t =>
+    have h : ((if (rowOf I.inv t).parts == .entriesReached then L3.slotType I.inv t else none).map MT.owned) = some el := h
+    show I.field (.owned t) f = none
+    cases eq : I.field (.owned t) f with
+    | none => rfl
+    | some r =>
+      obtain ⟨i, m⟩ := r
+      have fields := (field_spec eq).1
+      by_cases row : ((rowOf I.inv t).parts == .entriesReached) = true
+      · rw [eq_of_beq row] at fields
+        cases fields
+      · rw [ite_eq_right row] at h
+        cases h
+  | _ => rfl
+
+theorem int_no_payload (b : Nat) (s : Bool) (v f : String) :
+    I.chapterSetting.payloadField (I.chapterSetting.int b s) v f = none := rfl
+
+theorem referent_plain (ty u : MT) (h : I.chapterSetting.referent ty = some u) :
+    I.chapterSetting.range ty = none ∧ I.chapterSetting.variants ty = none := by
+  cases ty with
+  | ref r => exact ⟨rfl, rfl⟩
+  | _ => cases h
 
 theorem range_ordered (ty : MT) (lo hi : Int) (h : I.chapterSetting.range ty = some (lo, hi)) : lo ≤ hi := by
   have h' : MT.range ty = some (lo, hi) := h
@@ -338,61 +425,6 @@ theorem steps_payloads (ty : MT) (vn f : String) (i : Nat) (el : MT)
       rw [h']
       rfl
   | _ => cases h'
-
-/-- A value of an enum is one of its variants: its row has payload fields and
-no other part, and the tag is below their number. -/
-theorem variants_law (w : Owned) (ty : MT) (vs : List String) (typed : I.chapterSetting.typed w ty = true)
-    (h : I.chapterSetting.variants ty = some vs) : ∃ hp t ps, w = .agg hp t ps ∧ t < vs.length := by
-  have h' : (I.tagged ty).map (·.map (·.name)) = some vs := h
-  obtain ⟨ws, hws, eq⟩ := Option.map_eq_some_iff.1 h'
-  subst eq
-  cases ty with
-  | owned t =>
-    obtain ⟨parts, id, ts, cs, fs, d, rfl, hd, rfl⟩ := tagged_spec hws
-    have typed' : I.typed w (.owned (.named id ts cs fs)) = true := typed
-    unfold ChapterInput.typed at typed'
-    rw [Bool.and_eq_true] at typed'
-    have fit := typed'.2
-    have fields : (rowOf I.inv (.named id ts cs fs)).parts.hasFields = true := by rw [parts]; rfl
-    cases w with
-    | agg hp tag ps =>
-      refine ⟨hp, tag, ps, rfl, ?_⟩
-      unfold proper at fit
-      simp only [elem_none fields] at fit
-      rw [parts] at fit
-      simp only [beq_self_eq_true, ↓reduceIte, Bool.and_eq_true] at fit
-      obtain ⟨us, hus, _⟩ := (Option.any_eq_true _ _).1 fit.2
-      have lt := (List.getElem?_eq_some_iff.1 hus).1
-      have len : (I.cells.variants (.named id ts cs fs)).length = (d.variantsByTag id).length := by
-        show (L3.payloadTypes I.inv (.named id ts cs fs)).length = _
-        have hd' : I.inv.declOf (.named id ts cs fs) = some d := hd
-        unfold L3.payloadTypes
-        rw [parts, hd']
-        simp
-      rw [List.length_map]
-      omega
-    | handle o =>
-      unfold proper at fit
-      have no : I.cells.handle (.named id ts cs fs) = false := payload_no_handle parts
-      rw [no] at fit
-      cases fit
-    | keyed s => cases fit
-    | int b s z =>
-      unfold proper at fit
-      dsimp only at fit
-      rw [show (Ty.named id ts cs fs == Ty.int b s) = false from rfl] at fit
-      cases fit
-    | float b x =>
-      unfold proper at fit
-      dsimp only at fit
-      rw [show (Ty.named id ts cs fs == Ty.float b) = false from rfl] at fit
-      cases fit
-    | unit =>
-      unfold proper at fit
-      dsimp only at fit
-      rw [show (Ty.named id ts cs fs == Ty.unit) = false from rfl] at fit
-      cases fit
-  | _ => cases hws
 
 theorem element_len (ty el : MT) (h : I.chapterSetting.element ty = some el) :
     I.chapterSetting.hasMeasure ty "len" = true := by

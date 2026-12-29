@@ -25,14 +25,15 @@
 //! under no condition its instance holds with it, and the step owes only that
 //! its written values' own reads are defined [PRF-1].
 //!
-//! - [`recording`] holds each certificate the active checker meets, as
-//!   written, which the unit's contract table keeps for the walk and a
-//!   recording for the compiler's tests.
+//! - [`written`] holds each certificate as written, which the unit's contract
+//!   table keeps for the walk.
 //! - [`rejection`] holds the payloads PRF-1, PRF-2 and REL-6 carry, and each
 //!   condition's repair.
 
+#[cfg(test)]
 pub(crate) mod recording;
 pub(crate) mod rejection;
+pub(crate) mod written;
 
 use super::derive::Outcome as Derived;
 use super::number::Num;
@@ -202,7 +203,7 @@ pub(crate) struct Named {
     pub(crate) arguments: Result<Arguments, FormationFailure>,
     /// The range fact the lexical lookup found: a range requirement of the
     /// function or a range invariant of an enclosing loop header; `Err`
-    /// where the name is found and the new formation formed no fact for it.
+    /// where the name is found and the formation formed no fact for it.
     pub(crate) lexical: Option<Result<(NodePath, Formed<Read>), String>>,
     /// The invariant the type of the first value declares under that name,
     /// over its binder as the parameter 0, or why it is not formed.
@@ -245,8 +246,7 @@ pub(crate) enum Outcome {
     /// The steps hold and the target is not derived with them: the place
     /// that owes the target rejects [REL-6, PAR-3].
     TargetNotDerived(Judged),
-    /// A form the new checker cannot judge yet: a compiler capability gap,
-    /// never a source verdict.
+    /// A form the checker cannot judge yet: a compiler capability gap, never a source verdict.
     Unsupported { stage: Stage, why: String },
 }
 
@@ -929,11 +929,10 @@ fn formation<'r, T>(step: &Step, formed: Result<&'r T, &FormationFailure>) -> Re
         Ok(formed) => Ok(formed),
         Err(FormationFailure::Pending(read)) => Err(pending(step, read)),
         Err(FormationFailure::Refused { node, reason }) => {
-            // This one has no repair of its own yet.
-            let form = (!matches!(reason, Refusal::TooManyNodes)).then(|| Alternative::FormStep {
+            let form = Alternative::FormStep {
                 step: step.spelling.clone(),
                 reason: *reason,
-            });
+            };
             let delete = Alternative::DeleteStep {
                 step: step.spelling.clone(),
             };
@@ -942,7 +941,7 @@ fn formation<'r, T>(step: &Step, formed: Result<&'r T, &FormationFailure>) -> Re
                 step: Some(step.spelling.clone()),
                 condition: Condition::Formation,
                 derivation: None,
-                repair: form.into_iter().chain([delete]).collect(),
+                repair: vec![form, delete],
             }))))
         }
         Err(other) => Err(Fault::Unsupported(format!("the step {} does not form: {other:?}", step.spelling))),

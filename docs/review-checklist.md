@@ -40,7 +40,7 @@ Source: [compiler rules](../AGENTS.md#compiler-rules) and
   safety question that local inspection and cases cannot settle for deeper
   review.
 
-## T. Specification and checks — changes to `spec/kernel-spec.md`, `tests/`, the conformance adapter under `compiler/tests/conformance/` and its wiring in `compiler/tests/corpus.rs`, a Makefile or `.github/`
+## T. Specification and checks — changes to `spec/kernel-spec.md`, `spec/kernel-appendix.md`, `tests/`, the conformance adapter under `compiler/tests/conformance/` and its wiring in `compiler/tests/corpus.rs`, a Makefile or `.github/`
 
 Source: [specification and test integrity](../AGENTS.md#specification-and-test-integrity).
 
@@ -114,8 +114,7 @@ Source: [branch and main boundary](../AGENTS.md#branch-and-main-boundary).
 - [ ] **V4 — Manual.** A change that makes some form pass or fail changes the
   entry of [the manual](manual/README.md) that states that boundary in the same
   change, and the completion report names the entries changed or says the
-  manual does not state the form. A form whose verdict the draft specification
-  would change is not written into the manual before the switch.
+  manual does not state the form.
 
 Existing checks: `git diff --check` for patch whitespace; `make static` for
 repository invariants, the specification's title, change log entries and

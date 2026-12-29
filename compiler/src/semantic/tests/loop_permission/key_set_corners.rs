@@ -2,7 +2,6 @@
 //! another iteration may write, and loops that must keep their permission
 //! beside a set no iteration writes.
 
-use super::super::super::loop_permission::LoopVerdict;
 use super::{only_loop, permission_of};
 
 /// `next_set` reads the set the next iteration writes, and `last_set` one
@@ -89,8 +88,7 @@ fn sets_apart(m: &ConcurrentHashMap<u8>, keys: &KeySet, sets: &Slots<KeySet, 4>,
 }
 "#;
 
-/// The active checker does not relate `last` to the iterations' own elements,
-/// so it denies `outer_alias`, which the new one grants.
+/// `last`, which `outer_alias` selects by, is no element an iteration writes.
 #[test]
 fn a_loop_reads_the_key_set_another_iteration_may_write() {
     let source = format!(
@@ -100,13 +98,13 @@ fn a_loop_reads_the_key_set_another_iteration_may_write() {
     let expected = [
         ("next_set", false),
         ("last_set", false),
-        ("outer_alias", false),
+        ("outer_alias", true),
         ("read_only", true),
         ("sets_apart", true),
     ];
     let verdicts = expected.map(|(name, _)| {
         let verdict = &only_loop(&table, name).verdict;
-        (name, matches!(verdict, LoopVerdict::PermittedEligible))
+        (name, verdict.is_granted())
     });
     assert_eq!(verdicts, expected);
 }
