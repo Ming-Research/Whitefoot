@@ -93,3 +93,26 @@ end Probe.FirstLaunch
 #print axioms Kernel.MemberEntry.Edge.firstAt
 #print axioms Kernel.MemberEntry.installedRead
 #print axioms Kernel.MemberEntry.Edge.noWait
+
+namespace Probe.FirstLaunch
+open Kernel Kernel.MemberEntry
+
+variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+  {env : Env} {permits : HostPermits} {m u b : Machine SourcePt} {s y : StrandId} {k : MemberKey}
+  {child : Strand SourcePt} {f : Frame SourcePt}
+
+theorem hostAtBirth (base : R.TrustedBase permits src env start)
+    (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
+    (lookup : b.strand? y = some child) (frames : child.frames = [f])
+    {fn args dest ps q t events}
+    (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act) b.store
+      (.finish (.host fn args false dest ps q)) t events)
+    {sig ty written targets} (declared : R.declaration src fn = some (sig, ty, written))
+    (selected : hostTargets? (R.setting src) (R.hostArguments src f.point f.act t)
+      (((R.setting src).rowWrites sig.fn).map Prod.fst) = some targets)
+    (places : targets.map Prod.fst = ps)
+    (slots : HostSlots (R.setting src) child (child.reached dest) ty targets t) :
+    ControlReady env (b.afterRow child.id t events) (tick child) f (.host fn args false dest ps q) :=
+  edge.hostAt base lookup frames path declared selected places slots
+
+end Probe.FirstLaunch
