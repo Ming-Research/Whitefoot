@@ -308,3 +308,43 @@ GITHUB_WORKFLOW_REF. The 170-minute window follows the fast workflow's
 own lifetime. No formal proof run enters that count at any age.
 Changing the full workflow wait to 215 minutes leaves that query,
 the limit of 81 fast jobs and the 30-second queue check unchanged.
+
+## Paired rebuild protocol
+
+[Preflight 52532057427](https://github.com/Ming-Research/Whitefoot/actions/runs/52532057427)
+at `2fae994ed3` found no original build for the stopped checkout.
+Use `2a7ec5b1c691debc3fb49bd22cbb7d11f4b7f3fa` cold in both arms,
+with the same candidate scripts and frozen artifact 18149027882,
+proof-times-Linux-65add136592c467b8a5e445a45d8ef9fff3147e7,
+SHA256 `4171a15dda8a3d675803962f0ba4a985f3d261ce863b5e93c6c2dac1d402dd94`.
+This substitutes available scheduling data for the missing historical
+record. Both plans cover the same 368 leaves and 2,930 library modules.
+The independent closure calculation rejected identical and renumbered
+plans. Control and candidate peak work were 9,847.007 and 8,746.893 s,
+total work 78,771.930 and 65,203.164 s, maximum chain 1,243.850 s
+in both, peak four-core estimate 2,461.752 and 2,186.723 s.
+
+Run both on each part's same hosted machine, control first on even
+parts and candidate first on odd ones. Start each with no Lake build,
+the same toolchain and a fresh formal deadline. Join each arm separately.
+Record actual elapsed and occupied job time. Reconstruct each workflow
+by charging common preparation once per job, its own planning, build,
+pack, upload, joined stages and results, taking the latest parallel
+finish for elapsed and summing runner time excluding queues for occupied.
+Report queue effects separately. Exclude the other arm and trial-only
+copies and checks. Incomplete or stopped builds give no timing verdict.
+
+For each runner divide candidate by control summed plain Built seconds
+on their intersection to get r. Let D be control minus candidate maximum
+command seconds. Let U be the larger absolute change in the candidate
+maximum after dividing each duration by its r or the control maximum
+after multiplying by r, plus 0.02 s for two command readings. This tests
+sensitivity to speed changes, without giving a confidence interval.
+Require common work on the deciding hosts and both final checks passing.
+Accept D > U if neither reconstructed total increases. Reject D < −U.
+Otherwise repeat once reversing every order. Require both gains positive
+and their mean above both mean U and half the absolute difference of
+the gains. For each total require mean candidate minus control at most
+half the absolute difference between those two deltas. Report both
+values and any regressions. Unresolved uncertainty or failure to improve
+rules out the redistribution, independently of the deadline fix.
