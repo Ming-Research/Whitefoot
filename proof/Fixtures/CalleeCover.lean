@@ -50,6 +50,7 @@ the premise has it, or at the launch of the member. -/
 inductive When where
   | row
   | launch
+  | bodies
   deriving BEq
 
 /-- What an execution showed: the accesses not covered, and how many steps under a
@@ -89,10 +90,11 @@ def indicesAtWrite (m : Machine SourcePt) (y s : StrandId) (f : Frame SourcePt) 
   | _, _ => []
 
 def judge (c : SiteCode) (when_ : When) (l : Launches) (t : Table) (m m' : Machine SourcePt) (s : StrandId) : Found :=
-  ((called m).filter (·.2.2 == s)).foldl (init := {}) fun found (y, f, _) =>
+  ((called m).filter fun (_, f, strand) =>
+    strand == s && (when_ != .bodies || f.point.callAct?.isNone)).foldl (init := {}) fun found (y, f, _) =>
     let now := (t.next y f.act m s).map fun b =>
       match when_ with
-      | .row => b
+      | .row | .bodies => b
       | .launch => { b with machine := (l.lookup y).getD b.machine }
     let accs := memberStepAccesses m m' y
     let bad := accs.filter fun a => !calleeAccessCovered c m y f now a
@@ -191,9 +193,16 @@ def nestedCalls : Source :=
   mainWith (put ++ onElement "pair" ["  let t = 0_u64;", "  put(s: &t, v: v);", "  put(s: s, v: v);"])
     ["  let x = 0_u64;", "  let y = 0_u64;", "  pair(s: &x, v: 1_u64);", "  pair(s: &y, v: 2_u64);"]
 
+/-- The other operand is outside the callee, through a second parameter. -/
+def externalOperand : Source :=
+  mainWith ["fn plus(p: &u64, q: &u64) -> result: unit writes(p), reads(q) {",
+    "  let old = p^;", "  let next = q^ +wrap old;", "  set p^ = next;", "  return unit;", "}"]
+    ["  let x = 0_u64;", "  let y = 0_u64;", "  let d = 2_u64;",
+     "  plus(p: &x, q: &d);", "  plus(p: &y, q: &d);"]
+
 /-- Programs whose members call without accumulating. -/
 def shown : List (String × Source) := [
-  ("two calls inside a called function", nestedCalls),
+  ("another parameter beside a saved value", externalOperand),
   ("a call that writes an element", elements put (ownElement "put")),
   ("a call through a second function",
     elements (put ++ onElement "pass" ["  put(s: s, v: v);"]) (ownElement "pass")),
@@ -219,10 +228,10 @@ def checkWrapped (label : String) (taken : Bool) (runs : Runs)
   (if members == expected then [] else [s!"{label}: expected isolated calls {expected}, got {members}"]) ++
     check label runs.full ++ calls.flatMap fun (y, _, _, found) => check s!"{label}, alone {y}" found
 
-def problems (what : String) (source : Source) (checkIndex : Bool := false) : List String :=
+def problems (what : String) (source : Source) (checkIndex : Bool := false) (when_ : When := .row) : List String :=
   let c := siteCodeOf (codeOf source)
   (if c.sites.isEmpty then [s!"{what}: no site"] else []) ++
-    (run c .row).flatMap fun (how, taken, runs) =>
+    (run c when_).flatMap fun (how, taken, runs) =>
       let label := s!"{what}, {how}"
       let errors := fun (name : String) (found : Found) => found.wrong.eraseDups.map (s!"{name}: " ++ ·)
       errors label runs.full ++
@@ -242,6 +251,8 @@ def missed (what : String) (source : Source) (when_ : When) : List String :=
 
 #eval show IO Unit from do
   let found := shown.flatMap (fun (what, source) => problems what source) ++
+    missed "call members counted as function bodies" nestedCalls .row ++
+    problems "two calls inside a called function" nestedCalls false .bodies ++
     problems "a callee whose call changes a subscript" changed true ++
     missed "read at the launch" computed .launch
   unless found.isEmpty do throw <| IO.userError ("\n".intercalate found)
