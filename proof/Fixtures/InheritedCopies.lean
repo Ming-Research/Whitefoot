@@ -25,6 +25,18 @@ def nested : Program :=
     watch := [("a", [0], cells [0, 1]), ("s", [1], u64V 11)]
     among := [([2], 1, .loop), ([2, 0, 0], 2, .run)] }
 
+/-- Check the actor's redirection and the starter's entry at the same access. -/
+def hits (starter actor : Strand SourcePt) (cell actual : Place) : Bool :=
+  cell.outsideCopies && cell.redirectBy actor.reach.redirect == actual &&
+    starter.redirect.any fun entry => entry.1.covers cell
+
+theorem hits_excludes_apart {m : Machine SourcePt} {s : StrandId} {starter actor : Strand SourcePt}
+    {cell actual : Place} (look : m.strand? s = some actor) (hit : hits starter actor cell actual = true) :
+    ¬ CallProof.InheritedApart m starter s actual := by
+  simp only [hits, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at hit
+  obtain ⟨⟨plain, eq⟩, entry, mem, covers⟩ := hit
+  exact fun apart => apart actor look cell plain eq.symm entry mem covers
+
 /-- A write of a taken whole-call member that lands in a copy the member does
 not own: whether the redirection of the starter has the cell the write names,
 whether the launch lists the place of the copy, whether it lists the cell, and
@@ -36,7 +48,14 @@ structure Inherited where
   otherListsCell : Bool
   deriving Repr, BEq
 
-def inherited (c : Started SiteCode) (steps : List Turn) (m : Machine SourcePt) : List Inherited :=
+structure Sample where
+  seen : Inherited
+  cell : Place
+  actual : Place
+  viaStarter : Place
+  deriving Repr
+
+def inherited (c : Started SiteCode) (steps : List Turn) (m : Machine SourcePt) : List Sample :=
   steps.flatMap fun t => (stepAccesses t.pre t.post).flatMap fun (s, a) =>
     m.members.filterMap fun (y, k) => do
       guard (a.kind == .write && k.taken && y.isPrefixOf s && isCall c.code m k == some true)
@@ -47,11 +66,18 @@ def inherited (c : Started SiteCode) (steps : List Turn) (m : Machine SourcePt) 
       let cell := t.pre.standsFor a.place
       let other ← m.members.find? fun (_, l) => l.origin == k.origin && l.site == k.site && l.index != k.index
       let lists := fun y k a => checkedWrite c taking.unordered m launch.pre launch.post g y k a
-      return { starterHasCell := cell.outsideCopies && cell.redirectBy actor.reach.redirect == a.place &&
-                 starter.redirect.any fun entry => entry.1.covers cell
-               listsCopy := lists y k a
-               listsCell := lists y k (t.pre.asCell a)
-               otherListsCell := lists other.1 other.2 (t.pre.asCell a) }
+      let seen : Inherited :=
+        { starterHasCell := hits starter actor cell a.place
+          listsCopy := lists y k a
+          listsCell := lists y k (t.pre.asCell a)
+          otherListsCell := lists other.1 other.2 (t.pre.asCell a) }
+      return ⟨seen, cell, a.place, cell.redirectBy starter.reach.redirect⟩
+
+/-- Matching just the original would also accept exchanging the two copies. -/
+def paired (a b : Sample) : Bool :=
+  a.cell == b.cell && a.viaStarter == a.actual && b.viaStarter == b.actual &&
+    !a.actual.overlaps b.actual && a.actual.overlaps a.viaStarter && b.actual.overlaps b.viaStarter &&
+    a.viaStarter != b.actual && b.viaStarter != a.actual
 
 /-- The writes of `inherited` on each schedule. -/
 def observed (p : Program) : Except String (List (List Inherited)) := do
@@ -60,7 +86,10 @@ def observed (p : Program) : Except String (List (List Inherited)) := do
   picks.mapM fun pick => do
     let some steps := traceOf c pick fuel (Machine.start c) | throw "out of steps"
     let some last := steps.getLast? | throw "no step"
-    return inherited c steps last.post
+    let samples := inherited c steps last.post
+    if let [a, b] := samples then
+      unless paired a b do throw (reprStr samples)
+    return samples.map Sample.seen
 
 /-- Each of the two iterations makes one such write. -/
 def expected : List (List Inherited) :=
