@@ -1000,6 +1000,44 @@ theorem savedFailureThroughJoinToTake {f : Frame P} {fs : List (Frame P)} {name 
 
 #print axioms savedFailureThroughJoinToTake
 
+/-- A prefix may stop immediately after the join or before executing its
+continuation. In particular this proof needs neither a return row nor a
+later successful step of the forwarding strand. -/
+theorem savedFailureThroughJoinCompletion {f : Frame P} {fs : List (Frame P)} {name : String}
+    {ids : List StrandId} {next : P} {waited last : Machine P} {waiting afterJoin : List StepSource} {v : Owned}
+    (root : q.root = .binding f.act name) (reach : Reaches c env (Machine.start c) m)
+    (here : m.strand? s = some x) (frames : x.frames = f :: fs) (empty : x.pending = [])
+    (mode : x.mode = .joining ids [] next)
+    (children : ∀ i ∈ ids, ∃ child, m.strand? i = some child ∧ child.member = false ∧ child.resultTo = none)
+    (stored : m.store.get? q = some (.owned v))
+    (values : StartArgsAreValues c) (rows : ∀ u, Reaches c env (Machine.start c) u → RowsStayLocalIn c env u)
+    (wait : Confluence.Path (stepAt c env) m waiting waited) (other : ∀ src ∈ waiting, src ≠ .strand s)
+    (join : stepAt c env waited (.strand s) = some n)
+    (path : Confluence.Path (stepAt c env) n afterJoin last)
+    (before : OnReturnPath c env n afterJoin last (BeforeReturnRow s)) :
+    ResultUntouched c env m (waiting ++ .strand s :: afterJoin) last q ∧
+      last.store.get? q = some (.owned v) ∧ AtSink s x f next last := by
+  obtain ⟨waitAlone, _, finish⟩ := savedFailureAcrossJoin root reach here frames empty mode children values rows wait other
+  obtain ⟨joinAlone, z, found, landed, run, same, pending⟩ := finish n join
+  have waitedReach := reach.trans (reaches_iff_path.mpr ⟨_, wait⟩)
+  have afterWait := (place_kept waitedReach join joinAlone).trans (keptValue reach stored wait waitAlone)
+  have atNext : AtSink s x f next n := by
+    refine ⟨z, found, run, same, by rw [landed, frames]; rfl, ?_⟩
+    intro k mem
+    rw [pending] at mem
+    cases mem
+  have releases : ∀ y, n.strand? s = some y → ∀ p walk, .release p walk ∈ y.pending → p.overlaps q = false := by
+    intro y hy p walk mem
+    cases Option.some.inj (hy.symm.trans found)
+    rw [pending] at mem
+    cases mem
+  obtain ⟨afterAlone, held, endpoint⟩ :=
+    savedFailureAtContinuation root (waitedReach.tail join) atNext afterWait releases values rows path before
+  exact ⟨resultUntouchedAppend wait (.cons _ _ _ _ _ join path) waitAlone
+    ((untouchedCons join path).2 ⟨joinAlone, afterAlone⟩), held, endpoint⟩
+
+#print axioms savedFailureThroughJoinCompletion
+
 /-- Carry the saved value through atomic completion, the edge out of the
 atomic statement and entry to a whole-statement wait. The wait prefix can
 end while the parent is still blocked. -/
