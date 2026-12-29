@@ -2124,6 +2124,7 @@ import Whitefoot.ChapterSettingProof.Values
 import Whitefoot.HostMeetsFit
 import Whitefoot.ChapterSettingProof.Windows
 import Whitefoot.ChapterSettingProof.Bounds
+import Whitefoot.ChapterSettingProof.Measures
 import Whitefoot.ChapterSettingProof.Inside
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.WholeCaseSettings

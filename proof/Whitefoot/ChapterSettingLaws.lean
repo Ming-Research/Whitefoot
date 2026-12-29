@@ -1,4 +1,4 @@
-import Whitefoot.ChapterSettingProof.Bounds
+import Whitefoot.ChapterSettingProof.Measures
 
 /-!
 # Which laws of `StateLaws` the chapters' setting is still to be proved to meet
@@ -139,6 +139,8 @@ theorem chapterMeasureInside : ChapterMeasureInside := fun I _ => ChapterInput.m
 
 theorem chapterProjectionRowSlots : ChapterProjectionRowSlots := fun I _ => ChapterInput.projection_row_slots (I := I)
 
+theorem chapterMeasurePresent : ChapterMeasurePresent := fun I _ => ChapterInput.measure_present (I := I)
+
 /-! ## All of them -/
 
 /-- The chapters' setting meets every law of `StateLaws`, given those still
@@ -150,7 +152,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
     (measureFactsStable : ChapterMeasureFactsStable) (parts : ChapterParts)
     (partReplaced : ChapterPartReplaced)
     (partPresent : ChapterPartPresent) (slotsTyped : ChapterSlotsTyped) (slotInside : ChapterSlotInside)
-    (measurePresent : ChapterMeasurePresent) (equalValues : ChapterEqualValues) :
+    (equalValues : ChapterEqualValues) :
     StateLaws I.chapterSetting where
   theory_sound := (ChapterInput.theory_laws (I := I)).1
   theory_sup := (ChapterInput.theory_laws (I := I)).2.1
@@ -216,7 +218,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
     simp only [Bool.and_eq_true, decide_eq_true_eq] at filtered
     change decide (0 ≤ z ∧ z < (2 : Int) ^ 64) = true
     exact decide_eq_true (by omega)
-  measure_present := measurePresent I L
+  measure_present := chapterMeasurePresent I L
   equal_values := equalValues I L
   same_ty := ChapterInput.same_ty
   same_ty_refl := ChapterInput.same_ty_refl
