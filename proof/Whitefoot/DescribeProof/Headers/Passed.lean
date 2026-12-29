@@ -146,7 +146,7 @@ theorem header_version (laws : StateLaws σ) (derives : State σ → Obligation 
   · obtain ⟨b, counted, rfl⟩ := counter
     obtain ⟨tl, C, _⟩ := reads.counter b counted
     obtain rfl := Option.some.inj (at_.symm.trans C.root)
-    exact .inr (.inr ⟨b.value, tl, nodes _ C.node⟩)
+    exact .inr (.inr ⟨b.value, tl, nodes _ (node?_mem C.node).1⟩)
   rw [reads.roots r fun b counted eq => counter ⟨b, counted, eq⟩] at at_
   cases summed : h.summaries.any (·.1 == r) with
   | true =>
