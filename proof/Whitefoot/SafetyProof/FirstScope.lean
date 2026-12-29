@@ -168,11 +168,9 @@ private theorem member (w : MemberAt) (act : ActId) (c : Control SourcePt) (h : 
     obtain ⟨x, present, rfl⟩ := List.mem_map.mp mem
     obtain ⟨a, n, eq⟩ := h x (List.mem_filter.mp present).1
     change ∃ a n, (w.place act x.1).root = .binding a n
-    unfold MemberAt.place
-    rw [eq]
-    split
-    · exact ⟨_, _, rfl⟩
-    · exact ⟨_, _, eq⟩
+    by_cases own : a = act
+    · exact ⟨w.home act n, n, by simp [MemberAt.place, eq, own]⟩
+    · exact ⟨a, n, by simp [MemberAt.place, eq, own]⟩
 
 private theorem atPoint (c : SiteCode) (rd : ReleaseRoots c.base.params) (pt : SourcePt) (act : ActId) :
     RowFinishes Check (Code.rowAt c pt act) := by
