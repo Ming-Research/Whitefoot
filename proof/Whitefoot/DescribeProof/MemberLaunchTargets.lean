@@ -46,7 +46,10 @@ theorem siteTarget {x : Strand SourcePt} {fs : Frames} (head : x.frames = f :: f
     · rw [eq] at read
       exact absurd ⟨_, _, read, p, hp, root⟩ old
     · exact hv
-  rw [RunLaunches.rowAt_site at_ f.act] at ran
+  have row : (Code.rowAt b f.point f.act : Row SourcePt) =
+      siteRow b.code.base.params b.code.base.source site f.point f.act :=
+    RunLaunches.rowAt_site at_ f.act
+  rw [row] at ran
   unfold siteRow at ran
   split at ran
   · cases ran
