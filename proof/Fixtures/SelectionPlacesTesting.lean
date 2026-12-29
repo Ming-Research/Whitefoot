@@ -40,7 +40,7 @@ private def refs : List (String × Ty) :=
   [("m", mapT), ("from", mapT), ("s", stateT)] ++ ["first", "second", "chosen"].map (·, keysT) ++
     ["es", "more", "before", "fresh", "picked", "again"].map (·, viewT) ++ ["length", "word"].map (·, Ty.u64) ++
     ["slot", "under"].map (·, entryT) ++ [("ks", keysT), ("table", mapT)]
-private def maps : List String := ["m^", "from^", "maps", "s^.users", "s^.other", "table^", "tables^[i]", "tables^[j]", "mapped^", "run^[i]",
+private def maps : List String := ["m^", "from^", "maps", "s^.users", "s^.other", "table^", "tables^[i]", "tables^[j]", "mapped^", "run^[i]", "run^[0_u64]",
   "shelved[i]", "states^[i].users", "states^[j].other"]
 private def sets : List String := ["first^", "second^", "chosen^", "spare", "s^.keys", "s^.rest", "sets^[i]", "sets^[j]", "ks^"]
 
@@ -65,7 +65,7 @@ private def types : List (String × MT) :=
    ("grid^[0_u64]", .owned (Ty.option mapT)), ("shelved", .owned (Ty.prelude "Array" [mapT] [.lit 2])), ("mapped", one mapT),
    ("tables^", .owned (.run false mapT)), ("states", .ref (.run false stateT)), ("grid^.len", .owned Ty.u64),
    ("&grid^.len", one Ty.u64)] ++
-  ["run", "&tables^[0_u64..2_u64]", "&shelved[0_u64..2_u64]"].map (·, .ref (.run false mapT))
+  ["run", "&tables^[0_u64..2_u64]", "&tables^[1_u64..2_u64]", "&shelved[0_u64..2_u64]"].map (·, .ref (.run false mapT))
 
 private def textOf (t : Tree) : String := String.join (t.tokens.map (·.text))
 private def typeOf (x : String) : Option MT := types.lookup x
@@ -452,6 +452,37 @@ private def savedInner : List (List String × List String × String) :=
 #eval OwnFixture.expectEq "a parameter's own length saved beside one below it"
   ([[], within "grid^[0_u64]" "table" (again "table^[first^]")].map fun next =>
     (lacks ["grid", "first"] (round ["let length = &grid^.len;"] next)).isEmpty) [true, false]
+
+/-- Lengths of maps below the elements of a parameter, taken of a part of the run that starts past its
+first element, of a selection that a header or a branch joined, beside one of another parameter, and
+read after a write of an element. Each has its results where the flag is false and true. -/
+private def ways : List (List String × List String × List String) :=
+  let one := ["let picked = &tables^[i][first^];"]
+  let other := "  set picked = &tables^[j][second^];"
+  let both := ["tables", "first", "second", "i", "j", "flag"]
+  [(["tables", "first", "flag"],
+      ["let run = &tables^[1_u64..2_u64];", "let before = &run^[0_u64][first^];", "let length = &before^.len;", "return length^;"], ["2", "2"]),
+   (both, one ++ ["let seen = 0_u64;", "for @each (k in 0_u64..2_u64) {", "  let length = &picked^.len;", "  set seen = length^;",
+      other, "}", "return seen;"], ["1", "1"]),
+   (both, one ++ ["if flag {", other, "}", "let length = &picked^.len;", "return length^;"], ["2", "1"]),
+   ("m" :: both, taken "tables^[i][first^]" ++ ["if flag {", "  let fresh = &m^[second^];", "  set length = &fresh^.len;", "}",
+      "return length^;"], ["2", "1"]),
+   ("maps" :: both, taken "tables^[i][first^]" ++ ["set tables^[j] = move maps;", "return length^;"], ["2", "2"]),
+   ("maps" :: both, taken "tables^[i][first^]" ++ ["set tables^[i] = move maps;", "return 0_u64;"], ["0", "0"])]
+
+#eval OwnFixture.expectEq "lengths below elements reached in other ways"
+  (ways.map fun (names, body, _) => [false, true].map fun flag => judged names body flag)
+  (ways.map fun (_, _, ends) => ends.map (·, []))
+
+-- The entry the parameter's own length counts, and a map below it, joined by the arm: refused, or covered.
+#eval OwnFixture.expectEq "a parameter's own length joined with one below it"
+  (let names := ["grid", "first"]
+   let body := ["let length = &grid^.len;"] ++ within "grid^[0_u64]" "table" (again "table^[first^]" ++ ["return length^;"]) ++
+     ["return length^;"]
+   let fall := ["let length = &grid^.len;", "match grid^[0_u64] {", "  Some(value: table) => {"] ++
+     (again "table^[first^]").map ("    " ++ ·) ++ ["  }", "  None() => {", "  }", "}", "return length^;"]
+   [body, fall].map fun b => ((judged names b).1, !(lacks names b).isEmpty || (judged names b).2.isEmpty))
+  [("2", true), ("2", true)]
 
 /-- The programs above with another number in `length` from its binding on: the state tells it. -/
 private def otherLength (borrow : String) (names : List String) (wrap : List String → List String) : Bool :=
