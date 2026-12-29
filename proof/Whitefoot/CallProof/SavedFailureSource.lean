@@ -485,7 +485,8 @@ theorem startedSavedFailureWait {Ty Q : Type} [DecidableEq Ty]
         Confluence.Path (stepAt c env) m (.strand s :: pre) ready ∧
         ResultUntouched c env m (.strand s :: pre) ready q ∧ ready.store.get? q = some (.owned v) ∧
         RunningFrame c env ready s y { f with children := [], point := { f.point with phase := 9 } } ∧
-        stepAt c env ready (.strand s) = some after ∧ Confluence.Path (stepAt c env) after post last) := by
+        y.frames.tail = st.frames.tail ∧ stepAt c env ready (.strand s) = some after ∧
+        Confluence.Path (stepAt c env) after post last) := by
   obtain ⟨reach, unended, here, empty, mode, fs, frames⟩ := running
   have running : RunningFrame c env m s st f := ⟨reach, unended, here, empty, mode, fs, frames⟩
   have state := (SerialJoins.preserves facts unended).state ⟨reach, .refl _⟩
@@ -507,10 +508,10 @@ theorem startedSavedFailureWait {Ty Q : Type} [DecidableEq Ty]
   · simpa only [Strand.reached_nil straight] using refs
   · rcases savedFailureUntilJoinReturnRow (f := { f with children := [] }) root (reach.tail step)
         there landed pending mode childRecords afterEntry (startedForwardingStartArgsAreValues c) rows path with
-      ⟨untouched, stored⟩ | ⟨pre, post, ready, after, y, labels, prior, untouched, stored, atReady, next, suffix⟩
+      ⟨untouched, stored⟩ | ⟨pre, post, ready, after, y, labels, prior, untouched, stored, atReady, tail, next, suffix⟩
     · exact .inl ⟨(resultUntouchedCons step path).2 ⟨alone, untouched⟩, stored⟩
     · exact .inr ⟨pre, post, ready, after, y, labels, .cons _ _ _ _ _ step prior,
-        (resultUntouchedCons step prior).2 ⟨alone, untouched⟩, stored, atReady, next, suffix⟩
+        (resultUntouchedCons step prior).2 ⟨alone, untouched⟩, stored, atReady, tail, next, suffix⟩
 
 #print axioms startedSavedFailureWait
 
@@ -590,7 +591,7 @@ theorem startedSavedFailureAtomicPrefix {Ty : Type} [DecidableEq Ty]
       ∃ pre post ready after y,
         sources = pre ++ .strand s :: post ∧ Confluence.Path (stepAt c env) saved pre ready ∧
         ResultUntouched c env saved pre ready q ∧ ready.store.get? q = some (.owned v) ∧
-        RunningFrame c env ready s y { f with point := pt 13 } ∧
+        RunningFrame c env ready s y { f with point := pt 13 } ∧ y.frames.tail = st.frames.tail ∧
         stepAt c env ready (.strand s) = some after ∧ Confluence.Path (stepAt c env) after post last := by
   intro params pt place q ends rel ctl run save cut write rows path
   have root : q.root = .binding f.act (hiddenName "ret0" f.point.pos) := by
@@ -616,7 +617,7 @@ theorem startedSavedFailureAtomicPrefix {Ty : Type} [DecidableEq Ty]
     have atomic : Code.rowAt c (pt 12) f.act = .finish (.atomicEnd (pt 13)) := by
       rw [startedForwardingRow c (pt 12) f.act rfl (by simp [pt]), base]
       exact savedFailureSourceAtomicEnd _ (pt 12) f.act fn pi rfl found pos kind noMove rfl
-    obtain ⟨alone, y, foundY, atThirteen, _, jobs⟩ :=
+    obtain ⟨alone, y, foundY, atThirteen, _, yTail, jobs⟩ :=
       savedFailureAtomicEnd (f := { f with point := pt 12 }) root running step atomic
     have completedReach := twelveReach.tail step
     have savedValue := (place_kept twelveReach step alone).trans held
@@ -642,7 +643,8 @@ theorem startedSavedFailureAtomicPrefix {Ty : Type} [DecidableEq Ty]
       exact .inr ⟨first ++ .strand s :: mid, post, ready, after, nextStrand,
         by simp [labels, labels', List.append_assoc], path_then prior step toReady,
         resultUntouchedAppend prior (.cons _ _ _ _ _ step toReady) kept
-          ((resultUntouchedCons step toReady).2 ⟨alone, kept'⟩), held', atEdge, edge, suffix⟩
+          ((resultUntouchedCons step toReady).2 ⟨alone, kept'⟩), held', atEdge,
+        by rw [wFrames, List.tail_cons, yTail, frames]; rfl, edge, suffix⟩
 
 #print axioms startedSavedFailureAtomicPrefix
 
@@ -707,7 +709,7 @@ theorem startedSavedFailureAtomicEdge {Ty : Type} [DecidableEq Ty]
       ∃ pre post ready after y, sources = pre ++ .strand s :: post ∧
         Confluence.Path (stepAt c env) m (.strand s :: pre) ready ∧
         ResultUntouched c env m (.strand s :: pre) ready q ∧ ready.store.get? q = some (.owned v) ∧
-        RunningFrame c env ready s y { f with point := next } ∧
+        RunningFrame c env ready s y { f with point := next } ∧ y.frames.tail = st.frames.tail ∧
         stepAt c env ready (.strand s) = some after ∧ Confluence.Path (stepAt c env) after post last := by
   intro place q next run step stored rows path
   have root : q.root = .binding f.act (hiddenName "ret0" f.point.pos) := by
@@ -721,9 +723,11 @@ theorem startedSavedFailureAtomicEdge {Ty : Type} [DecidableEq Ty]
     exact savedFailureSourceAtomicEdge r cells prm src f.point f.act fn pi st straight names
       plain found pos kind noMove phase next rfl
   rcases savedFailureEdgeUntilNextRow root run step edge stored (startedForwardingStartArgsAreValues c) rows path with
-    kept | ⟨pre, post, ready, after, y, labels, prior, kept, held, _, run', nextStep, suffix⟩
+    kept | ⟨pre, post, ready, after, y, labels, prior, kept, held, atReady, run', nextStep, suffix⟩
   · exact .inl kept
-  · exact .inr ⟨pre, post, ready, after, y, labels, prior, kept, held, run', nextStep, suffix⟩
+  · obtain ⟨z, here, _, _, frames, _⟩ := atReady
+    cases Option.some.inj (here.symm.trans run'.2.2.1)
+    exact .inr ⟨pre, post, ready, after, y, labels, prior, kept, held, run', by rw [frames]; rfl, nextStep, suffix⟩
 
 #print axioms startedSavedFailureAtomicEdge
 
@@ -803,6 +807,59 @@ theorem savedFailureSourceTake {T : Type} {copy : T → Bool} {ty : T}
 #print axioms savedFailureSourceReturnExit
 #print axioms savedFailureSourceTake
 
+/-- The successful take runs the top frame of the original activation.
+Its caller stack and destination interpretation are those at the save,
+even when an atomic completion changed the strand's holdings. -/
+def FailureTake (c : Started SiteCode) (env : Env) (u w : Machine SourcePt)
+    (s : StrandId) (st : Strand SourcePt) (f : Frame SourcePt) (v : Owned) : Prop :=
+  ∃ y g, RunningFrame c env u s y g ∧ y.frames = g :: st.frames.tail ∧
+    g.act = f.act ∧ g.dests = f.dests ∧ (∀ d, y.reached d = st.reached d) ∧
+    (∃ store evs, execRow y.reach (Code.rowAt c g.point g.act) u.store [] = .ok store evs (.ret [v])) ∧
+    CallerReceives st f v w
+
+private theorem FailureTake.original {c : Started SiteCode} {env : Env} {u w : Machine SourcePt}
+    {s : StrandId} {host st : Strand SourcePt} {g f : Frame SourcePt} {v : Owned}
+    (take : FailureTake c env u w s host g v)
+    (tail : host.frames.tail = st.frames.tail) (fromHost : host.redirect = []) (fromSave : st.redirect = [])
+    (act : g.act = f.act) (dests : g.dests = f.dests) : FailureTake c env u w s st f v := by
+  obtain ⟨y, top, running, frames, same, targets, places, eval, received⟩ := take
+  have eq (d : Place) : host.reached d = st.reached d := by
+    rw [Strand.reached_nil fromHost, Strand.reached_nil fromSave]
+  refine ⟨y, top, running, frames.trans (by rw [tail]), same.trans act, targets.trans dests,
+    fun d => (places d).trans (eq d), eval, ?_⟩
+  intro d callers target
+  rw [← eq]
+  exact received d (by rwa [tail]) (dests.trans target)
+
+theorem failureTakeAtSink {c : Started SiteCode} {env : Env} {u w : Machine SourcePt}
+    {s : StrandId} {st y : Strand SourcePt} {f : Frame SourcePt} {pt : SourcePt} {v : Owned}
+    {Ty : Type} {copy : Ty → Bool} {ty : Ty} {place : Place}
+    (reach : Reaches c env (Machine.start c) u) (atSink : AtSink s st f pt u)
+    (held : u.store.get? (st.reached place) = some (.owned v))
+    (takes : TakesToReturn copy [(place, ty)] [] (Code.rowAt c pt f.act))
+    (here : u.strand? s = some y) (empty : y.pending = []) (one : stepAt c env u (.strand s) = some w) :
+    FailureTake c env u w s st f v := by
+  have never {holds : Machine SourcePt → StepSource → Machine SourcePt → Prop} :
+      OnReturnPath c env u [] u holds := by
+    intro pre src post before after eq
+    cases pre <;> cases eq
+  obtain ⟨_, x, found, mode, same, frames, _, delivers⟩ := failure_at_sink reach atSink held takes [] u (.nil u) never
+  cases Option.some.inj (found.symm.trans here)
+  obtain ⟨_, _, raw⟩ := stepBy_next (one : stepBy c env u s = some w)
+  exact ⟨y, { f with point := pt },
+    ⟨reach, (stepStrand_next_shape raw).1, here, empty, mode, _, frames⟩, frames, rfl, rfl,
+    fun d => by simp only [Strand.reached, same], (delivers never).2 w empty one⟩
+
+/-- The interval may stop anywhere. If it reaches the take, split there. -/
+def SavedInterval (c : Started SiteCode) (env : Env) (saved last : Machine SourcePt)
+    (sources : List StepSource) (s : StrandId) (st : Strand SourcePt) (f : Frame SourcePt) (v : Owned) : Prop :=
+  let q := Place.binding f.act (hiddenName "ret0" f.point.pos)
+  (ResultUntouched c env saved sources last q ∧ last.store.get? q = some (.owned v)) ∨
+    ∃ pre post ready after, sources = pre ++ .strand s :: post ∧
+      Confluence.Path (stepAt c env) saved pre ready ∧ ResultUntouched c env saved pre ready q ∧
+      stepAt c env ready (.strand s) = some after ∧ Confluence.Path (stepAt c env) after post last ∧
+      FailureTake c env ready after s st f v
+
 /-- The phase-9 row of the started program either takes the saved failure
 directly or exits its scope before phase 4 takes it. The finite execution
 determines how far cleanup runs and whether the take occurs. -/
@@ -821,12 +878,10 @@ theorem startedSavedFailureReturn {Ty : Type} [DecidableEq Ty]
     (∀ u, Reaches c env (Machine.start c) u → RowsStayLocalIn c env u) →
     Confluence.Path (stepAt c env) n sources last →
     (ResultUntouched c env m (.strand s :: sources) last q ∧ last.store.get? q = some (.owned v)) ∨
-      ∃ pre post ready after sink y, (.strand s :: sources) = pre ++ .strand s :: post ∧
+      ∃ pre post ready after, (.strand s :: sources) = pre ++ .strand s :: post ∧
         Confluence.Path (stepAt c env) m pre ready ∧ ResultUntouched c env m pre ready q ∧
         stepAt c env ready (.strand s) = some after ∧ Confluence.Path (stepAt c env) after post last ∧
-        ready.strand? s = some y ∧
-        (∃ store evs, execRow y.reach (Code.rowAt c sink f.act) ready.store [] = .ok store evs (.ret [v])) ∧
-        CallerReceives st f v after := by
+        FailureTake c env ready after s st f v := by
   intro q run step stored rows path
   let place := Place.binding f.act (hiddenName "ret0" f.point.pos)
   let params := r.params cells prm
@@ -836,20 +891,6 @@ theorem startedSavedFailureReturn {Ty : Type} [DecidableEq Ty]
     change (st.reached place).root = _
     rw [Strand.reached_nil straight]
     rfl
-  have takeNow {u w : Machine SourcePt} {pt : SourcePt} {y : Strand SourcePt}
-      (reach : Reaches c env (Machine.start c) u) (atSink : AtSink s st f pt u)
-      (held : u.store.get? q = some (.owned v))
-      (takes : TakesToReturn cells.copy [(place, ty)] [] (Code.rowAt c pt f.act))
-      (here : u.strand? s = some y) (empty : y.pending = []) (one : stepAt c env u (.strand s) = some w) :
-      (∃ store evs, execRow y.reach (Code.rowAt c pt f.act) u.store [] = .ok store evs (.ret [v])) ∧
-        CallerReceives st f v w := by
-    have never {holds : Machine SourcePt → StepSource → Machine SourcePt → Prop} :
-        OnReturnPath c env u [] u holds := by
-      intro pre src post before after eq
-      cases pre <;> cases eq
-    obtain ⟨_, x, found, _, _, _, _, delivers⟩ := failure_at_sink reach atSink held takes [] u (.nil u) never
-    cases Option.some.inj (found.symm.trans here)
-    exact (delivers never).2 w empty one
   cases releases : (params.release f.point f.act ends).isEmpty with
   | true =>
     have picks : TakesToReturn cells.copy [(place, ty)] [] (Code.rowAt c f.point f.act) := by
@@ -867,8 +908,8 @@ theorem startedSavedFailureReturn {Ty : Type} [DecidableEq Ty]
       · intro job mem
         rw [empty] at mem
         cases mem
-    refine .inr ⟨[], sources, m, n, f.point, st, rfl, .nil m, ?_, step, path, run.2.2.1,
-      takeNow run.1 atNine stored picks run.2.2.1 run.2.2.2.1 step⟩
+    refine .inr ⟨[], sources, m, n, rfl, .nil m, ?_, step, path,
+      failureTakeAtSink run.1 atNine stored picks run.2.2.1 run.2.2.2.1 step⟩
     intro pre src post before after eq
     cases pre <;> cases eq
   | false =>
@@ -884,9 +925,9 @@ theorem startedSavedFailureReturn {Ty : Type} [DecidableEq Ty]
     · have picks : TakesToReturn cells.copy [(place, ty)] [] (Code.rowAt c four f.act) := by
         rw [startedForwardingRow c four f.act plain (by simp [four]), base]
         exact savedFailureSourceTake _ four f.act fn pi plain found pos kind noMove one copies (.inl rfl)
-      exact .inr ⟨.strand s :: pre, post, ready, after, four, y, congrArg (List.cons (.strand s)) labels,
-        prior, kept, take, suffix, readyRun.2.2.1,
-        takeNow readyRun.1 atReady held picks readyRun.2.2.1 readyRun.2.2.2.1 take⟩
+      exact .inr ⟨.strand s :: pre, post, ready, after, congrArg (List.cons (.strand s)) labels,
+        prior, kept, take, suffix,
+        failureTakeAtSink readyRun.1 atReady held picks readyRun.2.2.1 readyRun.2.2.2.1 take⟩
 
 #print axioms startedSavedFailureReturn
 
@@ -920,13 +961,7 @@ theorem startedSavedFailureAtomicExecution {Ty Q : Type} [DecidableEq Ty]
     RowPrefix st.reach (Code.rowAt c f.point f.act) m.store (.write q (.owned v) (.finish ctl)) mid events →
     RowAdvance st.reach (.write q (.owned v) (.finish ctl)) mid a added (.finish ctl) out →
     Confluence.Path (stepAt c env) saved sources last →
-    (ResultUntouched c env saved sources last q ∧ last.store.get? q = some (.owned v)) ∨
-      ∃ pre post ready after sink y host, sources = pre ++ .strand s :: post ∧
-        Confluence.Path (stepAt c env) saved pre ready ∧ ResultUntouched c env saved pre ready q ∧
-        stepAt c env ready (.strand s) = some after ∧ Confluence.Path (stepAt c env) after post last ∧
-        ready.strand? s = some y ∧
-        (∃ store evs, execRow y.reach (Code.rowAt c sink f.act) ready.store [] = .ok store evs (.ret [v])) ∧
-        CallerReceives host f v after := by
+    SavedInterval c env saved last sources s st f v := by
   intro params pt q ends ctl run save cut write path
   have redirect {u : Machine SourcePt} {x : Strand SourcePt} {g : Frame SourcePt}
       (running : RunningFrame c env u s x g) (ctx : x.member = false) : x.redirect = [] := by
@@ -945,7 +980,7 @@ theorem startedSavedFailureAtomicExecution {Ty Q : Type} [DecidableEq Ty]
     run save cut write rows path
   rw [Strand.reached_nil straight] at savePrefix
   rcases savePrefix with
-    kept | ⟨pre, rest, edgeReady, edged, x, splitEdge, beforeEdge, kept, held, edgeRun, edgeStep, later⟩
+    kept | ⟨pre, rest, edgeReady, edged, x, splitEdge, beforeEdge, kept, held, edgeRun, edgeTail, edgeStep, later⟩
   · exact .inl kept
   have edgeStraight := redirect edgeRun (follows beforeEdge edgeRun)
   have edgeHeld : edgeReady.store.get? (x.reached q) = some (.owned v) := by
@@ -954,7 +989,7 @@ theorem startedSavedFailureAtomicExecution {Ty Q : Type} [DecidableEq Ty]
     found pos kind noMove rfl edgeRun edgeStep edgeHeld rows later
   rw [Strand.reached_nil edgeStraight] at edgePrefix
   rcases edgePrefix with
-    ⟨kept', held'⟩ | ⟨mid, post, nextReady, nextAfter, y, splitNext, beforeNext, kept', held', nextRun, nextStep, suffix⟩
+    ⟨kept', held'⟩ | ⟨mid, post, nextReady, nextAfter, y, splitNext, beforeNext, kept', held', nextRun, nextTail, nextStep, suffix⟩
   · rw [splitEdge]
     exact .inl ⟨resultUntouchedAppend beforeEdge (.cons _ _ _ _ _ edgeStep later) kept kept', held'⟩
   let nextPrefix := pre ++ .strand s :: mid
@@ -968,15 +1003,9 @@ theorem startedSavedFailureAtomicExecution {Ty Q : Type} [DecidableEq Ty]
       (prior : Confluence.Path (stepAt c env) saved before u)
       (isolated : ResultUntouched c env saved before u q) (stored : u.store.get? q = some (.owned v))
       (running : RunningFrame c env u s host g) (point : g.point = pt 9)
-      (act : g.act = f.act) (dests : g.dests = f.dests)
+      (act : g.act = f.act) (dests : g.dests = f.dests) (stack : host.frames.tail = st.frames.tail)
       (step : stepAt c env u (.strand s) = some w) (later : Confluence.Path (stepAt c env) w tail last) :
-      (ResultUntouched c env saved sources last q ∧ last.store.get? q = some (.owned v)) ∨
-        ∃ pre post ready after sink y host, sources = pre ++ .strand s :: post ∧
-          Confluence.Path (stepAt c env) saved pre ready ∧ ResultUntouched c env saved pre ready q ∧
-          stepAt c env ready (.strand s) = some after ∧ Confluence.Path (stepAt c env) after post last ∧
-          ready.strand? s = some y ∧
-          (∃ store evs, execRow y.reach (Code.rowAt c sink f.act) ready.store [] = .ok store evs (.ret [v])) ∧
-          CallerReceives host f v after := by
+      SavedInterval c env saved last sources s st f v := by
     have hostStraight := redirect running (follows prior running)
     have qEq : host.reached (.binding g.act (hiddenName "ret0" g.point.pos)) = q := by
       rw [Strand.reached_nil hostStraight, point, act]
@@ -985,17 +1014,17 @@ theorem startedSavedFailureAtomicExecution {Ty Q : Type} [DecidableEq Ty]
       one copies running step (by rwa [qEq]) rows later
     rw [qEq] at returns
     rcases returns with
-      ⟨untouched, held⟩ | ⟨localPre, post, ready, after, sink, y, localLabels, localPath, untouched, take, rest, here, eval, receives⟩
+      ⟨untouched, held⟩ | ⟨localPre, post, ready, after, localLabels, localPath, untouched, take, rest, returned⟩
     · rw [labels]
       exact .inl ⟨resultUntouchedAppend prior (.cons _ _ _ _ _ step later) isolated untouched, held⟩
-    · refine .inr ⟨before ++ localPre, post, ready, after, sink, y, host,
+    · exact .inr ⟨before ++ localPre, post, ready, after,
         by simp [labels, localLabels, List.append_assoc], prior.append localPath,
-        resultUntouchedAppend prior localPath isolated untouched, take, rest, here, ?_, ?_⟩
-      · rwa [act] at eval
-      · simpa only [CallerReceives, dests] using receives
+        resultUntouchedAppend prior localPath isolated untouched, take, rest,
+        returned.original stack hostStraight straight act dests⟩
   cases starts : startsWhole fn.body with
   | false =>
-    exact finish splitPath toNext keptNext held' nextRun (by simp [pt, starts]) rfl rfl nextStep suffix
+    exact finish splitPath toNext keptNext held' nextRun (by simp [pt, starts]) rfl rfl
+      (nextTail.trans edgeTail) nextStep suffix
   | true =>
     have joinRun : RunningFrame c env nextReady s y { f with point := pt 14 } := by
       simpa [pt, starts] using nextRun
@@ -1005,12 +1034,13 @@ theorem startedSavedFailureAtomicExecution {Ty Q : Type} [DecidableEq Ty]
     have joinStraight := redirect joinRun (follows toNext joinRun)
     rw [Strand.reached_nil joinStraight] at wait
     rcases wait.2.2 with
-      ⟨untouched, stored⟩ | ⟨waitPre, tail, ready, after, host, waitLabels, waitPath, untouched, stored, runNine, next, rest⟩
+      ⟨untouched, stored⟩ | ⟨waitPre, tail, ready, after, host, waitLabels, waitPath, untouched, stored, runNine, waitTail, next, rest⟩
     · rw [splitPath]
       exact .inl ⟨resultUntouchedAppend toNext (.cons _ _ _ _ _ nextStep suffix) keptNext untouched, stored⟩
     · exact finish (before := nextPrefix ++ .strand s :: waitPre)
         (by simp [splitPath, waitLabels, List.append_assoc]) (toNext.append waitPath)
-        (resultUntouchedAppend toNext waitPath keptNext untouched) stored runNine rfl rfl rfl next rest
+        (resultUntouchedAppend toNext waitPath keptNext untouched) stored runNine rfl rfl rfl
+        (waitTail.trans (nextTail.trans edgeTail)) next rest
 
 #print axioms startedSavedFailureAtomicExecution
 
@@ -1042,13 +1072,7 @@ theorem startedSavedFailureJoinExecution {Ty Q : Type} [DecidableEq Ty]
     Confluence.Path (stepAt c env) saved sources last →
     (∀ root h, m.store.root? root = some h → ∀ p ∈ h.places, p.overlaps q = false) ∧
     (∀ i ∈ f.children, ∃ child, saved.strand? i = some child ∧ child.member = false ∧ child.resultTo = none) ∧
-    ((ResultUntouched c env saved sources last q ∧ last.store.get? q = some (.owned v)) ∨
-      ∃ pre post ready after sink y host, sources = pre ++ .strand s :: post ∧
-        Confluence.Path (stepAt c env) saved pre ready ∧ ResultUntouched c env saved pre ready q ∧
-        stepAt c env ready (.strand s) = some after ∧ Confluence.Path (stepAt c env) after post last ∧
-        ready.strand? s = some y ∧
-        (∃ store evs, execRow y.reach (Code.rowAt c sink f.act) ready.store [] = .ok store evs (.ret [v])) ∧
-        CallerReceives host f v after) := by
+    (SavedInterval c env saved last sources s st f v) := by
   intro q ctl run save cut write path
   have state := (SerialJoins.preserves (facts m run.1) run.2.1).state ⟨run.1, .refl _⟩
   have straight := ((state.get run.2.2.1).within context).2
@@ -1069,7 +1093,7 @@ theorem startedSavedFailureJoinExecution {Ty Q : Type} [DecidableEq Ty]
   refine ⟨refs, childRecords, ?_⟩
   rcases savedFailureUntilJoinReturnRow (x := waiting) (f := { f with children := [] })
       root savedReach there frames empty mode childRecords stored (startedForwardingStartArgsAreValues c) rows path with
-    kept | ⟨pre, post, ready, after, host, labels, prior, kept, held, running, step, later⟩
+    kept | ⟨pre, post, ready, after, host, labels, prior, kept, held, running, hostTail, step, later⟩
   · exact .inl kept
   · have past : Reaches c env m ready :=
       ((Reaches.refl m).tail save).trans (reaches_iff_path.mpr ⟨pre, prior⟩)
@@ -1083,13 +1107,13 @@ theorem startedSavedFailureJoinExecution {Ty Q : Type} [DecidableEq Ty]
       (by rwa [Strand.reached_nil hostStraight]) rows later
     rw [Strand.reached_nil hostStraight] at returns
     rcases returns with
-      ⟨untouched, held'⟩ | ⟨pre', post', takeReady, returned, sink, y, localLabels, localPath, untouched, take, rest,
-        foundY, eval, receives⟩
+      ⟨untouched, held'⟩ | ⟨pre', post', takeReady, returned, localLabels, localPath, untouched, take, rest, delivered⟩
     · rw [labels]
       exact .inl ⟨resultUntouchedAppend prior (.cons _ _ _ _ _ step later) kept untouched, held'⟩
-    · exact .inr ⟨pre ++ pre', post', takeReady, returned, sink, y, host,
+    · exact .inr ⟨pre ++ pre', post', takeReady, returned,
         by simp [labels, localLabels, List.append_assoc], prior.append localPath,
-        resultUntouchedAppend prior localPath kept untouched, take, rest, foundY, eval, receives⟩
+        resultUntouchedAppend prior localPath kept untouched, take, rest,
+        delivered.original hostTail hostStraight straight rfl rfl⟩
 
 #print axioms startedSavedFailureJoinExecution
 

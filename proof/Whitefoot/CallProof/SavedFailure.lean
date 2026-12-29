@@ -751,7 +751,7 @@ theorem savedFailureAtomicEnd {f : Frame P} {name : String} {next : P}
     (step : stepAt c env m (.strand s) = some n)
     (row : Code.rowAt c f.point f.act = .finish (.atomicEnd next)) :
     LeavesResultAlone q m (.strand s) n ∧
-      ∃ y, n.strand? s = some y ∧ AtSink s y f next n ∧ y.redirect = x.redirect ∧
+      ∃ y, n.strand? s = some y ∧ AtSink s y f next n ∧ y.redirect = x.redirect ∧ y.frames.tail = x.frames.tail ∧
         ∀ k ∈ y.pending, ∃ o, k = .endOfLife o none := by
   obtain ⟨reach, _, here, empty, run, fs, frames⟩ := running
   have eval : execRow x.reach (Code.rowAt c f.point f.act) m.store [] = .ok m.store [] (.atomicEnd next) := by
@@ -782,7 +782,7 @@ theorem savedFailureAtomicEnd {f : Frame P} {name : String} {next : P}
       rw [empty, List.append_nil] at hk
       exact added k hk
     refine ⟨⟨?_, remainsLive root reach step here there (inFrame frame) new⟩,
-      y, there, ⟨y, there, run, rfl, by simp [y], fun k hk => .inr (pending k hk)⟩, rfl, pending⟩
+      y, there, ⟨y, there, run, rfl, by simp [y], fun k hk => .inr (pending k hk)⟩, rfl, by rw [frames]; rfl, pending⟩
     have trace : (ReplaySteps.rowMachine m x.id m.store []).trace = m.trace := by
       simp only [ReplaySteps.rowMachine, PlaceFrame.trace_note, List.map_nil, Machine.emit_nil]
     rw [trace] at log
@@ -859,7 +859,7 @@ theorem savedFailureAfterAtomicEnd {f : Frame P} {name : String} {next : P}
     (path : Confluence.Path (stepAt c env) n sources u)
     (before : OnReturnPath c env n sources u (BeforeReturnRow s)) :
     ResultUntouched c env m (.strand s :: sources) u q ∧ u.store.get? q = some (.owned v) := by
-  obtain ⟨alone, y, there, atNext, _, jobs⟩ := savedFailureAtomicEnd root running step row
+  obtain ⟨alone, y, there, atNext, _, _, jobs⟩ := savedFailureAtomicEnd root running step row
   have reach := running.1.tail step
   have apart := resultUntouchedAtSink root reach atNext (fun z hz p walk mem => by
     have same := Option.some.inj (hz.symm.trans there)
@@ -1187,7 +1187,7 @@ theorem savedFailureUntilJoinReturnRow {f : Frame P} {fs : List (Frame P)} {name
       ∃ pre post ready after y, sources = pre ++ .strand s :: post ∧
         Confluence.Path (stepAt c env) m pre ready ∧ ResultUntouched c env m pre ready q ∧
         ready.store.get? q = some (.owned v) ∧ RunningFrame c env ready s y { f with point := next } ∧
-        stepAt c env ready (.strand s) = some after ∧ Confluence.Path (stepAt c env) after post n := by
+        y.frames.tail = fs ∧ stepAt c env ready (.strand s) = some after ∧ Confluence.Path (stepAt c env) after post n := by
   let waitingOnly : Machine P → StepSource → Machine P → Prop := fun _ src _ => src ≠ .strand s
   rcases returnPathOrFirst (holds := waitingOnly) path with
     all | ⟨waiting, src, later, waited, resumed, labels, wait, all, join, endsWait, rest⟩
@@ -1220,7 +1220,8 @@ theorem savedFailureUntilJoinReturnRow {f : Frame P} {fs : List (Frame P)} {name
       obtain ⟨_, _, raw⟩ := stepBy_next (row : stepBy c env ready s = some after)
       exact .inr ⟨waiting ++ .strand s :: before, post, ready, after, y,
         by simp [labels, laterLabels, List.append_assoc], prior, untouched, held,
-        ⟨readyReach, (stepStrand_next_shape raw).1, yHere, yEmpty, yMode, _, yFrames⟩, row, suffix⟩
+        ⟨readyReach, (stepStrand_next_shape raw).1, yHere, yEmpty, yMode, _, yFrames⟩,
+        by rw [yFrames, frames]; rfl, row, suffix⟩
 
 #print axioms savedFailureUntilJoinReturnRow
 

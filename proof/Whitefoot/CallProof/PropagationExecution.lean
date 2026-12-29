@@ -165,18 +165,6 @@ private theorem writeAdvance {r : StrandReach} {s out : Store} {q : Place} {v : 
     exact ⟨_, _, .write rfl hd hp⟩
   · cases ok
 
-/-- The interval may stop anywhere. If it reaches the take, split there. -/
-def SavedInterval (c : Started SiteCode) (env : Env) (saved last : Machine SourcePt)
-    (sources : List StepSource) (s : StrandId) (f : Frame SourcePt) (v : Owned) : Prop :=
-  let q := Place.binding f.act (hiddenName "ret0" f.point.pos)
-  (ResultUntouched c env saved sources last q ∧ last.store.get? q = some (.owned v)) ∨
-    ∃ pre post ready after sink y host, sources = pre ++ .strand s :: post ∧
-      Confluence.Path (stepAt c env) saved pre ready ∧ ResultUntouched c env saved pre ready q ∧
-      stepAt c env ready (.strand s) = some after ∧ Confluence.Path (stepAt c env) after post last ∧
-      ready.strand? s = some y ∧
-      (∃ store evs, execRow y.reach (Code.rowAt c sink f.act) ready.store [] = .ok store evs (.ret [v])) ∧
-      CallerReceives host f v after
-
 set_option maxHeartbeats 1500000 in
 /-- ERR-3 on the accepted program's own machine, from operand handoff.
 A successful dispatch fixes the result count. Only the branches that
@@ -213,7 +201,7 @@ theorem acceptedPropagationExecution {R : Reader} {program : SourceProgram} {wit
        RowPrefix st.reach (Code.rowAt c f.point f.act) m.store (.write q (.owned v) (.finish ctl)) mid events ∧
        RowAdvance st.reach (.write q (.owned v) (.finish ctl)) mid a added (.finish ctl) out) ∧
      (∀ root h, m.store.root? root = some h → ∀ target ∈ h.places, target.overlaps q = false) ∧
-     SavedInterval c env saved last sources s f v) := by
+     SavedInterval c env saved last sources s st f v) := by
   intro c src cells p q facts rows readerNames copies point run step passed failure path
   have base : c.code.base = ⟨src, p⟩ := by
     change (⟨src, R.params program⟩ : SourceCodeK) = _
@@ -291,16 +279,10 @@ theorem acceptedPropagationExecution {R : Reader} {program : SourceProgram} {wit
       rw [startedForwardingRow c four f.act point.plain (by simp [four]), base]
       exact savedFailureSourceTake _ four f.act fn pi point.plain point.found point.pos point.kind
         point.noMove one copies (.inl rfl)
-    have never {holds : Machine SourcePt → StepSource → Machine SourcePt → Prop} :
-        OnReturnPath c env u [] u holds := by
-      intro before src after first last eq
-      cases before <;> cases eq
     have reached := (reach.tail step).trans (reaches_iff_path.mpr ⟨pre, prior⟩)
-    obtain ⟨_, x, found, _, _, _, _, delivers⟩ := failure_at_sink reached atFour held picks [] u (.nil u) never
-    cases Option.some.inj (found.symm.trans hereY)
     rw [Strand.reached_nil straight.2] at kept
-    exact .inr ⟨pre, post, u, n, four, y, st, labels, prior, kept, take, later, hereY,
-      (delivers never).2 n clear take⟩
+    exact .inr ⟨pre, post, u, n, labels, prior, kept, take, later,
+      failureTakeAtSink reached atFour held picks hereY clear take⟩
 
 #print axioms acceptedPropagationExecution
 
