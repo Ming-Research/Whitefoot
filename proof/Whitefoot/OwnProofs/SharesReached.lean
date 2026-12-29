@@ -19,8 +19,8 @@ import Whitefoot.OwnProofs.TargetIdentities
 
 Every obligation of both invariants is proved. The induction on a run
 (`allAgree_of_reached`) is given all of them here but a return's
-(`ReturnAgrees`), which these theorems take as a premise and
-`returnAgrees` (`ReturnStep.lean`) proves.
+(`ReturnAgrees`). `framesAgree` supplies that last premise with
+`returnAgrees` (`ReturnStep.lean`).
 -/
 
 namespace Kernel
@@ -57,5 +57,9 @@ theorem agreedRun_step (hRet : ReturnAgrees)
 theorem framesAgree_of_agreeing (hRet : ReturnAgrees) : FramesAgree := by
   intro C P Ty _ _ R m hp
   exact (allAgree_of_agreeing hRet R m (Realized.reached_of_premises hp)).agree
+
+theorem framesAgree : FramesAgree := framesAgree_of_agreeing returnAgrees
+
+#print axioms framesAgree
 
 end Kernel
