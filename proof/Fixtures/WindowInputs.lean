@@ -1,6 +1,6 @@
 import Fixtures.ProgramSource
 import Whitefoot.ReadProgram.StateInputs
-import Whitefoot.WindowRecords
+import Whitefoot.ReadProgram.WindowProof
 
 /-! # The PRE-1 declarations as seen from source applications -/
 
@@ -65,5 +65,8 @@ private def check : IO Unit := do
         if (got.1, refs, got.2.2) == want then throw <| IO.userError "accepted wrong split operands"
 
 #eval check
+
+#print axioms chapterInput_records
+#print axioms chapterInput_windows
 
 end Kernel.ReadProgram.Fixtures.WindowInputs

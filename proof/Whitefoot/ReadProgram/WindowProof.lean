@@ -152,11 +152,12 @@ private theorem inUnit {b : Built} {u : Piece} {tree : Option Tree} {call : Oute
       cases got
       cases named
       exact made hpair
-    · contradiction
+    · cases got
   · split at got
     · contradiction
     split at got <;> cases got
     contradiction
+  all_goals cases got
 
 private theorem kept (xs : List (Prelude.Application × Prelude.Specialization))
     (z : Prelude.Application × Prelude.Specialization) :
@@ -222,7 +223,8 @@ private theorem empty (I : ChapterInput) (o : Outer) (name : String)
   obtain ⟨_, _, stored⟩ := Option.bind_eq_some_iff.mp stored
   split at stored
   · rename_i row h
-    exact False.elim (outside row.op (beq_iff_eq.mp (List.find?_some h)).symm)
+    have test := List.find?_some h
+    exact False.elim (outside row.op (beq_iff_eq.mp test).symm)
   · obtain ⟨⟨_, _⟩, _, stored⟩ := Option.bind_eq_some_iff.mp stored
     obtain ⟨_, _, stored⟩ := Option.bind_eq_some_iff.mp stored
     obtain ⟨_, _, stored⟩ := Option.bind_eq_some_iff.mp stored
@@ -250,7 +252,8 @@ theorem chapterInput_records (g : Given) (src : SourceProgram) (prm : RowParams)
     split at isWindow
     · contradiction
     obtain ⟨row, hr⟩ := Option.isSome_iff_exists.mp isWindow
-    have spelling : a.name = row.op.spelling := (beq_iff_eq.mp (List.find?_some hr)).symm
+    have test := List.find?_some hr
+    have spelling : a.name = row.op.spelling := (beq_iff_eq.mp test).symm
     rw [spelling] at hz
     obtain ⟨refs, rowEq, roots⟩ := specialized hz
     refine .inl ⟨row.op, spelling, ?_, ?_⟩
@@ -268,5 +271,13 @@ theorem chapterInput_records (g : Given) (src : SourceProgram) (prm : RowParams)
     subst name
     apply Or.inr
     exact empty b.relationInput o a.id (by rw [idEq]; exact distinct b.parts i)
+
+theorem chapterInput_windows (g : Given) (src : SourceProgram) (prm : RowParams) :
+    let b := builtOf g src
+    let σ := (chapterInput b (outerOf b) prm).chapterSetting
+    StoredLeaves σ → RowKeeps σ ∧ RowChanges σ := by
+  intro _ _ leaves
+  have records := chapterInput_records g src prm
+  exact ⟨rowKeeps_of records leaves, rowChanges_of records leaves⟩
 
 end Kernel.ReadProgram
