@@ -92,7 +92,7 @@ private def handoff (a b : Held) : Control Pt :=
 #guard (handoff (.ref (v ([], 0) "a")) (.ref (v ([], 0) "b"))).carriedHandles == []
 #guard (Control.tail (0, 0) [("a", nested)] [] : Control Pt).carriedHandles == [([], 0)]
 
-/-- A row with one handle before and after cannot also hand out a copy. -/
+/- A row with one handle before and after cannot also hand out a copy. -/
 #guard !(([([], 0)] ++ (handoff nested (.owned .unit)).carriedHandles).count ([], 0) ≤ 1)
 
 end Probe.HandleOrigins
