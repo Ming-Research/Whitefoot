@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Returns.ObservationHistory
+import Whitefoot.DescribeProof.Returns.ObservationPhysical
 
 /-!
 # Auxiliary cuts in the symbolic comparison
@@ -67,6 +67,13 @@ theorem auxiliary_step (S : RowStart (knownOf R src g) body id st a)
 abbrev Auxiliary (R : Reader) (src : SourceProgram) (body : Body R.BodyTy) (id : ActId)
     (entry : Store) (a : ArrivalAt (R.setting src)) :=
   Observing (auxiliaryCuts (R.cells src) body id entry) body.row a
+
+theorem auxiliary_standard {v : SValuation}
+    (obs : AtFormals st v (Auxiliary R src body id entry a)) :
+    AtFormals st v (Observations body.row a) := by
+  intro r d formal
+  obtain ⟨ver, ty, held, root, typed, cap, value⟩ := obs r d formal
+  exact ⟨ver, ty, held, root, typed, cap, fun tracked e safe => value tracked e (.inl safe)⟩
 
 theorem auxiliary_prefix {acts rest : List (Act (R.setting src))} {prior out : SValuation → Prop}
     (h : DescribePremises w permits src env start received)
