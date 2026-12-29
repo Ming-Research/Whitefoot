@@ -142,7 +142,6 @@ theorem returns {m : Machine SourcePt} {prior : List (Machine SourcePt)} (accept
     funext x
     show (recordOf R src (m :: made :: earlier) s f.readAct).bind (·.took.lookup x) = _
     rw [record', Option.bind_some, took', last, JoinMap.record, itinerary]
-    rfl
   have earlierRun := (execution_tail ex).2
   obtain ⟨settles, _, keeps⟩ := kept_reading (Z := AboveOrigin f.readAct.1) (c := R.symbolic src)
     (derives := R.derives src) (q := SPt.of f.point) (a := { R.reading src made earlier s g with took := took })

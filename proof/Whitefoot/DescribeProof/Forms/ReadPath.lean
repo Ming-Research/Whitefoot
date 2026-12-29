@@ -175,7 +175,7 @@ theorem representative_slot {sig : EntrySig σ} (entry : sp.entry f = some sig)
 
 /-- The selected input includes the pending acts. When a join is needed
 its choice is recorded immediately before this read. -/
-theorem read_path {sig : EntrySig σ} (entry : sp.entry f = some sig)
+theorem read_path_full {sig : EntrySig σ} (entry : sp.entry f = some sig)
     {a} (ha : a ∈ fnReads prm sp src f) :
     let rs := fnReads prm sp src f
     let out := output rs a.point
@@ -185,7 +185,9 @@ theorem read_path {sig : EntrySig σ} (entry : sp.entry f = some sig)
     ∃ inv site,
       ((out, Into.invariant input.1 input.2 inv site) ∈ rows ∧ log = [.read a.key.1.1]) ∨
       ∃ p j fk ins, ∃ n : Nat, (p, Into.join j fk ins) ∈ rows ∧ ins[n]? = some input ∧
-        (out, Into.invariant p [] inv site) ∈ rows ∧ log = [.choose j n, .read a.key.1.1] := by
+        (out, Into.invariant p [] inv site) ∈ rows ∧
+        ins = (representatives rs (rs.filter (·.key == a.key))).map (readInput rs) ∧
+        log = [.choose j n, .read a.key.1.1] := by
   intro rs out input rows log
   obtain ⟨n, idx, slot⟩ := representative_slot entry ha
   have mem := List.mem_of_getElem? slot
@@ -236,11 +238,27 @@ theorem read_path {sig : EntrySig σ} (entry : sp.entry f = some sig)
           simp only [Option.bind_some, List.getElem?_cons_succ, List.getElem?_cons_zero] at made
           cases made
           refine .inr ⟨b.point, _, fk, _, n, listed _ List.mem_cons_self, ?_,
-            listed _ (List.mem_cons_of_mem _ List.mem_cons_self), ?_⟩
+            listed _ (List.mem_cons_of_mem _ List.mem_cons_self), ?_, ?_⟩
           · change (representatives rs (rs.filter (·.key == a.key)) |>.map (readInput rs))[n]? = some input at slot
             rw [group] at slot
             exact slot
+          · rw [group]
           · simp [log, events, lookup, idx]
+
+theorem read_path {sig : EntrySig σ} (entry : sp.entry f = some sig)
+    {a} (ha : a ∈ fnReads prm sp src f) :
+    let rs := fnReads prm sp src f
+    let out := output rs a.point
+    let input := readInput rs a
+    let rows := fnPointsOnEdges prm sp src f
+    let log := events rs (fnStages prm sp src f) [a]
+    ∃ inv site,
+      ((out, Into.invariant input.1 input.2 inv site) ∈ rows ∧ log = [.read a.key.1.1]) ∨
+      ∃ p j fk ins, ∃ n : Nat, (p, Into.join j fk ins) ∈ rows ∧ ins[n]? = some input ∧
+        (out, Into.invariant p [] inv site) ∈ rows ∧ log = [.choose j n, .read a.key.1.1] := by
+  obtain ⟨inv, site, direct | ⟨p, j, fk, ins, n, row, slot, read, _, log⟩⟩ := read_path_full entry ha
+  · exact ⟨inv, site, .inl direct⟩
+  · exact ⟨inv, site, .inr ⟨p, j, fk, ins, n, row, slot, read, log⟩⟩
 
 /-- Any visitor to a stage supplies the corresponding input, including
 visitors whose slot is reused for the intermediate join. -/

@@ -218,7 +218,7 @@ theorem since_back (covered : StepStaysCovered) {w0 : Witness R} {permits : Host
     {i : HeaderInfo} {est : State (R.setting src)} (into : SymCode.into (R.symbolic src) q = .header e eacts i)
     (stateE : R.stateAt src e = some est) {visited ms : List (Machine SourcePt)} {p : SPt}
     {previous a : ArrivalAt (R.setting src)} {earlier inputs : SValuation → Prop}
-    (since : R.Since src s act (InLoop q) q visited previous earlier ms p a inputs) :
+    (since : R.Since src s act (InBody R src q) q visited previous earlier ms p a inputs) :
     ∀ w, inputs w → ∃ u, earlier u ∧ KeepsInputs (est.applyAll eacts) u w ∧
       (CoversAt R src p a w → CoversAt R src q previous u) := by
   have wfE := body_wf h.accepts h.reads h.laws into stateE

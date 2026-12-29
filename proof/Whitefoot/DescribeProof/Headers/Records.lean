@@ -110,12 +110,12 @@ join records of the state entering the loop. -/
 theorem body_records (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src)) {q e : SPt}
     {eacts : List (Act (R.setting src))} {h : HeaderInfo} {est : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .header e eacts h) (stateE : R.stateAt src e = some est) :
-    ∀ (x : SPt) (st : State (R.setting src)), R.stateAt src x = some st → x = q ∨ InLoop q x →
+    ∀ (x : SPt) (st : State (R.setting src)), R.stateAt src x = some st → x = q ∨ InBody R src q x →
       Records (est.applyAll eacts) st := by
   have wf := accepted_wellFormed R src accepts reads laws
-  have edge : ∀ (x z : SPt) (acts : List (Act (R.setting src))) (s : State (R.setting src)), x = q ∨ InLoop q x →
+  have edge : ∀ (x z : SPt) (acts : List (Act (R.setting src))) (s : State (R.setting src)), x = q ∨ InBody R src q x →
       (z, acts) ∈ DescribeProof.Formed.takes (SymCode.into (R.symbolic src) x) → R.stateAt src z = some s →
-        (z = q ∨ InLoop q z → Records (est.applyAll eacts) s) → s.actsFormed acts = true →
+        (z = q ∨ InBody R src q z → Records (est.applyAll eacts) s) → s.actsFormed acts = true →
           Records (est.applyAll eacts) (s.applyAll acts) := by
     intro x z acts s here taken state has formed
     rcases here with rfl | within
@@ -125,10 +125,10 @@ theorem body_records (accepts : R.Accepts src) (reads : R.Reads src) (laws : Sta
       exact Records.refl _
     · exact (has (body_edge reads into (.inl (taken_incoming taken)) within)).adds
         (acts_adds laws acts s (wf _ _ state) formed)
-  suffices all : ∀ (x : SPt) (st : State (R.setting src)), R.stateAt src x = some st → x = q ∨ InLoop q x →
+  suffices all : ∀ (x : SPt) (st : State (R.setting src)), R.stateAt src x = some st → x = q ∨ InBody R src q x →
       Records (est.applyAll eacts) st ∧ st.WellFormed = true from fun x st state at_ => (all x st state at_).1
   refine states_induction (acceptedCodeFormed R src accepts reads)
-    (fun x st => x = q ∨ InLoop q x → Records (est.applyAll eacts) st ∧ st.WellFormed = true) ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    (fun x st => x = q ∨ InBody R src q x → Records (est.applyAll eacts) st ∧ st.WellFormed = true) ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · intro x st has at_
     obtain ⟨records, ok⟩ := has at_
     have more := Extend.readMeasures_more laws (Extend.wellFormed_iff.1 ok)
@@ -176,7 +176,7 @@ theorem body_join (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateL
     {eacts : List (Act (R.setting src))} {h : HeaderInfo} {est : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .header e eacts h) (stateE : R.stateAt src e = some est) {r p fork : SPt}
     {j : String} {ins : List (SPt × List (Act (R.setting src)))} {acts : List (Act (R.setting src))}
-    (joined : SymCode.into (R.symbolic src) r = .join j fork ins) (input : (p, acts) ∈ ins) (within : InLoop q r)
+    (joined : SymCode.into (R.symbolic src) r = .join j fork ins) (input : (p, acts) ∈ ins) (within : InBody R src q r)
     {st : State (R.setting src)} (state : R.stateAt src p = some st) : (est.applyAll eacts).namesJoin j = false := by
   have from_ := body_edge reads into (p := p) (.inl (taken_incoming (by rw [joined]; exact input))) within
   obtain ⟨formed, unnamed⟩ := (acceptedTransfersFormed R src accepts reads laws).join _ _ _ _ _ _ _ joined input state
@@ -225,7 +225,7 @@ theorem return_took (h : StaticPremises w permits src env start received) {p r :
 took. -/
 theorem since_took (covered : StepStaysCovered) (h : StaticPremises w permits src env start received)
     (into : SymCode.into (R.symbolic src) q = .header e eacts i) (stateE : R.stateAt src e = some est)
-    (since : R.Since src s act (InLoop q) q visited previous earlier ms p a inputs) :
+    (since : R.Since src s act (InBody R src q) q visited previous earlier ms p a inputs) :
     TookKept (est.applyAll eacts) previous a := by
   intro j named
   induction since with

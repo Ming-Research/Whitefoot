@@ -300,7 +300,7 @@ theorem body_shuts (accepts : R.Accepts src) (reads : R.Reads src) (laws : State
     {eacts : List (Act (R.setting src))} {h : HeaderInfo} (into : SymCode.into (R.symbolic src) q = .header e eacts h)
     {st : State (R.setting src)} (state : R.stateAt src q = some st) {x : String} (root : (st.rootVer x).isSome = true)
     {p r : SPt} {acts : List (Act (R.setting src))} (edge : EdgeActs R src p acts r ∨ CallActs R src p acts r)
-    (from_ : p = q ∨ InLoop q p) (to_ : r.fn = q.fn) : Shuts acts x := by
+    (from_ : p = q ∨ InBody R src q p) (to_ : r.fn = q.fn) : Shuts acts x := by
   intro act mem z ver ty site eq same
   subst same
   rcases source_opens accepts reads edge with none_ | ⟨g, hg, named, opens⟩
@@ -314,7 +314,7 @@ theorem body_shuts (accepts : R.Accepts src) (reads : R.Reads src) (laws : State
   have under : pos <+: p.pos := by
     rcases from_ with rfl | within
     · exact List.prefix_refl _
-    · exact within.2.1
+    · exact within.1.2.1
   have ref : referentBinding z ≠ none := by
     rw [name, referentBinding_referentName]
     exact Option.some_ne_none _
@@ -345,9 +345,9 @@ theorem since_places (covered : StepStaysCovered) (h : StaticPremises w permits 
     (into : SymCode.into (R.symbolic src) q = .header e eacts info) {st : State (R.setting src)}
     (state : R.stateAt src q = some st) {visited ms : List (Machine SourcePt)} {p : SPt}
     {previous a : ArrivalAt (R.setting src)} {earlier inputs : SValuation → Prop}
-    (since : R.Since src s act (InLoop q) q visited previous earlier ms p a inputs) {x : String}
+    (since : R.Since src s act (InBody R src q) q visited previous earlier ms p a inputs) {x : String}
     (root : (st.rootVer x).isSome = true) {z : Place} (at_ : previous.place x = some z) : a.place x = some z :=
   since_place covered h (fun _ _ _ within edge => body_shuts h.accepts h.reads h.laws into state root edge
-    (body_edge h.reads into (acts_edge edge) within) within.1) since at_
+    (body_edge h.reads into (acts_edge edge) within) within.1.1) since at_
 
 end Kernel.DescribeProof.Headers
