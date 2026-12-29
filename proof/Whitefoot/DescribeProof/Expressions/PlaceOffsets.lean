@@ -369,7 +369,7 @@ theorem run_ends {e : Tree} {run : RunBorrow} (is : e.prod = "expr") (borrowed :
     written_node (by decide) (by decide)
   have mem : (q, m.written (atomExpr (.node "atom" [.node "borrow_expr" [o, p]]))) ∈ typedExprs f := mem
   rw [written_expr, written_single, inner] at mem
-  have plain := (reads.borrows f hf _ mem).1
+  have plain := reads.borrows f hf _ mem
   rw [run_operands found'] at plain
   refine ⟨⟨lo, loTyped, outright_back reads hf atoms loTyped ?_⟩, hi, hiTyped, outright_back reads hf atoms hiTyped ?_⟩
   · rw [written_expr, ← lo']

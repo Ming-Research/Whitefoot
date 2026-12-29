@@ -142,6 +142,13 @@ theorem reading_empties {names : List (String × String)} (q : PlaceAt) (name : 
   · exact gives_some ⟨rfl, .inl rfl⟩
   · exact gives_map (gives_any _) fun _ _ => ⟨rfl, .inl rfl⟩
 
+theorem forming_empties {names : List (String × String)} (q : PlaceAt) (name : String) (ty : σ.Ty)
+    (how : Option (Tree × MeasureRead)) : Gives (q.forming name ty how) (Empties names) := by
+  unfold PlaceAt.forming
+  split
+  · exact gives_some ⟨rfl, .inl rfl⟩
+  · exact gives_map (gives_any _) fun _ _ => ⟨rfl, .inl rfl⟩
+
 /-- What the acts of the walks within `fuel` take. -/
 structure WalksEmpty (rd : ActReads σ) (fuel : Nat) : Prop where
   atom : ∀ name a, Gives (atomActs rd name fuel a) fun x => EmptiesAll rd.names x.1
@@ -172,12 +179,7 @@ theorem operands_empty (rd : ActReads σ) : ∀ fuel, WalksEmpty rd fuel
         · exact gives_map (ih.run _ _ _) fun _ h => h
         · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
           refine gives_bind (gives_any _) fun _ _ => ?_
-          dsimp only
-          split
-          · exact gives_bind (Q := Empties rd.names) (gives_some (leaves rfl rfl)) fun _ h' =>
-              gives_some (h.append (.one h'))
-          · exact gives_bind (Q := Empties rd.names) (gives_map (gives_any _) fun _ _ => leaves rfl rfl) fun _ h' =>
-              gives_some (h.append (.one h'))
+          exact gives_bind (forming_empties _ name _ _) fun _ h' => gives_some (h.append (.one h'))
       · exact gives_none
       · rename_i o p _
         have both : Gives (placeActs rd name fuel p) fun x => EmptiesAll rd.names x.1 ∧

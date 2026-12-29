@@ -644,7 +644,7 @@ theorem length_taken (entries : EntriesForm) (given : OperandPremises env start 
     simp only [Act.formedIn, Bool.and_eq_true] at formed
     exact formed.1.2
   obtain ⟨ver, version⟩ := version_of_captured captured
-  rcases K.read stands with ⟨why, owner, walk⟩ | ⟨evs, y, z, there, walk, alike, next, left, valid⟩
+  rcases K.read stands with ⟨why, owner, walk⟩ | ⟨evs, y, z, there, _, walk, alike, next, left, valid⟩
   · exact .inr (.stops why (K.bind_stops
       (V := fun y (k : Held → Row Q) => withEntriesLength (fun word keys => k (.ref word keys)) y) walk)
       fun operation => absurd operation owner)
