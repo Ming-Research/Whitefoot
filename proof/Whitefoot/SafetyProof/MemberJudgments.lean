@@ -246,7 +246,7 @@ theorem requirements {info : CallInfo (siteStateSetting src)}
   obtain ⟨bs, view, reads, owed⟩ := required_holds laws (ObligationProblem.derives_sound laws)
     wf cover fold info passed root (callAt ok here call lookup)
   refine ⟨bs, view, reads, ?_⟩
-  intro o ho reached available targets
+  intro o ho fr u reached available targets
   exact owed o ho (List.all_eq_true.mpr reached)
     ⟨view.formals cover, fun use hu => ⟨available use hu, targets use hu⟩⟩
 

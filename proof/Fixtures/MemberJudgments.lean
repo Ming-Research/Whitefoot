@@ -162,4 +162,28 @@ theorem extentMismatch {v : SValuation} {base : PathBase}
   intro h
   exact different (congrArg List.length (Option.some.inj (actual.symm.trans h)))
 
+/-- A concrete total row reached by spelling and evaluated at typed inputs. -/
+theorem totalSum :
+    Op.apply .addWrap [] [.int 8 false 255, .int 8 false 1] = some (.int 8 false 0) := by
+  have safe := MemberCtx.totalDomain (r := Op.addWrap.spelling) (o := .addWrap)
+    (by decide +kernel) (by decide +kernel) [.int 8 false 255, .int 8 false 1]
+  have typed : OperandsTyped (Inventory.of []) [.int 8 false, .int 8 false]
+      [.int 8 false 255, .int 8 false 1] := by
+    refine ⟨rfl, ?_⟩
+    intro p hp
+    simp only [List.zip_cons_cons, List.zip_nil_left, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl <;> exact HasType.int _ _ _ (by decide)
+  exact (selectedValue (row := rowAddWrap) (rt := .int 8 false)
+    (d := ((IntTy.u8, 255, 1) : IntTy × Int × Int)) rfl typed rfl rfl safe).1
+
+theorem directSlot {σ : StateSetting} (laws : StateLaws σ) {s : State σ}
+    {fr : RelFrame σ.toRelSetting} {v : SValuation} {offset measure : Term}
+    {ty lenTy : σ.Ty} {z : Int} {n : Nat}
+    (model : FrameDescribed σ s fr v)
+    (index : TermHolds σ fr offset (.int 64 false z) ty)
+    (extent : TermHolds σ fr measure (.int 64 false n) lenTy)
+    (ask : askRel ObligationProblem.derives s (.cmp .lt offset measure) = []) :
+    z < n := by
+  simpa [Cmp.eval] using SoloMember.measuredBound laws model index extent ask
+
 end Probe.MemberJudgments
