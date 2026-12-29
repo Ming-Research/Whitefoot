@@ -77,6 +77,36 @@ theorem argument_count
     obtain ⟨_, _, _, _, _, rfl, _, _, tail⟩ := argument_cons walk
     exact congrArg Nat.succ (ih tail)
 
+/-- Isolate an argument at its actual store. Earlier atoms may have
+consumed bindings, so a walk from the original store would not suffice. -/
+theorem argument_at
+    (walk : Walks (Q := SourcePt) r u (withAtoms prm source act scope fuel trees) (.gives store events hs))
+    {i : Nat} {a : Tree} {h : Held} (tree : trees[i]? = some a) (held : hs[i]? = some h) :
+    ∃ start finish pre here post, events = pre ++ here ++ post ∧
+      Walks (Q := SourcePt) r u (withAtoms prm source act scope fuel (trees.take i))
+        (.gives start pre (hs.take i)) ∧
+      Walks (Q := SourcePt) r start (withAtom prm source act scope fuel a) (.gives finish here h) ∧
+      Walks (Q := SourcePt) r finish (withAtoms prm source act scope fuel (trees.drop (i + 1)))
+        (.gives store post (hs.drop (i + 1))) := by
+  induction trees generalizing u events hs i with
+  | nil => simp at tree
+  | cons b trees ih =>
+    obtain ⟨mid, first, rest, x, xs, rfl, rfl, headWalk, tailWalk⟩ := argument_cons walk
+    cases i with
+    | zero =>
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at tree held
+      subst b x
+      exact ⟨u, mid, [], first, rest, by rw [List.nil_append],
+        fun k acc => by rw [List.take_zero, withAtoms, List.take_zero, List.append_nil], headWalk, tailWalk⟩
+    | succ j =>
+      obtain ⟨start, finish, pre, here, post, rfl, before, one, after⟩ := ih tailWalk
+        (i := j) (by simpa using tree) (by simpa using held)
+      refine ⟨start, finish, first ++ pre, here, post, by simp only [List.append_assoc], ?_, one, after⟩
+      intro k acc
+      rw [List.take_succ_cons, List.take_succ_cons, withAtoms,
+        headWalk (fun y => withAtoms prm source act scope fuel (trees.take j) fun ys => k (y :: ys)) acc,
+        before (fun ys => k (x :: ys)) (acc ++ first), List.append_assoc]
+
 end Arguments
 
 /-- Recover the complete list before the control discards references.
@@ -246,6 +276,75 @@ theorem target_names (agree : DeclarationAgrees R src t sig ty written d)
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨-, named⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩, -⟩ := formed
   rw [← beq_iff_eq.1 named, ctx, agree.types, List.map_map]
   exact agree.params.1.symm
+
+private theorem read_zipped {α β : Type} {g : String × Tree → Option α} {read : α → Option β}
+    {names : List String} {trees : List Tree} {parts : List α} {hs : List β}
+    (count : names.length = trees.length) (size : hs.length = trees.length)
+    (built : (names.zip trees).mapM g = some parts)
+    (each : ∀ i n a p h, names[i]? = some n → trees[i]? = some a → g (n, a) = some p →
+      parts[i]? = some p → hs[i]? = some h → read p = some h) :
+    parts.filterMap read = hs := by
+  induction trees generalizing names parts hs with
+  | nil =>
+    simp at size
+    subst hs
+    simp at built
+    subst parts
+    rfl
+  | cons a trees ih =>
+    cases names with
+    | nil => simp at count
+    | cons n names =>
+      cases hs with
+      | nil => simp at size
+      | cons h hs =>
+        rw [List.zip_cons_cons, List.mapM_cons] at built
+        obtain ⟨p, found, more⟩ := Option.bind_eq_some_iff.1 built
+        obtain ⟨ps, tail, last⟩ := Option.bind_eq_some_iff.1 more
+        cases last
+        have one := each 0 n a p h rfl rfl found rfl rfl
+        rw [List.filterMap_cons, one]
+        exact congrArg (List.cons h) (ih (names := names) (hs := hs)
+          (by simpa using count) (by simpa using size) tail fun i => each (i + 1))
+
+/-- To identify all operands it suffices to read each symbolic result
+at the index where the concrete walk evaluated that atom. -/
+theorem target_operands (agree : DeclarationAgrees R src t sig ty written d)
+    {r : StrandReach} {prm : RowParams} {source : Source} {act : ActId}
+    {scope : List (String × String)} {fuel : Nat} {u store : Store} {events : List RowEvent}
+    {trees : List Tree} {hs : List Held} {bindings : List (String × Held)}
+    {info : CallInfo (R.setting src)} {st : State (R.setting src)} {v : SValuation}
+    {dc : DeclaredCall (R.setting src)} {nm : String → String} {result site : String}
+    {value : String → Tree → Option (List (Act (R.setting src)) × String)}
+    {acts : List (Act (R.setting src))}
+    (walk : Walks (Q := SourcePt) r u (withAtoms prm source act scope fuel trees) (.gives store events hs))
+    (pass : passArgs t.params hs = .ok bindings)
+    (formed : info.argumentsFormed st = true) (ctx : info.ctx = d.ctx)
+    (args : dc.args = (t.params.map (·.1)).zip trees)
+    (made : callInfoBy value dc nm result site = some (acts, info))
+    (each : ∀ i n a h as y, (t.params.map (·.1))[i]? = some n → trees[i]? = some a →
+      value (nm s!"argument {n}") a = some (as, y) →
+      ∀ start finish pre here post, events = pre ++ here ++ post →
+      Walks (Q := SourcePt) r u (withAtoms prm source act scope fuel (trees.take i))
+        (.gives start pre (hs.take i)) →
+      Walks (Q := SourcePt) r start (withAtom prm source act scope fuel a) (.gives finish here h) →
+      Walks (Q := SourcePt) r finish (withAtoms prm source act scope fuel (trees.drop (i + 1)))
+        (.gives store post (hs.drop (i + 1))) →
+      contentIn (evalAll (R.setting src) v st) (st.canon y) = some h) :
+    operands st info v = hs := by
+  obtain ⟨parts, built, _, read⟩ := call_operands made formed
+    (by rw [args]; exact target_names agree walk pass formed ctx)
+  rw [args] at built
+  rw [read v]
+  have size := congrArg List.length (passed_modes pass)
+  simp only [List.length_map, argument_count walk] at size
+  refine read_zipped (by rw [List.length_map]; exact size.symm) (argument_count walk) built ?_
+  intro i n a p h name tree found _ held
+  obtain ⟨_, _, val⟩ := Option.bind_eq_some_iff.1 found
+  obtain ⟨⟨as, y⟩, evaluated, eq⟩ := Option.bind_eq_some_iff.1 val
+  cases eq
+  obtain ⟨start, finish, pre, here, post, order, before, one, after⟩ := argument_at walk tree held
+  exact each i n a h as y name tree evaluated start finish pre here post order before one after
 
 theorem passed_ranges (agree : DeclarationAgrees R src t sig ty written d)
     {params : List (RootEntry (R.setting src).toRelSetting)} {bindings : List (String × Held)}
