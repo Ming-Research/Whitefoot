@@ -388,7 +388,7 @@ example (T : Place → Owned → Prop) : b.CopyStarts T [0] bad := by
     subst f
     change ∃ n, (decide (0 = n) && true) = true ∧ p = ⟨cl.cell.root, [0]⟩ ∧ sub = [n, 0] at part
     obtain ⟨n, hn, _, rfl⟩ := part
-    have h : 0 = n := of_decide_eq_true (Bool.and_eq_true.mp hn).1
+    have h : 0 = n := by simpa using hn
     subst n
     exact ⟨True.intro, .inl rfl, .inr rfl⟩
 
