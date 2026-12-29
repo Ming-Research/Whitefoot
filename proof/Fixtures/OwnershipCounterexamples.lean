@@ -1,3 +1,4 @@
+import Whitefoot.HeaderPaths
 import Whitefoot.OwnProofs.OccupiedReleases
 import Whitefoot.OwnProofs.OccupiedSlots
 import Whitefoot.OwnProofs.Resolution
@@ -6483,6 +6484,18 @@ def staleSummaryBoth : Lowered :=
   (premisesHold staleSummaryBoth, validAt staleSummaryBoth 0 5 "x",
     validTargetDead staleSummaryBoth 5 "x" "y", firstUnrealized staleSummaryBoth)
   (true, true, (false, false), none)
+
+-- Test presence against the settled input, where a dead root invalidates x.
+def listsRebound (L : Lowered) (includeX : Bool) : Bool := Id.run do
+  let some b := L.prog[0]? | return false
+  let some a := ((analyzeBody cells (L.pr 0) b).pass.ins[5]?).bind id | return false
+  let summaries : List (String × List HeaderLoc) :=
+    if includeX then [("x", [{ root := "e", steps := [], cover := true }])] else []
+  return a.holders.any (·.name == "x") && (reboundAt b 5).contains "x" &&
+    HeaderPaths.listed (reboundAt b 5) a.holders { name := "H", writes := [], summaries }
+
+#guard listsRebound staleSummary false && listsRebound staleSummaryBoth true &&
+  !listsRebound staleSummaryBoth false
 
 -- The second header holds `x`, which its loop rebinds, as a cover of `e`
 -- with no suffix [REF-1]. The write through `x^` may then write a proper
