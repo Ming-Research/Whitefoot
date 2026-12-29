@@ -45,7 +45,8 @@ theorem row_static (v : BodyView T) (n : Nat) (a : PathAccess) :
   | nil => rfl
   | cons s ss ih =>
     unfold staticSteps at ih ⊢
-    cases s <;> simp [RStep.entryStep, RStep.isStatic, ih]
+    rw [List.map_cons, List.takeWhile_cons, List.takeWhile_cons, ih]
+    cases s <;> rfl
 
 theorem row_anchor (v : BodyView T) (n : Nat) (a : PathAccess) :
     (anchorSteps (v.rowSteps n a)).length = (anchorSteps a.path.steps).length := by
@@ -56,7 +57,8 @@ theorem row_anchor (v : BodyView T) (n : Nat) (a : PathAccess) :
   | nil => rfl
   | cons s ss ih =>
     unfold anchorSteps at ih ⊢
-    cases s <;> simp [RStep.entryStep, RStep.isBelow, ih]
+    rw [List.map_cons, List.takeWhile_cons, List.takeWhile_cons]
+    cases s <;> first | rfl | exact congrArg Nat.succ ih
 
 theorem row_length (v : BodyView T) (n : Nat) (a : PathAccess) :
     (v.rowSteps n a).length = a.path.steps.length := by
@@ -211,7 +213,7 @@ theorem entry_of (rows : rowsAgree bodies prog states vm = true) {fn j : Nat} {b
   simp only [Bool.and_eq_true, beq_iff_eq] at entry
   obtain ⟨⟨cats, param⟩, res⟩ := entry
   have cut : staticSteps e.steps <+: staticSteps a.path.steps := by
-    rw [← row_static v n a]
+    rw [← row_static v (vm.node fn j) a]
     exact takeWhile_prefix _ pre
   have whole : staticSteps e.steps <+: a.path.steps := cut.trans (List.takeWhile_prefix _)
   refine ⟨e', he', param.trans eroot.symm, ?_, (staticSteps e.steps).length, cut.length_le, ?_⟩
