@@ -1,3 +1,4 @@
+import Whitefoot.SiteStates
 import Fixtures.ReferentVersions
 import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
 
@@ -35,6 +36,17 @@ private def inspectLoop (n : Nat) : Except String Unit := do
   unless bad.isEmpty do throw (reprStr bad)
   let r ← followRun DeclaredPlaces.params text
   let some fn := r.src.fn? "f" | throw "missing f"
+  -- FragmentRelations records non-field writes as whole. Read the actual
+  -- declaration independently and resolve both steps in the declared types.
+  let some decl := r.src.fnDecl? "f" | throw "missing declaration"
+  let paths := ((Kernel.rowEntries decl).filter fun e => e.writes && e.param == "p").map
+    fun e => (e.steps.flatMap (·.tokens)).map (·.text)
+  unless paths == [[".", "choice", ".", "Taken", ".", "spare"], [".", "count"]] do
+    throw s!"unexpected declared paths {repr paths}"
+  let some (0, ty) := r.d.field (.named ["Bundle"]) "choice" | throw "choice index"
+  let some (1, _) := r.d.payloadField ty "Taken" "spare" | throw "payload index"
+  let some (1, _) := r.d.field (.named ["Bundle"]) "count" | throw "count index"
+  let mut first : Option Owned := none
   let mut counts : List (Option Owned) := []
   for (k, i) in r.carries.zipIdx do
     let some f := atPoint k.prev | continue
@@ -53,13 +65,16 @@ private def inspectLoop (n : Nat) : Except String Unit := do
         let (_, before, b, _) ← ReferentVersions.cuts (recorded (d := r.d)) "loop"
           (r.value later g) st (r.read k f) (r.value k f) edge.acts
         let some d := before.formal? "p^" | throw "missing p"
-        unless d.writes.any (fun w => w.path == [.field "choice", .payload "Taken" "spare"]) &&
-            d.writes.any (fun w => w.path == [.field "count"]) do throw "missing row paths"
+        if d.mode.isSome then throw "unexpected range"
         let some (.ref z _) := b.capture d | throw "missing capture"
         let some x := ownedAt b.store z | throw "missing Bundle"
         let some c := x.at? [0] | throw "missing choice"
         unless x.partCount == 2 && c.partCount == (if n == 0 then 0 else 2) &&
             (x.at? [0, 1]).isSome == (n != 0) do throw "unexpected payload layout"
+        let old := first.getD x
+        first := some old
+        let overlay := headerOverlay (tracedOf r.d) false old x (.named ["Bundle"]) (h.placesOf "p^")
+        unless overlay == x && old.at? [0] == x.at? [0] do throw "unexpected overlay"
         counts := counts ++ [x.at? [1]]
   unless counts.length == 3 && counts.all (·.isSome) && counts.eraseDups.length == 3 do
     throw "expected entry and two count changes"
