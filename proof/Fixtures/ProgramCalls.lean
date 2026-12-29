@@ -283,3 +283,34 @@ def directEffects (body : String) (pos : SPos) : Option (List PathAccess) := do
   some [⟨true, .mk (.refParam "p") []⟩, ⟨true, .mk (.refParam "q") []⟩]
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+/-- The entry root stays fixed in the signature. Both spellings through
+the holder use its current selection, including a saved endpoint. -/
+def holderUse : Bool := Id.run do
+  let b := builtOf given afterRebind
+  let some f := b.source.fns.find? (fun f => f.params == ["a", "b"]) | return false
+  let some r := recordBody b f | return false
+  let some (i, _) := r.statement [1] | return false
+  let t := Ty.run false Ty.u64
+  let rootTy := fun (_ : SRoot) => some t
+  let loc : Loc Ty := .path ⟨.refParam "b", [.range t (.at 2) (.at 3)]⟩
+  let st := ({} : AState Ty).bindRef "a" [loc]
+  let env : TargetReading := {
+    input := b.relationInput, rootTy
+    capture := fun x => if x == "lo" then some (.at 2) else if x == "hi" then some (.at 3) else none
+    name := fun k => if k == .at 2 then some "lo" else if k == .at 3 then some "hi" else none
+    summary := fun _ _ => none }
+  let sc := r.places [1] i (env.targets st) (fun _ => none)
+  let some first := sc.read ⟨"a", [], default⟩ | return false
+  let some second := sc.read ⟨"a", [.referent], default⟩ | return false
+  let some (_, _, entry) := r.caller.parameter "a" | return false
+  let missing := r.places [1] i (env.targets {}) (fun _ => none)
+  return first.paths == [.mk (.refParam "b") [.range "lo" "hi"]] &&
+    first.paths == second.paths && entry.paths == [.mk (.refParam "a") []] &&
+    (missing.binding "a").isNone && (env.targets st "b").isNone
+
+#guard holderUse
+
+end Kernel.ReadProgram.Fixtures
