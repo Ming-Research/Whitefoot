@@ -250,6 +250,31 @@ theorem reboundFiveChecks : ReferenceChecks (rebound 5).code :=
 theorem indexedChecks : ReferenceChecks indexed.code :=
   ⟨indexedOutputs, indexedCopies, indexedTransfers⟩
 
+/-- Control groups differ only in the sibling beside the assignment. -/
+def siblingControl (stmt : String) : SiteCode :=
+  ⟨MemberProbe.codeOf (mainOf (oneTwo ++ ["  let r = &x;", "  set r = &y;", stmt])),
+    [{ fn := "main", first := [3], count := 2 }]⟩
+
+#guard (siblingControl "  let k = 4_u64;").separateOutputs
+#guard (siblingControl "  let k = 4_u64;").siblingCopies
+#guard !(siblingControl "  set r = &x;").separateOutputs
+#guard !(siblingControl "  let k = r^;").siblingCopies
+#guard !(siblingControl "  let k = &r^;").siblingCopies
+
+/-- Removing the writer's exit must not make the universal output
+check succeed on an empty set. The intact table must accept the same
+writer and reject the target at the earlier input point. -/
+def exitControl : Bool := Id.run do
+  let c := (rebound 5).code
+  let some w := flowOf c.base.params c.base.source c.base.source.entryPt | return false
+  let writer := SoloMember.statement [5] [5]
+  let r := binderName "r" [2]
+  let missing := { w with table := w.table.filter fun row => row.1.1 != [5] }
+  return w.exitsTo writer ([7], 0) r && !w.exitsTo writer ([5], 0) r &&
+    !missing.exitsTo writer ([7], 0) r
+
+#guard exitControl
+
 /-- Check both deliveries before looking at the site that reads the result.
 At the inner return the original activation must still have slot zero. -/
 def nestedTransfers (c : SiteCode) (env : Env) (w : RefFlow) (taken : Bool) :

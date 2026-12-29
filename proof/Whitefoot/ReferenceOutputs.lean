@@ -306,7 +306,7 @@ theorem transfers.unchanged (ok : w.transfers s = true) (after : w.resume s = so
   | false =>
     unfold leaves
     rw [passed_other named]
-    simpa only [at_, named] using here
+    simpa [at_, named] using here
   | true =>
     simp only [transfers, after, Option.any_some, Bool.and_eq_true] at ok
     have one := List.all_eq_true.mp ok.2 r (List.mem_of_elem_eq_true named)
@@ -325,7 +325,7 @@ theorem exitsTo.at_edge (ok : w.exitsTo m q r = true) (closed : w.Closes)
   cases named : w.names.contains r with
   | false =>
     rw [binds_target]
-    simpa only [at_, named] using closed.step_of_inputs input edge
+    simpa [at_, named] using closed.step_of_inputs input edge
   | true =>
     cases row : w.table.lookup n with
     | none =>
