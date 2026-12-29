@@ -192,3 +192,28 @@ theorem returnAtBirth {R : Reader} {src : SourceProgram} {start : EntryStart}
   edge.emptyReturn lookup frames
 
 end Probe.FirstLaunch
+
+namespace Probe.FirstLaunch
+open Kernel Kernel.MemberEntry
+
+variable {R : Reader} {src : SourceProgram} {start : EntryStart}
+    {received : start.Formed} {env : Env} {m u b : Machine SourcePt} {s y : StrandId}
+    {child : Strand SourcePt} {f : Frame SourcePt} {k : MemberKey}
+
+theorem returnAfterCuts
+    (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
+    (lookup : b.strand? y = some child) (frames : child.frames = [f])
+    {t : Store} (left : ∀ v ∈ t.held f.act (child.redirect.map Prod.snd),
+      v ∈ b.store.held f.act (child.redirect.map Prod.snd)) :
+    (t.held f.act (child.redirect.map Prod.snd)).any Held.releaseWork = false :=
+  edge.returnWork lookup frames (fun v h fresh => (fresh (left v h)).elim)
+
+theorem releaseBindings
+    (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
+    (lookup : b.strand? y = some child)
+    {rel : List (Place × (Owned → List ObjId))}
+    (roots : ∀ x ∈ rel, ∃ a name, x.1.root = .binding a name) :
+    ∀ x ∈ rel, ({kind := .consume, place := child.reached x.1} : Access).admitted child.writes = true :=
+  fun x h => edge.releaseBinding lookup (roots x h)
+
+end Probe.FirstLaunch
