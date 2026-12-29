@@ -222,3 +222,28 @@ example {Ty : Type} [DecidableEq Ty] {h : Holder Ty} {root : Root} {ts : List Pl
   ⟨(Trail.window c x w change path).selection ok mem, postBounds ok mem atWindow target inside⟩
 
 end Probe.LaunchValues
+
+namespace Probe.LaunchValues
+open Kernel Kernel.MemberEntry Kernel.CallProof
+
+variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+  {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
+  {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+
+example (L : MemberLaunch code env ms p j st g es cs q y k)
+    (copies : ∀ i cl, cs[i]? = some cl →
+      (ms (j+1)).store.root? (copyPlace (y,0) i).root = cl.initialCopy)
+    (place : Place) (c : CellPlaces) (dst : Place)
+    (first : (newCopies cs (y,0)).find? (fun (cell, _) => cell.covers place) = some (c,dst)) :
+    ∃ i cl, cs[i]? = some cl ∧ c = cl.places ∧ dst = copyPlace (y,0) i ∧
+      (ms (j+1)).store.root? dst.root = cl.family.initialCopy :=
+  copyHit L copies place c dst first
+
+example (L : MemberLaunch code env ms p j st g es cs q y k) (place : Place)
+    (miss : (newCopies cs (y,0)).find? (fun (cell, _) => cell.covers place) = none)
+    (live : (ms j).store.rootExists (st.reached place).root = true) :
+    ∃ child, (ms (j+1)).strand? y = some child ∧ child.reached place = st.reached place ∧
+      (ms (j+1)).store.get? (child.reached place) = (ms j).store.get? (st.reached place) :=
+  copyMiss L place miss live
+
+end Probe.LaunchValues
