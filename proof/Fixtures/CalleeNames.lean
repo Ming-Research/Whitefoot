@@ -210,21 +210,28 @@ theorem supplied_has_no_node {c : C} {prog : Prog T K} {l : PointLayout P} {vm :
     rw [sites, confined.1 p (by rw [marked]; exact Option.some_ne_none _)] at stands
     cases stands
 
-/-- `RealizesRest` gives the point of every running frame a node of a body with
-a state. Where the views agree, the function chapter 9 names there has a body,
+/-- `RealizesRest` gives the point of every frame that runs a statement, up to the
+first taken launch, a node of a body with a state. Where the views agree, the function chapter 9 names there has a body,
 which a library function's boundary has not. -/
-theorem running_has_body [DecidableEq T] [TypeSys T] [ContractReads K] {c : C} {env : Env} {tc : TypeCells T}
+theorem running_has_body [PointReading P] [DecidableEq T] [TypeSys T] [ContractReads K] {c : C} {env : Env} {tc : TypeCells T}
     {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T} {prog : Prog T K} {states : String → Nat → OverlapAt T}
     {vm : ViewMap} {nodeOf : NodeMap P T} {val : Machine P → Frame P → Valuation}
     (views : ViewsAgree tc pr bodies prog states vm) (rest : RealizesRest c env tc pr bodies nodeOf val)
-    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} (running : RunningFrame c env m s st f) {fn j : Nat}
+    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} (running : OrderedFrame c env m s st f) {fn j : Nat}
     (node : nodeOf f.point = some (fn, j)) {g : Fn T K} (named : prog.fn? (vm.name fn) = some g) : g.body ≠ none := by
   intro noBody
   obtain ⟨_, _, _, _, steps, _⟩ := rest
-  obtain ⟨_, _, there, real, _⟩ := steps m s st f running
+  obtain ⟨run, untaken⟩ := running
+  obtain ⟨rest, frames⟩ := run.2.2.2.2.2
+  rcases (steps m untaken s st f rest run frames).2 with ⟨_, _, there, real, _⟩ | ⟨_, _, _, ends⟩
+  rotate_left
+  · unfold MemberControl.ends at ends
+    split at ends
+    · simp [MemberControl.resumes, node] at ends
+    · cases ends
   have same := Prod.mk.inj (Option.some.inj (there.symm.trans node))
   rw [same.1, same.2] at real
-  unfold stepRealizes stepRealizesAt at real
+  unfold frameRealizes frameRealizesAt at real
   cases at_ : nodeAt? tc bodies pr fn j with
   | none => simp [at_] at real
   | some x =>

@@ -169,7 +169,7 @@ def Control.vacated {P : Type} (store : Store) : Control P → List Place
 the end of the activation `act` leaves: `held` are the objects the strand
 holds. -/
 def KeptRoot (s : StrandId) (held : List ObjId) (act : ActId) (r : Root) : Prop :=
-  StrandLocal.Readable s held r ∧ ∀ x, r ≠ .binding act x
+  StrandLocal.Readable id s held r ∧ ∀ x, r ≠ .binding act x
 
 /-- `StoreKept` for a call that ran a body, `h` being its callee's frame at
 the end: the result is what the callee returned, and at every root the caller's
