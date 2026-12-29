@@ -1,4 +1,3 @@
-import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.BodyKept
 
 /-!
@@ -20,12 +19,8 @@ variable {act : ActId} {i : Nat} {u t : Store} {h : Held}
 theorem earlier_slot (put : u.put (listSlot act i) (some h) = some t) {j : Nat} (lt : j < i) :
     t.get? (listSlot act j) = u.get? (listSlot act j) := by
   apply StateProof.get?_put_apart put
-  unfold listSlot Place.binding
-  have apart : Root.binding act s!"#list{i}" ≠ Root.binding act s!"#list{j}" := by
-    intro eq
-    have same : i = j := Nat.repr_inj.mp (Formed.append_cancel "#list" (Root.binding.inj eq).2)
-    exact (Nat.ne_of_lt lt) same.symm
-  simp [Place.overlaps, Place.covers, apart, Ne.symm apart]
+  simp [listSlot, Place.binding, Place.overlaps, Place.covers]
+  exact ⟨Nat.ne_of_lt lt, (Nat.ne_of_lt lt).symm⟩
 
 end
 
