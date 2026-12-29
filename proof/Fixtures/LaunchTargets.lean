@@ -42,12 +42,24 @@ theorem pendingLoop {T K C P Q : Type} [DecidableEq T] [TypeSys T] [ContractRead
   rcases view with ⟨_, h⟩ | ⟨_, h⟩ <;> cases h
 
 /-- Equal empty selections need not give equal captured endpoints. -/
-def empty (n : Nat) : Ledger :=
+def emptyEntry (n : Nat) : LastBound :=
   let q : TargetPlace := { place := ⟨.binding "a", [.range arrayCell (.at 0) (.at 1)]⟩,
                            offsets := [.lit n, .lit n] }
-  { headers := fun _ key => if key == targetName [0] "r" then
-      some { target := { place := some q }, values := [some n, some n], whole := some q }
-    else none }
+  { target := { place := some q }, values := [some n, some n], whole := some q }
+
+def empty (n : Nat) : Ledger :=
+  { headers := fun _ key => if key == targetName [0] "r" then some (emptyEntry n) else none }
+
+/-- Use the equations of the selected arrival for both endpoints. -/
+example (n : Nat) (w : Valuation)
+    (agree : Joins.HeaderAgree w (fun _ => n) 2 "r" (.binding "a") []
+      [.range arrayCell (.at 0) (.at 1)]) :
+    ∀ i, i < 2 → launchOffset (empty n) ([], 0) (.header [0] "r" (.binding "a") i) =
+      some (w (.header 2 "r" (.binding "a") [.range] i)) := by
+  intro i hi
+  refine LaunchTarget.headerOffset (e := emptyEntry n) (j := 2) rfl rfl ⟨[], rfl⟩ agree ?_
+  have : i = 0 ∨ i = 1 := by omega
+  rcases this with rfl | rfl <;> rfl
 
 def emptyAt (n : Nat) : Bool :=
   let a := Place.binding ([], 0) "a"
@@ -58,6 +70,9 @@ def emptyAt (n : Nat) : Bool :=
     [0, 1].all fun i => launchOffset L ([], 0) (.header [0] "r" (.binding "a") i) == some n
 
 #guard emptyAt 0 && emptyAt 1
+#guard launchOffset (empty 0) ([], 0) (.header [0] "r" (.binding "a") 1) !=
+  launchOffset (empty 1) ([], 0) (.header [0] "r" (.binding "a") 1)
+#guard (launchOffset (empty 1) ([], 0) (.header [0] "r" (.binding "b") 1)).isNone
 
 /-- Follow the root strand to the first launch it takes. Observe the holder
 before the header row, separately from the offsets the ledger takes along. -/

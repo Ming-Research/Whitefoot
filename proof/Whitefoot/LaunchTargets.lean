@@ -6,6 +6,42 @@ import Whitefoot.OwnProofs.TargetIdentities
 
 namespace Kernel.LaunchTarget
 
+/-- The order used by the site's numbered offsets agrees with the
+path-based names of the header. A field consumes no number, a range two. -/
+theorem headerNumbers {T : Type} {w old : Valuation} {j : Nat} {g : String} {r : SRoot}
+    {pre : List StepTag} {ss : List (StepR T)} (agree : Joins.HeaderAgree w old j g r pre ss) :
+    ((headerSteps j g r pre ss).flatMap StepR.syms).map w = (ss.flatMap StepR.syms).map old := by
+  induction ss generalizing pre with
+  | nil => rfl
+  | cons s ss ih =>
+    rw [Joins.HeaderAgree] at agree
+    rw [headerSteps, List.flatMap_cons, List.flatMap_cons, List.map_append, List.map_append, ih agree.2]
+    have one := agree.1
+    have pair {a b x y : Nat} (ha : a = x) (hb : b = y) : [a, b] = [x, y] := by rw [ha, hb]
+    apply congrArg (· ++ (ss.flatMap StepR.syms).map old)
+    cases s <;> first
+      | rfl
+      | exact congrArg (fun n => [n]) (one 0 _ rfl)
+      | exact pair (one 0 _ rfl) (one 1 _ rfl)
+
+/-- Only the offsets of the retained prefix come from the header.
+The incoming numbers are evidence about the chosen path before renewal. -/
+theorem headerOffset {T : Type} {L : Ledger} {act : ActId} {loop : SPos} {g : String}
+    {e : LastBound} {r : SRoot} {j i : Nat} {ss : List (StepR T)} {w old : Valuation} {sym : Sym}
+    (entry : L.headers act (targetName loop g) = some e)
+    (root : e.target.place.map (·.place.root) = some r)
+    (numbers : ((ss.flatMap StepR.syms).map old).map some <+: e.values)
+    (agree : Joins.HeaderAgree w old j g r [] ss)
+    (pos : ((headerSteps j g r [] ss).flatMap StepR.syms)[i]? = some sym) :
+    launchOffset L act (.header loop g r i) = some (w sym) := by
+  rw [← headerNumbers agree] at numbers
+  obtain ⟨tail, eq⟩ := numbers
+  have lt := (List.getElem?_eq_some_iff.mp pos).1
+  simp only [launchOffset, entry, Option.bind_some, root, ite_true, ← eq]
+  rw [List.getElem?_append_left (by simpa only [List.length_map] using lt),
+    List.getElem?_map, List.getElem?_map, pos]
+  rfl
+
 /-- Put a selection saved in machine names into the launching frame's names. -/
 def named (g : Root → Root) : Sel → Sel
   | .one p => .one (p.renamed g)
