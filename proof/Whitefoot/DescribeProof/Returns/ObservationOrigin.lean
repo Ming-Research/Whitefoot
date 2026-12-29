@@ -32,7 +32,7 @@ theorem at_row_choices {before : Store} {args : List (String × Held)} (begun : 
   obtain ⟨rfl, rfl⟩ := only (here.trans act.symm)
   obtain ⟨_, rfl⟩ := List.cons.inj shape
   refine ⟨begun.under.body, ⟨within_writes, begun.under.live.2⟩, begun.under.depth,
-    st, [], f, run.2.2.1, stack, here, fun _ empty => by cases empty, held, ?_⟩
+    st, [], f, run.2.2.1, stack, here, (fun _ empty => by cases empty), held, ?_⟩
   intro k d ws p v mode
   rw [run.2.2.2.2.1] at mode
   cases mode
@@ -56,6 +56,23 @@ theorem origin_of_begun {before : Store} {args : List (String × Held)} (begun :
   have old := during.passed_old begun.reached run here root (ts := [base]) rfl
   exact ⟨during, fun _ h => h, begun.running, old.1 base List.mem_cons_self, path⟩
 
+/-- At the next ready row of this activation the same lower frames
+determine its depth, and the running node belongs to the saved body. -/
+theorem ObservationOrigin.ready {base : Place} (origin : ObservationOrigin w m n base)
+    (reach : R.Reached n) {f : Frame P} (ready : Ready n w.call.strand f) (here : f.act = w.call.act) :
+    w.At n ∧ (∃ j, R.nodeOf f.point = some (w.call.fn, j)) ∧
+      ∃ st, n.strand? w.call.strand = some st ∧ st.frames = f :: w.below := by
+  obtain ⟨_, _, first, _⟩ := origin.running
+  obtain ⟨live, st, found, _, _, _, callers, stack⟩ := ready
+  have now := (origin.during.steps first.1 origin.path reach (fun _ => live)).1
+  obtain ⟨above, g, shape, act, point, _⟩ := now.parts found
+  have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some found)
+  rw [stack] at shape order
+  obtain ⟨_, _, _, only⟩ := front_order shape order
+  obtain ⟨rfl, rfl⟩ := only (here.trans act.symm)
+  obtain ⟨_, rfl⟩ := List.cons.inj shape
+  exact ⟨now, point, st, found, stack⟩
+
 end
 
 open DescribeProof ClauseReads
@@ -72,7 +89,7 @@ theorem origin_at_ready {n : Machine SourcePt} {prior : List (Machine SourcePt)}
     {s : StrandId} {f : Frame SourcePt} (ready : Ready n s f)
     {x : String} {base : Place} {ks : List Place}
     (root : (R.reading src n prior s f).entry.root? (.binding f.act (entryName x)) = some (.ref base ks)) :
-    ∃ (W : Ongoing (w.realized src env start received)) m earlier,
+    ∃ W : Ongoing (w.realized src env start received), ∃ m earlier,
       Begins (n :: prior) s f.act m earlier ∧ (R.reading src n prior s f).entry = m.store ∧
       W.call.strand = s ∧ W.call.act = f.act ∧ ObservationOrigin W m n base := by
   have all : ∀ k l, (k :: l) <:+ (n :: prior) → (w.realized src env start received).Reached k ∧
@@ -107,5 +124,38 @@ theorem origin_at_ready {n : Machine SourcePt} {prior : List (Machine SourcePt)}
     refine ⟨_, _, _, begins, saved, ?_, ?_, origin_of_begun begun root path⟩
     · rfl
     · exact act.symm
+
+/-- Restrict the actual history twice, first to the earlier return
+and then to the machine that made its call. No valuation is changed. -/
+theorem origin_at_call {m now made : Machine SourcePt} {ms prior earlier : List (Machine SourcePt)}
+    (lands : LandsAt w permits src env start received m) (covered : StepStaysCovered)
+    (so : DescribedSoFar (R := R) src env start received m ms)
+    (sub : (now :: prior) <:+ (m :: ms))
+    {s : StrandId} {act : ActId} {f : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (row : CallRow R src prior s act made earlier f strand store events ctl)
+    {x : String} {base : Place} {ks : List Place}
+    (root : (R.reading src made earlier s f).entry.root? (.binding act (entryName x)) = some (.ref base ks)) :
+    ∃ W : Ongoing (w.realized src env start received), ∃ first before,
+      Begins (made :: earlier) s act first before ∧ (R.reading src made earlier s f).entry = first.store ∧
+      W.call.strand = s ∧ W.call.act = act ∧ ObservationOrigin W first made base ∧
+      strand.frames = f :: W.below ∧ ∃ j, w.nodeOf f.point = some (W.call.fn, j) := by
+  have tail : prior <:+ ms := List.suffix_of_suffix_length_le
+    ((List.suffix_cons _ _).trans sub) (List.suffix_cons _ _) (by
+      have := sub.length_le
+      simpa only [List.length_cons, Nat.succ_le_succ_iff] using this)
+  have atCall := row.before.trans tail
+  have runs := lands.earlier so.execution atCall
+  have own := (Others.read_ready runs.toLandsAt row.ready).symm.trans row.own
+  rw [← own] at root
+  have direct := direct_before lands covered so
+  obtain ⟨W, first, before, begins, saved, sid, id, origin⟩ := origin_at_ready runs
+    (execution_suffix _ made earlier so.execution (atCall.trans (List.suffix_cons _ _)))
+    (fun k l sub' => direct k l (sub'.trans ((List.suffix_cons _ _).trans atCall))) row.ready root
+  obtain ⟨_, point, st, found, stack⟩ := origin.ready runs.source (f := f) (by rw [sid]; exact row.ready) id.symm
+  rw [sid] at found
+  obtain rfl := Option.some.inj (found.symm.trans row.running)
+  rw [← own]
+  exact ⟨W, first, before, begins, saved, sid, id, origin, stack, point⟩
 
 end Kernel.ReferentVersions
