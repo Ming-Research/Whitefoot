@@ -103,6 +103,31 @@ private theorem reads_entries {k : Place → List Place → Row P} (hk : ∀ p k
   · exact hk _ _
   · exact .outside _ (by decide +kernel)
 
+private theorem reads_keyBytes {ps : List Place} {k : Prelude.MapKey → Row P} (hk : ∀ key, OnlyReads (k key)) :
+    OnlyReads (Row.readKeyBytes ps k) := by
+  induction ps generalizing k with
+  | nil => exact hk []
+  | cons p ps ih =>
+    refine .read _ _ fun h => ?_
+    cases h with
+    | owned v =>
+      dsimp only
+      cases Prelude.KeySet.byte (some v) with
+      | some b => exact ih fun key => hk (b :: key)
+      | none => exact .outside _ (by decide +kernel)
+    | ref | range => exact .outside _ (by decide +kernel)
+
+private theorem reads_mapEntries {p q : KeyedPlace} {k : Held → Row P} (hk : ∀ h, OnlyReads (k h)) :
+    OnlyReads (Row.mapEntries p.borrowed q.borrowed k) := by
+  refine .read _ _ fun h => ?_
+  cases h with
+  | owned v =>
+    dsimp only
+    cases Prelude.KeySet.ofOwned v with
+    | some keys => exact hk _
+    | none => exact .outside _ (by decide +kernel)
+  | ref | range => exact .outside _ (by decide +kernel)
+
 /-- The walks over atoms, places, steps and runs together: each consumes only
 at a `move`, which its check finds. -/
 private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String))
@@ -205,8 +230,19 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
         | none =>
           have ok := safe
           simp only [atomKeepsStore, kids, found] at ok
-          have keeps := Bool.and_eq_true_iff.mp ok
+          have both := Bool.and_eq_true_iff.mp ok
+          have keeps := Bool.and_eq_true_iff.mp both.1
           have whole := place p (fun q => k q.borrowed) keeps.1 fun q => hk q.borrowed
+          dsimp only
+          cases chosen : entriesBorrow? (prm.key src) p with
+          | some ends =>
+            obtain ⟨m, set⟩ := ends
+            obtain ⟨step, last⟩ := ReferentOperand.entries_last chosen
+            have kept := both.2
+            rw [last] at kept
+            have parts := Bool.and_eq_true_iff.mp kept
+            exact place m _ parts.1 fun q => place set _ parts.2 fun s => reads_mapEntries hk
+          | none =>
           dsimp only
           rcases cell : measured? prm src p with _ | ⟨b, how⟩
           · exact whole
@@ -280,17 +316,24 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
           · refine range _ _ _ _ ?_ hk
             have offset := next
             split at offset <;> grind
-          refine atom _ _ ?_ fun i => ?_
-          · have offset := next
-            split at offset <;> grind
-          · split
-            · simp only [withSlot]
-              repeat' first
-                | exact steps _ _ _ tail hk
-                | (apply OnlyReads.read; intro)
-                | exact .outside _ (by decide +kernel)
-                | split
-            · exact .outside _ (by decide +kernel)
+          have offset := next
+          split
+          · refine atom _ _ ?_ fun i => ?_
+            · split at offset <;> grind
+            · split
+              · simp only [withSlot]
+                repeat' first
+                  | exact steps _ _ _ tail hk
+                  | (apply OnlyReads.read; intro)
+                  | exact .outside _ (by decide +kernel)
+                  | split
+              · exact .outside _ (by decide +kernel)
+          · refine atom _ _ ?_ fun i => ?_
+            · split at offset <;> grind
+            · split
+              · exact reads_keyBytes fun _ => steps _ _ _ tail hk
+              · exact .outside _ (by decide +kernel)
+          · exact .outside _ (by decide +kernel)
         · exact .outside _ (by decide +kernel)
     · intro r k safe hk
       have parts : placeKeepsStore n (r.holder.getD r.base) = true ∧

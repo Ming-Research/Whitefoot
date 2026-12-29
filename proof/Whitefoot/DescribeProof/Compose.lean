@@ -11,7 +11,7 @@ execution prefix satisfies `CallsOnly`. Even a group of calls can leave a
 `.launch` frame when it reads references before launch. From the first
 failure of `CallsOnly` onwards, `RunLaunchesTaken` covers the preparatory
 read and launch of a run, `LoopStepsTaken` covers loop steps, and
-`MemberInnerSteps` (#2141) covers the remaining steps, including subsequent
+`MemberInnerSteps` (#2353) covers the remaining steps, including subsequent
 calls and returns.
 
 In `all_described`, a strand that executes a row next at the newest machine either has
