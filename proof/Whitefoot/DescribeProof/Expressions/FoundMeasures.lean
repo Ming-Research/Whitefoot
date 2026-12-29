@@ -183,6 +183,66 @@ def MeasureHeld (st : State σ) (v : SValuation) (root : String) (path : SPath) 
     ∃ V, nodeContent σ v (evalAll σ v st) st.tyOf ⟨"", .val (rootPart st root path ver), ty⟩ = some (.owned V) ∧
       σ.typed V ty = true ∧ σ.measure ty m V = σ.measure ty m u
 
+/-- Where the state knows only the measure of a place, the value the measure is read of has
+the measure of what the store holds there. -/
+theorem private_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {v : SValuation}
+    {x root ver m : String} {path : SPath} {ty : σ.Ty} {u : Owned} (new : st.has x = false)
+    (free : st.aliases.lookup x = none) (named : ReadNamed st x (st.readMeasured x root path m))
+    (wellW : (st.readMeasured x root path m).WellFormed = true)
+    (subs : ∀ y ∈ SPath.subscripts (path.canonical st.canon), st.has y = true) (at_ : st.rootVer root = some ver)
+    (type : st.versionType root path = some ty) (unread : st.versionRead root path = false)
+    (known : st.measureKnown root path m = true) (held : MeasureHeld st v root path m u) :
+    ∃ n V, n ∈ (st.readMeasured x root path m).nodes ∧ n.name = (st.readMeasured x root path m).canon x ∧ n.ty = ty ∧
+      contentIn (evalAll σ v (st.readMeasured x root path m)) n.name = some (.owned V) ∧ σ.typed V ty = true ∧
+      σ.measure ty m V = σ.measure ty m u := by
+  have pathType : (st.tyOf ver).bind (fun t => pathTy σ t path) = some ty := by
+    obtain ⟨ver', base, at', typeVer, pathType⟩ := versionType_spec type
+    rw [at_] at at'
+    cases at'
+    rw [typeVer]
+    exact pathType
+  obtain ⟨n, mem, called, ofType, kind⟩ := measured_private laws well new free at_ pathType unread known
+  obtain ⟨V, holds, typedV, same⟩ := held unread known ver ty at_ type
+  refine ⟨n, V, mem, called, ofType, ?_, typedV, same⟩
+  refine (holds1_of_node wellW mem kind ?_ (by rw [ofType]; exact inTypeRange_of_typed laws typedV)).content
+  have each : ∀ y ∈ n.reads, st.has y = true := by
+    intro y inside
+    unfold SNode.reads at inside
+    rw [kind] at inside
+    have hasVer : st.has ver = true := StateProof.has_of_isVer (root_isVer (wellFormed_iff.1 well) at_)
+    unfold rootPart at inside
+    cases projection : st.projectionOf root with
+    | none =>
+      rw [projection] at inside
+      have listed : y ∈ ver :: SPath.subscripts (path.canonical st.canon) := inside
+      rcases List.mem_cons.1 listed with rfl | listed
+      · exact hasVer
+      · exact subs y listed
+    | some ref =>
+      rw [projection] at inside
+      have hasRef : st.has ref = true :=
+        StateProof.has_of_isVal (projectionOf_isVal (wellFormed_iff.1 well) projection)
+      have source : st.rangeSource root ref = ⟨root, ref, some ref, []⟩ := by
+        unfold State.rangeSource
+        rw [projection, canon_of_has well hasRef]
+      dsimp only at inside
+      rw [source] at inside
+      have listed : y ∈ ver :: ref :: ref :: SPath.subscripts (path.canonical st.canon) := inside
+      simp only [List.mem_cons] at listed
+      rcases listed with same | same | same | listed
+      · rw [same]; exact hasVer
+      · rw [same]; exact hasRef
+      · rw [same]; exact hasRef
+      · exact subs y listed
+  rw [nodeContent_congr v n (fun y inside => content_cases v well wellW named.spec.sub (.inl (each y inside)))
+    (fun y inside => tyOf_cases well wellW named.spec.sub (.inl (each y inside)))]
+  obtain ⟨nm, k, t⟩ := n
+  cases kind
+  cases ofType
+  refine Eq.trans ?_ holds
+  unfold rootPart
+  cases st.projectionOf root <;> rfl
+
 /-- A measure below a root is taken and names the measure of what the store holds at the
 place, as `root_read_given` takes the read of the place. -/
 theorem measure_at_given (laws : StateLaws σ)
@@ -236,49 +296,8 @@ theorem measure_at_given (laws : StateLaws σ)
       exact ⟨n, u, mem, called, ofType, by rw [called]; exact content, typed, rfl⟩
     · obtain ⟨unread, known⟩ : st.versionRead root path = false ∧ st.measureKnown root path m = true := by
         cases one : st.versionRead root path <;> cases two : st.measureKnown root path m <;> simp [one, two] at reads ⊢
-      obtain ⟨n, mem, called, ofType, kind⟩ := measured_private laws well (x := st.measuredName name) xname.new
-        xname.free at_ (by rw [typeVer]; exact pathType) unread known
-      obtain ⟨V, holds, typedV, same⟩ := held unread known ver ty at_ type
-      refine ⟨n, V, mem, called, ofType, ?_, typedV, same⟩
-      refine (holds1_of_node wellW mem kind ?_ (by rw [ofType]; exact inTypeRange_of_typed laws typedV)).content
-      have each : ∀ y ∈ n.reads, st.has y = true := by
-        intro y inside
-        unfold SNode.reads at inside
-        rw [kind] at inside
-        have hasVer : st.has ver = true := StateProof.has_of_isVer (root_isVer (wellFormed_iff.1 well) at_)
-        have subs := subscripts_has (capturePath_subscripts capture)
-        unfold rootPart at inside
-        cases projection : st.projectionOf root with
-        | none =>
-          rw [projection] at inside
-          have listed : y ∈ ver :: SPath.subscripts (path.canonical st.canon) := inside
-          rcases List.mem_cons.1 listed with rfl | listed
-          · exact hasVer
-          · exact subs y listed
-        | some ref =>
-          rw [projection] at inside
-          have hasRef : st.has ref = true :=
-            StateProof.has_of_isVal (projectionOf_isVal (wellFormed_iff.1 well) projection)
-          have source : st.rangeSource root ref = ⟨root, ref, some ref, []⟩ := by
-            unfold State.rangeSource
-            rw [projection, canon_of_has well hasRef]
-          dsimp only at inside
-          rw [source] at inside
-          have listed : y ∈ ver :: ref :: ref :: SPath.subscripts (path.canonical st.canon) := inside
-          simp only [List.mem_cons] at listed
-          rcases listed with same | same | same | listed
-          · rw [same]; exact hasVer
-          · rw [same]; exact hasRef
-          · rw [same]; exact hasRef
-          · exact subs y listed
-      rw [nodeContent_congr v n (fun y inside => content_cases v well wellW named.spec.sub (.inl (each y inside)))
-        (fun y inside => tyOf_cases well wellW named.spec.sub (.inl (each y inside)))]
-      obtain ⟨nm, k, t⟩ := n
-      cases kind
-      cases ofType
-      refine Eq.trans ?_ holds
-      unfold rootPart
-      cases st.projectionOf root <;> rfl
+      exact private_held laws well xname.new xname.free named wellW (subscripts_has (capturePath_subscripts capture)) at_
+        type unread known held
   subst ofType
   obtain ⟨nodes, z, value, content', isVal⟩ := measured_done laws counts wellW named (named.has apart (fresh_parts fresh).1)
     ((named.aliases name apart).trans (fresh_alias fresh)) (fresh_ne_entry fresh) mem called content typedV measured next

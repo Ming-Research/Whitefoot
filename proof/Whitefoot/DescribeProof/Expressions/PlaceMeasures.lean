@@ -334,7 +334,7 @@ theorem length_evaluated (given : OperandPremises env start received m prior s f
         (TypedAfter.after typed) (fun v holds covers => (value v holds covers).1) alike beside
     · have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) (.node "atom" [.node "place" ps]) :
           (Held → Row Q) → Row Q) = fun _ => .outside "a length of a place that selects no entries" :=
-        funext fun k => (withAtom_entries measure k).trans (by rw [run_unheld borrow] <;> rfl)
+        funext fun k => (withAtom_entryCount measure k).trans (by rw [run_unheld borrow] <;> rfl)
       rw [walk]
       exact .outside (by decide +kernel)
   | none =>
@@ -371,7 +371,7 @@ theorem length_evaluated (given : OperandPremises env start received m prior s f
           (Held → Row Q) → Row Q) = fun k => withPlace (R.params src) (R.source src) f.readAct rd.names fuel
             (.node "place" [.node "pbase" [.leaf y]]) fun q => .read q.place
               fun h => withEntriesLength (fun p _ => .read p k) h :=
-        funext fun k => (withAtom_entries measure k).trans (by rw [holder] <;> rfl)
+        funext fun k => (withAtom_entryCount measure k).trans (by rw [holder] <;> rfl)
       rw [walk] at stands ⊢
       rcases bound with bound | bound
       · rw [bound]

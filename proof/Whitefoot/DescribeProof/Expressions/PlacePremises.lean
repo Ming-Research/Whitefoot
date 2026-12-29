@@ -281,6 +281,7 @@ structure ThroughPremises : Prop where
   known : KnownRootsHeld R src m prior s f fn rd q written
   captures : CapturesKept R src m prior s f rd
   parameters : ParametersHeld R src m prior s f rd
+  targets : TargetsTyped R src m prior s f fn rd q written
   within : TargetsWithin R src m prior s f fn rd q written
   numbers : TargetsNumbers R src m prior s f fn rd q written
 
@@ -292,7 +293,6 @@ structure PlacesPremises : Prop where
   counts : CountWords (R.setting src)
   settles : PayloadsSettled R src f rd
   through : ThroughPremises R src m prior s f fn rd q written
-  targets : TargetsTyped R src m prior s f fn rd q written
   held : RunsHeld R src m prior s f fn rd q written
   runs : RunsNamed R src m prior s f fn rd q written
   valid : LengthsValid R src m prior s f

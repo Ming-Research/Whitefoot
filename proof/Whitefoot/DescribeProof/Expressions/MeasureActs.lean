@@ -545,7 +545,7 @@ theorem withAtom_elements (measure : measured? prm source (.node "place" ps) = s
     rw [measure] <;> rfl
   · grind
 
-theorem withAtom_entries (measure : measured? prm source (.node "place" ps) = some (b, .entries))
+theorem withAtom_entryCount (measure : measured? prm source (.node "place" ps) = some (b, .entries))
     (k : Held → Row Q) : withAtom prm source act names (fuel + 1) (.node "atom" [.node "place" ps]) k =
       match referentHolder? b with
       | some holder => withPlace prm source act names fuel holder fun q =>

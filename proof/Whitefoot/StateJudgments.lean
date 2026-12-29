@@ -155,6 +155,16 @@ def Act.place? : Act σ → Option ActPath
   | .readThrough _ ref path | .measureThrough _ ref path _ | .refPart _ ref path _ | .through ref path _ _ => some ⟨.through ref, path⟩
   | _ => none
 
+/-- The binding of the value at a place, in a state that reads it there. -/
+def State.bindPlace (st : State σ) (p : ActPath) : Option (State σ × Term × σ.Ty) :=
+  let name := st.unused "the base read"
+  let st := match p.base with
+    | .root r => st.readPlace name r p.path
+    | .through ref => st.readThrough name ref p.path
+  (st.tyOf (st.canon name)).map fun ty =>
+    let (view, t) := st.bindOperand "the base" "the base's version" name
+    (view, t, ty)
+
 /-- The binding of the value the measure `m` of a place is read of, in a state
 that reads it there as a program's read of the measure does: where only the
 measure is known of the place's version, the version's own value

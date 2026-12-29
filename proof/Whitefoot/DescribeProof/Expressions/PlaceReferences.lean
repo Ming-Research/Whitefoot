@@ -361,7 +361,6 @@ theorem through_judged (given : OperandPremises env start received m prior s f K
     (F : RefFound R src m prior s f fn rd q written p at_ ref name fuel acts later st0 T b c held out v h refTy ty)
     {front more : SPath} (split_ : at_.path = front ++ more) (steps : at_.path ≠ [])
     (cut : JudgedCut R src m prior s f rd acts later st0 b held T c out (.through ref) front S rest c1 mid)
-    (binds : (S.bindPlace ⟨.through ref, front⟩).isSome = true ∨ (S.lengthAt ⟨.through ref, front⟩).isSome = true)
     {e : Place} {U : Owned} {t : (R.setting src).Ty}
     (selected : selectedPlace (R.setting src) c.store (contentIndex (evalAll (R.setting src) v T)) ty h
       (front.canonical T.canon) = some e) (got : ownedAt c.store e = some U)
@@ -460,13 +459,6 @@ theorem through_judged (given : OperandPremises env start received m prior s f K
         have one := List.all_eq_true.1 none_ x inside_
         simpa using one
     · exact .inl empty
-  have bound : (S.bindPlace ⟨.through ref, front⟩).isSome = true := by
-    rcases binds with bound | length
-    · exact bound
-    · obtain ⟨r, at_len⟩ := Option.isSome_iff_exists.1 length
-      obtain ⟨_, _, bound, _⟩ := lengthAt_whole at_len (wholeAt length)
-      rw [bound]
-      rfl
   have reads : ReadsAt S c1 v1 { root := none, through := some ref, path := front } e U :=
     reads_at prem.laws covers1 is1 (ownedAt_get got1) (fun r d root => by cases root)
       fun _ ref' h' t' ty' goes content' type' refers' => by
@@ -478,13 +470,31 @@ theorem through_judged (given : OperandPremises env start received m prior s f K
         rw [F.refers] at refers'
         cases refers'
         exact ⟨K1.there, fun _ _ => ⟨K1.selected, K1.kept⟩⟩
-  have based := based_through prem.laws wf (cut.edge.runs_listed prem.accepts prem.reads prem.laws given.fn_) covers1
-    (q := { root := none, through := some ref, path := front }) rfl rfl
-    (fun name fresh => through_formed prem.laws bound known fresh) (ownedAt_get got1) is1.names reads (ty := t) (by
-      rw [type1, Option.bind_some, F.refers, Option.bind_some]
-      exact leads)
+  have runs := cut.edge.runs_listed prem.accepts prem.reads prem.laws given.fn_
+  have refers1 : (S.tyOf (S.canon ref)).bind (R.setting src).referent = some ty := by
+    rw [type1, Option.bind_some]
+    exact F.refers
+  have based : (S.refReads ref front).isSome = true → PlaceBased (R.setting src) S c1 v1 ⟨.through ref, front⟩ U t :=
+    fun given_ => based_through prem.laws wf runs covers1 (q := { root := none, through := some ref, path := front }) rfl rfl
+      (fun name fresh => through_formed given_ known fresh) (ownedAt_get got1) is1.names reads (ty := t) (by
+        rw [refers1, Option.bind_some]
+        exact leads)
   rw [← cutIs] at A
-  exact ⟨v1, holds1, covers1, folds, A, wholeAt, based⟩
+  refine ⟨v1, holds1, covers1, folds, A, fun bound => based (through_bound prem.laws bound), fun length =>
+    ⟨wholeAt length, fun n typedU long => ?_⟩⟩
+  obtain ⟨t', one, resolves⟩ := K1.selected
+  obtain ⟨t'', one', goes⟩ := is1.names.2 rfl ref rfl
+  rw [one] at one'
+  cases one'
+  obtain ⟨r, at_len⟩ := Option.isSome_iff_exists.1 length
+  obtain ⟨_, _, bound, _⟩ := lengthAt_whole at_len (wholeAt length)
+  -- The version of the target's root has a value of its type, as a later act goes on from the place.
+  have version : VersionTyped S v1 t'.root := version_typed_of covers1 fun formal => by
+    obtain ⟨l1, act, l2, _, same, place⟩ := cut.use
+    exact P.targets thr ⟨act, by rw [same]; exact List.mem_append_right _ List.mem_cons_self, _, place⟩ v1 holds1 covers1 t'
+      one (Option.isSome_iff_ne_none.2 formal)
+  exact length_through prem.laws wf runs covers1 content1 refers1 one resolves (K1.kept _ one) goes (ownedAt_get got1)
+    version ((pathTy_canonical S.canon front ty).trans leads) typedU long based (by rw [bound]; rfl)
 
 /-- The judgments of a place below a reference that a later act goes to by the parameter's
 referent it refers to read the value the walk found there. -/
@@ -532,7 +542,7 @@ theorem root_judged (given : OperandPremises env start received m prior s f K fn
   have offsets1 : ∀ y ∈ SPath.subscripts front, OffsetTyped S v1 y := fun y hy =>
     offset_back A (cut.known y hy) (offsets y hy)
   have named := P.alike.root stands mem place formal1 v1 holds1 covers1 offsets1 e U named1 got1
-  have valid := (P.parameters stands mem place (by rw [formal1]; rfl) v1 holds1 covers1).1
+  obtain ⟨valid, version⟩ := P.parameters stands mem place (by rw [formal1]; rfl) v1 holds1 covers1
   have captured1 := P.captures stands v1 holds1 covers1 r d (by rw [at1]; rfl) formal1
   have reads := formal_reads_at prem.laws covers1 formal1 valid captured1 named1
     (P.live.passed stands mem place formal1 v1 holds1 covers1) (ownedAt_get got1)
@@ -562,9 +572,22 @@ theorem root_judged (given : OperandPremises env start received m prior s f K fn
         | index i => exact .inr ⟨i, tail, rfl⟩
         | field _ => cases selected
         | payload _ _ => cases selected
-  refine ⟨v1, holds1, covers1, folds, A, fun _ => ?_, root_based given cut.edge covers1 cut.known
-    ⟨l1, act, l2, more, split_, place⟩ named got1 ((versionType_at wf at1 type1 front).trans leads)
-    (fun d' formal' => ?_) fun d' formal' => ?_⟩
+  have type_ := (versionType_at wf at1 type1 front).trans leads
+  have below : ∀ d', S.formal? r = some d' → FormalReadAt (R.setting src) S v1 c1 r front e U d' := fun d' formal' => by
+    rw [formal1] at formal'
+    cases formal'
+    exact reads
+  obtain ⟨based, subs⟩ := root_based given cut.edge covers1 cut.known ⟨l1, act, l2, more, split_, place⟩ named got1 type_
+    (fun d' formal' => by
+      rw [formal1] at formal'
+      cases formal'
+      exact starts) below
+  refine ⟨v1, holds1, covers1, folds, A, fun _ => based, fun _ => ⟨?_, fun n typedU long =>
+    length_root prem.laws wf covers1 based typedU long subs type_
+      (measure_held prem.laws wf covers1 subs (ownedAt_get got1) (fun ty' type' => by
+        rw [type_] at type'
+        cases type'
+        exact ⟨n, long⟩) below fun _ => version)⟩⟩
   · rcases starts with single | ⟨i, tail, rfl⟩
     · refine .inr ?_
       unfold State.startsInRun
@@ -577,12 +600,6 @@ theorem root_judged (given : OperandPremises env start received m prior s f K fn
       rw [none_]
       rfl
     · exact .inl (by simp)
-  · rw [formal1] at formal'
-    cases formal'
-    exact starts
-  · rw [formal1] at formal'
-    cases formal'
-    exact reads
 
 /-- What acceptance settled of a step of a place through a reference holds of the value the
 walk took the step of. -/
@@ -604,15 +621,14 @@ theorem ref_step (given : OperandPremises env start received m prior s f K fn rd
   have same : path = at_.path := same
   subst same
   have judges : ∀ {S rest c1 mid}, JudgedCut R src m prior s f rd acts later st0 b held T c out base front S rest c1 mid →
-      (S.bindPlace ⟨base, front⟩).isSome = true ∨ (S.lengthAt ⟨base, front⟩).isSome = true →
-        Judged (R.setting src) f.readAct S T c1 c v mid base front U t := by
-    intro S rest c1 mid cut binds
+      Judged (R.setting src) f.readAct S T c1 c v mid base front U t := by
+    intro S rest c1 mid cut
     cases base with
     | through ref' =>
       have goes := by_ref ref' rfl
       rw [F.goes] at goes
       cases goes
-      exact through_judged given inside P F split_ some_ cut binds selected got leads
+      exact through_judged given inside P F split_ some_ cut selected got leads
     | root r =>
       have root := by_root r rfl
       cases formal : T.formal? r with

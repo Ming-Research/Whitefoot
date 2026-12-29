@@ -241,7 +241,7 @@ theorem operands_after (given : OperandPremises env start received m prior s f K
   rw [stay, (acts_keepConstants taken holds).2.1]
 
 /-- The value at a place a root's path names is what a judgment of the place reads there,
-where a later act goes to the place or on from it. -/
+where a later act goes to the place or on from it. The offsets of its steps then have values. -/
 theorem root_based (given : OperandPremises env start received m prior s f K fn rd q written)
     {rest later : List (Act (R.setting src))} {S : State (R.setting src)} {c1 : ArrivalAt (R.setting src)}
     {mid : SValuation → Prop} (edge : OnEdge R src m prior s f (rest ++ later) S c1 mid) {v1 : SValuation}
@@ -252,7 +252,7 @@ theorem root_based (given : OperandPremises env start received m prior s f K fn 
     (got : ownedAt c1.store p = some U) (leads : S.versionType r front = some t)
     (starts : ∀ d, S.formal? r = some d → d.mode.isNone = true ∨ ∃ i tail, front = .index i :: tail)
     (reads : ∀ d, S.formal? r = some d → FormalReadAt (R.setting src) S v1 c1 r front p U d) :
-    PlaceBased (R.setting src) S c1 v1 ⟨.root r, front⟩ U t := by
+    PlaceBased (R.setting src) S c1 v1 ⟨.root r, front⟩ U t ∧ (SPath.subscripts front).all S.readsVal = true := by
   obtain ⟨wit, permits, h⟩ := given.premises
   obtain ⟨wf, formed⟩ := edge.formed h.accepts h.reads h.laws
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
@@ -285,9 +285,9 @@ theorem root_based (given : OperandPremises env start received m prior s f K fn 
       rcases starts d formal with plain | ⟨i, tail, rfl⟩
       · rw [plain, Bool.true_or]
       · exact Bool.or_true _
-  refine based_root h.laws wf (edge.runs_listed h.accepts h.reads h.laws given.fn_) covers1
+  refine ⟨based_root h.laws wf (edge.runs_listed h.accepts h.reads h.laws given.fn_) covers1
     (q := { root := some r, path := front }) rfl
-    (fun name fresh => ?_) (ownedAt_get got) ⟨fun r' same => ?_, fun none_ => ?_⟩ ⟨fun r' same d formal => ?_, fun none_ => ?_⟩ leads
+    (fun name fresh => ?_) (ownedAt_get got) ⟨fun r' same => ?_, fun none_ => ?_⟩ ⟨fun r' same d formal => ?_, fun none_ => ?_⟩ leads, offsets⟩
   · show (S.fresh name && S.capturePath r front && _) = true
     rw [fresh, capture]
     exact begins
@@ -319,12 +319,14 @@ structure JudgedCut (acts later : List (Act (R.setting src))) (st0 : State (R.se
     ActsTaken (R.setting src) st0 first b c1 held mid
   use : ∃ l1 act l2 more, later = l1 ++ act :: l2 ∧ act.place? = some ⟨base, front ++ more⟩
 
-/-- What a judgment at the cut `S` reads at a place: the value `U` of type `t`. -/
+/-- What a judgment at the cut `S` reads at a place: the value `U` of type `t`, or a value of
+that type with the length of `U`, where it asks the length. -/
 def Judged (σ : StateSetting) (act : ActId) (S T : State σ) (c1 c : ArrivalAt σ) (v : SValuation)
     (mid : SValuation → Prop) (base : PathBase) (front : SPath) (U : Owned) (t : σ.Ty) : Prop :=
   ∃ v1, mid v1 ∧ CoversUnder σ S c1 v1 ∧ StoresFold c1 ∧ AfterTaken act S T c1.store c.store v1 v ∧
-    ((S.lengthAt ⟨base, front⟩).isSome = true → front ≠ [] ∨ S.startsInRun base = false) ∧
-      PlaceBased σ S c1 v1 ⟨base, front⟩ U t
+    ((S.bindPlace ⟨base, front⟩).isSome = true → PlaceBased σ S c1 v1 ⟨base, front⟩ U t) ∧
+      ((S.lengthAt ⟨base, front⟩).isSome = true → (front ≠ [] ∨ S.startsInRun base = false) ∧
+        ∀ n, σ.typed U t = true → σ.measure t "len" U = some n → LengthBased σ S c1 v1 ⟨base, front⟩ n t)
 
 /-- The judgments of a place below a root that holds a value of its own read the value the
 store has at the place. -/
@@ -371,14 +373,17 @@ theorem own_judged (given : OperandPremises env start received m prior s f K fn 
   have selected := selected_of_walk (ks := []) here1 walk1
   have got := owned_of_get (get_part (ownedAt_get here1) there)
   have named := own_placed h.laws inside covers1 own1 at1 type1 place1 selected got
-  refine ⟨v1, holds1, covers1, folds, after, fun _ => .inr ?_, ?_⟩
+  have leads := (versionType_at wf at1 type1 front).trans (Writes.walk_type walk)
+  obtain ⟨based, subs⟩ := root_based given edge covers1 known use named got leads
+    (fun d formal => by rw [own1] at formal; cases formal) fun d formal => by rw [own1] at formal; cases formal
+  refine ⟨v1, holds1, covers1, folds, after, fun _ => based, fun _ => ⟨.inr ?_, fun n typedU long =>
+    length_root h.laws wf covers1 based typedU long subs leads fun unread => ?_⟩⟩
   · unfold State.startsInRun
     dsimp only
     rw [unprojected own1]
     rfl
-  · exact root_based given edge covers1 known use named got
-      ((versionType_at wf at1 type1 front).trans (Writes.walk_type walk))
-      (fun d formal => by rw [own1] at formal; cases formal) fun d formal => by rw [own1] at formal; cases formal
+  · rw [versionRead_none front own1] at unread
+    cases unread
 
 /-- The offset of a subscript of a place is below the length of the value it selects in,
 where the judgment reads that value. -/
@@ -394,8 +399,7 @@ theorem step_index (given : OperandPremises env start received m prior s f K fn 
     {front tail : SPath} {i : String} (split_ : at_.path = front ++ .index i :: tail) {t : (R.setting src).Ty}
     {U : Owned} (typedU : (R.setting src).typed U t = true)
     (judges : ∀ {S rest c1 mid}, JudgedCut R src m prior s f rd acts later st0 b held T c out base front S rest c1 mid →
-      (S.bindPlace ⟨base, front⟩).isSome = true ∨ (S.lengthAt ⟨base, front⟩).isSome = true →
-        Judged (R.setting src) f.readAct S T c1 c v mid base front U t) :
+      Judged (R.setting src) f.readAct S T c1 c v mid base front U t) :
     StepHolds (R.setting src) (offsetAt (R.setting src) T v) U t (.index i) := by
   obtain ⟨wit, permits, h⟩ := given.premises
   have whole : at_.path = (front ++ [.index i]) ++ tail := by rw [split_, List.append_assoc] <;> rfl
@@ -485,19 +489,17 @@ theorem step_index (given : OperandPremises env start received m prior s f K fn 
       subst goes
       exact List.mem_append_left _ (List.mem_singleton_self _)), rfl, first⟩
     use := ⟨l1, act, l2, .index i :: (tail ++ more), rfl, place⟩ }
-  obtain ⟨v1, _, covers1, folds, later, wholeAt, based⟩ := judges cut (.inr (by rw [long]; rfl))
+  obtain ⟨v1, _, _, folds, later, _, lengths⟩ := judges cut
+  obtain ⟨wholeAt, based⟩ := lengths (by rw [long]; rfl)
   have offset : OperandHolds (R.setting src) (st0.applyAll done) v1 i (.owned (.int 64 false z')) := by
     obtain ⟨t1, type1⟩ := typedAt i last
     have has_ := has_of_tyOf type1
     have canon := later.carried.names i (RootTypes.known_of_ty type1)
     rw [canon] at content typeI
     exact ⟨(later.carried.content has_).symm.trans content, ti, (later.carried.type has_).symm.trans typeI, typedI⟩
-  have noInt : ∀ b' s' z'', U ≠ .int b' s' z'' := fun b' s' z'' same => by
-    subst same
-    rw [counts.unmeasured b' s' z'' t "len" typedU] at measure
-    cases measure
-  have below := based.bound h.laws h.sound folds typedU noInt (wholeAt (by rw [long]; rfl)) offset measure
-    (madeName_of (by decide)) (madeName_of (by decide)) long asked
+  have below := (based n typedU measure).bound h.laws h.sound folds
+    (fun b' s' z'' typed => counts.unmeasured b' s' z'' t "len" typed) wholeAt offset (madeName_of (by decide))
+    (madeName_of (by decide)) long asked
   exact of_decide_eq_true below
 
 variable (R src f rd) in
@@ -527,8 +529,7 @@ theorem step_payload (given : OperandPremises env start received m prior s f K f
     {front tail : SPath} {u g : String} (split_ : at_.path = front ++ .payload u g :: tail)
     {t : (R.setting src).Ty} {U : Owned} (typedU : (R.setting src).typed U t = true)
     (judges : ∀ {S rest c1 mid}, JudgedCut R src m prior s f rd acts later st0 b held T c out base front S rest c1 mid →
-      (S.bindPlace ⟨base, front⟩).isSome = true ∨ (S.lengthAt ⟨base, front⟩).isSome = true →
-        Judged (R.setting src) f.readAct S T c1 c v mid base front U t) :
+      Judged (R.setting src) f.readAct S T c1 c v mid base front U t) :
     StepHolds (R.setting src) (offsetAt (R.setting src) T v) U t (.payload u g) := by
   obtain ⟨wit, permits, h⟩ := given.premises
   obtain ⟨st00, a0, before, after, inputs, transfer, start_, origin, first⟩ := edge
@@ -638,8 +639,8 @@ theorem step_payload (given : OperandPremises env start received m prior s f K f
         ((place_made found).2 _ ((paths_path reach).2.2 _ rfl))
       exact ⟨own, actsIs, makes, by rw [doneIs, State.applyAll_append], owns own doneIs actsIs⟩
     use := ⟨l1, act, l2, .payload u g :: (tail ++ more), rfl, place⟩ }
-  obtain ⟨v1, _, _, folds, _, _, based⟩ := judges cut1 (.inl (by rw [bound]; rfl))
-  exact based.variant h.laws h.sound folds typedU bound asked
+  obtain ⟨v1, _, _, folds, _, based, _⟩ := judges cut1
+  exact (based (by rw [bound]; rfl)).variant h.laws h.sound folds typedU bound asked
 
 /-- What acceptance settled of the steps of a place below a root that holds a value of its
 own holds where a later act goes to the place by the root. -/
@@ -672,10 +673,10 @@ theorem own_holds (given : OperandPremises env start received m prior s f K fn r
   cases step with
   | field g => trivial
   | payload u g =>
-    exact step_payload given settles found reach edge is taken use split_ typedU fun cut _ =>
+    exact step_payload given settles found reach edge is taken use split_ typedU fun cut =>
       own_judged given inside cut placed own holds covers at_place here at_ver type walk there
   | index i =>
-    exact step_index given counts found reach edge is taken use offsets split_ typedU fun cut _ =>
+    exact step_index given counts found reach edge is taken use offsets split_ typedU fun cut =>
       own_judged given inside cut placed own holds covers at_place here at_ver type walk there
 
 /-- Where a later act uses a place found with no reference, one goes to it by its root. -/

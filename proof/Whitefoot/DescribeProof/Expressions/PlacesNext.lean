@@ -118,7 +118,7 @@ theorem measure_facts (given : OperandPremises env start received m prior s f K 
   present := fun measure mem cut use _ holds covers _ reached =>
     constant_present given P measure mem cut use holds covers reached
   based := fun cut measuring use _ holds covers =>
-    measure_based P.through.parameters P.targets cut measuring use holds covers
+    measure_based P.through.parameters P.through.targets cut measuring use holds covers
   counted := by
     intro recorded name ref later st c out row v holds covers rb es ks content
     refine ⟨P.valid row v holds covers rb es ks content, P.counts.whole _ ?_, fun p base u got => ?_⟩

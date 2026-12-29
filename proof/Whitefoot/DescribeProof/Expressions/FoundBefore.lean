@@ -147,29 +147,31 @@ theorem placesKnown_act {st : State σ} {act : Act σ} {ref : String} {path : SP
     exact formed.2
   | _ => simp [Act.place?] at place
 
-/-- A read through a reference is formed where a judgment finds a value there. -/
-theorem through_formed {st : State σ} {ref : String} {path : SPath} (laws : StateLaws σ)
-    (bound : (st.bindPlace ⟨.through ref, path⟩).isSome = true) (known : st.placesKnown ref = true) {name : String}
-    (fresh : st.fresh name = true) : (Act.readThrough name ref path : Act σ).formedIn st = true := by
-  have reads : (st.refReads ref path).isSome = true := by
-    cases reads : st.refReads ref path with
-    | some _ => rfl
-    | none =>
-      have new := base_fresh laws st
-      unfold State.bindPlace at bound
-      dsimp only at bound
-      have same : st.readThrough (st.unused "the base read") ref path = st := by
-        unfold State.readThrough
-        rw [reads]
-      rw [same] at bound
-      have none_ : st.tyOf (st.canon (st.unused "the base read")) = none := by
-        unfold State.canon State.tyOf
-        rw [fresh_alias new]
-        show (st.node? (st.unused "the base read")).map _ = none
-        rw [node?_none_of_has (fresh_parts new).1]
-        rfl
-      rw [none_] at bound
-      cases bound
+/-- Where a judgment finds a value through a reference, the state gives a read there. -/
+theorem through_bound {st : State σ} {ref : String} {path : SPath} (laws : StateLaws σ)
+    (bound : (st.bindPlace ⟨.through ref, path⟩).isSome = true) : (st.refReads ref path).isSome = true := by
+  cases reads : st.refReads ref path with
+  | some _ => rfl
+  | none =>
+    have new := base_fresh laws st
+    unfold State.bindPlace at bound
+    dsimp only at bound
+    have same : st.readThrough (st.unused "the base read") ref path = st := by
+      unfold State.readThrough
+      rw [reads]
+    have none_ : st.tyOf (st.canon (st.unused "the base read")) = none := by
+      unfold State.canon State.tyOf
+      rw [fresh_alias new]
+      show (st.node? (st.unused "the base read")).map _ = none
+      rw [node?_none_of_has (fresh_parts new).1]
+      rfl
+    rw [same, none_] at bound
+    cases bound
+
+/-- A read through a reference is formed where the state gives one there. -/
+theorem through_formed {st : State σ} {ref : String} {path : SPath} (reads : (st.refReads ref path).isSome = true)
+    (known : st.placesKnown ref = true) {name : String} (fresh : st.fresh name = true) :
+    (Act.readThrough name ref path : Act σ).formedIn st = true := by
   show (st.fresh name && (st.refReads ref path).isSome && st.placesKnown ref) = true
   rw [fresh, reads, known]
   rfl
