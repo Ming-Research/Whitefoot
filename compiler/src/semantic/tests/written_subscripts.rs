@@ -1283,3 +1283,84 @@ fn an_unjudged_goal_hides_no_unproved_bound() {
         ),
     ]);
 }
+
+/// [REF-1, OWN-7, STATE-3] Check the arm fact against every destination
+/// of a write through a rebound reference, then read via the second run.
+#[test]
+fn joined_writes_beside_a_payload_selected_through_all() {
+    let source = |index: u64| {
+        format!(
+            "enum Maybe {{
+  Held(value: u64);
+  Empty();
+}}
+
+fn probe(s: &Segments<Maybe>, choose: Bool) -> result: u64 writes(s) {{
+  let a = &s^.all;
+  let b = &s^.all;
+  if a^.len <= 1_u64 {{
+    return 0_u64;
+  }}
+  if b^.len <= 2_u64 {{
+    return 0_u64;
+  }}
+  let dest = &a^[1_u64];
+  if choose {{
+    set dest = &b^[{index}_u64];
+  }}
+  match &a^[0_u64] {{
+    Held(..) => {{
+      set dest^ = Maybe::Empty();
+      return b^[0_u64].Held.value;
+    }}
+    Empty() => {{
+      return 0_u64;
+    }}
+  }}
+}}
+{MAIN}"
+        )
+    };
+    judge(&[
+        ("one destination replaces the enum", Rejected(Ref1), source(0)),
+        ("both destinations miss the enum", Accepted, source(2)),
+    ]);
+}
+
+/// [EFF-5, OWN-7, REF-4] Subscripts below slices are relative to their
+/// own starts. Only equal slices let the unequal subscripts separate.
+#[test]
+fn window_arguments_below_slices_of_two_all_selections() {
+    let source = |start: u64| {
+        format!(
+            "fn both(a: &Slots<u64, 4>, b: &Slots<u64, 4>) -> result: unit writes(a.last), writes(a.len), writes(b.last), writes(b.len) {{
+  if 0_u64 < a^.len {{
+    let one = take_back(window: a);
+  }}
+  if 0_u64 < b^.len {{
+    let two = take_back(window: b);
+  }}
+  return unit;
+}}
+
+fn probe(s: &Segments<Slots<u64, 4>>) -> result: unit writes(s) {{
+  let a = &s^.all;
+  let b = &s^.all;
+  if a^.len <= 1_u64 {{
+    return unit;
+  }}
+  if b^.len <= 1_u64 {{
+    return unit;
+  }}
+  let left = &a^[0_u64..2_u64];
+  let right = &b^[{start}_u64..2_u64];
+  return both(a: &left^[1_u64], b: &right^[0_u64]);
+}}
+{MAIN}"
+        )
+    };
+    judge(&[
+        ("same window at different offsets", Rejected(Eff5), source(1)),
+        ("different windows in equal slices", Accepted, source(0)),
+    ]);
+}
