@@ -294,7 +294,7 @@ theorem run_statement (formed : SitesFormed c) (follow : SitesFollow c) {fn : St
   obtain ⟨pi, info, _⟩ := siteMember_entry made
   unfold posInfo at info
   obtain ⟨t, at', _⟩ := Option.map_eq_some_iff.mp info
-  have member : c.hasMember ⟨fn, p, [], [], []⟩ = true := by
+  have member : c.hasMember ⟨fn, p, ([], 0), [], [], [], []⟩ = true := by
     show (c.inRun fn p || _) = true
     rw [run, Bool.true_or]
   exact ⟨t, at', (follow.startless _ member f hf p t (List.prefix_refl _) at').1⟩
@@ -396,16 +396,31 @@ theorem plain_onward (accepts : sourceRejections c.base.params c.base.source ty 
               (goes_own others leave_quiet)))
         · exact .outside _
     · split
-      · rename_i leave
-        obtain ⟨t, at', other⟩ := run_statement formed follow (Bool.and_eq_true_iff.mp leave).2 fn
+      · rename_i loop
+        obtain ⟨t, at', other⟩ := loop_statement formed (Bool.and_eq_true_iff.mp loop).2 fn
         have C := stands_at steady fn at'
-        obtain ⟨five, six⟩ := no_join C.fits (others_at at' other)
-        have named : c.base.source.fn? f.name = some f := by
-          rw [C.name]
-          exact fn
-        refine RowFinishes.mono (of_edge fun a eq => ?_) up
-        exact C.next five six named rfl (goes_through at' other (goes_next at' other eq) (.inl (following_stays at' eq)))
-      · exact source
+        have others := others_at at' other
+        obtain ⟨five, six⟩ := no_join C.fits others
+        unfold loopEndRow
+        split
+        · exact .outside _
+        · refine .read _ _ fun _ => ?_
+          split
+          · exact .write _ _ _ (.finish _ (up (.goto _) (C.next five six fn plain
+              (goes_own others (own_quiet (.inr (.inl rfl)))))))
+          · exact .outside _
+      · split
+        · rename_i leave
+          obtain ⟨t, at', other⟩ := run_statement formed follow (Bool.and_eq_true_iff.mp leave).2 fn
+          have C := stands_at steady fn at'
+          obtain ⟨five, six⟩ := no_join C.fits (others_at at' other)
+          have named : c.base.source.fn? f.name = some f := by
+            rw [C.name]
+            exact fn
+          refine RowFinishes.mono (of_edge fun a eq => ?_) up
+          exact C.next five six named rfl
+            (goes_through at' other (goes_next at' other eq) (.inl (following_stays at' eq)))
+        · exact source
 
 theorem finishes_and {P : Type} {Q Q' : Control P → Prop} {row : Row P} (h : RowFinishes Q row) :
     RowFinishes Q' row → RowFinishes (fun ctl => Q ctl ∧ Q' ctl) row := by
@@ -758,11 +773,11 @@ theorem loop_onward (formed : SitesFormed c) {s : SourceSite} (site : c.siteAt p
   have C := stands_at L.steady fn' here
   obtain ⟨five, six⟩ := no_join C.fits (others_at here other)
   have inner := goes_enter at' into
-  have back := back_onward L (n := { fn := s.fn, pos := s.first, phase := leavePhase 1 })
+  have back := back_onward L (n := { fn := s.fn, pos := s.first, phase := loopLaunchPhase })
     (C.next five six fn rfl (by
-      show Goes f.body pt.pos (s.first, leavePhase 1)
+      show Goes f.body pt.pos (s.first, loopLaunchPhase)
       rw [first]
-      exact goes_own (others_at here other) (own_quiet (by unfold leavePhase; omega))))
+      exact goes_own (others_at here other) launch_quiet))
   have region : ∀ pi, c.hasMember (loopMember s.fn f pt.inside act s.first pi (pt.refs.map (·.1))) = true := by
     intro pi
     unfold SiteCode.hasMember loopMember
@@ -778,7 +793,8 @@ theorem loop_onward (formed : SitesFormed c) {s : SourceSite} (site : c.siteAt p
           .finish (.overlap ((List.range (upper - lower).toNat).map fun (k : Nat) =>
               (w.next { fn := s.fn, pos := first.1, phase := first.2 },
                 (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: (w.inputs ++ pt.refs)))
-            (s.launchCells c.base.params c.base.source pt act) (backTo pt.inside { fn := s.fn, pos := s.first, phase := leavePhase 1 }))
+            (s.launchCells c.base.params c.base.source pt act)
+            (backTo pt.inside { fn := s.fn, pos := s.first, phase := loopLaunchPhase }))
         | _, _, _ => .outside whyNormalExit) := by
     split
     · rename_i into' _
@@ -890,8 +906,8 @@ an atomic block; and where the rows read which states settle once as the
 judgment does, no atomic statement on two that may change more than once
 [WAIT-3, SHARE-2]. -/
 theorem rows_stand (accepts : sourceRejections c.base.params c.base.source ty = [])
-    (texts : ReaderTexts c.base.params c.base.source) (once : ty.SettlesAsRows c.base.params c.base.source)
-    (steady : Steady c.base.source pt) {f : SourceFn}
+    (texts : ReaderTexts c.base.params c.base.source)
+    (once : ty.SettlesAsRows c.base.params c.base.source) (steady : Steady c.base.source pt) {f : SourceFn}
     {pi : PosInfo} {s : Tree} (fn : c.base.source.fn? pt.fn = some f) (info : posInfo f pt.pos = some pi)
     (rows : s = pi.stmt ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧ s = m.stmt) :
     RowStands c.base.params c.base.source f pt s := by
@@ -943,8 +959,8 @@ theorem rows_stand (accepts : sourceRejections c.base.params c.base.source ty = 
 /-- The statement a point of an execution stands at, outside any member or in
 one it has not left, stands as an accepted source's does. -/
 theorem good_stands (accepts : sourceRejections c.base.params c.base.source ty = [])
-    (texts : ReaderTexts c.base.params c.base.source) (once : ty.SettlesAsRows c.base.params c.base.source)
-    (good : c.Good pt)
+    (texts : ReaderTexts c.base.params c.base.source)
+    (once : ty.SettlesAsRows c.base.params c.base.source) (good : c.Good pt)
     (here : pt.caller = none ∨ (∃ w, pt.caller = some (.member w)) ∧ pt.phase ≠ memberReturnPhase) (f : SourceFn)
     (pi : PosInfo) (s : Tree) (fn : c.base.source.fn? pt.fn = some f) (info : posInfo f pt.pos = some pi)
     (rows : s = pi.stmt ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧ s = m.stmt) :
