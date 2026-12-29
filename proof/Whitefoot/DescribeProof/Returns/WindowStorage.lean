@@ -1,4 +1,5 @@
 import Whitefoot.ChapterSettingProof.WindowLayout
+import Whitefoot.OwnProofs.Consequences
 
 /-! # The stored descriptor and slot array of a typed window -/
 
@@ -74,10 +75,39 @@ theorem typed_window_storage {v : View} (cells : WindowCells I t s)
       rw [ring] at view
       exact Option.some.inj (view_head view words)
   have arr : Owned.agg false 0 xs = .agg heap mark ys := Option.some.inj array
-  cases arr
+  have same : xs = ys := by cases arr; rfl
+  subst ys
   refine ⟨hp, tag, xs, e, n, ?_, size, elem, slots⟩
   have hl : Owned.int 64 false lenWord = u64V v.len := Option.some.inj l
   have hc : Owned.int 64 false capWord = u64V v.cap := Option.some.inj c
   rw [hl, hc, h]
+
+private theorem slot_fits {n i : Nat} {xs : Parts} {w : Owned}
+    (fits : slotsFitF (fitsF I.cells n t) [] 0 xs = true)
+    (atSlot : xs.get? i = some (some w)) : fitsF I.cells n t w [] = true := by
+  rcases slotsFitF_at 0 xs i w fits atSlot with hole | fit
+  · cases hole
+  · exact fit
+
+/-- A path continuing into one element rules out integer siblings,
+even in a different array checked at the same element type. -/
+theorem no_integer_slots {n m i : Nat} {xs ys : Parts} {hp : Bool} {tag : Nat} {parts : Parts}
+    (source : slotsFitF (fitsF I.cells n t) [] 0 xs = true)
+    (inside : xs.get? i = some (some (.agg hp tag parts)))
+    (other : slotsFitF (fitsF I.cells m t) [] 0 ys = true)
+    (j bits : Nat) (signed : Bool) (value : Int) :
+    ys.get? j ≠ some (some (.int bits signed value)) := by
+  intro integer
+  have agg := slot_fits source inside
+  have scalar := slot_fits other integer
+  cases n with
+  | zero => cases agg
+  | succ n =>
+    cases m with
+    | zero => cases scalar
+    | succ m =>
+      have prim : I.cells.primitive t = true := (Bool.and_eq_true_iff.mp scalar).1
+      simp only [fitsF, show ([] : List Path).contains [] = false from rfl,
+        Bool.false_eq_true, ↓reduceIte, prim, Bool.not_true, Bool.false_and] at agg
 
 end Kernel.ChapterInput
