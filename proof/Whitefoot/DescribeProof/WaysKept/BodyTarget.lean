@@ -528,7 +528,8 @@ theorem body_settled_target (h : DescribePremises w permits src env start receiv
       rw [eq]
     have left' : ownedAt a1.store (base.below u) = some c := by rw [owned_below, here, Option.bind_some, left]
     have right' : ownedAt a2.store (base.below u) = some d := by rw [owned_below, there, Option.bind_some, right]
-    rw [owned_below, owned_below, left', right', Option.bind_some, Option.bind_some] at eq
+    rw [owned_below a2.store (base.below u), owned_below a1.store (base.below u),
+      left', right', Option.bind_some, Option.bind_some] at eq
     exact eq.symm
   obtain ⟨⟨name, x⟩, hx, hit⟩ := wrote
   change x.overlaps ((base.below u).below word) = true at hit

@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
 import Whitefoot.DescribeProof.Returns.EntryWords
 import Whitefoot.DescribeProof.WaysKept.BodyTarget
 
@@ -25,6 +26,33 @@ private theorem actual_arguments (b : BodyReturn R src m prior) :
   cases into
   obtain rfl := Option.some.inj (b.at_.state.symm.trans state)
   exact b.given.2.2.2.2.2
+
+open StateProof StateProof.Extend in
+/-- Entry checks spare the reference even if argument evaluation moved
+another binding. This applies also to parameters with no written region. -/
+theorem argument_source (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (passes : RowPassesArguments R src env start b.made b.earlier)
+    (hv : b.args v) (cov : CoversUnder (R.setting src) b.state b.a1 v)
+    {name r : String} (listed : (name, r) ∈ b.info.refs) :
+    ∃ u t ty, contentIn (evalAll (R.setting src) v b.state) (b.state.canon r) = some u ∧
+      b.state.tyOf (b.state.canon r) = some t ∧ (R.setting src).referent t = some ty ∧
+      ArgumentSource b.st b.before b.a1 v (b.state.canon r) u := by
+  obtain ⟨_, owed, _⟩ := continuation_arguments h covered free so passes b.row b.at_ b.given
+  have named := (callFormed_of (ClauseReads.continuation_formed
+    (acceptedCodeFormed R src h.accepts h.reads) b.at_.into b.at_.state)).formed
+  obtain ⟨_, sent, _⟩ := b.given.2.2.2.2.2 v hv cov
+  obtain ⟨e, _, _, there, type, isRef, ty, referent⟩ := sent_reference named sent listed
+  have ex := execution_suffix _ b.made b.earlier so.execution (b.row.before.trans (List.suffix_cons m prior))
+  obtain ⟨targets, selectors, _, _, based, _, _, _, _, _, ⟨_, fit⟩, _⟩ :=
+    EntryRows.passed_store (h.runsAt free (newest_reached ex)) b.row.ready b.row.running b.at_.state owed
+      b.row.row (.inl ⟨b.dests, b.resume, rfl⟩) b.given hv cov
+      (CallReads.lookup_of_mem (CallReads.nodup_right named.keys) listed) there type referent
+  exact ⟨e.held, e.ty, ty, there, type, referent,
+    row_argument h covered formed free ex b.row.ready b.row.running b.row.row trivial b.at_.into b.at_.state
+      b.at_.taken hv cov listed there isRef type referent fun _ none_ => empty_spares fit targets selectors based none_⟩
 
 theorem walk_slots (h : DescribePremises w permits src env start received)
     (know : FormalsApart.RunsKnown R src) (covered : StepStaysCovered)
