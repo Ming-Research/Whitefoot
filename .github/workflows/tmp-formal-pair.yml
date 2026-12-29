@@ -5,344 +5,100 @@ on:
 permissions:
   contents: read
   actions: read
-env:
-  SOURCE: 2a7ec5b1c691debc3fb49bd22cbb7d11f4b7f3fa
-  REVERSE: '0'
-  BASE: 1df6db01328dc9860168d2252c231e0441c0c566
 jobs:
-  plan:
+  scope:
+    runs-on: ubuntu-24.04
+    outputs:
+      run: 'true'
+      parts: '[0]'
+    steps:
+      - run: echo 'one required part'
+  part:
+    if: ${{ false }}
+    runs-on: ubuntu-24.04
+    steps:
+      - run: exit 1
+  proof:
+    if: ${{ false }}
+    runs-on: ubuntu-24.04
+    steps:
+      - run: exit 1
+  cache:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    outputs:
-      began: ${{ steps.prepare.outputs.began }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Select source
-        id: prepare
+      - run: sudo sysctl -w kernel.core_pattern=core
+      # elan installs the release `proof/lean-toolchain` pins.
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
         run: |
-          echo "began=$(date +%s)" >> "$GITHUB_OUTPUT"
-          git restore --source="$SOURCE" --worktree -- proof
-          echo "proof tree $(git rev-parse "$SOURCE:proof")"
-      - uses: actions/download-artifact@v8
-        with:
-          github-token: ${{ github.token }}
-          run-id: 52532057427
-          name: frozen
-          path: proof
-      - name: Verify allocation
-        run: |
-          echo "4171a15dda8a3d675803962f0ba4a985f3d261ce863b5e93c6c2dac1d402dd94  proof/whitefoot-times" | sha256sum -c
-          key=''
-          for mode in split formal-split; do
-            GITHUB_OUTPUT="$PWD/$mode" perl .github/run-check.pl "plan-$mode" perl .github/proof-sources.pl "$mode" "$key" 8 300
-          done
-          START="$key" python3 - <<'PY'
-          import json, os, re, statistics, subprocess, functools
-          from pathlib import Path
-          root = Path('proof')
-          sources = {str(p.relative_to(root)):p for p in root.rglob('*.lean')}
-          imports = {m:{x.replace('.','/')+'.lean' for x in re.findall(r'^(?:public )?(?:meta )?import (?:all )?([\w.]+)',p.read_text(),re.M)} & sources.keys() for m,p in sources.items()}
-          changed = set(sources)
-          if os.environ['START']:
-              changed = set(subprocess.check_output(['git','diff','--no-renames','--name-only',os.environ['BASE'],os.environ['SOURCE']+':proof'],text=True).splitlines())
-          @functools.cache
-          def deps(m):
-              return {m}.union(*(deps(i) for i in imports[m]))
-          lib = (deps('Whitefoot.lean') | deps('Fixtures.lean')) - {'Whitefoot.lean','Fixtures.lean'}
-          required = {m for m in lib if deps(m) & changed}
-          leaves = required - set().union(*(imports[m] for m in required))
-          times = {m:int(t) for t,m in (line.split(' ',1) for line in (root/'whitefoot-times').read_text().splitlines()) if m in sources}
-          fallback = int(statistics.median(times.values()))
-          def weight(m):
-              return max(1000,times.get(m,fallback)) if m in required else 0
-          @functools.cache
-          def chain(m):
-              return weight(m)+max((chain(i) for i in imports[m]),default=0)
-          def read(mode):
-              plan = dict(re.findall(r'^(\w+)<<END_OF_KEYS\n(.+)',Path(mode).read_text(),re.M))
-              groups = [sorted(x[1:].replace('.','/')+'.lean' for x in line.split()) for line in json.loads(plan['targets'])]
-              assert len(groups)==8 and all(groups) and sorted(sum(groups,[]))==sorted(leaves)
-              sets = [set().union(*(deps(x) for x in g)) & required for g in groups]
-              assert set.union(*sets)==required
-              loads = [sum(map(weight,s)) for s in sets]
-              chains = [max(map(chain,g)) for g in groups]
-              est = [max(v/4,c)/1000 for v,c in zip(loads,chains)]
-              assert all(abs(a-float(b))<0.001 for a,b in zip(est,json.loads(plan['estimates']),strict=True))
-              print(mode,len(required),len(leaves),loads,chains,est,sum(loads))
-              Path(mode+'.json').write_text(json.dumps([sorted(s) for s in sets]))
-              return groups,max(loads),sum(loads)
-          def different(a,b):
-              return sorted(a)!=sorted(b)
-          a,p,t=read('split')
-          b,q,u=read('formal-split')
-          assert not different(a,a) and not different(a,a[::-1])
-          print('identical and renumbered assignments rejected')
-          assert different(a,b) and q<p and u<=t
-          PY
-          mkdir input
-          cp split formal-split split.json formal-split.json .github/proof-sources.pl proof/whitefoot-times input/
-      - uses: actions/upload-artifact@v7
-        with:
-          name: input
-          path: input/
-          if-no-files-found: error
-  part:
-    name: Lean part (${{ matrix.part }})
-    needs: plan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 150
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [0,1,2,3,4,5,6,7]
-    env:
-      PART: ${{ matrix.part }}
-    steps:
-      - run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 95 * 60 ))" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.SOURCE }}
-      - uses: actions/download-artifact@v8
-        with:
-          name: input
-          path: ${{ runner.temp }}/input
-      - name: Prepare
-        run: |
-          sudo sysctl -w kernel.core_pattern=core
-          test "$(nproc)" = 4
-          grep -m1 'model name' /proc/cpuinfo
-          test "$(git rev-parse HEAD)" = "$SOURCE"
-          cp "$RUNNER_TEMP/input/proof-sources.pl" .github/
-          cp .github/proof-sources.pl "$RUNNER_TEMP/proof-start.pl"
-          cp "$RUNNER_TEMP/input/whitefoot-times" proof/
-          sha256sum proof/whitefoot-times
-          cd proof
           curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
           sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
-      - name: Build arm 0
-        id: build0
+
+      - name: Check cache cleanup with Lake artifacts
         run: |
-          mode=split
-          if (( (PART + 0 + REVERSE) % 2 )); then mode=formal-split; fi
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          test ! -e proof/.lake/build
-          export WHITEFOOT_TIME_BUDGET_RECORD="$RUNNER_TEMP/$mode.record"
-          plan="$RUNNER_TEMP/input/$mode"
-          export WHITEFOOT_PROOF_TARGETS=$(sed -n '/^targets<</{n;p;}' "$plan" | jq -er ".[$PART]")
-          export WHITEFOOT_PROOF_ESTIMATE=$(sed -n '/^estimates<</{n;p;}' "$plan" | jq -er ".[$PART]")
-          test -n "$WHITEFOOT_PROOF_TARGETS"
-          echo "$mode $PART $WHITEFOOT_PROOF_ESTIMATE"
-          touch "$RUNNER_TEMP/mark"
-          bash .github/proof-check.sh "$RUNNER_TEMP/$mode" > "$RUNNER_TEMP/$mode.log" 2>&1 || { tail -60 "$RUNNER_TEMP/$mode.log"; exit 1; }
-          grep '^== END' "$RUNNER_TEMP/$mode.log"
-          perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
-          python3 -B .github/junit.py stages --command proof --job "Lean part ($PART)" --unit="part-$PART" --out-dir "$RUNNER_TEMP/$mode-results" --require-records --record "$WHITEFOOT_TIME_BUDGET_RECORD"
-      - name: Check products 0
-        env:
-          MODE: ${{ steps.build0.outputs.mode }}
-        run: |
-          python3 - <<'PY'
-          import os, json, hashlib, pathlib
-          root=pathlib.Path(os.environ['RUNNER_TEMP'])
-          mode=os.environ['MODE']
-          names=json.loads((root/'input'/(mode+'.json')).read_text())[int(os.environ['PART'])]
-          hashes={}
-          for m in names:
-              p=pathlib.Path('proof/.lake/build/lib/lean')/m.replace('.lean','.olean')
-              hashes[m]=hashlib.sha256(p.read_bytes()).hexdigest()
-          (root/(mode+'-results')/'products.json').write_text(json.dumps(hashes))
-          print(mode,len(hashes))
-          PY
-      - name: Pack arm 0
-        run: |
-          mkdir -p "$RUNNER_TEMP/products"
-          cd proof
-          find .lake/build -type f -newer "$RUNNER_TEMP/mark" -print0 |
-            tar --format=posix -I 'zstd -T0 -3' --null -T - -cf "$RUNNER_TEMP/products/part.tar.zst"
-      - name: Upload arm 0
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.build0.outputs.mode }}-part-${{ matrix.part }}
-          path: ${{ runner.temp }}/products
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
-      - name: Reset arm 0
-        run: |
-          rm -rf proof/.lake "$RUNNER_TEMP/products"
-          git diff --exit-code -- proof
-      - name: Build arm 1
-        id: build1
-        run: |
-          mode=split
-          if (( (PART + 1 + REVERSE) % 2 )); then mode=formal-split; fi
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          test ! -e proof/.lake/build
-          export WHITEFOOT_TIME_BUDGET_RECORD="$RUNNER_TEMP/$mode.record"
-          export WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 95 * 60 ))
-          plan="$RUNNER_TEMP/input/$mode"
-          export WHITEFOOT_PROOF_TARGETS=$(sed -n '/^targets<</{n;p;}' "$plan" | jq -er ".[$PART]")
-          export WHITEFOOT_PROOF_ESTIMATE=$(sed -n '/^estimates<</{n;p;}' "$plan" | jq -er ".[$PART]")
-          test -n "$WHITEFOOT_PROOF_TARGETS"
-          echo "$mode $PART $WHITEFOOT_PROOF_ESTIMATE"
-          touch "$RUNNER_TEMP/mark"
-          bash .github/proof-check.sh "$RUNNER_TEMP/$mode" > "$RUNNER_TEMP/$mode.log" 2>&1 || { tail -60 "$RUNNER_TEMP/$mode.log"; exit 1; }
-          grep '^== END' "$RUNNER_TEMP/$mode.log"
-          perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
-          python3 -B .github/junit.py stages --command proof --job "Lean part ($PART)" --unit="part-$PART" --out-dir "$RUNNER_TEMP/$mode-results" --require-records --record "$WHITEFOOT_TIME_BUDGET_RECORD"
-      - name: Check products 1
-        env:
-          MODE: ${{ steps.build1.outputs.mode }}
-        run: |
-          python3 - <<'PY'
-          import os, json, hashlib, pathlib
-          root=pathlib.Path(os.environ['RUNNER_TEMP'])
-          mode=os.environ['MODE']
-          names=json.loads((root/'input'/(mode+'.json')).read_text())[int(os.environ['PART'])]
-          hashes={}
-          for m in names:
-              p=pathlib.Path('proof/.lake/build/lib/lean')/m.replace('.lean','.olean')
-              hashes[m]=hashlib.sha256(p.read_bytes()).hexdigest()
-          (root/(mode+'-results')/'products.json').write_text(json.dumps(hashes))
-          print(mode,len(hashes))
-          PY
-      - name: Pack arm 1
-        run: |
-          mkdir -p "$RUNNER_TEMP/products"
-          cd proof
-          find .lake/build -type f -newer "$RUNNER_TEMP/mark" -print0 |
-            tar --format=posix -I 'zstd -T0 -3' --null -T - -cf "$RUNNER_TEMP/products/part.tar.zst"
-      - name: Upload arm 1
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.build1.outputs.mode }}-part-${{ matrix.part }}
-          path: ${{ runner.temp }}/products
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
-      - name: Reset arm 1
-        run: |
-          rm -rf proof/.lake "$RUNNER_TEMP/products"
-          git diff --exit-code -- proof
-      - name: Report common work
-        run: |
-          cd "$RUNNER_TEMP"
-          python3 - <<'PY'
-          import re,pathlib
-          def built(mode):
-              text=pathlib.Path(mode+'.log').read_text()
-              return {m:float(t)/(1000 if u=='ms' else 1) for m,t,u in re.findall(r'\] Built ([^ :]+) \(([0-9.]+)(ms|s)\)',text)}
-          a,b=map(built,['split','formal-split'])
-          common=set(a)&set(b)
-          print('common',len(common),sum(a[i] for i in common),sum(b[i] for i in common))
-          PY
-      - uses: actions/upload-artifact@v7
-        with:
-          name: evidence-${{ matrix.part }}
-          path: |
-            ${{ runner.temp }}/split-results/
-            ${{ runner.temp }}/formal-split-results/
-            ${{ runner.temp }}/split.log
-            ${{ runner.temp }}/formal-split.log
-          if-no-files-found: error
-  join:
-    needs: [plan, part]
+          if [ -f .github/test-proof-cache.sh ]; then
+            bash .github/test-proof-cache.sh
+          fi
+
+  results:
+    needs: [scope, part, proof, cache]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [split, formal-split]
-    env:
-      MODE: ${{ matrix.mode }}
     steps:
-      - run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 80 * 60 ))" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.SOURCE }}
-      - uses: actions/download-artifact@v8
-        with:
-          name: input
-          path: ${{ runner.temp }}/input
-      - name: Prepare
+      - name: Name the results
+        env:
+          NEEDS: >-
+            ${{ format('{{"scope": {{"result": "{0}"}}, "part": {{"result": "{1}", "outputs": {{"recurs": "{2}"}}}}, "proof": {3}, "cache": {{"result": "{4}"}}}}',
+            needs.scope.result,
+            needs.part.result == 'skipped' && needs.scope.outputs.run == 'true' && needs.scope.outputs.parts != '[]' && 'no run' || needs.part.result,
+            needs.proof.outputs.recurs || needs.part.outputs.rejected,
+            needs.proof.result == 'skipped' && needs.scope.outputs.run == 'true' && (needs.part.outputs.rejected == 'true' && '{"result": "skipped"}' || '{"result": "no run"}') || toJSON(needs.proof),
+            needs.cache.result == 'skipped' && needs.scope.outputs.run == 'true' && 'no run' || needs.cache.result) }}
+          LOT_CHECK: ${{ needs.scope.outputs.lot }}
         run: |
-          sudo sysctl -w kernel.core_pattern=core
-          test "$(nproc)" = 4
-          grep -m1 'model name' /proc/cpuinfo
-          test "$(git rev-parse HEAD)" = "$SOURCE"
-          cp "$RUNNER_TEMP/input/proof-sources.pl" .github/
-          cp .github/proof-sources.pl "$RUNNER_TEMP/proof-start.pl"
-          cp "$RUNNER_TEMP/input/whitefoot-times" proof/
-          sha256sum proof/whitefoot-times
-          cd proof
-          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
-          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-          "$HOME/.elan/bin/lake" --version
-      - name: Join
+          python3 -B - <<'PY'
+          import json, os
+          from xml.sax.saxutils import escape, quoteattr
+          out = ['<?xml version="1.0" encoding="UTF-8"?>', '<testsuites>']
+          for key, value in json.loads(os.environ.get("NEEDS") or "{}").items():
+              result = (value or {}).get("result") or "unknown"
+              failed = result not in ("success", "skipped")
+              out.append(f'  <testsuite name={quoteattr(key)} tests="0" failures="0" errors="{int(failed)}" skipped="0">')
+              if failed:
+                  text = f"the job {key} ended in {result}; the run's list of jobs says which step"
+                  outputs = (value or {}).get("outputs") or {}
+                  note = outputs.get("note")
+                  if note:
+                      text = f"{note}\n{text}"
+                  kind = ' type="recurs"' if result == "failure" and outputs.get("recurs") == "true" else ""
+                  out.append(f"    <error{kind} message={quoteattr(text)}>{escape(text)}</error>")
+              out.append("  </testsuite>")
+          out.append("</testsuites>")
+          path = os.path.join(os.environ["RUNNER_TEMP"], "junit", "Test results.xml")
+          os.makedirs(os.path.dirname(path), exist_ok=True)
+          with open(path, "w", encoding="utf-8") as handle:
+              handle.write("\n".join(out) + "\n")
+          batch = os.environ.get("LOT_CHECK")
+          if batch:
+              receipt = json.loads(batch)
+              receipt["attempt"] = int(os.environ["GITHUB_RUN_ATTEMPT"])
+              with open(os.path.join(os.environ["RUNNER_TEMP"], "lot-check.json"), "w", encoding="utf-8") as handle:
+                  json.dump(receipt, handle)
+          PY
+      - name: Require both missing jobs to be errors
+        run: |
+          cat "$RUNNER_TEMP/junit/Test results.xml"
+          python3 - <<'PY'
+          import os,xml.etree.ElementTree as et
+          root=et.parse(os.environ['RUNNER_TEMP']+'/junit/Test results.xml')
+          assert {j.get('name') for j in root.findall('testsuite') if j.find('error') is not None}=={'part','proof'}
+          PY
+      - name: Paired job intervals
         env:
           GH_TOKEN: ${{ github.token }}
-          BEGAN: ${{ needs.plan.outputs.began }}
-          PARTS: '[0,1,2,3,4,5,6,7]'
-          PLANNED: cold
-          START: chosen
         run: |
-          sed "s/proof-part-/$MODE-part-/g" .github/proof-join.sh > "$RUNNER_TEMP/join.sh"
-          bash "$RUNNER_TEMP/join.sh"
-          cat "$RUNNER_TEMP/parts.txt"
-          test ! -s "$RUNNER_TEMP/parts-missing"
-          test "$(grep -c ' success ' "$RUNNER_TEMP/parts.txt")" = 8
-      - name: Final check
-        run: |
-          export WHITEFOOT_TIME_BUDGET_RECORD="$RUNNER_TEMP/record"
-          bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs" > "$RUNNER_TEMP/final.log" 2>&1 || { tail -80 "$RUNNER_TEMP/final.log"; exit 1; }
-          grep -E '^== END|^proof-check:|] Built ' "$RUNNER_TEMP/final.log" | tail -40
-          cat "$RUNNER_TEMP/proof-logs/stages"
-          perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
-          python3 -B .github/junit.py stages --command proof --job "Lean model and proofs" --unit=proof --out-dir "$RUNNER_TEMP/results" --require-records --record "$WHITEFOOT_TIME_BUDGET_RECORD"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: final-${{ matrix.mode }}
-          path: ${{ runner.temp }}/results
-          if-no-files-found: error
-  results:
-    needs: [plan, part, join]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: evidence-*
-          path: evidence
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: final-*
-          path: evidence
-      - name: Compare
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import json
-          for mode in ('split','formal-split'):
-              union={}
-              for i in range(8):
-                  d=Path('evidence')/f'evidence-{i}'/(mode+'-results')
-                  assert list(d.rglob('*.csv')), d
-                  part=json.loads((d/'products.json').read_text())
-                  for k,v in part.items():
-                      assert union.setdefault(k,v)==v,k
-              assert len(union)==2930
-              assert list((Path('evidence')/('final-'+mode)).rglob('*.csv'))
-              if mode=='split': control=union
-              else: assert union==control
-              print(mode,len(union),'matching library products')
-          PY
-          export NEEDS='{"scope":{"result":"${{ needs.plan.result }}"},"part":{"result":"${{ needs.part.result }}"},"proof":{"result":"${{ needs.join.result }}"}}'
-          sed -n '/^      - name: Name the results$/,/^          PY$/p' .github/workflows/proof.yml | sed -n '/^          python3/,$s/^          //p' | bash -e
-          cat "$RUNNER_TEMP/junit/Test results.xml"
-          ! grep -q '<error' "$RUNNER_TEMP/junit/Test results.xml"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52532861017/jobs?per_page=100" --jq '.jobs[]|[.name,.created_at,.started_at,.completed_at,.conclusion]|@tsv'
