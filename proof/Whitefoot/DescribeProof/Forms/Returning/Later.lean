@@ -65,7 +65,9 @@ theorem return_begins (reads : R.Reads src) (plain : pt.caller = none)
     (found : (R.source src).fn? pt.fn = some fn) (mem : fn ∈ (R.source src).fns)
     (stands : stmtAt fn.body pt.pos = some s0) (to_ : ReturnTarget pt.phase) (act : ActId) :
     Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) (Code.rowAt (R.code src) pt act) := by
-  refine row_begins reads plain (by rcases to_ with eq | eq | eq | eq <;> rw [eq] <;> decide) ?_
+  refine row_begins reads plain (by rcases to_ with eq | eq | eq | eq <;> rw [eq] <;> decide)
+    (by rcases to_ with eq | eq | eq | eq <;> rw [eq] <;> decide)
+    (by rcases to_ with eq | eq | eq | eq <;> rw [eq] <;> decide) ?_
   have listed : listStage? (R.params src) (R.source src) pt.fn s0.stmt pt.phase = none := by
     rcases to_ with eq | eq | eq | eq <;> simp [listStage?, eq]
   obtain ⟨pi, rd, fuel, written, read⟩ : ∃ pi rd fuel written,

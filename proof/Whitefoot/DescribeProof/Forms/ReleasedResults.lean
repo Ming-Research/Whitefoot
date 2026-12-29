@@ -36,7 +36,7 @@ theorem result_apart {σ : StateSetting} {src : Source} {prm : RowParams} {sp : 
     (known : Slot r ∨ Kinds f r) (i : Nat) (pos : SPos) : r ≠ hiddenName s!"result{i}" pos := by
   have word : ∀ {x : String} {q : SPos}, x ≠ "#" ++ s!"result{i}" → binderName x q ≠ hiddenName s!"result{i}" pos :=
     fun ne e => ne (binder_name e)
-  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, rfl⟩ | ⟨w, hw, q, rfl⟩
+  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, _, rfl⟩ | ⟨w, hw, q, rfl⟩
   · refine word fun e => ?_
     have e := congrArg String.toList e
     rw [held_chars, result_chars] at e
@@ -130,7 +130,7 @@ theorem releasing_goes (row : AtPoint R src m s f st0 strand fn pt pi rd fuel) {
       intro c leads same
       refine ⟨e, mem, by rw [he], by rw [he], DescribeProof.Formed.within_nil.opens acts, [], names, [], gone, [], a,
         held, {
-        acts
+        acts := ⟨_, acts, .refl _⟩
         early := fun _ mem => by cases mem
         leaves := fun pre _ _ eq => by cases pre <;> cases eq
         bound := fun root mem => (row.bindings pos phase root (by rw [goneEq]; exact mem)).1

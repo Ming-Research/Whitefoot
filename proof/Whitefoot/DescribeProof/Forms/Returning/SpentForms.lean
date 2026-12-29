@@ -139,7 +139,7 @@ theorem spent_rest {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {f 
       withExpr (R.params src) (R.source src) f.readAct names fuel value k)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c) :
     Unselected (m.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct y) := by
-  have recording := ExitHistory.recording (row_runs h free reach ready found).1
+  have recording := ExitHistory.recording (row_runs (h.runsAt free reach) ready found).1
   have reads := reads_off h free reach ready found plain (.binding f.readAct y)
   have comes : ComesOff m s strand.reach (Code.rowAt (R.code src) f.point f.act) (.binding f.readAct y)
       (Code.rowAt (R.code src) f.point f.act) →
@@ -724,6 +724,6 @@ theorem Here.spent_apart (h : Here R src m prior s f strand fn s0 st0 inputs)
         (moveOf z.1) onward) := spends_move h.reach_plain named quiet
   obtain ⟨pre, v, more, rfl, silent⟩ := spends _ _ _ _ _ ran'
   rw [after_trace]
-  exact unselected_emit (ExitHistory.recording (row_runs premises free reach h.ready h.at_).1) rfl rfl rfl silent
+  exact unselected_emit (ExitHistory.recording (row_runs (premises.runsAt free reach) h.ready h.at_).1) rfl rfl rfl silent
 
 end Kernel.FormsProof

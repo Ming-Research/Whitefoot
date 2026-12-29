@@ -34,7 +34,7 @@ def ReadsCounter (x : String) (q : SPos) (st : State σ) : Prop :=
     (st.rootVer (binderName x (q ++ [0]))).isSome = true ∧ (st.rootVer (hiddenName "upper" q)).isSome = true
 
 theorem ReadsCounter.quiet {x : String} {q : SPos} {st next : State σ} (h : ReadsCounter x q st)
-    (quiet : Quiet st next) : ReadsCounter x q next := by
+    (quiet : StateProof.Extend.Quiet st next) : ReadsCounter x q next := by
   unfold ReadsCounter
   rw [quiet.names, quiet.rootVer, quiet.rootVer]
   exact h

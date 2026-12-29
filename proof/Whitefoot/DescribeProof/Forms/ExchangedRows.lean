@@ -304,13 +304,13 @@ theorem reads_off (h : DescribePremises w permits src env start received)
     ReadsOff m s strand.reach (Code.rowAt (R.code src) f.point f.act) X := by
   intro p k u acc path un t events c ran v ts get targets
   letI := R.bodyTypes src
-  obtain ⟨good, run⟩ := row_runs h free reach ready found
+  obtain ⟨good, run⟩ := row_runs (h.runsAt free reach) ready found
   obtain ⟨callers, stack⟩ := run.2.2.2.2.2
   have whole : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c :=
     (CutRow.path_runs path).trans ran
   have result : (w.realized src env start received).result m strand f = .ok t events c := whole
   obtain ⟨fn, j, body, node, input, out, at_⟩ := SharesKept.at_of good run result
-  let d := SharesKept.contextOf good (Others.owned_reached h free reach).2 run stack result at_
+  let d := SharesKept.contextOf good (h.runsAt free reach).landed.run run stack result at_
   let part := RowPart.ofPrefix good (h.ownership.attempts free) run at_.point at_.body at_.atNode at_.state path
   obtain ⟨more, grown⟩ := own_execRow_extends _ _ _ _ _ _ _ ran
   have starts : (Row.read p k).attempt strand.reach = .access { kind := .read, place := p } none := by
@@ -323,16 +323,15 @@ theorem reads_off (h : DescribePremises w permits src env start received)
         rw [grown]
         exact List.mem_append_left _ mem))
       starts (by simp) get targets
-  rw [← Others.read_ready h free reach ready] at is
+  rw [← Others.read_ready (h.runsAt free reach).toLandsAt ready] at is
   subst is
-  have valid := (row_reads_valid h free reach ready found path (kind := .read) (by decide) starts get).resolve_left
+  have valid := (row_reads_valid (h.runsAt free reach) (h.tries free) ready found path (kind := .read) (by decide) starts get).resolve_left
     fun none_ => by
       rw [targets] at none_
       cases none_
   have logged := ExitHistory.recordedCut good s path fun a value mem claim => by
-    have made : a ∈ RowEvent.accesses acc := List.mem_filterMap.2 ⟨_, mem, rfl⟩
-    rw [CutRow.made_claimless (d := part) made] at claim
-    cases claim
+    have owned := CutRow.claims_owned (d := part) a (some value) mem claim
+    exact Option.isNone_iff_eq_none.1 owned
   have there : u.root? (.binding f.readAct x) = some v := get
   obtain ⟨i, _, last, _⟩ := logged _ _ _ there targets
   rw [after_trace] at last

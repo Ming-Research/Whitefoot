@@ -252,7 +252,7 @@ theorem Here.spent_several (h : Here R src m prior s f strand fn s0 st0 inputs)
       exact stays_quiet (quiet_returned _ _ _ _ _ _ _) _ _ path un _ _ _ goes
     · exact stays_stops (stops_outside _)
   have comes := comes_exprs (prm := R.params src) (src := R.source src) (fuel := fuel)
-    (ExitHistory.recording (row_runs premises free reach h.ready h.at_).1) h.reach_plain
+    (ExitHistory.recording (row_runs (premises.runsAt free reach) h.ready h.at_).1) h.reach_plain
     (reads_off premises free reach h.ready h.at_ h.reach_plain _) named (uses z there) rest
   rw [← guarded] at comes
   rw [after_trace]
