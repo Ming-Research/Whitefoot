@@ -140,7 +140,7 @@ theorem passes_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   obtain ⟨member, g, hg, named, names, dc, own, givenBy⟩ :=
     EntryCalls.call_given h.accepts h.reads caller state ran' listed
   have redirect : strand.reach.redirect = [] := Hold.reach_redirect_nil strand
-    ((reached_strands h.source.1 h.reaches).2.2 strand (List.mem_of_find?_eq_some found)).redirect
+    ((reached_strands h.source.1 h.source.2.2.1).2.2 strand (List.mem_of_find?_eq_some found)).redirect
   -- the state the arguments are evaluated in
   have codeFormed := acceptedCodeFormed R src h.accepts h.reads
   have wellFormed := Formed.accepted_wellFormed R src h.accepts h.reads h.laws

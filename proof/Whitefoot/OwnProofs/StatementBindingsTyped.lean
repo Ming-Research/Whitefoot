@@ -30,19 +30,19 @@ namespace StatementBindings
 
 open ExitFacts BinderSet Pr Strands ControlSame Hold
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
 /-- A statement binding of a frame of the machine holds a reference to the whole state of
 object `o`, and `d` is its declaration. -/
-def BinderNames (R : Realized C P Ty) (m : Machine P) (o : ObjId) (d : Option (Ty × BindMode)) : Prop :=
+def BinderNames (R : SeqRun C P Ty) (m : Machine P) (o : ObjId) (d : Option (Ty × BindMode)) : Prop :=
   ∃ g b x, BinderSet.Binder R m g b x ∧ (∃ ks, m.store.root? (.binding g.act x) = some (.ref ⟨.state o, []⟩ ks)) ∧
     b.decl? x = d
 
 /-- Each statement binding that names an object is declared a reference to a type the
 object was created at, and two that name one object are declared alike. -/
-structure BindersTyped (R : Realized C P Ty) (m : Machine P) : Prop where
+structure BindersTyped (R : SeqRun C P Ty) (m : Machine P) : Prop where
   created : ∀ o d, BinderNames R m o d →
-    ∃ t, d = some (t, .ref) ∧ CreatedAs R.code R.env R.prog R.nodeOf m o t
+    ∃ t, d = some (t, .ref) ∧ R.CreatedAs m o t
   agree : ∀ o d d', BinderNames R m o d → BinderNames R m o d' → d = d'
 
 /-! ## Stores whose writes hold no reference -/
@@ -65,18 +65,18 @@ theorem plain_back {s t : Store} (h : StackOrder.Plain s t) {r : Root} {q : Plac
 
 /-- Frame `c` has the activation of a frame of the machine, at a node of that frame's
 function. -/
-def Old (R : Realized C P Ty) (m : Machine P) (c : Frame P) : Prop :=
+def Old (R : SeqRun C P Ty) (m : Machine P) (c : Frame P) : Prop :=
   ∃ y ∈ m.strands, ∃ g ∈ y.frames, g.act = c.act ∧
     ∀ fn k, R.nodeOf c.point = some (fn, k) → ∃ j, R.nodeOf g.point = some (fn, j)
 
 /-- No statement binding of frame `c` holds a reference in store `s`. -/
-def Fresh (R : Realized C P Ty) (s : Store) (c : Frame P) : Prop :=
+def Fresh (R : SeqRun C P Ty) (s : Store) (c : Frame P) : Prop :=
   ∀ fn k b, R.nodeOf c.point = some (fn, k) → R.prog[fn]? = some b → ∀ x ∈ b.atomicBinders,
     ∀ q ks, s.root? (.binding c.act x) ≠ some (.ref q ks)
 
 /-- Each frame of machine `u` is old, or its activation is new and holds no reference in a
 statement binding. -/
-def Frames (R : Realized C P Ty) (m u : Machine P) : Prop :=
+def Frames (R : SeqRun C P Ty) (m u : Machine P) : Prop :=
   ∀ y ∈ u.strands, ∀ c ∈ y.frames, Old R m c ∨ (Fresh R u.store c ∧ c.act ∉ m.store.acts)
 
 omit [Code C P] [DecidableEq Ty] in
@@ -149,11 +149,11 @@ theorem names_back {u : Machine P} (fr : Frames R m u) {E : ActId → String →
 record of `m`, or names an object with its type, the one type the object was created
 at, whose walk the machine keeps for the object, and every record of `m` naming it has, the
 object being one the row of a strand of `m` begins a statement on. -/
-def Back (R : Realized C P Ty) (m u : Machine P) : Prop :=
+def Back (R : SeqRun C P Ty) (m u : Machine P) : Prop :=
   Frames R m u ∧ ∀ o d, BinderNames R u o d → BinderNames R m o d ∨
-    ∃ t, d = some (t, .ref) ∧ CreatedAs R.code R.env R.prog R.nodeOf m o t ∧
+    ∃ t, d = some (t, .ref) ∧ R.CreatedAs m o t ∧
       m.walk? o = some (releaseWalk R.tc t) ∧ (∀ d', BinderNames R m o d' → d' = d) ∧
-      (∀ t', CreatedAs R.code R.env R.prog R.nodeOf m o t' → t' = t) ∧
+      (∀ t', R.CreatedAs m o t' → t' = t) ∧
       ∃ st ∈ m.strands, ∃ f s os, beginCapture R.code m st = some (f, s, os) ∧ o ∈ os
 
 omit [DecidableEq Ty] in
@@ -192,7 +192,7 @@ theorem begins_last (rf : RowFacts R f u ctl fn j b node) {e : Ev Ty} (he : e �
 
 /-- A row keeps the root of a statement binding of a frame, unless the binding is the
 running frame's and the node's last event begins its statement (`Ev.begun`). -/
-theorem row_root {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+theorem row_root {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) (rf : RowFacts R f u ctl fn j b node)
     {g : Frame P} {bg : Body Ty} {x : String} (hB : BinderSet.Binder R m g bg x)
     (nl : g.act = f.act → ∀ e, node.evs.getLast? = some e → x ∉ e.begun) :
@@ -220,7 +220,7 @@ theorem row_root {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : Run
 
 /-- The arguments a call or a start binds are named as the parameters of the function its
 entry is the first node of. -/
-theorem entry_args (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem entry_args (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) :
     (∀ entry args dests resume, ctl = .call entry args dests resume →
       ∃ fn', R.nodeOf entry = some (fn', 0) ∧
@@ -254,7 +254,7 @@ theorem entry_args (reach : R.Reached m) (run : RunningFrame R.code R.env m s st
 
 /-- The arguments a self-tail transfer binds are named as the parameters of
 the function its entry is the first node of. -/
-theorem tail_args (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+theorem tail_args (reach : R.Reached m) (run : R.Running m s st f)
     {entry : P} {args : List (String × Held)} {rs : List (Place × (Owned → List ObjId))}
     (res : R.result m st f = .ok u es (.tail entry args rs)) :
     ∃ fn', R.nodeOf entry = some (fn', 0) ∧
@@ -288,7 +288,7 @@ theorem binder_not_bound (reach : R.Reached m) {fn : Nat} {b : Body Ty} (hb : R.
 theorem fresh_root (reach : R.Reached m)
     (hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok u es ctl)
     {A : ActId} (hA : A ∉ m.store.acts) (x : String) : u.root? (.binding A x) = none := by
-  obtain ⟨_, hroots, _⟩ := PlaceFrame.reached reach.2.2.1
+  obtain ⟨_, hroots, _⟩ := reach.2.2.1.placed
   refine PlaceFrame.missing (RootsExist.row hroots hex) ?_
   simp [Store.rootExists, (PlaceFrame.rowFrame hex).1, hA]
 
@@ -432,9 +432,9 @@ theorem begin_decl {frames : List (Frame P)} {f g : Frame P} {u : Store} {o : Ob
 of that type for the object. -/
 theorem begin_walk (reach : R.Reached m) {frames : List (Frame P)} {f : Frame P} {u : Store} {o : ObjId} {t : Ty}
     (walks : m.walks.any (·.1 == o) = true)
-    (typed : ∀ t, CreatedAs R.code R.env R.prog R.nodeOf m o t →
+    (typed : ∀ t, R.CreatedAs m o t →
       beginAtType R.tc R.prog R.nodeOf frames f u o t = true)
-    (created : CreatedAs R.code R.env R.prog R.nodeOf m o t) : m.walk? o = some (releaseWalk R.tc t) := by
+    (created : R.CreatedAs m o t) : m.walk? o = some (releaseWalk R.tc t) := by
   cases found : m.walk? o with
   | none =>
     exfalso
@@ -454,7 +454,7 @@ new records `ContentsFit.beginType` types. -/
 theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {u : Store} {evs : List RowEvent} {ctl : Control P}
     {fn j : Nat} {b : Body Ty} {node : Node Ty} {M1 m₂ : Machine P} {env : Env} {accs : List Access}
-    {eff e : List Effect} (run : RunningFrame R.code R.env m s st f)
+    {eff e : List Effect} (run : R.Running m s st f)
     (res : R.result m st f = .ok u evs ctl) (rf : RowFacts R f u ctl fn j b node)
     (hfr : st.frames = f :: callers) (hM1s : M1.strands = m.strands)
     (hM1c : ∀ o, M1.counts o = m.counts o) (hM1t : M1.store = u) (vals : HostCalls.supplied env M1 f.origin ctl)
@@ -505,7 +505,7 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       exact call_store hss
     have hA : (f.origin, (M1.counts f.origin).acts) ∉ m.store.acts := by
       intro hin
-      have hb := (PlaceFrame.reached reach.2.2.1).2.2.number _ hin
+      have hb := reach.2.2.1.placed.2.2.number _ hin
       rw [hM1c] at hb
       exact Nat.lt_irrefl _ hb
     refine back_of (frames_set h2 fun c hc => ?_) fun g bg x q ks hB hr => rowb lp.1 g bg x q ks hB ?_
@@ -551,7 +551,7 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       exact start_store hss
     have hA : (f.origin ++ [(M1.counts f.origin).started], 0) ∉ m.store.acts := by
       intro hin
-      have hb := (PlaceFrame.reached reach.2.2.1).2.2.child _ _ hin
+      have hb := reach.2.2.1.placed.2.2.child _ _ hin
       rw [hM1c] at hb
       exact Nat.lt_irrefl _ hb
     obtain ⟨kn, hkn, _⟩ := hedge
@@ -642,8 +642,8 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
         simp only [Option.some.injEq, Held.ref.injEq, Place.mk.injEq, Root.state.injEq, and_true] at hr
         exact hr.1
       subst eo
-      obtain ⟨walks, typed⟩ := reach.known.contents.beginType run.2.1 st hmem f u _ capture o' held
-      have pick : ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m o' t ∧
+      obtain ⟨walks, typed⟩ := reach.known.contents.beginType run.2.1 run.1.2.2 st hmem f u _ capture o' held
+      have pick : ∃ t, R.CreatedAs m o' t ∧
           ∀ d', BinderNames R m o' d' → d' = some (t, .ref) := by
         by_cases ex : ∃ d0, BinderNames R m o' d0
         · obtain ⟨d0, h0'⟩ := ex
@@ -694,7 +694,7 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       exact tail_store hss
     have hA : (f.origin, (M1.counts f.origin).acts) ∉ m.store.acts := by
       intro hin
-      have hb := (PlaceFrame.reached reach.2.2.1).2.2.number _ hin
+      have hb := reach.2.2.1.placed.2.2.number _ hin
       rw [hM1c] at hb
       exact Nat.lt_irrefl _ hb
     refine back_of (frames_set h2 fun c hc => ?_) fun g bg x q ks hB hr => rowb lp.1 g bg x q ks hB ?_
@@ -730,11 +730,11 @@ theorem step_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} 
       cases hfr : st.frames with
       | nil => simp [hfr] at hss
       | cons f callers =>
-        have hrun : RunningFrame R.code R.env m s st f :=
-          ⟨reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
+          have hrun : R.Running m s st f :=
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex, reach.2.2.1.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
           have res : R.result m st f = .ok store evs ctl := hex
           simp only [hfr, hex] at hss
           obtain ⟨M1, accs, eff, hM1s, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
@@ -802,8 +802,8 @@ theorem back_congr {m₂ u : Machine P} (back : Back R m u) (hs : m₂.strands =
 omit [DecidableEq Ty] in
 theorem typed_of_back {m₂ u : Machine P} (inv : BindersTyped R m) (back : Back R m u)
     (hs : m₂.strands = u.strands) (hst : m₂.store = u.store)
-    (carry : ∀ o t, CreatedAs R.code R.env R.prog R.nodeOf m o t →
-      CreatedAs R.code R.env R.prog R.nodeOf m₂ o t) : BindersTyped R m₂ := by
+    (carry : ∀ o t, R.CreatedAs m o t →
+      R.CreatedAs m₂ o t) : BindersTyped R m₂ := by
   obtain ⟨_, hb⟩ := back
   refine ⟨fun o d h => ?_, fun o d d' h h' => ?_⟩
   · rcases hb o d (names_congr hs hst h) with old | ⟨t, hd, hc, _⟩
@@ -826,14 +826,44 @@ theorem typed_start : BindersTyped R (Machine.start R.code : Machine P) := by
     exact StartState.no_state hr rfl (.inl (List.mem_singleton_self _)) o rfl
   exact ⟨fun o d h => (none o d h).elim, fun o d d' h => (none o d h).elim⟩
 
+omit [DecidableEq Ty] in
+/-- A shift leaves the bindings of every frame, and names what was named. -/
+theorem shift_names (here : R.At m) {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') :
+    Frames R m m' ∧ ∀ o d, BinderNames R m' o d → BinderNames R m o d := by
+  suffices parts : Frames R m m' ∧ ∀ g b x q ks, BinderSet.Binder R m g b x →
+      m'.store.root? (.binding g.act x) = some (.ref q ks) →
+        m.store.root? (.binding g.act x) = some (.ref q ks) by
+    refine ⟨parts.1, fun o d h => ?_⟩
+    rcases names_back (E := fun _ _ => False) parts.1 (fun g b x q ks hB hr => .inl (parts.2 g b x q ks hB hr)) h
+      with old | ⟨_, _, _, _, ex, _⟩
+    · exact old
+    · exact ex.elim
+  refine ⟨fun y hy c hc => .inl ?_, fun g b x q ks hB held => ?_⟩
+  · rcases sh.mem hy with rfl | ⟨before, _⟩
+    · have mem : sh.st ∈ m.strands := List.mem_of_find?_eq_some sh.found
+      rcases List.mem_cons.mp hc with rfl | hc
+      · exact ⟨sh.st, mem, sh.f, by rw [sh.frames]; exact List.mem_cons_self, rfl,
+          fun fn k point => ⟨k, sh.node.symm.trans point⟩⟩
+      · exact Old.self mem (by rw [sh.frames]; exact List.mem_cons_of_mem _ hc)
+    · exact Old.self before hc
+  · obtain ⟨y, hy, hg, _⟩ := hB
+    rwa [sh.bindings here hy hg x] at held
+
+omit [DecidableEq Ty] in
+theorem shift_back (here : R.At m) {s : StrandId} {m' : Machine P} (sh : R.Shift m s m') : Back R m m' :=
+  ⟨(shift_names here sh).1, fun o d h => .inl ((shift_names here sh).2 o d h)⟩
+
 /-- A step from a reached machine whose statement bindings are typed by the objects they name
 leads to such a machine. The source's begin types suffice: nothing is asked of the next row. -/
 theorem typed_step {m₁ m₂ : Machine P} {src : StepSource} (hr : R.Reached m₁) (inv : BindersTyped R m₁)
-    (step : stepAt R.code R.env m₁ src = some m₂) : BindersTyped R m₂ := by
-  have carry : ∀ o t, CreatedAs R.code R.env R.prog R.nodeOf m₁ o t →
-      CreatedAs R.code R.env R.prog R.nodeOf m₂ o t := by
+    (goes : R.Goes m₁ src m₂) : BindersTyped R m₂ := by
+  have carry : ∀ o t, R.CreatedAs m₁ o t →
+      R.CreatedAs m₂ o t := by
     intro o t c
-    exact c.later step
+    exact c.later goes
+  cases hr.2.2.1.steps goes with
+  | shift sh => exact typed_of_back inv (shift_back hr.2.2.1 sh) rfl rfl carry
+  | honest step =>
   cases src with
   | strand s =>
     have hstep : stepBy R.code R.env m₁ s = some m₂ := step

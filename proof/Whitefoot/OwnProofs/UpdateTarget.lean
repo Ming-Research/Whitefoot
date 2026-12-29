@@ -121,14 +121,14 @@ theorem entry_reference {tc : TypeCells Ty} {val : Valuation} {s : Store} {tr : 
 
 /-! ## The place at the return -/
 
-variable {R : Realized C P Ty} {m : Machine P}
+variable {R : SeqRun C P Ty} {m : Machine P}
 
 /-- The place an update of the frame `g` saved, seen from the store at the
 return and from the state at the node the frame resumes at. -/
 theorem site_source {g site : Frame P} {prev : Machine P} (before : R.Reached prev) {sid : StrandId}
     {caller : Strand P} {fi k next fa : Nat} {b : Body Ty} {node : Node Ty} {post : Store} {events : List RowEvent}
     {entry : P} {actual : List (String × Held)} {q : Place} {p : RPlace Ty} {args : List (Arg Ty)}
-    {ws : List (RPlace Ty)} {a : AState Ty} (run : RunningFrame R.code R.env prev sid caller site)
+    {ws : List (RPlace Ty)} {a : AState Ty} (run : R.Running prev sid caller site)
     (point : R.nodeOf site.point = some (fi, k)) (body : R.prog[fi]? = some b) (atNode : b.nodes[k]? = some node)
     (edge : next ∈ node.succ ∨ node.back = some next) (act : site.act = g.act)
     (res : R.result prev caller site = .ok post events (.call entry actual [q] g.point))

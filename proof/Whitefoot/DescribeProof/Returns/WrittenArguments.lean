@@ -58,8 +58,8 @@ theorem written_passed (h : DescribePremises w permits src env start received)
   obtain ⟨owned₀, run₀⟩ := (h.runsAt free reach₀).owned
   have owned₁ := (h.runsAt free (reach₀.tail (s := .strand s) step)).source
   have ownedₙ := (h.runsAt free reachₙ).source
-  have from_ : (w.realized src env start received).StepFrom made s strand n₁ :=
-    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.edge owned₀.2.2.1 step⟩
+  have from_ : (w.realized src env start received).run.StepFrom made s strand n₁ :=
+    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.edge owned₀.2.2.1 (src := .strand s) step, step⟩
   obtain ⟨live, st₀, found₀, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found₀)
   obtain ⟨liveₙ, stₙ, foundₙ, _, pendingₙ, modeₙ, restₙ, stackₙ⟩ := returns.ready
@@ -71,6 +71,8 @@ theorem written_passed (h : DescribePremises w permits src env start received)
       under k := ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
   obtain ⟨fn, j, b, node, e, fa, ws, cb, boundary, at_, caller, atNode, last, called, enter, callee, ⟨_, bound⟩,
     of_name, params, _⟩ := call_sides h.static owned₀ run₀ running stack row.row
+  have path := path.onRun (w.realized src env start received)
+  have runₙ := (Realized.run_running (R := w.realized src env start received)).mpr runₙ
   have began := CallWrites.callee_act from_ pending mode stack row.row at_ caller atNode last called path ownedₙ
     returns.running frames waits
   -- The function the symbolic code declares, and its boundary.
@@ -84,7 +86,7 @@ theorem written_passed (h : DescribePremises w permits src env start received)
   have callee_name : info.callee = f.name :=
     (h.callees.calls g.point fn j b node e fa ws at_ caller atNode last called q before info after into).trans
       name.symm
-  obtain ⟨decl, declared, _, ctx⟩ := continuation_declared h.reads into
+  obtain ⟨decl, declared, _, ctx, -⟩ := continuation_declared h.reads into
   rw [callee_name] at declared writes
   obtain ⟨tyOf, reading⟩ := h.callsRead
   have of_f : boundaryOf (R.functions src) f.name = some boundary := by
