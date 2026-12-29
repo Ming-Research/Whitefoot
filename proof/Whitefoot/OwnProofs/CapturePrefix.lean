@@ -58,6 +58,69 @@ theorem valuation_restrict {ms : Nat → Machine P} {n k i : Nat} (run : RunTo c
   exact (valuation_at run (Nat.le_trans hi hk) values outside).trans
     (valuation_at initial hi values outside).symm
 
+/-- The machines themselves identify suspended callers, including the
+innermost activation while its host call is outstanding. -/
+def waitingActs (m : Machine P) : List ActId :=
+  m.strands.flatMap fun st =>
+    (st.frames.drop 1).map Frame.act ++
+      match st.mode with
+      | .host .. => st.frames.head?.toList.map Frame.act
+      | _ => []
+
+theorem waiting_below {m : Machine P} {st : Strand P} {s : StrandId} {g f : Frame P}
+    {rest : List (Frame P)} (strand : m.strand? s = some st) (stack : st.frames = f :: rest)
+    (member : g ∈ rest) : g.act ∈ waitingActs m := by
+  apply List.mem_flatMap.mpr
+  refine ⟨st, List.mem_of_find?_eq_some strand, ?_⟩
+  apply List.mem_append_left
+  rw [stack]
+  exact List.mem_map.mpr ⟨g, member, rfl⟩
+
+theorem waiting_host {m : Machine P} {st : Strand P} {s : StrandId} {f : Frame P}
+    {rest : List (Frame P)} {call : Nat} {dest : Place} {writes : List Place}
+    {resume : P} {produced : Option Held} (strand : m.strand? s = some st)
+    (stack : st.frames = f :: rest) (host : st.mode = .host call dest writes resume produced) :
+    f.act ∈ waitingActs m := by
+  apply List.mem_flatMap.mpr
+  refine ⟨st, List.mem_of_find?_eq_some strand, ?_⟩
+  rw [host, stack]
+  exact List.mem_append_right _ (by simp)
+
+/-- A caller receives its continuation valuation on the edge into a wait.
+While it keeps waiting, the whole function is copied from the preceding
+turn, including identities that none of its current paths reads. -/
+def nextValues (m m' : Machine P) (old renewed : ActId → Valuation) (act : ActId) : Valuation :=
+  if (waitingActs m).contains act && (waitingActs m').contains act then old act else renewed act
+
+theorem nextValues_wait {m m' : Machine P} {old renewed : ActId → Valuation} {act : ActId}
+    (before : act ∈ waitingActs m) (after : act ∈ waitingActs m') :
+    nextValues m m' old renewed act = old act := by
+  simp [nextValues, List.contains_iff_mem.mpr before, List.contains_iff_mem.mpr after]
+
+theorem nextValues_renew {m m' : Machine P} {old renewed : ActId → Valuation} {act : ActId}
+    (change : act ∉ waitingActs m ∨ act ∉ waitingActs m') :
+    nextValues m m' old renewed act = renewed act := by
+  rcases change with before | after
+  · have no : (waitingActs m).contains act = false := by
+      exact Bool.eq_false_iff.mpr (fun yes => before (List.contains_iff_mem.mp yes))
+    simp [nextValues, no]
+  · have no : (waitingActs m').contains act = false := by
+      exact Bool.eq_false_iff.mpr (fun yes => after (List.contains_iff_mem.mp yes))
+    simp [nextValues, no]
+
+omit [Code C P] in
+/-- Lift the stack's uninterrupted-wait rule to the shared valuation. -/
+theorem waiting_values {m m' : Machine P} {old renewed : ActId → Valuation} {s s' : StrandId}
+    {st st' : Strand P} {f f' g g' : Frame P} {rest rest' : List (Frame P)}
+    (before : m.strand? s = some st) (after : m'.strand? s' = some st')
+    (stack : st.frames = f :: rest) (stack' : st'.frames = f' :: rest')
+    (older : g ∈ rest) (older' : g' ∈ rest') (same : g'.act = g.act) :
+    nextValues m m' old renewed g'.act = old g.act := by
+  have atPrior : g'.act ∈ waitingActs m := by
+    rw [same]
+    exact waiting_below before stack older
+  rw [nextValues_wait atPrior (waiting_below after stack' older'), same]
+
 omit [Code C P] in
 /-- The two node correspondences are supplied by the program reading.
 Both views use the same function on this prefix and on its extension. -/

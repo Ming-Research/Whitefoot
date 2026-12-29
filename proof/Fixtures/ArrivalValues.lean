@@ -409,4 +409,37 @@ def arrived (right : Bool) : Option Bool := do
 
 end EmptyRangePrefix
 
+namespace WaitingValues
+
+open CapturePrefix
+
+def calls : Script := ⟨[
+  [fun _ => .finish (.call (1, 0) [] [] (0, 1)),
+   fun _ => .finish (.ret [statusOwned 0])],
+  [fun _ => .finish (.goto (1, 1)),
+   fun _ => .finish (.goto (1, 2)),
+   fun _ => .finish (.ret [])]
+]⟩
+
+/-- The caller waits across two actual callee steps. The sampled symbol is
+unused by all the rows, so selection alone could miss a changed value. -/
+def throughCall : Option (List Nat) := do
+  let start := Machine.start calls
+  let first ← stepBy calls {} start []
+  let second ← stepBy calls {} first []
+  let third ← stepBy calls {} second []
+  let returned ← stepBy calls {} third []
+  let caller ← returned.strand? []
+  let frame ← caller.frames.head?
+  guard (frame.point == (0, 1) && frame.act == a)
+  let entered := nextValues start first (fun _ _ => 0) (fun _ _ => 11)
+  let waiting := nextValues first second entered (fun _ _ => 18)
+  let stillWaiting := nextValues second third waiting (fun _ _ => 19)
+  let resumed := nextValues third returned stillWaiting (fun _ _ => 17)
+  return [entered, waiting, stillWaiting, resumed].map fun values => values a (.at 99)
+
+#guard throughCall == some [11, 11, 11, 17]
+
+end WaitingValues
+
 end Kernel.ArrivalValues
