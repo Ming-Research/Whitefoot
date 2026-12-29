@@ -177,7 +177,8 @@ theorem savedFailureSourceAtomicEdge {Ty : Type} [DecidableEq Ty] (r : ReadBodie
   let rel := params.release { fn := fn.name, pos := pt.pos, phase := 13 } act ends
   have separated : ∀ p walk, (p, walk) ∈ rel →
       (st.reached p).overlaps (st.reached (.binding act (hiddenName "ret0" pt.pos))) = false :=
-    fun _ _ mem => savedFailureSourceReleases r cells prm _ act ends st straight
+    fun _ _ mem => savedFailureSourceReleases r cells prm
+      { fn := fn.name, pos := pt.pos, phase := 13 } act ends st straight
       (savedFailureLeavingRoots names _ _ _ _) mem
   have fixed : ({ fn := fn.name, pos := next.pos, phase := next.phase } : SourcePt) = next := by rw [target]
   simp only [edge, Option.map_some, throughCompletion, bne_self_eq_false, Bool.false_and, ↓reduceIte,

@@ -764,6 +764,39 @@ theorem savedFailureAfterAtomicEnd {f : Frame P} {name : String} {next : P}
 
 #print axioms savedFailureAfterAtomicEnd
 
+/-- Follow an operand-free control edge and any prefix of its ensuing
+cleanup, ending before the next ordinary row. -/
+theorem savedFailureAfterControlEdge {f : Frame P} {name : String} {next : P}
+    {u : Machine P} {sources : List StepSource} {v : Owned}
+    (root : q.root = .binding f.act name) (running : RunningFrame c env m s x f)
+    (step : stepAt c env m (.strand s) = some n)
+    (edge : Code.rowAt c f.point f.act = .finish (.goto next) ∨
+      ∃ ends rel, Code.rowAt c f.point f.act = .finish (.scopeExit ends rel next) ∧
+        ∀ p walk, (p, walk) ∈ rel → (x.reached p).overlaps q = false)
+    (stored : m.store.get? q = some (.owned v)) (values : StartArgsAreValues c)
+    (rows : ∀ a, Reaches c env (Machine.start c) a → RowsStayLocalIn c env a)
+    (path : Confluence.Path (stepAt c env) n sources u)
+    (before : OnReturnPath c env n sources u (BeforeReturnRow s)) :
+    ResultUntouched c env m (.strand s :: sources) u q ∧ u.store.get? q = some (.owned v) := by
+  have first : LeavesResultAlone q m (.strand s) n ∧ AtSink s x f next n ∧
+      ∀ y, n.strand? s = some y → ∀ p walk, .release p walk ∈ y.pending → p.overlaps q = false := by
+    rcases edge with jump | ⟨ends, rel, exit, apart⟩
+    · obtain ⟨alone, y, here, run, same, empty, frames⟩ := savedFailureGoto root running step jump
+      refine ⟨alone, ⟨y, here, run, same, frames, fun k mem => ?_⟩, fun z found p walk mem => ?_⟩
+      · rw [empty] at mem
+        cases mem
+      · cases Option.some.inj (found.symm.trans here)
+        rw [empty] at mem
+        cases mem
+    · exact savedFailureScopeExit root running step exit apart
+  obtain ⟨alone, atNext, releases⟩ := first
+  have reach := running.1.tail step
+  have apart := resultUntouchedAtSink root reach atNext releases values rows before
+  exact ⟨(untouchedCons step path).2 ⟨alone, apart⟩,
+    keptValue reach ((place_kept running.1 step alone).trans stored) path apart⟩
+
+#print axioms savedFailureAfterControlEdge
+
 /-- After a return queues its releases, the exit step and cleanup leave the
 failure alone and the eventual sink row returns the saved value. -/
 theorem savedFailureAfterScope {f : Frame P} {name : String} {ends : List String} {sink : P}
