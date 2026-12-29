@@ -1648,6 +1648,7 @@ import Whitefoot.SiteLaunches
 import Whitefoot.ReferenceSelection
 import Whitefoot.ReferenceCapture
 import Whitefoot.ReferenceHistory
+import Whitefoot.ReferencePrefixes
 import Whitefoot.LaunchFrames
 import Whitefoot.LaunchRows
 import Whitefoot.LaunchAnswers

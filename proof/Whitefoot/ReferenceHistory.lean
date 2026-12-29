@@ -123,7 +123,7 @@ theorem RootAt.keep {before after : String → ActId} {r : SRoot}
     rw [keep]
     exact .localRoot r
   | constant r => exact .constant r
-  | parameter r h y copy held => exact .parameter r h y (keep.trans copy) held
+  | parameter r h _ copy held => exact .parameter r h _ (Eq.trans keep copy) held
 
 /-- The data needed from a single edge for each still required binding.
 A transfer reads the actual old holder. A projection reads a suffix only.
