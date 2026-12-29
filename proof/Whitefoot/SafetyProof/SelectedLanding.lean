@@ -2,6 +2,7 @@ import Whitefoot.SafetyProof.SelectedPrefix
 import Whitefoot.OwnProofs.Arrivals
 import Whitefoot.OwnProofs.WholeRuns
 import Whitefoot.DescribeProof.Prefix
+import Whitefoot.SafetyProof.CallPrefix
 
 /-! # The ownership evidence of a Reader execution
 
@@ -339,5 +340,160 @@ theorem frame (lt : i < n) :
     omega
   | step _ _ _ _ _ fits => exact fits
 
+theorem replaceValues {val : Machine P → Frame P → Valuation}
+    (same : ∀ i ≤ n, val (ms i) = Q.val (ms i)) :
+    ({ Q with val := val } : Realized C P T).InputsOn ms ss n := by
+  obtain ⟨⟨⟨a,b,c⟩,d,e,f⟩,g,k,l,m,p,q,r,t⟩ := h.checks
+  refine ⟨h.path, ⟨h.free.acts, h.free.launches⟩, ⟨⟨⟨a,b,c⟩,d,e,f⟩,g,k,l,m,p,q,r,t⟩,
+    h.constants, ?_, ?_, h.entries⟩
+  · intro j lt
+    have turn := h.turns j lt
+    have eq := same j (Nat.le_of_lt lt)
+    refine ⟨?_, turn.walks, ?_, turn.machine, ?_, turn.keeps, turn.exits, turn.bare, turn.starts⟩
+    · change RowsRealizeAt Q.code Q.env Q.tc Q.pr Q.prog Q.nodeOf val (ms j)
+      unfold RowsRealizeAt
+      rw [eq]
+      exact turn.rows
+    · change HostValuesFitAt Q.code Q.env Q.tc Q.pr Q.prog Q.nodeOf val (ms j)
+      unfold HostValuesFitAt
+      rw [eq]
+      exact turn.host
+    · change ProvesHoldsAt Q.code Q.env Q.tc Q.pr Q.nodeOf val (ms j)
+      unfold ProvesHoldsAt
+      rw [eq]
+      exact turn.answers
+  · intro j lt
+    change CapturesKeptOn Q.code Q.env Q.tc Q.pr Q.prog Q.nodeOf val (ms j) (ms (j+1)) (ss j)
+    unfold CapturesKeptOn
+    rw [same j (Nat.le_of_lt lt), same (j+1) lt]
+    exact h.kept j lt
+
+theorem extendValues (next : SelectedPrefix Q.code Q.env ms ss (n+1)) (choice : Frame P → Valuation) :
+    ∃ val, (∀ i ≤ n, val (ms i) = Q.val (ms i)) ∧ val (ms (n+1)) = choice ∧
+      ({ Q with val := val } : Realized C P T).InputsOn ms ss n := by
+  obtain ⟨val, same, fresh⟩ := ArrivalValues.extendValues next Q.val choice
+  exact ⟨val, same, fresh, h.replaceValues same⟩
+
+theorem edge (lt : i < n) : (Q.selected ms ss n).Edge (ms i) (ss i) (ms (i+1)) :=
+  ⟨Selected.carries h.path h.free (h.kept i lt), h.arrived lt, h.entries i lt,
+    (h.arrival (i := i+1) lt).live⟩
+
+open StrandLocal DescribeProof
+
+theorem invariant (le : i ≤ n) : OtherStep.Inv (ms i) :=
+  OtherStep.Inv.path (h.path.cut le).reaches (.start Q.code)
+
+theorem otherEffects (lt : i < n) {s : StrandId} {st : Strand P}
+    (other : ss i ≠ .strand s) (away : ss i ≠ .host s)
+    (found : (ms i).strand? s = some st) (busy : st.frames ≠ []) :
+    let home := (Q.selected ms ss n).order.home
+    SameOn (Readable home s st.holding) (ms i).store (ms (i+1)).store ∧
+    (∃ new : List Event, (ms (i+1)).trace = (ms i).trace ++ new.toArray ∧
+      ∀ e ∈ new, ∀ a : ActId, home a.1 = s → Others.Elsewhere a e) ∧
+    ((ms (i+1)).ended = none → ∃ new : List Event, (ms (i+1)).trace = (ms i).trace ++ new.toArray ∧
+      ∀ e ∈ new, EvApart (Readable home s st.holding) e) := by
+  have run := (h.arrival (Nat.le_of_lt lt)).agreed
+  have goes : (Q.selected ms ss n).Goes (ms i) (ss i) (ms (i+1)) := ⟨i, lt, rfl, rfl, rfl⟩
+  exact ⟨Others.source_keeps (h.reached lt) run (h.edge lt) goes other away found busy,
+    Others.source_elsewhere (h.reached lt) run (h.edge lt) goes other found busy,
+    fun live => Others.source_apart (h.reached lt) run (h.edge lt) goes live other away found busy⟩
+
 end InputsOn
 end Kernel.Realized
+
+namespace Kernel
+
+open PrefixInduction ReadyArrivalsProof DescribeProof CallProof
+
+variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
+  {start : EntryStart} {received : start.Formed} {ms : Nat → Machine SourcePt} {ss : Nat → StepSource}
+  {n i : Nat} {m : Machine SourcePt} {xs : List (Machine SourcePt)}
+
+structure LandsOn (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
+    (start : EntryStart) (received : start.Formed) (ms : Nat → Machine SourcePt)
+    (ss : Nat → StepSource) (n : Nat) : Prop extends StaticPremises w permits src env start received where
+  inputs : (w.realized src env start received).InputsOn ms ss n
+  counted : ∀ i, i ≤ n → ∀ p h, (ms i).store.get? p = some h → h.counted
+
+namespace LandsOn
+
+variable (h : LandsOn w permits src env start received ms ss n)
+include h
+
+theorem launchAt (u : Machine SourcePt) : PlainPoints.LaunchFreeAt (R.started src start received) env u :=
+  fun s st f store events members cells next run =>
+    h.inputs.free.launches u s st f run store events members cells next
+
+theorem launchFree : PlainPoints.LaunchFree (R.started src start received) env (ms n) :=
+  fun u _ => h.launchAt u
+
+theorem cut (le : i ≤ n) : LandsOn w permits src env start received ms ss i :=
+  ⟨h.toStaticPremises, h.inputs.cut le, fun _ upto => h.counted _ (Nat.le_trans upto le)⟩
+
+theorem earlier (sub : (m :: xs) <:+ prior ms n) :
+    ∃ i < n, m = ms i ∧ xs = prior ms i ∧ LandsOn w permits src env start received ms ss i ∧
+      ((w.realized src env start received).selected ms ss n).Reached m ∧
+      ((w.realized src env start received).selected ms ss n).Edge m (ss i) (ms (i+1)) := by
+  obtain ⟨i,lt,rfl,rfl⟩ := SelectedPrefix.strictSuffix sub
+  exact ⟨i, lt, rfl, rfl, h.cut (Nat.le_of_lt lt), h.inputs.reached lt, h.inputs.edge lt⟩
+
+theorem suffix (sub : (m :: xs) <:+ ms n :: prior ms n) :
+    ∃ i ≤ n, m = ms i ∧ xs = prior ms i ∧ LandsOn w permits src env start received ms ss i := by
+  obtain ⟨i,le,rfl,rfl⟩ := SelectedPrefix.suffix sub
+  exact ⟨i, le, rfl, rfl, h.cut le⟩
+
+theorem handles (sub : (m :: xs) <:+ ms n :: prior ms n) : HandlesCountedIn m := by
+  obtain ⟨j, _, rfl, _, atTurn⟩ := h.suffix sub
+  exact (atTurn.inputs.arrival (Nat.le_refl j)).counted
+
+theorem source : ∀ s act made earlier g strand store events c,
+    CallRow R src (prior ms n) s act made earlier g strand store events c → R.InSource src g.point := by
+  intro s act made earlier g strand store events c row
+  obtain ⟨i, _, eq, _, atRow, _, _⟩ := h.earlier row.before
+  subst made
+  obtain ⟨live, st, found, _, pending, mode, rest⟩ := row.ready
+  apply SiteCode.has_of_ran h.contexts.sites _ row.row
+  exact plainPoints_running (c := R.started src start received) (sourceJudged h.accepts) h.contexts.sites
+    (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once atRow.launchFree
+    (atRow.launchAt _) (s := s) (st := st)
+    ⟨atRow.inputs.path.reaches, live, found, pending, mode, rest⟩
+
+theorem stored : ∀ u ∈ ms n :: prior ms n, ∀ p x, u.store.get? p = some x → x.counted := by
+  intro u mem
+  obtain ⟨_, _, eq⟩ := List.append_of_mem mem
+  obtain ⟨i, le, rfl, _, _⟩ := h.suffix ⟨_, eq.symm⟩
+  exact h.counted i le
+
+end LandsOn
+
+end Kernel
+
+namespace Kernel
+open CallProof PrefixInduction ReadyArrivalsProof DescribeProof
+
+/-- The same assignment interprets both chapters. The call induction
+can use ownership at the current cut before giving its selected inputs. -/
+theorem Witness.jointOn {R : Reader} (w : Witness R) {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed} {ms : Nat → Machine SourcePt} {ss : Nat → StepSource}
+    {n : Nat} (v : Machine SourcePt → Frame SourcePt → Valuation)
+    (own : ((w.withValues v).realized src env start received).InputsOn ms ss n)
+    (ordered : NoneTaken (ms n)) (e : EntryCall R.BodyTy) (reading : RunReading SourcePt R.OverlapPlace R.BodyTy) :
+    letI := R.bodyTypes src
+    let c := R.started src start received
+    let r := (w.withValues v).realization src
+    let Q := (w.withValues v).realized src env start received
+    let calls := CallsAt (R.functions src) c r (R.judges src) reading env e (R.cells src)
+      (R.answers src) w.nodeOf.node v ms
+    CallBasis (R.functions src) c r e (R.cells src) (R.answers src) w.views w.nodeOf.node v →
+    (∀ j, j ≤ n → (Q.selected ms ss j).Arrival (ms j) → (∀ k, k < j → calls k) →
+      SelectedCallArrival (R.functions src) c r (R.judges src) reading env e (R.cells src)
+        (R.answers src) w.nodeOf.node v ms j ss) →
+    ∀ j, j ≤ n → (Q.selected ms ss j).Arrival (ms j) ∧ calls j := by
+  intro types c r Q calls basis provide
+  have arrivals : ∀ j, j ≤ n → (Q.selected ms ss j).Arrival (ms j) :=
+    fun j le => (own.cut le).arrival (Nat.le_refl j)
+  have judgments : ∀ j, j ≤ n → calls j :=
+    callsOnSelected basis own.path ordered fun j le => provide j le (arrivals j le)
+  exact fun j le => ⟨arrivals j le, judgments j le⟩
+
+end Kernel
