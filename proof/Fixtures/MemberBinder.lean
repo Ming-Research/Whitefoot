@@ -1,4 +1,4 @@
-import Whitefoot.StateProof.Header.Binder
+import Whitefoot.SafetyProof.MemberBinder
 
 namespace Probe.MemberBinder
 open Kernel Kernel.StateProof Kernel.StateProof.HeaderBinder

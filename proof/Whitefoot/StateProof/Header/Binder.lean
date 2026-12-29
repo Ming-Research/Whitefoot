@@ -857,21 +857,24 @@ theorem evalRel_le {f : RelFrame σ.toRelSetting} {s t : Term} {x y : Int}
     (h : x ≤ y) : evalRel σ.toRelSetting f (.cmp .le s t) = some true := by
   simp [evalRel, hs, ht, Cmp.eval, h]
 
-/-- The state with the counted binder covers the arrival under the valuation
-that gives the binder's value what the store holds at its place. -/
-theorem binder_covers (hl : StateLaws σ) {s T : State σ} {a : ArrivalAt σ} {w : SValuation} {b : Counted}
+/-- The new version replaces the binder's old root agreement. If it
+has an entry snapshot, that snapshot must still hold at its home. -/
+theorem binder_at (hl : StateLaws σ) {s T : State σ} {a : ArrivalAt σ} {w : SValuation} {b : Counted}
     {lo hi : String} {ty tl tu : σ.Ty} {terms : String → Term} {ordered : Bool} (hw : s.WellFormed = true)
     (hw' : T.WellFormed = true) (hA : BinderAdded s b ty terms (BinderFact b terms lo hi ordered) T)
     (h1 : s.has b.value = false) (e1 : ∀ y, b.value ≠ entryVerName y) (e2 : ∀ y, b.ver ≠ entryVerName y)
     (hknown : ∀ e ∈ s.known, e.1 ≠ b.root)
-    (hentry : s.has (entryVerName b.root) = true → (s.rootVer b.root).isSome = true) {svl svu : SVal}
+    {svl svu : SVal}
     (hlo : (⟨lo, .val svl, tl⟩ : SNode σ) ∈ s.nodes) (hhi : (⟨hi, .val svu, tu⟩ : SNode σ) ∈ s.nodes)
     {bl bu bz : Nat} {sl su sz : Bool} {zl zu z : Int}
     (hcl : contentIn (evalAll σ w s) lo = some (.owned (.int bl sl zl)))
     (hcu : contentIn (evalAll σ w s) hi = some (.owned (.int bu su zu))) {p : Place}
     (hp : a.place b.root = some p) (hg : a.store.get? p = some (.owned (.int bz sz z)))
     (ht : typedHeld σ (.owned (.int bz sz z)) ty = true) (hlz : zl ≤ z) (hzu : ordered = true → z ≤ zu)
-    (hc : CoversUnder σ s a w) :
+    (hc : CoversExcept σ s a w (· == b.root))
+    (snapshot : s.has (entryVerName b.root) = true →
+      a.entry.get? p = contentIn (evalAll σ w s) (entryVerName b.root) ∧
+      ∀ h ty, a.entry.get? p = some h → s.tyOf (entryVerName b.root) = some ty → typedHeld σ h ty = true) :
     CoversUnder σ T a (w.supply [(b.value, some (.owned (.int bz sz z)))]) := by
   have hfresh : ∀ n ∈ s.nodes, List.lookup n.name [(b.value, some (Held.owned (.int bz sz z)))] = none := by
     intro n hn
@@ -881,12 +884,13 @@ theorem binder_covers (hl : StateLaws σ) {s T : State σ} {a : ArrivalAt σ} {w
       cases h1
     rw [List.lookup_cons, beq_eq_false_iff_ne.2 hne]
     rfl
-  have hc' := coversUnder_supply _ hfresh hc
   have hev := evalAll_supply w s _ hfresh
   have hown : (w.supply [(b.value, some (Held.owned (.int bz sz z)))]).own b.value = some (.owned (.int bz sz z)) :=
     supply_own w (by simp)
-  generalize w.supply [(b.value, some (Held.owned (.int bz sz z)))] = w' at hc' hev hown ⊢
-  rw [← hev] at hcl hcu
+  have took : (w.supply [(b.value, some (.owned (.int bz sz z)))]).took = a.took := hc.1
+  have places : (w.supply [(b.value, some (.owned (.int bz sz z)))]).place = a.place := hc.2.1
+  generalize w.supply [(b.value, some (Held.owned (.int bz sz z)))] = w' at hev hown took places ⊢
+  rw [← hev] at hcl hcu snapshot
   have hsub : ∀ n ∈ s.nodes, n ∈ T.nodes := by
     intro n hn
     rw [hA.nodes]
@@ -929,7 +933,20 @@ theorem binder_covers (hl : StateLaws σ) {s T : State σ} {a : ArrivalAt σ} {w
   have hxu := evalVal_termOf hw' (hsub _ hhi) rfl ((content_sub w' hw hw' hsub _ hhi).trans hcu)
     a.entry a.store a.history
   rw [hA.terms] at hxl hxu
-  refine coversUnder_grow hw hw' hsub hA.joins (fun r hr => ?_) (fun f hf => ?_) hc'
+  have facts : FactsHold σ s w' a.entry a.store a.history := by
+    intro fact mem active
+    rw [hev]
+    exact hc.2.2.2.2 fact mem (by
+      unfold SValuation.holds at active ⊢
+      rw [hc.1, ← took]
+      exact active)
+  refine ⟨took, places, ?_, fun r hr => ?_, factsHold_grow w' hw hw' hsub facts (fun f hf => ?_)⟩
+  · intro e he hold
+    rw [hA.joins] at he
+    unfold SValuation.holds at hold
+    rw [took, ← hc.1] at hold
+    rw [took, ← hc.1]
+    exact hc.2.2.1 e he hold
   · rw [hA.roots] at hr
     rcases List.mem_cons.1 hr with hr | hr
     · subst hr
@@ -943,18 +960,13 @@ theorem binder_covers (hl : StateLaws σ) {s T : State σ} {a : ArrivalAt σ} {w
         rw [← Option.some.inj hh, ← Option.some.inj hty]
         exact ht
       · have hh0 := hentryT _ hh
-        obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.1 (hentry hh0)
-        obtain ⟨p', hp', hag⟩ := hc'.2.2.2.1 (b.root, v0) (mem_of_lookup _ hv0)
-        unfold RootAgreement at hag
-        dsimp only at hag hp'
-        rw [hbroot] at hag
-        have hpp : p = p' := Option.some.inj (hp.symm.trans hp')
-        subst hpp
-        obtain ⟨h4, h5⟩ := hag.2.2 hh0
+        obtain ⟨h4, h5⟩ := snapshot hh0
         rw [content_cases w' hw hw' hsub (Or.inl hh0), tyOf_cases hw hw' hsub (Or.inl hh0)]
         exact ⟨h4, h5⟩
     · have hr' := (List.mem_filter.1 hr).1
-      obtain ⟨p', hp', hag⟩ := hc'.2.2.2.1 r hr'
+      obtain ⟨p', hp', hag⟩ := hc.2.2.2.1 r hr' (by
+        simpa using (List.mem_filter.1 hr).2)
+      rw [← hev] at hag
       exact ⟨p', hp', rootAgreement_grow w' hw hw' hsub hentryT (hformal r.1) hr' hag⟩
   · rcases hA.facts f hf with h2 | h2 | ⟨h2, h3⟩
     · exact Or.inl h2
@@ -966,6 +978,37 @@ theorem binder_covers (hl : StateLaws σ) {s T : State σ} {a : ArrivalAt σ} {w
       rcases h3 with h3 | ⟨ho, h3⟩
       · exact Or.inr (relFact_true h3 hs (evalRel_le hxl hx hlz))
       · exact Or.inr (relFact_true h3 hs (evalRel_le hx hxu (hzu ho)))
+
+/-- The state with the counted binder covers the arrival under the valuation
+that gives the binder's value what the store holds at its place. -/
+theorem binder_covers (hl : StateLaws σ) {s T : State σ} {a : ArrivalAt σ} {w : SValuation} {b : Counted}
+    {lo hi : String} {ty tl tu : σ.Ty} {terms : String → Term} {ordered : Bool} (hw : s.WellFormed = true)
+    (hw' : T.WellFormed = true) (hA : BinderAdded s b ty terms (BinderFact b terms lo hi ordered) T)
+    (h1 : s.has b.value = false) (e1 : ∀ y, b.value ≠ entryVerName y) (e2 : ∀ y, b.ver ≠ entryVerName y)
+    (hknown : ∀ e ∈ s.known, e.1 ≠ b.root)
+    (hentry : s.has (entryVerName b.root) = true → (s.rootVer b.root).isSome = true) {svl svu : SVal}
+    (hlo : (⟨lo, .val svl, tl⟩ : SNode σ) ∈ s.nodes) (hhi : (⟨hi, .val svu, tu⟩ : SNode σ) ∈ s.nodes)
+    {bl bu bz : Nat} {sl su sz : Bool} {zl zu z : Int}
+    (hcl : contentIn (evalAll σ w s) lo = some (.owned (.int bl sl zl)))
+    (hcu : contentIn (evalAll σ w s) hi = some (.owned (.int bu su zu))) {p : Place}
+    (hp : a.place b.root = some p) (hg : a.store.get? p = some (.owned (.int bz sz z)))
+    (ht : typedHeld σ (.owned (.int bz sz z)) ty = true) (hlz : zl ≤ z) (hzu : ordered = true → z ≤ zu)
+    (hc : CoversUnder σ s a w) :
+    CoversUnder σ T a (w.supply [(b.value, some (.owned (.int bz sz z)))]) := by
+  refine binder_at hl hw hw' hA h1 e1 e2 hknown hlo hhi hcl hcu hp hg ht hlz hzu
+    ⟨hc.1, hc.2.1, hc.2.2.1, fun r hr _ => hc.2.2.2.1 r hr, hc.2.2.2.2⟩ ?_
+  intro hh
+  obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.1 (hentry hh)
+  obtain ⟨p', hp', hag⟩ := hc.2.2.2.1 (b.root, v0) (mem_of_lookup _ hv0)
+  have hbroot : s.formal? b.root = none := by
+    cases hf : s.formal? b.root with
+    | none => rfl
+    | some d => exact absurd rfl (hknown _ (known_of_formal hf))
+  unfold RootAgreement at hag
+  dsimp only at hag hp'
+  rw [hbroot] at hag
+  rw [Option.some.inj (hp.symm.trans hp')]
+  exact hag.2.2 hh
 
 theorem keeps_refl {entering : State σ} {h : HeaderInfo} {w : SValuation} :
     KeepsHeaderValues σ entering h w w := by
