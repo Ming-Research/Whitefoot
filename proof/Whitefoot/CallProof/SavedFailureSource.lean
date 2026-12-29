@@ -981,14 +981,14 @@ theorem startedSavedFailureAtomicExecution {Ty Q : Type} [DecidableEq Ty]
     have qEq : host.reached (.binding g.act (hiddenName "ret0" g.point.pos)) = q := by
       rw [Strand.reached_nil hostStraight, point, act]
     have returns := startedSavedFailureReturn r cells prm src base ty names hostStraight
-      (by rw [point]; rfl) (by rwa [point]) (by rwa [point]) kind noMove (by rw [point]; rfl)
+      (by rw [point]) (by rwa [point]) (by rwa [point]) kind noMove (by rw [point])
       one copies running step (by rwa [qEq]) rows later
     rw [qEq] at returns
     rcases returns with
       ⟨untouched, held⟩ | ⟨localPre, post, ready, after, sink, y, localLabels, localPath, untouched, take, rest, here, eval, receives⟩
     · rw [labels]
       exact .inl ⟨resultUntouchedAppend prior (.cons _ _ _ _ _ step later) isolated untouched, held⟩
-    · refine .inr ⟨before ++ localPre, post, ready, after, sink, y,
+    · refine .inr ⟨before ++ localPre, post, ready, after, sink, y, host,
         by simp [labels, localLabels, List.append_assoc], prior.append localPath,
         resultUntouchedAppend prior localPath isolated untouched, take, rest, here, ?_, ?_⟩
       · rwa [act] at eval
