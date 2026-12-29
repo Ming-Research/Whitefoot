@@ -194,7 +194,7 @@ theorem values_only (values : ∀ x ty, (x, ty, true) ∉ sig.params) :
       | true => exact absurd List.mem_cons_self (noneRef x ty)
       | false =>
         rw [List.foldl_cons, ih _ (fun y t h => noneRef y t (List.mem_cons_of_mem _ h))]
-        rfl
+        exact Extend.addNode_known st (entryVerName x) (.ver .base) ty
   have empty : (entryRoots σ sig).known = [] := keeps sig.params {} values
   simp only [comparisonParts, empty, List.mapM_nil]
   rfl
