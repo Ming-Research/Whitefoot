@@ -116,7 +116,7 @@ structure RunFormed (σ : StateSetting) where
 /-- The runs a list of acts from a point forms, in order. -/
 def runsFormed {σ : StateSetting} (p : SPt) (acts : List (Act σ)) : List (RunFormed σ) :=
   acts.filterMap fun
-    | .formRange name .. | .slice name .. => some { name, input := (p, acts) }
+    | .formRange name .. | .slice name .. | .entries name .. => some { name, input := (p, acts) }
     | _ => none
 
 /-- An arrival records its source, the edge it takes among its source's
@@ -436,6 +436,14 @@ structure OpenHeader (σ : StateSetting) where
   scope : List String
   anywhere : List (String × ChangedPlace)
 
+/-- Whether the header takes something from the states: the summary of a
+reference variable the loop rebinds, or the place a write through a reference is
+to, which the source alone leaves to any root in scope. -/
+def OpenHeader.readsStates {σ : StateSetting} (o : OpenHeader σ) : Bool :=
+  !o.holders.isEmpty || o.written.any fun
+    | .through .. => true
+    | _ => false
+
 -- spec STATE-5 3d121cdac1098a25
 /-- The header with the places its changes are to. `resolve` gives those of a
 change through a reference value, or nothing where it does not know them, and
@@ -738,8 +746,8 @@ def undescribed (c : FnCode σ) (hs : List (SPt × HeaderInfo)) : List (SPt × S
       else some (H, r)
 
 /-- The headers with their settled summaries and the places their loops
-change, or nothing where the rounds do not suffice. Without a holder the
-source alone gives them.
+change, or nothing where the rounds do not suffice. Where no header reads the
+states (`OpenHeader.readsStates`) the source alone gives them.
 
 A round that changes something adds a location of one holder below one root,
 makes it a known prefix, shortens the prefix or marks that a length may lie
@@ -753,7 +761,7 @@ least one each time, and the others begin again. -/
 def settle (c : FnCode σ) (s : Nat) : Option (List (SPt × HeaderInfo)) :=
   let start := c.headers.map fun (H, o) => (H, o.header fun _ _ _ => none)
   let k := (c.headers.map (·.2.holders.length)).sum
-  if k == 0 then some start
+  if !c.headers.any (·.2.readsStates) then some start
   else
     let enough := k * s * (s * (k * s + 1) + 3) + 1
     let rec go : Nat → List (SPt × String) → Option (List (SPt × HeaderInfo))
@@ -785,7 +793,7 @@ written steps. -/
 def settledFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (steps : Nat)
     (f : SourceFn) : FnCode σ :=
   let c := buildFn prm sp src f
-  if c.headers.all (·.2.holders.isEmpty) then c
+  if !c.headers.any (·.2.readsStates) then c
   else
     match c.settle steps with
     | some hs => buildFn prm sp src f hs
