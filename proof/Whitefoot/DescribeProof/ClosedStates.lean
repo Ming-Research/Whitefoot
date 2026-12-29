@@ -100,7 +100,7 @@ theorem routed {x result : String} {c : Stated} {r root : Root} {v w : Owned} {t
   have rename : img [(x, Term.name "closed state")] x = .name "closed state" := img_some (by simp [List.lookup])
   have renamed : Holds σ mid (c.substMany [(x, .name "closed state")]) := by
     refine subst_over (F := { entry := a, now := b, history := trace, roots := [⟨x, r, .owned v, state⟩] })
-      ⟨rfl, rfl, rfl⟩ names ?_ holds
+      (G := mid) (m := [(x, .name "closed state")]) ⟨rfl, rfl, rfl⟩ names ?_ holds
     intro y hy
     by_cases eq : y = x
     · rw [eq, rename]
@@ -118,7 +118,9 @@ theorem routed {x result : String} {c : Stated} {r root : Root} {v w : Owned} {t
       refine ⟨trivial, fun z hz => Or.inr ?_⟩
       rw [List.mem_singleton.1 hz]
       exact (hy.resolve_left eq).2
-  refine subst_over (F := mid) ⟨rfl, rfl, rfl⟩ over ?_ renamed
+  refine subst_over (F := mid)
+    (G := { entry := a, now := b, history := trace, roots := [⟨result, root, .owned w, ty⟩] })
+    (m := [("closed state", .payload (.name result) "Some" "value")]) ⟨rfl, rfl, rfl⟩ over ?_ renamed
   intro y hy
   by_cases eq : y = "closed state"
   · have replace : img [("closed state", Term.payload (.name result) "Some" "value")] "closed state" =
