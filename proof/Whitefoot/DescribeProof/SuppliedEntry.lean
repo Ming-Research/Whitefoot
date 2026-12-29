@@ -389,6 +389,9 @@ structure LibraryRun (R : Reader) (src : SourceProgram) (env : Env) (start : Ent
     (sig : EntrySig (R.setting src)) (ty : (R.setting src).Ty) (written : List (R.setting src).Ty) (store : Store)
     (args : List (String × Held)) : Prop where
   within : (m₀ :: before) <:+ ms
+  /-- The step to `m₀` is the call's or the start's that began the activation. -/
+  began : ∃ (received : start.Formed) (made : Machine SourcePt) (earlier : List (Machine SourcePt)),
+    before = made :: earlier ∧ DescribeProof.Began (R.started src start received) made m₀ s₀ f₀
   run : SuppliedRuns src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written
   bound : DescribeProof.EntryRows.Bound m₀ store f₀.act args
   /-- A reference parameter holds a reference, and so does the binding that keeps
@@ -454,7 +457,8 @@ theorem libraryEntered : RowsPassArguments → EntryArgumentsApart → BeforeRea
     (h.placed.supplied _ (by rw [markedg]; rfl))
   obtain rfl := Option.some.inj (markedg.symm.trans runs.first)
   have entered := runs.later since run same.symm marked
-  refine ⟨next, made :: earlier, t, strand, g, _, sig, ty, written, store, args, sub, entered, bound,
+  refine ⟨next, made :: earlier, t, strand, g, _, sig, ty, written, store, args, sub,
+    ⟨received, made, earlier, rfl, began⟩, entered, bound,
     fun x xty param => ?_, fun n later since upTo => ?_⟩
   · rcases passed.binds h.accepts h.reads
         (Others.ready_plain (h.runsAt free (newest_reached before.execution)) passed.ready) with

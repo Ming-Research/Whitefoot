@@ -38,7 +38,7 @@ structure ReturnReadsOf (R : Reader) (src : SourceProgram) (of : String → Prop
     inputs args params result v,
     SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after →
     R.stateAt src (SPt.of g.point) = some st →
-    R.Traced src s act (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) inputs →
+    R.Traced src s act (made :: earlier) (SPt.of g.point) (R.reading src made earlier s g) inputs →
     of info.callee →
     ActsTaken (R.setting src) st before (R.reading src made earlier s g) a1 inputs args →
     ((∀ dest next, c ≠ .joinOne dest next) →

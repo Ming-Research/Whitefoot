@@ -88,7 +88,7 @@ def PassedAtReturn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
     SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after →
     R.declaration src info.callee = none →
     R.stateAt src (SPt.of g.point) = some st →
-    R.Traced src s act (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) inputs →
+    R.Traced src s act (made :: earlier) (SPt.of g.point) (R.reading src made earlier s g) inputs →
     ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
       (.call entry passed dests resume) a1 args → args v →
     CoversUnder (R.setting src) (st.applyAll before) a1 v →

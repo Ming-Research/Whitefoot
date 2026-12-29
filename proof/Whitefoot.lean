@@ -1832,6 +1832,7 @@ import Whitefoot.DescribeProof.EntryFrame
 import Whitefoot.DescribeProof.EntryGiven
 import Whitefoot.DescribeProof.EntryArrivals
 import Whitefoot.DescribeProof.EntriesProof
+import Whitefoot.DescribeProof.FrameLevels
 import Whitefoot.DescribeProof.SuppliedEntry
 import Whitefoot.DescribeProof.SuppliedReferences
 import Whitefoot.DescribeProof.InPlaceCalls

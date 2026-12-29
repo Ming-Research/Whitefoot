@@ -56,14 +56,17 @@ promises (`ClosedStatesHold`).
   [LEX-5].
 - `result`: a declaration of one result gives it the type `ty`, and `ty` has a
   field for each of several, in their order [FN-1].
+- `supplied`: the build supplies the definition, so the caller adds none of the
+  invariants the function's types carry to its postconditions [REL-3].
 - `entered`: a call of a library function enters it at the point the layout
   gives it, which is in no function of the source.
 - `rows`: the setting's row of the function writes through its reference
   parameters.
 - `host`: the row calls the host by the instance's name, and writes what the
   setting's row of it writes, in that order, each entry the whole referent of its
-  parameter (`hostTargets?`). No postcondition of a host function reads through a
-  reference [PRE-2], since the machine binds no parameter of a host call. -/
+  parameter (`hostTargets?`). A host function closes no shared object. No
+  postcondition of one reads through a reference [PRE-2], as the caller adds it
+  (`Ensures.atResult`), since the machine binds no parameter of a host call. -/
 structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (ty : (R.setting src).Ty)
     (written : List (R.setting src).Ty) (d : DeclaredFn (R.setting src)) : Prop where
   formed : sig.formed = true
@@ -77,6 +80,7 @@ structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (t
   types : d.ctx.params = sig.params.map fun (x, ty, _) => (x, ty)
   context : ∀ x, x ∈ invariantPositions (R.setting src).toRelSetting sig.ctx ↔
     x ∈ invariantPositions (R.setting src).toRelSetting d.ctx
+  supplied : d.ctx.supplied = true
   contract : d.contract =
     sig.contract.promising (if t.closes then Prelude.closedInvariants (R.setting src) ty else [])
   entered : ∀ e, t.kind = .supplied e →
@@ -84,9 +88,9 @@ structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (t
       (R.source src).fn? e.fn = none
   rows : ∀ w ∈ (R.setting src).rowWrites t.name, w.1 ∈ t.referenceParams
   host : ∀ fn writes ends, t.kind = .host fn writes ends →
-    fn = t.name ∧ writes = ((R.setting src).rowWrites t.name).map (·.1) ∧
+    fn = t.name ∧ t.closes = false ∧ writes = ((R.setting src).rowWrites t.name).map (·.1) ∧
       (∀ w ∈ (R.setting src).rowWrites t.name, w.2 = { path := [] }) ∧
-      ∀ e ∈ sig.contract.ensures, ∀ u ∈ e.body.readUses, u.selection = none
+      ∀ e ∈ sig.contract.ensures, ∀ u ∈ (e.atResult sig.contract.result).1.readUses, u.selection = none
 
 /-- Each instance that a call of the source names has both declarations, and
 they agree (`DeclarationAgrees`). #2169 proves it. -/
