@@ -686,6 +686,7 @@ import Whitefoot.RowsAlong
 import Whitefoot.MemberView
 import Whitefoot.MemberSteps
 import Whitefoot.MemberSelections
+import Whitefoot.MemberInputs
 import Whitefoot.MemberReaders
 import Whitefoot.MemberRowReading
 import Whitefoot.MergedStates
