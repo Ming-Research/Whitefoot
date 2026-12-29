@@ -24,3 +24,20 @@ example {e : SPt} {acts : List (Act (siteStateSetting src))} {h : HeaderInfo}
   MemberEntry.iterationEntry found
 
 end Probe.MemberLayers
+
+namespace Probe.MemberLayers
+open Kernel
+
+/-- Even a single scaled step needs a matching history in the entered
+code. Missing histories cannot discharge the obligation vacuously. -/
+example {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
+    {m : SoloMember} {st : State (siteStateSetting src)} {place : PlaceKind} {n : Nat}
+    {goal : Stated} {steps : List ProofUse}
+    (scaled : steps.any (fun | .scaled .. => true | _ => false) = true)
+    (derived : siteDerivationFor src (soloCode prm src f (outer ++ [m])) st
+      (.holds place n goal (some steps)) = true) :
+    ∃ made, derivesWith src made st (.holds place n goal (some steps)) = true := by
+  obtain ⟨⟨made,found⟩,all⟩ := MemberEntry.scaledHistory scaled derived
+  exact ⟨made, all made found⟩
+
+end Probe.MemberLayers
