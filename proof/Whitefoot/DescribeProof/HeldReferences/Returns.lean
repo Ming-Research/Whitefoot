@@ -432,7 +432,7 @@ theorem returning_empty_tags {w : Witness R} {permits : HostPermits} {received :
 /-- What holds before any post-call act. The return witnesses this
 continuation independently of the prefix to be checked. -/
 theorem continuation_points (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src) (types : P → TypesStep R src)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src) (types : P → TypesStep R src)
     (ways : KeepsWays R src env start m prior)
     (validity : ReturningValidity R src (m :: prior)) (resume : ReturningEmptyTags R src (m :: prior))
     {s : StrandId} {act : ActId} {p q : SPt} {a b a1 a2 : ArrivalAt (R.setting src)}

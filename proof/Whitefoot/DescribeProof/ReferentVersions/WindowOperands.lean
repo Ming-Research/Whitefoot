@@ -118,7 +118,7 @@ private theorem evaluated_operand (laws : StateLaws σ) {st : State σ} (w : WF 
       have eq : r = name := (Option.some.inj named).symm
       subst eq
       exact absurd (laws.int_no_referent 64 false) (reference _ (value_lengthOf laws wb one))
-    | read | form | formRange | refPart | slice => exact named
+    | read | form | formRange | refPart | slice | entries => exact named
     | _ => cases named
   have operand := names before act since r rfl makes
   have has : ((st.applyAll before).perform act).has (((st.applyAll before).perform act).canon r) = true := by
@@ -135,6 +135,7 @@ private theorem evaluated_operand (laws : StateLaws σ) {st : State σ} (w : WF 
       | none => exact has_of_tyOf (value_form one)
     | formRange => cases makes; exact has_of_tyOf (value_formRange one)
     | refPart => cases makes; exact has_of_tyOf (value_refPart one)
+    | entries => cases makes; exact has_of_tyOf (value_entries one)
     | slice => cases makes; exact has_of_tyOf (value_slice one)
     | _ => cases makes
   have key : FormsProof.Known ((st.applyAll before).perform act) r := by

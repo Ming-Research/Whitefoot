@@ -56,7 +56,7 @@ theorem BindingOperands.read (was : BindingOperands S u) (laws : StateLaws σ) (
 
 theorem BindingOperands.divided (was : BindingOperands S u) (laws : StateLaws σ) (wf : WF S)
     (plain : PlainBindings S) (temps : ∀ x ∈ made, OperandName S u x)
-    (kept : ActKept S made act) (divides : act.divides? = some ref)
+    (kept : ActKept S made act) (divides : ref ∈ act.divides)
     (reads : S.readsVal ref = true) (known : S.placesKnown ref = true)
     (isRef : ((S.tyOf (S.canon ref)).bind σ.referent).isSome = true) :
     OperandAt S u (S.canon ref) := by
@@ -110,9 +110,12 @@ theorem BindingOperands.makes (was : BindingOperands S u) (laws : StateLaws σ) 
     exact OperandName.created wt (ChosenOperand.formRange laws wf formed cover taken output took place parameters)
   case refPart =>
     exact OperandName.created wt (ChosenOperand.refPart laws wf formed cover taken output took place
-      (was.divided laws wf plain temps kept rfl))
+      (was.divided laws wf plain temps kept List.mem_cons_self))
+  case entries =>
+    exact OperandName.created wt (ChosenOperand.entries laws wf formed cover taken output took place
+      (was.divided laws wf plain temps kept List.mem_cons_self))
   case slice =>
     exact OperandName.created wt (ChosenOperand.slice laws wf formed cover taken output took place
-      (was.divided laws wf plain temps kept rfl))
+      (was.divided laws wf plain temps kept List.mem_cons_self))
 
 end Kernel.ReferentVersions
