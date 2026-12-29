@@ -788,6 +788,21 @@ def MadeAt (src : SourceProgram) (env : Env) (ms : List (Machine SourcePt)) (o :
     (fromStart ms)[j]? = some n ∧ (fromStart ms)[j + 1]? = some n' ∧ n.obj? o = none ∧ (n'.obj? o).isSome = true ∧
       stepBy (R.code src) env n s = some n' ∧ Ready n s f ∧ f.point = p
 
+/-- The supplied entry creates a shared object from its single owned
+parameter. The step and its position in the execution come from Birth.
+The declaration, argument and control refer to the same activation. -/
+def SuppliedShare (src : SourceProgram) (m : Machine SourcePt) (s : StrandId)
+    (f : Frame SourcePt) (o : ObjId) (ty : (R.setting src).Ty) (own : R.BodyTy) : Prop :=
+  ∃ name sig result written x st store events value dest next,
+    (R.layout src).entry name = some f.point ∧ (R.layout src).supplied f.point = some name ∧
+    R.declaration src name = some (sig, result, written) ∧ sig.fn = name ∧
+    sig.params = [(x, ty, false)] ∧ R.ownType src ty = some own ∧
+    m.strand? s = some st ∧ o = (f.origin, (m.counts f.origin).creations) ∧
+    m.store.get? ((Place.binding f.act x).redirectBy st.reach.redirect) = some (.owned value) ∧
+    execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+      .ok store events (.create .shared (releaseWalk (R.cells src) own) value dest next) ∧
+    (R.layout src).supplied next = some name
+
 /-- Where no strand of the machine holds the shared object `o`, its state is
 an owned value while the object is live, and a value there is one of the type
 `ty` and satisfies each invariant that type carries [INV-2, SHARE-2]. A strand

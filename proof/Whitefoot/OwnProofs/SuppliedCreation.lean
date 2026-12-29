@@ -140,7 +140,7 @@ theorem Mapped.lookup {p : CallPoint P} (h : Mapped points p) :
 content type. Keep the original declaration and its renamed table entry. -/
 def ObjectEntry (c : LinkedCode P) (tc : TypeCells Ty) (points : NodeMap (CallPoint P) Ty)
     (pt : CallPoint P) : Prop :=
-  ∃ i id (fn : Fn Ty RelClause) name param kind,
+  ∃ i id, ∃ fn : Fn Ty RelClause, ∃ name param kind,
     pt = .enter i ∧ points.node pt = none ∧ fn.boundary.params = [param] ∧
     fn.name = ObjKind.creatorName kind ∧
     objectOp fn.name (releaseWalk tc param.type) = some (.create kind (releaseWalk tc param.type)) ∧
@@ -156,15 +156,16 @@ private theorem objectArgument {reach : StrandReach} {a : ActId} {param : Bounda
       .ok out events (.create kind walk value dest next)) :
     kind = k ∧ walk = w ∧ dest = resultPlace a ∧ next = resume ∧
     store.get? ((Place.binding a param.name).redirectBy reach.redirect) = some (.owned value) := by
-  unfold takeArg at ran
-  dsimp only at ran
-  cases get : store.get? ((Place.binding a param.name).redirectBy reach.redirect) with
-  | none =>
-    split at ran <;> rw [execRow] at ran <;> simp only [get] at ran <;> split at ran <;> cases ran
-  | some h =>
-    cases h <;> split at ran <;> rw [execRow] at ran <;>
-      simp only [get] at ran <;> split at ran <;>
-      simp only [ObjectOp.apply, execRow] at ran <;> cases ran <;> exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  have arg : ∃ h u es, store.get? ((Place.binding a param.name).redirectBy reach.redirect) = some h ∧
+      execRow reach ((ObjectOp.create k w).apply h (resultPlace a) resume) u es =
+        .ok out events (.create kind walk value dest next) := by
+    unfold takeArg at ran
+    dsimp only at ran
+    split at ran <;> rw [execRow] at ran <;> dsimp only at ran <;> split at ran
+    all_goals first | exact ⟨_, _, _, by assumption, ran⟩ | cases ran
+  obtain ⟨h, u, es, get, done⟩ := arg
+  cases h <;> simp only [ObjectOp.apply, execRow] at done <;> cases done
+  exact ⟨rfl, rfl, rfl, rfl, get⟩
 
 /-- Both reading and consuming the argument must yield the value used by
 the creation control. Neither branch needs the step to have succeeded. -/
