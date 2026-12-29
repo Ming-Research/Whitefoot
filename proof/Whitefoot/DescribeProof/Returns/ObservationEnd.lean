@@ -61,7 +61,7 @@ theorem support_end {base c : Place} {j : Nat} {b : R.BodyTy}
   | body entry actual dests resume g rs ended _ =>
     have ours := (Others.read_ready (lands.earlier ex row.before).toLandsAt row.ready).symm.trans row.own
     exact support_body lands ex direct origin h fixed addr row ours ended
-  | joined .. =>
+  | joined =>
     exact (none_ (joined_passes_none lands.reads (ready_sourcePhase calls row.ready) into row.row)).elim
   | inPlace _ _ _ _ _ _ _ _ _ _ _ owned =>
     exact (none_ (InPlaceCalls.refs_none formed passed owned)).elim
