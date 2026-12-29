@@ -1,3 +1,4 @@
+import Whitefoot.ViewsAgree
 import Fixtures.ChapterSetting
 import Whitefoot.TypeProof.Storage
 import Fixtures.ProgramCallables
@@ -424,9 +425,10 @@ def argumentControl : Bool := Id.run do
   let I := b.relationInput
   let raw := stateAnswers I (fun _ _ => none) [body] (fun _ _ => none) 0
   let flow := boundaryFacts b I boundary body [] raw
-  let some use := r.atUse I flow [0] i 0 0 [] [(stmt.site, .at 1)] (raw 0) | return false
-  let some [(_, site)] := r.callsAt o (functionsOf b o (fun _ => none))
-    { use.places with value := fun _ => use.env.name (.at 1) } i stmt | return false
+  let [c] := stmt.calls | return false
+  let [_, (_, .borrow ⟨_, [.referent, .index off], _⟩)] := c.args | return false
+  let some use := r.atUse I flow [0] i 0 0 [] [(off.site, .at 1)] (raw 0) | return false
+  let some [(_, site)] := r.callsAt o (functionsOf b o (fun _ => none)) use.places i stmt | return false
   let [first, second] := site.args | return false
   letI : DecidableEq Ty := Ty.decEq
   letI := b.typeSys

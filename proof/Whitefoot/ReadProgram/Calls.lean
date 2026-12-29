@@ -488,6 +488,22 @@ def boundaryFacts (b : Built) (I : ChapterInput) (self : Boundary Ty RelClause) 
   let env := TargetReading.ofState I body {} positions []
   referenceFacts I.cells (fun j => ((env.overlap body (raw j)).withRow self).pr) body
 
+/-- A record occurrence and its point in the converged analysis.
+The captures are indexed by sites in the original declaration. -/
+structure CallUse where
+  state : AState Ty
+  env : TargetReading
+  places : PlaceScope
+  node : OverlapAt Ty
+
+def RecordBody.atUse (r : RecordBody) (I : ChapterInput) (flow : ReferenceFacts)
+    (pos : SPos) (i j prior : Nat) (positions : List (String × Sym))
+    (captures : List (Modules.Site × Sym)) (raw : Query Ty → Bool) : Option CallUse := do
+  let st ← flow.atOccurrence j prior
+  let env := TargetReading.ofState I flow.body st positions (captures.map (·.2))
+  let value := fun (a : AtomW) => (captures.lookup a.site).bind env.name
+  return ⟨st, env, r.places pos i (env.targets st) value, env.overlap flow.body raw⟩
+
 /-! ## Effects contributed by the statement itself [EFF-2] -/
 
 private def readsOf (ps : List CodePath) : List PathAccess :=
