@@ -61,7 +61,7 @@ private theorem target_word {target : Tree} (atoms : HeldAtoms m.held) (is : tar
     | cons b bk =>
       have first := (List.cons.inj (Tree.node.inj head).2).1
       obtain rfl := written_word atoms first
-      exact ⟨t, Tree.tokensList bk ++ Tree.tokensList ks, rfl, shaped_head
+      exact ⟨t, Tree.tokensList bk ++ Tree.tokensList ks, rfl, readable_head
         (base.kid (k := .leaf t) List.mem_cons_self).self⟩
 
 private theorem only_args (atoms : HeldAtoms m.held) (d : Each RootTypes.Derived (.node "call" (ck.map m.written)))
