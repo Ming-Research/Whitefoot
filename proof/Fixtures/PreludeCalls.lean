@@ -2,6 +2,7 @@ import Whitefoot.Prelude.Supplied
 import Whitefoot.ReadyArrivals
 import Whitefoot.Interface.Relations
 import Whitefoot.TypeProof.Storage
+import Whitefoot.WalkRealizes
 
 /-! # Supplied PRE-1 calls, from the caller through the machine's return -/
 
@@ -208,6 +209,25 @@ private def upTo (c : LinkedCode Nat) (s : StrandId) (p : PC) : Nat → Machine 
   | 0, _ => none
   | n + 1, m =>
     if ((readyOf m).lookup s).any (·.point == p) then some m else (stepBy c {} m s).bind (upTo c s p n)
+
+/-- The walk must record the same object as the taken library step, even
+though the definition's entry has no source node. -/
+private def cellCreation : Option Bool := do
+  let c ← link [("decision_cell_new", [])] fun defs i a =>
+    match defs, i with
+    | [mk], 0 => mk.invoke [] (Place.binding a "cell") (.source 1)
+    | _, _ => .finish (.ret [.unit])
+  let m ← upTo c [] (.enter 0) 4 (Machine.start c)
+  let st ← m.strand? []
+  let after ← stepBy c {} m []
+  let obj ← after.obj? first
+  let .word := obj.kind | none
+  let .some (.owned (.agg false 0 .nil)) := after.store.root? (.word first) | none
+  let points : NodeMap PC Ty := { node := fun | .source i => some (0, i) | _ => none }
+  return strandCreation c [] points m st == some (first, Ty.prelude "DecisionState" [])
+
+#guard cellCreation.isSome
+#guard cellCreation == some true
 
 /-- What the row a strand executes next returns in this machine. -/
 private def returns (c : LinkedCode Nat) (m : Machine PC) (s : StrandId) : Option (List Owned) := do
