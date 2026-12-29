@@ -1,10 +1,55 @@
 import Whitefoot.CallProof.SavedFailure
+import Whitefoot.OwnProofs.RowPart
 import Whitefoot.ReadBodies.Releases
 import Whitefoot.SourceCopies
 
 namespace Kernel.CallProof
 
 open ReadBodies (ReadBodies)
+
+private theorem runsAtCut {P : Type} {reach : StrandReach} {row rest : Row P} {initial current : Store}
+    {events : List RowEvent} (cut : RowPrefix reach row initial rest current events) :
+    execRow reach row initial [] = execRow reach rest current events := by
+  induction cut with
+  | entry => rfl
+  | step _ move ih => exact ih.trans (move.runs _)
+
+/-- The actual save writes the reached result binding of the forwarding
+activation. Taking the outgoing control commits this value to the machine
+from which the isolation interval starts. -/
+theorem savedFailureWritten {C : Type} [Code C SourcePt] {code : C} {env : Env}
+    {m n : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
+    {v : Owned} {ctl : Control SourcePt} {mid out : Store} {events added : List RowEvent} {a : Access}
+    (run : RunningFrame code env m s st f) (step : stepAt code env m (.strand s) = some n)
+    (cut : RowPrefix st.reach (Code.rowAt code f.point f.act) m.store
+      (.write (.binding f.act (hiddenName "ret0" f.point.pos)) (.owned v) (.finish ctl)) mid events)
+    (write : RowAdvance st.reach
+      (.write (.binding f.act (hiddenName "ret0" f.point.pos)) (.owned v) (.finish ctl)) mid a added (.finish ctl) out)
+    (leaves : (∃ next, ctl = .goto next) ∨ (∃ ends rel next, ctl = .scopeExit ends rel next) ∨
+      ∃ next, ctl = .join next) :
+    n.store.get? (st.reached (.binding f.act (hiddenName "ret0" f.point.pos))) = some (.owned v) := by
+  obtain ⟨_, _, here, pending, mode, fs, frames⟩ := run
+  have eval : execRow st.reach (Code.rowAt code f.point f.act) m.store [] = .ok out (events ++ added) ctl :=
+    (runsAtCut cut).trans (write.runs events)
+  obtain ⟨raw, _, control, done⟩ := ReplaySteps.rowNextOf step here pending mode frames eval
+  have same : raw.store = out := by
+    rcases leaves with ⟨next, rfl⟩ | ⟨ends, rel, next, rfl⟩ | ⟨next, rfl⟩
+    · simp only [applyControl] at control
+      cases control
+      exact ReplaySteps.rowMachine_store _ _ _ _
+    · exact (scopeExit_store control).trans (ReplaySteps.rowMachine_store _ _ _ _)
+    · simp only [applyControl] at control
+      cases control
+      exact ReplaySteps.rowMachine_store _ _ _ _
+  rw [done]
+  change raw.store.get? _ = _
+  rw [same]
+  cases write with
+  | write name defined put =>
+    cases name
+    exact StateProof.get?_put_self put
+
+#print axioms savedFailureWritten
 
 private theorem savedNameReserved (pos : SPos) : ¬ OpenName (hiddenName "ret0" pos) :=
   hidden_reserved (w := "#ret") (by decide +kernel) (by decide +kernel) pos

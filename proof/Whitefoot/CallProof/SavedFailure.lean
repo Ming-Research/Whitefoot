@@ -864,7 +864,7 @@ theorem savedFailureFromAtomicToWait
   have p₁ := Confluence.Path.cons _ _ _ _ _ atomicEnd afterAtomic
   have p₂ := Confluence.Path.cons _ _ _ _ _ edgeStep afterEdge
   have p₃ := Confluence.Path.cons _ _ _ _ _ joinStep wait
-  exact ⟨resultUntouchedAppend p₁ (p₂.append p₃) first (resultUntouchedAppend p₂ p₃ second third), held⟩
+  exact ⟨resultUntouchedAppend (p₁.append p₂) p₃ (resultUntouchedAppend p₁ p₂ first second) third, held⟩
 
 #print axioms savedFailureFromAtomicToWait
 
