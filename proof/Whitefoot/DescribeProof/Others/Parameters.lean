@@ -859,8 +859,7 @@ theorem Awaiting.next {m m0 : Machine SourcePt} {before : List (Machine SourcePt
   rw [top] at sub
   rcases List.suffix_cons_iff.1 sub with eq | shorter
   rotate_left
-  · have := shorter.length_le
-    simp at this
+  · exact (Nat.not_succ_le_self rest.length shorter.length_le).elim
   have equal := (List.cons.inj eq).1
   subst g
   have points : ∀ z p, PointsTo m.store k.act z p →
@@ -887,8 +886,8 @@ theorem Awaiting.next {m m0 : Machine SourcePt} {before : List (Machine SourcePt
   exact .inr ⟨top, empty, mode, active, actor, still_absent ex mem empty actor wait.absent,
     points, old, ne, queue⟩
 
-/-- In a running execution, each activation of a strand was given references only to
-what `Pointed` says, and nothing there held a reference as the activation began. -/
+/-- Each frame has its recorded entry facts or is awaiting its first
+ready row with the transferred references already bound. -/
 theorem given :
     ∀ (prior : List (Machine SourcePt)) (m : Machine SourcePt), LandsAt w permits src env entryStart received m →
       Execution (R.started src entryStart received) env (m :: prior) →
