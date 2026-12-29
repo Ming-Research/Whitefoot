@@ -87,6 +87,13 @@ def unlike (body : String) : Source :=
     "  return unit;",
     "}"]))))
 
+/-- Each outer iteration declares its own reference. Its inner loop changes
+the selected range, and the two iterations can reach the same element. -/
+def localRange (access : String) : Source :=
+  fill [] ["let r = &c[0_u64..4_u64];", "for (k in 0_u64..2_u64) {",
+    "  if i < r^.len {", "    " ++ access, "  }", "  set r = &c[1_u64..5_u64];", "}"]
+    (first := outer.take 1) (range := "2_u64")
+
 /-- The inner range repeats both endpoints of the outer range. -/
 def nestedRun (index : String) : Source :=
   fill [] [s!"set s^[{index}] = i;"] (first := run ++ ["  let s = &r^[0_u64..64_u64];"]) (range := "2_u64")
@@ -727,7 +734,11 @@ def expected : List (String × Source × List (String × Bool)) := [
   ("the binder's element through a reference that each round of a loop around this one rebinds to another shape",
     unlike "set r^[i] = i;", [("holds", true)]),
   ("one element through it, of whose target the reading says only what the rounds share",
-    unlike "set r^[0_u64] = i;", [("left out", false)]),
+    unlike "set r^[0_u64] = i;", [("PAR-3: write c[r 0][r 1][0], write c[r 0][r 1][0]", false)]),
+  ("two reads through ranges rebound inside each iteration",
+    localRange "let seen = r^[i];", [("holds", true)]),
+  ("iteration zero after rebinding can write iteration one's first element",
+    localRange "set r^[i] = i;", [("PAR-3: write c[r 0][r 1][i], write c[r 0][r 1][i]", false)]),
   ("the binder's element of a parameter that is a run",
     fill [] (guarded "i") (clause := ["  requires 64_u64 <= a^.len;"]) (of := "&[u64]"), [("holds", true)]),
   ("one element of such a parameter",
