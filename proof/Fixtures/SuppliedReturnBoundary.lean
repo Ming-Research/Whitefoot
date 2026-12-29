@@ -67,6 +67,20 @@ private def appendBoundary : Option (Bool × Bool × Bool × Bool) := do
 #guard appendBoundary.map (fun b => (b.1, b.2.1, b.2.2.1)) == some (true, false, true)
 #guard appendBoundary.map (fun b => b.2.2.2) == some true
 
+/-- Number the supplied declarations immediately after the source functions.
+Only points of linked definitions are in this projection. -/
+private def childPoints (l : Linked) : NodeMap SourcePt Ty where
+  node _ := none
+  supplied p := do
+    let q := LinkedPoints.linkedAt p
+    guard (LinkedPoints.pointOf q == p)
+    let (i, first) ← match q with
+      | .source _ => none
+      | .enter i => some (i, true)
+      | .resume i => some (i, false)
+    let _ ← l.code.definitions[i]?
+    return ⟨l.src.fns.length + i, i, first, none⟩
+
 private def joined : Option Bool := do
   let p ← forms.find? (·.what == "a started close")
   let l ← p.linked
@@ -80,11 +94,16 @@ private def joined : Option Bool := do
       | some (.ok _ _ (.start pt args (some dest) _ _)) => some (s, g.act, pointOf pt, args, dest, born)
       | _ => none
   guard (!args.isEmpty)
+  let .enter index := LinkedPoints.linkedAt entry | none
+  let definition ← l.code.definitions[index]?
+  guard (definition.fn.name == "shared_close#1")
+  let identifies := fun (frames : List (Frame SourcePt)) =>
+    Strands.lastFn (childPoints l) frames == some (l.src.fns.length + index)
   return call.kind == "joined" && last.strands.any fun st =>
     match st.frames, st.resultTo with
     | [f], some dest =>
-      dest == toPlace && (born.strand? st.id).any (fun child =>
-        child.resultTo == some dest && child.frames.any (fun h => h.point == entry && h.act == f.act) &&
+      identifies st.frames && dest == toPlace && (born.strand? st.id).any (fun child =>
+        identifies child.frames && child.resultTo == some dest && child.frames.any (fun h => h.point == entry && h.act == f.act) &&
           args.all fun (x, a) => born.store.root? (.binding f.act x) == some a) &&
       (ms.any fun m => (readyOf m).any fun (s, g) =>
         s == parent && g.act == act && g.children.contains st.id &&
