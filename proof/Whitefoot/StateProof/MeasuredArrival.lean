@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.MeasurePrefixes
 import Whitefoot.DescribeProof.MeasureReturns
 import Whitefoot.DescribeProof.VersionsKept
 import Whitefoot.StateProof.CarriedMeasures
@@ -12,6 +13,23 @@ open Extend ReferentVersions
 
 variable {σ : StateSetting} {s t : State σ} {a b : ArrivalAt σ} {v w : SValuation}
   {prior out : SValuation → Prop} {acts : List (Act σ)}
+
+/-- A selected single formal is tracked by the writes of the activation or
+by the roots followed on this prefix. Ranges supply their elements separately. -/
+def TracksSelection (row : List RowEntry) (alive : String → Prop) (s : State σ) (x : String) : Prop :=
+  ∀ r d, PointValues.SelectsRoot s x r → s.formal? r = some d → d.mode.isSome = false → Tracked row alive r d
+
+theorem selected_of_tracked {row : List RowEntry} {alive : String → Prop} {x : String}
+    (laws : StateLaws σ) (cover : CoversUnder σ s a v)
+    (values : AtFormals s v (ValueAt σ row alive a.store)) (tracked : TracksSelection row alive s x) :
+    PointValues.SelectedBases s v x := by
+  intro r d ver ty chosen formal single root type
+  have base := raw_bases laws cover values r (by
+    intro other found
+    obtain rfl := Option.some.inj (formal.symm.trans found)
+    exact tracked r _ chosen formal single) ver ty root type
+  rw [Iterations.projection_mode formal, single] at base
+  exact base
 
 structure Measured (s : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop) (v : SValuation) : Prop where
   wf : WF s
@@ -59,8 +77,8 @@ theorem close (h : Measured s a prior v) (laws : StateLaws σ) (sources : Measur
 valuation, even one satisfying the same predicate, is used. -/
 def ActValues (s : State σ) (acts : List (Act σ)) (a b : ArrivalAt σ)
     (prior : SValuation → Prop) (v w : SValuation) : Prop :=
-  ∀ {row id}, AtFormals s v (ValueAt σ row a.store) → ActsSupport row id s acts a prior →
-    AtFormals (s.applyAll acts) w (ValueAt σ row b.store)
+  ∀ {row alive id}, AtFormals s v (ValueAt σ row alive a.store) → ActsSupport row id s acts a prior →
+    AtFormals (s.applyAll acts) w (ValueAt σ row alive b.store)
 
 theorem afterActs (h : Measured s a prior v) (laws : StateLaws σ) (cells : SourceCells σ)
     (taken : ActsTaken σ s acts a b prior out) (ok : s.actsFormed acts = true)
@@ -90,8 +108,8 @@ theorem afterActs (h : Measured s a prior v) (laws : StateLaws σ) (cells : Sour
       constants.1 constants.2 origin raw typed
     obtain ⟨w,result,trace,values⟩ := ih mid ok.2 (fun x mem => shape x (List.mem_cons_of_mem _ mem))
     refine ⟨w,result,.cons fresh one output raw trace,?_⟩
-    rintro row id start ⟨sep,α,body,saved,rfl,apart,edits⟩
-    have supplied : AtFormals t (v.supply batch) (ValueAt σ body.row a.store) := by
+    rintro row alive id start ⟨sep,α,body,saved,rfl,apart,edits⟩
+    have supplied : AtFormals t (v.supply batch) (ValueAt σ body.row alive a.store) := by
       unfold AtFormals
       rw [evalAll_supply v t batch fresh]
       exact start
@@ -120,7 +138,7 @@ theorem joined (h : Measured s a prior v) (laws : StateLaws σ) (cells : SourceC
     let u := v.atJoin s a j i
     Measured (join σ j fork inputs) (joinArrival a j i)
       (fun z => ∃ y, prior y ∧ CoversUnder σ s a y ∧ z = y.atJoin s a j i) u ∧
-      KeepsInputs s v u ∧ (VersionsTyped s v → VersionsTyped (join σ j fork inputs) u) ∧
+      KeepsInputs s v u ∧ (∀ r, VersionTyped s v r → VersionTyped (join σ j fork inputs) u r) ∧
       FormsProof.JoinedContents s (join σ j fork inputs).readMeasures v u := by
   obtain ⟨keep,cov,holds,versions,typed,ct,_,_,take⟩ := join_input laws formed wfs input fresh facts forms
     h.covered h.holds (constantsInStore_stores h.stores rfl rfl) cells theory h.typed h.carried
@@ -132,7 +150,8 @@ theorem invariant (h : Measured s a prior v) (laws : StateLaws σ)
     {derive : State σ → Obligation → Bool} {inv : LocalInvariant} (site : String)
     (sound : DerivesSound σ derive) (apart : s.bindingsApart (Stated.rel inv.rel).names = true)
     (available : ReadsAvailable σ s a [.rel inv.rel] prior)
-    (held : ReadsHeld σ s a (s.readsFor [.rel inv.rel])) (bases : PointValues.SingleBases s v) :
+    (held : ReadsHeld σ s a (s.readsFor [.rel inv.rel])) (bases :
+      ClauseSelections s (Stated.rel inv.rel).names (Stated.rel inv.rel).readUses (PointValues.SelectedBases s v)) :
     ∃ w, Measured (s.localInvariant derive inv site) a (FromInput s a prior) w ∧ KeepsInputs s v w := by
   obtain ⟨u,done,keep,cov,typed⟩ := invariant_measures (site := site) laws sound h.wf.wellFormed
     apart available held h.stores h.input h.covered h.typed bases
@@ -169,12 +188,12 @@ theorem returned (h : Measured s a prior v) (laws : StateLaws σ) {info : CallIn
     done.1.2.2.2 origin cov typed,keep⟩
 
 theorem ReturnSupply.values {info : CallInfo σ} {params : List (RootEntry σ.toRelSetting)}
-    {result : RootEntry σ.toRelSetting} {row : List RowEntry}
+    {result : RootEntry σ.toRelSetting} {row : List RowEntry} {alive : String → Prop}
     (supply : ReturnSupply s info a b params result v w)
     (h : Measured s a prior v) (laws : StateLaws σ) (formed : info.formedIn s = true)
     (done : CallReturned σ s info v a b params result) (args : ReturnArgs σ s info v params)
-    (start : AtFormals s v (ValueAt σ row a.store)) (cuts : ReturnCuts row s info v a b) :
-    AtFormals (callContinuation σ s info) w (ValueAt σ row b.store) := by
+    (start : AtFormals s v (ValueAt σ row alive a.store)) (cuts : ReturnCuts row alive s info v a b) :
+    AtFormals (callContinuation σ s info) w (ValueAt σ row alive b.store) := by
   obtain ⟨u,_,_,_,keep,_,eq,folded,_⟩ := supply
   have values := call_valued_bases laws h.wf.wellFormed formed h.covered args done start cuts eq folded
   have inv := callValued_inv laws h.wf (callFormed_of formed)

@@ -51,7 +51,7 @@ private theorem restrict_versions {T : State σ} (wf : st.WellFormed = true)
 
 theorem header_bases_at (derives : State σ → Obligation → Bool)
     (arrived : ArrivesAtHeader σ st h nexts s a v) (kept : h.keptByNexts st nexts = true)
-    (before : ∀ first initial, FromFirst st h first initial a v → AtFormals st initial (ValueAt σ row alive first.store))
+    {first : ArrivalAt σ} {initial : SValuation} (start : HeaderStart row alive st v first initial)
     (incoming : AtFormals s v (ValueAt σ row alive a.store)) (cuts : HeaderCuts row alive st s h nexts a v)
     (inputs : HeaderInputs σ st h a v u) (same : KeepsHeaderValues σ st h u w) :
     AtFormals (headerValues σ derives st h) w (ValueAt σ row alive a.store) ∧
@@ -60,9 +60,6 @@ theorem header_bases_at (derives : State σ → Obligation → Bool)
   have wf := arrived.2.1
   have formed := arrived.2.2.2.1
   have edge := arrived.2.2.2.2
-  have parts := headerParts_of laws formed
-  obtain ⟨first, initial, F⟩ := fromFirst (fun e he x hx => (parts.params e he x hx).1) edge
-  have start : HeaderStart row alive st v first initial := ⟨F.covers, F.inputs, before first initial F⟩
   have keep : KeepsInputs st v w := by
     intro n hn
     rw [same.1]
@@ -77,6 +74,18 @@ theorem header_bases_at (derives : State σ → Obligation → Bool)
   have more := Extend.readMeasures_more laws raw.2
   have result := restrict_versions raw.2.wellFormed ⟨more.quiet, more.wf⟩ values
   exact ⟨restrict_versions binder.wellFormed raw result, result⟩
+
+theorem header_bases_at (derives : State σ → Obligation → Bool)
+    (arrived : ArrivesAtHeader σ st h nexts s a v) (kept : h.keptByNexts st nexts = true)
+    (before : ∀ first initial, FromFirst st h first initial a v → AtFormals st initial (ValueAt σ row alive first.store))
+    (incoming : AtFormals s v (ValueAt σ row alive a.store)) (cuts : HeaderCuts row alive st s h nexts a v)
+    (inputs : HeaderInputs σ st h a v u) (same : KeepsHeaderValues σ st h u w) :
+    AtFormals (headerValues σ derives st h) w (ValueAt σ row alive a.store) ∧
+    AtFormals (header σ derives st h) w (ValueAt σ row alive a.store) := by
+  have parts := headerParts_of arrived.1 arrived.2.2.2.1
+  obtain ⟨first, initial, F⟩ := fromFirst (fun e he x hx => (parts.params e he x hx).1) arrived.2.2.2.2
+  have start : HeaderStart row alive st v first initial := ⟨F.covers, F.inputs, before first initial F⟩
+  exact header_bases_of_start derives arrived kept start incoming cuts inputs same
 
 theorem header_selection_at {prior : SValuation → Prop} (sound : DerivesSound σ derives)
     (arrived : ArrivesAtHeader σ st h nexts s a v) (kept : h.keptByNexts st nexts = true)

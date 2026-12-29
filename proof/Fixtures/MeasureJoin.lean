@@ -129,8 +129,8 @@ private def path (written atJoin : Nat) : List Seen :=
 
 open StateProof StateProof.Extend in
 -- The owners' conclusions at each turn are supplied for the walk up to the cut.
-example {R : Reader} {src : SourceProgram} {x : MeasureHistory R src} {row : List RowEntry} {p : SPt}
-    {a : ArrivalAt (R.setting src)} {prior : SValuation → Prop} (steps : MeasureSteps x row)
+example {R : Reader} {src : SourceProgram} {x : MeasureHistory R src} {row : List RowEntry} {alive : String → Prop} {p : SPt}
+    {a : ArrivalAt (R.setting src)} {prior : SValuation → Prop} (steps : MeasureSteps x row alive)
     (rules : MeasureRules R src) (sound : DerivesSound (R.setting src) (R.derives src))
     (trace : R.Walked src x.strand x.act x.turns p a prior) :
     NoneTaken (x.ms x.n) ∧ ∃ st v, stateAt (R.symbolic src) (R.derives src) p = some st ∧ prior v ∧

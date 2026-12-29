@@ -143,7 +143,7 @@ theorem binder (s : State σ) (derive : State σ → Obligation → Bool) (h : H
 end NoDemand
 
 /-- Keep the summary and binder witnesses available at the exact valuation
-where the completed version proof supplies SingleBases. The entering
+where the version proof supplies the selected bases. The entering
 demands remain available for the next iteration at the raw witness. -/
 theorem header_measure_inputs {st s : State σ} {h : HeaderInfo} {nexts : List (State σ)} {prior : SValuation → Prop}
     {derive : State σ → Obligation → Bool} {a : ArrivalAt σ} {v : SValuation}
@@ -158,7 +158,8 @@ theorem header_measure_inputs {st s : State σ} {h : HeaderInfo} {nexts : List (
       MeasuresTyped σ st w ∧ FromHeader st s h a prior w ∧ KeepsInputs st v w ∧
       CoversUnder σ (headerValues σ derive st h) a mid ∧
       CoversUnder σ (header σ derive st h) a w ∧
-      (PointValues.SingleBases (headerValues σ derive st h) mid → MeasuresTyped σ (header σ derive st h) w) := by
+      (ClauseSelections (headerValues σ derive st h) (clauseNames h) (h.stated.flatMap Stated.readUses)
+        (PointValues.SelectedBases (headerValues σ derive st h) mid) → MeasuresTyped σ (header σ derive st h) w) := by
   obtain ⟨u,w,origin,raw,summary,latest,inputs,fromSummary,mid,before,earlier,same,keep,batch,_⟩ :=
     header_inputs sound arrived apart accepted input available
   have kept : KeepsInputs st v w := by
@@ -199,7 +200,7 @@ theorem header_measure_inputs {st s : State σ} {h : HeaderInfo} {nexts : List (
   subst w
   have ev : PointReads.EntryVers t (fun _ => none) := fun _ _ eq => by cases eq
   obtain ⟨base,uses⟩ := point_measures laws wt ev cov (invariants_hold sound arrived apart accepted before).1
-    src (t := pair.1) (m := pair.2) rfl own (singleBases_kept bases keep) previous keep
+    src (t := pair.1) (m := pair.2) rfl own (fun u hu b y sel hy len => selectedBases_kept (bases u hu b y sel hy len) keep) previous keep
   have done := uses.clauses laws (fun i => s!"{h.name} invariant {i}") h.stated .header
     (fun c hc => by
       obtain ⟨ctx,k,form⟩ := available.1 c hc
@@ -223,6 +224,7 @@ theorem header_measures {st s : State σ} {h : HeaderInfo} {nexts : List (State 
       (PointValues.SingleBases (headerValues σ derive st h) mid → MeasuresTyped σ (header σ derive st h) w) := by
   obtain ⟨_,mid,w,_,_,_,_,_,_,_,result⟩ :=
     header_measure_inputs sound arrived apart accepted input available typed
-  exact ⟨mid,w,result⟩
+  exact ⟨mid,w,result.1,result.2.1,result.2.2.1,result.2.2.2.1,
+    fun bases => result.2.2.2.2 (fun _ _ _ _ _ _ _ => bases.selected _)⟩
 
 end Kernel.StateProof

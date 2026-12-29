@@ -107,10 +107,10 @@ theorem entry (rules : MeasureRules R src) {sig : EntrySig (R.setting src)}
     let u := initial.supply (pair.2.batch (R.setting src) (pointFrame (R.setting src) st initial a))
     let raw := stateAtEntry (R.setting src) sig
     Measured raw a (fun _ => True) u ∧ MeasuredPoint x p a (fun _ => True) raw.readMeasures u ∧
-      ∀ row, AtFormals raw.readMeasures u (ValueAt (R.setting src) row a.store) := by
+      ∀ row alive, AtFormals raw.readMeasures u (ValueAt (R.setting src) row alive a.store) := by
   have m := Measured.entry rules.laws arr
   exact ⟨m,finish rules (.entry _ _ _ _ edge arr atMachine begins) (by rw [edge]; rfl) m,
-    fun _ => (values_entry rules.laws arr (raw_entry_state rules.laws arr.1) m.covered).measures
+    fun _ _ => (values_entry rules.laws arr (raw_entry_state rules.laws arr.1) m.covered).measures
       rules.laws m.wf.wellFormed⟩
 
 theorem step (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src)
@@ -118,8 +118,8 @@ theorem step (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src)
     (taken : ActsTaken (R.setting src) s acts a b prior out) :
     ∃ w, ActInputs (R.setting src) s acts a b v w ∧ Measured (s.applyAll acts) b out w ∧
       MeasuredPoint x q b out (s.applyAll acts).readMeasures w ∧ KeepsInputs s v w ∧
-      ∀ row, AtFormals s v (ValueAt (R.setting src) row a.store) → ActsSupport row x.act s acts a prior →
-        AtFormals (s.applyAll acts).readMeasures w (ValueAt (R.setting src) row b.store) := by
+      ∀ row alive, AtFormals s v (ValueAt (R.setting src) row alive a.store) → ActsSupport row x.act s acts a prior →
+        AtFormals (s.applyAll acts).readMeasures w (ValueAt (R.setting src) row alive b.store) := by
   have forms := acceptedTransfersFormed R src rules.accepts rules.reads rules.laws
   have shape := source_transfer_shape R src rules.reads q
   rw [edge] at shape
@@ -129,7 +129,7 @@ theorem step (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src)
     (.step _ _ _ _ _ _ _ _ edge h.lookup taken)
     (.step _ _ _ _ _ _ _ _ edge h.lookup (traced_run h.trace) taken)) ?_ m,
     trace.keeps rules.laws h.measured.wf.wellFormed (forms.step _ _ _ _ edge h.lookup),
-    fun _ start support => (values start support).measures rules.laws m.wf.wellFormed⟩
+    fun _ _ start support => (values start support).measures rules.laws m.wf.wellFormed⟩
   simp only [edge,transferRule,h.lookup,Option.map_some]
 
 theorem joinEdge (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src)
@@ -144,9 +144,9 @@ theorem joinEdge (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src
       MeasuredPoint x q (joinArrival b j i) done raw.readMeasures (w.atJoin st b j i) ∧
       KeepsInputs s v (w.atJoin st b j i) ∧
       FormsProof.JoinedContents st raw.readMeasures w (w.atJoin st b j i) ∧
-      (VersionsTyped st w → VersionsTyped raw.readMeasures (w.atJoin st b j i)) ∧
-      ∀ row, AtFormals s v (ValueAt (R.setting src) row a.store) → ActsSupport row x.act s acts a prior →
-        AtFormals raw.readMeasures (w.atJoin st b j i) (ValueAt (R.setting src) row b.store) := by
+      (∀ r, VersionTyped st w r → VersionTyped raw.readMeasures (w.atJoin st b j i) r) ∧
+      ∀ row alive, AtFormals s v (ValueAt (R.setting src) row alive a.store) → ActsSupport row x.act s acts a prior →
+        AtFormals raw.readMeasures (w.atJoin st b j i) (ValueAt (R.setting src) row alive b.store) := by
   have run := traced_run h.trace
   obtain ⟨ok,fresh⟩ := (acceptedTransfersFormed R src rules.accepts rules.reads rules.laws).join
     _ _ _ _ _ _ _ edge (List.mem_of_getElem? selected) h.lookup
@@ -157,7 +157,7 @@ theorem joinEdge (h : MeasuredPoint x p a prior s v) (rules : MeasureRules R src
     (.join q j fork inputs i p acts s a b prior out edge selected h.lookup taken)
     (.join q j fork inputs i p acts s a b prior out edge selected h.lookup run taken),lookup,closed⟩,
     trace.keeps_after rules.laws h.measured.wf.wellFormed ok (Identities.keeps_atJoin fresh w b i),contents,versions,
-    fun _ start support => (values start support).joined contents⟩
+    fun _ _ start support => (values start support).joined contents⟩
 
 /-- Project only when the next consumer has no further valuation obligation. -/
 theorem covered (h : MeasuredPoint x p a prior s v) :
