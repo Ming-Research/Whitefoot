@@ -1553,6 +1553,7 @@ import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.SafetyProof.Start
 import Whitefoot.SafetyProof.Contexts
+import Whitefoot.SafetyProof.LaunchOrder
 import Whitefoot.SafetyProof.States
 import Whitefoot.SafetyProof.Calls
 import Whitefoot.SafetyProof.Ownership
