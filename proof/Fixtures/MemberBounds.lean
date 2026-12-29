@@ -261,7 +261,8 @@ example {T : Type} [DecidableEq T] {J : Judges Nat} {r : LaunchReading SourcePt 
     (outside : ¬ OwnRoot z d.place.root) :
     ¬ WriterFacts J r m g count cs z l d := by
   intro W
-  have no := W.ordinary outside entry (.inr ⟨0, x, rfl, selected, covers⟩) increment.use
+  have no := W.ordinary outside entry (.inr ⟨0, x, rfl, selected, covers⟩)
+    (fun _ _ _ _ _ _ sel => sel) increment.use
   simp [accumulatingPair, increment, Use.cell?, active] at no
 
 #print axioms Kernel.CallProof.WriterFacts.ordinary
