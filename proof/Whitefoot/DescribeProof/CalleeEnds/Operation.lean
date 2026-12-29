@@ -148,9 +148,8 @@ theorem returned_operation (laws : StateLaws σ) (counts : CountsFit σ) (wf : W
   rw [State.applyAll_append] at node ⊢
   have actual := value_row laws (applyAll_wf laws wf left) ready
   obtain rfl := Option.some.inj (actual.symm.trans node)
-  cases last with
-  | cons _ _ _ _ _ _ _ _ _ tail =>
-    cases tail
-    exact produced_row laws counts wf left first values ready result
+  obtain ⟨_, _, sub, tail⟩ := FormsProof.taken_cons last
+  cases tail
+  exact (produced_row laws counts wf left first values ready result).restrict sub
 
 end Kernel.DescribeProof.CalleeEnds

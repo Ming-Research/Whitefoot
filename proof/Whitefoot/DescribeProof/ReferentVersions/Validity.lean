@@ -110,15 +110,16 @@ theorem valid_prefix {acts : List (Act σ)} {prior out : SValuation → Prop}
       ∃ x h, BindingAt (st.applyAll pre) c x q h ∧
         SparesBinding (st.applyAll pre) c d (u.supply batch) x q h act) :
     σ.refValid b.history q.root = true := by
-  induction taken with
-  | nil => exact live
-  | cons st act acts a b c prior out here rest ih =>
+  induction acts generalizing st a prior with
+  | nil => cases taken; exact live
+  | cons act acts ih =>
+    obtain ⟨mid, inputs, first, rest⟩ := FormsProof.taken_split [act] (ys := acts) taken
     obtain ⟨w, from_, _⟩ := (acts_back rest possible).1
-    obtain ⟨u, batch, hu, cover, fresh, one, _⟩ := from_
-    obtain ⟨_, _, binding, spared⟩ := safe [] act acts rfl a b prior (.nil st a prior) u hu cover batch fresh one
-    refine ih possible (binding.step one spared live) ?_
+    obtain ⟨u, batch, hu, cover, fresh, one, _⟩ := from_one first w from_
+    obtain ⟨_, _, binding, spared⟩ := safe [] act acts rfl a mid prior (.nil st a prior) u hu cover batch fresh one
+    refine ih rest possible (binding.step one spared live) ?_
     intro pre next post eq d e inputs earlier
     exact safe (act :: pre) next post (congrArg (List.cons act) eq) d e inputs
-      (.cons st act pre a b d prior inputs here earlier)
+      (first.append earlier)
 
 end Kernel.ReferentVersions

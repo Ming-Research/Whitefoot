@@ -277,6 +277,7 @@ import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
 import Fixtures.StatementsOnSeveral
 import Fixtures.SourceStatementsOnSeveral
+import Fixtures.ObjectNamedTwice
 import Fixtures.CancellationBesideTesting
 import Fixtures.CancellationBesideRealizes
 import Fixtures.CancellationBesideCornersTesting
@@ -481,6 +482,7 @@ import Fixtures.CertificateTypesTesting
 import Fixtures.LoopFormsTesting
 import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
+import Fixtures.InstanceArguments
 import Fixtures.CallOperandGap
 import Fixtures.OperandsFollow
 import Fixtures.OperandsFollowTesting
@@ -494,6 +496,7 @@ import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
 import Fixtures.GuardEntry
+import Fixtures.GuardHeldElsewhere
 import Fixtures.WaitingReads
 import Fixtures.HandleTransfers
 import Fixtures.WaitingRange
@@ -502,6 +505,7 @@ import Fixtures.MovedMeasures
 import Fixtures.RangeElements
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
+import Fixtures.ObjectEdges
 import Fixtures.CountedEndpoints
 import Fixtures.RowGroups
 import Fixtures.StartedArguments

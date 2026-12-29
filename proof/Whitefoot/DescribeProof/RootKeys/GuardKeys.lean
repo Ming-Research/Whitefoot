@@ -126,41 +126,40 @@ theorem after_open (laws : StateLaws σ) (wf : WF st) (held : NoKeys r st prior)
     rw [eq] at formed
     obtain ⟨one, more⟩ := RootTypes.formed_cons formed
     have wt := RootTypes.perform_wf laws wf one
-    cases taken with
-    | cons _ _ _ _ nextA _ _ _ _ tail =>
-      cases mid with
-      | nil =>
-        cases exits with
-        | nil => cases eq
-        | cons x exits =>
-          obtain ⟨same, e⟩ := List.cons.inj eq
-          subst act
-          have leaving := leaves _ List.mem_cons_self
-          obtain ⟨y, rfl⟩ : ∃ y, x = .leave y := by
-            cases x <;> simp [lets] at leaving ⊢
-          rw [← e] at more
-          refine ih wt ?_ (mid := []) (exits := exits) during_nil
-            (fun z hz => leaves _ (List.mem_cons_of_mem _ hz)) (fun ne => absurd rfl ne) e more tail
-          intro z hz w from_ h content
-          obtain ⟨v, admit, _, kept⟩ := kept_act laws wf one from_
-          have mem : (r, z) ∈ st.roots.filter (·.1 != y) := mem_of_lookup _ hz
-          have ne := bne_iff_ne.1 (List.mem_filter.1 mem).2
-          have old : st.rootVer r = some z := (lookup_filter_ne y r ne st.roots).symm.trans hz
-          exact held z old v admit h ((kept z (version_has wf old)).symm.trans content)
-      | cons x mid =>
-        obtain ⟨rfl, e⟩ := List.cons.inj eq
-        obtain ⟨old, hv⟩ := live (by simp)
-        obtain ⟨z, hz, kind⟩ := during_version laws wf hv (ok _ List.mem_cons_self) one
+    obtain ⟨_, _, leads, tail⟩ := FormsProof.taken_cons taken
+    cases mid with
+    | nil =>
+      cases exits with
+      | nil => cases eq
+      | cons x exits =>
+        obtain ⟨same, e⟩ := List.cons.inj eq
+        subst act
+        have leaving := leaves _ List.mem_cons_self
+        obtain ⟨y, rfl⟩ : ∃ y, x = .leave y := by
+          cases x <;> simp [lets] at leaving ⊢
         rw [← e] at more
-        refine ih wt ?_ (mid := mid) (exits := exits) (fun y hy => ok y (List.mem_cons_of_mem _ hy))
-          leaves (fun _ => ⟨z, hz⟩) e more tail
-        intro k hk w from_ h content
-        cases Option.some.inj (hz.symm.trans hk)
-        rcases kind with rfl | gone
-        · obtain ⟨v, admit, _, kept⟩ := kept_act laws wf one from_
-          exact held _ hv v admit h ((kept _ (version_has wf hv)).symm.trans content)
-        · rw [gone] at content
-          cases content
+        refine ih wt ?_ (mid := []) (exits := exits) during_nil
+          (fun z hz => leaves _ (List.mem_cons_of_mem _ hz)) (fun ne => absurd rfl ne) e more tail
+        intro z hz w from_ h content
+        obtain ⟨v, admit, _, kept⟩ := kept_act laws wf one (leads w from_)
+        have mem : (r, z) ∈ st.roots.filter (·.1 != y) := mem_of_lookup _ hz
+        have ne := bne_iff_ne.1 (List.mem_filter.1 mem).2
+        have old : st.rootVer r = some z := (lookup_filter_ne y r ne st.roots).symm.trans hz
+        exact held z old v admit h ((kept z (version_has wf old)).symm.trans content)
+    | cons x mid =>
+      obtain ⟨rfl, e⟩ := List.cons.inj eq
+      obtain ⟨old, hv⟩ := live (by simp)
+      obtain ⟨z, hz, kind⟩ := during_version laws wf hv (ok _ List.mem_cons_self) one
+      rw [← e] at more
+      refine ih wt ?_ (mid := mid) (exits := exits) (fun y hy => ok y (List.mem_cons_of_mem _ hy))
+        leaves (fun _ => ⟨z, hz⟩) e more tail
+      intro k hk w from_ h content
+      cases Option.some.inj (hz.symm.trans hk)
+      rcases kind with rfl | gone
+      · obtain ⟨v, admit, _, kept⟩ := kept_act laws wf one (leads w from_)
+        exact held _ hv v admit h ((kept _ (version_has wf hv)).symm.trans content)
+      · rw [gone] at content
+        cases content
 
 theorem plain_keys (plain : st.formal? r = none) : rootKeys st a r = [] := by
   unfold rootKeys rootSource
@@ -208,20 +207,19 @@ theorem guard_suffix (laws : StateLaws σ) (wf : WF st) (plain : st.formal? (ref
     cases absent.symm.trans hz
   | cons first pre =>
     obtain ⟨rfl, e⟩ := List.cons.inj eq
-    cases taken with
-    | cons _ _ _ _ a1 _ _ _ _ tail =>
-      cases pre with
-      | nil =>
-        intro z hz
-        cases absent.symm.trans hz
-      | cons second pre =>
-        obtain ⟨rfl, e'⟩ := List.cons.inj e
-        cases tail with
-        | cons _ _ _ _ a2 _ _ _ _ last =>
-          obtain ⟨hv, held⟩ := guard_pair laws wf plain one two a a1 a2 prior
-          have result := after_open laws (RootTypes.perform_wf laws (RootTypes.perform_wf laws wf one) two)
-            held ok leaves (fun _ => ⟨_, hv⟩) e' more last
-          exact result
+    obtain ⟨a1, _, leads, tail⟩ := FormsProof.taken_cons taken
+    cases pre with
+    | nil =>
+      intro z hz
+      cases absent.symm.trans hz
+    | cons second pre =>
+      obtain ⟨rfl, e'⟩ := List.cons.inj e
+      obtain ⟨a2, _, leads', last⟩ := FormsProof.taken_cons tail
+      obtain ⟨hv, held⟩ := guard_pair laws wf plain one two a a1 a2 prior
+      have result := after_open laws (RootTypes.perform_wf laws (RootTypes.perform_wf laws wf one) two)
+        (fun z hz w admit => held z hz w (FormsProof.fromAct_mono leads (leads' w admit)))
+        ok leaves (fun _ => ⟨_, hv⟩) e' more last
+      exact result
 
 theorem Binds.noKeys (laws : StateLaws σ) (wf : WF st) (binds : Binds r acts)
     (plain : ∀ xs ys, acts = xs ++ ys → (st.applyAll xs).formal? (referentName r) = none)
