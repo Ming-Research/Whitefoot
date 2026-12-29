@@ -74,6 +74,7 @@ private theorem schedule {m n u : Machine SourcePt} {env : Env} {st : Strand Sou
       rw [counts] at bad
       exact Nat.lt_irrefl _ bad
     · simp [empty, List.map_map, Function.comp_def]
+      intros; rfl
   | start _ _ _ _ _ =>
     obtain ⟨z, eq, _⟩ := Strands.start_strands ok
     rw [appended eq id] at busy
@@ -93,9 +94,9 @@ private theorem schedule {m n u : Machine SourcePt} {env : Env} {st : Strand Sou
       cases ok
       obtain ⟨more, wide, _⟩ := FrameReach.startMembers_strands st.id f.origin
         (u.counts f.origin).sites cells st.reach es (Launch.incrementSite u f.origin) 0
-      let Z := {st with steps := st.steps + 1, mode := Mode.joining
-        (startMembers (Launch.incrementSite u f.origin) st.id f.origin
-          (u.counts f.origin).sites cells st.reach 0 es).2 cells q}
+      let ids := (startMembers (Launch.incrementSite u f.origin) st.id f.origin
+        (u.counts f.origin).sites cells st.reach 0 es).2
+      let Z := {st with steps := st.steps + 1, mode := Mode.joining ids cells q}
       have eq : X = Z := appended (more := more) (Z := Z)
         (congrArg (fun xs => Strands.setL xs Z) wide) id
       rw [eq]
