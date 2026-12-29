@@ -213,7 +213,8 @@ theorem All.event (ha : All i Q a.holders) (c : Ctx Ty) {e : Ev Ty}
       apply ha.bindRef _
       intro q
       obtain ⟨all, fresh⟩ := src x List.mem_cons_self q
-      simp [operands, Ev.places] at fresh
+      simp only [operands, Ev.places, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+        List.mem_append, not_or, List.mem_singleton] at fresh
       constructor
       · intro l hl
         obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hl
@@ -245,7 +246,8 @@ theorem All.event (ha : All i Q a.holders) (c : Ctx Ty) {e : Ev Ty}
       apply hs.bindRef _
       intro q
       obtain ⟨all, fresh⟩ := src x (List.mem_map.mpr ⟨(x, k), hm, rfl⟩) q
-      simp [operands, Ev.places] at fresh
+      simp only [operands, Ev.places, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+        List.mem_append, not_or, List.mem_singleton] at fresh
       refine ⟨?_, inherited ha all _⟩
       intro l hl
       obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hl

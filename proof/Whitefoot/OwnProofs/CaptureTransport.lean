@@ -32,7 +32,7 @@ theorem unchanged (j : Nat) (picked : String → Option (Loc T)) (old : Valuatio
     | none => simp [combine, h]
     | some l => simp [combine, h, away g l h]
 
-private theorem named (j : Nat) (g : String) (r : SRoot) (pre : List StepTag) (ss : List (StepR T)) :
+theorem named (j : Nat) (g : String) (r : SRoot) (pre : List StepTag) (ss : List (StepR T)) :
     ∀ i ∈ (headerSteps j g r pre ss).flatMap StepR.syms, ∃ path e, i = .header j g r path e := by
   induction ss generalizing pre with
   | nil => simp [headerSteps]
