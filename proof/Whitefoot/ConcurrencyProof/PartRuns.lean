@@ -180,7 +180,7 @@ theorem single [Code C P] {c : C} {env : Env} {s : StrandId} {inside : Machine P
       rw [common i]
       exact turn
     simp only [stepBy, raw, allowed, ↓reduceIte]
-  have outside : ¬ inside (commit (n base) es) := fun h => done (strands _ _ rfl h)
+  have outside : ¬ inside (commit (n base) es) := fun h => done (strands (commit (n base) es) _ rfl h)
   have first : ∀ x, StepsAlone c env s inside (start base) x → inside x → x = start base := by
     intro x path active
     cases path with
@@ -201,11 +201,11 @@ theorem single [Code C P] {c : C} {env : Env} {s : StrandId} {inside : Machine P
       ∀ st o hd seen next, x.strand? s = some st → st.mode ≠ .atomic o hd seen next := by
     intro x path active
     rw [first x path active]
-    exact ⟨fun why => by rw [raw]; contradiction, unguarded⟩
+    exact ⟨fun why => by rw [raw]; intro eq; cases eq, unguarded⟩
   have keep : ∀ x k eff, R x k → R (commit x eff) fun i => commit (k i) eff := by
     intro x k eff h
-    refine ⟨fun i => ?_, fun active => h.2.1 (strands _ _ rfl active),
-      fun inactive => h.2.2 (fun hx => inactive (strands _ _ rfl hx))⟩
+    refine ⟨fun i => ?_, fun active => h.2.1 (strands (commit x eff) x rfl active),
+      fun inactive => h.2.2 (fun hx => inactive (strands x (commit x eff) rfl hx))⟩
     have e := congrArg (fun m => commit m eff) (h.1 i)
     exact e
   obtain ⟨out, _, eq, rel, prog⟩ := follow_parts (R := R) laws typed strands free (fun _ _ h => h.1)
@@ -222,7 +222,7 @@ theorem single [Code C P] {c : C} {env : Env} {s : StrandId} {inside : Machine P
     intro active
     have other : inside (out (idx j)) := strands _ _ (by rw [rel.1 (idx j)]) active
     rw [eq] at other
-    exact done (strands _ _ (by rw [after (idx j)]) other)
+    exact done (strands _ _ (by rw [after (idx j)]; rfl) other)
   have reads (x : CellPart) : D.read x out = D.read x n := by
     funext i
     unfold PartsAt.read
@@ -230,5 +230,26 @@ theorem single [Code C P] {c : C} {env : Env} {s : StrandId} {inside : Machine P
   refine ⟨steps, ⟨fun x hx => ?_, fun x hx e op fam empty => ?_⟩⟩
   · rw [← reads]; exact prog.shared x hx
   · rw [← reads]; exact prog.empty x hx e op fam empty
+
+/-- Apply a contribution to the next segment without omitting absent marks. -/
+theorem Progress.link (h : Progress D idx base start n) (x : CellPart) (hx : D.listed x) (i j : J)
+    (initial : D.read x start (idx i) = x.family.initialCopy)
+    {rest : List (Option Held)} {last : Option Held}
+    (tail : x.family.CopyChain (D.values x) rest (D.read x n (idx j)) last) :
+    x.family.CopyChain (D.values x) (D.read x n (idx i) :: rest) (D.read x start (idx j)) last := by
+  have first := h.leaves x hx i j
+  rw [initial] at first
+  exact ⟨_, first, tail⟩
+
+/-- The boundaries and the uses are supplied by the join comparison. -/
+theorem segment_value [Code C P] {c : C} {env : Env} {T : Place → Owned → Prop}
+    {m a u next : Machine P} {s : StrandId} {st t : Strand P} {b : MemberSite P} {ids : List StrandId}
+    (segments : JoinSegments c env T m s st b ids a u) (joined : JoinReduced c env T m s st b ids next t)
+    (x : CellPart) (used : b.Uses c env x)
+    (initial : m.store.get? (st.reached x.cell) = a.store.get? (st.reached x.cell)) :
+    next.store.get? (st.reached x.cell) = u.store.get? (st.reached x.cell) := by
+  apply joined.endpoint x used
+  rw [initial]
+  exact segments.chain x used
 
 end Kernel.Varied
