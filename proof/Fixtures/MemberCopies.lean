@@ -100,18 +100,18 @@ variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   {st : Strand SourcePt} {xs : List (SourcePt × List (String × Held))} {cs : List Cell}
   {next : SourcePt} {a : Access} {x : ActId}
 
-theorem alone_seen {q : SitePlace} {start : Machine SourcePt} :
-    ∀ fuel m seen, OffsetsSeen c env y q.fn q.offsets start m seen →
-      OffsetsSeen c env y q.fn q.offsets start (alone c env y q fuel m seen).1
-        (alone c env y q fuel m seen).2
-  | 0, _, _, h => h
-  | fuel + 1, m, seen, h => by
+theorem alone_seen {q : SitePlace} {start : Machine SourcePt} {initial : Ledger} :
+    ∀ fuel m seen (L : Ledger), OffsetsSeen c env y q.fn q.offsets start initial m seen L →
+      ∃ L', OffsetsSeen c env y q.fn q.offsets start initial (alone c env y q fuel m seen).1
+        (alone c env y q fuel m seen).2 L'
+  | 0, _, _, _, h => ⟨_, h⟩
+  | fuel + 1, m, seen, _, h => by
     unfold alone
     split
-    · exact h
+    · exact ⟨_, h⟩
     · cases step : stepBy c env.solo m y with
-      | none => exact h
-      | some u => exact alone_seen fuel u _ (.step h step)
+      | none => exact ⟨_, h⟩
+      | some u => exact alone_seen fuel u _ _ (.step h step)
 
 theorem value_of_check {q : SitePlace} {i : Nat} (run : RunTo c env ms p)
     (L : MemberLaunch c env ms p j st g xs cs next y k)
@@ -126,11 +126,15 @@ theorem value_of_check {q : SitePlace} {i : Nat} (run : RunTo c env ms p)
     ⟨⟨st, L.site.1, by rw [frames]; rfl, L.begins.begins.step⟩, k, mem, fresh, taken, rfl⟩
   simp only [offsetOK, Bool.and_eq_true, beq_iff_eq] at ok
   obtain ⟨⟨here, reads⟩, values⟩ := ok
-  refine ⟨?_, y, ms (j + 1), _, _, starts', alone_seen (q := q) 24 _ _ .start, here, ?_⟩
+  obtain ⟨L', trace⟩ := alone_seen (c := c) (env := env) (y := y) (q := q) (start := ms (j + 1))
+    (initial := (ledgerAt c env (ms j)).step c.code.base.params c.code.base.source (ms j)
+      (.strand g.act.1) (ms (j + 1))) 24 _ _ _ .start
+  refine ⟨?_, y, ms (j + 1), _, _, starts', L', trace, here, ?_⟩
   · intro l o get given
-    cases (List.all_eq_true.mp reads o (List.mem_of_getElem? get)).symm.trans given
+    have direct := List.all_eq_true.mp reads o (List.mem_of_getElem? get)
+    cases o <;> simp [SiteOffset.isRead, SitePlace.localOffset] at direct given
   · intro l o get _
-    rw [values, List.getElem?_map, get]
+    rw [memberOffset, ite_eq_left (List.all_eq_true.mp reads o (List.mem_of_getElem? get)), values, List.getElem?_map, get]
     rfl
 
 /-- Interpret the check at the launch on this execution. The new

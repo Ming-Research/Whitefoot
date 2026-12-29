@@ -343,8 +343,13 @@ def matchAt (s : Schema) (t : Read) (k : Nat) (r : Read) : Option Affine :=
     | _ => none
   else none
 
+-- spec DER-1 2173bf3b155b8056
 /-- The values the reads `reads` select for the bound variable `x` through
-the fact's own reads whose subscript is `x` bare. -/
+the fact's own reads whose subscript is `x` bare. `reads` are those the
+translation of the problem keys. It keys a row's term as one atom without its
+operands' terms (`ObligationProblem.opaqueTerm`), so a read that only such an
+operand comes down to is not among them by this way, and a clause whose row
+term names a bound variable has no translation (#2093). -/
 def triggerValues (s : Schema) (x : Atom) (reads : List Read) : List Affine :=
   s.reads.foldl (fun acc t =>
     acc ++ (List.range t.path.length).foldl (fun acc2 k =>
