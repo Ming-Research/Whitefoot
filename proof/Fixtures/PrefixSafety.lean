@@ -78,6 +78,8 @@ example {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   prefixProgress accepted formed sites permitted texts once laid exact_ reach plain free typed stop
     own types ops modeled statements guards
 
+#print axioms prefixProgress
+#print axioms operationAt
 #print axioms CallProof.Laid.progressAt
 #print axioms SourceStops.noReductionStop
 #print axioms safetyOfPrefixes

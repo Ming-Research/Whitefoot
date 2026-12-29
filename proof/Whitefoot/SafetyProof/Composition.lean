@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.Progress
 import Whitefoot.SafetyProof.Calls
 import Whitefoot.SafetyProof.States
 import Whitefoot.SafetyProof.Contexts
@@ -29,6 +30,42 @@ def ChaptersGiveSafety : Prop :=
     R.NeverStuckAt src env start ∧ R.FactsHoldAt src env start ∧ R.RaceFreeAt src env start
 
 variable {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+
+/-- Classify a failed attempt at one machine. In particular the join
+argument concerns its current strands, even if a later step takes permission. -/
+theorem prefixProgress {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {c : Started SiteCode} {prog : Prog T K} {r : Realization T SourcePt} {tc : TypeCells T}
+    {env : Env} {m : Machine SourcePt} {s : StrandId} {why : String} {ty : SourceTyping}
+    (accepted : sourceRejections c.code.base.params c.code.base.source ty = [])
+    (formed : SourceFormed c.code.base.params c.code.base.source)
+    (sites : SitesFormed c.code) (permitted : SitesPermitted c.code)
+    (texts : ReaderTexts c.code.base.params c.code.base.source)
+    (once : ty.SettlesAsRows c.code.base.params c.code.base.source)
+    (laid : CallProof.Laid prog c r) (exact_ : TypeValuesExact tc r)
+    (reach : Reaches c env (Machine.start c) m)
+    (plain : ∀ st ∈ m.strands, ∀ ids cells next, st.mode = .joining ids cells next → cells = [])
+    (free : ¬ MemberWaits c m s) (typed : CallProof.DispatchTyped tc prog r m s)
+    (stop : stepStrand c env m s = .stop (.stuck why))
+    (own : stuckOwner why ≠ some .ownership) (types : stuckOwner why ≠ some .typing)
+    (ops : stuckOwner why ≠ some .operations) (modeled : stuckOwner why ≠ some .unmodeled)
+    (statements : why ∉ statementStops) (guards : why ∉ guardStops) : False := by
+  have follow := sitesFollow_of_formed sites
+  cases owner : stuckOwner why with
+  | none => exact (siteCode_stops accepted sites follow texts once reach free stop).1 owner
+  | some reason =>
+    cases reason with
+    | form => exact formStopsExcluded (b := c) formedRowsEnd env formed sites permitted m s why reach stop owner
+    | ownership => exact own owner
+    | typing => exact types owner
+    | operations => exact ops owner
+    | unmodeled => exact modeled owner
+    | calls => exact laid.progressAt laid.starts_paid typed exact_ reach stop (l6Stuck_of_owner owner)
+    | contexts =>
+      rcases siteCode_contextStops accepted sites follow texts once reach free stop owner with stmt | guard | reduce
+      · exact statements stmt
+      · exact guards guard
+      · exact SourceStops.noReductionStop (siteCode_rowsSettle accepted sites follow texts once)
+          reach plain stop reduce
 
 /-- No strand is stuck: each reason's part excludes it. -/
 theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProgress)
