@@ -58,7 +58,7 @@ theorem overlay_at_cut {N R : PlaceSet} (change : DiffersAt N R old input)
       · simp only [Owned.partCount] at eq
         rcases growth with same | ⟨grows, le⟩
         · omega
-        · have := room [] hp t rs xs grows (.nil _) (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?])
+        · have := room [] hp hp t rs xs grows (.nil _) (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?])
           omega
       · exact eq.symm
     congr 1
