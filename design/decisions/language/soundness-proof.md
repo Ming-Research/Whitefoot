@@ -604,7 +604,7 @@ Beside `RealizesProgram`, `RowsAttemptTheirNode` says that each access a row att
 - rejected: an agent proposed putting the comparison into the realization relation; the architect rejected it for the owner, because every theorem and instance using the relation would be rechecked and parallel proofs changed, most of which do not need it.
 
 ### decision l4-direct-borrows-are-compared-with-their-node
-Beside `RealizesProgram`, `BorrowsFollowTheirNode` says that each direct borrow a call's or update's row makes is its node's at that position, and never that its place exists.
+Beside `RealizesProgram`, `BorrowsFollowTheirNode` compares direct borrows only in frames that read their own activation. Each direct borrow a call's or update's row makes there must match the node's borrow at that position. The comparison does not require the borrowed place to exist.
 - rejected: an agent proposed a premise on the program text alone, matching the node's operands with the source's places; the architect rejected it for the owner, because the places' correspondence would have to be written and both sides' subscripts proved equal when run.
 - rejected: an agent proposed no premise, leaving the statement that a borrow's target exists open; the architect rejected it for the owner, because the statement could not be proved and the groups of statements that take it could not be finished.
 
@@ -855,10 +855,6 @@ Each Lean symbolic arrival lists its edge's values: a call's writes by reference
 In the Lean machine and symbolic code, a test's edge into a block that runs no statement ends at a point of its own, so that a join's inputs come from distinct points.
 - rejected: an agent proposed that the machine or the arrival record carry the number of the edge taken; the architect rejected it for the owner, because the machine's control and the comparison of machines would change, and many proved theorems with them.
 - rejected: an agent proposed finding the edge again from the store before the row; the architect rejected it for the owner, because a scope's releases come between leaving a point and arriving at the next, so records would change at steps that do not arrive.
-
-### decision lean-ownership-covers-the-prefix-before-any-site-is-taken
-Part L4's ownership statements hold up to and including the first launch that takes a site's permission, so safety takes the remaining steps and the reduction at the join as a separate premise.
-- rejected: an agent proposed merging both schedules and the join proof together; the architect rejected it for the owner, because the in-order proof and its users would wait for SAFE-2's wording and for the model to read programs with reductions.
 
 ### decision lean-members-in-order-are-read-in-the-activation-that-reached-their-site
 Part L8 reads each member run in order in the activation that reached the site, renaming bindings in the store, references and trace so the next member continues from the state it left.
