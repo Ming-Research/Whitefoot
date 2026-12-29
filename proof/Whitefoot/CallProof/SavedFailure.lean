@@ -1,0 +1,236 @@
+import Whitefoot.CallProof.Forwarding
+import Whitefoot.ConcurrencyProof.HostTermination
+import Whitefoot.ConcurrencyProof.StepsPass
+
+namespace Kernel.CallProof
+
+open StrandOrigins (heldOf everyone)
+
+variable {C P : Type} [Code C P] {c : C} {env : Env}
+variable {m n : Machine P} {s : StrandId} {x y : Strand P} {q : Place}
+
+/-- The queue may release places apart from the saved binding and finish
+object lifetimes that deliver no value. -/
+private def ReleaseApart (q : Place) : Pending → Prop
+  | .release p _ => p.overlaps q = false
+  | .endOfLife _ none => True
+  | _ => False
+
+private theorem inFrame {f : Frame P} (mem : f ∈ x.frames) : f.act ∈ heldOf x.frames x.pending :=
+  List.mem_append_left _ (List.mem_map_of_mem _ mem)
+
+private theorem remainsLive {a : ActId} {name : String} (root : q.root = .binding a name)
+    (reach : Reaches c env (Machine.start c) m) {src : StepSource}
+    (step : stepAt c env m src = some n) (here : m.strand? s = some x) (there : n.strand? s = some y)
+    (old : a ∈ heldOf x.frames x.pending) (new : a ∈ heldOf y.frames y.pending) :
+    (match q.root with
+      | .binding act _ => act ∈ m.store.acts ↔ act ∈ n.store.acts
+      | _ => True) := by
+  rw [root]
+  exact ⟨fun _ => (everyone (reach.tail step) _ _ there).live a new,
+    fun _ => (everyone reach _ _ here).live a old⟩
+
+private theorem logApart (log : JoinWrites.Log (fun p => p.overlaps q = false) m.trace n.trace) :
+    (stepEvents m n).all (fun e => match e.kind with | .access a => !a.place.overlaps q | _ => true) = true := by
+  apply List.all_eq_true.mpr
+  intro e he
+  have good := log.events he
+  cases kind : e.kind <;> simp_all [JoinWrites.Checks]
+
+/-- An owed step preserves the separation of the remaining queue and appends
+only accesses apart from the saved result. -/
+private theorem releaseApart_step {a : ActId} {name : String} {job : Pending} {rest : List Pending}
+    (root : q.root = .binding a name) (step : stepBy c env m s = some n)
+    (here : m.strand? s = some x) (queue : x.pending = job :: rest)
+    (head : ReleaseApart q job) (tail : ∀ k ∈ rest, ReleaseApart q k) :
+    ∃ y, n.strand? s = some y ∧ y.frames = x.frames ∧
+      (∀ k ∈ y.pending, ReleaseApart q k) ∧ JoinWrites.Log (fun p => p.overlaps q = false) m.trace n.trace := by
+  have sid := ReplaySteps.foundId here
+  cases job with
+  | release p walk =>
+    obtain ⟨raw, pending, effects, release, rfl⟩ := ConsumeKeeps.release_step_shape step here queue
+    obtain ⟨log, strands, added⟩ := JoinWrites.releaseLog release head
+    let y := { x with steps := x.steps + 1, pending := pending ++ rest }
+    have there : (commit (raw.setStrand y) effects).strand? s = some y := by
+      rw [ReplaySteps.commit_strand]
+      exact ReplaySteps.found here sid (by rw [Strands.setStrand_strands, strands])
+    refine ⟨y, there, rfl, fun k hk => ?_, log⟩
+    rcases List.mem_append.mp hk with added' | old
+    · obtain ⟨o, rfl⟩ := added k added'
+      trivial
+    · exact tail k old
+  | endOfLife o receiver =>
+    cases receiver with
+    | some p => exact head.elim
+    | none =>
+      obtain ⟨raw, pending, life, rfl⟩ := ConsumeKeeps.endOfLife_step_shape step here queue
+      obtain ⟨log, strands, ob, walk, _, rfl⟩ := JoinWrites.lifeLog (W := fun p => p.overlaps q = false) life
+      let y := { x with steps := x.steps + 1, pending := [.release ⟨ob.kind.root o, []⟩ walk] ++ rest }
+      have there : (commit (raw.setStrand y) []).strand? s = some y := by
+        rw [ReplaySteps.commit_strand]
+        exact ReplaySteps.found here sid (by rw [Strands.setStrand_strands, strands])
+      refine ⟨y, there, rfl, fun k hk => ?_, log⟩
+      rcases List.mem_append.mp hk with added | old
+      · obtain rfl := List.mem_singleton.mp added
+        exact ov_overlaps_of_root (by rw [root]; cases ob.kind <;> intro eq <;> cases eq)
+      · exact tail k old
+  | drop => exact head.elim
+
+/-- The forwarding activation is still present after a step of its cleanup,
+and no event of that step accesses the saved binding. -/
+private theorem ownCleanup {f : Frame P} {name : String} {job : Pending} {rest : List Pending}
+    (root : q.root = .binding f.act name) (reach : Reaches c env (Machine.start c) m)
+    (step : stepAt c env m (.strand s) = some n) (here : m.strand? s = some x)
+    (frame : f ∈ x.frames) (queue : x.pending = job :: rest) (apart : ∀ k ∈ x.pending, ReleaseApart q k) :
+    LeavesResultAlone q m (.strand s) n ∧
+      ∃ y, n.strand? s = some y ∧ y.frames = x.frames ∧ ∀ k ∈ y.pending, ReleaseApart q k := by
+  rw [queue] at apart
+  obtain ⟨y, there, same, kept, log⟩ := releaseApart_step root step here queue
+    (apart job List.mem_cons_self) (fun k hk => apart k (List.mem_cons_of_mem _ hk))
+  have frame' : f ∈ y.frames := by rw [same]; exact frame
+  exact ⟨⟨logApart log, remainsLive root reach step here there (inFrame frame) (inFrame frame')⟩,
+    y, there, same, kept⟩
+
+private theorem belowCompleted {t : StrandId} {z : Strand P} (log : StrandTrace.Log m)
+    (here : m.strand? s = some x) (there : m.strand? t = some z) (ne : t ≠ s)
+    (joins : ∀ i w, m.strand? i = some w → w.member = true → x.mode.joins i = false)
+    (under : StrandOrder.Under m s t) : z.completed = true := by
+  rcases under.child with same | ⟨i, w, found, member, starter, below⟩
+  · exact absurd same ne
+  obtain ⟨_, _, start⟩ := log.begun i w found (log.apart found member).2.1
+  rcases start.span member with ⟨⟨parent, look, _, _, joined⟩, _⟩ | ⟨done, _⟩
+  · rw [starter, here] at look
+    cases look
+    exact Bool.noConfusion ((joins i w found member).symm.trans joined)
+  · exact MemberBeside.doneBelow log below found done z there
+
+/-- While running cleanup or joining whole-statement starts, the forwarding
+strand has no active member below it. The event-name theorem then excludes
+even reads of its binding by an independently stepping source. -/
+private theorem otherAccessesApart {f : Frame P} {name : String} {src : StepSource}
+    (root : q.root = .binding f.act name) (reach : Reaches c env (Machine.start c) m)
+    (step : stepAt c env m src = some n) (live : src ≠ .terminate) (ne : src.concerns ≠ s)
+    (here : m.strand? s = some x) (frame : f ∈ x.frames)
+    (joins : ∀ i w, m.strand? i = some w → w.member = true → x.mode.joins i = false)
+    (values : StartArgsAreValues c) (rows : RowsStayLocalIn c env m) (rows' : RowsStayLocalIn c env n) :
+    LeavesResultAlone q m src n := by
+  obtain ⟨z, _, mv⟩ := StrandTrace.moves reach step live
+  have active := mv.adds.active _ _ rfl mv.before
+  have kept := StepAfter.sameRecord reach step here ne.symm
+  have held := inFrame frame
+  have fact := everyone reach s x here
+  have running : x.completed = false := by
+    cases done : x.completed with
+    | false => rfl
+    | true => rw [fact.done done] at held; cases held
+  have log := StrandTrace.logged reach
+  have sides := MemberBeside.sides log here running mv.before active
+    (fun under => Bool.noConfusion ((belowCompleted log here mv.before ne joins under).symm.trans active))
+    (fun under => ne.symm (MemberBeside.noneBelow reach step live under here running))
+  let two : ForeignNames.Two c env m s src.concerns x z :=
+    ⟨reach, rows, ne.symm, sides, here, mv.before, running, active⟩
+  let stepping : ForeignNames.Stepping c env m src.concerns z src m n :=
+    ⟨reach, mv.before, ForeignNames.joinsDone reach step live mv.before, .refl m,
+      reach, rfl, rfl, step, live, rows'⟩
+  refine ⟨List.all_eq_true.mpr ?_, remainsLive root reach step here kept held held⟩
+  intro e he
+  cases kind : e.kind <;> try rfl
+  rename_i a
+  have cannot := stepping.foreign two values he (.inl (.of_owner (fact.owner f.act held))) (name := name)
+  cases overlap : a.place.overlaps q with
+  | false => rfl
+  | true =>
+    exact (cannot (StepsPass.names_access kind ((StepsPass.overlap_root overlap).trans root))).elim
+
+private theorem terminationApart (reach : Reaches c env (Machine.start c) m)
+    (step : stepAt c env m .terminate = some n) :
+    LeavesResultAlone q m .terminate n := by
+  have store := (HandleSteps.terminated step).2
+  refine ⟨List.all_eq_true.mpr ?_, ?_⟩
+  · obtain ⟨status, trace, _⟩ := HostTermination.terminated_of reach step
+    intro e he
+    unfold stepEvents at he
+    rw [trace, ← Array.length_toList, List.drop_left] at he
+    obtain rfl := List.mem_singleton.mp he
+    rfl
+  · rw [store]
+    cases q.root <;> simp
+
+private def SinkQueueApart (s : StrandId) (q : Place) (m : Machine P) : Prop :=
+  ∀ x, m.strand? s = some x → ∀ k ∈ x.pending, ReleaseApart q k
+
+private theorem cleanupStep {st : Strand P} {fr : Frame P} {sink : P} {name : String} {src : StepSource}
+    (root : q.root = .binding fr.act name) (reach : Reaches c env (Machine.start c) m)
+    (atSink : AtSink s st fr sink m) (queue : SinkQueueApart s q m)
+    (step : stepAt c env m src = some n) (before : BeforeReturnRow s m src n)
+    (values : StartArgsAreValues c) (rows : RowsStayLocalIn c env m) (rows' : RowsStayLocalIn c env n) :
+    LeavesResultAlone q m src n ∧ AtSink s st fr sink n ∧ SinkQueueApart s q n := by
+  have next := (sink_step reach atSink step before).2
+  obtain ⟨x, here, run, _, frames, _⟩ := atSink
+  let f := { fr with point := sink }
+  have fm : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
+  have root' : q.root = .binding f.act name := root
+  have stays (there : n.strand? s = some x) : SinkQueueApart s q n := by
+    intro y hy
+    obtain rfl := Option.some.inj (hy.symm.trans there)
+    exact queue x here
+  by_cases own : src = .strand s
+  · subst own
+    have due := before rfl
+    rw [here] at due
+    cases pending : x.pending with
+    | nil => simp [pending] at due
+    | cons job rest =>
+      obtain ⟨alone, y, there, _, kept⟩ := ownCleanup root' reach step here fm pending (queue x here)
+      refine ⟨alone, next, fun z hz => ?_⟩
+      obtain rfl := Option.some.inj (hz.symm.trans there)
+      exact kept
+  have there := other_step reach step here run own
+  refine ⟨?_, next, stays there⟩
+  by_cases ended : src = .terminate
+  · subst ended
+    exact terminationApart reach step
+  have ne : src.concerns ≠ s := by
+    intro eq
+    cases src with
+    | strand t => exact own (congrArg StepSource.strand eq)
+    | host t =>
+      change t = s at eq
+      subst t
+      obtain ⟨z, _, _, _, _, _, _, _, h, _, _, _, _, _, _, _, _, mode⟩ := StepQueue.host_shape step
+      obtain rfl := Option.some.inj (here.symm.trans h)
+      rw [run] at mode
+      cases mode
+    | terminate => exact ended rfl
+  exact otherAccessesApart root' reach step ended ne here fm (fun i _ _ _ => by rw [run]; rfl) values rows rows'
+
+/-- A saved binding at the return sink is untouched while the forwarding
+strand performs the exit's cleanup. The locality and start-argument
+obligations are those of the existing concurrency proof. -/
+theorem resultUntouchedAtSink {st : Strand P} {fr : Frame P} {sink : P} {name : String}
+    {sources : List StepSource} (root : q.root = .binding fr.act name)
+    (reach : Reaches c env (Machine.start c) m) (atSink : AtSink s st fr sink m)
+    (releases : ∀ x, m.strand? s = some x → ∀ p walk, .release p walk ∈ x.pending → p.overlaps q = false)
+    (values : StartArgsAreValues c) (rows : ∀ u, Reaches c env (Machine.start c) u → RowsStayLocalIn c env u)
+    (before : OnReturnPath c env m sources n (BeforeReturnRow s)) :
+    ResultUntouched c env m sources n q := by
+  have initial : SinkQueueApart s q m := by
+    obtain ⟨x, here, _, _, _, jobs⟩ := atSink
+    intro y hy k hk
+    obtain rfl := Option.some.inj (hy.symm.trans here)
+    rcases jobs k hk with ⟨p, walk, rfl⟩ | ⟨o, rfl⟩
+    · exact releases y hy p walk hk
+    · trivial
+  let inv := fun u => Reaches c env (Machine.start c) u ∧ AtSink s st fr sink u ∧ SinkQueueApart s q u
+  have advances {u u' : Machine P} {src : StepSource} (h : inv u)
+      (step : stepAt c env u src = some u') (before' : BeforeReturnRow s u src u') :=
+    cleanupStep root h.1 h.2.1 h.2.2 step before' values (rows u h.1) (rows u' (h.1.tail step))
+  intro pre src post u u' eq past step future
+  subst eq
+  have h : inv u := along (Inv := inv) (fun _ _ _ h step before' =>
+    ⟨h.1.tail step, (advances h step before').2⟩) past (on_prefix before step future) ⟨reach, atSink, initial⟩
+  exact (advances h step (before pre src post u u' rfl past step future)).1
+
+#print axioms resultUntouchedAtSink
+
+end Kernel.CallProof
