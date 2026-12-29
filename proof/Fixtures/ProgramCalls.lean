@@ -102,15 +102,44 @@ def fieldComparison (field : String) : Option (Option Eff5Fail) := do
 #guard fieldComparison "a" == some (some
   ⟨⟨true, .mk (.refParam "p") [.field "a"]⟩, ⟨false, .mk (.refParam "p") [.field "a"]⟩⟩)
 
+open Kernel.Modules.Fixtures.Forms (inputOf mainFile libFile)
+
+/-- Supply the two declarations these cases use from the process
+interface. Each case's program text is unchanged. -/
+def processBundle (text : String) : SourceProgram :=
+  let dir := (libFile "process" "module.wfm").1
+  let face := (include_str "../../lib/std/process/module.wfm").splitOn "\n"
+  let decls := face.filter fun l => l.startsWith "public fn exit_status(" ||
+    l.startsWith "public opaque nocopy struct ExitStatus "
+  let selected := String.intercalate "\n}\n" decls ++ "\n"
+  inputOf (.bundle [mainFile]) [[], dir.dropLast, dir]
+    [(mainFile, text), ((dir.dropLast, "modules.wfg"), "pkg::process: [];\n"),
+     (libFile "process" "module.wfm", selected)]
+
 /-- The window call needs the target selected by the local reference,
 including the segment selection, even with the real binding types. -/
-def throughAll := bundle (include_str "../../tests/conformance/cases/eff5-pos-window-operation-through-all.wf")
+def throughAll := processBundle (include_str "../../tests/conformance/cases/eff5-pos-window-operation-through-all.wf")
 
 /-- The same parameter names its entry target before the assignment and
 the selected range of b afterwards. Inspect the actuals independently of
 whether a different check would also reject the call. -/
-def beforeRebind := bundle (include_str "../../tests/conformance/cases/state3-pos-a-parameter-reference-read-before-it-is-rebound.wf")
-def afterRebind := bundle (include_str "../../tests/conformance/cases/eff5-neg-a-rebound-parameter-names-the-other-argument.wf")
+def beforeRebind := processBundle (include_str "../../tests/conformance/cases/state3-pos-a-parameter-reference-read-before-it-is-rebound.wf")
+def afterRebind := processBundle (include_str "../../tests/conformance/cases/eff5-neg-a-rebound-parameter-names-the-other-argument.wf")
+
+private def inspectPoints (src : SourceProgram) : String := Id.run do
+  let b := builtOf given src
+  let o := outerOf b
+  let prm := rowInputs b o (selectedOf b)
+  let some inp := bodyInputs b o prm (chapterInput b o prm) | return "no signatures"
+  match @ReadBodies.readBodies Ty Ty.decEq inp (fun _ ds => .ok ds) with
+  | .error bad => return reprStr bad
+  | .ok bs =>
+    let ps : Points := ⟨bs, ⟨⟨b.source, prm⟩, []⟩⟩
+    return reprStr (bs.parts.map fun (n, part) => (n, part.map fun p =>
+      (p.points, p.captures.map fun (k, pos, ph, a) => (k, pos, ph, b.siteOf a),
+       p.points.map fun ((pos, ph), _) => ps.callOccurrence ⟨n, pos, ph, none⟩)))
+
+#eval [beforeRebind, afterRebind, throughAll].map inspectPoints
 
 def parameterActuals (src : SourceProgram) (pos : SPos) : Option (List CallArg) := do
   let b := builtOf given src
@@ -259,9 +288,7 @@ def valuePaths (entry : Bool) : Option (List (Option CodePath)) := do
   let r ← recordBody b f
   let pos := [if entry then 1 else 0]
   let (i, stmt) ← r.statement pos
-  let ps ← readPoints b o []
-  let some use := ps.callUse r o { fn := f.name, pos } | none
-  let sc := use.places
+  let sc := r.places pos i (fun _ => none) (fun a => some (toString a.site.start))
   let calls ← r.callsAt o prog sc i stmt
   calls.mapM fun (_, c) => do
     let [.byValue false p [] _] := c.args | none
