@@ -57,7 +57,7 @@ inductive RowChange (c : SiteCode) (m n : M) (s : StepSource) (L : Ledger)
       (phase : f.point.phase = memberReturnPhase) (due : (L.owed f.act).isSome = true)
       (writes : v.delivers f.act m.store r = true)
       (prior : before ⟨.binding f.act r, home, p, ds⟩)
-      (back : ReturnRow v f.act m.store n.store r L p)
+      (back : ReturnRow c f.point v f.act m.store n.store r L p)
       (root : KeepsRoot m.store n.store home dest p.root) :
       RowChange c m n s L before ⟨.binding (v.owner f.act r) r, dest, p, ds⟩
   | form (act : ActId) (r base : String) (home : String → ActId)
