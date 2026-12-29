@@ -1714,6 +1714,7 @@ import Whitefoot.DescribeProof.Headers.Effects
 import Whitefoot.DescribeProof.Headers.Entries
 import Whitefoot.DescribeProof.Headers.Further
 import Whitefoot.DescribeProof.Headers.Passed
+import Whitefoot.DescribeProof.Headers.Count
 import Whitefoot.DescribeProof.Headers.Placing
 import Whitefoot.DescribeProof.Headers.Present
 import Whitefoot.DescribeProof.Headers.Records
