@@ -1672,6 +1672,7 @@ import Whitefoot.SafetyProof.LaunchHeader
 import Whitefoot.SafetyProof.LaunchInputs
 import Whitefoot.SafetyProof.LaunchValues
 import Whitefoot.SafetyProof.LaunchCopies
+import Whitefoot.SafetyProof.LaunchCapture
 import Whitefoot.SafetyProof.Start
 import Whitefoot.SafetyProof.Contexts
 import Whitefoot.SafetyProof.LaunchOrder

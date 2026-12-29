@@ -6,6 +6,7 @@ import Whitefoot.SafetyProof.LaunchTrace
 import Whitefoot.SafetyProof.LaunchInputs
 import Whitefoot.SafetyProof.LaunchValues
 import Whitefoot.SafetyProof.LaunchCopies
+import Whitefoot.SafetyProof.LaunchCapture
 import Whitefoot.SafetyProof.LaunchOrder
 import Whitefoot.CallProof.MemberStart
 import Whitefoot.OwnProofs.RowEditEvents
