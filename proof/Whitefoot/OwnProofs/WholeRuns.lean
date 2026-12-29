@@ -286,6 +286,7 @@ theorem run_creationsWalkAt (free : R.MemberFree) (walks : CreationsWalkAt R.cod
     R.run.creationsWalkAt m :=
   fun s st f store evs k w v d n running ran => walks s st f store evs k w v d n (free.ordered running) ran
 
+omit [DecidableEq Ty] in
 theorem run_hostValuesFitAt (free : R.MemberFree)
     (host : HostValuesFitAt R.code R.env R.tc R.pr R.prog R.nodeOf R.val m) : R.run.hostValuesFitAt m := by
   intro s st f store evs ctl fn j b node running active ran at_ body atBody

@@ -41,7 +41,7 @@ structure SeqRun.Arrival (R : SeqRun C P Ty) (m : Machine P) : Prop where
 
 namespace SeqRun.Arrival
 
-omit [DecidableEq Ty] in
+omit [Code C P] [DecidableEq Ty] in
 /-- A shift leaves the objects of atomic statements alive: it changes no
 object and no strand's hold on one. -/
 theorem unmoved {s : StrandId} (old : m.statementsLive) (sh : R.Shift m s m') : m'.statementsLive := by

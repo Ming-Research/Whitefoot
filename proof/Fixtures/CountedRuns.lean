@@ -67,8 +67,7 @@ example : ¬ RealizesProgram entryOnly.code entryOnly.env entryOnly.tc entryOnly
         have running : RunningFrame entryOnly.code entryOnly.env m [] st f :=
           ⟨Reaches.tail (s := .strand []) (.refl _) step, live, found, pending, mode, rest, stack⟩
         obtain ⟨_, _, here, _⟩ := realizes_at (Realized.run_realizes (noMembers 0) real) (Realized.run_running.mpr running)
-        rw [missing] at here
-        cases here
+        exact Option.noConfusion (missing.symm.trans here)
       · cases runs
 
 private theorem entryChecks (last : Nat) : (throughNode last).run.EntryChecks := by
@@ -544,10 +543,8 @@ machine an execution reaches. -/
 theorem firstCase_beginsUnheld (env : Env) (m : Machine SourcePt)
     (reach : Reaches firstCaseCode env (Machine.start firstCaseCode) m) : BeginsUnheld (firstCaseRun env).run m :=
   have met := firstCase_premises env m reach
-  beginsUnheld_of_waits (K := fun _ => True) ⟨_, firstCase_waits⟩
-    ⟨Realized.run_realizes (firstCase_memberFree env) met.1, Realized.run_provesHolds (firstCase_memberFree env) met.2.1,
-      Realized.run_at.mpr reach, firstCase_consts,
-      fun _ _ _ => trivial⟩
+  beginsUnheld_of_waits ⟨_, firstCase_waits⟩
+    (SeqRun.reached_of_premises (Realized.run_premises (firstCase_memberFree env) met))
 
 example (env : Env) (keeps : RowsKeepHandles (firstCaseRun env))
     (bare : HostValuesHoldNoHandle (firstCaseRun env)) (exits : ExitsWalkTheirType (firstCaseRun env))
@@ -555,8 +552,10 @@ example (env : Env) (keeps : RowsKeepHandles (firstCaseRun env))
     (reach : Reaches firstCaseCode env (Machine.start firstCaseCode) m) :
     (firstCaseRun env).run.Reached m ∧ BeginsUnheld (firstCaseRun env).run m ∧ (firstCaseRun env).run.AgreedRun m ∧
       HandlesCountedIn m :=
-  have met := firstCase_premises env (Machine.start firstCaseCode) (.refl _)
-  reached_of_realizes (R := firstCaseRun env) (firstCase_memberFree env) met.1 met.2.1 firstCase_consts keeps bare exits starts
+  reached_of_realizes (R := firstCaseRun env) (firstCase_memberFree env) (firstCase_realizes env)
+    (fun u limit s st f fn j running =>
+      (firstCase_premises env u running.1).2.1 u (.inr ⟨trivial, rfl⟩) limit s st f fn j running)
+    firstCase_consts keeps bare exits starts
     ⟨_, firstCase_waits⟩
     (fun x here => ((firstCase_premises env x here.1).2.2.2.2.2.2 x here.1 (.refl _)).contents.toStatesFit)
     rows firstCase_literals m reach
