@@ -284,11 +284,10 @@ open StateProof.ComparedCalls (chosen comparedApart_of_apart)
 
 /-- All fields of `CallViewsAgree` for these write-only rows. -/
 private def windowDeclaration (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause) : Bool :=
-  letI : DecidableEq p.setting.Ty := inferInstanceAs (DecidableEq MT)
   decide (sig.params.map (·.1) = b.params.map (·.name)) &&
     decide (∀ q ∈ sig.params, ∀ a ∈ b.params, q.1 = a.name → q.2.2 = (a.mode != .owned)) &&
     decide (∀ q ∈ sig.params, ∀ a ∈ b.params, q.1 = a.name →
-      (if q.2.2 then p.setting.referent q.2.1 else some q.2.1) = some (MT.owned a.type)) &&
+      (if q.2.2 then p.setting.referent q.2.1 else some q.2.1 : Option MT) = some (MT.owned a.type)) &&
     (p.rows (· == .reads) sig.fn).isEmpty && (b.rowEntries .reads).isEmpty &&
     decide ((p.setting.rowWrites sig.fn).map (fun w => (w.1, w.2.rowTokens)) =
       (b.rowEntries .writes).map fun e => (e.1, some e.2)) &&
