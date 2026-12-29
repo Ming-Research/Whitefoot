@@ -562,8 +562,19 @@ private def takeProblems (p : SuppliedCallStates.Prog) : Option ((Bool × Nat ×
     unless direct.1 && direct == forwarded do throw (IO.userError s!"{p.what}: length problem changed")
 
 open Kernel.ObligationProblem in
+private def readKeys {σ : StateSetting} (E : Env σ) : List String :=
+  E.keys.filterMap fun
+    | .read v path =>
+      let labels := path.map fun
+        | .sel i => reprStr E.labels[i]?
+        | .sub _ => "index"
+      some (reprStr E.vers[v]? ++ " " ++ String.intercalate "/" labels)
+    | .ex x => some ("exists " ++ x)
+    | _ => none
+
+open Kernel.ObligationProblem in
 private def returnProblem (p : SuppliedCallStates.Prog) (checked : Bool) :
-    Option (Bool × Nat × Nat) := do
+    Option ((Bool × Nat × Nat) × Bool × List String) := do
   let l ← p.linked
   let c := p.sym l
   let (pt, acts, info) ← c.owedCalls.find? fun (pt, _, info) => pt.fn == "f" && info.callee == "take_back#0"
@@ -597,13 +608,31 @@ private def returnProblem (p : SuppliedCallStates.Prog) (checked : Bool) :
     let w ← (E.ver (.node x)).toOption
     let b ← (E.endAt {} w [] (.measure "len")).toOption
     return a != existingAtom && eqs.any fun f => f.2.atoms.contains a && f.2.atoms.contains b
-  return (repeated, eqs.length, (Der.complete problem .negated).1.atomCount)
+  let exitScalar ← u.measureValue? last "len"
+  guard (existing != exitScalar && u.measureValue? first "len" == some existing)
+  let .rel goal := problem.goal | none
+  let mut lengths : List Der.Atom := []
+  let mut eligible := true
+  for (x, scalar) in [(first, existing), (last, exitScalar)] do
+    let some ⟨_, .val (.read version []), _⟩ := u.node? x | none
+    eligible := eligible && u.measureAt? version [] "len" == some scalar
+    let (v, path) ← (E.nameVer (.node x)).toOption
+    let a ← (E.endAt {} v path (.measure "len")).toOption
+    eligible := eligible && goal.atoms.contains a && !lengths.contains a
+    lengths := a :: lengths
+  eligible := eligible && eqs.any fun f => lengths.all fun a => f.2.atoms.contains a
+  return ((repeated, eqs.length, (Der.complete problem .negated).1.atomCount), eligible, readKeys E)
 
 #eval show IO Unit from do
-  let some direct := returnProblem takingStates false | throw (IO.userError "missing direct return problem")
-  let some checked := returnProblem takingStates true | throw (IO.userError "missing checked return problem")
-  unless !checked.1 && checked == direct do
-    throw (IO.userError s!"duplicate entry scalar, equalities, atoms: direct {repr direct}, checked {repr checked}")
+  let some (direct, okD, ds) := returnProblem takingStates false | throw (IO.userError "missing direct return problem")
+  let some (checked, okC, cs) := returnProblem takingStates true | throw (IO.userError "missing checked return problem")
+  unless okD && okC && !checked.1 && checked == direct do
+    let onlyDirect := ds.filter fun k => !cs.contains k
+    let onlyChecked := cs.filter fun k => !ds.contains k
+    throw (IO.userError s!"duplicate entry scalar, equalities, atoms: direct {repr direct}, checked {repr checked}
+eligible {okD} {okC}
+direct only {repr onlyDirect}
+checked only {repr onlyChecked}")
 
 local instance (p : SuppliedCallStates.Prog) : DecidableEq p.setting.Ty :=
   inferInstanceAs (DecidableEq MT)
