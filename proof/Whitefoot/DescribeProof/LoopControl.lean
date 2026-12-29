@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.LoopSteps
+import Whitefoot.DescribeProof.LoopIdentity
 import Whitefoot.DescribeProof.SiteReturn
 import Whitefoot.ConcurrencyProof.FrameSample
 
@@ -90,6 +90,7 @@ variable {ms : History} {j n k : Nat} {d : Range} {x : Strand SourcePt}
 original installation. Only the depth of the callers is observed at the
 return. Their identities and points follow from the actual intervening steps. -/
 theorem Installed.handoff (h : Installed d (ms j) (ms (j+1)) st g next fs)
+    (settle : RowsSettle b b.code.Good) {installed : MemberAt} (member : d.entry.inside = some installed)
     (run : RunTo b env ms (n+1)) (lt : j < n) (index : k < d.size)
     (live : (ms (n+1)).ended = none)
     (id_ : x.id = st.id) {w : MemberAt}
@@ -102,13 +103,19 @@ theorem Installed.handoff (h : Installed d (ms j) (ms (j+1)) st g next fs)
     let pending := d.remaining g.origin base tail (k+1)
     (∀ i, j < i → i < n → ∀ z, (ms i).strand? st.id = some z → pending.length < z.frames.length) →
     (f :: rest).length = pending.length →
-    Handed w p.act (w.bound.filter fun name => (Place.binding p.act name).outsideCopies) (ms n).store t ∧
+    p.act = (d.child g.origin base k).act ∧ p.origin = (d.child g.origin base k).origin ∧
+    w = installed ∧ Handed w p.act (w.bound.filter fun name => (Place.binding p.act name).outsideCopies) (ms n).store t ∧
     (ms (n+1)).store = t.dropActivation p.act ∧
     (ms (n+1)).strand? st.id = some {Launch.tick x with frames := pending} ∧
     ((k+1 < d.size ∧ pending = d.child g.origin base (k+1) :: d.remaining g.origin base tail (k+2) ∧
       d.value (k+1) = .owned (.int 64 false (d.lo + (k : Int) + 1))) ∨
      (k+1 = d.size ∧ pending = tail ∧ d.lo + (k : Int) + 1 = d.hi)) := by
   intro base tail pending deeper depth
+  have found := row.lookup
+  rw [id_] at found
+  obtain ⟨act, origin_, inside⟩ := h.identity settle (run.before (Nat.le_succ n)) row.live lt index
+    member found row.mode row.frames deeper depth
+  have same : w = installed := by simpa [SourcePt.inside, role] using inside
   obtain ⟨_, _, writes, drop, after⟩ := returned row step plain role phase iter
   rw [id_] at after
   have start : ∃ z, (ms (j+1)).strand? st.id = some z ∧ pending <:+ z.frames := by
@@ -129,7 +136,7 @@ theorem Installed.handoff (h : Installed d (ms j) (ms (j+1)) st g next fs)
   rw [after] at found
   cases found
   have eq : pending = f :: rest := sub.eq_of_length depth.symm
-  refine ⟨writes, drop, by rw [eq]; exact after, ?_⟩
+  refine ⟨act, origin_, same, writes, drop, by rw [eq]; exact after, ?_⟩
   by_cases more : k+1 < d.size
   · obtain ⟨value, frames⟩ := d.successor g.origin base tail more
     exact .inl ⟨more, frames, value⟩

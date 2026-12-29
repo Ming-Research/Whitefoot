@@ -181,6 +181,7 @@ together. In particular the binder lookup is in the actual child activation. -/
 structure Installed (d : Range) (m u : Machine SourcePt) (st : Strand SourcePt)
     (g : Frame SourcePt) (next : SourcePt) (fs : List (Frame SourcePt)) : Prop where
   launch : Launch.Installed m u g.origin false d.entries [] m.store
+  mode : st.mode = .run
   frames : st.frames = g :: fs
   left : u.strand? st.id = some { Launch.tick st with frames := d.stack g.origin (m.counts g.origin).started ++ { g with point := next } :: fs }
 
@@ -198,7 +199,7 @@ theorem install (run : RunTo b env ms n) (ordered : NoneTaken (ms n)) (lt : j < 
   rw [row, execRow] at exec
   cases exec
   obtain ⟨launch, left⟩ := Launch.orderedLaunch (Launch.reachedValid (run.started (Nat.le_of_lt lt))) running_ select step
-  exact ⟨fs, launch, running_.frames, left⟩
+  exact ⟨fs, launch, running_.mode, running_.frames, left⟩
 
 theorem Installed.childAt {m u : Machine SourcePt} {fs : List (Frame SourcePt)}
     (h : Installed d m u st g next fs) (apart : ∀ x ∈ d.args, x.1 ≠ d.binder) {k : Nat} (lt : k < d.size) :
