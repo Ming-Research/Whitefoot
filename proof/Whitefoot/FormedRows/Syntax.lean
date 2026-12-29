@@ -68,10 +68,10 @@ private theorem wrapped_statement {n : Tree} (h : ReadRecords.Good n) (p : n.pro
     obtain ⟨s, rfl, w⟩ := (node_ok_of h).2.1 rfl
     have ne : s.prod ≠ "" := by
       cases w
-      case simple mem =>
+      case simple mem _ =>
         simp only [simpleNames, List.mem_cons, List.not_mem_nil, or_false] at mem
-        rcases mem with rfl | rfl | rfl | rfl | rfl <;> decide
-      all_goals decide
+        rcases mem with rfl | rfl | rfl | rfl | rfl <;> simp [Tree.prod]
+      all_goals simp [Tree.prod]
     have mem : s ∈ (Tree.node "stmt" [s]).kids := List.mem_cons_self
     exact ⟨h.kid mem ne, .inl (h.among (q := "stmt") rfl mem ne stmtNames (by decide +kernel))⟩
 
@@ -107,7 +107,7 @@ private theorem braces {n : Tree} {b : List Tree} (h : ReadRecords.Good n)
       all_goals exact ⟨_, ok.1 (by decide)⟩
     obtain ⟨k, w⟩ := w
     cases w <;> simp only [Tree.kids] at hb
-    case simple mem => simp [simpleNames] at mem; rcases mem with rfl | rfl | rfl | rfl | rfl <;> simp at kind
+    case simple mem _ => simp [simpleNames] at mem; rcases mem with rfl | rfl | rfl | rfl | rfl <;> simp at kind
     all_goals try solve | simp at kind
     all_goals first
       | (rename_i plain op cl wrapped _
@@ -215,5 +215,74 @@ theorem syntax_at {prm : RowParams} {src : Source} (formed : SourceFormed prm sr
     (show x ∈ ((bracedBlocks d.kids).headD []).filter (·.prod == "stmt") from hx)
   have prod := eq_of_beq name
   exact wrapped_statement (good.kid (first_block inside) (by rw [prod]; decide)) prod
+
+/-- The two local checks of `statementPlaced` on executable nodes. -/
+def localCheck : Tree → Bool
+  | .node "pbase" [.leaf _] => true
+  | .node "pbase" _ => false
+  | .node "atom" [.leaf t] =>
+    match literalValue t with
+    | .ok _ => true
+    | .error why => stuckOwner why != some .form
+  | _ => true
+
+structure Checked (n : Tree) : Prop where
+  good : ReadRecords.Good n
+  checked : ∃ fuel, n.size ≤ fuel ∧ (ownNodes true fuel n).all localCheck = true
+
+theorem Statement.checked {s : Tree} (h : Statement s) {f : SourceFn} {p : SPos}
+    (placed : statementPlaced f p s = true) : Checked s := by
+  refine ⟨h.good, (s.tokens.length + 1) * 128, ?_, (Bool.and_eq_true_iff.mp placed).2⟩
+  have bound : s.size ≤ 15 * s.tokens.length + 1 := size_bound h.good.shapes
+  omega
+
+def active (q : String) : Bool :=
+  !["invariant_stmt", "header_invariant", "apart_clause", "proof_use"].contains q
+
+theorem Checked.here {n : Tree} (h : Checked n) (live : active n.prod = true) : localCheck n = true := by
+  obtain ⟨fuel, le, all⟩ := h.checked
+  have pos : 0 < n.size := size_pos n
+  cases fuel with
+  | zero => omega
+  | succ fuel =>
+    apply List.all_eq_true.mp all
+    cases n with
+    | leaf => exact List.mem_cons_self
+    | node q kids =>
+      simp only [active, Tree.prod, Bool.not_eq_true'] at live
+      simp [ownNodes, live]
+
+theorem Checked.kid {n k : Tree} (h : Checked n) (live : active n.prod = true)
+    (mem : k ∈ n.kids) (name : k.prod ≠ "")
+    (plain : k.prod ∉ ["stmt", "if_stmt", "value_if"]) : Checked k := by
+  obtain ⟨fuel, le, all⟩ := h.checked
+  have lt := ReadRecords.kid_size mem
+  cases fuel with
+  | zero => omega
+  | succ fuel =>
+    refine ⟨h.good.kid mem name, fuel, by omega, List.all_eq_true.mpr ?_⟩
+    intro x hx
+    apply List.all_eq_true.mp all
+    cases n with
+    | leaf => cases mem
+    | node q kids =>
+      simp only [active, Tree.prod, Bool.not_eq_true'] at live
+      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at plain
+      simp only [ownNodes, Bool.true_and, live, Bool.false_eq_true, ↓reduceIte]
+      apply List.mem_cons_of_mem
+      refine List.mem_flatMap.mpr ⟨k, mem, ?_⟩
+      simpa [plain.1, plain.2.1, plain.2.2] using hx
+
+theorem Checked.literal {t : Tok} (h : Checked (.node "atom" [.leaf t])) {why : String}
+    (err : literalValue t = .error why) : stuckOwner why ≠ some .form := by
+  have ok := h.here (by rfl)
+  simp [localCheck, err] at ok
+  exact ok
+
+theorem Checked.base {ks : List Tree} (h : Checked (.node "pbase" ks)) :
+    ∃ x, ks = [.leaf x] := by
+  have ok := h.here (by rfl)
+  unfold localCheck at ok
+  split at ok <;> first | exact ⟨_, rfl⟩ | contradiction
 
 end Kernel.FormedRows
