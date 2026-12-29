@@ -1,5 +1,6 @@
 import Whitefoot.ReferencePending
 import Whitefoot.ReferenceOutputs
+import Whitefoot.RowReasons
 
 /-! # A frame's input while members run
 
@@ -712,8 +713,8 @@ theorem runEntries {c : SiteCode} {s : SourceSite} {fn : SourceFn} {pt : SourceP
     {act : ActId} {es : Launch.Entries SourcePt}
     (form : s.form = .run)
     (made : s.positions.mapM (siteMember c.base.params c.base.source s fn pt.inside act pt.refs) = .ok es) :
-    (∀ member ∈ s.solo, ∃ j e, es[j]? = some e ∧ s.solo[j]? = some member) ∧
-    (∀ j e, es[j]? = some e → ∃ p, s.solo[j]? = some (.statement s.first p) ∧
+    (∀ member ∈ s.solo, ∃ (j : Nat) e, es[j]? = some e ∧ s.solo[j]? = some member) ∧
+    (∀ (j : Nat) e, es[j]? = some e → ∃ p, s.solo[j]? = some (SoloMember.statement s.first p) ∧
       siteMember c.base.params c.base.source s fn pt.inside act pt.refs p = .ok e) := by
   have len : es.length = s.solo.length := by
     simp [mapM_ok_length made, SourceSite.solo, form]
@@ -727,5 +728,46 @@ theorem runEntries {c : SiteCode} {s : SourceSite} {fn : SourceFn} {pt : SourceP
     exact ⟨p, by simp [SourceSite.solo, form, atP], created⟩
 
 #print axioms runEntries
+
+/-- The same list of successful siteMember evaluations accounts for
+both the waiting starter and every member entry in either schedule. -/
+theorem runFrames {c : Started SiteCode} {env : Env} {m n : Machine SourcePt} {L : Ledger}
+    {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {store : Store} {evs : List RowEvent} {es : Launch.Entries SourcePt}
+    {cells : List Cell} {next : SourcePt} {s : SourceSite} {fn : SourceFn}
+    (checks : ReferenceChecks c.code) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs (.overlap es cells next))
+    (step : stepBy c env m t.id = some n) (live : n.ended = none)
+    (here : c.code.siteAt f.point = some s) (found : c.code.base.source.fn? s.fn = some fn)
+    (form : s.form = .run) (ready : s.ready fn f.point = true)
+    (made : s.positions.mapM
+      (siteMember c.code.base.params c.code.base.source s fn f.point.inside f.act f.point.refs) = .ok es)
+    (rooted : f.point.Rooted) (after : next.Rooted) (sameFn : next.fn = s.fn)
+    (resume : (∀ v, next.caller = some (.member v) → next.phase ≠ memberReturnPhase) →
+      let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
+      w.resume s = some (w.nodeAt next))
+    (inputs : let w := RefFlow.of (.of c.code.base.params c.code.base.source fn)
+              ∀ r, (L.now w.reads f.act r).target ∈ w.at_ s.launchNode r) :
+    StandingFrames.LeadsAt (ListedFrame c env n (L.step c.code m (.strand t.id) n)) f
+      (m.counts f.origin) m.store.acts (n.members.drop m.members.length) (.overlap es cells next) := by
+  obtain ⟨started, entries⟩ := runEntries (c := c.code) (pt := f.point) form made
+  constructor
+  · refine checks.starterFrame past run step live here found (fun _ => ready) ?_
+      rooted after sameFn resume inputs
+    intro member mem _ _
+    simpa only [form, beq_self_eq_true, ↓reduceIte] using started member mem
+  · intro j e entry _ _
+    obtain ⟨p, source, created⟩ := entries j e entry
+    obtain ⟨pi, info, ⟨_, _, call⟩ | own⟩ := RowReasons.siteMember_entry created
+    · rw [call]
+      refine ⟨⟨fun _ h => by cases h, fun _ _ _ h => by cases h⟩, ?_⟩
+      exact fun calls => (calls f.act rfl).elim
+    · refine checks.memberFrame (inside := f.point.inside) (given := f.point.refs.map (·.1))
+        past run step live entry here found form source info ?_ rooted inputs
+      rw [own, MemberAt.next]
+      have within : p.isPrefixOf p = true := List.isPrefixOf_iff_prefix.mpr (List.prefix_refl _)
+      simp only [runMember, within, ↓reduceIte]
+
+#print axioms runFrames
 
 end Kernel.ReferenceChecks
