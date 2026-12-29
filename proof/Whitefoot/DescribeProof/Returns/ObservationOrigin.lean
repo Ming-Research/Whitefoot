@@ -55,7 +55,7 @@ theorem origin_of_begun {before : Store} {args : List (String × Held)} (begun :
   obtain ⟨st, f, run, here⟩ := begun.running
   have during := at_row_choices begun
   have old := during.passed_old begun.reached run here root (ts := [base]) rfl
-  exact ⟨during, fun _ h => h, ⟨st, f, Realized.run_running.mp run, here⟩, old.1 base List.mem_cons_self, path⟩
+  exact ⟨during, fun _ h => h, ⟨st, f, ⟨Realized.run_at.mp run.1, run.2⟩, here⟩, old.1 base List.mem_cons_self, path⟩
 
 /-- At the next ready row of this activation the same lower frames
 determine its depth, and the running node belongs to the saved body. -/
