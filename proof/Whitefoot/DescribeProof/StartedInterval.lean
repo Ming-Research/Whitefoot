@@ -169,6 +169,47 @@ theorem started_entry {m made next n atEnd : Machine SourcePt}
     fresh ((FrameStep.inv_reaches reach (FrameStep.inv_start _)).acts _ a)
   exact ⟨target, f, ready, point, same.trans act.symm, fresh, row_bound runs row names new stored valid⟩
 
+/-- An activation with a supplied entry cannot run a source body.
+The point classification also admits a member endpoint, whose row
+immediately returns without touching the store. -/
+theorem supplied_or_endpoint {next n : Machine SourcePt} {before later : List (Machine SourcePt)}
+    {t : StrandId} {y under : Strand SourcePt} {f k : Frame SourcePt} {name : String}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (n :: later))
+    (sub : (next :: before) <:+ (n :: later))
+    (born : next.strand? t = some y)
+    (top : f ∈ y.frames) (mark : (R.layout src).supplied f.point = some name)
+    (found : n.strand? t = some under) (mem : k ∈ under.frames) (same : k.act = f.act) :
+    (¬ R.InSource src k.point) ∨ ∃ fn, w.memberEnd k.point = some fn := by
+  letI := R.bodyTypes src
+  have laid := points_laid h free
+  obtain ⟨ms, turns, at_⟩ := turns_of ex
+  have here := (at_ n later (List.suffix_refl _)).2
+  obtain ⟨le, first⟩ := at_ next before sub
+  obtain ⟨i, hi, fn, fd, began, lookup, body⟩ := CallProof.supplied_of turns laid h.paths
+    (act := k.act) ⟨_, le, y, by rw [first]; exact List.mem_of_find?_eq_some born, f, top, same.symm, name, mark⟩
+  obtain ⟨fn', point, last⟩ := (laid.frames_known h.paths.selfTail turns _ (Nat.le_refl _) under
+    (by rw [here]; exact List.mem_of_find?_eq_some found)).1 k mem
+  have eq : fn = fn' := by
+    rcases began.how with initial | ⟨_, _, _, _, _, _, _, _, _, begins, _, _, _, lt, _⟩ |
+        ⟨_, _, _, _, _, _, _, begins, _, _, _, lt⟩
+    · obtain ⟨_, _, at₀⟩ := began.entry turns initial hi
+      obtain rfl := Option.some.inj (lookup.symm.trans at₀.fn)
+      exact (Option.some_ne_none _ (at₀.body.symm.trans body)).elim
+    · exact CallProof.Began.same turns begins (Nat.lt_of_lt_of_le lt hi) began hi last (Nat.le_refl _)
+    · exact CallProof.Began.same turns begins (Nat.lt_of_lt_of_le lt hi) began hi last (Nat.le_refl _)
+  subst fn'
+  cases point with
+  | node hf hb _ _ =>
+    obtain rfl := Option.some.inj (lookup.symm.trans hf)
+    rw [body] at hb
+    cases hb
+  | ended last => exact .inr ⟨_, last⟩
+  | supplied _ _ _ marked =>
+    have marked : (R.layout src).supplied k.point = some fn := marked
+    exact .inl (h.placed.supplied _ (by rw [marked]; rfl))
+
 /-- A bound start has a destination, so its single returning frame
 cannot be a member endpoint. Its earlier library mark also excludes a
 source body for this activation. -/
@@ -191,30 +232,9 @@ theorem started_outside {next n : Machine SourcePt} {before later : List (Machin
   have paid := laid.paid laid.starts_paid (newest_reached ex) under (List.mem_of_find?_eq_some found)
   rw [alone, destEq] at paid
   have noEnd := (paid.2.1 (by simp [CallProof.dueOf])).2.1
-  obtain ⟨ms, turns, at_⟩ := turns_of ex
-  have here := (at_ n later (List.suffix_refl _)).2
-  obtain ⟨le, first⟩ := at_ next before sub
-  obtain ⟨i, hi, fn, fd, began, lookup, body⟩ := CallProof.supplied_of turns laid h.paths
-    (act := k.act) ⟨_, le, y, by rw [first]; exact List.mem_of_find?_eq_some born, f, top, same.symm, name, mark⟩
-  obtain ⟨fn', point, last⟩ := (laid.frames_known h.paths.selfTail turns _ (Nat.le_refl _) under
-    (by rw [here]; exact List.mem_of_find?_eq_some found)).1 k (by rw [alone]; exact List.mem_cons_self)
-  have eq : fn = fn' := by
-    rcases began.how with initial | ⟨_, _, _, _, _, _, _, _, _, begins, _, _, _, lt, _⟩ |
-        ⟨_, _, _, _, _, _, _, begins, _, _, _, lt⟩
-    · obtain ⟨_, _, at₀⟩ := began.entry turns initial hi
-      obtain rfl := Option.some.inj (lookup.symm.trans at₀.fn)
-      exact (Option.some_ne_none _ (at₀.body.symm.trans body)).elim
-    · exact CallProof.Began.same turns begins (Nat.lt_of_lt_of_le lt hi) began hi last (Nat.le_refl _)
-    · exact CallProof.Began.same turns begins (Nat.lt_of_lt_of_le lt hi) began hi last (Nat.le_refl _)
-  subst fn'
-  cases point with
-  | node hf hb _ _ =>
-    obtain rfl := Option.some.inj (lookup.symm.trans hf)
-    rw [body] at hb
-    cases hb
-  | ended last => exact (Option.some_ne_none _ (last.symm.trans noEnd)).elim
-  | supplied _ _ _ marked =>
-    have marked : (R.layout src).supplied k.point = some fn := marked
-    exact h.placed.supplied _ (by rw [marked]; rfl)
+  rcases supplied_or_endpoint h free ex sub born top mark found
+      (k := k) (by rw [alone]; exact List.mem_cons_self) same with outside | ⟨_, last⟩
+  · exact outside
+  · exact (Option.some_ne_none _ (last.symm.trans noEnd)).elim
 
 end Kernel.DescribeProof.EntryRows

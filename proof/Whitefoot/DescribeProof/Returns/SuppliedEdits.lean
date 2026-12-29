@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.StartedInterval
 import Whitefoot.DescribeProof.Returns.SuppliedComparison
 import Whitefoot.DescribeProof.Returns.SuppliedRegions
 import Whitefoot.DescribeProof.ClauseReads.Return
@@ -69,6 +70,43 @@ theorem row_edits {received : start.Formed}
     have same : root = .constant x := Classical.byContradiction eq
     subst root
     exact .same .refl (ConstantsKept.execRow_consts _ _ row x)
+
+/-- Identify each actual running row by its activation, without a
+source node or a requirement that the caller consume a result. -/
+theorem running_edits {w : Witness R} {permits : HostPermits} {received : start.Formed}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (input : SuppliedInput b env start sig)
+    {n : Machine SourcePt} {later : List (Machine SourcePt)}
+    {st : Strand SourcePt} {f : Frame SourcePt} {store : Store}
+    {events : List RowEvent} {ctl : Control SourcePt}
+    (since : (input.next :: b.made :: b.earlier) <:+ (n :: later))
+    (before : (n :: later) <:+ prior)
+    (running : RunningFrom (R.code src) env (R.startOf src start) n b.s st f)
+    (act : f.act = b.k.act)
+    (row : execRow st.reach (Code.rowAt (R.code src) f.point f.act) n.store [] = .ok store events ctl) :
+    CallProof.KeptOutside (KeptRoot b.s b.under.holding b.k.act) input.Edited n.store store := by
+  letI := R.bodyTypes src
+  have ex := (soFar_before so before).execution
+  obtain ⟨_, _, born, _, _, _, frames⟩ := input.run.began
+  obtain ⟨_, _, found, _, _, _, stack⟩ := id running
+  have top : input.first ∈ input.strand.frames := by rw [frames]; exact List.mem_cons_self
+  have mem : f ∈ st.frames := by rw [stack]; exact List.mem_cons_self
+  have same := act.trans input.same.symm
+  rcases EntryRows.supplied_or_endpoint h free ex since born top input.run.first found mem same with
+    outside | ⟨fn, last⟩
+  · obtain ⟨_, marked, _, kept⟩ := EntryRows.library_frame h free ex
+      (List.mem_of_find?_eq_some found) mem outside
+    obtain ⟨path, points⟩ := kept _ _ since
+    have entry := points _ (List.mem_of_find?_eq_some born) _ top same.symm ⟨_, input.run.entry⟩
+    rw [Option.some.inj (entry.symm.trans input.run.first)] at marked
+    exact input.row_edits so since before (input.run.later path running same marked) row
+  · have finish : Code.rowAt (R.code src) f.point f.act = .finish (.ret []) :=
+      ((points_laid h free).members.1 _ fn last).2.2.2 f.act
+    rw [finish] at row
+    cases row
+    exact fun _ _ => .refl
 
 /-- Stop before the machine installs the results in the caller. -/
 theorem through_return {received : start.Formed}
