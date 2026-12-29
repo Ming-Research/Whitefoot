@@ -154,25 +154,16 @@ theorem Less.beginOther {x : ObjId} (ok : beginStatement m y x = .ok n) (ne : o 
 
 theorem Less.reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cells : List Cell}
     (ok : reduceCells m y r acts i cells = .ok n) : Less o m n := by
-  induction cells generalizing m i with
-  | nil =>
-    simp only [reduceCells] at ok
-    cases ok
-    exact .refl _
-  | cons cl cells ih =>
-    rw [reduceCells] at ok
-    split at ok <;> try contradiction
-    rename_i first
-    refine Less.trans ?_ (ih ok)
-    simp only [reduceCell] at first
-    split at first
-    · split at first <;> try contradiction
-      split at first <;> try contradiction
-      exact (Less.emit _ _ _).trans (.write first)
-    · split at first
-      · exact (Less.emit _ _ _).trans (.write first)
-      · cases first
-        exact .emit _ _ _
+  refine reduceCells_keeps (R := Less o m) ok (fun _ _ => .emit _ _ _) fun _ _ _ _ g first => g.trans ?_
+  simp only [reduceCell] at first
+  split at first
+  · split at first <;> try contradiction
+    split at first <;> try contradiction
+    exact (Less.emit _ _ _).trans (.write first)
+  · split at first
+    · exact (Less.emit _ _ _).trans (.write first)
+    · cases first
+      exact .emit _ _ _
 
 theorem Less.results {r : StrandReach} {ids : List StrandId} (ok : joinResults m y r ids = .ok n) :
     Less o m n := by
@@ -211,7 +202,7 @@ theorem Less.inOrder (z : StrandId) (site : Nat) :
 
 /-- The control adds a handle of `o`. -/
 def Adds (o : ObjId) (ctl : Control P) : Prop :=
-  (∃ d next, ctl = .share o d next) ∨ ∃ h next, ctl = .atomicBegin o h next
+  (∃ d next, ctl = .share o d next) ∨ ∃ t h next, ctl = .atomicBegin t h next ∧ o ∈ h.held t
 
 /-- `m` has no more handles of `o` than `a`, or the control adds one. -/
 def Up (ctl : Control P) (o : ObjId) (a m : Machine P) : Prop := Less o a m ∨ Adds o ctl
@@ -240,15 +231,16 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) (ctl : Control P)
     · exact h.keep (.shareOther ok eq)
   close := fun h ok _ _ _ _ _ _ _ _ _ _ => h.keep ((Less.close ok).trans (.of rfl))
   begin := by
-    rintro a m n y x h ok ⟨_, f, _, header, next, _, _, row⟩
+    rintro a m n y x h ok ⟨_, f, _, target, header, next, _, _, row, named⟩
     by_cases eq : o = x
     · subst eq
-      exact .inr (only f _ row (.inr ⟨header, next, rfl⟩))
+      exact .inr (only f _ row (.inr ⟨target, header, next, rfl, named⟩))
     · exact h.keep (.beginOther ok eq)
   complete := fun h ok _ _ _ _ _ _ _ _ => h.keep ((Less.complete ok).trans (.of rfl))
   reduce := fun h ok _ => h.keep (.reduce ok)
   results := fun h ok _ => h.keep (.results ok)
   commit := fun h => h.keep (.of rfl)
+  note := fun h => h.keep (.of rfl)
 
 /-- A row's control leaves no more handles of `o`, or it adds one. -/
 theorem control {env : Env} {f : Frame P} {callers : List (Frame P)} {x st : Strand P} {s : StrandId}
@@ -285,7 +277,7 @@ theorem idle [Code C P] {c : C} {env : Env} {x : Strand P} {s : StrandId} {es : 
     refine (walk (o := o) c' env s (.goto (Code.entry c)) ?_).modes (.inl (.refl a)) look owed mode same
     intro f ctl' row
     exact row (fun _ => Adds o ctl' → Adds o _) (.outside _)
-  rcases up with less | ⟨_, _, e⟩ | ⟨_, _, e⟩
+  rcases up with less | ⟨_, _, e⟩ | ⟨_, _, _, e, _⟩
   · exact less
   · cases e
   · cases e

@@ -14,7 +14,7 @@ Each argument on an instantiation cycle is the caller's parameter at the same po
 - rejected: an agent proposed a depth, time or fuel limit on instantiation; the owner rejected it, because a limit makes acceptance depend on a budget instead of a structural rule over the written program.
 
 ### decision expansion-limit-grows-with-written-code
-The draft's rules, in the compiler and the Lean model, allow in each module's check 16 argument lists at a declaration per open application on the way; the active rules set no limit.
+Each module's check allows 16 argument lists at a declaration per open application on the way [FN-12].
 - rejected: an agent proposed 4 vectors for each open application; the overseer rejected it for the owner, because containers of containers and libraries built in several layers would reach the limit more easily.
 - rejected: an agent proposed at most 16 vectors at each target; the overseer rejected it for the owner, because a large generic module in which nothing multiplies would be refused, and its writer would have to keep a copy of the code for concrete types.
 - rejected: an agent proposed counting again at composition over every module's body; the owner rejected it, because a change to a library's body could then make a user who changed nothing stop compiling.

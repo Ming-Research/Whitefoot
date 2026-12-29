@@ -400,4 +400,20 @@ def dupRead : Problem :=
 #guard decide dupRead.WellFormed
 #guard orders.all (fun s => derive s dupRead == .undecided [7])
 
+-- DER-1: a join has one choice, whose cases give all of its joined values.
+-- Atoms: 0 the selector, 1 x, 2 y. The join's three inputs pass (0, 3),
+-- (3, 0) and (2, 2), so `x + 2y` is at most 6. A choice for each value would
+-- leave 3 and 3 and keep the bound 6 open.
+def threeArms (most : Int) : Problem :=
+  { facts := [],
+    bounds := [ofCmp .le (v 1) 3, ofCmp .le (v 2) 3],
+    joins := [{ id := 7, sel := 0, cases := [[], [], []],
+                values := [(1, [some 0, some 3, some 2]), (2, [some 3, some 0, some 2])] }],
+    goal := .rel (ofCmp .le (v 1 + sc 2 (v 2)) (Affine.ofConst most)), next := 3 }
+
+#guard decide (threeArms 6).WellFormed
+#guard orders.all (fun s => derive s (threeArms 6) == .proved)
+#guard orders.all (fun s => derive s (threeArms 5) != .proved)
+#guard (byJoin (elaborate (threeArms 6) .negated).st.choices).map (·.cases.length) == [3]
+
 end DerStatementCheck

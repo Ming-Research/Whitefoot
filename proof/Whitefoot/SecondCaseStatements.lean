@@ -112,12 +112,12 @@ def SecondCaseEnds : Prop :=
 /-- Every ready strand of every execution of the rows' code is covered by the
 state part L8 derives at its point [STATE-1]. -/
 def SecondCaseCovered : Prop :=
-  ∀ env, CoveredRuns secondCaseStateSetting secondCaseSym secondCaseCode env secondCaseDerives (fun _ => ())
+  ∀ env, CoveredRuns secondCaseStateSetting secondCaseSym secondCaseCode env secondCaseDerives ValidityDigest.ofTrace
     secondCaseSym.joinOf secondCaseSym.preds secondCaseSym.opens referentBinding SPt.of
 
 /-- A code's realized run of the program's transcription, with part L8's
 answers. -/
-def secondCaseRealized {C P : Type} (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat))
+def secondCaseRealized {C P : Type} (c : C) (env : Env) (nodeOf : NodeMap P String)
     (val : Machine P → Frame P → Valuation) : Realized C P String :=
   { code := c, env, tc := secondCaseCells, pr := secondCasePr, prog := secondCaseProg, nodeOf, val }
 
@@ -128,7 +128,7 @@ ownership statements and the answers proved on the same recorded arrivals
 give values in the places a subscript selects [WIN-1], values for live
 bindings [OWN-1] and existing targets for valid references [REF-2]. -/
 def SecondCaseOwnership : Prop :=
-  ∀ (C P : Type) [Code C P] [BEq P] (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat))
+  ∀ (C P : Type) [Code C P] [BEq P] [PointReading P] (c : C) (env : Env) (nodeOf : NodeMap P String)
     (val : Machine P → Frame P → Valuation),
     SecondCaseAccepted → NoHoleObserved → ConsumedNotReused → ValidReferenceExists → ProvesHoldsOfCover →
     RealizesProgram c env secondCaseCells secondCasePr secondCaseProg nodeOf val →

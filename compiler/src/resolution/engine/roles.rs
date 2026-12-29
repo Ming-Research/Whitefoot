@@ -300,7 +300,7 @@ fn classify_node(
                 )?;
             }
         }
-        // [RANGE-1] a range clause names itself with its one direct IDENT;
+        // [REL-1] a range clause names itself with its one direct IDENT;
         // its bound variables are the direct IDENTs of its binders.
         Production::RangeClause => add_single(
             classified,
@@ -318,9 +318,10 @@ fn classify_node(
             roles,
             complete_counts,
         )?,
-        // [RANGE-1] a variant relation's TYPEID names a variant of the tested
-        // value's enum type, which only the checker knows.
-        Production::RangeVariant => add_single(
+        // [REL-1] a variant relation's TYPEID names a variant of the
+        // tested value's enum type, which only the checker knows.
+        Production::Relation if names.is_empty() => {}
+        Production::Relation => add_single(
             classified,
             owner,
             &names,
@@ -328,7 +329,7 @@ fn classify_node(
             roles,
             complete_counts,
         )?,
-        // [RANGE-5] a cross-iteration certificate's two direct IDENTs name
+        // [PAR-3] a cross-iteration certificate's two direct IDENTs name
         // its two iterations.
         Production::ApartClause => {
             if names.len() != 2 {
@@ -364,16 +365,21 @@ fn classify_node(
                 complete_counts,
             )?;
         }
-        // The premise of a `proof_use` is a `use_premise` node, so the two
-        // productions each own at most one direct IDENT and they mean
-        // different things: on the `proof_use` it is a term multiplicity,
-        // `use n times X;`, which reads a runtime value in the proof domain;
-        // on the `use_premise` it is the invariant the premise cites. A
-        // bare-decimal multiplicity is not a name, and a relation premise has
-        // no direct IDENT because its values sit inside the affine
+        // A step owns at most one direct IDENT. Before `times` it is a term
+        // multiplicity, `use n times (a <= b);`, which reads a runtime value
+        // in the proof domain; elsewhere it is the invariant the premise
+        // cites. A bare-decimal multiplicity is not a name, and a relation
+        // premise has no direct IDENT because its values sit inside the affine
         // expressions and take the `ProofValue` role below.
-        Production::ProofUse | Production::UsePremise => {
-            let role = if production == Production::ProofUse {
+        Production::ProofUse => {
+            let multiplied = direct.iter().any(|terminal| {
+                classified.tokens().get(*terminal).is_some_and(|token| {
+                    token
+                        .terminals()
+                        .contains(TerminalPredicate::Fixed(FixedTerminal::Times))
+                })
+            });
+            let role = if multiplied {
                 LexicalUseRole::ProofValue
             } else {
                 LexicalUseRole::InvariantFact
@@ -395,7 +401,7 @@ fn classify_node(
                 _ => return Err(ResolutionCompilerFailure::InvalidRoleShape),
             }
         }
-        // [GRAM-4, MSR-5] `affine_factor` carries an `atom`, so an affine
+        // [GRAM-4, REL-2] `affine_factor` carries an `atom`, so an affine
         // relation's own IDENT is one `pbase` below it and takes its role in
         // the `pbase` arm; nothing is named directly here.
         Production::AffineFactor if !names.is_empty() => {
@@ -440,7 +446,7 @@ fn classify_node(
         }
         // [GRAM-4] a `let` writes one binder or a parenthesized list of two or
         // more, and every binder of either form is one ordinary `let`
-        // declaration in the statement's own scope [TYPE-6, CALL-4].
+        // declaration in the statement's own scope [TYPE-6, REL-3].
         Production::LetStmt => add_all(
             classified,
             owner,
@@ -534,7 +540,7 @@ fn classify_node(
             roles,
             complete_counts,
         )?,
-        // [GRAM-2, CALL-4] a route is `when V(f: r):` or `when b is V(f: r):`,
+        // [GRAM-2, REL-3] a route is `when V(f: r):` or `when b is V(f: r):`,
         // where `b` names the result ordinal the route applies to. The ordinal
         // binder names a declared result and declares nothing, so it carries a
         // selector spelling exactly as a route's field name does.
@@ -576,8 +582,8 @@ fn classify_node(
                     ancestor_with_production(topology, owner, Production::ResultRoute).is_some();
                 // [PROV-6, GRAM-4] a destructuring consume's binders are
                 // ordinary `let` bindings of the enclosing block, exactly as
-                // [CALL-4]'s binder list's are; only a `match` arm's binder is
-                // arm-scoped and judged by [GRAM-10]'s freshness rule.
+                // [REL-3]'s binder list's are; only a `match` arm's binder is
+                // arm-scoped and judged by [GRAM-8]'s freshness rule.
                 //
                 // Which of the two a `fieldbind` is, is decided by the
                 // construct that owns its list and not by whether an arm is
@@ -991,14 +997,6 @@ fn classify_node(
         // type [DIAG-1]; the subscript alternative owns only bracket
         // punctuation, its offset and endpoint atoms classifying through the
         // `atom` productions below it.
-        Production::HeldClause => add_all(
-            classified,
-            owner,
-            &names,
-            RawRoleKind::DeferredUse(DeferredUseRole::HeldParameter),
-            roles,
-            complete_counts,
-        )?,
         Production::Psuffix if !names.is_empty() => classify_projection_names(
             classified,
             owner,
@@ -1387,7 +1385,7 @@ fn classify_callee(
 ///
 /// A `pbase` directly below an `affine_factor` — through the factor's `atom`
 /// and that atom's `place` — is one affine relation's own value atom and
-/// resolves in [INV-1]'s or [PRF-1]'s narrower universe. Every other `pbase`
+/// resolves in [REL-3]'s or [PRF-1]'s narrower universe. Every other `pbase`
 /// is an ordinary place base, including the operand of a measure former
 /// written as an `affine_factor` `call`, whose IDENT is a place and not an
 /// affine atom.
@@ -1412,7 +1410,7 @@ fn affine_atom_role(topology: &FinalizedTopology, pbase: NodeId) -> LexicalUseRo
                 .node(parent)
                 .is_some_and(|record| record.production == Production::AffineFactor)
         });
-    // [RANGE-1] a range clause's terms are places, element reads among
+    // [REL-1] a range clause's terms are places, element reads among
     // them, wherever the clause stands.
     if !direct || ancestor_with_production(topology, pbase, Production::RangeClause).is_some() {
         return LexicalUseRole::PlaceBase;

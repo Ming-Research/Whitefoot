@@ -37,6 +37,7 @@ theorem firstCase_walks (src : Source) : firstCaseParams.Walks src firstCaseWalk
     exact firstCaseWalk_of (types x (List.mem_of_find?_eq_some found))
   remaining := by simp [firstCaseParams]
   resultRelease := by simp [firstCaseParams]
+  target := by simp [firstCaseParams]
   displaced := by
     intro pt act w eq
     simp only [firstCaseParams, Option.some.injEq, TargetValue.held.injEq] at eq
@@ -58,10 +59,10 @@ theorem firstCase_walks (src : Source) : firstCaseParams.Walks src firstCaseWalk
 
 theorem firstCase_codeFixed :
     CodeFixed firstCaseCode (atomicHeaderAt firstCaseParams firstCaseSource) firstCaseWalk :=
-  codeFixed_of_rows (sourceRowsFixed firstCaseCode (firstCase_walks _))
+  codeFixed_of_rows (sourceRowsFixed firstCaseCode (firstCase_walks _)) (fun _ h => absurd h List.not_mem_nil)
 
 theorem guardedDivision_codeFixed :
     CodeFixed guardedDivisionCode (atomicHeaderAt firstCaseParams guardedDivisionCode.source) firstCaseWalk :=
-  codeFixed_of_rows (sourceRowsFixed guardedDivisionCode (firstCase_walks _))
+  codeFixed_of_rows (sourceRowsFixed guardedDivisionCode (firstCase_walks _)) (fun _ h => absurd h List.not_mem_nil)
 
 end Kernel

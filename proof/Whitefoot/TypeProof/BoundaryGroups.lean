@@ -274,7 +274,7 @@ theorem group_checked {sc : NameScope} (clean : groupFaults sc sc.d = []) {g : G
       · contradiction
       · rename_i h
         simp only [Bool.or_eq_true, not_or, bne_iff_ne, ne_eq, Bool.not_eq_true] at h
-        exact ⟨Classical.byContradiction h.1.1, h.2⟩
+        exact ⟨Classical.byContradiction h.1.1.2, h.2⟩
 
 
 /-! ## The const binders of a header are distinct -/

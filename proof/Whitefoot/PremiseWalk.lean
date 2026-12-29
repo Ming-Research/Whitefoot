@@ -466,6 +466,7 @@ theorem stepsFaithful (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
       exact coveredIn_of_coveredInB hcov
     · obtain ⟨_, _, _, _, _, _, _, hcov, _⟩ := premisesAt_parts hm
       exact ht.coveredIn_of (coveredIn_of_coveredInB hcov)
+  positions := S.positionsApart J
   sites := hw.sitesFaithful m
   stayLocal := hw.rowsStayLocal m
   counted := fun m₀ hp => by
@@ -491,7 +492,7 @@ theorem cellsLawful (hw : PremisesWalked c J S e₀ k₀ env) (T : Place → Own
   rw [est] at hrow
   obtain ⟨_, _, _, _, _, _, hcells, _⟩ := premisesAt_parts hm
   rw [cells_nil_of_noCellsAt hcells hst hmode hpend hf hrow] at hcl
-  cases hcl
+  exact absurd hcl (by simp)
 
 /-- `SoloRow` of a strand that is not the root's, at a machine that passes
 `premisesAt`. -/
@@ -643,7 +644,7 @@ theorem soloHandles (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine P) :
 with no cell, and each child's runs alone from its one start, the launch's
 own, are runs the walk takes. -/
 theorem sites (hw : PremisesWalked c J S e₀ k₀ env) (T : Place → Owned → Prop) (m : Machine P) :
-    ∀ b : MemberSite P, b.Occurs c env m → b.Targets S.view S.denotes T ∧ b.Contributions c env T := by
+    ∀ b : MemberSite P, b.Occurs c env m → b.Targets c env S.view S.denotes T ∧ b.Contributions c env T := by
   intro b hocc
   obtain ⟨hreach, hpresent, hrun, hpend, ⟨fs, hframes⟩, ⟨evs, hrow⟩, _, hstep, _⟩ := hocc
   obtain ⟨hb, hstep'⟩ := hw.step_walked hreach hstep
@@ -651,9 +652,7 @@ theorem sites (hw : PremisesWalked c J S e₀ k₀ env) (T : Place → Owned →
   have hnil : b.cells = [] := cells_nil_of_noCellsAt hcells (mem_of_strand? hpresent) hrun hpend hframes hrow
   have hrs : Reaches c e₀.unordered (Machine.start c) b.start := hb.tail (s := .strand b.starter.id) hstep'
   refine ⟨?_, ?_⟩
-  · unfold MemberSite.Targets
-    rw [hnil]
-    exact And.intro List.Pairwise.nil (fun cl hcl => by cases hcl)
+  · exact MemberSite.targets_none hnil
   · unfold MemberSite.Contributions
     intro y k hmem _
     have hy : y ≠ [] := rootChoosesAt_member (premisesAt_parts (hw.passes b.start hrs)).2.1 hmem
@@ -664,10 +663,10 @@ theorem sites (hw : PremisesWalked c J S e₀ k₀ env) (T : Place → Owned →
       rcases hs.1 with h | ⟨_, h⟩
       · exact h
       · exact h.trans rfl
-    refine ⟨fun i cl hcl => by simp [hnil] at hcl, ?_, ?_⟩
+    refine ⟨fun x hcl => by simp [hnil] at hcl, ?_, ?_⟩
     · unfold MemberSite.CopyStarts
       rw [hnil]
-      exact And.intro (Or.inl rfl) (fun i cl hcl => by simp at hcl)
+      exact And.intro (Or.inl rfl) (fun x hcl => by simp at hcl)
     · intro s t hs ht u hu
       have es := hcopy s hs
       have et := hcopy t ht
@@ -675,9 +674,9 @@ theorem sites (hw : PremisesWalked c J S e₀ k₀ env) (T : Place → Owned →
       have hu' : StepsAlone c env.solo y (fun _ => True) b.start u := hu
       have hru := hw.solo hy hu' hrs
       obtain ⟨_, _, _, _, _, _, _, _, hnames, _⟩ := premisesAt_parts (hw.passes u hru)
-      refine ⟨⟨copyNamesApart_of_copyNamesAt hnames y, (soloRow (hw.passes u hru) hy env).endsNoStatement⟩, u, hu, rfl, rfl, rfl, rfl, rfl,
-        fun _ _ => rfl, fun _ _ _ _ i cl hcl => by simp [hnil] at hcl,
-        fun _ _ _ i cl hcl => by simp [hnil] at hcl⟩
+      refine ⟨⟨copyNamesApart_of_copyNamesAt hnames y, (soloRow (hw.passes u hru) hy env).endsNoStatement⟩, u, hu, rfl, rfl, rfl, ⟨rfl, rfl⟩, rfl,
+        fun _ _ => rfl, fun _ _ _ _ => ⟨fun x hcl => by simp [hnil] at hcl, fun i hi => by simp [hnil] at hi⟩,
+        fun _ _ _ x hcl => by simp [hnil] at hcl⟩
 
 end PremisesWalked
 

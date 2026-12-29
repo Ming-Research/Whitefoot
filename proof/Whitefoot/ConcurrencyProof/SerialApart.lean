@@ -157,10 +157,10 @@ def ownRoot (z : Strand P) : Root → Bool
   | .binding a _ => z.activations.contains a
   | _ => false
 
-/-- The store with each cell holding what `z`'s copy holds in `varied`. -/
+/-- The store with each part holding what `z`'s copy holds in `varied`. -/
 def filled (o : LevelSite P) (z : Strand P) (s : Store) : Store :=
-  ((List.range o.site.cells.length).zip o.site.cells).foldl (fun s c =>
-    putAt s (o.site.starter.reached c.2.cell) (o.varied.store.get? (copyPlace (z.id, 0) c.1))) s
+  o.parts.foldl (fun s x =>
+    putAt s (o.site.starter.reached x.cell) (o.varied.store.get? (x.copy (z.id, 0)))) s
 
 theorem inPlace_eq (o : LevelSite P) (z : Strand P) (s : Store) :
     o.inPlace z s = { filled o z s with
@@ -282,7 +282,7 @@ theorem ended_mem {a : ActId} (h : a ∈ ended o n) : ∃ z ∈ o.ids, a = (z, 0
 
 /-! ## The region -/
 
-theorem region_targets {r : Root} (h : o.site.targets r) : o.region r := by
+theorem region_targets {r : Root} (h : o.targets r) : o.region r := by
   cases r with
   | binding a name => exact .inr ⟨name, h⟩
   | state _ => exact h
@@ -306,6 +306,7 @@ structure Known (o : LevelSite P) (n : Machine P) (st : Strand P) : Prop where
   look : n.strand? o.site.starter.id = some st
   redirect : st.reach.redirect = o.site.starter.reach.redirect
   own : ∀ z ∈ o.ids, ∀ x, n.strand? z = some x → ∀ a ∈ x.activations, z <+: a.1
+  stored : ∀ x ∈ joinedParts n.store (ended o n) 0 o.site.cells, x ∈ o.parts
 
 theorem Known.region_own (k : Known o n st) {z : Strand P} (hz : z ∈ (o.split n).2) {x : Root}
     (h : ownRoot z x = true) : o.region x := by
@@ -319,16 +320,16 @@ theorem Known.region_own (k : Known o n st) {z : Strand P} (hz : z ∈ (o.split 
 theorem filled_other {z : Strand P} {s : Store} {x : Root} (h : ¬ o.region x) :
     (filled o z s).root? x = s.root? x := by
   apply fold_other
-  rintro s ⟨i, cl⟩ hc
+  intro s x hx
   refine putAt_other _ _ fun e => h ?_
   rw [e]
-  exact region_targets ⟨cl, (List.of_mem_zip hc).2, rfl⟩
+  exact region_targets ⟨x, hx, rfl⟩
 
 theorem filled_same {z : Strand P} {s t : Store} (same : SameOn o.region s t) :
     SameOn o.region (filled o z s) (filled o z t) := by
   apply fold_same _ _ _ same
-  rintro s t ⟨i, cl⟩ hc same
-  exact putAt_same same _ (region_targets ⟨cl, (List.of_mem_zip hc).2, rfl⟩)
+  intro s t x hx same
+  exact putAt_same same _ (region_targets ⟨x, hx, rfl⟩)
 
 theorem placed_acts (o : LevelSite P) (s : Store) (l : List (Strand P)) : (placed o s l).acts = s.acts := by
   cases l with
@@ -371,7 +372,7 @@ theorem Known.reduced_other (k : Known o n st) (red : o.reduced n = some r) :
   · rw [dropped_other fun a ha name e => ?_, change.roots x ?_]
     · rintro ⟨cl, hc, e⟩
       rw [k.redirect] at e
-      exact hx (by rw [e]; exact region_targets ⟨cl, hc, rfl⟩)
+      exact hx (by rw [e]; exact region_targets ⟨cl, k.stored cl hc, rfl⟩)
     · obtain ⟨z, hz, rfl⟩ := ended_mem ha
       exact hx (by rw [e]; exact region_member hz (List.prefix_refl _) _)
   · rw [StrandOrigins.mem_dropAll, change.acts]
@@ -387,6 +388,16 @@ theorem same_region {s t : Store} (roots : ∀ x, o.region x → t.root? x = s.r
     (acts : ∀ a, o.actRegion a → (a ∈ t.acts ↔ a ∈ s.acts)) : SameOn o.region s t :=
   ⟨roots, fun a _ h => acts a h⟩
 
+/-- The parts that members that completed left something for are the same in
+two machines that hold the same at the site. -/
+theorem stored_same (same : o.SameAt n n') : joinedParts n'.store (ended o n') 0 o.site.cells =
+    joinedParts n.store (ended o n) 0 o.site.cells := by
+  have ends : ended o n' = ended o n := by unfold ended; rw [split_same same.members]
+  rw [ends]
+  refine joinedParts_congr (fun a ha i => ?_) _ _
+  obtain ⟨z, hz, rfl⟩ := ended_mem ha
+  exact FrameStep.get?_of_root (same.roots _ (region_member hz (List.prefix_refl _) _))
+
 /-- The reductions read the region alone. -/
 theorem Known.reduced_same (k : Known o n st) (same : o.SameAt n n') (red : o.reduced n = some r) :
     ∃ r', o.reduced n' = some r' ∧ SameOn o.region r.store r'.store ∧ r'.strands = n'.strands := by
@@ -395,7 +406,7 @@ theorem Known.reduced_same (k : Known o n st) (same : o.SameAt n n') (red : o.re
   have split := split_same same.members
   have ends : ended o n' = ended o n := by unfold ended; rw [split]
   obtain ⟨q', cells', keep⟩ := same_cells (y' := st.id) (same_region same.roots same.acts)
-    (fun cl hc => by rw [k.redirect]; exact region_targets ⟨cl, hc, rfl⟩)
+    (fun cl hc => by rw [k.redirect]; exact region_targets ⟨cl, k.stored cl hc, rfl⟩)
     (fun a ha j => by
       obtain ⟨z, hz, rfl⟩ := ended_mem ha
       exact region_member hz (List.prefix_refl _) _) cells
@@ -585,7 +596,7 @@ theorem launch_open (occ : b.Occurs c env n) : b.before.ended = none ∧ b.start
       obtain ⟨rfl, rfl⟩ := List.cons.inj (frames.symm.trans frames')
       rw [row] at row'
       cases row'
-      rcases how with ⟨_, _, _, eq⟩ | ⟨_, _, _, eq⟩ <;> cases eq
+      rcases how with ⟨_, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ <;> cases eq
 
 /-- The interval from a launch to a machine of the execution with the
 strands of its last one. -/
@@ -647,9 +658,7 @@ theorem activations_under (sound : Lineage.Sound u x) : ∀ a ∈ x.activations,
 theorem known (all : Everywhere (P := P) c env J T) (reach : Reaches c env (Machine.start c) n)
     (site : o.Open c env T n) : ∃ st, Known o n st := by
   obtain ⟨st, look, _⟩ := site.waiting
-  refine ⟨st, look, ?_, ?_⟩
-  · rw [Lineage.reachRedirect, Lineage.reachRedirect]
-    exact redirect_kept all site.launch look
+  refine ⟨st, look, by rw [site.reach st look], ?_, site.stored⟩
   · intro z _ x hx a ha
     obtain ⟨u, path, running, stands⟩ := before_end (.refl _) reach rfl
     have now : u.strand? z = some x := (stands.look _).trans hx
@@ -669,6 +678,43 @@ structure Waiter (L : Nat) (o : LevelSite P) (u : Machine P) (st : Strand P) : P
   redirect : st.reach.redirect = o.site.starter.reach.redirect
   members : ∀ w ∈ o.ids, ∃ i, w = st.origin ++ [i]
   present : ∀ w ∈ o.ids, ∃ x, u.strand? w = some x ∧ x.member = true
+  inside : ∀ x ∈ o.parts, x.In o.site.cells
+  cell_root : ∀ x ∈ o.parts, (∃ act name, (o.site.starter.reached x.cell).root = .binding act name) ∨
+    ∃ i, (o.site.starter.reached x.cell).root = .state i ∧ i ∈ st.reach.holding
+
+theorem write_root {a : Access} {s : Store} {hs : List ObjId} (write : a.kind = .write) (claim : a.claim = false)
+    (ok : a.defined s hs = true) :
+    (∃ act name, a.place.root = .binding act name) ∨ ∃ i, a.place.root = .state i ∧ i ∈ hs := by
+  have admitted := (Bool.and_eq_true_iff.mp ok).2
+  unfold Access.admitted at admitted
+  cases root : a.place.root with
+  | binding act name => exact .inl ⟨act, name, rfl⟩
+  | state i =>
+    rw [root] at admitted
+    exact .inr ⟨i, rfl, List.contains_iff_mem.mp admitted⟩
+  | constant _ => rw [root] at admitted; simp [write] at admitted
+  | frozen _ => rw [root] at admitted; simp [write] at admitted
+  | word _ => rw [root] at admitted; simp [write, claim] at admitted
+
+/-- A part a site is compared at is in a binding, or in the state of an object
+the starter reaches. -/
+theorem target_root (all : Everywhere (P := P) c env J T) (occ : b.Occurs c env n) {x : CellPart}
+    (used : b.Uses c env x) : (∃ act name, (b.starter.reached x.cell).root = .binding act name) ∨
+      ∃ i, (b.starter.reached x.cell).root = .state i ∧ i ∈ b.starter.reach.holding := by
+  obtain ⟨u, path, _, _, occ', _⟩ := since_launch all occ
+  obtain ⟨_, _, facts⟩ := all u (Lineage.append (Lineage.append occ.1
+    (.step _ _ _ (.strand b.starter.id) occ.2.2.2.2.2.2.2.1 (.refl _))) path)
+  have target := ((facts.sites b occ').1.2 x used).2
+    { kind := .write, place := x.cell.redirectBy b.starter.reach.redirect }
+    (by unfold CellPart.reductionAccesses; dsimp only; cases x.family <;> simp)
+  rcases write_root rfl rfl target.2.1 with found | ⟨i, root, held⟩
+  · exact .inl found
+  · refine .inr ⟨i, root, ?_⟩
+    have held : i ∈ b.starter.reach.writeHolding := held
+    unfold StrandReach.writeHolding at held
+    split at held
+    · cases held
+    · exact List.mem_of_mem_take held
 
 theorem waiter (all : Everywhere (P := P) c env J T) (reach : Reaches c env (Machine.start c) u)
     (live : u.ended = none) (stands : Stands u n) {L : Nat} (level : o.site.frame.origin.length = L)
@@ -679,15 +725,14 @@ theorem waiter (all : Everywhere (P := P) c env J T) (reach : Reaches c env (Mac
   have shape : st.frames = o.site.frame :: fs := frames.trans top
   have origin : st.origin = o.site.frame.origin := by simp only [Strand.origin, shape]
   have now : u.strand? st.id = some st := by rw [id]; exact (stands.look _).trans look
-  refine ⟨st, id, now, ?_, idle, mode, by rw [origin]; exact level, ?_, ?_, ?_⟩
+  refine ⟨st, id, now, ?_, idle, mode, by rw [origin]; exact level, by rw [site.reach st look], ?_, ?_,
+    fun x hx => (site.used x hx).1, fun x hx => ?_⟩
   · cases done : st.completed with
     | false => rfl
     | true =>
       have none := ((all.state reach live).get now).finished done
       rw [shape] at none
       cases none
-  · rw [Lineage.reachRedirect, Lineage.reachRedirect]
-    exact redirect_kept all site.launch look
   · intro w hw
     obtain ⟨k, starts⟩ := (site.children w).mp hw
     exact ⟨_, by rw [origin, ← starts.1]; exact starts.2.2.2.2.1⟩
@@ -695,6 +740,8 @@ theorem waiter (all : Everywhere (P := P) c env J T) (reach : Reaches c env (Mac
     obtain ⟨x, hx⟩ := site.ordered.2 w hw
     obtain ⟨k, starts⟩ := (site.children w).mp hw
     exact ⟨x, (stands.look _).trans hx, site_member all site.launch starts hx⟩
+  · rw [site.reach st look]
+    exact target_root all site.launch (site.used x hx)
 
 /-- Strands neither of which is under the other and which the same contexts
 enclose run for different members of one site. -/
@@ -809,49 +856,6 @@ theorem holder (h : Lineage.State c env u u) (gx : u.strand? x.id = some x) (lx 
       rw [member] at ctx
       cases ctx
 
-theorem write_root {a : Access} {s : Store} {hs : List ObjId} (write : a.kind = .write) (claim : a.claim = false)
-    (ok : a.defined s hs = true) :
-    (∃ act name, a.place.root = .binding act name) ∨ ∃ i, a.place.root = .state i ∧ i ∈ hs := by
-  have admitted := (Bool.and_eq_true_iff.mp ok).2
-  unfold Access.admitted at admitted
-  cases root : a.place.root with
-  | binding act name => exact .inl ⟨act, name, rfl⟩
-  | state i =>
-    rw [root] at admitted
-    exact .inr ⟨i, rfl, List.contains_iff_mem.mp admitted⟩
-  | constant _ => rw [root] at admitted; simp [write] at admitted
-  | frozen _ => rw [root] at admitted; simp [write] at admitted
-  | word _ => rw [root] at admitted; simp [write, claim] at admitted
-
-/-- A cell a waiting starter reaches is in a binding, or in the state of an
-object it reaches. -/
-theorem Waiter.cell_root (all : Everywhere (P := P) c env J T) (reach : Reaches c env (Machine.start c) u)
-    (live : u.ended = none) {L : Nat} (w : Waiter L o u st) {cl : Cell} (hc : cl ∈ o.site.cells) :
-    (∃ act name, (o.site.starter.reached cl.cell).root = .binding act name) ∨
-      ∃ i, (o.site.starter.reached cl.cell).root = .state i ∧ i ∈ st.reach.holding := by
-  obtain ⟨_, _, facts⟩ := all u reach
-  rcases (SerialJoins.source facts live st.id st w.look _ _ _ w.mode).2 with ⟨none, _⟩ |
-    ⟨b, occ, _, cells, _, _, same⟩
-  · rw [none] at hc
-    cases hc
-  · have target := ((facts.sites b occ).1.2 cl (by rw [cells]; exact hc)).2
-      { kind := .write, place := cl.cell.redirectBy b.starter.reach.redirect }
-      (by unfold Cell.reductionAccesses; dsimp only; cases cl.family <;> simp)
-    have defined := target.2.1
-    have place : o.site.starter.reached cl.cell = cl.cell.redirectBy b.starter.reach.redirect := by
-      show cl.cell.redirectBy o.site.starter.reach.redirect = _
-      rw [← w.redirect, same]
-    rw [place]
-    rcases write_root rfl rfl defined with found | ⟨i, root, held⟩
-    · exact .inl found
-    · refine .inr ⟨i, root, ?_⟩
-      have held : i ∈ b.starter.reach.writeHolding := held
-      unfold StrandReach.writeHolding at held
-      rw [same]
-      split at held
-      · cases held
-      · exact held
-
 /-- Every activation of a site's region is on its starter's side of each
 context. -/
 theorem Waiter.side (h : Lineage.State c env u u) (ord : Ordinary.State u u) {L : Nat} (w : Waiter L o u st)
@@ -882,7 +886,9 @@ theorem Waiter.side (h : Lineage.State c env u u) (ord : Ordinary.State u u) {L 
         rw [member] at free
         cases free
   · have ok := ord.strands st (List.mem_of_find?_eq_some w.look)
-    have cell := ok.copies.redirect ((ok.joining _ _ _ w.mode).2.1 cl hc)
+    obtain ⟨c, mem, _, part⟩ := (w.inside cl hc).mem
+    have cell := ok.copies.redirect (Ordinary.Local.part (c := c.places)
+      ((ok.joining _ _ _ w.mode).2.1 c mem) part)
     exact cell a name (by
       show (cl.cell.redirectBy st.reach.redirect).root = _
       rw [w.redirect]
@@ -899,11 +905,11 @@ theorem regions_apart (all : Everywhere (P := P) c env J T) (reach : Reaches c e
   have acts : ∀ a, o.actRegion a → ¬ p.actRegion a := fun a left right =>
     apart ((w.side h ord ctx left).trans (v.side h ord ctx right).symm)
   refine ⟨fun r left right => ?_, acts⟩
-  have cells : o.site.targets r → p.site.targets r → (∀ a name, r ≠ .binding a name) → False := by
+  have cells : o.targets r → p.targets r → (∀ a name, r ≠ .binding a name) → False := by
     rintro ⟨cl, hc, root⟩ ⟨cl', hc', root'⟩ free
-    rcases w.cell_root all reach live hc with ⟨a, name, eq⟩ | ⟨i, eq, held⟩
+    rcases w.cell_root cl hc with ⟨a, name, eq⟩ | ⟨i, eq, held⟩
     · exact free a name (root.symm.trans eq)
-    rcases v.cell_root all reach live hc' with ⟨a, name, eq'⟩ | ⟨j, eq', held'⟩
+    rcases v.cell_root cl' hc' with ⟨a, name, eq'⟩ | ⟨j, eq', held'⟩
     · exact free a name (root'.symm.trans eq')
     have ij : i = j := by
       have e := (eq.symm.trans root).trans (root'.symm.trans eq')
@@ -1102,5 +1108,22 @@ theorem relatedByRegion : RelatedByRegion := by
         exact (strandAt o ho r low _).mpr same
       · have off : ∀ o ∈ os, o.site.starter.id ≠ s := fun o ho e => here ⟨o, ho, e⟩
         exact (strandOff s off _).mpr (h.strands s hs off)
+
+namespace SerialSites
+
+section
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+  {m n : Machine P}
+
+/-- The sites `LevelRelated` gives, with the relation read site by site. -/
+theorem sites_of (above : LevelAbove c env J T L n) (related : LevelRelated c env T L m n)
+    (ps : List Place) : ∃ os, n.LevelSites c env T L os ∧ m.LevelAt L n os ∧ ∀ o ∈ os, o.Holds c env ps := by
+  obtain ⟨_, os, distinct, opens, cover, defined, together, held⟩ := related ps
+  have sites : n.LevelSites c env T L os := ⟨distinct, fun o ho => ⟨(opens o ho).1, (opens o ho).2⟩, cover⟩
+  exact ⟨os, sites, (relatedByRegion C P Q c env J T L m n os above sites).mp ⟨defined, together⟩, held⟩
+
+end
+
+end SerialSites
 
 end Kernel

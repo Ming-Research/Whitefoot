@@ -14,7 +14,7 @@ pub(super) const RECURSIVE_EFFECTS: &[RepairPair] = &[
   Branch(zero: Frozen<Node>, one: Frozen<Node>);
 }
 
-fn map_lookup_at(root: &Frozen<Node>, key: u64, mask: u64) -> result: Option<u8> reads(root.inner.Leaf.key), reads(root.inner.Leaf.byte) {
+fn map_lookup_at(root: &Frozen<Node>, key: u64, mask: u64) -> result: Option<u8> reads(root.inner.Leaf.byte), reads(root.inner.Leaf.key) {
   match &root^.inner {
     Empty() => {
       return None<u8>();
@@ -120,7 +120,7 @@ fn main() -> status: std::process::ExitStatus pure {
   Branch(zero: Box<Node>, one: Box<Node>);
 }
 
-fn map_lookup_at(root: &Box<Node>, key: u64, mask: u64) -> result: Option<u8> reads(root.inner.Leaf.key), reads(root.inner.Leaf.byte) {
+fn map_lookup_at(root: &Box<Node>, key: u64, mask: u64) -> result: Option<u8> reads(root.inner.Leaf.byte), reads(root.inner.Leaf.key) {
   match &root^.inner {
     Empty() => {
       return None<u8>();
@@ -692,7 +692,7 @@ fn recursive_repairs_are_exact_substitutions_and_acyclic_text_is_unchanged() {
             rejected.replacen("reads(first.inner.Leaf.byte)", row, 1)
         } else {
             rejected.replacen(
-                "reads(root.inner.Leaf.key), reads(root.inner.Leaf.byte)",
+                "reads(root.inner.Leaf.byte), reads(root.inner.Leaf.key)",
                 row,
                 1,
             )

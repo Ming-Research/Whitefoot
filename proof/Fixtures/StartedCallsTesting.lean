@@ -6,10 +6,10 @@ import Fixtures.StartedCalls
 `StartedCalls.lean` checks starts that stand in a function's own block. Here
 they stand in arms, loops and value initializers, take literals, moved values
 and other starts' results, and follow joins of each kind. What each check has
-to find is read off the draft: REL-3's requirement row (each requirement on
+to find is read off the specification: REL-3's requirement row (each requirement on
 its own, in written order, in the state before the call's transfer), WAIT-3's
 join sites, CALL-6 and STATE-2, STATE-5. A case named after a conformance case
-of the active specification takes its situation from there.
+of the specification takes its situation from there.
 
 REL-3's row does not tell a started call from an ordinary one, so a case that
 waits for no join (`alike`) has to give the same findings with `spawn` left

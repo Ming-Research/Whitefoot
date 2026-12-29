@@ -106,7 +106,7 @@ def inBlock : String → Option Place := placesAt atEntry entered act referentBi
 /-! ## A reference to a run -/
 
 /-- The run of the elements `y` and `cell`, in that order, taken of `cell`. -/
-def pieces : Held := .range cell [Place.binding act "y", cell] []
+def pieces : Held := .range cell.run [Place.binding act "y", cell] []
 
 /-- `live` where `x` holds the run, and `y` holds 0. -/
 def ofRun : Store :=
@@ -118,10 +118,10 @@ def contents : Owned := .agg false 0 (Parts.ofList [some (.int 64 false 0), some
 -- The referent root holds the elements, not what the run is taken of.
 #guard rootHeld ofRun act "x^" == some (.owned contents)
 #guard entryBaseOf ofRun act [] ["x"] (entryVerName (referentName "x")) == some contents
--- The parameter's value at entry is the run it held, under the name the entry
--- state gives it; a reference to one place has none.
+-- The parameter's value at entry is the reference it held, under the name the
+-- entry state gives it.
 #guard entryRunOf ofRun act ["x"] "&x" == some pieces
 #guard entryRunOf ofRun act ["x"] "x" == none
-#guard entryRunOf live act ["x"] "&x" == none
+#guard entryRunOf live act ["x"] "&x" == live.get? (Place.binding act "x")
 
 end RootPlacesFixture

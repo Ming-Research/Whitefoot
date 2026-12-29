@@ -384,10 +384,11 @@ theorem readInto_node {cur J : State σ} {name r jv j : String} {ins : List Stri
         | _ => false).map (·.name) with
       | some x => (cur.alias name x).addTypeFacts name x ty'
       | none => cur.addValue name (.read jv p) ty' := by
-    unfold State.readVer
+    rw [Growing.readVer_eq, hcan, htyv, Option.bind_some, hty]
     dsimp only
-    rw [hcan, htyv, hnode]
-    simp only [Option.bind_some, hty]
+    rw [Growing.olderRead_stop hnode (fun _ _ _ h => by cases h) (fun _ _ _ _ h => by cases h)]
+    unfold State.olderAt
+    rw [hnode]
     cases p <;> rfl
   rw [hrv]
   cases hf : cur.nodes.find? fun m => match m.kind with

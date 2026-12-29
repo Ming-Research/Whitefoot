@@ -110,8 +110,9 @@ def borrowedRun (e : Tree) : Option RunBorrow :=
   | [.node "atom" [.node "borrow_expr" [_, p]]] => runBorrow? p
   | _ => none
 
-/-- The run a place's steps form before its last step, one a later subscript
-or a length goes on from, as a place of its own (`placeActs`, `measureActs`). -/
+/-- The run a place's first range step forms, one a later subscript, a length
+or a second run goes on from, as a place of its own (`placeActs`,
+`measureActs`). -/
 def runWithin? (p : Tree) : Option Tree :=
   ((List.range p.kids.length).find? fun k => (p.kids[k]?).any fun s => hasNode s.kids "range_tail").map fun k =>
     Tree.node p.prod (p.kids.take (k + 1))
@@ -153,8 +154,8 @@ binding's referent, and its path below. It is none by the place's form alone,
 where `placeActs` gives the place no acts, so that a point that evaluates it
 has no edge, which acceptance refuses (`incompleteFlow`): its base is no
 binding in scope, or a step below selects no one part, is a referent step
-below another step, or is of no known form. A place that ends in a range is
-borrowed as a run, of which `TypesRead.runs` speaks. -/
+below another step, or is of no known form. A place with a range step is none
+here too, and `afterRunTy` reads it. -/
 def placeParts (f : SourceFn) (pos : SPos) (p : Tree) : Option (String × Bool × SPath) :=
   match p.kids with
   | .node "pbase" [.leaf x] :: steps => do
@@ -231,11 +232,33 @@ def startTy (base : Option σ.Ty) (held : Bool) : Option σ.Ty := if held then b
 def reachedTy (pageTy : σ.Ty → Option σ.Ty) (base : Option σ.Ty) (held : Bool) (path : SPath) : Option σ.Ty :=
   (startTy base held).bind fun t => reachedPath pageTy t path
 
+/-- The type of a place with a range step: what the steps after its first one
+reach from the run that step forms, the referent of the run's borrow [OP-4,
+REF-4], and the run itself where the place ends there, as the base of a second
+run does. `typedTrees` lists the borrow, and `TypesRead.runs` ties its
+elements to those of the place the run is taken of. It is none by the place's
+form where the run's base is no place `placeParts` reads, or a later step is a
+second range or of no known form: `placeActs` gives such a place no acts, and
+a borrow that ends in a second range is a run, typed as one. -/
+def afterRunTy (sp : SourceStateParams σ) (pageTy : σ.Ty → Option σ.Ty) (f : SourceFn) (pos : SPos) (p : Tree) :
+    Option (Option σ.Ty) := do
+  let formed ← runWithin? p
+  let run ← runBorrow? formed
+  let _ ← placeParts f pos run.base
+  let rest := p.kids.drop formed.kids.length
+  if rest.any selectsMany then none
+  else
+    let path ← wildPath rest
+    return reachedTy pageTy (sp.exprTy f pos (borrowOf formed)) true path
+
 /-- The type of a place at a position, `rootTy` giving each binding's, where
-its form fixes one: what its path reaches, which is none where the setting
-does not know a step. -/
-def selectedTy (rootTy : String → Option σ.Ty) (pageTy : σ.Ty → Option σ.Ty) (f : SourceFn) (pos : SPos) (p : Tree) : Option (Option σ.Ty) :=
-  (placeParts f pos p).map fun (b, held, path) => reachedTy pageTy (rootTy b) held path
+its form fixes one: what its path reaches from its base, or from the run it
+goes on from, which is none where the setting does not know a step. -/
+def selectedTy (sp : SourceStateParams σ) (rootTy : String → Option σ.Ty) (pageTy : σ.Ty → Option σ.Ty) (f : SourceFn)
+    (pos : SPos) (p : Tree) : Option (Option σ.Ty) :=
+  match placeParts f pos p with
+  | some (b, held, path) => some (reachedTy pageTy (rootTy b) held path)
+  | none => afterRunTy sp pageTy f pos p
 
 /-- The place an expression borrows, where it borrows no run. -/
 def borrowedOutright (e : Tree) : Option Tree :=
@@ -243,11 +266,26 @@ def borrowedOutright (e : Tree) : Option Tree :=
   | [.node "atom" [.node "borrow_expr" [_, p]]] => if (runBorrow? p).isSome then none else some p
   | _ => none
 
-/-- The function a call names, as a call reads it: of the source or one a
-declaration names. -/
-def calledDecl (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (call : Tree) : Option (DeclaredFn σ) :=
+/-- The operands an expression takes the values of: an operation row's or a truth
+row's, a construction's fields, and the endpoints of the run it borrows. -/
+def valueOperands (prm : RowParams) (src : Source) (e : Tree) : List Tree :=
+  match e.kids with
+  | [a, .node "infix_tail" [_, b]] => [a, b]
+  | [.node "truth_apply" (_ :: rest)] => rest.filter (·.prod == "atom")
+  | [.node "call" ck] =>
+    match resolveCall prm src (.node "call" ck) with
+    | .operation _ | .construction _ _ => (callArgs ck).map (·.2)
+    | _ => []
+  | _ => ((borrowedRun e).map fun run => [run.lo, run.hi]).getD []
+
+/-- The function a call in the function `caller` names, as a call reads it: of
+the source, one a declaration names, or the instance of a library or host
+function. -/
+def calledDecl (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (caller : String) (call : Tree) :
+    Option (DeclaredFn σ) :=
   match resolveCall prm src call with
   | .function g | .operation g => sp.declared g
+  | .external _ => (instanceAt prm caller call).bind fun t => sp.declared t.name
   | _ => none
 
 /-- The type the source fixes of an expression at a position, `rootTy` giving
@@ -255,7 +293,7 @@ each binding's and `pageTy` a page's: a comparison's and a truth row's is `Bool`
 row's its left operand's [OP-17]; a call's its callee's declared result
 [CALL-6]; an exchange's `unit`; a literal's its spelling's; a measure's `u64`
 [OP-15]; and any other place's what it reaches (`selectedTy`), a page count
-that the rows give no reading of among them.
+that the rows give no reading of and an element of a run among them.
 
 The outer option is none where the form fixes no type, and the inner one
 where it fixes one that the reading does not give, which `TypesRead` refuses.
@@ -264,7 +302,7 @@ construction, an object's creation and the call of a row no declaration
 names, of which `TypesRead.runs`, `.borrows`, `.constructions`, `.objects` and
 `.rows` speak; and those the symbolic code gives no acts, so that acceptance
 refuses the point: a call of a function with no declaration or of nothing
-known, a word that is no literal, and a place `placeParts` does not read. -/
+known, a word that is no literal, and a place `selectedTy` does not read. -/
 def fixedType (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rootTy : String → Option σ.Ty)
     (pageTy : σ.Ty → Option σ.Ty) (f : SourceFn) (pos : SPos) (e : Tree) : Option (Option σ.Ty) :=
   match e.kids with
@@ -273,14 +311,14 @@ def fixedType (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (root
   | [.node "call" ck] =>
     match resolveCall prm src (.node "call" ck) with
     | .exchange => some (sp.litTy .unit)
-    | _ => (calledDecl prm sp src (.node "call" ck)).map fun d => some d.resultTy
+    | _ => (calledDecl prm sp src f.name (.node "call" ck)).map fun d => some d.resultTy
   | [.node "atom" [.leaf t]] =>
     match literalValue t with
     | .ok v => some (sp.litTy v)
     | .error _ => none
-  | [.node "atom" [.leaf _, p]] => selectedTy rootTy pageTy f pos p
+  | [.node "atom" [.leaf _, p]] => selectedTy sp rootTy pageTy f pos p
   | [.node "atom" [p]] =>
-    if (measured? prm src p).isSome then some (some (σ.int 64 false)) else selectedTy rootTy pageTy f pos p
+    if (measured? prm src p).isSome then some (some (σ.int 64 false)) else selectedTy sp rootTy pageTy f pos p
   | _ => none
 
 /-- The bindings a statement introduces, each with the type its form gives
@@ -292,7 +330,7 @@ or a reference to it where the match selects through one [OWN-13]. A type
 that is none here is one the reading does not give, which `TypesRead`
 refuses. The statements left out bind nothing here: a `let` whose initializer
 is a conditional or a `match` has its type from each delivery, and a result
-list of no function of the source has no edge. -/
+list whose callee gives no names for its results has no edge (`listResults`). -/
 def introduced (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pos : SPos) (s0 : Tree) :
     List (String × Option σ.Ty) :=
   let s := s0.stmt
@@ -308,8 +346,8 @@ def introduced (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f :
       | none, none =>
         match s.kids.find? (·.prod == "call"), s.kids.find? (·.prod == "place") with
         | some call, _ =>
-          match callOf prm src (atomExpr call) with
-          | some (g, _) => (g.results.zip names).map fun (r, x) =>
+          match listResults prm sp src f.name (atomExpr call) with
+          | some rs => (rs.zip names).map fun (r, x) =>
               (binderName x pos, fieldTyOf (sp.exprTy f pos (atomExpr call)) r)
           | none => []
         | none, some p =>
@@ -363,13 +401,14 @@ def conditionOf (pos : SPos) (s : Tree) : Option (SPos × Tree) :=
 
 /-- Where a value is passed on, the type of where it goes, and its own: a
 returned value's the declared result, or the field of its result [REL-6];
-an argument's the parameter's [CALL-6]; an assigned value's its target's
+an argument's the parameter's, by its name, or by its place where the callee is a
+library or host function [CALL-6]; an assigned value's its target's
 [TYPE-5]; a counted loop's endpoints' that of the 1 its update adds
 [GRAM-13]; and a condition's `Bool` (`conditionOf`). A type of where it goes that is none asks nothing: of an undeclared
 function's result, which acceptance refuses at the function's end
 (`exitRejections`); of an argument for no parameter, or a loop with no type
 for its 1, which has no edge; and of an assigned place with none, whose
-statement has none either (`placeParts`). -/
+statement has none either (`selectedTy`). -/
 def passedEquations (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :
     List (Option σ.Ty × Option σ.Ty) :=
   let result := (sp.declared f.name).map (·.resultTy)
@@ -393,8 +432,12 @@ def passedEquations (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
   (typedExprs f).flatMap fun (pos, e) =>
     match e.kids with
     | [.node "call" ck] =>
-      match calledDecl prm sp src (.node "call" ck) with
-      | some d => ((callArgs ck).zip d.params).map fun ((n, a), p) => (d.ctx.params.lookup (n.getD p), operandTy sp f pos a)
+      match calledDecl prm sp src f.name (.node "call" ck) with
+      | some d => ((callArgs ck).zip d.params).map fun ((n, a), p) =>
+          let x := match resolveCall prm src (.node "call" ck) with
+            | .external _ => p
+            | _ => n.getD p
+          (d.ctx.params.lookup x, operandTy sp f pos a)
       | none => []
     | _ => []
 
@@ -524,15 +567,14 @@ theorem TypesRead.parameter_place {src : Source} {prm : RowParams} {sp : SourceS
       some (reachedTy pageTy (some ty) held path) := by
     have read : fixedType prm sp src rootTy pageTy f pos (placeExpr (.node "place" ks)) =
         if (measured? prm src (.node "place" ks)).isSome then some (some (σ.int 64 false))
-        else selectedTy rootTy pageTy f pos (.node "place" ks) := by
+        else selectedTy sp rootTy pageTy f pos (.node "place" ks) := by
       first
         | rfl
         | simp [fixedType, placeExpr, Tree.kids]
     rw [read, hm]
-    show selectedTy rootTy pageTy f pos (.node "place" ks) = _
+    show selectedTy sp rootTy pageTy f pos (.node "place" ks) = _
     unfold selectedTy
     rw [hp, ← root]
-    rfl
   have mem : (reachedTy pageTy (some ty) held path, sp.exprTy f pos (placeExpr (.node "place" ks))) ∈
       typeEquations prm sp src f rootTy pageTy := by
     unfold typeEquations
