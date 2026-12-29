@@ -34,6 +34,19 @@ theorem valueMeasures_mem {r : Rel} {y m : String} (h : (y, m) ∈ r.valueMeasur
     exact ht
   · cases h
 
+theorem link_source {link : MeasureLink} {x y : String} {r : Rel} {p : String × String}
+    (mem : r ∈ link.relations (.name x) (.name y)) (read : p ∈ r.valueMeasures) : p.1 = x := by
+  cases link with
+  | none => cases mem
+  | capacity =>
+    obtain rfl := List.mem_singleton.mp mem
+    change p ∈ [(x, "cap")] at read
+    rw [List.mem_singleton.mp read]
+  | pages =>
+    simp only [MeasureLink.relations, List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl | rfl <;> change p ∈ [(x, "len")] at read <;>
+      rw [List.mem_singleton.mp read]
+
 /-- A measure of a value that a fact with no condition reads. -/
 def PlainlyRead (st : State σ) (p : String × String) : Prop :=
   ∃ f ∈ st.facts, f.plain = true ∧ ∃ r, f.stated = .rel r ∧ p ∈ r.valueMeasures
@@ -268,13 +281,11 @@ theorem measureRead_more (hl : StateLaws σ) {st : State σ} (w : WF st) {y m : 
     · rw [type_no_measure h] at read
       cases read
     cases eq
-    have source : T.termOf (st.canon y) = .name y ∨ ∃ b s z, T.termOf (st.canon y) = .lit b s z := by
-      unfold State.termOf
-      rw [hcy, sp.canon, hcy]
-      split
-      · exact .inr ⟨_, _, _, rfl⟩
-      · exact .inl rfl
-    have same := src ty m y k _ source r hm' x u read
+    rw [hcy] at hm'
+    have same : x = y := by
+      rcases List.mem_append.mp (show r ∈ σ.fullMeasureFacts ty m (.name y) (.name k) from hm') with lit | link
+      · exact src ty m y k _ (.inl rfl) r lit x u read
+      · exact link_source link read
     exact typedOfEarlier w rd.wf rd.quiet ht hr ha (name.trans same) hc
   refine kept_covers w.wellFormed rd.wf.wellFormed rd.quiet.adds.nodes sp.kept (fun f hf => ?_) hc
   rcases sp.facts f hf with h | ⟨ty, hty, h⟩
@@ -300,7 +311,14 @@ theorem measureRead_more (hl : StateLaws σ) {st : State σ} (w : WF st) {y m : 
   rw [hcy, ← hname] at hmade
   rw [← hname] at h
   have hck := measureNode_content rd.wf hmade htyT hcT hz hrange
-  exact measure_facts_true hl rd.wf.wellFormed a hnT hk htyT hmade (by rw [hck]; rfl) h
+  have present : (contentIn (evalAll σ v T) k).isSome = true := by rw [hck]; rfl
+  rcases h with type | ⟨rel, mem, stated, source⟩
+  · exact typeFact_true hl rd.wf.wellFormed a hmade rfl present type
+  refine linked_facts_true hl rd.wf.wellFormed a hnT hk htyT hmade present ?_ mem stated source
+  intro other content
+  rw [hcT] at content
+  cases content
+  exact htc
 
 theorem measuresRead_more (hl : StateLaws σ) : ∀ (n : Nat) (todo : List (String × String)) (st : State σ), WF st →
     (∀ p ∈ todo, PlainlyRead st p) → ReadMore st (st.measuresRead n todo)
