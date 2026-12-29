@@ -196,6 +196,26 @@ theorem took_lookup (j : String) (i : Nat) (x : String) : ∀ took : List (Strin
     · exact mapped took same
     · exact added took same
 
+/-- Replay in a valuation agrees with every lookup in the machine's
+record, also for a prefix ending at a read. -/
+def edgeValuation (before : String → Option Nat) (events : List EdgeEvent) : String → Option Nat :=
+  events.foldl (fun t event => match event with
+    | .choose j i => fun x => if x == j then some i else t x
+    | .read _ => t) before
+
+theorem recordEdge_lookup (events : List EdgeEvent) (taken : Choices) :
+    (fun x => (recordEdge taken events).lookup x) = edgeValuation (fun x => taken.lookup x) events := by
+  induction events generalizing taken with
+  | nil => rfl
+  | cons event rest ih =>
+    cases event with
+    | read => exact ih taken
+    | choose j i =>
+      change (fun x => (recordEdge (setTook taken j (some i)) rest).lookup x) =
+        edgeValuation (fun x => if x == j then some i else taken.lookup x) rest
+      rw [ih]
+      exact congrArg (fun t => edgeValuation t rest) (funext fun x => took_lookup j i x taken)
+
 /-- The record of an activation that arrives past a member's return took, at a
 join where it stands, the edge from the member's statement. -/
 theorem member_record {m : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -225,8 +245,7 @@ theorem member_record {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     rw [e, Option.bind_some, into_get_self _ w (stepArrivals_strands nd) mem, step_get_self, old]
     refine ⟨_, rfl, ?_⟩
     simp only [here]
-    generalize (R.symbolic src).joinOf (PointReading.statement arr.frame.point) = joined
-    cases joined <;> rfl
+    rfl
 
 end SiteSteps
 end DescribeProof

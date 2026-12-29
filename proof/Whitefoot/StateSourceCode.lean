@@ -1,3 +1,4 @@
+import Whitefoot.Arrivals
 import Whitefoot.StateSourceEdges
 import Whitefoot.StateSummaries
 
@@ -260,8 +261,8 @@ def SrcCode.arrive {σ : StateSetting} (c : SrcCode σ) (src dst : SourcePt) : L
   (c.arrivals.lookup (src, dst)).getD []
 
 /-- The name of the join at a machine point, where its state is a join. -/
-def SrcCode.joinOf {σ : StateSetting} (c : SrcCode σ) (p : SourcePt) : Option String :=
-  c.joins.lookup p
+def SrcCode.joinOf {σ : StateSetting} (c : SrcCode σ) : JoinMap SourcePt :=
+  { terminal := fun p => c.joins.lookup p }
 
 /-- A machine point's predecessors: the sources of the edges that reach it,
 a join's in its inputs' order. -/

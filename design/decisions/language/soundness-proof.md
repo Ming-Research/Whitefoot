@@ -8,6 +8,10 @@ The specification's soundness is evidenced by Lean 4 proofs over an executable m
 - rejected: an agent proposed a faithful model in Isabelle/HOL; the owner rejected it, because the model would run the conformance cases only through code generated in another language, and agents write Isabelle far less well than Lean.
 - rejected: an agent proposed an executable model tested with no proof, as the end state; the owner rejected it, because testing finds counterexamples but cannot show there are none.
 
+### decision lean-records-joins-in-edge-order
+The Lean model uses one ordered mapping of each machine edge to symbolic join inputs and local invariant reads. An arrival records the choices on the edge it took, and a read sees only the choices so far.
+- rejected: an agent proposed extra machine points at intermediate joins. The architect rejected them for the owner because they would change the step boundaries and require new evidence about scope exits and concurrent scheduling.
+
 ### decision soundness-proof-is-checked-in-the-same-work
 `proof.yml` gates each change to the specification or its model: every covered rule line is marked or listed with its hash, and every theorem uses only Lean's three standard axioms.
 - rejected: an agent proposed bringing the model and proofs up to date before each release; the owner rejected it, because a defect admitted by a changed rule would reach downstream pins before the proof saw it, and the catch-up is a separate cadence of its own.

@@ -390,7 +390,7 @@ premises. Proved in `StateProof/Described.lean`. -/
 def DescribedRunsCovered : Prop :=
   ∀ {C P P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [BEq P'] [PointReading P']
     (sym : C) (derives : State σ → Obligation → Bool)
-    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
+    (hist : Array Event → σ.History) (joinOf : JoinMap P') (preds : P' → List P') (opens : P' → List (String × String))
     (referent : String → Option String) (pointOf : P' → P) (own : P' → Prop),
     StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
     CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf own ms →
@@ -406,7 +406,7 @@ covered; this is of every join an execution reaches, whose inputs' cover
 def JoinBoundsAtArrivals : Prop :=
   ∀ {C P P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [BEq P'] [PointReading P']
     (sym : C) (derives : State σ → Obligation → Bool)
-    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P') (opens : P' → List (String × String))
+    (hist : Array Event → σ.History) (joinOf : JoinMap P') (preds : P' → List P') (opens : P' → List (String × String))
     (referent : String → Option String) (pointOf : P' → P) (own : P' → Prop),
     StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
     CodeFormed σ sym derives → ∀ ms, ArrivalsDescribedIn σ sym derives hist joinOf preds opens referent pointOf own ms →

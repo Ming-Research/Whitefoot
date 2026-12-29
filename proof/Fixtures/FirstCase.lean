@@ -319,7 +319,7 @@ def preheaderThenUpdate : List SourcePt := [sp "main" [1], sp "main" [1] 3]
 the start, under the fragment's state setting, whose history is `Unit`, with
 no root standing for a reference's referent. -/
 def firstArrivals (preds : SourcePt → List SourcePt) : List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
-  arrivalsOf Fixture.sourceStateSetting (fun _ => ()) headerJoin preds (fun _ => []) (fun _ => none) firstMachines
+  arrivalsOf Fixture.sourceStateSetting (fun _ => ()) { terminal := headerJoin } preds (fun _ => []) (fun _ => none) firstMachines
 
 /-- Whether two stores hold the same roots and activations. -/
 def sameStore (a b : Store) : Bool := a.roots == b.roots && a.acts == b.acts
@@ -358,13 +358,13 @@ def opensState (p : SourcePt) : List (String × String) :=
 from its start, under `referent`. -/
 def orderedArrivals (referent : String → Option String) :
     List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
-  arrivalsOf Fixture.sourceStateSetting (fun _ => ()) headerJoin (headerPreds preheaderThenUpdate) opensState referent
+  arrivalsOf Fixture.sourceStateSetting (fun _ => ()) { terminal := headerJoin } (headerPreds preheaderThenUpdate) opensState referent
     (fromStart newest)
 
 /-- What `readyArrivals` reads of the execution as `Execution` lists it, read
 from its start: each ready strand of each machine. -/
 def orderedReady : List (SourcePt × ArrivalAt Fixture.sourceStateSetting) :=
-  readyArrivals Fixture.sourceStateSetting (fun _ => ()) headerJoin (headerPreds preheaderThenUpdate)
+  readyArrivals Fixture.sourceStateSetting (fun _ => ()) { terminal := headerJoin } (headerPreds preheaderThenUpdate)
     (fun _ => []) (fun _ => none) (fromStart newest)
 
 -- Read from its start, the execution as `Execution` lists it has the

@@ -94,7 +94,7 @@ structure RecordWithin (act : ActId) (r : ArrivalRecord P) : Prop where
 /-- Every record of a list gives what its activation may read. -/
 def RecordsWithin (w : ArrivalState P) : Prop := ∀ s act r, w.get (s, act) = some r → RecordWithin act r
 
-variable [BEq P] [PointReading P] {joinOf : P → Option String} {preds : P → List P}
+variable [BEq P] [PointReading P] {joinOf : JoinMap P} {preds : P → List P}
   {opens : P → List (String × String)}
 
 theorem step_within {w : ArrivalState P} {m : Machine P} (ok : HoldsWithin m.store) (h : RecordsWithin w)
