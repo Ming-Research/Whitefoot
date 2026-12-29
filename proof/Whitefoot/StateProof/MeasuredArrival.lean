@@ -80,6 +80,60 @@ def ActValues (s : State σ) (acts : List (Act σ)) (a b : ArrivalAt σ)
   ∀ {row alive id}, AtFormals s v (ValueAt σ row alive a.store) → ActsSupport row id s acts a prior →
     AtFormals (s.applyAll acts) w (ValueAt σ row alive b.store)
 
+/-- Both constructors advance the same witness. A known value also
+constrains the next input and every prefix used to justify a later edit. -/
+private theorem afterAct {act : Act σ} {rest : List (Act σ)} {c : ArrivalAt σ}
+    {next : SValuation → Prop} (h : Measured t a prior v) (laws : StateLaws σ) (cells : SourceCells σ)
+    (ok : t.actsFormed (act :: rest) = true) (shape : ∀ x ∈ act :: rest, EdgeShape x)
+    (step : ∃ batch : List (String × Option Held), (∀ n ∈ t.nodes, batch.lookup n.name = none) ∧
+      ActTaken σ t (v.supply batch) a b act ∧
+      ∀ u, ActOutput t act (v.supply batch) u → next u)
+    (prepend : ∀ pre d inputs, ActsTaken σ (t.perform act) pre b d next inputs →
+      ActsTaken σ t (act :: pre) a d prior inputs)
+    (ih : ∀ {u}, Measured (t.perform act) b next u → (t.perform act).actsFormed rest = true →
+      (∀ x ∈ rest, EdgeShape x) → ∃ w, Measured ((t.perform act).applyAll rest) c out w ∧
+        ActInputs σ (t.perform act) rest b c u w ∧ ActValues (t.perform act) rest b c next u w) :
+    ∃ w, Measured (t.applyAll (act :: rest)) c out w ∧ ActInputs σ t (act :: rest) a c v w ∧
+      ActValues t (act :: rest) a c prior v w := by
+  simp only [State.actsFormed,Bool.and_eq_true] at ok
+  obtain ⟨batch,fresh,one,advanceInput⟩ := step
+  have cov := coversUnder_supply batch fresh h.covered
+  obtain ⟨u,raw,output⟩ := FormsProof.act_covered laws h.wf.wellFormed ok.1 cov one
+  obtain ⟨sub,wf⟩ := Identities.perform_ok laws h.wf.wellFormed ok.1
+  have first : ActInputs σ t [act] a b v u := .cons fresh one output raw (.nil _ _ _)
+  have formed : t.actsFormed [act] = true := by simp [State.actsFormed,ok.1]
+  have typed := first.measures laws h.wf.wellFormed formed h.covered h.typed
+    (fun x mem => edge_demands laws cells (shape x (List.mem_cons.mpr (.inl (List.mem_singleton.mp mem)))))
+  have keeps : KeepsInputs t v u := by
+    intro n hn
+    have eq := output.1 n hn
+    rw [evalAll_supply v t batch fresh] at eq
+    exact eq
+  have constants := act_keepsConstants one
+  have mid := h.advance (wellFormed_iff.mp wf) sub (acts_carried laws h.wf formed) keeps
+    constants.1 constants.2 (advanceInput u output) raw typed
+  obtain ⟨w,result,trace,values⟩ := ih mid ok.2 (fun x mem => shape x (List.mem_cons_of_mem _ mem))
+  refine ⟨w,result,.cons fresh one output raw trace,?_⟩
+  rintro row alive id start ⟨sep,α,body,saved,rfl,apart,edits⟩
+  have supplied : AtFormals t (v.supply batch) (ValueAt σ body.row alive a.store) := by
+    unfold AtFormals
+    rw [evalAll_supply v t batch fresh]
+    exact start
+  refine values (id := id) ?_ ⟨DescribeProof.FormalsApart.act_apart laws h.wf.wellFormed ok.1 one sep,
+    α,body,saved,rfl,apart,?_⟩
+  · cases quiet : act.quiet with
+    | true =>
+      have eq := quiet_arrival quiet one
+      have q := (perform_quiet laws h.wf act ok.1 quiet).1
+      rw [eq]
+      exact supplied.kept h.wf.wellFormed wf q.adds.nodes q.roots q.known output.1
+    | false =>
+      exact values_change laws h.wf.wellFormed sep apart ok.1 quiet cov supplied one output raw fun edit =>
+        edits [] act rest rfl edit a b prior (.nil t a prior) v batch h.input fresh cov u one output raw
+  · intro pre next post eq edit d e inputs earlier
+    exact edits (act :: pre) next post (congrArg (List.cons act) eq) edit d e inputs
+      (prepend pre d inputs earlier)
+
 theorem afterActs (h : Measured s a prior v) (laws : StateLaws σ) (cells : SourceCells σ)
     (taken : ActsTaken σ s acts a b prior out) (ok : s.actsFormed acts = true)
     (shape : ∀ act ∈ acts, EdgeShape act) :
@@ -88,45 +142,16 @@ theorem afterActs (h : Measured s a prior v) (laws : StateLaws σ) (cells : Sour
   induction taken generalizing v with
   | nil => exact ⟨v,h,.nil _ _ _,fun start _ => start⟩
   | cons t act rest a b c prior out here tail ih =>
-    simp only [State.actsFormed,Bool.and_eq_true] at ok
+    refine afterAct (b := b) (next := FromAct t act a b prior) h laws cells ok shape ?_
+      (fun pre d inputs => .cons t act pre a b d prior inputs here) (fun {_} mid => ih mid)
     obtain ⟨batch,fresh,one⟩ := here v h.input h.covered
-    have cov := coversUnder_supply batch fresh h.covered
-    obtain ⟨u,raw,output⟩ := FormsProof.act_covered laws h.wf.wellFormed ok.1 cov one
-    obtain ⟨sub,wf⟩ := Identities.perform_ok laws h.wf.wellFormed ok.1
-    have first : ActInputs σ t [act] a b v u := .cons fresh one output raw (.nil _ _ _)
-    have formed : t.actsFormed [act] = true := by simp [State.actsFormed,ok.1]
-    have typed := first.measures laws h.wf.wellFormed formed h.covered h.typed
-      (fun x mem => edge_demands laws cells (shape x (List.mem_cons.mpr (.inl (List.mem_singleton.mp mem)))))
-    have keeps : KeepsInputs t v u := by
-      intro n hn
-      have eq := output.1 n hn
-      rw [evalAll_supply v t batch fresh] at eq
-      exact eq
-    have origin : FromAct t act a b prior u := ⟨v,batch,h.input,h.covered,fresh,one,output⟩
-    have constants := act_keepsConstants one
-    have mid := h.advance (wellFormed_iff.mp wf) sub (acts_carried laws h.wf formed) keeps
-      constants.1 constants.2 origin raw typed
-    obtain ⟨w,result,trace,values⟩ := ih mid ok.2 (fun x mem => shape x (List.mem_cons_of_mem _ mem))
-    refine ⟨w,result,.cons fresh one output raw trace,?_⟩
-    rintro row alive id start ⟨sep,α,body,saved,rfl,apart,edits⟩
-    have supplied : AtFormals t (v.supply batch) (ValueAt σ body.row alive a.store) := by
-      unfold AtFormals
-      rw [evalAll_supply v t batch fresh]
-      exact start
-    refine values (id := id) ?_ ⟨DescribeProof.FormalsApart.act_apart laws h.wf.wellFormed ok.1 one sep,
-      α,body,saved,rfl,apart,?_⟩
-    · cases quiet : act.quiet with
-      | true =>
-        have eq := quiet_arrival quiet one
-        have q := (perform_quiet laws h.wf act ok.1 quiet).1
-        rw [eq]
-        exact supplied.kept h.wf.wellFormed wf q.adds.nodes q.roots q.known output.1
-      | false =>
-        exact values_change laws h.wf.wellFormed sep apart ok.1 quiet cov supplied one output raw fun edit =>
-          edits [] act rest rfl edit a b prior (.nil t a prior) v batch h.input fresh cov u one output raw
-    · intro pre next post eq edit d e inputs earlier
-      exact edits (act :: pre) next post (congrArg (List.cons act) eq) edit d e inputs
-        (.cons t act pre a b d prior inputs here earlier)
+    exact ⟨batch,fresh,one,fun _ output => ⟨v,batch,h.input,h.covered,fresh,one,output⟩⟩
+  | known t act rest a b c prior x g out val here tail ih =>
+    refine afterAct (b := b) (next := FromKnown t act a b prior x g) h laws cells ok shape ?_
+      (fun pre d inputs => .known t act pre a b d prior x g inputs val here) (fun {_} mid => ih mid)
+    obtain ⟨batch,fresh,one,content⟩ := here v h.input h.covered
+    exact ⟨batch,fresh,one,fun _ output =>
+      ⟨⟨v,batch,h.input,h.covered,fresh,one,output⟩,(output.2 x val).symm.trans content⟩⟩
 
 theorem joined (h : Measured s a prior v) (laws : StateLaws σ) (cells : SourceCells σ)
     (theory : σ.theorySup = ObligationProblem.sup σ.toRelSetting)
