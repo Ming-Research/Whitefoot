@@ -96,6 +96,7 @@ conditional step), the formation of references (from `references_form_of`) and
 that of the length of selected entries. #2231 gives the targets of the direct
 borrows passed to a host. -/
 theorem callsTake_of_places (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+    (selections : SelectionForm) (whole : SelectingSetsWhole)
     (borrows : HostArgumentBorrowsPresent)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect) (referents : ReferentsTyped)
@@ -103,7 +104,7 @@ theorem callsTake_of_places (places : PlacesStep) (forms : ReferencesForm) (entr
     (writes : EveryDescribed WritesTake) (others : OthersAndAtomic) : EveryDescribed CallsTake := by
   intro R w permits src env start received h free m prior so
   exact CallTaken.calls_take (w := w) (permits := permits) (received := received) borrows
-    (CallTaken.Known.of_walks places forms entries covered formed typed ways references referents known led keys writes others
+    (CallTaken.Known.of_walks places forms entries selections whole covered formed typed ways references referents known led keys writes others
       h free so)
 
 #print axioms callsTake_of_places

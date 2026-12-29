@@ -65,6 +65,7 @@ theorem MeasuredHeader.next (old : MeasuredHeader derive enter h nexts prev last
 theorem LoopInput.prepare (hist : LoopInput enter h nexts s a v)
     (laws : StateLaws σ) (sound : DerivesSound σ derive) (wf : WF enter)
     (every : ∀ t ∈ nexts, t.WellFormed = true) (formed : h.formedIn enter nexts = true)
+    (listed : h.keptByNexts enter nexts = true)
     (apart : (headerValues σ derive enter h).bindingsApart (h.stated.flatMap Stated.names).eraseDups = true)
     (accepted : headerRejection derive h enter nexts = none) (input : prior v)
     (available : ReadsAvailable σ (headerValues σ derive enter h) a h.stated (FromHeader enter s h a prior)) :
@@ -77,7 +78,7 @@ theorem LoopInput.prepare (hist : LoopInput enter h nexts s a v)
         (PointValues.SelectedBases (headerValues σ derive enter h) mid) →
         MeasuredHeader derive enter h nexts a (FromHeader enter s h a prior) z) := by
   have arrived : ArrivesAtHeader σ enter h nexts s a v :=
-    ⟨laws,wf.wellFormed,every,formed,hist.arrival⟩
+    ⟨laws,wf.wellFormed,every,formed,listed,hist.arrival⟩
   obtain ⟨u,mid,z,inputs,summary,cov,same,fromMid,keep,_,origin,kept,before,raw,finish⟩ :=
     header_measure_inputs sound arrived apart accepted input available hist.typed
   refine ⟨u,mid,z,inputs,summary,cov,same,fromMid,keep,before,kept,?_⟩
@@ -109,10 +110,10 @@ theorem LoopInput.withValues (hist : LoopInput enter h nexts s a v)
       HeaderStart row alive enter z first initial ∧ KeepsInputs enter v z ∧
       AtFormals (header σ derive enter h) z (ValueAt σ row alive a.store) := by
   obtain ⟨u,mid,z,inputs,_,_,same,_,batch,binder,keep,finish⟩ :=
-    hist.prepare laws sound wf every formed apart accepted input available
+    hist.prepare laws sound wf every formed kept apart accepted input available
   have arrived : ArrivesAtHeader σ enter h nexts s a v :=
-    ⟨laws,wf.wellFormed,every,formed,hist.arrival⟩
-  have values := (header_bases_of_start derive arrived kept start incoming cuts inputs same).1
+    ⟨laws,wf.wellFormed,every,formed,kept,hist.arrival⟩
+  have values := (header_bases_of_start derive arrived start incoming cuts inputs same).1
   have wb := (headerValues_wf laws derive wf (headerOk_of formed)).2
   have q := (header_wf laws derive wb).1
   have raw := finish fun u hu b y sel hy len =>
