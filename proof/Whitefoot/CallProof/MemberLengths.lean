@@ -93,7 +93,13 @@ theorem MemberInputs.length_kept (I : MemberInputs c env r J view ms p)
     have W := I.redirects.writer run V after bound pre event ev (by rw [sid]; exact vz)
     have launch : LaunchingAt c env (ms j) g := ⟨L.begins.begins.running.1, free, _, _, _, _, L.site⟩
     obtain ⟨b, above, reads⟩ := length
-    have apart := listed_apart run W (I.grounds _ _ launch) (I.spared _ _ launch) L V ne reads actual writing
+    have apart := listed_apart run W (I.grounds _ _ launch) (I.spared _ _ launch) L V ne
+      (I.unchanged L free (by
+        intro copy
+        apply passed.1
+        have root : w.root = b.place.root := (ov_covers_iff.mp above).1
+        rw [(ov_covers_iff.mp covers).1, root]
+        exact copy) reads) actual.actual writing
     have off := ov_apart_of_covers apart above (ov_covers_refl h.place)
     rw [Place.overlaps, Bool.or_comm] at overlap
     exact Bool.eq_false_iff.mp off overlap
