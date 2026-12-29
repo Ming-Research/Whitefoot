@@ -252,14 +252,15 @@ namespace ProjectedReads
 open Kernel Fixture DeclaredPlaces
 
 -- [MSR-1, OWN-13] Both matches copy the same integer. The second
--- measurement must follow the reference through the field on both edges.
+-- measurement must follow the rebound reference through the field on both edges.
 private def nested := program "struct Batch {\n  cells: Array<u64, 3>;\n}\n\n" [
   "  let v = array_filled::<u64, 3>(value: 7_u64);",
   "  let b = Batch(cells: v);", "  let r = &b;",
   "  let x = match b.cells.len {", "    3_u64 => {", "      give 1_u64;", "    }",
   "    else => {", "      give 2_u64;", "    }", "  }",
-  "  let y = match r^.cells.len {", "    7_u64 => {", "      give 2_u64;", "    }",
-  "    else => {", "      give x;", "    }", "  }", "  let z = y;"]
+  "  let other = Batch(cells: v);", "  set r = &other;",
+  "  let y = match r^.cells.len {", "    3_u64 => {", "      give x;", "    }",
+  "    else => {", "      give 2_u64;", "    }", "  }", "  let z = y;"]
 
 private def routes (pos : SPos) : List (List Bool) :=
   (treeOf nested).toList.flatMap fun tree =>
@@ -272,9 +273,9 @@ private def routes (pos : SPos) : List (List Bool) :=
           | _ => none
 
 #guard routes [3] == [[false], [false]]
-#guard routes [4] == [[true], [true]]
+#guard routes [6] == [[true], [true]]
 #guard endHolds nested "x" [3] 1
-#guard endHolds nested "z" [5] 1
+#guard endHolds nested "z" [7] 1
 
 -- [GRAM-8, OWN-13] Copy both fields in declaration order. Distinct values
 -- and reversed alphabetical binder order make transposition observable.
