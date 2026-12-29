@@ -1,0 +1,106 @@
+name: Compare hosts of formal Lean parts
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  actions: read
+jobs:
+  logs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Read job records and compare common modules
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import datetime, io, json, os, random, re, statistics, subprocess, zipfile
+          median = statistics.median
+          runs = [52583499483, 52573677361, 52573656672, 52560336792,
+                  52540132843, 52540123585, 52529804919, 52529787780]
+          def one(pattern, s):
+              match = re.search(pattern, s)
+              return match[1] if match else '-'
+          def stamp(t):
+              return int(datetime.datetime.fromisoformat(t).timestamp())
+          def read(run):
+              def api(s):
+                  return subprocess.check_output(['gh','api',f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{run}/{s}'])
+              jobs = json.loads(api('jobs?per_page=100'))['jobs']
+              attempt = set(j['run_attempt'] for j in jobs)
+              z = zipfile.ZipFile(io.BytesIO(api('logs')))
+              log = {n.split('_',1)[1][:-4]: z.read(n).decode('utf-8-sig','replace')
+                     for n in z.namelist() if '/' not in n and '_' in n and n.endswith('.txt')}
+              scope = log['Choose whether to check']
+              sha = one(r'  ref: ([a-f0-9]{40})', scope)
+              start = one(r'proof-lake-v2-Linux-[a-f0-9]+-([a-f0-9]{40}) of ', scope)
+              timing = one(r'Cache restored from key: proof-times-Linux-([a-f0-9]{40})', scope)
+              def restored(s):
+                  return one(r'Cache restored from key: proof-lake-v2-Linux-[a-f0-9]+-([a-f0-9]{40})', s)
+              def busy(j):
+                  return stamp(j['completed_at']) - stamp(j['started_at'])
+              active = [j for j in jobs if j['started_at'] and j['completed_at'] and j['conclusion'] != 'skipped']
+              begin = min(stamp(j['created_at']) for j in active)
+              wall = max(stamp(j['completed_at']) for j in active) - begin
+              occupied = sum(map(busy,active))
+              final = restored(log.get('Lean model and proofs',''))
+              print('INPUT',run,sorted(attempt),sha,start,timing,final[:10],wall,occupied)
+              rows = []
+              for i in range(8):
+                  name = f'Lean part ({i})'
+                  j = next(j for j in jobs if j['name']==name)
+                  s = log.get(name,'')
+                  cpu = one(r'(?im)^.*?model name\s*:\s*[^\n]*?\b(7763|9V45|9V74|6975P-C|6973P-C|8573C|8370C)\b',s)
+                  built = {m:float(x)/(1000 if u=='ms' else 1)
+                           for m,x,u in re.findall(r'\] Built ([^ :\s]+) \(([0-9.]+)(ms|s)\)',s) if float(x)>0}
+                  estimate = one(r'WHITEFOOT_PROOF_ESTIMATE: ([0-9.]+)',s)
+                  build = float(one(r'== END proof-build-part: ([0-9.]+) s',s)) if '== END proof-build-part: ' in s else 0
+                  same = sha!='-' and one(r'  ref: ([a-f0-9]{40})',s)==sha
+                  hit = start!='-' and restored(s)==start
+                  q = stamp(j['started_at'])-stamp(j['created_at'])
+                  finish = stamp(j['completed_at'])-begin
+                  rows.append((cpu,build,finish,built,same,hit))
+                  print(i,cpu,j['conclusion'],int(same),restored(s)[:10],estimate,q,build,busy(j),len(built))
+              parts = [r[3] for r in rows if r[3] and r[4]]
+              if len(parts)<2:
+                  return False
+              common = sorted(set.intersection(*(set(b) for b in parts)))
+              print('COMMON',len(parts),len(common))
+              if not common:
+                  return False
+              total = [sum(b[m] for m in common) for b in parts]
+              med = {m:median(b[m] for b in parts if m in b) for m in set.union(*(set(b) for b in parts))}
+              def ratios(keys,b):
+                  return round(median(b[m]/med[m] for m in keys),3) if keys else '-'
+              factors = [v/median(total) for v in total]
+              for i,b in enumerate(parts):
+                  shared = [m for m in b if sum(m in p for p in parts)>=2]
+                  print('REL',i,len(shared),ratios(shared,b),ratios(common,b),round(total[i],2),round(factors[i],3))
+              if (len(parts)!=8 or len(attempt)!=1 or final!=start or
+                  any(j['conclusion']!='success' for j in jobs if j['name'].startswith('Lean part (')) or
+                  not all(r[5] and r[1]>0 and r[0]!='-' for r in rows)):
+                  return False
+              cpu,build,end = list(zip(*rows))[:3]
+              work = [b/f for b,f in zip(build,factors)]
+              cuts = [i for i in range(8) if cpu[i]=='7763']
+              ideal = sum(work)/sum(1/f for f in factors)
+              perm = max(w*f for w,f in zip(sorted(work,reverse=True),sorted(factors)))
+              print('FIXED',run,round(max(build)),round(ideal),round(perm),round(sum(build)),round(8*ideal))
+              rng = random.Random(run)
+              draws = [[rng.randrange(8) for i in cuts] for _ in range(2000)]
+              for queue in [3,120,300]:
+                  sample = []
+                  for draw in draws:
+                      delta = [0]*8
+                      for i,k in zip(cuts,draw):
+                          delta[i] = work[i]*factors[k]-build[i]
+                      diff = max(e+d+(10+queue if i in cuts else 0) for i,(e,d) in enumerate(zip(end,delta)))-max(end)
+                      sample.append((max(b+d for b,d in zip(build,delta)),wall+diff,occupied+sum(delta)+10*len(cuts)))
+                  cols = list(zip(*sample))
+                  print('DRAW',run,queue,[round(median(c)) for c in cols],
+                        [round(sorted(cols[1])[k]) for k in [199,1799]],sum(v<wall for v in cols[1]))
+              return True
+          good = [read(r) for r in runs]
+          if not good[0]:
+              raise SystemExit('incomplete primary observation')
+          PY
