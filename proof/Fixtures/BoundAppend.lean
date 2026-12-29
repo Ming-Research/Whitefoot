@@ -69,10 +69,9 @@ theorem no_prefix (n : Nat) (z : Sel)
   cases eq
   decide +kernel
 
-theorem prefix_insufficient : ¬ Selection call m frame "main" 0 inside wholeWrite := by
-  intro h
-  obtain ⟨n, z, _, at_, eq⟩ := h.support rfl
-  exact no_prefix n z at_ eq
+theorem nested_support : Selection call m frame "main" 0 inside wholeWrite := by
+  refine ⟨(fun h => nomatch h), fun _ => .inr ?_, (fun h => nomatch h)⟩
+  exact ⟨.one (pl "w"), .inl ⟨rfl, rfl⟩, pl "w", List.mem_cons_self, rfl⟩
 
 private def base (a : ComparedPart) : Place := ⟨a.place.root, []⟩
 
@@ -113,7 +112,7 @@ private theorem selection {a : ComparedPart} {f : CallEffect} (h : selects a f =
   · rw [ite_eq_left supp] at at_
     obtain ⟨stands, sel⟩ := Bool.and_eq_true_iff.mp at_
     obtain ⟨z, hz, eq⟩ := any_true sel
-    exact ⟨0, z, stands, hz, eq_of_beq eq⟩
+    exact .inl ⟨0, z, stands, hz, eq_of_beq eq⟩
   · rw [ite_eq_right (by simp [terminal])] at at_
     obtain ⟨stands, sel⟩ := Bool.and_eq_true_iff.mp at_
     obtain ⟨z, hz, mem⟩ := any_true sel
