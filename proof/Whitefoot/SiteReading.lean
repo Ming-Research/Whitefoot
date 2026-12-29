@@ -472,6 +472,17 @@ def treeAccesses (p : SPos) : Nat → Bool → Tree → List (FootAccess SitePla
           evaluated target t ++ visit entry rest
       | _ => [unresolvedWrite]
     else if prod == "ordinary_let_rhs" then kindsAt (ownKinds .function n) (c.declares p) ++ visit entry kids
+    else if prod == "value_match" || prod == "match_stmt" then
+      let result := if prod == "value_match" then c.declares p .write else []
+      let bindings := (armsOf n).zipIdx.flatMap fun (arm, i) =>
+        (armBinders arm).map fun (_, x) =>
+          let r := binderName x (p ++ [i])
+          c.access p .write { place := ⟨.binding r, []⟩, ty := c.tys.lookup r }
+      -- Borrowing the scrutinee alone does not read its tag. Dispatch does.
+      let tag := match (kids.find? (·.prod == "expr")).map (·.kids) with
+        | some [.node "atom" [.node "borrow_expr" [_, t]]] => c.placeAccess p entry .read t
+        | _ => []
+      result ++ bindings ++ tag ++ visit entry kids
     else if prod == "value_if" then c.declares p .write ++ visit entry kids
     else if prod == "if_stmt" || prod == "for_stmt" then visit entry kids
     else

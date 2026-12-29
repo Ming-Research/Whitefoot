@@ -359,13 +359,15 @@ then, statement by statement, each `let`'s initializer's type, or that of the
 first expression delivered to it, and a counted loop's binder and captures the
 lower endpoint's. -/
 def bindingsWith (f : SourceFn) (params : List (String × MT)) (field : MT → String → Option (Nat × MT))
-    (expr : List (String × MT) → Tree → Option MT) : List (String × MT) :=
+    (expr : List (String × MT) → Tree → Option MT)
+    (inside : List (String × MT) → SPos → Tree → List (String × MT) := fun _ _ _ => []) : List (String × MT) :=
   let depth := (f.body.map (·.tokens.length)).sum + 1
   (positionsIn depth f.body []).foldl (init := params) fun acc pos =>
     let env := (scopeAt f pos).filterMap fun (n, b) => (List.lookup b acc).map (n, ·)
     match stmtAt f.body pos with
     | some s0 =>
       let s := s0.stmt
+      let acc := inside env pos s ++ acc
       if s.prod == "let_stmt" then
         match s.kids, (s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun (r : Tree) => r.kids.find? (·.prod == "expr") with
         | _ :: .leaf x :: _, some e =>

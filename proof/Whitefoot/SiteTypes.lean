@@ -223,8 +223,34 @@ def sharedFree (d : SiteTypes) (t : Ty) : Bool :=
 def expr (d : SiteTypes) (prm : RowParams) (src : Source) :=
   exprTyWith prm src d.base.field fun g => (d.result src g).map Prod.snd
 
+/-- Read a handle through the same type cells as the state-opening edge. -/
+def stateOf (d : SiteTypes) (t : MT) : Option MT :=
+  t.ownedTy?.bind fun u => (d.cellsOf.cells.state u).map MT.owned
+
+/-- A block binding is in scope at its own block only. Its type is needed
+before reading any delivery from the block. -/
+def inside (d : SiteTypes) (prm : RowParams) (src : Source) (env : List (String × MT))
+    (p : SPos) (s : Tree) : List (String × MT) :=
+  if s.prod == "atomic_stmt" then
+    (atomicTargets s).filterMap fun (x, target) => do
+      let h ← placeTyWith d.base.field env target
+      let t ← firstCaseRefOf (← d.stateOf h)
+      return (binderName x (p ++ [0]), t)
+  else
+    let m := (valueForm? s).getD s
+    if m.prod != "match_stmt" && m.prod != "value_match" then [] else
+    let scrutinee := m.kids.find? (·.prod == "expr")
+    (armsOf s).zipIdx.flatMap fun (arm, i) =>
+      (armBinders arm).filterMap fun (field, x) => do
+        let e ← scrutinee
+        let t ← d.expr prm src env (dispatchedExpr e)
+        let v ← firstLeaf? arm.kids
+        let (_, u) ← d.base.payloadField t v.text field
+        let mode ← if (scrutineeThrough? e).isSome then firstCaseRefOf u else some u
+        return (binderName x (p ++ [i]), mode)
+
 def bindings (d : SiteTypes) (src : Source) (f : SourceFn) (prm : RowParams) : List (String × MT) :=
-  bindingsWith f (d.params src f.name) d.base.field (d.expr prm src)
+  bindingsWith f (d.params src f.name) d.base.field (d.expr prm src) (d.inside prm src)
 
 def exprAt (d : SiteTypes) (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
   let tys := d.bindings src f prm
