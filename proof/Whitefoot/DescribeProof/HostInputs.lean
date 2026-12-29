@@ -352,7 +352,7 @@ private theorem read_zipped {α : Type} {g : String × Tree → Option α} {read
           by_cases ref : h.targets.isSome = true
           · have same := Option.some.inj (got.symm.trans (each 0 n a p h rfl rfl found rfl ref))
             rw [same]
-          · simp only [ref, ↓reduceIte]
+          · rw [if_neg ref, if_neg ref]
 
 /-- Only a reference needs to be read from its atom walk. Matching
 parameter modes ensure the symbolic reads skip no position. -/
