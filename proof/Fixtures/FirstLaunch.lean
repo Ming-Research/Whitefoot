@@ -1,0 +1,24 @@
+import Whitefoot.SafetyProof.SourceBirth
+import Whitefoot.SafetyProof.MemberOccurrence
+
+namespace Probe.FirstLaunch
+open Kernel Kernel.CallProof Kernel.MemberEntry
+
+variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+  {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Launch.Entries SourcePt}
+  {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+
+/-- This is the last installed value, even if two arguments share a name. -/
+theorem readInstalled (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    {place : Place} {s : Store} {events : List RowEvent} {next : Held → Row SourcePt}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store (.read place next) s events)
+    (x : String) (whereAt : child.reached place = Place.binding (y, 0) x)
+    (same : s.root? (.binding (y, 0) x) =
+      (bindArgs {} (y, 0) ((es[k.index]'L.index).2 ++ Launch.copies cs)).root? (.binding (y, 0) x))
+    {v : Held} (got : (bindArgs {} (y, 0) ((es[k.index]'L.index).2 ++ Launch.copies cs)).root?
+      (.binding (y, 0) x) = some v) :
+    ReadyAt child.reach s (.read place next) ∧ s.get? (child.reached place) = some v :=
+  installedRead L batch path whereAt same got
+
+end Probe.FirstLaunch
