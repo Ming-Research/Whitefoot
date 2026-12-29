@@ -1,0 +1,75 @@
+import Whitefoot.ReferenceInputs
+
+/-! # Moving the recorded selection to another activation -/
+
+namespace Kernel.ReferenceSelection
+
+variable {L : Ledger} {own : ActId} {r : String} {v : MemberAt} {st next : Store}
+  {q : TargetPlace} {p : RPlace String} {w : RefFlow}
+
+/-- A new member takes the records after the header. This test of
+membership applies to the appended members in both launch modes. -/
+theorem copiedCapture {c : SiteCode} {m n : M} {s : StepSource} {f : Frame SourcePt}
+    (running : n.ended = none) (row : rowFrame? m s = some f)
+    (flow : flowOf c.base.params c.base.source f.point = some w)
+    (fresh : own ∉ m.store.acts) (child : firstAmong (n.members.drop m.members.length) own = true) :
+    capture (L.step c m s n) own q = capture (L.leave w f) f.act q := by
+  have offset : ∀ o, launchOffset (L.step c m s n) own o = launchOffset (L.leave w f) f.act o := by
+    intro o
+    cases o <;> simp [launchOffset, Ledger.step, Ledger.stepIn, running, row, flow, fresh, child]
+  apply capture_transferred (fun o _ => offset o) _ (fun _ _ _ _ _ _ o _ => offset o)
+  intro t _
+  simp [Ledger.step, Ledger.stepIn, running, row, flow, fresh, child]
+
+/-- A newly saved key travels with the record. For a key inherited from
+the launcher, only that key's compatibility is needed. -/
+theorem deliveredHeader {e : LastBound} {key : String}
+    (writes : v.delivers own st r = true) (record : L.refs own r = some e)
+    (uses : e.usesHeader key = true)
+    (compatible : L.saved own key = false → L.headers (v.owner own r) key = L.headers own key) :
+    (L.deliver v own st).headers (v.owner own r) key = L.headers own key := by
+  cases saved : L.saved own key with
+  | true => exact (Ledger.sent_header writes record uses saved).1
+  | false => exact (Ledger.inherited_header saved).trans (compatible saved)
+
+/-- A hand-back reads the member's binding before removal and writes to
+the immediate receiver. Captured numbers come from the delivered record.
+Header names need not be the name now being delivered. -/
+theorem deliveredChange {before : Request → Prop} {home dest : String → ActId} {ds : List Place}
+    (writes : v.delivers own st r = true)
+    (actual : (L.now w.reads own r).target.place = some q) (decoded : capture L own q = some p)
+    (captured : ∀ x pos holder, .captured x pos holder ∈ q.offsets → holder = r)
+    (keys : ∀ loop holder, (∃ root i, .header loop holder root i ∈ q.offsets) ∨
+        (∃ t, q.current = some t ∧ t.loop = loop ∧ t.holder = holder) →
+      (L.deliver v own st).headers (v.owner own r) (targetName loop holder) =
+        L.headers own (targetName loop holder))
+    (counted : ∀ t, q.current = some t → ∀ e, L.headers own (targetName t.loop t.holder) = some e →
+      ∀ b, e.whole = some b → ∀ o ∈ b.offsets, ∃ i, o = SiteOffset.lit i)
+    (prior : before ⟨.binding own r, home, p, ds⟩)
+    (read : next.root? (.binding (v.owner own r) r) = st.root? (.binding own r))
+    (keep : KeepsRoot st next home dest p.root) :
+    ∃ target path, ((L.deliver v own st).now w.reads (v.owner own r) r).target.place = some target ∧
+      capture (L.deliver v own st) (v.owner own r) target = some path ∧
+      Change st next before ⟨.binding (v.owner own r) r, dest, path, ds⟩ := by
+  refine ⟨q, p, ?_, ?_, .transfer _ _ _ prior read keep⟩
+  · rw [Ledger.delivered writes]
+    exact actual
+  refine Eq.trans (capture_transferred ?_ ?_ ?_) decoded
+  · intro o mem
+    cases o with
+    | lit | value => rfl
+    | captured x pos holder =>
+      rw [captured x pos holder mem]
+      simp [launchOffset, Ledger.deliver, writes]
+    | header loop holder root i =>
+      simp only [launchOffset, keys loop holder (.inl ⟨root, i, mem⟩)]
+  · intro t cur
+    exact keys _ _ (.inr ⟨t, cur, rfl, rfl⟩)
+  · intro t cur e saved b whole o mem
+    obtain ⟨i, rfl⟩ := counted t cur e saved b whole o mem
+    rfl
+
+#print axioms copiedCapture
+#print axioms deliveredChange
+
+end Kernel.ReferenceSelection
