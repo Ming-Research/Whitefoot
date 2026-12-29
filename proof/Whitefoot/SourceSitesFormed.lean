@@ -16,6 +16,51 @@ waits, so no statement of a member starts a context.
 
 namespace Kernel
 
+/-! ## The recipient of a run member's output -/
+
+private theorem lookup_outer {inside : Option MemberAt} {act : ActId} {r : String} {xs : List String}
+    (mem : r ∈ xs) : (outerNames inside act xs).lookup r = some (homeIn inside act r) := by
+  induction xs with
+  | nil => cases mem
+  | cons x xs ih =>
+    by_cases eq : r = x
+    · subst x
+      simp [outerNames, homeIn]
+    · have miss : (r == x) = false := by simp [eq]
+      simpa only [outerNames, List.map_cons, List.lookup, miss] using ih ((List.mem_cons.mp mem).resolve_left eq)
+
+/-- An output has its own slot while the member runs and the starter's
+slot on return. For a nested assignment that starter may itself keep r. -/
+theorem runMember_output {fn : String} {f : SourceFn} {inside : Option MemberAt} {act : ActId}
+    {p : SPos} {pi : PosInfo} {refs : List String} {r : String} (own : ActId)
+    (out : r ∈ (runMember fn f inside act p pi refs).bound) :
+    (runMember fn f inside act p pi refs).home own r = own ∧
+    (runMember fn f inside act p pi refs).owner own r = homeIn inside act r := by
+  have member : r ∈ boundRefs f p pi.here := out
+  have scope : r ∈ pi.here :=
+    List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (List.mem_filter.mp member).2).1
+  constructor
+  · have kept : (runMember fn f inside act p pi refs).keeps r = true := by
+      simp [MemberAt.keeps, out]
+    simp [MemberAt.home, kept]
+  · change ((outerNames inside act pi.here).lookup r).getD own = _
+    rw [lookup_outer scope]
+    rfl
+
+/-- No other member can produce or name this result, including in an
+operand or nested statement. All names have already been resolved. -/
+theorem SourceSite.other_member {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn}
+    (checked : s.keepsHandBacks prm src f = true) {m n : SoloMember} (hm : m ∈ s.solo) (hn : n ∈ s.solo)
+    (ne : n ≠ m) {r : String} (out : r ∈ (MemberCtx.of prm src f s.outer m [] s.inner).outputs) :
+    r ∉ (MemberCtx.of prm src f s.outer n [] s.inner).outputs ∧ r ∉ namedBases f (n.statementNodes f) := by
+  let ctx := fun a => MemberCtx.of prm src f s.outer a [] s.inner
+  have ok := List.all_eq_true.mp checked (ctx m) (List.mem_map_of_mem (f := ctx) hm)
+  have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).2 r out
+  have others := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp one).1).2
+  have other := List.all_eq_true.mp others (ctx n) (List.mem_map_of_mem (f := ctx) hn)
+  change (n == m || (!(ctx n).outputs.contains r && !(namedBases f (n.statementNodes f)).contains r)) = true at other
+  simpa [ne, ctx] using other
+
 private theorem foldl_keeps {A B : Type} {K : B → Prop} {f : B → A → B} (step : ∀ b a, K b → K (f b a)) :
     ∀ (l : List A) (b : B), K b → K (l.foldl f b)
   | [], _, h => h

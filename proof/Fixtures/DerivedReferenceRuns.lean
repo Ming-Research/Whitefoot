@@ -37,10 +37,10 @@ def expectedRuns : List (String × Source × List Listed) := [
   ("a reference formed after replacement (#2118)",
     mainOf [array "a" 3, "  set a = array_filled::<u64, 3>(value: 1_u64);", "  let r = &a[0_u64];"], []),
   ("inner and outer members exchange two bindings", exchanged.source,
-    [lets, ([2], 2, .run), ([4], 2, .run), ([4, 0, 0], 2, .run), ([6], 2, .run)])]
+    [lets, ([2], 2, .run), ([4], 2, .run), ([6], 2, .run), ([4, 0, 0], 2, .run)])]
 
 def automatic (p : Program) (sites : List Listed) : Program :=
-  { p with sites := none, among := sites, every := false }
+  { p with sites := none, among := sites, every := p.observeDelivery }
 
 def runs : List Program := [
   automatic delivered [([2], 2, .run)],
