@@ -233,3 +233,78 @@ parallel wave, final check and results then allow 10 + 100 + 90 + 5
 This is 45 minutes more waiting in the worst case for any full
 workflow, with no added delay on success. Queueing and model growth
 can still exhaust finite limits. The fast check keeps its own 170.
+
+## The overlapping lot
+
+[Replay 52529943954](https://github.com/Ming-Research/Whitefoot/actions/runs/52529943954)
+at `944b9ed9d7` (temporary workflow `tmp-formal-load.yml`, functions
+intervals and batch) uses the previous graphs, training and scores.
+Times below start at the first creation of a formal job, 11:24:27 UTC.
+The first five runs check prefixes. Only the last checkout needs to
+pass when the lot succeeds (earlier_commits in wf-agents.toml).
+
+| Run | Start offset (s) | Last part finished (s) | Workflow finished (s) |
+| --- | ---: | ---: | ---: |
+| 52510245643 | 0 | 1876 | 2362 |
+| 52510252169 | 3 | 2061 | 2497 |
+| 52510259892 | 5 | 2677 | 3273 |
+| 52510266877 | 10 | 3135 | 3733 |
+| 52510273660 | 11 | 2964 | 3490 |
+| 52510245578 | 0 | 3070 | 3655 |
+
+Observed job records for W2176, run 185 round 1, show the first
+failure at 3,655 s. Retry 52520142959 began 10 s later and took
+193 s elapsed and 236 occupied. All prefixes had finished by the
+successful verdict at 3,858 s. Lean occupied 98,390 job seconds in
+the six runs and 98,626 including the retry. Other full workflows
+finished by 620 s. Including the initial fast check, which began 12 s
+before the formal jobs, adds 5,798 occupied seconds to both arms
+(engine readings 43292, 43410–43412 and 43415–43416). The observed
+span including that check is 3,870 s and total occupation 104,424 s.
+These are job timestamps, excluding any later engine processing.
+
+For each of 200 draws use one Random(2334) stream, drawing a fresh
+permutation of eight indices for each run in table order, shared
+between the two allocations. Change only part finish times by the
+difference between simulated and logged build durations. Shift the
+final and results jobs by the change in the last part finish in that
+run. Keep queueing, all other phases and the other workflows fixed.
+In particular, retain the observed final job even for the stopped
+part, so no saving is attributed to avoiding its remaining work.
+
+Compare two conditional outcomes with the same outcome in both arms.
+In the first the final checkout passes directly. In the second charge
+the historical retry gap, elapsed and occupation to both. Neither
+predicts whether a new build will fail or what cache will survive.
+The lot ends at the later of the final checkout's pass and the other
+required workflows' completion. Charge each prefix job only for the
+intersection of its running interval with the time up to that point.
+This assumes immediate cancellation. Also count occupation if every
+prefix runs to completion to show the impact of cancellation lag.
+
+Each cell gives the 20th sorted value, median and 180th sorted value
+in seconds. Savings are paired differences computed before summarizing.
+
+| Outcome | Allocation | Lot elapsed | Lean occupation | Lean occupation without cancellation |
+| --- | --- | ---: | ---: | ---: |
+| Direct | Old | 3325, 3360, 3432 | 91603, 91685, 91784 | 91821, 91877, 91934 |
+| Direct | Proposed | 2946, 3056, 3073 | 78922, 79367, 79700 | 79084, 79514, 79875 |
+| Direct | Savings | 270, 295, 446 | 11940, 12332, 12806 | — |
+| Retry | Old | 3528, 3563, 3635 | 92046, 92110, 92170 | 92057, 92113, 92170 |
+| Retry | Proposed | 3149, 3259, 3276 | 79304, 79737, 80099 | 79320, 79750, 80111 |
+| Retry | Savings | 270, 295, 446 | 11992, 12362, 12804 | — |
+
+Under immediate cancellation both metrics improved on every paired
+draw in each scenario. These are simulated outcomes for one lot.
+The difference between the observed 3,858 s and the old retry median
+of 3,563 s illustrates the size of the calibration error. Only a
+matched live trial can establish a measured improvement.
+
+## Which runs the admission window covers
+
+At `c21df48593`, only fast.yml calls proof-room.sh. Its query selects
+queued and in-progress runs by the workflow basename in
+GITHUB_WORKFLOW_REF. The 170-minute window follows the fast workflow's
+own lifetime. No formal proof run enters that count at any age.
+Changing the full workflow wait to 215 minutes leaves that query,
+the limit of 81 fast jobs and the 30-second queue check unchanged.
