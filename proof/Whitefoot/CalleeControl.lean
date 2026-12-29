@@ -1,0 +1,200 @@
+import Whitefoot.CalleeInstall
+
+/-! # The stack left by a row's control -/
+
+namespace Kernel.CalleeRows
+
+open FrameStep StepWalk ReadyArrivalsProof StrandOrigins DescribeProof.MemberStacks
+
+variable {c : Started SiteCode} {m n u : Machine SourcePt} {x : Strand SourcePt}
+  {p : Option (Frame SourcePt)} {f : Frame SourcePt} {fs : Frames} {env : Env}
+
+private theorem children (s : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach)
+    (es : Launch.Entries SourcePt) (roles : ∀ e ∈ es, c.code.Good e.1 ∧ Wraps f.readAct e.1)
+    (m : Machine SourcePt) (i : Nat) :
+    let out := startMembers m s f.origin site cells r i es
+    ∃ more, out.1.strands = m.strands ++ more ∧ ∀ z ∈ more,
+      z.starter = s ∧ z.id ∈ out.2 ∧ Fits c (some f) z := by
+  induction es generalizing m i with
+  | nil => exact ⟨[], (List.append_nil _).symm, by simp⟩
+  | cons e es ih =>
+    obtain ⟨q, args⟩ := e
+    obtain ⟨more, same, born⟩ := ih (fun e he => roles e (List.mem_cons_of_mem _ he))
+      (startNext m s f.origin site cells r i q args) (i+1)
+    let z := Launch.childStrand s f.origin cells r (m.counts f.origin).started (q,args)
+    refine ⟨z :: more, ?_, ?_⟩
+    · rw [startMembers_cons, same, startNext, Machine.emit_strands]
+      change (m.strands ++ [z]) ++ more = _
+      rw [List.append_assoc]
+      rfl
+    · intro v hv
+      rcases List.mem_cons.mp hv with rfl | mem
+      · have entry := roles (q,args) List.mem_cons_self
+        exact ⟨rfl, List.mem_cons_self, Stack.child entry.1 entry.2 (List.prefix_append _ _), True.intro⟩
+      · obtain ⟨eq, inside, fits⟩ := born v mem
+        exact ⟨eq, List.mem_cons_of_mem _ inside, fits⟩
+
+private theorem left (m : Machine SourcePt) (s : StrandId) (ks : List EvKind) (act : ActId) :
+    ((m.emit s ks).dropActivation act).strands = m.strands := Machine.emit_strands m s ks
+
+theorem Moving.control (mv : Moving c m x p) {ctl : Control SourcePt} {accs : List Access}
+    {eff e : List Effect} (same : u.strands = m.strands) (run : x.mode = .run) (empty : x.pending = [])
+    (frames : x.frames = f :: fs)
+    (h : applyControl env u {x with steps := x.steps + 1} f fs ctl accs eff = .next n e)
+    (hk : ctl.Settled c.code.Good) (roles : Roles f ctl) : Aligned c n := by
+  have stack : Stack c p (f :: fs) := frames ▸ mv.fits.1
+  have rest : Stack c p fs := fun l before ch => (stack l before ch).rest
+  have good := stack.chain.1
+  have mode : ∀ xs, x.mode.Onward (Onward c xs) := fun xs => by rw [run]; trivial
+  have go : ∀ {q : SourcePt}, c.code.Good q → q.memberOf = f.point.memberOf →
+      Onward c (f :: fs) q := by
+    intro q at_ eq
+    refine ⟨at_, ?_⟩
+    intro h rest e
+    cases e
+    exact eq
+  rcases roles with regular | ⟨es, cells, next, rfl, back, members⟩
+  case inr =>
+    have entries := fun e he => And.intro (hk.1 e he) (members e he)
+    simp only [applyControl] at h
+    split at h
+    · cases h
+      let pre := Launch.incrementSite u f.origin
+      obtain ⟨more, added, born⟩ := children x.id (u.counts f.origin).sites cells x.reach es entries pre 0
+      have wide : (startMembers pre x.id f.origin (u.counts f.origin).sites cells x.reach 0 es).1.strands =
+          m.strands ++ more := added.trans (congrArg (· ++ more) same)
+      refine mv.ok.install mv.look mv.free mv.live mv.wait wide rfl rfl rfl
+        ⟨mv.fits.1, frames.symm ▸ go hk.2 back⟩ ?_
+      intro z hz ne
+      obtain ⟨starter, joined, fit⟩ := born z hz
+      refine ⟨some f, ?_, fit⟩
+      intro _ _
+      rw [starter]
+      exact ⟨Ne.symm ne, _, f, fs, _, _, _, strand?_setStrand_self _ rfl (append_lookup wide mv.look),
+        mv.live, empty, frames, rfl, rfl, joined⟩
+    · cases h
+      refine mv.set ?_ rfl rfl rfl ⟨?_, mode _⟩
+      · exact (Machine.emit_strands _ _ _).trans ((OwnStep.inOrderMembers_strands _ _ _ _ _).trans same)
+      · dsimp only
+        rw [ReplayEffects.inOrder_frames]
+        let g := {f with point := next}
+        have new : Stack c p (g :: fs) := stack.onward rfl rfl hk.2 back
+        have read : g.readAct = f.readAct := same_read rfl back
+        exact new.children es _ (by rw [read]; exact entries)
+  cases ctl with
+  | goto next =>
+    simp only [applyControl] at h
+    cases h
+    exact mv.set same rfl rfl rfl ⟨stack.onward rfl rfl hk regular, mode _⟩
+  | call entry args dests resume =>
+    simp only [applyControl] at h
+    cases h
+    refine mv.set ?_ rfl rfl rfl ⟨?_, mode _⟩
+    · exact (OwnStep.setCounts_strands _ _ _).trans ((Machine.emit_strands _ _ _).trans same)
+    · exact (stack.onward rfl rfl hk.2 regular.2).top hk.1 regular.1 rfl
+  | ret results =>
+    cases fs <;> simp only [applyControl] at h
+    all_goals repeat' split at h
+    all_goals first
+      | (cases h; done)
+      | (cases h; exact mv.ok.keep ((Machine.emit_strands _ _ _).trans same))
+      | (cases h; exact mv.set ((lifecycleWrite_strands (by assumption)).trans same) rfl rfl rfl ⟨rest, mode _⟩)
+      | (cases h; exact mv.set ((writePairs_strands (by assumption)).trans ((left _ _ _ _).trans same))
+          rfl rfl rfl ⟨rest, mode _⟩)
+      | (cases h; exact mv.set ((Machine.lastReturn_strands _ _ _).trans same) rfl rfl rfl ⟨rest, mode _⟩)
+  | tail entry args rel =>
+    simp only [applyControl] at h
+    repeat' split at h
+    all_goals first
+      | (cases h; done)
+      | (cases h
+         refine mv.set ?_ rfl rfl rfl ⟨?_, mode _⟩
+         · exact (OwnStep.setCounts_strands _ _ _).trans ((Machine.emit_strands _ _ _).trans same)
+         · intro l before ch
+           have old := stack l before ch
+           exact fresh hk regular old.2.1 old.rest)
+  | start entry args dest next walk =>
+    simp only [applyControl] at h
+    cases h
+    let child := f.origin ++ [(u.counts f.origin).started]
+    let z : Strand SourcePt := { id := child, frames := [{ point := entry, act := (child,0), origin := child }],
+      resultTo := dest, resultRelease := walk }
+    refine mv.ok.install (more := [z]) mv.look mv.free mv.live mv.wait ?_ rfl rfl rfl
+      ⟨stack.onward rfl rfl hk.2 regular.2, mode _⟩ ?_
+    · exact (Machine.emit_strands _ _ _).trans (congrArg (· ++ [z]) same)
+    · intro v hv _
+      obtain rfl := List.mem_singleton.mp hv
+      exact ⟨none, fun impossible => by cases impossible, Stack.single hk.1 regular.1, True.intro⟩
+  | join next | joinOne _ next =>
+    simp only [applyControl] at h
+    all_goals try split at h
+    all_goals first
+      | (cases h; done)
+      | (cases h; exact mv.set same rfl rfl rfl ⟨stack.onward rfl rfl good rfl, go hk regular⟩)
+  | overlap => exact regular.elim
+  | create kind walk v dest next =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+      exact mv.set ((OwnStep.setCounts_strands _ _ _).trans ((create_strands (by assumption)).trans same))
+        rfl rfl rfl ⟨stack.onward rfl rfl hk regular, mode _⟩
+    · cases h
+  | share o dest next =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+      exact mv.set ((OwnStep.share_strands (by assumption)).trans same)
+        rfl rfl rfl ⟨stack.onward rfl rfl hk regular, mode _⟩
+    · cases h
+  | close | input => exact hk.elim
+  | scopeExit ends rel next =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+      refine mv.set ?_ rfl rfl rfl ⟨stack.onward rfl rfl hk regular, mode _⟩
+      split
+      · exact same
+      · exact (Machine.emit_strands _ _ _).trans same
+    · cases h
+  | atomicBegin target header next =>
+    simp only [applyControl] at h
+    repeat' split at h
+    all_goals first
+      | (cases h; done)
+      | (cases h; exact mv.set ((OwnStep.begins_strands (by assumption)).trans same) rfl rfl rfl
+           ⟨mv.fits.1, frames.symm ▸ go hk.2 regular.2⟩)
+  | atomicEnd next =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+      exact mv.set ((OwnStep.complete_strands _ (by assumption)).trans same) rfl rfl rfl
+        ⟨stack.onward rfl rfl hk regular, mode _⟩
+    · cases h
+  | host fn args waits dest writes next =>
+    simp only [applyControl] at h
+    split at h
+    · split at h
+      · cases h
+      · cases h
+        refine mv.set ((Machine.emit_strands _ _ _).trans same) rfl rfl rfl
+          ⟨stack.onward rfl rfl hk regular, hk, ?_⟩
+        intro g rest eq
+        cases eq
+        rfl
+    · split at h
+      · cases h
+      · rename_i wrote
+        split at h
+        · rename_i stored
+          cases h
+          exact mv.set ((lifecycleWrite_strands stored).trans ((writePairs_strands wrote).trans
+            ((Machine.emit_strands _ _ _).trans same))) rfl rfl rfl ⟨stack.onward rfl rfl hk regular, mode _⟩
+        · cases h
+  | endExecution fn args status dest =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    · cases h
+      exact mv.ok.keep ((OwnStep.setCounts_strands _ _ _).trans ((Machine.emit_strands _ _ _).trans same))
+
+end Kernel.CalleeRows
