@@ -1,5 +1,4 @@
-import Whitefoot.SafetyProof.SourceBirth
-import Whitefoot.SafetyProof.MemberOccurrence
+import Whitefoot.SafetyProof.FirstLaunch
 
 namespace Probe.FirstLaunch
 open Kernel Kernel.CallProof Kernel.MemberEntry
@@ -22,3 +21,6 @@ theorem readInstalled (L : MemberLaunch code env ms p j st g es cs q y k)
   installedRead L batch path whereAt same got
 
 end Probe.FirstLaunch
+
+#print axioms Kernel.MemberEntry.Edge.firstAt
+#print axioms Kernel.MemberEntry.installedRead

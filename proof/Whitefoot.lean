@@ -1676,6 +1676,7 @@ import Whitefoot.SafetyProof.MemberFirst
 import Whitefoot.SafetyProof.MemberControl
 import Whitefoot.SafetyProof.MemberControlOrder
 import Whitefoot.SafetyProof.MemberOccurrence
+import Whitefoot.SafetyProof.FirstLaunch
 import Whitefoot.SafetyProof.MemberLaunch
 import Whitefoot.SafetyProof.LaunchResources
 import Whitefoot.SafetyProof.LaunchBatch
