@@ -82,6 +82,6 @@ theorem permission :
     (sites.view b 0).permits judge = true ∧
     pairOk judge.separate (fun _ => none) (wr ["w"]) (rd ["w", "len"]) = false ∧
     judge.runPermits (outerView true true) = false := by
-  decide +kernel
+  exact ⟨rfl, by decide +kernel⟩
 
 end Probe.MemberEntryCase

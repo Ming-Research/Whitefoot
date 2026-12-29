@@ -64,7 +64,7 @@ theorem everyPrefix {c : Script} {S : SitesOf Path'} {y : StrandId} {k : MemberK
       Local c S y n := by
   refine ⟨MemberEntry.taken birthAt, ?_⟩
   intro n path
-  obtain ⟨_ | fuel, h⟩ := MemberEntry.along (I := Checked c S y) path checkedStep initial
+  obtain ⟨_ | fuel, h⟩ := MemberEntry.along (I := Checked c S y) path (fun _ _ => checkedStep) initial
   · cases h
   simp only [soloWalk, Bool.and_eq_true] at h
   exact local_of_node h.1
