@@ -1,0 +1,35 @@
+name: Inspect the formal Lean split
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  logs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Read the stopped build and its siblings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base="repos/$GITHUB_REPOSITORY/actions/runs/52510245578"
+          gh api "$base/jobs?per_page=100" --jq '.jobs[] | [.id,.name,.started_at,.completed_at,(.steps[] | select(.name=="Build this machine\u0027s modules") | .started_at,.completed_at)] | @tsv'
+          gh api "$base/logs" > logs.zip
+          python3 - <<'PY'
+          import re, zipfile
+          z = zipfile.ZipFile('logs.zip')
+          for name in z.namelist():
+              if '/' in name or not name.endswith('.txt'):
+                  continue
+              lines = z.read(name).decode('utf-8-sig', 'replace').splitlines()
+              built = [s for s in lines if '] Built ' in s]
+              print(name, len(lines),len(built))
+              if 'part (7)' in name or 'Choose whether' in name or 'Lean model' in name:
+                  for s in lines:
+                      if re.search(r'Cache restored|Cache not found|cache hit|git log -1| [a-f0-9]{40}$|Machine [0-9] builds|of [0-9a-f]{12}:|== (START|END|STOP|TIME|BUDGET) proof-build|reached its|time limit|proof check failed in|estimated rebuild|exit 124|5311/5427|exit code|CPU model|WHITEFOOT_PROOF_TARGETS: ', s):
+                          print(s[:240])
+                  for s in built[:6]+built[-3:]:
+                      print(s[:220])
+          PY
