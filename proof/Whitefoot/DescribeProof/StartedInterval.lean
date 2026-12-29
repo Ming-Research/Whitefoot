@@ -44,7 +44,7 @@ theorem child_activation (h : DescribePremises w permits src env start received)
   have origin := (ExitHistory.frame_ids owned₀ first.1 (List.mem_of_find?_eq_some lookup) f
     (by rw [stack]; exact List.mem_cons_self)).trans (ExitOthers.strand_id lookup)
   have identical : s = t := origin.symm.trans ((congrArg Prod.fst eq).trans own)
-  subst t
+  cases identical
   cases began with
   | start =>
     rw [← eq]
