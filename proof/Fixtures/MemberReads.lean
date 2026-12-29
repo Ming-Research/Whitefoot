@@ -105,11 +105,12 @@ def contexts : SiteCode :=
 
 /-- Use the same access, original target and position in all three checks.
 The last check gives the callee only a result destination. -/
-def checks (i pos : Nat) (a : Access) : List Bool := Id.run do
-  let pt : SourcePt := { fn := "put", pos := [pos] }
+def checks (i pos : Nat) (a : Access) (other : Bool := false) : List Bool := Id.run do
+  -- At a launch the callee would read the union of all three statements.
+  let pt : SourcePt := { fn := "put", pos := [pos], caller := some (.call ([], 0)) }
   let y := [i]
   let f : Frame SourcePt := { point := pt, act := (y, 0), origin := y }
-  let target : Place := ⟨a.place.root, []⟩
+  let target : Place := ⟨if other then .binding ([], 0) "other" else a.place.root, []⟩
   let m : Machine SourcePt := { Machine.startAt pt [] {} with
     members := frozenMachine.members
     strands := [{ id := y, frames := [f] }]
@@ -164,6 +165,9 @@ def broadOperand (r : Root) (kind : AccessKind) : Bool := Id.run do
             (checks 0 pos { kind, place := p }) (List.replicate 4 mutableRoot)
   unless errors.isEmpty do throw <| IO.userError ("\n".intercalate errors)
 
+-- Changing only the designated binding distinguishes the two write routes.
+#guard checks 0 1 (part (.binding ([], 0) "h") .write) true == [true, true, true, false]
+#guard checks 0 2 (part (.binding ([], 0) "h") .write) true == [false, false, false, false]
 #guard checks 0 0 (part (.frozen ([0], 0)) .write) == [true, true, true, true]
 #guard checks 0 1 (part (.frozen ([1], 0)) .read) == [false, true, true, true]
 
