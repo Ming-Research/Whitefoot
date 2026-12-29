@@ -96,10 +96,11 @@ private theorem unique {p' : Place} {root' : σ.Ty} {a b : Option Owned} {z : En
   · next e => rw [ite_eq_right e] at two; exact Option.some.inj (two.symm.trans one)
 
 /-- Direct and wildcard hits also occur in the recursive search. -/
-private theorem witness (laws : StateLaws σ) {a : Owned}
+private theorem witness (laws : StateLaws σ) (proj : src.projection = none) {a : Owned}
     (found : src.numberUnder σ (some p) none (some cap) ty (some root) (some a) path pre = some w) :
     ∃ r x el, (r, x, el) ∈ valuesBelow σ false a root pre ∧
       src.numberAtMap σ (some (p.below r)) none (some cap) ty (some el) (some x) path = some w := by
+  have plain : { src with projection := none } = src := by rw [← proj]
   have direct : ∀ r el, (r, el) ∈ wildParts σ false (some a) root pre →
       src.numberAtMap σ (some (p.below r)) none (some cap) ty (some el) (a.at? r) path = some w →
       ∃ x, (r, x, el) ∈ valuesBelow σ false a root pre ∧
@@ -119,28 +120,29 @@ private theorem witness (laws : StateLaws σ) {a : Owned}
         obtain ⟨x, mem, at_⟩ := direct [] root (by simp [wildParts]) (by
           simpa [Place.below, Owned.at?] using hit)
         exact ⟨[], x, root, mem, at_⟩
-    · simp [guard] at hit
+    · simp [guard, proj, partPlace, plain] at hit
       obtain ⟨⟨r, el⟩, mem, at_⟩ := List.exists_of_findSome?_eq_some hit
       obtain ⟨x, listed, checked⟩ := direct r el mem at_
       exact ⟨r, x, el, listed, checked⟩
-  · simp [guard] at hit
+  · simp [guard, proj, partPlace, plain] at hit
     obtain ⟨⟨r, x, el⟩, mem, at_⟩ := List.exists_of_findSome?_eq_some hit
     exact ⟨r, x, el, mem, at_⟩
 
-theorem owned_number (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : TablesKept s t h)
+theorem owned_number (proj : src.projection = none) (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : TablesKept s t h)
     (held : w.held = h)
     (found : src.numberUnder σ (some p) none (some cap) ty (some root) (ownedAt s p) path pre = some w) :
     src.numberUnder σ (some p) none (some cap) ty (some root) (ownedAt t p) path pre = some w := by
   cases here : ownedAt s p with
   | none =>
-    simp [RangeSource.numberUnder, RangeSource.numberFor, RangeSource.numberAtMap, here] at found
+    simp [RangeSource.numberUnder, RangeSource.numberFor, RangeSource.numberAtMap, here, proj, guard] at found
   | some a =>
   rw [here] at found
-  obtain ⟨r, x, el, mem, hit⟩ := witness laws found
+  obtain ⟨r, x, el, mem, hit⟩ := witness laws proj found
   obtain ⟨map, _, _, eq, valid, replace⟩ := candidate hit
   cases eq
   obtain ⟨b, y, there, listed, _, intact⟩ := member laws heads tables held map here mem valid
   rw [there]
+  have plain : { src with projection := none } = src := by rw [← proj]
   have fallback : (valuesBelow σ false b root pre).findSome? (fun (q, v, u) =>
       src.numberAtMap σ (some (p.below q)) none (some cap) ty (some u) (some v) path) = some w := by
     refine findSome?_eq_some _ _ ⟨(r, y, el), listed, replace y intact⟩ ?_
@@ -150,13 +152,13 @@ theorem owned_number (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : T
     | some z => exact .inr (test.trans (congrArg some (unique hit test)))
   unfold RangeSource.numberUnder
   cases first : src.numberFor σ (some p) none (some cap) ty (some root) (some b) path pre with
-  | none => exact fallback
+  | none => simpa [guard, proj, partPlace, plain] using fallback
   | some z =>
     have same : z = w := by
       unfold RangeSource.numberFor at first
       split at first
       · exact unique hit first
-      · simp [guard] at first
+      · simp [guard, proj, partPlace, plain] at first
         obtain ⟨⟨_, _⟩, _, ok⟩ := List.exists_of_findSome?_eq_some first
         exact unique hit ok
     rw [same]
@@ -182,16 +184,26 @@ theorem physical (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : Table
       numberAt σ t projected empty par ty h q p = true := by
   unfold numberAt at ok ⊢
   simp only [Bool.and_eq_true] at ok ⊢
-  obtain ⟨⟨shape, above⟩, ok⟩ := ok
-  refine ⟨above, ?_, ⟨shape, above⟩, ?_⟩
-  · rintro rfl
-    obtain ⟨_, saved, _⟩ := (Option.any_eq_true _ _).mp ok
-    exact (saved_at saved).2.2 par rfl
-  cases projected with
+  obtain ⟨above, ok⟩ := ok
+  refine ⟨above, ?_, above, ?_⟩
+  · intro yes
+    rw [yes] at ok
+    cases empty with
+    | true =>
+      obtain ⟨_, saved, _⟩ := (Option.any_eq_true _ _).mp ok
+      exact (saved_at saved).2.2 par rfl
+    | false =>
+      obtain ⟨b, es, ks, eq, _⟩ := Held.holds_range (Bool.and_eq_true_iff.mp ok).1
+      exact ⟨b, es, ks, eq⟩
+  cases branch : projected && empty with
   | true =>
+    rw [branch] at ok
     obtain ⟨u, saved, good⟩ := (Option.any_eq_true _ _).mp ok
     exact (Option.any_eq_true _ _).mpr ⟨u, saved, stored tables good⟩
   | false =>
+    rw [branch] at ok
+    obtain ⟨inside, ok⟩ := Bool.and_eq_true_iff.mp ok
+    refine Bool.and_eq_true_iff.mpr ⟨inside, ?_⟩
     rcases Bool.or_eq_true_iff.mp ok with direct | below
     · obtain ⟨u, saved, good⟩ := (Option.any_eq_true _ _).mp direct
       exact Bool.or_eq_true_iff.mpr (.inl ((Option.any_eq_true _ _).mpr ⟨u, saved, stored tables good⟩))
@@ -217,12 +229,103 @@ theorem physical (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : Table
     exact List.any_eq_true.mpr ⟨(r, y, el), listed, (Option.any_eq_true _ _).mpr
       ⟨u, saved, stored tables good⟩⟩
 
-/-- A projected capture has one part per place even when a place is vacant. -/
-private theorem projected_number {par : Held} {es : List Place} :
-    src.numberUnder σ (some p) (some par) (some cap) ty (some root) (some (projectRange s es)) path pre =
-    src.numberUnder σ (some p) (some par) (some cap) ty (some root) (some (projectRange t es)) path pre := by
-  cases ty <;> cases path <;>
-    simp [RangeSource.numberUnder, RangeSource.numberFor, RangeSource.numberAtMap, projectRange_count, guard, show (failure : Option Unit) = none from rfl]
+private theorem has_base {base : Option Place} {a : Option Owned}
+    (hit : src.numberAtMap σ base none (some cap) ty (some root) a path = some w) :
+    ∃ q, base = some q := by
+  cases base with
+  | some q => exact ⟨q, rfl⟩
+  | none =>
+    cases ty <;> cases a <;> cases empty : path.isEmpty <;>
+      simp [RangeSource.numberAtMap, EntriesWord.saved, empty, Option.bind_eq_some_iff, guard_exists] at hit
+
+/-- A formal's own count depends only on the capture. A map below an
+element instead has its own table in that element's version. -/
+private theorem projected_number (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : TablesKept s t h)
+    {b : RunBase} {es ks : List Place} {name : String} (proj : src.projection = some name) (held : w.held = h)
+    (found : src.numberUnder σ (some p) (some (.range b es ks)) (some cap) ty (some root)
+      (some (projectRange s es)) path pre = some w) :
+    src.numberUnder σ (some p) (some (.range b es ks)) (some cap) ty (some root)
+      (some (projectRange t es)) path pre = some w := by
+  let par := some (Held.range b es ks)
+  let part := fun q => partPlace (some p) par q
+  let plain := { src with projection := none }
+  let hit := fun q el a => plain.numberAtMap σ (part q) none (some cap) ty (some el) a path
+  let initial := fun S => src.numberFor σ (some p) par (some cap) ty (some root) (some (projectRange S es)) path pre
+  let rest := fun S => (valuesBelow σ true (projectRange S es) root pre).findSome? fun (q, x, el) =>
+    hit q el (some x)
+  have search : ∀ S, src.numberUnder σ (some p) par (some cap) ty (some root) (some (projectRange S es)) path pre =
+      (initial S <|> rest S) := by
+    intro S
+    simp [RangeSource.numberUnder, initial, rest, hit, part, plain, par, proj, guard]
+  rw [search] at found ⊢
+  have own : pre.isEmpty = true → initial s = initial t := by
+    intro empty
+    simp [initial, RangeSource.numberFor, empty, RangeSource.numberAtMap, projectRange_count]
+  have exactPart : ∀ S z, pre.isEmpty ≠ true → initial S = some z →
+      ∃ q el, (q, el) ∈ wildParts σ true (some (projectRange S es)) root pre ∧
+        hit q el ((projectRange S es).at? q) = some z := by
+    intro S z nonempty test
+    simp [initial, RangeSource.numberFor, nonempty, par, proj, guard] at test
+    obtain ⟨⟨q, el⟩, listed, ok⟩ := List.exists_of_findSome?_eq_some test
+    exact ⟨q, el, listed, ok⟩
+  by_cases direct : pre.isEmpty = true ∧ initial s = some w
+  · rw [← own direct.1, direct.2]
+    rfl
+  have witness : ∃ q x el, (q, x, el) ∈ valuesBelow σ true (projectRange s es) root pre ∧
+      hit q el (some x) = some w := by
+    rcases Growing.orElse_cases found with earlier | fallback
+    · by_cases empty : pre.isEmpty = true
+      · exact False.elim (direct ⟨empty, earlier⟩)
+      obtain ⟨q, el, mem, ok⟩ := exactPart s _ empty earlier
+      unfold hit at ok
+      obtain ⟨m, eq⟩ := has_base ok
+      rw [eq] at ok
+      obtain ⟨x, at_, _, _⟩ := (candidate ok).2.2
+      rw [at_] at ok
+      refine ⟨q, x, el, below_listed laws (T := []) (x := (q, el)) (by simpa using mem) at_, ?_⟩
+      unfold hit
+      rw [eq]
+      exact ok
+    · unfold rest at fallback
+      obtain ⟨⟨q, x, el⟩, mem, ok⟩ := List.exists_of_findSome?_eq_some fallback
+      exact ⟨q, x, el, mem, ok⟩
+  obtain ⟨q, x, el, mem, ok⟩ := witness
+  unfold hit at ok
+  obtain ⟨m, eq⟩ := has_base ok
+  rw [eq] at ok
+  have same : ∀ q el a z, hit q el a = some z → z = w := by
+    intro r u a z test
+    unfold hit at test
+    obtain ⟨d, base⟩ := has_base test
+    rw [base] at test
+    exact unique ok test
+  cases later : initial t with
+  | some z =>
+    by_cases nil : pre.isEmpty = true
+    · rw [own nil, later] at found
+      exact found
+    obtain ⟨r, u, _, test⟩ := exactPart t z nil later
+    rw [same _ _ _ _ test]
+    rfl
+  | none =>
+    change rest t = some w
+    obtain ⟨map, _, _, value, valid, replace⟩ := candidate ok
+    cases value
+    cases q with
+    | nil => cases eq
+    | cons i r =>
+      change (es[i]?).map (·.below r) = some m at eq
+      obtain ⟨e, slot, rfl⟩ := Option.map_eq_some_iff.mp eq
+      obtain ⟨y, listed, intact⟩ := projected_member laws heads tables held map slot mem valid
+      unfold rest
+      refine findSome?_eq_some _ _ ⟨(i :: r, y, el), listed, ?_⟩ ?_
+      · change plain.numberAtMap σ ((es[i]?).map (·.below r)) none (some cap) ty (some el) (some y) path = some w
+        rw [slot, Option.map_some]
+        exact replace y intact
+      · rintro ⟨r', y', u⟩ _
+        cases test : hit r' u (some y') with
+        | none => exact .inl test
+        | some z => exact .inr (test.trans (congrArg some (same _ _ _ _ test)))
 
 theorem recompute (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : TablesKept s t h)
     {par : Held} {memo : List (String × Option Held)}
@@ -236,12 +339,11 @@ theorem recompute (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : Tabl
   cases proj : src.projection with
   | none =>
     simp only [RangeSource.number, RangeSource.stored, proj, Option.bind_none, Option.bind_some] at found ⊢
-    exact owned_number laws heads tables held found
+    exact owned_number proj laws heads tables held found
   | some name =>
     obtain ⟨b, es, ks, rfl⟩ := range (by simp [proj])
     simp only [parentIn, proj] at parentAt
     simp only [RangeSource.number, RangeSource.stored, proj, Option.bind_some, parentAt, captureContents] at found ⊢
-    rw [projected_number (t := s)]
-    exact found
+    exact projected_number laws heads tables proj held found
 
 end Kernel.WaysKept.MapPaths
