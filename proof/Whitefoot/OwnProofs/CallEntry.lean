@@ -1216,12 +1216,12 @@ private theorem PlacedAt.reference {tc : TypeCells Ty} {rt : Root → Option Ty}
 
 /-- All range forms built from a descriptor use distinct slots of the
 same base. The element proof only needs the individual logical offsets. -/
-private theorem SelectionAt.slots {tc : TypeCells Ty} {rt : Root → Option Ty}
+private theorem SelectionAt.slots {start : Nat} {tc : TypeCells Ty} {rt : Root → Option Ty}
     {t e : Ty} {q : Place} {head cap : Nat} {offs : List Nat}
     (hl : LawfulSubscripts tc) (hinj : (tc.subscript t).injective = true)
     (he : tc.elem t = some e) (hb : ∀ k ∈ offs, k < cap) (hn : offs.Nodup)
     (ht : ∀ k ∈ offs, TargetAt tc store rt e (q.below [Layout.slots, (tc.subscript t).slot head cap k])) :
-    SelectionAt tc store rt t (.elems q.run (slotPlaces (tc.subscript t) q head cap offs)) := by
+    SelectionAt tc store rt t (.elems (q.run.advance start) (slotPlaces (tc.subscript t) q head cap offs)) := by
   refine ⟨?_, e, he, ?_⟩
   · simp only [rangeHeldOk, Bool.and_eq_true]
     refine ⟨List.all_eq_true.mpr ?_,
@@ -1255,7 +1255,7 @@ private theorem SelectionAt.offset {rt : Root → Option Ty} {base : RunBase} {e
 private theorem SelectionAt.slice {rt : Root → Option Ty} {base : RunBase} {es : List Place}
     {tc : TypeCells Ty} {t : Ty} (h : SelectionAt tc store rt t (.elems base es))
     (lo hi : Nat) :
-    SelectionAt tc store rt t (.elems base ((es.drop lo).take (hi - lo))) := by
+    SelectionAt tc store rt t (.elems (base.advance lo) ((es.drop lo).take (hi - lo))) := by
   obtain ⟨hok, e, he, hall⟩ := h
   have sub : ((es.drop lo).take (hi - lo)).Sublist es :=
     (List.take_sublist _ _).trans (List.drop_sublist _ _)
@@ -1636,11 +1636,11 @@ private theorem TargetAt.interval {len head cap lo hi : Nat} (h : TargetAt tc st
     (hl : LawfulCells tc) (hinj : (tc.subscript t).injective = true)
     (he : tc.elem t = some e) (hd : descriptor store q = some (len, head, cap))
     (hb : hi ≤ filledEnd tc t len cap) :
-    SelectionAt tc store rt t (.elems q.run (slotPlaces (tc.subscript t) q head cap (offsets lo hi))) := by
+    SelectionAt tc store rt t (.elems (q.run.advance lo) (slotPlaces (tc.subscript t) q head cap (offsets lo hi))) := by
   obtain ⟨v, hg, hw, _⟩ := h.storage he hd
   have bound (k) (hk : k ∈ offsets lo hi) : k < filledEnd tc t len cap :=
     Nat.lt_of_lt_of_le (mem_offsets.mp hk).2 hb
-  refine SelectionAt.slots hl.1 hinj he ?_ (ov_offsets_nodup lo hi) ?_
+  refine SelectionAt.slots (start := lo) hl.1 hinj he ?_ (ov_offsets_nodup lo hi) ?_
   · exact fun k hk => Nat.lt_of_lt_of_le (bound k hk) (filled_le_cap hw hg hd)
   · exact fun k hk => h.slot hl he hd (bound k hk)
 

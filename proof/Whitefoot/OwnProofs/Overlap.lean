@@ -2982,7 +2982,7 @@ theorem ov_step_base {sel : Sel} {s : StepR Ty} {b : RunBase} {es : List Place}
 one of its places. In particular a dereference cannot switch roots here. -/
 theorem ov_fold_base (ss : List (StepR Ty)) {o : Option Sel} (hd : DeepO o)
     {b : RunBase} {es : List Place} (h : ss.foldl (ovStep tc val st) o = some (.elems b es)) :
-    (∃ y ∈ ovReach o, y.covers b = true) ∨ ∃ (base : RunBase) ps, b.toPlace = base.toPlace ∧ o = some (.elems base ps) := by
+    (∃ y ∈ ovReach o, y.covers b = true) ∨ ∃ (base : RunBase) (ps : List Place), b.toPlace = base.toPlace ∧ o = some (.elems base ps) := by
   induction ss generalizing o with
   | nil => exact .inr ⟨b, es, rfl, h⟩
   | cons s ss ih =>

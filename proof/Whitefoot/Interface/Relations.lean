@@ -116,6 +116,19 @@ def completesState (r : Root) (ts : List Place) (base : RefSupport) (e : Event) 
   | .atomicEnd o => r.strand? == some e.strand && (ts ++ base.places).any fun q => q.root == .state o
   | _ => false
 
+/-- Survival of an existing binding across one event. A later binding
+replaces it independently of the old binding's validity. -/
+def survivesWith (opInv : Event → Option (Place → Bool)) (r : Root) (ts : List Place)
+    (base : RefSupport) (e : Event) : Bool :=
+  !(completesState r ts base e) &&
+    match invEvOf opInv e with
+    | some ev =>
+      !(ts.any (invalidates machineRel ev)) && !(base.endedBy ev) &&
+        !(match ev with
+          | .scopeEnd rs => rs.contains r
+          | _ => false)
+    | none => true
+
 /-- Whether the reference root `r` holds is valid after the history `h`
 [REF-2]: the trace put one into `r`, and no later event ends it, read by
 `invalidates` over every place it selects and, for a range, over its path
@@ -128,16 +141,7 @@ def refValidWith (opInv : Event → Option (Place → Bool)) (h : History) (r : 
   | some (i, ts, base) =>
     ((List.range h.size).filter (i < ·)).all fun (k : Nat) =>
       match (h[k]? : Option Event) with
-      | some e =>
-        !(completesState r ts base e) &&
-        match invEvOf opInv e with
-        | some ev =>
-          !(ts.any (invalidates machineRel ev)) &&
-            !(base.endedBy ev) &&
-            !(match ev with
-              | .scopeEnd rs => rs.contains r
-              | _ => false)
-        | none => true
+      | some e => survivesWith opInv r ts base e
       | none => true
 
 /-- The relation language's `refValid`: the validity of the reference a root

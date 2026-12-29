@@ -175,7 +175,7 @@ theorem formation_keeps {a : StepR T} {z y : Sel} (nd : a ≠ .deref) (plain : a
       simp only [Sel.stepBound, Sel.pageBound, (ov_desc_words d).1, Option.any_some, Bool.and_eq_true,
         decide_eq_true_eq] at b
       simp only [Sel.stepShaped, Sel.lenShaped, d, Option.any_some, Bool.and_eq_true, decide_eq_true_eq] at sh
-      refine ⟨.elems w.run (slotPlaces (tc.subscript t) w hd c
+      refine ⟨.elems (w.run.advance (val k * tc.pageSize t)) (slotPlaces (tc.subscript t) w hd c
           (offsets (val k * tc.pageSize t) (min ((val k + 1) * tc.pageSize t) n'))), formation_of ?_ ?_
         (by simp only [selStep]; exact Option.map_eq_some_iff.mpr ⟨_, d', rfl⟩), ?_⟩
       · simp only [Sel.stepBound, Sel.pageBound, (ov_desc_words d').1, Option.any_some, Bool.and_eq_true,

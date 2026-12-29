@@ -284,7 +284,7 @@ theorem offsetIn_index {memo : List (String × Option Held)} {x : String} {n : N
 with the run's own base `b'`. -/
 def SelectedRun (σ : StateSetting) (memo : List (String × Option Held)) (b : Place) (ty : σ.Ty) :
     Capture → RunBase → List Place → Prop
-  | .interval _ lo hi (some ref), b', es => ∃ base es' ks (l u : Int), contentIn memo ref = some (.range base es' ks) ∧
+  | .interval _ lo hi (some ref), b', es => ∃ base es' ks, ∃ l u : Int, contentIn memo ref = some (.range base es' ks) ∧
       b' = base.advance l.toNat ∧
       contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧ 0 ≤ l ∧ l ≤ u ∧ u ≤ Int.ofNat es'.length ∧
       es = (es'.drop l.toNat).take (u.toNat - l.toNat)

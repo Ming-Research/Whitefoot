@@ -556,6 +556,14 @@ The coverage list counts the lines under a heading before its first rule as a bl
 The model's machine carries each release's type walk, holds a range reference as its base place and its element places in order, and records reference bindings and scope ends in its trace.
 - rejected: an agent proposed leaving the machine unchanged and stating part L4's theorems over a record kept beside it; the owner rejected it, because the machine would still release in the wrong order and hold no range reference, and reference validity could not be computed from its runs.
 
+### decision lean-window-changes-return-one-caller-at-a-time
+Lean records actual accesses and the direct window caller, carries pending window changes with each call and checks the waiting caller's selections against the final changes on return.
+- rejected: an agent proposed tracking pending removals and replacements on each waiting reference; the architect rejected it for the owner, because copies, nested calls and replay would all have to preserve that intermediate state.
+
+### decision lean-positional-runs-keep-their-start
+A positional run in Lean keeps its start in the original storage, adding the lower offset on each slice, so even an empty run has an end to check after a split or return.
+- rejected: an agent proposed checking empty bounds only in the static judgment; the architect rejected it for the owner, because the trace could not distinguish empty runs on opposite sides of a split (data: `research/investigations/spec-redesign/S5-PREMISES/2094.md`).
+
 ### decision lean-map-entries-have-stable-sparse-places
 Each byte sequence has a stable place in the Lean machine's sparse map, read as `None` without a write until set, so growth keeps references and nested maps use ordinary release.
 - rejected: an agent proposed a separate layer translating logical places to dense slots; the architect rejected it for the owner, because lookup, growth, reference transfer and release would each require a proof that the two layers agree.

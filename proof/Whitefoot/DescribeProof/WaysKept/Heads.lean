@@ -178,7 +178,7 @@ theorem spared_after {h : History} {r : Root} {i : Nat} {ts : List Place} {base 
     (valid : refValid h r = true) (last : lastBind h r = some (i, ts, base)) {k : Nat} (later : i < k)
     {e : Event} (at_ : h[k]? = some e) {ev : InvEv Place Root} (is : invEvOf (fun _ => none) e = some ev)
     {z : Place} (mem : z ∈ ts) : invalidates machineRel ev z = false := by
-  simp only [refValid, refValidWith, last, List.all_eq_true, List.mem_filter, List.mem_range] at valid
+  simp only [refValid, refValidWith, survivesWith, last, List.all_eq_true, List.mem_filter, List.mem_range] at valid
   have inside : k < h.size := (Array.getElem?_eq_some_iff.1 at_).1
   have here := valid k ⟨inside, decide_eq_true later⟩
   rw [at_] at here
@@ -215,7 +215,7 @@ theorem spared_support {r : Root} {i : Nat} {ts : List Place} {base : RefSupport
   rw [List.getElem?_drop, Array.getElem?_toList] at at_
   have inside := (Array.getElem?_eq_some_iff.mp at_).1
   have later := Nat.lt_of_lt_of_le old (Nat.le_add_right m.trace.size j)
-  simp only [refValid, refValidWith, last, List.all_eq_true, List.mem_filter, List.mem_range] at valid
+  simp only [refValid, refValidWith, survivesWith, last, List.all_eq_true, List.mem_filter, List.mem_range] at valid
   have here := valid _ ⟨inside, decide_eq_true later⟩
   have ends : ∃ ev, invEvOf (fun _ => none) e = some ev ∧ base.endedBy ev = true := by
     unfold invEvOf

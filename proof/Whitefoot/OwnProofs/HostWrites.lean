@@ -79,7 +79,7 @@ theorem refValid_kinds {t t' : History} (h : t'.toList.map Event.kind = t.toList
         have same : invEvOf (fun _ => none) a = invEvOf (fun _ => none) b := by
           unfold invEvOf
           rw [k']
-        dsimp only
+        dsimp only [survivesWith]
         rw [calm, same]
 
 theorem lastBind_inert (r : Root) : ∀ (evs : List Event) (t : History), (∀ e ∈ evs, ConsumeKeeps.InertKind e.kind) →

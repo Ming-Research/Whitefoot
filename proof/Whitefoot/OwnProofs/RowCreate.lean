@@ -102,7 +102,7 @@ theorem valid_push {t : History} {r : Root} {i : Nat} {ts : List Place} {base : 
         (match ev with | .scopeEnd rs => rs.contains r | _ => false) = false)
     (calm : completesState r ts base e = false := by rfl) :
     refValid (t.push e) r = true := by
-  simp only [refValid, refValidWith, same, hb, List.all_eq_true, List.mem_filter,
+  simp only [refValid, refValidWith, survivesWith, same, hb, List.all_eq_true, List.mem_filter,
     List.mem_range, Array.size_push] at hv ⊢
   intro k hk
   rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hk.1) with lt | eq

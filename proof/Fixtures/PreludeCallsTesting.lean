@@ -1,5 +1,6 @@
 import Whitefoot.Prelude.Supplied
 import Whitefoot.Interface.Relations
+import Whitefoot.ValidityDigest
 import Whitefoot.TypeProof.Storage
 import Whitefoot.Rows
 
@@ -290,6 +291,62 @@ private def accessesRoot (r : Option (Owned × Machine PC)) (x : String) : Bool 
 #guard !(writes (removed 1) "w").contains []
 #guard !(writes (appended 4) "s").contains []
 
+/-- Compare the complete ordered accesses to the operands, excluding
+only their initial installation. Failure to execute is a separate result. -/
+private def operandTrace (names : List String) (result : Option (Owned × Machine PC)) :
+    Option (List (AccessKind × Place)) := do
+  let (_, m) ← result
+  let roots := names.map fun x => (here x).root
+  let events := m.trace.toList.filterMap fun e => match e.kind with
+    | .access a => if roots.contains a.place.root then some (a.kind, a.place) else none
+    | _ => none
+  guard (events.take names.length == names.map fun x => (AccessKind.write, here x))
+  return events.drop names.length
+
+private def wordsAt (x : String) : List (AccessKind × Place) :=
+  [Layout.len, Layout.cap, Layout.head].map fun w => (.read, (here x).below [w])
+
+private def slotAt (x : String) (i : Nat) := (here x).below (Layout.slotPath i)
+private def resizeAt (x : String) := (AccessKind.write, (here x).below [Layout.len])
+
+#guard operandTrace ["w"] (exec "place_back" [slotsTy 2, u8] [("w", window 2 0 (bytes [1]))]
+  [borrow "w", value (byte 2)]) == some (wordsAt "w" ++ [(.write, slotAt "w" 1), resizeAt "w"])
+#guard operandTrace ["w"] (selectedBefore "take_back") ==
+  some (wordsAt "w" ++ [(.consume, slotAt "w" 1), resizeAt "w"])
+#guard operandTrace ["w"] (selectedBefore "clear") ==
+  some (wordsAt "w" ++ [(.consume, slotAt "w" 0), (.consume, slotAt "w" 1), resizeAt "w"])
+#guard operandTrace ["w"] (inserted 1) == some (wordsAt "w" ++
+  [(.read, slotAt "w" 3), (.read, slotAt "w" 0), (.write, slotAt "w" 3),
+   (.write, slotAt "w" 0), (.write, slotAt "w" 1), resizeAt "w"])
+#guard operandTrace ["w"] (removed 1) == some (wordsAt "w" ++
+  [(.read, slotAt "w" 3), (.consume, slotAt "w" 0), (.write, slotAt "w" 3), resizeAt "w"])
+#guard operandTrace ["d", "s"] (appended 4) == some (wordsAt "d" ++ wordsAt "s" ++
+  [(.consume, slotAt "s" 2), (.consume, slotAt "s" 0), (.write, slotAt "d" 1),
+   (.write, slotAt "d" 2), resizeAt "s", resizeAt "d"])
+#guard operandTrace ["s", "d"] (split 1) == some (wordsAt "s" ++ wordsAt "d" ++
+  [(.consume, slotAt "s" 0), (.consume, slotAt "s" 1), (.write, slotAt "d" 1),
+   (.write, slotAt "d" 2), resizeAt "s", resizeAt "d"])
+#guard [pushed 0, popped [4, 5]].all fun result =>
+  operandTrace ["w"] result == some [(.read, here "w"), (.write, here "w")]
+#guard operandTrace ["b"] (grown 3) == some [(.read, here "b"), (.write, here "b")]
+
+/-- Check the digest at every event, including intermediate consumptions
+and the retained captures of references no longer valid. -/
+private def prefixAnswers (trace : History) (roots : List Root) : Bool :=
+  let (_, _, ok) := trace.foldl (fun (h, d, ok) e =>
+    let h := h.push e
+    let d := ValidityDigest.step d e
+    let agrees := roots.all fun r =>
+      let captured := (lastBind h r).bind fun (_, ts, b) =>
+        b.base.map fun p => (p, ts, b.selectors)
+      d.valid r == refValid h r && d.range r == captured
+    (h, d, ok && agrees)) ((#[] : History), ([] : ValidityDigest), true)
+  ok
+
+#guard ["clear", "take_back"].all fun name =>
+  (selectedBefore name).any fun (_, m) =>
+    prefixAnswers m.trace (["elem", "empty", "prefix", "whole", "other"].map fun x => (here x).root)
+
 /-! ## The same take at two call depths [OP-10]
 
 The wrapper receives the caller's window. Check its local binding before
@@ -324,6 +381,7 @@ private def replaceLast (wrapped : Bool) (xs : List Nat) : Option Bool := do
   let .ended (.owned .unit) m := runFrom c {} 20 mid | none
   guard (m.store.get? w == own (window 2 0 (bytes (xs.dropLast ++ [7]))))
   guard (m.store.get? (here "first") == some (.ref slot))
+  guard (prefixAnswers m.trace [holder.root, (here "first").root])
   return refValid m.trace (here "first").root
 
 #guard [false, true].all fun wrapped =>
@@ -366,12 +424,15 @@ private def splitEmpty : Option (Bool × Bool) := do
       fun r => .write (here x) r next
   let (.unit, m) ← exec "split_off" [slotsTy 2, slotsTy 2]
     [("w", window 2 0 (bytes [1, 2])), ("d", window 2 0 [])]
-    [borrow "w", value (word 1), borrow "d"] {} [] (empty 0 "lo" ∘ empty 2 "hi") | none
+    [borrow "w", value (word 1), borrow "d"] {} [] (empty 0 "lo" ∘ empty 1 "edge" ∘ empty 2 "hi") | none
   guard (m.store.get? w == own (window 2 0 [byte 1]) &&
     m.store.get? (here "d") == own (window 2 0 [byte 2]))
-  for x in ["lo", "hi"] do
+  let names := ["lo", "edge", "hi"]
+  guard (prefixAnswers m.trace (names.map fun x => (here x).root))
+  guard (refValid m.trace (here "edge").root)
+  for (x, i) in names.zipIdx do
     let some (.range b [] []) := m.store.get? (here x) | none
-    guard (b.toPlace == w)
+    guard (b.toPlace == w && b.start == some i)
   return (refValid m.trace (here "lo").root, refValid m.trace (here "hi").root)
 
 #guard (splitEmpty.map Prod.fst) == some true

@@ -30,7 +30,7 @@ theorem not_consumed (valid : refValid history root = true)
   · have hit : (Held.range b es ks).support.endedBy (.consume d) = true :=
       List.any_eq_true.mpr ⟨b.toPlace, List.mem_append_left _ List.mem_cons_self, ov_covers_trans above over⟩
     have inside := (Array.getElem?_eq_some_iff.mp at_).1
-    simp only [refValid, refValidWith, bound, List.all_eq_true, List.mem_filter, List.mem_range] at valid
+    simp only [refValid, refValidWith, survivesWith, bound, List.all_eq_true, List.mem_filter, List.mem_range] at valid
     have spared := valid j ⟨inside, decide_eq_true later⟩
     simp [at_, consumed, hit] at spared
 

@@ -495,35 +495,7 @@ theorem release_asSource (walk : Owned → List ObjId) (m : Machine SourcePt) (s
 
 namespace MemberValid
 
-/-- An event leaves a reference valid: the one root `r` holds, which selects
-`ts` with support `base` [REF-2]. -/
-def survives (r : Root) (ts : List Place) (base : RefSupport) (e : Event) : Bool :=
-  !(completesState r ts base e) &&
-    match invEvOf (fun _ => none) e with
-    | some ev =>
-      !(ts.any (invalidates machineRel ev)) && !(base.endedBy ev) &&
-        !(match ev with
-          | .scopeEnd rs => rs.contains r
-          | _ => false)
-    | none => true
-
-theorem valid_push {t : History} {e : Event} {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
-    (last : lastBind t r = some (i, ts, base)) (same : lastBind (t.push e) r = lastBind t r) :
-    refValid (t.push e) r = (refValid t r && survives r ts base e) := by
-  have lt : i < t.size := OtherSteps.last_below last
-  have there : (t.push e)[t.size]? = some e := by simp
-  simp only [refValid, refValidWith, same, last, Array.size_push, List.range_succ, List.filter_append,
-    List.all_append]
-  congr 1
-  · rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
-    refine forall_congr' fun k => ?_
-    refine imp_congr_right fun hk => ?_
-    rw [Creation.get_old t e (List.mem_range.mp (List.mem_filter.mp hk).1)]
-  · simp only [List.filter_cons, lt, decide_true, ite_true, List.filter_nil, List.all_cons, List.all_nil,
-      Bool.and_true, there, survives]
-    cases invEvOf (fun _ => none) e with
-    | none => rfl
-    | some ev => cases ev <;> rfl
+abbrev survives := survivesWith (fun _ => none)
 
 def support (g : Root → Root) (b : RefSupport) : RefSupport :=
   ⟨b.base.map fun x => ⟨x.toPlace.renamed g, x.start⟩, b.selectors.map (Place.renamed g)⟩
@@ -561,7 +533,7 @@ theorem survives_renamed (inj : ∀ a b, g a = g b → a = b) (r : Root) (ts : L
     Creation.completes_other fun o h => (calm o h).1
   have there : completesState (g r) (ts.map (Place.renamed g)) (support g b) (e.renamed g) = false :=
     Creation.completes_other fun o h => (calm o (atomic_of_renamed (g := g) (k := e.kind) h)).2
-  unfold survives
+  unfold survives survivesWith
   rw [here, there]
   have write : ∀ w : Place,
       ((ts.map (Place.renamed g)).any (invalidates machineRel (.write (w.renamed g))) =
@@ -668,7 +640,8 @@ theorem valid_append (inj : ∀ a b, g a = g b → a = b) {r : Root} : ∀ (new 
       have same := last_other (t := t) other
       have same' := last_other (t := t') (other_renamed inj other)
       refine valid_append inj new _ _ k ts b size' (same.trans last) (same'.trans last') ?_ rest
-      rw [valid_push last same, valid_push last' same', valid, survives_renamed inj r ts b (calm e List.mem_cons_self)]
+      rw [OtherSteps.valid_push_same last same, OtherSteps.valid_push_same last' same', valid]
+      exact congrArg (fun v => refValid t r && v) (survives_renamed inj r ts b (calm e List.mem_cons_self))
 
 end MemberValid
 
