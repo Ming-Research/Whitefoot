@@ -168,7 +168,7 @@ theorem cancelled_premises (env : Env) (m : Machine Pt)
     RunPremises cancelled env cells cancelled.pr cancelled.prog { node := fun p => some p } (fun _ _ => Sym.own) m :=
   runPremises_of_walk cancelled_realizes (insOf_eq cancelled (by decide +kernel)) cancelled_walk
     (realizedTest_parts cancelled) (realizedTest_live cancelled) typedEnd_ok typedEnd_raceFree (fun _ _ _ => rfl)
-    (by decide +kernel) env m hr
+    (by decide +kernel) (realizedTest_words cancelled) env m hr
 
 /-! ## A state beside is only read -/
 
