@@ -1193,9 +1193,23 @@ private theorem row_quiet (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
   · rw [Machine.afterRow_store]
     exact fun _ => ranges
 
+/-- A join uses the shape and results already established on arrival. -/
+structure JoinSource (R : Realized C P Ty) (m : Machine P) : Prop where
+  names : namesFormed R.prog = true
+  record : m.record = true
+  shape : Strands.StrandsShape R.tc R.prog R.nodeOf m
+  own : Strands.FramesOwn m.strands
+  results : ∀ x ∈ m.strands, ∀ v, x.result = some v → v.targets = none
+
+theorem JoinSource.of_reached (reach : R.Reached m) : JoinSource R m := by
+  obtain ⟨shape, own⟩ := reached_inv1 reach.1 reach.2.2.1
+  exact ⟨(Realized.bodyChecks_of_realizes (R := R) reach.1).names, ExitHistory.recording reach,
+    shape, own, StackOrder.result_plain reach⟩
+
+omit [DecidableEq Ty] in
 /-- A strand's step at a join, where `Z` names no source binding of the activation
 that joins and no binding of the first activation of a strand joined. -/
-theorem joining_apart (reach : R.Reached m) (found : m.strand? s = some st)
+private theorem joiningApartAt (reach : JoinSource R m) (found : m.strand? s = some st)
     {ids : List StrandId} {next : P} {g : Frame P} {n : Machine P} {e : List Effect}
     (mode : st.mode = .joining ids [] next) (pending : st.pending = [])
     (joins : Strands.Joining R.tc R.prog R.nodeOf m.strands g ids next) {Z : Root → Prop}
@@ -1204,7 +1218,7 @@ theorem joining_apart (reach : R.Reached m) (found : m.strand? s = some st)
   obtain ⟨live, ⟨st', found', going⟩, supplied⟩ := stepStrand_next_shape step
   obtain rfl := Option.some.inj (found.symm.trans found')
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
-  have shape := (reached_inv1 reach.1 reach.2.2.1).1
+  have shape := reach.shape
   have straight : st.redirect = [] := (shape.2.2 st mem).redirect
   have results : ∀ i ∈ ids, ∀ x ∈ m.strands, x.id = i → ∀ d, x.resultTo = some d →
       ¬ Z (d.redirectBy st.reach.redirect).root := by
@@ -1225,8 +1239,7 @@ theorem joining_apart (reach : R.Reached m) (found : m.strand? s = some st)
       rw [List.mem_singleton.mp hi] at here
       obtain rfl := Option.some.inj (here.symm.trans at')
       obtain rfl := Option.some.inj (goes.symm.trans result)
-      obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := reach.1
-      exact own name (ReleaseOwners.event_names names (List.mem_of_getElem? body) _
+      exact own name (ReleaseOwners.event_names reach.names (List.mem_of_getElem? body) _
         (List.mem_of_getElem? atNode) _ (Ev.mem_of_getLast? last) name (by simp [Ev.names]))
   simp only [stepStrand, live, found, going, supplied, pending, mode, Bool.false_eq_true, ↓reduceIte] at step
   split at step
@@ -1239,11 +1252,11 @@ theorem joining_apart (reach : R.Reached m) (found : m.strand? s = some st)
       simp only [reduceCells_nil] at reduced
       cases reduced
       have start : Quiet Z m (m.emit s (ids.map EvKind.join)) := by
-        refine (Quiet.refl (ExitHistory.recording reach)).emit s _ fun k hk => ?_
+        refine (Quiet.refl reach.record).emit s _ fun k hk => ?_
         obtain ⟨i, _, rfl⟩ := List.mem_map.mp hk
         exact plain_kind (by simp) (by simp) (by simp)
       have written := start.joined joined
-        (by rw [Machine.emit_strands]; exact StackOrder.result_plain reach)
+        (by rw [Machine.emit_strands]; exact reach.results)
         (by rw [Machine.emit_strands]; exact results)
       refine Quiet.installed (Quiet.dropped (written.emit s _ fun k hk => ?_) _ ?_) _
       · obtain ⟨b, hb, hk⟩ := List.mem_flatMap.mp hk
@@ -1255,9 +1268,20 @@ theorem joining_apart (reach : R.Reached m) (found : m.strand? s = some st)
     · cases step
   · cases step
 
+/-- A strand's step at a join, where `Z` names no source binding of the activation
+that joins and no binding of the first activation of a strand joined. -/
+theorem joining_apart (reach : R.Reached m) (found : m.strand? s = some st)
+    {ids : List StrandId} {next : P} {g : Frame P} {n : Machine P} {e : List Effect}
+    (mode : st.mode = .joining ids [] next) (pending : st.pending = [])
+    (joins : Strands.Joining R.tc R.prog R.nodeOf m.strands g ids next) {Z : Root → Prop}
+    (own : ∀ x, machineName x = false → ¬ Z (.binding g.act x)) (ended : ∀ i ∈ ids, ∀ x, ¬ Z (.binding (i, 0) x))
+    (step : stepStrand R.code R.env m s = .next n e) : Quiet Z m n := by
+  exact joiningApartAt (JoinSource.of_reached reach) found mode pending joins own ended step
+
+omit [DecidableEq Ty] in
 /-- A strand's step at a join, for a strand that has a frame: the strands
 joined have completed and hold none. -/
-private theorem joining_quiet (reach : R.Reached m) (found : m.strand? s = some st)
+theorem joiningQuietAt (reach : JoinSource R m) (found : m.strand? s = some st)
     {ids : List StrandId} {next : P} {g : Frame P} {rest : List (Frame P)} {n : Machine P} {e : List Effect}
     (mode : st.mode = .joining ids [] next) (frames : st.frames = g :: rest) (pending : st.pending = [])
     (joins : Strands.Joining R.tc R.prog R.nodeOf m.strands g ids next) (ne : t ≠ s)
@@ -1266,12 +1290,12 @@ private theorem joining_quiet (reach : R.Reached m) (found : m.strand? s = some 
   obtain ⟨live, ⟨st', found', going⟩, supplied⟩ := stepStrand_next_shape step
   obtain rfl := Option.some.inj (found.symm.trans found')
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
-  have shape := (reached_inv1 reach.1 reach.2.2.1).1
+  have shape := reach.shape
   have done := Hold.joining_done live found going supplied pending mode step
   have own : g.act.1 = s :=
-    (ExitHistory.frame_ids reach live mem g (by rw [frames]; exact List.mem_cons_self)).trans
+    (reach.own st mem g (by rw [frames]; exact List.mem_cons_self)).1.trans
       (ExitOthers.strand_id found)
-  refine joining_apart reach found mode pending joins (fun _ _ => OwedRetire.own_unread own ne) ?_ step
+  refine joiningApartAt reach found mode pending joins (fun _ _ => OwedRetire.own_unread own ne) ?_ step
   intro i hi x named
   have eq : i = t := named
   subst eq
@@ -1369,7 +1393,7 @@ theorem step_quiet (hfrom : R.StepFrom m s st m') (pending : st.pending = []) (n
             (HostCalls.supplied_at reach.1 run going res))
           (fun _ _ => ⟨fun b x same => OwedRetire.own_unread (same.trans sid) ne,
             (atomicStackHolds C P Ty R m s st reach live found).2.2 t other ne hother⟩) step
-  · exact joining_quiet reach found mode frames pending joins ne hother busy step
+  · exact joiningQuietAt (JoinSource.of_reached reach) found mode frames pending joins ne hother busy step
   · simp only [stepStrand, live, found, going, supplied, pending, mode, Bool.false_eq_true, ↓reduceIte] at step
     exact (Quiet.refl (ExitHistory.recording reach)).guarded step
   · obtain ⟨vals, given⟩ := HostCalls.supplied_waiting reach.1 reach.2.2.1 mem mode

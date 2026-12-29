@@ -345,6 +345,8 @@ example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
     (waiting : st.mode ≠ .run) (ne : t ≠ s) (lookup : (ms n).strand? t = some other)
     (busy : other.frames ≠ []) :
     OtherStrands.Quiet (StrandLocal.Readable t other.holding) (ms n) u :=
-  OtherStrands.step_quiet path pending ne lookup busy
+  path.waitingQuiet step found pending waiting ne lookup busy
+
+#print axioms Kernel.Realized.ArrivedOn.waitingQuiet
 
 end Kernel.ArrivalValues

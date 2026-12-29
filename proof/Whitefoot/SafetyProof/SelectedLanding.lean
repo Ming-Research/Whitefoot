@@ -343,6 +343,31 @@ theorem ArrivedOn.resumeQuiet (path : Q.ArrivedOn ms ss n)
     shape.redirect shape.within found pending mode vals given (path.waitingPlaces mem mode) ne lookup taken
   exact quiet.same rfl rfl rfl
 
+/-- Waiting steps use the arrived stack and no row at this machine. -/
+theorem ArrivedOn.waitingQuiet (path : Q.ArrivedOn ms ss n)
+    {s t : StrandId} {st other : Strand P} {u : Machine P}
+    (step : stepBy Q.code Q.env (ms n) s = some u)
+    (found : (ms n).strand? s = some st) (pending : st.pending = [])
+    (waiting : st.mode ≠ .run) (ne : t ≠ s) (lookup : (ms n).strand? t = some other)
+    (busy : other.frames ≠ []) :
+    OtherStrands.Quiet (StrandLocal.Readable t other.holding) (ms n) u := by
+  obtain ⟨⟨shape, own⟩, trace⟩ := path.shape
+  have here := shape.2.2 st (List.mem_of_find?_eq_some found)
+  have source : OtherStrands.JoinSource Q (ms n) :=
+    ⟨path.checks.names, trace.1, shape, own, path.ordered.results⟩
+  have move := step
+  obtain ⟨v, e, taken, rfl⟩ := ConsumeKeeps.stepBy_commit move
+  rcases here.mode with mode | ⟨g, rest, ids, next, frames, mode, joins⟩ |
+      ⟨g, rest, o, hd, seen, next, frames, mode, _, _⟩ | ⟨g, rest, k, dest, writes, produced, frames, mode⟩
+  · exact (waiting mode).elim
+  · exact (OtherStrands.joiningQuietAt source found mode frames pending joins ne lookup busy taken).same rfl rfl rfl
+  · obtain ⟨live, ⟨st', found', going⟩, supplied⟩ := stepStrand_next_shape taken
+    obtain rfl := Option.some.inj (found.symm.trans found')
+    simp only [stepStrand, live, found, going, supplied, pending, mode, Bool.false_eq_true, ↓reduceIte] at taken
+    suffices OtherStrands.Quiet (StrandLocal.Readable t other.holding) (ms n) v from this.same rfl rfl rfl
+    exact (OtherStrands.Quiet.refl trace.1).guarded taken
+  · exact path.resumeQuiet step found pending mode ne lookup
+
 /-- The no-handle check is used at the call, before the outcome is produced. -/
 theorem ArrivedOn.hostBare (h : Q.ArrivedOn ms ss n)
     (bare : ∀ j, j < n → HostValuesHoldNoHandleAt Q (ms j))

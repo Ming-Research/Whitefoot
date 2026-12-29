@@ -2920,9 +2920,14 @@ theorem counted {now : Prop} {m : Machine P} {K : Machine P → Prop} (h : R.Rea
     {f : Frame P} (hf : f ∈ x.frames) : f.act.2 < (m.counts f.act.1).acts :=
   ((reached h).2 x hx).counted f hf
 
+omit [DecidableEq Ty] in
+theorem Ordered.results {m : Machine P} (h : Ordered R m) :
+    ∀ x ∈ m.strands, ∀ v, x.result = some v → v.targets = none :=
+  fun x hx => (h.2 x hx).result
+
 theorem result_plain {now : Prop} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedOver now K m) :
     ∀ x ∈ m.strands, ∀ v, x.result = some v → v.targets = none :=
-  fun x hx => ((reached h).2 x hx).result
+  Ordered.results (R := R) (reached h)
 
 theorem life_plain {now : Prop} {m u : Machine P} {pend : List Pending} {o : ObjId} {recv : Option Place}
     {sid : StrandId} {K : Machine P → Prop} (h : R.ReachedOver now K m)
