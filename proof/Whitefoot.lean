@@ -2002,6 +2002,7 @@ import Whitefoot.DescribeProof.InPlaceReturns
 import Whitefoot.StateProof.StoresAlike
 import Whitefoot.StateProof.ViewTargets
 import Whitefoot.DescribeProof.EntryArguments
+import Whitefoot.DescribeProof.BoundEntry
 import Whitefoot.DescribeProof.BodyKept
 import Whitefoot.DescribeProof.WaysKept.Heads
 import Whitefoot.DescribeProof.WaysKept.MapNumbers

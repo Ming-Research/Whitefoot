@@ -121,26 +121,38 @@ private theorem selection {a : ComparedPart} {f : CallEffect} (h : selects a f =
 private def trace (a : ComparedPart) (e : CallEffect) : Bool :=
   (appendBoundary.params.findIdx? (·.name == a.argument) == some e.arg) &&
   (!a.writes || e.access.write) &&
+  selects a e &&
   (if a.contractRead then decide (e ∈ footprint appendBoundary through.args)
    else decide (e ∈ appendBoundary.substRow through.args) &&
      a.declared.any fun d => e.declared.any (writtenAs d)) &&
   (joinBoundary.substRow through.args ++ footprint joinBoundary through.args).all fun f =>
     !covers e f || selects a f
 
+private def capacity : ComparedPart :=
+  { argument := "destination", place := (pl "w").below [Layout.cap], writes := false, contractRead := true }
+
+private def measureEffect (name : String) : CallEffect :=
+  ⟨0, ⟨false, { loc "w" with steps := [.measure name] }⟩, none⟩
+
+#guard (footprint appendBoundary through.args).contains (measureEffect "len")
+#guard trace capacity (measureEffect "cap")
+#guard !trace capacity (measureEffect "len")
+
 private theorem trace_sound {a : ComparedPart} {e : CallEffect} (h : trace a e = true) :
-    Origin appendBoundary through.args a e ∧
+    Origin appendBoundary through.args a e ∧ Selection call m frame "main" 0 a e ∧
       ∀ f, FromEffect appendBoundary joinBoundary through.args a e f → Selection call m frame "main" 0 a f := by
   obtain ⟨h, all⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨h, kind⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨h, observed⟩ := Bool.and_eq_true_iff.mp h
   obtain ⟨arg, write⟩ := Bool.and_eq_true_iff.mp h
-  refine ⟨⟨eq_of_beq arg, fun row => ?_, fun clause => ?_, fun w => ?_⟩, fun f hf => ?_⟩
+  refine ⟨⟨eq_of_beq arg, fun row => ?_, fun clause => ?_, fun w => ?_⟩, selection observed, fun f hf => ?_⟩
   · rw [ite_eq_right (by simp [row])] at kind
     obtain ⟨mem, rest⟩ := Bool.and_eq_true_iff.mp kind
     obtain ⟨d, hd, rest⟩ := any_true rest
     obtain ⟨ss, hs, ok⟩ := any_true rest
     exact ⟨of_decide_eq_true mem, d, ss, hd, hs, ok⟩
   · rw [ite_eq_left clause] at kind
-    exact of_decide_eq_true kind
+    exact .inr (of_decide_eq_true kind)
   · simpa [w] using write
   · have mem : f ∈ joinBoundary.substRow through.args ++ footprint joinBoundary through.args := by
       cases c : a.contractRead with

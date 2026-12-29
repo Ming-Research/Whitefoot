@@ -139,13 +139,13 @@ theorem cover_write {c : CodePath} (h : (true, c) ∈ comparedCovers callee) :
 /-- The path a call compares for a cover is the path of one effect of the
 argument at the cover's parameter: an access of the call, or a read of the
 callee's contract. -/
-theorem compared_effect {w : Bool} {c q : CodePath} {x : String} {paths : List CodePath}
+theorem declared_effect {w : Bool} {c q : CodePath} {x : String} {paths : List CodePath}
     (h : ComparedAs callee args ch w c q) (root : c.root = .refParam x)
     (arg : callee.argument args x = some (.ref paths))
     (mem : ∀ y paths, callee.argument args y = some (.ref paths) → ch y ∈ paths) :
     ∃ e : CallEffect, e.access.path = q ∧ e.access.write = w ∧
       callee.params.findIdx? (·.name == x) = some e.arg ∧
-      (e ∈ callAccesses callee args ∨ (w = false ∧ e ∈ footprint callee args)) := by
+      (e ∈ callee.substRow args ∨ (w = false ∧ e ∈ footprint callee args)) := by
   have here := mem x paths arg
   unfold Boundary.argument at arg
   obtain ⟨i, found, supplied⟩ := Option.bind_eq_some_iff.mp arg
@@ -158,8 +158,8 @@ theorem compared_effect {w : Bool} {c q : CodePath} {x : String} {paths : List C
                           path := { ch e.root with
                             steps := (ch e.root).steps ++ e.steps.map (substStep callee args) } } },
       rfl, rfl, found, .inl ?_⟩
-    unfold callAccesses Boundary.substRow
-    refine List.mem_append_left _ (List.mem_flatMap.mpr ⟨e, he, ?_⟩)
+    unfold Boundary.substRow
+    refine List.mem_flatMap.mpr ⟨e, he, ?_⟩
     simp only [found, supplied]
     exact List.mem_map.mpr ⟨ch e.root, here, rfl⟩
   | read rd own hr hc _ =>
@@ -171,6 +171,16 @@ theorem compared_effect {w : Bool} {c q : CodePath} {x : String} {paths : List C
     refine List.mem_flatMap.mpr ⟨rd, List.mem_filter.mpr ⟨hr, by simp [hc]⟩, ?_⟩
     simp only [found, supplied]
     exact List.mem_flatMap.mpr ⟨ch rd.read.param, here, List.mem_map.mpr ⟨_, chosen_choice mem rd.others, rfl⟩⟩
+
+theorem compared_effect {w : Bool} {c q : CodePath} {x : String} {paths : List CodePath}
+    (h : ComparedAs callee args ch w c q) (root : c.root = .refParam x)
+    (arg : callee.argument args x = some (.ref paths))
+    (mem : ∀ y paths, callee.argument args y = some (.ref paths) → ch y ∈ paths) :
+    ∃ e : CallEffect, e.access.path = q ∧ e.access.write = w ∧
+      callee.params.findIdx? (·.name == x) = some e.arg ∧
+      (e ∈ callAccesses callee args ∨ (w = false ∧ e ∈ footprint callee args)) := by
+  obtain ⟨e, path, write, idx, member⟩ := declared_effect h root arg mem
+  exact ⟨e, path, write, idx, member.imp_left (List.mem_append_left _)⟩
 
 omit [TypeSys T] [ContractReads K] in
 /-- What a call shows for an entry of the callee's row, at a path the call

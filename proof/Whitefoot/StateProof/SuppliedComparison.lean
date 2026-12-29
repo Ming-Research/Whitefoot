@@ -52,7 +52,7 @@ structure FromEffect (actual formal : Boundary T K) (args : List CallArg) (a : C
   arg : actual.params.findIdx? (·.name == a.argument) = some e.arg
   row : a.contractRead = false → e ∈ actual.substRow args ∧ f ∈ formal.substRow args ∧
     ∃ d ss, a.declared = some d ∧ e.declared = some ss ∧ writtenAs d ss = true
-  clause : a.contractRead = true → e ∈ footprint actual args ∧ f ∈ formal.substRow args ++ footprint formal args
+  clause : a.contractRead = true → (e ∈ actual.substRow args ∨ e ∈ footprint actual args) ∧ f ∈ formal.substRow args ++ footprint formal args
   write : a.writes = true → e.access.write = true
   cover : covers e f = true
 
@@ -68,7 +68,11 @@ theorem FromEffect.in_row (h : FromEffect actual formal args a e f) (w : a.write
     f ∈ callAccesses formal args := by
   cases c : a.contractRead with
   | false => exact List.mem_append_left _ (h.row c).2.1
-  | true => exact absurd (h.write w) (by rw [footprint_reads (h.clause c).1]; simp)
+  | true =>
+    rcases List.mem_append.mp (h.clause c).2 with row | foot
+    · exact List.mem_append_left _ row
+    · have cov := h.cover
+      simp [covers, h.write w, footprint_reads foot] at cov
 
 theorem FromEffect.member (h : FromEffect actual formal args a e f) :
     f ∈ callAccesses formal args ∨ f ∈ footprint formal args := by
@@ -130,7 +134,7 @@ structure Origin (actual : Boundary T K) (args : List CallArg) (a : ComparedPart
   arg : actual.params.findIdx? (·.name == a.argument) = some e.arg
   row : a.contractRead = false → e ∈ actual.substRow args ∧
     ∃ d ss, a.declared = some d ∧ e.declared = some ss ∧ writtenAs d ss = true
-  clause : a.contractRead = true → e ∈ footprint actual args
+  clause : a.contractRead = true → e ∈ actual.substRow args ∨ e ∈ footprint actual args
   write : a.writes = true → e.access.write = true
 
 theorem lift_effect (agree : agrees actual formal args = true) (origin : Origin actual args a e) :
@@ -142,7 +146,12 @@ theorem lift_effect (agree : agrees actual formal args = true) (origin : Origin 
     exact ⟨f, origin.arg, fun _ => ⟨row, hf, steps⟩, (fun h => by cases c.symm.trans h), origin.write, cov⟩
   | true =>
     have foot := origin.clause c
-    obtain ⟨f, hf, cov⟩ := (covered agree).2 e foot
+    have lift : ∃ f ∈ formal.substRow args ++ footprint formal args, covers e f = true := by
+      rcases foot with row | read
+      · obtain ⟨f, hf, cov⟩ := (covered agree).1 e row
+        exact ⟨f, List.mem_append_left _ hf, cov⟩
+      · exact (covered agree).2 e read
+    obtain ⟨f, hf, cov⟩ := lift
     exact ⟨f, origin.arg, (fun h => by cases c.symm.trans h), fun _ => ⟨foot, hf⟩, origin.write, cov⟩
 
 /-- Transfer the caller's comparison to the actual's observations.
@@ -151,7 +160,7 @@ selections and the layout of pairs not compared by the formal. -/
 theorem transfer (judged : ArgumentsApart r m fr fn i site formal passed)
     (agree : agrees actual formal site.args = true) {parts : List ComparedPart}
     (origins : ∀ a ∈ parts, a.descriptor = false → ∃ e, Origin actual site.args a e ∧
-      ∀ f, FromEffect actual formal site.args a e f → Selection r m fr fn i a f)
+      Selection r m fr fn i a e ∧ ∀ f, FromEffect actual formal site.args a e f → Selection r m fr fn i a f)
     (inside : ∀ a ∈ parts, ∀ b ∈ parts, a.argument = b.argument →
       a.descriptor = false → b.descriptor = false → a.contractRead = false → b.contractRead = false →
       (a.writes = true ∨ b.writes = true) →
@@ -180,8 +189,8 @@ theorem transfer (judged : ArgumentsApart r m fr fn i site formal passed)
       | true => exact .inr rfl
       | false => rw [wa, wb] at wr; exact absurd rfl wr
   have nd : a.descriptor = false ∧ b.descriptor = false := by simpa using desc
-  obtain ⟨e, he, sa⟩ := origins a ha nd.1
-  obtain ⟨g, hg, sb⟩ := origins b hb nd.2
+  obtain ⟨e, he, _, sa⟩ := origins a ha nd.1
+  obtain ⟨g, hg, _, sb⟩ := origins b hb nd.2
   obtain ⟨f, hf⟩ := lift_effect agree he
   obtain ⟨k, hk⟩ := lift_effect agree hg
   by_cases same : a.argument = b.argument

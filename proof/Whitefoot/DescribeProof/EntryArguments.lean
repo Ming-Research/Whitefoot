@@ -297,8 +297,57 @@ theorem selection_of_path {a : ComparedPart} {e : CallEffect}
 variable {K : Type} [TypeSys T] [ContractReads K] {actual : Boundary T K} {site : CallSite}
   {ch : String → CodePath} {targets : String → Option Sel}
 
-/-- A contract observation can also be listed by a row cover. For a
-row observation retain the declaration for the same-argument test. -/
+/-- The derivation retains the resolved suffix of the particular observation.
+A formal cover can stop part way along that same suffix. -/
+def Located (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String) (i : Nat)
+    (o : OverlapAt T) (v : Valuation) (ch : String → CodePath) (targets : String → Option Sel)
+    (a : ComparedPart) (e : CallEffect) : Prop :=
+  ∃ (l : Loc T) (x y : Sel) (ts us : List (StepR T)), targets a.argument = some x ∧
+    (r.states fn i).resolve (ch a.argument) = some l ∧
+    LocStands (r.states fn i).tc (r.val m fr) m.store fr.act (r.targets m fr) l y ∧
+    x.IsPrefix y ∧ .deref ∉ ts ∧ SameFrom l.endsMany ts us ∧ SamePositions v (r.val m fr) ts us ∧
+    (r.states fn i).resolve e.access.path = some (l.extend us) ∧
+    (∀ k, ∃ n, (r.states fn i).resolve (e.access.path.upTo n) = some (l.extend (us.take k))) ∧
+    (a.writes = true → a.support = false ∧ e.access.write = true) ∧
+    LiesOn o.tc v m.store x ts a.support a.place
+
+theorem located_effect (paths : DirectPaths r m fr fn i site actual o v ch targets)
+    {a : ComparedPart} (origin : EntryApart.ArgumentOrigin actual o v m.store targets a)
+    (ordinary : a.descriptor = false) : ∃ e, SuppliedComparison.Origin actual site.args a e ∧
+      Located r m fr fn i o v ch targets a e := by
+  obtain ⟨x, ss, w, c, hx, nd, mem, res, wr, lies, row⟩ := origin
+  obtain ⟨ps, loc, y, arg, hl, held, pre⟩ := paths.operand a.argument x hx
+  have root := paths.rooted c a.argument ss res
+  have lies := lies.resolve_left (by simp [ordinary])
+  cases clause : a.contractRead with
+  | true =>
+    obtain ⟨q, sub⟩ := (cover_compared mem).2 site.args ch
+    obtain ⟨e, eq, write, ordinal, member⟩ := declared_effect sub root arg paths.chosenArg
+    obtain ⟨us, shapes, vals, resolved, cuts⟩ := paths.suffix _ _ _ _ _ _ sub root res hl
+    rw [← eq] at resolved cuts
+    exact ⟨e, ⟨ordinal, (fun h => nomatch clause.symm.trans h), fun _ => member.imp_right And.right,
+      fun h => write.trans (wr h).1⟩, loc, x, y, ss, us, hx, hl, held, pre, nd, shapes, vals, resolved, cuts,
+      (fun h => ⟨(wr h).2, write.trans (wr h).1⟩), lies⟩
+  | false =>
+    obtain ⟨d, en, declared, listed, name, spelling, writes, rfl⟩ := row clause
+    have passed := paths.chosenArg _ _ arg
+    have sub := ComparedAs.row (callee := actual) (args := site.args) (ch := ch) en listed
+    obtain ⟨us, shapes, vals, resolved, cuts⟩ := paths.suffix _ _ _ a.argument ss loc sub
+      (congrArg SRoot.refParam name) (by rw [name]; exact res) hl
+    unfold Boundary.argument at arg
+    obtain ⟨j, found, given⟩ := Option.bind_eq_some_iff.mp arg
+    let e : CallEffect := ⟨j, ⟨en.cat == .writes, { ch en.root with
+      steps := (ch en.root).steps ++ en.steps.map (substStep actual site.args) }⟩, some en.steps⟩
+    have member : e ∈ actual.substRow site.args := by
+      unfold Boundary.substRow
+      refine List.mem_flatMap.mpr ⟨en, listed, ?_⟩
+      simp only [name, found, given]
+      refine List.mem_map.mpr ⟨_, passed, ?_⟩
+      simp only [e, name]
+    exact ⟨e, ⟨found, fun _ => ⟨member, d, en.steps, declared, rfl, spelling⟩,
+      (fun h => nomatch clause.symm.trans h), writes⟩, loc, x, y, ss, us, hx, hl, held, pre, nd, shapes, vals,
+      resolved, cuts, (fun h => ⟨(wr h).2, writes h⟩), lies⟩
+
 private structure DirectEffect (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String) (i : Nat)
     (site : CallSite) (actual : Boundary T K) (a : ComparedPart) (e : CallEffect) : Prop where
   arg : actual.params.findIdx? (·.name == a.argument) = some e.arg
@@ -310,37 +359,13 @@ private structure DirectEffect (r : Realization T P) (m : Machine P) (fr : Frame
 private theorem direct_effect (paths : DirectPaths r m fr fn i site actual o v ch targets)
     {a : ComparedPart} (origin : EntryApart.ArgumentOrigin actual o v m.store targets a)
     (ordinary : a.descriptor = false) : ∃ e, DirectEffect r m fr fn i site actual a e := by
-  obtain ⟨x, ss, w, c, hx, nd, mem, res, wr, lies, row⟩ := origin
-  obtain ⟨ps, loc, y, arg, hl, held, pre⟩ := paths.operand a.argument x hx
-  have root := paths.rooted c a.argument ss res
-  have lies := lies.resolve_left (by simp [ordinary])
-  cases clause : a.contractRead with
-  | true =>
-    obtain ⟨q, sub⟩ := (cover_compared mem).2 site.args ch
-    obtain ⟨e, eq, write, ordinal, member⟩ := compared_effect sub root arg paths.chosenArg
-    obtain ⟨us, shapes, vals, resolved, cuts⟩ := paths.suffix _ _ _ _ _ _ sub root res hl
-    rw [← eq] at resolved cuts
-    exact ⟨e, ordinal, member.imp_right And.right, (fun h => nomatch clause.symm.trans h),
-      selection_of_path paths.cells held pre nd shapes vals resolved cuts
-        (fun h => ⟨(wr h).2, write.trans (wr h).1⟩) lies⟩
-  | false =>
-    obtain ⟨d, en, declared, listed, name, spelling, writes, rfl⟩ := row clause
-    have passed := paths.chosenArg _ _ arg
-    have sub := ComparedAs.row (callee := actual) (args := site.args) (ch := ch) en listed
-    obtain ⟨us, shapes, vals, resolved, cuts⟩ := paths.suffix _ _ _ a.argument ss loc sub
-      (congrArg SRoot.refParam name) (by rw [name]; exact res) hl
-    unfold Boundary.argument at arg
-    obtain ⟨j, found, given⟩ := Option.bind_eq_some_iff.mp arg
-    let e : CallEffect := ⟨j, ⟨en.cat == .writes, { ch en.root with
-      steps := (ch en.root).steps ++ en.steps.map (substStep actual site.args) }⟩, some en.steps⟩
-    have member : e ∈ callAccesses actual site.args := by
-      unfold callAccesses Boundary.substRow
-      refine List.mem_append_left _ (List.mem_flatMap.mpr ⟨en, listed, ?_⟩)
-      simp only [name, found, given]
-      refine List.mem_map.mpr ⟨_, passed, ?_⟩
-      simp only [e, name]
-    exact ⟨e, found, .inl member, fun _ => ⟨member, d, en.steps, declared, rfl, spelling⟩,
-      selection_of_path paths.cells held pre nd shapes vals resolved cuts (fun h => ⟨(wr h).2, writes h⟩) lies⟩
+  obtain ⟨e, src, _, _, _, _, _, _, _, held, pre, nd, shapes, vals, resolved, cuts, write, lies⟩ :=
+    located_effect paths origin ordinary
+  refine ⟨e, src.arg, ?_, fun h => ⟨List.mem_append_left _ (src.row h).1, (src.row h).2⟩,
+    selection_of_path paths.cells held pre nd shapes vals resolved cuts write lies⟩
+  cases c : a.contractRead with
+  | false => exact .inl (List.mem_append_left _ (src.row c).1)
+  | true => exact (src.clause c).imp_left (List.mem_append_left _)
 
 /-- Compare the actual observations from the caller's judgment without
 requiring an overlap state at the entry of the supplied definition. -/
