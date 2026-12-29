@@ -73,4 +73,33 @@ def LinkedCode.ofSource (inv : Inventory) (inputs : Inputs) (prm : RowParams) (s
     sourceRowWith linkPoint
       (linkedParams prm (L3.actualCells inv L3.segmentsLengths) apps (defs.map (·.fn)) calls) src info
 
+/-- Read the same concrete boundary that gives the target its modes and
+waiting bit. Keep the written contract, including routes on postconditions. -/
+def linkedDecl (fn : Fn Ty RelClause) (contract : Contract) (operation : Option String)
+    (consts : List String := []) : Option LinkedDecl := do
+  let b := fn.boundary
+  let effects ← projectedRow b.row
+  guard (contract.params == b.params.map (·.name))
+  return { params := b.params.map fun p => (p.name, p.mode, p.type),
+           results := b.results, waits := b.waits, effects, contract, operation, consts }
+
+/-- The declarations of this linked source by instance name. A host
+contract with clauses needs the original block from its declaration.
+Leaving a declaration out denies its call a site. -/
+def LinkedCode.withDeclarations (code : LinkedCode SourcePt) (src : Source)
+    (calls : List ((String × Nat) × CallName))
+    (contracts : String → Option Contract := fun _ => none) : Source :=
+  let supplied := code.definitions.filterMap fun d => do
+    let app ← d.selected
+    let consts := app.consts.flatMap fun a => (constTerm a).names
+    let decl ← linkedDecl d.fn app.contract (some app.fn.name) consts
+    return (d.fn.name, decl)
+  let hosts := calls.filterMap fun (_, name) => do
+    let .host fn _ := name | none
+    let contract ← (contracts fn.name).orElse fun _ => do
+      guard (fn.boundary.requires.isEmpty && fn.boundary.ensures.isEmpty)
+      return { params := fn.boundary.params.map (·.name), result := "result", requires := [], ensures := [] }
+    return (fn.name, ← linkedDecl fn contract none)
+  { src with linked := supplied ++ hosts }
+
 end Kernel.Prelude

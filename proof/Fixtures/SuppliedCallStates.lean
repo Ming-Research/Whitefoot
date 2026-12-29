@@ -79,8 +79,7 @@ def host? (name : String) : Option (Fn Ty RelClause) := hostFns.find? (·.name =
 
 /-- The entries of an instance's row of one category, by their regions. -/
 def regions (app : Specialization) (keep : Cat → Bool) : List (String × RowRegion) :=
-  let row := (app.fn.boundary.row.filter fun e => keep e.cat).map fun e => { e with cat := .writes }
-  (({ app with fn := { app.fn with boundary := { app.fn.boundary with row } } } : Specialization).writes).getD []
+  (regionsOf app.fn.boundary.row keep).getD []
 
 def Prog.rows (p : Prog) (keep : Cat → Bool) (name : String) : List (String × RowRegion) :=
   match p.spec? name, host? name with

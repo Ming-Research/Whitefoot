@@ -159,7 +159,8 @@ def link (text : String) (picks : List Pick := []) (handles : List (String × St
   let tc := L3.actualCells inv L3.segmentsLengths
   let prm := withCancellationReleases tc (typed (params handles)) owners
   let code ← LinkedCode.ofSource inv env.inputs prm src posInfo apps calls
-  return { src, code, prm := linkedParams prm tc apps (code.definitions.map (·.fn)) calls }
+  return { src := code.withDeclarations src calls, code,
+           prm := linkedParams prm tc apps (code.definitions.map (·.fn)) calls }
 
 /-- The code with an entry step before the source: it calls the unchanged
 `main` with one value for its one parameter, which the machine's start does

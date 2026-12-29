@@ -172,10 +172,11 @@ def Specialization.declared (app : Specialization) (σ : StateSetting)
            ctx := { params, written, consts, results := [(app.contract.result, resultTy)], supplied := b.supplied,
                     exchange := app.fn.name == "swap" } }
 
-/-- The row of the selected instance for StateSetting.rowWrites. Keep
-each terminal measure and window part separate from its base. -/
-def Specialization.writes (app : Specialization) : Option (List (String × RowRegion)) :=
-  (app.fn.boundary.row.filter (·.cat == .writes)).mapM fun e => do
+/-- Project a supplied declaration in written order. The site uses both
+categories, the state transfer just the writes. A selector we cannot read
+leaves the entire requested projection unresolved. -/
+def projectedRow (row : EffRow) : Option (List (Bool × String × RowRegion)) :=
+  row.mapM fun e => do
     let selection ← match e.steps with
       | [] => some SRowSelection.whole
       | [.measure x] => some (.measure x)
@@ -184,7 +185,13 @@ def Specialization.writes (app : Specialization) : Option (List (String × RowRe
       | [.part .filled] => some (.window "filled")
       | [.part .free] => some (.window "free")
       | _ => none
-    return (e.root, { path := [], selection })
+    return (e.cat == .writes, e.root, { path := [], selection })
+
+def regionsOf (row : EffRow) (keep : Cat → Bool) : Option (List (String × RowRegion)) :=
+  (projectedRow (row.filter fun e => keep e.cat)).map (·.map Prod.snd)
+
+def Specialization.writes (app : Specialization) : Option (List (String × RowRegion)) :=
+  regionsOf app.fn.boundary.row (· == .writes)
 
 /-- Apply the direct header only after OP-10 has fixed the window and
 element types. The ordinary FN-2 header also serves function actuals. -/

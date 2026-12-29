@@ -7,6 +7,22 @@ namespace SuppliedSites
 
 open Kernel Kernel.Prelude
 
+/-- Compare the full linked rows with the two declarations in appendix A.
+The reader must retain the read even though it changes no version. -/
+def projections : Option Bool := do
+  let byte := Ty.int 8 false
+  let slots := Ty.prelude "Slots" [byte] [.lit 2]
+  let put ← specializationOf "place_back" [slots, byte]
+  let read ← specializationOf "shared_share" [byte]
+  let p ← linkedDecl put.fn put.contract (some put.fn.name)
+  let r ← linkedDecl read.fn read.contract (some read.fn.name)
+  let len : RowRegion := { path := [], selection := .measure "len" }
+  let next : RowRegion := { path := [], selection := .window "next" }
+  return p.effects == [(true, "window", len), (true, "window", next)] &&
+    r.effects == [(false, "shared", { path := [] })]
+
+#guard projections == some true
+
 /-- Keep a failed link distinct from a denied permission. -/
 def together (lines : List String) (picks : List CallForms.Pick) (fn : String) (i : Nat) : Option Bool := do
   let l ← CallForms.link (FirstCaseCorners.textOf lines) picks
