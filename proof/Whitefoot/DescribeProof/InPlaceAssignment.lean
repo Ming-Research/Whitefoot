@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Headers.Stays
 import Whitefoot.DescribeProof.InPlaceBranches
 
 /-!
@@ -54,10 +55,41 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List
   {s : StrandId} {f : Frame SourcePt} {st : State (R.setting src)} {inputs : SValuation → Prop}
   {a : ArrivalAt (R.setting src)}
 
-variable {start : SPt} {before after : List (Act (R.setting src))}
+variable {start : SPt} {before after tail : List (Act (R.setting src))}
   {info : CallInfo (R.setting src)} {args : SValuation → Prop}
   {result : RootEntry (R.setting src).toRelSetting}
 
+
+/-- From the call result through the target and write, the arrival
+keeps the entry, root placements, joins and constants. The written
+versions follow the store before the edge ends any scopes. -/
+theorem assignment_keeps {env : Env} {entryStart : EntryStart} {d : ArrivalAt (R.setting src)}
+    {out : SValuation → Prop}
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (writes : WritesTake R src env entryStart m prior) (ready : Ready m s f)
+    (wf : st.WellFormed = true) (admits : ∃ v, inputs v ∧ CoversUnder (R.setting src) st a v)
+    (follow : ∀ v, inputs v → CoversUnder (R.setting src) st a v → versionsFollow (R.setting src) st v a = true)
+    (along : AlongFrom R src m prior s f st inputs (some a) after d out)
+    (edge : FormsProof.OnEdge R src f st after) (quiet : Formed.Rootless after) :
+    a.sameBut d ∧ ∀ v, out v → CoversUnder (R.setting src) (st.applyAll after) d v →
+      versionsFollow (R.setting src) (st.applyAll after) v d = true := by
+  have all := transfers_formed R src accepts reads (SPt.of f.point) st
+  obtain ⟨rest, listed⟩ := edge
+  have formed := all _ listed
+  rw [actsFormed_append, Bool.and_eq_true] at formed
+  have covered := (acts_covered laws along.taken wf formed.1 admits).2
+  obtain ⟨entry, took, place⟩ := FormsProof.acts_keep laws along.taken wf formed.1 admits
+  refine ⟨⟨entry, funext (fun x => place x (FormsProof.unplaced quiet x)), took,
+    Headers.acts_constants along.taken covered⟩, ?_⟩
+  refine after_follows laws writes ready wf all follow along ⟨rest, listed⟩ ?_ ?_ ?_
+  · intro act mem
+    have no := quiet act mem
+    cases act <;> first | rfl | exact no
+  · intro act mem cross
+    rw [quiet.within act mem] at cross
+    cases cross
+  · intro pre root post eq
+    exact (quiet.within.leaves (root := root) (by rw [eq]; simp)).elim
 
 /-- Follow the assignment through the edge after the operation. If the
 target was occupied, the edge also releases the displaced owner. -/
@@ -68,7 +100,7 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     (here : Here R src m prior s f strand fn s0 st inputs)
-    (at_ : ArgumentsAt R src m prior s f start before info after st inputs a args)
+    (at_ : ArgumentsAt R src m prior s f start before info (after ++ tail) st inputs a args)
     (typed : ResultEntry (R.setting src) info result)
     (kind : s0.stmt.prod = "set_stmt")
     (target : s0.stmt.kids.find? (·.prod == "place") = some p)
@@ -113,7 +145,7 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
   rw [← held] at ran stood
   have row := here.atRow h expressions writeActs readAt
   obtain ⟨_, _, _, wf, _⟩ := call_continues_of_reads h.accepts h.reads h.laws at_.into at_.state
-  have formed := transfers_formed R src h.accepts h.reads _ _ _ (after_listed at_)
+  have formed := after_prefix h.accepts h.reads at_
   have rootless := Formed.target_rootless writes
   have places : ∀ d vs, AlongFrom R src m prior s f S out (some b) after d vs →
       ∀ x, d.place x = (R.reading src m prior s f).place x := by

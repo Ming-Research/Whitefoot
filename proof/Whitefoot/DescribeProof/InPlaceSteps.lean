@@ -93,6 +93,17 @@ theorem after_listed (at_ : ArgumentsAt R src m prior s f start before info afte
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨_, mem, ?_⟩))
   simp only [found, Option.map_some, List.mem_cons, true_or, or_true]
 
+variable {tail : List (Act (R.setting src))}
+
+/-- The transfer can include scope ends after the assignment. Only the
+prefix through the write is needed to type and walk the target. -/
+theorem after_prefix (accepts : R.Accepts src) (reads : R.Reads src)
+    (at_ : ArgumentsAt R src m prior s f start before info (after ++ tail) st inputs a args) :
+    (callContinuation (R.setting src) (st.applyAll before) info).actsFormed after = true := by
+  have formed := transfers_formed R src accepts reads _ _ _ (after_listed at_)
+  rw [actsFormed_append, Bool.and_eq_true] at formed
+  exact formed.1
+
 /-- An assignment evaluates its target in the state the operation left.
 In particular, a subscript can read values changed by the operation. -/
 theorem after_target {env : Env} {entryStart : EntryStart} {strand : Strand SourcePt}
@@ -100,7 +111,7 @@ theorem after_target {env : Env} {entryStart : EntryStart} {strand : Strand Sour
     {fuel : Nat} {written : Tree → Tree}
     (row : AtRow R src env entryStart m prior s f st strand fn pt pi rd fuel written)
     (accepts : R.Accepts src) (reads : R.Reads src)
-    (at_ : ArgumentsAt R src m prior s f start before info after st inputs a args)
+    (at_ : ArgumentsAt R src m prior s f start before info (after ++ tail) st inputs a args)
     (edge : EdgeFrom R src m prior s f (callContinuation (R.setting src) (st.applyAll before) info) b
       (FromCall (st.applyAll before) info a b result.held args))
     (places : b.place = a.place) (typed : ResultEntry (R.setting src) info result)
@@ -122,9 +133,9 @@ theorem after_target {env : Env} {entryStart : EntryStart} {strand : Strand Sour
   obtain ⟨_, _, wf, good, _⟩ := call_continues_of_reads accepts reads row.laws at_.into at_.state
   have formed := (call_transfer_of_reads reads accepts at_.into at_.state).2.2
   have listed := after_listed at_
-  have onEdge : FormsProof.OnEdge R src f S after := ⟨[], by rw [List.append_nil]; exact listed⟩
+  have onEdge : FormsProof.OnEdge R src f S after := ⟨tail, listed⟩
   exact does_target (h := result.held) (k := k) row inside place target (after_call edge (places.trans at_.place)) onEdge good
-    (transfers_formed R src accepts reads _ _ _ listed)
+    (after_prefix accepts reads at_)
     (fun _ from_ _ => ResultDeclaration.result_value row.laws wf formed typed from_) stood rest
 
 /-- The assignment equation relates the target to the declared result.
@@ -133,7 +144,7 @@ typing rule applies as for an assignment of an ordinary expression. -/
 theorem assignment_typed {strand : Strand SourcePt} {fn : SourceFn} {s0 p e : Tree}
     (h : Here R src m prior s f strand fn s0 st inputs)
     (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
-    (at_ : ArgumentsAt R src m prior s f start before info after st inputs a args)
+    (at_ : ArgumentsAt R src m prior s f start before info (after ++ tail) st inputs a args)
     (kind : s0.stmt.prod = "set_stmt")
     (target : s0.stmt.kids.find? (·.prod == "place") = some p)
     (expr : s0.stmt.kids.find? (·.prod == "expr") = some e)
@@ -165,7 +176,7 @@ theorem assignment_typed {strand : Strand SourcePt} {fn : SourceFn} {s0 p e : Tr
   intro done act last
   have et := kid_typed here h.stands whole (List.mem_of_find?_eq_some expr) live value
   have declared := ListCalls.declared_expr_type reads h.mem et value decl
-  have formed := transfers_formed R src accepts reads _ _ _ (after_listed at_)
+  have formed := after_prefix accepts reads at_
   have resultTy := RootTypes.callContinuation_value laws (RootTypes.applyAll_wf laws wf pre) call
   obtain ⟨more, eq, fits⟩ := RootTypes.assigned_value (pre := []) reads laws h.mem map well rooted
     place pt writes formed last (by
@@ -184,7 +195,7 @@ theorem after_assignment {env : Env} {entryStart : EntryStart} {strand : Strand 
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     (here : Here R src m prior s f strand fn s0 st inputs)
-    (at_ : ArgumentsAt R src m prior s f start before info after st inputs a args)
+    (at_ : ArgumentsAt R src m prior s f start before info (after ++ tail) st inputs a args)
     (edge : EdgeFrom R src m prior s f (callContinuation (R.setting src) (st.applyAll before) info) b
       (FromCall (st.applyAll before) info a b result.held args))
     (places : b.place = a.place) (typed : ResultEntry (R.setting src) info result)
@@ -225,7 +236,7 @@ theorem after_assignment {env : Env} {entryStart : EntryStart} {strand : Strand 
   intro q act done c held events along atWrite eq writtenAt
   have onEdge : FormsProof.OnEdge R src f S (done ++ [act]) := by
     rw [eq]
-    exact ⟨[], by rw [List.append_nil]; exact after_listed at_⟩
+    exact ⟨tail, after_listed at_⟩
   refine does_assign (p := q.place) (h := result.held) row along onEdge (fits done act eq)
     writtenAt spare (by rw [eq]; exact Formed.target_rootless writes)
     (fun r mem => (slots r mem).1) old go atWrite ?_ ?_
