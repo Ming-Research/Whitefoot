@@ -135,8 +135,8 @@ theorem Here.second_apart (h : Here R src m prior s f strand fn s0 st0 inputs)
   obtain rfl := place_operand top kind mem place he
   obtain ⟨z, held, atom, part, shape⟩ := lone_operand (a := .node "atom" [wordLeaf "move", p]) moves rows rfl
   have lookup : move.held.lookup z.1 = some (.node "atom" [wordLeaf "move", p]) := by
-    rw [held, ← atom]
-    simp
+    obtain ⟨x, a⟩ := z
+    rw [held, ← atom, List.lookup_cons, beq_self_eq_true]
   obtain ⟨target, _⟩ := apart_operand derived.self kind mem place moved z.1
   have kids : move.stmt.kids = (withRowExprs s0.stmt [.node "expr" [moveOf z.1]]).kids := congrArg Tree.kids shape
   rw [← kids] at target
@@ -168,5 +168,30 @@ theorem Here.second_apart (h : Here R src m prior s f strand fn s0 st0 inputs)
     exact ((states_referents premises.laws (acceptedCodeFormed R src premises.accepts premises.reads)
       (Formed.accepted_wellFormed R src premises.accepts premises.reads premises.laws) _ _ h.state).acts
         premises.laws wf formed).own ((reads_own premises.reads h.mem row.reads).2 _ _ look)
+
+/-- The held place is consumed before the bindings leave. The rewritten
+edge goes to the same successor as the source let. -/
+theorem Here.second_apart_step (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (H : CallTaken.Known w permits src env start received m prior)
+    (expressions : ExpressionsTake R src env start m prior)
+    (placeReads : ReadsAtFoundPlaces R src env start m prior)
+    (now : R.Described src env start (m :: prior))
+    (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
+    (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move) (second : f.point.phase = afterPartMove)
+    (ret : move.stmt.prod ≠ "return_stmt") (passed : propagated? move.stmt = none)
+    (jumps : PlainJump R src m f strand)
+    (kind : s0.stmt.prod = "let_stmt") {p : Tree} (mem : p ∈ s0.stmt.kids) (place : p.prod = "place") :
+    ReturningStep R src m prior s f strand fn st0 inputs := by
+  obtain ⟨test, form, target⟩ := row_apart (fn := fn) (pos := f.point.pos)
+    (stmt_derived H.base.reads h.mem h.stands) kind mem place
+  rw [rowStmt_some moves] at test form target
+  refine h.second_noncall H.base expressions H.writes none_ moves second ret passed jumps ?_
+  intro pi fuel stmt enough row begun
+  refine ⟨h.spent_apart H.base H.free H.reach expressions H.writes none_ moves second kind mem place form jumps,
+    h.second_apart H.base none_ moves kind mem place stmt enough row
+      (placeReads now _ _ _ inputs _ _ _ _ _ _ row.atReads) begun, ?_⟩
+  rw [stmt]
+  exact first_lands (by simp [Formed.prodAt, h.stands, Formed.partMove_prod moves]) rfl
+    (.inr (.inr ⟨test, (Formed.partMove_prod moves).trans kind, form, target⟩))
 
 end Kernel.FormsProof
