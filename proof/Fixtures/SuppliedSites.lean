@@ -36,9 +36,15 @@ def clockPair (rhs : String) : Option Bool :=
     "  let a = std::time::now(clock: c);", s!"  let b = {rhs};",
     "  return unit;", "}", ""] ++ CallForms.mainOf [CallForms.exits "0_u8"]) [] "sample" 0
 
-#guard appendPair "a" == some false
-#guard clockPair "std::time::now(clock: c)" == some false
-#guard appendPair "b" == some true
-#guard clockPair "0_u8" == some true
+#eval show IO Unit from do
+  let cases := [("same window", appendPair "a", false),
+    ("same clock", clockPair "std::time::now(clock: c)", false),
+    ("distinct windows", appendPair "b", true),
+    ("clock and literal", clockPair "0_u8", true)]
+  let errors := cases.filterMap fun (label, actual, expected) =>
+    match actual with
+    | none => some (label ++ ": missing linked pair")
+    | some got => if got == expected then none else some s!"{label}: expected {expected}, got {got}"
+  unless errors.isEmpty do throw (IO.userError (String.intercalate "\n" errors))
 
 end SuppliedSites
