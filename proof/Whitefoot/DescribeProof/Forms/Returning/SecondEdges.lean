@@ -60,7 +60,7 @@ theorem Here.second_noncall (h : Here R src m prior s f strand fn s0 st0 inputs)
   have landed := lands e mem call
   have actual : TakeLanded fn f.point e := ⟨landed.1.trans h.named.symm, landed.2⟩
   have empty := taking_slots premises.contexts.names.source premises.reads h.mem h.fn_ h.stands
-    (fun is => ret ((partMove_prod moves).trans is)) (by rw [rowStmt_some moves]; exact passed) actual f.act
+    (fun is => ret ((Formed.partMove_prod moves).trans is)) (by rw [rowStmt_some moves]; exact passed) actual f.act
   refine .inl (went_held h premises ?_ image bound (fun x mem => held_plain numbered mem) (spent t events c ok))
   refine ⟨e, mem, call, exit, opens, landed.2.1, made, own, extra, roots, aside, a, out, going, ?_⟩
   intro v holds covers
