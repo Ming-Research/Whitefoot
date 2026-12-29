@@ -3,6 +3,7 @@ import Whitefoot.Literal
 import Whitefoot.LaunchViewsProof
 import Fixtures.FormedReferences
 import Whitefoot.LaunchKeys
+import Whitefoot.LaunchPrefix
 import Whitefoot.LaunchHistory
 
 /-! # Reading a saved target at a launch [REF-1]
@@ -184,6 +185,23 @@ example (p : SitePlace) (native site : TargetMap) (v : Valuation) (store : Store
     (read : l ∈ ((p.loc.mapSyms side).duringCall.positionReads siteCells)) :
     l.select siteCells v store a (LaunchTarget.shared native site) = l.select siteCells v store a site :=
   ((((LaunchTarget.siteKey native site p).mapped side).during.position read).select v store a)
+
+/-- The source reading replaces an arbitrary previous launch reading.
+Both the lookup and the six judgments must use this same witness. -/
+example {R : Reader} (w : Witness R) (src : SourceProgram) (start : EntryStart)
+    (received : start.Formed) (env : Env) (history : Machine SourcePt → Ledger)
+    (places : R.OverlapPlace = SitePlace) (types : R.BodyTy = String)
+    (views : HEq (R.views src) (R.started src start received).code.launchView)
+    (judges : HEq (R.judges src) (R.started src start received).code.judges)
+    (m : Machine SourcePt) (f : Frame SourcePt) (loop : SPos) (r : String)
+    (facts : LaunchFactsHoldAt (R.started src start received).code.judges
+      (siteReading (R.started src start received) env history) m f) :
+    let u := LaunchTarget.install w src start received env history places types
+    LaunchFactsHoldAt (R.judges src) (u.launchReading src) m f ∧
+      u.targets m f (0, targetName loop r) =
+        (siteReading (R.started src start received) env history).targets m f (0, targetName loop r) :=
+  ⟨LaunchTarget.witnessFacts w src start received env history places types views judges facts,
+    LaunchTarget.witnessHeader w src start received env history m f loop r⟩
 
 private def memberFrame : Frame SourcePt :=
   let outer : ActId := ([], 0)
