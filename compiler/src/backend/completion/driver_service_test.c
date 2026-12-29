@@ -947,6 +947,48 @@ static void take_reservation(unsigned index) {
     wf_driver_acquire_reserved(&wf_driver_root);
 }
 
+#if !defined(_WIN32)
+static void takeover_preserves_periodic_file_work(void) {
+    handoff_fixture();
+    CHECK(wf_file_adapter_helper_count(&wf_bridge_adapter) == 0u);
+    int descriptors[2];
+    CHECK(pipe(descriptors) == 0);
+    wf_context writer = {.driver = &wf_driver_root};
+    service_frame ready = {.kind = FRAME_WAIT_FINISH, .stage = 1u};
+    wf_context_root.root = wf_context_root.resume = &ready;
+    const char byte = 'x';
+    wf__completion_file_write_submit(descriptors[1], &byte, sizeof(byte), writer.operation.bytes);
+    wf_completion_record *record = (wf_completion_record *)writer.operation.bytes;
+    writer.record = record;
+    CHECK(record->route == WF_COMPLETION_ROUTE_FILE_ADAPTER);
+    CHECK(wf_file_adapter_queued(&wf_bridge_adapter) == 1u);
+    wf_context_adopt_wait(&wf_driver_root, &writer);
+    wf_run_push(&wf_driver_root, &wf_context_root);
+    wf_driver_root.runs_since_reap = WF_DRIVER_REAP_RUNS - 1u;
+
+    uint64_t outside = wf_driver_leave_service(&wf_driver_root);
+    CHECK(wf_driver_reassign(&wf_driver_root, outside));
+    take_reservation(1u);
+    /* The pipe can accept the byte, so an incorrect execution finishes
+     * and fails this assertion instead of hanging the test. */
+    CHECK(wf_bridge_record_state(record) == WF_COMPLETION_PENDING);
+    CHECK(wf_file_adapter_queued(&wf_bridge_adapter) == 1u);
+    CHECK(wf_run_take(&wf_driver_root) == &wf_context_root);
+
+    /* The next resumption owes a full reap, even across a takeover. */
+    CHECK(wf_context_run(&wf_driver_root, &wf_context_root));
+    CHECK(wf_bridge_record_state(record) == WF_COMPLETION_DONE);
+    char received;
+    CHECK(record->result.value == sizeof(byte));
+    CHECK(read(descriptors[0], &received, sizeof(received)) == sizeof(received));
+    CHECK(received == byte);
+    CHECK(wf_run_take(&wf_driver_root) == &writer);
+    CHECK(wf_run_take(&wf_driver_root) == NULL);
+    CHECK(close(descriptors[0]) == 0 && close(descriptors[1]) == 0);
+    handoff_fixture_end();
+}
+#endif
+
 typedef struct monitor_race {
     _Atomic unsigned start, finished;
     uint64_t token;
@@ -967,7 +1009,7 @@ static void *monitor_racer(void *opaque) {
 static void reassignment_races(void) {
     handoff_fixture();
     wf_context timer = {0};
-    (void)park_record(&timer, WF_COMPLETION_ROUTE_TIMER, 1u);
+    wf_completion_record *record = park_record(&timer, WF_COMPLETION_ROUTE_TIMER, UINT64_MAX - 1u);
     uint64_t prior = 0u;
     for (unsigned monitor_first = 0; monitor_first < 2u; ++monitor_first) {
         for (unsigned repeat = 0; repeat < 4u; ++repeat) {
@@ -1001,6 +1043,8 @@ static void reassignment_races(void) {
                 CHECK(atomic_load(&wf_drivers_moving) == 1u);
                 CHECK(!wf_driver_try_borrow(&wf_driver_root, &borrowed));
                 take_reservation(spare);
+                CHECK(wf_bridge_record_state(record) == WF_COMPLETION_PENDING);
+                CHECK(wf_driver_root.parked == &timer && wf_driver_root.timer_count == 1u);
                 CHECK(!wf_driver_try_return(&wf_driver_root, outside));
             }
             if (prior) CHECK(!wf_driver_try_return(&wf_driver_root, prior));
@@ -1056,7 +1100,7 @@ static void monitor_watch_stages(void) {
      * The driver parks a sleep in service before the run departs. */
     CHECK(wf_driver_return_service(&wf_driver_root, outside));
     wf_context timer = {0};
-    (void)park_record(&timer, WF_COMPLETION_ROUTE_TIMER, 1u);
+    wf_completion_record *record = park_record(&timer, WF_COMPLETION_ROUTE_TIMER, UINT64_MAX - 1u);
     CHECK(atomic_load(&wf_driver_root.host_waits) == 1u);
     outside = wf_driver_leave_service(&wf_driver_root);
     run = outside & ~WF_DRIVER_PHASE_MASK;
@@ -1095,6 +1139,8 @@ static void monitor_watch_stages(void) {
     CHECK(atomic_load(&wf_driver_stats[0].reassignments) == 1u);
     CHECK(!wf_driver_try_return(&wf_driver_root, outside));
     take_reservation(1u);
+    CHECK(wf_bridge_record_state(record) == WF_COMPLETION_PENDING);
+    CHECK(wf_driver_root.parked == &timer && wf_driver_root.timer_count == 1u);
     CHECK(wf_monitor_watch(&wf_driver_root, asked + 9u * WF_MONITOR_PERIOD_NS) == WF_WATCH_NONE);
     CHECK(sighting->run == 0u);
 
@@ -1142,6 +1188,9 @@ static void displaced_dispositions(void) {
         atomic_store(&wf_context_live, 1u);
         wf_context_root.root = wf_context_root.resume = &timer;
         wf_completion_record *record = park_record(&wf_context_root, WF_COMPLETION_ROUTE_TIMER, 1u);
+        wf_context_root.timer_at = 0u;
+        wf_context ready = {.driver = &wf_driver_root};
+        wf_run_push(&wf_driver_root, &ready);
         atomic_store(&computing, 0u);
         atomic_store(&release_compute, 0u);
         atomic_store(&ran_timer, 0u);
@@ -1159,10 +1208,11 @@ static void displaced_dispositions(void) {
         CHECK(wf_monitor_scan(due) == WF_MONITOR_PERIOD_MS);
         CHECK(atomic_load(&wf_driver_stats[0].reassignments) == 1u);
         take_reservation(1u);
-        CHECK(wf_driver_expire_wait(&wf_driver_root, &wf_context_root,
-            WF_HANDOFF_TAU_NS + 2u, 0));
         CHECK(wf_bridge_record_state(record) == WF_COMPLETION_DONE);
+        CHECK(!wf_driver_root.timer_count && !atomic_load(&wf_driver_root.host_waits));
+        CHECK(wf_run_take(&wf_driver_root) == &ready);
         CHECK(wf_run_take(&wf_driver_root) == &wf_context_root);
+        CHECK(wf_run_take(&wf_driver_root) == NULL);
         CHECK(wf_context_run(&wf_driver_root, &wf_context_root));
         CHECK(atomic_load(&ran_timer) == 1u);
         CHECK(atomic_load(&wf_invocations[0].sequence) & 1u);
@@ -1339,6 +1389,10 @@ int main(void) {
     adoption_and_early_wake();
     wf_test_guard_phase("return versus monitor, borrow exclusion and repeated stale epochs");
     reassignment_races();
+#if !defined(_WIN32)
+    wf_test_guard_phase("takeover leaves a queued pipe write for the next periodic reap");
+    takeover_preserves_periodic_file_work();
+#endif
     wf_test_guard_phase("the monitor asks a long run beside others to yield, then hands its role over");
     monitor_watch_stages();
     wf_test_guard_phase("timer takeover, physical map users and exactly-once ingress dispositions");
