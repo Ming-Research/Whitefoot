@@ -87,7 +87,8 @@ theorem operation_of {σ : StateSetting} {sp : SourceStateParams σ} {dc : Decla
 /-- An operation enters no function and calls no host. -/
 theorem not_entered (kids : e.kids = [.node "call" ck])
     (resolved : resolveCall prm src (.node "call" ck) = .operation op)
-    {caller : String} {marked : Bool} {entry : SourcePt} (entered : Enters prm src caller marked e entry) : False := by
+    {caller : String} {marked : Bool} {entry : SourcePt}
+    {args : List (String × Held)} (entered : Enters prm src caller marked e entry args) : False := by
   obtain ⟨cs, kids', _, call⟩ := entered
   have eq : ck = cs := by simpa using kids.symm.trans kids'
   subst cs
@@ -113,10 +114,10 @@ theorem operation_end {pt : SourcePt} {act : ActId} {f : SourceFn} {pi : PosInfo
     (∀ fn args waits dest writes next, c ≠ .host fn args waits dest writes next) ∧
     (∀ fn args status dest, c ≠ .endExecution fn args status dest) := by
   have ends := own_execRow_finishes r stmtRow_called ran
-  have noHost : ∀ fn, (∃ y, RowCall pi.stmt y ∧ CallsHost prm src pt.fn y fn) → False := by
-    rintro fn ⟨y, here, host⟩
+  have noHost : ∀ fn waits stopsHere, (∃ y, RowCall pi.stmt y ∧ HostRow prm src pt.fn y fn waits stopsHere) → False := by
+    rintro fn waits stopsHere ⟨y, here, host⟩
     obtain rfl := rowCall_same one here at_
-    exact not_hosted kids resolved host
+    exact not_hosted kids resolved host.calls
   refine ⟨?_, ?_, ?_, ?_⟩
   · rintro entry args dest resume rfl
     obtain ⟨y, here, entered⟩ := ends
@@ -127,9 +128,9 @@ theorem operation_end {pt : SourcePt} {act : ActId} {f : SourceFn} {pi : PosInfo
     obtain rfl := rowCall_same one here.call at_
     exact not_entered kids resolved entered
   · rintro fn args waits dest writes next rfl
-    exact noHost fn ends
+    exact noHost fn waits false ends
   · rintro fn args status dest rfl
-    exact noHost fn ends
+    exact noHost fn true true ends
 
 local macro "stops" : tactic => `(tactic| exact .inr ⟨_, rfl, by decide +kernel⟩)
 

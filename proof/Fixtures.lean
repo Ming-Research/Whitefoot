@@ -30,6 +30,7 @@ import Fixtures.PassedValues
 import Fixtures.RowOperands
 import Fixtures.RowPrograms
 import Fixtures.TypedRows
+import Fixtures.MemberTails
 import Fixtures.FirstCaseTyped
 import Fixtures.EventReadCases
 import Fixtures.EventReads
@@ -93,6 +94,7 @@ import Fixtures.RowPlaces
 import Fixtures.AccumulatedForms
 import Fixtures.CalleeCover
 import Fixtures.MemberCopies
+import Fixtures.InheritedCopies
 import Fixtures.CellControls
 import Fixtures.StatementCover
 import Fixtures.SiteStates
@@ -268,6 +270,9 @@ import Fixtures.ConcurrencyLemmas
 import Fixtures.CleanupTransfer
 import Fixtures.StatementsOnSeveralTesting
 import Fixtures.HandlePremises
+import Fixtures.HandleOrigins
+import Fixtures.CreationTypes
+import Fixtures.EntryTypingChoice
 import Fixtures.DrainedSteps
 import Fixtures.DrainedStepsForms
 import Fixtures.DrainedStepsMore
@@ -300,6 +305,7 @@ import Fixtures.ReplayQueues
 import Fixtures.MemberOrigins
 import Fixtures.AccessComparison
 import Fixtures.RaceParts
+import Fixtures.OverlapCounts
 import Fixtures.RacePartCases
 import Fixtures.NestingLevels
 import Fixtures.SerialCalls
@@ -310,6 +316,12 @@ import Fixtures.MemberTransfer
 import Fixtures.MemberRows
 import Fixtures.JoinHandleProof
 import Fixtures.JoinHandlePositions
+import Fixtures.AppendSite
+import Fixtures.AppendBirth
+import Fixtures.AppendOrder
+import Fixtures.AppendNested
+import Fixtures.SoloPrefixes
+import Fixtures.MemberEntry
 import Fixtures.JoinOrderParts
 import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples
@@ -404,6 +416,7 @@ import Fixtures.SuppliedCallStates
 import Fixtures.ThirdCase
 import Fixtures.SuppliedCallTesting
 import Fixtures.CalleeNames
+import Fixtures.TrustedStarts
 import Fixtures.SuppliedFrame
 import Fixtures.SuppliedWaiting
 import Fixtures.SuppliedCreation
@@ -421,6 +434,7 @@ import Fixtures.AtomicArrivals
 import Fixtures.HeaderPlaces
 import Fixtures.IterationInputs
 import Fixtures.LoopStretches
+import Fixtures.CountedLoops
 import Fixtures.SummaryCover
 import Fixtures.SummaryCoverTesting
 import Fixtures.WaitingArrivals
@@ -450,6 +464,8 @@ import Fixtures.ArgumentStops
 import Fixtures.InstanceModes
 import Fixtures.MovedWholeBorrow
 import Fixtures.UnobservedReferent
+import Fixtures.EarlierContents
+import Fixtures.Churn
 import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
@@ -488,6 +504,13 @@ import Fixtures.ReadForms
 import Fixtures.ReadPrograms
 import Fixtures.ReadRecordsTesting
 import Fixtures.ReadRecordsRoundTesting
+import Fixtures.ReadBodies
+import Fixtures.ReadBodyLaunches
+import Fixtures.ReadBodyRows
+import Fixtures.ReadBodyTypes
+import Fixtures.ReadBodyUnread
+import Fixtures.ReadBodyWrites
+import Fixtures.ReadCases
 import Fixtures.RecordSites
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
@@ -543,3 +566,5 @@ import Fixtures.VersionCutsTesting
 import Fixtures.PrefixDescription
 import Fixtures.RootKeys
 import Fixtures.FormationCuts
+import Fixtures.SourceWaits
+import Fixtures.SelectionCuts

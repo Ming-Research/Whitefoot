@@ -156,26 +156,26 @@ theorem before_stands {w : Witness R} {permits : HostPermits} {m : Machine Sourc
 /-! ## The arrival's root -/
 
 /-- A run that stands at a point and takes all the acts of one of its transfers:
-the state they give is well formed and covers the arrival, and each reference
+the state they give is well formed and covers the arrival. With TypesReferents, each reference
 root whose places are known there refers to values of its type where its binding
 is valid. -/
 theorem acts_cover {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env start received)
     (covered : StepStaysCovered) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (typed : TypesReferents R src env start m prior) {s : StrandId} {act : ActId} {p : SPt}
+    {s : StrandId} {act : ActId} {p : SPt}
     {st : State (R.setting src)} {acts : List (Act (R.setting src))} {a a' : ArrivalAt (R.setting src)}
     {inputs out : SValuation → Prop} (traced : R.Traced src s act (m :: prior) p a inputs)
     (state : R.stateAt src p = some st) (transfer : (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src))
     (taken : ActsTaken (R.setting src) st acts a a' inputs out) :
-    (st.applyAll acts).WellFormed = true ∧ ∃ v, CoversUnder (R.setting src) (st.applyAll acts) a' v ∧
-      ∀ root ver q held ty rty, (root, ver) ∈ (st.applyAll acts).roots → a'.place root = some q →
+    (st.applyAll acts).WellFormed = true ∧ ∃ v, out v ∧ CoversUnder (R.setting src) (st.applyAll acts) a' v ∧
+      (TypesReferents R src env start m prior → ∀ root ver q held ty rty, (root, ver) ∈ (st.applyAll acts).roots → a'.place root = some q →
         (R.setting src).refValid a'.history q.root = true →
         contentIn (evalAll (R.setting src) v (st.applyAll acts)) ver = some held →
         (st.applyAll acts).tyOf ver = some ty → (R.setting src).referent ty = some rty →
-        (st.applyAll acts).placesKnown ver = true → ReferentThere (R.setting src) a'.store rty held := by
+        (st.applyAll acts).placesKnown ver = true → ReferentThere (R.setting src) a'.store rty held) := by
   have whole : acts = acts ++ [] := (List.append_nil _).symm
   obtain ⟨wf, _, v, admits, covers⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound (post := [])
     (by rw [← whole]; exact transfer) state (traced_run traced) taken
-  refine ⟨wf, v, covers, fun root ver q held ty rty mem place valid content is ref known => ?_⟩
+  refine ⟨wf, v, admits, covers, fun typed root ver q held ty rty mem place valid content is ref known => ?_⟩
   exact typed s act p a inputs ⟨a, traced, .inl rfl⟩ st acts acts [] transfer state whole a' out taken v admits
     covers root ver q held ty rty mem place valid content is ref known
 
@@ -185,7 +185,7 @@ the arrival's point, which has the root too. -/
 theorem root_live {T S : State (R.setting src)} (wfT : T.WellFormed = true) (wfS : S.WellFormed = true)
     (same : S.known = T.known) {a : ArrivalAt (R.setting src)} {v : SValuation}
     (covers : CoversUnder (R.setting src) T a v)
-    (refers : ∀ root ver q held ty rty, (root, ver) ∈ T.roots → a.place root = some q →
+    {through : Bool} (refers : through = true → ∀ root ver q held ty rty, (root, ver) ∈ T.roots → a.place root = some q →
       (R.setting src).refValid a.history q.root = true → contentIn (evalAll (R.setting src) v T) ver = some held →
       T.tyOf ver = some ty → (R.setting src).referent ty = some rty → T.placesKnown ver = true →
       ReferentThere (R.setting src) a.store rty held)
@@ -193,7 +193,7 @@ theorem root_live {T S : State (R.setting src)} (wfT : T.WellFormed = true) (wfS
     (valid : Reader.bindingsPlaced S act a = true ∧ Reader.validAt S act t.trace ends a = true ∧
       Reader.holdsAt S t.store a = true)
     {x ver : String} {ty : (R.setting src).Ty} (root : T.rootVer x = some ver) (typed : T.tyOf ver = some ty)
-    {through : Bool} (known : through = true → ((R.setting src).referent ty).isSome = true → T.placesKnown ver = true)
+    (known : through = true → ((R.setting src).referent ty).isSome = true → T.placesKnown ver = true)
     (plain : T.formal? x = none) (rootS : (S.rootVer x).isSome = true) {p : RPlace R.BodyTy} {b : Body R.BodyTy}
     {mode : BindMode} (is : T.modeOf x = some mode)
     (declared : (b.decl? x).map (·.2) = some mode ∧ p.steps = (if mode = .ref then [.deref] else []) ∧
@@ -219,7 +219,7 @@ theorem root_live {T S : State (R.setting src)} (wfT : T.WellFormed = true) (wfS
       exact absurd (by simpa using shape) (steps yes)
   · obtain ⟨q, place, content⟩ := agreed covers root plain
     obtain rfl : Place.binding act x = q := Option.some.inj (shown.1.symm.trans place)
-    exact refers x ver _ held ty rty (StateProof.mem_of_lookup _ root) place still (content.symm.trans there) typed
+    exact refers yes x ver _ held ty rty (StateProof.mem_of_lookup _ root) place still (content.symm.trans there) typed
       refers' (known yes (by rw [refers']; rfl))
 
 end DescribeProof.RootsLive
