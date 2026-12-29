@@ -45,8 +45,8 @@ def Table.after (t : Table) (m m' : Machine SourcePt) (s : StrandId) : Table :=
     let now := stillExecuting (t.now y a) (t.next y a m s) m s
     ((y, a), m'.strands.filterMap fun st => (now st.id).map (st.id, ·))
 
-/-- When the places of a statement are read: before the step that ran its row, as
-the premise has it, or at the launch of the member. -/
+/-- Read before the row or at launch. The bodies comparison keeps the row
+reading and distinguishes a nested call member from the function it calls. -/
 inductive When where
   | row
   | launch
@@ -60,9 +60,12 @@ structure Found where
   uncovered : Nat := 0
   outside : Nat := 0
   indices : List (Option Nat × Option Nat) := []
+  bothFrames : Bool := false
+  otherRead : Bool := false
 
 instance : Append Found where
-  append a b := ⟨a.wrong ++ b.wrong, a.uncovered + b.uncovered, a.outside + b.outside, a.indices ++ b.indices⟩
+  append a b := ⟨a.wrong ++ b.wrong, a.uncovered + b.uncovered, a.outside + b.outside, a.indices ++ b.indices,
+    a.bothFrames || b.bothFrames, a.otherRead || b.otherRead⟩
 
 /-- The machine each member was launched into. -/
 abbrev Launches := List (StrandId × Machine SourcePt)
@@ -89,6 +92,25 @@ def indicesAtWrite (m : Machine SourcePt) (y s : StrandId) (f : Frame SourcePt) 
     | _ => []
   | _, _ => []
 
+/-- In `externalOperand`, evaluate the selected operand alone. Losing the
+reading of its target must lose the read of `d`. -/
+def readsOther (c : SiteCode) (m : Machine SourcePt) (y s : StrandId) (f : Frame SourcePt) : Bool := Id.run do
+  unless f.point.fn == "plus" do return false
+  let some b := m.beginning? y f.act s | return false
+  let some g := c.base.source.fn? b.point.fn | return false
+  let x := MemberCtx.body c.base.params c.base.source g "p"
+  let p := b.point.pos
+  let some t := x.stmt? p | return false
+  let some pi := posInfo g p | return false
+  let some st := m.strand? s | return false
+  let h :: _ := st.frames | return false
+  let [a] := x.operandsAt p t | return false
+  let .ok _ evs _ := execRow st.reach (c.operandRow b.point h.act pi a) m.store [] | return false
+  let accs := RowEvent.accesses evs
+  return accs.any (fun u => !u.writes && m.standsFor u.place == Place.binding ([], 0) (binderName "d" [2])) &&
+    operandToldTest x (b.stands y f.act) m f.act.holds p accs &&
+    !operandToldTest x (fun _ => none) m f.act.holds p accs
+
 def judge (c : SiteCode) (when_ : When) (l : Launches) (t : Table) (m m' : Machine SourcePt) (s : StrandId) : Found :=
   ((called m).filter fun (_, f, strand) =>
     strand == s && (when_ != .bodies || f.point.callAct?.isNone)).foldl (init := {}) fun found (y, f, _) =>
@@ -105,7 +127,12 @@ def judge (c : SiteCode) (when_ : When) (l : Launches) (t : Table) (m m' : Machi
         (b.point.fn, b.point.pos, b.point.phase))}: {if a.writes then "write" else "read"} of {reprStr a.place}"
       uncovered := bad.length
       outside := (accs.filter fun a => !f.act.holds (m.standsFor a.place).root).length
-      indices := indicesAtWrite m y s f now accs }
+      indices := indicesAtWrite m y s f now accs
+      bothFrames := f.point.fn == "pair" && f.point.callAct?.isNone &&
+        accs.any fun a => a.writes && !f.act.holds (m.standsFor a.place).root &&
+          (m.memberLine y s).any fun h => h.point.fn == "put" && h.point.inside.isNone &&
+            h.point.callAct?.isNone && calleeAccessCovered c m y h (t.next y h.act m s) a
+      otherRead := readsOther c m y s f }
 
 /-- Member `y` alone from its launch. -/
 def alone (c : SiteCode) (when_ : When) (env : Env) (l : Launches) (y : StrandId) :
@@ -202,7 +229,6 @@ def externalOperand : Source :=
 
 /-- Programs whose members call without accumulating. -/
 def shown : List (String × Source) := [
-  ("another parameter beside a saved value", externalOperand),
   ("a call that writes an element", elements put (ownElement "put")),
   ("a call through a second function",
     elements (put ++ onElement "pass" ["  put(s: s, v: v);"]) (ownElement "pass")),
@@ -228,7 +254,8 @@ def checkWrapped (label : String) (taken : Bool) (runs : Runs)
   (if members == expected then [] else [s!"{label}: expected isolated calls {expected}, got {members}"]) ++
     check label runs.full ++ calls.flatMap fun (y, _, _, found) => check s!"{label}, alone {y}" found
 
-def problems (what : String) (source : Source) (checkIndex : Bool := false) (when_ : When := .row) : List String :=
+def problems (what : String) (source : Source) (checkIndex : Bool := false) (when_ : When := .row)
+    (checkOperand : Bool := false) : List String :=
   let c := siteCodeOf (codeOf source)
   (if c.sites.isEmpty then [s!"{what}: no site"] else []) ++
     (run c when_).flatMap fun (how, taken, runs) =>
@@ -237,7 +264,10 @@ def problems (what : String) (source : Source) (checkIndex : Bool := false) (whe
       errors label runs.full ++
         (runs.solos.flatMap fun (y, _, _, found) => errors s!"{label}, alone {y}" found) ++
         (if runs.full.outside == 0 then [s!"{label}: no access of outside storage under a call"] else []) ++
-        (if checkIndex then checkWrapped label taken runs fun name found =>
+        (if checkOperand && !runs.full.otherRead then [s!"{label}: missing independent operand read"] else []) ++
+        (if when_ == .bodies then checkWrapped label taken runs fun name found =>
+          if found.bothFrames then [] else [s!"{name}: missing write under both pair and put"]
+        else if checkIndex then checkWrapped label taken runs fun name found =>
           if found.indices.isEmpty || !found.indices.all (· == (some 2, some 0)) then
             [s!"{name}: saved and current indices {reprStr found.indices}"]
           else []
@@ -253,6 +283,7 @@ def missed (what : String) (source : Source) (when_ : When) : List String :=
   let found := shown.flatMap (fun (what, source) => problems what source) ++
     missed "call members counted as function bodies" nestedCalls .row ++
     problems "two calls inside a called function" nestedCalls false .bodies ++
+    problems "another parameter beside a saved value" externalOperand (checkOperand := true) ++
     problems "a callee whose call changes a subscript" changed true ++
     missed "read at the launch" computed .launch
   unless found.isEmpty do throw <| IO.userError ("\n".intercalate found)
