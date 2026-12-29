@@ -336,7 +336,7 @@ private def events {σ : StateSetting} (c : SrcCode σ) (derive : State σ → O
         return (p.pos, kind)
 
 private def check (what text : String) (required : List (SPos × String))
-    (past := false) (short := false) (forward := false) (cursor := false) : List String :=
+    (past := false) (short := false) (forward := false) (fn := "outer") : List String :=
   match treeOf text with
   | none => [s!"{what}: no tree"]
   | some tree =>
@@ -346,17 +346,15 @@ private def check (what text : String) (required : List (SPos × String))
     let sp := sourceParams src (fnInfos tree src d) d
     let c := Kernel.srcCode prm sp src
     let got := refusalsOf sp src c srcDerives
-    let seen := events c srcDerives (if cursor then "probe" else "outer")
+    let seen := events c srcDerives fn
     let calls := callRejections c srcDerives
     let ok := if forward then forwarding c srcDerives short else calls.isEmpty
-    let cursorOk := !cursor || (seen.countP (·.2 == "range") >= 2 &&
-      seen.any (·.2 == "write") && seen.any (·.2 == "indexed read"))
     (codeProblems prm src c srcDerives ++
       problem (missingCalls prm sp src c).isEmpty "missing call" ++
       problem (got == { range := if past then 1 else 0 }) s!"refused {repr got}" ++
       problem (!past || upperOnly (rangeRejections c srcDerives)) "expected the upper bound alone" ++
       problem ok s!"unexpected call or requirement at {calls.map (·.site)}" ++
-      problem (cursorOk && required.all (seen.contains ·)) s!"formed acts {repr seen}").map (s!"{what}: " ++ ·)
+      problem (required.all (seen.contains ·)) s!"formed acts {repr seen}").map (s!"{what}: " ++ ·)
 
 private def pass (arg : String) (short : Bool) : List String :=
   let slice := "&q^[0_u64..q^.len]"
@@ -376,7 +374,9 @@ private def pass (arg : String) (short : Bool) : List String :=
     [([0], "range"), ([1], "length")] (past := true) ++
   pass "&q^[0_u64..q^.len]" false ++ pass "q" false ++ pass "&q^[0_u64..i]" true ++
   check "cursor" (include_str "../../tests/conformance/cases/ref4-pos-loop-cursor-length-kept-across-a-field-write.wf")
-    [([0], "length"), ([0], "range")] (cursor := true)
+    [([0], "length"), ([0], "range"), ([1, 0, 0, 0, 0], "length"),
+     ([1, 0, 0, 0, 1], "range"), ([1, 0, 0, 0, 1], "write"),
+     ([2, 0, 0], "write"), ([2, 0, 1], "indexed read")] (fn := "probe")
 
 end RunLengths
 
