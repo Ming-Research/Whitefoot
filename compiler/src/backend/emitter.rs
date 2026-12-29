@@ -1227,6 +1227,7 @@ impl FunctionFramePlan {
         } = contents;
         let mut specifications = Vec::new();
         let mut ordered = Vec::new();
+        let mut starts = Vec::new();
         for (slot, ty) in storage.slots().iter().copied().enumerate() {
             if Some(slot) != result_slot
                 && storage.destination(slot).is_none()
@@ -1340,6 +1341,9 @@ impl FunctionFramePlan {
                             None,
                         )?;
                     }
+                    IrOperation::ContextStartBound { function, .. } => {
+                        starts.push((*result, *function));
+                    }
                     IrOperation::ContextAwait { start, .. } => {
                         let IrInstruction::Define { ty, .. } = instruction else {
                             continue;
@@ -1363,6 +1367,24 @@ impl FunctionFramePlan {
                     }
                     _ => {}
                 }
+            }
+        }
+        // Preserve the slot order for reachable joins. A child can still
+        // write its result when the starter never reaches its join [WAIT-3].
+        for (start, wrapper) in starts {
+            let key = FunctionSlot::ContextResult(start);
+            if !ordered.contains(&key) {
+                let callee = program
+                    .functions()
+                    .get(wrapper as usize)
+                    .ok_or(BackendFailure::InvalidIr)?;
+                push_function_slot(
+                    &mut specifications,
+                    &mut ordered,
+                    key,
+                    TargetStorageType::source(callee.result()),
+                    None,
+                )?;
             }
         }
         for (value, ty) in spills {
