@@ -22,22 +22,23 @@ example {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
   ⟨⟨run.1, taken⟩, checks, constants, rows, edges⟩
 
 section
-open StrandCount
 
 variable {C P T : Type} [Code C P] [DecidableEq T] {R : Realized C P T}
   {ms : Nat → Machine P} {sources : Nat → StepSource} {n : Nat}
 
 /-- Normal termination must identify the actual last row, including its source. -/
-example (count : Count R (fun _ => 0) (ms n))
+example (count : R.CountOn ms sources n)
     (done : (ms n).ended.isSome = true) (y : Strand P) (hy : y ∈ (ms n).strands) (root : y.id = []) :
     ∃ f, y.frames = [f] ∧ ∃ j s st evs r, n = j + 1 ∧ sources j = .strand s ∧
       R.RealizesAt (ms j) ∧ R.SourceFacts (ms j) ∧ RunningFrame R.code R.env (ms j) s st f ∧
       R.result (ms j) st f = .ok (ms n).store evs (.ret r) := by
-  exact (count.final done y hy root).2.2.2.2
+  obtain ⟨f, frames, u, s, st, evs, r, ⟨j, eq, rfl, src, row, facts⟩, run, result⟩ :=
+    (count.final done y hy root).2.2.2.2
+  exact ⟨f, frames, j, s, st, evs, r, eq, src, row, facts, run, result⟩
 
 /-- The queue must respond to release evidence at the selected turns. -/
-example {enabled : Prop} (count : Count R (fun _ => 0) (ms n))
-    (y : Strand P) (hy : y ∈ (ms n).strands) : Ready enabled y.id (ms n).store y.pending :=
+example (count : R.CountOn ms sources n)
+    (y : Strand P) (hy : y ∈ (ms n).strands) : StrandCount.Ready (R.EdgedOn ms n) y.id (ms n).store y.pending :=
   (count.queue y hy).ready
 
 end
@@ -241,3 +242,6 @@ open HeaderIdentity in
     (changeKeys (values 0)) (store 0) a
 
 end Kernel.ArrivalValues
+
+#print axioms Kernel.Realized.CountOn.whole
+#print axioms Kernel.Realized.AgreedOn.run

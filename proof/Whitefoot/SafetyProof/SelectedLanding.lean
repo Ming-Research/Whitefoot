@@ -42,6 +42,101 @@ namespace Realized
 variable {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
   {ms : Nat → Machine P} {ss : Nat → StepSource} {n i : Nat}
 
+/-- The release checks at the running rows of one source. The caller
+supplies these only when demanding the conditional part of the queue. -/
+structure ReleaseChecks (Q : Realized C P T) (u : Machine P) : Prop where
+  frames : Q.AllAgree u
+  moves : ∀ s st f fn j, RunningFrame Q.code Q.env u s st f → Q.nodeOf f.point = some (fn, j) →
+    EdgeMovesAt Q u st f fn j
+  owners : ∀ s st f fn j, RunningFrame Q.code Q.env u s st f → Q.nodeOf f.point = some (fn, j) →
+    Q.OwnersReleasedAt u st f
+
+structure EdgedOn (Q : Realized C P T) (ms : Nat → Machine P) (n : Nat) : Prop where
+  formed : releaseInputsFormed Q.prog = true
+  free : ¬ Race (ms n).trace
+  rows : ∀ j, j < n → Q.ReleaseChecks (ms j)
+
+theorem EdgedOn.cut (h : Q.EdgedOn ms n) (le : i ≤ n)
+    (more : (ms i).trace.toList <+: (ms n).trace.toList) : Q.EdgedOn ms i :=
+  ⟨h.formed, fun race => h.free (race_of_prefix race more), fun j lt => h.rows j (Nat.lt_of_lt_of_le lt le)⟩
+
+/-- A whole-run caller can supply the local checks at each source. -/
+theorem EdgedOn.of_whole (h : StrandCount.Edged Q (ms n))
+    (past : ∀ j, j < n → Q.premises (ms j)) : Q.EdgedOn ms n := by
+  refine ⟨h.2.1.1, h.2.2.1, fun j lt => ?_⟩
+  have p := past j lt
+  exact ⟨h.1 C P T Q _ p, fun s st f fn k run node =>
+    h.2.1.2 _ st f fn k ⟨p, ⟨s, run⟩, node⟩, fun s st f fn k run node =>
+    h.2.2.2 _ p st f fn k ⟨p, ⟨s, run⟩, node⟩⟩
+
+/-- The last edge is the return itself. A row on a different incoming
+history cannot discharge this condition. -/
+def ReturnedOn (Q : Realized C P T) (ms : Nat → Machine P) (ss : Nat → StepSource) (n : Nat) : Prop :=
+  StrandCount.ReturnedFrom Q (ms n) fun u s =>
+    ∃ j, n = j + 1 ∧ u = ms j ∧ ss j = .strand s ∧ Q.RealizesAt u ∧ Q.SourceFacts u
+
+abbrev CountOn (Q : Realized C P T) (ms : Nat → Machine P) (ss : Nat → StepSource) (n : Nat) :=
+  StrandCount.Count Q (fun _ => 0) (ms n) none (Q.EdgedOn ms n) (Q.ReturnedOn ms ss n)
+
+abbrev BalanceOn (Q : Realized C P T) (ms : Nat → Machine P) (ss : Nat → StepSource) (n : Nat) :=
+  Q.CountOn ms ss n ∨ ((ms n).ended.isSome = true ∧ HandlesCountedIn (ms n) ∧ EndsByHost (ms n).trace)
+
+theorem BalanceOn.counted (h : Q.BalanceOn ms ss n) : HandlesCountedIn (ms n) :=
+  h.elim StrandCount.Count.counted fun done => done.2.1
+
+theorem CountOn.initial (checks : Q.Static) (path : SelectedPrefix Q.code Q.env ms ss 0) :
+    Q.CountOn ms ss 0 := by
+  have count : StrandCount.Count Q (fun _ => 0) (ms 0) := by
+    rw [path.start]
+    exact CountSteps.initial checks.toEntryChecks checks.cells fun _ eq => nomatch eq
+  refine count.withHistory (fun y hy _ => StrandCount.Queue.empty ?_) (fun done _ => ?_)
+  · rw [path.start] at hy
+    rw [List.mem_singleton.mp (show y ∈ [_] from hy)]
+    rfl
+  · rw [path.start] at done
+    cases done
+
+theorem ReturnedOn.whole (h : Q.ReturnedOn ms ss n) (path : SelectedPrefix Q.code Q.env ms ss n)
+    (reach : Q.Reached (ms n)) : StrandCount.Returned Q (ms n) := by
+  intro y hy root
+  obtain ⟨pending, kids, mode, holding, f, frames, u, s, st, evs, r, ⟨j, eq, rfl, _⟩, run, row⟩ := h y hy root
+  have le : j ≤ n := by omega
+  exact ⟨pending, kids, mode, holding, f, frames, _, s, st, evs, r,
+    reach.earlier run.1 (path.run.reaches le (Nat.le_refl _)), run, row⟩
+
+theorem CountOn.whole (h : Q.CountOn ms ss n) (path : SelectedPrefix Q.code Q.env ms ss n)
+    (reach : Q.Reached (ms n))
+    (past : StrandCount.Edged Q (ms n) → ∀ j, j < n → Q.premises (ms j)) :
+    StrandCount.Count Q (fun _ => 0) (ms n) :=
+  h.withHistory (fun _ _ q => ⟨StrandCount.ready_sub (fun edge => EdgedOn.of_whole edge (past edge))
+    q.ready (fun _ _ _ => rfl), q.items⟩) fun _ returned => ReturnedOn.whole returned path reach
+
+/-- The predecessor and its transport travel with the agreement proof. -/
+inductive AgreedOn (Q : Realized C P T) (ms : Nat → Machine P) (ss : Nat → StepSource) : Nat → Prop
+  | start : ms 0 = Machine.start Q.code → Q.AllAgree (ms 0) → Q.AllShare (ms 0) → AgreedOn Q ms ss 0
+  | step {j : Nat} : AgreedOn Q ms ss j → Q.RealizesAt (ms j) → Q.SourceFacts (ms j) →
+      stepAt Q.code Q.env (ms j) (ss j) = some (ms (j + 1)) →
+      Q.Carries (ms j) (ss j) (ms (j + 1)) → Q.EntryNodes (ms (j + 1)) → (ms (j + 1)).statementsLive →
+      Q.AllAgree (ms (j + 1)) → Q.AllShare (ms (j + 1)) → Q.OpenFit (ms (j + 1)) ∧ Q.CallerFit (ms (j + 1)) →
+      AgreedOn Q ms ss (j + 1)
+
+theorem AgreedOn.run (h : Q.AgreedOn ms ss n) : Q.AgreedRun (ms n) := by
+  induction h with
+  | start eq agree share =>
+    rw [eq] at agree share ⊢
+    exact .start agree share
+  | step _ _ _ taken _ _ _ agree share fits ih => exact .step _ ih taken agree share fits
+
+theorem AgreedOn.cut (h : Q.AgreedOn ms ss n) (le : i ≤ n) : Q.AgreedOn ms ss i := by
+  induction h with
+  | start eq agree share =>
+    obtain rfl := Nat.eq_zero_of_le_zero le
+    exact .start eq agree share
+  | @step j old row facts taken carries entry live agree share fits ih =>
+    rcases Nat.lt_or_eq_of_le le with lt | rfl
+    · exact ih (Nat.le_of_lt_succ lt)
+    · exact .step old row facts taken carries entry live agree share fits
+
 structure LandedOn (Q : Realized C P T) (ms : Nat → Machine P) (ss : Nat → StepSource) (n : Nat) : Prop where
   arrived : Q.ArrivedOn ms ss n
   facts : ∀ j, j < n → Q.SourceFacts (ms j)
