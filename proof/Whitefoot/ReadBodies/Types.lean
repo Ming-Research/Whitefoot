@@ -53,8 +53,7 @@ def held : MT → Option (Ty × BindMode)
   | .unread _ => none
 
 /-- How a measure is read: the entries a selection reaches are counted by
-their map, a run's elements are its length, and a constant length is the type's.
-A capacity keeps its own measure step even when the type fixes its value. The
+their map, a run's elements are its length, and a constant is the type's. The
 page count is no word of the value, and no row reads it. A name that is a
 field of the type is no measure here: its place is the field's [MSR-1]. -/
 def measureOf (I : ChapterInput) (t : Ty) (m : String) : Option MeasureRead :=
@@ -63,7 +62,7 @@ def measureOf (I : ChapterInput) (t : Ty) (m : String) : Option MeasureRead :=
   else (I.measureCell (.owned t) m).bind fun c =>
     match c with
     | .runLen => some .elements
-    | .lenConstant => (constCapacityOf t).map .constant
+    | .lenConstant | .capConstant => (constCapacityOf t).map .constant
     | .pageCount | .noMeasure => none
     | _ => c.part.map fun i => .word [i]
 

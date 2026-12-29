@@ -189,12 +189,19 @@ def ownLength (q : RPlace Ty) : Rd Ty (RPlace Ty) :=
   if q.steps.all fun | .field _ | .payload .. => true | _ => false then return q.extend [.measure Layout.len]
   else throw .arrayLength
 
+/-- The type supplies a fixed capacity's value. Its ownership path still
+uses the capacity step, also through a reference [TYPE-12, OWN-17]. -/
+def At.ownershipMeasure (at_ : At Ty) (t : Ty) (name : String) : Option MeasureRead :=
+  match at_.types.measure t name with
+  | some (.constant n) => if name == "cap" then some (.word [Layout.cap]) else some (.constant n)
+  | other => other
+
 /-- How a place's last step reads a measure, if it names one. -/
 def At.measureAt (at_ : At Ty) (p : Tree) : Option MeasureRead :=
   match p.kids.getLast? with
   | some (.node _ [.leaf _, .leaf m]) =>
     (at_.types.place at_.pos (at_.source p) (p.kids.length - 2)).bind fun (t, _) =>
-      if (at_.types.field t m.text).isSome then none else at_.types.measure t m.text
+      if (at_.types.field t m.text).isSome then none else at_.ownershipMeasure t m.text
   | _ => none
 
 mutual
@@ -263,7 +270,7 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
       go .deref
     | [.leaf _, .leaf x] => do
       let (t, _) ← at_.placeTy whole n
-      match at_.types.field t x.text, at_.types.measure t x.text with
+      match at_.types.field t x.text, at_.ownershipMeasure t x.text with
       | some i, _ => go (.field i)
       | none, some (.word [w]) => go (.measure w)
       | none, some .elements => if p.formsRange then throw .runLength else go (.measure Layout.len)
