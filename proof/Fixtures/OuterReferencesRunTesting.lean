@@ -37,7 +37,7 @@ def heldAlong (c : SiteCode) : Nat → Ledger → Machine SourcePt → List (Str
   | n + 1, L, m =>
     held c L m ++
       match (stepSources m).findSome? fun s => (stepAt c taking.unordered m s).map (s, ·) with
-      | some (s, m') => heldAlong c n (L.step c.base.params c.base.source m s m') m'
+      | some (s, m') => heldAlong c n (L.step c m s m') m'
       | none => []
 
 /-- The programs, each with how many outer references its launches name at the
@@ -118,7 +118,7 @@ def transfers (c : SiteCode) (env : Env) (w : RefFlow) :
   | n + 1, L, m => Id.run do
     let some (s, after) := (stepSources m).findSome? fun s => (stepAt c env m s).map (s, ·)
       | return ["missing second launch"]
-    let next := L.stepIn (fun _ => some w) m s after
+    let next := L.stepIn c (fun _ => some w) m s after
     let go := transfers c env w n next after
     let some f := rowFrame? m s | return go
     let r := binderName "r" [2]
@@ -171,7 +171,7 @@ def nestedTransfers (c : SiteCode) (env : Env) (w : RefFlow) :
   | n + 1, L, m => Id.run do
     let some (s, after) := (stepSources m).findSome? fun s => (stepAt c env m s).map (s, ·)
       | return ["missing final launch"]
-    let next := L.stepIn (fun _ => some w) m s after
+    let next := L.stepIn c (fun _ => some w) m s after
     let go := nestedTransfers c env w n next after
     let some f := rowFrame? m s | return go
     let r := binderName "r" [2]

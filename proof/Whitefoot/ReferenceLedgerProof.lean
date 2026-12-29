@@ -223,15 +223,21 @@ theorem passed_other (h : w.names.contains r = false) (all : List BoundTarget) (
       simp [this] at h
     · rfl
 
-/-- What each variable refers to after a node's step is listed at every node
-the step goes to. -/
-theorem Closes.step (C : Closes w) {now : String → BoundTarget} (h : ∀ r, now r ∈ w.at_ n r)
-    (edge : n' ∈ w.reads.flowEdges n) (r : String) :
+theorem Closes.step_of_inputs (C : Closes w) {now : String → BoundTarget} {r : String}
+    (h : (w.reads.stepAt w.names n).Inputs (w.at_ n) now r)
+    (edge : n' ∈ w.reads.flowEdges n) :
     w.reads.after n.1 (w.reads.stepAt w.names n) (w.at_ n) now r ∈ w.at_ n' r := by
   cases named : w.names.contains r with
   | false =>
+    have noForm : ∀ t, (w.reads.stepAt w.names n).forms ≠ some (r, t) := by
+      intro t forms
+      have forms : (if n.2 = 0 then w.reads.formsAt n.1 else none) = some (r, t) := forms
+      split at forms
+      · rw [C.names forms] at named
+        cases named
+      · cases forms
     have entry : now r = w.reads.atEntry r := by
-      have := h r
+      have := h.kept noForm
       unfold at_ at this
       rw [named] at this
       exact List.mem_singleton.mp this
@@ -249,20 +255,16 @@ theorem Closes.step (C : Closes w) {now : String → BoundTarget} (h : ∀ r, no
       obtain ⟨x, t⟩ := e
       have other : x ≠ r := by
         rintro rfl
-        have forms : (if n.2 = 0 then w.reads.formsAt n.1 else none) = some (x, t) := forms
-        split at forms
-        · rw [C.names forms] at named
-          cases named
-        · cases forms
+        exact noForm t forms
       dsimp only
       rw [ite_eq_right other, passed_other named, entry]
   | true =>
-    have mem := w.reads.after_mem n.1 (w.reads.stepAt w.names n) h r
+    have mem := w.reads.after_mem_of_inputs n.1 (w.reads.stepAt w.names n) h
     obtain ⟨v, row⟩ : ∃ v, w.table.lookup n = some v := by
       cases row : w.table.lookup n with
       | some v => exact ⟨v, rfl⟩
       | none =>
-        have := h r
+        have := h.present
         unfold at_ at this
         rw [named, row] at this
         cases this
@@ -271,6 +273,13 @@ theorem Closes.step (C : Closes w) {now : String → BoundTarget} (h : ∀ r, no
     have there := List.all_eq_true.mp (List.all_eq_true.mp all _ edge) _
       (List.mem_map.mpr ⟨r, List.mem_of_elem_eq_true named, rfl⟩)
     exact of_decide_eq_true (List.all_eq_true.mp there _ mem)
+
+/-- What each variable refers to after a node's step is listed at every node
+the step goes to. -/
+theorem Closes.step (C : Closes w) {now : String → BoundTarget} (h : ∀ r, now r ∈ w.at_ n r)
+    (edge : n' ∈ w.reads.flowEdges n) (r : String) :
+    w.reads.after n.1 (w.reads.stepAt w.names n) (w.at_ n) now r ∈ w.at_ n' r :=
+  C.step_of_inputs ((w.reads.stepAt w.names n).inputs_of_all h r) edge
 
 theorem Closes.entry (C : Closes w) (r : String) : w.reads.atEntry r ∈ w.at_ (RefFlow.entry w.reads) r := by
   cases named : w.names.contains r with
@@ -1222,12 +1231,12 @@ theorem referencesListed {c : Started SiteCode} (sites : ∀ s ∈ c.code.sites,
         cases s <;> simp [stepAt, stepBy, stepStrand, Machine.hostMay, ended] at step
     refine (StandingFrames.step reach step (on live) (fun none_ act p h => ?_) (fun f frame act p alive other h => ?_)
       fun f frame alive before => ?_).resolve_left fun no => no runs
-    · have same : L.step c.code.base.params c.code.base.source m s n = L := by
+    · have same : L.step c.code m s n = L := by
         unfold Ledger.step Ledger.stepIn
         rw [none_]
       rw [same]
       exact h
-    · have same : ∀ r, (L.step c.code.base.params c.code.base.source m s n).refs act r = L.refs act r := by
+    · have same : ∀ r, (L.step c.code m s n).refs act r = L.refs act r := by
         intro r
         unfold Ledger.step Ledger.stepIn
         rw [frame]
@@ -1251,7 +1260,7 @@ theorem referencesListed {c : Started SiteCode} (sites : ∀ s ∈ c.code.sites,
           rw [known]
           rfl
         have reads := RefFlow.of_reads (FnReads.of c.code.base.params c.code.base.source f0)
-        have M : Moves c.code.base.params c.code.base.source L (L.step c.code.base.params c.code.base.source m s n) f f0
+        have M : Moves c.code.base.params c.code.base.source L (L.step c.code m s n) f f0
             (fun act => act ∉ m.store.acts ∧ firstAmong (n.members.drop m.members.length) act = false)
             (fun act => act ∉ m.store.acts ∧ firstAmong (n.members.drop m.members.length) act = true) := by
           refine ⟨known, fun r => ?_, fun act new_ r => ?_, fun act new_ r => ?_⟩
