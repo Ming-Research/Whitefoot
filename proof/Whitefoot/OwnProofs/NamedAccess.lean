@@ -32,6 +32,7 @@ variable (start : NamedAs g ok entry source) (seen : NamedAs g ok now viewed)
 
 include start seen names inj eq
 
+omit [DecidableEq T] in
 theorem matched (tc : TypeCells T) (v : Valuation) (dests : List Place) (a : Access) (sa : SAccess T)
     (kind : a.kind = sa.kind) (mark : a.updateTarget = sa.updateTarget)
     (dest : a.updateTarget = true → dests = [a.place])
@@ -74,7 +75,7 @@ theorem written (c : Ctx T) (v : Valuation) (types : Root → Option T)
     accessHeld c v source viewed types base (es.map (RowEvent.renamed g)) (a.renamed g) sa = true := by
   unfold accessHeld
   rw [operand]
-  simp only [fresh start seen names inj eq, picked, Option.map_some, places,
+  simp only [fresh start seen names inj eq c v types es p, picked, Option.map_some, places,
     edit seen c a p (vt := types) (rt := types ∘ g) rfl, typed]
   refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨?_, rfl⟩, ?_⟩
   · rw [show (a.renamed g).place = a.place.renamed g from rfl, containsPlace inj]
@@ -87,6 +88,47 @@ theorem written (c : Ctx T) (v : Valuation) (types : Root → Option T)
           (stored (formation start seen inj eq l.known.root) names inj eq c.tc v l a.place).trans st⟩))
     · exact Bool.or_eq_true_iff.mpr (.inl (Bool.or_eq_true_iff.mpr (.inl (bne_iff_ne.mpr read))))
 
+theorem key (c : Ctx T) (v : Valuation) (types : Root → Option T)
+    (es : List RowEvent) (a : Access) (sa : SAccess T) (r : KeyRead) (b : RunBase) (ps : List Place)
+    (operand : sa.place = none) (subject : sa.subject = some (.key r))
+    (picked : RowEdit.fresh c v entry now (types ∘ g) (locate r.var)
+      (boundSoFar (locate r.var) es) (keyPlace r.var) = some (.elems b ps))
+    (size : r.byte = none → ps.length = (Sparse.bytes (v r.sym)).length)
+    (read : ∀ n, r.byte = some n → ∃ byte, (Sparse.bytes (v r.sym))[n]? = some byte ∧
+      ps[n]? = some a.place ∧ ∀ h, now.get? a.place = some h →
+        ∃ value, h = .owned value ∧ Prelude.KeySet.byte (some value) = some byte) :
+    accessHeld c v source viewed types base (es.map (RowEvent.renamed g)) (a.renamed g) sa = true := by
+  have hit := fresh start seen names inj eq c v types es (keyPlace r.var)
+  change _ = (RowEdit.fresh c v entry now (types ∘ g) (locate r.var)
+    (boundSoFar (locate r.var) es) (keyPlace r.var)).map (renamed g) at hit
+  rw [picked] at hit
+  simp only [accessHeld, operand, subject, Option.all_some, keyHeld, hit, Option.map_some, renamed]
+  cases index : r.byte with
+  | none => simp [size index]
+  | some n =>
+    obtain ⟨byte, value, pos, contents⟩ := read n index
+    simp only [value, Option.any_some, List.getElem?_map, pos, Option.map_some, Access.renamed, seen.get]
+    cases get : now.get? a.place with
+    | none => simp
+    | some h =>
+      obtain ⟨_, rfl, okByte⟩ := contents h get
+      simp [Held.renamed, okByte]
+
+theorem cell (c : Ctx T) (v : Valuation) (types : Root → Option T)
+    (es : List RowEvent) (a : Access) (sa : SAccess T) (p : RPlace T) (q : Place) (o : ObjId) (flag : Bool)
+    (operand : sa.place = none) (subject : sa.subject = some (.word p flag))
+    (picked : RowEdit.fresh c v entry now (types ∘ g) (rootAct locate base p.root)
+      (boundSoFar (rootAct locate base p.root) es) p = some (.one q))
+    (handle : now.get? q = some (.owned (.handle o))) (target : a.place = ⟨.word o, []⟩)
+    (typed : (RowEdit.addressTy c.tc now (types ∘ g) q).any c.tc.namesWord = true) :
+    accessHeld c v source viewed types base (es.map (RowEvent.renamed g)) (a.renamed g) sa = true := by
+  simp only [accessHeld, operand, subject, Option.all_some, wordHeld, fresh start seen names inj eq c v types es p,
+    picked, Option.map_some, renamed, seen.get, handle, Held.renamed,
+    address seen c.tc q (vt := types) (rt := types ∘ g) rfl, typed]
+  simp [Access.renamed, target, Place.renamed, names.word]
+
+#print axioms key
+#print axioms cell
 #print axioms matched
 #print axioms written
 

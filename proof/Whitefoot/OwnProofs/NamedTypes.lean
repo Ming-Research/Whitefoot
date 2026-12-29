@@ -9,7 +9,7 @@ values along the route are supplied by the store before this access.
 namespace Kernel.MemberSelections
 open RowEdit
 
-variable {g : Root → Root} {ok : Held → Prop} {s t : Store}
+variable {Ty : Type} {g : Root → Root} {ok : Held → Prop} {s t : Store}
   {rt vt : Root → Option Ty}
 
 theorem routeNamed (seen : NamedAs g ok s t) (tc : TypeCells Ty) (q : Place) (ty : Ty) (ps : Path) :

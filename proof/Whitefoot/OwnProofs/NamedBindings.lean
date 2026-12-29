@@ -9,7 +9,7 @@ preserves the distinction between absence and a failed last binding.
 
 namespace Kernel.MemberSelections
 
-variable {g : Root → Root} {ok : Held → Prop} {s t entry source : Store}
+variable {Ty : Type} {g : Root → Root} {ok : Held → Prop} {s t entry source : Store}
   {locate : String → ActId} {base : ActId}
 
 theorem memberRoots {m : Machine SourcePt} {xs ys : List (ActId × MemberAt)} {a : ActId} {w : MemberAt}
@@ -129,3 +129,33 @@ theorem resolve (seen : NamedAs g ok s t) (names : RootMap g) (inj : ∀ a b, g 
 #print axioms resolve
 
 end Kernel.MemberSelections
+
+namespace Kernel.NamedRows
+
+open MemberSelections
+
+/-- Keep the actual attempt and its index with every prefix selection.
+The valuation is the same on both sides, including at the empty prefix. -/
+theorem selectionBefore {T : Type} {g ok D C R entry source r u}
+    (pair : NamedRows g ok D C R entry source r u)
+    {locate : String → ActId} {base : ActId}
+    (eq : ∀ n, g (.binding (locate n) n) = .binding base n)
+    {row now es a value} (pre : RowPrefix R r entry row now es)
+    (next : row.attempt R = .access a value)
+    (point : SourcePt) (tc : TypeCells T) (v : Valuation) (p : RPlace T) :
+    ∃ src viewed, RowPrefix R u source src viewed (es.map (RowEvent.renamed g)) ∧
+      u.storeBefore R point source (RowEvent.accesses es).length = some viewed ∧
+      src.attempt R = .access (a.renamed g) (value.map (Held.renamed g)) ∧
+      src.claimed R viewed = (row.claimed R now).map (Held.renamed g) ∧
+      ∀ n actual, concretize tc v now (rootAct locate base p.root) (p.take n) = some actual →
+        ∃ selected, concretize tc v viewed base (p.take n) = some selected ∧
+          selected.capture [] = (actual.capture []).renamed g := by
+  obtain ⟨src, viewed, past, atCut⟩ := pair.atPrefix pre
+  have store := past.storeBefore (point := point)
+  rw [RowEvent.accesses_renamed, List.length_map] at store
+  exact ⟨src, viewed, past, store, atCut.attempt next, atCut.claimed, fun n actual hit =>
+    selectionAt atCut.seen pair.names pair.inj eq (p := p.take n) hit⟩
+
+#print axioms selectionBefore
+
+end Kernel.NamedRows
