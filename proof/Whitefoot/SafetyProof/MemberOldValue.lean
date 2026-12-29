@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Opening
 import Whitefoot.SafetyProof.MemberOperands
 import Whitefoot.CellStatements
 
@@ -113,8 +114,7 @@ private theorem rowOperands {e : Tree} {r : MemberCtx.RowOver} (found : c.rowOve
   obtain ⟨⟨op,l,h⟩,_,result⟩ := Option.bind_eq_some_iff.mp found
   dsimp only at result
   split at result
-  · dsimp only at result
-    split at result
+  · split at result
     · contradiction
     · split at result
       · rename_i test
@@ -138,7 +138,7 @@ theorem oldExpression {t e : Tree} {r : SRoot}
   | none =>
     have missing : c.valueAt i σ p e = none := by
       unfold MemberCtx.valueAt
-      rw [if_neg (by simp [depends])]
+      rw [ite_eq_right (by simp [depends])]
       split
       · rename_i ks eq
         exact absurd eq (compound ks)
@@ -156,7 +156,7 @@ private theorem spoiled {x : String}
     intro a mem
     obtain ⟨_,_,rfl⟩ := List.mem_map.mp mem
     rfl
-  simp only [MemberCtx.after, if_true]
+  simp only [MemberCtx.after, ite_true]
   split
   · rename_i y e assigned
     have ne : x ≠ y := by rintro rfl; exact other e assigned
@@ -178,7 +178,7 @@ theorem spoiledAtNext {q : SPos} {states : HeldStates} {x : String} {edge : Opti
     (go : edge ∈ c.goesTo p) (arrive : c.reaches edge = some (some q)) :
     ∃ τ, states.lookup q = some τ ∧ τ.held x ≠ .old ∧ ∀ how, τ.held x ≠ .result how := by
   unfold MemberCtx.holdsAlong at checked
-  have step := List.all_eq_true.mp (Bool.and_eq_true_iff.mp checked).2 (p,σ) (EntryStart.mem_of_lookup atP)
+  have step := List.all_eq_true.mp (Bool.and_eq_true_iff.mp checked).2 (p,σ) (DescribeProof.Opening.mem_of_lookup atP)
   simp only [atP, bne_self_eq_false, Bool.false_or] at step
   have next := List.all_eq_true.mp step edge go
   simp only [arrive, Option.bind_some, written] at next
@@ -191,7 +191,7 @@ theorem spoiledAtNext {q : SPos} {states : HeldStates} {x : String} {edge : Opti
     cases read : (c.after i true p σ).lookup x with
     | none => simp
     | some v =>
-      have bad := spoiled (i := i) (σ := σ) other v (EntryStart.mem_of_lookup read)
+      have bad := spoiled (i := i) (σ := σ) other v (DescribeProof.Opening.mem_of_lookup read)
       simp [bad]
   · simp [eq]
 
