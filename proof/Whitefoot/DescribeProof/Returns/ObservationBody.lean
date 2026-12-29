@@ -23,7 +23,7 @@ private theorem lower_path {c : C} {env : Env} {s : StrandId} {d k : Nat}
   | step _ _ _ src step deep direct _ ih =>
     exact .step _ _ _ src step (fun x found => Nat.lt_of_le_of_lt le (deep x found)) direct ih
 
-private theorem append_path {c : C} {env : Env} {s : StrandId} {d : Nat}
+theorem append_path {c : C} {env : Env} {s : StrandId} {d : Nat}
     (path : DirectPath c env s d first m) (rest : DirectPath c env s d m n) :
     DirectPath c env s d first n := by
   induction path with
