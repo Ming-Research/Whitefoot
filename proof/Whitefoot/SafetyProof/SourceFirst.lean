@@ -1,0 +1,177 @@
+import Whitefoot.SafetyProof.FirstHost
+import Whitefoot.SafetyProof.SourceValues
+
+namespace Kernel.MemberEntry
+open CallProof
+
+/-- Data at a completed cut. Host values and handle counts are obtained
+from the original execution, and waiting and tail controls are excluded
+by the source and the launch. -/
+def ControlOperands (R : Reader) (src : SourceProgram) (b : Machine SourcePt)
+    (child : Strand SourcePt) (f : Frame SourcePt) (t : Store) : Control SourcePt → Prop
+  | .ret results =>
+    (∀ v ∈ t.held f.act (child.redirect.map Prod.snd), v.releaseWork = false) ∧
+    ∀ v ∈ results, v.releaseWork = false
+  | .scopeExit _ rel _ =>
+    ∀ x ∈ rel, ({ kind := .consume, place := child.reached x.1 } : Access).admitted child.writes = true
+  | .create kind _ value dest _ =>
+    let o := (f.origin, (b.counts f.origin).creations)
+    Writable (t.setRoot (kind.root o) (some (.owned value))) child.writes
+      (child.reached dest) (.owned (.handle o))
+  | .share o dest _ =>
+    (∃ place, b.store.get? place = some (.owned (.handle o))) ∧
+    Writable t child.writes (child.reached dest) (.owned (.handle o))
+  | .host fn _ false dest ps _ =>
+    ∃ sig ty written targets, R.declaration src fn = some (sig, ty, written) ∧
+      hostTargets? (R.setting src) (R.hostArguments src f.point f.act t)
+        (((R.setting src).rowWrites sig.fn).map Prod.fst) = some targets ∧
+      targets.map Prod.fst = ps ∧ HostSlots (R.setting src) child (child.reached dest) ty targets t
+  | .input dest _ =>
+    ∃ ty, R.inputTy src f.point = some ty ∧ ∀ v, typedHeld (R.setting src) (.owned v) ty = true →
+      Writable t child.writes (child.reached dest) (.owned v)
+  | _ => True
+
+/-- Each cut concerns the next operand in its own store, including the
+empty cut and the control after the final access. -/
+def CutOperands (R : Reader) (src : SourceProgram) (b : Machine SourcePt)
+    (child : Strand SourcePt) (f : Frame SourcePt) (t : Store) : Row SourcePt → Prop
+  | .outside _ => False
+  | .finish ctl => ControlOperands R src b child f t ctl
+  | .read p _ => (∃ h, t.get? (child.reached p) = some h) ∧
+      ({kind := .read, place := child.reached p} : Access).admitted child.reach.holding = true
+  | .consume p _ mark => (∃ h, t.get? (child.reached p) = some h) ∧
+      ({kind := .consume, place := child.reached p, updateTarget := mark} : Access).admitted child.writes = true
+  | .write p v _ => ({kind := .write, place := child.reached p} : Access).defined t child.writes = true ∧
+      FitsWrite t (child.reached p) v
+  | .claim p update _ =>
+    ({kind := .write, place := child.reached p, claim := true} : Access).admitted child.writes = true ∧
+    ∃ old, t.get? (child.reached p) = some old ∧
+      ∀ v, update old = some v → FitsWrite t (child.reached p) v
+
+variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+  {env : Env} {permits : HostPermits} {m u b : Machine SourcePt} {s y : StrandId} {k : MemberKey}
+  {child : Strand SourcePt} {f : Frame SourcePt}
+
+private theorem Edge.frameInputs
+    (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
+    (base : R.TrustedBase permits src env start)
+    (checks : WaitPoints.Checks (R.code src) (R.typing src))
+    (tells : ViewsTellWaits (R.code src) (R.views src))
+    (formed : SitesFormed (R.code src))
+    (members : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src))
+    (lookup : b.strand? y = some child) (frames : child.frames = [f])
+    (cuts : ∀ row t events, RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
+      b.store row t events → CutOperands R src b child f t row) :
+    FrameInputs (R.started src start received) env b child f := by
+  constructor
+  · intro row t events path
+    have h := cuts _ _ _ path
+    cases row with
+    | outside => exact False.elim h
+    | finish => exact True.intro
+    | read =>
+      obtain ⟨⟨_, value⟩, allowed⟩ := h
+      exact (edge.readAt path value allowed).1
+    | consume =>
+      obtain ⟨⟨_, value⟩, allowed⟩ := h
+      exact edge.consumeAt path value allowed
+    | write => exact ReadyAt.write h.1 h.2
+    | claim =>
+      obtain ⟨allowed, _, value, fit⟩ := h
+      exact edge.claimAt path value allowed fit
+  intro t events ctl path
+  have h : ControlOperands R src b child f t ctl := cuts _ _ _ path
+  have wait := edge.noWait checks tells formed members lookup frames path
+  obtain ⟨tail, ends⟩ := edge.firstControl formed lookup frames path
+  cases ctl
+  case ret =>
+    obtain ⟨ms,p,j,run,last,lt,cut,post⟩ := edge.history
+    obtain ⟨_,_,_,_,_,_,_,L,batch⟩ := edge.indexed ms p j run last lt cut post
+    have found := (batch.batch.children k.index _ (List.getElem?_eq_getElem L.index)).2
+    have key := L.id
+    rw [cut] at key
+    rw [key] at lookup
+    have same := Option.some.inj (lookup.symm.trans found)
+    rw [same] at frames
+    have frame := (List.cons.inj frames).1
+    obtain ⟨held, results⟩ := h
+    refine ⟨by rw [← frame]; rfl, by rw [same]; rfl, ?_, StrandLocal.any_eq_false_of results⟩
+    rw [Machine.afterRow_store]
+    exact StrandLocal.any_eq_false_of held
+  case scopeExit => exact h
+  case create =>
+    simp only [ControlReady, Machine.afterRow_counts, Machine.afterRow_store]
+    exact h
+  case share =>
+    obtain ⟨⟨_, stored⟩, write⟩ := h
+    have id := strand?_id lookup
+    refine ⟨?_, ?_⟩
+    · rw [id]
+      exact edge.shareCount stored t events
+    · rw [Machine.afterRow_store]
+      exact write
+  case input =>
+    obtain ⟨_, declared, slot⟩ := h
+    exact edge.inputAt base lookup frames path declared slot
+  case host _ _ waits _ _ _ =>
+    cases waits
+    · obtain ⟨_, _, _, _, declared, selected, places, slots⟩ := h
+      exact edge.hostAt base lookup frames path declared selected places slots
+    · cases wait
+  case atomicEnd next => exact (ends next rfl).elim
+  case tail => cases tail
+  all_goals first | exact True.intro | cases wait
+
+/-- The upstream launch inputs and the remaining local evaluation
+judgments are indexed by the very same run, entry and batch. -/
+def FirstInputs (w : Witness R) (src : SourceProgram) (start : EntryStart) (received : start.Formed)
+    (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey) : Prop :=
+  ∀ ms p j, ∀ run : RunTo (R.started src start received) env ms p,
+    ms p = m → ms (j+1) = b → ∀ st g es cs q,
+    ∀ L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k,
+    SourceBatch (R.started src start received) (ms j) b st g es cs q →
+    Layers (R.started src start received) env (R.judges src) (R.views src) ms p j y →
+    LaunchInputs w src start received run L ∧
+    (BirthValues w src start received run L →
+      (R.judges src).obligations
+        ((viewsAt (R.started src start received) (R.views src) m k.origin k.site).member k.index) = .proved →
+      ∀ child f, b.strand? y = some child → child.frames = [f] →
+      ∀ row t events, RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
+        b.store row t events → CutOperands R src b child f t row)
+
+theorem sourceFirst (w : Witness R) (accepted : R.Accepts src) (base : R.TrustedBase permits src env start)
+    (names : ReaderNames (R.code src).base.params (R.code src).base.source)
+    (past : PrefixInduction.Before (R.started src start received) env (fun u => ¬ Race u.trace ∧ Prior u) m)
+    (birth : MemberStart (R.started src start received) env m y k b)
+    (checks : WaitPoints.Checks (R.code src) (R.typing src))
+    (tells : ViewsTellWaits (R.code src) (R.views src))
+    (formed : SitesFormed (R.code src))
+    (members : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src))
+    (proved : (R.judges src).obligations
+      ((viewsAt (R.started src start received) (R.views src) m k.origin k.site).member k.index) = .proved)
+    (inputs : FirstInputs w src start received env m b y k) :
+    ∃ ms p j, ∃ run : RunTo (R.started src start received) env ms p,
+      ms p = m ∧ ms (j+1) = b ∧
+      Layers (R.started src start received) env (R.judges src) (R.views src) ms p j y ∧
+      ∃ st g es cs q, ∃ L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k,
+        SourceBatch (R.started src start received) (ms j) b st g es cs q ∧
+        BirthValues w src start received run L ∧
+        ∃ child f n, b.strand? y = some child ∧ child.frames = [f] ∧ f.act = (y,0) ∧
+          es[k.index]?.map Prod.fst = some f.point ∧ FirstRun (R.started src start received) env b n y child f := by
+  obtain ⟨u,s,edge⟩ := (sourceBirth w accepted base names past birth).2.launch
+  obtain ⟨ms,p,j,run,last,lt,cut,post⟩ := edge.history
+  subst u
+  have app := edge.firstAt run last lt rfl post proved
+  have done := app fun st g es cs q _ L batch layers answer child f lookup frames => by
+    obtain ⟨init, localCuts⟩ := inputs ms p j run last post st g es cs q L batch layers
+    have values := launchValues w accepted base run L init
+    exact edge.frameInputs base checks tells formed members lookup frames
+      (localCuts values answer child f lookup frames)
+  obtain ⟨layers,st,g,es,cs,q,child,f,n,_,L,batch,look,frames,act,point,runFirst⟩ := done
+  have init := (inputs ms p j run last post st g es cs q L batch layers).1
+  exact ⟨ms,p,j,run,last,post,layers,st,g,es,cs,q,L,batch,launchValues w accepted base run L init,
+    child,f,n,look,frames,act,point,runFirst⟩
+
+end Kernel.MemberEntry
+
+#print axioms Kernel.MemberEntry.sourceFirst
