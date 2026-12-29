@@ -45,7 +45,7 @@ theorem valuation_at {ms : Nat → Machine P} {n i : Nat} (run : RunTo c env ms 
     · exact h
     · exact False.elim ((Nat.ne_of_lt (taken_grows run j hj i h)) (congrArg Machine.taken same.symm))
   have found := Classical.epsilon_spec ex
-  simp only [valuation, if_pos ex, unique _ found.1 found.2]
+  simp only [valuation, ite_eq_left ex, unique _ found.1 found.2]
 
 /-- Restricting to an earlier prefix preserves the whole function of the
 frame at every turn retained by that prefix. -/

@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.RowBinding
+import Whitefoot.OwnProofs.RowBoundary
 
 /-! # Carrying the executed reference choices through ordinary joins -/
 
@@ -59,5 +60,49 @@ theorem choices_at_join {tc : TypeCells Ty} {val : Valuation} {store : Store} {r
   obtain ⟨y, ym, name, live, keep⟩ := from_join predecessor mem valid
   obtain ⟨l, lm, history, sel, keys, held, typed⟩ := choices y ym live
   exact ⟨l, keep lm, ⟨y, ym, name, live, history⟩, sel, keys, by simpa only [name] using held, typed⟩
+
+/-- Carry this selection from its binding (or the row's entry) to a later
+event boundary. The later accesses preserve its exact candidate and held
+value, so a formation's history can stay attached to that candidate. -/
+theorem selection_at_boundary {C P : Type} [Code C P] (d : RowContext C P Ty)
+    {row : Row P} {store : Store} {past : List RowEvent}
+    (start : RowPrefix d.st.reach d.start d.m.store row store past)
+    {pre : List (Ev Ty)} {now : Store} {prior tail : List RowEvent}
+    (cut : d.boundary pre now prior) {h : Holder Ty}
+    (mem : h ∈ (d.captures pre).input.holders) (valid : h.invalid = none)
+    (records : prior = past ++ tail) (free : ¬ BindsRoot (.binding d.f.act h.name) tail)
+    {w : RowSelection Ty} (chosen : RowSelected d.toRowRun h store past w) :
+    RowSelected d.toRowRun h now prior w := by
+  have low : (RowEvent.accesses past).length ≤ (RowEvent.accesses prior).length := by
+    rw [records, RowEvent.accesses_append, List.length_append]
+    exact Nat.le_add_right _ _
+  have high : (RowEvent.accesses prior).length ≤ (RowEvent.accesses d.events).length := by
+    obtain ⟨rest, whole⟩ := cut.1
+    have more := RowShares.accesses_le d.toRowRun pre rest
+    have count := (d.toRowRun.position_of_boundary _ _ _ cut).2.1
+    rw [whole, (d.capturePositions d.node.evs).2.1, ← d.toRowRun.access_count, count] at more
+    exact more
+  obtain ⟨_, _, _, path, _⟩ := id cut
+  refine RowBoundary.segment d.toRowRun (Q := fun s es => RowSelected d.toRowRun h s es w)
+    start chosen path ?_ low high
+  intro x lo hi selected
+  obtain ⟨before, atBefore⟩ := RowPrefix.prefix_of_le d.f.point start x.path lo
+  obtain ⟨after, atAfter⟩ := RowPrefix.prefix_of_le d.f.point (RowPrefix.step x.path x.advance) path
+    (by rw [RowShares.added_count x]; omega)
+  have split : tail = before ++ (x.added ++ after) := by
+    have appended : past ++ tail = past ++ (before ++ (x.added ++ after)) := by
+      rw [← records, atAfter, atBefore]
+      simp only [List.append_assoc]
+    exact List.append_cancel_left appended
+  have freeAt : ¬ BindsRoot (.binding d.f.act h.name) x.added := by
+    rintro ⟨ts, base, record⟩
+    exact free ⟨ts, base, by rw [split]; simp [record]⟩
+  have survives : x.SurvivesTo h := by
+    refine ⟨pre, now, prior, cut, mem, valid, after, atAfter, ?_⟩
+    rintro ⟨ts, base, record⟩
+    exact free ⟨ts, base, by rw [split]; simp [record]⟩
+  have keep := (RowInvalidation.rowInvalidationSound C P Ty d x h w x.matched survives freeAt selected).keeps
+    (RowKeySets.rowSelectorsApart C P Ty d x h w x.matched survives freeAt selected)
+  exact rowSelectionKept C P Ty d x h w x.matched survives freeAt selected keep
 
 end Kernel.CaptureArrival
