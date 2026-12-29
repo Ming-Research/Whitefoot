@@ -78,9 +78,8 @@ theorem frozen_rejected {entry : Option (Body Ty)} {ct : String → Ty} {ot : Na
     shareTypes table (.typeArg loc .frozen xs) ≠ none := by
   let obj : StartObject := ⟨.frozen, 1, .handle ([], 0), releaseWalk actual handle⟩
   have fit := (typed.objects 1 obj rfl).1
-  have state := (Bool.and_eq_true_iff.mp fit).2
-  change decide (actual.state (ot 1) = some (ot 0)) = true at state
-  have shared := access (of_decide_eq_true state)
+  let inner : StartObject := ⟨.shared, 1, .int 64 false 7, releaseWalk actual Ty.u64⟩
+  have shared := access (startValue_shared (i := 0) (x := inner) fit rfl rfl)
   have tail (f : Option PermissionRejection → Nat → Option PermissionRejection)
       (sticky : ∀ r i, f (some r) i = some r) (ys : List Nat) (r : PermissionRejection) :
       ys.foldl f (some r) = some r := by
@@ -446,8 +445,8 @@ private def popTrace (separate : Bool) := do
   return (entryOK, ms.length, last.ended == some (Held.owned (OwnFixture.u 7)), stop,
     last.store.get? first == none)
 
-#eval popTrace false
-#eval popTrace true
+#eval [nullary, test false, test true].map fun p =>
+  p.linked.map fun l => p.refusals l (p.sym l)
 #guard popTrace false == some (true, 5, false,
   "a read of a place that does not exist, holds no value or does not admit it", true)
 #guard popTrace true == some (true, 6, true, "other", true)
