@@ -347,8 +347,9 @@ theorem TraceCases.overLocal (cases_ : TraceCases R src s id fn row known used h
     rcases List.mem_cons.1 mem with rfl | mem
     case inr => exact all x mem
     refine ⟨sub, .settles m prior f a inputs earlier.traced ready act settle valid took, name, fun alive lasts => ?_⟩
-    exact cases_.carriedAt laws states
-      (witnesses _ (List.mem_cons_of_mem _ earlier.newest) (traced_run earlier.traced)) sub earlier.traced name ((all _ earlier.newest).values alive
+    have witness := witnesses ⟨m :: prior, SPt.of f.point, a, inputs⟩
+      (List.mem_cons_of_mem _ earlier.newest) (traced_run earlier.traced)
+    exact cases_.carriedAt laws states witness sub earlier.traced name ((all _ earlier.newest).values alive
       (lasts.back (cases_.settled _ _ _ _ _ sub earlier.traced name settle.2.1 valid))) settle took
 
 theorem TraceCases.over (cases_ : TraceCases R src s id fn row known used history) (know : RunsKnown R src)
