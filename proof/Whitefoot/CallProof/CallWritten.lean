@@ -323,7 +323,7 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
     {vm : ViewMap} (agree : RunsAgree vm R.nodeOf.node r R.val)
     (waiting : WaitsDeclared R.prog prog vm) (opens : OpensOnlyWhereWaiting prog r)
     {under : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
-    (endFrame : RunningFrame R.code R.env (ms e) s under fr)
+    (entryFrame : RunningFrame R.code R.env (ms (j + 1)) s under fr)
     (act : fr.act = (g.origin, ((ms j).counts g.origin).acts)) (node : AtNode prog r fr.point fn i f b) :
     CallTurns (calling R (ms j) s st g callers store resume args writes callee body pos) prog r ms p j e := by
   let A : ActId := (g.origin, ((ms j).counts g.origin).acts)
@@ -338,7 +338,7 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
   have first : FirstRuns R.code R.env ms j A (j + 1) :=
     ⟨Nat.lt_succ_self _, ⟨s, y, h, ready, is⟩, fun _ _ _ _ gt lt => by omega⟩
   have source := not_supplied premises.run premises.laid premises.paths starts (Nat.lt_trans after last)
-    (Nat.le_of_lt last) endFrame act node
+    (Nat.le_trans after (Nat.le_of_lt last)) entryFrame act node
   refine ⟨premises, untouched, source, reached, rows, ⟨s, st, g, starts⟩, first, after, last, begun.under, deep, ?_, counted,
     ?_, unopened_of_begun premises agree waiting opens starts (Nat.lt_trans after last) begun (Nat.le_of_lt last),
     standing⟩

@@ -151,10 +151,10 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
   have nextOwned := (h.runsAt free next).source
   have from_ : (w.realized src env start received).StepFrom (ms j) s strand (ms (j + 1)) :=
     ⟨owned, run.agree, row.running, step, run.share, run, nextOwned.edge owned.2.2.1 step⟩
-  obtain ⟨_, _, stackEnd, waits⟩ := frames
+  obtain ⟨below, restEnd, stackEnd, waits⟩ := frames
   have same := callee_act from_ pending mode stack row.row here body atNode final called path
     (h.runsAt free endFrame.1).source endFrame.2.2.1 stackEnd waits
-  obtain ⟨_, begun, checked, clear, _⟩ :=
+  obtain ⟨pos, begun, checked, clear, _⟩ :=
     call_checked_with_destinations from_ nextOwned pending mode stack row.row here body atNode final called calleeBody
   obtain ⟨fn, i, site⟩ := source
   obtain ⟨_, at_, _⟩ := chained_all
@@ -162,25 +162,32 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     (by rw [stackEnd]; exact List.mem_cons_self)
   obtain ⟨_, f, b, hf, hb, _⟩ := premises.laid.at_site at_ site
   have node : AtNode (R.functions src) (w.realization src) k.point fn i f b := ⟨site, hf, hb⟩
+  let first : Frame SourcePt :=
+    { point := entry, act := (g.origin, ((ms j).counts g.origin).acts), dests, origin := g.origin }
+  obtain ⟨⟨_, y, found, still, going, stack'⟩, _⟩ := from_.callControl pending mode stack row.row
+  simp only [Machine.afterRow_counts] at stack'
+  have firstRun : RunningFrame (R.started src start received) env (ms (j + 1)) s y first :=
+    ⟨next, from_.callEnded pending mode stack row.row, found, still, going, _, stack'⟩
+  have le := Nat.le_trans after (Nat.le_of_lt last)
+  have firstSite : (w.realization src).site first.point = some (w.views.name fa, w.views.node fa 0) :=
+    h.runs.1 entry fa 0 enter
+  obtain ⟨_, entryStack⟩ := firstRun.2.2.2.2.2
+  obtain ⟨_, entryAt, _⟩ := chained_all
+    (premises.laid.chained next y (List.mem_of_find?_eq_some found)) first
+    (by rw [entryStack]; exact List.mem_cons_self)
+  obtain ⟨_, entryFn, entryBody, declared, sourceBody, _⟩ := premises.laid.at_site entryAt firstSite
+  have entryNode : AtNode (R.functions src) (w.realization src) first.point (w.views.name fa)
+      (w.views.node fa 0) entryFn entryBody := ⟨firstSite, declared, sourceBody⟩
   have F := CallTurns.of_begun (R := w.realized src env start received) premises
     (calls_untouched h free premises.run none_) standing
     (h.runsAt free (reaches p (Nat.le_refl _))).source
     (SiteSteps.rows_local h.contexts.places free _) (fun t le => good_at h free (reaches t le))
     running step begun (FormsProof.machine_plain h.static
       (fun _ _ _ _ => SiteSteps.rows_local h.contexts.places free _) next).store after last deep h.runs
-    waiting opens endFrame same node
+    waiting opens firstRun rfl entryNode
   constructor
   · have callee := h.callees.calls g.point ci cj caller callNode ev fa ws here body atNode final called
       q before info afterActs into
-    let first : Frame SourcePt :=
-      { point := entry, act := (g.origin, ((ms j).counts g.origin).acts), dests, origin := g.origin }
-    obtain ⟨⟨_, y, found, still, going, stack'⟩, _⟩ := from_.callControl pending mode stack row.row
-    simp only [Machine.afterRow_counts] at stack'
-    have firstRun : RunningFrame (R.started src start received) env (ms (j + 1)) s y first :=
-      ⟨next, from_.callEnded pending mode stack row.row, found, still, going, _, stack'⟩
-    have le := Nat.le_trans after (Nat.le_of_lt last)
-    have firstSite : (w.realization src).site first.point = some (w.views.name fa, w.views.node fa 0) :=
-      h.runs.1 entry fa 0 enter
     obtain ⟨started, _⟩ := premises.laid.began premises.paths.selfTail (premises.run.before le) firstRun firstSite
     have ended := (premises.known (Nat.le_of_lt last) endFrame node).1
     rw [same] at ended
@@ -201,9 +208,21 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
       exact node
     · rw [matchBody]
       exact layout
+  have inv := FrameStep.inv_reaches reach (FrameStep.inv_start _)
+  obtain ⟨boundBefore, acts, _⟩ := FrameStep.execRow_frame (r := strand.reach)
+    (Code.rowAt (R.code src) g.point g.act) (ms j).store [] store events _ row.row inv.bound
+  have origin : g.origin = s := begun.under.callee_strand nextOwned
+    (by obtain ⟨_, _, run₁, _⟩ := begun.running; exact run₁.2.1)
+  have allocated : ∀ b ∈ store.acts, b.1 = s → b.2 < ((ms j).counts g.origin).acts := by
+    intro b hb own
+    rw [acts] at hb
+    rw [origin, ← own]
+    exact (inv.acts b hb).1
   obtain ⟨inside, mutableRoot, edits⟩ := caller_roots (h.ownership.handles free) (h.ownership.quiet free)
-    (h.ownership.walks free) (h.ownership.starts free) F begun path endFrame same finish ran stores
-  rw [same]
+    (h.ownership.walks free) (h.ownership.starts free) F begun path.above endFrame
+    ⟨below, restEnd, stackEnd, { g with point := resume }, List.mem_cons_self, waits⟩
+    pos boundBefore allocated finish ran stores
+  rw [same] at inside edits ⊢
   exact edits.widen fun d hd _ => ⟨d, ⟨hd.1, inside d hd, mutableRoot d hd⟩, ov_covers_refl d⟩
 
 /-- Recover the last row and its edits from the caller's arrival. Keep the
