@@ -1477,12 +1477,15 @@ def measureSource (st : State σ) (versions : String → Option String)
 
 /-- A private operand of a contract read. Reusing an identical definition
 does not make its base available to source expressions or add type facts. -/
-def privateOperand (st : State σ) (hint : String) (sv : SVal) (ty : σ.Ty) : State σ × String :=
-  match st.nodes.find? fun n => decide (n.kind = .val sv) && σ.sameTy ty n.ty with
+def privateNode (st : State σ) (hint : String) (kind : NodeKind) (ty : σ.Ty) : State σ × String :=
+  match st.nodes.find? fun n => decide (n.kind = kind) && σ.sameTy ty n.ty with
   | some n => (st, n.name)
   | none =>
     let name := st.unused hint
-    (st.addNode name (.val sv) ty, name)
+    (st.addNode name kind ty, name)
+
+def privateOperand (st : State σ) (hint : String) (sv : SVal) (ty : σ.Ty) : State σ × String :=
+  st.privateNode hint (.val sv) ty
 
 /-- The actual observation and the selected version stay separate.
 Only the checked base is used for this particular measure. -/
@@ -1494,7 +1497,10 @@ def checkedBase (st : State σ) (versions : String → Option String)
   let part ← pathTy σ base path
   guard (σ.sameTy ty part)
   let (st, x) := if path.isEmpty then (st, actual)
-    else st.privateOperand ("part of " ++ actual) (.read actual path) ty
+    else
+      -- A path read starts at a version, even for a private observation.
+      let (st, ver) := st.privateNode ("snapshot of " ++ actual) (.ver (.value actual)) base
+      st.privateOperand ("part of " ++ actual) (.read ver path) ty
   let (st, y) := st.privateOperand ("selected for " ++ actual) sv ty
   return st.privateOperand ("checked " ++ m ++ " of " ++ actual) (.checkedMeasure x y m) ty
 

@@ -949,7 +949,7 @@ private def checkJoined : Bool := Id.run do
 
 #guard checkJoined
 
-/-- A conditional record does not constrain a choice made outside its
+/- A conditional record does not constrain a choice made outside its
 condition. Check the contract selection and the version selection together. -/
 #eval show IO Unit from do
   let base := joinedWindows true
@@ -967,7 +967,7 @@ condition. Check the contract selection and the version selection together. -/
       base := fun _ => some window
       own := fun x => if x == "observation" then some (.owned window) else none }
   let a : ArrivalAt ChapterSettingCases.σ :=
-    ⟨store, store, ValidityDigest.ofTrace [], v.place, v.took⟩
+    ⟨store, store, ValidityDigest.ofTrace #[], v.place, v.took⟩
   let issues := (checkCovers ChapterSettingCases.σ st a v (fun _ => "")).problems
   unless st.WellFormed && issues.isEmpty do throw (IO.userError s!"join setup: {st.WellFormed}, {issues}")
   let memo := evalAll ChapterSettingCases.σ v st
