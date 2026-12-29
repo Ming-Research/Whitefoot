@@ -281,7 +281,7 @@ theorem callableAt_regionsRead (b : Built) (o : Outer) (prm : RowParams) (fn : S
       apply Bool.eq_false_iff.mpr
       intro bad
       simp only [List.map_eq_nil_iff, List.append_eq_nil_iff, bad, ↓reduceIte] at clean
-      exact List.cons_ne_nil _ _ clean.1.2
+      simp at clean
     · contradiction
   · unfold Built.boundary? Callable.boundary at boundary
     obtain ⟨_, _, boundary⟩ := Option.bind_eq_some_iff.mp boundary
