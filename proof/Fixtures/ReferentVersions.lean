@@ -559,6 +559,21 @@ private def takeProblems (p : SuppliedCallStates.Prog) : Option ((Bool × Nat ×
 local instance (p : SuppliedCallStates.Prog) : DecidableEq p.setting.Ty :=
   inferInstanceAs (DecidableEq MT)
 
+/-- The prelude states exit length plus one equals entry length. Inspect
+both operands of the stored clause, including under a valuation that
+preserves the decrement but changes only the two private observations. -/
+private def takeLengths {σ : StateSetting} (st : State σ) (site : String)
+    (v : SValuation) : List (Option Int) := Id.run do
+  let some fact := st.facts.find? (·.id == site ++ " postcondition 0") | return []
+  let memo := evalAll σ v st
+  let names := fact.stated.reads.filterMap fun t => match t with
+    | .measure (.name y) "len" => some y
+    | _ => none
+  return names.map fun y => do
+    let ty ← st.tyOf y
+    let w ← contentValue memo y
+    σ.measure ty "len" w
+
 private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected : Nat := 1)
     (sourceCall : Bool := false) (readBack : Bool := false) : Except String Unit := do
   let some l := p.linked | throw "missing link"
@@ -619,6 +634,20 @@ private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected 
       | some name => !sourceCall && name == op
       | none => sourceCall && call.info.callee == op
     if matchesTarget then
+      if op == "take_back" then
+        let lengths := takeLengths next call.info.site
+        let actual := lengths values
+        unless actual == [some 0, some 1] do
+          throw s!"stored exit and entry lengths from the call: {repr actual}"
+        let m := (callReadMap p.setting before call.info).2
+        if !m.inputs.isEmpty then
+          let shifted := values.supply (m.inputs.map fun i =>
+            let es := if i.atEntry then [8, 7] else [8]
+            (i.name, some (.owned (StateCounter.CallValues.slots es 4))))
+          let absent := values.supply (m.inputs.map fun i => (i.name, none))
+          unless lengths absent == [none, none] do throw "missing inputs supplied a length"
+          unless lengths shifted == [none, none] do
+            throw s!"independent observations changed the stored lengths to {repr (lengths shifted)}"
       let some (root, _) := writes.find? (fun (r, _) =>
         (before.formal? r).isSome && !ownWritesB before w returned r)
         | throw s!"{op} did not distinguish the old version"
