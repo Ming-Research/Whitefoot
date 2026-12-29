@@ -1,3 +1,5 @@
+import Whitefoot.OwnProofs.RowPrefixPositions
+import Whitefoot.ConcurrencyProof.StorePut
 import Whitefoot.SafetyProof.SourceBirth
 import Whitefoot.ConcurrencyProof.ReplayKeep
 import Whitefoot.OwnProofs.RowSteps
@@ -65,5 +67,63 @@ theorem firstBinding (L : MemberLaunch code env ms p j st g es cs q y k)
   exact batch.batch.bindings k.index _ (List.getElem?_eq_getElem L.index) x
 
 #print axioms firstBinding
+
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+variable {r : StrandReach} {start row next rest : Row SourcePt} {initial s t u : Store}
+  {pre added events : List RowEvent} {a : Access}
+
+/-- Compare cuts by access count. A binding can add a second event
+to the same access, and a claim can leave the store unchanged. -/
+theorem keptSince (before : RowPrefix r start initial row s pre)
+    (later : RowPrefix r start initial rest u events)
+    (le : (RowEvent.accesses pre).length ≤ (RowEvent.accesses events).length)
+    (q : Place) (apart : ∀ b ∈ (RowEvent.accesses events).drop (RowEvent.accesses pre).length,
+      b.writes = true → b.place.overlaps q = false) : u.get? q = s.get? q := by
+  induction later with
+  | entry =>
+    rw [(RowPrefix.same_cut default before .entry (Nat.le_zero.mp le)).1]
+  | @step row₁ s₁ acc b more next₁ t₁ path move ih =>
+    by_cases earlier : (RowEvent.accesses pre).length ≤ (RowEvent.accesses acc).length
+    · rw [RowEvent.accesses_append, move.one_access, List.drop_append_of_le_length earlier] at apart
+      refine Eq.trans ?_ (ih earlier fun x mem => apart x (List.mem_append_left _ mem))
+      rcases move.storeEffect with ⟨rfl, _⟩ | ⟨v, put, write, _⟩
+      · rfl
+      · exact StateProof.get?_put_apart put (apart b (List.mem_append_right _ (List.mem_singleton_self _))
+          (by simp [Access.writes, write]))
+    · have eq : (RowEvent.accesses pre).length = (RowEvent.accesses (acc ++ more)).length := by
+        rw [RowEvent.accesses_append, move.one_access, List.length_append, List.length_singleton] at le ⊢
+        omega
+      rw [(RowPrefix.same_cut default before (path.step move) eq).1]
+
+/-- All descendants come from the installed value until another edit
+overlaps the particular descendant being read. -/
+theorem afterPut (before : RowPrefix r start initial row s pre)
+    (edit : RowAdvance r row s a added next t) {v : Option Held} (put : s.put a.place v = some t)
+    (later : RowPrefix r start initial rest u events)
+    (lt : (RowEvent.accesses pre).length < (RowEvent.accesses events).length) (d : Path)
+    (apart : ∀ b ∈ (RowEvent.accesses events).drop ((RowEvent.accesses pre).length + 1),
+      b.writes = true → b.place.overlaps ⟨a.place.root, a.place.path ++ d⟩ = false) :
+    u.get? ⟨a.place.root, a.place.path ++ d⟩ = StorePut.descend v d := by
+  have count : (RowEvent.accesses (pre ++ added)).length = (RowEvent.accesses pre).length + 1 := by
+    rw [RowEvent.accesses_append, edit.one_access, List.length_append, List.length_singleton]
+  rw [keptSince (before.step edit) later (by rw [count]; exact lt) _ (by rw [count]; exact apart),
+    StorePut.get?_append, StateProof.get?_put_self put]
+
+theorem afterWrite {p : Place} {v : Held}
+    (before : RowPrefix r start initial (.write p v next) s pre)
+    (edit : RowAdvance r (.write p v next) s a added next t)
+    (later : RowPrefix r start initial rest u events)
+    (lt : (RowEvent.accesses pre).length < (RowEvent.accesses events).length) (d : Path)
+    (apart : ∀ b ∈ (RowEvent.accesses events).drop ((RowEvent.accesses pre).length + 1),
+      b.writes = true → b.place.overlaps ⟨a.place.root, a.place.path ++ d⟩ = false) :
+    u.get? ⟨a.place.root, a.place.path ++ d⟩ = StorePut.descend (some v) d := by
+  apply afterPut before edit _ later lt d apart
+  cases edit with
+  | write _ _ put => exact put
+
+#print axioms afterWrite
 
 end Kernel.MemberEntry
