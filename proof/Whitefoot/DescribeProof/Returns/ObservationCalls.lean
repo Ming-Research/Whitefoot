@@ -95,7 +95,7 @@ theorem observations_from_call {α : Type} {body : Body α} {id : ActId}
     (before : ∀ v, prior v → CoversUnder σ st a v → AtFormals st v (Observing cuts body.row a))
     (actual : ∀ v, prior v → CoversUnder σ st a v →
       CallReturned σ st info v a b params result ∧ ReturnArgs σ st info v params ∧
-      TargetsBelow body.row st info v a) :
+      WindowCuts body.row st info v a) :
     ∀ w, FromCall st info a b result.held prior w → CoversUnder σ (callContinuation σ st info) b w →
       AtFormals (callContinuation σ st info) w (Observing cuts body.row b) := by
   rintro w ⟨⟨v, input, cover, keeps⟩, _, inputs⟩ raw

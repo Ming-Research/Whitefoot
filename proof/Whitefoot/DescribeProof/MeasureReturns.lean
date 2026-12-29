@@ -11,8 +11,10 @@ variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a b : Arrival
   {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
   {row : List RowEntry} {alive : String → Prop} {v u : SValuation}
 
-def TargetsBelow (row : List RowEntry) (st : State σ) (info : CallInfo σ) (v : SValuation)
-    (a : ArrivalAt σ) : Prop :=
+/-- Window operands under a formal have a common cut in the caller's row
+at argument evaluation, independently of whether the call returns. -/
+def WindowCuts (row : List RowEntry) (st : State σ) (info : CallInfo σ)
+    (v : SValuation) (a : ArrivalAt σ) : Prop :=
   ∀ op, σ.rowOp info.callee = some op → ∀ t ∈ (tableCall st info op).targets,
     ∀ d h, st.formal? t.src.root = some d → a.capture d = some h →
       ∀ p q, t.place v (evalAll σ v st) = some (p, q) → BelowCut row d h p q
@@ -30,7 +32,7 @@ structure ReturnCuts (row : List RowEntry) (alive : String → Prop) (st : State
       (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old → ReferentThere σ b.store ty h ∧
     ∀ w, contentValue (evalAll σ v st) old = some w → ∀ p, PathAt st info v a.store r p →
       ∃ q, TypedCut σ row d ty h w b.store q ∧ q <+: p
-  window : TargetsBelow row st info v a
+  window : WindowCuts row st info v a
 
 theorem call_written_bases (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
@@ -153,7 +155,7 @@ at the window the target selects. -/
 theorem windows_before {op : String} (laws : StateLaws σ)
     (rooted : st.formalsRooted = true) (cover : CoversUnder σ st a v)
     (before : AtFormals st v P) (agree : MatchesWindows row a.store P)
-    (below : TargetsBelow row st info v a)
+    (below : WindowCuts row st info v a)
     (table : σ.rowOp info.callee = some op) :
     ∀ t ∈ (tableCall st info op).targets, ∀ p q, t.place v (evalAll σ v st) = some (p, q) →
       (contentValue (evalAll σ v st) t.before).bind (·.at? q) = ownedAt a.store p := by
@@ -194,7 +196,7 @@ theorem stored_formals (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
     (args : ReturnArgs σ st info v params) (returned : CallReturned σ st info v a b params result)
     (before : AtFormals st v P) (agree : MatchesWindows row a.store P)
-    (below : TargetsBelow row st info v a)
+    (below : WindowCuts row st info v a)
     (written : AtFormals (callWritten σ st info) u Q) (matchesAfter : MatchesWindows row b.store Q)
     (supply : u = v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
     (folded : Reached st u (rootContent st b) (PathAt st info u a.store)

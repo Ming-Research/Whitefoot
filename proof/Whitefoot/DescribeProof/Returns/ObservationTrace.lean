@@ -43,6 +43,6 @@ def EarlierTargets (R : Reader) (src : SourceProgram) (s : StrandId) (act : ActI
       ∀ pre post info st, SymCode.into (R.symbolic src) q = .continuation point pre info post →
       R.stateAt src point = some st → ActsTaken (R.setting src) st pre arrival a1 earlier args →
       ∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
-      TargetsBelow body.row (st.applyAll pre) info v a1
+      WindowCuts body.row (st.applyAll pre) info v a1
 
 end Kernel.ReferentVersions

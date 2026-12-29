@@ -93,3 +93,29 @@ theorem shown_of_targets (h : DescribePremises w permits src env start received)
 #print axioms shown_of_targets
 
 end Kernel.DescribeProof.Returns.BodyReturn
+
+namespace Kernel.DescribeProof.Returns
+
+open StateProof ReferentVersions
+
+/-- The operand comparison uses only the symbolic run up to the call
+and its actual argument evaluation. The earlier return and the current
+restoration are both outside the scope of the cut proof. -/
+theorem shown_of_window_cuts
+    (cuts : ∀ {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+      {env : Env} {start : EntryStart} {received : start.Formed} {g : SourceFn} {body : Body R.BodyTy},
+      DescribePremises w permits src env start received → g ∈ (R.source src).fns → FnRow R w src g body →
+      ∀ point arrival earlier, R.Run src point arrival earlier → point.fn = g.name →
+      ∀ q pre info post st a1 (args : SValuation → Prop),
+      SymCode.into (R.symbolic src) q = .continuation point pre info post →
+      R.stateAt src point = some st → ActsTaken (R.setting src) st pre arrival a1 earlier args →
+      ∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+      WindowCuts body.row (st.applyAll pre) info v a1) : ShownPartsAlike := by
+  intro frames reach _ _ _ _ _ covered _ _ _ _ _ _ R w permits src env start received h free m prior so b
+  apply b.shown_of_targets h covered free so frames reach
+  intro g hg _ body row history point arrival earlier _ traced name q a1 args _ _ pre post info st into state taken
+  exact cuts h hg row point arrival earlier (traced_run traced) name q pre info post st a1 args into state taken
+
+#print axioms shown_of_window_cuts
+
+end Kernel.DescribeProof.Returns
