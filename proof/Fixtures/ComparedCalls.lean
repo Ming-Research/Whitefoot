@@ -618,4 +618,47 @@ theorem refused (prog : Prog FTy Clause) : ¬ RefArgsRealized prog places (site 
 
 end OtherArgument
 
+/-! ## What a call through a formal compares (#2261)
+
+The rows of `join` and `append` in fn4-pos-append-gives-the-sum-of-the-lengths,
+on the two windows of this fixture. This isolates the row comparisons,
+leaving out the contracts. The case's main never calls use_append. -/
+namespace BoundAppend
+
+def through : CallSite := { callee := "join", args := [.ref [loc "w"], .ref [loc "v"]] }
+
+def whole : Boundary FTy Clause :=
+  bnd [refP "to", refP "from"] [ent .writes "to" [], ent .writes "from" []]
+
+def parts (x y : String) : Boundary FTy Clause :=
+  bnd [refP x, refP y] [ent .writes x [.part .free], ent .writes x [.measure "len"],
+    ent .writes y [.part .filled], ent .writes y [.measure "len"]]
+
+def suppliedArgs : List (String × Held) :=
+  [("destination", .ref (pl "w")), ("source", .ref (pl "v")),
+   (entryName "destination", .ref (pl "w")), (entryName "source", .ref (pl "v"))]
+
+theorem judged : ArgumentsApart (realization true 0 0) (machine Grow.filled) frame "main" 0 through whole
+    suppliedArgs :=
+  argumentsApart_of (by decide +kernel)
+
+def picksLength (b : Boundary FTy Clause) (name : String) : Bool :=
+  chosen (realization true 0 0) (machine Grow.filled) frame "main" 0 through b
+    [{ argument := name, place := (pl "w").below [Layout.len], writes := true,
+       declared := some { path := [], selection := .measure "len" } }]
+
+-- Equal declarations work. Renaming alone and widening alone each break
+-- the exact correspondence even though the same whole window covers len.
+#guard picksLength (parts "destination" "source") "destination"
+#guard !picksLength (parts "to" "from") "destination"
+#guard !picksLength whole "to"
+#guard !picksLength whole "destination"
+#guard (pl "w").covers ((pl "w").below [Layout.len])
+
+-- Each slot/length pair within an actual argument needs its own reason.
+#guard (comparedPairs (whole.substRow through.args) [] []).length == 1
+#guard (comparedPairs ((parts "destination" "source").substRow through.args) [] []).length == 6
+
+end BoundAppend
+
 end ComparedCalls
