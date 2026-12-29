@@ -435,6 +435,7 @@ import Fixtures.AtomicArrivals
 import Fixtures.HeaderPlaces
 import Fixtures.IterationInputs
 import Fixtures.LoopStretches
+import Fixtures.CountedLoops
 import Fixtures.SummaryCover
 import Fixtures.SummaryCoverTesting
 import Fixtures.WaitingArrivals
@@ -464,6 +465,8 @@ import Fixtures.ArgumentStops
 import Fixtures.InstanceModes
 import Fixtures.MovedWholeBorrow
 import Fixtures.UnobservedReferent
+import Fixtures.EarlierContents
+import Fixtures.Churn
 import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
@@ -570,4 +573,5 @@ import Fixtures.VersionCutsTesting
 import Fixtures.PrefixDescription
 import Fixtures.RootKeys
 import Fixtures.FormationCuts
+import Fixtures.SourceWaits
 import Fixtures.SelectionCuts

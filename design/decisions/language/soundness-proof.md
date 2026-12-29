@@ -98,8 +98,11 @@ The Lean model's formation asks that each input of a join has every root of the 
 L8's `TransfersExtend` gives a loop header's intermediate states `headerSummaries` and `headerValues` well formed, each extending the one before, as it does the final `header`.
 - rejected: an agent proposed that the header's piece prove those two states well formed itself, the shared statement unchanged; the architect rejected it for the owner, because it repeats the transfer piece's work on the header, an estimated several hundred lines.
 
-### decision l8-unwritten-kept-keeps-agreement-with-earlier-contents
-L8's `UnwrittenKept` compares each iteration with the last, keeps agreement with all earlier contents, and lets only a whole-root write or a summary empty or fill a root, unobserved referents aside.
+### decision l8-unwritten-kept-asks-no-contents
+L8's `UnwrittenKept` says of an iteration which places stay and which roots still hold a value; that unlisted contents agree follows from the header's check of its list of writes.
+- replaced: keeping agreement with all earlier contents was on main; the architect changed it for the owner, because an iteration that appends an element to a window does not meet it.
+- rejected: an agent proposed comparing the contents with those on entering the loop alone; the architect rejected it for the owner, because it leaves a premise that can be derived and that every later proof would have to supply.
+- rejected: an agent proposed keeping agreement with all earlier contents of the right type; the architect rejected it for the owner, because it needs unmeasured further proofs whose results nothing later uses.
 - rejected: an agent proposed comparing each iteration with the arrival on entering the loop; the architect rejected it for the owner, because the symbolic run would have to record each loop's entering arrival, changing its structure, the composition and the instances that use it.
 - rejected: an agent proposed keeping the comparison under a condition that the loop keep the parts above each written place and each array's length; the architect rejected it for the owner, because composing overlays across iterations is unmeasured work guessed at over a thousand lines.
 - rejected: an agent proposed counting a written root that a loop may empty as written whole in STATE-5's header; the architect rejected it for the owner, because it revises the specification, the compiler and the model and gives the header fewer facts with no correct program newly accepted.
@@ -1077,6 +1080,10 @@ In the Lean model a taken read, direct or through a reference, names a value of 
 ### decision lean-header-formation-checks-the-list-of-writes
 When a loop header keeps any part of a root, the Lean model checks at formation that each back edge's version can differ from the entering version only where the header lists a write.
 - rejected: an agent proposed proving the list complete for every source program; the architect rejected it for the owner, because that proof would follow every statement, call and path through the body, and only accepted programs need the result.
+
+### decision lean-header-formation-checks-the-counters-step
+The Lean model checks at the formation of a counted loop's header that each back edge's counter is the header's plus one and that the header's is still known to be below the upper endpoint.
+- rejected: an agent proposed proving it from the two checks that refuse a write of the counter through a reference; the architect rejected it for the owner, because nothing proves yet where each reference leads in execution.
 
 ### decision lean-a-row-that-keeps-parts-must-give-its-window
 In the Lean model, when a table row changes less than its effect row writes and gives no window at the version's operands, the selected window's new version has no content.
