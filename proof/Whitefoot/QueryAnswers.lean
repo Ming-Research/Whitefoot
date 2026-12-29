@@ -28,7 +28,7 @@ def Observed (sites : ReaderSites R src node atNode heads) (m : Machine SourcePt
     (prior : List (Machine SourcePt)) (val : Machine SourcePt → Frame SourcePt → Valuation)
     (s : StrandId) (f : Frame SourcePt) (i j : Nat) (point : node f.point = some (i, j)) : Prop :=
   let a := R.reading src m prior s f
-  ∃ st (state : R.stateAt src (SPt.of f.point) = some st) inputs acts u,
+  ∃ st, ∃ state : R.stateAt src (SPt.of f.point) = some st, ∃ inputs acts u,
     R.Standing src m prior s f.readAct (SPt.of f.point) a inputs ∧
     (SPt.of f.point, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) ∧
     inputs u ∧ CoversUnder (R.setting src) st a u ∧ st.WellFormed = true ∧

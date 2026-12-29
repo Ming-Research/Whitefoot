@@ -32,7 +32,7 @@ def offset : Valuation := fun _ => 1
 
 example : PageStep body 0 "small" 0 := ⟨_, _, page, rfl, rfl, by simp [Ev.places], by simp [page]⟩
 
-example : ¬ PageStep body 0 "large" 0 := by
+theorem wrongTag : ¬ PageStep body 0 "large" 0 := by
   rintro ⟨node, e, p, hn, he, hp, step⟩
   simp [body] at hn
   subst node
@@ -41,6 +41,24 @@ example : ¬ PageStep body 0 "large" 0 := by
   simp [Ev.places] at hp
   subst p
   simp [page] at step
+
+example (sites : Sites cells body 0 state) : ¬ sites.listed (question "large") :=
+  fun h => wrongTag h.2.2
+
+example : OffsetReads body 0 a contents offset := by
+  intro node e hn he n occurs y hy
+  simp [body] at hn
+  subst node
+  simp at he
+  subst e
+  simp [body, List.find?] at hy
+  subst y
+  exact ⟨64, false, rfl⟩
+
+example : ¬ OffsetReads body 0 a {} offset := by
+  intro reads
+  obtain ⟨_, _, h⟩ := reads _ _ rfl rfl 0 (by decide) (0, "i") rfl
+  cases h
 
 #guard ((question "small").toObligation body 0 state).isSome
 example : (question "small").toObligation body 0 state = (question "large").toObligation body 0 state := rfl

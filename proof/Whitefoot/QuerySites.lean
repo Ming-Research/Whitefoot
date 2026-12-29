@@ -30,9 +30,8 @@ structure Sites (tc : TypeCells T) (b : Body T) (j : Nat) (st : State σ) where
   typed : ∀ i, offset i → OffsetAt b j st i
   lengthBase : ∀ op i p, bound op i p → Σ ty, Base tc b j st p ty
   lengthCell : ∀ op i p h, LengthCell σ (lengthBase op i p h).1
-  pageStep : ∀ tag i p, page tag i p → PageStep b j tag i
   pageBase : ∀ tag i p, page tag i p → Σ ty, Base tc b j st p ty
-  pageCell : ∀ tag i p h, PageCell σ (pageBase tag i p h).1 tc tag
+  pageCell : ∀ tag i p h, PageStep b j tag i → PageCell σ (pageBase tag i p h).1 tc tag
 
 def Sites.listed (sites : Sites tc b j st) : Query T → Prop
   | .ne x y => sites.compare .ne x y ∧ sites.offset x ∧ sites.offset y
@@ -40,7 +39,7 @@ def Sites.listed (sites : Sites tc b j st) : Query T → Prop
   | .le x y => sites.compare .le x y ∧ sites.offset x ∧ sites.offset y
   | .ltLen i p => sites.bound .lt i p ∧ sites.offset i
   | .leLen i p => sites.bound .le i p ∧ sites.offset i
-  | .ltPageCount tag i p => sites.page tag i p ∧ sites.offset i
+  | .ltPageCount tag i p => sites.page tag i p ∧ sites.offset i ∧ PageStep b j tag i
   | _ => False
 
 /-- The physical reads of the row's listed operands at the node. -/
@@ -86,8 +85,8 @@ theorem checkedAt (pt : AtPoint st a u) {sites : Sites tc b j st} (row : RowRead
     simpa [Query.holds, read, Cmp.eval] using h
   | ltPageCount tag i p =>
     obtain ⟨q, w, n, visit, word⟩ := row.pages tag i p listed.1
-    exact pageComparison pt row.formation keys (sites.typed i listed.2)
-      visit (sites.pageCell tag i p listed.1) word tr
+    exact pageComparison pt row.formation keys (sites.typed i listed.2.1)
+      visit (sites.pageCell tag i p listed.1 listed.2.2) word tr
   | _ => cases tr
 
 /-- Static provenance of the reader's affirmative obligation answers.
