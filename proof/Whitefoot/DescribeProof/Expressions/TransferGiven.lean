@@ -56,7 +56,8 @@ theorem transfer_walk {prm : RowParams} {source : Source} {act : ActId} {names :
   intro hs len
   have size : (as.map (·.1)).length = hs.length := by rw [len, List.length_map, List.length_map]
   unfold finishTransfer
-  rw [List.map_fst_zip (Nat.le_of_eq size), List.map_snd_zip (Nat.le_of_eq size.symm), if_pos order]
+  rw [List.map_fst_zip (Nat.le_of_eq size), List.map_snd_zip (Nat.le_of_eq size.symm), ite_eq_left order]
+  rfl
 
 private theorem transfer_modes {σ : StateSetting} {prm : RowParams} {source : Source} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} {fn : SourceFn} (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns)
@@ -69,7 +70,7 @@ private theorem transfer_modes {σ : StateSetting} {prm : RowParams} {source : S
     refine List.mem_filterMap.2 ⟨p, hp, ?_⟩
     split at eq
     · rename_i written
-      rw [if_pos (Bool.and_eq_true_iff.mp written).1]
+      rw [ite_eq_left (Bool.and_eq_true_iff.mp written).1]
       exact eq
     · cases eq
   intro b hb
@@ -99,7 +100,8 @@ theorem transfer_present (H : Known w permits src env start received m prior) (r
   refine present_of_end H ready found ran ?_
   rintro args ⟨_, rel, rfl⟩ x p keys mem
   obtain ⟨live, st', found', _, owes, mode, callers, frames⟩ := ready
-  obtain rfl := Option.some.inj (found'.symm.trans found)
+  have eq := Option.some.inj (found'.symm.trans found)
+  subst st'
   obtain ⟨reach, history⟩ := H.runs.owned
   have run : RunningFrame (w.realized src env start received).code (w.realized src env start received).env m s strand f :=
     ⟨H.reach, live, found, owes, mode, callers, frames⟩
@@ -110,6 +112,40 @@ theorem transfer_present (H : Known w permits src env start received m prior) (r
   have ctl : d.ctl = .tail (entryOf fn) (boundArgs (referencesOf fn.modes) args) rel := rfl
   obtain ⟨_, _, _, _, _, _, _, ⟨_, bind⟩, _⟩ := d.checkedTail ctl
   exact bound_targets bind (d.tailValues rowBoundarySelected ctl).1 x p keys (List.mem_append_left _ mem)
+
+/-- The initial statement row (possibly after a part move) takes the
+arguments only when no join is due. At the join successor the machine
+uses the rewritten scope and computes releases at phase 16. -/
+theorem transfer_row (H : Known w permits src env start received m prior) (ready : Ready m s f)
+    (found : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
+    (phase : (CallPoints.At R src f.point fn tree rd fuel written ∧ startsWhole fn.body = false) ∨
+      (f.point.phase = 16 ∧ ∃ pi fuel', posInfo fn f.point.pos = some pi ∧
+        listStage? (R.params src) (R.source src) f.point.fn pi.stmt f.point.phase = none ∧
+        statementRead (R.params src) (R.source src) fn f.point = some (tree, rd.names, fuel')))
+    {e : Tree} {args : List Tree} (kind : tree.prod = "return_stmt")
+    (sole : tree.kids.filter (·.prod == "expr") = [e])
+    (resolved : tailArgs (R.params src) (R.source src) fn e = some args)
+    (outside : atomicAround fn.body f.point.pos = none)
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
+    (evaluates : c.evaluatesArguments = true) :
+    ∃ pt fuel', Code.rowAt (R.code src) f.point f.act =
+      tailRow (fun q _ => q) (R.params src) (R.source src) posInfo pt f.readAct rd.names fuel' fn args := by
+  have site := siteless ran evaluates
+  rcases phase with ⟨at_, quiet⟩ | ⟨joined, pi, fuel', pos, stage, reading⟩
+  · obtain ⟨pi, stmt, scope, _, row⟩ := row_stmt H ready found at_ site
+    refine ⟨⟨fn.name, f.point.pos, 0, none⟩, pi.fuel, ?_⟩
+    rw [row, ← scope]
+    exact stmtRow_tail (pi := pi) (by rw [stmt]; exact kind) (by rw [stmt]; exact sole) resolved outside rfl quiet
+  refine ⟨f.point, fuel', ?_⟩
+  have caller := Others.ready_plain H.runs ready
+  rw [H.own ready found]
+  refine Eq.trans ?_ (CallPoints.tail_after_join caller fn_ pos joined stage reading kind sole resolved outside f.act)
+  show (R.code src).rowAt f.point f.act = sourceRowOf (R.code src).base.params (R.code src).base.source posInfo f.point f.act
+  simp only [SiteCode.rowAt, site, caller]
+  unfold SiteCode.plainRow
+  split
+  · rfl
+  · simp [joined, loopLaunchPhase, runLeavePhase]
 
 /-- The actual row may be the first row or the row after a join. Its
 release list is computed at the machine point used by that row. -/
