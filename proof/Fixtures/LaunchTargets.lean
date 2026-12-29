@@ -85,6 +85,38 @@ example {C P T : Type} [Code C P] [DecidableEq T] {d : RowRun C P T} {event : Ro
     LaunchTarget.Preserved tc rt before event.after d.f.act w.loc.root (.elems b []) :=
   saved.keeps held targets keep binding
 
+/-- An old index survives a write to its binding. The new range uses
+the two numbers read at this row, in source order. -/
+example (w : RefFlow) (n : FlowNode) (st : Store) (f : Frame SourcePt)
+    (now : String → LastBound) (r base : String) (t : Tree) (q : ResolvedPlace)
+    (o : SiteOffset) (x y : String) (a b k : Nat)
+    (forms : (w.reads.stepAt w.names n).forms = some (r, some t))
+    (through : (w.reads.stepAt w.names n).through = some base)
+    (old : (w.leaves n now base).values = [some k])
+    (read : w.reads.readFrom n.1 t (w.leaves n now base).target.place = some q)
+    (offsets : q.offsets = [o, .value x n.1, .value y n.1])
+    (lo : countIn st f x = some a) (hi : countIn st f y = some b) :
+    (w.binds n st f now r).values = [some k, some a, some b] := by
+  apply LaunchTarget.formationNumbers (q := q) (prior := [k]) (suffix := [a, b]) forms
+  · rw [through]
+    exact old
+  · rw [through]
+    exact read
+  · simp [offsets, lo, hi]
+
+/-- Only accesses between the two cuts need to protect the live range. -/
+example {C P T : Type} [Code C P] [DecidableEq T] (d : RowRun C P T)
+    {p q : List (Ev T)} {s u : Store} {left right : List RowEvent}
+    (start : d.boundary p s left) (finish : d.boundary q u right)
+    (ordered : (RowEvent.accesses left).length ≤ (RowEvent.accesses right).length)
+    (r : SRoot) (x : Sel) (tc : TypeCells T) (rt : Root → Option T)
+    (between : ∀ e : RowAccess d, (RowEvent.accesses left).length ≤ (RowEvent.accesses e.prior).length →
+      (RowEvent.accesses e.prior).length < (RowEvent.accesses right).length →
+      ∃ (h : Holder T) (w : RowSelection T), w.loc.root = r ∧ w.held.sel? = some x ∧ w.held.targets = some w.targets ∧
+        e.Keeps h w ∧ RowEdit.bindingsKept d.f.act h.name r e.access) :
+    LaunchTarget.Preserved tc rt s u d.f.act r x :=
+  LaunchTarget.preservedBetween d start finish ordered between
+
 /-- Compare the actual site key with the owner's native node key.
 The old walk uses the incoming ledger, before launch or any transfer. -/
 example {T : Type} {tc : TypeCells T} {rt : Root → Option T} {holes : List Place}
