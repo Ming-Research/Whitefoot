@@ -79,6 +79,7 @@ private theorem Edge.activeChild
   obtain ⟨ms,p,j,run,last,lt,cut,post⟩ := edge.history
   obtain ⟨_,_,_,_,_,_,_,L,batch⟩ := edge.indexed ms p j run last lt cut post
   rw [strand?_id lookup]
+  rw [← cut, ← post] at batch
   rw [← post] at path
   exact activeAt L batch path
 

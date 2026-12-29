@@ -157,7 +157,7 @@ private theorem singleRedirects {code : Started SiteCode} {m : Machine SourcePt}
     ?_ ?_ reach
   · intro z hz
     cases List.mem_singleton.mp hz
-    simp [Machine.start]
+    simp
   intro a d src past ih step z hz e he
   rcases HeldLive.stepRecords step with ⟨x, X, get, _, now, fol, all⟩ | same
   · have prior := ih x (List.mem_of_find?_eq_some get)
