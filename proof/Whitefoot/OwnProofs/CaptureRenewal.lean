@@ -103,6 +103,43 @@ theorem formed {reads : List (Nat × Nat)} (ok : compatible b k reads = true)
 
 variable [DecidableEq Ty]
 
+theorem ordinary_kept {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {a : AState Ty}
+    (ok : sourceShape b = true) (ha : (analyzeBody tc pr b).pass.ins[k]? = some (some a))
+    {reads : List (Nat × Nat)} (comp : compatible b k reads = true)
+    (picked : String → Option (Loc Ty)) (old : Valuation)
+    {g : Holder Ty} (hg : g ∈ a.holders) {n : Nat} (absent : Clean (.at n) g → False) :
+    renew k picked reads old (.at n) = old (.at n) := by
+  by_cases fresh : freshAt b k n = true
+  · exact False.elim (absent (at_input (occurrence_origin ok fresh) ha hg (.inl (fun _ _ _ _ => by nofun))))
+  have none : reads.lookup n = none := by
+    have all : ∀ p ∈ reads, n ≠ p.1 := by
+      intro p hp eq
+      apply fresh
+      rw [eq]
+      exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp comp p hp)).1
+    clear comp
+    induction reads with
+    | nil => rfl
+    | cons p xs ih =>
+      rw [List.lookup_cons]
+      have ne := all p List.mem_cons_self
+      rw [beq_eq_false_iff_ne.mpr ne]
+      exact ih (fun q mem => all q (List.mem_cons_of_mem _ mem))
+  simp [renew, none]
+
+/-- Resumption reads ordinary operands at the waiting point. No loop
+conversion takes place, so even rebound holders keep every position. -/
+theorem resumed {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {a : AState Ty}
+    (ok : sourceShape b = true) (ha : (analyzeBody tc pr b).pass.ins[k]? = some (some a))
+    {reads : List (Nat × Nat)} (comp : compatible b k reads = true) (old : Valuation)
+    {g : Holder Ty} (hg : g ∈ a.holders) {l : Loc Ty} (hl : l ∈ g.targets)
+    (i : Sym) (hi : i ∈ l.syms) :
+    renew k (fun _ => (none : Option (Loc Ty))) reads old i = old i := by
+  cases i with
+  | «at» n => exact ordinary_kept ok ha comp (fun _ => none) old hg (fun clean => clean.targets l hl hi)
+  | header j y r path e => exact unchanged k (fun _ => (none : Option (Loc Ty))) old
+      (.header j y r path e) (fun _ _ hit => by cases hit)
+
 theorem preserves {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {a : AState Ty}
     (ok : sourceShape b = true) (ha : (analyzeBody tc pr b).pass.ins[k]? = some (some a))
     {reads : List (Nat × Nat)} (comp : compatible b k reads = true)
@@ -114,23 +151,7 @@ theorem preserves {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {a : ASta
   have same (i : Sym) (absent : Clean i g → False) : renew k picked reads old i = old i := by
     cases i with
     | «at» n =>
-      by_cases fresh : freshAt b k n = true
-      · exact False.elim (absent (at_input (occurrence_origin ok fresh) ha hg (.inr fixed)))
-      have none : reads.lookup n = none := by
-        have all : ∀ p ∈ reads, n ≠ p.1 := by
-          intro p hp eq
-          apply fresh
-          rw [eq]
-          exact (Bool.and_eq_true_iff.mp (List.all_eq_true.mp comp p hp)).1
-        clear comp
-        induction reads with
-        | nil => rfl
-        | cons p xs ih =>
-          rw [List.lookup_cons]
-          have ne := all p List.mem_cons_self
-          rw [beq_eq_false_iff_ne.mpr ne]
-          exact ih (fun q mem => all q (List.mem_cons_of_mem _ mem))
-      simp [renew, none]
+      exact ordinary_kept ok ha comp picked old hg absent
     | header j y r path e =>
       by_cases eq : j = k
       · subst j

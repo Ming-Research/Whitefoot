@@ -18,6 +18,12 @@ inductive FrameValues (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : 
       (unchanged : next = old)
       (located : ∀ h ∈ dest.holders, h.invalid = none → h.name ∈ reboundAt b j →
         holderLocated tc old s rt act h = true)
+  | installed {reads : List (Nat × Nat)} {picked : String → Option (Loc Ty)}
+      (shape : CaptureFresh.sourceShape b = true)
+      (compatible : CaptureFresh.compatible b j reads = true)
+      (values : next = CaptureFresh.renew j picked reads old)
+      (located : ∀ h ∈ dest.holders, h.invalid = none → h.name ∈ reboundAt b j →
+        holderLocated tc next s rt act h = true)
   | renewed {incoming : AState Ty} {reads : List (Nat × Nat)}
       {chosen : Holder Ty → Option (RowSelection Ty)}
       (shape : CaptureFresh.sourceShape b = true)
@@ -82,13 +88,8 @@ theorem FrameValues.carried {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool}
     (settled : (analyzeBody tc pr b).pass.ins[j]? = some (some dest))
     (arrival : FrameValues tc pr b j dest s rt act old next) :
     CapturesCarried tc (reboundAt b j) dest old next s act ∧ HeaderLayouts tc (reboundAt b j) dest next s rt act := by
-  cases arrival with
-  | kept unchanged located =>
-    subst next
-    refine ⟨fun h mem valid => ⟨?_, fun _ => ⟨fun _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩⟩,
-      fun h mem valid rebound _ => located h mem valid rebound⟩
-    intro rebound _
-    have choice := located h mem valid rebound
+  have selected {v : Valuation} {h : Holder Ty} (choice : holderLocated tc v s rt act h = true) :
+      holderSelected tc v s act h = true := by
     cases held : s.root? (.binding act h.name) with
     | none => simp [holderLocated, held] at choice
     | some current =>
@@ -99,6 +100,19 @@ theorem FrameValues.carried {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool}
         simp only [holderSelected, held, targets]
         obtain ⟨l, belongs, fits⟩ := List.any_eq_true.mp choice
         exact List.any_eq_true.mpr ⟨l, belongs, (Bool.and_eq_true_iff.mp fits).1⟩
+  cases arrival with
+  | kept unchanged located =>
+    subst next
+    refine ⟨fun h mem valid => ⟨?_, fun _ => ⟨fun _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩⟩,
+      fun h mem valid rebound _ => located h mem valid rebound⟩
+    intro rebound _
+    have choice := located h mem valid rebound
+    exact selected choice
+  | installed shape compatible values located =>
+    subst next
+    exact ⟨fun h mem valid => ⟨fun rebound _ => selected (located h mem valid rebound),
+      CaptureFresh.preserves shape settled compatible _ old mem⟩,
+      fun h mem valid rebound _ => located h mem valid rebound⟩
   | renewed shape compatible holders retained choices values =>
     rw [values]
     exact renew_after_edge shape settled compatible holders retained choices
@@ -186,14 +200,71 @@ theorem put {q : Place} {x : Option Held} {T : Ty} (paths : Paths tracks tc val 
   exact ⟨w, SharesKept.witness_put law wit facts.known facts.suffix wf write fixed typed
     (clear h mem valid _ wit.1.1) free, origin⟩
 
-theorem unchanged {pr : Nat → Query Ty → Bool} {j : Nat}
-    (paths : Paths tracks tc val s rt act G b a) :
-    FrameValues tc pr b j a s rt act val val := by
-  refine .kept rfl ?_
-  intro h mem valid _
+theorem located (paths : Paths tracks tc val s rt act G b a)
+    (h : Holder Ty) (mem : h ∈ a.holders) (valid : h.invalid = none) :
+    holderLocated tc val s rt act h = true := by
   obtain ⟨w, ⟨⟨stored, targets, member, holds, _, typed⟩, _⟩, _⟩ := paths.selected h mem valid
   simp only [holderLocated, stored, targets]
   exact List.any_eq_true.mpr ⟨w.loc, member, Bool.and_eq_true_iff.mpr ⟨holds, typed⟩⟩
+
+theorem unchanged {pr : Nat → Query Ty → Bool} {j : Nat}
+    (paths : Paths tracks tc val s rt act G b a) :
+    FrameValues tc pr b j a s rt act val val :=
+  .kept rfl (fun h mem valid _ => paths.located h mem valid)
+
+/-- A control action can edit the row-end store or change the stack.
+Use the surviving paths in that new store with the same renewal. -/
+theorem relocate {pr : Nat → Query Ty → Bool} {j : Nat} {old : Valuation}
+    (paths : Paths tracks tc val t rt' act G b a)
+    (before : FrameValues tc pr b j a s rt act old val) :
+    FrameValues tc pr b j a t rt' act old val := by
+  have located := fun (h : Holder Ty) mem valid (_ : h.name ∈ reboundAt b j) => paths.located h mem valid
+  cases before with
+  | kept eq _ => subst old; exact paths.unchanged
+  | installed shape comp eq _ => exact .installed shape comp eq located
+  | renewed shape comp _ _ _ eq => exact .installed shape comp eq located
+
+open TargetIdentities in
+private theorem below {l : Loc Ty} {held : Held} {next : Valuation}
+    (typed : l.typedBelow tc val s rt G held = true)
+    (same : ∀ i ∈ l.syms, next i = val i) :
+    l.typedBelow tc next s rt G held = true := by
+  cases l with
+  | path => rfl
+  | cover p id suf crossed =>
+    exact (readsAway (k := id.1 + 1) typed).carried same (Nat.ne_of_lt (Nat.lt_succ_self _))
+
+/-- At a return the caller is already at its continuation. Keep its
+chosen paths, even for a continuation that is itself a loop head. -/
+theorem resume {pr : Nat → Query Ty → Bool} {j : Nat} {reads : List (Nat × Nat)}
+    (paths : Paths tracks tc val s rt act G b a)
+    (settled : (analyzeBody tc pr b).pass.ins[j]? = some (some a))
+    (shape : CaptureFresh.sourceShape b = true)
+    (fresh : ∀ i v, (i, v) ∈ reads → CaptureFresh.freshAt b j i = true)
+    (same : ∀ i v w, (i, v) ∈ reads → (i, w) ∈ reads → v = w) :
+    let next := CaptureFresh.renew j (fun _ => (none : Option (Loc Ty))) reads val
+    FrameValues tc pr b j a s rt act val next ∧
+      (∀ i v, (i, v) ∈ reads → next (.at i) = v) ∧ Paths tracks tc next s rt act G b a := by
+  intro next
+  have comp := CaptureFresh.compatible_of_reads fresh same
+  have after : Paths tracks tc next s rt act G b a := by
+    refine ⟨paths.good, ?_⟩
+    intro h mem valid
+    obtain ⟨w, ⟨⟨stored, targets, member, holds, qual, typed⟩, suffix⟩, origin⟩ :=
+      paths.selected h mem valid
+    have eq : ∀ i ∈ w.loc.syms, next i = val i :=
+      CaptureFresh.resumed shape settled comp val mem member
+    have known : ∀ i ∈ w.loc.known.steps.flatMap StepR.syms, next i = val i :=
+      fun i hi => eq i (Loc.mem_syms_of_known hi)
+    refine ⟨w, ⟨⟨stored, targets, member, ?_, qual, ?_⟩, below suffix eq⟩, origin⟩
+    · rw [locHolds_congr w.loc w.targets w.held.base known]
+      exact holds
+    · unfold Loc.knownTyped
+      rw [TargetIdentities.bases_congr _ _ known]
+      exact typed
+  exact ⟨.installed (picked := fun _ => none) shape comp rfl
+    (fun h mem valid _ => after.located h mem valid),
+    fun _ _ m => CaptureFresh.formed comp (fun _ => none) val m, after⟩
 
 end Paths
 
