@@ -43,9 +43,7 @@ theorem find_stage {s} (hs : s ∈ fnStages prm sp src f) :
 
 private theorem first_key (key : ReadKey) (rs : List (EdgeLayout.Occurrence σ)) :
     rs.find? (·.key == key) = (rs.filter (·.key == key)).head? := by
-  induction rs with
-  | nil => rfl
-  | cons x xs ih => by_cases h : x.key = key <;> simp [h, ih]
+  rw [List.head?_filter]
 
 theorem representative_slot {sig : EntrySig σ} (entry : sp.entry f = some sig)
     {a} (ha : a ∈ fnReads prm sp src f) :
@@ -64,7 +62,9 @@ theorem representative_slot {sig : EntrySig σ} (entry : sp.entry f = some sig)
         (List.mem_map.mpr ⟨a, mem, rfl⟩), found⟩,
         beq_iff_eq.mp (List.find?_some (p := fun r => inputKey rs r == inputKey rs a) found)⟩
   cases hit : (reps.map (inputKey rs)).findIdx? (· == inputKey rs a) with
-  | none => exact absurd (beq_self_eq_true _) (List.findIdx?_eq_none_iff.mp hit _ key)
+  | none =>
+    have miss := List.findIdx?_eq_none_iff.mp hit _ key
+    simp at miss
   | some i =>
     obtain ⟨lt, at', _⟩ := List.findIdx?_eq_some_iff_getElem.mp hit
     have bound : i < reps.length := by simpa using lt
@@ -87,7 +87,7 @@ theorem read_path {sig : EntrySig σ} (entry : sp.entry f = some sig)
     let log := events rs (fnStages prm sp src f) [a]
     ∃ inv site,
       ((out, Into.invariant input.1 input.2 inv site) ∈ rows ∧ log = [.read a.key.1.1]) ∨
-      ∃ p j fk ins (n : Nat), (p, Into.join j fk ins) ∈ rows ∧ ins[n]? = some input ∧
+      ∃ p j fk ins, ∃ n : Nat, (p, Into.join j fk ins) ∈ rows ∧ ins[n]? = some input ∧
         (out, Into.invariant p [] inv site) ∈ rows ∧ log = [.choose j n, .read a.key.1.1] := by
   intro rs out input rows log
   obtain ⟨n, idx, slot⟩ := representative_slot entry ha
@@ -113,7 +113,8 @@ theorem read_path {sig : EntrySig σ} (entry : sp.entry f = some sig)
   cases group : rs.filter (·.key == a.key) with
   | nil => simp [group] at made
   | cons r rest =>
-    have point : out = r.point := by simp [out, output, previousRead, self, first_key, group]
+    have point : out = r.point := by
+      simp only [out, output, previousRead, self, Option.map_some, first_key, group, List.head?_cons, Option.getD_some]
     rw [point]
     rw [group] at idx mem
     simp only [group, List.head?_cons, Option.bind_eq_bind, Option.bind_some] at made

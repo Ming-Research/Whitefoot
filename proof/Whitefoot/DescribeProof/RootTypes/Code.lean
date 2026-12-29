@@ -299,20 +299,53 @@ def Ready (c : SrcCode σ) (derives : State σ → Obligation → Bool) (passes 
     (gone : List String) (Q : State σ → Prop) (x : SPt × List (Act σ)) : Prop :=
   ∀ s, stateAt c derives x.1 = some s → Pending passes want gone Q s x.2
 
+/-- Pending acts at a raw point, with its state looked up at the
+representative of the read shared by the incoming edges. -/
+def ReadyAt (lookup : SPt → Option (State σ)) (passes : Prop) (want : String → σ.Ty → Prop)
+    (gone : List String) (Q : State σ → Prop) (x : SPt × List (Act σ)) : Prop :=
+  ∀ s, lookup x.1 = some s → Pending passes want gone Q s x.2
+
+/-- A read may merge inputs. Each surviving root type must come from
+this particular input, even when another input supplies the value. -/
+def ReadTransfer (lookup : SPt → Option (State σ)) (Q : State σ → Prop)
+    (x : SPt × Into σ SPt) : Prop :=
+  ∀ q acts inv site, x.2 = .invariant q acts inv site →
+    ∀ st, lookup x.1 = some st → ∃ s, lookup q = some s ∧ s.actsFormed acts = true ∧
+      (WF (s.applyAll acts) → WF st ∧ Typed (fun r ty => (s.applyAll acts).rootTyOf r = some ty) st ∧
+        (Q (s.applyAll acts) → Q st))
+
+theorem direct_transfer (hl : StateLaws σ) {c : SrcCode σ} {derives : State σ → Obligation → Bool}
+    {Q : State σ → Prop} (stable : Stable Q) {x : SPt × Into σ SPt}
+    (from_ : ∀ st, stateAt c derives x.1 = some st → From c derives (fun _ _ => True) st x.2) :
+    ReadTransfer (stateAt c derives) Q x := by
+  intro q acts inv site eq st hst
+  have h := from_ st hst
+  rw [eq] at h
+  obtain ⟨s, hs, _, hf, m⟩ := h
+  refine ⟨s, hs, hf, fun w => ?_⟩
+  refine m (fun t => WF t ∧ Typed (fun r ty => (s.applyAll acts).rootTyOf r = some ty) t ∧
+    (Q (s.applyAll acts) → Q t)) ?_ ?_
+  · exact fun _ ⟨wt, types, kept⟩ =>
+      ⟨(readMeasures_more hl wt).wf, fun r ty hr => types r ty ((rootTyOf_measures hl wt r).symm.trans hr),
+        fun hq => stable _ _ (keeps_measures hl wt) (kept hq)⟩
+  · exact ⟨(invariant_quiet hl derives w inv site).2,
+      fun r _ hr => (rootTyOf_invariant hl derives w inv site r).symm.trans hr,
+      stable _ _ (keeps_invariant hl derives w inv site)⟩
+
 /-- Each invariant statement of a walk takes an earlier point of it by acts
 that keep the types `want` has, and so does its end, where the roots `gone`
 have left once the last acts are made. -/
-theorem chain_walked (hl : StateLaws σ) {c : SrcCode σ} {derives : State σ → Obligation → Bool}
+theorem chain_walked_at (hl : StateLaws σ) {lookup : SPt → Option (State σ)}
     {want : String → σ.Ty → Prop} {gone : List String} {Q : State σ → Prop} (stable : Stable Q)
     (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt) (label : String) :
     ∀ (passed : List Passed) (start : SPt × List (Act σ)) (j : Nat) (pts : List (SPt × Into σ SPt)),
       (∀ x ∈ (passChain f inv base label start passed j pts).1,
-        ∀ st, stateAt c derives x.1 = some st → From c derives (fun _ _ => True) st x.2) →
-      (∀ x ∈ pts, ∀ q now i site, x.2 = .invariant q now i site → Ready c derives False want [] (fun _ => True) (q, now)) →
-      Ready c derives (passed ≠ []) want gone Q start →
+        ReadTransfer lookup Q x) →
+      (∀ x ∈ pts, ∀ q now i site, x.2 = .invariant q now i site → ReadyAt lookup False want [] (fun _ => True) (q, now)) →
+      ReadyAt lookup (passed ≠ []) want gone Q start →
       (∀ x ∈ (passChain f inv base label start passed j pts).1, ∀ q now i site, x.2 = .invariant q now i site →
-        Ready c derives False want [] (fun _ => True) (q, now)) ∧
-      Ready c derives False want gone Q (passChain f inv base label start passed j pts).2.1 := by
+        ReadyAt lookup False want [] (fun _ => True) (q, now)) ∧
+      ReadyAt lookup False want gone Q (passChain f inv base label start passed j pts).2.1 := by
   intro passed
   induction passed with
   | nil =>
@@ -345,7 +378,7 @@ theorem chain_walked (hl : StateLaws σ) {c : SrcCode σ} {derives : State σ �
         -- The acts split into those made now and the roots that leave later.
         have parts := fun core left (e : start.2 = core ++ leaving left) (none' : Formed.Plain core) =>
           partition_leaving e fun a ha => plain a (none' a ha)
-        have first : Ready c derives False want [] (fun _ => True) (start.1, (start.2.partition keep).2) := by
+        have first : ReadyAt lookup False want [] (fun _ => True) (start.1, (start.2.partition keep).2) := by
           intro s hs
           have K := known s hs
           obtain ⟨core, left, e, none', cond⟩ := K.parts
@@ -357,36 +390,41 @@ theorem chain_walked (hl : StateLaws σ) {c : SrcCode σ} {derives : State σ �
           ({ base with tag := s!"{label} invariant {j}" }, (start.2.partition keep).1) (j + 1)
           (pts ++ [({ base with tag := s!"{label} invariant {j}" },
             .invariant start.1 (start.2.partition keep).2 i s!"invariant {ipos}")])
-        have here : Ready c derives (rest ≠ []) want gone Q
+        have here : ReadyAt lookup (rest ≠ []) want gone Q
             ({ base with tag := s!"{label} invariant {j}" }, (start.2.partition keep).1) := by
           intro st hst
-          obtain ⟨s, hs, _, hf, m⟩ := from_ ({ base with tag := s!"{label} invariant {j}" },
-            .invariant start.1 (start.2.partition keep).2 i s!"invariant {ipos}") (by rw [list]; simp) st hst
+          obtain ⟨s, hs, hf, transfer⟩ := from_ ({ base with tag := s!"{label} invariant {j}" },
+            .invariant start.1 (start.2.partition keep).2 i s!"invariant {ipos}") (by rw [list]; simp) _ _ _ _ rfl st hst
           have K := known s hs
           obtain ⟨core, left, e, none', cond⟩ := K.parts
           have none' := none' (List.cons_ne_nil _ _)
           obtain ⟨e1, e2⟩ := parts core left e none'
           have now := (first s hs).done hl stable_true hf
           dsimp only at now
-          rw [e2] at hf m now
+          rw [e2] at hf transfer now
           have hf' := hf
           rw [FormsProof.actsFormed_append, Bool.and_eq_true] at hf'
           have w1 := applyAll_wf hl K.wf hf'.1
           have w2 := now.1
           obtain ⟨_, off, q⟩ := cond hf'.1
-          have quiet := fun r => rootTyOf_invariant hl derives w2 i s!"invariant {ipos}" r
+          obtain ⟨wf, types, kept⟩ := transfer w2
           dsimp only
           rw [e1]
-          refine pending_left hl stable (invariant_quiet hl derives w2 _ _).2
-            (fun r ty hr => (now.2.2 r ty ((quiet r).symm.trans hr)).1) (fun r hr => ?_)
-            (stable _ _ (keeps_invariant hl derives w2 _ _) ?_) m
-          · rcases off r hr with h | h
+          refine pending_left hl stable wf (fun r ty hr => (now.2.2 r ty (types r ty hr)).1)
+            (fun r hr => ?_) (kept ?_) (.refl st)
+          · have absent : (s.applyAll (core ++ leaving (left.filter fun r => !keep (.leave r)))).rootTyOf r =
+                none → st.rootTyOf r = none := by
+              intro missing
+              cases hit : st.rootTyOf r with
+              | none => rfl
+              | some ty => exact absurd (missing.symm.trans (types r ty hit)) (by simp)
+            rcases off r hr with h | h
             · cases hk : keep (.leave r) with
               | true => exact .inl (List.mem_filter.2 ⟨h, hk⟩)
               | false =>
-                refine .inr ((quiet r).trans ?_)
+                refine .inr (absent ?_)
                 rw [applyAll_append, rootTyOf_leaving, ite_eq_left (List.mem_filter.2 ⟨h, by simp [hk]⟩)]
-            · refine .inr ((quiet r).trans ?_)
+            · refine .inr (absent ?_)
               rw [applyAll_append, rootTyOf_leaving, h]
               split <;> rfl
           · rw [applyAll_append]
@@ -400,5 +438,23 @@ theorem chain_walked (hl : StateLaws σ) {c : SrcCode σ} {derives : State σ �
           simp only [Into.invariant.injEq] at e
           obtain ⟨rfl, rfl, _, _⟩ := e
           exact first
+
+/-- Each invariant statement of a walk takes an earlier point of it by acts
+that keep the types `want` has, and so does its end, where the roots `gone`
+have left once the last acts are made. -/
+theorem chain_walked (hl : StateLaws σ) {c : SrcCode σ} {derives : State σ → Obligation → Bool}
+    {want : String → σ.Ty → Prop} {gone : List String} {Q : State σ → Prop} (stable : Stable Q)
+    (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt) (label : String) :
+    ∀ (passed : List Passed) (start : SPt × List (Act σ)) (j : Nat) (pts : List (SPt × Into σ SPt)),
+      (∀ x ∈ (passChain f inv base label start passed j pts).1,
+        ∀ st, stateAt c derives x.1 = some st → From c derives (fun _ _ => True) st x.2) →
+      (∀ x ∈ pts, ∀ q now i site, x.2 = .invariant q now i site → Ready c derives False want [] (fun _ => True) (q, now)) →
+      Ready c derives (passed ≠ []) want gone Q start →
+      (∀ x ∈ (passChain f inv base label start passed j pts).1, ∀ q now i site, x.2 = .invariant q now i site →
+        Ready c derives False want [] (fun _ => True) (q, now)) ∧
+      Ready c derives False want gone Q (passChain f inv base label start passed j pts).2.1 := by
+  intro passed start j pts came
+  exact chain_walked_at hl (lookup := stateAt c derives) stable f inv base label passed start j pts
+    (fun x hx => direct_transfer hl stable (x := x) (came x hx))
 
 end Kernel.DescribeProof.RootTypes
