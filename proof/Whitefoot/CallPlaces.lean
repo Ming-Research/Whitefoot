@@ -271,8 +271,57 @@ theorem actuals_eq (a : ArgumentsRead info canon b args name paths)
       obtain ⟨i, ref, hi, root, arg⟩ := a.refs x hx
       obtain ⟨q, actual, code⟩ := actual_code root (supplied a hr) hw
       obtain ⟨len, eq⟩ := ih (fun d hd => formed d (List.mem_cons_of_mem _ hd)) rest
+      unfold expanded at eq
       simp only [List.filterMap_cons, actual, List.length_cons, len, expanded, List.zip_cons_cons,
-        List.flatMap_cons, hi, Option.getD_some, code, fromEntry, arg] at *
+        List.flatMap_cons, hi, Option.getD_some, code, fromEntry, arg]
       exact ⟨rfl, congrArg (_ ++ ·) eq⟩
+
+private theorem at_subst (b : Boundary T K) (args : List CallArg) (body : Bool)
+    (name : String → String) (s : RStep) :
+    atCall body name (substStep b args s) = atCall body (name ∘ substName b args) s := by
+  cases s <;> rfl
+
+private theorem observed_path (b : Boundary T K) (args : List CallArg) (body : Bool)
+    (name : String → String) (i : Nat) (p : CodePath) (steps : List RStep) (w : Bool) :
+    observed body name { arg := i, declared := some steps, access :=
+      { write := w, path := { p with steps := p.steps ++ steps.map (substStep b args) } } } =
+      (i, { p with steps := p.steps ++ steps.map (atCall body (name ∘ substName b args)) }) := by
+  have same : (atCall body name ∘ substStep b args) = atCall body (name ∘ substName b args) :=
+    funext (at_subst b args body name)
+  simp [observed, List.map_map, same]
+
+/-- Project the declared effects of one category, optionally restricted
+to an argument. Values used in the actual prefix are unchanged. -/
+theorem from_entries (b : Boundary T K) (args : List CallArg) (body : Bool)
+    (name : String → String) (cat : Cat) (keep : Nat → Bool) :
+    (((b.substRow args).filter fun e => e.access.write == (cat == .writes) && keep e.arg).map
+      (observed body name)) =
+    ((b.entriesOf cat).filter fun d => keep ((b.params.findIdx? (·.name == d.1)).getD b.params.length)).flatMap
+      (fromEntry b args body name) := by
+  unfold Boundary.substRow Boundary.entriesOf
+  induction b.row with
+  | nil => rfl
+  | cons e es ih =>
+    rw [List.flatMap_cons, List.filter_append, List.map_append, ih]
+    cases hi : b.params.findIdx? (·.name == e.root) with
+    | none =>
+      cases hc : e.cat == cat <;> cases hk : keep b.params.length <;>
+        simp [List.filter_cons, hc, hi, hk, fromEntry]
+    | some i =>
+      cases ha : args[i]? with
+      | none =>
+        cases hc : e.cat == cat <;> cases hk : keep i <;>
+          simp [List.filter_cons, hc, hi, hk, ha, fromEntry]
+      | some arg =>
+        cases arg with
+        | byValue =>
+          cases hc : e.cat == cat <;> cases hk : keep i <;>
+            simp [List.filter_cons, hc, hi, hk, ha, fromEntry]
+        | ref ps =>
+          have same : ((e.cat == .writes) == (cat == .writes)) = (e.cat == cat) := by
+            cases e.cat <;> cases cat <;> rfl
+          cases hc : e.cat == cat <;> cases hk : keep i <;>
+            simp [List.filter_cons, List.filter_map, Function.comp_def, same, hc, hi, hk, ha,
+              fromEntry, expand, observed_path]
 
 end Kernel.CallPlaces
