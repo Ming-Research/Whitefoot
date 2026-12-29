@@ -579,7 +579,7 @@ theorem beside (rs : List RowRegion) : WordsBesideSlots (setting rs) window := b
     · rename_i hm
       have eq : wd = [0] := List.mem_singleton.mp mem
       subst wd
-      exact ⟨0, [], rfl, by decide, fun _ => .inr (.inr ⟨m, rfl, if_pos hm⟩)⟩
+      exact ⟨0, [], rfl, by decide, fun _ => .inr (.inr ⟨m, rfl, ite_eq_left hm⟩)⟩
     · cases mem
   | slot z | segment z =>
     obtain rfl : wd = [0] := List.mem_singleton.mp mem
@@ -623,18 +623,18 @@ private def aReads := formalReads (setting reads) (signature reads) "a"
 private def bReads := formalReads (setting reads) (signature reads) "b"
 
 theorem indexListed :
-    EntryListed (setting reads) atCall.tc (callee row) atCall aReads window .record where
+    EntryListed (setting reads) atCall.tc (callee row) atCall aReads window FTy.record where
   rows := by
     intro eval val positions r mem
     obtain rfl : r = { path := [.index "i"] } := List.mem_singleton.mp mem
     have pos := positions false ⟨.refParam "a", [.index "i"]⟩
-      ⟨.refParam "a", [.index .record (symIx "i")]⟩ List.mem_cons_self rfl
-      0 _ _ _ _ rfl rfl (.index "i" .record (symIx "i")) (.name "i") List.mem_cons_self rfl
-    refine ⟨ent .reads "a" [.index "i"], List.mem_cons_self, rfl, fun h => nomatch h,
-      rfl, [.index .record (symIx "i")], rfl, ?_, fun h => nomatch h⟩
+      ⟨.refParam "a", [.index FTy.record (symIx "i")]⟩ List.mem_cons_self rfl
+      0 (.index "i") (.index FTy.record (symIx "i")) "i" (symIx "i") rfl rfl (.index "i" FTy.record (symIx "i")) (.name "i") List.mem_cons_self rfl
+    refine ⟨ent .reads "a" [.index "i"], List.mem_cons_self, rfl, (fun h => nomatch h),
+      rfl, [.index FTy.record (symIx "i")], rfl, ?_, fun h => nomatch h⟩
     have eq := pos.2.2 "i" rfl
-    change Seen _ _ _ _ _ window [((eval (.name "i")).map ObservationStep.index).getD .missing]
-      [.index .record (symIx "i")] ∧ _
+    change Seen (setting reads) atCall.tc (Shaped atCall.tc) (fun x => eval (.name x)) val window [((eval (.name "i")).map ObservationStep.index).getD .missing]
+      [.index FTy.record (symIx "i")] ∧ _
     rw [eq]
     exact ⟨.index rfl (fun _ e => Int.ofNat_inj.mp e) (alike reads) (.cut _ _),
       .index rfl (u := .u64) rfl rfl (.nil _)⟩
@@ -646,27 +646,27 @@ theorem indexListed :
   ranges := by intro h; cases h
 
 theorem writesListed :
-    EntryListed (setting reads) atCall.tc (callee row) atCall bReads window .record where
+    EntryListed (setting reads) atCall.tc (callee row) atCall bReads window FTy.record where
   rows := by
     intro eval val _ r mem
     change r ∈ [({ path := [], selection := .window "next" } : RowRegion),
       { path := [], selection := .measure "len" }] at mem
     rcases List.mem_cons.mp mem with rfl | mem
-    · have goes : Goes (setting reads) atCall.tc bReads (fun x => eval (.name x)) val window .record
-          [.group (.window "next")] [.part .record .next] :=
+    · have goes : Goes (setting reads) atCall.tc bReads (fun x => eval (.name x)) val window FTy.record
+          [.group (.window "next")] [.part FTy.record .next] :=
         ⟨.window (w := .next) rfl (alike reads), .many (u := .u64) rfl rfl rfl rfl⟩
       refine ⟨ent .writes "b" [.part .next], by decide +kernel, rfl, fun _ => rfl, rfl,
-        [.part .record .next], rfl, goes, fun _ => ⟨goes, fun _ => ?_, fun h => nomatch h⟩⟩
-      change Whole val [.group (.window "next")] [.part .record .next]
+        [.part FTy.record .next], rfl, goes, fun _ => ⟨goes, fun _ => ?_, fun h => nomatch h⟩⟩
+      change Whole val [.group (.window "next")] [.part FTy.record .next]
       refine ⟨rfl, by simp, by simp, ?_⟩
       intro i z b s h
       cases i <;> simp at h
     · cases List.mem_singleton.mp mem
-      have goes : Goes (setting reads) atCall.tc bReads (fun x => eval (.name x)) val window .record
+      have goes : Goes (setting reads) atCall.tc bReads (fun x => eval (.name x)) val window FTy.record
           [.measure "len"] [.measure Layout.len] :=
         ⟨.measure (fun _ _ h => (Option.some.inj h).symm) (beside reads), .measure (u := .u64) _ rfl rfl⟩
       exact ⟨ent .writes "b" [.measure "len"], by decide +kernel, rfl, fun _ => rfl, rfl,
-        [.measure Layout.len], rfl, goes, fun _ => ⟨goes, fun h => nomatch h, fun _ => ⟨_, List.mem_cons_self⟩⟩⟩
+        [.measure Layout.len], rfl, goes, fun _ => ⟨goes, (fun h => nomatch h), fun _ => ⟨_, List.mem_cons_self⟩⟩⟩
   contracts := by intro _ _ _ _ h; cases h
   selects := by
     intro r mem
