@@ -104,8 +104,9 @@ theorem derivedWalksListHandles : DerivedWalksListHandles := by
 theorem Control.count_le_of_perm {P : Type} {ctl : Control P} {before after : Store}
     (perm : (storeHandles after ++ ctl.carriedHandles).Perm (storeHandles before)) (o : ObjId) :
     (storeHandles after ++ ctl.handles).count o ≤ (storeHandles before).count o := by
-  rw [← perm.count_eq o, Control.carriedHandles, ← List.append_assoc, List.count_append]
-  exact Nat.le_add_right _ _
+  have balance := perm.count_eq o
+  simp only [Control.carriedHandles, List.count_append] at balance ⊢
+  omega
 
 theorem keptRowsMakeNoHandle : KeptRowsMakeNoHandle := by
   intro C P Ty _ _ R m m₀ st f callers fn j s' evs ctl keeps taken mem mode pending frames point row o

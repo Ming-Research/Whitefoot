@@ -459,24 +459,24 @@ theorem Control.carried_call {P : Type} (entry : P) (args : List (String × Held
     (dests : List Place) (resume : P) :
     (Control.call entry args dests resume : Control P).carriedHandles = args.flatMap (fun a => a.2.handleList) := by
   simp only [Control.carriedHandles, Control.handles, Control.passes, List.flatMap_map,
-    Function.comp_def, List.append_nil]
+    List.append_nil]
 
 theorem Control.carried_tail {P : Type} (entry : P) (args : List (String × Held))
     (rel : List (Place × (Owned → List ObjId))) :
     (Control.tail entry args rel : Control P).carriedHandles = args.flatMap (fun a => a.2.handleList) := by
   simp only [Control.carriedHandles, Control.handles, Control.passes, List.flatMap_map,
-    Function.comp_def, List.append_nil]
+    List.append_nil]
 
 theorem Control.carried_start {P : Type} (entry : P) (args : List (String × Held))
     (dest : Option Place) (next : P) (walk : Option (Owned → List ObjId)) :
     (Control.start entry args dest next walk : Control P).carriedHandles = args.flatMap (fun a => a.2.handleList) := by
   simp only [Control.carriedHandles, Control.handles, Control.passes, List.flatMap_map,
-    Function.comp_def, List.append_nil]
+    List.append_nil]
 
 theorem Control.carried_ret {P : Type} (results : List Owned) :
     (Control.ret results : Control P).carriedHandles = results.flatMap Owned.handles := by
   simp only [Control.carriedHandles, Control.handles, Control.passes, List.flatMap_map,
-    Function.comp_def, List.append_nil, Held.handleList]
+    List.append_nil, Held.handleList]
 
 /-- The handles of objects in the values a step's control passes to the host
 or takes from it, at origin `o` whose counts are `cs` and over the store the

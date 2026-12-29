@@ -286,7 +286,8 @@ theorem create {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest : Plac
         (fun q => [((f.origin, (m.counts f.origin).creations) : ObjId)].count q) m
         ((created M1 k (f.origin, (m.counts f.origin).creations) w v).emit st.id ks) (says R hist' _) :=
       (new.trans (.emit _ _ _)).weaken (fun _ h => h) (fun _ h => h) fun q => by
-        show 0 + v.handles.count q + 0 + _ = 0 + (v.handles.count q + _ + 0)
+        simp only [Control.carriedHandles, Control.handles, Control.passes, List.flatMap_nil,
+          List.nil_append, List.append_nil]
         omega
     have after := T.write before wrote (fun a x eq => T.act_of root eq) (by
       rw [Machine.emit_store]
@@ -893,7 +894,7 @@ theorem call {entry resume : P} {args : List (String × Held)} {dests : List Pla
     (fun _ _ => .empty T.row.hpend0)
   · rw [strands, hands_plain T.nodup T.row.hmem (by exact rfl)
       (by rw [T.kids_eq]; simp [kids, awaited, T.row.hmode]) (by exact rfl) (by exact fun _ => rfl) q]
-    simp [Control.carried_call]
+    simp
   · rw [List.nil_append] at hx
     rw [List.mem_singleton.mp hx]
     exact .inl T.origin
@@ -1022,7 +1023,7 @@ theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Ow
       rcases left _ mem with eq | ⟨_, _, _, eq, _⟩ <;> cases eq)
   · rw [strands, hands_plain T.nodup T.row.hmem (by exact rfl)
       (by rw [T.kids_eq, childless]; simp [kids, awaited, T.row.hmode]) (by exact rfl) (by exact fun _ => rfl) q]
-    simp [Control.carried_tail]
+    simp
   · rw [← owes] at ready
     refine ready_among id ready fun a x _ named => ?_
     have same : a = f.act := by
