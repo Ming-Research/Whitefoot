@@ -13,8 +13,8 @@ variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
 operands. A direct launch with no saved references needs no such row. -/
 def Preparation (code : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt)
     (j : Nat) (st : Strand SourcePt) (g : Frame SourcePt) : Prop :=
-  g.point.refs = [] ∨ ∃ i parent (frame : Frame SourcePt) fs home names before after
-      (next : List (String × Held) → SourcePt),
+  g.point.refs = [] ∨ ∃ i parent, ∃ frame : Frame SourcePt, ∃ fs home names before after,
+      ∃ next : List (String × Held) → SourcePt,
     i < j ∧ (ms i).strand? st.id = some parent ∧
     stepBy code env (ms i) st.id = some (ms (i+1)) ∧
     parent.frames = frame :: fs ∧

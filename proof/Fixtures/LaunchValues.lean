@@ -1,3 +1,4 @@
+import Whitefoot.Prelude.Storage
 import Whitefoot.SafetyProof.LaunchPositions
 import Whitefoot.SafetyProof.LaunchSelection
 import Whitefoot.SafetyProof.LaunchRecord
@@ -97,3 +98,56 @@ example : (2 : Int) + (2 : Nat) = 4 ∧ (2 : Int) + (2 : Nat) ≠ 2 ∧
     ((1 : Int) - 2).toNat = 0 := by decide
 
 end Probe.MemberEntryCase
+
+namespace Probe.LaunchValues
+open Kernel Kernel.MemberEntry Probe.Concurrency
+
+private def fromOuter : MemberAt :=
+  ⟨"f", [], ([],0), [("v", ([],0))], ["kept"],
+    [("v", ([],0)), ("kept", ([],0)), ("unused", ([1],0))], []⟩
+
+example : homeIn (some fromOuter) ([1,2],0) "v" = ([],0) ∧
+    homeIn (some fromOuter) ([1,2],0) "kept" = ([1,2],0) ∧
+    homeIn (some fromOuter) ([1,2],0) "unused" = ([1],0) ∧
+    homeIn (some fromOuter) ([1,2],0) "unused" ≠ ([1,2],0) ∧
+    fromOuter.inputs = [("%arg.v", Held.ref (Place.binding ([],0) "v"))] := by decide +kernel
+
+private def storage := Place.binding ([],0) "buffer"
+private def previous := copyPlace ([1],0) 0
+private def fresh := copyPlace ([1,5],0) 1
+private def access : StrandReach :=
+  { holding := [([],0)], readOnly := true, redirect := [(storage,previous)] }
+private def opCell : Cell := ⟨storage, .op (u64V 0) (fun a _ => a), none⟩
+private def markCell : Cell := ⟨Place.binding ([],0) "mark", .mark (u64V 8), none⟩
+private def launched (cs : List Cell) :=
+  Launch.childStrand [3] [1] cs access 5 ((0,0), ([] : List (String × Held)))
+
+example : (launched [markCell, opCell]).reached storage = fresh ∧
+    (launched [markCell, opCell]).reached storage ≠ previous ∧
+    (launched [markCell, opCell]).reached storage ≠ copyPlace ([1,5],0) 0 ∧
+    (launched [markCell, opCell]).reached ⟨storage.root,[2]⟩ = ⟨fresh.root,[2]⟩ ∧
+    (launched [markCell]).reached storage = previous ∧
+    (launched []).reached markCell.cell = markCell.cell ∧
+    (launched []).reach.holding = [([],0)] ∧ (launched []).writes = [] ∧
+    opCell.initialCopy = some (.owned (u64V 0)) ∧ opCell.initialCopy ≠ some (.owned (u64V 7)) ∧
+    markCell.initialCopy = none := by decide +kernel
+
+example (old new : Owned) (next : Row Pt) :
+    Prelude.writeWindows .clear none 0 [(storage,old)] [new] next =
+      .write storage (.owned new) next := rfl
+
+private def slot (i : Nat) : Place := ⟨storage.root,[i]⟩
+private def chosen := Held.ref (slot 1) [storage]
+
+example : (bindArgs {} ([1,5],0) [("r", chosen), ("i", .owned (u64V 2))]).root?
+    (.binding ([1,5],0) "r") = some chosen ∧ chosen.targets ≠ some [slot 2] ∧
+    chosen.support.selectors = [storage] := by
+  exact ⟨lastArgument {} ([1,5],0) [] "r" chosen [("i", .owned (u64V 2))] (by simp),
+    by decide +kernel⟩
+
+example : completesState (.binding ([1],0) "r") [⟨.state ([],0),[]⟩] ⟨none,[]⟩
+    ⟨[2], .atomicEnd ([],0), [2], false⟩ = false ∧
+    completesState (.binding ([1],0) "r") [⟨.state ([],0),[]⟩] ⟨none,[]⟩
+      ⟨[1], .atomicEnd ([],0), [1], false⟩ = true := by decide +kernel
+
+end Probe.LaunchValues

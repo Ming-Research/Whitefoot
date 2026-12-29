@@ -1,5 +1,6 @@
 import Whitefoot.SafetyProof.LaunchInputs
 import Whitefoot.CallProof.MemberInherited
+import Whitefoot.SourceSiblings
 
 namespace Kernel.MemberEntry
 open CallProof
@@ -12,8 +13,10 @@ variable {R : Reader} {env : Env} {ms : Nat → Machine SourcePt}
 Only names actually required by that node need an original holder. -/
 def Uses (w : Witness R) (src : SourceProgram) (pt : SourcePt)
     (c : Ctx R.BodyTy) (a : AState R.BodyTy) (place : RPlace R.BodyTy) (x : String) : Prop :=
-  (∃ f, w.nodeOf pt = some (f,c.node) ∧ (R.bodies src)[f]? = some c.body ∧
-    c.tc = R.cells src ∧ c.pr = R.answers src f) ∧
+  (∃ f j body node ev, w.nodeOf pt = some (f,j) ∧ (R.bodies src)[f]? = some body ∧
+    body.nodes[j]? = some node ∧ ev ∈ node.evs ∧ place ∈ ev.places ∧
+    c = ctxAt (R.cells src) (R.answers src f) body j ∧
+    ((analyzeBody (R.cells src) (R.answers src f) body).pass.ins[j]?).bind id = some a) ∧
   holderOf c place = some x ∧ placeRejection c a place = none
 
 def LoopInputs (code : Started SiteCode) (g : Frame SourcePt) : Prop :=
@@ -43,6 +46,7 @@ structure BirthValues (w : Witness R) (src : SourceProgram) (start : EntryStart)
   installed : Launch.Installed (ms j) (ms (j+1)) g.origin true es (Launch.copies cs) (ms j).store
   child : (ms (j+1)).strand? y = some (Launch.childStrand st.id g.origin cs st.reach
     (((ms j).counts g.origin).started + k.index) (es[k.index]'L.index))
+  source : ∃ call, SourceMember (R.code src) g es k.index L.index call
   statement : ∀ s, (R.code src).siteAt g.point = some s → s.form = .run →
     ∃ f pos, (R.code src).base.source.fn? s.fn = some f ∧ s.positions[k.index]? = some pos ∧
       siteMember (R.code src).base.params (R.code src).base.source s f g.point.inside g.act
@@ -74,7 +78,7 @@ theorem launchValues {src : SourceProgram} {start : EntryStart} {received : star
   have child := left.childAt ok (ok.strands _ (List.mem_of_find?_eq_some ready.lookup)).1
     (List.getElem?_eq_getElem L.index)
   refine ⟨sourceJudged accepted, permittedLaunches_started (received := received) base.choice
-    _ _ _ _ _ _ reach L.site L.choice, L.installed, ?_, fun _ site form => runAt L site form, ?_, ?_⟩
+    _ _ _ _ _ _ reach L.site L.choice, L.installed, ?_, sourceMemberAt L.site L.index, fun _ site form => runAt L site form, ?_, ?_⟩
   · rw [L.id]
     exact child
   · intro s site form
