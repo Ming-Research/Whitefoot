@@ -1941,6 +1941,7 @@ import Whitefoot.DescribeProof.Returns.ObservationProtection
 import Whitefoot.DescribeProof.Returns.ObservationPhysical
 import Whitefoot.DescribeProof.Returns.ObservationHistory
 import Whitefoot.DescribeProof.Returns.ObservationAuxiliary
+import Whitefoot.DescribeProof.Returns.ObservationRestored
 import Whitefoot.DescribeProof.Returns.ObservationEdges
 import Whitefoot.DescribeProof.Returns.ObservationHeader
 import Whitefoot.DescribeProof.Returns.ObservationOverlay

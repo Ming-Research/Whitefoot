@@ -17,6 +17,7 @@ structure EntryTypes {T : Type} [DecidableEq T] (tc : TypeCells T) (s : Store)
   law : LawfulCells tc
   types : ∃ rt, entriesTyped tc s rt body act = true
   fit : entryTargetsFit tc s body act [] = true
+  mutableRoot : ∀ q ∈ writeEntryPlaces s body act, ∀ x, q.root ≠ .constant x
 
 /-- Shapes accessible from a saved capture through the protected parent. -/
 def ParentsAt (known : List (String × FormalReads)) (s now : Store) (act : ActId) (c : Place) : Prop :=
@@ -210,6 +211,10 @@ theorem traced_entry_types {R : Reader} {w : Witness R} {permits : HostPermits} 
   rw [own] at top
   simp only [frameAgrees, refsTyped, fitsIn, Bool.and_eq_true] at top
   rw [began.entry]
-  exact ⟨CountRows.cells_lawful runs.source, ⟨_, top.1.2.1.2.1⟩, top.1.1.1.2⟩
+  refine ⟨CountRows.cells_lawful runs.source, ⟨_, top.1.2.1.2.1⟩, top.1.1.1.2, ?_⟩
+  have below := runs.source.stack live found
+  rw [frames] at below
+  rw [← own]
+  exact writesNotConstant rest [] f _ (OpenStates.running_agrees runs.run running frames).2 below i j _ loc code
 
 end Kernel.ReferentVersions
