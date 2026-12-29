@@ -79,7 +79,8 @@ theorem arrival_record {m m0 : Machine SourcePt} {before : List (Machine SourceP
   · have here : joinPoint r.last arr.frame.point = arr.frame.point := by
       unfold joinPoint
       exact ite_eq_left (beq_iff_eq.2 stays)
-    simp only [here, apart]
+    have plain : (R.symbolic src).joinOf.itinerary (PointReading.statement r.last) arr.frame.point = none := rfl
+    simp only [here, JoinMap.record, plain, apart]
   · simp only [closed, openedAfter, List.foldl_nil]
 
 /-- An arrival by a step is one of the step's. -/
