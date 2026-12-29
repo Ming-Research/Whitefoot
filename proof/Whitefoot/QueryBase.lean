@@ -27,10 +27,10 @@ theorem referencePath (cover : CoversUnder σ st a u) {x r : String} {ty rt : σ
   cases target with
   | ref q ks =>
     refine ⟨.place _ _, ?_, .place q⟩
-    simp [readAt, free, lookup, stepDeref, cell.ref, valid, derefStep]
+    simp [readAt, free, lookup, stepDeref, cell.ref, valid, derefStep]; rfl
   | range base es ks =>
     refine ⟨.through _ _, ?_, .run base es ks⟩
-    simp [readAt, free, lookup, stepDeref, cell.ref, valid, derefStep]
+    simp [readAt, free, lookup, stepDeref, cell.ref, valid, derefStep]; rfl
 
 /-- The written binding, a dereference in the written path, or the
 resolved target of the reference parameter at its entry version. -/
@@ -120,7 +120,9 @@ theorem Base.read {base : Base tc b j st path last} (cover : CoversUnder σ st a
       refine ⟨steps.1, steps.2.1, ?_⟩
       have root : selStep tc v a.store (.one (Place.binding act r)) .deref = some sel := by
         cases target <;> simp [selStep, get]
-      simpa only [concretize, rootSel, List.foldl_cons, Option.bind_eq_bind, root, follow] using steps.2.2
+      change follow tc v a.store (selStep tc v a.store (.one (Place.binding act r)) .deref) rest = some dest
+      rw [root]
+      exact steps.2.2
   | parameter entry ref =>
     simp only [Nat.sub_self, List.take_zero] at load
     cases load with
