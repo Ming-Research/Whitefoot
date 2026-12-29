@@ -24,11 +24,11 @@ private def lookup (s : Store) (act : ActId) (name : String) : Option Held :=
 body call immediately before borrowing the saved selection's length. -/
 private def loopText (call : Bool) : String :=
   (if call then "fn pass(x: u64) -> y: u64 pure {\n  return x;\n}\n\n" else "") ++
-  "fn main(es: &Entries<u8>, more: &Entries<u8>) reads(es.len), reads(more.len) {\n" ++
+  "fn main(es: &Entries<u8>, more: &Entries<u8>) -> status: std::process::ExitStatus reads(es.len), reads(more.len) {\n" ++
   "  let chosen = es;\n  let saved = chosen;\n  let old = &chosen^.len;\n  loop {\n" ++
   "    let a = old^;\n" ++ (if call then "    let echoed = pass(x: a);\n" else "") ++
   "    let kept = &saved^.len;\n    let b = kept^;\n    let fresh = &chosen^.len;\n" ++
-  "    let c = fresh^;\n    set chosen = more;\n  }\n}\n"
+  "    let c = fresh^;\n    set saved = chosen;\n    set chosen = more;\n  }\n}\n"
 
 private def runLoop (call : Bool) (ks ls : Prelude.KeySet) : Option (List Bool) := do
   let tree ← DeclaredPlaces.treeOf (loopText call)
@@ -46,7 +46,7 @@ private def runLoop (call : Bool) (ks ls : Prelude.KeySet) : Option (List Bool) 
     let f ← StatementInstances.atPoint machine
     guard (f.act == start.act)
     let stmt ← stmtAt main.body f.point.pos
-    guard ((stmt.tokens.map (·.text)).head? == some "set")
+    guard ((stmt.tokens.map (·.text)).take 2 == ["set", "saved"])
     let get := lookup machine.store f.act
     let c ← get "c"
     let chosen ← get "chosen"
@@ -61,13 +61,13 @@ private def runLoop (call : Bool) (ks ls : Prelude.KeySet) : Option (List Bool) 
     fresh == word set.keys.length key && get "a" == some (num ks.keys.length) &&
     (!call || get "echoed" == get "a") && get "b" == get "a" && c == num set.keys.length
 
-private def cases_ : List (Prelude.KeySet × Prelude.KeySet) :=
+private def examples : List (Prelude.KeySet × Prelude.KeySet) :=
   [(MapMeasures.twoKeys, MapMeasures.oneKey), (MapMeasures.twoKeys, ⟨2, 18, [[1], [2]]⟩),
    ({}, MapMeasures.oneKey), (MapMeasures.oneKey, {}), ({}, {})]
 
 #eval OwnFixture.expectEq "selection and saved length on two rounds"
-  ([false, true].flatMap fun call => cases_.map fun (a, b) => runLoop call a b)
-  (List.replicate (2 * cases_.length) (some [true, false]))
+  ([false, true].flatMap fun call => examples.map fun (a, b) => runLoop call a b)
+  (List.replicate (2 * examples.length) (some [true, false]))
 
 /-- A re-slice carries its original base and selecting keys even when
 neither endpoint contributes an element. -/
@@ -121,6 +121,34 @@ private def movedOwner (moveFirst : Bool) (field : Nat) : Lowered :=
   [[], [], ["OWN-17 at node 1"], ["OWN-17 at node 1"]]
 
 end Moves
+
+section Found
+open DeclaredPlaces
+
+/-- Carry a reference into the sibling of a moved field. The raw
+machine can be probed even when ownership refuses the source. -/
+private def sibling (take : Bool) (arm : Bool) : String :=
+  let decl := "nocopy struct Bundle {\n  token: Token;\n  pair: Pair;\n  choice: Choice;\n}\n\n"
+  program (purseDecl ++ pairDecl ++ choiceDecl ++ decl)
+    (["  let t = Token(number: 1_u64, mark: 2_u64);", "  let p = make_pair(first: 5_u64);",
+      "  let c = choose(count: 5_u64);", "  let s = Bundle(token: move t, pair: p, choice: c);",
+      "  let n = 0_u64;"] ++ (if take then ["  let taken = move s.token;"] else []) ++
+      (if arm then ["  match &s.choice {", "    Missing() => {", "    }",
+        "    Taken(amount: a, spare: b) => {", "      set n = a^;", "    }", "  }"]
+       else ["  let r = &s.pair;", "  let Pair(left: a, right: b) = r^;", "  set n = a;"]) ++
+      ["  let seen = n;"])
+
+private def observedSibling (take arm : Bool) : Option (Option Held) := do
+  let tree ← treeOf (sibling take arm)
+  let ms := machines { source := readSource tree, params := DeclaredPlaces.params }
+  return ms.findSome? fun m => lookup m.store ([], 0) "seen"
+
+#eval OwnFixture.expectEq "match and destructure a sibling before and after consumption"
+  ([false, true].flatMap fun take => [false, true].map fun arm =>
+    (observedSibling take arm).map (· == some (num 5)))
+  [some true, some true, some false, some false]
+
+end Found
 
 section Windows
 open StateCounter RelProbe StateProbe StateCounter.CallValues
