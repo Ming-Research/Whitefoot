@@ -122,7 +122,7 @@ theorem test_row {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams �
 open RootTypes in
 /-- A conditional reads its condition first. In a value conditional the
 right side occupies the only position where propagation could occur. -/
-theorem test_syntax {s cond : Tree} (root : Root s)
+theorem test_syntax {s cond : Tree} (root : RootTypes.Root s)
     (test : s.prod = "if_stmt" ∨ ∃ v, valueForm? s = some v ∧ v.prod = "value_if")
     (expr : ((valueForm? s).getD s).kids.find? (·.prod == "expr") = some cond) :
     propagated? s = none ∧ (rowExprs s).head? = some cond ∧
@@ -149,10 +149,11 @@ theorem test_syntax {s cond : Tree} (root : Root s)
       rw [low] at mark
       cases mark
     simp only [value, Option.getD_some] at expr
+    have leaf (t : Tok) : (Tree.leaf t).prod = "" := rfl
     have kids : s.kids = [.leaf k, .leaf x, .leaf o, v] := by rw [shape]; rfl
     refine ⟨?_, ?_, .inr ⟨?_, v, value, kind⟩⟩
-    · simp [propagated?, kids, kind, Tree.prod]
-    · simp [rowExprs, is, kids, kind, letRights, Tree.prod, expr]
+    · simp [propagated?, kids, kind, leaf]
+    · simp [rowExprs, is, kids, kind, letRights, leaf, expr]
     · rw [shape]
       simp [formOf, low, paren]
 
