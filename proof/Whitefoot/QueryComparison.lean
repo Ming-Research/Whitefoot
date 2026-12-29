@@ -32,7 +32,8 @@ event's integer operands. It records a physical binding read, independently
 of any question or relation. -/
 def OffsetReads (b : Body T) (j : Nat) (act : ActId) (s : Store) (val : Valuation) : Prop :=
   ∀ node e, b.nodes[j]? = some node → node.evs.head? = some e →
-    ∀ n, Sym.at n ∈ e.offsets → ∀ y, b.syms.find? (·.1 == Sym.at n) = some y →
+    ∀ n, e.capturesSymbol (.at n) = true → Sym.at n ∈ e.offsets →
+      ∀ y, b.syms.find? (·.1 == Sym.at n) = some y →
       ∃ bits signed, s.get? (Place.binding act y.2) = some (.owned (.int bits signed (val (.at n))))
 
 /-- Static identification of an integer occurrence. Key lookups are
@@ -70,7 +71,7 @@ theorem offsetTerm (cover : CoversUnder σ st a u) (formation : Formation b j st
               subst t
               obtain ⟨ver, ty, hv, ht⟩ := typed r hs
               obtain ⟨y, hy, hr⟩ := Option.map_eq_some_iff.mp ((foundSymbol _ _).trans hs)
-              obtain ⟨bits, signed, get⟩ := formation.offsets node e hn he n offset y hy
+              obtain ⟨bits, signed, get⟩ := formation.offsets node e hn he n cap offset y hy
               change y.2 = r at hr
               rw [hr] at get
               have name := sourceName hx

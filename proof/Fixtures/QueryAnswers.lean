@@ -46,7 +46,7 @@ example (sites : Sites cells body 0 state) : ¬ sites.listed (question "large") 
   fun h => wrongTag h.2.2
 
 theorem offsets : OffsetReads body 0 a contents offset := by
-  intro node e hn he n _ y hy
+  intro node e hn he n _ _ y hy
   simp [body] at hn
   subst node
   simp at he
@@ -103,8 +103,27 @@ example : Operand state arrival (.name "i") ∧
 
 example : ¬ OffsetReads body 0 a {} offset := by
   intro reads
-  obtain ⟨_, _, h⟩ := reads _ _ rfl rfl 0 (by decide) (0, "i") rfl
+  obtain ⟨_, _, h⟩ := reads _ _ rfl rfl 0 rfl (by decide) (0, "i") rfl
   cases h
+
+def position : Base cells body 0 state base RelProbe.T.wordStorage :=
+  { r := "xs", x := "xs", ty := RelProbe.T.wordStorage, rt := RelProbe.T.wordStorage, rest := [],
+    name := rfl, type := rfl, origin := .own (by simp), trail := .stop _ }
+
+theorem visit : Visit position arrival a offset (.one xs) := by
+  let w := OwnFixture.storage 3 3 0 [some (OwnFixture.u 0), some (OwnFixture.u 0), some (OwnFixture.u 0)]
+  exact ⟨.intro (.owned w) ⟨_, rfl, .own w, by intro rt ref; cases ref, .stop _ _⟩⟩
+
+example : PathRead state arrival (.name "xs") RelProbe.T.wordStorage (.one xs) ∧
+    concretize cells (changeKeys offset) contents a base = some (.one xs) :=
+  (Base.read covered ⟨offsets, fun _ _ _ => rfl⟩
+    (v := changeKeys offset) (by intro i h; simp [changeKeys, h]) visit
+    (t := .name "xs") (ot := RelProbe.T.wordStorage) rfl).2
+
+example (sel : Sel) : ¬ Visit position { arrival with store := {} } a offset sel := by
+  intro observed
+  obtain ⟨_, _, get, _⟩ := observed.read
+  cases get
 
 #guard ((question "small").toObligation body 0 state).isSome
 example : (question "small").toObligation body 0 state = (question "large").toObligation body 0 state := rfl

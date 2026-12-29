@@ -28,9 +28,13 @@ structure Sites (tc : TypeCells T) (b : Body T) (j : Nat) (st : State σ) where
   page : T → Sym → RPlace T → Prop
   offset : Sym → Prop
   typed : ∀ i, offset i → OffsetAt b j st i
+  lengths : ∀ p ty, Base tc b j st p ty → Prop
+  windows : ∀ p ty, Base tc b j st p ty → Prop
   lengthBase : ∀ op i p, bound op i p → Σ ty, Base tc b j st p ty
+  lengthPosition : ∀ op i p h, lengths p (lengthBase op i p h).1 (lengthBase op i p h).2
   lengthCell : ∀ op i p h, LengthCell σ (lengthBase op i p h).1
   pageBase : ∀ tag i p, page tag i p → Σ ty, Base tc b j st p ty
+  pagePosition : ∀ tag i p h, windows p (pageBase tag i p h).1 (pageBase tag i p h).2
   pageCell : ∀ tag i p h, PageStep b j tag i → PageCell σ (pageBase tag i p h).1 tc tag
 
 def Sites.listed (sites : Sites tc b j st) : Query T → Prop
@@ -45,10 +49,9 @@ def Sites.listed (sites : Sites tc b j st) : Query T → Prop
 /-- The physical reads of the row's listed operands at the node. -/
 structure RowReads (sites : Sites tc b j st) (a : ArrivalAt σ) (act : ActId) (val : Valuation) : Prop where
   formation : Formation b j st a act val
-  lengths : ∀ op i p h, ∃ sel, Visit (sites.lengthBase op i p h).2 a act val sel ∧
-    Extent σ (sites.lengthBase op i p h).1 a.store sel
-  pages : ∀ tag i p h, ∃ q w n, Visit (sites.pageBase tag i p h).2 a act val (.one q) ∧
-    StorageWord σ (sites.pageBase tag i p h).1 a.store q w n
+  lengths : ∀ p ty base, sites.lengths p ty base → ∃ sel, Visit base a act val sel ∧ Extent σ ty a.store sel
+  pages : ∀ p ty base, sites.windows p ty base → ∃ q w n, Visit base a act val (.one q) ∧
+    StorageWord σ ty a.store q w n
 
 theorem checkedAt (pt : AtPoint st a u) {sites : Sites tc b j st} (row : RowReads sites a act val)
     {q : Query T} (listed : sites.listed q) {o : Obligation} (tr : q.toObligation b j st = some o)
@@ -72,19 +75,19 @@ theorem checkedAt (pt : AtPoint st a u) {sites : Sites tc b j st} (row : RowRead
     intro h
     simpa [Query.holds, Cmp.eval] using h
   | ltLen i p =>
-    obtain ⟨sel, visit, extent⟩ := row.lengths .lt i p listed.1
+    obtain ⟨sel, visit, extent⟩ := row.lengths _ _ _ (sites.lengthPosition .lt i p listed.1)
     refine lengthComparison pt row.formation keys (op := .lt) (sites.typed i listed.2)
       visit (sites.lengthCell .lt i p listed.1) extent tr ?_
     intro n read h
     simpa [Query.holds, read, Cmp.eval] using h
   | leLen i p =>
-    obtain ⟨sel, visit, extent⟩ := row.lengths .le i p listed.1
+    obtain ⟨sel, visit, extent⟩ := row.lengths _ _ _ (sites.lengthPosition .le i p listed.1)
     refine lengthComparison pt row.formation keys (op := .le) (sites.typed i listed.2)
       visit (sites.lengthCell .le i p listed.1) extent tr ?_
     intro n read h
     simpa [Query.holds, read, Cmp.eval] using h
   | ltPageCount tag i p =>
-    obtain ⟨q, w, n, visit, word⟩ := row.pages tag i p listed.1
+    obtain ⟨q, w, n, visit, word⟩ := row.pages _ _ _ (sites.pagePosition tag i p listed.1)
     exact pageComparison pt row.formation keys (sites.typed i listed.2.1)
       visit (sites.pageCell tag i p listed.1 listed.2.2) word tr
   | _ => cases tr
