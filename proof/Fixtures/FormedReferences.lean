@@ -258,4 +258,22 @@ def holdsInstead (l : Launch) (r : String) (qs : List (Option ResolvedPlace)) (h
   l.store.root? (.binding l.act (binderName "j" [3, 0])) == some (.owned (.int 64 false 1)) &&
     !holdsInstead l r qs (.ref (a.below (Layout.slotPath 1)))) == some true
 
+-- A whole-array replacement ends validity under REF-2, but the binding
+-- still names slot 1. Removing only head leaves that slot present too.
+def replacement (removeHead : Bool) : Option Bool := do
+  let c ← cases.head?
+  let (l, r, qs) ← c.found
+  let a := Place.binding l.act (binderName "a" [0])
+  let fresh := l.store.setRoot a.root (some (.owned (.fullArray (List.replicate 6 (u64V 9)))))
+  let st ← if removeHead then some fresh else fresh.put (a.below [Layout.head]) none
+  let slot := a.below (Layout.slotPath 1)
+  let here := { l with store := st }
+  guard (st.placeExists slot && st.get? slot == some (.owned (u64V 9)))
+  guard ((st.root? (.binding l.act r)).bind Held.targets == some [slot])
+  guard (qs.all (·.isSome) && !qs.isEmpty)
+  return holds here r qs
+
+#guard replacement false == some true
+#guard replacement true == some false
+
 end FormedReferences
