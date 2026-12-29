@@ -358,9 +358,10 @@ def layoutCheck : Bool :=
   let elems := Sel.elems p.run [atSlot 1, atSlot 0]
   let atIndex := fun i => formationStep OwnFixture.cells (fun _ => i) s
   let typed := fun step => RowEdit.slotBase OwnFixture.cells s (fun _ => some "Ring<u64>") (.one p) step
-  atIndex 1 (.one p) ring == some (.one (atSlot 0)) &&
-    atIndex 1 (.one p) array != some (.one (atSlot 0)) && typed ring && !typed array &&
-    (atIndex 2 (.one p) ring).isNone && atIndex 0 elems array == some (.one (atSlot 1)) &&
+  let single := fun (z : Option Sel) => z.map (·.capture [])
+  single (atIndex 1 (.one p) ring) == some (.ref (atSlot 0)) &&
+    single (atIndex 1 (.one p) array) == some (.ref (atSlot 1)) && typed ring && !typed array &&
+    (atIndex 2 (.one p) ring).isNone && single (atIndex 0 elems array) == some (.ref (atSlot 1)) &&
     (atIndex 2 elems array).isNone
 
 #guard layoutCheck
