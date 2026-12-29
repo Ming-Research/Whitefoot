@@ -530,7 +530,7 @@ theorem used_here (run : RunTo c env ms p) {t n : Nat} (lt : t < p) {s : StrandI
       cases frames
     cases why with
     | row ran _ => exact quiet ran.owes
-    | control ran _ => exact quiet ran.owes
+    | control ran _ _ => exact quiet ran.owes
     | late made =>
       cases made with
       | release owes =>
@@ -703,7 +703,7 @@ activation reaches the storage its parameters refer to, from the turn it first
 runs a row to the last access for it or for one begun from it. -/
 theorem untouched (run : RunTo c env ms p) (values : StartArgsAreValues (P := P) c)
     (rows : RowsStayLocalIn c env (ms p)) (states : ∀ q, q ≤ p → PassedStatesHeldAt c env r ms q)
-    (counted : ∀ m, PassesThrough c env (ms p) m → HandlesCountedIn m) (none_ : TakesNoPermission c env ms p) {j : Nat}
+    (counted : ∀ m, PassesThrough c env (ms p) m → HandlesCountedIn m) (none_ : ∀ w ∈ (ms p).members, w.2.taken = false) {j : Nat}
     {s₀ : StrandId} {st₀ : Strand P} {g : Frame P} (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A) :
     RowUntouchedFromOutside c env r ms p j A := by
   intro e t n s x a t' n' s' x' a' first lt made from_ passed refers no after pre made' writes cov
@@ -711,9 +711,9 @@ theorem untouched (run : RunTo c env ms p) (values : StartArgsAreValues (P := P)
     touch_source run values rows states counted begins first lt made from_ passed refers no after pre made' writes cov
   · exact ⟨mine, named⟩
   · have lt' := Nat.lt_trans less lt
-    obtain ⟨i, st, g, members, cells, next, L⟩ := member_launched (run.before (Nat.le_of_lt lt')) mem taken
-    have no := none_ i st g members cells next (Nat.lt_trans L.begins.lt lt') L.site
-    exact absurd (no.symm.trans L.choice) Bool.false_ne_true
+    have le' := Nat.le_of_lt lt'
+    have no := none_ _ (members_of_reaches (run.started le') (run.reaches le' (Nat.le_refl p)) mem)
+    exact absurd (no.symm.trans taken) Bool.false_ne_true
 
 end
 end CallProof
