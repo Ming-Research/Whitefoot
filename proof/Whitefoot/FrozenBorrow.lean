@@ -2,6 +2,7 @@ import Whitefoot.RowPlaceParts
 import Whitefoot.ConcurrencyProof.HandleCells
 import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.StartTyped
+import Whitefoot.SafetyProof.SourceBirth
 
 /-! # Frozen reads at an access prefix
 
@@ -185,6 +186,11 @@ inductive Route where
   | borrowed (read : Read) (loan : Loan) (bound : Nat)
   | nested (parent : Route) (container : ObjId) (read : Read)
 
+def Route.links : Route → ObjId → List Link
+  | .direct r, o => [⟨r.access.place, o⟩]
+  | .borrowed _ b _, _ => b.links
+  | .nested parent i r, o => ⟨r.access.place, o⟩ :: parent.links i
+
 /-- The caller supplies this evaluation for the written operand at the
 given ordinal. Reading a reference does not read its retaining handle. -/
 structure Evaluation where
@@ -229,7 +235,9 @@ inductive Source (c : Context P) : List RowEvent → Store → Place → Route �
       Source c es s p (.borrowed r b bound) o
   | nested {es : List RowEvent} {s : Store} {p : Place} {parent : Route} {i : ObjId} {r : Read} {o : ObjId} (read : Crossing c es r o)
       (prior : Source c r.prior r.store r.access.place parent i)
-      (kept : s.get? r.access.place = some (.owned (.handle o)))
+      (kept : ∀ l ∈ (Route.nested parent i r).links o, l.atStore s)
+      (intact : Intact ((Route.nested parent i r).links o)
+        ((history c es).toList.drop (history c r.prior).size))
       (target : p.root = .frozen o) (kind : Kind c.machine o .frozen) :
       Source c es s p (.nested parent i r) o
 
@@ -244,14 +252,14 @@ theorem Chain.last {ls o} (h : Chain ls o) : ∃ l ∈ ls, l.obj = o := by
 
 theorem Source.root {es s p route o} (h : Source c es s p route o) : p.root = .frozen o := by
   cases h with
-  | direct _ _ _ _ _ target _ | nested _ _ _ target _ => exact target
+  | direct _ _ _ _ _ target _ | nested _ _ _ _ target _ => exact target
   | borrowed _ _ formed _ _ _ _ covers =>
     exact (beq_iff_eq.mp (Bool.and_eq_true_iff.mp covers).1).trans formed.2.2.2
 
 theorem Source.live {es s p route o} (h : Source c es s p route o)
     (res : Resources c.machine) : c.machine.liveRoot o (.frozen o) = true := by
   cases h with
-  | @direct _ _ _ r _ read _ _ _ _ _ kind | @nested _ _ _ _ _ r _ read _ _ _ kind =>
+  | @direct _ _ _ r _ read _ _ _ _ _ kind | @nested _ _ _ _ _ r _ read _ _ _ _ kind =>
     exact res.live (l := ⟨r.access.place, o⟩) read.lookup kind
   | borrowed _ _ formed _ base _ kinds _ =>
     obtain ⟨l, hl, rfl⟩ := formed.1.last
@@ -260,5 +268,130 @@ theorem Source.live {es s p route o} (h : Source c es s p route o)
 theorem Checked.live {ev o} (h : Checked c ev o) (res : Resources c.machine) :
     RowPlaces.Live c.machine (RowEvent.accesses ev.use.prior) ev.use.access.place := by
   simp [RowPlaces.Live, h.source.root, h.source.live res]
+
+
+/-- Every inherited and newly crossed object has a live record at the
+machine supplying this prefix, including the outermost one. -/
+theorem Source.chain {es s p route o} (h : Source c es s p route o) :
+    Chain (route.links o) o ∧ ∀ l ∈ route.links o,
+      l.atStore c.machine.store ∧ l.atStore s ∧ Kind c.machine l.obj .frozen := by
+  induction h with
+  | direct read _ root kept _ _ kind =>
+    refine ⟨.first _ (root.imp_right fun ⟨i, r, _⟩ => ⟨i, r⟩), ?_⟩
+    intro l hl
+    obtain rfl := List.mem_singleton.mp hl
+    exact ⟨read.lookup, kept, kind⟩
+  | borrowed _ _ formed _ base kept kinds _ =>
+    exact ⟨formed.1, fun l hl => ⟨base l hl, kept.lookup l hl, kinds l hl⟩⟩
+  | nested read prior kept _ _ kind ih =>
+    refine ⟨.inner _ ih.1 prior.root, ?_⟩
+    intro l hl
+    have now := kept l hl
+    rcases List.mem_cons.mp hl with rfl | rest
+    · exact ⟨read.lookup, now, kind⟩
+    · exact ⟨(ih.2 l rest).1, now, (ih.2 l rest).2.2⟩
+
+theorem Source.allLive {es s p route o} (h : Source c es s p route o)
+    (res : Resources c.machine) (l : Link) (hl : l ∈ route.links o) :
+    c.machine.liveRoot l.obj (.frozen l.obj) = true :=
+  res.live (h.chain.2 l hl).1 (h.chain.2 l hl).2.2
+
+/-- A control selects the result of its own handle read. The containing
+object can be borrowed, but that borrow cannot replace the final read. -/
+structure Final where
+  read : Read
+  parent : Option (Route × ObjId)
+
+def Selected (c : Context P) (es : List RowEvent) (v : Final) (o : ObjId) : Prop :=
+  Crossing c es v.read o ∧
+    match v.parent with
+    | none => LocalTo [c.machine.store] c.frame.act c.strand.reach.redirect v.read.access.place ∧
+        ((∃ a n, v.read.access.place.root = .binding a n) ∨
+          ∃ i, v.read.access.place.root = .state i ∧ i ∈ c.strand.reach.holding)
+    | some (route, i) => Source c v.read.prior v.read.store v.read.access.place route i
+
+theorem Selected.read {es v o} (sel : Selected c es v o) :
+    ∃ q w, ReadIn (RowEvent.accesses es) q ∧ c.machine.store.get? q = some w ∧ o ∈ w.handleList :=
+  ⟨_, _, sel.1.occurs.earlier sel.1.earlier, sel.1.lookup, List.mem_cons_self⟩
+
+/-- These are projections of operand evaluations supplied by the source
+correspondence, indexed by access ordinal and by control target. -/
+structure Operands where
+  access : Nat → Option Evaluation
+  control : ObjId → Option Final
+
+def At (c : Context P) (es : List RowEvent) (ops : Operands) (prior : List Access) (p : Place) : Prop :=
+  ∀ o, p.root = .frozen o → ∃ ev, ops.access prior.length = some ev ∧
+    ev.use.before es ∧ RowEvent.accesses ev.use.prior = prior ∧ ev.use.access.place = p ∧ Checked c ev o
+
+/-- Same non-frozen obligations as RowFacts. Only words take a live-root
+premise. Header words must actually be word places. -/
+structure Rest (c : Context P) (env : Env) (es : List RowEvent) (ctl : Control P)
+    (selected : ObjId → Prop) : Prop where
+  supplied : ctl.receivesValue env c.machine c.frame.origin = true
+  origins : ∀ e ∈ es, e.validOrigin c.machine.store c.frame.act = true
+  wordLive : RowPlaces.Uses (RowEvent.accesses es) ctl.guardWords
+    (fun _ p => ∀ o, p.root = .word o → c.machine.liveRoot o p.root = true)
+  words : RowPlaces.Uses (RowEvent.accesses es) ctl.guardWords
+    (RowPlaces.WordRead c.machine c.strand c.frame)
+  selectedControl : ctl.handleSelected c.machine selected
+  events : ∀ p ∈ RowEvent.places es, LocalTo [c.machine.store] c.frame.act c.strand.reach.redirect p
+  control : ∀ p ∈ ctl.places, LocalTo [c.machine.store] c.frame.act c.strand.reach.redirect p
+  arguments : ∀ v ∈ ctl.passes, ∀ p ∈ v.sources c.machine.store (ctl.argumentReads c.machine c.frame es),
+    LocalTo [c.machine.store] c.frame.act c.strand.reach.redirect p
+
+variable {es : List RowEvent} {ctl : Control P} {env : Env} {ops : Operands}
+
+theorem oldRow (h : RowPlaces.RowFacts c.machine c.strand c.frame env es ctl) :
+    Rest c env es ctl (SelectsHandle c.machine.store c.strand c.frame (ReadIn (RowEvent.accesses es))) := by
+  refine ⟨h.supplied, h.origins, ⟨?_, ?_⟩, h.words, h.selected, h.events, h.control, h.arguments⟩
+  · intro pre a rest eq o root
+    simpa [RowPlaces.Live, root] using h.live.1 pre a rest eq
+  · intro p hp o root
+    simpa [RowPlaces.Live, root] using h.live.2 p hp
+
+def Controls (c : Context P) (es : List RowEvent) (ops : Operands) (o : ObjId) : Prop :=
+  ∃ v, ops.control o = some v ∧ Selected c es v o
+
+structure LocalRow (c : Context P) (env : Env) (es : List RowEvent) (ctl : Control P)
+    (ops : Operands) : Prop extends Rest c env es ctl (Controls c es ops) where
+  frozen : RowPlaces.Uses (RowEvent.accesses es) ctl.guardWords (At c es ops)
+  live : RowPlaces.Uses (RowEvent.accesses es) ctl.guardWords (RowPlaces.Live c.machine)
+
+theorem compose (res : Resources c.machine) (other : Rest c env es ctl (Controls c es ops))
+    (reads : RowPlaces.Uses (RowEvent.accesses es) ctl.guardWords (At c es ops)) :
+    LocalRow c env es ctl ops := by
+  have one (pre p) (a : At c es ops pre p)
+      (word : ∀ o, p.root = .word o → c.machine.liveRoot o p.root = true) :
+      RowPlaces.Live c.machine pre p := by
+    cases root : p.root with
+    | frozen o =>
+      obtain ⟨ev, _, _, rfl, rfl, h⟩ := a o root
+      exact h.live res
+    | word o => simpa [RowPlaces.Live, root] using word o root
+    | _ => simp [RowPlaces.Live, root]
+  exact ⟨other, reads, fun pre a rest eq => one _ _ (reads.1 pre a rest eq)
+    (other.wordLive.1 pre a rest eq), fun p hp => one _ _ (reads.2 p hp) (other.wordLive.2 p hp)⟩
+
+/-- Read the local obligations at the member installed by this precise
+launch. The source proof supplies the batch-specific evaluated operands
+and the non-frozen clauses for the successful first row. -/
+theorem atBirth {Q : Type} {code : Started SiteCode} {J : Judges Q} {V : SourcePt → SiteView Q}
+    {den : Denotes Q} {endpt b : Machine SourcePt} {y : StrandId} {k : MemberKey}
+    (birth : MemberEntry.BirthFacts code env J V den endpt y k b)
+    {st : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {out : Store} {control : Control SourcePt}
+    (here : b.strand? y = some st) (frames : st.frames = f :: fs)
+    (ran : execRow st.reach (Code.rowAt code f.point f.act) b.store [] = .ok out es control)
+    (inputs : ∀ u s, MemberEntry.Edge code env J V endpt u b s y k →
+      b.strand? y = some st → st.frames = f :: fs →
+      execRow st.reach (Code.rowAt code f.point f.act) b.store [] = .ok out es control →
+      let x : Context SourcePt := ⟨b, st, f, Code.rowAt code f.point f.act⟩
+      Rest x env es control (Controls x es ops) ∧
+      RowPlaces.Uses (RowEvent.accesses es) control.guardWords (At x es ops)) :
+    LocalRow ⟨b, st, f, Code.rowAt code f.point f.act⟩ env es control ops := by
+  obtain ⟨u, s, edge⟩ := birth.launch
+  obtain ⟨other, reads⟩ := inputs u s edge here frames ran
+  exact compose ⟨birth.live, birth.counted⟩ other reads
 
 end Kernel.FrozenBorrow

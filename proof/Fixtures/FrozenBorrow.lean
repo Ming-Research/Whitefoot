@@ -60,7 +60,7 @@ open Kernel Kernel.FrozenBorrow OwnFixture.EntryStartTesting
 
 def two : EntryStart :=
   { loan with caller := [("f", .handle zero), ("g", .handle zero)]
-              objects := [⟨.frozen, 2, OwnFixture.u 5, []⟩] }
+              objects := [⟨.frozen, 2, OwnFixture.u 5, fun _ => []⟩] }
 
 def viaCaller (x : String) : Loan :=
   { lent with links := [callerLink x], formed := { roots := two.roots, acts := two.acts } }
@@ -157,5 +157,113 @@ theorem stale : ¬ Checked probe ⟨vr, .borrowed rr oldLoan 0⟩ zero := by
 
 /-- Forgetting which operand supplied the final access loses the refusal. -/
 theorem unrestricted : ∃ route, Checked probe ⟨vr, route⟩ zero := ⟨_, directG⟩
+
+end RowPlaces.Frozen
+
+namespace RowPlaces.Frozen
+
+open Kernel Kernel.FrozenBorrow OwnFixture.EntryStartTesting
+open Kernel.RowPlaces (Uses)
+
+def preRead : Held := (initial.store.get? param.place).getD (.owned (OwnFixture.u 0))
+def born : Machine SourcePt :=
+  (startMembers initial [] [] 0 [] strand.reach 0 [(frame.point, [("r", preRead)])]).1
+def childFrame : Frame SourcePt := { frame with act := ([0], 0), origin := [0] }
+def child : Strand SourcePt := { id := [0], frames := [childFrame], member := true }
+def incoming : Access := { kind := .read, place := .binding childFrame.act "r" }
+def childContext : Context SourcePt :=
+  ⟨born, child, childFrame, .read incoming.place fun v =>
+    match v with
+    | .ref p _ => .read p fun _ => .finish (.goto frame.point)
+    | _ => .outside "expected a reference"⟩
+def incomingRead : Read := ⟨[], born.store, incoming.place, incoming, preRead⟩
+def childUse : Read := { useValue with prior := [.access incoming none], store := born.store }
+def childEval : Evaluation := ⟨childUse, .borrowed incomingRead lent 4⟩
+def childOps : Operands := ⟨fun n => if n == 1 then some childEval else none, fun _ => none⟩
+def childEvents : List RowEvent := [.access incoming none, .access value none]
+
+theorem childChecked : Checked childContext childEval zero := by
+  have first : Occurs childContext incomingRead := ⟨⟨_, .entry⟩, rfl, rfl, rfl⟩
+  refine ⟨⟨⟨_, .step .entry (.read (a := incoming) (v := preRead) rfl first.defined first.returns)⟩,
+    rfl, rfl, rfl⟩, .borrowed first ⟨[], rfl⟩ entryLoan.formation ?_ ?_ ?_ ?_ rfl⟩
+  · exact ⟨⟨"r", rfl⟩, rfl, ⟨[frozenValue], rfl, by decide +kernel⟩, by decide +kernel,
+      by decide +kernel, by decide +kernel⟩
+  · intro l hl
+    obtain rfl := List.mem_singleton.mp hl
+    rfl
+  · refine ⟨Nat.zero_le _, ?_, ?_⟩
+    · intro l hl
+      obtain rfl := List.mem_singleton.mp hl
+      exact List.all_eq_true.mp (by decide +kernel)
+    · intro l hl
+      obtain rfl := List.mem_singleton.mp hl
+      rfl
+  · intro l hl ob get
+    obtain rfl := List.mem_singleton.mp hl
+    change some ({ kind := .frozen, handles := 1 } : Obj) = some ob at get
+    cases get
+    rfl
+
+private theorem pair {a b : Access} {test : List Access → Place → Prop}
+    (one : test [] a.place) (two : test [a] b.place) : Uses [a,b] [] test := by
+  refine ⟨?_, by simp⟩
+  intro pre x rest eq
+  cases pre with
+  | nil =>
+    have e : a = x := (List.cons.inj eq).1
+    subst x
+    exact one
+  | cons y ys =>
+    obtain ⟨rfl, h⟩ := List.cons.inj eq
+    cases ys with
+    | nil =>
+      have e : b = x := (List.cons.inj h).1
+      subst x
+      exact two
+    | cons => simp at h
+
+theorem childRow (env : Env) :
+    born.strand? [0] = some child ∧
+    execRow child.reach childContext.row born.store [] =
+      .ok born.store childEvents (.goto frame.point) ∧
+    LocalRow childContext env childEvents (.goto frame.point) childOps := by
+  refine ⟨rfl, rfl, compose ⟨storedHandlesLive_of_storedHandlesLiveB (by decide +kernel),
+    handlesCounted_of_handlesCountedAt (by decide +kernel)⟩ ?_ ?_⟩
+  · refine ⟨rfl, ?_, pair (a := incoming) (b := value) ?_ ?_,
+      pair (a := incoming) (b := value) ?_ ?_, trivial, ?_, ?_, ?_⟩
+    · simp [childEvents, RowEvent.validOrigin, incoming, value]
+    · intros _ h; cases h
+    · intros _ h; cases h
+    · intros _ h; cases h
+    · intros _ h; cases h
+    · intro p hp
+      change p ∈ [incoming.place, value.place] at hp
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+      rcases hp with rfl | rfl <;> exact localTo_of_localB (by decide +kernel)
+    · simp [Control.places]
+    · simp [Control.passes]
+  · refine pair (a := incoming) (b := value) ?_ ?_
+    · intros _ h; cases h
+    · intro o root
+      have eq : zero = o := Root.frozen.inj root
+      subst o
+      exact ⟨childEval, rfl, ⟨[], rfl⟩, rfl, rfl, childChecked⟩
+
+theorem bothOrders (env : Env) :
+    LocalRow childContext env childEvents (.goto frame.point) childOps ∧
+    LocalRow childContext env.unordered childEvents (.goto frame.point) childOps :=
+  ⟨(childRow env).2.2, (childRow env.unordered).2.2⟩
+
+theorem noHandle :
+    ¬ Kernel.RowPlaces.WordRead probe.machine probe.strand probe.frame [] ⟨.word zero, []⟩ ∧
+    ¬ Control.handleSelected probe.machine (Controls probe [] childOps) (.share zero g.place 1) ∧
+    ¬ Control.handleSelected probe.machine (Controls probe [] childOps) (.atomicBegin zero {} 1) := by
+  refine ⟨fun h => ?_, fun h => ?_, fun h => ?_⟩
+  · cases h zero rfl with
+    | selected mem | frozen _ mem => cases mem
+  · obtain ⟨v, eq, _⟩ := h
+    cases eq
+  · obtain ⟨v, eq, _⟩ := (h zero List.mem_cons_self).1
+    cases eq
 
 end RowPlaces.Frozen
