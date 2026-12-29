@@ -156,6 +156,27 @@ theorem entered : comparedApart layout signature m.store values = true := by
   rw [List.append_nil]
   exact separated each
 
+/-! ## The other internal pair, in insert_at
+
+In a ring with head 2, length 1 and capacity 3 the filled slot is
+physical slot 2 and the append slot wraps to 0. -/
+
+private def nextWrite (p : Place) (i : Nat) : ComparedPart :=
+  { slotWrite p i with declared := some { path := [], selection := .window "next" } }
+
+theorem wrapped (p : Place) : DifferentBranches (slotWrite p 2) (nextWrite p 0) := by
+  apply filled_next (p := p) (slot := Grow.CheckedWindow.around.slot 2 3)
+    (n := 1) (c := 3) (i := 2) (j := 0) (xs := []) (ys := [])
+  · intro i j hi hj eq
+    change (2 + i) % 3 = (2 + j) % 3 at eq
+    omega
+  · decide +kernel
+  · decide +kernel
+  · exact ov_covers_refl _
+  · exact ov_covers_refl _
+
+#guard !(slotWrite (pl "w") 2).compatible (nextWrite (pl "w") 2)
+
 /-! ## One caller, two bindings of the same written name -/
 
 open Kernel.DescribeProof.EntryCalls
