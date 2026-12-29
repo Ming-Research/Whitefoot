@@ -119,6 +119,43 @@ theorem test_row {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams �
     simp only [stmtRow, early0, stmt, is, bound, value, test, expr, call, object, library, next, scope, fuels,
       BEq.rfl, Nat.reduceBEq, Bool.false_eq_true, List.append_nil, ↓reduceIte] <;> rfl
 
+open RootTypes in
+/-- A conditional reads its condition first. In a value conditional the
+right side occupies the only position where propagation could occur. -/
+theorem test_syntax {s cond : Tree} (root : Root s)
+    (test : s.prod = "if_stmt" ∨ ∃ v, valueForm? s = some v ∧ v.prod = "value_if")
+    (expr : ((valueForm? s).getD s).kids.find? (·.prod == "expr") = some cond) :
+    propagated? s = none ∧ (rowExprs s).head? = some cond ∧
+    (s.prod = "if_stmt" ∨ formOf s = none ∧ ∃ v, valueForm? s = some v ∧ v.prod = "value_if") := by
+  rcases test with is | ⟨v, value, kind⟩
+  · have plain : valueForm? s = none := by simp [valueForm?, is]
+    simp only [plain, Option.getD_none] at expr
+    refine ⟨?_, by simp [rowExprs, is, expr], .inl is⟩
+    unfold propagated?
+    cases found : s.kids.find? (·.prod == "propagate_let_rhs") with
+    | none => rfl
+    | some rhs =>
+      obtain ⟨ks, rfl⟩ := node_of is (by decide)
+      obtain ⟨cs, rfl⟩ := node_of (found_prod found) (by decide)
+      obtain ⟨_, prod, shape⟩ := root.derived.self
+      rw [DeliveryProof.rhs_of DeliveryProof.chk_if prod] at shape
+      have mem : Tree.node "propagate_let_rhs" cs ∈ ks := List.mem_of_find?_eq_some found
+      exact absurd (DeliveryProof.kid_ref shape mem) (by decide)
+  · obtain ⟨is, mem, right⟩ := value_right value
+    obtain ⟨k, x, o, shape, low⟩ := let_right root.derived.self is mem right
+    have shaped : x.shaped = true := (root.derived.kid (k := .leaf x) (by rw [shape]; simp [Tree.kids])).self
+    have paren : x.text ≠ "(" := fun eq => by
+      have mark := shaped_text paren_formed shaped eq
+      rw [low] at mark
+      cases mark
+    simp only [value, Option.getD_some] at expr
+    have kids : s.kids = [.leaf k, .leaf x, .leaf o, v] := by rw [shape]; rfl
+    refine ⟨?_, ?_, .inr ⟨?_, v, value, kind⟩⟩
+    · simp [propagated?, kids, kind, Tree.prod]
+    · simp [rowExprs, is, kids, kind, letRights, Tree.prod, expr]
+    · rw [shape]
+      simp [formOf, low, paren]
+
 theorem test_returns {w : Witness R} {permits : HostPermits} {env : Env}
     {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
@@ -132,15 +169,15 @@ theorem test_returns {w : Witness R} {permits : HostPermits} {env : Env}
     {dc : DeclaredCall (R.setting src)} {st : State (R.setting src)} {inputs : SValuation → Prop}
     (here : Here R src made earlier s g strand fn s0 st inputs)
     (phase : g.point.phase = 0)
-    (test : s0.stmt.prod = "if_stmt" ∨
-      (formOf s0.stmt = none ∧ ∃ v, valueForm? s0.stmt = some v ∧ v.prod = "value_if"))
+    (syntax_ : s0.stmt.prod = "if_stmt" ∨ ∃ v, valueForm? s0.stmt = some v ∧ v.prod = "value_if")
     (expr : ((valueForm? s0.stmt).getD s0.stmt).kids.find? (·.prod == "expr") = some cond)
     (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name cond = some dc)
     (inside : dc.endsRow = false)
-    (passed : propagated? s0.stmt = none) (moved : partMove? (scopeAt fn g.point.pos) s0.stmt = none)
-    (item : (rowExprs s0.stmt).head? = some cond)
+    (moved : partMove? (scopeAt fn g.point.pos) s0.stmt = none)
     (ordinaryJump : ∀ q, ctl = .goto q → q.caller = none) :
     OperationReturns R src m prior s f made earlier g store events ctl := by
+  obtain ⟨passed, item, test⟩ :=
+    test_syntax (RootTypes.root_of (RootTypes.stmt_derived h.reads here.mem here.stands)) syntax_ expr
   have facts : (s0.stmt.prod = "if_stmt" ∨ (valueForm? s0.stmt).isSome = true) ∧
       testKind? s0.stmt = some "if_stmt" := by
     rcases test with is | ⟨_, v, value, is⟩
