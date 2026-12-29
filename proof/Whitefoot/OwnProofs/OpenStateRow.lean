@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.OpenStateShaped
 import Whitefoot.OwnProofs.RowControl
+import Whitefoot.OwnProofs.CallAccess
 
 /-!
 # Shared state at the boundary of a realized row
@@ -165,18 +166,23 @@ private theorem pop_length (d : RowRun C P Ty) {pre post : List (Ev Ty)} {p : RP
   have accesses : evAccesses d.widths d.context input (d.captures pre).index (.pop p dest) =
       reads ++ writes := by
     simp only [evAccesses, type, Option.map_some] <;> rfl
-  have len : n + (reads ++ writes).length - 6 = k.start := by
+  have len : n + (evAccesses d.widths d.context input (d.captures pre).index (.pop p dest)).length - 6 =
+      k.start := by
+    rw [accesses]
     change k.start = n + reads.length at start
     simp only [writes, List.length_append, List.length_cons, List.length_nil]
     omega
-  have slot : n + (reads ++ writes).length - 3 = k.start + 3 := by
+  have slot : n + (evAccesses d.widths d.context input (d.captures pre).index (.pop p dest)).length - 3 =
+      k.start + 3 := by
+    rw [accesses]
     change k.start = n + reads.length at start
     simp only [writes, List.length_append, List.length_cons, List.length_nil]
     omega
   have held := (d.event_writes events).2
   change writesHeld d.R.tc d.snapshot (RowEvent.accesses d.events) n
     (evAccesses d.widths d.context input (d.captures pre).index (.pop p dest)) _ = true at held
-  simp only [evWrites, accesses, len, slot] at held
+  simp only [evWrites] at held
+  rw [len, slot, accesses] at held
   rw [RowWrites.held_skip (RowOwners.noWrites_resolve _ _ _)] at held
   change k.start = n + reads.length at start
   rw [← start] at held
@@ -185,7 +191,8 @@ private theorem pop_length (d : RowRun C P Ty) {pre post : List (Ev Ty)} {p : RP
     change ((Written.value (heldPred (foundAt d.snapshot (RowEvent.accesses d.events) k.start)) :
       Written Ty).leaves d.R.tc (leftAt d.snapshot (RowEvent.accesses d.events) (k.start + 4)) && _) = true at held
     exact (Bool.and_eq_true_iff.mp held).1
-  simpa only [← k.shortenIndex, ← k.lenIndex, k.shorten.left, k.len.found, k.lenStore] using result
+  rw [← k.shortenIndex, k.shorten.left, ← k.lenIndex, k.len.found, k.lenStore] at result
+  exact result
 
 /-- For a pop of a window inside an open state, the actual slot consumption
 and length write together preserve exact fit of the state. -/
@@ -250,6 +257,30 @@ theorem pop_pair (d : RowRun C P Ty) {pre post : List (Ev Ty)} {p : RPlace Ty}
       simp only [Option.some.injEq, Held.owned.injEq, Owned.int.injEq, true_and] at left
       omega
   exact (FitEdit.take_fit law take shorten word desc pos storage window ⟨m, v, own, shape⟩ fit address
-    (fun cover => FitEdit.same_of_cover cover (Nat.zero_le _))).1
+    (fun cover => (FitEdit.same_of_cover cover (Nat.zero_le _)).symm)).1
+
+/-- A consuming update clears the actual control destination at the
+marked access. Its address's type is checked in the store of the take. -/
+theorem update_take (d : RowRun C P Ty) {pre : List (Ev Ty)} {p : RPlace Ty} {fn : Nat}
+    {args : List (Arg Ty)} {ws : List (RPlace Ty)} {s : Store} {prior : List RowEvent}
+    (last : d.node.evs = pre ++ [.update p fn args ws]) (cut : d.boundary pre s prior)
+    (consumes : targetConsumed d.context p = true) :
+    ∃ x : RowAccess d, x.before = s ∧ d.ctl.pendingDest = [x.access.place] ∧
+      s.put x.access.place none = some x.after ∧
+      ∃ t, d.b.placeTy d.R.tc p = some t ∧
+        RowEdit.addressTy d.R.tc s (d.R.rootTy d.st.frames s) x.access.place = some t := by
+  obtain ⟨x, _, _, before, _, facts⟩ := CallAccess.targetAt (r := d) last cut
+  obtain ⟨_, matched, _, operand⟩ := facts
+  obtain ⟨kind, mark⟩ := matched_kind matched
+  simp only [CallAccess.targetAccess, consumes, ↓reduceIte] at kind mark
+  have dest : d.ctl.pendingDest = [x.access.place] := by
+    simp only [accessMatches, Bool.and_eq_true, mark, Bool.not_true, Bool.false_or, beq_iff_eq] at matched
+    exact matched.1.2
+  have take := (RowShape.advance_consume x.advance kind).1
+  obtain ⟨_, _, _, _, checked⟩ := operand p rfl
+  obtain ⟨t, ty, addr⟩ := RowEditClass.typed_address checked (by rw [kind]; decide)
+    (by intro write; rw [kind] at write; cases write)
+  rw [before] at take addr
+  exact ⟨x, before, dest, take, t, ty, addr⟩
 
 end Kernel.OpenStateRow
