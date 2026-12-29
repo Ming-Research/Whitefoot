@@ -1,6 +1,8 @@
 import Fixtures.FormationCuts
 import Fixtures.MapMeasures
 import Fixtures.ReferentVersionsTesting
+import Fixtures.EntryReturnInstances
+import Fixtures.ChapterSetting
 
 /-! # Reference formation and the selection saved across a backedge
 
@@ -40,8 +42,28 @@ private def runLoop (call : Bool) (ks ls : Prelude.KeySet) : Option (List Bool) 
   let start : EntryStart :=
     { args := [("es", es), ("more", more)]
       caller := [("table", .emptyMap 0), ("first", ks.owned), ("second", ls.owned)] }
-  let ms := FirstCaseProbe.picked code {} 60 (Machine.startAt (Code.entry code) [] start)
+  let initial := Machine.startAt (Code.entry code) [] start
+  let σ := { ChapterSettingCases.σ with
+    rowPaths := fun _ _ => [{ path := [], selection := .measure "len" }] }
+  let view := MT.ref (.one (Ty.prelude "Entries" [Ty.u8]))
+  let sig : EntrySig σ :=
+    { fn := "main", params := [("es", view, true), ("more", view, true)]
+      ranges := [("es", .run), ("more", .run)]
+      contract := { params := ["es", "more"], result := "status", requires := [], ensures := [] }
+      ctx := {} }
+  let frame ← StatementInstances.atPoint initial
+  let entry := arrivalRead σ ValidityDigest.ofTrace referentBinding none [] frame initial
+  let admitted := EntryReturnInstances.entryB sig entry
+  let ms := FirstCaseProbe.picked code {} 40 initial
   let main ← code.source.fn? "main"
+  let backs := (ms.zip ms.tail).flatMap fun (before, after) =>
+    (stepArrivals before after).filterMap fun sa => do
+      guard (sa.how == .back && sa.frame.act == start.act)
+      let stmt ← stmtAt main.body sa.frame.point.pos
+      let get := lookup after.store start.act
+      return (stmt.tokens.map (·.text)).take 2 == ["let", "kept"] &&
+        get "old" == some (.ref (m.below [Layout.lengths, ks.keys.length]) [outer "first"]) &&
+        get "saved" == some es && get "echoed" == get "a"
   let seen := ms.filterMap fun machine => do
     let f ← StatementInstances.atPoint machine
     guard (f.act == start.act)
@@ -53,13 +75,14 @@ private def runLoop (call : Bool) (ks ls : Prelude.KeySet) : Option (List Bool) 
     let fresh ← get "fresh"
     return (get, c, chosen, fresh)
   let word := fun n key => Held.ref (m.below [Layout.lengths, n]) [outer key]
-  return (seen.take 2).zipIdx.map fun ((get, c, chosen, fresh), i) =>
+  return [admitted, backs.take 2 == (if call then [true, true] else [])] ++
+    ((seen.take 2).zipIdx.map fun ((get, c, chosen, fresh), i) =>
     let (set, key) := if i == 0 then (ks, "first") else (ls, "second")
     let expected := fun (s : Prelude.KeySet) k => Held.range m.keyedBase (s.keys.map m.entry) [outer k]
     get "saved" == some (expected ks "first") && chosen == expected set key &&
     get "old" == some (word ks.keys.length "first") && get "kept" == get "old" &&
     fresh == word set.keys.length key && get "a" == some (num ks.keys.length) &&
-    (!call || get "echoed" == get "a") && get "b" == get "a" && c == num set.keys.length
+    (!call || get "echoed" == get "a") && get "b" == get "a" && c == num set.keys.length)
 
 private def examples : List (Prelude.KeySet × Prelude.KeySet) :=
   [(MapMeasures.twoKeys, MapMeasures.oneKey), (MapMeasures.twoKeys, ⟨2, 18, [[1], [2]]⟩),
@@ -67,7 +90,7 @@ private def examples : List (Prelude.KeySet × Prelude.KeySet) :=
 
 #eval OwnFixture.expectEq "selection and saved length on two rounds"
   ([false, true].flatMap fun call => examples.map fun (a, b) => runLoop call a b)
-  (List.replicate (2 * examples.length) (some [true, false]))
+  (List.replicate (2 * examples.length) (some [true, true, true, true]))
 
 /-- A re-slice carries its original base and selecting keys even when
 neither endpoint contributes an element. -/
@@ -138,15 +161,17 @@ private def sibling (take : Bool) (arm : Bool) : String :=
        else ["  let r = &s.pair;", "  let Pair(left: a, right: b) = r^;", "  set n = a;"]) ++
       ["  let seen = n;"])
 
-private def observedSibling (take arm : Bool) : Option (Option Held) := do
+private def observedSibling (take arm : Bool) : Option (Bool × List Stop) := do
   let tree ← treeOf (sibling take arm)
-  let ms := machines { source := readSource tree, params := DeclaredPlaces.params }
-  return ms.findSome? fun m => lookup m.store ([], 0) "seen"
+  let code : SourceCode := { source := readSource tree, params := DeclaredPlaces.params }
+  let ms := machines code
+  let last ← ms.getLast?
+  return ((ms.findSome? fun m => lookup m.store ([], 0) "seen") == some (num 5),
+    if take then (stopsOf code {} last).map Prod.snd else [])
 
 #eval OwnFixture.expectEq "match and destructure a sibling before and after consumption"
-  ([false, true].flatMap fun take => [false, true].map fun arm =>
-    (observedSibling take arm).map (· == some (num 5)))
-  [some true, some true, some false, some false]
+  ([false, true].flatMap fun take => [false, true].map fun arm => observedSibling take arm)
+  [some (true, []), some (true, []), some (false, []), some (false, [])]
 
 end Found
 

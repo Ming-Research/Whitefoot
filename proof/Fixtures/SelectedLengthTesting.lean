@@ -140,6 +140,8 @@ private def selectionAt (st : State (ctx true)) (a : ArrivalAt (ctx true)) (v : 
   let after := now.perform act
   let expected := Held.ref (b.toPlace.below [Layout.lengths, es.length]) keys
   return check (parent == some g && contentIn memo src.ref == some g) "chosen capture" ++
+    check ((now.formal? t.root).any fun d =>
+      formalAgreement now d memo a.entry a.store t.root ver b.toPlace) "formal agreement" ++
     check (test g == (true, true, some expected)) "chosen number" ++
     check (NumberChecks.facts now a v "now" b.toPlace es keys) "chosen facts" ++
     check (act.formedIn now && contentIn (evalAll σ v after) (after.canon "later") == some expected) "fresh length" ++
@@ -181,7 +183,7 @@ private def failures (ks ls : Prelude.KeySet) : List String := Id.run do
 
 private def sizes : List (Prelude.KeySet × Prelude.KeySet) :=
   [({}, MapMeasures.twoKeys), (MapMeasures.twoKeys, MapMeasures.oneKey), (MapMeasures.oneKey, {}),
-   (MapMeasures.twoKeys, MapMeasures.twoKeys)]
+   (MapMeasures.twoKeys, MapMeasures.twoKeys), (MapMeasures.twoKeys, ⟨2, 18, [[1], [2]]⟩), ({}, {})]
 
 #eval OwnFixture.expectEq "a length kept while the selection it was taken of is rebound"
   (sizes.map fun (ks, ls) => (failures ks ls).eraseDups) (sizes.map fun _ => [])
