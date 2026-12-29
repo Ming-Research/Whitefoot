@@ -529,6 +529,7 @@ example {R : Reader} {i : SafetyAssembly.Input R} {d : SafetyAssembly.Reading R}
 
 #print axioms orderedOwnership
 #print axioms SafetyAssembly.Input.OrderedInputs.checks
+#print axioms SafetyAssembly.Input.Received.objects
 #print axioms SafetyAssembly.Input.Received.realized
 #print axioms SafetyAssembly.Input.Simulation.stands
 #check SafetyAssembly.Input.SelectionAt

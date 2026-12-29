@@ -255,7 +255,7 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
           rw [hist]
           exact done
         exact t.ordered.checks run limit same
-      realizes := fun free never => ⟨h.initial.program, h.initial.names, ⟨h.initial.entry, f.activation⟩, ⟨h.initial.received.realized, f.returns⟩,
+      realizes := fun free never => ⟨h.initial.program, h.initial.names, ⟨h.initial.entry, f.activation⟩, ⟨h.initial.received.realized h.initial.stack, f.returns⟩,
         rows never, f.cuts free, ⟨f.creations free, f.host free⟩, f.captures free, h.initial.cells⟩
       holds := fun _ => answers
       afterOverlap := a.afterOverlap

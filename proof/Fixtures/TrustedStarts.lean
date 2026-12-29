@@ -153,7 +153,7 @@ hypothesis of the old entry consumer. -/
 theorem retained_not_shared :
     ¬ ∀ i x, (retained false).objects[i]? = some x → x.kind = .shared := by
   intro all
-  have kind := all 0 _ rfl
+  have kind := all 0 ⟨.frozen, 1, .int 64 false 7, releaseWalk actual Ty.u64⟩ rfl
   cases kind
 
 namespace InitialObjects

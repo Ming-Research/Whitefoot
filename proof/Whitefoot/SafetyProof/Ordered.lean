@@ -289,13 +289,23 @@ structure Received : Prop where
   args : ∀ b, (R.bodies i.src)[0]? = some b → ReceivedArgs (R.cells i.src) (Machine.start i.code).store
     (stackRootTy (R.bodies i.src) d.nodes [] (Machine.start i.code).store) b i.start.act i.start.args
 
-theorem Received.realized {i : Input R} {d : Reading R} (e : i.Received d) :
-    EntryRealized i.code (R.cells i.src) (R.bodies i.src) d.nodes := by
+theorem Received.objects {i : Input R} {d : Reading R} (e : i.Received d) :
+    EntryObjects i.code (R.cells i.src) (R.bodies i.src) d.nodes := by
   obtain ⟨ct, ot, typed, _, caller, objects⟩ := e.declarations
   have types : EntryCreationTypes i.start d.nodes ot (i.start.creations d.nodes.object) :=
     EntryCreationTypes.canonical objects
-  refine HandleOrigin.realize_entry (callerTy := ct) (objectTy := ot) i.base.entry.2.formed
-    typed types e.domain caller ?_
+  exact HandleOrigin.entry_objects (callerTy := ct) (objectTy := ot)
+    typed types caller fun b found => (e.args b found).names
+
+/-- Only the stack-origin consumer still demands a shared-only start.
+It does not follow from the object evidence or the trusted entry. -/
+theorem Received.realized {i : Input R} {d : Reading R} (e : i.Received d)
+    (stack : ∀ k x, i.start.objects[k]? = some x → x.kind = .shared) :
+    EntryRealized i.code (R.cells i.src) (R.bodies i.src) d.nodes := by
+  obtain ⟨ct, ot, typed, _, caller, _⟩ := e.declarations
+  refine ⟨e.objects, stack, e.domain, ?_, ?_, ?_⟩
+  · exact fun x v mem => ⟨ct x, caller x v mem, startValue_fits (typed.caller x v mem).1⟩
+  · exact fun x v mem => (typed.caller x v mem).2.1
   intro b found
   have a := e.args b found
   exact ⟨a.names, a.copies, a.selections, a.values, a.apart, a.keys, a.constants⟩
@@ -309,6 +319,7 @@ structure Initial : Prop where
   names : namesFormed (R.bodies i.src) = true
   entry : d.nodes (Code.entry i.code) = some (0, 0)
   received : i.Received d
+  stack : ∀ k x, i.start.objects[k]? = some x → x.kind = .shared
   cells : LawfulCells (R.cells i.src)
   first : ∃ b, (R.bodies i.src)[0]? = some b ∧ 0 < b.nodes.length
 
@@ -317,7 +328,7 @@ open InOrder.Numbering
 theorem Initial.checks {i : Input R} {d : Reading R} (h : i.Initial d)
     (sizes : Extra) (last : Event) : (InOrder.inOrder (i.real d) sizes last).EntryChecks :=
   ⟨⟨i.accepts.ownership, h.program, h.names⟩, h.entry,
-    InOrder.entry_read (R := i.real d) h.received.realized, h.first⟩
+    InOrder.entry_read (R := i.real d) (h.received.realized h.stack), h.first⟩
 
 /-- A reading follows exactly these machines in reverse chronological
 order. Each incoming edge uses the same step source for the clock and
