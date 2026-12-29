@@ -105,6 +105,7 @@ theorem source_ends (formed : SourceFormed prm src) (fn : src.fn? f.name = some 
   | none => exact .outside _ (by decide +kernel)
   | some pi =>
     have ready := prepare formed fn info (fun ret => allowed ((prod_info info).trans (congrArg some ret)))
+    dsimp only
     cases stage : listStage? prm src f.name pi.stmt ph with
     | some data =>
       obtain ⟨es, i, second⟩ := data
@@ -112,20 +113,25 @@ theorem source_ends (formed : SourceFormed prm src) (fn : src.fn? f.name = some 
       have orig := ready.original
       simp only [rowExprs, ret] at orig
       rw [← same] at orig
-      refine list_ends formed orig lt ⟨rfl, rfl, Phase.listed ?_ info after⟩
+      refine list_ends (next := Next prm src f) (pt := {fn := f.name, pos, phase := ph})
+        (pi := pi) (second := second) formed orig lt ⟨rfl, rfl, Phase.listed ?_ info after⟩
         ⟨rfl, rfl, Phase.listed (by omega) info held⟩
       unfold afterListed
       split <;> omega
     | none =>
+      dsimp only
       cases move : partMove? pi.scope pi.stmt with
       | none =>
         have run := ready.run pi.scope ph phase act
         simp only [effective, move, Option.map_none, Option.getD_none] at run
         exact run
       | some m =>
+        dsimp only
         by_cases zero : ph = 0
         · subst ph
-          exact hold_ends (part_move ready.original move).1 ⟨rfl, rfl, Phase.low⟩
+          exact hold_ends (next := Next prm src f) (pt := {fn := f.name, pos, phase := 0})
+            (pi := pi) (phase := afterPartMove) (part_move ready.original move).1
+            ⟨rfl, rfl, Phase.low⟩
         · have next : Phase prm src f pos (if ph = afterPartMove then 0 else ph) := by
             split
             · exact Phase.low
