@@ -87,7 +87,8 @@ theorem ObservationAgreement.header (laws : StateLaws σ)
     · intro q z atCut
       obtain ⟨rfl, rfl⟩ := atCut
       exact result.1.trans (agrees_entry _ e _ _ _ path)
-    · rintro _ _ rfl p pre _
+    · intro _ _ eq p pre _
+      cases eq
       exact result.2 p pre
   | range base es ks =>
     refine ⟨?_, by intro _ _ eq; cases eq⟩
