@@ -172,6 +172,11 @@ import Whitefoot.StateProof.ValuesFor
 import Whitefoot.StateProof.Entry
 import Whitefoot.StateProof.MeasureInputs
 import Whitefoot.DescribeProof.MeasureCalls
+import Whitefoot.DescribeProof.MeasureCuts
+import Whitefoot.DescribeProof.MeasureHeaders
+import Whitefoot.DescribeProof.MeasureActs
+import Whitefoot.DescribeProof.MeasureSources
+import Whitefoot.DescribeProof.MeasurePrefixes
 import Whitefoot.DescribeProof.MeasureRanges
 import Whitefoot.DescribeProof.MeasureTransfers
 import Whitefoot.StateProof.JoinStages
@@ -549,6 +554,10 @@ import Whitefoot.ConcurrencyProof.ChildEventsFine
 import Whitefoot.ConcurrencyProof.ChildEventsControl
 import Whitefoot.ConcurrencyProof.ChildQueue
 import Whitefoot.ConcurrencyProof.ChildObjectEvents
+import Whitefoot.ConcurrencyProof.ReleasePrefix
+import Whitefoot.ConcurrencyProof.SilentFork
+import Whitefoot.ConcurrencyProof.SilentPaths
+import Whitefoot.ConcurrencyProof.SilentReplay
 import Whitefoot.ConcurrencyProof.JoinObjectInputs
 import Whitefoot.ConcurrencyProof.JoinFrozen
 import Whitefoot.ConcurrencyProof.JoinWords
@@ -1098,6 +1107,8 @@ import Whitefoot.CallProof.RowSources
 import Whitefoot.CallProof.RowClimb
 import Whitefoot.CallProof.RowCovered
 import Whitefoot.CallProof.MemberTrace
+import Whitefoot.CallProof.AccessBlocks
+import Whitefoot.CallProof.AccessTurns
 import Whitefoot.CallProof.MemberPairs
 import Whitefoot.CallProof.MemberRedirect
 import Whitefoot.CallProof.MemberCells
@@ -1902,6 +1913,7 @@ import Whitefoot.DescribeProof.SitePlaces
 import Whitefoot.DescribeProof.SiteLaunch
 import Whitefoot.DescribeProof.SiteHistory
 import Whitefoot.DescribeProof.SiteBegins
+import Whitefoot.ArrivalValues
 import Whitefoot.DescribeProof.SitePrepares
 import Whitefoot.DescribeProof.SiteReturn
 import Whitefoot.DescribeProof.SiteResume

@@ -51,6 +51,7 @@ structure Judged where
 prelude's variants and of a propagation's outcome. -/
 def paramsFor (handles : List (String × String)) : RowParams :=
   { FirstCaseCorners.releasing handles with
+    measure := Fixture.measuring.measure
     callee := fun src path =>
       match firstCaseParams.callee src path with
       | .unresolved _ => Fixture.callee src path
