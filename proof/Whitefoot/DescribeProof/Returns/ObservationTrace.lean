@@ -106,6 +106,7 @@ theorem traced_observations (h : DescribePremises w permits src env start receiv
       obtain ⟨_, ⟨v, hv, cov, _⟩, _⟩ := (unplaced_kept rest ⟨w, given⟩).1
       have S := initial.acts h.laws valid (known_along h hg first before).2 taken ⟨v, hv⟩
       have returned := observations_from_call (params := params) (result := result) (b := a2)
+        (cuts := standardCuts body.row) (fun _ _ mem _ _ _ _ => mem) (standard_step S.apart)
         S h.laws (row.selected h hg first before) call acted (by
           intro u hu raw
           obtain ⟨done, values⟩ := ret u hu raw

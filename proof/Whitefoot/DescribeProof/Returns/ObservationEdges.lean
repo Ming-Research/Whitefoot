@@ -16,7 +16,7 @@ namespace Kernel.ReferentVersions
 open StateProof StateProof.Growing StateProof.Iterations StateProof.HeaderSummary StateProof.HeaderPlaces
   FormsProof DescribeProof.RootsMade
 
-variable {σ : StateSetting} {row : List RowEntry} {a prior : ArrivalAt σ}
+variable {cuts : CutFamily} {σ : StateSetting} {row : List RowEntry} {a prior : ArrivalAt σ}
   {entering input : State σ} {h : HeaderInfo} {nexts : List (State σ)} {v w initial : SValuation}
 
 private theorem unchanged_member {r ver : String} {d : FormalReads}
@@ -44,10 +44,10 @@ theorem observation_edges (derives : State σ → Obligation → Bool)
     (one : OneEach input) (formed : h.formedIn entering nexts = true)
     (edge : input = entering ∨ input ∈ nexts) (kept : h.keptByNexts entering nexts = true)
     (entry : CoversUnder σ entering prior initial) (link : KeepsInputs entering initial v)
-    (cover : CoversUnder σ input a v) (incoming : AtFormals input v (Observations row a))
+    (cover : CoversUnder σ input a v) (incoming : AtFormals input v (Observing cuts row a))
     (keeps : KeepsInputs entering v w) (own : ∀ x ∈ h.rootValues entering a, w.own x.1 = x.2)
     (after : CoversUnder σ (header σ derives entering h).readMeasures a w) :
-    AtFormals (header σ derives entering h).readMeasures w (Observations row a) := by
+    AtFormals (header σ derives entering h).readMeasures w (Observing cuts row a) := by
   have made := header_made laws derives hE formed
   have parts := headerParts_of laws formed
   have shares : SharesRoots entering input := by
@@ -102,7 +102,7 @@ theorem observation_edges (derives : State σ → Obligation → Bool)
     ⟨root, unchanged⟩ | ⟨written, ev, partTy, root, typed, named, node⟩
   · have eq := Option.some.inj ((one.listed_ver (unchanged_member formalE root unchanged kept edge)).symm.trans prevRoot)
     subst prev
-    change ObservationAgreement row a.store r d c (contentValue (evalAll σ w T) ver)
+    change CutsAgree cuts row a.store r d c (contentValue (evalAll σ w T) ver)
     unfold contentValue
     rw [older (has_of_isVer (wf_rootVer hE (r, ver) root))]
     exact before
@@ -182,7 +182,7 @@ theorem observation_edges (derives : State σ → Obligation → Bool)
           rcases edge with eq | next
           · subst input
             rw [Option.some.inj (prevRoot.symm.trans first)] at finish
-            change ObservationAgreement row a.store r d c (contentValue (evalAll σ w T) ev)
+            change CutsAgree cuts row a.store r d c (contentValue (evalAll σ w T) ev)
             rw [entered, finish]
             exact before
           have observes := (backedge_listed kept next part first prevRoot).2.1 nonempty d formalE
@@ -193,7 +193,7 @@ theorem observation_edges (derives : State σ → Obligation → Bool)
           rw [actual, Option.map_some] at read
           rw [contentValue_of (header_over made.wf w node' partial_ old
             ((tyOf_cases hE made.wf made.enters (.inl has)).trans typed) read), projection_mode formalE]
-          exact ObservationAgreement.header laws hE wi formed kept edge entry link cover formalE part first
+          exact CutsAgree.header laws hE wi formed kept edge entry link cover formalE part first
             prevRoot typed oldCap (entered.symm.trans old) finish actual before
 
 
@@ -210,11 +210,11 @@ theorem observations_at_header {code : SrcCode σ} {derives : State σ → Oblig
     (at_ : stateAt code derives p = some st) (enter : stateAt code derives e = some est)
     (edge : (e, eacts) = (p, acts) ∨ (p, acts) ∈ SymCode.nextInputs code q)
     (incoming : ∀ v, out v → CoversUnder σ (st.applyAll acts) a v →
-      AtFormals (st.applyAll acts) v (Observations row a))
+      AtFormals (st.applyAll acts) v (Observing cuts row a))
     (run : SymRun σ code derives q a (FromHeader (est.applyAll eacts) (st.applyAll acts) h a out))
     (given : FromHeader (est.applyAll eacts) (st.applyAll acts) h a out w)
     (after : CoversUnder σ (header σ derives (est.applyAll eacts) h).readMeasures a w) :
-    AtFormals (header σ derives (est.applyAll eacts) h).readMeasures w (Observations row a) := by
+    AtFormals (header σ derives (est.applyAll eacts) h).readMeasures w (Observing cuts row a) := by
   obtain ⟨nexts, among, ok⟩ := formed_nexts formed state
   rw [into] at ok
   simp only [Into.formedIn, enter, Option.map_some, Option.getD_some, Bool.and_eq_true] at ok

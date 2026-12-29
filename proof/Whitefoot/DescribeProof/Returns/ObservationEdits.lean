@@ -53,13 +53,36 @@ theorem store_shape_off (put : s.put p c = some t) (off : p.covers z = false) :
       cases off
     simpa only [CallWrites.shapeAt_nil] using shape_off edit ne
 
+abbrev CutFamily := Held → RowEntry → Prop
+
+def standardCuts (row : List RowEntry) : CutFamily := fun _ => ProtectedCut row
+
+/-- Either every foreign write misses the selected path, or the two
+stores agree there and at the shapes leading to it. -/
+def CutStep {σ : StateSetting} {α : Type} (cuts : CutFamily) (body : Body α) (act : ActId)
+    (st : State σ) (a b : ArrivalAt σ) : Prop :=
+  ∀ r d, st.formal? r = some d → ∀ h, a.capture d = some h → ∀ e, cuts h e → e.path.param = d.parameter →
+    (∀ q z, CutPath e h q z → ∀ f ∈ body.row, f.cat = .writes → e.path.param ≠ f.path.param →
+      ∀ p, UnderEntry a.entry act f p → UnderEntry a.entry act e z → p.overlaps z = false) ∨
+    ((∀ q z, CutPath e h q z → ownedAt a.store z = ownedAt b.store z) ∧
+      ∀ base ks, h = .ref base ks → ∀ y : Path, y <+: e.path.below → y ≠ e.path.below →
+        shapeAt (ownedAt a.store base) y = shapeAt (ownedAt b.store base) y)
+
+theorem standard_step {σ : StateSetting} {α : Type} {body : Body α} {act : ActId}
+    {st : State σ} {a b : ArrivalAt σ} (apart : ParameterWritesApart a.entry body act) :
+    CutStep (standardCuts body.row) body act st a b := by
+  intro r d formal h cap e safe name
+  exact .inl fun _ z _ f hf cat ne p => apart f hf cat e (safe f hf cat ne) ne p z
+
 /-- Keep agreement on read entries too, for the parameters tracked
 by a write. Store the shapes above ordinary cuts separately. -/
-def ObservationAgreement (row : List RowEntry) (s : Store) (r : String) (d : FormalReads)
+def CutsAgree (cuts : CutFamily) (row : List RowEntry) (s : Store) (r : String) (d : FormalReads)
     (h : Held) (x : Option Owned) : Prop :=
-  Tracked row (fun _ => False) r d → ∀ e, ProtectedCut row e → e.path.param = d.parameter →
+  Tracked row (fun _ => False) r d → ∀ e, cuts h e → e.path.param = d.parameter →
     AgreesAt s e h x ∧ ∀ base ks, h = .ref base ks →
       ∀ y : Path, y <+: e.path.below → y ≠ e.path.below → shapeAt x y = shapeAt (ownedAt s base) y
+
+abbrev ObservationAgreement (row : List RowEntry) := CutsAgree (standardCuts row) row
 
 /-- With no other declared writer the comparison reaches the root.
 This does not claim that the effect row contains a whole read. -/
@@ -79,15 +102,15 @@ variable {σ : StateSetting} {st T : State σ} {a b : ArrivalAt σ} {v out : SVa
   {α : Type} {body : Body α} {saved : Store} {act : ActId} {root : String}
 
 /-- Transfer comparison through an edit without a WritesFilled premise. -/
-theorem Edit.observations {wk : WriteKind} (edit : Edit st T a b out wk root p c)
+theorem Edit.observations {cuts : CutFamily} {wk : WriteKind} (edit : Edit st T a b out wk root p c)
     (laws : StateLaws σ) (well : st.WellFormed = true) (rooted : st.formalsRooted = true)
     (cover : CoversUnder σ st a v) (keeps : KeepsInputs st v out)
-    (separate : Separate st a) (rows : CutRows st a saved body act)
-    (apart : ParameterWritesApart saved body act)
-    (before : AtFormals st v (fun r d _ => ObservationAgreement body.row a.store r d)) :
-    AtFormals T out (fun r d _ => ObservationAgreement body.row b.store r d) := by
+    (separate : Separate st a) (rows : CutRows st a a.entry body act)
+    (step : CutStep cuts body act st a b)
+    (before : AtFormals st v (fun r d _ => CutsAgree cuts body.row a.store r d)) :
+    AtFormals T out (fun r d _ => CutsAgree cuts body.row b.store r d) := by
   have memo := FollowsProof.evalAll_kept (Extend.wellFormed_iff.mp well) keeps
-  have initial : AtFormals st out (fun r d _ => ObservationAgreement body.row a.store r d) := by
+  have initial : AtFormals st out (fun r d _ => CutsAgree cuts body.row a.store r d) := by
     unfold AtFormals
     rw [memo]
     exact before
@@ -121,9 +144,15 @@ theorem Edit.observations {wk : WriteKind} (edit : Edit st T a b out wk root p c
       exact paired_shape (written_put write) store (shapes z ks rfl y pre ne)
   · intro r d ty h x ne formal cap prop tracked e mem name
     obtain ⟨ver, _, _, found, _⟩ := before r d formal
-    have off := fun {q z} (cut : CutPath e h q z) =>
-      edit.separated laws well rooted cover keeps separate rows apart ne formal found cap mem name cut
     obtain ⟨value, shapes⟩ := prop tracked e mem name
+    have held := captured laws cover formal found (parameter_root rooted formal found) (by rw [← memo]; exact cap)
+    rcases step r d formal h held e mem name with clear | ⟨same, layout⟩
+    case inr =>
+      exact ⟨fun q z cut => (value q z cut).trans (same q z cut),
+        fun z ks eq y pre diff => (shapes z ks eq y pre diff).trans (layout z ks eq y pre diff)⟩
+    have off := fun {q z} (cut : CutPath e h q z) =>
+      edit.separated_of laws well rooted cover keeps separate rows ne formal found cap name cut
+        (fun f hf cat other => clear q z cut f hf cat other p)
     refine ⟨value.beside edit.put (fun _ _ cut => off cut), ?_⟩
     intro z ks eq y pre diff
     subst h

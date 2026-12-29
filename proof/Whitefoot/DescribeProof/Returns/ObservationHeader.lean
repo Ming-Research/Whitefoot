@@ -14,7 +14,7 @@ namespace Kernel.ReferentVersions
 
 open StateProof StateProof.Growing StateProof.Iterations StateProof.HeaderPlaces FormsProof
 
-variable {σ : StateSetting} {row : List RowEntry} {r : String} {d : FormalReads}
+variable {cuts : CutFamily} {σ : StateSetting} {row : List RowEntry} {r : String} {d : FormalReads}
   {a prior : ArrivalAt σ} {entering input : State σ} {h : HeaderInfo} {nexts : List (State σ)}
   {v initial : SValuation} {ev prev : String} {c : Held} {ty : σ.Ty} {o x y : Owned}
 
@@ -42,7 +42,7 @@ private theorem entering_count (laws : StateLaws σ) (wf : entering.WellFormed =
   cases value.symm.trans old
   exact size
 
-theorem ObservationAgreement.header (laws : StateLaws σ)
+theorem CutsAgree.header (laws : StateLaws σ)
     (wf : entering.WellFormed = true) (wi : input.WellFormed = true)
     (formed : h.formedIn entering nexts = true) (kept : h.keptByNexts entering nexts = true)
     (edge : input = entering ∨ input ∈ nexts)
@@ -54,8 +54,8 @@ theorem ObservationAgreement.header (laws : StateLaws σ)
     (old : contentValue (evalAll σ v entering) ev = some o)
     (now : contentValue (evalAll σ v input) prev = some y)
     (actual : captureContents a.store c = some x)
-    (agree : ObservationAgreement row a.store r d c (some y)) :
-    ObservationAgreement row a.store r d c
+    (agree : CutsAgree cuts row a.store r d c (some y)) :
+    CutsAgree cuts row a.store r d c
       (some (headerOverlay σ d.mode.isSome o x ty (h.placesOf r))) := by
   let m := headerOverlay σ d.mode.isSome o x ty (h.placesOf r)
   have mix : Mix o x m := headerOverlay_mix (σ := σ) d.mode.isSome o x ty (h.placesOf r) o (.left o x)
