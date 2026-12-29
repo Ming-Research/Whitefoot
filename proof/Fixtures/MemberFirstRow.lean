@@ -55,3 +55,43 @@ example {r : StrandReach} {start next rest : Row SourcePt} {p : Place} {initial 
   MemberEntry.afterWrite before edit later lt [0] apart
 
 end Probe.MemberFirstRow
+
+namespace Probe.MemberFirstRow
+open Kernel
+
+variable {r : StrandReach} {start next rest : Row SourcePt} {p : Place} {initial s t u : Store}
+  {pre added events : List RowEvent} {a : Access} {k : Held → Row SourcePt}
+
+/-- A marked consumption records the old value even though the slot is empty. -/
+example (before : RowPrefix r start initial (.consume p k true) s pre)
+    (edit : RowAdvance r (.consume p k true) s a added next t)
+    (later : RowPrefix r start initial rest u events)
+    (lt : (RowEvent.accesses pre).length < (RowEvent.accesses events).length)
+    (apart : ∀ b ∈ (RowEvent.accesses events).drop ((RowEvent.accesses pre).length + 1),
+      b.writes = true → b.place.overlaps a.place = false) :
+    ∃ old, s.get? a.place = some old ∧ next = k old ∧ added = [.access a (some old)] ∧
+      u.get? a.place = none :=
+  MemberEntry.afterConsume before edit later lt apart
+
+/-- A failed comparison still supplies the old argument and records a claim. -/
+example (before : RowPrefix r start initial (.claim p (fun _ => none) k) s pre)
+    (edit : RowAdvance r (.claim p (fun _ => none) k) s a added next t)
+    (later : RowPrefix r start initial rest u events)
+    (lt : (RowEvent.accesses pre).length < (RowEvent.accesses events).length)
+    (apart : ∀ b ∈ (RowEvent.accesses events).drop ((RowEvent.accesses pre).length + 1),
+      b.writes = true → b.place.overlaps a.place = false) :
+    ∃ old, s.get? a.place = some old ∧ next = k old ∧ added = [.access a none] ∧
+      u.get? a.place = some old :=
+  MemberEntry.afterClaim before edit later lt apart
+
+example (v : Held) (before : RowPrefix r start initial (.claim p (fun _ => some v) k) s pre)
+    (edit : RowAdvance r (.claim p (fun _ => some v) k) s a added next t)
+    (later : RowPrefix r start initial rest u events)
+    (lt : (RowEvent.accesses pre).length < (RowEvent.accesses events).length)
+    (apart : ∀ b ∈ (RowEvent.accesses events).drop ((RowEvent.accesses pre).length + 1),
+      b.writes = true → b.place.overlaps a.place = false) :
+    ∃ old, s.get? a.place = some old ∧ next = k old ∧ added = [.access a (some v)] ∧
+      u.get? a.place = some v :=
+  MemberEntry.afterClaim before edit later lt apart
+
+end Probe.MemberFirstRow
