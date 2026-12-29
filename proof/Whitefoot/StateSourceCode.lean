@@ -563,11 +563,16 @@ namespace EdgeLayout
 
 variable {σ : StateSetting}
 
+/-- Share a local read at its source position within the incoming
+edges of one machine destination. This keeps the continuation of a
+shared read explicit even in the presence of loop and wait phases. -/
+abbrev ReadKey := SPos × SourcePt
+
 /-- One occurrence of a read on an incoming edge. The split of acts
 before and after the read has already been made by passChain. -/
 structure Occurrence (σ : StateSetting) where
   source : SourcePt
-  pos : SPos
+  key : ReadKey
   point : SPt
   input : SPt × List (Act σ)
   inv : LocalInvariant
@@ -590,13 +595,13 @@ def occurrences (inv : SPos → Option LocalInvariant) (chain : EdgeChain σ) : 
   let positions := readPositions inv chain.1.passed
   let reads := chain.2.1.filterMap readSlot
   positions.zipWith (fun pos (point, input, i, site) =>
-    { source := chain.1.src, pos, point, input, inv := i, site }) reads
+    { source := chain.1.src, key := (pos, chain.1.dst), point, input, inv := i, site }) reads
 
 /-- Only an earlier shared read can have a shared continuation. Until
 then the acts belong to the particular incoming edge, even when two
 edges leave the same machine statement. -/
 def previousRead (reads : List (Occurrence σ)) (p : SPt) : Option SPt :=
-  (reads.find? (·.point == p)).map fun r => ((reads.find? (·.pos == r.pos)).getD r).point
+  (reads.find? (·.point == p)).map fun r => ((reads.find? (·.key == r.key)).getD r).point
 
 def output (reads : List (Occurrence σ)) (p : SPt) : SPt :=
   (previousRead reads p).getD p
@@ -614,13 +619,13 @@ def readInput (reads : List (Occurrence σ)) (r : Occurrence σ) : SPt × List (
   (output reads r.input.1, r.input.2)
 
 structure Stage (σ : StateSetting) where
-  pos : SPos
+  key : ReadKey
   points : List (SPt × Into σ SPt)
   choice : Option (String × List (Bool × SPt))
 
 def stage (prm : RowParams) (src : Source) (f : SourceFn) (reads : List (Occurrence σ))
-    (pos : SPos) : Option (Stage σ) := do
-  let group := reads.filter (·.pos == pos)
+    (pos : ReadKey) : Option (Stage σ) := do
+  let group := reads.filter (·.key == pos)
   let r ← group.head?
   let out := r.point
   let reps := representatives reads group
@@ -630,7 +635,7 @@ def stage (prm : RowParams) (src : Source) (f : SourceFn) (reads : List (Occurre
   | [(p, acts)] => return ⟨pos, [(out, .invariant p acts r.inv r.site)], none⟩
   | _ =>
     let fork ← forkOf prm src f (group.map (·.source))
-    let j := s!"JI{pos}"
+    let j := s!"JI{pos.1}"
     -- Two different predecessors supply at least two point keys. Keep
     -- the first for the read and the second for its incoming join.
     let second ← group[1]?
@@ -642,14 +647,14 @@ def events (reads : List (Occurrence σ)) (stages : List (Stage σ)) (edge : Lis
     List EdgeEvent :=
   edge.flatMap fun r =>
     let choice : Option EdgeEvent := do
-      let part ← stages.find? (fun (s : Stage σ) => s.pos == r.pos)
+      let part ← stages.find? (fun (s : Stage σ) => s.key == r.key)
       let (j, inputs) ← part.choice
       let i ← inputs.findIdx? (· == inputKey reads r)
       return EdgeEvent.choose j i
-    choice.toList ++ [.read r.pos]
+    choice.toList ++ [.read r.key.1]
 
 def readSites (stages : List (Stage σ)) (edge : List (Occurrence σ)) : List (ReadSite σ) :=
-  edge.flatMap fun r => localReads ((stages.find? (·.pos == r.pos)).toList.flatMap (·.points))
+  edge.flatMap fun r => localReads ((stages.find? (·.key == r.key)).toList.flatMap (·.points))
 
 def finish (reads : List (Occurrence σ)) (c : EdgeChain σ) : EdgeChain σ :=
   (c.1, c.2.1, (output reads c.2.2.1.1, c.2.2.1.2), c.2.2.2)
@@ -755,7 +760,7 @@ def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (s
     let edges := all.filter fun e => live.contains e.src
     let walks := edges.map (chainOf f inv)
     let reads := walks.flatMap (EdgeLayout.occurrences inv)
-    let stages := (reads.map (·.pos)).eraseDups.filterMap (EdgeLayout.stage prm src f reads)
+    let stages := (reads.map (·.key)).eraseDups.filterMap (EdgeLayout.stage prm src f reads)
     let chains := walks.map (EdgeLayout.finish reads)
     let distinct := EdgeLayout.distinctChains chains
     let chainPts := EdgeLayout.chainPoints walks stages

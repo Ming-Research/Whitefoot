@@ -435,7 +435,7 @@ theorem output_machine {p u : SPt} (plain : tagClass p.tag = 0) :
     · intro eq
       apply False.elim
       refine off _ ?_ eq
-      cases next : (fnReads prm sp src f).find? (·.pos == r.pos) with
+      cases next : (fnReads prm sp src f).find? (·.key == r.key) with
       | none => exact hr
       | some _ => exact List.mem_of_find?_eq_some next
     · intro eq
@@ -687,7 +687,7 @@ private theorem zip_origin {α β γ : Type} (g : α → β → γ) :
 on the edge that passes it. -/
 theorem read_origin {r} (hr : r ∈ fnReads prm sp src f) :
     ∃ e ∈ liveEdges prm sp src f, r.source = e.src ∧
-      r.pos ∈ readPositions (sp.localInvariant f) e.passed ∧
+      r.key.2 = e.dst ∧ r.key.1 ∈ readPositions (sp.localInvariant f) e.passed ∧
       (r.point, Into.invariant r.input.1 r.input.2 r.inv r.site) ∈
         (chainOf f (sp.localInvariant f) e).2.1 := by
   obtain ⟨c, hc, h⟩ := List.mem_flatMap.mp hr
@@ -697,13 +697,13 @@ theorem read_origin {r} (hr : r ∈ fnReads prm sp src f) :
   obtain ⟨⟨u, into⟩, hu, eq⟩ := List.mem_filterMap.mp hs
   have edge := chainOf_edge f (sp.localInvariant f) e
   rw [edge] at hp
-  refine ⟨e, he, congrArg SymEdge.src edge, hp, ?_⟩
+  refine ⟨e, he, congrArg SymEdge.src edge, congrArg SymEdge.dst edge, hp, ?_⟩
   cases into <;> cases eq
   exact hu
 
 theorem output_origin (reads : List (EdgeLayout.Occurrence σ)) (p : SPt) :
     output reads p = p ∨ ∃ a ∈ reads, a.point = p ∧
-      ∃ b ∈ reads, b.pos = a.pos ∧ output reads p = b.point := by
+      ∃ b ∈ reads, b.key = a.key ∧ output reads p = b.point := by
   unfold output previousRead
   cases first : reads.find? (·.point == p) with
   | none => exact .inl rfl
@@ -711,28 +711,28 @@ theorem output_origin (reads : List (EdgeLayout.Occurrence σ)) (p : SPt) :
     refine .inr ⟨a, List.mem_of_find?_eq_some first,
       beq_iff_eq.mp (List.find?_some (p := fun r : EdgeLayout.Occurrence σ => r.point == p) first), ?_⟩
     simp only [Option.map_some, Option.getD_some]
-    cases second : reads.find? (·.pos == a.pos) with
+    cases second : reads.find? (·.key == a.key) with
     | none => exact ⟨a, List.mem_of_find?_eq_some first, rfl, rfl⟩
     | some b =>
       exact ⟨b, List.mem_of_find?_eq_some second,
-        beq_iff_eq.mp (List.find?_some (p := fun r : EdgeLayout.Occurrence σ => r.pos == a.pos) second), rfl⟩
+        beq_iff_eq.mp (List.find?_some (p := fun r : EdgeLayout.Occurrence σ => r.key == a.key) second), rfl⟩
 
 /-- Within a stage the read takes the join, or the transfer takes an
 input of a representative. All these points are at the same position. -/
 theorem stage_input (reads : List (EdgeLayout.Occurrence σ)) {pos s} (found : stage prm src f reads pos = some s)
     {y : SPt × Into σ SPt} (hy : y ∈ s.points) {x} (hx : x ∈ takes y.2) :
-    ∃ a ∈ reads, a.pos = pos ∧ a.point = y.1 ∧
-      ∃ b ∈ reads, b.pos = pos ∧ (x = readInput reads b ∨ x = (b.point, [])) := by
+    ∃ a ∈ reads, a.key = pos ∧ a.point = y.1 ∧
+      ∃ b ∈ reads, b.key = pos ∧ (x = readInput reads b ∨ x = (b.point, [])) := by
   unfold stage at found
-  cases group : reads.filter (·.pos == pos) with
+  cases group : reads.filter (·.key == pos) with
   | nil => simp [group] at found
   | cons r rest =>
-    have all : ∀ a ∈ r :: rest, a ∈ reads ∧ a.pos = pos := by
+    have all : ∀ a ∈ r :: rest, a ∈ reads ∧ a.key = pos := by
       intro a ha
       rw [← group] at ha
       exact ⟨(List.mem_filter.mp ha).1, beq_iff_eq.mp (List.mem_filter.mp ha).2⟩
     have rep : ∀ z ∈ (representatives reads (r :: rest)).map (readInput reads),
-        ∃ b ∈ reads, b.pos = pos ∧ z = readInput reads b := by
+        ∃ b ∈ reads, b.key = pos ∧ z = readInput reads b := by
       intro z hz
       obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hz
       obtain ⟨_, _, chosen⟩ := List.mem_filterMap.mp hb
@@ -767,7 +767,7 @@ theorem edge_input {y : SPt × Into σ SPt} (hy : y ∈ fnPointsOnEdges prm sp s
     {x} (hx : x ∈ takes y.2) :
     (∃ e ∈ liveEdges prm sp src f, y ∈ (chainOf f (sp.localInvariant f) e).2.1 ∧ x.1 = SPt.of e.src) ∨
     ∃ a ∈ fnReads prm sp src f, a.point = y.1 ∧
-      ∃ b ∈ fnReads prm sp src f, b.pos = a.pos ∧
+      ∃ b ∈ fnReads prm sp src f, b.key = a.key ∧
         (x = readInput (fnReads prm sp src f) b ∨ x = (b.point, [])) := by
   obtain ⟨slot, hs, assigned⟩ := List.mem_filterMap.mp hy
   obtain ⟨c, hc, hs⟩ := List.mem_flatMap.mp hs
@@ -811,7 +811,7 @@ theorem occurrence_of_slot {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f)
   have slot : (v, (p, acts), i, site) ∈ c.2.1.filterMap readSlot :=
     List.mem_filterMap.mpr ⟨_, mem, rfl⟩
   let make := fun (pos : SPos) (point, input, i, site) =>
-    ({source := c.1.src, pos, point, input, inv := i, site} : EdgeLayout.Occurrence σ)
+    ({source := c.1.src, key := (pos, c.1.dst), point, input, inv := i, site} : EdgeLayout.Occurrence σ)
   obtain ⟨pos, hp⟩ := zip_right make _ _ count _ slot
   exact ⟨_, List.mem_flatMap.mpr ⟨c, List.mem_map.mpr ⟨e, he, rfl⟩, hp⟩, rfl, rfl⟩
 
@@ -835,12 +835,12 @@ theorem initial_rep (reads group : List (EdgeLayout.Occurrence σ))
       exact congrArg some (same_of_nodup_map unique b (sub b (List.mem_of_find?_eq_some found))
         r (sub r hr) (Prod.mk.inj eq).2)
 
-theorem stage_takes (reads : List (EdgeLayout.Occurrence σ)) {pos : SPos} {x}
-    (mem : x ∈ ((representatives reads (reads.filter (·.pos == pos))).map (readInput reads))) :
+theorem stage_takes (reads : List (EdgeLayout.Occurrence σ)) {pos : ReadKey} {x}
+    (mem : x ∈ ((representatives reads (reads.filter (·.key == pos))).map (readInput reads))) :
     ∃ s, stage prm src f reads pos = some s ∧ ∃ y ∈ s.points, x ∈ takes y.2 := by
   unfold stage
   dsimp only
-  cases group : reads.filter (·.pos == pos) with
+  cases group : reads.filter (·.key == pos) with
   | nil => rw [group] at mem; cases mem
   | cons r rest =>
     rw [group] at mem
@@ -884,16 +884,16 @@ theorem initial_takes {sig : EntrySig σ} (entry : sp.entry f = some sig)
     change tagClass (SPt.of e.src).tag = 0
     rw [SPt.of_plain (live_at prm sp src f he).2.2]
     exact tagClass_empty
-  have rep := initial_rep (fnReads prm sp src f) ((fnReads prm sp src f).filter (·.pos == r.pos))
+  have rep := initial_rep (fnReads prm sp src f) ((fnReads prm sp src f).filter (·.key == r.key))
     unique (fun _ h => (List.mem_filter.mp h).1) (List.mem_filter.mpr ⟨hr, beq_self_eq_true _⟩) previous
   have eq : readInput (fnReads prm sp src f) r = (SPt.of e.src, acts) := by
     unfold readInput output
     rw [previous, input]
     rfl
-  obtain ⟨s, hs, y, hy, take⟩ := stage_takes prm src f (fnReads prm sp src f) (pos := r.pos)
+  obtain ⟨s, hs, y, hy, take⟩ := stage_takes prm src f (fnReads prm sp src f) (pos := r.key)
     (List.mem_map.mpr ⟨r, rep, eq⟩)
   exact ⟨y, stage_listed prm sp src f raw y (List.mem_flatMap.mpr ⟨s, List.mem_filterMap.mpr
-    ⟨r.pos, List.mem_eraseDups.mpr (List.mem_map.mpr ⟨r, hr, rfl⟩), hs⟩, hy⟩), take⟩
+    ⟨r.key, List.mem_eraseDups.mpr (List.mem_map.mpr ⟨r, hr, rfl⟩), hs⟩, hy⟩), take⟩
 
 /-- The code of a function has the acts of each edge it goes on by, where every
 point an edge arrives at is in its table. -/

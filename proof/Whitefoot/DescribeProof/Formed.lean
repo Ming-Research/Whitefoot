@@ -392,7 +392,7 @@ def fnReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : So
 
 def fnStages (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :=
   let reads := fnReads prm sp src f
-  (reads.map (·.pos)).eraseDups.filterMap (EdgeLayout.stage prm src f reads)
+  (reads.map (·.key)).eraseDups.filterMap (EdgeLayout.stage prm src f reads)
 
 def fnDistinct (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :=
   EdgeLayout.distinctChains ((fnChains prm sp src f).map (EdgeLayout.finish (fnReads prm sp src f)))
@@ -1069,17 +1069,17 @@ theorem occurrence_keys (inv : SPos → Option LocalInvariant) (walks : List (Ed
     rfl
 
 theorem stage_shape (prm : RowParams) (src : Source) (f : SourceFn) (reads : List (EdgeLayout.Occurrence σ))
-    (unique : (reads.map (·.point)).Nodup) {pos : SPos} {s : EdgeLayout.Stage σ} (found : stage prm src f reads pos = some s) :
-    ∃ r ∈ reads, r.pos = pos ∧
+    (unique : (reads.map (·.point)).Nodup) {pos : ReadKey} {s : EdgeLayout.Stage σ} (found : stage prm src f reads pos = some s) :
+    ∃ r ∈ reads, r.key = pos ∧
       ((∃ p acts, s.points = [(r.point, .invariant p acts r.inv r.site)]) ∨
-       ∃ b ∈ reads, b.pos = pos ∧ r.point ≠ b.point ∧
+       ∃ b ∈ reads, b.key = pos ∧ r.point ≠ b.point ∧
          ∃ j fork inputs, s.points = [(b.point, .join j fork inputs),
            (r.point, .invariant b.point [] r.inv r.site)]) := by
   unfold stage at found
-  cases group : reads.filter (·.pos == pos) with
+  cases group : reads.filter (·.key == pos) with
   | nil => simp [group] at found
   | cons r rest =>
-    have first := List.mem_filter.mp (show r ∈ reads.filter (·.pos == pos) by rw [group]; exact List.mem_cons_self)
+    have first := List.mem_filter.mp (show r ∈ reads.filter (·.key == pos) by rw [group]; exact List.mem_cons_self)
     refine ⟨r, first.1, beq_iff_eq.mp first.2, ?_⟩
     simp only [group, List.head?_cons, Option.bind_eq_bind, Option.bind_some] at found
     split at found
@@ -1095,9 +1095,9 @@ theorem stage_shape (prm : RowParams) (src : Source) (f : SourceFn) (reads : Lis
         | cons b bs =>
           simp only [Option.bind_some, List.getElem?_cons_succ, List.getElem?_cons_zero] at found
           cases found
-          have second := List.mem_filter.mp (show b ∈ reads.filter (·.pos == pos) by rw [group]; simp)
+          have second := List.mem_filter.mp (show b ∈ reads.filter (·.key == pos) by rw [group]; simp)
           refine .inr ⟨b, second.1, beq_iff_eq.mp second.2, ?_, _, _, _, rfl⟩
-          have sub : (reads.filter (·.pos == pos)).Sublist reads := List.filter_sublist
+          have sub : (reads.filter (·.key == pos)).Sublist reads := List.filter_sublist
           have nd := sub.map EdgeLayout.Occurrence.point
           rw [group] at nd
           have unique := nd.nodup unique
@@ -1106,12 +1106,12 @@ theorem stage_shape (prm : RowParams) (src : Source) (f : SourceFn) (reads : Lis
 
 theorem stage_keys (prm : RowParams) (src : Source) (f : SourceFn) (reads : List (EdgeLayout.Occurrence σ))
     (unique : (reads.map (·.point)).Nodup) :
-    let stages := (reads.map (·.pos)).eraseDups.filterMap (stage prm src f reads)
+    let stages := (reads.map (·.key)).eraseDups.filterMap (stage prm src f reads)
     ((stages.flatMap (·.points)).map (·.1)).Nodup ∧
       ∀ x ∈ stages.flatMap (·.points), x.1 ∈ reads.map (·.point) := by
   let atPos := fun pos => (stage prm src f reads pos).toList.flatMap (·.points)
   have each : ∀ pos, ((atPos pos).map (·.1)).Nodup ∧
-      ∀ k ∈ (atPos pos).map (·.1), ∃ r ∈ reads, r.point = k ∧ r.pos = pos := by
+      ∀ k ∈ (atPos pos).map (·.1), ∃ r ∈ reads, r.point = k ∧ r.key = pos := by
     intro pos
     unfold atPos
     cases found : stage prm src f reads pos with
