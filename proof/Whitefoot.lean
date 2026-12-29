@@ -1122,6 +1122,9 @@ import Whitefoot.CallProof.Arms
 import Whitefoot.CallProof.ResultCounts
 import Whitefoot.CallProof.Progress
 import Whitefoot.CallProof.Forwarding
+import Whitefoot.CallProof.SavedFailure
+import Whitefoot.CallProof.SavedFailureSource
+import Whitefoot.CallProof.PropagationExecution
 import Whitefoot.CallProof.Walks
 import Whitefoot.CallProof.Removals
 import Whitefoot.CallProof.KeptPaths
