@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.LaunchPositions
 import Whitefoot.SafetyProof.LaunchOrder
 import Whitefoot.CallProof.MemberStart
 import Whitefoot.OwnProofs.RowEditEvents

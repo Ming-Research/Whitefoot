@@ -1663,6 +1663,8 @@ import Whitefoot.SafetyProof.Composition
 import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.SafetyProof.MemberEntry
+import Whitefoot.SafetyProof.LaunchBindings
+import Whitefoot.SafetyProof.LaunchPositions
 import Whitefoot.SafetyProof.Start
 import Whitefoot.SafetyProof.Contexts
 import Whitefoot.SafetyProof.LaunchOrder
