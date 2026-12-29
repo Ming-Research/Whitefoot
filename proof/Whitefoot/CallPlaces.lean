@@ -337,7 +337,9 @@ theorem callWrites_eq_substRow (a : ArgumentsRead info canon b args name paths)
   obtain ⟨len, eq⟩ := actuals_eq a formed (Bool.and_eq_true_iff.mp regions).2
   refine ⟨len, eq.trans ?_⟩
   have all := from_entries b args (!(σ.rowOp info.callee).isSome) name .writes (fun _ => true)
-  simpa [List.filter_eq_self.mpr (l := b.entriesOf .writes) (p := fun _ => true) (fun _ _ => rfl)] using all.symm
+  have keep : (b.entriesOf .writes).filter (fun _ => true) = b.entriesOf .writes :=
+    List.filter_eq_self.mpr fun _ _ => rfl
+  simpa [keep] using all.symm
 
 private theorem at_param {x : String} {i : Nat} (hi : b.params.findIdx? (·.name == x) = some i)
     (y : String) : (((b.params.findIdx? (·.name == y)).getD b.params.length) == i) = (y == x) := by
@@ -346,14 +348,14 @@ private theorem at_param {x : String} {i : Nat} (hi : b.params.findIdx? (·.name
   · subst y
     simp [hi]
   cases hy : b.params.findIdx? (·.name == y) with
-  | none => simp [same, Nat.ne_of_gt lt]
+  | none => exact (beq_eq_false_iff_ne.mpr (Nat.ne_of_gt lt)).trans (beq_eq_false_iff_ne.mpr same).symm
   | some j =>
     have ne : j ≠ i := by
       intro eq
       subst j
       obtain ⟨_, other, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hy
       exact same ((eq_of_beq other).symm.trans (eq_of_beq hit))
-    simp [ne, same]
+    exact (beq_eq_false_iff_ne.mpr ne).trans (beq_eq_false_iff_ne.mpr same).symm
 
 /-- The state records reads per reference parameter, at the supporting word. -/
 def reads (σ : StateSetting) (fn x : String) : List (String × RowRegion) :=
@@ -372,6 +374,6 @@ theorem reads_eq_substRow (a : ArgumentsRead info canon b args name paths)
   obtain ⟨len, eq⟩ := actuals_eq a formed here
   refine ⟨len, eq.trans ?_⟩
   have all := from_entries b args (!(σ.rowOp info.callee).isSome) name .reads (· == i)
-  simpa [at_param hi] using all.symm
+  simpa [at_param hi, show (Cat.reads == Cat.writes) = false from rfl] using all.symm
 
 end Kernel.CallPlaces
