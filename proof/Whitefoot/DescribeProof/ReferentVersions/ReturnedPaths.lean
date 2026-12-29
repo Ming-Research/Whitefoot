@@ -1,0 +1,71 @@
+import Whitefoot.DescribeProof.ReferentVersions.RunCases
+import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
+
+/-! # Caller entries above a returned write (#2263) -/
+
+namespace Kernel.ReferentVersions
+
+open StateProof StateProof.CallWrites StateProof.Growing DescribeProof
+
+variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {v : SValuation}
+  {info : CallInfo σ} {r old : String} {d : FormalReads} {ty : σ.Ty} {h : Held}
+  {α : Type} {body : Body α} {act : ActId} {known : List (String × FormalReads)}
+  {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting} {q : Path}
+
+/-- Retain the actual written place. The row comparison uses the region
+reached by the nested call, including a possible measure. -/
+theorem RowStart.written_path (S : RowStart known body act st a) (laws : StateLaws σ)
+    (selected : RowsSelected σ st body.row) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+    (formal : st.formal? r = some d) (cap : a.capture d = some h)
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (path : PathAt st info v a.store r q) :
+    ∃ p, (r, p) ∈ callPlaces σ st info v a.store ∧ placeOf h q = some p ∧
+      BelowCut body.row d h p q := by
+  obtain ⟨w, listed, t, ps, one, places, eq, p, member, atPath⟩ := path
+  have mem : (r, p) ∈ callPlaces σ st info v a.store := mem_callPlaces.mpr
+    ⟨w, listed, t, by rw [one]; exact List.mem_cons_self, eq, by rw [places]; exact member⟩
+  have writes := (returned_of (u := v) rfl rfl rfl ret).attributed w listed t ps one places p member
+  rw [eq] at writes
+  have rooted := call_rooted formed
+  have reached := (S.rows laws selected cover rooted).2
+  have saved := (S.saved r d (S.formal formal)).trans cap
+  have under : ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
+      UnderEntry a.entry act e p := by
+    refine attributed_region formal cap root type ?_ writes
+    intro region inRow _
+    obtain ⟨e, he, write, param, cut⟩ := reached r d old ty h formal root type cap region inRow
+    exact ⟨e, he, write, param, by rw [param]; exact saved, cut⟩
+  obtain ⟨e, he, write, param, below⟩ := under
+  obtain ⟨c, capture, fixed⟩ := root_capture laws cover rooted ret.1 (mem_of_lookup _ root)
+  have same := Option.some.inj ((fixed d formal).symm.trans cap)
+  subst c
+  have physical := capture.path w.1 p q atPath
+  exact ⟨p, mem, physical, BelowCut.of_under he write param saved below capture.apart physical⟩
+
+/-- For a projected parameter the cut is a slot in the original capture,
+independent of the current layout of its container. -/
+theorem RowStart.projected_path (S : RowStart known body act st a) (laws : StateLaws σ)
+    (selected : RowsSelected σ st body.row) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+    (formal : st.formal? r = some d) (cap : a.capture d = some h)
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (mode : d.mode.isSome = true) (w : Owned) (path : PathAt st info v a.store r q) :
+    ∃ cut, TypedCut σ body.row d ty h w b.store cut ∧ cut <+: q := by
+  obtain ⟨_, _, _, e, mem, write, param, cut, z, tail, atCut, eq, _⟩ :=
+    S.written_path laws selected formed cover ret formal cap root type path
+  exact ⟨cut, ⟨⟨e, mem, write, param, z, atCut⟩, by simp [mode]⟩, tail, eq.symm⟩
+
+/-- Only outermost writes need a comparison of the shapes above them.
+A second write can replace a whole ancestor of a listed descendant. -/
+theorem typed_paths_of_outermost {row : List RowEntry} {w : Owned} {s : Store}
+    (outer : ∀ x, PathAt st info v a.store r x →
+      (∀ y, PathAt st info v a.store r y → y <+: x → y = x) →
+      ∃ cut, TypedCut σ row d ty h w s cut ∧ cut <+: x)
+    (path : PathAt st info v a.store r q) :
+    ∃ cut, TypedCut σ row d ty h w s cut ∧ cut <+: q := by
+  obtain ⟨x, written, pre, first⟩ := outermost (Q := PathAt st info v a.store r) q.length q (Nat.le_refl _) path
+  obtain ⟨cut, typed, above⟩ := outer x written first
+  exact ⟨cut, typed, above.trans pre⟩
+
+end Kernel.ReferentVersions

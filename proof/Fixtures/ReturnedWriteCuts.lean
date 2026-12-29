@@ -1,12 +1,41 @@
 import Whitefoot.DescribeProof.ReferentVersions.Remaining
-import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
+import Whitefoot.DescribeProof.ReferentVersions.ReturnedPaths
 
 /-! # A call's writes under the caller's typed cuts (#2263) -/
 
 namespace ReturnedWriteCuts
 
-open Kernel Kernel.ReferentVersions
+open Kernel Kernel.ReferentVersions Kernel.DescribeProof Kernel.StateProof Kernel.StateProof.CallWrites
 
-example : CallWritesUnderCuts := callWritesUnderCuts
+-- Apply both parts at the same argument arrival. Projected writes do
+-- not require validity of the parameter holder after the call.
+example : EveryRun fun R src s id fn row _ _ history =>
+    ∀ ms p a prior, ms <:+ history → R.Traced src s id ms p a prior → p.fn = fn →
+    ∀ q pre post info st a1 args a2 params result v,
+    SymCode.into (R.symbolic src) q = .continuation p pre info post →
+    R.stateAt src p = some st → ActsTaken (R.setting src) st pre a a1 prior args →
+    args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+    CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result →
+    WindowCuts row (st.applyAll pre) info v a1 ∧
+    ∀ r d c old ty, (st.applyAll pre).formal? r = some d → a1.capture d = some c →
+      (st.applyAll pre).rootVer r = some old → (st.applyAll pre).tyOf old = some ty →
+      d.mode.isSome = true → ∀ w x, PathAt (st.applyAll pre) info v a1.store r x →
+        ∃ cut, TypedCut (R.setting src) row d ty c w a2.store cut ∧ cut <+: x := by
+  intro covered _ _ _ _ _ R wit permits src env start received h free m prior so s id g hg body row
+    ms p a inputs within trace name q pre post info st a1 args a2 params result v into state taken hv cover ret
+  refine ⟨row.windowCuts h.static hg trace name into state taken v hv cover, ?_⟩
+  obtain ⟨_, row', begins⟩ := traced_start h covered free so trace within hg name
+  obtain rfl := row.unique row'
+  obtain ⟨edge, formed, call⟩ := call_transfer h.accepts h.reads into state
+  have listed : (p, some st, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
+    rw [List.append_nil]
+    exact edge
+  have S := (begins st state).acts h.laws formed (known_along h hg listed name).2 taken ⟨v, hv⟩
+  intro r d c old ty formal cap root type mode w x path
+  exact S.projected_path h.laws (row.selected h hg listed name) call cover ret formal cap root type mode w path
+
+#print axioms Kernel.ReferentVersions.RowStart.written_path
+#print axioms Kernel.ReferentVersions.RowStart.projected_path
+#print axioms Kernel.ReferentVersions.typed_paths_of_outermost
 
 end ReturnedWriteCuts
