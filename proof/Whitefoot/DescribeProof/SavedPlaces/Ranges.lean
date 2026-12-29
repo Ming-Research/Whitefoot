@@ -126,7 +126,7 @@ theorem slice_names (laws : StateLaws σ) (name len ref : String) (mode : RangeM
     exact known
   have there : ReferentThere σ a.store u (.ref base.toPlace ks) := by
     obtain ⟨_, al, _⟩ := lasts
-    rcases kept.divides ref rfl (by rw [type]; rfl) with held | mem
+    rcases kept.divides ref List.mem_cons_self (by rw [type]; rfl) with held | mem
     · exact typed_holder laws wf cover al was.typed.1 (referenceValid_held valid held) held _ tr u content typed0
         refers known'
     · exact was.typed.2 _ mem _ tr u content typed0 refers known'
@@ -235,7 +235,7 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
     have valid : S.holdersOf ref ≠ [] → heldReferenceValid S a v ref = true := fun held =>
       rangeAt_parent ranged rfl canon held
     obtain ⟨A, al, follows⟩ := lasts
-    have tracked := HeldReferences.divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) rfl valid
+    have tracked := HeldReferences.divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) List.mem_cons_self valid
     obtain ⟨u, memU, one, _⟩ := tracked_target wf isRef known tracked content typed0 refers
     have alike := List.all_eq_true.1 each u memU
     simp only [Bool.and_eq_true, beq_iff_eq] at alike
@@ -248,7 +248,7 @@ theorem formRange_names (laws : StateLaws σ) (params : FormalTypes S) (name len
       rw [typed0, Option.bind_some, refers]
       rfl
     have source : NamedValue S v a (S.canon ref) := by
-      rcases kept.divides ref rfl refer with held | made
+      rcases kept.divides ref List.mem_cons_self refer with held | made
       · exact was.named.1.held laws wf al (valid held) held
       · exact was.named.2 _ made
     rw [← targetsOf_canon _ canon] at one

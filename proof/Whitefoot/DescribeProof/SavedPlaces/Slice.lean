@@ -144,9 +144,9 @@ theorem NamedWith.slice (laws : StateLaws σ) (wf : S.WellFormed = true)
   have node : T.node? name = some ⟨name, .val (.ref ts), ty⟩ :=
     RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
   have valid := sliceAt_valid taken.2.2.1
-  have source := was.divided laws wf kept lasts (ref := ref) rfl valid
+  have source := was.divided laws wf kept lasts (ref := ref) List.mem_cons_self valid
   obtain ⟨A, al, follows⟩ := lasts
-  have tracked := HeldReferences.divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) rfl
+  have tracked := HeldReferences.divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) List.mem_cons_self
     (referenceValid_held valid)
   refine was.formed laws wf formed rfl cover ⟨A, al, follows⟩ taken output after (name := name) rfl node
     (sliceTarget_ok (wellFormed_iff.1 wf) isRef isLo isHi) ?_

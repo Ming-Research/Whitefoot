@@ -17,7 +17,7 @@ variable {σ : StateSetting} {S : State σ} {a b : ArrivalAt σ} {v w : SValuati
 
 theorem NamedWith.divided (laws : StateLaws σ) (wf : S.WellFormed = true)
     (kept : ActKept S made act) (lasts : Lasts σ S v a made) (was : NamedWith S v a made)
-    {ref : String} (source : act.divides? = some ref) (valid : referenceValid S a v ref = true) :
+    {ref : String} (source : ref ∈ act.divides) (valid : referenceValid S a v ref = true) :
     NamedValue S v a (S.canon ref) := by
   intro known refer
   rcases kept.divides ref source refer with held | mem

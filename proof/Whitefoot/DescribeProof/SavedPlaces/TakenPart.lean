@@ -256,9 +256,9 @@ theorem refPart_names (laws : StateLaws σ) (name ref : String) (path : SPath) (
     rw [run] at starts
     cases ty_ : (S.tyOf (S.canon ref)).bind σ.referent <;>
       simp [ty_, State.startsAtOffset, StateSetting.entriesLength] at starts) place
-  have source := was.named.divided laws wf kept lasts (ref := ref) rfl valid
+  have source := was.named.divided laws wf kept lasts (ref := ref) List.mem_cons_self valid
   obtain ⟨A, al, follows⟩ := lasts
-  have tracked := HeldReferences.divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) rfl
+  have tracked := HeldReferences.divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) List.mem_cons_self
     (referenceValid_held valid)
   have known' : S.placesKnown (S.canon ref) = true := by
     unfold State.placesKnown
@@ -285,7 +285,7 @@ theorem refPart_names (laws : StateLaws σ) (name ref : String) (path : SPath) (
     rw [typed0, Option.bind_some, refers]
     rfl
   have there : ReferentThere σ a.store ty0 g := by
-    rcases kept.divides ref rfl refer with held | mem
+    rcases kept.divides ref List.mem_cons_self refer with held | mem
     · exact typed_holder laws wf cover al was.typed.1 (referenceValid_held valid held) held g tr ty0 content typed0
         refers known'
     · exact was.typed.2 _ mem g tr ty0 content typed0 refers known'
