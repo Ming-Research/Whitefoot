@@ -203,7 +203,8 @@ theorem corners :
   ⟨rfl, rfl⟩
 
 theorem constantProduct :
-    let occ := { product with consts := [some (.int 8 false 1), some (.int 8 false 2)],
+    let occ := { product with
+      consts := [some (.int 8 false 1), some (.int 8 false 2)]
       ctx := { product.ctx with itvs := [some ⟨1, 1⟩, some ⟨2, 2⟩] } }
     constDomain rowMul occ = some true ∧
       judgeOp17 (Inventory.of []) [] (fun _ => .unproved) false occ = .accept :=
@@ -212,6 +213,7 @@ theorem constantProduct :
 end Probe.MemberJudgments
 
 #print axioms Kernel.MemberCtx.branches
+#print axioms Kernel.MemberCtx.noRequirements
 #print axioms Kernel.MemberCtx.totalDomain
 #print axioms Kernel.SoloMember.rowAt
 #print axioms Kernel.SoloMember.indexAt

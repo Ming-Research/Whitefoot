@@ -69,6 +69,53 @@ theorem totalDomain {r : String} {o : Op} (op : OpFamily.ofSpelling? r = some (.
   apply domainAt_total
   cases o <;> first | rfl | exact (Bool.false_ne_true (show false = true from h)).elim
 
+private theorem emptyWritten {d : Tree} {contract : Contract}
+    (noneWritten : (d.kids.any fun k => k.prod == "contract_block" && hasNode k.kids "requires_clause") = false)
+    (read : writtenContract d = some contract) : contract.requires = [] := by
+  unfold writtenContract at read
+  dsimp only at read
+  split at read
+  · split at read
+    · rename_i block found
+      have no := List.any_eq_false.mp noneWritten block (List.mem_of_find?_eq_some found)
+      have key : (block.prod == "contract_block") = true := List.find?_some found
+      have empty : block.kids.filter (·.prod == "requires_clause") = [] := by
+        apply List.filter_eq_nil_iff.mpr
+        intro k hk yes
+        exact no (Bool.and_eq_true_iff.mpr ⟨key, List.any_eq_true.mpr ⟨_, hk, yes⟩⟩)
+      unfold RelRead.contractBlock at read
+      rw [empty] at read
+      simp only [List.mapM_nil] at read
+      split at read <;> cases read
+      rfl
+    · cases read
+      rfl
+  · cases read
+
+/-- Written and carried requirements have separate sources. -/
+theorem noRequirements {ctx : MemberCtx} {pos : SPos} {n : Tree} {g : String}
+    {info : CallInfo (siteStateSetting ctx.src)}
+    (ok : ctx.owesNothing = true) (node : (pos, n) ∈ ctx.nodes) (call : n.prod = "call")
+    (callee : resolveCall ctx.prm ctx.src n = .function g)
+    (contract : siteContract (SiteTypes.read ctx.src) ctx.src g = some info.contract)
+    (carried : entryInvariants (siteStateSetting ctx.src) info.sig = []) (args : List Term) :
+    info.owed args = [] :=
+by
+  have checked := totalCall ok node call
+  rw [callee] at checked
+  obtain ⟨d, found, empty⟩ := (Option.any_eq_true _ _).mp checked
+  have noneWritten := Bool.not_eq_true.mp empty
+  unfold siteContract at contract
+  rw [found] at contract
+  cases read : writtenContract d with
+  | none => simp [read] at contract
+  | some written =>
+    have hw := emptyWritten noneWritten read
+    simp [read] at contract
+    unfold CallInfo.owed invariantsOwedAtCall owedAtCall
+    rw [carried, ← contract]
+    simp [Contract.measures, hw]
+
 end MemberCtx
 
 namespace SoloMember
