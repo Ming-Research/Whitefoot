@@ -296,6 +296,7 @@ theorem atom_last {rd : ActReads σ} {name x : String} {fuel : Nat} {a : Tree} {
             .entries name (name ++ " length") (name ++ " map") (name ++ " set") ty (.name (name ++ " count")),
             [], ?_, rfl, .inl rfl⟩
           rw [List.append_nil, List.append_assoc (as ++ [map] ++ (bs ++ [keys]))]
+          rfl
         · obtain ⟨⟨as, q⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
           obtain ⟨_, _, gives⟩ := Option.bind_eq_some_iff.1 gives
           obtain ⟨form, one, gives⟩ := Option.bind_eq_some_iff.1 gives
