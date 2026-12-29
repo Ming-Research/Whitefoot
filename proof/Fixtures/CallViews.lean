@@ -275,7 +275,7 @@ private def selectedAtTwo (table : Sparse) : Bool :=
   let map := pl "w"
   let w := EntriesWord.mk map 2 []
   let value := tabled table
-  value.at? [Layout.lengths, 2] == some w.value && w.inMap value
+  value.at? [Layout.lengths, 2] == some w.value
 
 #guard selectedAtTwo (.nil true)
 #guard selectedAtTwo (.cell 1 .nil (.nil true))

@@ -175,6 +175,11 @@ private def ownedUses (σ : StateSetting) (root : σ.Ty) (ref one : σ.Ty) (num 
       check (targetAt σ st v s t word num) (x ++ " target") ++
       check ((changedStore value map).any fun next =>
         !targetAt σ st v next { t with entriesLength := true } word num) (x ++ " changed entry") ++
+      check ((value.setAt (map.below [Layout.lengths]).path
+        (some (.keyed (.cell 3 .nil (.nil true))))).any fun broken =>
+          broken.at? q.path == some (.int 64 false ks.keys.length) &&
+          targetAt σ st v { s with roots := [(m.root, .owned broken)] } { t with entriesLength := true }
+            word num) (x ++ " damaged table") ++
       check (throughReadPlace σ st v s x t [] == some q) (x ++ " address") ++
       check (throughPlace σ st v s x t []).isNone (x ++ " write") ++
       check (read.formedIn st && contentIn (evalAll σ v after) (after.canon "count") ==
