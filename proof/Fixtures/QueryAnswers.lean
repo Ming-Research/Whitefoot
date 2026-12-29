@@ -45,6 +45,22 @@ theorem wrongTag : ¬ PageStep body 0 "large" 0 := by
 example (sites : Sites cells body 0 state) : ¬ sites.listed (question "large") :=
   fun h => wrongTag h.2.2
 
+def other : RPlace String := ⟨.binding "ys", []⟩
+
+def writesOnly : Body String :=
+  { body with nodes := [{ evs := [.call 1 [] [page] [] false], succ := [], back := none, counted := none }] }
+
+-- The old page side condition of Sites.listed ignores the base.
+def pageAt (b : Body String) (_base : RPlace String) := PageStep b 0 "small" 0
+
+example : pageAt body base := ⟨_, _, page, rfl, rfl, by simp [Ev.places], by simp [page]⟩
+
+example : ¬ pageAt body other := by
+  simp [pageAt, PageStep, body, Ev.places, page, other]
+
+example : ¬ pageAt writesOnly base := by
+  simp [pageAt, PageStep, writesOnly, Ev.places, page, base]
+
 theorem offsets : OffsetReads body 0 a contents offset := by
   intro node e hn he n _ _ y hy
   simp [body] at hn
