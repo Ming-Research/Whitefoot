@@ -978,6 +978,75 @@ theorem heldFacts_true (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc 
     · refine InScope.of_all hbs fun g r hr => ?_
       cases hr
 
+/-- At the selected place all sibling readings use the same owned value. -/
+theorem PlaceHeld.active {g : RelFrame σ.toRelSetting} {t : Term} {ty : σ.Ty}
+    (laws : StateLaws σ) (h : PlaceHeld g t ty) {m : String} (declared : σ.hasMeasure ty m = true) :
+    ∃ z, evalVal σ.toRelSetting g (.measure t m) = some (.int z) ∧
+      ActiveMeasureBasesTyped g g.tyOf t m z true := by
+  obtain ⟨val, s, q, e, w, read, owned, fit⟩ := h
+  have value := (Frozen.place_value s q).trans owned
+  have agree : ∀ k v, σ.measure ty k w = some v →
+      evalVal σ.toRelSetting g (.measure t k) = some (.int v) := by
+    intro k v hk
+    have same : (Cursor.place s q).measure σ.toRelSetting ty k = some v := by
+      show (Cursor.place s q).value?.bind (σ.measure ty k) = some v
+      rw [Frozen.place_value, owned]
+      exact hk
+    simp only [evalVal, read, same, Option.map_some]
+  obtain ⟨z, hz, _⟩ := laws.measure_present ty m w fit declared
+  refine ⟨z, agree m z hz, ty, w, ?_, ?_, hz, fun _ => fit, agree⟩
+  · intro a ha
+    exact Option.some.inj ((RelSubst.read_type g t false _ _ _ read).symm.trans ha)
+  · rw [val, read]
+    exact valueOf_of value
+
+theorem heldMeasures_true (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us)
+    {ask : List Stated → Stated → Bool} (hask : AskSound f ask) {bs : List Binder} {gs : List Rel}
+    (hbs : eachTuple σ.toRelSetting (fun _ => True) f bs) (ts : List Term) :
+    InScope f bs gs fun g => ∀ r ∈ heldMeasures σ (heldType st us ask bs gs) ts,
+      evalRel σ.toRelSetting g r = some true := by
+  let base := heldType st us ask bs gs
+  have one : ∀ p visit, heldMeasureVisit σ base p = .ok visit →
+      InScope f bs gs fun g => ∀ r ∈ visit.rels, evalRel σ.toRelSetting g r = some true := by
+    intro p visit h
+    unfold heldMeasureVisit at h
+    cases h
+    dsimp only
+    cases ht : base p.1 with
+    | none => exact InScope.of_all hbs fun _ _ mem => by cases mem
+    | some ty =>
+      by_cases declared : σ.hasMeasure ty p.2 = true
+      · refine (heldType_held laws hm hsrc hask hbs p.1 ty ht).mono fun g hg r mem => ?_
+        obtain ⟨z, hz, a, w, eq, val, read, fit, agree⟩ := hg.active laws declared
+        obtain ⟨_, _, _, _, _, atPlace, _, _⟩ := hg
+        have same := eq ty (RelSubst.read_type g p.1 false _ _ _ atPlace)
+        subst a
+        simp only [declared, ↓reduceIte] at mem
+        exact laws.measures ty p.2 p.1 _ g w z val read hz (fit rfl) agree r mem
+      · exact InScope.of_all hbs fun _ _ mem => by simp [declared] at mem
+  have allVisits : ∀ visits : List (MeasureKey × MeasureVisit σ),
+      (∀ item ∈ visits, heldMeasureVisit σ base item.1 = .ok item.2) →
+      InScope f bs gs fun g => ∀ r ∈ visits.flatMap (fun item => item.2.rels),
+        evalRel σ.toRelSetting g r = some true := by
+    intro visits
+    induction visits with
+    | nil => exact fun _ => InScope.of_all hbs fun _ _ mem => by simp at mem
+    | cons item rest ih =>
+      intro valid
+      have first := one _ _ (valid item List.mem_cons_self)
+      have tail := ih fun a ha => valid a (List.mem_cons_of_mem _ ha)
+      refine (first.and tail).mono fun g hg r mem => ?_
+      rw [List.flatMap_cons] at mem
+      exact (List.mem_append.mp mem).elim (hg.1 r) (hg.2 r)
+  unfold heldMeasures
+  dsimp only
+  cases walk : measureClosure (heldMeasureVisit σ base) (measureWork σ base (measuresIn ts)) [] (measuresIn ts) with
+  | error _ => exact InScope.of_all hbs fun _ _ mem => by cases mem
+  | ok visits =>
+    exact allVisits visits fun item mem =>
+      (closure_valued (visit := heldMeasureVisit σ base) (fun _ => True)
+        (fun _ _ _ _ _ _ => trivial) _ _ _ _ walk (fun _ _ => trivial) item mem).1
+
 theorem heldOf_owed (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us)
     {ask : List Stated → Stated → Bool} (hask : AskSound f ask) {bs : List Binder} {gs : List Rel}
     (hbs : eachTuple σ.toRelSetting (fun _ => True) f bs) (reads : List ReadUse) :
@@ -991,7 +1060,12 @@ theorem heldOf_owed (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : F
       refine ((heldFacts_true laws hm hsrc hask hbs t).and ih).mono fun g hg r hr => ?_
       rw [List.flatMap_cons] at hr
       exact (List.mem_append.1 hr).elim (hg.1 r) (hg.2 r)
-  exact knownAt_owed (each _)
+  let ts := distinctTerms (reads.map (·.term))
+  let vs := (ts.filter fun t => !(variantValues t).isEmpty && heldValue st us ask bs gs t).flatMap variantValues
+  apply knownAt_owed
+  refine ((each (distinctTerms (ts ++ vs))).and
+    (heldMeasures_true laws hm hsrc hask (gs := gs) hbs ts)).mono fun g hg r mem => ?_
+  exact (List.mem_append.mp mem).elim (hg.1 r) (hg.2 r)
 
 /-- Clauses that hold with their reads defined. -/
 def AllOwed (f : RelFrame σ.toRelSetting) (hs : List Stated) : Prop := ∀ s ∈ hs, StatedOwed σ.toRelSetting f s
