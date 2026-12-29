@@ -42,6 +42,35 @@ def LastBound.offset (e : LastBound) (root : String) (formed : SPos) : Option Na
       | .captured root' formed' _ => root' == root && formed' == formed
       | _ => false).bind fun i => e.values[i]?.join
 
+/-- The reference outputs of a member, addressed by the actual launch
+and the activation that receives the bindings. The child activation is
+the key of this entry in the ledger. -/
+structure ReferenceDelivery where
+  member : MemberKey
+  recipient : ActId
+  names : List String
+
+/-- A declaration inside a member ends there. A declaration that is itself
+a statement of a run can supply subsequent statements. -/
+def FnReads.outputs (c : FnReads) (m : SoloMember) : List String :=
+  ((m.positions c.f).filterMap fun p => (c.formsAt p).bind fun (r, _) =>
+    if p == m.region || !(declaredInside m c.f).contains r then some r else none).eraseDups
+
+/-- Address the output by the index supplied by the machine, also when
+the member runs on the same strand as its starter. -/
+def SiteCode.delivery (c : SiteCode) (f : Frame SourcePt) (born : List (StrandId × MemberKey))
+    (a : ActId) : Option ReferenceDelivery :=
+  if a.2 == 0 then
+    match born.lookup a.1, c.siteAt f.point with
+    | some k, some s =>
+      match c.base.source.fn? s.fn, s.solo[if s.form == .run then k.index else 0]? with
+      | some fn, some member =>
+        let names := (FnReads.of c.base.params c.base.source fn).outputs member
+        if names.isEmpty then none else some ⟨k, f.act, names⟩
+      | _, _ => none
+    | _, _ => none
+  else none
+
 /-- For each activation, what its reference variables were last bound to since
 it began, and what each referred to at the last arrival at a loop's header, by
 the name of that target (`targetName`). -/
@@ -50,6 +79,7 @@ structure Ledger where
   headers : ActId → String → Option LastBound := fun _ _ => none
   /-- Keys established here or by a nested delivery, excluding inherited keys. -/
   saved : ActId → String → Bool := fun _ _ => false
+  owed : ActId → Option ReferenceDelivery := fun _ => none
 
 instance : Nonempty Ledger := ⟨{}⟩
 
@@ -140,7 +170,8 @@ def Ledger.leave (L : Ledger) (w : RefFlow) (f : Frame SourcePt) : Ledger :=
   let now := L.now w.reads f.act
   { refs := fun act r => if act = f.act then some (w.leaves n now r) else L.refs act r
     headers := fun act key => if act = f.act then (w.arrives n now key).or (L.headers act key) else L.headers act key
-    saved := fun act key => (act == f.act && (w.arrives n now key).isSome) || L.saved act key }
+    saved := fun act key => (act == f.act && (w.arrives n now key).isSome) || L.saved act key
+    owed := L.owed }
 
 /-- Whether an activation is the first of one of the members `ms`. -/
 def firstAmong (ms : List (StrandId × MemberKey)) (act : ActId) : Bool := act.2 == 0 && ms.any (·.1 == act.1)
@@ -172,7 +203,8 @@ def Ledger.deliver (L : Ledger) (v : MemberAt) (own : ActId) (st : Store) : Ledg
   { refs := fun a r =>
       if a = v.owner own r ∧ v.delivers own st r = true then L.refs own r else L.refs a r
     headers := fun a key => if L.sendsHeader v own st a key then L.headers own key else L.headers a key
-    saved := fun a key => L.sendsHeader v own st a key || L.saved a key }
+    saved := fun a key => L.sendsHeader v own st a key || L.saved a key
+    owed := fun a => if a = own then none else L.owed a }
 
 def Ledger.ordinary (L : Ledger) (w : RefFlow) (f : Frame SourcePt) (st : Store) : Ledger :=
   { L.leave w f with
@@ -188,7 +220,10 @@ def Ledger.row (L : Ledger) (c : SiteCode) (w : RefFlow) (f : Frame SourcePt) (s
   | none =>
     match f.point.caller with
     | some (.member v) =>
-      if c.hasMember v && f.point.phase == memberReturnPhase then L.deliver v f.act st
+      if c.hasMember v && f.point.phase == memberReturnPhase then
+        match L.owed f.act with
+        | some _ => L.deliver v f.act st
+        | none => L
       else L.ordinary w f st
     | _ => L.ordinary w f st
 
@@ -196,26 +231,33 @@ def Ledger.row (L : Ledger) (c : SiteCode) (w : RefFlow) (f : Frame SourcePt) (s
 records. A new call starts with its own entry targets. -/
 def Ledger.stepIn (c : SiteCode) (flow : SourcePt → Option RefFlow) (m : Machine SourcePt) (s : StepSource)
     (n : Machine SourcePt) (L : Ledger) : Ledger :=
-  match rowFrame? m s with
-  | none => L
-  | some f =>
-    match flow f.point with
-    | none =>
-      { refs := fun act r => if act ∈ m.store.acts then L.refs act r else none
-        headers := fun act key => if act ∈ m.store.acts then L.headers act key else none
-        saved := fun act key => decide (act ∈ m.store.acts) && L.saved act key }
-    | some w =>
-      let left := L.leave w f
-      let updated := L.row c w f m.store
-      { refs := fun act r =>
-          if act ∈ m.store.acts then updated.refs act r
-          else if firstAmong (n.members.drop m.members.length) act then left.refs f.act r
-          else none
-        headers := fun act key =>
-          if act ∈ m.store.acts then updated.headers act key
-          else if firstAmong (n.members.drop m.members.length) act then left.headers f.act key
-          else none
-        saved := fun act key => decide (act ∈ m.store.acts) && updated.saved act key }
+  -- An ending step leaves the frames at their input points. There is no
+  -- successor point to receive the row's outputs.
+  if n.ended = none then
+    match rowFrame? m s with
+    | none => L
+    | some f =>
+      match flow f.point with
+      | none =>
+        { refs := fun act r => if act ∈ m.store.acts then L.refs act r else none
+          headers := fun act key => if act ∈ m.store.acts then L.headers act key else none
+          saved := fun act key => decide (act ∈ m.store.acts) && L.saved act key
+          owed := fun act => if act ∈ m.store.acts then L.owed act else none }
+      | some w =>
+        let left := L.leave w f
+        let updated := L.row c w f m.store
+        { refs := fun act r =>
+            if act ∈ m.store.acts then updated.refs act r
+            else if firstAmong (n.members.drop m.members.length) act then left.refs f.act r
+            else none
+          headers := fun act key =>
+            if act ∈ m.store.acts then updated.headers act key
+            else if firstAmong (n.members.drop m.members.length) act then left.headers f.act key
+            else none
+          saved := fun act key => decide (act ∈ m.store.acts) && updated.saved act key
+          owed := fun act => if act ∈ m.store.acts then updated.owed act
+            else c.delivery f (n.members.drop m.members.length) act }
+  else L
 
 /-- A ledger after a step of a source's code. -/
 def Ledger.step (c : SiteCode) (m : Machine SourcePt) (s : StepSource) (n : Machine SourcePt)
