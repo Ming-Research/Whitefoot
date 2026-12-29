@@ -28,7 +28,7 @@ theorem savedPlaces_of (covered : StepStaysCovered) (formed : AcceptedCodeFormed
   have types := typed_steps know accepts
   have validity := returning_validity h covered formed free so.execution
   have resume := returning_empty_tags h covered formed free so.execution so.calls
-  have returns := return_points (P := True) h covered formed free so.execution so.calls way plain (fun _ => types) validity
+  have returns := return_points (P := True) h covered formed free so way plain (fun _ => types) validity
   have live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => AtActivation act True) := fun s act =>
     run_points h free (EntryRows.noTransfer_before (h.lands free so.execution) covered so) so.execution
       know way plain (fun _ => types) returns s act

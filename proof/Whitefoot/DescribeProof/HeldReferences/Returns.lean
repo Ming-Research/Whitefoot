@@ -433,15 +433,14 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
     (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
-    (ex : Execution (R.started src start received) env (m :: prior))
-    (calls : ∀ n ∈ m :: prior, n.CallsOrLaunch (R.code src))
+    (so : DescribedSoFar (R := R) src env start received m prior)
     (ways : KeepsWays R src env start m prior)
     (plain : R.NoLengthReferences src) (types : P → TypesStep R src)
     (validity : ReturningValidity R src (m :: prior))
     : ReturnPoints R src (m :: prior) P := by
   have know := FormalsApart.runsKnown covered formed h.static
   have accepts := h.accepts
-  have resume := returning_empty_tags h covered formed free ex calls
+  have resume := returning_empty_tags h covered formed free so.execution so.calls
   intro s act p q a b a1 a2 inputs args out trace back ended ih T state w hw cw
   have laws := know.laws
   have actual := back

@@ -344,7 +344,8 @@ theorem return_heads (h : DescribePremises w permits src env start received)
         (host_machine_heads h free ex within row host wrote (held := held) before_ still z d above hz)
     · exact head_unwritten returned fun x hx => Bool.eq_false_iff.2 fun cover => over ⟨x, hx, cover⟩
   | joined =>
-    have phase := ClauseReads.ready_sourcePhase (calls made ((row.before.trans sub).subset List.mem_cons_self)) row.ready
+    have mem : made ∈ ms := (row.before.trans sub).subset List.mem_cons_self
+    have phase := ClauseReads.ready_sourcePhase (calls made mem) row.ready
     exact unwritten_heads returned (ClauseReads.joined_passes_none h.reads phase into row.row)
   | inPlace _ _ _ _ _ _ _ _ _ _ _ owned =>
     have call := ClauseReads.continuation_formed know.formed into state

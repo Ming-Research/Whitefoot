@@ -287,7 +287,7 @@ theorem edge_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) 
       cases here
   rcases symEdges_sited stands here has with five | ⟨stage, s, rd, fuel, rowed, _, ⟨written, named, listed⟩, x, sited⟩ |
       ⟨es, i, second, stage⟩
-  · exact .inl ⟨.inl five.1, five.2.1⟩
+  · exact .inl ⟨.inl five.1, five.2⟩
   · have found : (R.source src).fn? p.fn = some f := by
       rw [edgeFn]
       exact found_fn reads hf
@@ -339,7 +339,7 @@ theorem call_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) 
     · exact .inr (.inl ⟨f, hf, e, stage, acts, c, called, given⟩)
   · rw [called] at callEq
     obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
-    rcases sited.1 c' called' with ⟨five, _⟩ | ⟨_, dc, ⟨y, aty, made⟩, read⟩
+    rcases sited.1 c' called' with five | ⟨_, dc, ⟨y, aty, made⟩, read⟩
     · cases five
     · have infoEq : c'.info = info := infoEq.trans given.symm
       rw [actsEq some_, infoEq, ← acts] at read
