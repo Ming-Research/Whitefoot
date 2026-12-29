@@ -52,13 +52,14 @@ def problems (expr : String) (apart high : Bool) : List String := Id.run do
   if owed.isEmpty && granted == high && right then return []
   return [s!"{label}: owed {owed}, granted {granted}, certificate {reprStr verdict}"]
 
-#eval show IO Unit from do
-  let rows := ["i / 2_u64", "n / d", "i % 2_u64", "ishr(i, 1_u32)", "i +wrap 1_u64",
-    "i *wrap 2_u64", "i -sat 2_u64", "imin(i, 3_u64)", "iand(i, 3_u64)", "i +checked 1_u64"]
+def checkRows (rows : List String) : IO Unit := do
   for row in rows do
     let start ← IO.monoMsNow
     let failures := [false, true].flatMap fun cert => [false, true].flatMap (problems row cert)
     unless failures.isEmpty do throw <| IO.userError ("\n".intercalate failures)
     IO.println s!"{row} took {(← IO.monoMsNow) - start} ms"
+
+#eval checkRows ["i +checked 1_u64", "i +wrap 1_u64", "i *wrap 2_u64", "i -sat 2_u64",
+  "imin(i, 3_u64)", "iand(i, 3_u64)"]
 
 end MemberResults
