@@ -359,7 +359,13 @@ private def received (text : String) (picks : List Pick) (ty : Ty) : Option Bool
         { evs := [.scopeExit [names]] }] },
     { results := [ty] }] : OwnProgram Ty)
   let tc := L3.actualCells (Inventory.of []) L3.segmentsLengths
-  return entry.fn == "make" && resume == { pt with phase := 3 } && next == { pt with pos := [1] } &&
+  let caller ← (body names)[0]?
+  let leave ← caller.nodes[1]?
+  let pr := fun (_ : Nat) (_ : Query Ty) => false
+  let some st ← (analyzeBody tc pr caller).pass.ins[1]? | none
+  let (owed, ended) := nodeReleases (ctxAt tc pr caller 1) st leave.evs
+  return owed == [(bindingLoc name, ty)] && ended == names &&
+    entry.fn == "make" && resume == { pt with phase := 3 } && next == { pt with pos := [1] } &&
     names == [name] && dests == names.map (Place.binding act) && rel.map Prod.fst == dests &&
     resultsReceived tc (body names) && !resultsReceived tc (body [])
 

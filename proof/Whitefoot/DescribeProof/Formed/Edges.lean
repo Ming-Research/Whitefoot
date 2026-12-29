@@ -482,7 +482,7 @@ theorem is_for {s : Tree} (prod : prodAt f.body pt.pos = some s.prod)
 theorem leavesVia_cases {prm : RowParams} {s : Tree} {taken : List String} {p : Nat}
     (h : leavesVia prm f s pt taken = some p) :
     p = 13 ∨ p = 14 ∨ p = 9 ∨ p = 4 ∨ p = 12 := by
-  unfold leavesVia at h
+  unfold leavesVia routeReturn at h
   dsimp only at h
   repeat' split at h
   all_goals first

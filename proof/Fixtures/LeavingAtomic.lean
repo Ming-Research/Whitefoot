@@ -396,7 +396,8 @@ private def outsideFailure : Tried := { n := 0, seen := 3, code := 9, ofCall := 
 
 #eval expectNone "a failed propagation joins before releasing cell" <|
   let (run, code) := outsideFailure.problems
-  run.take 2 ++ code ++ [1, 14, 9].flatMap fun phase =>
+  let result := runText outsideFailure.text triedParams
+  problem (endsWith result 0) (shown result) ++ run.take 2 ++ code ++ [1, 14, 9].flatMap fun phase =>
     let p := sp "tried" [2] phase
     let (missing, gaps) := outsideFailure.problems (some p)
     problem (!missing.isEmpty && gaps.any (·.startsWith s!"tried at {p.pos}, phase {phase}: "))
