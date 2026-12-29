@@ -1,3 +1,4 @@
+import Fixtures.SuppliedFrame
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallTesting
 import Whitefoot.OwnProofs.SuppliedResults
@@ -96,6 +97,46 @@ private def proveWait (tc : TypeCells Ty) (s t : Store) (act upper : ActId) (des
     else none
   else none
 
+open SuppliedFrame in
+private def fullCaller (input : ChapterInput) (s t : Store) (tr tr' : History)
+    (act upper : ActId) (dest : String) (b ba : Body Ty) (a : AState Ty)
+    (state : (analyzeBody input.cells (noProof 0) b).pass.ins[2]? = some (some a)) :
+    Option (PLift (frameAgrees input.cells (fun _ => 0) t tr' (types b act) b act
+      [Place.binding act dest] [] a = true ∧
+      waitsHeld input.cells [b, ba] noProof t 0 2 act 1 upper [Place.binding act dest] = true ∧
+      pendingPosition input.cells t (types b act) .unit (Place.binding act dest) = true)) := do
+  let d := Place.binding act dest
+  let w := binderName "w" [0]
+  if ok : check input.cells s t tr' b act w dest a slots1 then
+    if apart : act ≠ upper then
+      if res : ba.results[0]? = some Ty.unit then
+        if old : frameAgrees input.cells (fun _ => 0) s tr (types b act) b act [d] [] a then
+          if held : waitsHeld input.cells [b, ba] noProof s 0 2 act 1 upper [d] then
+            if pos : pendingPosition input.cells s (types b act) .unit d then
+              have law : LawfulCells input.cells := actualCells_lawful input.inv L3.segmentOps.lengths
+              have edits := carries (tr := tr) law ok
+              have moved := Kernel.SuppliedWaiting.caller (b := b) (ba := ba) rfl rfl state edits.1
+                (fun e _ _ => .inl (by
+                  change Root.binding upper (entryName e.path.param) ≠ .binding act w
+                  simp [Ne.symm apart]))
+                (fun q h => by obtain rfl := List.mem_singleton.mp h; exact ⟨dest, rfl⟩)
+                old held (by
+                  intro i q h
+                  cases i with
+                  | zero => cases h; exact ⟨_, res, pos⟩
+                  | succ i => simp at h) edits.2
+              have ready : pendingPosition input.cells t (types b act) .unit d = true := by
+                obtain ⟨ty, eq, typed⟩ := moved.2.2.1 0 d rfl
+                cases Option.some.inj (eq.symm.trans res)
+                exact typed
+              some ⟨moved.1, moved.2.1, ready⟩
+            else none
+          else none
+        else none
+      else none
+    else none
+  else none
+
 private def callerChecks (p : Prog) (ref : Option String) (m : Machine SourcePt) (out : Store) (tr : History)
     (f g : Frame SourcePt) : Bool := Id.run do
   let pos := if ref.isSome then [2] else [1]
@@ -114,12 +155,10 @@ private def callerChecks (p : Prog) (ref : Option String) (m : Machine SourcePt)
       | Root.binding act x => if act == g.act then (b.decl? x).map Prod.fst else none
       | _ => none
     let wrong := out.setRoot (.binding f.act (entryName "window")) none
-    let agrees := fun store trace => frameAgrees tc (fun _ => 0) store trace rt b g.act [dest] [] a
     return g.point.pos == pos && g.point.phase == 15 && f.dests == [dest] &&
       app.fn.boundary.row == [⟨.writes, "window", [.measure "len"], false⟩,
         ⟨.writes, "window", [.part .next], false⟩] &&
-      agrees m.store m.trace && agrees out tr &&
-      pendingPosition tc m.store rt .unit dest && pendingPosition tc out rt .unit dest &&
+      (fullCaller p.input m.store out m.trace tr g.act f.act name b ba a eq).isSome &&
       !pendingPosition tc out rt .unit (Place.binding g.act (binderName "w" [0])) &&
       (proveWait tc m.store out g.act f.act f.dests b ba a eq).isSome &&
       !(proveWait tc m.store wrong g.act f.act f.dests b ba a eq).isSome &&
