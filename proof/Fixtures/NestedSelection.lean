@@ -81,24 +81,35 @@ theorem prior {i : Nat} {act : ActId} (check : matchesAt i act = true) :
 theorem word (i : Nat) : (heldAt i).descriptor base :=
   ⟨⟨focus i, r, false, [base]⟩, rfl, List.mem_singleton_self _⟩
 
+theorem advance {i : Nat} {before : Needs} {act : ActId}
+    (old : Checked subject env (machine i) (ledger i) before)
+    (ok : (stepAt subject env (machine i) (turn i)).isSome = true)
+    (after : matchesAt (i+1) act = true)
+    (change : RowChange code (machine i) (machine (i+1)) (turn i) (ledger i) before.binding (req (i+1) act))
+    (words : Words (machine i).store (machine (i+1)).store before base) : PrefixAt (i+1) := by
+  refine old.step (runs ok) (single (focus (i+1)) false) ?_
+  intro name eq
+  change name = (⟨focus (i+1), r, false, [base]⟩ : Kernel.ReferenceSelection.Name) at eq
+  subst name
+  refine ⟨⟨_, recorded after, change⟩, ?_⟩
+  intro p mem
+  change p ∈ [base] at mem
+  rw [List.mem_singleton.mp mem]
+  exact words
+
 theorem formedAt : PrefixAt 2 := by
   let empty : Watch := fun _ _ _ => False
   have start : Checked subject env (machine 0) (ledger 0) ⟨fun _ => False, fun _ => False⟩ :=
     .start ⟨fun _ h => False.elim h, fun _ h => False.elim h⟩
   have array := start.step (runs (i := 0) (by decide +kernel)) empty (fun _ h => False.elim h)
-  refine array.step (runs (i := 1) (by decide +kernel)) (single (focus 2) false) ?_
-  rintro _ rfl
-  constructor
-  · refine ⟨req 2 parent, recorded (by decide +kernel), ?_⟩
-    refine RowChange.form parent r a (owner (focus 2)) [.index arrayCell (.at 1)] (.ref slot) [base]
+  refine advance (i := 1) (act := parent) array (by decide +kernel) (by decide +kernel) ?_ ?_
+  · refine RowChange.form parent r a (owner (focus 2)) [.index arrayCell (.at 1)] (.ref slot) [base]
       (by decide +kernel) ?_ (by decide +kernel)
     have owned : owner (focus 2) a = parent := by decide +kernel
     rw [owned]
     exact .cons (.index base [] arrayCell directSubscript 1 2 0 2 rfl (by decide +kernel)
       (by decide) rfl) (.nil _)
-  · intro p mem
-    obtain rfl := List.mem_singleton.mp mem
-    exact .supplied 2 0 2 (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  · exact .supplied 2 0 2 (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
 theorem carry {i : Nat} {act : ActId} (old : PrefixAt i)
     (ok : (stepAt subject env (machine i) (turn i)).isSome = true)
@@ -107,30 +118,20 @@ theorem carry {i : Nat} {act : ActId} (old : PrefixAt i)
     (read : (machine (i+1)).store.root? (.binding act r) = (machine i).store.root? (.binding act r))
     (kept : descriptor (machine (i+1)).store base = descriptor (machine i).store base)
     (same : owner (focus i) a = owner (focus (i+1)) a) : PrefixAt (i+1) := by
-  refine old.step (runs ok) (single (focus (i+1)) false) ?_
-  rintro _ rfl
-  constructor
-  · exact ⟨_, recorded after, .kept (req i act) _ (prior before) quiet read same⟩
-  · intro p mem
-    obtain rfl := List.mem_singleton.mp mem
-    exact .kept (word i) kept
+  exact advance old ok after (.kept (req i act) (owner (focus (i+1))) (prior before) quiet read same)
+    (.kept (word i) kept)
 
 theorem inMember : PrefixAt 5 := by
   have prepared : PrefixAt 3 := carry (act := parent) formedAt (by decide +kernel)
     (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by decide +kernel)
   have launched : PrefixAt 4 := by
-    refine prepared.step (runs (i := 3) (by decide +kernel)) (single (focus 4) false) ?_
-    rintro _ rfl
-    constructor
-    · refine ⟨req 4 child, recorded (by decide +kernel), ?_⟩
-      refine .copied (req 3 parent) child r (owner (focus 4)) (prior (by decide +kernel))
-        (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) ?_
-      change owner (focus 3) a = owner (focus 4) a
-      decide +kernel
-    · intro p mem
-      obtain rfl := List.mem_singleton.mp mem
-      exact .kept (word 3) (by decide +kernel)
+    refine advance (i := 3) (act := child) prepared (by decide +kernel) (by decide +kernel) ?_
+      (.kept (word 3) (by decide +kernel))
+    refine .copied (req 3 parent) child r (owner (focus 4)) (prior (i := 3) (act := parent) (by decide +kernel))
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) ?_
+    change owner (focus 3) a = owner (focus 4) a
+    decide +kernel
   exact carry (act := child) launched (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
@@ -220,15 +221,18 @@ theorem nested :
     all_goals rfl
   have there : Checked subject env (machine 6) (ledger 6) (needsOf code watch (machine 6) (ledger 6)) := by
     refine inMember.step (runs (i := 5) (by decide +kernel)) watch ?_
-    rintro _ rfl
+    intro nm eqn
+    change nm = (⟨f, r, true, [base]⟩ : Kernel.ReferenceSelection.Name) at eqn
+    subst nm
     constructor
-    · refine ⟨_, decoded, .kept (req 5 child) (owner f) (prior (by decide +kernel))
+    · refine ⟨_, decoded, .kept (req 5 child) (owner f) (prior (i := 5) (act := child) (by decide +kernel))
         (by decide +kernel) (by decide +kernel) ?_⟩
       change owner (focus 5) a = owner f a
       rw [array]
       decide +kernel
     · intro p hp
-      obtain rfl := List.mem_singleton.mp hp
+      change p ∈ [base] at hp
+      rw [List.mem_singleton.mp hp]
       exact .kept (word 5) (by decide +kernel)
   obtain ⟨history, available⟩ := there.facts
   have launch : LaunchingAt subject env (machine 6) f :=
