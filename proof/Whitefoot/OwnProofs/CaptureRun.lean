@@ -75,7 +75,8 @@ structure Chosen (own : Realized C P Ty) (ms : Nat → Machine P) (ss : Nat → 
     (tracks : Nat → ActId → Holder Ty → Loc Ty → Prop) (reads : Nat → ActId → List (Nat × Nat))
     (k : Nat) (vs : Nat → ActId → Valuation) : Prop where
   accounts : ∀ i ≤ k, ∀ act, Account own (ms i) act (tracks i act) (reads i act) (vs i act)
-  edges : ∀ i < k, stepAt own.code own.env (ms i) (ss i) = some (ms (i+1)) ∧ ∃ renew, vs (i+1) = nextValues (ms i) (ms (i+1)) (vs i) renew ∧
+  edges : ∀ i < k, stepAt own.code own.env (ms i) (ss i) = some (ms (i+1)) ∧
+    ∃ renew, vs (i+1) = nextValues (ms i) (ms (i+1)) (vs i) renew ∧
     ∀ act, Advances own (ms i) (ms (i+1)) act (vs i act) (vs (i+1) act)
 
 theorem Chosen.captures {k : Nat} {vs : Nat → ActId → Valuation}
@@ -111,8 +112,8 @@ theorem Chosen.extend {k : Nat} {vs : Nat → ActId → Valuation}
     ∃ ws, Chosen own ms ss tracks reads (k+1) ws ∧ ∀ i ≤ k, ws i = vs i := by
   let new := fun act => (localValues act).choose
   let ws := fun j => if j ≤ k then vs j else new
-  have earlier (j) (le : j ≤ k) : ws j = vs j := if_pos le
-  have last : ws (k+1) = new := if_neg (Nat.not_succ_le_self _)
+  have earlier (j) (le : j ≤ k) : ws j = vs j := ite_eq_left le
+  have last : ws (k+1) = new := ite_eq_right (Nat.not_succ_le_self _)
   refine ⟨ws, ⟨?_, ?_⟩, earlier⟩
   · intro j le
     rcases Nat.eq_or_lt_of_le le with rfl | lt
@@ -176,5 +177,65 @@ theorem choose_prefix {n : Nat} (start : ms 0 = Machine.start own.code)
   intro k le
   exact ⟨(chosen.cut le).captures (run k le) outside,
     fun _ hi => valuation_restrict (run n (Nat.le_refl _)) le hi _ outside⟩
+
+open StartState in
+/-- At turn zero the only speaker is the entry frame. Supply every
+ordinary reading of that turn and use the two copies of each formal
+argument to select its path, even at a loop head. -/
+theorem initial_accounts {R : SeqRun C P Ty} {b : Body Ty}
+    (real : R.EntryChecks) (body : R.prog[0]? = some b)
+    (plain : (frame R.code : Frame P).readAct = (frame R.code : Frame P).act)
+    (rs : ActId → List (Nat × Nat))
+    (consistent : ∀ act i v w, (i, v) ∈ rs act → (i, w) ∈ rs act → v = w) :
+    ∀ act, ∃ v, Account R.toRealized (Machine.start R.code) act
+      (FromArgument b (Machine.start R.code : Machine P).store act) (rs act) v := by
+  intro act
+  let v := CaptureFresh.renew 0 (fun _ => (none : Option (Loc Ty))) (rs act) (fun _ => 0)
+  have comp : CaptureFresh.compatible b 0 (rs act) = true :=
+    CaptureFresh.compatible_of_reads (fun _ _ _ => rfl) (consistent act)
+  refine ⟨v, fun _ _ hit => CaptureFresh.formed comp (fun _ => none) (fun _ => 0) hit, ?_⟩
+  intro t st g found member same fn j c a point prog settled
+  have one : st ∈ [({ id := [], frames := [frame R.code] } : Strand P)] := List.mem_of_find?_eq_some found
+  obtain rfl := List.mem_singleton.mp one
+  have entry : g = (frame R.code : Frame P) := List.mem_singleton.mp
+    (show g ∈ [frame R.code] from member)
+  subst g
+  rw [plain] at same
+  subst act
+  have atStart : R.nodeOf.stateNode (frame R.code : Frame P).point = some (0, 0) := by
+    change R.nodeOf.stateNode (Code.entry R.code) = _
+    unfold NodeMap.stateNode
+    rw [real.point]
+    rfl
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans atStart))
+  have sameBody := Option.some.inj (prog.symm.trans body)
+  subst c
+  obtain ⟨base, first, hb, state, paths⟩ := initial_paths real v
+  have eq := Option.some.inj (hb.symm.trans body)
+  subst base
+  have eq := Option.some.inj (state.symm.trans (Realized.stateAt_of (R := R) body settled))
+  subst first
+  exact ⟨_, paths⟩
+
+/-- On every cut the shared assignment supplies the two views, the
+operand equations and all crossed edge judgments. -/
+theorem Chosen.views {n k : Nat} {vs : Nat → ActId → Valuation}
+    (chosen : Chosen own ms ss tracks reads n vs) (start : ms 0 = Machine.start own.code)
+    (le : k ≤ n) (calls : Realization Ty P) (vm : ViewMap)
+    (ownToCall : ∀ pt fn j, own.nodeOf pt = some (fn, j) → calls.site pt = some (vm.name fn, vm.node fn j))
+    (callToOwn : ∀ pt name i, calls.site pt = some (name, i) → ∃ fn j, own.nodeOf pt = some (fn, j))
+    (outside : Machine P → Frame P → Valuation) :
+    let val := valuation ms k (fun i f => vs i f.readAct) outside
+    RunsAgree vm own.nodeOf { calls with val } val ∧
+      (∀ i < k, CapturesKeptOn own.code own.env own.tc own.pr own.prog own.nodeOf val
+        (ms i) (ms (i+1)) (ss i)) ∧
+      ∀ i ≤ k, ∀ f : Frame P, ∀ x z, (x, z) ∈ reads i f.readAct → val (ms i) f (.at x) = z := by
+  have cut := chosen.cut le
+  have run : RunTo own.code own.env ms k := ⟨start, fun i hi => ⟨ss i, (cut.edges i hi).1⟩⟩
+  refine ⟨views_agree own calls vm ownToCall callToOwn ms k (fun i f => vs i f.readAct) outside,
+    cut.captures run outside, ?_⟩
+  intro i hi f x z hit
+  have eq := valuation_at run hi (fun j g => vs j g.readAct) outside
+  exact (congrFun (congrFun eq f) (.at x)).trans ((cut.accounts i hi f.readAct).operands x z hit)
 
 end Kernel.CaptureArrival
