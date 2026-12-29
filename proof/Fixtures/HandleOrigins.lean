@@ -59,19 +59,19 @@ theorem frozen_holds_shared (env : Env) (m : Machine Pt) : ¬ CreationsListHandl
   have bad : (Machine.start received).holdsShared (.owned outside.value) = false :=
     (show (outside.walk outside.value).Perm outside.value.handles ∧
       (Machine.start received).holdsShared (.owned outside.value) = false from h.start 1 outside rfl).2
-  exact Bool.true_ne_false bad
+  exact Bool.false_ne_true bad.symm
 
 /-- A member runs after the launch. The second script writes a new handle.
 Both programs take the very same launch with no arguments or cells. -/
-def launch (copy : Bool) : Script := ⟨[
+def launch (makeHandle : Bool) : Script := ⟨[
   [fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
    fun _ => .finish (.ret [])],
-  [fun a => .write (v a "x") (.owned (if copy then .handle ([], 0) else .unit)) (.finish (.goto (1, 1))),
+  [fun a => .write (v a "x") (.owned (if makeHandle then .handle ([], 0) else .unit)) (.finish (.goto (1, 1))),
    fun _ => .finish (.ret [])],
   [fun _ => .finish (.ret [])]]⟩
 
-def memberRow (copy : Bool) : Option Bool := do
-  let c := launch copy
+def memberRow (makeHandle : Bool) : Option Bool := do
+  let c := launch makeHandle
   let env : Env := { overlap := fun _ _ => true }
   let m ← stepAt c env (Machine.start c) (.strand [])
   guard (m.members.any fun k => k.2.taken)
