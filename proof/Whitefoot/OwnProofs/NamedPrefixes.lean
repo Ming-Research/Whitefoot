@@ -173,13 +173,13 @@ theorem starts (h : NamedRows g ok D C R s t r u)
     | claim _ hd hg hu hp =>
       obtain ⟨old, get, rfl⟩ := getBack seen hg
       have valid := seen.got h.owned get
-      rw [← hu, same old valid] at hp
       have defined := (seen.defined names
         ({ kind := .write, place := p, claim := true } : Access) _).symm.trans hd
       cases e : update old with
       | none => exact ⟨_, _, _, .claim (by rw [plain]; rfl) defined get e rfl⟩
       | some w =>
-        rw [e] at hp
+        have value := hu.symm.trans ((same old valid).trans (congrArg (Option.map (Held.renamed g)) e))
+        cases value.symm
         obtain ⟨_, did⟩ := h.putBack (v := some w) (fun _ eq => by cases eq; exact good old w valid e) hp
         exact ⟨_, _, _, .claim (by rw [plain]; rfl) defined get e did⟩
 
