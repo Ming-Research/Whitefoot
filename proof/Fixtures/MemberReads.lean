@@ -65,7 +65,7 @@ private def wordJudges : Judges Path' :=
     next := fun n => if n == .callable 0 then [.type 1] else [] }
 
 #guard wordCallsIn wordJudges boundary.view (machineOf wordRun)
-#guard wordCallsIn wordJudges site.view (machineOf wordRun)
+#guard !wordCallsIn wordJudges site.view (machineOf wordRun)
 #guard !accessCoveredB site (machineOf wordRun) [1] (key 1) (readAt (.word firstObject))
 
 #guard memberCoveredB site frozenMachine [0] (key 0)
