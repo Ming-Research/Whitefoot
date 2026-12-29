@@ -281,6 +281,22 @@ def Loc.positionReads (tc : TypeCells Ty) : Loc Ty → List (Loc Ty)
     ((positionSteps tc a.steps).map fun s => .path { a with steps := s }) ++
       (positionSteps tc suf).map fun s => .cover a t s crossed
 
+/-- Prefixes at which explicit content steps read handles, in traversal order.
+The index identifies the occurrence even when two handles name one object. -/
+def handleSteps (s : List (StepR Ty)) : List (List (StepR Ty)) :=
+  (List.range s.length).filterMap fun i =>
+    match s[i]? with
+    | some .content => some (s.take i)
+    | _ => none
+
+/-- The anchor and the suffix of a cover have their own starting points.
+The hidden tail contributes no explicit step of its own. -/
+def Loc.handleReads : Loc Ty → List (Loc Ty)
+  | .path p => (handleSteps p.steps).map fun s => .path { p with steps := s }
+  | .cover a t suf crossed =>
+    ((handleSteps a.steps).map fun s => .path { a with steps := s }) ++
+      (handleSteps suf).map fun s => .cover a t s crossed
+
 /-- Whether a step names a measure: a storage's descriptor word. -/
 def StepR.isMeasure : StepR Ty → Bool
   | .measure _ => true

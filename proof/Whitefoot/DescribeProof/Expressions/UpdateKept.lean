@@ -202,7 +202,8 @@ theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targ
       rw [eq] at targets
       refine (ov_place_frozen sibs ?_).trans frozen
       rwa [show sel.places = ts by cases sel <;> exact Option.some.inj targets]
-    · cases held <;> simp only [Held.base, reduceCtorEq, Option.some.injEq] at eq
+    · change held.base = some base at eq
+      cases held <;> simp only [Held.base, reduceCtorEq, Option.some.injEq] at eq
       subst base
       exact inside
   obtain ⟨old, ks, kept, _, selected, _⟩ := RowShares.holder_selected good mem hw

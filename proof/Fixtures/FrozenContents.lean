@@ -144,6 +144,15 @@ private def declared : Root → Option String
 private def via (x : String) : RPlace String := ⟨.binding x, [.content, .field 0, .content]⟩
 private def cursor : Loc String := .cover (wholeOf "f") (0, "r") [] { content := true }
 
+-- Each explicit crossing reads its own prefix. A shortened cursor does
+-- not reread the handle hidden by its target.
+#guard (Loc.path (via "f")).handleReads ==
+  [.path (wholeOf "f"), .path ((via "f").take 2)]
+#guard cursor.handleReads.isEmpty
+#guard (cursor.extend [.field 0, .content]).handleReads == [cursor.extend [.field 0]]
+#guard (Loc.cover (via "f") (0, "r") [.content] { content := true }).handleReads ==
+  [.path (wholeOf "f"), .path ((via "f").take 2), .cover (via "f") (0, "r") [] { content := true }]
+
 #guard judge cells (fun _ => false) (via "f") (via "g") == .disjoint
 #guard [via "f", via "g"].all fun p =>
   (concretize cells Sym.own store act p).any fun z => z.places == [byte child]

@@ -135,8 +135,8 @@ theorem holder_roots (S : CutRow.Standing d pre) {g : Holder Ty} (mem : g ∈ (d
       ((RowKept.root_known k).symm.trans here))
     rcases List.mem_append.mp mem with target | key
     · exact .inl ⟨l, target, atRoot⟩
-    obtain ⟨dep, mem, rfl⟩ := List.mem_map.mp key
-    exact .inr ⟨dep, mem, atRoot⟩
+    obtain ⟨dep, hdep, rfl⟩ := List.mem_map.mp key
+    exact .inr ⟨dep, hdep, atRoot⟩
 
 /-! ## The state after some operands -/
 
