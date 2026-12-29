@@ -142,6 +142,52 @@ theorem keptSince (before : RowPrefix r start initial row s pre)
         omega
       rw [(RowPrefix.same_cut default before (path.step move) eq).1]
 
+/-- Compare a later cut with the cut immediately following this access. -/
+private theorem afterAccess (before : RowPrefix r start initial row s pre)
+    (edit : RowAdvance r row s a added next t)
+    (later : RowPrefix r start initial rest u events)
+    (lt : (RowEvent.accesses pre).length < (RowEvent.accesses events).length) (q : Place)
+    (apart : ∀ b ∈ (RowEvent.accesses events).drop ((RowEvent.accesses pre).length + 1),
+      b.writes = true → b.place.overlaps q = false) : u.get? q = t.get? q := by
+  have count : (RowEvent.accesses (pre ++ added)).length = (RowEvent.accesses pre).length + 1 := by
+    rw [RowEvent.accesses_append, edit.one_access, List.length_append, List.length_singleton]
+  exact keptSince (before.step edit) later (by rw [count]; exact lt) q (by rw [count]; exact apart)
+
+theorem afterConsume {p : Place} {k : Held → Row SourcePt} {mark : Bool}
+    (before : RowPrefix r start initial (.consume p k mark) s pre)
+    (edit : RowAdvance r (.consume p k mark) s a added next t)
+    (later : RowPrefix r start initial rest u events)
+    (lt : (RowEvent.accesses pre).length < (RowEvent.accesses events).length)
+    (apart : ∀ b ∈ (RowEvent.accesses events).drop ((RowEvent.accesses pre).length + 1),
+      b.writes = true → b.place.overlaps a.place = false) :
+    ∃ old, s.get? a.place = some old ∧ next = k old ∧
+      added = [.access a (if mark then some old else none)] ∧ u.get? a.place = none := by
+  rw [afterAccess before edit later lt _ apart]
+  cases edit with
+  | consume _ _ get put => exact ⟨_, get, rfl, rfl, StateProof.get?_put_self put⟩
+
+theorem afterClaim {p : Place} {k : Held → Row SourcePt} {update : Held → Option Held}
+    (before : RowPrefix r start initial (.claim p update k) s pre)
+    (edit : RowAdvance r (.claim p update k) s a added next t)
+    (later : RowPrefix r start initial rest u events)
+    (lt : (RowEvent.accesses pre).length < (RowEvent.accesses events).length)
+    (apart : ∀ b ∈ (RowEvent.accesses events).drop ((RowEvent.accesses pre).length + 1),
+      b.writes = true → b.place.overlaps a.place = false) :
+    ∃ old, s.get? a.place = some old ∧ next = k old ∧ added = [.access a (update old)] ∧
+      u.get? a.place = some ((update old).getD old) := by
+  rw [afterAccess before edit later lt _ apart]
+  cases edit with
+  | @claim _ _ _ _ _ old value _ _ _ get changeValue put =>
+    refine ⟨old, get, rfl, ?_⟩
+    rw [changeValue]
+    refine ⟨rfl, ?_⟩
+    cases value with
+    | none => cases Option.some.inj put; exact get
+    | some v => exact StateProof.get?_put_self put
+
+#print axioms afterConsume
+#print axioms afterClaim
+
 /-- All descendants come from the installed value until another edit
 overlaps the particular descendant being read. -/
 theorem afterPut (before : RowPrefix r start initial row s pre)
@@ -151,9 +197,7 @@ theorem afterPut (before : RowPrefix r start initial row s pre)
     (apart : ∀ b ∈ (RowEvent.accesses events).drop ((RowEvent.accesses pre).length + 1),
       b.writes = true → b.place.overlaps ⟨a.place.root, a.place.path ++ d⟩ = false) :
     u.get? ⟨a.place.root, a.place.path ++ d⟩ = StorePut.descend v d := by
-  have count : (RowEvent.accesses (pre ++ added)).length = (RowEvent.accesses pre).length + 1 := by
-    rw [RowEvent.accesses_append, edit.one_access, List.length_append, List.length_singleton]
-  rw [keptSince (before.step edit) later (by rw [count]; exact lt) _ (by rw [count]; exact apart),
+  rw [afterAccess before edit later lt _ apart,
     StorePut.get?_append, StateProof.get?_put_self put]
 
 theorem afterWrite {p : Place} {v : Held}
