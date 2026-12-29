@@ -114,36 +114,36 @@ theorem supplied_typed (laws : StateLaws σ) (counts : CountsFit σ) {done : Lis
   obtain ⟨act, mem, result⟩ := supplied
   obtain ⟨pre, rest, rfl⟩ := List.append_of_mem mem
   obtain ⟨c, mid, left, right⟩ := taken_split pre taken
-  cases right with
-  | cons _ _ _ _ d _ _ _ prepare tail =>
-    rw [actsFormed_append, Bool.and_eq_true, State.actsFormed, Bool.and_eq_true] at formed
-    rw [State.applyAll_append, show (st.applyAll pre).applyAll (act :: rest) =
-      ((st.applyAll pre).perform act).applyAll rest from rfl] at covers read value ⊢
-    have wf := acts_wellFormed laws well formed.1
-    obtain ⟨ext, next⟩ := (transfersExtend σ (fun _ _ => false) laws).2.1 _ _ wf formed.2.1
-    obtain ⟨w, from_, _, past⟩ := earlier laws tail next formed.2.2 held covers
-    obtain ⟨_, ty, node⟩ := producer laws (wellFormed_iff.1 wf) formed.2.1 result
-    let s := st.applyAll pre
-    let t := s.perform act
-    let x := t.canon i
-    have atX : t.tyOf x = some ty := node
-    have kept := RootTypes.keeps_acts laws (wellFormed_iff.1 next) formed.2.2
-    have canon := kept.names.canon (RootTypes.known_of_ty node)
-    have isVal : t.readsVal i = true := by
-      obtain ⟨n, found, _⟩ := node?_of_tyOf atX
-      rw [State.readsVal, canon, State.isVal, kept.nodes _ _ found] at read
-      rw [State.readsVal, State.isVal, found]
-      exact read
-    intro h kind content type
-    rw [canon, ← past.value (has_of_tyOf atX)] at content
-    rw [canon, kept.nodes.tyOf ty atX] at type
-    cases type
-    cases old : s.has x with
-    | false => exact fresh_result result from_ next isVal old h ty content atX
-    | true =>
-      rcases reused_producer (v := w) laws counts wf formed.2.1 result next old with readKind | measured
-      · obtain ⟨u, batch, _, _, _, took, _, output⟩ := from_
-        exact read_typed result readKind took h ty ((output _ isVal).trans content) atX
-      · exact measured h ty content atX
+  obtain ⟨d, _, fromAct, tail⟩ := taken_cons right
+  rw [actsFormed_append, Bool.and_eq_true, State.actsFormed, Bool.and_eq_true] at formed
+  rw [State.applyAll_append, show (st.applyAll pre).applyAll (act :: rest) =
+    ((st.applyAll pre).perform act).applyAll rest from rfl] at covers read value ⊢
+  have wf := acts_wellFormed laws well formed.1
+  obtain ⟨ext, next⟩ := (transfersExtend σ (fun _ _ => false) laws).2.1 _ _ wf formed.2.1
+  obtain ⟨w, admitted, _, past⟩ := earlier laws tail next formed.2.2 held covers
+  have from_ := fromAct w admitted
+  obtain ⟨_, ty, node⟩ := producer laws (wellFormed_iff.1 wf) formed.2.1 result
+  let s := st.applyAll pre
+  let t := s.perform act
+  let x := t.canon i
+  have atX : t.tyOf x = some ty := node
+  have kept := RootTypes.keeps_acts laws (wellFormed_iff.1 next) formed.2.2
+  have canon := kept.names.canon (RootTypes.known_of_ty node)
+  have isVal : t.readsVal i = true := by
+    obtain ⟨n, found, _⟩ := node?_of_tyOf atX
+    rw [State.readsVal, canon, State.isVal, kept.nodes _ _ found] at read
+    rw [State.readsVal, State.isVal, found]
+    exact read
+  intro h kind content type
+  rw [canon, ← past.value (has_of_tyOf atX)] at content
+  rw [canon, kept.nodes.tyOf ty atX] at type
+  cases type
+  cases old : s.has x with
+  | false => exact fresh_result result from_ next isVal old h ty content atX
+  | true =>
+    rcases reused_producer (v := w) laws counts wf formed.2.1 result next old with readKind | measured
+    · obtain ⟨u, batch, _, _, _, took, _, output⟩ := from_
+      exact read_typed result readKind took h ty ((output _ isVal).trans content) atX
+    · exact measured h ty content atX
 
 end Kernel.LedAlike
