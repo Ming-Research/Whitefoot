@@ -139,7 +139,7 @@ theorem closeControl {ob : Obj} {x : String} {next : P} {rest : List (Frame P)}
       rw [HandleCounts.endHandle_shape (by rw [HeldLive.obj?_emit]; exact obj) pos] at done
       cases done
       simp only [HandleCounts.lifeOf, kind, beq_self_eq_true, ↓reduceIte]
-      refine ⟨FrameStep.strand?_setStrand_self _ rfl ?_, ?_, ?_, pos, ?_, ?_⟩
+      refine ⟨FrameStep.strand?_setStrand_self (y := st) _ rfl ?_, ?_, ?_, pos, ?_, ?_⟩
       · simp only [Machine.strand?, Machine.emit_strands, Machine.setObj]
         exact found
       · simp only [installedStore, Machine.emit_store, Machine.setObj]

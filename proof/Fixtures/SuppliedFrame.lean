@@ -75,12 +75,12 @@ theorem carries {tc : TypeCells Ty} {s t : Store} {tr tr' : History} {b : Body T
     (∀ z ∈ a.holders, z.invalid = none → ∀ x, s.root? (.binding act z.name) = some x →
       [Place.binding act dest].all (fun d => !x.selectsInside d) = true) := by
   simp only [check, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, List.isEmpty_iff,
-    bne_iff_ne, List.contains_iff] at ok
+    bne_iff_ne, List.contains_iff_mem] at ok
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨roots, acts⟩, wf⟩, ranges⟩, nd⟩, row⟩, ne⟩, live⟩, own⟩, typed⟩,
     fit⟩, resolved⟩, names⟩, held⟩, quiet⟩ := ok
   have changed : s.setRoot (.binding act w) (t.root? (.binding act w)) = t := sameStore roots acts
   have chain : Chain (limits act w) tc (types b act) s t := by
-    refine .step .refl (p := Place.binding act w) ⟨.inr ⟨_, ?_⟩, wf, ?_, ?_, ?_, ?_, .inl rfl⟩
+    refine .step .refl (p := Place.binding act w) ⟨.inr ⟨t.root? (.binding act w), ?_⟩, wf, ?_, ?_, ?_, ?_, .inl rfl⟩
     · exact congrArg some changed
     · intro c; simp [Place.binding]
     · rintro _ ⟨x, rfl⟩ r _ lt

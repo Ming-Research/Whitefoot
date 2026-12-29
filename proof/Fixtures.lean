@@ -396,6 +396,7 @@ import Fixtures.SuppliedCallEnds
 import Fixtures.SuppliedCallStates
 import Fixtures.SuppliedCallTesting
 import Fixtures.CalleeNames
+import Fixtures.SuppliedFrame
 import Fixtures.SuppliedWaiting
 import Fixtures.SuppliedCreation
 import Fixtures.DescribeCounterexamples
