@@ -24,7 +24,7 @@ theorem Supports.append (h : Supports c M ls) (hw : Supports c M w) : Supports c
 theorem supports_sub (h : ls ⊆ M) : Supports c M ls := fun _ hl => .mem (h hl)
 
 theorem Safe.of_mem (hm : w ∈ cs) (hs : Supports c M w) : Safe c M cs := by
-  refine ⟨fun h => by rw [h] at hm; cases hm, ?_⟩
+  refine ⟨(fun h => by rw [h] at hm; cases hm), ?_⟩
   intro v he
   rw [he] at hm
   rwa [← List.mem_singleton.mp hm]
@@ -83,7 +83,7 @@ theorem Trials.shared (t : Trials c M ls low low') (hi : cs ∈ c.items M)
   apply Fewer.filter
   intro w
   by_cases hw : w ∈ cs
-  · simp only [p, if_pos hw]
+  · simp only [p, hw, ↓reduceIte]
     exact not_mono (t.lift w w (hg w hw) (supports_sub (fun _ h => List.mem_append_right _ h)))
   · simp [p, hw]
 
@@ -101,7 +101,7 @@ private theorem corresponding {e g : Affine} (h : Corresponds c M e g)
 private theorem binary (t : Trials c M ls low low') {a b g h : Affine}
     (ha : Corresponds c M a g) (hb : Corresponds c M b h)
     (hg : Lit.le g ∈ c.gains) (hh : Lit.le h ∈ c.gains)
-    (hs : Safe c M (leaves low' M [[.le g], [.le h]]))
+    (hs : leaves low' M [[.le g], [.le h]] ≠ [])
     (hk : ∀ w, leaves low' M [[.le g], [.le h]] = [w] → w ⊆ M) :
     Safe c M (leaves low ls [[.le a], [.le b]]) := by
   have one : ∀ u v, Corresponds c M u v → Lit.le v ∈ c.gains →
@@ -121,7 +121,7 @@ private theorem binary (t : Trials c M ls low low') {a b g h : Affine}
   · have hm := hk [.le h] (by simp [leaves, h1, h2])
     exact Safe.of_mem (w := [.le b]) (by simp [leaves, one _ _ hb hh h2])
       (corresponding hb (fun _ m => m) (hm List.mem_cons_self))
-  · exact (hs.1 (by simp [leaves, h1, h2])).elim
+  · exact (hs (by simp [leaves, h1, h2])).elim
 
 theorem Trials.literal (t : Trials c M ls low low') {l : Lit} (hl : Backed c M l)
     (hc : litCases l = some cs) : Safe c M (leaves low ls cs) := by
@@ -146,9 +146,9 @@ theorem Trials.literal (t : Trials c M ls low low') {l : Lit} (hl : Backed c M l
     let ds := sides (.ne g)
     have hi : ds ∈ c.items M := List.mem_append_right _ (List.mem_filterMap.mpr ⟨_, hg, rfl⟩)
     have ho := t.supply.lits _ (t.gains hg) ds rfl
-    have hs := t.shared hi ho
     have hh := t.settled.keeps (src := .trial ds)
       (List.mem_append_right _ (List.mem_map.mpr ⟨ds, hi, rfl⟩))
+    have hs : leaves low' M ds ≠ [] := hh.1
     have hk : ∀ w, leaves low' M ds = [w] → w ⊆ M := by
       intro w hw l hl
       have hm : w ∈ leaves low' M ds := by rw [hw]; exact List.mem_cons_self
@@ -180,6 +180,6 @@ theorem Trials.literal (t : Trials c M ls low low') {l : Lit} (hl : Backed c M l
         intro u
         rw [apply_eval_sub, apply_add, h m hm, apply_eval_sub, Sol.eval_apply s 0, SolveProof.eval_zero]
         omega
-      · exact ⟨by rw [rev]; simpa using hs.1, fun w hw => supports_sub (kr w hw)⟩
+      · rw [rev]; simpa using hs
 
 end Kernel.Der.Parts

@@ -1163,6 +1163,7 @@ import Whitefoot.DerivationProof.PartTheory
 import Whitefoot.DerivationProof.PartPairs
 import Whitefoot.DerivationProof.PartGains
 import Whitefoot.DerivationProof.PartTrials
+import Whitefoot.DerivationProof.PartSettle
 import Whitefoot.DerivationProof.Parts
 import Whitefoot.DerivationProof.Evaluate
 import Whitefoot.ObligationProblem.TheoryProof
