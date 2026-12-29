@@ -1020,7 +1020,9 @@ The Lean proof that a live reference selects one target takes as a premise that 
 - rejected: an agent proposed that each write a step takes assert that it keeps every such way; the architect rejected it for the owner, because two other proofs would owe it, and the assertion does not say which references are live.
 
 ### decision lean-a-replaced-part-keeps-the-type
-The Lean model's type laws include that a value with a part replaced by a value of the part's type keeps its type, which each setting proves of its own types.
+In Lean, replacing an occupied part reached through fields, variant payloads or physical slots by a value of its type preserves the enclosing type.
+- replaced: limiting replacement to parts reached by a walk using logical indices was on main; the architect changed it for the owner, because a write through another parameter can identify a physical slot without giving its index.
+- rejected: an agent proposed a second law giving every occupied slot a logical index; the architect rejected it for the owner, because each setting would owe another proof and every use at a ring slot would have to recover the index first.
 - rejected: an agent proposed saying the type only of the parts a function's row observes; the architect rejected it for the owner, because an invariant's read needs the whole value typed.
 - rejected: an agent proposed saying it only at the points used today; the architect rejected it for the owner, because a later use at another point would have no ground.
 
@@ -1036,6 +1038,10 @@ The Lean model's formation of a loop header judges that each further iteration k
 ### decision lean-header-formation-judges-that-its-summaries-cover
 For each summarized reference, the Lean model checks at loop header formation that the summary covers every target and location from every input.
 - rejected: an agent proposed proving that the earlier pass covers every target of the final pass throughout symbolic execution; the architect rejected it for the owner, because the proof would follow every operation through both passes and the header can check coverage directly.
+
+### decision lean-joins-and-edge-acts-are-checked-at-formation
+The Lean model's formation checks that a join's inputs have the same roots, a loop is entered with no unmerged whole write, and an edge has only acts a function's own code makes.
+- rejected: an agent proposed proving these of the generated code; the architect rejected it for the owner, because the proofs that use these facts then owe nothing for them, at the cost that the model may refuse more programs.
 
 ### decision lean-an-iteration-keeps-the-places-of-the-headers-roots
 L8's comparison of two arrivals at a loop's header asks the same place only of the roots the header's state has and of the counter.
