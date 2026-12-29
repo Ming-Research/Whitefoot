@@ -18,12 +18,12 @@ namespace ExitHistory
 
 open ExitFacts
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
   {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
 
 theorem callerRecords {g : Frame P} {callers : List (Frame P)} {store : Store}
     {es : List RowEvent} {ends : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (reach : R.Reached m) (run : R.Running m s st f)
     (frames : st.frames = f :: callers) (mem : g ∈ callers)
     (res : R.result m st f = .ok store es (.scopeExit ends rs n)) :
     atFrame R g fun _ a => records store (m.afterRow s store es).trace g.act a
@@ -31,12 +31,12 @@ theorem callerRecords {g : Frame P} {callers : List (Frame P)} {store : Store}
   have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some run.2.2.1)
   rw [frames] at order
   have older := ((List.pairwise_cons.mp order).1 g mem).2
-  have apart : ∀ r, accessible g.act r → r ∉ ends.map (Root.binding f.act) := by
+  have apart : ∀ r, accessible R.order g.act r → r ∉ ends.map (Root.binding f.act) := by
     intro r acc hr
     obtain ⟨x, _, rfl⟩ := List.mem_map.mp hr
-    exact (Nat.not_le_of_lt older) acc.2
+    exact (Nat.not_le_of_lt older) acc.le
   intro _ _ _ _ _ _ _ holder _ _
-  refine ⟨apart _ ⟨rfl, Nat.le_refl _⟩, ?_⟩
+  refine ⟨apart _ accessible.self, ?_⟩
   intro v ts hv ht
   have selected := StackOrder.targetsAfterRow reach run res hv ht
   exact ⟨recordedAfter reach run res _ _ _ hv ht,
