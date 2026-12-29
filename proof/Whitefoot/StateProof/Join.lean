@@ -404,7 +404,7 @@ theorem measure_placed {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : 
       unfold State.tyOf
       rw [node?_of_sub (fun _ h => hS.nodes.subset h) (wf_parts hP.jwf).1 hn]
       rfl
-    rw [← hname] at hty' h
+    rw [← hname] at hty'
     rw [h1] at hty'
     rw [← Option.some.inj hty'] at h
     have hmade := hsp.made n.ty (by rw [← hname]; exact h1)
@@ -420,7 +420,9 @@ theorem measure_placed {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : 
         simp only [nodeContent, contentValue_of hc, hJt, hz, Option.map_some]
       rw [h2, evalNode_val rfl, h3]
       exact filter_some_of hrange
-    rw [termOf_within hP.jwf hT (hsp.sub n hn)] at h
+    have term := termOf_within hP.jwf hT (hsp.sub n hn)
+    rw [hname] at term
+    rw [term, ← hname] at h
     exact Or.inr (measure_facts_true hP.laws hP.jwf a hnJ hk hJt hmJ (by rw [hcm]; rfl) h)
 
 /-! ### The facts of the bounded places -/
