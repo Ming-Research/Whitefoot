@@ -1184,9 +1184,9 @@ theorem savedFailureUntilJoinReturnRow {f : Frame P} {fs : List (Frame P)} {name
     (values : StartArgsAreValues c) (rows : ∀ u, Reaches c env (Machine.start c) u → RowsStayLocalIn c env u)
     (path : Confluence.Path (stepAt c env) m sources n) :
     (ResultUntouched c env m sources n q ∧ n.store.get? q = some (.owned v)) ∨
-      ∃ pre post ready after, sources = pre ++ .strand s :: post ∧
+      ∃ pre post ready after y, sources = pre ++ .strand s :: post ∧
         Confluence.Path (stepAt c env) m pre ready ∧ ResultUntouched c env m pre ready q ∧
-        ready.store.get? q = some (.owned v) ∧ AtSink s x f next ready ∧
+        ready.store.get? q = some (.owned v) ∧ RunningFrame c env ready s y { f with point := next } ∧
         stepAt c env ready (.strand s) = some after ∧ Confluence.Path (stepAt c env) after post n := by
   let waitingOnly : Machine P → StepSource → Machine P → Prop := fun _ src _ => src ≠ .strand s
   rcases returnPathOrFirst (holds := waitingOnly) path with
@@ -1205,11 +1205,22 @@ theorem savedFailureUntilJoinReturnRow {f : Frame P} {fs : List (Frame P)} {name
       exact .inl ⟨untouched, held⟩
     · have own : src = .strand s := Classical.byContradiction (fun different => endsCleanup (fun e => (different e).elim))
       subst src
-      refine .inr ⟨waiting ++ .strand s :: before, post, ready, after, ?_, path_then wait join toReady, ?_⟩
-      · simp [labels, laterLabels, List.append_assoc]
-      · obtain ⟨untouched, held, atReady⟩ := savedFailureThroughJoinCompletion root reach here frames empty mode children
-          stored values rows wait other join toReady all
-        exact ⟨untouched, held, atReady, row, suffix⟩
+      have prior := path_then wait join toReady
+      obtain ⟨untouched, held, y, yHere, yMode, _, yFrames, _⟩ :=
+        savedFailureThroughJoinCompletion root reach here frames empty mode children stored values rows wait other join toReady all
+      have yEmpty : y.pending = [] := by
+        cases hp : y.pending with
+        | nil => rfl
+        | cons job rest =>
+          exfalso
+          apply endsCleanup
+          intro _
+          simp [yHere, hp]
+      have readyReach := reach.trans (reaches_iff_path.mpr ⟨_, prior⟩)
+      obtain ⟨_, _, raw⟩ := stepBy_next (row : stepBy c env ready s = some after)
+      exact .inr ⟨waiting ++ .strand s :: before, post, ready, after, y,
+        by simp [labels, laterLabels, List.append_assoc], prior, untouched, held,
+        ⟨readyReach, (stepStrand_next_shape raw).1, yHere, yEmpty, yMode, _, yFrames⟩, row, suffix⟩
 
 #print axioms savedFailureUntilJoinReturnRow
 
