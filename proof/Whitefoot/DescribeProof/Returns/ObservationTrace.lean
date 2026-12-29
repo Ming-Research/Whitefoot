@@ -42,9 +42,7 @@ def EarlierTargets (R : Reader) (src : SourceProgram) (s : StrandId) (act : ActI
       R.CallEnded src s act history point q arrival a1 args a2 →
       ∀ pre post info st, SymCode.into (R.symbolic src) q = .continuation point pre info post →
       R.stateAt src point = some st → ActsTaken (R.setting src) st pre arrival a1 earlier args →
-      ∀ params result v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
-      CallReturned (R.setting src) (st.applyAll pre) info v a1 a2 params result →
-      ReturnArgs (R.setting src) (st.applyAll pre) info v params →
+      ∀ v, args v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
       TargetsBelow body.row (st.applyAll pre) info v a1
 
 end Kernel.ReferentVersions

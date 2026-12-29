@@ -75,7 +75,7 @@ theorem shown_of_targets (h : DescribePremises w permits src env start received)
         apply WriteSource.entry_place hw cat
         rw [named, saved, heldRowPlaces_ref]
         exact List.mem_cons_self
-      exact types.mutableRoot _ write
+      exact types.mutableRoot (base.below writer.path.below) write
     refine .inr (.inr ⟨base, ks, pre, j, rfl, auxPath, ⟨⟨d.parameter, t, ⟨ks, saved⟩, decl,
       ⟨writer, hw, named, cat⟩, fixed, below, ?_, ⟨e, member, i, measured, f, hf, different, y, under, hit⟩,
       slot, len⟩⟩⟩)

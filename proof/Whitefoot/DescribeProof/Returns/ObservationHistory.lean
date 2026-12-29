@@ -141,7 +141,7 @@ theorem traced_auxiliary (h : DescribePremises w permits src env start received)
           intro u hu raw
           obtain ⟨completed, values⟩ := ret u hu raw
           exact ⟨completed, values, targets _ _ _ _ sub earlier before _ _ _ _ ended pre post info st into at_
-            taken params result u hu raw completed values⟩)
+            taken u hu raw⟩)
       have wf := acts_wellFormed h.laws next.wf.wellFormed formed.2
       have raw := covers_down h.laws wf cover
       have final := physical_prefix (rest := []) h row next types' hg before
