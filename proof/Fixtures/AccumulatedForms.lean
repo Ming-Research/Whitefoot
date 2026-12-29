@@ -270,10 +270,10 @@ def siteAt (src : Source) (fn : String) (first : SPos) (run : Bool) : Option Sou
 /-- The read and write of `s` straddle the write of `t`, so sharing either
 cell's origins with the other changes at least one answer [PAR-4]. -/
 private def twoCellCopies (before : Bool) : Source :=
-  let copy := "    let copiedT = t;"
+  let copy := "    let copied_t = t;"
   let update := "    set t = t +wrap 1_u64;"
   mainOf (["  let s = 10_u64;", "  let t = 1_u64;"] ++ times 2
-    (["    let copiedS = s;"] ++ (if before then [copy, update] else [update, copy]) ++
+    (["    let copied_s = s;"] ++ (if before then [copy, update] else [update, copy]) ++
       ["    set s = s +wrap 1_u64;"]))
 
 private def twoCellReads (before : Bool) : Option (Bool × Bool) := do
