@@ -102,6 +102,41 @@ theorem comparison_rebind (sig : EntrySig σ) (root : RootEntry σ.toRelSetting 
   simp only [Function.comp_def]
   cases params.find? (fun e => e.name == d.parameter) <;> rfl
 
+private theorem fold_preserves_known {α : Type} {xs : List α} {step : State σ → α → State σ}
+    (init : State σ) (same : ∀ st x, x ∈ xs → (step st x).known = st.known) :
+    (xs.foldl step init).known = init.known := by
+  induction xs generalizing init with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.foldl_cons, ih _ (fun st y hy => same st y (List.mem_cons_of_mem _ hy))]
+    exact same init x List.mem_cons_self
+
+/-- WAIT-3 excludes even a saved reference in the vector passed by a start.
+Thus a signature whose reference parameters are bound by this vector
+contributes no regions, in any store and under any fresh activation. -/
+theorem comparison_started {sig : EntrySig σ} {code : SiteCode} {pt entry next : SourcePt}
+    {act : ActId} {reach : StrandReach} {events : List RowEvent} {args : List (String × Held)}
+    {dest : Option Place} {walk : Option (Owned → List ObjId)}
+    (ran : execRow reach (Code.rowAt code pt act) s [] = .ok t events (.start entry args dest next walk))
+    (bound : ∀ x ty, (x, ty, true) ∈ sig.params → ∃ h, (x, h) ∈ args ∧ h.targets.isSome = true)
+    (a : ArrivalAt σ) : comparedApart σ sig a.entry (entryFrame σ sig a).roots = true := by
+  have empty : (entryRoots σ sig).known = [] := by
+    unfold entryRoots
+    refine (fold_preserves_known _ ?_).trans rfl
+    rintro st ⟨x, ty, ref⟩ mem
+    cases ref with
+    | false => rfl
+    | true =>
+      obtain ⟨h, given, targets⟩ := bound x ty mem
+      obtain ⟨v, owned⟩ := siteCode_startArgsAreValues code pt act reach s t events entry args dest next walk ran _ given
+      have eq : h = .owned v := owned
+      rw [eq] at targets
+      cases targets
+  unfold comparedApart comparisonParts
+  dsimp only
+  rw [empty]
+  rfl
+
 /-- The root of the binding an activation reads the parameter from at its entry. -/
 def installed (a : ArrivalAt σ) (e : RootEntry σ.toRelSetting) : Root :=
   ((a.place e.name).map Place.root).getD e.root

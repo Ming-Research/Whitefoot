@@ -187,6 +187,31 @@ def enteredWith (p : Prog) (l : Linked) (m : Machine SourcePt) (f : Frame Source
     (m.store.get? (.binding f.act x)).map fun held =>
       ({ name := x, root := .binding f.act x, held, ty } : RootEntry p.setting.toRelSetting)).getD []
 
+/-- Match the actual launch vector with the new activation before
+testing its empty comparison. Changing just the supplied binding
+cannot be detected by an empty list of reference parts. -/
+private def closeEntry (redirect : Bool) : Option Bool := do
+  let p ← forms.find? (·.what == "a started close")
+  let l ← p.linked
+  let d ← p.declared l.src "shared_close#1"
+  let sig := d.sig "shared_close#1"
+  let ms := p.run l
+  let args ← ms.findSome? fun m => (readyOf m).findSome? fun (s, f) =>
+    match rowOf l m s f with
+    | some (.ok _ _ (.start pt args ..)) => if pointOf pt == suppliedPt 1 then some args else none
+    | _ => none
+  let ((m, s, f), _) ← (definitionRuns l ms 1).head?
+  let a := arrivalRead p.setting ValidityDigest.ofTrace referentBinding none s f m
+  let roots := (entryFrame p.setting sig a).roots
+  let [("shared", .owned (.handle obj))] := args | none
+  guard (!s.isEmpty && sig.params.length == 1 && sig.params.all fun q => !q.2.2)
+  let expected := Held.owned (.handle (if redirect then (obj.1, obj.2 + 1) else obj))
+  return (roots.map fun e => (e.name, e.held)) == [("shared", expected)] &&
+    (entryRoots p.setting sig).known.isEmpty && comparedApart p.setting sig a.entry roots
+
+#guard closeEntry false == some true
+#guard closeEntry true == some false
+
 /-- The library case of `EntryComparedApart` on the linked machine. Even
 with two empty windows, `append` writes both lengths. Both bindings of
 each reference must agree, including in the control that aliases them. -/
