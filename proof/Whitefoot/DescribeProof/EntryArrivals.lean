@@ -150,6 +150,24 @@ section Source
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart}
   {received : entryStart.Formed}
 
+/-- The transfer evaluated the arguments before the releases. At readiness
+their bindings and selected contents still agree with that evaluation. -/
+theorem clearing_received {w : Witness R} {permits : HostPermits} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {y : Strand SourcePt} {g : Frame SourcePt}
+    (path : Clearing (R.started src entryStart received) env g m prior y)
+    (h : LandsAt w permits src env entryStart received m)
+    (ex : Execution (R.started src entryStart received) env (m :: prior)) (live : m.ended = none) :
+    ∃ made earlier installed st f callers store events args rel,
+      (installed :: made :: earlier) <:+ (m :: prior) ∧ (made :: earlier) <:+ prior ∧
+      RanRow (R.started src entryStart received) made y.id st f callers store events (.tail g.point args rel) ∧
+      g.dests = f.dests ∧ ¬ FrameStep.Allocated made g.act ∧ Bound installed store g.act args ∧
+      Received m store g.act args := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, sub, before, ran, dests, fresh, bound, _, _, _, _,
+    own, selected, preserved, _⟩ := clearing_bound path h ex
+  exact ⟨_, _, _, _, _, _, _, _, _, _, sub, before, ran, dests, fresh, bound,
+    bound.after_cleanup (ExitHistory.recordedAt (h.suffix ex sub).landed.arrived)
+      (preserved live) own selected⟩
+
 /-- The first arrival of an activation reads its store at its entry, with each
 root where the activation's entry puts it. -/
 theorem first_places {m : Machine SourcePt} {prior : List (Machine SourcePt)}

@@ -54,7 +54,7 @@ theorem ActsKept.goto {x X : Strand P} (h : ActsKept x X) (n : P) : ActsKept x (
 
 /-- The machine binds a replacement before it processes the old
 activation's releases. Even an empty release list leaves a drop [FN-10]. -/
-inductive Replaced (c : C) (m m' : Machine P) : StrandId → Frame P → List Pending → Prop
+inductive Replaced (c : C) (m m' : Machine P) : StrandId → Frame P → List Pending → List ObjId → Prop
   | tail {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
       {events : List RowEvent} {entry : P} {args : List (String × Held)}
       {rel : List (Place × (Owned → List ObjId))}
@@ -64,19 +64,19 @@ inductive Replaced (c : C) (m m' : Machine P) : StrandId → Frame P → List Pe
         refValid m'.trace (.binding (f.origin, (m.counts f.origin).acts) x) = true) :
       Replaced c m m' s
         { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests, origin := f.origin }
-        ((rel.map fun x => (st.reached x.1, x.2)).map (fun x => Pending.release x.1 x.2) ++ [.drop f.act])
+        ((rel.map fun x => (st.reached x.1, x.2)).map (fun x => Pending.release x.1 x.2) ++ [.drop f.act]) st.holding
 
-theorem Replaced.pending {g : Frame P} {ps : List Pending} (h : Replaced c m m' s g ps) : ps ≠ [] := by
+theorem Replaced.pending {g : Frame P} {ps : List Pending} {held : List ObjId} (h : Replaced c m m' s g ps held) : ps ≠ [] := by
   cases h
   simp
 
-theorem Replaced.ran {g : Frame P} {ps : List Pending} (h : Replaced c m m' s g ps) :
+theorem Replaced.ran {g : Frame P} {ps : List Pending} {held : List ObjId} (h : Replaced c m m' s g ps held) :
     ∃ st f callers store events entry args rel, RanRow c m s st f callers store events (.tail entry args rel) := by
   cases h with
   | tail row _ _ => exact ⟨_, _, _, _, _, _, _, _, row⟩
 
-theorem Replaced.stores {n : Machine P} {g : Frame P} {ps : List Pending} (h : Replaced c m m' s g ps)
-    (same : n.store = m'.store) (trace : n.trace = m'.trace) : Replaced c m n s g ps := by
+theorem Replaced.stores {n : Machine P} {g : Frame P} {ps : List Pending} {held : List ObjId} (h : Replaced c m m' s g ps held)
+    (same : n.store = m'.store) (trace : n.trace = m'.trace) : Replaced c m n s g ps held := by
   cases h with
   | tail row stored valid => exact .tail row (same.trans stored) (by rw [trace]; exact valid)
 
@@ -91,7 +91,7 @@ Only a replacement can leave pending work on the new frame's strand. -/
 def FramesFrom (c : C) (m m' : Machine P) (y : Strand P) : Prop :=
   (∃ x ∈ m.strands, ActsKept x y ∧ Frozen x y) ∨
     ∃ g below, y.frames = g :: below ∧ y.completed = false ∧ y.mode = .run ∧
-      ((y.pending = [] ∧ Began c m m' y.id g) ∨ Replaced c m m' y.id g y.pending) ∧
+      ((y.pending = [] ∧ Began c m m' y.id g) ∨ Replaced c m m' y.id g y.pending y.holding) ∧
       ∀ h ∈ below, ∃ x ∈ m.strands, x.id = y.id ∧ x.pending = [] ∧ ∃ k ∈ x.frames, k.act = h.act
 
 theorem from_set {x X : Strand P} (look : m.strand? s = some x) (hs : m'.strands = setL m.strands X)
@@ -421,7 +421,7 @@ inductive Clearing (c : C) [Code C P] (env : Env) (g : Frame P) :
   | installed {m n : Machine P} {prior : List (Machine P)} {y : Strand P} {below : List (Frame P)}
       {src : StepSource} (step : stepAt c env m src = some n)
       (mem : y ∈ n.strands) (top : y.frames = g :: below)
-      (row : Replaced c m n y.id g y.pending) : Clearing c env g n (m :: prior) y
+      (row : Replaced c m n y.id g y.pending y.holding) : Clearing c env g n (m :: prior) y
   | more {m n : Machine P} {prior : List (Machine P)} {x y : Strand P} {src : StepSource}
       (before : Clearing c env g m prior x) (due : x.pending ≠ [])
       (step : stepAt c env m src = some n) (mem : y ∈ n.strands)

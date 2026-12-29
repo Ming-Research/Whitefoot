@@ -104,7 +104,7 @@ theorem Began.fresh {m m' : Machine P} {s : StrandId} {g : Frame P} (h : Began c
 so the installation itself need not be an arrival. -/
 def FromReplacement (c : C) (ms : List (Machine P)) (a : ActId) : Prop :=
   ∃ next made earlier y g, (next :: made :: earlier) <:+ ms ∧
-    y ∈ next.strands ∧ g ∈ y.frames ∧ g.act = a ∧ Replaced c made next y.id g y.pending
+    y ∈ next.strands ∧ g ∈ y.frames ∧ g.act = a ∧ Replaced c made next y.id g y.pending y.holding
 
 /-- A frame comes from the start, a replacement, or an immediately ready
 call or start whose activation has stayed in the stack. -/
@@ -177,9 +177,9 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
   {w : Witness R} {permits : HostPermits}
 
 /-- A replacement starts at a body node, even before it can run. -/
-theorem replacement_node {m n : Machine SourcePt} {s : StrandId} {g : Frame SourcePt} {ps : List Pending}
+theorem replacement_node {m n : Machine SourcePt} {s : StrandId} {g : Frame SourcePt} {ps : List Pending} {held : List ObjId}
     (runs : RunsAt w permits src env entryStart received m)
-    (installed : Replaced (R.started src entryStart received) m n s g ps) :
+    (installed : Replaced (R.started src entryStart received) m n s g ps held) :
     ∃ i, w.nodeOf g.point = some (i, 0) := by
   cases installed with
   | @tail _ _ _ _ _ entry args rel row _ _ =>

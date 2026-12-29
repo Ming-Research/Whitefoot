@@ -357,13 +357,14 @@ theorem row_bound {w : Witness R} {permits : HostPermits} {made : Machine Source
     valid (PlaceFrame.reached h.reaches).1⟩
 
 private theorem replacement_bound {w : Witness R} {permits : HostPermits} {made installed : Machine SourcePt}
-    {s : StrandId} {g : Frame SourcePt} {ps : List Pending}
+    {s : StrandId} {g : Frame SourcePt} {ps : List Pending} {held : List ObjId}
     (runs : RunsAt w permits src env entryStart received made)
-    (replacement : Replaced (R.started src entryStart received) made installed s g ps)
+    (replacement : Replaced (R.started src entryStart received) made installed s g ps held)
     {old : ActId} (initial : ∀ j ∈ ps, EntryRecords.Cleanup old j) :
     ∃ st f callers store events args rel,
       RanRow (R.started src entryStart received) made s st f callers store events (.tail g.point args rel) ∧
-      g.dests = f.dests ∧ ¬ FrameStep.Allocated made g.act ∧ Bound installed store g.act args ∧ f.act = old := by
+      g.dests = f.dests ∧ ¬ FrameStep.Allocated made g.act ∧ Bound installed store g.act args ∧
+      f.act = old ∧ st.holding = held ∧ Pending.drop f.act ∈ ps := by
   have fresh := EntryRecords.transfer_fresh replacement
   cases replacement with
   | @tail _ f _ _ _ entry args rel row stored valid =>
@@ -373,7 +374,8 @@ private theorem replacement_bound {w : Witness R} {permits : HostPermits} {made 
     have bounds := (PlaceFrame.reached runs.reaches).2.2
     have bound := row_bound runs row distinct (fun mem => Nat.lt_irrefl _ (bounds.number _ mem)) stored valid
     exact ⟨_, _, _, _, _, _, _, row, rfl, fresh, bound,
-      initial (.drop f.act) (List.mem_append.mpr (.inr List.mem_cons_self))⟩
+      initial (.drop f.act) (List.mem_append.mpr (.inr List.mem_cons_self)), rfl,
+      List.mem_append.mpr (.inr List.mem_cons_self)⟩
 
 /-- Recover the actual argument row and its immediate binding store from
 the path to first readiness. The suffix includes the installation step so
@@ -391,19 +393,52 @@ theorem clearing_bound {w : Witness R} {permits : HostPermits} {m : Machine Sour
       ConstantsKept.ConstsSame made.store m.store ∧ installed.trace.toList <+: m.trace.toList ∧
       (∀ x, lastBind m.trace (.binding g.act x) = lastBind installed.trace (.binding g.act x)) ∧
       EntryBindings m store g.act args ∧
+      (∀ x, EntryRecords.Survives y.id y.holding f.act (.binding g.act x)) ∧
+      (∀ x v ts, (x, v) ∈ args → v.targets = some ts → ∀ p ∈ ts ++ v.support.places,
+        EntryRecords.Survives y.id y.holding f.act p.root) ∧
       (m.ended = none → EntryRecords.Preserved (EntryRecords.Survives y.id y.holding f.act) installed m) ∧
       (∀ a : ActId, a.1 = y.id → a ≠ f.act → a ≠ g.act → ∀ x,
         m.store.root? (.binding a x) = store.root? (.binding a x)) ∧
       ∀ x v ts, (x, v) ∈ args → v.targets = some ts → ∃ i event,
         installed.trace[i]? = some event ∧ event.kind = .refBind (.binding g.act x) ts v.support ∧
         lastBind m.trace (.binding g.act x) = some (i, ts, v.support) := by
-  obtain ⟨_, _, installed, _, _, sub, before, _, row, _, grows, bindings, id_, _, ne, initial, _, copies, preserved⟩ := EntryRecords.clearing_installation path h ex
-  obtain ⟨_, _, _, _, _, _, _, ran, dests, fresh, bound, outgoing⟩ := replacement_bound (h.earlier ex before) row initial
-  refine ⟨_, _, _, _, _, _, _, _, _, _, sub, before, ran, dests, fresh, bound, ?_, grows, bindings, ?_, ?_, ?_, ?_⟩
+  obtain ⟨made, _, installed, _, _, _, sub, before, _, row, _, grows, bindings, id_, _, ne,
+    initial, witness, heldSame, _, copies, preserved⟩ := EntryRecords.clearing_installation path h ex
+  have runs := h.earlier ex before
+  obtain ⟨st, f, callers, store, events, args, rel, ran, dests, fresh, bound, outgoing, held, drop⟩ :=
+    replacement_bound runs row initial
+  refine ⟨_, _, _, _, _, _, _, _, _, _, sub, before, ran, dests, fresh, bound, ?_, grows, bindings,
+    ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro x
     exact ((reaches_keeps_constants (newest_reached ex)).1 x).trans
       ((reaches_keeps_constants (h.earlier ex before).reaches).1 x).symm
   · exact ⟨fun x => (copies g.act id_ ne x).trans (bound.bindings.roots x), bound.distinct, bound.fresh⟩
+  · exact fun _ => ⟨id_, fun _ eq => ne ((Root.binding.inj eq).1.trans outgoing)⟩
+  · intro x v ts mem targets p hp
+    obtain ⟨z, hz, pending, rest, top⟩ := witness
+    have below := StackOrder.replacedRefs (h.suffix ex sub).landed.arrived hz (a := f.act)
+      (by rw [pending]; exact drop) top (bound.bindings.placed x v mem) targets
+    obtain ⟨live, t, found, _, empty, mode, _, _⟩ := ran.ready
+    have same := Option.some.inj (found.symm.trans ran.found)
+    subst t
+    have run : RunningFrame (R.started src entryStart received) env made y.id st f :=
+      ⟨runs.reaches, live, ran.found, empty, mode, callers, ran.frames⟩
+    have here : f ∈ st.frames := by rw [ran.frames]; exact List.mem_cons_self
+    have fid := (ExitHistory.frame_ids runs.source live (List.mem_of_find?_eq_some ran.found) f here).trans
+      (ReplaySteps.foundId ran.found)
+    have leaves := StateHeld.row_leaves atomicStackHolds runs.source run ran.frames
+      (show (w.realized src env entryStart received).result made st f =
+        .ok store events (.tail g.point args rel) from ran.ran)
+    have states : ExitFacts.rootsOf ts v.support (ExitFacts.stateHeld y.holding) := by
+      apply uses_held
+      intro o uses
+      rw [← heldSame, ← held]
+      exact StateHeld.named_held atomicStackHolds runs.source live ran.found f here o
+        (leaves.tails _ _ _ rfl o ⟨x, v, ts, mem, targets, uses⟩)
+    have safe : ExitFacts.rootsOf ts v.support (EntryRecords.Survives y.id y.holding f.act) :=
+      StrandLocal.rootsOf_and below states fun r near state =>
+        ⟨StrandLocal.readable_of_accessible fid r near.1 state, near.2⟩
+    exact (List.mem_append.mp hp).elim (safe.1 p) (safe.2 p)
   · rw [outgoing]
     exact preserved
   · intro a strand outside different x

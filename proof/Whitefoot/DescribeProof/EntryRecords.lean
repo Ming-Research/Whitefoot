@@ -168,7 +168,7 @@ private theorem direct_fresh {C P : Type} [Code C P] {c : C} {m n : Machine P}
   · exact BegunFrames.start_unnumbered _
 
 theorem transfer_fresh {C P : Type} [Code C P] {c : C} {m n : Machine P}
-    {s : StrandId} {g : Frame P} {ps : List Pending} (row : Replaced c m n s g ps) :
+    {s : StrandId} {g : Frame P} {ps : List Pending} {held : List ObjId} (row : Replaced c m n s g ps held) :
     ¬ FrameStep.Allocated m g.act := by
   cases row
   exact BegunFrames.call_unnumbered _
@@ -188,9 +188,9 @@ def Cleanup (old : ActId) : Pending → Prop
   | .drop a => a = old
 
 private theorem initial_cleanup {w : Witness R} {permits : HostPermits} {m n : Machine SourcePt}
-    {s : StrandId} {g : Frame SourcePt} {ps : List Pending}
+    {s : StrandId} {g : Frame SourcePt} {ps : List Pending} {held : List ObjId}
     (runs : RunsAt w permits src env start received m)
-    (replacement : Replaced (R.started src start received) m n s g ps) :
+    (replacement : Replaced (R.started src start received) m n s g ps held) :
     g.act.1 = s ∧ ∃ old, g.act ≠ old ∧ ∀ j ∈ ps, Cleanup old j := by
   cases replacement with
   | @tail st f callers store events entry args rel row _ _ =>
@@ -389,25 +389,27 @@ theorem clearing_installation {w : Witness R} {permits : HostPermits} {g : Frame
     (path : Clearing (R.started src start received) env g m prior y)
     (h : LandsAt w permits src env start received m)
     (ex : Execution (R.started src start received) env (m :: prior)) :
-    ∃ made earlier installed ps source,
+    ∃ made earlier installed ps source held,
       (installed :: made :: earlier) <:+ (m :: prior) ∧ (made :: earlier) <:+ prior ∧
       stepAt (R.started src start received) env made source = some installed ∧
-      Replaced (R.started src start received) made installed y.id g ps ∧
+      Replaced (R.started src start received) made installed y.id g ps held ∧
       (m.ended = none → installed.ended = none) ∧ installed.trace.toList <+: m.trace.toList ∧
       (∀ x, lastBind m.trace (.binding g.act x) = lastBind installed.trace (.binding g.act x)) ∧
-      g.act.1 = y.id ∧ ∃ old, g.act ≠ old ∧ (∀ j ∈ ps, Cleanup old j) ∧ (∀ j ∈ y.pending, Cleanup old j) ∧
+      g.act.1 = y.id ∧ ∃ old, g.act ≠ old ∧ (∀ j ∈ ps, Cleanup old j) ∧
+      (∃ z ∈ installed.strands, z.pending = ps ∧ ∃ rest, z.frames = g :: rest) ∧
+      held = y.holding ∧ (∀ j ∈ y.pending, Cleanup old j) ∧
         (∀ a : ActId, a.1 = y.id → a ≠ old → ∀ x,
           m.store.root? (.binding a x) = installed.store.root? (.binding a x)) ∧
         (m.ended = none → Preserved (Survives y.id y.holding old) installed m) := by
   induction path with
-  | installed step _ _ row =>
+  | installed step mem top row =>
     obtain ⟨actor, old, ne, jobs⟩ := initial_cleanup (h.earlier ex (List.suffix_refl _)) row
-    exact ⟨_, _, _, _, _, List.suffix_refl _, List.suffix_refl _, step, row, id, List.prefix_refl _,
-      (fun _ => rfl), actor, old, ne, jobs, jobs, (fun _ _ _ _ => rfl), fun _ => .refl _ _⟩
+    exact ⟨_, _, _, _, _, _, List.suffix_refl _, List.suffix_refl _, step, row, id, List.prefix_refl _,
+      (fun _ => rfl), actor, old, ne, jobs, ⟨_, mem, rfl, _, top⟩, rfl, jobs, (fun _ _ _ _ => rfl), fun _ => .refl _ _⟩
   | @more m n prior st y from_ path due step present same _ ih =>
     have earlier := (execution_tail ex).2
     have live0 := running_of_stepAt step
-    obtain ⟨_, _, _, _, _, sub, before, put, row, live, grows, bindings, actor, old, ne, initial, jobs, copies, preserved⟩ :=
+    obtain ⟨_, _, _, _, _, _, sub, before, put, row, live, grows, bindings, actor, old, ne, initial, witness, heldSame, jobs, copies, preserved⟩ :=
       ih (h.earlier ex (List.suffix_refl _)).toLandsAt earlier
     obtain ⟨mem, below, top⟩ := clearing_top path
     have reach := newest_reached earlier
@@ -425,8 +427,8 @@ theorem clearing_installation {w : Witness R} {permits : HostPermits} {g : Frame
     obtain ⟨es, trace, apart⟩ := quiet
     have after := strand?_of_nodup (strandIds_nodup (newest_reached ex)) present
     rw [same] at after ⊢
-    refine ⟨_, _, _, _, _, sub.trans (List.suffix_cons _ _), before.trans (List.suffix_cons _ _),
-      put, row, fun _ => live live0, grows.trans ?_, (fun x => ?_), actor, old, ne, initial, ?_⟩
+    refine ⟨_, _, _, _, _, _, sub.trans (List.suffix_cons _ _), before.trans (List.suffix_cons _ _),
+      put, row, fun _ => live live0, grows.trans ?_, (fun x => ?_), actor, old, ne, initial, witness, ?_⟩
     · rw [trace, Array.toList_append]
       exact List.prefix_append _ _
     · rw [trace, last_elsewhere x es m.trace apart, bindings]
@@ -435,7 +437,7 @@ theorem clearing_installation {w : Witness R} {permits : HostPermits} {g : Frame
         have queue := pending_jobs found after due jobs
           (show stepBy (R.started src start received) env m st.id = some n from step)
         obtain ⟨holding, kept⟩ := pending_preserved owned live0 found after due jobs step
-        refine ⟨queue, fun a id_ outside x => ?_, fun _ => ?_⟩
+        refine ⟨heldSame.trans holding.symm, queue, fun a id_ outside x => ?_, fun _ => ?_⟩
         · exact (kept.roots (.binding a x) ⟨id_, fun _ eq => outside (Root.binding.inj eq).1⟩).trans
             (copies a id_ outside x)
         · rw [holding]
@@ -450,7 +452,7 @@ theorem clearing_installation {w : Witness R} {permits : HostPermits} {g : Frame
         rw [running] at mode
         cases mode
       have kept := source_keeps owned run next step own away found (by rw [top]; simp)
-      refine ⟨by rw [unchanged]; exact jobs, (fun a id_ outside x =>
+      refine ⟨by rw [unchanged]; exact heldSame, by rw [unchanged]; exact jobs, (fun a id_ outside x =>
         (kept.root (.binding a x) id_).trans (copies a id_ outside x)), fun live1 => ?_⟩
       rw [unchanged]
       apply (preserved live0).trans
@@ -472,7 +474,7 @@ private theorem clearing_outside {w : Witness R} {permits : HostPermits} {g : Fr
     {x : String} {i : Nat} {ts : List Place} {base : RefSupport}
     (last : lastBind m.trace (.binding g.act x) = some (i, ts, base)) :
     ts.all (outsideAct g.act) = true ∧ base.places.all (outsideAct g.act) = true := by
-  obtain ⟨_, _, _, _, _, _, before, step, row, alive, _, bindings, _⟩ := clearing_installation path h ex
+  obtain ⟨_, _, _, _, _, _, _, before, step, row, alive, _, bindings, _⟩ := clearing_installation path h ex
   rw [bindings] at last
   exact BegunFrames.begun_outside_trace (h.earlier ex before).source.bare step (alive live) (transfer_fresh row) last
 
