@@ -75,6 +75,27 @@ theorem direct_result (h : DescribePremises w permits src env start received)
     rw [empty]
     rfl
 
+/-- What remains for the statement once the operation has given its
+value. The result of the operation fixes both the arrival and its inputs. -/
+def Receives (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) (made : Machine SourcePt) (earlier : List (Machine SourcePt))
+    (g : Frame SourcePt) (e : SymEdge (R.setting src)) (c : SymCall (R.setting src))
+    (st : State (R.setting src)) (a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop) : Prop :=
+  ∀ own r targs, CalledInPlace R src made s g c.info.callee targs a1.store own r →
+    let a2 := { a1 with history := R.history src (made.afterRow s a1.store own).trace }
+    let S := callContinuation (R.setting src) (st.applyAll e.acts) c.info
+    let vs := FromCall (st.applyAll e.acts) c.info a1 a2 (.owned r) args
+    let T := (S.applyAll (walkLeaves e c.after).2).readMeasures
+    EdgeFrom R src made earlier s g S a2 vs →
+    ∀ result, ResultEntry (R.setting src) c.info result → result.held = .owned r →
+    (∀ v, vs v → CoversUnder (R.setting src) S a2 v → versionsFollow (R.setting src) S v a2 = true) →
+    ∃ b out t ends, ActsTaken (R.setting src) S (walkLeaves e c.after).2 a2 b vs out ∧
+      a2.sameBut b ∧ R.Moment src m prior s f t ends ∧
+      TakenAt R src m prior s f T (walkLeaves e c.after).1 b out t ends ∧
+      ∀ U, R.stateAt src (SPt.of f.point) = some U →
+        ∀ x ∈ (T.applyAll (walkLeaves e c.after).1).roots, Root.binding f.readAct x.1 ∈ ends →
+          ∃ ver, (x.1, ver) ∈ U.roots
+
 /-- Once the actual edge has been selected, every evaluation of its arguments
 uses the same operation result for the store guarantee and the subsequent acts. -/
 theorem operation_goes_on (h : DescribePremises w permits src env start received)
@@ -98,20 +119,7 @@ theorem operation_goes_on (h : DescribePremises w permits src env start received
     (initial : VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of g.point)
       (R.reading src made earlier s g) inputs)
     (given : ArgumentsGiven R src made s g st e.acts c.info (R.reading src made earlier s g) inputs store events ctl a1 args)
-    (takes : ∀ own r targs, CalledInPlace R src made s g c.info.callee targs a1.store own r →
-      let a2 := { a1 with history := R.history src (made.afterRow s a1.store own).trace }
-      let S := callContinuation (R.setting src) (st.applyAll e.acts) c.info
-      let vs := FromCall (st.applyAll e.acts) c.info a1 a2 (.owned r) args
-      let T := (S.applyAll (walkLeaves e c.after).2).readMeasures
-      EdgeFrom R src made earlier s g S a2 vs →
-      ∀ result, ResultEntry (R.setting src) c.info result → result.held = .owned r →
-      (∀ v, vs v → CoversUnder (R.setting src) S a2 v → versionsFollow (R.setting src) S v a2 = true) →
-      ∃ b out t ends, ActsTaken (R.setting src) S (walkLeaves e c.after).2 a2 b vs out ∧
-        a2.sameBut b ∧ R.Moment src m prior s f t ends ∧
-        TakenAt R src m prior s f T (walkLeaves e c.after).1 b out t ends ∧
-        ∀ U, R.stateAt src (SPt.of f.point) = some U →
-          ∀ x ∈ (T.applyAll (walkLeaves e c.after).1).roots, Root.binding f.readAct x.1 ∈ ends →
-            ∃ ver, (x.1, ver) ∈ U.roots) :
+    (takes : Receives R src m prior s f made earlier g e c st a1 args) :
     ∃ a2 params result atEnd,
       StoreKept R src (m :: prior) s made earlier g store events ctl (st.applyAll e.acts) c.info a1 args a2 params result atEnd ∧
       GoesOn R src m prior s f e.callPoint (st.applyAll e.acts) c.info (walkLeaves e c.after).2 a1 args a2 params result := by

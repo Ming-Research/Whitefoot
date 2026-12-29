@@ -44,20 +44,18 @@ theorem test_walk {act : ActId} (row : CallRow R src prior s act made earlier g 
       rw [walk (branchRow g.point first other) [], List.nil_append] at ran
       unfold branchRow at ran
       split at ran
-      · rename_i eq
-        cases h : first with
+      · cases h : first with
         | none => rw [h, goOn, execRow] at ran; cases ran
         | some q =>
           rw [h, goOn, execRow] at ran
           cases ran
-          exact ⟨true, q, eq, rfl, rfl, rfl, rfl⟩
-      · rename_i eq
-        cases h : other with
+          exact ⟨true, q, rfl, rfl, rfl, rfl, rfl⟩
+      · cases h : other with
         | none => rw [h, goOn, execRow] at ran; cases ran
         | some q =>
           rw [h, goOn, execRow] at ran
           cases ran
-          exact ⟨false, q, eq, rfl, rfl, rfl, rfl⟩
+          exact ⟨false, q, rfl, rfl, rfl, rfl, rfl⟩
       · rw [execRow] at ran
         cases ran
     obtain ⟨truth, q, valueEq, target, goes, rfl, rfl⟩ := selected
@@ -106,5 +104,43 @@ theorem test_result {w : Witness R} {permits : HostPermits} {env : Env}
   dsimp only [b]
   rw [afterRow_events]
   exact (h.validity _ _).1
+
+open _root_.Kernel.DescribeProof.Formed (walkLeaves)
+
+/-- The test's continuation consists of just the branch. The test target
+defers any scope cleanup to its own row. -/
+theorem receives_test {w : Witness R} {permits : HostPermits} {env : Env}
+    {start : EntryStart} {received : start.Formed} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {next : SourcePt} (row : CallRow R src prior s f.readAct made earlier g strand store events (.goto next))
+    (caller : next.caller = g.point.caller)
+    {e : SymEdge (R.setting src)} {c : SymCall (R.setting src)} {st : State (R.setting src)}
+    {inputs args : SValuation → Prop} {a : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g e.callPoint e.acts c.info (walkLeaves e c.after).2 st inputs a args)
+    {truth : Bool} {site : String} (branch : c.after = [.branch c.info.result truth site])
+    (type : c.info.resultTy = (R.setting src).truth)
+    (selected : ∀ callee targs u own r, CalledInPlace R src made s g callee targs u own r →
+      u = store ∧ own = events ∧ r = Owned.bool truth)
+    (empty : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
+      (Code.rowAt (R.code src) f.point f.act) f.point f.readAct = []) :
+    Receives R src m prior s f made earlier g e c st a args := by
+  have split : walkLeaves e c.after = ([], [.branch c.info.result truth site]) := by rw [branch]; rfl
+  obtain ⟨_, _, wf, _⟩ := call_continues_of_reads h.accepts h.reads h.laws at_.into at_.state
+  have formed := (call_transfer_of_reads h.reads h.accepts at_.into at_.state).2.2
+  have all := transfers_formed R src h.accepts h.reads _ _ _ (after_listed at_)
+  rw [split] at all
+  unfold Receives
+  rw [split]
+  intro own r targs here
+  obtain ⟨saved, rfl, rfl⟩ := selected _ _ _ _ _ here
+  dsimp only
+  intro _ _ _ _ follow
+  obtain ⟨taken, moment, landed⟩ :=
+    test_result h free ex ready arrives row caller (args := args) (site := site) (truth := truth)
+      wf formed type saved.symm empty (by simpa only [State.actsFormed, Bool.and_true] using all) follow
+  exact ⟨_, _, m.view, [], taken, ⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, moment, landed,
+    fun _ _ _ _ ended => absurd ended List.not_mem_nil⟩
 
 end Kernel.DescribeProof.InPlaceCalls
