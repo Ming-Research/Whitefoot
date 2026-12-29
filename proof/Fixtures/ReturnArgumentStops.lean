@@ -90,4 +90,33 @@ private def check (name : String) (moved many : Bool) : Option Bool := do
 #guard check "outside" false true == some true
 #guard check "wrapped" false true == some true
 
+/-- An isolated call walk with a second subscript and a later move.
+The cut ends where the first offset is given. Taking even the second
+offset would require q, which is already invalid in this input. -/
+private def exactCut : Option (Bool × Bool × Bool × Bool) := do
+  let (src, rd, s, q) ← UnreachedReads.reading true "return f(a: c, b: p^[i][q^], d: move c);"
+  let (st, a, v) ← UnreachedReads.third 5 true q
+  let call ← s.stmt.own.find? (·.prod == "call")
+  let [first, second, last] := (callArgs call.kids).map (·.2) | none
+  let (head, _) ← atomActs rd "first" 60 first
+  let (tail, _) ← atomActs rd "second" 60 second
+  let (later, _) ← atomActs rd "last" 60 last
+  let some (.write _ _ .consumed _) := later.getLast? | none
+  let .stuck why := execRow {} (withAtoms (Q := SourcePt) Fixture.params src ArrayLayoutProbe.act rd.names 60
+    [first, second, last] fun _ => .outside "finished") a.store [] | none
+  guard (why == past)
+  let site ← tail.getLast?
+  let path ← site.place?
+  let before := head ++ tail.dropLast
+  let cut := evaluating (path.namesTo 1) before
+  let (_, w) ← StatementInstances.takeActs v st cut a v
+  let reached := st.applyAll cut
+  let wrong ← head.getLast?
+  let check := fun acts => OperationSites.lastGives acts site &&
+    (StatementInstances.takeActs v st acts a v).isSome
+  return (check cut && RowActsInstances.pastRun reached w site,
+    RowActsInstances.pastRun reached w wrong, check before, check (cut ++ later))
+
+#guard exactCut == some (true, false, false, false)
+
 end ReturnArgumentStops
