@@ -55,11 +55,11 @@ private theorem run_static (seen : RunSeen σ tc (Shaped tc) idx val ty obs
 /-- A covering row can end above a contract's first subscript. Its static
 steps are enough even when that subscript currently selects no element. -/
 theorem cut_of_prefix {d : FormalReads} {t : T} {ts : List (StepR T)} {store : Store} {p : Place}
-    (goes : Goes σ tc d idx val ty t obs ts) (held : captureTyped σ ty d.mode store p h = true)
+    (goes : RegionReads.Goes σ tc d idx val ty t obs ts) (held : captureTyped σ ty d.mode store p h = true)
     (pre : (path.place (Ty := T)).steps <+: ts) : CutSelects σ ty h obs path := by
   have stepsEq : path.steps.map (RowStep.toStepR (Ty := T)) = ts.take (path.place (Ty := T)).steps.length :=
     List.prefix_iff_eq_take.mp pre
-  unfold Goes at goes
+  unfold RegionReads.Goes at goes
   cases h with
   | owned => cases held
   | ref =>
