@@ -19,13 +19,10 @@ namespace Kernel
 variable {kw : ReadWidths}
 
 /-- The bindings an event writes a reference to: the reference variables it
-binds and an atomic statement's binding, which its begin binds to the
-object's state [SHARE-2]. -/
+binds and an atomic statement's bindings, each of which its begin binds to
+its object's state [SHARE-2]. -/
 def refWrites {Ty : Type} (e : Ev Ty) : List String :=
-  e.boundRefs ++
-    match e with
-    | .atomicBegin x _ _ => [x]
-    | _ => []
+  e.boundRefs ++ e.begun
 
 section
 variable {P : Type}
@@ -1050,7 +1047,7 @@ private theorem StepRow.compared :
     (stepLeaves_parts s.checks.2).writesMatchSources⟩
 
 private theorem StepRow.records :
-    atomicBindingRecorded s.f.act s.node.evs s.events = true ∧
+    atomicBindingRecorded s.f.act s.node.evs s.store s.events = true ∧
     matchRefRecords s.R.tc (s.R.val s.m s.f) s.m.store s.f.act
       (atomicBindMatches s.f.act s.node.evs)
       (nodeCaptures (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j) (s.R.val s.m s.f) s.f.act

@@ -59,10 +59,10 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowPart C P Ty} {pre p
 
 /-! ## What the place taken is not at or above -/
 
-/-- An access that is no read is at or above no key set that an argument of the
+/-- An access of storage that is no read is at or above no key set that an argument of the
 activation was selected by. -/
 theorem entry_missed (I : Inside d pre post e) {u : Store} (same : ∀ R, u.root? R = I.s₁.root? R) {sa : SAccess Ty}
-    (inside : sa ∈ accs d pre e) (nonread : sa.kind ≠ .read)
+    (inside : sa ∈ accs d pre e) (nonread : sa.kind ≠ .read) (plain : sa.isWord = false)
     (direct : ∀ l ∈ sa.locs, RowBinding.StateRoot d.b l.root) {a : Access}
     (matched : accessMatches d.R.tc (d.R.val d.m d.f) d.m.store u d.f.act [a.place] a sa = true) {q : Place}
     (entry : EntryKey d.m.store d.b d.f.act q) : a.place.covers q = false := by
@@ -70,8 +70,10 @@ theorem entry_missed (I : Inside d pre post e) {u : Store} (same : ∀ R, u.root
   obtain ⟨outside, rows⟩ := shared.2.2 q entry
   refine Bool.eq_false_iff.mpr fun hit => ?_
   have root : q.root = a.place.root := (ov_covers_iff.mp hit).1
-  simp only [accessMatches, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at matched
-  obtain ⟨⟨⟨kind, _⟩, _⟩, l, hl, _, _, stored⟩ := matched
+  have kind := (matched_kind matched).1
+  obtain ⟨l, hl, here⟩ := List.any_eq_true.mp (matched_storage matched plain)
+  simp only [Bool.and_eq_true] at here
+  obtain ⟨_, _, stored⟩ := here
   have nr : a.kind ≠ .read := fun h => nonread (kind.symm.trans h)
   have stored := (Bool.or_eq_true_iff.mp stored).resolve_left (by simpa using nr)
   have under := I.under inside l hl
@@ -91,7 +93,7 @@ theorem entry_missed (I : Inside d pre post e) {u : Store} (same : ∀ R, u.root
     have now : I.s₁.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks) :=
       (same _).symm.trans bound
     have saved : d.m.store.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks) :=
-      WriteSource.binder_start I.S.row.toRowRun binder (fun p g mem => by
+      WriteSource.binder_start I.S.row.toRowRun binder (fun _ p g mem => by
         have goes := I.S.goes _ mem
         simp [Ev.endsStep] at goes) I.S.row.finalBoundary now
     obtain ⟨⟨name, t, mode⟩, param, held, get, mem⟩ := entry
@@ -144,7 +146,7 @@ theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targ
     (FirstEvent.access (RowShares.update_checked (d.clean I.split))).1
   have same : ∀ R, s.root? R = I.s₁.root? R :=
     reads_roots (I.recut path) shape size fun s hs => resolveAccesses_read hs
-  have kind : a.kind = .consume := (RowOwners.match_loc matched).1
+  have kind : a.kind = .consume := (matched_kind matched).1
   -- the locations that select the place taken and what the reference holds
   simp only [accessHeld] at held
   split at held
@@ -192,7 +194,7 @@ theorem target_misses (I : Inside d pre post (.update p f args ws)) (take : targ
   have inKeys : z ∈ (old.capture ks).selectors := by cases old <;> exact key
   rcases RowKeySets.boundaries_keyed I.S.row shared quiet pre I.s₁ I.acc₁ I.S.row.finalBoundary g mem' valid
       (old.capture ks) kept z inKeys with entry | ⟨k, hk, _, v, vals, sel⟩
-  · refine entry_missed I same memp (by simp) (fun m hm => I.good.resolve_root (fun n eq => ?_) hm) matched entry
+  · refine entry_missed I same memp (by simp) rfl (fun m hm => I.good.resolve_root (fun n eq => ?_) hm) matched entry
     rcases namedp.root with ⟨x, hx⟩ | ⟨x, hx⟩ <;> rw [hx] at eq <;> cases eq
   · have mine := RowKeyEdits.selected_plain (locs_plain I memq l hl) vals z sx
     have at_ := RowComparison.selected (RowKeyEdits.reads_selects (KeySets.reads_iff.mp sel))

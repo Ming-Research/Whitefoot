@@ -133,7 +133,7 @@ def walked (i k : Nat) : Option Walked := do
     | [t] => throughPlace nested (st.applyAll acts) v a.store ref t q.path
     | _ => none
   let row : Row SourcePt := withPlace Fixture.params src act rd.names 60 p fun place =>
-    .outside (if named == some place && through == some place then "found" else "elsewhere")
+    .outside (if named == some place.place && through == some place.place then "found" else "elsewhere")
   return {
     covered := StatementInstances.coversB st a v
     row := (match execRow {} row a.store [] with | .stuck why => why | _ => "goes on")
@@ -197,6 +197,15 @@ def testIn (o : ObjId) (h : Atomic) (s : Store) : Option Bool :=
   | .ok (b, _) => some b
   | .error _ => none
 
+-- The guard may read fired only while the statement holds the cancellation.
+#guard
+  let stop : ObjId := ([], 1)
+  let store : Store := { roots := [(.state stop, .owned (.agg false 0 (.full (Owned.bool false) .nil)))] }
+  let fired : Place := ⟨.state stop, [0]⟩
+  let header : Atomic := { beside := [stop], test := fun _ => .read fired fun v => .result (v == .owned (Owned.bool true)) }
+  testIn ([], 0) header store == some false &&
+    (testIn ([], 0) { header with beside := [] } store).isNone
+
 def tested (k : FactsCarry) : Option Tested := do
   let strand ← k.prev.strand? [0]
   let .atomic o header _ _ := strand.mode | none
@@ -240,7 +249,7 @@ def tests : List Tested := carried.filterMap tested
 -- so the store has the same contents in another order.
 #guard tests.any fun t => t.value && !t.sameList
 
-/-- What `OthersKeep.guarded` says at one machine of the object the started
+/-- What `GuardedStates` says at one machine of the object the started
 context waits for: none where the context does not wait or another strand holds
 the object; else the integer its state is there, and whether the state, with
 `content` read in its place, is a value of the type the statement's act names

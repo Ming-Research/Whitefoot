@@ -4,9 +4,10 @@ import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.Joins
 
 /-!
-# A shared creation keeps the frame invariant
+# A creation keeps the frame invariant
 
-EXEC-2 writes the state root and then the handle binding. REF-2 judges
+EXEC-2 writes the new object's root, of whichever kind the object is, and then
+the handle binding. REF-2 judges
 these writes against the last recorded binding, including the base of a
 range with no elements. We relate that record to the reference in the store
 and keep both away from an object that has not yet been created.
@@ -202,9 +203,9 @@ variable {C Ty : Type} [Code C P] [DecidableEq Ty]
 
 theorem next_of_create {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
-    {act : ActId} {w : Owned → List ObjId} {x : Owned} {d : Place} {n : P}
+    {act : ActId} {k : ObjKind} {w : Owned → List ObjId} {x : Owned} {d : Place} {n : P}
     (hn : c.body.nodes[c.node]? = some node)
-    (hc : controlMatches c fn prog nodeOf val st0 node.evs u act (.create .shared w x d n) = true) :
+    (hc : controlMatches c fn prog nodeOf val st0 node.evs u act (.create k w x d n) = true) :
     (∃ name src ty, node.evs.getLast? = some (.share name src ty) ∧ d = Place.binding act name) ∧
       ∃ k, nodeOf n = some (fn, k) ∧ (k ∈ node.succ ∨ node.back = some k) := by
   unfold controlMatches at hc
@@ -279,7 +280,8 @@ theorem typed_root {p : RPlace Ty} {ty : Ty} (ht : b.placeTy tc p = some ty) : O
 starts from are the states that atomic statements open. -/
 theorem formation_roots_of {allow : SRoot → Prop} (ht : callsTyped tc prog = true)
     (hb : prog[fn]? = some b) (off : ∀ r, OffState r → allow r)
-    (opened : ∀ nd ∈ b.nodes, ∀ x p g, Ev.atomicBegin x p g ∈ nd.evs → allow (.state x)) :
+    (opened : ∀ nd ∈ b.nodes, ∀ x p g, Ev.atomicBegin x p g ∈ nd.evs →
+      ∀ y ∈ (Ev.atomicBegin x p g).begun, allow (.state y)) :
     ∀ nd ∈ b.nodes, ∀ e ∈ nd.evs, FormationRoot allow e := by
   intro nd hn e he
   have h := typed_event ht hb nd hn e he
@@ -299,10 +301,12 @@ theorem formation_roots_own (ht : callsTyped tc prog = true) (hb : prog[fn]? = s
     (own : b.decl? name = some (ty, .own)) :
     ∀ nd ∈ b.nodes, ∀ e ∈ nd.evs, FormationRoot (· ≠ .state name) e := by
   refine formation_roots_of ht hb (fun _ h => h name) ?_
-  intro nd hn x p g he same
-  have h := typed_event ht hb nd hn _ he
+  intro nd hn x p g he y begun same
   cases same
-  simp [evTyped, own] at h
+  obtain ⟨⟨z, q⟩, named, rfl⟩ := List.mem_map.mp begun
+  obtain ⟨t, _, decl, _⟩ := Ev.begun_typed (typed_event ht hb nd hn _ he) named
+  rw [own] at decl
+  cases decl
 
 /-- Restrict the roots of selected places and also the root of a range's
 base. A subrange of an empty range can still retain that base. -/
@@ -504,13 +508,13 @@ theorem created_handle {src : Src Ty} {stateTy : Ty} (ht : callsTyped tc prog = 
 
 def written (d : Place) : EvKind := .access {kind := .write, place := d}
 
-def createdTrace (t : History) (s a : StrandId) (o : ObjId) (d : Place) : History :=
-  appendEvents (appendEvents t s a [.create o, written ⟨.state o, []⟩]) s a [written d]
+def createdTrace (t : History) (s a : StrandId) (k : ObjKind) (o : ObjId) (d : Place) : History :=
+  appendEvents (appendEvents t s a [.create o, written ⟨k.root o, []⟩]) s a [written d]
 
-theorem creation_trace {walk : Owned → List ObjId} {x : Owned} {holding : List ObjId} {d : Place}
+theorem creation_trace {k : ObjKind} {walk : Owned → List ObjId} {x : Owned} {holding : List ObjId} {d : Place}
     (recOn : m.record = true)
-    (he : Kernel.create m s holding o .shared walk x d = .ok m') :
-    m'.trace = createdTrace m.trace s (m.originOf s) o d := by
+    (he : Kernel.create m s holding o k walk x d = .ok m') :
+    m'.trace = createdTrace m.trace s (m.originOf s) k o d := by
   simp only [Kernel.create, lifecycleWrite] at he
   split at he
   · cases he

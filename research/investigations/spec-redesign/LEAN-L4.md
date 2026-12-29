@@ -10727,8 +10727,9 @@ object that is written.
   entry returns with the handle left. `Fixtures/OwnershipHandleCycle.lean`
   reports 3 handles given, 2 ended and 1 in the state; with the state left
   empty, 3, 3 and 0. `HandlesEndedOrKept` says that the handles given are
-  those ended and those the states of shared objects hold, and that an object
-  whose state is there to hold one has a handle left. A trace that loses a
+  those ended and those the states and values of objects hold, frozen values
+  included ([1899.md](LEAN-L4/1899.md)), and that an object
+  whose state or value is there to hold one has a handle left. A trace that loses a
   handle no state holds is still refused (`lostHandle`). Where no object leads
   back to itself through the states left, every handle has ended
   (`HandlesEndedOrKept.allEnded`), and in every sequential program
@@ -10857,16 +10858,20 @@ whole run before the other.
   `Realized.ReachedWith.statementsLive` (`ConsumeKeeps.lean`, `EntryKeySets.lean`,
   `OpenStateShaped.lean`, `ExitHolding.lean`, `WaitingValid.lean`).
 - **Earlier and later machines.** `Realized.ReachedWith.earlier` gives
-  `Reached` of a machine passed, and `Realized.ReachedWith.invariant` is the
-  induction over a run whose step has `Reached` of both its machines. Since
-  #1943 both hold of `ReachedWith` for any facts `K` of the machines passed. A later machine needs
-  the fact of itself, so `Realized.StepFrom` carries it of the machine the
-  step leads to (`Realized.StepFrom.next_reached`), and
-  `HoldingChangesAreLabelled` takes `Reached` of that machine. A call's
+  `Reached` of a machine passed. `Realized.ReachedOver.invariant` is the
+  induction over a run whose step has `ReachedWith` of its source and, of the
+  machine it leads to, only the history (`ReachedOver False`).
+  `Realized.ReachedWith.along` has `ReachedWith` of both. All hold for any
+  facts `K` of the machines passed. `Realized.StepFrom` carries an `Edge`,
+  which says nothing of the later machine's row or `PassedFacts`:
+  `Realized.StepFrom.next_reached` gives its arrival and
+  `Realized.StepFrom.next_live` that the statements' objects live there
+  ([the order of the premises](S5-PREMISES/2233.md)).
+  `HoldingChangesAreLabelled` still takes `Reached` of that machine. A call's
   history keeps `Reached` of the machine its row ran at (`CallHistory.lean`).
 - **The joint theorem.** `reached_of_realizes` (`CountedRuns.lean`) gives
   `Reached`, the agreed run and the count at every machine a realized run
-  reaches, from the realization, `ProvesHolds`, the constants, the three
+  reaches, from the realization, `FrameAnswersThroughout`, the constants, the three
   facts of the rows `countHandles` takes, that no value passed to or from the
   host holds a handle (`HostValuesHoldNoHandle`) and, since #1943, which
   functions wait and the fit of the states' contents. Since #1952 it also takes
@@ -12254,7 +12259,7 @@ a lemma about rows. It needed new facts, which the invariant carries:
    `ExitHoldEnd`, `ExitHoldCall`, `ExitHolding`): one lemma for each kind of
    step, a release or end of life the strand owes, a join, the guard's read or
    the statement taking effect, and each control of a row: goto, scope exit,
-   creation of a shared object, share, join, begin, end, call, return, start.
+   creation of an object, share, close, join, begin, end, call, return, start.
 
 **Premises used.** `RealizesProgram` (the formed graph, `callsTyped`, the
 entry node and the running-frame clause, which also gives the start state its
@@ -12382,7 +12387,7 @@ the releases and ends of life these statements are about
 | `ConsumeKeepsFrames` | the consumed place's root holds no reference (`NoRef`); where only a part is consumed, another owed release under the root (`hpart`); no frame reads the root (`RootUnheld`) |
 | `ReleaseOfBindingKeepsFrames` | `ExitStackOrigins`; the head frame's release of one of its bindings (`ExitFacts.bindingRelease`); `NoRef` |
 | `ReleaseOfObjectKeepsFrames` | `ExitStackOrigins`, `StateRootsHeld`; the place is the root of an object |
-| `EndOfLifeKeepsFrames` | `PendingHeadOrigin` (which gives the end of life no receiver) |
+| `EndOfLifeKeepsFrames` | `PendingHeadOrigin` (which gave the end of life no receiver). Since a close is admitted this is a lemma of the end of life without one (`ConsumeKeeps.allAgree_endOfLife`); [1899.md](LEAN-L4/1899.md) has the end of life that delivers |
 
 The conclusion of each is `(R.valuedAt m).AllAgree m'`: every strand of the
 machine after the step agrees, the running frame but at the places the strand
@@ -12539,6 +12544,9 @@ and keeps the conclusion of `OwedStepAgrees`, `R.AllAgree m'`.
   ([below](#the-steps-a-strand-owes-assembled-1630)).
 
 ### The owed step that changes no store (#1632): `OwedEndOfLifeAgrees`
+
+The statement held while no close was admitted. An end of life that a close owes
+writes the store, and [1899.md](LEAN-L4/1899.md) says how both are proved since.
 
 `OwnProofs/OwedNoStore.lean`. The statements of #1631 conclude
 `(R.valuedAt m).AllAgree m'`; `OwedStepAgrees` concludes `R.AllAgree m'`, each
@@ -14938,7 +14946,7 @@ leave of the store, the record, the strands and the counts; that a strand
 without redirections reaches each place itself (`Strand.reached_nil`), so a
 creation's handle lands on its node's binding; at a step from a realized
 machine, its row step (`rowStep_of_stepFrom`); the machine after a `goto` and
-after a shared creation (`goto_machine`, `create_machine`) and the store the
+after a creation (`goto_machine`, `create_machine`) and the store the
 creation leaves (`create_ok_store`); the analysis's state at the running
 frame (`stateAt_running`); that a waiting frame's agreement and what it holds
 do not change when the frame above moves within its function
@@ -16268,11 +16276,11 @@ its site and its text. `stopSites` gives each with its rules, and
 | group | reasons and sites | state |
 |---|---|---|
 | rows | the read, the consumption, the write, the returned reference and the two claims of a row; the read of a guard | `RowStopsExcluded`, proved (`rowStopsExcluded`, `RowStops.lean`), from [three statements](#the-rows-stops-in-four-parts-1934) |
-| handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release or an atomic statement's completion | `HandleStopsExcluded`, proved (#1894) |
+| handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release, a close or an atomic statement's completion; a close of a place that holds no handle, or whose place does not admit the state's write; an end of life with a receiver whose place does not exist or names no part, or whose object's root holds no value | `HandleStopsExcluded`, proved (#1894; the close and its end of life, [#1899](LEAN-L4/1899.md)) |
 | releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's or a self-tail call's place that does not admit its consumption; release work left in an activation a self-tail call replaced; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, proved (`ReleaseStops.lean`, [#1895](LEAN-L4/1895.md)) |
 | machine | an end of life of no object, a second one, and one with no walk | `MachineStopsExcluded`, proved for any code |
 | hosts | an undefined write of a host call, at its step or at its resume, or of an input | `HostStopsExcluded`, proved (#1876) |
-| unadmitted | the five reasons of a close; an undefined write of a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits none of these controls |
+| unadmitted | an undefined write of a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits no reduction |
 
 An item that has `controlMatches` admit one of the last group's controls owes
 the exclusion of its reasons: #1890 for overlapped members. #1889 did so for
@@ -16485,3 +16493,44 @@ in the other order, reads another word, or takes another segment does not
 realize the node. The list for `run[i][j]`, `run[i][lo..hi]` and `run[i].len`
 holds no length read. No row of the construct table forms a segment reference
 yet, so these rows are the fixtures' own.
+
+## The bodies read from a source (#2174)
+
+`proof/Whitefoot/ReadBodies/` gives chapter 7's bodies of a program. It takes
+events, their order and the edges from the parse tree the rows read
+(`Source`), and types from the declarations' records. The node of a point has
+to match the row at that point under the row's own names for bindings, and the
+records hold neither those points nor starts and atomic statements.
+[S5-PREMISES/2174.md](S5-PREMISES/2174.md) lists what the reading gives, the
+forms it leaves out and those the relation does not accept yet.
+
+**The nodes and their order.** Each point a function's rows can take gives its
+nodes, one or, where a statement chooses an arm, one more in each arm.
+Successors come from the functions the rows take theirs from. Chapter 7
+judges the nodes in one pass in the order of their numbers, so a statement's
+points come before its blocks, joins due at a statement come before that
+statement, and the end of a loop follows its body. An edge back to any point
+but a loop's head leaves the body unread. The fixtures reorder the points and
+the joins, and each such body is refused.
+
+**Releases without the derivation's answers.** The rows ask chapter 7 what an
+edge releases, what a part move leaves and whether an assignment's target
+holds a value. These follow from scope and liveness, which `lifeOf` computes
+from the events alone. `analyzeBody_life` proves that where the analysis
+rejects nothing, its scope and liveness at every node are the same. The
+analysis run without answers would not do: it stops at a reference it cannot
+show valid and never reaches the owner that event consumes
+(`liveAtReturn`, `proof/Fixtures/ReadBodyWrites.lean`).
+
+**Launches.** An overlap site's launch is a node of its own, without events,
+directly before its first member. A run whose members use outer references has
+one more before it, for the step that reads them. A counted loop's launch
+stands between its header and its body.
+
+**What the checks compare.** `proof/Fixtures/ReadBodies.lean` compares the
+first case's bodies, read from its source, with the hand-written ones, node by
+node. `ReadBodyRows.lean` runs small programs and compares each step with the
+node read for its point. `ReadBodyLaunches.lean` runs each site in order and
+overlapped. `lake exe runs` reads each manifest case that
+`OwnershipCases.lean` transcribes from the case's own file and asks for the
+manifest's verdict.

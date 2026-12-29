@@ -21,6 +21,7 @@ import Fixtures.FirstCaseStates
 import Whitefoot.RootPlaces
 import Whitefoot.OverlapCase
 import Whitefoot.SecondCase
+import Whitefoot.ThirdCase
 import Whitefoot.DescribeStatements
 import RunChecks.Chapter9
 import RunChecks.Ownership
@@ -131,7 +132,8 @@ transcribed cases of chapters 12 and 7 (parts L12 and L4).
   the case's rejection. A run's script must
   reach the case's exit.
 
-The record of each case transcribed for part L4 is then checked
+The record of each case transcribed for part L4 is then checked, and the
+bodies read from the case's own file are judged
 (`RunChecks/Ownership.lean`), and a last pass judges every case of the
 fragment by chapter 9's judgments (`RunChecks/Chapter9.lean`).
 -/
@@ -533,6 +535,8 @@ structure Case (σ : StateSetting) where
   (`edgesTogether`), each input a header's summary does not describe,
   and the number of points decided. -/
   premises : Unit → List String × Nat
+  /-- Headers judged at formation and those with rebound reference summaries. -/
+  formedHeaders : Nat × Nat
   /-- The headers whose lists of writes the premises judged, each with one of
   its next-header inputs. -/
   headers : Nat
@@ -577,6 +581,11 @@ def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
       let (ps, points) := sym.premiseProblems derives fun q => states[q]?
       (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?) ++
         (if ps.isEmpty then [] else Fixture.listGaps sym (fun q => states[q]?)), points)
+    formedHeaders :=
+      let each := sym.table.filterMap fun (q, i) => match i with
+        | .header e _ h => if sym.order.contains q && states.contains e then some h else none
+        | _ => none
+      (each.length, (each.filter (!·.summaries.isEmpty)).length)
     headers := (sym.nexts.filter fun e => !e.2.isEmpty).length
     listings := (sym.nexts.map (·.2.length)).sum
     formation := fun _ =>
@@ -2148,6 +2157,8 @@ def main : IO UInt32 := do
   -- The points at which the premises of `StepStaysCovered` were decided,
   -- and how long deciding them took.
   let mut premisePoints := 0
+  let mut formedHeaders := 0
+  let mut summarized := 0
   let mut headers := 0
   let mut listings := 0
   let mut premiseMs := 0
@@ -2168,6 +2179,8 @@ def main : IO UInt32 := do
       let premisesStarted ← IO.monoMsNow
       let (premiseFails, points) := c.premises ()
       premisePoints := premisePoints + points
+      formedHeaders := formedHeaders + c.formedHeaders.1
+      summarized := summarized + c.formedHeaders.2
       headers := headers + c.headers
       listings := listings + c.listings
       for f in premiseFails do
@@ -2264,7 +2277,10 @@ def main : IO UInt32 := do
   let (ownProblems, agree) := checkOwnershipCases cases
   let transcribed := OwnFixture.cases.filter (·.id.isSome)
   IO.println s!"runs: {agree} of {transcribed.length} cases transcribed for part L4 agree with the specification's verdicts"
-  problems := problems ++ ownProblems
+  let (readProblems, readAgree) ← checkReadCases cases
+  IO.println (s!"runs: {readAgree} of {Kernel.ReadBodies.Fixtures.ownCases.length} cases of chapter 7 read from " ++
+    "their own files agree with the specification's verdicts")
+  problems := problems ++ ownProblems ++ readProblems
   IO.println (s!"states: the state monitor ran {monitored} cases of the {runCases + acceptCases} run and " ++
     s!"accept cases run; STATE-1 decided at {arrivals} arrivals, {again} of them the same roots' contents " ++
     s!"and witness as the arrival last decided at their point")
@@ -2278,6 +2294,9 @@ def main : IO UInt32 := do
     s!"{runCases + acceptCases} cases' symbolic codes in {premiseMs} ms: each code's order, each point's " ++
     "transfer formed in the states before it, and each point's state well formed; " ++
     s!"{listings} inputs of {headers} loop headers judged against their lists of writes")
+  IO.println (s!"states: formation judged at {formedHeaders} loop headers, {summarized} with a rebound reference summary")
+  if formedHeaders == 0 then
+    problems := problems.push "no loop header's formation was judged"
   IO.println (s!"states: {headerPartChecks.length} header probes, {(headerPartChecks.map (·.2.1)).sum} loop headers, " ++
     s!"{(headerPartChecks.map (·.2.2.1)).sum} inputs, {(headerPartChecks.map (·.2.2.2)).sum} single omissions checked with rebuilt inputs")
   IO.println (s!"states: the formation of {formationJudged} invariants' relations judged in the states they " ++
@@ -2289,6 +2308,15 @@ def main : IO UInt32 := do
       s!"the state monitor ran {monitored} cases, not the {runCases + acceptCases} run and accept cases run"
   problems := problems ++
     (recordProblems (← IO.FS.readFile "monitor-totals.txt") records).toArray
+  let heapFile := "../tests/programs/heap_run.wf"
+  let heapBytes := (← IO.FS.readBinFile heapFile).toList.map (·.toNat)
+  if heapBytes != thirdCaseBytes then
+    problems := problems.push s!"{heapFile}: bytes differ from thirdCaseBytes"
+  match judgeRecord .source heapBytes with
+  | .derived tree _ =>
+    unless Tree.same tree thirdCaseTree do
+      problems := problems.push s!"{heapFile}: derived tree differs from thirdCaseTree"
+  | _ => problems := problems.push s!"{heapFile}: the syntactic stages reject it"
   -- The first concurrent case (`Whitefoot/FirstCase.lean`): the file's bytes
   -- are the statement's literal bytes, the tree the syntactic stages derive
   -- from them its literal tree, and its code ends with status 0.

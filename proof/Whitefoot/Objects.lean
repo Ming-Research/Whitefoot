@@ -62,6 +62,12 @@ structure Machine (P : Type) where
   step reads it. -/
   launches : List ((StrandId × Nat) × P) := []
 
+/-- No parallel group's permission was taken in the execution up to the
+machine: each member ran in order on the strand that reached its group, or no
+group was reached [PAR-1]. A machine keeps every member its execution began,
+so this says it of the whole execution so far. -/
+def NoneTaken {P : Type} (m : Machine P) : Prop := ∀ x ∈ m.members, x.2.taken = false
+
 namespace Machine
 
 variable {P : Type}
@@ -245,6 +251,14 @@ def endHandles (m : Machine P) (s : StrandId) : List ObjId → Except String (Ma
       | .error e => .error e
       | .ok (m, q) => .ok (m, p ++ q)
 
+/-- The value a close returns for a state it receives: `Some` holding the
+state, in the representation of every enum value [PRE-1]. -/
+def Held.received : Held → Held
+  | .owned v => .owned (.agg false 1 (.full v .nil))
+  | h => h
+
+theorem Held.received_targets (v : Held) : v.received.targets = v.targets := by cases v <;> rfl
+
 -- spec EXEC-2 9e7de7b46a976671
 /-- An object's end of life, a step of its own after the end of its last
 handle: when that end was a close of a shared object, the close receives the
@@ -273,7 +287,7 @@ def endOfLife (m : Machine P) (s : StrandId) (o : ObjId) (receiver : Option Plac
       match m.store.get? root with
       | none => .error "the end of life of an object whose root holds no value"
       | some state =>
-        match (m.store.setRoot root.root none).put r (some state) with
+        match (m.store.setRoot root.root none).put r (some state.received) with
         | none => .error "a close whose place names no part"
         | some store =>
           .ok (({ m with store } : Machine P).emit s

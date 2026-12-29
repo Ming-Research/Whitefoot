@@ -91,18 +91,21 @@ theorem row_leaves (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mo
   case tail => exact absurd rfl (tails _ _ _)
   case call => exact absurd rfl (calls _ _ _ _)
   case ret => exact absurd rfl (returns _)
-  case create kind' walk value dest n =>
-    cases kind'
-    case shared =>
-      exact leaves (found (ctlCreate_strands control) sid) hm rfl
-        (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres
-          fun d h frames below ctl => (RowStepsAgree.create_row d h frames below ctl).2)
-    all_goals simp [Control.realizable, Control.concurrent] at kind
+  case create =>
+    exact leaves (found (ctlCreate_strands control) sid) hm rfl
+      (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres
+        fun d h frames below ctl => (RowStepsAgree.create_row d h frames below ctl).2)
   case share =>
     exact leaves (found (ctlShare_strands control) sid) hm rfl
       (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres
         fun d h frames below ctl =>
           (RowControl.share_agrees d rowEventsAgreeShared otherStrandsAgree h frames below ctl).2)
+  case close =>
+    obtain ⟨_, _, _, _, strands⟩ := ctlClose_strands control
+    exact leaves (found strands sid) hm rfl
+      (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres
+        fun d h frames below ctl =>
+          (RowControl.close_agrees d rowEventsAgreeShared otherStrandsAgree h frames below ctl).2)
   case start =>
     obtain ⟨S, strands, _⟩ := start_strands control
     rw [rows] at strands

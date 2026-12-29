@@ -54,11 +54,11 @@ def forced : Forced :=
 /-- Whether each schedule ended normally, together with the last values of
 the array and sum. A stuck machine can already have written both values. -/
 def ends (env : Env) : List (Option (Bool × List (Option Held))) :=
-  let ps := placesOf [("a", [0], cells []), ("s", [1], u64V 0)]
+  let ps := Watching.ofSource readSum [("a", [0], cells []), ("s", [1], u64V 0)]
   let start := Machine.start forced
   picks.map fun pick =>
-    (along forced env.unordered pick (fun _ => true) ps fuel true (last ps (ps.map fun _ => none) start) start).map
-      fun (_, vs, m) => (m.ended.isSome, vs)
+    (along forced env.unordered pick (fun _ => true) ps fuel true (last ps ps.none start) start).map
+      fun (_, vs, m) => (m.ended.isSome, vs.values)
 
 #eval show IO Unit from do
   unless forced.cells.length == 1 do throw <| IO.userError "the sum has no family"

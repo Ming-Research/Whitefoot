@@ -526,7 +526,7 @@ def addJudges : Judges (RPlace T) where
   steps := fun _ => noSteps
   basis := fun _ _ => false
   identity := fun _ r => r == "add"
-  body := fun _ => []
+  body := fun _ _ => []
   callees := []
   next := fun _ => []
   oneWord := fun _ => true

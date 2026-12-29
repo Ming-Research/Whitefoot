@@ -174,19 +174,20 @@ theorem filled_kept {W q : Place} {w : Option Held} (put : s.put W w = some u) (
 /-! ## An edit under a hole, and the hole closed -/
 
 omit [DecidableEq Ty] in
-/-- An edit at or under a place keeps the fit above it with that place
-exempt. -/
-theorem fit_edit {A q p : Place} {T U : Ty} (edit : RowKept.Edit s u p) (inside : q.covers p = true)
-    (below : A.covers q = true) (above : q.covers A = false)
+/-- An edit at or under one of the places `K` keeps the fit above them with
+those places exempt. -/
+theorem fit_edit {A q p : Place} {T U : Ty} {K : List Place} (edit : RowKept.Edit s u p) (inside : q.covers p = true)
+    (below : A.covers q = true) (hole : q ∈ K) (off : ∀ g ∈ K, g.covers A = false)
     (ta : RowEdit.addressTy tc s rt A = some T) (tq : RowEdit.addressTy tc s rt q = some U)
-    (occ : ∃ w, s.get? q = some (.owned w)) (fit : holdsFitExcept tc s T A [q] = true) :
-    holdsFitExcept tc u T A [q] = true := by
-  have free : (exemptUnder A [q]).contains [] = false := by
-    cases h : (exemptUnder A [q]).contains [] with
+    (occ : ∃ w, s.get? q = some (.owned w)) (fit : holdsFitExcept tc s T A K = true) :
+    holdsFitExcept tc u T A K = true := by
+  have above : q.covers A = false := off q hole
+  have free : (exemptUnder A K).contains [] = false := by
+    cases h : (exemptUnder A K).contains [] with
     | false => rfl
     | true =>
       obtain ⟨z, hz, c⟩ := covers_of_exempt h
-      rw [List.mem_singleton.mp hz, above] at c
+      rw [off z hz] at c
       cases c
   have notAbove : p.covers A ≠ true := fun h => by
     have := ov_covers_trans inside h
@@ -204,11 +205,21 @@ theorem fit_edit {A q p : Place} {T U : Ty} (edit : RowKept.Edit s u p) (inside 
     have h : (A.below path).path ++ rest = (A.below l).path := by rw [← eq, ← addr]; exact hrest
     simp only [Place.below, List.append_assoc] at h
     exact (List.append_cancel_left h).symm
-  have mem : path ∈ exemptUnder A [q] :=
-    RowKept.exemption (List.mem_singleton_self q) (by rw [eq]; rfl) (by rw [eq]; rfl)
-  have rel : RowKept.Under tc T (exemptUnder A [q]) v v' :=
+  have mem : path ∈ exemptUnder A K :=
+    RowKept.exemption hole (by rw [eq]; rfl) (by rw [eq]; rfl)
+  have rel : RowKept.Under tc T (exemptUnder A K) v v' :=
     .inr ⟨path, mem, rest, x, U, ty, by rw [← split]; exact set⟩
   exact holdsFit_mk hv' (RowKept.transport tc _ _ _ _ _ rel hf (v'.size + 1) (Nat.lt_succ_self _))
+
+omit [DecidableEq Ty] in
+/-- The same of one place. -/
+theorem fit_edit_one {A q p : Place} {T U : Ty} (edit : RowKept.Edit s u p) (inside : q.covers p = true)
+    (below : A.covers q = true) (above : q.covers A = false)
+    (ta : RowEdit.addressTy tc s rt A = some T) (tq : RowEdit.addressTy tc s rt q = some U)
+    (occ : ∃ w, s.get? q = some (.owned w)) (fit : holdsFitExcept tc s T A [q] = true) :
+    holdsFitExcept tc u T A [q] = true :=
+  fit_edit edit inside below (List.mem_singleton_self q) (fun g hg => by rw [List.mem_singleton.mp hg]; exact above)
+    ta tq occ fit
 
 omit [DecidableEq Ty] in
 /-- The fit above a place with that place exempt, closed by the place's own
@@ -265,7 +276,7 @@ theorem put_fit (law : LawfulCells tc) {A W : Place} {T U : Ty} {x : Owned} {m :
   have r' := Bool.eq_false_iff.mpr r
   by_cases c : A.covers W = true
   · have ne : W ≠ A := fun e => r (by rw [e]; exact ov_covers_refl A)
-    have open' := fit_edit (.inr ⟨_, put⟩) (ov_covers_refl W) c r' ta tw occ
+    have open' := fit_edit_one (.inr ⟨_, put⟩) (ov_covers_refl W) c r' ta tw occ
       (holdsFit_mono (L := []) (L' := [W]) (fun _ h => by cases h) fit)
     have tw' : RowEdit.addressTy tc u rt W = some U := by
       rw [RowEdit.addressTy_put put fun _ => Nat.le_refl _]
@@ -517,9 +528,9 @@ theorem take_fit (law : LawfulCells tc) {s1 s2 : Store} {A q : Place} {T S : Ty}
     exact self
   have above : q.covers A = false := Bool.eq_false_iff.mpr fun h => eq (outer h)
   by_cases c' : A.covers q = true
-  · have open1 := fit_edit (.inr ⟨_, take⟩) (ov_covers_below q _) c' above ta tq' ⟨v, hv⟩
+  · have open1 := fit_edit_one (.inr ⟨_, take⟩) (ov_covers_below q _) c' above ta tq' ⟨v, hv⟩
       (holdsFit_mono (L := []) (L' := [q]) (fun _ h => by cases h) fit)
-    have open2 := fit_edit (.inr ⟨_, shorten⟩) (ov_covers_below q _) c' above ta1 tq1 ⟨v1, h1⟩ open1
+    have open2 := fit_edit_one (.inr ⟨_, shorten⟩) (ov_covers_below q _) c' above ta1 tq1 ⟨v1, h1⟩ open1
     refine fit_close law above ta2 tq2 ?_ self open2
     rw [filled_kept shorten (ov_covers_below q _), filled_kept take (ov_covers_below q _)]
     exact filled_under fit ta c' (fun e => eq e.symm) ⟨v, hv⟩

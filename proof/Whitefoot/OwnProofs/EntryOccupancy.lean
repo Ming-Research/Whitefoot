@@ -425,7 +425,7 @@ theorem word_write (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (nr : x.ac
     have apart := RowEditAccess.word_apart storage word typed
     rw [place, ov_covers_refl] at apart
     cases apart
-  rcases RowEditAccess.access_place x nr with
+  rcases RowEditAccess.access_place x nr (Access.off_below (by rw [place]; simp [Place.below])) with
     ⟨_, _, ⟨t, typed⟩ | ⟨y, whole, _⟩⟩ | ⟨pre, op, dest, post, sa, events, atEvent, nonread, written⟩
   · exact (untyped typed).elim
   · have path := congrArg Place.path (place.symm.trans whole)
@@ -557,13 +557,8 @@ theorem entryOccupancyKept : EntryOccupancyKept := by
   rcases List.mem_append.mp ht with hole | opened
   · rw [occupancy_kept d cut hole]
     exact filled
-  · have found : d.b.openState d.j d.m.store d.f.act = some t := by simpa using opened
-    obtain ⟨x, _, bound⟩ := Option.bind_eq_some_iff.mp found
-    unfold boundState at bound
-    split at bound
-    · obtain rfl := Option.some.inj bound
-      rfl
-    · cases bound
+  · obtain ⟨_, _, _, _, rfl, _⟩ := Body.mem_openState opened
+    rfl
 
 open EntryOccupancy in
 /-- Part 4c (#1636): at each event boundary each place of a reached
@@ -590,24 +585,24 @@ theorem entryInnerFilled {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowCon
     rcases List.mem_append.mp ht with above | opened
     · exact inner_filled d hole above cover ne
     · exfalso
-      have found : d.b.openState d.j d.m.store d.f.act = some t := by simpa using opened
-      obtain ⟨y, binder, bound⟩ := Option.bind_eq_some_iff.mp found
-      unfold boundState at bound
-      split at bound
-      · rename_i o held
-        obtain rfl := Option.some.inj bound
-        have apart := (d.entry_state hole (ov_covers_iff.mp cover).1).1
-        have label : (d.b.opensOnEntry[d.j]?).bind id = some (some y) := by
-          unfold Body.openBinder at binder
-          cases h : d.b.opensOnEntry[d.j]? with
-          | none => simp [h] at binder
-          | some o =>
-            cases o with
+      obtain ⟨y, hy, _, o, rfl, held⟩ := Body.mem_openState opened
+      have apart := (d.entry_state hole (ov_covers_iff.mp cover).1).1
+      have mem : y ∈ d.b.atomicBinders := by
+        unfold Body.openBinders at hy
+        split at hy
+        · rename_i z binder
+          have label : (d.b.opensOnEntry[d.j]?).bind id = some (some z) := by
+            unfold Body.openBinder at binder
+            cases h : d.b.opensOnEntry[d.j]? with
             | none => simp [h] at binder
-            | some b => cases b <;> simp_all
-        have mem := BinderSet.label_binder d.j (List.getElem?_eq_some_iff.mp d.atWhole).1 y label
-        have no := List.all_eq_true.mp apart y mem
-        simp [held] at no
-      · cases bound
+            | some o =>
+              cases o with
+              | none => simp [h] at binder
+              | some b => cases b <;> simp_all
+          exact Body.statementBinders_atomic
+            (BinderSet.label_binder d.j (List.getElem?_eq_some_iff.mp d.atWhole).1 z label) hy
+        · cases hy
+      have no := List.all_eq_true.mp apart y mem
+      simp [held] at no
 
 end Kernel

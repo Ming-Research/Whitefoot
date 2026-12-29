@@ -322,8 +322,9 @@ theorem event_keyed {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior l
     exact RowKeyEdits.reads_store same start (reads_iff.mp reads)
   · have free : h.name ∉ refWrites e := by
       intro hit
-      rcases StateLanding.refWrites_mem hit with m | ⟨p, g, eq⟩
+      rcases StateLanding.refWrites_mem hit with m | begun
       · exact bound m
+      obtain ⟨_, p, g, _, eq, _⟩ := Ev.begin_of_begun begun
       · exact notBegin _ p g eq
     have before : h ∈ (d.captures pre).input.holders :=
       EntryHolder.earlier_of_unbound (h := h) (input := (d.captures pre).input) d.context [e]
@@ -399,7 +400,13 @@ theorem entry_apart (d : RowContext C P Ty) (apart : entryKeysApart d.m.store d.
   | true =>
     exfalso
     have root : q.root = x.access.place.root := (ov_covers_iff.mp hit).1
-    cases WriteSource.write_origin d x writes with
+    have off : x.access.atWord = false := Access.off_word fun o word => by
+      obtain ⟨p, _, held, get, mem⟩ := entry
+      obtain ⟨ts, targets⟩ := StateLanding.targets_of_selector mem
+      have near := (StackOrder.targetsAt d.reached get targets).2 q (by simp [RefSupport.places, Held.support, mem])
+      rw [root, word] at near
+      exact near
+    cases WriteSource.write_origin d x writes off with
     | own y own =>
       rw [own] at root
       simp [outsideAct, root] at outside
@@ -510,31 +517,24 @@ theorem rowSelectorsApart : RowSelectorsApart := by
   obtain ⟨pre, e, sa, atEvent⟩ := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).1
   have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).2 pre e sa atEvent
   have nonread : sa.kind ≠ .read := by
-    have matched := facts.2.1
-    simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
-    rw [← matched.1.1.1]
+    rw [← (matched_kind facts.2.1).1]
     exact read
   have holds := (RowEdit.selected_known selected).1
   obtain ⟨post, left, right, events, inside, count⟩ := id atEvent
   by_cases opens : ∃ n p g, e = .atomicBegin n p g
   · obtain ⟨n, p, g, rfl⟩ := opens
     obtain ⟨rfl, rfl, only⟩ := begin_alone (d := d.toRowRun) events
-    have named := RowInvalidation.begin_binder_named only survives free
-    have member : h ∈ d.input.holders := by
-      have out : d.output = (d.captures d.node.evs).input :=
-        ((d.capturePositions d.node.evs).2.2.1.trans d.output_after.symm).symm
-      have mem : h ∈ d.output.holders := by
-        rw [out, ← (RowInvalidation.begin_boundary only cut htail).1]
-        exact member'
-      rw [d.output_after, only] at mem
-      exact EntryHolder.earlier_of_unbound (h := h) (input := d.input) d.context [.atomicBegin n p g]
-        (by simpa [refWrites, Ev.boundRefs] using named.symm) valid mem
-    obtain ⟨place, roots⟩ := begin_write d only x read
-    rcases shared.2.1 h member valid w.held ((roots _).symm.trans holds) q hq with entry | dep
+    by_cases begun : h.name ∈ (Ev.atomicBegin n p g).begun
+    · obtain ⟨o, before, _⟩ := RowInvalidation.begin_held only survives free begun
+      rw [← Option.some.inj (before.symm.trans holds)] at hq
+      cases hq
+    have member := RowInvalidation.begin_input only survives begun
+    obtain ⟨⟨y0, begun0, place, _⟩, roots⟩ := begin_write d only x read
+    rcases shared.2.1 h member valid w.held ((roots _ begun).symm.trans holds) q hq with entry | dep
     · exact entry_apart d shared.2.2 x writes entry
     · refine untyped_apart (d := d) (G := G) (s := d.m.store) ?_ dep
       rw [place]
-      exact binder_untyped (d := d.toRowRun) (binder_mem (d := d.toRowRun) only) d.m.store
+      exact binder_untyped (d := d.toRowRun) (binder_mem (d := d.toRowRun) only begun0) d.m.store
   have notBegin : ∀ n p guard, e ≠ .atomicBegin n p guard := fun n p g eq => opens ⟨n, p, g, eq⟩
   have noBegin : ∀ e' ∈ d.node.evs, ∀ n p guard, e' ≠ .atomicBegin n p guard := by
     rintro e' he' n p g rfl

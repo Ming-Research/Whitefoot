@@ -28,7 +28,8 @@ variable {C P : Type} [Code C P] {permits : HostPermits} {hist : Array Event →
   {arguments : P → ActId → Store → List (RootEntry I.chapterSetting.toRelSetting)} {inputTy : P → Option MT}
   {c : C} {env : Env} {start : Machine P}
 
-/-- The outcome of a host call and the values it writes fit their types. -/
+/-- The outcome of a host call and the values it writes fit their types, each
+written value that of the place it goes to. -/
 theorem outcomes_fit (h : HostMeets permits I.chapterSetting hist declaration arguments inputTy c env start)
     {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {fn : HostFn}
     {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : P}
@@ -37,15 +38,20 @@ theorem outcomes_fit (h : HostMeets permits I.chapterSetting hist declaration ar
       .ok store evs (.host fn args waits dest writes next))
     (declared : declaration fn = some (sig, ty, written)) :
     let call := (m.counts f.origin).hostCalls
-    (∀ x ∈ (env.inputs.hostWrites f.origin call).zip written, ∀ t, x.2 = .owned t →
-      ∃ w, x.1 = .owned w ∧ fitsTy I.cells t w = true) ∧
+    (∀ targets, hostTargets? I.chapterSetting (arguments f.point f.act store)
+        ((I.chapterSetting.rowWrites sig.fn).map (·.1)) = some targets →
+      ∀ x ∈ targets.zip (env.inputs.hostWrites f.origin call), ∀ t, x.1.2 = .owned t →
+        ∃ w, x.2 = .owned w ∧ fitsTy I.cells t w = true) ∧
       ∀ t, ty = .owned t → ∃ w, env.inputs.hostOutcome f.origin call = .owned w ∧ fitsTy I.cells t w = true := by
   obtain ⟨given, ⟨w, eq⟩, typed, _⟩ :=
     h.outcomes m s st f store evs fn args waits dest writes next sig ty written at_ row declared
-  refine ⟨fun x hx t ht => ?_, fun t ht => ?_⟩
-  · obtain ⟨⟨w, eq⟩, typed⟩ := given x hx
-    rw [eq, ht] at typed
-    exact ⟨w, eq, fits_of_typedHeld typed⟩
+  refine ⟨fun targets selected x hx t ht => ?_, fun t ht => ?_⟩
+  · obtain ⟨⟨q, t'⟩, v⟩ := x
+    obtain rfl : t' = .owned t := ht
+    have typed := List.all_eq_true.1 (given targets selected) _ hx
+    cases v with
+    | owned w => exact ⟨w, rfl, fits_of_typedHeld typed⟩
+    | ref | range => cases typed
   · rw [eq, ht] at typed
     exact ⟨w, eq, fits_of_typedHeld typed⟩
 

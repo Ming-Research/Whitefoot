@@ -12,7 +12,7 @@ alone: an owned value binds no reference.
 
 * The new strand's one frame agrees with the state on entry to its function,
   as a callee's does (`EntryBindings.agree`), also where the function's first
-  node is a loop head (`Realized.ReachedWith.atEntry`).
+  node is a loop head (`Realized.ReachedOver.atEntry`).
 * The starting strand reads no binding of the new strand's activation: each
   reference one of its frames holds selects bindings of its own strand,
   constants or states (`StackOrder.targetsAfterRow`), and no frame of it is the
@@ -45,7 +45,7 @@ variable {C Ty : Type} [DecidableEq Ty] {R : Realized C P Ty} {x y : Machine P}
 
 theorem Reads.agrees (h : Reads Z store store' frames) {g : Frame P} (mem : g ∈ frames) {tc : TypeCells Ty}
     {val : Valuation} {trace : History} {rt : Root → Option Ty} {b : Body Ty} {holes releasing : List Place}
-    {a : AState Ty} {waiting : Option (String × Place)}
+    {a : AState Ty} {waiting : List (String × Place)}
     (old : frameAgrees tc val store trace rt b g.act holes releasing a waiting = true) :
     frameAgrees tc val store' trace rt b g.act holes releasing a waiting = true :=
   frameAgrees_local h.same h.distinct h.distinct' (h.own g mem) (fun _ _ _ _ => h.named g mem _)
@@ -480,18 +480,7 @@ theorem start_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     refine ⟨?_, by simp [Realized.SuspendedAgree]⟩
     have run : RunningFrame d.R.code d.R.env m' (child d) S (started d entry) :=
       ⟨next.2.2.1, live', there, spend, smode, [], sframes⟩
-    have node : 0 < cb.nodes.length := by
-      obtain ⟨i, j, here, step⟩ := realizes_at next.1 run
-      have same := Option.some.inj (here.symm.trans given.point)
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj same
-      unfold stepRealizes stepRealizesAt at step
-      split at step
-      · cases step
-      · rename_i c a node hat
-        obtain ⟨b', hb', _, hnode, _⟩ := nodeAt?_some hat
-        have same := Option.some.inj (hb'.symm.trans given.body)
-        subst same
-        exact (List.getElem?_eq_some_iff.mp hnode).1
+    have node := h.entryNodes run given.point given.body
     have record : m'.record = true := ExitHistory.recording next
     have made := (given.bindings fresh).agree (rt := d.R.rootTy [started d entry] m'.store)
       (rt' := d.R.rootTy [started d entry] m'.store) (tc := d.R.tc) unborn

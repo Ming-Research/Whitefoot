@@ -425,7 +425,7 @@ theorem grounded_words (d : RowContext C P Ty) {s : Store} {q : Place} {t : Ty} 
     (start : RowFormedStep.Grounded d s q) (base : RowEdit.storageAt d.R.tc s (d.R.rootTy d.st.frames s) q = some t)
     (desc : descriptor s q = some (n, h, c)) : n < 2 ^ 64 ∧ c < 2 ^ 64 := by
   have ta := (RowEdit.storage_facts base).1
-  obtain ⟨K, _, again, good⟩ := start (RowHeldFit.root_typed ta)
+  obtain ⟨K, _, again, good, _⟩ := start (RowHeldFit.root_typed ta)
   obtain ⟨there, fit⟩ := good.part t ta
   obtain ⟨L, _, no, fit⟩ := FormedFit.clear again rfl there good.occ ta fit
   exact desc_small (RowEditAccess.lawful d) fit no base desc
@@ -602,11 +602,13 @@ theorem begun_ok (d : RowContext C P Ty) {runs : Nat → String → Option Bool}
     (record : atomicBindMatches d.f.act d.node.evs (.binding d.f.act x) ts support = true) {held : Held} {sel : Sel}
     (targets : held.targets = some ts) (base : held.support = support) (hs : held.sel? = some sel) :
     sel.run? = runs d.fn x ∧ Small sel := by
-  obtain ⟨y, p, g, ends, eq⟩ := atomicBindMatches_root record
+  obtain ⟨y, e, ends, begun, eq⟩ := atomicBindMatches_root record
   obtain rfl := (Root.binding.inj eq).2
+  obtain ⟨_, _, _, _, rfl, _⟩ := Ev.begin_of_begun begun
   obtain ⟨o, rfl, rfl⟩ := RowOccupied.atomic_shape record
   have ok := checked _ (d.mem_whole (Ev.mem_of_getLast? ends))
-  have ok : runs d.fn x = none := by simpa [Ev.referencesFormed] using ok
+  simp only [Ev.referencesFormed, List.all_eq_true, beq_iff_eq] at ok
+  have ok : runs d.fn x = none := ok x begun
   cases held with
   | owned v => simp [Held.sel?] at hs
   | ref q ks =>

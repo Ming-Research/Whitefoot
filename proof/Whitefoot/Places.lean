@@ -75,13 +75,13 @@ instance : ToString Sym where
     | .at n => toString n
     | .header l h _ p e => s!"header({l}, {h}, {p.length}, {e})"
 
--- spec OWN-7 8f6de7c35169de31
+-- spec OWN-7 7616227064c56b90
 /-- A step of a path. A written place may hold the referent step `deref`
 directly after a reference variable; a resolved place holds none. An index,
 segment, range or page step carries the type of its base, whose subscript
 cell and reference-origin column the judgment reads, and its captured
 symbols; two steps are identical exactly when they are equal, of one kind and
-selecting by the same field, variant and field, or captured symbols. `measure`
+selecting by the same field, variant and field, captured symbols or selector. `measure`
 is a word of a storage's descriptor (`Layout`), `part` a window's named part,
 and `segAll` the selector `all` over a run of segments [REF-4]. -/
 inductive StepR (Ty : Type) where
@@ -1187,8 +1187,8 @@ def lenOf (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (b : 
   | some (.elems _ es) => some es.length
   | none => none
 
-/-- What a query means in a store, under a valuation: the answer the state
-must give where it proves the query (`ProvesHolds`). Two places are apart
+/-- The concrete test in a store, under a valuation. For an answer about
+two paths, `Query.answerHolds` supplies the domain of the test. Two places are apart
 when no place one selects overlaps a place the other selects, and no place
 one selects covers the base of a range the other selects: a write that covers
 a range's base ends the range (`rangePathEnds`) though it selects none of the
@@ -1337,6 +1337,34 @@ def shapedAlong (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
 the shape requirements of its selections in this store. -/
 def Loc.boundedAt (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l : Loc Ty) : Bool :=
   boundedIn (fun q => q.holds tc val st act) l.known && shapedAlong tc val st act l.known
+
+/-- What an affirmative answer promises. A row compares resolved paths
+(`coversApart` excludes dereferences). It promises separation when both meet
+their bounds and shapes. A ring's slot map can give an out-of-bounds index
+the same slot as a live index. The covering entries themselves are compared
+directly by `coveringPathsApart`. -/
+def Query.answerHolds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) : Query Ty → Bool
+  | .apart p q =>
+    !(Loc.boundedAt tc val st act (.path p) && Loc.boundedAt tc val st act (.path q)) ||
+      (Query.apart p q).holds tc val st act
+  | q => q.holds tc val st act
+
+omit [DecidableEq Ty] in
+theorem Query.answer_of_holds {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId} {q : Query Ty}
+    (h : q.holds tc val st act = true) : q.answerHolds tc val st act = true := by
+  cases q <;> first | exact h | exact Bool.or_eq_true_iff.mpr (.inr h)
+
+omit [DecidableEq Ty] in
+theorem Query.answer_nonapart {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId} {q : Query Ty}
+    (no : q.isApart = false) : q.answerHolds tc val st act = q.holds tc val st act := by
+  cases q <;> first | rfl | cases no
+
+omit [DecidableEq Ty] in
+theorem Query.apart_of_bounded {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId} {p q : RPlace Ty}
+    (h : (Query.apart p q).answerHolds tc val st act = true)
+    (hp : Loc.boundedAt tc val st act (.path p) = true) (hq : Loc.boundedAt tc val st act (.path q) = true) :
+    (Query.apart p q).holds tc val st act = true := by
+  simpa [Query.answerHolds, hp, hq] using h
 
 /-- The captured symbols a step of a resolved place names: a subscript's, a
 segment's or a page's index, and a range's two ends. -/

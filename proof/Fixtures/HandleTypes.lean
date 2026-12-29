@@ -43,7 +43,7 @@ private def creations : List (Node T) :=
 private def beginsFirst : Body T :=
   { params := [("h", "Shared", .own), ("g", "Shared<u8>", .own)], locals := [("w", "u64", .ref)]
     nodes := [
-      nd [.atomicBegin "w" (B "h") []] [1],
+      nd [.atomicBegin "w" (B "h") {}] [1],
       nd [.atomicEnd "w"] [2],
       nd [.scopeExit [["w"]]] [3],
       nd [.scopeExit [["h", "g"]]] [4],
@@ -80,7 +80,7 @@ def throughUpdate (bad : Bool) : Lowered :=
     { params := [("v", "u64", .own), ("h", "Shared", .own), ("g", "Shared<u8>", .own)]
       locals := [("w", "u64", .ref)], results := ["u64"]
       nodes := [
-        nd [.atomicBegin "w" (B "h") []] [1],
+        nd [.atomicBegin "w" (B "h") {}] [1],
         nd [.atomicEnd "w"] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [.scopeExit [["h", "g"]]] [4],
@@ -115,7 +115,7 @@ def throughTransfer (bad : Bool) : Lowered :=
           nd [.call 1 (.own (lit (bool false)) ::
               if bad then [.own (mv (B "g")), .own (mv (B "h"))] else [.own (mv (B "h")), .own (mv (B "g"))])
             [] [] true, .scopeExit [["more", "h", "g"]]] [],
-          nd [.atomicBegin "w" (B "h") []] [3],
+          nd [.atomicBegin "w" (B "h") {}] [3],
           nd [.atomicEnd "w"] [4],
           nd [.scopeExit [["w"]]] [5],
           nd [.scopeExit [["more", "h", "g"]]] [6],
@@ -125,7 +125,7 @@ def throughTransfer (bad : Bool) : Lowered :=
 part, from node `n`. -/
 private def beginsPart (n : Nat) : List (Node T) :=
   [nd [.destructure (mv (B "p")) [("a", 0), ("b", 1)] []] [n + 1],
-   nd [.atomicBegin "w" (B "a") []] [n + 2],
+   nd [.atomicBegin "w" (B "a") {}] [n + 2],
    nd [.atomicEnd "w"] [n + 3],
    nd [.scopeExit [["w"]]] [n + 4],
    nd [.scopeExit [["h", "g", "p", "a", "b"]]] [n + 5],
@@ -168,7 +168,7 @@ def throughLiteral : Lowered :=
         nodes := [
           nd [.share "h" (.leaf (lit (u 7))) "u64"] [1],
           nd [.init "n" (.op "u64" [mv (B "h")]), .init "k" (.leaf (lit (.handle ([], 0))))] [2],
-          nd [.atomicBegin "w" (B "k") []] [3],
+          nd [.atomicBegin "w" (B "k") {}] [3],
           nd [.atomicEnd "w"] [4],
           nd [.scopeExit [["w"]]] [5],
           nd [.scopeExit [["h", "n", "k"]]] [6],
@@ -198,7 +198,7 @@ private def throughReference (rest : List (Node T)) : Lowered :=
 handle and begins on the object of the handle in `e`. -/
 def throughBegin (bad : Bool) : Lowered :=
   let l := throughReference [
-    nd [.atomicBegin "w" (via "r") []] [7],
+    nd [.atomicBegin "w" (via "r") {}] [7],
     nd [.atomicEnd "w"] [8],
     nd [.scopeExit [["w"]]] [9],
     nd [.scopeExit [["a", "g", "e", "r", "x"]]] [10],
@@ -214,7 +214,7 @@ reads that handle and shares the object of the handle in `e`. -/
 def throughShare (bad : Bool) : Lowered :=
   let l := throughReference [
     nd [.handle "x" (via "r")] [7],
-    nd [.atomicBegin "w" (B "x") []] [8],
+    nd [.atomicBegin "w" (B "x") {}] [8],
     nd [.atomicEnd "w"] [9],
     nd [.scopeExit [["w"]]] [10],
     nd [.scopeExit [["a", "g", "e", "r", "x"]]] [11],
@@ -232,7 +232,7 @@ def throughOneResult (bad : Bool) : Lowered :=
       { locals := [("h", "Shared", .own), ("g", "Shared<u8>", .own), ("k", "Shared", .own), ("w", "u64", .ref)]
         nodes := creations ++ [
           nd [.init "k" (.op "Shared" [mv (B "h"), bare (B "g")])] [3],
-          nd [.atomicBegin "w" (B "k") []] [4],
+          nd [.atomicBegin "w" (B "k") {}] [4],
           nd [.atomicEnd "w"] [5],
           nd [.scopeExit [["w"]]] [6],
           nd [.scopeExit [["h", "g", "k"]]] [7],

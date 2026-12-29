@@ -137,7 +137,8 @@ theorem groundedLength {c : Ctx Ty} {val : Valuation} {entry now : Store} {act :
       ((∃ r s a b u v, CoveringSelection c val entry now act p x r a u ∧
         CoveringSelection c val entry now act q y s b v ∧ (a = true ∨ b = true) ∧
         (Query.apart r s).holds c.tc val entry act = true) ∨
-      (ParameterBesideState p.root q.root ∧ RootsBeside entry now act p.root q.root) ∨
+      ((ParameterBesideState p.root q.root ∨ StatesBeside c.body p.root q.root) ∧
+        RootsBeside entry now act p.root q.root) ∨
       (L ∧ ∃ r a u, CoveringSelection c val entry now act p x r a u ∧
         ∀ w ∈ u.reach, ∀ z ∈ y.places, machineRel.properPrefix w z = false)) := by
   have root : (q.extend extra).root = q.root := rfl
@@ -145,11 +146,17 @@ theorem groundedLength {c : Ctx Ty} {val : Valuation} {entry now : Store} {act :
     simp only [apartGround, root, hp, hq, Bool.and_eq_true, Bool.and_false] at checked
   all_goals try contradiction
   case refParam.state name binder =>
-    refine ⟨by simp, .inr (.inl ⟨.inl ⟨name, binder, rfl, rfl⟩, ?_⟩)⟩
-    exact StatesApart.rootsBeside opened checked.2.1 checked.2.2
+    refine ⟨by simp, .inr (.inl ⟨.inl (.inl ⟨name, binder, rfl, rfl⟩), ?_⟩)⟩
+    exact StatesApart.rootsBeside opened.1 checked.2.1 checked.2.2
   case state.refParam binder name =>
-    refine ⟨by simp, .inr (.inl ⟨.inr ⟨name, binder, rfl, rfl⟩, ?_⟩)⟩
-    exact (StatesApart.rootsBeside opened checked.2.1 checked.2.2).swap
+    refine ⟨by simp, .inr (.inl ⟨.inl (.inr ⟨name, binder, rfl, rfl⟩), ?_⟩)⟩
+    exact (StatesApart.rootsBeside opened.1 checked.2.1 checked.2.2).swap
+  case state.state x y =>
+    have differ : c.body.decl? x ≠ c.body.decl? y := by simpa using checked.2.2
+    have beside : StatesBeside c.body (.state x) (.state y) :=
+      ⟨x, y, rfl, rfl, by simpa using checked.2.1.1, by simpa using checked.2.1.2, differ⟩
+    refine ⟨fun eq => differ (by rw [SRoot.state.inj eq]), .inr (.inl ⟨.inr beside, ?_⟩)⟩
+    exact StatesApart.statesBeside opened beside
   · obtain ⟨different, rows⟩ := checked.2
     obtain ⟨e, he, eOk⟩ := List.any_eq_true.mp rows
     obtain ⟨coverP, others⟩ := Bool.and_eq_true_iff.mp eOk
@@ -194,7 +201,8 @@ theorem groundedComparison {c : Ctx Ty} {val : Valuation} {entry now : Store} {a
       ((∃ r s a b u v, CoveringSelection c val entry now act p x r a u ∧
         CoveringSelection c val entry now act q y s b v ∧ (a = true ∨ b = true) ∧
         (Query.apart r s).holds c.tc val entry act = true) ∨
-      (ParameterBesideState p.root q.root ∧ RootsBeside entry now act p.root q.root)) := by
+      ((ParameterBesideState p.root q.root ∨ StatesBeside c.body p.root q.root) ∧
+        RootsBeside entry now act p.root q.root)) := by
   obtain ⟨ne, found⟩ := groundedLength (L := False) opened checked
     (fun _ _ _ _ h sel => .inl (short _ _ _ _ h sel)) px qy
   exact ⟨ne, found.imp_right fun h => h.resolve_right fun none => none.1⟩
@@ -531,7 +539,7 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
   let n := a.accesses + addr.length
   let resultType := d.b.placeTy d.R.tc p
   have typed := d.reached.1
-  unfold RealizesProgram at typed
+  unfold RealizesOn at typed
   have typeCheck := callsTyped_at typed.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole)
     (d.mem_whole (show .pop p dest ∈ d.node.evs by rw [events]; simp))
   have someType : ∃ t, resultType = some t := by
@@ -710,9 +718,9 @@ theorem RowContext.grounded (d : RowContext C P Ty) (p q : RPlace Ty)
     apartGround d.context.tc d.context.proves d.context.body (d.R.val d.m d.f)
       d.m.store d.f.act p q = true := by
   have allSteps := d.reached.1
-  unfold RealizesProgram at allSteps
+  unfold RealizesOn at allSteps
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, step, _⟩ := allSteps
-  obtain ⟨fn, j, point, _, _, ground⟩ := step d.m d.strand d.st d.f d.running
+  obtain ⟨fn, j, point, _, _, ground⟩ := step d.m (Or.inr ⟨trivial, rfl⟩) d.strand d.st d.f d.running
   rw [d.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
   obtain ⟨body, lookup, answer'⟩ := ground p q answer
