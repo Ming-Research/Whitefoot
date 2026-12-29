@@ -1571,6 +1571,7 @@ import Whitefoot.StateCallsAgree
 import Whitefoot.StateCallLengths
 import Whitefoot.WindowRecords
 import Whitefoot.CallPlaces
+import Whitefoot.CallPlacesProof
 import Whitefoot.ReadProgram.RegionProof
 import Whitefoot.ReadProgram.WindowProof
 import Whitefoot.ReadProgram.ComponentsProof

@@ -1,3 +1,4 @@
+import Whitefoot.CallPlacesProof
 import Whitefoot.CallOperands
 import Fixtures.Concurrency
 import Fixtures.WriteActs
@@ -84,3 +85,4 @@ def expected : List (Nat × Use × Option String) :=
 #guard (markingJudges false).cellAcc .loop [.write] 0 == none
 
 end ActualPlaces
+#print axioms Kernel.CallPlaces.writesListed
