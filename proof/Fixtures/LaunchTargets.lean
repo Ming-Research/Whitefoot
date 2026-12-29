@@ -27,7 +27,7 @@ theorem reread {L : Ledger} {act : ActId} {loop : SPos} {r : String} {e : LastBo
   obtain ⟨y, last⟩ := exists_
   have eq := concretize_kept kept root root' first last
   simp only [headerTarget, entry, Option.bind_some, path, numbers, last,
-    TargetIdentities.renew, if_true, held, eq]
+    TargetIdentities.renew, ite_true, held, eq]
 
 /-- Follow the root strand to the first launch it takes. Observe the holder
 before the header row, separately from the offsets the ledger takes along. -/
@@ -55,7 +55,8 @@ def check (c : Case) (w : RefFlow) (loop : SPos) (r : String) :
           ("rebound", changed.map (·.capture []) != fromHead), ("listed", named)]
         let failed := (tests.filter fun x => !x.2).map Prod.fst
         if failed.isEmpty then "" else
-          let targets := (c.code.outerReferences c.site).map fun (x, qs) => (x, qs.map fun q => q.bind (·.current))
+          let targets := (c.code.outerReferences c.site).map fun z =>
+            (z.1, z.2.map fun (q : Option ResolvedPlace) => q.bind (·.current))
           s!"failed {failed} at {f.point.pos}, targets {reprStr targets}, names {w.names}"
       else check c w loop r n next (L.stepIn (flowAt c.code (some w)) m (.strand []) next) here
     | none, some next => check c w loop r n next (L.stepIn (flowAt c.code (some w)) m (.strand []) next) saved
