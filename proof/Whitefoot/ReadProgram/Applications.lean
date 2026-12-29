@@ -127,11 +127,15 @@ def outerOf (b : Built) : Outer :=
 def Built.hostFn (b : Built) (c : Callable) : Option (Fn Ty RelClause) :=
   (b.boundary? c).map fun boundary => { name := c.name, boundary, body := none, host := true }
 
+/-- The ordinal of a supplied definition in the linked code. -/
+def Outer.indexOf? (o : Outer) (name : String) : Option Nat :=
+  o.apps.findIdx? (·.1.id == name)
+
 /-- What each call names, as the linked source takes it. -/
 def Outer.names (o : Outer) (b : Built) : List ((String × Nat) × Prelude.CallName) :=
   o.calls.filterMap fun c =>
     match c.called with
-    | .inl a => (o.apps.findIdx? (·.1.id == a.1.id)).map fun i => ((c.caller, c.offset), .supplied i)
+    | .inl a => (o.indexOf? a.1.id).map fun i => ((c.caller, c.offset), .supplied i)
     | .inr h => (b.hostFn h).map fun fn => ((c.caller, c.offset), .host fn (endsExecution b.parts.raw h.inst.fn))
 
 /-- An application by its name in the source. -/

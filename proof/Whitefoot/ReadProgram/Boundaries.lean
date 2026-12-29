@@ -1,6 +1,8 @@
 import Whitefoot.CellTypes
+import Whitefoot.Prelude.LinkedPoints
 import Whitefoot.ReadProgram.StateInputs
 import Whitefoot.RelLink
+import Whitefoot.Safety
 
 /-!
 # What chapter 9 and the machine read of a program's functions (FN-1, FN-2, HOST-3)
@@ -16,6 +18,26 @@ body's points, which reads the rows' parameters.
 -/
 
 namespace Kernel.ReadProgram
+
+/-- A library instance has no source node. Its entry is the one the
+linked target names. To recognize a resumption ask the supplied definition
+whether it has a second row. No row is run and no host input is read. -/
+def pointLayout (b : Built) (o : Outer) (node : SourcePt → Option Nat) : PointLayout SourcePt where
+  site p := if p.fn == suppliedFn then none else (node p).map (p.fn, ·)
+  entry n :=
+    match o.indexOf? n with
+    | some i => some (Prelude.suppliedPt i)
+    | none => (b.source.fn? n).map Kernel.entryOf
+  supplied p := do
+    match Prelude.LinkedPoints.linkedAt p with
+    | .source _ => none
+    | .enter i => return (← o.apps[i]?).1.id
+    | .resume i =>
+      let (app, spec) ← o.apps[i]?
+      let fn := { spec.fn with name := app.name }
+      let d ← Prelude.supply b.relationInput.cells {} fn app.types spec.consts (Prelude.suppliedPt i) p
+      guard d.after.isSome
+      return app.id
 
 /-- The program as chapter 9 judges it, `bodies` giving the resolved body of a
 function of the source. A function whose signature or contract does not read is
