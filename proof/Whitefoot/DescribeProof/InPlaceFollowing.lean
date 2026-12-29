@@ -15,17 +15,17 @@ def FollowsAt (dst : SourcePt) (ctl : Control SourcePt) : Prop :=
   ctl = .goto dst ∨ ∃ names rel, ctl = .scopeExit names rel dst
 
 theorem following_finishes {σ : StateSetting} {prm : RowParams} {fn : SourceFn} {pt : SourcePt}
-    {names : List String} {k : Nat} {acts : List (Act σ)} {call : Option (SymCall σ)}
+    {dest : SPos} {names : List String} {k : Nat} {acts : List (Act σ)} {call : Option (SymCall σ)}
     {owns : List (String × String)} {ed : SymEdge σ} (named : pt.fn = fn.name)
     (phase : pt.phase = 0)
-    (mem : ed ∈ mkEdge fn pt names k (followingWith fn.body pt.pos) acts call owns)
+    (mem : ed ∈ mkEdge fn pt names k (followingWith fn.body dest) acts call owns)
     (act : ActId) (rel : List (Place × (Owned → List ObjId))) :
     RowFinishes (FollowsAt ed.dst)
-      (edge (fun q _ => q) prm posInfo fn act pt.pos 0 names (followingWith fn.body pt.pos) rel) := by
+      (edge (fun q _ => q) prm posInfo fn act pt.pos 0 names (followingWith fn.body dest) rel) := by
   unfold mkEdge at mem
   rw [phase] at mem
   unfold edge
-  cases h : (followingWith fn.body pt.pos).map (throughCompletion fn.body pt.pos 0) with
+  cases h : (followingWith fn.body dest).map (throughCompletion fn.body pt.pos 0) with
   | none => exact .outside _
   | some q =>
     obtain ⟨⟨pos, ph⟩, passed⟩ := q
@@ -89,8 +89,8 @@ theorem following_returns {w : Witness R} {permits : HostPermits} {env : Env}
     {ed : SymEdge (R.setting src)} {c : SymCall (R.setting src)}
     (mem : ed ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn g.point)
     (called : ed.call = some c)
-    {names : List String} {before : List (Act (R.setting src))} {call : Option (SymCall (R.setting src))}
-    (built : ed ∈ mkEdge fn g.point names 0 (followingWith fn.body g.point.pos) before call [])
+    {dest : SPos} {names : List String} {before : List (Act (R.setting src))} {call : Option (SymCall (R.setting src))}
+    (built : ed ∈ mkEdge fn g.point names 0 (followingWith fn.body dest) before call [])
     (next : FollowsAt ed.dst ctl)
     (take : ed ∈ Formed.liveEdges (R.params src) (R.stateParams src) (R.source src) fn →
       ∀ {domain a args}, ArgumentsAt R src made earlier s g ed.callPoint ed.acts c.info
