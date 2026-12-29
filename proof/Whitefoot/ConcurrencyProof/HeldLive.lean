@@ -107,6 +107,9 @@ structure Born (x X y : Strand P) : Prop where
   starter : y.member = true → y.starter = X.id ∧ X.completed = false ∧ X.pending = [] ∧
     X.mode.joins y.id = true ∧ y.within = X.reach.holding ∧ y.withinReadOnly = X.reach.readOnly ∧
     X.reach.redirect <:+ y.redirect
+  layer : y.redirect = [] ∨ ∃ ids cells next, X.mode = .joining ids cells next ∧
+    y.redirect = (((List.range cells.length).zip cells).map fun (i, cl) =>
+      (cl.places, copyPlace (y.id, 0) i)) ++ X.redirect
   copies : ∀ e ∈ y.redirect, e ∈ X.reach.redirect ∨ ∃ i, e.2 = copyPlace (y.id, 0) i
 
 /-- Strands `v` and `w` are different members of one site of `n` whose
@@ -216,6 +219,8 @@ theorem launch_born (s o : StrandId) (site : Nat) (cells : List Cell) (r : Stran
         (y.id ∈ (startMembers m s o site cells r i entries).2 ∧ y.holding = [] ∧ y.mode = .run ∧
           y.pending = [] ∧ (∃ n, y.id = o ++ [n]) ∧ y.member = true ∧ y.starter = s ∧ y.within = r.holding ∧
           y.withinReadOnly = r.readOnly ∧ r.redirect <:+ y.redirect ∧
+          y.redirect = (((List.range cells.length).zip cells).map fun (i, cl) =>
+            (cl.places, copyPlace (y.id, 0) i)) ++ r.redirect ∧
           ∀ e ∈ y.redirect, e ∈ r.redirect ∨ ∃ i, e.2 = copyPlace (y.id, 0) i)
   | [], _, _, _, h => .inl h
   | (entry, args) :: rest, m, i, y, h => by
@@ -227,10 +232,12 @@ theorem launch_born (s o : StrandId) (site : Nat) (cells : List Cell) (r : Stran
         z.id = o ++ [(m.counts o).started] ∧ z.holding = [] ∧ z.mode = .run ∧ z.pending = [] ∧
         z.member = true ∧ z.starter = s ∧ z.within = r.holding ∧ z.withinReadOnly = r.readOnly ∧
         r.redirect <:+ z.redirect ∧
+          z.redirect = (((List.range cells.length).zip cells).map fun (i, cl) =>
+            (cl.places, copyPlace (z.id, 0) i)) ++ r.redirect ∧
         ∀ e ∈ z.redirect, e ∈ r.redirect ∨ ∃ i, e.2 = copyPlace (z.id, 0) i := by
       unfold startNext
       rw [Machine.emit_strands]
-      refine ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ⟨_, rfl⟩, fun e he => ?_⟩
+      refine ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ⟨_, rfl⟩, rfl, fun e he => ?_⟩
       rcases List.mem_append.mp he with new | old
       · obtain ⟨⟨i, cl⟩, _, rfl⟩ := List.mem_map.mp new
         exact .inr ⟨i, rfl⟩
@@ -620,7 +627,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
             rcases List.mem_append.mp hy with old | new
             · exact .inl (by rw [← hM1s]; exact old)
             · cases List.mem_singleton.mp new
-              refine .inr ⟨⟨rfl, rfl, rfl, ⟨_, by rw [origin]⟩, fun _ => rfl, fun h => (by cases h),
+              refine .inr ⟨⟨rfl, rfl, rfl, ⟨_, by rw [origin]⟩, fun _ => rfl, fun h => (by cases h), .inl rfl,
                 fun _ h => absurd h List.not_mem_nil⟩, fun rec => ?_⟩
               obtain ⟨here, before, prior⟩ := hM1t rec
               exact start_log rfl (by exact here) (by exact prior) (fun _ hk => (bind_quiet hk).1) rfl rec
@@ -641,10 +648,12 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
                     rw [Strands.setCounts_strands, hM1s]
                     exact look)) (Follows.idle ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ => rfl)) ?_
                 intro y hy
-                rcases launch_born _ _ _ _ _ _ _ _ y hy with old | ⟨mem, h1, h2, h0, h3, h4, h5, h6, h7, h8, h9⟩
+                rcases launch_born _ _ _ _ _ _ _ _ y hy with old | ⟨mem, h1, h2, h0, h3, h4, h5, h6, h7, h8, layer, h9⟩
                 · exact .inl (by rw [← hM1s]; exact old)
                 · refine .inr ⟨⟨h1, h2, h0, by rw [origin]; exact h3, fun h => ?_, fun _ =>
-                    ⟨h5, active, hp, ?_, h6, h7, h8⟩, h9⟩, fun rec => ?_⟩
+                    ⟨h5, active, hp, ?_, h6, h7, h8⟩, .inr ⟨_, _, _, rfl, by
+                      rw [show x.reach.redirect = x.redirect by unfold Strand.reach; split <;> rfl] at layer
+                      exact layer⟩, h9⟩, fun rec => ?_⟩
                   · rw [h4] at h
                     cases h
                   · show List.contains _ y.id = true
