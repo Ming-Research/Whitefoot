@@ -83,7 +83,9 @@ theorem goto_store {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
     cases raw
     change Strands.strandAt (Strands.setL (made.afterRow s store events).strands
       { strand with steps := strand.steps + 1, frames := { g with point := next } :: callers }) s = some st at found
-    rw [Machine.afterRow_strands, Strands.strandAt_setL_self row.running rfl] at found
+    rw [Machine.afterRow_strands, Strands.strandAt_setL_self
+      (st := { strand with steps := strand.steps + 1, frames := { g with point := next } :: callers })
+      row.running rfl] at found
     cases found
     exact going
 
@@ -123,10 +125,10 @@ theorem in_place_filled {R : Reader} {src : SourceProgram} {env : Env} {start : 
   dsimp only at ran
   split at ran
   · rename_i written _ put
-    rw [execRow] at ran
-    cases ran
     change u.put (strand.reached (listSlot f.readAct i)) (some (.owned v)) = some written at put
     rw [Strand.reached_nil straight] at put
+    rw [execRow] at ran
+    cases ran
     exact delivery_filled slots typed put
   · cases ran
 
