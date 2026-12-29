@@ -37,6 +37,15 @@ theorem earlier (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} {a 
     intro n mem
     exact (inputs n mem).trans ((content_sub u well next extends_.1.1 n mem).symm.trans
       (kept.content n (extends_.1.1 n mem)))
+  | known st act acts a a' b prior _ _ out _ here rest ih =>
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    obtain ⟨extends_, next⟩ := (transfersExtend σ (fun _ _ => false) laws).2.1 st act well formed.1
+    obtain ⟨u, from_, _, kept⟩ := ih next formed.2 held covers
+    obtain ⟨v, before, covered, inputs⟩ := fromAct_keeps from_.1
+    refine ⟨v, before, covered, fun n mem => kept.sub n (extends_.1.1 n mem), ?_⟩
+    intro n mem
+    exact (inputs n mem).trans ((content_sub u well next extends_.1.1 n mem).symm.trans
+      (kept.content n (extends_.1.1 n mem)))
 
 theorem Earlier.value {st later : State σ} {v w : SValuation} (h : Earlier st v later w)
     {x : String} (has : st.has x = true) :
