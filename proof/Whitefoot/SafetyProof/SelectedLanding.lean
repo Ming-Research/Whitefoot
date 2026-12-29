@@ -293,13 +293,13 @@ previously issued host call. -/
 theorem ArrivedOn.stackSource (h : Q.ArrivedOn ms ss n) (lt : i < n) : StackOrder.Source Q (ms i) := by
   have pre := h.cut (Nat.le_of_lt lt)
   exact ⟨h.onRun.mono (fun _ eq => ⟨i, lt, eq⟩) (fun _ _ _ no => no.elim),
-    pre.path.reaches, pre.shape.1.1, pre.shape.1.2, fun mem mode => pre.hostValues mem mode⟩
+    pre.path.reaches, pre.shape.1.1, pre.shape.1.2, pre.hostValues⟩
 
 theorem ArrivedOn.ordered (h : Q.ArrivedOn ms ss n) : StackOrder.Ordered Q (ms n) := by
   induction n with
   | zero =>
     rw [h.path.start]
-    exact StackOrder.Ordered.initial (R := Q) h.onRun
+    exact StackOrder.Ordered.atEntry (R := Q) h.onRun
   | succ n ih =>
     exact (ih (h.cut (Nat.le_succ n))).step (h.stackSource (Nat.lt_succ_self n))
       (h.path.taken n (Nat.lt_succ_self n))

@@ -2339,6 +2339,7 @@ private theorem control {low : Nat} {env : Env} {m M1 u : Machine P} {x : Strand
 section
 variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
+omit [DecidableEq Ty] in
 /-- A running strand owes nothing, and no other strand has a frame of its
 activations. -/
 private theorem idleAt {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
@@ -2372,8 +2373,9 @@ structure Source (R : Realized C P Ty) (m : Machine P) : Prop where
 
 theorem Source.of_reached {K : Machine P → Prop} {m : Machine P} (h : R.ReachedWith K m) : Source R m := by
   obtain ⟨shape, own⟩ := reached_inv1 h.1 h.2.2.1
-  exact ⟨Realized.row_here (R := R) (allPaths := true) h.bare, h.2.2.1, shape, own,
-    fun mem mode => HostCalls.supplied_waiting h.1 h.2.2.1 mem mode⟩
+  refine ⟨Realized.row_here (R := R) (allPaths := true) h.bare, h.2.2.1, shape, own, ?_⟩
+  intro x mem k d ws next out mode
+  exact HostCalls.supplied_waiting h.1 h.2.2.1 mem mode
 
 /-- A step of one strand keeps the invariant; the other strands keep their
 frames while their origins' counts grow. -/
@@ -2506,7 +2508,7 @@ private theorem strandStep {low : Nat} {m u : Machine P} {sid : StrandId} {e : L
 def Ordered (R : Realized C P Ty) (m : Machine P) : Prop :=
   Inv (Code.entryStart (P := P) R.code).act.2 m
 
-theorem Ordered.initial {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
+theorem Ordered.atEntry {on : Machine P → Prop} {over : Machine P → StepSource → Machine P → Prop}
     (real : RealizesOn on over R.code R.env R.tc R.pr R.prog R.nodeOf R.val) :
     Ordered R (Machine.start R.code) :=
   inv_start R.code fun i x get => ((StartState.realized real).objects i x get).1
@@ -2553,7 +2555,7 @@ theorem Ordered.step {m m' : Machine P} {src : StepSource} (inv : Ordered R m) (
 
 private theorem reached {now : Prop} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedOver now K m) :
     Inv (Code.entryStart (P := P) R.code).act.2 m := by
-  refine h.invariant (Ordered R) (Ordered.initial (R := R) h.1) ?_
+  refine h.invariant (Ordered R) (Ordered.atEntry (R := R) h.1) ?_
   intro m m' src hr _ inv step
   exact Ordered.step inv (Source.of_reached hr) step
 
