@@ -178,17 +178,22 @@ theorem Good.whole (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) {r 
 def WrittenStem (ver : String) : Prop := ∃ pre : String, ver = pre ++ "written"
 
 /-- An act that gives no binding whose referent the source fixes a version, forms
-no reference to one, and lets neither a kept parameter nor a parameter's referent leave. -/
+no reference to one, and lets neither a parameter nor a parameter's referent leave.
+A write that names a root writes a binding, never what a parameter refers to, which
+the source reaches through a reference alone; a write through a reference puts a
+value there. -/
 def Calm (F : Fixes) : Act σ → Prop
   | .constant .. => False
-  | .through _ _ _ ver => WrittenStem ver
-  | .form _ root .. | .formRange _ _ root .. | .write root .. | .declare _ root .. => ¬ F.Whole root
+  | .formRange _ _ root _ _ sel _ => ¬ F.Whole root ∧ CaptureClear (fun r => ¬ F.Whole r) sel
+  | .form _ root .. | .declare _ root .. => ¬ F.Whole root
+  | .write root _ wk _ => ¬ F.Whole root ∧ (∀ y, root ≠ referentName y) ∧ wk ≠ .effect
+  | .through _ _ wk ver => WrittenStem ver ∧ ∃ x, wk = .value x
   | .atomic root .. => ¬ F.Whole root ∧ ∀ e ∈ F.known, e.1 ≠ root
-  | .leave root => ¬ F.passed root ∧ ∀ e ∈ F.known, e.1 ≠ root
+  | .leave root => ¬ F.passed root ∧ (∀ e ∈ F.known, e.1 ≠ root) ∧ ∀ e ∈ F.known, e.2.parameter ≠ root
   | _ => True
 
 theorem calm_forms {a : Act σ} (h : Calm F a) : FormsIn (fun r => ¬ F.Whole r) a := by
-  cases a <;> first | exact trivial | exact h
+  cases a <;> first | exact trivial | exact h | exact h.1
 
 theorem fold_keeps {α β : Type} {P : β → Prop} {g : β → α → β} : ∀ (l : List α) (s : β), P s →
     (∀ s, P s → ∀ a ∈ l, P (g s a)) → P (l.foldl g s)
@@ -251,7 +256,8 @@ theorem calm_same (hl : StateLaws σ) {st : State σ} (w : WF st) (g : Good F st
         · exact (setRoot_rootVer_ne _ _ (ne r hr)).trans (addNode_rootVer _ _ _ _ _)
         · rfl
     | write root place wk ver =>
-      have ne : ∀ r, F.Whole r → r ≠ root := fun r hr e => (show ¬ F.Whole root from calm) (e ▸ hr)
+      obtain ⟨off, _⟩ : ¬ F.Whole root ∧ (∀ y, root ≠ referentName y) ∧ wk ≠ .effect := calm
+      have ne : ∀ r, F.Whole r → r ≠ root := fun r hr e => off (e ▸ hr)
       refine ⟨nodes, ?_, fun r hr => ?_⟩
       · show (st.write root (place.canonical st.canon) (st.canonWrite wk) ver).known = st.known
         unfold State.write
@@ -305,7 +311,8 @@ theorem calm_good (hl : StateLaws σ) (S : F.Sound) {st : State σ} (w : WF st) 
   | true =>
     obtain ⟨root, rfl⟩ : ∃ root, a = .leave root := by
       cases a <;> simp [Formed.lets] at plain ⊢
-    obtain ⟨off, away⟩ : ¬ F.passed root ∧ ∀ e ∈ F.known, e.1 ≠ root := calm
+    obtain ⟨off, away, _⟩ : ¬ F.passed root ∧ (∀ e ∈ F.known, e.1 ≠ root) ∧
+      ∀ e ∈ F.known, e.2.parameter ≠ root := calm
     refine ⟨(known_stays g away).trans g.known, clear, fun r R ver hr hv => ?_, fun y hy => ?_⟩
     · have mem : (r, ver) ∈ st.roots.filter (·.1 != root) := mem_of_lookup _ hv
       have ne : r ≠ root := bne_iff_ne.1 (List.mem_filter.1 mem).2

@@ -3,6 +3,7 @@ import Whitefoot.DescribeProof.Compose
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.StartedCalls
 import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
+import Whitefoot.DescribeProof.Returns.Statements
 
 /-!
 # The parts give what entries and returns are (part L8)
@@ -11,7 +12,8 @@ import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
 `EntryReturnStatements.lean` states, `CallWritesApart`, which three of them
 take, `WaysKept`, `ReferencesSelect`, `RowsPassArguments`,
 `EntryArgumentsApart`, `SuppliedReturnsReadThere`, `ClosedStatesHold`,
-and `StartedCallsPrecede`. It uses `returnedReferencesValid`
+`StartedCallsPrecede`, and the open statements `ReturnsKeepStore` takes
+(`Returns/Statements.lean`). It uses `returnedReferencesValid`
 for the references a return reads through.
 `entriesAndReturns_of_passed` (`EntryArguments.lean`) gives it the proofs of
 `EntriesDescribed` and `EntryArgumentsApart`, which import this file. The
@@ -59,6 +61,7 @@ theorem soFar_before {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (sub : (n :: later) <:+ prior) : DescribedSoFar (R := R) src env entryStart received n later :=
   { execution := execution_suffix _ n later so.execution (sub.trans (List.suffix_cons _ _))
     inOrder := noneTaken_suffix prior m n later so.execution so.inOrder (sub.trans (List.suffix_cons _ _))
+    calls := fun x hx => so.calls x ((sub.trans (List.suffix_cons _ _)).subset hx)
     before := fun ms shorter => so.before ms ((shorter.trans (List.suffix_cons _ _)).trans sub) }
 
 /-- The run at a call goes on after it, by the arrival after the call that a
@@ -88,6 +91,10 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
     have h := traced_later at_.traced (m :: more)
     rw [row.own, List.cons_append, eq] at h
     exact h
+  have called : R.Traced src s f.readAct (made :: earlier) (SPt.of g.point) (R.reading src made earlier s g) inputs := by
+    have h := at_.traced
+    rw [row.own] at h
+    exact h
   have back : SymReturn (R.symbolic src) (R.derives src) (SPt.of g.point) (R.reading src made earlier s g) inputs
       a1 args a2 start b out := by
     refine .mk start (SPt.of g.point) before after info st (R.reading src made earlier s g) a1 a2 b inputs args out
@@ -95,7 +102,7 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
     have given := kept.given v hv covers
     refine ⟨kept.call v hv covers ?_, given⟩
     exact reads.returns s f.readAct made earlier g strand store events c row start before after info st a1 a2
-      inputs args params result v at_.into at_.state traced trivial at_.taken argued hv covers given goes.typed kept.same.2.2.2
+      inputs args params result v at_.into at_.state called trivial at_.taken argued hv covers given goes.typed kept.same.2.2.2
       ⟨atEnd, kept.ended, kept.history, kept.reads⟩ goes.posts
   have leaves : R.CallLeaves src (c.goesOnFrom made atEnd) atEnd (SPt.of g.point) start a1 args a2 := by
     refine ⟨kept.history, fun before' info' after' st' into state => ?_⟩
@@ -301,10 +308,15 @@ open DescribeProof in
 from what other roots read, that the ways to what references select are kept,
 the target each reference selects, what a row passes the function it enters and
 that those arguments are apart, what the definitions the build supplies are given
-and give back, and what the code has of the calls that are started. -/
+and give back, what the code has of the calls that are started, and the open
+statements the store after a call takes. -/
 theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (passed : RowsPassArguments)
-    (apart : EntryArgumentsApart) (suppliedReads : SuppliedReturnsReadThere) (closed : ClosedStatesHold)
+    (apart : EntryArgumentsApart) (entered : SuppliedEntriesMeet)
+    (suppliedReads : SuppliedReturnsReadThere) (closed : ClosedStatesHold)
     (entries : EntriesDescribed) (writes : CallWritesApart)
+    (frames : FramesAgree) (reach : ParametersReachStorage)
+    (led : CallPlacesLed) (transfer : Returns.SuppliedTableTransfer) (supplied : Returns.SuppliedCallsKept)
+    (resolve : Returns.WrittenPartsResolve) (shown : Returns.ShownPartsAlike) (lengths : Returns.LengthsFollowed)
     (store : ReturnsKeepStore)
     (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed) (started : StartedCallsPrecede) :
     EntriesAndReturns := by
@@ -322,8 +334,8 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (pas
     (fun n later sub => (rows covered formed typed others R w permits src env start received h free n later (soFar_before so sub)).calls)
     (entries passed apart covered formed typed others rows ways references reads R w permits src env start received h free m prior
       so)
-    (store writes covered formed typed others rows ways references reads R w permits src env start received h free m prior
-      so)
+    (store frames reach led transfer supplied resolve shown lengths passed apart (entered passed apart) writes covered
+      formed typed others rows ways references reads R w permits src env start received h free m prior so)
     (guarantees returnedReferencesValid suppliedReads closed inPlace parts writes covered formed typed others rows ways
       references reads R w permits src env start received h free m prior so)
     (inPlace suppliedReads writes covered formed typed others rows ways references reads R w permits src env start received h

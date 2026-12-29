@@ -40,68 +40,76 @@ structure SourceOnly (R : Reader) (src : SourceProgram) (env : Env) (start : Ent
     execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] ≠
       .ok store events (.host fn args waits dest writes next)
 
+/-- The arguments a row evaluates do not depend on the changed table. -/
+theorem phase_of {fn x : String} {g : SourceFn} {pt : SourcePt} {tree : Tree} {entry u : Store} {args : List Tree}
+    {acc : List RowEvent} (h : ArgumentPhase (shadow R fn x) src g pt tree entry args u acc) :
+    ArgumentPhase R src g pt tree entry args u acc := by
+  have same : ArgumentSource (shadow R fn x) src g pt.fn tree entry args u acc →
+      ArgumentSource R src g pt.fn tree entry args u acc := by
+    intro source
+    cases source with
+    | call site called => exact .call site called
+    | start site started => exact .start site started
+    | startTarget site started => exact .startTarget site started
+    | tail site kind called => exact .tail site kind called
+    | update kind updated => exact .update kind updated
+    | targetUpdate kind updated => exact .targetUpdate kind updated
+  obtain ⟨pi, info, rest⟩ := h
+  refine ⟨pi, info, ?_⟩
+  split at rest
+  · next none_ =>
+    have stage : listStage? (R.params src) (R.source src) pt.fn pi.stmt pt.phase = none := none_
+    rw [stage]
+    exact ⟨rest.1, same rest.2⟩
+  · next es i second some_ =>
+    have stage : listStage? (R.params src) (R.source src) pt.fn pi.stmt pt.phase = some (es, i, second) := some_
+    rw [stage]
+    exact rest
+
+theorem borrows_of {fn x : String} {D : Realized (Started SiteCode) SourcePt R.BodyTy}
+    (h : BorrowsFollowTheirNode (R := R) src D) : BorrowsFollowTheirNode (R := shadow R fn x) src D := by
+  intro m s st f i j c a node run own point body
+  obtain ⟨arguments, held⟩ := h m s st f i j c a node run own point body
+  refine ⟨fun names fuel args k u acc source => ?_, held⟩
+  obtain ⟨g, tree, found, read, phase⟩ := source
+  exact arguments names fuel args k u acc ⟨g, tree, found, read, phase_of phase⟩
+
+/-- The probe changes no field but those given here: `h` gives each of the
+others, whose statement reads nothing of the changed table. -/
 theorem premises (h : DescribePremises w permits src env start received) (only : SourceOnly R src env start)
-    (fn x : String) : DescribePremises (copied w fn x) permits src env start received where
-  accepts := ⟨h.accepts.binds, h.accepts.records, h.accepts.modules, h.accepts.ownership, h.accepts.calls,
-    h.accepts.complete, h.accepts.headers, h.accepts.requirements, h.accepts.states, h.accepts.contexts,
-    h.accepts.certificates⟩
-  reads := h.reads
-  types := h.types
-  bindings := h.bindings
-  started := h.started
-  created := h.created
-  constantsSeen := h.constantsSeen
-  base := {
-    entry := h.base.entry
-    host := ⟨h.base.host.histories, fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ run row =>
-      (only.host _ _ _ _ _ _ _ _ _ _ _ _ run row).elim, h.base.host.inputs, h.base.host.status⟩
-    supplied := h.base.supplied
-    definitions := by
-      intro _ _ _ _ _ _ f _ _ _ _ _ _ _ first
-      cases (only.points f.point).symm.trans first
-    choice := h.base.choice }
-  laws := h.laws
-  sound := h.sound
-  validity := h.validity
-  ownership := ⟨h.ownership.views, h.ownership.realizes, h.ownership.holds, h.ownership.counted,
-    h.ownership.constants, h.ownership.attempts, h.ownership.headers, h.ownership.named, h.ownership.invariantReads,
-    h.ownership.certifiedSteps, h.ownership.states, h.ownership.results, h.ownership.owners, h.ownership.copies,
-    h.ownership.handles, h.ownership.quiet, h.ownership.walks, h.ownership.starts, h.ownership.edges,
-    h.ownership.waits, h.ownership.contents, h.ownership.types, h.ownership.literals⟩
-  calls := ⟨h.calls.realizes, h.calls.structural, h.calls.members, h.calls.cells⟩
-  contexts := ⟨h.contexts.own7, h.contexts.facts, h.contexts.apart, h.contexts.spared,
-    h.contexts.launchCells, h.contexts.members, h.contexts.places, h.contexts.waits, h.contexts.counted,
-    h.contexts.sites, h.contexts.views, h.contexts.cells, h.contexts.names, h.contexts.reduces⟩
-  rows := ⟨h.rows.formed, h.rows.typed, h.rows.references, h.rows.parameterRuns, h.rows.modeled, h.rows.texts, h.rows.once⟩
-  callsRead := h.callsRead
-  compared := h.compared
-  paths := h.paths
-  summaries := h.summaries
-  callees := ⟨h.callees.functions, h.callees.calls⟩
-  typed := h.typed
-  entryReads := h.entryReads
-  apart := h.apart
-  ranges := h.ranges
-  own := h.own
-  writes := h.writes
-  callWrites := h.callWrites
-  regions := h.regions
-  ends := h.ends
-  parts := h.parts
-  entries := h.entries
-  entered := h.entered
-  runs := h.runs
-  declarations := by
-    intro caller offset t target
-    cases (only.targets caller offset).symm.trans target
-  hostArguments := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ run row =>
-    (only.host _ _ _ _ _ _ _ _ _ _ _ _ run row).elim
-  tableRows := by
-    intro _ _ _ f _ _ _ _ _ _ _ _ run
-    cases (only.points f.point).symm.trans run.first
-  closes := by
-    intro _ _ _ f _ _ _ _ _ _ _ _ _ run
-    cases (only.points f.point).symm.trans run.first
+    (fn x : String) : DescribePremises (copied w fn x) permits src env start received :=
+  { h with
+    accepts := { h.accepts with }
+    base := { h.base with
+      host := { h.base.host with
+        outcomes := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ run row =>
+          (only.host _ _ _ _ _ _ _ _ _ _ _ _ run row).elim }
+      definitions := by
+        intro _ _ _ _ _ _ f _ _ _ _ _ _ _ first
+        cases (only.points f.point).symm.trans first }
+    ownership := { h.ownership with borrows := fun free => borrows_of (h.ownership.borrows free) }
+    calls := { h.calls with }
+    contexts := { h.contexts with }
+    rows := { h.rows with }
+    callees := { h.callees with }
+    placed := { h.placed with }
+    declarations := by
+      intro caller offset t target
+      cases (only.targets caller offset).symm.trans target
+    hostArguments := fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ run row =>
+      (only.host _ _ _ _ _ _ _ _ _ _ _ _ run row).elim
+    tableRows := by
+      intro _ _ _ f _ _ _ _ _ _ _ _ run
+      cases (only.points f.point).symm.trans run.first
+    keeps := by
+      intro _ _ _ f _ _ _ _ run
+      cases (only.points f.point).symm.trans run.first
+    closes := by
+      intro _ _ _ f _ _ _ _ _ _ _ _ _ run
+      cases (only.points f.point).symm.trans run.first
+    closeTypes := by
+      intro _ _ _ f _ _ _ _ _ _ _ _ _ run
+      cases (only.points f.point).symm.trans run.first }
 
 -- The former public statement, retained for the conditional counterexample.
 def OldSignatureOf (R : Reader) (src : SourceProgram) (fn : String) (sig : EntrySig (R.setting src)) : Prop :=
@@ -193,9 +201,10 @@ private theorem traced (only : SourceOnly R src env start) (h : R.Traced src s a
     | body _ _ _ _ f rs returned bound =>
       obtain ⟨under, n, later, below, callers, fr, rest⟩ := returned.returns
       exact .body _ _ _ _ f rs ⟨under, n, later, below, callers,
-        ⟨fr.before, fr.ready, fr.running, fr.row⟩, rest⟩ bound
+        ⟨fr.before, fr.ready, fr.last, fr.running, fr.row⟩, rest⟩ bound
     | joined _ _ _ under n later f rs child fr frames dest bound =>
-      exact .joined _ _ _ under n later f rs child ⟨fr.before, fr.ready, fr.running, fr.row⟩ frames dest bound
+      exact .joined _ _ _ under n later f rs child
+        ⟨fr.before, fr.ready, fr.last, fr.running, fr.row⟩ frames dest bound
     | host name _ _ _ _ _ _ _ _ _ gave _ =>
       obtain ⟨_, _, _, _, declared, _⟩ := gave
       cases (only.empty name).symm.trans declared
@@ -217,7 +226,7 @@ private theorem described (only : SourceOnly R src env start) (h : R.Described s
 theorem history (only : SourceOnly R src env start) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (so : DescribedSoFar (R := R) src env start received m prior) :
     DescribedSoFar (R := shadow R fn x) src env start received m prior :=
-  ⟨so.execution, so.inOrder, fun ms suffix => described only (so.before ms suffix)⟩
+  ⟨so.execution, so.inOrder, so.calls, fun ms suffix => described only (so.before ms suffix)⟩
 
 /-- The same described execution and the same calling row witness failure
 of OldRowsPassArguments after changing the unused table. This needs a source

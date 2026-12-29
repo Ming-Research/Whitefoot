@@ -193,7 +193,7 @@ example {C P : Type} [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
       a'.writes = true → ¬ OwnRelease (ms t') s' a' →
       ∀ j s₀ st₀ g A, BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → j < p →
         ¬ SuppliedRun r ms p A → BegunFrom c env ms p A x' → PassedTo c env r ms p A t' a'.place →
-        Claim prog c r env ms t' j A a'.writes a'.place) :
+        Claim prog c r env ms t' n' j A a'.writes a'.place) :
     Reading prog c r env ms p t n s x a :=
   ⟨R, lt, made, named, outside, earlier⟩
 
@@ -207,9 +207,9 @@ example {C P : Type} [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
     (second : MadeAt ms t 1 s x { kind := .write, place := b })
     (taken : ¬ OwnRelease (ms t) s { kind := .consume, place := a })
     (written : ¬ OwnRelease (ms t) s { kind := .write, place := b }) :
-    (RowAtAccess prog c r env ms p t x { kind := .consume, place := a } ∧
+    (RowAtAccess prog c r env ms p t 0 x { kind := .consume, place := a } ∧
       listed t 0 s x { kind := .consume, place := a }) ∧
-    (RowAtAccess prog c r env ms p t x { kind := .write, place := b } ∧
+    (RowAtAccess prog c r env ms p t 1 x { kind := .write, place := b } ∧
       listed t 1 s x { kind := .write, place := b }) :=
   ⟨history t 0 (.inr ⟨rfl, by decide⟩) s x _ first rfl taken,
    history t 1 (.inr ⟨rfl, by decide⟩) s x _ second rfl written⟩
@@ -250,6 +250,21 @@ example : pairOk (fun _ _ => .unproved) (fun _ => none) increment increment = fa
 example : pairOk (fun _ _ => .unproved) enabled { increment with use := .write } increment = false := by decide
 example : pairOk (fun _ _ => .proved) enabled { increment with use := .write } increment = true := by decide
 
+private def oneCell : SiteView Nat := .loop { accesses := [increment] }
+
+-- Cell zero only excludes additional images while it is active.
+example : Physical.Ordinary oneCell 0 0 0 := fun _ _ _ _ _ => Nat.zero_le _
+example : ¬ Physical.Ordinary oneCell 1 0 0 :=
+  fun h => Nat.not_succ_le_self 0 (h increment (by simp [oneCell, SiteView.member]) rfl 0 rfl)
+
+-- The position word can be redirected even on an active entry.
+-- It must belong to the same selection as the value.
+example {D : PlaceReading Nat} {r : List (CellPlaces × Place)} {x w dest : Place}
+    (plain : ¬ CopyRoot x.root) (joint : D.found 0 0 x w)
+    (word : Physical.Image r True w dest) :
+    (Physical.reading oneCell 1 r D).found 0 0 x dest :=
+  ⟨x, w, joint, .plain plain, word⟩
+
 -- A hypothetical external write covered by this active entry cannot
 -- supply the witness required for the physical comparison.
 example {T : Type} [DecidableEq T] {J : Judges Nat} {r : LaunchReading SourcePt Nat T}
@@ -261,7 +276,8 @@ example {T : Type} [DecidableEq T] {J : Judges Nat} {r : LaunchReading SourcePt 
     (outside : ¬ OwnRoot z d.place.root) :
     ¬ WriterFacts J r m g count cs z l d := by
   intro W
-  have no := W.ordinary outside entry (.inr ⟨0, x, rfl, selected, covers⟩) increment.use
+  have no := W.ordinary outside entry (.inr ⟨0, x, rfl, selected, covers⟩)
+    (fun _ _ _ _ _ _ sel => sel) increment.use
   simp [accumulatingPair, increment, Use.cell?, active] at no
 
 #print axioms Kernel.CallProof.WriterFacts.ordinary

@@ -59,7 +59,7 @@ theorem newest_last {m : Machine SourcePt} {before : List (Machine SourcePt)}
 /-- An arrival at a point of the statement the activation stood at, where no
 join is, by a step from a point that opens no state, keeps what its activation's record holds. -/
 theorem arrival_record {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
-    (ex : Execution (R.started src start received) env (m :: m0 :: before)) {arr : StepArrival SourcePt}
+    (nd : (m.strands.map (·.id)).Nodup) {arr : StepArrival SourcePt}
     (mem : arr ∈ stepArrivals m0 m) {r : ArrivalRecord SourcePt}
     (record : recordOf R src (m0 :: before) arr.strand arr.frame.readAct = some r)
     (stays : PointReading.statement arr.frame.point = PointReading.statement r.last)
@@ -67,7 +67,6 @@ theorem arrival_record {m m0 : Machine SourcePt} {before : List (Machine SourceP
     (apart : (R.symbolic src).joinOf arr.frame.point = none) :
     ∃ r', recordOf R src (m :: m0 :: before) arr.strand arr.frame.readAct = some r' ∧ r'.entry = r.entry ∧
       r'.took = r.took ∧ r'.opened = r.opened := by
-  have nd := strandIds_nodup (newest_reached ex)
   obtain ⟨w, hw⟩ := recordsAt_some (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
     (opens := (R.symbolic src).opens) before m0
   have hw' : R.recordsOf src (m0 :: before) = some w := hw
@@ -164,21 +163,22 @@ theorem launches {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads
     rw [point]
     rfl
   have own : f0.readAct = f0.act := by
-    show f0.point.callAct?.getD f0.act = f0.act
-    rw [at_.plain]
+    show f0.point.callAct?.getD ((f0.point.inside.map (·.base)).getD f0.act) = f0.act
+    rw [at_.plain, at_.outside]
     rfl
   have same : f0.readAct = arr.frame.readAct := own.trans act.symm
   have here := List.find?_some at_.at_
   simp only [Bool.and_eq_true, beq_iff_eq] at here
   obtain ⟨⟨inFn, atPos⟩, _⟩ := here
   have phase := SiteCode.siteAt_run at_.at_ at_.form
+  have source := SiteCode.siteAt_run_source at_.at_ at_.form
   have spt : SPt.of f0.point = SPt.of arr.frame.point := by
     have entry : SPt.of (site.entry f0.act site.first) = { fn := site.fn, pos := site.first, phase := 0 } := rfl
     have plain : SPt.of f0.point = { fn := f0.point.fn, pos := f0.point.pos, phase := f0.point.phase } := by
-      simp [SPt.of, at_.plain]
+      simp [SPt.of, at_.plain, source]
     rw [point, entry, plain, inFn, atPos, phase]
   have reads0 : PointReading.statement f0.point = { f0.point with caller := none } := by
-    simp [PointReading.statement, at_.plain]
+    simp [PointReading.statement, at_.plain, source]
   have stays : PointReading.statement arr.frame.point = PointReading.statement f0.point := by
     have made : ∀ q : SourcePt, site.fn = q.fn → site.first = q.pos → q.phase = 0 →
         ({ fn := site.fn, pos := site.first } : SourcePt) = { q with caller := none } := by
@@ -203,7 +203,7 @@ theorem launches {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads
   have ready0 : Ready m0 arr.strand f0 := at_.ready
   obtain ⟨r, record⟩ := Option.isSome_iff_exists.mp (ready_recorded (R := R) (src := src) earlier ready0)
   have last := newest_last earlier ready0 record
-  obtain ⟨r', record', entry, took, opened⟩ := arrival_record ex mem (r := r) (by rw [← same]; exact record)
+  obtain ⟨r', record', entry, took, opened⟩ := arrival_record (strandIds_nodup reach) mem (r := r) (by rw [← same]; exact record)
     (by rw [last]; exact stays)
     (by rw [last]; exact closed) (SiteEdges.joinOf_member reads member)
   obtain ⟨entry, place, took⟩ := reading_kept record record' same entry took opened

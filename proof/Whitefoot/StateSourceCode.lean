@@ -42,13 +42,13 @@ its statement: at its entry the statement's point, and at its return the point
 after the statement's call, which is the call of its one edge
 (`SymEdge.callPoint`). -/
 def SPt.of (pt : SourcePt) : SPt :=
-  { fn := pt.fn, pos := pt.pos, phase := if pt.callAct?.isSome && pt.phase == memberReturnPhase then 0 else pt.phase,
+  { fn := pt.fn, pos := pt.pos, phase := if pt.callAct?.isSome && pt.phase == memberReturnPhase then 0 else pt.sourcePhase,
     tag := if pt.callAct?.isSome && pt.phase == memberReturnPhase then "call 0" else "" }
 
 /-- A point that is no member's is its own. -/
 theorem SPt.of_plain {pt : SourcePt} (h : pt.caller = none) :
     SPt.of pt = { fn := pt.fn, pos := pt.pos, phase := pt.phase } := by
-  simp [SPt.of, SourcePt.callAct?, h]
+  simp [SPt.of, SourcePt.callAct?, SourcePt.sourcePhase, h]
 
 /-- The point after an edge's call, from which the edge's walk goes on. -/
 def SymEdge.callPoint {σ : StateSetting} (e : SymEdge σ) : SPt := { SPt.of e.src with tag := s!"call {e.k}" }
@@ -812,8 +812,10 @@ computed from, including entries and the targets of all listed points' edges
 (`SymCode.orderedOn` over the table's points); the transfer into each point
 is formed in the states before it (`Into.formedIn`: each act in the state
 the acts before it leave, each join's inputs, each header with its
-next-header inputs, each call); and each point's state is well formed.
-`lookup` gives each point's state, as `statesOf` computes it. -/
+next-header inputs, each call); each point's state is well formed; and the
+acts before each start, which no edge into a point has, use no reference they
+could have ended and are acts an edge has (`State.temporariesKept`), as
+`unformedCalls` asks. `lookup` gives each point's state, as `statesOf` computes it. -/
 def SrcCode.premiseProblems {σ : StateSetting} (c : SrcCode σ) (derives : State σ → Obligation → Bool)
     (lookup : SPt → Option (State σ)) : List String × Nat :=
   let here := fun (q : SPt) => s!"{q.fn} at {q.pos}, phase {q.phase}{if q.tag.isEmpty then "" else ", " ++ q.tag}"
@@ -825,6 +827,9 @@ def SrcCode.premiseProblems {σ : StateSetting} (c : SrcCode σ) (derives : Stat
       | some st => if st.WellFormed then [] else [s!"{here q}: its state is not well formed"]
       | none => []
     formed ++ wf
-  (order ++ each, c.order.length)
+  let started := c.starts.filterMap fun (p, before, _) =>
+    if (lookup p).all (·.temporariesKept [] before) then none
+    else some s!"{here p}: the acts before the call it starts are not those an edge may have"
+  (order ++ each ++ started, c.order.length)
 
 end Kernel
