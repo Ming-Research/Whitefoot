@@ -115,7 +115,7 @@ theorem begin_readable (d : RowRun C P Ty) (only : d.node.evs = [.atomicBegin n 
   rw [same] at matched
   obtain ⟨_, l, _, hit⟩ := RowOwners.match_loc matched storage
   refine StrandLocal.readable_of_accessible (act := d.f.act) rfl _
-    (StackOrder.entry_accessible d.runs hit) ?_
+    (StackOrder.entry_accessible d.reached hit) ?_
   have admitted := read_admitted x.advance read
   rw [Access.admitted, unheld] at admitted
   cases eq : x.access.place.root with

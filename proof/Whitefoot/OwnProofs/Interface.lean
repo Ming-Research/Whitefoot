@@ -1690,6 +1690,27 @@ def rowCompared {P Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (prog : OwnProgram T
     rowSources c prog val entry (stackRootTy prog nodeOf frames) act before ⟨st0, 0, 0, []⟩ evs &&
     writesMatchSources (keyWidths val) c before (RowEvent.accesses events) st0 evs ctl
 
+/-- The static checks and the row at this machine. There is no claim
+about an incoming edge or a previous machine. -/
+abbrev Realized.CheckedHere {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    (R : Realized C P Ty) (m : Machine P) :=
+  RealizesOn (fun u => u = m) (fun _ _ _ => False) R.code R.env R.tc R.pr R.prog R.nodeOf R.val
+
+/-- Row correspondence works both for legacy whole histories and for
+a single checked source. The latter is enough for stack induction. -/
+abbrev Realized.RowBasis {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    (R : Realized C P Ty) (m : Machine P) (allPaths : Bool) : Prop :=
+  if allPaths then R.ReachedWith (fun _ => True) m else R.CheckedHere m
+
+theorem Realized.row_here {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    {R : Realized C P Ty} {m : Machine P} {allPaths : Bool}
+    (h : R.RowBasis m allPaths) : R.CheckedHere m := by
+  cases allPaths with
+  | false => exact h
+  | true =>
+    have whole : R.ReachedWith (fun _ => True) m := h
+    exact whole.1.mono (fun _ eq => .inr ⟨trivial, eq⟩) (fun _ _ _ no => no.elim)
+
 /-- A row of a realized run up to a cut between two events of its node: the
 data, and what holds of the accesses made, whether the row completes
 (`RowWhole`) or stops after the cut. `whole` is the program's node and `node`
@@ -1704,7 +1725,7 @@ What is known of the accesses made: `compared`, each is its node's;
 whole (`begun`). It says that its machine is reached (`runs`), and nothing of
 the facts of the machines passed, since a proof of those facts runs a row
 too. -/
-structure RowRun (C P Ty : Type) [Code C P] [DecidableEq Ty] where
+structure RowRun (C P Ty : Type) [Code C P] [DecidableEq Ty] (allPaths : Bool := true) where
   R : Realized C P Ty
   m : Machine P
   strand : StrandId
@@ -1721,7 +1742,7 @@ structure RowRun (C P Ty : Type) [Code C P] [DecidableEq Ty] where
   store : Store
   events : List RowEvent
   ctl : Control P
-  runs : R.ReachedWith (fun _ => True) m
+  runs : R.RowBasis m allPaths
   running : RunningFrame R.code R.env m strand st f
   point : R.nodeOf f.point = some (fn, j)
   body : R.prog[fn]? = some b
@@ -1757,7 +1778,7 @@ structure RowContext (C P Ty : Type) [Code C P] [DecidableEq Ty] extends RowRun 
 
 /-- A row that completed: every event of its node was made, by the row of the
 frame's point. -/
-structure RowWhole (C P Ty : Type) [Code C P] [DecidableEq Ty] extends RowRun C P Ty where
+structure RowWhole (C P Ty : Type) [Code C P] [DecidableEq Ty] (allPaths : Bool := true) extends RowRun C P Ty allPaths where
   full : whole = node
   starts : start = Code.rowAt R.code f.point f.act
 
@@ -1769,7 +1790,7 @@ step ran, before its conclusion: every one but the facts of the machines
 passed and the running frame's agreement and sharing on entry, which
 `StepRowContext` adds. `StepRow.whole` gives the
 completed row. -/
-structure StepRow (C P Ty : Type) [Code C P] [DecidableEq Ty] where
+structure StepRow (C P Ty : Type) [Code C P] [DecidableEq Ty] (allPaths : Bool := true) where
   R : Realized C P Ty
   m : Machine P
   strand : StrandId
@@ -1784,7 +1805,7 @@ structure StepRow (C P Ty : Type) [Code C P] [DecidableEq Ty] where
   store : Store
   events : List RowEvent
   ctl : Control P
-  runs : R.ReachedWith (fun _ => True) m
+  runs : R.RowBasis m allPaths
   running : RunningFrame R.code R.env m strand st f
   point : R.nodeOf f.point = some (fn, j)
   body : R.prog[fn]? = some b
@@ -1801,6 +1822,14 @@ structure StepRowContext (C P Ty : Type) [Code C P] [DecidableEq Ty] extends Ste
   agrees : frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] input = true
   shared : ∃ G, frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G input
   history : R.AgreedRun m
+
+theorem RowRun.checked {C P Ty : Type} [Code C P] [DecidableEq Ty] {allPaths : Bool}
+    (d : RowRun C P Ty allPaths) : d.R.CheckedHere d.m :=
+  Realized.row_here (allPaths := allPaths) d.runs
+
+theorem StepRow.checked {C P Ty : Type} [Code C P] [DecidableEq Ty] {allPaths : Bool}
+    (d : StepRow C P Ty allPaths) : d.R.CheckedHere d.m :=
+  Realized.row_here (allPaths := allPaths) d.runs
 
 /-- The machine a row runs from is reached, whatever is known of the machines
 passed. -/
@@ -1834,7 +1863,7 @@ section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- An access between a prefix and a continuation of this very execution. -/
-structure RowAccess (d : RowRun C P Ty) where
+structure RowAccess {allPaths : Bool} (d : RowRun C P Ty allPaths) where
   row : Row P
   before : Store
   prior : List RowEvent
@@ -1848,7 +1877,7 @@ structure RowAccess (d : RowRun C P Ty) where
 
 /-- The number of bytes each key has in the step, which its accesses read
 one by one (`keyAccesses`). -/
-abbrev RowRun.widths (d : RowRun C P Ty) : ReadWidths := keyWidths (d.R.val d.m d.f)
+abbrev RowRun.widths {allPaths : Bool} (d : RowRun C P Ty allPaths) : ReadWidths := keyWidths (d.R.val d.m d.f)
 
 /-- The access index counts only accesses. In the static list it falls
 inside the event after `pre`, at the offset given by `left`. The access is at
@@ -1856,7 +1885,7 @@ a place a location of that static access selects (`accessMatches`), and at
 its written place as the step resolves it after the records before it
 (`accessHeld`), both in the store before the access, a reference parameter's
 root in the store on entry [REF-1, EXEC-5]. -/
-def RowAccess.Matched {d : RowRun C P Ty} (x : RowAccess d) : Prop :=
+def RowAccess.Matched {allPaths : Bool} {d : RowRun C P Ty allPaths} (x : RowAccess d) : Prop :=
   let c := ctxAt d.R.tc (d.R.pr d.fn) d.b d.j
   ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty))
       (left : List (SAccess Ty)) (sa : SAccess Ty) (right : List (SAccess Ty)),
@@ -1870,19 +1899,19 @@ def RowAccess.Matched {d : RowRun C P Ty} (x : RowAccess d) : Prop :=
 def BindsRoot (r : Root) (es : List RowEvent) : Prop :=
   ∃ ts base, RowEvent.refBind r ts base ∈ es
 
-def RowRun.context (d : RowRun C P Ty) : Ctx Ty :=
+def RowRun.context {allPaths : Bool} (d : RowRun C P Ty allPaths) : Ctx Ty :=
   ctxAt d.R.tc (d.R.pr d.fn) d.b d.j
 
-def RowRun.snapshot (d : RowRun C P Ty) : Nat → Option Store :=
+def RowRun.snapshot {allPaths : Bool} (d : RowRun C P Ty allPaths) : Nat → Option Store :=
   d.start.storeBefore d.st.reach d.f.point d.m.store
 
-def RowRun.captures (d : RowRun C P Ty) (pre : List (Ev Ty)) : CaptureState Ty :=
+def RowRun.captures {allPaths : Bool} (d : RowRun C P Ty allPaths) (pre : List (Ev Ty)) : CaptureState Ty :=
   capturesThrough d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input pre
 
 /-- An actual prefix ending between events. Two consecutive events may
 have the same access count. Neither their indices nor their states need
 agree. The continuation fixes the records to this execution. -/
-def RowRun.boundary (d : RowRun C P Ty) (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent) :
+def RowRun.boundary {allPaths : Bool} (d : RowRun C P Ty allPaths) (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent) :
     Prop :=
   pre <+: d.node.evs ∧
   (RowEvent.accesses prior).length = (nodeAccesses d.widths d.context d.input pre).length ∧
@@ -2496,7 +2525,7 @@ def RowRun.prefixFacts (d : RowRun C P Ty) (pre : List (Ev Ty)) (s : Store)
 
 /-- A particular access within an event. Keep the static alternatives
 intact through the correspondence, even when two share an identity. -/
-def RowAccess.atEvent {d : RowRun C P Ty} (x : RowAccess d) (pre : List (Ev Ty))
+def RowAccess.atEvent {allPaths : Bool} {d : RowRun C P Ty allPaths} (x : RowAccess d) (pre : List (Ev Ty))
     (e : Ev Ty) (sa : SAccess Ty) : Prop :=
   let a := d.captures pre
   ∃ (post : List (Ev Ty)) (left right : List (SAccess Ty)), d.node.evs = pre ++ e :: post ∧
@@ -2505,7 +2534,7 @@ def RowAccess.atEvent {d : RowRun C P Ty} (x : RowAccess d) (pre : List (Ev Ty))
 
 /-- The checked operand and its projection for comparisons select the
 same places in the store immediately before this access. -/
-def RowAccess.operandAt {d : RowRun C P Ty} (x : RowAccess d) (sa : SAccess Ty) : Prop :=
+def RowAccess.operandAt {allPaths : Bool} {d : RowRun C P Ty allPaths} (x : RowAccess d) (sa : SAccess Ty) : Prop :=
   let val := d.R.val d.m d.f
   let act := d.f.act
   ∀ p, sa.place = some p → ∃ sel,
@@ -2545,7 +2574,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The position clauses of `prefixFacts`. A final call sees the state
 after every preceding event, including events with no accesses. -/
-def RowRun.prefixPosition (d : RowRun C P Ty) (pre : List (Ev Ty)) (s : Store)
+def RowRun.prefixPosition {allPaths : Bool} (d : RowRun C P Ty allPaths) (pre : List (Ev Ty)) (s : Store)
     (prior : List RowEvent) : Prop :=
   let a := d.captures pre
   a.index = pre.length ∧ a.accesses = (RowEvent.accesses prior).length ∧
@@ -2557,7 +2586,7 @@ def RowRun.prefixPosition (d : RowRun C P Ty) (pre : List (Ev Ty)) (s : Store)
 
 /-- The first four clauses of `factsAt`, for the static access with
 all its alternatives. -/
-def RowAccess.positionFacts {d : RowRun C P Ty} (x : RowAccess d) (sa : SAccess Ty) : Prop :=
+def RowAccess.positionFacts {allPaths : Bool} {d : RowRun C P Ty allPaths} (x : RowAccess d) (sa : SAccess Ty) : Prop :=
   let val := d.R.val d.m d.f
   let act := d.f.act
   d.snapshot (RowEvent.accesses x.prior).length = some x.before ∧
@@ -2568,7 +2597,7 @@ def RowAccess.positionFacts {d : RowRun C P Ty} (x : RowAccess d) (sa : SAccess 
 /-- The binding written at offset `i` of the final batch. Every binder
 uses the incoming snapshot for both the selection and the key sets it
 depends on, even after a write to the same name. -/
-def RowAccess.sourceAt {d : RowRun C P Ty} (x : RowAccess d) (pre : List (Ev Ty))
+def RowAccess.sourceAt {allPaths : Bool} {d : RowRun C P Ty allPaths} (x : RowAccess d) (pre : List (Ev Ty))
     (e : Ev Ty) (i : Nat) (name : String) (ts : List Place) (support : RefSupport) : Prop :=
   let a := d.captures pre
   let stop := (d.captures (pre ++ [e])).accesses
@@ -2583,7 +2612,7 @@ def RowAccess.sourceAt {d : RowRun C P Ty} (x : RowAccess d) (pre : List (Ev Ty)
 /-- The record fact used by the reference proof. Each source binder
 has its write, and every other binding record is accounted for by the
 binding of an atomic statement. -/
-def RowRun.sourceRecords (d : RowRun C P Ty) : Prop :=
+def RowRun.sourceRecords {allPaths : Bool} (d : RowRun C P Ty allPaths) : Prop :=
   (∀ pre (e : Ev Ty) post, d.node.evs = pre ++ e :: post →
     ∀ (i : Nat) name, e.boundRefs[i]? = some name →
       ∃ (x : RowAccess d) (ts : List Place) (support : RefSupport), x.sourceAt pre e i name ts support) ∧
