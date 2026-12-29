@@ -567,6 +567,10 @@ inductive SVal where
   | extent (ref : String)
   /-- A measure of a value [MSR-1]. -/
   | measure (of : String) (m : String)
+  /-- A private base for one contract measure. The first input holds the
+  actual observation. The second reads the selected version at the same
+  moment. Only the named measure is compared [STATE-6]. -/
+  | checkedMeasure (actual selected label : String)
   /-- A reference's value: a finite set of paths, each with its condition
   [REF-1]. -/
   | ref (targets : List RefTarget)

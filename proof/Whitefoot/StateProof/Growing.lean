@@ -579,6 +579,43 @@ theorem val_content {st : State σ} (hw : st.WellFormed = true) {v : SValuation}
   rw [node_content hw v hn, evalNode_val hk] at hc
   exact filter_some_eq hc
 
+/-- Supplying two matching reads at the call preserves the actual
+observation, even if the version has different unobserved parts. -/
+theorem checkedMeasure_keeps {st : State σ} (hw : st.WellFormed = true) (v : SValuation)
+    {k x y m : String} {ty t : σ.Ty} {w u : Owned} {z : Int}
+    (hn : ⟨k, .val (.checkedMeasure x y m), ty⟩ ∈ st.nodes)
+    (hx : contentValue (evalAll σ v st) x = some w)
+    (hy : contentValue (evalAll σ v st) y = some u) (ht : st.tyOf y = some t)
+    (ha : σ.measure ty m w = some z) (hb : σ.measure t m u = some z)
+    (hr : inTypeRange σ (.owned w) ty = true) :
+    contentIn (evalAll σ v st) k = some (.owned w) := by
+  have h := node_content hw v hn
+  rw [evalNode_val rfl] at h
+  simp [nodeContent, checkedObservation, hx, hy, ht, ha, hb, Option.filter, hr] at h
+  exact h
+
+/-- At any later valuation, defined content recovers both observations
+and their common number. No hypothesis about the original batch is needed. -/
+theorem checkedMeasure_agrees {st : State σ} (hw : st.WellFormed = true) {v : SValuation}
+    {k x y m : String} {ty : σ.Ty} {h : Held}
+    (hn : ⟨k, .val (.checkedMeasure x y m), ty⟩ ∈ st.nodes)
+    (hc : contentIn (evalAll σ v st) k = some h) :
+    ∃ w u t z, h = .owned w ∧ contentValue (evalAll σ v st) x = some w ∧
+      contentValue (evalAll σ v st) y = some u ∧ st.tyOf y = some t ∧
+      σ.measure ty m w = some z ∧ σ.measure t m u = some z := by
+  have e := val_content hw (v := v) hn rfl hc
+  simp only [nodeContent, checkedObservation] at e
+  obtain ⟨w, hx, e⟩ := Option.bind_eq_some_iff.1 e
+  obtain ⟨u, hy, e⟩ := Option.bind_eq_some_iff.1 e
+  obtain ⟨t, ht, e⟩ := Option.bind_eq_some_iff.1 e
+  obtain ⟨z, ha, e⟩ := Option.bind_eq_some_iff.1 e
+  obtain ⟨b, hb, e⟩ := Option.bind_eq_some_iff.1 e
+  split at e
+  · rename_i eq
+    subst b
+    exact ⟨w, u, t, z, (Option.some.inj e).symm, hx, hy, ht, ha, hb⟩
+  · contradiction
+
 theorem contentValue_some {memo : List (String × Option Held)} {x : String} {w : Owned}
     (h : contentValue memo x = some w) : contentIn memo x = some (.owned w) := by
   unfold contentValue at h

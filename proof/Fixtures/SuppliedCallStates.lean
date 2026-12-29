@@ -258,10 +258,7 @@ private def returnInputs {σ : StateSetting} (F : FactsSpec σ) (k : FactsCarry)
     return ⟨x, .binding f.act x, h, ty⟩
   let out : RootEntry σ.toRelSetting :=
     ⟨info.contract.result, .binding f.act info.contract.result, result, info.resultTy⟩
-  let batch := m.batch σ (returnFrame σ params out a.entry store history)
-  if batch.any (·.2.isNone) then
-    dbg_trace "{info.callee} refs={info.refs} found={params.map (·.name)} valid={params.map fun p => σ.refValid history p.root}"
-  return batch
+  return m.batch σ (returnFrame σ params out a.entry store history)
 
 /-- The witness of an activation that goes on after a call, with the call's
 result: what the callee's last row returns, or what the host gave. -/
