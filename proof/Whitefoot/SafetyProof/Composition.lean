@@ -113,6 +113,37 @@ theorem arrivalsAsStatements {ms : List (Machine SourcePt)} (ex : Execution (R.s
     cases hn
     exact ready_start (R.started src start received) env ha
 
+/-- Recover the reader's guarantees through the last machine before overlap.
+For facts the caller's history matters, even when several reach the same machine. -/
+theorem safetyOfPrefixes
+    (history : ∀ m prior, Execution (R.started src start received) env (m :: prior) → NoneTaken m →
+      (∀ s why, stepStrand (R.started src start received) env m s ≠ .stop (.stuck why)) ∧
+      ArrivalsCoveredIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
+        (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
+        ((m :: prior).map (Machine.asStatements (R.code src))) ∧ ¬ Race m.trace) :
+    (∀ m, Reaches (R.code src) env (R.startOf src start) m → NoneTaken m →
+      ∀ s why, stepStrand (R.code src) env m s ≠ .stop (.stuck why)) ∧
+    R.FactsHoldAt src env start ∧
+    (∀ m, Reaches (R.code src) env (R.startOf src start) m → NoneTaken m → ¬ Race m.trace) := by
+  have endpoint (m : Machine SourcePt) (reach : Reaches (R.code src) env (R.startOf src start) m)
+      (none_ : NoneTaken m) :
+      (∀ s why, stepStrand (R.code src) env m s ≠ .stop (.stuck why)) ∧ ¬ Race m.trace := by
+    obtain ⟨prior, ex⟩ := execution_of_reaches
+      ((reaches_started (c := R.started src start received)).mpr reach)
+    obtain ⟨moves, _, free⟩ := history m prior ex none_
+    refine ⟨?_, free⟩
+    intro s why
+    have step := moves s why
+    rwa [stepStrand_started] at step
+  refine ⟨fun m reach order => (endpoint m reach order).1, ?_,
+    fun m reach order => (endpoint m reach order).2⟩
+  intro ms ex order
+  have run := (executionFrom_started (c := R.started src start received) ms).mp ex
+  cases ms with
+  | nil => exact (run : False).elim
+  | cons m prior =>
+    exact arrivalsAsStatements run (history m prior run (order m List.mem_cons_self)).2.1
+
 theorem chaptersGiveSafety : ChaptersGiveSafety := by
   intro owned progress covered races typedRows formedRows R src permits env start base accepts ⟨w, h⟩
   have plain : start.CallerPlain := by
