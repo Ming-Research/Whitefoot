@@ -8,7 +8,7 @@ open DeliveryProof ReadRecords Ebnf
 
 structure Operand (fuel : Nat) (a : Tree) : Prop where
   shape : AtomShape a
-  enough : 4 * a.tokens.length + 4 ≤ fuel
+  enough : 2 * a.tokens.length + 4 ≤ fuel
 
 def Atoms (fuel : Nat) (xs : List Tree) : Prop := ∀ a ∈ xs, Operand fuel a
 
@@ -43,7 +43,7 @@ theorem CallShape.args {ck} (h : CallShape fuel ck) : Atoms fuel ((callArgs ck).
       have which := List.find?_some found
       simp only [Tree.prod, Bool.or_eq_true, beq_iff_eq] at which
       rcases which with rfl | rfl
-      · exact (ne ks rfl).elim
+      · exact (ne rfl).elim
       obtain ⟨i, hi, eq⟩ := List.mem_filterMap.mp argMem
       obtain ⟨n, c, a, rfl, ok⟩ := h.named ks (List.mem_of_find?_eq_some found) i hi
       simp only [Tree.kids, Option.some.injEq] at eq
@@ -63,7 +63,7 @@ theorem Within.child {q r : String} {ks js : List Tree} (h : Within fuel (.node 
   exact ⟨h.toChecked.child mem live name, by omega⟩
 
 theorem Within.operand {ks} (h : Within fuel (.node "atom" ks)) : Operand fuel (.node "atom" ks) :=
-  ⟨h.toChecked.atom, h.enough⟩
+  ⟨h.toChecked.atom, by have := h.enough; omega⟩
 
 private theorem filter_atoms {q : String} {ks} (h : Within fuel (.node q ks)) (live : active q = true) :
     Atoms fuel (ks.filter (·.prod == "atom")) := by

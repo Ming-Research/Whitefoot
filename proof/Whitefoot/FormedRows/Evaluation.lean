@@ -4,7 +4,8 @@ import Whitefoot.FormedRows.Paths
 # Form through evaluation of operands
 
 The fuel of a statement is four times its token count plus eight. The six
-mutually recursive readers spend at most four calls per token. The additive
+mutually recursive readers spend at most two calls per token, leaving room
+for the second row to replace each offset by a two-token move. The additive
 constants account for moving from an atom to a run or a place without
 necessarily passing a token.
 -/
@@ -45,27 +46,27 @@ theorem Steps.head {s ss} (h : Steps (s :: ss)) : StepShape s := h _ List.mem_co
 
 structure Evaluation (K : Control P → Prop) (prm : RowParams) (src : Source) (act : ActId)
     (scope : List (String × String)) (fuel : Nat) : Prop where
-  atom : ∀ {a}, AtomShape a → 4 * a.tokens.length + 4 ≤ fuel →
+  atom : ∀ {a}, AtomShape a → 2 * a.tokens.length + 4 ≤ fuel →
     ∀ {k : Held → Row P}, (∀ v, RowEnds K Other (k v)) → RowEnds K Other (withAtom prm src act scope fuel a k)
-  place : ∀ {p}, PlaceShape p → 4 * p.tokens.length + 2 ≤ fuel →
+  place : ∀ {p}, PlaceShape p → 2 * p.tokens.length + 2 ≤ fuel →
     ∀ {k : KeyedPlace → Row P}, (∀ q, RowEnds K Other (k q)) → RowEnds K Other (withPlace prm src act scope fuel p k)
-  steps : ∀ {ss}, Steps ss → 4 * (Tree.tokensList ss).length + 1 ≤ fuel →
+  steps : ∀ {ss}, Steps ss → 2 * (Tree.tokensList ss).length + 1 ≤ fuel →
     ∀ {p} {k : KeyedPlace → Row P}, (∀ q, RowEnds K Other (k q)) →
       RowEnds K Other (withSteps prm src act scope fuel p ss k)
-  run : ∀ {r n}, RunShape r n → 4 * n + 3 ≤ fuel →
+  run : ∀ {r n}, RunShape r n → 2 * n + 3 ≤ fuel →
     ∀ {k : Held → Row P}, (∀ v, RowEnds K Other (k v)) → RowEnds K Other (withRunOf prm src act scope fuel r k)
   range : ∀ {s ss}, StepShape s → hasNode s.kids "range_tail" = true → Steps ss →
-    4 * (Tree.tokensList (s :: ss)).length ≤ fuel →
+    2 * (Tree.tokensList (s :: ss)).length ≤ fuel →
     ∀ {v} {k : KeyedPlace → Row P}, (∀ q, RowEnds K Other (k q)) →
       RowEnds K Other (withRangeStep prm src act scope fuel v s ss k)
-  element : ∀ {ss}, Steps ss → 4 * (Tree.tokensList ss).length + 2 ≤ fuel →
+  element : ∀ {ss}, Steps ss → 2 * (Tree.tokensList ss).length + 2 ≤ fuel →
     ∀ {v} {k : KeyedPlace → Row P}, (∀ q, RowEnds K Other (k q)) →
       RowEnds K Other (withElement prm src act scope fuel v ss k)
 
 variable {prm : RowParams} {src : Source} {act : ActId} {scope : List (String × String)} {fuel : Nat}
 
 private theorem read_ends (ih : Evaluation K prm src act scope fuel) {p} (h : PlaceShape p)
-    (le : 4 * p.tokens.length + 3 ≤ fuel) {k : Held → Row P} (hk : ∀ v, RowEnds K Other (k v)) :
+    (le : 2 * p.tokens.length + 3 ≤ fuel) {k : Held → Row P} (hk : ∀ v, RowEnds K Other (k v)) :
     RowEnds K Other (withAtom prm src act scope (fuel + 1) (.node "atom" [p]) k) := by
   have shape := h
   cases h with
@@ -100,7 +101,7 @@ private theorem read_ends (ih : Evaluation K prm src act scope fuel) {p} (h : Pl
           exact ih.place holder (by omega) fun _ => .read _ _ (entries_ends fun _ _ => .read _ _ hk)
 
 private theorem borrow_ends (ih : Evaluation K prm src act scope fuel) {p} (h : PlaceShape p)
-    (le : 4 * p.tokens.length + 3 ≤ fuel) {t : Tok} {k : Held → Row P} (hk : ∀ v, RowEnds K Other (k v)) :
+    (le : 2 * p.tokens.length + 3 ≤ fuel) {t : Tok} {k : Held → Row P} (hk : ∀ v, RowEnds K Other (k v)) :
     RowEnds K Other (withAtom prm src act scope (fuel + 1)
       (.node "atom" [.node "borrow_expr" [.leaf t, p]]) k) := by
   simp only [withAtom, Tree.kids]
@@ -121,7 +122,7 @@ private theorem borrow_ends (ih : Evaluation K prm src act scope fuel) {p} (h : 
 
 private theorem range_ends (ih : Evaluation K prm src act scope fuel) {s ss} (hs : StepShape s)
     (range : hasNode s.kids "range_tail" = true) (tail : Steps ss)
-    (le : 4 * (Tree.tokensList (s :: ss)).length ≤ fuel + 1)
+    (le : 2 * (Tree.tokensList (s :: ss)).length ≤ fuel + 1)
     {v} {k : KeyedPlace → Row P} (hk : ∀ q, RowEnds K Other (k q)) :
     RowEnds K Other (withRangeStep prm src act scope (fuel + 1) v s ss k) := by
   cases hs with
@@ -137,7 +138,7 @@ private theorem range_ends (ih : Evaluation K prm src act scope fuel) {s ss} (hs
   | _ => cases range
 
 private theorem element_ends (ih : Evaluation K prm src act scope fuel) {ss} (steps : Steps ss)
-    (le : 4 * (Tree.tokensList ss).length + 2 ≤ fuel + 1)
+    (le : 2 * (Tree.tokensList ss).length + 2 ≤ fuel + 1)
     {v} {k : KeyedPlace → Row P} (hk : ∀ q, RowEnds K Other (k q)) :
     RowEnds K Other (withElement prm src act scope (fuel + 1) v ss k) := by
   cases ss with
@@ -167,7 +168,7 @@ private theorem slot_ends {sub : Subscript} {p : Place} {i : Nat} {k : Place →
     | split
 
 private theorem deref_ends (ih : Evaluation K prm src act scope fuel) {ss} (steps : Steps ss)
-    (le : 4 * (Tree.tokensList ss).length + 2 ≤ fuel) {p : KeyedPlace} {t : Tok}
+    (le : 2 * (Tree.tokensList ss).length + 2 ≤ fuel) {p : KeyedPlace} {t : Tok}
     {k : KeyedPlace → Row P} (hk : ∀ q, RowEnds K Other (k q)) :
     RowEnds K Other (withSteps prm src act scope (fuel + 1) p (.node "psuffix" [.leaf t] :: ss) k) := by
   simp only [withSteps, Tree.kids]
@@ -188,7 +189,7 @@ private theorem deref_ends (ih : Evaluation K prm src act scope fuel) {ss} (step
       · exact ih.element steps le hk
 
 private theorem steps_ends (ih : Evaluation K prm src act scope fuel) {ss} (steps : Steps ss)
-    (le : 4 * (Tree.tokensList ss).length + 1 ≤ fuel + 1) {p : KeyedPlace}
+    (le : 2 * (Tree.tokensList ss).length + 1 ≤ fuel + 1) {p : KeyedPlace}
     {k : KeyedPlace → Row P} (hk : ∀ q, RowEnds K Other (k q)) :
     RowEnds K Other (withSteps prm src act scope (fuel + 1) p ss k) := by
   cases ss with
@@ -196,7 +197,7 @@ private theorem steps_ends (ih : Evaluation K prm src act scope fuel) {ss} (step
   | cons s ss =>
     have tail := steps.tail
     have positive := steps.head.positive
-    have rest : 4 * (Tree.tokensList ss).length + 2 ≤ fuel := by
+    have rest : 2 * (Tree.tokensList ss).length + 2 ≤ fuel := by
       rw [Tree.tokensList, List.length_append] at le
       omega
     cases steps.head with
@@ -219,7 +220,7 @@ private theorem steps_ends (ih : Evaluation K prm src act scope fuel) {ss} (step
     | @range l dots u _ b lo hi =>
       obtain ⟨a, rfl⟩ := lo.node
       let step := Tree.node "psuffix" [.leaf l, .node "atom" a, .node "range_tail" [.leaf dots, b], .leaf u]
-      have bound : 4 * (Tree.tokensList (step :: ss)).length ≤ fuel := by
+      have bound : 2 * (Tree.tokensList (step :: ss)).length ≤ fuel := by
         exact Nat.le_of_succ_le_succ le
       rw [withSteps]
       exact ih.range (.range l dots u lo hi) rfl tail bound hk
