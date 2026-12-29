@@ -145,7 +145,7 @@ theorem old_root {c : Frame P} (old : Old R m c) {fn k : Nat} (point : R.nodeOf 
   exact .inl ⟨y, hy, g, hg, act, fn, j, hj, named⟩
 
 /-- The activation of a frame that started a strand to be joined exists. -/
-theorem linked_live {K : Machine P → Prop} (reach : R.ReachedWith K m) {z : Strand P} (hz : z ∈ m.strands)
+theorem linked_live {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) {z : Strand P} (hz : z ∈ m.strands)
     {a : ActId} {i : StrandId} (h : Linked z a i) : a ∈ m.store.acts := by
   have found := strand?_of_nodup (reached_inv1 reach.1 reach.2.2.1).1.1 hz
   rcases h with ⟨g, rest, frames, rfl, _⟩ | ⟨g, hg, rfl, _⟩
@@ -172,8 +172,8 @@ theorem TypedRoot.before {y : StrandId} (grows : Grows R H H' m y) (frames : Fra
   | _ => exact root.elim
 
 /-- The step passes on what its machine holds. -/
-theorem Typed.passed {K : Machine P → Prop} (typed : Typed R H m) (reach : R.ReachedWith K m) (registry : Registry m)
-    (active : Active m.store) {y : StrandId} (grows : Grows R H H' m y) (back : Back R m m₂)
+theorem Typed.passed {now : Prop} {K : Machine P → Prop} (typed : Typed R H m) (reach : R.ReachedOver now K m)
+    (registry : Registry m) (active : Active m.store) {y : StrandId} (grows : Grows R H H' m y) (back : Back R m m₂)
     (begun : ∀ st ∈ m.strands, ∀ f s os, beginCapture R.code m st = some (f, s, os) → ∀ o ∈ os,
       ∃ t, (o, .shared, t) ∈ H) :
     Passed R H' m m₂ := by
@@ -228,7 +228,7 @@ theorem Named.decl {fn : Nat} {b : Body Ty} {x : String} {t t' : Ty}
 
 /-- What a binding of a frame of the machine has after the step is what its
 function gives it. -/
-theorem root_named {K : Machine P → Prop} (reach : R.ReachedWith K m) (frames : Frames R m m₂) {y : Strand P}
+theorem root_named {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) (frames : Frames R m m₂) {y : Strand P}
     (hy : y ∈ m.strands) {f : Frame P} (hf : f ∈ y.frames) {fn j : Nat} (point : R.nodeOf f.point = some (fn, j))
     {x : String} {t : Ty} (root : TypedRoot R H m₂.strands (.binding f.act x) t) : Named R fn x t := by
   rcases root with ⟨z, hz, c, hc, act, fn', k, there, named⟩ | outer
@@ -275,9 +275,10 @@ def handlesCarried (tc : TypeCells Ty) (prog : OwnProgram Ty) (b : Body Ty) : Ev
   | .atomicBegin _ h g, .atomicBegin o hd _ => handlesBegun tc b h g o hd
   | _, _ => []
 
+omit [Code C P] [DecidableEq Ty] in
 /-- An argument of a call or a start holds only passed handles at the type its
 binding has. -/
-theorem passed_good {K : Machine P → Prop} (reach : R.ReachedWith K m) {fn : Nat} {args : List (String × Held)}
+theorem passed_good (formed : namesFormed R.prog = true) {fn : Nat} {args : List (String × Held)}
     (names : args.map Prod.fst = ((R.prog[fn]?).map Body.boundNames).getD [])
     (handed : ∀ p ∈ handlesPassed R.tc R.prog fn args, p ∈ H) {x : String} {v : Held} (mem : (x, v) ∈ args) {t : Ty}
     (named : Named R fn x t) : GoodHeld R.tc H t v := by
@@ -301,7 +302,9 @@ theorem passed_good {K : Machine P → Prop} (reach : R.ReachedWith K m) {fn : N
     obtain ⟨⟨x', t', mode⟩, param, same⟩ := Option.map_eq_some_iff.mp name
     have same : x' = x := same
     subst same
-    have decl := StructuralRow.param_decl (StateRuns.names_nodup reach body) (List.mem_of_getElem? param)
+    have checked := List.all_eq_true.mp formed b (List.mem_of_getElem? body)
+    have unique : b.boundNames.Nodup := of_decide_eq_true (Bool.and_eq_true_iff.mp checked).1
+    have decl := StructuralRow.param_decl unique (List.mem_of_getElem? param)
     obtain ⟨rfl, _⟩ := named.decl body decl
     intro o u held
     refine handed _ (List.mem_flatMap.mpr ⟨(t, x', v), List.mem_iff_getElem?.mpr ⟨i, ?_⟩, held⟩)
@@ -311,7 +314,6 @@ theorem passed_good {K : Machine P → Prop} (reach : R.ReachedWith K m) {fn : N
     rw [List.getElem?_append_right (Nat.le_of_not_lt less), List.getElem?_map] at name
     obtain ⟨p, _, rfl⟩ := Option.map_eq_some_iff.mp name
     obtain ⟨b', body', decl⟩ := named
-    obtain ⟨_, _, _, _, _, _, _, _, formed, _⟩ := reach.1
     have user := Creation.declared_name formed body' decl
     rw [Creation.entry_machine] at user
     cases user
@@ -359,7 +361,7 @@ theorem typeUnder_walk {tc : TypeCells Ty} {T want : Ty} {q : Place}
 
 /-- A strand to be joined whose result a binding receives has a result of the
 type the function that started it declares the binding with. -/
-theorem linked_fits {K : Machine P → Prop} (reach : R.ReachedWith K m) (nd : (m.strands.map Strand.id).Nodup)
+theorem linked_fits {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) (nd : (m.strands.map Strand.id).Nodup)
     {y z : Strand P} (hy : y ∈ m.strands) (hz : z ∈ m.strands) {a : ActId} {x : String} (link : Linked z a y.id)
     (to : y.resultTo = some (Place.binding a x)) :
     ∃ g ∈ z.frames, g.act = a ∧ ∃ fn k b t, R.nodeOf g.point = some (fn, k) ∧ R.prog[fn]? = some b ∧

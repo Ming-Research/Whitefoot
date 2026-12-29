@@ -13,7 +13,7 @@ open StateProof StateProof.Growing StateProof.CallWrites DescribeProof.FormalsAp
 
 variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {v : SValuation}
   {info : CallInfo σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
-  {α : Type} {body : Body α} {saved : Store} {act : ActId}
+  {α : Type} {body : Body α} {saved : Store} {act : ActId} {alive : String → Prop}
 
 def ReachedRows (st : State σ) (a : ArrivalAt σ) (body : Body α) : Prop :=
   ∀ r d ver ty h, st.formal? r = some d → st.rootVer r = some ver →
@@ -24,7 +24,7 @@ def ReachedRows (st : State σ) (a : ArrivalAt σ) (body : Body α) : Prop :=
 theorem other_at_apart (laws : StateLaws σ) (well : st.WellFormed = true)
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
     (returned : CallReturned σ st info v a b params result)
-    (before : AtFormals st v (ValueAt σ body.row a.store))
+    (before : AtFormals st v (ValueAt σ body.row alive a.store))
     (separate : Separate st a)
     (savedAt : ∀ r d, st.formal? r = some d →
       saved.root? (.binding act (entryName d.parameter)) = a.capture d)

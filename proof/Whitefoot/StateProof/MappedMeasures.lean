@@ -137,7 +137,7 @@ theorem point_measures {ev : String → Option String} {xs : List String}
         rw [none] at present
         cases present
     · intro b y sel hy len
-      obtain ⟨_, _, h, good⟩ := selected u hu b y sel hy len bases
+      obtain ⟨_, _, h, good⟩ := selected u hu b y sel hy len (bases.selected _)
       exact typedName_of_held wt h good
 
 theorem UsesTyped.clauses (h : UsesTyped s v m us) (laws : StateLaws σ)

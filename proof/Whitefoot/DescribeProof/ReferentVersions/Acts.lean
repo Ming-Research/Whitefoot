@@ -14,13 +14,13 @@ namespace Kernel.ReferentVersions
 open StateProof StateProof.Growing StateProof.Writes DescribeProof.FormalsApart
 
 variable {σ : StateSetting} {st : State σ} {a b : ArrivalAt σ} {v u : SValuation}
-  {row : List RowEntry} {α : Type} {body : Body α} {saved : Store} {id : ActId}
+  {row : List RowEntry} {alive : String → Prop} {α : Type} {body : Body α} {saved : Store} {id : ActId}
 
 theorem values_off (laws : StateLaws σ) (cover : CoversUnder σ st a v)
-    (before : AtFormals st v (ValueAt σ row a.store)) {s : Store}
+    (before : AtFormals st v (ValueAt σ row alive a.store)) {s : Store}
     (kept : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p →
       ∀ z, p.covers z = true → s.get? z = a.store.get? z) :
-    AtFormals st v (ValueAt σ row s) := by
+    AtFormals st v (ValueAt σ row alive s) := by
   intro r d formal
   obtain ⟨ver, ty, h, root, entry, cap, value⟩ := before r d formal
   refine ⟨ver, ty, h, root, entry, cap, value.kept ?_⟩
@@ -36,20 +36,6 @@ theorem values_off (laws : StateLaws σ) (cover : CoversUnder σ st a v)
   intro e _ _ _ q z cut
   rw [← agrees_entry s e h q z cut, contents, agrees_entry a.store e h q z cut]
 
-/-- A write through a reference puts an owned value where one is. -/
-def ThroughFilled (st : State σ) (v : SValuation) (a : ArrivalAt σ) (ref : String) (path : SPath)
-    (wk : WriteKind) : Prop :=
-  ∀ t p c, throughPlace σ st v a.store ref t path = some p → WriteGives st (evalAll σ v st) c wk →
-    (∃ y, c = some (.owned y)) ∧ (ownedAt a.store p).isSome = true
-
-/-- What an act of a function's own that writes needs beside being taken. A
-parameter's referent is written through references alone, and an effect stands
-for what a call leaves. -/
-def WritesFilled (st : State σ) (v : SValuation) (a : ArrivalAt σ) : Act σ → Prop
-  | .write root _ wk _ => wk ≠ .effect ∧ st.formal? root = none
-  | .through ref path wk _ => wk ≠ .effect ∧ ThroughFilled st v a ref path wk
-  | _ => True
-
 /-- The evidence specific to a store act. A write of a parameter's referent
 puts an owned value where one is (`WritesFilled`). The value's own type is not
 asked: coverage after the act says that the written part of the version has its
@@ -62,12 +48,12 @@ structure EditContext (st : State σ) (a : ArrivalAt σ) (saved : Store) (body :
 theorem values_change (laws : StateLaws σ) (well : st.WellFormed = true)
     (separate : Separate st a) (apart : ParameterWritesApart saved body id)
     {act : Act σ} (formed : act.formedIn st = true) (change : act.quiet = false)
-    (cover : CoversUnder σ st a v) (before : AtFormals st v (ValueAt σ body.row a.store))
+    (cover : CoversUnder σ st a v) (before : AtFormals st v (ValueAt σ body.row alive a.store))
     (taken : ActTaken σ st v a b act) (output : ActOutput st act v u)
     (after : CoversUnder σ (st.perform act) b u)
     (context : act.writes = true →
       EditContext st a saved body id act v) :
-    AtFormals (st.perform act) u (ValueAt σ body.row b.store) := by
+    AtFormals (st.perform act) u (ValueAt σ body.row alive b.store) := by
   cases act with
   | constant =>
     rw [show b.store = a.store from congrArg (fun t : ArrivalAt σ => t.store) taken.1]
@@ -131,11 +117,11 @@ theorem values_acts (laws : StateLaws σ) (separate : Separate st a)
     {acts : List (Act σ)} {prior out : SValuation → Prop}
     (taken : ActsTaken σ st acts a b prior out)
     (well : st.WellFormed = true) (formed : st.actsFormed acts = true)
-    (start : ∀ u, prior u → CoversUnder σ st a u → AtFormals st u (ValueAt σ body.row a.store))
+    (start : ∀ u, prior u → CoversUnder σ st a u → AtFormals st u (ValueAt σ body.row alive a.store))
     (edits : EditsAt st acts a prior saved body id) :
     ∀ w, out w → CoversUnder σ (st.applyAll acts) b w →
-      AtFormals (st.applyAll acts) w (ValueAt σ body.row b.store) := by
-  refine along_acts laws (fun t => ValueAt σ body.row t.store) taken well formed start ?_
+      AtFormals (st.applyAll acts) w (ValueAt σ body.row alive b.store) := by
+  refine along_acts laws (fun t => ValueAt σ body.row alive t.store) taken well formed start ?_
   rintro pre act post eq change c d inputs earlier _ ⟨x, batch, given, rfl, fresh⟩ cover before v one output after
   rw [eq, FormsProof.actsFormed_append, Bool.and_eq_true] at formed
   have wf := FormsProof.acts_wellFormed laws well formed.1

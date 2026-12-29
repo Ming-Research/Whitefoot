@@ -36,15 +36,15 @@ theorem no_element {st : State σ} {v : SValuation} {a : ArrivalAt σ}
     (fixed : st.canon d.capture = d.capture)
     (saved : contentIn (evalAll σ v st) d.capture = some (.range b es ks))
     (actual : a.capture d = some (.range b es ks)) :
-    placeUnder σ st v root (s :: rest) =
-      (formalPlace σ st v a root (s :: rest)).filter a.store.placeExists := by
+    Addressed a.store (placeUnder σ st v root (s :: rest))
+      (formalPlace σ st v a root (s :: rest)) := by
   unfold placeUnder placeAtPath formalPlace
   rw [placed, at_, formal]
   simp only [projection, State.rangeSource, rangeAddress, fixed, saved, actual, Option.bind_eq_bind,
     Option.bind_some, typed]
   cases s with
   | index i => exact absurd rfl (other i)
-  | field _ | payload _ _ => rfl
+  | field _ | payload _ _ => exact Addressed.missing _
 
 /-- One nonempty prefix of a direct use, given the agreement of the two
 walks from each possible start. The presence condition concerns this
@@ -53,7 +53,6 @@ theorem path_of_walks (laws : StateLaws σ) {st : State σ} (well : st.WellForme
     {v : SValuation} {a : ArrivalAt σ} {root ver : String} {d : FormalReads}
     {ty : σ.Ty} {V : Owned} {path tail : SPath} {later : List (Act σ)} {act : Act σ}
     (covers : CoversUnder σ st a v) (projected : ProjectedElementsHeld σ st v a later)
-    (live : ∀ r, (a.store.root? r).isSome = true → a.store.rootExists r = true)
     (mem : act ∈ later) (place : act.place? = some ⟨.root root, path ++ tail⟩) (steps : path ≠ [])
     (formal : st.formal? root = some d) (valid : formalValid st a root = true)
     (at_ : st.rootVer root = some ver) (typed : st.tyOf ver = some ty)
@@ -65,7 +64,8 @@ theorem path_of_walks (laws : StateLaws σ) {st : State σ} (well : st.WellForme
       WalkStart st v a d ty V first el W X → σ.typed W el = true → σ.typed X el = true →
       walkPath σ (contentIndex (evalAll σ v st)) W el (rest.canonical st.canon) =
         walkPath σ (contentIndex (evalAll σ v st)) X el (rest.canonical st.canon)) :
-    placeUnder σ st v root path = (formalPlace σ st v a root path).filter a.store.placeExists := by
+    Addressed a.store (placeUnder σ st v root path)
+      (formalPlace σ st v a root path) := by
   obtain ⟨p, located, agrees⟩ := covers.2.2.2.1 (root, ver) (mem_of_lookup _ at_)
   dsimp only at located agrees
   have placed : v.place root = some p := by rw [covers.2.1, located]
@@ -91,7 +91,7 @@ theorem path_of_walks (laws : StateLaws σ) {st : State σ} (well : st.WellForme
     have cap := capture.trans saved
     obtain ⟨X, actual, typedX⟩ := there _ cap
     have fitsX := typed_of_typedHeld typedX
-    exact plain_path laws steps formal plain at_ typed placed cap (root_of_owned live actual) value actual
+    exact plain_path laws steps formal plain at_ typed placed cap value actual
       fitsV fitsX (walks [] path ty V X rfl steps (.plain mode cap actual) fitsV fitsX)
   | some m =>
     have run : d.mode.isSome = true := by rw [mode]; rfl
@@ -103,7 +103,7 @@ theorem path_of_walks (laws : StateLaws σ) {st : State σ} (well : st.WellForme
     | cons s rest =>
       by_cases index : ∃ i, s = .index i
       · obtain ⟨i, rfl⟩ := index
-        apply projected_path laws well agrees formal run placed at_ typed value based capture there live
+        apply projected_path laws well agrees formal run placed at_ typed value based capture there
           (projected_prefix projected mem place formal run valid at_ value)
         intro b es ks cap z q offset low picked more el W X element first actual fitsW fitsX
         exact walks [.index i] rest el W X rfl more

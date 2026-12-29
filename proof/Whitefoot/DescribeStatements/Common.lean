@@ -5,6 +5,7 @@ import Whitefoot.RowWalks
 import Whitefoot.SourceRootTypes
 import Whitefoot.ViewsProof.Targets
 import Whitefoot.LedPlaces
+import Whitefoot.MemberView
 import Whitefoot.EntryRegions
 import Whitefoot.WriteActs
 import Whitefoot.PartReadsListed
@@ -391,6 +392,18 @@ def Launches (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) 
   ∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f ∧
     a.how = .enter ∧ f.point.callAct?.isSome = true
 
+/-- Frame `f` stands where a site is launched from the values its members are
+given: a run whose outer references have been read, or a counted loop whose
+range has. -/
+def AtLaunch (f : Frame SourcePt) : Prop :=
+  ∃ range refs inside, f.point.caller = some (.launch range refs inside)
+
+/-- Strand `s` comes to a launch in frame `f`, in an execution's newest machine.
+The step to it read what the site's members are given. A run's strand is at the
+statement it was at, whose edge is not taken yet. -/
+def Prepares (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
+  (∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f) ∧ AtLaunch f
+
 /-- The edges the joins took that activation `act` of strand `s` had recorded
 before the newest machine: none where it had not arrived. -/
 def tookBefore (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId) (act : ActId) :
@@ -410,10 +423,11 @@ def StartsFrom (src : SourceProgram) (prior : List (Machine SourcePt)) (s : Stra
 /-- Strand `s` arrives at frame `f` in an execution's newest machine: by its
 last step, or at its start. The beginning of a site's members is no arrival of
 the activation that reached it (`Launches`), so a loop's iteration whose body
-begins with a site is counted once. -/
+begins with a site is counted once, and neither is the step that reads what the
+members are given (`Prepares`). -/
 def Arrives (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
   ∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f ∧
-    ¬ (a.how = .enter ∧ f.point.callAct?.isSome = true)
+    ¬ (a.how = .enter ∧ f.point.callAct?.isSome = true) ∧ ¬ AtLaunch f
 
 /-- An arrival of a run reads a machine of the execution: its store, its
 history and where the activation's roots are there. -/
@@ -501,12 +515,18 @@ structure CallRow (R : Reader) (src : SourceProgram) (prior : List (Machine Sour
 its last row was executed at the machine `n`, with `later` before it. `atEnd` is
 the machine after that row's events (`Machine.afterRow`): what the row itself
 did is in it, as of a row that returns what a call it makes in place gives, and
-the end of the activation's bindings, which its control makes next, is not. -/
+the end of the activation's bindings, which its control makes next, is not.
+
+`last` says that the row was executed at `n`: at no later machine before the
+newest is the frame about to execute it. Other strands may step while it is, and
+a row that reads a one-word cell can then return another value [SHARE-3]
+(`Fixtures/PreludeCalls.lean`). -/
 structure FrameReturns (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
     (under : Strand SourcePt) (n : Machine SourcePt) (later : List (Machine SourcePt)) (h : Frame SourcePt)
     (rs : List Owned) (atEnd : Machine SourcePt) : Prop where
   before : (n :: later) <:+ prior
   ready : Ready n s h
+  last : ∀ n' later', (n' :: later') <:+ prior → later.length < later'.length → ¬ Ready n' s h
   running : n.strand? s = some under
   row : ∃ store events,
     execRow under.reach (Code.rowAt (R.code src) h.point h.act) n.store [] = .ok store events (.ret rs) ∧
@@ -1128,6 +1148,17 @@ theorem Walked.stands {R : Reader} {src : SourceProgram} {m : Machine SourcePt} 
     (walked : R.Walked src s act (m :: prior) p a inputs) : R.StandingWalk src m prior s act p a inputs :=
   ⟨a, walked, .inl rfl⟩
 
+/-- Strand `s`, which executes the row of frame `f` next in the newest machine,
+is at the arrival of a symbolic walk whose steps lead to arrivals, whose versions
+follow the store, whose hidden slots hold what the run names, and which keeps
+the arguments of the calls the activation started (`StartedHold`). -/
+def StrandDescribed (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
+    (f : Frame SourcePt) : Prop :=
+  ∃ inputs, R.Walked src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+    VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+    R.SlotsHold src f (R.reading src m prior s f) inputs ∧
+    R.StartedHold src (m :: prior) s f inputs
+
 /-- What the induction carries at an execution's newest machine: each strand
 that executes a row of the source next is at the arrival of a symbolic run that reads the
 execution and whose transfers each lie on the way to an arrival (`Walked`), whose versions follow the store, whose hidden slots hold what the
@@ -1139,11 +1170,7 @@ described again once it returned. -/
 def Described (src : SourceProgram) (env : Env) (start : EntryStart) : List (Machine SourcePt) → Prop
   | [] => True
   | m :: prior =>
-    (∀ s f, Ready m s f → R.InSource src f.point → ∃ inputs,
-      R.Walked src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
-      VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
-      R.SlotsHold src f (R.reading src m prior s f) inputs ∧
-      R.StartedHold src (m :: prior) s f inputs) ∧
+    (∀ s f, Ready m s f → R.InSource src f.point → R.StrandDescribed src m prior s f) ∧
     R.ObjectStatesHold src env start (m :: prior)
 
 /-- The execution so far is described at every machine of it. -/

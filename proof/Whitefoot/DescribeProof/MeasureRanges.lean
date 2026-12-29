@@ -1,5 +1,6 @@
 import Whitefoot.ChapterSetting
 import Whitefoot.DescribeProof.ClauseReads.Shape
+import Whitefoot.StateProof.EntriesWord
 import Whitefoot.StateProof.Header.Observed
 import Whitefoot.StateProof.Header.Written
 import Whitefoot.StateProof.MeasureInputs
@@ -88,34 +89,38 @@ theorem projected_element_typed {σ : StateSetting} {ty : σ.Ty} {src : RangeSou
   exact ⟨found, el, element, typedHeld_of_typed laws (atSlot j x found)⟩
 
 /-- An element read at its subscript in the original capture, and a part
-below it, where the path reads no number of a table. No type of the whole run is
-involved. -/
+below it. No type of the whole run is involved. -/
 theorem projected_slot_typed {σ : StateSetting} {src : RangeSource} {c ver : String} {v : SValuation}
     {memo : List (String × Option Held)} {tyOf : String → Option σ.Ty} {path : SPath} {b : RunBase}
     {es ks : List Place} {ty : σ.Ty} {x : Owned} (laws : StateLaws σ)
     (projected : src.projection = some c) (whole : src.ref = c)
     (capture : contentIn memo c = some (.range b es ks)) (apart : placesApart es = true)
     (refers : (tyOf c).bind σ.referent = some ty) (base : ReadBase σ ty (contentValue memo ver) true)
-    (plain : src.number σ (v.place src.root) (contentIn memo c) (contentIn memo c) (tyOf c) (tyOf ver)
-      (contentValue memo ver) path = none)
+    (indexed : ∃ i rest, path = .index i :: rest)
     (read : src.read σ v memo tyOf ver path = some (.owned x)) :
     ∃ target, pathTy σ ty path = some target ∧ typedHeld σ (.owned x) target = true := by
   obtain ⟨el, w, element, value, slots⟩ := base
   unfold RangeSource.read at read
   simp only [value, projected, whole, capture, Option.bind_eq_bind, Option.bind_some] at read
-  simp only [value, capture] at plain
   split at read
-  case h_2 =>
-    rw [plain] at read
-    cases read
-  rename_i q k address
-  obtain ⟨u, part, eq⟩ := Option.map_eq_some_iff.mp read
-  cases eq
-  obtain ⟨i, rest, z, _, y, _, target, eq, _, _, _, first, walk, last, _⟩ :=
-    address_slot projected apart refers element address part
-  subst path
-  refine ⟨target, ?_, typedHeld_of_typed laws (laws.parts _ _ _ _ _ _ _ (slots _ y first) walk last)⟩
-  simp only [pathTy, element, Option.bind_some]
-  exact Writes.walk_type walk
+  next q k address =>
+    obtain ⟨u, part, eq⟩ := Option.map_eq_some_iff.mp read
+    cases eq
+    obtain ⟨i, rest, z, _, y, _, target, eq, _, _, _, first, walk, last, _⟩ :=
+      address_slot projected apart refers element address part
+    subst path
+    refine ⟨target, ?_, typedHeld_of_typed laws (laws.parts _ _ _ _ _ _ _ (slots _ y first) walk last)⟩
+    simp only [pathTy, element, Option.bind_some]
+    exact Writes.walk_type walk
+  ·
+    obtain ⟨_, number, _⟩ := Option.bind_eq_some_iff.mp read
+    obtain ⟨_, _, _, _, _, found⟩ := number_at_map number
+    obtain ⟨i, rest, rfl⟩ := indexed
+    have different : ((.index i :: rest : SPath) == [.field "len"]) = false := by
+      exact beq_eq_false_iff_ne.2 (by simp)
+    have view : EntriesWord.ofView σ ty (.range b es ks) (.index i :: rest) = none := by
+      simp [EntriesWord.ofView, StateSetting.entriesLength, different, guard]
+    rw [refers] at found
+    simp [RangeSource.numberAtMap, view] at found
 
 end Kernel.StateProof

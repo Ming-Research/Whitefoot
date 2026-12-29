@@ -386,7 +386,7 @@ private theorem Queues.strand (h : Queues R m.strands) {K : Machine P → Prop} 
       apply h.empty
       exact hp
 
-theorem due_at {K : Machine P → Prop} (reach : R.ReachedWith K m) (found : m.strand? s = some st) :
+theorem due_at {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) (found : m.strand? s = some st) :
     Due R st.id st.frames st.pending := by
   suffices h : Queues R m.strands from h st (List.mem_of_find?_eq_some found)
   refine reach.invariant (fun m => Queues R m.strands) ?_ ?_
@@ -400,7 +400,7 @@ theorem due_at {K : Machine P → Prop} (reach : R.ReachedWith K m) (found : m.s
   | host =>
     obtain ⟨_, _, _, _, _, _, _, mem, _, _, mode, same⟩ := HostCalls.produced_strands step
     rw [same]
-    have idle := HostCalls.idle reach.1 path mem ⟨_, _, _, _, _, mode⟩
+    have idle := HostCalls.idle hr.1 path mem ⟨_, _, _, _, _, mode⟩
     apply h.empty
     exact idle
   | terminate =>

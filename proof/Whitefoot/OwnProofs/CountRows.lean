@@ -300,9 +300,9 @@ theorem quiet_count {t : Store} {d : Place} (h : Quiet t d) (o : ObjId) : heldCo
     rw [no_held_handles (h v hv)]
     rfl
 
-theorem cells_lawful {K : Machine P → Prop} (reach : R.ReachedWith K m) : LawfulCells R.tc := by
+theorem cells_lawful {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) : LawfulCells R.tc := by
   have all := reach.1
-  unfold RealizesProgram at all
+  unfold RealizesOn at all
   exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
 /-- A creation gives a walk that visits its state or value exactly, and nothing
@@ -323,10 +323,8 @@ theorem creation_visits {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {d 
       rw [hk.1.1.1.2]
       exact ReleaseWalks.releaseWalk_perm (cells_lawful reach) hk.1.1.2
     · contradiction
-  · have creates : CreationsWalkTheirType R.code R.env R.tc R.prog R.nodeOf := by
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := reach.1
-      exact h.1
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rfl⟩ := creates m s st f store evs k w v d n running res
+  · have creates := (Realized.realizesAt_of (R := R) (m := m) reach.1 (.inr ⟨trivial, rfl⟩)).walks
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rfl⟩ := creates s st f store evs k w v d n running res
     exact ReleaseWalks.releaseWalk_bare none_
 
 /-- The places a row leaves to its control to write own nothing, where they
@@ -430,7 +428,7 @@ theorem return_dest_quiet (reach : R.Reached m) (run : R.AgreedRun m)
 
 /-- A row takes the handles its control carries from the store. -/
 theorem row_moves {Θ : Says} {hist : Option (List (ObjId × ObjKind × Ty))} (reach : R.Reached m) (run : R.AgreedRun m)
-    (keeps : RowsKeepHandles R)
+    (keeps : RowsKeepHandlesAt R m)
     (count : Count R (fun _ => 0) m hist) (running : RunningFrame R.code R.env m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl)
     (typed : Θ.holds m.store → Θ.holds store) :
@@ -442,7 +440,7 @@ theorem row_moves {Θ : Says} {hist : Option (List (ObjId × ObjKind × Ty))} (r
   have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).within
   have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
   obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
-  have perm := (keeps m s st f fn j store evs ctl running rf.point res).1
+  have perm := (keeps s st f fn j store evs ctl running rf.point res).1
   have agrees := (running_agrees run running stack).1
   have exec := res
   unfold Realized.result at exec

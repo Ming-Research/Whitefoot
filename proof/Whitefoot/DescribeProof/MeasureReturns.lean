@@ -1,5 +1,5 @@
-import Whitefoot.DescribeProof.MeasurePrefixes
-import Whitefoot.DescribeProof.ReferentVersions.Regions
+import Whitefoot.DescribeProof.ReferentVersions.CallSeparation
+import Whitefoot.DescribeProof.ReferentVersions.Stored
 
 /-! # The caller's versions at the actual return valuation -/
 
@@ -9,17 +9,19 @@ open Kernel.StateProof.CallWrites ReferentVersions Growing Extend Writes
 
 variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a b : ArrivalAt σ}
   {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
-  {row : List RowEntry} {v u : SValuation}
+  {row : List RowEntry} {alive : String → Prop} {v u : SValuation}
 
-/-- Only physical places under a parameter's row are compared. -/
-structure ReturnCuts (row : List RowEntry) (st : State σ) (info : CallInfo σ)
+/-- Only physical places under a parameter's row are compared. A parameter that is
+not followed needs nothing, nor one whose version the call did not change. -/
+structure ReturnCuts (row : List RowEntry) (alive : String → Prop) (st : State σ) (info : CallInfo σ)
     (v : SValuation) (a b : ArrivalAt σ) : Prop where
   apart : ∀ r d h, st.formal? r = some d → a.capture d = some h →
     ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
       ∀ cut z, CutPath e h cut z → ∀ p, OtherAt st info v a.store r p → p.overlaps z = false
-  changed : ∀ r d h old ty, st.formal? r = some d → a.capture d = some h →
-    st.rootVer r = some old → st.tyOf old = some ty →
-    (callWritten σ st info).rootVer r ≠ some old → ReferentThere σ b.store ty h ∧
+  changed : ∀ r d h old new ty, st.formal? r = some d → Tracked row alive r d → a.capture d = some h →
+    st.rootVer r = some old → st.tyOf old = some ty → (callWritten σ st info).rootVer r = some new →
+    contentIn (evalAll σ (v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
+      (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old → ReferentThere σ b.store ty h ∧
     ∀ w, contentValue (evalAll σ v st) old = some w → ∀ p, PathAt st info v a.store r p →
       ∃ q, TypedCut σ row d ty h w b.store q ∧ q <+: p
   window : ∀ op, σ.rowOp info.callee = some op → ∀ t ∈ (tableCall st info op).targets,
@@ -29,11 +31,11 @@ structure ReturnCuts (row : List RowEntry) (st : State σ) (info : CallInfo σ)
 theorem call_written_bases (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
     (returned : CallReturned σ st info v a b params result)
-    (before : AtFormals st v (ValueAt σ row a.store)) (cuts : ReturnCuts row st info v a b)
+    (before : AtFormals st v (ValueAt σ row alive a.store)) (cuts : ReturnCuts row alive st info v a b)
     (supply : u = v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
     (folded : Reached st u (rootContent st b) (PathAt st info u a.store)
       (PathAt st info u a.store) (callWritten σ st info)) :
-    AtFormals (callWritten σ st info) u (ValueAt σ row b.store) := by
+    AtFormals (callWritten σ st info) u (ValueAt σ row alive b.store) := by
   have same : evalAll σ u st = evalAll σ v st := by
     rw [supply]
     exact evalAll_supply v st _ newInputs_fresh
@@ -46,7 +48,7 @@ theorem call_written_bases (laws : StateLaws σ) (wf : st.WellFormed = true)
     exact newInputs_own folded.inv.wf v mem fresh kind
   refine before.regions laws wf formed cover returned keeps (by subst u; rfl)
     (by subst u; rfl) inputs ⟨cuts.apart, ?_⟩
-  intro r d h old last ty formal cap root ver entry ne
+  intro r d h old last ty formal tracked cap root ver entry ne
   obtain ⟨_, _, agree⟩ := cover.2.2.2.1 (r, old) (mem_of_lookup _ root)
   dsimp only at agree
   unfold RootAgreement at agree
@@ -54,13 +56,7 @@ theorem call_written_bases (laws : StateLaws σ) (wf : st.WellFormed = true)
   obtain ⟨_, t, F⟩ := Iterations.formalParts_of laws agree
   have eq := Option.some.inj (F.entryTy.symm.trans entry)
   subst t
-  apply cuts.changed _ _ _ _ _ formal cap root F.verTy
-  intro unchanged
-  have eq := Option.some.inj (ver.symm.trans unchanged)
-  subst last
-  apply ne
-  rw [content_cases u wf folded.inv.wf.wellFormed folded.inv.rooted.adds.nodes
-    (.inl (has_of_isVer F.isVer)), same]
+  exact cuts.changed _ _ _ _ _ _ formal tracked cap root F.verTy ver (by rw [← supply]; exact ne)
 
 private theorem stored_nodes (site : String) (c : TableCall) (xs : List (Nat × TableTarget)) (S : State σ) :
     ∀ n ∈ S.nodes, n ∈ (xs.foldl (storedStep site c) S).nodes := by
@@ -143,9 +139,9 @@ private theorem stored_fold {site : String} {c : TableCall} {S T : State σ} {r 
 
 /-- Before a call, the version each table target reads agrees with the store
 at the window the target selects. -/
-theorem windows_before {op : String} (laws : StateLaws σ) (wf : st.WellFormed = true)
+theorem windows_before {op : String} (laws : StateLaws σ)
     (rooted : st.formalsRooted = true) (cover : CoversUnder σ st a v)
-    (before : AtFormals st v (ValueAt σ row a.store)) (cuts : ReturnCuts row st info v a b)
+    (before : AtFormals st v (ValueAt σ row alive a.store)) (cuts : ReturnCuts row alive st info v a b)
     (table : σ.rowOp info.callee = some op) :
     ∀ t ∈ (tableCall st info op).targets, ∀ p q, t.place v (evalAll σ v st) = some (p, q) →
       (contentValue (evalAll σ v st) t.before).bind (·.at? q) = ownedAt a.store p := by
@@ -160,8 +156,11 @@ theorem windows_before {op : String} (laws : StateLaws σ) (wf : st.WellFormed =
     have held := captured laws cover formal ver (parameter_root rooted formal ver) cap
     exact value.window (cuts.window op table t member d h formal held p q hit)
   | none =>
-    obtain ⟨_, type⟩ := tyOf_of_has (has_of_isVer (wf_rootVer wf (t.src.root, t.before) (mem_of_lookup _ ver)))
-    obtain ⟨z, placed, same, _⟩ := ordinary_at cover formal ver type
+    obtain ⟨z, placed, agreed⟩ := cover.2.2.2.1 (t.src.root, t.before) (mem_of_lookup _ ver)
+    unfold RootAgreement at agreed
+    dsimp only at placed agreed
+    rw [formal] at agreed
+    have same := agreed.1
     have projection : t.src.projection = none := by
       rw [shape] at formal ⊢
       change st.formal? t.target.root = none at formal
@@ -182,17 +181,17 @@ theorem windows_before {op : String} (laws : StateLaws σ) (wf : st.WellFormed =
 theorem call_valued_bases (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (cover : CoversUnder σ st a v)
     (args : ReturnArgs σ st info v params) (returned : CallReturned σ st info v a b params result)
-    (before : AtFormals st v (ValueAt σ row a.store)) (cuts : ReturnCuts row st info v a b)
+    (before : AtFormals st v (ValueAt σ row alive a.store)) (cuts : ReturnCuts row alive st info v a b)
     (supply : u = v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
     (folded : Reached st u (rootContent st b) (PathAt st info u a.store)
       (PathAt st info u a.store) (callWritten σ st info)) :
-    AtFormals (callValued σ st info) u (ValueAt σ row b.store) := by
+    AtFormals (callValued σ st info) u (ValueAt σ row alive b.store) := by
   have rooted := call_rooted formed
   have written := call_written_bases laws wf formed cover returned before cuts supply folded
   cases table : σ.rowOp info.callee with
   | none => simpa only [callValued, table] using written
   | some op =>
-    have windows := windows_before laws wf rooted cover before cuts table
+    have windows := windows_before laws rooted cover before cuts table
     have inv := callValued_inv laws (wellFormed_iff.mp wf) (callFormed_of formed)
     have mid := folded.inv.wf.wellFormed
     have last := inv.wf.wellFormed
@@ -214,7 +213,7 @@ theorem call_valued_bases (laws : StateLaws σ) (wf : st.WellFormed = true)
     have original := cap
     rw [content_cases u wf mid sub (.inl held), supply, evalAll_supply v st _ newInputs_fresh] at original
     have physical := captured laws cover formal root (parameter_root rooted formal root) original
-    let P := fun name => ValueAt σ row b.store r d ty h (contentValue (evalAll σ u (callValued σ st info)) name)
+    let P := fun name => ValueAt σ row alive b.store r d ty h (contentValue (evalAll σ u (callValued σ st info)) name)
     have prior : P ver := by
       unfold P
       rw [contentValue_cases u mid last nodes (.inl (has_of_tyOf type))]
@@ -223,35 +222,15 @@ theorem call_valued_bases (laws : StateLaws σ) (wf : st.WellFormed = true)
         (callValued σ st info).node? name = some ⟨name, .ver (.stored prev (tableCall st info op) k t), ty⟩ →
         P prev → P name := by
       intro k t member eq prev name node val
-      exact stored_version_at laws wf formed args returned table windows member supply node val
+      have same := ValueAt.stored laws wf formed args returned table windows member supply node val
         (cuts.window op table t (windows_targets member) d h (by rw [← eq]; exact formal) physical)
+      change ValueAt σ row alive b.store r d ty h (contentValue (evalAll σ u (callValued σ st info)) name)
+      rw [contentValue_eq, same, ← contentValue_eq]
+      exact val
     obtain ⟨name, root', result'⟩ := stored_fold (site := info.site) (c := tableCall st info op) (S := callWritten σ st info) (tableCall st info op).windows
       (fun _ hx => hx) (by simp only [callValued, table]) last P step found type prior
     have has := has_of_isVal (wf_known mid (r, d) (known_of_formal known)).2
     exact ⟨name, ty, h, root', (tyOf_cases mid last nodes (.inl (has_of_tyOf entry))).trans entry,
       (content_cases u mid last nodes (.inl has)).trans cap, result'⟩
-
-/-- The raw continuation, its roots and its selected clause inputs
-all use the witness of the very same return. -/
-theorem call_selection_at {prior : SValuation → Prop} (laws : StateLaws σ) (wf : st.WellFormed = true)
-    (formed : info.formedIn st = true) (input : prior v) (covered : CoversUnder σ st a v)
-    (returned : CallReturned σ st info v a b params result)
-    (args : ReturnArgs σ st info v params) (res : ResultEntry σ info result)
-    (posts : PostconditionsAtReturn σ info (returnFrame σ params result a.store b.store b.history))
-    (invs : InvariantsAtReturn σ info (returnFrame σ params result a.store b.store b.history))
-    (before : AtFormals st v (ValueAt σ row a.store)) (cuts : ReturnCuts row st info v a b) :
-    let raw := callContinuation σ st info
-    ∃ w, FromCall st info a b result.held prior w ∧ CoversUnder σ raw b w ∧
-      AtFormals raw w (ValueAt σ row b.store) ∧ VersionsTyped raw w ∧
-      ∀ c ∈ info.returnClauses, ∀ x ∈ c.1.readUses, ∀ tag y, x.selection = some tag →
-        x.mapped (callReadMap σ st info).2 = some y → (callReadMap σ st info).2.length x.root = none →
-        ∃ z ty, Holds1 raw w y z ty ∧ typedHeld σ (.owned z) ty = true := by
-  obtain ⟨w, from_, raw, ⟨_, _, _, _, keeps, _, supply, folded, _⟩, selected⟩ :=
-    call_inputs laws wf formed input covered returned args res posts invs
-  have valued := call_valued_bases laws wf formed covered args returned before cuts supply folded
-  have inv := callValued_inv laws (wellFormed_iff.mp wf) (callFormed_of formed)
-  obtain ⟨quiet, final⟩ := callContinuation_quiet laws (wellFormed_iff.mp wf) formed
-  have values := valued.kept inv.wf.wellFormed final.wellFormed quiet.adds.nodes quiet.roots quiet.known keeps
-  exact ⟨w, from_, raw, values, (raw_bases laws raw values).2, selected⟩
 
 end Kernel.StateProof
