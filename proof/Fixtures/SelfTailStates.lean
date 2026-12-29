@@ -160,4 +160,44 @@ private def exchangeTrace (omitFirst : Bool) : Bool := Id.run do
 #guard exchangeTrace false
 #guard exchangeTrace true
 
+/-! ## Transfers above a waiting frame and on another strand [FN-10, WAIT-3] -/
+
+private def chain (child : Bool) (n : Nat) : String := textOf (
+  ["fn down(n: u64) -> r: u8 pure waits {", "  if n == 0_u64 {", "    return 7_u8;", "  }",
+   "  let next = n - 1_u64;", "  return musttail down(n: next);", "}", "",
+   "fn outer(n: u64) -> r: u8 pure waits {",
+   s!"  let r = {if child then "spawn " else ""}down(n: n);", "  return r;", "}", ""] ++
+  CallForms.mainOf [s!"  let r = outer(n: {n}_u64);", CallForms.exits "r"] " waits")
+
+/-- Count only actual steps of the transferring strand. A ready row may be
+seen more than once while a different strand runs. Check the replacement
+before the pending drop, including the inherited destinations. -/
+private def chainProblems (child : Bool) (n : Nat) : List String := Id.run do
+  let text := chain child n
+  let some l := CallForms.link text | return ["could not link the chain"]
+  let env := CallForms.answering []
+  let ms := picked l.code env 100 (Machine.start l.code)
+  let mut transfers := 0
+  for (m, next) in ms.zip ms.tail do
+    for st in m.strands do
+      unless st.pending.isEmpty do continue
+      let .run := st.mode | continue
+      let f :: rest := st.frames | continue
+      let .ok _ _ (.tail _ _ _) := execRow st.reach (Code.rowAt l.code f.point f.act) m.store [] | continue
+      let some after := next.strand? st.id | continue
+      if st.steps == after.steps then continue
+      let g :: below := after.frames | return ["replacement lost the stack"]
+      let [.drop old] := after.pending | return ["missing live-stack drop"]
+      unless old == f.act && g.act != old && f.dests == g.dests &&
+          below.map (·.act) == rest.map (·.act) &&
+          (if child then !st.id.isEmpty && rest.isEmpty && (m.strand? []).isSome
+           else st.id.isEmpty && rest.length == 2 && !f.dests.isEmpty) do
+        return ["incorrect replacement"]
+      transfers := transfers + 1
+  return problem (transfers == n) s!"expected {n} transfers, saw {transfers}" ++ CallForms.checkEnd text [] 7
+
+#eval expectNone "direct return" (chainProblems false 0)
+#eval expectNone "nested transfers" (chainProblems false 2)
+#eval expectNone "transfers on a started strand" (chainProblems true 2)
+
 end SelfTailStates

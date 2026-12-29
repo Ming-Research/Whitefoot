@@ -52,7 +52,7 @@ theorem call_deep (at' : w.At m) : ∀ x, m.strand? w.call.strand = some x → w
   omega
 
 /-- A step leaves the callee on its strand's stack, or is the callee's return. -/
-theorem call_step (at' : w.At m) (h : R.StepFrom m s st m') (direct : Direct R.code R.env m) :
+theorem call_step (at' : w.At m) (h : R.StepFrom m s st m') :
     (∀ x, m'.strand? w.call.strand = some x → w.call.depth < x.frames.length) ∨
       s = w.call.strand ∧ st.pending = [] ∧ st.mode = .run ∧ ∃ g store evs out, st.frames = g :: w.below ∧
         R.result m st g = .ok store evs (.ret out) := by
@@ -66,7 +66,7 @@ theorem call_step (at' : w.At m) (h : R.StepFrom m s st m') (direct : Direct R.c
   subst same
   have deep := call_deep at' st found
   obtain ⟨above, g, shape, _⟩ := at'.parts found
-  obtain ⟨X, now, move⟩ := own_move h direct
+  obtain ⟨X, now, move⟩ := own_move h
   have stays : st.frames.length ≤ X.frames.length →
       ∀ x, m'.strand? w.call.strand = some x → w.call.depth < x.frames.length := fun le x there => by
     obtain rfl := Option.some.inj (now.symm.trans there)
@@ -103,14 +103,14 @@ theorem caller_waits {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOve
 /-- From a machine at which the call is under way, a step of any source leaves it
 under way or is the callee's return. -/
 theorem call_goes (reached : R.Reached m) (at' : w.At m) {src : StepSource} (edge : R.Edge m src m')
-    (step : stepAt R.code R.env m src = some m') (direct : Direct R.code R.env m) :
+    (step : stepAt R.code R.env m src = some m') :
     (∀ x, m'.strand? w.call.strand = some x → w.call.depth < x.frames.length) ∨
       ∃ st g store evs out, R.StepFrom m w.call.strand st m' ∧ st.pending = [] ∧ st.mode = .run ∧
         st.frames = g :: w.below ∧ R.result m st g = .ok store evs (.ret out) := by
   cases src with
   | strand s =>
     obtain ⟨st, h⟩ := stepFrom_of reached edge step
-    rcases call_step at' h direct with deep | ⟨rfl, pending, mode, g, store, evs, out, frames, res⟩
+    rcases call_step at' h with deep | ⟨rfl, pending, mode, g, store, evs, out, frames, res⟩
     · exact .inl deep
     · exact .inr ⟨st, g, store, evs, out, h, pending, mode, frames, res⟩
   | host s => exact .inl (call_deep (at'.production reached step).1)
@@ -146,7 +146,7 @@ theorem call_lasts (at' : w.At n1) (below : w.below = k :: cs) (start : Reaches 
     obtain ⟨landed, reached, _, edge⟩ := lands.back reach step
     have path := ih m0 landed older shorter (fun i rest sub' => direct i rest (sub'.trans (List.suffix_cons _ _))) fun i rest sub' => idle i rest (sub'.trans (List.suffix_cons _ _))
     have now := (at'.steps start path reached fun empty => by rw [below] at empty; cases empty).1
-    rcases call_goes reached now edge step straight with deep | ⟨st, g, store, evs, out, h, pending, mode, frames, res⟩
+    rcases call_goes reached now edge step with deep | ⟨st, g, store, evs, out, h, pending, mode, frames, res⟩
     · exact above_snoc path step straight deep
     · rw [below] at frames
       exact absurd ⟨_, k, cs, (ReturnStep.returned h pending mode frames res).1.1, mode, rfl, rfl⟩
@@ -178,7 +178,7 @@ theorem call_returns (lands : R.Landed y) (at' : w.At n1) (below : w.below = k :
       (fun i rest sub' => direct i rest (sub'.trans (List.suffix_cons _ _))) idle
     have goes : w.below = [] → m.ended = none := fun empty => by rw [below] at empty; cases empty
     have now := (at'.steps start path reached goes).1
-    rcases call_goes reached now edge step straight with deep | ⟨st, g, store, evs, out, h, pending, mode, frames, res⟩
+    rcases call_goes reached now edge step with deep | ⟨st, g, store, evs, out, h, pending, mode, frames, res⟩
     · have none_ : w.below = [] → y.ended = none := fun empty => by rw [below] at empty; cases empty
       cases src with
       | strand s =>

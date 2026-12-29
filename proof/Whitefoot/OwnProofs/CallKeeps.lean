@@ -423,8 +423,7 @@ private theorem Tracked.event_leaves (fixed : Fixed w r₀ v ts) (t : Tracked w 
 
 /-- The places frames of the call save stay off the reference: a step saves a new
 one only where the running row makes a call. -/
-private theorem Tracked.saved_step (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (h : R.StepFrom m s st m')
-    (direct : Direct R.code R.env m) :
+private theorem Tracked.saved_step (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (h : R.StepFrom m s st m') :
     ∀ y, m'.strand? w.call.strand = some y → ∀ up, y.frames = up ++ w.below → ∀ k ∈ up, ∀ d ∈ k.dests,
       d.root ≠ r₀ ∧ ∀ z, Names v z → Protected d z := by
   intro y there up shape k hk d hd
@@ -435,7 +434,7 @@ private theorem Tracked.saved_step (fixed : Fixed w r₀ v ts) (t : Tracked w S 
     exact t.saved _ found up shape k hk d hd
   subst same
   have found := h.2.2.1
-  obtain ⟨X, now, move⟩ := own_move h direct
+  obtain ⟨X, now, move⟩ := own_move h
   obtain rfl := Option.some.inj (now.symm.trans there)
   cases move with
   | same frames _ => exact t.saved _ found up (frames.symm.trans shape) k hk d hd
@@ -558,7 +557,7 @@ theorem Tracked.step (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) (h :
   have rel := FrameStep.stepAt_rel (src := .strand s)
     (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)) h.2.2.2.1
   refine t.after fixed reach (SharesKept.live_of h) h.2.2.2.2.2.1 next grows all rel (fun r old there => ?_) ?_
-    (t.saved_step fixed h direct) (t.hosts_step fixed h)
+    (t.saved_step fixed h) (t.hosts_step fixed h)
   · obtain ⟨stands, edits, _⟩ := t.during.move h direct stays goes old there
     exact ⟨stands, edits⟩
   · obtain ⟨n, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit h.2.2.2.1

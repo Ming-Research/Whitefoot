@@ -201,7 +201,7 @@ theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.cod
       obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
       obtain ⟨_, ⟨st, here, _⟩, _⟩ := stepStrand_next_shape taken
       have from_ : R.StepFrom m t st n := ⟨reach, run.agree, here, byStep, run.share, run, next.edge reach.2.2.1 byStep⟩
-      obtain ⟨⟨X, now, move⟩, starts⟩ := CallWrites.step_strands from_ (direct m before (List.suffix_refl _))
+      obtain ⟨⟨X, now, move⟩, starts⟩ := CallWrites.step_strands from_
       by_cases same : s = t
       · subst same
         obtain rfl : x = X := Option.some.inj (found.symm.trans now)
@@ -212,7 +212,7 @@ theorem began : ∀ (before : List (Machine P)) (n : Machine P), Execution R.cod
           cases pre with
           | nil =>
             obtain ⟨rfl, rfl⟩ := List.cons.inj shape
-            exact still (pre' := []) here was act.symm
+            exact still (pre' := []) here was (CallWrites.Advance.same act (direct m before (List.suffix_refl _))).symm
           | cons z pre =>
             obtain ⟨rfl, rfl⟩ := List.cons.inj shape
             exact still (pre' := _ :: pre) here was rfl

@@ -70,7 +70,6 @@ private theorem popped {st : Strand P} {k : Frame P} {rest : List (Frame P)} {rs
 variable [DecidableEq Ty]
 
 private theorem Suspended.step {from_ : StepSource} (wait : Suspended m s saved)
-    (direct : CallWrites.Direct R.code R.env m)
     (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached n)
     (step : stepAt R.code R.env m from_ = some n) (live : n.ended = none) :
     Suspended n s saved ∨
@@ -91,7 +90,7 @@ private theorem Suspended.step {from_ : StepSource} (wait : Suspended m s saved)
   · subst from_
     have taken : R.StepFrom m s st n :=
       ⟨reach, run.agree, look, step, run.share, run, next.edge reach.2.2.1 step⟩
-    obtain ⟨z, found, moved⟩ := CallWrites.own_move taken direct
+    obtain ⟨z, found, moved⟩ := CallWrites.own_move taken
     cases moved with
     | same kept => exact .inl ⟨z, f, fs, found, kept.trans frames, mem⟩
     | top was now =>
@@ -117,28 +116,27 @@ private theorem suspended_since
     (good : ∀ y, Reaches R.code R.env (Machine.start R.code) y → R.Reached y ∧ R.AgreedRun y)
     {x : Machine P} {past : List (Machine P)} (first : Suspended x s saved) :
     ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) →
-      (∀ k l, (k :: l) <:+ before → CallWrites.Direct R.code R.env k) →
       (x :: past) <:+ (y :: before) → y.ended = none →
       (∀ n rest, (n :: rest) <:+ (y :: before) → past.length < rest.length → ¬ Ready n s saved) →
       Suspended y s saved := by
   intro before
   induction before with
   | nil =>
-    intro y _ _ sub _ _
+    intro y _ sub _ _
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · obtain ⟨rfl, _⟩ := List.cons.inj eq
       exact first
     · exact absurd (List.suffix_nil.mp shorter) (List.cons_ne_nil _ _)
   | cons z before ih =>
-    intro y ex direct sub live quiet
+    intro y ex sub live quiet
     rcases List.suffix_cons_iff.mp sub with eq | sub
     · obtain ⟨rfl, _⟩ := List.cons.inj eq
       exact first
     obtain ⟨⟨_, step⟩, older⟩ := execution_tail ex
-    have wait := ih z older (fun k l suf => direct k l (suf.trans (List.suffix_cons _ _))) sub (running_of_stepAt step)
+    have wait := ih z older sub (running_of_stepAt step)
       fun n rest suffix => quiet n rest (suffix.trans (List.suffix_cons _ _))
     obtain ⟨reach, run⟩ := good z (newest_reached older)
-    refine (wait.step (direct z before (List.suffix_refl _)) reach run (good y (newest_reached ex)).1 step live).resolve_right fun ret =>
+    refine (wait.step reach run (good y (newest_reached ex)).1 step live).resolve_right fun ret =>
       quiet y _ (List.suffix_refl _) ?_ ret.1
     have := sub.length_le
     simp only [List.length_cons] at this ⊢
@@ -193,7 +191,6 @@ events and precedes the writes of the results by its control. -/
 theorem callee_ends (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (ex : Execution (R.started src start received) env (m :: prior))
-    (direct : ∀ k l, (k :: l) <:+ prior → CallWrites.Direct (R.started src start received) env k)
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     (row : CallRow R src prior s f.readAct made earlier g strand store events (.call entry given dests resume)) :
     ∃ n later under k rest store' events' rs, prior = n :: later ∧
@@ -226,15 +223,14 @@ theorem callee_ends (h : DescribePremises w permits src env start received)
       simp only [List.length_cons] at this
       omega
     have wait : Suspended n s saved := by
-      refine suspended_since (R := w.realized src env start received) good first later n older
-        (fun k l suf => direct k l (suf.trans (List.suffix_cons _ _))) before
+      refine suspended_since (R := w.realized src env start received) good first later n older before
         (running_of_stepAt step) ?_
       intro y rest sub' size there
       have reached := newest_reached (execution_suffix _ y rest older sub')
       exact row.last y rest sub' (Nat.lt_trans (Nat.lt_succ_self _) size) _
         ((read_ready (h.runsAt free reached).toLandsAt there).trans own) there
     obtain ⟨reached, run⟩ := good n (newest_reached older)
-    rcases wait.step (direct n later (List.suffix_refl _)) reached run (good m reach).1 step ready.1 with still |
+    rcases wait.step reached run (good m reach).1 step ready.1 with still |
         ⟨_, taken, under, k, rest, store', events', rs, atRow, found, frames, ran⟩
     · exact (still.not_ready reach ready back).elim
     refine ⟨n, later, under, k, rest, store', events', rs, rfl, taken, found, frames, ran, lt, ?_⟩
@@ -269,7 +265,7 @@ theorem returning_turns (h : DescribePremises w permits src env start received)
       execRow under.reach (Code.rowAt (R.code src) k.point k.act) n.store [] = .ok out evs (.ret rs) := by
   have direct := ClauseReads.direct_before (h.lands free so.execution) covered so
   obtain ⟨n, later, under, k, rest, out, evs, rs, past, step, found, frames, ran, lt, ret⟩ :=
-    callee_ends h free so.execution direct ready arrives row
+    callee_ends h free so.execution ready arrives row
   have same : ∀ y l, (y :: l) <:+ prior → ∀ g' : Frame SourcePt, Ready y s g' → g'.act = g.act →
       g'.readAct = g.readAct := by
     intro y l there g' now eq

@@ -502,6 +502,21 @@ theorem Ongoing.At.row (at' : w.At m) (reach : R.Reached m) (history : R.AgreedR
 
 /-! ## The stack a step of the strand leaves -/
 
+/-- Advancing the top frame can replace its activation. In that case
+the actual running row gives the arguments and cleanup and the new frame
+inherits the origin. Both cases preserve destinations in `Move.top`. -/
+def Advance (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f g : Frame P) : Prop :=
+  g.act = f.act ∨ ∃ sid store evs args rel, RunningFrame R.code R.env m sid st f ∧
+    R.result m st f = .ok store evs (.tail g.point args rel) ∧
+    g.act = (f.origin, (m.counts f.origin).acts) ∧ g.origin = f.origin
+
+omit [DecidableEq Ty] in
+theorem Advance.same {g : Frame P} (move : Advance R m st f g) (direct : Direct R.code R.env m) :
+    g.act = f.act := by
+  rcases move with eq | ⟨_, _, _, _, _, run, row, _⟩
+  · exact eq
+  · exact (direct.rows run row).elim
+
 /-- How a step of a strand changes its stack and the objects it holds: it keeps
 them, moves the running frame on, pushes the frame of a call, or pops the
 running frame. A statement begins or ends only where no other frame has one
@@ -509,7 +524,7 @@ open. -/
 inductive Move (R : Realized C P Ty) (m : Machine P) (st X : Strand P) : Prop
   | same (frames : X.frames = st.frames) (holding : X.holding = st.holding)
   | top {f g : Frame P} {cs : List (Frame P)} (was : st.frames = f :: cs) (now : X.frames = g :: cs)
-      (act : g.act = f.act) (dests : g.dests = f.dests)
+      (act : Advance R m st f g) (dests : g.dests = f.dests)
       (holding : (∃ x ∈ cs, Opened R x) → X.holding = st.holding)
   | push {f f' g : Frame P} {cs : List (Frame P)} {store : Store} {evs : List RowEvent} {entry resume : P}
       {args : List (String × Held)} {ds : List Place} (pending : st.pending = []) (mode : st.mode = .run)
@@ -528,8 +543,7 @@ def Starts (R : Realized C P Ty) (m : Machine P) (st : Strand P) : Prop :=
 
 /-- A step of a strand moves its stack so (`Move`), and gives a strand that was
 not there only by a row that starts one. -/
-theorem step_strands (h : R.StepFrom m s st m')
-    (direct : Direct R.code R.env m) : (∃ X, m'.strand? s = some X ∧ Move R m st X) ∧
+theorem step_strands (h : R.StepFrom m s st m') : (∃ X, m'.strand? s = some X ∧ Move R m st X) ∧
     ∀ t x, m.strand? t = none → m'.strand? t = some x → Starts R m st := by
   obtain ⟨reach, _, found, step, _⟩ := id h
   obtain ⟨n, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit step
@@ -595,15 +609,18 @@ theorem step_strands (h : R.StepFrom m s st m')
         exact both
       have rows : (m.afterRow s store evs).strands = m.strands := Machine.afterRow_strands m s store evs
       cases ctl
-      case tail => exact (direct.rows run res).elim
+      case tail =>
+        have strands := tail_strands control
+        rw [rows, Machine.afterRow_counts, same] at strands
+        exact put strands mine (.top stack rfl (.inr ⟨s, _, _, _, _, run, res, rfl, rfl⟩) rfl fun _ => rfl)
       case goto =>
         have strands := goto_strands control
         rw [rows, same] at strands
-        exact put strands mine (.top stack rfl rfl rfl fun _ => rfl)
+        exact put strands mine (.top stack rfl (.inl rfl) rfl fun _ => rfl)
       case scopeExit =>
         obtain ⟨_, strands⟩ := scopeExit_strands control
         rw [rows, same] at strands
-        exact put strands mine (.top stack rfl rfl rfl fun _ => rfl)
+        exact put strands mine (.top stack rfl (.inl rfl) rfl fun _ => rfl)
       case call =>
         have strands := call_strands control
         rw [rows, same] at strands
@@ -625,7 +642,7 @@ theorem step_strands (h : R.StepFrom m s st m')
       case create =>
         have strands := ctlCreate_strands control
         rw [rows, same] at strands
-        exact put strands mine (.top stack rfl rfl rfl fun _ => rfl)
+        exact put strands mine (.top stack rfl (.inl rfl) rfl fun _ => rfl)
       case start =>
         obtain ⟨S, strands, _⟩ := start_strands control
         rw [rows, same] at strands
@@ -638,27 +655,27 @@ theorem step_strands (h : R.StepFrom m s st m')
           show strandAt n.strands s = some X
           rw [strands]
           exact strandAt_setL_self (strandAt_append_some found) (mine.trans id.symm)
-        exact born strands mine (.top stack rfl rfl rfl fun _ => rfl)
+        exact born strands mine (.top stack rfl (.inl rfl) rfl fun _ => rfl)
       case join =>
         have strands := join_strands control
         rw [rows, same] at strands
-        exact put strands mine (.top stack rfl rfl rfl fun _ => rfl)
+        exact put strands mine (.top stack rfl (.inl rfl) rfl fun _ => rfl)
       case joinOne =>
         obtain ⟨_, _, _, _, _, strands⟩ := joinOne_strands control
         rw [rows, same] at strands
-        exact put strands mine (.top stack rfl rfl rfl fun _ => rfl)
+        exact put strands mine (.top stack rfl (.inl rfl) rfl fun _ => rfl)
       case close =>
         obtain ⟨_, _, _, _, strands⟩ := ctlClose_strands control
         rw [rows, same] at strands
-        exact put strands mine (.top stack rfl rfl rfl fun _ => rfl)
+        exact put strands mine (.top stack rfl (.inl rfl) rfl fun _ => rfl)
       case share =>
         have strands := ctlShare_strands control
         rw [rows, same] at strands
-        exact put strands mine (.top stack rfl rfl rfl fun _ => rfl)
+        exact put strands mine (.top stack rfl (.inl rfl) rfl fun _ => rfl)
       case atomicEnd n₀ =>
         obtain ⟨_, strands⟩ := ctlAtomicEnd_strands control
         rw [rows, same] at strands
-        refine put strands mine (.top stack rfl rfl rfl ?_)
+        refine put strands mine (.top stack rfl (.inl rfl) rfl ?_)
         rintro ⟨x, hx, opened⟩
         exact (closed_opened ((row_leaves atomicStackHolds reach run stack res).ends n₀ rfl x hx) opened).elim
       case atomicBegin =>
@@ -668,11 +685,11 @@ theorem step_strands (h : R.StepFrom m s st m')
       case input =>
         have strands := ctlInput_strands control
         rw [rows, same] at strands
-        exact put strands mine (.top stack rfl rfl rfl fun _ => rfl)
+        exact put strands mine (.top stack rfl (.inl rfl) rfl fun _ => rfl)
       case host =>
         obtain ⟨_, strands, _⟩ := ctlHost_strands control
         rw [rows, same] at strands
-        exact put strands mine (.top stack rfl rfl rfl fun _ => rfl)
+        exact put strands mine (.top stack rfl (.inl rfl) rfl fun _ => rfl)
       case endExecution =>
         have strands := ctlEnd_strands control
         rw [rows, same] at strands
@@ -683,12 +700,12 @@ theorem step_strands (h : R.StepFrom m s st m')
       all_goals simp [Control.realizable, Control.concurrent] at kind
     · obtain ⟨X, strands, id, _, _, _, holding, _, _, _, now⟩ :=
         joining_strands live found going supplied pending join stack taken
-      exact put strands (id.trans mine) (.top stack now rfl rfl fun _ => holding)
+      exact put strands (id.trans mine) (.top stack now (.inl rfl) rfl fun _ => holding)
     · obtain ⟨X, strands, id, _, _, _, _, _, kind⟩ :=
         atomic_strands live found going supplied pending atomic stack taken
       rcases kind with ⟨holding, still, _⟩ | ⟨_, _, now⟩
       · exact put strands (id.trans mine) (.same still holding)
-      · refine put strands (id.trans mine) (.top stack now rfl rfl ?_)
+      · refine put strands (id.trans mine) (.top stack now (.inl rfl) rfl ?_)
         rintro ⟨x, hx, opened⟩
         have holds := (atomicStackHolds C P Ty R m s st reach live found).1
         rw [empty] at holds
@@ -697,9 +714,8 @@ theorem step_strands (h : R.StepFrom m s st m')
     · exact put (resumed_strands live found going supplied pending stack host taken) mine (.same rfl rfl)
 
 /-- A step of a strand moves its stack so (`Move`). -/
-theorem own_move (h : R.StepFrom m s st m')
-    (direct : Direct R.code R.env m) : ∃ X, m'.strand? s = some X ∧ Move R m st X :=
-  (step_strands h direct).1
+theorem own_move (h : R.StepFrom m s st m') : ∃ X, m'.strand? s = some X ∧ Move R m st X :=
+  (step_strands h).1
 
 /-- A step of a strand leaves the record of every other strand there. -/
 theorem other_record (h : R.StepFrom m s st m') {t : StrandId} {y : Strand P} (ne : t ≠ s)
@@ -750,7 +766,7 @@ private theorem step_at (at' : w.At m) (h : R.StepFrom m s st m')
   by_cases same : w.call.strand = s
   · subst same
     obtain ⟨above, g, shape, act, _, saved, holding⟩ := at'.parts found
-    obtain ⟨X, there, move⟩ := own_move h direct
+    obtain ⟨X, there, move⟩ := own_move h
     have hosts := step_hosts at' h there
     cases move with
     | same frames kept =>
@@ -760,7 +776,7 @@ private theorem step_at (at' : w.At m) (h : R.StepFrom m s st m')
       cases above with
       | nil =>
         obtain ⟨rfl, rfl⟩ := List.cons.inj shape
-        exact ⟨X, [], f', there, now, act'.trans act, (fun _ hk => by cases hk),
+        exact ⟨X, [], f', there, now, (Advance.same act' direct).trans act, (fun _ hk => by cases hk),
           fun o => (kept o).trans (holding o), hosts⟩
       | cons k above =>
         obtain ⟨rfl, rfl⟩ := List.cons.inj shape

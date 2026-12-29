@@ -161,14 +161,13 @@ private theorem written_held {holding : List ObjId} : ∀ (ws : List (Place × H
 /-- A frame above the callee's that saves the place keeps it saved until its
 return, which writes a value there. -/
 private theorem saved_present (h : R.StepFrom m s st m')
-    (direct : Direct R.code R.env m)
     {y : Strand P} {above : List (Frame P)} {g k : Frame P} (there : m.strand? w.call.strand = some y)
     (shape : y.frames = above ++ g :: w.below) (mem : k ∈ above) (dest : q ∈ k.dests) : w.Present m' q := by
   by_cases same : w.call.strand = s
   case neg => exact .inr (.inl ⟨y, above, g, k, other_record h same there, shape, mem, dest⟩)
   subst same
   obtain rfl := Option.some.inj (h.2.2.1.symm.trans there)
-  obtain ⟨X, now, move⟩ := own_move h direct
+  obtain ⟨X, now, move⟩ := own_move h
   cases above with
   | nil => cases mem
   | cons z above =>
@@ -296,7 +295,7 @@ theorem Ongoing.At.move (at' : w.At m) (h : R.StepFrom m s st m')
   have stands := at'.standing h direct old there
   have rel := FrameStep.stepAt_rel (src := .strand s)
     (FrameStep.inv_reaches h.1.2.2.1 (FrameStep.inv_start R.code)) h.2.2.2.1
-  exact ⟨stands, spared_moves next grows all rel old there stands (saved_present h direct) (waited_present h)⟩
+  exact ⟨stands, spared_moves next grows all rel old there stands (saved_present h) (waited_present h)⟩
 
 /-- `Ongoing.At.move` for the host's production of an outcome, which moves no
 frame. -/
