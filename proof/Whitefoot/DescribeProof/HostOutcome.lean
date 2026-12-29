@@ -515,6 +515,27 @@ theorem typed_puts {σ : StateSetting} (reach : Place → Place)
         | _ => cases first
       exact ih (fun q t mem => step q t (List.mem_cons_of_mem _ mem)) vs later rest next
 
+/-- The ownership check for the executed host event separates the
+destinations before any host value is produced. -/
+theorem writes_apart {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
+    {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {val : Machine P → Frame P → Valuation}
+    (real : RealizesProgram c env tc pr prog nodeOf val) {m : Machine P} {s : StrandId}
+    {strand : Strand P} {g : Frame P} {store : Store} {events : List RowEvent} {fn : HostFn}
+    {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {next : P}
+    (run : RunningFrame c env m s strand g)
+    (row : execRow strand.reach (Code.rowAt c g.point g.act) m.store [] =
+      .ok store events (.host fn args waits dest writes next)) :
+    writes.Pairwise (fun p q => p.overlaps q = false) := by
+  obtain ⟨_, _, _, checked⟩ := realizes_at real run
+  rw [row] at checked
+  obtain ⟨_, _, _, _, acts, leaves⟩ := stepRealizes_ok checked
+  unfold stepActs at acts
+  simp only [Bool.and_eq_true] at acts
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, passed⟩ :=
+    Kernel.HostCalls.host_passes acts.2 (stepLeaves_parts leaves).callArgsMatch
+  exact passed.apart
+
 /-- The trusted answer and the machine's writes belong to the same
 invocation. This also identifies the store just before result delivery. -/
 theorem host_ended {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
@@ -542,14 +563,21 @@ theorem host_ended {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
       HostWrote (m :: prior) s made earlier g strand store events fn args waits dest writes next value values atEnd ∧
       CallEnds R src (m :: prior) s made earlier g store events params atEnd (.host fn args waits dest writes next) ∧
       SameOn (Readable s strand.holding) store before ∧
-      Puts before ((writes.map strand.reached).zip values) atEnd.store ∧
+      Puts before (writes.zip values) atEnd.store ∧
+      (∀ pair ∈ writes.zip values, atEnd.store.get? pair.1 = some pair.2) ∧
+      (∀ q ∈ writes.drop values.length, atEnd.store.get? q = before.get? q) ∧
       SameOn (Readable s strand.holding) atEnd.store after ∧
-      after.put (strand.reached dest) (some value) = some m.store := by
+      after.put dest (some value) = some m.store := by
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
   have running : RunningFrom (R.code src) env (R.startOf src start) made s strand g := by
     obtain ⟨live, _, found, _, idle, mode, frames⟩ := row.ready
     obtain rfl := Option.some.inj (row.running.symm.trans found)
     exact ⟨reaches_started.mp reach, live, row.running, idle, mode, frames⟩
+  have real := codeRealizes h.accepts h.ownership free
+  have run : RunningFrame (R.started src start received) env made s strand g := ⟨reach, running.2⟩
+  have apart := writes_apart real run row.row
+  have straight := ((reached_strands real reach).2.2 strand (List.mem_of_find?_eq_some row.running)).redirect
+  have direct : strand.reached = id := funext (Strand.reached_nil straight)
   have gives := hostGives_of_base h.base h.hostArguments running row.row declared passed
   obtain ⟨frame, atEnd, wrote, before, after, first, puts, second, fixed, put⟩ :=
     host_arrived h free ex ready arrives row same
@@ -558,6 +586,10 @@ theorem host_ended {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
   obtain ⟨_, _, _, _, dec, actual, fit, meets⟩ := gives
   cases declared.symm.trans dec
   cases passed.2.2.2.1.symm.trans actual.2.2.2.1
-  exact ⟨frame, fit, meets, fixed, atEnd, before, after, wrote, ended, first, puts, second, put⟩
+  rw [direct, List.map_id] at puts
+  rw [Strand.reached_nil straight] at put
+  obtain ⟨written, untouched⟩ := puts_readback _ _ puts apart
+  exact ⟨frame, fit, meets, fixed, atEnd, before, after, wrote, ended, first, puts,
+    written, untouched, second, put⟩
 
 end Kernel.DescribeProof.HostCalls
