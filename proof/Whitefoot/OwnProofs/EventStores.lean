@@ -548,7 +548,8 @@ structure Bridge (d : RowSite P Ty) (gone : List String) (p : RPlace Ty) (s u : 
   captured : ∀ x, Captured d.context p x → x ∉ gone → u.root? (.binding d.f.act x) = s.root? (.binding d.f.act x)
   back : ∀ {W : Place} {t : Ty} {h : Held}, (∀ y ∈ gone, W.root ≠ .binding d.f.act y) →
     RowFormedStep.PlaceAt d.tc u (d.types u) t W → u.get? W = some h →
-    (RowEdit.wordPos d.tc u (d.types u) W = true ∨ ∃ rt x, (∀ r : Root, r.isFrozen = false → rt r = d.types u r) ∧
+    (RowEdit.wordPos d.tc u (d.types u) W = true ∨
+      (∃ t, RowEdit.addressTy d.tc u (d.types u) W = some t ∧ d.tc.handle t = true) ∨ ∃ rt x, (∀ r : Root, r.isFrozen = false → rt r = d.types u r) ∧
       RowEdit.fresh d.context d.val d.entry u rt d.f.act (boundSoFar d.f.act acc) p = some x ∧ W ∈ x.places) →
     RowFormedStep.PlaceAt d.tc s (d.types s) t W ∧ s.get? W = some h
 
@@ -769,13 +770,14 @@ theorem covered (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context a
     · exact absurd hr ov_mem_none
 
 /-- A read or a consumption of a written place gives a value of its type. The
-place is `p` itself, or a descriptor word on the way to it. What it reads in a
+place is `p` itself, a frozen handle or a descriptor word on the way to it. What it reads in a
 frozen value fits as that value fits the type the handles recorded name
 (`contents`) [SHARE-1]. -/
 theorem place_value (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context a b gone p)
     (good : Joins.Good (RowBinding.StateRoot d.b) a) (B : Bridge d gone p s u prior acc)
     (plain : holderOf d.context p = none → .deref ∉ p.steps) {q : RPlace Ty} (root : q.root = p.root)
-    (through : holderOf d.context q = holderOf d.context p) (self : q = p ∨ ∃ i, q.steps.getLast? = some (.measure i))
+    (through : holderOf d.context q = holderOf d.context p) (self : q = p ∨ (∃ i, q.steps.getLast? = some (.measure i)) ∨
+      ∃ t, d.b.placeTy d.tc q = some t ∧ d.tc.handle t = true)
     {sa : SAccess Ty} (place : sa.place = some q) (locs : sa.locs = resolve a q)
     (under : ∀ l ∈ sa.locs, underRow d.tc (d.pr d.fn d.j) d.b.row (sa.kind != .read) l = true) {y : Access}
     (makes : Makes d u acc y sa) (contents : y.place.root.isFrozen = true → FrozenFits d.tc (d.types u) u)
@@ -825,8 +827,8 @@ theorem place_value (En : d.Entered) (H : Holds d a s prior) (U : Judges d.conte
     (under l hl) stores fun r held z through' stored sel =>
       starts_above H B.refs B.bound fresh mem nf len' (through.trans through') stored sel
   obtain ⟨at', get'⟩ := B.back off at_ get (by
-    rcases self with rfl | ⟨i, last⟩
-    · exact .inr ⟨_, x, fun _ => RowEdit.writtenTy_of, fresh, mem⟩
+    rcases self with rfl | ⟨i, last⟩ | ⟨v, decl, handle⟩
+    · exact .inr (.inr ⟨_, x, fun _ => RowEdit.writtenTy_of, fresh, mem⟩)
     · left
       obtain ⟨ys, steps⟩ := List.getLast?_eq_some_iff.mp last
       obtain ⟨b, rfl⟩ : ∃ b : RPlace Ty, q = b.extend [.measure i] := ⟨⟨q.root, ys⟩, congrArg (RPlace.mk q.root) steps⟩
@@ -837,7 +839,11 @@ theorem place_value (En : d.Entered) (H : Holds d a s prior) (U : Judges d.conte
         · rw [eq, RowEdit.measure_untyped parent] at address
           cases address
         · exact len ((RowEdit.lengthPlace_root same).symm.trans isLen)
-      · exact (RowEdit.wordPos_root same).symm.trans atWord)
+      · exact (RowEdit.wordPos_root same).symm.trans atWord
+    · obtain rfl := Option.some.inj (decl.symm.trans ty)
+      rcases at_ with address | ⟨_, word⟩
+      · exact .inr (.inl ⟨_, address, handle⟩)
+      · exact .inl word)
   exact fits_at law atZ fit cover at' get'
 
 /-- A binding an operand takes holds a value before the event. -/
@@ -1102,12 +1108,26 @@ theorem bridge_emptied (En : d.Entered) (F : BoundaryFacts d pre s trace prior) 
       · exact .inl ((RowEdit.addressTy_put put safe).symm.trans ty)
       · exact .inr ⟨eq, (RowEdit.wordPos_put put safe).symm.trans word⟩
     have beside : c.place.overlaps W = false := by
-      rcases way with word | ⟨rt, x, agree, fresh, hW⟩
+      rcases way with word | ⟨tW, addr, handle⟩ | ⟨rt, x, agree, fresh, hW⟩
       · have below : W.covers c.place = false := by
           have word₂ : RowEdit.wordPos d.tc s₂ (d.types s₁) W = true := by
             refine (wordPos_congr fun z hz => ?_).trans word
             exact RowOperands.addressTy_congr (by rw [hz]; exact (same₃ _ off).symm) (by rw [types₃, types₂])
           exact RowHeldFit.word_covers_none ((RowEdit.wordPos_put put safe).symm.trans word₂) typed
+        simp only [Place.overlaps, above, below, Bool.or_self]
+      · have addr₂ : RowEdit.addressTy d.tc s₂ (d.types s₁) W = some tW :=
+          (RowOperands.addressTy_congr (same₃ _ off).symm (by rw [types₃, types₂])).trans addr
+        have addr₁ := (RowEdit.addressTy_put put safe).symm.trans addr₂
+        have below : W.covers c.place = false := by
+          refine Bool.eq_false_iff.mpr fun cov => ?_
+          obtain ⟨root, tail, path⟩ := ov_covers_iff.mp cov
+          have eq : c.place = W.below tail := congr (congrArg Place.mk root) path.symm
+          have child := typed
+          rw [eq] at child
+          obtain rfl := RowEdit.handle_leaf addr₁ handle child
+          have same : c.place = W := by simpa [Place.below] using eq
+          rw [same, ov_covers_refl] at above
+          cases above
         simp only [Place.overlaps, above, below, Bool.or_self]
       · have validp : ∀ r, holderOf d.context p = some r → FirstEvent.Valid (d.after pre).holders r :=
           fun r through => U.valid r (.inl through)
@@ -1163,7 +1183,8 @@ theorem whole_value (H : Holds d a s prior) {x : String} (readable : a.readable 
 theorem place_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context a b gone p)
     (good : Joins.Good (RowBinding.StateRoot d.b) a) (B : Bridge d gone p s u prior acc)
     (plain : holderOf d.context p = none → .deref ∉ p.steps) {q : RPlace Ty} (root : q.root = p.root)
-    (through : holderOf d.context q = holderOf d.context p) (self : q = p ∨ ∃ i, q.steps.getLast? = some (.measure i))
+    (through : holderOf d.context q = holderOf d.context p) (self : q = p ∨ (∃ i, q.steps.getLast? = some (.measure i)) ∨
+      ∃ t, d.b.placeTy d.tc q = some t ∧ d.tc.handle t = true)
     {sa : SAccess Ty} (place : sa.place = some q) (locs : sa.locs = resolve a q)
     (under : ∀ l ∈ sa.locs, underRow d.tc (d.pr d.fn d.j) d.b.row (sa.kind != .read) l = true) {y : Access}
     (makes : Makes d u acc y sa) (contents : y.place.root.isFrozen = true → FrozenFits d.tc (d.types u) u)
@@ -1225,12 +1246,13 @@ theorem place_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.contex
       rw [kind]
       exact fit
 
-/-- The place an access of a judged place names is that place, or a descriptor
+/-- The place an access of a judged place names is that place, a frozen handle or a descriptor
 word on the way to it. -/
 theorem named_by (U : Judges d.context a b gone p) {sa : SAccess Ty} (names : Names (keyWidths d.val) d.context a p sa)
     {y : Access} (makes : Makes d u acc y sa) {q : RPlace Ty} (place : sa.place = some q) :
     (holderOf d.context p = none → .deref ∉ p.steps) ∧ q.root = p.root ∧ holderOf d.context q = holderOf d.context p ∧
-      (q = p ∨ ∃ i, q.steps.getLast? = some (.measure i)) ∧ sa.locs = resolve a q := by
+      (q = p ∨ (∃ i, q.steps.getLast? = some (.measure i)) ∨
+      ∃ t, d.b.placeTy d.tc q = some t ∧ d.tc.handle t = true) ∧ sa.locs = resolve a q := by
   cases names with
   | itself kind mark _ eq =>
     subst eq
@@ -1244,14 +1266,23 @@ theorem named_by (U : Judges d.context a b gone p) {sa : SAccess Ty} (names : Na
       rwa [written_none none_] at plain
     · cases held
   | resolves mem =>
-    rcases resolve_kinds mem with ⟨_, _, no, _⟩ | ⟨m, w, e, rfl, index, slot, through⟩ | ⟨_, no⟩
+    rcases resolve_kinds mem with ⟨_, _, no, _⟩ | ⟨m, w, e, rfl, index, slot, through⟩ | ⟨_, no⟩ | ⟨m, rfl, index, through⟩
     · rw [no] at place
       cases place
     · obtain rfl : (p.take m).extend [.measure w] = q := Option.some.inj place
-      exact ⟨U.named.direct ⟨e, List.mem_of_getElem? index, .inl slot⟩, rfl, through, .inr ⟨w, by simp [RPlace.extend]⟩,
+      exact ⟨U.named.direct ⟨e, List.mem_of_getElem? index, .inl slot⟩, rfl, through, .inr (.inl ⟨w, by simp [RPlace.extend]⟩),
         StateLanding.resolve_extend_step _ _ (by simp)⟩
     · rw [no] at place
       cases place
+
+    · obtain rfl : p.take m = q := Option.some.inj place
+      refine ⟨U.named.direct ⟨_, List.mem_of_getElem? index, .inr rfl⟩, rfl, through, .inr (.inr ?_), rfl⟩
+      obtain ⟨_, _, held⟩ := makes
+      simp only [accessHeld] at held
+      split at held
+      · obtain ⟨_, t, ty, handle, _⟩ := heldHandle held
+        exact ⟨t, ty, handle⟩
+      · cases held
 
 /-- A read or a consumption of a written place gives a value of its type. -/
 theorem read_value (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context a b gone p)
@@ -1288,7 +1319,7 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
       cases names with
       | itself _ _ _ eq => rw [eq] at place; cases place
       | resolves mem =>
-        rcases resolve_kinds mem with ⟨x, locs, _, why⟩ | ⟨m, w, e, eq, _⟩ | ⟨⟨k, i, n, byte⟩, _⟩
+        rcases resolve_kinds mem with ⟨x, locs, _, why⟩ | ⟨m, w, e, eq, _⟩ | ⟨⟨k, i, n, byte⟩, _⟩ | ⟨_, eq, _⟩
         · obtain ⟨_, matched, _⟩ := makes
           rw [at_binding matched locs] at get
           have kind : accessKind d.context d.runs sa = bindingKind d.b d.runs x := by
@@ -1306,6 +1337,8 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
         · rw [eq] at place
           cases place
         · exact unknown byte
+        · rw [eq] at place
+          cases place
 
 end Site
 

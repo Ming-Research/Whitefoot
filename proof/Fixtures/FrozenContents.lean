@@ -434,6 +434,14 @@ private def throughStop (s : Store) (next : Row Pt) : Bool :=
     match execRow cutStrand.reach (L.rowAt cutFrame.point act) s [] with
     | .stuck why => stuckOwner why == some .ownership
     | _ => false
+-- Even a singleton run containing this same address is not a handle.
+#guard
+  let L := readCode "Frozen<u8>" "f" (.outside whyResults)
+  let s := readStore none
+  let rt := stackRootTy L.prog { node := some } cutStrand.frames s
+  let q := v act "f"
+  let check := handleAddress { ctx with body := reader "Frozen<u8>" } s rt (innerByte.take 0)
+  check (.one q) q && !check (.elems q.run [q]) q && !check (.one (v act "g")) q
 #guard initialRead "Frozen<u8>" "f" (readStore none)
 #guard !initialRead "Frozen<u8>" "g" (readStore none)
 #guard !initialRead "Shared<u8>" "f" (readStore none)

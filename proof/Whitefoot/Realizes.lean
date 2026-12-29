@@ -3085,6 +3085,15 @@ def completedCrossings (c : Ctx Ty) (val : Valuation) (entry : Store)
       | _ => true) &&
     attempt.all fun now => crossingAt c val entry before act accs ss accs.length (some now)
 
+/-- A crossing reads one handle at its declared address. Neither the value
+there nor the destination of the crossing is needed for this attempt. -/
+def handleAddress (c : Ctx Ty) (now : Store) (rt : Root → Option Ty) (p : RPlace Ty)
+    (sel : Sel) (q : Place) : Bool :=
+  match sel with
+  | .one w => w == q && (c.body.placeTy c.tc p).any fun t =>
+      c.tc.handle t && RowEdit.addressTy c.tc now rt q == some t
+  | .elems .. => false
+
 /-- Whether an access a step makes after the records `prior` of its row is
 at the written place of the static access it realizes, resolved as the step
 makes it [REF-1, EXEC-5]: a referent step through a reference variable reads
@@ -3120,7 +3129,8 @@ def accessHeld (c : Ctx Ty) (val : Valuation) (entry now : Store) (rt : Root →
     match RowEdit.fresh c val entry now rt act (boundSoFar act prior) p with
     | some sel => sel.places.contains a.place && RowEdit.editTyped c now rt a p &&
         (match s.subject with
-        | some (.crossing operand i) => a.kind == .read && p == operand.take i && crossingAddress c operand i
+        | some (.crossing operand i) => a.kind == .read && p == operand.take i && crossingAddress c operand i &&
+            handleAddress c now rt p sel a.place
         | _ => true) &&
         (a.kind != .read || RowEdit.lengthPlace c.tc now rt a.place ||
           s.locs.any fun l =>

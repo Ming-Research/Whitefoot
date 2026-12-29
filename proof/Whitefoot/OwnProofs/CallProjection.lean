@@ -782,21 +782,21 @@ theorem projected {b : RunBase} {es : List Place}
 
 omit [DecidableEq Ty] in
 /-- No row entry has a step that selects a slot. -/
-private theorem row_step_plain {a : StepR Ty} (slot : a.isSlot = true) (e : RowEntry) :
+private theorem row_step_plain {a : StepR Ty} (slot : a.isSlot = true ∨ a = .content) (e : RowEntry) :
     a ∉ (e.path.place (Ty := Ty)).steps := by
   intro mem
   obtain ⟨step, _, rfl⟩ := List.mem_map.mp mem
-  cases step <;> cases slot
+  rcases slot with slot | slot <;> cases step <;> cases slot
 
 /-- Compare a selected place with one place on the way of a judged path, just
-before a step that selects a slot: it is not at or above that place. The path
+before a slot or content step: it is not at or above that place. The path
 itself may select nothing. -/
 theorem before_slot {q₀ : Place} {a : StepR Ty}
     (f : Facts c.tc c.proves val entry now act)
     (roots : ∀ a, rootSel now act (.refParam a) = rootSel entry act (.refParam a))
     (ground : Ground c val entry act) (opened : StatesOpened c.body entry now act)
     (hx : Selected c.tc val now act G l x) (hy : Selected c.tc val now act G r (.one q₀))
-    (dx : l.suffixResolved) (dy : r.suffixResolved) (slot : a.isSlot = true)
+    (dx : l.suffixResolved) (dy : r.suffixResolved) (slot : a.isSlot = true ∨ a = .content)
     (hj : judgeLoc c.tc c.proves l (r.extend (a :: extra)) = .disjoint)
     (w : Place) (hw : w ∈ x.places) : w.strikes q₀ = false := by
   refine comparedCut (y := .one q₀) (R := fun w z => w.strikes z = false) (L := False)

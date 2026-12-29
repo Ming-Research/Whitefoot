@@ -31,6 +31,25 @@ theorem heldAddressParts {member typed crossing stored : Bool}
     member = true ∧ typed = true :=
   Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
 
+/-- Address evidence for a handle read, before looking up the result. -/
+theorem heldHandle {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {now : Store} {rt : Root → Option Ty}
+    {p : RPlace Ty} {sel : Sel} {q : Place} {member typed prior stored : Bool}
+    (h : (member && typed && (prior && handleAddress c now rt p sel q) && stored) = true) :
+    sel = .one q ∧ ∃ t, c.body.placeTy c.tc p = some t ∧ c.tc.handle t = true ∧
+      RowEdit.addressTy c.tc now rt q = some t := by
+  have addr := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).2).2
+  cases sel with
+  | elems .. => cases addr
+  | one w =>
+    simp only [handleAddress, Bool.and_eq_true, beq_iff_eq] at addr
+    obtain ⟨rfl, check⟩ := addr
+    refine ⟨rfl, ?_⟩
+    cases decl : c.body.placeTy c.tc p with
+    | none => simp [decl] at check
+    | some t =>
+      refine ⟨t, rfl, ?_⟩
+      simpa [decl] using check
+
 variable {kw : ReadWidths}
 
 /-- The nested walk runs at the moved field's position. Its members and

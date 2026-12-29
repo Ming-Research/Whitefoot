@@ -252,7 +252,7 @@ theorem resolved {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.cont
     have named : acc.kind ≠ .read ∨ (∃ p, sa.place = some p) ∨ ∃ x, sa.locs = [bindingLoc x] := by
       rcases resolve_reads mem byte with ⟨x, locs, _⟩ | ⟨_, _, _, eq, _⟩ | ⟨_, eq, _⟩
       · exact .inr (.inr ⟨x, locs⟩)
-      all_goals exact .inr (.inl ⟨_, by rw [eq]; rfl⟩)
+      all_goals exact .inr (.inl ⟨_, by rw [eq] <;> rfl⟩)
     rcases access_stored (c := d.context) matched held (OffWord.resolve sa mem) named with len | inside | ⟨l, hl, stores⟩
     · exact .inl len
     · exact .inr (.inl inside)

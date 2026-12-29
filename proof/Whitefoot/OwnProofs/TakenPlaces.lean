@@ -78,15 +78,15 @@ theorem last_base {t : Ty} (fresh : RowEdit.fresh c val entry s rt act refs (b.e
 
 end Walks
 
-/-- Steps below a place, the first of which selects a slot, extend each of its
+/-- Steps below a place, the first of which selects a slot or crosses a handle, extend each of its
 locations. -/
-theorem resolve_extend_slot {Ty : Type} (st : AState Ty) (p : RPlace Ty) {a : StepR Ty} (slot : a.isSlot = true)
+theorem resolve_extend_slot {Ty : Type} (st : AState Ty) (p : RPlace Ty) {a : StepR Ty} (slot : a.isSlot = true ∨ a = .content)
     (ss : List (StepR Ty)) : resolve st (p.extend (a :: ss)) = (resolve st p).map (·.extend (a :: ss)) := by
   obtain ⟨r, xs⟩ := p
   cases r with
   | binding x =>
     cases xs with
-    | nil => cases a <;> first | (cases slot; done) | simp [RPlace.extend, resolve, Loc.extend]
+    | nil => cases a <;> first | (rcases slot with h | h <;> cases h; done) | simp [RPlace.extend, resolve, Loc.extend]
     | cons b rest =>
       cases b with
       | deref =>
@@ -109,7 +109,7 @@ variable {d : RowPart C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {left right 
 judged apart from it go through, and overlaps no place judged apart from it. -/
 theorem chosen_misses (I : Inside d pre post e) {G : TargetMap} {p b : RPlace Ty} {x : Sel} {q : Place}
     (hx : Chosen I G p x) (hy : Chosen I G b (.one q)) (dx : .deref ∉ (writtenSteps d.context p).2)
-    (dy : .deref ∉ (writtenSteps d.context b).2) {a : StepR Ty} {extra : List (StepR Ty)} (slot : a.isSlot = true)
+    (dy : .deref ∉ (writtenSteps d.context b).2) {a : StepR Ty} {extra : List (StepR Ty)} (slot : a.isSlot = true ∨ a = .content)
     (apart : ∀ l ∈ resolve (d.after pre) p, ∀ r ∈ resolve (d.after pre) (b.extend (a :: extra)),
       overlapsLoc d.R.tc d.context.proves l r = false) {W : Place} (hW : W ∈ x.places) : W.strikes q = false := by
   obtain ⟨⟨l, hl, sx⟩, _⟩ := hx
@@ -351,6 +351,55 @@ theorem place_beside {q : RPlace Ty} (root : (∃ x, q.root = .binding x) ∨ �
     exact ov_unfrozen E.unfrozen ((chosen_beside I sx sy (apart l hl r hr)).1 T hT W hW)
   · exact ov_overlaps_of_root fun eq => same eq.symm
 
+/-- An earlier take cannot destroy the handle at the next crossing.
+The comparison protects its ancestors and the address type excludes children. -/
+theorem handle_beside {q : RPlace Ty} {n : Nat}
+    (root : (∃ x, q.root = .binding x) ∨ ∃ x, q.root = .constant x)
+    (valid : ∀ x, holderOf d.context (q.take n) = some x → FirstEvent.Valid (d.after pre).holders x)
+    {extra : List (StepR Ty)}
+    (apart : ∀ l ∈ resolve (d.after pre) p, ∀ r ∈ resolve (d.after pre) ((q.take n).extend (.content :: extra)),
+      overlapsLoc d.R.tc d.context.proves l r = false) {ls : List (Loc Ty)}
+    (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
+      acc ⟨.read, ls, false, some (q.take n), some (.crossing q n)⟩ = true)
+    (off : acc.place.root = T.root → Off d gone acc.place.root) :
+    T.overlaps acc.place = false := by
+  by_cases same : acc.place.root = T.root
+  rotate_left
+  · exact ov_overlaps_of_root fun eq => same eq.symm
+  have off := off same
+  have now : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) T = some E.type := by
+    have offT : Off d gone T.root := by
+      rw [← same]
+      exact off
+    rw [← E.typed, ← RowEdit.addressTy_put (q := T) E.put fun _ => Nat.le_refl _]
+    exact RowOperands.addressTy_congr (E.rest _ offT) (by rw [E.types₃, E.types₂])
+  simp only [accessHeld] at held
+  split at held
+  case h_2 => cases held
+  rename_i sel fresh
+  obtain ⟨rfl, t, _, handle, addr⟩ := heldHandle held
+  have nf : acc.place.root.isFrozen = false := by rw [same]; exact E.unfrozen
+  have reach := E.reaches (p := q.take n) root valid (fun _ h => RowEdit.writtenTy_of h) fresh
+    (List.mem_singleton_self acc.place) nf off
+  obtain ⟨T₀, top⟩ := E.rooted
+  obtain ⟨G, entry⟩ : ∃ G, targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b
+      d.f.act G d.input = true := I.S.row.shares
+  have hx := target.chosen entry validp hT (Option.isSome_iff_exists.mpr ⟨T₀, top⟩)
+  have hy := reach.chosen entry valid (List.mem_singleton_self acc.place)
+    (Option.isSome_iff_exists.mpr ⟨T₀, by rw [same]; exact top⟩)
+  have above := ov_unfrozen E.unfrozen (chosen_misses I hx hy target.1 reach.1 (.inr rfl) apart hT)
+  have below : acc.place.covers T = false := by
+    refine Bool.eq_false_iff.mpr fun cover => ?_
+    obtain ⟨rootEq, tail, path⟩ := ov_covers_iff.mp cover
+    have eq : T = acc.place.below tail := congr (congrArg Place.mk rootEq) path.symm
+    rw [RowEdit.address_root (RowEdit.writtenTy_of nf)] at addr
+    rw [eq] at now
+    obtain rfl := RowEdit.handle_leaf addr handle now
+    have equal : T = acc.place := by simpa [Place.below] using eq
+    rw [equal, ov_covers_refl] at above
+    cases above
+  simp only [Place.overlaps, above, below, Bool.or_self]
+
 /-- The place taken does not overlap a descriptor word read on the way to a
 place judged apart from it. -/
 theorem word_beside {b : RPlace Ty} (root : (∃ x, b.root = .binding x) ∨ ∃ x, b.root = .constant x)
@@ -396,7 +445,7 @@ theorem word_beside {b : RPlace Ty} (root : (∃ x, b.root = .binding x) ∨ ∃
       have hy := reach.chosen entry valid (List.mem_singleton_self q)
         (Option.isSome_iff_exists.mpr ⟨T₀, by rw [show q.root = T.root from same]; exact top⟩)
       rcases cover_one cover with above | eq
-      · rw [ov_unfrozen E.unfrozen (chosen_misses I hx hy target.1 reach.1 slot apart hT)] at above
+      · rw [ov_unfrozen E.unfrozen (chosen_misses I hx hy target.1 reach.1 (.inl slot) apart hT)] at above
         cases above
       · have none_ : RowEdit.addressTy d.R.tc d.store rt (q.below [w]) = none :=
           RowEdit.measure_untyped parent

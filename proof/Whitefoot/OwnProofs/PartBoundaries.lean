@@ -177,7 +177,8 @@ private theorem compared : rowCompared d.context d.R.prog d.R.nodeOf d.st.frames
         (fun n lt => (same n (by rw [← h.count]; exact Nat.le_of_lt lt)).symm) completed
       intro n lt
       rw [h.count] at lt
-      unfold nodeAccesses
+      unfold nodeAccesses at lt ⊢
+      unfold RowPart.widths at lt
       rw [nodeAccessesFrom_append, List.take_append_of_le_length (Nat.le_of_lt lt),
         List.getElem?_append_left lt]
       exact ⟨rfl, rfl⟩
