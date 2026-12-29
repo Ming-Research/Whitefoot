@@ -38,7 +38,8 @@ theorem atCut (run : RunTo c env ms p) (lt : j < p)
   intro ne
   have inv := FrameStep.inv_reaches (run.started (Nat.le_of_lt lt)) (FrameStep.inv_start c)
   have rel := FrameStep.stepAt_rel (src := .strand s) inv step
-  exact Option.noConfusion (ready.lookup.symm.trans (rel.strands st.id ne changed).1)
+  have bad := ready.lookup.symm.trans (rel.strands st.id ne changed).1
+  cases bad
 
 /-- No old event or launch event can be charged to the newly allocated origin. -/
 theorem birthHistory (birth : MemberStart c env m y k b) :

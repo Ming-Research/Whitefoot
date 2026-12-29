@@ -118,10 +118,9 @@ theorem batchHands {xs : List (Strand P)} {st : Strand P} {z : StrandId} {d : Na
     have marks : mark st o = mark parent o := by simp [mark, mode, parent, Launch.tick, Mode.begun]
     unfold part
     rw [marks]
-    by_cases h : st.id ∈ claimed xs
-    · rw [if_pos h, if_pos ((keep st mem).mp h)]
-      <;> rfl
-    · rw [if_neg h, if_neg (mt (keep st mem).mpr h)]
+    change (if st.id ∈ claimed xs then heldCount o st.result else 0) + _ =
+      (if st.id ∈ claimed (setL (xs ++ extra) parent) then heldCount o st.result else 0) + _
+    simp only [keep st mem]
   exact Nat.add_right_cancel (h.trans (congrArg (hands xs o + ·) same.symm))
 
 end Kernel.MemberEntry
