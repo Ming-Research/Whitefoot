@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Returns.ObservationWindow
 import Whitefoot.OwnProofs.HostSites
 import Whitefoot.OwnProofs.ReturnPlaces
 import Whitefoot.DescribeProof.Returns.ObservationSubtree
@@ -27,11 +28,31 @@ structure SupportWindow (w : Ongoing R) (c : Place) (j : Nat) (b : T) : Prop whe
   len : j ≠ Layout.len
 
 omit [Code C P] [DecidableEq T] in
+/-- Use the activation's own writes, selected once at entry. The
+foreign selection may meet a descendant of the auxiliary word. -/
+theorem SupportWindow.of_entries {e f : RowEntry} {q : Place} {i : Nat}
+    (chosen : ∀ y, w.chosen y → y ∈ writeEntryPlaces s w.body w.call.act)
+    (apart : ParameterWritesApart s w.body w.call.act)
+    (read : e ∈ w.body.row) (measured : UnderEntry s w.call.act e (c.below [i]))
+    (write : f ∈ w.body.row) (other : e.path.param ≠ f.path.param)
+    (foreign : UnderEntry s w.call.act f q) (hit : q.overlaps (c.below [j]) = true)
+    (old : w.Old c.root) (elem : R.tc.elem b = some u) (slot : j ≠ Layout.slots)
+    (len : j ≠ Layout.len) : SupportWindow w c j b := by
+  refine ⟨old, ?_, ⟨u, elem⟩, slot, len⟩
+  intro y selected
+  obtain ⟨g, member, places⟩ := List.mem_flatMap.mp (chosen y selected)
+  by_cases writes : g.cat = .writes
+  · simp only [writes, beq_self_eq_true, ↓reduceIte] at places
+    exact parent_spared apart read measured write other foreign hit member writes ⟨y, places, ov_covers_refl y⟩
+  · simp [writes] at places
+
+omit [Code C P] [DecidableEq T] in
 theorem SupportWindow.spared (h : SupportWindow w c j b) (allowed : w.Allowed p) : p.covers c = false := by
   refine Bool.eq_false_iff.mpr fun hit => ?_
   obtain ⟨q, selected, over⟩ := allowed (by rw [← (ov_covers_iff.mp hit).1]; exact h.old)
   exact Bool.false_ne_true ((h.off q selected).symm.trans (ov_covers_trans over hit))
 
+omit [Code C P] [DecidableEq T] in
 /-- Both addresses use the store immediately before the write. -/
 theorem SupportWindow.put (h : SupportWindow w c j b) {v : Option Held} {rt : Root → Option T}
     (addr : RowEdit.addressTy R.tc s rt c = some b) (allowed : w.Allowed p)
@@ -84,6 +105,7 @@ theorem SupportWindow.row (d : RowDone C P T) {w : Ongoing d.R} (h : SupportWind
   rw [UpdateReturn.row_types stack later]
   exact ⟨(RowOperands.addressTy_congr rfl types).trans next, kept⟩
 
+omit [Code C P] in
 /-- A result written after the returning frame has been removed. -/
 theorem SupportWindow.result (h : SupportWindow w c j b) {rt : Root → Option T} {tr tr' : History} {v : Owned}
     (addr : RowEdit.addressTy R.tc s rt c = some b) (allowed : w.Allowed p)
@@ -113,6 +135,7 @@ private theorem pairs_spare {rt : Root → Option T} {tc : TypeCells T} {x : Str
           (fun hit => (Bool.false_ne_true (off.symm.trans hit)).elim)).trans addr)
     · cases ok
 
+omit [Code C P] in
 /-- The host names its targets together. Its readiness evidence
 gives an address for each in that common store. -/
 theorem SupportWindow.host (h : SupportWindow w c j b)

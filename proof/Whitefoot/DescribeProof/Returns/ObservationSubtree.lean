@@ -148,11 +148,7 @@ theorem support_chain [DecidableEq T] {k : Limits} (chain : Chain k tc rt s t)
         rw [off] at cover
         cases cover
       · exact typed_spares_support ih.1 elem slot off typed
-      · unfold RowEdit.storageAt at storage
-        obtain ⟨v, atBase, found⟩ := Option.bind_eq_some_iff.mp storage
-        split at found
-        · cases found
-        obtain ⟨_, has, _⟩ := Option.map_eq_some_iff.mp found
+      · obtain ⟨atBase, _, _, has⟩ := RowEdit.storage_facts storage
         rw [eq]
         exact Bool.eq_false_iff.mpr fun hit =>
           len (UnderRow.words_meet ih.1 elem atBase has slot (by decide) hit).2.symm
