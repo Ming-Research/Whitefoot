@@ -2063,6 +2063,7 @@ import Whitefoot.DescribeProof.Returns.SuppliedEdits
 import Whitefoot.DescribeProof.Returns.SuppliedSteps
 import Whitefoot.DescribeProof.Returns.SuppliedControl
 import Whitefoot.DescribeProof.Returns.SuppliedPending
+import Whitefoot.DescribeProof.Returns.SuppliedTurn
 import Whitefoot.DescribeProof.Returns.Shown
 import Whitefoot.DescribeProof.Returns.Signature
 import Whitefoot.DescribeProof.Returns.Source

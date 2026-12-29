@@ -138,7 +138,7 @@ theorem SuppliedInput.continuing {R : Reader} {src : SourceProgram} {m : Machine
     (row : execRow y.reach (Code.rowAt (R.code src) f.point f.act) u.store [] = .ok store events ctl)
     (control : PrivateControl f.act next ctl)
     (ran : applyControl env (u.afterRow y.id store events)
-      { y with frames := f :: rest, steps := y.steps + 1 } f rest ctl accs eff = .next n e)
+      { y with steps := y.steps + 1 } f rest ctl accs eff = .next n e)
     (after : n.strand? b.s = some z) (kept : KeptRoot b.s b.under.holding b.k.act r)
     (read : StrandLocal.Readable b.s z.holding r) :
     StrandLocal.Readable b.s y.holding r ∧ FrameStep.Edits (WritesUnder.Under input.Edited) r u.store n.store := by
