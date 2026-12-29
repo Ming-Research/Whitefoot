@@ -283,6 +283,46 @@ private theorem overlap_up {p q a b : Place} (hp : p.covers a = true) (hq : q.co
     · exact (up (ov_covers_trans hp c) hq).elim
     · exact (up hp (ov_covers_trans hq c)).elim
 
+/-- A traversal reads the window root as support. A terminal observation
+lies below the indicated branch, possibly below a slot in it. -/
+def Branch (p : Place) (pre : Path) (u : Nat) (xs : Path) (a : ComparedPart) : Prop :=
+  if a.support then a.place = p ∧ a.writes = false
+  else (p.below (pre ++ u :: xs)).covers a.place = true
+
+private theorem misses_root {p q : Place} {pre xs : Path} {u : Nat}
+    (h : (p.below (pre ++ u :: xs)).covers q = true) : q.covers p = false := by
+  cases e : q.covers p with
+  | false => rfl
+  | true =>
+    have le := (ov_covers_iff.mp (ov_covers_trans h e)).2.length_le
+    simp only [Place.below, List.length_append, List.length_cons] at le
+    omega
+
+/-- A single formal write of a window supplies no comparison of its own
+slots with its length. Distinct branches of the storage do. For two
+slots this requires distinct physical indices even if the row names
+different logical positions. -/
+theorem window_compatible {p : Place} {pre xs ys : Path} {u v : Nat} {a b : ComparedPart}
+    (ha : Branch p pre u xs a) (hb : Branch p pre v ys b) (ne : u ≠ v) :
+    a.compatible b = true := by
+  unfold Branch at ha hb
+  unfold ComparedPart.compatible
+  split
+  · rfl
+  rename_i writes
+  split
+  · rfl
+  split
+  · rfl
+  split at ha <;> split at hb
+  · simp [ha.2, hb.2] at writes
+  · rename_i sa sb
+    simp [sa, ha.1, misses_root hb]
+  · rename_i sa sb
+    simp [sa, sb, hb.1, misses_root ha]
+  · rename_i sa sb
+    simp [sa, sb, overlap_up ha hb (ov_below_apart p pre xs ys ne)]
+
 /-- What two effects of a compared pair select is apart, of a range past the
 length what it has below. -/
 private theorem chosen_apart (h : ArgumentsApart r m fr fn i site callee args) {ea eb : CallEffect}
