@@ -189,9 +189,9 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   rw [← begun.stored] at same
   have reach : R.Reached (ms e) :=
     F.reached.earlier run.1 (F.run.reaches (Nat.le_of_lt F.last) (Nat.le_refl p))
-  have last := F.under e F.after (Nat.le_refl e)
+  have last := (begun.under.steps begun.reached.2.2.1 path reach (fun _ => run.2.1)).1
   refine ⟨fun _ hd => caller_root last reach run hd.2.1, fun _ hd => hd.2.2.1, ?_⟩
-  have edits := (keep_with_parents (F.keeps_outside run act step ran)).widen
+  have edits := (keep_with_parents (F.keeps_outside run step ran)).widen
     (B := fun q => (F.Covered q ∧ ParentsThere (ms (j + 1)).store q) ∧ F.Kept q.root)
     fun q covered kept => ⟨q, ⟨covered, kept⟩, ov_covers_refl q⟩
   intro root hr

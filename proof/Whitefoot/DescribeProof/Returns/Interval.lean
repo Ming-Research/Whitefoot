@@ -115,7 +115,6 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
       WritesStandAtEntry (R.started src start received) env (R.functions src) (w.realization src) ms p)
     (waiting : WaitsDeclared (R.bodies src) (R.functions src) w.views)
     (opens : OpensOnlyWhereWaiting (R.functions src) (w.realization src))
-    (direct : ∀ i, i < p → Direct (R.started src start received) env (ms i))
     (after : j < e) (last : e < p)
     (step : stepBy (R.started src start received) env (ms j) s = some (ms (j + 1)))
     (path : DirectPath (R.started src start received) env s strand.frames.length (ms (j + 1)) (ms e))
@@ -167,7 +166,7 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     (calls_untouched h free premises.run none_) standing
     (h.runsAt free (reaches p (Nat.le_refl _))).source
     (SiteSteps.rows_local h.contexts.places free _) (fun t le => good_at h free (reaches t le))
-    running step begun direct (FormsProof.machine_plain h.static
+    running step begun (FormsProof.machine_plain h.static
       (fun _ _ _ _ => SiteSteps.rows_local h.contexts.places free _) next).store after last deep h.runs
     waiting opens endFrame same node
   constructor
@@ -237,7 +236,7 @@ theorem returned_edits {m made : Machine SourcePt} {prior earlier : List (Machin
             KeptRoot s under.holding k.act d.root ∧ ∀ x, d.root ≠ .constant x)
           (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store) := by
   letI := R.bodyTypes src
-  obtain ⟨n, later, under, k, out, evs, rs, past, ends, found, run, direct, first, last, newest, after, bound,
+  obtain ⟨n, later, under, k, out, evs, rs, past, ends, found, run, _, first, last, newest, after, bound,
     step, path, deep, endFrame, frames, finish, ran⟩ := returning_turns h covered free so ready arrives row
   refine ⟨n, later, under, k, rs, n.afterRow s out evs, past, ends, found, ?_⟩
   intro site
@@ -247,6 +246,6 @@ theorem returned_edits {m made : Machine SourcePt} {prior earlier : List (Machin
   have none_ : NoneTaken (turn m prior prior.length) := by rw [newest]; exact so.inOrder
   exact source_root_edits h free row at_.into given.2.2.2.2.1
     (row_facts h free run none_) none_ (h.callRuns free _ _ run none_).standing h.callPaths.waiting
-    h.callPaths.opens direct after bound step path deep endFrame frames finish ran site
+    h.callPaths.opens after bound step path deep endFrame frames finish ran site
 
 end Kernel.DescribeProof.Returns

@@ -125,6 +125,49 @@ theorem left_gone {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {
     · exact fresh (act.symm.trans (by simp only [counts]))
     · exact below (List.mem_map.mpr ⟨h, hh, act⟩)
 
+/-- A departure cannot precede a turn still containing the activation. -/
+theorem left_bound {ms : Nat → Machine P} {p q i : Nat} (run : RunTo c env ms p) (lt : i < p)
+    {s : StrandId} {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    (running : RunningFrame c env (ms q) s st f) (step : stepBy c env (ms q) s = some (ms (q + 1)))
+    (ran : execRow st.reach (Code.rowAt c f.point f.act) (ms q).store [] = .ok store evs ctl)
+    (ends : (∃ vs, ctl = .ret vs) ∨ ∃ entry args rel, ctl = .tail entry args rel)
+    (present : (ms i).hasFrame f.act) : i ≤ q := by
+  apply Nat.le_of_not_gt
+  intro early
+  obtain ⟨_, later⟩ := run.2 (q + 1) (Nat.lt_of_le_of_lt early lt)
+  obtain ⟨z, hz, g, hg, same⟩ := frame_between run (Nat.le_succ q) early (Nat.le_of_lt lt)
+    (running_has running) present
+  exact left_gone running step (LateSteps.goingBefore later) ran ends z hz (mem_framed.mpr ⟨g, hg, same⟩)
+
+/-- Two departures of the same activation in one execution coincide. -/
+theorem tail_is_departure {ms : Nat → Machine P} {p q i : Nat} (run : RunTo c env ms p)
+    (ip : i < p) (qp : q < p) {s u : StrandId} {st y : Strand P} {f g : Frame P} {store store' : Store}
+    {evs evs' : List RowEvent} {ctl : Control P} {entry : P} {args : List (String × Held)}
+    {rel : List (Place × (Owned → List ObjId))}
+    (here : RunningFrame c env (ms i) s st f) (move : stepBy c env (ms i) s = some (ms (i + 1)))
+    (tail : execRow st.reach (Code.rowAt c f.point f.act) (ms i).store [] = .ok store evs (.tail entry args rel))
+    (there : RunningFrame c env (ms q) u y g) (step : stepBy c env (ms q) u = some (ms (q + 1)))
+    (ran : execRow y.reach (Code.rowAt c g.point g.act) (ms q).store [] = .ok store' evs' ctl)
+    (ends : (∃ vs, ctl = .ret vs) ∨ ∃ en xs rs, ctl = .tail en xs rs) (same : g.act = f.act) :
+    q = i ∧ ctl = .tail entry args rel := by
+  have eq := Nat.le_antisymm
+    (left_bound run qp here move tail (.inr ⟨_, _, _, rfl⟩) (same ▸ running_has there))
+    (left_bound run ip there step ran ends (by rw [same]; exact running_has here))
+  subst q
+  have W := FrameReach.struct_reaches here.1
+  obtain ⟨hs, hf⟩ := running_mem here
+  obtain ⟨hy, hg⟩ := running_mem there
+  have ids := (W.apart st hs y hy f.act (List.mem_append_left _ (mem_framed.mpr ⟨f, hf, rfl⟩))).1
+    g.act (List.mem_append_left _ (mem_framed.mpr ⟨g, hg, rfl⟩)) (congrArg Prod.fst same.symm)
+  rw [ExitOthers.strand_id here.2.2.1, ExitOthers.strand_id there.2.2.1] at ids
+  subst u
+  obtain rfl := Option.some.inj (here.2.2.1.symm.trans there.2.2.1)
+  obtain ⟨_, _, _, _, _, _, first⟩ := here
+  obtain ⟨_, _, _, _, _, _, last⟩ := there
+  obtain ⟨rfl, _⟩ := List.cons.inj (first.symm.trans last)
+  cases tail.symm.trans ran
+  exact ⟨rfl, rfl⟩
+
 /-- An object that a step creates was none before it. -/
 theorem creates_new {src : StepSource} (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
     (rows : RowsStayLocalIn c env n) (counted : HandlesCountedIn n) (good : MemberStands.Good c env m) {o : ObjId}
@@ -175,6 +218,66 @@ section
 variable {T K C P Ty : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [DecidableEq Ty]
   {R : Realized C P Ty} {w : Ongoing R} {prog : Prog T K} {r : Realization T P} {ms : Nat → Machine P} {p j e : Nat}
 
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+/-- The actual transfer begins exactly one activation. A delivery through
+the old frame must therefore pass through this new frame. -/
+theorem transfer_delivery {s : StrandId} {st : Strand P} {k : Nat} (le : w.call.act.2 ≤ k)
+    (run : RunTo R.code R.env ms p) (jp : j < p)
+    (h : R.StepFrom (ms j) s st (ms (j + 1))) (change_ : w.Transfer (ms j) s st k)
+    (now : (w.atNumber k le).At (ms (j + 1))) :
+    (∃ f : Frame P, f.act = w.call.act ∧ BeginsAt R.code R.env (ms j) s st f (ms (j + 1)) (w.atNumber k le).call.act) ∧
+    ∀ t n, t < p → Leaves R.code R.env ms t n w.call.act →
+      Leaves R.code R.env ms t n (w.atNumber k le).call.act := by
+  obtain ⟨rfl, rfl, f, store, evs, entry, args, rel, frames, act, here, tail⟩ := change_
+  obtain ⟨y, above, g, look, shape, fresh, _⟩ := now.stack
+  have hy := List.mem_of_find?_eq_some look
+  have hg : g ∈ y.frames := by rw [shape]; simp
+  constructor
+  · refine ⟨f, act, here, h.2.2.2.1, ?_, y, hy, g, hg, fresh⟩
+    intro z hz l hl eq
+    have old := (frame_allocated here.1 hz (mem_framed.mpr ⟨l, hl, eq⟩)).1
+    exact Nat.lt_irrefl _ old
+  intro t n tp delivery
+  generalize old : w.call.act = A at delivery
+  have same := act.trans old
+  cases delivery with
+  | returned there step ran bound =>
+    have eq := tail_is_departure run jp (by omega) here h.2.2.2.1 tail there step ran
+      (.inl ⟨_, rfl⟩) same.symm
+    cases eq.2
+  | @transfer q _ _ _ _ _ _ _ _ _ begins ran less later =>
+    have eq := tail_is_departure run jp (Nat.lt_trans less tp) here h.2.2.2.1 tail begins.running begins.step ran
+      (.inr ⟨_, _, _, rfl⟩) same.symm
+    have turn := eq.1
+    subst q
+    obtain ⟨_, _, X, strands, _, _, _, stack⟩ := h.tailControl here.2.2.2.1 here.2.2.2.2.1 frames tail
+    obtain ⟨z, hz, l, hl, is⟩ := begins.begun
+    rw [strands] at hz hy
+    rcases set_cases hz with sameZ | ⟨was, _⟩
+    rotate_left
+    · exact (begins.fresh z was l hl is).elim
+    subst X
+    have top : ∀ b ∈ z.frames, (∀ v ∈ (ms j).strands, ∀ a ∈ v.frames, a.act ≠ b.act) → b = l := by
+      intro b hb new
+      rw [stack] at hb hl
+      have was := fun a (ha : a ∈ w.below) =>
+        show a ∈ st.frames by rw [frames]; exact List.mem_cons_of_mem _ ha
+      rcases List.mem_cons.mp hl with rfl | below
+      · rcases List.mem_cons.mp hb with rfl | below
+        · rfl
+        · exact (new st (running_mem here).1 b (was b below) rfl).elim
+      · exact (begins.fresh st (running_mem here).1 l (was l below) is).elim
+    have new : ∀ v ∈ (ms j).strands, ∀ a ∈ v.frames, a.act ≠ g.act := by
+      intro v hv a ha equal
+      have bound := (frame_allocated here.1 hv (mem_framed.mpr ⟨a, ha, equal.trans fresh⟩)).1
+      exact Nat.lt_irrefl _ bound
+    rcases set_cases hy with sameY | ⟨was, _⟩
+    · subst y
+      have eq := top g hg new
+      rw [← fresh, eq, is]
+      exact later
+    · exact (new y was g hg rfl).elim
+
 /-- A call that the step from turn `j` makes and that is under way until turn
 `e`, at which its callee's last row runs. -/
 structure CallTurns (w : Ongoing R) (prog : Prog T K) (r : Realization T P) (ms : Nat → Machine P) (p j e : Nat) :
@@ -189,7 +292,6 @@ structure CallTurns (w : Ongoing R) (prog : Prog T K) (r : Realization T P) (ms 
   first : FirstRuns R.code R.env ms j w.call.act (j + 1)
   after : j < e
   last : e < p
-  direct : ∀ i, i < p → Direct R.code R.env (ms i)
   initial : w.At (ms (j + 1))
   deep : ∀ i, j + 1 < i → i ≤ e → FrameReach.Deep (ms i) w.call.strand w.call.depth
   numbered : ∀ d : ActId, d.1 = w.call.act.1 → d.2 < w.call.act.2 → FrameStep.Allocated (ms j) d
@@ -214,7 +316,6 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
     (running : RunningFrame R.code R.env (ms j) s st g)
     (step : stepBy R.code R.env (ms j) s = some (ms (j + 1)))
     (begun : Begun (calling R (ms j) s st g callers store resume args writes callee body pos) (ms (j + 1)) store args)
-    (direct : ∀ i, i < p → Direct R.code R.env (ms i))
     (plain : StorePlain (ms (j + 1)).store) (after : j < e) (last : e < p)
     (deep : ∀ i, j + 1 < i → i ≤ e → FrameReach.Deep (ms i) s st.frames.length)
     {vm : ViewMap} (agree : RunsAgree vm R.nodeOf.node r R.val)
@@ -236,7 +337,7 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
     ⟨Nat.lt_succ_self _, ⟨s, y, h, ready, is⟩, fun _ _ _ _ gt lt => by omega⟩
   have source := not_supplied premises.run premises.laid premises.paths starts (Nat.lt_trans after last)
     (Nat.le_of_lt last) endFrame act node
-  refine ⟨premises, untouched, source, reached, rows, ⟨s, st, g, starts⟩, first, after, last, direct, begun.under, deep, ?_, counted,
+  refine ⟨premises, untouched, source, reached, rows, ⟨s, st, g, starts⟩, first, after, last, begun.under, deep, ?_, counted,
     ?_, unopened_of_begun premises agree waiting opens starts (Nat.lt_trans after last) begun (Nat.le_of_lt last),
     standing⟩
   · intro d same lt
@@ -256,47 +357,84 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
 def CallTurns.Covered (_ : CallTurns w prog r ms p j e) (d : Place) : Prop :=
   StandsUnderRow R.code R.env prog r (ms (j + 1)) w.call.act d
 
-/-- A step inside the call keeps its strand above the caller's depth. -/
-theorem CallTurns.more (F : CallTurns w prog r ms p j e) {i : Nat} (gt : j < i) (lt : i < e) :
-    DirectPath R.code R.env w.call.strand w.call.depth (ms i) (ms (i + 1)) ∧
-    R.Reached (ms (i + 1)) ∧ (ms (i + 1)).ended = none := by
-  have ip : i + 1 < p := Nat.lt_of_le_of_lt lt F.last
-  obtain ⟨src, step⟩ := F.run.2 i (Nat.lt_trans lt F.last)
-  obtain ⟨_, next⟩ := F.run.2 _ ip
-  exact ⟨.step _ _ _ src step (F.deep _ (Nat.succ_lt_succ gt) lt) (F.direct i (Nat.lt_trans lt F.last)) (.refl _),
-    F.reached.earlier (F.run.started (Nat.le_of_lt ip)) (F.run.reaches (Nat.le_of_lt ip) (Nat.le_refl p)),
-    LateSteps.goingBefore next⟩
-
-/-- The callee stays on the stack and the older bindings' activations remain. -/
+/-- The activation now at the original depth descends from the first.
+Any result delivery owed by the first is still owed by this activation. -/
 theorem CallTurns.progress (F : CallTurns w prog r ms p j e) (i : Nat) (gt : j < i) :
-    i ≤ e → w.At (ms i) ∧ ∀ q, w.Old q → Standing q (ms (j + 1)).store → Standing q (ms i).store := by
+    i ≤ e → (∃ k le, (w.atNumber k le).At (ms i) ∧
+      BegunFrom R.code R.env ms p w.call.act (w.atNumber k le).call.act ∧
+      ∀ t n, t < p → Leaves R.code R.env ms t n w.call.act →
+        Leaves R.code R.env ms t n (w.atNumber k le).call.act) ∧
+    ∀ q, w.Old q → Standing q (ms (j + 1)).store → Standing q (ms i).store := by
   change j + 1 ≤ i at gt
   induction gt with
-  | refl => exact fun _ => ⟨F.initial, fun _ _ h => h⟩
+  | refl => exact fun _ => ⟨⟨_, Nat.le_refl _, F.initial, .self, fun _ _ _ h => h⟩, fun _ _ h => h⟩
   | @step i gt ih =>
     intro lt
-    obtain ⟨at_, stays⟩ := ih (Nat.le_of_succ_le lt)
-    obtain ⟨path, reach, live⟩ := F.more (i := i) gt lt
-    have start := F.run.started (Nat.le_of_lt (Nat.lt_trans (show i < e from lt) F.last))
-    exact ⟨(at_.steps start path reach (fun _ => live)).1, fun q old was =>
-      (at_.moves start path.above reach (fun _ => live) old (stays q old was)).1⟩
+    obtain ⟨⟨k, le, at_, from_, delivery⟩, stays⟩ := ih (Nat.le_of_succ_le lt)
+    have ip : i + 1 < p := Nat.lt_of_le_of_lt lt F.last
+    have bound : i < p := Nat.lt_trans (Nat.lt_succ_self i) ip
+    have start := F.run.started (Nat.le_of_lt bound)
+    have here := F.reached.earlier start (F.run.reaches (Nat.le_of_lt bound) (Nat.le_refl p))
+    have next := F.reached.earlier (F.run.started (Nat.le_of_lt ip)) (F.run.reaches (Nat.le_of_lt ip) (Nat.le_refl p))
+    obtain ⟨src, step⟩ := F.run.2 i bound
+    obtain ⟨_, later⟩ := F.run.2 _ ip
+    have live := LateSteps.goingBefore later
+    have deep := F.deep _ (Nat.succ_lt_succ gt) lt
+    have path : ReachesAbove R.code R.env w.call.strand w.call.depth (ms i) (ms (i + 1)) :=
+      .step _ _ _ src step deep (.refl _)
+    refine ⟨?_, fun q old was => (at_.moves start path next (fun _ => live) old (stays q old was)).1⟩
+    cases src with
+    | host s => exact ⟨k, le, (at_.production here step).1, from_, delivery⟩
+    | terminate =>
+      obtain ⟨_, ended, _⟩ := stepAt_terminate step
+      rw [live] at ended
+      cases ended
+    | strand s =>
+      have byStep : stepBy R.code R.env (ms i) s = some (ms (i + 1)) := step
+      obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
+      obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
+      have run := allAgree_of_agreeing returnAgrees R (ms i) here
+      have h : R.StepFrom (ms i) s st (ms (i + 1)) :=
+        ⟨here, run.agree, found, byStep, run.share, run, next.edge start step⟩
+      rcases at_.follow h deep with same | ⟨l, more, transfer, now⟩
+      · exact ⟨k, le, same, from_, delivery⟩
+      obtain ⟨⟨f, act, begins⟩, pass⟩ := transfer_delivery (w := w.atNumber k le) (Nat.le_of_lt more) F.run bound h transfer now
+      refine ⟨l, Nat.le_trans le (Nat.le_of_lt more), now, .step ?_ begins bound,
+        fun t n tp leaves => pass t n tp (delivery t n tp leaves)⟩
+      rw [act]
+      exact from_
 
-theorem CallTurns.under (F : CallTurns w prog r ms p j e) (i : Nat) (gt : j < i) (le : i ≤ e) : w.At (ms i) :=
-  (F.progress i gt le).1
-
+/-- Between turns the original roots stay protected, even if the
+entry bindings of a replaced activation are dropped. -/
 theorem CallTurns.spares (F : CallTurns w prog r ms p j e) (i : Nat) (gt : j < i) (lt : i < e) :
-    ∀ ev ∈ stepEvents (ms i) (ms (i + 1)), w.Spares ev := by
-  obtain ⟨path, reach, live⟩ := F.more (i := i) gt lt
-  have start := F.run.started (Nat.le_of_lt (Nat.lt_trans lt F.last))
-  obtain ⟨_, new, grows, all⟩ := (F.under i gt (Nat.le_of_lt lt)).steps start path reach (fun _ => live)
+    ∃ k le, ∀ ev ∈ stepEvents (ms i) (ms (i + 1)), (w.atNumber k le).Spares ev := by
+  obtain ⟨k, le, at_, _⟩ := (F.progress i gt (Nat.le_of_lt lt)).1
+  have ip : i + 1 < p := Nat.lt_of_le_of_lt lt F.last
+  have bound : i < p := Nat.lt_trans (Nat.lt_succ_self i) ip
+  have start := F.run.started (Nat.le_of_lt bound)
+  have here := F.reached.earlier start (F.run.reaches (Nat.le_of_lt bound) (Nat.le_refl p))
+  have next := F.reached.earlier (F.run.started (Nat.le_of_lt ip)) (F.run.reaches (Nat.le_of_lt ip) (Nat.le_refl p))
+  obtain ⟨src, step⟩ := F.run.2 i bound
+  obtain ⟨_, later⟩ := F.run.2 _ ip
+  have live := LateSteps.goingBefore later
+  have events : ∃ new : List Event, (ms (i + 1)).trace = (ms i).trace ++ new.toArray ∧
+      ∀ ev ∈ new, (w.atNumber k le).Leaves (ms i) (ms (i + 1)) ev := by
+    cases src with
+    | host s => exact (at_.production here step).2
+    | terminate =>
+      obtain ⟨_, ended, _⟩ := stepAt_terminate step
+      rw [live] at ended
+      cases ended
+    | strand s =>
+      have byStep : stepBy R.code R.env (ms i) s = some (ms (i + 1)) := step
+      obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
+      obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
+      have run := allAgree_of_agreeing returnAgrees R (ms i) here
+      exact at_.events (s := s) (st := st) ⟨here, run.agree, found, byStep, run.share, run, next.edge start step⟩
+        (F.deep _ (Nat.succ_lt_succ gt) lt) (fun _ => live)
+  obtain ⟨new, grows, all⟩ := events
   rw [StepCounts.stepEvents_append (m := ms i) (n := ms (i + 1)) (new := new) (by rw [grows]; simp)]
-  exact all
-
-/-- The callee has a frame on the call's strand. -/
-theorem CallTurns.framed (F : CallTurns w prog r ms p j e) {t : Nat} (gt : j < t) (le : t ≤ e) {y : Strand P}
-    (look : (ms t).strand? w.call.strand = some y) : w.call.act ∈ CallProof.framed y := by
-  obtain ⟨above, g, frames, is, _⟩ := (F.under t gt le).parts look
-  exact mem_framed.mpr ⟨g, by rw [frames]; simp, is⟩
+  exact ⟨k, le, fun ev he => (all ev he).spares⟩
 
 /-- **A write of the call's strand at a root of before the call** lies under an
 entry of the callee's row, up to the callee's last row and through its own
@@ -304,7 +442,7 @@ accesses. -/
 theorem CallTurns.write_covered (F : CallTurns w prog r ms p j e) {t n : Nat} (gt : j < t) (le : t ≤ e) {x : ActId}
     {a : Access} (made : MadeAt ms t n w.call.strand x a) (writes : a.writes = true) (old : w.Old a.place.root)
     (moves : ∀ k, a.place.root ≠ .constant k) (under : ∃ d, w.chosen d ∧ d.covers a.place = true)
-    (before : t = e → ∀ st f store evs ctl, RunningFrame R.code R.env (ms e) w.call.strand st f → f.act = w.call.act →
+    (before : t = e → ∀ st f store evs ctl, RunningFrame R.code R.env (ms e) w.call.strand st f →
       execRow st.reach (Code.rowAt R.code f.point f.act) (ms e).store [] = .ok store evs ctl →
       n < (RowEvent.accesses evs).length) :
     F.Covered a.place := by
@@ -314,8 +452,11 @@ theorem CallTurns.write_covered (F : CallTurns w prog r ms p j e) {t n : Nat} (g
   obtain ⟨s₀, st₀, g₀, begins⟩ := F.begins
   obtain ⟨y, look, act⟩ := made.actor
   have hy := List.mem_of_find?_eq_some look
+  obtain ⟨k, hk, at_, chain, _⟩ := (F.progress t gt le).1
+  obtain ⟨above, g, shape, is, _⟩ := at_.parts look
   have from_ : BegunFrom R.code R.env ms p w.call.act x :=
-    (sorted F.run begins F.first gt (Nat.le_of_lt lt) y hy).actor act (F.framed gt le look) .self
+    (sorted F.run begins F.first gt (Nat.le_of_lt lt) y hy).actor act
+      (mem_framed.mpr ⟨g, by rw [shape]; simp, is⟩) chain
   obtain ⟨d, hd, over⟩ := under
   have plain := (F.refers d hd).2
   have root : a.place.root = d.root := HandleOrder.covers_root over
@@ -325,8 +466,9 @@ theorem CallTurns.write_covered (F : CallTurns w prog r ms p j e) {t n : Nat} (g
     intro o is i gt le
     rw [is] at old
     obtain ⟨mem, opened⟩ : o ∈ w.held ∧ ∃ x ∈ w.below, StateHeld.Opened R x := old
-    obtain ⟨z, _, _, there, _⟩ := (F.under i gt le).stack
-    obtain ⟨_, _, _, _, _, _, holding⟩ := (F.under i gt le).parts there
+    obtain ⟨_, _, at_i, _⟩ := (F.progress i gt le).1
+    obtain ⟨z, _, _, there, _⟩ := at_i.stack
+    obtain ⟨_, _, _, _, _, _, holding⟩ := at_i.parts there
     have mem : o ∈ z.holding := by
       rw [holding opened]
       exact mem
@@ -365,30 +507,24 @@ theorem CallTurns.write_covered (F : CallTurns w prog r ms p j e) {t n : Nat} (g
     ⟨_, delivery⟩ |
       ⟨e₀, _, first, q, s, st, fr, fn, i, f, b, le', rest⟩
   · exfalso
-    obtain ⟨q, s', st, f, store, evs, ctl, running, is, step, ran, ends, at_⟩ := delivery.first
-    have gone : ∀ {i : Nat}, j < i → i ≤ e → i = q + 1 → False := by
-      rintro _ gt' le' rfl
-      obtain ⟨_, later⟩ := F.run.2 (q + 1) (Nat.lt_of_le_of_lt le' F.last)
-      obtain ⟨z, _, _, there, _⟩ := (F.under _ gt' le').stack
-      exact left_gone running step (LateSteps.goingBefore later) ran ends z (List.mem_of_find?_eq_some there)
-        (is ▸ F.framed gt' le' there)
-    have qp : q ≤ p := by omega
-    have jq : j < q := begun_later F.run begins ltj .self qp (is ▸ running_allocated running)
-    rcases at_ with less | ⟨rfl, many⟩
-    · exact gone (i := q + 1) (by omega) (by omega) rfl
-    · rcases Nat.lt_or_ge q e with less | ge
-      · exact gone (i := q + 1) (by omega) (by omega) rfl
-      · obtain rfl : q = e := Nat.le_antisymm le ge
-        have W := FrameReach.struct_reaches reach
-        have hst := List.mem_of_find?_eq_some running.2.2.1
-        have here : f.act ∈ CallProof.framed st := by
-          obtain ⟨_, _, _, _, _, fs, frames⟩ := running
-          exact head_framed frames
-        have same : st.id = y.id := (W.apart st hst y hy f.act (List.mem_append_left _ here)).1 w.call.act
-          (List.mem_append_left _ (F.framed gt le look)) (by rw [is])
-        rw [ExitOthers.strand_id running.2.2.1, ExitOthers.strand_id look] at same
-        subst same
-        exact Nat.not_lt.mpr many (before rfl st f store evs ctl running is ran)
+    -- A delivery by this access must be a delivery by the last
+    -- activation. Its departure cannot be earlier than turn e.
+    obtain ⟨_, _, last, _, pass⟩ := (F.progress e F.after (Nat.le_refl e)).1
+    obtain ⟨q, s', st, f, store, evs, ctl, running, is, step, ran, ends, when_⟩ := (pass t n lt delivery).first
+    obtain ⟨z, above, h, there, frames, id, _⟩ := last.stack
+    have bound := left_bound F.run F.last running step ran ends
+      ⟨z, List.mem_of_find?_eq_some there, h, by rw [frames]; simp, id.trans is.symm⟩
+    obtain rfl : q = e := by omega
+    obtain rfl : t = e := by omega
+    have W := FrameReach.struct_reaches running.1
+    obtain ⟨hs, hf⟩ := running_mem running
+    have same := (W.apart st hs z (List.mem_of_find?_eq_some there) f.act
+      (List.mem_append_left _ (mem_framed.mpr ⟨f, hf, rfl⟩))).1 h.act
+      (List.mem_append_left _ (mem_framed.mpr ⟨h, by rw [frames]; simp, rfl⟩))
+      (congrArg Prod.fst (is.trans id.symm))
+    rw [ExitOthers.strand_id running.2.2.1, ExitOthers.strand_id there] at same
+    have many := before rfl st f store evs ctl (same ▸ running) ran
+    omega
   · obtain rfl : e₀ = j + 1 := by
       have after := first.after
       rcases Nat.lt_or_ge (j + 1) e₀ with less | ge
@@ -411,14 +547,15 @@ theorem CallTurns.step_under (F : CallTurns w prog r ms p j e) {i : Nat} (gt : j
   have ip : i < p := Nat.lt_trans lt F.last
   have reach := F.run.started (Nat.le_of_lt ip)
   have here : R.Reached (ms i) := F.reached.earlier reach (F.run.reaches (Nat.le_of_lt ip) (Nat.le_refl p))
-  have next : R.Reached (ms (i + 1)) := F.reached.earlier (F.run.started ip) (F.run.reaches ip (Nat.le_refl p))
+  have next : R.Reached (ms (i + 1)) := F.reached.earlier (F.run.started (Nat.le_of_lt ip)) (F.run.reaches (Nat.le_of_lt ip) (Nat.le_refl p))
   have ne : a.kind ≠ .read := fun read => by simp [Access.writes, read] at writes
-  obtain ⟨d, hd, over, _⟩ := (F.spares i gt lt ev he).changes a kind ne old.1
+  obtain ⟨_, _, spares⟩ := F.spares i gt lt
+  obtain ⟨d, hd, over, _⟩ := (spares ev he).changes a kind ne old.1
   obtain ⟨n, listed⟩ : ∃ n, (stepAccesses (ms i) (ms (i + 1)))[n]? = some (ev.strand, a) :=
     List.mem_iff_getElem?.mp (List.mem_filterMap.mpr ⟨ev, he, by rw [kind]⟩)
   obtain ⟨src, step⟩ := F.run.2 i ip
   obtain ⟨con, live, y, look, _⟩ := cause reach step listed
-  have under := F.under i gt (Nat.le_of_lt lt)
+  obtain ⟨_, _, under, _⟩ := (F.progress i gt (Nat.le_of_lt lt)).1
   obtain ⟨z, above, g, there, frames, _⟩ := under.stack
   by_cases mine : ev.strand = w.call.strand
   · rw [mine] at listed look
@@ -474,7 +611,7 @@ theorem CallTurns.beforeRow (F : CallTurns w prog r ms p j e) (i : Nat) (gt : j 
 callee's row in the store it began in. -/
 theorem CallTurns.keeps_outside (F : CallTurns w prog r ms p j e)
     {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P}
-    (running : RunningFrame R.code R.env (ms e) w.call.strand st f) (is : f.act = w.call.act)
+    (running : RunningFrame R.code R.env (ms e) w.call.strand st f)
     (step : stepBy R.code R.env (ms e) w.call.strand = some (ms (e + 1)))
     (ran : R.result (ms e) st f = .ok store evs ctl) :
     KeptOutside F.Kept F.Covered (ms (j + 1)).store store := by
@@ -483,7 +620,7 @@ theorem CallTurns.keeps_outside (F : CallTurns w prog r ms p j e)
   have here : R.Reached (ms e) :=
     F.reached.earlier reach (F.run.reaches (Nat.le_of_lt F.last) (Nat.le_refl p))
   obtain ⟨_, _, look, owes, mode, fs, frames⟩ := id running
-  have actor : st.actor = some w.call.act := (running_actor running).trans (congrArg some is)
+  have actor := running_actor running
   have bound := (FrameStep.inv_reaches reach (FrameStep.inv_start R.code)).bound
   refine row_outside (row := Code.rowAt R.code f.point f.act) (r := st.reach) ran bound kept ?_
   intro k a at_ writes old
@@ -494,11 +631,12 @@ theorem CallTurns.keeps_outside (F : CallTurns w prog r ms p j e)
     | access b v => cases same; rfl
     | refBind => cases same
   have run := allAgree_of_agreeing returnAgrees R (ms e) here
-  obtain ⟨d, hd, over, _⟩ := ((F.under e F.after (Nat.le_refl e)).row here run running ran mem
+  obtain ⟨_, _, last, _⟩ := (F.progress e F.after (Nat.le_refl e)).1
+  obtain ⟨d, hd, over, _⟩ := (last.row here run running ran mem
     (e := ⟨w.call.strand, ev.toEvKind, w.call.strand, false⟩) rfl).changes a kind
       (fun read => by simp [Access.writes, read] at writes) old.1
   refine F.write_covered F.after (Nat.le_refl e) ⟨listed, st, look, actor⟩ writes old.1 old.2.1 ⟨d, hd, over⟩
-    fun _ st' f' store' evs' ctl' running' _ ran' => ?_
+    fun _ st' f' store' evs' ctl' running' ran' => ?_
   obtain rfl := Option.some.inj (look.symm.trans running'.2.2.1)
   obtain ⟨_, _, _, _, _, fs', frames'⟩ := running'
   obtain ⟨rfl, _⟩ := List.cons.inj (frames.symm.trans frames')
