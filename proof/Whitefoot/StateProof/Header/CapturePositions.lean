@@ -126,4 +126,51 @@ theorem arrived_reading [DecidableEq T] {C P : Type} [Code C P] {d : RowDone C P
   subst name
   exact ⟨_, value, Int.natCast_nonneg _, rfl⟩
 
+/-- A successful read of a guarded count forces the guard to have
+selected its source. Both ways of finding the count therefore use
+the elements of the saved reference at this same valuation. -/
+theorem extent_reading {S : State σ} {u : SValuation} {ref x : String}
+    {base : RunBase} {es keys : List Place} (wf : S.WellFormed = true)
+    (lookup : S.extentOf ref = some x)
+    (held : contentIn (evalAll σ u S) ref = some (.range base es keys))
+    (present : (contentIn (evalAll σ u S) x).isSome = true) :
+    contentIndex (evalAll σ u S) x = some (Int.ofNat es.length) := by
+  unfold State.extentOf at lookup
+  dsimp only at lookup
+  split at lookup
+  · next n found =>
+    cases lookup
+    have member := List.mem_of_find?_eq_some found
+    have counts := List.find?_some found
+    split at counts
+    · next ts y guarded =>
+      obtain ⟨m, atY, direct⟩ := (Option.any_eq_true _ _).mp counts
+      obtain ⟨node, name⟩ := StateProof.node?_mem atY
+      have kind : m.kind = .val (.extent ref) := by
+        split at direct
+        · next r eq =>
+          have same : r = ref := beq_iff_eq.mp direct
+          rwa [same] at eq
+        · contradiction
+      obtain ⟨v, read⟩ := Option.isSome_iff_exists.mp present
+      have eval := StateProof.Growing.val_content wf member guarded read
+      have active : activeChoice u (evalAll σ u S) ts = true := by
+        cases choice : activeChoice u (evalAll σ u S) ts with
+        | false => simp [nodeContent, guarded, choice] at eval
+        | true => rfl
+      have source : contentIn (evalAll σ u S) y = some v := by
+        simpa [nodeContent, guarded, active] using eval
+      apply guarded_extent_reading wf member guarded active present
+      rw [← name]
+      exact saved_extent_reading wf node kind held (by rw [name, source]; rfl)
+    · contradiction
+  · obtain ⟨n, found, rfl⟩ := Option.map_eq_some_iff.mp lookup
+    have direct := List.find?_some found
+    refine saved_extent_reading wf (List.mem_of_find?_eq_some found) ?_ held present
+    split at direct
+    · next r eq =>
+      have same : r = ref := beq_iff_eq.mp direct
+      rwa [same] at eq
+    · contradiction
+
 end Kernel.ArrivalValues

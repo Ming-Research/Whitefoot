@@ -5,7 +5,7 @@ import Whitefoot.OwnProofs.CapturePrefix
 import Whitefoot.OwnProofs.CaptureTransport
 import Whitefoot.QueryReads
 import Whitefoot.SafetyProof.PrefixInduction
-import Whitefoot.StateProof.Header.CaptureAnswers
+import Whitefoot.StateProof.Header.CapturePositions
 import Whitefoot.WalkClosure
 
 /-! # Reading captured values at an arrival -/
