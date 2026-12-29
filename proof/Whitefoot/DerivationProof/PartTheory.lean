@@ -166,7 +166,11 @@ theorem Good.nonzero (h : Good c L s) {e : Affine} (he : Lit.ne e ∈ L) : s.app
 
 theorem scaled_sum {p q : Affine} (h : ∀ t, p.eval t + q.eval t = 1)
     (x : Atom → Int) (d : Int) : p.evalScaled x d + q.evalScaled x d = d := by
-  rw [scaled_eval, scaled_eval, Int.add_add_add_comm, ← Int.mul_add, h, h, Int.mul_one]
+  rw [scaled_eval, scaled_eval]
+  have hx := h x
+  have hz := congrArg (fun a => (d - 1) * a) (h (fun _ => 0))
+  dsimp only at hz
+  rw [Int.mul_add, Int.mul_one] at hz
   omega
 
 theorem Good.impossible (h : Good c L s) {e : Affine} (he : Lit.le e ∈ L)

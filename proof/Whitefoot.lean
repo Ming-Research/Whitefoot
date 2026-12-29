@@ -1160,6 +1160,7 @@ import Whitefoot.DerivationProof.Setwise
 import Whitefoot.DerivationProof.Compose
 import Whitefoot.DerivationProof.PartBounds
 import Whitefoot.DerivationProof.PartTheory
+import Whitefoot.DerivationProof.PartPairs
 import Whitefoot.DerivationProof.Parts
 import Whitefoot.DerivationProof.Evaluate
 import Whitefoot.ObligationProblem.TheoryProof
