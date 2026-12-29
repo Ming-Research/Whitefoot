@@ -67,6 +67,28 @@ def stirred : Prog :=
       "  let a = std::probe::stir(left: &x, into: &y);", "  let t = x;", "  let u = y;", exits "9_u8"])
     tys := owned ["x", "y", "a", "t", "u"] u8 }
 
+/-- Read the references of stir at its source point and compare the
+selected targets with the control. Swapping two byte references preserves
+the types but changes the written place. -/
+private def stirTargets (swap : Bool) : Option Bool := do
+  let l ← stirred.linked
+  (stirred.run l).findSome? fun m => (readyOf m).findSome? fun (s, f) => do
+    let .ok store _ (.host fn _ _ _ writes _) ← rowOf l m s f | none
+    guard (fn == "std::probe::stir")
+    let d ← stirred.declared l.src fn
+    let x := Place.binding f.act (binderName "x" [0])
+    let y := Place.binding f.act (binderName "y" [1])
+    guard (store.get? x == some (.owned (codeV 1)) && store.get? y == some (.owned (codeV 2)))
+    let places := if swap then [y, x] else [x, y]
+    let params : List (RootEntry stirred.setting.toRelSetting) :=
+      (d.ctx.params.zip places).map fun ((name, ty), q) => ⟨name, .binding f.act name, .ref q, ty⟩
+    let targets ← hostTargets? stirred.setting params d.ctx.written
+    return targets.map Prod.fst == writes && writes == [y] && hostWritesFit stirred.setting targets
+      (stirred.env.inputs.hostWrites f.origin (m.counts f.origin).hostCalls)
+
+#guard stirTargets false == some true
+#guard stirTargets true == some false
+
 /-- What is wrong of the facts on both sides of a host call, the third
 statement of `main`: it reads through `x` and writes through `y`. -/
 private def factProblems (p : Prog) : List String :=
@@ -262,6 +284,147 @@ private def windowPlace : Place := Place.binding ([], 0) (binderName "w" [0])
 #guard (placing 1).linked.any fun l => (definitionRuns l ((placing 1).run l) 1).any fun ((m, _, f), _) =>
   (storeGives (placing 1).setting "place_back" m.store (enteredWith (placing 1) l m f "place_back#1")).isSome
 
+/-! ## Actual entries and returns (#2176) -/
+
+private def placingVariable : Prog :=
+  { placing 1 with
+    text := FirstCaseCorners.textOf (mainOf ["  let w = slots_new::<u8, 1>();", "  let x = 7_u8;",
+      "  place_back(window: &w, value: x);", exits "3_u8"])
+    tys := owned ["w"] slots1 ++ owned ["x"] u8 }
+
+/-- The entry checks for the single-place references and owned arguments
+here. These signatures have no invariant requirements. Keep the reference
+check separate from the requirement, which itself reads the reference. -/
+private def entryChecks (p : Prog) (fn : String) (full ended : Bool) : Option (Bool × Bool × Bool) := do
+  let l ← p.linked
+  let d ← p.declared l.src fn
+  let [((m, s, f), (_, last, _))] := definitionRuns l (p.run l) 1 | none
+  let sig : EntrySig p.setting := {
+    fn, params := d.ctx.params.map fun (x, ty) => (x, ty, MT.isRef ty)
+    contract := d.contract, ctx := d.ctx }
+  guard (invariantPositions p.setting.toRelSetting sig.ctx).isEmpty
+  let store ← if full then m.store.put windowPlace (last.get? windowPlace) else some m.store
+  let trace := if ended then m.trace.push ⟨s, .scopeEnd [windowPlace.root], s, false⟩ else m.trace
+  let a := arrivalRead p.setting ValidityDigest.ofTrace referentBinding none s f { m with store, trace }
+  let frame := entryFrame p.setting sig a
+  let typed := sig.params.all fun (x, ty, ref) => (a.place x).any fun at_ => (store.get? at_).any fun v =>
+    typedHeld p.setting v ty && (if ref then
+      (a.place (referentName x)).any fun q => (p.setting.referent ty).any fun rt =>
+        captureTyped p.setting rt none store q v
+    else match v with | .owned _ => true | _ => false)
+  guard (typed && comparedApart p.setting sig store frame.roots)
+  let valid := sig.params.all fun (x, _, ref) => !ref || (a.place x).any fun q => p.setting.refValid a.history q.root
+  let requires := sig.contract.requires.all fun
+    | .rel r => evalRel p.setting.toRelSetting frame r == some true
+    | _ => false
+  return (valid, requires, s != [])
+
+#guard entryChecks placingVariable "place_back#1" false false == some (true, true, false)
+#guard entryChecks placingVariable "place_back#1" true false == some (true, false, false)
+#guard (entryChecks placingVariable "place_back#1" false true).any fun r => !r.1
+#guard entryChecks (metered "spawn " true) "shared_close#1" false false == some (true, true, true)
+
+/-- Check the five fields of PreservesRef on the actual event. -/
+private def eventFits (r : Root) (ts : List Place) (base : RefSupport) (e : Event) : Bool :=
+  match e.kind with
+  | .refBind q .. => decide (q ≠ r)
+  | .scopeEnd rs => rs.all fun x => decide (x ≠ r) && (ts ++ base.places).all fun q => decide (q.root ≠ x)
+  | .atomicEnd o => (ts ++ base.places).all fun q => decide (q.root ≠ .state o)
+  | .access a =>
+    (if a.kind ≠ .read then
+      (ts.all fun q => decide (machineRel.properPrefix a.place q = false)) &&
+      base.places.all fun q => decide (a.place.covers q = false)
+    else true) &&
+    (if a.kind = .consume ∧ a.updateTarget = false then ts.all fun q => decide (a.place.covers q = false)
+     else true)
+  | _ => true
+
+private theorem eventFits_sound {r : Root} {ts : List Place} {base : RefSupport} {e : Event}
+    (ok : eventFits r ts base e = true) : CallWrites.PreservesRef r ts base e := by
+  constructor
+  · intro q us b kind
+    simpa [eventFits, kind] using ok
+  · intro rs kind
+    simpa only [eventFits, kind, List.all_eq_true, Bool.and_eq_true, decide_eq_true_eq] using ok
+  · intro o kind
+    simpa only [eventFits, kind, List.all_eq_true, decide_eq_true_eq] using ok
+  · intro a kind writes
+    simp only [eventFits, kind, Bool.and_eq_true] at ok
+    simpa only [ite_eq_left writes, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] using ok.1
+  · intro a kind takes mark
+    simp only [eventFits, kind, Bool.and_eq_true] at ok
+    simpa only [ite_eq_left (And.intro takes mark), List.all_eq_true, decide_eq_true_eq] using ok.2
+
+private def eventsFit (t t' : History) (r : Root) (h : Held) : Bool :=
+  let added := t'.toList.drop t.size
+  decide (t' = t ++ added.toArray) && added.all (eventFits r (h.targets.getD []) h.support)
+
+theorem eventsFit_sound {t t' : History} {r : Root} {h : Held} (ok : eventsFit t t' r h = true) :
+    ParameterEvents t t' r h := by
+  simp only [eventsFit, Bool.and_eq_true, decide_eq_true_eq] at ok
+  obtain ⟨trace, all⟩ := ok
+  refine ⟨t'.toList.drop t.size, trace, ?_⟩
+  intro ts targets e he
+  rw [targets] at all
+  exact eventFits_sound (List.all_eq_true.mp all e he)
+
+/-- Compare each intermediate binding with the entry binding. The altered
+run executes a write of another reference in the definition's activation. -/
+private def keptReference (p : Prog) (i : Nat) (fn x : String) (rebind : Bool) : Option Bool := do
+  let l ← p.linked
+  let d ← p.declared l.src fn
+  let ms := p.run l
+  let [((m, s, f), (n, store, rs))] := definitionRuns l ms i | none
+  let (_, k) ← (readyOf n).find? fun (t, g) => t == s && g.act == f.act
+  let .ok _ events (.ret _) ← rowOf l n s k | none
+  let last := n.afterRow s store events
+  let r := Root.binding f.act x
+  let saved := Root.binding f.act (entryName x)
+  let h ← m.store.root? r
+  let .ref q _ := h | none
+  let ty ← d.ctx.params.lookup x
+  let rt ← p.setting.referent ty
+  guard (refValid m.trace r && refValid m.trace saved && captureTyped p.setting rt none m.store q h)
+  let kept := fun (t : History) (root : Root) =>
+    decide (lastBind t root = lastBind m.trace root) && refValid t root
+  if rebind then
+    let st ← m.strand? s
+    let row : Row SourcePt := .write (.binding f.act x) (.ref (.binding f.act "value")) (.finish (.goto f.point))
+    let .ok changed evs _ := execRow st.reach row m.store [] | none
+    let changedTrace := (m.afterRow s changed evs).trace
+    guard ((changedTrace.toList.drop m.trace.size).any fun e => match e.kind with
+      | .refBind root .. => root == r && !eventFits r [q] h.support e
+      | _ => false)
+    guard (!eventsFit m.trace changedTrace r h)
+    return kept changedTrace r
+  let inside := ms.filter fun a => a.strands.any fun st => st.frames.any fun g => g.act == f.act
+  guard ((inside.zip inside.tail).all fun (a, b) =>
+    eventsFit a.trace b.trace r h && eventsFit a.trace b.trace saved h)
+  guard (eventsFit n.trace last.trace saved h)
+  let frame := returnFrame p.setting (enteredWith p l m f fn)
+    ⟨d.contract.result, .binding f.act d.contract.result, .owned (packResults rs), d.resultTy⟩
+    m.store store (ValidityDigest.ofTrace last.trace)
+  let posts := d.contract.ensures.all fun e => match e.atResult d.contract.result with
+    | (.rel rel, none) => evalRel p.setting.toRelSetting frame rel == some true
+    | _ => false
+  return !inside.isEmpty && inside.all (fun a => kept a.trace r && kept a.trace saved) &&
+    refValid n.trace r && kept last.trace saved && captureTyped p.setting rt none store q h &&
+    !d.contract.ensures.isEmpty && posts
+
+#guard keptReference placingVariable 1 "place_back#1" "window" false == some true
+#guard keptReference placingVariable 1 "place_back#1" "window" true == some false
+
+private def inserting : Prog := {
+  what := "insert an empty byte key"
+  text := FirstCaseCorners.textOf (mainOf ["  let keys = key_set_new(capacity: 1_u64);",
+    "  let bytes = slots_new::<u8, 1>();", "  let i = key_set_insert(keys: &keys, key: &bytes[0_u64..0_u64]);",
+    exits "3_u8"])
+  picks := [("key_set_new", [], []), ("slots_new", [u8], [.lit 1]), ("key_set_insert", [], [])]
+  tys := owned ["bytes"] slots1 ++ owned ["keys"] (Ty.prelude "KeySet") ++ owned ["i"] (.int 64 false)
+  env := ends 0 3 }
+
+#guard keptReference inserting 2 "key_set_insert#2" "keys" false == some true
+
 /-- Whether each close `metered` makes hands back the state its object held
 (`ClosesHandBackState`): the value is that of the state of the object the
 handle names, in a machine of the definition's run in which no strand holds the
@@ -288,6 +451,31 @@ private def handsBack (p : Prog) (alter : Owned → Owned := id) (stand : Machin
 private def anotherState : Owned → Owned
   | .agg b tag _ => .agg b tag (Parts.ofList [some (.agg false 0 (Parts.ofList [some (codeV 6)]))])
   | v => v
+
+/-- Evaluate the routed invariant separately from the handback check.
+Changing the meter to six preserves its bound but changes the value.
+Ten violates the bound. None selects no clause. -/
+private def closeBound (marker : String) (alter : Owned → Owned) : Option (Bool × Bool) := do
+  let p := metered marker true
+  let l ← p.linked
+  let d ← p.declared l.src "shared_close#1"
+  let [((_, _, f), (n, store, rs))] := definitionRuns l (p.run l) 1 | none
+  let [e] := closedInvariants p.setting d.resultTy | none
+  let x := d.contract.result
+  let (.rel clause, some variant) := e.atResult x | none
+  let frame := returnFrame p.setting [] ⟨x, .binding f.act x, .owned (alter (packResults rs)), d.resultTy⟩
+    n.store store (ValidityDigest.ofTrace n.trace)
+  let selected ← evalRel p.setting.toRelSetting frame (.isV (.name x) false variant)
+  return (selected, !selected || evalRel p.setting.toRelSetting frame clause == some true)
+
+private def badMeter : Owned → Owned
+  | .agg b tag _ => .agg b tag (Parts.ofList [some (.agg false 0 (Parts.ofList [some (codeV 10)]))])
+  | v => v
+
+#guard ["", "spawn "].all fun marker => closeBound marker id == some (true, true)
+#guard ["", "spawn "].all fun marker => closeBound marker anotherState == some (true, true)
+#guard ["", "spawn "].all fun marker => closeBound marker badMeter == some (true, false)
+#guard ["", "spawn "].all fun marker => closeBound marker (fun _ => .agg false 0 .nil) == some (false, true)
 
 /-- The machine with every object held by every strand. -/
 private def allHeld (m : Machine SourcePt) : Machine SourcePt :=

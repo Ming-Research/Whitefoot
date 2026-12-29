@@ -26,18 +26,21 @@ def heldHandle : Owned := .agg false 0 (.full (.handle ([], 0)) .nil)
 
 /-- What the rows of a source are judged against: bodies of chapter 7 with
 the node of each point, the types' cells, the answers the bodies' questions
-get, and the value of each captured symbol at a frame. -/
-structure RowNodes where
-  cells : TypeCells String
-  prog : OwnProgram String
-  nodeOf : NodeMap SourcePt String
-  answers : Nat → Nat → Query String → Bool
+get, the value of each captured symbol at a frame, and a type that holds no
+handle. -/
+structure RowNodes (T : Type := String) where
+  cells : TypeCells T
+  prog : OwnProgram T
+  nodeOf : NodeMap SourcePt T
+  answers : Nat → Nat → Query T → Bool
   values : Machine SourcePt → Frame SourcePt → Valuation
+  plain : T
 
 /-- What the row of `code` at the frame of strand `st` fails of its node: the
 names of the checks, with the machine's own names the row accesses beside
 chapter 7's own temporary of an assignment. -/
-def rowDifferences (n : RowNodes) (code : SourceCodeK) (m : Machine SourcePt) (st : Strand SourcePt) :
+def rowDifferences {T : Type} [DecidableEq T] (n : RowNodes T) (code : SourceCodeK)
+    (m : Machine SourcePt) (st : Strand SourcePt) :
     List (String × List String) :=
   let prog := n.prog
   let nodeOf := n.nodeOf
@@ -57,7 +60,7 @@ def rowDifferences (n : RowNodes) (code : SourceCodeK) (m : Machine SourcePt) (s
           | .binding _ y => if machineName y && y != tempName "old" 0 then some y else none
           | _ => none).eraseDups
         let walk := match ctl with
-          | .create _ w _ _ _ => w heldHandle != releaseWalk n.cells "u64" heldHandle
+          | .create _ w _ _ _ => w heldHandle != releaseWalk n.cells n.plain heldHandle
           | _ => false
         let failed :=
           (if names.isEmpty then [] else [s!"machine names {names}"]) ++
@@ -79,14 +82,15 @@ def rowDifferences (n : RowNodes) (code : SourceCodeK) (m : Machine SourcePt) (s
 
 /-- The points of one execution of `code` whose rows fail a check, with the
 checks. -/
-def codeDifferences (n : RowNodes) (code : SourceCodeK) (env : Env) : List (String × List String) :=
+def codeDifferences {T : Type} [DecidableEq T] (n : RowNodes T) (code : SourceCodeK) (env : Env) :
+    List (String × List String) :=
   ((FirstCaseProbe.picked code env 2000 (Machine.start code)).flatMap fun m =>
     if m.ended.isSome then [] else m.strands.flatMap (rowDifferences n code m)).eraseDups
 
 /-- The points of the first case's code under `prm` that fail. -/
 def firstCaseDifferences (prm : RowParams) : List (String × List String) :=
   codeDifferences { cells := firstCaseCells, prog := firstCaseBodies, nodeOf := firstCaseNodeOf,
-                    answers := firstCaseNoFacts, values := fun _ _ => firstCaseValues }
+                    answers := firstCaseNoFacts, values := fun _ _ => firstCaseValues, plain := "u64" }
     { source := firstCaseSource, params := prm } firstCaseEnv
 
 -- The table's code of the first case realizes the bodies at each step.
