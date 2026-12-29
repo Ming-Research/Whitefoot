@@ -276,4 +276,16 @@ def replacement (removeHead : Bool) : Option Bool := do
 #guard replacement false == some true
 #guard replacement true == some false
 
+-- No candidate can explain an existing, nonempty run with an empty
+-- list of alternatives. An unknown alternative still requires a holder.
+def alternatives : Option (List Bool) := asked partCase.found fun l r _ =>
+  let a := Place.binding l.act (binderName "a" [0])
+  let removed := { l with store := l.store.setRoot (.binding l.act r) none }
+  let gone := { l with store := l.store.setRoot a.root none }
+  [holds l r [], holds l r [none], holds removed r [none],
+   holdsInstead l r [none] (.owned (u64V 0)), holdsInstead l r [] (.range a.run []),
+   holds gone r []]
+
+#guard alternatives == some [true, false, true, true, false, false]
+
 end FormedReferences
