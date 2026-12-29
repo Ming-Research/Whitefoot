@@ -147,11 +147,20 @@ theorem FieldsAt.interval {lo hi : String} {mode : RangeMode} (plain : t.project
   split at fit
   · have slots := (of_decide_eq_true fit).2.2
     apply FieldsAt.slot (idx := contentIndex memo) (parent := t.projection.bind (contentIn memo)) plain
-    have present := List.mem_map_of_mem (t.slotAt σ (contentIndex memo) (some base)
+    have present := List.mem_map_of_mem (f := t.slotAt σ (contentIndex memo) (some base)
       (t.projection.bind (contentIn memo)) (some ty)) member
     rw [slots] at present
     obtain ⟨k, _, eq⟩ := List.mem_map.mp present
     exact Option.isSome_iff_exists.mpr ⟨k, eq.symm⟩
   · cases fit
+
+theorem FieldsAt.run {l : HeaderLoc} (plain : t.projection = none)
+    (cap : t.capture = .saved l)
+    (atBase : v.place t.root = some base) (type : tyOf t.ver = some ty)
+    (fit : t.fits σ v memo tyOf (.range b es keys) = true) (member : p ∈ es) :
+    FieldsAt σ ty t.path base p := by
+  simp only [RefTarget.fits, cap, atBase, type] at fit
+  have atElement := List.all_eq_true.mp fit p member
+  exact FieldsAt.saved plain (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp atElement).1).1
 
 end Kernel.ReferentVersions
