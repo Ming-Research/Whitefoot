@@ -1,6 +1,7 @@
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallTesting
 import Whitefoot.OwnProofs.SuppliedWaiting
+import Whitefoot.TypeProof.Storage
 
 /-!
 # Waiting across linked library steps
@@ -13,6 +14,8 @@ though the frame at the continuation has no source node.
 namespace SuppliedWaiting
 
 open Kernel Kernel.Prelude Fixture CallForms SuppliedCallStates
+
+local instance : DecidableEq Ty := Ty.decEq
 
 /-- Every machine binding present on either side must agree. -/
 private def namesKept (s t : Store) (a : ActId) :=
