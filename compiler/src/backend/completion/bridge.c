@@ -5037,9 +5037,10 @@ enum wf_driver_reap_mode { WF_REAP_COMPLETIONS, WF_REAP_WITH_FILE_WORK };
  * back and forth do: the driver otherwise reaps its ring, publishes helper
  * completions and polls readiness only when it has nothing ready. */
 static void wf_driver_reap(wf_driver *driver, enum wf_driver_reap_mode mode) {
-    driver->runs_since_reap = 0u;
     (void)wf_driver_expire(driver);
     if (mode == WF_REAP_WITH_FILE_WORK) {
+        /* Count resumptions between opportunities to run queued file work. */
+        driver->runs_since_reap = 0u;
         (void)wf_bridge_progress();
     } else {
         (void)wf_bridge_ring_progress();
