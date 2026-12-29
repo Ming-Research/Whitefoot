@@ -241,24 +241,26 @@ def both : State cfg :=
 #guard !derived both (.rel (.isV (n "b") false "False"))
 
 /-- Two exits passed the comparison x < 5, the third bypassed it.
-Ask DER-1 about the tag alone under each selector equality. Asking to
-read x5 on the bypass would also require proving that it exists. -/
+Ask DER-1 about the tag alone with all other arms contradicted. Asking
+to read x5 on the bypass would also require proving that it exists. -/
 private def conditionalTruth (reverse : Bool) (input : Nat) : Bool :=
   let st := base [.rel (le (n "x") (lit 3))]
   let namesX := fun (f : Fact) => f.source == .type && f.stated.names.contains "x5"
   let guarded := (if reverse then [1, 0] else [0, 1]).flatMap fun i =>
     (st.facts.filter namesX).map fun f => { f with cond := [⟨"pick", i⟩] }
-  let st := { st with facts := guarded ++ st.facts.filter (!namesX ·), joins := [([], "pick", [0, 1, 2])] }
+  let excluded := ((List.range 3).erase input).map fun i =>
+    ({ id := s!"excluded {i}", cond := [⟨"pick", i⟩], source := .branch,
+       stated := .rel (lt (n "five") (n "five")) } : Fact)
+  let st := { st with facts := guarded ++ excluded ++ st.facts.filter (!namesX ·), joins := [([], "pick", [0, 1, 2])] }
   let goal := Stated.rel (.isV (n "x5") false "True")
   let E := ObligationProblem.envOf st [] [] st.facts [] false goal
-  match ObligationProblem.tookTr E ⟨"pick", input⟩,
-      ObligationProblem.relTr E {} (.isV (n "x5") false "True") with
-  | .ok took, .ok r =>
-    let p := E.problem st.facts [] goal (.rel r.lit) [took]
+  match ObligationProblem.relTr E { needs := true } (.isV (n "x5") false "True") with
+  | .ok r =>
+    let p := E.problem st.facts [] goal (.rel r.lit) r.facts
     guarded.length == 2 && !E.valued [] "x5" && (st.node? "x5").any E.opens &&
       decide p.WellFormed && !ObligationProblem.proves { p with goal := .rel r.lit.neg } &&
       (ObligationProblem.proves p == (input != 2))
-  | _, _ => false
+  | .error _ => false
 
 #guard conditionalTruth false 0
 #guard conditionalTruth false 1
