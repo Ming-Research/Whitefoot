@@ -1632,6 +1632,49 @@ theorem Ongoing.At.steps (at' : w.At m) (start : Reaches R.code R.env (Machine.s
     refine ⟨last, first ++ second, by rw [more, grows, Array.append_assoc]; simp, fun e he => ?_⟩
     exact (List.mem_append.mp he).elim (all e) (also e)
 
+/-- A replacement strictly increases the activation number. When the
+original frame runs again, every intervening step spared its entry copies,
+even if a nested call or another strand transferred. -/
+theorem Ongoing.At.steps_same (at' : w.At m) (start : Reaches R.code R.env (Machine.start R.code) m)
+    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m n) (reach : R.Reached n)
+    (goes : w.below = [] → n.ended = none)
+    (same : ∀ k le, (w.atNumber k le).At n → k = w.call.act.2) :
+    w.At n ∧ ∃ new : List Event, n.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Spares e := by
+  induction path with
+  | refl => exact ⟨at', [], by simp, fun _ he => by cases he⟩
+  | step m m' n src step deep rest ih =>
+    have here : R.Reached m := reach.earlier start (CallScope.reaches_of_above (.step _ _ _ src step deep rest))
+    have next : R.Reached m' := reach.earlier (start.tail step) (CallScope.reaches_of_above rest)
+    obtain ⟨k, le, now⟩ := at'.forward here (next.edge here.2.2.1 step) step deep
+    obtain ⟨j, hj, last⟩ := now.along (start.tail step) rest reach
+    change k ≤ j at hj
+    have eq := same j (Nat.le_trans le hj) last
+    have back : k = w.call.act.2 := Nat.le_antisymm (by rw [eq] at hj; exact hj) le
+    subst k
+    have one : ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Spares e := by
+      cases src with
+      | strand s =>
+        have byStep : stepBy R.code R.env m s = some m' := step
+        obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
+        obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
+        have run := allAgree_of_agreeing returnAgrees R m here
+        obtain ⟨new, grows, all⟩ :=
+          at'.events ⟨here, run.agree, found, byStep, run.share, run, next.edge here.2.2.1 byStep⟩ deep
+            fun empty => goes_before rest (goes empty)
+        exact ⟨new, grows, fun e he => (all e he).spares⟩
+      | host s =>
+        obtain ⟨_, new, grows, all⟩ := at'.production here step
+        exact ⟨new, grows, fun e he => (all e he).spares⟩
+      | terminate =>
+        obtain ⟨_, _, _, _, _, _, _, trace⟩ := stepAt_terminate step
+        refine ⟨[_], trace (ExitHistory.recording here), fun e he => ?_⟩
+        rw [List.mem_singleton.mp he]
+        constructor <;> intros <;> contradiction
+    obtain ⟨first, grows, all⟩ := one
+    obtain ⟨last, second, more, also⟩ := ih now (start.tail step) reach goes same
+    refine ⟨last, first ++ second, by rw [more, grows, Array.append_assoc]; simp, fun e he => ?_⟩
+    exact (List.mem_append.mp he).elim (all e) (also e)
+
 /-- The call a step makes, as `Ongoing` states it: its selected places are the
 ones it writes at (`CallScope.CallWritten`). -/
 def calling (R : Realized C P Ty) (m₀ : Machine P) (s : StrandId) (st₀ : Strand P) (g₀ : Frame P)

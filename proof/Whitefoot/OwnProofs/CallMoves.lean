@@ -382,8 +382,8 @@ theorem Ongoing.At.moves (at' : w.At m) (start : Reaches R.code R.env (Machine.s
 the call's written paths select. A place none of them lies strictly above holds
 a value after it, if it was present before. -/
 theorem Ongoing.At.last (at' : w.At n) (reach : R.Reached n) (history : R.AgreedRun n)
-    (run : RunningFrame R.code R.env n w.call.strand st f) {out : List Owned}
-    (res : R.result n st f = .ok store evs (.ret out)) (callee : f.act = w.call.act) (old : w.Old r) :
+    (run : RunningFrame R.code R.env n w.call.strand st f) {ctl : Control P}
+    (res : R.result n st f = .ok store evs ctl) (empty : ctl.pendingDest = []) (callee : f.act = w.call.act) (old : w.Old r) :
     Edits (Under w.chosen) r n.store store ∧
       ∀ q, q.root = r → Spared w.chosen q → w.Present n q → store.holds q = true := by
   have bound := (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)).bound
@@ -416,6 +416,7 @@ theorem Ongoing.At.last (at' : w.At n) (reach : R.Reached n) (history : R.Agreed
     cases mark : a.updateTarget with
     | true =>
       have dest := Dests.marked_dest acts.1.2 a (List.mem_filterMap.mpr ⟨_, mem, rfl⟩) mark
+      rw [empty] at dest
       cases dest
     | false => exact Nat.not_lt.mpr le (strict (takes none) mark)
   · exfalso

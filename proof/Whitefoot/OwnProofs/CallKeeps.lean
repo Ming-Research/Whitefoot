@@ -768,7 +768,7 @@ theorem Tracked.returned (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m) 
   have apart : ∀ x, r₀ ≠ .binding g.act x := fun x same => away x (by rw [← same]; exact fixed.old)
   -- The row leaves the binding.
   have rowRoot : store.root? r₀ = some v :=
-    (edits_none (t.during.last reach h.2.2.2.2.2.1 run res act fixed.old).1 fun p _ ⟨c, hc, over⟩ same =>
+    (edits_none (t.during.last reach h.2.2.2.2.2.1 run res rfl act fixed.old).1 fun p _ ⟨c, hc, over⟩ same =>
       fixed.free c hc ((ov_covers_iff.mp over).1.symm.trans same)).trans t.root
   have dropped : (store.dropActivation g.act).root? r₀ = some v :=
     (FrameStep.root?_drop_other store g.act apart).trans rowRoot

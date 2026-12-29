@@ -216,9 +216,9 @@ theorem Checked.written_apart {w : Ongoing R} {before : Store} {args : List (Str
 
 /-- The callee's last row leaves what each reference its row reaches selects of
 its parameter's type. -/
-private theorem last_fits {fn : Nat} {store : Store} {evs : List RowEvent} {out : List Owned} {b : Body Ty}
+private theorem last_fits {fn : Nat} {store : Store} {evs : List RowEvent} {ctl : Control P} {b : Body Ty}
     (reach : R.Reached n) (run : RunningFrame R.code R.env n s st f)
-    (res : R.result n st f = .ok store evs (.ret out)) (point : ∃ j, R.nodeOf f.point = some (fn, j))
+    (res : R.result n st f = .ok store evs ctl) (empty : ctl.pendingDest = []) (point : ∃ j, R.nodeOf f.point = some (fn, j))
     (body : R.prog[fn]? = some b) {y : String} {T : Ty}
     (param : (y, T, BindMode.ref) ∈ b.params) (inRow : b.inRow y = true) :
     selFitsExcept R.tc store [] T (rootSel store f.act (.refParam y)) = true := by
@@ -228,7 +228,9 @@ private theorem last_fits {fn : Nat} {store : Store} {evs : List RowEvent} {out 
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at'.point))
   obtain rfl := Option.some.inj (body.symm.trans at'.body)
   let d : RowDone C P Ty := SharesKept.contextOf reach (allAgree_of_agreeing returnAgrees R n reach) run stack res at'
-  have fits : entryTargetsFit R.tc store b f.act [] = true := rowEntryTargetsFit C P Ty d
+  have fits : entryTargetsFit R.tc store b f.act [] = true := by
+    rw [← empty]
+    exact rowEntryTargetsFit C P Ty d
   have one := List.all_eq_true.mp fits _ param
   simpa [inRow] using one
 
@@ -264,11 +266,11 @@ theorem occupied_of {tc : TypeCells Ty} {store : Store} {rt : Root → Option Ty
 
 /-- The frame of the activation's last row is at a point of its body. -/
 theorem Begun.point {w : Ongoing R} {before store : Store} {args : List (String × Held)} {evs : List RowEvent}
-    {ctl : Control P} (h : Begun w m₁ before args) (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n)
+    {ctl : Control P} (h : Begun w m₁ before args) (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n)
     (reach : R.Reached n) (run : RunningFrame R.code R.env n w.call.strand st f)
     (res : R.result n st f = .ok store evs ctl) (ours : f.act = w.call.act) :
     ∃ j, R.nodeOf f.point = some (w.call.fn, j) := by
-  obtain ⟨atEnd, _⟩ := h.under.through h.reached path reach run res
+  obtain ⟨atEnd, _⟩ := h.under.through_same h.reached path reach run res ours
   obtain ⟨above, g, shape, act, here, _⟩ := atEnd.parts run.2.2.1
   obtain ⟨others, frames⟩ := run.2.2.2.2.2
   have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some run.2.2.1)
@@ -297,9 +299,9 @@ theorem Begun.current {w : Ongoing R} {before : Store} {args : List (String × H
 over to the one its last row leaves, writes under the places the call's
 written paths select. A place none of them lies strictly above keeps a value. -/
 theorem Begun.edits_above {w : Ongoing R} {before store : Store} {args : List (String × Held)}
-    {evs : List RowEvent} {out : List Owned} (h : Begun w m₁ before args)
+    {evs : List RowEvent} {ctl : Control P} (h : Begun w m₁ before args)
     (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
-    (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
+    (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs ctl) (empty : ctl.pendingDest = [])
     (current : ∃ k le, (w.atNumber k le).At n ∧ f.act = (w.atNumber k le).call.act) {q : Place} (older : w.Old q.root) (there : before.holds q = true) :
     FrameStep.Edits (WritesUnder.Under w.chosen) q.root before store ∧
       (Spared w.chosen q → store.holds q = true) := by
@@ -324,7 +326,7 @@ theorem Begun.edits_above {w : Ongoing R} {before store : Store} {args : List (S
       rw [FrameStep.get?_of_root?_none held] at present
       cases present
   obtain ⟨_, edits, stay⟩ := h.under.moves h.reached.2.2.1 path reach (fun _ => run.2.1) older stands
-  obtain ⟨edits', stay'⟩ := atEnd.last reach (allAgree_of_agreeing returnAgrees R n reach) run res ours older
+  obtain ⟨edits', stay'⟩ := atEnd.last reach (allAgree_of_agreeing returnAgrees R n reach) run res empty ours older
   exact ⟨((FrameStep.Edits.same .refl same).trans edits).trans edits',
     fun spared => stay' q rfl spared (stay q rfl spared (.inl present))⟩
 
@@ -339,15 +341,15 @@ theorem Begun.edits {w : Ongoing R} {before store : Store} {args : List (String 
     FrameStep.Edits (WritesUnder.Under w.chosen) q.root before store ∧
       (Spared w.chosen q → store.holds q = true) := by
   obtain ⟨atEnd, _⟩ := h.under.through h.reached path reach run res
-  exact h.edits_above path.above reach run res ⟨_, Nat.le_refl _, atEnd, ours⟩ older there
+  exact h.edits_above path.above reach run res rfl ⟨_, Nat.le_refl _, atEnd, ours⟩ older there
 
 /-- Reconstruct the original reference from the original write selection.
 Only the written parameters need a separate typing proof at the end of
 the suffix. No binding of the initial frame is needed there. -/
 theorem Begun.fits_of_written {w : Ongoing R} {before store : Store} {args : List (String × Held)} {rt : Root → Option Ty}
-    {evs : List RowEvent} {out : List Owned} (h : Begun w m₁ before args) (checked : Checked w before args rt)
+    {evs : List RowEvent} {ctl : Control P} (h : Begun w m₁ before args) (checked : Checked w before args rt)
     (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
-    (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
+    (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs ctl) (empty : ctl.pendingDest = [])
     (current : ∃ k le, (w.atNumber k le).At n ∧ f.act = (w.atNumber k le).call.act) {x : String} {t : Ty} {v : Held} {ts : List Place}
     (param : (x, t, BindMode.ref) ∈ w.body.params) (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
     (ends : ∀ y T, (y, T, BindMode.ref) ∈ w.body.params → w.body.writesParam y = true → ∀ u,
@@ -390,7 +392,7 @@ theorem Begun.fits_of_written {w : Ongoing R} {before store : Store} {args : Lis
       rfl
     have spared : Spared w.chosen q :=
       fun c hc => protected_of_proper (targets c hc q hq)
-    obtain ⟨whole', stays⟩ := h.edits_above path reach run res current older present
+    obtain ⟨whole', stays⟩ := h.edits_above path reach run res empty current older present
     have holds := stays spared
     have holes : Holes R.tc rt w.chosen q.root
         (written m₁.store w.body w.call.act q.root) before store := by
@@ -443,15 +445,15 @@ theorem Begun.fits_of_written {w : Ongoing R} {before store : Store} {args : Lis
 
 /-- **What a reference an activation was passed selects is of its parameter's
 type**, as the activation begins and once its last row has run. -/
-theorem Begun.fits {w : Ongoing R} {before store : Store} {args : List (String × Held)} {rt : Root → Option Ty}
-    {evs : List RowEvent} {out : List Owned} (h : Begun w m₁ before args) (checked : Checked w before args rt)
-    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
-    (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
+theorem Begun.segment_fits {w : Ongoing R} {before store : Store} {args : List (String × Held)} {rt : Root → Option Ty}
+    {evs : List RowEvent} {ctl : Control P} (h : Begun w m₁ before args) (checked : Checked w before args rt)
+    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs ctl) (empty : ctl.pendingDest = [])
     (ours : f.act = w.call.act) {x : String} {t : Ty} {v : Held} {ts : List Place}
     (param : (x, t, BindMode.ref) ∈ w.body.params) (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
     (targets : ∀ c, w.chosen c → ∀ q ∈ ts, machineRel.properPrefix c q = false) :
     selFitsExcept R.tc before [] t v.sel? = true ∧ selFitsExcept R.tc store [] t v.sel? = true := by
-  obtain ⟨atEnd, events, trace, spares⟩ := h.under.through h.reached path reach run res
+  obtain ⟨atEnd, events, trace, spares⟩ := h.under.through_same h.reached path reach run res ours
   -- What the references of written parameters select fits at the end.
   have ends : ∀ y T, (y, T, BindMode.ref) ∈ w.body.params → w.body.writesParam y = true → ∀ u,
       (entryName y, u) ∈ args → selFitsExcept R.tc store [] T u.sel? = true := by
@@ -466,12 +468,23 @@ theorem Begun.fits {w : Ongoing R} {before store : Store} {args : List (String �
       rw [trace, ours]
       exact Ongoing.bound_through (w := w) (.inr ⟨y, rfl⟩) events bound spares
     refine entry_selection (ExitHistory.recordedAfter reach run res) still hu ?_
-    refine last_fits reach run res (h.point path reach run res ours) h.under.body mem ?_
+    refine last_fits reach run res empty (h.point path reach run res ours) h.under.body mem ?_
     obtain ⟨f', inRow, eq⟩ := List.any_eq_true.mp writes
     simp only [Bool.and_eq_true] at eq
     exact List.any_eq_true.mpr ⟨f', inRow, eq.1⟩
-  exact h.fits_of_written checked path.above reach run res ⟨_, Nat.le_refl _, atEnd, ours⟩
+  exact h.fits_of_written checked path reach run res empty ⟨_, Nat.le_refl _, atEnd, ours⟩
     param passed ht ends targets
+
+/-- Specialization to an ordinary return. -/
+theorem Begun.fits {w : Ongoing R} {before store : Store} {args : List (String × Held)} {rt : Root → Option Ty}
+    {evs : List RowEvent} {out : List Owned} (h : Begun w m₁ before args) (checked : Checked w before args rt)
+    (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
+    (ours : f.act = w.call.act) {x : String} {t : Ty} {v : Held} {ts : List Place}
+    (param : (x, t, BindMode.ref) ∈ w.body.params) (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
+    (targets : ∀ c, w.chosen c → ∀ q ∈ ts, machineRel.properPrefix c q = false) :
+    selFitsExcept R.tc before [] t v.sel? = true ∧ selFitsExcept R.tc store [] t v.sel? = true := by
+  exact h.segment_fits checked path.above reach run res rfl ours param passed ht targets
 
 /-- **What a reference parameter was passed is valid when the activation
 returns**, and a place it names holds a value as the activation begins and at

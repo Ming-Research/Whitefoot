@@ -130,6 +130,32 @@ theorem Ongoing.At.through {w : Ongoing R} {store : Store} {evs : List RowEvent}
   · obtain ⟨ev, mem, kind⟩ := rows e he
     exact atEnd.row reach (allAgree_of_agreeing returnAgrees R n reach) run res mem kind
 
+/-- Entry copies survive up to the row that returns or replaces their
+activation, independently of transfers elsewhere. -/
+theorem Ongoing.At.through_same {w : Ongoing R} {store : Store} {evs : List RowEvent} {ctl : Control P} (at₁ : w.At m₁)
+    (after : R.Reached m₁) (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs ctl)
+    (ours : f.act = w.call.act) :
+    w.At n ∧ ∃ events : List Event, (n.afterRow w.call.strand store evs).trace = m₁.trace ++ events.toArray ∧
+      ∀ e ∈ events, w.Spares e := by
+  have same : ∀ k le, (w.atNumber k le).At n → k = w.call.act.2 := by
+    intro k le here
+    obtain ⟨above, g, shape, act, _⟩ := here.parts run.2.2.1
+    obtain ⟨others, frames⟩ := run.2.2.2.2.2
+    have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some run.2.2.1)
+    rw [frames] at shape order
+    have upper := (front_order shape order).2.2.1
+    rw [act, ours] at upper
+    exact Nat.le_antisymm upper le
+  obtain ⟨atEnd, new, grows, spares⟩ := at₁.steps_same after.2.2.1 path reach (fun _ => run.2.1) same
+  obtain ⟨more, longer, rows⟩ :=
+    ExitSeparate.afterRow_new n w.call.strand store evs (ExitHistory.recording reach)
+  refine ⟨atEnd, new ++ more, by rw [longer, grows, Array.append_assoc]; simp, fun e he => ?_⟩
+  rcases List.mem_append.mp he with he | he
+  · exact spares e he
+  · obtain ⟨ev, mem, kind⟩ := rows e he
+    exact atEnd.row reach (allAgree_of_agreeing returnAgrees R n reach) run res mem kind
+
 /-- An activation that has begun at `m₁` and runs its first row: one a call
 makes, or the one the program starts with. The machine's store is `before`
 with the arguments bound, and each reference among them is valid. -/

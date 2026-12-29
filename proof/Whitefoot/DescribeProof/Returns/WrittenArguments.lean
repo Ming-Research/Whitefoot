@@ -128,7 +128,7 @@ theorem written_passed (h : DescribePremises w permits src env start received)
   have written : cb.writesParam e₉.root = true := by
     obtain ⟨_, begun, _⟩ := CallWrites.call_checked_with_destinations from_ owned₁ pending mode stack row.row at_ caller atNode
       last called callee
-    obtain ⟨i, inside⟩ := begun.point path ownedₙ runₙ resₙ began
+    obtain ⟨i, inside⟩ := begun.point path.above ownedₙ runₙ resₙ began
     obtain ⟨_, _, _, _, _, _, place⟩ := SharesKept.at_of ownedₙ runₙ resₙ
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (inside.symm.trans place.point))
     obtain rfl := Option.some.inj (callee.symm.trans place.body)
