@@ -255,10 +255,8 @@ open Kernel Fixture OverlapStatesProbe
 
 local instance : DecidableEq Ty := Ty.decEq
 
--- Read the offset and its base from the actual assignment of the iteration.
-def inspect : Except String Unit := do
-  let some (_, source, _) := referencePrograms.find? (·.1 == "through an iteration's copy") |
-    throw "missing program"
+-- Read the offset and its base from the event that uses them.
+def inspect (source : String) (pos : SPos) (expected : List Int) : Except String Unit := do
   let some tree := DeclaredPlaces.treeOf source | throw "missing tree"
   let S := subject tree
   let some inp := ReadBodies.Fixtures.inputsFrom (Modules.Fixtures.Forms.headText ++
@@ -269,13 +267,15 @@ def inspect : Except String Unit := do
   for m in ms do
     let some st := m.strand? [] | continue
     let f :: _ := st.frames | continue
-    if f.point.pos != [2, 0, 1] || f.point.phase != 0 then continue
+    if f.point.pos != pos || f.point.phase != 0 then continue
     let some w := f.point.inside | throw "no member"
+    unless w.region == pos.dropLast && S.code.iteration w do throw s!"wrong member {w.region}"
     let some (fn, j) := S.code.nodeOf bodies f.point | throw "no node"
     let some b := bodies.prog[fn]? | throw "no function"
     let some node := b.nodes[j]? | throw "no assignment node"
-    let some (.assign p _) := node.evs.head? | throw "first event is not an assignment"
-    let [.deref, .index _ i] := p.steps | throw "wrong assignment path"
+    let some event := node.evs.head? | throw "missing event"
+    let some p := event.places.find? (·.steps.length == 2) | throw "missing index"
+    let [.deref, .index _ i] := p.steps | throw "wrong index path"
     let some x := b.syms.lookup i | throw "no offset name"
     let some (.owned (.int 64 false n)) := m.store.get? (Place.binding f.act x) | throw "missing i"
     let q := Query.ltLen i { p with steps := [.deref] }
@@ -284,14 +284,19 @@ def inspect : Except String Unit := do
     let own := q.holds inp.tc val m.store f.act
     let viewed := q.holds inp.tc val (m.asStatements S.code).store f.readAct
     let answer := prOfStates srcDerives noHeads bodies.prog
-      (fun _ _ => S.state (SPt.of f.point)) fn j q
+      (fun a k => if (a, k) == (fn, j) then S.state (SPt.of f.point) else none) fn j q
     unless w.base == f.readAct && f.act != f.readAct && !i.keyed && answer && !raw && own && viewed do
       throw s!"iteration {n}, derived {answer}, raw {raw}, own {own}, viewed {viewed}"
     seen := seen ++ [n]
-  unless seen == [0, 1, 2] && noneTaken ms && (ms.getLast?.bind (·.ended)).isSome do
+  unless seen == expected && noneTaken ms && (ms.getLast?.bind (·.ended)).isSome do
     throw s!"incomplete run, found {seen}"
 
 #eval show IO Unit from do
-  if let .error why := inspect then throw (IO.userError why)
+  let some (_, source, _) := referencePrograms.find? (·.1 == "through an iteration's copy") |
+    throw (IO.userError "missing program")
+  if let .error why := inspect source [2, 0, 1] [0, 1, 2] then throw (IO.userError why)
+  let nested := text [] [DerivedSites.array "a" 2, "  let r = &a;", "  for (i in 0_u64..2_u64) {",
+    "    let q = r;", "    for (j in 0_u64..2_u64) {", "      let x = q^[j];", "    }", "  }"]
+  if let .error why := inspect nested [2, 0, 1, 0, 0] [0, 1, 0, 1] then throw (IO.userError s!"nested {why}")
 
 end LoopSelection
