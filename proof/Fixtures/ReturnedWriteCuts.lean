@@ -38,6 +38,7 @@ example : EveryRun fun R src s id fn row _ _ history =>
 
 #print axioms Kernel.ReferentVersions.return_shapes
 #print axioms Kernel.ReferentVersions.returned_field_cut
+#print axioms Kernel.ReferentVersions.RowStart.field_or_measure
 #print axioms Kernel.ReferentVersions.RowStart.written_path
 #print axioms Kernel.ReferentVersions.RowStart.projected_path
 #print axioms Kernel.ReferentVersions.RowStart.returned_path

@@ -91,11 +91,12 @@ private theorem ReturnShapes.child {a b : Owned} (H : ReturnShapes w y s (i :: q
     have facts := H.above (i :: p) more (fun eq => ne (List.cons.inj eq).2)
     have down : shapeAt s (i :: p) = shapeAt (s.bind (·.at? [i])) p :=
       congrArg (Option.map Owned.shape) (CallWrites.at_append s [i] p)
-    simp only [down, shapeAt_some, under, left, right, Option.bind_some] at facts
+    rw [down, shapeAt_some w, shapeAt_some y, under w p, under y p, left, right,
+      Option.bind_some, Option.bind_some] at facts
     exact facts
   · intro eq
     apply H.differs
-    rw [under, under, left, right, Option.bind_some, Option.bind_some, eq]
+    rw [under w q, under y q, left, right, Option.bind_some, Option.bind_some, eq]
 
 private theorem single_step {step : SStep} (laws : StateLaws σ) (typed : σ.typed w ty = true)
     (room : i < w.partCount)
@@ -160,7 +161,7 @@ private theorem CutAt.walks {o : ObservationPath} {steps : List RowStep} {base :
         refine extend_walks (i := i) (q := steps.map RowStep.part) (el := el)
           laws shapes old new (.payload v f) ?_ ?_
         · intro a tagEq
-          simp only [Writes.stepAt, Option.bind_some, ObservationStep.part, variants, atField, tagEq, active, if_true]
+          simp only [Writes.stepAt, Option.bind_some, ObservationStep.part, variants, atField, tagEq, active, ite_true]
         · intro a b H ta tb
           exact ih (fun k h => fields k (List.mem_cons_of_mem _ h)) mem H ta tb
       · cases mem
@@ -189,5 +190,53 @@ theorem returned_field_cut {o : ObservationPath} {part : ObservedPart}
   obtain ⟨path, el, left, right⟩ := cut.walks laws fields mem terminal shapes
     (first w rfl) (Bool.and_eq_true_iff.mp last).2
   exact (returned_cut_at laws value mode member write param rfl ⟨y, actual, last⟩ actual left right).1
+
+/-- The remaining case is an actual difference below a declaration
+naming a measure. The declaration is kept even in this case. -/
+theorem RowStart.field_or_measure {st : State σ} {info : CallInfo σ} {v : SValuation}
+    {a b : ArrivalAt σ} {r old : String} {d : FormalReads} {z : Place} {keys : List Place}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {α : Type} {body : Body α} {act : ActId} {known : List (String × FormalReads)}
+    {alive : String → Prop}
+    (S : RowStart known body act st a) (laws : StateLaws σ)
+    (selected : RowsSelected σ st body.row) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+    (formal : st.formal? r = some d) (cap : a.capture d = some (.ref z keys))
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (mode : d.mode.isSome = false) (ver : contentValue (evalAll σ v st) old = some w)
+    (value : ValueAt σ body.row alive a.store r d ty (.ref z keys) (some w))
+    (there : ReferentThere σ b.store ty (.ref z keys))
+    (actual : captureContents b.store (.ref z keys) = some y)
+    (path : PathAt st info v a.store r q)
+    (first : ∀ x, PathAt st info v a.store r x → x <+: q → x = q)
+    (diff : w.at? q ≠ y.at? q) :
+    (∃ cut, TypedCut σ body.row d ty (.ref z keys) w b.store cut ∧ cut <+: q) ∨
+    ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧ e.path.below <+: q ∧
+      ∃ i, RowStep.measure i ∈ e.path.steps := by
+  have rooted := call_rooted formed
+  obtain ⟨c, capture, fixed⟩ := root_capture laws cover rooted ret.1 (mem_of_lookup _ root)
+  have same := Option.some.inj ((fixed d formal).symm.trans cap)
+  subst c
+  have original := path
+  obtain ⟨entry, listed, t, ps, one, places, eq, p, member, atPath⟩ := path
+  have writes := (returned_of (u := v) rfl rfl rfl ret).attributed entry listed t ps one places p member
+  rw [eq] at writes
+  obtain ⟨region, inRow, _, part, target, mem, terminal, physical, above⟩ :=
+    attributed_part formal cap root type writes
+  obtain ⟨e, he, write, param, cut⟩ :=
+    (S.rows laws selected cover rooted).2 r d old ty _ formal root type cap region inRow
+  let eval := frozenIndex st a.entry (a.inputs d) d
+  let offset := fun x => eval (.name x)
+  have staticCut : CutAt σ ty (region.reached.region eval) e.path.steps := cut
+  have observed : part ∈ observePath σ offset (region.reached.region eval) [] ty (ownedAt a.store z) false := mem
+  rw [physical_placeOf] at physical
+  have pre : e.path.below <+: part.path := staticCut.under observed terminal
+  have prefixPath := pre.trans (placeOf_order capture.apart physical (capture.path entry.1 p q atPath) above)
+  by_cases measured : ∃ i, RowStep.measure i ∈ e.path.steps
+  · exact Or.inr ⟨e, he, write, param, prefixPath, measured⟩
+  have shorter := return_shapes laws formed cover ret capture
+    (Option.bind_eq_some_iff.mpr ⟨old, root, ver⟩) actual original first prefixPath diff
+  exact Or.inl ⟨_, returned_field_cut laws value mode he write param staticCut
+    (fun i hi => measured ⟨i, hi⟩) observed terminal there actual shorter, prefixPath⟩
 
 end Kernel.ReferentVersions
