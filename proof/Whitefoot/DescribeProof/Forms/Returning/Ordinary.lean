@@ -19,7 +19,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {st0 : State (R.setting src)} {inputs : SValuation → Prop}
   {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
 
-theorem Here.ordinary_step (h : Here R src m prior s f strand fn s0 st0 inputs)
+theorem Here.returning_statement (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (ex : Execution (R.started src start received) env (m :: prior))
@@ -76,7 +76,7 @@ theorem Here.single_step (h : Here R src m prior s f strand fn s0 st0 inputs)
     (values : ∀ e ∈ s0.stmt.kids.filter (·.prod == "expr"), borrowedOutright e = none)
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
   have original := read.kind.symm.trans kind
-  refine h.ordinary_step premises free ex expressions writes read statement phase (.inl rfl)
+  refine h.returning_statement premises free ex expressions writes read statement phase (.inl rfl)
     (.inl original) jumps fun _ ret row begun => one_takes ret row kind one ?_ call declared ?_
       (values e (by rw [← (read.whole phase).1, one]; exact List.mem_singleton.2 rfl)) begun
   · obtain ⟨same, eq⟩ := read.whole phase

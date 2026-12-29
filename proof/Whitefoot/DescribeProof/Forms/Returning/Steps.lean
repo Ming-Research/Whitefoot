@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Forms.Returning.CallReturn
+import Whitefoot.DescribeProof.Forms.Returning.CallOutcome
 import Whitefoot.DescribeProof.Forms.Returning.CallRows
 import Whitefoot.DescribeProof.Forms.Returning.DirectOutcome
 import Whitefoot.DescribeProof.Forms.Returning.Group
@@ -13,10 +13,9 @@ import Whitefoot.DescribeProof.Forms.Returning.Waiting
 /-!
 # The rows of the returning group take their steps (#2124)
 
-`returning_takes` splits the points of the group by `returning_row` and
-`returning_phase`, and gives each the step theorem of its form. `RowsLeft`
-names the rows whose steps are proved apart from this split: an expression
-that calls, a row after a part has moved, and the items of a returned list.
+`returning_forms_reach_edges` splits the points of the group by `returning_row` and
+`returning_phase`, and gives each the step theorem of its form. Calls use the current
+description for argument stops and earlier histories for completed items.
 -/
 
 namespace Kernel.FormsProof
@@ -25,21 +24,6 @@ open DescribeProof DescribeProof.Formed
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-
-variable (R src env start received m prior) in
-/-- The rows of the group at one machine that `returning_takes` leaves.
-
-- `propagation`: a propagation at phase 0 or after a part move calls and stops.
-- `items`: what the calls of a list that enter no body leave in its slots
-  (`ListCallsFill`). -/
-structure RowsLeft : Prop where
-  propagation : ∀ {s f strand fn s0 st0 inputs e},
-    Here R src m prior s f strand fn s0 st0 inputs → f.point.phase ≠ 5 →
-    propagated? (RootTypes.rowStmt fn f.point.pos s0) = some e →
-    PassesCall (R.symbolic src) (SPt.of f.point) →
-    ∀ why, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .stuck why →
-      stuckOwner why = some .operations → R.SiteReached src
-  items : ∀ m prior, DescribedSoFar (R := R) src env start received m prior → ListCallFills R src env start m prior
 
 theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn}
     {s0 : Tree} {st0 : State (R.setting src)} {inputs : SValuation → Prop}
@@ -51,7 +35,8 @@ theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand
     (parts : ∀ n earlier, DescribedSoFar (R := R) src env start received n earlier →
       OthersKeep R src env n earlier ∧ ExpressionsTake R src env start n earlier ∧ WritesTake R src env start n earlier)
     (H : CallTaken.Known w permits src env start received m prior)
-    (left : RowsLeft R src env start received m prior)
+    (items : ∀ n earlier, DescribedSoFar (R := R) src env start received n earlier →
+      ListCallFills R src env start n earlier)
     (group : pointGroup (R.params src) (R.stateParams src) (R.source src) f.point = .returning)
     (jumps : PlainJump R src m f strand) : ReturningStep R src m prior s f strand fn st0 inputs := by
   have ex := so.execution
@@ -83,7 +68,7 @@ theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand
         · exact h.direct_outcome premises free ex expressions writes read statement zero (first zero) opening passed
             plain.1 plain.2 others jumps
         · exact h.first_call premises.accepts premises.reads read statement zero opening (.inr passed) plain
-            (left.propagation h (by rw [zero]; decide) (e := e) (by rw [statement]; exact passed))
+            (h.propagation_stops H now (by rw [zero]; decide) (e := e) (by rw [statement]; exact passed))
     · exact h.late_step premises free ex expressions writes read (.inl four) jumps
     · exact h.late_step premises free ex expressions writes read (.inr (.inl nine)) jumps
     · exact h.late_step premises free ex expressions writes read (.inr (.inr fourteen)) jumps
@@ -93,7 +78,7 @@ theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand
         rw [h.named] at here
         exact here
       exact h.listed_step premises free so now expressions writes read statement packing rfl
-        (ListStage.arrivals_of_items premises covered free parts known h.stands ret rfl left.items) jumps
+        (ListStage.arrivals_of_items premises covered free parts known h.stands ret rfl items) jumps
     · exact h.past_step premises read joined kind jumps
     · exact h.resumed_step premises free ex others expressions writes read statement one kind jumps
   · refine h.first_list premises expressions (reached_plain premises free (newest_reached ex)) stage first simple H now
@@ -128,22 +113,33 @@ theorem Here.returning_step {s : StrandId} {f : Frame SourcePt} {strand : Strand
       · exact h.second_outcome premises free ex others expressions writes none_ moves at_ opening' passed plain.1
           plain.2 jumps
       · exact h.second_call premises.accepts premises.reads none_ moves at_ opening' (.inr passed) plain
-          (left.propagation h (by rw [at_]; decide) (e := e) (by rw [RootTypes.rowStmt_some moves]; exact passed))
+          (h.propagation_stops H now (by rw [at_]; decide) (e := e) (by rw [RootTypes.rowStmt_some moves]; exact passed))
 
-/-- The group takes the acts of its edges once `RowsLeft` holds. -/
-theorem returning_takes (premises : DescribePremises w permits src env start received) (covered : StepStaysCovered)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (so : DescribedSoFar (R := R) src env start received m prior)
-    (parts : ∀ n earlier, DescribedSoFar (R := R) src env start received n earlier →
-      OthersKeep R src env n earlier ∧ ExpressionsTake R src env start n earlier ∧ WritesTake R src env start n earlier)
-    (H : CallTaken.Known w permits src env start received m prior)
-    (left : R.Described src env start (m :: prior) → RowsLeft R src env start received m prior) :
-    GroupTakesEdges .returning R src env start m prior := by
-  obtain ⟨others, _, writes⟩ := parts m prior so
-  refine returning_group premises free (newest_reached so.execution) others writes ?_
+/-- The remaining walk premises and the non-body list step are supplied
+by the common composition and the in-place call proof. -/
+theorem returning_forms_reach_edges (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+    (fills : ListCallsFill) : ReturningFormsReachEdges := by
+  intro covered formed typed ways references referents known alike keys writes expressions others R w permits
+    src env start received premises free m prior so
+  have H := CallTaken.Known.of_walks places forms entries covered formed typed ways references referents known alike
+    keys writes others premises free so
+  have items := fills covered formed typed ways references referents alike keys writes expressions others
+    R w permits src env start received premises free
+  have parts : ∀ n earlier, DescribedSoFar (R := R) src env start received n earlier →
+      OthersKeep R src env n earlier ∧ ExpressionsTake R src env start n earlier ∧ WritesTake R src env start n earlier :=
+    fun n earlier history =>
+      ⟨others covered formed R w permits src env start received premises free n earlier history,
+       expressions covered formed typed ways references referents known alike keys writes others R w permits
+         src env start received premises free n earlier history,
+       writes R w permits src env start received premises free n earlier history⟩
+  obtain ⟨kept, _, written⟩ := parts m prior so
+  refine returning_group premises free (newest_reached so.execution) kept written ?_
   intro now s f ready inSource group strand at_ jumps
-  obtain ⟨strand', fn, s0, st0, inputs, h⟩ := here_of (premises.runsAt free (newest_reached so.execution)) covered now ready inSource
+  obtain ⟨strand', fn, s0, st0, inputs, h⟩ :=
+    here_of (premises.runsAt free (newest_reached so.execution)) covered now ready inSource
   obtain rfl := Option.some.inj (at_.symm.trans h.at_)
-  exact ⟨fn, s0, st0, inputs, h, h.returning_step premises covered free so now parts H (left now) group jumps⟩
+  exact ⟨fn, s0, st0, inputs, h, h.returning_step premises covered free so now parts H items group jumps⟩
+
+#print axioms returning_forms_reach_edges
 
 end Kernel.FormsProof

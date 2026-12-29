@@ -35,7 +35,7 @@ theorem Here.several_step (h : Here R src m prior s f strand fn s0 st0 inputs)
   have owned := h.stored_results premises free (newest_reached ex)
   obtain ⟨same, eq⟩ := read.whole phase
   have exprs : s0.stmt.kids.filter (·.prod == "expr") = es := by rw [← same, listed]
-  refine h.ordinary_step premises free ex expressions writes read statement phase (.inl rfl)
+  refine h.returning_statement premises free ex expressions writes read statement phase (.inl rfl)
     (.inl original) jumps fun _ ret row begun => several_takes ret row kind listed
       (fun e is => many (by rw [is]; rfl)) ?_ (fun e mem => values e (by rw [exprs]; exact mem)) ?_ owned begun
   · intro e mem
@@ -84,7 +84,7 @@ theorem Here.listed_step (h : Here R src m prior s f strand fn s0 st0 inputs)
   rw [statement, exprs] at same
   have plain := reached_plain premises free (newest_reached ex)
   have owned := h.stored_results premises free (newest_reached ex)
-  refine h.ordinary_step premises free ex expressions writes read statement phase (.inr (.inr rfl))
+  refine h.returning_statement premises free ex expressions writes read statement phase (.inr (.inr rfl))
     (.inl original) jumps fun _ ret row begun => listed_takes ret row kind rfl
       (fun e is => many (by rw [← same, is]; rfl)) ?_
       (fun i => return_slot_free premises plain (list_reserved i)) (h.list_off premises)

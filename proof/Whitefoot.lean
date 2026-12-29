@@ -1877,6 +1877,7 @@ import Whitefoot.DescribeProof.Forms.Returning.Slots
 import Whitefoot.DescribeProof.Forms.Returning.Direct
 import Whitefoot.DescribeProof.Forms.Returning.HeldLeave
 import Whitefoot.DescribeProof.Forms.Returning.Suffix
+import Whitefoot.DescribeProof.Forms.Returning.TypedOperation
 import Whitefoot.DescribeProof.Forms.Returning.Single
 import Whitefoot.DescribeProof.Forms.Returning.Packing
 import Whitefoot.DescribeProof.Forms.Returning.Several
@@ -1930,6 +1931,7 @@ import Whitefoot.DescribeProof.Forms.Returning.SpentValues
 import Whitefoot.DescribeProof.Forms.Returning.ArgumentSlots
 import Whitefoot.DescribeProof.Forms.Returning.SecondOutcome
 import Whitefoot.DescribeProof.Forms.Returning.CallReturn
+import Whitefoot.DescribeProof.Forms.Returning.CallOutcome
 import Whitefoot.DescribeProof.Forms.Returning.CallRows
 import Whitefoot.DescribeProof.Forms.Returning.Steps
 import Whitefoot.DescribeProof.Forms.Scopes
