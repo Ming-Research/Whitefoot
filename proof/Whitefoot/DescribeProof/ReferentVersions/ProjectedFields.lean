@@ -108,7 +108,7 @@ private theorem number_map {src : RangeSource} {cap : Option Held} {refTy rootTy
         cases Option.some.inj result
         rfl
       · cases saved
-    | _ => exact nomatch (show (none : Option EntriesWord) = some w from saved)
+    | _ => exact nomatch (show (none : Option EntriesWord) = some word from saved)
   · obtain ⟨a, _, found⟩ := Option.bind_eq_some_iff.mp found
     obtain ⟨_, check, found⟩ := Option.bind_eq_some_iff.mp found
     obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found

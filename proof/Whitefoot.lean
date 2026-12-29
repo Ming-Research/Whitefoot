@@ -2099,6 +2099,7 @@ import Whitefoot.DescribeProof.MeasureReturns
 import Whitefoot.DescribeProof.MeasureCallInputs
 import Whitefoot.DescribeProof.ReferentVersions.SourceRows
 import Whitefoot.DescribeProof.ReferentVersions.FrameRows
+import Whitefoot.DescribeProof.ReferentVersions.OperandSelection
 import Whitefoot.DescribeProof.ReferentVersions.ProjectedFields
 import Whitefoot.DescribeProof.ReferentVersions.ProjectedHeader
 import Whitefoot.DescribeProof.ReferentVersions.HeaderStart
