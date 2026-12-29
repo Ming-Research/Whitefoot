@@ -111,8 +111,8 @@ Whitefoot's extra merge preconditions:
    against the exact revision being merged. The specification's bytes are its
    identity, the released archives are immutable, and git is the history.
 6. When the merge changes the specification, `proof/`, the conformance
-   cases or `tests/programs/bound_context_block_end.wf`, whose bytes the Lean
-   model states, `proof.yml` passes on the exact revision being merged.
+   cases, or either program whose bytes the Lean model states
+   (`tests/programs/bound_context_block_end.wf` and `tests/programs/heap_run.wf`), `proof.yml` passes on the exact revision being merged.
 
 **Conformance evidence** is `tests/conformance` case source and manifest
 content, its runner and adapter, gate-integrity tests, and any collection or
@@ -319,7 +319,8 @@ program execution.
   runtime or its test (that test under AddressSanitizer and ThreadSanitizer, on
   the PR's head),
   `proof.yml` on every push to a PR that changes the specification, `proof/`,
-  the conformance cases, `tests/programs/bound_context_block_end.wf`, that
+  the conformance cases, `tests/programs/bound_context_block_end.wf`,
+  `tests/programs/heap_run.wf`, that
   workflow or its scripts for proof checking and cache cleanup, drafts included,
   and on such a push to `main` (the Lean model's sentence coverage, proofs,
   theorem check, execution of cases in its fragment, grammar data against the
