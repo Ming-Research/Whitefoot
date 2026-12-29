@@ -109,9 +109,10 @@ theorem measure_held (laws : StateLaws σ) {st : State σ} (well : st.WellFormed
 
 /-- The inputs given to values the state does not have change nothing of what its
 versions hold. -/
-theorem versionTyped_supply {st : State σ} {v : SValuation} {batch : List (String × Option Held)}
-    (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) {root : String}
-    (based : VersionTyped st v root) : VersionTyped st (v.supply batch) root := by
+theorem _root_.Kernel.StateProof.VersionTyped.supply {st : State σ} {v : SValuation}
+    {batch : List (String × Option Held)} {root : String}
+    (based : VersionTyped st v root) (fresh : ∀ n ∈ st.nodes, batch.lookup n.name = none) :
+    VersionTyped st (v.supply batch) root := by
   unfold VersionTyped
   rw [evalAll_supply v st batch fresh]
   exact based
@@ -153,7 +154,7 @@ theorem measure_at_taken (laws : StateLaws σ)
         (fun ty' type' => by
           rw [type] at type'
           cases type'
-          exact ⟨z, value⟩) below fun formal => versionTyped_supply fresh (based formal))
+          exact ⟨z, value⟩) below fun formal => (based formal).supply fresh)
   have new : st.has (st.measuredName name) = false := (fresh_parts (measured_fresh laws st name)).1
   constructor
   · have fresh : ∀ n ∈ st.nodes, ([(st.measuredName name, some (Held.owned u))] :

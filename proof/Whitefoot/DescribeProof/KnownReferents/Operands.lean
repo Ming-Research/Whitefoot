@@ -163,7 +163,18 @@ theorem read_input (w : RowNames sp f q m rd) (seen : Seen f q (m.written p)) (i
 /-- The name, shape and use conditions on a row give all five evaluations
 their input conditions. -/
 theorem source_inputs (w : RowNames sp f q m rd) : Inputs (sourceFixes sp f) rd (Operand f q m) := by
-  refine ⟨w.refers, w.place, w.measure, ?_, ?_, ?_⟩
+  refine ⟨w.refers, w.place, fun x r hr y => ?_, w.measure, ?_, ?_, ?_⟩
+  · rw [w.names, RootTypes.lookup_append] at hr
+    unfold PartMove.names at hr
+    rw [RootTypes.lookup_names] at hr
+    cases held : m.held.lookup x with
+    | none =>
+      rw [held] at hr
+      exact scope_apart reads hf hr y
+    | some a =>
+      rw [held] at hr
+      cases hr
+      exact RootTypes.binder_no_referent _ y _
   · intro a amp p h hk
     cases h with
     | part is _ =>

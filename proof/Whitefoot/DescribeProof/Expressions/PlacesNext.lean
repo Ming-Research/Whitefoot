@@ -74,8 +74,8 @@ theorem measure_based (parameters : ParametersHeld R src m prior s f rd)
       simp only [PlaceAt.measuring, none_, goes, Option.map_some, Option.some.injEq] at measuring
       subst measuring
       exact ⟨_, rfl⟩
-    exact version_typed_of covers fun formal => targets (cut.through goes use) ⟨act, List.mem_cons_self, goes_to⟩ v holds
-      covers t one (Option.isSome_iff_ne_none.2 formal)
+    exact read_version_typed covers fun _ formal => targets (cut.through goes use) ⟨act, List.mem_cons_self, goes_to⟩ v holds
+      covers t one (by rw [formal]; rfl)
 
 /-- The base of a constant measure is there. -/
 theorem constant_present (given : OperandPremises env start received m prior s f K fn rd q written)

@@ -489,10 +489,10 @@ theorem through_judged (given : OperandPremises env start received m prior s f K
   obtain ⟨r, at_len⟩ := Option.isSome_iff_exists.1 length
   obtain ⟨_, _, bound, _⟩ := lengthAt_whole at_len (wholeAt length)
   -- The version of the target's root has a value of its type, as a later act goes on from the place.
-  have version : VersionTyped S v1 t'.root := version_typed_of covers1 fun formal => by
+  have version : VersionTyped S v1 t'.root := read_version_typed covers1 fun _ formal => by
     obtain ⟨l1, act, l2, _, same, place⟩ := cut.use
     exact P.targets thr ⟨act, by rw [same]; exact List.mem_append_right _ List.mem_cons_self, _, place⟩ v1 holds1 covers1 t'
-      one (Option.isSome_iff_ne_none.2 formal)
+      one (by rw [formal]; rfl)
   exact length_through prem.laws wf runs covers1 content1 refers1 one resolves (K1.kept _ one) goes (ownedAt_get got1)
     version ((pathTy_canonical S.canon front ty).trans leads) typedU long based (by rw [bound]; rfl)
 

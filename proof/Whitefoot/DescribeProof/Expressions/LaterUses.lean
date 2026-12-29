@@ -210,9 +210,9 @@ theorem place_measured (laws : StateLaws σ)
         (coversUnder_supply batch fresh covers) formed (valid_later later known has_ valid)
         (by rw [evalAll_supply v st batch fresh]; exact held) refers (source_later later known has_ selected)
         (kept_later later known has_ kept) ((is_later later is_).2 ref through).1 got
-        (fun t one => versionTyped_supply fresh (there.based.2 root ref t through (by
+        (fun t one => (there.based.2 root ref t through (by
           rw [← filter_later later known has_]
-          exact one)))
+          exact one)).supply fresh)
         (fun ty' type => by
           rw [leads] at type
           cases type
