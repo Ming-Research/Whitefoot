@@ -519,7 +519,7 @@ private def removalReads (p : SuppliedCallStates.Prog) : List String := Id.run d
 #eval SuppliedCallStates.report "linked window return" [takingStates, takingWhole]
 
 open Kernel.ObligationProblem in
-private def lengthProblem {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (root : String)
+private def lengthProblem {σ : StateSetting} (st : State σ) (root : String)
     (goal : Stated) : Option (Bool × Nat × Nat) := do
   let us := goal.readUses
   let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
