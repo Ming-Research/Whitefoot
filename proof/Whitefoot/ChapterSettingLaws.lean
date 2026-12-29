@@ -1,5 +1,4 @@
-import Whitefoot.ChapterSettingProof.Values
-import Whitefoot.ChapterSettingProof.Windows
+import Whitefoot.ChapterSettingProof.Inside
 
 /-!
 # Which laws of `StateLaws` the chapters' setting is still to be proved to meet
@@ -197,6 +196,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   slot_outside := ChapterInput.slot_outside
   parts_distinct := ChapterInput.parts_distinct
   part_present := partPresent I L
+  part_inside := ChapterInput.part_inside
   slots_typed := slotsTyped I L
   slot_inside := slotInside I L
   run_slots := ChapterInput.run_slots
@@ -206,6 +206,12 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   window_parts := ChapterInput.window_parts
   row_keeps := L.rowKeeps
   row_changes := L.rowChanges
+  count_range := by
+    intro z filtered
+    change (decide (0 ≤ z) && decide (z ≤ (2 : Int) ^ 64 - 1)) = true at filtered
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at filtered
+    change decide (0 ≤ z ∧ z < (2 : Int) ^ 64) = true
+    exact decide_eq_true (by omega)
   measure_present := measurePresent I L
   equal_values := equalValues I L
   same_ty := ChapterInput.same_ty

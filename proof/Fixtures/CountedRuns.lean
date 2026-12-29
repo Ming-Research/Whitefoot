@@ -1,4 +1,5 @@
 import Whitefoot.FirstCaseRealizes
+import Fixtures.CountedRows
 import Whitefoot.OwnProofs.CountedRuns
 
 /-!
@@ -16,7 +17,8 @@ give the rest.
 The other examples take one step at a time. Maps of the first case's nodes cut
 after node 0 and after node 1 show that agreement at a machine asks nothing of
 its own row, and the start of the child, that it asks nothing of the child's
-or of the begin its parent stands at.
+or of the begin its parent stands at. The count of handles, with and without
+their creation types, is had at the same arrivals from the same steps.
 -/
 
 namespace OwnFixture
@@ -76,6 +78,11 @@ private theorem entryChecks (last : Nat) : (throughNode last).EntryChecks := by
       (nodeOf := (throughNode last).nodeOf) rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel)
 
 example : entryOnly.AgreedRun (Machine.start entryOnly.code) := (entryChecks 0).initial
+
+-- Even with no successor mapped, the initial handles have their creation types.
+example : StrandCount.Count entryOnly (fun _ => 0) (Machine.start entryOnly.code)
+    (some (HandleTypes.startCreations entryOnly)) :=
+  CountSteps.initial (entryChecks 0) firstCaseCells_lawful fun _ eq => (Option.some.inj eq).symm
 
 private def atStep : Nat → Machine SourcePt
   | 0 => Machine.start firstCaseCode
@@ -333,6 +340,35 @@ example : ¬ creation.RealizesAt afterCreation := by
       exact Bool.false_ne_true (no.symm.trans (frameRealizedB_of point step joins))
     · cases fails
 
+/-- The creation's row and history, all the count of the next machine reads. -/
+private theorem creationEvidence : CountSteps.SourceEvidence creation (Machine.start firstCaseCode) ∧
+    RowsKeepHandleTypesAt creation (Machine.start firstCaseCode) :=
+  evidence_of_rows creationSource (entryChecks 1).initial fun s st f run => by
+    obtain ⟨rfl, rfl⟩ := runningAtStart run
+    decide +kernel
+
+private theorem creationPast : CountSteps.EvidenceBefore creation afterCreation := fun u v src reach step rest => by
+  rw [beforeOnly ⟨reach, v, src, step, rest⟩]
+  exact creationEvidence.1
+
+/-- The preheader's arrival has the frames and the count of the creation's one
+step, although its own row does not realize its node. -/
+private theorem creationCounted : creation.Arrival afterCreation :=
+  Realized.Arrival.step (Realized.Arrival.initial (entryChecks 1) firstCaseCells_lawful) creationPast
+    creationEdge.arrived creationEdge.captures creationEdge.entries creationStep
+
+-- The two counts the order of the creation's step reads.
+example : afterCreation.statementsLive ∧ creation.Before HandlesCountedIn afterCreation ∧ HandlesCountedIn afterCreation :=
+  ⟨creationCounted.live, creationPast.counts, creationCounted.counted⟩
+
+-- On every path of creations to it, the handle it holds is of the type the
+-- object was created with.
+example {H : List (ObjId × ObjKind × String)} (trail : HandleTypes.Trail creation afterCreation H) :
+    StrandCount.Count creation (fun _ => 0) afterCreation (some H) :=
+  CountSteps.trailed (show literalsWithoutHandles firstCaseBodies = true by decide +kernel) trail creationEdge.arrived
+    creationPast (fun u v src reach step rest => by rw [beforeOnly ⟨reach, v, src, step, rest⟩]; exact creationEvidence.2)
+    (Option.isNone_iff_eq_none.mp (by decide +kernel))
+
 private abbrev beforeStart := atStep 4
 private abbrev beforeBegin := atStep 5
 
@@ -424,6 +460,23 @@ example {dest : Option Place} {walk : Option (Owned → List ObjId)} (from_ : R.
 
 -- A program realized throughout has the witness of each edge.
 example (reached : R.Reached n) : R.EntryNodes n := reached.entryNodes
+
+-- The count needed for ordering is available before the next row is read, and
+-- reads no creation type and no literal.
+example {u : Machine P} {src : StepSource} (keeps : RowsKeepHandlesAt R u) (exits : ExitsWalkTheirTypeAt R u)
+    (bare : ∀ v, PassesThrough R.code R.env u v → HostValuesHoldNoHandleAt R v)
+    (starts : ∀ v, PassesThrough R.code R.env u v → StartsWalkTheirTypeAt R v)
+    (source : R.Reached u) (run : R.AgreedRun u) (old : CountSteps.Balance R u none)
+    (step : stepAt R.code R.env u src = some m) : HandlesCountedIn m := by
+  have result := CountSteps.advance_untyped keeps bare exits (StrandJoins.joins_before starts source)
+    source run step old
+  exact result.elim StrandCount.Count.counted fun done => done.2.1
+
+-- Where the balance is no strong count, the host ended the execution: the
+-- handles stay counted and the trace says so.
+example (here : R.Arrival m) (ended : ¬ StrandCount.Count R (fun _ => 0) m none) :
+    m.ended.isSome = true ∧ HandlesCountedIn m ∧ EndsByHost m.trace :=
+  here.balance.resolve_left ended
 
 -- Answers promised in order hold at a machine where no permission was taken,
 -- the one about to take the first included, and at every one before it.

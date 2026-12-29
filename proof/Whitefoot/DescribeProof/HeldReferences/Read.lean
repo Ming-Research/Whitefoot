@@ -188,7 +188,7 @@ theorem named_read (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tru
   obtain ⟨⟨has, isVal⟩, origin⟩ := read_origin laws wS formed cover al taken output
   refine ⟨⟨has, fun _ _ _ _ => ?_⟩, ?_⟩
   · rw [← output.2 _ isVal]
-    exact taken.2.2.2.2.2
+    exact taken.2.2.2.2.2.1
   intro h t ty content typed ref known
   obtain ⟨ver, p, hr, at_, valid, value, typeV, knownV, targets⟩ := origin h t ty content typed ref known
   have hasV := has_of_isVer (root_isVer (wellFormed_iff.1 wS) hr)

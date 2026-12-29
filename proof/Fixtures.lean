@@ -216,6 +216,7 @@ import Fixtures.OwnershipState
 import Fixtures.OwnershipStateEdges
 import Fixtures.OwnershipHandleCycle
 import Fixtures.ObjectContents
+import Fixtures.CountedRows
 import Fixtures.CountedRuns
 import Fixtures.CountedSubscripts
 import Fixtures.ReleaseWalkCells
@@ -502,9 +503,11 @@ import Fixtures.ReferentTypes
 import Fixtures.ReplacedSlots
 import Fixtures.SelectedRuns
 import Fixtures.SubRunsTesting
+import Fixtures.ReusedReads
 import Fixtures.WordReferents
 import Fixtures.StoreWays
 import Fixtures.LedAlike
+import Fixtures.PartReadsListed
 import Fixtures.EndedTemporaries
 import Fixtures.TemporaryWays
 import Fixtures.WrittenValues
