@@ -228,4 +228,40 @@ theorem delivered_after_conversion {tc : TypeCells Ty} {k : Nat} {rb : List Stri
   exact ⟨w.loc, incoming.atHeader k rb, w.held, w.targets, hit,
     by simpa only [name] using held, targets, resolved, holds, typed, converted, keep⟩
 
+/-- Read the locations from choices of this predecessor, indexed by the
+holder's name at delivery. -/
+def edgePick (incoming : AState Ty) (chosen : Holder Ty → Option (RowSelection Ty))
+    (name : String) : Option (Loc Ty) :=
+  ((incoming.holders.find? (·.name == name)).bind chosen).map RowSelection.loc
+
+/-- A header transition can renew all rebound holders from one edge's
+choices. The retention premise concerns the converted edge; the map
+reads each location before conversion. -/
+theorem renew_after_edge {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool}
+    {b : Body Ty} {k : Nat} {incoming dest : AState Ty} {roots : SRoot → Prop}
+    {s : Store} {rt : Root → Option Ty} {act : ActId} {old : Valuation}
+    {reads : List (Nat × Nat)} {chosen : Holder Ty → Option (RowSelection Ty)}
+    (ok : CaptureFresh.sourceShape b = true)
+    (settled : (analyzeBody tc pr b).pass.ins[k]? = some (some dest))
+    (comp : CaptureFresh.compatible b k reads = true)
+    (wellFormed : Joins.Holders roots incoming.holders)
+    (keeps : Joins.Carries k (incoming.holders.map (Holder.atHeader k (reboundAt b k))) dest.holders)
+    (choices : ∀ h ∈ incoming.holders, h.invalid = none →
+      ∃ w, chosen h = some w ∧ w.Known tc old act s rt b h) :
+    let val := CaptureFresh.renew k (edgePick incoming chosen) reads old
+    CapturesCarried tc (reboundAt b k) dest old val s act ∧
+      HeaderLayouts tc (reboundAt b k) dest val s rt act := by
+  apply CaptureFresh.carried ok settled comp
+  intro x mem valid rebound
+  obtain ⟨converted, belongs, name, validBefore, keep⟩ := keeps x mem valid
+  obtain ⟨h, hm, rfl⟩ := List.mem_map.mp belongs
+  rw [Holder.atHeader_name] at name
+  rw [Holder.atHeader_invalid] at validBefore
+  obtain ⟨w, found, known⟩ := choices h hm validBefore
+  have hit : edgePick incoming chosen x.name = some w.loc := by
+    unfold edgePick
+    rw [← name, wellFormed.lookup hm]
+    simp [found]
+  exact delivered_after_conversion known (wellFormed.paths h hm w.loc known.2.2.1).known name rebound hit keep
+
 end Kernel.CaptureArrival
