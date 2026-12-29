@@ -1,7 +1,7 @@
 import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 import Whitefoot.CallProof.OutsideKept
 import Whitefoot.DescribeProof.BodyKept
-import Whitefoot.DescribeProof.Returns.Parameters
+import Whitefoot.DescribeProof.Returns.Supplied
 
 /-!
 # What the return reads through a parameter
@@ -62,6 +62,72 @@ theorem read_places {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
   change d ∈ dests.filter (fun x => (store.get? x).isNone) at hd
   obtain ⟨dest, empty⟩ := List.mem_filter.mp hd
   exact fits.taken d dest (Option.isNone_iff_eq_none.mp empty) p hp
+
+namespace Supplied
+
+variable {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
+  {env : Env} {start : EntryStart} {received : start.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {b : BodyReturn R src m prior}
+  {run : Run b env start received}
+
+/-- Only a read selected by a return clause needs the binding and
+support evidence. Use the parameter list built from the incoming row. -/
+def CheckedReads (run : Run b env start received) : Prop :=
+  ∀ e ∈ b.params, b.info.readsThrough e.name →
+    ∃ ty, (R.setting src).referent e.ty = some ty ∧ ∃ c : Capture run e.name e.held ty, Read c
+
+theorem read_places (h : StaticPremises w permits src env start received) (check : CheckedReads run) :
+    ∀ e ∈ b.params, b.info.readsThrough e.name →
+      (∀ p ∈ heldPlaces e.held ++ e.held.support.places, KeptRoot b.s b.under.holding b.k.act p.root) ∧
+      (∀ p ∈ heldPlaces e.held, ∀ d ∈ b.control.vacated b.store, d.overlaps p = false) ∧
+      WaysKept.HeadsKept b.store b.atEnd.store e.held ∧
+      refValid b.atEnd.trace (.binding b.k.act (entryName e.name)) = true ∧
+      ∃ i, lastBind b.atEnd.trace (.binding b.k.act (entryName e.name)) =
+        some (i, heldPlaces e.held, e.held.support) := by
+  intro e he read
+  obtain ⟨_, _, c, ok⟩ := check e he read
+  obtain ⟨_, valid, _, fit, bound, roots, kept⟩ := read_passed h c read (fun _ => ok)
+  refine ⟨roots, ?_, kept, valid, bound⟩
+  intro p hp d hd
+  change d ∈ b.dests.filter (fun x => (b.store.get? x).isNone) at hd
+  obtain ⟨dest, empty⟩ := List.mem_filter.mp hd
+  exact fit.taken d dest (Option.isNone_iff_eq_none.mp empty) p hp
+
+/-- Entry reads come from the store before evaluation vacated destinations.
+Exit reads use the store after the last row, restored to the caller. -/
+theorem available (h : StaticPremises w permits src env start received) (check : CheckedReads run)
+    {a2 : ArrivalAt (R.setting src)} {D : Place → Prop} (restored : b.Restores D a2)
+    {v : SValuation} (hv : b.args v) (cov : CoversUnder (R.setting src) b.state b.a1 v)
+    (formed : b.info.formedIn b.state = true)
+    (stand : ∀ x, ((R.setting src).constant x).isSome = true → (a2.store.get? ⟨.constant x, []⟩).isSome = true) :
+    ∀ cl tag, (cl, tag) ∈ b.info.returnClauses → ∀ u ∈ cl.readUses,
+      u.available (R.setting src) (returnFrame (R.setting src) b.params (bodyResult b.info b.k.act b.rs)
+        b.a1.store a2.store a2.history) := by
+  have args : ReturnArgs (R.setting src) b.state b.info v b.params :=
+    return_args b.k.act run.bound.distinct (b.given.2.2.2.2.2 v hv cov)
+  have plain : ∀ x ty z, (R.setting src).constant x = some (ty, z) → (R.setting src).referent ty = none :=
+    fun x ty z hz => (h.reads.constants x ty z hz).1
+  refine return_available h.laws plain (returnShape_of formed) args.1 args.2.1 rfl
+    ⟨_, rfl⟩ stand (fun e he none_ => (parameter_held formed args he).1 none_) ?_
+  intro cl tag hc u hu early sel e he name refers
+  have read : b.info.readsThrough e.name := ⟨cl, tag, hc, u, hu, name.symm, by rw [sel]; rfl⟩
+  obtain ⟨ty, ref, c, ok⟩ := check e he read
+  obtain ⟨_, valid, counted, fit, _, _, _⟩ := read_passed h c read (fun _ => ok)
+  refine ⟨?_, ty, ref, ?_⟩
+  · have saved := (at_entry (info := b.info) (passed := b.passed) b.k.act).1 e he
+      ((parameter_held formed args he).2 refers)
+    rw [restored.history, saved]
+    exact (h.validity _ _).1.trans valid
+  · cases early with
+    | true =>
+      exact named_there h c.own (fun p hp => b.given.2.2.2.2.1.1 p fun d hd gone =>
+        fit.taken d hd gone p hp) fit.atCall fit.whole counted
+    | false =>
+      obtain ⟨roots, away, _⟩ := read_places h check e he read
+      exact named_there h c.own (fun p hp => place_of_emptied (restored.kept b.under b.running)
+        (roots p (List.mem_append_left _ hp)) (away p hp)) fit.atEnd fit.whole counted
+
+end Supplied
 
 /-- Compare heads in the caller's stores. Outside a covering edit use
 the replay. Below one, the destination cannot have been vacated, so both
