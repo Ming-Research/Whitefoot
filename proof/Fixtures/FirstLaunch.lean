@@ -52,6 +52,26 @@ theorem firstControl {Q : Type} {J : Judges Q} {views : SourcePt → SiteView Q}
     ctl.isTail = false ∧ ∀ next, ctl ≠ .atomicEnd next :=
   edge.firstControl formed lookup frames path
 
+variable {Q : Type} {J : Judges Q} {views : SourcePt → SiteView Q}
+  {m u b : Machine SourcePt} {s : StrandId}
+
+theorem readDescendant (edge : Edge code env J views m u b s y k)
+    {place : Place} {next : Held → Row SourcePt} {t : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) b.store (.read place next) t events)
+    {a : Access} {d : Path} {v h : Held}
+    (dest : child.reached place = ⟨a.place.root, a.place.path ++ d⟩)
+    (value : t.get? ⟨a.place.root, a.place.path ++ d⟩ = StorePut.descend (some v) d)
+    (full : StorePut.descend (some v) d = some h)
+    (allowed : ({kind := .read, place := child.reached place} : Access).admitted child.holding = true) :
+    ReadyAt child.reach t (.read place next) ∧ t.get? (child.reached place) = some h :=
+  edge.readAt path (dest.symm ▸ value.trans full) allowed
+
+theorem shareCount (edge : Edge code env J views m u b s y k)
+    {place : Place} {o : ObjId} (held : b.store.get? place = some (.owned (.handle o)))
+    (t : Store) (events : List RowEvent) :
+    ∃ ob, (b.afterRow y t events).obj? o = some ob ∧ ob.handles ≠ 0 :=
+  edge.shareCount held t events
+
 end Probe.FirstLaunch
 
 #print axioms Kernel.MemberEntry.Edge.firstAt
