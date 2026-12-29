@@ -89,5 +89,18 @@ theorem transfer (law : LiveRootTypes c env rootTy declared) {m n u v : Machine 
     (read : rootTy m r = some t) : r.inLifetime u ∧ rootTy u r = some t :=
   (same.read (law.localRead r t)).mp ⟨active, read⟩
 
+/-- The external type is needed even if a view cannot resolve the
+access. Transfer the declaration before making that distinction. -/
+theorem external_type (law : LiveRootTypes c env rootTy declared)
+    {tc : TypeCells T} {typeOf : Q → Option T} {outside : T → Prop}
+    {external : Machine P → Root → Prop} {listed : Machine P → Q → Place → Prop}
+    (members : MemberDeclarationTypes tc typeOf outside rootTy external listed)
+    {m n u v : Machine P} {r : Root} {i : Nat} (same : Agreement c env m n u v i r)
+    (ext : external m r) :
+    r.inLifetime u ∧ ∃ t, rootTy m r = some t ∧ rootTy u r = some t ∧ outside t := by
+  obtain ⟨active, t, read, out⟩ := members.roots m r ext
+  obtain ⟨alive, other⟩ := law.transfer same active read
+  exact ⟨alive, t, read, other, out⟩
+
 end LiveRootTypes
 end Kernel

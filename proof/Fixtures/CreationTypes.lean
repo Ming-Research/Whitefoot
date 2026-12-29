@@ -1,4 +1,5 @@
 import Fixtures.HandleOrigins
+import Fixtures.MemberStores
 import Whitefoot.CreationTypes
 import Whitefoot.LiveRootTypes
 
@@ -104,7 +105,7 @@ example (i : Nat) (x : StartObject) (get : mixed.objects[i]? = some x) :
     | .word => x.value.handles = [] ∧ ∀ w : Owned, w.handles = [] → x.walk w = [] := by
   match i with
   | 0 => cases get; exact ⟨.refl _, rfl⟩
-  | 1 => cases get; exact ⟨rfl, fun _ h => ReleaseWalks.releaseWalk_bare h⟩
+  | 1 => cases get; exact ⟨rfl, fun _ h => ReleaseWalks.releaseWalk_bare (tc := actual) (t := decision) h⟩
   | 2 => cases get; trivial
   | _ + 3 => cases get
 
@@ -173,3 +174,61 @@ example {Q T : Type} {c : Started SiteCode} {env : Env} {J : Judges Q}
     permitted formed read cells positions reach free
 
 end Probe.HandleOrigins
+
+namespace ArgumentRuns.MemberStores
+
+open Kernel Probe (Pt)
+
+/-- A declaration that depends on a sibling's frame changes while the
+owner and its value stay put. The fixed declaration also covers a binding
+that does not hold a value yet. -/
+private def compareDeclarations : Option Bool := do
+  let m ← advance (Machine.start code) []
+  let m ← advance m []
+  let m ← advance m [0]
+  let a ← advance m [1]
+  let b ← advance a [1]
+  let depends := fun (u : Machine Pt) => if u.store.acts == a.store.acts then "u64" else "unit"
+  let live := fun (u : Machine Pt) => u.store.acts.contains ([], 0)
+  return live a && live b && a.store.root? root.root == b.store.root? root.root &&
+    a.store.root? (.binding ([], 0) "later") == none &&
+    (stepEvents a b).isEmpty && depends a != depends b
+
+#guard compareDeclarations == some true
+
+private def emptyRoot := Root.binding ([], 0) "later"
+private def externalAt (m : Machine Pt) (r : Root) : Prop :=
+  m = Machine.start code ∧ r = emptyRoot
+
+private def declared (_ : Machine Pt) (r : Root) : Option String :=
+  if r == emptyRoot then some "u64" else none
+
+private theorem declaration :
+    LiveRootTypes code env declared (fun m r t => declared m r = some t) where
+  reads := by intros; rfl
+  survives := by intro m n s _ _ r _ _ t h; exact h
+  silent := by intro m n s _ _ _ r _ _ t h; exact h
+  alike := by intros; rfl
+
+example {a b c d : Machine Pt} {i : Nat}
+    (same : AccessComparison.Agreement code env a b c d i emptyRoot)
+    (live : emptyRoot.inLifetime a) : emptyRoot.inLifetime c ∧ declared c emptyRoot = some "u64" :=
+  declaration.transfer same live rfl
+
+private def unresolved (outside : String → Prop) :=
+  MemberDeclarationTypes OwnFixture.cells (fun (_ : String) => none) outside declared externalAt
+    (fun _ _ _ => False)
+
+example : unresolved (fun t => t = "u64") := by
+  constructor
+  · rintro m r ⟨rfl, rfl⟩
+    exact ⟨by change ([], 0) ∈ (Machine.start code : Machine Pt).store.acts; decide +kernel,
+      "u64", rfl, rfl⟩
+  · intro m q p no; cases no
+
+example : ¬ unresolved (fun t => t = "unit") := by
+  intro law
+  obtain ⟨_, t, read, rfl⟩ := law.roots (Machine.start code) emptyRoot ⟨rfl, rfl⟩
+  cases read
+
+end ArgumentRuns.MemberStores
