@@ -396,3 +396,38 @@ example {R : Reader} {w : Witness R} {src : SourceProgram}
   exact ⟨.original record, path, (path.selection rfl (by rw [holders]; exact List.mem_cons_self)).1⟩
 
 end Probe.LaunchValues
+
+namespace Probe.LaunchValues
+open Kernel Kernel.MemberEntry
+
+/-- FN-10. The replacement activation receives the subrange, even
+when the old parameter selected one more element. The trailing owned
+argument contributes no reference record. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {j : Nat} {s : StrandId} {st : Strand SourcePt} {fr : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {store : Store} {events : List RowEvent} {entry : SourcePt} {rel : List (Place × (Owned → List ObjId))}
+    {base : RunBase} {head : Place} {ps : List Place} {total : Owned}
+    (step : stepBy code env (ms j) s = some (ms (j+1)))
+    (row : DescribeProof.RanRow code (ms j) s st fr fs store events
+      (.tail entry [("bytes", .range base ps), ("total", .owned total)] rel))
+    (on : (ms j).record = true) :
+    let r := Root.binding (fr.origin, ((ms j).counts fr.origin).acts) "bytes"
+    let t := ((ms j).afterRow st.id store events).trace
+    (ms (j+1)).store.root? r = some (.range base ps) ∧
+      (ms (j+1)).store.root? r ≠ some (.range base (head :: ps)) ∧
+      Selected r ps (Held.range base ps).support t.size (ms (j+1)).trace := by
+  intro r t
+  have site := ParameterSite.tail (ms := ms) (j := j) step row on
+  have actual := site.argument (prior := []) (rest := [("total", .owned total)])
+    (x := "bytes") (v := .range base ps) (ts := ps) rfl rfl (by simp)
+  obtain ⟨stored,_,trace⟩ := actual
+  refine ⟨stored, ?_, ?_⟩
+  · intro wrong
+    have eq : ps = head :: ps := by simpa using stored.symm.trans wrong
+    have lengths := congrArg List.length eq
+    simp at lengths
+  · simp [bindEvents, Held.targets] at trace
+    rw [trace]
+    exact formed _ _ rfl
+
+end Probe.LaunchValues
