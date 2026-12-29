@@ -92,20 +92,9 @@ def levelSizes (c : SourceCodeK) : Nat → List (LevelEntry SourcePt) → List N
     ls.length :: levelSizes c n (levelAfter c ({} : Env).unordered
       (Machine.fixUp (atomicHeaderAt c.params c.source) firstCaseWalk) Machine.sameKeyB ls)
 
--- Count the extra machines while the root is ready to join separately.
-def atJoin : Nat → List (LevelEntry SourcePt) → Nat
-  | 0, _ | _, [] => 0
-  | n + 1, ls =>
-    (ls.filter fun l => (l.m.strand? []).any fun s => match s.mode, s.frames with
-      | .run, f :: _ => f.point.fn == "run" && f.point.phase == 14
-      | _, _ => false).length + atJoin n (levelAfter relayCode ({} : Env).unordered
-        (Machine.fixUp (atomicHeaderAt relayParams relaySource) firstCaseWalk) Machine.sameKeyB ls)
-
-#eval (levelSizes relayCode 100 (startLevel relayCode)).sum
-#eval atJoin 100 (startLevel relayCode)
--- Each distinct machine is kept once. A change of
--- the machine that keeps some twice shows here before it costs the kernel.
-#guard (levelSizes relayCode 100 (startLevel relayCode)).sum == 1081
+-- The 1081 machines of the original walk plus 646 at the separate join
+-- (phase 14 of run). The one-level-short control below checks the depth.
+#guard (levelSizes relayCode 100 (startLevel relayCode)).sum == 1081 + 646
 #guard (levelSizes relayCode 100 (startLevel relayCode)).length == relayLevelCount
 
 /-- The check of a code with the relay case's parameters, level by level. -/

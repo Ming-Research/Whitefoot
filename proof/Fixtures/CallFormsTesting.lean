@@ -343,6 +343,8 @@ private def releasingResults (prm : RowParams) : RowParams :=
 private def writtenBox := writtenResult "Box<u64>" "box_new::<u64>(value: 7_u64)"
 private def writtenHandle := writtenResult "Shared<u8>" "shared_new::<u8>(value: 7_u8)"
 
+local instance : DecidableEq Ty := Ty.decEq
+
 /-- Compare the two rows with the caller's call and scope-exit nodes. The
 callee only contributes its signature to this check [STOR-3]. -/
 private def received (text : String) (picks : List Pick) (ty : Ty) : Option Bool := do
@@ -359,7 +361,6 @@ private def received (text : String) (picks : List Pick) (ty : Ty) : Option Bool
         { evs := [.scopeExit [names]] }] },
     { results := [ty] }] : OwnProgram Ty)
   let tc := L3.actualCells (Inventory.of []) L3.segmentsLengths
-  letI : DecidableEq Ty := Ty.decEq
   let caller ← (body names)[0]?
   let leave ← caller.nodes[1]?
   let pr := fun (_ : Nat) (_ : Query Ty) => false
