@@ -472,6 +472,7 @@ theorem range_typed {σ : StateSetting} (laws : StateLaws σ) {ty rty : σ.Ty} (
     rw [(laws.referent_plain ty rty refers).1, (laws.referent_plain ty rty refers).2]
   unfold typedHeld
   rw [inRange, Bool.true_and]
+  exact Option.isSome_iff_exists.mpr ⟨rty, refers⟩
 
 /-- The part `runs` of the step: a run that a typed expression borrows is the one its acts
 name, of the type the reading gives it. -/
