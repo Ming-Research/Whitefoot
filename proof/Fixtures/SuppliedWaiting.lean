@@ -17,26 +17,38 @@ open Kernel Kernel.Prelude Fixture CallForms SuppliedCallStates
 
 local instance : DecidableEq Ty := Ty.decEq
 
-/-- Every machine binding present on either side must agree. -/
-private def namesKept (s t : Store) (a : ActId) :=
-  (s.roots ++ t.roots).all fun (root, _) =>
-    match root with
-    | .binding act x => act != a || !machineName x || t.root? root == s.root? root
-    | _ => true
+/-- The only roots allowed to change are the caller's window and the
+callee's owned argument. Checking both lists includes newly added roots. -/
+private def fixed (act upper : ActId) (r : Root) : Bool :=
+  r != .binding act (binderName "w" [0]) && r != .binding upper "value"
 
-private theorem namesSound {s t : Store} {a : ActId} (ok : namesKept s t a = true) :
-    WaitingKept.SameMachine s t a := by
-  intro x machine
-  have present : ∀ v, (Root.binding a x, v) ∈ s.roots ++ t.roots →
-      t.root? (.binding a x) = s.root? (.binding a x) := by
+private def footprint (s t : Store) (act upper : ActId) :=
+  (s.roots ++ t.roots).all fun (r, _) => !fixed act upper r || t.root? r == s.root? r
+
+private theorem footprintSound {s t : Store} {act upper : ActId} (ok : footprint s t act upper = true) :
+    ∀ r, fixed act upper r = true → t.root? r = s.root? r := by
+  intro r keep
+  have present : ∀ v, (r, v) ∈ s.roots ++ t.roots → t.root? r = s.root? r := by
     intro v mem
-    simpa [machine] using List.all_eq_true.mp ok _ mem
-  cases hs : s.root? (.binding a x) with
+    simpa [keep] using List.all_eq_true.mp ok _ mem
+  cases hs : s.root? r with
   | some v => exact (present v (List.mem_append_left _ (StrandLocal.mem_of_root? hs))).trans hs
   | none =>
-    cases ht : t.root? (.binding a x) with
+    cases ht : t.root? r with
     | none => rfl
     | some v => exact ht.symm.trans ((present v (List.mem_append_right _ (StrandLocal.mem_of_root? ht))).trans hs)
+
+private theorem machineFixed (act upper : ActId) (x : String) (h : machineName x = true) :
+    fixed act upper (.binding act x) = true := by
+  have w : x ≠ binderName "w" [0] := by
+    intro eq
+    subst x
+    exact Bool.false_ne_true h
+  have v : x ≠ "value" := by
+    intro eq
+    subst x
+    exact Bool.false_ne_true h
+  simp [fixed, w, v]
 
 private def holdersKept (s t : Store) (act : ActId) (a : AState Ty) :=
   a.holders.all fun z => z.invalid.isSome ||
@@ -65,11 +77,13 @@ private def proveWait (tc : TypeCells Ty) (s t : Store) (act upper : ActId) (des
     (b ba : Body Ty) (a : AState Ty)
     (state : (analyzeBody tc (noProof 0) b).pass.ins[2]? = some (some a)) :
     Option (PLift (waitsHeld tc [b, ba] noProof t 0 2 act 1 upper dests = true)) :=
-  if hm : namesKept s t act then
-    if hh : holdersKept s t act a then
-      if hs : savedKept s t upper ba then
+  if hm : footprint s t act upper then
+    if hh : a.holders.all (fun z => z.invalid.isSome || fixed act upper (.binding act z.name)) then
+      if hs : ba.row.all (fun e => e.cat != .writes || fixed act upper (.binding upper (entryName e.path.param))) then
         if old : waitsHeld tc [b, ba] noProof s 0 2 act 1 upper dests then
-          some ⟨CalleeNames.waits_of_saved (b := b) (ba := ba) rfl rfl state (namesSound hm)
+          some ⟨Kernel.SuppliedWaiting.waits (fixed := fun r => fixed act upper r = true)
+            (b := b) (ba := ba) rfl rfl state
+            (footprintSound hm) (machineFixed act upper)
             (fun z mem valid => by simpa [valid] using List.all_eq_true.mp hh z mem)
             (fun e mem written => by simpa [written] using List.all_eq_true.mp hs e mem) old⟩
         else none
@@ -103,10 +117,12 @@ private def callerChecks (p : Prog) (ref : Option String) (m : Machine SourcePt)
       pendingPosition tc m.store rt .unit dest && pendingPosition tc out rt .unit dest &&
       !pendingPosition tc out rt .unit (Place.binding g.act (binderName "w" [0])) &&
       (proveWait tc m.store out g.act f.act f.dests b ba a eq).isSome &&
+      !(proveWait tc m.store wrong g.act f.act f.dests b ba a eq).isSome &&
       !savedKept m.store wrong f.act ba && holdersKept m.store wrong g.act a &&
       ref.all fun x =>
         let changed := out.setRoot (.binding g.act x) none
         a.holders.any (fun z => z.name == x && z.invalid.isNone) &&
+        !(proveWait tc m.store changed g.act f.act f.dests b ba a eq).isSome &&
         !holdersKept m.store changed g.act a && savedKept m.store changed f.act ba &&
         changed.get? (Place.binding f.act "window") == out.get? (Place.binding f.act "window")
   | _ => return false

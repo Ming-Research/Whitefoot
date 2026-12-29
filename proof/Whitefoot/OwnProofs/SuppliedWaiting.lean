@@ -52,6 +52,22 @@ theorem position (edits : Chain k tc rt s t) {q : Place} {u : T} (kept : k.kept 
   rw [edits.filled kept, edits.last kept]
   exact ⟨edits.typed kept old.1, old.2⟩
 
+/-- The part of caller preservation that needs only the root footprint.
+It applies both to a chain of edits and to a concrete pair of stores. -/
+theorem waits {fixed : Root → Prop} {dests : List Place}
+    {prog : OwnProgram T} {pr : Nat → Nat → Query T → Bool} {fn r fa : Nat}
+    (body : prog[fn]? = some b) (above : prog[fa]? = some ba)
+    (state : (analyzeBody tc (pr fn) b).pass.ins[r]? = some (some a))
+    (footprint : ∀ x, fixed x → t.root? x = s.root? x)
+    (names : ∀ x, machineName x = true → fixed (.binding act x))
+    (refs : ∀ z ∈ a.holders, z.invalid = none → fixed (.binding act z.name))
+    (entries : ∀ e ∈ ba.row, e.cat = .writes → fixed (.binding upper (entryName e.path.param)))
+    (old : waitsHeld tc prog pr s fn r act fa upper dests = true) :
+    waitsHeld tc prog pr t fn r act fa upper dests = true :=
+  CalleeNames.waits_of_saved body above state (fun x h => footprint _ (names x h))
+    (fun z mem valid => footprint _ (refs z mem valid))
+    (fun e mem hw => footprint _ (entries e mem hw)) old
+
 /-- Transport the caller conditions through ordered edits. The incoming
 frame facts describe selections and ownership. Only written parameters
 of the upper declaration need protected entry copies. -/
@@ -73,19 +89,18 @@ theorem caller {val : Valuation} {tr tr' : History} {L L' dests : List Place}
     (∀ (i : Nat) q, dests[i]? = some q → ∃ u, ba.results[i]? = some u ∧ pendingPosition tc t rt u q = true) ∧
     (∀ z ∈ a.holders, z.invalid = none → ∀ x, t.root? (.binding act z.name) = some x →
       L'.all (fun d => !x.selectsInside d) = true) := by
-  have holders : ∀ z ∈ a.holders, z.invalid = none →
-      t.root? (.binding act z.name) = s.root? (.binding act z.name) := by
+  have holders : ∀ z ∈ a.holders, z.invalid = none → k.still (.binding act z.name) := by
     intro z mem valid
     obtain ⟨_, known, _⟩ := edits.known z mem valid
     obtain ⟨u, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
-    exact edits.same (edits.ref_dead (.inl ⟨u, decl⟩))
-  refine ⟨edits.agrees before, CalleeNames.waits_of_saved body above state edits.sameMachine holders
-    (fun e mem hw => edits.chain.root (protectedEntries e mem hw)) waiting, ?_, ?_⟩
+    exact edits.still _ (edits.ref_dead (.inl ⟨u, decl⟩))
+  refine ⟨edits.agrees before, waits (fixed := k.still) body above state (fun _ h => edits.chain.root h)
+    (fun x h => edits.still x (edits.machine x h)) holders protectedEntries waiting, ?_, ?_⟩
   · intro i q atDest
     obtain ⟨u, result, old⟩ := ready i q atDest
     exact ⟨u, result, position edits.chain (destinations q (List.mem_of_getElem? atDest)) old⟩
   · intro z mem valid x got
-    rw [holders z mem valid] at got
+    rw [edits.chain.root (holders z mem valid)] at got
     exact away z mem valid x got
 
 open Prelude
