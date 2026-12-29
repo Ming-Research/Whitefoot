@@ -168,7 +168,7 @@ theorem nested :
     carry inMember (by decide +kernel) (by decide +kernel) (by decide +kernel) array.symm
   have launch : LaunchingAt subject env (machine 6) f :=
     ⟨there.reach, by unfold Race; decide +kernel, siteOf found⟩
-  have use : Required (machine 6) (here f) f r q.toTargetPlace (need child (owner f)) := by
+  have use : Required (here f) f r q.toTargetPlace (need child (owner f)) := by
     refine ⟨path, [base], both.2, ?_, ?_⟩
     · rw [holder]; rfl
     · intro p hp

@@ -81,13 +81,13 @@ theorem along {needs : M → Ledger → Needs} (inputs : Inputs c env needs) (hi
 /-- The launch uses the candidate of the actual binding, with the offsets
 of this history. A descriptor may be absent if a selected place is gone.
 A reference which has ended but whose places still exist must still match. -/
-structure Required (m : M) (L : Ledger) (f : Frame SourcePt) (r : String) (q : TargetPlace)
+structure Required (L : Ledger) (f : Frame SourcePt) (r : String) (q : TargetPlace)
     (needs : Needs) : Prop where
   input : ∃ p ds, capture L f.act q = some p ∧
     needs.binding ⟨.binding (owner f r) r, owner f, p, ds⟩ ∧ ∀ d ∈ ds, needs.descriptor d
 
 theorem Available.select {f : Frame SourcePt} {r : String} {q : ResolvedPlace}
-    (a : Available m.store before) (use : Required m L f r q.toTargetPlace before) :
+    (a : Available m.store before) (use : Required L f r q.toTargetPlace before) :
     ∃ h ps, Selected L (launchStore m f) f.act r q h ps := by
   obtain ⟨p, ds, got, used, words⟩ := use.input
   obtain ⟨h, x, y, read, held, root, walk⟩ := a.binding _ used
@@ -115,7 +115,7 @@ structure Uses (c : Started SiteCode) (env : Env) (needs : M → Ledger → Need
     h.targets = some ps → Present (launchStore m f) ps →
     ∀ {w}, flowOf c.code.base.params c.code.base.source f.point = some w →
     ∀ {q}, ((L.atLaunch c.code.base.params c.code.base.source f).now w.reads f.act x.1).target.place = some q →
-    Required m (L.atLaunch c.code.base.params c.code.base.source f) f x.1 q (needs m L)
+    Required (L.atLaunch c.code.base.params c.code.base.source f) f x.1 q (needs m L)
 
 theorem launchSelection {needs : M → Ledger → Needs} (inputs : Inputs c env needs)
     (listed : Listed c env) (uses : Uses c env needs) (history : Followed c env m L)

@@ -1650,6 +1650,7 @@ import Whitefoot.ReferenceCapture
 import Whitefoot.ReferenceRecords
 import Whitefoot.ReferenceHistory
 import Whitefoot.ReferencePrefixes
+import Whitefoot.ReferenceInputs
 import Whitefoot.LaunchFrames
 import Whitefoot.LaunchRows
 import Whitefoot.LaunchAnswers
