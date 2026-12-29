@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.Expressions.OperationRow
+import Whitefoot.StateProof.DomainAtom
 import Whitefoot.StateProof.Header.Kept
 
 /-!
@@ -40,12 +42,14 @@ theorem count_step (kept : h.keptByNexts E nexts = true) (next : S ∈ nexts) (c
         refine ⟨ver, s, x, y, nv, ns, tv, ts, root, node, rowNode, ?_⟩
         rcases Bool.or_eq_true_iff.1 args with left | right
         · obtain ⟨same, one⟩ := Bool.and_eq_true_iff.1 left
+          dsimp only at one
           split at one
           · next n bits sg z ty lit =>
             obtain rfl := beq_iff_eq.1 one
             exact ⟨y, n, bits, sg, ty, lit, .inl ⟨beq_iff_eq.1 same, rfl⟩⟩
           · cases one
         · obtain ⟨same, one⟩ := Bool.and_eq_true_iff.1 right
+          dsimp only at one
           split at one
           · next n bits sg z ty lit =>
             obtain rfl := beq_iff_eq.1 one
@@ -67,5 +71,77 @@ theorem count_step (kept : h.keptByNexts E nexts = true) (next : S ∈ nexts) (c
   · intro w mem
     obtain ⟨lo, hi⟩ := Bool.and_eq_true_iff.1 (List.all_eq_true.1 endpoints w mem)
     exact ⟨Ne.symm (bne_iff_ne.1 lo), Ne.symm (bne_iff_ne.1 hi)⟩
+
+open StateProof StateProof.Growing
+
+/-- Successful integer addition identifies both operands and the exact result. -/
+theorem added {src : Source} {prm : RowParams} {sp : SourceStateParams σ} {bound : List (String × Owned)}
+    (reading : StateReading src prm sp bound) {ws : List Owned} {z : Owned} (result : σ.apply "+" ws = some z) :
+    ∃ t : IntTy, ∃ x y, ws = [t.val x, t.val y] ∧ z = t.val (x + y) := by
+  change σ.apply (rowKeyOf "+" []) ws = some z at result
+  rw [reading.operation, count_parts, reading.table "+" [] _ .add spell_add] at result
+  unfold tableOperation at result
+  rw [spell_add] at result
+  have computed : Op.apply .add [] ws = some z := by
+    change (match Op.apply .add [] ws, Op.domainAt .add [] ws with
+      | some v, _ => (Except.ok v : Except String Owned)
+      | none, some false => .error (domainFailureText "+")
+      | none, _ => .error s!"no row of {"+"} takes these operands").toOption = some z at result
+    cases eq : Op.apply .add [] ws with
+    | some v => rw [eq] at result; exact result
+    | none => rw [eq] at result; split at result <;> contradiction
+  rw [Op.apply_single rows_add] at computed
+  unfold ScalarRow.eval at computed
+  cases eq : rowAdd.decode .add [] ws with
+  | none => rw [eq] at computed; cases computed
+  | some d =>
+    obtain ⟨t, x, y⟩ := d
+    have args := int2?_some (t := t) (x := x) (y := y) (vs := ws) eq
+    refine ⟨t, x, y, args.1, ?_⟩
+    rw [eq] at computed
+    dsimp only at computed
+    split at computed
+    · exact (Option.some.inj computed).symm
+    · cases computed
+
+theorem node_result (wf : S.WellFormed = true) (v : SValuation) {x : String} {n : SNode σ}
+    (node : S.node? x = some n) :
+    contentIn (evalAll σ v S) x = evalNode σ v (evalAll σ v S) S.tyOf n := by
+  rw [← (node?_mem node).2]
+  exact node_content wf v (node?_mem node).1
+
+/-- A present value of the counter's version forces a successful addition.
+The literal's width and sign then agree with the other operand's. -/
+theorem CountStep.increment {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    {bound : List (String × Owned)} (step : CountStep E S h b) (reading : StateReading src prm sp bound)
+    (wf : S.WellFormed = true) (v : SValuation) {ver : String} {result : Held}
+    (root : S.rootVer b.root = some ver) (has : contentIn (evalAll σ v S) ver = some result) :
+    ∃ t : IntTy, ∃ z, contentIn (evalAll σ v S) b.value = some (.owned (t.val z)) ∧
+      result = .owned (t.val (z + 1)) := by
+  obtain ⟨ver', sum, x, y, nv, ns, tv, ts, root', node, row, one, n, bits, sg, ty, lit, order⟩ := step.sum
+  obtain rfl := Option.some.inj (root.symm.trans root')
+  rw [node_result wf v node] at has
+  change contentIn (evalAll σ v S) sum = some result at has
+  rw [node_result wf v row, evalNode_val (sv := .row "+" [x, y]) rfl] at has
+  have raw := filter_some_eq has
+  change (([x, y].mapM (contentValue (evalAll σ v S))).bind (σ.apply "+")).map Held.owned = some result at raw
+  obtain ⟨out, computed, rfl⟩ := Option.map_eq_some_iff.1 raw
+  obtain ⟨ws, operands, applied⟩ := Option.bind_eq_some_iff.1 computed
+  obtain ⟨t, i, j, rfl, rfl⟩ := added reading applied
+  obtain ⟨a, rest, eq, left, more⟩ := DomainAtom.mapM_cons_some operands
+  cases eq
+  obtain ⟨c, tail, eq, right, _⟩ := DomainAtom.mapM_cons_some more
+  cases eq
+  have literal : ∀ k, contentValue (evalAll σ v S) one = some (t.val k) → k = 1 := by
+    intro k atOne
+    have value := contentValue_some atOne
+    rw [node_result wf v lit, evalNode_val (sv := .lit (.int bits sg 1)) rfl] at value
+    have same : some (Held.owned (.int bits sg 1)) = some (.owned (t.val k)) := filter_some_eq value
+    exact (Owned.int.inj (Held.owned.inj (Option.some.inj same))).2.2.symm
+  rcases order with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+  · rw [literal j right]
+    exact ⟨t, i, contentValue_some left, rfl⟩
+  · rw [literal i left, Int.add_comm]
+    exact ⟨t, j, contentValue_some right, rfl⟩
 
 end Kernel.DescribeProof.Headers
