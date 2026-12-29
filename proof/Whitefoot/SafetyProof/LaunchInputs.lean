@@ -70,7 +70,7 @@ structure Origin {Ty : Type} [DecidableEq Ty] (u : Machine SourcePt)
   live : u.store.rootExists root = true
   targets : v.targets = some ts
   history : ∀ h, a.holders.find? (·.name == x) = some h →
-    Trail h root ts v.support i u.trace a
+    Trail root ts v.support i h u.trace a
 
 theorem savedSelection (L : MemberLaunch code env ms p j st g es cs q y k)
     (prep : Preparation code env ms j st g)

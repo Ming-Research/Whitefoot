@@ -216,7 +216,7 @@ example (m : Machine SourcePt) (on : m.record = true) (pt : SourcePt)
 example {Ty : Type} [DecidableEq Ty] {h : Holder Ty} {root : Root} {ts : List Place}
     {support : RefSupport} {i : Nat} {t : History} {a : AState Ty} {c : Ctx Ty}
     {x : RPlace Ty} {w : Ty} {change : WindowChange} {xl l : Loc Ty}
-    (path : Trail h root ts support i t a) (ok : h.invalid = none)
+    (path : Trail root ts support i h t a) (ok : h.invalid = none)
     (mem : h ∈ (endWindowRefs c a x w (callKeeps c a change)).holders)
     (atWindow : xl ∈ resolve a x) (target : l ∈ h.targets) (inside : intoWindow c w xl l = true) :
     Selected root ts support i t ∧ windowBounds a xl l ≠ [] ∧

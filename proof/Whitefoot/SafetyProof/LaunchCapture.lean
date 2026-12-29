@@ -92,7 +92,7 @@ theorem rangeAtWindow {c : Ctx Ty} {a : AState Ty} {x : RPlace Ty} {w : Ty}
     {xl l : Loc Ty} {h : Holder Ty} {change : WindowChange}
     {root : Root} {i : Nat} {t : History} {base : RunBase} {ts keys : List Place}
     {s : Store} {act : ActId} {val : Valuation}
-    (path : Trail h root ts ⟨some base,keys⟩ i t a)
+    (path : Trail root ts ⟨some base,keys⟩ i h t a)
     (resolved : xl ∈ resolve a x) (selected : l ∈ h.targets)
     (window : locHolds c.tc val s act xl [base.toPlace] none = true)
     (range : locHolds c.tc val s act l ts (some base) = true)

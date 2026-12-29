@@ -107,34 +107,34 @@ theorem Selected.advance {root : Root} {ts : List Place} {support : RefSupport} 
 
 /-- One original binding, up to the use. Rebinding starts a new trail.
 A copied value does not replace the root or restart its history. -/
-inductive Trail (h : Holder Ty) (root : Root) (ts : List Place) (support : RefSupport)
-    (i : Nat) : History → AState Ty → Prop where
-  | start {t : History} {e : Event} {a : AState Ty} (atIndex : i = t.size)
-      (bind : e.kind = .refBind root ts support) : Trail h root ts support i (t.push e) a
-  | step {t : History} {e : Event} {a b : AState Ty} {c : Ctx Ty} {tests}
-      (prev : Trail h root ts support i t a) (steps : RowEditEvents.Steps c a b tests)
+inductive Trail (root : Root) (ts : List Place) (support : RefSupport)
+    (i : Nat) : Holder Ty → History → AState Ty → Prop where
+  | start {h : Holder Ty} {t : History} {e : Event} {a : AState Ty} (atIndex : i = t.size)
+      (bind : e.kind = .refBind root ts support) : Trail root ts support i h (t.push e) a
+  | step {h : Holder Ty} {t : History} {e : Event} {a b : AState Ty} {c : Ctx Ty} {tests}
+      (prev : Trail root ts support i h t a) (steps : RowEditEvents.Steps c a b tests)
       (action : ActionMatches c h tests root ts support e) :
-      Trail h root ts support i (t.push e) b
-  | incoming {t : History} {a b : AState Ty} {node : Nat}
+      Trail root ts support i h (t.push e) b
+  | incoming {h : Holder Ty} {t : History} {a b : AState Ty} {node : Nat}
       (edge : Joins.Carries node a.holders b.holders)
       (previous : ∀ old ∈ a.holders, old.name = h.name → Joins.Retains node old h →
-        Trail old root ts support i t a) : Trail h root ts support i t b
-  | window {t : History} {a : AState Ty} (c : Ctx Ty) (x : RPlace Ty) (w : Ty)
-      (change : WindowChange) (prev : Trail h root ts support i t a) :
-      Trail h root ts support i t (endWindowRefs c a x w (callKeeps c a change))
+        Trail root ts support i old t a) : Trail root ts support i h t b
+  | window {h : Holder Ty} {t : History} {a : AState Ty} (c : Ctx Ty) (x : RPlace Ty) (w : Ty)
+      (change : WindowChange) (prev : Trail root ts support i h t a) :
+      Trail root ts support i h t (endWindowRefs c a x w (callKeeps c a change))
 
 theorem Trail.selection {h : Holder Ty} {root : Root} {ts : List Place} {support : RefSupport}
-    {i : Nat} {t : History} {a : AState Ty} (path : Trail h root ts support i t a)
+    {i : Nat} {t : History} {a : AState Ty} (path : Trail root ts support i h t a)
     (ok : h.invalid = none) (mem : h ∈ a.holders) : Selected root ts support i t := by
   induction path with
   | start atIndex bind => rw [atIndex]; exact formed _ _ bind
   | step _ steps action ih =>
-    exact ((ih (steps.survive ok mem).1).advance steps ok mem action).2
+    exact ((ih ok (steps.survive ok mem).1).advance steps ok mem action).2
   | incoming edge _ ih =>
     obtain ⟨old, atEdge, name, valid, retains⟩ := edge _ mem ok
     exact ih old atEdge name retains valid atEdge
   | window c x w _ _ ih =>
-    exact ih (windowSurvival c _ x w _ h ok mem).1
+    exact ih ok (windowSurvival c _ x w _ _ ok mem).1
 
 #print axioms prepared
 #print axioms postBounds
