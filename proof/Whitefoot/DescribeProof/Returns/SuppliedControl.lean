@@ -145,7 +145,7 @@ theorem SuppliedInput.continuing {R : Reader} {src : SourceProgram} {m : Machine
   have reach := newest_reached (soFar_before so (before.trans input.returns.before)).execution
   obtain ⟨owned, _⟩ := (h.runsAt free reach).owned
   have found := running.2.2.1
-  have plain := ((reached_inv1 owned.1 reach).1.2.2 y (List.mem_of_find?_eq_some found)).redirect
+  have plain := ((reached_inv1 owned.1 owned.2.2.1).1.2.2 y (List.mem_of_find?_eq_some found)).redirect
   obtain ⟨held, same⟩ := private_effect control ran (y := y)
     (by rw [ExitOthers.afterRow_strand?]; exact found) after rfl rfl plain running.2.2.2.1
     (by rw [Machine.afterRow_counts]; exact Hold.unheld owned found _)

@@ -118,9 +118,10 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     ClauseReads.call_sides h.static owned run running stack row.row
   have nextOwned := (h.runsAt free (newest_reached ex)).source
   have lastOwned := (h.runsAt free (newest_reached (soFar_before so returns.before).execution)).source
-  have from_ : (w.realized src env start received).StepFrom made s strand next :=
-    ⟨owned, run.agree, row.running, step, run.share, run, nextOwned.edge owned.2.2.1 step⟩
-  have lastAct := CallWrites.callee_act from_ pending mode stack row.row here body atNode last called path
+  have from_ : (w.realized src env start received).run.StepFrom made s strand next :=
+    ⟨owned, run.agree, row.running, step, run.share, run, nextOwned.edge owned.2.2.1 (src := .strand s) step, step⟩
+  have runPath := path.onRun (w.realized src env start received)
+  have lastAct := CallWrites.callee_act from_ pending mode stack row.row here body atNode last called runPath
     lastOwned returns.running frames waits
   obtain ⟨_, begun, checked, clear, _⟩ :=
     CallWrites.call_checked_with_destinations from_ nextOwned pending mode stack row.row here body atNode last called
@@ -136,7 +137,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
   have absent : f.act ∉ made.store.acts := fun mem =>
     fresh ((FrameStep.inv_reaches reach (FrameStep.inv_start _)).acts _ mem)
   have bound : EntryRows.Bound next store f.act passed :=
-    ⟨begun.stored, begun.distinct, StatementBindings.fresh_root (R := w.realized src env start received)
+    ⟨begun.stored, begun.distinct, StatementBindings.fresh_root (R := (w.realized src env start received).run)
       owned row.row absent, begun.valid⟩
   obtain ⟨arrives, first⟩ := EntryRows.fresh_arrival h free ex ready fresh
   have plain := Others.ready_plain (h.runsAt free reach) row.ready
@@ -178,7 +179,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
   have lastRun : RunningFrame (R.started src start received) env n s under lastFrame :=
     ⟨newest_reached (soFar_before so returns.before).execution, alive, returns.running, noPending, mode', tailFrames⟩
   obtain ⟨endStore, endEvents, ran, _⟩ := returns.row
-  obtain ⟨offset, point⟩ := begun.point path lastOwned lastRun ran lastAct
+  obtain ⟨offset, point⟩ := begun.point runPath lastOwned (Realized.run_running.mpr lastRun) ran lastAct
   refine ⟨⟨declared, owed, gives, well, folds, someValue⟩, comparison.1, ⟨_, _, h.runs.1 lastFrame.point fa offset point⟩,
     comparison.2.1, ?_, bound.distinct,
     ⟨under, n, later, next, y, f, returns, segment.starts, step, firstRun, rfl, lastAct, bound, fresh, path⟩,

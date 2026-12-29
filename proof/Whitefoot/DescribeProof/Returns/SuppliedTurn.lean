@@ -80,7 +80,7 @@ theorem advance (h : DescribePremises w permits src env start received)
     obtain ⟨store, events, ctl, n, e, row, ran, rfl⟩ := ReplaySteps.rowNext own found due mode frames
     rw [ExitOthers.commit_strand?] at later
     rcases controls _ _ _ _ _ _ _ _ marked row with ⟨next, control, point⟩ | ⟨rs, rfl⟩
-    · have plain := ((reached_inv1 owned.1 reach).1.2.2 y (List.mem_of_find?_eq_some found)).redirect
+    · have plain := ((reached_inv1 owned.1 owned.2.2.1).1.2.2 y (List.mem_of_find?_eq_some found)).redirect
       have look : (u.afterRow y.id store events).strand? b.s = some y := by
         rw [ExitOthers.afterRow_strand?]; exact found
       obtain ⟨stack, md, _, owes⟩ := private_queue control ran look later rfl plain due

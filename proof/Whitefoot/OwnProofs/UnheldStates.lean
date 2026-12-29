@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.OtherRoots
+import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # What a step leaves of the state of an object no strand holds (#2011)
@@ -45,7 +46,7 @@ theorem release_gone {walk : Owned → List ObjId} {u : Machine P} {pend : List 
 
 /-- A step of a strand, at a machine where no strand holds `o`, an object it
 has. -/
-theorem step_state (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .next m₂ e)
+theorem step_state (reach : R.run.Reached m) (hss : stepStrand R.code R.env m s = .next m₂ e)
     (unheld : ∀ y ∈ m.strands, o ∉ y.holding) (here : m.obj? o ≠ none) : Left o m m₂ := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
@@ -62,7 +63,7 @@ theorem step_state (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .n
   cases hp : st.pending with
   | cons p rest =>
     rw [stepStrand_pending hend hs hcomp hexh hp] at hss
-    have origin := pendingHeadOrigin C P Ty R m s st p rest reach hend hs hp
+    have origin := pendingHeadOrigin C P Ty R.run m s st p rest reach hend hs hp
     cases p with
     | release q walk =>
       cases hr : release walk m st.id q with
@@ -91,7 +92,7 @@ theorem step_state (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .n
         · exact other fun root => off a "%spawn-result" root.symm
         · exact other fun root => off a x (root.symm.trans bound)
     | endOfLife o' recv =>
-      have due : ExitFacts.lifeReceiver R st.frames recv rest := origin
+      have due : ExitFacts.lifeReceiver R.run st.frames recv rest := origin
       cases hr : endOfLife m st.id o' recv with
       | error err => simp [pendingStep, hr] at hss
       | ok res =>
@@ -132,8 +133,8 @@ theorem step_state (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .n
       cases hfr : st.frames with
       | nil => simp [hfr] at hss
       | cons f callers =>
-        have running : RunningFrame R.code R.env m s st f :=
-          ⟨reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
+        have running : R.run.Running m s st f := Realized.run_running.mpr
+          ⟨Realized.run_at.mp reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
         have top : f ∈ st.frames := by
           rw [hfr]
           exact List.mem_cons_self
@@ -171,7 +172,7 @@ theorem step_state (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .n
           | start entry args dest n walk => exact start_same hss fun x => off _ x
           | ret rs =>
             exact ret_same hss red (fun x => off f.act x) fun p hp =>
-              spared ((stateRootsHeld C P Ty R m s st reach hend hs f top).1 p hp)
+              spared ((stateRootsHeld C P Ty R.run m s st reach hend hs f top).1 p hp)
           | share o dest n => exact share_ctl_same hss red (own rfl dest List.mem_cons_self)
           | create kind w v dest n =>
             refine create_ctl_same hss ?_ red (own rfl dest List.mem_cons_self)
@@ -183,7 +184,7 @@ theorem step_state (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .n
               obtain ⟨⟨q, ob'⟩, hq, _⟩ := Option.map_eq_some_iff.mp found
               have at_ : q = o := by simpa using List.find?_some hq
               rw [at_] at hq
-              have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
+              have wf := reachableWellFormed C P R.code R.env m (Realized.run_at.mp reach.2.2.1)
               have below := wf.2.2.2.2.1 _ ob' (List.mem_of_find?_eq_some hq)
               rw [show o = (f.origin, (m.counts f.origin).creations) from Root.state.inj same] at below
               exact Nat.lt_irrefl _ below
@@ -204,7 +205,7 @@ theorem step_state (reach : R.Reached m) (hss : stepStrand R.code R.env m s = .n
         (spared (StateHeld.waiting_held atomicStackHolds reach mem hmode dest List.mem_cons_self))
 
 /-- The host's production of an outcome. -/
-theorem production_state (reach : R.Reached m) (step : stepAt R.code R.env m (.host s) = some m')
+theorem production_state (reach : R.run.Reached m) (step : stepAt R.code R.env m (.host s) = some m')
     (unheld : ∀ y ∈ m.strands, o ∉ y.holding) : RootKept.Same (.state o) m.store m'.store := by
   obtain ⟨st, k, dest, writes, next, live, hs, mem, id, _, mode, _⟩ := HostCalls.produced_strands step
   have red : st.redirect = [] := ((reached_inv1 reach.1 reach.2.2.1).1.2.2 st mem).redirect
@@ -214,7 +215,7 @@ theorem production_state (reach : R.Reached m) (step : stepAt R.code R.env m (.h
   exact unheld st mem held
 
 /-- Any step. -/
-theorem step_left {src : StepSource} (reach : R.Reached m) (step : stepAt R.code R.env m src = some m')
+theorem step_left {src : StepSource} (reach : R.run.Reached m) (step : stepAt R.code R.env m src = some m')
     (unheld : ∀ y ∈ m.strands, o ∉ y.holding) (here : m.obj? o ≠ none) : Left o m m' := by
   cases src with
   | strand s =>
