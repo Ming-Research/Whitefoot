@@ -60,7 +60,7 @@ def SiteCode.calleeCtx? (c : SiteCode) (fn : String) : Option MemberCtx :=
 /-- The value of an offset of a statement of activation `a`, where the statement
 begun evaluates it: what the binding held that the running frame of the
 activation, or of a member of a site inside it, names. -/
-def Begun.offset (b : Begun) (y : StrandId) (a : ActId) : SiteOffset → Option Nat
+def Begun.offset (b : Begun) (_y : StrandId) (_a : ActId) : SiteOffset → Option Nat
   | .lit n => some n
   -- The whole body has no enclosing member's launch ledger. Stop at
   -- the known prefix for an offset held at a reference formation or header.
@@ -68,10 +68,7 @@ def Begun.offset (b : Begun) (y : StrandId) (a : ActId) : SiteOffset → Option 
   | .value r here =>
     if b.point.pos != here then none
     else
-      ((b.machine.memberLine y b.strand).find? fun f => f.act == a || f.point.inside.isSome).bind fun f =>
-        match b.machine.store.get? (memberBinding f r) with
-        | some (.owned (.int 64 false n)) => some n.toNat
-        | _ => none
+      (rowFrame? b.machine (.strand b.strand)).bind fun h => countIn b.machine.store h r
 
 /-- The place that one of a reading stands for, given its root's and what each
 of its offsets is: below the root as far as its offsets have a value. -/
@@ -154,11 +151,15 @@ def CalleeOperandCovers (c : SiteCode) (m : Machine SourcePt) (y s : StrandId) (
 /-- Frame `f` is of a function of the source that member `y` began, by its own
 call or through another function, and strand `s` runs under it. -/
 def Machine.CalledBy (m : Machine SourcePt) (y s : StrandId) (f : Frame SourcePt) : Prop :=
-  f ∈ m.memberLine y s ∧ f.act ≠ (y, 0) ∧ f.point.inside = none
+  f ∈ m.memberLine y s ∧ f.act ≠ (y, 0) ∧ f.point.memberRole = false
 
 /-- All called frames, in stack order. -/
 def Machine.calledFrames (m : Machine SourcePt) (y s : StrandId) : List (Frame SourcePt) :=
-  (m.memberLine y s).filter fun f => f.act != (y, 0) && f.point.inside.isNone
+  (m.memberLine y s).filter fun f => f.act != (y, 0) && !f.point.memberRole
+
+theorem Machine.mem_calledFrames {m : Machine SourcePt} {y s : StrandId} {f : Frame SourcePt} :
+    f ∈ m.calledFrames y s ↔ m.CalledBy y s f := by
+  simp [calledFrames, CalledBy]
 
 /-- The step and its accumulation operands meet `CalleeCovers` and
 `CalleeOperandCovers` for each function called under the member.

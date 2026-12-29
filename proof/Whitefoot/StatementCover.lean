@@ -1,3 +1,4 @@
+import Whitefoot.ReferenceLedger
 import Whitefoot.SourceSites
 import Whitefoot.ContextParts
 
@@ -104,21 +105,25 @@ def SiteCode.ctxOf? (c : SiteCode) (m : Machine SourcePt) (y : StrandId) : Optio
     | some w => c.memberCtx? w.fn w.region
     | none => c.memberCtx? f.point.fn f.point.pos
 
+/-- A member frame runs a call in its caller or a region in its base
+activation. A launch belongs to a member only when nested in that region. -/
+def SourcePt.memberRole (pt : SourcePt) : Bool :=
+  pt.inside.isSome || pt.callAct?.isSome
+
+/-- No intervening function body separates the head from this activation. -/
+def Machine.rowOf (m : Machine SourcePt) (y s : StrandId) (a : ActId) (h : Frame SourcePt) : Bool :=
+  let line := m.memberLine y s
+  y.isPrefixOf h.origin && line.any (·.act == a) &&
+    (line.takeWhile (·.act != a)).all (·.point.memberRole)
+
 /-- The point whose row strand `s` runs next, where it is one of the statements
 of activation `a`, which member `y` or a function it calls began: the strand owes
 nothing first, and every frame above that of `a` stands in a member of a site
 inside it, so none is of a function `a` calls. The member's own activation,
 whose statements are the member's, is the one meant where none is given. -/
 def Machine.ownRow? (m : Machine SourcePt) (y s : StrandId) (a : ActId := (y, 0)) : Option SourcePt :=
-  (m.strand? s).bind fun st =>
-    match st.mode, st.pending, st.frames with
-    | .run, [], f :: _ =>
-      let line := m.memberLine y s
-      if y.isPrefixOf f.origin && line.any (·.act == a) &&
-          (line.takeWhile (·.act != a)).all (fun g =>
-            g.point.inside.isSome || g.point.callAct?.isSome) then some f.point
-      else none
-    | _, _, _ => none
+  (rowFrame? m (.strand s)).bind fun h =>
+    if m.rowOf y s a h then some h.point else none
 
 /-- What each strand executes, after a step of strand `s` that was of `next`: a
 strand the step started executes the same. -/

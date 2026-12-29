@@ -44,8 +44,8 @@ def Table.now (t : Table) (y : StrandId) (a : ActId) : StrandId → Option Begun
 def Table.next (t : Table) (y : StrandId) (a : ActId) (m : Machine SourcePt) (s : StrandId) : Option Begun :=
   (m.beginning? y a s).or (t.now y a s)
 
-def Table.after (t : Table) (m m' : Machine SourcePt) (s : StrandId) : Table :=
-  ((called m').map fun (y, f, _) => (y, f.act)).eraseDups.map fun (y, a) =>
+def Table.after (t : Table) (whenOld : Bool) (m m' : Machine SourcePt) (s : StrandId) : Table :=
+  ((called m' whenOld).map fun (y, f, _) => (y, f.act)).eraseDups.map fun (y, a) =>
     let now := stillExecuting (t.now y a) (t.next y a m s) m s
     ((y, a), m'.strands.filterMap fun st => (now st.id).map (st.id, ·))
 
@@ -156,7 +156,7 @@ def alone (c : SiteCode) (when_ : When) (env : Env) (l : Launches) (y : StrandId
   | 0, _, _ => { wrong := ["out of steps"] }
   | n + 1, t, m =>
     match stepBy c env.solo m y with
-    | some m' => judge c when_ l t m m' y ++ alone c when_ env (l.after m m') y n (t.after m m' y) m'
+    | some m' => judge c when_ l t m m' y ++ alone c when_ env (l.after m m') y n (t.after (when_ == .oldFrames) m m' y) m'
     | none => {}
 
 /-- Keep every isolated execution separate, even if it had no steps. -/
@@ -172,7 +172,7 @@ def follow (c : SiteCode) (when_ : When) (env : Env) (pick : Nat → Nat → Nat
     match steps[pick n steps.length]? with
     | none => if m.ended.isSome then {} else { full := { wrong := ["no step before the end"] } }
     | some (s, m') =>
-      let t' := t.after m m' s
+      let t' := t.after (when_ == .oldFrames) m m' s
       let l' := l.after m m'
       let started := (m'.members.drop m.members.length).filter (·.2.taken)
       let solos := started.map fun (y, k) =>
