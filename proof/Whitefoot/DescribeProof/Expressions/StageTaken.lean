@@ -115,11 +115,11 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (H : Known w permits 
       · rintro fn args waits dest writes next rfl
         obtain ⟨e', is, host⟩ := fired
         obtain rfl := same is
-        exact CallShape.not_hosted kids resolved host
+        exact CallShape.not_hosted kids resolved host.calls
       · rintro fn args status dest rfl
         obtain ⟨e', is, host⟩ := fired
         obtain rfl := same is
-        exact CallShape.not_hosted kids resolved host
+        exact CallShape.not_hosted kids resolved host.calls
     exact operation_read H ready found mem call.found reading state stands listed stmtRead first call.inside origin
       (by rw [call.name]; exact declared) runs kids (by rw [callee]; exact resolved) args full ends ran
 
