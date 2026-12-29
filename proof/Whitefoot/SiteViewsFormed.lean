@@ -147,6 +147,12 @@ theorem armWrites (h : Holds c K) (n : Tree) : EachAccess K (c.armWrites p n) :=
   refine flatMap fun a _ => map fun b => ?_
   exact h.access p .write _ false rfl
 
+private theorem branches {test : Prop} [Decidable test] {yes no : List (FootAccess SitePlace)}
+    (left : EachAccess K yes) (right : EachAccess K no) : EachAccess K (if test then yes else no) := by
+  split
+  · exact left
+  · exact right
+
 theorem treeAccesses (h : Holds c K) : ∀ (fuel : Nat) (entry : Bool) (t : Tree), EachAccess K (c.treeAccesses p fuel entry t)
   | 0, _, t => by
     unfold MemberCtx.treeAccesses
@@ -163,8 +169,6 @@ theorem treeAccesses (h : Holds c K) : ∀ (fuel : Nat) (entry : Bool) (t : Tree
         · exact treeAccesses h fuel before k
     unfold MemberCtx.treeAccesses
     dsimp only
-    split
-    · exact nil
     repeat' first
       | with_reducible exact nil
       | with_reducible exact unresolved h
@@ -178,6 +182,7 @@ theorem treeAccesses (h : Holds c K) : ∀ (fuel : Nat) (entry : Bool) (t : Tree
       | with_reducible exact declares p h _
       | with_reducible exact armWrites p h _
       | with_reducible exact dispatchTag p h _ _
+      | with_reducible refine branches ?_ ?_
       | with_reducible refine append ?_ ?_
       | with_reducible refine kindsAt h fun k => ?_
       | split

@@ -273,7 +273,8 @@ def reopened : Source := programOf
    "    set h = &b;", "  }",
    "  return std::process::exit_status(code: 0_u8);", "}"]
 
-def openingParams : RowParams := { params with callee := firstCaseParams.callee }
+def openingParams : RowParams :=
+  { params with callee := firstCaseParams.callee, readOnlyTarget := firstCaseParams.readOnlyTarget }
 
 def openingSite : SourceSite := run [4, 0, 0, 0, 2] 2
 
@@ -286,13 +287,13 @@ def writeOf (m : Machine SourcePt) (f : Frame SourcePt) (L : Ledger) (member : M
   return p
 
 def openedAt (code : SiteCode) (w : Option RefFlow) (opens : SourcePt → List (String × String)) :
-    Nat → Nat → Machine SourcePt → Ledger → ArrivalState SourcePt → Option Place
-  | 0, _, _, _, _ => none
+    Nat → Nat → Machine SourcePt → Ledger → ArrivalState SourcePt → Except String Place
+  | 0, _, _, _, _ => .error "no launch in 100 steps"
   | fuel + 1, turn, m, L, records => do
-    let st ← m.strand? []
-    let f ← st.frames.head?
+    let some st := m.strand? [] | throw "missing root strand"
+    let some f := st.frames.head? | throw "missing frame"
     let next := fun k => do
-      let n ← stepBy code env.inOrder m []
+      let some n := stepBy code env.inOrder m [] | throw s!"stopped at {reprStr f.point}"
       let after := arrivalsInto (fun _ => none) (fun _ => []) opens records (stepArrivals m n) n
       openedAt code w opens fuel k n (L.stepIn (flowAt code w) m (.strand []) n) after
     if f.point.pos != openingSite.first then next turn else
@@ -302,37 +303,46 @@ def openedAt (code : SiteCode) (w : Option RefFlow) (opens : SourcePt → List (
       let act := f.act
       let ledger := L.atLaunch openingParams reopened f
       let l : Launch := ⟨siteStore reopened ledger m f, act, ledger⟩
-      let some (.owned (.handle o)) := m.store.get? (Place.binding act (binderName "a" [0])) | none
-      let some (.owned (.handle other)) := m.store.get? (Place.binding act (binderName "b" [1])) | none
-      let recd ← ArrivalState.get records (recordKey [] f)
+      let some (.owned (.handle o)) := m.store.get? (Place.binding act (binderName "a" [0])) | throw "missing a"
+      let some (.owned (.handle other)) := m.store.get? (Place.binding act (binderName "b" [1])) | throw "missing b"
+      let some recd := ArrivalState.get records (recordKey [] f) | throw "missing arrival"
       let s := binderName "s" [4, 0, 0, 0]
       let q := binderName "q" [4, 0, 0, 0, 0]
       let x := Place.binding act (binderName "x" [3])
-      let original ← recd.opened.lookup (referentName s)
-      guard (original == (⟨.state o, []⟩ : Place) || original == (⟨.state other, []⟩ : Place))
-      guard (referredPlace m.store act q == some original && referredPlace l.store act s == some x)
-      let .run [left, right] := code.launchView f.point | none
-      guard ((ledger.opened act).lookup (referentName s) == some original)
-      guard (writeOf m f ledger left == some original && writeOf m f ledger right == some x)
-      guard (writeOf m f { ledger with opened := fun _ => [] } left == none)
-      let wrong : Place := if original == ⟨.state o, []⟩ then ⟨.state other, []⟩ else ⟨.state o, []⟩
+      let some original := recd.opened.lookup (referentName s) | throw "missing opening"
+      let some handle := referredPlace m.store act (binderName "h" [2]) | throw "missing handle reference"
+      unless m.store.get? handle == some (.owned (.handle o)) || m.store.get? handle == some (.owned (.handle other)) do
+        throw "wrong handle"
+      let some (.owned (.handle obj)) := m.store.get? handle | throw "handle is not live"
+      unless original == (⟨.state obj, []⟩ : Place) do throw "arrival and handle disagree"
+      unless referredPlace m.store act q == some original && referredPlace l.store act s == some x do
+        throw "wrong copy or rebound variable"
+      let .run [left, right] := code.launchView f.point | throw "missing run members"
+      unless (ledger.opened act).lookup (referentName s) == some original do throw "ledger and arrival disagree"
+      unless writeOf m f ledger left == some original && writeOf m f ledger right == some x do
+        throw s!"wrong member selections {reprStr (writeOf m f ledger left, writeOf m f ledger right)}"
+      unless writeOf m f { ledger with opened := fun _ => [] } left == none do throw "missing opening selected"
+      let wrong : Place := if obj == o then ⟨.state other, []⟩ else ⟨.state o, []⟩
       let stale := { ledger with opened := fun _ => [(referentName s, wrong)] }
-      guard (writeOf m f stale left == some wrong && wrong != original)
-      let qs ← (code.outerReferences openingSite).lookup q
-      guard (qs.map (selected l) == [some [original]])
+      unless writeOf m f stale left == some wrong && wrong != original do throw "stale opening undetected"
+      let some qs := (code.outerReferences openingSite).lookup q | throw "missing outer reference"
+      unless qs.map (selected l) == [some [original]] do throw "wrong outer selection"
       return original
     | _ => next turn
 
-def openedTwice : Bool := Id.run do
-  let some f := reopened.fn? "main" | return false
+def openedTwice : Except String Unit := do
+  let some f := reopened.fn? "main" | throw "source did not parse"
   let code : SiteCode := ⟨{ source := reopened, params := openingParams }, [openingSite]⟩
   let sym := siteSym openingParams reopened f
   let start := Machine.start code
   let atTurn := fun k => openedAt code (flowOf openingParams reopened reopened.entryPt) sym.opens 100 k start {} []
-  let some first := atTurn 0 | return false
-  let some second := atTurn 1 | return false
-  return first != second && (sitesOf openingParams reopened).contains openingSite
+  let first ← atTurn 0
+  let second ← atTurn 1
+  unless first != second do throw "the second launch still uses the first object"
+  let sites := sitesOf openingParams reopened
+  unless sites.contains openingSite do throw s!"missing derived run in {reprStr sites}"
 
-#guard openedTwice
+#eval show IO Unit from do
+  if let .error why := openedTwice then throw (IO.userError why)
 
 end FormedReferences

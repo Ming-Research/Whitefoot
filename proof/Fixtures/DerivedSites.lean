@@ -942,4 +942,39 @@ def openBeside : Source :=
 #guard opensAll openBeside [("s", .int 64 false), ("flag", .named (.host "std::time::CancelState") [] [] [])]
 #guard !opensAll openBeside [("s", .int 64 false)]
 
+/-- Both arms use the same spelling and omit a field. Their written order
+is the reverse of the declaration order, and the selected field differs. -/
+def repeated : Source :=
+  programOf ["enum Pairing {", "  First(a: u64, b: u64);", "  Second(a: u64, b: u64);", "}",
+    "fn paint(c: &Pairing) -> result: unit writes(c) {", "  match c^ {",
+    "    Second(b: part, ..) => {", "      set part^ = 1_u64;", "    }",
+    "    First(a: part, ..) => {", "      set part^ = 2_u64;", "    }", "  }", "  return unit;", "}"]
+
+def dispatchChecks : Bool := Id.run do
+  let prm := { params with arm := fun _ arm =>
+    match (firstLeaf? arm.kids).map (·.text) with
+    | some "Second" => some (1, ["a", "b"])
+    | some "First" => some (0, ["a", "b"])
+    | _ => none }
+  let some f := repeated.fn? "paint" | return false
+  let flow := RefFlow.of (FnReads.of prm repeated f)
+  let base := Place.binding ([], 0) "pair"
+  let value := Owned.int 64 false 0
+  let check := fun (tag k : Nat) => Id.run do
+    let input : EntryStart := { args := [("c", .ref base)],
+      caller := [("pair", .agg false tag (.full value (.full value .nil)))] }
+    let m := Machine.startAt (entryOf f) [] input
+    let .ok st _ (.goto dst) := execRow {} (sourceRowOf prm repeated posInfo (entryOf f) input.act) m.store []
+      | return false
+    let binder := binderName "part" [0, k]
+    let [some q] := flow.targets [0, k, 0] binder | return false
+    return dst.pos == [0, k, 0] && q.place == ⟨.refParam "c", [.payload tag tag]⟩ &&
+      referredPlace st input.act binder == some (base.below [tag]) &&
+      (referredPlace st input.act (binderName "part" [0, 1 - k])).isNone
+  let loc := fun v => Loc.path (⟨.refParam "c", [.payload v v]⟩ : RPlace String)
+  return check 1 0 && check 0 1 && judgeLoc siteCells (fun _ => false) (loc 0) (loc 1) != .disjoint &&
+    !rootsApart (.state "first") (.state "second")
+
+#guard dispatchChecks
+
 end DerivedSites

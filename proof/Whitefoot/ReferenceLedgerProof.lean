@@ -620,7 +620,10 @@ theorem along {s : SourceSite} (keeps : ∀ p ∈ s.positions, (FnReads.of prm s
     have four := step0 _ rfl (FlowRows.to_kept (c := FnReads.of prm src f0) at' keep).2
     have h := C.skip (now := x) four (n' := (FnReads.of prm src f0).node a.1.1 a.1.2)
       (by rw [reads]; exact FlowRows.to_after at' next_)
-      (by simp [RefFlow.bypass, reads, FnReads.of, next_]) (by rw [reads]; exact keeps_forms at' keep) r
+      (by
+        rw [reads]
+        have next : followingWith (FnReads.of prm src f0).f.body p = some a := next_
+        simp [RefFlow.bypass, next]) (by rw [reads]; exact keeps_forms at' keep) r
     rw [reads, step_after] at h
     exact h
   have every : ∀ k, k < s.count → atStart (b ++ [i0 + k]) := by

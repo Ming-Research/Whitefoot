@@ -95,8 +95,8 @@ private theorem find_ordinary {act : ActId} {r : Root} (ordinary : openingKey ac
   | nil => rfl
   | cons e xs ih =>
     by_cases same : e.1 = r
-    · simp [List.filter_cons, same, ordinary]
-    · cases key : openingKey act e.1 <;> simp [List.filter_cons, key, same, ih]
+    · simp [same, ordinary]
+    · cases key : openingKey act e.1 <;> simp [key, same, ih]
 
 theorem siteStore_ordinary (src : Source) (L : Ledger) (m : Machine SourcePt) (f : Frame SourcePt)
     (r : Root) (ordinary : openingKey f.act r = false) :

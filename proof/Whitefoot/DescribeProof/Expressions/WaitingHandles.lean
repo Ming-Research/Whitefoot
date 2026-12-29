@@ -119,9 +119,14 @@ theorem handles_read_at {R : Reader} {w : Witness R} {permits : HostPermits} {sr
       simp only [handleScope, kids, beq_iff_eq] at same
       rw [show stmt.stmt.tokens.length * 4 + 8 = stmt.stmt.tokens.length * 4 + 5 + 1 + 1 + 1 from rfl,
         withPlace, kids] at outer ⊢
+      dsimp only at outer ⊢
       rw [same] at outer
-      cases lookup : rd.names.lookup y.text <;>
-        simp only [lookup, withSteps, leaf] at outer ⊢ <;> exact outer
+      cases lookup : rd.names.lookup y.text with
+      | none => rw [lookup] at outer; exact outer
+      | some r =>
+        rw [lookup] at outer
+        simp only [withSteps, leaf] at outer ⊢
+        exact outer
     · cases bare
   · cases bare
 
