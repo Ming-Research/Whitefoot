@@ -52,6 +52,22 @@ def swapped : Body String :=
 example : pageAt swapped other := by decide +kernel
 example : ¬ pageAt swapped base := by decide +kernel
 
+-- Node 0 leaves r pointing to xs. Node 1 captures i in ys[i], then
+-- indexes through r. Only rebinding r changes the source of its bound.
+def throughR : RPlace String := ⟨.binding "r", [.deref]⟩
+def element : RPlace String := ⟨.binding "ys", [.index "nested" 0]⟩
+
+def rebind (target : String) : Body String :=
+  { params := [("xs", "small", .own), ("ys", "nested", .own), ("i", "u64", .own)],
+    locals := [("r", "small", .ref), ("s", "small", .ref), ("z", "u64", .ref)],
+    syms := [(0, "i")],
+    nodes := [{ evs := [.formRef "r" base], succ := [1], back := none, counted := none },
+              { evs := [.formRef target element, .formRef "z" (throughR.extend [.index "small" 0])],
+                succ := [], back := none, counted := none }] }
+
+example : generated cells yes (rebind "s") 1 (.ltLen 0 throughR) = true := by decide +kernel
+example : generated cells yes (rebind "r") 1 (.ltLen 0 throughR) = false := by decide +kernel
+
 theorem wrongTag : generated cells yes body 0 (question "large") = false := by decide +kernel
 
 example (sites : Sites cells body 0 state yes) : ¬ sites.listed (question "large") := by
