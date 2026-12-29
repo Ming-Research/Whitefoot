@@ -384,7 +384,7 @@ variable {scope : List (String × String)} {ended : List String} {s e a : Tree} 
 /-- The second row reads an operand that moves a part by a move of the binding
 that holds its value. -/
 theorem hold_moved (moved : (movedPart? a).isSome = true) :
-    ∃ z, holdOperand scope ended [] a = (moveOf z.1, [z]) := by
+    ∃ z, holdOperand scope ended [] a = (moveOf z.1, [z]) ∧ z.2 = a := by
   have dies : outlives scope ended a ≠ true := by
     intro lives
     unfold movedPart? at moved
@@ -414,12 +414,13 @@ theorem hold_moved (moved : (movedPart? a).isSome = true) :
     simp [movedPart?, kids] at moved
   · unfold holdAtom
     rw [ite_eq_right dies]
-    exact ⟨(_, a), rfl⟩
+    exact ⟨(_, a), rfl, rfl⟩
 
 /-- An expression of one atom that moves a part has the held binding's move in
 its place. -/
 theorem lone_operand (moves : partMove? scope s = some move) (rows : rowExprs s = [e]) (only : operandsOf e = [a]) :
-    ∃ z, move.held = [z] ∧ move.stmt = .node s.prod (withRowExprs s [withOperands e [moveOf z.1]]).kids := by
+    ∃ z, move.held = [z] ∧ z.2 = a ∧ (movedPart? a).isSome = true ∧
+      move.stmt = .node s.prod (withRowExprs s [withOperands e [moveOf z.1]]).kids := by
   obtain ⟨b, there, moved⟩ := part_moved moves rows
   rw [only] at there
   obtain rfl := List.mem_singleton.1 there
@@ -438,11 +439,11 @@ theorem lone_operand (moves : partMove? scope s = some move) (rows : rowExprs s 
   cases ended with
   | nil => cases moves
   | cons owner owners =>
-    obtain ⟨z, hold⟩ := hold_moved (scope := scope) (ended := owner :: owners) moved
+    obtain ⟨z, hold, atom⟩ := hold_moved (scope := scope) (ended := owner :: owners) moved
     simp only [rows, List.foldl_cons, List.foldl_nil, only, count, List.drop_zero, List.take_zero, hold,
       List.nil_append, Option.some.injEq] at moves
     subst moves
-    exact ⟨z, rfl, rfl⟩
+    exact ⟨z, rfl, atom, moved, rfl⟩
 
 /-- An expression that is one atom once it has other operands was one before. -/
 theorem withOperands_atom (prod : e.prod = "expr") {ops : List Tree}
@@ -473,7 +474,7 @@ theorem second_direct (moves : partMove? scope s = some move) (kids : RowKids e 
     exact (List.cons.inj rows).1
   by_cases single : ∃ ak, e.kids = [.node "atom" ak]
   · obtain ⟨ak, atom⟩ := single
-    obtain ⟨z, _, shape⟩ := lone_operand (a := .node "atom" ak) moves kids.rows (by simp only [operandsOf, atom])
+    obtain ⟨z, _, _, _, shape⟩ := lone_operand (a := .node "atom" ak) moves kids.rows (by simp only [operandsOf, atom])
     have one : withOperands e [moveOf z.1] = .node e.prod [moveOf z.1] := by simp only [withOperands, atom]
     rw [← moved _ shape, one] <;> rfl
   · obtain ⟨ops, shape, _⟩ := second_uses_slots moves kids.rows W
@@ -701,7 +702,7 @@ theorem Here.spent_apart (h : Here R src m prior s f strand fn s0 st0 inputs)
   have derived := stmt_derived premises.reads h.mem h.stands
   obtain ⟨moved, rows⟩ := apart_moves derived.self kind inside place he
   obtain rfl := place_operand (root_of derived) kind inside place he
-  obtain ⟨z, held, shape⟩ := lone_operand (a := .node "atom" [wordLeaf "move", p]) moves rows rfl
+  obtain ⟨z, held, _, _, shape⟩ := lone_operand (a := .node "atom" [wordLeaf "move", p]) moves rows rfl
   have one : withOperands (.node "expr" [.node "atom" [wordLeaf "move", p]]) [moveOf z.1] =
       .node "expr" [moveOf z.1] := rfl
   rw [one] at shape

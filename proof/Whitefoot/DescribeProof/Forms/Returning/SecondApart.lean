@@ -67,7 +67,7 @@ theorem Here.held_place_named (h : Here R src m prior s f strand fn s0 st0 input
   obtain ⟨rootTy, _, map⟩ := RootTypes.map_read reads h.mem
   have here := (h.listed accepts reads).2.2
   have mem : move ∈ heldMoves (R.params src) (R.source src) fn f.point.pos (SPt.of f.point).phase := by
-    change move ∈ heldMoves _ _ _ _ f.point.phase
+    rw [SPt.of_plain h.caller]
     unfold heldMoves
     rw [h.stands]
     dsimp only
@@ -107,5 +107,66 @@ theorem Here.held_place_named (h : Here R src m prior s f strand fn s0 st0 input
       cases above <;> cases impossible)
   cases same
   exact read
+
+variable {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R} {permits : HostPermits}
+
+open DeliveryProof in
+theorem Here.second_apart (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (premises : DescribePremises w permits src env start received)
+    (none_ : listStage? (R.params src) (R.source src) f.point.fn s0.stmt f.point.phase = none)
+    (moves : partMove? (scopeAt fn f.point.pos) s0.stmt = some move)
+    (kind : s0.stmt.prod = "let_stmt") {p : Tree} (mem : p ∈ s0.stmt.kids) (place : p.prod = "place")
+    {pi : PosInfo} {fuel : Nat} (stmt : pi.stmt = move.stmt) (enough : 2 ≤ fuel)
+    (row : AtRow R src env start m prior s f st0 strand fn ⟨fn.name, f.point.pos, 0, none⟩ pi
+      (secondReads R src fn f.point move) fuel move.written)
+    (reads : PlaceReads R src m prior s f st0 inputs strand fn (secondReads R src fn f.point move) fuel move.written)
+    (begun : Begun R src m prior s f st0 inputs strand fn ⟨fn.name, f.point.pos, 0, none⟩ pi []
+      (R.reading src m prior s f) inputs) :
+    Takes R src m prior s f st0 inputs strand fn ⟨fn.name, f.point.pos, 0, none⟩ pi
+      (secondReads R src fn f.point move) fuel m.store [] := by
+  have here := (h.listed premises.accepts premises.reads).2.2
+  have derived := stmt_derived premises.reads h.mem h.stands
+  have top := root_of derived
+  obtain ⟨test, form, _⟩ := row_apart (fn := fn) (pos := f.point.pos) derived kind mem place
+  rw [rowStmt_some moves] at test form
+  obtain ⟨one, fieldsEq, path⟩ := second_binders top kind mem place moves enough
+  obtain ⟨e, he, _⟩ := partMove_moves moves
+  obtain ⟨moved, rows⟩ := apart_moves derived.self kind mem place he
+  obtain rfl := place_operand top kind mem place he
+  obtain ⟨z, held, atom, part, shape⟩ := lone_operand (a := .node "atom" [wordLeaf "move", p]) moves rows rfl
+  have lookup : move.held.lookup z.1 = some (.node "atom" [wordLeaf "move", p]) := by
+    rw [held, ← atom]
+    simp
+  obtain ⟨target, _⟩ := apart_operand derived.self kind mem place moved z.1
+  have kids : move.stmt.kids = (withRowExprs s0.stmt [.node "expr" [moveOf z.1]]).kids := congrArg Tree.kids shape
+  rw [← kids] at target
+  have found := place_found top kind mem place
+  refine destructure_takes row reads (by rw [stmt, Formed.partMove_prod moves, kind]) (by rw [stmt]; exact test)
+    (k := "let_stmt") (by rw [stmt]; exact form) (p := .node "place" [.node "pbase" [wordLeaf z.1]])
+    (by rw [stmt]; exact target) (.inr rfl) rfl (by rw [stmt]; exact one) (fun tag fields callee some_ => ?_)
+    (fun _ acts q root gives edge direct at_ => ?_) begun
+  · rw [stmt, path] at callee
+    rw [stmt, fieldsEq] at some_ ⊢
+    obtain ⟨b, hb⟩ := List.exists_mem_of_ne_nil _ some_
+    obtain ⟨fb, hfb, binds⟩ := List.mem_filterMap.1 hb
+    obtain ⟨fld, y, bt, hk⟩ : ∃ fld y bt, fb.kids = [.leaf fld, y, .leaf bt] := by
+      unfold bindOf at binds
+      split at binds
+      · next fld y bt hk => exact ⟨fld, y, bt, hk⟩
+      · cases binds
+    obtain ⟨_, _, map⟩ := RootTypes.map_read premises.reads h.mem
+    obtain ⟨t, _, typed, _⟩ := part_typed premises.reads h.mem map here h.stands kind mem place hfb hk
+    obtain ⟨fl, hl, _⟩ := List.mem_flatMap.1 hfb
+    have has : hasNode s0.stmt.kids "fieldbind_list" = true :=
+      List.any_eq_true.2 ⟨fl, (List.mem_filter.1 hl).1, (List.mem_filter.1 hl).2⟩
+    obtain ⟨struct, names⟩ := premises.reads.places.destructured fn h.mem (f.point.pos, s0)
+      (List.mem_filterMap.2 ⟨_, here, by rw [h.stands]; rfl⟩) has kind p tag fields t found callee typed
+    exact ⟨names, t, h.held_place_named premises.accepts premises.reads premises.laws none_ moves
+      (y := { shape := .lower, text := z.1, start := 0, stop := 0 }) lookup part typed, struct⟩
+  · obtain ⟨wf, formed, _⟩ := edge_rooted premises.accepts premises.reads premises.laws h.fn_ edge
+    obtain ⟨_, look⟩ := direct_root gives direct at_
+    exact ((states_referents premises.laws (acceptedCodeFormed R src premises.accepts premises.reads)
+      (Formed.accepted_wellFormed R src premises.accepts premises.reads premises.laws) _ _ h.state).acts
+        premises.laws wf formed).own ((reads_own premises.reads h.mem row.reads).2 _ _ look)
 
 end Kernel.FormsProof
