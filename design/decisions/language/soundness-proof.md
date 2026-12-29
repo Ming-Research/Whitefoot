@@ -9,8 +9,8 @@ The specification's soundness is evidenced by Lean 4 proofs over an executable m
 - rejected: an agent proposed an executable model tested with no proof, as the end state; the owner rejected it, because testing finds counterexamples but cannot show there are none.
 
 ### decision lean-records-joins-in-edge-order
-The Lean model uses one ordered mapping of each machine edge to symbolic join inputs and local invariant reads. An arrival records the choices on the edge it took, and a read sees only the choices so far.
-- rejected: an agent proposed extra machine points at intermediate joins. The architect rejected them for the owner because they would change the step boundaries and require new evidence about scope exits and concurrent scheduling.
+Lean uses one ordered list of join inputs and invariant reads per machine edge for symbolic states and arrival records. Each read sees only choices made so far.
+- rejected: an agent proposed adding machine points at intermediate joins; the architect rejected it for the owner, because extra steps would require new proofs about scope exits and concurrent scheduling.
 
 ### decision soundness-proof-is-checked-in-the-same-work
 `proof.yml` gates each change to the specification or its model: every covered rule line is marked or listed with its hash, and every theorem uses only Lean's three standard axioms.
