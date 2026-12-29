@@ -1,5 +1,5 @@
 import Fixtures.ProgramSource
-import Whitefoot.ReadProgram.ComponentsProof
+import Whitefoot.ReadProgram.BoundaryGraph
 import Whitefoot.SiteJudges
 
 /-! # PAR-1 follows formal boundaries and CALL-6 follows only mutual calls. -/
@@ -67,11 +67,12 @@ private def check : IO Unit := do
   let names := b.callables.filterMap fun c => match c.inst.fn with
     | .decl _ n => some (n, c.name)
     | _ => none
-  let judges := judgesOfTable prm b.source []
+  let some graph := BoundaryGraph.read b o | throw <| IO.userError "missing graph"
+  let judges := graph.judges (judgesOfTable prm b.source [])
   for (n, word) in [("direct", true), ("field", true), ("argument", true), ("scalar", false),
       ("array", false), ("plain", false), ("apply", true), ("main", false)] do
     let some fn := names.lookup n | throw <| IO.userError s!"missing {n} in {names}"
-    let calls := boundaryNodesOf b.source fn
+    let some calls := graph.calls [fn] | throw <| IO.userError s!"no boundary for {n}"
     unless judges.reachesWord calls == word do throw <| IO.userError s!"wrong word reachability for {n}"
   let I := chapterInput b o prm
   let some l := names.lookup "left" | throw <| IO.userError "missing left"
@@ -83,6 +84,6 @@ private def check : IO Unit := do
 #eval check
 
 #print axioms component_iff
-#print axioms boundary_reach
+#print axioms BoundaryGraph.reach
 
 end Kernel.ReadProgram.Fixtures.BoundaryWalk
