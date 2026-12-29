@@ -1,4 +1,5 @@
 import Whitefoot.ReadProgram.Control
+import Whitefoot.ReadProgram.Unread
 
 /-! # Chapter 9 functions and the answers at their nodes -/
 
@@ -121,15 +122,36 @@ private def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput
 
 /-- Number source bodies once. Supplied functions have boundaries and
 no source nodes. The preliminary program is used for signatures only. -/
-def readCalls (b : Built) (o : Outer) (sites : List SourceSite) : Option CallReading := do
-  let ps ← readPoints b o sites
+def readCallsChecked (b : Built) (o : Outer) (sites : List SourceSite) :
+    Except (List ReadBodies.UnreadForm) CallReading := do
+  let ps ← readPointsChecked b o sites
   let I := chapterInput b o ps.code.base.params
   let raw := ps.answers b o I
   let prog := functionsOf b o (fun _ => none)
-  let readings ← b.source.fns.mapM fun f => do
-    let body ← readFunction ps b o I raw prog f
-    return (f.name, body)
+  let results := b.source.fns.map fun f => (f.name, readFunction ps b o I raw prog f)
+  let bad := results.filterMap fun (name, body) =>
+    if body.isSome then none else
+      some ({ fn := name, site := (b.callable? name).map (·.site)
+              form := .form "unread call body" } : ReadBodies.UnreadForm)
+  if !bad.isEmpty then throw bad
+  let readings := results.filterMap fun (name, body) => body.map (name, ·)
   let functions := functionsOf b o fun name => (readings.lookup name).map FunctionReading.view
   return ⟨ps, functions, readings, I.cells⟩
+
+def readCalls (b : Built) (o : Outer) (sites : List SourceSite) : Option CallReading :=
+  (readCallsChecked b o sites).toOption
+
+/-- Keep the declaration diagnostics and the body diagnostics, including
+when both readings encounter an unsupported form in the same function. -/
+structure ProgramReading where
+  built : Built
+  outer : Outer
+  unread : List ReadRecords.Unread
+  calls : Except (List ReadBodies.UnreadForm) CallReading
+
+def readChapters (g : Given) (src : SourceProgram) (sites : List SourceSite) : ProgramReading :=
+  let b := builtOf g src
+  let o := outerOf b
+  ⟨b, o, unreadSource g src ++ b.unread o (selectedOf b), readCallsChecked b o sites⟩
 
 end Kernel.ReadProgram

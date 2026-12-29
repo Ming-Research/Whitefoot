@@ -1,6 +1,7 @@
 import Whitefoot.ReadProgram.Calls
 import Whitefoot.ReadBodies.Launches
 import Whitefoot.ReadBodies.Releases
+import Whitefoot.ReadBodies.Unread
 import Whitefoot.ViewsAgree
 import Whitefoot.StateSourceCode
 
@@ -48,12 +49,21 @@ structure Points where
   bodies : ReadBodies.ReadBodies Ty
   code : SiteCode
 
-def readPoints (b : Built) (o : Outer) (sites : List SourceSite) : Option Points := do
+/-- Retain each ownership reader failure at its original record span.
+A missing signature has no statement, so use its declaration site. -/
+def readPointsChecked (b : Built) (o : Outer) (sites : List SourceSite) :
+    Except (List ReadBodies.UnreadForm) Points := do
   let prm := rowInputs b o (selectedOf b)
-  let inp ← bodyInputs b o prm (chapterInput b o prm)
-  let bodies ← (if sites.isEmpty then ReadBodies.readBodies inp else
-    ReadBodies.readLaunched inp sites).toOption
+  let some inp := bodyInputs b o prm (chapterInput b o prm) |
+    throw [{ fn := "", site := some (programSite b.parts.raw), form := .form "unread body signature" }]
+  let result := if sites.isEmpty then ReadBodies.readBodies inp else ReadBodies.readLaunched inp sites
+  let bodies ← result.mapError fun failures => failures.map fun u =>
+    let site := (u.span b.source).bind fun (a, z) => b.origin a z
+    { fn := u.fn, site := site <|> (b.callable? u.fn).map (·.site), form := u.why }
   return ⟨bodies, ⟨⟨b.source, bodies.params inp.tc prm⟩, sites⟩⟩
+
+def readPoints (b : Built) (o : Outer) (sites : List SourceSite) : Option Points :=
+  (readPointsChecked b o sites).toOption
 
 def Points.layout (ps : Points) (b : Built) (o : Outer) : PointLayout SourcePt :=
   pointLayout b o fun pt => (ps.code.nodeOf ps.bodies pt).map Prod.snd

@@ -23,37 +23,39 @@ def refusalsOf (src : SourceProgram) (change : ChapterInput → ChapterInput := 
   let b := builtOf given src
   let o := outerOf b
   let sel := selectedOf b
-  let some ps := readPoints b o [] | [("unread body", none)]
-  let prm := ps.code.base.params
-  let I := change (chapterInput b o prm)
-  let sp := stateParams b o prm I
-  let c := srcCode prm sp b.source
-  let derives : State I.chapterSetting → Obligation → Bool := ObligationProblem.derives
-  let states := statesOf c derives
-  let site (fn : String) (pos : SPos) : Option Modules.Site :=
-    (b.source.fn? fn).bind fun f => (stmtAt f.body pos).bind b.siteOf
-  let unread := unreadSource given src ++ b.unread o sel
-  unread.map (fun u => (s!"unread {reprStr u.form}", some u.site)) ++
-    (incompleteFlow prm b.source c states).map (fun p => ("flow", site p.fn p.pos)) ++
-    (missingCalls prm sp b.source c).map (fun (p, _) => ("missing call", site p.fn p.pos)) ++
-    (unformedCalls c states).map (fun (p, _) => ("unformed call", site p.fn p.pos)) ++
-    (unformedSteps c derives states).map (fun p => ("unformed step", site p.fn p.pos)) ++
-    c.owedCalls.filterMap (fun (p, before, info) =>
-      (callRejection derives (stateAt c derives p) before info).map fun _ => ("requirement", site p.fn p.pos)) ++
-    c.table.filterMap (fun (q, into) =>
-      match into with
-      | .header e before h => (stateAt c derives e).bind fun st =>
-          (headerRejection derives h (st.applyAll before)
-            ((SymCode.nextInputs c q).filterMap fun (p, acts) => (stateAt c derives p).map (·.applyAll acts))).map
-              fun _ => ("header", site q.fn q.pos)
-      | _ => none) ++
-    (stateRejections sp b.source c derives).map fun r => ("state",
-      -- an edge passes an invariant statement, whose own position the entry names
-      match c.table.lookup r.point with
-      | some (.invariant _ _ _ name) =>
-        ((b.source.fn? r.point.fn).bind fun f => (fnPositions f).find? fun pos => s!"invariant {pos}" == name).bind
-          (site r.point.fn)
-      | _ => site r.point.fn r.point.pos)
+  match readPointsChecked b o [] with
+  | .error us => us.map fun u => (s!"unread body {reprStr u.form}", u.site)
+  | .ok ps =>
+    let prm := ps.code.base.params
+    let I := change (chapterInput b o prm)
+    let sp := stateParams b o prm I
+    let c := srcCode prm sp b.source
+    let derives : State I.chapterSetting → Obligation → Bool := ObligationProblem.derives
+    let states := statesOf c derives
+    let site (fn : String) (pos : SPos) : Option Modules.Site :=
+      (b.source.fn? fn).bind fun f => (stmtAt f.body pos).bind b.siteOf
+    let unread := unreadSource given src ++ b.unread o sel
+    unread.map (fun u => (s!"unread {reprStr u.form}", some u.site)) ++
+      (incompleteFlow prm b.source c states).map (fun p => ("flow", site p.fn p.pos)) ++
+      (missingCalls prm sp b.source c).map (fun (p, _) => ("missing call", site p.fn p.pos)) ++
+      (unformedCalls c states).map (fun (p, _) => ("unformed call", site p.fn p.pos)) ++
+      (unformedSteps c derives states).map (fun p => ("unformed step", site p.fn p.pos)) ++
+      c.owedCalls.filterMap (fun (p, before, info) =>
+        (callRejection derives (stateAt c derives p) before info).map fun _ => ("requirement", site p.fn p.pos)) ++
+      c.table.filterMap (fun (q, into) =>
+        match into with
+        | .header e before h => (stateAt c derives e).bind fun st =>
+            (headerRejection derives h (st.applyAll before)
+              ((SymCode.nextInputs c q).filterMap fun (p, acts) => (stateAt c derives p).map (·.applyAll acts))).map
+                fun _ => ("header", site q.fn q.pos)
+        | _ => none) ++
+      (stateRejections sp b.source c derives).map fun r => ("state",
+        -- an edge passes an invariant statement, whose own position the entry names
+        match c.table.lookup r.point with
+        | some (.invariant _ _ _ name) =>
+          ((b.source.fn? r.point.fn).bind fun f => (fnPositions f).find? fun pos => s!"invariant {pos}" == name).bind
+            (site r.point.fn)
+        | _ => site r.point.fn r.point.pos)
 
 /-- The line of a record's text that a site starts at, from there on. -/
 def lineAt (src : SourceProgram) (s : Modules.Site) : String :=
