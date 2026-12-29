@@ -83,7 +83,7 @@ def reachesWrite (c : Started SiteCode) (env : Env) (pre start : Machine SourceP
     path.heldAt siteCells (fun _ => i) (launchStore pre g) g.act &&
     (concretize siteCells (fun _ => i) (launchStore pre g) g.act path).any fun sel =>
       sel.reach.any fun d =>
-        (d.renamed (swapOwner g.act (ownerOf g.point.inside g.act))).covers a.place
+        (d.renamed (swapOwner g.act (homeIn g.point.inside g.act))).covers a.place
 
 def checkedWrite (c : Started SiteCode) (env : Env) (m pre start : Machine SourcePt)
     (g : Frame SourcePt) (y : StrandId) (k : MemberKey) (a : Access) : Bool :=
@@ -164,8 +164,8 @@ theorem write_of_check (run : RunTo c env ms p)
     | some sel =>
       rw [h] at selected
       obtain ⟨d, reach, covers⟩ := List.any_eq_true.mp (show sel.reach.any (fun d =>
-        (d.renamed (swapOwner g.act (ownerOf g.point.inside g.act))).covers a.place) = true from selected)
-      refine ⟨q, d.renamed (swapOwner g.act (ownerOf g.point.inside g.act)), rfl,
+        (d.renamed (swapOwner g.act (homeIn g.point.inside g.act))).covers a.place) = true from selected)
+      refine ⟨q, d.renamed (swapOwner g.act (homeIn g.point.inside g.act)), rfl,
         ⟨⟨u, mem, eq⟩, q.loc, (fun _ => i), rfl, value_of_check run L value, ?_⟩, covers⟩
       rw [show q.loc = .path q.place by simp [SitePlace.loc, plain]]
       exact ⟨⟨held, rfl⟩, sel, h, d, reach, rfl⟩
