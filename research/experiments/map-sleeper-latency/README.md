@@ -64,3 +64,24 @@ if takeovers do not postpone expiry across multiple runs, if the original
 does not exceed 44 ms, or if the change fails to expire at the first
 takeover after the deadline and bring the read within 44 ms. This tests
 sufficiency of the schedule, not how often a host produces it.
+
+[Run 52524572088](https://github.com/Ming-Research/Whitefoot/actions/runs/52524572088/job/162502261723),
+2639a2631d, ubuntu-24.04, four CPUs, AMD EPYC 7763. Times are ms
+after the deadline. Each pair ran the original path first.
+
+| Pair | Original expiry | Original read | With reap, first takeover | With reap, expiry | With reap, read |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 147.932 | 156.533 | 2.271 | 2.280 | 8.760 |
+| 2 | 152.788 | 161.386 | 1.692 | 1.700 | 8.159 |
+| 3 | 148.396 | 156.995 | 2.138 | 2.145 | 8.607 |
+
+All three controls crossed multiple takeovers after the deadline. All
+three changed runs expired the timer on the first such takeover. The
+experiment stopped forcing transfers at expiry in both arms. It isolates
+the delay before expiry. The remaining time includes ready queue service.
+
+Skipping service at takeover suffices to break the limit. It also occurred
+in the loaded trace. We cannot infer the schedule of the untraced 45 ms
+failure in run 51963384341, or rule out independent host delays. The
+temporary workflow at each cited commit contains the corresponding
+instrumentation and launch conditions.
