@@ -149,6 +149,59 @@ def subscript (l : Nat := 2) (g : String := "r") (root : SRoot := .binding "xs")
 
 end Element
 
+/-! ## An indexed path from the state of an atomic statement
+
+The state has its own root (`stateBinds`, `SRoot.state`). On entry `r`
+selects slot zero and on return it selects slot one. These are local
+header inputs, with no assumption about execution after either visit. -/
+
+namespace Opened
+
+def root := referentName "cell"
+def obj : Place := ⟨.state ([], 0), []⟩
+def data := EqualExtents.storage 7
+def seed : Cx := ({} : Cx).applyAll
+  [.atomic root "state0" T.wordStorage "open", .lit "i0" (u 0) u64, .lit "i1" (u 1) u64,
+   .form "first" root [.index "i0"] (T.ref u64) none, .declare "r" "r" "first" "r0"]
+def info : HeaderInfo :=
+  { Element.loop with summaries := [("r", [{ root, steps := [.place (.index "*")] }])] }
+def published := headerSummaries seed info
+def back := (header cx ObligationProblem.derives seed info).applyAll
+  [.form "next" root [.index "i1"] (T.ref u64) none, .write "r" [] (.value "next") "r1"]
+
+def visit (i : Nat) : ArrivalAt cx :=
+  let store : Store := { roots := [(obj.root, .owned data), (rootOf "cell", .ref obj),
+    (rootOf "r", .ref (obj.below [Layout.slots, i]))] }
+  { store, entry := storeOf [], history := [rootOf "cell", rootOf "r"],
+    place := fun r => some (if r == root then obj else pl r), took := fun _ => none }
+
+def publish (input : Cx) (a : ArrivalAt cx) (v : SValuation) :=
+  info.atArrival seed input a v (info.indexValues input v)
+
+def path : RPlace String :=
+  (⟨.state "cell", [.index "Array<u64>" 0]⟩ : RPlace String).atHeader 2 "r"
+def selects (i k : Nat) :=
+  holderSelected OwnFixture.cells (fun _ => k) (visit i).store act0 { name := "r", targets := [.path path] }
+
+#guard seed.WellFormed && info.formedIn seed [back] && published.WellFormed && back.WellFormed
+#guard
+  let first := publish seed (visit 0) (val (visit 0) [("state0", data)])
+  let second := publish back (visit 1) first
+  summaryAgreement cx seed info first (visit 0) && summaryAgreement cx seed info second (visit 1) &&
+    selects 0 0 && selects 1 1 && !selects 1 0 && !summaryAgreement cx seed info first (visit 1)
+
+-- The index is present and paired, but the ownership identity cannot read it.
+#guard
+  match published.summaryOf (info.summaryName "r") with
+  | [t] =>
+    match (path.steps.flatMap StepR.syms).zip t.path.subscripts with
+    | [(i, x)] => t.root == root && t.capture == .plain && published.isVal x &&
+        i == Element.subscript (root := .state "cell") && (identityIn (heads 0) published i).isNone
+    | _ => false
+  | _ => false
+
+end Opened
+
 /-! ## Two reads of one length -/
 
 /-- A second test of `r^.len` in the body. The head's bound and this one read
