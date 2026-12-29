@@ -13,6 +13,13 @@ namespace Kernel
 theorem sitesPermitted_of_sitesOf (base : SourceCodeK) : SitesPermitted (siteCodeOf base) :=
   fun _ hs => (sitesOf_derived (prm := base.params) (src := base.source) hs).1
 
+theorem SitesPermitted.membersStayInRegion {c : SiteCode} (sites : SitesPermitted c) :
+    MembersStayInRegion c :=
+  fun s hs _ fn _ hm => (permitted_control (sites s hs) fn hm).2
+
+theorem membersStayInRegion_of_sitesOf (base : SourceCodeK) : MembersStayInRegion (siteCodeOf base) :=
+  (sitesPermitted_of_sitesOf base).membersStayInRegion
+
 namespace FormedRows
 
 private theorem member_region {c : SiteCode} {w : MemberAt} (member : c.hasMember w = true) :
@@ -39,7 +46,7 @@ theorem member_no_return {c : SiteCode} (sites : SitesPermitted c) {w : MemberAt
     {p : SPos} (inside : w.region <+: p) {t : Tree} (found : stmtAt f.body p = some t) :
     t.stmt.prod ≠ "return_stmt" := by
   obtain ⟨s, hs, name, m, hm, region⟩ := member_region member
-  have stays := (permitted_control (sites s hs) (name ▸ fn : c.base.source.fn? s.fn = some f) hm).2
+  have stays := sites.membersStayInRegion s hs f (name ▸ fn) m hm
   have mem : p ∈ m.positions f :=
     List.mem_filter.mpr ⟨mem_bodyPositions found, List.isPrefixOf_iff_prefix.mpr (region ▸ inside)⟩
   have node : (p, t.stmt) ∈ m.statementNodes f := by

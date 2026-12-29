@@ -352,7 +352,7 @@ theorem rowNews {u v : Machine P} {s : StrandId} {t : Strand P}
     refine ⟨good, ?_, ?_, ?_, ?_⟩
     · intro f hf
       exact ⟨Lineage.chain below (StrandOrigins.frameOwner reach get hf).under,
-        (StrandOrigins.everyone reach s t get).homed f hf⟩
+        StrandOrigins.homes reach s t get f hf⟩
     · intro f fs store evs ctl mode pending frames row
       refine ⟨names u s ⟨reach, v, step, rest⟩ _ _ _ _ _ _ get mode pending frames row, ?_⟩
       cases wait : ctl.waits with
@@ -558,7 +558,7 @@ private theorem freshAtLaunch (starts : b.Starts z k) :
 
 /-- Accesses before the launch and in the launch step itself have origins
 already reserved before the children were allocated. -/
-private theorem noAccessAtLaunch (launch : b.Occurs c env m) (starts : b.Starts z k)
+theorem noAccessAtLaunch (launch : b.Occurs c env m) (starts : b.Starts z k)
     {i : Nat} {e : Event} {a : Access} (found : b.start.trace[i]? = some e) (kind : e.kind = .access a)
     (below : z <+: e.origin) : False := by
   have fresh := freshAtLaunch starts

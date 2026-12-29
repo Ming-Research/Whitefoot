@@ -87,21 +87,26 @@ The header's state has the binder's root whether or not the entering state has
 it, and `HeaderInfo.formedIn` admits both. -/
 namespace BinderInputs
 
-open Binder (h input6)
+open Binder (h)
 
 def bare : Cx := stateAtEntry cx (sigOf [("lo", u64, false), ("hi", u64, false)])
 def declared : Cx := bare.applyAll [.lit "five" (u 5) u64, .declare "i" "i" "five" "i first"]
-def turn : Cx :=
-  declared.applyAll [.lit "six" (u 6) u64, .declare "i next" "i next" "six" "n0", .write "i" [] (.value "six") "i0"]
+/-- A turn that enters the body and adds `step` to the binder. -/
+def turnBy (step : Int) (from_ : Cx) : Cx :=
+  (header cx never from_ h).applyAll [.binder "i" "hi" true "inside", .lit "step" (u step) u64,
+    .row "sum" "+" ["L i value", "step"] u64, .declare "i next" "i next" "sum" "n0", .write "i" [] (.value "sum") "i0"]
+def turn : Cx → Cx := turnBy 1
 
 def formed (from_ next : Cx) : Bool :=
   Into.formedIn never (fun _ => some from_) [next] (.header 0 [] h : Into cx Nat)
 
-#guard bare.WellFormed && declared.WellFormed && turn.WellFormed && input6.WellFormed
-#guard h.formedIn declared [turn] && h.formedIn bare [input6]
+#guard bare.WellFormed && declared.WellFormed && (turn declared).WellFormed && (turn bare).WellFormed
+#guard h.formedIn declared [turn declared] && h.formedIn bare [turn bare]
 #guard (bare.rootVer "i").isNone && ((header cx never bare h).rootVer "i").isSome
-#guard formed declared turn
-#guard !formed bare input6
+#guard formed declared (turn declared)
+#guard h.countsIn bare (turn bare) && !formed bare (turn bare)
+-- The binder goes up by another number.
+#guard h.formedIn declared [turnBy 2 declared] && !formed declared (turnBy 2 declared)
 
 end BinderInputs
 

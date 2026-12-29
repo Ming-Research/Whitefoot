@@ -154,7 +154,7 @@ theorem MemberEndpoint.copy_source (end_ : MemberEndpoint c env J view (ms p))
     by rw [ReplayPlaces.redirectOf]; exact hit, covered, destRoot, tail, stands,
     redirected.trans same, misses⟩
 
-/-- #2185 supplies call statements and #2144 the non-call layer.
+/-- #2346 supplies call statements and #2144 the non-call layer.
 Both see only previous writes and the strict outer records at this access. -/
 def CopyLocal (call : Bool) (prog : Prog T K) (c : Started SiteCode) (env : Env)
     (r : Realization T SourcePt) (view : LaunchReading SourcePt Q T)

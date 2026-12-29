@@ -39,6 +39,8 @@ structure Known (w : Witness R) (permits : HostPermits) (src : SourceProgram) (e
   places : PlacesStep
   forms : ReferencesForm
   entries : EntriesForm
+  selections : SelectionForm
+  whole : KeySetsWhole R src env start m prior
 
 variable {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {tree : Tree}
   {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {st : State (R.setting src)}
@@ -49,6 +51,7 @@ namespace Known
 /-- The premises common to completed calls and argument stops in each row
 group. Neither the expression theorem nor a successor machine is needed. -/
 theorem of_walks (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+    (selections : SelectionForm) (whole : SelectingSetsWhole)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect) (referents : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
@@ -63,7 +66,8 @@ theorem of_walks (places : PlacesStep) (forms : ReferencesForm) (entries : Entri
       referents covered formed typed ways references R w permits src env start received h free m prior so,
       led covered formed typed ways references referents known R w permits src env start received h free m prior so,
       keys R w permits src env start received h free m prior so,
-      writes R w permits src env start received h free m prior so, places, forms, entries⟩
+      writes R w permits src env start received h free m prior so, places, forms, entries, selections,
+      whole R w permits src env start received h free m prior so⟩
 
 /-- Coverage at the calling point supplies a valuation before any argument act. -/
 theorem begin_walk (H : Known w permits src env start received m prior)
@@ -91,7 +95,7 @@ theorem tries (H : Known w permits src env start received m prior) : AttemptsMat
 /-- A strand reaches each place its code names. -/
 theorem straight (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) : strand.reach.redirect = [] :=
-  Hold.reach_redirect_nil _ (exitStackOrigins _ _ _ (w.realized src env start received) m s strand
+  Hold.reach_redirect_nil _ (exitStackOrigins _ _ _ (w.realized src env start received).run m s strand
     H.runs.owned.1 ready.1 found).1
 
 theorem own (H : Known w permits src env start received m prior) (ready : Ready m s f) (found : m.strand? s = some strand) :
@@ -108,7 +112,8 @@ theorem for_reading (H : Known w permits src env start received m prior)
     (K : Walking (R.setting src) SourcePt f.readAct E)
     (ready : Ready m s f)
     (edge : ∀ {acts st a held}, K.Edge acts st a held → EdgeOf R src m prior s f acts st a held)
-    (valid : ∀ {row acc st a}, K.Stands row acc st a → ValidWith m s f.readAct acc st a) :
+    (valid : ∀ {row acc st a}, K.Stands row acc st a → ValidWith m s f.readAct acc st a)
+    (sets : ¬ E → ∀ {acc st a}, ¬ K.Stands (.outside "the selecting key set is malformed") acc st a) :
     OperandPremises env start received m prior s f K fn rd f.point.pos written where
   premises := ⟨w, permits, H.base.static⟩
   so := H.so
@@ -126,6 +131,7 @@ theorem for_reading (H : Known w permits src env start received m prior)
   active := .inl ready
   inRow := fun e stands => ⟨_, (edge e).on, valid stands, (edge e).placed⟩
   edge := fun e => (edge e).on
+  sets := sets
 
 end Known
 

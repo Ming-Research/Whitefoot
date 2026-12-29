@@ -87,7 +87,7 @@ set_option maxHeartbeats 4000000 in
 private theorem stmtRow_unwritten (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source)
     (info : PosLookup) (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) :
     CallsUnwritten (stmtRow mk prm src info pt act f pi) := by
-  simp only [stmtRow, callRow, updateRow, takeUpdated, ObjectOp.apply]
+  simp only [stmtRow, routeReturn, callRow, updateRow, takeUpdated, ObjectOp.apply]
   refine CallsUnwritten.of_ite (fun _ => ?_) (fun _ => ?_)
   -- Follow the row to a call, or to a part that ends with none.
   repeat' first
