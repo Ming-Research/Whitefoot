@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.CaptureRenewal
 import Whitefoot.OwnProofs.RowBinding
 import Whitefoot.OwnProofs.RowBoundary
 import Whitefoot.OwnProofs.RowLastBinding
@@ -77,9 +78,9 @@ theorem read_formation_operand {C P : Type} [Code C P] {d : RowContext C P Ty}
     have same : sa = ⟨.read, [bindingLoc name], false, none, none⟩ := by
       simpa [symRead, found] using operand
     subst sa
-    have matches := (x.positions.2 pre e _ event).2.1
-    have read : x.access.kind = .read := (matched_kind matches).1
-    have storage := matched_storage matches rfl
+    have matched := (x.positions.2 pre e _ event).2.1
+    have read : x.access.kind = .read := (matched_kind matched).1
+    have storage := matched_storage matched rfl
     simp only [List.any_cons, List.any_nil, Bool.or_false] at storage
     have place := RowOperands.bindingLoc_place (Bool.and_eq_true_iff.mp storage).1
     obtain ⟨held, actual⟩ := RowShape.advance_found x.advance (by rw [read]; decide)
@@ -205,5 +206,26 @@ theorem formed_choice_at_boundary {C P : Type} [Code C P] (d : RowContext C P Ty
     (RowAccess.sourceAt_parts source).2.2 pick roots witness.1
   exact ⟨p, sel, l, written, origin, pick,
     selection_at_boundary d (RowPrefix.step x.path x.advance) cut mem valid records free formed⟩
+
+/-- Supply renewal with the actual candidate from before conversion. The
+settled header sees its converted location and may shorten it, while the
+chosen path still carries the operand values of the edge that delivered it. -/
+theorem delivered_after_conversion {tc : TypeCells Ty} {k : Nat} {rb : List String}
+    {s : Store} {rt : Root → Option Ty} {act : ActId} {old : Valuation} {b : Body Ty}
+    {incoming dest : Holder Ty} {picked : String → Option (Loc Ty)} {w : RowSelection Ty}
+    (chosen : w.Known tc old act s rt b incoming) (resolved : Joins.Resolved w.loc)
+    (name : incoming.name = dest.name) (rebound : dest.name ∈ rb)
+    (hit : picked dest.name = some w.loc) (keep : Joins.Retains k (incoming.atHeader k rb) dest) :
+    CaptureFresh.Delivered tc k s rt act old picked dest := by
+  obtain ⟨held, targets, member, holds, _, typed⟩ := chosen
+  have converted : w.loc.atHeader k dest.name ∈ (incoming.atHeader k rb).targets := by
+    have convert : rb.contains incoming.name = true := by
+      rw [name]
+      exact List.contains_iff_mem.mpr rebound
+    unfold Holder.atHeader
+    rw [ite_eq_left convert, ← name]
+    exact List.mem_eraseDups.mpr (List.mem_map.mpr ⟨w.loc, member, rfl⟩)
+  exact ⟨w.loc, incoming.atHeader k rb, w.held, w.targets, hit,
+    by simpa only [name] using held, targets, resolved, holds, typed, converted, keep⟩
 
 end Kernel.CaptureArrival
