@@ -278,4 +278,17 @@ example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
 
 #print axioms Kernel.Realized.ArrivedOn.hostValues
 
+/-- Another strand's queued work preserves readable roots and adds no
+event that binds a reference in the observing strand. -/
+example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
+    {ms : Nat → Machine P} {ss : Nat → StepSource} {n : Nat}
+    (path : Q.ArrivedOn ms ss (n + 1)) (h : Q.ArrivalOn ms ss n)
+    {s t : StrandId} {st other : Strand P} (source : ss n = .strand s)
+    (found : (ms n).strand? s = some st) (due : st.pending ≠ [])
+    (ne : t ≠ s) (lookup : (ms n).strand? t = some other) (busy : other.frames ≠ []) :
+    StrandLocal.SameOn (StrandLocal.Readable t other.holding) (ms n).store (ms (n + 1)).store ∧
+    ∃ new : List Event, (ms (n + 1)).trace = (ms n).trace ++ new.toArray ∧
+      ∀ e ∈ new, StrandLocal.EvApart (StrandLocal.Readable t other.holding) e :=
+  ⟨OtherStrands.other_reads_kept h ne lookup busy, OtherStrands.other_events_apart h ne lookup busy⟩
+
 end Kernel.ArrivalValues
