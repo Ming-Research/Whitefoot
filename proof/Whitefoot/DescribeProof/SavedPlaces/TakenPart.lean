@@ -255,7 +255,7 @@ theorem refPart_names (laws : StateLaws σ) (name ref : String) (path : SPath) (
     subst empty
     rw [run] at starts
     cases ty_ : (S.tyOf (S.canon ref)).bind σ.referent <;>
-      simp [ty_, State.startsAtOffset, StateSetting.entriesLength] at starts) place
+      simp [ty_, State.offsetHeld, State.startsAtOffset, StateSetting.entriesLength] at starts) place
   have source := was.named.divided laws wf kept lasts (ref := ref) List.mem_cons_self valid
   obtain ⟨A, al, follows⟩ := lasts
   have tracked := HeldReferences.divided laws wf kept cover al (fun x hx => (follows x hx).2) (ref := ref) List.mem_cons_self
