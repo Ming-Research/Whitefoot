@@ -1572,6 +1572,7 @@ import Whitefoot.StateCallLengths
 import Whitefoot.WindowRecords
 import Whitefoot.CallPlaces
 import Whitefoot.ReadProgram.RegionProof
+import Whitefoot.ReadProgram.WindowProof
 import Whitefoot.ReadProgram.ComponentsProof
 import Whitefoot.CallOperands
 import Whitefoot.LocalRanges

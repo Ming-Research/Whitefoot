@@ -89,6 +89,11 @@ private def contractAt (f : Function) (inv : Inventory) (ctx : List Bound)
   return { defines := [], requires := b.requires.map clause,
            ensures := b.ensures.map fun e => { e with body := clause e.body } }
 
+/-- The row is independent of the application's type substitution. -/
+def Function.effectRow (f : Function) : Option EffRow :=
+  let h := f.header
+  if h.row == [.lit "pure"] then some [] else entries h.row.length h.row
+
 -- spec PRE-1 c602848334d30c76
 -- spec PRE-1 057a119e9051baa9
 /-- Convert a well-kinded application into the one callable boundary used
@@ -117,7 +122,7 @@ def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
     return ({ name := p.name, mode, type := t } : BoundaryParam Ty)
   let [result] := h.results | none
   let ty ← read result
-  let row ← if h.row == [.lit "pure"] then some [] else entries h.row.length h.row
+  let row ← f.effectRow
   guard (row.all fun e => params.any fun p => p.name == e.root && p.mode != .owned)
   let block ← contractAt f inv ctx params (result.name, ty) consts
   let closed := ((params.filter (·.mode == .owned)).map (·.name)) ++
