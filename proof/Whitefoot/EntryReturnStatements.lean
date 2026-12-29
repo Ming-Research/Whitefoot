@@ -310,7 +310,20 @@ def CallWriteApartAfter := CallWriteApartWith (fun _ q => q)
 reach the places written through its parameters. -/
 def CallWritesApartBefore : Prop := FramesAgree → ParametersReachStorage → OfEntries CallWriteApartBefore
 
-def CallWritesApartAfter : Prop := FramesAgree → ParametersReachStorage → OfEntries CallWriteApartAfter
+/-- The comparison at a running frame before its call. A path through
+another parameter may name an index that has no place in the current store,
+so the comparison of selected places alone cannot supply this bound. -/
+def WindowComparisonsAtCalls : Prop :=
+  ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
+    (start : EntryStart) (received : start.Formed),
+    DescribePremises w permits src env start received → RaceFreeRuns (R.started src start received) env →
+      ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
+        DescribedSoFar (R := R) src env start received m prior →
+          letI := R.bodyTypes src
+          RowWindowsApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
+
+def CallWritesApartAfter : Prop :=
+  FramesAgree → ParametersReachStorage → WindowComparisonsAtCalls → OfEntries CallWriteApartAfter
 
 def CallWritesApart : Prop := OfEntries CallWriteApart
 
