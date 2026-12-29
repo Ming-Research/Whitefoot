@@ -35,7 +35,7 @@ private theorem memberRow (w : MemberAt) (a : ActId) (r : Row SourcePt) :
     RowFinishes (continues w) (w.row a r) := by
   induction r with
   | read p k ih => exact .read _ _ ih
-  | consume p k mark ih => exact .consume _ _ _ ih
+  | consume p k mark ih => exact .consume _ _ ih
   | write p v r ih => exact .write _ _ _ ih
   | claim p u k ih => exact .claim _ _ _ ih
   | outside why => exact .outside _
@@ -127,13 +127,13 @@ private theorem rowMove {accs : List Access} {eff : List Effect}
     change f.point.inside = some w at hw
     have same := keep w hw
     simp only [continues] at same
-    first | exact same.elim | simp only [tag, same, hw]
+    simp only [tag, same, hw]
 
 private theorem resumeView {z : Strand SourcePt} {q : SourcePt}
     (mode : z.mode = .run) :
     Move (view (.joining [] [] q) z.frames) (view (z.goto q).mode (z.goto q).frames) := by
   unfold Strand.goto
-  cases z.frames <;> simp only [mode, view, List.map_nil, List.map_cons, tag] <;> exact .same _
+  cases fr : z.frames <;> simp only [mode, view, fr, List.map_nil, List.map_cons, tag] <;> exact .same _
 
 private theorem strandMove (settle : RowsSettle b b.code.Good)
     (reach : Reaches b env (Machine.start b) m) (look : m.strand? s = some x)
@@ -160,18 +160,19 @@ private theorem strandMove (settle : RowsSettle b b.code.Good)
         split at h
         · cases h
         · rename_i row
+          dsimp only at h
           rw [fr]
           exact rowMove (x := Launch.tick x') hm fr (keepsInside (f := g) (b := b) (m := m) (x := x') good.placed row) h
     | joining ids cells next =>
       simp only [hm] at h
       repeat' split at h
       all_goals first | (cases h; done) | (cases h; exact .inr ⟨_, _, rfl, rfl,
-        resumeView rfl⟩)
+        resumeView (q := next) (z := { Launch.tick x' with mode := .run }) rfl⟩)
     | host k dest writes next produced =>
       simp only [hm] at h
       repeat' split at h
       all_goals first | (cases h; done) | (cases h; exact .inr ⟨_, _, rfl, rfl,
-        resumeView rfl⟩)
+        resumeView (q := next) (z := { Launch.tick x' with mode := .run }) rfl⟩)
     | atomic o hd seen next =>
       simp only [hm, atomicStep] at h
       repeat' split at h
@@ -179,7 +180,8 @@ private theorem strandMove (settle : RowsSettle b b.code.Good)
         | (cases h; done)
         | (cases h; exact .inr ⟨_, _, rfl, rfl, .same _⟩)
         | (cases h; exact .inr ⟨_, _, rfl, rfl,
-            resumeView rfl⟩)
+            resumeView (q := next) (z := { Launch.tick x' with mode := .run,
+              holding := hd.held o, readOnly := hd.readOnly }) rfl⟩)
 
 private theorem stepMove {src : StepSource} (settle : RowsSettle b b.code.Good)
     (reach : Reaches b env (Machine.start b) m) (step : stepAt b env m src = some n)
