@@ -834,7 +834,7 @@ theorem stored_typed {entering : State σ} {h : HeaderInfo} {nexts : List (State
     {a : ArrivalAt σ} {v : SValuation} (ha : ArrivesAtHeader σ entering h nexts input a v) {r : String}
     {ts : List HeaderLoc} (hp : (r, ts) ∈ h.summaries) {ty : σ.Ty} (hty : entering.versionType r [] = some ty)
     {p : Place} (hpl : a.place r = some p) {x : Held} (hx : a.store.get? p = some x) : typedHeld σ x ty = true := by
-  obtain ⟨hl, hw, _, hf, harr⟩ := ha
+  obtain ⟨hl, hw, _, hf, _, harr⟩ := ha
   have ok := headerFormed_of hf
   obtain ⟨ver, hr, ht⟩ := version_of_type hty
   have hin : ∃ ver', input.rootVer r = some ver' ∧ input.tyOf ver' = some ty ∧ input.known = entering.known := by
@@ -863,7 +863,7 @@ theorem entry_agrees {entering : State σ} {h : HeaderInfo} {nexts : List (State
     {p : Place} (hpl : a.place r = some p) (he : entering.has (entryVerName r) = true) :
     a.entry.get? p = contentIn (evalAll σ w entering) (entryVerName r) ∧
       ∀ x ty, a.entry.get? p = some x → entering.tyOf (entryVerName r) = some ty → typedHeld σ x ty = true := by
-  obtain ⟨_, _, _, hf, harr⟩ := ha
+  obtain ⟨_, _, _, hf, _, harr⟩ := ha
   have ok := headerFormed_of hf
   obtain ⟨⟨ty, hty⟩, hnone⟩ := ok.typed r ts hp
   obtain ⟨ver, hr, _⟩ := version_of_type hty
@@ -887,7 +887,7 @@ open HeaderSummary Extend Growing in
 hold the references stored there, and the facts they add hold. -/
 theorem headerSummariesAgree_of (hextends : HeaderExtends) : HeaderSummariesAgree := by
   intro σ entering h nexts input a v ha
-  obtain ⟨hl, hw, _, hf, harr⟩ := id ha
+  obtain ⟨hl, hw, _, hf, _, harr⟩ := id ha
   have ok := headerFormed_of hf
   have sh := summariesShape ok
   obtain ⟨hx, hw', _⟩ := hextends σ (fun _ _ => false) hl entering h nexts hw hf

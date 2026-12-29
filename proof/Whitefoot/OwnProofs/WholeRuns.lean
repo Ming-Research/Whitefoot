@@ -447,8 +447,6 @@ Each follows from the agreement of the frames, which `returnAgrees` closes. -/
 
 namespace SeqRun
 
-private theorem framesAgree : FramesAgree := framesAgree_of_agreeing returnAgrees
-
 theorem consumedNotReused : ConsumedNotReused := consumedNotReused_of_framesAgree framesAgree
 
 theorem headerSummaryCovers : HeaderSummaryCovers := headerSummaryCovers_of_framesAgree framesAgree

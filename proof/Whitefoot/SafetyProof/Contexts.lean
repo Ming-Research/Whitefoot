@@ -1,3 +1,5 @@
+import Whitefoot.ConcurrencyProof.SourceWaits
+import Whitefoot.FormedRows
 import Whitefoot.SafetyProof.Ownership
 import Whitefoot.SafetyPremises.Launched
 import Whitefoot.ConcurrencyProof.PlainPoints
@@ -20,6 +22,7 @@ theorem permittedLaunches_started {views : SourcePt → SiteView R.OverlapPlace}
 the views read at its launches, where the caller keeps no binding under a name
 of a member's copy. -/
 theorem ContextPremises.faithful (h : ContextPremises w src env start received) (plain : start.CallerPlain)
+    (accepts : R.Accepts src) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
       (Machine.start (R.started src start received))) :
     AfterRaceFree (R.started src start received) env fun m =>
@@ -34,8 +37,11 @@ theorem ContextPremises.faithful (h : ContextPremises w src env start received) 
       (launchDenotes (w.launchReading src)) h.cells positions
     have copies := siteCode_copiesUnnamed (c := R.started src start received) h.names plain h.places
     have tails := firstFramesMakeNoTail (R.started src start received) env (R.views src)
+    have waits := WaitsAreInTheView.of_parts (R.started src start received) env (R.judges src) (R.views src)
+      (siteCode_membersWaitAsTold (c := R.started src start received) (ty := R.typing src)
+        ⟨accepts.contexts, h.sites, texts, h.permitted.membersStayInRegion, h.callsWait⟩ h.tellsWaits) h.words
     have D : CallProof.RedirectInputs (R.started src start received) env (R.judges src) (w.launchReading src) :=
-      ⟨fits, h.waits, copies, choice, h.launchCells⟩
+      ⟨fits, waits, copies, choice, h.launchCells⟩
     have covered := D.covered_of_local (prog := R.functions src) (r := w.realization src)
       h.places h.counted tails (siteCode_startArgsAreValues (R.code src))
       (fun m f launch => (h.facts m f launch).grounds (h.apart m f launch)
@@ -47,7 +53,7 @@ theorem ContextPremises.faithful (h : ContextPremises w src env start received) 
     have cells : CellsStandForThemselves (R.started src start received) env (R.views src) den :=
       fun m n s past free step => CallProof.physical_cells (h.cells m n s past free step)
     exact .of_parts covered words (siteCode_launchesFit h.sites h.views den cells words)
-      h.waits h.places h.counted tails copies
+      waits h.places h.counted tails copies
 
 #print axioms ContextPremises.faithful
 
@@ -55,6 +61,7 @@ theorem ContextPremises.faithful (h : ContextPremises w src env start received) 
 no access, and a step from a machine with no race is faithful, so chapter 12's
 statement gives the next machine none. -/
 theorem racesExcluded (races : ChapterTwelveRaceFree)
+    (accepts : R.Accepts src) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
       (Machine.start (R.started src start received)))
     (h : ContextPremises w src env start received) (plain : start.CallerPlain) :
@@ -75,13 +82,14 @@ theorem racesExcluded (races : ChapterTwelveRaceFree)
         (denotesAt (R.started src start received) env
           (CallProof.physical (R.started src start received) (R.views src) (launchDenotes (w.launchReading src))) m') m'
         (Physical.separate (separate m m' s past free hs)) (LaunchViews.permittedChoice_viewsAt choice next)
-        (siteCode_startArgsAreValues (R.code src)) next (h.faithful plain choice m m' s past free hs))
+        (siteCode_startArgsAreValues (R.code src)) next (h.faithful plain accepts texts choice m m' s past free hs))
   intro m reach
   exact along _ m reach (.refl _) (start_raceFree _)
 
 /-- No member's next step waits, since the choice overlaps only what the
 judgment permits (`membersNeverWait`). -/
 theorem noMemberWaits
+    (accepts : R.Accepts src) (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (choice : PermittedLaunches (R.started src start received) env (R.judges src) (R.views src)
       (Machine.start (R.started src start received)))
     (h : ContextPremises w src env start received) (plain : start.CallerPlain)
@@ -92,7 +100,7 @@ theorem noMemberWaits
   · rintro ⟨_, st, _, _, _, _, _, found, member, _⟩
     obtain rfl := List.mem_singleton.mp (List.mem_of_find?_eq_some found)
     cases member
-  · have faithful := h.faithful plain choice u m taken before (free u before) step
+  · have faithful := h.faithful plain accepts texts choice u m taken before (free u before) step
     exact membersNeverWait (Started SiteCode) SourcePt R.OverlapPlace (R.started src start received) env (R.judges src)
       (viewsAt (R.started src start received) (R.views src) m)
       (denotesAt (R.started src start received) env
@@ -161,7 +169,7 @@ theorem contextStopsExcluded (accepts : R.Accepts src) (own : OwnershipPremises 
     StopsExcluded (R.started src start received) env .contexts := by
   intro m s why reach stuck owner
   rcases siteCode_contextStops (c := R.started src start received) (sourceJudged accepts) h.sites (sitesFollow_of_formed h.sites) texts
-      once reach (noMemberWaits choice h plain free reach s) stuck owner with statement | guard | reduce
+      once reach (noMemberWaits accepts texts choice h plain free reach s) stuck owner with statement | guard | reduce
   · exact statementsDefined accepts own h texts once launched free m s why reach stuck statement
   · exact guardsDefined accepts own h texts once launched free m s why reach stuck guard
   · exact h.reduces free m s why reach stuck reduce

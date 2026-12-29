@@ -652,7 +652,7 @@ theorem SeqRun.releaseStopsExcluded : SeqRun.ReleaseStopsExcluded := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   have edged : Edged R m := by
-    refine ⟨framesAgree_of_agreeing returnAgrees, inputs, premises.2.2.2.2.1, ?_⟩
+    refine ⟨framesAgree, inputs, premises.2.2.2.2.1, ?_⟩
     intro m' held x f fn j ⟨_, ⟨_, running⟩, point⟩ store evs ctl result
     exact rowReleases
       (rowEventsAgree_of_shared rowEventsAgreeShared fun _ _ _ _ _ R => allAgree_of_agreeing returnAgrees R)
