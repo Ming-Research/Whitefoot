@@ -1,5 +1,7 @@
 import Fixtures.TrustedStarts
 import Whitefoot.CallProof.Progress
+import Whitefoot.SafetyProof.MeasuredPrefixes
+import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.RaceInputs
 import Whitefoot.SafetyProof.LaunchOrder
 import Whitefoot.SafetyProof.Composition
@@ -30,6 +32,22 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {env : Env}
     (∀ m, Reaches (R.code src) env (R.startOf src start) m → NoneTaken m → ¬ Race m.trace) :=
   safetyOfPrefixes history
 
+-- Each history gives just the newest measured frames. Earlier records
+-- must be recovered from the corresponding suffix of this same list.
+example {R : Reader} {src : SourceProgram} {start : EntryStart} {env : Env}
+    {received : start.Formed}
+    (history : ∀ m prior, Execution (R.started src start received) env (m :: prior) → NoneTaken m →
+      (∀ s why, stepStrand (R.started src start received) env m s ≠ .stop (.stuck why)) ∧
+      (∀ s f, Ready (m.asStatements (R.code src)) s f → R.InSource src f.point →
+        ∃ t inputs v, stateAt (R.symbolic src) (R.derives src) (SPt.of f.point) = some t ∧
+          StateProof.Measured t (R.reading src (m.asStatements (R.code src))
+            (prior.map (Machine.asStatements (R.code src))) s f) inputs v) ∧ ¬ Race m.trace) :
+    (∀ m, Reaches (R.code src) env (R.startOf src start) m → NoneTaken m →
+      ∀ s why, stepStrand (R.code src) env m s ≠ .stop (.stuck why)) ∧
+    R.FactsHoldAt src env start ∧
+    (∀ m, Reaches (R.code src) env (R.startOf src start) m → NoneTaken m → ¬ Race m.trace) :=
+  safetyOfMeasuredPrefixes history
+
 open PrefixInduction
 
 -- Neither the count at the destination nor its outgoing launch is
@@ -47,6 +65,26 @@ example {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
     JointInduction.RaceInputs c env J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m :=
   raceInputsAtEdge choice formed views names plain reach edge past cells waits rows
 
+-- Specialize the history predicate to the fields that the race stage
+-- reads. The induction can keep further evidence in X.
+example {R : Reader} {src : SourceProgram} {permits : HostPermits} {env : Env} {start : EntryStart}
+    (w : Witness R) (base : R.TrustedBase permits src env start)
+    {m u : Machine SourcePt} {source : StepSource} {xs : List (Machine SourcePt)}
+    (X : Machine SourcePt → List (Machine SourcePt) → Prop) :
+    let c := R.started src start base.entry.2.formed
+    let r := w.launchReading src
+    let J := R.judges src
+    R.sites src = sitesOf (R.params src) (R.source src) →
+    ViewsHaveTheirMembers c.code J r.views → ReaderNames (R.params src) (R.source src) →
+    Execution c env (m :: u :: xs) → stepAt c env u source = some m → NoneTaken m →
+    Before c env (Histories c env X) m →
+    (∀ z ys, Execution c env (z :: ys) → X z ys → ¬ Race z.trace ∧ AtLaunch c env J r z) →
+    CellsStandIn c env r.views (launchDenotes r) m →
+    WaitsInViewIn c J (viewsAt c r.views m) env m → RowsStayLocalIn c env m →
+    ∃ (Q : Type) (j : Judges Q) (v : Views Q) (den : Denotes Q), JointInduction.RaceInputs c env j v den m :=
+  fun sites views names ex step none past project cells waits rows =>
+    ⟨_, _, _, _, readerRaceInputs w base sites views names ex step none (past.project project) cells waits rows⟩
+
 -- The destination supplies locality, cells, waits and counts. Its own
 -- launch judgments are unavailable until after this step. Keep the
 -- waiting exclusion for progress even if this edge takes permission.
@@ -62,6 +100,17 @@ example {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
     (rows : RowsStayLocalIn c env m) (now : HandlesCountedIn m) :
     Ordered m ∧ ∀ s, ¬ MemberWaits c m s :=
   orderedAtEdge choice formed views names plain reach edge past cells waits rows now
+
+-- The call layout used for progress precedes the entry comparison.
+-- In particular this application has no entry call or launch grounds.
+example {R : Reader} {src : SourceProgram} {permits : HostPermits} {env : Env} {start : EntryStart}
+    (w : Witness R) (base : R.TrustedBase permits src env start) (accepted : R.Accepts src) :
+    letI := R.bodyTypes src
+    let c := R.started src start base.entry.2.formed
+    let r := w.realization src
+    CallNodesRealized c (R.functions src) r → ControlCellsStructural c (R.functions src) r →
+    MembersRealized c (R.functions src) r → CallProof.Laid (R.functions src) c r :=
+  prefixLaid w base accepted
 
 -- Dispatch needs the operand of this strand alone, even when its row stops.
 example {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
@@ -97,6 +146,8 @@ example {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   prefixProgress accepted formed sites permitted texts once laid exact_ reach plain free typed stop
     own types ops modeled statements guards
 
+#print axioms prefixLaid
+#print axioms prefixCallBasis
 #print axioms prefixProgress
 #print axioms operationAt
 #print axioms CallProof.Laid.progressAt

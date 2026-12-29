@@ -1670,6 +1670,7 @@ import Whitefoot.SafetyPremises.Composition
 import Whitefoot.SuppliedConditions
 import Whitefoot.SafetyProof
 import Whitefoot.SafetyProof.Composition
+import Whitefoot.SafetyProof.MeasuredPrefixes
 import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.SafetyProof.RaceInputs

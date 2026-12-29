@@ -477,14 +477,14 @@ theorem all_viewed (known : CodeKnown R src)
 
 /-- Read ready arrivals in the same machines as the strand descriptions.
 Both the original machines and their source readings keep the strand ids. -/
-theorem arrivals_in_view {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+theorem property_in_view {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
     (view : Machine SourcePt → Machine SourcePt)
     (keepsIds : ∀ m, (view m).strands.map (·.id) = m.strands.map (·.id))
+    (holds : SourcePt → ArrivalAt (R.setting src) → Prop)
     (all : ∀ m prior, m :: prior <:+ ms → ∀ s f, Ready (view m) s f → R.InSource src f.point →
-      R.StrandDescribed src (view m) (prior.map view) s f) :
-    ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
-      (ms.map view) := by
+      holds f.point (R.reading src (view m) (prior.map view) s f)) :
+    ∀ x ∈ readyArrivals (R.setting src) (R.history src) (R.symbolic src).joinOf (R.symbolic src).preds
+      (R.symbolic src).opens referentBinding (fromStart (ms.map view)), R.InSource src x.1 → holds x.1 x.2 := by
   intro x hx source
   obtain ⟨i, v, s, f, at_, ready, rfl⟩ := mem_readyArrivals_of hx
   obtain ⟨more, before, eq, size⟩ := machine_at _ i v at_
@@ -500,8 +500,6 @@ theorem arrivals_in_view {ms : List (Machine SourcePt)} (ex : Execution (R.start
     rw [keepsIds]
     exact strandIds_nodup (execution_reaches ex _ _ there)
   have ready : Ready (view m) s f := (readyOf_iff ids).mp ready
-  obtain ⟨inputs, walked, _⟩ := all m prior ⟨front, split_.symm⟩ s f ready source
-  refine ⟨inputs, ?_⟩
   have whole : fromStart (ms.map view) =
       fromStart ((m :: prior).map view) ++
         fromStart (front.map view) := by
@@ -516,7 +514,21 @@ theorem arrivals_in_view {ms : List (Machine SourcePt)} (ex : Execution (R.start
       ((m :: prior).map view).length - 1]?
     rw [List.length_map, List.length_cons, Nat.add_sub_cancel, size]
   rw [records]
-  exact traced_run walked.traced
+  exact all m prior ⟨front, split_.symm⟩ s f ready source
+
+theorem arrivals_in_view {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    (view : Machine SourcePt → Machine SourcePt)
+    (keepsIds : ∀ m, (view m).strands.map (·.id) = m.strands.map (·.id))
+    (all : ∀ m prior, m :: prior <:+ ms → ∀ s f, Ready (view m) s f → R.InSource src f.point →
+      R.StrandDescribed src (view m) (prior.map view) s f) :
+    ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (R.InSource src)
+      (ms.map view) := by
+  refine property_in_view ex view keepsIds (fun pt a =>
+    ∃ inputs, SymRun (R.setting src) (R.symbolic src) (R.derives src) (SPt.of pt) a inputs) ?_
+  intro m prior sub s f ready source
+  obtain ⟨inputs, walked, _⟩ := all m prior sub s f ready source
+  exact ⟨inputs, traced_run walked.traced⟩
 
 /-- Where every machine of an execution is described as the source's statements
 have it, each strand that executes a row of the source next is reached by a
