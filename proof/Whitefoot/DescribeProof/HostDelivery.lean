@@ -48,7 +48,7 @@ theorem read_only_kept {ms earlier : List (Machine SourcePt)} {s : StrandId}
   refine ⟨⟨rfl, rfl, rfl, fun _ _ _ _ => rfl⟩, given, ?_, ended, rfl, ?_, ?_⟩
   · intro v hv cov available
     have compared := checked v hv cov
-    exact InPlaceCalls.returned_unchanged typed folds empty compared
+    refine InPlaceCalls.returned_unchanged typed folds empty compared
       (by simp only [rowExecuted, noRow, Option.all_none])
       (by simp only [rowAgrees, noRow, Option.all_none])
       ?_
@@ -107,7 +107,7 @@ theorem owned_delivery (h : DescribePremises w permits src env start received)
     let entry : RootEntry (R.setting src).toRelSetting :=
       { name := sig.contract.result, root := .binding g.act sig.contract.result, held := answer, ty }
     f = { g with point := next } ∧ R.Moment src m prior s f m.view [] ∧ dest = saved ∧
-    ∃ params (atEnd : Machine SourcePt) (last : Store),
+    ∃ params, ∃ atEnd : Machine SourcePt, ∃ last : Store,
       StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
         (st.applyAll before) info a1 values { a1 with history := R.history src atEnd.trace } params entry atEnd ∧
       ResultGiven R src info a1 { a1 with history := R.history src atEnd.trace } params entry ∧
