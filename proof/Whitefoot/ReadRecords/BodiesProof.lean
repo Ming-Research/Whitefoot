@@ -402,15 +402,23 @@ theorem readSimple_ok {w : Where} {n : Tree} (h : Good n) (hq : n.prod ∈ simpl
 
 /-! ## Proofs -/
 
+private theorem entryReports_ok (w : Where) (n : Tree) : Fine w.file (entryReports w n) := by
+  refine ⟨by simp [entryReports], by simp [entryReports], ?_⟩
+  intro u h
+  obtain ⟨_, _, rfl⟩ := List.mem_map.mp h
+  trivial
+
 theorem readProof_ok {w : Where} {n : Tree} (h : Good n) : Fine w.file (readProof w n) := by
   unfold readProof
   split
-  · exact readUses_ok (w := { w with role := .certificateStep }) (.inr h)
+  · exact (readUses_ok (w := { w with role := .certificateStep }) (.inr h)).append (entryReports_ok w n)
   · split
-    · refine fine_join fun m hm => ?_
-      obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hm
-      exact readUses_ok (w := { w with role := if k.prod == "proof_use" then .certificateStep else .invariant }) (h.below hk)
-    · exact readUses_ok (w := { w with role := .invariant }) (.inr h)
+    · exact readUses_ok (w := { w with role := .certificateStep }) (.inr h)
+    · split
+      · refine fine_join fun m hm => ?_
+        obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hm
+        exact readUses_ok (w := { w with role := if k.prod == "proof_use" then .certificateStep else .invariant }) (h.below hk)
+      · exact readUses_ok (w := { w with role := .invariant }) (.inr h)
 
 theorem headerProofs_ok {w : Where} {n : Tree} (h : Good n) : Fine w.file (headerProofs w n) := by
   unfold headerProofs
@@ -602,7 +610,8 @@ theorem blocks_ok : ∀ fuel : Nat,
         · simp only [hp, String.reduceBEq, Bool.false_eq_true, ↓reduceIte]
           exact mat w scope k n good (.inl hp) (by omega)
         · simp only [hp, String.reduceBEq, Bool.false_eq_true, ↓reduceIte]
-          exact block_met k (fine_report (by exact trivial))
+          exact block_met k ((fine_report (u := ⟨nodeSpan w.file n, .atomicStmt⟩) trivial).append
+            (entryReports_ok w n))
     · -- a conditional
       have e : GivesExpr w.file (exprOf w n) := by
         rcases hq with hq | hq <;> exact exprOf_ok h hq (by decide +kernel)
