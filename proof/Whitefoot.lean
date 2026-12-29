@@ -1709,6 +1709,7 @@ import Whitefoot.CalleeInstall
 import Whitefoot.CalleeControl
 import Whitefoot.CalleeSteps
 import Whitefoot.CalleeExecution
+import Whitefoot.CalleeTrail
 import Whitefoot.CellStatements
 import Whitefoot.CalleeStatements
 import Whitefoot.SourceSiblings

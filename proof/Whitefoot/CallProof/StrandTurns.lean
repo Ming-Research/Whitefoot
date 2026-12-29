@@ -729,16 +729,28 @@ theorem set_turn {x X : Strand P} {turn : Strand P → Prop} (e : n.strands = St
   · exact .inl rfl
   · exact .inr (.inl ⟨old, i ▸ ne⟩)
 
-theorem strand_turn {s : StrandId} {x : Strand P} {es : List Effect} (inv : FrameStep.Inv m) (here : m.strand? s = some x)
+/-- A late turn processes an existing queue or continues a waiting mode.
+Only an atomic guard can leave another guard to evaluate. -/
+def Continuing (x X : Strand P) : Prop :=
+  x.pending ≠ [] ∨ (x.mode ≠ .run ∧ X.pending = [] ∧
+    ∀ o hd seen next, X.mode = .atomic o hd seen next → ∃ prior, x.mode = .atomic o hd prior next)
+
+def Detail (c : C) (env : Env) (m : Machine P) (x : Strand P) (n : Machine P) (X : Strand P) : Prop :=
+  (∃ f fs store evs ctl, StepUses.Ran c m x f fs store evs ctl ∧
+    RowTurn (fun a => ¬ FrameStep.Allocated m a) (Took env m f) x f fs ctl n X) ∨
+    LateTurn x X ∧ Continuing x X
+
+theorem strand_detail {s : StrandId} {x : Strand P} {es : List Effect} (inv : FrameStep.Inv m) (here : m.strand? s = some x)
     (ok : stepStrand c env m s = .next n es) :
     Turns (fun a => ¬ FrameStep.Allocated m a) m n x
-        (StrandTurn c (fun a => ¬ FrameStep.Allocated m a) (Took env m) m x n) := by
+        (Detail c env m x n) := by
   obtain ⟨going, ⟨x', here', live⟩, room⟩ := stepStrand_next_shape ok
   obtain rfl := Option.some.inj (here.symm.trans here')
   cases owes : x.pending with
   | cons p rest =>
     rw [stepStrand_pending going here live room owes] at ok
-    exact (owed_turn (st := { x with steps := x.steps + 1, pending := rest }) owes rfl rfl rfl rfl rfl rfl ok).mono fun _ h => .inr h
+    exact (owed_turn (st := { x with steps := x.steps + 1, pending := rest }) owes rfl rfl rfl rfl rfl rfl ok).mono fun _ h =>
+      .inr ⟨h, .inl (by simp [owes])⟩
   | nil =>
     cases mode : x.mode with
     | run =>
@@ -784,11 +796,15 @@ theorem strand_turn {s : StrandId} {x : Strand P} {es : List Effect} (inv : Fram
     | joining ids cells next =>
       have e := ReplaySteps.joining_strands going here live room owes mode ok
       have g := goto_same { x with steps := x.steps + 1, mode := Mode.run } next
-      exact set_turn e g.1 g.2.1 g.2.2 (.inr (late_leaves rfl rfl owes))
+      exact set_turn e g.1 g.2.1 g.2.2 (.inr ⟨late_leaves rfl rfl owes,
+        .inr ⟨by rw [mode]; intro eq; cases eq, by unfold Strand.goto; split <;> exact owes,
+          by intro _ _ _ _ eq; unfold Strand.goto at eq; split at eq <;> cases eq⟩⟩)
     | host k dest writes next produced =>
       have e := ReplaySteps.resume_strands going here live room owes mode ok
       have g := goto_same { x with steps := x.steps + 1, mode := Mode.run } next
-      exact set_turn e g.1 g.2.1 g.2.2 (.inr (late_leaves rfl rfl owes))
+      exact set_turn e g.1 g.2.1 g.2.2 (.inr ⟨late_leaves rfl rfl owes,
+        .inr ⟨by rw [mode]; intro eq; cases eq, by unfold Strand.goto; split <;> exact owes,
+          by intro _ _ _ _ eq; unfold Strand.goto at eq; split at eq <;> cases eq⟩⟩)
     | atomic o h seen next =>
       unfold stepStrand at ok
       simp only [going, here, room, live, owes, mode, Bool.false_eq_true, ↓reduceIte] at ok
@@ -800,7 +816,7 @@ theorem strand_turn {s : StrandId} {x : Strand P} {es : List Effect} (inv : Fram
             pending := []
             mode := .atomic o h seen' next } →
           Turns (fun a => ¬ FrameStep.Allocated m a) m n x
-        (StrandTurn c (fun a => ¬ FrameStep.Allocated m a) (Took env m) m x n) := by
+        (Detail c env m x n) := by
         intro u seen' same e
         subst e
         refine set_turn (X := { x with
@@ -808,7 +824,11 @@ theorem strand_turn {s : StrandId} {x : Strand P} {es : List Effect} (inv : Fram
             completed := false
             pending := []
             mode := .atomic o h seen' next }) (by rw [Strands.setStrand_strands, same]) rfl rfl rfl
-          (.inr (late_still rfl owes.symm (fun _ _ _ e => ?_) fun _ _ _ _ _ e => ?_)) <;> cases e
+          (.inr ⟨late_still rfl owes.symm (fun _ _ _ e => by cases e) (fun _ _ _ _ _ e => by cases e),
+            .inr ⟨by rw [mode]; intro eq; cases eq, rfl, ?_⟩⟩)
+        · intro _ _ _ _ eq
+          cases eq
+          exact ⟨_, mode⟩
       repeat' split at ok
       all_goals first
         | contradiction
@@ -823,7 +843,17 @@ theorem strand_turn {s : StrandId} {x : Strand P} {es : List Effect} (inv : Fram
              holding := h.held o
              readOnly := h.readOnly } next
            exact set_turn (by rw [Strands.setStrand_strands, Machine.emit_strands]) g.1 g.2.1 g.2.2
-             (.inr (late_leaves rfl rfl rfl)))
+             (.inr ⟨late_leaves rfl rfl rfl,
+               .inr ⟨by rw [mode]; intro eq; cases eq, by unfold Strand.goto; split <;> rfl,
+                 by intro _ _ _ _ eq; unfold Strand.goto at eq; split at eq <;> cases eq⟩⟩))
+
+theorem strand_turn {s : StrandId} {x : Strand P} {es : List Effect} (inv : FrameStep.Inv m) (here : m.strand? s = some x)
+    (ok : stepStrand c env m s = .next n es) :
+    Turns (fun a => ¬ FrameStep.Allocated m a) m n x
+        (StrandTurn c (fun a => ¬ FrameStep.Allocated m a) (Took env m) m x n) := by
+  refine (strand_detail inv here ok).mono ?_
+  intro X h
+  exact h.imp id And.left
 
 /-- Every step of an execution: it keeps every strand's record, or changes that
 of the strand it concerns and begins strands. -/
