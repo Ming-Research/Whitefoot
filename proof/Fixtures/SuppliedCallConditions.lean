@@ -313,7 +313,7 @@ private def appendSelection (forget : Bool) : Option RowRegion := do
   return if !forget && (σ.rowOp "place_back#1").isSome then part else part.reached
 
 #guard appendSelection false == some { path := [], selection := .window "next" }
-#guard appendSelection true == some { path := [], selection := .window "next" }
+#guard appendSelection true == some { path := [], selection := .window "free" }
 
 #guard rowFollowed (placing 1) 1 "place_back#1" == some [true]
 -- A definition that places another value, and one that places none.

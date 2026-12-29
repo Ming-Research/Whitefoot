@@ -129,6 +129,36 @@ def Function.instantiate (f : Function) (inv : Inventory) (ctx : List Bound)
   return { fn := { name := f.name, boundary, body := none }, consts,
            contract := block.contract (params.map (·.name)) result.name }
 
+/-- Instantiation retains the written entries, each rooted at a reference
+parameter. The types and constants do not change the list of steps. -/
+def Function.effects (f : Function) : Option EffRow :=
+  if f.header.row == [.lit "pure"] then some [] else entries f.header.row.length f.header.row
+
+theorem Function.instantiated_effects {f : Function} {inv : Inventory} {ctx : List Bound}
+    {types : List Ty} {consts : List CArg} {s : Specialization}
+    (built : f.instantiate inv ctx types consts = some s) :
+    f.effects = some s.fn.boundary.row ∧
+    ∀ e ∈ s.fn.boundary.row, ∃ p ∈ s.fn.boundary.params, p.name = e.root ∧ p.mode ≠ .owned := by
+  unfold Function.instantiate at built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨ps, _, built⟩ := Option.bind_eq_some_iff.mp built
+  split at built <;> try contradiction
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨row, written, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, checked, built⟩ := Option.bind_eq_some_iff.mp built
+  obtain ⟨_, _, built⟩ := Option.bind_eq_some_iff.mp built
+  cases Option.some.inj built
+  refine ⟨written, ?_⟩
+  have ok : (row.all fun e => ps.any fun p => p.name == e.root && p.mode != .owned) = true := by
+    apply Classical.byContradiction
+    intro bad
+    simp [guard, bad] at checked
+  intro e he
+  obtain ⟨p, hp, good⟩ := List.any_eq_true.mp (List.all_eq_true.mp ok e he)
+  exact ⟨p, hp, by simpa using good⟩
+
 def specializationOf (name : String) (types : List Ty) (consts : List CArg := [])
     (inv : Inventory := Inventory.of []) (ctx : List Bound := []) : Option Specialization :=
   (function? name).bind fun f => f.instantiate inv ctx types consts
