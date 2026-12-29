@@ -37,8 +37,8 @@ theorem refs_ends {K : Control SourcePt → Prop} (home : String → ActId)
 
 def PlainFlow (c : SiteCode) (f : SourceFn) (tail : Prop) (ctl : Control SourcePt) : Prop :=
   Flow c.base.source tail (Next c.base.params c.base.source f) ctl ∨
-  ∃ p lo hi refs, ctl = .goto { fn := f.name, pos := p, phase := loopLaunchPhase,
-    caller := some (.launch (some (lo, hi)) refs none) }
+  ∃ p lo hi refs, ctl = .goto
+    { fn := f.name, pos := p, phase := loopLaunchPhase, caller := some (.launch (some (lo, hi)) refs none) }
 
 theorem plain_ends (formed : SourceFormed c.base.params c.base.source)
     (fn : c.base.source.fn? f.name = some f)
@@ -56,8 +56,8 @@ theorem plain_ends (formed : SourceFormed c.base.params c.base.source)
     · refine .read _ _ fun _ => .read _ _ fun _ => ?_
       split
       · split
-        · exact refs_ends _ (fun _ => .finish _ (.inr ⟨_, _, _, _, rfl⟩)) _ _
-        · refine .finish _ (.inl ⟨rfl, rfl, Phase.leaving ?_⟩)
+        · exact refs_ends _ (fun _ => .finish _ (Or.inr ⟨_, _, _, _, rfl⟩)) _ _
+        · refine .finish _ (Or.inl ⟨rfl, rfl, Phase.leaving (p := pos) (k := 1) ?_⟩)
           rw [kind]
           decide
       · exact .outside _ (by decide +kernel)

@@ -70,4 +70,32 @@ theorem Valid.launch_next (fn : c.base.source.fn? w.fn = some f)
     rfl
   · exact ⟨rfl, List.prefix_refl _, f, fn, Phase.low⟩
 
+theorem fn_named {src : Source} {name : String} (fn : src.fn? name = some f) : f.name = name := by
+  unfold Source.fn? at fn
+  have hit := List.find?_some fn
+  exact eq_of_beq hit
+
+theorem Valid.entry (formed : SourceFormed c.base.params c.base.source)
+    (e : Entry c.base.source pt) : Valid c pt := by
+  cases e with
+  | function fn =>
+    unfold entryOf entryWith
+    split <;> exact Valid.plain fn rfl Phase.low
+  | supplied name role =>
+    simp only [Valid, role]
+    exact Or.inl ⟨name, by rw [name]; exact supplied_absent formed⟩
+
+theorem Valid.initial (formed : SourceFormed c.base.params c.base.source) :
+    Valid c (Code.entry c) := by
+  change Valid c c.base.source.entryPt
+  unfold Source.entryPt
+  split
+  · next f fn =>
+    apply Valid.entry formed
+    exact .function (by rw [fn_named fn]; exact fn)
+  · next missing =>
+    have main := formed.main
+    rw [missing] at main
+    cases main
+
 end Kernel.FormedRows

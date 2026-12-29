@@ -41,6 +41,30 @@ private theorem good_fn {prm : RowParams} {src : Source} (formed : SourceFormed 
       cases someProd
   exact ⟨d, ((good_record record).kid hi nonempty).kid child (by rw [prod]; decide), prod, read⟩
 
+open Ebnf in
+/-- A supplied target cannot enter a declaration with an arbitrary phase.
+The second token of a function declaration is an identifier. -/
+theorem supplied_absent {prm : RowParams} {src : Source} (formed : SourceFormed prm src) :
+    src.fn? suppliedFn = none := by
+  cases found : src.fn? suppliedFn with
+  | none => rfl
+  | some f =>
+    unfold Source.fn? at found
+    have hit := List.find?_some found
+    have name : f.name = suppliedFn := eq_of_beq hit
+    obtain ⟨d, good, prod, rfl⟩ := good_fn formed (List.mem_of_find?_eq_some found)
+    have shape : Shapes (.seq [k "fn", .term .ident, .opt (r "generics"), k "(", .opt (r "param_list"),
+        k ")", k "->", .alt [r "result_binding", .seq [k "(", r "result_binding",
+          .plus (.seq [k ",", r "result_binding"]), k ")"]], r "effects", .opt (k "waits"),
+        .opt (r "contract_block"), .alt [k ";", r "doc", .seq [k "{", .opt (r "doc"),
+          .star (r "stmt"), k "}"]]]) d.kids := good.rhs prod (by decide +kernel)
+    obtain ⟨kw, rest, kids, _, more⟩ := seq_term (t := .fixed "fn") shape
+    obtain ⟨id, tail, rfl, ident, _⟩ := seq_term more
+    have word : ReadRecords.Word id .ident := ⟨good.leaf (by rw [kids]; simp), ident⟩
+    have no := ReadRecords.Word.ne (s := suppliedFn) word (by decide +kernel)
+    simp only [readFn, kids] at name
+    exact (no name).elim
+
 private theorem node_ok_of {q : String} {ks : List Tree} (h : ReadRecords.Good (.node q ks)) : NodeOK q ks := by
   apply ok_node
   apply shapes_ok h.shapes _ _ List.mem_cons_self _ (.refl _)
