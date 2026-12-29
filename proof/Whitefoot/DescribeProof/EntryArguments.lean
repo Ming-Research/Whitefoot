@@ -557,7 +557,7 @@ theorem realized_target (h : DescribePremises w permits src env entryStart recei
         simp only [host, Bool.false_eq_true, ite_false] at node
         obtain ⟨e, bindings, atEntry, ends⟩ := RowEnds.exec node ran
         have eq : e = entry := by
-          rcases ends with ⟨_, _, _, eq⟩ | ⟨_, _, _, _, eq, _⟩ <;>
+          rcases ends with ⟨_, _, _, eq, _⟩ | ⟨_, _, _, _, eq, _⟩ <;>
             rw [eq] at enters <;>
             rcases enters with ⟨_, _, same⟩ | ⟨_, _, _, same⟩ <;> cases same <;> rfl
         subst e
