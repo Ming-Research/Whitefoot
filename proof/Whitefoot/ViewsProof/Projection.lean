@@ -83,14 +83,14 @@ theorem ProjectedCut.reached (h : ProjectedCut o v p q) {write : Bool} {l : Loc 
     change Loc.path ⟨root, uu⟩ ∈ (positionSteps o.tc us).map (fun ss => Loc.path ⟨root, ss⟩)
     exact List.mem_map.mpr ⟨uu, hu, rfl⟩
 
-theorem ProjectedCut.atNode {P : Type} {r : Realization T P} {m : Machine P} {f : Frame P}
+theorem ProjectedCut.atNode {P : Type} [PointReading P] {r : Realization T P} {m : Machine P} {f : Frame P}
     {fn : String} {i : Nat} {now : Store} {write : Bool} {z : Place}
     (h : ProjectedCut (r.states fn i) (r.val m f) p q) (mem : z ∈ r.reachedAt m now f fn i write p) :
     z ∈ r.reachedAt m now f fn i write q := by
   obtain ⟨l, hl, hit⟩ := List.mem_flatMap.mp mem
   obtain ⟨u, hu, root, sel⟩ := h.reached hl
   refine List.mem_flatMap.mpr ⟨u, hu, ?_⟩
-  rw [← root, ← (sel (formationStore m.store now f.act l.root) f.act (r.targets m f)).1]
+  rw [← root, ← (sel (formationStore m.store now f.readAct l.root) f.readAct (r.targets m f)).1]
   exact hit
 
 theorem ProjectedCut.during (h : ProjectedCut o v p q) {s : Store} {a : ActId}
