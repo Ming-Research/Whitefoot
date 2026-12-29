@@ -1,3 +1,4 @@
+import Whitefoot.ReadTreesProof
 import Whitefoot.StateReading
 import Whitefoot.StateTypesProof
 import Whitefoot.StatePlacesProof
@@ -26,14 +27,14 @@ namespace Kernel
 
 theorem readSource_derived {kind : RecordKind} {bs : Bytes} {tree : Tree} {toks : List Tok}
     (h : judgeRecord kind bs = .derived tree toks) :
-    ∀ d ∈ (readSource tree).decls, ∃ (kind : RecordKind) (bs : Bytes) (tree : Tree) (toks : List Tok),
-      judgeRecord kind bs = .derived tree toks ∧ ∃ item ∈ tree.kids, d ∈ item.kids := by
+    ∀ d ∈ (readSource tree).decls, d.Readable := by
   intro d hd
   have hd' : d ∈ tree.kids.filterMap fun item => (item.kids.filter (·.prod != "")).head? := hd
   obtain ⟨item, hi, he⟩ := List.mem_filterMap.mp hd'
   obtain ⟨rest, hr⟩ := List.head?_eq_some_iff.mp he
   have hm : d ∈ item.kids.filter (·.prod != "") := by rw [hr]; exact List.mem_cons_self
-  exact ⟨kind, bs, tree, toks, h, item, hi, (List.mem_filter.mp hm).1⟩
+  obtain ⟨hk, node⟩ := List.mem_filter.mp hm
+  exact ReadTrees.readable_of_derived h hi hk (by simpa using node)
 
 theorem readSource_functions (tree : Tree) :
     ∀ f ∈ (readSource tree).fns, ∃ d ∈ (readSource tree).decls, d.prod = "fn_decl" ∧ readFn d = f := by

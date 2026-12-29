@@ -310,7 +310,7 @@ theorem let_site (hs : stmtAt f.body q = some s) {p : Tree} (h : FromLet s.stmt 
     cases e
     rfl
   subst x'
-  have shaped : x.shaped = true := (D.kid (k := .leaf x) (by rw [hk]; simp)).self
+  have shaped : x.readable = true := (D.kid (k := .leaf x) (by rw [hk]; simp)).self
   refine ⟨s, x.text, hs, .inl ⟨?_, eq.symm⟩⟩
   rw [let_binds shape low shaped]
   exact List.mem_cons_self

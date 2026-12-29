@@ -1,14 +1,12 @@
 import Whitefoot.DescribeProof.Expressions.Listed
 import Whitefoot.StateReading
 import Whitefoot.StatementNodes
-import Whitefoot.SyntaxProof.Compose
-import Whitefoot.SyntaxProof.DeliveryTrees
+import Whitefoot.ReadTreesProof
 
 /-!
 # The trees a function types (#2031)
 
-Each declaration is part of a tree its record derives (`StateReading.derived`).
-So a word of the source does not start with `#`, as the names of held values
+Each declaration is readable (`StateReading.derived`). So a word of the source does not start with `#`, as the names of held values
 do, and a range step writes its bracket, then an atom (`Fit`). Both hold at
 every node of each expression a function types (`typed_fit`).
 -/
@@ -16,7 +14,6 @@ every node of each expression a function types (`typed_fit`).
 namespace Kernel.DescribeProof.RootTypes
 
 open DeliveryProof (Desc kid_ref production_mem mem_bracedBlocks)
-open RenderInv (judgeRecord_derived judged_tokens start_isSome)
 
 /-- A property holds at each node of a tree. -/
 def Each (P : Tree → Prop) (t : Tree) : Prop := ∀ u, Desc u t → P u
@@ -75,6 +72,12 @@ theorem shaped_head {t : Tok} (h : t.shaped = true) : t.text.toList.head? ≠ so
     rw [bytes] at h
     simp only [formTokens, no] at h
     cases h
+
+theorem readable_head {t : Tok} (h : t.readable = true) : t.text.toList.head? ≠ some '#' := by
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · exact shaped_head h
+  · rw [ReadTrees.given_head h]
+    decide
 
 /-! ## Derivations -/
 
@@ -155,24 +158,24 @@ theorem place_steps {p : Production} (h : production? "place" = some p) {ks : Li
         rw [List.append_nil] at hk
         exact star_prod steps rfl k hk
 
-/-- A tree is one the grammar derives: a shaped word, or a node over the
+/-- A tree is one the grammar derives: a readable word, or a node over the
 children its production writes. -/
 def Derived : Tree → Prop
-  | .leaf t => t.shaped = true
+  | .leaf t => t.readable = true
   | .node p ks => ∃ pr, production? p = some pr ∧ Shapes pr.rhs ks
 
-/-- Each node of a derivation over shaped tokens is one the grammar derives. -/
+/-- Each node of a derivation over readable tokens is one the grammar derives. -/
 theorem shapes_derived {x : Ebnf} {ns : List Tree} (h : Shapes x ns) :
-    (∀ t ∈ Tree.tokensList ns, t.shaped = true) → ∀ n ∈ ns, Each Derived n := by
+    (∀ t ∈ Tree.tokensList ns, t.readable = true) → ∀ n ∈ ns, Each Derived n := by
   have left : ∀ {a b : List Tree} {t : Tok}, t ∈ Tree.tokensList a → t ∈ Tree.tokensList (a ++ b) := fun h => by
     rw [Tree.tokensList_append]
     exact List.mem_append_left _ h
   have right : ∀ {a b : List Tree} {t : Tok}, t ∈ Tree.tokensList b → t ∈ Tree.tokensList (a ++ b) := fun h => by
     rw [Tree.tokensList_append]
     exact List.mem_append_right _ h
-  have both : ∀ {a b : List Tree}, ((∀ t ∈ Tree.tokensList a, t.shaped = true) → ∀ n ∈ a, Each Derived n) →
-      ((∀ t ∈ Tree.tokensList b, t.shaped = true) → ∀ n ∈ b, Each Derived n) →
-      (∀ t ∈ Tree.tokensList (a ++ b), t.shaped = true) → ∀ n ∈ a ++ b, Each Derived n := fun iha ihb ht n hn => by
+  have both : ∀ {a b : List Tree}, ((∀ t ∈ Tree.tokensList a, t.readable = true) → ∀ n ∈ a, Each Derived n) →
+      ((∀ t ∈ Tree.tokensList b, t.readable = true) → ∀ n ∈ b, Each Derived n) →
+      (∀ t ∈ Tree.tokensList (a ++ b), t.readable = true) → ∀ n ∈ a ++ b, Each Derived n := fun iha ihb ht n hn => by
     rcases List.mem_append.1 hn with hn | hn
     · exact iha (fun t h => ht t (left h)) n hn
     · exact ihb (fun t h => ht t (right h)) n hn
@@ -185,7 +188,7 @@ theorem shapes_derived {x : Ebnf} {ns : List Tree} (h : Shapes x ns) :
   | @ref name p kids hp hs ih =>
     intro ht n hn
     cases List.mem_singleton.1 hn
-    have htk : ∀ t ∈ Tree.tokensList kids, t.shaped = true := fun t h1 =>
+    have htk : ∀ t ∈ Tree.tokensList kids, t.readable = true := fun t h1 =>
       ht t (by rw [show Tree.tokensList [Tree.node name kids] = Tree.tokensList kids ++ [] from rfl]; simp [h1])
     exact .node ⟨p, hp, hs⟩ (ih htk)
   | seqNil => intro _ n hn; cases hn
@@ -206,7 +209,7 @@ theorem named_kid {ks : List Tree} {q : String} (h : hasNode ks q = true) (some_
 
 theorem Derived.fit {t : Tree} (h : Derived t) : Fit t := by
   cases t with
-  | leaf t => exact shaped_head h
+  | leaf t => exact readable_head h
   | node p ks =>
     obtain ⟨pr, hp, hs⟩ := h
     have hm := production_mem hp
@@ -752,21 +755,17 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
 /-- The grammar derives every declaration in the reading. -/
 theorem declaration_derived (reads : StateReading src prm sp bound) {d : Tree} (hd : d ∈ src.decls) :
     Each Derived d := by
-  obtain ⟨kind, bs, tree, toks, judged, item, hi, hdi⟩ := reads.derived d hd
-  obtain ⟨all, flat, derived⟩ := judgeRecord_derived judged
-  obtain ⟨shape, same⟩ := (recognitionExact kind.start toks).1 (start_isSome kind) tree derived
-  have shaped : ∀ t ∈ Tree.tokensList [tree], t.shaped = true := fun t ht => by
-    rw [show Tree.tokensList [tree] = tree.tokens ++ [] from rfl, List.append_nil, same, ← flat] at ht
-    exact (judged_tokens lexShaped all t ht).1
-  exact ((shapes_derived shape shaped tree List.mem_cons_self).kid hi).kid hdi
+  have readable := reads.derived d hd
+  refine shapes_derived readable.shapes (fun t ht => readable.tokens t ?_) d List.mem_cons_self
+  rwa [show Tree.tokensList [d] = d.tokens ++ [] from rfl, List.append_nil] at ht
 
-/-- A function is read from a declaration of a tree a record derives. -/
+/-- A function is read from a declaration the grammar derives. -/
 theorem decl_derived (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) :
     ∃ d, readFn d = f ∧ Each Derived d := by
   obtain ⟨d, hd, _, read⟩ := reads.functions f hf
   exact ⟨d, read, declaration_derived reads hd⟩
 
-/-- The statements of a function are of a tree a record derives. -/
+/-- The statements of a function are of a tree the grammar derives. -/
 theorem body_derived (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) :
     ∀ s ∈ f.body, Each Derived s := by
   obtain ⟨d, rfl, fit⟩ := decl_derived reads hf

@@ -318,6 +318,8 @@ import Whitefoot.StateJudgments
 import Whitefoot.StateTypes
 import Whitefoot.StatePlaces
 import Whitefoot.StateRows
+import Whitefoot.ReadTrees
+import Whitefoot.ReadTreesProof
 import Whitefoot.StateReading
 import Whitefoot.StateTypesProof
 import Whitefoot.StatePlacesProof
@@ -650,6 +652,7 @@ import Whitefoot.SiteJudges
 import Whitefoot.ReferenceFlow
 import Whitefoot.ReferenceLedger
 import Whitefoot.SiteReading
+import Whitefoot.OperandIntervals
 import Whitefoot.SiteStates
 import Whitefoot.SiteTypes
 import Whitefoot.SiteTypesProof
@@ -1688,7 +1691,6 @@ import Whitefoot.DescribeProof.ClauseReads.Declared
 import Whitefoot.DescribeProof.ClauseReads.PassedReferences
 import Whitefoot.DescribeProof.ClauseReads.Begins
 import Whitefoot.DescribeProof.ClauseReads.OwedReads
-import Whitefoot.DescribeProof.ClauseReads.ParameterNames
 import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
 import Whitefoot.DescribeProof.ClauseReads.Return
 import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
@@ -2110,6 +2112,22 @@ import Whitefoot.ReadRecords.ItemsProof
 import Whitefoot.ReadRecords.GraphsProof
 import Whitefoot.ReadRecords.ProgramProof
 import Whitefoot.ReadRecords.InstanceNamesProof
+import Whitefoot.ReadBodies.Types
+import Whitefoot.ReadProgram.Applications
+import Whitefoot.ReadProgram.Boundaries
+import Whitefoot.ReadProgram.Callables
+import Whitefoot.ReadProgram.Carries
+import Whitefoot.ReadProgram.ClauseAccess
+import Whitefoot.ReadProgram.Constants
+import Whitefoot.ReadProgram.Instances
+import Whitefoot.ReadProgram.InstancesProof
+import Whitefoot.ReadProgram.Names
+import Whitefoot.ReadProgram.NamesProof
+import Whitefoot.ReadProgram.RowInputs
+import Whitefoot.ReadProgram.Source
+import Whitefoot.ReadProgram.SourceProof
+import Whitefoot.ReadProgram.StateInputs
+import Whitefoot.ReadProgram.Unread
 
 /-!
 The model of the specification
