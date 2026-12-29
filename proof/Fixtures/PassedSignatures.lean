@@ -61,8 +61,8 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
     suppliedRead := by
       obtain ⟨tyOf, reading⟩ := h.callsRead
       refine ⟨tyOf, reading, ?_⟩
-      intro caller offset t target
-      cases (only.targets caller offset).symm.trans target
+      intro p offset path t _ target
+      cases (only.targets p.fn offset).symm.trans target
     declarations := by
       intro caller offset t target
       cases (only.targets caller offset).symm.trans target

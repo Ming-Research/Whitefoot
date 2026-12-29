@@ -74,6 +74,12 @@ private def selects (a : ComparedPart) (f : CallEffect) : Bool :=
     else call.standsAt m frame "main" 0 f.access.path &&
       (call.selectedAt m frame "main" 0 f.access.path).any fun z => z.places.any (·.covers a.place)
 
+private theorem any_true {α : Type} {o : Option α} {f : α → Bool} (h : o.any f = true) :
+    ∃ x, o = some x ∧ f x = true := by
+  cases o with
+  | none => cases h
+  | some x => exact ⟨x, rfl, h⟩
+
 private theorem selection {a : ComparedPart} {f : CallEffect} (h : selects a f = true) :
     Selection call m frame "main" 0 a f := by
   obtain ⟨write, at_⟩ := Bool.and_eq_true_iff.mp h
@@ -81,11 +87,11 @@ private theorem selection {a : ComparedPart} {f : CallEffect} (h : selects a f =
   · simpa [w] using write
   · rw [ite_eq_left supp] at at_
     obtain ⟨stands, sel⟩ := Bool.and_eq_true_iff.mp at_
-    obtain ⟨z, hz, eq⟩ := Option.any_eq_true.mp sel
+    obtain ⟨z, hz, eq⟩ := any_true sel
     exact ⟨0, z, stands, hz, eq_of_beq eq⟩
   · rw [ite_eq_right (by simp [terminal])] at at_
     obtain ⟨stands, sel⟩ := Bool.and_eq_true_iff.mp at_
-    obtain ⟨z, hz, mem⟩ := Option.any_eq_true.mp sel
+    obtain ⟨z, hz, mem⟩ := any_true sel
     exact ⟨z, .inl ⟨stands, hz⟩, List.any_eq_true.mp mem⟩
 
 private def trace (a : ComparedPart) (e : CallEffect) : Bool :=
@@ -106,8 +112,8 @@ private theorem trace_sound {a : ComparedPart} {e : CallEffect} (h : trace a e =
   refine ⟨⟨eq_of_beq arg, fun row => ?_, fun clause => ?_, fun w => ?_⟩, fun f hf => ?_⟩
   · rw [ite_eq_right (by simp [row])] at kind
     obtain ⟨mem, rest⟩ := Bool.and_eq_true_iff.mp kind
-    obtain ⟨d, hd, rest⟩ := Option.any_eq_true.mp rest
-    obtain ⟨ss, hs, ok⟩ := Option.any_eq_true.mp rest
+    obtain ⟨d, hd, rest⟩ := any_true rest
+    obtain ⟨ss, hs, ok⟩ := any_true rest
     exact ⟨of_decide_eq_true mem, d, ss, hd, hs, ok⟩
   · rw [ite_eq_left clause] at kind
     exact of_decide_eq_true kind
@@ -143,11 +149,73 @@ private theorem separated {parts : List ComparedPart} (h : evidence parts = true
 
 theorem entered : comparedApart layout signature m.store values = true := by
   have h : (comparisonParts layout signature m.store values).any evidence = true := by decide +kernel
-  obtain ⟨parts, eq, each⟩ := Option.any_eq_true.mp h
+  obtain ⟨parts, eq, each⟩ := any_true h
   unfold comparedApart
   rw [eq]
   show ComparedPart.separated (parts ++ []) = true
   rw [List.append_nil]
   exact separated each
+
+/-! ## One caller, two bindings of the same written name -/
+
+open Kernel.DescribeProof.EntryCalls
+
+private def invocation (offset : Nat) : Tree :=
+  .node "call" [.node "callee" [.leaf { shape := .lower, text := "join", start := offset, stop := offset + 4 }]]
+
+private def callerFn : SourceFn :=
+  { name := "joined", params := [], results := [],
+    body := [.node "expr_stmt" [invocation 10], .node "expr_stmt" [invocation 40]] }
+
+private def source : Source := { aliases := [], fns := [callerFn] }
+private def point (i : Nat) : SourcePt := { fn := "joined", pos := [i] }
+
+theorem occurrences (prm : RowParams) :
+    AtToken prm source (point 0) 10 ["join"] ∧ AtToken prm source (point 1) 40 ["join"] := by
+  constructor
+  · exact ⟨callerFn, .node "expr_stmt" [invocation 10], .node "expr" [invocation 10],
+      (invocation 10).kids, (invocation 10).kids.head!, Tok.mk .lower "join" 10 14, rfl, rfl,
+      .inl ⟨.node "expr_stmt" [invocation 10], .inl ⟨rfl, rfl, rfl⟩, .alone rfl rfl⟩,
+      rfl, rfl, rfl, rfl, rfl⟩
+  · exact ⟨callerFn, .node "expr_stmt" [invocation 40], .node "expr" [invocation 40],
+      (invocation 40).kids, (invocation 40).kids.head!, Tok.mk .lower "join" 40 44, rfl, rfl,
+      .inl ⟨.node "expr_stmt" [invocation 40], .inl ⟨rfl, rfl, rfl⟩, .alone rfl rfl⟩,
+      rfl, rfl, rfl, rfl, rfl⟩
+
+theorem other_offset (prm : RowParams) : ¬ AtToken prm source (point 0) 40 ["join"] := by
+  rintro ⟨f, s, e, ck, c, tok, hf, hs, placed, kids, found, head, start, _⟩
+  have hf : some callerFn = some f := hf
+  cases hf
+  have hs : some (Tree.node "expr_stmt" [invocation 10]) = some s := hs
+  cases hs
+  rcases placed with ⟨s, rowed, callAt⟩ | ⟨_, _, _, stage, _⟩
+  · rcases rowed with ⟨_, _, rfl⟩ | ⟨phase, _⟩
+    · have eq : e = .node "expr" [invocation 10] := by
+        exact rowCall_same (fun h => by cases h) callAt (.alone rfl rfl)
+      subst e
+      have ident : [invocation 10] = [Tree.node "call" ck] := kids
+      unfold invocation at ident
+      cases ident
+      have idC : some (Tree.node "callee" [.leaf (Tok.mk .lower "join" 10 14)]) = some c := found
+      cases idC
+      have same : tok.start = 10 := by
+        have idT : some (Tok.mk .lower "join" 10 14) = some tok := head
+        cases idT
+        rfl
+      exact absurd (same.symm.trans start) (by decide)
+    · cases phase
+  · cases stage
+
+theorem binding : SuppliedBinding ["join"] "append#2" through appendBoundary joinBoundary :=
+  ⟨rfl, refinement⟩
+
+theorem direct : SuppliedBinding ["append"] "append#2" { through with callee := "append#2" }
+    appendBoundary appendBoundary := by simp [SuppliedBinding]
+
+theorem wrong_direct : ¬ SuppliedBinding ["append"] "append#2" { through with callee := "append#2" }
+    appendBoundary joinBoundary := by
+  intro h
+  have eq : joinBoundary = appendBoundary := h
+  exact absurd (congrArg (fun b => b.params.map (·.name)) eq) (by decide +kernel)
 
 end ComparedCalls.BoundAppend

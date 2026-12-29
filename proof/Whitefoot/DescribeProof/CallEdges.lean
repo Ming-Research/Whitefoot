@@ -712,13 +712,6 @@ theorem listEdges_called {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : N
             cases listed'
         · exact fun _ mem => by cases mem
 
-/-- The statement whose first row a point's row is, where it makes a call: the
-statement at the position, or the one its second row carries out where it
-moves a part. -/
-def Rowed (f : SourceFn) (pt : SourcePt) (s0 s : Tree) : Prop :=
-  pt.phase = 0 ∧ partMove? (scopeAt f pt.pos) s0.stmt = none ∧ s = s0.stmt ∨
-    pt.phase = afterPartMove ∧ ∃ m, partMove? (scopeAt f pt.pos) s0.stmt = some m ∧ s = m.stmt
-
 /-- The names in scope there. -/
 def rowNames (f : SourceFn) (pos : SPos) (s0 : Tree) : List (String × String) :=
   match partMove? (scopeAt f pos) s0.stmt with

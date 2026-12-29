@@ -1,3 +1,5 @@
+import Whitefoot.SuppliedSites
+import Whitefoot.StateProof.SuppliedComparison
 import Whitefoot.CallRuns
 import Whitefoot.DescribeStatements.Common
 
@@ -67,25 +69,34 @@ structure SuppliedRegions {σ : StateSetting} {T K : Type} [TypeSys T] [Contract
       σ.referent ty = some (tyOf t) ∧
       RegionReads.EntryListed σ o.tc actual o (formalReads σ sig x) (tyOf t) t
 
-/-- Read the supplied function selected at the caller's token. Require
-the actual boundary to exist even if lookup would otherwise fail. At
-a direct occurrence the symbolic name and the site's name select it
-together. Only the caller has a site. The type translation must also
-read the source declarations. -/
+/-- The symbolic call uses the actual instance's parameter names
+(`declaredCall?`, `startedCall?`). Chapter 9 may instead judge the
+written formal. A direct site retains exact boundary identity. -/
+def SuppliedBinding {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    (path : List String) (name : String) (site : CallSite) (actual formal : Boundary T K) : Prop :=
+  if site.callee = name then formal = actual
+  else site.callee = String.intercalate "::" path ∧
+    StateProof.SuppliedComparison.agrees actual formal site.args = true
+
+/-- Use the callee token of this statement and phase for the target
+lookup. The source site supplies the formal boundary and the selected
+instance supplies the actual declaration, including for a start. -/
 def SuppliedReading (R : Reader) (src : SourceProgram) : Prop :=
   letI := R.bodyTypes src
   ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src) ∧
-    ∀ caller offset target, (R.params src).target caller offset = some target →
+    ∀ p offset path target, DescribeProof.EntryCalls.AtToken (R.params src) (R.source src) p offset path →
+      (R.params src).target p.fn offset = some target →
       ∀ entry, target.kind = .supplied entry →
       ∀ sig ty written, R.declaration src target.name = some (sig, ty, written) →
-      ∃ actual, boundaryOf (R.functions src) target.name = some actual ∧
-        ∀ p : SourcePt, p.fn = caller → ∀ before info,
-          (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls → info.callee = target.name →
-          ∃ fn i f body site resolve, (R.layout src).site p = some (fn, i) ∧
-            (R.functions src).fn? fn = some f ∧ f.body = some body ∧
-            (body.node i).callSite? = some site ∧ site.callee = target.name ∧
-            SuppliedRegions sig tyOf actual { R.nodeStates src fn i with resolve := resolve }
+      ∀ before info, (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls →
+        ∃ fn i f body site actual formal resolve, (R.layout src).site p = some (fn, i) ∧
+          (R.functions src).fn? fn = some f ∧ f.body = some body ∧
+          (body.node i).callSite? = some site ∧ info.callee = target.name ∧
+          boundaryOf (R.functions src) target.name = some actual ∧
+          boundaryOf (R.functions src) site.callee = some formal ∧
+          SuppliedBinding path target.name site actual formal ∧
+          SuppliedRegions sig tyOf actual { R.nodeStates src fn i with resolve := resolve }
 
 /-- What an activation of `b` receives in `args` keeps what the contract of
 `callee`, its boundary, reads apart from what the body's row writes, as EFF-5

@@ -1609,6 +1609,7 @@ import Whitefoot.RowWalks
 import Whitefoot.LedPlaces
 import Whitefoot.DescribeStatements
 import Whitefoot.DescribeStatements.Common
+import Whitefoot.SuppliedSites
 import Whitefoot.DescribeStatements.Premises
 import Whitefoot.DescribeStatements.Formed
 import Whitefoot.DescribeStatements.Others
