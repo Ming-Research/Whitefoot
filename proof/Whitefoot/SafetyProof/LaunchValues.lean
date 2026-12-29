@@ -1,4 +1,5 @@
 import Whitefoot.SafetyProof.LaunchInputs
+import Whitefoot.SafetyProof.LaunchHeader
 import Whitefoot.CallProof.MemberInherited
 import Whitefoot.SourceSiblings
 
@@ -19,12 +20,12 @@ def Uses (w : Witness R) (src : SourceProgram) (pt : SourcePt)
     ((analyzeBody (R.cells src) (R.answers src f) body).pass.ins[j]?).bind id = some a) ∧
   holderOf c place = some x ∧ placeRejection c a place = none
 
-def LoopInputs (code : Started SiteCode) (g : Frame SourcePt) : Prop :=
+def LoopInputs (code : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt)
+    (j : Nat) (st : Strand SourcePt) (g : Frame SourcePt) : Prop :=
   ∀ s, code.code.siteAt g.point = some s → s.form ≠ .run →
-    ∃ f pi lo hi refs inside,
+    HeaderInput code env ms j st g ∧ ∃ f pi,
       code.code.base.source.fn? s.fn = some f ∧ posInfo f s.first = some pi ∧
-      g.point.caller = some (.launch (some (lo,hi)) refs inside) ∧
-      0 ≤ lo ∧ hi < 2 ^ 64 ∧ (loopBinder pi.stmt s.first).startsWith copyPrefix = false ∧
+      (loopBinder pi.stmt s.first).startsWith copyPrefix = false ∧
       loopBinder pi.stmt s.first ∉
         ((loopMember s.fn f g.point.inside g.act s.first pi (g.point.refs.map (·.1))).inputs ++
           g.point.refs).map Prod.fst
@@ -33,8 +34,8 @@ structure LaunchInputs (w : Witness R) (src : SourceProgram) (start : EntryStart
     (received : start.Formed) (_run : RunTo (R.started src start received) env ms p)
     (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k) : Prop where
   prep : Preparation (R.started src start received) env ms j st g
-  loop : LoopInputs (R.started src start received) g
-  origins : ∀ x v, (x,v) ∈ g.point.refs →
+  loop : LoopInputs (R.started src start received) env ms j st g
+  origins : ∀ x v prior rest, g.point.refs = prior ++ (x,v)::rest → x ∉ rest.map Prod.fst →
     ∀ c a place, Uses w src (es[k.index]'L.index).1 c a place x →
       ∃ root i ts, Origin (ms j) x v c a place root i ts
 
@@ -81,12 +82,12 @@ theorem launchValues {src : SourceProgram} {start : EntryStart} {received : star
     _ _ _ _ _ _ reach L.site L.choice, L.installed, ?_, sourceMemberAt L.site L.index, fun _ site form => runAt L site form, ?_, ?_⟩
   · exact (congrArg (ms (j+1)).strand? L.id).trans child
   · intro s site form
-    obtain ⟨f, pi, lo, hi, refs, inside, fn, info, saved, low, high, plain, distinct⟩ :=
-      past.loop s site form
+    obtain ⟨header, f, pi, fn, info, plain, distinct⟩ := past.loop s site form
+    obtain ⟨lo, hi, refs, inside, saved, low, high⟩ := header.saved
     exact ⟨f, pi, lo, hi, refs, inside, fn, info, saved,
       installedIteration L site fn info form saved low high plain distinct⟩
   · intro x v prior rest saved last c a place use
-    obtain ⟨root, i, ts, origin⟩ := past.origins x v (by rw [saved]; simp) c a place use
+    obtain ⟨root, i, ts, origin⟩ := past.origins x v prior rest saved last c a place use
     exact ⟨root, i, ts, origin.targets, (savedSelection L past.prep origin saved last).2⟩
 
 #print axioms launchValues
