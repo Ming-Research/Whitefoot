@@ -108,7 +108,7 @@ theorem allocated_in (laws : StateLaws σ) (wf : WF st) (formed : st.actsFormed 
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     have next := perform_wf laws wf formed.1
     rcases List.mem_cons.1 mem with rfl | later
-    · exact Produced.kept laws next formed.2 tail (alloc.produced formed.1 next)
+    · exact Produced.kept (st := s.perform act) (acts := rest) laws next formed.2 tail (alloc.produced formed.1 next)
     · exact ih next formed.2 later
 
 end Kernel.DescribeProof.CalleeEnds
