@@ -104,7 +104,7 @@ fail() {
     exit 1
 }
 
-# Dispatches check the first concurrent case's source bytes and reject a
+# Dispatches check each program's source bytes and reject a
 # batch without a call before either scoped workflow starts its checks.
 python3 -B - "$work" <<'PY'
 from pathlib import Path
@@ -167,48 +167,54 @@ stages = re.findall(r'^    "(proof-[a-z]+|\$build_label) lake (?:exe|build)', Pa
 if [stage.replace('$build_label', 'proof-build') for stage in stages] != list(junit['LEAN_STAGES']):
     raise SystemExit(f"junit.py: LEAN_STAGES are not the stages of proof-check.sh: {stages}")
 PY
-fixture=tests/programs/bound_context_block_end.wf
-mkdir "$work/proof-scope"
-(
-    cd "$work/proof-scope"
-    git -c init.defaultBranch=main init -q
-    git_as_test() {
-        git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"
-    }
-    git_as_test commit -q --allow-empty -m base
-    git update-ref refs/remotes/origin/main HEAD
-    mkdir -p "$(dirname "$fixture")"
-    printf 'fixture\n' > "$fixture"
-    git add -- "$fixture"
-    git_as_test commit -q -m 'change the first concurrent case'
-    mkdir .github
-    cp "$(dirname "$script")/merge-base.sh" .github/
-    WHITEFOOT_LOT_MANIFEST= GITHUB_OUTPUT="$work/proof-scope.out" bash -e "$work/proof-scope.sh"
+for fixture in tests/programs/bound_context_block_end.wf tests/programs/heap_run.wf; do
+    scope="$work/proof-scope-${fixture##*/}"
+    mkdir "$scope"
+    (
+        cd "$scope"
+        git -c init.defaultBranch=main init -q
+        git_as_test() {
+            git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"
+        }
+        git_as_test commit -q --allow-empty -m base
+        git update-ref refs/remotes/origin/main HEAD
+        mkdir -p "$(dirname "$fixture")"
+        printf 'fixture\n' > "$fixture"
+        git add -- "$fixture"
+        git_as_test commit -q -m "change $fixture"
+        mkdir .github
+        cp "$(dirname "$script")/merge-base.sh" .github/
+        WHITEFOOT_LOT_MANIFEST= GITHUB_OUTPUT="$scope.out" bash -e "$work/proof-scope.sh"
 
-    base=$(git rev-parse refs/remotes/origin/main)
-    head=$(git rev-parse HEAD)
-    tail=$(git_as_test commit-tree 'HEAD^{tree}' -p "$base" -p "$head" -m 'land the work')
-    git checkout -q --detach "$tail"
-    cp "$(dirname "$script")/lot_manifest.py" .github/
-    manifest=$(jq -cn --arg base "$base" --arg head "$head" --arg tail "$tail" \
-        '{version:1, base:$base, works:[{work:1, item:1, head:$head, commit:$tail}], tail:$tail}')
-    digest=$(printf '%s' "$manifest" | shasum -a 256)
-    batch=$(printf '{"manifest":%s,"sha256":"%s"}' "$manifest" "${digest%% *}")
-    jq -cn --arg commit "$tail" '{inputs:{commit:$commit,call:""}}' > "$work/dispatch"
-    for workflow in proof map-sanitizers; do
-        if WHITEFOOT_LOT_MANIFEST=$batch GITHUB_EVENT_PATH="$work/dispatch" \
-            GITHUB_OUTPUT="$work/batch.out" GITHUB_RUN_ID=42 bash -e "$work/$workflow-scope.sh" > "$work/batch.log" 2>&1 ||
-            ! grep -q 'batch dispatch requires a call' "$work/batch.log"; then
-            cat "$work/batch.log" >&2
-            fail "$workflow did not reject a batch dispatch for the missing call"
-        fi
-    done
-)
-grep -qx 'run=true' "$work/proof-scope.out" || fail "the proof dispatch skipped a change to $fixture"
+        base=$(git rev-parse refs/remotes/origin/main)
+        head=$(git rev-parse HEAD)
+        tail=$(git_as_test commit-tree 'HEAD^{tree}' -p "$base" -p "$head" -m 'land the work')
+        git checkout -q --detach "$tail"
+        cp "$(dirname "$script")/lot_manifest.py" .github/
+        manifest=$(jq -cn --arg base "$base" --arg head "$head" --arg tail "$tail" \
+            '{version:1, base:$base, works:[{work:1, item:1, head:$head, commit:$tail}], tail:$tail}')
+        digest=$(printf '%s' "$manifest" | shasum -a 256)
+        batch=$(printf '{"manifest":%s,"sha256":"%s"}' "$manifest" "${digest%% *}")
+        jq -cn --arg commit "$tail" '{inputs:{commit:$commit,call:""}}' > "$work/dispatch"
+        for workflow in proof map-sanitizers; do
+            if WHITEFOOT_LOT_MANIFEST=$batch GITHUB_EVENT_PATH="$work/dispatch" \
+                GITHUB_OUTPUT="$work/batch.out" GITHUB_RUN_ID=42 bash -e "$work/$workflow-scope.sh" > "$work/batch.log" 2>&1 ||
+                ! grep -q 'batch dispatch requires a call' "$work/batch.log"; then
+                cat "$work/batch.log" >&2
+                fail "$workflow did not reject a batch dispatch for the missing call"
+            fi
+        done
+        jq -cn --arg commit "$tail" '{inputs:{commit:$commit,call:"42"}}' > "$work/dispatch"
+        WHITEFOOT_LOT_MANIFEST=$batch GITHUB_EVENT_PATH="$work/dispatch" \
+            GITHUB_OUTPUT="$scope.batch" GITHUB_RUN_ID=42 bash -e "$work/proof-scope.sh"
+        grep -qx 'run=true' "$scope.batch" || fail "the batch skipped a change to $fixture"
+    )
+    grep -qx 'run=true' "$scope.out" || fail "the proof dispatch skipped a change to $fixture"
+done
 # A push to main compares nothing: its merge base with main is itself, and the
 # check would be skipped. The scope step runs in main's own commit here.
 (
-    cd "$work/proof-scope"
+    cd "$scope"
     git checkout -q --detach refs/remotes/origin/main
     COMPARED=false WHITEFOOT_LOT_MANIFEST= GITHUB_OUTPUT="$work/push-scope.out" bash -e "$work/proof-scope.sh" > /dev/null
 )
