@@ -164,7 +164,7 @@ theorem formed_selectors {name : String} {ty : σ.Ty}
   have val : (st.perform (.form name R [] ty none)).isVal name = true := by
     simp [State.isVal, node]
   rw [output name val, content] at selected
-  exact ⟨Option.some.inj selected, valid⟩
+  exact ⟨Option.some.inj selected.1, valid⟩
 
 theorem formed_keys (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st)
     {name : String} {ty : σ.Ty} (hr : F.refers r R)

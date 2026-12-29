@@ -61,6 +61,8 @@ impl<'unit> Checker<'_, 'unit> {
         // signature/type helpers. This is the dependency-local equivalent of
         // `complete_nominals`; PRE-1 instances remain ordinary shared setup.
         self.types.register_prelude_nominals()?;
+        // Symbolic fields and payloads can name integer constants [CONST-1].
+        self.collect_constants_for_postconditions(check_context, items)?;
 
         // A generic nominal declaration is a usable FN-2 signature premise
         // only after its ordinary symbolic template judgment succeeds. Keep
