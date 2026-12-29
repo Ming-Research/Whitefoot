@@ -1,3 +1,4 @@
+import Whitefoot.TypingStatements
 import Whitefoot.SourceLaunches
 import Whitefoot.SiteViewsFormed
 import Whitefoot.StatementCover
@@ -15,7 +16,8 @@ that passes the cell on. So each access it tells of the cell is of such a
 statement (`sitesOf_cellStatement`), and where each step's accesses are told of
 its statement (`StatementCovers`), a step that touches the cell, or a member's
 copy of it, is of such a statement
-(`siteCode_touchesAccumulate`).
+(`SiteCode.touchesAccumulate` for the selected sites and
+`siteCode_touchesAccumulate` for the complete list).
 -/
 
 namespace Kernel

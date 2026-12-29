@@ -396,6 +396,7 @@ import Whitefoot.ConcurrencyProof.SerialLevels
 import Whitefoot.ConcurrencyProof.SerialShared
 import Whitefoot.ConcurrencyProof.SerialJoins
 import Whitefoot.ConcurrencyProof.CopyEdits
+import Whitefoot.ConcurrencyProof.JoinHistory
 import Whitefoot.ConcurrencyProof.JoinReads
 import Whitefoot.ConcurrencyProof.SerialApart
 import Whitefoot.ConcurrencyProof.SerialOrder

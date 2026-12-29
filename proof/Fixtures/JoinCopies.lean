@@ -34,10 +34,6 @@ def mark := marks [some (u8 5),some (u8 6)] (u8 7) [0,1]
   (u.store.get? ⟨(copyPlace ([0],0) 0).root,[1,0]⟩).isNone &&
   (stepBy mark takeAll u []).any fun t => t.store.get? (v ([],0) "h") == some (.owned (arr [7,7]))
 
-end Probe.JoinCopies
-
-namespace Probe.JoinCopies
-open Kernel Probe Probe.ElementCells Probe.Concurrency
 
 def editsTrial : Option (Store × Place × Place) := do
   let u ← after trial [[],[],[0],[1]]
@@ -51,18 +47,18 @@ def allOwned : Bool := Id.run do
   return u.get? p == some (.owned (u8 4)) && u.get? q == some (.owned (u8 0))
 
 #guard allOwned
-#guard editsTrial.any fun (s,p,_) => (s.put p none).any fun t => (t.get? p).isSome
+#guard editsTrial.any fun (s,p,_) => (s.put p none).any fun t => (t.get? p).isNone
 #guard editsTrial.any fun (s,p,_) =>
   let root := copyPlace ([0],0) 0
-  (s.put root (some (.ref p))).any fun t => (ownedOf (t.get? root)).isSome
-#guard editsTrial.any fun (s,p,_) => (s.dropActivation ([0],0)).get? p == s.get? p
+  (s.put root (some (.ref p))).any fun t => t.get? root == some (.ref p) && (ownedOf (t.get? root)).isNone
+#guard editsTrial.any fun (s,p,_) => ((s.dropActivation ([0],0)).get? p).isNone && (s.get? p).isSome
 
 def both := siteCodeOf (MemberProbe.codeOf DerivedSites.nested)
 def outerOnly : SiteCode := { both with sites := both.sites.filter (·.first == [1]) }
 def innerHeader : SourcePt := { fn := "main", pos := [1,0,0], phase := 2 }
 
-#guard outerOnly.sites == both.sites
-#guard (outerOnly.launching? innerHeader).isSome
+#guard outerOnly.sites != both.sites && outerOnly.sites.length == 1
+#guard (outerOnly.launching? innerHeader).isNone && (both.launching? innerHeader).isSome
 
 def scope (c : SiteCode) : Option Nat := do
   let s ← c.sites.find? (·.first == [1])
@@ -70,6 +66,6 @@ def scope (c : SiteCode) : Option Nat := do
   let m ← s.solo.head?
   return (c.tells (s.ctx c.base.params c.base.source f m) innerHeader).length
 
-#guard scope both == scope outerOnly
+#guard (scope both).any fun n => (scope outerOnly).any fun k => k < n
 
 end Probe.JoinCopies
