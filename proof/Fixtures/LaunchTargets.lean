@@ -143,6 +143,34 @@ example {T : Type} {tc : TypeCells T} {rt : Root → Option T} {holes : List Pla
   LaunchTarget.liveTarget h le g f w loop r e q v x incoming owner entry path numbers held formed
     first live saved k G
 
+/-- Neither a second loop of the same holder nor a second holder of the
+same loop can replace the incoming record. -/
+example {a b : SPos} {x y : String} (wrong : a ≠ b ∨ x ≠ y) :
+    targetName a x ≠ targetName b y := by
+  intro eq
+  obtain ⟨rfl, rfl⟩ := LaunchTarget.sameName eq
+  exact wrong.elim (fun h => h rfl) (fun h => h rfl)
+
+/-- The node number zero is valid in both views. -/
+example (native site : TargetMap) (p : SPos) (x : String) :
+    LaunchTarget.shared native site (0, binderName x p) = native (0, binderName x p) ∧
+    LaunchTarget.shared native site (0, targetName p x) = site (0, targetName p x) :=
+  ⟨LaunchTarget.sharedBinder .., LaunchTarget.sharedHeader ..⟩
+
+example {c : Started SiteCode} {env : Env} {history : Machine SourcePt → Ledger}
+    {m : Machine SourcePt} {f : Frame SourcePt} (native : Machine SourcePt → Frame SourcePt → TargetMap)
+    (facts : LaunchFactsHoldAt c.code.judges (siteReading c env history) m f) :
+    LaunchFactsHoldAt c.code.judges
+      { siteReading c env history with targets := fun u g =>
+        LaunchTarget.shared (native u g) ((siteReading c env history).targets u g) } m f :=
+  LaunchTarget.sharedFacts native facts
+
+example (p : SitePlace) (native site : TargetMap) (v : Valuation) (store : Store) (a : ActId)
+    (side : Sym → Sym) (l : Loc String)
+    (read : l ∈ ((p.loc.mapSyms side).duringCall.positionReads siteCells)) :
+    l.select siteCells v store a (LaunchTarget.shared native site) = l.select siteCells v store a site :=
+  ((((LaunchTarget.siteKey native site p).mapped side).during.position read).select v store a)
+
 private def memberFrame : Frame SourcePt :=
   let outer : ActId := ([], 0)
   let member : MemberAt := ⟨"main", [1], outer, [], [], [("a", outer)], []⟩
