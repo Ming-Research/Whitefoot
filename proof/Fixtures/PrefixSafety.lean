@@ -1,5 +1,6 @@
 import Fixtures.TrustedStarts
 import Whitefoot.CallProof.Progress
+import Whitefoot.StateProof.MeasuredArrival
 import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.RaceInputs
 import Whitefoot.SafetyProof.LaunchOrder
@@ -30,6 +31,22 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {env : Env}
     R.FactsHoldAt src env start ∧
     (∀ m, Reaches (R.code src) env (R.startOf src start) m → NoneTaken m → ¬ Race m.trace) :=
   safetyOfPrefixes history
+
+-- Each history gives just the newest measured frames. Earlier records
+-- must be recovered from the corresponding suffix of this same list.
+example {R : Reader} {src : SourceProgram} {start : EntryStart} {env : Env}
+    {received : start.Formed}
+    (history : ∀ m prior, Execution (R.started src start received) env (m :: prior) → NoneTaken m →
+      (∀ s why, stepStrand (R.started src start received) env m s ≠ .stop (.stuck why)) ∧
+      (∀ s f, Ready (m.asStatements (R.code src)) s f → R.InSource src f.point →
+        ∃ t inputs v, stateAt (R.symbolic src) (R.derives src) (SPt.of f.point) = some t ∧
+          StateProof.Measured t (R.reading src (m.asStatements (R.code src))
+            (prior.map (Machine.asStatements (R.code src))) s f) inputs v) ∧ ¬ Race m.trace) :
+    (∀ m, Reaches (R.code src) env (R.startOf src start) m → NoneTaken m →
+      ∀ s why, stepStrand (R.code src) env m s ≠ .stop (.stuck why)) ∧
+    R.FactsHoldAt src env start ∧
+    (∀ m, Reaches (R.code src) env (R.startOf src start) m → NoneTaken m → ¬ Race m.trace) :=
+  safetyOfMeasuredPrefixes history
 
 open PrefixInduction
 
