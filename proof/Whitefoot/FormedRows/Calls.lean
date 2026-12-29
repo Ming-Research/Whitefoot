@@ -15,7 +15,9 @@ structure SourceCall (src : Source) (fuel : Nat) (g : SourceFn) (as : List (Stri
 private theorem source_call {ck : List Tree} (shape : CallShape fuel ck) {name : String}
     (found : src.fn? name = some g) :
     SourceCall src fuel g (((callArgs ck).zip g.params).map fun ((n, a), p) => (n.getD p, a)) := by
-  have same : g.name = name := eq_of_beq (List.find?_some found)
+  unfold Source.fn? at found
+  have hit := List.find?_some found
+  have same : g.name = name := eq_of_beq hit
   refine ⟨by rw [same]; exact found, ?_⟩
   intro a mem
   obtain ⟨_, pair, rfl⟩ := List.mem_map.mp mem
