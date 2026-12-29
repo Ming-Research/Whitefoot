@@ -1,4 +1,4 @@
-import Whitefoot.SafetyProof.FirstHost
+import Whitefoot.SafetyProof.FirstReturn
 import Whitefoot.SafetyProof.SourceValues
 
 namespace Kernel.MemberEntry
@@ -10,10 +10,12 @@ by the source and the launch. -/
 def ControlOperands (R : Reader) (src : SourceProgram) (b : Machine SourcePt)
     (child : Strand SourcePt) (f : Frame SourcePt) (t : Store) : Control SourcePt → Prop
   | .ret results =>
-    (∀ v ∈ t.held f.act (child.redirect.map Prod.snd), v.releaseWork = false) ∧
+    (∀ v ∈ t.held f.act (child.redirect.map Prod.snd),
+      v ∉ b.store.held f.act (child.redirect.map Prod.snd) → v.releaseWork = false) ∧
     ∀ v ∈ results, v.releaseWork = false
   | .scopeExit _ rel _ =>
-    ∀ x ∈ rel, ({ kind := .consume, place := child.reached x.1 } : Access).admitted child.writes = true
+    ∀ x ∈ rel, (¬ ∃ a name, x.1.root = .binding a name) →
+      ({ kind := .consume, place := child.reached x.1 } : Access).admitted child.writes = true
   | .create kind _ value dest _ =>
     let o := (f.origin, (b.counts f.origin).creations)
     Writable (t.setRoot (kind.root o) (some (.owned value))) child.writes
@@ -82,6 +84,8 @@ private theorem Edge.frameInputs
   obtain ⟨tail, ends⟩ := edge.firstControl formed lookup frames path
   cases ctl
   case ret =>
+    obtain ⟨held, results⟩ := h
+    have clean := edge.returnWork lookup frames held
     obtain ⟨ms,p,j,run,last,lt,cut,post⟩ := edge.history
     obtain ⟨_,_,_,_,_,_,_,L,batch⟩ := edge.indexed ms p j run last lt cut post
     have found := (batch.batch.children k.index _ (List.getElem?_eq_getElem L.index)).2
@@ -91,11 +95,14 @@ private theorem Edge.frameInputs
     have same := Option.some.inj (lookup.symm.trans found)
     rw [same] at frames
     have frame := (List.cons.inj frames).1
-    obtain ⟨held, results⟩ := h
     refine ⟨by rw [← frame]; rfl, by rw [same]; rfl, ?_, StrandLocal.any_eq_false_of results⟩
     rw [Machine.afterRow_store]
-    exact StrandLocal.any_eq_false_of held
-  case scopeExit => exact h
+    exact clean
+  case scopeExit =>
+    intro x mem
+    by_cases root : ∃ a name, x.1.root = .binding a name
+    · exact edge.releaseBinding lookup root
+    · exact h x mem root
   case create =>
     simp only [ControlReady, Machine.afterRow_counts, Machine.afterRow_store]
     exact h

@@ -1,4 +1,5 @@
-import Whitefoot.SafetyProof.SourceFirst
+import Whitefoot.SafetyProof.FirstHost
+import Whitefoot.CallProof.CopyOrigins
 
 namespace Kernel.MemberEntry
 open CallProof
@@ -60,7 +61,7 @@ theorem Edge.emptyReturn {R : Reader} {src : SourceProgram} {start : EntryStart}
     {child : Strand SourcePt} {f : Frame SourcePt} {k : MemberKey}
     (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
     (lookup : b.strand? y = some child) (frames : child.frames = [f]) :
-    CutOperands R src b child f b.store (.finish (.ret [])) := by
+    ∀ v ∈ b.store.held f.act (child.redirect.map Prod.snd), v.releaseWork = false := by
   have nd := (reachableWellFormed _ _ _ _ _ (edge.reached.tail (s := .strand s) edge.step)).2.1
   obtain ⟨ms,p,j,run,last,lt,cut,post⟩ := edge.history
   subst u
@@ -72,7 +73,6 @@ theorem Edge.emptyReturn {R : Reader} {src : SourceProgram} {start : EntryStart}
   have same := Option.some.inj (lookup.symm.trans found)
   rw [same] at frames
   have frame := (List.cons.inj frames).1
-  refine ⟨?_, by simp⟩
   rw [same, ← frame]
   intro v held
   obtain ⟨name, actual, skip⟩ := heldBinding nd held
@@ -84,6 +84,48 @@ theorem Edge.emptyReturn {R : Reader} {src : SourceProgram} {start : EntryStart}
   have args := batch.batch.installed.argsAll k.index _ chosen name off
   exact boundNoWork _ _ (argNoWork made _ (List.getElem_mem L.index)) _ _ (args.symm.trans actual)
 
+variable {R : Reader} {src : SourceProgram} {start : EntryStart}
+    {received : start.Formed} {env : Env} {m u b : Machine SourcePt} {s y : StrandId}
+    {child : Strand SourcePt} {f : Frame SourcePt} {k : MemberKey}
+
+/-- A row can remove bindings or replace them. Only values absent from
+the original held list need a new release check. -/
+theorem Edge.returnWork
+    (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
+    (lookup : b.strand? y = some child) (frames : child.frames = [f])
+    {t : Store} (fresh : ∀ v ∈ t.held f.act (child.redirect.map Prod.snd),
+      v ∉ b.store.held f.act (child.redirect.map Prod.snd) → v.releaseWork = false) :
+    (t.held f.act (child.redirect.map Prod.snd)).any Held.releaseWork = false := by
+  apply StrandLocal.any_eq_false_of
+  intro v hv
+  by_cases old : v ∈ b.store.held f.act (child.redirect.map Prod.snd)
+  · exact edge.emptyReturn lookup frames v old
+  · exact fresh v hv old
+
+/-- A scope release from a binding still reaches a binding on a hit,
+including an inherited redirect. -/
+theorem Edge.releaseBinding
+    (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
+    (lookup : b.strand? y = some child) {p : Place}
+    (root : ∃ a name, p.root = .binding a name) :
+    ({kind := .consume, place := child.reached p} : Access).admitted child.writes = true := by
+  obtain ⟨a, name, binding⟩ := root
+  have copies := copy_origins (edge.reached.tail (s := .strand s) edge.step) child
+    (List.mem_of_find?_eq_some lookup)
+  unfold Strand.reached Place.redirectBy
+  rw [Strand.reach_redirect]
+  cases hit : child.redirect.find? (fun (c, _) => c.covers p) with
+  | none => simp [Access.admitted, binding]
+  | some pair =>
+    obtain ⟨cell, dst⟩ := pair
+    obtain ⟨z, i, _, eq, _⟩ := copies.owner _ (List.mem_of_find?_eq_some hit)
+    change dst = copyPlace (z.id, 0) i at eq
+    subst dst
+    rfl
+
 end Kernel.MemberEntry
+
+#print axioms Kernel.MemberEntry.Edge.returnWork
+#print axioms Kernel.MemberEntry.Edge.releaseBinding
 
 #print axioms Kernel.MemberEntry.Edge.emptyReturn

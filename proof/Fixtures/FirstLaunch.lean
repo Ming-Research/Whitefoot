@@ -1,4 +1,4 @@
-import Whitefoot.SafetyProof.FirstReturn
+import Whitefoot.SafetyProof.SourceFirst
 
 namespace Probe.FirstLaunch
 open Kernel Kernel.CallProof Kernel.MemberEntry
@@ -188,8 +188,9 @@ theorem returnAtBirth {R : Reader} {src : SourceProgram} {start : EntryStart}
     {child : Strand SourcePt} {f : Frame SourcePt} {k : MemberKey}
     (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
     (lookup : b.strand? y = some child) (frames : child.frames = [f]) :
+    (∀ v ∈ b.store.held f.act (child.redirect.map Prod.snd), v.releaseWork = false) ∧
     CutOperands R src b child f b.store (.finish (.ret [])) :=
-  edge.emptyReturn lookup frames
+  ⟨edge.emptyReturn lookup frames, fun _ mem fresh => (fresh mem).elim, by simp⟩
 
 end Probe.FirstLaunch
 
