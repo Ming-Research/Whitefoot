@@ -404,11 +404,11 @@ theorem DescribeProof.entriesAndReturns_of_passed (ways : WaysKept) (references 
     (suppliedReads : SuppliedReturnsReadThere) (closed : ClosedStatesHold)
     (writes : CallWritesApart) (frames : FramesAgree) (reach : ParametersReachStorage)
     (led : CallPlacesLed) (transfer : Returns.SuppliedTableTransfer) (supplied : Returns.SuppliedCallsKept)
-    (resolve : Returns.WrittenPartsResolve) (shown : Returns.ShownPartsAlike) (lengths : Returns.LengthsFollowed)
+    (resolve : Returns.WrittenPartsResolve) (lengths : Returns.LengthsFollowed)
     (store : ReturnsKeepStore)
     (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed)
     (started : StartedCallsPrecede) : EntriesAndReturns :=
   entriesAndReturns ways references passed entryArgumentsApart entered suppliedReads closed entriesDescribed writes frames
-    reach led transfer supplied resolve shown lengths store guarantees inPlace started
+    reach led transfer supplied resolve lengths store guarantees inPlace started
 
 end Kernel

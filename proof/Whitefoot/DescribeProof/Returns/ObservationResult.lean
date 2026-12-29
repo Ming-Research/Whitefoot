@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
 import Whitefoot.DescribeProof.Returns.ObservationRestored
 
 /-!
@@ -110,6 +111,12 @@ theorem shown_of_window_cuts
   apply b.shown_of_targets h covered free so frames reach
   exact fun _ hg _ _ row => cuts h.static hg row
 
-#print axioms shown_of_window_cuts
+/-- Every earlier table call uses the operands selected by its own
+argument valuation, including windows under projected references. -/
+theorem shownPartsAlike : ShownPartsAlike :=
+  shown_of_window_cuts fun h hg row _ _ _ run name _ _ _ _ _ _ _ into state taken =>
+    row.run_windowCuts h hg run name into state taken
+
+#print axioms shownPartsAlike
 
 end Kernel.DescribeProof.Returns
