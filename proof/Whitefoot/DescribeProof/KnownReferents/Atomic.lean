@@ -94,14 +94,16 @@ theorem state_apart (x : String) (p : SPos) :
 
 theorem local_leave (x : String) (p : SPos) : Calm (sourceFixes sp f) (Act.leave (σ := σ) (binderName x p)) := by
   refine ⟨fun pass => RootTypes.param_binder reads hf pass.1 x p rfl, fun e he eq => ?_,
-    fun e he eq => RootTypes.param_binder reads hf (formal e he).1 x p eq⟩
+    fun e he eq => RootTypes.param_binder reads hf (formal e he).1 x p eq,
+    fun param => RootTypes.param_binder reads hf param x p rfl⟩
   exact RootTypes.binder_no_referent x _ p (eq.symm.trans (formal e he).2)
 
 theorem state_leave (x : String) (p : SPos) :
     Calm (sourceFixes sp f) (Act.leave (σ := σ) (referentName (binderName x p))) := by
-  refine ⟨fun pass => ?_, state_apart reads hf formal x p, fun e he eq => ?_⟩
-  · exact RootTypes.binding_no_referent reads hf (List.mem_append_left _ pass.1) _ rfl
-  · exact RootTypes.binding_no_referent reads hf (List.mem_append_left _ (formal e he).1) _ eq
+  have off : referentName (binderName x p) ∉ f.params := fun param =>
+    RootTypes.binding_no_referent reads hf (List.mem_append_left _ param) _ rfl
+  exact ⟨fun pass => off pass.1, state_apart reads hf formal x p,
+    fun e he eq => off (eq ▸ (formal e he).1), off⟩
 
 theorem state_capture (x : String) (p : SPos) :
     (sourceFixes sp f).capture (referentName (binderName x p)) = .plain := by

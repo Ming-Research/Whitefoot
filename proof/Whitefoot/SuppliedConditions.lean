@@ -61,8 +61,8 @@ promises (`ClosedStatesHold`).
   parameters marked by the signature. `ranges` distinguishes range references.
 - `result`: a declaration of one result gives it the type `ty`, and `ty` has a
   field for each of several, in their order [FN-1].
-- `supplied`: the build supplies the definition, so the caller adds none of the
-  invariants the function's types carry to its postconditions [REL-3].
+- `supplied`: a library or host call adds no automatic type postconditions
+  [REL-3]. Its two contexts must still agree on the requirements.
 - `entered`: a call of a library function enters it at the point the layout
   gives it, which is in no function of the source.
 - `rows`: the setting's row of the function writes through its reference
@@ -95,6 +95,10 @@ structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (t
     ∀ c ∈ (R.setting src).carries state,
       let clause := (R.setting src).carriedClause c
       RelSubst.StatedOver (fun y => y = clause.1 ∨ y ≠ "closed state" ∧ y ≠ sig.contract.result) clause.2
+  /-- The state a close hands back carries clauses formed in the scope of
+  their binder and constants, before the caller adds its parameters. -/
+  closeFormed : t.closes = true → ∀ i state, (R.setting src).payloadField ty "Some" "value" = some (i, state) →
+    carriedUnformed (R.setting src) state = []
   entered : ∀ e, t.kind = .supplied e →
     (R.layout src).entry t.name = some e ∧ (R.layout src).supplied e = some t.name ∧
       (R.source src).fn? e.fn = none
