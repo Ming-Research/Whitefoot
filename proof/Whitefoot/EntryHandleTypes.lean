@@ -3,6 +3,7 @@ import Whitefoot.SourceHandles
 import Whitefoot.ConcurrencyProof.HandleBridges
 import Whitefoot.ConcurrencyProof.StarterPlaces
 import Whitefoot.ConcurrencyProof.HandlePlaces
+import Whitefoot.ConcurrencyProof.MemberHandles
 import Whitefoot.OwnProofs.TypedHandles
 import Whitefoot.TypeProof.Storage
 
@@ -117,6 +118,19 @@ structure EntryCreationTypes (start : EntryStart) (nodes : NodeMap P T) (objectT
   listed : ∀ o k t, (o, k, t) ∈ initial ↔
     ∃ i x, start.objects[i]? = some x ∧ o = ([], i) ∧ k = x.kind ∧ t = objectTy i
 
+/-- Choose the same ordered list for the walk, the history and the count. -/
+theorem EntryCreationTypes.canonical {start : EntryStart} {nodes : NodeMap P T} {ot : Nat → T}
+    (read : ∀ i x, start.objects[i]? = some x → nodes.object i = some (ot i)) :
+    EntryCreationTypes start nodes ot (start.creations nodes.object) where
+  read := read
+  listed o k t := by
+    rw [EntryStart.mem_creations]
+    constructor
+    · rintro ⟨i, x, eq, get, kind, ty⟩
+      exact ⟨i, x, get, eq, kind, Option.some.inj (ty.symm.trans (read i x get))⟩
+    · rintro ⟨i, x, get, rfl, rfl, rfl⟩
+      exact ⟨i, x, rfl, get, rfl, read i x get⟩
+
 /-- The type read at each handle occurrence supplied by the caller. -/
 structure EntryHandleTypes (tc : TypeCells T) (start : EntryStart) (initial : CreationList T)
     (callerTy : String → T) (objectTy : Nat → T) (entry : Option (Body T)) : Prop where
@@ -133,6 +147,93 @@ variable {tc : TypeCells T} {table : TypeTable} {number : T → Nat} {valid : T 
   {start : EntryStart} {nodes : NodeMap P T} {initial : CreationList T} {objectTy : Nat → T}
 
 variable {callerTy : String → T} {entry : Option (Body T)}
+
+section Entry
+variable [DecidableEq T]
+
+/-- A shared handle's state lookup and the other two kinds' object lookups
+all give the indexed object's own kind and declared type. -/
+theorem start_kind {i : Nat} {x : StartObject} {e : T} {u : ObjKind × T}
+    (get : start.objects[i]? = some x) (obj : tc.object e = some u)
+    (valid : startHandle tc start.objects objectTy e ([], i) = true) :
+    u = (x.kind, objectTy i) := by
+  obtain ⟨k, t⟩ := u
+  cases kind : x.kind <;> cases k <;>
+    simp [startHandle, get, kind, TypeCells.state, obj] at valid ⊢ <;> exact valid
+
+/-- Check each occurrence, even if another path also names this object. -/
+theorem start_occurrence (formed : start.Formed)
+    (types : EntryCreationTypes start nodes objectTy initial) {t : T} {v : Owned}
+    (value : startValue tc start.objects objectTy t v = true)
+    (inside : ∀ o ∈ v.handles, o ∈ start.handles)
+    {o : ObjId} {u : ObjKind × T} (mem : (o, u) ∈ typedHandles tc t v) :
+    start.Created nodes.object o u := by
+  obtain ⟨l, e, at_, ty, _, obj⟩ := HandleTypes.mem_typed.mp mem
+  obtain ⟨i, rfl, lt⟩ := formed.known o (inside o (path_handles at_ List.mem_cons_self))
+  let x := start.objects[i]
+  have get : start.objects[i]? = some x := List.getElem?_eq_some_iff.mpr ⟨lt, rfl⟩
+  have checked := List.all_eq_true.mp (Bool.and_eq_true_iff.mp value).2 l (HandleTypes.mem_paths l v at_)
+  simp only [at_, ty] at checked
+  have eq := start_kind get obj checked
+  subst u
+  exact ⟨i, x, rfl, get, rfl, types.read i x get⟩
+
+/-- The caller's declarations and the argument checks fill the ownership
+entry for the same choice of types as the creation history. -/
+theorem realize_entry [Code C P] {c : C} {prog : OwnProgram T}
+    (formed : (Code.entryStart (P := P) c).Formed)
+    (typed : StartTyped tc prog[0]? (Code.entryStart c) callerTy objectTy)
+    (types : EntryCreationTypes (Code.entryStart c) nodes objectTy initial)
+    (domain : ∀ x t, nodes.caller x = some t → ∃ v, (x, v) ∈ (Code.entryStart c).caller)
+    (read : ∀ x v, (x, v) ∈ (Code.entryStart c).caller → nodes.caller x = some (callerTy x))
+    (args : ∀ b, prog[0]? = some b → EntryArguments tc (Machine.start c).store
+      (stackRootTy prog nodes [] (Machine.start c).store) b (Code.entryStart c).act (Code.entryStart c).args) :
+    EntryRealized c tc prog nodes where
+  typed := domain
+  caller x v mem := ⟨_, read x v mem, startValue_fits (typed.caller x v mem).1⟩
+  named x v mem := (typed.caller x v mem).2.1
+  objects i x get := ⟨_, types.read i x get, startValue_fits (typed.objects i x get).1, (typed.objects i x get).2⟩
+  heldByCaller x t v decl mem o u held := by
+    obtain rfl := Option.some.inj (decl.symm.trans (read x v mem))
+    exact start_occurrence formed types (typed.caller x v mem).1
+      (fun _ h => List.mem_append_right _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨(x, v), mem, h⟩))) held
+  heldByObjects i t x decl get o u held := by
+    obtain rfl := Option.some.inj (decl.symm.trans (types.read i x get))
+    exact start_occurrence formed types (typed.objects i x get).1
+      (fun _ h => List.mem_append_right _ (List.mem_append_right _
+        (List.mem_flatMap.mpr ⟨x, List.mem_of_getElem? get, h⟩))) held
+  heldByArgs o u held := by
+    obtain ⟨⟨t, x, h⟩, pair, mem⟩ := List.mem_flatMap.mp held
+    cases h with
+    | ref | range => cases mem
+    | owned v =>
+      obtain ⟨i, at_⟩ := List.mem_iff_getElem?.mp pair
+      obtain ⟨param, arg⟩ := List.getElem?_zip_eq_some.mp at_
+      cases found : prog[0]? with
+      | none => simp [paramTys, found] at param
+      | some b =>
+        simp only [paramTys, found, Option.map_some, Option.getD_some, List.getElem?_map] at param
+        obtain ⟨⟨y, ty, mode⟩, get, rfl⟩ := Option.map_eq_some_iff.mp param
+        have names := (args b found).names
+        have name := congrArg (fun l : List String => l[i]?) names
+        have lt := (List.getElem?_eq_some_iff.mp get).1
+        simp only [Body.boundNames, List.getElem?_append_left (by simpa using lt : i < (b.params.map Prod.fst).length),
+          List.getElem?_map, arg, get, Option.map_some] at name
+        obtain rfl : x = y := Option.some.inj name
+        have bound := List.mem_of_getElem? arg
+        cases mode with
+        | ref =>
+          obtain ⟨_, sel, _⟩ := (args b found).selections _ _ (List.mem_of_getElem? get) _ bound
+          cases sel
+        | own =>
+          obtain ⟨w, here, value⟩ := typed.args b found _ _ (List.mem_of_getElem? get)
+          obtain rfl : v = w := Held.owned.inj (Option.some.inj ((EntryStart.lookup_of_mem formed.args bound).symm.trans
+            (EntryStart.lookup_of_mem formed.args here)))
+          exact start_occurrence formed types value
+            (fun _ h => List.mem_append_left _ (List.mem_flatMap.mpr ⟨_, bound, h⟩)) mem
+  args := args
+
+end Entry
 
 theorem held_type (held : EntryHandleTypes tc start initial callerTy objectTy entry)
     {o : ObjId} (mem : o ∈ start.handles) :

@@ -135,7 +135,7 @@ example {C P : Type} [Code C P] (R : SeqRun C P Ty)
     (start : Code.entryStart (P := P) R.code = retained false)
     (declared : R.nodeOf.object 0 = some Ty.u64) :
     HandleTypes.startCreations R = [(([], 0), .frozen, Ty.u64)] := by
-  simp [HandleTypes.startCreations, start, retained, declared]
+  simp [HandleTypes.startCreations, EntryStart.creations, start, retained, declared]
 
 /-- Apply the definitions field at the very first ready point of an
 activation. No return, later step or execution-wide progress is needed. -/

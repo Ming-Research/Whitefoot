@@ -1565,8 +1565,7 @@ private theorem inv_set {low : Nat} {m u : Machine P} {xs : List (Strand P)} {y 
   · subst eq'
     exact ⟨_, hz, g, rest, frames, act, mem⟩
 
-private theorem inv_start [Code C P] (law : ord.Lawful) (root : ord.home [] = []) (c : C)
-    (shared : ∀ (i : Nat) x, (Code.entryStart (P := P) c).objects[i]? = some x → x.kind = .shared) :
+private theorem inv_start [Code C P] (law : ord.Lawful) (root : ord.home [] = []) (c : C) :
     Inv (Code.entryStart (P := P) c).act.2 ord (Machine.start c : Machine P) := by
   have none : ∀ b a, ¬ Owes (Machine.start c : Machine P).strands b a := by
     rintro b a ⟨x, hx, _, _, _, _, mem⟩
@@ -1590,11 +1589,7 @@ private theorem inv_start [Code C P] (law : ord.Lawful) (root : ord.home [] = []
       | constant y => exact ⟨True.intro, by simp [outsideAct, at_]⟩
       | state o => rw [at_] at admits; exact admits.elim
       | word o => rw [at_] at admits; exact admits.elim
-      | frozen o =>
-        rw [at_] at admits
-        obtain ⟨i, y, _, get, kind⟩ := admits
-        rw [shared i y get] at kind
-        cases kind
+      | frozen _ => exact ⟨True.intro, by simp [outsideAct, at_]⟩
     refine ⟨_, x, rfl, ⟨fun q hq => (older q (.inl hq)).1, fun b hb => (older b (.inr ?_)).1⟩,
       fun q hq => (older q (.inr (List.mem_append_right _ hq))).1,
       fun _ => ⟨List.all_eq_true.mpr fun q hq => (older q (.inl hq)).2,
@@ -2594,7 +2589,7 @@ private theorem shift_inv {low : Nat} {m m' : Machine P} {s : StrandId} {on : Ma
 private theorem reached {now : Prop} {m : Machine P} {K : Machine P → Prop} (h : R.ReachedOver now K m) :
     Inv (Code.entryStart (P := P) R.code).act.2 R.order m := by
   refine h.invariant (Inv (Code.entryStart (P := P) R.code).act.2 R.order)
-    (inv_start h.2.2.1.lawful h.2.2.1.root R.code fun i x get => ((StartState.realized h.1).objects i x get).1) ?_
+    (inv_start h.2.2.1.lawful h.2.2.1.root R.code) ?_
   intro m m' src hr _ inv goes
   have hrm := hr.2.2.1
   cases hrm.steps goes with
