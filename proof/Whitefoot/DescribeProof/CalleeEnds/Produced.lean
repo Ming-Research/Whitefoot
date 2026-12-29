@@ -49,18 +49,39 @@ theorem Produced.kept (laws : StateLaws σ) (wf : WF st) (formed : st.actsFormed
     Produced (st.applyAll acts) out x ty :=
   made.grows (Grows.acts laws wf.wellFormed formed) (Identities.acts_keep laws taken wf.wellFormed formed)
 
-theorem Produced.measures (laws : StateLaws σ) (well : st.WellFormed = true) (made : Produced st prior x ty) :
-    Produced st.readMeasures prior x ty :=
+/-- The exit can skip obligations for other variants only when a node
+fixes the tag. Its declared type is required even for an unrouted exit. -/
+structure ExitValue (st : State σ) (prior : SValuation → Prop) (ex : SymExit) (ty : σ.Ty) : Prop where
+  made : Produced st prior ex.value ty
+  variants : ∀ ns, ex.info.mayHold = some ns → ∃ k ∈ ns, Tagged st ex.value k
+
+variable {ex : SymExit}
+
+theorem ExitValue.grows {T : State σ} (value : ExitValue st prior ex ty)
+    (more : Grows st T) (inputs : ∀ w, out w → ∃ v, prior v ∧ KeepsInputs st v w) :
+    ExitValue T out ex ty := by
+  refine ⟨value.made.grows more inputs, ?_⟩
+  intro ns eq
+  obtain ⟨k, mem, tag⟩ := value.variants ns eq
+  exact ⟨k, mem, tag.kept more.one (KnownReferents.kept_of_mem (wellFormed_iff.1 more.two) more.nodes)⟩
+
+theorem ExitValue.kept (laws : StateLaws σ) (wf : WF st) (formed : st.actsFormed acts = true)
+    (taken : ActsTaken σ st acts a b prior out) (value : ExitValue st prior ex ty) :
+    ExitValue (st.applyAll acts) out ex ty :=
+  value.grows (Grows.acts laws wf.wellFormed formed) (Identities.acts_keep laws taken wf.wellFormed formed)
+
+theorem ExitValue.measures (laws : StateLaws σ) (well : st.WellFormed = true) (made : ExitValue st prior ex ty) :
+    ExitValue st.readMeasures prior ex ty :=
   made.grows (Grows.measures laws well) fun v hv => ⟨v, hv, Identities.keeps_refl _ _⟩
 
 /-- A covered arrival selects a live input, whose aliases the join keeps. -/
-theorem Produced.joined (laws : StateLaws σ) (made : Produced st prior x ty)
+theorem ExitValue.joined (laws : StateLaws σ) (made : ExitValue st prior ex ty)
     {j : String} {fork : State σ} {inputs : List (State σ)} {i : Nat}
     (formed : joinFormed j fork inputs = true) (wfs : ∀ s ∈ inputs, s.WellFormed = true)
     (place : inputs[i]? = some st) {u : SValuation}
     (cover : CoversUnder σ (join σ j fork inputs).readMeasures b u) (took : b.took j = some i) :
-    Produced (join σ j fork inputs).readMeasures
-      (fun w => ∃ v, prior v ∧ CoversUnder σ st a v ∧ w = v.atJoin st a j i) x ty := by
+    ExitValue (join σ j fork inputs).readMeasures
+      (fun w => ∃ v, prior v ∧ CoversUnder σ st a v ∧ w = v.atJoin st a j i) ex ty := by
   have possible := input_possible laws formed wfs place cover took
   have mem := List.mem_of_getElem? place
   have unnamed : st.namesJoin j = false := by
@@ -69,7 +90,7 @@ theorem Produced.joined (laws : StateLaws σ) (made : Produced st prior x ty)
     obtain ⟨⟨⟨⟨⟨_, names⟩, _⟩, _⟩, _⟩, _⟩ := parts
     simpa using (names _ mem).1
   obtain ⟨after, grows⟩ := (transfersExtend σ (fun _ _ => false) laws).2.2.2.2.2.2 j fork inputs formed wfs
-  apply Produced.measures laws after
+  apply ExitValue.measures laws after
   refine made.grows ⟨wfs _ mem, after, (grows i _ place (.inl possible)).1,
     keepsNames_join laws formed wfs place possible⟩ ?_
   rintro _ ⟨v, held, _, rfl⟩
@@ -142,5 +163,15 @@ theorem allocated_in (laws : StateLaws σ) (wf : WF st) (formed : st.actsFormed 
     rcases List.mem_cons.1 mem with rfl | later
     · exact Produced.kept (st := s.perform act) (acts := rest) laws next formed.2 tail (alloc.produced formed.1 next)
     · exact ih next formed.2 later
+
+/-- Packing a result list and forwarding a propagated error both build
+a single result. Only the propagated error selects a specific variant. -/
+theorem ExitValue.construct (laws : StateLaws σ) (wf : WF st) (formed : st.actsFormed acts = true)
+    (taken : ActsTaken σ st acts a b prior out) {k : Nat} {fs : List (SStep × String)}
+    (mem : Act.construct ex.value k fs ty ∈ acts)
+    (selects : ∀ ns, ex.info.mayHold = some ns → k ∈ ns) :
+    ExitValue (st.applyAll acts) out ex ty :=
+  ⟨allocated_in laws wf formed taken mem (.construct k fs),
+    fun ns eq => ⟨k, selects ns eq, makes_in laws wf formed mem (.construct fs ty)⟩⟩
 
 end Kernel.DescribeProof.CalleeEnds

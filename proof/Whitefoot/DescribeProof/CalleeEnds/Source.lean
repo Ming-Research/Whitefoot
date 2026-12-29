@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.CalleeEnds.Produced
 import Whitefoot.DescribeProof.CalleeEnds.Arguments
 import Whitefoot.DescribeProof.CalleeEnds.Checked
 import Whitefoot.DescribeProof.ClauseReads.Return
@@ -44,9 +45,8 @@ theorem source_result (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
     {st : State (R.setting src)} (hs : R.stateAt src x.point = some st) {w : SValuation}
     (cover : CoversUnder (R.setting src) st a w) (fold : StoresFold a)
     (content : contentIn (evalAll (R.setting src) w st) (st.canon x.value) = some (.owned (packResults rs)))
-    (ty : st.tyOf (st.canon x.value) = some info.resultTy)
-    (typed : typedHeld (R.setting src) (.owned (packResults rs)) info.resultTy = true)
-    (tags : ∀ ns, x.info.mayHold = some ns → ∃ k, (packResults rs).tag? = some k ∧ k ∈ ns)
+    {path : SValuation → Prop} (along : path w)
+    (produced : ExitValue st path ⟨x.value, x.info⟩ info.resultTy)
     (there : ∀ e ∈ params, info.readsThrough e.name → ((R.setting src).referent e.ty).isSome = true →
       ∀ (initial final : Store) (hist : (R.setting src).History),
         (R.setting src).refValid hist e.root =
@@ -68,11 +68,17 @@ theorem source_result (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
   obtain ⟨read, proved⟩ := checked_exit accepts reads hf entry declared callee entered.contract hx here hs record.wf
   have startAt := entry_into reads hf entry
   have shape := returnShape_of formed
+  have ty : st.tyOf (st.canon x.value) = some info.resultTy := produced.made.node
+  have canonical := Growing.canon_of_has record.wf (has_of_tyOf ty)
+  have readable : st.readsVal x.value = true := by
+    unfold State.readsVal at read ⊢
+    rw [canonical] at read
+    exact read
+  have typed := produced.made.typed readable w along _ _ content ty
   have hasType : typedHeld (R.setting src) result.held result.ty = true := by rw [value, named.2]; exact typed
   have frame := exit_frame reads hf entry entered args mem bound own endReads initial startAt fn
     (st := st) (v := w) (r := x.value) (result := result) named.1
     (content.trans (congrArg some value.symm)) (ty.trans (congrArg some named.2.symm)) hasType
-  have canonical := Growing.canon_of_has record.wf (has_of_tyOf ty)
   have frame' : ExitReturnFrame (R.setting src) sig st (st.canon x.value) a w params result := by
     unfold ExitReturnFrame
     rw [canonical]
@@ -101,8 +107,8 @@ theorem source_result (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
     rw [← eq, initial, present first reach]
     exact ⟨rfl, rfl⟩
   · intro ns selected
-    obtain ⟨k, tag, listed⟩ := tags ns selected
-    exact ⟨_, k, value, tag, listed⟩
+    obtain ⟨k, listed, node⟩ := produced.variants ns selected
+    exact ⟨_, k, value, node.content record.wf content, listed⟩
   · intro o ho t ht y early through param fresh
     have owed : R.OwedAtEnd src sig o := by
       rcases List.mem_append.1 ho with post | inv

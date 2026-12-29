@@ -46,7 +46,7 @@ theorem list_continues {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat
         · exact continues_nil
 
 theorem row_exit (here : stmtAt f.body pt.pos = some s0) :
-    ExitsAs (statementExit prm sp src f pt.pos (rowStmt f pt.pos s0)) (symEdgesOf prm sp src f pt) := by
+    ExitsAs (statementExit prm sp src f pt.pos (RootTypes.rowStmt f pt.pos s0)) (symEdgesOf prm sp src f pt) := by
   unfold symEdgesOf
   rw [here]
   dsimp only
@@ -57,7 +57,7 @@ theorem row_exit (here : stmtAt f.body pt.pos = some s0) :
       rw [rowStmt_none plain]
       exact stmtEdges_exit _ _ _ _ _
     · next m moved =>
-      simp only [rowStmt, moved]
+      simp only [RootTypes.rowStmt, moved]
       split
       · split
         · intro e he x eq
@@ -76,7 +76,7 @@ theorem recorded_exit {R : Reader} {program : SourceProgram} (reads : R.Reads pr
     (hx : x ∈ (R.symbolic program).exits) (same : x.point.fn = f.name)
     (here : stmtAt f.body x.point.pos = some s0) :
     statementExit (R.params program) (R.stateParams program) (R.source program) f x.point.pos
-      (rowStmt f x.point.pos s0) = some ⟨x.value, x.info⟩ := by
+      (RootTypes.rowStmt f x.point.pos s0) = some ⟨x.value, x.info⟩ := by
   obtain ⟨e, he, pos, exit⟩ := ending_at reads hf hx same
   rw [← pos] at here ⊢
   exact row_exit here e he _ exit
