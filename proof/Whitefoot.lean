@@ -1936,7 +1936,10 @@ import Whitefoot.StateProof.ViewTargets
 import Whitefoot.DescribeProof.EntryArguments
 import Whitefoot.DescribeProof.BodyKept
 import Whitefoot.DescribeProof.WaysKept.Heads
+import Whitefoot.DescribeProof.WaysKept.MapNumbers
+import Whitefoot.DescribeProof.WaysKept.MapPaths
 import Whitefoot.DescribeProof.WaysKept.Paths
+import Whitefoot.DescribeProof.WaysKept.SelectedLength
 import Whitefoot.DescribeProof.WaysKept.Slots
 import Whitefoot.DescribeProof.WaysKept.Walks
 import Whitefoot.DescribeProof.Returns.Ancestors
@@ -1946,6 +1949,7 @@ import Whitefoot.DescribeProof.Returns.CallerRoots
 import Whitefoot.DescribeProof.Returns.Compared
 import Whitefoot.DescribeProof.Returns.Covering
 import Whitefoot.DescribeProof.Returns.End
+import Whitefoot.DescribeProof.Returns.Delivery
 import Whitefoot.DescribeProof.Returns.EntryCopies
 import Whitefoot.DescribeProof.Returns.EntryNode
 import Whitefoot.DescribeProof.Returns.Interval
@@ -1955,6 +1959,7 @@ import Whitefoot.DescribeProof.Returns.Parameters
 import Whitefoot.DescribeProof.Returns.PartsReplaced
 import Whitefoot.DescribeProof.Returns.Positions
 import Whitefoot.DescribeProof.Returns.Reads
+import Whitefoot.DescribeProof.Returns.Supplied
 import Whitefoot.DescribeProof.Returns.Restore
 import Whitefoot.DescribeProof.Returns.Selection
 import Whitefoot.DescribeProof.Returns.Shown
