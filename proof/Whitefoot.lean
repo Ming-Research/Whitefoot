@@ -1646,6 +1646,7 @@ import Whitefoot.ViewsProof.DuringCall
 import Whitefoot.LaunchPlacesProof
 import Whitefoot.SiteLaunches
 import Whitefoot.ReferenceSelection
+import Whitefoot.ReferenceCapture
 import Whitefoot.LaunchFrames
 import Whitefoot.LaunchRows
 import Whitefoot.LaunchAnswers
