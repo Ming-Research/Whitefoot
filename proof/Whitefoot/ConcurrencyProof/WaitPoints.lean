@@ -73,11 +73,11 @@ private theorem silent_flow (role : p.caller = none) (no : ¬ Flag c p)
       exact quiet
   cases ctl with
   | goto _ | create _ _ _ _ _ | share _ _ _ | scopeExit _ _ _ | atomicEnd _ =>
-    exact ⟨fun h => nomatch h, next kept onto⟩
+    exact ⟨(fun h => nomatch h), next kept onto⟩
   | host _ _ _ _ _ _ => exact ⟨silent, next kept onto⟩
-  | call _ _ _ _ => exact ⟨fun h => nomatch h, unmarked silent, next kept.2 onto.2⟩
-  | tail _ _ _ => exact ⟨fun h => nomatch h, unmarked silent⟩
-  | ret _ => exact ⟨fun h => nomatch h, trivial⟩
+  | call _ _ _ _ => exact ⟨(fun h => nomatch h), unmarked silent, next kept.2 onto.2⟩
+  | tail _ _ _ => exact ⟨(fun h => nomatch h), unmarked silent⟩
+  | ret _ => exact ⟨(fun h => nomatch h), trivial⟩
   | _ => exact False.elim silent
 
 theorem plain (h : Checks c ty) (role : p.caller = none) (steady : Steady c.base.source p) :
@@ -104,11 +104,11 @@ private theorem member_flow (role : p.caller = some (.member w)) (no : ¬ Flag c
   have next : ∀ q, ¬ Flag c (w.next q) := fun _ flag => no ((member_flag role).2 (next_flag.mp flag))
   cases ctl with
   | goto _ | create _ _ _ _ _ | share _ _ _ | scopeExit _ _ _ | atomicEnd _ =>
-    exact ⟨fun h => nomatch h, next _⟩
+    exact ⟨(fun h => nomatch h), next _⟩
   | host _ _ _ _ _ _ => exact ⟨silent, next _⟩
-  | call _ _ _ _ => exact ⟨fun h => nomatch h, unmarked silent, next _⟩
-  | tail _ _ _ => exact ⟨fun h => nomatch h, unmarked silent⟩
-  | ret _ => exact ⟨fun h => nomatch h, trivial⟩
+  | call _ _ _ _ => exact ⟨(fun h => nomatch h), unmarked silent, next _⟩
+  | tail _ _ _ => exact ⟨(fun h => nomatch h), unmarked silent⟩
+  | ret _ => exact ⟨(fun h => nomatch h), trivial⟩
   | _ => exact False.elim silent
 
 theorem member (h : Checks c ty) (role : p.caller = some (.member w))
@@ -156,7 +156,7 @@ theorem call (h : Checks c ty) {a : ActId} (role : p.caller = some (.call a)) :
           have why := entry_reason h.texts at' own
             (DescribeProof.enters_call (entry := e) found (by rw [entryOf, entry]))
           intro no
-          refine ⟨fun h => nomatch h, ?_, fun back => no ((call_flag role).2 back)⟩
+          refine ⟨(fun h => nomatch h), ?_, fun back => no ((call_flag role).2 back)⟩
           exact unmarked ⟨why.1, fun wait => no ((call_flag role).2
             ⟨f, fn, p.pos, List.prefix_refl _, why.2.2 (.inr wait)⟩)⟩
         · exact .outside _
@@ -165,7 +165,7 @@ theorem call (h : Checks c ty) {a : ActId} (role : p.caller = some (.call a)) :
 theorem ordinary (h : Checks c ty) (good : c.Good p) (site : c.siteAt p = none) :
     RowFinishes (Flows c p) (Code.rowAt c p act) := by
   show RowFinishes _ (c.rowAt p act)
-  have ret : Flows c p (.ret []) := fun _ => ⟨fun h => nomatch h, trivial⟩
+  have ret : Flows c p (.ret []) := fun _ => ⟨(fun h => nomatch h), trivial⟩
   unfold SiteCode.Good at good
   cases role : p.caller with
   | none =>
