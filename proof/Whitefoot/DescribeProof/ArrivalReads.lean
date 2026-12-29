@@ -329,31 +329,22 @@ end Opened
 
 /-! ## The join -/
 
-/-- The inputs the joins took at the arrival after a row are those before it, but
-that of the join there, which is the row's point. -/
-theorem took_there {σ : StateSetting} {c : SrcCode σ} {from_ d : SourcePt} {used : Option (String × Nat)}
+/-- The choices read from the arrival record agree with every transfer
+of the symbolic route, including the joins before local invariants. -/
+theorem took_there {σ : StateSetting} {c : SrcCode σ} {from_ d : SourcePt} {used : List (String × Nat)}
     (records : Formed.RecordsInput c from_ d used) {before took : String → Option Nat}
     (there : Formed.TookThere used before took) {r r' : ArrivalRecord SourcePt} (was : ∀ j, before j = r.took.lookup j)
-    (eq : r'.took = match c.joinOf d with
-      | some j => setTook r.took j ((c.preds d).findIdx? (· == from_))
-      | none => r.took) : ∀ j, r'.took.lookup j = took j := by
-  intro x
-  cases used with
-  | none =>
-    have join : c.joinOf d = none := records
-    have there : took = before := there
-    rw [join] at eq
-    rw [eq, there]
-    exact (was x).symm
-  | some u =>
-    obtain ⟨j, i⟩ := u
-    obtain ⟨join, index⟩ : c.joinOf d = some j ∧ (c.preds d).findIdx? (· == from_) = some i := records
-    have there : took = fun x => if x == j then some i else before x := there
-    rw [join] at eq
-    have eq : r'.took = setTook r.took j ((c.preds d).findIdx? (· == from_)) := eq
-    rw [eq, index, SiteSteps.took_lookup, there]
-    show _ = if x == j then some i else before x
-    rw [was x]
+    (eq : r'.took = c.joinOf.record c.preds from_ d r.took) : ∀ j, r'.took.lookup j = took j := by
+  obtain ⟨log, itinerary, rfl⟩ := records
+  unfold JoinMap.record at eq
+  rw [itinerary] at eq
+  have same := Formed.took_events log before
+  unfold Formed.TookThere at same there
+  have replay := SiteSteps.recordEdge_lookup log r.took
+  rw [← funext was, same, ← there] at replay
+  intro j
+  rw [eq]
+  exact congrFun replay j
 
 /-! ## The hidden slots -/
 

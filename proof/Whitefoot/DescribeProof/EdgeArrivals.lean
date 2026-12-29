@@ -97,7 +97,7 @@ theorem legs_formed (laws : StateLaws (R.setting src))
     (formed : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (wf : ∀ p st, R.stateAt src p = some st → st.WellFormed = true)
     (stays : ∀ q, (∃ T, R.stateAt src q = some T) ∨ SymCode.into (R.symbolic src) q = .step q []) {H : Prop}
-    {End : Option (String × Nat) → Prop} {p d : SPt} {made gone : List (Act (R.setting src))}
+    {End : List (String × Nat) → Prop} {p d : SPt} {made gone : List (Act (R.setting src))}
     (legs : Legs (R.symbolic src) H End p made gone d) {st : State (R.setting src)}
     (state : R.stateAt src p = some st) : st.actsFormed made = true := by
   have one : ∀ {q : SPt} {now : List (Act (R.setting src))}, TransfersInto (R.symbolic src) p (made ++ now) q →
@@ -109,7 +109,7 @@ theorem legs_formed (laws : StateLaws (R.setting src))
     exact all.1
   cases legs with
   | last _ _ _ _ _ enters _ _ _ => exact one enters
-  | via _ _ _ _ _ _ enters _ _ _ _ _ => exact one enters
+  | via _ _ _ _ _ _ _ enters _ _ _ _ _ => exact one enters
 
 /-- Only a row beginning an atomic statement can open roots. -/
 theorem closed_row {w : Witness R} {permits : HostPermits} (h : StaticPremises w permits src env start received)

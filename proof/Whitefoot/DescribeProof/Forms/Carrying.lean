@@ -234,16 +234,23 @@ theorem enters_arrives (formed : CodeFormed σ c derives) {p q : SPt} {acts : Li
     exact ⟨_, .headerNext e eacts info est into next entering⟩
   | invariant inv site into => exact ⟨_, .invariant inv site into⟩
 
-/-- The inputs the joins took after a transfer that takes the input `used`
-(`TakesInput`), `before` being those before it. -/
-def TookThere : Option (String × Nat) → (String → Option Nat) → (String → Option Nat) → Prop
-  | none, before, after => after = before
-  | some (j, i), before, after => after = fun x => if x == j then some i else before x
+/-- Replay each choice in transfer order. Read markers leave the choices alone. -/
+def TookThere (used : List (String × Nat)) (before after : String → Option Nat) : Prop :=
+  after = used.foldl (fun t u x => if x == u.1 then some u.2 else t x) before
+
+theorem took_events (log : List EdgeEvent) (before : String → Option Nat) :
+    TookThere (chosenInputs log) before (SiteSteps.edgeValuation before log) := by
+  induction log generalizing before with
+  | nil => rfl
+  | cons event rest ih =>
+    cases event with
+    | read _ => exact ih before
+    | choose j i => exact ih (fun x => if x == j then some i else before x)
 
 theorem last_arrives (formed : CodeFormed σ c derives) {p q : SPt} {acts : List (Act σ)} {st T : State σ}
     (state : stateAt c derives q = some T) (enters : TransfersInto c p acts q) {used : Option (String × Nat)}
     (takes : TakesInput c p acts q used) (a : ArrivalAt σ) (out : SValuation → Prop) :
-    ∃ took after, TookThere used a.took took ∧ Arriving c derives p acts st a out q { a with took } after := by
+    ∃ took after, TookThere used.toList a.took took ∧ Arriving c derives p acts st a out q { a with took } after := by
   cases used with
   | none =>
     obtain ⟨after, goes⟩ := enters_arrives (st := st) formed state enters takes a out
@@ -310,7 +317,7 @@ not leave. -/
 theorem legs_narrows (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     (wf : ∀ p st, stateAt c derives p = some st → st.WellFormed = true)
     (stays : ∀ q, (∃ T, stateAt c derives q = some T) ∨ SymCode.into c q = .step q []) {H : Prop}
-    {End : Option (String × Nat) → Prop} {p d : SPt} {made gone : List (Act σ)} (legs : Legs c H End p made gone d) :
+    {End : List (String × Nat) → Prop} {p d : SPt} {made gone : List (Act σ)} (legs : Legs c H End p made gone d) :
     ∀ {st : State σ}, stateAt c derives p = some st → AllLeave gone →
       ∃ T, stateAt c derives d = some T ∧ Narrows ((st.applyAll made).applyAll gone) T := by
   induction legs with
@@ -320,7 +327,7 @@ theorem legs_narrows (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     refine ⟨T, state, ?_⟩
     rw [← State.applyAll_append]
     exact enters_narrows laws formed wf at_ state enters
-  | via p made now later q d enters _ _ _ _ _ ih =>
+  | via p made now later q d _ enters _ _ _ _ _ ih =>
     intro st at_ all
     have all' : AllLeave later := fun x mem => all x (List.mem_append_right now mem)
     obtain ⟨U, there⟩ := enters_stated stays at_ enters
@@ -383,7 +390,7 @@ theorem legs_way (laws : StateLaws (R.setting src))
     (wf : ∀ p st, R.stateAt src p = some st → st.WellFormed = true)
     (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (stays : ∀ q, (∃ T, R.stateAt src q = some T) ∨ SymCode.into (R.symbolic src) q = .step q []) {H : Prop}
-    {End : Option (String × Nat) → Prop} {p d : SPt} {made gone : List (Act (R.setting src))}
+    {End : List (String × Nat) → Prop} {p d : SPt} {made gone : List (Act (R.setting src))}
     (legs : Legs (R.symbolic src) H End p made gone d) :
     ∀ {st : State (R.setting src)} {a0 a b : ArrivalAt (R.setting src)} {prior out : SValuation → Prop},
       R.stateAt src p = some st → ActsTaken (R.setting src) st made a0 a prior out →
@@ -408,7 +415,7 @@ theorem legs_way (laws : StateLaws (R.setting src))
     obtain ⟨took, after, there, goes⟩ := last_arrives (st := st) formed state enters takes b out1
     have valid := valid_there state narrow left placed holds (kept T state) took
     have step := goes.transfer at_ (taken.append leaving)
-    refine ⟨used, took, after, ends_, ?_, .last _ _ _ _ _ _ step valid, ?_, fun T' state' w from_ cover => ?_,
+    refine ⟨used.toList, took, after, ends_, ?_, .last _ _ _ _ _ _ step valid, ?_, fun T' state' w from_ cover => ?_,
       fun basis => ⟨d, _, after, step, valid, .inl ⟨rfl, rfl, rfl⟩, fun x h loops given T' state' w from_ => ?_⟩⟩
     · rw [leavesIn_same left] at there
       exact there
@@ -423,7 +430,7 @@ theorem legs_way (laws : StateLaws (R.setting src))
     · obtain rfl := Option.some.inj (state.symm.trans state')
       obtain ⟨u, hu, _, values⟩ := transfer_back laws formed wf at_ state goes leaving all (.inr (.inr basis)) w from_
       exact values x h loops (given u hu)
-  | via p made now later q d enters headed plain tagged after_ legs ih =>
+  | via p made now later q d _ enters headed plain tagged after_ legs ih =>
     intro st a0 a b prior out at_ taken left placed holds kept versions
     have split_ := State.applyAll_append st made now
     rw [State.applyAll_append] at kept
