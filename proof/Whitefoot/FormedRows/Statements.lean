@@ -24,8 +24,9 @@ theorem Within.selected {p : String} {ks : List Tree} (h : Within (fuel / 2) (.n
     ∃ e, ks.find? (·.prod == "expr") = some e ∧ Original fuel e := by
   obtain ⟨e, found⟩ := h.good.has (q := p) rfl "expr" need
   change ks.find? (·.prod == "expr") = some e at found
+  have name := List.find?_some found
   exact ⟨e, found, h.exprs live e (List.mem_filter.mpr
-    ⟨List.mem_of_find?_eq_some found, List.find?_some found⟩)⟩
+    ⟨List.mem_of_find?_eq_some found, name⟩)⟩
 
 theorem Within.counted {ks : List Tree} (h : Within fuel (.node "for_stmt" ks)) :
     ∃ b lo hi, ks.find? (·.prod == "for_binding") = some b ∧
@@ -43,9 +44,9 @@ theorem Within.counted {ks : List Tree} (h : Within fuel (.node "for_stmt" ks)) 
       binding.good.rhs (q := "for_binding") rfl (by decide +kernel)
     obtain ⟨_, _, rfl, _, tail⟩ := seq_term shape
     obtain ⟨_, _, rfl, _, tail⟩ := seq_term tail
-    obtain ⟨lo, _, rfl, tail⟩ := seq_ref tail
-    obtain ⟨_, _, rfl, _, tail⟩ := seq_term tail
-    obtain ⟨hi, _, rfl, done⟩ := seq_ref tail
+    obtain ⟨lo, _, rfl, more⟩ := seq_ref tail
+    obtain ⟨_, _, rfl, _, last⟩ := seq_term more
+    obtain ⟨hi, _, rfl, done⟩ := seq_ref last
     cases inv_seqNil done
     exact ⟨_, _, _, found, rfl, (binding.child (r := "atom") (js := lo) (by simp)).operand,
       (binding.child (r := "atom") (js := hi) (by simp)).operand⟩
@@ -67,8 +68,9 @@ private theorem refill_first {ks : List Tree} {e x : Tree} (found : ks.find? (·
   | cons a ks ih =>
     by_cases hit : a.prod = "expr"
     · simp [refill, hit, name]
-    · simp [List.find?, hit] at found
-      simp [refill, hit, ih found]
+    · have miss : (a.prod == "expr") = false := by simp [hit]
+      simp only [List.find?, miss] at found
+      simp only [refill, miss, Bool.false_eq_true, if_false, List.find?, ih found]
 
 def Selected (fuel : Nat) (s : Tree) :=
   ∃ e, s.kids.find? (·.prod == "expr") = some e ∧ Expression fuel e
@@ -85,7 +87,8 @@ theorem selected_after {ks : List Tree} {p : String} (stmt : pi.stmt = .node p k
   have rows : rowExprs pi.stmt = [e] := by
     rw [stmt]
     simp only [List.mem_cons, List.not_mem_nil, or_false] at which
-    rcases which with rfl | rfl | rfl | rfl | rfl <;> simp [rowExprs, Tree.prod, Tree.kids, found]
+    rcases which with rfl | rfl | rfl | rfl | rfl <;>
+      change (ks.find? (·.prod == "expr")).toList = [e] <;> rw [found] <;> rfl
   have all : ∀ a ∈ rowExprs pi.stmt, Original pi.fuel a := by
     rw [rows]; simpa using orig
   refine ⟨all, ?_⟩
@@ -98,7 +101,7 @@ theorem selected_after {ks : List Tree} {p : String} (stmt : pi.stmt = .node p k
     obtain ⟨x, rfl⟩ := List.length_eq_one_iff.mp len
     have ready := good x List.mem_cons_self
     refine ⟨x, ?_, ready⟩
-    rw [eq, stmt]
+    simp only [Option.map_some, Option.getD_some, eq, stmt]
     simp only [List.mem_cons, List.not_mem_nil, or_false] at which
     rcases which with rfl | rfl | rfl | rfl | rfl <;> exact refill_first found ready.prod
 
@@ -114,7 +117,7 @@ theorem return_after {ks : List Tree} (stmt : pi.stmt = .node "return_stmt" ks)
   | none => rw [stmt]; exact fun e mem => (h.exprs rfl e mem).1
   | some m =>
     obtain ⟨_, xs, good, _, eq⟩ := part_move all move
-    rw [eq, stmt]
+    simp only [Option.map_some, Option.getD_some, eq, stmt]
     exact filled (p := fun a => a.prod == "expr") (xs := ks) (fun e mem => (h.exprs rfl e mem).1) good
 
 theorem expression_after {ks : List Tree} (stmt : pi.stmt = .node "expr_stmt" ks)
@@ -135,7 +138,7 @@ theorem expression_after {ks : List Tree} (stmt : pi.stmt = .node "expr_stmt" ks
   | none => rw [stmt]; exact ⟨ck, rest, rfl, call.full.call⟩
   | some m =>
     obtain ⟨ops, args, _, eq⟩ := single_move one orig move
-    rw [eq, stmt]
+    simp only [Option.map_some, Option.getD_some, eq, stmt]
     exact ⟨_, rest, rfl, call.full.call.replace args⟩
 
 end Kernel.FormedRows
