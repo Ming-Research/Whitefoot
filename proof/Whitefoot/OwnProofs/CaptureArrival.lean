@@ -2,12 +2,40 @@ import Whitefoot.OwnProofs.CaptureRenewal
 import Whitefoot.OwnProofs.RowBinding
 import Whitefoot.OwnProofs.RowBoundary
 import Whitefoot.OwnProofs.RowLastBinding
+import Whitefoot.OwnProofs.CallEntry
 
 /-! # Carrying the executed reference choices through ordinary joins -/
 
 namespace Kernel.CaptureArrival
 
 variable {Ty : Type} [DecidableEq Ty]
+
+/-- The argument binding and its entry copy supply the initial choice for
+each reference parameter of a newly entered frame. The path from that
+copy has no projected operands, even if the argument is a range. -/
+theorem choices_at_entry {tc : TypeCells Ty} {val : Valuation} {s : Store} {rt : Root → Option Ty}
+    {act : ActId} {G : TargetMap} {b : Body Ty} {args : List (String × Held)}
+    (bound : EntryBindings b s act args) :
+    RowBinding.Choices (fun h l => ∃ t v, (h.name, t, BindMode.ref) ∈ b.params ∧
+      (h.name, v) ∈ args ∧ (entryName h.name, v) ∈ args ∧
+      l = .path ⟨.refParam h.name, []⟩) tc val (bindArgs s act args) rt act G (entryState b) := by
+  intro h member _
+  obtain ⟨name, t, param, rfl⟩ := entry_holder member
+  obtain ⟨v, arg, copy, reference⟩ := entry_pair bound.names bound.copies param
+  obtain ⟨sel, ks, captured⟩ : ∃ sel ks, v = Sel.capture sel ks := by
+    cases v with
+    | owned => simp [Held.targets] at reference
+    | ref p ks => exact ⟨.one p, ks, rfl⟩
+    | range base es ks => exact ⟨.elems base es, ks, rfl⟩
+  subst v
+  refine ⟨_, List.mem_cons_self, ⟨t, _, param, arg, copy, rfl⟩, sel, ks, bound.lookup arg, ?_⟩
+  refine ⟨⟨?_, ?_, trivial⟩, rfl, trivial, trivial⟩
+  · intro _ mem
+    simp [Loc.known] at mem
+  · have stored := bound.lookup copy
+    cases sel <;>
+      simp [locHolds, locSelects, Sel.capture, Sel.places, Sel.base?, Sel.matchesCapture, concretize,
+        rootSel, stored, Loc.boundedAt, Loc.known, boundedIn, shapedAlong]
 
 /-- An ordinary join keeps the actual incoming candidate without shortening. -/
 private def FromJoin (incoming : List (Holder Ty)) (x : Holder Ty) : Prop :=
