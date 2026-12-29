@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.CalleeEnds.OwedUses
 import Whitefoot.DescribeProof.ExitReads
+import Whitefoot.StateProof.Header.SummaryInputs
 
 /-!
 # The fields an exit binds (part L8, #2189)
@@ -73,7 +74,7 @@ theorem route_fits (formed : info.clausesFormed = true) (apart : RouteNamesApart
           | some names =>
             rw [vs] at has
             obtain ⟨n, index⟩ := indexIn_of_mem names rt.variant (by simpa using has)
-            exact ⟨names, n, vs, index⟩
+            exact ⟨names, n, rfl, index⟩
         · have valid := List.any_eq_false.1 (Bool.eq_false_iff.2 fields) b hb
           cases hf : σ.payloadField info.resultTy rt.variant b.field with
           | none => exact False.elim (valid (by simp [hf]))
@@ -104,9 +105,54 @@ theorem exit_route_fits (formed : info.clausesFormed = true) (apart : RouteNames
     (params : info.contract.params = info.ctx.params.map (·.1)) {o : Obligation} {i : Nat} {rt : Route}
     (routed : exitRoute info.contract o = some (i, rt)) : RouteFits σ info.contract info.resultTy rt := by
   unfold exitRoute at routed
-  simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at routed
-  obtain ⟨_, _, e, at_, r, route, eq⟩ := routed
-  cases eq
-  exact route_fits formed apart params (List.mem_of_getElem? at_) route
+  split at routed <;> simp only [Option.bind_eq_bind, Option.bind_some, Option.bind_none,
+    Option.bind_eq_some_iff] at routed
+  all_goals first
+    | (cases routed; done)
+    | (obtain ⟨e, at_, r, route, eq⟩ := routed
+       cases eq
+       exact route_fits formed apart params (List.mem_of_getElem? at_) route)
+
+/-- The names read by an owed clause have entries of their declared
+types. A read through a reference cannot start at an owned value. -/
+theorem OwedReads.exit_named (laws : StateLaws σ) {o : Obligation} (owed : OwedReads info o)
+    {params : List (RootEntry σ.toRelSetting)} {entry now : Store}
+    (names : info.contract.params = info.ctx.params.map (·.1)) (unique : info.contract.params.Nodup)
+    (types : params.map (fun e => (e.name, e.ty)) = info.ctx.params)
+    (typed : ∀ e ∈ params, typedHeld σ e.held e.ty = true)
+    (stand : ∀ x, (σ.constant x).isSome = true →
+      (entry.get? ⟨.constant x, []⟩).isSome = true ∧ (now.get? ⟨.constant x, []⟩).isSome = true) :
+    ExitNamed σ info.contract params entry now o := by
+  have param : ∀ x ty, (x, ty) ∈ info.ctx.params → x ∈ info.contract.params := by
+    intro x ty mem
+    rw [names]
+    exact List.mem_map.2 ⟨_, mem, rfl⟩
+  refine ⟨fun t ht => ?_, fun t ht x flag through => ?_⟩
+  · obtain ⟨x, root, kind⟩ := owed.roots t ht
+    refine ⟨x, root, ?_⟩
+    rcases kind with route | result | ⟨ty, mem⟩ | constant
+    · exact .inr (.inr (.inl route))
+    · exact .inl result
+    · exact .inr (.inl (param x ty mem))
+    obtain ⟨atEntry, atExit⟩ := stand x constant
+    rcases HeaderInvariants.rootName_cases root with rfl | rfl | rfl | rfl
+    · obtain ⟨⟨ty, k⟩, h⟩ := Option.isSome_iff_exists.1 constant
+      exact .inr (.inr (.inr (.inl ⟨rfl, ty, k, h, .inr atExit⟩)))
+    · exact .inr (.inr (.inr (.inr ⟨rfl, constant, atEntry⟩)))
+    · obtain ⟨ty, mem, _⟩ := (owed.through _ ht x false rfl).1
+      exact .inr (.inl (param x ty mem))
+    · obtain ⟨ty, mem, _⟩ := (owed.through _ ht x true rfl).1
+      exact .inr (.inl (param x ty mem))
+  · obtain ⟨ty, mem, ref⟩ := (owed.through t ht x flag through).1
+    refine ⟨param x ty mem, fun e he eq => ?_⟩
+    have here : (e.name, e.ty) ∈ info.ctx.params := by
+      rw [← types]
+      exact List.mem_map.2 ⟨e, he, rfl⟩
+    rw [names] at unique
+    have same := eq_of_name Prod.fst unique here mem eq
+    have refers : (σ.referent e.ty).isSome = true := by rw [(Prod.mk.inj same).2]; exact ref
+    refine ⟨refers, fun w held => ?_⟩
+    obtain ⟨u, hu⟩ := Option.isSome_iff_exists.1 refers
+    exact HeaderArrived.reference_not_owned laws hu (held ▸ typed e he)
 
 end Kernel.DescribeProof.CalleeEnds
