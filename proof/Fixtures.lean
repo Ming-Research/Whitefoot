@@ -440,6 +440,7 @@ import Fixtures.UnreachedReads
 import Fixtures.MovedWholeBorrow
 import Fixtures.UnobservedReferent
 import Fixtures.EarlierContents
+import Fixtures.Churn
 import Fixtures.WriteActs
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
