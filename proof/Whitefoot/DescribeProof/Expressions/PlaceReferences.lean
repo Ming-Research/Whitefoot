@@ -200,11 +200,11 @@ theorem through_known (given : OperandPremises env start received m prior s f K 
     (ordinary : at_.path = [] → after = [] ∧ ∀ w, ¬ NumberRef (R.setting src) st v c.store ref w) :
     RefKnown (R.setting src) st c v ref h ty := by
   by_cases empty : at_.path = []
-  · obtain ⟨rfl, ordinary⟩ := ordinary empty
+  · obtain ⟨rfl, nonNumber⟩ := ordinary empty
     have gcut := cut.whole empty
     obtain ⟨selected, kept⟩ := P.live.selected gcut v holds covers h refTy ty content type refers
     exact ⟨P.live.valid cut v holds covers, P.live.typed cut v holds covers h refTy ty content type refers, selected, kept,
-      fun _ one other => (whole_target P gcut empty holds covers content type refers ordinary one other).1⟩
+      fun _ one other => (whole_target P gcut empty holds covers content type refers nonNumber one other).1⟩
   obtain ⟨e, mem, there⟩ := still
   have valid := P.live.valid cut v holds covers
   have there_ := P.live.typed cut v holds covers h refTy ty content type refers

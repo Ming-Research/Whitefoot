@@ -158,7 +158,8 @@ theorem number_fits (laws : StateLaws σ) (well : st.WellFormed = true) (reading
   have leads : ((st.tyOf (st.canon ref)).bind σ.referent).bind (fun t => pathTy σ t []) = some t := leads
   obtain ⟨rty, refers, is⟩ := Option.bind_eq_some_iff.1 leads
   have is : some rty = some t := is
-  cases is
+  injection is with eqTy
+  subst t
   exact ⟨rty, value, typedHeld_of_typed laws (fits rty refers)⟩
 
 /-- An act taken under each valuation admitted before it, by whatever rule for each, is
@@ -376,7 +377,7 @@ theorem place_read_evaluated (given : OperandPremises env start received m prior
     obtain ⟨⟨v, holds, covers⟩, _⟩ := acts_back taken' ⟨w, holds, covers⟩
     rcases ways v holds covers with ⟨named, reads⟩ | ⟨w, _, _, ⟨root, empty, ref, through, _⟩, fits⟩
     · exact read_fits prem.laws well reading formed covers named reads got
-    · exact number_fits prem.laws well reading formed root empty through (fits ref through).2
+    · exact Kernel.DescribeProof.number_fits prem.laws well reading formed root empty through (fits ref through).2
   | none =>
     obtain ⟨taken', named⟩ := named_after (st := st.applyAll as) (act := act) (name := x) (a := c) (prior := out)
       (h := h) fun v ⟨u, holds, before, _⟩ covers => by
