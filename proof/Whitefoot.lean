@@ -1101,6 +1101,7 @@ import Whitefoot.CallProof.RowSources
 import Whitefoot.CallProof.RowClimb
 import Whitefoot.CallProof.RowCovered
 import Whitefoot.CallProof.MemberTrace
+import Whitefoot.CallProof.AccessBlocks
 import Whitefoot.CallProof.MemberPairs
 import Whitefoot.CallProof.MemberRedirect
 import Whitefoot.CallProof.MemberCells
