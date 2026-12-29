@@ -65,6 +65,26 @@ example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {src 
   · exact .inl ⟨r, param⟩
   · exact .inr ⟨i, Nat.lt_of_lt_of_le lt le, frame, flow, r, tree, formed⟩
 
+/-- A whole path always retains its complete selectors through copies,
+even when the visible target is a cover. -/
+example {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {src : Nat → StepSource}
+    {n : Nat} {history : Machine SourcePt → Ledger} (h : Ledger.OnPrefix c env ms src n history)
+    {d : FnReads} {a : ActId} {r : String} {q : TargetPlace}
+    (path : ((history (ms n)).now d a r).whole = some q) :
+    q.current = none ∧ q.place.steps.all isKept = true :=
+  h.wholePath path
+
+/-- A live empty range has no element to use as a storage witness. -/
+example {C P T : Type} [Code C P] [DecidableEq T] {d : RowRun C P T} {event : RowAccess d}
+    {h : Holder T} {w : RowSelection T} {b : RunBase} {before : Store}
+    {tc : TypeCells T} {rt : Root → Option T}
+    (held : w.held.sel? = some (.elems b [])) (targets : w.held.targets = some w.targets)
+    (keep : event.Keeps h w)
+    (binding : RowEdit.bindingsKept d.f.act h.name w.loc.root event.access)
+    (saved : LaunchTarget.Preserved tc rt before event.before d.f.act w.loc.root (.elems b [])) :
+    LaunchTarget.Preserved tc rt before event.after d.f.act w.loc.root (.elems b []) :=
+  saved.keeps held targets keep binding
+
 /-- Compare the actual site key with the owner's native node key.
 The old walk uses the incoming ledger, before launch or any transfer. -/
 example {T : Type} {tc : TypeCells T} {rt : Root → Option T} {holes : List Place}
@@ -78,7 +98,6 @@ example {T : Type} {tc : TypeCells T} {rt : Root → Option T} {holes : List Pla
     (path : e.whole = some q)
     (numbers : offsetValues (q.offsets.map (launchOffset (history (ms i)) g.act)) = some v)
     (held : ((ms i).store.root? (.binding g.act r)).bind Held.sel? = some x)
-    (kept : q.place.steps.all isKept = true)
     (formed : shapedAlong siteCells v (launchStore (ms i) f) f.act q.place = true)
     (first : concretize siteCells v (launchStore (ms i) f) f.act q.place =
       some (LaunchTarget.named (LaunchFrame.rename f) x))
@@ -89,7 +108,7 @@ example {T : Type} {tc : TypeCells T} {rt : Root → Option T} {holes : List Pla
     (k : Nat) (G : TargetMap) :
     (siteReading c env history).targets (ms n) f (0, targetName loop r) =
       (TargetIdentities.renew k (ms i).store g.act G (k, r)).map (LaunchTarget.named (LaunchFrame.rename f)) :=
-  LaunchTarget.liveTarget h le g f w loop r e q v x incoming owner entry path numbers held kept formed
+  LaunchTarget.liveTarget h le g f w loop r e q v x incoming owner entry path numbers held formed
     first live saved k G
 
 private def memberFrame : Frame SourcePt :=
