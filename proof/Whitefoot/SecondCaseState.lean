@@ -209,6 +209,10 @@ def secondCaseTyOf (src : Source) (ts : List String) : Option Ty :=
     match src.aliases.lookup n with
     | some p => if p.length > 1 then some (.named (.host ("::".intercalate p)) [] [] []) else none
     | none => firstCaseTyOf [n]
+  | n :: "<" :: args =>
+    if (n == "Shared" || n == "SharedRead") && args.getLast? == some ">" then
+      (firstCaseTyOf args.dropLast).map fun t => Ty.prelude n [t]
+    else firstCaseTyOf ts
   | ts => firstCaseTyOf ts
 
 /-- The type the first `type` node among a node's children names. -/

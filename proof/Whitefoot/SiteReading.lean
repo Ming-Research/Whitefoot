@@ -192,8 +192,8 @@ def targetsAt (n : FlowNode) (r : String) : List (Option TargetPlace) :=
 
 /-- The places a `place` node at a position may name: one, or, through a
 reference variable, one for each target the variable may have there
-(`MemberCtx.targetsAt`), none standing for one this reading does not resolve. What
-a `match` or an atomic statement binds has none (#2208). -/
+(`MemberCtx.targetsAt`), none standing for one this reading does not resolve. Arm and state
+bindings have the scoped names of the block they enter. -/
 def placesAt (p : SPos) (t : Tree) (entry : Bool := c.toFnReads.entryOffsets p) : List (Option ResolvedPlace) :=
   match through? c.f p t with
   | some r => (c.targetsAt (p, 0) r).map fun q => c.readFrom p t (q.bind c.fromOutside) entry
@@ -405,6 +405,13 @@ def declares (p : SPos) (k : AccessKind) : List (FootAccess SitePlace) :=
     { c.access p (footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } with
       defines := !c.inner.contains r }
 
+/-- Each arm writes only its own scoped bindings. -/
+def armWrites (p : SPos) (n : Tree) : List (FootAccess SitePlace) :=
+  (armsOf n).zipIdx.flatMap fun (arm, i) =>
+    (armBinders arm).map fun (_, x) =>
+      let r := binderName x (p ++ [i])
+      c.access p .write { place := ⟨.binding r, []⟩, ty := c.tys.lookup r }
+
 /-- The accesses of the nodes of a statement's tree that no statement it nests
 holds, through the construct table's parallel-footprint column [GRAM-13,
 PAR-1]. An `atom` is a literal, a `move` of a place, a borrow or a place: each
@@ -474,15 +481,11 @@ def treeAccesses (p : SPos) : Nat → Bool → Tree → List (FootAccess SitePla
     else if prod == "ordinary_let_rhs" then kindsAt (ownKinds .function n) (c.declares p) ++ visit entry kids
     else if prod == "value_match" || prod == "match_stmt" then
       let result := if prod == "value_match" then c.declares p .write else []
-      let bindings := (armsOf n).zipIdx.flatMap fun (arm, i) =>
-        (armBinders arm).map fun (_, x) =>
-          let r := binderName x (p ++ [i])
-          c.access p .write { place := ⟨.binding r, []⟩, ty := c.tys.lookup r }
       -- Borrowing the scrutinee alone does not read its tag. Dispatch does.
       let tag := match (kids.find? (·.prod == "expr")).map (·.kids) with
         | some [.node "atom" [.node "borrow_expr" [_, t]]] => c.placeAccess p entry .read t
         | _ => []
-      result ++ bindings ++ tag ++ visit entry kids
+      result ++ c.armWrites p n ++ tag ++ visit entry kids
     else if prod == "value_if" then c.declares p .write ++ visit entry kids
     else if prod == "if_stmt" || prod == "for_stmt" then visit entry kids
     else

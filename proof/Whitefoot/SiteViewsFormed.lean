@@ -136,6 +136,11 @@ theorem declares (h : Holds c K) (k : AccessKind) : EachAccess K (c.declares p k
   · refine map fun r => ?_
     exact h.access p (Kernel.footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } _ (footUse k)
 
+theorem armWrites (h : Holds c K) (n : Tree) : EachAccess K (c.armWrites p n) := by
+  unfold MemberCtx.armWrites
+  refine flatMap fun a _ => map fun b => ?_
+  exact h.access p .write _ false rfl
+
 theorem treeAccesses (h : Holds c K) : ∀ (fuel : Nat) (entry : Bool) (t : Tree), EachAccess K (c.treeAccesses p fuel entry t)
   | 0, _, t => by
     unfold MemberCtx.treeAccesses
@@ -163,6 +168,7 @@ theorem treeAccesses (h : Holds c K) : ∀ (fuel : Nat) (entry : Bool) (t : Tree
       | with_reducible exact calleeRow p h _ _ _
       | with_reducible exact dependencyReads p h _ _ _
       | with_reducible exact declares p h _
+      | with_reducible exact armWrites p h _
       | with_reducible refine append ?_ ?_
       | with_reducible refine kindsAt h fun k => ?_
       | split

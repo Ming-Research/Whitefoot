@@ -92,20 +92,18 @@ def leaves (n : FlowNode) (now : String → LastBound) (r : String) : LastBound 
 where the statement there begins. -/
 def binds (n : FlowNode) (st : Store) (f : Frame SourcePt) (now : String → LastBound) (r : String) : LastBound :=
   let i := w.reads.stepAt w.names n
-  match i.forms with
-  | some (x, t) =>
-    if x = r then
-      let base := i.through.map (w.leaves n now)
-      let place := base.bind (·.target.place)
-      let kept := (base.map (·.values)).getD []
-      let written := ((t.bind fun t => w.reads.readFrom n.1 t place).map (·.offsets.drop kept.length)).getD []
-      { target := w.reads.formed n.1 r t place
-        values := kept ++ written.map fun
-          | .lit n => some n
-          | .value root _ => countIn st f root
-          | _ => none
-        whole := (t.bind fun t => w.reads.readFrom n.1 t (base.bind (·.whole))).bind (·.toTargetPlace.counted st f) }
-    else w.leaves n now r
+  match i.forms.lookup r with
+  | some t =>
+    let base := (t.base?.bind (through? w.reads.f n.1)).map (w.leaves n now)
+    let place := base.bind (·.target.place)
+    let kept := (base.map (·.values)).getD []
+    let written := ((w.reads.selection n.1 r t place).map (·.offsets.drop kept.length)).getD []
+    { target := w.reads.formed n.1 r t place
+      values := kept ++ written.map fun
+        | .lit n => some n
+        | .value root _ => countIn st f root
+        | _ => none
+      whole := (w.reads.selection n.1 r t (base.bind (·.whole))).bind (·.toTargetPlace.counted st f) }
   | none => w.leaves n now r
 
 /-- The variable whose target at the header that a node passes has a name. -/
