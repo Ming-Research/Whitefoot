@@ -1,4 +1,5 @@
 import Whitefoot.LaunchTargets
+import Whitefoot.LaunchPrefix
 import Whitefoot.DescribeProof.RootTypes.Roots
 import Whitefoot.SafetyPremises.Common
 
@@ -221,6 +222,70 @@ theorem witnessHeader {R : Reader} (w : Witness R)
       (siteReading (R.started src start received) env history).targets m f (0, targetName p x) :=
   sharedHeader (w.targets m f) _ p x
 
+private noncomputable def sourceAs {Q T : Type} (places : Q = SitePlace) (types : T = String)
+    (c : Started SiteCode) (env : Env) (history : Machine SourcePt → Ledger) :
+    LaunchReading SourcePt Q T := by
+  subst Q T
+  exact siteReading c env history
+
+/-- Use the given history in the offset reading as well as the shared
+targets. The reader still supplies its own views and judgments. -/
+noncomputable def install {R : Reader} (w : Witness R)
+    (src : SourceProgram) (start : EntryStart) (received : start.Formed)
+    (env : Env) (history : Machine SourcePt → Ledger)
+    (places : R.OverlapPlace = SitePlace) (types : R.BodyTy = String) : Witness R :=
+  { withHeaders w src start received env history with
+    atLaunch := sourceAs places types (R.started src start received) env history }
+
+private theorem sourceFacts {Q T : Type} (places : Q = SitePlace) (types : T = String)
+    (native : Machine SourcePt → Frame SourcePt → TargetMap)
+    (view : SourcePt → SiteView Q) (judge : Judges Q)
+    (views : HEq view c.code.launchView) (judges : HEq judge c.code.judges)
+    (facts : LaunchFactsHoldAt c.code.judges (siteReading c env history) m f) :
+    LaunchFactsHoldAt judge
+      { sourceAs places types c env history with
+        views := view
+        targets := fun u g => shared (native u g) ((siteReading c env history).targets u g) } m f := by
+  subst Q T
+  have hv := eq_of_heq views
+  have hj := eq_of_heq judges
+  subst view judge
+  exact sharedFacts native facts
+
+theorem witnessFacts {R : Reader} (w : Witness R)
+    (src : SourceProgram) (start : EntryStart) (received : start.Formed)
+    (env : Env) (history : Machine SourcePt → Ledger)
+    (places : R.OverlapPlace = SitePlace) (types : R.BodyTy = String)
+    (views : HEq (R.views src) (R.started src start received).code.launchView)
+    (judges : HEq (R.judges src) (R.started src start received).code.judges)
+    (facts : LaunchFactsHoldAt (R.started src start received).code.judges
+      (siteReading (R.started src start received) env history) m f) :
+    LaunchFactsHoldAt (R.judges src)
+      ((install w src start received env history places types).launchReading src) m f :=
+  sourceFacts (c := R.started src start received) (env := env) (history := history)
+    places types w.targets (R.views src) (R.judges src) views judges facts
+
+/-- At a pending launch use the selected steps for the run. A stopped
+machine has no member observations and needs only the frame evidence. -/
+theorem prefixFacts {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {prog : Prog T K} {r : Realization T SourcePt}
+    {ms : Nat → Machine SourcePt} {steps : Nat → StepSource} {n : Nat}
+    (path : Ledger.OnPrefix c env ms steps n history)
+    (order : NoneTaken (ms n)) (launch : LaunchingAt c env (ms n) f)
+    (frames : FramesHoldReferencesAt (ms n)) (owners : LaunchFrame.Owners (ms n) f)
+    (active : (ms n).ended = none →
+      StateLaws (siteStateSetting c.code.base.source) ∧
+      LaunchFrame.Reading c env prog r ms n f history ∧
+      ∀ j ≤ n, NoneTaken (ms j) → KeptRowApartAt c env prog r (ms j)) :
+    LaunchFactsHoldAt c.code.judges (siteReading c env history) (ms n) f := by
+  by_cases done : (ms n).ended = none
+  · obtain ⟨laws, reading, rows⟩ := active done
+    exact LaunchFrame.facts (ms := ms) (n := n) (prog := prog) (r := r) order launch
+      ⟨laws, frames, reading, ⟨path.start, fun i lt => ⟨steps i, path.taken i lt⟩⟩, rows⟩
+  · exact LaunchFrame.ended launch done frames owners history
+
+#print axioms prefixFacts
+#print axioms witnessFacts
 #print axioms namedOrigin
 #print axioms sharedFacts
 #print axioms witnessHeader
