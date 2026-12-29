@@ -25,84 +25,12 @@ section Names
 
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
 
-/-- The acts that form a run are some: the last one forms it. -/
-theorem run_acts {rd : ActReads σ} {fuel : Nat} {name : String} {run : RunBorrow} {e : Tree} :
-    Gives (runActs rd name fuel run e) fun x => x.1 ≠ [] := by
-  cases fuel with
-  | zero => unfold runActs; exact gives_none
-  | succ fuel =>
-    unfold runActs
-    refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
-    refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
-    refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
-    refine gives_bind (gives_any _) fun _ _ => ?_
-    refine gives_bind (gives_any _) fun _ _ => ?_
-    have all : ∀ (before form : List (Act σ)), form ≠ [] → before ++ form ≠ [] := fun _ _ h none_ =>
-      h (List.append_eq_nil_iff.1 none_).2
-    dsimp only
-    split
-    · exact gives_bind (Q := (· ≠ [])) (gives_some (List.cons_ne_nil _ _)) fun form h => gives_some (all _ form h)
-    · split
-      · exact gives_bind (Q := (· ≠ [])) (gives_some (List.cons_ne_nil _ _)) fun form h => gives_some (all _ form h)
-      · exact gives_bind (Q := (· ≠ [])) (gives_map (gives_any _) fun _ _ => List.cons_ne_nil _ _) fun form h =>
-          gives_some (all _ form h)
-    · exact gives_bind (Q := (· ≠ [])) gives_none fun form h => gives_some (all _ form h)
-
-theorem snoc_acts (before : List (Act σ)) (act : Act σ) (more : List (Act σ)) : before ++ act :: more ≠ [] :=
-  fun none_ => List.cons_ne_nil _ _ (List.append_eq_nil_iff.1 none_).2
-
-theorem measure_acts {rd : ActReads σ} {fuel : Nat} {name : String} {p b : Tree} {how : MeasureRead} :
-    Gives (measureActs rd name fuel p b how) (· ≠ []) := by
-  cases fuel with
-  | zero => unfold measureActs; exact gives_none
-  | succ fuel =>
-    cases how with
-    | elements | entries =>
-      unfold measureActs
-      split
-      · exact gives_map (gives_any _) fun _ _ => snoc_acts _ _ _
-      · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
-        refine gives_bind (gives_any _) fun _ _ => ?_
-        exact gives_bind (gives_any _) fun _ _ => gives_some (snoc_acts _ _ _)
-    | _ =>
-      unfold measureActs
-      refine gives_bind (gives_any _) fun _ _ => ?_
-      refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
-      dsimp only
-      split
-      · exact gives_some (snoc_acts _ _ _)
-      · exact gives_bind (gives_any _) fun _ _ => gives_some (snoc_acts _ _ _)
-
-/-- The acts that evaluate an atom are some: the last one names its value. -/
+/-- At least one act gives the atom's value, including a selection by key set. -/
 theorem atom_acts {rd : ActReads σ} {fuel : Nat} {name x : String} {a : Tree} {acts : List (Act σ)}
     (h : atomActs rd name fuel a = some (acts, x)) : acts ≠ [] := by
-  suffices Gives (atomActs rd name fuel a) fun x => x.1 ≠ [] from this _ h
-  cases fuel with
-  | zero => unfold atomActs; exact gives_none
-  | succ fuel =>
-    unfold atomActs
-    split
-    · split
-      · exact gives_map (gives_any _) fun _ _ => List.cons_ne_nil _ _
-      · exact gives_none
-    · split
-      · exact gives_map run_acts fun _ h => h
-      · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
-        refine gives_bind (gives_any _) fun _ _ => ?_
-        exact gives_bind (gives_any _) fun _ _ => gives_some (snoc_acts _ _ _)
-    · exact gives_none
-    · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
-      dsimp only
-      split
-      · split
-        · exact gives_some (snoc_acts _ _ _)
-        · exact gives_none
-      · exact gives_none
-    · split
-      · exact gives_map measure_acts fun _ h => h
-      · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
-        exact gives_bind (gives_any _) fun _ _ => gives_some (snoc_acts _ _ _)
-    · exact gives_none
+  obtain ⟨before, act, since, eq, _⟩ := atom_gives rd fuel name a (acts, x) h
+  intro empty
+  exact List.cons_ne_nil act since (List.append_eq_nil_iff.1 (eq.symm.trans empty)).2
 
 /-- Each argument with the acts that evaluate it and the name of its value, which
 `nm` makes of the parameter's. -/
@@ -164,24 +92,37 @@ theorem borrow_typed {rd : ActReads σ} {fuel : Nat} {name x : String} {a : Tree
     cases fuel with
     | zero => simp [atomActs] at gives
     | succ fuel =>
-      obtain ⟨named, as, at_, ty, form, _, _, forming, rfl⟩ := atomActs_borrow none_ gives
-      subst named
-      rw [actsFormed_append, Bool.and_eq_true] at formed
-      have one := formed.2
-      simp only [State.actsFormed, Bool.and_true] at one
-      rw [State.applyAll_append]
-      unfold PlaceAt.forming at forming
-      split at forming
-      · rename_i r _
-        cases forming
-        obtain ⟨rty, refers⟩ :=
-          forming_refers (at_ := { root := some r, path := at_.path, through := none }) (ty := ty) rfl one
-        exact ⟨ty, rty, RootTypes.value_form one, refers⟩
-      · obtain ⟨ref, _, eq⟩ := Option.map_eq_some_iff.1 forming
-        cases eq
-        obtain ⟨rty, refers⟩ :=
-          forming_refers (at_ := { root := none, path := at_.path, through := some ref }) (ty := ty) rfl one
-        exact ⟨ty, rty, RootTypes.value_refPart one, refers⟩
+      cases chosen : entriesBorrow? rd.key p with
+      | some pair =>
+        obtain ⟨map, set⟩ := pair
+        obtain ⟨named, as, _, bs, _, _, _, _, _, ty, toMap, toSet, _, _, _, _, _, rfl⟩ :=
+          atomActs_selection none_ chosen gives
+        subst named
+        rw [actsFormed_append, Bool.and_eq_true] at formed
+        have last := formed.2
+        simp only [State.actsFormed, Bool.and_eq_true] at last
+        obtain ⟨target, refers, _⟩ := entries_refers last.2.1
+        rw [State.applyAll_append]
+        exact ⟨ty, target, RootTypes.value_entries last.2.1, refers⟩
+      | none =>
+        obtain ⟨named, as, at_, ty, form, _, _, forming, rfl⟩ := atomActs_borrow none_ chosen gives
+        subst named
+        rw [actsFormed_append, Bool.and_eq_true] at formed
+        have one := formed.2
+        simp only [State.actsFormed, Bool.and_true] at one
+        rw [State.applyAll_append]
+        unfold PlaceAt.forming at forming
+        split at forming
+        · rename_i r _
+          cases forming
+          obtain ⟨rty, refers⟩ :=
+            forming_refers (at_ := { root := some r, path := at_.path, through := none }) (ty := ty) rfl one
+          exact ⟨ty, rty, RootTypes.value_form one, refers⟩
+        · obtain ⟨ref, _, eq⟩ := Option.map_eq_some_iff.1 forming
+          cases eq
+          obtain ⟨rty, refers⟩ :=
+            forming_refers (at_ := { root := none, path := at_.path, through := some ref }) (ty := ty) rfl one
+          exact ⟨ty, rty, RootTypes.value_refPart one, refers⟩
   · exact absurd rfl borrow
 
 /-- Where each argument's name has a type that refers to nothing, no argument
