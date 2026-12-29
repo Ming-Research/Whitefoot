@@ -174,7 +174,7 @@ theorem storageShape {T : Type} {tc : TypeCells T} {rt : Root → Option T} {t :
     · simpa [filledEnd, direct] using (window_iff.mp hw).1.2.1
   | _ =>
     simp only [Bool.or_eq_false_iff] at np
-    simp [fitsF, clear, np.1, np.2] at fits
+    simp only [fitsF, clear, Bool.false_eq_true, ↓reduceIte, np.1, np.2, Bool.false_and] at fits
 
 private theorem step {v : Valuation} {before after : Store} {x y : Sel} {a : StepR String}
     (kept : isKept a = true) (shape : x.stepShaped siteCells v after a = true)
@@ -239,20 +239,45 @@ theorem replay {v : Valuation} {before after : Store} {act : ActId} {p : RPlace 
   rw [← full] at first ⊢
   exact walk _ (Nat.le_refl _) _ first
 
+/-- The root and declared types needed to replay a saved selection.
+An edit may change elements and descriptor values. -/
+structure Preserved {T : Type} (tc : TypeCells T) (rt : Root → Option T)
+    (before now : Store) (act : ActId) (r : SRoot) (x : Sel) : Prop where
+  root : rootSel before act r = rootSel now act r
+  bases : ∀ q, q.covers x.storage = true →
+    RowEdit.storageAt tc now rt q = RowEdit.storageAt tc before rt q
+
+theorem Preserved.advance {T P : Type} {tc : TypeCells T} {rt : Root → Option T}
+    {before now after : Store} {act : ActId} {r : SRoot} {x : Sel}
+    {reach : StrandReach} {row next : Row P} {a : Access} {added : List RowEvent}
+    (h : Preserved tc rt before now act r x) (step : RowAdvance reach row now a added next after)
+    (binding : a.kind = .read ∨ ∀ y, (r = .refParam y → a.place.root ≠ .binding act (entryName y)) ∧
+      (r = .state y → a.place.root ≠ .binding act y))
+    (safe : a.kind ≠ .read → a.place.covers x.storage = true →
+      x.storage.path.length ≤ a.place.path.length) :
+    Preserved tc rt before after act r x := by
+  refine ⟨h.root.trans (RowEdit.root_kept step binding), ?_⟩
+  intro q covers
+  rw [← h.bases q covers]
+  rcases step.storeEffect with ⟨same, _⟩ | ⟨_, put, wr, _⟩
+  · rw [same]
+  · exact RowEdit.storageAt_put put fun above =>
+      Nat.le_trans (ov_covers_iff.mp covers).2.length_le (safe wr (ov_covers_trans above covers))
+
 /-- The physical storage bases on the original walk keep their declared
 types. Only ancestors of the live result need fit in the new store. -/
 structure Live {T : Type} (tc : TypeCells T) (rt : Root → Option T) (holes : List Place)
     (v : Valuation) (before after : Store) (act : ActId) (p : RPlace String) (x : Sel) : Prop where
   typed : ∀ i a q, p.steps[i]? = some a → a.isSlot = true →
     concretize siteCells v before act (p.take i) = some (.one q) →
-    ∃ t, RowEdit.storageAt tc after rt q = some t ∧ tc.segmented t = false ∧ tc.keyed t = false
+    ∃ t, RowEdit.storageAt tc before rt q = some t ∧ tc.segmented t = false ∧ tc.keyed t = false
   fit : ∀ q, q.covers x.storage = true → FormedFit.Good tc after rt holes q
   restart : FormedFit.Restart tc after rt (fun q => q.covers x.storage = true) holes
 
 theorem liveShape {T : Type} {tc : TypeCells T} {rt : Root → Option T} {holes : List Place}
     {v : Valuation} {before after : Store} {act : ActId} {p : RPlace String} {x : Sel}
     (live : Live tc rt holes v before after act p x) (kept : p.steps.all isKept = true)
-    (roots : rootSel before act p.root = rootSel after act p.root)
+    (saved : Preserved tc rt before after act p.root x)
     (formed : shapedAlong siteCells v before act p = true)
     (first : concretize siteCells v before act p = some x) :
     shapedAlong siteCells v after act p = true := by
@@ -269,6 +294,7 @@ theorem liveShape {T : Type} {tc : TypeCells T} {rt : Root → Option T} {holes 
       have len (slot : a.isSlot = true) (tag : String) : (Sel.one q).lenShaped siteCells after tag = true := by
         have cover := storageAncestor kept first prev
         obtain ⟨t, base, direct, plain⟩ := live.typed i a q at_ slot prev
+        rw [← saved.bases q cover] at base
         have good := live.fit q cover
         have ty := (RowEdit.storage_facts base).1
         obtain ⟨exists_, fit⟩ := good.part t ty
@@ -280,7 +306,7 @@ theorem liveShape {T : Type} {tc : TypeCells T} {rt : Root → Option T} {holes 
       | range t _ _ => exact Bool.and_eq_true_iff.mpr ⟨len rfl t, (Bool.and_eq_true_iff.mp old).2⟩
       | field => rfl
       | _ => exact absurd keep (by simp [isKept, isPlain])
-  have walk := prefixes (v := v) kept roots (fun i lt a at_ z prev _ => ok i lt a at_ z prev)
+  have walk := prefixes (v := v) kept saved.root (fun i lt a at_ z prev _ => ok i lt a at_ z prev)
   apply List.all_eq_true.mpr
   intro i mem
   have lt := List.mem_range.mp mem
