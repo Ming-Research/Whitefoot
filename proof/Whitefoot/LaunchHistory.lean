@@ -190,7 +190,6 @@ theorem OnPrefix.headerOrigin (h : OnPrefix c env ms src n history)
     have eq := Option.some.inj bound
     exact ⟨i, le, g, w, loop, rs, r, row, flow, header, holder, eq ▸ fresh, eq⟩
 
-
 /-- A binding either leaves the whole path unchanged or evaluates the
 offsets of a newly resolved path in the source store of this row. -/
 private theorem boundWhole {w : RefFlow} {f : Frame SourcePt} {st : Store}
@@ -215,7 +214,7 @@ private theorem boundWhole {w : RefFlow} {f : Frame SourcePt} {st : Store}
         obtain ⟨ns, _, eq⟩ := Option.map_eq_some_iff.mp counted
         subst q
         exact .inr ⟨tree, rfl, ns, rfl⟩
-    · simp only [forms, if_neg same] at bound
+    · simp only [forms, ite_eq_right same] at bound
       exact .inl bound
 
 /-- A read falls back to the parameter only when the activation has no
