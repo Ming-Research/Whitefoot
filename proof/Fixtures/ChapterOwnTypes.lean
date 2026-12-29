@@ -1,6 +1,5 @@
-import Whitefoot.ChapterSettingProof.OwnSteps
 import Fixtures.ChapterSetting
-import Whitefoot.ChapterSettingProof.OwnTypes
+import Whitefoot.ChapterSettingProof.OwnPlaces
 
 /-! # The domain of the type correspondence [TYPE-8, TYPE-12] -/
 
@@ -86,12 +85,14 @@ private theorem entriesFree {x : String} {t : Ty} (decl : entriesBody.decl? x = 
   cases eq
   rfl
 
-example : coversBindings (ChapterInput.Placeable input) := by
-  intro x t decl u part
-  have free := entriesFree decl
-  clear decl
-  induction part with
-  | here => exact (ChapterInput.part_free free).1
-  | part child _ ih => exact ih (ChapterInput.runFree_child fields free child)
+example : coversBindings (fun t => ∃ u, input.placeTy u = some t) := by
+  intro x t decl
+  exact ⟨_, ChapterInput.placeTy_owned (ChapterInput.placeable_of_runFree fields (entriesFree decl))⟩
+
+/-- A run can be a referent without being the type of a stored value. -/
+example : ¬ ∃ u, input.placeTy u = some (.run false Ty.u8) := by
+  rintro ⟨u, found⟩
+  have impossible := (ChapterInput.placeTy_spec found).2 _ (.here _)
+  cases impossible
 
 end ChapterSettingCases
