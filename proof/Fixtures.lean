@@ -27,6 +27,7 @@ import Fixtures.DispatchValues
 import Fixtures.ExactFit
 import Fixtures.LibraryValues
 import Fixtures.PassedValues
+import Fixtures.RowOperands
 import Fixtures.RowPrograms
 import Fixtures.TypedRows
 import Fixtures.FirstCaseTyped
@@ -223,6 +224,7 @@ import Fixtures.OwnershipHandleCycle
 import Fixtures.ObjectContents
 import Fixtures.CountedRows
 import Fixtures.CountedRuns
+import Fixtures.CountedSubscripts
 import Fixtures.ReleaseWalkCells
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
@@ -345,6 +347,7 @@ import Fixtures.TypeAgreementTesting
 import Fixtures.HeaderChanges
 import Fixtures.HeaderIdentities
 import Fixtures.ArrivalValues
+import Fixtures.QueryAnswers
 import Fixtures.ChangedParts
 import Fixtures.CallValues
 import Fixtures.HeaderPartsGrown
@@ -403,6 +406,9 @@ import Fixtures.SuppliedCallStates
 import Fixtures.ThirdCase
 import Fixtures.SuppliedCallTesting
 import Fixtures.CalleeNames
+import Fixtures.SuppliedFrame
+import Fixtures.SuppliedWaiting
+import Fixtures.SuppliedCreation
 import Fixtures.SuppliedReturnBoundary
 import Fixtures.DescribeCounterexamples
 import Fixtures.ReturnEndCounterexamples
@@ -419,11 +425,11 @@ import Fixtures.IterationInputs
 import Fixtures.LoopStretches
 import Fixtures.SummaryCover
 import Fixtures.SummaryCoverTesting
+import Fixtures.WaitingArrivals
+import Fixtures.JoinRootsTesting
 import Fixtures.SelectedReferencesTesting
 import Fixtures.SelectedReferences
 import Fixtures.RunSlots
-import Fixtures.WaitingArrivals
-import Fixtures.JoinRootsTesting
 import Fixtures.JoinInputs
 import Fixtures.TemporaryBases
 import Fixtures.TemporaryReferences
@@ -439,6 +445,9 @@ import Fixtures.CertificateTypesTesting
 import Fixtures.LoopFormsTesting
 import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
+import Fixtures.CallOperandGap
+import Fixtures.OperandsFollow
+import Fixtures.OperandsFollowTesting
 import Fixtures.ArgumentStops
 import Fixtures.InstanceModes
 import Fixtures.MovedWholeBorrow
@@ -511,14 +520,18 @@ import Fixtures.PassedSignatures
 import Fixtures.TailTransfers
 import Fixtures.ReferentTypes
 import Fixtures.ReplacedSlots
+import Fixtures.SelectedRuns
 import Fixtures.ReusedReads
 import Fixtures.WordReferents
 import Fixtures.StoreWays
 import Fixtures.LedAlike
 import Fixtures.PartReadsListed
 import Fixtures.EndedTemporaries
+import Fixtures.TemporaryWays
+import Fixtures.WrittenValues
 import Fixtures.FoundReads
 import Fixtures.EndedTemporariesTesting
+import Fixtures.HeldSubscriptsTesting
 import Fixtures.KeptWays
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
