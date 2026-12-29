@@ -61,18 +61,35 @@ structure NodeRow (R : Reader) (w : Witness R) (src : SourceProgram) (m : Machin
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed}
 
-theorem nodeRow_of (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
-    {m : Machine SourcePt} {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
-    (inOrder : NoneTaken m) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
+/-- What chapter 9 says of a running row's places in the store of `m`: those its
+function's row holds apart are apart, as are the ranges below them and the entries
+of one parameter that EFF-5 compares. It is a premise beside the evidence of a
+prefix, and only what the row of `m` does next asks it: no arrival does. -/
+structure RowsApart (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) (m : Machine SourcePt) : Prop where
+  apart : letI := R.bodyTypes src
+    RowApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
+  ranges : letI := R.bodyTypes src
+    RowRangesApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
+  own : letI := R.bodyTypes src
+    OwnEntriesApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
+
+theorem _root_.Kernel.DescribePremises.rowsApart (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} (inOrder : NoneTaken m) :
+    RowsApart w src env start received m :=
+  ⟨h.apart free m inOrder, h.ranges free m inOrder, h.own free m inOrder⟩
+
+theorem nodeRow_of {m : Machine SourcePt} (h : RunsAt w permits src env start received m)
+    (apart : RowsApart w src env start received m) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
     ∃ i j body fn b n o, NodeRow R w src m f i j body fn b n o := by
   letI := R.bodyTypes src
-  have reach := newest_reached ex
+  have reach := h.reaches
   obtain ⟨st, running⟩ : ∃ st, RunningFrame (R.started src start received) env m s st f := by
     obtain ⟨live, st, found, _, pend, mode, rest⟩ := ready
     exact ⟨st, reach, live, found, pend, mode, rest⟩
   obtain ⟨i, j, body, _, node, point, hb, _, hn⟩ :=
     stateAt_running (R := (w.realized src env start received).run)
-      (Others.owned_reached h free reach).1.1 (Realized.run_running.mpr running)
+      h.source.1 (Realized.run_running.mpr running) (fun _ => .inr ⟨trivial, rfl⟩)
   have point : w.nodeOf f.point = some (i, j) := point
   have hb : (R.bodies src)[i]? = some body := hb
   have views := h.ownership.views.agree
@@ -105,12 +122,12 @@ theorem nodeRow_of (h : DescribePremises w permits src env start received) (free
     of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp sig).1).2
   have eff2 : eff2Check (R.functions src) fn.boundary b = none :=
     (ViewsProof.accepted_function h.accepts.calls (ViewsProof.fn_name hf).1 hv).2.2
-  obtain ⟨_, _, _, _, _, _, _, _, lawful⟩ := h.ownership.realizes free
-  have apart := h.apart free m inOrder s st f _ _ fn running site hf
-  have ranges := h.ranges free m inOrder s st f _ _ fn running site hf
-  have entries := h.own free m inOrder s st f _ _ fn running site hf
-  rw [Others.read_ready h free reach ready] at apart ranges entries
-  exact ⟨i, j, body, fn, b, _, _, point, hb, view, at_.cells, lawful, apart, ranges, entries, params, eff2, at_.bound⟩
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, lawful⟩ := h.source.1
+  have parted := apart.apart s st f _ _ fn running site hf
+  have ranges := apart.ranges s st f _ _ fn running site hf
+  have entries := apart.own s st f _ _ fn running site hf
+  rw [Others.read_ready h.toLandsAt ready] at parted ranges entries
+  exact ⟨i, j, body, fn, b, _, _, point, hb, view, at_.cells, lawful, parted, ranges, entries, params, eff2, at_.bound⟩
 
 /-- A reference parameter of chapter 7's body is one of chapter 9's boundary. -/
 theorem refParam_of {T K : Type} {b : Boundary T K} {y : String} {t : T} (h : (y, t, BindMode.ref) ∈ b.bodyParams) :
@@ -135,7 +152,8 @@ structure RowFacts (R : Reader) (w : Witness R) (permits : HostPermits) (src : S
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) (i j : Nat)
     (body : Body R.BodyTy) (fn : Fn R.BodyTy R.Clause) (b : BodyView R.BodyTy) (n : Nat) (o : OverlapAt R.BodyTy)
     (rt : Root → Option R.BodyTy) : Prop where
-  premises : DescribePremises w permits src env start received
+  premises : RunsAt w permits src env start received m
+  attempts : (w.realized src env start received).run.RowsAttemptTheirNode
   known : RunsKnown R src
   node : NodeRow R w src m f i j body fn b n o
   reach : ParametersReach R w src m prior s f body fn b n o rt

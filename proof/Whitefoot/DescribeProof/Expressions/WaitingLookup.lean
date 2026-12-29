@@ -233,7 +233,8 @@ theorem resolution_done {D Ty : Type} [Code D SourcePt] [DecidableEq Ty]
     {n : String} {p : RPlace Ty} {guard : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n p guard])
     {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {callers : List (Frame SourcePt)}
     {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : SourcePt}
-    (reach : d.R.Reached m) (live : m.ended = none) (hs : m.strand? s = some st)
+    {now : Prop} {K : Machine SourcePt → Prop} (reach : d.R.ReachedOver now K m) (agreed : d.R.AgreedRun m)
+    (live : m.ended = none) (hs : m.strand? s = some st)
     (hp : st.pending = []) (hm : st.mode = .atomic o hd seen next) (hf : st.frames = d.f :: callers)
     (localAct : d.f.readAct = d.f.act) (plain : d.st.reach.redirect = []) (unheld : d.st.reach.holding = [])
     {W : (KeyedPlace → Row SourcePt) → Row SourcePt} {k : KeyedPlace → Row SourcePt}
@@ -281,7 +282,7 @@ theorem resolution_done {D Ty : Type} [Code D SourcePt] [DecidableEq Ty]
   have opened := (prefix_open (passes fun _ => .outside "end of handle resolution") plain within
     (by rw [entered]; exact store) fun a mem =>
       reads a (by rw [RowEvent.accesses_append]; exact List.mem_append_right _ mem)).2.2
-  refine resolution_walk part headers named states only reach live hs hp hm hf rfl localAct localAct
+  refine resolution_walk part headers named states only reach agreed live hs hp hm hf rfl localAct localAct
     plain start passes reads fun a mem h got => ?_
   have here := near a (by rw [RowEvent.accesses_append]; exact List.mem_append_right _ mem)
   exact ((kept.trans later).get? a.place.path here).symm.trans (cut a.place here.1 here.2 (opened a mem) h got)

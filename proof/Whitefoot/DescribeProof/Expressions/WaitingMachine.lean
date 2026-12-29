@@ -9,7 +9,9 @@ import Whitefoot.OwnProofs.WaitingAbove
 # Repeating the source handle lookup at a live wait (#2225)
 
 The entry phase is a property of the source point. No valuation of
-symbolic acts or availability of the guarded object is used here.
+symbolic acts or availability of the guarded object is used here. The
+waiting machine has only landed (`LandsAt`): its own row, its answers and
+its guard are not read. The machine whose row began the statement ran it.
 -/
 
 namespace Kernel.DescribeProof
@@ -37,8 +39,8 @@ theorem waiting_lookup_at {R : Reader} {w : Witness R} {permits : HostPermits} {
     {prior : List (Machine SourcePt)} {s : StrandId} {strand : Strand SourcePt}
     {f : Frame SourcePt} {callers : List (Frame SourcePt)} {o : ObjId} {hd : Atomic}
     {seen : List (Held × Nat)} {next : SourcePt}
-    (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
+    (h : LandsAt w permits src env start received m) (tries : AttemptsMatch w src env start received)
+    (rows : ∀ n ∈ prior, RowsStayLocalIn (R.started src start received) env n)
     (ex : Execution (R.started src start received) env (m :: prior)) (live : m.ended = none)
     (look : m.strand? s = some strand) (pending : strand.pending = [])
     (mode : strand.mode = .atomic o hd seen next) (frames : strand.frames = f :: callers)
@@ -52,20 +54,19 @@ theorem waiting_lookup_at {R : Reader} {w : Witness R} {permits : HostPermits} {
       (withPlace (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos)
         (tree.stmt.tokens.length * 4 + 8) p fun _ => .outside "end of handle resolution") := by
   letI := R.bodyTypes src
-  obtain ⟨made, earlier, st, g, rest, store, evs, _, ready, running, ran, eq, ⟨after, sub, step⟩, idle⟩ :=
+  obtain ⟨made, earlier, st, g, rest, store, evs, before, ready, running, ran, eq, ⟨after, sub, step⟩, idle⟩ :=
     FormsProof.waited prior m ex strand seen look mode
   rw [frames] at eq
   obtain ⟨rfl, rfl⟩ := List.cons.inj eq
-  have past := execution_suffix (m :: prior) after (made :: earlier) ex sub
-  have reach := newest_reached (execution_tail past).2
-  have caller := ready_plain h free reach ready
+  have there := h.earlier ex before
+  have caller := ready_plain there ready
   have own : f.readAct = f.act := (SourcePt.reading_plain caller).1 f.act
   have row : execRow st.reach (Code.rowAt (R.code src) f.point f.act) made.store [] =
       .ok store evs (.atomicBegin o hd next) := ran.row
   have code : Code.rowAt (R.code src) f.point f.act =
       sourceRowOf (R.params src) (R.source src) posInfo f.point f.act :=
     begin_source (c := R.code src) caller phase row
-  obtain ⟨owned, run⟩ := row_runs h free reach ready running
+  obtain ⟨owned, run⟩ := row_runs there ready running
   have plain : st.reach.redirect = [] := by
     have clear := ((reached_strands owned.1 owned.2.2.1).2.2 st (List.mem_of_find?_eq_some running)).redirect
     unfold Strand.reach
@@ -79,7 +80,7 @@ theorem waiting_lookup_at {R : Reader} {w : Witness R} {permits : HostPermits} {
   have result : (w.realized src env start received).run.result made st f =
       .ok store evs (.atomicBegin o hd next) := ran.row
   obtain ⟨idx, j, b, node, a, _, at_⟩ := SharesKept.at_of owned run result
-  let d := SharesKept.contextOf owned (owned_reached h free reach).2 run ran.frames result at_
+  let d := SharesKept.contextOf owned there.owned.2 run ran.frames result at_
   obtain ⟨_, _, _, last⟩ : ∃ name handle guard, node.evs.getLast? = some (.atomicBegin name handle guard) := by
     have control := at_.control
     unfold controlMatches at control
@@ -97,7 +98,7 @@ theorem waiting_lookup_at {R : Reader} {w : Witness R} {permits : HostPermits} {
   obtain ⟨stored, waiting, _, present, going, pend, waitingMode, stack⟩ :=
     Began.begins_after ready running ran.row step
   have kept := (Began.begin_since (R := w.realized src env start received)
-    (fun _ r => owned_reached h free r) present going pend waitingMode stack prior m ex sub live
+    present going pend waitingMode stack prior m ex h.landed sub live
     (fun n later suffix size g _ => idle n later (suffix.trans (List.suffix_cons _ _)) size g)).2
   rw [stored] at kept
   have own_ : f.act.1 = s :=
@@ -114,12 +115,12 @@ theorem waiting_lookup_at {R : Reader} {w : Witness R} {permits : HostPermits} {
     SourceCopies.closed_withPlace readsOpen_closed
       (SourceNames.scopeAt (h.contexts.names.source fn (List.mem_of_find?_eq_some found)) f.point.pos)
       fun _ _ => readsOpen_closed.outside _
-  refine resolution_done d (Realized.run_attempts (member_free h) (h.ownership.attempts free))
-    (Realized.run_headers (member_free h) (h.ownership.headers free)) h.ownership.named
-    h.ownership.states only (owned_reached h free (newest_reached ex)).1 live look pending mode frames
+  refine resolution_done d tries.attempts tries.headers h.ownership.named
+    h.ownership.states only h.landed.arrived h.landed.run live look pending mode frames
     own plain empty path passes inside
     (binders := (atomicTargets tree.stmt).map fun z => binderName z.1 (f.point.pos ++ [0])) ?_ ?_ since
-    within (FormsProof.machine_plain h free reach).store fun q near apart => cut q near fun z hz =>
+    within (FormsProof.machine_plain h.static (fun _ _ _ _ => rows made (before.subset List.mem_cons_self))
+      there.reaches).store fun q near apart => cut q near fun z hz =>
       apart _ (List.mem_map.mpr ⟨z, hz, rfl⟩)
   · intro a mem write
     rcases writes a mem write with old | ⟨v, mem⟩
@@ -137,8 +138,8 @@ theorem waiting_lookup {R : Reader} {w : Witness R} {permits : HostPermits} {src
     {prior : List (Machine SourcePt)} {s : StrandId} {strand : Strand SourcePt}
     {f : Frame SourcePt} {callers : List (Frame SourcePt)} {o : ObjId} {hd : Atomic}
     {seen : List (Held × Nat)} {next : SourcePt}
-    (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
+    (h : LandsAt w permits src env start received m) (tries : AttemptsMatch w src env start received)
+    (rows : ∀ n ∈ prior, RowsStayLocalIn (R.started src start received) env n)
     (ex : Execution (R.started src start received) env (m :: prior)) (live : m.ended = none)
     (look : m.strand? s = some strand) (pending : strand.pending = [])
     (mode : strand.mode = .atomic o hd seen next) (frames : strand.frames = f :: callers)
@@ -148,7 +149,7 @@ theorem waiting_lookup {R : Reader} {w : Witness R} {permits : HostPermits} {src
     HandleReads m f.readAct (R.reading src m prior s f).store
       (withPlace (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos)
         (tree.stmt.tokens.length * 4 + 8) p fun _ => .outside "end of handle resolution") :=
-  waiting_lookup_at h free ex live look pending mode frames phase found stands kind target
+  waiting_lookup_at h tries rows ex live look pending mode frames phase found stands kind target
     fun _ _ _ _ _ got => got
 
 end Kernel.DescribeProof

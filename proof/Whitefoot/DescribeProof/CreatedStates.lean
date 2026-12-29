@@ -13,7 +13,7 @@ the value at the object's root and writes the handle to a separate binding
 
 namespace Kernel.DescribeProof.CreatedStates
 
-open ReadyArrivalsProof EndedStates Others FormsProof ObjectsMade GuardedStates
+open ReadyArrivalsProof EndedStates Others FormsProof ObjectsMade GuardedStates ObjectPrefix
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits} {m m' : Machine SourcePt} {prior : List (Machine SourcePt)}
@@ -55,25 +55,14 @@ theorem judged {σ : StateSetting} {c : SrcCode σ} {derives : State σ → Obli
   rw [type] at one
   exact List.map_eq_nil_iff.1 one
 
-/-- A step at which an object appears, with the row and frame at its point. -/
-structure Birth (R : Reader) (src : SourceProgram) (env : Env) (m m' : Machine SourcePt)
-    (s : StrandId) (f : Frame SourcePt) (o : ObjId) : Prop where
-  step : stepBy (R.code src) env m s = some m'
-  ready : Ready m s f
-  absent : m.obj? o = none
-  present : m'.obj? o ≠ none
-
-theorem Birth.row (birth : Birth R src env m m' s f o) (h : DescribePremises w permits src env start received)
-    (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) :
+theorem _root_.Kernel.DescribeProof.ObjectPrefix.Birth.row (birth : Birth R src env m m' s f o) (h : RunsAt w permits src env start received m) :
     ∃ st store evs k walk v d next,
       RunningFrame (R.started src start received) env m s st f ∧
       execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store evs (.create k walk v d next) ∧
       o = (f.origin, (m.counts f.origin).creations) := by
   have step := (stepBy_started (R.started src start received) env m s).trans birth.step
   obtain ⟨s', eq, _, st, g, store, evs, k, walk, v, d, next, run, row, id⟩ :=
-    first_step (R := w.realized src env start received) (from_ := .strand s)
-      (Realized.run_realizes (member_free h) (codeRealizes h.accepts h.ownership free)) reach step birth.absent birth.present
+    first_step (R := w.realized src env start received) (from_ := .strand s) h.source step birth.absent birth.present
   cases eq
   obtain ⟨_, y, look, _, _, _, _, frames⟩ := birth.ready
   obtain rfl := Option.some.inj (look.symm.trans run.2.2.1)
@@ -83,8 +72,8 @@ theorem Birth.row (birth : Birth R src env m m' s f o) (h : DescribePremises w p
 
 /-- At the machine just after creation the object has the type of the value
 the state gave its name, and meets what the type carries. -/
-theorem Birth.meets (birth : Birth R src env m m' s f o) (h : DescribePremises w permits src env start received)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+theorem _root_.Kernel.DescribeProof.ObjectPrefix.Birth.meets (birth : Birth R src env m m' s f o) (h : LandsAt w permits src env start received m')
+    (covered : StepStaysCovered)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (described : R.Described src env start (m :: prior)) (expressions : ExpressionsTake R src env start m prior)
     {acts : List (Act (R.setting src))} {x : String} {st : State (R.setting src)} {ty : (R.setting src).Ty}
@@ -92,17 +81,18 @@ theorem Birth.meets (birth : Birth R src env m m' s f o) (h : DescribePremises w
     (type : (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some ty) :
     R.StateMeets src m' o ty := by
   have reach := newest_reached so.execution
-  obtain ⟨strand, store, evs, k, walk, v, d, next, run, row, id⟩ := birth.row h free reach
-  obtain ⟨y, fn, s0, st0, inputs, H⟩ := here_of h covered free so described birth.ready
-    (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain h free (newest_reached so.execution) birth.ready) row)
+  have step := (stepBy_started (R.started src start received) env m s).trans birth.step
+  have ran := h.from_ (by_ := .strand s) reach step
+  obtain ⟨strand, store, evs, k, walk, v, d, next, run, row, id⟩ := birth.row ran
+  obtain ⟨y, fn, s0, st0, inputs, H⟩ := here_of ran covered described birth.ready
+    (SiteCode.has_of_ran h.contexts.sites (Others.ready_plain ran birth.ready) row)
   obtain rfl := Option.some.inj (H.at_.symm.trans run.2.2.1)
   obtain rfl := Option.some.inj (H.state.symm.trans at_)
-  have step := (stepBy_started (R.started src start received) env m s).trans birth.step
-  have from_ := RootsLive.step_from (R := w.realized src env start received) (fun _ => owned_reached h free)
+  have from_ := RootsLive.step_from (R := w.realized src env start received) h.landed
     reach H.at_ step
   obtain ⟨live, root⟩ := installed from_ run row
   rw [← id] at root
-  have registry := (counted h free (reach.tail (s := .strand s) step) live).registry
+  have registry := (counted h live).registry
   refine fun _ => ⟨fun ob found shared _ => ?_, fun z there => ?_⟩
   · obtain rfl := registry.shared (k := k) (o := o) ⟨ob, found, shared⟩ root
     exact ⟨v, root⟩

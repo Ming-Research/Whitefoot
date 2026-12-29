@@ -101,7 +101,7 @@ theorem memberFree (accepts : R.Accepts src) (sites : SitesFormed (R.code src))
     (once : (R.typing src).SettlesAsRows (R.code src).base.params (R.code src).base.source)
     (never : LaunchesNone (R.started src start received) env) : (w.realized src env start received).MemberFree :=
   ⟨fun _ reach => plainPoints (c := R.started src start received) (sourceJudged accepts) sites
-    (sitesFollow_of_formed sites) texts once never reach, never⟩
+    (sitesFollow_of_formed sites) texts once reach fun u _ => PlainPoints.launchFree_of_none never u, never⟩
 
 /-- SHARE-2: each atomic statement of an accepted source begins outside every
 other, on an object with a handle that has not ended. `launched` gives it where a
