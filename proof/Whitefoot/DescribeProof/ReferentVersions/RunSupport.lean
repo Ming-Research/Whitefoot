@@ -199,7 +199,10 @@ theorem settled_back {ms : List (Machine SourcePt)} (trace : R.Traced src s act 
   rw [unended_iff h covered so trace within hg name rfl found]
   exact valid st state _ root live
 
-include filled
+section Earlier
+variable (earlier : ∀ n later, DescribedSoFar (R := R) src env start received n later →
+  ThroughWritesFilled R src env start n later)
+include earlier
 
 theorem traced_back {ms : List (Machine SourcePt)} (trace : R.Traced src s act ms p a inputs)
     (within : ms <:+ m :: prior) (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) (state : R.stateAt src p = some st)
@@ -209,7 +212,7 @@ theorem traced_back {ms : List (Machine SourcePt)} (trace : R.Traced src s act m
     Back (knownOf R src g) (UsedIn R src g.name) a b := by
   obtain ⟨_, _, begins⟩ := traced_start h covered free so trace within hg name
   obtain ⟨n, later, rfl⟩ := traced_some trace
-  have fills := filled R w permits src env start received h free n later (so_at so within)
+  have fills := earlier n later (so_at so within)
   exact listed_back h covered hg name (begins st state) listed
     (fills_at fills h.accepts h.reads h.laws hg name (.standing s act state ⟨a, trace, .inl rfl⟩) listed) taken some_
 
@@ -235,7 +238,7 @@ theorem returned_back {ms : List (Machine SourcePt)} (trace : R.Traced src s act
     Back (knownOf R src g) (UsedIn R src g.name) a2 b := by
   obtain ⟨_, _, begins⟩ := traced_start h covered free so trace within hg name
   obtain ⟨n, later, rfl⟩ := traced_some trace
-  have fills := filled R w permits src env start received h free n later (so_at so within)
+  have fills := earlier n later (so_at so within)
   have listed := post_listed into state
   obtain ⟨_, ⟨v, given, cover, _⟩, _⟩ := (unplaced_kept rest some_).1
   obtain ⟨edge, formed, call⟩ := call_transfer h.accepts h.reads into state
@@ -246,6 +249,10 @@ theorem returned_back {ms : List (Machine SourcePt)} (trace : R.Traced src s act
     rw [List.append_nil]
     exact fills_at fills h.accepts h.reads h.laws hg name
       (.returned s act state trace ended into taken ret entry posts invs ⟨b, after, rest⟩) listed) rest some_
+
+end Earlier
+
+include filled
 
 theorem origin_back (origin : Origin R src m prior s act p st a inputs)
     (hg : g ∈ (R.source src).fns) (name : p.fn = g.name) {pre post : List (Act (R.setting src))}

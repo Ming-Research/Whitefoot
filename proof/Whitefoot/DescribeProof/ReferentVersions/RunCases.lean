@@ -140,7 +140,7 @@ theorem trace_cases (h : DescribePremises w permits src env start received) (cov
     have listed := goes_listed h.reads state goes
     exact ⟨transfers_formed R src h.accepts h.reads _ _ _ listed,
       traced_support h covered free so filled row trace within hg name state listed,
-      traced_back (post := []) h covered free so filled trace within hg name state
+      traced_back (post := []) h covered free so (filled R w permits src env start received h free) trace within hg name state
         (by rw [List.append_nil]; exact listed) taken some_⟩
   settled := fun _ _ _ _ _ within trace name place valid =>
     settled_back h covered so trace within hg name place valid
@@ -158,11 +158,11 @@ theorem trace_cases (h : DescribePremises w permits src env start received) (cov
     have whole : (p, some st, pre ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
       rw [List.append_nil]
       exact edge
-    have since := returned_back h covered free so filled trace within hg name state ended into taken ret entry posts
+    have since := returned_back h covered free so (filled R w permits src env start received h free) trace within hg name state ended into taken ret entry posts
       invs rest some_
     refine ⟨⟨support, returned_support h covered free so filled row trace within hg name state ended into taken ret
       entry posts invs rest given⟩,
-      ((traced_back h covered free so filled trace within hg name state whole taken ⟨first, holds⟩).trans
+      ((traced_back h covered free so (filled R w permits src env start received h free) trace within hg name state whole taken ⟨first, holds⟩).trans
         (cuts.kept _ _ _ _ within trace name q a1 args a2 ended pre post info st into state taken
           ⟨first, holds, cover⟩ (ret first holds cover).1.1.2.1)).trans
         since, fun alive lasts before => ?_⟩
