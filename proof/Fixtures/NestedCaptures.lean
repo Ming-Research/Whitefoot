@@ -123,4 +123,15 @@ example (early : Bool) {a : AState T} {s : Holder T}
   exact at_input (header_origin ok "r" (.binding "xs") [.index] 0) ha mem
     (.inr (by rw [name]; cases early <;> decide))
 
+/-- The loop may bind r again. Supplying occurrence 7
+at its head cannot change any candidate of r or its aliases on arrival. -/
+example {a : AState T} {h : Holder T} {l : Loc T}
+    (ha : (analyzeBody cells ((lower true).pr 0) (body true)).pass.ins[2]? = some (some a))
+    (mem : h ∈ a.holders) (target : l ∈ h.targets) (old : Valuation) :
+    let next := CaptureFresh.renew 2 (fun _ => (none : Option (Loc T))) [(7, 1)] old
+    next (.at 7) = 1 ∧ ∀ i ∈ l.syms, next i = old i := by
+  have shape : sourceShape (body true) = true := by decide
+  have comp : compatible (body true) 2 [(7, 1)] = true := by decide
+  exact ⟨rfl, resumed shape ha comp old mem target⟩
+
 end NestedCaptures
