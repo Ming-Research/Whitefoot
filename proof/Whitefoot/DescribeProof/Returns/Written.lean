@@ -481,15 +481,8 @@ theorem written_ordinary (formed : info.formedIn st = true) (mem : x ∈ callWri
   simp only [CallInfo.argumentsFormed, Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨_, writes⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := h
   have h := List.all_eq_true.1 writes w hw
-  rw [act] at h
-  have h' : ((!(st.targetsOf st.nodes.length ref).isEmpty && row.positions.all st.isVal) &&
-    ((st.tyOf ref).bind σ.referent).any (fun ty =>
-      row.typedAt σ ty && (st.targetsOf st.nodes.length ref).all fun t =>
-        t.writable && (st.versionType t.root t.path).any fun backing =>
-          if t.capture.isSaved then true
-          else if !t.capture.isRun then (st.placeTy (st.rootVer t.root |>.getD t.ver) t).any (σ.sameTy · ty)
-          else (σ.element ty).any fun el => (σ.element backing).any (σ.sameTy el))) = true := h
-  obtain ⟨_, _, each⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 h').2
+  rw [act, Option.any_some] at h
+  obtain ⟨_, _, each⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 h).2
   have writable := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 (Bool.and_eq_true_iff.1 each).2 t target)).1
   simpa only [Bool.not_eq_true'] using (Bool.and_eq_true_iff.1 writable).1
 

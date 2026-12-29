@@ -61,7 +61,7 @@ def madeB {σ : StateSetting} [DecidableEq σ.Ty] : Nat → List (Taken σ) → 
     (List.range steps.length).any fun i => (steps[i]?).any fun s =>
       !s.st.has x && (s.st.perform s.act).has x && s.act.givesReference &&
         ((steps.drop (i + 1)).all fun later => !(later.act.ends later.st later.v later.a).any h.endedBy) &&
-        s.act.parent?.all fun parent => heldB s.st s.a s.v parent ||
+        s.act.divides.all fun parent => heldB s.st s.a s.v parent ||
           (contentIn (evalAll σ s.v s.st) (s.st.canon parent)).any (madeB n (steps.take i) (s.st.canon parent))
 
 /-- What is found of a reference a call passes. -/

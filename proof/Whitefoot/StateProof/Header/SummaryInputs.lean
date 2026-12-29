@@ -514,7 +514,7 @@ theorem target_selected (bases : State σ) (w : SValuation) (memo : List (String
 theorem described (A : Arrived E I h nexts a0 a v0 v w) (hr : (r, ls) ∈ h.summaries) {ver : String}
     (hv : I.rootVer r = some ver) : I.placesKnown ver = true ∧ I.readsTarget ver = true ∧
       ∀ t ∈ I.targetsOf I.nodes.length ver, ∃ l ∈ ls, l.describes t = true ∧
-        (!l.cover || !t.entriesLength || (I.projectionOf t.root).isNone) = true := by
+        (!l.cover || !t.entriesLength || (I.projectionOf t.root).isNone || !t.path.isEmpty) = true := by
   have D := List.all_eq_true.1 A.describes (r, ls) hr
   dsimp only at D
   rw [hv] at D
@@ -839,13 +839,13 @@ theorem live_agrees (A : Arrived E I h nexts a0 a v0 v w) (led : HeaderLed σ E 
       · exact tnum.trans (by simp [HeaderLoc.entriesLength, cover])
       · exact (tnum.trans (beq_iff_eq.1 (Bool.and_eq_true_iff.1 exact_).1)).trans num
     have marked : t0.entriesLength = true → (t.entriesLength = true ∧ t0.capture ≠ .plain ∧ p2 = []) ∨
-        (t.entriesLength = false ∧ E.projectionOf l.root = none) := by
+        (t.entriesLength = false ∧ (E.projectionOf l.root = none ∨ t0.path ≠ [])) := by
       intro num
       rcases cases_ with cover | exact_
       · refine Or.inr ⟨tnum.trans (by simp [HeaderLoc.entriesLength, cover]), ?_⟩
-        have none_ : I.projectionOf t0.root = none := by simpa [cover, num] using apart
+        have apart : I.projectionOf t0.root = none ∨ t0.path ≠ [] := by simpa [cover, num] using apart
         rw [← projI, root]
-        exact none_
+        exact apart
       obtain ⟨marker, precise⟩ := Bool.and_eq_true_iff.1 exact_
       simp [num] at precise
       refine Or.inl ⟨(tnum.trans (beq_iff_eq.1 marker)).trans num, precise.1, ?_⟩

@@ -102,7 +102,7 @@ theorem keeps_ways (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (free : RaceFreeRuns (R.started src start received) env)
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (plain : R.NoLengthReferences src) (so : DescribedSoFar (R := R) src env start received m prior) (sources : ArgumentsHeld R src (m :: prior)) :
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src) (so : DescribedSoFar (R := R) src env start received m prior) (sources : ArgumentsHeld R src (m :: prior)) :
     KeepsWays R src env start m prior := by
   have know := FormalsApart.runsKnown covered formed h.static
   have noTail := EntryRows.noTransfer_before (h.lands free so.execution) covered so
@@ -150,7 +150,7 @@ theorem keeps_ways (h : DescribePremises w permits src env start received)
 
 /-- **Each write of an execution keeps the ways to what the valid references select.** -/
 theorem _root_.Kernel.waysKept_of : StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped →
-    EveryDescribed fun R src env start m prior => R.NoLengthReferences src → KeepsWays R src env start m prior := by
+    EveryDescribed fun R src env start m prior => R.NoLengthReferences src ∧ R.NoEntrySelections src → KeepsWays R src env start m prior := by
   intro covered formed _ R w permits src env start received h free m prior so plain
   exact keeps_ways h covered formed free plain so
     (DescribeProof.HeldReferences.arguments_held h covered formed free so.execution)

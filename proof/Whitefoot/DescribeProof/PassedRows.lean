@@ -202,7 +202,7 @@ theorem passed_spared (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
   have movedOwn : ∀ y, MovedRows.MovedAmong y before → referentBinding y = none := by
     intro y moved
     obtain ⟨_, _, moves⟩ := givenBy.2.2.1 y moved
-    obtain ⟨_, inScope⟩ := moves.1.2.2
+    obtain ⟨_, inScope⟩ := moves.1.2.2.1
     exact (own _ (StateProof.mem_of_lookup _ inScope)).1
   have spare : PassedLive.Spared u a before := by
     intro y ver p mem at_

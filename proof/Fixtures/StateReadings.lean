@@ -275,7 +275,8 @@ theorem misselected_not_types : ¬ TypesRead secondCaseSource secondCaseParams m
       have unmeasured : measured? secondCaseParams secondCaseSource (.node "place" ks) = none := by
         unfold measured?
         cases namedLast? (.node "place" ks) <;> rfl
-      obtain ⟨pageTy, _, t, reached, _⟩ := types.parameter_place hf he hb hx unmeasured (of_decide_eq_true hr)
+      obtain ⟨pageTy, _, t, reached, _⟩ := types.parameter_place hf he hb hx unmeasured
+        (entriesBorrow?_unkeyed (fun _ => rfl) _) (of_decide_eq_true hr)
       have none_reached : reachedTy (σ := elementless) pageTy (some ty) true [.index "*"] = none := by
         show (elementless.referent ty).bind _ = none
         cases elementless.referent ty <;> rfl
@@ -390,7 +391,7 @@ theorem reversed_not_reading (bound : List (String × Owned)) :
             split at bracketed
             · rename_i hs
               rw [hs] at step
-              have selects : SubscriptSelects secondCaseParams secondCaseSource reversed valuesTy s := step
+              have selects : SubscriptSelects secondCaseParams secondCaseSource reversed valuesTy s := step.1
               have slots := selects directSubscript rfl
               have plain : ¬ hasNode s.kids "range_tail" = true := by
                 simpa using bracketed
