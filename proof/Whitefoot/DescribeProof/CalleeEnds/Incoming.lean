@@ -60,7 +60,7 @@ theorem no_header (stands : stmtAt f.body pt.pos = some s) (finish : FinishingAt
       omega
     · simp [Formed.prodAt, stands, ret]
   unfold Formed.entryLoop
-  rw [if_neg (fun h => two h.1), if_neg (fun h => loop h.1 h.2.1)]
+  rw [ite_eq_right (fun h => two h.1), ite_eq_right (fun h => loop h.1 h.2.1)]
   split <;> simp [zero, five]
 
 def InputOf (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
@@ -70,10 +70,10 @@ def InputOf (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : So
 
 theorem input_position {e : SymEdge σ} (he : e ∈ Formed.liveEdges prm sp src f)
     (stands : stmtAt f.body e.dst.pos = some s) (finish : FinishingAt s e.dst.phase) :
-    e.dst.pos = e.src.pos ∧ Needed (rowStmt f e.src.pos s) e := by
+    e.dst.pos = e.src.pos ∧ Needed (RootTypes.rowStmt f e.src.pos s) e := by
   obtain ⟨mem, none_⟩ := Formed.live_edge he
   have land := symEdges_land prm sp src e (Formed.edge_at prm sp src f mem).1 none_
-  refine ⟨?_, .inr (by rw [rowStmt_prod]; exact finish)⟩
+  refine ⟨?_, .inr (by rw [RootTypes.rowStmt_prod]; exact finish)⟩
   rcases finish with done_ | ⟨ret, one⟩
   · exact land.finishing done_
   · rcases land.result one with loop | expr | same
@@ -83,7 +83,7 @@ theorem input_position {e : SymEdge σ} (he : e ∈ Formed.liveEdges prm sp src 
 
 theorem inputs_of_finish {settled : List (SPt × HeaderInfo)} {c : SrcCode σ}
     {derives : State σ → Obligation → Bool} {sig : EntrySig σ} {st : State σ}
-    (P : Placed prm sp src f settled c derives) (entry : sp.entry f = some sig)
+    (P : RootTypes.Placed prm sp src f settled c derives) (entry : sp.entry f = some sig)
     (fn : pt.fn = f.name) (caller : pt.caller = none) (stands : stmtAt f.body pt.pos = some s)
     (finish : FinishingAt s pt.phase) (state : stateAt c derives (SPt.of pt) = some st) :
     Receives (InputOf prm sp src f pt) (SymCode.into c (SPt.of pt)) := by
@@ -112,7 +112,7 @@ theorem inputs_of_finish {settled : List (SPt × HeaderInfo)} {c : SrcCode σ}
 the continuation. The final step has no acts left in this case. -/
 theorem incoming_call {settled : List (SPt × HeaderInfo)} {c : SrcCode σ}
     {derives : State σ → Obligation → Bool} {sig : EntrySig σ}
-    (P : Placed prm sp src f settled c derives) (entry : sp.entry f = some sig)
+    (P : RootTypes.Placed prm sp src f settled c derives) (entry : sp.entry f = some sig)
     {e : SymEdge σ} (he : e ∈ Formed.liveEdges prm sp src f) (passed : e.passed = [])
     {call : SymCall σ} (called : e.call = some call) :
     (chainOf f (sp.localInvariant f) e).2.2.1 = (e.callPoint, []) ∧
@@ -131,5 +131,31 @@ theorem incoming_call {settled : List (SPt × HeaderInfo)} {c : SrcCode σ}
   refine List.mem_flatMap.2 ⟨chainOf f (sp.localInvariant f) e, List.mem_map.2 ⟨e, he, rfl⟩, ?_⟩
   rw [shape]
   exact List.mem_cons_self
+
+/-- Both the final edge and each earlier edge on the return path
+start at a reached row. Its state supplies the row typing evidence. -/
+theorem edge_delivery {R : Reader} {program : SourceProgram}
+    (accepts : R.Accepts program) (reads : R.Reads program) (laws : StateLaws (R.setting program))
+    (hf : f ∈ (R.source program).fns) {e : SymEdge (R.setting program)}
+    (edge : e ∈ Formed.liveEdges (R.params program) (R.stateParams program) (R.source program) f ∨
+      e ∈ Formed.exitEdges (R.params program) (R.stateParams program) (R.source program) f)
+    {st : State (R.setting program)} (state : stateAt (R.symbolic program) (R.derives program) (SPt.of e.src) = some st)
+    {ex : SymExit} {ty : (R.setting program).Ty} {prior : SValuation → Prop}
+    (stands : stmtAt f.body e.src.pos = some s)
+    (record : FormsProof.statementExit (R.params program) (R.stateParams program) (R.source program) f e.src.pos
+      (RootTypes.rowStmt f e.src.pos s) = some ex)
+    (result : ((R.stateParams program).declared f.name).map (·.resultTy) = some ty)
+    (same : e.dst.pos = e.src.pos) (need : Needed (RootTypes.rowStmt f e.src.pos s) e) :
+    e.passed = [] ∧ ((FinishingAt s e.src.phase → ExitValue st prior ex ty) →
+      Delivers st prior ex ty e.acts e.call) := by
+  have live : e.src ∈ reachable (entryOf f) (fnEdges (R.params program) (R.stateParams program)
+      (R.source program) f).2 := by
+    rcases edge with h | h <;> exact List.contains_iff_mem.1 (List.mem_filter.1 h).2
+  have mem := edge.elim (fun h => (Formed.live_edge h).1) (fun h => (Formed.exit_edge h).1)
+  have good := edge_state accepts reads laws hf mem state
+  obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf
+  exact row_delivery reads laws reads.counts hf map (RootTypes.at_position mem) stands
+    good.wf good.typed good.res record result (packed_length live stands)
+    (Formed.edge_at _ _ _ _ mem).1 same need
 
 end Kernel.DescribeProof.CalleeEnds
