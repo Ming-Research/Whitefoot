@@ -119,7 +119,7 @@ structure FromTarget (tc : TypeCells T) (val : Valuation) (now : Store) (targets
   walk : s.foldl (ovStep tc val now) (some sel) = some x
   ok : OkFrom tc val now (some sel) s
 
-theorem fromTarget {a : RPlace T} {t : Nat × String} {s : List (StepR T)} {crossed : Crossed} {x : Sel}
+theorem fromTarget {a : RPlace T} {t : Nat × String} {s : List (StepR T)} {crossed : PathCrossings} {x : Sel}
     (h : (Loc.cover a t s crossed).heldAt tc val st act targets = true)
     (ht : (Loc.cover a t s crossed).targetHeld tc val st act targets = true)
     (hx : (Loc.cover a t s crossed).select tc val st act targets = some x) :

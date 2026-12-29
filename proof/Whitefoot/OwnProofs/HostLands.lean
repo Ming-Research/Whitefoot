@@ -263,7 +263,7 @@ theorem write_lands (at' : Level R T N L) (place : Lands R T N.store q ty) (fit 
     ∃ N', lifecycleWrite N s hs q (.owned v) = .ok N' ∧ N'.store.acts = N.store.acts := by
   obtain ⟨u, holes, type, fits, beside, root, admits⟩ := root_fits at' place acts enters
   have last := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp place.position).2).2
-  refine write_defined (CallFill.exists_of_last root last) admits (takes_at type fits (fun p hp cover => ?_) fit)
+  refine write_defined (CallFill.exists_of_last root (Bool.and_eq_true_iff.mp last).1) admits (takes_at type fits (fun p hp cover => ?_) fit)
   have apart : UpdateReturn.Aside R.tc ty q p → p = q := by
     rintro (no | ⟨same, _⟩)
     · simp [Place.overlaps, cover] at no

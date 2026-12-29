@@ -34,8 +34,8 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The locations of the state on entry to a node have no referent step in
 their known paths or below their targets. -/
-theorem state_paths {R : Realized C P Ty} {m : Machine P} {fn j : Nat} {b : Body Ty} {a : AState Ty}
-    (reach : R.Reached m) (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a) :
+theorem state_paths {now : Prop} {K : Machine P → Prop} {R : Realized C P Ty} {m : Machine P} {fn j : Nat} {b : Body Ty} {a : AState Ty}
+    (reach : R.ReachedOver now K m) (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a) :
     ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l ∧ l.suffixResolved := by
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
   have ins := Realized.ins_of_stateAt body state
@@ -656,7 +656,7 @@ theorem rootTy_same (same : ∀ g ∈ frames, ∀ n, w.root? (.binding g.act n) 
 /-- A frame keeps its shared targets where the store changes at no root its
 references name outside frozen values and keeps the frozen values handles name,
 and the root types change at no typed root. -/
-theorem Keeps.kept (reach : R.Reached m) (wf : rangesWellFormed u = true) (refs : RefsKept u w g.act)
+theorem Keeps.kept {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) (wf : rangesWellFormed u = true) (refs : RefsKept u w g.act)
     (frozen : FrozenBindings.FrozenKept u w g.act)
     (same : ∀ r, r.isFrozen = false → Named R u g r → w.root? r = u.root? r)
     (types : ∀ r, Named R u g r → (∃ T, R.rootTy frames u r = some T) → R.rootTy frames' w r = R.rootTy frames u r)

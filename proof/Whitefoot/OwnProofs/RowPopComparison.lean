@@ -124,7 +124,7 @@ private theorem known_noProper (f : Facts c.tc c.proves val entry now act)
       exact noProper (comp.1 _ _ y (.one q) apart (hx.comparedAt roots) (appended_cut hw roots)).swap.beside
 
 private theorem suffix_noProper (f : Facts c.tc c.proves val entry now act)
-    {a b : RPlace Ty} {id : Nat × String} {ss ts : List (StepR Ty)} {crossed crossed' : Crossed}
+    {a b : RPlace Ty} {id : Nat × String} {ss ts : List (StepR Ty)} {crossed crossed' : PathCrossings}
     (hh : (.cover a id ss crossed : Loc Ty).selectsUnder c.tc val now act G y)
     (hw : (.cover b id ts crossed' : Loc Ty).selectsUnder c.tc val now act G (.one q))
     (parts : PartFree ss) (sep : judgeSteps c.tc c.proves a ss (ts ++ [.part t .filled]) true = .disjoint)

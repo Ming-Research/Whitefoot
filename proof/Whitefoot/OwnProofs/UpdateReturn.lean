@@ -276,7 +276,7 @@ theorem facts (share : ∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (star
   machine _ special := h.machine_dead special
   declared x _ decl := (k.types (h.outside (Foot.own x))).trans (h.own_type decl)
   resolved := h.resolved
-  named x p _ held := k.names h x p.root ⟨_, [p], held, rfl, .inl (.inl ⟨p, List.mem_singleton_self _, rfl⟩)⟩
+  named x p _ held := (k.names h x p.root ⟨_, [p], held, rfl, .inl (.inl ⟨p, List.mem_singleton_self _, rfl⟩)⟩).read
   binders := h.binders
   stands _ mem valid := k.stands h share mem valid
 

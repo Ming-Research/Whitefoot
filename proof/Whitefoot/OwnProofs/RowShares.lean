@@ -345,7 +345,7 @@ theorem untyped_keeps {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Ho
       | false => exact RowEditAccess.keeps_consume hk hm w _ _ (fun q hq => (apart.1 q hq).2) apart.2
   have step := RowEdit.rowEditWalk P Ty d.R.tc (d.R.val d.m d.f) (d.R.rootTy d.st.frames x.before) d.b d.f.act d.strand
     (d.m.originOf d.strand) d.st.reach x.row x.next x.before x.after x.access x.added h w
-    (RowEditAccess.lawful d) wf x.advance hd binds tests
+    (RowEditAccess.lawful d) wf x.advance hd binds tests (RowEdit.known_outside known fun _ => rfl)
   exact ⟨⟨tests, (step.1 known (.inr (.inl whole))).1, RowEditClass.slot_words_kept (.inr (.inl whole)) proper apart.2⟩,
     fun G suffix witness => (step.2 G witness suffix (.inr (.inl whole))).2.2⟩
 
@@ -1008,7 +1008,7 @@ the events that do are reads of their operands followed by writes of whole
 bindings, at path locations. -/
 theorem refWrites_of_cover (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty)
     {left right : List (SAccess Ty)} {sa : SAccess Ty} (inside : evAccesses kw c st k e = left ++ sa :: right)
-    (nonread : sa.kind ≠ .read) {a : RPlace Ty} {t : Nat × String} {suf : List (StepR Ty)} {crossed : Crossed}
+    (nonread : sa.kind ≠ .read) {a : RPlace Ty} {t : Nat × String} {suf : List (StepR Ty)} {crossed : PathCrossings}
     (cover : Loc.cover a t suf crossed ∈ sa.locs) : refWrites e = [] := by
   have mem : sa ∈ evAccesses kw c st k e := by rw [inside]; simp
   have path : ∀ x : String, sa.locs = [bindingLoc x] → False := by
@@ -1107,7 +1107,7 @@ theorem static_at {d : RowRun C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {lef
 at, so it has a cover location. -/
 theorem cover_static {d : RowRun C P Ty} {x : RowAccess d} {h : Holder Ty} {pre : List (Ev Ty)}
     {e : Ev Ty} {sa : SAccess Ty} (atEvent : x.atEvent pre e sa) (cover : x.SharesCover h) :
-    ∃ (a : RPlace Ty) (t : Nat × String) (suf : List (StepR Ty)) (crossed : Crossed),
+    ∃ (a : RPlace Ty) (t : Nat × String) (suf : List (StepR Ty)) (crossed : PathCrossings),
       Loc.cover a t suf crossed ∈ sa.locs := by
   obtain ⟨post, left, right, events, inside, count⟩ := atEvent
   obtain ⟨pre1, e1, post1, left1, sa1, right1, events1, inside1, count1, a, _, t, suf, _, crossed, _, mem, _⟩ := cover
@@ -1809,7 +1809,7 @@ read leaves the store. -/
 theorem read_reaches {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SAccess Ty)}
     {sa : SAccess Ty} (events : d.node.evs = pre ++ e :: post)
     (inside : evAccesses d.widths d.context (d.captures pre).input pre.length e = left ++ sa :: right)
-    (read : sa.kind = .read) {q : RPlace Ty} (hq : sa.place = some q) {steps : List (StepR Ty)}
+    (plain : sa.isWord = false) (read : sa.kind = .read) {q : RPlace Ty} (hq : sa.place = some q) {steps : List (StepR Ty)}
     {h : Holder Ty} (shape : q = ⟨.binding h.name, .deref :: steps⟩) (ref : d.context.body.isRef h.name = true)
     (outside : ∀ l ∈ sa.locs, .content ∉ steps) :
     ReachesAt d pre (left.length + 1) h steps := by
@@ -1820,10 +1820,10 @@ theorem read_reaches {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (S
   have atEvent : x.atEvent pre e sa := ⟨post, left, right, events, inside, count⟩
   have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).2 pre e sa atEvent
   have matched := facts.2.1
-  obtain ⟨_, l₀, member, _⟩ := RowOwners.match_loc matched
-  simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
+  obtain ⟨_, l₀, member, _⟩ := RowOwners.match_loc matched plain
+  have kind := (matched_kind matched).1
   have next := x.snapshot_after
-  rw [count, x.advance.read_store (matched.1.1.1.trans read), Nat.add_assoc] at next
+  rw [count, x.advance.read_store (kind.trans read), Nat.add_assoc] at next
   obtain rfl : t = x.before := Option.some.inj (ht.symm.trans next)
   obtain ⟨sel, _, here, fresh, _⟩ := facts.2.2.2.1 q hq
   subst shape
@@ -2007,7 +2007,7 @@ theorem held_passes {pre post : List (Ev Ty)} {e : Ev Ty} {left right : List (SA
                   [⟨.read, resolve (d.captures pre).input p, false, some p, none⟩])
               (right := [⟨.write, resolve (d.captures pre).input p, false, some p, none⟩,
                 ⟨.write, resolve (d.captures pre).input q0, false, some q0, none⟩])
-              (by simp only [evAccesses, List.append_assoc, List.cons_append, List.nil_append]) rfl rfl
+              (by simp only [evAccesses, List.append_assoc, List.cons_append, List.nil_append]) rfl rfl rfl
               (by rw [named]; exact shape) (by rw [named]; exact ref) ?_
             · rw [List.length_append] at reached
               exact reached
@@ -2243,7 +2243,11 @@ theorem reference_kept {pre post : List (Ev Ty)} {e : Ev Ty} (events : d.node.ev
     · by_cases nowhere : sa.place = none
       · exact .inr nowhere
       · exact absurd ⟨p, dest, he, read, nowhere⟩ pop) nonread
-  rcases place with ⟨_, typed⟩ | ⟨y, whole, write⟩
+  by_cases word : sa.isWord = true
+  · obtain ⟨o, atWord⟩ := Access.word_of (matched_word (x.positions.2 pre e sa atEvent).2.1 word).2.1
+    rw [atWord]
+    simp
+  rcases place (Bool.eq_false_iff.mpr word) with ⟨_, typed⟩ | ⟨y, whole, write⟩
   · exact RowEditAccess.typed_root_apart d typed nonown
   · rw [whole]
     intro eq
@@ -2534,7 +2538,7 @@ location, and that no record after the access rebinds, is carried by the
 access's event: that event writes no reference (`refWrites_of_cover`). -/
 theorem carried_of_survives {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty}
     (atEvent : x.atEvent pre e sa) (nonread : sa.kind ≠ .read)
-    {a : RPlace Ty} {t : Nat × String} {suf : List (StepR Ty)} {crossed : Crossed}
+    {a : RPlace Ty} {t : Nat × String} {suf : List (StepR Ty)} {crossed : PathCrossings}
     (cover : Loc.cover a t suf crossed ∈ sa.locs)
     {h : Holder Ty} (survives : x.SurvivesTo h) : Carried d pre e h := by
   obtain ⟨_, _, _, _, inside, _⟩ := id atEvent

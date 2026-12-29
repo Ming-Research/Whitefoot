@@ -156,7 +156,7 @@ theorem apart_sub {Z Z' : Root → Prop} {e : Event} (sub : ∀ r, Z' r → Z r)
 /-- A place that does not cover `q` replaces no proper ancestor of its slots. -/
 theorem spared_slots {c q : Place} (no : c.covers q = false) : RowKept.Protected c (q.below [Layout.slots]) := by
   intro r hr lt he
-  rcases RowKept.cover_one hr with up | rfl
+  rcases cover_one hr with up | rfl
   · rw [ov_covers_trans he up] at no
     cases no
   · exact Nat.lt_irrefl _ lt
@@ -173,13 +173,16 @@ theorem step_calm (here : R.Reached m) {src : StepSource} (step : stepAt R.code 
     obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
     obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
     exact ⟨FrozenSteps.handles_by here run byStep,
-      FrozenFrames.step_events ⟨here, run.agree, found, byStep, run.share, run, next.2.2.2.2⟩⟩
+      FrozenFrames.step_events ⟨here, run.agree, found, byStep, run.share, run, next.edge here.2.2.1 step⟩⟩
   | host s =>
     exact ⟨FrozenSteps.handles_production here run step,
       FrozenFrames.production_events here run (ExitHistory.recording here) step⟩
   | terminate =>
     obtain ⟨status, _, _, _, _, _, store, trace⟩ := stepAt_terminate step
-    refine ⟨.of_all fun _ => by rw [store], _, trace (ExitHistory.recording here), fun e he => ?_⟩
+    refine ⟨.of_all fun _ => by rw [store], [⟨[], .hostTermination status, [], true⟩], ?_, fun e he => ?_⟩
+    · rw [trace (ExitHistory.recording here)]
+      apply Array.ext'
+      simp
     rw [List.mem_singleton.mp he]
     refine ⟨?_, ?_, ?_, ?_⟩ <;> intros <;> contradiction
 
@@ -325,7 +328,7 @@ theorem Begun.frozen {w : Ongoing R} {before store : Store} {args : List (String
     (path : DirectPath R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
     (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs ctl)
     {x : String} {v : Held} {ts : List Place} (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
-    (support : ∀ c, w.chosen c → ∀ q ∈ v.support.places, c.covers q = false) :
+    (support : ∀ c, w.chosen c → ∀ q ∈ v.selectors, c.covers q = false) :
     (∀ q ∈ v.named, q.root.isFrozen = true → store.root? q.root = m₁.store.root? q.root) ∧
       ∃ new : List Event, (n.afterRow w.call.strand store evs).trace = m₁.trace ++ new.toArray ∧
         ∀ e ∈ new, EvApart (FrozenNamed v) e := by
@@ -333,7 +336,7 @@ theorem Begun.frozen {w : Ongoing R} {before store : Store} {args : List (String
   obtain ⟨_, places⟩ := h.under.passed_old h.reached run₁ act (h.root passed) ht
   obtain ⟨_, kept, new, grows, calm⟩ := frozen_through
     (fun q hq nf => (places q (List.mem_append_right _ hq)).resolve_left (by rw [nf]; decide))
-    (fun c hc q hq => support c hc q (List.mem_append_right _ hq)) h.under h.reached.2.2.1 path reach
+    support h.under h.reached.2.2.1 path reach
     (fun _ => run.2.1) (h.live passed ht)
   obtain ⟨same, more, longer, quiet⟩ := row_calm reach res w.call.strand
   refine ⟨fun q hq inside => Eq.trans ?_ (kept q hq inside), new ++ more, by rw [longer, grows]; simp, fun e he => ?_⟩
@@ -360,7 +363,8 @@ theorem Begun.kept {w : Ongoing R} {before store : Store} {args : List (String �
   obtain ⟨_, _, run₁, act⟩ := h.running
   obtain ⟨roots, places⟩ := h.under.passed_old h.reached run₁ act (h.root passed) ht
   obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt h.reached _ v ts (h.root passed) ht
-  obtain ⟨_, events', whole', calm⟩ := h.frozen path reach run res passed ht support
+  obtain ⟨_, events', whole', calm⟩ := h.frozen path reach run res passed ht
+    (fun c hc q hq => support c hc q (List.mem_append_right _ hq))
   obtain rfl : events' = events := by
     have eq := congrArg Array.toList (whole'.symm.trans whole)
     simpa using eq

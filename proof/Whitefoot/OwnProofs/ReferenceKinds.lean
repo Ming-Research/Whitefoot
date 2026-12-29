@@ -467,7 +467,7 @@ private theorem based_step {d : RowContext C P Ty} {s : Store} {rt : Root → Op
     refine .inr (RowFormedStep.Grounded.step ?_ bound shape sel part
       (start.resolve_left (by rw [nf]; exact Bool.false_ne_true)) y hy)
     rw [← parent]
-    exact (RowEdit.parentFits_root (agree _ nf)).symm
+    exact (RowEdit.parentFits_root (z := .one q) (a := a) (agree q.root nf)).symm
 
 /-- The storage words of such a place are words: the value of a frozen object
 fits the type its handles name (`RowContext.contents`). -/

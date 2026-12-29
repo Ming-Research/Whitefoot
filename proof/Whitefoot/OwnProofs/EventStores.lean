@@ -99,6 +99,7 @@ theorem walk_congr (root : u.root? R = s.root? R) (types : rt' R = rt R) {x y : 
     obtain ⟨head, hy⟩ := projection_congr root types hx (fun eq => stays (eq ▸ List.mem_cons_self)) head
     exact .cons head (ih (fun mem => stays (List.mem_cons_of_mem _ mem)) hy)
 
+omit [DecidableEq Ty] in
 /-- Steps that lead to a place outside every frozen value enter none. -/
 theorem stays_out {ss : List (StepR Ty)} {z x : Sel} {W : Place} (sibs : SibsO (some z)) (plain : .deref ∉ ss)
     (walk : ss.foldl (fun (acc : Option Sel) a => acc.bind fun sel => formationStep tc val s sel a) (some z) = some x)
@@ -192,7 +193,8 @@ theorem word_base {w : Nat} (fresh : RowEdit.fresh c val entry s rt act refs (b.
     (mem : W ∈ sel.places) : (∃ q, RowEdit.fresh c val entry s rt act refs b = some (.one q) ∧ W = q.below [w] ∧
         RowEdit.parentFits c.tc s rt (.one q) (.measure w) = true) ∨
       (RowEdit.lengthPlace c.tc s rt W = true ∧
-        ∃ q es, RowEdit.fresh c val entry s rt act refs b = some (.elems q es)) := by
+        ∃ q es, RowEdit.fresh c val entry s rt act refs b = some (.elems q es) ∧
+          W = q.below [Layout.lengths, es.length]) := by
   unfold RowEdit.fresh at fresh
   rw [resolve_final_step _ _ _ _ _ b (.measure w) (by simp)] at fresh
   obtain ⟨z, hz, last⟩ := Option.bind_eq_some_iff.mp fresh
@@ -211,7 +213,7 @@ theorem word_base {w : Nat} (fresh : RowEdit.fresh c val entry s rt act refs (b.
         split at last
         · simp only [Option.some.injEq] at last
           subst last
-          exact .inr ⟨by rw [List.mem_singleton.mp mem]; exact measure_length parent, q, es, hz⟩
+          exact .inr ⟨by rw [List.mem_singleton.mp mem]; exact measure_length parent, q, es, hz, List.mem_singleton.mp mem⟩
         · cases last
     · cases last
   · cases last

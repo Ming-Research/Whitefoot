@@ -480,7 +480,7 @@ theorem contribute_cases (t : Nat × String) (ls : List (Loc Ty)) (l : Loc Ty) :
 def SymsPlain (ls : List (Loc Ty)) : Prop := ∀ l ∈ ls, ∀ i ∈ l.syms, i.keyed = false
 
 omit [DecidableEq Ty] in
-theorem anchored {p : RPlace Ty} {t : Nat × String} {crossed : Crossed} {l : Loc Ty} (hp : p.steps <+: l.known.steps)
+theorem anchored {p : RPlace Ty} {t : Nat × String} {crossed : PathCrossings} {l : Loc Ty} (hp : p.steps <+: l.known.steps)
     (hl : ∀ i ∈ l.syms, i.keyed = false) : ∀ i ∈ (Loc.cover p t [] crossed).syms, i.keyed = false := by
   intro i hi
   have hi' : i ∈ p.steps.flatMap StepR.syms := by

@@ -527,7 +527,8 @@ theorem consume_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (kind 
   obtain ⟨_, matched, _, _⟩ := facts pre e sa at'
   obtain ⟨kind', mark'⟩ := matched_kind matched
   obtain ⟨l, loc, here⟩ := List.any_eq_true.mp (matched_storage matched (matched_consume matched kind))
-  have here := (Bool.and_eq_true_iff.mp here).1
+  have stored := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp here).2).2
+  have stored := (Bool.or_eq_true_iff.mp stored).resolve_left (by simp [kind])
   rw [kind] at kind'
   rw [mark] at mark'
   obtain ⟨post, left, right, events, inside, count⟩ := id at'

@@ -498,8 +498,8 @@ theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {id
     have eq : i = s := reads
     exact notMine (eq ▸ hi)
   have still : StrandLocal.FrozenStill R (R.val m) m x st.frames := by
-    refine FrozenFrames.still_of (m' := x) reach run live hs same.root
-      (.of_all fun y => SharesKept.dropped_frozen _ m.store y) ⟨J ++ E, by
+    refine FrozenFrames.still_of (m' := x) reach hfrom.2.2.2.2.2.1 live hs same.root
+      (.of_all fun y => dropped_frozen _ m.store y) ⟨J ++ E, by
         show (m.trace ++ J.toArray) ++ E.toArray = _
         apply Array.ext'
         simp, fun e he => ?_⟩

@@ -430,10 +430,8 @@ theorem RowDone.heldPlaced (d : RowDone C P Ty) (selected : RowBoundarySelected)
   rcases sel.2 with ⟨into, isRef⟩ | ⟨qualified, _⟩
   · obtain ⟨t, decl⟩ : ∃ t, d.b.decl? g.name = some (t, .ref) := by
       unfold Body.isRef at isRef
-      split at isRef
-      · rename_i t decl
-        exact ⟨t, decl⟩
-      · cases isRef
+      obtain ⟨⟨t, mode⟩, decl, eq⟩ := Option.map_eq_some_iff.mp (beq_iff_eq.mp isRef)
+      exact ⟨t, by rw [decl]; exact congrArg (fun m => some (t, m)) eq⟩
     obtain ⟨x, picked, side⟩ : ∃ x, w.held.sel? = some x ∧ x.inFrozen = true := by
       generalize w.held = saved at into
       cases saved with
@@ -666,7 +664,7 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
       rw [← RowOperands.rootTy_agree d.toRowContext early]
       exact ref.sameRoot picked (lies ref) boundEnd (early _ fun n _ => away n).symm
     | false =>
-    rw [RowEdit.selectionPlaced_root (z := y) (d.toRowRun.typesIn_of side)] at placed
+    rw [RowEdit.selectionPlaced_root (z := y) (RowEdit.writtenTy_of side)] at placed
     have roots : ArgumentRoots d.context u (d.R.rootTy d.st.frames u) d.f.act (d.captures pre).input
         [.ref p] := by
       have only {j : Nat} {q : RPlace Ty} (h : [Arg.ref p][j]? = some (.ref q)) : p = q := by

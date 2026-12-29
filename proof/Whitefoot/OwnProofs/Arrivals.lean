@@ -131,7 +131,7 @@ theorem handles_on_arrival (arrived : R.Arrived m) (live : m.ended = none) : m.h
     simp only [Reachability.positive, Reachability.live, alive, some_, ↓reduceIte, Bool.false_eq_true] at bound
     omega
 
-omit plain past types [DecidableEq Ty] in
+omit plain past types in
 /-- A row that keeps the handles makes none. -/
 theorem row_handles (keeps : RowsKeepHandlesAt R m)
     (bare : R.ReachedWith (fun _ => True) m) (s : StrandId) (st : Strand P) (f : Frame P)

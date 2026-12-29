@@ -308,11 +308,11 @@ theorem keys_apart (ctl : d.ctl = .tail entry bindings rel) (bind : EntryBinding
     have here : (entryName x.1, w) ∈ bindings := which.elim (fun e => e.symm ▸ one) (fun e => e.symm ▸ two)
     have same : held = w := Option.some.inj ((bind.lookup mem).symm.trans (bind.lookup here))
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp param
-    obtain ⟨w', hm, j, c, _, actual, typed, arg, _⟩ := call.atParam bind hk
+    obtain ⟨w', hm, j, c, pos, actual, typed, arg, _⟩ := call.atParam bind hk
     have same' : w = w' := Option.some.inj ((bind.lookup one).symm.trans (bind.lookup hm))
     rw [same, same'] at hq
     obtain ⟨rt, x, agree, fresh, keys⟩ := d.tailFormed ctl events exits call cut hm actual
-      (by simp [paramTys, d.body, hk]) typed arg
+      (by obtain rfl : k = j := pos; simp [paramTys, d.body, hk]) typed arg
     have passed : c ∈ (Ev.call d.fn eargs ws dest true).refArgs :=
       List.mem_filterMap.mpr ⟨_, List.mem_of_getElem? actual, rfl⟩
     have clear : ∀ z, EntryKey d.m.store d.b d.f.act z → p.covers z = false := by

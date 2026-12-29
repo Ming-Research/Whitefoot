@@ -469,19 +469,6 @@ theorem end_types {x : Root} (state : ∀ o, x = .state o → d.node.beginsAtomi
 
 /-! ## A frame that waits below the running one -/
 
-/-- The locations of the state on entry to a node have no referent step in
-their known paths or below their targets. -/
-theorem state_paths {now : Prop} {R : Realized C P Ty} {m : Machine P} {fn j : Nat} {b : Body Ty} {a : AState Ty}
-    {K : Machine P → Prop} (reach : R.ReachedOver now K m) (body : R.prog[fn]? = some b) (state : R.stateAt fn j = some a) :
-    ∀ z ∈ a.holders, ∀ l ∈ z.targets, Joins.Resolved l ∧ l.suffixResolved := by
-  obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
-  have ins := Realized.ins_of_stateAt body state
-  have inside := (TargetIdentities.analysis_input ins).1
-  rw [(pass.atNode inside).before] at ins
-  have here := (pass.goodAt inside).1
-  rw [Option.some.inj (Option.some.inj ins)] at here
-  exact fun z mem l hl => ⟨(here.holders.paths z mem l hl).known, (here.holders.paths z mem l hl).suffix⟩
-
 /-- Frame `g`, at node `r` of body `b` in state `a`, waits below the frame
 `above`, and each place an entry of the running row covers is under one
 `above` may write, or in a root the frames from `g` down do not name, and so
@@ -993,7 +980,7 @@ theorem carries (left : ∀ q ∈ L, Left d q)
       exact h.key_kept mem valid root targets full hy
     valid := by
       intro z mem valid ref
-      obtain ⟨_, _, u, root, _, targets, decl, keptTargets, keptBase, _⟩ := after z mem valid
+      obtain ⟨v, ts, u, root, _, targets, decl, keptTargets, keptBase, _⟩ := after z mem valid
       obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt d.reached _ _ _ root targets
       exact row_valid (w := ⟨v, ts, .path ⟨.constant "", []⟩⟩) (respects d) (h.still (h.ref_dead (.inl ⟨u, decl⟩)))
         keptTargets keptBase

@@ -486,7 +486,8 @@ private theorem RowDone.updateValues (ctx : RowDone C P Ty)
   have posB : pendingPosition ctx.R.tc before (ctx.R.rootTy ctx.st.frames before) t dest = true := by
     rcases read.first with ⟨_, put, addrB⟩ | ⟨_, rfl⟩
     · exact Bool.and_eq_true_iff.mpr ⟨EntriesTyped.typed_of_address addrB ⟨_, read.read⟩,
-        Bool.and_eq_true_iff.mpr ⟨slotB, CallFill.last_of_get read.read⟩⟩
+        Bool.and_eq_true_iff.mpr ⟨slotB, Bool.and_eq_true_iff.mpr ⟨CallFill.last_of_get read.read,
+          by simp [Realized.unfrozen_of_address addrB]⟩⟩⟩
     · exact posT
   have sameT : ∀ r, (∀ y, r ≠ .binding ctx.f.act y) → ctx.store.root? r = mid.root? r :=
     fun r hr => call.writtenRoot (d := ctx) he hc snapshot r (fun y _ _ => hr y)
@@ -675,49 +676,8 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
     h.1.updateValue ctx.toRowWhole.nodeAtNode he hcb hargs
   have ok := accepted_last_event h.1.1.1 ctx.toRowWhole.nodeAtNode he
   have pend : ctx.ctl.pendingDest = [dest] := rfl
-  have all : R.AllAgree m := h.2.1
-  obtain ⟨initial, position, mid, snapshot, read, posT, slotB⟩ := CheckedCall.firstUpdate (d := ctx) call
-    row he cut good shared facts.held ok type layout tags pend sel matched fit
-    (ctx.entryUpdateSlot all selected he cut pend)
-    (ctx.holderUpdateSlot all selected he cut pend)
-  have nc : ∀ c, dest.root ≠ .constant c := fun _ root =>
-    ctx.updateNotConstant all pend root
-  have posB : pendingPosition R.tc before (ctx.R.rootTy ctx.st.frames before) t dest = true := by
-    rcases read.first with ⟨_, put, addrB⟩ | ⟨_, rfl⟩
-    · exact Bool.and_eq_true_iff.mpr ⟨EntriesTyped.typed_of_address addrB ⟨_, read.read⟩,
-        Bool.and_eq_true_iff.mpr ⟨slotB, Bool.and_eq_true_iff.mpr ⟨CallFill.last_of_get read.read,
-          by simp [Realized.unfrozen_of_address addrB]⟩⟩⟩
-    · exact posT
-  have sameT : ∀ r, (∀ y, r ≠ .binding ctx.f.act y) → ctx.store.root? r = mid.root? r :=
-    fun r hr => call.writtenRoot (d := ctx) he hc snapshot r (fun y _ _ => hr y)
-  have written := ctx.updateSource he pend
-  have rows : rowsOnRefParams ctx.R.prog = true :=
-    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ctx.reached.1.2.1).2).1
-  have passed : PassedReady ctx.toRowContext (.update p fa actuals ws) before G := by
-    refine ctx.passedReady selected cut facts rfl
-      (fun E hole out => ctx.entryTargetUpdate (RowDone.callTypesKept (d := ctx) he hc cut) pend read sameT
-        fit posT posB nc written hole out) ?_
-    intro H hH out
-    rw [pend, List.mem_singleton] at hH
-    rw [hH] at out ⊢
-    refine ⟨?_, t, old, posB, read.read, fit⟩
-    rcases written out with ⟨e, mem, hw, z, hz, cz⟩ | opened
-    rotate_left
-    · exact ⟨⟨dest.root, []⟩, List.mem_append_right _ opened,
-        ov_covers_iff.mpr ⟨rfl, dest.path, rfl⟩⟩
-    cases hr : ctx.m.store.root? (.binding ctx.f.act (entryName e.path.param)) with
-    | none => simp [hr, heldRowPlaces, rowSels_none] at hz
-    | some v =>
-      rw [hr] at hz
-      obtain ⟨y, hy, rfl⟩ := heldRowPlaces_target hz
-      refine ⟨y, List.mem_append_left _ ?_, ov_covers_trans (ov_covers_below _ _) cz⟩
-      obtain ⟨u, decl⟩ := rowParameter rows (List.mem_of_getElem? ctx.body) mem
-      have inRow : ctx.b.inRow e.path.param = true := List.any_eq_true.mpr ⟨e, mem, by simp⟩
-      simp only [rowHoles, List.nil_append, List.mem_flatMap]
-      exact ⟨(e.path.param, u, .ref), decl, by simpa [inRow, heldTargets, hr] using hy⟩
-  have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial rfl row good
-    (h.1.targetsBeforeLast hb hn ha) facts shared passed
-  have values := CheckedCall.valuesAtCall (d := ctx) call selected he hc hcb cut good shared facts bind roots
+  have nc : ∀ c, dest.root ≠ .constant c := fun _ root => ctx.updateNotConstant h.2.1 pend root
+  obtain ⟨values, position⟩ := ctx.updateValues row selected h.2.1 rfl he hcb bind call type layout tags sel fit matched
   have head := h.calleeFrame hp hm hs hr (h.callEnded hp hm hs hr) hfn hk hen hcb names hag values
     bind outside (CheckedCall.entryApart (d := ctx) call he hc hcb sub bind)
   obtain ⟨_, hlt⟩ := h.rowBound hp hm hs hr

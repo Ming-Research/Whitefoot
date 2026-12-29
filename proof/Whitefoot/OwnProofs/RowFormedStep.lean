@@ -591,7 +591,7 @@ theorem Grounded.step {d : RowContext C P Ty} {s : Store} {q : Place} {a : StepR
       obtain ⟨_, ty⟩ := rooted
       rw [← eq] at ty
       cases ty) (fun _ => again)
-    (fun _ => ⟨trivial, good⟩) parent bound shape sel part y hy root).2
+    (fun _ => ⟨trivial, good.1⟩) parent bound shape sel part y hy root).2
 
 /-- A formation's written steps start, at the boundary before its event, from
 grounded places, by one of the four starts. -/
@@ -1472,14 +1472,16 @@ theorem formed_present (d : RowContext C P Ty)
     cases sel' <;> rfl
   have tsEq : ts = sel'.places := Option.some.inj (ht.symm.trans (held_parts hs).1)
   obtain ⟨v, hv, addr⟩ := placed_places (placed_of_source ty)
-  have good : ∀ q ∈ sel'.places, s'.placeExists q = true ∧ (outsideAct d.f.act q = true →
-      holdsFitExcept d.R.tc s' v q (rowEntryTargets d.m.store d.b d.f.act d.j) = true) ∧
+  have good : ∀ q ∈ sel'.places, s'.placeExists q = true ∧ (q.path = [] → s'.ownsValue q = true) ∧
+      (outsideAct d.f.act q = true →
+        holdsFitExcept d.R.tc s' v q (rowEntryTargets d.m.store d.b d.f.act d.j) = true) ∧
       (q.root.isFrozen = true → holdsFitExcept d.R.tc s' v q [] = true) := by
     intro q hq
     cases nf : q.root.isFrozen with
     | true =>
       obtain ⟨there, fit⟩ := frozen_present d split cut F selected bound place fresh hq nf (addr q hq)
-      exact ⟨there, fun _ => holdsFit_mono (fun _ h => by simp at h) fit, fun _ => fit⟩
+      exact ⟨there, fun _ => owns_of_fit fit (by simp [exemptUnder]),
+        fun _ => holdsFit_mono (fun _ h => by simp at h) fit, fun _ => fit⟩
     | false =>
       have source : name ∈ d.node.evs.flatMap Ev.boundRefs := by
         exact List.mem_flatMap.mpr ⟨e', by simp [split], bound⟩
@@ -1494,10 +1496,10 @@ theorem formed_present (d : RowContext C P Ty)
           exact ⟨x, by rw [chosen.root]; exact hx⟩)
         (fun n root => d.toRowRun.entry_root_agrees cut source (RowBinding.refParam_present resolved root))
         fresh hq nf
-      obtain ⟨there, fit⟩ := selected_good d split cut F selected occupied bound place here q hq v
+      obtain ⟨there, whole, fit⟩ := selected_good d split cut F selected occupied bound place here q hq v
         ((addr q hq).imp (fun typed => (RowEdit.address_root (d.typesIn_of nf)).symm.trans typed)
           fun word => ⟨word.1, (RowEdit.wordPos_root (d.typesIn_of nf)).symm.trans word.2⟩)
-      exact ⟨there, fit, fun h => by cases h⟩
+      exact ⟨there, whole, fit, fun h => by cases h⟩
   obtain ⟨_, _, after⟩ := d.toRowRun.boundary_exists (pre' ++ [e']) ⟨post, by simp [split]⟩
   have he : e' ∈ d.node.evs := by simp [split]
   have kept := (RowBinding.binding_lookups split bound cut after (rowPrefixBindings C P Ty d).1).2.2
@@ -1564,15 +1566,20 @@ theorem formed_present (d : RowContext C P Ty)
     ⟨live, fun q hq => (sets q hq).2.2⟩, fun outs => ?_, fun into => ?_⟩
   · rw [tsEq, List.all_eq_true]
     intro q hq
-    rw [exists_same acts (under q hq)]
-    exact (good q hq).1
+    obtain ⟨here, whole, _⟩ := good q hq
+    refine (PlaceFrame.borrowed_iff _ q).mpr ⟨(exists_same acts (under q hq)).trans here, fun empty => ?_⟩
+    have same := under q hq q.path
+    show x.before.ownsValue ⟨q.root, q.path⟩ = true
+    unfold Store.ownsValue
+    rw [same]
+    exact whole empty
   · rw [tsEq, List.all_eq_true] at outs
     unfold heldFits
     simp only [decl, hs, Bool.and_eq_true]
     refine ⟨?_, live⟩
     refine selFits_iff.mpr ⟨v, hv, fun q hq => ?_⟩
     rw [holdsFitExcept_same (under q hq q.path)]
-    exact (good q hq).2.1 (outs q hq)
+    exact (good q hq).2.2.1 (outs q hq)
   · unfold heldFits
     simp only [decl, hs, Bool.and_eq_true]
     refine ⟨?_, live⟩
@@ -1582,7 +1589,7 @@ theorem formed_present (d : RowContext C P Ty)
     obtain rfl : y = sel' := by
       rw [eq] at hs
       cases y <;> exact Option.some.inj hs
-    exact (good q hq).2.2 ((ov_place_frozen (RowBinding.placed_sibs (placed_of_source ty)) hq).trans inside)
+    exact (good q hq).2.2.2 ((ov_place_frozen (RowBinding.placed_sibs (placed_of_source ty)) hq).trans inside)
 
 end Row
 

@@ -272,6 +272,20 @@ theorem answered (d : RowDone C P Ty) (h : d.R.StepFrom d.m d.strand d.st m') (s
 
 /-! ## While the strand waits -/
 
+private theorem last_apart {Z : Root → Prop} {r : Root} (hr : Z r) :
+    ∀ (new : List Event) (t : History), (∀ e ∈ new, EvApart Z e) →
+      lastBind (t ++ new.toArray) r = lastBind t r
+  | [], _, _ => by simp
+  | e :: es, t, apart => by
+    rw [ConsumeKeeps.append_cons_toArray, last_apart hr es _ fun x hx => apart x (List.mem_cons_of_mem _ hx),
+      Creation.last_push]
+    split
+    · rename_i q ts b hk
+      have ne : (q == r) = false := beq_false_of_ne fun eq =>
+        (apart e List.mem_cons_self).1 q ts b hk (eq.symm ▸ hr)
+      simp [ne]
+    · rfl
+
 /-- A step that leaves the strand's record, the roots it reads and the
 references into them leaves its frame in agreement with the state its node
 left. -/
@@ -355,11 +369,8 @@ theorem _root_.Kernel.Realized.LeftAtHost.others (left : R.LeftAtHost m s f) (re
       | owned => cases inside
       | ref | range => exact ⟨_, rfl⟩
     exact (holder_of_frame shared' hz valid).lands (fun _ => rfl) (refs.keep _ _ ts root targets) inside
-  · obtain ⟨w, us, root, targets, _⟩ := holder_of_frameAgrees holds.top hz valid
-    obtain ⟨_, _, old, _⟩ := ExitHistory.recordedAt reach _ w us root targets
-    obtain ⟨_, _, now, _⟩ := ExitHistory.recordedAt after _ w us (refs.keep _ _ us root targets) targets
-    cases now.symm.trans last
-    exact holds.states z hz valid _ _ _ old
+  · rw [trace, last_apart (mine z.name) new m.trace apart] at last
+    exact holds.states z hz valid i ts base last
   · refine lands.move types (same.root q.root (by rw [← sid]; exact OtherRoots.host_readable reach mem mode q hq (pending_unfrozen lands.position)))
       (fun h c e at' => ⟨h, e, at', rfl, fun _ h => h, fun z hz good => ⟨z, hz, good, rfl⟩⟩) (fun h c e at' y => ?_)
       fun above h rest suf => ⟨above, h, rest, suf, rfl⟩

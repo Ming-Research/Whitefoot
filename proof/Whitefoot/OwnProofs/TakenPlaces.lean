@@ -141,7 +141,7 @@ theorem chosen_misses (I : Inside d pre post e) {G : TargetMap} {p b : RPlace Ty
 /-- An access that consumes a place itself has the type written at its
 address. -/
 theorem consume_address {p : RPlace Ty} (nf : acc.place.root.isFrozen = false) (kind : acc.kind = .consume) {k : AccessKind} {locs : List (Loc Ty)} {mark : Bool}
-    {key : Option KeyRead}
+    {key : Option (Subject Ty)}
     (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
       acc ⟨k, locs, mark, some p, key⟩ = true) : ∃ t, d.b.placeTy d.R.tc p = some t ∧
     RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = some t := by
@@ -298,7 +298,6 @@ variable {p : RPlace Ty} {y : Sel} (target : Reaches I p y) (hT : T ∈ y.places
   (validp : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x)
 include target hT validp
 
-omit hT in
 /-- Where the place taken and a place `W` selected now are both in no binding
 emptied since, locations of the state before the event select both. -/
 theorem both_selected {q : RPlace Ty} (root : (∃ x, q.root = .binding x) ∨ ∃ x, q.root = .constant x)

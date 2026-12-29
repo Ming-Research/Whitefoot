@@ -220,7 +220,7 @@ section Cuts
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowPart C P Ty)
 
 /-- A root a type is known of, an object's state, or a frozen object's value. -/
-def OwnRoot (r : Root) : Prop := ((∃ o, r = .state o) ∨ ∃ o, r = .frozen o) ∨ ∃ u t, d.R.rootTy d.st.frames u r = some t
+def OwnRoot (r : Root) : Prop := (∃ (k : ObjKind) o, r = k.root o) ∨ ∃ u t, d.R.rootTy d.st.frames u r = some t
 
 /-- No such root holds a reference. -/
 def Clean (s : Store) : Prop := ∀ r, OwnRoot d r → ∀ v, s.root? r = some v → v.targets = none
@@ -278,9 +278,8 @@ theorem own_of_type {u : Store} {x : String} {t : Ty}
   exact PlaceReads.decl_of_type d.point d.body ty
 
 theorem start_clean : Clean d d.m.store := by
-  rintro r ((⟨o, rfl⟩ | ⟨o, rfl⟩) | ⟨u, t, ty⟩) v root
-  · exact StackOrder.object_owned d.reached (k := .shared) (o := o) root
-  · exact StackOrder.object_owned d.reached (k := .frozen) (o := o) root
+  rintro r (⟨k, o, rfl⟩ | ⟨u, t, ty⟩) v root
+  · exact StackOrder.object_owned d.reached (k := k) (o := o) root
   · cases r with
     | binding a x =>
       rcases typed_binding ty with caller | ⟨g, fn, j, b, mem, rfl, point, body, decl⟩
@@ -353,9 +352,8 @@ theorem found_clean {s : Store} (clean : Clean d s) {a : Access} {sa : SAccess T
           obtain ⟨t', ty, _⟩ := Option.bind_eq_some_iff.mp addr
           cases nf : r.isFrozen with
           | true =>
-            refine clean r (.inl (.inr ?_)) v get
             cases r <;> simp [Root.isFrozen] at nf
-            exact ⟨_, rfl⟩
+            exact clean _ (.inl ⟨.frozen, _, rfl⟩) v get
           | false =>
             rw [RowEdit.writtenTy_of (r := r) nf] at ty
             exact clean r (.inr ⟨s, t', ty⟩) v get
@@ -364,7 +362,7 @@ theorem found_clean {s : Store} (clean : Clean d s) {a : Access} {sa : SAccess T
   · rcases matched_cases matched with ⟨_, _, word, _⟩ | ⟨_, storage⟩
     · obtain ⟨o, place⟩ := Access.word_of word
       rw [place, Store.get?_root] at get
-      exact clean _ (.inl ⟨o, .inr rfl⟩) v get
+      exact clean _ (.inl ⟨.word, o, rfl⟩) v get
     · rw [none_] at storage
       cases storage
 

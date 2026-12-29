@@ -191,7 +191,8 @@ theorem ranges (wf : rangesWellFormed m.store = true) : rangesWellFormed m'.stor
 
 /-- The write changes no frozen value. -/
 theorem midFrozen (q : ObjId) : mid.root? (.frozen q) = m'.store.root? (.frozen q) := by
-  rw [L.set, Store.root?_setRoot_other _ _ fun eq => nomatch eq]
+  rw [L.set]
+  exact (Store.root?_setRoot_other _ _ (show Root.frozen q ≠ .binding f.act x from by simp)).symm
 
 /-- The consumption keeps what the frames name of frozen values. -/
 theorem midKept (h : R.StepFrom m s st m') : ∀ g ∈ st.frames, FrozenBindings.FrozenKept m.store mid g.act :=

@@ -264,10 +264,7 @@ theorem keeps_binding_write {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {
         exact states z hr (Root.binding.inj eq).2
       | binding z => exact trivial
       | constant z => exact trivial
-  have words := (RowEdit.rowEditKnown (RowEditAccess.lawful d) wf x.advance hd binds tests
-    (RowEdit.known_outside known fun _ => rfl) known
-    (Or.inr (Or.inl whole))).1
-  exact ⟨tests, words, RowEditClass.slot_words_kept (Or.inr (Or.inl whole)) proper apart.2⟩
+  exact (untyped_keeps known hd wf whole (by rw [place]; exact untyped) binds).1
 
 /-- An access of an event that writes no reference keeps every selection of a
 reference that survives it: the event carries the reference

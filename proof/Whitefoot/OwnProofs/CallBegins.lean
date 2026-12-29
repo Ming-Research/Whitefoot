@@ -469,7 +469,7 @@ theorem call_begins (h : R.StepFrom m s st m') (reach' : R.Reached m') (hp : st.
     obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.ready d hd
     unfold pendingPosition at position
     have typed := (Bool.and_eq_true_iff.mp position).1
-    have foot := WaitingWrites.dest_foot reach' run' whole hd typed
+    have foot := WaitingWrites.dest_foot reach' run' whole hd (pending_unfrozen position) typed
     have nc : ∀ c, d.root ≠ .constant c := by
       intro c eq
       rcases dest_origin D (show d ∈ D.ctl.pendingDest from hd) with

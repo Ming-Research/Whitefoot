@@ -41,7 +41,7 @@ theorem own_step_agrees {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} 
     (hrec : m'.record = m.record) (hroots : ∀ x ∈ m'.store.roots, x ∈ m.store.roots) :
     R.AllAgree m' := by
   have carries := hfrom.carries
-  obtain ⟨reach, agree, _, step, _⟩ := hfrom
+  obtain ⟨reach, agree, _, step, _⟩ := id hfrom
   have hend : m.ended = none := by
     obtain ⟨u, e, hu⟩ := stepBy_next step
     exact (stepStrand_next_shape hu).1
@@ -130,7 +130,7 @@ theorem replaced_stack_agrees {R : Realized C P Ty} {m m' : Machine P} {s : Stra
     R.StackAgrees m' holes releasing st.frames := by
   have whole := hfrom
   have carries := hfrom.carries
-  obtain ⟨reach, _, hst, step, _⟩ := hfrom
+  obtain ⟨reach, _, hst, step, _, history, _⟩ := hfrom
   have hend : m.ended = none := by
     obtain ⟨u, e, hu⟩ := stepBy_next step
     exact (stepStrand_next_shape hu).1

@@ -405,7 +405,7 @@ theorem access_side (I : Inside d pre post e) {p : RPlace Ty}
     (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
     (valid : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x)
     (refs : ∀ x, d.b.isRef x = true → d.store.root? (.binding d.f.act x) = I.s₁.root? (.binding d.f.act x))
-    {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option KeyRead}
+    {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option (Subject Ty)}
     (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
       acc ⟨kind, locs, mark, some p, key⟩ = true) :
     ∃ z, Begins I p z ∧ (acc.place.root.isFrozen = true ↔

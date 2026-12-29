@@ -224,11 +224,13 @@ variable {I : Inside d pre post e} {b : AState Ty} {gone left' : List String} {K
 
 /-- What the access that writes the place itself matches: the type at its
 address is the place's. -/
-theorem address (kept : RowEditEvents.Kept d.context (d.after pre) p) {mark : Bool} {key : Option KeyRead}
-    (nf : acc.place.root.isFrozen = false) (T : Tries d acc value ⟨.write, resolve (d.after pre) p, mark, some p, key⟩) :
+theorem address (kept : RowEditEvents.Kept d.context (d.after pre) p) {mark : Bool} {key : Option (Subject Ty)}
+    (nf : acc.place.root.isFrozen = false)
+    (plain : (SAccess.mk .write (resolve (d.after pre) p) mark (some p) key).isWord = false)
+    (T : Tries d acc value ⟨.write, resolve (d.after pre) p, mark, some p, key⟩) :
     (∀ i, p.steps.getLast? ≠ some (.measure i)) ∧ ∃ t, d.b.placeTy d.R.tc p = some t ∧
       RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = some t := by
-  obtain ⟨kind, l, hl, _⟩ := RowOwners.match_loc T.matched rfl
+  obtain ⟨kind, l, hl, _⟩ := RowOwners.match_loc T.matched plain
   have nm := RowEditEvents.nonmeasure_of_kept kept hl
   refine ⟨nm, ?_⟩
   have held := T.held
@@ -261,7 +263,7 @@ theorem place_goes (U : Usable I b gone left' [] p) (plain : ∀ y ∈ left', d.
   have under : ∀ l ∈ resolve (d.after pre) p, underRow d.R.tc (d.R.pr d.fn d.j) d.b.row true l = true :=
     I.under inside
   obtain ⟨⟨origin, there, _⟩, full, _⟩ := U.itself (I.under inside) T.matched T.held (by simp)
-  obtain ⟨_, t, ty, address⟩ := address kept (I.unfrozen T.matched (by simp) under) T
+  obtain ⟨_, t, ty, address⟩ := address kept (I.unfrozen T.matched (by simp) under) rfl T
   have direct := Usable.plain T.held
   refine advance T.starts (T.plain rfl) there (fun no => absurd kind no) (fun rd => ?_) (fun _ => ?_) fun _ v hv => ?_
   · rw [kind] at rd

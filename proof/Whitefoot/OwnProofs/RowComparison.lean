@@ -975,7 +975,7 @@ def Compares (tc : TypeCells Ty) (pr : Query Ty → Bool) (l r : Loc Ty) (x y : 
   (mayPrefixOrSelf tc pr l r = false → NoPrefix x y) ∧
   (overlapsLoc tc pr l r = false → x.beside y)
 
-theorem sameTarget (f : Facts tc pr val entry now act) {id : Nat × String} {crossed crossed' : Crossed}
+theorem sameTarget (f : Facts tc pr val entry now act) {id : Nat × String} {crossed crossed' : PathCrossings}
     (hx : Selected tc val now act G (.cover p id s crossed) x)
     (hy : Selected tc val now act G (.cover q id t crossed') y) :
     Compares tc pr (.cover p id s crossed) (.cover q id t crossed') x y := by
@@ -1208,7 +1208,7 @@ theorem noProper_of_reached {x y z : Sel} (sibs : SibsO (some y))
 path's steps start the anchor's, that place is no higher in storage than what
 the path selects, and it is lower where the machine depths say so. Where either
 lies in a frozen value, the target is above nothing the path selects. -/
-theorem anchor_above (f : Facts tc pr val entry now act) {i : Nat × String} {crossed : Crossed}
+theorem anchor_above (f : Facts tc pr val entry now act) {i : Nat × String} {crossed : PathCrossings}
     (hx : Selected tc val now act G (.cover p i s crossed) x) (hy : Selected tc val now act G (.path q) y)
     (root : p.root = q.root) (hp : q.steps <+: p.steps) :
     (NoProper x y ∧ NoPrefix x y) ∨ ∃ u, Encloses (some u) x.places x.base? ∧ SibsO (some u) ∧ SibsO (some y) ∧

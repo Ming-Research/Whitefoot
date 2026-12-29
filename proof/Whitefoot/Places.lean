@@ -124,13 +124,13 @@ def StepR.tag {Ty : Type} : StepR Ty → StepTag
 /-- What the steps of a path crossed that no program writes through: a storage's
 descriptor word, and a handle of a frozen object into the value it names
 [TYPE-2, SHARE-1]. -/
-structure Crossed where
+structure PathCrossings where
   measure : Bool := false
   content : Bool := false
   deriving DecidableEq, Repr
 
 /-- What either of two paths crossed. -/
-def Crossed.or (a b : Crossed) : Crossed := ⟨a.measure || b.measure, a.content || b.content⟩
+def PathCrossings.or (a b : PathCrossings) : PathCrossings := ⟨a.measure || b.measure, a.content || b.content⟩
 
 /-- A place: a root and its steps. -/
 structure RPlace (Ty : Type) where
@@ -148,7 +148,7 @@ formation [REF-1], and the steps below its prefix are gone. -/
 inductive Loc (Ty : Type) where
   | path (p : RPlace Ty)
   | cover (anchor : RPlace Ty) (target : Nat × String) (suffix : List (StepR Ty))
-    (crossed : Crossed)
+    (crossed : PathCrossings)
   deriving DecidableEq, Repr
 
 /-- What of a page a reference selects, as far as the filled window must reach
@@ -329,10 +329,10 @@ def Loc.handlePart : Loc Ty → Option (Loc Ty)
 
 /-- The readonly restrictions a location crossed, which a summary of it keeps
 [REF-1]. -/
-def Loc.crossed (l : Loc Ty) : Crossed := ⟨l.throughMeasure, l.throughContent⟩
+def Loc.crossed (l : Loc Ty) : PathCrossings := ⟨l.throughMeasure, l.throughContent⟩
 
 /-- What the locations of a list crossed. -/
-def crossedAny (ls : List (Loc Ty)) : Crossed := ⟨ls.any Loc.throughMeasure, ls.any Loc.throughContent⟩
+def crossedAny (ls : List (Loc Ty)) : PathCrossings := ⟨ls.any Loc.throughMeasure, ls.any Loc.throughContent⟩
 
 /-- Whether a step selects slots of a storage: an index, segment, range,
 selector `all`, page or window part step. -/

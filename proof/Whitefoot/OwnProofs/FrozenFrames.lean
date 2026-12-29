@@ -126,6 +126,7 @@ theorem frame_agrees (agree : R.AllAgree m) (live : m.ended = none) (found : m.s
     · exact ⟨_, _, first⟩
     · exact suspended_agrees below mem
 
+omit [Code C P] in
 /-- So is one a valid reference of a frame names. -/
 theorem named_held (agree : R.AllAgree m) (live : m.ended = none) (found : m.strand? t = some y) (hg : g ∈ y.frames)
     {r : Root} (named : Named R m.store g r) (inside : r.isFrozen = true) : Handled m.store r := by

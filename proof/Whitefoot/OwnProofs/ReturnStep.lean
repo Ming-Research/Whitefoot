@@ -101,7 +101,7 @@ private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet 
       named := by
         intro x q ks held
         rcases CallScope.row_reference d.reached d.running d.ran held rfl with prior | ⟨⟨n, eq⟩, _⟩
-        · exact reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [q]) prior rfl
+        · exact (reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [q]) prior rfl).read
         · exact ((h.outside (Foot.own x)).own n eq).elim
       holders := by
         intro z mem valid

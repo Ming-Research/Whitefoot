@@ -56,7 +56,7 @@ theorem waiting_unfrozen (reach : R.Reached m) (run : R.AgreedRun m) (hy : y ∈
     (Q := fun _ x => ∀ k dest writes next produced, x.mode = .host k dest writes next produced →
       ∀ q ∈ dest :: writes, q.root.isFrozen = false) ?_ ?_ ?_ reach run y hy ⟨_, _, _, _, _, mode⟩
     k dest writes next produced mode
-  · intro m m₁ s st f callers store evs name args dest writes next here now _ _ made k' dest' writes' next' p' eq
+  · intro m m₁ s st f callers store evs name args dest writes next here now _ _ made _ k' dest' writes' next' p' eq
     have same : (Mode.host (m.counts f.origin).hostCalls dest writes next none : Mode P) =
         .host k' dest' writes' next' p' := eq
     cases same

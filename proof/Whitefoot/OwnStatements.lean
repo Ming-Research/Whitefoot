@@ -233,7 +233,7 @@ def SameOrDisjointSound : Prop :=
 descendant of R, on either side of the judgment. -/
 def CoverSound : Prop :=
   ∀ (Ty : Type) [DecidableEq Ty] (tc : TypeCells Ty) (pr : Query Ty → Bool) (a : RPlace Ty)
-    (t : Nat × String) (s : List (StepR Ty)) (crossed : Crossed) (q : RPlace Ty),
+    (t : Nat × String) (s : List (StepR Ty)) (crossed : PathCrossings) (q : RPlace Ty),
     q.root = a.root → (q.steps <+: a.steps ∨ a.steps <+: q.steps) →
       judgeLoc tc pr (.cover a t s crossed) (.path q) ≠ .disjoint ∧
         judgeLoc tc pr (.path q) (.cover a t s crossed) ≠ .disjoint

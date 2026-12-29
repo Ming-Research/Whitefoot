@@ -1581,7 +1581,7 @@ def writesFrozen (prog : OwnProgram Ty) (st : AState Ty) (e : Ev Ty) : Bool :=
   | .pop p _ => through p
   | .init .. | .read _ | .formRef .. | .formRange .. | .formEntries .. | .test .. | .selectRef .. | .select ..
   | .destructure .. | .ret .. | .storeRef .. | .share .. | .scopeExit _ | .branch _ | .start ..
-  | .join | .joinOne _ | .handle .. | .atomicBegin .. | .atomicEnd _ | .input .. | .close .. => false
+  | .join | .joinOne _ | .handle .. | .decide .. | .atomicBegin .. | .atomicEnd _ | .input .. | .close .. => false
 
 -- spec TYPE-2 295ad915c2692abb
 -- spec TYPE-2 b8996b0a79ecfaca

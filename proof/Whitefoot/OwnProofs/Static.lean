@@ -1197,7 +1197,7 @@ theorem Slots.single (h : Slots b t m ls) (r : SRoot) :
 path. At equal length a prefix is the original sequence, so a canonical
 cover with the same mark would have triggered the unchanged-list branch. The
 mark only turns on. -/
-theorem replace_score (hk : n ≤ k) {p : RPlace Ty} {crossed : Crossed} {z : Loc Ty}
+theorem replace_score (hk : n ≤ k) {p : RPlace Ty} {crossed : PathCrossings} {z : Loc Ty}
     (valid : Bounded b n z) (canon : Canonical t z) (root : z.root = p.root)
     (pre : p.steps <+: z.known.steps) (keeps : z.crossed.Within crossed)
     (ne : z ≠ .cover p t [] crossed) :

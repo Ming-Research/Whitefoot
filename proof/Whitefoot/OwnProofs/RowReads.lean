@@ -1045,8 +1045,9 @@ theorem path_root {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act
     {acc : Access} {sa : SAccess Ty} (matched : accessMatches tc val entry now act dests acc sa = true)
     {p : RPlace Ty} (locs : sa.locs = [Loc.path p]) {y : String} (root : p.root = .binding y)
     (plain : .deref ∉ p.steps) (nonread : acc.kind ≠ .read) : acc.place.root = .binding act y := by
-  simp only [accessMatches, Bool.and_eq_true, List.any_eq_true] at matched
-  obtain ⟨_, l, hl, _, _, stored⟩ := matched
+  have plainLoc := matched_plain matched (by simp [locs])
+  obtain ⟨l, hl, here⟩ := List.any_eq_true.mp (matched_storage matched plainLoc)
+  have stored := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp here).2).2
   replace stored := (Bool.or_eq_true_iff.mp stored).resolve_left (by simpa using nonread)
   rw [locs] at hl
   obtain rfl := List.mem_singleton.mp hl

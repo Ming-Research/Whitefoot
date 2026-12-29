@@ -399,6 +399,7 @@ private theorem Fixed.support (fixed : Fixed w r₀ v ts) {q : Place} (hq : q �
   · exact .inr (fixed.roots q (.inl (by rw [fixed.targets]; exact hq)) nf).1
   · exact .inr (fixed.roots _ (.inr ⟨q, hq, rfl⟩) nf).1
 
+omit [Code C P] [DecidableEq Ty] in
 /-- An event that spares the old roots and the frozen values handles name, and
 whose access leaves the places the reference names, does not end the
 reference. -/

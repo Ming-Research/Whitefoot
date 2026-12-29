@@ -138,7 +138,11 @@ theorem unfrozen {acc : Access} {dests : List Place} {sa : SAccess Ty}
     (matched : accessMatches d.R.tc (d.R.val d.m d.f) d.m.store d.store d.f.act dests acc sa = true)
     (nonread : sa.kind ≠ .read) (under : ∀ l ∈ sa.locs, underRow d.R.tc (d.R.pr d.fn d.j) d.b.row true l = true) :
     acc.place.root.isFrozen = false := by
-  obtain ⟨l, hl, stores⟩ := match_stored matched (by rw [(RowOwners.match_loc matched).1]; exact nonread)
+  by_cases word : sa.isWord = true
+  · obtain ⟨o, place⟩ := Access.word_of (matched_word matched word).2.1
+    rw [place]
+    rfl
+  obtain ⟨l, hl, stores⟩ := match_stored matched (Bool.eq_false_iff.mpr word) (by rw [(matched_kind matched).1]; exact nonread)
   exact stores_unfrozen I.S (under l hl) stores
 
 /-- A write or a consumption of the event is at no state of a statement on a

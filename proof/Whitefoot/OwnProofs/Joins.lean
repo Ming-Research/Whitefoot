@@ -196,7 +196,7 @@ variable {tc : TypeCells Ty} {v : Valuation} {st : Store} {act : ActId}
   {a : RPlace Ty} {ts : List Place} {base : Option RunBase}
 
 omit [DecidableEq Ty] in
-theorem under_iff {t : Nat × String} {s : List (StepR Ty)} {crossed : Crossed} {q : Place} :
+theorem under_iff {t : Nat × String} {s : List (StepR Ty)} {crossed : PathCrossings} {q : Place} :
     concretizesB tc v st act (.cover a t s crossed) q = true ↔ Covered st (concretize tc v st act a) q := by
   show (concretize tc v st act a).any (fun x => x.holds q || x.reach.any (Place.enters st · q)) = true ↔
     Covered st (concretize tc v st act a) q
@@ -212,7 +212,7 @@ theorem under_iff {t : Nat × String} {s : List (StepR Ty)} {crossed : Crossed} 
     exact or_congr ov_holds_iff ⟨fun ⟨p, hp, h⟩ => ⟨p, hp, entered_iff.mp h⟩, fun ⟨p, hp, h⟩ => ⟨p, hp, entered_iff.mpr h⟩⟩
 
 omit [DecidableEq Ty] in
-theorem cover_iff {t : Nat × String} {s : List (StepR Ty)} {crossed : Crossed} :
+theorem cover_iff {t : Nat × String} {s : List (StepR Ty)} {crossed : PathCrossings} :
     locSelects tc v st act (.cover a t s crossed) ts base = true ↔
       EnclosesIn st (concretize tc v st act a) ts base := by
   simp only [locSelects, EnclosesIn, Bool.and_eq_true, List.all_eq_true, under_iff]
@@ -508,17 +508,17 @@ theorem shaped_prefix {p : RPlace Ty}
   exact h
 
 /-- What one path crossed another has too. -/
-structure _root_.Kernel.Crossed.Within (a b : Crossed) : Prop where
+structure _root_.Kernel.PathCrossings.Within (a b : PathCrossings) : Prop where
   measure : a.measure = true → b.measure = true
   content : a.content = true → b.content = true
 
-theorem _root_.Kernel.Crossed.Within.refl (a : Crossed) : a.Within a := ⟨id, id⟩
+theorem _root_.Kernel.PathCrossings.Within.refl (a : PathCrossings) : a.Within a := ⟨id, id⟩
 
 /-- Shortening a location to a cover gives it the identity of the
 destination head and holder, and the cover keeps what the location
 crossed. The predicate need only survive that identity. -/
 def StableAt (t : Nat × String) (P : Loc Ty → Prop) : Prop :=
-  ∀ {l : Loc Ty} {p : RPlace Ty} {crossed : Crossed}, P l → p.root = l.known.root →
+  ∀ {l : Loc Ty} {p : RPlace Ty} {crossed : PathCrossings}, P l → p.root = l.known.root →
     p.steps <+: l.known.steps → l.crossed.Within crossed → P (.cover p t [] crossed)
 
 /-- A location predicate that survives shortening at every identity. -/

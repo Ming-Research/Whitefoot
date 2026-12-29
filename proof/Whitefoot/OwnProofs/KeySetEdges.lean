@@ -61,7 +61,7 @@ theorem resolved_of_placed (h : l.known.steps.all StepR.placed = true) : Joins.R
   cases this
 
 /-- A head's cover for the key set reads it with no suffix. -/
-theorem own_below {p : RPlace Ty} {t : Nat × String} {crossed : Crossed} (h : machineName t.2 = true) :
+theorem own_below {p : RPlace Ty} {t : Nat × String} {crossed : PathCrossings} (h : machineName t.2 = true) :
     Loc.typedBelow tc v s rt (G.atKey q) (.ref q []) (.cover p t [] crossed) = true := by
   simp [Loc.typedBelow, Loc.readsBelow, atKey_machine h, stepsFrom, basesTyped, Sel.wellFormed,
     Sel.matchesCapture, Held.targets, Held.base]
@@ -178,7 +178,7 @@ theorem handle_machine (x : String) : machineName ("$handle" ++ x) = true := by
 
 /-- A cover of a prefix of a location reads what the location reads. -/
 theorem shortened {t : Nat × String} (h : machineName t.2 = true) (old : Reads tc v s rt act G q l) {p : RPlace Ty}
-    (hr : p.root = l.known.root) (hp : p.steps <+: l.known.steps) (crossed : Crossed) :
+    (hr : p.root = l.known.root) (hp : p.steps <+: l.known.steps) (crossed : PathCrossings) :
     Reads tc v s rt act G q (.cover p t [] crossed) := by
   have at' := reads_iff.mp (stable_reads h (reads_iff.mpr old) hr hp (.refl l.crossed))
   exact ⟨at'.known, fun _ _ _ _ e => (by cases e; rfl), at'.selects, at'.typed, own_below h, at'.key⟩

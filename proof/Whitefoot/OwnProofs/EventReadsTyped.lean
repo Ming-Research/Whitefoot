@@ -159,7 +159,7 @@ theorem guard_holds (h : d.Entered) (own : ∀ y ∈ (d.input.bindStates (guard.
     valid := fun r valid => by
       rcases cases_ r valid with ⟨_, _, t, saved, decl, _⟩ | ⟨z, mem, ok, rfl⟩
       · exact ⟨t, _, _, saved, decl, rfl⟩
-      · obtain ⟨v, t', sel, _, root, decl', selects, _⟩ := GuardReads.holder_placed agree shared mem ok
+      · obtain ⟨v, t', sel, root, decl', selects, _⟩ := GuardReads.holder_placed agree shared mem ok
         exact ⟨t', v, sel, root, decl', selects⟩
     state := fun y _ o' ks _ r held z valid stored sel q hq root => by
       rcases cases_ r valid with ⟨_, _, t, saved, _, stateTy, fit⟩ | ⟨g, mem, ok, rfl⟩

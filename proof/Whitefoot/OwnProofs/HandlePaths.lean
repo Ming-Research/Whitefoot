@@ -113,7 +113,7 @@ theorem handle_syms {l m : Loc Ty} (h : l.handlePart = some m) : ∀ i ∈ m.sym
 
 /-- The handle part of a location a join shortens is the location's own, or a
 cover of a prefix of it. -/
-theorem handle_short {l m : Loc Ty} {p : RPlace Ty} {t : Nat × String} {crossed : Crossed}
+theorem handle_short {l m : Loc Ty} {p : RPlace Ty} {t : Nat × String} {crossed : PathCrossings}
     (h : l.handlePart = some m) (hr : p.root = l.known.root) (hp : p.steps <+: l.known.steps)
     (hc : l.crossed.Within crossed) :
     ∃ m', (Loc.cover p t [] crossed).handlePart = some m' ∧

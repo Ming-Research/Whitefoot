@@ -182,11 +182,11 @@ theorem Typed.passed {now : Prop} {K : Machine P → Prop} (typed : Typed R H m)
   obtain ⟨frames, names⟩ := back
   refine ⟨fun r t root => ?_, fun o d h => ?_, fun y hy v result a x to linked t root => ?_, fun y hy =>
     (typed.delivers y hy).mono grows.keeps⟩
-  · rcases root.before grows frames with old | ⟨a, x, rfl, new⟩ | ⟨o, t', rfl, new⟩
+  · rcases root.before grows frames with old | ⟨a, x, rfl, new⟩ | ⟨k, o, t', rfl, new⟩
     · exact (typed.roots r t old).mono grows.keeps
     · exact good_root fun v here => absurd (active _ _ _ here) new
     · refine good_root fun v here => ?_
-      obtain ⟨_, there, _⟩ := registry.state .shared o v here
+      obtain ⟨_, there, _⟩ := registry.state k o v here
       rw [(creates_fresh new).1] at there
       cases there
   · rcases names o d h with old | ⟨t, eq, _, _, _, one, capture⟩
@@ -198,11 +198,11 @@ theorem Typed.passed {now : Prop} {K : Machine P → Prop} (typed : Typed R H m)
       rw [same] at mem
       exact ⟨t, eq, grows.keeps _ mem⟩
   · obtain ⟨z, hz, link⟩ := linked
-    rcases root.before grows frames with old | ⟨a', x', eq, new⟩ | ⟨_, _, eq, _⟩
+    rcases root.before grows frames with old | ⟨a', x', eq, new⟩ | ⟨k, _, _, eq, _⟩
     · exact (typed.results y hy v result a x to ⟨z, hz, link⟩ t old).mono grows.keeps
     · rw [← (Root.binding.inj eq).1] at new
       exact absurd (linked_live reach hz link) new
-    · cases eq
+    · cases k <;> cases eq
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A strand that awaits nothing, and whose frames started no strand but those
