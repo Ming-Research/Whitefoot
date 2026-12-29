@@ -25,7 +25,7 @@ private theorem silentControl (first : f.act = (st.id, 0))
     simp [applyControl, children, dest, held, free, Machine.lastReturn_first first] at ok
     split at ok
     · cases ok
-      exact Adds.emit (h.finish _) fun k hk => still_one hk ⟨fun _ e => nomatch e, fun _ e => nomatch e⟩
+      exact Adds.emit (h.finish _) fun k hk => still_one hk ⟨fun _ e => (nomatch e), fun _ e => (nomatch e)⟩
     · cases ok
       exact h.set _
   case overlap =>
@@ -37,8 +37,8 @@ private theorem silentControl (first : f.act = (st.id, 0))
     · intro k hk
       obtain ⟨⟨g, entry, args⟩, _, member⟩ := List.mem_flatMap.mp hk
       exact bindEvents_still _ _ _ member
-  case host _ _ waits => cases waits <;> first | cases other | cases ready
-  all_goals first | cases other | cases ready
+  case host _ _ waits _ _ _ => cases waits <;> first | (cases other; done) | cases ready
+  all_goals first | (cases other; done) | cases ready
 
 /-- The ordinal counts only accesses, unlike the absolute trace position. -/
 def ordinal (m n : Machine P) (i : Nat) : Nat :=
@@ -57,7 +57,7 @@ private theorem atOrdinal {xs : List Event} {i : Nat} {e : Event} {a : Access}
     | succ i =>
       have rest := ih (i := i) seen
       unfold accessesOf at *
-      cases h : access? x.kind <;> simp [List.filterMap_cons, h, rest]
+      cases h : access? x.kind <;> simp [h, rest]
 
 /-- The creation's first write installs the new root directly. Every
 other destination is relocated from the operand at the very same index. -/
@@ -217,8 +217,10 @@ theorem firstRun (h : Prepared c env m y st f) : ∃ n, FirstRun c env m n y st 
   let n := commit raw effects
   have next : stepStrand c env.solo m y = .next raw effects := by
     simp only [stepStrand, h.running, h.lookup, h.active, ReplayControl.soloRoom, h.free,
-      h.mode, Bool.false_eq_true, ↓reduceIte, rowStep, h.frames]
-    rw [show (tick st).reach = st.reach from rfl, row]
+      h.mode, Bool.false_eq_true, ↓reduceIte]
+    change rowStep c env.solo m (tick st) = _
+    rw [rowStep, show (tick st).frames = [f] from h.frames]
+    simp only [show (tick st).reach = st.reach from rfl, row]
     exact control
   have step : stepBy c env.solo m y = some n := by
     simp only [stepBy, next, ReplayControl.soloTurn, ↓reduceIte, n]
@@ -231,7 +233,7 @@ theorem firstRun (h : Prepared c env m y st f) : ∃ n, FirstRun c env m n y st 
   refine ⟨n, ⟨_, _, _, _, _, run, next⟩, step, ?_, ?_⟩
   · obtain ⟨xs, tr, _⟩ := before
     obtain ⟨ys, more, _⟩ := control_accesses control
-    exact ⟨xs ++ ys, by change raw.trace.toList = _; rw [more, tr, List.append_assoc]⟩
+    exact ⟨xs ++ ys, by symm; change raw.trace.toList = _; rw [more, tr, List.append_assoc]⟩
   intro i e a fresh seen kind
   have at_i : (stepEvents m n)[i - m.trace.size]? = some e := by
     rw [stepEvents, List.getElem?_drop, Array.getElem?_toList, Nat.add_sub_of_le fresh, seen]
@@ -239,7 +241,7 @@ theorem firstRun (h : Prepared c env m y st f) : ∃ n, FirstRun c env m n y st 
       (List.mem_of_getElem? at_i) with ⟨strand, origin, _⟩ | ⟨_, _, no⟩
   · have orig : m.originOf y = y := by simp [Machine.originOf, h.lookup, Strand.origin, h.frames, h.origin]
     refine ⟨strand, origin.trans orig, _, _, _, _, _, run, ?_⟩
-    obtain ⟨ks, later, cause⟩ := ordered (i := ordinal m n i) (a := a) path h.first hr ready control
+    obtain ⟨ks, later, cause⟩ := ordered (st := tick st) (i := ordinal m n i) (a := a) path h.first hr ready control
     apply cause
     obtain ⟨xs, tr, kinds⟩ := (before.trans later).same (u := n) rfl
     have eq : stepEvents m n = xs := by
