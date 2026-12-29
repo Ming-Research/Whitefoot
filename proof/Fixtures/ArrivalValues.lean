@@ -315,8 +315,10 @@ example {C P T : Type} [Code C P] [DecidableEq T] {Q : Realized C P T}
     StrandLocal.SameOn (StrandLocal.Readable t other.holding) (ms n).store u.store ∧
     ∃ new : List Event, u.trace = (ms n).trace ++ new.toArray ∧
       ∀ e ∈ new, StrandLocal.EvApart (StrandLocal.Readable t other.holding) e := by
-  have quiet := OtherStrands.production_quiet path path.shape.2.1 step ne lookup
+  have quiet := path.productionQuiet step ne lookup
   obtain ⟨new, eq, apart⟩ := quiet.events
   exact ⟨OtherStrands.same_of_quiet path.path.reaches step quiet, new, eq, fun e he => (apart e he).1⟩
+
+#print axioms Kernel.Realized.ArrivedOn.productionQuiet
 
 end Kernel.ArrivalValues

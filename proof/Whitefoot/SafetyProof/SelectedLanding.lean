@@ -316,6 +316,17 @@ theorem ArrivedOn.waitingPlaces (path : Q.ArrivedOn ms ss n) {st : Strand P} (me
   exact ⟨_, _, rfl, (path.cut (Nat.le_of_lt lt)).ordered.hostPlaces (path.stackSource lt)
     (st := x) (f := f) made.running made.row⟩
 
+/-- Host production needs no row at the waiting machine. -/
+theorem ArrivedOn.productionQuiet (path : Q.ArrivedOn ms ss n)
+    {s t : StrandId} {other : Strand P} {u : Machine P}
+    (step : stepAt Q.code Q.env (ms n) (.host s) = some u)
+    (ne : t ≠ s) (lookup : (ms n).strand? t = some other) :
+    OtherStrands.Quiet (StrandLocal.Readable t other.holding) (ms n) u := by
+  refine OtherStrands.productionAt (R := Q) path.path.reaches path.shape.1.1 path.shape.1.2 ?_
+    path.shape.2.1 step ne lookup
+  intro st mem k dest writes next mode
+  exact ⟨(path.hostValues mem mode).1, path.waitingPlaces mem mode⟩
+
 /-- The no-handle check is used at the call, before the outcome is produced. -/
 theorem ArrivedOn.hostBare (h : Q.ArrivedOn ms ss n)
     (bare : ∀ j, j < n → HostValuesHoldNoHandleAt Q (ms j))
