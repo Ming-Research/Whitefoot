@@ -394,6 +394,7 @@ def ArgumentsTyped (sig : EntrySig σ) (params : List (RootEntry σ.toRelSetting
       (∀ region ∈ (clausesOf d).regions σ (entryIndex σ sig s params d) true,
         ∀ y ∈ shown σ (entryIndex σ sig s params d) s ty e.held region, y.typed = true)
 
+omit [DecidableEq T] in
 theorem argumentsTyped_of_laws {sig : EntrySig σ} {params : List (RootEntry σ.toRelSetting)}
     (laws : StateLaws σ) : ArgumentsTyped sig params own o rt val s targets := by
   intro _ _ _ _ _ _ _ _ _ _ E

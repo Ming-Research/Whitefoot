@@ -412,6 +412,7 @@ import Fixtures.InvariantFormationTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.CallForms
 import Fixtures.CallFormsTesting
+import Fixtures.LinkedRegions
 import Fixtures.SuppliedCallConditions
 import Fixtures.SuppliedCallEnds
 import Fixtures.SuppliedCallStates

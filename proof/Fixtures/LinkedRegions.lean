@@ -117,6 +117,13 @@ def view (I : ChapterInput) : OverlapAt Ty := {
         | _ => none
       return .path ⟨path.root, steps⟩ }
 
+private theorem measure_goes {d : FormalReads} (mode : d.mode = none)
+    (idx : String → Option Int) (v : Valuation) :
+    RegionReads.Goes I.chapterSetting I.cells d idx v (.owned slots1) slots1 [.measure "len"] [.measure Layout.len] := by
+  rw [RegionReads.Goes, mode]
+  exact ⟨.measure (fun _ _ h => (Option.some.inj (show some [Layout.len] = _ from h)).symm)
+    (beside I), .measure (u := .int 8 false) _ rfl rfl⟩
+
 variable [TypeSys Ty]
 
 private def measureRow : RowRegion := { path := [], selection := .measure "len" }
@@ -139,19 +146,12 @@ def checks (b : Boundary Ty RelClause) (d : FormalReads) : Bool :=
   d.mode.isNone && d.rows.all (rowCheck I b d.parameter) &&
     (d.requirements ++ d.postconditions).all (clauseCheck b d.parameter)
 
-private theorem measure_goes {d : FormalReads} (mode : d.mode = none)
-    (idx : String → Option Int) (v : Valuation) :
-    Goes I.chapterSetting I.cells d idx v (.owned slots1) slots1 [.measure "len"] [.measure Layout.len] := by
-  rw [Goes, mode]
-  exact ⟨.measure (fun _ _ h => (Option.some.inj (show some [Layout.len] = _ from h)).symm)
-    (beside I), .measure (u := .int 8 false) _ rfl rfl⟩
-
 private theorem clause_path {b : Boundary Ty RelClause} {d : FormalReads} (mode : d.mode = none)
     (eval : Term → Option Int) (v : Valuation) (req : Bool) (u : ReadUse)
     (ok : clauseCheck b d.parameter u = true) :
     ∃ w c ts, (w, c) ∈ comparedCovers b ∧
       (view I).resolve c = some (.path ⟨.refParam d.parameter, ts⟩) ∧
-      Goes I.chapterSetting I.cells d (fun x => eval (.name x)) v (.owned slots1) slots1
+      RegionReads.Goes I.chapterSetting I.cells d (fun x => eval (.name x)) v (.owned slots1) slots1
         (u.region I.chapterSetting (clausesOf d) req eval) ts := by
   unfold clauseCheck at ok
   split at ok
@@ -162,7 +162,7 @@ private theorem clause_path {b : Boundary Ty RelClause} {d : FormalReads} (mode 
     rcases hm with rfl | rfl
     · exact ⟨w, _, [.measure Layout.len], mem, rfl, measure_goes I mode _ _⟩
     · refine ⟨w, _, [.measure Layout.cap], mem, rfl, ?_⟩
-      rw [Goes, mode]
+      rw [RegionReads.Goes, mode]
       exact ⟨.measure (m := "cap") (fun _ _ h => (Option.some.inj (show some [Layout.cap] = _ from h)).symm)
         (beside I), .measure (u := .int 8 false) _ rfl rfl⟩
   · cases ok
@@ -180,9 +180,9 @@ theorem listed {b : Boundary Ty RelClause} {d : FormalReads} (ok : checks I b d 
         fun _ => ⟨goes, (fun h => nomatch h), fun _ => ⟨_, List.mem_cons_self⟩⟩⟩
     · obtain ⟨w, _, check⟩ := List.any_eq_true.mp part
       obtain ⟨rfl, entry, _⟩ := of_decide_eq_true check
-      have goes : Goes I.chapterSetting I.cells d (fun x => eval (.name x)) v (.owned slots1) slots1
+      have goes : RegionReads.Goes I.chapterSetting I.cells d (fun x => eval (.name x)) v (.owned slots1) slots1
           [.group (.window (partWord w))] [.part slots1 w] := by
-        rw [Goes, mode]
+        rw [RegionReads.Goes, mode]
         exact ⟨.window (w := w) rfl (alike I), .many (u := .int 8 false) rfl rfl rfl rfl⟩
       refine ⟨_, entry, rfl, fun _ => rfl, by cases w <;> rfl, [.part slots1 w], rfl, goes,
         fun _ => ⟨goes, fun _ => ?_, (fun h => nomatch h)⟩⟩
