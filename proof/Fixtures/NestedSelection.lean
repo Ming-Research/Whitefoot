@@ -100,11 +100,12 @@ theorem inMember : Reached 5 (need child home) := by
 
 def nestedFrame (m : M) : Option (Frame SourcePt) := do
   let st ← m.strand? [0]
-  guard (st.pending.isEmpty && st.mode == .run)
-  let f ← st.frames.head?
-  match execRow st.reach (Code.rowAt subject f.point f.act) m.store [] with
-  | .ok _ _ (.overlap ..) => some f
-  | _ => none
+  match st.pending, st.mode, st.frames with
+  | [], .run, f :: _ =>
+    match execRow st.reach (Code.rowAt subject f.point f.act) m.store [] with
+    | .ok _ _ (.overlap ..) => some f
+    | _ => none
+  | _, _, _ => none
 
 theorem siteOf {m : M} {f : Frame SourcePt} (found : nestedFrame m = some f) :
     ∃ st members cells next, AtSite subject m st f members cells next := by
@@ -112,18 +113,17 @@ theorem siteOf {m : M} {f : Frame SourcePt} (found : nestedFrame m = some f) :
   obtain ⟨st, lookup, rest⟩ := Option.bind_eq_some_iff.mp found
   have id : st.id = [0] := by
     unfold Machine.strand? at lookup
-    exact beq_iff_eq.mp (List.find?_some lookup)
-  cases pending : st.pending with
-  | cons => simp [pending] at rest
-  | nil =>
-    cases mode : st.mode <;> simp [pending, mode] at rest
-    cases frames : st.frames with
-    | nil => simp [frames] at rest
-    | cons g gs =>
-      simp [frames] at rest
-      split at rest <;> simp_all only [Option.some.injEq, reduceCtorEq]
-      subst g
-      exact ⟨st, _, _, _, by rw [id]; exact lookup, pending, mode, ⟨gs, frames⟩, _, _, by assumption⟩
+    simpa using List.find?_some lookup
+  dsimp only at rest
+  split at rest
+  · rename_i g gs pending mode frames
+    split at rest
+    · rename_i store events members cells next ran
+      cases rest
+      exact ⟨st, members, cells, next, by rw [id]; exact lookup, pending, mode, ⟨gs, frames⟩,
+        store, events, ran⟩
+    · cases rest
+  · cases rest
 
 def here (f : Frame SourcePt) := (ledger 6).atLaunch code.base.params source f
 
@@ -138,7 +138,61 @@ def observed (f : Frame SourcePt) : Bool :=
     (code.outerReferences inner).any fun x => x.1 == r && x.2.any fun q => q.any fun q =>
       actual f == some q.toTargetPlace && capture (here f) f.act q.toTargetPlace == some path
 
-#guard ((nestedFrame (machine 6)).any observed)
-#guard (machine 6).store.root? (.binding child r) == some (.ref (base.below (Layout.slotPath 0)))
+private theorem some_of_any {α : Type} {o : Option α} {p : α → Bool} (h : o.any p = true) :
+    ∃ x, o = some x ∧ p x = true := by
+  cases o with
+  | none => cases h
+  | some x => exact ⟨_, rfl, h⟩
+
+/-- An explicit, nonempty launch selection. The activation that holds the
+array is the parent, while the read of r uses the member's private copy. -/
+theorem nested :
+    ∃ f qs q h, Followed subject env (machine 6) (ledger 6) ∧
+      LaunchingAt subject env (machine 6) f ∧ code.siteAt f.point = some inner ∧
+      f.act = child ∧ owner f a = parent ∧ owner f r = child ∧
+      (∃ k, ([0], k) ∈ (machine 6).members ∧ k.taken = true) ∧
+      refValid (machine 6).trace (.binding child r) = true ∧
+      (r, qs) ∈ code.outerReferences inner ∧ some q ∈ qs ∧ actual f = some q.toTargetPlace ∧
+      Selected (here f) (launchStore (machine 6) f) f.act r q h
+        [(Place.binding child a).below (Layout.slotPath 1)] := by
+  have checked : (nestedFrame (machine 6)).any observed = true := by decide +kernel
+  obtain ⟨f, found, data⟩ := some_of_any checked
+  simp only [observed, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at data
+  obtain ⟨⟨⟨⟨⟨⟨act, array⟩, holder⟩, site⟩, valid⟩, ⟨⟨s, k⟩, member, id, taken⟩⟩, ⟨⟨name, qs⟩, mem, eq, choice⟩⟩ := data
+  change s = [0] at id
+  change name = r at eq
+  subst s name
+  obtain ⟨candidate, listed, ok⟩ := choice
+  obtain ⟨q, rfl, both⟩ := some_of_any ok
+  simp only [Bool.and_eq_true, beq_iff_eq] at both
+  have there : Reached 6 (need child (owner f)) :=
+    carry inMember (by decide +kernel) (by decide +kernel) (by decide +kernel) array.symm
+  have launch : LaunchingAt subject env (machine 6) f :=
+    ⟨there.reach, by unfold Race; decide +kernel, siteOf found⟩
+  have use : Required (machine 6) (here f) f r q.toTargetPlace (need child (owner f)) := by
+    refine ⟨path, [base], both.2, ?_, ?_⟩
+    · rw [holder]; rfl
+    · intro p hp
+      exact List.mem_singleton.mp hp
+  obtain ⟨h, ps, selected⟩ := there.storage.select (q := q) use
+  have stored : (machine 6).store.root? (.binding child r) = some (.ref slot) := by decide +kernel
+  rw [← holder] at stored
+  have hEq := Option.some.inj (selected.binding.symm.trans (launchLookup (f := f) stored))
+  subst h
+  have renamed : names f (.binding parent a) = .binding child a := by
+    have sw : names f (.binding child a) = .binding parent a := by
+      rw [← act, ← array]
+      simp [names, swapOwner, owner]
+    rw [← sw]
+    exact swapOwner_twice _ _ _
+  have slots := selected.targets
+  simp [Held.renamed, Held.targets, Place.renamed, slot, base, Place.binding, Place.below, parent] at slots
+  refine ⟨f, qs, q, _, there.history, launch, site, act, array, holder, ⟨k, member, taken⟩, valid,
+    mem, listed, both.1, ?_⟩
+  rw [← slots] at selected
+  unfold parent at renamed
+  simpa only [renamed, Place.below, Place.binding] using selected
+
+#print axioms nested
 
 end NestedSelection
