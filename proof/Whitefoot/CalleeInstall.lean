@@ -10,7 +10,10 @@ variable {c : Started SiteCode} {m n : Machine SourcePt} {x t : Strand SourcePt}
   {p : Option (Frame SourcePt)} {f : Frame SourcePt} {fs : Frames} {s : StrandId}
 
 theorem found_id (look : m.strand? s = some x) : x.id = s :=
-  beq_iff_eq.mp (List.find?_some look)
+  by
+    have found : m.strands.find? (·.id == s) = some x := look
+    have eq := List.find?_some found
+    simpa using eq
 
 theorem Aligned.keep (ok : Aligned c m) (same : n.strands = m.strands) : Aligned c n := by
   unfold Aligned Waiting Machine.strand? at *

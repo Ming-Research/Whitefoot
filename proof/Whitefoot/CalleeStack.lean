@@ -153,7 +153,7 @@ theorem Chain.to_body (ch : Chain c (h :: fs)) {a : ActId}
     have below : g ∈ next :: rest := (List.mem_cons.mp mem).resolve_left (fun e => same (e ▸ eq))
     have selected := List.isPrefixOf_iff_prefix.mpr
       (pre.trans (ch.2.1 g below (body g mem eq)))
-    rw [List.filter_cons, if_pos selected] at through
+    rw [List.filter_cons, ite_eq_left selected] at through
     simp only [ ↓reduceIte, List.takeWhile_cons,
       bne_iff_ne.mpr same, List.all_cons, Bool.and_eq_true] at through
     exact (ch.2.2.1 (role_iff.mp through.1) next rest rfl).trans
