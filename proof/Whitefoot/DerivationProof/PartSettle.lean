@@ -140,9 +140,9 @@ theorem safe_source (su : Supply c) (h : Supports c M ls) (fixed : Fixed c M ps)
     · exact Fewer.append (Fewer.refl [[i.concl]]) (Fewer.unless (fun h1 =>
         List.all_eq_true.mpr (fun q hq => h.entails q (List.all_eq_true.mp h1 q hq))) _)
     · intro w hw
-      rcases List.mem_append.mp hw with hw | hw
-      · obtain rfl := List.mem_singleton.mp hw
-        simpa using su.fact i hi
+      rw [Ctx.left] at hw
+      rcases List.mem_cons.mp hw with rfl | hw
+      · simpa using su.fact i hi
       · split at hw
         · cases hw
         obtain rfl := List.mem_singleton.mp hw
@@ -159,5 +159,83 @@ theorem safe_source (su : Supply c) (h : Supports c M ls) (fixed : Fixed c M ps)
     | true =>
       obtain ⟨cs, hi, rfl⟩ := List.mem_map.mp hs
       exact (tr rfl).items h fixed hi
+
+private theorem simulate_close (su : Supply c) (fixed : Fixed c M ps)
+    (st : Decide.Settled c trying low' M)
+    (tr : ∀ xs, Supports c M xs → trying = true → Trials c M xs low low') :
+    ∀ n xs, (expand c ps gs).room xs < n → Supports c M xs →
+      ((expand c ps gs).close trying low xs).isNone ≠ true
+  | 0, _, hn, _ => absurd hn (Nat.not_lt_zero _)
+  | n + 1, xs, hn, h => by
+    rcases Decide.close_step (expand c ps gs) trying low xs with
+      ⟨hc, _⟩ | ⟨_, ⟨_, he⟩ | ⟨hx, _⟩ | ⟨w, _, hx, hr, he⟩ | ⟨_, _, _, _, he⟩⟩
+    · have h1 := h.clash hc
+      rw [st.clash] at h1
+      cases h1
+    · rw [he]; exact Bool.false_ne_true
+    · obtain ⟨src, hs, hl, _⟩ := Decide.next_some hx
+      exact ((safe_source su h fixed st (tr xs h) hs).1 hl).elim
+    · obtain ⟨src, hs, hl, hch⟩ := Decide.next_some hx
+      rcases Decide.changes_true hch with h0 | ⟨v, hv, _⟩
+      · cases h0
+      cases hv
+      have hw := (safe_source su h fixed st (tr xs h) hs).2 w hl
+      rw [he]
+      exact simulate_close su fixed st tr n _ (by omega) (h.append hw)
+    · rw [he]; exact Bool.false_ne_true
+
+private theorem settled_open {n : Nat} (st : Decide.Settled c true (c.refutes n) M) :
+    c.refutes n M = false := by
+  have hn : c.next true (c.refutes n) M = none := by
+    cases h : c.next true (c.refutes n) M with
+    | none => rfl
+    | some left =>
+      obtain ⟨src, hs, hl, hc⟩ := Decide.next_some h
+      have h1 := st.still src hs
+      rw [hl, hc] at h1
+      cases h1
+  cases h : c.refutes n M with
+  | false => rfl
+  | true =>
+    have h1 : c.refutes (n + 1) M = true :=
+      refutes_mono derTheorySetMonotone c n (n + 1) c.strat c.strat M M
+        (Nat.le_succ _) (fun _ m => m) h
+    simp [Ctx.refutes, Decide.close_eq c true (c.refutes n) M, st.clash, hn] at h1
+
+theorem simulate (su : Supply c) (gs : List Lit) :
+    ∀ n M ls, M ⊆ c.gains → Fixed c M ps → Supports c M ls →
+      (expand c ps gs).refutes n ls = true → c.refutes n M = true := by
+  intro n
+  induction n with
+  | zero =>
+    intro M ls hg hf h hr
+    rw [Ctx.refutes]
+    cases he : c.close false (fun _ => false) M with
+    | none => rfl
+    | some N =>
+      obtain ⟨sub, st⟩ := Decide.close_settled _ _ (Nat.lt_succ_self _) N he
+      have hsub : M ⊆ N := fun _ m => sub _ m
+      exact (simulate_close (gs := gs) (low := fun _ => false) su (hf.mono hsub) st
+        (fun _ _ ht => by cases ht) _ ls (Nat.lt_succ_self _) (h.mono hsub) hr).elim
+  | succ n ih =>
+    intro M ls hg hf h hr
+    rw [Ctx.refutes]
+    cases he : c.close true (c.refutes n) M with
+    | none => rfl
+    | some N =>
+      obtain ⟨sub, st⟩ := Decide.close_settled _ _ (Nat.lt_succ_self _) N he
+      have hsub : M ⊆ N := fun _ m => sub _ m
+      have hN := close_gains _ _ (Nat.lt_succ_self _) hg he
+      have tr : ∀ xs, Supports c N xs → true = true →
+          Trials c N xs ((expand c ps gs).refutes n) (c.refutes n) := by
+        intro xs hx _
+        refine ⟨st, hN, su, settled_open st, ?_⟩
+        intro w v hv hw
+        have hv' : N ⊆ N ++ v := (List.sublist_append_left _ _).subset
+        apply ih _ _ _ ((hf.mono hsub).mono hv') ((hx.mono hv').append hw)
+        intro l hl
+        exact (List.mem_append.mp hl).elim (fun m => hN m) (fun m => hv m)
+      exact (simulate_close (gs := gs) su (hf.mono hsub) st tr _ ls (Nat.lt_succ_self _)
+        (h.mono hsub) hr).elim
 
 end Kernel.Der.Parts

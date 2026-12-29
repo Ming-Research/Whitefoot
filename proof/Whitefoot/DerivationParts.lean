@@ -23,3 +23,26 @@ def DerPartSound : Prop :=
     ¬ ∃ I, e.st.Holds I
 
 end Kernel
+
+namespace Kernel
+
+open Der
+
+/-- A part without join choices cannot gain a refutation by changing
+which pairs of reads are open. -/
+def DerPartRefutes : Prop :=
+  ∀ (s s' : Strategy) (q e : Elab), q.st.PartOf e.st → q.st.choices = [] →
+    q.refuted s = true → e.refuted s' = true
+
+/-- Answer only on success, after checking the size of the whole problem. -/
+def Der.partShortcut (part : Elab → Option Elab) (s : Strategy) (p : Problem) : Option Outcome :=
+  let e := elaborate p .negated
+  match e.ceiling, part e with
+  | none, some q => if q.refuted s then some .proved else none
+  | _, _ => none
+
+def DerPartShortcutSound : Prop :=
+  ∀ (part : Elab → Option Elab), (∀ e q, part e = some q → q.st.PartOf e.st ∧ q.st.choices = []) →
+    ∀ s, ShortcutSound (partShortcut part s)
+
+end Kernel
