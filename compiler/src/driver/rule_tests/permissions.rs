@@ -488,6 +488,7 @@ fn member_result_guards_and_row_operands() {
         let source = format!(
             "fn limit(x: i64, y: i64) -> result: unit pure contract {{\n  requires x <= y;\n}} {{\n  return unit;\n}}\n\n\
              fn bounded(x: u64, y: u64) -> result: unit pure contract {{\n  requires x <= y;\n}} {{\n  return unit;\n}}\n\n\
+             fn equal(x: u64, y: u64) -> result: unit pure contract {{\n  requires x == y;\n}} {{\n  return unit;\n}}\n\n\
              fn probe({args}) -> result: unit pure contract {{\n  requires {req};\n}} {{\n  for (i in 0_u64..8_u64) {{\n    {body}\n  }}\n  return unit;\n}}\n"
         );
         let result = judge(&format!("{source}{MAIN}"));
@@ -509,6 +510,17 @@ fn member_result_guards_and_row_operands() {
         check("a: u64", "a < 1000_u64",
             &format!("let r = a % 3_u64; let q = a / {d}_u64; let v = q * 3_u64; let sum = v + r; bounded(x: sum, y: a);"), same);
         let shift = if same { "s" } else { "t" };
+        check("a: u64, s: u32, t: u32", "a <= 1000_u64; requires s <= 20_u32; requires t <= 20_u32",
+            &format!("let m = ishl(1_u64, s); let q = ishr(a, {shift}); let d = a / m; let p1 = q * m; let p2 = d * m; equal(x: p1, y: p2);"), same);
+        for op in ["iabs", "ineg"] {
+            let step = format!("\n        let y = {op}(x);");
+            let (ok, err) = if same { (step.as_str(), "") } else { ("", step.as_str()) };
+            check("x: i32", "x == x",
+                &format!("let z = {op}.checked(x); match z {{\n      Ok(value: k) => {{{ok}\n      }}\n      Err(error: err) => {{{err}\n      }}\n    }}"), same);
+        }
+        let factor = if same { 4 } else { 5 };
+        check("n: u64, d: u64", &format!("1_u64 <= d; requires d <= 16_u64; requires n < {factor}_u64 * d"),
+            "let q = n / d; let k = q / 2_u64; let a = array_filled::<u64, 2>(value: 0_u64); let v = a[k];", same);
         for product in ["q * p", "p * q"] {
             check("a: u64, s: u32, t: u32", "a <= 1000_u64; requires s <= 20_u32; requires t <= 20_u32",
                 &format!("let p = ishl(1_u64, {shift}); let q = ishr(a, s); let product = {product}; bounded(x: product, y: a);"), same);

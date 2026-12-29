@@ -13,6 +13,8 @@ def check (args req : String) (body : List String) (want : String) : List String
     "  requires x <= y;", "} {", "  return unit;", "}",
     "fn bounded(x: u64, y: u64) -> result: unit pure contract {",
     "  requires x <= y;", "} {", "  return unit;", "}",
+    "fn equal(x: u64, y: u64) -> result: unit pure contract {",
+    "  requires x == y;", "} {", "  return unit;", "}",
     "fn probe(" ++ args ++ ") -> result: unit pure contract {", "  requires " ++ req ++ ";",
     "} {", "  for (i in 0_u64..8_u64) {"] ++ body.map ("    " ++ ·) ++ ["  }", "  return unit;", "}"]
   let src := readSource (.node "program" (judgedItems (linesBytes lines)))
@@ -46,8 +48,29 @@ def checkedDomain (arm : Nat) : List String :=
      ["  }", "  Err(error: err) => {"] ++ step 1 ++ ["  }", "}"] ++ step 2)
     (if arm == 0 then "" else "an obligation at")
 
+def shiftQuotient (same : Bool) : List String :=
+  check "a: u64, s: u32, t: u32" "a <= 1000_u64;\n  requires s <= 20_u32;\n  requires t <= 20_u32"
+    ["let m = ishl(1_u64, s);", if same then "let q = ishr(a, s);" else "let q = ishr(a, t);",
+     "let d = a / m;", "let p1 = q * m;", "let p2 = d * m;", "equal(x: p1, y: p2);"]
+    (if same then "" else "a requirement of equal")
+
+def quotientChain (strong : Bool) : List String :=
+  check "n: u64, d: u64" ("1_u64 <= d;\n  requires d <= 16_u64;\n  requires n < " ++
+    (if strong then "4" else "5") ++ "_u64 * d")
+    ["let q = n / d;", "let k = q / 2_u64;", "let a = array_filled::<u64, 2>(value: 0_u64);",
+     "let v = a[k];"] (if strong then "" else "an obligation at [0, 0, 3]")
+
+def unary (op : String) (ok : Bool) : List String :=
+  let step := "  let y = " ++ op ++ "(x);"
+  check "x: i32" "x == x"
+    (["let z = " ++ op ++ ".checked(x);", "match z {", "  Ok(value: k) => {"] ++
+     (if ok then [step] else []) ++ ["  }", "  Err(error: err) => {"] ++
+     (if ok then [] else [step]) ++ ["  }", "}"])
+    (if ok then "" else "an obligation at")
+
 #eval show IO Unit from do
   let faults := ([true, false].flatMap fun same =>
+    shiftQuotient same ++ quotientChain same ++ unary "iabs" same ++ unary "ineg" same ++
     guardCases same ++ remainder same ++ power same false ++ power same true) ++
     [0, 1, 2].flatMap checkedDomain ++
     check "d: u64" "d <= 1_u64" ["let q = i / d;"] "an obligation at [0, 0, 0]" ++
