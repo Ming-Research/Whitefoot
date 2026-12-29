@@ -5,8 +5,8 @@ import Fixtures.RaceParts
 
 The scripts use the interpreter's own steps. Each member reads the frozen
 value through its handle, contributes to C and ends the handle. The starter
-can keep a third handle across the reduction. The two malformed variants
-change only the launch row.
+can keep a third handle across the reduction. Like a source call site, the
+launch passes references and the members themselves take their arguments.
 -/
 
 namespace Probe.OverlapCounts
@@ -22,6 +22,13 @@ inductive Launch where
   | move | duplicate | omitCell
   deriving DecidableEq
 
+def takeArgument (how : Launch) (amount : Int) (next : Pt) (a : ActId) : Row Pt :=
+  .read (v a "r") fun r => match r with
+    | .ref p _ =>
+      let put := fun h => Row.write (v a "h") h (.write (v a "x") (.owned (u8 amount)) (.finish (.goto next)))
+      if how == .duplicate then .read p put else .consume p put
+    | _ => .outside "not a reference"
+
 def script (keep nested : Bool) (how : Launch := .move) : Script := ⟨[
   [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "a") (0, 1)),
     fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
@@ -30,19 +37,18 @@ def script (keep nested : Bool) (how : Launch := .move) : Script := ⟨[
       else .finish (.goto (0, 3)),
     fun a => .write (v a "C") (.owned (u8 5)) (.finish (.goto (0, 4))),
     fun a =>
-      let member := fun h d => [("h", h), ("c", Held.ref (v a "C")), ("x", .owned (u8 d))]
-      let launch : Held → Row Pt := fun h => Row.consume (v a "b") fun b =>
-        .finish (.overlap
-          [((1, if nested then 0 else 1), member h 3), ((1, 1), member b 4)]
-          (if how == .omitCell then [] else [{ cell := v a "C", family := .op (u8 0) addCodes }]) (0, 5))
-      if how == .duplicate then .read (v a "a") launch else .consume (v a "a") launch,
+      let member := fun name => [("r", Held.ref (v a name)), ("c", Held.ref (v a "C"))]
+      .finish (.overlap [((1, 5), member "a"), ((1, 6), member "b")]
+        (if how == .omitCell then [] else [{ cell := v a "C", family := .op (u8 0) addCodes }]) (0, 5)),
     fun a => .finish (.scopeExit [] (if keep then [(v a "k", Owned.handles)] else []) (0, 6)),
     fun a => exitWith (v a "C") ],
   [ fun a => .finish (.overlap [((2, 0), [("r", .ref (v a "h"))]), ((2, 1), [])] [] (1, 1)),
     fun a => .read (v a "h") (handleOf fun o => .read ⟨.frozen o, []⟩ fun _ => .finish (.goto (1, 2))),
     fun a => accumulateBy addCodes a (1, 3),
     fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 4)),
-    fun _ => .finish (.ret []) ],
+    fun _ => .finish (.ret []),
+    takeArgument how 3 (1, if nested then 0 else 1),
+    takeArgument .move 4 (1, 1) ],
   [ fun a => .read (v a "r") fun r => match r with
       | .ref p _ => .read p (handleOf fun o => .read ⟨.frozen o, []⟩ fun _ => .finish (.ret []))
       | _ => .outside "not a reference",
@@ -73,7 +79,7 @@ def views : Sites :=
 def fits (c : Script) (s : Step Pt) : Bool :=
   sitesAtChoice (choice [x, y]) (pathJudges (identities := ["add"])) views c s.before
 
-/-- The launch without a move leaves the old root holding a third handle.
+/-- The member without a move leaves the old root holding a third handle.
 With no copies, the second accumulation reads the first member's write. -/
 def control (how : Launch) (turns : List StrandId) : Option (Bool × Bool × Bool) := do
   let c := script false false how
@@ -83,11 +89,11 @@ def control (how : Launch) (turns : List StrandId) : Option (Bool × Bool × Boo
   guard ((steps.dropLast.all checked) && !races last.before.trace)
   return (fits c launch, counted last.after, ordered last)
 
-def contributions := [x, y, x, y]
+def contributions := [x, y, x, y, x, y]
 
 #guard control .move contributions == some (true, true, true)
-#guard control .duplicate [] == some (true, false, true)
-#guard control .omitCell contributions == some (false, true, false)
+#guard control .duplicate [x] == some (true, true, true)
+#guard control .omitCell contributions == some (true, true, true)
 
 def accessBy (m : Machine Pt) (p : Place) (k : AccessKind) : List StrandId :=
   m.trace.toList.filterMap fun e => match e.kind with
@@ -101,7 +107,7 @@ def liveCount (m : Machine Pt) (n : Nat) : Bool :=
 of the conjunction in the control above. -/
 def faults : Bool := Id.run do
   let env := choice [x, y]
-  let some dup := stepsAlong (script false false .duplicate) env launchTurns | return false
+  let some dup := stepsAlong (script false false .duplicate) env (launchTurns ++ [x]) | return false
   let some d := dup.getLast? | return false
   let some bad := stepsAlong (script false false .omitCell) env (launchTurns ++ contributions) | return false
   let some s := bad.getLast? | return false
@@ -153,7 +159,7 @@ def taken (keep nested : Bool) (first last : StrandId) : Bool := Id.run do
   let ends := [first, last] ++ (if keep then [[]] else [])
   let env := choice ends
   let inner := if nested then [x, [0, 0], [0, 1], x] else []
-  let ready := launchTurns ++ inner ++ contributions ++ [x, y, first, last, first] ++
+  let ready := launchTurns ++ [x, y] ++ inner ++ [x, y, x, y, x, y, first, last, first] ++
     (if keep then [] else [last, last]) ++ [last]
   let turns := ready ++ [[]] ++ (if keep then [[], [], [], []] else [[]]) ++ [[]]
   let some steps := stepsAlong c env turns | return false
@@ -178,7 +184,7 @@ def taken (keep nested : Bool) (first last : StrandId) : Bool := Id.run do
 def serial : Bool := Id.run do
   let c := script true false
   let env := endOrder [x, y, []]
-  let some steps := stepsAlong c env (List.replicate 20 []) | return false
+  let some steps := stepsAlong c env (List.replicate 22 []) | return false
   let some finish := steps.getLast? | return false
   return steps.all checked && finish.after.members.map (·.2.taken) == [false, false] &&
     lifetime steps [x, y, []] [x, y] && finish.after.ended == some (status 12)
