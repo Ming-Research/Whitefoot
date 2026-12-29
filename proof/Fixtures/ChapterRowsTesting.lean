@@ -1,3 +1,4 @@
+import Whitefoot.Prelude.Boundary
 import Fixtures.ChapterSetting
 import Fixtures.WindowLaws
 
@@ -166,5 +167,30 @@ def frontSlots := [win slotsT [7] 4, value 9]
   (winPlaceFront.eval Layouts.machine [slotsT, Ty.u8] (frontSlots.map (·.2))).isSome
 #guard (table.rowStored "place_front" frontSlots).isNone
 #guard (table.rowStored "grow" [boxed (win runSlots [] 0), number 1]).isNone
+
+/-- Read both lists from a real specialization, independently of the
+lists used by the preservation proof. -/
+def matchesRecord (e : Example) (refs : List (String × Nat)) (writes : List (String × RowRegion)) : Bool :=
+  let name := e.op.spelling
+  let read := do
+    let ts ← e.args.mapM fun p => MT.ownedTy? p.1
+    let app ← Prelude.specializationOf name (← Prelude.operandTypes name ts)
+    let positions := app.fn.boundary.params.zipIdx.filterMap fun (p, i) =>
+      if p.mode == .owned then none else some (p.name, i)
+    return (positions, ← app.writes)
+  read == some (refs, writes)
+
+#guard examples.all fun e => matchesRecord e (windowRefs e.op) (windowWrites e.op)
+#guard examples.any fun e => e.op == .splitOff &&
+  !matchesRecord e [("source", 2), ("destination", 0)] (windowWrites e.op)
+#guard examples.any fun e => e.op == .insertAt &&
+  !matchesRecord e (windowRefs e.op) (windowWrites e.op).reverse
+#guard examples.any fun e => e.op == .removeAt &&
+  !matchesRecord e (windowRefs e.op) [("window", { path := [], selection := .all }),
+    ("window", { path := [], selection := .measure "len" })]
+
+#guard !σ.rowQuery (rowKeyOf "cvt.defined" ["u8"])
+#guard ({ input with constructed := fun _ _ => some (rebox (byte 3)) } : ChapterInput).rowStored
+  "box_new u8" [value 3] == some ([], rebox (byte 3))
 
 end ChapterRowsTesting

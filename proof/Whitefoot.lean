@@ -2083,6 +2083,7 @@ import Whitefoot.ChapterSettingProof.Windows
 import Whitefoot.ChapterSettingProof.Inside
 import Whitefoot.ChapterSettingProof.TableRows
 import Whitefoot.ChapterSettingProof.Rows
+import Whitefoot.ChapterSettingProof.Stored
 import Whitefoot.ChapterSettingLaws
 import Whitefoot.WholeCaseSettings
 import Whitefoot.ReadRecords.Core
