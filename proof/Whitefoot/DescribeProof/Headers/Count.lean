@@ -1,4 +1,3 @@
-import Whitefoot.DescribeProof.Headers.Back
 import Whitefoot.StateProof.Header.Kept
 
 /-!
