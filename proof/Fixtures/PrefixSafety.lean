@@ -58,6 +58,7 @@ example {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P
     (stop : stepStrand c env m s = .stop (.stuck why)) : ¬ L6Stuck why :=
   h.progressAt h.starts_paid typed exact_ reach stop
 
+#print axioms CallProof.Laid.progressAt
 #print axioms SourceStops.noReductionStop
 #print axioms safetyOfPrefixes
 #print axioms orderedAtEdge

@@ -30,6 +30,7 @@ def DispatchTyped (tc : TypeCells T) (prog : Prog T K) (r : Realization T P)
     i ≠ b.normalExit → i ≠ b.returnSink → operandType (b.node i) = some t →
     HandsTyped tc t (r.operand fr.point fr.act) st.reach m.store
 
+omit [TypeSys T] [ContractReads K] in
 theorem dispatchTyped_of (values : ValuesWellTyped tc c prog r env)
     {m : Machine P} (reach : Reaches c env (Machine.start c) m) (s : StrandId) : DispatchTyped tc prog r m s :=
   fun st fr fn i f b t => values m s st fr fn i f b t reach
