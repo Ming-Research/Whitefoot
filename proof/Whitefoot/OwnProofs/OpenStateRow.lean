@@ -291,6 +291,91 @@ def Leaves (d : RowRun C P Ty) (t : Ty) (o : ObjId) : Prop :=
     targetConsumed d.context p = true ∧
     holdsFitExcept d.R.tc d.store t ⟨.state o, []⟩ d.ctl.pendingDest = true
 
+/-- Written arguments can move a local owner, never the open state.
+The selected address follows the owner's path without a dereference. -/
+private theorem argument_root (d : RowRun C P Ty) {pre : List (Ev Ty)} {e : Ev Ty}
+    (last : d.node.evs = pre ++ [e]) {x : RowAccess d} {p : RPlace Ty}
+    (member : Arg.own (.use p .move) ∈ CallAccess.callActuals e) (take : CallAccess.Taken x p) :
+    ∃ y, x.access.place.root = .binding d.f.act y := by
+  have operand : Leaf.use p .move ∈ e.operands := by
+    cases e <;> simp [CallAccess.callActuals] at member
+    all_goals exact List.mem_filterMap.mpr ⟨_, member, rfl⟩
+  have clean := event_not_rejected d.runs.1.1 d.nodeAtRow pre e _ (d.whole_split last)
+  rw [← (d.capturePositions pre).2.2.1] at clean
+  have good := RowEdit.prefix_good (d := d) (pre := pre) ⟨[e], last.symm⟩
+  have ok := Occupancy.moved_operands_ok d.context _ good.liveNodup e clean p operand
+  rcases RowOperands.consume_none ok with ⟨y, owner⟩ | ⟨z, root⟩
+  · obtain ⟨sel, fresh, placed⟩ := take.selected
+    obtain ⟨_, _, nd⟩ := RowOperands.ownRoot_some owner
+    obtain ⟨written, start⟩ := RowOperands.own_start owner
+      (formationStore d.m.store x.before d.f.act p.root) d.f.act (boundSoFar d.f.act x.prior)
+    have walk := (RowOperands.resolve_split _ d.context _ _ _ p).symm.trans (RowEdit.fresh_resolves fresh)
+    rw [written, start] at walk
+    exact ⟨y, RowOperands.under_places (RowOperands.fold_under (R := .binding d.f.act y)
+      p.steps (.one (Place.binding d.f.act y)) sel rfl nd walk) placed⟩
+  · exact absurd root (RowOperands.place_not_state d (by rw [last]; simp : e ∈ d.node.evs)
+      (RowKeyEdits.operand_place operand) z)
+
+/-- A marked take preserves fit outside its actual destination. At a
+proper subplace the old value witnesses occupancy for the address type. -/
+private theorem take_fit (d : RowRun C P Ty) {x : RowAccess d} {p : RPlace Ty}
+    (take : CallAccess.Taken x p) {t : Ty} {o : ObjId}
+    (root : d.R.rootTy d.st.frames x.before (.state o) = some t)
+    (before : holdsFitExcept d.R.tc x.before t ⟨.state o, []⟩ [x.access.place] = true) :
+    holdsFitExcept d.R.tc x.after t ⟨.state o, []⟩ [x.access.place] = true := by
+  by_cases same : x.access.place.root = .state o
+  · have edit : RowKept.Edit x.before x.after x.access.place := .inr ⟨none, take.put⟩
+    refine edit.fit (fun c => by rw [same]; intro eq; cases eq)
+      (fun _ => ⟨_, List.mem_singleton_self _, ov_covers_refl _, ?_⟩)
+      (placeTyped_of_typed (OpenStates.typed_root root)) before
+    rcases take.source (now := x.before) rfl with empty | ⟨w, u, get, addr⟩
+    · have eq : x.access.place = ⟨.state o, []⟩ := by
+        rw [← same, ← empty]
+      rw [eq]
+      exact ⟨t, OpenStates.typed_root root⟩
+    · exact ⟨u, EntriesTyped.typed_of_address addr ⟨w, get⟩⟩
+  · exact FitEdit.fit_of_same (RowOperands.get_congr (RowOperands.advance_root x.advance (.state o) (fun _ => same))) before
+
+/-- Traverse the final call from its pre-event store. Only the marked
+take can change the state. Its comparison identifies the destination,
+and all subsequent argument accesses preserve the remaining contents. -/
+theorem call_fit (d : RowRun C P Ty) (quiet : d.node.beginsAtomic = false)
+    {pre : List (Ev Ty)} {e : Ev Ty} {fn : Nat} {ws : List (RPlace Ty)}
+    (last : d.node.evs = pre ++ [e]) (callee : e.callee = some (fn, ws))
+    {s : Store} {prior : List RowEvent} (cut : d.boundary pre s prior)
+    {t : Ty} {o : ObjId} (root : d.R.rootTy d.st.frames d.m.store (.state o) = some t)
+    (whole : holdsFitExcept d.R.tc s t ⟨.state o, []⟩ [] = true) : Leaves d t o := by
+  let taken := ∃ p f args writes, e = .update p f args writes ∧ targetConsumed d.context p = true
+  classical
+  let holes := if taken then d.ctl.pendingDest else []
+  have start : holdsFitExcept d.R.tc s t ⟨.state o, []⟩ holes = true :=
+    holdsFit_mono (fun _ h => by cases h) whole
+  have count := (d.position_of_boundary _ _ _ cut).2.1
+  obtain ⟨_, _, _, path, _⟩ := cut
+  obtain ⟨_, _, _, done, _⟩ := d.finalBoundary
+  have le := RowShares.accesses_le d pre [e]
+  rw [← last, (d.capturePositions d.node.evs).2.1, ← d.access_count, count] at le
+  have final : holdsFitExcept d.R.tc d.store t ⟨.state o, []⟩ holes = true := by
+    refine RowBoundary.segment d (Q := fun u _ => holdsFitExcept d.R.tc u t ⟨.state o, []⟩ holes = true)
+      path start done ?_ le (Nat.le_refl _)
+    intro x lo _ before
+    rw [← count] at lo
+    rcases CallAccess.classify (r := d) last callee x lo with same |
+      ⟨_, _, pending, p, f, args, writes, eq, consumed, take⟩ | ⟨_, member, _, take⟩
+    · rw [← same]
+      exact before
+    · have yes : taken := ⟨p, f, args, writes, eq, consumed⟩
+      have only : holes = [x.access.place] := by simp only [holes, if_pos yes, pending]
+      rw [only] at before ⊢
+      exact take_fit d take (by rw [accessRootTypes d quiet x]; exact root) before
+    · obtain ⟨y, binding⟩ := argument_root d last member take
+      exact FitEdit.fit_of_same (RowOperands.get_congr (RowOperands.advance_root x.advance (.state o)
+        (fun _ => by rw [binding]; intro eq; cases eq))) before
+  by_cases yes : taken
+  · obtain ⟨p, f, args, writes, eq, consumed⟩ := id yes
+    exact .inr ⟨p, f, args, writes, by simp [last, eq], consumed, by simpa only [holes, if_pos yes] using final⟩
+  · exact .inl (by simpa only [holes, if_neg yes] using final)
+
 /-- No begin can occur in a node with an open statement. -/
 private theorem noBegin (d : RowWhole C P Ty) {x : String} (opened : d.b.openBinder d.j = some x) :
     d.node.beginsAtomic = false := by
@@ -362,7 +447,7 @@ theorem ofCompleted {R : SeqRun C P Ty} {m : Machine P}
     rowStateFit (nodeAt? R.tc R.prog R.pr fn j) m.store f.act
       (execRow st.reach (Code.rowAt R.code f.point f.act) m.store []) = true := by
   cases result : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
-  | stuck why => unfold rowStateFit; split <;> rfl
+  | stuck why => unfold rowStateFit; split <;> first | rfl | contradiction
   | ok store events ctl =>
     cases lookup : nodeAt? R.tc R.prog R.pr fn j with
     | none => rfl
