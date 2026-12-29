@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.RowFormedStep
 import Whitefoot.DescribeProof.Returns.NumberTables
 import Whitefoot.DescribeProof.Returns.Ancestors
 import Whitefoot.DescribeProof.Returns.Reads
@@ -118,5 +119,150 @@ theorem restored_heads {w : Witness R} {permits : HostPermits} {env : Env} {star
     refine b.given.2.2.2.2.1.1 d ?_
     intro x hx gone
     exact off x (List.mem_filter.mpr ⟨hx, by rw [gone]; rfl⟩)
+
+
+/-- The covering argument has the same field or element type at both
+ends. Compare just that place in each arrival with the machine. -/
+theorem listed_fit {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart}
+    {received : start.Formed} (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (passes : RowPassesArguments R src env start b.made b.earlier)
+    (restored : b.Restores D a2) (hv : b.args v) (cov : CoversUnder (R.setting src) b.state b.a1 v)
+    {x : String} {d : Place} (mem : (x, d) ∈ callPlaces (R.setting src) b.state b.info v b.a1.store)
+    (root : KeptRoot b.s b.under.holding b.k.act d.root) :
+    ∃ (p : Place) t a c, p.covers d = true ∧ b.a1.store.get? p = some (.owned a) ∧
+      a2.store.get? p = some (.owned c) ∧ fitsTy (R.cells src) t a = true ∧ fitsTy (R.cells src) t c = true := by
+  obtain ⟨_, arg, _, ts, _, targets, fit, p, hp, over⟩ := listed_argument h covered free so passes hv cov mem
+  have before := fit.atCall
+  have after := fit.atEnd
+  cases sel : arg.sel? with
+  | none => rw [sel] at before; contradiction
+  | some choice =>
+    rw [sel] at before after
+    rw [Option.some.inj (targets.symm.trans (RowFormedStep.held_parts sel).1)] at hp
+    obtain ⟨t, ty, left⟩ := RowFormedStep.selFits_iff.mp before
+    obtain ⟨u, other, right⟩ := RowFormedStep.selFits_iff.mp after
+    obtain rfl := Option.some.inj (ty.symm.trans other)
+    have first := left p hp
+    have last := right p hp
+    obtain ⟨a, ha⟩ := FirstEvent.owned_fit first
+    obtain ⟨c, hc⟩ := FirstEvent.owned_fit last
+    have away := fun y hy gone => fit.taken y hy gone p (by
+      rw [Option.some.inj (targets.symm.trans (RowFormedStep.held_parts sel).1)]
+      exact hp)
+    rw [(ov_covers_iff.mp over).1] at root
+    refine ⟨p, t, a, c, over, (b.given.2.2.2.2.1.1 p away).trans ha,
+      (place_of_emptied (restored.kept b.under b.running) root ?_).trans hc, ?_, ?_⟩
+    · intro y hy
+      change y ∈ b.dests.filter (fun z => (b.store.get? z).isNone) at hy
+      obtain ⟨dest, empty⟩ := List.mem_filter.mp hy
+      exact away y dest (Option.isNone_iff_eq_none.mp empty)
+    · unfold holdsFitExcept at first
+      rw [ha] at first
+      exact first
+    · unfold holdsFitExcept at last
+      rw [hc] at last
+      exact last
+
+private theorem table_head {s t : Store} {q : Place}
+    (old : s.get? q = some (.owned (.keyed (.nil (.map true)))))
+    (same : RowKept.SameHead (s.get? q) (t.get? q)) :
+    ∃ m : Sparse, t.get? q = some (.owned (.keyed m)) ∧ m.numbers = .map true := by
+  rw [old] at same
+  generalize t.get? q = y at same ⊢
+  cases same with
+  | same => exact ⟨_, rfl, rfl⟩
+  | keyed eq => exact ⟨_, rfl, eq⟩
+
+/-- A changed child of a number table must be covered by a listed write.
+If its argument contains the table, fit fixes the whole table. If the
+argument is the child, its primitive type excludes a hole or payload. -/
+theorem fixed_table {s t : Store} {q : Place} {Ty : Type} (tc : TypeCells Ty)
+    (old : s.get? q = some (.owned (.keyed (.nil (.map true)))))
+    (same : RowKept.SameHead (s.get? q) (t.get? q))
+    (changed : ∀ i, s.get? (q.below [i]) ≠ t.get? (q.below [i]) →
+      ∃ (p : Place) u a c, p.covers (q.below [i]) = true ∧ s.get? p = some (.owned a) ∧
+        t.get? p = some (.owned c) ∧ fitsTy tc u a = true ∧ fitsTy tc u c = true) :
+    t.get? q = some (.owned (.keyed (.nil (.map true)))) := by
+  obtain ⟨m, now, numbers⟩ := table_head old same
+  cases m with
+  | nil n =>
+    change n = .map true at numbers
+    exact numbers ▸ now
+  | cell i ps tail =>
+    have first : s.get? (q.below [i]) = some (.owned (.int 64 false i)) := CallFill.below old [i]
+    have last := CallFill.below now [i]
+    have bad : t.get? (q.below [i]) = none ∨
+        t.get? (q.below [i]) = some (.owned (.agg false 1 ps)) := by
+      rw [last]
+      simp only [Owned.at?, Sparse.get, numbers, Sparse.find?, lt_self_iff_false, ↓reduceIte]
+      cases ps <;> simp [Sparse.unpack, Sparse.present, Owned.at?]
+    have diff : s.get? (q.below [i]) ≠ t.get? (q.below [i]) := by
+      rcases bad with h | h <;> rw [first, h] <;> simp
+    obtain ⟨p, u, a, c, under, atA, atC, fitsA, fitsC⟩ := changed i diff
+    rcases cover_one under with top | rfl
+    · obtain ⟨r, eq⟩ := StateProof.covers_split top
+      have read := CallFill.below atC r
+      change t.get? ⟨p.root, p.path ++ r⟩ = _ at read
+      rw [← eq, now] at read
+      obtain ⟨_, hit, eq'⟩ := Option.map_eq_some_iff.mp read.symm
+      cases eq'
+      have impossible := NumberTables.of_fit _ _ _ fitsC r _ hit numbers
+      contradiction
+    · rw [first] at atA
+      cases atA
+      rcases bad with gone | stored
+      · rw [gone] at atC; contradiction
+      rw [stored] at atC
+      cases atC
+      simp only [fitsTy, fitsF, List.contains_nil, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at fitsA
+      simp [fitsTy, fitsF, fitsA.1] at fitsC
+
+
+theorem restored_tables {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart}
+    {received : start.Formed} (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (passes : RowPassesArguments R src env start b.made b.earlier)
+    (restored : b.Restores D a2) (hv : b.args v) (cov : CoversUnder (R.setting src) b.state b.a1 v)
+    {e : RootEntry (R.setting src).toRelSetting} (he : e ∈ b.params) (read : b.info.readsThrough e.name)
+    (heads : WaysKept.HeadsKept b.a1.store a2.store e.held) :
+    WaysKept.TablesKept b.a1.store a2.store e.held := by
+  intro word held a here inMap
+  let q := word.map.below [Layout.lengths]
+  have old : b.a1.store.get? q = some (.owned (.keyed (.nil (.map true)))) := by
+    rw [CallFill.below (StateProof.ownedAt_get here), WaysKept.MapPaths.inMap_iff.mp inMap]
+    rfl
+  have mem : q.below [word.count] ∈ heldPlaces e.held := by
+    rw [← held, StateProof.PlacesAgree.below_twice]
+    exact List.mem_cons_self
+  have ne : q ≠ q.below [word.count] := by
+    intro eq
+    have bad := congrArg (fun p : Place => p.path.length) eq
+    simp [Place.below] at bad
+  have same := heads _ q (ov_covers_below q [word.count]) (.inl ⟨mem, ne⟩)
+  have root : KeptRoot b.s b.under.holding b.k.act q.root :=
+    (read_places h (acceptedCodeFormed R src h.accepts h.reads) free so.execution
+      (ClauseReads.direct_before (h.lands free so.execution) covered so)
+      b.row b.at_.into b.at_.state b.ends b.running e he read).1 _ (List.mem_append_left _ mem)
+  suffices now : a2.store.get? q = some (.owned (.keyed (.nil (.map true)))) by
+    unfold ownedAt
+    rw [now]
+  apply fixed_table (R.cells src) old same
+  intro i diff
+  by_cases hit : ∃ d, Listed (callPlaces (R.setting src) b.state b.info v b.a1.store) d ∧
+      d.covers (q.below [i]) = true
+  · obtain ⟨d, ⟨x, hx⟩, over⟩ := hit
+    have kept : KeptRoot b.s b.under.holding b.k.act d.root := (ov_covers_iff.mp over).1 ▸ root
+    obtain ⟨p, t, left, right, top, fit⟩ := listed_fit h covered free so passes restored hv cov hx kept
+    exact ⟨p, t, left, right, ov_covers_trans top over, fit⟩
+  · have head := BodyReturn.head_outside restored hv cov (q.below [i]) fun d hd =>
+      Bool.eq_false_iff.mpr fun over => hit ⟨d, hd, over⟩
+    have first : b.a1.store.get? (q.below [i]) = some (.owned (.int 64 false i)) := CallFill.below old [i]
+    rw [first] at head diff
+    generalize a2.store.get? (q.below [i]) = z at head diff
+    cases head
+    exact absurd rfl diff
 
 end Kernel.DescribeProof.Returns

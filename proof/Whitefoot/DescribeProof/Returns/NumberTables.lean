@@ -107,22 +107,24 @@ theorem of_fit : ∀ n t v, fitsF tc n t v [] = true → Fixed v := by
     intro t v fit
     cases v with
     | agg hp tag ps =>
-      apply agg
       cases el : tc.elem t with
       | some e =>
         by_cases keyed : tc.keyed t = true
         · obtain ⟨_, _, rfl, absent, cells⟩ := keyed_fit_except fit rfl el keyed
-          exact full unit (full integer (full unit (full (entries ih absent cells) (full table empty))))
+          exact agg (full unit (full integer (full unit (full (entries ih absent cells) (full table empty)))))
         · have shape := (storage_fit_except fit rfl el).1.resolve_left keyed
+          generalize hv : Owned.agg hp tag ps = a at shape fit ⊢
           unfold windowShapedExcept at shape
           split at shape
           · have bounds := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp shape).1).2
             simp only [fitsF, List.contains_nil, Bool.false_eq_true, ↓reduceIte, el, keyed,
               Bool.and_eq_true] at fit
+            apply agg
             exact full integer (full integer (full integer
               (full (agg (slots ih e 0 _ fit.2.2.1)) (tail bounds))))
           · contradiction
       | none =>
+        apply agg
         simp only [fitsF, List.contains_nil, Bool.false_eq_true, ↓reduceIte, el, Bool.and_eq_true] at fit
         have body := fit.2
         split at body
