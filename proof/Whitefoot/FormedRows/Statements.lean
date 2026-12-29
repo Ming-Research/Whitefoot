@@ -117,4 +117,25 @@ theorem return_after {ks : List Tree} (stmt : pi.stmt = .node "return_stmt" ks)
     rw [eq, stmt]
     exact filled (p := fun a => a.prod == "expr") (xs := ks) (fun e mem => (h.exprs rfl e mem).1) good
 
+theorem expression_after {ks : List Tree} (stmt : pi.stmt = .node "expr_stmt" ks)
+    (h : Within (pi.fuel / 2) pi.stmt) :
+    (∀ e ∈ rowExprs pi.stmt, Original pi.fuel e) ∧
+    ∃ ck rest, (effective pi).kids = .node "call" ck :: rest ∧ CallShape pi.fuel ck := by
+  rw [stmt] at h
+  have shape : Shapes (.seq [r "call", k ";"]) ks :=
+    h.good.rhs (q := "expr_stmt") rfl (by decide +kernel)
+  obtain ⟨ck, rest, rfl, _⟩ := seq_ref shape
+  have call := h.child (r := "call") (js := ck) List.mem_cons_self
+  have orig : Original pi.fuel (.node "expr" [.node "call" ck]) :=
+    ⟨.call call.full.call, .call call.call⟩
+  have one : rowExprs pi.stmt = [.node "expr" [.node "call" ck]] := by rw [stmt]; rfl
+  refine ⟨by rw [one]; simpa using orig, ?_⟩
+  unfold effective
+  cases move : partMove? pi.scope pi.stmt with
+  | none => rw [stmt]; exact ⟨ck, rest, rfl, call.full.call⟩
+  | some m =>
+    obtain ⟨ops, args, _, eq⟩ := single_move one orig move
+    rw [eq, stmt]
+    exact ⟨_, rest, rfl, call.full.call.replace args⟩
+
 end Kernel.FormedRows

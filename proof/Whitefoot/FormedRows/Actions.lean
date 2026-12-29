@@ -80,7 +80,12 @@ theorem Expression.through {e p : Tree} (h : Expression fuel e) (found : scrutin
         simp only [Tree.tokens, Tree.tokensList, List.append_nil] at le ⊢
         omega
       · cases found
-  | infixOp _ a _ => obtain ⟨_, rfl⟩ := a.shape.node; cases found
+  | infixOp =>
+    unfold scrutineeThrough? at found
+    split at found
+    · next _ _ kids => simp [Tree.kids] at kids
+    · next _ _ kids => simp [Tree.kids] at kids
+    · cases found
   | _ => cases found
 
 variable {f : SourceFn} {p : SPos} {ph : Nat} {pi : PosInfo} {t : Tree}

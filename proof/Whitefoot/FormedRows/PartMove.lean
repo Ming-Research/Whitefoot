@@ -108,4 +108,28 @@ theorem Saved.ends {P : Type} {K : Control P → Prop} {prm : RowParams} {src : 
     exact (h _ List.mem_cons_self).ends fun _ =>
       .write _ _ _ (ih (fun _ m => h _ (List.mem_cons_of_mem _ m)))
 
+/-- A statement with one expression keeps that expression's outer form. -/
+theorem single_move {s e : Tree} {m : PartMove} (one : rowExprs s = [e])
+    (orig : Original fuel e) (found : partMove? scope s = some m) :
+    ∃ ops, Atoms fuel ops ∧ ops.length = (operandsOf e).length ∧ m.stmt = .node s.prod (withRowExprs s [withOperands e ops]).kids := by
+  unfold partMove? at found
+  rw [one] at found
+  generalize endedOwners scope s = owners at found
+  cases owners with
+  | nil => cases found
+  | cons owner rest =>
+    have eq := Option.some.inj found
+    subst m
+    let ops := operandsOf e
+    let skip := updateOperands s
+    have tail : Atoms (fuel / 2) (ops.drop skip) :=
+      fun a m => orig.2.operands _ (List.mem_of_mem_drop m)
+    have before : Atoms fuel (ops.take skip) :=
+      fun a m => orig.1.operands _ (List.mem_of_mem_take m)
+    obtain ⟨args, len, _⟩ := collect_all (scope := scope) (ended := owner :: rest)
+      (st := (ops.take skip, [])) tail before (fun _ h => by cases h)
+    refine ⟨_, args, len.trans ?_, rfl⟩
+    change (ops.take skip).length + (ops.drop skip).length = ops.length
+    rw [← List.length_append, List.take_append_drop]
+
 end Kernel.FormedRows
