@@ -2,6 +2,7 @@ import Whitefoot.SafetyProof.History
 import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.Composition
 import Whitefoot.OwnProofs.MemberConclusions
+import Whitefoot.MemberSteps
 
 /-! # The ordered part of the safety construction
 
@@ -116,6 +117,19 @@ abbrev Basis :=
   CallProof.CallBasis (R.functions i.src) i.code (i.calls d) d.entry (R.cells i.src) (R.answers i.src)
     d.views d.nodes.node d.ownVal
 
+/-- Use each machine's own renaming, including on the other side of a
+member return. The producer still has to identify the selected place.
+In particular, equal read activations alone do not imply equal reads. -/
+def SelectedReads (m : Event) (xs : Path) : Prop :=
+  ∀ u ∈ m :: xs, (R.code i.src).sites.isEmpty = false → ∀ p : Place,
+    (u.asStatements (R.code i.src)).store.get? (p.renamed (viewNames u.running)) =
+      (u.store.get? p).map (Held.renamed (viewNames u.running))
+
+theorem selectedReads (m : Event) (xs : Path) : i.SelectedReads m xs := by
+  intro u _ sites p
+  rw [Machine.asStatements, sites]
+  exact Store.get?_renamed (viewNames_injective u.running) u.store p
+
 /-- Ordered members read the launcher's bindings. These are the local
 inputs for #2253, including the suffix after a member has returned. -/
 structure MemberTurn (ms : Nat → Event) (n : Nat) : Prop where
@@ -193,7 +207,7 @@ structure Local : Prop where
     i.Coverage (ms n) (prior ms n) → i.Arriving d ms n
   member : ∀ ms n, RunTo i.code i.env ms n → NoneTaken (ms n) → ¬ i.OwnReads (ms n) →
     i.Past d (ms n) → (ms n).statementsLive → Ordered (ms n) →
-    i.Coverage (ms n) (prior ms n) → i.MemberTurn d ms n
+    i.Coverage (ms n) (prior ms n) → i.SelectedReads (ms n) (prior ms n) → i.MemberTurn d ms n
   row : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d m → m.statementsLive →
     Ordered m → i.Coverage m xs → i.Answers d m → i.Rows d m
   launch : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m →
@@ -234,7 +248,7 @@ theorem Local.rules (h : i.Local d) (basis : i.Basis d) (covered : StepStaysCove
     intro other ms n run last history
     subst m
     subst xs
-    exact h.member ms n run none other past live order cov
+    exact h.member ms n run none other past live order cov (i.selectedReads _ _)
   have answers : i.Answers d m := by
     by_cases own : i.OwnReads m
     · obtain ⟨ms, run, last, history⟩ := indexed ex

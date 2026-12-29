@@ -503,6 +503,7 @@ example (m : Machine GPt) (none : NoneTaken m) :
 
 #check PrefixInduction.OrderedSites.race
 #check SafetyAssembly.Input.atMachine
+#print axioms SafetyAssembly.Input.selectedReads
 #check SafetyAssembly.Input.MemberTurn.kept
 #check SafetyAssembly.Input.MemberTurn.answers
 #check PrefixInduction.orderedHistory
