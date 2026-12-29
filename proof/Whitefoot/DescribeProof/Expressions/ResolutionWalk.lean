@@ -117,7 +117,8 @@ theorem resolution_walk {D : Type} [Code D SourcePt] (d : RowPart D SourcePt Ty)
     {n : String} {p : RPlace Ty} {guard : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n p guard])
     {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {callers : List (Frame SourcePt)}
     {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : SourcePt}
-    (reach : d.R.Reached m) (live : m.ended = none) (hs : m.strand? s = some st)
+    {now : Prop} {K : Machine SourcePt → Prop} (reach : d.R.ReachedOver now K m) (agreed : d.R.AgreedRun m)
+    (live : m.ended = none) (hs : m.strand? s = some st)
     (hp : st.pending = []) (hm : st.mode = .atomic o hd seen next) (hf : st.frames = f :: callers)
     (point : f.point = d.f.point) (activation : f.readAct = d.f.act) (localAct : f.readAct = f.act)
     (plain : d.st.reach.redirect = []) {W : (KeyedPlace → Row SourcePt) → Row SourcePt}
@@ -142,7 +143,7 @@ theorem resolution_walk {D : Type} [Code D SourcePt] (d : RowPart D SourcePt Ty)
   rcases valid a (split a mem) y h loc (same a mem h got) with owned | valid
   · exact .inl owned
   · right
-    have now := waiting_holder d reach live hs hp hm hf point valid
+    have now := waiting_holder d reach agreed live hs hp hm hf point valid
     rwa [localAct]
 
 end Kernel.DescribeProof

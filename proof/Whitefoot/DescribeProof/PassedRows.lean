@@ -119,18 +119,19 @@ end EntryCalls
 
 open StateProof StateProof.Extend
 
-/-- Each row that enters a function passes references that are live, hold what
-the callee's entry observes, and were not written since. -/
-theorem _root_.Kernel.rowsPassArguments : RowsPassArguments := by
-  intro _ _ _ _ _ R w permits src env start received h free m prior so
+/-- A row that enters a function passes references that are live, hold what
+the callee's entry observes, and were not written since. It takes the steps that led to
+the row's machine, and that the row was executed as its node has it. -/
+theorem passes_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
+    {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
+    (h : RunsAt w permits src env start received m) (prior : List (Machine SourcePt)) : RowPassesArguments R src env start m prior := by
   intro _ s f strand ready found st before info inputs state listed _ store events c entry args ran enters a1 values given
-  have reach := newest_reached so.execution
-  have caller := Others.ready_plain h free reach ready
-  have act : f.readAct = f.act := Others.read_ready h free reach ready
-  refine ⟨(EntryRows.passed_entry h free so ready found state listed ran enters).1, ?_⟩
+  have caller := Others.ready_plain h ready
+  have act : f.readAct = f.act := Others.read_ready h.toLandsAt ready
+  refine ⟨(EntryRows.passed_entry h ready found state listed ran enters).1, ?_⟩
   intro v holds covers x r u ty rty ref content type referent
   obtain ⟨targets, selectors, kept, owners, based, _, _, _, _, _, ⟨_, fit⟩, capture⟩ :=
-    EntryRows.passed_store h free so ready found state listed ran enters given holds covers ref content type referent
+    EntryRows.passed_store h ready found state listed ran enters given holds covers ref content type referent
   refine ⟨?_, capture, kept⟩
   obtain ⟨_, _, isRef, entry', dests, resume, ctl⟩ :=
     reference_call ran enters.passes given (EntryRows.owed_formed h.accepts listed state) holds covers ref content type
@@ -139,7 +140,7 @@ theorem _root_.Kernel.rowsPassArguments : RowsPassArguments := by
   obtain ⟨member, g, hg, named, names, dc, own, givenBy⟩ :=
     EntryCalls.call_given h.accepts h.reads caller state ran' listed
   have redirect : strand.reach.redirect = [] := Hold.reach_redirect_nil strand
-    ((reached_strands (codeRealizes h.accepts h.ownership free) reach).2.2 strand (List.mem_of_find?_eq_some found)).redirect
+    ((reached_strands h.source.1 h.reaches).2.2 strand (List.mem_of_find?_eq_some found)).redirect
   -- the state the arguments are evaluated in
   have codeFormed := acceptedCodeFormed R src h.accepts h.reads
   have wellFormed := Formed.accepted_wellFormed R src h.accepts h.reads h.laws
@@ -221,5 +222,10 @@ theorem _root_.Kernel.rowsPassArguments : RowsPassArguments := by
     have none_ := owners y ⟨a, hm, take, by simpa [redirect, Place.redirectBy] using lies⟩ u stored
     rw [none_] at isRef
     cases isRef
+
+/-- The same of every row of a run. -/
+theorem _root_.Kernel.rowsPassArguments : RowsPassArguments := by
+  intro _ _ _ _ _ R w permits src env start received h free m prior so
+  exact passes_at (h.runsAt free (newest_reached so.execution)) prior
 
 end Kernel.DescribeProof
