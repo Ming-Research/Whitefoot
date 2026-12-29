@@ -450,4 +450,76 @@ theorem host_arrived {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
     exact ⟨(List.cons.inj (frames.symm.trans frames')).1, atEnd, wrote, before, after, first, puts, second, put⟩
   · exact absurd runs (row.last delivered rest shorter later _ own)
 
+/-- Induction over the writes actually performed. The target list is
+the declaration's, before redirection. The host can stop before the
+last target, including before the first element of a range. -/
+theorem typed_puts {σ : StateSetting} (reach : Place → Place)
+    (P : Store → Prop) (targets : List (Place × σ.Ty))
+    (step : ∀ p ty, (p, ty) ∈ targets → ∀ w, typedHeld σ (.owned w) ty = true →
+      ∀ a b : Store, P a → a.placeExists (reach p) = true → a.put (reach p) (some (.owned w)) = some b → P b)
+    (values : List Held) {a b : Store} (fit : hostWritesFit σ targets values = true)
+    (puts : Puts a (((targets.map (·.1)).map reach).zip values) b) (initial : P a) : P b := by
+  induction targets generalizing a values with
+  | nil =>
+    obtain rfl := puts
+    exact initial
+  | cons target targets ih =>
+    cases values with
+    | nil =>
+      obtain rfl := puts
+      exact initial
+    | cons v vs =>
+      obtain ⟨p, ty⟩ := target
+      obtain ⟨u, exists_, put, rest⟩ := puts
+      simp only [hostWritesFit, List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at fit
+      obtain ⟨first, later⟩ := fit
+      have next : P u := by
+        cases v with
+        | owned w => exact step p ty List.mem_cons_self w first a u initial exists_ put
+        | _ => cases first
+      exact ih (fun q t mem => step q t (List.mem_cons_of_mem _ mem)) vs later rest next
+
+/-- The trusted answer and the machine's writes belong to the same
+invocation. This also identifies the store just before result delivery. -/
+theorem host_ended {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place}
+    {writes : List Place} {next : SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events
+      (.host fn args waits dest writes next))
+    (same : next.caller = g.point.caller)
+    {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
+    {params : List (RootEntry (R.setting src).toRelSetting)} {targets : List (Place × (R.setting src).Ty)}
+    (declared : R.declaration src fn = some (sig, ty, written))
+    (passed : HostPassed (R.setting src) sig args writes params targets) :
+    let value := env.inputs.hostOutcome g.origin (made.counts g.origin).hostCalls
+    let values := env.inputs.hostWrites g.origin (made.counts g.origin).hostCalls
+    f = { g with point := next } ∧ hostWritesFit (R.setting src) targets values = true ∧
+    ResultMeets (R.setting src) sig ty params (.binding g.act sig.contract.result) store
+      (hostWritten store ((writes.map strand.reached).zip values)) (R.history src made.trace) value ∧
+    ∃ atEnd before after,
+      CallEnds R src (m :: prior) s made earlier g store events params atEnd (.host fn args waits dest writes next) ∧
+      SameOn (Readable s strand.holding) store before ∧
+      Puts before ((writes.map strand.reached).zip values) atEnd.store ∧
+      SameOn (Readable s strand.holding) atEnd.store after ∧
+      after.put (strand.reached dest) (some value) = some m.store := by
+  have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
+  have running : RunningFrom (R.code src) env (R.startOf src start) made s strand g := by
+    obtain ⟨live, _, found, _, idle, mode, frames⟩ := row.ready
+    obtain rfl := Option.some.inj (row.running.symm.trans found)
+    exact ⟨reaches_started.mp reach, live, row.running, idle, mode, frames⟩
+  have gives := hostGives_of_base h.base h.hostArguments running row.row declared passed
+  obtain ⟨frame, atEnd, wrote, before, after, first, puts, second, put⟩ :=
+    host_arrived h free ex ready arrives row same
+  have ended : CallEnds R src (m :: prior) s made earlier g store events params atEnd
+      (.host fn args waits dest writes next) := .host _ _ _ _ _ _ _ _ _ row.running gives wrote
+  obtain ⟨_, _, _, _, dec, actual, fit, meets⟩ := gives
+  cases declared.symm.trans dec
+  cases passed.2.2.2.1.symm.trans actual.2.2.2.1
+  exact ⟨frame, fit, meets, atEnd, before, after, ended, first, puts, second, put⟩
+
 end Kernel.DescribeProof.HostCalls
