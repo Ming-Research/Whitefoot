@@ -221,11 +221,12 @@ theorem written_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ
     | true =>
       obtain ⟨m, hm⟩ := measured hm
       have mapped : StepR.measure m ∈ (ts.take k).map StepR.shape := by
-      rw [show (ts.take k).map StepR.shape = us.map StepR.shape from sh]
-      exact List.mem_map.mpr ⟨_, hm, rfl⟩
-    obtain ⟨s, hs, eq⟩ := List.mem_map.mp mapped
-    have same : s = .measure m := by cases s <;> first | exact eq | cases eq
-    exact nm m (same ▸ List.mem_of_mem_take hs)
+        rw [show (ts.take k).map StepR.shape = us.map StepR.shape from sh]
+        exact List.mem_map.mpr ⟨_, hm, rfl⟩
+      obtain ⟨s, hs, eq⟩ := List.mem_map.mp mapped
+      have same : s = .measure m := by cases s <;> first | exact eq | cases eq
+      rw [same] at hs
+      exact absurd (List.mem_of_mem_take hs) (nm m)
   obtain ⟨Y, one, two⟩ := stands_take k stands
   obtain ⟨c', hc', cov⟩ := stands_over two (fun hm => nd (List.mem_of_mem_drop hm))
     (fun m hm => nm m (List.mem_of_mem_drop hm)) e he

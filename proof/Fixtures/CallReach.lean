@@ -224,7 +224,7 @@ def reachedLength (shown : Bool) : Prop :=
 
 theorem listed_length : reachedLength true := by
   refine ⟨measured, ?_⟩
-  intro ver t b h k root typed _ captured row mem _ _ _
+  intro ver t b h k root typed _ captured row mem
   change some "v" = some ver at root
   cases root
   change some ty = some t at typed
@@ -232,7 +232,7 @@ theorem listed_length : reachedLength true := by
   change some (Held.ref w []) = some h at captured
   cases captured
   obtain rfl := List.mem_singleton.mp mem
-  exact fun _ => rfl
+  exact fun _ _ _ _ => rfl
 
 /-- Physical reach and the compared write still hold without the descriptor
 path, but the state's entry cannot supply any places. -/

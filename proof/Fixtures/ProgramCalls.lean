@@ -911,7 +911,6 @@ def repeatedSwap (row : String) := bundle
    "fn main() -> result: unit pure { return unit; }\n")
 
 def swapCaptures : Option Bool := do
-  letI : DecidableEq Ty := Ty.decEq
   let program := readChapters given (repeatedSwap "writes(a[i])") []
   let data ← program.calls.toOption
   let slot ← program.built.callables.find? (·.inst.fn.name == "check")
@@ -923,6 +922,7 @@ def swapCaptures : Option Bool := do
     (startOf x.2.2.2).getD 0 <= (startOf y.2.2.2).getD 0).map Prod.fst | none
   let [p, q] := (rd.view.contributes j).filter (·.write) | none
   let check := fun (a : PathAccess) (k : Sym) =>
+    letI : DecidableEq Ty := Ty.decEq
     o.stepwise a.path && match o.resolve a.path with
     | some (.path ⟨.refParam "a", [.index _ sym]⟩) => sym == k
     | _ => false

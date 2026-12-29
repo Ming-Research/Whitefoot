@@ -679,7 +679,7 @@ theorem call_attributed {self : Boundary T K} {o : OverlapAt T} {S : State σ} {
     rw [CallProof.steps_shape, CallProof.steps_shape, sh]
   have positions := CallProof.positions_during vals
   have direct : .deref ∉ stepsDuringCall (ts.take k) :=
-    CallProof.reached_deref (Or.inr rfl) (fun h => nd (List.mem_of_mem_take h))
+    CallProof.reached_deref (ts := ts.take k) (Or.inr rfl) (fun h => nd (List.mem_of_mem_take h))
   have named := projected_now widened positions direct stands'
   obtain ⟨tags, shaped⟩ := projected_fits widened positions vs' fits'
   have under := counted_places (row := row) (d := d) (eval := frozenIndex S a.entry (a.inputs d) d)
