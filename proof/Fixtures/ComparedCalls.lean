@@ -1,6 +1,7 @@
 import Whitefoot.CallProof.Answers
 import Whitefoot.CallProof.KeyAnswers
 import Whitefoot.StateProof.ComparedCalls
+import Whitefoot.DescribeProof.Returns.Compared
 import Fixtures.CallReadings
 
 /-!
@@ -528,6 +529,35 @@ theorem sameDeclaration : CallViewsAgree "grow" (signature reads) typeOf (callee
 
 theorem original : comparedApart (setting reads) (signature reads) (store filled) (roots reads) = true :=
   comparedApart_of_apart apart (by decide +kernel)
+
+def arrival : ArrivalAt (setting reads) :=
+  let s := storeOf ([("unrelated", o 8), ("w", filled)] ++
+    (args 0 1).map fun (x, h) => ("new." ++ x, h))
+  { store := s, entry := s, history := ([] : List Root), took := fun _ => none,
+    place := fun x => some (pl ("new." ++ x)) }
+
+open StateProof DescribeProof.Returns in
+theorem installed_comparison :
+    comparisonParts (setting reads) (signature reads) (store filled) (roots reads) =
+      comparisonParts (setting reads) (signature reads) arrival.entry
+        (entryFrame (setting reads) (signature reads) arrival).roots := by
+  apply comparison_installed
+  · rfl
+  · rfl
+  · intro e he
+    simp only [roots, passed, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl | rfl | rfl <;> exact ⟨_, rfl, rfl⟩
+  · intro e he q hq
+    simp only [roots, passed, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl | rfl | rfl <;> simp only [heldPlaces, List.mem_singleton, List.not_mem_nil] at hq
+    all_goals subst q; rfl
+  · intros; rfl
+
+open StateProof in
+theorem changed_capture :
+    ¬ StoresAlike.HeldAgree (store filled) (store (held 1 1 [none, some 8, none])) (.ref (pl "w")) := by
+  intro h
+  exact absurd (h (pl "w") (by simp [heldPlaces])) (by decide +kernel)
 
 theorem changed :
     ¬ CallViewsAgree "grow" (signature lengthRead) typeOf (callee row) ∧
