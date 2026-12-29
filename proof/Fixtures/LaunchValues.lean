@@ -275,3 +275,25 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
   exact permission
 
 end Probe.LaunchValues
+
+namespace Probe.LaunchValues
+open Kernel Kernel.MemberEntry
+
+/-- Equal records still consume distinct source captures. -/
+example (act : ActId) (p : Place) :
+    let b : RefCapture Nat := ⟨"r", [], none, []⟩
+    let e := RowEvent.refBind (.binding act "r") [p] (Held.ref p).support
+    captureSlot act [b,b] [e,e] 1 = 1 := by
+  intro b e
+  simp [captureSlot, b, e]
+
+/-- A matched direct removal excludes survival even if the ordinary
+event tests found no elements or keys to invalidate. -/
+example {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a b : AState Ty} {h : Holder Ty}
+    {x : RPlace Ty} {w : Ty} {xl : Loc Ty} {tests : List (InvEv (Loc Ty) String)}
+    (transfer : WindowTransfer c a b tests h x w .removes xl)
+    (direct : c.body.rowCalls.contains c.node = true)
+    (ok : h.invalid = none) (mem : h ∈ b.holders) : False :=
+  transfer.noDirect direct ok mem
+
+end Probe.LaunchValues
