@@ -17,8 +17,7 @@ valuation is chosen, the run's own. For each two visits of one header this check
 
 A visit is read at the machine's first point after the header, where the store is the
 one at the header and the counter's next root is no more, so `BinderHolds` is not read
-here. Of the parts kept this compares the contents of the two visits. The clause of
-`UnwrittenKept` on every still earlier content has no finite check.
+here. Of the parts kept this compares the contents of the two visits.
 
 The controls: another value for such a name at one visit alone, another content for a
 root the header does not list, and a visit two iterations back.
@@ -31,13 +30,13 @@ open Kernel Fixture DeclaredPlaces StatementInstances SelectedReferences Arrival
 section
 variable {σ : StateSetting}
 
-/-- A loop of `main`: its header, what the header is given and the state on entering. -/
+/-- A loop of a function: its header, what the header is given and the state on entering. -/
 structure Loop (σ : StateSetting) where
   header : SPt
   info : HeaderInfo
   entering : State σ
 
-/-- An arrival of `main`, with the header it comes through, if any. -/
+/-- An arrival of the loops' function, with the header it comes through, if any. -/
 structure Passage (σ : StateSetting) where
   point : SPt
   visits : Option SPt
@@ -75,8 +74,25 @@ def nextB (l : Loop σ) (a a' : ArrivalAt σ) : Bool :=
           some w.1 != l.entering.names.lookup b.lower && some w.1 != l.entering.names.lookup b.upper
       | _, _, _ => false
 
-/-- `UnwrittenKept` of two visits, without its clause on every earlier content. No
-root of these programs is a formal's. -/
+/-- What two visits hold of a formal's referent: as many contents, unless the loop
+replaces its binding or the state observes nothing of it (`UnwrittenKept`), and an
+equal observation of the earlier content with the listed places taken from the later. -/
+def formalB (l : Loop σ) (a a' : ArrivalAt σ) (r ver : String) (d : FormalReads) : Bool :=
+  match a.capture d, l.entering.tyOf ver with
+  | some ref, some ty =>
+    let seen := observedEach l.entering d (a.inputs d) a.entry ty
+    let before := captureContents a.store ref
+    let after := captureContents a'.store ref
+    let pats := (l.info.writes.filter (·.1 == r)).map (·.2)
+    let patched := match before, after with
+      | some o, some o' => some (headerOverlay σ (l.entering.projectionOf r).isSome o o' ty pats)
+      | _, _ => if l.info.replacesBinding r then after else before
+    (before.isSome == after.isSome || l.info.replacesBinding r || (seen after).isEmpty) &&
+      decide (seen patched = seen after)
+  | _, _ => false
+
+/-- `UnwrittenKept` of two visits, and the content of each root as the header's list has
+it: the earlier one with the listed places taken from the later. -/
 def unwrittenB (l : Loop σ) (a a' : ArrivalAt σ) : Bool :=
   (l.entering.roots.map (·.1) ++ l.info.counted.toList.map (·.root)).all (fun r => a'.place r == a.place r) &&
   a.entry.roots.length == a'.entry.roots.length &&
@@ -85,7 +101,9 @@ def unwrittenB (l : Loop σ) (a a' : ArrivalAt σ) : Bool :=
   l.entering.roots.all fun (r, ver) =>
     match a.place r with
     | none => true
-    | some p => (l.entering.formal? r).isNone &&
+    | some p => match l.entering.formal? r with
+    | some d => formalB l a a' r ver d
+    | none =>
       match a.store.get? p, a'.store.get? p, l.entering.tyOf ver with
       | some (.owned o), some (.owned o'), some ty =>
         sameHeld (some (.owned (headerOverlay σ (l.entering.projectionOf r).isSome o o' ty
@@ -143,30 +161,30 @@ structure Between where
   disturbedPasses : Option Bool
   deriving Repr
 
-def loopsOf (r : Followed) : List (Loop (tracedOf r.d)) :=
+def loopsOf (r : Followed) (fn : String := "main") : List (Loop (tracedOf r.d)) :=
   r.sym.table.filterMap fun (q, i) => match i with
     | .header e eacts h =>
-      if q.fn != "main" then none else
+      if q.fn != fn then none else
       (stateAt r.sym (ObligationProblem.derives (σ := tracedOf r.d)) e).map fun st =>
         { header := q, info := h, entering := st.applyAll eacts }
     | _ => none
 
-def passagesOf (r : Followed) : Except String (List (Passage (tracedOf r.d))) := do
+def passagesOf (r : Followed) (fn : String := "main") : Except String (List (Passage (tracedOf r.d))) := do
   let found ← r.carries.mapM fun (k : FactsCarry) => do
     let some f := atPoint k.prev | return []
-    if f.point.fn != "main" then return []
+    if f.point.fn != fn then return []
     let st ← r.stateOf f
     let p := SPt.of f.point
     return [({ point := p, visits := headerBefore r.sym r.sym.table.length p, state := st, read := r.read k f,
                value := r.value k f } : Passage (tracedOf r.d))]
   return found.flatten
 
-/-- Each two visits of each loop's header along the run. -/
-def visitsAlong (prm : RowParams) (text : String) : Except String (List Between) := do
+/-- Each two visits of each header of a function the run calls once, or of `main`. -/
+def visitsAlong (prm : RowParams) (text : String) (fn : String := "main") : Except String (List Between) := do
   let r ← followRun prm text
-  let ps ← passagesOf r
+  let ps ← passagesOf r fn
   let joins := r.sym.joins.map (·.2)
-  return (loopsOf r).flatMap fun l =>
+  return (loopsOf r fn).flatMap fun l =>
     let visits := (ps.zipIdx.filter fun (p, _) => p.visits == some l.header).zipIdx
     visits.flatMap fun ((p, i), n) => (visits.drop (n + 1)).map fun ((p', j), n') =>
       let u := placed p.value p.read
@@ -268,5 +286,61 @@ def uncounted : String := program ""
 #eval expectRun "uncounted, two back" (fun bs => !(twoBack [2] bs).isEmpty && (twoBack [2] bs).all fun b =>
     !b.stretch && b.next)
   (visitsAlong DeclaredPlaces.params uncounted)
+
+/-- The inner update still adds one, but the outer guard alone cannot justify it
+[GRAM-13, for_stmt]. Keep both versions of the input to check each position
+in the list of back edges. -/
+def missingInnerBound : Option (List Bool) := do
+  let tree ← treeOf nested
+  let σ := tracedOf (typeDeclsOf tree)
+  let c : SrcCode σ := Kernel.srcCode DeclaredPlaces.params (tracedParams tree) (readSource tree)
+  let inputs := headerInputs c (stateAt c ObligationProblem.derives)
+  let some (_, _, h, entering, input) := inputs.find? (fun x => x.1.pos == [3, 0, 1]) | none
+  let b ← h.counted
+  let weak := { input with facts := input.facts.filter fun f => match f.stated with
+    | .rel (.cmp .lt (.name x) _) => x != b.value
+    | _ => true }
+  guard (weak.facts.length < input.facts.length)
+  guard (weak.facts.any fun f => f.plain && match f.stated with
+    | .rel (.cmp .lt ..) => true
+    | _ => false)
+  return [[input], [weak, input], [input, weak]].map (h.keptByNexts entering)
+
+#eval show IO Unit from do
+  let results := missingInnerBound
+  unless results == some [true, false, false] do
+    throw (IO.userError s!"inner bound (intact, missing first, missing last): {repr results}")
+
+/-- Both arms reach the write. Only the first outer iteration leaves the
+inner loop by continue, without incrementing j [GRAM-13, continue_stmt].
+The second iteration runs both inner updates. -/
+def skipInnerUpdate : String := program ""
+  ["  let k = 1_u64;", "  let m = 5_u64;", "  let n = 6_u64;", "  for @outer (i in 0_u64..2_u64) {",
+   "    for (j in 0_u64..2_u64) {", "      let w = &k;", "      if j == 1_u64 {", "        set w = &n;",
+   "      }", "      set w^ = i;", "      if i == 0_u64 {", "        continue @outer;", "      }",
+   "    }", "  }", "  let e = k;", "  let g = m;", "  let f = n;"]
+
+#eval expectRun "skipInnerUpdate" (fun bs => keptAt [3] 2 bs && keptAt [3, 0, 0] 2 bs)
+  (visitsAlong DeclaredPlaces.params skipInnerUpdate)
+
+/-- The write through w reaches exactly k and n among the outer bindings.
+In particular it cannot change i, even on the edge to the outer update. -/
+def innerTargets : Option (List Bool) := do
+  let tree ← treeOf skipInnerUpdate
+  let σ := tracedOf (typeDeclsOf tree)
+  let c : SrcCode σ := Kernel.srcCode DeclaredPlaces.params (tracedParams tree) (readSource tree)
+  let inputs := headerInputs c (stateAt c ObligationProblem.derives)
+  let some (_, _, outer, entering, next) := inputs.find? (fun x => x.1.pos == [3]) | none
+  let some (_, _, inner, _, _) := inputs.find? (fun x => x.1.pos == [3, 0, 0]) | none
+  let b ← outer.counted
+  return [(inner.placesOf (binderName "k" [0])).any ChangedPlace.whole,
+    (inner.placesOf (binderName "n" [2])).any ChangedPlace.whole,
+    (inner.placesOf (binderName "m" [1])).isEmpty, (inner.placesOf b.root).isEmpty,
+    outer.keptByNexts entering [next]]
+
+#eval show IO Unit from do
+  let results := innerTargets
+  unless results == some [true, true, true, true, true] do
+    throw (IO.userError s!"inner writes k, n, spares m, i, outer input kept: {repr results}")
 
 end LoopStretches

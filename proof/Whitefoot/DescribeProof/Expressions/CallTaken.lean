@@ -197,16 +197,17 @@ theorem for_walk (H : Known w permits src env start received m prior)
     (K : Walking (R.setting src) SourcePt f.readAct E)
     (ready : Ready m s f)
     (edge : ∀ {acts st a held}, K.Edge acts st a held → EdgeOf R src m prior s f acts st a held)
-    (valid : ∀ {row acc st a}, K.Stands row acc st a → ValidWith m s f.readAct acc st a) :
+    (valid : ∀ {row acc st a}, K.Stands row acc st a → ValidWith m s f.readAct acc st a)
+    (sets : ¬ E → ∀ {acc st a}, ¬ K.Stands (.outside "the selecting key set is malformed") acc st a) :
     OperandPremises env start received m prior s f K fn rd f.point.pos written :=
-  H.for_reading at_.found at_.listed K ready edge valid
+  H.for_reading at_.found at_.listed K ready edge valid sets
 
 /-- The premises of the operands' walk along the strand's own row. -/
 theorem operands (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written) :
     OperandPremises env start received m prior s f
       (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True) fn rd f.point.pos written :=
-  H.for_walk at_ _ ready (fun e => e) (fun stands => RowAt.valid stands)
+  H.for_walk at_ _ ready (fun e => e) (fun stands => RowAt.valid stands) (fun no => absurd trivial no)
 
 end Known
 
@@ -305,8 +306,8 @@ theorem arguments_read (H : Known w permits src env start received m prior) (rea
     ⟨[], by simpa using EntryRows.listed_transfer H.base.reads listed state⟩
   have given := H.for_reading (s := s) fn_ reading
     (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes True)
-    ready (fun e => e) (fun stands => RowAt.valid stands)
-  refine arguments_done rfl given (fun n => (operands_taken H.places H.forms H.entries given n).2)
+    ready (fun e => e) (fun stands => RowAt.valid stands) (fun no => absurd trivial no)
+  refine arguments_done rfl given (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2)
     (made.parts fun _ _ _ h => h) typed (H.begin_walk state stands) edge row
     present fun b out own args done => ?_
   obtain ⟨ok, stops⟩ := rest args b.store own
@@ -528,9 +529,9 @@ private theorem fits_borrowed {Ty : Type} {tc : TypeCells Ty} {s : Store} {t : T
 
 /-- The caller can evaluate a row even where exhaustion would prevent the
 machine from pushing the new frame. Use the completed row itself. -/
-theorem call_targets {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : Realized C P Ty}
+theorem call_targets {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : SeqRun C P Ty}
     {m : Machine P} {s : StrandId} {strand : Strand P} {f : Frame P}
-    (reach : A.Reached m) (history : A.AgreedRun m) (run : RunningFrame A.code A.env m s strand f)
+    (reach : A.Reached m) (history : A.AgreedRun m) (run : A.Running m s strand f)
     {store : Store} {events : List RowEvent} {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (res : A.result m strand f = .ok store events (.call entry args dests resume)) :
     ∀ x p keys, (x, Held.ref p keys) ∈ args → store.borrowedThere p = true := by
@@ -574,8 +575,8 @@ theorem entered_arguments (H : Known w permits src env start received m prior) (
   refine ⟨.inl ⟨_, _, _, rfl⟩, fun names => ?_⟩
   obtain ⟨live, st', found', _, owes, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (found'.symm.trans found)
-  have kinds := call_kinds (R := w.realized src env start received) H.runs.owned.1
-    ⟨H.reach, live, found, owes, mode, callers, frames⟩ ran names
+  have kinds := call_kinds (R := (w.realized src env start received).run) H.runs.owned.1
+    (Realized.run_running.mpr ⟨H.reach, live, found, owes, mode, callers, frames⟩) ran names
   exact ⟨fun b hb ref => (kinds b hb).symm.trans ref,
     fun b hb none_ _ => (kinds b hb).symm.trans none_⟩
 
@@ -590,8 +591,8 @@ theorem entered_present (H : Known w permits src env start received m prior) (re
   obtain ⟨live, st', found', _, owes, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (found'.symm.trans found)
   obtain ⟨reach, history⟩ := H.runs.owned
-  exact call_targets (A := w.realized src env start received) reach history
-    ⟨H.reach, live, found, owes, mode, callers, frames⟩ ran x p keys (List.mem_append_left _ mem)
+  exact call_targets (A := (w.realized src env start received).run) reach history
+    (Realized.run_running.mpr ⟨H.reach, live, found, owes, mode, callers, frames⟩) ran x p keys (List.mem_append_left _ mem)
 
 /-- What the row of a call into a function of the source takes of the arguments. -/
 theorem entered_given (H : Known w permits src env start received m prior) (ready : Ready m s f)

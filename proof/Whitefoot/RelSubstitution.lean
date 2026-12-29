@@ -1,5 +1,6 @@
 import Whitefoot.RelProofs
 import Whitefoot.RelFrames
+import Whitefoot.ThroughNames
 
 /-!
 # The substitution theorems of part L7
@@ -10,7 +11,8 @@ each name a term contains reads in the first frame as its image reads in the
 second, the term and its image have one type and one value, and their reads
 are read alike by every later step and every relation (`sim_of`,
 `simRel_of`). It is proved once, over any relation of reads that each step
-keeps (`ReadSim`). For an instance and a call it is `sim` and `simRel`: the
+keeps (`ReadSim`); `sim_through` and `simRel_through` ask that a reference
+leads alike only of the names read through. For an instance and a call it is `sim` and `simRel`: the
 frames may differ in their stores at entry, and no entry former reads
 anything. An instance binds a root to the value a read gives. A call binds
 each parameter to its argument, and a range clause's bound variables, renamed
@@ -1341,6 +1343,16 @@ theorem mapTs_name : ∀ ts : Terms, mapTs Term.name ts = ts
   | .cons t r => by simp only [mapTs, mapT_name t, mapTs_name r]
 end
 
+theorem mapR_name : ∀ r : Rel, mapR Term.name r = r
+  | .truth1 _ a => by simp only [mapR, mapR_name a]
+  | .truth2 _ a b => by simp only [mapR, mapR_name a, mapR_name b]
+  | .paired a b => by simp only [mapR, mapT_name]
+  | .cmp _ a b => by simp only [mapR, mapT_name]
+  | .defined _ a b => by simp only [mapR, mapT_name]
+  | .isV t _ _ => by simp only [mapR, mapT_name]
+  | .unchanged t => by simp only [mapR, mapT_name]
+  | .bare t => by simp only [mapR, mapT_name]
+
 /-- Two type maps that agree on the names a term contains give it one type. -/
 theorem typeOf_congr {T1 T2 : String → Option σ.Ty} (t : Term)
     (h : ∀ y ∈ Frames.occ t, T1 y = T2 y) : typeOf σ T1 t = typeOf σ T2 t := by
@@ -1715,21 +1727,25 @@ structure NameRel (g1 g2 : RelFrame σ) (φ : String → Term) (y : String) : Pr
   operand : (φ y).isOperand = true
 
 /-- When two reads so far, one in each frame, are read alike: `W` by every
-later step and every relation, and `S` as a step leaves them. `E` says the
-frames are read alike under the entry former too. -/
+later step and every relation, but for a referent selection, which asks `D`,
+and `S` as a step leaves them. `E` says the frames are read alike under the
+entry former too. -/
 structure ReadSim (g1 g2 : RelFrame σ) (E : Prop) where
   W : Option (ReadSoFar σ) → Option (ReadSoFar σ) → Prop
+  D : Option (ReadSoFar σ) → Option (ReadSoFar σ) → Prop
   S : Option (ReadSoFar σ) → Option (ReadSoFar σ) → Prop
   weak : ∀ {o1 o2 : Option (ReadSoFar σ)}, S o1 o2 → W o1 o2
+  strong : ∀ {o1 o2 : Option (ReadSoFar σ)}, S o1 o2 → D o1 o2
   empty : S Option.none Option.none
   flag : E → ∀ {o1 o2 : Option (ReadSoFar σ)}, W o1 o2 → W (o1.map (relFlag true)) (o2.map (relFlag true))
+  flagged : E → ∀ {o1 o2 : Option (ReadSoFar σ)}, D o1 o2 → D (o1.map (relFlag true)) (o2.map (relFlag true))
   field : ∀ (fl : String) {o1 o2 : Option (ReadSoFar σ)}, W o1 o2 →
     S (o1.bind (stepField σ fl)) (o2.bind (stepField σ fl))
   payload : ∀ (v fl : String) {o1 o2 : Option (ReadSoFar σ)}, W o1 o2 →
     S (o1.bind (stepPayload σ v fl)) (o2.bind (stepPayload σ v fl))
   index : ∀ (z : Int) {o1 o2 : Option (ReadSoFar σ)}, W o1 o2 →
     S (o1.bind (stepIndex σ z)) (o2.bind (stepIndex σ z))
-  deref : ∀ (a : Bool), (a = false ∨ E) → ∀ {o1 o2 : Option (ReadSoFar σ)}, W o1 o2 →
+  deref : ∀ (a : Bool), (a = false ∨ E) → ∀ {o1 o2 : Option (ReadSoFar σ)}, D o1 o2 →
     S (o1.bind (stepDeref σ g1 a)) (o2.bind (stepDeref σ g2 a))
   value : ∀ {o1 o2 : Option (ReadSoFar σ)}, S o1 o2 → relValueOf o1 = relValueOf o2
   measure : ∀ (m : String) {o1 o2 : Option (ReadSoFar σ)}, W o1 o2 → relMeasureOf σ m o1 = relMeasureOf σ m o2
@@ -1748,38 +1764,64 @@ structure NameSim {g1 g2 : RelFrame σ} {E : Prop} (rr : ReadSim g1 g2 E) (φ : 
   ent : E → rr.W (readAt σ g1 true (.name y)) (readAt σ g2 true (φ y)) ∧
     evalVal σ g1 (.entry (.name y)) = evalVal σ g2 (.entry (φ y)) ∧ (φ y).endsInMeasure = false
 
+/-- The reference a name holds leads alike in the two frames, so its referent
+can be selected. -/
+structure NameThrough {g1 g2 : RelFrame σ} {E : Prop} (rr : ReadSim g1 g2 E) (φ : String → Term) (y : String) :
+    Prop where
+  read : rr.D (readAt σ g1 false (.name y)) (readAt σ g2 false (φ y))
+  ent : E → rr.D (readAt σ g1 true (.name y)) (readAt σ g2 true (φ y))
+
+theorem NameSim.through {g1 g2 : RelFrame σ} {E : Prop} {rr : ReadSim g1 g2 E} {φ : String → Term} {y : String}
+    (h : NameSim rr φ y) (every : ∀ o1 o2, rr.W o1 o2 → rr.D o1 o2) : NameThrough rr φ y :=
+  ⟨every _ _ h.read, fun hE => every _ _ (h.ent hE).1⟩
+
+theorem relThrough_occ {x : String} : ∀ r : Rel, ClauseRoots.RelThrough x r → x ∈ relNames r
+  | .truth1 _ a, h => relThrough_occ a h
+  | .truth2 _ a b, h => List.mem_append.2 (h.imp (relThrough_occ a) (relThrough_occ b))
+  | .cmp _ a b, h | .defined _ a b, h | .paired a b, h =>
+    List.mem_append.2 (h.imp (ClauseRoots.through_occ a) (ClauseRoots.through_occ b))
+  | .isV t _ _, h | .unchanged t, h | .bare t, h => ClauseRoots.through_occ t h
+
 mutual
 /-- A term whose names are each read as their images has the value of its
 image, and their reads so far are read alike, by each step after them
 included, wherever each entry former in it reads nothing or the frames are
-read alike under it. -/
-theorem sim_of {g1 g2 : RelFrame σ} {E : Prop} (rr : ReadSim g1 g2 E) {φ : String → Term} :
+read alike under it. A name whose referent the term selects is to lead alike
+too (`NameThrough`). -/
+theorem sim_through {g1 g2 : RelFrame σ} {E : Prop} (rr : ReadSim g1 g2 E) {φ : String → Term} :
     ∀ t : Term, (EntryOk t ∨ E) → (∀ y ∈ Frames.occ t, NameSim rr φ y) →
+      (∀ y, ClauseRoots.Through y t → NameThrough rr φ y) →
       evalVal σ g1 t = evalVal σ g2 (mapT φ t) ∧
         rr.W (readAt σ g1 false t) (readAt σ g2 false (mapT φ t)) ∧
         (isStep t = true → rr.S (readAt σ g1 false t) (readAt σ g2 false (mapT φ t))) ∧
         (E → rr.W (readAt σ g1 true t) (readAt σ g2 true (mapT φ t)) ∧
-          evalVal σ g1 (.entry t) = evalVal σ g2 (.entry (mapT φ t)))
-  | .lit b s z, _, _ => by
+          evalVal σ g1 (.entry t) = evalVal σ g2 (.entry (mapT φ t))) ∧
+        ((∀ y, ReadMapProof.bareName t = some y → NameThrough rr φ y) →
+          rr.D (readAt σ g1 false t) (readAt σ g2 false (mapT φ t)) ∧
+          (E → rr.D (readAt σ g1 true t) (readAt σ g2 true (mapT φ t))))
+  | .lit b s z, _, _, _ => by
     simp only [mapT]
     have hr : ∀ a, rr.S (readAt σ g1 a (.lit b s z)) (readAt σ g2 a (.lit b s z)) := by
       intro a
       rw [rel_readAt_lit, rel_readAt_lit]
       exact rr.empty
-    refine ⟨rfl, rr.weak (hr false), fun _ => hr false, fun _ => ⟨rr.weak (hr true), ?_⟩⟩
+    refine ⟨rfl, rr.weak (hr false), fun _ => hr false, fun _ => ⟨rr.weak (hr true), ?_⟩,
+      fun _ => ⟨rr.strong (hr false), fun _ => rr.strong (hr true)⟩⟩
     rw [rel_evalVal_entry_lit, rel_evalVal_entry_lit]
-  | .flt b p, _, _ => by
+  | .flt b p, _, _, _ => by
     simp only [mapT]
     have hr : ∀ a, rr.S (readAt σ g1 a (.flt b p)) (readAt σ g2 a (.flt b p)) := by
       intro a
       rw [rel_readAt_flt, rel_readAt_flt]
       exact rr.empty
-    refine ⟨rfl, rr.weak (hr false), fun _ => hr false, fun _ => ⟨rr.weak (hr true), ?_⟩⟩
+    refine ⟨rfl, rr.weak (hr false), fun _ => hr false, fun _ => ⟨rr.weak (hr true), ?_⟩,
+      fun _ => ⟨rr.strong (hr false), fun _ => rr.strong (hr true)⟩⟩
     rw [rel_evalVal_entry_flt, rel_evalVal_entry_flt]
-  | .name y, _, hN => by
+  | .name y, _, hN, _ => by
     have h := hN y (by simp [Frames.occ])
-    exact ⟨h.val, h.read, fun hs => by simp [isStep] at hs, fun hE => ⟨(h.ent hE).1, (h.ent hE).2.1⟩⟩
-  | .entry t, h, hN => by
+    exact ⟨h.val, h.read, fun hs => by simp [isStep] at hs, fun hE => ⟨(h.ent hE).1, (h.ent hE).2.1⟩,
+      fun hD => ⟨(hD y rfl).read, (hD y rfl).ent⟩⟩
+  | .entry t, h, hN, hT => by
     simp only [mapT]
     rcases h with h | hE
     · have h0 : t.root? = none := h
@@ -1790,62 +1832,79 @@ theorem sim_of {g1 g2 : RelFrame σ} {E : Prop} (rr : ReadSim g1 g2 E) {φ : Str
         exact rr.empty
       have hv : evalVal σ g1 (.entry t) = evalVal σ g2 (.entry (mapT φ t)) := by
         rw [evalVal_entry_rootNone g1 t h0, evalVal_entry_rootNone g2 _ h']
-      refine ⟨hv, rr.weak (hr false), fun _ => hr false, fun _ => ⟨rr.weak (hr true), ?_⟩⟩
+      refine ⟨hv, rr.weak (hr false), fun _ => hr false, fun _ => ⟨rr.weak (hr true), ?_⟩,
+        fun _ => ⟨rr.strong (hr false), fun _ => rr.strong (hr true)⟩⟩
       rw [rel_evalVal_entry_entry, rel_evalVal_entry_entry]
       exact hv
-    · obtain ⟨-, -, -, he⟩ := sim_of rr t (Or.inr hE) hN
+    · obtain ⟨-, -, -, he, hd⟩ := sim_through rr t (Or.inr hE) hN
+        (fun y hy => hT y (by simp only [ClauseRoots.Through]; exact hy))
       have hr : ∀ a, rr.W (readAt σ g1 a (.entry t)) (readAt σ g2 a (.entry (mapT φ t))) := by
         intro a
         rw [rel_readAt_entry, rel_readAt_entry]
         exact rr.flag hE (he hE).1
-      refine ⟨(he hE).2, hr false, fun hs => by simp [isStep] at hs, fun _ => ⟨hr true, ?_⟩⟩
+      have hf : (∀ y, ReadMapProof.bareName t = some y → NameThrough rr φ y) → ∀ a,
+          rr.D (readAt σ g1 a (.entry t)) (readAt σ g2 a (.entry (mapT φ t))) := by
+        intro hD a
+        rw [rel_readAt_entry, rel_readAt_entry]
+        exact rr.flagged hE ((hd hD).2 hE)
+      refine ⟨(he hE).2, hr false, fun hs => by simp [isStep] at hs, fun _ => ⟨hr true, ?_⟩,
+        fun hD => ⟨hf hD false, fun _ => hf hD true⟩⟩
       rw [rel_evalVal_entry_entry, rel_evalVal_entry_entry]
       exact (he hE).2
-  | .field t fl, h, hN => by
-    obtain ⟨-, hw, -, he⟩ := sim_of rr t h hN
+  | .field t fl, h, hN, hT => by
+    obtain ⟨-, hw, -, he, -⟩ := sim_through rr t h hN
+      (fun y hy => hT y (by simp only [ClauseRoots.Through]; exact hy))
     simp only [mapT]
     have hr : ∀ a, rr.W (readAt σ g1 a t) (readAt σ g2 a (mapT φ t)) →
         rr.S (readAt σ g1 a (.field t fl)) (readAt σ g2 a (.field (mapT φ t) fl)) := by
       intro a hwa
       rw [rel_readAt_field, rel_readAt_field]
       exact rr.field fl hwa
-    refine ⟨?_, rr.weak (hr false hw), fun _ => hr false hw, fun hE => ⟨rr.weak (hr true (he hE).1), ?_⟩⟩
+    refine ⟨?_, rr.weak (hr false hw), fun _ => hr false hw, fun hE => ⟨rr.weak (hr true (he hE).1), ?_⟩,
+      fun _ => ⟨rr.strong (hr false hw), fun hE => rr.strong (hr true (he hE).1)⟩⟩
     · rw [rel_evalVal_field, rel_evalVal_field]
       exact rr.value (hr false hw)
     · rw [rel_evalVal_entry_field, rel_evalVal_entry_field]
       exact rr.value (hr true (he hE).1)
-  | .payload t v fl, h, hN => by
-    obtain ⟨-, hw, -, he⟩ := sim_of rr t h hN
+  | .payload t v fl, h, hN, hT => by
+    obtain ⟨-, hw, -, he, -⟩ := sim_through rr t h hN
+      (fun y hy => hT y (by simp only [ClauseRoots.Through]; exact hy))
     simp only [mapT]
     have hr : ∀ a, rr.W (readAt σ g1 a t) (readAt σ g2 a (mapT φ t)) →
         rr.S (readAt σ g1 a (.payload t v fl)) (readAt σ g2 a (.payload (mapT φ t) v fl)) := by
       intro a hwa
       rw [rel_readAt_payload, rel_readAt_payload]
       exact rr.payload v fl hwa
-    refine ⟨?_, rr.weak (hr false hw), fun _ => hr false hw, fun hE => ⟨rr.weak (hr true (he hE).1), ?_⟩⟩
+    refine ⟨?_, rr.weak (hr false hw), fun _ => hr false hw, fun hE => ⟨rr.weak (hr true (he hE).1), ?_⟩,
+      fun _ => ⟨rr.strong (hr false hw), fun hE => rr.strong (hr true (he hE).1)⟩⟩
     · rw [rel_evalVal_payload, rel_evalVal_payload]
       exact rr.value (hr false hw)
     · rw [rel_evalVal_entry_payload, rel_evalVal_entry_payload]
       exact rr.value (hr true (he hE).1)
-  | .deref t, h, hN => by
-    obtain ⟨-, hw, -, he⟩ := sim_of rr t h hN
+  | .deref t, h, hN, hT => by
+    obtain ⟨-, -, -, -, hd⟩ := sim_through rr t h hN
+      (fun y hy => hT y (by simp only [ClauseRoots.Through]; exact .inr hy))
+    obtain ⟨hw, hwe⟩ := hd fun y hy => hT y (by simp only [ClauseRoots.Through]; exact .inl hy)
     simp only [mapT]
-    have hr : ∀ a, (a = false ∨ E) → rr.W (readAt σ g1 a t) (readAt σ g2 a (mapT φ t)) →
+    have hr : ∀ a, (a = false ∨ E) → rr.D (readAt σ g1 a t) (readAt σ g2 a (mapT φ t)) →
         rr.S (readAt σ g1 a (.deref t)) (readAt σ g2 a (.deref (mapT φ t))) := by
       intro a ha hwa
       rw [rel_readAt_deref, rel_readAt_deref]
       exact rr.deref a ha hwa
     have hf := hr false (Or.inl rfl) hw
-    refine ⟨?_, rr.weak hf, fun _ => hf, fun hE => ⟨rr.weak (hr true (Or.inr hE) (he hE).1), ?_⟩⟩
+    refine ⟨?_, rr.weak hf, fun _ => hf, fun hE => ⟨rr.weak (hr true (Or.inr hE) (hwe hE)), ?_⟩,
+      fun _ => ⟨rr.strong hf, fun hE => rr.strong (hr true (Or.inr hE) (hwe hE))⟩⟩
     · rw [rel_evalVal_deref, rel_evalVal_deref]
       exact rr.value hf
     · rw [rel_evalVal_entry_deref, rel_evalVal_entry_deref]
-      exact rr.value (hr true (Or.inr hE) (he hE).1)
-  | .index t i, h, hN => by
-    obtain ⟨-, hw, -, he⟩ := sim_of rr t (h.imp (fun h => And.left h) id)
+      exact rr.value (hr true (Or.inr hE) (hwe hE))
+  | .index t i, h, hN, hT => by
+    obtain ⟨-, hw, -, he, -⟩ := sim_through rr t (h.imp (fun h => And.left h) id)
       (fun y hy => hN y (by simp [Frames.occ, hy]))
-    obtain ⟨hi, -, -, -⟩ := sim_of rr i (h.imp (fun h => And.right h) id)
+      (fun y hy => hT y (by simp only [ClauseRoots.Through]; exact .inl hy))
+    obtain ⟨hi, -⟩ := sim_through rr i (h.imp (fun h => And.right h) id)
       (fun y hy => hN y (by simp [Frames.occ, hy]))
+      (fun y hy => hT y (by simp only [ClauseRoots.Through]; exact .inr hy))
     simp only [mapT]
     have hr : ∀ a, rr.W (readAt σ g1 a t) (readAt σ g2 a (mapT φ t)) →
         rr.S (readAt σ g1 a (.index t i)) (readAt σ g2 a (.index (mapT φ t) (mapT φ i))) := by
@@ -1859,25 +1918,29 @@ theorem sim_of {g1 g2 : RelFrame σ} {E : Prop} (rr : ReadSim g1 g2 E) {φ : Str
         have hz2 : (evalVal σ g2 (mapT φ i)).bind Val.asInt = some z := by rw [← hi]; exact hz
         rw [rel_readAt_index_some σ g1 hz, rel_readAt_index_some σ g2 hz2]
         exact rr.index z hwa
-    refine ⟨?_, rr.weak (hr false hw), fun _ => hr false hw, fun hE => ⟨rr.weak (hr true (he hE).1), ?_⟩⟩
+    refine ⟨?_, rr.weak (hr false hw), fun _ => hr false hw, fun hE => ⟨rr.weak (hr true (he hE).1), ?_⟩,
+      fun _ => ⟨rr.strong (hr false hw), fun hE => rr.strong (hr true (he hE).1)⟩⟩
     · rw [rel_evalVal_index, rel_evalVal_index]
       exact rr.value (hr false hw)
     · rw [rel_evalVal_entry_index, rel_evalVal_entry_index]
       exact rr.value (hr true (he hE).1)
-  | .measure t m, h, hN => by
-    obtain ⟨-, hw, -, he⟩ := sim_of rr t h hN
+  | .measure t m, h, hN, hT => by
+    obtain ⟨-, hw, -, he, -⟩ := sim_through rr t h hN
+      (fun y hy => hT y (by simp only [ClauseRoots.Through]; exact hy))
     simp only [mapT]
     have hr : ∀ a, rr.S (readAt σ g1 a (.measure t m)) (readAt σ g2 a (.measure (mapT φ t) m)) := by
       intro a
       rw [rel_readAt_measure, rel_readAt_measure]
       exact rr.empty
-    refine ⟨?_, rr.weak (hr false), fun _ => hr false, fun hE => ⟨rr.weak (hr true), ?_⟩⟩
+    refine ⟨?_, rr.weak (hr false), fun _ => hr false, fun hE => ⟨rr.weak (hr true), ?_⟩,
+      fun _ => ⟨rr.strong (hr false), fun _ => rr.strong (hr true)⟩⟩
     · rw [rel_evalVal_measure, rel_evalVal_measure]
       exact rr.measure m hw
     · rw [rel_evalVal_entry_measure, rel_evalVal_entry_measure]
       exact rr.measure m (he hE).1
-  | .row r tys args, h, hN => by
-    have hargs := sims_of rr args h hN
+  | .row r tys args, h, hN, hT => by
+    have hargs := sims_through rr args h hN
+      (fun y hy => hT y (by simp only [ClauseRoots.Through]; exact hy))
     have hts : typesOf σ g1.tyOf args = typesOf σ g2.tyOf (mapTs φ args) :=
       typesOf_map φ args (fun y hy => (hN y hy).ty)
     simp only [mapT]
@@ -1885,71 +1948,109 @@ theorem sim_of {g1 g2 : RelFrame σ} {E : Prop} (rr : ReadSim g1 g2 E) {φ : Str
       intro a
       rw [rel_readAt_row, rel_readAt_row]
       exact rr.empty
-    refine ⟨?_, rr.weak (hr false), fun _ => hr false, fun _ => ⟨rr.weak (hr true), ?_⟩⟩
+    refine ⟨?_, rr.weak (hr false), fun _ => hr false, fun _ => ⟨rr.weak (hr true), ?_⟩,
+      fun _ => ⟨rr.strong (hr false), fun _ => rr.strong (hr true)⟩⟩
     · simp only [evalVal, hargs, hts]
     · rw [rel_evalVal_entry_row, rel_evalVal_entry_row]
-  | .add a b, h, hN => by
-    obtain ⟨ha, -, -, -⟩ := sim_of rr a (h.imp (fun h => And.left h) id)
+  | .add a b, h, hN, hT => by
+    obtain ⟨ha, -⟩ := sim_through rr a (h.imp (fun h => And.left h) id)
       (fun y hy => hN y (by simp [Frames.occ, hy]))
-    obtain ⟨hb, -, -, -⟩ := sim_of rr b (h.imp (fun h => And.right h) id)
+      (fun y hy => hT y (by simp only [ClauseRoots.Through]; exact .inl hy))
+    obtain ⟨hb, -⟩ := sim_through rr b (h.imp (fun h => And.right h) id)
       (fun y hy => hN y (by simp [Frames.occ, hy]))
+      (fun y hy => hT y (by simp only [ClauseRoots.Through]; exact .inr hy))
     simp only [mapT]
     have hr : ∀ x, rr.S (readAt σ g1 x (.add a b)) (readAt σ g2 x (.add (mapT φ a) (mapT φ b))) := by
       intro x
       rw [rel_readAt_add, rel_readAt_add]
       exact rr.empty
-    refine ⟨?_, rr.weak (hr false), fun _ => hr false, fun _ => ⟨rr.weak (hr true), ?_⟩⟩
+    refine ⟨?_, rr.weak (hr false), fun _ => hr false, fun _ => ⟨rr.weak (hr true), ?_⟩,
+      fun _ => ⟨rr.strong (hr false), fun _ => rr.strong (hr true)⟩⟩
     · simp only [evalVal, ha, hb]
     · rw [rel_evalVal_entry_add, rel_evalVal_entry_add]
-  | .sub a b, h, hN => by
-    obtain ⟨ha, -, -, -⟩ := sim_of rr a (h.imp (fun h => And.left h) id)
+  | .sub a b, h, hN, hT => by
+    obtain ⟨ha, -⟩ := sim_through rr a (h.imp (fun h => And.left h) id)
       (fun y hy => hN y (by simp [Frames.occ, hy]))
-    obtain ⟨hb, -, -, -⟩ := sim_of rr b (h.imp (fun h => And.right h) id)
+      (fun y hy => hT y (by simp only [ClauseRoots.Through]; exact .inl hy))
+    obtain ⟨hb, -⟩ := sim_through rr b (h.imp (fun h => And.right h) id)
       (fun y hy => hN y (by simp [Frames.occ, hy]))
+      (fun y hy => hT y (by simp only [ClauseRoots.Through]; exact .inr hy))
     simp only [mapT]
     have hr : ∀ x, rr.S (readAt σ g1 x (.sub a b)) (readAt σ g2 x (.sub (mapT φ a) (mapT φ b))) := by
       intro x
       rw [rel_readAt_sub, rel_readAt_sub]
       exact rr.empty
-    refine ⟨?_, rr.weak (hr false), fun _ => hr false, fun _ => ⟨rr.weak (hr true), ?_⟩⟩
+    refine ⟨?_, rr.weak (hr false), fun _ => hr false, fun _ => ⟨rr.weak (hr true), ?_⟩,
+      fun _ => ⟨rr.strong (hr false), fun _ => rr.strong (hr true)⟩⟩
     · simp only [evalVal, ha, hb]
     · rw [rel_evalVal_entry_sub, rel_evalVal_entry_sub]
-  | .mul a b, h, hN => by
-    obtain ⟨ha, -, -, -⟩ := sim_of rr a (h.imp (fun h => And.left h) id)
+  | .mul a b, h, hN, hT => by
+    obtain ⟨ha, -⟩ := sim_through rr a (h.imp (fun h => And.left h) id)
       (fun y hy => hN y (by simp [Frames.occ, hy]))
-    obtain ⟨hb, -, -, -⟩ := sim_of rr b (h.imp (fun h => And.right h) id)
+      (fun y hy => hT y (by simp only [ClauseRoots.Through]; exact .inl hy))
+    obtain ⟨hb, -⟩ := sim_through rr b (h.imp (fun h => And.right h) id)
       (fun y hy => hN y (by simp [Frames.occ, hy]))
+      (fun y hy => hT y (by simp only [ClauseRoots.Through]; exact .inr hy))
     simp only [mapT]
     have hr : ∀ x, rr.S (readAt σ g1 x (.mul a b)) (readAt σ g2 x (.mul (mapT φ a) (mapT φ b))) := by
       intro x
       rw [rel_readAt_mul, rel_readAt_mul]
       exact rr.empty
-    refine ⟨?_, rr.weak (hr false), fun _ => hr false, fun _ => ⟨rr.weak (hr true), ?_⟩⟩
+    refine ⟨?_, rr.weak (hr false), fun _ => hr false, fun _ => ⟨rr.weak (hr true), ?_⟩,
+      fun _ => ⟨rr.strong (hr false), fun _ => rr.strong (hr true)⟩⟩
     · simp only [evalVal, ha, hb]
     · rw [rel_evalVal_entry_mul, rel_evalVal_entry_mul]
 
 /-- The same, for operands' values. -/
-theorem sims_of {g1 g2 : RelFrame σ} {E : Prop} (rr : ReadSim g1 g2 E) {φ : String → Term} :
+theorem sims_through {g1 g2 : RelFrame σ} {E : Prop} (rr : ReadSim g1 g2 E) {φ : String → Term} :
     ∀ ts : Terms, (EntryOkTs ts ∨ E) → (∀ y ∈ Frames.occs ts, NameSim rr φ y) →
+      (∀ y, ClauseRoots.ThroughTs y ts → NameThrough rr φ y) →
       evalVals σ g1 ts = evalVals σ g2 (mapTs φ ts)
-  | .nil, _, _ => rfl
-  | .cons t r, h, hN => by
-    obtain ⟨ht, -, -, -⟩ := sim_of rr t (h.imp (fun h => And.left h) id)
+  | .nil, _, _, _ => rfl
+  | .cons t r, h, hN, hT => by
+    obtain ⟨ht, -⟩ := sim_through rr t (h.imp (fun h => And.left h) id)
       (fun y hy => hN y (by simp [Frames.occs, hy]))
-    have hr := sims_of rr r (h.imp (fun h => And.right h) id) (fun y hy => hN y (by simp [Frames.occs, hy]))
+      (fun y hy => hT y (by simp only [ClauseRoots.ThroughTs]; exact .inl hy))
+    have hr := sims_through rr r (h.imp (fun h => And.right h) id) (fun y hy => hN y (by simp [Frames.occs, hy]))
+      (fun y hy => hT y (by simp only [ClauseRoots.ThroughTs]; exact .inr hy))
     simp only [mapTs, evalVals, ht, hr]
 end
+
+/-- `sim_through` for reads that a referent selection takes alike wherever
+every other step does. -/
+theorem sim_of {g1 g2 : RelFrame σ} {E : Prop} (rr : ReadSim g1 g2 E) {φ : String → Term} (t : Term)
+    (h : EntryOk t ∨ E) (hN : ∀ y ∈ Frames.occ t, NameSim rr φ y)
+    (every : ∀ o1 o2, rr.W o1 o2 → rr.D o1 o2 := by exact fun _ _ h => h) :
+    evalVal σ g1 t = evalVal σ g2 (mapT φ t) ∧
+      rr.W (readAt σ g1 false t) (readAt σ g2 false (mapT φ t)) ∧
+      (isStep t = true → rr.S (readAt σ g1 false t) (readAt σ g2 false (mapT φ t))) ∧
+      (E → rr.W (readAt σ g1 true t) (readAt σ g2 true (mapT φ t)) ∧
+        evalVal σ g1 (.entry t) = evalVal σ g2 (.entry (mapT φ t))) := by
+  obtain ⟨h1, h2, h3, h4, -⟩ := sim_through rr t h hN fun y hy => (hN y (ClauseRoots.through_occ t hy)).through every
+  exact ⟨h1, h2, h3, h4⟩
+
+/-- The same, for operands' values. -/
+theorem sims_of {g1 g2 : RelFrame σ} {E : Prop} (rr : ReadSim g1 g2 E) {φ : String → Term} (ts : Terms)
+    (h : EntryOkTs ts ∨ E) (hN : ∀ y ∈ Frames.occs ts, NameSim rr φ y)
+    (every : ∀ o1 o2, rr.W o1 o2 → rr.D o1 o2 := by exact fun _ _ h => h) :
+    evalVals σ g1 ts = evalVals σ g2 (mapTs φ ts) :=
+  sims_through rr ts h hN fun y hy => (hN y (ClauseRoots.throughs_occ ts hy)).through every
 
 /-- The reads of a call's arguments: `Strong`, or both integers (`Weak`). -/
 def weakSim {g1 g2 : RelFrame σ} (hnow : g1.now = g2.now) :
     ReadSim g1 g2 False where
   W := Weak g1.history g2.history
+  D := Weak g1.history g2.history
   S := Strong g1.history g2.history
   weak := by
     intro o1 o2 h
     exact Or.inl h
+  strong := by
+    intro o1 o2 h
+    exact Or.inl h
   empty := strong_none _ _
   flag := fun h => h.elim
+  flagged := fun h => h.elim
   field := by
     intro fl o1 o2 h
     exact field_strong _ _ fl h
@@ -2114,46 +2215,56 @@ theorem ends_map {φ : String → Term} :
 
 /-- A relation whose names are each read as their images has the truth value
 of its image, wherever each entry former in it reads nothing or the frames
-are read alike under it. -/
-theorem simRel_of {g1 g2 : RelFrame σ} {E : Prop} (rr : ReadSim g1 g2 E) {φ : String → Term} :
+are read alike under it. A name whose referent the relation selects is to lead
+alike too (`NameThrough`). -/
+theorem simRel_through {g1 g2 : RelFrame σ} {E : Prop} (rr : ReadSim g1 g2 E) {φ : String → Term} :
     ∀ R : Rel, (RelOk R ∨ E) → (∀ y ∈ relNames R, NameSim rr φ y) →
+      (∀ y, ClauseRoots.RelThrough y R → NameThrough rr φ y) →
       evalRel σ g1 R = evalRel σ g2 (mapR φ R)
-  | .truth1 k a, h, hN => by
-    have ha := simRel_of rr a h hN
+  | .truth1 k a, h, hN, hT => by
+    have ha := simRel_through rr a h hN hT
     simp only [mapR]
     cases k <;> first | rfl | simp only [evalRel, ha]
-  | .truth2 k a b, h, hN => by
-    have ha := simRel_of rr a (h.imp (fun h => And.left h) id) (fun y hy => hN y (by simp [relNames, hy]))
-    have hb := simRel_of rr b (h.imp (fun h => And.right h) id) (fun y hy => hN y (by simp [relNames, hy]))
+  | .truth2 k a b, h, hN, hT => by
+    have ha := simRel_through rr a (h.imp (fun h => And.left h) id) (fun y hy => hN y (by simp [relNames, hy]))
+      (fun y hy => hT y (.inl hy))
+    have hb := simRel_through rr b (h.imp (fun h => And.right h) id) (fun y hy => hN y (by simp [relNames, hy]))
+      (fun y hy => hT y (.inr hy))
     simp only [mapR]
     cases k <;> first | rfl | simp only [evalRel, ha, hb]
-  | .paired a b, h, hN => by
-    have ha := (sim_of rr a (h.imp (fun h => And.left h) id) (fun y hy => hN y (by simp [relNames, hy]))).1
-    have hb := (sim_of rr b (h.imp (fun h => And.right h) id) (fun y hy => hN y (by simp [relNames, hy]))).1
+  | .paired a b, h, hN, hT => by
+    have ha := (sim_through rr a (h.imp (fun h => And.left h) id) (fun y hy => hN y (by simp [relNames, hy]))
+      (fun y hy => hT y (.inl hy))).1
+    have hb := (sim_through rr b (h.imp (fun h => And.right h) id) (fun y hy => hN y (by simp [relNames, hy]))
+      (fun y hy => hT y (.inr hy))).1
     simp only [mapR, evalRel, ha, hb]
-  | .cmp op a b, h, hN => by
-    have ha := (sim_of rr a (h.imp (fun h => And.left h) id) (fun y hy => hN y (by simp [relNames, hy]))).1
-    have hb := (sim_of rr b (h.imp (fun h => And.right h) id) (fun y hy => hN y (by simp [relNames, hy]))).1
+  | .cmp op a b, h, hN, hT => by
+    have ha := (sim_through rr a (h.imp (fun h => And.left h) id) (fun y hy => hN y (by simp [relNames, hy]))
+      (fun y hy => hT y (.inl hy))).1
+    have hb := (sim_through rr b (h.imp (fun h => And.right h) id) (fun y hy => hN y (by simp [relNames, hy]))
+      (fun y hy => hT y (.inr hy))).1
     simp only [mapR, evalRel, ha, hb]
-  | .defined q a b, h, hN => by
-    have ha := (sim_of rr a (h.imp (fun h => And.left h) id) (fun y hy => hN y (by simp [relNames, hy]))).1
-    have hb := (sim_of rr b (h.imp (fun h => And.right h) id) (fun y hy => hN y (by simp [relNames, hy]))).1
+  | .defined q a b, h, hN, hT => by
+    have ha := (sim_through rr a (h.imp (fun h => And.left h) id) (fun y hy => hN y (by simp [relNames, hy]))
+      (fun y hy => hT y (.inl hy))).1
+    have hb := (sim_through rr b (h.imp (fun h => And.right h) id) (fun y hy => hN y (by simp [relNames, hy]))
+      (fun y hy => hT y (.inr hy))).1
     have ht : typeOf σ g1.tyOf a = typeOf σ g2.tyOf (mapT φ a) :=
       typeOf_map φ a (fun y hy => (hN y (by simp [relNames, hy])).ty)
     have htb : typeOf σ g1.tyOf b = typeOf σ g2.tyOf (mapT φ b) :=
       typeOf_map φ b (fun y hy => (hN y (by simp [relNames, hy])).ty)
     simp only [mapR, evalRel, evalQuery, evalVals, typesOf, ha, hb, ht, htb]
-  | .isV t neg v, h, hN => by
-    obtain ⟨hv, hw, -, -⟩ := sim_of rr t h hN
+  | .isV t neg v, h, hN, hT => by
+    obtain ⟨hv, hw, -⟩ := sim_through rr t h hN hT
     simp only [mapR]
     exact evalRel_isV_sim neg v (isRow_map t fun y hy => (hN y hy).operand)
       (typeOf_map φ t fun y hy => (hN y hy).ty) hv (rr.variant neg v hw)
-  | .unchanged t, h, hN => by
+  | .unchanged t, h, hN, hT => by
     simp only [mapR]
     rcases h with h | hE
     · have h0 : t.root? = none := h
       rw [evalRel_unchanged_rootNone g1 t h0, evalRel_unchanged_rootNone g2 _ (rootNone_map φ t h0)]
-    · obtain ⟨hv, hw, -, he⟩ := sim_of rr t (Or.inr hE) hN
+    · obtain ⟨hv, hw, -, he, -⟩ := sim_through rr t (Or.inr hE) hN hT
       obtain ⟨hwe, hve⟩ := he hE
       have hm := ends_map (φ := φ) t (fun y hy => ((hN y hy).ent hE).2.2)
       cases hmt : t.endsInMeasure with
@@ -2168,10 +2279,11 @@ theorem simRel_of {g1 g2 : RelFrame σ} {E : Prop} (rr : ReadSim g1 g2 E) {φ : 
       | false =>
         rw [evalRel_unchanged_plain g1 t hmt, evalRel_unchanged_plain g2 _ (hm.trans hmt),
           rr.whole hE hw, rr.whole hE hwe]
-  | .bare t, h, hN => by
+  | .bare t, h, hN, hT => by
     cases t with
     | row q tys args =>
-      have hargs := sims_of rr args h hN
+      have hargs := sims_through rr args h hN
+        (fun y hy => hT y (by simp only [ClauseRoots.RelThrough, ClauseRoots.Through]; exact hy))
       have hts : typesOf σ g1.tyOf args = typesOf σ g2.tyOf (mapTs φ args) :=
         typesOf_map φ args (fun y hy => (hN y hy).ty)
       simp only [mapR, mapT, evalRel, evalQuery, hargs, hts]
@@ -2190,6 +2302,14 @@ theorem simRel_of {g1 g2 : RelFrame σ} {E : Prop} (rr : ReadSim g1 g2 E) {φ : 
     | add _ _ => rfl
     | sub _ _ => rfl
     | mul _ _ => rfl
+
+/-- `simRel_through` for reads that a referent selection takes alike wherever
+every other step does. -/
+theorem simRel_of {g1 g2 : RelFrame σ} {E : Prop} (rr : ReadSim g1 g2 E) {φ : String → Term} (R : Rel)
+    (h : RelOk R ∨ E) (hN : ∀ y ∈ relNames R, NameSim rr φ y)
+    (every : ∀ o1 o2, rr.W o1 o2 → rr.D o1 o2 := by exact fun _ _ h => h) :
+    evalRel σ g1 R = evalRel σ g2 (mapR φ R) :=
+  simRel_through rr R h hN fun y hy => (hN y (relThrough_occ R hy)).through every
 
 /-- A relation whose entry formers read nothing has, in the first frame, the
 truth value its image has in the second, wherever each name it contains is
@@ -3953,10 +4073,15 @@ the point and one history, whose reads are one read or read one value
 (`RR`), under the entry former too. -/
 def ownedSim {F1 F2 : RelFrame σ} (hs : Same F1 F2) : ReadSim F1 F2 True where
   W := RR
+  D := RR
   S := RR
   weak := fun h => h
+  strong := fun h => h
   empty := Or.inl rfl
   flag := by
+    intro _ o1 o2 h
+    exact rr_flag true h
+  flagged := by
     intro _ o1 o2 h
     exact rr_flag true h
   field := by

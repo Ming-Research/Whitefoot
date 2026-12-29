@@ -513,7 +513,9 @@ def SitePlace.numbers {src : Source} (R : SoloReader src) (p : SitePlace) :
   let states := p.states R
   p.offsets.mapM fun
     | .lit n => numberOf ["literal", toString 64, toString false, toString (n : Int)]
-    | .header loop holder root i => numberOf ["header", toString loop, holder, reprStr root, toString i]
+    | .header loop holder root i =>
+      if p.localHeader loop then pure none
+      else numberOf ["header", toString loop, holder, reprStr root, toString i]
     | o => do
       modify fun s => { s with known := [] }
       (o.valueWith states p valueNumber).getD (pure none)
@@ -549,7 +551,8 @@ def nameOffsets {σ : StateSetting} (u64 : σ.Ty) (launch : State σ) (names : S
     match o with
     | .lit _ => some st
     | .header loop holder root n =>
-      let v := s!"%header {loop} {holder} {reprStr root} {n}"
+      let scope := if p.localHeader loop then toString second else "launch"
+      let v := s!"%header {scope} {loop} {holder} {reprStr root} {n}"
       let st := if st.isVal v then st else st.addValue v .own u64
       some (boundTo st (SitePair.offsetName second i) v)
     | _ => ((o.value? p.fn states).bind names).bind fun v =>
@@ -679,19 +682,23 @@ def siteCells : TypeCells String where
   size _ := none
   noValue _ := false
 
-/-- The location a view's place names: a path, or what a loop's header says of
-a current target. Which of its projections crossed a measure is not said, since
-no place of this reading selects one. -/
+/-- An outside current target is available at launch. For a private one
+only the known prefix covers the eventual selection in the launch store.
+Keep the full source path for matching writes and for diagnostics. -/
 def SitePlace.loc (p : SitePlace) : Loc String :=
   match p.current with
   | none => .path p.place
-  | some t => .cover p.place (0, targetName t.loop t.holder) t.steps false
+  | some t => if p.localHeader t.loop then .path p.place
+              else .cover p.place (0, targetName t.loop t.holder) t.steps false
 
 /-- OWN-7's judgment of two places of two members by answers to its questions,
 each side's symbols its own but for the offsets that are one value
 (`sameOffsets`). -/
 def separatedBy (same : List (Option Nat)) (answers : Query String → Bool) (p q : SitePlace) : Bool :=
-  judgeLoc siteCells answers (p.loc.mapSyms (siteSide same false)) (q.loc.mapSyms (siteSide same true)) == .disjoint
+  let a := p.loc.mapSyms (siteSide same false)
+  let b := q.loc.mapSyms (siteSide same true)
+  judgeLoc siteCells answers a b == .disjoint &&
+    (!(p.localCover || q.localCover) || separatedBefore siteCells answers a.known b.known)
 
 /-- Whether the one derivation separates two places [OWN-7, PAR-1], or finds
 that no two members make both accesses, with the relations of a certificate where
@@ -927,8 +934,7 @@ overlapping is not all the draft has to compare them with: two parameters the
 row does not separate, a state or a value that is not formed, or a row's result
 of which something is left out (`resultsLeft`). -/
 def pairPartial {src : Source} (R : SoloReader src) (p q : SitePlace) : Bool :=
-  ([p, q].any fun x => x.current.isSome || x.offsets.any (· matches .header ..)) ||
-    p.place.root != q.place.root || !(pairMerged R true p q).any (fun m => (m.ordered false).WellFormed) ||
+  p.place.root != q.place.root || !(pairMerged R true p q).any (fun m => (m.ordered false).WellFormed) ||
     [p, q].any fun x => (R x.key).any fun r =>
       (r.states.get.lookup x.point).any fun here =>
         resultsLeft (r.resultsOf x.point) here (x.offsets.filterMap (·.value? x.fn r.states.get))
@@ -1120,10 +1126,7 @@ gives is one the draft gives:
 - a step whose first argument has no type reading;
 - two accesses left overlapping that may accumulate one cell in a form not yet read (#2150, #2152), or whose
   comparison is not formed or lacks something the operation table says of a row's
-  result (`pairPartial`, #2190);
-- two accesses left overlapping of which one is to a place whose target, or an
-  offset of it, a loop's header gave a variable: of either this reading knows only
-  that it is one for the round (`pairPartial`, #2209).
+  result (`pairPartial`, #2190).
 
 An unread certificate must prevent acceptance without a [PAR-3] rejection.
 #2175 must list the source's sites and certificates and report unread forms.

@@ -384,7 +384,7 @@ theorem named_type (d : RowRun C P Ty) {now : Store}
     simpa using List.find?_some hz
   have declZ : d.b.decl? z = some (t, .ref) :=
     (alike z (List.mem_of_find?_eq_some hz) y hy o rootZ root).trans decl
-  simp only [Realized.rootTy, stackRootTy, frames, List.findSome?_cons, d.point, d.body, Option.bind_some, hz, declZ]
+  simp only [SeqRun.rootTy, stackRootTy, frames, List.findSome?_cons, d.point, d.body, Option.bind_some, hz, declZ]
 
 section Cuts
 variable {d : RowContext C P Ty} {n : String} {p : RPlace Ty} {g : AtomicHead Ty}

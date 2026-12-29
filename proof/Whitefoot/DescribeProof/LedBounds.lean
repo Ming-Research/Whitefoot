@@ -33,7 +33,7 @@ theorem fixed_length (laws : StateLaws σ) {ty : σ.Ty} {r : String} {l : Term} 
   obtain ⟨rel, listed, is_⟩ := List.exists_of_findSome?_eq_some fixed
   let g : RelFrame σ.toRelSetting := { f with bound := [(lenProbe, n)] }
   have holds : evalRel σ.toRelSetting g rel = some true := by
-    refine laws.measures ty "len" (.name r) (.name lenProbe) g U n ?_ long ?_ rel listed
+    refine laws.literal_measures ty "len" (.name r) (.name lenProbe) g U n ?_ long ?_ rel listed
     · have none_ : List.lookup r [(lenProbe, n)] = none := by
         simp [List.lookup, beq_false_of_ne apart]
       simp only [evalVal] at value ⊢

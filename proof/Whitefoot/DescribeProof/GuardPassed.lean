@@ -28,7 +28,7 @@ theorem guard_entered {x : Machine P} {later : List (Machine P)} (found0 : x.str
     ∃ z rest stz seen', before = z :: rest ∧ (x :: later) <:+ (z :: rest) ∧ z.ended = none ∧ z.strand? s = some stz ∧
       stz.completed = false ∧ stz.pending = [] ∧ stz.mode = .atomic o hd seen' next ∧ stz.frames = g :: callers ∧
       stz.holding = st.holding ∧ stepBy R.code R.env z s = some y ∧ y.store = z.store ∧
-      SameOn (Readable s st.holding) x.store z.store ∧
+      SameOn (Readable ActOrder.machine.home s st.holding) x.store z.store ∧
       ∃ st1, y.strand? s = some st1 ∧ st1.holding = hd.held o ∧ st1.mode = .run ∧ st1.pending = [] ∧
         st1.frames = { g with point := next } :: callers := by
   obtain ⟨live, w, hw, _, _, runs, _⟩ := ready
@@ -72,7 +72,7 @@ theorem guard_entered {x : Machine P} {later : List (Machine P)} (found0 : x.str
       · exact ⟨z, rest, stz, seen1, rfl, shorter, live0, found, going, pend1, mode1, frames1, holds, own, kept, same,
           X, there, held, run, pend'.trans pend1, stack⟩
     · have away : ¬ stz.atHost := fun ⟨_, _, _, _, _, at'⟩ => by cases mode1.symm.trans at'
-      have supplied := not_supplied (R := R) found away step
+      have supplied := not_supplied (R := R.run) found away step
       have there := (record_kept owned found mine supplied step live).trans found
       obtain rfl := Option.some.inj (hw.symm.trans there)
       cases mode1.symm.trans runs
