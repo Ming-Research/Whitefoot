@@ -374,33 +374,33 @@ variable {C P : Type} [Code C P]
 
 omit [Code C P] in
 /-- A waiting frame holds what the frame above it may write alike when the
-frame above moves to another node of its function: the clause reads only the
+frame above moves to another point of its function: the clause reads only the
 frame above's function, activation and saved destinations (`waitsHeld`). -/
-theorem waitsHeldAt_point {R : Realized C P Ty} {m : Machine P} {g f : Frame P} {n : P} {fn j k : Nat}
-    (hj : R.nodeOf f.point = some (fn, j)) (hk : R.nodeOf n = some (fn, k)) :
+theorem waitsHeldAt_point {R : Realized C P Ty} {m : Machine P} {g f : Frame P} {n : P}
+    (same : R.nodeOf.functionAt n = R.nodeOf.functionAt f.point) :
     R.WaitsHeldAt m g { f with point := n } ↔ R.WaitsHeldAt m g f := by
-  simp only [Realized.WaitsHeldAt, NodeMap.functionAt, hj, hk]
+  simp only [Realized.WaitsHeldAt, same]
 
 omit [Code C P] in
 /-- A waiting frame keeps the places the frame above it writes alike when
-that frame moves to another node of its function: the clause reads only the
+that frame moves to another point of its function: the clause reads only the
 frame above's function and saved destinations (`PendingHeld`). -/
 theorem pendingHeld_point {R : Realized C P Ty} {m : Machine P} {g f : Frame P} {rest : List (Frame P)}
-    {holes : List Place} {n : P} {fn j k : Nat}
-    (hj : R.nodeOf f.point = some (fn, j)) (hk : R.nodeOf n = some (fn, k)) :
+    {holes : List Place} {n : P}
+    (same : R.nodeOf.functionAt n = R.nodeOf.functionAt f.point) :
     R.PendingHeld m g rest holes { f with point := n } ↔ R.PendingHeld m g rest holes f := by
-  simp only [Realized.PendingHeld, NodeMap.functionAt, hj, hk]
+  simp only [Realized.PendingHeld, same]
 
 omit [Code C P] in
 /-- The frames that wait agree alike when the running frame above them moves
-to another node of its function. -/
+to another point of its function. -/
 theorem suspendedAgree_point {R : Realized C P Ty} {m : Machine P} {frames : List (Frame P)} {f : Frame P}
-    {n : P} {fn j k : Nat} (hj : R.nodeOf f.point = some (fn, j)) (hk : R.nodeOf n = some (fn, k))
+    {n : P} (same : R.nodeOf.functionAt n = R.nodeOf.functionAt f.point)
     (holes : List Place) (callers : List (Frame P)) :
     R.SuspendedAgree m frames holes { f with point := n } callers ↔ R.SuspendedAgree m frames holes f callers := by
   cases callers with
   | nil => simp [Realized.SuspendedAgree]
-  | cons g rest => simp only [Realized.SuspendedAgree, waitsHeldAt_point hj hk, pendingHeld_point hj hk]
+  | cons g rest => simp only [Realized.SuspendedAgree, waitsHeldAt_point same, pendingHeld_point same]
 
 /-! ## The valuations across a step -/
 

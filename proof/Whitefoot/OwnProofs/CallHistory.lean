@@ -975,9 +975,9 @@ private theorem ownerRoot {frames : List (Frame P)} {n : Nat}
   | cons g rest ih =>
     intro holes above k sub saved agree stack clear fa ja ba point body q hq cover
     obtain ⟨frame, waits, _, tail⟩ := agree
-    obtain ⟨fn, r, fa', ja', gpoint, apoint, held⟩ := waits
-    rw [point] at apoint
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj apoint)
+    obtain ⟨fn, r, fa', gpoint, apoint, held⟩ := waits
+    simp only [NodeMap.functionAt, point] at apoint
+    obtain rfl := Option.some.inj apoint
     have qroot : q.root = .binding act y := (ov_covers_iff.mp cover).1.symm.trans root
     cases gb : R.prog[fn]? with
     | none => simp [waitsHeld, gb, body] at held
@@ -1094,9 +1094,9 @@ private theorem stateRoot {frames : List (Frame P)} {objects : List ObjId}
   | cons g rest ih =>
     intro younger above k split agree stack clear fa ja ba point body q hq cover
     obtain ⟨_, waits, _, tail⟩ := agree
-    obtain ⟨fn, r, fa', ja', gpoint, apoint, held⟩ := waits
-    rw [point] at apoint
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj apoint)
+    obtain ⟨fn, r, fa', gpoint, apoint, held⟩ := waits
+    simp only [NodeMap.functionAt, point] at apoint
+    obtain rfl := Option.some.inj apoint
     have qroot : q.root = .state o := (ov_covers_iff.mp cover).1.symm.trans root
     cases gb : R.prog[fn]? with
     | none => simp [waitsHeld, gb, body] at held
