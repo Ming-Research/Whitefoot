@@ -711,6 +711,10 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
     show z.isPrefixOf f.act.1 = true
     rw [h.act]
     exact List.isPrefixOf_iff_prefix.mpr h.origin
+  have discard : Fits R z st.reach (discardedResultPlace f.act) := by
+    refine .inr (.inl ⟨ownAct, .inl ?_⟩)
+    change (!("%spawn-result".startsWith copyPrefix)) = true
+    decide
   cases ctl
   case goto next =>
     simp only [applyControl] at step
@@ -740,13 +744,13 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
              fun x hx => Or.inl (by rw [Machine.emit_strands] at hx; exact hx)⟩)
         | (rename_i hw
            cases step
-           obtain ⟨l, same⟩ := writeLog (W := Fits R z st.reach) hw (Or.inr (Or.inl ⟨ownAct, .inl rfl⟩))
+           obtain ⟨l, same⟩ := writeLog (W := Fits R z st.reach) hw discard
            refine ⟨l.setStrand _, finish same ⟨by simp, h.good.mode, ?_, h.good.result,
              h.good.member, h.good.holding⟩⟩
            intro q hq
            simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
            rcases hq with rfl | rfl
-           · exact Or.inr (Or.inl ⟨ownAct, .inl rfl⟩)
+           · exact discard
            · trivial)
         | (cases step
            exact ⟨Log.refl, finish rfl ⟨by simp, h.good.mode,
