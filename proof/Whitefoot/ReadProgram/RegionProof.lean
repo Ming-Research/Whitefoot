@@ -109,7 +109,7 @@ private theorem reads {inv : Inventory} (xs : List RowEntry) (ok : ∀ e ∈ xs,
 a partial reading would have returned no region. -/
 theorem callable_regionsRead (b : Built) (o : Outer) (prm : RowParams) (fn : String)
     (c : Callable) (bd : Boundary Ty RelClause) (found : b.callable? fn = some c)
-    (complete : bd.row = c.row.map (·.entry)) (ok : ∀ e ∈ c.row, e.formedAt b.inv) :
+    (complete : bd.row = c.row.map (·.entry)) (ok : ∀ e ∈ c.row, e.formedAt b.parts.inv) :
     bd.regionsRead (chapterInput b o prm).chapterSetting fn = true := by
   unfold Boundary.regionsRead Boundary.entriesOf
   rw [complete]
@@ -124,5 +124,133 @@ theorem callable_regionsRead (b : Built) (o : Outer) (prm : RowParams) (fn : Str
   · change regionsWritten (rowRegions b o .writes fn) _ = true
     rw [rowRegions, found]
     exact writes c.row ok
+
+private theorem plain_tokens (p : SPath) : stepTokens (p.map SStep.code) = p.flatMap SStep.rowTokens := by
+  induction p with
+  | nil => rfl
+  | cons x p ih =>
+    unfold stepTokens at *
+    rw [List.map_cons, List.flatMap_cons, List.flatMap_append, ih]
+    cases x <;> rfl
+
+private theorem tokens {r : RowRegion} {xs : List RStep} (code : r.code = some xs)
+    (ordinary : r.selection ≠ .measure "pages.len") : r.rowTokens = some (stepTokens xs) := by
+  obtain ⟨a, sel, b⟩ := r
+  have both (ss : List RStep) :
+      stepTokens (a.map SStep.code ++ ss ++ b.map SStep.code) =
+        a.flatMap SStep.rowTokens ++ stepTokens ss ++ b.flatMap SStep.rowTokens := by
+    have left := plain_tokens a
+    have right := plain_tokens b
+    simp only [stepTokens, List.flatMap_append] at left right ⊢
+    rw [left, right]
+  cases sel with
+  | all => cases code
+  | window x =>
+    cases e : windowPart? x with
+    | none => simp [RowRegion.code, e] at code
+    | some w =>
+      simp only [RowRegion.code, e, Option.map_some, Option.some.injEq] at code
+      subst xs
+      rw [both]
+      unfold windowPart? at e
+      split at e <;> cases e <;> rfl
+  | measure m =>
+    cases code
+    rw [both]
+    have spelling : (SRowSelection.measure m).rowTokens = some [".", m] := by
+      unfold SRowSelection.rowTokens
+      split
+      · exact False.elim (ordinary rfl)
+      · rfl
+    simp only [RowRegion.rowTokens, spelling]
+    rfl
+  | _ => cases code; rw [both]; rfl
+
+private theorem measure_end {r : RowRegion} {xs : List RStep} {m : String}
+    (h : writtenAs r xs = true) (last : xs.getLast? = some (.measure m)) :
+    r.selection = .measure m ∧ r.suffix = [] := by
+  have endStep := congrArg List.getLast? (of_decide_eq_true h)
+  rw [List.getLast?_map, last, List.getLast?_map] at endStep
+  obtain ⟨a, sel, b⟩ := r
+  simp only [RowRegion.declared, List.getLast?_append, List.getLast?_map] at endStep
+  cases tail : b.getLast? with
+  | some s => rw [tail] at endStep; cases endStep
+  | none =>
+    have nil : b = [] := List.getLast?_eq_none_iff.mp tail
+    subst b
+    cases sel <;> cases ha : a.getLast? <;>
+      simp_all [SRowSelection.declared, declaredStep]
+
+/-- The source count and the length share a word but have different spellings.
+The entry retains the count flag up to the spelling comparison. -/
+theorem RowEntry.spelling {inv : Inventory} {e : RowEntry} (ok : e.formedAt inv)
+    (ends : e.entry.pageCount = true → e.entry.steps.getLast? = some (.measure "len")) :
+    e.region.rowTokens = some (e.entry.spell.suffixes.flatMap EffStep.rowTokens) := by
+  obtain ⟨_, r, found, ordinary, _, eq⟩ := ok
+  have code := regionOf_code found
+  cases count : e.entry.pageCount with
+  | false =>
+    simp only [eq, count, Bool.false_eq_true, ↓reduceIte, Entry.spell]
+    exact tokens code ordinary
+  | true =>
+    obtain ⟨sel, empty⟩ := measure_end (regionOf_written found) (ends count)
+    simp only [RowRegion.code, sel, empty, List.map_nil, List.append_nil, Option.map_some,
+      Option.some.injEq] at code
+    simp only [eq, count, ↓reduceIte, Entry.spell, ← code, List.dropLast_concat,
+      List.flatMap_append, RowRegion.rowTokens, empty]
+    have plain := plain_tokens r.path
+    unfold stepTokens at plain
+    rw [plain]
+    rfl
+
+/-- EFF-1 on the chapter 9 entries, before consulting the state reader. -/
+def EntryNames (e : Entry) : Prop :=
+  RStep.measure "pages.len" ∉ e.steps ∧
+    (e.pageCount = true → e.cat = .reads ∧ e.steps.getLast? = some (.measure "len"))
+
+theorem readEntry_formed {inv : Inventory} {ps : List (String × MT)} {w : WrittenEntry} {e : RowEntry}
+    (read : readEntry inv ps w = some e) (names : EntryNames e.entry) : e.formedAt inv := by
+  obtain ⟨cat, x, suffix⟩ := w
+  unfold readEntry at read
+  obtain ⟨t, _, read⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨⟨steps, count⟩, _, read⟩ := Option.bind_eq_some_iff.mp read
+  obtain ⟨r, found, read⟩ := Option.bind_eq_some_iff.mp read
+  cases read
+  have same := regionOf_written found
+  refine ⟨t, r, found, ?_, fun flag => ⟨(names.2 flag).1, (measure_end same (names.2 flag).2).1⟩, rfl⟩
+  intro sel
+  have code := regionOf_code found
+  simp only [RowRegion.code, sel, Option.map_some, Option.some.injEq] at code
+  apply names.1
+  change RStep.measure "pages.len" ∈ steps
+  rw [← code]
+  simp
+
+/-- Requiring traversal of the original entries rules out agreement after
+dropping an unread path from both the boundary and the state. -/
+theorem readRow_regions (b : Built) (o : Outer) (prm : RowParams) (fn : String)
+    (c : Callable) (bd : Boundary Ty RelClause) (found : b.callable? fn = some c)
+    (written : List WrittenEntry) (read : written.mapM (readEntry b.parts.inv c.params) = some c.row)
+    (complete : bd.row = c.row.map (·.entry)) (names : ∀ e ∈ bd.row, EntryNames e) :
+    bd.regionsRead (chapterInput b o prm).chapterSetting fn = true := by
+  apply callable_regionsRead b o prm fn c bd found complete
+  intro e he
+  have fromList : ∀ (ws : List WrittenEntry) (rs : List RowEntry),
+      ws.mapM (readEntry b.parts.inv c.params) = some rs → e ∈ rs →
+      ∃ w, readEntry b.parts.inv c.params w = some e := by
+    intro ws
+    induction ws with
+    | nil => intro rs h; cases h; simp
+    | cons w ws ih =>
+      intro rs h mem
+      rw [List.mapM_cons] at h
+      obtain ⟨r, hr, h⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨tail, ht, h⟩ := Option.bind_eq_some_iff.mp h
+      cases h
+      rcases List.mem_cons.mp mem with eq | rest
+      · exact ⟨w, eq.symm ▸ hr⟩
+      · exact ih tail ht rest
+  obtain ⟨_, h⟩ := fromList _ _ read he
+  exact readEntry_formed h (names _ (complete.symm ▸ List.mem_map.mpr ⟨e, he, rfl⟩))
 
 end Kernel.ReadProgram
