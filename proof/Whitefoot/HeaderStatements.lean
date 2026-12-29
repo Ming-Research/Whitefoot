@@ -150,8 +150,8 @@ def JoinsAndEntries : Prop :=
 
 /-- What a loop's further iteration keeps of the last arrival at its header
 before it. There is a stretch of the run since such an arrival, and what is
-kept holds of every one (`Reader.Since`): each part the loop does not change
-(`UnwrittenKept`), the counted binder's sequence and the inputs the joins before
+kept holds of every one (`Reader.Since`): the place of each root and what holds
+a value (`UnwrittenKept`), the counted binder's sequence and the inputs the joins before
 the loop took. Each valuation admitted now has, on what is outside the loop, the
 values of some valuation admitted at that arrival. It need not have those of
 every one: no value of the execution settles what an arm it did not take left
@@ -173,12 +173,9 @@ def IterationKeeps (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pr
             CoversUnder (R.setting src) (header (R.setting src) (R.derives src) (est.applyAll eacts) h) previous u ∧
             KeepsInputs (est.applyAll eacts) u v
 
-/-- #2265. #2183 proved its parts along the stretch since the last arrival at the
-header (`Reader.Since`), but for the contents in `UnwrittenKept` and for `NextBinder`
-(`DescribeProof/Headers/Back.lean`, `Records.lean` and `Further.lean`). Of a root
-the loop keeps in part, `HeaderPartsFollow` compares the versions, which gives the
-contents where the store has a value at both arrivals. That it still has one is to
-be carried along the stretch. -/
+/-- What the stretch since the last visit keeps. Proved in
+`DescribeProof/Headers/Iterations.lean` (#2183, #2265). The header's list of
+writes accounts for the contents in `StateProof/Header/Kept.lean`. -/
 def LoopsGoOn : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → HeaderPartsFollow →
     EveryDescribed fun R src _ _ m prior => IterationKeeps R src m prior

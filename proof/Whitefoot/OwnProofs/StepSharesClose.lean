@@ -27,7 +27,7 @@ theorem _root_.Kernel.closeStepShares : CloseStepShares := by
   have run := running_of hfrom hp hm hfr
   have sid : st.id = s := ExitOthers.strand_id hs
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
-  have fid : f.act.1 = s :=
+  have fid : R.order.home f.act.1 = s :=
     (ExitHistory.frame_ids reach live mem f (by rw [hfr]; exact List.mem_cons_self)).trans sid
   obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of reach run hres
   obtain ⟨x, y, _, rfl, rfl, dead, _⟩ := RowControl.close_names reach hfrom.2.2.2.2.2.1 run hfr hres at'
@@ -56,7 +56,7 @@ theorem _root_.Kernel.closeStepShares : CloseStepShares := by
     StrandLocal.stackRootTy_congr release.sameOn st.frames fun g _ => release.bindRead plain g.act
   have order := StackOrder.activationOrder reach mem
   rw [hfr] at order
-  have older : ∀ g ∈ callers, g.act.2 < f.act.2 := fun g hg => ((List.pairwise_cons.mp order).1 g hg).2
+  have older : ∀ g ∈ callers, R.order.rank g.act < R.order.rank f.act := fun g hg => ((List.pairwise_cons.mp order).1 g hg).2
   obtain ⟨k, next, edge⟩ : Strands.EdgeTo R.nodeOf fn node n := (RowControl.control_edge d).2
   obtain ⟨G, shared⟩ := after.frame (at'.no_begin other)
   refine allShare_step hfrom strands sid wf (fun t o' ne ho _ r reads => ?_)
@@ -65,7 +65,7 @@ theorem _root_.Kernel.closeStepShares : CloseStepShares := by
       (apart_kept (released_refs release plain f.act) shared.2.2) fun g hg => ?_)
   · refine (release.root r ?_).trans ((row_unread reach hfrom.2.1 run hfr hres ne ho).root r reads)
     rintro rfl
-    have mine : f.act.1 = t := reads
+    have mine : R.order.home f.act.1 = t := reads
     exact ne (mine.symm.trans fid)
   · refine (holder_of_frame shared hz valid).kept (output_paths d at'.output z hz) after.ranges
       (released_refs release plain f.act) ?_ fun r _ _ => congrFun types r
@@ -79,7 +79,7 @@ theorem _root_.Kernel.closeStepShares : CloseStepShares := by
     obtain ⟨acc, _⟩ := named_at reach live hs sub (named_back live hfrom.2.2.2.2.1 hs hfr after hg named)
     refine release.root r ?_
     rintro rfl
-    exact Nat.not_le_of_lt (older g hg) acc.2
+    exact Nat.not_le_of_lt (older g hg) (ExitFacts.accessible.le acc)
 
 end StepShares
 end Kernel

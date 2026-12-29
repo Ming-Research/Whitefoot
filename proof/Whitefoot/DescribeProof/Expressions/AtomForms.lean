@@ -130,6 +130,27 @@ theorem reading_literal {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel :
           exact ⟨rfl, rfl⟩
         · cases listed
 
+/-- The acts and the rows of a statement read alike how a subscript selects of a
+map. -/
+theorem reading_key {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel : Nat} {q : SPos}
+    {written : Tree → Tree} (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp source fn pt) :
+    rd.key = prm.key source := by
+  unfold rowReads at listed
+  split at listed
+  · cases listed
+  · dsimp only at listed
+    rcases List.mem_cons.1 listed with is | listed
+    · cases is
+      rfl
+    · rcases List.mem_append.1 listed with listed | listed
+      · obtain ⟨mv, _, is⟩ := List.mem_map.1 listed
+        cases is
+        rfl
+      · split at listed
+        · cases List.mem_singleton.1 listed
+          rfl
+        · cases listed
+
 end Tokens
 
 /-! ## The place of a `move` -/

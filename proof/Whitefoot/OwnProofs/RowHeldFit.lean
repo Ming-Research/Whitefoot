@@ -1599,7 +1599,7 @@ started, and no step writes one. -/
 theorem constant_fit_of (d : RowContext C P Ty) {s : Store} (same : ConstantsKept.ConstsSame d.m.store s) {c : String} {T : Ty}
     (hT : d.R.rootTy d.st.frames s (.constant c) = some T) :
     holdsFitExcept d.R.tc s T ⟨.constant c, []⟩ [] = true :=
-  constantsHeld_fit (constantsHeld_same same (constantsHeld_reached d.reached.2.2.2.1 d.reached.2.2.1)) hT
+  constantsHeld_fit (constantsHeld_same same (d.reached.2.2.1.constantsHeld d.reached.2.2.2.1)) hT
 
 /-- A named constant holds a value of its declared type's shape at a row's
 end. -/
@@ -1612,7 +1612,7 @@ theorem constant_fit (d : RowDone C P Ty) {c : String} {T : Ty}
 an own-mode binding of the body, declared with that type. -/
 theorem own_of_typed (d : RowContext C P Ty) {s : Store} {x : String} {T : Ty}
     (hT : d.R.rootTy d.st.frames s (.binding d.f.act x) = some T) : d.b.decl? x = some (T, .own) := by
-  simp only [Realized.rootTy, stackRootTy] at hT
+  simp only [SeqRun.rootTy, stackRootTy] at hT
   cases hf : d.st.frames.find? (·.act == d.f.act) with
   | none =>
     obtain ⟨_, _, _, _, _, callers, stack⟩ := d.running
@@ -1660,7 +1660,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
     holdsFitExcept d.R.tc d.store u q (endHoles d.toRowContext h.name) = true := by
   have law : LawfulCells d.R.tc := by
     have all := d.reached.1
-    unfold RealizesOn at all
+    unfold SeqRun.RealizesOn at all
     exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   by_cases ex : (exemptUnder q (endHoles d.toRowContext h.name)).contains [] = true
   · exact holdsFit_of_exempt ex
@@ -1877,7 +1877,7 @@ theorem word_place_fit (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped
     holdsFitExcept d.R.tc d.store d.R.tc.word q (endHoles d.toRowContext h.name) = true := by
   have law : LawfulCells d.R.tc := by
     have all := d.reached.1
-    unfold RealizesOn at all
+    unfold SeqRun.RealizesOn at all
     exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   by_cases ex : (exemptUnder q (endHoles d.toRowContext h.name)).contains [] = true
   · exact holdsFit_of_exempt ex

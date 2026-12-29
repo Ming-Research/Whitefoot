@@ -628,9 +628,38 @@ fn every_decision_on_the_graph_is_that_of_the_listed_places() {
 fn each_place_of_a_set_is_reached_as_the_listed_places_are() {
     let mut random = Lcg(2079);
     let mut told = [[0; 2]; 4];
-    for case in 0..8000 {
+    let generated = (0..8000).map(|_| {
         let sets = Arc::new(PlaceSets::default());
         let [(left, _), (right, _)] = references(&mut random, &sets);
+        (left, right)
+    });
+    // Even adding a descendant of every left path cannot reach an empty
+    // slice. Exercise the start, interior and end of the other selection.
+    let empty_slices = (0..=2).map(|at| {
+        let sets = Arc::new(PlaceSets::default());
+        let root = ResolvedPlace::binding(BindingId(0));
+        let base = Reference {
+            set: sets.one(&root),
+            lacking: sets.one(&root),
+            list: vec![root],
+        };
+        let slice = |formation, lo, hi| {
+            let bound = |id, n| CapturedValue::new(CaptureId::source(id), CapturedTerm::Literal(n));
+            base.extended(run(formation, true), false).extended(
+                PlaceStep::Range(CapturedRange {
+                    start: bound(formation + 4, lo),
+                    end: bound(formation + 5, hi),
+                    all: false,
+                }),
+                false,
+            )
+        };
+        let empty = slice(1, at, at);
+        let other = slice(3, 0, 2);
+        assert!(!places_overlap(&UnprovedSeparations, &empty.list[0], &other.list[0]));
+        (empty, other)
+    });
+    for (case, (left, right)) in generated.chain(empty_slices).enumerate() {
         let unknown = || PlaceStep::Index(CapturedValue::unknown());
         let rights = [
             right.clone(),
@@ -687,6 +716,70 @@ fn a_place_is_reached_by_what_its_indices_hold() {
     assert!(!first.each_overlaps(&Places::default(), &here));
     assert!(first.each_overlaps(&Places::default(), &|_| false));
     assert!(Places::default().each_overlaps(&first, &here));
+}
+
+fn run(formation: u32, all: bool) -> PlaceStep {
+    let bound = |id| CapturedValue::new(CaptureId::source(id), CapturedTerm::Opaque);
+    PlaceStep::Range(CapturedRange {
+        start: bound(formation),
+        end: bound(formation + 1),
+        all,
+    })
+}
+
+/// [REF-1] Identifying a set may forget the formation of all, but cannot
+/// forget an ordinary range's bounds or turn an unknown index into a value.
+#[test]
+fn identifying_all_preserves_the_other_selectors() {
+    let sets = Arc::new(PlaceSets::default());
+    let place = |formation, all, index| ResolvedPlace {
+        root: PlaceRoot::Binding(BindingId(0)),
+        path: vec![run(formation, all), PlaceStep::Index(index)],
+        atomic_aliases: Vec::new(),
+    };
+    let zero = CapturedValue::new(CaptureId::source(7), CapturedTerm::Literal(0));
+    for (all, index, expected) in [
+        (false, zero, false),
+        (true, CapturedValue::unknown(), false),
+        (true, zero, true),
+    ] {
+        let [a, b] = [1, 3].map(|id| place(id, all, index));
+        for current in [false, true] {
+            assert_eq!(sets.one(&a).provably_same_while(&sets.one(&b), current), expected);
+            assert_eq!(a.same_storage_while(&b, current), expected);
+        }
+    }
+}
+
+/// [OWN-7] Reaching distinct leaves below two selections of all costs
+/// no extra path pairs compared with reusing one selection.
+#[test]
+fn comparing_two_formations_of_all_shares_the_joined_paths() {
+    let counts = [5, 10, 20, 40].map(|levels| {
+        let sets = Arc::new(PlaceSets::default());
+        let root = sets.one(&ResolvedPlace::binding(BindingId(0)));
+        let joined = (0..levels).fold(root, |above, _| {
+            above.below([PlaceStep::Field(0)]).or(&above.below([PlaceStep::Field(1)]))
+        });
+        let at = |id, i| {
+            let index = CapturedValue::new(CaptureId::source(7), CapturedTerm::Literal(i));
+            joined.below([run(id, true), PlaceStep::Index(index)])
+        };
+        let left = at(1, 0);
+        [1, 3].map(|id| {
+            let right = at(id, 1);
+            counted::take();
+            let overlap = left.overlaps(&right, &Comparison::of(Known::OneState));
+            let work = counted::take();
+            assert_eq!(work.own + work.handed_over, 0);
+            assert!(0 < work.pairs && work.pairs <= 24 * levels);
+            (overlap, work.pairs)
+        })
+    });
+    for [(same, baseline), (separate, pairs)] in counts {
+        assert!(!same && !separate);
+        assert!(pairs <= baseline);
+    }
 }
 
 /// The work of that question grows with the levels at which references
