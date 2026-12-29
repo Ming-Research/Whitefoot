@@ -265,6 +265,7 @@ argument has it. [OWN-16] judged the spelling in the written body, and is not
 asked again [FN-2]. -/
 
 def generics : List Program := [
+  ("an update that moves", "fn f<T: drop>(x: T) -> result: T pure { set x = f<T>(x: move x); return move x; }", []),
   ("a parameter moved", "fn f<T: drop>(value: T) -> result: T pure { let v = move value; return move v; }", []),
   ("a destructuring that moves", "struct Both<T: drop> { left: T; right: T; } fn f<T: drop>(p: Both<T>) -> result: T pure { let Both(left: l, right: r) = move p; return move l; }", []),
   ("a part moved", "struct Both<T: drop> { left: T; right: T; } fn f<T: drop>(p: Both<T>) -> result: T pure { let l = move p.left; return move l; }", []),
@@ -284,9 +285,6 @@ def genericInputs (text : String) (actual : Modules.TyRef) : Option (Inputs Ty) 
   let v := judged ((genericInputs text (Modules.Fixtures.prim "u64")).map fun inp => { inp with concrete := fun _ => false })
   if v.contains "OWN-16" then none else some s!"{what}: {v}\n"
 
-end Kernel.ReadBodies.Fixtures
-
-namespace Kernel.ReadBodies.Fixtures
 
 /-- A consuming position still checks its operand when its value is saved,
 when a pattern binds nothing and when a call writes the value back. -/
@@ -303,6 +301,17 @@ def consumption : List Program := [
 
 #eval OwnFixture.expectNone "consuming operands" <| consumption.filterMap fun (what, text, rules) =>
   let v := verdictOf text
+  if v == rules then none else some s!"{what}: {v}\n"
+
+/-- Resolve the same sites through the target table instead of source calls. -/
+def asTarget (inp : Inputs Ty) : Inputs Ty :=
+  { inp with prm := { inp.prm with
+      callee := fun src path => if path == ["same"] then .external "same" else inp.prm.callee src path
+      target := fun _ _ => some { name := "same", params := [("x", .owned)], copy := true, kind := .host "same" [] false } } }
+
+#eval expectNone "target update spelling" <| consumption.filterMap fun (what, text, rules) =>
+  if !what.endsWith "update" then none else
+  let v := judged ((inputsOf text).map asTarget)
   if v == rules then none else some s!"{what}: {v}\n"
 
 /-- A constant capacity has its own measure even when the length is stored. -/
