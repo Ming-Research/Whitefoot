@@ -597,6 +597,7 @@ import Whitefoot.ConcurrencyProof.ElementJoin
 import Whitefoot.ConcurrencyProof.JoinOrder
 import Whitefoot.ConcurrencyProof.MemberJoin
 import Whitefoot.ConcurrencyProof.StepWalk
+import Whitefoot.ConcurrencyProof.OrderedMembers
 import Whitefoot.ConcurrencyProof.MemberRestrict
 import Whitefoot.ConcurrencyProof.MemberBirths
 import Whitefoot.ConcurrencyProof.FrameStep

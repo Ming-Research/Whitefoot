@@ -1,5 +1,5 @@
 import Fixtures.MemberProbe
-import Whitefoot.ConcurrencyProof.VariedStore
+import Whitefoot.ConcurrencyProof.OrderedMembers
 
 /-! # Which member, copy and sibling accesses a comparison admits -/
 
@@ -34,16 +34,23 @@ def finishOne (c : SiteCode) (rest : List (Frame SourcePt)) :
       return m
     finishOne c rest n (← stepBy c ordered m [])
 
--- The origin and activation tests in CellsAccumulate, at a fresh frame.
-def selected (m _after : Machine SourcePt) (g : Frame SourcePt) (k : Nat) : Bool :=
-  g.origin == [(m.counts []).started + k] && g.act == (g.origin, 0)
+def selected (m after : Machine SourcePt) (g : Frame SourcePt) (k : Nat) : Bool :=
+  @decide (OrderedMember m after [] g.origin k) (by unfold OrderedMember; infer_instance) && g.origin == [(m.counts []).started + k] &&
+    g.act == (g.origin, 0)
 
 def checkPair (first second : String) (markFirst : Bool) : IO Unit := do
   let src := mainOf (["  let s = 10_u64;"] ++ times 2 [first] ++ times 2 [second])
   let c := siteCodeOf (codeOf src)
   let some (m, a) := nextSite c fuel (Machine.start c) | throw <| IO.userError "missing first launch"
   let some m₀ := stepBy c ordered m [] | throw <| IO.userError "first launch stuck"
-  let some (later, b) := nextSite c fuel m₀ | throw <| IO.userError "missing second launch"
+  let mut current := m₀
+  for i in [0, 1] do
+    let some active := current.strand? [] | throw <| IO.userError "lost first strand"
+    let frame :: tail := active.frames | throw <| IO.userError "lost first member"
+    unless selected m m₀ frame i do throw <| IO.userError "missing member of this launch"
+    let some done := finishOne c tail fuel current | throw <| IO.userError "member failed"
+    current := done
+  let some (later, b) := nextSite c fuel current | throw <| IO.userError "missing second launch"
   let some m₁ := stepBy c ordered later [] | throw <| IO.userError "second launch stuck"
   let some st := m₁.strand? [] | throw <| IO.userError "lost strand"
   let g :: rest := st.frames | throw <| IO.userError "lost frames"
@@ -89,8 +96,8 @@ def b : MemberSite Unit := {
   before := {}, starter := { id := [], frames := [] }, frame := { point := (), act := ([], 0), origin := [] }
   entries := [((), [])], cells := [cl], next := (), store := {}, start := { store := good } }
 
-theorem admitsBad (T : Place → Owned → Prop) : b.CopyStarts T [0] bad := by
-  refine ⟨.inr ⟨fun _ => some wrong, rfl⟩, ?_⟩
+example (T : Place → Owned → Prop) : b.CopyStarts T [0] good := by
+  refine ⟨.inl rfl, ?_⟩
   rintro ⟨i, sub, p, f⟩ ⟨c, at_, _, fam, part⟩
   change [cl][i]? = some c at at_
   cases i with
@@ -105,9 +112,9 @@ theorem admitsBad (T : Place → Owned → Prop) : b.CopyStarts T [0] bad := by
     have h : 0 = n := by simpa using hn
     subst n
     refine ⟨True.intro, .inl ?_, .inr ?_⟩
-    · change bad.get? slot = none
+    · change good.get? slot = none
       decide +kernel
-    · change bad.placeExists slot = true
+    · change good.placeExists slot = true ∧ good.selectsEntry slot = none
       decide +kernel
 
 def mark (s : Store) : Bool :=
@@ -125,28 +132,7 @@ example (T : Place → Owned → Prop) : ¬ b.CopyStarts T [0] bad := by
   have part : (CellPart.mk 0 [0, 0] ⟨cl.cell.root, [0]⟩ cl.family).In b.cells :=
     ⟨cl, rfl, rfl, rfl, 0, rfl, rfl, rfl⟩
   have allowed := (h.2 _ part).2.2
-  change [0, 0] = ([] : List Nat) ∨ bad.placeExists slot = true at allowed
+  change [0, 0] = ([] : List Nat) ∨ bad.placeExists slot = true ∧ bad.selectsEntry slot = none at allowed
   revert allowed
   decide +kernel
 end CopyStartProbe
-
-namespace SiblingRead
-open Kernel
-
-def count : Place := ⟨.binding ([], 0) "s", [0]⟩
-def other : Place := ⟨count.root, [1]⟩
-def parent : Place := ⟨count.root, []⟩
-
-def observed (p : Place) : Machine Unit :=
-  { trace := #[{ strand := [], origin := [], kind := .access { kind := .read, place := p } }] }
-
-def quiet (p : Place) : Prop :=
-  Varied.Quiet (fun r => r == count.root) 0 (observed p)
-
-example : quiet other := by
-  simp [quiet, Varied.Quiet, observed, other, count]
-
-example : ¬ quiet parent ∧ ¬ quiet count := by
-  simp [quiet, Varied.Quiet, observed, parent, count]
-
-end SiblingRead
