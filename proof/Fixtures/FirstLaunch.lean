@@ -1,4 +1,3 @@
-import Whitefoot.ReadBodies.Releases
 import Whitefoot.SafetyProof.SourceFirst
 
 namespace Probe.FirstLaunch
@@ -143,6 +142,7 @@ theorem sourceStep {R : Reader} {src : SourceProgram} {start : EntryStart} {rece
     (names : ReaderNames (R.code src).base.params (R.code src).base.source)
     (past : PrefixInduction.Before (R.started src start received) env (fun u => ¬ Race u.trace ∧ Prior u) m)
     (birth : MemberStart (R.started src start received) env m y k b)
+    (roots : ReleaseRoots (R.code src).base.params)
     (checks : WaitPoints.Checks (R.code src) (R.typing src))
     (tells : ViewsTellWaits (R.code src) (R.views src))
     (formed : SitesFormed (R.code src))
@@ -155,7 +155,7 @@ theorem sourceStep {R : Reader} {src : SourceProgram} {start : EntryStart} {rece
       ∀ i e a, b.trace.size ≤ i → n.trace[i]? = some e → e.kind = .access a →
         e.strand = y ∧ e.origin = y ∧ Occurrence (R.started src start received) env b n child f i a := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, child, f, n, look, frames, _, _, done⟩ :=
-    sourceFirst w accepted base names past birth checks tells formed members proved inputs
+    sourceFirst w accepted base names past birth roots checks tells formed members proved inputs
   exact ⟨n, child, f, look, frames, done.committed, done.occurrences⟩
 
 end Probe.FirstLaunch
@@ -284,6 +284,7 @@ theorem scopeFromBodies {Ty : Type} [DecidableEq Ty]
     (path : RowPrefix child.reach (Code.rowAt code f.point f.act) s
       (.finish (.scopeExit ends rel next)) t events) :
     ∀ x ∈ rel, ∃ a name, x.1.root = .binding a name :=
-  MemberEntry.scopeRoots (MemberEntry.bodyReleases bodies tc release remaining) path
+  MemberEntry.scopeRoots (MemberEntry.bodyReleases (prm := code.code.base.params)
+    bodies tc release remaining) path
 
 end Probe.FirstLaunch

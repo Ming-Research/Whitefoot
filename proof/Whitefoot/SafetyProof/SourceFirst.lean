@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.FirstScope
 import Whitefoot.SafetyProof.FirstShare
 import Whitefoot.SafetyProof.FirstReturn
 import Whitefoot.SafetyProof.SourceValues
@@ -19,9 +20,6 @@ def ControlOperands (R : Reader) (src : SourceProgram) (b : Machine SourcePt)
     (∀ v ∈ t.held f.act (child.redirect.map Prod.snd),
       v ∉ b.store.held f.act (child.redirect.map Prod.snd) → v.releaseWork = false) ∧
     ∀ v ∈ results, v.releaseWork = false
-  | .scopeExit _ rel _ =>
-    ∀ x ∈ rel, (¬ ∃ a name, x.1.root = .binding a name) →
-      ({ kind := .consume, place := child.reached x.1 } : Access).admitted child.writes = true
   | .create _ _ _ dest _ | .share _ dest _ => ExternalLive t child dest
   | .host fn _ false dest ps _ =>
     ∃ sig ty written targets, R.declaration src fn = some (sig, ty, written) ∧
@@ -86,6 +84,7 @@ private theorem Edge.activeChild
 private theorem Edge.frameInputs
     (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
     (base : R.TrustedBase permits src env start)
+    (roots : ReleaseRoots (R.code src).base.params)
     (checks : WaitPoints.Checks (R.code src) (R.typing src))
     (tells : ViewsTellWaits (R.code src) (R.views src))
     (formed : SitesFormed (R.code src))
@@ -131,10 +130,7 @@ private theorem Edge.frameInputs
     rw [Machine.afterRow_store]
     exact clean
   case scopeExit =>
-    intro x mem
-    by_cases root : ∃ a name, x.1.root = .binding a name
-    · exact edge.releaseBinding lookup root
-    · exact h x mem root
+    exact fun x mem => edge.releaseBinding lookup (scopeRoots roots path x mem)
   case create =>
     simp only [ControlReady, Machine.afterRow_counts, Machine.afterRow_store]
     apply edge.handleWrite (pt := f.point) (act := f.act) lookup (objectTarget path)
@@ -183,6 +179,7 @@ theorem sourceFirst (w : Witness R) (accepted : R.Accepts src) (base : R.Trusted
     (names : ReaderNames (R.code src).base.params (R.code src).base.source)
     (past : PrefixInduction.Before (R.started src start received) env (fun u => ¬ Race u.trace ∧ Prior u) m)
     (birth : MemberStart (R.started src start received) env m y k b)
+    (roots : ReleaseRoots (R.code src).base.params)
     (checks : WaitPoints.Checks (R.code src) (R.typing src))
     (tells : ViewsTellWaits (R.code src) (R.views src))
     (formed : SitesFormed (R.code src))
@@ -205,7 +202,7 @@ theorem sourceFirst (w : Witness R) (accepted : R.Accepts src) (base : R.Trusted
   have done := app fun st g es cs q _ L batch layers answer child f lookup frames => by
     obtain ⟨init, localCuts⟩ := inputs ms p j run last post st g es cs q L batch layers
     have values := launchValues w accepted base run L init
-    exact edge.frameInputs base checks tells formed members lookup frames
+    exact edge.frameInputs base roots checks tells formed members lookup frames
       (localCuts values answer child f lookup frames)
   obtain ⟨layers,st,g,es,cs,q,child,f,n,_,L,batch,look,frames,act,point,runFirst⟩ := done
   have init := (inputs ms p j run last post st g es cs q L batch layers).1
