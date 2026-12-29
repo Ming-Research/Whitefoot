@@ -1063,6 +1063,7 @@ import Whitefoot.OpLayout
 import Whitefoot.OpFacts
 import Whitefoot.OpRows
 import Whitefoot.OpRowsFloat
+import Whitefoot.WindowEvents
 import Whitefoot.OpWindows
 import Whitefoot.OpTable
 import Whitefoot.OpMeaning

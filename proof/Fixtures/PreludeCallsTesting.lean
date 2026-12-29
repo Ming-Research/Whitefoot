@@ -1,6 +1,7 @@
 import Whitefoot.Prelude.Supplied
 import Whitefoot.Interface.Relations
 import Whitefoot.ValidityDigest
+import Whitefoot.FactsClosure
 import Whitefoot.TypeProof.Storage
 import Whitefoot.Rows
 
@@ -333,14 +334,14 @@ private def resizeAt (x : String) := (AccessKind.write, (here x).below [Layout.l
 /-- Check the digest at every event, including intermediate consumptions
 and the retained captures of references no longer valid. -/
 private def prefixAnswers (trace : History) (roots : List Root) : Bool :=
-  let (_, _, ok) := trace.foldl (fun (h, d, ok) e =>
+  let (_, _, ok) := trace.foldl (init := ((#[] : History), ([] : ValidityDigest), true)) (fun (h, d, ok) e =>
     let h := h.push e
     let d := ValidityDigest.step d e
     let agrees := roots.all fun r =>
       let captured := (lastBind h r).bind fun (_, ts, b) =>
         b.base.map fun p => (p, ts, b.selectors)
       d.valid r == refValid h r && d.range r == captured
-    (h, d, ok && agrees)) ((#[] : History), ([] : ValidityDigest), true)
+    (h, d, ok && agrees))
   ok
 
 #guard ["clear", "take_back"].all fun name =>
@@ -392,6 +393,55 @@ private def replaceLast (wrapped : Bool) (xs : List Nat) : Option Bool := do
 
 private def cells := L3.actualCells (Inventory.of []) (fun _ => none)
 
+-- The inner function returns short. The middle function can restore the
+-- slot for its caller but cannot revive its own binding. Stop inside the
+-- inner call and resume from both a full trace and the external history.
+private def nestedTake (restore : Bool) : Option (Bool × Bool × Bool) := do
+  let w := here "w"
+  let first := slotAt "w" 0
+  let tys := [slotsTy 2, u8]
+  let c ← LinkedCode.ofInstances (Inventory.of []) {} 0
+    [{ id := "take", name := "take_back", types := tys },
+     { id := "put", name := "place_back", types := tys }] fun ds i a =>
+    let localAt := Place.binding a
+    let arg : Actual PC := ⟨.ref [⟨.binding "p", []⟩], fun k => .read (localAt "p") k⟩
+    let bind := fun (next : Row PC) => Row.write (localAt "first") (.ref first) next
+    match ds, i with
+    | _, 0 => .write w (.owned (window 2 0 [byte 3])) <| bind <|
+        .finish (.call (.source 1) [("p", .ref w)] [here "res"] (.source 7))
+    | _, 1 => bind <| .read (localAt "p") fun h =>
+        .finish (.call (.source 2) [("p", h)] [localAt "done"] (.source 5))
+    | _, 2 => bind (.finish (.goto (.source 3)))
+    | [take, _], 3 => take.invoke [arg] (localAt "old") (.source 4)
+    | _, 4 => .finish (.ret [.unit])
+    | [_, put], 5 => if restore then put.invoke [arg, value (byte 7)] (localAt "put") (.source 6)
+      else .finish (.ret [.unit])
+    | _, 6 => .finish (.ret [.unit])
+    | _, _ => returned (here "res")
+  let .outOfFuel cut := run c {} 5 | none
+  let root := fun n => Root.binding ([], n) "first"
+  guard (cut.store.get? w == own (window 2 0 []) && cut.store.get? (Place.binding ([], 2) "old") == own (byte 3))
+  let .outOfFuel back := runFrom c {} 1 cut | none
+  let .ended (.owned .unit) full := runFrom c {} 20 cut | none
+  let .ended (.owned .unit) reduced := runFrom c {} 20 cut.dropTrace | none
+  let tail := full.trace.toList.drop cut.trace.size
+  guard (tail == reduced.trace.toList.drop cut.dropTrace.trace.size)
+  guard (full.store.roots == reduced.store.roots && full.store.acts == reduced.store.acts)
+  guard (full.store.get? w == own (window 2 0 (if restore then [byte 7] else [])))
+  guard (tail.foldl ValidityDigest.step (ValidityDigest.ofTrace cut.trace) == ValidityDigest.ofTrace full.trace)
+  guard (prefixAnswers full.trace ([0, 1, 2].map root))
+  let consumed ← cut.trace.toList.findIdx? fun e => match e.kind with
+    | .access a => a.kind == .consume && a.place == first
+    | _ => false
+  let during := cut.trace.extract 0 (consumed + 1)
+  guard (!refValid during (root 2) && !refValid cut.trace (root 2))
+  return (refValid during (root 0) && refValid cut.trace (root 1),
+    refValid back.trace (root 1), refValid full.trace (root 0))
+
+#guard (nestedTake true).isSome && (nestedTake false).isSome
+#guard nestedTake true == some (true, false, true)
+#guard nestedTake false == some (true, false, false)
+
 -- Isolate a slot consumption from both the old whole write and any
 -- operation record. Only the element going out of bounds loses its
 -- value during the call. The slot itself continues to exist.
@@ -437,6 +487,31 @@ private def splitEmpty : Option (Bool × Bool) := do
 
 #guard (splitEmpty.map Prod.fst) == some true
 #guard splitEmpty == some (true, false)
+
+private def emptyTransfer (append : Bool) : Option Bool := do
+  let src := here "s"
+  let dst := here "d"
+  let empty := window 2 0 []
+  let args := if append then [borrow "d", borrow "s"] else [borrow "s", value (word 0), borrow "d"]
+  let (.unit, m) ← exec (if append then "append" else "split_off") [slotsTy 2, slotsTy 2]
+    [("s", empty), ("d", empty)] args {} [] (Row.write (here "old") (.range src.run [])) | none
+  guard (m.store.get? src == own empty && m.store.get? dst == own empty)
+  return refValid m.trace (here "old").root
+
+#guard emptyTransfer true == some false && emptyTransfer false == some true
+
+private def pagedGrowth := exec "grow_paged" [u8] [("b", rebox (window 2 0 [byte 3]))]
+  [borrow "b", value (word 3)]
+#guard left pagedGrowth ["b"] == some (.unit, [own (rebox (window 3 0 [byte 3]))])
+#guard operandTrace ["b"] pagedGrowth == some [(.read, here "b"), (.write, here "b")]
+#guard (exec "paged_page_len" [u8] [] []).any fun (n, m) =>
+  n == word (cells.pageSize (Ty.prelude "Paged" [u8])) &&
+    m.trace.toList.all fun e => match e.kind with
+      | .access a => a.place == here "res"
+      | _ => true
+private def freed := exec "free_empty" [slotsTy 2] [("w", window 2 0 [])] [moved "w"]
+#guard left freed ["w"] == some (.unit, [none])
+#guard operandTrace ["w"] freed == some [(.consume, here "w")]
 
 -- Supply the facts at formation and at the successor separately. A split
 -- does not set the unconditional removal flag in the ownership view.
