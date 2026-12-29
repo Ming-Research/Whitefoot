@@ -1,0 +1,191 @@
+name: Check diagnostic upload identity
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+env:
+  MODE: bad
+jobs:
+  p0:
+    name: Lean part (0)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs: &out
+      product: ${{ steps.product.outputs.artifact-id }}
+      stage: ${{ steps.stage.outputs.artifact-id }}
+      handoff: ${{ steps.route.outputs.handoff }}
+      build: ${{ steps.route.outputs.build }}
+      rejected: ${{ steps.verdict.outputs.rejected }}
+    steps: &commands
+      - name: Choose the machine before preparing the build
+        id: route
+        run: |
+          set -eu
+          n=$(echo "$GITHUB_JOB" | tr -d p)
+          part=$((n % 8))
+          echo "number=$n" >> "$GITHUB_OUTPUT"
+          echo "part=$part" >> "$GITHUB_OUTPUT"
+          cpu=$(awk -F': ' '/^model name/ {print $2; exit}' /proc/cpuinfo)
+          echo "job=$n logical=$part actual=$cpu"
+          if [[ $n == 1 ]]; then
+            echo 'handoff=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7
+        if: steps.route.outputs.build == 'true'
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - name: Simulate the build
+        if: steps.route.outputs.build == 'true'
+        env:
+          N: ${{ steps.route.outputs.number }}
+          PART: ${{ steps.route.outputs.part }}
+        run: |
+          mkdir -p product
+          echo "$N" > product/part
+          printf 'proof-build-part\t1\t10\n' > record.stages
+          python3 -B .github/junit.py stages --command proof --job "Lean part ($N)" --unit="part-$PART" --out-dir stages --record record --require-records
+          if [[ $MODE == bad && $N == 9 ]]; then
+            printf 'error: Whitefoot/Value.lean:6:2: type mismatch\nerror: Lean exited with code 1\nerror: build failed\n' > error.log
+            exit 1
+          fi
+      - name: Report the simulated rejection
+        id: verdict
+        if: failure() && steps.route.outputs.build == 'true'
+        env:
+          N: ${{ steps.route.outputs.number }}
+        run: |
+          job="Lean part ($N)"
+          python3 -B .github/junit.py lean-part --job "$job" --proof proof --out "stages/$job/$job.xml" --log error.log >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        id: product
+        if: success() && steps.route.outputs.build == 'true'
+        with:
+          name: proof-part-${{ steps.route.outputs.part }}
+          path: product
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v7
+        id: stage
+        if: "!cancelled() && steps.route.outputs.build == 'true'"
+        with:
+          name: stages-proof-part-${{ steps.route.outputs.part }}
+          path: stages
+          if-no-files-found: error
+          retention-days: 1
+  p1:
+    name: Lean part (1)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs: *out
+    steps: *commands
+  p9:
+    name: Lean part (9)
+    needs: p1
+    if: needs.p1.result == 'success' && needs.p1.outputs.handoff == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs: *out
+    steps: *commands
+  proof:
+    name: Lean model and proofs
+    needs: [p0, p1, p9]
+    if: ${{ !cancelled() && needs.p9.outputs.rejected != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: exit 1
+  results:
+    name: Test results
+    needs: [p0, p1, p9, proof]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify each producer and reject invalid references
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -u - <<'PY'
+          import io, json, os, subprocess, time, zipfile, xml.etree.ElementTree as ET
+          def api(path):
+              return subprocess.check_output(['gh','api',f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/{path}'])
+          needs = json.loads(os.environ['NEEDS'])
+          run = 'runs/' + os.environ['GITHUB_RUN_ID']
+          def identify(key, name, job, artifacts, used):
+              if not key or not key.isdecimal(): raise ValueError('missing ID')
+              if key in used: raise ValueError('duplicate ID')
+              matches = [a for a in artifacts if str(a['id']) == key]
+              if len(matches) != 1: raise ValueError('absent artifact')
+              a = matches[0]
+              if a['name'] != name: raise ValueError('wrong producer')
+              if a['expired']: raise ValueError('expired')
+              if a['created_at'] < job['started_at']: raise ValueError('stale')
+              used.add(key)
+              return key
+
+          print('needs', needs)
+          assert needs['proof']['result']=='skipped'
+          assert needs['p1']['result']=='success'
+          hand = needs['p1']['outputs']
+          assert hand['handoff']=='true' and not any(hand.get(k) for k in ('build','product','stage','rejected'))
+          used=set()
+          end=time.monotonic()+75
+          while True:
+              jobs={j['name']:j for j in json.loads(api(run+'/jobs?filter=latest&per_page=100'))['jobs']}
+              artifacts=json.loads(api(run+'/artifacts?per_page=100'))['artifacts']
+              if len(artifacts)>=3 and all(jobs.get(f'Lean part ({n})',{}).get('conclusion') for n in (0,1,9)): break
+              if time.monotonic()>=end: raise RuntimeError('incomplete listing')
+              time.sleep(3)
+          for n in (0,1,9):
+              name=f'Lean part ({n})'
+              job=jobs[name]
+              item=needs[f'p{n}']
+              assert job['run_attempt']==int(os.environ['GITHUB_RUN_ATTEMPT'])
+              assert job['conclusion']==item['result']==('failure' if n==9 else 'success')
+              print(name,job['id'],job['started_at'],job['conclusion'],job['run_attempt'])
+              if n==1: continue
+              out=item['outputs']
+              assert out['build']=='true' and not out.get('handoff')
+              part=n%8
+              def fetch(key,label):
+                  identify(key,label,job,artifacts,used)
+                  z=zipfile.ZipFile(io.BytesIO(api('artifacts/'+key+'/zip')))
+                  return {p:z.read(p) for p in z.namelist()}
+              label=f'stages-proof-part-{part}'
+              files=fetch(out['stage'],label)
+              for kind in ['seconds','budgets']:
+                  row=files[f'{name}/proof.{kind}.csv']
+                  assert f'proof,proof-build-part,part-{part},'.encode() in row
+                  print(name,row.decode())
+              if n==0:
+                  assert not out.get('rejected')
+                  assert fetch(out['product'],'proof-part-0')['part'].strip()==b'0'
+                  print('direct product OK')
+                  continue
+              assert out['rejected']=='true' and not out.get('product')
+              assert not any(a['name']=='proof-part-1' for a in artifacts)
+              data=files[f'{name}/{name}.xml']
+              assert b'type mismatch' in data and ET.fromstring(data).find('.//error').get('type')=='recurs'
+              print('diagnostic only, rejected, join skipped',data.decode())
+              key=out['stage']
+              for reason,value,record,listing,seen in [
+                  ('missing ID','',job,artifacts,set()),
+                  ('wrong producer',needs['p0']['outputs']['stage'],job,artifacts,set()),
+                  ('duplicate ID',key,job,artifacts,used),
+                  ('expired',key,job,[dict(a,expired=True) for a in artifacts],set()),
+                  ('stale',key,dict(job,started_at='2099-01-01T00:00:00Z'),artifacts,set()),
+                  ('absent artifact',key,job,[a for a in artifacts if str(a['id'])!=key],set())]:
+                  try: identify(value,label,record,listing,seen)
+                  except ValueError as e:
+                      assert str(e)==reason
+                      print('rejected',reason)
+                  else: raise AssertionError(reason)
+          print('all controls verified, failing for rejected successor')
+          raise SystemExit(1)
+          PY
