@@ -58,6 +58,26 @@ example {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P
     (stop : stepStrand c env m s = .stop (.stuck why)) : ¬ L6Stuck why :=
   h.progressAt h.starts_paid typed exact_ reach stop
 
+-- Each dynamic input below concerns just this machine and this attempt.
+example {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {c : Started SiteCode} {prog : Prog T K} {r : Realization T SourcePt} {tc : TypeCells T}
+    {env : Env} {m : Machine SourcePt} {s : StrandId} {why : String} {ty : SourceTyping}
+    (accepted : sourceRejections c.code.base.params c.code.base.source ty = [])
+    (formed : SourceFormed c.code.base.params c.code.base.source)
+    (sites : SitesFormed c.code) (permitted : SitesPermitted c.code)
+    (texts : ReaderTexts c.code.base.params c.code.base.source)
+    (once : ty.SettlesAsRows c.code.base.params c.code.base.source)
+    (laid : CallProof.Laid prog c r) (exact_ : TypeValuesExact tc r)
+    (reach : Reaches c env (Machine.start c) m)
+    (plain : ∀ st ∈ m.strands, ∀ ids cells next, st.mode = .joining ids cells next → cells = [])
+    (free : ¬ MemberWaits c m s) (typed : CallProof.DispatchTyped tc prog r m s)
+    (stop : stepStrand c env m s = .stop (.stuck why))
+    (own : stuckOwner why ≠ some .ownership) (types : stuckOwner why ≠ some .typing)
+    (ops : stuckOwner why ≠ some .operations) (modeled : stuckOwner why ≠ some .unmodeled)
+    (statements : why ∉ statementStops) (guards : why ∉ guardStops) : False :=
+  prefixProgress accepted formed sites permitted texts once laid exact_ reach plain free typed stop
+    own types ops modeled statements guards
+
 #print axioms CallProof.Laid.progressAt
 #print axioms SourceStops.noReductionStop
 #print axioms safetyOfPrefixes
