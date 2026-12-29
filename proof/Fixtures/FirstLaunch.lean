@@ -46,3 +46,4 @@ end Probe.FirstLaunch
 
 #print axioms Kernel.MemberEntry.Edge.firstAt
 #print axioms Kernel.MemberEntry.installedRead
+#print axioms Kernel.MemberEntry.Edge.noWait

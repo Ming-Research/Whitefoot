@@ -92,4 +92,61 @@ theorem Edge.firstAt (edge : Edge code env J views m u b s y k)
   exact ⟨layers, t, g, entries, cells, next, z, frame, n, id, L, batch, here, rfl,
     congrArg (fun o => (o, 0)) key.symm, by rw [chosen]; rfl, done⟩
 
+/-- Only the view's arity is needed to recover the bar on this
+member. No assumption on the coverage of later accesses is needed. -/
+theorem Edge.unbarred (edge : Edge code env J views m u b s y k)
+    (formed : SitesFormed code.code) (members : ViewsHaveTheirMembers code.code J views) :
+    ((viewsAt code views m k.origin k.site).member k.index).barred J = false := by
+  obtain ⟨ms, p, j, run, rfl, lt, rfl, rfl⟩ := edge.history
+  have layers := (edge.indexed ms p j run rfl lt rfl rfl).1
+  obtain ⟨_, _, g, entries, _, _, _, L, _, allowed, view, _⟩ :=
+    layers y k edge.entry.listed edge.entry.chosen ⟨[], by simp⟩
+  rw [view]
+  refine SiteView.unbarred _ _ ?_ allowed L.index
+  obtain ⟨_, _, _, _, _, _, row⟩ := L.site
+  obtain ⟨site, here, ⟨_, _, args⟩, _⟩ := SiteCode.launch_row (c := code.code) row
+  have shape := (members g.point site here).1
+  obtain ⟨_, _, _, sound⟩ := formed site (List.mem_of_find?_eq_some here)
+  unfold SourceSite.HasView at shape
+  cases form : site.form with
+  | run =>
+    simp only [form] at shape args sound
+    obtain ⟨_, eq, length⟩ := shape
+    have two := sound.1
+    have count : entries.length = site.count := by
+      rw [mapM_ok_length args]
+      simp [SourceSite.positions]
+    have many : site.count ≠ 1 := by omega
+    rw [eq]
+    simp [SiteView.fitsLaunch, length, count, many]
+  | loop | certified =>
+    simp only [form] at shape
+    obtain ⟨_, eq⟩ := shape
+    rw [eq]
+    rfl
+
+/-- Use the original execution through the birth to read the waiting
+judgment. Execution of the prefix is derived from its advances. -/
+theorem Edge.noWait {ty : SourceTyping} (edge : Edge code env J views m u b s y k)
+    (checks : WaitPoints.Checks code.code ty) (tells : ViewsTellWaits code.code views)
+    (formed : SitesFormed code.code) (members : ViewsHaveTheirMembers code.code J views)
+    (lookup : b.strand? y = some child) (frames : child.frames = [f])
+    {ctl : Control SourcePt} {t : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) b.store (.finish ctl) t events) :
+    ctl.waits = false := by
+  obtain ⟨st, g, found, _, _, mode, pending, _, stack, origin, _⟩ := edge.entry.ready
+  obtain rfl := Option.some.inj (lookup.symm.trans found)
+  obtain rfl := (List.cons.inj (frames.symm.trans stack)).1
+  cases waits : ctl.waits with
+  | false => rfl
+  | true =>
+    have passed : PassesThrough code env m b :=
+      ⟨edge.reached.tail (s := .strand s) edge.step, edge.suffix⟩
+    have may := siteCode_waitingRowsIn (c := code) checks tells m b _ _ [] t events ctl y k
+      passed (List.mem_of_find?_eq_some lookup) mode pending frames
+      ((CutRow.path_runs path).trans (by rw [execRow])) waits edge.entry.listed
+      (by rw [origin]; exact ⟨[], by simp⟩)
+    have bar := edge.unbarred formed members
+    simp [Member.barred, may] at bar
+
 end Kernel.MemberEntry
