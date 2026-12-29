@@ -556,6 +556,40 @@ private def takeProblems (p : SuppliedCallStates.Prog) : Option ((Bool × Nat ×
     IO.println s!"{p.what}: direct {repr direct}, forwarded {repr forwarded}"
     unless direct.1 && direct == forwarded do throw (IO.userError s!"{p.what}: length problem changed")
 
+open Kernel.ObligationProblem in
+private def returnProblem (p : SuppliedCallStates.Prog) (checked : Bool) :
+    Option (Bool × Bool × Nat × Nat × Nat) := do
+  let l ← p.linked
+  let c := p.sym l
+  let (pt, acts, info) ← c.owedCalls.find? fun (pt, _, info) => pt.fn == "f" && info.callee == "take_back#0"
+  let before := (← Kernel.stateAt c p.derives pt).applyAll acts
+  let (st, m) := callReadMap p.setting before info
+  let [(param, ref)] := info.refs | none
+  let (s, old) ← st.checkedBase before.rootVer ref (← m.entryDeref param) [] "len"
+  let (t, cur) ← s.checkedBase s.rootVer ref (← m.deref param) [] "len"
+  let some ⟨_, .val (.checkedMeasure _ first _), _⟩ := t.node? old | none
+  let some ⟨_, .val (.checkedMeasure _ last _), _⟩ := t.node? cur | none
+  let [(body, none)] := info.returnClauses | none
+  let selected := { m with
+    deref := fun _ => some (if checked then cur else last)
+    entryDeref := fun _ => some (if checked then old else first) }
+  let post ← body.checkedValues p.setting selected []
+  let u := (t.addMapped (info.site ++ " postcondition 0") body selected .call).readMeasures
+  let problem ← problemOf u [] [] true post
+  let E := envOf u [] [] u.facts [] true post
+  let eqs := problem.facts.filter fun f => match f.2 with
+    | .eq _ => true
+    | _ => false
+  let added := E.reached.filter fun n => match n.kind with
+    | .val (.measure x "len") => x == old || x == cur
+    | _ => false
+  return ((t.measureValue? first "len").isSome, (t.measureValue? last "len").isSome,
+    added.length, eqs.length, (Der.complete problem .negated).1.atomCount)
+
+#eval show IO Unit from do
+  for checked in [false, true] do
+    IO.println s!"return closure checked={checked}: {repr (returnProblem takingStates checked)}"
+
 local instance (p : SuppliedCallStates.Prog) : DecidableEq p.setting.Ty :=
   inferInstanceAs (DecidableEq MT)
 
