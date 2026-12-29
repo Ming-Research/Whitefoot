@@ -210,6 +210,35 @@ def heldMoves (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phas
     | some (es, i, _) => (es[i]?.bind fun e => partMove? (scopeAt f pos) (.node "return_stmt" [e])).toList
     | none => (partMove? (scopeAt f pos) s.stmt).toList
 
+/-- Whole statements have one rewrite, also used by their continuations.
+A staged return instead rewrites each expression separately. Pair each such
+rewrite with its evaluation phase, excluding saving and collection rows. -/
+def heldRows (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) :
+    List (Option Nat × PartMove) :=
+  match stmtAt f.body pos with
+  | none => []
+  | some s =>
+    let scope := scopeAt f pos
+    match listStage? prm src f.name s.stmt 0 with
+    | none => (partMove? scope s.stmt).toList.map (none, ·)
+    | some (es, _, _) => (List.range es.length).filterMap fun i => do
+        let e ← es[i]?
+        let m ← partMove? scope (.node "return_stmt" [e])
+        return (some (21 + 2 * i), m)
+
+/-- The executable places of the generated row, including nested subscripts.
+Use full suffixes, so an invented mixture of held and written endpoints
+cannot stand for a step of this row. -/
+def heldSteps (m : PartMove) : List Tree :=
+  let nodes := ownNodes true (m.stmt.size + 1) m.stmt
+  (nodes.filter (·.prod == "place")).flatMap fun p => p.kids.drop 1
+
+def PartMove.SameCells (m : PartMove) (prm : RowParams) (src : Source) : Prop :=
+  ∀ s ∈ heldSteps m, prm.subscript src (m.written s) = prm.subscript src s
+
+def EvaluatedCells (prm : RowParams) (src : Source) (f : SourceFn) : Prop :=
+  ∀ pos ∈ fnPositions f, ∀ row ∈ heldRows prm src f pos, row.2.SameCells prm src
+
 /-- The rows' subscript cell at each step of a place over held values is the one at
 the step the source writes. The second row of a statement that moves a part reads
 such places: it borrows a place with the slot of a held value for a subscript or an

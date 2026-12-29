@@ -71,19 +71,23 @@ def brackets (src : Source) : List Nat :=
   ((src.fns.flatMap fun f => (statementsOf f).flatMap fun (_, s) => subscripted s.stmt).flatMap fun p =>
     (p.kids.drop 1).filterMap fun s => (s.tokens.head?.filter (·.text == "[")).map (·.start)).eraseDups
 
+abbrev Choice := Source → Tree → Option Nat
+
+def reading (pick : Choice) : RowParams :=
+  { DeclaredPlaces.params with subscript := fun src s => (pick src s).map cell }
+
 /-- A reading that looks a step up by its bracket. -/
-def byBracket : RowParams :=
-  { DeclaredPlaces.params with
-    subscript := fun src s => do
-      let t ← s.tokens.head?
-      let k ← (brackets src).findIdx? (· == t.start)
-      return cell k }
+def bracket : Choice := fun src s => do
+  let t ← s.tokens.head?
+  (brackets src).findIdx? (· == t.start)
+
+def byBracket := reading bracket
 
 /-- A reading that looks at the offset too, and takes a held one for another place's. -/
-def byOffset : RowParams :=
-  { DeclaredPlaces.params with
-    subscript := fun src s =>
-      if s.tokens.any (·.text == "#held0") then some (cell 5) else byBracket.subscript src s }
+def offset : Choice := fun src s =>
+  if s.tokens.any (·.text == "#held0") then some 5 else bracket src s
+
+def byOffset := reading offset
 
 /-- The slot of the first element by the cells of a place's steps. -/
 def firstSlots (prm : RowParams) (src : Source) (p : Tree) : List (Option Nat) :=
@@ -104,11 +108,11 @@ def slotsOf (prm : RowParams) (text : String) : Option (List (List (Option Nat) 
 
 /-- Only a range with its lower endpoint held and its upper endpoint
 still written gets a different cell. -/
-private def mixedCell : RowParams :=
-  { byBracket with
-    subscript := fun src s =>
-      if (s.tokens.any (·.text == "#held0")) && (s.tokens.any (·.text == "hi")) then some (cell 5)
-      else byBracket.subscript src s }
+private def mixedChoice : Choice := fun src s =>
+  if (s.tokens.any (·.text == "#held0")) && (s.tokens.any (·.text == "hi")) then some 5
+  else bracket src s
+
+private def mixedCell := reading mixedChoice
 
 /-- Restoring just the upper endpoint gives another preimage of the
 typed source place. It does not occur in the generated second row. -/
@@ -185,7 +189,54 @@ private def stages : Option (List Nat × List (Option Held)) := do
 
 #guard stages == some ([0, 21, 22, 23, 17], [some (.owned (.int 64 false 8)), some (.owned (.int 64 false 10))])
 
--- Trial of the old domain on a place that restores to a typed expression.
-#guard mixedPlace.any fun (_, actual, written) => actual == written
+/-! ## Decide the full cell equalities for these readings -/
+
+private def sameCells (pick : Choice) (src : Source) (m : PartMove) : Bool :=
+  (heldSteps m).all fun s => pick src (m.written s) == pick src s
+
+private theorem sameCells_iff (pick : Choice) (src : Source) (m : PartMove) :
+    sameCells pick src m = true ↔ m.SameCells (reading pick) src := by
+  unfold sameCells PartMove.SameCells
+  rw [List.all_eq_true]
+  refine forall_congr' fun s => forall_congr' fun _ => ?_
+  rw [beq_iff_eq]
+  constructor
+  · exact fun h => congrArg (Option.map cell) h
+  · intro h
+    have decodes : ∀ x : Option Nat, (x.map cell).map (fun sub => sub.slot 0 0 0) = x := by
+      intro x
+      cases x <;> rfl
+    exact (decodes _).symm.trans ((congrArg (Option.map fun sub : Subscript => sub.slot 0 0 0) h).trans (decodes _))
+
+private def checks (pick : Choice) (src : Source) (fn : SourceFn) : Bool :=
+  (fnPositions fn).all fun pos =>
+    (heldRows (reading pick) src fn pos).all fun row => sameCells pick src row.2
+
+private theorem checks_iff (pick : Choice) (src : Source) (fn : SourceFn) :
+    checks pick src fn = true ↔ EvaluatedCells (reading pick) src fn := by
+  simp only [checks, EvaluatedCells, List.all_eq_true, sameCells_iff]
+
+private def accepts (pick : Choice) (program : String) : Option Bool := do
+  let src ← sourceOf program
+  return src.fns.all (checks pick src)
+
+#guard [elements, run].all fun program =>
+  accepts bracket program == some true && accepts mixedChoice program == some true &&
+    accepts offset program == some false
+
+private def secondBorrow (held : String) : Choice := fun src s =>
+  if bracket src s == some 1 && s.tokens.any (·.text == held) then some 5 else bracket src s
+
+private def stageChecks (pick : Choice) : Option (List (Option Nat × Bool) × Bool) := do
+  let src ← sourceOf staged
+  let fn ← src.fn? "pair"
+  let prm := reading pick
+  let [whole] := heldMoves prm src fn [6] 17 | none
+  return ((heldRows prm src fn [6]).map fun (ph, m) => (ph, sameCells pick src m), sameCells pick src whole)
+
+#guard stageChecks (secondBorrow "#held2") == some ([(some 21, true), (some 23, true)], false)
+#guard stageChecks (secondBorrow "#held0") == some ([(some 21, true), (some 23, false)], true)
+#guard accepts (secondBorrow "#held2") staged == some true
+#guard accepts (secondBorrow "#held0") staged == some false
 
 end HeldSubscripts
