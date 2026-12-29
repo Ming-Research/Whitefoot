@@ -72,7 +72,7 @@ private theorem early_formed (base : SourceCodeK)
     rw [fn] at one
     simp only [early, Bool.and_eq_true] at one
     obtain ⟨still, header, enters⟩ := one
-    refine ⟨f, fn, ?_, ?_⟩
+    refine ⟨f, rfl, ?_, ?_⟩
     · intro m hm p t inside at'
       have point := List.all_eq_true.mp (List.all_eq_true.mp still m hm) p (mem_bodyPositions at')
       have under := List.isPrefixOf_iff_prefix.mpr inside
@@ -144,13 +144,6 @@ private def calls (declared : Bool) : Option Bool :=
 #guard atomicMark true true true == some false
 #guard atomicMark false false false == some false
 #guard atomicMark false true false == some false
-
--- Trial expectations for the four negative controls and the call check.
-#guard atomicMark true false true == some true
-#guard atomicMark true true true == some true
-#guard atomicMark false false false == some true
-#guard atomicMark false true false == some true
-#guard calls false == some true
 
 -- Choose strand steps explicitly so that the host can end execution just
 -- before the atomic entry. The default picker would end it at once.
