@@ -174,7 +174,6 @@ def resolvePath (I : ChapterInput) (rootTy : SRoot → Option Ty) (capture : Str
       return (loc.extend [step], u)
   return loc
 
-end Kernel.ReadProgram
 /-! ## Effects contributed by the statement itself [EFF-2] -/
 
 private def readsOf (ps : List CodePath) : List PathAccess :=
@@ -188,7 +187,7 @@ private def formation (inv : Inventory) (base : CodePath) (t : Ty) (steps : List
     Option (List CodePath) := do
   let mut ty := t
   let mut path := base
-  let mut reads := []
+  let mut reads : List CodePath := []
   let mut ring := false
   let mut segment := false
   for step in steps do
@@ -201,7 +200,7 @@ private def formation (inv : Inventory) (base : CodePath) (t : Ty) (steps : List
       | _ => pure ()
     | .page _ => reads := reads ++ [{ path with steps := path.steps ++ [.measure "len"] }]
     | _ => pure ()
-    ty ← l3Step inv ty step
+    ty := (← l3Step inv ty step)
     path := { path with steps := path.steps ++ [step] }
   if ring then reads := reads ++ [path]
   if segment then reads := reads ++ [{ path with steps := path.steps ++ [.measure "len"] }]
