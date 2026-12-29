@@ -1,3 +1,5 @@
+import Whitefoot.ConcurrencyProof.JoinsOwed
+import Whitefoot.CallProof.Progress
 import Whitefoot.DescribeProof.ObjectsMade
 import Whitefoot.DescribeProof.ReturnEntry
 import Whitefoot.DescribeProof.SuppliedInterval
@@ -83,7 +85,7 @@ theorem start_successor {C P : Type} [Code C P] {c : C}
     (step : stepBy c env made s = some next)
     (row : RanRow c made s st g callers store events (.start entry args dest resume walk))
     (absent : made.strand? t = none) (born : next.strand? t = some y) (live : next.ended = none) :
-    t ≠ [] ∧ ∃ f, Ready next t f ∧ f.point = entry ∧ f.act = (t, 0) ∧ ¬ FrameStep.Allocated made f.act ∧
+    t ≠ [] ∧ y.resultTo = dest ∧ ∃ f, Ready next t f ∧ f.point = entry ∧ f.act = (t, 0) ∧ ¬ FrameStep.Allocated made f.act ∧
       next.store = bindArgs store f.act args ∧
       (made.record = true → ∀ x v ts, (x, v) ∈ args → v.targets = some ts →
         refValid next.trace (.binding f.act x) = true) := by
@@ -120,7 +122,7 @@ theorem start_successor {C P : Type} [Code C P] {c : C}
   obtain rfl := List.mem_singleton.1 new
   change g.origin ++ [(made.counts g.origin).started] = t at idY
   subst t
-  refine ⟨by simp, ?_⟩
+  refine ⟨by simp, rfl, ?_⟩
   refine ⟨{ point := entry, act := (g.origin ++ [(made.counts g.origin).started], 0),
             origin := g.origin ++ [(made.counts g.origin).started] },
     ⟨live, _, born, rfl, rfl, rfl, [], rfl⟩, rfl, rfl, BegunFrames.start_unnumbered _, stored, ?_⟩
@@ -145,7 +147,7 @@ theorem started_entry {m made next n atEnd : Machine SourcePt}
     (changed : next.strand? s ≠ made.strand? s)
     (absent : made.strand? t = none) (born : next.strand? t = some y)
     (ret : FrameReturns R src prior t under n later k rs atEnd) (alone : under.frames = [k]) :
-    ∃ f, Ready next t f ∧ f.point = entry ∧ k.act = f.act ∧ ¬ FrameStep.Allocated made f.act ∧
+    y.resultTo = dest ∧ ∃ f, Ready next t f ∧ f.point = entry ∧ k.act = f.act ∧ ¬ FrameStep.Allocated made f.act ∧
       Bound next store f.act args := by
   have here := soFar_before so ret.before
   have first := execution_suffix _ next _ here.execution sub
@@ -156,7 +158,7 @@ theorem started_entry {m made next n atEnd : Machine SourcePt}
     | step _ _ _ _ step _ => exact running_of_stepAt step
   have reach := newest_reached older
   have own := FrameLevels.own_step reach row.ready step live changed
-  obtain ⟨child, f, ready, point, act, fresh, stored, valid⟩ := start_successor reach own row absent born live
+  obtain ⟨child, target, f, ready, point, act, fresh, stored, valid⟩ := start_successor reach own row absent born live
   have same := child_activation h free covered here child ret.ready ret.running alone
   have runs := h.runsAt free reach
   have enters : Entering (.start entry args dest resume walk) entry args := .inr ⟨_, _, _, rfl⟩
@@ -165,6 +167,54 @@ theorem started_entry {m made next n atEnd : Machine SourcePt}
     (enters_source h free reach row enters)
   have new : f.act ∉ made.store.acts := fun a =>
     fresh ((FrameStep.inv_reaches reach (FrameStep.inv_start _)).acts _ a)
-  exact ⟨f, ready, point, same.trans act.symm, fresh, row_bound runs row names new stored valid⟩
+  exact ⟨target, f, ready, point, same.trans act.symm, fresh, row_bound runs row names new stored valid⟩
+
+/-- A bound start has a destination, so its single returning frame
+cannot be a member endpoint. Its earlier library mark also excludes a
+source body for this activation. -/
+theorem started_outside {next n : Machine SourcePt} {before later : List (Machine SourcePt)}
+    {t : StrandId} {y under : Strand SourcePt} {f k : Frame SourcePt} {dest : Place} {name : String}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (n :: later))
+    (sub : (next :: before) <:+ (n :: later))
+    (born : next.strand? t = some y) (target : y.resultTo = some dest)
+    (top : f ∈ y.frames) (mark : (R.layout src).supplied f.point = some name)
+    (found : n.strand? t = some under) (alone : under.frames = [k]) (same : k.act = f.act) :
+    ¬ R.InSource src k.point := by
+  letI := R.bodyTypes src
+  have laid := points_laid h free
+  have reached := newest_reached (execution_suffix _ next _ ex sub)
+  have destEq := Owing.dest_across reached (ObjectsMade.reaches_between later n ex sub)
+    ((Owing.dest_of born).trans target)
+  rw [Owing.dest_of found] at destEq
+  have paid := laid.paid laid.starts_paid (newest_reached ex) under (List.mem_of_find?_eq_some found)
+  rw [alone, destEq] at paid
+  have noEnd := (paid.2.1 (by simp [CallProof.dueOf])).2.1
+  obtain ⟨ms, turns, at_⟩ := turns_of ex
+  have here := (at_ n later (List.suffix_refl _)).2
+  obtain ⟨le, first⟩ := at_ next before sub
+  obtain ⟨i, hi, fn, fd, began, lookup, body⟩ := CallProof.supplied_of turns laid h.paths
+    (act := k.act) ⟨_, le, y, by rw [first]; exact List.mem_of_find?_eq_some born, f, top, same.symm, name, mark⟩
+  obtain ⟨fn', point, last⟩ := (laid.frames_known h.paths.selfTail turns _ (Nat.le_refl _) under
+    (by rw [here]; exact List.mem_of_find?_eq_some found)).1 k (by rw [alone]; exact List.mem_cons_self)
+  have eq : fn = fn' := by
+    rcases began.how with initial | ⟨_, _, _, _, _, _, _, _, _, begins, _, _, _, lt, _⟩ |
+        ⟨_, _, _, _, _, _, _, begins, _, _, _, lt⟩
+    · obtain ⟨_, _, at₀⟩ := began.entry turns initial hi
+      obtain rfl := Option.some.inj (lookup.symm.trans at₀.fn)
+      exact (Option.some_ne_none _ (at₀.body.symm.trans body)).elim
+    · exact CallProof.Began.same turns begins (Nat.lt_of_lt_of_le lt hi) began hi last (Nat.le_refl _)
+    · exact CallProof.Began.same turns begins (Nat.lt_of_lt_of_le lt hi) began hi last (Nat.le_refl _)
+  subst fn'
+  cases point with
+  | node hf hb _ _ =>
+    obtain rfl := Option.some.inj (lookup.symm.trans hf)
+    rw [body] at hb
+    cases hb
+  | ended last => exact (Option.some_ne_none _ (last.symm.trans noEnd)).elim
+  | supplied _ _ _ marked =>
+    have marked : (R.layout src).supplied k.point = some fn := marked
+    exact h.placed.supplied _ (by rw [marked]; rfl)
 
 end Kernel.DescribeProof.EntryRows

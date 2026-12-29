@@ -806,6 +806,16 @@ private theorem dest_kept {src : StepSource} (reach : Reaches c env (Machine.sta
       rw [Lineage.foundId hz, e] at res
       exact absurd (res _ j (List.prefix_refl _)) (Nat.not_lt.mpr le)
 
+/-- Once a child has a result destination, that destination is fixed
+throughout the remaining execution. -/
+theorem dest_across {i : StrandId} {d : Place} (reach : Reaches c env (Machine.start c) m)
+    (path : Reaches c env m m') (first : dest m i = some d) : dest m' i = some d := by
+  induction path with
+  | refl => exact first
+  | step _ _ _ _ step _ ih =>
+    obtain ⟨z, hz, target⟩ := Option.bind_eq_some_iff.1 first
+    exact ih (reach.tail step) ((dest_kept reach step hz).trans target)
+
 /-- Every strand of a reached machine has the contexts its frames' points
 owe. -/
 theorem all (rows : w.Kept c G) (settle : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) :
