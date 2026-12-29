@@ -162,6 +162,15 @@ then to a part of `p` that starts at the round's number and one. -/
 def deeper : Source :=
   nestedRebinding [] (over "r" "set r^[i] = i;" ++ ["    let n = k + 1_u64;", "    set r = &p^[n..5_u64];"])
 
+/-- The guard reads the captured length. It and the computation of n
+can overlap, and the element loop remains permitted inside the guard. -/
+def deeperLoop : SourceSite :=
+  let guardPos := [4, 0, 0, 0, 0]
+  { loop (guardPos ++ [0, 0]) with outer := [.statement guardPos guardPos] }
+
+#guard (sitesOf params deeper).contains ((run [4, 0, 0, 0, 0] 2).holding deeperLoop)
+#guard sitePermitted params deeper (loop [4, 0, 0, 0, 0, 0, 0])
+
 /-- `q`, declared before both loops, keeps what `r` led to in the round before,
 in the last round of the inner loop too. -/
 def kept : Source :=
@@ -193,11 +202,11 @@ def cases : List Case := [
     site := loop [4, 0, 2, 0, 0], name := "q", array := ("a", [0]), slots := [0, 1, 2, 3], numbers := [[some 0, some 4]] },
   { what := "the second round's", source := alias, site := loop [4, 0, 2, 0, 0], turn := 1, name := "q",
     array := ("a", [0]), slots := [1, 2, 3, 4], numbers := [[some 0, some 6]] },
-  { what := "the first round of two loops that rebind a reference", source := deeper, site := loop [4, 0, 0, 0, 0, 0, 0],
+  { what := "the first round of two loops that rebind a reference", source := deeper, site := deeperLoop,
     name := "r", array := ("a", [0]), slots := [0, 1, 2, 3], numbers := [[some 0, some 4]] },
-  { what := "the inner loop's second round", source := deeper, site := loop [4, 0, 0, 0, 0, 0, 0], turn := 1,
+  { what := "the inner loop's second round", source := deeper, site := deeperLoop, turn := 1,
     name := "r", array := ("a", [0]), slots := [1, 2, 3, 4], numbers := [[some 0, some 6]] },
-  { what := "the outer loop's second round", source := deeper, site := loop [4, 0, 0, 0, 0, 0, 0], turn := 2,
+  { what := "the outer loop's second round", source := deeper, site := deeperLoop, turn := 2,
     name := "r", array := ("a", [0]), slots := [2, 3, 4], numbers := [[some 0, some 6]] },
   { what := "a copy of the inner loop's target in the outer loop's second round, the inner header reached since",
     source := kept, site := loop [5, 0, 0, 0, 0, 0, 0], turn := 2, name := "q", array := ("a", [0]),

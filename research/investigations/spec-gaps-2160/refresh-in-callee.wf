@@ -1,0 +1,25 @@
+fn add(p: &u64, v: u64) -> result: unit writes(p) {
+  set p^ = p^ +wrap v;
+  return unit;
+}
+
+fn step(p: &u64, v: u64) -> result: unit writes(p) {
+  let t = p^;
+  if v == 1_u64 {
+    add(p: p, v: v);
+    set t = p^;
+  }
+  set p^ = t +wrap 1_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let s = 10_u64;
+  for (i in 0_u64..4_u64) {
+    step(p: &s, v: i);
+  }
+  if s != 15_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
