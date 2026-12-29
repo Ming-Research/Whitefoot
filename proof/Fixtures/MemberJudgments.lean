@@ -210,6 +210,52 @@ theorem constantProduct :
       judgeOp17 (Inventory.of []) [] (fun _ => .unproved) false occ = .accept :=
   ⟨rfl, rfl⟩
 
+/-- The slice query is made after its own prefix. Its length is taken
+from the reference in that interpretation. -/
+theorem sliceEndpoints {x len ref lo hi : String} {mode : RangeMode}
+    {ty : (siteStateSetting src).Ty} {extent : Term}
+    (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
+    (edge : (p, some st, before ++ .slice x len ref mode lo hi ty extent :: after) ∈
+      c.transfers (siteDerivationFor src c))
+    (laws : StateLaws (siteStateSetting src))
+    (lengths : ∀ (n : Nat) (k : Int) (t : (siteStateSetting src).Ty),
+      (siteStateSetting src).typed (.int 64 false k) t = true → (n : Int) ≤ k →
+        typedHeld (siteStateSetting src) (.owned (.int 64 false n)) ((siteStateSetting src).int 64 false) = true)
+    {a : ArrivalAt (siteStateSetting src)} {v : SValuation} {l h : Int} {es : List Place}
+    (wf : (st.applyAll before).WellFormed = true) (cover : CoversUnder _ (st.applyAll before) a v)
+    (fold : StoresFold a)
+    (lower : OperandHolds _ (st.applyAll before) v lo (.owned (.int 64 false l)))
+    (upper : OperandHolds _ (st.applyAll before) v hi (.owned (.int 64 false h)))
+    (starts : (st.applyAll before).startsInRun (.through ref) = true)
+    (elements : runElements (st.applyAll before) (evalAll _ v (st.applyAll before)) (.through ref) = some es) :
+    l ≤ h ∧ h ≤ es.length := by
+  obtain ⟨order, bound⟩ := DescribeProof.range_judged laws (ObligationProblem.derives_sound laws)
+    lengths wf cover fold (checkedSlice ok here edge) lower upper
+  exact ⟨order, bound ref es rfl starts elements⟩
+
+/-- The obligation can observe a parameter that the effect row omits.
+The logical argument frame must still supply its selected source. -/
+theorem contractObservation {info : CallInfo (siteStateSetting src)}
+    (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
+    (call : (p, before, info) ∈ c.owedCalls)
+    (lookup : (statesOf c (siteDerivationFor src c)).lookup p = some st)
+    (laws : StateLaws (siteStateSetting src)) {a : ArrivalAt (siteStateSetting src)} {v : SValuation}
+    (wf : (st.applyAll before).WellFormed = true) (cover : CoversUnder _ (st.applyAll before) a v)
+    (fold : StoresFold a) (passed : ∀ x ∈ info.contract.params, ∀ y, info.passed x = some y →
+      ∃ h, OperandHolds _ (st.applyAll before) v y h) (root : String → Root) :
+    let s := st.applyAll before
+    let (view, args) := callArgView s info
+    ∃ bs, OperandView s view bs ∧ ∀ o ∈ info.owed args,
+      let fr := viewFrame (siteStateSetting src) s view v a root bs
+      frameReads (siteStateSetting src) fr o.rootReads = true →
+      FrameSources _ view (viewValuation s view v) fr o.readUses →
+      ObligationHolds (siteStateSetting src).toRelSetting fr o := by
+  obtain ⟨bs, view, _, obligations⟩ := SoloMember.requirements ok here call lookup laws wf cover fold passed root
+  refine ⟨bs, view, ?_⟩
+  intro o ho fr reads sources
+  exact obligations o ho (List.all_eq_true.mp reads) (fun u hu => (sources.2 u hu).1)
+    (fun u hu => (sources.2 u hu).2)
+
 end Probe.MemberJudgments
 
 #print axioms Kernel.MemberCtx.branches
