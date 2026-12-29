@@ -28,16 +28,15 @@ open Kernel
 
 /-- A length read after replacing the whole window uses the new
 descriptor, including at a cut after other disjoint writes. -/
-example {r : StrandReach} {start row next rest : Row SourcePt} {initial s t u : Store}
+example {r : StrandReach} {start next rest : Row SourcePt} {p : Place} {initial s t u : Store}
     {pre added events : List RowEvent} {a : Access} {w : Owned}
-    (before : RowPrefix r start initial row s pre)
-    (edit : RowAdvance r row s a added next t)
-    (put : s.put a.place (some (.owned w)) = some t)
+    (before : RowPrefix r start initial (.write p (.owned w) next) s pre)
+    (edit : RowAdvance r (.write p (.owned w) next) s a added next t)
     (later : RowPrefix r start initial rest u events)
     (lt : (RowEvent.accesses pre).length < (RowEvent.accesses events).length)
     (apart : ∀ b ∈ (RowEvent.accesses events).drop ((RowEvent.accesses pre).length + 1),
       b.writes = true → b.place.overlaps ⟨a.place.root, a.place.path ++ [0]⟩ = false) :
     u.get? ⟨a.place.root, a.place.path ++ [0]⟩ = (w.at? [0]).map Held.owned :=
-  MemberEntry.afterPut before edit put later lt [0] apart
+  MemberEntry.afterWrite before edit later lt [0] apart
 
 end Probe.MemberFirstRow
