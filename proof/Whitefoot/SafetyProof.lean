@@ -5,4 +5,3 @@ import Whitefoot.SafetyProof.States
 import Whitefoot.SafetyProof.Calls
 import Whitefoot.SafetyProof.Ownership
 import Whitefoot.SafetyProof.Rows
-import Whitefoot.SafetyProof.Assembly

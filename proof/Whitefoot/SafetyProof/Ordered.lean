@@ -3,6 +3,8 @@ import Whitefoot.SafetyProof.CallPrefix
 import Whitefoot.SafetyProof.Composition
 import Whitefoot.OwnProofs.MemberConclusions
 import Whitefoot.MemberSteps
+import Whitefoot.DescribeProof.Prefix
+import Whitefoot.DescribeProof.StartsPrecede
 
 /-! # The ordered part of the safety construction
 
@@ -179,7 +181,26 @@ theorem MemberTurn.answers {i : Input R} {d : Reading R} {ms n} (h : i.MemberTur
       rwa [cells] at holds
     | _ => cases ap
 
+def Plain (m : Event) (xs : Path) : Prop :=
+  ∀ u ∈ m :: xs, u.CallsOnly (R.code i.src)
+
+/-- Each local producer describes only this arrival. For a member, the
+source and the actual history have the same suffix, with renamed roots. -/
+structure MemberArrival (m : Event) (xs : Path) : Prop where
+  launch : ∀ s f, Ready (m.asStatements (R.code i.src)) s f → R.InSource i.src f.point →
+    Reader.StepFrom m xs s (R.code i.src).launchesRun →
+    R.StrandDescribed i.src (m.asStatements (R.code i.src)) (xs.map (Machine.asStatements (R.code i.src))) s f
+  loop : ∀ s f, Ready (m.asStatements (R.code i.src)) s f → R.InSource i.src f.point →
+    Reader.StepFrom m xs s (R.code i.src).loopStep →
+    R.StrandDescribed i.src (m.asStatements (R.code i.src)) (xs.map (Machine.asStatements (R.code i.src))) s f
+  inner : ∀ s f, Ready (m.asStatements (R.code i.src)) s f → R.InSource i.src f.point →
+    ¬ Reader.StepFrom m xs s (R.code i.src).launchesRun → ¬ Reader.StepFrom m xs s (R.code i.src).loopStep →
+    R.StrandDescribed i.src (m.asStatements (R.code i.src)) (xs.map (Machine.asStatements (R.code i.src))) s f
+  objects : R.ObjectStatesHold i.src i.env i.start (m :: xs)
+
 structure Done (m : Event) (xs : Path) : Prop where
+  viewed : R.DescribedAsSource i.src i.env i.start (m :: xs)
+  plain : i.Plain m xs → R.Described i.src i.env i.start (m :: xs) ∧ CallsTake R i.src i.env i.start m xs
   live : m.statementsLive
   describes : i.Description m xs
   covered : i.Coverage m xs
@@ -198,10 +219,19 @@ abbrev Simulation (m : Event) :=
 structure Local : Prop where
   laws : StateLaws (R.setting i.src)
   sound : DerivesSound (R.setting i.src) (R.derives i.src)
-  ordered : SymCode.Ordered (R.symbolic i.src)
+  reads : R.Reads i.src
+  validity : ReadsTrace (R.setting i.src) (R.history i.src)
+  types : TypesMatch (R.stateParams i.src) (R.cells i.src) (R.ownType i.src)
   simulate : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d m → i.Simulation d m
-  describe : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d m →
-    m.statementsLive → HandlesCountedIn m → Ordered m → i.Description m xs
+  incoming : ∀ m xs, i.Past d m → m.statementsLive → HandlesCountedIn m → Ordered m →
+    i.Plain m xs → DescribedSoFar (R := R) i.src i.env i.start i.base.entry.2.formed m xs →
+    DescribeProof.LocalAt R i.src i.env i.start i.base.entry.2.formed m xs
+  outgoing : ∀ m xs, Execution i.code i.env (m :: xs) → NoneTaken m → i.Past d m → i.Plain m xs →
+    R.Described i.src i.env i.start (m :: xs) → i.Coverage m xs → i.Answers d m → i.Rows d m →
+    CallsTake R i.src i.env i.start m xs
+  viewed : ∀ m xs, i.Past d m → m.statementsLive → HandlesCountedIn m → Ordered m →
+    ViewedSoFar (R := R) i.src i.env i.start i.base.entry.2.formed m xs →
+    i.SelectedReads m xs → i.MemberArrival m xs
   arrival : ∀ ms n, RunTo i.code i.env ms n → NoneTaken (ms n) → i.OwnReads (ms n) →
     i.Past d (ms n) → (ms n).statementsLive → Ordered (ms n) →
     i.Coverage (ms n) (prior ms n) → i.Arriving d ms n
@@ -215,7 +245,11 @@ structure Local : Prop where
 
 variable {i d}
 
-theorem Local.rules (h : i.Local d) (basis : i.Basis d) (covered : StepStaysCovered) :
+theorem Local.ordered (h : i.Local d) : SymCode.Ordered (R.symbolic i.src) :=
+  DescribeProof.Formed.ordered R i.src i.accepts h.reads
+
+theorem Local.rules (h : i.Local d) (basis : i.Basis d) (covered : StepStaysCovered)
+    (formed : SitesFormed (R.code i.src)) :
     OrderedRules i.code i.env (R.judges i.src) (i.view d) (i.Done d) := by
   letI := R.bodyTypes i.src
   refine ⟨fun m xs ex none past => (h.simulate m xs ex none past).counted, ?_, h.launch⟩
@@ -223,7 +257,48 @@ theorem Local.rules (h : i.Local d) (basis : i.Basis d) (covered : StepStaysCove
   obtain ⟨S, V, law, checks, cells, known⟩ := h.simulate m xs ex none past
   have live := (SequentialArrivals.Reading.Stands.along law known law.history
     (.initial law checks cells) (.refl m)).live
-  have desc := h.describe m xs ex none past live count order
+  have earlier := DescribeProof.earlier_history (X := i.Done d) ex
+    (fun u v src reach edge path ys run => (past u v src reach edge path ys run).1)
+  have before : ∀ ms, ms <:+ xs → R.DescribedAsSource i.src i.env i.start ms := by
+    intro ms sub
+    cases ms with
+    | nil => exact True.intro
+    | cons u ys => exact (earlier u ys sub).viewed
+  have plain : i.Plain m xs → R.Described i.src i.env i.start (m :: xs) := by
+    intro calls
+    have prev (u ys) (sub : u :: ys <:+ xs) := (earlier u ys sub).plain
+      (fun z mem => calls z (List.mem_cons_of_mem _ (sub.subset mem)))
+    have so : DescribedSoFar (R := R) i.src i.env i.start i.base.entry.2.formed m xs := by
+      refine ⟨ex, none, fun n mem => (calls n mem).orLaunch, ?_⟩
+      intro ms sub
+      cases ms with
+      | nil => exact True.intro
+      | cons u ys => exact (prev u ys sub).1
+    have known := DescribeProof.codeKnown_of_static covered acceptedCodeFormed startedCallsPrecede
+      i.accepts h.reads h.laws h.sound
+    have facts : DescribeProof.ProgramFacts R i.src := ⟨known, i.accepts, h.reads, h.validity, h.types, formed⟩
+    exact DescribeProof.prefix_description facts so (fun u ys sub => (prev u ys sub).2)
+      (h.incoming m xs past live count order calls so) _ (List.suffix_refl _)
+  have viewed : R.DescribedAsSource i.src i.env i.start (m :: xs) := by
+    by_cases calls : i.Plain m xs
+    · exact DescribeProof.asSource_calls calls (plain calls)
+    have outside : ∃ n ∈ m :: xs, ¬ n.CallsOnly (R.code i.src) := by
+      simpa only [Plain, Classical.not_forall, Classical.not_imp, exists_prop] using calls
+    have part := h.viewed m xs past live count order ⟨ex, none, outside, before⟩ (i.selectedReads m xs)
+    refine ⟨?_, part.objects⟩
+    intro s f ready source
+    by_cases launch : Reader.StepFrom m xs s (R.code i.src).launchesRun
+    · exact part.launch s f ready source launch
+    by_cases loop : Reader.StepFrom m xs s (R.code i.src).loopStep
+    · exact part.loop s f ready source loop
+    exact part.inner s f ready source launch loop
+  have desc : i.Description m xs := by
+    apply DescribeProof.arrivals_described (R := R) (src := i.src) (start := i.start)
+      (received := i.base.entry.2.formed) ex
+    intro ms sub
+    rcases List.suffix_cons_iff.mp sub with rfl | shorter
+    · exact viewed
+    · exact before ms shorter
   have cov : i.Coverage m xs :=
     describedRunsCovered (R.setting i.src) (R.symbolic i.src) (R.derives i.src) (R.history i.src)
       (R.symbolic i.src).joinOf (R.symbolic i.src).preds (R.symbolic i.src).opens referentBinding SPt.of
@@ -260,7 +335,9 @@ theorem Local.rules (h : i.Local d) (basis : i.Basis d) (covered : StepStaysCove
     obtain ⟨ms, run, last, history⟩ := indexed ex
     subst m
     exact (members own ms _ run rfl history).answers basis run none
-  exact ⟨live, desc, cov, answers, h.row m xs ex none past live order cov answers, members, turns⟩
+  have rows := h.row m xs ex none past live order cov answers
+  exact ⟨viewed, fun calls => ⟨plain calls, h.outgoing m xs ex none past calls (plain calls) cov answers rows⟩,
+    live, desc, cov, answers, rows, members, turns⟩
 
 /-- Projection for #2327. The next step may take the first permission. -/
 theorem Local.reached (h : i.Local d) (basis : i.Basis d) (covered : StepStaysCovered)
@@ -269,7 +346,7 @@ theorem Local.reached (h : i.Local d) (basis : i.Basis d) (covered : StepStaysCo
     Histories i.code i.env (i.Done d) m ∧ Finished i.code i.env (R.judges i.src) (i.view d) m := by
   obtain ⟨xs, ex⟩ := execution_of_reaches reach
   have get := fun ys (run : Execution i.code i.env (m :: ys)) =>
-    orderedHistory sites (h.rules basis covered) run none
+    orderedHistory sites (h.rules basis covered sites.formed) run none
   exact ⟨fun ys run => (get ys run).1, (get xs ex).2⟩
 
 end Input

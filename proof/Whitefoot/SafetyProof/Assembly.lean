@@ -208,7 +208,7 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d)
     (f : i.Formation d) (a : i.Effects d) (b : i.Members d) (t : i.Stops d) (r : i.RowInputs d) :
     ChapterPremises d.witness i.src i.env i.start i.base.entry.2.formed := by
   letI := R.bodyTypes i.src
-  have rules := h.rules s.basis covered
+  have rules := h.rules s.basis covered s.sites
   have ordered := fun m xs (run : Execution i.code i.env (m :: xs)) (none : NoneTaken m) =>
     (orderedHistory (s.siteInputs.orderedSites s.grounds) rules run none).1
   have all (m : Event) (reach : Reaches i.code i.env (Machine.start i.code) m) :

@@ -3,7 +3,7 @@ import Fixtures.LoweringWalks
 import Fixtures.OwnershipAtomicRealizes
 import Whitefoot.OwnProofs.MemberRows
 import Whitefoot.WalkTests
-import Whitefoot.SafetyProof
+import Whitefoot.SafetyProof.Assembly
 
 /-!
 # Parallel groups whose members run in order realize their programs
