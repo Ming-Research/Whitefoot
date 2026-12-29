@@ -92,7 +92,7 @@ theorem Physical.edit {pre post : List (Act (R.setting src))} {next : State (R.s
   have off := edit.support_off row h hg listed name S site types parents rooted cover formal version cap
   rw [← values j site, ownedAt_eq, ownedAt_eq, get?_put_apart edit.put off]
 
-private theorem physical_change {pre post : List (Act (R.setting src))} {act : Act (R.setting src)}
+theorem physical_change {pre post : List (Act (R.setting src))} {act : Act (R.setting src)}
     (h : DescribePremises w permits src env start received) (row : FnRow R w src g body)
     (hg : g ∈ (R.source src).fns) (name : p.fn = g.name)
     (listed : (p, some st, pre ++ act :: post) ∈ (R.symbolic src).transfers (R.derives src))
