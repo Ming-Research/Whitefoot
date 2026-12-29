@@ -16,14 +16,12 @@ def TypedName (s : State σ) (v : SValuation) (x : String) : Prop :=
 
 /-- A name used as a constant cannot become a node. A name already resolved
 to a node still resolves to that node, even if the facts have changed. -/
-theorem MeasuresTyped.inherited (typed : MeasuresTyped σ s v) (hs : WF s) (ht : WF t)
+theorem TypedName.inherited (hs : WF s) (ht : WF t)
     (nodes : ∀ n ∈ s.nodes, n ∈ t.nodes) (kept : KeepsInputs s v w)
-    {p : String × String} (hp : PlainlyRead s p) : TypedName t w p.1 := by
+    {r : Rel} (reads : s.readsValues (.rel r) = true) {p : String × String}
+    (hm : p ∈ r.valueMeasures) (typed : TypedName s v p.1) : TypedName t w p.1 := by
   intro n hn name c hc
   have old : n ∈ s.nodes := by
-    obtain ⟨f, hf, _, r, hr, hm⟩ := hp
-    have reads := (hs.facts f hf).reads
-    rw [hr] at reads
     have mem : p.1 ∈ r.names := mem_rel_names.mpr ⟨_, valueMeasures_mem hm, rfl⟩
     have valid := List.all_eq_true.mp reads p.1 mem
     rw [Bool.or_eq_true] at valid
@@ -38,7 +36,15 @@ theorem MeasuresTyped.inherited (typed : MeasuresTyped σ s v) (hs : WF s) (ht :
       rw [Bool.and_eq_true, none] at hk
       cases hk.1
   rw [content_sub w hs.wellFormed ht.wellFormed nodes n old, ← kept n old] at hc
-  exact typed p hp n old name c hc
+  exact typed n old name c hc
+
+theorem MeasuresTyped.inherited (typed : MeasuresTyped σ s v) (hs : WF s) (ht : WF t)
+    (nodes : ∀ n ∈ s.nodes, n ∈ t.nodes) (kept : KeepsInputs s v w)
+    {p : String × String} (hp : PlainlyRead s p) : TypedName t w p.1 := by
+  obtain ⟨f, hf, plain, r, hr, hm⟩ := hp
+  have reads := (hs.facts f hf).reads
+  rw [hr] at reads
+  exact TypedName.inherited hs ht nodes kept (r := r) reads hm (typed p ⟨f,hf,plain,r,hr,hm⟩)
 
 /-- A new fact can be the first use of an old name. Classify the occurrence
 by its relation, independently of whether its node was allocated here. -/
