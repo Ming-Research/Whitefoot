@@ -25,6 +25,29 @@ def entryTargets (src : SourceProgram) : Option (List String) := do
 #guard (entryTargets supplies).any fun ns =>
   ns.length == 5 && ns.eraseDups.length == 5 && ns.all fun n => (suppliedIn supplies).any (·.1 == n)
 
+/-- The four library calls enter distinct definitions. The host call
+names a declaration but enters no point of the program. -/
+def callEntries : Bool := Id.run do
+  let b := builtOf given supplies
+  let o := outerOf b
+  let prm := rowInputs b o (selectedOf b)
+  let I := chapterInput b o prm
+  let sp := stateParams b o prm I
+  let owed := (srcCode prm sp b.source).owedCalls.map fun (_, _, info) => info.callee
+  let l := pointLayout b o (fun _ => some 7)
+  let some main := l.entry "main" | return false
+  let targets := o.calls.filterMap fun c => prm.target c.caller c.offset
+  let entries := targets.filterMap fun t => l.entry t.name
+  return l.site main == some ("main", 7) && (l.supplied main).isNone &&
+    targets.length == 5 && entries.eraseDups.length == 4 && targets.all fun t =>
+      owed.contains t.name &&
+      (declarationOf? b o I.chapterSetting some t.name).any (fun (sig, _, _) => sig.fn == t.name) &&
+      match t.kind with
+      | .host .. => (l.entry t.name).isNone
+      | .supplied p => l.entry t.name == some p && l.supplied p == some t.name && (l.site p).isNone
+
+#guard callEntries
+
 /-- The constructor is identified by instance, the window row by spelling.
 The first two calls construct empty windows with capacity four. The next
 two append at their respective element types. A front insertion needs a
