@@ -191,7 +191,8 @@ theorem first_offset (prm : RowParams) (k : Nat) : AtToken prm source (point 0) 
   rcases placed with ⟨s, rowed, callAt⟩ | ⟨_, _, _, stage, _⟩
   · rcases rowed with ⟨_, _, rfl⟩ | ⟨phase, _⟩
     · have eq : e = .node "expr" [invocation 10] := by
-        exact rowCall_same (fun h => absurd (show "expr_stmt" = "let_stmt" from h) (by decide))
+        exact rowCall_same (s := .node "expr_stmt" [invocation 10])
+          (fun h => absurd (show "expr_stmt" = "let_stmt" from h) (by decide))
           callAt (.alone rfl rfl)
       subst e
       have ident : [invocation 10] = [Tree.node "call" ck] := kids
