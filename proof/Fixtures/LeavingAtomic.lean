@@ -411,7 +411,7 @@ private def savedFailureInterval (t : Tried) : Option (List String) := do
     problem (intervening.all (!touches ·) && interval.all (fun (m, n) =>
       m.store.acts.contains fr.act && n.store.acts.contains fr.act)) "the interval touched the result or ended its activation" ++
     problem (sink.store.get? q == some failure && (stepEvents sink returned).any touches &&
-      returned.store.get? (st.reached dest) == some failure && final.ended.bind Fixture.statusOf == some 0)
+      returned.store.get? (st.reached dest) == some failure && final.ended.bind Fixture.resultStatus == some 0)
       "the sink did not take the saved failure and deliver it to the caller"
 
 #eval expectNone "a saved failure is untouched while its child runs and its releases finish" <|
