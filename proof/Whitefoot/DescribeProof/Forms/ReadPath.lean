@@ -242,7 +242,7 @@ theorem read_path_full {sig : EntrySig σ} (entry : sp.entry f = some sig)
           · change (representatives rs (rs.filter (·.key == a.key)) |>.map (readInput rs))[n]? = some input at slot
             rw [group] at slot
             exact slot
-          · rw [group]
+          · rfl
           · simp [log, events, lookup, idx]
 
 theorem read_path {sig : EntrySig σ} (entry : sp.entry f = some sig)
