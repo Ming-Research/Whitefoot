@@ -58,9 +58,10 @@ open LaunchRange
 
 def held (l : LocalScope) (st : State σ) (c : RangeClause) (vals : List Term) : Option Stated := do
   let g ← l.selected st c.name
-  guard (factPresent st g)
-  let actual ← savedFact σ g
-  (NamedFact.range actual).instanceAt? vals
+  if factPresent st g then
+    let actual ← savedFact σ g
+    (NamedFact.range actual).instanceAt? vals
+  else none
 
 /-- Keep the type lookup and its held instances from the enclosing reader. -/
 def setting (l : LocalScope) {derive : State σ → Obligation → Bool}
@@ -84,10 +85,8 @@ theorem held_sound {l : LocalScope} {st : State σ} {f : RelFrame σ.toRelSettin
   unfold held at got
   obtain ⟨g, hg, got⟩ := Option.bind_eq_some_iff.mp got
   obtain ⟨reads, shape, form⟩ := inputs g hg
-  cases hp : factPresent st g with
-  | false => simp [hp] at got
-  | true =>
-    simp only [hp, guard_true, pure_bind] at got
+  split at got
+  · rename_i hp
     obtain ⟨actual, ha, got⟩ := Option.bind_eq_some_iff.mp got
     obtain ⟨⟨ctx, formed⟩, distinct, values⟩ := form actual ha
     have holds := saved_holds laws wf hw hp reads shape ha
@@ -98,6 +97,7 @@ theorem held_sound {l : LocalScope} {st : State σ} {f : RelFrame σ.toRelSettin
       cases got
       exact formedRangeInstanceSound _ f ctx .localInvariant actual vals
         (by decide) formed ints distinct (eq_of_beq count) values holds
+  · cases got
     · cases got
 
 end LocalScope
