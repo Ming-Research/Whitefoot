@@ -508,18 +508,18 @@ an overlapped run's start of its members [WAIT-2], the value for the starter;
 and in the entry's first activation, the value at the body's entry node.
 Where the body assigns a value parameter that a position names, the reading
 names the assigned value apart. -/
-def CoverPositionsKeptAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
-    (r : Realization T P) (n : Machine P) : Prop :=
+def CoverPositionsFrom [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) (n : Machine P) (earlier : Machine P → Machine P → Prop) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T),
     RunningFrame c env n s st fr → AtNode prog r fr.point fn i f b →
     (∀ m₀ s₀ st₀ g m₁ gn k gf gb site ch w cv q x ts l us, BeginsAt c env m₀ s₀ st₀ g m₁ fr.act →
-      Reaches c env m₁ n → AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
+      earlier m₀ m₁ → AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
       site.callee = fn → PassedPaths r m₀ g gn k f.boundary site.args m₁ fr.act ch →
       ComparedAs f.boundary site.args ch w cv q → cv.root = .refParam x →
       (r.states fn i).resolve cv = some (.path ⟨.refParam x, ts⟩) →
       (r.states gn k).resolve (ch x) = some l → (r.states gn k).resolve q = some (l.extend us) →
       SamePositions (r.val n fr) (r.val m₀ g) ts us) ∧
-    (∀ m₀ s₀ st₀ g m₁ k w cv x ts us, BeginsAt c env m₀ s₀ st₀ g m₁ fr.act → Reaches c env m₁ n →
+    (∀ m₀ s₀ st₀ g m₁ k w cv x ts us, BeginsAt c env m₀ s₀ st₀ g m₁ fr.act → earlier m₀ m₁ →
       AtNode prog r g.point fn k f b → (b.node k).callSite? = none → (w, cv) ∈ comparedCovers f.boundary →
       (r.states fn i).resolve cv = some (.path ⟨.refParam x, ts⟩) →
       (r.states fn k).resolve cv = some (.path ⟨.refParam x, us⟩) →
@@ -528,6 +528,10 @@ def CoverPositionsKeptAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P
       (r.states fn i).resolve cv = some (.path ⟨.refParam x, ts⟩) →
       (r.states fn b.entry).resolve cv = some (.path ⟨.refParam x, us⟩) →
       SamePositions (r.val n fr) (r.val (Machine.start c) (startFrame c)) ts us)
+
+def CoverPositionsKeptAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) (n : Machine P) : Prop :=
+  CoverPositionsFrom c env prog r n (fun _ m₁ => Reaches c env m₁ n)
 
 /-- Whether the covers' parameters refer, in activation `act` of store
 `later`, to what they did in activation `first` of store `before`, and what
