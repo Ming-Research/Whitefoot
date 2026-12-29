@@ -17,6 +17,58 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
   {rd : ActReads σ} {rootTy : String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty}
   {st : State σ} {ty : σ.Ty} {prior : SValuation → Prop} {ex : SymExit}
 
+private theorem propagation_parent : ∀ p ∈ grammar,
+    "propagate_let_rhs" ∈ DeliveryProof.refsE p.rhs → p.name = "let_stmt" := by decide +kernel
+
+private theorem propagation_kind {t rhs : Tree} (derived : Derived t)
+    (found : t.kids.find? (·.prod == "propagate_let_rhs") = some rhs) : t.prod = "let_stmt" := by
+  cases t with
+  | leaf _ => cases found
+  | node p ks =>
+    obtain ⟨pr, hp, shape⟩ := derived
+    obtain ⟨mem, name⟩ := DeliveryProof.production_mem hp
+    obtain ⟨_, rfl⟩ := node_of (found_prod found) (by decide)
+    exact name.symm.trans (propagation_parent pr mem (DeliveryProof.kid_ref shape (List.mem_of_find?_eq_some found)))
+
+/-- Recover the kind of the statement before a partial move. The grammar
+allows just one right hand side, so neither a tuple call nor a value test
+can take precedence over this propagation. -/
+theorem exit_kinds (derived : Derived s0.stmt) (back : Back s0 m s)
+    (record : statementExit prm sp src f pt.pos s = some ex) :
+    s.prod = "return_stmt" ∨
+      (s.prod = "let_stmt" ∧ (testKind? s).getD s.prod = "let_stmt" ∧
+        (∃ e, propagated? s = some e) ∧ ∀ c, s.kids.find? (·.prod == "call") ≠ some c) := by
+  by_cases ret : s.prod = "return_stmt"
+  · exact .inl ret
+  cases prop : propagated? s with
+  | none => simp [statementExit, ret, prop] at record
+  | some e =>
+    obtain ⟨rhs, found, _⟩ := Option.bind_eq_some_iff.1 prop
+    have orig := back.find found
+    have kind := propagation_kind derived orig
+    have here := back.prod.trans kind
+    have alone : ∀ q, letParts.contains q = true → q ≠ "propagate_let_rhs" →
+        s.kids.find? (·.prod == q) = none := by
+      intro q part ne
+      have missing := let_alone derived kind (List.mem_of_find?_eq_some orig)
+        (by rw [found_prod orig]; decide) part (by rw [found_prod orig]; exact ne)
+      cases h : s.kids.find? (·.prod == q) with
+      | none => rfl
+      | some k => rw [back.find h] at missing; cases missing
+    have plain : valueForm? s = none := by
+      simp only [valueForm?, here, beq_self_eq_true, ↓reduceIte]
+      apply List.find?_eq_none.2
+      intro k hk
+      have left := List.find?_eq_none.1 (alone "value_if" (by decide) (by decide)) k hk
+      have right := List.find?_eq_none.1 (alone "value_match" (by decide) (by decide)) k hk
+      intro hit
+      exact (Bool.or_eq_true_iff.1 hit).elim left right
+    refine .inr ⟨here, ?_, ⟨e, rfl⟩, ?_⟩
+    · simp [testKind?, plain, here]
+    · intro c
+      rw [alone "call" (by decide) (by decide)]
+      simp
+
 theorem let_next (stands : stmtAt f.body pt.pos = some s0) (other : s.prod ≠ "return_stmt")
     {acts : List (Act σ)} {call : Option (SymCall σ)} :
     Deliveries st prior s ex ty (mkEdge f pt [] 0 (followingWith f.body pt.pos) acts call []) := by
@@ -105,14 +157,16 @@ theorem propagation_row (laws : StateLaws σ) (wf : WF st) (stands : stmtAt f.bo
       | (rename_i h; exact absurd h (by decide))
       | (rename_i h _; exact absurd h (by decide))
       | skip
-    split
-    · next es found =>
+    cases found : apart with
+    | some es =>
       simp only [apart] at found
       split at found
       · cases found
         repeat' first | exact deliveries_nil | exact let_next stands other | split
       · cases found
-    · split
+    | none =>
+      dsimp only
+      split
       · have none_ : s.kids.find? (·.prod == "call") = none := by
           cases h : s.kids.find? (·.prod == "call") with
           | some c => exact absurd h (alone_ c)
