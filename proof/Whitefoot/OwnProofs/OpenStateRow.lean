@@ -143,4 +143,113 @@ theorem unchanged (d : RowRun C P Ty) (o : ObjId)
   d.boundary_invariant (Q := fun u => u.root? (.state o) = d.m.store.root? (.state o)) rfl
     (fun x old => (RowOperands.advance_root x.advance _ (outside x)).trans old) d.finalBoundary
 
+/-- The result check of an end take relates its actual length write to
+the length its own read found. -/
+private theorem pop_length (d : RowRun C P Ty) {pre post : List (Ev Ty)} {p : RPlace Ty}
+    {dest : String} {s : Store} {prior : List RowEvent}
+    (events : d.node.evs = pre ++ .pop p dest :: post) (k : d.TakeAccesses pre p dest s prior)
+    (start : k.start = (d.captures pre).accesses +
+      (resolveAccesses d.widths d.context (d.captures pre).input p).length) :
+    (Written.value (heldPred (s.get? k.len.access.place)) : Written Ty).leaves
+      d.R.tc (k.shorten.after.get? k.shorten.access.place) = true := by
+  let input := (d.captures pre).input
+  let reads := resolveAccesses d.widths d.context input p
+  let locs := resolve input p
+  let n := (d.captures pre).accesses
+  let writes : List (SAccess Ty) :=
+    [wordRead locs p Layout.len, wordRead locs p Layout.head, wordRead locs p Layout.cap,
+      ⟨.consume, locs.map (·.extend [.part k.windowTy .last]), false, some (p.extend [.part k.windowTy .last]), none⟩,
+      ⟨.write, locs.map (·.extend [.measure Layout.len]), false, some (p.extend [.measure Layout.len]), none⟩,
+      ⟨.write, [bindingLoc dest], false, none, none⟩]
+  have type : d.context.body.placeTy d.context.tc p = some k.windowTy := k.type
+  have accesses : evAccesses d.widths d.context input (d.captures pre).index (.pop p dest) =
+      reads ++ writes := by
+    simp only [evAccesses, type, Option.map_some] <;> rfl
+  have len : n + (reads ++ writes).length - 6 = k.start := by
+    change k.start = n + reads.length at start
+    simp only [writes, List.length_append, List.length_cons, List.length_nil]
+    omega
+  have slot : n + (reads ++ writes).length - 3 = k.start + 3 := by
+    change k.start = n + reads.length at start
+    simp only [writes, List.length_append, List.length_cons, List.length_nil]
+    omega
+  have held := (d.event_writes events).2
+  change writesHeld d.R.tc d.snapshot (RowEvent.accesses d.events) n
+    (evAccesses d.widths d.context input (d.captures pre).index (.pop p dest)) _ = true at held
+  simp only [evWrites, accesses, len, slot] at held
+  rw [RowWrites.held_skip (RowOwners.noWrites_resolve _ _ _)] at held
+  change k.start = n + reads.length at start
+  rw [← start] at held
+  have result : (Written.value (heldPred (foundAt d.snapshot (RowEvent.accesses d.events) k.start)) :
+      Written Ty).leaves d.R.tc (leftAt d.snapshot (RowEvent.accesses d.events) (k.start + 4)) = true := by
+    change ((Written.value (heldPred (foundAt d.snapshot (RowEvent.accesses d.events) k.start)) :
+      Written Ty).leaves d.R.tc (leftAt d.snapshot (RowEvent.accesses d.events) (k.start + 4)) && _) = true at held
+    exact (Bool.and_eq_true_iff.mp held).1
+  simpa only [← k.shortenIndex, ← k.lenIndex, k.shorten.left, k.len.found, k.lenStore] using result
+
+/-- For a pop of a window inside an open state, the actual slot consumption
+and length write together preserve exact fit of the state. -/
+theorem pop_pair (d : RowRun C P Ty) {pre post : List (Ev Ty)} {p : RPlace Ty}
+    {dest : String} {s : Store} {prior : List RowEvent}
+    (events : d.node.evs = pre ++ .pop p dest :: post) (k : d.TakeAccesses pre p dest s prior)
+    (start : k.start = (d.captures pre).accesses +
+      (resolveAccesses d.widths d.context (d.captures pre).input p).length)
+    (lenPlace : k.len.access.place = k.window.below [Layout.len])
+    {o : ObjId} {t : Ty}
+    (above : (⟨.state o, []⟩ : Place).covers k.window = true)
+    (root : d.R.rootTy d.st.frames s (.state o) = some t)
+    (fit : holdsFitExcept d.R.tc s t ⟨.state o, []⟩ [] = true) :
+    holdsFitExcept d.R.tc k.shorten.after t ⟨.state o, []⟩ [] = true := by
+  obtain ⟨_, _, _, fresh, _⟩ := k.takeOperand (p.extend [.part k.windowTy .last]) rfl
+  rw [k.takeStore, k.takeRefs] at fresh
+  obtain ⟨last, selected, member⟩ := k.slot
+  obtain ⟨storage, n, h, c, desc, pos, slotPlace⟩ := RowShape.part_slot fresh k.resolves selected member
+  have law : LawfulCells d.R.tc := d.runs.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have address : RowEdit.addressTy d.R.tc s (d.R.rootTy d.st.frames s) ⟨.state o, []⟩ = some t := by
+    simp [RowEdit.addressTy, RowEdit.route, root]
+  have typed := (callsTyped_at d.runs.1.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole)
+    (d.mem_whole (show .pop p dest ∈ d.node.evs by rw [events]; simp))).1
+  simp only [evTyped, k.type, Bool.and_eq_true] at typed
+  have window := RowShape.part_window k.type typed.1
+  have word : ∃ b sg x, s.get? (k.window.below [Layout.len]) = some (.owned (.int b sg x)) := by
+    have present : (wordAt s k.window Layout.len).isSome = true := by
+      cases eq : wordAt s k.window Layout.len with
+      | none => simp [descriptor, eq] at desc
+      | some _ => rfl
+    unfold wordAt at present
+    split at present
+    · exact ⟨_, _, _, ‹_›⟩
+    · cases present
+  obtain ⟨b, sg, x, word⟩ := word
+  obtain ⟨v, own⟩ := EntriesTyped.get_owned_of_below (by simp) word
+  obtain ⟨m, shape⟩ := FitEdit.fit_down law fit address (RowEdit.storage_facts storage).1 above own
+  have take := (RowShape.advance_consume k.take.advance k.takeKind).1
+  rw [k.takeStore, slotPlace] at take
+  have index : (RowEvent.accesses k.take.prior).length + 1 = (RowEvent.accesses k.shorten.prior).length := by
+    rw [k.takeIndex, k.shortenIndex]
+  have middle : k.shorten.before = k.take.after := by
+    have snap := k.take.snapshot_after
+    rw [index] at snap
+    exact Option.some.inj ((k.shorten.path.storeBefore (point := d.f.point)).symm.trans snap)
+  have written := pop_length d events k start
+  rw [lenPlace, word, k.shortenPlace] at written
+  have left : k.shorten.after.get? (k.window.below [Layout.len]) =
+      some (.owned (.int b sg (x - 1))) := by
+    simpa [heldPred, Written.leaves] using written
+  have shorten : k.take.after.put (k.window.below [Layout.len]) (some (.owned (.int b sg (x - 1)))) =
+      some k.shorten.after := by
+    have step := RowShape.advance_write k.shorten.advance k.shortenKind (by rw [k.shortenPlace]; exact left)
+    rw [middle, k.shortenPlace] at step
+    rcases step with put | same
+    · exact put
+    · exfalso
+      have apart := FitEdit.word_apart
+        (ov_covers_refl (k.window.below [Layout.slots, (d.R.tc.subscript k.windowTy).slot h c (n - 1)]))
+        (show Layout.len ≠ Layout.slots by decide)
+      rw [same, StateProof.get?_put_apart take apart, word] at left
+      simp only [Option.some.injEq, Held.owned.injEq, Owned.int.injEq, true_and] at left
+      omega
+  exact (FitEdit.take_fit law take shorten word desc pos storage window ⟨m, v, own, shape⟩ fit address
+    (fun cover => FitEdit.same_of_cover cover (Nat.zero_le _))).1
+
 end Kernel.OpenStateRow

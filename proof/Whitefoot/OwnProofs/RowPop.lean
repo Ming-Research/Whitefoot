@@ -145,12 +145,17 @@ private theorem adjacent_store {x prev : RowAccess d.toRowRun}
   exact Option.some.inj ((x.path.storeBefore (point := d.f.point)).symm.trans after)
 
 /-- Accesses at one index of the row are one access. -/
-theorem matching_access {x z : RowAccess d.toRowRun}
+theorem matching_access_run {row : RowRun C P Ty} {x z : RowAccess row}
     (index : (RowEvent.accesses x.prior).length = (RowEvent.accesses z.prior).length) :
     x.before = z.before ∧ x.access = z.access := by
   have access := x.traceAccess
   rw [index] at access
-  exact ⟨(x.path.same_cut d.f.point z.path index).1, Option.some.inj (access.symm.trans z.traceAccess)⟩
+  exact ⟨(x.path.same_cut row.f.point z.path index).1, Option.some.inj (access.symm.trans z.traceAccess)⟩
+
+theorem matching_access {x z : RowAccess d.toRowRun}
+    (index : (RowEvent.accesses x.prior).length = (RowEvent.accesses z.prior).length) :
+    x.before = z.before ∧ x.access = z.access :=
+  matching_access_run index
 
 /-- An end take consumes a slot of its window. -/
 theorem take_below (k : d.toRowRun.TakeAccesses pre p dest s prior) :

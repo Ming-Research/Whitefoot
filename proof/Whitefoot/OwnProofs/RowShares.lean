@@ -413,7 +413,7 @@ private theorem pop_roots_run {d : RowRun C P Ty} {pre post : List (Ev Ty)} {p :
       ∀ n ∈ d.b.atomicBinders, x.access.place ≠ Place.binding d.f.act n := by
   obtain ⟨k⟩ := d.take_accesses pre p dest post events s prior boundary
   rcases k.accesses x sa atEvent nonread place with take | shorten
-  · obtain ⟨before, access⟩ := RowPop.matching_access (take.trans k.takeIndex.symm)
+  · obtain ⟨before, access⟩ := RowPop.matching_access_run (x := x) (z := k.take) (take.trans k.takeIndex.symm)
     obtain ⟨_, _, _, _, typed⟩ := k.takeOperand (p.extend [.part k.windowTy .last]) rfl
     obtain ⟨t, _, typed⟩ := RowEditClass.typed_address typed
       (by rw [k.takeKind]; decide) (by intro write; rw [k.takeKind] at write; cases write)
@@ -423,7 +423,7 @@ private theorem pop_roots_run {d : RowRun C P Ty} {pre post : List (Ev Ty)} {p :
     intro n hn eq
     exact typed_apart d typed ((congrArg Place.path eq).trans rfl) d.f (frame_mem d) d.b
       (frame_body d) n hn ((congrArg Place.root eq).trans rfl)
-  · obtain ⟨_, access⟩ := RowPop.matching_access (shorten.trans k.shortenIndex.symm)
+  · obtain ⟨_, access⟩ := RowPop.matching_access_run (x := x) (z := k.shorten) (shorten.trans k.shortenIndex.symm)
     have eq := (congrArg Access.place access).trans k.shortenPlace
     have nonempty : x.access.place.path ≠ [] := by rw [eq]; simp [Place.below]
     have nr : x.access.kind ≠ .read := by rw [access, k.shortenKind]; decide

@@ -528,10 +528,13 @@ structure RowRun.TakeAccesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPla
   shortenKind : shorten.access.kind = .write
   shortenPlace : shorten.access.place = window.below [Layout.len]
 
-theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
+/-- Locate the take's accesses at the exact offset used by its write checks. -/
+theorem RowRun.take_accesses_indexed (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
     (dest : String) (post : List (Ev Ty)) (events : d.node.evs = pre ++ .pop p dest :: post)
     (s : Store) (prior : List RowEvent) (boundary : d.boundary pre s prior) :
-    Nonempty (d.TakeAccesses pre p dest s prior) := by
+    ∃ k : d.TakeAccesses pre p dest s prior,
+      k.start = (d.captures pre).accesses + (resolveAccesses d.widths d.context (d.captures pre).input p).length ∧
+      k.len.access.place = k.window.below [Layout.len] := by
   obtain ⟨_, count, row, path, _⟩ := boundary
   let a := d.captures pre
   let addr := resolveAccesses d.widths d.context a.input p
@@ -701,10 +704,17 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
     exact measure_at resolved ⟨sel, before, mem⟩
   refine ⟨⟨n, l, k, u, w, by simpa only [Nat.add_zero] using lIndex,
     kIndex, uIndex, wIndex, atLength, lStore, lRefs, kStore, kRefs, edits, ?_, t, kFacts.2.2.2, wFacts.2.2.2, q, type,
-    resolved, ⟨last, lastSel, lastPlace⟩, takeKind, takeMark, updated, shortenKind, shortenPlace⟩⟩
+    resolved, ⟨last, lastSel, lastPlace⟩, takeKind, takeMark, updated, shortenKind, shortenPlace⟩, rfl, lPlace⟩
   exact ⟨t, q, last, l.access, h.access, c.access, k.access, w.access, u.access,
     type, resolved, lastSel, block, lPlace, measure_at resolved headHeld, measure_at resolved capHeld,
     takeKind, takeMark, lastPlace, updated, shortenKind, shortenPlace⟩
+
+theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
+    (dest : String) (post : List (Ev Ty)) (events : d.node.evs = pre ++ .pop p dest :: post)
+    (s : Store) (prior : List RowEvent) (boundary : d.boundary pre s prior) :
+    Nonempty (d.TakeAccesses pre p dest s prior) := by
+  obtain ⟨k, _, _⟩ := d.take_accesses_indexed pre p dest post events s prior boundary
+  exact ⟨k⟩
 
 private theorem take_agrees (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
     (dest : String) (post : List (Ev Ty)) (events : d.node.evs = pre ++ .pop p dest :: post)
