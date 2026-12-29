@@ -247,7 +247,6 @@ theorem own_step (reach : R.Reached m) (history : R.AgreedRun m) (found : m.stra
   cases due : st.pending with
   | nil => exact absurd ⟨live, st, found, running, due, mode, callers, frames⟩ waits
   | cons head tail =>
-    have origin := pendingHeadOrigin C P Ty R m s st head tail reach live found due
     cases head with
     | endOfLife o receiver =>
       obtain ⟨m₁, pend, ends, after⟩ := ConsumeKeeps.endOfLife_step_shape step found due
