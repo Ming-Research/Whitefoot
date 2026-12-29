@@ -50,16 +50,19 @@ theorem known_along (h : DescribePremises w permits src env start received) (hg 
     (KnownReferents.source_walks R src h.accepts h.reads h.laws) hg p st (pre ++ post) pre post listed name rfl
   exact ⟨wf, good.known⟩
 
-/-- Each written region of a state of the function is under an entry of the
-row checked at the function's entry. The type a state has for a referent is
-the one the declaration gives, since the source fixes it. -/
-theorem FnRow.selected (row : FnRow R w src g body) (h : DescribePremises w permits src env start received)
+/-- Read the entry declaration at the referent type of a transfer prefix. -/
+theorem listed_at_entry (h : DescribePremises w permits src env start received)
     (hg : g ∈ (R.source src).fns) {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
-    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name) :
-    RowsSelected (R.setting src) (st.applyAll pre) body.row := by
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name)
+    {i j : Nat} {fn : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy} {n : Nat} {o : OverlapAt R.BodyTy}
+    (node : w.nodeOf.node (entryOf g) = some (i, j)) (code : (R.bodies src)[i]? = some body)
+    (view : viewAt (R.functions src) (R.nodeStates src) w.views i j = some (fn, b, n, o))
+    {r ver : String} {d : FormalReads} {ty : (R.setting src).Ty}
+    (formal : (st.applyAll pre).formal? r = some d) (root : (st.applyAll pre).rootVer r = some ver)
+    (type : (st.applyAll pre).tyOf ver = some ty) :
+    letI := R.bodyTypes src
+    ∃ t, RegionReads.EntryListed (R.setting src) (R.cells src) fn.boundary o d ty t := by
   letI := R.bodyTypes src
-  obtain ⟨i, j, fn, b, n, o, node, code, view, same⟩ := row
-  intro r d ver ty formal root type region member _ _ _ held eval
   obtain ⟨wf, known⟩ := known_along h hg listed name
   have mem := formal
   rw [KnownReferents.formal_known wf, known] at mem
@@ -88,6 +91,19 @@ theorem FnRow.selected (row : FnRow R w src g body) (h : DescribePremises w perm
   obtain ⟨_, _, region'⟩ := h.entries (entryOf g) sig
     (List.mem_filterMap.2 ⟨g, hg, by simp only [entry, Option.map_some]⟩) i j node body fn b n o code view
     x t ty param referent (h.ends p st pre post listed r _ formal)
+  exact ⟨_, region'⟩
+
+/-- Each written region of a state of the function is under an entry of the
+row checked at the function's entry. The type a state has for a referent is
+the one the declaration gives, since the source fixes it. -/
+theorem FnRow.selected (row : FnRow R w src g body) (h : DescribePremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name) :
+    RowsSelected (R.setting src) (st.applyAll pre) body.row := by
+  letI := R.bodyTypes src
+  obtain ⟨i, j, fn, b, n, o, node, code, view, same⟩ := row
+  intro r d ver ty formal root type region member _ _ _ held eval
+  obtain ⟨_, region'⟩ := listed_at_entry h hg listed name node code view formal root type
   exact signature_entry same region' held member eval
 
 end Function
