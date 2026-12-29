@@ -1,6 +1,8 @@
 import Whitefoot.LaunchFrames
 import Whitefoot.MemberSteps
 import Whitefoot.OwnProofs.TargetIdentities
+import Whitefoot.OwnProofs.FormedFit
+import Whitefoot.OwnProofs.SlotOfFit
 
 /-! # Saved selections in the names of a launching frame [REF-1] -/
 
@@ -118,6 +120,62 @@ theorem back (f : Frame SourcePt) (x : Sel) :
     cases b
     simp only [named, LaunchFrame.twice, List.map_map, Function.comp_def, List.map_id']
 
+/-- A range has a storage ancestor even when no element witnesses it. -/
+theorem storageAncestor {v : Valuation} {s : Store} {act : ActId} {p : RPlace String}
+    {n : Nat} {q : Place} {x : Sel} (kept : p.steps.all isKept = true)
+    (selected : concretize siteCells v s act p = some x)
+    (part : concretize siteCells v s act (p.take n) = some (.one q)) :
+    q.covers x.storage = true := by
+  have tail : (p.steps.drop n).foldl (ovStep siteCells v s) (some (.one q)) = some x := by
+    rw [← part]
+    change (p.steps.drop n).foldl (ovStep siteCells v s)
+      ((p.steps.take n).foldl (ovStep siteCells v s) (rootSel s act p.root)) = _
+    rw [← List.foldl_append, List.take_append_drop]
+    exact selected
+  have nd : ∀ a ∈ p.steps.drop n, a ≠ .deref := by
+    rintro _ mem rfl
+    exact Bool.noConfusion (show false = true from
+      List.all_eq_true.mp kept _ (List.mem_of_mem_drop mem))
+  have enclosed : Joins.Encloses (some (.one q)) x.places x.base? := by
+    apply Joins.enclose_prefix (tc := siteCells) (v := v) (st := s) _ _ nd
+    rw [tail]
+    exact ⟨fun y hy => .of_mem hy (ov_covers_refl y), fun b hb => by
+      cases x with
+      | one => cases hb
+      | elems a es => cases hb; exact .inr ⟨es, rfl⟩⟩
+  have under : Joins.Under (some (.one q)) x.storage := by
+    cases x with
+    | one y => exact enclosed.1 y (List.mem_singleton_self _)
+    | elems b es =>
+      rcases enclosed.2 b rfl with h | ⟨_, eq⟩
+      · exact h
+      · cases eq
+  obtain ⟨y, cell, cover⟩ := under
+  obtain rfl := ov_cell_one.mp cell
+  exact cover
+
+/-- The declared type distinguishes an array from a record with integer
+fields in the same positions. Fit supplies its descriptor and length bound. -/
+theorem storageShape {T : Type} {tc : TypeCells T} {rt : Root → Option T} {t : T}
+    {s : Store} {q : Place} {holes : List Place}
+    (base : RowEdit.storageAt tc s rt q = some t) (direct : tc.segmented t = false)
+    (plain : tc.keyed t = false) (fit : holdsFitExcept tc s t q holes = true)
+    (clear : (exemptUnder q holes).contains [] = false) :
+    ∃ n h c, descriptor s q = some (n, h, c) ∧ n ≤ c := by
+  obtain ⟨_, np, e, el⟩ := RowEdit.storage_facts base
+  obtain ⟨v, read, fits⟩ := holdsFit_get fit clear
+  cases v with
+  | agg heap tag parts =>
+    have hw := (storage_fit_except fits clear el).1.resolve_left (by simp [plain])
+    obtain ⟨_, _, _, _, len, _, _, cap, _, _, head, _, _, _, _, eq⟩ := window_form hw
+    cases eq
+    refine ⟨len.toNat, head.toNat, cap.toNat, ?_, ?_⟩
+    · simp [descriptor, wordAt, ov_get_path read, Owned.at?, Parts.get?, Layout.len, Layout.head, Layout.cap]
+    · simpa [filledEnd, direct] using (window_iff.mp hw).1.2.1
+  | _ =>
+    simp only [Bool.or_eq_false_iff] at np
+    simp [fitsF, clear, np.1, np.2] at fits
+
 private theorem step {v : Valuation} {before after : Store} {x y : Sel} {a : StepR String}
     (kept : isKept a = true) (shape : x.stepShaped siteCells v after a = true)
     (first : selStep siteCells v before x a = some y) :
@@ -140,14 +198,13 @@ private theorem step {v : Valuation} {before after : Store} {x y : Sel} {a : Ste
           exact first
     | _ => exact absurd kept (by simp [isKept, isPlain])
 
-theorem replay {v : Valuation} {before after : Store} {act : ActId} {p : RPlace String}
+private theorem prefixes {v : Valuation} {before after : Store} {act : ActId} {p : RPlace String}
     (kept : p.steps.all isKept = true)
     (roots : rootSel before act p.root = rootSel after act p.root)
-    (shape : shapedAlong siteCells v after act p = true) {x : Sel}
-    (first : concretize siteCells v before act p = some x) :
-    concretize siteCells v after act p = some x := by
-  have walk : ∀ n ≤ p.steps.length, ∀ z,
-      concretize siteCells v before act (p.take n) = some z →
+    (shape : ∀ i, i < p.steps.length → ∀ a, p.steps[i]? = some a → ∀ z,
+      concretize siteCells v before act (p.take i) = some z →
+      concretize siteCells v after act (p.take i) = some z → z.stepShaped siteCells v after a = true) :
+    ∀ n ≤ p.steps.length, ∀ z, concretize siteCells v before act (p.take n) = some z →
       concretize siteCells v after act (p.take n) = some z := by
     intro n
     induction n with
@@ -163,14 +220,89 @@ theorem replay {v : Valuation} {before after : Store} {act : ActId} {p : RPlace 
       rw [next] at endAt ⊢
       obtain ⟨u, prev, got⟩ := Option.bind_eq_some_iff.mp endAt
       have there := ih (Nat.le_of_lt lt) u prev
-      have ok := List.all_eq_true.mp shape n (List.mem_range.mpr lt)
-      rw [at_] at ok
-      simp only [there, Option.all_some] at ok
+      have ok := shape n lt _ at_ u prev there
       rw [there, Option.bind_some]
       exact step (List.all_eq_true.mp kept _ (List.getElem_mem lt)) ok got
+
+theorem replay {v : Valuation} {before after : Store} {act : ActId} {p : RPlace String}
+    (kept : p.steps.all isKept = true)
+    (roots : rootSel before act p.root = rootSel after act p.root)
+    (shape : shapedAlong siteCells v after act p = true) {x : Sel}
+    (first : concretize siteCells v before act p = some x) :
+    concretize siteCells v after act p = some x := by
+  have walk := prefixes (v := v) kept roots (by
+    intro i lt a at_ z _ there
+    have ok := List.all_eq_true.mp shape i (List.mem_range.mpr lt)
+    rw [at_] at ok
+    simpa only [there, Option.all_some] using ok)
   have full : p.take p.steps.length = p := by simp [RPlace.take]
   rw [← full] at first ⊢
   exact walk _ (Nat.le_refl _) _ first
+
+/-- The physical storage bases on the original walk keep their declared
+types. Only ancestors of the live result need fit in the new store. -/
+structure Live {T : Type} (tc : TypeCells T) (rt : Root → Option T) (holes : List Place)
+    (v : Valuation) (before after : Store) (act : ActId) (p : RPlace String) (x : Sel) : Prop where
+  typed : ∀ i a q, p.steps[i]? = some a → a.isSlot = true →
+    concretize siteCells v before act (p.take i) = some (.one q) →
+    ∃ t, RowEdit.storageAt tc after rt q = some t ∧ tc.segmented t = false ∧ tc.keyed t = false
+  fit : ∀ q, q.covers x.storage = true → FormedFit.Good tc after rt holes q
+  restart : FormedFit.Restart tc after rt (fun q => q.covers x.storage = true) holes
+
+theorem liveShape {T : Type} {tc : TypeCells T} {rt : Root → Option T} {holes : List Place}
+    {v : Valuation} {before after : Store} {act : ActId} {p : RPlace String} {x : Sel}
+    (live : Live tc rt holes v before after act p x) (kept : p.steps.all isKept = true)
+    (roots : rootSel before act p.root = rootSel after act p.root)
+    (formed : shapedAlong siteCells v before act p = true)
+    (first : concretize siteCells v before act p = some x) :
+    shapedAlong siteCells v after act p = true := by
+  have ok : ∀ i, i < p.steps.length → ∀ a, p.steps[i]? = some a → ∀ z,
+      concretize siteCells v before act (p.take i) = some z → z.stepShaped siteCells v after a = true := by
+    intro i lt a at_ z prev
+    have old := List.all_eq_true.mp formed i (List.mem_range.mpr lt)
+    rw [at_] at old
+    simp only [prev, Option.all_some] at old
+    have keep := List.all_eq_true.mp kept _ (List.mem_of_getElem? at_)
+    cases z with
+    | elems => cases a <;> first | exact old | exact absurd keep (by simp [isKept, isPlain])
+    | one q =>
+      have len (slot : a.isSlot = true) (tag : String) : (Sel.one q).lenShaped siteCells after tag = true := by
+        have cover := storageAncestor kept first prev
+        obtain ⟨t, base, direct, plain⟩ := live.typed i a q at_ slot prev
+        have good := live.fit q cover
+        have ty := (RowEdit.storage_facts base).1
+        obtain ⟨exists_, fit⟩ := good.part t ty
+        obtain ⟨_, _, clear, fits⟩ := FormedFit.clear live.restart cover exists_ good.occ ty fit
+        obtain ⟨n, h, c, desc, bound⟩ := storageShape base direct plain fits clear
+        simp [Sel.lenShaped, desc, bound, siteCells]
+      cases a with
+      | index t _ => exact len rfl t
+      | range t _ _ => exact Bool.and_eq_true_iff.mpr ⟨len rfl t, (Bool.and_eq_true_iff.mp old).2⟩
+      | field => rfl
+      | _ => exact absurd keep (by simp [isKept, isPlain])
+  have walk := prefixes (v := v) kept roots (fun i lt a at_ z prev _ => ok i lt a at_ z prev)
+  apply List.all_eq_true.mpr
+  intro i mem
+  have lt := List.mem_range.mp mem
+  have at_ := List.getElem?_eq_getElem lt
+  rw [at_]
+  have rest : (p.steps.drop i).foldl (ovStep siteCells v before)
+      (concretize siteCells v before act (p.take i)) = some x := by
+    change (p.steps.drop i).foldl (ovStep siteCells v before)
+      ((p.steps.take i).foldl (ovStep siteCells v before) (rootSel before act p.root)) = _
+    rw [← List.foldl_append, List.take_append_drop]
+    exact first
+  cases prev : concretize siteCells v before act (p.take i) with
+  | none =>
+    have failed (ss : List (StepR String)) : ss.foldl (ovStep siteCells v before) none = none := by
+      induction ss with
+      | nil => rfl
+      | cons _ _ ih => exact ih
+    rw [prev, failed] at rest
+    cases rest
+  | some z =>
+    simp only [walk i (Nat.le_of_lt lt) z prev, Option.all_some]
+    exact ok i lt _ at_ z prev
 
 theorem reread {L : Ledger} {act : ActId} {loop : SPos} {r : String} {e : LastBound}
     {q : TargetPlace} {v : Valuation} {before after : Store} {base x : Sel}
