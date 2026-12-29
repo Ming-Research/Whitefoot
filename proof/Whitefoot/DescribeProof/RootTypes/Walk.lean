@@ -182,50 +182,39 @@ theorem headerPart_shape {q : SPos} {part : HeaderPart σ} (h : fnHeaderPart prm
 
 /-- A point that is no header's takes the end of its one edge's chain, or joins
 the ends of the chains of two edges or more, which leave different points. -/
-theorem joined_shape {t : SourcePt} {r} (h : joinedOf prm src f (fnChains prm sp src f) t = some r) :
+theorem joined_shape {t : SourcePt} {r} (h : joinedOf prm src f (fnDistinct prm sp src f) t = some r) :
     (∃ e ∈ liveEdges prm sp src f, e.dst = t ∧ Formed.headerOf e.passed = none ∧
-      r.1 = (SPt.of t, .step (chainOf f (sp.localInvariant f) e).2.2.1.1
-        (chainOf f (sp.localInvariant f) e).2.2.1.2)) ∨
+      r.1 = (SPt.of t, .step (edgeEnd prm sp src f e).1
+        (edgeEnd prm sp src f e).2)) ∨
     ∃ j fk ins, r.1 = (SPt.of t, .join j fk ins) ∧
       (∀ x ∈ ins, ∃ e ∈ liveEdges prm sp src f, e.dst = t ∧ Formed.headerOf e.passed = none ∧
-        x = (chainOf f (sp.localInvariant f) e).2.2.1) ∧
+        x = (edgeEnd prm sp src f e)) ∧
       ∃ e ∈ liveEdges prm sp src f, ∃ e' ∈ liveEdges prm sp src f, e.dst = t ∧ e'.dst = t ∧ e.src ≠ e'.src := by
-  have each : ∀ c ∈ (fnChains prm sp src f).filter fun (e, _, _, hdr) => e.dst == t && hdr.isNone,
+  have each : ∀ c ∈ (fnDistinct prm sp src f).filter fun (e, _, _, hdr) => e.dst == t && hdr.isNone,
       ∃ e ∈ liveEdges prm sp src f, e.dst = t ∧ Formed.headerOf e.passed = none ∧
-        c = chainOf f (sp.localInvariant f) e := by
+        c = EdgeLayout.finish (fnReads prm sp src f) (chainOf f (sp.localInvariant f) e) := by
     intro c hc
     obtain ⟨mem, is⟩ := List.mem_filter.1 hc
-    obtain ⟨e, he, shape⟩ := List.mem_map.1 mem
-    have one := chainOf_edge f (sp.localInvariant f) e
-    have headed := (chain_facts f (sp.localInvariant f) e).2.2.1
-    rw [shape] at one headed
-    obtain ⟨e', vs, last, hdr⟩ := c
-    dsimp only at one headed is
-    subst one
-    rw [Bool.and_eq_true] at is
-    refine ⟨e', he, by simpa using is.1, ?_, shape.symm⟩
-    rw [← headed, show hdr = none by simpa using is.2]
-    rfl
-  have apart : (((fnChains prm sp src f).filter fun (e, _, _, hdr) => e.dst == t && hdr.isNone).map
-      fun c => (c.1.src, c.1.k)).Nodup := by
-    refine (List.filter_sublist.map _).nodup ?_
-    have e : (fnChains prm sp src f).map (fun c => (c.1.src, c.1.k)) =
-        (liveEdges prm sp src f).map fun e => (e.src, e.k) := by
-      unfold fnChains
-      rw [List.map_map]
-      exact List.map_congr_left fun e _ => by simp only [Function.comp_apply, chainOf_edge]
-    rw [e]
-    exact live_keys prm sp src f
+    obtain ⟨e, he, eq, shape⟩ := distinct_origin prm sp src f mem
+    change (c.1.dst == t && c.2.2.2.isNone) = true at is
+    rw [eq, Bool.and_eq_true, beq_iff_eq] at is
+    refine ⟨e, he, is.1, ?_, shape⟩
+    have hdr : c.2.2.2 = none := by simpa using is.2
+    rw [shape] at hdr
+    rw [← (chain_facts f (sp.localInvariant f) e).2.2.1, Option.map_eq_none_iff]
+    exact hdr
+  have apart : (((fnDistinct prm sp src f).filter fun (e, _, _, hdr) => e.dst == t && hdr.isNone).map
+      chainKey).Nodup := (List.filter_sublist.map _).nodup (distinct_keys _)
   unfold joinedOf at h
   dsimp only at h
-  generalize (fnChains prm sp src f).filter (fun (e, _, _, hdr) => e.dst == t && hdr.isNone) = ins at each apart h
+  generalize (fnDistinct prm sp src f).filter (fun (e, _, _, hdr) => e.dst == t && hdr.isNone) = ins at each apart h
   split at h
   · cases h
   · rename_i e0 vs last hdr
     cases h
     obtain ⟨e, he, dst, headed, shape⟩ := each _ List.mem_cons_self
     refine .inl ⟨e, he, dst, headed, ?_⟩
-    rw [← shape]
+    exact congrArg (fun c : EdgeChain σ => (SPt.of t, Into.step c.2.2.1.1 c.2.2.1.2)) shape
   · rename_i ne0 ne1
     split at h
     · rename_i fk _
@@ -233,7 +222,7 @@ theorem joined_shape {t : SourcePt} {r} (h : joinedOf prm src f (fnChains prm sp
       refine .inr ⟨_, _, _, rfl, fun x hx => ?_, ?_⟩
       · obtain ⟨c, hc, eq⟩ := List.mem_map.1 hx
         obtain ⟨e, he, dst, headed, shape⟩ := each c hc
-        exact ⟨e, he, dst, headed, by rw [← shape, ← eq]⟩
+        exact ⟨e, he, dst, headed, eq.symm.trans (congrArg (fun c : EdgeChain σ => c.2.2.1) shape)⟩
       · match ins, ne0, ne1, each, apart with
         | [], ne0, _, _, _ => exact absurd rfl ne0
         | [(a, b, c, d)], _, ne1, _, _ => exact absurd rfl (ne1 a b c d)
@@ -244,7 +233,8 @@ theorem joined_shape {t : SourcePt} {r} (h : joinedOf prm src f (fnChains prm sp
           have k := one_edge prm sp src f he he' same (dst.trans dst'.symm)
           simp only [List.map_cons, List.nodup_cons, List.mem_cons, not_or] at apart
           refine apart.1.1 ?_
-          rw [shape, shape', chainOf_edge, chainOf_edge, same, k]
+          have equal := same_of_nodup_map (live_keys prm sp src f) e he e' he' (Prod.ext same k)
+          rw [shape, shape', equal]
     · cases h
 
 /-! ## What the edges owe -/

@@ -130,6 +130,58 @@ theorem representative_keys {α β : Type} (key : β → α) (get : α → Optio
       rw [List.filterMap_cons_some h, List.map_cons, correct k b h]
       exact ih.cons_cons _
 
+def edgeEnd (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (e : SymEdge σ) :=
+  (EdgeLayout.finish (fnReads prm sp src f) (chainOf f (sp.localInvariant f) e)).2.2.1
+
+/-- The final choice in the machine itinerary. Several machine sources
+can arrive through the same last invariant. -/
+def finalChoice (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    (d : SourcePt) (p : SPt) : Option (String × Nat) :=
+  ((fnJoined prm sp src f).filterMap (·.2.2)).findSome? fun (q, j, _) =>
+    if q == d then
+      let ins := (fnDistinct prm sp src f).filter fun c => c.1.dst == q && c.2.2.2.isNone
+      (ins.findIdx? fun c => c.2.2.1.1 == p).map fun i => (j, i)
+    else none
+
+theorem finalChoice_eq (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+    {d : SourcePt} {r} (made : joinedOf prm src f (fnDistinct prm sp src f) d = some r)
+    (mem : r ∈ fnJoined prm sp src f) (p : SPt) :
+    finalChoice prm sp src f d p = r.2.2.bind fun j =>
+      (((fnDistinct prm sp src f).filter fun c => c.1.dst == d && c.2.2.2.isNone).findIdx?
+        fun c => c.2.2.1.1 == p).map fun n => (j.2.1, n) := by
+  let js := (fnJoined prm sp src f).filterMap (·.2.2)
+  have only : ∀ x ∈ js, x.1 = d → r.2.2 = some x := by
+    intro x hx hd
+    obtain ⟨b, hb, eq⟩ := List.mem_filterMap.mp hx
+    obtain ⟨q, _, found⟩ := List.mem_filterMap.mp hb
+    have same := ((joined_inputs _ _ _ _ found).2 x eq).symm.trans hd
+    subst q
+    rw [made] at found
+    cases found
+    exact eq
+  have present : ∀ x, r.2.2 = some x → x ∈ js ∧ x.1 = d :=
+    fun x hx => ⟨List.mem_filterMap.mpr ⟨r, mem, hx⟩, (joined_inputs _ _ _ _ made).2 x hx⟩
+  cases result : finalChoice prm sp src f d p with
+  | none =>
+    cases h : r.2.2 with
+    | none => rfl
+    | some x =>
+      obtain ⟨hx, hd⟩ := present x h
+      unfold finalChoice at result
+      have miss := List.findSome?_eq_none_iff.mp result x hx
+      simpa [hd] using miss.symm
+  | some choice =>
+    unfold finalChoice at result
+    obtain ⟨⟨q, j, es⟩, hx, hit⟩ := List.exists_of_findSome?_eq_some result
+    dsimp only at hit
+    split at hit
+    · rename_i same
+      have eq : q = d := eq_of_beq same
+      subst q
+      rw [only _ hx rfl]
+      exact hit.symm
+    · cases hit
+
 def chainKey (c : EdgeChain σ) := (c.1.dst, c.2.2.1.1)
 
 theorem distinct_keys (chains : List (EdgeChain σ)) :

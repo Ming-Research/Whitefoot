@@ -402,38 +402,34 @@ theorem header_unjoined (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.sour
   rw [headed, none_] at this
   cases this
 
-/-- The point an edge past no header leads to is entered by a step from the end
-of the edge's walk, where no join is there, or that end is the input of its join
-that the edge's source has. -/
+/-- The terminal transfer and the last recorded choice use the same
+index, including when several edges share the preceding read. -/
 theorem edge_joined (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns)
     {e : SymEdge (R.setting src)} (he : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f)
-    (headed : headerOf e.passed = none) (_notFirst : e.dst ≠ entryOf f) {sig : EntrySig (R.setting src)}
+    (headed : headerOf e.passed = none) (notFirst : e.dst ≠ entryOf f) {sig : EntrySig (R.setting src)}
     (_entry : (R.stateParams src).entry f = some sig) {r}
     (is : joinedOf (R.params src) (R.source src) f
       (fnDistinct (R.params src) (R.stateParams src) (R.source src) f) e.dst = some r) :
-    (r.1.2 = .step (chainOf f ((R.stateParams src).localInvariant f) e).2.2.1.1
-        (chainOf f ((R.stateParams src).localInvariant f) e).2.2.1.2 ∧ (R.symbolic src).joinOf e.dst = none) ∨
+    let p := (edgeEnd (R.params src) (R.stateParams src) (R.source src) f e).1
+    let choice := finalChoice (R.params src) (R.stateParams src) (R.source src) f e.dst p
+    ∃ acts, (r.1.2 = .step p acts ∧ (R.symbolic src).joinOf e.dst = none ∧ choice = none) ∨
       ∃ (j : String) (fk : SPt) (inputs : List (SPt × List (Act (R.setting src)))) (i : Nat),
-        r.1.2 = .join j fk inputs ∧
-          inputs[i]? = some (chainOf f ((R.stateParams src).localInvariant f) e).2.2.1 ∧
-          (R.symbolic src).joinOf e.dst = some j ∧ ((R.symbolic src).preds e.dst).findIdx? (· == e.src) = some i := by
-  have dfn := (live_arrives _ _ _ f e he).2.1
-  have hdr := (chain_facts f ((R.stateParams src).localInvariant f) e).2.2.1
-  rw [headed, Option.map_eq_none_iff] at hdr
-  have goes : ((chainOf f ((R.stateParams src).localInvariant f) e).1.dst == e.dst &&
-      (chainOf f ((R.stateParams src).localInvariant f) e).2.2.2.isNone) = true := by
-    rw [hdr, chainOf_edge]
-    simp
-  rcases joined_cases (R.params src) (R.source src) f _ is (List.mem_map.2 ⟨e, he, rfl⟩) goes with
-    ⟨step, alone⟩ | ⟨j, fk, ins, n, es, join, at_, named, inputs⟩
-  · exact .inl ⟨step, join_absent reads hf dfn is alone⟩
-  · right
-    obtain ⟨joinOf, predsOf, distinct⟩ := join_listed reads hf he headed is named
-    have predsOf : (R.symbolic src).preds e.dst = ins.map (·.1.src) := predsOf.trans (congrArg Prod.snd inputs)
-    refine ⟨j, fk, ins.map (·.2.2.1), n, join, by rw [List.getElem?_map, at_, Option.map_some], joinOf, ?_⟩
-    rw [predsOf] at distinct ⊢
-    refine find_index _ _ _ distinct ?_
-    rw [List.getElem?_map, at_, Option.map_some, chainOf_edge]
+        r.1.2 = .join j fk inputs ∧ inputs[i]? = some (p, acts) ∧
+          (R.symbolic src).joinOf e.dst = some j ∧ choice = some (j, i) := by
+  intro p choice
+  have listed := joined_mem _ _ _ f he headed notFirst is
+  have record := finalChoice_eq _ _ _ f is listed p
+  obtain ⟨b, _, _, step | ⟨j, fk, n, es, join, named, slot, at'⟩⟩ :=
+    terminal_transfer _ _ _ f he headed is
+  · have dfn := (live_arrives _ _ _ f e he).2.1
+    exact ⟨_, .inl ⟨step.1, join_absent reads hf dfn is step.2, by
+      unfold choice
+      rw [record, step.2]
+      rfl⟩⟩
+  · refine ⟨_, .inr ⟨j, fk, _, n, join, at', (join_listed reads hf he headed is named).1, ?_⟩⟩
+    unfold choice
+    rw [record, named, Option.bind_some]
+    exact congrArg (Option.map fun i => (j, i)) slot
 
 /-- An edge whose chain starts at `p` with no act to make goes on from there to
 its target. -/
