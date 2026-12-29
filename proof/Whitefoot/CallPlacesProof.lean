@@ -9,7 +9,7 @@ descendant, or up to the end of the known prefix for a partial target. -/
 inductive Aligned : List RStep → List RStep → Bool → Prop where
   | exactEnd : Aligned [] [] true
   | partialEnd {xs} : Aligned xs [] false
-  | below {i x xs ys whole} : Aligned (.below i x :: xs) ys whole
+  | captured {i x xs ys whole} : Aligned (.below i x :: xs) ys whole
   | step {x y xs ys whole} : x.alike y = true → Aligned xs ys whole → Aligned (x :: xs) (y :: ys) whole
 
 private theorem isAt (p : CodePath) {xs ys : List RStep} {whole : Bool} (h : Aligned xs ys whole) :
@@ -17,11 +17,12 @@ private theorem isAt (p : CodePath) {xs ys : List RStep} {whole : Bool} (h : Ali
   induction h with
   | exactEnd => rfl
   | partialEnd => simp [CodePath.isAt]
-  | below => simp [CodePath.isAt, anchorSteps, RStep.isBelow]
+  | captured => simp [CodePath.isAt, anchorSteps, RStep.isBelow]
   | @step x y xs ys w alike _ ih =>
     cases hb : x.isBelow
-    · simpa [CodePath.isAt, anchorSteps, List.takeWhile_cons, hb, alike] using ih
-    · simp [CodePath.isAt, anchorSteps, List.takeWhile_cons, hb]
+    · simp [CodePath.isAt, anchorSteps] at ih
+      simpa [CodePath.isAt, anchorSteps, hb, alike] using ih
+    · simp [CodePath.isAt, anchorSteps, hb]
 
 variable {σ : StateSetting} {T K : Type} {info : CallInfo σ} {st : State σ}
   {b : Boundary T K} {args : List CallArg} {name : String → String}
@@ -44,7 +45,7 @@ private theorem extend {xs ys us vs : List RStep} {whole : Bool} (h : Aligned xs
   induction h with
   | exactEnd => exact suffix
   | partialEnd => exact .partialEnd
-  | below => exact .below
+  | captured => exact .captured
   | @step x y xs ys w alike _ ih =>
     cases w <;> exact .step alike ih
 
