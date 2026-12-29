@@ -1,3 +1,4 @@
+import Whitefoot.SourceSitesFormed
 import Whitefoot.SafetyProof.Contexts
 import Whitefoot.SafetyProof.RaceInputs
 import Whitefoot.ConcurrencyProof.LaunchAccesses
@@ -75,7 +76,7 @@ theorem raceInputsFromLaunches {src : StepSource}
     (waits : WaitsInViewIn c J (viewsAt c r.views m) env m)
     (rows : RowsStayLocalIn c env m)
     (reach : Reaches c env (Machine.start c) u) (edge : stepAt c env u src = some m)
-    (previous : Ordered u) (past : Before c env (AtLaunch c env J r) m)
+    (free : ¬ Race u.trace) (past : Before c env (AtLaunch c env J r) m)
     (covered : CoveredIn (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m) :
     JointInduction.RaceInputs c env J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m := by
   have sound := launchesSeparateAt (m := m) (r := r) fun l => (past.atLaunch l).1
@@ -83,7 +84,7 @@ theorem raceInputsFromLaunches {src : StepSource}
     (fun l => (past.atLaunch l).1) (fun l => (past.atLaunch l).2)
   have fits := siteCode_launchesFitAt formed views (launchDenotes r)
     cells positions
-  have tails := firstFramesMakeNoTail c env r.views u m src reach previous.1 edge
+  have tails := firstFramesMakeNoTail c env r.views u m src reach free edge
   have copies := siteCode_copiesUnnamedIn (c := c) names plain rows
   exact ⟨sound, LaunchViews.permittedChoice_viewsAt choice (reach.tail edge),
     siteCode_startArgsAreValues c.code, covered, positions, ⟨fits, waits⟩, rows, tails, copies⟩
@@ -95,7 +96,7 @@ theorem SiteInputs.step (h : SiteInputs c env J r) {src : StepSource}
     (counts : Before c env HandlesCountedIn m) (now : HandlesCountedIn m) : Ordered m := by
   have inputs := raceInputsFromLaunches h.choice h.formed h.views h.names h.plain
     (h.cells u m src reach previous.1 edge) (h.waits u m src reach previous.1 edge)
-    (h.places u m src reach previous.1 edge) reach edge previous past covered
+    (h.places u m src reach previous.1 edge) reach edge previous.1 past covered
   exact inputs.step reach edge previous.1 previous.2 counts now
 
 /-- The conclusion retained from an earlier history. -/
@@ -119,9 +120,40 @@ theorem raceInputsAtEdge {src : StepSource}
     (rows : RowsStayLocalIn c env m) :
     JointInduction.RaceInputs c env J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m := by
   have old := past u m src reach edge (.refl _)
-  exact raceInputsFromLaunches choice formed views names plain cells waits rows reach edge old.ordered
+  exact raceInputsFromLaunches choice formed views names plain cells waits rows reach edge old.ordered.1
     (fun _ _ _ a b d => (past _ _ _ a b d).launch)
     (LaunchAccesses.coveredAfterNone reach edge old.none)
+
+/-- The reader instance of the joint race stage. Project only race
+freedom and launch grounds at strict predecessors. Counts and handle
+order are used by the subsequent application of RaceInputs.step. -/
+theorem readerRaceInputs {R : Reader} {src : SourceProgram} {permits : HostPermits} {start : EntryStart}
+    (w : Witness R) (base : R.TrustedBase permits src env start)
+    {source : StepSource} {xs : List (Machine SourcePt)} :
+    let c := R.started src start base.entry.2.formed
+    let r := w.launchReading src
+    let J := R.judges src
+    R.sites src = sitesOf (R.params src) (R.source src) →
+    ViewsHaveTheirMembers c.code J r.views → ReaderNames (R.params src) (R.source src) →
+    Execution c env (m :: u :: xs) → stepAt c env u source = some m → NoneTaken m →
+    Before c env (fun z => ¬ Race z.trace ∧ AtLaunch c env J r z) m →
+    CellsStandIn c env r.views (launchDenotes r) m →
+    WaitsInViewIn c J (viewsAt c r.views m) env m → RowsStayLocalIn c env m →
+    JointInduction.RaceInputs c env J (viewsAt c r.views m) (denotesAt c env (launchDenotes r) m) m :=
+  fun sites views names ex step none past cells waits rows => by
+    let c := R.started src start base.entry.2.formed
+    have formed : SitesFormed (R.code src) := by
+      change SitesFormed ⟨(R.code src).base, R.sites src⟩
+      rw [sites]
+      exact sitesFormed_of_sitesOf (R.code src).base
+    obtain ⟨_, _, typed, _⟩ := base.entry.2.typed
+    obtain ⟨_, prev⟩ : (∃ s, stepAt c env u s = some m) ∧ Execution c env (u :: xs) := ex
+    obtain ⟨ms, run, eq, _⟩ := indexed prev
+    have reach : Reaches c env (Machine.start c) u := eq ▸ run.started (Nat.le_refl _)
+    have earlier : NoneTaken u := fun x mem => none x (members_of_reaches reach (.step u m m source step (.refl m)) mem)
+    exact raceInputsFromLaunches (r := w.launchReading src) (permittedLaunches_started base.choice)
+      formed views names typed.callerPlain cells waits rows reach step (past u m source reach step (.refl _)).1
+      (fun _ _ _ a b d => (past _ _ _ a b d).2) (LaunchAccesses.coveredAfterNone reach step earlier)
 
 /-- Order the incoming edge from an untaken prefix and exclude a waiting
 member at its destination, even when this edge first takes permission. -/
@@ -240,6 +272,7 @@ theorem readerInOrder {R : Reader} {w : Witness R} {src : SourceProgram} {start 
 
 #print axioms sourceLaunch
 #print axioms SiteInputs.prefixesOrdered
+#print axioms readerRaceInputs
 #print axioms readerArrival
 #print axioms readerInOrder
 
