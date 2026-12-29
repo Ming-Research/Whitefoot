@@ -3,6 +3,7 @@ import Fixtures.LoweringWalks
 import Fixtures.OwnershipAtomicRealizes
 import Whitefoot.OwnProofs.MemberRows
 import Whitefoot.WalkTests
+import Whitefoot.SafetyProof
 
 /-!
 # Parallel groups whose members run in order realize their programs
@@ -490,6 +491,24 @@ theorem accepted :
         (fun _ _ => Sym.own) ∧ OwnershipStopsIn keepsReference {} NoneTaken) :=
   ⟨⟨movesOwner_tests.realizes, movesOwner_tests.stops⟩, ⟨insideCall_tests.realizes, insideCall_tests.stops⟩,
     ⟨keepsReference_tests.realizes, keepsReference_tests.stops⟩⟩
+
+-- Exercise the exact local input of the safety composition on all rows,
+-- including the launch, the move in the member and the empty return.
+example (m : Machine GPt) (none : NoneTaken m) :
+    SafetyAssembly.RowEvidence movesOwner {} cells movesOwner.low.pr movesOwner.low.prog
+      movesOwner.layout (fun _ _ => Sym.own) m := by
+  apply SafetyAssembly.rowEvidence_iff.mpr
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rows, _⟩ := accepted.1.1
+  exact (rows m trivial).1 none
+
+#check PrefixInduction.orderedHistory
+#check PrefixInduction.fullHistory
+#check SafetyAssembly.neverStuck
+#check SafetyAssembly.factsHold
+#check SafetyAssembly.raceFree
+#print axioms SafetyAssembly.neverStuck
+#print axioms SafetyAssembly.factsHold
+#print axioms SafetyAssembly.raceFree
 
 /-! ## Chapter 7's conclusions at each member's entry -/
 
