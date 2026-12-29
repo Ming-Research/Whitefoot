@@ -865,7 +865,7 @@ def borrowedTwice (swap : Bool) : Option Bool := do
   let r ← recordBody b f
   let ps ← readPoints b o []
   let pt : SourcePt := { fn := f.name, pos := [2] }
-  let use ← ps.callUse r o pt
+  let some use := ps.callUse r o pt | none
   let part ← (ps.bodies.parts.lookup f.name).join
   let [(x, [0], _, _), (y, [1], _, _)] := part.captures | none
   let (i, stmt) ← r.statement [2]
