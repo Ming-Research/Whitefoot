@@ -119,7 +119,7 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
       ∀ x, d.place x = (R.reading src m prior s f).place x := by
     intro d vs along x
     exact ((FormsProof.acts_keep h.laws along.taken wf formed admits).2.2 x
-      (unplaced rootless x)).trans (congrFun at_.place x)
+      (FormsProof.unplaced rootless x)).trans (congrFun at_.place x)
   let post := WentFrom R src m prior s f S out (some b) strand.reach
     (mkEdge fn f.point [] 0 (followingWith fn.body f.point.pos) after none [])
   refine (after_assignment (Post := post) h free reach here at_ edgeFrom rfl typed kind target expr decl built writes
