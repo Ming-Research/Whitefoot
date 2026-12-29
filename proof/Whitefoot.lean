@@ -2111,6 +2111,7 @@ import Whitefoot.DescribeProof.ReferentVersions.Steps
 import Whitefoot.DescribeProof.ReferentVersions.Trace
 import Whitefoot.DescribeProof.ReferentVersions.Origins
 import Whitefoot.DescribeProof.ReferentVersions.EntryKept
+import Whitefoot.DescribeProof.ReferentVersions.EvaluatedFields
 import Whitefoot.DescribeProof.ReferentVersions.OwnWrites
 import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
 import Whitefoot.DescribeProof.ReferentVersions.ParameterRoots

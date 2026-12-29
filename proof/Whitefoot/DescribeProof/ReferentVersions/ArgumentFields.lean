@@ -50,7 +50,7 @@ private theorem observed_initial (r : RowRegion) :
       cases s <;> rfl
   unfold RowRegion.region RowRegion.declared
   simp only [List.map_append]
-  simp only [Option.map_none, Option.getD_none, path]
+  rw [← path r.path, ← path r.suffix]
   cases r.selection <;> rfl
 
 private theorem declared_prefix {r : RowRegion} {steps : List RStep} {target : SPath}
