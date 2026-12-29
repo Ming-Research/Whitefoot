@@ -15,6 +15,7 @@ def quiet (p : Place) : Prop :=
 
 example : quiet other := by
   simp [quiet, Varied.QuietAt, Place.overlaps, Place.covers, observed, other, count]
+  decide
 
 example : ¬ quiet parent ∧ ¬ quiet count := by
   simp [quiet, Varied.QuietAt, Place.overlaps, Place.covers, observed, parent, count]

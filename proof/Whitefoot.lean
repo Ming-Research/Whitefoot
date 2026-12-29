@@ -750,6 +750,7 @@ import Whitefoot.ConcurrencyProof.HandleDelivery
 import Whitefoot.ConcurrencyProof.StarterPlaces
 import Whitefoot.ConcurrencyProof.SourceMembers
 import Whitefoot.ConcurrencyProof.VariedStore
+import Whitefoot.ConcurrencyProof.VariedParts
 import Whitefoot.ConcurrencyProof.OperandRows
 import Whitefoot.ConcurrencyProof.AccumulatingRow
 import Whitefoot.ConcurrencyProof.CellRows

@@ -414,7 +414,8 @@ theorem follow {T : Machine P → (ι → Machine P) → Prop} {a : Machine P}
   | step v v' u within step _ ih =>
     subst from_
     obtain ⟨v₁, es, raw⟩ := stepBy_next step
-    have strandsOf (i : ι) : (n i).strands = m.strands := congrArg Machine.strands (alike _ _ h i)
+    have strandsOf (i : ι) : (n i).strands = m.strands := by
+      rw [alike _ _ h i]
     have atM := strands _ _ (strandsOf j).symm within
     obtain ⟨fine, unguarded⟩ := free m reached atM
     obtain ⟨m₁, es', rawM⟩ := base_steps (alike _ _ h j) raw fine unguarded
@@ -422,8 +423,8 @@ theorem follow {T : Machine P → (ι → Machine P) → Prop} {a : Machine P}
     have effects := (steps j).symm.trans raw
     simp only [StrandStep.next.injEq] at effects
     obtain ⟨e₁, rfl⟩ := effects
-    have turn (i : ι) : stepInTurn env (n i) s es' = stepInTurn env m s es' :=
-      congrArg (fun x => stepInTurn env x s es') (alike _ _ h i)
+    have turn (i : ι) : stepInTurn env (n i) s es' = stepInTurn env m s es' := by
+      rw [alike _ _ h i] <;> rfl
     have allowed : stepInTurn env m s es' = true := by
       simp only [stepBy, steps j, turn] at step
       split at step <;> first | assumption | contradiction
