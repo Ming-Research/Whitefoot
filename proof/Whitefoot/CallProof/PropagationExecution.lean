@@ -231,33 +231,37 @@ theorem acceptedPropagationExecution {R : Reader} {program : SourceProgram} {wit
   have one : fn.results.length = 1 := by
     apply Classical.byContradiction
     intro wrong
-    rw [if_pos (by simp [Ne.symm wrong])] at ok
+    rw [ite_eq_left (by simp [Ne.symm wrong])] at ok
     cases ok
-  rw [if_neg (by simp [one])] at cut ok
+  rw [ite_eq_right (by simp [one])] at cut ok
   refine ⟨one, ?_⟩
   have refs := (savedFailureSourceReferences readerNames caller reach (rows m reach) f.act f.point.pos).1
   have straight := (((SerialJoins.preserves (facts m reach) run.2.1).state
     ⟨reach, .refl _⟩).get here).within context
-  have named : fn.name = f.point.fn := eq_of_beq (List.find?_some point.found)
+  have named : fn.name = f.point.fn := by
+    have found := point.found
+    unfold Source.fn? at found
+    have hit := List.find?_some found
+    exact eq_of_beq hit
   simp only [failureTail] at cut ok
   by_cases atomic : (atomicAround fn.body f.point.pos).isSome = true
-  · rw [if_pos atomic] at cut ok
+  · rw [ite_eq_left atomic] at cut ok
     obtain ⟨a, added, write⟩ := writeAdvance ok
     refine .inr ⟨⟨_, _, _, _, _, _, cut, write⟩, refs, ?_⟩
     have found : src.fn? fn.name = some fn := by rw [named]; exact point.found
     exact startedSavedFailureAtomicExecution r cells prm src base facts realized rows readerNames caller
       names context found point.pos point.kind point.noMove one ty copies run step cut write path
-  rw [if_neg atomic] at cut ok
+  rw [ite_eq_right atomic] at cut ok
   by_cases starts : startsWhole fn.body = true
-  · rw [if_pos starts] at cut ok
+  · rw [ite_eq_left starts] at cut ok
     obtain ⟨a, added, write⟩ := writeAdvance ok
     exact .inr ⟨⟨_, _, _, _, _, _, cut, write⟩, refs,
       (startedSavedFailureJoinExecution r cells prm src base facts (realized m reach) rows readerNames caller
         names context point.plain point.found point.pos point.kind point.noMove one ty copies run step cut write path).2.2⟩
-  rw [if_neg starts] at cut ok
+  rw [ite_eq_right starts] at cut ok
   let ends := endingNames p src f.point fn pi
   by_cases empty : (p.release f.point f.act ends).isEmpty = true
-  · rw [if_pos empty] at ok
+  · rw [ite_eq_left empty] at ok
     have eq : RowResult.ok mid events (.ret [v]) = (RowResult.ok out more result : RowResult SourcePt) := ok
     cases eq
     refine .inl ⟨⟨_, _, ran⟩, ?_⟩
@@ -265,7 +269,7 @@ theorem acceptedPropagationExecution {R : Reader} {program : SourceProgram} {wit
     have tail : st.frames.tail = rest := by rw [frames]; rfl
     exact return_receives (env := env) (accs := _) (t := { st with steps := st.steps + 1 })
       rfl rfl (by rw [tail]; exact control)
-  rw [if_neg empty] at cut ok
+  rw [ite_eq_right empty] at cut ok
   obtain ⟨a, added, write⟩ := writeAdvance ok
   refine .inr ⟨⟨_, _, _, _, _, _, cut, write⟩, refs, ?_⟩
   let four := { f.point with phase := 4 }
