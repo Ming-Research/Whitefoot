@@ -2212,6 +2212,8 @@ import Whitefoot.DescribeProof.CalleeEnds.EntryRecord
 import Whitefoot.DescribeProof.CalleeEnds.ExitSources
 import Whitefoot.DescribeProof.CalleeEnds.Library
 import Whitefoot.DescribeProof.CalleeEnds.OwedUses
+import Whitefoot.DescribeProof.CalleeEnds.Produced
+import Whitefoot.DescribeProof.CalleeEnds.ReturnTypes
 import Whitefoot.DescribeProof.CalleeEnds.Routes
 import Whitefoot.DescribeProof.CalleeEnds.Source
 import Whitefoot.DescribeProof.CalleeEnds.Supplied
