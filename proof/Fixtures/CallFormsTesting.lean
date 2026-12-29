@@ -35,6 +35,47 @@ private def ends (text : String) (picks : List Pick) (status : Int) (handles : L
 private def allEnded (n : Nat) (m : Machine (CallPoint SourcePt)) : Bool :=
   m.objects.length == n && m.objects.all fun o => !o.2.live
 
+/-! ## Guard calls [SHARE-2, SHARE-3] -/
+
+private def guardedCall (test body : String) : String :=
+  "fn equal(x: u8) -> result: Bool pure {
+  return x == 5_u8;
+}
+
+fn ready(item: &u8) -> result: Bool reads(item) {
+  let x = item^;
+  return equal(x: x);
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let cell = shared_new::<u8>(value: 5_u8);
+  let code = 0_u8;
+  atomic item = &cell when " ++ test ++ " {
+    " ++ body ++ "
+  }
+  return std::process::exit_status(code: code);
+}
+"
+
+private def guardedOwners := [("main", binderName "cell" [0])]
+private def writtenGuard := guardedCall "ready(item: item)" "set code = item^;"
+private def externalGuard := guardedCall "std::probe::below(value: item^, by: 6_u8)" "set code = item^;"
+
+private def resolution (src : String) : Option (Bool × Bool) := do
+  let l ← link src (news 1) guardedOwners
+  let main ← l.src.fn? "main"
+  let s ← stmtAt main.body [2]
+  let e ← atomicGuard? s.stmt
+  return (callsFunction l.prm l.src "main" e, callsFunction (params []) l.src "main" e)
+
+#guard resolution writtenGuard == some (true, true)
+#guard resolution externalGuard == some (true, false)
+#eval expectNone "same call inside the block" (ends
+  (guardedCall "item^ == 5_u8" "if ready(item: item) { set code = item^; }")
+  (news 1) 5 guardedOwners (allEnded 1))
+#eval expectNone "helper in the guard" (ends writtenGuard (news 1) 5 guardedOwners (allEnded 1))
+#eval expectNone "linked external in the guard" (stops externalGuard (news 1) guardedOwners)
+
 /-! ## Self-tail transfers -/
 
 /-- A transfer in a started context [FN-10, WAIT-3]: the context's last
