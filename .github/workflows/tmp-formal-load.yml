@@ -1,4 +1,4 @@
-name: Inspect the formal Lean split
+name: Replay the formal Lean split
 on:
   push:
     branches: ['wf-try/**']
@@ -8,28 +8,182 @@ permissions:
 jobs:
   logs:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - name: Read the stopped build and its siblings
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-Linux-1df6db01328dc9860168d2252c231e0441c0c566
+      - name: Replay logs on the corresponding import graphs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          base="repos/$GITHUB_REPOSITORY/actions/runs/52510245578"
-          gh api "$base/jobs?per_page=100" --jq '.jobs[] | [.id,.name,.started_at,.completed_at,(.steps[] | select(.name=="Build this machine\u0027s modules") | .started_at,.completed_at)] | @tsv'
-          gh api "$base/logs" > logs.zip
-          python3 - <<'PY'
-          import re, zipfile
-          z = zipfile.ZipFile('logs.zip')
-          for name in z.namelist():
-              if '/' in name or not name.endswith('.txt'):
-                  continue
-              lines = z.read(name).decode('utf-8-sig', 'replace').splitlines()
-              built = [s for s in lines if '] Built ' in s]
-              print(name, len(lines),len(built))
-              if 'part (7)' in name or 'Choose whether' in name or 'Lean model' in name:
-                  for s in lines:
-                      if re.search(r'Cache restored|Cache not found|cache hit|git log -1| [a-f0-9]{40}$|Machine [0-9] builds|of [0-9a-f]{12}:|== (START|END|STOP|TIME|BUDGET) proof-build|reached its|time limit|proof check failed in|estimated rebuild|exit 124|5311/5427|exit code|CPU model|WHITEFOOT_PROOF_TARGETS: ', s):
-                          print(s[:240])
-                  for s in built[:6]+built[-3:]:
-                      print(s[:220])
+          set -eu
+          sed '/^if (\$mode eq .record.)/,$d' .github/proof-sources.pl > "$RUNNER_TEMP/graph.pl"
+          cat >> "$RUNNER_TEMP/graph.pl" <<'PERL'
+          use JSON::PP;
+          read_sources();
+          read_imports();
+          my %rebuilt=with_importers(grep { exists $sha{$_} } changed_files(@ARGV[0,1]));
+          my %w=weights(kept_intervals());
+          my @plan=divide(\%rebuilt,8,\%w);
+          my %last=left_to_last();
+          my %edges=map { my $m=$_; $m=>[grep { $rebuilt{$_} } keys %{$imports{$m}//{}}] } grep {!$last{$_}} keys %rebuilt;
+          print encode_json([\%edges,\%w,[map {[sort keys %{$_->{leaves}}]} @plan]]);
+          PERL
+          cat > "$RUNNER_TEMP/replay.py" <<'PY'
+          import subprocess as sp, os, zipfile, io, re, statistics as st, json, functools, tempfile, datetime, pathlib, random
+          path=pathlib.Path
+          tmp=path(os.environ["RUNNER_TEMP"])
+          series=[52438140611,52445701024,52447631541,52461696411,52474078415,52479107633,52500520654,52510245643,52510252169,52510259892,52510266877,52510273660,52510245578]
+          def api(run,which):
+              return sp.check_output(['gh','api',f'repos/{os.environ["GITHUB_REPOSITORY"]}/actions/runs/{run}/{which}'])
+          def stamp(t):
+              return datetime.datetime.fromisoformat(t).timestamp()
+          def get(pattern,s):
+              m=re.search(pattern,s)
+              if not m: raise ValueError(pattern)
+              return m[1]
+          def module(name):
+              return name.replace('.','/')+'.lean'
+          def products(s):
+              out={}
+              for name,v,u in re.findall(r'\] Built ([^ :]+)(?::[^ ]+)? \(([0-9.]+)(ms|s)\)',s):
+                  m=module(name)
+                  out[m]=out.get(m,0)+float(v)/(1000 if u=='ms' else 1)
+              return out
+          def line(*a):
+              print(*a,flush=True)
+          def vec(xs):
+              return ','.join(str(round(x)) for x in xs)
+          def load(run):
+              z=zipfile.ZipFile(io.BytesIO(api(run,'logs')))
+              log={n.split('_',1)[1][:-4]:z.read(n).decode('utf-8-sig','replace') for n in z.namelist() if '/' not in n and n.endswith('.txt')}
+              jobs={j['name']:j for j in json.loads(api(run,'jobs?per_page=100'))['jobs']}
+              scope=log['Choose whether to check']
+              sha=get(r'  ref: ([a-f0-9]{40})',scope)
+              start=get(r'proof-lake-v2-Linux-[a-f0-9]+-([a-f0-9]{40}) of ',scope)
+              tim=get(r'Cache restored from key: proof-times-Linux-([a-f0-9]{40})',scope)
+              parts=[f'Lean part ({i})' for i in range(8)]
+              restore=[get(r'Cache restored from key: proof-lake-v2-Linux-[a-f0-9]+-([a-f0-9]{40})',log[j]) for j in parts+['Lean model and proofs']]
+              assert all(get(r'  ref: ([a-f0-9]{40})',log[j])==sha for j in parts)
+              dur=lambda j:stamp(j['completed_at'])-stamp(j['started_at'])
+              wall=max(stamp(j['completed_at']) for j in jobs.values())-min(stamp(j['created_at']) for j in jobs.values())
+              busy=sum(map(dur,jobs.values()))
+              actual=[]; prior=[]; target=[]; built=[]; host=[]; pre=[]; post=[]; end=[]; limits=[]
+              for j in parts:
+                  s=log[j]
+                  a=next(step for step in jobs[j]['steps'] if step['name'].startswith('Build this machine'))
+                  pre.append(stamp(a['started_at'])-stamp(jobs[j]['started_at']))
+                  post.append(stamp(jobs[j]['completed_at'])-stamp(a['completed_at']))
+                  end.append(stamp(jobs[j]['completed_at']))
+                  actual.append(float(get(r'== END proof-build-part: ([0-9.]+) s',s)))
+                  prior.append(float(get(r'estimated rebuild ([0-9.]+) s',s)))
+                  limits.append(int(get(r'START proof-build-part \(limit (\d+)s',s)))
+                  target.append([module(m[1:]) for m in get(r'WHITEFOOT_PROOF_TARGETS: (.+)',s).split()])
+                  built.append(products(s))
+                  host.append(get(r'model name\s*:\s*(.*)',s).strip().replace('Intel(R) Xeon(R) ','').replace('AMD EPYC ','').split()[0])
+              common=set.intersection(*(set(b) for b in built))
+              shared=[sum(b[m] for m in common) for b in built]
+              factor=[x/st.mean(shared) for x in shared]
+              observed={m:st.median(b[m]/f for b,f in zip(built,factor) if m in b) for m in set.union(*(set(b) for b in built))}
+              line('RUN',run,sha,start,tim,'hits',restore.count(start),'wall,busy',wall,busy,'pre/post',min(pre),max(pre),min(post),max(post))
+              line('HOST',*host,'common',len(common),vec(shared),'sec',vec(actual),'est',vec(prior),'limit',vec(limits))
+              return locals()
+          def replay(data,training):
+              sha,start=data['sha'],data['start']
+              wdir=path(tempfile.mkdtemp(dir=tmp))
+              sp.run(['tar','-x','-C',wdir],input=sp.check_output(['git','archive',sha,'proof']),check=True)
+              tree=sp.check_output(['git','rev-parse',sha+':proof'],text=True).strip()
+              (wdir/'proof/whitefoot-times').write_text(''.join(f'{max(1,round(v*1000))} {m}\n' for m,v in sorted(training.items())))
+              env=dict(os.environ,GIT_DIR=os.path.abspath('.git'),GIT_WORK_TREE=str(wdir))
+              graph,w,old=json.loads(sp.check_output(['perl',tmp/'graph.pl','split',start,tree,'0'],cwd=wdir,env=env))
+              order=sorted(graph)
+              bit={m:1<<i for i,m in enumerate(order)}
+              @functools.cache
+              def mask(m):
+                  return bit[m]|union(graph[m])
+              def union(ls):
+                  ans=0
+                  for m in ls: ans|=mask(m)
+                  return ans
+              weights=[int(w[m]) for m in order]
+              planes=[sum(1<<i for i,v in enumerate(weights) if (v>>k)&1) for k in range(max(weights).bit_length())]
+              def cost(x):
+                  return sum((x&p).bit_count()<<k for k,p in enumerate(planes))
+              leaves=sorted(set(graph)-set().union(*map(set,graph.values())),key=lambda m:(-cost(mask(m)),m))
+              def masks(plan):
+                  assert sorted(sum(plan,[]))==sorted(leaves)
+                  assert union(sum(plan,[])).bit_count()==len(order)
+                  return [union(piece) for piece in plan]
+              base=masks(old)
+              real=masks(data['target'])
+              def pack(cap):
+                  bins=[0]*8
+                  loads=[0]*8
+                  for leaf in leaves:
+                      c=mask(leaf)
+                      possible=[]
+                      for i,b in enumerate(bins):
+                          added=cost(c&~b)
+                          if loads[i]+added<=cap: possible.append((added,-loads[i],i))
+                          if not b: break
+                      if not possible: return None
+                      inc,_,i=min(possible)
+                      loads[i]+=inc
+                      bins[i]|=c
+                  return bins if all(bins) else None
+              lo=cost(mask(leaves[0]))-1
+              hi=max(map(cost,base))
+              best=base
+              for _ in range(10):
+                  cap=(lo+hi+1)//2
+                  proposal=pack(cap)
+                  if proposal: best=proposal; hi=max(map(cost,best))
+                  else: lo=cap
+                  if hi<=lo+1: break
+              factor,actual,observed=data['factor'],data['actual'],data['observed']
+              obs={m:observed.get(m,weights[i]/1000) for i,m in enumerate(order)}
+              @functools.cache
+              def chain(m):
+                  return obs[m]+max((chain(p) for p in graph[m]),default=0)
+              def score(b):
+                  mods=[m for m in order if b&bit[m]]
+                  return max(sum(obs[m] for m in mods)/4,max(map(chain,mods)))
+              end=data['end']
+              diff=[len({m for m in order if bit[m]&b}^set(built)) for b,built in zip(real,data['built'])]
+              line('GRAPH',len(order),len(leaves),'unknown',len(set(order)-training.keys()),'unseen',len(set(order)-observed.keys()),'diff',vec(diff),'exact',real==base,'min/max',round(cost(mask(leaves[0]))/4000),round(max(map(cost,base))/4000),round(hi/4000),'chain',round(max(map(chain,order))))
+              line('OBS','total',vec(sum(b.values()) for b in data['built']),'common fraction',round(sum(data['shared'])/sum(sum(b.values()) for b in data['built']),3),'predicted',vec(score(b)*f for b,f in zip(real,factor)))
+              rng=random.Random(2334)
+              orders=[list(range(8))]+[rng.sample(range(8),8) for _ in range(200)]
+              for label,plan in [('logged',real),('old',base),('pack',best)]:
+                  assert functools.reduce(int.__or__,plan)==union(leaves)
+                  scores=list(map(score,plan))
+                  out=[]
+                  for idx in orders:
+                      secs=[scores[k]*factor[i] for i,k in enumerate(idx)]
+                      out.append([max(secs),data['wall']+max(t-a+s for t,a,s in zip(end,actual,secs))-max(end),data['busy']+sum(secs)-sum(actual)])
+                  line(label,'copies',sum(b.bit_count() for b in plan),'fixed',vec(out[0]),'med',vec(map(st.median,zip(*out[1:]))),'p10-90',vec(x[k] for col in zip(*out[1:]) for x in [sorted(col)] for k in [19,179]))
+          kept=path('proof/whitefoot-times')
+          original={m:int(ms)/1000 for ms,m in map(str.split,kept.read_text().splitlines())} if kept.exists() else {}
+          line('kept',len(original))
+          train={}
+          errors=[]
+          for run in series:
+              try:
+                  d=load(run)
+                  if run==52438140611: train=d['observed']; continue
+                  actual=original if d['tim'].startswith('1df6db0132') and original else train
+                  replay(d,actual)
+                  if run<52510245578: train.update(d['observed'])
+              except Exception as e:
+                  import traceback
+                  traceback.print_exc()
+                  errors.append(run)
+          assert not errors,errors
           PY
+          perl .github/run-check.pl replay python3 "$RUNNER_TEMP/replay.py"
