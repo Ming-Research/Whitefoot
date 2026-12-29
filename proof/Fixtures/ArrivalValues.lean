@@ -361,10 +361,10 @@ def code : Script := ⟨[[
   fun act => bindRange act 2 5
 ]]⟩
 
-def runToHead (right : Bool) : Option (Machine Probe.Pt) :=
+def runSteps (right : Bool) (n : Nat) : Option (Machine Probe.Pt) :=
   let value := OwnFixture.u (if right then 1 else 0)
   let env : Env := { inputs := { inputValue := fun _ _ => .owned value } }
-  (List.range 4).foldl (fun m _ => m.bind fun now => stepBy code env now [])
+  (List.range n).foldl (fun m _ => m.bind fun now => stepBy code env now [])
     (some (Machine.start code))
 
 def captured (m : Machine Probe.Pt) : Bool :=
@@ -373,18 +373,56 @@ def captured (m : Machine Probe.Pt) : Bool :=
     | some held => held.targets == some [] && held.base == some xs.run
     | none => false
 
-#guard [false, true].all fun right => (runToHead right).any captured
+#guard [false, true].all fun right => (runSteps right 4).any captured
 
-def arrived (right : Bool) : Bool := (runToHead right).any fun m =>
-  let r : Holder String := { name := "r", targets := [.path HeaderIdentity.range] }
-  let first := combine 2 (arm false) Combining.offsets
-  let second := combine 2 (arm true) Combining.offsets
-  holderSelected OwnFixture.cells first m.store a r &&
-    holderSelected OwnFixture.cells second m.store a r &&
-    matchesArm right first
+def readOperand (m : Machine Probe.Pt) (st : Strand Probe.Pt) (f : Frame Probe.Pt)
+    (accesses : List Access) (i occurrence : Nat) : Option Nat := do
+  let (_, name) ← source.syms.find? (fun p => p.1 == .at occurrence)
+  let access ← accesses[i]?
+  guard (access.kind == .read && access.place == Place.binding f.act name)
+  let store ← rowStoreBefore code m st f i
+  let .owned (.int 64 false n) ← store.get? access.place | none
+  guard (0 ≤ n)
+  return n.toNat
 
-#guard arrived false
-#guard arrived true
+/-- Read the two operands of the row the execution actually entered. -/
+def formation (m : Machine Probe.Pt) : Option (Nat × Nat × Nat) := do
+  let (st, f) ← OwnFixture.rootFrame m
+  let occurrence ← match f.point with
+    | (0, 2) => some 0
+    | (0, 3) => some 2
+    | _ => none
+  let .ok _ events _ := execRow st.reach (code.rowOf f.point f.act) m.store []
+    | none
+  let accesses := RowEvent.accesses events
+  let lo ← readOperand m st f accesses 0 occurrence
+  let hi ← readOperand m st f accesses 1 (occurrence + 1)
+  return (occurrence, lo, hi)
+
+def arrived (right : Bool) : Option Bool := do
+  let before ← runSteps right 2
+  let (occurrence, lo, hi) ← formation before
+  let after ← runSteps right 4
+  let (_, frame) ← OwnFixture.rootFrame after
+  let header := frame.point.2
+  let path := incoming occurrence
+  let id (endPoint : Nat) := Sym.header header "r" (.binding "xs") [.range] endPoint
+  let holder : Holder String := { name := "r", targets := [path.atHeader header "r"] }
+  let actual : Valuation := fun s =>
+    if s == .at occurrence then lo else if s == .at (occurrence + 1) then hi else 0
+  let val := combine header (fun name => if name == "r" then some path else none) actual
+  let exchanged := combine header (arm (!right)) Combining.offsets
+  return frame.point == (0, 5) && captured after &&
+    occurrence == (if right then 2 else 0) &&
+    lo == (if right then 1 else 0) && hi == lo &&
+    val (id 0) == lo && val (id 1) == hi &&
+    holderSelected OwnFixture.cells val after.store a holder &&
+    holderSelected OwnFixture.cells exchanged after.store a holder &&
+    val (id 1) - val (id 0) == exchanged (id 1) - exchanged (id 0) &&
+    exchanged (id 0) != lo && exchanged (id 1) != hi
+
+#guard arrived false == some true
+#guard arrived true == some true
 
 end EmptyRangePrefix
 
