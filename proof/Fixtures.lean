@@ -280,6 +280,7 @@ import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
 import Fixtures.OwnPlaces
 import Fixtures.OpenObjects
+import Fixtures.ReturnArgumentStops
 import Fixtures.ReturnReads
 import Fixtures.ReturnSlotModes
 import Fixtures.OverlapStatesTesting
