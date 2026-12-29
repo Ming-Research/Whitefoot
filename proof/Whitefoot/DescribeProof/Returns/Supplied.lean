@@ -150,11 +150,12 @@ private theorem extend {r : Root} {ts : List Place} {base : RefSupport} {i : Nat
     obtain ⟨quiet, safe, calm⟩ := ok e List.mem_cons_self
     have same : lastBind (t.push e) r = lastBind t r := by
       rw [Creation.last_push]
-      cases k : e.kind <;> try rfl
       split
-      · rename_i hit
-        obtain rfl := beq_iff_eq.mp hit
-        exact (quiet _ _ k).elim
+      · rename_i q us b k
+        by_cases eq : q = r
+        · subst q
+          exact (quiet _ _ k).elim
+        · simp [eq]
       · rfl
     rw [ConsumeKeeps.append_cons_toArray]
     exact ih _ (same.trans last) (Creation.valid_push last valid e same safe calm)
@@ -177,5 +178,125 @@ theorem binding {next : Machine SourcePt} {act : ActId} {args : List (String × 
   obtain ⟨kept, valid⟩ := extend es _ last (bound.valid x v ts arg targets) events
   rw [since]
   exact ⟨valid, i, kept⟩
+
+
+variable {m : Machine SourcePt} {prior : List (Machine SourcePt)} {b : BodyReturn R src m prior}
+
+/-- The incoming step and the actual returning row belong to one call.
+The definition can return from a different point of the same instance. -/
+structure Run (b : BodyReturn R src m prior) (env : Env) (start : EntryStart) (received : start.Formed) where
+  next : Machine SourcePt
+  first : Frame SourcePt
+  top : Strand SourcePt
+  last : Machine SourcePt
+  earlier : List (Machine SourcePt)
+  strand : Strand SourcePt
+  target : SuppliedAt R src b.g.point b.entry
+  interval : CallInterval R src env start received b.s b.made b.earlier b.strand b.store b.entry b.passed
+    last earlier b.k next top first
+  returns : FrameReturns R src prior b.s strand last earlier b.k b.rs b.atEnd
+  logged : ExitHistory.Logged next.store next.trace
+
+def writes (b : BodyReturn R src m prior) (x : String) : Prop :=
+  ∃ region, (x, region) ∈ (R.setting src).rowWrites b.info.callee
+
+/-- Facts from argument checking and the definition, indexed by the
+physical capture. Coverage is per root so private writes need no row
+entry. The final typing implication is the return case of #2302. -/
+structure Capture (run : Run b env start received) (x : String) (v : Held) (ty : (R.setting src).Ty) where
+  body : Body R.BodyTy
+  t : R.BodyTy
+  own : R.ownType src ty = some t
+  arg : (x, v) ∈ b.passed
+  param : (x, t, BindMode.ref) ∈ body.params
+  names : b.passed.map Prod.fst = body.boundNames
+  copies : entriesPaired body b.passed = true
+  counted : ∀ r, run.next.store.root? r = some v → v.counted
+  whole : ∃ r : Root, rangeHeldOk (r, v) = true
+  fits : selFitsExcept (R.cells src) b.store [] t v.sel? = true
+  clear : ∀ d ∈ b.dests, b.store.get? d = none → ∀ p ∈ heldPlaces v, d.overlaps p = false
+  selected : Place → Prop
+  edits : ∀ p ∈ heldPlaces v ++ v.support.places,
+    FrameStep.Edits (WritesUnder.Under selected) p.root b.store b.atEnd.store
+  protectedParts : ∀ p ∈ heldPlaces v, WritesUnder.Spared selected p
+  apart : ¬ writes b x → ∀ c, selected c → ∀ p ∈ heldPlaces v, c.overlaps p = false
+  mode : Option RangeMode
+  base : Place
+  initial : captureTyped (R.setting src) ty mode run.next.store base v = true
+  typed : ∀ store es, execRow run.strand.reach (Code.rowAt (R.code src) b.k.point b.k.act)
+      run.last.store [] = .ok store es (.ret b.rs) →
+    run.next.store.root? (.binding b.k.act x) = some v → writes b x →
+    captureTyped (R.setting src) ty mode run.next.store base v = true →
+    captureTyped (R.setting src) ty mode store base v = true
+
+variable {run : Run b env start received} {x : String} {ty : (R.setting src).Ty}
+
+theorem Capture.bound (c : Capture run x v ty) :
+    EntryRows.Bound run.next b.store b.k.act b.passed :=
+  run.interval.act.symm ▸ run.interval.bound
+
+/-- The same argument supplies both names. No inference from equality
+of the values in two different slots is needed. -/
+theorem Capture.pair (c : Capture run x v ty) :
+    (entryName x, v) ∈ b.passed ∧ v.targets = some (heldPlaces v) := by
+  obtain ⟨u, here, saved, ref⟩ := entry_pair c.names c.copies c.param
+  have eq : u = v := Option.some.inj ((bindArgs_lookup b.store b.k.act _ c.bound.distinct here).symm.trans
+    (bindArgs_lookup _ _ _ c.bound.distinct c.arg))
+  subst u
+  refine ⟨saved, ?_⟩
+  cases v <;> first | rfl | cases ref
+
+theorem Capture.fit (c : Capture run x v ty) (h : StaticPremises w permits src env start received) :
+    v.counted ∧ CallWrites.FitsAcross (R.cells src) b.store b.atEnd.store b.dests c.t v (heldPlaces v) := by
+  have held : run.next.store.root? (.binding b.k.act x) = some v := by
+    rw [c.bound.stored]
+    exact bindArgs_lookup _ _ _ c.bound.distinct c.arg
+  refine ⟨c.counted _ held, across h c.own c.pair.2 c.whole c.fits c.clear
+    (fun p hp => c.edits p (List.mem_append_left _ hp)) (mode := c.mode) (q := c.base) ?_ c.apart⟩
+  intro wrote
+  obtain ⟨store, es, row, end_⟩ := run.returns.row
+  rw [end_, Machine.afterRow_store]
+  exact c.typed store es row held wrote c.initial
+
+theorem written_passed (h : StaticPremises w permits src env start received)
+    (c : Capture run x v ty) {region : RowRegion}
+    (_write : (x, region) ∈ (R.setting src).rowWrites b.info.callee) :
+    v.counted ∧ ∃ t ts, R.ownType src ty = some t ∧ v.targets = some ts ∧
+      CallWrites.FitsAcross (R.cells src) b.store b.atEnd.store b.dests t v ts ∧
+      ∀ p ∈ ts, ∀ z : Place, z.covers p = true → p.covers z = false →
+        (b.atEnd.store.get? z).map Held.shape = (b.store.get? z).map Held.shape := by
+  obtain ⟨counted, fit⟩ := c.fit h
+  exact ⟨counted, c.t, _, c.own, c.pair.2, fit, fun p hp _ above strict =>
+    ancestors (c.edits p (List.mem_append_left _ hp)) (c.protectedParts p hp) above strict⟩
+
+/-- Comparison protects a read's support. The two event intervals have
+different endpoints, since the return row can write. -/
+structure Read (c : Capture run x v ty) : Prop where
+  support : ∀ p ∈ v.support.places, ∀ a, c.selected a → a.covers p ≠ true
+  readable : ∀ p ∈ heldPlaces v ++ v.support.places, StrandLocal.Readable b.s b.under.holding p.root
+  old : ∀ p ∈ heldPlaces v ++ v.support.places, ∀ a y, p.root = .binding a y → FrameStep.Allocated b.made a
+  events : ∀ y trace, (y = x ∧ trace = run.last.trace) ∨ (y = entryName x ∧ trace = b.atEnd.trace) →
+    ∃ es : List Event, trace = run.next.trace ++ es.toArray ∧
+      ∀ e ∈ es, Preserves (.binding b.k.act y) (heldPlaces v) v.support e
+
+theorem read_passed (h : StaticPremises w permits src env start received)
+    (c : Capture run x v ty) (read : b.info.readsThrough x) (checks : b.info.readsThrough x → Read c) :
+    refValid run.last.trace (.binding b.k.act x) = true ∧
+    refValid b.atEnd.trace (.binding b.k.act (entryName x)) = true ∧ v.counted ∧
+    CallWrites.FitsAcross (R.cells src) b.store b.atEnd.store b.dests c.t v (heldPlaces v) ∧
+    (∃ i, lastBind b.atEnd.trace (.binding b.k.act (entryName x)) = some (i, heldPlaces v, v.support)) ∧
+    (∀ p ∈ heldPlaces v ++ v.support.places, KeptRoot b.s b.under.holding b.k.act p.root) ∧
+    WaysKept.HeadsKept b.store b.atEnd.store v := by
+  have ok := checks read
+  obtain ⟨_, before_, safe⟩ := ok.events x run.last.trace (.inl ⟨rfl, rfl⟩)
+  obtain ⟨_, after_, saved⟩ := ok.events (entryName x) b.atEnd.trace (.inr ⟨rfl, rfl⟩)
+  obtain ⟨valid, last⟩ := binding c.bound run.logged c.pair.1 c.pair.2 after_ saved
+  obtain ⟨counted, fit⟩ := c.fit h
+  refine ⟨(binding c.bound run.logged c.arg c.pair.2 before_ safe).1, valid, counted, fit, last, ?_,
+    heads c.edits c.protectedParts ok.support⟩
+  intro p hp
+  refine ⟨ok.readable p hp, fun y eq => run.interval.fresh ?_⟩
+  rw [← run.interval.act]
+  exact ok.old p hp _ y eq
 
 end Kernel.DescribeProof.Returns.Supplied
