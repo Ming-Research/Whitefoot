@@ -402,6 +402,9 @@ import Whitefoot.ConcurrencyProof.CopyEdits
 import Whitefoot.ConcurrencyProof.CopyLifetime
 import Whitefoot.ConcurrencyProof.CopyAccess
 import Whitefoot.ConcurrencyProof.CopyProgress
+import Whitefoot.ConcurrencyProof.CopyRedirect
+import Whitefoot.ConcurrencyProof.CopyWriteback
+import Whitefoot.ConcurrencyProof.SourceCopyProgress
 import Whitefoot.ConcurrencyProof.JoinHistory
 import Whitefoot.ConcurrencyProof.JoinReads
 import Whitefoot.ConcurrencyProof.SerialApart
