@@ -32,8 +32,8 @@ theorem reread {L : Ledger} {act : ActId} {loop : SPos} {r : String} {e : LastBo
 /-- Follow the root strand to the first launch it takes. Observe the holder
 before the header row, separately from the offsets the ledger takes along. -/
 def check (c : Case) (w : RefFlow) (loop : SPos) (r : String) :
-    Nat → Machine SourcePt → Ledger → Option Sel → Bool
-  | 0, _, _, _ => false
+    Nat → Machine SourcePt → Ledger → Option Sel → String
+  | 0, _, _, _ => "no launch"
   | n + 1, m, L, saved =>
     match rowFrame? m (.strand []), stepBy c.code env m [] with
     | some f, some next =>
@@ -48,18 +48,23 @@ def check (c : Case) (w : RefFlow) (loop : SPos) (r : String) :
         let fromSite := (headerTarget A S f.act (targetName loop r)).map (·.capture [])
         let a := Place.binding f.act (binderName c.array.1 c.array.2)
         let changed := (S.root? (.binding f.act r)).bind Held.sel?
-        !m.members.any (·.2.taken) && f.point.pos == c.site.first &&
-          fromHead == some (.range a.run (c.places c.slots)) && fromSite == fromHead &&
-          changed.map (·.capture []) != fromHead &&
-          (c.code.outerReferences c.site).any fun (_, qs) => qs.any fun q =>
+        let named := (c.code.outerReferences c.site).any fun (_, qs) => qs.any fun q =>
             q.any fun p => p.current.any fun t => t.loop == loop && t.holder == r
+        let tests := [("first", !m.members.any (·.2.taken)), ("position", f.point.pos == c.site.first),
+          ("header", fromHead == some (.range a.run (c.places c.slots))), ("ledger", fromSite == fromHead),
+          ("rebound", changed.map (·.capture []) != fromHead), ("listed", named)]
+        let failed := (tests.filter fun x => !x.2).map Prod.fst
+        if failed.isEmpty then "" else
+          let targets := (c.code.outerReferences c.site).map fun (x, qs) => (x, qs.map fun q => q.bind (·.current))
+          s!"failed {failed} at {f.point.pos}, targets {reprStr targets}, names {w.names}"
       else check c w loop r n next (L.stepIn (flowAt c.code (some w)) m (.strand []) next) here
-    | _, _ => false
+    | none, some next => check c w loop r n next (L.stepIn (flowAt c.code (some w)) m (.strand []) next) saved
+    | _, none => s!"no step with {n} remaining"
 
 #eval show IO Unit from do
   let some c := cases[5]? | throw <| IO.userError "missing alias case"
   let some w := flowOf params c.source c.source.entryPt | throw <| IO.userError "missing flow"
-  unless check c w [4] (binderName "r" [3]) 100 (Machine.start c.code) {} none do
-    throw <| IO.userError "the launch through q must use the range r held on entry"
+  let why := check c w [4] (binderName "r" [3]) 100 (Machine.start c.code) {} none
+  unless why.isEmpty do throw <| IO.userError why
 
 end FormedReferences.LaunchTargets
