@@ -238,9 +238,11 @@ theorem transfer_delivery {s : StrandId} {st : Strand P} {k : Nat} (le : w.call.
     have old := (frame_allocated here.1 hz (mem_framed.mpr ⟨l, hl, eq⟩)).1
     exact Nat.lt_irrefl _ old
   intro t n tp delivery
-  generalize old : w.call.act = A at delivery
-  have same := act.trans old
-  cases delivery with
+  rw [← fresh]
+  suffices ∀ A, f.act = A → Leaves R.code R.env ms t n A → Leaves R.code R.env ms t n g.act from
+    this _ act delivery
+  intro A same leaves
+  cases leaves with
   | returned there step ran bound =>
     have eq := tail_is_departure run jp (by omega) here h.2.2.2.1 tail there step ran
       (.inl ⟨_, rfl⟩) same.symm
@@ -274,7 +276,7 @@ theorem transfer_delivery {s : StrandId} {st : Strand P} {k : Nat} (le : w.call.
     rcases set_cases hy with sameY | ⟨was, _⟩
     · subst y
       have eq := top g hg new
-      rw [← fresh, eq, is]
+      rw [eq, is]
       exact later
     · exact (new y was g hg rfl).elim
 
@@ -514,8 +516,10 @@ theorem CallTurns.write_covered (F : CallTurns w prog r ms p j e) {t n : Nat} (g
     obtain ⟨z, above, h, there, frames, id, _⟩ := last.stack
     have bound := left_bound F.run F.last running step ran ends
       ⟨z, List.mem_of_find?_eq_some there, h, by rw [frames]; simp, id.trans is.symm⟩
-    obtain rfl : q = e := by omega
-    obtain rfl : t = e := by omega
+    have qe : q = e := by omega
+    subst q
+    have te : t = e := by omega
+    subst t
     have W := FrameReach.struct_reaches running.1
     obtain ⟨hs, hf⟩ := running_mem running
     have same := (W.apart st hs z (List.mem_of_find?_eq_some there) f.act
@@ -547,7 +551,7 @@ theorem CallTurns.step_under (F : CallTurns w prog r ms p j e) {i : Nat} (gt : j
   have ip : i < p := Nat.lt_trans lt F.last
   have reach := F.run.started (Nat.le_of_lt ip)
   have here : R.Reached (ms i) := F.reached.earlier reach (F.run.reaches (Nat.le_of_lt ip) (Nat.le_refl p))
-  have next : R.Reached (ms (i + 1)) := F.reached.earlier (F.run.started (Nat.le_of_lt ip)) (F.run.reaches (Nat.le_of_lt ip) (Nat.le_refl p))
+  have next : R.Reached (ms (i + 1)) := F.reached.earlier (F.run.started ip) (F.run.reaches ip (Nat.le_refl p))
   have ne : a.kind ≠ .read := fun read => by simp [Access.writes, read] at writes
   obtain ⟨_, _, spares⟩ := F.spares i gt lt
   obtain ⟨d, hd, over, _⟩ := (spares ev he).changes a kind ne old.1
