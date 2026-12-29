@@ -107,10 +107,11 @@ theorem read_typed (result : RootTypes.atomResult act = some i) (kind : CanReuse
     exact typed
   | _ => cases kind
 
-theorem supplied_typed (laws : StateLaws σ) (counts : CountsFit σ) {done : List (Act σ)} {z : Int}
+theorem supplied_value_typed (laws : StateLaws σ) (counts : CountsFit σ) {done : List (Act σ)}
     (supplied : Supplied done i) (well : st.WellFormed = true) (formed : st.actsFormed done = true)
     (taken : ActsTaken σ st done a b prior out) (held : out v) (covers : CoversUnder σ (st.applyAll done) b v)
-    (read : (st.applyAll done).readsVal i = true) (value : offsetAt (st.applyAll done) v i = some z) : ValueTyped (st.applyAll done) v i := by
+    (read : (st.applyAll done).readsVal i = true) :
+    ValueTyped (st.applyAll done) v i := by
   obtain ⟨act, mem, result⟩ := supplied
   obtain ⟨pre, rest, rfl⟩ := List.append_of_mem mem
   obtain ⟨c, mid, left, right⟩ := taken_split pre taken
@@ -118,7 +119,7 @@ theorem supplied_typed (laws : StateLaws σ) (counts : CountsFit σ) {done : Lis
   | cons _ _ _ _ d _ _ _ prepare tail =>
     rw [actsFormed_append, Bool.and_eq_true, State.actsFormed, Bool.and_eq_true] at formed
     rw [State.applyAll_append, show (st.applyAll pre).applyAll (act :: rest) =
-      ((st.applyAll pre).perform act).applyAll rest from rfl] at covers read value ⊢
+      ((st.applyAll pre).perform act).applyAll rest from rfl] at covers read ⊢
     have wf := acts_wellFormed laws well formed.1
     obtain ⟨ext, next⟩ := (transfersExtend σ (fun _ _ => false) laws).2.1 _ _ wf formed.2.1
     obtain ⟨w, from_, _, past⟩ := earlier laws tail next formed.2.2 held covers
