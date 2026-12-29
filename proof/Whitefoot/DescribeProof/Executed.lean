@@ -2,7 +2,10 @@ import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeStatements
 import Whitefoot.OwnProofs.CountedRuns
-import Whitefoot.SafetyProof
+import Whitefoot.SafetyProof.Calls
+import Whitefoot.SafetyProof.States
+import Whitefoot.SafetyProof.Contexts
+import Whitefoot.SafetyProof.Rows
 
 /-!
 # What an executed prefix gives the description of its newest machine
