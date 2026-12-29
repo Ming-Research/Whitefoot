@@ -197,4 +197,95 @@ theorem part_inside (ty el : MT) (a : Owned) (s : ObservationStep) (p : Path)
     · cases part
   | _ => cases part
 
+
+private theorem runtime_cells {t : Ty} (h : (measuresOf I.inv t).contains .capExact = true) :
+    I.measureCell (.owned t) "cap" = some .capExact ∧
+    I.measureCell (.owned t) "len" = some .lenExact ∧
+    (measuresOf I.inv t).contains .capConstant = false := by
+  have rows := rowOf_all (P := fun r =>
+    let ms := r.measures.filter (· != .noMeasure)
+    !ms.contains .capExact ||
+      (decide (ms.find? (·.name == "cap") = some .capExact) &&
+       decide (ms.find? (·.name == "len") = some .lenExact) && !ms.contains .capConstant))
+    (by decide +kernel) I.inv t
+  unfold measuresOf at h
+  simp only [h, Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq,
+    Bool.not_eq_true'] at rows
+  exact ⟨rows.1.1, rows.1.2, rows.2⟩
+
+private theorem page_runtime {t : Ty} {m : String} (h : I.measureCell (.owned t) m = some .pageCount) :
+    (measuresOf I.inv t).contains .capExact = true := by
+  have mem : MeasureCell.pageCount ∈ measuresOf I.inv t := List.mem_of_find?_eq_some h
+  have rows := rowOf_all (P := fun r =>
+    let ms := r.measures.filter (· != .noMeasure)
+    !ms.contains .pageCount || ms.contains .capExact) (by decide +kernel) I.inv t
+  change (!(measuresOf I.inv t).contains .pageCount || (measuresOf I.inv t).contains .capExact) = true at rows
+  rw [List.contains_iff_mem.2 mem] at rows
+  exact rows
+
+theorem linked_measures (ty : MT) (m : String) (x y : Term) (f : RelFrame I.chapterSetting.toRelSetting)
+    (w : Owned) (z : Int) (read : I.chapterSetting.measure ty m w = some z)
+    (hy : evalVal I.chapterSetting.toRelSetting f y = some (.int z)) (typed : I.typed w ty = true)
+    (agree : ∀ k v, I.chapterSetting.measure ty k w = some v →
+      evalVal I.chapterSetting.toRelSetting f (.measure x k) = some (.int v)) :
+    ∀ r ∈ (I.measureLink ty m).relations x y, evalRel I.chapterSetting.toRelSetting f r = some true := by
+  obtain ⟨n, hn, rfl⟩ := Option.map_eq_some_iff.1 (show (I.measureNat ty m w).map Int.ofNat = some z from read)
+  cases ty with
+  | owned t =>
+    have capRead (rt : (measuresOf I.inv t).contains .capExact = true)
+        (c : Nat) (hc : w.numberAt Layout.cap = some c) :
+        evalVal I.chapterSetting.toRelSetting f (.measure x "cap") = some (.int c) := by
+      apply agree
+      change (I.measureNat (.owned t) "cap" w).map Int.ofNat = _
+      simp only [measureNat, (runtime_cells rt).1, Option.bind_some, MeasureCell.read,
+        MeasureCell.part, MeasureCell.bounded, hc, Option.map_some]
+    intro r hr
+    unfold measureNat at hn
+    unfold measureLink at hr
+    cases cell : I.measureCell (.owned t) m with
+    | none => rw [cell] at hn; cases hn
+    | some a =>
+      rw [cell] at hn hr
+      cases a with
+      | lenExact | headBounded =>
+        by_cases rt : (measuresOf I.inv t).contains .capExact = true
+        · simp only [rt, ↓reduceIte, MeasureLink.relations, List.mem_singleton] at hr
+          subst r
+          simp only [Option.bind_some, MeasureCell.read, MeasureCell.part, MeasureCell.bounded,
+            (runtime_cells rt).2.2, Bool.false_eq_true, ↓reduceIte] at hn
+          obtain ⟨k, hn, heq⟩ := Option.map_eq_some_iff.1 hn
+          change k = n at heq
+          subst k
+          obtain ⟨l,c,d,hl,hc,hd,le,de⟩ := runtime_words rt typed hn
+          have bound : n ≤ c := by
+            first
+            | have b : MeasureCell.Bounds (some c) l l .lenExact := by
+                intro k eq; cases eq; exact le
+              rw [hl] at hn
+              exact Option.some.inj hn ▸ b c rfl
+            | have b : MeasureCell.Bounds (some c) l d .headBounded := by
+                intro k eq; cases eq; exact de
+              rw [hd] at hn
+              exact Option.some.inj hn ▸ b c rfl
+          simp only [evalRel, hy, capRead rt c hc, Cmp.eval, Option.some.injEq, decide_eq_true_eq]
+          omega
+        · simp [rt, MeasureLink.relations] at hr
+      | pageCount =>
+        have rt := page_runtime cell
+        have hn' : (w.numberAt Layout.len).map (pageCount (I.measurePage t)) = some n := hn
+        obtain ⟨l, hl, rfl⟩ := Option.map_eq_some_iff.1 hn'
+        have len := agree "len" (Int.ofNat l) (by
+          change (I.measureNat (.owned t) "len" w).map Int.ofNat = _
+          simp only [measureNat, (runtime_cells rt).2.1, Option.bind_some, MeasureCell.read,
+            MeasureCell.part, MeasureCell.bounded, (runtime_cells rt).2.2, Bool.false_eq_true,
+            ↓reduceIte, hl, Option.map_some])
+        have zero : evalVal I.chapterSetting.toRelSetting f (.lit 64 false 0) = some (.int 0) := rfl
+        obtain ⟨empty, positive, le⟩ := measurePage_bounds (I := I) t l
+        simp only [MeasureLink.relations, List.mem_cons, List.not_mem_nil, or_false] at hr
+        rcases hr with rfl | rfl | rfl <;>
+          simp only [evalRel, hy, len, zero, Cmp.eval, Option.some.injEq, Bool.or_eq_true, decide_eq_true_eq] <;>
+          omega
+      | _ => cases hr
+  | _ => cases typed
+
 end Kernel.ChapterInput

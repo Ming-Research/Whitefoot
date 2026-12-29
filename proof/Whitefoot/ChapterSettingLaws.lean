@@ -1,4 +1,5 @@
 import Whitefoot.ChapterSettingProof.Inside
+import Whitefoot.CarriedNames
 
 /-!
 # Which laws of `StateLaws` the chapters' setting is still to be proved to meet
@@ -63,13 +64,13 @@ def ChapterRowFactsStable : Prop := ChapterLaw fun σ =>
 
 /-- A measure's facts name only the value and the measure. -/
 def ChapterMeasureFactsNames : Prop := ChapterLaw fun σ =>
-  ∀ (ty : σ.Ty) (m : String) (x y : Term), ∀ rel ∈ σ.measureFacts ty m x y,
+  ∀ (ty : σ.Ty) (m : String) (x y : Term), ∀ rel ∈ σ.fullMeasureFacts ty m x y,
     ∀ z ∈ rel.names, z ∈ x.names ∨ z ∈ y.names
 
 /-- A measure's facts are stable where the value and the measure are. -/
 def ChapterMeasureFactsStable : Prop := ChapterLaw fun σ =>
   ∀ (ty : σ.Ty) (m : String) (x y : Term),
-    x.stable = true → y.stable = true → ∀ rel ∈ σ.measureFacts ty m x y, rel.stable = true
+    x.stable = true → y.stable = true → ∀ rel ∈ σ.fullMeasureFacts ty m x y, rel.stable = true
 
 private theorem literal_measure_fact (I : ChapterInput) (ty : MT) (m : String) (y : Term)
     (r : Rel) (hr : r ∈ I.measureFacts ty m y) :
@@ -85,17 +86,48 @@ private theorem literal_measure_fact (I : ChapterInput) (ty : MT) (m : String) (
       all_goals first | exact ⟨_, _, hr⟩ | exact ⟨_, _, hr.2⟩
   | _ => cases hr
 
+private theorem sibling_names (x : Term) (m z : String) : z ∈ (Term.measure x m).names ↔ z ∈ x.names := by
+  simp only [Frames.mem_names_iff, Term.normAt, Term.formedReads, List.mem_append, List.mem_singleton]
+  constructor
+  · rintro ⟨s,h | rfl,hs⟩
+    · exact ⟨s,h,hs⟩
+    · exact Carry.root_formed (x.normAt false) hs
+  · rintro ⟨s,h,hs⟩
+    exact ⟨s,Or.inl h,hs⟩
+
+private theorem link_names (link : MeasureLink) (x y : Term) (r : Rel)
+    (hr : r ∈ link.relations x y) (z : String) (hz : z ∈ r.names) : z ∈ x.names ∨ z ∈ y.names := by
+  have cmp (op : Cmp) (a b : Term) : z ∈ (Rel.cmp op a b).names ↔ z ∈ a.names ∨ z ∈ b.names := by
+    simp only [Rel.names, Term.names, Rel.reads, List.mem_eraseDups, List.filterMap_append, List.mem_append]
+  have both (a b : Rel) : z ∈ (Rel.truth2 .bor a b).names ↔ z ∈ a.names ∨ z ∈ b.names := by
+    simp only [Rel.names, Rel.reads, List.mem_eraseDups, List.filterMap_append, List.mem_append]
+  have zero : (Term.lit 64 false 0).names = [] := rfl
+  cases link <;> simp [MeasureLink.relations] at hr
+  all_goals
+    first | subst r | rcases hr with rfl | rfl | rfl
+    all_goals
+      simp only [both, cmp, sibling_names, zero, List.not_mem_nil, or_false, false_or] at hz
+      first | exact hz | exact Or.comm.mp hz
+
 theorem chapterMeasureFactsNames : ChapterMeasureFactsNames := by
   intro I _ ty m x y r hr z hz
-  obtain ⟨op, n, rfl⟩ := literal_measure_fact I ty m y r hr
-  right
-  have empty : (Term.lit 64 false n).reads = [] := rfl
-  simpa only [Rel.names, Rel.reads, empty, List.append_nil, Term.names] using hz
+  rcases List.mem_append.mp hr with hr | hr
+  · obtain ⟨op, n, rfl⟩ := literal_measure_fact I ty m y r hr
+    right
+    have empty : (Term.lit 64 false n).reads = [] := rfl
+    simpa only [Rel.names, Rel.reads, empty, List.append_nil, Term.names] using hz
+  · exact link_names _ _ _ _ hr _ hz
 
 theorem chapterMeasureFactsStable : ChapterMeasureFactsStable := by
-  intro I _ ty m x y _ hy r hr
-  obtain ⟨op, n, rfl⟩ := literal_measure_fact I ty m y r hr
-  simp [Rel.stable, Term.stable, hy]
+  intro I _ ty m x y hx hy r hr
+  rcases List.mem_append.mp hr with hr | hr
+  · obtain ⟨op, n, rfl⟩ := literal_measure_fact I ty m y r hr
+    simp [Rel.stable, Term.stable, hy]
+  · generalize I.chapterSetting.measureLink ty m = link at hr
+    cases link <;> simp [MeasureLink.relations] at hr
+    all_goals
+      first | subst r | rcases hr with rfl | rfl | rfl
+      all_goals simp [Rel.stable, Term.stable, hx, hy]
 
 /-- A value of an integer type is an integer of its range [TYPE-1]. -/
 def ChapterRanges : Prop := ChapterLaw fun σ =>
@@ -189,7 +221,10 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   variants := ChapterInput.variants_law
   parts := parts I L
   part_replaced := partReplaced I L
-  measures := ChapterInput.measures_law
+  literal_measures := ChapterInput.measures_law
+  measures ty m x y f w z hx read hy typed agree r hr :=
+    (List.mem_append.mp hr).elim (ChapterInput.measures_law ty m x y f w z hx read hy r)
+      (ChapterInput.linked_measures ty m x y f w z read hy typed agree r)
   const_bounds := ChapterInput.const_bounds
   range_ordered := ChapterInput.range_ordered
   variants_distinct := ChapterInput.variants_distinct L

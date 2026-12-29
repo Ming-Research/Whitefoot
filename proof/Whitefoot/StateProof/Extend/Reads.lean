@@ -322,8 +322,8 @@ theorem measureRead_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {name x :
       obtain ⟨f, i⟩ := a
       have hmem := mem_of_mem_zipIdx ha
       refine addFact_wf ws _ _ _ _ _ (rel_factOk _ _ ?_ fun y hy => ?_)
-      · exact hl.measure_facts_stable _ _ _ _ hform.1 rfl f hmem
-      · rcases hl.measure_facts_names _ _ _ _ f hmem y hy with h | h
+      · exact hl.measure_facts_stable _ _ _ _ hform.1 rfl f (List.mem_append_left _ hmem)
+      · rcases hl.measure_facts_names _ _ _ _ f (List.mem_append_left _ hmem) y hy with h | h
         · rw [hform.2 y h, hcan]
           exact hs.kept.isVal hx1
         · rw [name_names h]

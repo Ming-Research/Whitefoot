@@ -544,7 +544,7 @@ theorem measure_facts_true (hl : StateLaws σ) {T : State σ} (hw : T.WellFormed
     rw [hty] at hty'
     cases hty'
     exact relFact_true h1 (by rw [h2]; decide)
-      (hl.measures ty m _ (.name name) _ w z (evalVal_termOf hw hn hk hx a.entry a.store a.history) hz
+      (hl.literal_measures ty m _ (.name name) _ w z (evalVal_termOf hw hn hk hx a.entry a.store a.history) hz
         (evalVal_node hw hm rfl hh a.entry a.store a.history) rel hrel)
 
 /-! ### Reads -/

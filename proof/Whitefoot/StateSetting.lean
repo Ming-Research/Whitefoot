@@ -655,6 +655,21 @@ def LayoutQuery.group (idx : String → Option Int) : SRowSelection → LayoutQu
     | none => .rowSlots (.segment x)
   | sel => .rowSlots sel
 
+/-- The other word a Measures cell relates its reading to [TYPE-12]. -/
+inductive MeasureLink where
+  | none
+  | capacity
+  | pages
+
+def MeasureLink.relations (x y : Term) : MeasureLink → List Rel
+  | .none => []
+  | .capacity => [.cmp .le y (.measure x "cap")]
+  | .pages =>
+    let len := Term.measure x "len"
+    let zero := Term.lit 64 false 0
+    [.cmp .le y len, .truth2 .bor (.cmp .ne len zero) (.cmp .eq y zero),
+      .truth2 .bor (.cmp .le len zero) (.cmp .lt zero y)]
+
 /-- What chapter 11's state reads from other chapters beyond what the
 relation language reads. -/
 structure StateSetting extends RelSetting where
@@ -694,6 +709,8 @@ structure StateSetting extends RelSetting where
   /-- What a measure's Measures cell states of it in every state, over the
   value and the measure's value [TYPE-12] (L3). -/
   measureFacts : Ty → String → Term → Term → List Rel
+  /-- Additional relations requiring typed content at the source. -/
+  measureLink : Ty → String → MeasureLink := fun _ _ => .none
   /-- The least and the greatest integer a constant's declaration gives at
   the positions a read of it may select [CONST-2] (L3). -/
   constBounds : String → Option (Int × Int)
@@ -765,6 +782,9 @@ structure StateSetting extends RelSetting where
   /-- How many of the integers and measures of a joined value's type a join
   bounds [STATE-4]. A fixture lowers it. -/
   partCeiling : Nat := 512
+
+def StateSetting.fullMeasureFacts (σ : StateSetting) (ty : σ.Ty) (m : String) (x y : Term) : List Rel :=
+  σ.measureFacts ty m x y ++ (σ.measureLink ty m).relations x y
 
 /-- Whether a subscript of a type selects one element: it does unless the type
 is a run of segments, where it selects a segment [TYPE-12, REF-4]. A setting

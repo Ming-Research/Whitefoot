@@ -323,7 +323,7 @@ theorem measureRels_hold (laws : StateLaws σ) (hT : ∀ x a b, f.tyOf x = some 
       | value w => exact rel_bind_some hm
       | place s q => exact rel_bind_some hm
     obtain ⟨w, hw, hmz⟩ := hv
-    exact laws.measures ty m _ (.measure _ m) f w z (val_of_read (fun w he => h2 w he) hrd hw) hmz hz' r hr
+    exact laws.literal_measures ty m _ (.measure _ m) f w z (val_of_read (fun w he => h2 w he) hrd hw) hmz hz' r hr
   · cases hr
 
 theorem measuresIn_mem {l : List Term} {p : Term × String} (h : p ∈ measuresIn l) : Term.measure p.1 p.2 ∈ l := by

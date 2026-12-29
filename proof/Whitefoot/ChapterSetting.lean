@@ -156,10 +156,8 @@ def MeasureCell.bounded (cells : List MeasureCell) (cap : Option Nat) (n : Nat) 
   | .lenExact | .headBounded => if cells.contains .capConstant then (cap.map (min n)).getD n else n
   | _ => n
 
-/-- What a measure's cell states of its value in every state, for a type with
-a constant capacity (`MeasureCell.bounded`). What `MeasureCell.Bounds` states
-beside another measure of the value, a runtime capacity or the length of a
-page count, is left out (`LEAN-L8/1880.md`). -/
+/-- Consequences of the reading alone, including constant capacities.
+The bounds involving a second reading are given by `ChapterInput.measureLink`. -/
 def MeasureCell.facts (cells : List MeasureCell) (cap : Option Nat) (y : Term) : MeasureCell → List Rel
   | .lenConstant | .capConstant => (cap.map fun (c : Nat) => Rel.cmp .eq y (.lit 64 false c)).toList
   | .lenExact | .headBounded =>
@@ -309,6 +307,15 @@ def measureFacts : MT → String → Term → List Rel
   | .owned t, m, y =>
     ((I.measureCell (.owned t) m).map fun c => c.facts (measuresOf I.inv t) (constCapacityOf t) y).getD []
   | _, _, _ => []
+
+def measureLink : MT → String → MeasureLink
+  | .owned t, m =>
+    match I.measureCell (.owned t) m with
+    | some .lenExact | some .headBounded =>
+      if (measuresOf I.inv t).contains .capExact then .capacity else .none
+    | some .pageCount => .pages
+    | _ => .none
+  | _, _ => .none
 
 /-- Where a value keeps a measure. -/
 def measurePath (ty : MT) (m : String) : Option Path := (I.measureCell ty m).bind fun c => c.part.map ([·])
@@ -550,6 +557,7 @@ def chapterSetting : StateSetting where
   commutes := exactRowCommutes
   apply r ws := (tableOperation (rowKeyParts r).1 (rowKeyParts r).2 ws).toOption
   measureFacts ty m _ y := I.measureFacts ty m y
+  measureLink := I.measureLink
   constBounds x := (I.consts x).bind fun (_, z) => z.map fun z => (z, z)
   rowPaths := I.rowPaths
   rowSlots := I.rowSlots

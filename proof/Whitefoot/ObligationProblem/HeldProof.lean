@@ -622,7 +622,7 @@ theorem fixedLen_val (laws : StateLaws σ) {ty : σ.Ty} {l : Term} (h : fixedLen
   let g : RelFrame σ.toRelSetting :=
     { f with roots := [⟨baseProbe, .constant "", .owned w, ty⟩], bound := [(lenProbe, n)] }
   have h1 : evalRel σ.toRelSetting g rel = some true := by
-    refine laws.measures ty "len" (.name baseProbe) (.name lenProbe) g w n ?_ hn ?_ rel hrel
+    refine laws.literal_measures ty "len" (.name baseProbe) (.name lenProbe) g w n ?_ hn ?_ rel hrel
     · simp [evalVal, g, RelFrame.lookup, lenProbe, baseProbe, List.lookup]
     · simp [evalVal, g]
   split at hq
