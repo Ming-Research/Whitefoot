@@ -212,7 +212,10 @@ theorem update_tail (H : Known w permits src env start received m prior) (ready 
   have given := H.for_walk (s := s) at_
     (rowWalking H.runs H.tries ready found (H.straight ready found) H.writes False)
     ready (fun e => e) (fun stands => RowAt.valid stands)
-  have walked := arguments_evaluated given (fun n => (operands_taken H.places H.forms H.entries given n).2)
+    (fun _ {_ _ _} stands => by
+      obtain ⟨u, path, _⟩ := RowAt.stands stands
+      exact H.whole s f strand ready found u _ path)
+  have walked := arguments_evaluated given (fun n => (operands_taken H.places H.forms H.entries H.selections given n).2)
     (later := []) (fuel := fuel') (k := fin) (st := st.applyAll head.2.1) (b := b)
     (held := out) (acc := acc) more rest (by rw [List.append_nil]; exact next) (placed.after first quiet) row
     present
@@ -324,8 +327,8 @@ theorem update_evaluated (H : Known w permits src env start received m prior) (r
         (prior := prior) H.base.validity).valid.validWith⟩
   have given := H.for_walk (s := s) at_
     (takingWalk H.runs H.tries ready found (H.straight ready found) H.writes)
-    ready (fun e => e) (fun stands => stands.valid)
-  rcases target_read (fun n => (operands_taken H.places H.forms H.entries given n).1) (fuel := fuel') is none_ typed one
+    ready (fun e => e) (fun stands => stands.valid) (fun no => absurd trivial no)
+  rcases target_read (fun n => (operands_taken H.places H.forms H.entries H.selections given n).1) (fuel := fuel') is none_ typed one
       edge placed (enter := enter) (moves := moves) atRow with
     ⟨why, stop, _⟩ | ⟨acc, q, y, t, b, out, first, says, path, off, next⟩
   · rw [actual, takeUpdated] at ran

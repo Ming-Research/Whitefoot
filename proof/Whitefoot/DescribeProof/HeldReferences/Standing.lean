@@ -32,7 +32,7 @@ theorem run_points {w : Witness R} {permits : HostPermits}
     (noTail : EntryRecords.NoTransfer R src start received prior)
     (ex : Execution (R.started src start received) env (m :: prior))
     (know : FormalsApart.RunsKnown R src) (ways : KeepsWays R src env start m prior)
-    (plain : R.NoLengthReferences src)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
     (types : P → TypesStep R src)
     (returns : ReturnPoints R src (m :: prior) P) (s : StrandId) (act : ActId) :
     RunKeeps R src s act (m :: prior) (fun _ => AtActivation act P) := by
@@ -64,7 +64,7 @@ theorem standing_points {w : Witness R} {permits : HostPermits}
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (know : FormalsApart.RunsKnown R src) (ways : KeepsWays R src env start m prior)
-    (plain : R.NoLengthReferences src)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
     (types : P → TypesStep R src)
     (returns : ReturnPoints R src (m :: prior) P)
     {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
@@ -80,7 +80,7 @@ theorem edge_selection {w : Witness R} {permits : HostPermits}
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (know : FormalsApart.RunsKnown R src) (ways : KeepsWays R src env start m prior)
-    (plain : R.NoLengthReferences src)
+    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
     (returns : ReturnPoints R src (m :: prior) False) :
     SelectsReferencesOnEdge R src env start m prior := by
   apply selects_on_edge so.execution know h.accepts plain h.validity

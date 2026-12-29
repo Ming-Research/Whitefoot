@@ -89,6 +89,7 @@ theorem reused_producer (laws : StateLaws σ) (counts : CountsFit σ) (well : st
   | lit => exact False.elim (changed (by rw [State.perform, addValue_canon]))
   | refPart => exact False.elim (changed (by rw [State.perform, State.refPart, addValue_canon]))
   | slice => exact False.elim (changed (by simp only [State.perform, State.slice, addFact_canon, addValue_canon]))
+  | entries => exact False.elim (changed (by simp only [State.perform, State.selectEntries, addFact_canon, addValue_canon]))
   | measureAt | measureThrough | lengthOf =>
     exact .inr (measured_result laws counts well formed result next True.intro)
   | readThrough => exact .inl True.intro
