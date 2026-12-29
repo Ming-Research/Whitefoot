@@ -105,19 +105,19 @@ variable {c : Started SiteCode} {env : Env} {m : M} {L : Ledger} {watch : Watch}
 
 theorem LocalInputs.initial (local_ : LocalInputs c env watch) :
     Initial (Machine.start c).store (needsOf c.code watch (Machine.start c) {}) := by
-    constructor
-    · rintro d ⟨name, seen, eq⟩
-      obtain ⟨d', eq', arg⟩ := local_.entry name seen
-      cases Option.some.inj (eq.symm.trans eq')
-      exact arg
-    · rintro p ⟨name, seen, mem⟩
-      obtain ⟨d, eq, arg⟩ := local_.entry name seen
-      have bases : d.bases = name.bases := by
-        obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp eq
-        rfl
-      rw [← bases] at mem
-      cases arg
-      cases mem
+  constructor
+  · rintro d ⟨name, seen, eq⟩
+    obtain ⟨d', eq', arg⟩ := local_.entry name seen
+    cases Option.some.inj (eq.symm.trans eq')
+    exact arg
+  · rintro p ⟨name, seen, mem⟩
+    obtain ⟨d, eq, arg⟩ := local_.entry name seen
+    have bases : d.bases = name.bases := by
+      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp eq
+      rfl
+    rw [← bases] at mem
+    cases arg
+    cases mem
 
 theorem LocalInputs.checked (local_ : LocalInputs c env watch) (history : Followed c env m L) :
     Checked c env m L (needsOf c.code watch m L) := by

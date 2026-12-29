@@ -10,7 +10,7 @@ theorem formedAt : PrefixAt 2 := by
   have array := start.step (runs (i := 0) (by decide +kernel)) empty (fun _ h => False.elim h)
   refine advance (i := 1) (act := parent) array (by decide +kernel) (by decide +kernel) ?_ ?_
   · refine RowChange.form parent r a (owner (focus 2)) [.index arrayCell (.at 1)] (.ref slot) [base]
-      (by decide +kernel) ?_ (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) ?_ (by decide +kernel)
     have owned : owner (focus 2) a = parent := by decide +kernel
     rw [owned]
     exact .cons (.index base [] arrayCell directSubscript 1 2 0 2 rfl (by decide +kernel)

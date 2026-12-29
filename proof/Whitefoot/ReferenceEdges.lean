@@ -9,6 +9,11 @@ def rebound (m n : M) (holder : Root) : Bool :=
     | .refBind root _ _ => root == holder
     | _ => false
 
+def writtenOn (m n : M) (holder : Root) (h : Held) : Bool :=
+  (stepEvents m n).any fun e => match e.kind with
+    | .refBind root ts support => root == holder && h.targets == some ts && h.support == support
+    | _ => false
+
 /-- Recompute the whole formation from the executing node, including
 the old whole path of the source of a projection. Only the new offsets
 are read from this store by binds. The event rules out preparation,
@@ -63,6 +68,8 @@ inductive RowChange (c : SiteCode) (m n : M) (s : StepSource) (L : Ledger)
   | form (act : ActId) (r base : String) (home : String → ActId)
       (ss : List (StepR String)) (h : Held) (ds : List Place)
       (formed : formation c m n s L act r = some ⟨.binding base, ss⟩)
+      (baseOwner : (rowFrame? m s).any (fun f => owner f base == home base) = true)
+      (event : writtenOn m n (.binding act r) h = true)
       (ops : Operands m.store (.ref (Place.binding (home base) base)) ss h ds)
       (written : n.store.root? (.binding act r) = some h) :
       RowChange c m n s L before ⟨.binding act r, home, ⟨.binding base, ss⟩, ds⟩
@@ -70,6 +77,7 @@ inductive RowChange (c : SiteCode) (m n : M) (s : StepSource) (L : Ledger)
       (ss : List (StepR String)) (h result : Held) (ds : List Place)
       (formed : formation c m n s L act r (some old.holder) = some (old.path.extend ss))
       (prior : before old) (read : m.store.root? old.holder = some h)
+      (event : writtenOn m n (.binding act r) result = true)
       (ops : Operands m.store h ss result ds)
       (written : n.store.root? (.binding act r) = some result)
       (root : KeepsRoot m.store n.store old.home home old.path.root) :
@@ -83,8 +91,8 @@ theorem RowChange.change {c : SiteCode} {m n : M} {s : StepSource} {L : Ledger}
   | argument _ _ _ _ _ _ arg => exact .argument arg
   | copied old _ _ home prior _ _ _ read root => exact .transfer old _ home prior read root
   | returned _ _ _ _ _ _ _ _ _ _ _ writes prior back root => exact back.change writes prior root
-  | form _ _ _ _ _ _ _ _ ops written => exact .form _ _ _ _ _ _ ops written
-  | project old _ _ _ _ _ _ _ _ prior read ops written root =>
+  | form _ _ _ _ _ _ _ _ _ _ ops written => exact .form _ _ _ _ _ _ ops written
+  | project old _ _ _ _ _ _ _ _ prior read _ ops written root =>
     exact .project old _ _ _ _ _ _ prior read ops written root
 
 end Kernel.ReferenceSelection
