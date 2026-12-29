@@ -767,7 +767,7 @@ private theorem stmtRow_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.c
     (info : PosLookup) {pt : SourcePt} (plain : pt.caller = none) (f : SourceFn) (pi : PosInfo)
     (stand : RowStands prm src f pt pi.stmt) :
     RowEnds (Control.Settled G) RowFine (stmtRow mk prm src info pt act f pi) := by
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine ends_ite (ends_edge good) ?_
   -- Each alternative first matches the row's head without unfolding, so that
   -- one that does not apply fails at once.

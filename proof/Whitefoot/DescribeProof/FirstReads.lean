@@ -656,7 +656,7 @@ private theorem stmt_begins {pt : SourcePt} {f : SourceFn} {pi : PosInfo} (fine 
     (hs : ScopeAt N act pi.scope)
     (counter : N (Place.binding act (binderName ((bindsIn pi.stmt 0).headD "") (pt.pos ++ [0]))).root) :
     Begins N (stmtRow mk prm src posInfo pt act f pi) := by
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine begins_ite begins_edge ?_
   repeat' first
     | with_reducible exact begins_outside _

@@ -156,7 +156,7 @@ theorem stmtRow_calm : Calm (stmtRow (fun q _ => q) prm src info pt act f pi) :=
       {target : Option Arrival}, RowFinishes NoCall
         (edge (fun q _ => q) prm info f act pt.pos ph est target first own) :=
     RowFinishes.of_edge (fun _ => True.intro) fun _ _ _ _ => True.intro
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine Calm.of_ite (fun _ => .of_quiet jump) (fun _ => ?_)
   repeat' first
     | with_reducible exact Calm.outside _

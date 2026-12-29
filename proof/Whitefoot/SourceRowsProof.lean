@@ -568,7 +568,7 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
     (info : PosLookup) (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) :
     RowFinishes (fun c => Control.FromStmt mk prm src pt act f pi c ∧ Control.StmtJoins mk prm src info pt f pi c)
       (stmtRow mk prm src info pt act f pi) := by
-  simp only [stmtRow, callRow, updateRow, takeUpdated, ObjectOp.apply]
+  simp only [stmtRow, routeReturn, callRow, updateRow, takeUpdated, ObjectOp.apply]
   refine RowFinishes.of_ite (fun _ => ?_) (fun _ => ?_)
   -- Follow the row constructors. At a start, splitting the ownedAll
   -- test gives its success equation. Reduce a value initializer's

@@ -741,7 +741,7 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
     rintro prod c rest kids ⟨ck, call⟩
     exact C.starts_context (.inr (whole_here C.carried prod kids call))
   clear edge_ tests completing next_
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine RowFinishes.of_ite (fun _ => jumpTest) (fun _ => ?_)
   -- Each goal is a row, whose head says which of the facts above can close it.
   repeat' first
@@ -822,8 +822,9 @@ theorem stmtRow_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
          | exact C.returns five six (leaves (.inl (by assumption))) (.inr (.inr (by assumption)))
          | exact C.returns five six (leaves (.inr ⟨by assumption, _, by assumption⟩)) (.inr (.inr (by assumption)))
          | exact C.joined other (atEnd (.inr (.inr (by assumption)))) (.inl rfl)
-         | exact C.joined other (leaves (.inl (by assumption))) (by first | exact .inl rfl | exact .inr rfl)
-         | exact C.joined other (leaves (.inr ⟨by assumption, _, by assumption⟩)) (.inl rfl)
+         | exact C.joined other (leaves (.inl (by assumption))) (.inr rfl)
+         | exact ended (leaves (.inl (by assumption))) (.inr ⟨rfl, by assumption⟩)
+         | exact ended (leaves (.inr ⟨by assumption, _, by assumption⟩)) (.inr ⟨rfl, by assumption⟩)
          | exact ended (atEnd (.inr (.inl (by assumption)))) (.inl ⟨.inl rfl, .inr (.inl (by assumption))⟩)
          | exact ended (leaves (.inl (by assumption))) (.inl ⟨.inl rfl, .inr (.inr (by assumption))⟩)
          | exact ended (leaves (.inr ⟨by assumption, _, by assumption⟩)) (.inl ⟨.inl rfl, .inr (.inr (by assumption))⟩)

@@ -32,8 +32,7 @@ root that holds each, but for what the call writes. Production by production:
   states;
 * a `return` of one value or of a list, whose expressions have an edge each
   where one of them makes a handle or calls a function, with the join of the calls the
-  activation started as whole statements (phase 9, or phase 14 where the
-  return is out of an atomic block) and the consumption of each value it
+  activation started as whole statements (phase 14) and the consumption of each value it
   releases. Where the row ends the activation, its edge goes to no point of
   the machine and says which value the activation returns (`SymEdge.exit`);
 * a conditional's two edges and a `match`'s one edge for each arm, only where

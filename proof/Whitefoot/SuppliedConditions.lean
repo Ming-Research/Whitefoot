@@ -14,13 +14,13 @@ between the two, and none is part of the trusted base:
 - `DeclarationsAgree` and `HostArgumentsAgree` (#2169): the two declarations are
   one, but for what a close of a shared object hands back, and a host call's
   written postconditions hold with the arguments its row passed.
-- `TableRowsFollowed` (#1872): a library function that is a row of the operation
+- `TableRowsFollowed` (#2303): a library function that is a row of the operation
   table does what the row's cells say.
-- `ClosesHandBackState` (#1872): a close of the last handle gives the value the
+- `ClosesHandBackState` (#2303): a close of the last handle gives the value the
   object's state held while no strand held the object.
 
 They are stated for the definitions the code runs. `Reader.code` links none yet
-(`whyUnlinked`, #1872), so the last two speak of no step of a program today.
+(`whyUnlinked`, #2301), so the last two speak of no step of a program today.
 -/
 
 namespace Kernel
@@ -171,7 +171,7 @@ cells say [OP-17]: where a call entered with its conditions met returns, the
 windows its parameters name hold what the row gives at the operands they had,
 and the result is the row's (`rowExecuted`). Its postconditions speak of the
 windows' lengths alone, so this says more than the trusted base does. It holds
-of a function that is no row without a premise. #1872 proves it of the
+of a function that is no row without a premise. #2303 proves it of the
 definitions it links. -/
 def TableRowsFollowed : Prop :=
   ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written,
@@ -192,7 +192,7 @@ def closedState? (σ : RelSetting) (ty : σ.Ty) (v : Owned) : Option Owned :=
 that of the object its handle names, in a machine between its entry and its
 return in which no strand holds the object. The invariants such a value
 satisfies are the object's (`Reader.ObjectStatesHold`), and nothing the
-definition promises. #1872 proves it of the definition it links. -/
+definition promises. #2303 proves it of the definition it links. -/
 def ClosesHandBackState : Prop :=
   ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written, R.Closes src fn →
     SuppliedRuns (R := R) src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written →

@@ -1049,7 +1049,7 @@ private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : 
     (hc : pi.stmt.Clean) (hs : ScopePlain pi.scope) :
     RowPlain (stmtRow mk prm src posInfo pt act f pi) := by
   have fns : Fns src := rd.source
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine plain_ite (plain_edge hf rd taken_plain noReleases) ?_
   -- Each alternative first matches the row's head without unfolding, so that
   -- one that does not apply fails at once.
