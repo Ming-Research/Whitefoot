@@ -150,7 +150,7 @@ theorem Made.record_new (m : Made Ty) (pos : SPos) (phase : Nat) (a : Tree) (x :
 theorem Made.record_keeps (m : Made Ty) (pos : SPos) (phase : Nat) (a : Tree) (x : Option String)
     (src : Option (RPlace Ty × Spell)) (j : Nat) (lt : j < m.offsets.size) :
     (m.record pos phase a x src).offsets[j]? = m.offsets[j]? := by
-  simp [record, Array.getElem?_push, lt]
+  simp [record, Array.getElem?_push, lt, Nat.ne_of_lt lt]
 
 def capture (at_ : At Ty) (a : Tree) (x : Option String)
     (src : Option (RPlace Ty × Spell) := none) : Rd Ty Sym := do

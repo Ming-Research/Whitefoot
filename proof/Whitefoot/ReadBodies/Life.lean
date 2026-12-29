@@ -347,7 +347,7 @@ theorem evStep_life (c : Ctx Ty) (s : AState Ty) (e : Ev Ty) (h : (evStep c s e)
       generalize callStep c s args writes [] = r at h called ⊢
       obtain ⟨s1, rs⟩ := r
       dsimp only at h called ⊢
-      cases hb : accessRejection c s1 p with
+      cases hb : placeRejection c s1 p with
       | some r => simp [hb] at h
       | none =>
         simp only [hb] at h ⊢

@@ -63,9 +63,14 @@ private def label (a : Access) : String :=
 
 private abbrev Report := List String × List String × Option Nat × Option String
 
+private abbrev Sources := Array (Option (RPlace T × Spell))
+
+private def withSources (L : Lowered) (offsets : Sources) : Lowered :=
+  { L with prog := L.prog.modify 0 fun b => { b with offsets } }
+
 private def compareAt (evs : List (Ev T)) (args : String) (dest : Option String := none)
-    (update : Bool := false) : Option Report := do
-  let L := setup evs update
+    (update : Bool := false) (offsets : Sources := #[]) : Option Report := do
+  let L := withSources (setup evs update) offsets
   let x ← (sitesOf L).find? (·.frame.point == (0, 4))
   let row ← sourceRow x args dest update
   let cs := x.cutsOf row
@@ -118,6 +123,30 @@ private def moving (s : String) (early : Bool) (update : Bool) : Option Report :
       [some ([], [op ++ "j", "r", field, slot 0], some n, none),
        some ([], [op ++ "s", "r", field], some n, some OwnStuck.noRead)])
 
+private def fromRef : Sources := #[some (via "r", .bare)]
+private def nested : Sources := fromRef.push (some (at_ "a" [.index slotsTy 0], .bare))
+
+#eval expectEq "each selector reads its own operand, once"
+  [compareAt [bind (element 0)] "a: p^[r^]" (some "x") false fromRef,
+   compareAt [bind (element 1)] "a: p^[a[r^]]" (some "x") false nested,
+   compareAt [.formRange "slice" (via "p") 0 1] "a: &p^[r^..a[0_u64]]" (some "slice") false
+     #[some (via "r", .bare), some (at_ "a" [.index slotsTy 0], .bare)],
+   compareAt [through, bind (element 0)] "a: p^[r^]" (some "x") false fromRef]
+  [some ([], ["p", "r", field, slot 0, "write x"], none, none),
+   some ([], ["p", "r", field, slot 0, slot 1, "write x"], none, none),
+   some ([], ["p", "r", field, slot 0, "write slice"], none, none),
+   some ([], ["p", "r", field, slot 0, "write x"], some 0, none)]
+
+#eval expectEq "the second argument reads the offset after the first is taken"
+  ([false, true].flatMap fun update => ["j", "s"].map fun s =>
+    let e := if update then Ev.update (B s) 1 [offsetRead] []
+      else .call 1 [.own (mv (B s)), offsetRead] [] [] false
+    compareAt [e] (if update then s else s!"a: move {s}, b: a[r^]") none update fromRef)
+  ([false, true].flatMap fun update =>
+    let op := if update then "take " else "move "
+    [some ([], [op ++ "j", "r", field, slot 0], none, none),
+     some (["REF-2 at node 4"], [op ++ "s", "r", field], none, some OwnStuck.noRead)])
+
 /-! A guard is tested in the state bound at the begin, separately from the row. -/
 
 private def guardCase : Option Lowered := do
@@ -138,11 +167,15 @@ private def guardCase : Option Lowered := do
 
 #eval expectEq "the test reads r after v" (guardCase.map OwnStuck.verdict) (some (none, true, false))
 
+#eval expectEq "the bound guard reads its own offset"
+  (guardCase.map fun L => OwnStuck.verdict (withSources L #[none, some (via "r", .bare)]))
+  (some (none, true, true))
+
 /-- A separate read can give the right order for an owned base, but it
 precedes the call in which the source forms the direct borrow. -/
-private def borrowed (prior : List (Ev T)) : Option (List Bool) :=
+private def borrowed (prior : List (Ev T)) (offsets : Sources := #[]) : Option (List Bool) :=
   let args := [Arg.ref (at_ "a" [.index slotsTy 0]), OperandsFollow.n0]
-  let L := setup (prior ++ [.call 1 args [] [] false])
+  let L := withSources (setup (prior ++ [.call 1 args [] [] false])) offsets
   let callee : Body T := {
     params := [("a", "u64", .ref), ("b", "u64", .own)], results := ["unit"]
     nodes := [nd [.scopeExit [["a", "b"]]] [1], nd [retUnit] []] }
@@ -150,7 +183,7 @@ private def borrowed (prior : List (Ev T)) : Option (List Bool) :=
   OperandsFollow.checkAt code (0, 4) OperandsFollow.called "f(a: &a[r^], b: 0_u64);"
 
 #eval expectEq "a direct borrow with and without an earlier read event"
-  ([[], [through]].map borrowed) [some [true], some [false]]
+  [borrowed [], borrowed [through], borrowed [] fromRef] [some [true], some [false], some [true]]
 
 /-- Two selectors with a shared earlier source, or a malformed description
 of that source. Sparse binding identifiers need no corresponding slot. -/
