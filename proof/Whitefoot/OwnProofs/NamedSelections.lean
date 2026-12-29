@@ -64,8 +64,10 @@ theorem step (seen : NamedAs g ok s t) (inj : ∀ a b, g a = g b → a = b)
     cases a with
     | index => exact index seen tc v _ _ _
     | range =>
-      simp only [renamed, selStep, List.map_take, List.map_drop]
-      split <;> rfl
+      simp only [renamed, selStep]
+      split
+      · rfl
+      · rw [Option.map_some, renamed, List.map_take, List.map_drop]
     | measure =>
       simp only [renamed, selStep, List.length_map]
       split <;> rfl
@@ -97,6 +99,7 @@ theorem step (seen : NamedAs g ok s t) (inj : ∀ a b, g a = g b → a = b)
           | none => rfl
           | some d =>
             obtain ⟨n, head, cap⟩ := d
+            simp only [Option.map_some, Held.renamed]
             cases tc.segmentExtent ty o (v i) with
             | none => rfl
             | some pair =>
@@ -183,8 +186,6 @@ theorem root (seen : NamedAs g ok s t) (names : RootMap g) {home : String → Ac
         | _ => cases path <;> simp [Held.renamed, Place.renamed, names.state, names.word, names.frozen,
             names.constant, renamed]
       | _ => rfl
-
-variable [DecidableEq T]
 
 theorem path (seen : NamedAs g ok s t) (names : RootMap g) (inj : ∀ a b, g a = g b → a = b)
     {home : String → ActId} {base : ActId} (eq : ∀ n, g (.binding (home n) n) = .binding base n)
