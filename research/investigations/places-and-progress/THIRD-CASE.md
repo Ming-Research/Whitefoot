@@ -144,3 +144,96 @@ rows' code realizes chapter 7's relation, which does not admit supplied
 functions yet (#1225, #1876, #1888). And the declarations and definitions of
 `place_back`, `box_slots_new` and `exit_status`, the allocator and the host
 are premises of the trusted base, not conclusions.
+
+## Rerun and proof boundaries, 2026-12-28 (#1902)
+
+The preceding sections preserve the investigation at `eefacb902`. On main
+`5bb16d25bb` the only additions in `d536654a1fc4e58a35ed32ccc7df906dda648caf`
+were the probe and its import. [Run 52437911645](https://github.com/Ming-Research/Whitefoot/actions/runs/52437911645/job/162213624140)
+passed. The selected path visited 47 machines, ended with one strand,
+passed 12 to the host, returned status 12 and recorded `frees [1]`.
+The state, call and run-fact checks reported no problems. These are finite
+observations. The selected host returned 12 independently of its input.
+The argument therefore needs its own check.
+
+The probe used `ObligationProblem.derives` directly. #1939 (`eed0a3b812`)
+already carries the header definition through `Env.headerKept`. Capacity
+survives the selected writes to length and the append slot. No temporary
+header fact or derivation procedure remains. The window model, linked
+definitions and translation are now inputs from main.
+
+### Premise inventory
+
+Each name below has the prefix `ThirdCase` and its own registration in
+`proof/Whitefoot/open/`, which replaces the proposed table. All are closed
+propositions awaiting proof. The dependencies below are concrete data or
+goals to prove together. No case theorem is assumed. For the empty start
+the existing results are `EntryStart.formed_empty` and `startWith_empty`
+when the code's entry start is empty. For any formed start
+`startWith_started` identifies the initial machine with that of the code
+carrying the start. The executable checks supply no proof terms.
+
+#### Acceptance (#1900)
+
+| Goal | Inputs and remaining obligations |
+| --- | --- |
+| Parses | Derive the compact tree from the literal source bytes by the source record judgment. The file comparison is an independent check at run time. |
+| Records | Establish bundle binding, canonical form and GIVE-1 for that one record. |
+| Modules | Use the read source record, process graph and public interface, chapter 6 judgments and instance checks. Show sufficient fuel for every selector that reports a diagnostic on nonempty input. The control uses 64 and selects the first. |
+| Layout | Check the actual cells for the boxed byte window, field zero, element, both measures, identity slot map and the two specialized writes. |
+| Reading | Link on the normal input, resolve both functions and process aliases and compare both invariant readings with the types in scope. |
+| Ownership | Check the chapter 7 bodies with the actual cells and conservative answers, including the reference, move and scope exit. |
+| Calls | Construct the chapter 9 views with the written contract, specializations, host boundary and resolved overlap paths. Establish acceptance at every function. |
+| Complete | Require successful linking, all four declarations and call sites, settled flow, present inputs and formed calls and steps. |
+| Headers | Check the written invariant at entry and every back edge with a nonempty next batch. |
+| Local | Discharge the written length invariant at its recorded state. |
+| Room, Length | Discharge the respective nonempty requirements of the specialized append and the call of total in their pre-call states. |
+| Bounds | Require a read and discharge at each of the four positions in total and no subscript rejection. |
+| States | Check all calls and state judgments using the same symbolic code and derivation. |
+| Contexts | Check chapter 12 source contexts, separation reading and absence of apart clauses. The reused typing answers require showing that no starts or atomic blocks need them and that the certified list is empty. |
+| Accepted | Join the preceding goals on the same source. |
+
+The manually projected process interface, module parameters, instance
+schedule, name and expression types, row parameters and two body views
+are case data. #1900 must justify their reading of the source, including
+the absence of further instance visits and agreement of the call effects.
+#1420 must establish agreement with the linked Reader's producers.
+The normal input fixes a link for symbolic checks. #1901 must show the
+same declarations and source rows apply across execution inputs.
+
+#### Execution (#1901)
+
+The universal goals require a successful link for each environment and
+each formed start with no arguments. The caller can retain its own roots.
+The host boundary represents opaque ExitStatus by the case's encoding of
+a byte. The first root reply can encode any byte. The external assumptions
+are correct allocation when resources are available and appendix B's
+correspondence of a permitted reply to its argument. Exhaustion and host
+termination remain external stops. This updates the earlier trust list.
+Execution of the supplied definitions against their operation rows,
+including the two specialized library calls, is a model obligation for
+#1901, never an allocator or host promise.
+
+| Goal | Inputs and remaining obligations |
+| --- | --- |
+| NeverStuck | Check every strand at every reachable linked machine, including supplied steps. |
+| RaceFree | Exclude races on the entire trace of every such machine. |
+| FactsHold | For every execution with no overlap taken, project points for arrivals only, retaining frames and returns. Require a recorded state and Covers at each source arrival. |
+| Progress | Bound execution length, identify every stepping strand and account for final machines by completion, exhaustion or incompatible input order. |
+| Release | On normal completion observe one allocation at the constructor, transfer of the same value into total, one free at its return and no residual program allocation. Exclude pre-existing caller roots. |
+| Status | Prove the argument 12 independently of the reply and the returned outcome on normal completion. With the host history condition this gives status 12. |
+| Normal | Exhibit a permitted environment, link, history and completed execution from the empty start with the call and release. |
+
+#### Composition (#1420)
+
+`ThirdCaseSafe` joins Accepted, NeverStuck, FactsHold and RaceFree directly.
+A separate obligation remains. #2301 supplies linked Reader support.
+The current Reader builds SiteCode over SourcePt while linked executions
+use CallPoint SourcePt. #1420 must instantiate the linked interface with
+this bundle, declarations, layout, bodies, rows, symbolic states, code,
+start and arrival projection, establish the trusted input conditions for
+this reading and recover Reader.Accepts, NeverStuckAt, FactsHoldAt and
+RaceFreeAt. No equality of the two code types is assumed.
+
+General realization of chapter 7 remains outside the case. Named constants
+and range references still lack a whole-program proof.
