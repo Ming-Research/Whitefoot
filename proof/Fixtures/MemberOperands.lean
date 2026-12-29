@@ -112,3 +112,52 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
     simp at split
 
 end Probe.MemberOperands
+
+namespace Probe.MemberOperands
+open Kernel Kernel.MemberEntry Kernel.CallProof
+
+variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+  {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+  {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+  (L : MemberLaunch code env ms p j st g es cs q y k)
+  (lookup : (ms (j+1)).strand? y = some child)
+  {dest : Place} {s : Store} {events : List RowEvent} {next : Held → Row SourcePt}
+
+include L lookup in
+example (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store
+      (.read dest next) s events)
+    (miss : (newCopies cs (y,0)).find? (fun (cell, _) => cell.covers dest) = none)
+    (live : (ms j).store.rootExists (st.reached dest).root = true)
+    (kept : ∀ a ∈ RowEvent.accesses events, a.writes = true → a.place.overlaps (child.reached dest) = false)
+    {v : Held} (get : (ms j).store.get? (st.reached dest) = some v)
+    (allowed : ({kind := .read, place := st.reached dest} : Access).admitted st.reach.holding = true) :
+    (∃ h, s.get? (child.reached dest) = some h) ∧
+    ({kind := .read, place := child.reached dest} : Access).admitted child.reach.holding = true :=
+  ⟨⟨v, (firstMiss L lookup path dest kept miss live).2.trans get⟩,
+    firstAdmission L lookup ⟨.read,dest,false,false⟩ (fun _ => allowed)⟩
+
+include L lookup in
+example (mark : Bool)
+    (allowed : (newCopies cs (y,0)).find? (fun (cell, _) => cell.covers dest) = none →
+      ({kind := .consume, place := st.reached dest, updateTarget := mark} : Access).admitted st.writes = true) :
+    ({kind := .consume, place := child.reached dest, updateTarget := mark} : Access).admitted child.writes = true :=
+  firstAdmission L lookup ⟨.consume,dest,false,mark⟩ allowed
+
+include L lookup in
+example (allowed : (newCopies cs (y,0)).find? (fun (cell, _) => cell.covers dest) = none →
+      ({kind := .write, place := st.reached dest, claim := true} : Access).admitted st.writes = true) :
+    ({kind := .write, place := child.reached dest, claim := true} : Access).admitted child.writes = true :=
+  firstAdmission L lookup ⟨.write,dest,true,false⟩ allowed
+
+/-- An empty range still carries a base. A direct removal precludes a
+surviving selection even before any subsequent control transfer. -/
+example {R : Reader} {w : Witness R} {src : SourceProgram} {c : Ctx R.BodyTy}
+    {input mid : AState R.BodyTy} {x : String} {support : RefSupport} {e : Event}
+    (action : PrefixAction w src code env ms j f c input x [] support (ms j).trace.size e)
+    (direct : c.body.rowCalls.contains c.node = true)
+    {node} (atNode : c.body.nodes[c.node]? = some node)
+    {loc ty xl} (window : WindowIn c input node.evs [] support mid loc ty .removes xl
+      (w.ownVal (ms j) f) (ms j).store f.act) : False := by
+  exact Bool.noConfusion (direct.symm.trans (action.window atNode window).1)
+
+end Probe.MemberOperands
