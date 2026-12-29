@@ -581,6 +581,23 @@ private theorem keptValue {sources : List StepSource} {v : Held}
     (fun _ _ _ h step alone => ⟨h.1.tail step, (place_kept h.1 step alone).trans h.2⟩)
     path untouched ⟨reach, saved⟩).2
 
+/-- A prefix before the forwarding strand runs its next ordinary row
+preserves the place, its value and the continuation. -/
+theorem savedFailureAtContinuation {f : Frame P} {name : String} {next : P} {v : Owned} {sources : List StepSource}
+    (root : q.root = .binding f.act name) (reach : Reaches c env (Machine.start c) m)
+    (atNext : AtSink s x f next m) (stored : m.store.get? q = some (.owned v))
+    (releases : ∀ y, m.strand? s = some y → ∀ p walk, .release p walk ∈ y.pending → p.overlaps q = false)
+    (values : StartArgsAreValues c)
+    (rows : ∀ u, Reaches c env (Machine.start c) u → RowsStayLocalIn c env u)
+    (path : Confluence.Path (stepAt c env) m sources n)
+    (before : OnReturnPath c env m sources n (BeforeReturnRow s)) :
+    ResultUntouched c env m sources n q ∧ n.store.get? q = some (.owned v) ∧ AtSink s x f next n := by
+  have apart := resultUntouchedAtSink root reach atNext releases values rows before
+  refine ⟨apart, keptValue reach stored path apart, ?_⟩
+  exact (along (Inv := fun u => Reaches c env (Machine.start c) u ∧ AtSink s x f next u)
+    (fun _ _ _ h step early => ⟨h.1.tail step, (sink_step h.1 h.2 step early).2⟩)
+    path before ⟨reach, atNext⟩).2
+
 /-- A failure saved before a whole-statement join is still its original
 value when the join continues at its return row. -/
 theorem savedFailureValueAfterJoin {f : Frame P} {fs : List (Frame P)} {name : String} {ids : List StrandId}

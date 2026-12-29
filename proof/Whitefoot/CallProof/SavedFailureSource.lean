@@ -51,6 +51,56 @@ theorem savedFailureWritten {C : Type} [Code C SourcePt] {code : C} {env : Env}
 
 #print axioms savedFailureWritten
 
+/-- The scope exit on the saving row may queue releases before the next
+ordinary row. The queue uses the same reach that the save did. -/
+theorem savedFailureSaveAndExit {C : Type} [Code C SourcePt] {code : C} {env : Env}
+    {m n last : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
+    {v : Owned} {next : SourcePt} {ends : List String} {rel : List (Place × (Owned → List ObjId))}
+    {mid out : Store} {events added : List RowEvent} {a : Access} {sources : List StepSource}
+    (run : RunningFrame code env m s st f) (step : stepAt code env m (.strand s) = some n)
+    (place : Place) (saved : place = .binding f.act (hiddenName "ret0" f.point.pos))
+    (root : (st.reached place).root = .binding f.act (hiddenName "ret0" f.point.pos))
+    (cut : RowPrefix st.reach (Code.rowAt code f.point f.act) m.store
+      (.write place (.owned v) (.finish (.scopeExit ends rel next))) mid events)
+    (write : RowAdvance st.reach (.write place (.owned v) (.finish (.scopeExit ends rel next))) mid
+      a added (.finish (.scopeExit ends rel next)) out)
+    (apart : ∀ p walk, (p, walk) ∈ rel → (st.reached p).overlaps (st.reached place) = false)
+    (values : StartArgsAreValues code)
+    (rows : ∀ u, Reaches code env (Machine.start code) u → RowsStayLocalIn code env u)
+    (path : Confluence.Path (stepAt code env) n sources last)
+    (before : OnReturnPath code env n sources last (BeforeReturnRow s)) :
+    ResultUntouched code env n sources last (st.reached place) ∧
+      last.store.get? (st.reached place) = some (.owned v) ∧ AtSink s st f next last := by
+  subst place
+  have stored := savedFailureWritten run step cut write (.inr (.inl ⟨ends, rel, next, rfl⟩))
+  obtain ⟨reach, _, here, pending, mode, fs, frames⟩ := run
+  have eval : execRow st.reach (Code.rowAt code f.point f.act) m.store [] =
+      .ok out (events ++ added) (.scopeExit ends rel next) := (runsAtCut cut).trans (write.runs events)
+  obtain ⟨raw, _, control, done⟩ := ReplaySteps.rowNextOf step here pending mode frames eval
+  have strands := ReplaySteps.scopeExit_exact control
+  rw [ReplaySteps.rowMachine_strands, pending, List.nil_append, List.map_map] at strands
+  let y : Strand SourcePt := { st with steps := st.steps + 1, frames := { f with point := next } :: fs,
+    pending := rel.map fun r => Pending.release (st.reached r.1) r.2 }
+  have sid := ReplaySteps.foundId here
+  have found : n.strand? s = some y := by
+    rw [done, ReplaySteps.commit_strand]
+    exact ReplaySteps.found here (by exact sid) strands
+  have atNext : AtSink s st f next n := by
+    refine ⟨y, found, mode, rfl, by rw [frames]; rfl, ?_⟩
+    intro job mem
+    obtain ⟨⟨p, walk⟩, _, rfl⟩ := List.mem_map.mp mem
+    exact .inl ⟨_, _, rfl⟩
+  have releases : ∀ z, n.strand? s = some z → ∀ p walk, .release p walk ∈ z.pending →
+      p.overlaps (st.reached (.binding f.act (hiddenName "ret0" f.point.pos))) = false := by
+    intro z there p walk mem
+    cases Option.some.inj (there.symm.trans found)
+    obtain ⟨⟨q, w⟩, picked, eq⟩ := List.mem_map.mp mem
+    cases eq
+    exact apart q w picked
+  exact savedFailureAtContinuation root (reach.tail step) atNext stored releases values rows path before
+
+#print axioms savedFailureSaveAndExit
+
 private theorem savedNameReserved (pos : SPos) : ¬ OpenName (hiddenName "ret0" pos) :=
   hidden_reserved (w := "#ret") (by decide +kernel) (by decide +kernel) pos
 
