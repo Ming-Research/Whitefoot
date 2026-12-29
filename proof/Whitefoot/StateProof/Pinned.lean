@@ -309,7 +309,8 @@ theorem Alike.taken {st : State σ} {v w : SValuation} {act : Act σ} {a b : Arr
     obtain ⟨same, nodes, valid, holder, _, content⟩ := taken
     refine ⟨same, fresh nodes, valid, holder, ?_, ?_⟩
     · rw [known name root path (.inl rfl), Bool.true_or]
-    · rw [← next.same]
+    · unfold ValueTyped
+      rw [← next.same]
       exact content
   | readThrough name ref path =>
     obtain ⟨same, nodes, valid, t, p, c, ⟨one, k, holds, read⟩, at_, there, content⟩ := taken
@@ -323,8 +324,9 @@ theorem Alike.taken {st : State σ} {v w : SValuation} {act : Act σ} {a b : Arr
     · unfold State.selectedReadTargets at read ⊢
       rw [← h.selected, ← h.took, ← h.same]
       exact read
-    · change contentIn (evalAll σ w (st.perform (.readThrough name ref path))) _ = _
-      rw [← next.same]
+    · unfold ValueTyped
+      have eq : evalAll σ v (st.readThrough name ref path) = evalAll σ w (st.readThrough name ref path) := next.same
+      rw [← eq]
       exact content
   | measureAt name root path m =>
     obtain ⟨same, nodes, valid, _, content⟩ := taken

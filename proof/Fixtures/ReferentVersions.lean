@@ -397,10 +397,10 @@ after it ended. -/
 
 /-- `after` is the value that replaces the payload `q` refers to. The payload of
 `Small` is where that of `Taken` was, and is of another type. -/
-def endedParameter (after : String) (between : List String := []) : String :=
+def endedParameter (after : String) (between : List String := []) (extra : List String := []) : String :=
   program (choiceDecl.replace "  Taken(" "  Small(part: u8);\n  Taken(" ++ "fn f(p: &Choice, q: &u64) -> made: u64 writes(p) {\n" ++ "".intercalate
       (["set p^ = " ++ after ++ ";", "let x = 1_u64;", "let y = 2_u64;"] ++ between ++ ["let r = &x;", "set r = &y;",
-        "for (i in 0_u64..2_u64) {", "  set r^ = i;", "}", "return 1_u64;"].map ("  " ++ · ++ "\n")) ++ "}\n\n")
+        "for (i in 0_u64..2_u64) {", "  set r^ = i;"] ++ extra ++ ["}", "return 1_u64;"].map ("  " ++ · ++ "\n")) ++ "}\n\n")
     ["  let s = choose(count: 6_u64);", "  match s {", "    Missing() => {", "      let z = 1_u64;", "    }",
      "    Small(part: c) => {", "      let z = 1_u64;", "    }",
      "    Taken(amount: a, spare: b) => {", "      let e = f(p: &s, q: &s.Taken.amount);", "    }", "  }"]
@@ -409,11 +409,18 @@ def endedParameter (after : String) (between : List String := []) : String :=
   let seenAs := fun (typed : Bool) (ss : List (String × List Seen)) =>
     ss.any (·.2.any fun s => s.unheld == ["q^"] && s.mistyped == (if typed then [] else ["q^"])) &&
       ss.all (·.2.all fun s => s.ended.isEmpty && s.unlike.all (· == "q^"))
+  -- The state now resolves the write through r to y. Keep the broad-header
+  -- controls too. A second write after continue has no reachable edge, so
+  -- writesIn includes it with no state to resolve its target.
+  let broad := ["  continue;", "  set r^ = i;"]
   let bad := (["Missing()", "Small(part: 3_u8)"].flatMap fun after =>
-      report s!"ended parameter, then assigned, {after}" "f" (endedParameter after ["set q = &x;"]) fun ss =>
+      report s!"ended parameter, resolved write, {after}" "f" (endedParameter after) (fun ss =>
+        ss.any (·.2.any fun s => !s.holding.contains "q^" && s.holding.contains "p^") &&
+        ss.all (·.2.all fun s => s.unheld.isEmpty)) ++
+      report s!"ended parameter, then assigned, {after}" "f" (endedParameter after ["set q = &x;"] broad) fun ss =>
         ss.any (·.2.any fun s => s.unheld == ["q^"] && s.holding.contains "q^")) ++
-    report "ended parameter, no content" "f" (endedParameter "Missing()") (seenAs true) ++
-    report "ended parameter, another type" "f" (endedParameter "Small(part: 3_u8)") (seenAs false)
+    report "ended parameter, no content" "f" (endedParameter "Missing()" [] broad) (seenAs true) ++
+    report "ended parameter, another type" "f" (endedParameter "Small(part: 3_u8)" [] broad) (seenAs false)
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 /-- `p` is given a reference that then ends, and the copy still refers to what `p`

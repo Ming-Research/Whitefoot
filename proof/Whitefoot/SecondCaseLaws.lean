@@ -905,6 +905,26 @@ theorem laws : StateLaws secondCaseStateSetting where
     secondCase_layout_stable ty a b (.slot z) tag count fun _ mem => absurd mem List.not_mem_nil
   segment_admitted := fun ty a b z tag count _ _ =>
     secondCase_layout_stable ty a b (.segment z) tag count fun _ mem => absurd mem List.not_mem_nil
+  layout_flat := by
+    intro ty a q
+    refine ⟨fun _ mem => absurd mem List.not_mem_nil, ?_⟩
+    change (if (runOf? ty).isSome then ([] : Path) else [Layout.slots]).length ≤ 1
+    split <;> decide
+  referent_not_reference := referent_single
+  part_plain := by
+    intro ty el h
+    rcases h with ⟨_, _, h⟩ | ⟨_, _, _, h⟩ | h
+    · cases h
+    · cases h
+    · obtain ⟨_, rfl, _, _⟩ := element_spec h
+      rfl
+  count_range := by
+    intro z h
+    change (decide (0 ≤ z) && decide (z ≤ (2 : Int) ^ 64 - 1)) = true at h
+    change decide (0 ≤ z ∧ z < (2 : Int) ^ 64) = true
+    rw [Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq] at h
+    rw [decide_eq_true_eq]
+    omega
   layout_apart := layout_apart
   slots_apart := fun _ _ _ _ _ => rfl
   steps_fields := fun _ _ _ _ h => nomatch h
