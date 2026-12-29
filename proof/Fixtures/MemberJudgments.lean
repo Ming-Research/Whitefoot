@@ -186,6 +186,29 @@ theorem directSlot {σ : StateSetting} (laws : StateLaws σ) {s : State σ}
     z < n := by
   simpa [Cmp.eval] using SoloMember.measuredBound laws model index extent ask
 
+/-- A declaration with no written requirement can still have ensures.
+The signature is used to check carried requirements independently. -/
+theorem syntacticCall {ctx : MemberCtx} {pos : SPos} {n : Tree} {g : String}
+    {info : CallInfo (siteStateSetting ctx.src)}
+    (ok : ctx.owesNothing = true) (node : (pos, n) ∈ ctx.nodes) (call : n.prod = "call")
+    (callee : resolveCall ctx.prm ctx.src n = .function g)
+    (contract : siteContract (SiteTypes.read ctx.src) ctx.src g = some info.contract)
+    (carried : entryInvariants (siteStateSetting ctx.src) info.sig = []) (args : List Term) :
+    info.owed args = [] :=
+  MemberCtx.noRequirements ok node call callee contract carried args
+
+theorem corners :
+    rowMul.route .mul product.ctx = .corners true ∧
+    judgeOp17 (Inventory.of []) [] (fun _ => .unproved) false product = .accept :=
+  ⟨rfl, rfl⟩
+
+theorem constantProduct :
+    let occ := { product with consts := [some (.int 8 false 1), some (.int 8 false 2)],
+      ctx := { product.ctx with itvs := [some ⟨1, 1⟩, some ⟨2, 2⟩] } }
+    constDomain rowMul occ = some true ∧
+      judgeOp17 (Inventory.of []) [] (fun _ => .unproved) false occ = .accept :=
+  ⟨rfl, rfl⟩
+
 end Probe.MemberJudgments
 
 #print axioms Kernel.MemberCtx.branches

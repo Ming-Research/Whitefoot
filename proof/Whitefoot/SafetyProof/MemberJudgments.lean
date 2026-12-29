@@ -33,7 +33,7 @@ by
           ⟨List.mem_of_getElem? atIndex, by simp [e]⟩, rfl⟩)
       change (if ((table.filter fun x => !x.2).map (·.1)).contains ctx.view then
         Derived.unproved else .proved) = .proved at proved
-      rw [if_pos bad] at proved
+      rw [ite_eq_left bad] at proved
       cases proved
   simpa only [MemberCtx.proved, Bool.and_eq_true, Bool.or_eq_true] using yes
 

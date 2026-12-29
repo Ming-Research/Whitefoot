@@ -88,7 +88,7 @@ private theorem siteInt (laws : StateLaws (siteStateSetting src)) (ty : MT) (b :
     have h : (siteStateSetting src).typed w (.owned (.int b sign)) = true := by
       change (if (SiteTypes.read src).signatures.isEmpty then secondCaseTyped else
         (SiteTypes.read src).cellsOf.typed) w _ = true
-      rw [if_neg nonempty]
+      rw [ite_eq_right nonempty]
       exact typed
     obtain ⟨lo, hi, hr⟩ : ∃ lo hi, MT.range (.owned (.int b sign)) = some (lo, hi) := by
       cases sign <;> exact ⟨_, _, rfl⟩
