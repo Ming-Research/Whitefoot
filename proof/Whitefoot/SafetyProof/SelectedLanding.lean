@@ -92,7 +92,6 @@ theorem CountOn.initial (checks : Q.Static) (path : SelectedPrefix Q.code Q.env 
   refine count.withHistory (fun y hy _ => StrandCount.Queue.empty ?_) (fun done _ => ?_)
   · rw [path.start] at hy
     rw [List.mem_singleton.mp (show y ∈ [_] from hy)]
-    rfl
   · rw [path.start] at done
     cases done
 
@@ -137,18 +136,53 @@ theorem AgreedOn.cut (h : Q.AgreedOn ms ss n) (le : i ≤ n) : Q.AgreedOn ms ss 
     · exact ih (Nat.le_of_lt_succ lt)
     · exact .step old row facts taken carries entry live agree share fits
 
+/-- The count and the agreement carry the same history, including at
+a machine whose outgoing row has yet to be established. -/
+structure ArrivalOn (Q : Realized C P T) (ms : Nat → Machine P) (ss : Nat → StepSource) (n : Nat) : Prop where
+  inv : OtherStep.Inv (ms n)
+  live : (ms n).statementsLive
+  agreed : Q.AgreedOn ms ss n
+  balance : Q.BalanceOn ms ss n
+
+theorem ArrivalOn.initial (checks : Q.Static) (path : SelectedPrefix Q.code Q.env ms ss 0) :
+    Q.ArrivalOn ms ss 0 := by
+  refine ⟨?_, ?_, .start path.start ?_ ?_, .inl (CountOn.initial checks path)⟩
+  · rw [path.start]
+    exact OtherStep.Inv.start Q.code
+  · rw [path.start]
+    exact HeldLive.All.initial Q.code
+  · rw [path.start]
+    exact checks.toEntryChecks.agrees
+  · rw [path.start]
+    exact checks.toEntryChecks.shares
+
+theorem ArrivalOn.nextLive (h : Q.ArrivalOn ms ss n)
+    (taken : stepAt Q.code Q.env (ms n) (ss n) = some (ms (n + 1))) :
+    OtherStep.Inv (ms (n + 1)) ∧ (ms (n + 1)).statementsLive :=
+  ⟨(OtherStep.Inv.step h.inv taken).next, HeldLive.All.step h.live h.inv (BalanceOn.counted h.balance) taken⟩
+
 structure LandedOn (Q : Realized C P T) (ms : Nat → Machine P) (ss : Nat → StepSource) (n : Nat) : Prop where
   arrived : Q.ArrivedOn ms ss n
   facts : ∀ j, j < n → Q.SourceFacts (ms j)
-  arrivals : ∀ j, j ≤ n → Q.Arrival (ms j)
+  arrivals : ∀ j, j ≤ n → Q.ArrivalOn ms ss j
   entries : ∀ j, j ≤ n → Q.EntryNodes (ms j)
+
+theorem LandedOn.initial (h : Q.ArrivedOn ms ss 0) (entry : Q.EntryNodes (ms 0)) :
+    Q.LandedOn ms ss 0 := by
+  refine ⟨h, fun j lt => False.elim (Nat.not_lt_zero j lt), ?_, ?_⟩
+  · intro j le
+    obtain rfl := Nat.eq_zero_of_le_zero le
+    exact ArrivalOn.initial h.checks h.path
+  · intro j le
+    obtain rfl := Nat.eq_zero_of_le_zero le
+    exact entry
 
 theorem LandedOn.cut (h : Q.LandedOn ms ss n) (le : i ≤ n) : Q.LandedOn ms ss i :=
   ⟨h.arrived.cut le, fun _ lt => h.facts _ (Nat.lt_of_lt_of_le lt le),
     fun _ upto => h.arrivals _ (Nat.le_trans upto le), fun _ upto => h.entries _ (Nat.le_trans upto le)⟩
 
 theorem LandedOn.count (h : Q.LandedOn ms ss n) (live : (ms n).ended = none) :
-    StrandCount.Count Q (fun _ => 0) (ms n) := by
+    Q.CountOn ms ss n := by
   rcases (h.arrivals n (Nat.le_refl _)).balance with count | done
   · exact count
   · simp [live] at done
@@ -204,6 +238,10 @@ theorem suffix (sub : (m :: xs) <:+ ms n :: prior ms n) :
     ∃ i ≤ n, m = ms i ∧ xs = prior ms i ∧ LandsOn w permits src env start received ms ss i := by
   obtain ⟨i,le,rfl,rfl⟩ := SelectedPrefix.suffix sub
   exact ⟨i, le, rfl, rfl, h.cut le⟩
+
+theorem handles (sub : (m :: xs) <:+ ms n :: prior ms n) : HandlesCountedIn m := by
+  obtain ⟨j, _, rfl, _, atTurn⟩ := h.suffix sub
+  exact Realized.BalanceOn.counted (atTurn.landed.arrivals j (Nat.le_refl _)).balance
 
 theorem source : ∀ s act made earlier g strand store events c,
     CallRow R src (prior ms n) s act made earlier g strand store events c → R.InSource src g.point := by
