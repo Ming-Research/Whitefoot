@@ -113,7 +113,7 @@ theorem callable_regionsRead (b : Built) (o : Outer) (prm : RowParams) (fn : Str
     bd.regionsRead (chapterInput b o prm).chapterSetting fn = true := by
   unfold Boundary.regionsRead Boundary.entriesOf
   rw [complete]
-  apply Bool.and_eq_true.mpr
+  rw [Bool.and_eq_true]
   constructor
   · apply List.all_eq_true.mpr
     intro x _
