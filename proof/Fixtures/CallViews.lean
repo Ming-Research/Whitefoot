@@ -4,6 +4,7 @@ import Whitefoot.StateProof.Entry
 import Fixtures.StateCounterexamples
 import Fixtures.CallsTesting
 import Fixtures.DeclaredPlaces
+import Fixtures.WindowLaws
 
 /-!
 # One call as chapter 9 and as the states judge it
@@ -343,10 +344,17 @@ private def setting : StateSetting :=
     rowWrites := fun fn => if fn == "outer" || fn == "shorten" then
       [("a", last), ("a", len), ("b", len)] else (windows []).rowWrites fn
     rowRefs := fun _ => [("a", 0), ("b", 1)]
-    rowStored := fun _ os => do
-      let (_, second) ← os[1]?
+    rowStored := fun op os => do
+      guard (op == "shorten")
+      let [(_, firstWindow), (_, second)] := os | none
+      guard (firstWindow == projV [2, 3, 4] && (second == projV [2, 3, 7] || second == projV [2, 3, 9]))
       let some (.int _ _ z) := second.at? [2] | none
       return ([projV [1, 3, z], second], u 0) }
+
+-- Check the frame separately at each list of operands.
+#guard [7, 9].all fun z =>
+  let os := [(window, projV [2, 3, 4]), (window, projV [2, 3, z])]
+  WindowLaws.keeps setting "shorten" os && WindowLaws.changesListed setting "shorten" os
 
 private def outer : EntrySig setting :=
   { fn := "outer", params := [("a", T.ref window, true), ("b", T.ref window, true)],
