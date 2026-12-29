@@ -183,7 +183,7 @@ theorem now_wrote (ready : Ready made s g) (running : made.strand? s = some stra
     intro counts ev
     have rec_ : (after.setCounts g.origin counts).record = true := recorded
     unfold Machine.emit
-    rw [if_pos rec_]
+    rw [ite_eq_left rec_]
     simp only [origin, List.map_cons, List.map_nil, Array.toList_append]
     rfl
   simp only [applyControl, Bool.false_eq_true, ↓reduceIte] at raw
@@ -205,7 +205,7 @@ theorem now_wrote (ready : Ready made s g) (running : made.strand? s = some stra
       obtain ⟨es2, trace2, _⟩ := (SerialRowStore.wrote_write rec2 put).logs
       refine ⟨u, last, ?_, put, rfl, rfl⟩
       unfold hostNowEnd?
-      refine (if_pos ?_).trans (congrArg Except.toOption wrote)
+      refine (ite_eq_left ?_).trans (congrArg Except.toOption wrote)
       show last.trace[after.trace.size]? = some _
       rw [← Array.getElem?_toList, trace2, trace1, first, List.append_assoc, List.append_assoc,
         List.getElem?_append_right (by simp)]
