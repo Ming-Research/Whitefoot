@@ -82,7 +82,8 @@ private theorem Stack.caller : ∀ {below : List (Frame SourcePt)} {g : Frame So
       exact ⟨h, List.mem_cons_of_mem _ hh, eq⟩
     | starter _ _ _ _ _ _ _ _ same _ => exact ⟨f, List.mem_cons_self, same⟩
 
-private theorem Stack.stand : ∀ {fs : List (Frame SourcePt)}, Stack c fs → Kernel.callersStand fs = true
+/-- Each call member has its launching activation below it in the stack. -/
+theorem Stack.stand : ∀ {fs : List (Frame SourcePt)}, Stack c fs → Kernel.callersStand fs = true
   | [], _ => rfl
   | g :: below, stack => by
     simp only [Kernel.callersStand, Bool.and_eq_true]

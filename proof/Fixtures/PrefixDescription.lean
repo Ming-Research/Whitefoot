@@ -370,6 +370,7 @@ theorem member_calls : ∃ a s g act entry args h, Reaches subject {} (Machine.s
   have ready := (readyOf_iff (strandIds_nodup reach)).mp mem
   have known : SourceRowsTo subject {} n := (rows {}).to n
   have frames := (good known reach (.step _ _ _ _ step (.refl n)) (inOrder_iff.mp none_)).siteFrames
+    fun _ => MemberStacks.Stack.stand
   obtain ⟨st, store, events, look, ran⟩ := row_of row
   rcases (rows {}).member (running_of reach ready look) called ran with rfl | ⟨entry, args, h, rfl, _, callee⟩
   · cases isCall
@@ -584,7 +585,8 @@ theorem first_permission : ∃ a n s f st store events ms cells next site g last
     | overlap _ _ _ => exact False.elim straight
     | _ => cases isLaunch
   · refine ⟨ms, cells, next, site, g, last, target, reach, step, order, fun all => ?_,
-      (good ((rows overlapTaken).to a) reach (.refl a) order).siteFrames, running, ran, made⟩
+      (good ((rows overlapTaken).to a) reach (.refl a) order).siteFrames (fun _ => MemberStacks.Stack.stand),
+      running, ran, made⟩
     rw [inOrder_iff.mpr all] at taken
     cases taken
 
