@@ -30,6 +30,26 @@ def PrefixAction (w : Witness R) (src : SourceProgram) (code : Started SiteCode)
 variable {f : Frame SourcePt} {c : Ctx R.BodyTy} {a : AState R.BodyTy}
   {x : String} {ts : List Place} {support : RefSupport}
 
+/-- A surviving removal must be indirect and justify every boundary
+of the affected selection, even when it has no element addresses. -/
+theorem PrefixAction.window {e : Event} {node : Node R.BodyTy} {mid : AState R.BodyTy}
+    {loc : RPlace R.BodyTy} {ty : R.BodyTy} {xl : Loc R.BodyTy}
+    (action : PrefixAction w src code env ms j f c a x ts support (ms j).trace.size e)
+    (atNode : c.body.nodes[c.node]? = some node)
+    (window : WindowIn c a node.evs ts support mid loc ty .removes xl
+      (w.ownVal (ms j) f) (ms j).store f.act) :
+    c.body.rowCalls.contains c.node = false ∧
+    ∃ l, locHolds c.tc (w.ownVal (ms j) f) (ms j).store f.act l ts support.base = true ∧
+      windowBounds mid xl l ≠ [] ∧ ∀ q ∈ windowBounds mid xl l, c.after q = true := by
+  obtain ⟨_,_,_,_,_,mem,_,ok,_,windows⟩ := action
+  obtain ⟨_,_,_,_,transfer,l,target,held,overlap,deeper⟩ := windows rfl node atNode _ _ _ _ _ window
+  refine ⟨Bool.eq_false_iff.mpr (fun direct => transfer.noDirect direct ok mem), l, held, ?_⟩
+  obtain ⟨resolved, _, _, _, rest⟩ := transfer
+  exact postBounds ok (rest.survive ok mem).1 resolved target
+    (Bool.and_eq_true_iff.mpr ⟨overlap,deeper⟩)
+
+#print axioms PrefixAction.window
+
 /-- Number by events, including the second record of a reference write. -/
 theorem Selected.through {t : History} {d : Nat} {y o : StrandId} {events : List RowEvent}
     (initial : Selected (.binding f.act x) ts support d t)

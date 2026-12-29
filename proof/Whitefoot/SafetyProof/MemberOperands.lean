@@ -104,6 +104,35 @@ theorem firstMiss (miss : (newCopies cs (y,0)).find? (fun (cell, _) => cell.cove
   subst other
   exact ⟨addr, (keptSince .entry path (Nat.zero_le _) _ kept).trans initial⟩
 
+include L lookup in
+/-- A hit reaches a private binding. Only a miss needs the starter's
+permission, for the same kind of access and with both flags intact. -/
+theorem firstAdmission (access : Access)
+    (allowed : (newCopies cs (y,0)).find? (fun (cell, _) => cell.covers access.place) = none →
+      ({access with place := st.reached access.place} : Access).admitted
+        (if access.kind == .read then st.reach.holding else st.writes) = true) :
+    ({access with place := child.reached access.place} : Access).admitted
+      (if access.kind == .read then child.reach.holding else child.writes) = true := by
+  obtain ⟨other,found,_,holding,writes,_,route⟩ := childAccess L
+  have same := Option.some.inj (found.symm.trans lookup)
+  subst other
+  have addr := route access.place
+  cases hit : (newCopies cs (y,0)).find? (fun (cell, _) => cell.covers access.place) with
+  | none =>
+    rw [hit] at addr
+    rw [addr, holding, writes]
+    exact allowed hit
+  | some pair =>
+    obtain ⟨cell,dst⟩ := pair
+    rw [hit] at addr
+    have mem := List.mem_of_find?_eq_some hit
+    unfold newCopies at mem
+    obtain ⟨⟨i,cl⟩,_,eq⟩ := List.mem_map.mp mem
+    have number : copyPlace (y,0) i = dst := (Prod.mk.inj eq).2
+    rw [addr, ← number]
+    rfl
+
+#print axioms firstAdmission
 #print axioms firstHit
 #print axioms firstMiss
 
