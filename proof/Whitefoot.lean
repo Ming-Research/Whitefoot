@@ -2083,6 +2083,12 @@ import Whitefoot.DescribeProof.SiteRows
 import Whitefoot.DescribeProof.StrandStacks
 import Whitefoot.DescribeProof.SiteFrames
 import Whitefoot.DescribeProof.MemberFrames
+import Whitefoot.DescribeProof.LoopRows
+import Whitefoot.DescribeProof.LoopLaunch
+import Whitefoot.DescribeProof.LoopSteps
+import Whitefoot.DescribeProof.LoopIdentity
+import Whitefoot.DescribeProof.LoopControl
+import Whitefoot.DescribeProof.LoopHeader
 import Whitefoot.DescribeProof.FirstReads
 import Whitefoot.DescribeProof.SiteEdges
 import Whitefoot.DescribeProof.StatementOpens
