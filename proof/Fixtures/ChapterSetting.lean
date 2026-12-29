@@ -351,6 +351,17 @@ def step : Act σ := .measureAt "k" "p^" [] "len"
 #guard (plainMeasures (reused.perform step).facts).contains ("old", "cap")
 #guard (plainMeasures (current.perform step).facts).contains (current.measuredName "k", "cap")
 
+-- An explicit extent reads the selected window's length at formation.
+def formed := current.formRef "r" "p^" [] (.ref (.one slotsT)) (some (number 2))
+#guard (plainMeasures formed.facts).contains (formed.canon (current.formationTarget "r"), "cap")
+
+-- A page-count fact alone must enqueue the two other words on the same node.
+def pageReads :=
+  let st := ({} : State σ).addNode "w" (.val .own) (.owned pagedT)
+  (st.addFact "pages" [] (.rel (.paired (measureOf "pages.len") (measureOf "pages.len"))) .call).readMeasures
+#guard (pageReads.measureValue? "w" "pages.len").isSome
+#guard (pageReads.measureValue? "w" "len").isSome && (pageReads.measureValue? "w" "cap").isSome
+
 def raw := ({} : State σ).addNode "w" (.val .own) (.owned slotsT)
 def goal := Rel.cmp .le (measureOf "len") (measureOf "cap")
 def seen := [Rel.paired (measureOf "len") (measureOf "len"), Rel.paired (measureOf "cap") (measureOf "cap")]
