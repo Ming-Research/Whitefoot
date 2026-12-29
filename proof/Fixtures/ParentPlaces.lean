@@ -42,7 +42,7 @@ def withinOf {σ : StateSetting} (alter : HeaderLoc → HeaderLoc) (st : State �
     (ref : String) : Bool :=
   let memo := evalAll σ v st
   let src := st.writeSource (fun x => (st.locationsOf t x).map alter) t.root ref
-  (st.rootVer t.root).any fun ver =>
+  !t.entriesLength && (st.rootVer t.root).any fun ver =>
     src.within σ (v.place t.root) (src.projection.bind (contentIn memo)) (contentIn memo src.ref) (st.tyOf src.ref)
       (st.tyOf ver) (contentValue memo ver)
 

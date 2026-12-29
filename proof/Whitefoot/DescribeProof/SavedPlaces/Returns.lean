@@ -56,11 +56,19 @@ theorem NamedReference.returned {t : RefTarget} {x root : String} {g : Held}
 
 open StateProof.Extend
 
+/-- Even a vacant slot is named by the tag and part count of its ancestors. -/
+def ReturnedHeads (S : State σ) (v : SValuation) (a b : ArrivalAt σ) : Prop :=
+  ∀ r x p g, (r, x) ∈ S.roots → S.formal? r = none → referentBinding r = none →
+    a.place r = some p → σ.refValid a.history p.root = true → σ.refValid b.history p.root = true →
+    contentIn (evalAll σ v S) x = some g →
+    ∀ c ∈ heldPlaces g, ∀ d : Place, d.covers c = true → d ≠ c → SameHead a.store b.store d
+
 theorem PlacesNamed.returned {info : CallInfo σ} {A : Place → σ.Ty → Prop} {P : Prop}
     (laws : StateLaws σ) (wf : S.WellFormed = true) (formed : info.formedIn S = true)
     (cover : CoversUnder σ S a v) (after : CoversUnder σ (callContinuation σ S info) b w)
     (keeps : KeepsInputs S v w) (place : b.place = a.place) (took : b.took = a.took)
     (al : Alive σ S v a A) (valid : ValidBefore S a b) (kept : Survives P S v a b A) (hp : P)
+    (above : ReturnedHeads S v a b)
     (writes : ∀ r x p t g ty ev, (r, x) ∈ S.roots → S.placesKnown x = true → b.place r = some p →
       σ.refValid b.history p.root = true →
       (S.targetsOf S.nodes.length x).filter (RefTarget.selected v (evalAll σ v S)) = [t] →
@@ -114,7 +122,8 @@ theorem PlacesNamed.returned {info : CallInfo σ} {A : Place → σ.Ty → Prop}
   rw [selected_shared wf wt sub keeps (after.1.trans (took.trans cover.1.symm)) hx] at one
   obtain ⟨own, level, source⟩ :=
     n r x old known ref p posA live t one g ((ordinary_held cover old plain posA).1.trans content)
-  obtain ⟨_, there, heads⟩ := kept r x p g u ty old posA live still content typed refer known
+  have heads := above r x p g old plain localRoot posA live still content
+  obtain ⟨_, there, _⟩ := kept r x p g u ty old posA live still content typed refer known
   obtain ⟨ev, ver, names⟩ := id own
   have placeT : w.place = v.place := after.2.1.trans (place.trans cover.2.1.symm)
   have carry : ∀ {y : String} {h : Held}, S.has y = true → SourceUnder S v t.root h g →

@@ -103,6 +103,7 @@ theorem PlacesNamed.call {A : Place → σ.Ty → Prop} {P : Prop}
     (after : CoversUnder σ (callContinuation σ S info) b w) (keeps : KeepsInputs S v w)
     (inputs : CallInputs S info b w)
     (al : Alive σ S v a A) (valid : ValidBefore S a b) (kept : Survives P S v a b A) (hp : P)
+    (above : ReturnedHeads S v a b)
     (n : PlacesNamed S v a) : PlacesNamed (callContinuation σ S info) w b := by
   let V := callValued σ S info
   let U := callContinuation σ S info
@@ -141,7 +142,7 @@ theorem PlacesNamed.call {A : Place → σ.Ty → Prop} {P : Prop}
   have memo := FollowsProof.evalAll_kept ok keeps
   have place := after.2.1.trans (back.1.2.1.trans cover.2.1.symm)
   have took := after.1.trans (back.1.2.2.1.trans cover.1.symm)
-  refine n.returned laws wf formed cover after keeps back.1.2.1 back.1.2.2.1 al valid kept hp ?_
+  refine n.returned laws wf formed cover after keeps back.1.2.1 back.1.2.2.1 al valid kept hp above ?_
   intro r x p t g ty ev mem known at_ still one content there heads hroot names y h under some_ namesY
   have store : rootContent U b t.root = rootContent S b t.root := by
     unfold rootContent

@@ -1,3 +1,10 @@
+import Whitefoot.ChapterSettingProof.OwnSteps
+import Whitefoot.DescribeProof.WaysKept.WindowLayout
+import Whitefoot.DescribeProof.WaysKept.WindowEnds
+import Whitefoot.DescribeProof.WaysKept.ContainerTypes
+import Whitefoot.DescribeProof.WaysKept.Bridge
+import Whitefoot.PlaceTypes
+import Whitefoot.LayoutWords
 import Whitefoot.Value
 import Whitefoot.Scalars
 import Whitefoot.Sparse
@@ -714,6 +721,7 @@ import Whitefoot.OverlapCaseProof.Judged
 import Whitefoot.OverlapCaseProof.Parses
 import Whitefoot.SourceSitesProof
 import Whitefoot.SourceRowsProof
+import Whitefoot.SourceCallRows
 import Whitefoot.SourceRowsRealize
 import Whitefoot.SourceArguments
 import Whitefoot.OverlapCaseProof.Choice
@@ -1681,6 +1689,7 @@ import Whitefoot.RowActsStatements.WriteComposition
 import Whitefoot.RowActsStatements.Forms
 import Whitefoot.DescribeProof.Forms.ArgumentPrefix
 import Whitefoot.RowActsStatements.HostArgumentBorrows
+import Whitefoot.RowActsStatements.HostReferences
 import Whitefoot.RowActsStatements.ArgumentBorrows
 import Whitefoot.DescribeProof.Forms.ArgumentBorrows
 import Whitefoot.RowActsStatements.Arrivals
@@ -1845,6 +1854,7 @@ import Whitefoot.DescribeProof.HeldReferences.ReturnTags
 import Whitefoot.DescribeProof.HeldReferences.CallVersions
 import Whitefoot.DescribeProof.PassedLive
 import Whitefoot.DescribeProof.HeldReferences.Arguments
+import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
 import Whitefoot.DescribeProof.HeldReferences.Returns
 import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
 import Whitefoot.DescribeProof.HeldReferences.CallTakes
@@ -1949,6 +1959,7 @@ import Whitefoot.DescribeProof.PassedCapture
 import Whitefoot.DescribeProof.PassedEntry
 import Whitefoot.DescribeProof.PassedStore
 import Whitefoot.DescribeProof.PassedBase
+import Whitefoot.DescribeProof.PassedHost
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.EntryRecords
 import Whitefoot.DescribeProof.HeaderCounters
@@ -2310,6 +2321,35 @@ import Whitefoot.HostMeetsFit
 import Whitefoot.ChapterSettingProof.Windows
 import Whitefoot.ChapterSettingProof.Inside
 import Whitefoot.ChapterSettingLaws
+import Whitefoot.DescribeProof.WaysKept.Arguments
+import Whitefoot.DescribeProof.WaysKept.BelowArgument
+import Whitefoot.DescribeProof.WaysKept.BodyReferent
+import Whitefoot.DescribeProof.WaysKept.BodyTarget
+import Whitefoot.DescribeProof.WaysKept.CallActs
+import Whitefoot.DescribeProof.WaysKept.Callers
+import Whitefoot.DescribeProof.WaysKept.CallWords
+import Whitefoot.DescribeProof.WaysKept.CallerTarget
+import Whitefoot.DescribeProof.WaysKept.Enters
+import Whitefoot.DescribeProof.WaysKept.HostEvents
+import Whitefoot.DescribeProof.WaysKept.HostPresence
+import Whitefoot.DescribeProof.WaysKept.HostWait
+import Whitefoot.DescribeProof.WaysKept.HostTargets
+import Whitefoot.DescribeProof.WaysKept.HostLayout
+import Whitefoot.DescribeProof.WaysKept.HostReferent
+import Whitefoot.DescribeProof.WaysKept.Kept
+import Whitefoot.DescribeProof.WaysKept.KeptFits
+import Whitefoot.DescribeProof.WaysKept.Occupancy
+import Whitefoot.DescribeProof.WaysKept.Operands
+import Whitefoot.DescribeProof.WaysKept.Returned
+import Whitefoot.DescribeProof.WaysKept.ReturnKept
+import Whitefoot.DescribeProof.WaysKept.ReturnedParts
+import Whitefoot.DescribeProof.WaysKept.Returns
+import Whitefoot.DescribeProof.WaysKept.Stack
+import Whitefoot.DescribeProof.WaysKept.Waiting
+import Whitefoot.DescribeProof.WaysKept.WindowStart
+import Whitefoot.DescribeProof.WaysKept.Words
+import Whitefoot.DescribeProof.WaysKept.WordReturned
+import Whitefoot.DescribeProof.WaysKept.Written
 import Whitefoot.WholeCaseSettings
 import Whitefoot.ReadRecords.Core
 import Whitefoot.ReadRecords.Types
@@ -2338,15 +2378,6 @@ import Whitefoot.ReadRecords.InstanceNamesProof
 import Whitefoot.StateProof.Header.HeadsAbove
 import Whitefoot.DescribeProof.SavedPlaces.Sources
 import Whitefoot.DescribeProof.SavedPlaces.SourceNames
-import Whitefoot.SourceCallRows
-import Whitefoot.DescribeProof.WaysKept.CallActs
-import Whitefoot.DescribeProof.WaysKept.Callers
-import Whitefoot.DescribeProof.WaysKept.HostEvents
-import Whitefoot.DescribeProof.WaysKept.Operands
-import Whitefoot.DescribeProof.WaysKept.Returned
-import Whitefoot.DescribeProof.WaysKept.Returns
-import Whitefoot.DescribeProof.WaysKept.Stack
-import Whitefoot.DescribeProof.WaysKept.Waiting
 
 /-!
 The model of the specification

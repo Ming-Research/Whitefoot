@@ -38,7 +38,7 @@ theorem stage_at (H : Known w permits src env start received m prior) (ready : R
   rw [fn_]
   simp only [two, launch, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
-theorem stage_taken (borrows : HostArgumentBorrowsPresent) (H : Known w permits src env start received m prior)
+theorem stage_taken (borrows : HostArgumentBorrowsPresent) (matchHost : HostReferencesMatch) (H : Known w permits src env start received m prior)
     (described : R.Described src env start (m :: prior)) (ready : Ready m s f)
     (found : m.strand? s = some strand) (mem : fn ∈ (R.source src).fns)
     (call : StageCall R src f.point fn rd fuel written e dc before info)
@@ -79,7 +79,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (H : Known w permits 
       unfold InstanceExpression
       rw [stage]
       exact ⟨rfl, item⟩) inst'
-    refine instance_read borrows H described ready found mem call.found reading state stands listed call.inside
+    refine instance_read borrows matchHost H described ready found mem call.found reading state stands listed call.inside
       declared inst count args stmtRead ⟨pi, pos, ?_⟩ (dest := listSlot f.readAct i) (resume := some next) ?_ ran
     · rw [stage]
       exact ⟨rfl, rfl, e, item, .target none_ inst'⟩

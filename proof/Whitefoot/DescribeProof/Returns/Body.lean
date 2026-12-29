@@ -273,7 +273,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   | true => exact number entries
   | false =>
   refine heads.target_from (fun p hp _ => present p hp) ?_ entries target
-  intro p a b el tp path suffix origin here there along walked
+  intro p a b el tp path suffix origin _ _ here there along walked
   exact WaysKept.slots_of_history h.laws live bound heads here there along
     (slots p a b el tp path suffix origin here there along walked i bound)
 

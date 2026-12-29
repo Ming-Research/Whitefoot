@@ -14,10 +14,11 @@ namespace Kernel.DescribeProof
 
 /-- Compose the five walks given the place step, the formation of references
 and that of the length of selected entries, which #2259 closes, exchanges
-(#2224) and the targets of the direct borrows passed to a host (#2231). #2259
+(#2224), the targets of direct host borrows (#2231) and the matching
+references at the last event of a host call (#2136). #2259
 starts from #2200's conditional place step and from `references_form_of`. -/
 theorem expressions_of_walks (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
-    (borrows : HostArgumentBorrowsPresent) (exchange : EveryDescribed RowExchanges) : ExpressionsTakeActs := by
+    (borrows : HostArgumentBorrowsPresent) (matchHost : HostReferencesMatch) (exchange : EveryDescribed RowExchanges) : ExpressionsTakeActs := by
   intro covered formed typed ways selects refs known led keys writes others R w permits src env start received h free m prior so
   refine ⟨values_of_exchange places forms entries covered formed typed ways selects refs known led keys writes others exchange
       R w permits src env start received h free m prior so, ?_,
@@ -25,7 +26,7 @@ theorem expressions_of_walks (places : PlacesStep) (forms : ReferencesForm) (ent
       R w permits src env start received h free m prior so,
     handles_of_waiting places forms entries covered formed typed ways selects refs known led keys others
       R w permits src env start received h free m prior so,
-    callsTake_of_places places forms entries borrows covered formed typed ways selects refs known led keys writes others
+    callsTake_of_places places forms entries borrows matchHost covered formed typed ways selects refs known led keys writes others
       R w permits src env start received h free m prior so⟩
   intro s f strand ready found fn fn_ tree rd fuel q written reads n le p isPlace walked name acts at_ gives
     later st a held acc row

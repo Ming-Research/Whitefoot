@@ -31,7 +31,7 @@ theorem run_points {w : Witness R} {permits : HostPermits}
     (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
     (noTail : EntryRecords.NoTransfer R src start received prior)
     (ex : Execution (R.started src start received) env (m :: prior))
-    (know : FormalsApart.RunsKnown R src) (ways : KeepsWays R src env start m prior)
+    (know : FormalsApart.RunsKnown R src) (enters : EntersLed R src (m :: prior))
     (plain : R.NoLengthReferences src)
     (types : P → TypesStep R src)
     (returns : ReturnPoints R src (m :: prior) P) (s : StrandId) (act : ActId) :
@@ -39,7 +39,7 @@ theorem run_points {w : Witness R} {permits : HostPermits}
   constructor
   · intro p sig a into arrival begins S state v hv cv
     exact ⟨(begins_outside h free noTail ex begins).2,
-      entry_points h free noTail ex know ways into arrival begins S state v hv cv⟩
+      entry_points h free noTail ex know enters into arrival begins S state v hv cv⟩
   · intro p q a b before after trace step _ ih S state v hv cv
     obtain ⟨T, u, at_, hu, cu⟩ := know.covered p a before (traced_run trace)
     have outside := (ih T at_ u hu cu).1
@@ -70,7 +70,7 @@ theorem standing_points {w : Witness R} {permits : HostPermits}
     {s : StrandId} {act : ActId} {p : SPt} {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop}
     (standing : R.Standing src m prior s act p a inputs) : HoldsInState R src (AtPoint P) p a inputs := by
   have keeps := run_points h free (EntryRows.noTransfer_before (h.lands free so.execution) covered so) so.execution
-    know ways plain types returns s act
+    know ways.enters plain types returns s act
   exact fun S state v hv cv => (standing_keeps_state keeps standing S state v hv cv).2
 
 /-- Selection uses the run without asking for the type of any written
