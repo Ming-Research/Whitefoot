@@ -428,6 +428,116 @@ def clash : EffRow := [ent .reads "a" [.index "i"], ent .writes "b" [.index "j"]
 #guard !comparedApart (windows reads [("b", { path := [.index "j"] })]) (sig reads [("b", { path := [.index "j"] })])
   (store filled) (params reads [("b", { path := [.index "j"] })] 0 0)
 
+/-! ### The same read change with a window's cells and slot selection
+
+The original probe tests the comparison only. Its setting lacks cells
+and gives a full window an append slot. Keep that probe independent of
+the evidence for the selection at every typed value. -/
+namespace CheckedWindow
+
+def full : Owned := .agg false 0 (Parts.ofList [some (u 1), some (u 1), some (u 0),
+  some (.agg false 0 (Parts.ofList [some (u 7)]))])
+
+#guard (windows reads writes).rangeCells.isNone
+#guard (windows reads writes).rowSlots window full (.window "next") (fun _ => none) == some [0]
+
+def around : Subscript := ⟨true, true, fun h c i => (h + i) % c⟩
+
+def cells : TypeCells T :=
+  { StateCounter.arrayCells with window := fun t => decide (t = window), subscript := fun _ => around }
+
+def descriptorWord (w : Owned) (i : Nat) : Bool :=
+  (wordIn w i).any fun n => decide (w.at? [i] = some (u n))
+
+def fitsWindow (w : Owned) : Bool :=
+  windowShapedExcept cells window w (fun _ => false) && descriptorWord w Layout.len &&
+    descriptorWord w Layout.head && descriptorWord w Layout.cap
+
+def slots (w : Owned) (sel : SRowSelection) : Option (List Nat) := do
+  let .window p := sel | none
+  let part ← windowPart? p
+  let n ← wordIn w Layout.len
+  let h ← wordIn w Layout.head
+  let c ← wordIn w Layout.cap
+  return (partOffsets part n c).map (around.slot h c)
+
+def setting (rs : List RowRegion) : StateSetting :=
+  { windows rs writes with
+    toRelSetting := { (windows rs writes).toRelSetting with
+      slot := fun _ w z => do
+        let n ← wordIn w Layout.len
+        guard (0 ≤ z ∧ z.toNat < n)
+        let h ← wordIn w Layout.head
+        let c ← wordIn w Layout.cap
+        return around.slot h c z.toNat }
+    rangeCells := some cells
+    typed := fun w t => if t = window then fitsWindow w else tTyped w t
+    rowSlots := fun _ w s _ => slots w s }
+
+theorem next_slots (rs : List RowRegion) (idx : String → Option Int) :
+    SlotsGiven (setting rs) cells window (.window "next") idx fun _ n c => partOffsets .next n c := by
+  intro w hw
+  change (if window = window then fitsWindow w else tTyped w window) = true at hw
+  rw [if_pos rfl] at hw
+  simp only [fitsWindow, descriptorWord, Bool.and_eq_true, Option.any_eq_true, decide_eq_true_eq] at hw
+  obtain ⟨⟨⟨_, n, hn, en⟩, h, hh, eh⟩, c, hc, ec⟩ := hw
+  refine ⟨n, h, c, en, eh, ec, ?_⟩
+  change slots w (.window "next") = some ((partOffsets .next n c).map (around.slot h c))
+  simp only [slots, windowPart?, hn, hh, hc, Option.bind_eq_bind, Option.bind_some, Option.pure_def]
+
+theorem selects (rs : List RowRegion) : SRowSelection.SelectsAt (setting rs) window (.window "next") :=
+  ⟨cells, .next, rfl, by decide +kernel, rfl, rfl, rfl, next_slots rs⟩
+
+#guard fitsWindow full && slots full (.window "next") == some []
+#guard match filled with
+  | .owned w => fitsWindow w && slots w (.window "next") == some [2]
+  | _ => false
+
+def atCall : OverlapAt FTy :=
+  { answers true with
+    tc := { callCells with
+      elem := fun t => if t = .record then some .u64 else none
+      window := fun t => decide (t = .record)
+      subscript := fun _ => around }
+    resolve := fun p => some (.path ⟨p.root, p.steps.map fun s => match s with
+      | .index i => .index .record (symIx i)
+      | .part p => .part .record p
+      | .measure "len" => .measure Layout.len
+      | s => stepOf s⟩) }
+
+def caller : Realization FTy Nat := { realization true 0 1 with states := fun _ _ => atCall }
+
+def signature (rs : List RowRegion) : EntrySig (setting rs) :=
+  { fn := "grow", params := (sig rs writes).params, contract := (sig rs writes).contract,
+    ctx := { params := (sig rs writes).ctx.params } }
+
+def roots (rs : List RowRegion) : List (RootEntry (setting rs).toRelSetting) :=
+  (passed 0 1).map fun (x, ty, h) => { name := x, root := rootOf x, held := h, ty }
+
+theorem apart : ArgumentsApart caller (machine filled) frame "main" 0 (site "w" "w") (callee row) (args 0 1) :=
+  argumentsApart_of (by decide +kernel)
+
+theorem sameDeclaration : CallViewsAgree "grow" (signature reads) typeOf (callee row) where
+  params := views.params
+  modes := views.modes
+  types := views.types
+  reads := views.reads
+  writes := views.writes
+  regions := by decide +kernel
+  contract := by decide +kernel
+
+theorem original : comparedApart (setting reads) (signature reads) (store filled) (roots reads) = true :=
+  comparedApart_of_apart apart (by decide +kernel)
+
+theorem changed :
+    ¬ CallViewsAgree "grow" (signature lengthRead) typeOf (callee row) ∧
+    (comparisonParts (setting lengthRead) (signature lengthRead) (store filled) (roots lengthRead)).isSome = true ∧
+    comparedApart (setting lengthRead) (signature lengthRead) (store filled) (roots lengthRead) = false := by
+  refine ⟨?_, by decide +kernel, by decide +kernel⟩
+  intro agree
+  exact absurd (agree.reads "a") (by decide +kernel)
+
+end CheckedWindow
 end Grow
 
 /-! ## An offset past a ring's length
