@@ -390,7 +390,11 @@ example (T : Place → Owned → Prop) : b.CopyStarts T [0] bad := by
     obtain ⟨n, hn, _, rfl⟩ := part
     have h : 0 = n := by simpa using hn
     subst n
-    exact ⟨True.intro, .inl rfl, .inr rfl⟩
+    refine ⟨True.intro, .inl ?_, .inr ?_⟩
+    · change bad.get? slot = none
+      decide +kernel
+    · change bad.placeExists slot = true
+      decide +kernel
 
 def mark (s : Store) : Bool :=
   let r : StrandReach := { redirect := [(cl.places, dest)] }
