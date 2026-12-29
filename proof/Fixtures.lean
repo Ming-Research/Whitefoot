@@ -149,12 +149,14 @@ import Fixtures.Lowering
 import Fixtures.OwnershipCases
 import Fixtures.Interface
 import Fixtures.OverlapOracle
+import Fixtures.LaunchArguments
 import Fixtures.LaunchPlaces
 import Fixtures.OwnershipProbes
 import Fixtures.PageReferenceTesting
 import Fixtures.Derivation
 import Fixtures.DerivationTesting
 import Fixtures.DerivationStatementChecks
+import Fixtures.DerivationParts
 import Fixtures.DerivationOrderTesting
 import Fixtures.Select
 import Fixtures.GraphReader
@@ -331,6 +333,8 @@ import Fixtures.DeclaredPlaces
 import Fixtures.InPlaceEnds
 import Fixtures.BindingKeyReads
 import Fixtures.InPlaceMoments
+import Fixtures.InPlaceOrder
+import Fixtures.InPlaceTarget
 import Fixtures.InPlaceResults
 import Fixtures.InPlaceResultsTesting
 import Fixtures.DeclaredPlacesTesting
@@ -339,6 +343,7 @@ import Fixtures.TypeAgreementTesting
 import Fixtures.HeaderChanges
 import Fixtures.HeaderIdentities
 import Fixtures.ArrivalValues
+import Fixtures.QueryAnswers
 import Fixtures.ChangedParts
 import Fixtures.CallValues
 import Fixtures.HeaderPartsGrown
@@ -394,8 +399,13 @@ import Fixtures.CallFormsTesting
 import Fixtures.SuppliedCallConditions
 import Fixtures.SuppliedCallEnds
 import Fixtures.SuppliedCallStates
+import Fixtures.ThirdCase
 import Fixtures.SuppliedCallTesting
 import Fixtures.CalleeNames
+import Fixtures.SuppliedFrame
+import Fixtures.SuppliedWaiting
+import Fixtures.SuppliedCreation
+import Fixtures.SuppliedReturnBoundary
 import Fixtures.DescribeCounterexamples
 import Fixtures.ReturnEndCounterexamples
 import Fixtures.JoinRecords
@@ -416,8 +426,6 @@ import Fixtures.SelectedReferences
 import Fixtures.RunSlots
 import Fixtures.WaitingArrivals
 import Fixtures.JoinRootsTesting
-import Fixtures.SelectedReferencesTesting
-import Fixtures.SelectedReferences
 import Fixtures.JoinInputs
 import Fixtures.TemporaryBases
 import Fixtures.TemporaryReferences
@@ -433,6 +441,11 @@ import Fixtures.CertificateTypesTesting
 import Fixtures.LoopFormsTesting
 import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
+import Fixtures.CallOperandGap
+import Fixtures.OperandsFollow
+import Fixtures.OperandsFollowTesting
+import Fixtures.ArgumentStops
+import Fixtures.InstanceModes
 import Fixtures.MovedWholeBorrow
 import Fixtures.UnobservedReferent
 import Fixtures.WriteActs
@@ -455,6 +468,7 @@ import Fixtures.ConstantBindingsTesting
 import Fixtures.TakenParts
 import Fixtures.JoinHistories
 import Fixtures.BodyReturns
+import Fixtures.ArgumentStores
 import Fixtures.FunctionEnds
 import Fixtures.RowPrefixes
 import Fixtures.TwoViews
@@ -514,6 +528,7 @@ import Fixtures.KeptWays
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
+import Fixtures.MeasureJoin
 import Fixtures.ReferentVersions
 import Fixtures.ReferentCombinations
 import Fixtures.ParameterReads

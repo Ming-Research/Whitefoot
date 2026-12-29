@@ -603,6 +603,11 @@ Beside `RealizesProgram`, `RowsAttemptTheirNode` says that each access a row att
 - rejected: an agent proposed the comparison of stuck rows alone; the architect rejected it for the owner, because one too strict for correct code would show only in the construct table's proof, and later proofs would treat completed and stuck rows apart.
 - rejected: an agent proposed putting the comparison into the realization relation; the architect rejected it for the owner, because every theorem and instance using the relation would be rechecked and parallel proofs changed, most of which do not need it.
 
+### decision l4-direct-borrows-are-compared-with-their-node
+Beside `RealizesProgram`, `BorrowsFollowTheirNode` says that each direct borrow a call's or update's row makes is its node's at that position, and never that its place exists.
+- rejected: an agent proposed a premise on the program text alone, matching the node's operands with the source's places; the architect rejected it for the owner, because the places' correspondence would have to be written and both sides' subscripts proved equal when run.
+- rejected: an agent proposed no premise, leaving the statement that a borrow's target exists open; the architect rejected it for the owner, because the statement could not be proved and the groups of statements that take it could not be finished.
+
 ### decision l4-release-stops-extend-the-run-inductions-there-are
 The run facts part L4's release stops need are parts of the inductions that count handles and keep their objects' creation types, follow joins, track frames and fit open states.
 - rejected: an agent proposed inductions of their own, leaving the merged proofs as they were; the architect rejected it for the owner, because each change of a machine step would edit about four more case splits and the parts on rows and handles would need a bridge to the same facts.
@@ -1076,3 +1081,13 @@ The Lean model compares members using all values and facts each has at its acces
 That a library definition does what its row of the operation table says is a condition the Lean proof has to prove, and no part of the trusted base.
 - rejected: an agent proposed one more sentence for it in the trusted base's condition on these definitions; the architect rejected it for the owner, because the definitions are written from the table, and what can be proved should not be trusted.
 - rejected: an agent proposed that a caller's state know only the postconditions; the architect rejected it for the owner, because the state would then know fewer facts than the draft gives.
+
+### decision third-whole-program-uses-the-heap
+The third Lean case uses the unchanged heap_run program for its boxed window, library calls, move and derived release.
+- rejected: an agent proposed the IPv4 checksum program for constants and ranges; the architect rejected it for the owner, because it lacks release and needed constant, range and length support (data: `research/investigations/places-and-progress/THIRD-CASE.md`).
+- rejected: an agent proposed a new example combining all four features; the architect rejected it for the owner, because it would need the same three additions and give up an existing program (data: `research/investigations/places-and-progress/THIRD-CASE.md`).
+
+### decision heap-case-separates-acceptance-and-execution
+The heap case separates the window model, the statements, the acceptance and execution proofs and their composition, with both proofs using the same statements.
+- rejected: an agent proposed a single sequential proof change; the architect rejected it for the owner, because it would hold the window fix until both proofs were ready, prevent parallel work and require one large review.
+- rejected: an agent proposed extending the provisional derivation for an earlier start; the architect rejected it for the owner, because the equality, length and version work would be discarded and part of the acceptance proof repeated.
