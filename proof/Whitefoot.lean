@@ -1194,6 +1194,7 @@ import Whitefoot.CallProof.MemberRoots
 import Whitefoot.CallProof.CopyOrigins
 import Whitefoot.CallProof.MemberInherited
 import Whitefoot.CallProof.MemberLayer
+import Whitefoot.ConcurrencyProof.SourceStarts
 import Whitefoot.ConcurrencyProof.SourceTargets
 import Whitefoot.ConcurrencyProof.SourceDomains
 import Whitefoot.ConcurrencyProof.SourceCopyWrites

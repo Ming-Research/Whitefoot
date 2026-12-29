@@ -50,6 +50,18 @@ theorem lawful
 
 /-- The copy read from the actual child activation has the family's initial
 value, including the absence of a mark. -/
+theorem initial {b : MemberSite SourcePt} {env : Env} {m : Machine SourcePt}
+    {z : StrandId} {k : MemberKey} (names : CopiesUnnamedIn c env m)
+    (occ : b.Occurs c env m) (child : b.Starts z k) :
+    ∀ x : CellPart, x.In b.cells → b.start.store.get? (x.copy (z, 0)) = x.family.initialCopy := by
+  obtain ⟨_, row⟩ := occ.2.2.2.2.2.1
+  have one := (declarations (c := c) row).1
+  intro x part
+  obtain ⟨i, cl, at_, rfl⟩ := (CellPart.in_one one).mp part
+  have root := JoinProtection.copyRoot names occ child at_
+  rw [OneCell.initialCopy (one cl (List.mem_of_getElem? at_))] at root
+  exact root
+
 theorem starts {b : MemberSite SourcePt} {env : Env} {m : Machine SourcePt}
     {z : StrandId} {k : MemberKey} (names : CopiesUnnamedIn c env m)
     (occ : b.Occurs c env m) (child : b.Starts z k) :
@@ -58,12 +70,9 @@ theorem starts {b : MemberSite SourcePt} {env : Env} {m : Machine SourcePt}
   have one := (declarations (c := c) row).1
   refine ⟨.inl rfl, fun x part => ?_⟩
   have legal := Segments.legal_initial (lawful (c := c) row part)
-  obtain ⟨i, cl, at_, rfl⟩ := (CellPart.in_one one).mp part
-  have root := JoinProtection.copyRoot names occ child at_
-  rw [OneCell.initialCopy (one cl (List.mem_of_getElem? at_))] at root
-  have initial : b.start.store.get? ((cl.part i).copy (z, 0)) = (cl.part i).family.initialCopy := root
   dsimp only
-  rw [initial]
+  rw [initial names occ child x part]
+  obtain ⟨_, _, _, rfl⟩ := (CellPart.in_one one).mp part
   exact ⟨legal.1, legal.2, .inl rfl⟩
 
 #print axioms starts
