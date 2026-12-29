@@ -355,9 +355,9 @@ L4 lists source uses in order by one operation for initialization, assignment, r
 - rejected: an agent proposed combining all events' value operands with their other places; the architect rejected it for the owner, because this would reconstruct the interleaving of value and reference arguments and require rechecking the order for other events.
 
 ### decision l4-reads-an-offset-at-its-selector
-Each written offset in L4 names its unique source and lists its reads at that selector in evaluation order, with acyclic dependencies. Captured offsets and a saved update destination keep their values.
-- rejected: an agent proposed inserting the reads by access number in the statement. The architect rejected it for the owner because a preceding range length or map key can occupy different numbers of accesses in the static list and the machine, and each insertion would have to recover its argument (data: `research/investigations/spec-redesign/LEAN-L4/2145.md`).
-- replaced: listing a separate read before the event was on main. The architect changed it for the owner because that reads an index before its base and misses an invalidation by a preceding argument [REF-2].
+L4 reads each offset from its unique source at the selector in evaluation order. Dependencies are acyclic. Captured offsets and saved update destinations are evaluated only once.
+- rejected: an agent proposed inserting reads by access number; the architect rejected it for the owner, because a preceding range length or map key can shift that number differently in the static list and on the machine (data: `research/investigations/spec-redesign/LEAN-L4/2145.md`).
+- replaced: listing a separate read before the event was on main; the architect changed it for the owner, because that reads an index before its base and misses invalidation by a preceding argument [REF-2].
 
 ### decision l4-static-lists-hold-one-read-of-a-key
 L4's static access list holds one read of a map key's bytes, by which effect rows are judged; realization widens it to one read for each byte of the key's value.
