@@ -737,7 +737,7 @@ fn comparing_two_formations_of_all_shares_the_joined_paths() {
             joined.below([run(id, true), PlaceStep::Index(index)])
         };
         let left = at(1, 0);
-        let results = [1, 3].map(|id| {
+        [1, 3].map(|id| {
             let right = at(id, 1);
             counted::take();
             let overlap = left.overlaps(&right, &Comparison::of(Known::OneState));
@@ -746,10 +746,10 @@ fn comparing_two_formations_of_all_shares_the_joined_paths() {
             assert_eq!(work.own + work.handed_over, 0);
             assert!(0 < work.pairs && work.pairs <= 24 * levels);
             (overlap, work.pairs)
-        });
-        results
+        })
     });
-    for [(same, baseline), (separate, pairs)] in counts {
+    for ([(same, baseline), (separate, pairs)], before) in counts.into_iter().zip([73, 133, 253, 493]) {
+        assert_eq!((baseline, pairs), (before, before));
         assert!(!same && !separate);
         assert!(pairs <= baseline);
     }
