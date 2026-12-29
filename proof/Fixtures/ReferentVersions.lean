@@ -645,6 +645,17 @@ private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected 
             let es := if i.atEntry then [8, 7] else [8]
             (i.name, some (.owned (StateCounter.CallValues.slots es 4))))
           let absent := values.supply (m.inputs.map fun i => (i.name, none))
+          for input in m.inputs do
+            let some ref := call.info.refs.lookup input.root | throw "missing reference"
+            let versions := if input.atEntry then before.rootVer else next.rootVer
+            let some (s, y) := next.checkedBase versions ref input.name [] "len"
+              | throw s!"unresolved length of {input.name}"
+            let read := fun v => contentValue (evalAll p.setting v s) y
+            let some held := read values | throw s!"empty check for {input.name}"
+            let some ty := s.tyOf y | throw "missing checked type"
+            unless p.setting.measure ty "len" held == some (if input.atEntry then 1 else 0) &&
+                (read shifted).isNone && (read absent).isNone do
+              throw s!"wrong version for {input.name}"
           unless lengths absent == [none, none] do throw "missing inputs supplied a length"
           unless lengths shifted == [none, none] do
             throw s!"independent observations changed the stored lengths to {repr (lengths shifted)}"
@@ -820,9 +831,11 @@ give different lengths. The second version also differs from the actual
 window in a part a length read cannot observe. -/
 private def joinedWindows (both : Bool) : State ChapterSettingCases.σ :=
   let desc := fun (x : String) (known : Bool) =>
-    (x, ({ parameter := x, capture := "&" ++ x, mode := none, params := ["a", "b"],
-          byValue := [], result := "out", reads := if known then [{ path := [], selection := .measure "len" }] else [],
-          writes := [], requirements := [], postconditions := [] } : FormalReads))
+    let d : FormalReads :=
+      { parameter := x, capture := "&" ++ x, mode := none, params := ["a", "b"], byValue := [], result := "out"
+        reads := if known then [{ path := [], selection := .measure "len" }] else []
+        writes := [], requirements := [], postconditions := [] }
+    (x, d)
   let ref := fun (x : String) =>
     SVal.ref [{ cond := [], root := x, ver := x ++ "0", path := [] }]
   { nodes := [⟨"observation", .val .own, .owned slotsT⟩,
