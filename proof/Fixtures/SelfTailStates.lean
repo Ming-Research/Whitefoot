@@ -28,7 +28,7 @@ structure Found where
   deriving DecidableEq, Repr
 
 def found (text : String) : Option Found := do
-  let tree ← treeOf text
+  let tree ← DeclaredPlaces.treeOf text
   let src := readSource tree
   let d := typeDeclsOf tree
   let prm := paramsFor []
