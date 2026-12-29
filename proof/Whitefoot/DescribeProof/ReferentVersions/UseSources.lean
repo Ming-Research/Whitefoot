@@ -20,7 +20,7 @@ theorem direct_source (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
     (formal : (st.applyAll pre).formal? r = some d) :
     d.parameter ∈ fn.params ∧ KnownReferents.Walks (sourceFixes (R.stateParams src) fn) (pre ++ post) ∧
-    ∀ act ∈ post, ∀ path, act.place? = some ⟨.root r, path⟩ → path ≠ [] →
+    ∀ act ∈ post, ∀ path, act.place? = some ⟨.root r, path⟩ →
       SourceDestination R src p r := by
   obtain ⟨⟨wf, good⟩, walk⟩ := walked_along (G := sourceFixes (R.stateParams src)) accepts reads laws
     (source_sound accepts reads laws) (source_walks R src accepts reads laws) member p st _ pre post listed name rfl
@@ -29,9 +29,18 @@ theorem direct_source (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
   obtain ⟨param, root⟩ := KnownReferents.known_param reads member entry (RootTypes.entry_formed placed entry)
     (r, d) (mem_of_lookup _ formal)
   refine ⟨param, walk, ?_⟩
-  intro act mem path use steps
+  intro act mem path use
   have sources := LedAlike.transfer_sources reads laws member listed name
-  obtain ⟨_, points⟩ := (sources act (List.mem_append_right _ mem) r path use d.parameter param root).1 steps
+  have inside := List.mem_append_right pre mem
+  have direct : act.writes = false := by
+    have names := walks_names walk act inside
+    cases act with
+    | write =>
+      cases use
+      exact False.elim ((show _ ∧ _ from names).1 d.parameter root)
+    | through => cases use
+    | _ => rfl
+  obtain ⟨_, points⟩ := (sources act inside r path use d.parameter param root).1 (.inr direct)
   exact ⟨fn, member, name, (KnownReferents.origin points).2⟩
 
 /-- Check a single selected through-write. The filter equation in
@@ -68,21 +77,21 @@ theorem spare_leave {a b : ArrivalAt (R.setting src)} {v : SValuation} {q : Plac
   exact (walk.spares _ (List.mem_append_left _ mem)).2 d.parameter (.inl param) (by rw [eq])
 
 /-- At both kinds of edge origin the source alone fixes the holder of
-a direct use with a nonempty suffix. No valuation of the suffix is used. -/
+a direct use including a bare root. No valuation of the suffix is used. -/
 theorem fixed_direct (covered : StepStaysCovered) (formed : AcceptedCodeFormed) :
     EveryDescribed fun R src _ _ m prior =>
       ∀ s f st a inputs, EdgeFrom R src m prior s f st a inputs →
       ∀ pre post : List (Act (R.setting src)),
       (SPt.of f.point, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src) →
-      ∀ act ∈ post, ∀ r path, act.place? = some ⟨.root r, path⟩ → path ≠ [] →
+      ∀ act ∈ post, ∀ r path, act.place? = some ⟨.root r, path⟩ →
       ∀ d, (st.applyAll pre).formal? r = some d →
         SourceDestination R src (SPt.of f.point) r ∧ FixedUse (R := R) (src := src) st pre r d := by
   intro reader w permits prog env start received h free m prior so s f initial a inputs edge
-    before after listed act mem root path use steps desc formal
+    before after listed act mem root path use desc formal
   have origin : Origin reader prog m prior s f.readAct (SPt.of f.point) initial a inputs :=
     .inr ⟨f, rfl, rfl, edge⟩
   obtain ⟨g, member, name, _⟩ := origin_row h covered free so origin
-  have dest := (direct_source h.accepts h.reads h.laws member name listed formal).2.2 act mem path use steps
+  have dest := (direct_source h.accepts h.reads h.laws member name listed formal).2.2 act mem path use
   have know := FormalsApart.runsKnown covered formed h.static
   exact ⟨dest, (dest.use know h.accepts listed formal).fixed know h.accepts listed formal⟩
 
