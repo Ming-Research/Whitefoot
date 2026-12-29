@@ -17,22 +17,28 @@ program.
 namespace ChapterRowsTesting
 
 open Kernel ChapterSettingCases
-open StateCounter.CallValues (records paramsOf)
-open StateCounter.CallPremisesTesting (recordRow)
 
-/-- `own`'s program with the table's rows. `typedOnly` says that a row answers
-only at operands of its types. -/
-def filled (typedOnly : Bool) (writes : String → List (String × RowRegion) := recordRow) : ChapterInput :=
+open WindowRecords
+
+def operation (name : String) : Option WinOp :=
+  (windowRows.find? (·.op.spelling == name)).map (·.op)
+
+def declaredWrites (name : String) := ((operation name).map windowWrites).getD []
+
+def filled (writes : String → List (String × RowRegion) := declaredWrites) : ChapterInput :=
   { input with
-    rowOp := fun f => (records.lookup f).map fun _ => f
+    rowOp := fun f => (operation f).map (·.spelling)
     rowWrites := writes
-    rowRefs := fun f => (paramsOf f).zipIdx.filterMap fun ((x, isRef), i) => if isRef then some (x, i) else none
-    rowStored := fun op os => do
-      guard (!typedOnly || os.all fun o => σ.typed o.2 o.1)
-      let (row, _) ← records.lookup op
+    rowRefs := fun f => ((operation f).map windowRefs).getD [] }
+
+def table : StateSetting := (filled declaredWrites).chapterSetting
+
+/-- Control without the state's domain checks. -/
+def unchecked : StateSetting :=
+  { table with rowStored := fun op os => do
+      let row ← windowRows.find? (·.op.spelling == op)
       let r ← row.eval Layouts.machine (← os.mapM fun o => MT.ownedTy? o.1) (os.map (·.2))
-      some (r.windows, r.result) }
-def table : StateSetting := (filled true).chapterSetting
+      return (r.windows, r.result) }
 
 /-- A window of the elements `es` with `cap` slots, from the slot `head` on. -/
 def win (t : Ty) (es : List Int) (cap : Nat) (head : Nat := 0) : MT × Owned :=
@@ -93,24 +99,24 @@ def emptyGrowth (t : Ty) : Bool :=
   let os := [boxed (win t [] 0), number 1]
   os.all (fun o => σ.typed o.2 o.1) &&
     (winGrow.admits [b, Ty.u64]).isSome &&
-    table.rowStored "grow" os == some ([rebox (storage 0 1 0 [none])], .unit)
+    unchecked.rowStored "grow" os == some ([rebox (storage 0 1 0 [none])], .unit)
 
 def runSlots : Ty := Ty.prelude "Slots" [.run false Ty.u8]
 #guard emptyGrowth slotsT && listed "grow" [boxed (win slotsT [] 0), number 1]
 #guard emptyGrowth runSlots && (table.element (.owned runSlots)).isNone &&
-  !WindowLaws.changesListed table "grow" [boxed (win runSlots [] 0), number 1]
+  !WindowLaws.changesListed unchecked "grow" [boxed (win runSlots [] 0), number 1]
 
 -- What it says of the elements and the words of a real window.
 def spared (op x : String) (w : MT × Owned) : List Int × List String := WindowLaws.spared table op x w.1 w.2
-#guard spared "place_back" "w" (win ringT [7, 8] 4 3) == ([0, 1], ["cap", "head"])
-#guard spared "take_back" "w" (win ringT [7, 8, 9] 4 3) == ([0, 1], ["cap", "head"])
-#guard spared "split_off" "dst" (win slotsT [5, 6] 4) == ([0, 1], ["cap"])
+#guard spared "place_back" "window" (win ringT [7, 8] 4 3) == ([0, 1], ["cap", "head"])
+#guard spared "take_back" "window" (win ringT [7, 8, 9] 4 3) == ([0, 1], ["cap", "head"])
+#guard spared "split_off" "destination" (win slotsT [5, 6] 4) == ([0, 1], ["cap"])
 
 -- An effect row that leaves out what the row writes breaks it: the length, and the slot appended to.
 def unwritten (r : RowRegion) : StateSetting :=
-  (filled true fun f => (recordRow f).filter fun e => e.2 != r).chapterSetting
+  (filled fun f => (declaredWrites f).filter fun e => e.2 != r).chapterSetting
 #guard !holds (unwritten { path := [], selection := .measure "len" }) "place_back" [win slotsT [7, 8] 4, value 9]
-#guard !holds (unwritten { path := [], selection := .all }) "remove_at" [win slotsT [7, 8, 9] 4, number 0]
+#guard !holds (unwritten { path := [], selection := .window "filled" }) "remove_at" [win slotsT [7, 8, 9] 4, number 0]
 
 /-- A ring whose start is stored as a `u8`, which is no value of the type. The
 table's own function reads it all the same, and no offset of it selects a slot. -/
@@ -120,8 +126,8 @@ def narrow : MT × Owned :=
 #guard !σ.typed narrow.2 narrow.1
 #guard (table.rowStored "place_back" [narrow, value 9]).isNone
 -- So the law needs rows that answer at typed operands alone.
-#guard ((filled false).chapterSetting.rowStored "place_back" [narrow, value 9]).isSome &&
-  !holds (filled false).chapterSetting "place_back" [narrow, value 9]
+#guard (unchecked.rowStored "place_back" [narrow, value 9]).isSome &&
+  !holds unchecked "place_back" [narrow, value 9]
 
 /-- Expected window contents and results, independent of the row evaluators. -/
 structure Example where
