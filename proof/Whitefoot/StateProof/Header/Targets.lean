@@ -115,7 +115,7 @@ theorem selected (read : Reading tc own b pr j heads E I h input)
   obtain ⟨p, hpl, hstore, typed⟩ := plain_agrees A.covers nonformal hv
   obtain rfl := Option.some.inj (hp.symm.trans hpl)
   obtain ⟨known, reads, described⟩ := A.described hr hv
-  obtain ⟨x, hx⟩ := K.held g.name ver hv known
+  obtain ⟨x, hx⟩ := K.held g.name ver rty hv hverty (by rw [href]; rfl) known
   have stored := hstore.trans hx
   have range := inTypeRange_of_typedHeld (typed x rty stored hverty)
   have source := K.live g.name ver _ x rty ty hv hp valid hx hverty href known reads
