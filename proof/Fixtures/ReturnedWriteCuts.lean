@@ -42,4 +42,14 @@ example : EveryRun fun R src s id fn row _ _ history =>
 #print axioms Kernel.ReferentVersions.mixed_differences
 #print axioms Kernel.ReferentVersions.takes_returned_path
 
+-- A descendant of another written path cannot be a second outermost
+-- replacement. The original PathAt and Mixed comparisons still see it.
+example {Q : Path → Prop} {w x : Owned} {a b : Path}
+    (parent : Q a) (pre : a <+: b) (ne : a ≠ b) : ¬ DifferingWrite Q w x b :=
+  fun diff => ne (diff.2.1 a parent pre)
+
+example {Q : Path → Prop} {w x : Owned} {p : Path}
+    (left : w.at? p = none) (right : x.at? p = none) : ¬ DifferingWrite Q w x p :=
+  fun diff => diff.2.2 (left.trans right.symm)
+
 end ReturnedWriteCuts

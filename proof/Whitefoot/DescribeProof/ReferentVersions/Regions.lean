@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.ReferentVersions.Outer
+import Whitefoot.DescribeProof.ReferentVersions.Stored
 import Whitefoot.DescribeProof.ReferentVersions.HeaderValues
 
 /-!
@@ -56,6 +57,16 @@ theorem regions_reached (laws : StateLaws σ) (wf : st.WellFormed = true)
   · rw [← callWritten_eq]
     exact inputs
 
+/-- All selected paths retain their physical caller entry. An unchanged
+part, including one absent on both sides, needs no replacement. -/
+structure ReturnedPath (row : List RowEntry) (st : State σ) (info : CallInfo σ)
+    (v : SValuation) (a b : ArrivalAt σ) (r : String) (d : FormalReads)
+    (ty : σ.Ty) (h : Held) (w : Owned) (p : Path) : Prop where
+  physical : ∃ z, (r, z) ∈ callPlaces σ st info v a.store ∧ placeOf h p = some z ∧
+    BelowCut row d h z p
+  replacement : w.at? p = (captureContents b.store h).bind (·.at? p) ∨
+    ∃ q, TypedCut σ row d ty h w b.store q ∧ q <+: p
+
 structure RegionCuts (row : List RowEntry) (alive : String → Prop) (st : State σ) (info : CallInfo σ)
     (a b : ArrivalAt σ) (v u : SValuation) : Prop where
   apart : ∀ r d c, st.formal? r = some d → a.capture d = some c →
@@ -66,7 +77,7 @@ structure RegionCuts (row : List RowEntry) (alive : String → Prop) (st : State
     st.tyOf (entryVerName r) = some ty →
     contentIn (evalAll σ u (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old →
     ReferentThere σ b.store ty c ∧ ∀ x, contentValue (evalAll σ v st) old = some x →
-      ∀ p, PathAt st info v a.store r p → ∃ q, TypedCut σ row d ty c x b.store q ∧ q <+: p
+      ∀ p, PathAt st info v a.store r p → ReturnedPath row st info v a b r d ty c x p
 
 theorem AtFormals.regions (before : AtFormals st v (ValueAt σ row alive a.store))
     (laws : StateLaws σ) (wf : st.WellFormed = true)
@@ -109,6 +120,10 @@ theorem AtFormals.regions (before : AtFormals st v (ValueAt σ row alive a.store
   intro tracked ne
   obtain ⟨there, paths⟩ := cuts.changed r d c old new ty formal tracked actual first last type ne
   rw [contentValue_eq] at paths
-  exact ⟨there, fun x hx => CallCuts.of_paths (range_of_capture (d := d) F.held) (paths x hx)⟩
+  refine ⟨there, fun x hx y hy => CallCuts.of_paths (range_of_capture (d := d) F.held) ?_⟩
+  intro p diff
+  apply (paths x hx p diff.1).replacement.resolve_left
+  rw [hy, Option.bind_some]
+  exact diff.2.2
 
 end Kernel.ReferentVersions

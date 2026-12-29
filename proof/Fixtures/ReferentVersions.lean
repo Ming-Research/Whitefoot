@@ -602,7 +602,17 @@ private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected 
         | throw s!"{op} did not distinguish the old version"
       unless contentB next values root && ownWritesB next values returned root do
         throw s!"{op} left an absent, mistyped or stale version of {root}"
-      if readBack then pending := (f.act, root) :: pending
+      if readBack then
+        -- Both calls in growing change length. Neither can use the
+        -- unchanged-path alternative for the length word.
+        let some d := before.formal? root | throw "missing window formal"
+        let some h := b.capture d | throw "missing window capture"
+        let some old := before.rootVer root | throw "missing window version"
+        let some x := contentValue (evalAll p.setting w before) old | throw "missing old window"
+        let some y := captureContents returned.store h | throw "missing returned window"
+        unless (x.at? [Layout.len]).isSome && (y.at? [Layout.len]).isSome &&
+            x.at? [Layout.len] != y.at? [Layout.len] do throw "expected a different length"
+        pending := (f.act, root) :: pending
       changed := changed + 1
   unless pending.isEmpty do throw s!"missing length read after {op}"
   unless changed == expected do throw s!"{changed} changes by {op}, expected {expected}"

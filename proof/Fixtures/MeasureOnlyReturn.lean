@@ -84,6 +84,11 @@ def inspectReturn (p : SuppliedCallStates.Prog) : Except String Unit := do
     let some y := contentValue (evalAll p.setting supplied next) new | throw "missing new value"
     unless x.at? [1] != y.at? [1] && x.at? [0, Layout.len] == y.at? [0, Layout.len] do
       throw "expected only the sibling to change"
+    let some actual := ownedAt returned.store base | throw "missing returned capture"
+    let len := [0, Layout.len]
+    unless (x.at? len).isSome && x.at? len == actual.at? len &&
+        (actual.at? [1]).isSome && x.at? [1] != actual.at? [1] do
+      throw "only length may use equality with the returned capture"
     let mut paths := []
     for e in callWrites p.setting call.info before.canon do
       let [t] := chosenTargets before w e | throw "target not unique"
@@ -133,5 +138,15 @@ theorem no_typed_prefix {σ : StateSetting} (laws : StateLaws σ) {ty win : σ.T
   · obtain ⟨tail, eq⟩ := pre
     have impossible : (1 : Nat) = 0 := (List.cons.inj eq).1
     cases impossible
+
+-- The comparison uses the returned capture, without assuming that either
+-- side is present. A different word must still have the typed prefix.
+example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
+    {a b : ArrivalAt σ} {d : FormalReads} {ty : σ.Ty} {h : Held} {w : Owned}
+    {row : List RowEntry} {r : String} {p : Path}
+    (path : ReturnedPath row st info v a b r d ty h w p)
+    (different : w.at? p ≠ (captureContents b.store h).bind (·.at? p)) :
+    ∃ q, TypedCut σ row d ty h w b.store q ∧ q <+: p :=
+  path.replacement.resolve_left different
 
 end MeasureOnlyReturn

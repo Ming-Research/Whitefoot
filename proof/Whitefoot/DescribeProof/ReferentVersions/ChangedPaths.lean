@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.ReferentVersions.ReturnedPaths
+import Whitefoot.StateProof.CallWrites
 
 /-! # Unchanged parts in a call's region fold (#2263)
 
@@ -26,10 +26,14 @@ private theorem unchanged_below (mix : Mixed Q w p m) (due : ∀ q, Q q → Due 
   obtain ⟨tail, rfl⟩ := prefixOfX
   rw [rel_at?_append, rel_at?_append, eq]
 
+/-- Paths needed only for rebuilding a version. -/
+def DifferingWrite (Q : Path → Prop) (w p : Owned) (q : Path) : Prop :=
+  Q q ∧ (∀ z, Q z → z <+: q → z = q) ∧ w.at? q ≠ p.at? q
+
 /-- The same value is a mixture over just the outermost writes whose
 parts differ. The original fold and the set of declared writes are intact. -/
 theorem mixed_differences (mix : Mixed Q w p m) (due : ∀ q, Q q → Due Q w p q) :
-    Mixed (fun q => Q q ∧ (∀ z, Q z → z <+: q → z = q) ∧ w.at? q ≠ p.at? q) w p m := by
+    Mixed (DifferingWrite Q w p) w p m := by
   refine ⟨fun q x h => mix.under q x h.1, ?_, ?_⟩
   · intro x off
     by_cases seen : ∃ q, Q q ∧ q <+: x

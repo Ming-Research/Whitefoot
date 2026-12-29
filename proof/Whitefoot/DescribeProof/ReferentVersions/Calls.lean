@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.MeasureCalls
+import Whitefoot.DescribeProof.ReferentVersions.ChangedPaths
 import Whitefoot.DescribeProof.ReferentVersions.CutTransfers
 import Whitefoot.DescribeProof.ClauseReads.Shape
 
@@ -156,8 +157,8 @@ theorem ValueAt.called (laws : StateLaws σ)
     (writes : Became (PathAt st info v a.store root) (PathAt st info v a.store root)
       (rootContent st b root) new old)
     (changed : Tracked row alive root d → new ≠ old → ReferentThere σ b.store ty h ∧
-      ∀ w, ownedOf old = some w → ∃ cuts,
-        CallCuts σ row d ty h (PathAt st info v a.store root) w b.store cuts) :
+      ∀ w, ownedOf old = some w → ∀ x, captureContents b.store h = some x → ∃ cuts,
+        CallCuts σ row d ty h (DifferingWrite (PathAt st info v a.store root) w x) w b.store cuts) :
     ValueAt σ row alive b.store root d ty h (ownedOf new) := by
   by_cases tracked : Tracked row alive root d
   case neg => exact .untracked tracked
@@ -172,12 +173,15 @@ theorem ValueAt.called (laws : StateLaws σ)
     rw [capture.after]
     exact filled_there there
   have slots := fun tracked => (before.filled tracked).called full writes
-  rcases writes with ⟨_, same⟩ | ⟨empty, _⟩ | ⟨u, p, z, rfl, _, rfl, mix, _⟩
+  rcases writes with ⟨_, same⟩ | ⟨empty, _⟩ | ⟨u, p, z, rfl, input, rfl, mix, due⟩
   · exact absurd same eq
   · obtain ⟨_, present, _⟩ := there
     rw [capture.after, present] at empty
     cases empty
-  · obtain ⟨_, plan⟩ := plans u rfl
-    exact ⟨fun _ => plan.base laws (before.base tracked) mix there agree, fun _ => rfl, slots, agree⟩
+  · -- Agreement and occupancy above use every declared write. Only the
+    -- replacement proof can discard unchanged parts of the returned input.
+    obtain ⟨_, plan⟩ := plans u rfl p (capture.after.symm.trans input)
+    exact ⟨fun _ => plan.base laws (before.base tracked) (mixed_differences mix due) there agree,
+      fun _ => rfl, slots, agree⟩
 
 end Kernel.ReferentVersions

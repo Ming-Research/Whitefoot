@@ -29,7 +29,7 @@ structure ReturnWrites {σ : StateSetting} (row : List RowEntry) (alive : String
     contentIn (evalAll σ (v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
       (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old → ReferentThere σ b.store ty h ∧
     ∀ w, contentValue (evalAll σ v st) old = some w → ∀ p, PathAt st info v a.store r p →
-      ∃ q, TypedCut σ row d ty h w b.store q ∧ q <+: p
+      ReturnedPath row st info v a b r d ty h w p
   window : WindowCuts row st info v a
 
 section Return
