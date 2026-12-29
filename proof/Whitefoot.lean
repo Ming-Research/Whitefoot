@@ -1481,6 +1481,8 @@ import Whitefoot.FormedRows.Begin
 import Whitefoot.FormedRows.Returns
 import Whitefoot.FormedRows.Bindings
 import Whitefoot.FormedRows.BindParts
+import Whitefoot.FormedRows.Let
+import Whitefoot.FormedRows.Discard
 import Whitefoot.OwnProofs.AttemptsRealized
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.OwnProofs.PlaceReads
