@@ -1,6 +1,6 @@
 import Whitefoot.ReadProgram.StateInputs
 import Whitefoot.ReadProgram.SourceProof
-import Whitefoot.WindowRecords
+import Whitefoot.ChapterSettingProof.RowWindows
 import Whitefoot.WriteActs
 
 /-! # The PRE-1 record of each application (OP-17) -/
@@ -272,9 +272,10 @@ theorem chapterInput_records (g : Given) (src : SourceProgram) (prm : RowParams)
 
 theorem chapterInput_windows (g : Given) (src : SourceProgram) (prm : RowParams) :
     let b := builtOf g src
-    let σ := (chapterInput b (outerOf b) prm).chapterSetting
-    StoredLeaves σ → RowKeeps σ ∧ RowChanges σ := by
-  intro _ _ leaves
+    let I := chapterInput b (outerOf b) prm
+    L3.ProgramInventory I.inv → RowKeeps I.chapterSetting ∧ RowChanges I.chapterSetting := by
+  intro _ I program
+  have leaves := ChapterInput.stored_leaves (I := I) program
   have records := chapterInput_records g src prm
   exact ⟨rowKeeps_of records leaves, rowChanges_of records leaves⟩
 
