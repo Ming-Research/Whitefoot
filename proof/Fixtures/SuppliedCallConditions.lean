@@ -333,9 +333,9 @@ private def eventsFit (t t' : History) (r : Root) (h : Held) : Bool :=
 
 theorem eventsFit_sound {t t' : History} {r : Root} {h : Held} (ok : eventsFit t t' r h = true) :
     ParameterEvents t t' r h := by
-  unfold eventsFit at ok
-  obtain ⟨trace, all⟩ := Bool.and_eq_true.mp ok
-  refine ⟨t'.toList.drop t.size, of_decide_eq_true trace, ?_⟩
+  simp only [eventsFit, Bool.and_eq_true, decide_eq_true_eq] at ok
+  obtain ⟨trace, all⟩ := ok
+  refine ⟨t'.toList.drop t.size, trace, ?_⟩
   intro ts targets e he
   rw [targets] at all
   exact eventFits_sound (List.all_eq_true.mp all e he)
