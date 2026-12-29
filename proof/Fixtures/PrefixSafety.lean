@@ -43,4 +43,8 @@ example {Q T : Type} [DecidableEq T] {c : Started SiteCode} {env : Env}
     (rows : RowsStayLocalIn c env m) (now : HandlesCountedIn m) : Ordered m :=
   orderedAtEdge choice formed views names plain reach edge past cells waits rows now
 
+#print axioms SourceStops.noReductionStop
+#print axioms safetyOfPrefixes
+#print axioms orderedAtEdge
+
 end Kernel

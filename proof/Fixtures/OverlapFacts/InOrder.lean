@@ -44,7 +44,7 @@ theorem callsOnly_of_check {m : Machine SourcePt} (h : onlyCalls m = true) : m.C
   intro st mem f held
   have frame := List.all_eq_true.mp (List.all_eq_true.mp h st mem) f held
   obtain ⟨caller, outside⟩ := Bool.and_eq_true_iff.mp frame
-  refine ⟨?_, Bool.not_eq_true _ |>.mp outside⟩
+  refine ⟨?_, by simpa only [Bool.not_eq_true'] using outside⟩
   simp only [SourcePt.callAct?] at caller
   cases eq : f.point.caller with
   | none => exact .inl rfl
@@ -52,6 +52,7 @@ theorem callsOnly_of_check {m : Machine SourcePt} (h : onlyCalls m = true) : m.C
     cases kind <;> simp [eq] at caller ⊢
 
 #guard (OverlapStatesProbe.inOrder storedCode).all onlyCalls
-#guard memberStores (·.act) == [([2], 0, 0, 0), ([2], 3, 3, 0), ([3], 0, 3, 0), ([3], 3, 3, 5)]
+#guard (memberStores (·.act)).isEmpty
+#guard memberStores (·.readAct) == [([2], 0, 0, 0), ([2], 3, 3, 0), ([3], 0, 3, 0), ([3], 3, 3, 5)]
 
 end Kernel.OverlapFacts
