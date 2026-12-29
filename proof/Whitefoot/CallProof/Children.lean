@@ -224,7 +224,7 @@ theorem kids_back {m m' : Machine P} {src : StepSource} (reach : Reaches c env (
         · have there := there
           rw [strands] at there
           rcases control_ran (c := c) (new := fun _ => True) (st := { x with steps := x.steps + 1 }) frames mode
-              ⟨_, _, _, _, row⟩ (fun _ _ => trivial) control y there with there | ⟨moved, _⟩ | born
+              ⟨_, _, _, _, row⟩ (fun _ _ => trivial) control y there with there | ⟨moved, _⟩ | ⟨born, _⟩
           · rw [ReplaySteps.rowMachine_strands] at there
             exact absurd held (old y there)
           · rcases row_kids moved held with held | start'

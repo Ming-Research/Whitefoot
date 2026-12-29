@@ -3177,7 +3177,7 @@ theorem noPercent {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty
 
 /-- No waiting or running activation of a live strand has a binding whose name
 begins with `%`. -/
-theorem noPercentHeld {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+theorem noPercentHeld {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     (row : RowEventsAgree) (frames : R.ReachableFrames)
     {m : Machine P} (hr : R.Reached m) (live : m.ended = none) {st : Strand P} (mem : st ∈ m.strands) {f : Frame P}
     (hf : f ∈ st.frames) {x : String} (is : x.startsWith "%" = true) : m.store.root? (.binding f.act x) = none :=

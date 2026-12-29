@@ -88,7 +88,7 @@ theorem arrival_empty (premises : DescribePremises w permits src env entryStart 
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {x : String} (only : ActsOnly x) :
     m.store.root? (.binding f.act x) = none := by
   obtain ⟨live, strand, found, _, _, _, callers, frames⟩ := ready
-  exact noPercentHeld (R := w.realized src env entryStart received)
+  exact noPercentHeld (R := (w.realized src env entryStart received).run)
     (rowEventsAgree_of_shared rowEventsAgreeShared fun _ _ _ _ _ R => allAgree_of_agreeing returnAgrees R)
     (fun m' reach' => (allAgree_of_agreeing returnAgrees _ m' reach').agree)
     (premises.runsAt free reach).source live (List.mem_of_find?_eq_some found)

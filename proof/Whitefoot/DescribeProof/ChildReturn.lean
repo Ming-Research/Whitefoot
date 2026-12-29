@@ -114,7 +114,7 @@ theorem finished [Code C P] {c : C} {from_ : StepSource}
     have moved := (control_ran (c := c) (new := fun _ => True) (st := { x with steps := x.steps + 1 }) stack
       mode ⟨_, _, _, _, row⟩ (fun _ _ => trivial) control y there).resolve_left new_
     obtain ⟨move', _⟩ := moved.resolve_right fun born => by
-      obtain ⟨_, _, _, _, _, single, _⟩ := born
+      obtain ⟨_, _, _, _, _, single, _⟩ := born.1
       rw [empty] at single
       cases single
     obtain ⟨rs, rfl⟩ := last_row move' empty
