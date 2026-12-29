@@ -1,5 +1,6 @@
 import Whitefoot.ReadProgram.Names
 import Whitefoot.ReadRecords.InstanceNamesProof
+import Whitefoot.Rows
 
 /-!
 # Two constants or two types with one name are one (CONST-2, TYPE-2)
@@ -107,5 +108,23 @@ theorem nominalName_injective {a b : DeclId} (pa : ∀ n, a = .prelude n → n.t
       simp only [nominalName, String.toList_ofList, List.cons.injEq, true_and] at chars
       obtain ⟨rfl, rfl⟩ := L3.Names.key_injective (component_injective chars).1
       rfl
+
+/-- A local's key keeps the initial letter of its written name. -/
+theorem constantName_binder (c : ConstId) {x : String} (h : L3.SourceRecord.token [.ident] x = true)
+    (pos : SPos) : constantName c ≠ binderName x pos := by
+  have written : L3.SourceRecord.token [.ident, .typeid, .opname] x = true := by
+    unfold L3.SourceRecord.token at h ⊢
+    split at h <;> simp_all
+  obtain ⟨_, _, start, _⟩ := L3.ident_start h
+  apply constantName_apart
+  simpa only [binderName, String.toList_append, start, List.cons_append, List.head?_cons] using L3.name_start written
+
+/-- A source variant is selected by the pair in a construction path.
+An arm gets the first component from the scrutinee's type. -/
+theorem variantName_injective {a b : DeclId} {v w : String}
+    (pa : ∀ n, a = .prelude n → n.toList.head? ≠ some '@')
+    (pb : ∀ n, b = .prelude n → n.toList.head? ≠ some '@')
+    (e : (nominalName a, v) = (nominalName b, w)) : (a, v) = (b, w) :=
+  by rw [nominalName_injective pa pb (Prod.mk.inj e).1, (Prod.mk.inj e).2]
 
 end Kernel.ReadProgram
