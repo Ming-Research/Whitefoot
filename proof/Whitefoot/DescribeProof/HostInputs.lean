@@ -493,6 +493,7 @@ theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start :
         (.gives store post right) →
       contentIn (evalAll (R.setting src) v (st.applyAll before)) ((st.applyAll before).canon y) = some x) :
     dest = saved ∧ resume = some next ∧ waits = t.waits ∧ fn = t.name ∧
+    (∃ names, t.kind = .host fn names false) ∧
     info.callee = t.name ∧ info.contract = d.contract ∧ info.ctx = d.ctx ∧ info.resultTy = ty ∧
     ∃ params targets, HostPassed (R.setting src) sig args writes params targets ∧
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
@@ -503,7 +504,7 @@ theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start :
     (post := []) (by rw [List.append_nil]; exact transfer) at_.state (traced_run at_.traced) at_.taken
   have each := given.2.2.2.2.2
   obtain ⟨params, ret, callee, owned, places⟩ := each v hv cov
-  obtain ⟨destination, resumed, waits_, _, hs, bindings, more, pass, control, order, walk, _⟩ := target_inputs ran
+  obtain ⟨destination, resumed, waits_, kind, hs, bindings, more, pass, control, order, walk, _⟩ := target_inputs ran
   have shape : info.callee = t.name ∧ info.contract = d.contract ∧ info.ctx = d.ctx ∧
       info.resultTy = d.resultTy := by
     unfold callInfoBy at built
@@ -526,7 +527,7 @@ theorem host_inputs {w : Witness R} {permits : HostPermits} {env : Env} {start :
   have ranges := passed_ranges agree (ret.1.trans (by rw [ctx])) (bindings := bindings) (by rw [held]; exact pass)
   obtain ⟨targets, passed⟩ := host_passed agree formed same ctx good
     ret ranges owned places
-  refine ⟨destination, resumed, waits_, callee.trans same, same, contract, ctx, type.trans agree.result.1,
+  refine ⟨destination, resumed, waits_, callee.trans same, kind, same, contract, ctx, type.trans agree.result.1,
     params, targets, passed, ?_⟩
   intro u hu cover
   obtain ⟨other, args_, _, owned_, _⟩ := each u hu cover

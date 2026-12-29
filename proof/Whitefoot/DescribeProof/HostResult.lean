@@ -140,6 +140,17 @@ theorem host_no_reads {σ : StateSetting} {info : CallInfo σ} {sig : EntrySig �
   rw [plain e he u used] at selected
   cases selected
 
+/-- The caller still checks availability on every route. With no parameter
+selection there is no additional referent to locate in the return frame. -/
+theorem host_read_sources {σ : StateSetting} {info : CallInfo σ} {frame : RelFrame σ.toRelSetting}
+    (plain : ∀ name, ¬ info.readsThrough name)
+    (available : ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses, u.available σ frame)
+    (st : State σ) (v : SValuation) : CallReadSources σ st info v frame := by
+  intro s tag clause u used
+  refine ⟨available s tag clause u used, ?_⟩
+  intro atEntry selected
+  exact False.elim (plain u.root ⟨s, tag, clause, u, used, rfl, by rw [selected]; rfl⟩)
+
 /-- The host result in the frame of the caller. A host target cannot
 close a shared object, so its contract adds no close clauses. -/
 theorem host_result {R : Reader} {src : SourceProgram} {t : CallTarget}
