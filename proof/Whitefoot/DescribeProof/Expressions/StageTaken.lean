@@ -103,8 +103,9 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (H : Known w permits 
     have ends : (∀ entry args dest resume, c ≠ .call entry args dest resume) ∧
         (∀ entry args dest next walk, c ≠ .start entry args dest next walk) ∧
         (∀ fn args waits dest writes next, c ≠ .host fn args waits dest writes next) ∧
-        (∀ fn args status dest, c ≠ .endExecution fn args status dest) := by
-      refine ⟨?_, ?_, ?_, ?_⟩
+        (∀ fn args status dest, c ≠ .endExecution fn args status dest) ∧
+        (∀ entry args rel, c ≠ .tail entry args rel) := by
+      refine ⟨?_, ?_, ?_, ?_, ?_⟩
       · rintro entry args dest resume rfl
         obtain ⟨e', is, enters⟩ := fired
         obtain rfl := same is
@@ -119,6 +120,8 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (H : Known w permits 
         obtain ⟨e', is, host⟩ := fired
         obtain rfl := same is
         exact CallShape.not_hosted kids resolved host
+      · rintro entry args rel rfl
+        exact fired
     exact operation_read H ready found mem call.found reading state stands listed stmtRead first call.inside
       (by rw [call.name]; exact declared) runs kids (by rw [callee]; exact resolved) args full ends ran
 
