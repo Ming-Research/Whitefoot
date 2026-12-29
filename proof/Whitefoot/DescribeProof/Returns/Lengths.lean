@@ -196,8 +196,8 @@ theorem fixed_table {s t : Store} {q : Place} {Ty : Type} (tc : TypeCells Ty)
     have bad : t.get? (q.below [i]) = none ∨
         t.get? (q.below [i]) = some (.owned (.agg false 1 ps)) := by
       rw [last]
-      simp only [Owned.at?, Sparse.get, numbers, Sparse.find?, lt_self_iff_false, ↓reduceIte]
-      cases ps <;> simp [Sparse.unpack, Sparse.present, Owned.at?]
+      simp only [Owned.at?, Sparse.get, numbers, Sparse.find?, Nat.lt_irrefl, ↓reduceIte]
+      cases ps <;> simp [Sparse.unpack, Sparse.present]
     have diff : s.get? (q.below [i]) ≠ t.get? (q.below [i]) := by
       rcases bad with h | h <;> rw [first, h] <;> simp
     obtain ⟨p, u, a, c, under, atA, atC, fitsA, fitsC⟩ := changed i diff
