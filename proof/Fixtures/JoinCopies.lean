@@ -1,6 +1,7 @@
 import Fixtures.ElementCells
 import Fixtures.MemberProbe
 import Whitefoot.CellStatements
+import Whitefoot.StatementCover
 
 /-! # Actual joins and damaged stores that distinguish the two reduction failures -/
 namespace Probe.JoinCopies
@@ -73,9 +74,21 @@ end Probe.JoinCopies
 namespace Probe.JoinCopies
 open Kernel MemberProbe
 
+/-- Count the writes to one physical copy and check the actor and
+the original target before the parent starts its reduction. -/
+def copyWrites (m : Machine SourcePt) (target : Place) (z : StrandId) (count : Nat) : Bool :=
+  let q := copyPlace (z,0) 0
+  let writes := m.trace.toList.filter fun e => match e.kind with
+    | .access a => a.writes && a.place.root == q.root
+    | _ => false
+  m.standsFor q == target && writes.length == count && writes.all fun e =>
+    e.strand == z && match e.kind with
+      | .access a => a.place == q && a.kind == .write
+      | _ => false
+
 /-- Stop at a real, nonempty outer reduction before applying the join.
 The two children each accumulate 0 + 1 + 2 into their own copy. -/
-def atReduction (c : SiteCode) : Nat → Machine SourcePt → Bool
+def atReduction (c : SiteCode) (count : Nat) : Nat → Machine SourcePt → Bool
   | 0, _ => false
   | n + 1, m => Id.run do
     let some parent := m.strand? [] | return false
@@ -86,16 +99,17 @@ def atReduction (c : SiteCode) : Nat → Machine SourcePt → Bool
         return ids.length == 2 && cs.length == 1 &&
           m.store.get? target == some (MemberProbe.u64V 10) &&
           (ids.all fun z => (m.strand? z).any (·.completed) &&
+            copyWrites m target z count &&
             m.store.get? (copyPlace (z,0) 0) == some (MemberProbe.u64V 3) &&
             m.members.any fun (y,k) => z == y && k.taken && k.origin == []) &&
           launchedAs c m taking ([1],1,.loop) &&
           (launchedAs c m taking ([1,0,0],1,.loop) == (c.launching? innerHeader).isSome) &&
           after.store.get? target == some (MemberProbe.u64V 16)
     let some next := (nextMachines c taking.unordered m).head? | return false
-    return atReduction c n next
+    return atReduction c count n next
 
 #guard outerOnly.sites.all fun s => sitePermitted outerOnly.base.params outerOnly.base.source s
-#guard atReduction outerOnly fuel (Machine.start outerOnly)
-#guard atReduction both fuel (Machine.start both)
+#guard atReduction outerOnly 1 fuel (Machine.start outerOnly)
+#guard atReduction both 3 fuel (Machine.start both)
 
 end Probe.JoinCopies
