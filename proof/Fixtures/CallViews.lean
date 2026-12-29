@@ -221,7 +221,7 @@ physical writes with two labels for that slot. These lists test the
 observation predicate alone, without a call deriving either list. -/
 section
 
-private def shorterLast (writer : String) : Bool :=
+private def shorterLast (writer : String) : Bool × Bool :=
   let shown := [last, len]
   let st := body shown
   let v : SValuation := { values shown with
@@ -230,11 +230,15 @@ private def shorterLast (writer : String) : Bool :=
   let a := { holding shown 0 [2, 9, 7] with entry }
   let b := { holding shown 0 [1, 9, 7] with entry }
   let ws := [("a^", slot 0), (writer, slot 1)]
-  WriteGaps.coveredBy st a v && ws.all (ancestorsKept ws a.store b.store) &&
-    lookupsKept st a b ws && shownAlike (windows shown) st v a b ws
+  let seen := fun (s : Store) =>
+    ((last.parts (windows shown) (fun _ => none) window (captureContents s (.ref (pl "w"))) false).filter
+      fun x => !x.support).map fun x => x.path
+  (seen a.store == [[2]] && seen b.store == [[1]] && WriteGaps.coveredBy st a v &&
+    ws.all (ancestorsKept ws a.store b.store) && lookupsKept st a b ws,
+    shownAlike (windows shown) st v a b ws)
 
-#guard shorterLast "a^"
-#guard shorterLast "b^"
+#guard shorterLast "a^" == (true, true)
+#guard shorterLast "b^" == (true, false)
 
 end
 
