@@ -25,7 +25,7 @@ theorem foundSymbol (xs : List (Sym × String)) (i : Sym) :
     rcases p with ⟨s, x⟩
     by_cases eq : s = i
     · subst s; simp
-    · simp [List.lookup, eq, Ne.symm eq, ih]
+    · simp [List.lookup, eq, show (i == s) = false from Bool.eq_false_iff.mpr (fun h => eq (beq_iff_eq.mp h).symm), ih]
 
 /-- The lowering's formation record (#1225), restricted to the first
 event's integer operands. It records a physical binding read, independently
@@ -81,7 +81,7 @@ theorem offsetTerm (cover : CoversUnder σ st a u) (formation : Formation b j st
               have free : (a.frameOf st).bound = [] := rfl
               simp only [evalInt, evalVal, free, List.lookup, cell.lookup cover]
               rfl
-        · simp [symTerm, hn, he, cap, guard] at tr
+        · simp [symTerm, hn, he, cap, guard] at tr; cases tr
 
 /-- Both consequences of translating a question, before committing to
 any one extension of the key identities. -/
