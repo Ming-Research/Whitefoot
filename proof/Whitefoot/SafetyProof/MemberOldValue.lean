@@ -101,3 +101,101 @@ theorem firstOld {code : Started SiteCode} {env : Env} {ms : Nat → Machine Sou
 #print axioms firstOld
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+variable {c : MemberCtx} {i : Nat} {p : SPos} {σ : HeldState}
+
+/-- Invert the two operand orders of the recognized operation. -/
+private theorem rowOperands {e : Tree} {r : MemberCtx.RowOver} (found : c.rowOver? i σ p e = some r) :
+    c.atomHolds i σ p r.value = some .old ∧ c.independent i σ p r.operand = true := by
+  unfold MemberCtx.rowOver? at found
+  obtain ⟨⟨op,l,h⟩,_,result⟩ := Option.bind_eq_some_iff.mp found
+  dsimp only at result
+  split at result
+  · dsimp only at result
+    split at result
+    · contradiction
+    · split at result
+      · rename_i test
+        cases result
+        exact ⟨beq_iff_eq.mp (Bool.and_eq_true_iff.mp test).1, (Bool.and_eq_true_iff.mp test).2⟩
+      · split at result
+        · rename_i test
+          cases result
+          exact ⟨beq_iff_eq.mp (Bool.and_eq_true_iff.mp test).1, (Bool.and_eq_true_iff.mp test).2⟩
+        · contradiction
+  · contradiction
+
+theorem oldExpression {t e : Tree} {r : SRoot}
+    (checked : c.misuses p t i = false) (state : c.stateAt i p = some σ)
+    (assign : c.assigned? p t = some (r,e)) (depends : c.independent i σ p e = false)
+    (compound : ∀ ks, e.kids ≠ [.node "atom" ks]) :
+    ∃ row, c.rowOver? i σ p e = some row ∧ c.atomHolds i σ p row.value = some .old ∧
+      c.independent i σ p row.operand = true := by
+  cases found : c.rowOver? i σ p e with
+  | some row => exact ⟨row, rfl, rowOperands found⟩
+  | none =>
+    have missing : c.valueAt i σ p e = none := by
+      unfold MemberCtx.valueAt
+      rw [if_neg (by simp [depends])]
+      split
+      · rename_i ks eq
+        exact absurd eq (compound ks)
+      · rw [found]; rfl
+    simp [MemberCtx.misuses, state, assign, missing] at checked
+
+private theorem spoiled {x : String}
+    (other : ∀ e, (c.stmt? p).bind (c.assigned? p) ≠ some (.binding x,e)) :
+    ∀ v, (x,v) ∈ c.after i true p σ → v = .varied := by
+  intro v
+  have base : ∀ l : HeldState, (∀ a ∈ l, a.2 = .varied) →
+      ∀ filter : String × CellValue → Bool, (x,v) ∈ l.filter filter → v = .varied :=
+    fun _ all _ mem => all _ (List.mem_filter.mp mem).1
+  have all : ∀ a ∈ σ.spoil, a.2 = .varied := by
+    intro a mem
+    obtain ⟨_,_,rfl⟩ := List.mem_map.mp mem
+    rfl
+  simp only [MemberCtx.after, if_true]
+  split
+  · rename_i y e assigned
+    have ne : x ≠ y := by rintro rfl; exact other e assigned
+    split
+    · unfold HeldState.put
+      split
+      · exact fun mem => base _ all _ (List.mem_filter.mp mem).1
+      · intro mem
+        rcases List.mem_cons.mp mem with eq | rest
+        · exact absurd (Prod.mk.inj eq).1 ne
+        · exact base _ all _ (List.mem_filter.mp rest).1
+    · exact base _ all _
+  · exact base _ all _
+
+theorem spoiledAtNext {q : SPos} {states : HeldStates} {x : String} {edge : Option (SPos × Nat)}
+    (checked : c.holdsAlong i states = true) (atP : states.lookup p = some σ)
+    (written : c.writesCell i p = true) (temp : x ∈ c.kept)
+    (other : ∀ e, (c.stmt? p).bind (c.assigned? p) ≠ some (.binding x,e))
+    (go : edge ∈ c.goesTo p) (arrive : c.reaches edge = some (some q)) :
+    ∃ τ, states.lookup q = some τ ∧ τ.held x ≠ .old ∧ ∀ how, τ.held x ≠ .result how := by
+  unfold MemberCtx.holdsAlong at checked
+  have step := List.all_eq_true.mp (Bool.and_eq_true_iff.mp checked).2 (p,σ) (EntryStart.mem_of_lookup atP)
+  simp only [atP, bne_self_eq_false, Bool.false_or] at step
+  have next := List.all_eq_true.mp step edge go
+  simp only [arrive, Option.bind_some, written] at next
+  obtain ⟨τ,found,kept⟩ := (Option.any_eq_true _ _).mp next
+  refine ⟨τ,found,?_⟩
+  have status := List.all_eq_true.mp kept x temp
+  simp only [Bool.or_eq_true, beq_iff_eq] at status
+  rcases status with eq | eq
+  · rw [eq, HeldState.held]
+    cases read : (c.after i true p σ).lookup x with
+    | none => simp
+    | some v =>
+      have bad := spoiled (i := i) (σ := σ) other v (EntryStart.mem_of_lookup read)
+      simp [bad]
+  · simp [eq]
+
+#print axioms oldExpression
+#print axioms spoiledAtNext
+
+end Kernel.MemberEntry
