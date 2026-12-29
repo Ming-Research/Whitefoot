@@ -25,22 +25,26 @@ private theorem skip (plain : ∀ k ∈ pre, PlainBinder k) (move : Bool) (rest 
 
 private theorem keep (plain : ∀ k ∈ pre, PlainBinder k) (es : List Tree) :
     pre.map (put es) = pre := by
-  apply List.map_eq_self.mpr
-  intro k mem
-  have no := plain k mem
-  simp only [PlainBinder, List.mem_cons, not_or] at no
-  simp [put, no.1, no.2.1, no.2.2]
+  induction pre with
+  | nil => rfl
+  | cons a xs ih =>
+    have no := plain a List.mem_cons_self
+    simp only [PlainBinder, List.mem_cons, not_or] at no
+    have same : put es a = a := by simp [put, no.1, no.2.1, no.2.2]
+    rw [List.map_cons, same, ih (fun k m => plain k (List.mem_cons_of_mem _ m))]
 
 private theorem find_last {p : String} (plain : ∀ k ∈ pre, PlainBinder k)
     (name : p = "call" ∨ p = "place") :
-    (pre ++ [.node p ks, .leaf semi]).find? (·.prod == p) = some (.node p ks) := by
+    (pre ++ [Tree.node p ks, Tree.leaf semi]).find? (fun k : Tree => k.prod == p) = some (.node p ks) := by
   induction pre with
   | nil => simp [Tree.prod]
   | cons a xs ih =>
     have no := plain a List.mem_cons_self
     have miss : (a.prod == p) = false := by
       simp only [PlainBinder, List.mem_cons, not_or] at no
-      rcases name with rfl | rfl <;> simp [no.1, no.2.1]
+      rcases name with rfl | rfl
+      · simp [no.2.1]
+      · simp [no.1]
     rw [List.cons_append, List.find?, miss]
     exact ih (fun k m => plain k (List.mem_cons_of_mem _ m))
 
@@ -55,13 +59,13 @@ private theorem front {ty : Tree} (ok : PlainBinder ty) (plain : ∀ k ∈ pre, 
 
 private theorem tuple_ready {fuel : Nat} (text : x.text = "(") (plain : ∀ k ∈ pre, PlainBinder k)
     (call : CallShape fuel ks) :
-    BindingReady fuel (.node "let_stmt" (.leaf l :: .leaf x :: (pre ++ [.node "call" ks, .leaf semi]))) := by
+    BindingReady fuel (.node "let_stmt" (.leaf l :: .leaf x :: (pre ++ [Tree.node "call" ks, Tree.leaf semi]))) := by
   refine .tuple (ck := ks) (by simp [formOf, text]) ?_ call
   exact find_last (pre := .leaf l :: .leaf x :: pre) (semi := semi)
     (front (by change "" ∉ "place" :: "call" :: letRights; decide) plain) (.inl rfl)
 
 theorem tuple_after (stmt : pi.stmt = .node "let_stmt"
-    (.leaf l :: .leaf x :: (pre ++ [.node "call" ks, .leaf semi])))
+    (.leaf l :: .leaf x :: (pre ++ [Tree.node "call" ks, Tree.leaf semi])))
     (h : Within (pi.fuel / 2) pi.stmt) (text : x.text = "(") (plain : ∀ k ∈ pre, PlainBinder k) :
     (∀ e ∈ rowExprs pi.stmt, Original pi.fuel e) ∧ BindingReady pi.fuel (effective pi) := by
   rw [stmt] at h
@@ -73,9 +77,9 @@ theorem tuple_after (stmt : pi.stmt = .node "let_stmt"
     front (by change "" ∉ "place" :: "call" :: letRights; decide) plain
   have one : rowExprs pi.stmt = [.node "expr" [.node "call" ks]] := by
     rw [stmt]
-    let all := head ++ [.node "call" ks, .leaf semi]
+    let all := head ++ [Tree.node "call" ks, Tree.leaf semi]
     change (all.findSome? (bindingRight (hasLeaf all "move"))).toList = _
-    rw [show all = head ++ [.node "call" ks, .leaf semi] from rfl, skip clean]
+    rw [show all = head ++ [Tree.node "call" ks, Tree.leaf semi] from rfl, skip clean]
     rfl
   refine ⟨by rw [one]; simpa using orig, ?_⟩
   unfold effective
@@ -85,7 +89,7 @@ theorem tuple_after (stmt : pi.stmt = .node "let_stmt"
     obtain ⟨ops, args, _, same⟩ := single_move one orig move
     simp only [Option.map_some, Option.getD_some, same, stmt]
     let es := [withOperands (.node "expr" [.node "call" ks]) ops]
-    change BindingReady pi.fuel (.node "let_stmt" ((head ++ [.node "call" ks, .leaf semi]).map (put es)))
+    change BindingReady pi.fuel (.node "let_stmt" ((head ++ [Tree.node "call" ks, Tree.leaf semi]).map (put es)))
     rw [List.map_append, keep clean]
     exact tuple_ready (l := l) (semi := semi) text plain (call.full.call.replace args)
 
@@ -94,7 +98,7 @@ variable {ty : Tree} {fuel : Nat}
 private theorem destruct_ready (ok : PlainBinder ty)
     (mode : ∀ rest, formOf (.node "let_stmt" (.leaf l :: ty :: rest)) = some ("let_stmt", "destructure"))
     (plain : ∀ k ∈ pre, PlainBinder k) (path : Path fuel (.node "place" ks)) :
-    BindingReady fuel (.node "let_stmt" (.leaf l :: ty :: (pre ++ [.node "place" ks, .leaf semi]))) :=
+    BindingReady fuel (.node "let_stmt" (.leaf l :: ty :: (pre ++ [Tree.node "place" ks, Tree.leaf semi]))) :=
   .destruct (mode _) (find_last (pre := .leaf l :: ty :: pre) (semi := semi)
     (front ok plain) (.inr rfl)) path
 
@@ -111,7 +115,7 @@ private theorem put_path {a : Tree} (arg : Operand fuel a) (path : Path fuel (.n
       omega
 
 theorem destruct_after (stmt : pi.stmt = .node "let_stmt"
-    (.leaf l :: ty :: (pre ++ [.node "place" ks, .leaf semi])))
+    (.leaf l :: ty :: (pre ++ [Tree.node "place" ks, Tree.leaf semi])))
     (h : Within (pi.fuel / 2) pi.stmt) (ok : PlainBinder ty)
     (mode : ∀ rest, formOf (.node "let_stmt" (.leaf l :: ty :: rest)) = some ("let_stmt", "destructure"))
     (plain : ∀ k ∈ pre, PlainBinder k) :
@@ -121,7 +125,7 @@ theorem destruct_after (stmt : pi.stmt = .node "let_stmt"
   have path : Path pi.fuel (.node "place" ks) :=
     ⟨place.toChecked.place, by have := place.enough; omega⟩
   let head := Tree.leaf l :: ty :: pre
-  let all := head ++ [.node "place" ks, .leaf semi]
+  let all := head ++ [Tree.node "place" ks, Tree.leaf semi]
   have clean : ∀ k ∈ head, PlainBinder k := front ok plain
   let e := Tree.node "expr" [.node "atom" [wordLeaf "move", .node "place" ks]]
   have rows : rowExprs pi.stmt = if hasLeaf all "move" then [e] else [] := by
@@ -163,6 +167,7 @@ theorem destruct_after (stmt : pi.stmt = .node "let_stmt"
 theorem binding_after (h : Within (pi.fuel / 2) pi.stmt) (b : Binding pi.stmt) :
     (∀ e ∈ rowExprs pi.stmt, Original pi.fuel e) ∧ BindingReady pi.fuel (effective pi) := by
   generalize stmt : pi.stmt = s at b
+  rw [← stmt]
   cases b with
   | simple _ _ _ _ ne lower kind => exact simple_after stmt h ne lower kind
   | tuple _ _ _ _ _ text plain => exact tuple_after stmt h text plain
