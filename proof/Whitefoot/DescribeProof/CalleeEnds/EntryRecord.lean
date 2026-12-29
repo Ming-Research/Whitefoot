@@ -75,7 +75,7 @@ theorem Walks.spares {as : List (Act σ)} (h : Walks F as) : ∀ act ∈ as, Spa
     · exact calm_spares c
     · rcases List.mem_cons.1 mem with rfl | mem
       · obtain ⟨_, _, _, _, rfl, _⟩ := p
-        exact ⟨fun _ _ eq => by cases eq, fun _ _ eq => by cases eq⟩
+        exact ⟨fun _ _ eq => nomatch eq, fun _ _ eq => nomatch eq⟩
       · exact ih act mem
 
 theorem versioned {st : State σ} {r : String} {ty : σ.Ty} (h : st.rootTyOf r = some ty) :
