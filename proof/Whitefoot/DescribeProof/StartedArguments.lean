@@ -99,11 +99,11 @@ open DescribeProof DescribeProof.EntryRows DescribeProof.Formed
 a waiting library function even when it has no operation table row. -/
 theorem suppliedStarted : RowsPassArguments → EntryArgumentsApart → BeforeReads fun R src env start _ prior =>
     ∀ ms s act made earlier g args acts info, R.StartRow src ms s act made earlier g args acts info →
-    ∀ next t y under n later k rs atEnd, (next :: made :: earlier) <:+ (n :: later) →
+    ∀ (next : Machine SourcePt) t y under n later k rs atEnd, (next :: made :: earlier) <:+ (n :: later) →
       next.strand? s ≠ made.strand? s → made.strand? t = none → next.strand? t = some y →
       FrameReturns R src prior t under n later k rs atEnd → under.frames = [k] →
       (∀ fn ∈ (R.source src).fns, fn.name ≠ info.callee) →
-      ∃ f sig ty written, Signed R src f.point info sig ∧
+      ∃ (f : Frame SourcePt) sig ty written, Signed R src f.point info sig ∧
         SuppliedRuns (R := R) src env start next t y f n t under k info.callee sig ty written ∧
         ∀ x v, (x, v) ∈ args → ∃ p,
           (arrivalRead (R.setting src) (R.history src) referentBinding none t f next).place x = some p ∧
