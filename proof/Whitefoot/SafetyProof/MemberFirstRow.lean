@@ -41,10 +41,11 @@ theorem firstFrame (L : MemberLaunch code env ms p j st g es cs q y k)
     (lookup : (ms (j+1)).strand? y = some child) (top : child.frames.head? = some f) :
     f.point = (es[k.index]'L.index).1 ∧ f.act = (y, 0) := by
   have found := (batch.batch.children k.index _ (List.getElem?_eq_getElem L.index)).2
-  rw [L.id] at lookup
+  have idEq := L.id
+  subst y
   rw [Option.some.inj (lookup.symm.trans found)] at top
   have frame := Option.some.inj top
-  rw [← frame, L.id]
+  rw [← frame]
   exact ⟨rfl, rfl⟩
 
 theorem firstBinding (L : MemberLaunch code env ms p j st g es cs q y k)
@@ -59,7 +60,8 @@ theorem firstBinding (L : MemberLaunch code env ms p j st g es cs q y k)
       (bindArgs {} (y, 0) ((es[k.index]'L.index).2 ++ Launch.copies cs)).root? (.binding (y, 0) x) := by
   obtain ⟨point, act⟩ := firstFrame L batch lookup top
   refine ⟨point, act, (untouchedRoot path kept).trans ?_⟩
-  rw [L.id]
+  have idEq := L.id
+  subst y
   exact batch.batch.bindings k.index _ (List.getElem?_eq_getElem L.index) x
 
 #print axioms firstBinding
