@@ -19,7 +19,7 @@ The outcome and the values are the inputs' for the call's number.
 
 namespace Kernel.DescribeProof.HostCalls
 
-open ReadyArrivalsProof Others
+open ReadyArrivalsProof Others StrandLocal
 open SerialMemberCalls (Puts puts_writes logs_writes)
 
 section Store
@@ -64,19 +64,17 @@ theorem awaits_step (reach : R.Reached m) (found : m.strand? s = some st) (going
     cases no
   · exact .inr ((record_kept reach found mine host step live).trans found)
 
-/-- Until the host's own step the strand waits as it did, and that step is in
-the execution once it does not. -/
-theorem produced_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
-    {x : Machine P} {later : List (Machine P)} (found0 : x.strand? s = some st) (going : st.completed = false)
-    (idle : st.pending = []) (mode : st.mode = .host k dest writes next none) :
+/-- On either side of the host's production, the first step changing the
+strand starts with the same readable store as at the start of the wait. -/
+theorem first_change (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
+    {x : Machine P} {later : List (Machine P)} (found0 : x.strand? s = some st) (busy : st.frames ≠ []) :
     ∀ (before : List (Machine P)) (y : Machine P), Execution R.code R.env (y :: before) →
       (x :: later) <:+ (y :: before) → y.ended = none →
-      y.strand? s = some st ∨ ∃ (e b : Machine P) (l : List (Machine P)) (n : Machine P),
+      (y.strand? s = some st ∧ SameOn (Readable s st.holding) x.store y.store) ∨
+      ∃ (e b : Machine P) (l : List (Machine P)) (from_ : StepSource),
         (e :: b :: l) <:+ (y :: before) ∧ later.length ≤ l.length ∧ b.strand? s = some st ∧
-        produce b s st.writes k (R.env.inputs.hostOutcome st.origin k)
-          ((writes.map st.reached).zip (R.env.inputs.hostWrites st.origin k)) = .ok n ∧
-        e = commit (n.setStrand
-          { st with mode := .host k dest writes next (some (R.env.inputs.hostOutcome st.origin k)) }) [.host] := by
+        SameOn (Readable s st.holding) x.store b.store ∧ stepAt R.code R.env b from_ = some e ∧
+        e.ended = none ∧ e.strand? s ≠ some st := by
   intro before
   induction before with
   | nil =>
@@ -84,28 +82,85 @@ theorem produced_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · injection eq with same _
       rw [← same]
-      exact .inl found0
+      exact .inl ⟨found0, .refl _⟩
     · exact absurd (List.suffix_nil.mp shorter) (List.cons_ne_nil _ _)
   | cons y0 before ih =>
     intro y ex sub live
     rcases List.suffix_cons_iff.mp sub with eq | shorter
     · injection eq with same _
       rw [← same]
-      exact .inl found0
+      exact .inl ⟨found0, .refl _⟩
     obtain ⟨⟨from_, step⟩, earlier⟩ := execution_tail ex
-    rcases ih y0 earlier shorter (running_of_stepAt step) with found | ⟨e, b, l, n, sub', rest⟩
-    · rcases awaits_step (good y0 (newest_reached earlier)).1 found going idle mode step live with host | kept
-      · subst host
-        obtain ⟨z, k', d', w', p', n, _, hz, _, mode', made, eq⟩ := Strands.stepAt_host step
-        obtain rfl := Option.some.inj (found.symm.trans hz)
-        rw [mode] at mode'
-        cases mode'
-        refine .inr ⟨y, y0, before, n, List.suffix_refl _, ?_, found, made, eq⟩
+    rcases ih y0 earlier shorter (running_of_stepAt step) with ⟨found, kept⟩ | ⟨e, b, l, z, sub', rest⟩
+    · by_cases same : y.strand? s = some st
+      · obtain ⟨reach, run⟩ := good y0 (newest_reached earlier)
+        exact .inl ⟨same, kept.trans (unread_kept reach run (good y (newest_reached ex)).1 step live
+          found (same.trans found.symm) busy)⟩
+      · refine .inr ⟨y, y0, before, from_, List.suffix_refl _, ?_, found, kept, step, live, same⟩
         have := shorter.length_le
         simp only [List.length_cons] at this
         omega
-      · exact .inl kept
-    · exact .inr ⟨e, b, l, n, sub'.trans (List.suffix_cons _ _), rest⟩
+    · exact .inr ⟨e, b, l, z, sub'.trans (List.suffix_cons _ _), rest⟩
+
+/-- Until the host's own step the strand waits as it did, and that step is in
+the execution once it does not. -/
+theorem produced_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
+    {x : Machine P} {later : List (Machine P)} (found0 : x.strand? s = some st) (busy : st.frames ≠ [])
+    (going : st.completed = false) (idle : st.pending = []) (mode : st.mode = .host k dest writes next none)
+    (before : List (Machine P)) (y : Machine P) (ex : Execution R.code R.env (y :: before))
+    (sub : (x :: later) <:+ (y :: before)) (live : y.ended = none) :
+    y.strand? s = some st ∨ ∃ (e b : Machine P) (l : List (Machine P)) (n : Machine P),
+      (e :: b :: l) <:+ (y :: before) ∧ later.length ≤ l.length ∧ b.strand? s = some st ∧
+      SameOn (Readable s st.holding) x.store b.store ∧
+      produce b s st.writes k (R.env.inputs.hostOutcome st.origin k)
+        ((writes.map st.reached).zip (R.env.inputs.hostWrites st.origin k)) = .ok n ∧
+      e = commit (n.setStrand
+        { st with mode := .host k dest writes next (some (R.env.inputs.hostOutcome st.origin k)) }) [.host] := by
+  rcases first_change good found0 busy before y ex sub live with same |
+    ⟨e, b, l, z, inside, size, found, kept, step, running, changed⟩
+  · exact .inl same.1
+  have reach := (good b (newest_reached (execution_suffix _ b l ex ((List.suffix_cons _ _).trans inside)))).1
+  have host := (awaits_step reach found going idle mode step running).resolve_right changed
+  subst z
+  obtain ⟨_, _, _, _, _, n, _, hz, _, mode', made, eq⟩ := Strands.stepAt_host step
+  obtain rfl := Option.some.inj (found.symm.trans hz)
+  rw [mode] at mode'
+  cases mode'
+  exact .inr ⟨e, b, l, n, inside, size, found, kept, made, eq⟩
+
+/-- Once the outcome is present, the next change to the strand delivers it
+to the saved destination. No other source can supply a second outcome. -/
+theorem resumed_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
+    {x : Machine P} {later : List (Machine P)} (found0 : x.strand? s = some st) (busy : st.frames ≠ [])
+    (going : st.completed = false) (idle : st.pending = []) {v : Held}
+    (mode : st.mode = .host k dest writes next (some v))
+    (before : List (Machine P)) (y : Machine P) (ex : Execution R.code R.env (y :: before))
+    (sub : (x :: later) <:+ (y :: before)) {f : Frame P} (ready : Ready y s f) :
+    ∃ (e b : Machine P) (l : List (Machine P)) (last : Machine P) (effects : List Effect),
+      (e :: b :: l) <:+ (y :: before) ∧ later.length ≤ l.length ∧ b.strand? s = some st ∧
+      SameOn (Readable s st.holding) x.store b.store ∧
+      lifecycleWrite (b.emit s [.hostResume k]) s st.writes (st.reached dest) v = .ok last ∧
+      e = commit (last.setStrand (Strand.goto { { st with steps := st.steps + 1 } with mode := .run } next)) effects := by
+  rcases first_change good found0 busy before y ex sub ready.1 with same |
+    ⟨e, b, l, z, inside, size, found, kept, step, running, changed⟩
+  · exact absurd ⟨_, _, _, _, _, mode⟩ (ready_away ready same.1)
+  have reach := (good b (newest_reached (execution_suffix _ b l ex ((List.suffix_cons _ _).trans inside)))).1
+  have mine : z = .strand s := by
+    by_contra other
+    have away : z ≠ .host s := by
+      rintro rfl
+      obtain ⟨_, _, _, _, _, _, _, hz, _, waiting, _⟩ := Strands.stepAt_host step
+      obtain rfl := Option.some.inj (found.symm.trans hz)
+      rw [mode] at waiting
+      cases waiting
+    exact changed ((record_kept reach found other away step running).trans found)
+  subst z
+  obtain ⟨_, effects, raw, eq⟩ := ConsumeKeeps.stepBy_commit (show stepBy R.code R.env b s = some e from step)
+  obtain ⟨open_, _, more⟩ := stepStrand_next_shape raw
+  obtain ⟨_, last, same, put, after⟩ := Kernel.HostCalls.resume_step open_ found going more idle mode raw
+  cases same
+  rw [after] at eq
+  exact ⟨e, b, l, last, effects, inside, size, found, kept, put, eq⟩
 
 end Waits
 
@@ -125,7 +180,7 @@ theorem waits_after (ready : Ready made s g) (running : made.strand? s = some st
     (step : stepBy c env made s = some n1) :
     ∃ st, n1.strand? s = some st ∧ st.completed = false ∧ st.pending = [] ∧
       st.mode = .host (made.counts g.origin).hostCalls dest writes next none ∧ st.origin = g.origin ∧
-      st.writes = strand.writes ∧ st.reached = strand.reached := by
+      st.writes = strand.writes ∧ st.reached = strand.reached ∧ st.frames ≠ [] := by
   obtain ⟨_, z, hz, going, _⟩ := id ready
   obtain rfl := Option.some.inj (running.symm.trans hz)
   obtain ⟨sid, _, idle, callers, _, N, es, raw, rfl⟩ := row_step ready running row step
@@ -142,7 +197,7 @@ theorem waits_after (ready : Ready made s g) (running : made.strand? s = some st
   · cases raw
     refine ⟨Kernel.HostCalls.waiting strand g callers
       ((made.afterRow s store events).counts g.origin).hostCalls dest writes next none,
-      set_ ?_ sid, going, idle, rfl, rfl, rfl, rfl⟩
+      set_ ?_ sid, going, idle, rfl, rfl, rfl, rfl, List.cons_ne_nil _ _⟩
     rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]
     rfl
 
@@ -245,10 +300,10 @@ theorem host_wrote {R : Reader} {src : SourceProgram} {env : Env} {start : Entry
     simp only [HostWrote, Bool.false_eq_true, ↓reduceIte]
     exact ⟨n1, sub, done⟩
   | true =>
-    obtain ⟨st, found, going, idle, mode, origin, holds, reached⟩ := waits_after row.ready row.running row.row step
+    obtain ⟨st, found, going, idle, mode, origin, holds, reached, busy⟩ := waits_after row.ready row.running row.row step
     obtain ⟨live, z, hz, _, _, run, _⟩ := ready
-    rcases produced_since (R := w.realized src env start received) good found going idle mode prior m ex sub
-        live with same | ⟨e, b, l, n, sub', size, there, made_, eq⟩
+    rcases produced_since (R := w.realized src env start received) good found busy going idle mode prior m ex sub
+        live with same | ⟨e, b, l, n, sub', size, there, _, made_, eq⟩
     · obtain rfl := Option.some.inj (hz.symm.trans same)
       rw [run] at mode
       cases mode
