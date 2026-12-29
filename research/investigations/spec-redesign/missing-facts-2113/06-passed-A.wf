@@ -1,0 +1,21 @@
+fn inner(p: &[u64], i: u64) -> made: u64 reads(p) contract {
+  requires i < p^.len;
+} {
+  doc "Reads one element.";
+  return p^[i];
+}
+
+fn outer(q: &[u64], i: u64) -> r: u64 reads(q) contract {
+  requires i < q^.len;
+} {
+  doc "Passes the whole run, then refers to an element.";
+  let e = inner(p: &q^[0_u64..q^.len], i: i);
+  let s = &q^[i];
+  let g = s^;
+  return e;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "Ends with success.";
+  return std::process::exit_status(code: 0_u8);
+}

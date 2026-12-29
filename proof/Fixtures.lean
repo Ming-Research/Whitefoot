@@ -501,6 +501,7 @@ import Fixtures.ReusedReads
 import Fixtures.WordReferents
 import Fixtures.StoreWays
 import Fixtures.LedAlike
+import Fixtures.MissingFactsProbe
 import Fixtures.PartReadsListed
 import Fixtures.EndedTemporaries
 import Fixtures.FoundReads

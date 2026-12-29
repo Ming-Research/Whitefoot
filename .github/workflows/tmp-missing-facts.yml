@@ -1,0 +1,23 @@
+name: tmp-missing-facts
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the compiler
+        run: perl .github/run-check.pl probe-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked
+      - name: Judge the probe programs
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          c=compiler/target/gate/whitefootc
+          for f in research/investigations/spec-redesign/missing-facts-2113/*.wf; do
+            echo "=== $f"
+            $c --check "$f" 2>&1 | head -12
+            echo "exit ${PIPESTATUS[0]}"
+          done

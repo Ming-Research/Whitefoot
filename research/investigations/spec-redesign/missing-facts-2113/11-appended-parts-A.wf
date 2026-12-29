@@ -1,0 +1,13 @@
+fn f(p: &Slots<u64, 4>, v: u64) -> done: unit writes(p.next), writes(p.len) contract {
+  requires p^.len < p^.cap;
+  ensures p^.len == entry(p)^.len + 1_u64;
+} {
+  doc "Uses a window whose row names parts.";
+  place_back(window: p, value: v);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "Ends with success.";
+  return std::process::exit_status(code: 0_u8);
+}
