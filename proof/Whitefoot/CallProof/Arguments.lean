@@ -1,3 +1,5 @@
+import Whitefoot.CallProof.RowPaths
+import Whitefoot.StateProof.ComparedCalls
 import Whitefoot.CallProof.Covers
 import Whitefoot.CallProof.Points
 import Whitefoot.CallProof.RangeElements
@@ -56,6 +58,138 @@ theorem compared_mem {es fs ks : List CallEffect} {a b : CallEffect} (h : (a, b)
     cases eq
     exact ⟨List.mem_append_right _ hf, first he⟩
 
+section Writes
+
+variable {T K P : Type} {s : Store} {act : ActId} {targets : Nat × String → Option Sel}
+  {tc : TypeCells T} {v : Valuation} {l c : Loc T} {X : Sel}
+
+def OrdinaryRoots (x : Sel) := x.RootsIn fun R => R.isFrozen = false
+
+theorem OrdinaryRoots.storage (h : OrdinaryRoots X) : X.storage.root.isFrozen = false := by
+  cases X with
+  | one p => exact h.1 p List.mem_cons_self
+  | elems b es => exact h.2 b rfl
+
+/-- The input of a writable walk is ordinary, including the base of an
+empty selection. Measures need no special treatment here. -/
+def OrdinaryWalk (start : Option Sel) (ss : List (StepR T)) : Prop :=
+  (∀ x, start = some x → OrdinaryRoots x) ∧ .deref ∉ ss ∧ .content ∉ ss
+
+theorem OrdinaryWalk.take {start : Option Sel} {ss ts : List (StepR T)}
+    (h : OrdinaryWalk start ss) (pre : ts <+: ss) : OrdinaryWalk start ts :=
+  ⟨h.1, fun mem => h.2.1 (pre.subset mem), fun mem => h.2.2 (pre.subset mem)⟩
+
+theorem OrdinaryWalk.selected {start : Option Sel} {ss : List (StepR T)}
+    (h : OrdinaryWalk start ss) (sel : ss.foldl (ovStep tc v s) start = some X) : OrdinaryRoots X := by
+  cases start with
+  | none => rw [walk_sees.foldl_none] at sel; cases sel
+  | some x => exact fold_roots (h.1 x rfl) h.2.1 sel fun mem => (h.2.2 mem).elim
+
+/-- Keep both starts. A cut can end on the anchor even when no suffix
+of the mapped target can be selected. -/
+def WriteStarts (s : Store) (act : ActId) (targets : Nat × String → Option Sel) : Loc T → Prop
+  | .path p => OrdinaryWalk (rootSel s act p.root) p.steps
+  | .cover a t ss _ => OrdinaryWalk (rootSel s act a.root) a.steps ∧ OrdinaryWalk (targets t) ss
+
+theorem WriteStarts.cut (h : WriteStarts s act targets l) (pre : c.CutOf l) :
+    WriteStarts s act targets c := by
+  cases c with
+  | path p =>
+    cases l with
+    | path a =>
+      simp only [Loc.CutOf] at pre
+      obtain ⟨root, steps⟩ := pre
+      unfold WriteStarts
+      rw [root]
+      exact OrdinaryWalk.take h steps
+    | cover a t ss crossed =>
+      simp only [Loc.CutOf] at pre
+      obtain ⟨root, steps⟩ := pre
+      unfold WriteStarts
+      rw [root]
+      exact OrdinaryWalk.take h.1 steps
+  | cover a t ss crossed =>
+    cases l with
+    | path => cases pre
+    | cover b u ts other =>
+      simp only [Loc.CutOf] at pre
+      obtain ⟨rfl, rfl, steps⟩ := pre
+      exact ⟨h.1, OrdinaryWalk.take h.2 steps⟩
+
+theorem OrdinaryRoots.clip {z : Sel} {t : T} {lo hi : Nat} (h : OrdinaryRoots z)
+    (clip : z.rangeBelow tc s t lo hi = some X) : OrdinaryRoots X := by
+  cases z with
+  | one q =>
+    simp only [Sel.rangeBelow] at clip
+    obtain ⟨⟨n, d, cap⟩, _, clip⟩ := Option.bind_eq_some_iff.mp clip
+    dsimp only at clip
+    split at clip
+    · obtain rfl := Option.some.inj clip
+      have nf := h.1 q List.mem_cons_self
+      refine ⟨?_, ?_⟩
+      · intro p hp
+        obtain ⟨j, _, rfl⟩ := List.mem_map.mp hp
+        exact nf
+      · intro b hb
+        obtain rfl := Option.some.inj hb
+        exact nf
+    · cases clip
+  | elems b es =>
+    unfold Sel.rangeBelow at clip
+    split at clip
+    · cases clip
+    · obtain rfl := Option.some.inj clip
+      exact ⟨fun p hp => h.1 p (List.mem_of_mem_drop (List.mem_of_mem_take hp)), h.2⟩
+
+variable [DecidableEq T]
+
+theorem WriteStarts.selected (h : WriteStarts s act targets l)
+    (sel : l.select tc v s act targets = some X) : OrdinaryRoots X := by
+  cases l with
+  | path p => exact OrdinaryWalk.selected (tc := tc) (s := s) (v := v) h sel
+  | cover a t ss m => exact OrdinaryWalk.selected (tc := tc) (s := s) (v := v) h.2 sel
+
+theorem WriteStarts.below (h : WriteStarts s act targets l)
+    (sel : l.belowLength tc v s act targets = some X) : OrdinaryRoots X := by
+  obtain ⟨_, _, _, _, _, stands, clip⟩ := below_parts sel
+  have pre : l.front.CutOf l := by
+    cases l with
+    | path p => exact ⟨rfl, List.dropLast_prefix _⟩
+    | cover => exact ⟨rfl, rfl, List.dropLast_prefix _⟩
+  exact ((h.cut pre).selected stands.select).clip clip
+
+/-- The writing contributions include by-value moves. The contract and
+key sets supply reads only. -/
+def CallWrites (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String) (i : Nat)
+    (site : CallSite) (callee : Boundary T K) : Prop :=
+  ∀ e ∈ callAccesses callee site.args, e.access.write = true → ∀ l,
+    (r.states fn i).resolve e.access.path = some l →
+    l.throughContent = false ∧ WriteStarts m.store fr.act (r.targets m fr) l
+
+variable [TypeSys T] [ContractReads K] {r : Realization T P} {m : Machine P} {fr : Frame P}
+  {fn : String} {i : Nat} {site : CallSite} {callee : Boundary T K} {e : CallEffect}
+
+theorem CallWrites.of_mem (h : CallWrites r m fr fn i site callee)
+    (mem : e ∈ callAccesses callee site.args ++ footprint callee site.args ++ keySetReads site)
+    (w : e.access.write = true) (res : (r.states fn i).resolve e.access.path = some l) :
+    WriteStarts m.store fr.act (r.targets m fr) l := by
+  rcases List.mem_append.mp mem with mem | key
+  · rcases List.mem_append.mp mem with own | contract
+    · exact (h e own w l res).2
+    · rw [StateProof.ComparedCalls.footprint_reads contract] at w
+      cases w
+  · obtain ⟨⟨_, _⟩, _, rfl⟩ := List.mem_map.mp key
+    cases w
+
+theorem CallWrites.at_selection (h : CallWrites r m fr fn i site callee)
+    (mem : e ∈ callAccesses callee site.args ++ footprint callee site.args ++ keySetReads site)
+    (w : e.access.write = true) (sel : r.selectedAt m fr fn i e.access.path = some X) : OrdinaryRoots X := by
+  unfold Realization.selectedAt OverlapAt.selected at sel
+  obtain ⟨l, res, sel⟩ := Option.bind_eq_some_iff.mp sel
+  exact (h.of_mem mem w res).selected sel
+
+end Writes
+
 /-- The locations of a pair an accepted call compares, which the state's
 answers and the row's separate in one order or the other. -/
 theorem compared_locations {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K] {self callee : Boundary T K}
@@ -84,7 +218,8 @@ theorem rangesDoNotInterfere {T K C P : Type} [DecidableEq T] [TypeSys T] [Contr
     {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {site : CallSite}
     {callee : Boundary T K} (run : RunningFrame c env m s st fr) (at_ : r.site fr.point = some (fn, i))
     (hf : prog.fn? fn = some f) (hb : f.body = some b) (call : (b.node i).callSite? = some site)
-    (resolved : boundaryOf prog site.callee = some callee) (x y : CallEffect)
+    (resolved : boundaryOf prog site.callee = some callee)
+    (authority : CallWrites r m fr fn i site callee) (x y : CallEffect)
     (pair : (x, y) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) ∨
       (y, x) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site))
     (writes : (x.access.write || y.access.write) = true) (X : Sel) (below : r.belowAt m fr fn i x.access.path = some X)
@@ -103,6 +238,10 @@ theorem rangesDoNotInterfere {T K C P : Type} [DecidableEq T] [TypeSys T] [Contr
     exact written g (List.mem_of_find?_eq_some hg)
   obtain ⟨lx, ly, hx, hy, j⟩ := compared_locations (o := r.states fn i) (self := f.boundary)
     (by rw [judged]; rfl) pair writes
+  have memX : x ∈ callAccesses callee' site.args ++ footprint callee' site.args ++ keySetReads site := by
+    rcases pair with h | h
+    · exact (compared_mem h).1
+    · exact (compared_mem h).2
   have memY : y ∈ callAccesses callee' site.args ++ footprint callee' site.args ++ keySetReads site := by
     rcases pair with h | h
     · exact (compared_mem h).2
@@ -128,7 +267,17 @@ theorem rangesDoNotInterfere {T K C P : Type} [DecidableEq T] [TypeSys T] [Contr
     exact ha
   obtain ⟨others, parts⟩ := below_apart (entry := m.store) (cells fn i) (held s st fr run)
     (fun q no yes => answers s st fr fn i q run at_ (own_answer no yes)) says j (short hx below) mem
-  refine ⟨fun Y hY q hq => others Y (hY.imp (fun h => here hy h.1 h.2) (short hy)) q hq, fun n z sz hz => ?_⟩
+  have left : x.access.write = true → p.root.isFrozen = false :=
+    fun wx => ((authority.of_mem memX wx hx).below (short hx below)).1 p mem
+  refine ⟨fun Y hY q hq => ?_, fun n z sz hz => ?_⟩
+  · have clear := others Y (hY.imp (fun h => here hy h.1 h.2) (short hy)) q hq
+    rcases Bool.or_eq_true_iff.mp writes with wx | wy
+    · exact ov_unfrozen (left wx) clear
+    have right : OrdinaryRoots Y := by
+      rcases hY with full | clipped
+      · exact authority.at_selection memY wy full.2
+      · exact (authority.of_mem memY wy hy).below (short hy clipped)
+    exact ov_unfrozen_right (right.1 q hq) clear
   cases res : (r.states fn i).resolve (y.access.path.upTo n) with
   | none =>
     unfold Realization.standsAt at sz
@@ -137,8 +286,14 @@ theorem rangesDoNotInterfere {T K C P : Type} [DecidableEq T] [TypeSys T] [Contr
   | some lz =>
     obtain ⟨_, res', cut⟩ := paths.cut fn i y.access.path n ly hy
     obtain rfl := Option.some.inj (res.symm.trans res')
-    exact parts lz z cut (paths.resolved _ _ _ _ hy)
+    have clear := parts lz z cut (paths.resolved _ _ _ _ hy)
       (ViewsProof.comparedTargetsHeld targets paths run at_ hf hb call noSummary memY hy) (here res sz hz)
+    rcases Bool.or_eq_true_iff.mp writes with wx | wy
+    · exact ov_unfrozen (left wx) clear
+    have right := ((authority.of_mem memY wy hy).cut cut).selected (here res sz hz).select
+    apply Bool.eq_false_iff.mpr
+    intro cov
+    exact Bool.eq_false_iff.mp (ov_unfrozen ((ov_frozen_covers cov).symm.trans right.storage) clear) cov
 
 theorem argumentsDoNotInterfere : ArgumentsDoNotInterfere := by
   intro T K C P _ _ _ _ prog c r env m s st fr fn i f b site callee x y accepted paths cells written answers held
@@ -212,16 +367,25 @@ theorem argumentsApartAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractR
     (at_ : r.site fr.point = some (fn, i)) (hf : prog.fn? fn = some f) (hb : f.body = some b)
     (call : (b.node i).callSite? = some site) (resolved : boundaryOf prog site.callee = some callee)
     (ran : execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl)
-    (passed : ctl.passed = some args) : ArgumentsApart r m fr fn i site callee args := by
+    (passed : ctl.passed = some args) (authority : CallWrites r m fr fn i site callee) :
+    ArgumentsApart r m fr fn i site callee args := by
   have both := fun x y => argumentsDoNotInterfere T K C P prog c r env m s st fr fn i f b site callee x y accepted paths
     cells written answers held targets rows run at_ hf hb call resolved
   refine ⟨fun x y pair writes sx sy p hp q hq => ?_, fun x y pair wy sy n z sz hz q hq => ?_,
     fun x y pair writes X hX p hp => rangesDoNotInterfere accepted paths cells written answers held targets rows ranges run
-      at_ hf hb call resolved x y pair writes X hX p hp, ?_⟩
+      at_ hf hb call resolved authority x y pair writes X hX p hp, ?_⟩
   · obtain ⟨X, hX, memX⟩ := ViewsProof.mem_places hp
     obtain ⟨Y, hY, memY⟩ := ViewsProof.mem_places hq
-    exact ((both x y (.inl pair) writes sy Y hY).1 X sx hX).beside.1 p memX q memY
+    have clear := ((both x y (.inl pair) writes sy Y hY).1 X sx hX).beside.1 p memX q memY
+    rcases Bool.or_eq_true_iff.mp writes with wx | wy
+    · exact ov_unfrozen ((authority.at_selection (compared_mem pair).1 wx hX).1 p memX) clear
+    · exact ov_unfrozen_right ((authority.at_selection (compared_mem pair).2 wy hY).1 q memY) clear
   · obtain ⟨Y, hY, memY⟩ := ViewsProof.mem_places hq
+    have mem : y ∈ callAccesses callee site.args ++ footprint callee site.args ++ keySetReads site := by
+      rcases pair with h | h
+      · exact (compared_mem h).2
+      · exact (compared_mem h).1
+    apply ov_unfrozen ((authority.at_selection mem wy hY).1 q memY)
     exact clears_places ((both x y pair (by rw [wy, Bool.or_true]) sy Y hY).2 n z sz hz) q memY
   · intro k move place offsets v bits signed z arg value e _ n q l t last res end_
     exact values s st fr fn i f b site store evs ctl args run at_ hf hb call ran passed k move place offsets v
@@ -239,9 +403,10 @@ theorem argumentsApart {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractRea
     (at_ : r.site fr.point = some (fn, i)) (hf : prog.fn? fn = some f) (hb : f.body = some b)
     (call : (b.node i).callSite? = some site) (resolved : boundaryOf prog site.callee = some callee)
     (ran : execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl)
-    (passed : ctl.passed = some args) : ArgumentsApart r m fr fn i site callee args :=
+    (passed : ctl.passed = some args) (authority : CallWrites r m fr fn i site callee) :
+    ArgumentsApart r m fr fn i site callee args :=
   argumentsApartAt accepted (realized.2.2 m) paths cells written answers held targets rows ranges run
-    at_ hf hb call resolved ran passed
+    at_ hf hb call resolved ran passed authority
 
 end CallProof
 end Kernel

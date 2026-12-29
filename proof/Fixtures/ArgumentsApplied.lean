@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.Arguments
 import Whitefoot.CallProof.Kept
 import Whitefoot.PremiseWalk
 import Fixtures.ArgumentPaths
@@ -569,6 +570,39 @@ theorem made_crossing : caller.Made writer view caller.val start activation := b
       obtain rfl : ts = [] := congrArg RPlace.steps (Loc.path.inj (Option.some.inj res.symm))
       obtain rfl : l' = operand := Option.some.inj found.symm
       exact ⟨List.not_mem_nil, operand, [], rfl, rfl, trivial, rfl⟩
+
+open Kernel.CallProof
+
+/-- The crossing at the caller and the bare parameter at the receiver
+both fail the writing projection, for different reasons. -/
+example : ¬ WriteStarts start caller.act (fun _ => none) operand := by
+  intro h
+  exact h.2.2 List.mem_cons_self
+
+example : ¬ WriteStarts start activation (fun _ => none)
+    (.path ⟨.refParam "p", []⟩ : Loc FTy) := by
+  intro h
+  have nf := (h.1 (.one target) rfl).storage
+  cases nf
+
+example : WriteStarts start caller.act (fun _ => none)
+    (.path ⟨.binding "h", []⟩ : Loc FTy) := by
+  refine ⟨?_, List.not_mem_nil, List.not_mem_nil⟩
+  intro x eq
+  cases eq
+  exact ⟨fun p hp => by cases List.mem_singleton.mp hp; rfl, fun _ hb => by cases hb⟩
+
+example : ¬ OrdinaryRoots (.elems target.run []) := by
+  intro h
+  cases h.storage
+
+example : ¬ WriteStarts start caller.act (fun _ => some (.elems target.run []))
+    (.cover ⟨.binding "h", []⟩ (0, "cursor") [] {} : Loc FTy) := by
+  intro h
+  have nf := (h.2.1 (.elems target.run []) rfl).storage
+  cases nf
+
+#print axioms made_crossing
 
 end FrozenEntry
 
