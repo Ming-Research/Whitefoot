@@ -125,7 +125,7 @@ theorem PlaceShape.selection {key : Tree → Option KeyOffset} {p m q} (h : Plac
         | read place =>
           cases place with
           | base y tail valid =>
-            simp only [Tree.kids, Option.bind_some] at read
+            simp only [Option.bind_some] at read
             split at read
             · cases read
               refine ⟨base, bound, .base y tail valid, ?_⟩
@@ -133,6 +133,10 @@ theorem PlaceShape.selection {key : Tree → Option KeyOffset} {p m q} (h : Plac
                 List.length_cons, List.length_nil]
               omega
             · cases read
+        | _ => cases read
+      | range _ _ _ lo _ =>
+        cases lo with
+        | read place => cases place; cases read
         | _ => cases read
       | _ => cases read
 
