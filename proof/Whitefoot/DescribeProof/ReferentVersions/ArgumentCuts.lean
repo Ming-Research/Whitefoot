@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.MeasureReturns
+import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
 import Whitefoot.TableOperands
 import Whitefoot.ViewsProof.Written
 
@@ -34,8 +35,26 @@ theorem CutPath.common (mem : z ∈ heldRowPlaces e.path (some h))
     ∃ cut tail, CutPath e h cut z ∧ q = cut ++ tail ∧ p = z.below tail := by
   obtain ⟨cut, atCut⟩ := CutPath.of_member mem
   obtain ⟨tail, eq⟩ := placeOf_order apart atCut.place path covers
-  rw [eq] at path
-  exact ⟨cut, tail, atCut, eq, Option.some.inj (path.symm.trans (placeOf_append atCut.place tail))⟩
+  rw [← eq] at path
+  exact ⟨cut, tail, atCut, eq.symm, Option.some.inj (path.symm.trans (placeOf_append atCut.place tail))⟩
+
+/-- At argument evaluation the capture itself supplies the row places. -/
+theorem BelowCut.of_member (entry : e ∈ row) (write : e.cat = .writes)
+    (param : e.path.param = d.parameter) (mem : z ∈ heldRowPlaces e.path (some h))
+    (covers : z.covers p = true) (apart : CallWrites.Apart h) (path : placeOf h q = some p) :
+    BelowCut row d h p q := by
+  obtain ⟨cut, tail, common⟩ := CutPath.common mem covers apart path
+  exact ⟨e, entry, write, param, cut, z, tail, common⟩
+
+/-- At return the saved entry gives the same membership. -/
+theorem BelowCut.of_under {s : Store} {act : ActId}
+    (entry : e ∈ row) (write : e.cat = .writes) (param : e.path.param = d.parameter)
+    (saved : s.root? (.binding act (entryName d.parameter)) = some h)
+    (under : UnderEntry s act e p) (apart : CallWrites.Apart h) (path : placeOf h q = some p) :
+    BelowCut row d h p q := by
+  obtain ⟨z, mem, covers⟩ := under
+  rw [param, saved] at mem
+  exact BelowCut.of_member entry write param mem covers apart path
 
 /-- Invert the operand list before losing the parameter position and lookup. -/
 theorem table_operand {op : String} {t : TableTarget} (mem : t ∈ (tableCall st info op).targets) :
@@ -131,5 +150,36 @@ theorem argument_entry {prog : Prog T K} {self callee : Boundary T K} {b : BodyV
   refine ⟨w, hw, cat same, ?_, kept.trans aligned.2⟩
   have r : SRoot.refParam w.root = SRoot.refParam d.parameter := root.trans aligned.1
   exact SRoot.refParam.inj r
+
+/-- Follow the parameter ordinal back to the caller's declaration. The
+entry and call nodes can have different overlap states but must be in the
+same function. This needs no run of the callee. -/
+theorem listed_argument_entry {R : Reader} {w : Witness R} {permits : HostPermits}
+    {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {g : SourceFn} {pt : SPt} {st : State (R.setting src)} {info : CallInfo (R.setting src)}
+    {op x ref : String} {i fn j n : Nat} {t : RefTarget} {d : FormalReads}
+    (H : StaticPremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) (name : pt.fn = g.name)
+    (node : w.nodeOf.node (entryOf g) = some (fn, j))
+    {caller b o} (view : viewAt (R.functions src) (R.nodeStates src) w.views fn j = some (caller, b, n, o))
+    (listed : (pt, some st, info) ∈ (R.symbolic src).calls (R.derives src))
+    (table : (R.setting src).rowOp info.callee = some op)
+    (operand : info.tableOperand st i x ref t) (formal : st.formal? t.root = some d)
+    (ordinary : t.capture.isRun ≠ true) :
+    ∃ e ∈ caller.boundary.row, e.cat = .writes ∧ e.root = d.parameter ∧
+      staticSteps e.steps <+: t.path.map SStep.code := by
+  letI := R.bodyTypes src
+  obtain ⟨r, member, atWindow⟩ := (H.tableOperands pt st info listed op table i x ref t operand).resolve_left ordinary
+  obtain ⟨_, _, other, _, _, _, _, _, _, _, _, e, _, _, here, bound, call, decl, arg,
+    path, aligned, entry, writes, pos, shape⟩ :=
+    H.tablePaths pt st info listed op table i x ref t operand d formal r member atWindow g hg name fn j node
+  obtain ⟨hf, hb, _⟩ := ViewsProof.viewAt_some here
+  have same : other = caller := Option.some.inj (hf.symm.trans (ViewsProof.viewAt_some view).1)
+  subst other
+  have eff := (ViewsProof.accepted_function H.accepts.calls (ViewsProof.fn_name hf).1 hb).2.2
+  refine argument_entry eff bound call decl arg path aligned entry writes pos ?_
+  rcases shape with empty | ⟨part, single, _⟩
+  · rw [empty]; rfl
+  · rw [single]; rfl
 
 end Kernel.ReferentVersions

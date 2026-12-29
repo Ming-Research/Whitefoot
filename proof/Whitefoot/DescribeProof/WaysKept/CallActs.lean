@@ -243,7 +243,8 @@ theorem symEdges_read : CallsRead (symEdgesOf prm sp src f pt) := by
               cases called
             | some c0 =>
               have := stmtEdges_read _ _ e0 he0 c0 at_
-              dsimp only
+              rw [at_] at called
+              cases called
               exact this
           · exact stmtEdges_read _ _
 

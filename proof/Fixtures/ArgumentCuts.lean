@@ -31,6 +31,18 @@ example (d : FormalReads) (t : RefTarget) :
     CodePath.tablePrefix ⟨.refParam d.parameter, []⟩ d t :=
   ⟨rfl, List.nil_prefix⟩
 
+-- The cut uses the original ordinal, even when only the second
+-- element of this range was passed to the operation.
+example (b : RunBase) (x y : Place) :
+    CutPath ⟨.writes, ⟨"p", []⟩⟩ (.range b [x, y] []) [1] y :=
+  ⟨rfl, 1, rfl, rfl⟩
+
+example (b : RunBase) (x y : Place) (different : x ≠ y) :
+    ¬ CutPath ⟨.writes, ⟨"p", []⟩⟩ (.range b [x, y] []) [0] y := by
+  rintro ⟨_, i, eq, selected⟩
+  obtain rfl : 0 = i := (List.cons.inj eq).1
+  exact different (Option.some.inj selected)
+
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
   {env : Env} {start : EntryStart} {received : start.Formed} {s : StrandId}
   {g : SourceFn} {body : Body R.BodyTy} {q : SPt} {before after : List (Act (R.setting src))}
