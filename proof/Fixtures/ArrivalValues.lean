@@ -377,8 +377,8 @@ def captured (m : Machine Probe.Pt) : Bool :=
 
 def arrived (right : Bool) : Bool := (runToHead right).any fun m =>
   let r : Holder String := { name := "r", targets := [.path HeaderIdentity.range] }
-  let first := combine 2 (arm false) offsets
-  let second := combine 2 (arm true) offsets
+  let first := combine 2 (arm false) Combining.offsets
+  let second := combine 2 (arm true) Combining.offsets
   holderSelected OwnFixture.cells first m.store a r &&
     holderSelected OwnFixture.cells second m.store a r &&
     matchesArm right first
