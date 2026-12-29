@@ -327,6 +327,7 @@ import Fixtures.AppendOrder
 import Fixtures.AppendNested
 import Fixtures.SoloPrefixes
 import Fixtures.MemberEntry
+import Fixtures.MemberLaunch
 import Fixtures.JoinOrderParts
 import Fixtures.KernelRfl
 import Fixtures.InvariantCounterexamples

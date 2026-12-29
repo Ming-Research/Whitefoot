@@ -388,9 +388,9 @@ def readOnlyStatesKept (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bo
 results, if any, are each of a primitive type, whose values own nothing; and
 whether a function that declares no result returns none. An expression
 statement releases its call's results [STOR-3], so the construct table has to
-give a result of another type a binding and its release. The `expr_stmt` row
-of `Rows.lean` gives the call no destination whatever its result's type, so
-this is false of a program that drops such a result there. A return gives
+give a result of another type a binding and its release. When `RowParams.discarded`
+supplies the walks, the ordinary call receives hidden destinations and phase 3
+releases them. Without the walks the call has no destinations. A return gives
 what the signature declares [FN-1], from which a caller or a start knows what
 it receives. `callsTyped` compares the results only where bindings receive
 them. -/

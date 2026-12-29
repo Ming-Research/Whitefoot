@@ -23,7 +23,7 @@ the edge after it, 9 for a return after the joins of the contexts its
 activation started, `afterPartMove` for a statement that moves a part
 once the binding it ends is released [WIN-3], 12 and 13 for the completion of
 an atomic statement on an edge that leaves its block before its end and the
-edge after it, 14 for the joins of a return after them, 15 for the release of
+edge after it, 14 for a return’s standalone join, 15 for the release of
 an expression statement's result from its hidden slot, 16 for a self-tail
 transfer after the joins of the contexts its activation started [FN-10],
 and, for a return whose result list holds a call or makes a handle, 20 and up
@@ -2375,6 +2375,15 @@ the atomic statement, so it waits, and no block holds a waiting call
 [SHARE-2, WAIT-1]. -/
 def whyTailInAtomic : String := "a self-tail call inside an atomic block"
 
+/-- The first edge once a return or propagated failure has its values.
+Completion leaves the atomic scopes. A join keeps all scopes intact [WAIT-3].
+The execution and symbolic rows supply their own actions on each edge. -/
+def routeReturn {α : Type} (body : List Tree) (pos : SPos)
+    (complete wait : Nat → α) (direct : α) : α :=
+  if (atomicAround body pos).isSome then complete 12
+  else if startsWhole body then wait 14
+  else direct
+
 -- spec TABLE.construct efd0262c18734a43
 -- spec TABLE.construct a352fcfec15a8da6
 -- spec TABLE.construct f34f5d4a87680153
@@ -2437,7 +2446,7 @@ A binding statement's call is joined at its join point (phase 5), which writes t
 binding, and the site's edge follows
 (phase 6), so at a block's end the join comes before the releases of its
 scope exit; a function that starts a call as a whole statement joins every
-context it started before each return (phase 9) [WAIT-3]. A call of
+context it started at phase 14 before returning at phase 9 [WAIT-3]. A call of
 `shared_new` or `shared_share`, as the callee resolves them, creates an
 object or a further handle, written to the binding or to a delivery's
 receiver, or kept for phase 1 by an assignment or a return [EXEC-2]. As an
@@ -2573,12 +2582,10 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
   -- completes the atomic statement and ends its binding.
   let returnWith : List Held → Row Q := fun hs =>
     if hs.length != kept.length then .outside "a return of another number of values than its function declares"
-    else if (atomicAround f.body pt.pos).isSome then
-      writeAll (kept.zip hs) ((if pt.phase == 1 then jumpTaken else jump) (some ((pt.pos, 12), [])))
-    else if startsWhole f.body then
-      writeAll (kept.zip hs) (.finish (.join (mk { pt with phase := 9 } [])))
-    else if owed.isEmpty then giveBack hs
-    else writeAll (kept.zip hs) leave
+    else routeReturn f.body pt.pos
+      (fun ph => writeAll (kept.zip hs) ((if pt.phase == 1 then jumpTaken else jump) (some ((pt.pos, ph), []))))
+      (fun ph => writeAll (kept.zip hs) (.finish (.goto (mk { pt with phase := ph } []))))
+      (if owed.isEmpty then giveBack hs else writeAll (kept.zip hs) leave)
   let startTo : SourceFn → List (String × Tree) → Option Place → Option Q → Row Q :=
     fun g as dest resume =>
     withArgs prm src act scope fuel as fun args =>
