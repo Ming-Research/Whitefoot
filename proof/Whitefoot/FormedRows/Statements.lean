@@ -70,7 +70,7 @@ private theorem refill_first {ks : List Tree} {e x : Tree} (found : ks.find? (·
     · simp [refill, hit, name]
     · have miss : (a.prod == "expr") = false := by simp [hit]
       simp only [List.find?, miss] at found
-      simp only [refill, miss, Bool.false_eq_true, if_false, List.find?, ih found]
+      simp only [refill, miss, Bool.false_eq_true, ite_false, List.find?, ih found]
 
 def Selected (fuel : Nat) (s : Tree) :=
   ∃ e, s.kids.find? (·.prod == "expr") = some e ∧ Expression fuel e
@@ -139,6 +139,6 @@ theorem expression_after {ks : List Tree} (stmt : pi.stmt = .node "expr_stmt" ks
   | some m =>
     obtain ⟨ops, args, _, eq⟩ := single_move one orig move
     simp only [Option.map_some, Option.getD_some, eq, stmt]
-    exact ⟨_, rest, rfl, call.full.call.replace args⟩
+    exact ⟨_, rest, by cases rest <;> rfl, call.full.call.replace args⟩
 
 end Kernel.FormedRows
