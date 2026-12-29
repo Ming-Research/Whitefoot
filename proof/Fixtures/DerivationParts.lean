@@ -85,7 +85,9 @@ example : ShortcutSound (partShortcut selectPart Strategy.canon) := by
 private def sample (seed : Nat) : Elab × Elab :=
   let bit := fun i => seed.testBit i
   let reads := (small.st.reads.filter fun r => r.ver == 1 || bit (r.atom + 2))
-  let facts : List Lit := [.le (v 2), .le (1 - v 3), .le (v 0 - v 1), .le (v 1 - v 0)]
+  -- With a zero lower bound both outer reads may be zero.
+  let lower := if bit 9 then k 0 else k 1
+  let facts : List Lit := [.le (v 2), .le (lower - v 3), .le (v 0 - v 1), .le (v 1 - v 0)]
   let defn : Def := ⟨1, [[.eq (v 1 - v 4)], [.eq (v 1 - v 4 - 1)]]⟩
   let rule : Impl := ⟨[.ne (v 0 - v 1)], .le (v 3), []⟩
   let eqn := Lit.eq (v 5 - v 6 - k (if bit 8 then 1 else 0))
@@ -98,7 +100,10 @@ private def sample (seed : Nat) : Elab × Elab :=
   (sub, full)
 
 private def samples :=
-  sample 63 :: (List.range 16).map fun n => sample ((1664525 * n + 1013904223) % 512)
+  [sample 63, sample (63 + 512)] ++
+    (List.range 16).flatMap fun n =>
+      let seed := (1664525 * n + 1013904223) % 512
+      [sample seed, sample (seed + 512)]
 
 #guard samples.any fun (q, e) =>
   (q.ctx Strategy.canon).pairs.any fun pr => !(e.ctx Strategy.canon).pairs.contains pr
