@@ -45,7 +45,7 @@ theorem Valid.next (fn : c.base.source.fn? pt.fn = some f) (named : w.fn = pt.fn
   split
   · next within =>
     simp only [plain, Valid]
-    exact ⟨rfl, List.isPrefixOf_iff_prefix.mp within, f, lookup, phase⟩
+    exact ⟨True.intro, List.isPrefixOf_iff_prefix.mp within, f, lookup, phase⟩
   · exact ⟨rfl, List.prefix_refl _, f, lookup, Phase.low⟩
 
 theorem Valid.back {inside : Option MemberAt} (fn : c.base.source.fn? pt.fn = some f)

@@ -1486,6 +1486,7 @@ import Whitefoot.FormedRows.Discard
 import Whitefoot.FormedRows.Source
 import Whitefoot.FormedRows.Plain
 import Whitefoot.FormedRows.Points
+import Whitefoot.FormedRows.Launch
 import Whitefoot.FormedRows.MemberCall
 import Whitefoot.OwnProofs.AttemptsRealized
 import Whitefoot.OwnProofs.RowPart
