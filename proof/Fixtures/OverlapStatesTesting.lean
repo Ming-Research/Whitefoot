@@ -368,6 +368,10 @@ def inspect (source : String) (pos : SPos) (expected : List Int) : Except String
     let some a := acc[k]? | throw s!"missing access {k} of {acc.length}"
     unless a.place == target && a.kind == (if writes then .write else .read) do
       throw s!"wrong access {k}, expected {acc.findIdx (fun z => z.place == target && z.kind == (if writes then .write else .read))}"
+    let wrong : Valuation := fun _ => if n == 0 then 1 else 0
+    let some shifted := concretize inp.tc wrong (m.asStatements S.code).store f.readAct p | throw "wrong index missing"
+    if (shifted.capture []).same ((actual.capture []).renamed (viewNames m.running)) then
+      throw "a different in-bounds index selected the same slot"
     unless q.answerHolds inp.tc val (m.asStatements S.code).store f.readAct do
       throw "ownership length answer missing"
     let raw := q.holds inp.tc val m.store f.readAct
@@ -533,3 +537,41 @@ theorem no_raw_state {C P T : Type} [Code C P] [PointReading P] [DecidableEq T]
 #print axioms no_raw_state
 
 end OrderedAnswers
+
+namespace OrderedSelection
+open Kernel
+
+-- The write appends two records. A losing claim and a repeated read
+-- append one each. The uninitialized binding is the first failed read.
+private def prefixChecks : Bool := Id.run do
+  let own : ActId := ([7], 0)
+  let base : ActId := ([], 0)
+  let g := swapOwner base (fun _ => own)
+  let r := Place.binding own "r"
+  let x := Place.binding own "x"
+  let y := Place.binding own "y"
+  let bad := Place.binding own "uninitialized"
+  let initial : Store := { acts := [own, base], roots := [(r.root, .ref x),
+    (x.root, .owned (.int 64 false 1)), (y.root, .owned (.int 64 false 1))] }
+  let failAt : Row Nat := .read bad fun _ => .finish (.goto 1)
+  let claim : Row Nat := .claim y (fun _ => none) fun _ => .read y fun _ => failAt
+  let row := Row.write r (.ref y) claim
+  let .ok now es _ := execRow {} (Row.beforeAccess 0 3 row) initial [] | return false
+  let .stuck _ := execRow {} row initial [] | return false
+  let .access a none := failAt.attempt {} | return false
+  let some v := (now.renamed g).root? (.binding base "r") | return false
+  let z := MemberSelections.renamed g (.elems x.run [])
+  let pair := MemberSelections.renamed g (.elems x.run [x, y])
+  let same := fun (s : Sel) (b : RunBase) (ps : List Place) =>
+    (s.capture []).same ((Held.range b ps).renamed g)
+  return es.length == 4 && (RowEvent.accesses es).map (·.place) == [r, y, y] &&
+    a.place == bad && (row.storeBefore {} 0 initial 4).isNone &&
+    (claim.claimed {} now).any (·.same (.owned (.int 64 false 1))) &&
+    v.same (.ref (y.renamed g)) && !v.same (.ref (x.renamed g)) &&
+    !v.same (.ref y) && same z x.run [] && !same z y.run [] && !same z ⟨x, true⟩ [] &&
+    same pair x.run [x, y] && !same pair x.run [y, x]
+
+#eval show IO Unit from do
+  unless prefixChecks do throw (IO.userError "ordered prefix, claim, failure or capture mismatch")
+
+end OrderedSelection
