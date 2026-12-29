@@ -379,10 +379,10 @@ def sourceTest :=
   let ps := [Stated.rel (.cmp .lt (number 0) (byRef "len"))]
   let g := Stated.rel (.cmp .lt (number 0) (byRef "cap"))
   let us := (ps ++ [g]).flatMap Stated.readUses
-  let before := heldIn s us (fun hs ks => asks s us ps (hs ++ ks)) [] ps.head!
+  let before := heldIn s us (fun hs ks => asks s us ps (hs ++ ks)) [] (.rel (.cmp .lt (number 0) (byRef "len")))
   let hs := (ps ++ [g]).foldl (heldIn s us fun hs ks => asks s us ps (hs ++ ks)) []
   let t := Term.deref (.name "p")
-  ((heldType s us (asks s us ps []) [] [] t).isSome,
+  ((heldType s us (asks s us ps) [] [] t).isSome,
     derivesFrom s us ps hs g, derivesFrom s us ps (hs ++ [.rel formalGoal]) g,
     derivesFrom s us ps (before ++ [.rel formalGoal]) (.rel formalGoal))
 #eval (throw (IO.userError (reprStr sourceTest)) : IO Unit)
@@ -418,7 +418,7 @@ namespace Kernel.ObligationProblem
 theorem probeHeld {σ : StateSetting} {st : State σ} {f : RelFrame σ.toRelSetting} {v : SValuation}
     {us : List ReadUse} (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us)
     {ask : List Stated → Stated → Bool} (hask : AskSound f ask) {bs : List Binder} {gs : List Rel}
-    (hbs : eachTuple σ.toRelSetting (fun _ => True) f bs) (t : Term) (ty : σ.Ty)
+    (hbs : ReadMapProof.eachTuple σ.toRelSetting (fun _ => True) f bs) (t : Term) (ty : σ.Ty)
     (ht : heldType st us ask bs gs t = some ty) :
     InScope f bs gs fun g => ∃ w, σ.typed w ty = true ∧ ∀ m z, σ.measure ty m w = some z →
       evalVal σ.toRelSetting g (.measure t m) = some (.int z) := by
@@ -442,3 +442,26 @@ def fromGoal (cross typedBase : Bool) :=
   | .error _ => none
 #eval (throw (IO.userError (reprStr ([false,true].map fun c => (fromGoal c false, fromGoal c true)))) : IO Unit)
 end ChapterSettingCases.Probe
+
+namespace Kernel.ObligationProblem
+open StateProof
+theorem probeTr {σ : StateSetting} {E : Env σ} {C : Ctx} {f : RelFrame σ.toRelSetting} {I : Der.Interp}
+    {r : Res σ} {t : Term} {n : Nat} {p : List Der.Step} {ty : σ.Ty}
+    (laws : StateLaws σ) (R : Reading E C f I) (tr : termTr E C t = .ok r)
+    (sh : r.shape = .at n p ty) (typed : r.typed = true)
+    {m : String} (has : HasMeasure f (t,m)) :
+    ∃ w, σ.typed w ty = true ∧ ∀ k z, σ.measure ty k w = some z →
+      evalVal σ.toRelSetting f (.measure t k) = some (.int z) := by
+  obtain ⟨z, hz⟩ := has
+  dsimp only at hz
+  rw [rel_evalVal_measure] at hz
+  obtain ⟨⟨c, ty', e⟩, hrd⟩ := read_of_measure hz
+  rw [hrd] at hz
+  obtain ⟨plain, rfl, val⟩ := ((termTr_den laws R t r tr).part sh).read _ _ _ hrd
+  obtain ⟨z', measured, _⟩ := rel_map_some (show (c.measure σ.toRelSetting ty' m).map Val.int = some (.int z) from hz)
+  have eq : ∀ k, c.measure σ.toRelSetting ty' k = c.value?.bind (σ.measure ty' k) := by
+    rcases plain with ⟨_, _, rfl⟩ | ⟨_, rfl⟩ <;> intro k <;> rfl
+  rw [eq] at measured
+  obtain ⟨w, hw, _⟩ := rel_bind_some measured
+  exact ⟨w, (val w hw).2.2 typed, fun k j hj => by simp only [evalVal, hrd, eq, hw, Option.bind_some, hj, Option.map_some]⟩
+end Kernel.ObligationProblem
