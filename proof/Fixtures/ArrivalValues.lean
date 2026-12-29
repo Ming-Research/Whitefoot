@@ -4,6 +4,8 @@ import Whitefoot.DescribeProof.SiteBegins
 import Whitefoot.DescribeProof.ClauseReads.PassedReferences
 import Whitefoot.SafetyProof.PrefixInduction
 import Whitefoot.WalkClosure
+import Whitefoot.SecondCaseOwnership
+import Whitefoot.CallProof.KeyAnswers
 
 /-! # Reading captured values at an arrival -/
 
@@ -171,5 +173,74 @@ def emptyStore : Store :=
 
 #guard [0, 1, 3].map (fun n => holderSelected OwnFixture.cells (emptyAt n) emptyStore a
   { name := "r", targets := [.path HeaderIdentity.range] }) == [true, true, false]
+
+section Controls
+
+variable {σ : StateSetting} {P : Type} [BEq P] [PointReading P]
+  (r : ArrivalReading σ P) (m : Machine P) (s : StrandId) (f : Frame P)
+
+example (w : ArrivalState P) (missing : w.get (recordKey s f) = none) :
+    r.readAt w s f m = none := by
+  simp [ArrivalReading.readAt, missing]
+
+example (w : ArrivalState P) (recAt : ArrivalRecord P)
+    (found : w.get (recordKey s f) = some recAt) (wrong : (recAt.last == f.point) = false) :
+    r.readAt w s f m = none := by
+  simp [ArrivalReading.readAt, found, wrong, guard]
+
+example (node : P → Option (Nat × Nat)) (lookup : Nat → Nat → Option (State σ))
+    (prior : List (Machine P)) (i j : Nat) (st : State σ) (arr : ArrivalAt σ)
+    (mapped : node f.point = some (i, j)) (wrong : lookup i j ≠ some st) :
+    r.aligned node lookup m s f prior ≠ some (i, j, st, arr) := by
+  intro eq
+  cases hs : lookup i j with
+  | none => simp [ArrivalReading.aligned, mapped, hs] at eq
+  | some other =>
+    cases hw : (arrivalRecords r.joinOf r.preds r.opens (fromStart (m :: prior)))[prior.length]? with
+    | none => simp [ArrivalReading.aligned, mapped, hs, hw] at eq
+    | some w =>
+      cases hr : r.readAt w s f m with
+      | none => simp [ArrivalReading.aligned, mapped, hs, hw, hr] at eq
+      | some a =>
+        simp [ArrivalReading.aligned, mapped, hs, hw, hr] at eq
+        exact wrong (hs.trans (congrArg some eq.1))
+
+example {st : State σ} {arr : ArrivalAt σ} {u v : SValuation}
+    (cov : CoversUnder σ st arr u) (changed : v.took ≠ u.took) : ¬ CoversUnder σ st arr v :=
+  fun other => changed (other.1.trans cov.1.symm)
+
+example {st : State σ} {arr : ArrivalAt σ} {u : SValuation} (cov : CoversUnder σ st arr u) :
+    ModelsUnder σ st (arr.frameOf st) u :=
+  ArrivalAt.models_of_covers ⟨u, cov⟩
+
+example {T : Type} (derive : State σ → Obligation → Bool) (heads : Nat → Nat → Option String)
+    (b : Body T) (st : State σ) (q : Query T) (o : Obligation)
+    (translated : q.toObligation b 0 st = some o) (failed : derive st o = false) :
+    prOfStates derive heads [b] (fun _ _ => some st) 0 0 q ≠ true := by
+  intro yes
+  exact Bool.false_ne_true (failed.symm.trans yes)
+
+example {C T : Type} [Code C P] [DecidableEq T] (c : C) (env : Env) (tc : TypeCells T)
+    (pr : Nat → Nat → Query T → Bool) (node : P → Option (Nat × Nat))
+    (val : Machine P → Frame P → Valuation) (prior : List (Machine P))
+    (ex : Execution c env (m :: prior)) (ordered : NoneTaken m) :
+    StateAnswersAt c env tc pr node val m := by
+  exact provesHoldsOfCover C P T σ r c env tc
+
+end Controls
+
+open HeaderIdentity in
+#guard (Query.le 5 5 : Query String).toObligation body 3 (head true) |>.isSome
+
+open HeaderIdentity in
+#guard !answer (head true) (.ne (identity 0) (identity 1))
+
+open HeaderIdentity in
+#guard !prOfStates ObligationProblem.derives heads [] (fun _ _ => some (head true)) 0 3
+  (.le Element.subscript Element.subscript : Query String)
+
+open HeaderIdentity in
+#guard !prOfStates ObligationProblem.derives heads [body] (fun _ _ => none) 0 3
+  (.le Element.subscript Element.subscript)
 
 end Kernel.ArrivalValues
