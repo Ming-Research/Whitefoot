@@ -1845,6 +1845,7 @@ import Whitefoot.DescribeProof.ReturnEntry
 import Whitefoot.DescribeProof.SuppliedEntry
 import Whitefoot.DescribeProof.SuppliedReferences
 import Whitefoot.DescribeProof.SuppliedReturns
+import Whitefoot.DescribeProof.ClosedStates
 import Whitefoot.DescribeProof.InPlaceCalls
 import Whitefoot.DescribeProof.InPlaceReturns
 import Whitefoot.StateProof.StoresAlike
