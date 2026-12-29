@@ -197,6 +197,8 @@ import Whitefoot.StateProof.Header.Refill
 import Whitefoot.StateProof.Header.Overlaid
 import Whitefoot.StateProof.Header.Followed
 import Whitefoot.StateProof.Header.Written
+import Whitefoot.StateProof.Header.Inside
+import Whitefoot.StateProof.Header.Lists
 import Whitefoot.StateProof.Header.RowWindow
 import Whitefoot.StateProof.Header.Listed
 import Whitefoot.StateProof.Header.Stored
