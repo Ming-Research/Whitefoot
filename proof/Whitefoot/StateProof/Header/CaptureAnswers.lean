@@ -137,7 +137,7 @@ theorem headersAgree_of_inputs {C P : Type} [Code C P] [BEq P] [PointReading P]
     {values : Machine P → Frame P → Valuation}
     (arrivals : AtRunningArrivals reading code env nodeOf stAt fun m f fn j st a =>
       ∃ u, CoversUnder σ st a u ∧ st.WellFormed = true ∧ a.store = m.store ∧
-        HeaderInputs tc prog heads pr fn j st a u f.act (values m f)) :
+        HeaderInputs tc prog heads pr fn j st a u f.readAct (values m f)) :
     HeadersAgree reading code env nodeOf stAt heads prog pr tc values := by
   intro m strandId strand f running prior run fn j st a aligned b q clause body yes ordinary translated
   obtain ⟨u, covers, wf, store, inputs⟩ := arrivals m strandId strand f running prior run fn j st a aligned
@@ -146,7 +146,7 @@ theorem headersAgree_of_inputs {C P : Type} [Code C P] [BEq P] [PointReading P]
   obtain ⟨syms, lengths⟩ := inputs b q clause body yes ordinary translated v keys
   rw [← store]
   exact StateProof.Identities.headAnswersAgree σ T tc (heads fn) b j st u a.entry a.store a.history
-    v f.act q clause wf translated syms lengths holds
+    v f.readAct q clause wf translated syms lengths holds
 
 /-- Pick the header witness before reading any question. The row reads and
 header operands both consume that arrival, and the laws apply to every

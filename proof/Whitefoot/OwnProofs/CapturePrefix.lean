@@ -58,18 +58,20 @@ theorem valuation_restrict {ms : Nat → Machine P} {n k i : Nat} (run : RunTo c
   exact (valuation_at run (Nat.le_trans hi hk) values outside).trans
     (valuation_at initial hi values outside).symm
 
+variable [PointReading P]
+
 /-- The machines themselves identify suspended callers, including the
 innermost activation while its host call is outstanding. -/
 def waitingActs (m : Machine P) : List ActId :=
   m.strands.flatMap fun st =>
-    (st.frames.drop 1).map Frame.act ++
+    ((speakers st.frames).drop 1).map Frame.readAct ++
       match st.mode with
-      | .host .. => st.frames.head?.toList.map Frame.act
+      | .host .. => (speakers st.frames).head?.toList.map Frame.readAct
       | _ => []
 
 theorem waiting_below {m : Machine P} {st : Strand P} {s : StrandId} {g f : Frame P}
-    {rest : List (Frame P)} (strand : m.strand? s = some st) (stack : st.frames = f :: rest)
-    (member : g ∈ rest) : g.act ∈ waitingActs m := by
+    {rest : List (Frame P)} (strand : m.strand? s = some st) (stack : speakers st.frames = f :: rest)
+    (member : g ∈ rest) : g.readAct ∈ waitingActs m := by
   apply List.mem_flatMap.mpr
   refine ⟨st, List.mem_of_find?_eq_some strand, ?_⟩
   apply List.mem_append_left
@@ -79,8 +81,8 @@ theorem waiting_below {m : Machine P} {st : Strand P} {s : StrandId} {g f : Fram
 theorem waiting_host {m : Machine P} {st : Strand P} {s : StrandId} {f : Frame P}
     {rest : List (Frame P)} {call : Nat} {dest : Place} {writes : List Place}
     {resume : P} {produced : Option Held} (strand : m.strand? s = some st)
-    (stack : st.frames = f :: rest) (host : st.mode = .host call dest writes resume produced) :
-    f.act ∈ waitingActs m := by
+    (stack : speakers st.frames = f :: rest) (host : st.mode = .host call dest writes resume produced) :
+    f.readAct ∈ waitingActs m := by
   apply List.mem_flatMap.mpr
   refine ⟨st, List.mem_of_find?_eq_some strand, ?_⟩
   rw [host, stack]
@@ -118,10 +120,10 @@ omit [Code C P] in
 theorem waiting_values {m m' : Machine P} {old renewed : ActId → Valuation} {s s' : StrandId}
     {st st' : Strand P} {f f' g g' : Frame P} {rest rest' : List (Frame P)}
     (before : m.strand? s = some st) (after : m'.strand? s' = some st')
-    (stack : st.frames = f :: rest) (stack' : st'.frames = f' :: rest')
-    (older : g ∈ rest) (older' : g' ∈ rest') (same : g'.act = g.act) :
-    nextValues m m' old renewed g'.act = old g.act := by
-  have atPrior : g'.act ∈ waitingActs m := by
+    (stack : speakers st.frames = f :: rest) (stack' : speakers st'.frames = f' :: rest')
+    (older : g ∈ rest) (older' : g' ∈ rest') (same : g'.readAct = g.readAct) :
+    nextValues m m' old renewed g'.readAct = old g.readAct := by
+  have atPrior : g'.readAct ∈ waitingActs m := by
     rw [same]
     exact waiting_below before stack older
   rw [nextValues_wait atPrior (waiting_below after stack' older'), same]
