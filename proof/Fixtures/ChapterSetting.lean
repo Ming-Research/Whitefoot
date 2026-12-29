@@ -293,14 +293,17 @@ private theorem closedAlongPath {P : MT → Prop}
     obtain ⟨noEl, step⟩ := closed t root
     cases s with
     | field f =>
-      rw [pathTy] at path
+      change (σ.field t f).bind (fun x => pathTy σ x.2 q) = some u at path
       obtain ⟨⟨i, v⟩, h, rest⟩ := Option.bind_eq_some_iff.1 path
       exact ih v (step _ (ChapterInput.steps_fields (I := input) t f i v h)) rest
     | payload vn f =>
-      rw [pathTy] at path
+      change (σ.payloadField t vn f).bind (fun x => pathTy σ x.2 q) = some u at path
       obtain ⟨⟨i, v⟩, h, rest⟩ := Option.bind_eq_some_iff.1 path
       exact ih v (step _ (ChapterInput.steps_payloads (I := input) t vn f i v h)) rest
-    | index i => rw [pathTy, noEl] at path; cases path
+    | index i =>
+      change (σ.element t).bind (fun v => pathTy σ v q) = some u at path
+      rw [noEl] at path
+      cases path
 
 /-- Even the universal path premises hold. No subscript is possible and
 each observation of a value agrees with itself. -/
