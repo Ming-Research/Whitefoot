@@ -268,9 +268,9 @@ theorem linked_measures (ty : MT) (m : String) (x y : Term) (f : RelFrame I.chap
                 intro k eq; cases eq; exact de
               rw [hd] at hn
               exact Option.some.inj hn ▸ b c rfl
-          simp only [evalRel, hy, capRead rt c hc, Cmp.eval, Option.some.injEq, decide_eq_true_eq]
+          simp only [evalRel, hy, capRead rt c hc, Cmp.eval, Option.some.injEq, decide_eq_true_eq, Int.ofNat_eq_natCast]
           omega
-        · simp [rt, MeasureLink.relations] at hr
+        · simp only [rt, ↓reduceIte, MeasureLink.relations, List.not_mem_nil] at hr
       | pageCount =>
         have rt := page_runtime cell
         have hn' : (w.numberAt Layout.len).map (pageCount (I.measurePage t)) = some n := hn
@@ -284,7 +284,7 @@ theorem linked_measures (ty : MT) (m : String) (x y : Term) (f : RelFrame I.chap
         obtain ⟨empty, positive, le⟩ := measurePage_bounds (I := I) t l
         simp only [MeasureLink.relations, List.mem_cons, List.not_mem_nil, or_false] at hr
         rcases hr with rfl | rfl | rfl <;>
-          simp only [evalRel, hy, len, zero, Cmp.eval, Option.some.injEq, Bool.or_eq_true, decide_eq_true_eq] <;>
+          simp only [evalRel, hy, len, zero, Cmp.eval, Option.some.injEq, Bool.or_eq_true, decide_eq_true_eq, Int.ofNat_eq_natCast] <;>
           omega
       | _ => cases hr
   | _ => cases typed
