@@ -32,6 +32,7 @@ theorem arrival (m : Machine SourcePt) (f : Frame SourcePt) (r : String) (k : Na
   have h := Store.root?_renamed (g := g) (fun _ _ => swapOwner_injective _ _) m.store
     (.binding (homeIn f.point.inside f.act r) r)
   rw [key] at h
+  simp only [TargetIdentities.renew, ite_true]
   change _ = ((m.store.renamed g).root? (.binding f.act r)).bind Held.sel?
   rw [h]
   cases m.store.root? (.binding (homeIn f.point.inside f.act r) r) with
