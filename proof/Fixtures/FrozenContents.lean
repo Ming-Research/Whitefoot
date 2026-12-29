@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.KeptPaths
 import Whitefoot.StateCode
 import Fixtures.Examples
 import Fixtures.Lowering
@@ -152,6 +153,24 @@ private def cursor : Loc String := .cover (wholeOf "f") (0, "r") [] { content :=
 #guard (cursor.extend [.field 0, .content]).handleReads == [cursor.extend [.field 0]]
 #guard (Loc.cover (via "f") (0, "r") [.content] { content := true }).handleReads ==
   [.path (wholeOf "f"), .path ((via "f").take 2), .cover (via "f") (0, "r") [] { content := true }]
+
+private def replaceLink (name : String) := store.setRoot (.binding act name) (some (.owned (.handle other)))
+
+#guard store.keepsHandle (replaceLink "g") (.binding act "f")
+#guard !store.keepsHandle (replaceLink "f") (.binding act "f")
+#guard !store.keepsHandle (store.setRoot (.binding act "f") none) (.binding act "f")
+
+/-- The hidden chain uses the recorded handle at f and the intermediate
+link. Replacing g, another handle of that link, keeps this chain. -/
+theorem sibling_chain : EnteredO (replaceLink "g") (some (.one (.binding act "f"))) (byte child) := by
+  apply CallProof.chain_entered (s := store)
+  refine ⟨.binding act "f", List.mem_cons_self, .binding act "f", link, [link], child,
+    ov_covers_refl _, rfl, rfl, rfl, ?_, ?_⟩
+  · exact .past (x := link) ⟨.handle link, rfl, List.mem_cons_self⟩
+      (.last ⟨.agg false 0 (.full (.handle child) .nil), rfl, List.mem_cons_self⟩)
+  · intro z hz
+    rw [List.mem_singleton.mp hz]
+    rfl
 
 #guard judge cells (fun _ => false) (via "f") (via "g") == .disjoint
 #guard [via "f", via "g"].all fun p =>

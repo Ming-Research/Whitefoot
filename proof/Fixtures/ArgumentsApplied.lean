@@ -717,6 +717,7 @@ theorem passed_stand (twice : Bool) (n : Machine Pt) : PassedPathsStandAt (code 
 
 /-- `Store.KeepsStorage`, decided: `cells` has no segments. -/
 def keepsStorage (st st' : Store) (w : Place) : Bool :=
+  st.keepsHandle st' w &&
   (match descriptor st w, descriptor st' w with
     | some (n, h, c), some (n', h', c') =>
       h == h' && c == c' && decide (n ≤ n') && (decide (c < n) || decide (n' ≤ c))
@@ -731,8 +732,9 @@ theorem keeps_of {st st' : Store} {w : Place} (h : keepsStorage st st' w = true)
     Store.KeepsStorage cells st st' w := by
   unfold keepsStorage at h
   rw [Bool.and_eq_true] at h
-  obtain ⟨words, parts⟩ := h
-  refine ⟨fun n hd c at_ => ?_, fun k t ps at_ => ?_, fun _ _ _ _ _ _ => rfl⟩
+  obtain ⟨both, parts⟩ := h
+  obtain ⟨handle, words⟩ := Bool.and_eq_true_iff.mp both
+  refine ⟨fun n hd c at_ => ?_, fun k t ps at_ => ?_, fun _ _ _ _ _ _ => rfl, fun o here => ?_⟩
   · rw [at_] at words
     cases e : descriptor st' w with
     | none =>
@@ -757,6 +759,7 @@ theorem keeps_of {st st' : Store} {w : Place} (h : keepsStorage st st' w = true)
         | agg k' t' ps' => exact ⟨_, _, _, rfl⟩
         | _ => cases parts
       | _ => cases parts
+  · exact Store.keepsHandle_of handle here
 
 theorem window_kept (twice : Bool) :
     ∀ q < 5, keepsStorage (ms twice q).store (ms twice (q + 1)).store (v ([], 0) "a") = true := by

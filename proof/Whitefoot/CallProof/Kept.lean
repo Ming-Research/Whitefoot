@@ -861,6 +861,7 @@ theorem Given.step_entry {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (ol
         ((Machine.start c : Machine P).store.recall (ms (n + 1)).store e.act) w by
     obtain ⟨held', target', x', sel', pre'⟩ :=
       location_keeps (M.plain x l res) (by rw [rootSel_recall, rootSel_recall]) kept held target sel
+        (by intro _ _ _ _ _ _ _ mapped; cases mapped)
     exact ⟨l, x', res, held', target', sel', prefix_trans pre pre'⟩
   intro l' step ts w through reads hw
   have inside : Inside u w := (inside_location (Bool.and_eq_true_iff.mp (formedAt n less usedn)).2 held target sel

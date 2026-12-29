@@ -286,7 +286,7 @@ The index identifies the occurrence even when two handles name one object. -/
 def handleSteps (s : List (StepR Ty)) : List (List (StepR Ty)) :=
   (List.range s.length).filterMap fun i =>
     match s[i]? with
-    | some .content => some (s.take i)
+    | some StepR.content => some (s.take i)
     | _ => none
 
 /-- The anchor and the suffix of a cover have their own starting points.

@@ -29,24 +29,45 @@ namespace Kernel
 
 variable {T K C P : Type}
 
-/-- Whether a step reads the storage it steps from: a descriptor, the slot
-map, or whether a map is there (`selStep`, `Sel.stepBound`, `Sel.stepShaped`).
+/-- Whether a step reads the storage it steps from: a handle, a descriptor,
+the slot map, or whether a map is there (`selStep`, `Sel.stepBound`, `Sel.stepShaped`).
 A field, a payload and a measure step of one place reads none. -/
 def StepR.readsStorage : StepR T → Bool
+  | .content => true
   | .index .. | .segment .. | .range .. | .segAll _ | .page .. | .part .. | .key _ | .keys _ => true
   | _ => false
 
+/-- A step through a stored handle must still select the same object. -/
+def Store.keepsHandle (st st' : Store) (w : Place) : Bool :=
+  match st.get? w with
+  | some (.owned (.handle o)) =>
+    match st'.get? w with
+    | some (.owned (.handle o')) => o == o'
+    | _ => false
+  | _ => true
+
+theorem Store.keepsHandle_of {st st' : Store} {w : Place} (h : st.keepsHandle st' w = true)
+    {o : ObjId} (here : st.get? w = some (.owned (.handle o))) :
+    st'.get? w = some (.owned (.handle o)) := by
+  simp only [Store.keepsHandle, here] at h
+  split at h
+  · rename_i o' eq
+    rw [eq, beq_iff_eq.mp h]
+  · cases h
+
 /-- The storage at `w` in a store and in a later one selects alike: its
 `head` and `cap` stay, its `len` does not fall and stays within the capacity
-where it was, a value with parts stays one, and each segment keeps its extent.
+where it was, a value with parts stays one, each segment keeps its extent
+and a handle still names the same object.
 Every subscript, range and page formed within the bounds before selects what
 it did, a page the elements placed since as well. -/
 def Store.KeepsStorage (tc : TypeCells T) (st st' : Store) (w : Place) : Prop :=
   (∀ n h c, descriptor st w = some (n, h, c) →
     ∃ n', descriptor st' w = some (n', h, c) ∧ n ≤ n' ∧ (n ≤ c → n' ≤ c)) ∧
   (∀ k t ps, st.get? w = some (.owned (.agg k t ps)) → ∃ k' t' ps', st'.get? w = some (.owned (.agg k' t' ps'))) ∧
-  ∀ t i v v', st.get? w = some (.owned v) → st'.get? w = some (.owned v') →
-    tc.segmentExtent t v' i = tc.segmentExtent t v i
+  (∀ t i v v', st.get? w = some (.owned v) → st'.get? w = some (.owned v') →
+    tc.segmentExtent t v' i = tc.segmentExtent t v i) ∧
+  ∀ o, st.get? w = some (.owned (.handle o)) → st'.get? w = some (.owned (.handle o))
 
 /-- Path `a`, read at a node with the given values and references in a store,
 reaches the storage at `w`: within its bounds and shapes it selects `w` or a
